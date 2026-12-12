@@ -1,3 +1,4 @@
+import { onboardingProposal } from "./fixtures/onboarding-model.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
@@ -17,6 +18,7 @@ import {
 import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { recordingTextModel, wireText } from "./fixtures/recording-text-model.js";
+import { SECRET_TOKEN_SAMPLES } from "./fixtures/secret-token-samples.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 
 const SECRET_TOKEN_A = ["sk", "live", "secret9876543210abcdef123456"].join("-");
@@ -45,7 +47,7 @@ interface JourneyView {
 
 async function setupOnboardingHarness(t: TestContext) {
   const dir = await mkdtemp(join(tmpdir(), "molis-sec-onb-secret-"));
-  const model = await recordingTextModel(t, dir, () => "# 项目背景\n已整理公开材料 [S1]");
+  const model = await recordingTextModel(t, dir, () => JSON.stringify({ title: "项目背景", body: "已整理公开材料", cited: ["S1"] }));
   const host = new MolisWorkLocalHost({ homeDirectory: dir });
   const served = await serveTestHost(null, { home: dir, host });
   const withCatalog = host.ensureWebCatalog(dir, openMolisWorkProjectCatalog).withCatalog;
@@ -356,7 +358,7 @@ test("S-onboarding-secret-hold rejected beforeEffect leaves zero staged text fil
   revokeAtBeforeEffect = true;
   try {
     for (const decision of ["raw", "strip"] as const) {
-      const res = await fetch(`${served.origin}/api/onboarding/context/${encodeURIComponent(id)}/secret`, {
+      const res: Response = await fetch(`${served.origin}/api/onboarding/context/${encodeURIComponent(id)}/secret`, {
         method: "POST",
         headers: {
           origin: served.origin,
@@ -408,10 +410,10 @@ test("S-onboarding-secret-hold rejected beforeEffect leaves zero staged text fil
     runtimeLabel: "slow-fixture",
     completeText: async () => {
       await gate;
-      return "# 项目背景\n已合并脱敏材料 [S1] [S2]";
+      return onboardingProposal("项目背景", "已合并脱敏材料", ["S1", "S2"]);
     },
   });
-  startContextJourney(dir, idRun, { model: slowModel });
+  startContextJourney(dir, idRun, { model: slowModel, withCatalog: async (_o, use) => use({} as never) });
   for (let i = 0; i < 40; i++) {
     const cur = await served.web.get<JourneyView>(`/api/onboarding/context/${idRun}`);
     if (cur.sources.find(s => s.kind === "files")?.held_secrets?.length) break;
@@ -468,4 +470,46 @@ test("F-hc-13: startContextJourney forwards its AbortSignal to readSource and ab
   await aborted.promise;
   assert.equal(abortedObserved, true);
   assert.equal(receivedSignal.aborted, true);
+});
+
+test("S-onboarding-secret-hold shared SECRET_TOKEN_PATTERNS prefixes stay held locally and never reach the model wire", async t => {
+  const { dir, served, seenWireBodies, stageFile } = await setupOnboardingHarness(t);
+  const id = randomUUID();
+  await served.web.post("/api/onboarding/context", { id });
+
+  const targetIds = new Set(["stripe-secret-live", "huggingface", "google-oauth", "npm-token"]);
+  const samples = SECRET_TOKEN_SAMPLES.filter(item => targetIds.has(item.id));
+  assert.equal(samples.length, targetIds.size);
+
+  const readme = await stageFile(id, "README.md", "# 公开说明\n用于对比的普通文本。");
+  const stagedSecrets = await Promise.all(
+    samples.map(sample => stageFile(id, `notes/${sample.id}.txt`, `Deployment memo containing ${sample.token} for audit.\n`)),
+  );
+  await served.web.post(`/api/onboarding/context/${id}/selection`, {
+    sources: [{
+      kind: "files",
+      selected: true,
+      files: [
+        { path: readme.path, staged: readme.staged },
+        ...stagedSecrets.map(item => ({ path: item.path, staged: item.staged })),
+      ],
+    }],
+  });
+
+  await served.web.post(`/api/onboarding/context/${id}/start`, {});
+  await waitContextJourney(dir, id);
+  const view = await served.web.get<JourneyView>(`/api/onboarding/context/${id}`);
+  assert.equal(view.phase, "review");
+  const source = view.sources.find(s => s.kind === "files")!;
+  assert.deepEqual(source.references?.map(r => r.path), ["README.md"]);
+  assert.deepEqual(
+    source.held_secrets?.map(h => h.path).sort(),
+    samples.map(s => `notes/${s.id}.txt`).sort(),
+    "every shared SECRET_TOKEN_PATTERNS prefix must be held locally",
+  );
+  for (const wireBody of seenWireBodies()) {
+    for (const sample of samples) {
+      assert.equal(wireBody.includes(sample.token), false, `${sample.id} must never reach model wire`);
+    }
+  }
 });

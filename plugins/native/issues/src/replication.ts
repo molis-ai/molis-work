@@ -39,12 +39,13 @@ export const issuesCollection: PluginSyncCollectionDefinition = {
     apply(key, value) {
       const id = decode(key);
       if (value === null) {
+        db.prepare("DELETE FROM issue_creations WHERE issue_id=? AND submitter_id=?").run(id, owner);
         db.prepare("DELETE FROM issues WHERE id=? AND submitter_id=?").run(id, owner);
         return;
       }
       const row = validate(value, id, owner, context.spaceId);
       const current = db.prepare("SELECT submitter_id,version FROM issues WHERE id=?").get(id) as { submitter_id: string; version: number } | undefined;
-      if (current && current.submitter_id !== owner) invalid("Issue 标识属于其他用户", "scope");
+      if (current && current.submitter_id !== owner) invalid("issues.error.scope_other_user", "scope");
       const high = db.prepare("SELECT version FROM issue_editor_versions WHERE id=?").get(id) as { version: number } | undefined;
       row.version = Math.max(Number(row.version), current?.version ?? 0, high?.version ?? 0) + 1;
       db.prepare("INSERT INTO issues (" + columns.join(",") + ") VALUES (" + columns.map(() => "?").join(",") +
@@ -57,12 +58,11 @@ export const issuesCollection: PluginSyncCollectionDefinition = {
 function validate(value: unknown, id: string, owner: string, spaceId: string): Row {
   const envelope = object(value);
   exact(envelope, ["format", "spaceId", "record"]);
-  if (envelope.format !== 1 || envelope.spaceId !== spaceId) invalid("Issue 同步空间不匹配", "scope");
+  if (envelope.format !== 1 || envelope.spaceId !== spaceId) invalid("issues.error.sync_scope", "scope");
   const row = object(envelope.record) as Row;
   exact(row, columns);
   if (row.id !== id || row.submitter_id !== owner || typeof row.title !== "string" ||
-    !row.title.trim() || exceedsCharacters(row.title, 200) || typeof row.description !== "string" ||
-    exceedsCharacters(row.description, 100_000) || !["bug", "experience", "feature"].includes(String(row.type)) ||
+    !row.title.trim() || typeof row.description !== "string" || !["bug", "experience", "feature"].includes(String(row.type)) ||
     !["manual", "assistant", "mcp"].includes(String(row.entered_via)) ||
     !Number.isSafeInteger(row.version) || Number(row.version) < 1 ||
     !stamp(row.created_at) || !stamp(row.updated_at)) invalid();
@@ -81,7 +81,7 @@ function validate(value: unknown, id: string, owner: string, spaceId: string): R
       !["host_snapshot", "client_reported"].includes(String(page.provenance))) invalid();
   }
   const images = parse(row.images_json);
-  try { validateIssueImages(images as IssueImage[]); } catch { invalid("Issue 图片内容不合法"); }
+  try { validateIssueImages(images as IssueImage[]); } catch { invalid("issues.error.sync_images_invalid"); }
   return row;
 }
 function object(value: unknown): Record<string, unknown> {
@@ -96,11 +96,14 @@ function parse(value: unknown): unknown {
   try { return JSON.parse(value); } catch { return invalid(); }
 }
 function stamp(value: unknown): boolean { return typeof value === "string" && Number.isFinite(Date.parse(value)); }
-function invalid(message = "Issue 同步数据不合法", code: Parameters<typeof syncError>[0] = "invalid"): never {
-  throw syncError(code, message);
+function invalid(reason: Parameters<typeof syncError>[1] = "issues.error.sync_invalid", code: Parameters<typeof syncError>[0] = "invalid"): never {
+  throw syncError(code, reason);
 }
 
 export const issuesSync: PluginSyncDeclaration = {
   protocol_version: 1,
-  collections: [{ id: "issues", title: "Issue 记录", schema_version: 1, requires: [], tracking: issuesCollection.tracking }],
+  // R8 owner catalog. The collection declares its keys, conflict rule and supported activation here.
+  collections: [{ id: "issues",
+      adapter: { projection: "owner", conflict: "keep-both", location: { surface: "issues", project: false, record: 1 } },
+      title: "Issue 记录", schema_version: 1, requires: [], tracking: issuesCollection.tracking }],
 };

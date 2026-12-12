@@ -1,6 +1,46 @@
 # Prologue SDK 构建来源
 
-## 当前包：official main 16d157178c（2026-12-04，第 113 批第二次换包：存盘内容不占资源共用上限、清会话撤掉自己名下的回执和审阅、池满单独一个错误码）
+## 当前包 · 官方 main `0838792be1`（2026-12-10，等待可省略截止时间）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **1,833,662 字节**，SHA-256 为 `1a46767ba572206cf5452863206bc7f1696dc5f686ce5408b6601a87bfd4d58a`。官方提交为 `0838792be19686ce2a2eeb7b737ba05fd385cda9`，树为 `8d91898e6d5d916a5c6088192b8988fe640eae1e`。用户于 2026-12-10 批准「改上游并换 vendor」。相对 #246 包，主线包含 [#247](https://github.com/molis-ai/molis-prologue/pull/247) 的 ask-user 文本长度修复，以及 [#248](https://github.com/molis-ai/molis-prologue/pull/248) 的可选等待期限。省略期限时，任务板等待和后台唤醒均持续等待结果或取消。
+
+从三份独立的官方 `git archive` 离线构建。前两份使用上游锁定的 Node 24.14.0，第三份使用 Work 的 Node 24.15.0，均使用 pnpm 11.9.0。两次 `cmp -s` 均通过。[上游 Quality](https://github.com/molis-ai/molis-prologue/actions/runs/48734625102) 已通过。来源表累计记录 180 个 Prologue 提交。上一份 #247 包可按 Git blob `beb9d36aa31277389db4c395fa6caf26149075f9` 找回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份：官方 main `4d5cd8c768`（2026-12-10，ask-user 文本回答默认不限长）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **1,833,051 字节**，SHA-256 为 `18ab04ea85bcab2a91dcc170426bcdd312ba4223bac083942a8e85037cc0b2e5`。官方 main 提交 `4d5cd8c7685612664c1275f0f0c28b40b00e8403` 的树是 `6c2cb705f745e2daab2afe8436faa44b1fd51c9b`，直接父提交为 #246。[Prologue #247](https://github.com/molis-ai/molis-prologue/pull/247) 去掉了工具说明中的 2000 字上限。Work 采用 SDK 的文本题默认值，并在开题前丢弃模型给出的单题 `maxLength`。
+
+## 历史包：official main 8c2d293677（2026-12-10，单次调用带工具交答案）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **1,832,836 字节**，SHA-256 为 `b3de8282a4677680e4ad2e4f52d2fa12b46eacb9302b8697030a951dc19125cb`。源码取自官方 main 提交 `8c2d29367760b31708682413b6dcdaffba5e6541`，树为 `a96ba815878018e88b2a911f4ffb750e4d88947f`。用户 2026-12-10 确认先合上游、再换包（写死整改方案第 9 节 Q7，W0-1b）。相对 #244 多两个首父提交：[#245](https://github.com/molis-ai/molis-prologue/pull/245) · [#246](https://github.com/molis-ai/molis-prologue/pull/246)
+
+- #245：模型用 `read-image` 读工作区图片时，原图随下一次模型请求带上，并按会话的收件上限核大小。
+- #246：单次 Run（不带驱动器）新增 `StartRunInput.tools`，只声明、不执行；两条内置协议线都把工具与 `params.toolChoice` 送出。`collectRun()` 新增 `toolCalls`，原样交回解析后的参数。正常完成时按声明核每个调用：没声明的名字报 `TOOL_UNKNOWN`，参数对不上 schema 报 `TOOL_ARGUMENTS_INVALID`，这一跑以 `failed` 收场，调用仍留在 `toolCalls` 里。声明重名或 schema 坏了在发出前失败；带驱动器的 Agent 跑给了 `start.tools` 也在开跑前失败。没声明工具的调用行为与缓存指纹不变。
+
+用上游锁定的 Node 24.14.0 和 pnpm 11.9.0 在两份干净源码中分别离线构建，两个包字节一致；第三份干净源码用 Work 的 Node 24.15.0 构建，也与之逐字节一致。[上游 Quality 运行 48520839691](https://github.com/molis-ai/molis-prologue/actions/runs/48520839691) 在 `8c2d293676` 上成功。来源表累计记录 178 个 Prologue 提交，上一份 #244 包按 Git blob `94a61b01d3562900246d351d695c4c225396a519` 可找回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份：official main 8f9ce64957（2026-12-09，Wave 1 复查修复）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **1,829,226 字节**，SHA-256 为 `98bd042ecd1a6371d4bb022b64c02d6d5ffa460a33d0950f7548b3571bb320f9`。源码取自官方 main 提交 `8f9ce6495785f32ce271c0bea2abaf8881489911`，树为 `f98b47e96f810654608262b0b0ffd79886f3f4bc`。从 #240 到此提交依次包含文档整理 #241、Wave 1 加固 #242、授权、对账和取消修复 #244。[#241](https://github.com/molis-ai/molis-prologue/pull/241) · [#242](https://github.com/molis-ai/molis-prologue/pull/242) · [#244](https://github.com/molis-ai/molis-prologue/pull/244)
+
+Work 分别从模型配置与 MCP 连接器解析账号，并按用途和原引用缓存 SDK 句柄。消费验收覆盖模型调用、MCP Bearer 重启、OAuth 刷新和撤权。#244 新建的加密会话索引可以跨进程重开。#240 所写的旧加密索引在 #244 上会报 `STORAGE_ENCRYPTION_UNAVAILABLE`，原记录仍可由 #240 打开。
+
+用上游锁定的 Node 24.14.0 和 pnpm 11.9.0 在两份干净源码中分别离线构建，两个包字节一致。Work 使用 Node 24.15.0 和 pnpm 11.9.0 消费。来源表累计记录 176 个 Prologue 提交，旧 #240 包按 Git blob `2b1c953f1d8d643b1eb74316f62052b3d425fd18` 可找回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份：official main cd6db35d22（2026-12-06，第 113 批第三次换包：放开记忆草稿 16 条 / 1000 字 / 引用 200 字硬上限）
+
+运行包为 `prologue-sdk-0.1.0-rc.4.tgz`，**1,803,522 字节**，SHA-256 `5d8aad9c32078f2fbfe62327cdfc827f684d2d7898fce73cf1d18ee8072f1464`。来自上游 `molis-ai/molis-prologue` 官方 main 提交 `cd6db35d22e23e2c3635c0e83c260aa2128d5e9d`（[Prologue #240](https://github.com/molis-ai/molis-prologue/pull/240)，树 `5dc2a6b310aa061a1ff84162136f7cbfaac4a0be`），无 vendor 补丁。上游版本号没升，文件名沿用 `0.1.0-rc.4`，`horizontal/agent-host/package.json` 的 `file:` 路径不变，只更新 `pnpm-lock.yaml` 里的 integrity。用户 2026-12-06 确认放开上游记忆上限并换包至合入后的官方 main 提交 `cd6db35d22`。
+
+本包相对上一份来源 `16d157178c` 多 main 上的两个首父提交：
+- [#239](https://github.com/molis-ai/molis-prologue/pull/239)（`2b6a3b69`）：纯文档（Window B3 短时压缩方案）。
+- [#240](https://github.com/molis-ai/molis-prologue/pull/240)（`cd6db35d22`）：按决定 70 与用户 2026-12-06 §5.2 裁决，去掉 SDK 写死的记忆提炼 16 条草稿、`maxDraftChars = 1000`、`maxEvidenceText = 200` 上限，改为调用方可按需配置（`policy.formation.{maxDrafts, maxDraftChars, maxQuoteChars}` 与 `policy.limits.maxEvidenceText`，默认不限），只保留 L5 物理/DoS `contentLimits` 与非引用结构化元数据 4096 字上限。
+
+核验：
+- 两份独立官方 `git archive` 用 Work 锁定的 Node 24.15.0 与 pnpm 11.9.0 离线构建打包，`cmp -s` 逐字节一致。
+- [上游 Quality 运行 47681998978](https://github.com/molis-ai/molis-prologue/actions/runs/47681998978) 在 PR #240 上成功。
+- 现核查 173 个 Prologue 提交。上一份同名 `0.1.0-rc.4`（`16d157178c`）包可按 `patch-history.json` 的 Git blob 找回。
+
+## 上一份：official main 16d157178c（2026-12-04，第 113 批第二次换包：存盘内容不占资源共用上限、清会话撤掉自己名下的回执和审阅、池满单独一个错误码）
 
 运行包为 `prologue-sdk-0.1.0-rc.4.tgz`，**1,802,391 字节**，SHA-256 `a75362cc3155900c2a5507acffd6ae4863eb6058c67ff04ef7f83484ba1e5a1a`。来自上游 `molis-ai/molis-prologue` 官方 main 提交 `16d157178c312e2604506bbea6e2b3b1a5689de6`（[Prologue #238](https://github.com/molis-ai/molis-prologue/pull/238)，树 `6f80954a725a364027f5515ad9f044456f588d9d`），无 vendor 补丁。上游版本号没升，文件名沿用 `0.1.0-rc.4`，`horizontal/agent-host/package.json` 的 `file:` 路径不变，只更新 `pnpm-lock.yaml` 里的 integrity。用户 2026-12-04 确认第二次换包提交为 `16d157178c`。
 

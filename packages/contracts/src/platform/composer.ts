@@ -43,7 +43,7 @@ export interface ComposerPickOutput { items: ComposerPickItem[] }
 
 // Fixed by the platform: a declaration must carry these exactly, so a provider cannot widen the input under the same type name.
 export const COMPOSER_PICK_INPUT_SCHEMA: ActionSchema = inputSchemaFor<ComposerPickInput>()(closed({
-  query: { type: "string", maxLength: 200 },
+  query: { type: "string" },
   limit: { type: "integer", minimum: 1, maximum: 50 },
   near: ACTION_SUBJECT_SCHEMA,
 }, ["query", "limit"]));
@@ -55,7 +55,7 @@ export const COMPOSER_PICK_OUTPUT_SCHEMA: ActionSchema = closed({
 export type ComposerMaterial =
   | { kind: "attachment"; ref: string; title: string }
   /** `source` is for display only, as `AssistantMaterial.capability` is; the target authorizes by the reference's owner. */
-  | { kind: "material"; ref: MaterialRef; title: string; source: { capability_id: string; version: number; provider_id: string };
+  | { kind: "material"; ref: MaterialRef; title: string; source: { capability_id: string; provider_id: string };
       /** A system-search pick keeps its hit for search.open, including sources that offer only a snippet. */
       search?: { hit_id: string; snippet: string; plugin_id: string; plugin_title: string } };
 
@@ -69,6 +69,4 @@ export const composerErrors = defineErrorCodes("composer", {
   source_unavailable: "unavailable",
   /** The target cannot read a picked reference at send time; the send stops with the draft and the pick kept. */
   subject_unreadable: "not_found",
-  /** The mount page's own required check names what is missing. */
-  required_missing: "invalid",
 });

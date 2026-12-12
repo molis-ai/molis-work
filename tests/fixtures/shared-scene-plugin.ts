@@ -17,7 +17,6 @@ const bindingAction: ActionDefinition<{ session_id: string }, {
   session_id: string; project_id: string; archived: boolean; runtime: { runtime_id: string; session_id: string } | null;
 }> = {
   capability_id: "altcoder.sessions.binding.read",
-  version: 1,
   operation: "query",
   action: {
     title: "读取 Alt Coder 会话绑定",
@@ -52,7 +51,6 @@ export interface AltCoderRunInput {
 
 const runAction: ActionDefinition<AltCoderRunInput, { session_id: string; runtime_session_id: string; run: AgentRunRef }> = {
   capability_id: "altcoder.sessions.run",
-  version: 1,
   operation: "command",
   action: {
     title: "运行 Alt Coder 会话轮次",
@@ -87,7 +85,6 @@ const runAction: ActionDefinition<AltCoderRunInput, { session_id: string; runtim
 
 const enqueueAction: ActionDefinition<{ session_id: string; run_id: string }, { outcome: "queued" | "skipped"; task_key: string | null }> = {
   capability_id: "altcoder.sessions.learn",
-  version: 1,
   operation: "command",
   action: {
     title: "提交 Alt Coder 自动记忆学习",
@@ -142,24 +139,17 @@ export function createSharedScenePlugin(options: { pluginId?: string; name?: str
 
   const manifest: PluginManifest = {
     plugin_uuid: pluginId,
-    version: "1.0.0",
     name,
     summary: "与内置 Coding 共享同一 coding 记忆场景的独立测试插件。",
     kind: "app",
     memory_scene: scene,
-    publisher: { publisher_id: "example", signature: `fixture:${pluginId}` },
+    publisher: { publisher_id: "example" },
     entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [
       { permission: "artifact:read", reason: "读取本插件会话绑定与发起受控学习" },
     ],
     capabilities: {
       provides: [],
-      consumes: [
-        agent.createSession.capability_id,
-        agent.startRun.capability_id,
-        memoryLearningActions.enqueue.capability_id,
-        memoryLearningActions.form.capability_id,
-      ],
     },
     artifacts: { produces: [], consumes: [] },
     ports: { inputs: [], outputs: [] },
@@ -194,7 +184,6 @@ export function createSharedScenePlugin(options: { pluginId?: string; name?: str
       const handlers: ActionHandlerBinding[] = [
         {
           capability_id: bindingAction.capability_id,
-          version: bindingAction.version,
           handle: (_call, raw) => {
             const sessionId = String(recordOf(raw).session_id);
             bindingCalls.push(sessionId);
@@ -210,7 +199,6 @@ export function createSharedScenePlugin(options: { pluginId?: string; name?: str
         },
         {
           capability_id: runAction.capability_id,
-          version: runAction.version,
           handle: async (call, raw) => {
             const body = recordOf(raw);
             const sessionId = String(body.session_id);
@@ -251,7 +239,6 @@ export function createSharedScenePlugin(options: { pluginId?: string; name?: str
         },
         {
           capability_id: enqueueAction.capability_id,
-          version: enqueueAction.version,
           handle: async (call, raw) => {
             const body = recordOf(raw);
             const check = sourceCheck(() => { call.assert_authority_current?.(); });
@@ -268,7 +255,6 @@ export function createSharedScenePlugin(options: { pluginId?: string; name?: str
         },
         {
           capability_id: learningRunAction.capability_id,
-          version: learningRunAction.version,
           handle: async (call, raw) => {
             const body = recordOf(raw);
             const sessionId = String(body.session_id);

@@ -8,21 +8,36 @@ import type {
   PluginInstanceRecord,
   PluginRuntimeApi,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { comparePluginVersions } from "@molis-ai/molis-work-plugin-sdk";
+import { systemOutputSource } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { platformDefinition } from "./platform-definitions.js";
 import { buildEventContract, type PluginEventContract } from "./event-contract.js";
 import { pluginManifestDigest } from "./identity.js";
-import { persistReleaseArtifact, resolveInstalledEntry, startInstallInput } from "./supervisor-releases.js";
-import { holdsFailedDatabaseUpgrade } from "./plugin-database-version.js";
+import { defaultGrants } from "./install-rules.js";
+import { ownerBuildConsents } from "./consent-rules.js";
+import { safeVersionDetails } from "./runtime-rules.js";
 import type { PluginActiveInstance, PluginContributionSource, PluginHostLifecycle } from "./lifecycle.js";
-import {
-  type PluginRuntimeReleaseArtifactRepository,
-} from "./release-artifacts.js";
 import {
   resolvePluginActivation,
   type PluginCapabilityProvider,
   type PluginResolutionDiagnostic,
 } from "./resolution.js";
+
+function startInstallInput(
+  entry: PluginSupervisorEntry,
+  installs: readonly PluginInstanceRecord[],
+  sources: (pluginId: string) => { readonly definition: PluginDefinition } | undefined,
+  owns: (definition: PluginDefinition) => boolean,
+) {
+  const manifest = entry.definition.manifest;
+  const input = { definition: entry.definition, deployment: entry.deployment ?? "local" as const, grants: entry.grants ?? defaultGrants(manifest, installs) };
+  if (!owns(entry.definition)) return input;
+  const ownedSource = (pluginId: string): boolean => {
+    if (systemOutputSource(pluginId)) return true;
+    const source = sources(pluginId);
+    return !!source && owns(source.definition);
+  };
+  return { ...input, consents: ownerBuildConsents(manifest, ownedSource) };
+}
 
 /**
  * Starts a set of Plugins with per-Plugin isolation.
@@ -35,18 +50,13 @@ import {
  */
 
 export interface PluginSupervisorEntry {
-  /** Latest Host-provided definition; kept as the manual upgrade candidate. */
+  /** Latest Host-provided definition; kept as the manual replacement candidate. */
   definition: PluginDefinition;
   deployment?: PluginDeployment;
   /** Defaults to every permission the Manifest declares (install means grant). Code the Host's build owns does not use it: it holds every declared permission (`hostBuildGrants`). */
   grants?: string[];
   /** Host-persisted initial enablement. False registers the entry without activating it. */
   enabled?: boolean;
-  /** Trusted Host adapter for retaining and restoring this Native factory. */
-  releaseArtifact?: {
-    capture(): string | Promise<string>;
-    restore(moduleSource: string): PluginDefinition | Promise<PluginDefinition>;
-  };
 }
 
 /** A person's activation of a particular installation, already selected by its Host. */
@@ -59,16 +69,13 @@ interface PluginEnableControl {
 const enableReplaced = () => new ActionError("actions.provider_replaced", "原插件安装或启用状态已变化，请重新查看");
 const sameRelease = (record: PluginInstanceRecord, original: PluginInstanceRecord) =>
   record.install_id === original.install_id && record.installation_generation === original.installation_generation
-    && record.plugin_id === original.plugin_id && record.publisher_signature === original.publisher_signature
-    && record.version === original.version && record.manifest_digest === original.manifest_digest;
+    && record.plugin_id === original.plugin_id
+    && record.package_digest === original.package_digest && record.manifest_digest === original.manifest_digest;
 
+/** An installation whose registered content differs from what it runs (decision 70: same UUID, other content; no version order). */
 export interface PluginUpgradeCandidate {
   plugin_id: string;
   install_id: string;
-  installed_version: string;
-  target_version: string;
-  mode: "compatible" | "migratable" | "unsupported";
-  can_upgrade: boolean;
 }
 
 export type PluginSupervisorStatus = "starting" | "running" | "failed" | "blocked";
@@ -81,6 +88,8 @@ export interface PluginSupervisorState {
   code: string | null;
   /** User-safe reason. Never a raw stack or provider diagnostic. */
   message: string | null;
+  /** Safe numeric store-version mismatch fields (`found`, `expected`, `recorded_version`, `declared_version`), never paths or raw error strings. */
+  details?: Readonly<Record<string, number>>;
 }
 
 export interface PluginSupervisorReport {
@@ -108,8 +117,8 @@ type SupervisorRuntime = PluginRuntimeApi & {
   contribution(installId: string, source?: (source: PluginContributionSource) => void): PluginContribution | null;
   /**
    * Whether the Host's build owns a definition (`PluginOwners.owns`). Owned code's install record is moved onto this build on start
-   * whatever it holds, no stored release is restored for it and the Host agrees to its consents; every other entry keeps the rules that
-   * need a person's confirmation or a declared upgrade source (the version engine, retired in X-5a).
+   * whatever it holds, no stored release is restored for it and the Host agrees to its consents; every other entry needs the person's
+   * confirmation of other content (decision 70: no version numbers).
    */
   owns(definition: PluginDefinition): boolean;
 };
@@ -118,15 +127,19 @@ export class PluginSupervisor implements PluginHostLifecycle {
   readonly #runtime: SupervisorRuntime;
   readonly #owns = (definition: PluginDefinition): boolean => this.#runtime.owns(definition);
   readonly #hostCapabilities: readonly PluginCapabilityProvider[];
-  readonly #releaseArtifacts?: PluginRuntimeReleaseArtifactRepository;
   /** Candidate definitions remain available for manual upgrade. */
   readonly #entries = new Map<string, PluginSupervisorEntry>();
   /** Implementation selected for the currently installed Runtime record. */
   readonly #activeEntries = new Map<string, PluginSupervisorEntry>();
-  /** What each installation was granted when it last started or changed version, so `grantsOf` answers from memory. */
+  /** What each installation was granted when it last started or changed content, so `grantsOf` answers from memory. */
   readonly #grants = new Map<string, readonly string[]>();
+  /**
+   * What the installation this supervisor is starting now was granted (batch 113 P3): a plugin asks for platform services in its own start,
+   * before it runs, and the Host's permission service answers it from here. Dropped when the start ends and on revoke (C-09).
+   */
+  readonly #startingGrants = new Map<string, readonly string[]>();
   readonly #states = new Map<string, PluginSupervisorState>();
-  readonly #inFlight = new Map<string, Promise<PluginSupervisorState>>();
+  readonly #inFlight = new Map<string, { readonly promise: Promise<PluginSupervisorState>; readonly releaseQuarantine: boolean }>();
   readonly #contracts = new Map<string, PluginEventContract>();
   readonly #generations = new Map<string, number>();
   readonly #revoked = new Set<string>();
@@ -136,15 +149,18 @@ export class PluginSupervisor implements PluginHostLifecycle {
   readonly #epochs = new Map<string, number>();
   readonly #pending = new Map<string, number>();
   readonly #gates = new Map<string, Promise<void>>();
+  readonly #directoryChanged?: () => void;
   readonly #activationListeners = new Set<(pluginId: string) => void>();
+  /** Per Plugin, who is told when its instance may have stopped being active (`PluginActiveInstance.watch`). */
+  readonly #changeListeners = new Map<string, Set<() => void>>();
   readonly #peerSources?: (pluginId: string) => { readonly definition: PluginDefinition } | undefined;
   #generation = 0;
 
   constructor(
     runtime: SupervisorRuntime,
     options: {
+      changed?: () => void;
       hostCapabilities?: readonly PluginCapabilityProvider[];
-      releaseArtifacts?: PluginRuntimeReleaseArtifactRepository;
       /**
        * The definitions the partition's other instances may run (a plugin with a library in each partition runs as its own): a default
        * wiring's source among them is named, for the Host's consent on its build's behalf, as one of this start list's would be.
@@ -152,10 +168,10 @@ export class PluginSupervisor implements PluginHostLifecycle {
       peerSources?: (pluginId: string) => { readonly definition: PluginDefinition } | undefined;
     } = {},
   ) {
+    this.#directoryChanged = options.changed;
     this.#runtime = runtime;
     this.#peerSources = options.peerSources;
     this.#hostCapabilities = options.hostCapabilities ?? [];
-    this.#releaseArtifacts = options.releaseArtifacts;
   }
 
   async start(entries: readonly PluginSupervisorEntry[], control?: { assertCurrent?: () => void }): Promise<PluginSupervisorReport> {
@@ -165,20 +181,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
       const entry = { ...given, definition: platformDefinition(given.definition) }, pluginId = entry.definition.manifest.plugin_uuid;
       this.#entries.set(pluginId, entry);
       if (entry.enabled === false) this.revoke(pluginId);
-      let active: PluginSupervisorEntry;
-      try {
-        active = await resolveInstalledEntry(entry, this.#runtime.list(), this.#owns, this.#releaseArtifacts, control?.assertCurrent);
-        control?.assertCurrent?.();
-      } catch (error) {
-        control?.assertCurrent?.();
-        // Keep the candidate registered for the market even when its old
-        // installed implementation cannot be restored in this process.
-        this.#activeEntries.delete(pluginId);
-        this.#fail(pluginId, this.#runtime.list().find(record => record.plugin_id === pluginId
-          && record.publisher_signature === entry.definition.manifest.publisher.signature
-          && record.state !== "uninstalled")?.install_id ?? null, safeCode(error), safeMessage(error));
-        continue;
-      }
+      const active = entry;
       this.#activeEntries.set(pluginId, active);
       try {
         this.#contracts.set(pluginId, buildEventContract(active.definition));
@@ -189,7 +192,6 @@ export class PluginSupervisor implements PluginHostLifecycle {
         this.#entries.delete(pluginId);
         this.#activeEntries.delete(pluginId);
         this.#fail(pluginId, this.#runtime.list().find(record => record.plugin_id === pluginId
-          && record.publisher_signature === entry.definition.manifest.publisher.signature
           && record.state !== "uninstalled")?.install_id ?? null, safeCode(error), safeMessage(error));
       }
     }
@@ -207,33 +209,50 @@ export class PluginSupervisor implements PluginHostLifecycle {
         code: diagnostic?.code ?? "plugin.dependency_unsatisfied",
         message: diagnostic?.message ?? "依赖未满足",
       });
+      this.#changed(pluginId);
     }
 
+    // Each Plugin starts once the Plugins it requires have finished starting (running or failed); Plugins that do not wait on each other
+    // start concurrently. `order` lists providers first, so every dependency's start is already scheduled when its dependent is reached.
+    const starts = new Map<string, Promise<PluginSupervisorState>>();
     for (const pluginId of resolution.order) {
-      this.#begin(pluginId);
-      const activation = this.#activate(pluginId, control?.assertCurrent);
-      this.#finish(pluginId, activation);
-      await activation;
+      const dependencies = (resolution.dependencies[pluginId] ?? []).flatMap((dependency) => starts.get(dependency) ?? []);
+      starts.set(pluginId, Promise.allSettled(dependencies).then(() => {
+        this.#begin(pluginId);
+        const activation = this.#activate(pluginId, control?.assertCurrent);
+        this.#finish(pluginId, activation);
+        return activation;
+      }));
     }
+    // A stale caller (`assertCurrent`) refuses every start that has not committed; the start reports it once all have settled.
+    const refused = (await Promise.allSettled(starts.values())).find((result) => result.status === "rejected");
+    if (refused) throw refused.reason;
 
     return this.#report(resolution.diagnostics);
   }
 
   /**
    * Restart exactly one Plugin. Siblings keep running and keep their state.
-   * Concurrent calls for the same Plugin share one attempt.
+   * Concurrent calls for the same Plugin share one attempt; an explicit `release_quarantine: true`
+   * never gets silently swallowed by an in-flight ordinary restart.
    */
   async restart(pluginId: string, options: { release_quarantine?: boolean } = {}): Promise<PluginSupervisorState> {
+    const release = options.release_quarantine === true;
     const pending = this.#inFlight.get(pluginId);
-    if (pending) return await pending;
+    if (pending) {
+      const state = await pending.promise;
+      if (!release || pending.releaseQuarantine) return state;
+      return this.restart(pluginId, options);
+    }
     this.#begin(pluginId);
-    const attempt = this.#restart(pluginId, options.release_quarantine === true);
+    const attempt = this.#restart(pluginId, release);
     this.#finish(pluginId, attempt);
-    this.#inFlight.set(pluginId, attempt);
+    const entry = { promise: attempt, releaseQuarantine: release };
+    this.#inFlight.set(pluginId, entry);
     try {
       return await attempt;
     } finally {
-      if (this.#inFlight.get(pluginId) === attempt) this.#inFlight.delete(pluginId);
+      if (this.#inFlight.get(pluginId) === entry) this.#inFlight.delete(pluginId);
     }
   }
 
@@ -292,6 +311,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
     if (!this.#entries.has(pluginId)) return;
     const busy = (this.#pending.get(pluginId) ?? 0) > 0;
     this.#revoked.add(pluginId);
+    this.#startingGrants.delete(pluginId);
     this.#generations.delete(pluginId);
     this.#generation += 1;
     this.#tokens.delete(pluginId);
@@ -305,6 +325,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
         message: "插件已撤销启用",
       });
     }
+    this.#changed(pluginId);
     const installId = existing?.install_id ?? null;
     if (busy || installId === null || existing?.status === "blocked") return;
     let runtimeState: string | null = null;
@@ -365,10 +386,10 @@ export class PluginSupervisor implements PluginHostLifecycle {
 
   installation(pluginId: string) {
     if (!this.#isEnabled(pluginId)) return undefined;
-    const manifest = this.#activeEntries.get(pluginId)?.definition.manifest;
-    const record = this.#runtime.list().find(item => item.plugin_id === pluginId && item.publisher_signature === manifest?.publisher.signature && item.state !== "uninstalled");
-    return record ? { install_id: record.install_id, installation_generation: record.installation_generation, version: record.version,
-      running: record.state === "running" && this.#runtime.contribution(record.install_id) !== null, grants: [...record.grants] } : undefined;
+    const record = this.#runtime.list().find(item => item.plugin_id === pluginId && item.state !== "uninstalled");
+    return record ? { install_id: record.install_id, installation_generation: record.installation_generation, manifest_digest: record.manifest_digest,
+      running: record.state === "running" && this.#runtime.contribution(record.install_id) !== null,
+      holds: (permission: string) => this.#runtime.holds(record.install_id, permission) } : undefined;
   }
 
   manifest(pluginId: string): PluginManifest | undefined {
@@ -379,10 +400,20 @@ export class PluginSupervisor implements PluginHostLifecycle {
    * What the running installation of an enabled plugin was granted, read from memory and never from the store (the permission service's
    * answers are synchronous and touch no disk). Nothing for a plugin switched off, uninstalled, blocked or not running. Every way an
    * installation's grants change passes here: a start or restart, an upgrade or rollback (the version the person confirmed), and a
-   * reinstall, which is a new start; switching off and uninstalling revoke first.
+   * reinstall, which is a new start; switching off and uninstalling revoke first. While this supervisor starts the installation (switching
+   * it on included), what it is being started with: the plugin's own start asks for its services before it runs.
    */
   grantsOf(pluginId: string): readonly string[] | undefined {
+    const starting = this.#startingGrants.get(pluginId);
+    if (starting) return starting;
     return this.#isEnabled(pluginId) && this.#states.get(pluginId)?.status === "running" ? this.#grants.get(pluginId) : undefined;
+  }
+
+  /** Runs one start of the plugin's installation with `grants` answered by `grantsOf` until it ends or is revoked. */
+  async #startingWith<T>(pluginId: string, grants: readonly string[], work: () => Promise<T>): Promise<T> {
+    const held = Object.freeze([...grants]);
+    this.#startingGrants.set(pluginId, held);
+    try { return await work(); } finally { if (this.#startingGrants.get(pluginId) === held) this.#startingGrants.delete(pluginId); }
   }
 
   upgradeCandidates(): PluginUpgradeCandidate[] {
@@ -392,38 +423,18 @@ export class PluginSupervisor implements PluginHostLifecycle {
       if (this.#runtime.owns(entry.definition)) continue; // it follows the Host's build at start: the market has nothing to confirm for it
       const target = entry.definition.manifest;
       const current = records.find(record => record.plugin_id === pluginId
-        && record.publisher_signature === target.publisher.signature
         && record.state !== "uninstalled");
-      if (!current || current.version === target.version || comparePluginVersions(target.version, current.version) <= 0) continue;
-      const compatibility = target.upgrade_compatibility;
-      const compatible = (compatibility?.compatible_from_versions ?? []).includes(current.version);
-      const migratable = (compatibility?.migratable_from_versions ?? []).includes(current.version);
-      candidates.push({
-        plugin_id: pluginId,
-        install_id: current.install_id,
-        installed_version: current.version,
-        target_version: target.version,
-        mode: compatible ? "compatible" : migratable ? "migratable" : "unsupported",
-        can_upgrade: compatible || (migratable && typeof entry.definition.validateUpgrade === "function"),
-      });
+      // Decision 70: other content is a replacement to confirm, in either direction.
+      if (!current || current.manifest_digest === pluginManifestDigest(target)) continue;
+      candidates.push({ plugin_id: pluginId, install_id: current.install_id });
     }
     return candidates.sort((left, right) => left.plugin_id.localeCompare(right.plugin_id));
   }
 
   async upgrade(pluginId: string, definition?: PluginDefinition, options?: Omit<Parameters<PluginRuntimeApi["upgrade"]>[0], "install_id" | "definition" | "deployment">): Promise<PluginSupervisorState> {
-    return this.#changeVersion(pluginId, definition, false, options);
-  }
-
-  async rollback(pluginId: string, definition: PluginDefinition): Promise<PluginSupervisorState> {
-    return this.#changeVersion(pluginId, definition, true);
-  }
-
-  async #changeVersion(pluginId: string, definition: PluginDefinition | undefined, rollbackCode: boolean, options?: Parameters<PluginSupervisor["upgrade"]>[2]): Promise<PluginSupervisorState> {
-    const { grants, assertCurrent, assertCommitted, previousManifest } = options ?? {};
+    const { grants, assertCurrent } = options ?? {};
     assertCurrent?.();
     const prior = this.#entries.get(pluginId), entry = definition ? { ...prior, definition: platformDefinition(definition) } : prior;
-    // A switched-off install is not registered after a Host restart: the target stands in for its entry, and an
-    // answer about a plugin nobody registered is not remembered.
     const refuse = (installId: string | null, code: string, message: string): PluginSupervisorState => prior
       ? this.#fail(pluginId, installId, code, message) : { plugin_id: pluginId, status: "failed", install_id: installId, code, message };
     if (!entry) return refuse(null, "plugin_unknown", "没有登记过这个插件");
@@ -437,46 +448,38 @@ export class PluginSupervisor implements PluginHostLifecycle {
       return refuse(this.#states.get(pluginId)?.install_id ?? null, safeCode(error), safeMessage(error));
     }
     const current = this.#runtime.list().find(record => record.plugin_id === pluginId
-      && record.publisher_signature === entry.definition.manifest.publisher.signature
       && record.state !== "uninstalled");
     if (!current) return refuse(null, "plugin.definition_missing", "找不到当前安装版本");
-    // Switching a plugin off and on is the person's call: a new version moves the installation and never starts it.
     const off = current.state === "disabled";
     if (!prior && !off) return refuse(null, "plugin_unknown", "没有登记过这个插件");
     if (this.#revoked.has(pluginId) && !off) return { plugin_id: pluginId, status: "failed", install_id: current.install_id, code: "plugin.revoked", message: "插件的停用还没有完成，请稍后再试" };
     const activeContract = this.#contracts.get(pluginId);
-    // Keep the candidate registered after a failed attempt so the same update
-    // can be retried. The active contract is switched for startup validation,
-    // then restored below if Runtime resumes the old implementation.
     this.#entries.set(pluginId, entry);
     this.#contracts.set(pluginId, candidateContract);
     try {
-      await persistReleaseArtifact(entry, this.#owns, this.#releaseArtifacts, assertCurrent);
       assertCurrent?.();
-      const receipt = rollbackCode ? await this.#runtime.rollback({ install_id: current.install_id, definition: entry.definition }) : await this.#runtime.upgrade({
+      const move = () => this.#runtime.upgrade({
         install_id: current.install_id,
         definition: entry.definition,
         deployment: entry.deployment ?? "local",
-        ...(grants ? { grants } : {}), assertCurrent, assertCommitted, previousManifest,
+        ...(grants ? { grants } : {}), assertCurrent,
       });
-      (assertCommitted ?? assertCurrent)?.();
+      const receipt = off ? await move() : await this.#startingWith(pluginId, grants ?? current.grants, move);
+      assertCurrent?.();
       this.#activeEntries.set(pluginId, { ...entry, grants: receipt.install.grants });
       if (off) { this.revoke(pluginId); return this.#revokedState(pluginId, receipt.install.install_id); }
       return this.#running(pluginId, receipt.install);
     } catch (error) {
       const failure = { plugin_id: pluginId, status: "failed" as const, install_id: current.install_id, code: safeCode(error), message: safeMessage(error) };
-      const recovered = this.#runtime.get(current.install_id), active = this.#states.get(pluginId);
-      // The failed attempt did not move the installation, so the old implementation, running or not, keeps its own
-      // event declarations; only the candidate entry stays registered for a retry.
-      if (recovered.version === current.version) { if (activeContract) this.#contracts.set(pluginId, activeContract); else this.#contracts.delete(pluginId); }
-      else { this.#activeEntries.set(pluginId, { ...entry, grants: recovered.grants }); this.#grants.set(pluginId, Object.freeze([...recovered.grants])); }
-      (recovered.version !== current.version ? assertCommitted ?? assertCurrent : assertCurrent)?.();
-      if (off) { if (!prior) this.#entries.delete(pluginId); return failure; } // still switched off, as the person left it
-      if (!this.#revoked.has(pluginId) && recovered.state === "running" && active?.status === "running" && active.install_id === current.install_id) {
-        // Return the failed upgrade operation to its caller without marking the restored old implementation unhealthy.
-        // Host routes and views continue to use it, and the unchanged candidate remains available for retry.
-        return failure;
+      const after = this.#runtime.get(current.install_id);
+      if (sameRelease(after, current)) {
+        if (activeContract) this.#contracts.set(pluginId, activeContract); else this.#contracts.delete(pluginId);
+      } else {
+        this.#activeEntries.set(pluginId, { ...entry, grants: after.grants });
+        this.#grants.set(pluginId, Object.freeze([...after.grants]));
       }
+      assertCurrent?.();
+      if (off) { if (!prior) this.#entries.delete(pluginId); return failure; }
       return this.#fail(pluginId, current.install_id, failure.code, failure.message);
     }
   }
@@ -492,7 +495,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
 
   activeInstance(pluginId: string): PluginActiveInstance | undefined {
     return currentPluginInstance({pluginId, enabled:()=>this.#isEnabled(pluginId), state:()=>this.#states.get(pluginId),
-      tokens:this.#tokens, contribution:(id, source)=>this.#runtime.contribution(id, source)});
+      tokens:this.#tokens, contribution:(id, source)=>this.#runtime.contribution(id, source), changes:listener=>this.#observeChanges(pluginId, listener)});
   }
 
   async #restart(pluginId: string, releaseQuarantine = false): Promise<PluginSupervisorState> {
@@ -519,9 +522,8 @@ export class PluginSupervisor implements PluginHostLifecycle {
         if (this.#revoked.has(pluginId) || (this.#epochs.get(pluginId) ?? 0) !== epoch) {
           return this.#revokedState(pluginId, installId);
         }
-        if (holdsFailedDatabaseUpgrade(record)) return this.#fail(pluginId, installId, record.last_error_code!, "插件库升级需要从安装入口重新确认");
         if (record.state === "crashed" || releaseQuarantine && record.state === "quarantined") {
-          const receipt = await this.#runtime.recover(installId, { release_quarantine: releaseQuarantine });
+          const receipt = await this.#startingWith(pluginId, record.grants, () => this.#runtime.recover(installId, { release_quarantine: releaseQuarantine }));
           if (this.#revoked.has(pluginId) || (this.#epochs.get(pluginId) ?? 0) !== epoch) {
             await this.#rollback(receipt.install.install_id);
             return this.#revokedState(pluginId, receipt.install.install_id);
@@ -530,7 +532,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
         }
       } catch (error) {
         if (this.#revoked.has(pluginId)) return this.#revokedState(pluginId, installId);
-        return this.#fail(pluginId, installId, safeCode(error), safeMessage(error));
+        return this.#fail(pluginId, installId, safeCode(error), safeMessage(error), safeVersionDetails(error));
       }
     }
     return await this.#activate(pluginId);
@@ -545,8 +547,8 @@ export class PluginSupervisor implements PluginHostLifecycle {
       return this.#fail(pluginId, null, "plugin_unknown", `没有登记过插件 ${pluginId}`);
     }
     const epoch = this.#epochs.get(pluginId) ?? 0, sameEpoch = () => (this.#epochs.get(pluginId) ?? 0) === epoch;
-    if (enable && (enable.plugin_id !== pluginId || entry.definition.manifest.version !== enable.version
-      || entry.definition.manifest.publisher.signature !== enable.publisher_signature
+    if (enable && (enable.plugin_id !== pluginId || entry.definition.package_digest !== enable.package_digest
+      || entry.definition.manifest.plugin_uuid !== enable.plugin_id
       || pluginManifestDigest(entry.definition.manifest) !== enable.manifest_digest)) throw enableReplaced();
     let installId = enable?.install_id ?? this.#states.get(pluginId)?.install_id ?? null, enabledCommit = false;
     const assertStarting = enable ? () => {
@@ -556,8 +558,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
     } : assertCurrent;
     try {
       if (installId === null) {
-        if (entry.definition.execution === "sandbox" && entry.grants === undefined) throw new Error("生成插件必须先确认安装权限，不能自动授予全部必需权限");
-        await persistReleaseArtifact(entry, this.#owns, this.#releaseArtifacts, assertCurrent);
+        if (entry.definition.execution === "sandbox" && !this.#owns(entry.definition) && entry.grants === undefined) throw new Error("生成插件必须先确认安装权限，不能自动授予全部必需权限");
         assertCurrent?.();
         const installed = this.#runtime.install(startInstallInput(entry, this.#runtime.list(), pluginId => this.#entries.get(pluginId) ?? this.#peerSources?.(pluginId), this.#owns));
         installId = installed.install.install_id;
@@ -565,7 +566,9 @@ export class PluginSupervisor implements PluginHostLifecycle {
           return this.#revokedState(pluginId, installId);
         }
       }
-      const receipt = await this.#runtime.start(installId, { assertCurrent: assertStarting, beforeEffect: control?.beforeEffect });
+      const starting = installId;
+      const receipt = await this.#startingWith(pluginId, this.#runtime.get(starting).grants,
+        () => this.#runtime.start(starting, { assertCurrent: assertStarting, beforeEffect: control?.beforeEffect }));
       let refusal: { error: unknown } | undefined;
       if (enable) {
         try { await control?.beforeEffect(); assertCurrent?.(); } catch (error) { refusal = { error }; }
@@ -586,7 +589,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
       assertCurrent?.();
       if (enable && this.#runtime.get(enable.install_id).state === "disabled") throw error;
       if (!sameEpoch() || !enable && this.#revoked.has(pluginId)) return this.#revokedState(pluginId, installId);
-      return this.#fail(pluginId, installId, safeCode(error), safeMessage(error));
+      return this.#fail(pluginId, installId, safeCode(error), safeMessage(error), safeVersionDetails(error));
     }
   }
 
@@ -640,6 +643,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
     };
     this.#states.set(pluginId, state);
     this.#tokens.delete(pluginId);
+    this.#changed(pluginId);
     return { ...state };
   }
 
@@ -655,6 +659,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
       message: null,
     };
     this.#states.set(pluginId, state);
+    if (notify) this.#directoryChanged?.();
     if (notify) for (const listener of this.#activationListeners) listener(pluginId);
     return { ...state };
   }
@@ -664,6 +669,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
     installId: string | null,
     code: string,
     message: string,
+    details?: Readonly<Record<string, number>>,
   ): PluginSupervisorState {
     const state: PluginSupervisorState = {
       plugin_id: pluginId,
@@ -671,9 +677,30 @@ export class PluginSupervisor implements PluginHostLifecycle {
       install_id: installId,
       code,
       message,
+      ...(details ? { details } : {}),
     };
     this.#states.set(pluginId, state);
+    this.#changed(pluginId);
     return { ...state };
+  }
+
+  /** Tells the Plugin's watchers that its state changed; each asks its own instance whether it is still active. */
+  #changed(pluginId: string): void {
+    this.#directoryChanged?.();
+    for (const listener of [...this.#changeListeners.get(pluginId) ?? []]) {
+      try { listener(); } catch { /* Each watcher isolates its own failure. */ }
+    }
+  }
+
+  #observeChanges(pluginId: string, listener: () => void): () => void {
+    let listeners = this.#changeListeners.get(pluginId);
+    if (!listeners) this.#changeListeners.set(pluginId, listeners = new Set());
+    listeners.add(listener);
+    return () => {
+      const current = this.#changeListeners.get(pluginId);
+      if (!current?.delete(listener) || current.size) return;
+      this.#changeListeners.delete(pluginId);
+    };
   }
 
   #report(diagnostics: PluginResolutionDiagnostic[]): PluginSupervisorReport {

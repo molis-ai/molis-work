@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import { copyFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { BUILTIN_PLUGIN_REGISTRY, BUILTIN_PLUGIN_IDS, molisWorkHostProjectReference, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { BUILTIN_PLUGIN_REGISTRY, BUILTIN_PLUGIN_IDS, molisWorkHostProjectReference, recordProjectEnabledConsentAtHome, type LocalWebCatalogRunner, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { ProjectsModule } from "@molis-ai/molis-work-module-projects";
 import { LocalSqliteStorage } from "@molis-ai/molis-work-storage";
 
 /**
  * Reads echo what is stored. One historical record that an output contract no longer admits makes the whole read fail (a project page that does
- * not open), so every parameterless read in the directory runs over real data: these fixtures, and the golden Homes (specs/upgrade-continuity/
+ * not open), so every parameterless read in the directory runs over real data: these fixtures, and the golden Homes (specs/archive/upgrade-continuity/
  * golden-replay-design.md §4 step 4). An unexpected error is a broken read, not an acceptable business result.
  *
  * Node runs this file directly from scripts/, so it keeps to syntax that type stripping can erase.
@@ -17,59 +17,59 @@ export const needsNothing = (view: ActionView) => view.operation === "query"
   && view.action.input_schema?.type === "object" && !((view.action.input_schema.required as unknown[] | undefined)?.length);
 
 // These fixtures deliberately contain neither model settings nor a managed workspace.
-// Match the exact capability/version AND code; unknown exceptions still fail the gate.
+// Match the exact capability AND code; unknown exceptions still fail the gate.
 export const unavailableInFixture: Record<string, string> = {
   // Git's repository read: the Host's projects.workspace.git.inspect, registered only with folder wiring, is the Git plugin's since 109-2.
-  "git.inspect@1": "actions.dependency_missing",
-  "git.operations@1": "actions.dependency_missing",
-  "git.pr-support@1": "actions.dependency_missing",
-  "git.results@1": "actions.dependency_missing",
-  "git.state@1": "actions.dependency_missing",
-  "git.summary@1": "actions.dependency_missing",
+  "git.inspect": "actions.dependency_missing",
+  "git.operations": "actions.dependency_missing",
+  "git.pr-support": "actions.dependency_missing",
+  "git.results": "actions.dependency_missing",
+  "git.state": "actions.dependency_missing",
+  "git.summary": "actions.dependency_missing",
   // The platform materials service reads the project's folders through the workspace file read, which these fixtures do not run.
-  "materials.position@1": "actions.dependency_missing",
+  "materials.position": "actions.dependency_missing",
   // Memory V0: both answer for the memory session the caller's own entry is bound to, which comes from the call context and never from input
   // (trusted identity, AGENTS.md); a person's read from no session must name a scope, and a session clear has nothing to clear.
-  "memory.operations.list@1": "memory.invalid",
+  "memory.operations.list": "memory.invalid",
 };
 
 // WUA-16 / WUA-26: local and restored fixtures lack central account configuration.
 // Each read must be refused. The authenticated reads are covered against Auth in account-management.test.mjs.
 const accountReadsRequiringConfiguration = new Set([
-  "account.login-methods.read@1",
-  "account.tenant-creation-policy.read@1",
-  "account.tenants.list@1",
-  "account.invitations.list@1",
-  "account.ownership.list@1",
-  "account.platform-tenants.list@1",
-  "account.platform-audit.list@1",
+  "account.login-methods.read",
+  "account.tenant-creation-policy.read",
+  "account.tenants.list",
+  "account.invitations.list",
+  "account.ownership.list",
+  "account.platform-tenants.list",
+  "account.platform-audit.list",
 ]);
 
 /** These reads are advertised to the person, but execute only inside their authenticated page. */
 const protectedReads: Readonly<Record<string, (projectId: string) => { path: string; method: "GET" }>> = {
-  "agent.authorizations.list@1": projectId => ({ path: `/api/settings/authorizations?project=${encodeURIComponent(projectId)}`, method: "GET" }),
-  "automation.recommendations.scan@1": projectId => ({ path: `/projects/${encodeURIComponent(projectId)}/api/automation/recommendations`, method: "GET" }),
-  "automation.recommendations.offers.get@1": projectId => ({ path: `/projects/${encodeURIComponent(projectId)}/api/automation/recommendations/offers`, method: "GET" }),
+  "agent.authorizations.list": projectId => ({ path: `/api/settings/authorizations?project=${encodeURIComponent(projectId)}`, method: "GET" }),
+  "automation.recommendations.scan": projectId => ({ path: `/projects/${encodeURIComponent(projectId)}/api/automation/recommendations`, method: "GET" }),
+  "automation.recommendations.offers.get": projectId => ({ path: `/projects/${encodeURIComponent(projectId)}/api/automation/recommendations/offers`, method: "GET" }),
 };
 
-type CatalogRunner = <T>(options: { homeDirectory: string }, body: (catalog: { databasePath: string; projectsDirectory: string; getProject(id: string): { database_path: string } }) => T | Promise<T>) => Promise<T>;
-
 /** Put a project dump into a Home under its own id, through the catalog table's owner; neither data nor identity is rewritten. */
-export function registerProjectCopy(host: MolisWorkLocalHost, home: string, withCatalog: CatalogRunner, databasePath: string, projectId: string, displayName: string): Promise<string> {
-  return host.configurePersonalPlanning(home, withCatalog)({ homeDirectory: home }, catalog => {
-    let copy: string;
+export async function registerProjectCopy(host: MolisWorkLocalHost, home: string, withCatalog: LocalWebCatalogRunner, databasePath: string, projectId: string, displayName: string): Promise<string> {
+  const copy = await host.configurePersonalPlanning(home, withCatalog)({ homeDirectory: home }, catalog => {
+    let target: string;
     const storage = new LocalSqliteStorage(catalog.databasePath);
     try {
       const projects = new ProjectsModule({ db: storage.db, projects_directory: catalog.projectsDirectory, outputs_directory: join(dirname(catalog.projectsDirectory), "outputs"), plugins: BUILTIN_PLUGIN_REGISTRY });
       const record = projects.lifecycle.prepareRecord({ project_id: projectId, display_name: displayName, data_class: "user" });
-      copy = record.database_path;
-      mkdirSync(dirname(copy), { recursive: true }); copyFileSync(databasePath, copy);
+      target = record.database_path;
+      mkdirSync(dirname(target), { recursive: true }); copyFileSync(databasePath, target);
       projects.lifecycle.register(record, "project.created", "fixture-restore");
       for (const plugin_id of BUILTIN_PLUGIN_IDS) projects.commands.addProjectPlugin({ project_id: projectId, plugin_id, actor_id: "fixture-restore" });
     } finally { storage.close(); }
-    assert.equal(catalog.getProject(projectId).database_path, copy);
-    return copy;
+    assert.equal(catalog.getProject(projectId).database_path, target);
+    return target;
   });
+  await recordProjectEnabledConsentAtHome(home, projectId, [...BUILTIN_PLUGIN_IDS]);
+  return copy;
 }
 
 export interface ParameterlessReadOptions {
@@ -90,7 +90,7 @@ export async function readEveryParameterlessAction(host: MolisWorkLocalHost, dat
   const base = { actor_id: "web-user", project_id: projectId, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
   for (const view of (await host.inspectActions(base, ref)).filter(needsNothing)) {
     if (view.action.scope === "home" && options.homeScope === false) continue;
-    const action = `${view.capability_id}@${view.version}`;
+    const action = `${view.capability_id}`;
     const caller = { ...base, permissions: view.action.permissions };
     const client = view.action.scope === "home" ? host.homeActionClient() : host.actionClient(ref);
     const scope = view.action.scope === "home" ? { ...caller, project_id: null } : caller;

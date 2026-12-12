@@ -127,7 +127,7 @@ test("S-12 a secret handed to the host once never comes back: not in an answer, 
   // 3. Actions whose input carries a secret. One fails its input check: the error names the field, never the value. Two reach their handler,
   // one that finishes and one that fails: each leaves a record in the call log (what ran, for whom, how it ended), and that record
   // keeps neither the input nor the result.
-  const command = (name: string, properties: Record<string, unknown>): ActionDefinition<Record<string, unknown>, Record<string, unknown>> => ({ capability_id: `unknown.sweep.${name}`, version: 1, operation: "command", action: {
+  const command = (name: string, properties: Record<string, unknown>): ActionDefinition<Record<string, unknown>, Record<string, unknown>> => ({ capability_id: `unknown.sweep.${name}`, operation: "command", action: {
     title: `Sweep ${name}`, description: "Fixture", kind: "operation", effect: "local_write", scope: "home", audiences: ["user"], permissions: ["sweep:write"], subject_kinds: [],
     input_schema: { type: "object", properties, required: Object.keys(properties) },
     output_schema: { type: "object", properties: { echoed: { type: "string" } } } } });
@@ -138,7 +138,7 @@ test("S-12 a secret handed to the host once never comes back: not in an answer, 
   failingRead.action = { ...failingRead.action, kind: "query" };
   host.actionRegistry().registerProvider({ provider: { provider_id: "sweep", title: "Sweep", kind: "plugin", plugin_id: "44489f94-5dcd-4bd2-b55b-11ba5a1106bf" }, definitions: [refused, finished, failing, failingRead], handlers: [
     { ...refused, handle: async () => ({}) },
-    { ...finished, handle: async (_context, input) => ({ echoed: String(input.note) }) },
+    { ...finished, handle: async (_context, input) => ({ echoed: String((input as { note?: unknown }).note) }) },
     { ...failing, handle: async () => { throw new Error("the sweep handler refuses this one"); } },
     { ...failingRead, handle: async () => { throw new Error("the sweep read fails"); } },
   ] });

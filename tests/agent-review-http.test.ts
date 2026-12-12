@@ -1,3 +1,6 @@
+import { pageText } from "./fixtures/page-text.js";
+import { personalPartition } from "./fixtures/assistant-partition.js";
+import { testProjectReference } from "./fixtures/test-home.js";
 import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import assert from "node:assert/strict";
@@ -8,12 +11,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { after } from "node:test";
 
-import { assistantServiceFor, ComputerDesk, ensureSystemAgentService, MolisWorkLocalHost, handleAgentReviewHttp, handleUnscopedAgentReviews, installHostUiText, resolveWebLocale, runWithLocale, WebSessions, webPageToken, withWebSessionRequest } from "@molis-ai/molis-work-app-local-host";
+import { assistantServiceFor, ensureSystemAgentService, MolisWorkLocalHost, handleAgentReviewHttp, handleUnscopedAgentReviews, installHostUiText, resolveWebLocale, runWithLocale, WebSessions, webPageToken, withWebSessionRequest } from "@molis-ai/molis-work-app-local-host";
 import type { AgentReviewRequest, AgentReviewDecisions } from "@molis-ai/molis-work-contracts/services/agent-host";
 
-import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 /** 宿主的审查队列走 HTTP：只有宿主能决定，而且批准不等于已发生。 */
 
@@ -43,7 +47,7 @@ function pending(reviewId: string, projectId = BOARD): AgentReviewRequest {
 
 async function fixture(observe?: import("@molis-ai/molis-work-app-local-host").AgentReviewHttpPorts["observe"], entry: Pick<import("@molis-ai/molis-work-app-local-host").AgentReviewHttpPorts, "computerHolder" | "now" | "assertAccountCurrent"> = {}, sessions?: WebSessions) {
   const { AgentHost: Host } = await import("@molis-ai/molis-work-service-agent-host");
-  const agentHost = new Host({ reviews: new AgentReviewQueue({ decisions: reviewDecisionStorage().store }) }), host = await hostForReviews();
+  const agentHost = new Host({ reviews: new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }) }), host = await hostForReviews();
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
     sessions?.bind(request, "review-fixture-control", response);
@@ -59,11 +63,38 @@ async function fixture(observe?: import("@molis-ai/molis-work-app-local-host").A
   return { agentHost, server, base: `http://127.0.0.1:${port}` };
 }
 
+test("review history keeps person, personal-space and unfiltered reads distinct for both review owners", async t => {
+  const f = await serveHomeRuntime(t), other = await f.project("Other space");
+  const personal = await f.personal(), service = ensureSystemAgentService(f.host, f.home);
+  await service.ready;
+  service.agentHost.reviews.request(pending("personal-agent-review", PERSONAL_SPACE_PROJECT_ID));
+  service.agentHost.reviews.request(pending("other-agent-review", other.project_id));
+  const { projectReviewDecisions } = await import("@molis-ai/molis-work-service-permissions");
+  const provider_id = "system.acceptance", project_id = PERSONAL_SPACE_PROJECT_ID;
+  const decision = await f.host.withProject(personal.reference, runtime => runtime.store.db.transaction(() => projectReviewDecisions(runtime.store.db, project_id).commit(
+    { reference: { owner: { kind: "trusted-decision", scope: "project", project_id, provider_id }, id: "approval", version: "v1" },
+      choice_id: "accept_all", request_key: "personal-approval" },
+    { actor_id: LOCAL_PERSON_ACTOR_ID, source: { kind: "person", actor_id: LOCAL_PERSON_ACTOR_ID,
+      entry: { source: "web", conversation_ref: "personal", message_ref: "click" } } }, { version: 1 },
+    { review: { target: { owner: { kind: "system", scope: "project", project_id, provider_id },
+      subject: { kind: "todo_item", id: "draft" }, version: "v1" }, requirements: [] } }, new Date().toISOString(), () => {}).record).immediate());
+  const ids = async (query: string) => {
+    const response = await f.request("/api/settings/authorizations/reviews" + query);
+    assert.equal(response.status, 200);
+    return (await response.json() as { rows: { id: string }[] }).rows.map(row => row.id).sort();
+  };
+  const own = ["personal-agent-review", decision.decision_id];
+  assert.deepEqual(await ids("?project=" + project_id), [...own].sort());
+  assert.deepEqual(await ids("?project="), []);
+  assert.deepEqual(await ids("?project=" + other.project_id), ["other-agent-review"]);
+  assert.deepEqual(await ids(""), [...own, "other-agent-review"].sort());
+});
+
 test("待审列表读得到，批准之后回执说「还没发生」", async () => {
   const item = await fixture();
   try {
     item.agentHost.reviews.request(pending("r1"));
-    item.agentHost.reviews.registerDecisionHandler("r1", async (input, commit) => await commit());
+    item.agentHost.reviews.registerDecisionHandler("r1", async (_input, commit) => await commit());
 
     const listed = await (await fetch(`${item.base}/api/agent/reviews?status=pending`)).json() as
       { reviews: Array<{ request: { review_id: string }; receipt: { status: string; decided_by: string | null; effect_settled: boolean } }> };
@@ -88,11 +119,46 @@ test("待审列表读得到，批准之后回执说「还没发生」", async ()
   }
 });
 
+test("C6: an incomplete edit explains the refusal on its card and cannot be approved through the decision door", async () => {
+  const item = await fixture();
+  try {
+    const edit = pending("unreadable-base");
+    assert.ok(edit.document.kind === "text-edit");
+    edit.document.before_text = null; // The proposal claims an existing file, but its base could not be produced.
+    item.agentHost.reviews.request(edit);
+    const delivered: string[] = [];
+    item.agentHost.reviews.registerDecisionHandler(edit.review_id, async (input, commit) => {
+      const receipt = await commit();
+      delivered.push(input.decision);
+      return receipt;
+    });
+    const headers = { "accept-language": "ja", "content-type": "application/json" };
+    const listed = await fetch(item.base + "/api/agent/reviews?status=pending", { headers });
+    const { reviews, html } = await listed.json() as { reviews: Array<{ decisions: AgentReviewDecisions }>; html: string };
+    const decision = reviews[0]!.decisions.approve;
+    assert.ok(!decision.available);
+    const notice = pageText("ja")("workbench.agent-review.change-unavailable");
+    assert.ok(html.includes(notice));
+    assert.doesNotMatch(html, /data-agent-review-approve=/);
+    const respond = (decision: string) => fetch(item.base + "/api/agent/reviews/decide", { method: "POST", headers,
+      body: JSON.stringify({ review_id: edit.review_id, version: edit.reference.version, decision }) });
+    const refused = await respond("approve");
+    assert.equal(refused.status, 403);
+    assert.equal((await refused.json() as { code: string }).code, decision.code);
+    assert.equal(item.agentHost.reviews.receipt(edit.review_id)?.status, "pending");
+    assert.deepEqual(delivered, []);
+    assert.equal((await respond("reject")).status, 200);
+    assert.deepEqual(delivered, ["reject"]);
+  } finally {
+    item.server.close();
+  }
+});
+
 test("同一条不能决定两次——换个入口重放也不行", async () => {
   const item = await fixture();
   try {
     item.agentHost.reviews.request(pending("r1"));
-    item.agentHost.reviews.registerDecisionHandler("r1", async (input, commit) => await commit());
+    item.agentHost.reviews.registerDecisionHandler("r1", async (_input, commit) => await commit());
     const body = JSON.stringify({ review_id: "r1", version: "proposal-1", decision: "reject" });
     const headers = { "content-type": "application/json" };
 
@@ -108,19 +174,21 @@ test("同一条不能决定两次——换个入口重放也不行", async () =>
   }
 });
 
-test("review feedback is bounded, scoped to the actual decision and cannot replace the Host actor", async () => {
+test("review feedback is kept whole, scoped to the actual decision and cannot replace the Host actor", async () => {
   const item = await fixture();
   try {
     item.agentHost.reviews.request(pending("feedback"));
-    item.agentHost.reviews.registerDecisionHandler("feedback", async (input, commit) => await commit());
+    item.agentHost.reviews.registerDecisionHandler("feedback", async (_input, commit) => await commit());
     const decide = (note: unknown) => fetch(`${item.base}/api/agent/reviews/decide`, { method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ review_id: "feedback", version: "proposal-1", decision: "reject", note, actor_id: "forged" }) });
-    for (const note of [42, "x".repeat(2001)]) assert.equal((await decide(note)).status, 400);
+    assert.equal((await decide(42)).status, 400, "a note that is not text is refused");
     assert.equal(item.agentHost.reviews.receipt("feedback")?.status, "pending");
-    const result = await decide("第 2 行请保留原校验，不要删除。\n<script>原样反馈</script>");
+    // Decision 91: a long note is the person's words, kept whole.
+    const note = "第 2 行请保留原校验，不要删除。\n<script>原样反馈</script>\n" + "补充说明。".repeat(1000);
+    const result = await decide(note);
     assert.equal(result.status, 200);
     const data = await result.json() as any;
-    assert.equal(data.receipt.note, "第 2 行请保留原校验，不要删除。\n<script>原样反馈</script>");
+    assert.equal(data.receipt.note, note);
     assert.equal(data.receipt.decided_by, "user");
     const view = await (await fetch(`${item.base}/api/agent/reviews?run_id=run-1`)).json() as any;
     assert.ok(view.html.includes("&lt;script&gt;")); assert.ok(!view.html.includes("<script>"));
@@ -163,7 +231,7 @@ test("another project's review cannot be decided even with a known review id", a
   try {
     item.agentHost.reviews.request({ ...pending("foreign"), project_id: "board-b", reference: { ...pending("foreign").reference, owner: { ...pending("foreign").reference.owner, project_id: "board-b" } } });
     let calls = 0;
-    item.agentHost.reviews.registerDecisionHandler("foreign", async (input, commit) => { calls++; return await commit(); });
+    item.agentHost.reviews.registerDecisionHandler("foreign", async (_input, commit) => { calls++; return await commit(); });
     const response = await fetch(`${item.base}/api/agent/reviews/decide`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ review_id: "foreign", version: "proposal-1", decision: "approve" }) });
     assert.equal(response.status, 404);
     assert.equal(calls, 0);
@@ -216,8 +284,9 @@ test("manual rewind reviews are scoped to the selected runtime session and curre
   } finally {item.server.close();}
 });
 
-test('Git recovery enforces project ownership, explicit confirmation and Host-owned evidence and identity', async () => {
-  let reads = 0, resolves = 0, revokeWhileReading = false, accountCurrent = true;
+test('SUP-04: recovery enforces project ownership and Host identity, closes not-happened in one step without confirmed/reason, and supports undo', async () => {
+  let reads = 0, resolves = 0, undos = 0, revokeWhileReading = false, accountCurrent = true;
+  const seenActions: Array<{ action: string; reason: string | undefined }> = [];
   const original = "<script>unsafe</script>\"\n" + " 原始 Git 错误 ".repeat(300) + "Complete tail";
   const item = await fixture(async request => {
     reads++; assert.equal(request.review_id, 'mine');
@@ -231,33 +300,40 @@ test('Git recovery enforces project ownership, explicit confirmation and Host-ow
     queue.registerRecoveryHandler('mine', {
       inspect: async observe => ({ review_id: 'mine', receipt: queue.receipt('mine')!, observation: await observe(), can_confirm_not_happened: false, message: original }),
       resolve: async (input, observe, control) => {
-        assert.equal(input.actor_id, 'user'); assert.equal(input.reason, 'actual evidence');
+        assert.equal(input.actor_id, 'user');
+        seenActions.push({ action: input.action, reason: input.reason });
         const observation = await observe(); assert.equal(observation.revision, 'host-version');
-        await control.beforeEffect(); control.assertCurrent(); resolves++;
-        return { review_id: 'mine', receipt: queue.receipt('mine')!, observation, can_confirm_not_happened: false, message: { owner: 'workbench', key: 'workbench.agent-review.recovery-settled' } };
+        await control.beforeEffect(); control.assertCurrent();
+        if (input.action === 'undo') undos++; else resolves++;
+        return { review_id: 'mine', receipt: queue.receipt('mine')!, observation, can_confirm_not_happened: input.action === 'undo', message: { owner: 'workbench', key: 'workbench.agent-review.recovery-settled' } };
       },
     });
     const post = (body: unknown) => fetch(`${item.base}/api/agent/reviews/recovery`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     assert.equal((await fetch(`${item.base}/api/agent/reviews/recovery?review_id=foreign`)).status, 404);
     assert.equal((await post({ review_id: 'foreign', action: 'refresh' })).status, 404);
-    for (const body of [{ action: 'success', confirmed: true }, { action: 'not-happened' }, { action: 'not-happened', confirmed: 'true' }]) {
-      assert.equal((await post({ review_id: 'mine', ...body })).status, 409);
-    }
+    assert.equal((await post({ review_id: 'mine', action: 'success' })).status, 409);
     assert.equal(reads, 0); assert.equal(resolves, 0);
     const inspected = await (await fetch(`${item.base}/api/agent/reviews/recovery?review_id=mine`)).json();
     assert.equal(inspected.view.message, original);
     assert.match(inspected.html, /translate="no">&lt;script&gt;/); assert.doesNotMatch(inspected.html, /<script>/);
+    assert.doesNotMatch(inspected.html, /data-review-recovery-confirm/, "SUP-04 removes the extra confirmation checkbox");
     assert.match(inspected.html, /Complete tail<\/p>/u);
     const english = await (await fetch(`${item.base}/api/agent/reviews/recovery?review_id=mine`, { headers: { "accept-language": "en" } })).json();
     assert.equal(english.view.message, original);
     assert.match(english.html, /Verify the original operation/);
     assert.match(english.html, /Complete tail<\/p>/u);
-    const result = await post({ review_id: 'mine', action: 'not-happened', confirmed: true, actor_id: 'forged', reason: 'actual evidence', revision: 'host-version', observation: { matches_before: true }, document: { kind: 'git-index' } });
-    assert.equal(result.status, 200); assert.equal(resolves, 1); assert.equal(reads, 3);
+    // SUP-04: one-step not-happened without confirmed or reason succeeds, ignoring forged identity/observation fields.
+    const oneStep = await post({ review_id: 'mine', action: 'not-happened', actor_id: 'forged', revision: 'host-version', observation: { matches_before: true }, document: { kind: 'git-index' } });
+    assert.equal(oneStep.status, 200); assert.equal(resolves, 1); assert.equal(reads, 3);
+    assert.deepEqual(seenActions.at(-1), { action: 'not-happened', reason: undefined });
+    // SUP-04: undo reopens in one step.
+    const undone = await post({ review_id: 'mine', action: 'undo' });
+    assert.equal(undone.status, 200); assert.equal(undos, 1); assert.equal(reads, 4);
+    assert.deepEqual(seenActions.at(-1), { action: 'undo', reason: undefined });
     revokeWhileReading = true;
-    const refused = await post({ review_id: 'mine', action: 'not-happened', confirmed: true, reason: 'actual evidence', revision: 'host-version' });
+    const refused = await post({ review_id: 'mine', action: 'not-happened', reason: 'actual evidence', revision: 'host-version' });
     assert.equal(refused.status, 403); assert.match(await refused.text(), /original account revoked/u);
-    assert.equal(reads, 4); assert.equal(resolves, 1);
+    assert.equal(reads, 5); assert.equal(resolves, 1);
   } finally { item.server.close(); }
 });
 
@@ -266,7 +342,7 @@ test("BL-360: GET carries current decisions and POST rechecks an owner lost afte
   try {
     const queue = item.agentHost.reviews;
     queue.request(pending("availability"));
-    queue.registerDecisionHandler("availability", async (input, commit) => { calls++; return await commit(); }, async () => () => live);
+    queue.registerDecisionHandler("availability", async (_input, commit) => { calls++; return await commit(); }, async () => () => live);
     const before = await (await fetch(`${item.base}/api/agent/reviews`)).json() as { reviews: Array<{ decisions: { approve: { available: boolean } } }>; html: string };
     assert.equal(before.reviews[0]?.decisions.approve.available, true);
     assert.match(before.html, /data-agent-review-approve/);
@@ -299,23 +375,6 @@ test("BL-360: GET rereads receipts and reapplies the pending filter after all ow
   } finally { release(); queue.close(); item.server.close(); }
 });
 
-test("BL-360: a computer injection during owner waiting cannot commit its own approval", async () => {
-  const holder = { sessionId: "s-1", projectId: BOARD, lastInjectAt: null as number | null };
-  const item = await fixture(undefined, { computerHolder: () => holder, now: () => 5_000 }), queue = item.agentHost.reviews;
-  let entered!: () => void, release!: () => void, effects = 0;
-  const read = new Promise<void>(resolve => { entered = resolve; }), waiting = new Promise<void>(resolve => { release = resolve; });
-  try {
-    queue.request(pending("injected"));
-    queue.registerDecisionHandler("injected", async (_input, commit) => { entered(); await waiting; const receipt = await commit(); effects++; return receipt; });
-    const response = fetch(`${item.base}/api/agent/reviews/decide`, { method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ review_id: "injected", version: "proposal-1", decision: "approve" }) });
-    await read; holder.lastInjectAt = 5_000; release();
-    const refused = await response;
-    assert.equal(refused.status, 409); assert.match(await refused.text(), /computer.self_approval/);
-    assert.equal(effects, 0); assert.equal(queue.receipt("injected")?.status, "pending");
-  } finally { release(); queue.close(); item.server.close(); }
-});
-
 for (const mode of ["expired", "closed"] as const) test(`BL-360: a Web session ${mode} during owner waiting cannot commit`, async () => {
   let now = 0;
   const sessions = new WebSessions("review-test-home", () => now, 60_000), item = await fixture(undefined, {}, sessions), queue = item.agentHost.reviews;
@@ -345,7 +404,7 @@ for (const mode of ["expired", "closed"] as const) test(`BL-360: a Web session $
 });
 
 test("BL-360: a changed computer holder cannot return the previous project's pending rows", async () => {
-  const holder = { sessionId: "s-1", projectId: "other-project", lastInjectAt: null };
+  const holder = { sessionId: "s-1", projectId: "other-project" };
   const item = await fixture(undefined, { computerHolder: () => holder }), queue = item.agentHost.reviews;
   let enter!: () => void, release!: () => void;
   const entered = new Promise<void>(resolve => { enter = resolve; }), waiting = new Promise<void>(resolve => { release = resolve; });
@@ -359,27 +418,26 @@ test("BL-360: a changed computer holder cannot return the previous project's pen
   } finally { release(); queue.close(); item.server.close(); }
 });
 
-// BL-360 / S-25 / S-page-entry-actions: real HTTP, Web session, Assistant work ownership and queue commit;
-// only the execution owner's last read and the desktop input fact are controlled. No native desktop is operated.
-for (const withdrawn of ["session", "computer", "work"] as const) test(`BL-360: Assistant approval refuses a changed ${withdrawn} after its execution owner waits`, { timeout: 30_000 }, async t => {
+// BL-360 / S-page-entry-actions: real HTTP, Web session, Assistant work ownership and queue commit;
+// only the execution owner's last read is controlled.
+for (const withdrawn of ["session", "work"] as const) test(`BL-360: Assistant approval refuses a changed ${withdrawn} after its execution owner waits`, { timeout: 30_000 }, async t => {
   let now = 0;
   const sessions = new WebSessions("assistant-review-entry", () => now, 60_000);
   const f = await serveHomeRuntime(t, {}, { webSessions: sessions });
   const agents = ensureSystemAgentService(f.host, f.home);
   // This held execution is a queue owner fixture, so the SDK is never started to invent a replacement waiter.
   t.mock.getter(agents, "ready", () => Promise.resolve());
-  const { store } = assistantServiceFor({ localHost: f.host, homeDirectory: f.home, agentHost: agents.agentHost,
+  const { store } = assistantServiceFor({ localHost: f.host, homeDirectory: f.home, projectReference: testProjectReference(f.host, f.home), agentHost: agents.agentHost,
     agentReady: () => agents.ready, projectTitle: async () => null, pages: async () => [] });
-  const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "原工作的待审操作", scope: { kind: "personal" }, origin: null });
+  const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "原工作的待审操作", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
   const sessionId = "original-session";
   store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { session_id: sessionId });
   const queue = agents.agentHost.reviews, entered = deferred(), release = deferred();
   const decisions = reviewDecisionStorage();
   queue.bindDecisionStore(decisions.store);
   t.after(() => { release.resolve(); sessions.close(); });
-  let lastInjectAt: number | null = null, effects = 0;
-  t.mock.method(ComputerDesk.prototype, "holding", () => ({ sessionId, projectId: null, lastInjectAt }));
-  queue.request({ reference: { owner: { kind: "agent-review" as const, project_id: ASSISTANT_PERSONAL_OWNER, plugin_id: ASSISTANT_PLUGIN_ID, install_id: "install" }, id: "original-review", version: "proposal-1" }, review_id: "original-review", project_id: ASSISTANT_PERSONAL_OWNER, plugin_id: ASSISTANT_PLUGIN_ID,
+  let effects = 0;
+  queue.request({ reference: { owner: { kind: "agent-review" as const, project_id: PERSONAL_SPACE_PROJECT_ID, plugin_id: ASSISTANT_PLUGIN_ID, install_id: "install" }, id: "original-review", version: "proposal-1" }, review_id: "original-review", project_id: PERSONAL_SPACE_PROJECT_ID, plugin_id: ASSISTANT_PLUGIN_ID,
     run: { session_id: sessionId, run_id: "original-run" }, kind: "text-edit",
     document: { kind: "text-edit", target_path: "note.md", exists: true, before_text: "before", after_text: "after" },
     requested_at: new Date().toISOString() });
@@ -396,12 +454,11 @@ for (const withdrawn of ["session", "computer", "work"] as const) test(`BL-360: 
     headers: { cookie, "x-molis-work-page-session": proof }, body: { decision: "approve", version: "proposal-1" } });
   await Promise.race([entered.promise, response.then(async value => { throw new Error(`request ended before owner waiting: ${value.status} ${await value.clone().text()}`); })]);
   if (withdrawn === "session") now = 60_001;
-  else if (withdrawn === "computer") lastInjectAt = Date.now();
   else store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { archived: true });
   release.resolve();
   const refused = await response, body = await refused.json() as { code: string };
-  assert.equal(refused.status, withdrawn === "session" ? 403 : withdrawn === "computer" ? 409 : 403);
-  assert.equal(body.code, withdrawn === "session" ? "actions.forbidden" : withdrawn === "computer" ? "computer.self_approval" : "assistant.scope");
+  assert.equal(refused.status, 403);
+  assert.equal(body.code, withdrawn === "session" ? "actions.forbidden" : "assistant.scope");
   assert.equal(effects, 0, "the original owner gets no authorization and performs no effect");
   const receipt = queue.receipt("original-review");
   assert.equal(receipt?.status, "pending"); assert.equal(receipt?.decided_by, null); assert.equal(receipt?.effect_settled, false);
@@ -432,7 +489,7 @@ test("QEA-21 a revoked live review only offers rejection, while a disconnected p
     const revoked = await read();
     assert.doesNotMatch(revoked.html, /data-agent-review-approve/, "do not offer an approval that the owner refuses");
     assert.match(revoked.html, /data-agent-review-reject/);
-    assert.equal(revoked.reviews[0]?.decisions.approve.code, "agent.review_not_permitted");
+    assert.equal(revoked.reviews[0]?.decisions.approve.available === false ? revoked.reviews[0].decisions.approve.code : undefined, "agent.review_not_permitted");
     assert.equal(revoked.reviews[0]?.decisions.reject.available, true);
     assert.equal(item.agentHost.reviews.receipt(request.review_id)?.status, "pending", "reading records no decision");
     const denied = await decide("approve");
@@ -449,7 +506,7 @@ test("QEA-21 a revoked live review only offers rejection, while a disconnected p
     const disconnected = await read();
     assert.doesNotMatch(disconnected.html, /data-agent-review-(approve|reject)=/);
     assert.equal(disconnected.reviews[1]?.decisions.approve.available, false);
-    assert.equal(disconnected.reviews[1]?.decisions.reject.code, "agent.capability_unavailable");
+    assert.equal(disconnected.reviews[1]?.decisions.reject.available === false ? disconnected.reviews[1].decisions.reject.code : undefined, "agent.capability_unavailable");
     await assert.rejects(item.agentHost.reviews.respond({ version: "proposal-1", review_id: "no-execution", decision: "reject", actor_id: "user" }), { code: "agent.capability_unavailable" });
     assert.equal(item.agentHost.reviews.receipt("no-execution")?.status, "pending");
     assert.equal(effects, 0);
@@ -494,9 +551,9 @@ test("F-hc-11: /api/agent/reviews/decide rechecks account currency after refresh
   // Unscoped entry point must also enforce assertAccountCurrent and preserve 503.
   const host = await hostForReviews();
   const { AgentHost: Host } = await import("@molis-ai/molis-work-service-agent-host");
-  const unscopedAgentHost = new Host({ reviews: new AgentReviewQueue({ decisions: reviewDecisionStorage().store }) });
+  const unscopedAgentHost = new Host({ reviews: new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }) });
   let unscopedEffects = 0;
-  unscopedAgentHost.reviews.request(pending("unscoped-acct", ASSISTANT_PERSONAL_OWNER));
+  unscopedAgentHost.reviews.request(pending("unscoped-acct", PERSONAL_SPACE_PROJECT_ID));
   unscopedAgentHost.reviews.registerDecisionHandler("unscoped-acct", async (_input, commit) => {
     unscopedEffects += 1;
     return commit();

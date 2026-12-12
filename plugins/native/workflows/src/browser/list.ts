@@ -1,4 +1,5 @@
 import type { WorkflowChain } from "../model.js";
+import { setHtmlIfChanged } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ico, kindName } from "./dom.js";
 import type { WorkflowsPage } from "./page.js";
@@ -20,20 +21,23 @@ export function chainText(page: WorkflowsPage, chain: WorkflowChain) {
 export function drawList(page: WorkflowsPage) {
   const { ui, listEl } = page;
   if (!ui.loaded) return;
-  if (!ui.workflows.length) {
-    listEl.innerHTML = `<div class="mw-empty wf-empty"><span class="mw-empty__mark">${ico("workflow")}</span><strong>${esc(uiText.text("workflows.list.empty-title"))}</strong>`
+  const html = !ui.workflows.length
+    ? `<div class="mw-empty wf-empty"><span class="mw-empty__mark">${ico("workflow")}</span><strong>${esc(uiText.text("workflows.list.empty-title"))}</strong>`
       + `<p>${esc(uiText.text("workflows.list.empty-hint"))}</p>`
       + `<p class="wf-example"><b>Feed</b><i>${esc(uiText.text("workflows.kind.manual"))}</i><b>Inbox</b><i>AI</i><b>Pages</b></p>`
-      + `<button class="mw-btn mw-btn--secondary" type="button" data-wf-action="example">${ico("sparkles")}<span>${esc(uiText.text("workflows.list.example"))}</span></button></div>`;
-    return;
-  }
-  listEl.innerHTML = `<nav class="mw-dir__list wf-rows" aria-label="${esc(uiText.text("workflows.page.title"))}">` + ui.workflows.map((flow) => {
-    const selected = ui.workflow?.workflow_id === flow.workflow_id;
-    const runs = flow.instance_count ? uiText.text("workflows.list.run-count", { count: flow.instance_count }) + (flow.active_count ? " · " + uiText.text("workflows.list.active-count", { count: flow.active_count }) : "") : uiText.text("workflows.list.not-run");
-    const live = flow.active_count ? `<i class="wf-row__live" title="${esc(uiText.text("workflows.list.active-count", { count: flow.active_count }))}"></i>` : "";
-    return `<button type="button" class="wf-row directory-list-row${selected ? " is-selected" : ""}" data-wf-open="${esc(flow.workflow_id)}"${selected ? ' aria-current="page"' : ""}>`
-      + `<span class="wf-row__title"><span>${esc(flow.title)}</span>${live}</span><span class="wf-row__chain" data-overflow-fade>${chainText(page, flow)}</span><span class="wf-row__meta">${esc(runs)}</span></button>`;
-  }).join("") + "</nav>" + (ui.listCursor ? moreHtml("more-flows") : "");
+      + `<button class="mw-btn mw-btn--secondary" type="button" data-wf-action="example">${ico("sparkles")}<span>${esc(uiText.text("workflows.list.example"))}</span></button></div>`
+    : `<nav class="mw-dir__list wf-rows" aria-label="${esc(uiText.text("workflows.page.title"))}">` + ui.workflows.map((flow) => {
+      const selected = ui.workflow?.workflow_id === flow.workflow_id;
+      const runs = flow.instance_count ? uiText.text("workflows.list.run-count", { count: flow.instance_count }) + (flow.active_count ? " · " + uiText.text("workflows.list.active-count", { count: flow.active_count }) : "") : uiText.text("workflows.list.not-run");
+      const live = flow.active_count ? `<i class="wf-row__live" title="${esc(uiText.text("workflows.list.active-count", { count: flow.active_count }))}"></i>` : "";
+      return `<button type="button" class="wf-row directory-list-row${selected ? " is-selected" : ""}" data-wf-open="${esc(flow.workflow_id)}"${selected ? ' aria-current="page"' : ""}>`
+        + `<span class="wf-row__title"><span>${esc(flow.title || uiText.text("workflows.flow.untitled"))}</span>${live}</span><span class="wf-row__chain" data-overflow-fade>${chainText(page, flow)}</span><span class="wf-row__meta">${esc(runs)}</span></button>`;
+    }).join("") + "</nav>" + (ui.listCursor ? moreHtml("more-flows") : "");
+  // A reread with nothing new keeps the very rows on screen, so a press under way when a refresh notice lands still ends on its button.
+  const focus = document.activeElement;
+  const id = focus instanceof HTMLElement && listEl.contains(focus) ? focus.dataset.wfOpen : undefined;
+  setHtmlIfChanged(listEl, html);
+  if (id && !focus?.isConnected) listEl.querySelector<HTMLElement>('[data-wf-open="' + CSS.escape(id) + '"]')?.focus({ preventScroll: true });
 }
 
 /** The button that reads the next page of a list. */

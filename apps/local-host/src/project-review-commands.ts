@@ -1,6 +1,6 @@
 import { platformTextOwner, providerTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createHash, randomUUID } from "node:crypto";
-import { ActionError, type ActionCallContext, type ActionUserAction, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, READ_ONLY_EFFECTS, narrowAllowedEffects, type ActionCallContext, type ActionUserAction, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
@@ -13,6 +13,7 @@ import { readDatabaseSpace } from "@molis-ai/molis-work-storage";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { assertJson, canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { projectApprovalRules, projectReviewDecisions, projectReviewPresentation, reviewRequirementCoverage } from "@molis-ai/molis-work-service-permissions";
+import { servicePermission } from "./permission-host.js";
 import { withProtectedHostAction } from "./plugin-consent-settings-entry.js";
 import { bindProjectReview } from "./project-review-effect.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
@@ -23,11 +24,11 @@ const stale = () => new ActionError("actions.conflict", "待审对象、范围�
 const fullId = (owner: TrustedReviewReference["owner"], action: ExactActionReference, requestId: string, roundId?: string) =>
   JSON.stringify([
     ...("install_id" in owner ? [owner.install_id, owner.installation_generation] : ["system", owner.provider_id]),
-    action.capability_id, action.version, action.provider_id, requestId, ...(roundId ? [roundId] : []),
+    action.capability_id, action.provider_id, requestId, ...(roundId ? [roundId] : []),
   ]);
 const same = (left: unknown, right: unknown) => canonicalJsonText(left) === canonicalJsonText(right);
-const draftLifetime = 10 * 60_000;
-const drafts = new WeakMap<MolisWorkLocalHost, Map<string, { project: string; actor: string; lookup: TrustedReviewLookup; expires: number }>>();
+const MAX_DRAFTS = 100;
+const drafts = new WeakMap<MolisWorkLocalHost, Map<string, { project: string; actor: string; lookup: TrustedReviewLookup }>>();
 
 export interface ProtectedReviewEntry {
   readonly caller: ActionCallContext;
@@ -94,7 +95,6 @@ function presentSettledReview(record: ProjectTrustedDecision, owner: ProjectRevi
 
 function presentReview(held: Awaited<ReturnType<typeof loadOffer>>, record: ProjectTrustedDecision | null): ReviewRequest {
   const unavailable = record ? { code: "actions.conflict", reason: { literal: "此请求已有决定" } }
-    : held.view.expires_at && Date.now() >= Date.parse(held.view.expires_at) ? { code: "actions.expired", reason: { literal: "原决定请求已过期" } }
     : held.view.approver.actor_id && held.view.approver.actor_id !== held.caller.actor_id ? { code: "actions.forbidden", reason: { literal: "需要指定的本人决定" } }
     : null;
   return { ...held.view,
@@ -143,14 +143,12 @@ export async function decideProjectReview(host: MolisWorkLocalHost, project: Loc
   const control = host.prepareActionReview(held.caller, held.definition, frozenChoice, project, held.reader);
   const assertCurrent = () => {
     held.assertCurrent();
-    if (held.view.expires_at && Date.now() >= Date.parse(held.view.expires_at)) throw new ActionError("actions.expired", "原决定请求已过期");
     if (held.rules.read(false).revision !== held.rulesRevision) throw stale();
     control.assertCurrent();
   };
   assertCurrent();
   const reference = { ...lookup.action, provider_id: held.definition.provider.provider_id };
   const decisionId = randomUUID();
-  const deadline = held.view.expires_at ? Date.parse(held.view.expires_at) : undefined;
   const beforeEffect = async () => {
     const prior = await inReviewLibrary(host, project, entry, decisions => decisions.sameRequest(command, entry.caller.actor_id, frozenChoice));
     if (prior?.decision_id !== decisionId) {
@@ -168,9 +166,9 @@ export async function decideProjectReview(host: MolisWorkLocalHost, project: Loc
     return record;
   };
   const attachExecution = bindProjectReview({
-    command, decisionId, frozenChoice, rulesRevision: held.rulesRevision, actor_id: caller.actor_id, deadline,
+    command, decisionId, frozenChoice, rulesRevision: held.rulesRevision, actor_id: caller.actor_id,
     entry: { ...entry.action, ...(wholeSubject ? { whole_confirmation_prompted: true, prompted_subject_id: wholeSubject } : {}) },
-    review: { publisher_signature: held.publisherSignature, review: coverage,
+    review: { review: coverage,
       presentation: { summary: held.view.summary, approver: held.view.approver, requirements: held.view.requirements,
         choices: held.view.choices, expires_at: held.view.expires_at } },
   });
@@ -199,16 +197,16 @@ export async function decideProjectReview(host: MolisWorkLocalHost, project: Loc
 
 async function holdCommand(host: MolisWorkLocalHost, project: LocalHostProjectReference, lookup: TrustedReviewLookup, entry: ReadReviewEntry) {
   entry.assertCurrent();
-  const caller: ActionCallContext = { ...entry.caller, actor_kind: "user", ...(entry.action ? { user_action: entry.action } : {}) };
+  const caller: ActionCallContext = { ...entry.caller, ...(entry.action ? { user_action: entry.action } : {}) };
   const rows = host.inspectActionMetadata(caller, project);
-  const row = rows.find(view => view.capability_id === lookup.action.capability_id && view.version === lookup.action.version
+  const row = rows.find(view => view.capability_id === lookup.action.capability_id
     && view.provider.provider_id === lookup.action.provider_id && view.action.scope === "project"
     && (view.provider.kind === "system" || view.provider.project_id === project.project_id && view.provider.kind === "plugin")
     && view.action.requires_trusted_decision === true);
   if (!row?.action.trusted_decision_request) throw missing();
   const reader = { ...row.action.trusted_decision_request, provider_id: row.provider.provider_id };
   if (row.provider.kind === "system") {
-    const related = rows.find(view => view.capability_id === reader.capability_id && view.version === reader.version
+    const related = rows.find(view => view.capability_id === reader.capability_id
       && view.provider.provider_id === reader.provider_id && view.provider.kind === "system");
     if (!related) throw missing();
     const owner = { kind: "trusted-decision", scope: "project", project_id: project.project_id, provider_id: row.provider.provider_id } as const;
@@ -219,10 +217,10 @@ async function holdCommand(host: MolisWorkLocalHost, project: LocalHostProjectRe
     assertCurrent();
     const targetOwner = { kind: "system", scope: "project", project_id: project.project_id, provider_id: reader.provider_id } as const;
     return { caller, definition: { ...row, availability: { available: true as const } }, reader, owner,
-      targetOwner, publisherSignature: `system:${row.provider.provider_id}`, manifestDigest: null, assertCurrent };
+      sharedOwner: ["system", reader.provider_id], targetOwner, assertCurrent };
   }
   if (!row.provider.plugin_id || !row.provider.plugin_install_id) throw missing();
-  const related = rows.find(view => view.capability_id === reader.capability_id && view.version === reader.version
+  const related = rows.find(view => view.capability_id === reader.capability_id
     && view.provider.provider_id === reader.provider_id && view.provider.plugin_install_id === row.provider.plugin_install_id);
   if (!related) throw missing();
   const installations = await host.projectActionInstallations(project), install = installations?.get(row.provider.plugin_install_id);
@@ -231,18 +229,20 @@ async function holdCommand(host: MolisWorkLocalHost, project: LocalHostProjectRe
     install_id: install.install_id, installation_generation: install.installation_generation } as const;
   const preparedReader = host.prepareActionReview(caller, { ...related, availability: { available: true } },
     { request_id: lookup.request_id }, project, lookup.action);
+  const holds = servicePermission(() => host.permissions?.service, project.project_id);
   const assertCurrent = () => {
     entry.assertCurrent();
     const current = installations!.get(install.install_id);
     if (current?.installation_generation !== install.installation_generation || current.state !== "running"
-      || !row.action.permissions.every(permission => current.grants.includes(permission))) throw missing();
+      // What the installation holds now is the permission service's answer, as every other path asks it (perm-11b).
+      || !row.action.permissions.every(permission => holds(current, permission))) throw missing();
     preparedReader.assertCurrent();
   };
   await preparedReader.beforeEffect();
   assertCurrent();
   const targetOwner = { ...owner, kind: "plugin", provider_id: reader.provider_id } as const;
   return { caller, definition: { ...row, availability: { available: true as const } }, reader, owner,
-    targetOwner, publisherSignature: install.publisher_signature, manifestDigest: install.manifest_digest, assertCurrent };
+    sharedOwner: ["plugin", installations?.manifest(install.install_id)?.plugin_uuid ?? install.plugin_id], targetOwner, assertCurrent };
 }
 
 async function loadOffer(host: MolisWorkLocalHost, project: LocalHostProjectReference, lookup: TrustedReviewLookup, entry: ReadReviewEntry,
@@ -253,8 +253,7 @@ async function loadOffer(host: MolisWorkLocalHost, project: LocalHostProjectRefe
   }));
   held.assertCurrent();
   const rulesRevision = rules.read(false).revision;
-  if (lookup.draft && (canonicalJsonText(lookup.draft)?.length ?? 100_001) > 100_000) throw new ActionError("actions.input_invalid", "审查草稿过长");
-  const candidate = await host.actionClient(project).invoke({ ...held.caller, read_only_effects: true }, held.reader,
+  const candidate = await host.actionClient(project).invoke({ ...held.caller, allowed_effects: narrowAllowedEffects(held.caller.allowed_effects, READ_ONLY_EFFECTS) }, held.reader,
     { request_id: lookup.request_id, ...(lookup.draft ? { draft: lookup.draft } : {}) });
   held.assertCurrent();
   if (rules.read(false).revision !== rulesRevision) throw stale();
@@ -277,7 +276,7 @@ async function loadOffer(host: MolisWorkLocalHost, project: LocalHostProjectRefe
     // Local installation generations guard dispatch but differ across Homes. The shared
     // identity pins the same signed manifest and the same action, project and review round.
     const digest = (value: unknown) => createHash("sha256").update(canonicalJsonText(value, "null")).digest("hex");
-    const reviewId = digest([project.project_id, held.publisherSignature, held.manifestDigest, lookup.action, lookup.request_id, round_id]);
+    const reviewId = digest([project.project_id, held.sharedOwner, lookup.action, lookup.request_id, round_id]);
     // The presentation validator has bound every requirement/evidence target to this owner.
     // Keep referenced prior decisions exact; only remove machine-local installation locators.
     const sharedRequirements = request.requirements.map(requirement => ({ ...requirement,
@@ -293,16 +292,18 @@ async function loadOffer(host: MolisWorkLocalHost, project: LocalHostProjectRefe
 
 function holdDraft(host: MolisWorkLocalHost, project: string, actor: string, reference: TrustedReviewReference, lookup: TrustedReviewLookup) {
   const current = drafts.get(host) ?? new Map();
-  const now = Date.now();
-  for (const [key, value] of current) if (value.expires <= now) current.delete(key);
-  if (current.size >= 100 && !current.has(reference.version)) throw new ActionError("actions.conflict", "待审草稿已达上限，请稍后再试");
-  current.set(reference.version, { project, actor, lookup: structuredClone(lookup), expires: now + draftLifetime });
+  if (current.has(reference.version)) current.delete(reference.version);
+  else if (current.size >= MAX_DRAFTS) {
+    const oldest = current.keys().next().value;
+    if (oldest !== undefined) current.delete(oldest);
+  }
+  current.set(reference.version, { project, actor, lookup: structuredClone(lookup) });
   drafts.set(host, current);
 }
 
 function heldDraft(host: MolisWorkLocalHost, project: string, actor: string, reference: TrustedReviewReference, locator: TrustedReviewLookup): TrustedReviewLookup {
   const cached = drafts.get(host)?.get(reference.version);
-  if (cached && (cached.project !== project || cached.actor !== actor || cached.expires <= Date.now()
+  if (cached && (cached.project !== project || cached.actor !== actor
     || !same(cached.lookup.action, locator.action) || cached.lookup.request_id !== locator.request_id)) throw stale();
   return cached?.lookup ?? locator;
 }
@@ -341,9 +342,9 @@ function reviewLookup(reference: TrustedReviewReference): TrustedReviewLookup {
   const ownerMatches = Array.isArray(parts) && ("install_id" in reference.owner
     ? parts[0] === reference.owner.install_id && parts[1] === reference.owner.installation_generation
     : parts[0] === "system" && parts[1] === reference.owner.provider_id);
-  if (!Array.isArray(parts) || (parts.length !== 6 && parts.length !== 7) || !ownerMatches) throw missing();
-  const [, , capability_id, version, provider_id, request_id] = parts;
-  const lookup = { action: { capability_id, version, provider_id }, request_id };
+  if (!Array.isArray(parts) || (parts.length !== 5 && parts.length !== 6) || !ownerMatches) throw missing();
+  const [, , capability_id, provider_id, request_id] = parts;
+  const lookup = { action: { capability_id, provider_id }, request_id };
   assertActionInput(TRUSTED_REVIEW_LOOKUP_SCHEMA, lookup);
   return lookup;
 }

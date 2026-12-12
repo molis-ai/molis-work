@@ -1,22 +1,29 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 /**
  * Where things are (specs/archive/work-placement §4, §7.3): the placement bar beside an open object, its panel (location, who can
  * see it, linked work; use in a project, move, copy), the “存到…” labels on create entries, and the completion card a
  * plugin asks for when it made, imported, converted or exported something. Everything is read from the placement service;
  * a plugin only declares its current object (`data-assistant-context`) and leaves a `data-placement-slot`.
  */
-import { searchRows } from "../../search-rows.js";
+import { platformSearchRows } from "../../search-rows.js";
 import { SIDE_FILE_SOURCES_CLIENT_SCRIPT } from "../../side-file-sources-client.js";
 
 export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
   const { translate: readText, route, headers, openItem, openPluginRecord, itemTabs: ITEM_TABS } = host;
-  /* The same rule as search: some plugins open an object as a tab, others by its row in their own list. */
-  const RECORD_ROWS = ${JSON.stringify(searchRows().map(([plugin]) => plugin))};
+  /* The same rule as search: some plugins open an object as a tab, others by its row in their own list (read dynamically from plugin directory, 113-B1). */
+  const PLATFORM_SEARCH_ROWS = ${JSON.stringify(platformSearchRows().map(([plugin]) => plugin))};
+  const readRecordRows = (doc = document) => [...new Set([...PLATFORM_SEARCH_ROWS, ...JSON.parse(doc?.querySelector("script[data-plugin-directory]")?.textContent || "[]").filter((entry) => entry.search_row).map((entry) => entry.id)])];
+  let RECORD_ROWS = readRecordRows();
+  document.addEventListener("molis-work:plugins-changed", (event) => { RECORD_ROWS = readRecordRows(event.detail?.next || document); });
+  const personalProjectId = ${JSON.stringify(PERSONAL_SPACE_PROJECT_ID)};
   const here = () => document.body.dataset.projectId || null;
-  const hereTitle = () => here() === "personal" ? readText("workbench.placement.personal-space") : (host.projectTitle ? readText("workbench.placement.project-name", { name: host.projectTitle }) : readText("workbench.placement.current-project"));
+  const hereTitle = () => here() === personalProjectId ? readText("workbench.placement.personal-space") : (host.projectTitle ? readText("workbench.placement.project-name", { name: host.projectTitle }) : readText("workbench.placement.current-project"));
   const node = (tag, text, className) => { const value = document.createElement(tag); if (text !== undefined && text !== null) value.textContent = text; if (className) value.className = className; return value; };
+  // A name that may be long: the row shortens it on screen only, and hovering shows it whole.
+  const titled = (tag, text) => { const value = node(tag, text); value.title = text || ""; return value; };
   const ghost = (text) => { const value = node("button", text, "mw-btn mw-btn--ghost mw-btn--sm"); value.type = "button"; return value; };
   ${SIDE_FILE_SOURCES_CLIENT_SCRIPT}
-  const api=(path,body,page)=>molisWorkRequest(route("/api/placement/"+path),{body,...(page?{headers:{"x-molis-context-page":page}}:{}),fallback:readText("workbench.placement.couldn-t-do-that-right-now-try-again")});
+  const api=(path,body,page,signal)=>molisWorkRequest(route("/api/placement/"+path),{body,signal,...(page?{headers:{"x-molis-context-page":page}}:{}),fallback:readText("workbench.placement.couldn-t-do-that-right-now-try-again")});
   let spaces = null;
   let mainlineSourceKinds = new Set();
   document.addEventListener("molis-work:work-item-changed", (event) => {
@@ -41,7 +48,7 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
   const invalidate = () => { cache.clear(); relatedAt = 0; document.querySelectorAll("[data-placement-slot]").forEach((slot) => { delete slot.dataset.placementPainted; }); };
 
   /* ---- The personal space is not a project: its home says so ---- */
-  if (here() === "personal") {
+  if (here() === personalProjectId) {
     const homeLabel = readText("workbench.placement.personal-home");
     document.querySelectorAll('[data-work-surface="home"]').forEach((surface) => { surface.dataset.workSurfaceLabel = homeLabel; surface.setAttribute("aria-label", readText("workbench.placement.personal-space") + " · " + homeLabel); });
     let previousHomeLabel = "";
@@ -60,7 +67,7 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
   const openObject = (open, title) => {
     if (!open) return;
     const byRow = !ITEM_TABS.includes(open.surface) && RECORD_ROWS.includes(open.surface);
-    if ((open.project_id || null) === here() || open.project_id === null) {
+    if (open.project_id === here()) {
       if (byRow && openPluginRecord) openPluginRecord(open.surface, open.id); else openItem(open.surface, open.id, title || "");
       return;
     }
@@ -68,7 +75,6 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
     url.searchParams.set("openPlugin", open.surface);
     if (byRow) url.searchParams.set("openRecord", open.id);
     else { url.searchParams.set("openItem", open.id); if (title) url.searchParams.set("openTitle", title); }
-    const desktop = new URLSearchParams(location.search).get("desktop"); if (desktop) url.searchParams.set("desktop", desktop);
     location.assign(url.pathname + url.search);
   };
 
@@ -174,7 +180,8 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
     }
     if (detail.verb === "printed") { card(readText("workbench.placement.print-dialog-opened"), readText("workbench.placement.choose-save-pdf-print-dialog-get-pdf-file"), [], "done"); return; }
     if (detail.verb === "failed") { card(named(readText("workbench.placement.not-finished"), detail.title || ""), detail.note || "", [], "error"); return; }
-    const object = detail.object ? { kind: detail.object.kind, id: detail.object.id, project_id: detail.object.project_id === undefined ? here() : detail.object.project_id } : null;
+    const partition = detail.object ? detail.object.project_id || here() : null;
+    const object = partition ? { kind: detail.object.kind, id: detail.object.id, project_id: partition } : null;
     let view = null;
     try { if (object) view = await describe(object, true); } catch { view = null; }
     const where = view && view.location ? view.location.title : hereTitle();
@@ -184,7 +191,7 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
     if (detail.note && detail.verb !== "versioned") lines.push(detail.note);
     const actions = [];
     // A version just pinned opens in the 成果库, not the object it was pinned from (artifact-positioning walkthrough).
-    const open = detail.open || (detail.verb === "versioned" && detail.artifact ? { surface: "artifacts", id: "/artifacts/" + encodeURIComponent(detail.artifact.artifact_id) + "/versions/" + detail.artifact.version, project_id: null } : null);
+    const open = detail.open || (detail.verb === "versioned" && detail.artifact ? { surface: "artifacts", id: "/artifacts/versions/" + encodeURIComponent(detail.artifact.version_uuid), project_id: here() } : null);
     if (open) actions.push({ label: readText("common.control.open"), primary: true, run: () => openObject(open, title) });
     else if (view && view.open && detail.verb !== "created") actions.push({ label: readText("common.control.open"), primary: true, run: () => openObject(view.open, title) });
     if (detail.verb !== "versioned") actions.push(...followUps(view));
@@ -195,7 +202,7 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
   window.addEventListener("molis:placement-request", async (event) => {
     const detail = event.detail || {};
     if (!detail.object || !detail.object.id) return;
-    const object = { kind: detail.object.kind, id: detail.object.id, project_id: detail.object.project_id === undefined ? here() : detail.object.project_id };
+    const object = { kind: detail.object.kind, id: detail.object.id, project_id: detail.object.project_id || here() };
     try {
       const view = await describe(object, true);
       if (view.state !== "ok") { card(readText("workbench.placement.can-t-read-right-now"), view.reason || "", [], "error"); return; }
@@ -208,7 +215,7 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
   window.addEventListener("molis:placement-convert", async (event) => {
     const detail = event.detail || {};
     if (!detail.source || !detail.source.id || !(detail.station || detail.attach_kind)) return;
-    const source = { kind: detail.source.kind, id: detail.source.id, project_id: detail.source.project_id === undefined ? here() : detail.source.project_id };
+    const source = { kind: detail.source.kind, id: detail.source.id, project_id: detail.source.project_id || here() };
     const to = detail.to_project_id || source.project_id || here();
     if (!to) { card(readText("workbench.placement.nowhere-save"), readText("workbench.placement.do-personal-space-project"), [], "error"); return; }
     try {
@@ -224,11 +231,10 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
   /* ---- “存到…” labels ---- */
   const paintTargets = (root) => {
     (root || document).querySelectorAll("[data-placement-target]").forEach((target) => {
-      const home = target.dataset.placementTarget === "home";
       target.textContent = "";
       target.classList.add("placement-target");
-      if (home) { target.append(node("span", readText("workbench.placement.put")), node("b", readText("workbench.placement.personal-space")), node("span", " · " + readText("workbench.placement.only"))); return; }
       target.append(node("span", readText("workbench.placement.new-items-saved")), node("b", hereTitle()));
+      target.title = target.textContent;
     });
   };
 
@@ -238,10 +244,9 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
     if (!surface) return null;
     try { return JSON.parse(surface.getAttribute("data-assistant-context") || "null"); } catch { return null; }
   };
-  const objectOf = (slot, context) => context && context.object && context.object.id ? { kind: context.object.kind, id: context.object.id,
-    project_id: slot.dataset.placementScope === "home" ? null : here() } : null;
+  const objectOf = (context) => context && context.object && context.object.id && here() ? { kind: context.object.kind, id: context.object.id, project_id: here() } : null;
   const paintBar = async (slot) => {
-    const context = contextOf(slot), object = objectOf(slot, context);
+    const context = contextOf(slot), object = objectOf(context);
     const signature = object ? keyOf(object) + ":" + (context.object.version || "") + ":" + (context.unsaved ? 1 : 0) : "";
     if (slot.dataset.placementPainted === signature) return;
     slot.dataset.placementPainted = signature;
@@ -260,7 +265,8 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
     try { view = await describe(object, false, slot.closest("[data-plugin-page]")?.dataset.pluginPage); } catch (error) { if(slot.isConnected&&slot.dataset.placementPainted===signature){where.textContent=readText("workbench.placement.location-unavailable");const note=node("p",undefined,"placement-read-error");molisWorkRequest.show(note,error);slot.append(note);}return; }
     if (slot.dataset.placementPainted !== signature) return;
     const location = view.location;
-    where.textContent = location ? location.title : readText("workbench.placement.location-unavailable");
+    // A long place name is shortened on screen only: hovering shows it whole, the panel the bar opens names it in full.
+    where.textContent = location ? location.title : readText("workbench.placement.location-unavailable"); where.title = where.textContent;
     access.textContent = location ? location.access_label : "";
     const count = view.associations.length;
     links.textContent = count ? readText("workbench.placement.count-linked", { count }) : "";
@@ -300,9 +306,7 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
     const fact = (label, value) => { facts.append(node("dt", label), node("dd", value)); };
     if (view.location) {
       fact(readText("workbench.placement.where-lives-2"), view.location.title);
-      fact(readText("workbench.placement.who-can-see"), view.location.access === "home"
-        ? readText("workbench.placement.only-can-open-change-assistants-workflows-clients-projects")
-        : view.location.kind === "personal"
+      fact(readText("workbench.placement.who-can-see"), view.location.kind === "personal"
           ? readText("workbench.placement.only-assistants-runtimes-workflows-projects-can-t-read")
           : readText("workbench.placement.assistants-runtimes-workflows-authorized-clients-project"));
     }
@@ -345,10 +349,10 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
     const action = (name, label, run, enabled, why) => { const button = node("button", label, "mw-btn mw-btn--secondary mw-btn--sm"); button.type = "button"; button.dataset.placementAction = name; button.disabled = !enabled; if (why) button.title = why; button.onclick = () => { closePanel(); run(); }; actions.append(button); };
     if (view.state === "ok") {
       action("use-in-project", readText("workbench.placement.use-project"), () => useInProject(view), view.can.use_in_project, readText("workbench.placement.no-other-projects-yet"));
-      action("move", readText("workbench.placement.move"), () => moveOrCopy(view, "move"), view.can.move, view.object.project_id === null ? readText("workbench.placement.kind-item-only-lives-personal-space") : readText("workbench.placement.items-plugin-can-t-be-moved-yet"));
-      action("copy", readText("workbench.placement.copy"), () => moveOrCopy(view, "copy"), view.can.copy, view.object.project_id === null ? readText("workbench.placement.kind-item-only-lives-personal-space") : readText("workbench.placement.items-plugin-can-t-be-copied-elsewhere-yet"));
+      action("move", readText("workbench.placement.move"), () => moveOrCopy(view, "move"), view.can.move, readText("workbench.placement.items-plugin-can-t-be-moved-yet"));
+      action("copy", readText("workbench.placement.copy"), () => moveOrCopy(view, "copy"), view.can.copy, readText("workbench.placement.items-plugin-can-t-be-copied-elsewhere-yet"));
       action("attach", readText("workbench.placement.attach-to"), () => bindToTarget(view), Boolean(view.object.project_id || here()), readText("workbench.placement.open-project-personal-space-first"));
-      if (here() && here() !== "personal") {
+      if (here() && here() !== personalProjectId) {
         action("put-in-item", readText("workbench.placement.put-in-item"), () => {
           document.dispatchEvent(new CustomEvent("molis-work:work-item-hold-open", { detail: { subject: { kind: view.object.kind, id: view.object.id }, title: view.title, mode: "hold" } }));
         }, true, "");
@@ -401,7 +405,7 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
   const choice = (name, value, title, detail, checked) => {
     const label = node("label", undefined, "placement-choice");
     const input = node("input"); input.type = "radio"; input.name = name; input.value = value; input.checked = !!checked;
-    const text = node("span"); text.append(node("strong", title), node("small", detail));
+    const text = node("span"); text.append(titled("strong", title), titled("small", detail));
     label.append(input, text); return label;
   };
   // A target takes an input one of two ways (specs/artifact-positioning 五.1, one entry): following the object as it changes, or
@@ -429,16 +433,46 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
   // 「加输入…」 on an attach target: anything this project lists among its files, chosen here and taken one of the two ways.
   const addTargetInput = async (targetId, targetKind) => {
     const read=path=>molisWorkRequest(route(path),{fallback:readText("workbench.placement.couldn-t-read-project-s-items")});
-    const entries = [];
+    const rows = [];
+    let selected = false;
     try {
-      // The same one request as the side panel (N52): every source with its first page.
       const { sources, pages } = await readSideFileSources(read);
-      // Every source gets its share of the 80 rows, so one long source does not hide the others.
-      const share = Math.ceil(80 / Math.max(1, sources.length));
-      for (const source of sources) entries.push(...pages.get(source.id).items.filter((entry) => entry.subject).slice(0, share).map((entry) => ({ ...entry, group: source.title })));
+      for (const source of sources) {
+        const held = pages.get(source.id);
+        const group = node("section");
+        const append = entries => {
+          for (const entry of entries) {
+            if (!entry.subject) continue;
+            group.append(choice("object", JSON.stringify(entry.subject), entry.title, source.title, !selected));
+            selected = true;
+          }
+        };
+        append(held.items);
+        const more = () => {
+          if (!held.next && held.error === null) return;
+          const reason = node("p", held.error || "");
+          const button = node("button", source.title + " · " + readText(held.error === null ? "workbench.side-panel-files.load-more" : "common.control.retry"), "mw-btn mw-btn--secondary");
+          button.type = "button";
+          button.onclick = async () => {
+            if (button.disabled) return;
+            button.disabled = true;
+            try {
+              const { page } = await read("/api/side/files/entries?source=" + encodeURIComponent(source.id) + (held.next ? "&cursor=" + encodeURIComponent(held.next) : ""));
+              if (!group.isConnected) return;
+              append(page.entries);
+              held.next = page.next_cursor;
+              held.error = null;
+            } catch (error) { held.error = error.message || readText("workbench.placement.couldn-t-read-project-s-items"); }
+            reason.remove(); button.remove(); more();
+          };
+          if (held.error) group.append(reason);
+          group.append(button);
+        };
+        more();
+        if (group.childElementCount) rows.push(group);
+      }
     } catch (error) { card(readText("workbench.placement.couldn-t-read-project-s-items"), error, [], "error"); return; }
-    if (!entries.length) { card(readText("workbench.placement.nothing-here-can-be-used-input-yet"), readText("workbench.placement.create-one-first-import-into-results"), [], "error"); return; }
-    const rows = entries.slice(0, 80).map((entry, index) => choice("object", JSON.stringify(entry.subject), entry.title, entry.group, index === 0));
+    if (!rows.length) { card(readText("workbench.placement.nothing-here-can-be-used-input-yet"), readText("workbench.placement.create-one-first-import-into-results"), [], "error"); return; }
     dialog(readText("workbench.placement.add-input-target"), readText("workbench.placement.versions-results-already-fixed-anything-else-can-follow"), [...rows, inputMode()], readText("workbench.placement.add"), async (data) => {
       const subject = JSON.parse(String(data.get("object") || "null"));
       if (!subject) throw new Error(readText("workbench.placement.choose-one-first"));
@@ -456,9 +490,7 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
     const preferred = projects.find(space => space.project_id === here()) || projects[0];
     const rows = projects.map(space => choice("project", space.project_id, readText("workbench.placement.project-name", { name: space.title }),
       used.has(space.project_id) ? readText("workbench.placement.already-used-project") : (space.project_id === here() ? readText("workbench.placement.re-project") : ""), space.project_id === preferred.project_id));
-    const note = node("p", view.location && view.location.access === "home"
-      ? readText("workbench.placement.using-project-only-adds-link-project-home-lists")
-      : readText("workbench.placement.using-project-only-adds-link-project-home-lists-2"), "placement-dialog-note");
+    const note = node("p", readText("workbench.placement.using-project-only-adds-link-project-home-lists-2"), "placement-dialog-note");
     dialog(readText("workbench.placement.use-title-project", { title: view.title }), readText("workbench.placement.stays-place-project-only-gets-link", { place: view.location ? view.location.title : readText("workbench.placement.its-current-location") }), [...rows, note], readText("workbench.placement.use-project-2"), async (data) => {
       const projectId = String(data.get("project") || "");
       await api("link", { object: view.object, project_id: projectId }).catch((error) => dropGone("project", error));
@@ -471,14 +503,12 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
   const moveOrCopy = async (view, mode) => {
     let all;
     try { all = await loadSpaces(); } catch (error) { card(readText("workbench.placement.couldn-t-do-that-right-now"), error, [], "error"); return; }
-    const current = view.location ? view.location.project_id || "personal" : view.object.project_id;
-    const kept = view.location && view.location.access === "home";
+    const current = view.location ? view.location.project_id : view.object.project_id;
     const targets = all.filter(space => space.project_id !== current);
     if (!targets.length) { card(readText("workbench.placement.no-other-location"), readText("workbench.placement.create-project-first-then-move-copy"), [], "error"); return; }
     const links = view.associations.length;
     const rows = targets.map((space, index) => choice("to", space.project_id, space.kind === "personal" ? readText("workbench.placement.personal-space") : readText("workbench.placement.project-name", { name: space.title }),
       mode === "copy" ? readText("workbench.placement.new-copy-will-say-copied-place", { place: view.location ? view.location.title : "" })
-        : kept ? (space.kind === "personal" ? readText("workbench.placement.becomes-yours-alone-no-longer-part-project-who") : readText("workbench.placement.becomes-part-project-listed-there-who-can-read"))
         : space.kind === "personal" ? readText("workbench.placement.after-moves-personal-space-assistants-runtimes-workflows-origina") : readText("workbench.placement.after-moves-project-that-project-s-assistants-runtimes"), index === 0));
     const body = [...rows];
     if (mode === "move" && links) body.push(node("p", readText("workbench.placement.has-count-count-they-all-stay-after-move", { count: links }), "placement-dialog-note"));
@@ -510,19 +540,42 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
       const space = spaces.find((entry) => entry.project_id === projectId);
       return !space ? "" : space.kind === "personal" ? readText("workbench.placement.personal-space") : readText("workbench.placement.project-name", { name: space.title });
     };
-    const found = [];
+    const found = [], continuations = [], lifetime = new AbortController();
+    const add = (projectId, kinds) => {
+      const added = [];
+      for (const kind of kinds) {
+        if (kind.next_cursor != null) continuations.push({ project_id: projectId, target_kind: kind.kind, cursor: kind.next_cursor });
+        for (const target of kind.targets) added.push({ ...target, kind: kind.kind, noun: kind.noun, open_view: kind.open_view, project_id: projectId });
+      }
+      for (const target of added) found.push(target);
+      return added;
+    };
     for (const projectId of places) {
-      try { for (const kind of (await api("attach-targets", { project_id: projectId, object: view.object })).kinds || []) for (const target of kind.targets) found.push({ kind: kind.kind, noun: kind.noun, open_view: kind.open_view || "", id: target.id, title: target.title, project_id: projectId }); }
+      try { add(projectId, (await api("attach-targets", { project_id: projectId, object: view.object }, null, lifetime.signal)).kinds); }
       catch (error) { if (projectId === home) { card(readText("workbench.placement.couldn-t-read-targets"), error, [], "error"); return; } }
     }
-    if (!found.length) { card(readText("workbench.placement.nothing-to-attach-yet"), readText("workbench.placement.create-target-first-then-link"), [], "error"); return; }
+    if (!found.length && !continuations.length) { card(readText("workbench.placement.nothing-to-attach-yet"), readText("workbench.placement.create-target-first-then-link"), [], "error"); return; }
     const key = (target) => [target.project_id, target.kind, target.id].join("|");
     const bound = new Set(view.associations.filter((link) => link.type === "attached").map((link) => [link.target.project_id, link.target.object.kind, link.target.object.id].join("|")));
-    const several = new Set(found.map((target) => target.project_id)).size > 1, kinds = new Set(found.map((target) => target.kind)).size > 1;
-    const rows = found.slice(0, 60).map((target, index) => choice("target", key(target), kinds ? target.noun + " · " + target.title : target.title,
-      [several ? nameOf(target.project_id) : "", bound.has(key(target)) ? readText("workbench.placement.already-linked") : ""].filter(Boolean).join(" · "), index === 0));
-    const where = home === "personal" ? readText("workbench.placement.personal-space") : readText("workbench.placement.project");
-    dialog(readText("workbench.placement.link-title-to", { title: view.title }), readText("workbench.placement.listed-as-input-stays-place", { place: view.location ? view.location.title : where }), [...rows, inputMode()], readText("workbench.placement.link"), async (data) => {
+    const several = places.length > 1, kinds = new Set([...found.map(t => t.kind), ...continuations.map(p => p.target_kind)]).size > 1;
+    const row = (target) => choice("target", key(target), kinds ? target.noun + " · " + target.title : target.title,
+      [several ? nameOf(target.project_id) : "", bound.has(key(target)) ? readText("workbench.placement.already-linked") : ""].filter(Boolean).join(" · "), target === found[0]);
+    const more = ghost(readText("workbench.placement.load-more"));
+    more.hidden = !continuations.length;
+    const rows = [...found.map(row), more];
+    more.onclick = async () => {
+      more.disabled = true;
+      const page = continuations.shift();
+      try {
+        const result = await api("attach-targets", { ...page, object: view.object }, null, lifetime.signal);
+        for (const target of add(page.project_id, result.kinds)) more.before(row(target));
+      } catch (error) {
+        continuations.unshift(page);
+        if (!lifetime.signal.aborted) card(readText("workbench.placement.couldn-t-read-targets"), error, [], "error");
+      } finally { more.disabled = false; more.hidden = !continuations.length; }
+    };
+    const where = home === personalProjectId ? readText("workbench.placement.personal-space") : readText("workbench.placement.project");
+    const chooser = dialog(readText("workbench.placement.link-title-to", { title: view.title }), readText("workbench.placement.listed-as-input-stays-place", { place: view.location ? view.location.title : where }), [...rows, inputMode()], readText("workbench.placement.link"), async (data) => {
       const target = found.find((entry) => key(entry) === String(data.get("target") || ""));
       if (!target) throw new Error(readText("workbench.placement.choose-one-first"));
       await takeAsInput(target.project_id, target.kind, target.id, view.object, data.get("mode") === "fixed");
@@ -542,9 +595,10 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
       card(readText("workbench.placement.linked-to-target", { noun: target.noun, target: target.title }), readText("workbench.placement.open-from-inputs"),
         [{ label: readText("workbench.placement.open-target", { noun: target.noun }), primary: true, run: () => { void openTarget(); } }], "done");
     });
+    chooser.addEventListener("close", () => lifetime.abort(), { once: true });
   };
-  const paintMaterials = () => {
-    document.querySelectorAll("[data-placement-material]:not([data-placement-filled])").forEach((row) => {
+  const paintMaterials = (container = document) => {
+    container.querySelectorAll("[data-placement-material]:not([data-placement-filled])").forEach((row) => {
       row.dataset.placementFilled = "1";
       const state = row.querySelector("[data-placement-material-state]"), actions = row.querySelector(".placement-linked-material-actions");
       const object = { kind: row.dataset.placementKind, id: row.dataset.placementId, project_id: here() };
@@ -630,10 +684,10 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
       }).catch((error) => { molisWorkRequest.show(state,error); });
     });
     // Versions the materials service fixed for a target: only whether the person can still read each is asked, never where it was.
-    const fixed = [...document.querySelectorAll("[data-placement-snapshot]:not([data-placement-filled])")];
+    const fixed = [...container.querySelectorAll("[data-placement-snapshot]:not([data-placement-filled])")];
     if (!fixed.length) return;
     fixed.forEach((row) => { row.dataset.placementFilled = "1"; });
-    const versions = fixed.map((row) => { try { const [artifact_id, version] = JSON.parse(row.dataset.placementSnapshot); return { artifact_id, version }; } catch { return null; } });
+    const versions = fixed.map((row) => row.dataset.placementSnapshot ? { version_uuid: row.dataset.placementSnapshot } : null);
     void molisWorkRequest(route("/api/materials/pinned"), { body: { versions: versions.filter(Boolean) }, fallback: readText("workbench.placement.can-t-read-right-now-2") }).then(({ items }) => {
       let at = 0;
       fixed.forEach((row, index) => {
@@ -658,6 +712,23 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
         .catch((error) => { act.disabled = false; card(act.dataset.placementInputFail, error, [], "error"); });
     }
   });
+  const createAttached = async (station, kind, attachTo) => {
+    try {
+      const result = await api("create", { station, project_id: here(), attach_to: attachTo, request_id: crypto.randomUUID(), title: readText("workbench.placement.untitled-kind", { kind }) });
+      invalidate();
+      let attached = null;
+      if (result.attached_key) {
+        const parts = JSON.parse(result.attached_key);
+        attached = { kind: result.object.kind, id: result.object.id, title: result.title, targetKind: parts[2], targetId: parts[3] };
+      }
+      card(readText("workbench.placement.created-kind-title", { kind, title: result.title }), readText("workbench.placement.saved-place", { place: result.location.title }) + (attachTo ? " · " + readText("workbench.placement.linked-goal") : ""),
+        result.open ? [{ label: readText("common.control.open"), primary: true, run: () => openObject(result.open, result.title) }] : [], "done");
+      return attached;
+    } catch (error) {
+      card(readText("workbench.placement.couldn-t-create"), error, [], "error");
+      return null;
+    }
+  };
   document.addEventListener("click", async (event) => {
     const button = event.target.closest && event.target.closest("[data-placement-create]");
     if (!button || !here()) return;
@@ -668,30 +739,25 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
     // What this kind is called is the title its plugin's view declares; the button carries it (goal-inputs-html.ts), worded with that plugin's words.
     const kind = (button.textContent || "").trim() || (button.dataset.placementCreateTitle || "");
     try {
-      const result = await api("create", { station, project_id: here(), attach_to: attachTo, request_id: crypto.randomUUID(), title: readText("workbench.placement.untitled-kind", { kind }) });
-      invalidate();
+      const attached = await createAttached(station, kind, attachTo);
       const section = button.closest("[data-placement-linked-materials]");
-      if (section && result.attached_key) {
-        const parts = JSON.parse(result.attached_key);
+      if (section && attached) {
         const row = node("article", undefined, "placement-linked-material");
-        row.dataset.placementMaterial = ""; row.dataset.placementKind = result.object.kind; row.dataset.placementId = result.object.id;
-        row.dataset.placementTargetKind = parts[2]; row.dataset.placementTargetId = parts[3];
-        const text = node("div"); text.append(node("strong", result.title)); const state = node("small", readText("workbench.placement.loading")); state.dataset.placementMaterialState = ""; text.append(state);
+        row.dataset.placementMaterial = ""; row.dataset.placementKind = attached.kind; row.dataset.placementId = attached.id;
+        row.dataset.placementTargetKind = attached.targetKind; row.dataset.placementTargetId = attached.targetId;
+        const text = node("div"); text.append(titled("strong", attached.title)); const state = node("small", readText("workbench.placement.loading")); state.dataset.placementMaterialState = ""; text.append(state);
         row.append(text, node("span", undefined, "placement-linked-material-actions"));
         let list = section.querySelector(".bound-list");
         if (!list) { list = node("div", undefined, "bound-list"); section.querySelector(".empty-row")?.replaceWith(list); }
         list.prepend(row); paintMaterials();
       }
-      card(readText("workbench.placement.created-kind-title", { kind, title: result.title }), readText("workbench.placement.saved-place", { place: result.location.title }) + (attachTo ? " · " + readText("workbench.placement.linked-goal") : ""),
-        result.open ? [{ label: readText("common.control.open"), primary: true, run: () => openObject(result.open, result.title) }] : [], "done");
-    } catch (error) { card(readText("workbench.placement.couldn-t-create"), error, [], "error"); }
-    finally { button.disabled = false; }
+    } finally { button.disabled = false; }
   });
 
   /* ---- Project home: what from elsewhere is used here ---- */
   const paintRelated = async (attempt = 0) => {
     const box = document.querySelector("[data-placement-related]");
-    if (!box || !here() || here() === "personal") return;
+    if (!box || !here() || here() === personalProjectId) return;
     relatedAt = Date.now();
     let items = [];
     try { items = (await api("related?project_id=" + encodeURIComponent(here()))).items || []; }
@@ -707,12 +773,12 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
     for (const item of items) {
       const row = node("div", undefined, "placement-related-row" + (item.state === "ok" ? "" : " is-gone"));
       const text = node("div");
-      text.append(node("strong", item.title));
+      text.append(titled("strong", item.title));
       const where = item.location ? item.location.title : "";
       const source = (item.plugin ? item.plugin.title + " · " : "") + (item.state === "ok"
         ? (where ? readText("workbench.placement.place", { place: where }) : "") + (item.location && item.location.kind === "personal" ? " · " + readText("workbench.placement.only-can-open") : "")
         : item.reason || readText("workbench.placement.can-t-read-right-now-2"));
-      text.append(node("small", source));
+      text.append(titled("small", source));
       const actions = node("span", undefined, "placement-related-actions");
       if (item.state === "ok" && item.open) {
         const open = ghost(readText("common.control.open")); open.dataset.placementOpen = item.object.id;
@@ -772,5 +838,5 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
   window.addEventListener("molis:assistant-effect", () => { invalidate(); repaint(); });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { invalidate(); repaint(); } });
   repaint();
-  return { describe, openObject, repaint, card, paintBar, paintTargets };
+  return { describe, openObject, repaint, card, paintBar, paintTargets, paintMaterials, addTargetInput, createAttached };
 }`;

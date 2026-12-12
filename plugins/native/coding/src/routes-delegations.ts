@@ -1,6 +1,5 @@
-import { codingArtifacts } from "./artifacts.js";
 import { readCodingChangeSet } from "./changeset.js";
-import { DELEGATION_ENDED, DELEGATION_STATE_KEY, MAX_DELEGATION_HOPS, type DelegationState } from "./cooperation.js";
+import { DELEGATION_ENDED, DELEGATION_STATE_KEY, type DelegationState } from "./cooperation.js";
 import { dispatchCodingDelegation } from "./delegation-dispatch.js";
 import { asAttachment, isDelegation } from "./delegation-view.js";
 import { CODING_MATERIALS_MAX, artifactMaterial, materialArtifact, materialSelection, resolveMaterials, savedMaterials, type CodingMaterial } from "./materials.js";
@@ -10,8 +9,9 @@ import { type Capabilities, type CodingActivation, selected, delegationView } fr
 import { bodyOf } from "./route-selections.js";
 import { roundReport } from "./routes-changesets.js";
 import type { CodingExecution } from "./routes.js";
-import { text } from "./run-inputs.js";
-import { codingSessionTitleFrom } from "./session-title.js";
+import { filled, text } from "./run-inputs.js";
+import { requireSessionLetters } from "./runtime-choice.js";
+import { DEFAULT_SESSION_TITLE } from "./session-title.js";
 import type { CodingSessionRecord } from "./store.js";
 import { projectFolders } from "./project-folders.js";
 import type { PluginActionClient, PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -20,6 +20,13 @@ import { codingFailure, codingText } from "./words.js";
 
 /** Coding routes for sessions working together: delegating, answering a delegation, delivering and deciding on what was delivered. */
 
+/**
+ * The most of a note a delegation letter's history keeps: the Runtime's delivery record (the vendored SDK) holds no more of it. A longer
+ * reason is refused, said in so many words, rather than sent on to be cut there (decision 91); the page itself never cuts what is typed.
+ */
+// R8 上限依据：vendored `@prologue/sdk` 投递记录的 `MAX_NOTE_CHARS`（dist/delivery/core/envelope.js）会把说明静默截到 2000 字；
+// 这里明确拒收而不是让它被悄悄截掉。SDK 放开后一并去掉，见 specs/backlog/BL-decision-91-remaining-input-caps.md ⑥。
+const LETTER_NOTE_CHARS = 2000;
 /** A delegation's letters are the people's to answer, at their pace: they are kept a year before they lapse. */
 const DELEGATION_TTL_MS = 365 * 24 * 60 * 60 * 1000;
 /** Letters for a delegation go between runtime sessions: a session that has not run yet gets its own now. */
@@ -69,19 +76,20 @@ const ROUTES: RouteMaker[] = [
       const outgoing = letters.filter(letter => isDelegation(letter) && letter.from_session === mine).reverse().map(letter => delegationView(a, execution, letter, letters));
       const received = letters.filter(letter => isDelegation(letter) && letter.to_session === mine).at(-1);
       const incoming = received ? delegationView(a, execution, received, letters) : null;
-      const referenced = [...new Set(savedMaterials(context, record.session_id).map(materialArtifact).flatMap(ref => ref && /^coding-(report|changeset|plan):/.test(ref.artifact_id) ? [decodeURIComponent(ref.artifact_id.split(":")[1]!)] : []))]
-        .filter(id => id !== record.session_id);
+      const materialIds = new Set(savedMaterials(context, record.session_id).flatMap(material => {
+        const ref = materialArtifact(material);
+        return ref ? [ref.version_uuid] : [];
+      }));
+      const outputs = outgoing.length || incoming || materialIds.size ? sessionOutputs(context) : [];
+      const referenced = outputs.filter(output => materialIds.has(output.reference.version_uuid) && output.session_id !== record.session_id).map(output => output.session_id);
       const relatedIds = [...new Set([...outgoing.map(item => item.to_session), incoming?.from_session, ...referenced].filter((id): id is string => Boolean(id)))];
-      // The page refreshes this while a session is open: the project's outputs are listed only when there is a related session to show them under.
-      const outputsBySession = new Map<string, Array<{ reference: { artifact_id: string; version: number }; kind: string }>>();
-      for (const output of relatedIds.length ? sessionOutputs(context) : []) (outputsBySession.get(output.session_id) ?? outputsBySession.set(output.session_id, []).get(output.session_id)!).push({ reference: output.reference, kind: output.reference.artifact_id.split(":")[0]!.replace("coding-", "") });
       const say = codingText;
       const related = relatedIds.map(id => {
         let session: { title: string; state: string; updated_at: string } | null = null;
         try { session = execution.sessions.get(projectId, id); } catch { session = null; }
         const relation = [outgoing.some(item => item.to_session === id) ? say("coding.server.relation-delegated-to") : "", incoming?.from_session === id ? say("coding.server.relation-delegated-from") : "",
           referenced.includes(id) ? say("coding.server.relation-referenced") : ""].filter(Boolean);
-        return { session_id: id, title: session?.title ?? null, state: session?.state ?? null, updated_at: session?.updated_at ?? null, relation, outputs: (outputsBySession.get(id) ?? []).slice(-3).reverse() };
+        return { session_id: id, title: session?.title ?? null, state: session?.state ?? null, updated_at: session?.updated_at ?? null, relation, outputs: outputs.filter(output => output.session_id === id).slice(-3).reverse().map(({ reference, kind }) => ({ reference, kind })) };
       });
       return { outgoing, incoming, related };
     });
@@ -93,14 +101,17 @@ const ROUTES: RouteMaker[] = [
     return route("coding.delegate", async (request, api, execution, beforeWrite) => {
       const actions = codingActions(a.context, beforeWrite);
       const record = selected(a, request, execution), body = bodyOf(request);
-      const task = text(body.task, "coding.field.delegation-task", 20_000), title = text(body.title ?? codingSessionTitleFrom(task), "coding.field.delegation-title", 80);
+      // The task becomes the new session's draft and its first round's request: it takes the room both have (a round's task, the
+      // session's draft: 100 000 characters), no less. The title is a session title like any other (created, renamed or delegated),
+      // so it meets the one rule they share: present, kept whole with only its ends trimmed, no length of its own (decision 91).
+      const task = text(body.task, "coding.field.delegation-task", 100_000), title = filled(body.title ?? DEFAULT_SESSION_TITLE, "coding.field.delegation-title");
       const materials = materialSelection(body.materials ?? []);
       await resolveMaterials(context, materials, codingActionControl(beforeWrite));
-      const mine = await runtimeSessionOf(a, record, api!, execution, beforeWrite);
+      await requireSessionLetters(actions, record.runtime_id);
+      const mine = await runtimeSessionOf(a, record, api, execution, beforeWrite);
       // How far the work has been passed on: one more than the delegation this session was created for.
       const letters = await actions.invoke(agent.readMessages, [record.runtime_id, mine]);
       const hops = letters.filter(letter => isDelegation(letter) && letter.to_session === mine).at(-1)?.hops ?? 0;
-      if (hops + 1 > MAX_DELEGATION_HOPS) throw codingFailure("coding.server.delegation-hops", { max: MAX_DELEGATION_HOPS, hops });
       return dispatchCodingDelegation(context, execution, record,
         { mine, task, title, materials, hops, ttlMs: DELEGATION_TTL_MS }, beforeWrite,
         target => runtimeSessionOf(a, target, api, execution, beforeWrite), (letter, observed, side) => delegationView(a, side, letter, observed));
@@ -113,20 +124,19 @@ const ROUTES: RouteMaker[] = [
       const record = selected(a, request, execution), body = bodyOf(request);
       const { letter, view, mine } = await delegationOf(a, record, execution, text(request.params.delegationId, "coding.field.delegation"), body.expected_revision, actions);
       const reason = typeof body.reason === "string" ? body.reason.trim() : "";
-      if (reason.length > 2000) throw codingFailure("coding.server.note-2000");
+      if (reason.length > LETTER_NOTE_CHARS) throw codingFailure("coding.server.note-2000");
       const act = (action: AgentPeopleMessageAction, detail: { event?: string; note?: string } = {}) => actions.invoke(agent.actOnPeopleMessage, [record.runtime_id, letter.message_id, action, detail]);
       const ended = DELEGATION_ENDED.includes(view.state);
       let next: AgentSessionMessage;
       if (body.action === "accept" || body.action === "reject") {
         if (letter.to_session !== mine) throw codingFailure("coding.server.receiver-only-accept");
-        if (body.action === "reject" && !reason) throw codingFailure("coding.server.decline-reason");
         if (ended) return lateOnly(actions, record.runtime_id, letter, view.state, body.action === "accept" ? "accepted" : "rejected", reason);
         if (body.action === "accept") {
           if (view.state !== "delivered") throw codingFailure("coding.server.delegation-not-waiting", { state: { key: DELEGATION_STATE_KEY[view.state] } });
           next = await act("accept");
-        } else if (view.state === "delivered") next = await act("reject", { note: reason });
+        } else if (view.state === "delivered") next = await act("reject", reason ? { note: reason } : {});
         // Accepted, not started yet: turning it down after all ends it the same way.
-        else if (view.state === "accepted") next = await act("cancel", { event: "rejected", note: reason });
+        else if (view.state === "accepted") next = await act("cancel", { event: "rejected", ...(reason ? { note: reason } : {}) });
         else throw codingFailure("coding.server.started-no-decline");
       } else if (body.action === "deliver") {
         if (letter.from_session !== mine) throw codingFailure("coding.server.sender-only-resend");
@@ -148,14 +158,14 @@ const ROUTES: RouteMaker[] = [
       const record = selected(a, request, execution), body = bodyOf(request);
       const { letter, view, mine } = await delegationOf(a, record, execution, text(request.params.delegationId, "coding.field.delegation"), body.expected_revision, actions);
       if (letter.to_session !== mine) throw codingFailure("coding.server.receiver-only-deliver");
-      const runId = text(body.run_id, "coding.field.delivery-run", 200), note = typeof body.note === "string" ? body.note.trim().slice(0, 2000) : "";
+      const runId = text(body.run_id, "coding.field.delivery-run", 200), note = typeof body.note === "string" ? body.note.trim() : "";
       const kind: "report" | "changeset" = body.kind === "changeset" ? "changeset" : body.kind === "report" ? "report" : (() => { throw codingFailure("coding.server.deliver-kind"); })();
       if (["received", "delivered", "accepted"].includes(view.state)) throw codingFailure("coding.server.deliver-run-first");
       if (DELEGATION_ENDED.includes(view.state)) return lateOnly(actions, record.runtime_id, letter, view.state, "delivery-sent", note);
       if (view.deliveries.some(delivery => delivery.state === "sent")) throw codingFailure("coding.server.delivery-pending");
       let artifact, title;
       if (kind === "report") { const saved = await roundReport(a, record, runId, true, beforeWrite); if (!saved.reference) throw codingFailure("coding.server.report-not-fixed"); artifact = saved.reference; title = saved.report.title; }
-      else { const saved = readCodingChangeSet(codingArtifacts(context), record.session_id, runId); if (!saved) throw codingFailure("coding.server.fix-change-first"); artifact = saved.reference; title = "固定变更"; }
+      else { const saved = readCodingChangeSet(context, record.session_id, runId); if (!saved) throw codingFailure("coding.server.fix-change-first"); artifact = saved.reference; title = "固定变更"; }
       const reply = await actions.invoke(agent.sendPeopleMessage, [record.runtime_id, { from_session: mine, to_session: letter.from_session, kind: "reply", in_reply_to: letter.message_id,
         body: JSON.stringify({ kind, run_id: runId, title, note }), attachments: [asAttachment(artifact)], ttl_ms: DELEGATION_TTL_MS }]);
       await actions.invoke(agent.actOnPeopleMessage, [record.runtime_id, reply.message_id, "deliver", {}]);
@@ -178,15 +188,15 @@ const ROUTES: RouteMaker[] = [
       if (!delivery || !reply) throw codingFailure("coding.server.delivery-missing");
       if (delivery.state !== "sent") throw codingFailure("coding.server.delivery-handled");
       const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+      if (reason.length > LETTER_NOTE_CHARS) throw codingFailure("coding.server.note-2000");
       if (body.decision !== "accept" && body.decision !== "reject") throw codingFailure("coding.server.delivery-decision");
-      if (body.decision === "reject" && !reason) throw codingFailure("coding.server.delivery-reason");
       if (DELEGATION_ENDED.includes(view.state)) return lateOnly(actions, record.runtime_id, letter, view.state, body.decision === "accept" ? "delivery-accepted" : "delivery-rejected", reason);
       const on = (id: string, action: AgentPeopleMessageAction, detail: { event?: string; note?: string; attachments?: AgentMessageAttachment[] } = {}) =>
         actions.invoke(agent.actOnPeopleMessage, [record.runtime_id, id, action, detail]);
       const handed = delivery.artifact ? [asAttachment(delivery.artifact)] : [];
       if (body.decision === "reject") {
-        await on(reply.message_id, "reject", { note: reason });
-        await on(letter.message_id, "record", { event: "delivery-rejected", note: reason, attachments: handed });
+        await on(reply.message_id, "reject", reason ? { note: reason } : {});
+        await on(letter.message_id, "record", { event: "delivery-rejected", ...(reason ? { note: reason } : {}), attachments: handed });
       } else {
         if (!delivery.artifact) throw codingFailure("coding.server.delivery-empty");
         // The delivered fixed version, read the way every material is, by its exact reference.

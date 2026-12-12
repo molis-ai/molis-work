@@ -1,3 +1,4 @@
+import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import type { AgentAnswerControl, AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { agentErrors } from "../errors.js";
 import { childCallerTask } from "./prologue-session-opening.js";
@@ -10,12 +11,13 @@ import type {
   AgentSubagentRetrySource,
   AgentSubagentView,
   AgentStartExecution,
+  AgentUsageCoverage,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { applyRunEvent, emptyPrologueStreamState } from "./prologue-stream.js";
 import { subagentConversation } from "./prologue-subagent-conversation.js";
 import { originalRunEvents } from "./prologue-original-inputs.js";
 import type { PrologueRuntimePort } from "./prologue-ports.js";
-import { planPrefix } from "./prologue-plan-steps.js";
+import { planPrefix } from "./prologue-confirmed-plan.js";
 
 export const SUBAGENT_DEFAULT_MAX_ATTEMPTS = 2;
 
@@ -123,8 +125,10 @@ async function projectSubagentView(
   const latestRunId = attemptRefs[attemptRefs.length - 1]!.id;
   const latestRetrySource = usedAttempts > 1 ? (provenance.attempt_sources?.[latestRunId] ?? "user-requested") : undefined;
   const latestRetryReason = usedAttempts > 1 ? provenance.attempt_reasons?.[latestRunId] : undefined;
-  const usedTokens = latestStream.usage
-    ? (latestStream.usage.tokens.input ?? 0) + (latestStream.usage.tokens.output ?? 0)
+  // A number only when the receipts report input and output in full: an unknown or partial count is never shown as one (PROLOGUE-AI §6).
+  const whole = (coverage: AgentUsageCoverage | undefined) => coverage === "reported" || coverage === "estimated";
+  const usedTokens = latestStream.usage && whole(latestStream.usage.coverage?.input) && whole(latestStream.usage.coverage?.output)
+    ? latestStream.usage.tokens.input + latestStream.usage.tokens.output
     : undefined;
   const effectiveState = attemptSummaries.at(-1)?.state ?? child.state;
   const exhausted = usedAttempts >= maxAttempts && effectiveState !== "running" && effectiveState !== "completed";
@@ -170,7 +174,7 @@ export function createPrologueSubagents(
   hooks: PrologueSubagentHooks = {},
 ): NonNullable<PrologueRuntimePort["subagents"]> {
   const owned = (run: AgentRunRef) => runtime.subagents.list().filter(child => child.parentSession.id === run.session_id && child.parentRun.id === run.run_id);
-  const defaultMaxTurns = hooks.defaultMaxTurns ?? 20;
+  const defaultMaxTurns = hooks.defaultMaxTurns ?? DEFAULT_ASSISTANT_BUDGETS.childTurns;
 
   const childOf = (run: AgentRunRef, id: string) => {
     const child = owned(run).find(one => one.ref.id === id);
@@ -224,9 +228,7 @@ export function verifySubagentStart(runtime: Runtime, roles: ReadonlyMap<string,
     const child = runtime.subagents.list().find(child => child.parentSession.id === parentSession.id && child.parentRun.id === parentRun.id
       && child.session.id === childSession.ref.id && child.run.id === run.ref.id);
     const role = child?.character && roles.get(exactCharacterKey(child.character));
-    // In the main workspace a child never writes files; one that runs commands (each a Host review) is allowed.
-    const writesFiles = role?.host_tools.some(tool => tool === "write" || tool === "edit-file");
-    if (!role || !roots.length && (role.execution === "text-edit" || writesFiles)) throw new Error("本轮没有授权这个子角色，未开始子任务模型请求");
+    if (!role) throw new Error("本轮没有授权这个子角色，未开始子任务模型请求");
     if (roots.length && (!workspace || !roots.some(root => root.id === workspace.id && sameRoot(root.rootRef, workspace.rootRef)))) throw new Error("本轮没有授权这个子目录，未开始子任务模型请求");
   };
 }

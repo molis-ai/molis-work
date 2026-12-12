@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
 import { existsSync, rmSync } from "node:fs";
@@ -17,7 +18,7 @@ import { searchActions, type SearchQueryResponse } from "@molis-ai/molis-work-co
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
-import { assistantAuthority, actionKey } from "../apps/local-host/dist/assistant/assistant-authority.js";
+import { assistantRoundActions, actionKey } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
 import type { StoredWork } from "../apps/local-host/dist/assistant/assistant-store.js";
 import { SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, type ActionSubjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { serveTestHost } from "./fixtures/test-home.js";
@@ -29,7 +30,7 @@ test("a plugin disabled in the project leaves the results and comes back when en
   const home = await mkdtemp(join(tmpdir(), "system-search-lifecycle-"));
   const project = await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "生命周期", actor_id: "owner" }));
   // Schedule is an ordinary project plugin, so it is the one switched off and on here.
-  await withCatalog({ homeDirectory: home }, catalog => { catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "schedule", actor_id: "owner" }); });
+  await withCatalog({ homeDirectory: home }, catalog => { catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("schedule"), actor_id: "owner" }); });
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
   const open = () => {
     const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null,
@@ -59,12 +60,12 @@ test("a plugin disabled in the project leaves the results and comes back when en
     const indexedAt = first.sources.find(source => source.plugin_id === SCHEDULE_PLUGIN_ID)!.indexed_at;
     assert.ok(indexedAt);
 
-    await withHostCatalog({ homeDirectory: home }, catalog => { catalog.removeProjectPlugin({ project_id: project.project_id, plugin_id: "schedule", actor_id: "owner" }); });
+    await withHostCatalog({ homeDirectory: home }, catalog => { catalog.removeProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("schedule"), actor_id: "owner" }); });
     const disabled = await search("复盘");
     assert.deepEqual(titles(disabled), []);
     assert.equal(disabled.sources.find(source => source.plugin_id === SCHEDULE_PLUGIN_ID)?.state, "disabled");
 
-    await withHostCatalog({ homeDirectory: home }, catalog => { catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "schedule", actor_id: "owner" }); });
+    await withHostCatalog({ homeDirectory: home }, catalog => { catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("schedule"), actor_id: "owner" }); });
     const enabled = await search("复盘");
     assert.deepEqual(titles(enabled), ["季度复盘会议"], "re-enabled, the plugin is indexed again from its own data");
     const reindexedAt = enabled.sources.find(source => source.plugin_id === SCHEDULE_PLUGIN_ID)!.indexed_at;
@@ -91,7 +92,7 @@ test("a plugin disabled in the project leaves the results and comes back when en
 
 test("an external MCP client searches through the same action with only what it was granted", { timeout: 120_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "system-search-mcp-"));
-  const project = await withCatalog({ homeDirectory: home }, async catalog => { const created = await catalog.createProject({ display_name: "MCP 搜索", actor_id: "user" }); catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "form", actor_id: "user" }); return created; });
+  const project = await withCatalog({ homeDirectory: home }, async catalog => { const created = await catalog.createProject({ display_name: "MCP 搜索", actor_id: "user" }); catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("form"), actor_id: "user" }); return created; });
   const reference = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   // Served so that the client's grants are saved the way a person saves them.
@@ -105,7 +106,7 @@ test("an external MCP client searches through the same action with only what it 
     const withHostCatalog = host.configurePersonalPlanning(home, withCatalog);
     await withHostCatalog({ homeDirectory: home }, catalog => catalog.bindRuntimeContext({
       context: { runtime_id: "search-client", stable_work_context_id: "search-session", host_declares_stable: true },
-      project_id: project.project_id, actor_id: "user", user_confirmed: true,
+      project_id: project.project_id, actor_id: "user",
     }));
     const transport = new StdioClientTransport({ command: process.execPath, args: ["--import", "tsx",
       fileURLToPath(new URL("../apps/desktop/launchers/mcp/server.ts", import.meta.url))], env: {
@@ -119,18 +120,20 @@ test("an external MCP client searches through the same action with only what it 
     const clientId = "runtime:search-client";
     const caller = { actor_id: clientId, project_id: project.project_id, audience: "mcp" as const, principal: { kind: "mcp_client" as const, client_id: clientId }, permissions: [] };
     const views = await host.inspectActions(caller, reference);
-    const view = (definition: ActionDefinition) => views.find(item => item.capability_id === definition.capability_id && item.version === definition.version)!;
+    const view = (definition: ActionDefinition) => views.find(item => item.capability_id === definition.capability_id)!;
     const searchTool = molisWorkActionToolName({ ...searchActions.query, provider_id: view(searchActions.query).provider.provider_id });
     changeMcpClientCredential(home, clientId, "connect");
     assert.equal((await sdk.listTools()).tools.some(tool => tool.name === searchTool), false, "search is not offered before the person grants it");
-    await served.grant(clientId, null, [view(searchActions.query)]);
+    // User 12-06 「每个空间一个开关（推荐）」 (BLIND-14): turning on the space switch admits reads by default unless explicitly denied.
+    await served.grant(clientId, project.project_id, [view(searchActions.query)]);
     assert.ok((await sdk.listTools()).tools.some(tool => tool.name === searchTool));
     const ask = async (query: string) => {
       const result = await sdk!.callTool({ name: searchTool, arguments: { query } });
       assert.equal(result.isError, false, JSON.stringify(result));
       return result.structuredContent as SearchQueryResponse;
     };
-    assert.deepEqual(titles(await ask("采购")), [], "granting search alone reveals no content");
+    await served.revoke(clientId, project.project_id, [view(formActions.searchEntries), view(formActions.subject)]);
+    assert.deepEqual(titles(await ask("采购")), [], "granting search alone (with sources denied) reveals no content");
     await served.grant(clientId, project.project_id, [view(formActions.searchEntries), view(formActions.subject)]);
     assert.deepEqual(titles(await ask("采购")), ["采购审批问卷"]);
     assert.deepEqual(titles(await ask("预算审批")), ["采购审批问卷"], "body text is visible once the reader is granted too");
@@ -146,21 +149,21 @@ test("an external MCP client searches through the same action with only what it 
 
 test("the Assistant finds content through search.query and reads the hit through the owner's reader, with its own switches honored", { timeout: 60_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "system-search-assistant-"));
-  const project = await withCatalog({ homeDirectory: home }, async catalog => { const created = await catalog.createProject({ display_name: "助理检索", actor_id: "owner" }); catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "form", actor_id: "owner" }); return created; });
+  const project = await withCatalog({ homeDirectory: home }, async catalog => { const created = await catalog.createProject({ display_name: "助理检索", actor_id: "owner" }); catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("form"), actor_id: "owner" }); return created; });
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   try {
     const owner = await host.localPersonContext(reference);
     const form = (await host.actionClient(reference).invoke(owner, formActions.create, { title: "新员工入职问卷" }) as { form: { id: string; version: number } }).form;
     await host.actionClient(reference).invoke(owner, formActions.update, { id: form.id, read_version: form.version, description: "入职第一周的设备与账号准备" });
-    const work = { work_id: "work-search", actor_id: "web-user", project_ref: reference, session_id: null } as unknown as StoredWork;
+    const work = { work_id: "work-search", actor_id: "web-user", scope: { kind: "project", project_id: reference.project_id }, project_ref: reference, session_id: null } as unknown as StoredWork;
     const off = new Set<string>();
-    const gateway = await assistantAuthority(host, work, () => off).actions!("prologue");
+    const gateway = await assistantRoundActions(host, work, () => off).actions!("prologue");
     const directory = async () => await gateway.discover();
     const find = async (capability: string) => (await directory()).find(view => view.capability_id === capability && view.availability.available);
     const query = await find(searchActions.query.capability_id);
     assert.ok(query, "search is one of the Assistant's read capabilities in its work's scope");
-    const ref = (view: NonNullable<typeof query>) => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
+    const ref = (view: NonNullable<typeof query>) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
     const result = await gateway.invoke(ref(query), { query: "账号准备" }) as SearchQueryResponse;
     assert.deepEqual(result.hits.map(hit => hit.title), ["新员工入职问卷"]);
     // The hit names the object; the Assistant reads its current text through the same reader the Workbench opens by.

@@ -1,4 +1,3 @@
-import { blankLeaving, dropBlank, savedByPerson } from "./blank.js";
 import { markSelected, publishTools, reportFocus, sendPanel, syncEditorChrome } from "./context.js";
 import { createPage, openDocument, persist, queueSave } from "./document.js";
 import { materializeShared } from "./shared.js";
@@ -11,18 +10,38 @@ import type { Draft, DocumentAnswer, PagesRecord } from "./types.js";
 
 const uiText = globalThis.t;
 
-/** Keeps the open record in the list and on screen; `redraw` puts its text into the editor again. */
-export function remember(page: PagesPage, record: PagesRecord, redraw?: boolean) {
+/** Adopt an external revision in the existing EditorView. Its undo history, caret and open controls belong to this page. */
+export function remember(page: PagesPage, record: PagesRecord) {
+  const prior = page.sel;
+  if (!prior || prior.id !== record.id || record.version < prior.version) return;
+  const unsupported = Boolean(record.body && !page.Editor.canShow(record.body));
+  if (page.editor && record.version !== prior.version) {
+    const scroller = page.el(".pages-workspace"), top = scroller?.scrollTop;
+    page.filling = true;
+    try {
+      if (page.unshowable !== unsupported) page.Editor.setDoc(page.editor, unsupported ? page.Editor.emptyDoc() : record.body);
+      else if (!unsupported) page.Editor.absorb(page.editor, prior.body, record.body);
+    } finally {
+      page.filling = false;
+      if (scroller && top !== undefined) scroller.scrollTop = top;
+    }
+  }
+  page.unshowable = unsupported;
+  page.editor?.view?.setProps({ editable: () => !page.unshowable });
+  page.titleInput.disabled = unsupported;
+  if (page.titleInput.value !== record.title) {
+    const { selectionStart, selectionEnd, selectionDirection } = page.titleInput;
+    page.titleInput.value = record.title;
+    if (document.activeElement === page.titleInput && selectionStart != null && selectionEnd != null) {
+      page.titleInput.setSelectionRange(selectionStart, selectionEnd, selectionDirection ?? undefined);
+    }
+  }
   page.sel = record;
-  const index = page.records.findIndex((item) => item.id === record.id);
-  if (index >= 0) page.records[index] = record;
-  else page.records.unshift(record);
-  renderList(page);
-  page.titleEl.textContent = record.title;
+  page.titleEl.textContent = record.title || uiText.text("pages.doc.untitled");
   page.statusEl.textContent = uiText.text("pages.status.saved"); page.statusEl.dataset.mwState = "saved";
   markSelected(page, record.id);
   syncEditorChrome(page);
-  if (redraw) fillEditor(page, record);
+  showNote(page, "", false);
 }
 
 function ensureEditor(page: PagesPage, body: unknown) {
@@ -46,12 +65,13 @@ function ensureEditor(page: PagesPage, body: unknown) {
       const record = page.records.find((item) => item.id === id);
       if (record) void openDocument(page, record).catch((error) => noteFailure(page, error, uiText.text("pages.error.save")));
     },
-    runAi: async (input) => {
+    runAi: async (input, signal) => {
       if (!page.sel) throw new Error(uiText.text("pages.error.request"));
       const id = page.sel.id;
       if (page.saveTimer || page.dirty) await persist(page);
+      signal.throwIfAborted();
       if (!page.sel || page.sel.id !== id) throw new Error(uiText.text("pages.ai.doc-changed"));
-      const result = await page.api<{ text: string }>("POST", pageTail(id, "/ai"), input);
+      const result = await page.api<{ text: string; not_shorter?: boolean }>("POST", pageTail(id, "/ai"), input, signal);
       // Typing meanwhile keeps the result: the candidate lands at the frozen range, which follows the edits. Another document open now has nowhere for it.
       if (!page.sel || page.sel.id !== id) throw new Error(uiText.text("pages.ai.doc-changed"));
       return result;
@@ -76,13 +96,14 @@ export function draftOf(page: PagesPage): Draft | null {
     title: page.titleInput.value,
     body: page.editor ? page.Editor.getDoc(page.editor) : sel.body,
     version: page.editRev,
-    server_version: sel.version,
+    server_version: sel.version, baseTitle: sel.title,
     base: sel.body,
   };
 }
 
 export function storeDocument(page: PagesPage, document: PagesRecord) {
   const index = page.records.findIndex((item) => item.id === document.id);
+  if (index >= 0 && page.records[index]!.version > document.version) return;
   if (index >= 0) page.records[index] = document;
   else page.records.unshift(document);
   renderList(page);
@@ -96,16 +117,17 @@ export function storeDocument(page: PagesPage, document: PagesRecord) {
  */
 export function adoptSaved(page: PagesPage, draft: Draft, saved: PagesRecord): PagesRecord {
   storeDocument(page, saved);
-  if (!page.sel || page.sel.id !== draft.id) return saved;
+  if (!page.sel || page.sel.id !== draft.id || saved.version < page.sel.version) return saved;
   if (page.editor && !page.unshowable && JSON.stringify(saved.body) !== JSON.stringify(draft.body)) {
     page.filling = true;
     try { page.Editor.absorb(page.editor, draft.body, saved.body); } finally { page.filling = false; }
   }
   if (page.titleInput.value === draft.title) page.titleInput.value = saved.title;
   page.sel = saved;
-  page.titleEl.textContent = saved.title;
+  page.titleEl.textContent = saved.title || uiText.text("pages.doc.untitled");
   markSelected(page, saved.id);
   syncEditorChrome(page);
+  if (page.note?.dataset.externalRevision && saved.version >= Number(page.note.dataset.externalRevision)) showNote(page, "", false);
   if (page.editRev === draft.version && !page.saveTimer) { page.statusEl.textContent = uiText.text("pages.status.saved"); page.statusEl.dataset.mwState = "saved"; }
   return saved;
 }
@@ -126,32 +148,30 @@ export function enqueueSave(page: PagesPage, draft: Draft, patch?: Record<string
     }
     const sending = !patch && page.sel?.id === draft.id ? draftOf(page) ?? draft : draft;
     const payload = await page.api<DocumentAnswer>("POST", pageTail(draft.id), {
-      ...(patch || { title: sending.title, body: sending.body, edited_blocks: page.Editor.editedBlocks(sending.body, sending.base) }),
+      ...(patch || { ...(sending.title !== sending.baseTitle ? { title: sending.title } : {}), body: sending.body, edited_blocks: page.Editor.editedBlocks(sending.body, sending.base) }),
       read_version: sending.server_version,
     });
     if (!payload.document || payload.document.id !== draft.id) throw new Error(uiText.text("pages.error.request"));
-    if (!patch) savedByPerson(page, payload.document);
     return adoptSaved(page, sending, payload.document);
   });
   page.saveQueue = run.then(() => undefined, () => undefined);
   return run;
 }
 
-/** Shows a record after its caller has saved the leaving draft; a blank one it was is taken back. */
+/** Shows a record after its caller has saved the leaving draft. */
 export function fillEditor(page: PagesPage, record: PagesRecord) {
   const { Editor, bench, workspace } = page;
+  page.editorEpoch += 1;
   const roomKey = page.host.realtime && JSON.stringify([page.host.projectId(), record.id]);
   const sameRoom = Boolean(roomKey && page.roomKey === roomKey);
   if (!sameRoom) leaveRoom(page);
-  page.editorEpoch += 1; const switching = Boolean(page.sel && record && page.sel.id !== record.id);
-  const left = switching ? blankLeaving(page) : null;
   clearTimeout(page.saveTimer);
   page.saveTimer = 0;
   page.filling = true;
   page.sel = record;
   bench.setAttribute("data-expanded", "true");
   workspace.hidden = false; delete workspace.dataset.missing;
-  page.titleEl.textContent = record.title;
+  page.titleEl.textContent = record.title || uiText.text("pages.doc.untitled");
   page.statusEl.textContent = uiText.text("pages.status.saved"); page.statusEl.dataset.mwState = "saved";
   page.titleInput.value = record.title;
   // A body this editor cannot show (written elsewhere in another structure) is not shown as an empty page: the next
@@ -196,10 +216,10 @@ export function fillEditor(page: PagesPage, record: PagesRecord) {
   markSelected(page, record.id);
   syncEditorChrome(page);
   showNote(page, "", false);
-  void dropBlank(page, left);
 }
 
 function leaveRoom(page: PagesPage) {
+  if (page.editor) page.Editor.endPagesTransients(page.editor.view);
   page.roomKey = undefined;
   page.closeRoom?.();
   page.closeRoom = undefined;

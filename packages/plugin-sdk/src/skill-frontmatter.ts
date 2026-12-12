@@ -3,7 +3,7 @@ import { refuseDeclarations } from "./declaration-problems.js";
 import { inspectSkillDeclarations, skillBodyPath } from "./skill-declarations.js";
 import { cutHead } from "./whole-units.js";
 
-// A SKILL.md's frontmatter turned into its Skill declaration, for author tools (CLI `pack-content`) and Skills import
+// A SKILL.md's frontmatter turned into its Skill declaration, for author tools (CLI `pack` of a Skill pack) and Skills import
 // (specs/skill-packs/contract-design.md §4.1). The Host reads only the Manifest, never frontmatter.
 
 const FRONTMATTER = /^﻿?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u;
@@ -11,14 +11,14 @@ const FIELD = /^([A-Za-z_][A-Za-z0-9_-]*):(?:[ \t]+(.*))?$/u;
 /** The longest `summary`, as `inspectSkillDeclarations` counts it. */
 const SUMMARY_UNITS = 300;
 /** The keys this reading takes. Each is written with underscores, as in the declaration: `argument-hint` is not `argument_hint`. */
-const KEYS = new Set(["name", "version", "summary", "description", "when_to_use", "when_not_to_use", "applies_to", "user_invocable", "argument_hint", "native_only_reason", "tools", "connector_categories"]);
+const KEYS = new Set(["name", "summary", "description", "when_to_use", "when_not_to_use", "applies_to", "user_invocable", "argument_hint", "native_only_reason", "tools", "connector_categories"]);
+/** The keys whose value is the author's own words: a plain value is kept whole, ` #` included (decision 91). The others are identifiers, flags and numbers, where a ` #` starts a YAML comment. */
+const WORDS = new Set(["summary", "description", "when_to_use", "when_not_to_use", "argument_hint", "native_only_reason"]);
 
-type Scalar = string | number | boolean;
+type Scalar = string | boolean;
 type Value = Scalar | Scalar[];
 
 export interface SkillFrontmatterOptions {
-  /** The Skill's version when the caller decides it (an import counts it up, §4.3); otherwise the frontmatter's, else 1. */
-  version?: number;
   /** The files under `references/`, `scripts/`, `assets/`, with their sizes and digests, as the packer measured them. */
   resources?: SkillResourceDeclaration[];
   /**
@@ -33,7 +33,11 @@ export interface SkillFrontmatterOptions {
  * else the head of `description`; `description`, `when_to_use`, `when_not_to_use`, `applies_to`, `user_invocable`, `argument_hint`,
  * `tools` and `connector_categories` are taken as written; `body` is always `skills/<id>/SKILL.md`. Other keys are left to the tools
  * that wrote them. The frontmatter is the flat subset Skills folders use: per line `key: value`, where a value is plain text, a quoted
- * string, `true`/`false`, a whole number or a one-line `[a, b]` list; a nested or multi-line value is refused, not guessed. A key this
+ * string, `true`/`false` or a one-line `[a, b]` list; a nested or multi-line value is refused, not guessed. Plain text is kept as
+ * written (decision 91): `007` stays `007`, and in the author's words (`description`,
+ * `summary`, `when_to_use`, `when_not_to_use`, `argument_hint`, `native_only_reason`) a ` #` is part of the text (`see #12`), not a
+ * comment dropped unseen; there a comment goes after a quoted value or on a line of its own. In the other keys (identifiers, flags,
+ * numbers, lists) a ` #` starts a comment, as in YAML. A key this
  * reading takes is read only as the declaration spells it: written with hyphens (`argument-hint`, `user-invocable`) it is refused with
  * the spelling to use, not read as the other and not dropped unseen (batch 08, 08-8: only the current spelling is read). The result
  * passes the same check as Manifest `methods` (so `description` must be written, and `applies_to` written or given), or the call is refused with `plugin.declaration_invalid` and its `details.problems`.
@@ -42,10 +46,10 @@ export function skillDeclarationFromFrontmatter(markdown: string, options: Skill
   const fields = frontmatterFields(markdown);
   const skill_id = fields.get("name");
   if (typeof skill_id !== "string") refuseDeclarations([{ reason: "SKILL.md 的 frontmatter 要有 name（Skill 的标识）" }]);
-  const text = (key: string) => { const value = fields.get(key); return value === undefined ? undefined : typeof value === "string" ? value : String(value); };
+  const text = (key: string) => { const value = fields.get(key); return value === undefined ? undefined : String(value); };
   const description = text("description"), summary = text("summary") ?? (description === undefined ? undefined : cutHead(description, SUMMARY_UNITS));
   const declaration: AgentSkillDeclaration = {
-    skill_id, version: options.version ?? (fields.get("version") as number | undefined) ?? 1, name: skill_id, summary: summary ?? "",
+    skill_id, name: skill_id, summary: summary ?? "",
     tools: listOf(fields.get("tools")) ?? [],
     ...optional("description", description), ...optional("when_to_use", text("when_to_use")), ...optional("when_not_to_use", text("when_not_to_use")),
     ...optional("applies_to", (fields.get("applies_to") as AgentSkillDeclaration["applies_to"]) ?? options.applies_to),
@@ -81,7 +85,7 @@ function frontmatterFields(markdown: string): Map<string, Value> {
   const fields = new Map<string, Value>();
   for (const [index, line] of block.split(/\r?\n/u).entries()) {
     if (!line.trim() || line.trimStart().startsWith("#")) continue;
-    const match = FIELD.exec(line), value = match?.[2] === undefined ? undefined : valueOf(match[2]);
+    const match = FIELD.exec(line), value = match?.[2] === undefined ? undefined : valueOf(match[2], WORDS.has(match[1]!));
     if (!match || value === undefined) refuseDeclarations([{ reason: `SKILL.md 的 frontmatter 第 ${index + 2} 行要写成一行的 key: value（不支持嵌套和多行值）` }]);
     const spelled = match[1]!.replaceAll("-", "_");
     if (spelled !== match[1] && KEYS.has(spelled)) refuseDeclarations([{ reason: `SKILL.md 的 frontmatter 第 ${index + 2} 行的 ${match[1]} 要写成 ${spelled}（只认下划线的写法）` }]);
@@ -90,8 +94,8 @@ function frontmatterFields(markdown: string): Map<string, Value> {
   return fields;
 }
 
-/** One value: a quoted string, a one-line list of scalars, or a plain scalar with any ` #` comment dropped. Undefined when it is none. */
-function valueOf(raw: string): Value | undefined {
+/** One value: a quoted string, a one-line list of scalars, or a plain scalar (words as written; otherwise any ` #` comment dropped). Undefined when it is none. */
+function valueOf(raw: string, words: boolean): Value | undefined {
   const text = raw.trim();
   if (text.startsWith("[")) {
     const end = text.indexOf("]");
@@ -100,10 +104,10 @@ function valueOf(raw: string): Value | undefined {
     const items = inner ? inner.split(",").map(item => scalarOf(item.trim())) : [];
     return items.some(item => item === undefined) ? undefined : items as Scalar[];
   }
-  return scalarOf(text);
+  return scalarOf(text, words);
 }
 
-function scalarOf(text: string): Scalar | undefined {
+function scalarOf(text: string, words = false): Scalar | undefined {
   if (!text || text.startsWith("|") || text.startsWith(">") || text.startsWith("{") || text.startsWith("&") || text.startsWith("*")) return undefined;
   if (text.startsWith("\"")) {
     const end = closingQuote(text);
@@ -114,9 +118,8 @@ function scalarOf(text: string): Scalar | undefined {
     const match = /^'((?:[^']|'')*)'(.*)$/u.exec(text);
     return match && afterIsComment(match[2]!) ? match[1]!.replaceAll("''", "'") : undefined;
   }
-  const plain = text.replace(/\s+#.*$/u, "").trim();
-  if (plain === "true" || plain === "false") return plain === "true";
-  return /^\d+$/u.test(plain) ? Number(plain) : plain;
+  const plain = words ? text : text.replace(/\s+#.*$/u, "").trim();
+  return plain === "true" || plain === "false" ? plain === "true" : plain;
 }
 
 function closingQuote(text: string): number {

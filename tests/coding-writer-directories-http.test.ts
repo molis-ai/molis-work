@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -9,7 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
-import { directoriesWebOf, setProjectOutputFolder } from "./fixtures/project-directories-http.js";
+import { directoriesWebOf, setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 const exec = promisify(execFile);
 
 test("Coding formal worktree preparation requires the original review, grants only the created directory and retains results across restart", async () => {
@@ -29,11 +30,11 @@ test("Coding formal worktree preparation requires the original review, grants on
     await git("init","-b","main");await git("config","user.name","Fixture");await git("config","user.email","fixture@example.invalid");
     await writeFile(path.join(root,"sample.txt"),"original\n");await git("add",".");await git("commit","-m","base");
     await start();const projects:string[]=[];
-    for(const display_name of ["Writers A","Writers B"]){const created=await request("/api/settings/projects","POST",{display_name,user_confirmed:true});assert.equal(created.status,201);projects.push(created.body.project.project_id);await request(`/api/settings/projects/${projects.at(-1)}/plugins`,"POST",{plugin_id:"coding", expected_revision: await projectPluginRevisionAt(origin, projects.at(-1)!) });}
-    // A worktree is made from the repository by writing in it, so the repository is the project's output (SSC-15).
-    await setProjectOutputFolder(directoriesWebOf(request),projects[0],root);
+    for(const display_name of ["Writers A","Writers B"]){const created=await request("/api/settings/projects","POST",{display_name,user_confirmed:true});assert.equal(created.status,201);projects.push(created.body.project.project_id);await request(`/api/settings/projects/${projects.at(-1)}/plugins`,"POST",{plugin_id:builtinPluginUuid("coding"), expected_revision: await projectPluginRevisionAt(origin, projects.at(-1)!) });}
+    // A worktree is made from the repository by writing in it, so the repository is the project's default directory (SSC-15).
+    await setProjectDefaultFolder(directoriesWebOf(request),projects[0],root);
     const state=()=>request(`/projects/${projects[0]}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/state`);
-    const originalState=await state();const workspace=originalState.body.workspaces.find((w:any)=>w.canonical_path===root);assert.ok(workspace,JSON.stringify(originalState));
+    const originalState=await state();assert.equal(originalState.status,200,JSON.stringify(originalState));const workspace=originalState.body.workspaces.find((w:any)=>w.canonical_path===root);assert.ok(workspace,JSON.stringify(originalState));
     const endpoint=(project=projects[0])=>`/projects/${project}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/workspaces/${workspace.workspace_id}/writers`;
     const reviews=(suffix="",project=projects[0])=>`/projects/${project}/api/agent/reviews${suffix}`;
     const prepare=(operation_id=randomUUID())=>request(endpoint(),"POST",{operation_id});
@@ -74,5 +75,38 @@ test("Coding formal worktree preparation requires the original review, grants on
     assert.notEqual((await decide(ready.body.review_id)).status,200,"old approval cannot create another worktree");
     assert.deepEqual((await request(endpoint())).body.directories,dirs);
     assert.equal((await request(endpoint(projects[1]))).status,400);
+    // A session keeps both its selected worktree and its split until a persisted removal receipt succeeds.
+    const sessions = `/projects/${projects[0]}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions`;
+    const createdSession = await request(sessions, "POST", { title: "保留绑定直到实际删除" });
+    assert.equal(createdSession.status, 200, JSON.stringify(createdSession));
+    const session = sessions + "/" + createdSession.body.session.session_id;
+    const configuration = { intent: "discuss", workspace_id: workspace.workspace_id, provider_id: "", model_id: "",
+      worktree: { worktree_id: dirs[0].worktree_id, canonical_path: dirs[0].canonical_path }, writer_assignments: [{ worktree_id: dirs[0].worktree_id, task: "保留此分工" }] };
+    const saved = await request(session, "PATCH", { configuration, expected_input_revision: 0 });
+    assert.equal(saved.status, 200, JSON.stringify(saved));
+    const remove = () => request(endpoint() + "/" + dirs[0].worktree_id + "/remove", "POST", { operation_id: randomUUID() });
+    const cleanRemoval = await remove(); assert.equal(cleanRemoval.status, 200, JSON.stringify(cleanRemoval));
+    assert.deepEqual((await request(session)).body.configuration, configuration, "pending review preserves selection and split");
+    await writeFile(path.join(dirs[0].canonical_path, "dirty.txt"), "never discard without confirmation");
+    await decide(cleanRemoval.body.review_id);
+    assert.deepEqual((await request(endpoint())).body.removed, [], "failed execution cannot claim removal");
+    assert.deepEqual((await request(session)).body.configuration, configuration, "failure preserves binding");
+    const dirtyRemoval = await remove(); assert.equal(dirtyRemoval.status, 200, JSON.stringify(dirtyRemoval));
+    const dirtyReview = (await request(reviews("?workspace_id=" + workspace.workspace_id))).body.reviews.find((row:any) => row.request.review_id === dirtyRemoval.body.review_id);
+    assert.ok(JSON.stringify(dirtyReview.request.document).includes("dirty.txt"), "the approval identifies the uncommitted file that will be lost");
+    // The page is absent while the person approves through the project review queue.
+    await decide(dirtyRemoval.body.review_id);
+    await close(); await start();
+    assert.deepEqual((await request(endpoint())).body.removed, [dirs[0].worktree_id], "success receipt survives Host restart");
+    const reopened = (await request(session)).body.configuration;
+    assert.equal(reopened.worktree, undefined); assert.deepEqual(reopened.writer_assignments, [], "reopened draft excludes actually removed bindings");
   } finally { await close(); await rm(home,{recursive:true,force:true}); }
+});
+
+test("Coding preserves the saved worktree and split when removal receipts cannot be read", async () => {
+  const { withoutRemovedWriters } = await import("../plugins/native/coding/dist/removed-worktrees.js");
+  const { noEffect } = await import("./fixtures/coding-sessions.js");
+  const configuration = { workspace_id: "workspace", worktree: { worktree_id: "writer", canonical_path: "/fixture/writer" }, writer_assignments: [{ worktree_id: "writer", task: "keep" }] };
+  const context = { services: { actions: { availability: () => ({ available: true }), invoke: async () => { throw new Error("receipts unavailable"); } } } } as unknown as Parameters<typeof withoutRemovedWriters>[0];
+  assert.equal(await withoutRemovedWriters(context, configuration, noEffect), configuration);
 });

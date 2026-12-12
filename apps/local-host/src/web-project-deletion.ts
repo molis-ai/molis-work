@@ -1,41 +1,50 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {handleProjectRecycleHttp} from './web-project-recycle.js';
-import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { ProjectDeletionResult } from "@molis-ai/molis-work-contracts/modules/projects";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { decodeLocalWebPathPart, readLocalWebBody as readBody, respondLocalWebRefusal, sendLocalWebJson as sendJson } from "./web-http.js";
 import { projectDeletedHooksFor } from "./project-deleted-hooks.js";
-import { ownerLabel } from "./project-deletion-words.js";
+import { namedProjectDataLabel, ownerLabel } from "./project-deletion-words.js";
+import { isPluginUuid, PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { partitionRoot } from "@molis-ai/molis-work-module-projects";
+import { lstatSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { homeInstallationDirectory } from "./effective-plugin-manifests.js";
+import { PluginPackageStore } from "./plugin-package-store.js";
+import { registeredBuiltinText } from "./ui-text-provider.js";
 export { ownerLabel };
 import { resolveConfiguredHome } from "./product-home.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { ProjectDeletionService, type ProjectDeletionPorts } from "./project-deletion-service.js";
 
 /** Both the Settings HTML and the existing output-folder read use this Home's current, ordered owners. */
-export function projectDeletionLabels(home: string) {
-  return projectDeletedHooksFor(home).owners().flatMap(owner => owner.label ? [{ owner_id: owner.id, label: ownerLabel(owner) }] : []);
+export function projectDeletionLabels(home: string, projectId?: string) {
+  const labels = projectDeletedHooksFor(home).owners().flatMap(owner => owner.label ? [{ owner_id: owner.id, label: ownerLabel(owner) }] : []);
+  if (!projectId) return labels;
+  // A removed plugin can still own a library. Resolve names from declarations, discover data from this partition only.
+  const root = partitionRoot(home, projectId), libraries = join(root, PLUGIN_LIBRARIES_DIRECTORY);
+  if (!lstatSync(root, { throwIfNoEntry: false })?.isDirectory() || !lstatSync(libraries, { throwIfNoEntry: false })?.isDirectory()) return labels;
+  const listed = new Set(labels.map(item => item.owner_id));
+  const others = readdirSync(libraries, { withFileTypes: true }).filter(file => file.isFile() && file.name.endsWith(".db"))
+    .map(file => file.name.slice(0, -3)).filter(id => isPluginUuid(id) && !listed.has(id));
+  if (!others.length) return labels;
+  const installations = homeInstallationDirectory(home), packages = new PluginPackageStore(home);
+  for (const id of others.sort()) {
+    const entry = installations.get(id);
+    // A library can outlive the running page. Read the declaration and its words together without starting the plugin.
+    const release = entry?.source === "installed" && entry.record && entry.manifest ? packages.installedDeclaration(entry.record) : undefined;
+    const manifest = entry?.source === "builtin" ? entry.manifest : release?.manifest;
+    const label = manifest ? namedProjectDataLabel("workbench.project-deletion.partition", manifest,
+      release?.localePacks ?? registeredBuiltinText(manifest)).readLabel()
+      : uiText.text("workbench.project-deletion.retained-plugin", { id });
+    labels.push({ owner_id: id, label });
+  }
+  return labels;
 }
 
 /** How the settings page hears a refused or failed deletion: the answer every Host exit gives a failure, chosen by its kind (SDK `actionErrorResponse`), so a missing project is the not-found 404 and a live terminal the 409. */
 export function sendDeletionFailure(response: ServerResponse, error: unknown): void {
   respondLocalWebRefusal({ respond: (status, body) => sendJson(response, status, body) }, error);
-}
-
-/**
- * The settings page's "delete the demo": the same Host deletion service as deleting any project (terminal check, the
- * runtime let go of, then the catalog's receipt), for the one project marked as regenerable demo data. Null when there is no demo.
- */
-export async function removeDemoThroughService(withCatalog: LocalWebCatalogRunner, homeDirectory: string | undefined, ports: ProjectDeletionPorts): Promise<ProjectDeletionResult | null> {
-  const demo = await withCatalog({ homeDirectory }, catalog => catalog.listProjects().find(project => project.data_class === "regenerable_demo"));
-  if (!demo) return null;
-  return new ProjectDeletionService(withCatalog, ports).deleteProject(homeDirectory, {
-    project_id: demo.project_id,
-    actor_id: LOCAL_PERSON_ACTOR_ID,
-    delete_confirmed: true,
-    idempotency_key: `web-demo-remove-${randomBytes(16).toString("hex")}`,
-    output_files: "keep",
-  });
 }
 
 /**
@@ -49,11 +58,11 @@ export function createProjectDeletionHttp(withMolisWorkProjectCatalog: LocalWebC
     const scopeMatch = url.pathname.match(/^\/api\/settings\/projects\/([^/]+)\/delete-scope$/);
     if (request.method === "GET" && scopeMatch) {
       // Every owner of project data in this Home that names itself, in the person's language.
-      const owners = projectDeletionLabels(homeDirectory ?? resolveConfiguredHome());
       const projectId = decodeLocalWebPathPart(scopeMatch[1]);
       try {
-        // Whether the dialog asks about the files in the default output directory: only when it has some (§3 「永久删除怎么做」).
+        // Whether the dialog asks about the files in the default location: only when it has some (§3 「永久删除怎么做」).
         const defaultOutput = await withMolisWorkProjectCatalog({ homeDirectory }, catalog => catalog.projectDeletion.outputContents(projectId));
+        const owners = projectDeletionLabels(homeDirectory ?? resolveConfiguredHome(), projectId);
         sendJson(response, 200, { project_id: projectId, owners, default_output: defaultOutput });
       } catch (error) {
         sendDeletionFailure(response, error);
@@ -68,7 +77,7 @@ export function createProjectDeletionHttp(withMolisWorkProjectCatalog: LocalWebC
         sendJson(response, 400, { error: uiText.text("workbench.project-deletion.confirm-project-deletion-provide-valid-deletion-request-key") });
         return true;
       }
-      // Only this page asks the person what happens to the files in the default output directory; nothing else is taken (SSC-23).
+      // Only this page asks the person what happens to the files in the default location; nothing else is taken (SSC-23).
       if (body.output_files !== undefined && body.output_files !== "keep" && body.output_files !== "delete") {
         sendJson(response, 400, { error: uiText.text("workbench.project-deletion.files-default-output-folder-can-only-be-kept") });
         return true;

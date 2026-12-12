@@ -2,12 +2,15 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { setImmediate as settle } from 'node:timers/promises';
-import { SYNC_SETTINGS_CLIENT_SCRIPT } from '@molis-ai/molis-work-app-workbench';
+import { renderMolisWorkKnowledgeClientScript, SYNC_SETTINGS_CLIENT_SCRIPT } from '@molis-ai/molis-work-app-workbench';
+import { ASSISTANT_NOTICES_PART } from '../apps/workbench/dist/scripts/client/assistant-notices.js';
+import { PLUGIN_MEMBERSHIP_FACTORY_SCRIPT } from '../apps/workbench/dist/scripts/client/plugin-membership.js';
+import { PERSONAL_CROSS_SPACE_CLIENT_SCRIPT } from '../apps/workbench/dist/settings-personal-cross-space.js';
 
 class Element {
   dataset = {}; style = {}; classList = { remove() {} };
   children: Element[] = [];
-  hidden = false; disabled = false; isConnected = true; textContent = ''; value = '';
+  hidden = false; disabled = false; checked = false; isConnected = true; textContent = ''; value = '';
   listeners = new Map<string, () => void>();
   nodes = new Map<string, Element>();
   addEventListener(type: string, run: () => void) { this.listeners.set(type,run); }
@@ -17,13 +20,51 @@ class Element {
   }
   append(...nodes: Element[]) { this.children.push(...nodes); }
   replaceChildren(...nodes: Element[]) { this.children = nodes; }
+  attributes = new Map<string, string>();
+  setAttribute(key: string, value: string) { this.attributes.set(key, value); }
+  removeAttribute(key: string) { this.attributes.delete(key); }
   getClientRects() { return [{}]; }
   contains() { return false; }
 }
 
-test('T6 a count-only SSE refresh keeps the inputs and history; changing project discards a late conflict page', async () => {
+test('D-13 unchecking a project reports its effective access under the all-projects switch', async () => {
+  for (const [allProjects, initiallySelected] of [[true, true], [true, false], [false, true]] as const) {
+    const root = new Element(), requests: unknown[] = [];
+    let selected: boolean = initiallySelected;
+    runInNewContext(PERSONAL_CROSS_SPACE_CLIENT_SCRIPT, {
+      document: { querySelector: () => root, createElement: () => new Element() },
+      window: new EventTarget(), CustomEvent,
+      t: { text: (key: string, args?: { name?: string }) => [key, args?.name].filter(Boolean).join(' ') },
+      async molisWorkRequest(path: string, request: { method: string; body?: { project_enabled: boolean } }) {
+        assert.equal(path, '/api/settings/personal/cross-space');
+        if (request.method === 'POST') { requests.push(structuredClone(request.body)); selected = request.body!.project_enabled; }
+        return { enabled: true, all_projects: allProjects, projects: [{ project_id: 'alpha', display_name: 'Alpha', enabled: selected }] };
+      },
+    });
+    await settle();
+    const box = () => root.querySelector('[data-cross-space-projects]').children[0]!.children[0]!;
+    assert.equal(box().checked, true);
+    box().checked = false;
+    box().listeners.get('change')!();
+    await settle();
+    assert.deepEqual(requests, [{ project_id: 'alpha', project_enabled: false }]);
+    assert.equal(box().checked, allProjects);
+    assert.equal(root.querySelector('[data-cross-space-toast]').hidden, false);
+    const message = allProjects ? 'still-allowed-space' : 'revoked-space';
+    assert.equal(root.querySelector('[data-cross-space-toast-text]').textContent, 'workbench.cross-space.' + message + ' Alpha');
+    const undo = root.querySelector('[data-cross-space-toast-undo]');
+    assert.equal(undo.hidden, !initiallySelected);
+    if (initiallySelected) {
+      undo.listeners.get('click')!();
+      await settle();
+      assert.equal(selected, true);
+    }
+  }
+});
+
+test('T6 a count-only shell sync event keeps the inputs and history without polling; changing project discards a late conflict page', async () => {
   const root = new Element();
-  const selection = { plugin_id:'notes', publisher_id:'example', publisher_signature:'signed', collection_id:'items', schema_version:1 };
+  const selection = { plugin_uuid:'notes', collection_id:'items'};
   const conflict = (key: string) => ({key,reason:'changed'});
   const collection = {selection, title:'Notes', pending:1, decisionCount:101, waitingCount:0, conflicts:[conflict('first')],
     nextConflict:{key:'first',waiting:false,snapshot:'snap'}, partitions:[{id:'a',title:'A'},{id:'b',title:'B'}]};
@@ -31,10 +72,23 @@ test('T6 a count-only SSE refresh keeps the inputs and history; changing project
     progress:{selected:1}, collections:[collection], unavailable:[] };
   const requests: URL[] = [];
   const first = Promise.withResolvers<unknown>();
-  let refresh: () => void;
+  let reader: { frame?: (frame: { kind: string; topic?: string }) => void; status?: (state: string) => void } | undefined;
+  let closed = false;
+  let intervals = 0;
+  const docListeners = new Map<string, Set<() => void>>();
   runInNewContext(SYNC_SETTINGS_CLIENT_SCRIPT,{
-    document:{querySelector:(s:string)=>s==='[data-sync-settings]'?root:null,createElement:()=>new Element(),addEventListener(){}},
-    molisWorkObserveSync(reader:{refresh():void}){refresh=reader.refresh;},
+    document:{
+      hidden: false,
+      querySelector:(s:string)=>s==='[data-sync-settings]'?root:null,
+      createElement:()=>new Element(),
+      addEventListener(type:string, fn:()=>void){ (docListeners.get(type) ?? docListeners.set(type, new Set()).get(type)!).add(fn); },
+      removeEventListener(type:string, fn:()=>void){ docListeners.get(type)?.delete(fn); },
+    },
+    setInterval(){ intervals++; },
+    molisWorkSubscribeShellEvents(next: typeof reader) {
+      reader = next;
+      return { close() { closed = true; } };
+    },
     t:{text:(key:string)=>key}, URLSearchParams,
     async molisWorkRequest(path:string){
       const url=new URL(path,'http://localhost');
@@ -45,12 +99,17 @@ test('T6 a count-only SSE refresh keeps the inputs and history; changing project
     },
   });
   await settle();
+  assert.equal(intervals, 0, 'sync settings must subscribe to shell events instead of starting a setInterval poll');
+  assert.ok(reader?.frame, 'sync settings subscribes to shell events');
   const fields=root.querySelector('[data-sync-fields]'),history=root.querySelector('[data-sync-history]');
   const originalRow=fields.children.at(-1)!,summary=history.children[0];
   const conflicts=root.querySelector('[data-sync-conflicts]'),label=conflicts.children[0]!,body=conflicts.children[1]!;
   const select=label.children[0]!;
   collection.pending=3;
-  refresh!(); await settle();
+  // Unrelated platform topics are ignored; matching sync frames refresh in place.
+  reader.frame!({ kind: 'platform', topic: 'appearance' }); await settle();
+  assert.match(originalRow.children[1]!.textContent,/1/);
+  reader.frame!({ kind: 'platform', topic: 'sync' }); await settle();
   assert.equal(fields.children.at(-1),originalRow);
   assert.equal(history.children[0],summary);
   assert.equal(conflicts.children[1],body);
@@ -68,14 +127,15 @@ test('T6 a count-only SSE refresh keeps the inputs and history; changing project
   assert.equal(body.children.length,1);
   assert.equal(body.children[0],winner);
   assert.equal(body.hidden,false);
-  Object.assign(collection, {inactivePlugin:'Notes',pending:0,decisionCount:0,conflicts:[],nextConflict:null});
-  Object.assign(status.progress, {inactive:1,complete:false});
-  refresh!(); await settle();
-  assert.equal(root.querySelector('[data-sync-status]').textContent,'workbench.sync-indicator.waiting-plugin');
-  assert.equal(fields.children.at(-1)!.children[1]!.textContent,'workbench.settings-sync.enable-plugin');
-  assert.equal(root.querySelector('[data-sync-selection-unavailable]').hidden,true);
-  Object.assign(collection, {inactivePlugin:null});
-  Object.assign(status.progress, {inactive:0,complete:true});
-  refresh!(); await settle();
-  assert.match(fields.children.at(-1)!.children[1]!.textContent,/pending-upload/);
+  root.isConnected = false;
+  reader.frame!({ kind: 'platform', topic: 'sync' });
+  assert.equal(closed, true, 'disconnecting the settings root closes the shell event subscription');
+  assert.equal(docListeners.get('visibilitychange')?.size ?? 0, 0);
+});
+
+test('workbench client scripts avoid fixed polling loops and membership shell reloads', () => {
+  assert.doesNotMatch(SYNC_SETTINGS_CLIENT_SCRIPT, /\bsetInterval\s*\(/);
+  assert.doesNotMatch(ASSISTANT_NOTICES_PART, /\bsetInterval\s*\(/);
+  assert.doesNotMatch(PLUGIN_MEMBERSHIP_FACTORY_SCRIPT, /\blocation\.reload\s*\(/);
+  assert.doesNotMatch(renderMolisWorkKnowledgeClientScript(), /\bsetInterval\s*\(/);
 });

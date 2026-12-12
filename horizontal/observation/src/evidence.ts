@@ -1,7 +1,7 @@
 import { gunzipSync, gzipSync } from "node:zlib";
 import type { DatabaseSync } from "node:sqlite";
 import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
-import { OBSERVATION_LIMITS, type ObservationEvidence } from "@molis-ai/molis-work-contracts/services/observation";
+import type { ObservationEvidence } from "@molis-ai/molis-work-contracts/services/observation";
 import type { ObservationKeys } from "./keys.js";
 import type { PendingEvidence } from "./records.js";
 
@@ -17,16 +17,18 @@ export interface ResolvedEvidence {
   readonly by_rule: number;
   /** A key could not be had: the content is `missing: not_obtained`. */
   readonly unavailable: number;
+  /** Exact stored bytes added to `evidence_blobs` for newly inserted snapshots in this call. */
+  readonly stored_blob_bytes: number;
 }
 
 /**
  * Turn a record's queued evidence into what is stored (contract-design §6), inside the write batch: redact credential shapes, take the
- * keyed digest, and keep the body once per digest, compressed and sealed. A body over `snapshot_bytes`, or one the rule keeps out (a page
+ * keyed digest, and keep the body once per digest, compressed and sealed. A body the rule keeps out (a page
  * read's result), keeps only its digest and length. Missing references a writer gave are counted under their reason.
  */
 export function resolveEvidence(db: DatabaseSync, keys: ObservationKeys, pending: readonly PendingEvidence[], storedAt: string): ResolvedEvidence {
   const evidence: ObservationEvidence[] = [], kept: string[] = [], digests: string[] = [];
-  let truncated = 0, redacted = 0, byRule = 0, unavailable = 0;
+  let truncated = 0, redacted = 0, byRule = 0, unavailable = 0, storedBlobBytes = 0;
   const exists = db.prepare("SELECT 1 FROM evidence_blobs WHERE digest = ?");
   const insert = db.prepare("INSERT OR IGNORE INTO evidence_blobs (digest, bytes, media_type, body, stored_at) VALUES (?, ?, ?, ?, ?)");
   for (const item of pending) {
@@ -45,9 +47,9 @@ export function resolveEvidence(db: DatabaseSync, keys: ObservationKeys, pending
     try { digest = keys.digest(text); }
     catch { unavailable++; evidence.push({ role: item.role, ref: { kind: "missing", reason: "not_obtained" } }); continue; }
     digests.push(digest);
-    if (item.digest_only || bytes > OBSERVATION_LIMITS.snapshot_bytes) {
-      if (item.digest_only) byRule++; else truncated++;
-      evidence.push({ role: item.role, ref: { kind: "missing", reason: item.digest_only ? "by_rule" : "truncated", digest, bytes } });
+    if (item.digest_only) {
+      byRule++;
+      evidence.push({ role: item.role, ref: { kind: "missing", reason: "by_rule", digest, bytes } });
       continue;
     }
     if (!exists.get(digest)) {
@@ -55,11 +57,12 @@ export function resolveEvidence(db: DatabaseSync, keys: ObservationKeys, pending
       try { body = keys.seal(gzipSync(Buffer.from(text, "utf8")), digest); }
       catch { unavailable++; evidence.push({ role: item.role, ref: { kind: "missing", reason: "not_obtained" } }); continue; }
       insert.run(digest, bytes, item.content.media_type, body, storedAt);
+      storedBlobBytes += 32 + Buffer.byteLength(digest, "utf8") + body.byteLength;
     }
     kept.push(digest);
     evidence.push({ role: item.role, ref: { kind: "snapshot", digest, bytes, media_type: item.content.media_type, ...(wasRedacted ? { redacted: true as const } : {}) } });
   }
-  return { evidence, kept, digests, truncated, redacted, by_rule: byRule, unavailable };
+  return { evidence, kept, digests, truncated, redacted, by_rule: byRule, unavailable, stored_blob_bytes: storedBlobBytes };
 }
 
 /** A kept snapshot's text, opened with the Home's key; undefined when there is none under this digest. */

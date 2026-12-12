@@ -13,6 +13,7 @@ import {
   walkFilesUnderRoot,
   withFileTranscriptCache,
   type JsonlLineRecord,
+  type JsonlReadStop,
   type ParsedTranscriptResult,
   discoveryCursor,
   nextDiscoveryCursor,
@@ -41,7 +42,7 @@ function extractPiForkParent(rawParent: unknown): string | null {
   return null;
 }
 
-function parsePiJsonlLines(lines: readonly JsonlLineRecord[], initialStopped: { code: string; retryable: boolean } | null): ParsedTranscriptResult {
+function parsePiJsonlLines(lines: readonly JsonlLineRecord[], initialStopped: JsonlReadStop | null): ParsedTranscriptResult {
   const entries: ExternalSessionEntry[] = [];
   const sourceBytes: number[] = [];
   const toolCallIndex = new Map<string, number>();
@@ -135,6 +136,7 @@ function parsePiJsonlLines(lines: readonly JsonlLineRecord[], initialStopped: { 
     return {
       entries: [],
       activity: "unknown",
+      source_byte_limit_reached: initialStopped?.byte_limit,
       partial_stop: { code: "sessions.version_unreadable", at: null, retryable: false },
     };
   }
@@ -150,13 +152,13 @@ function parsePiJsonlLines(lines: readonly JsonlLineRecord[], initialStopped: { 
   return {
     entries,
     activity: "unknown",
+    source_byte_limit_reached: initialStopped?.byte_limit,
     partial_stop: partialStop,
     entry_source_bytes: sourceBytes,
   };
 }
 
 export const piAgentAdapter: ExternalSessionSourceAdapter = {
-  entry_id: "pi-agent",
 
   async discoverPage(context: AdapterSourceContext, cursor: string | null, signal: AbortSignal, alreadyRead: number): Promise<AdapterDiscoveryBatch> {
     if (!context.root) return { sessions: [], skipped_count: 0, next_cursor: null, total: 0 };

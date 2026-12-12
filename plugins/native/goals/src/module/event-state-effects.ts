@@ -90,7 +90,7 @@ export class GoalEventStateEffects {
         throw goalErrors["goals.event_decision.scope_required"]("决定请求需要明确的作用范围");
       }
       const requestId = `gdec-req-${randomUUID()}`;
-      const event = this.core.insertSystem(goal, input.actor_id, actorKind, `请求决定：${question}`, {
+      const event = this.core.insertSystem(goal, input.actor_id, actorKind, {
         operation: "decision_requested",
         request_id: requestId,
         question,
@@ -148,7 +148,7 @@ export class GoalEventStateEffects {
       const requested = this.core.requireLocalScope(goal, input.scope, input.acceptance);
       this.assertReusable(goal, existing, requested, input.acceptance);
       const scope = emptyScope(requested) ? existing.scope : requested;
-      const event = this.core.insertSystem(goal, input.actor_id, actorKind, "复用已有决定", {
+      const event = this.core.insertSystem(goal, input.actor_id, actorKind, {
         operation: "decision_cited",
         decision_id: existing.decision_id,
         scope,
@@ -238,7 +238,7 @@ export class GoalEventStateEffects {
       const configVersion = this.host.configVersion(goal.goal_id);
       const agreementVersion = agreement?.version ?? 0;
       const decisionId = `gdec-${randomUUID()}`;
-      const event = this.core.insertSystem(goal, recorded.actor_id, "user", "记录用户决定", {
+      const event = this.core.insertSystem(goal, recorded.actor_id, "user", {
         operation: "user_decision",
         decision_id: decisionId,
         governance_decision_id: recorded.decision_id,
@@ -276,7 +276,7 @@ export class GoalEventStateEffects {
       if (this.records.owner.workStatus(goal.goal_id) === "completed") {
         const deniedComplete = resolved.effects.some((effect) => effect.kind === "deny_action" && effect.action === "complete");
         if (deniedComplete) {
-          reopenCompletion(this.records, this.context, this.core, goal, recorded.actor_id, "user", resolved.scope.requirement_ids, "后续用户拒绝使当前完成不再成立");
+          reopenCompletion(this.records, this.context, this.core, goal, recorded.actor_id, "user", resolved.scope.requirement_ids);
         }
       }
       const outcomeResult = {
@@ -307,41 +307,43 @@ export class GoalEventStateEffects {
       );
       if (replay) return { ...replay, replayed: true };
       const goal = this.core.requireOwnedWritable(input.project_id, input.goal_id);
-      const expectedConfig = requiredVersion(
+      // D6: version fields are optional observation baselines only; local closures apply against current versions and return previous_work_status for undo.
+      const configVersion = this.host.configVersion(goal.goal_id);
+      const expectedConfig = input.expected_config_version == null ? configVersion : requiredVersion(
         input.expected_config_version,
         "goals.event_closure.expected_config_version_required",
-        "正式收尾需要 expected_config_version",
+        "收尾的 expected_config_version 必须是非负整数",
       );
-      const expectedAgreement = requiredVersion(
-        input.expected_agreement_version,
-        "goals.event_closure.expected_agreement_version_required",
-        "正式收尾需要 expected_agreement_version",
-      );
-      this.core.assertConfigVersion(goal, expectedConfig);
-      this.core.assertAgreementVersion(goal, expectedAgreement, "goals.event_closure.stale_version");
-      const agreementVersion = expectedAgreement;
+      const agreementVersion = this.records.owner.latestAgreement(goal.goal_id)?.version ?? 0;
+      const expectedAgreement = input.expected_agreement_version == null
+        ? agreementVersion
+        : requiredVersion(
+          input.expected_agreement_version,
+          "goals.event_closure.expected_agreement_version_required",
+          "收尾的 expected_agreement_version 必须是非负整数",
+        );
       const status = this.records.owner.workStatus(goal.goal_id);
       if (status === "cancelled") {
         throw goalErrors["goals.event_closure.cancelled"]("已取消的 Goal 需要显式继续后才能再收尾");
       }
-      const reason = requiredText(input.reason, "goals.event_closure.reason_required", "收尾需要理由");
+      // The reason is optional (BP goals closure reason optional).
+      const reason = input.reason?.trim() ?? "";
       const actorKind = this.host.actorKind(input.actor_kind);
       const result = input.result?.trim() || null;
-      const configVersion = this.host.configVersion(goal.goal_id);
       if (kind === "cancel") {
         if (status === "completed") {
           this.records.outcomes.supersedeAppliedClosures(goal.goal_id, "用户取消使已完成效果不再成立");
         }
         const closureId = `gclo-${randomUUID()}`;
-        const event = this.core.insertSystem(goal, input.actor_id, actorKind, "取消当前 Goal", {
+        const event = this.core.insertSystem(goal, input.actor_id, actorKind, {
           operation: "closure_submitted",
           kind: "cancel",
           result,
           reason,
           completion_applied: false,
           unmet_reasons: [],
-          expected_config_version: input.expected_config_version,
-          expected_agreement_version: agreementVersion,
+          expected_config_version: expectedConfig,
+          expected_agreement_version: expectedAgreement,
           config_version: configVersion,
           agreement_version: agreementVersion,
         });
@@ -354,8 +356,8 @@ export class GoalEventStateEffects {
           result,
           reason,
           completionApplied: false,
-          expectedConfigVersion: input.expected_config_version,
-          expectedAgreementVersion: agreementVersion,
+          expectedConfigVersion: expectedConfig,
+          expectedAgreementVersion: expectedAgreement,
           configVersion,
           agreementVersion,
           unmetReasons: [],
@@ -363,22 +365,26 @@ export class GoalEventStateEffects {
           at: event.received_at,
         });
         syncClosedState(this.records, goal, "cancelled", event.received_at);
-        const outcome = this.closureOutcome(goal, event.event_id, event.journal_seq);
+        const outcome = { ...this.closureOutcome(goal, event.event_id, event.journal_seq), previous_work_status: status };
         this.context.remember(goal.project_id, input.actor_id, "submit_goal_event_closure", input.idempotency_key, hash, outcome, event.received_at);
         return { ...outcome, replayed: false };
       }
       const unmet = this.completionUnmet(goal, result, input.acceptance);
-      const applied = unmet.length === 0;
+      // The person completing from a trusted entry decides: what is still unmet goes with the completion as a hint, and only their
+      // own earlier refusal of this completion or the project's rule asking for a separate approval stops it (BP goals manual
+      // completion). Any other caller (an agent, an automatic path) completes only when nothing is unmet.
+      const blocking = input.person_entry === true ? unmet.filter((item) => PERSON_COMPLETION_BLOCKERS.has(item.code)) : unmet;
+      const applied = blocking.length === 0;
       const closureId = `gclo-${randomUUID()}`;
-      const event = this.core.insertSystem(goal, input.actor_id, actorKind, applied ? "显式完成当前 Goal" : "记录完成报告但未生效", {
+      const event = this.core.insertSystem(goal, input.actor_id, actorKind, {
         operation: "closure_submitted",
         kind: "complete",
         result,
         reason,
         completion_applied: applied,
         unmet_reasons: unmet,
-        expected_config_version: input.expected_config_version,
-        expected_agreement_version: agreementVersion,
+        expected_config_version: expectedConfig,
+        expected_agreement_version: expectedAgreement,
         config_version: configVersion,
         agreement_version: agreementVersion,
       });
@@ -391,20 +397,20 @@ export class GoalEventStateEffects {
         result,
         reason,
         completionApplied: applied,
-        expectedConfigVersion: input.expected_config_version,
-        expectedAgreementVersion: agreementVersion,
+        expectedConfigVersion: expectedConfig,
+        expectedAgreementVersion: expectedAgreement,
         configVersion,
         agreementVersion,
         unmetReasons: unmet,
         // The delivery round of the platform's acceptance the completion stood on (§10.3).
-        acceptanceRound: applied ? input.acceptance!.round : null,
+        acceptanceRound: applied ? input.acceptance?.round ?? null : null,
         at: event.received_at,
       });
       if (applied) {
         this.context.repository.clearActiveGoalIfMatches(goal.goal_id, event.received_at);
         syncClosedState(this.records, goal, "completed", event.received_at);
       }
-      const outcome = this.closureOutcome(goal, event.event_id, event.journal_seq);
+      const outcome = { ...this.closureOutcome(goal, event.event_id, event.journal_seq), previous_work_status: status };
       this.context.remember(goal.project_id, input.actor_id, "submit_goal_event_closure", input.idempotency_key, hash, outcome, event.received_at);
       return { ...outcome, replayed: false };
     });
@@ -417,7 +423,8 @@ export class GoalEventStateEffects {
       reason: input.reason,
     });
     return this.core.mutate(input, "resume_goal_event_work", hash, (goal, actorKind) => {
-      const reason = requiredText(input.reason, "goals.event_resume.reason_required", "重新继续需要说明理由");
+      // The reason is optional (BP goals resume reason optional).
+      const reason = input.reason?.trim() ?? "";
       const previous = this.records.owner.workStatus(goal.goal_id);
       if (previous === "open") {
         throw goalErrors["goals.event_resume.already_open"]("当前已在进行，无须重开");
@@ -429,13 +436,14 @@ export class GoalEventStateEffects {
         this.records.outcomes.supersedeAppliedClosures(goal.goal_id, reason);
       }
       const event = previous === "completed"
-        ? this.core.insertSystem(goal, input.actor_id, actorKind, "明确继续已完成目标，开启新一轮工作", {
+        ? this.core.insertSystem(goal, input.actor_id, actorKind, {
           operation: "completion_reopened",
+          cause: "resumed",
           requirement_ids: [],
           reason,
           previous_work_status: previous,
         })
-        : this.core.insertSystem(goal, input.actor_id, actorKind, "显式继续已取消的 Goal", {
+        : this.core.insertSystem(goal, input.actor_id, actorKind, {
           operation: "work_resumed",
           reason,
           previous_work_status: previous,
@@ -502,6 +510,9 @@ export class GoalEventStateEffects {
     };
   }
 }
+
+/** What still stops a person's own completion: their earlier refusal of it, and the project's rule asking for a separate approval. */
+const PERSON_COMPLETION_BLOCKERS: ReadonlySet<string> = new Set(["goals.event_closure.denied_action", "goals.event_closure.human_approval_required"]);
 
 function normalizeOptions(
   options: GoalEventDecisionOption[] | undefined,

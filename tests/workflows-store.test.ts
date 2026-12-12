@@ -12,7 +12,6 @@ const caller: ActionExecutionContext = { actor_id: "test", project_id: "a", audi
 // W5-01-WORKFLOWS-STORE-01: the unique declaration is the library in each partition (U2), and the SQL port keeps the revision guard.
 test("W5-01-WORKFLOWS-STORE-01: one Workflows declaration and one SQL port under the partition's library", async t => {
   assert.equal(workflowsManifest.databases?.partition, WORKFLOWS_DATABASE);
-  assert.equal(workflowsManifest.databases?.home, undefined);
   const home = await mkdtemp(join(tmpdir(), "workflows-store-"));
   const store = openWorkflowsStore(home, "a");
   t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
@@ -20,9 +19,10 @@ test("W5-01-WORKFLOWS-STORE-01: one Workflows declaration and one SQL port under
   const created = await stores.write(caller, current => current.create({ title: "Flow", chain: { stations: [], links: [] } }));
   assert.equal(stores.read(current => current.get(created.workflow_id)).title, "Flow");
   assert.deepEqual(stores.read(current => current.list()).map(item => item.workflow_id), [created.workflow_id]);
-  assert.throws(() => store.update(created.workflow_id, { title: "Stale", revision: 99 }), /别处改过/u);
+  assert.throws(() => store.update(created.workflow_id, { title: "Stale", revision: 99 }), { code: "workflows.conflict" });
   assert.equal(store.get(created.workflow_id).title, "Flow");
-  assert.equal(store.update(created.workflow_id, { title: "Flow 2", revision: 1 }).revision, 2);
+  assert.equal(store.update(created.workflow_id, { title: "Flow 2" }).revision, 2);
+  assert.equal(store.get(created.workflow_id).title, "Flow 2");
 });
 
 // W5-01-WORKFLOWS-STORE-02: the authority wait comes before the callback, so a refusal never enters the write.

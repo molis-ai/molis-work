@@ -3,22 +3,23 @@ import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/pl
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
   PLUGIN_EVIDENCE_READ_PERMISSION, PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION, PLUGIN_SOURCE_PULL_PUBLIC_FEED_PERMISSION, PLUGIN_SOURCE_PULL_QUERY_PERMISSION, PLUGIN_SOURCE_PULL_REPOSITORY_PERMISSION,
-  type PluginSourcePullClient, type SourcePullResult,
+  type PluginSourcePullClient, type PublicFeedPullLimits, type SourcePullResult,
 } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
-import { createPluginSourcePullClient, type PluginSourcePullPort } from "@molis-ai/molis-work-plugin-runtime";
+import { createPluginSourcePullClient, requirePluginReadGrant, type PluginSourcePullPort } from "@molis-ai/molis-work-plugin-runtime";
 import { createEvidenceContentStore, createLazyFileSecretStore, runWithMolisWorkHome, type EvidenceContentStore, type SecretStore, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { resolveConfiguredHome } from "./product-home.js";
 import { createSourcePullRuntime, type SourcePullRuntime } from "./source-pull-runtime.js";
 import type { PluginDatabaseConnection } from "./plugin-database-client.js";
 import { builtinRepositoryReader, type ResearchGit } from "./builtin-drivers.js";
-import { GIT, VCS_WRITE_TIMEOUT_MS, spawnVcsProcess, vcsEnvironment } from "./plugin-vcs-service.js";
+import { GIT, spawnVcsProcess, vcsEnvironment } from "./plugin-vcs-service.js";
 import { forgetIntelligenceOperations, type IntelligenceCollectResult } from "./search-intelligence-client.js";
 import { buildSourcePullIntent, sourcePullFingerprint } from "./source-pull-intent.js";
 import { createSourceVocabulary } from "./source-vocabulary.js";
-import { createConnectorSourcePort } from "./connector-source-pull.js";
+import { createConnectorSourcePort } from "./connectors/access.js";
+import { pullWebQuery, webQueryFingerprint } from "./web-query-pull.js";
 import { builtinPublicFeedDriver } from "./builtin-drivers.js";
-import { homeIntegrationRegistry } from "./builtin-integrations.js";
-import { homeConnectorDirectory } from "./connector-directory.js";
+import { homeIntegrationRegistry } from "./integration-registry.js";
+import { homeConnectorDirectory } from "./connectors/directory.js";
 import type { IntegrationRegistry } from "./integration-registry.js";
 
 type FetchPort = (input: string | URL, init?: RequestInit) => Promise<Response>;
@@ -30,8 +31,11 @@ const sourcePullErrors = defineErrorCodes("host.source_pull", { evidence_key_mis
 export const SOURCE_PULL_PERMISSIONS: readonly string[] = [PLUGIN_SOURCE_PULL_PUBLIC_FEED_PERMISSION, PLUGIN_SOURCE_PULL_QUERY_PERMISSION, PLUGIN_EVIDENCE_READ_PERMISSION, PLUGIN_SOURCE_PULL_REPOSITORY_PERMISSION, PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION];
 
 export interface SourcePullPortOptions {
+  readonly partitionId?: string;
   /** The project's library: where the platform keeps the search records of a pull. */
   db: SqliteDatabase;
+  /** The plugin's Manifest `limits.public_feed_pull`: the budget of a public-feed pull whose request leaves one out. */
+  limits?: PublicFeedPullLimits;
   /** Test seams. Production never passes them: the transports are the ones `createSourcePullRuntime` makes. */
   fetch?: FetchPort;
   secretStore?: SecretStore;
@@ -66,13 +70,23 @@ export function createSourcePullPort(options: SourcePullPortOptions): PluginSour
     vocabulary: createSourceVocabulary(builtinPublicFeedDriver(), options.integrations ?? (() => homeIntegrationRegistry(home))),
     connector: createConnectorSourcePort({ home, registry: options.integrations ?? (() => homeIntegrationRegistry(home)),
       titles: async () => new Map((await homeConnectorDirectory(home)).map(entry => [entry.connector_id, entry.title])) }),
-    plan: request => ({ intent_fingerprint: sourcePullFingerprint(request) }),
+    plan: request => ({ intent_fingerprint: request.kind === "web_query" ? webQueryFingerprint(request) : sourcePullFingerprint(request, options.limits) }),
     async pull(request, run) {
       // The Home's evidence key is lost while bodies sealed with it remain (BL-1065): stop before fetching what could not be kept.
       if (content.sealingStatus() === "missing") {
         throw sourcePullErrors.evidence_key_missing(EVIDENCE_KEY_MISSING_MESSAGE);
       }
-      const intent = buildSourcePullIntent(request);
+      // A web query goes through the person's default web search source and the public link reader, not the search layer (113-5 ⑥).
+      if (request.kind === "web_query") {
+        try {
+          return await pullWebQuery(home, request, run, { content, partitionId: options.partitionId });
+        } catch (error) {
+          run.current();
+          if (isEvidenceKeyUnavailable(error)) throw sourcePullErrors.evidence_key_missing(EVIDENCE_KEY_MISSING_MESSAGE);
+          throw error;
+        }
+      }
+      const intent = buildSourcePullIntent(request, options.limits);
       // SEL turns a failed body write or caller check into a partial result; a body the plugin could not hold, or a call that went stale
       // (a revoked grant is not a cancellation: the signal stays live), fails the whole pull instead. A cancelled pull keeps its receipt.
       let refused: { readonly error: unknown } | undefined;
@@ -103,7 +117,6 @@ export function createSourcePullPort(options: SourcePullPortOptions): PluginSour
       const runtime = createSourcePullRuntime({
         db: options.db, secretStore, content: trackedContent, sourceCursor: "cursor" in request ? request.cursor : undefined,
         ...(options.fetch ? { fetch: options.fetch } : {}),
-        onProxyError: error => { refused ??= { error }; },
         assertCurrent: () => {
           try {
             run.current();
@@ -158,7 +171,8 @@ export function createSourcePullPort(options: SourcePullPortOptions): PluginSour
     forget: operationIds => forgetIntelligenceOperations(options.db, operationIds),
     async readRepository(request, run) {
       run.current();
-      const result = await builtinRepositoryReader()(home, request, { signal: run.signal, git: options.git ?? hostRepositoryGit });
+      const git: ResearchGit = options.git ?? ((directory, args) => hostRepositoryGit(directory, args, run.signal));
+      const result = await builtinRepositoryReader()(home, request, { signal: run.signal, git });
       run.current();
       return result;
     },
@@ -173,10 +187,10 @@ const REPOSITORY_OUTPUT_LIMIT = 16 * 1024 * 1024;
  * of `PATH`, the platform's environment (`vcsEnvironment`: the Host's own variables and the start-up code group gone, the person's
  * `GIT_CONFIG_GLOBAL`/`SYSTEM` kept, no prompts), and discovery stopped at the cache folder. A driver never starts a program itself.
  */
-const hostRepositoryGit: ResearchGit = async (directory, args) => {
+const hostRepositoryGit = async (directory: string, args: readonly string[], signal?: AbortSignal): Promise<string> => {
   const result = await spawnVcsProcess({ program: GIT, argv: ["-C", directory, ...args], cwd: directory, purpose: "probe",
-    env: vcsEnvironment(process.env, { ceiling: path.dirname(directory), configuration: [] }), timeout_ms: VCS_WRITE_TIMEOUT_MS,
-    output_limit: REPOSITORY_OUTPUT_LIMIT });
+    env: vcsEnvironment(process.env, { ceiling: path.dirname(directory), configuration: [] }),
+    ...(signal ? { signal } : {}), output_limit: REPOSITORY_OUTPUT_LIMIT });
   if (result.exit_code !== 0) throw new Error(`git ${args[0] ?? ""} failed (${result.exit_code}): ${result.stderr.trim()}`);
   return result.stdout;
 };
@@ -203,15 +217,18 @@ function sourcePullResult(result: IntelligenceCollectResult, runtime: SourcePull
 
 /**
  * `services.sourcePull`: only when the Manifest declares one of its permissions, in a project whose library the Host holds (the search records
- * are the project's). A sandboxed plugin is refused it at install (S-60). The grant is read again on every call (`context.requireGrant`).
+ * are the project's). Installed code packages use the same service through the ExtensionHost (S-60). Every call rechecks its grant.
  */
 export function pluginSourcePullFor(definition: PluginDefinition, context: PluginStartContext, assertActive: () => void,
   library: PluginDatabaseConnection | undefined, seams: Pick<SourcePullPortOptions, "fetch" | "home" | "git" | "integrations"> = {}): PluginSourcePullClient | undefined {
   const { manifest } = definition;
   const db = library;
   if (!db || !isSqliteDatabase(db) || !manifest.permissions.some(item => SOURCE_PULL_PERMISSIONS.includes(item.permission))) return undefined;
-  return createPluginSourcePullClient(manifest, createSourcePullPort({ db, ...seams }), {
+  // The Manifest's own defaults, read the same way for every plugin: built in, made in the studio or installed.
+  const limits = manifest.limits?.public_feed_pull;
+  return createPluginSourcePullClient(manifest, createSourcePullPort({ db, partitionId: context.project_id ?? undefined, ...(limits ? { limits } : {}), ...seams }), {
     install_id: context.install_id, installation_generation: context.installation_generation, ...(context.project_id ? { project_id: context.project_id } : {}), assertActive, requireGrant: permission => context.requireGrant(permission),
+    requireRead: permission => requirePluginReadGrant(context, permission),
   });
 }
 

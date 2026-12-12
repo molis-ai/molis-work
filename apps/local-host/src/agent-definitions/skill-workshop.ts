@@ -10,20 +10,21 @@
 import { builtinActiveSkillScenes, skillAudienceActive, type ActiveSkillScene } from "../memory/memory-plugin-scene.js";
 import { randomBytes } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { skillEntriesOf, SKILL_LIMITS, type SkillAppliesTo } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { SKILL_CASE_LIMITS, SKILL_REVISE_INSTRUCTION_CHARS, SKILL_TRIAL_OUTPUT_CHARS, skillErrors,
-  type SkillAuthoredFields, type SkillCase, type SkillCaseFields, type SkillCaseListRequest, type SkillCasePutRequest, type SkillCaseRemoveRequest, type SkillCatalogEntry,
+import { skillEntriesOf, type SkillAppliesTo } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { skillErrors,
+  type SkillAuthoredFields, type SkillFieldsProposal, type SkillCase, type SkillCaseFields, type SkillCaseListRequest, type SkillCasePutRequest, type SkillCaseRemoveRequest, type SkillCatalogEntry,
   type SkillReviseRequest, type SkillScope, type SkillSourceFields, type SkillSourceReadRequest, type SkillSourceRef, type SkillTrial, type SkillTrialCell,
   type SkillTrialConsumer, type SkillTrialRunRequest, type SkillTrialVerdict } from "@molis-ai/molis-work-contracts/services/skills";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { textModelAvailability, textModelRequired, type HostTextForCommit } from "../host-complete-text.js";
+import { textModelAvailability, textModelRequired, type HostTextCommitResult, type HostTextForCommit, type HostTextRequestOptions } from "../host-complete-text.js";
 import { observeHostTextUsage } from "../host-text-observation.js";
+import { hostLog } from "../host-log.js";
 import { SKILL_REVISE, SKILL_TRIAL, SKILL_TRIAL_JUDGE } from "./system-prompts.js";
 import { isOwnSkill, skillFields, type CatalogSkill, type SkillCatalogPorts } from "./skill-catalog.js";
 import { skillCases, type SkillCaseStore } from "./skill-cases.js";
+import { SKILL_REVISE_OUTPUT, type SkillFieldReply } from "./skill-field-reply.js";
 
 export interface SkillWorkshopPorts {
   cases: SkillCaseStore;
@@ -42,7 +43,7 @@ const scenesForScope = (scenes: ReadonlyMap<string, ActiveSkillScene> | undefine
   return new Map([...active.entries()].filter(([, info]) => info.scope !== "project"));
 };
 const sourceOf = (skill: CatalogSkill): SkillSourceRef => ({ install_id: skill.ref.install_id, plugin_id: skill.pack.plugin_id, skill_id: skill.ref.skill_id,
-  version: skill.ref.version, name: (skill.display ?? skill.declaration).name });
+  name: (skill.display ?? skill.declaration).name });
 const sameSkill = (skill: CatalogSkill, source: Pick<SkillSourceRef, "install_id" | "skill_id">) => skill.ref.install_id === source.install_id && skill.ref.skill_id === source.skill_id;
 /** Each placeholder the person replaced, replaced again in a text that has it. */
 const replaced = (text: string, replacements: Record<string, string>) =>
@@ -51,17 +52,13 @@ const withReplacements = (fields: SkillAuthoredFields, replacements: Record<stri
   ({ ...fields, body: replaced(fields.body, replacements), description: replaced(fields.description, replacements),
     ...(fields.when_not_to_use ? { when_not_to_use: replaced(fields.when_not_to_use, replacements) } : {}) });
 
-/** A known answer as kept: trimmed, every field within its limit. Refused by name. */
+/** A known answer as kept: trimmed; an empty required field is refused by name. */
 function checkedCase(input: SkillCaseFields): SkillCaseFields {
   const refuse = (field: string, message: string): never => { throw skillErrors.case_invalid(message, { field }); };
   const title = input.title.trim(), task = input.task.trim(), expected = input.expected.trim(), material = input.material?.trim();
   if (!title) refuse("title", "请给已知答案起个标题");
   if (!task) refuse("task", "请写要做的事");
   if (!expected) refuse("expected", "请写你认可的结果");
-  if (title.length > SKILL_CASE_LIMITS.titleChars) refuse("title", `标题限 ${SKILL_CASE_LIMITS.titleChars} 字`);
-  if (task.length > SKILL_CASE_LIMITS.taskChars) refuse("task", `要做的事限 ${SKILL_CASE_LIMITS.taskChars} 字`);
-  if ((material?.length ?? 0) > SKILL_CASE_LIMITS.materialChars) refuse("material", `材料限 ${SKILL_CASE_LIMITS.materialChars} 字`);
-  if (expected.length > SKILL_CASE_LIMITS.expectedChars) refuse("expected", `结果限 ${SKILL_CASE_LIMITS.expectedChars} 字`);
   return { title, task, expected, ...(material ? { material } : {}) };
 }
 
@@ -71,20 +68,18 @@ const overall = (cells: readonly SkillTrialCell[]): SkillTrialVerdict => {
   return editing.some(cell => cell.verdict === "differs") ? "differs" : editing.some(cell => cell.verdict !== "match") ? "unknown" : "match";
 };
 
-/** A model's JSON answer, without a code fence it may add anyway; undefined when it is no object. */
-function parsedJson(answer: string): Record<string, unknown> | undefined {
-  try {
-    const value: unknown = JSON.parse(answer.trim().replace(/^```(?:json)?\s*/u, "").replace(/\s*```$/u, ""));
-    return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
-  } catch { return undefined; }
-}
+interface TrialJudgement { results: Array<{ index: number; verdict: "match" | "differs"; differences: string[] }> }
+const TRIAL_JUDGEMENT_SCHEMA = { type: "object", properties: { results: { type: "array", items: {
+  type: "object", properties: { index: { type: "integer", minimum: 0 }, verdict: { enum: ["match", "differs"] }, differences: { type: "array", items: { type: "string" } } },
+  required: ["index", "verdict", "differences"],
+} } }, required: ["results"] } as const;
 
 export class SkillWorkshop {
   constructor(private readonly ports: SkillWorkshopPorts, private readonly home: string) {}
 
   private get store() { return this.ports.cases; }
 
-  /** The scopes a call sees: the global personal layer (`home`), plus its project when it is a real project (R22: personal space has no project layer). */
+  /** The authored packages visible to the workshop. Known answers belong to their package, independently of scoped enablement. */
   private scopes(caller: ActionCallContext): string[] {
     return caller.project_id && caller.project_id !== PERSONAL_SPACE_PROJECT_ID ? ["home", caller.project_id] : ["home"];
   }
@@ -142,26 +137,33 @@ export class SkillWorkshop {
     return model;
   }
 
-  /** 「告诉助理怎么改」: the model rewrites the form's fields by one sentence; they go back to the form, and nothing is saved. */
-  async revise(caller: ActionExecutionContext, input: SkillReviseRequest): Promise<SkillAuthoredFields> {
+  /**
+   * 「告诉助理怎么改」: the model rewrites the form's fields by one sentence; they go back to the form whole, and nothing is saved. An
+   * answer that came back is kept (decision 70, D-34): one that is not the fields as JSON leaves the form as it was and comes back as
+   * `answer`, marked `json_invalid`. Only a cancel or a withdrawn model connection (C-09) ends it without an answer.
+   */
+  async revise(caller: ActionExecutionContext, input: SkillReviseRequest): Promise<SkillFieldsProposal> {
     const scopeRef = this.scopeRef(caller, input.scope), asked = input.instruction.trim();
-    if (!asked || asked.length > SKILL_REVISE_INSTRUCTION_CHARS) throw skillErrors.authored_invalid(`请用 1～${SKILL_REVISE_INSTRUCTION_CHARS} 字说怎么改`, { field: "instruction" });
+    if (!asked) throw skillErrors.authored_invalid("请说怎么改", { field: "instruction" });
     const scopeScenes = await this.ports.withSkills(caller, (_skills, scenes) => scenesForScope(scenes, scopeRef));
     const complete = this.model("改技能"), authority = { signal: caller.signal, beforeDispatch: caller.beforeEffect,
       onReceipt: observeHostTextUsage(this.home, caller, SKILL_REVISE.prompt_id) };
     await authority.beforeDispatch();
     const data = fencedMaterials({ skill: input.fields, instruction: asked }, randomBytes(8).toString("hex"));
-    const answer = await complete(this.ports.resolve(instructed(SKILL_REVISE, data)), authority);
-    const fields = revisedFields(answer.value, input.fields, appliesTo => skillAudienceActive(appliesTo, scopeScenes));
-    if (!fields) throw skillErrors.draft_unreadable("助理没有给出能用的修改，请换个说法再试，或者自己改");
+    const answer = await complete(this.ports.resolve(instructed(SKILL_REVISE, data)), { ...authority, structured: SKILL_REVISE_OUTPUT });
     await caller.beforeEffect();
     answer.validateResult();
-    return fields;
+    const truncated = answer.kept === "truncated";
+    if (answer.structured === undefined) return { ...input.fields, truncated, json_invalid: true, answer: answer.value };
+    return { ...revisedFields(answer.structured as SkillFieldReply, input.fields, appliesTo => skillAudienceActive(appliesTo, scopeScenes)), truncated };
   }
 
   /**
    * Tries one known answer against the form: each entry the form applies to, with the Skill in effect (or the copy's source) beside
-   * it, then one judge call over all results. Nothing is kept.
+   * it, then one judge call over the results that arrived. Nothing is stored; the results come back whole. A cell whose call failed
+   * or ran out of time is marked `failed` with its error code and the others are kept; when the judge call fails, the results come
+   * back unjudged (`unknown`). Only when no cell answered does the try fail. A cancel or a withdrawn authority or model connection
+   * (C-09) still ends the whole try with nothing.
    */
   async runTrial(caller: ActionExecutionContext, input: SkillTrialRunRequest): Promise<SkillTrial> {
     const scopeRef = this.scopeRef(caller, input.scope), known = checkedCase(input.case), fields = input.fields;
@@ -175,27 +177,55 @@ export class SkillWorkshop {
     const sides: Array<{ side: SkillTrialCell["side"]; fields: SkillAuthoredFields }> = [...live ? [{ side: "live" as const, fields: skillFields(live) }] : [], { side: "editing", fields }];
     const runs = consumersOf(fields.applies_to, scopeScenes).flatMap(consumer => sides.map(side => ({ consumer, ...side })));
     // Each request owns its trial scope, even if another cell fails first.
-    const tryOne = (prompt: InstructedPrompt, beforeDispatch = authority.beforeDispatch) => withObservationSource("trial", () =>
-      complete(this.ports.resolve(prompt), { ...authority, beforeDispatch, onReceipt: observeHostTextUsage(this.home, caller, prompt.instruction.prompt_id) }));
+    const tryOne = (prompt: InstructedPrompt, options?: Pick<HostTextRequestOptions, "structured" | "beforeDispatch">) => withObservationSource("trial", () =>
+      complete(this.ports.resolve(prompt), { ...authority, ...options, onReceipt: observeHostTextUsage(this.home, caller, prompt.instruction.prompt_id) }));
     await authority.beforeDispatch();
-    const outputs = await Promise.all(runs.map(run => {
+    // Every cell is waited for on its own: one that fails or runs out of time does not lose the others' results, which are paid for.
+    const settled = await Promise.allSettled(runs.map(run => {
       const data = fencedMaterials({ role: roleOf(run.consumer, scopeScenes), skill: { name: run.fields.name, body: run.fields.body }, task: known.task, ...(known.material ? { material: known.material } : {}) },
         randomBytes(8).toString("hex"));
       return tryOne(instructed(SKILL_TRIAL, data));
     }));
-    const beforeJudge = async () => {
+    const outputs = settled.flatMap(result => result.status === "fulfilled" ? [result.value] : []);
+    const failures = settled.flatMap(result => result.status === "rejected" ? [result.reason as unknown] : []);
+    // C-09: a cancel, or a withdrawn authority or model connection, ends the whole try with nothing, whatever cells arrived.
+    const stillCurrent = async () => {
+      if (caller.signal?.aborted) throw caller.signal.reason;
       await authority.beforeDispatch();
       for (const result of outputs) result.validateResult();
+      for (const failure of failures) (failure as { validateResult?: () => void } | undefined)?.validateResult?.();
     };
-    const values = outputs.map(result => cutHead(result.value.trim(), SKILL_TRIAL_OUTPUT_CHARS));
-    const data = fencedMaterials({ expected: known.expected, results: values.map((output, index) => ({ index, output })) }, randomBytes(8).toString("hex"));
-    await beforeJudge();
-    const answer = await tryOne(instructed(SKILL_TRIAL_JUDGE, data), beforeJudge);
-    const judged = judgement(answer.value, values.length);
-    const cells = runs.map((run, index): SkillTrialCell => ({ consumer: run.consumer, side: run.side, output: values[index]!, ...judged[index]! }));
+    await stillCurrent();
+    if (!outputs.length) throw failures[0];
+    for (const failure of failures) hostLog.warn("skills", "trial_cell_failed", failure);
+    // The judge sees only the results that arrived, numbered in that order.
+    const arrived = settled.flatMap((result, index) => result.status === "fulfilled"
+      ? [{ index, output: result.value.value.trim(), truncated: result.value.kept === "truncated" }] : []);
+    const data = fencedMaterials({ expected: known.expected, results: arrived.map(({ output }, index) => ({ index, output })) }, randomBytes(8).toString("hex"));
+    let judged: Array<Pick<SkillTrialCell, "verdict" | "differences">>, answer: HostTextCommitResult | undefined;
+    try {
+      answer = await tryOne(instructed(SKILL_TRIAL_JUDGE, data), { beforeDispatch: stillCurrent, structured: { name: "skill_trial_judge", schema: TRIAL_JUDGEMENT_SCHEMA } });
+      judged = judgement(answer.structured as TrialJudgement | undefined, arrived.length);
+    } catch (error) {
+      // The results arrived and are paid for: a judge that failed or ran out of time leaves them unjudged. A cancel or a withdrawal
+      // is checked below and still ends the try without them.
+      if (caller.signal?.aborted) throw error;
+      hostLog.warn("skills", "trial_judge_failed", error);
+      judged = arrived.map(() => ({ verdict: "unknown" as const, differences: [] }));
+    }
+    const cells = runs.map((run, index): SkillTrialCell => {
+      const at = arrived.findIndex(item => item.index === index), result = settled[index]!;
+      if (at >= 0) return { consumer: run.consumer, side: run.side, output: arrived[at]!.output, truncated: arrived[at]!.truncated, ...judged[at]! };
+      const reason = result.status === "rejected" ? result.reason as unknown : undefined;
+      return { consumer: run.consumer, side: run.side, output: "", truncated: false, verdict: "unknown", differences: [], failed: true,
+        error_code: reason instanceof ActionError ? reason.code : "actions.execution_failed" };
+    });
     await caller.beforeEffect();
-    for (const result of [...outputs, answer]) result.validateResult();
-    return { cells, verdict: overall(cells) };
+    await stillCurrent();
+    answer?.validateResult();
+    const judge_truncated = answer?.kept === "truncated";
+    return { cells, verdict: overall(cells), truncated: judge_truncated || cells.some(cell => cell.truncated), judge_truncated,
+      ...(answer && answer.structured === undefined ? { judge_answer: answer.value } : {}) };
   }
 
   /**
@@ -219,15 +249,7 @@ export class SkillWorkshop {
     });
   }
 
-  async dismissSource(caller: ActionExecutionContext, scope: SkillScope, skillId: string, version: number): Promise<{ skill_id: string; seen_version: number }> {
-    const scopeRef = this.scopeRef(caller, scope);
-    await caller.beforeEffect();
-    const seen = this.store.dismiss(scopeRef, skillId, version);
-    if (seen === "missing") throw skillErrors.authored_unknown("这个技能不是从别的技能改来的");
-    return { skill_id: skillId, seen_version: seen };
-  }
-
-  /** The person's view of the catalog, with each own Skill's source and its newer version. Only the person's: a round's listing is metadata of installed Skills alone. */
+  /** The person's view of the catalog, with each own Skill's source. Only the person's: a round's listing is metadata of installed Skills alone. */
   decorate(caller: ActionCallContext, skills: readonly CatalogSkill[], entries: SkillCatalogEntry[]): SkillCatalogEntry[] {
     if (caller.audience !== "user" || caller.skill_round) return entries;
     const lineage = new Map(this.scopes(caller).flatMap(scope => this.store.lineage(scope)).map(row => [`${row.scope_ref}\0${row.skill_id}`, row]));
@@ -235,9 +257,8 @@ export class SkillWorkshop {
       const skill = skills.find(item => isDeepStrictEqual(item.ref, entry.ref));
       if (!skill || !isOwnSkill(skill)) return entry;
       const scopeRef = skill.pack.scope === "home" || !caller.project_id || caller.project_id === PERSONAL_SPACE_PROJECT_ID ? "home" : caller.project_id;
-      const row = lineage.get(`${scopeRef}\0${skill.ref.skill_id}`), source = row && skills.find(item => sameSkill(item, row.source));
-      const newer = source && source.ref.version > Math.max(row!.source.version, row!.seen_version) ? source.ref.version : undefined;
-      return row ? { ...entry, based_on: { source: row.source, ...(newer ? { newer_version: newer } : {}) } } : entry;
+      const row = lineage.get(`${scopeRef}\0${skill.ref.skill_id}`);
+      return row ? { ...entry, based_on: { source: row.source } } : entry;
     });
   }
 }
@@ -252,26 +273,22 @@ const roleOf = (consumer: SkillTrialConsumer, scenes: ReadonlyMap<string, Active
 };
 
 /** The judge's answer, one verdict per result; a result it said nothing readable of is `unknown`. */
-function judgement(answer: string, count: number): Array<Pick<SkillTrialCell, "verdict" | "differences">> {
-  const parsed = parsedJson(answer), items = Array.isArray(parsed?.results) ? parsed.results as unknown[] : [];
+function judgement(answer: TrialJudgement | undefined, count: number): Array<Pick<SkillTrialCell, "verdict" | "differences">> {
   return Array.from({ length: count }, (_unused, index) => {
-    const item = items.find(value => (value as { index?: unknown })?.index === index) as { verdict?: unknown; differences?: unknown } | undefined;
-    const verdict = item?.verdict === "match" || item?.verdict === "differs" ? item.verdict : "unknown";
-    const differences = verdict === "differs" && Array.isArray(item?.differences)
-      ? (item.differences as unknown[]).filter((value): value is string => typeof value === "string" && !!value.trim()).slice(0, 20).map(value => cutHead(value.trim(), 300)) : [];
+    const item = answer?.results.find(value => value.index === index), verdict = item?.verdict ?? "unknown";
+    const differences = item?.verdict === "differs" ? item.differences.map(value => value.trim()).filter(Boolean) : [];
     return { verdict: verdict === "differs" && !differences.length ? "unknown" : verdict, differences };
   });
 }
 
-/** The model's revision, cut to the form's limits; a field it left out stays as it was. Undefined when the answer is no Skill. */
-function revisedFields(answer: string, before: SkillAuthoredFields, audienceActive: (appliesTo: unknown) => boolean): SkillAuthoredFields | undefined {
-  const parsed = parsedJson(answer);
-  if (!parsed) return undefined;
-  const text = (key: keyof SkillAuthoredFields) => typeof parsed[key] === "string" ? (parsed[key] as string).trim() : undefined;
-  const name = cutHead((text("name") ?? before.name).replace(/\s+/gu, " "), 80), description = cutHead(text("description") ?? before.description, SKILL_LIMITS.descriptionChars);
-  const body = cutHead((text("body") ?? before.body).replace(/\r\n?/gu, "\n").split("\n").slice(0, SKILL_LIMITS.bodyLines).join("\n"), SKILL_LIMITS.bodyChars).trim();
-  if (!name || !body) return undefined;
-  const whenNot = cutHead(text("when_not_to_use") ?? before.when_not_to_use ?? "", SKILL_LIMITS.whenChars);
-  const applies = audienceActive(text("applies_to")) ? text("applies_to") as SkillAppliesTo : before.applies_to;
+/**
+ * The model's revision, whole: a field it left out or left empty stays as it was, and nothing is cut to the form's limits (saving
+ * checks them). An empty when_not_to_use clears that optional field.
+ */
+function revisedFields(fields: SkillFieldReply, before: SkillAuthoredFields, audienceActive: (appliesTo: unknown) => boolean): SkillAuthoredFields {
+  const changed = (key: keyof SkillFieldReply) => fields[key] === before[key] ? undefined : fields[key]?.trim();
+  const name = changed("name")?.replace(/\s+/gu, " ") || before.name, description = changed("description") || before.description;
+  const body = changed("body")?.replace(/\r\n?/gu, "\n") || before.body, whenNot = changed("when_not_to_use") ?? before.when_not_to_use;
+  const audience = changed("applies_to"), applies = audience && audienceActive(audience) ? audience : before.applies_to;
   return { name, description, applies_to: applies, body, ...(whenNot ? { when_not_to_use: whenNot } : {}), ...(before.argument_hint ? { argument_hint: before.argument_hint } : {}) };
 }

@@ -11,7 +11,7 @@ export interface AgentProjectConversation {
   session_id: string;
   /** The session's title. */
   title: string;
-  /** What its latest main round was asked to do, bounded. */
+  /** What its latest main round was asked to do, as the person asked it (whole; a list may show it shortened). */
   doing: string;
   /**
    * `running`: a main round runs now; `waiting-conversation`: its next round waits for another conversation (`waits_for`);
@@ -173,17 +173,26 @@ export interface AgentStepBoard {
     id: string;
     state: "not-started" | "ready" | "running" | "waiting" | "succeeded" | "failed" | "cancelled" | "blocked" | "needs-reconciliation";
     /** Who reported; a handover says so. */
-    reports: Array<{ note: string; at_ms: number; by?: AgentStepReportAuthor; handover?: true; /** Inputs the report is about. */ inputs?: import("./agent-inputs.js").AgentInputRef[] }>;
+    reports: Array<{
+      note: string; at_ms: number; by?: AgentStepReportAuthor; handover?: true;
+      /** Inputs the report is about. */
+      inputs?: import("./agent-inputs.js").AgentInputRef[];
+      /**
+       * The person's decision this report records (a reconcile, or letting a blocked step go on), set by the Host from
+       * its own record of the amendment. Note text never sets it: a note is for reading, and anyone holding the step can write one.
+       */
+      decision?: "confirm-done" | "rerun" | "unblock";
+    }>;
     owner?: AgentStepOwner;
     /** The SDK node title; a person's inserted step carries its own. */
     title?: string;
     depends_on?: string[];
     parent_id?: string;
     /** Added by a person during the run, not part of the confirmed plan. */
-    inserted?: boolean;
+    inserted?: { acceptance: string; author: { kind: "person"; actor_id: string } };
     /** The inputs this step was added for, as the runtime's board records them (pointers only; the session owns the inputs). Absent: none. */
     origins?: import("./agent-inputs.js").AgentInputRef[];
-    /** Positive Fibonacci story points (1, 2, 3, 5, 8, 13, 21, 34, ...) or null when unestimated (CHO-29). */
+    /** Positive story points (the plugin picks its own scale) or null when unestimated (CHO-29). */
     story_points?: import("./agent-host-start.js").AgentStoryPoints | null;
     estimate_source?: import("./agent-host-start.js").AgentEstimateSource;
     estimate_reason?: string;
@@ -216,7 +225,7 @@ export type AgentStepAmendment =
   | { kind: "assign"; node: string; to: "me" | "session" }
   /** The person's own result on a step they hold. */
   | { kind: "resolve"; node: string; state: "succeeded" | "failed"; note: string }
-  /** Set or clear Fibonacci story points on a step (CHO-29, CHO-35). */
+  /** Set or clear story points on a step (CHO-29, CHO-35). */
   | { kind: "estimate"; node: string; story_points: import("./agent-host-start.js").AgentStoryPoints | null; reason?: string }
   /** Record partial progress (0..1) and its factual basis on a step (CHO-32). */
   | { kind: "progress"; node: string; progress: number; basis: string }

@@ -1,11 +1,7 @@
 # Package 边界规则
 
-> **决定 70（2026-11-28）口径声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[代码质量与防腐规范](CODE-QUALITY-AND-ANTICORRUPTION.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
-> 核心收口：只守 `C-01..C-12` 硬安全底线与【不干涉原则】，全员插件统一为唯一 UUID、独立分区库、单扩展进程与按需懒加载 `srcdoc` iframe（零运行期签名与插件版本号），权限与跨能力同域默认放行收口至统一轻量权限服务（默认长期有效、卸载重装不清理），Plugin Studio 重塑为特化 Coding Agent。
-> `113-2` 七道护栏、`packages/plugin-sandbox`（Seatbelt）与 `plugin_publishers` 退场、官方集成 4 合 1、`tooling/versions.json` 及 380 条 `studio:replay` 退役均已落地；现役代码中仍在收口的过渡项（剩余 `databases.project` 迁出、旧签名/升级残留、第 8 节待删/待并包）随第 113 批后续子项同步清零。
-
-状态：已确认（F1）  
-包的事实 owner 与成熟度：[`docs/SSOT-MATRIX.md`](../SSOT-MATRIX.md)；层、状态和人工审查记录：[现行包清单](#7-现行包清单)。
+状态：已确认（F1）；现行共 **66 个工作区包**（65 个运行/插件/核心包 + 开发专用 `tooling/design-board`）。  
+包的事实 owner 与成熟度：[`docs/SSOT-MATRIX.md`](../SSOT-MATRIX.md)；层、状态和人工审查记录：[现行包清单](#7-现行包清单)；先问用户的红线见 [`AGENTS.md`](../../AGENTS.md)，安全底线见 [安全不变量](SECURITY-INVARIANTS.md)，五大高频架构抉择与代码治理见 [代码质量与防腐规范](CODE-QUALITY-AND-ANTICORRUPTION.md)。
 
 ## 1. 依赖方向
 
@@ -40,7 +36,7 @@ the published surface (contracts, plugin-sdk) is the lowest layer
   → plugin-sdk depends on contracts only (`public-sdk-private-dependency`); every other layer may use its runtime tools
 ```
 
-内核（`packages/kernel`）有两半：核心（目录、分发、可用性、授权、场景兼容）只读 `contracts/platform/*`；放在内核里的平台产品服务「情境排序」（`contextual.ts`，纯函数，N-03：位置不变）另可读 `contracts/services/contextual`，也只许这一份（原 `pnpm health:check` 的 K2 已随 `113-2` 退役，评审时看，§6）。平台包读 `contracts/services/*` 在内核之外还有三处（`packages/storage` 的记忆账本与搜索索引适配、`packages/im-ui`），不属于内核这条例外，记在 BL-123。
+内核（`packages/kernel`）有两半：核心（目录、分发、可用性、授权、场景兼容）只读 `contracts/platform/*`；放在内核里的平台产品服务「情境排序」（`contextual.ts`，纯函数，N-03：位置不变）另可读 `contracts/services/contextual`，也只许这一份（原 `pnpm health:check` 的 K2 已随 `113-2` 退役，评审时看，§6）。记忆账本、清理与遗忘文件归 `horizontal/memory/src/storage/`，经 `packages/storage` 根入口使用通用存储工具。跨分区证据账本及持有记录类型归 `packages/storage`，回收权限来自 `contracts/platform/plugin-source-pull`。第 110 批将全文与总览索引及 SEL 适配放在 `horizontal/search`，知识卡片表与卡片索引放在 `horizontal/knowledge/src/cards-store.ts`。两者共用 storage 的 `search-store.ts`（开库、重建与分词）及 `fts-statement.ts`（FTS 语句），因此这两份有意留在 storage。
 
 `modules/local-collab/`（身份、设备、接续回执与群聊领域）按 Module 规则检查，不算平台包：它有自己的业务事实（2026-10-08 决定第 4 项）。分类以 `scripts/workspace-packages.mjs` 的 `kind` 为准。
 
@@ -56,7 +52,7 @@ the published surface (contracts, plugin-sdk) is the lowest layer
 - Plugin 导入 App、Horizontal Service 或 Module implementation（`plugin-upward-dependency`）。没有在册例外（第 44B 批 Shelf 成为平台部件，原 `plugins/native/shelf → modules/shelf` 一条随包删除）。Goals 插件曾声明却从未导入 `modules/goals`，该依赖已删。
 - 生产源码导入任何插件的 `./testing` 出口，或插件自己的其他模块导入它的 `testing` 模块（`plugin-testing-entry-import`）。`./testing` 是测试在运行时之外开插件数据的入口（现在没有插件带这个出口：Pages 的 `openPagesStore` 已搬进测试夹具 `tests/fixtures/plugin-home-stores.ts`，PG-023；规则留着，不让它再长出来）；生产代码经 Plugin Runtime 取数据，不经它。同一条线上：插件包（Todo、Form、灵光、Dataset、PPT、Workflows、Jelly、Cognia、Pages、Images）的 `package.json` 不依赖私有的 `@molis-ai/molis-work-storage`，不导出 `openXStore` 一类按路径开 Home 库文件的函数；运行中的插件用 Runtime 给的 `services.database`，测试要开库就用夹具 `tests/fixtures/plugin-home-stores.ts`（`tests/plugin-storage-dependency.test.ts` 钉住）。目前已无内置插件依赖 storage。
 - Plugin SDK 导入或依赖 contracts 以外的任何工作区包（`public-sdk-private-dependency`，源码 import 与 `package.json` 依赖都查）。外部作者只装 contracts 与 SDK 两个包；SDK 依赖了私有包，打包后的示例就装不上（2026-09-30 出过一次）。所以作者和平台共用、会运行的工具放在 SDK 里，而不是私有的 kernel 或 plugin-runtime，平台各层从 SDK 取同一份。现在在 SDK 里的是执行生命周期（kernel、宿主、调度服务与 Shelf 模块从 SDK 取）、Manifest 解析与校验（`parsePluginManifest` 等，Plugin Runtime 与命令行从 SDK 取）动作、Agent、方法的声明检查（`inspectActionDeclarations` 等，kernel 注册时用）和逐行文本比较（`compareTexts` 等，工作台审查界面、Coding 与 Diff 从 SDK 取；结果与行的类型留在合同包）以及动作的两个绑定函数（`bindPluginActionRoute`、`bindOwnerPluginAction`，失败按错误的 kind 答，合同包里的那张状态表随之删除）；W3-03 要从合同包搬出的三样会运行的东西都已在 SDK 里；W3-02-C 又把这两个绑定函数从合同包搬了进来。
-- Plugin 导入私有的界面包 `design-system`、`im-ui`、`ui-host`（`plugin-private-ui-dependency`，源码 import 与 `package.json` 依赖都查）。插件画界面用 SDK 公开的部件（`/ui` 的字符串部件、`/browser` 的 DOM 工具、`/page-globals` 的页面全局类型），外部作者装的也是这一套，内置插件不另走私有的路（2026-10-18「插件同等待遇」）。创作台是[由宿主装配的平台表面](../../apps/workbench/src/host-surfaces.ts)（第 47 批 #2239）。测试工具仍导出 `PRIVATE_UI_EXEMPT_PLUGINS`，其中的创作台路径属于平台包，当前规则只检查插件包。伙伴页面的舞台（Git、Diff）不是公开部件，两个插件各自用公开部件写。
+- Plugin 导入私有的界面包 `design-system`、`ui-host`（`plugin-private-ui-dependency`，源码 import 与 `package.json` 依赖都查；`packages/im-ui` 已随 BLIND-25 删除）。插件画界面用 SDK 公开的部件（`/ui` 的字符串部件、`/browser` 的 DOM 工具、`/page-globals` 的页面全局类型），外部作者装的也是这一套，内置插件不另走私有的路（2026-10-18「插件同等待遇」）。创作台是[由宿主装配的平台表面](../../apps/workbench/src/host-surfaces.ts)（第 47 批 #2239）。测试工具仍导出 `PRIVATE_UI_EXEMPT_PLUGINS`，其中的创作台路径属于平台包，当前规则只检查插件包。伙伴页面的舞台（Git、Diff）不是公开部件，两个插件各自用公开部件写。
 - App 导入另一个 App，列出的启动器边之外都拒绝（`app-dependency-not-allowed`）：产品根的启动器 → desktop / local-host / mcp / server，desktop → local-host，local-host → cli / mcp / workbench。2026-11-09 用户批准 server 组合入口迁至产品 CLI：移除 server 的两个反向边，只在组合根引入 server 公共端口；具体 App import 点逐文件计数，见 `docs/reviews/daily-quality/2026-11-08-medium-supplement.md`。
 - App Shell、CLI、MCP、Workbench 或 Desktop 直接写业务数据库。
 - Horizontal Service 或平台产品服务（记忆、放置、搜索、情境排序）拥有或决定 Goal、Signal、Action、Session 等插件或 Module 的业务事实。
@@ -100,14 +96,14 @@ F2 创建目标地图里的全部 package。每个 package 必须有：
 1. 目录 `horizontal/<名>/`，包名 `@molis-ai/molis-work-service-<名>`；合同放 `packages/contracts/src/services/<名>.ts`（公开 subpath）。
 2. 在 `scripts/workspace-packages.mjs` 加一条 `entry(路径, 包名, "horizontal", 合同子路径, 迁移目标, 一句话, 不负责什么, 旧来源, 状态)`。归属由 `scripts/package-owners.mjs` 的规则算出：`node scripts/package-owners.mjs --write` 刷新 SSOT 的「归属」列与 `.github/CODEOWNERS`。
 3. 包 README 写「开发要求」（写法见 `docs/system/DEVELOPMENT-REQUIREMENTS.md`），并在 `docs/horizontal/` 加手册。
-4. 要给页面、工作流、Agent、MCP、插件用的，都写成动作：动作定义写 `audiences`；Host 的装配点是 `apps/local-host/src/<名>-actions.ts`，返回 `registration: { provider, definitions, handlers }`（样例 `knowledge-actions.ts`）。按决定 70 同域跨能力默认放行（`scope_default`），同一已启用分区/作用域内的插件调用其他已启用能力以插件权限与 `C-01..C-12` 安全底线为准放行，不再要求在 Manifest 中维护 `capabilities.consumes` 二次白名单（见 [`AGENTS.md`](../../AGENTS.md#硬约束) 与第 8 节；过渡期残余旧校验随第 113 批清理）。
+4. 要给页面、工作流、Agent、MCP、插件用的，都写成动作：动作定义写 `audiences`；Host 的装配点是 `apps/local-host/src/<名>-actions.ts`，返回 `registration: { provider, definitions, handlers }`（样例 `knowledge-actions.ts`）。插件直接经 `services.actions.invoke` 调它，按决定 70 同域跨能力默认放行（`scope_default`），能不能调只问统一权限服务与 `C-01..C-12` 安全底线，Manifest 不列二次白名单（见 [安全不变量](SECURITY-INVARIANTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与第 8 节）。
 5. 改了公开合同就在 PR 里写对调用方的影响（公开 API 快照与 `pnpm api:update` 已随 `113-2` 退役）。
 6. 用 `node scripts/gates/package-inventory.mjs --table` 核对本文「现行包清单」的机器列，补入新增包；保留原包的「计划深度」「审查」及证据，不用生成器默认的「待审」覆盖人工结论。
 7. `pnpm boundary:check` 与 `pnpm health:check` 都要过。
 
 ### 不另建包的横向能力：技能目录
 
-> **2026-11-30 [决定 74](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-74)（第 127 批）衔接**：提示词与角色指令正文将在第 127 批升格为独立横向包 `horizontal/prompts`（[提示词与文案资产治理](../../specs/prompt-governance/spec.md)）；**技能目录（`system.skills`）仍留在 Agent 定义登记，不另建包**。随系统自带技能统一归入 `plugins/content` 内容技能包体系（过渡期目录 `packages/system-skills` 按 `D3-06` 并入 `plugins/content`，均不是 workspace 包）。
+> **2026-11-30 [决定 74](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-74)（第 127 批）衔接**：提示词与角色指令正文将在第 127 批升格为独立横向包 `horizontal/prompts`（[提示词与文案资产治理](../../specs/prompt-governance/spec.md)）；**技能目录（`system.skills`）仍留在 Agent 定义登记，不另建包**。随系统自带技能已按 SLIM-09 统一归入 `plugins/content` 内容技能包体系（均不是 workspace 包）。
 
 技能目录（`system.skills`：`skills.catalog.list`、`skills.body.read`、`skills.resource.read`、`skills.settings.set`、`skills.import.preview`、`skills.import.confirm`、`skills.kit.report`，以及 `skills.cases.*`、`skills.trials.run`、`skills.authored.revise`、`skills.sources.read`、`skills.lineage.dismiss`；保存在 `plugin-install`）没有自己的 `horizontal/` 包，是宿主 Agent 定义登记的扩展。这是有意的，不是漏建：
 
@@ -115,7 +111,7 @@ F2 创建目标地图里的全部 package。每个 package 必须有：
 - 归属：技能的声明和正文归提供它的插件（Manifest 的 `methods`，内容包里的正文与资源，运行期无发布者验签，SDK 的 `skill-declarations.ts`、`skill-files.ts` 读写）；目录、开关、用量、已知答案与来源归 `apps/local-host/src/agent-definitions/`（`skill-catalog*.ts`、`skill-settings*.ts`、`skill-cases.ts`，Agent 定义库里的 `skill_settings`、`skill_uses`、`skill_cases`、`skill_lineage` 四张表）；合同在 `packages/contracts/src/services/skills.ts` 与 `services/agent-definitions.ts`（`SkillRef`）；一轮冻结与读正文在 `horizontal/agent-host`。
 - 消费者：助理、Coding、委派（都只认目录给的 `SkillRef`，在一轮开始时由宿主核对）和能力包（`horizontal/kit` 读 `skills.kit.report`）。
 - 能力包（`horizontal/kit`）是包，因为它汇总好几个主人的上报（八个 `*.kit.report` 动作）、自己不存东西，只做汇总；技能目录只有一个主人，所以不是包。
-- 随系统自带的技能包统一归入 `plugins/content/` 内容包体系（现役过渡目录 `packages/system-skills/` 按 `D3-06` 并入 `plugins/content/`），不是 workspace 包、也不进安装记录：`pnpm build` 将其构建输出到 `apps/local-host/dist/system-skills/`（非源码跟踪目录），技能目录直接读取构建产物并与安装包共用同一目录；自己写的技能按范围归属固定内容包 UUID（`SKILL_AUTHORED_PLUGIN_UUIDS`，无运行期签名与版本号、保存即生效），走同一条内容包路径，同样不新增包。
+- 随系统自带的技能包已按 SLIM-09 统一归入 `plugins/content/` 内容包体系（声明 `system.default_state`），不是 workspace 包、也不进安装记录：`pnpm build` 将其构建输出到 `apps/local-host/dist/system-skills/`（非源码跟踪目录），技能目录直接读取构建产物并与安装包共用同一目录；自己写的技能按范围归属固定内容包 UUID（`SKILL_AUTHORED_PLUGIN_UUIDS`，无运行期签名与版本号、保存即生效），走同一条内容包路径，同样不新增包。
 
 ## 5. Adapter 放置
 
@@ -124,7 +120,7 @@ F2 创建目标地图里的全部 package。每个 package 必须有：
 - SQLite、Filesystem、Blob：`packages/storage/src/adapters/`
 - PTY：`horizontal/runtime-host/src/adapters/`
 - Tauri、Keychain、Updater：`apps/desktop/adapters/`
-- GitHub、Gmail、RSS 等：对应 `plugins/official-integrations/<provider>/`
+- GitHub、Gmail、RSS 等官方集成：统一收口于 `plugins/official-integrations/catalog/`（官方集成 4 合 1）。来源拉取与连接账号的网页搜索由 `ExtensionHost` 运行，凭据在宿主账号请求发出时附加。账号检查与预览、文档导入、邮箱引导、CLI、公共 Feed 与仓库读取仍使用宿主加载的 `integrations/host-drivers.cjs`；该包也提供品牌图标、OAuth 回调别名、本机 MCP 声明和测试替代入口。
 
 Adapter 只翻译 Port 与具体技术调用，不拥有业务事实。只有形成独立发布物或多个真实消费者的版本压力时，才升格为 package。
 
@@ -140,7 +136,9 @@ pnpm boundary:check  # 扫描当前实际 workspace package
 pnpm workspace:verify # 门禁 + 所有目标 package 的 build（每个包的 tsc 同时做类型检查，类型错误在这里就失败）
 ```
 
-2026-11-06 CI P0/P1：`scripts/ci-test-selection.mjs` 统一选择检查，普通 Markdown 文档（明确的根文档或 docs/specs 路径，排除 AGENTS、Skill、包 README、机器读取规范与发布资料）在 PR 和整个纯文档合并组上只保留护栏与密钥扫描，省去构建及运行测试。混入代码、未知路径或选择失败保留正常检查。代码构建固定验证 S-19 的密钥扫描和 S-48 的插件双实例约束。PR 和合并组按改动选择其余护栏与 CI 脚本自测；公共执行框架或未映射的输入运行整组，缺失或无效的文件选择也回到整组。夜间、手动和未复用的 main push 完整运行。`Verify` 只接受选择成功且明确允许的 skipped，失败和取消不能冒充跳过；名字及必需检查身份不变。
+> CI 作业表与阻断护栏的唯一权威定义见 [`tooling/gates/README.md`](../../tooling/gates/README.md)（本节仅说明与包边界和 `test-selection` 选片相关的机制，不再维护第二份 CI 作业总表）。
+
+2026-11-06 CI P0/P1：`scripts/ci-test-selection.mjs` 统一选择检查，普通 Markdown 文档（明确的根文档或 docs/specs 路径，排除 AGENTS、Skill、包 README、机器读取规范与发布资料）在 PR 和整个纯文档合并组上只保留护栏与密钥扫描，省去构建及运行测试。混入代码、未知路径或选择失败保留正常检查。代码构建固定验证 S-19 的密钥扫描与 8 道仓库护栏（`scripts/check-health-gates.mjs`），Linux 安全分片强制执行 Chrome 硬预检与 `--fail-on-all-skipped`。PR 和合并组按改动选择其余护栏与 CI 脚本自测；公共执行框架或未映射的输入运行整组，缺失或无效的文件选择也回到整组。夜间、手动和未复用的 main push 完整运行。`Verify` 只接受选择成功且明确允许的 skipped，失败和取消不能冒充跳过；名字及必需检查身份不变。
 
 完整 Linux 安全测试 5 片、macOS 测试 2 片、产品子集 3 片（`113-2` 前是 8 片、2 片、6 片）。局部 PR 与 `merge_group` 按决定 85 均尊重 `test-selection` 精准选片与跳过（`some` 跑命中片，`whole` 或选择器故障/取消仍 fail-closed 回落完整分片，仅选择器成功且明确 `none` 时跳过），目标每片测试不超过 6 分钟（长单文件不可拆）。macOS 安全测试两片在 PR（`#2702`）和合并队列里均跳过，夜间运行与手动运行照跑；`Verify` 在 PR 与合并组里只把它们的「跳过」当作通过，失败或取消仍拦（用户 2026-12-06）。合并组比较 `merge_group.base_sha`，不只看最后一个父提交。shell/Python 按自身输入触发，不因普通 shell/Python 文件变动占用 macOS；`native-checks` 在仅改 `.github/workflows/ci.yml` 的非原生 Linux 作业时也返回 `none` 避免饿死 `macos-latest`，凡触及顶层配置、`native-checks:` 作业块、Rust/Swift/原生辅助程序或基线不可读仍 fail-closed 触发 `whole`。同一作业的各片使用相同的平台耗时表，按总 worker 与浏览器容量分配。Full 配置和刷新命令见 [并行开发](PARALLEL-DEVELOPMENT.md) 第 7 节。下列作业细节在对应检查被选择时适用。
 
@@ -168,7 +166,7 @@ Linux 先构建一次，各作业共用同一次构建的产物。`113-2`（决�
 - **时间预算**：每片其余文件 15 分钟（`--budget-minutes 15`），每个文件 180 秒；到点不再开始新文件，也不再重试失败的文件（重试是新的一次开始），没轮到的记 `not-run`，算失败（清单比预算长了：缩短清单，或在评审里调预算）；作业总上限 35 分钟，装得下最坏的情形：安装与构建约 2 分钟，冒烟预算 8 分钟加最后一个冒烟的一次尝试 4 分钟，其余文件预算 15 分钟加最长的一次尝试（隔离的冒烟排在最后，也是 4 分钟），共 33 分钟（`tests/ci-product-subset.test.ts` 里有一条断言按参数算这个数）。PR 与 `merge_group` 均按 `test-selection` 执行：仅选择器成功且 mode 为 `some` 时定向运行选中分片、明确 `none` 时跳过，`whole` 或选择器故障/取消时一律 fail-closed 跑完整 3 片。摘要里列出各阶段用了多少、最慢的文件。
 - **结论**：被计入的文件里有失败、超时、整个文件都跳过、或没轮到的，退出 1；`flaky`（重跑通过）不算失败，在摘要里单列并附一条可贴的隔离条目，重跑时整个文件都跳过的不算重跑通过，文件仍记为失败；退出 2 是起不来（参数、平台不是 `--expect-platform`、清单或隔离文件违反规则、隔离项的 `since` 比当天晚一天以上）；被信号取消时退出 128 加信号号，先停掉正在跑的测试、写一份部分报告并附到作业摘要（和探针一样；`report.json`、`summary.md` 分别作为名为 `product-subset-1`、`product-subset-2` 的产物保留 30 天）。
 - **隔离名单** `tests/quarantine.json`（`{ "entries": [...] }`）：不稳定的文件记一条，写 `file`、`owner`（`.github/CODEOWNERS` 里的账号）、`since`、`expires`、`reason`。被隔离的文件仍在清单里，仍然会被跑（排在计入的文件之后，用剩下的预算，不重试），结果显示在摘要里，但不计入结论；不跳过、不放宽任何断言，CI Full 和探针也照跑，本机按文件定向复验。`expires` 当天仍有效，过了那天文件自动重新计入，摘要里单列「Quarantine ended」；到期日不能超过 `since` 之后 30 天，而 `since` 不能比运行当天晚（晚一天以内按时区放过，更晚的运行器退出 2、什么也不跑），所以不能靠把日期写到将来来拉长。续期只有一种办法：把 `since` 改成较新的日期，那是对一个看得见的文件的改动，要过评审；规则分不出它和新开一条隔离的区别。要么修好，要么在评审里把它从清单拿掉。最多 10 条，且仍计入的冒烟不少于 3 个。
-- **独占一台机器的文件**：自己会起子进程、和别的文件同时跑会抢 CPU 的测试，在文件头写一行 `// @runs-alone: <原因>`（`scripts/ci-product-subset/plan.mjs` 的 `RUNS_ALONE`）。分片规划把它的时长整段算进所在片，运行器在冒烟之后、其余文件之前一次只跑一个这样的文件；不按文件名开名单（`113-2`，`tests/home-upgrade.test.ts` 两次在 4 个文件同跑时超时后加）。
+- **独占一台机器的文件**：自己会起子进程、和别的文件同时跑会抢 CPU 的测试，在文件头写一行 `// @runs-alone: <原因>`（`scripts/ci-product-subset/plan.mjs` 的 `RUNS_ALONE`）。分片规划把它的时长整段算进所在片，运行器在冒烟之后、其余文件之前一次只跑一个这样的文件；不按文件名开名单（`113-2`，一个耗时的测试文件两次在 4 个文件同跑时超时后加）。
 - **规则的检查**：清单和隔离文件的规则（行格式、文件存在、不重复、不含 live 与 macOS 专有的文件、冒烟 3 到 5 个、i18n 测试在内、隔离项的字段、账号、日期、30 天、条数）在 `scripts/ci-product-subset/plan.mjs`，由运行器自己检查：清单或隔离文件有错，运行器退出 2、作业失败（`113-2` 起不再另在 `pnpm health:check` 里查）。产品子集作业在 `Verify` 里，所以：清单里的用例重命名、删除，或被加上 macOS 专有、live 的用法，要在同一个 PR 里改清单（W2-16 实现时加的，决定 #14 说的是作业不挡合并；记在 spec §1 同一行）。要日期才能判断的两条（隔离到期、`since` 不在将来）由运行器按当天日期判断。「清单里没有阻塞作业已经跑的用例」这一条由 `tests/ci-product-subset-plan.test.ts` 查：读 `ci.yml` 里阻塞作业（`verify` 的 `needs`）各步点名的测试文件，和这些步骤经 `pnpm <脚本>` 走到的根 `package.json` 脚本点名的（一层层往下跟，`pnpm --filter` 的包脚本不算）；某个脚本文件自己再启动的测试看不到，那种情形要在清单头部的取舍里手工核对。变异用例是 `tests/ci-product-subset-plan.test.ts`（这些规则）和 `tests/ci-product-subset.test.ts`（运行器的每种结果、两份预算、隔离到期、阶段顺序、取消、拒绝启动、`ci.yml` 里这个作业的形状），都在 `checks` 作业的护栏与 CI 脚本自测一步里跑。
 - **PR 与 `merge_group` 统一按改动挑选，必要时 fail-closed 整套**（决定 85 扩展自 T-130）：
   - 怎么挑：PR 与合并队列（`merge_group`，比对 `merge_group.base_sha`）先跑不装依赖的 `test-selection`（`scripts/ci-test-selection.mjs`）。它用 `scripts/affected-tests.mjs --base <base> --json --wide` 选出改动碰到的用例，取其中在本清单里的文件，交给运行器的 `--only`。隔离的文件被选中了照样跑、照样不计。
@@ -196,9 +194,9 @@ Linux 先构建一次，各作业共用同一次构建的产物。`113-2`（决�
 - 对外只走动作，不再新增 typed 能力定义或注册口（N-12）。
 - `APP_IMPORT_ALLOWLIST`、`PLUGIN_MODULE_IMPORT_ALLOWLIST` 只删不加；名单里用不到的边仍由 `pnpm boundary:check` 的 `layer-exception-unused` 拒绝。
 - 新的内置插件只经 Plugin Runtime 装配，包名不出现在它自己的包和生成的登记表之外（`tests/plugin-registry-generation.test.ts` 仍会核对）。
-- 内核核心不导入、不转出情境排序（情境排序走子入口 `@molis-ai/molis-work-kernel/contextual`）；情境排序只读 `contracts/platform/actions`、`contracts/services/contextual` 与 `node:crypto`，不做 I/O、不持有模块级可变状态，不点名插件或能力 id。
+- 内核核心不导入、不转出情境排序（情境排序走子入口 `@molis-ai/molis-work-kernel/contextual`）；情境排序只读 `contracts/platform/actions`、`contracts/services/contextual` 与 `node:crypto`，不做 I/O、不持有模块级可变状态，不点名插件或能力 id。其中导入方向按[决定 89](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-89)又回到 `pnpm boundary:check`（`scripts/check-package-boundaries.mjs` 的 `checkKernelContextualBoundary`，测试 `tests/kernel-contextual-boundary.test.mjs`）。
 
-旧根 `src/` 与 0.1.x 的根 SDK 都已退出产品实现，根包 `@molis-ai/molis-work` 只发布命令行入口，不导出代码。`pnpm boundary:check` 拒绝任何根目录 `src/`（不再有兼容白名单）；原 `pnpm health:check` 的巨大单元门禁（`scripts/gates/giant-units.mjs`）已随 `113-2` 退役，文件（800 行）、类（300 行 / 25 方法）与函数（150 行）的长度上限改为评审建议（见 [包的开发要求](DEVELOPMENT-REQUIREMENTS.md#写法) 与 [代码质量与防腐规范](CODE-QUALITY-AND-ANTICORRUPTION.md)）。
+旧根 `src/` 与 0.1.x 的根 SDK 都已退出产品实现，根包 `@molis-ai/molis-work` 只发布命令行入口，不导出代码。`pnpm boundary:check` 拒绝任何根目录 `src/`（不再有兼容白名单）；原 `pnpm health:check` 的巨大单元门禁（`scripts/gates/giant-units.mjs`）已随 `113-2` 退役，文件（800 行）、类（300 行 / 25 方法）与函数（150 行）的长度上限改为评审建议（见 [代码质量与防腐规范 §1](CODE-QUALITY-AND-ANTICORRUPTION.md#1-单一职责与反过度抽象)）。
 
 Goals 的十四个 typed 桥已删除；`tests/goal-management-identity.test.ts` 验旧 literal 经公开 Host/SDK 一律被拒绝；`tests/typed-registry-inventory.test.ts` 核实际 Host 剩余宿主内注册和 Goals 动作目录。CLI 与管理 MCP 只经宿主造的审阅端口调平台的两个审阅操作（`bindStandaloneReviewActions`／`residentManagementActions`；插件声明的管理动作已于第 44B 批删除；MCP 只接审阅端口或 null）。越权、绕路与身份丢失由 `tests/cli-goals-actions.test.ts`、`tests/mcp-management-actions.test.ts`、`tests/resident-management-actions.test.ts` 的拒绝用例证明（原 `checkGoalTransportCallers` 等形状扫描按用户 12-01 决定 ① 删除）。Host 只对未登记到当前 Home 的项目保留原 `client(reference).withScope(() => undefined)` 空 scope；已登记项目从目录取得原路径与项目身份，避免转发进程先打开项目，Apps MCP 不持有客户端，标准 MCP 按 Action 目录发现，不要求恢复已退出的旧 MCP snapshot 分支。它们仍不得越过 Host 直接读写领域 owner。不再新增 typed 能力（原 `typedCapabilities` 计数已退役，评审时看）。
 
@@ -218,14 +216,14 @@ Repository 仅内部可见是目标约束；当前 Goals/Artifacts 等 public en
 ### 列的口径
 
 - 层：登记里的 `kind`，中文名由 `scripts/gates/package-inventory.mjs` 的 `LAYERS` 给出。包的职责、owner 和成熟度仍归 SSOT；不在这里另写一份可修改的包登记。
-- 源文件、行数：`<包>/src/` 下的 `.ts`、`.mts`，不含 `.d.ts`、测试、`dist`、`fixtures`；行数按换行切开的段数计算。最大文件路径相对 `src/`。与 `scripts/gates/giant-units.mjs` 共用同一源码计数口径（巨大单元门禁已随 `113-2` 退役，长度改为评审建议，见 [包的开发要求](DEVELOPMENT-REQUIREMENTS.md#写法)）。
+- 源文件、行数：`<包>/src/` 下的 `.ts`、`.mts`，不含 `.d.ts`、测试、`dist`、`fixtures`；行数按换行切开的段数计算。最大文件路径相对 `src/`。与 `scripts/gates/giant-units.mjs` 共用同一源码计数口径（巨大单元门禁已随 `113-2` 退役，长度改为评审建议，见 [代码质量与防腐规范 §1](CODE-QUALITY-AND-ANTICORRUPTION.md#1-单一职责与反过度抽象)）。
 - 公开入口：`package.json` 的 `exports` 条数。依赖内部包：`dependencies` 里的 workspace 包个数。被依赖：反方向的个数。
 - 状态：从 `apps/desktop` 出发沿包内 `.ts`/`.mts` 的 import 判断可达性，包含启动器和类型导入，不含测试、声明文件、夹具或模板字符串里的生成代码。非内置插件可达时为「在用」；内置插件可达时再按下表区分。
 
 | 状态 | 代码里的判定 |
 | --- | --- |
 | 在用 | 从产品入口 `apps/desktop` 可达，且不是内置插件 |
-| Runtime | 可达的内置插件，其登记声明 `project_runtime`（脚本同时兼容读取 `runtime`，但目录插件按 `AGENTS.md` 只写 `project_runtime`、不得写 `runtime: { scope: "home" }`），或项目监督器 `apps/local-host/src/project-plugins.ts` 包含其包名 |
+| Runtime | 可达的内置插件，其登记声明工厂（`create`、`package_name`、`factory_export`；目录插件不得写 `runtime: { scope: "home" }`），或项目监督器 `apps/local-host/src/project-plugins.ts` 包含其包名 |
 | 构建期 | 可达的内置插件，没有上述 Runtime 声明且项目监督器没有其包名；旧路径冻结名单在 `tests/builtin-plugin-assembly-gate.test.ts`，只许减少 |
 | 非产品 | 从产品入口不可达；有自己的启动器或仅被测试导入不等于从产品入口可达 |
 
@@ -235,89 +233,85 @@ Repository 仅内部可见是目标约束；当前 Goals/Artifacts 等 public en
 
 | 包 | 层 | 源文件 | 行数 | 最大文件 | 公开入口 | 依赖内部包 | 被依赖 | 状态 | 计划深度 | 审查 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `apps/cli` | 应用 | 4 | 210 | `protocol.ts` 114 | 1 | 1 | 1 | 在用 | 浅 | 已审 |
-| `apps/desktop` | 应用 | 6 | 286 | `shell.ts` 217 | 1 | 5 | 0 | 在用 | 中 | 已审 |
-| `apps/local-host` | 应用 | 964 | 123,210 | `plugin-vcs-service.ts` 1,154 | 1 | 66 | 1 | 在用 | 深 | 待审 |
-| `apps/mcp` | 应用 | 14 | 981 | `runtime-context-tools.ts` 194 | 1 | 2 | 1 | 在用 | 中 | 已审 |
-| `apps/server` | 应用 | 3 | 106 | `main.ts` 88 | 1 | 3 | 0 | 在用 | 浅 | 已审 |
-| `apps/workbench` | 应用 | 552 | 77,244 | `browser/work-bar.ts` 901 | 2 | 28 | 1 | 在用 | 深 | 已审 |
+| `apps/cli` | 应用 | 4 | 209 | `protocol.ts` 115 | 1 | 1 | 1 | 在用 | 浅 | 已审 |
+| `apps/desktop` | 应用 | 6 | 255 | `shell.ts` 187 | 1 | 5 | 0 | 在用 | 中 | 已审 |
+| `apps/local-host` | 应用 | 870 | 122,398 | `connectors/oauth.ts` 2,134 | 1 | 60 | 1 | 在用 | 深 | 待审 |
+| `apps/mcp` | 应用 | 14 | 969 | `runtime-context-tools.ts` 188 | 1 | 2 | 1 | 在用 | 中 | 已审 |
+| `apps/server` | 应用 | 3 | 104 | `main.ts` 88 | 1 | 2 | 0 | 在用 | 浅 | 已审 |
+| `apps/workbench` | 应用 | 547 | 78,615 | `browser/plugin-frame/parent.ts` 963 | 4 | 28 | 1 | 在用 | 深 | 已审 |
 | `horizontal/account` | 横向 | 18 | 1,642 | `session-manager.ts` 310 | 1 | 2 | 1 | 在用 | 中 | 待审 |
-| `horizontal/agent-host` | 横向 | 150 | 23,459 | `adapters/prologue-run.ts` 943 | 2 | 3 | 1 | 在用 | 深 | 已审 |
+| `horizontal/agent-host` | 横向 | 149 | 24,155 | `reviews.ts` 1,116 | 2 | 3 | 1 | 在用 | 深 | 已审 |
 | `horizontal/appearance` | 横向 | 7 | 593 | `selection.ts` 123 | 1 | 4 | 1 | 在用 | 浅 | 待审 |
-| `horizontal/automation-recommender` | 横向 | 6 | 691 | `scan.ts` 235 | 1 | 3 | 1 | 在用 | 浅 | 待审 |
-| `horizontal/blueprints` | 横向 | 6 | 910 | `adopt.ts` 356 | 1 | 3 | 1 | 在用 | 浅 | 待审 |
-| `horizontal/connector-host` | 横向 | 6 | 827 | `connection-store.ts` 545 | 1 | 2 | 1 | 在用 | 浅 | 已审 |
-| `horizontal/evaluation` | 横向 | 11 | 2,840 | `rules.ts` 723 | 1 | 3 | 1 | 在用 | 中 | 待审 |
-| `horizontal/evidence` | 横向 | 1 | 151 | `index.ts` 151 | 1 | 2 | 1 | 在用 | 浅 | 待审 |
-| `horizontal/home` | 横向 | 5 | 1,681 | `store.ts` 749 | 1 | 3 | 1 | 在用 | 浅 | 待审 |
-| `horizontal/kit` | 横向 | 1 | 277 | `index.ts` 277 | 1 | 1 | 1 | 在用 | 浅 | 待审 |
-| `horizontal/knowledge` | 横向 | 11 | 1,563 | `index.ts` 506 | 1 | 2 | 1 | 在用 | 浅 | 待审 |
-| `horizontal/mainline` | 横向 | 4 | 1,242 | `index.ts` 501 | 1 | 3 | 1 | 在用 | 浅 | 待审 |
-| `horizontal/memory` | 横向 | 36 | 5,572 | `service.ts` 1,368 | 1 | 2 | 1 | 在用 | 中 | 已审 |
-| `horizontal/observation` | 横向 | 23 | 3,464 | `read-actions.ts` 544 | 1 | 3 | 1 | 在用 | 中 | 待审 |
-| `horizontal/permissions` | 横向 | 10 | 1,316 | `permission-service.ts` 359 | 1 | 3 | 1 | 在用 | 中 | 待审 |
-| `horizontal/person-settings` | 横向 | 1 | 210 | `index.ts` 210 | 1 | 3 | 1 | 在用 | 浅 | 待审 |
-| `horizontal/placement` | 横向 | 6 | 1,309 | `index.ts` 1,011 | 1 | 2 | 1 | 在用 | 中 | 已审 |
-| `horizontal/plugin-studio` | 横向 | 13 | 1,308 | `build.ts` 376 | 2 | 3 | 2 | 在用 | 中 | 已审 |
-| `horizontal/runtime-host` | 横向 | 4 | 634 | `adapters/terminal-pty-env.ts` 322 | 1 | 1 | 2 | 在用 | 浅 | 已审 |
-| `horizontal/scheduler` | 横向 | 3 | 997 | `index.ts` 578 | 1 | 3 | 1 | 在用 | 中 | 已审 |
-| `horizontal/search` | 横向 | 3 | 1,055 | `index.ts` 775 | 1 | 2 | 1 | 在用 | 中 | 已审 |
-| `horizontal/sessions` | 横向 | 25 | 7,073 | `adapters/shared.ts` 835 | 1 | 3 | 1 | 在用 | 中 | 待审 |
-| `horizontal/surfaces` | 横向 | 14 | 1,369 | `objects.ts` 293 | 1 | 2 | 1 | 在用 | 中 | 待审 |
+| `horizontal/blueprints` | 横向 | 6 | 873 | `adopt.ts` 321 | 1 | 3 | 1 | 在用 | 浅 | 待审 |
+| `horizontal/evaluation` | 横向 | 11 | 2,828 | `rules.ts` 723 | 1 | 3 | 1 | 在用 | 中 | 待审 |
+| `horizontal/kit` | 横向 | 1 | 355 | `index.ts` 355 | 1 | 1 | 1 | 在用 | 浅 | 待审 |
+| `horizontal/knowledge` | 横向 | 11 | 1,613 | `index.ts` 533 | 1 | 2 | 1 | 在用 | 浅 | 待审 |
+| `horizontal/mainline` | 横向 | 4 | 1,247 | `index.ts` 501 | 1 | 3 | 1 | 在用 | 浅 | 待审 |
+| `horizontal/memory` | 横向 | 39 | 6,259 | `service.ts` 1,394 | 1 | 3 | 1 | 在用 | 中 | 已审 |
+| `horizontal/observation` | 横向 | 23 | 3,479 | `read-actions.ts` 545 | 1 | 3 | 1 | 在用 | 中 | 待审 |
+| `horizontal/permissions` | 横向 | 11 | 1,617 | `permission-service.ts` 552 | 1 | 3 | 1 | 在用 | 中 | 待审 |
+| `horizontal/placement` | 横向 | 6 | 1,321 | `index.ts` 1,023 | 1 | 2 | 1 | 在用 | 中 | 已审 |
+| `horizontal/plugin-studio` | 横向 | 18 | 1,902 | `build.ts` 385 | 2 | 3 | 2 | 在用 | 中 | 已审 |
+| `horizontal/runtime-host` | 横向 | 4 | 668 | `adapters/terminal-pty-env.ts` 322 | 1 | 1 | 2 | 在用 | 浅 | 已审 |
+| `horizontal/scheduler` | 横向 | 2 | 392 | `due-registry.ts` 362 | 1 | 3 | 1 | 在用 | 中 | 已审 |
+| `horizontal/search` | 横向 | 3 | 1,137 | `index.ts` 830 | 1 | 2 | 1 | 在用 | 中 | 已审 |
+| `horizontal/sessions` | 横向 | 25 | 7,086 | `adapters/shared.ts` 880 | 1 | 3 | 1 | 在用 | 中 | 待审 |
+| `horizontal/surfaces` | 横向 | 16 | 1,707 | `objects.ts` 287 | 1 | 2 | 1 | 在用 | 中 | 待审 |
 | `modules/acceptance` | 模块 | 6 | 778 | `service.ts` 261 | 1 | 3 | 1 | 在用 | 浅 | 待审 |
-| `modules/artifacts` | 模块 | 30 | 2,818 | `service.ts` 339 | 1 | 2 | 2 | 在用 | 中 | 待审 |
-| `modules/attention-resumption` | 模块 | 2 | 539 | `index.ts` 412 | 1 | 2 | 1 | 在用 | 浅 | 待审 |
-| `modules/characters` | 模块 | 17 | 1,369 | `roles.ts` 372 | 1 | 3 | 1 | 在用 | 浅 | 已审 |
-| `modules/context-ledger` | 模块 | 7 | 461 | `repository.ts` 115 | 1 | 1 | 1 | 在用 | 浅 | 已审 |
-| `modules/judgment-rules` | 模块 | 18 | 2,157 | `store.ts` 337 | 1 | 3 | 1 | 在用 | 中 | 已审 |
-| `modules/local-collab` | 模块 | 19 | 1,496 | `continuity/service.ts` 239 | 1 | 3 | 2 | 在用 | 中 | 已审 |
-| `modules/private-work-context` | 模块 | 11 | 1,228 | `context-bindings.ts` 305 | 1 | 2 | 1 | 在用 | 中 | 已审 |
-| `modules/projects` | 模块 | 23 | 2,848 | `workspace.ts` 414 | 1 | 3 | 1 | 在用 | 中 | 已审 |
-| `modules/shelf` | 模块 | 95 | 9,263 | `surface/styles.ts` 592 | 3 | 2 | 2 | 在用 | 中 | 已审 |
-| `modules/sync-replication` | 模块 | 26 | 1,875 | `index.ts` 675 | 2 | 3 | 1 | 在用 | 深 | 待审 |
-| `packages/contracts` | 基础 | 230 | 34,909 | `services/assistant.ts` 838 | 100 | 0 | 70 | 在用 | 深 | 待审 |
-| `packages/design-system` | 基础 | 162 | 22,093 | `primitives/catalog.ts` 689 | 7 | 2 | 4 | 在用 | 深 | 已审 |
-| `packages/im-ui` | 基础 | 30 | 2,427 | `views.ts` 207 | 1 | 3 | 3 | 在用 | 中 | 已审 |
-| `packages/kernel` | 基础 | 20 | 3,457 | `action-service.ts` 928 | 2 | 2 | 1 | 在用 | 深 | 已审 |
-| `packages/plugin-runtime` | 基础 | 72 | 11,205 | `index.ts` 837 | 1 | 2 | 2 | 在用 | 深 | 待审 |
-| `packages/plugin-sdk` | 基础 | 170 | 20,544 | `manifest.ts` 500 | 19 | 1 | 61 | 在用 | 中 | 待审 |
-| `packages/storage` | 基础 | 68 | 9,629 | `sqlite-baseline.ts` 744 | 1 | 2 | 24 | 在用 | 中 | 已审 |
-| `packages/test-kit` | 基础 | 16 | 2,106 | `boundaries.ts` 754 | 4 | 2 | 0 | 非产品 | 中 | 已审 |
-| `packages/ui-host` | 基础 | 15 | 1,099 | `request-client.ts` 319 | 3 | 2 | 2 | 在用 | 浅 | 已审 |
-| `plugins/native/coding` | 内置插件 | 244 | 27,937 | `styles.ts` 731 | 3 | 2 | 2 | Runtime | 深 | 已审 |
-| `plugins/native/cognia` | 内置插件 | 40 | 2,070 | `store.ts` 181 | 2 | 2 | 2 | Runtime | 中 | 已审 |
-| `plugins/native/dataset` | 内置插件 | 36 | 3,077 | `store.ts` 572 | 3 | 2 | 2 | Runtime | 中 | 待审 |
-| `plugins/native/diff` | 内置插件 | 15 | 817 | `comparison.ts` 207 | 2 | 2 | 2 | Runtime | 浅 | 已审 |
-| `plugins/native/feed` | 内置插件 | 120 | 13,379 | `store/listener.ts` 775 | 4 | 2 | 2 | Runtime | 深 | 待审 |
-| `plugins/native/form` | 内置插件 | 38 | 3,332 | `store.ts` 480 | 3 | 2 | 2 | Runtime | 中 | 已审 |
-| `plugins/native/git` | 内置插件 | 45 | 4,940 | `operations.ts` 445 | 2 | 2 | 2 | Runtime | 中 | 已审 |
-| `plugins/native/goals` | 内置插件 | 270 | 31,333 | `browser/frame-container.ts` 706 | 6 | 2 | 2 | Runtime | 深 | 待审 |
-| `plugins/native/images` | 内置插件 | 43 | 3,126 | `service.ts` 359 | 3 | 2 | 2 | Runtime | 中 | 待审 |
-| `plugins/native/inbox` | 内置插件 | 27 | 2,032 | `ui.ts` 227 | 2 | 2 | 2 | Runtime | 中 | 待审 |
-| `plugins/native/issues` | 内置插件 | 33 | 2,113 | `browser/capture.ts` 187 | 2 | 2 | 2 | Runtime | 浅 | 已审 |
-| `plugins/native/jelly` | 内置插件 | 31 | 3,444 | `browser/client.ts` 754 | 3 | 2 | 2 | Runtime | 中 | 待审 |
-| `plugins/native/lingguang` | 内置插件 | 30 | 2,472 | `store.ts` 431 | 3 | 2 | 2 | Runtime | 中 | 已审 |
-| `plugins/native/pages` | 内置插件 | 125 | 18,632 | `styles.ts` 823 | 5 | 2 | 2 | Runtime | 深 | 待审 |
-| `plugins/native/ppt` | 内置插件 | 38 | 2,975 | `store.ts` 305 | 3 | 2 | 2 | Runtime | 中 | 待审 |
-| `plugins/native/risk` | 内置插件 | 28 | 2,283 | `browser/client.ts` 429 | 2 | 2 | 2 | Runtime | 中 | 待审 |
-| `plugins/native/schedule` | 内置插件 | 55 | 4,746 | `tasks.ts` 354 | 2 | 2 | 2 | Runtime | 中 | 待审 |
-| `plugins/native/todo` | 内置插件 | 58 | 6,678 | `organize.ts` 425 | 3 | 2 | 2 | Runtime | 中 | 待审 |
-| `plugins/native/work-brief` | 内置插件 | 28 | 2,493 | `briefs.ts` 285 | 2 | 2 | 2 | Runtime | 中 | 已审 |
-| `plugins/native/workflows` | 内置插件 | 50 | 5,249 | `model.ts` 495 | 2 | 2 | 2 | Runtime | 中 | 待审 |
-| `plugins/official-integrations/catalog` | 官方接入 | 56 | 7,677 | `catalog.ts` 1,012 | 4 | 2 | 1 | 在用 | 中 | 已审 |
-| `tooling/plugin-cli` | 工具 | 10 | 874 | `cli.ts` 216 | 1 | 3 | 0 | 在用 | 浅 | 已审 |
+| `modules/artifacts` | 模块 | 30 | 2,836 | `service.ts` 343 | 1 | 2 | 2 | 在用 | 中 | 待审 |
+| `modules/attention-resumption` | 模块 | 2 | 226 | `index.ts` 151 | 1 | 2 | 1 | 在用 | 浅 | 待审 |
+| `modules/characters` | 模块 | 17 | 1,361 | `roles.ts` 372 | 1 | 3 | 1 | 在用 | 浅 | 已审 |
+| `modules/context-ledger` | 模块 | 7 | 468 | `repository.ts` 122 | 1 | 1 | 1 | 在用 | 浅 | 已审 |
+| `modules/judgment-rules` | 模块 | 18 | 2,198 | `store.ts` 337 | 1 | 3 | 1 | 在用 | 中 | 已审 |
+| `modules/local-collab` | 模块 | 19 | 1,358 | `identity.ts` 180 | 1 | 3 | 2 | 在用 | 中 | 已审 |
+| `modules/private-work-context` | 模块 | 11 | 1,299 | `context-bindings.ts` 367 | 1 | 2 | 1 | 在用 | 中 | 已审 |
+| `modules/projects` | 模块 | 24 | 3,004 | `workspace.ts` 436 | 1 | 3 | 2 | 在用 | 中 | 已审 |
+| `modules/shelf` | 模块 | 94 | 9,255 | `surface/styles.ts` 592 | 4 | 2 | 3 | 在用 | 中 | 已审 |
+| `modules/sync-replication` | 模块 | 26 | 1,858 | `index.ts` 679 | 2 | 3 | 1 | 在用 | 深 | 待审 |
+| `packages/contracts` | 基础 | 229 | 34,205 | `platform/ui.ts` 849 | 100 | 0 | 66 | 在用 | 深 | 待审 |
+| `packages/design-system` | 基础 | 124 | 16,361 | `styles/craft-finish.ts` 1,947 | 8 | 2 | 4 | 在用 | 深 | 已审 |
+| `packages/kernel` | 基础 | 21 | 4,073 | `action-service.ts` 1,256 | 2 | 2 | 1 | 在用 | 深 | 已审 |
+| `packages/plugin-runtime` | 基础 | 66 | 9,849 | `supervisor.ts` 679 | 1 | 2 | 2 | 在用 | 深 | 待审 |
+| `packages/plugin-sdk` | 基础 | 173 | 20,879 | `browser.ts` 447 | 19 | 1 | 57 | 在用 | 中 | 待审 |
+| `packages/storage` | 基础 | 40 | 4,941 | `adapters/file-secret-store.ts` 672 | 1 | 2 | 23 | 在用 | 中 | 已审 |
+| `packages/test-kit` | 基础 | 16 | 2,098 | `boundaries.ts` 753 | 4 | 2 | 0 | 非产品 | 中 | 已审 |
+| `packages/ui-host` | 基础 | 15 | 1,122 | `request-client.ts` 319 | 3 | 2 | 2 | 在用 | 浅 | 已审 |
+| `plugins/native/coding` | 内置插件 | 243 | 27,932 | `ui.ts` 734 | 4 | 2 | 3 | Runtime | 深 | 已审 |
+| `plugins/native/cognia` | 内置插件 | 40 | 2,088 | `store.ts` 185 | 2 | 2 | 2 | Runtime | 中 | 已审 |
+| `plugins/native/dataset` | 内置插件 | 36 | 3,075 | `store.ts` 572 | 3 | 2 | 2 | Runtime | 中 | 待审 |
+| `plugins/native/diff` | 内置插件 | 15 | 829 | `comparison.ts` 207 | 3 | 2 | 3 | Runtime | 浅 | 已审 |
+| `plugins/native/feed` | 内置插件 | 122 | 13,740 | `store/listener.ts` 788 | 4 | 2 | 2 | Runtime | 深 | 待审 |
+| `plugins/native/form` | 内置插件 | 41 | 3,685 | `store.ts` 541 | 3 | 2 | 2 | Runtime | 中 | 已审 |
+| `plugins/native/git` | 内置插件 | 46 | 4,967 | `operations.ts` 450 | 2 | 2 | 2 | Runtime | 中 | 已审 |
+| `plugins/native/goals` | 内置插件 | 268 | 31,087 | `browser/factory.ts` 811 | 6 | 2 | 2 | Runtime | 深 | 待审 |
+| `plugins/native/images` | 内置插件 | 43 | 3,133 | `service.ts` 362 | 3 | 2 | 2 | Runtime | 中 | 待审 |
+| `plugins/native/inbox` | 内置插件 | 29 | 2,533 | `plugin.ts` 292 | 2 | 2 | 2 | Runtime | 中 | 待审 |
+| `plugins/native/issues` | 内置插件 | 33 | 2,129 | `browser/capture.ts` 188 | 2 | 2 | 2 | Runtime | 浅 | 已审 |
+| `plugins/native/jelly` | 内置插件 | 31 | 3,432 | `browser/client.ts` 754 | 3 | 2 | 2 | Runtime | 中 | 待审 |
+| `plugins/native/lingguang` | 内置插件 | 30 | 2,476 | `store.ts` 432 | 3 | 2 | 2 | Runtime | 中 | 已审 |
+| `plugins/native/pages` | 内置插件 | 128 | 18,950 | `styles.ts` 823 | 4 | 2 | 2 | Runtime | 深 | 待审 |
+| `plugins/native/ppt` | 内置插件 | 41 | 3,278 | `store.ts` 327 | 3 | 2 | 2 | Runtime | 中 | 待审 |
+| `plugins/native/risk` | 内置插件 | 28 | 2,293 | `browser/client.ts` 441 | 2 | 2 | 2 | Runtime | 中 | 待审 |
+| `plugins/native/schedule` | 内置插件 | 52 | 4,648 | `tasks.ts` 352 | 2 | 2 | 2 | Runtime | 中 | 待审 |
+| `plugins/native/todo` | 内置插件 | 58 | 6,749 | `organize.ts` 432 | 3 | 2 | 2 | Runtime | 中 | 待审 |
+| `plugins/native/work-brief` | 内置插件 | 28 | 2,526 | `briefs.ts` 300 | 2 | 2 | 2 | Runtime | 中 | 已审 |
+| `plugins/native/workflows` | 内置插件 | 50 | 5,423 | `model.ts` 438 | 2 | 2 | 2 | Runtime | 中 | 待审 |
+| `plugins/official-integrations/catalog` | 官方接入 | 59 | 7,983 | `catalog.ts` 1,012 | 4 | 2 | 1 | 非产品 | 中 | 已审 |
+| `tooling/design-board` | 工具 | 46 | 5,803 | `catalog.ts` 678 | 1 | 6 | 0 | 在用 | 中 | 已审 |
+| `tooling/plugin-cli` | 工具 | 9 | 745 | `cli.ts` 167 | 1 | 3 | 0 | 在用 | 浅 | 已审 |
 
 ## 8. 第 113 批的终态与五条主链
 
 第 113 批做完时包的去向、各包唯一职责与事实主人，逐包写在[终态包清单](../../specs/slimming-and-unified-permissions/end-state-packages.md)。第 113 批各子 PR 对照它验收，`113-8` 只做对账（总规范 §7.1）。第 7 节仍是现行清单：哪个包被删、被并，由做这件事的 PR 同时改第 7 节的那一行。
 
-**包数：** 第 113 批起步 75 个工作区包（当前现行 71 个：`packages/plugin-sandbox` 已删、官方集成已 4 合 1），做完后约 65 个，不新增包。
+**包数：** 第 113 批起步 75 个工作区包，现行 **66 个工作区包**（`packages/plugin-sandbox`、`packages/im-ui`、`horizontal/home`、`horizontal/evidence`、`horizontal/connector-host`、`horizontal/person-settings`、`horizontal/automation-recommender` 已删或并入宿主/存储，官方集成已 4 合 1；`BLIND-27` 将组件板自 `packages/design-system/src/board` 拆出为开发专用工具包 `tooling/design-board`，仅挂 `devDependencies`、不进生产与桌面打包）。
 
-- **删 5 个：** `packages/plugin-sandbox`（已删）、`packages/im-ui`、`apps/server`、`horizontal/evidence`、`horizontal/home`。
-- **并掉 5 个只有一个使用者的小包：** `modules/attention-resumption`、`modules/context-ledger`、`horizontal/automation-recommender`、`horizontal/kit`、`horizontal/person-settings`。
-- **合并：**
-  - GitHub、Gmail、RSS 三个官方集成包并入 `plugins/official-integrations/catalog`（已落地）；
-  - `packages/system-skills` 并入 `plugins/content`。
+- **删 5 个 / 迁入宿主或存储：** `packages/plugin-sandbox`（已删）、`packages/im-ui`（已删）、`horizontal/home`（已删）、`horizontal/evidence`（已并入 `packages/storage`）、`horizontal/connector-host`（已并入 `apps/local-host`）；`apps/server` 保留为独立服务器入口。
+- **并掉单消费者小包（`BLIND-28`）：** `horizontal/automation-recommender` 与 `horizontal/person-settings` 已并入 `apps/local-host`（`67 → 65` 包）；其余 3 个候选（`horizontal/kit`、`modules/context-ledger`、`modules/attention-resumption`）经核查均存在跨包多消费者（`apps/workbench`、`apps/sync-worker`、`packages/plugin-sdk`、`horizontal/surfaces` 及多插件）而保留。
+- **开发专用包隔离（`BLIND-27`）：** 组件板 `packages/design-system/src/board` 迁出为开发专用包 `tooling/design-board`（`65 → 66` 工作区包，仅列在 `devDependencies`，排除出生产/Home/桌面载荷）。
+- **合并与运行期加载：**
+  - GitHub、Gmail、RSS 三个官方集成包并入 `plugins/official-integrations/catalog`（已落地），并随 Wave B2（PR `#2754` / `#2756`）改为以标准 ExtensionHost 集成包由运行期动态加载（不再由 `apps/local-host` 静态 import，因此在 `package-inventory.mjs` 静态 import 可达性列显示为「非产品」）；
+  - 系统自带技能包统一归入 `plugins/content/` 内容包体系（SLIM-09 已落地）。
 
 每条主链只有一个入口，不得再有第二条路：
 

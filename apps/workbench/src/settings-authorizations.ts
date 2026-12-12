@@ -1,46 +1,102 @@
-import { escapeHtml, renderButton, renderInput, renderSettingRow, renderSettingsSection, renderSwitch, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { AUTHORIZATION_SCOPE_LISTS, exactParameterView } from "./authorization-scope-view.js";
+import { escapeHtml, icon, renderButton, renderInput, renderSettingRow, renderSettingsSection, renderSwitch, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { AUTHORIZATION_OWNERS } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { WebProjectNavigation } from "./settings-navigation.js";
-import { renderLocalDirectorySection } from "./settings-local-directories.js";
+import { PERSONAL_CROSS_SPACE_STYLES } from "./settings-personal-cross-space.js";
 
-export function renderAuthorizationSettings(projects: readonly WebProjectNavigation[], current: string | null, rules = false) {
-  const userProjects = projects.filter(project => project.project_id !== PERSONAL_SPACE_PROJECT_ID);
+/**
+ * Single "Permissions & Allowances" page (Decision 70 · approved U-design `permPage` + 4 approved drafts A–D):
+ * - No top tab bar: 4-way scope segmented control (All / This device / All spaces / current space, collapsing to a compact dropdown <=520px — Draft C).
+ * - Summary bar with live totals by origin (Set by you / Agreed at install / You chose Allow).
+ * - Unified 6 object groups merging `/api/settings/authorizations` + `/api/host/directory-grants` (Folders, AI in projects, Plugins, External services & apps, Scheduled tasks & other spaces, Not allowed), hiding empty groups with a dashed empty box when none exist (Draft D).
+ * - Draft A: "先问我的事" project approval rules section directly on the page when a project is selected (no mandatory reason box, instant switch + per-object rule withdrawal).
+ * - Draft B: Quiet bottom expandable read-only "过去的审批" disclosure reading `/api/settings/authorizations/reviews`.
+ * - C-07/C-02 floor footer note.
+ */
+export function renderAuthorizationSettings(
+  projects: readonly WebProjectNavigation[],
+  current: string | null,
+  rules = false,
+) {
   const text = (key: string) => uiText.text("workbench.authorization." + key);
-  const currentProject = current && current !== PERSONAL_SPACE_PROJECT_ID ? current : null;
-  const activeProject = currentProject || (rules ? userProjects[0]?.project_id ?? null : null);
-  const option = (id: string, title: string, selected?: boolean, hidden?: boolean) =>
-    `<option value="${escapeHtml(id)}"${selected ? " selected" : ""}${hidden ? " hidden" : ""}>${escapeHtml(title)}</option>`;
-  return `<section class="settings-document" data-authorization-settings data-view="${rules ? "rules" : "grants"}" aria-labelledby="settings-title">
-    <header class="settings-heading"><h1 id="settings-title">${uiText("workbench.settings-sections.permissions-and-allowances")}</h1></header>
-    <div class="authorization-view" role="group" aria-label="${text("manage")}">
-      ${renderButton({ variant: "secondary", size: "sm", label: text("manage"), attrs: { "data-authorization-view": "grants", "aria-pressed": String(!rules) } })}
-      ${renderButton({ variant: "secondary", size: "sm", label: text("review-history"), attrs: { "data-authorization-view": "reviews", "aria-pressed": "false" } })}
-      ${renderButton({ variant: "secondary", size: "sm", label: text("project-rules"), attrs: { "data-authorization-view": "rules", "aria-pressed": String(rules) } })}
+  const activeProject = current || (rules ? projects[0]?.project_id ?? null : null);
+  const initialScope = activeProject ? "space" : "all";
+  const activeProjectName = projects.find(p => p.project_id === activeProject)?.display_name ?? projects[0]?.display_name ?? "";
+  const option = (id: string, title: string, selected?: boolean) =>
+    `<option value="${escapeHtml(id)}"${selected ? " selected" : ""}>${escapeHtml(title)}</option>`;
+
+  return `<section class="settings-document up-perm-page" data-authorization-settings data-scope="${initialScope}" data-view="${rules ? "rules" : "grants"}" aria-labelledby="settings-title">
+    <header class="settings-heading">
+      <h1 id="settings-title">${uiText("workbench.settings-sections.permissions-and-allowances")}</h1>
+      <p>${escapeHtml(text("perm-lead"))}</p>
+    </header>
+    <div class="up-scope-wrap">
+      <div class="mw-toggle-group settings-segmented up-scope" role="group" aria-label="${escapeHtml(text("scope-label"))}" data-authorization-scope-bar>
+        <button class="mw-toggle" type="button" data-authorization-scope="all" aria-pressed="${String(initialScope === "all")}">${escapeHtml(text("scope-all"))}</button>
+        <button class="mw-toggle" type="button" data-authorization-scope="device" aria-pressed="false">${escapeHtml(text("scope-device"))}</button>
+        <button class="mw-toggle" type="button" data-authorization-scope="home" aria-pressed="false">${escapeHtml(text("scope-home"))}</button>
+        ${projects.length ? `<button class="mw-toggle" type="button" data-authorization-scope="space" aria-pressed="${String(initialScope === "space")}" data-authorization-space-pill>${escapeHtml(activeProjectName)}</button>` : ""}
+      </div>
+      <select class="mw-select up-scope-select" data-authorization-project aria-label="${escapeHtml(text("project"))}">
+        ${option("", text("all-projects"), initialScope === "all")}
+        ${option("device", text("scope-device"), false)}
+        ${option("home", text("scope-home"))}
+        ${projects.map(project => option(project.project_id, project.display_name, initialScope === "space" && project.project_id === activeProject)).join("")}
+      </select>
     </div>
-    <div class="authorization-tools">
-      ${renderInput({ type: "search", placeholder: text("search"), attrs: { "aria-label": text("search"), "data-authorization-search": true } })}
-      <select class="mw-select" data-authorization-project aria-label="${escapeHtml(text("project"))}">${option("", text("all-projects"), false, rules)}${option("home", text("personal"), !rules && current === PERSONAL_SPACE_PROJECT_ID, rules)}${userProjects.map(project => option(project.project_id, project.display_name, project.project_id === activeProject)).join("")}</select>
+    <div class="up-sum" data-authorization-summary aria-live="polite"></div>
+    <div class="authorization-tools up-tools">
+      ${renderInput({ type: "search", placeholder: text("search-perm"), attrs: { "aria-label": text("search-perm"), "data-authorization-search": true } })}
+      <select class="mw-select up-origin-filter" data-authorization-origin aria-label="${escapeHtml(text("filter-origin-label"))}">
+        ${option("", text("filter-origin-all"), true)}
+        ${option("hand", text("origin-hand"))}
+        ${option("install", text("origin-install"))}
+        ${option("approve", text("origin-approve"))}
+        ${option("deny", text("origin-deny"))}
+      </select>
       <select class="mw-select authorization-owner-select" data-authorization-owner aria-label="${escapeHtml(text("owner"))}">${option("", text("all-owners"))}${AUTHORIZATION_OWNERS.map(owner => option(owner, text(owner))).join("")}</select>
       <select class="mw-select authorization-client" data-authorization-client aria-label="${escapeHtml(text("client"))}">${option("", text("all-clients"))}</select>
       ${renderButton({ variant: "ghost", icon: "refresh", iconOnly: true, label: text("refresh"), attrs: { "data-authorization-reload": true } })}
     </div>
-    <div data-authorization-space hidden>
-      ${renderSettingsSection({ title: text("space"), body: `<div data-authorization-switches></div>
-        <p data-authorization-space-error class="settings-form-error" role="alert" hidden></p>` })}
-      <template data-authorization-switch>${renderSettingRow({ name: "", nameAttrs: { "data-space-name": true },
-        hint: "—", hintAttrs: { "data-space-hint": true }, label: true, control: renderSwitch({}) })}</template>
-    </div>
+    <p data-authorization-error class="settings-form-error" role="alert" hidden></p>
+    <div class="mw-toast up-toast" data-authorization-toast role="status" aria-live="polite" hidden></div>
     <div class="authorization-settings-body">
-      <p data-authorization-error class="settings-form-error" role="alert" hidden></p>
-      <div class="authorization-layout" data-authorization-layout>
-        <div role="group" aria-label="${text("manage")}" data-authorization-list></div>
-        <section class="authorization-detail" data-authorization-detail tabindex="-1" aria-label="${text("details")}">
-          <p role="status">${text("loading")}</p>
-        </section>
+      <div class="up-perm-groups" data-authorization-list aria-live="polite">
+        <p class="mw-settings-section__note mw-loading">${escapeHtml(text("loading"))}</p>
       </div>
+      <div class="mw-empty up-empty-dashed" data-authorization-empty hidden>
+        <strong class="mw-empty__title">${escapeHtml(text("empty-title"))}</strong>
+        <p class="mw-empty__body">${escapeHtml(text("empty-body"))}</p>
+      </div>
+      <section class="authorization-detail up-detail-panel" data-authorization-detail tabindex="-1" aria-label="${escapeHtml(text("details"))}" hidden></section>
+      <div class="up-rules-section" data-authorization-rules-section hidden>
+        ${renderSettingsSection({
+          title: text("ask-me-first"),
+          id: "authorization-rules-title",
+          body: `<form class="up-rule-default-form" data-authorization-rule-form>
+            ${renderSettingRow({
+              name: text("ask-before-external-or-delete"),
+              hint: text("ask-before-external-or-delete-hint"),
+              label: true,
+              control: renderSwitch({ name: "requires_person", attrs: { "data-authorization-default-switch": true } }),
+            })}
+            <div class="up-rule-form-foot" data-authorization-rule-status-row>
+              <p class="settings-form-error" data-authorization-rule-error role="alert" hidden></p>
+              <p class="settings-muted" data-authorization-rule-status role="status" hidden></p>
+            </div>
+          </form>
+          <div class="up-rule-list" data-authorization-rule-list></div>`,
+        })}
+      </div>
+      <details class="up-reviews-disclosure" data-authorization-reviews-disclosure>
+        <summary class="up-reviews-summary">${icon("chevron-right")}<span>${escapeHtml(text("past-approvals"))}</span></summary>
+        <div class="up-reviews-body" data-authorization-reviews-body>
+          <p class="mw-settings-section__note">${escapeHtml(text("loading"))}</p>
+        </div>
+      </details>
     </div>
-    ${renderLocalDirectorySection()}
+    <template data-authorization-group-template>${renderSettingsSection({ title: " ", body: "", className: "up-perm-group" })}</template>
+    <p class="up-foot-note">${icon("lock")}<span>${escapeHtml(text("floor-note"))}</span></p>
   </section>`;
 }
 
@@ -51,109 +107,321 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
   if (!root || root.dataset.bound) return;
   root.dataset.bound = "true";
   const part = name => root.querySelector(attr(name));
-  const list = part("list"), detail = part("detail"), banner = part("error");
-  const project = part("project"), owner = part("owner"), client = part("client"), search = part("search");
+  const list = part("list"), detail = part("detail"), banner = part("error"), toast = part("toast");
+  const summaryEl = part("summary"), emptyEl = part("empty");
+  const project = part("project"), owner = part("owner"), client = part("client"), search = part("search"), originFilter = part("origin");
+  const scopeBar = part("scope-bar"), spacePill = part("space-pill");
+  const rulesSection = part("rules-section"), ruleForm = part("rule-form"), ruleList = part("rule-list");
+  const ruleSwitch = part("default-switch"), ruleError = part("rule-error"), ruleStatus = part("rule-status");
+  const reviewsDisclosure = part("reviews-disclosure"), reviewsBody = part("reviews-body");
   const ui = globalThis.t.text, text = (key, args) => ui("workbench.authorization." + key, args);
-  const who = value => value === "local:person" ? ui("workbench.common.label") : value;
+  const who = value => (value === "local:person" || value === "web-user") ? ui("workbench.common.label") : value;
   const word = value => typeof value === "string" ? value : globalThis.say.text(value);
-  const title = item => item.title_text ? word(item.title_text) : item.title, lower = value => value.toLocaleLowerCase();
+  const titleOf = item => item.title_text ? word(item.title_text) : item.title;
+  const lower = value => String(value || "").toLocaleLowerCase();
   const el = (tag, cls, copy, props) => Object.assign(document.createElement(tag), cls ? { className: cls } : {}, copy ? { textContent: copy } : {}, props);
-  const button = (label, onclick, variant = "secondary") => el("button", "mw-btn mw-btn--" + variant, label, { type: "button", onclick });
-  const muted = copy => el("p", "settings-muted", copy), set = (node, ...children) => node.replaceChildren(...children);
-  const statusMsg = copy => { const node = muted(copy); node.setAttribute("role", "status"); return node; };
-  const setDisabled = (nodes, disabled) => nodes.forEach(control => { control.disabled = disabled; });
-  const errorMessage = failure => {
-    const node = el("p", "settings-form-error", "", { role: "alert" });
-    if (failure) problem(node, failure); else node.hidden = true;
-    return node;
-  };
-  const showFacts = (heading, values) => {
-    const facts = el("dl", "authorization-facts");
-    for (const [label, value] of values) if (value) facts.append(el("dt", "", text(label)), el("dd", "", value));
-    set(detail, el("h2", "", heading), facts);
-  };
-  const rowButton = (heading, status, selected, run) => {
-    const pick = button("", run, "ghost authorization-row");
-    pick.setAttribute("aria-current", String(!!selected));
-    pick.append(el("strong", "", heading), el("span", "settings-muted", status));
-    list.append(pick); return pick;
-  };
-  const date = at => format.date(at, "datetime"), focus = node => node.focus({ preventScroll: true }), focusDetails = () => focus(detail);
+  const iconSvg = (name) => { const s = el("span", "up-ic"); s.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#icon-' + name + '"></use></svg>'; return s; };
+  const button = (label, onclick, variant = "secondary", size = "sm") => el("button", "mw-btn mw-btn--" + variant + (size ? " mw-btn--" + size : ""), label, { type: "button", onclick });
+  const muted = copy => el("p", "mw-settings-section__note", copy);
+  const date = at => at ? format.date(at, "datetime") : "";
   const busy = (node, on) => on ? node.setAttribute("aria-busy", "true") : node.removeAttribute("aria-busy");
-  const nonProject = value => !value || value === "home", showBanner = copy => { banner.textContent = copy; banner.hidden = false; };
-  let rows = [], row = null, generation = 0, detailGeneration = 0, saving = false, removed;
-  let showing = root.querySelector(attr("view") + '[aria-pressed="true"]').dataset.authorizationView;
-  let sources = [], source = null, policy = null, selectedRule = null;
-  const sameGen = next => next === generation && root.isConnected, identity = item => JSON.stringify([item.owner, item.id]);
-  const path = "/api/settings/authorizations";
-  const query = () => { const params = new URLSearchParams(); if (project.value) params.set("project", project.value === "home" ? "" : project.value); return params; };
-  const request = (params, suffix = "", options) => molisWorkRequest(path + suffix + "?" + params, options);
-  const read = () => { const params = query(); if (owner.value) params.set("owner", owner.value); if (owner.value === "mcp-client" && client.value) params.set("client", client.value); return request(params); };
   const problem = (node, failure) => { molisWorkRequest.show(node, failure); node.hidden = false; };
-  const live = selected => root.isConnected && row && identity(row) === identity(selected), searchText = () => lower(search.value.trim());
-  const replaceRow = current => { rows = rows.map(item => identity(item) === identity(current) ? current : item); row = current; paintList(); };
-  function paintList() {
-    if (showing === "reviews") return paintSources();
-    if (showing === "rules") return paintRules();
-    const needle = searchText(), active = document.activeElement?.dataset.authorizationRow;
-    set(list);
-    for (const entry of rows.filter(item => !needle || [item.title, item.actor, ...item.scope].some(value => lower(value).includes(needle)))) {
-      const id = identity(entry), select = rowButton(entry.title, text(entry.status), row && id === identity(row), () => { void choose(entry, true); });
-      select.dataset.authorizationRow = id;
-      if (active === id) focus(select);
+  const showToast = (msg) => { if (!toast) return; toast.textContent = msg; toast.hidden = !msg; };
+  const identity = item => JSON.stringify([item.owner, item.id]);
+  const path = "/api/settings/authorizations";
+  const isProjectValue = v => Boolean(v && v !== "home" && v !== "device");
+  const activeProjectId = () => isProjectValue(project.value) ? project.value : null;
+  const projectLabelOf = id => {
+    if (!id) return "";
+    const opt = [...project.options].find(o => o.value === id);
+    return opt ? opt.textContent : id;
+  };
+
+  let grants = [], dirGrants = [], policy = null, selectedNarrow = null, removed = new Set();
+  let generation = 0, detailGeneration = 0, reviewsGeneration = 0, saving = false, reviewsLoaded = false;
+  const dirText = (key, args) => ui("workbench.settings-local-directories." + key, args);
+  const dirWhen = value => value ? ui("common.generated.formatted", { value: { kind: "date", at: value, style: "datetime-with-seconds" } }) : "";
+  const DIR_BY = { person: dirText("page"), agent: "Agent", workflow: dirText("workflow"), mcp: dirText("external-client-mcp"), background: dirText("background-scheduled-task") };
+
+  const query = () => {
+    const params = new URLSearchParams();
+    if (project.value === "home") params.set("project", "");
+    else if (isProjectValue(project.value)) params.set("project", project.value);
+    return params;
+  };
+  const request = (params, suffix = "", options) => molisWorkRequest(path + suffix + (params.toString() ? "?" + params : ""), options);
+
+  const scopeKindOf = (entry) => {
+    if (entry.kind === "directory-grant") return entry.project_id ? "space" : entry.every_space ? "home" : "device";
+    if (entry.project_id) return "space";
+    if (entry.owner === "desktop-app" || entry.owner === "computer" || entry.owner === "browser" || entry.owner === "local-directory") return "device";
+    return "home";
+  };
+
+  const isBlockedEntry = (entry) => entry.status === "denied" || entry.status === "blocked" || ((entry.owner === "desktop-app" || entry.owner === "browser") && entry.status === "restricted");
+
+  const originKindOf = (entry) => {
+    if (isBlockedEntry(entry)) return "deny";
+    if (entry.kind === "directory-grant") return "hand";
+    if (entry.owner === "plugin" || entry.owner === "uninstalled-plugin") return "install";
+    if (entry.source?.kind === "approval" || entry.owner === "work-delegation" || entry.owner === "agent-review" || entry.owner === "desktop-app" || entry.owner === "command" || entry.owner === "browser") return "approve";
+    return "hand";
+  };
+
+  const groupKindOf = (entry) => {
+    if (isBlockedEntry(entry)) return "deny";
+    if (entry.kind === "directory-grant" || entry.owner === "local-directory" || entry.owner === "workspace") return "folders";
+    if (entry.owner === "plugin" || entry.owner === "uninstalled-plugin") return "plugins";
+    if (entry.owner === "work-delegation" || entry.owner === "assistant-policy" || entry.owner === "command" || entry.owner === "assistant" || entry.owner === "agent") return "ai";
+    if (entry.owner === "cross-space" || entry.owner === "reference" || entry.owner === "automation") return "time";
+    return "ext";
+  };
+
+  const groupIconOf = (group) => ({ folders: "folder", ai: "zap", plugins: "package", ext: "link", time: "clock", deny: "blocked" }[group] || "lock");
+
+  const syncScopeUi = () => {
+    const val = project.value;
+    const scope = !val ? "all" : val === "device" ? "device" : val === "home" ? "home" : "space";
+    root.dataset.scope = scope;
+    root.dataset.owner = owner.value;
+    if (scopeBar) {
+      for (const btn of scopeBar.querySelectorAll("[data-authorization-scope]")) {
+        btn.setAttribute("aria-pressed", String(btn.dataset.authorizationScope === scope));
+      }
+      if (spacePill && isProjectValue(val)) spacePill.textContent = projectLabelOf(val);
     }
-    if (!list.children.length) list.append(muted(text("empty")));
+    const showClient = owner.value === "mcp-client";
+    client.hidden = !showClient;
+  };
+
+  const unifiedRows = () => {
+    const dirRows = dirGrants.map(g => ({
+      kind: "directory-grant",
+      owner: "local-directory",
+      id: g.grant_id,
+      title: g.root,
+      hint: (g.project_id ? g.project_name : g.every_space ? text("scope-home") : text("scope-device")) + (g.granted_at ? " · " + date(g.granted_at) : ""),
+      status: g.directory_status === "changed" ? "gone" : "active",
+      project_id: g.project_id || null,
+      every_space: Boolean(g.every_space),
+      changes: ["revoke"],
+      raw: g,
+    }));
+    const authRows = grants.map(g => ({
+      kind: "grant",
+      owner: g.owner,
+      id: g.id,
+      title: g.title,
+      hint: [g.project_id ? projectLabelOf(g.project_id) : "", g.reason || (g.scope && g.scope[0]) || "", g.recent_use_at ? date(g.recent_use_at) : ""].filter(Boolean).join(" · "),
+      status: g.status,
+      project_id: g.project_id || null,
+      actor: g.actor,
+      scope: g.scope || [],
+      source: g.source,
+      changes: g.changes || [],
+      expected: g.expected,
+      uninstalled: g.owner === "uninstalled-plugin" || g.status === "uninstalled",
+      raw: g,
+    }));
+    return [...dirRows, ...authRows];
+  };
+
+  const matchesFilters = (item) => {
+    const scope = root.dataset.scope || "all";
+    const itemScope = scopeKindOf(item);
+    if (scope === "device" && itemScope !== "device") return false;
+    if (scope === "home" && itemScope !== "home") return false;
+    if (scope === "space") {
+      const pid = activeProjectId();
+      if (pid && item.project_id && item.project_id !== pid) return false;
+    }
+    if (owner.value && item.owner !== owner.value) return false;
+    if (originFilter.value && originKindOf(item) !== originFilter.value) return false;
+    const needle = lower(search.value.trim());
+    if (needle) {
+      const hay = [item.title, item.hint, item.actor, ...(item.scope || [])].map(lower).join(" ");
+      if (!hay.includes(needle)) return false;
+    }
+    return true;
+  };
+
+  const paintSummary = (items) => {
+    const active = items.filter(i => originKindOf(i) !== "deny" && i.status !== "revoked");
+    const countOrigin = kind => active.filter(i => originKindOf(i) === kind).length;
+    summaryEl.replaceChildren();
+    const total = el("span"); total.append(el("b", "", text("sum-total", { count: active.length })));
+    summaryEl.append(total);
+    for (const [kind, icName, key] of [["hand", "user", "origin-hand"], ["install", "package", "origin-install"], ["approve", "check", "origin-approve"]]) {
+      const span = el("span");
+      span.append(iconSvg(icName), document.createTextNode(text(key) + " "), el("b", "", String(countOrigin(kind))));
+      summaryEl.append(span);
+    }
+  };
+
+  const paintList = () => {
+    const all = unifiedRows();
+    const shown = all.filter(matchesFilters);
+    paintSummary(shown);
+    list.replaceChildren();
+    const order = [
+      ["folders", "grp-folders", null],
+      ["ai", "grp-ai", "grp-ai-note"],
+      ["plugins", "grp-plugins", "grp-plugins-note"],
+      ["ext", "grp-ext", null],
+      ["time", "grp-time", null],
+      ["deny", "grp-deny", null],
+    ];
+    let renderedGroups = 0;
+    for (const [grp, titleKey, noteKey] of order) {
+      const rows = shown.filter(i => groupKindOf(i) === grp);
+      if (!rows.length) continue;
+      renderedGroups++;
+      const tpl = root.querySelector("template[data-authorization-group-template]");
+      const section = tpl.content.firstElementChild.cloneNode(true);
+      section.dataset.authorizationGroup = grp;
+      if (grp === "folders") {
+        section.classList.add("local-directory-settings");
+        section.dataset.localDirectorySettings = "";
+      }
+      const heading = section.querySelector("h2");
+      if (heading) heading.textContent = grp === "folders" ? dirText("local-folders") : text(titleKey);
+      const card = section.querySelector("div");
+      if (card) card.classList.add("up-perm-card");
+      for (const item of rows) {
+        const isDir = item.kind === "directory-grant";
+        const rowEl = el("div", isDir ? "up-grant authorization-row local-directory-grant" : "up-grant authorization-row");
+        rowEl.dataset.authorizationRow = identity(item);
+        if (isDir) rowEl.dataset.grantId = item.id;
+        if (item.status === "revoked") rowEl.setAttribute("data-revoked", "");
+        if (item.uninstalled) rowEl.setAttribute("data-away", "");
+        const tile = el("span", "up-grant-tile");
+        tile.append(iconSvg(groupIconOf(grp)));
+        const copy = el("span", "up-grant-copy");
+        const originKind = originKindOf(item);
+        const originLabel = text("origin-" + originKind);
+        if (isDir) {
+          const g = item.raw;
+          copy.append(el("code", "local-directory-root", g.root));
+          const changed = g.directory_status === "changed";
+          copy.append(el("p", changed ? "settings-form-error" : "up-grant-hint", changed
+            ? dirText("no-longer-valid-original-folder-could-not-be") : dirText("folder-verified")));
+          const scopeLine = (g.project_id ? dirText("project-named", { name: g.project_name }) : (g.every_space ? dirText("every-space") : dirText("personal-space")))
+            + (g.granted_at ? " · " + dirText("allowed-at", { at: dirWhen(g.granted_at) }) : "");
+          const hintEl = el("span", "up-grant-hint", scopeLine);
+          hintEl.append(el("span", "up-origin-inline", " · " + originLabel));
+          copy.append(hintEl);
+          copy.append(el("p", "up-grant-hint", g.read_count
+            ? dirText("reads-n", { n: g.read_count }) + (g.last_read_at ? " · " + dirText("last-at", { at: dirWhen(g.last_read_at) }) : "")
+            : dirText("not-read-yet")));
+          if (Array.isArray(g.reads) && g.reads.length) {
+            const details = el("details", "local-directory-reads");
+            details.append(el("summary", "", dirText("recent-reads")));
+            const reads = el("ul", "settings-list");
+            for (const read of g.reads) reads.append(el("li", "", dirWhen(read.at) + " · " + (DIR_BY[read.origin] || read.origin) + " · " + read.outcome));
+            details.append(reads);
+            copy.append(details);
+          }
+        } else {
+          const strong = el("strong", "", item.title);
+          if (item.uninstalled) strong.append(el("em", "up-away-tag", text("gone-tag")));
+          const hintEl = el("span", "up-grant-hint", item.status === "revoked" ? text("revoked") : item.hint);
+          const originInline = el("span", "up-origin-inline", " · " + originLabel);
+          hintEl.append(originInline);
+          copy.append(strong, hintEl);
+        }
+        const originPill = el("span", "up-origin", originLabel);
+        originPill.dataset.origin = originKind;
+        const actions = el("div", "up-grant-actions");
+        if (item.kind === "grant" && item.changes.includes("narrow")) {
+          const narrowBtn = button(text("adjust-scope"), () => { void openNarrow(item.raw); }, "ghost", "sm");
+          actions.append(narrowBtn);
+        }
+        if (item.status !== "revoked" && item.changes.includes("revoke")) {
+          const actLabel = grp === "deny" ? text("unblock") : isDir ? dirText("withdraw") : text("revoke");
+          const actBtn = button(actLabel, () => { void revokeRow(item, actBtn); }, "secondary", "sm");
+          if (isDir) actBtn.setAttribute("aria-label", dirText("withdraw-named", { path: item.title }));
+          actBtn.dataset.authorizationRevoke = "";
+          actions.append(actBtn);
+        }
+        rowEl.append(tile, copy, originPill, actions);
+        card.append(rowEl);
+      }
+      if (noteKey) card.append(el("p", "up-grant-note", text(noteKey)));
+      list.append(section);
+    }
+    const isEmpty = renderedGroups === 0;
+    const hasFilter = Boolean(search.value.trim() || originFilter.value || owner.value);
+    emptyEl.hidden = !isEmpty || hasFilter;
+    if (isEmpty && hasFilter) list.append(muted(text("empty")));
+  };
+
+  async function revokeRow(item, trigger) {
+    if (saving) return;
+    saving = true;
+    trigger.disabled = true;
+    banner.hidden = true;
+    try {
+      if (item.kind === "directory-grant") {
+        await molisWorkRequest("/api/host/directory-grants/grant/" + encodeURIComponent(item.id), { method: "DELETE" });
+        dirGrants = dirGrants.filter(g => g.grant_id !== item.id);
+      } else {
+        const saved = await request(query(), "", { method: "POST", body: { owner: item.owner, id: item.id, expected: item.expected, kind: "revoke" } });
+        grants = grants.map(g => identity(g) === identity(saved) ? saved : g);
+      }
+      window.dispatchEvent(new CustomEvent("molis:authorization-changed"));
+      showToast(text("revoked-toast", { title: item.title }));
+      paintList();
+    } catch (failure) {
+      problem(banner, failure);
+      trigger.disabled = false;
+    } finally { saving = false; }
   }
-  function showDetail(current, feedback) {
-    showFacts(current.title, [["mode", text(current.mode)], ["lifetime", text(current.lifetime)], ["status", text(current.status)],
-      ["expires", current.expires_at && date(current.expires_at)], ["source", current.source ? ui("workbench.agent-review.source-" + current.source.kind) : text("unknown")],
-      ["actor", who(current.actor)], ["recent", current.recent_use_at ? date(current.recent_use_at) : text("unknown")]]);
-    if (current.reason) detail.append(muted(current.reason));
+
+  ${AUTHORIZATION_SCOPE_LISTS}
+  const exactView = ${exactParameterView.toString()};
+  function paintNarrowDetail(current, feedback) {
+    detail.hidden = false;
+    detail.replaceChildren();
+    const head = el("div", "up-detail-head");
+    head.append(el("h2", "", current.title), button(ui("common.control.close"), () => { selectedNarrow = null; detail.hidden = true; detail.replaceChildren(); }, "ghost", "sm"));
+    detail.append(head);
     const scope = el("div", "authorization-scope"), change = el("div", "authorization-actions");
     const edits = current.changes.includes("narrow");
     const allowed = key => !removed.has(key);
-    let selection, narrow;
-    const setAllowed = (key, on) => { on ? removed.delete(key) : removed.add(key); if (narrow) narrow.disabled = !removed.size; };
-    const check = (title, checked, update) => {
+    let selection, narrowBtn;
+    const setAllowed = (key, on) => { on ? removed.delete(key) : removed.add(key); if (narrowBtn) narrowBtn.disabled = !removed.size; };
+    const check = (labelText, checked, update) => {
       const label = el("label", "settings-check"), box = el("input", "", "", { type: "checkbox", checked, disabled: !edits, onchange: () => update(box.checked) });
-      label.append(box, title);
+      label.append(box, labelText);
       return label;
     };
-    if (current.categories?.length) {
-      const category = item => JSON.stringify([item.provider_id, item.group_id, item.installation]);
-      for (const item of current.categories) scope.append(check(item.title, allowed(category(item)), on => setAllowed(category(item), on)));
-      selection = () => current.categories.filter(item => allowed(category(item)))
-        .map(({ provider_id, group_id, installation }) => ({ provider_id, ...(group_id ? { group_id } : {}), ...(installation ? { installation } : {}) }));
-    } else if (current.candidates?.length) {
+    if (current.candidates?.length) {
       const operationKey = (item, index) => item.scope_index + ":" + index;
       const valueKey = (key, target, value) => JSON.stringify([key, target.key, value.id]);
-      for (const item of current.candidates) {
+      scope.append(scopeList(current.candidates, item => {
         const group = el("section", "authorization-candidate"); group.append(el("h3", "", item.title));
-        if (item.exact_parameters) group.append(el("pre", "", item.exact_parameters));
-        if (item.reason) group.append(muted(item.reason));
-        if (item.operations) item.operations.forEach((operation, index) => {
+        if (item.exact_parameters) group.append(exactView(el, item.exact_parameters, text("exact-parameters")));
+        if (item.operations) group.append(scopeList(item.operations, (operation, index) => {
           const key = operationKey(item, index);
           const field = el("fieldset", "authorization-operation");
-          const toggle = check(title(operation), allowed(key), on => { setAllowed(key, on); targets.disabled = !on; });
+          const toggle = check(titleOf(operation), allowed(key), on => { setAllowed(key, on); targets.disabled = !on; });
           const targets = el("fieldset", "authorization-targets"); targets.disabled = !allowed(key);
           field.append(toggle, targets);
-          operation.targets.forEach(target => {
-            const label = title(target);
-            if (target.values.length < 2) targets.append(muted(label + " · " + word(target.values[0].label)));
-            else {
-              const options = el("fieldset", "authorization-targets"); options.append(el("legend", "", label));
-              target.values.forEach(value => {
-                const id = valueKey(key, target, value);
-                options.append(check(word(value.label), allowed(id), on => setAllowed(id, on)));
-              });
-              targets.append(options);
-            }
-          });
-          group.append(field);
-        });
-        else if (edits) group.append(check(text("keep"), allowed(item.scope_index), on => setAllowed(item.scope_index, on)));
-        scope.append(group);
-      }
+          targets.append(scopeList(operation.targets, target => {
+            const options = el("fieldset", "authorization-targets");
+            options.append(el("legend", "", titleOf(target)), scopeList(target.values, value => {
+              const name = word(value.label);
+              if (target.values.length === 1) return value.id ? targetId(value.id, name) : muted(name);
+              const id = valueKey(key, target, value), row = el("div");
+              row.append(check(name, allowed(id), on => setAllowed(id, on)), targetId(value.id, text("object-id")));
+              return row;
+            }));
+            return options;
+          }));
+          return field;
+        }));
+        return group;
+      }));
       selection = () => current.candidates.flatMap(item => {
         if (!item.operations) return allowed(item.scope_index) ? [{ scope_index: item.scope_index }] : [];
         const operations = item.operations.flatMap((operation, index) => {
@@ -165,254 +433,268 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
         });
         return operations.length ? [{ scope_index: item.scope_index, operations }] : [];
       });
-    } else if (current.scope.length) {
-      const facts = el("ul", "authorization-scope");
-      for (const item of current.scope) facts.append(el("li", "", item));
-      scope.append(facts);
     }
-    if (scope.childElementCount) detail.append(scope);
-    if (edits && selection) { narrow = button(text("narrow"), () => void save(current, "narrow", selection())); narrow.disabled = !removed.size; change.append(narrow); }
-    const message = errorMessage(), announce = statusMsg(feedback); announce.dataset.authorizationStatus = "";
-    for (const kind of current.changes.filter(item => item !== "narrow")) {
-      change.append(button(text(kind), event => {
-        if (kind !== "revoke") { void save(current, kind); return; }
-        const action = event.currentTarget;
-        const confirm = el("div", "authorization-confirm"), cancel = button(ui("common.control.cancel"), () => { confirm.remove(); action.hidden = false; action.focus(); }, "ghost");
-        confirm.append(el("p", "", text("revoke-note")), cancel, button(text("revoke"), () => void save(current, kind), "danger-outline"));
-        action.hidden = true; action.after(confirm); cancel.focus();
-      }, kind === "revoke" ? "danger-outline" : "secondary"));
+    detail.append(scope);
+    if (edits && selection) {
+      narrowBtn = button(text("narrow"), () => void saveNarrow(current, selection()), "secondary", "sm");
+      narrowBtn.disabled = !removed.size;
+      change.append(narrowBtn);
     }
-    detail.append(change, announce, message);
-    detail.report = failure => problem(message, failure);
+    const status = muted(feedback || ""); status.setAttribute("role", "status"); status.dataset.authorizationStatus = "";
+    const err = el("p", "settings-form-error", "", { role: "alert", hidden: true });
+    detail.append(change, status, err);
+    detail.report = failure => problem(err, failure);
   }
-  const sameDetail = (next, item) => next === detailGeneration && live(item);
-  async function choose(selected, mobile = false, prior) {
-    delete detail.report;
+
+  async function openNarrow(selected) {
     const next = ++detailGeneration, params = query();
-    row = selected; paintList();
-    set(detail, muted(text("loading"))); busy(detail, true);
+    selectedNarrow = selected;
+    detail.hidden = false; detail.replaceChildren(muted(text("loading"))); busy(detail, true);
     params.set("owner", selected.owner); params.set("id", selected.id);
     try {
       const current = await request(params);
-      if (!sameDetail(next, selected)) return;
-      removed = selected.expected === current.expected ? prior ?? new Set() : new Set();
-      showDetail(current);
-      if (mobile && matchMedia("(max-width: 720px)").matches) focusDetails();
+      if (next !== detailGeneration || !root.isConnected) return;
+      removed = new Set();
+      paintNarrowDetail(current);
+      detail.focus({ preventScroll: true });
     } catch (failure) {
-      if (sameDetail(next, selected)) set(detail, errorMessage(failure));
+      if (next === detailGeneration && root.isConnected) { detail.replaceChildren(el("p", "settings-form-error", "", { role: "alert" })); problem(detail.firstChild, failure); }
     } finally { if (next === detailGeneration) busy(detail, false); }
   }
-  async function save(current, kind, keep) {
+
+  async function saveNarrow(current, keep) {
     if (saving) return;
     saving = true;
-    const next = detailGeneration, actions = detail.querySelectorAll("button,input:not(:disabled)"), status = part("status");
-    setDisabled(actions, true); status.textContent = text("saving");
     try {
-      const saved = await request(query(), "", { method: "POST", body: { owner: current.owner, id: current.id, expected: current.expected, kind, ...(keep ? { keep } : {}) } });
+      const saved = await request(query(), "", { method: "POST", body: { owner: current.owner, id: current.id, expected: current.expected, kind: "narrow", keep } });
       window.dispatchEvent(new CustomEvent("molis:authorization-changed"));
-      if (!sameDetail(next, current)) return;
-      removed.clear(); replaceRow(saved); showDetail(saved, text("updated")); focusDetails();
-    } catch (failure) {
-      if (!sameDetail(next, current)) return;
-      const actual = failure.body?.details?.current;
-      if (actual?.owner === current.owner && actual?.id === current.id) { replaceRow(actual); await choose(actual); }
-      else if (failure.status === 409 || kind === "revoke" || kind === "settle") await choose(current, false, removed);
-      else status.textContent = "";
-      detail.report?.(failure);
-    } finally { saving = false; setDisabled(actions, false); }
+      grants = grants.map(g => identity(g) === identity(saved) ? saved : g);
+      removed.clear();
+      paintList();
+      paintNarrowDetail(saved, text("updated"));
+    } catch (failure) { detail.report?.(failure); }
+    finally { saving = false; }
   }
-  function paintSources() {
-    const needle = searchText(), filtered = sources.filter(item => !needle || lower(item.title).includes(needle));
-    set(list);
-    if (!filtered.some(item => item.id === source?.id)) source = filtered[0] ?? null;
-    for (const item of filtered) rowButton(item.title, item.phase, source?.id === item.id, () => { source = item; paintSources(); focusDetails(); });
-    if (!list.children.length) list.append(muted(text("review-empty")));
-    if (!source) { set(detail, muted(text("review-empty"))); return; }
-    showFacts(source.title, [["status", source.phase], ["decision", source.decision], ["source", source.source], ["actor", who(source.person)], ["review-time", date(source.at)]]);
-    if (source.detail) detail.append(el("p", "settings-form-error", source.detail));
-  }
-  const scopeName = kind => text({ project_default: "project-default", ancestor_minimum: "ancestor-minimum", object: "object-rule" }[kind]);
+
+  const scopeName = kind => text({ project_default: "project-default", ancestor_minimum: "ancestor-minimum", object: "object-rule" }[kind] || "object-rule");
   const ruleName = r => r.scope.kind === "project_default" ? r.owner_title || text("project-default")
-    : [scopeName(r.scope.kind), r.owner_title, r.scope.subject.id].filter(Boolean).join(" · ");
-  const ruleLabel = rule => rule.reason ? ruleName(rule) + " · " + rule.reason : ruleName(rule);
+    : [scopeName(r.scope.kind), r.owner_title, r.scope.subject?.id].filter(Boolean).join(" · ");
+
   function paintRules() {
-    set(list);
-    const defaultLabel = text("project-default");
-    if (!policy) { set(detail, muted(text(nonProject(project.value) ? "choose-rule-project" : "loading"))); return; }
-    const needle = searchText();
-    if (lower(defaultLabel).includes(needle)) {
-      rowButton(defaultLabel, text(policy.project_default_requires_person ? "person-required" : "no-extra-rule"), !selectedRule, () => { selectedRule = null; paintRules(); focusDetails(); });
+    const pid = activeProjectId();
+    if (!pid || !policy) { rulesSection.hidden = true; return; }
+    rulesSection.hidden = false;
+    ruleSwitch.checked = Boolean(policy.project_default_requires_person);
+    ruleSwitch.disabled = saving;
+    ruleList.replaceChildren();
+    const activeRules = (policy.rules || []).filter(r => r.state === "active" && r.scope.kind !== "project_default");
+    for (const rule of activeRules) {
+      const rowEl = el("div", "up-grant up-rule-row");
+      const copy = el("span", "up-grant-copy");
+      copy.append(el("strong", "", ruleName(rule)), el("span", "up-grant-hint", text(rule.requires_person ? "person-required" : "no-extra-rule") + (rule.created_at ? " · " + date(rule.created_at) : "")));
+      const withdrawBtn = button(text("revoke"), () => void submitRule({ kind: "withdraw", id: rule.id }), "ghost", "sm");
+      rowEl.append(copy, withdrawBtn);
+      ruleList.append(rowEl);
     }
-    for (const rule of policy.rules) if (lower(ruleLabel(rule)).includes(needle)) {
-      rowButton(ruleLabel(rule), text(rule.state), selectedRule === rule.id, () => { selectedRule = rule.id; paintRules(); focusDetails(); });
-    }
-    if (!list.children.length) list.append(muted(text("empty")));
-    if (policy.next_cursor) { const more = button(ui("workbench.account.load-more"), () => { void loadRules(more); }); list.append(more); }
-    const rule = policy.rules.find(item => item.id === selectedRule);
-    showFacts(rule ? ruleName(rule) : defaultLabel, rule ? [
-      ["status", text(rule.state)], ["rule-scope", scopeName(rule.scope.kind)], ["actor", who(rule.created_by)], ["review-time", date(rule.created_at)],
-      ["decision", text(rule.requires_person ? "person-required" : rule.requires_person === false ? "no-extra-rule" : "follows-other-rules")],
-      ["change-reason", rule.change_reason || rule.reason],
-    ] : []);
-    if (rule && rule.state !== "active") return;
-    const revision = policy.revision, why = text("change-reason"), form = el("form", "authorization-scope"); form.dataset.authorizationRuleForm = "";
-    const required = el("input", "", "", { type: "checkbox", name: "requires_person", checked: policy.project_default_requires_person });
-    if (!rule) { const choice = el("label", "settings-check"); choice.append(required, text("person-required")); form.append(choice); }
-    const reason = el("input", "mw-input", "", { name: "reason", maxLength: 2000, required: true, placeholder: why, ariaLabel: why });
-    const submit = el("button", "mw-btn mw-btn--secondary", text(rule ? "withdraw-rule" : "save-rule"), { type: "submit" });
-    const message = errorMessage(); form.append(reason, submit, message); detail.append(form);
-    form.onsubmit = event => {
-      event.preventDefault();
-      if (saving || !reason.value.trim() || revision !== policy?.revision) return;
-      const change = rule ? { kind: "withdraw", id: rule.id } : { kind: "set", scope: { kind: "project_default" }, requires_person: required.checked };
-      void saveRule(form, message, { ...change, reason: reason.value.trim(), expected_revision: revision });
-    };
   }
-  async function loadRules(control) {
-    const next = generation, current = policy, cursor = current.next_cursor, params = query();
-    control.disabled = true; params.set("before_order", cursor.order); params.set("before_id", cursor.id);
+
+  async function submitRule(body) {
+    const pid = activeProjectId();
+    if (!pid || saving || !policy) return;
+    const previousChecked = Boolean(policy.project_default_requires_person);
+    saving = true;
+    ruleSwitch.disabled = true;
+    ruleError.hidden = true;
+    ruleStatus.hidden = true;
     try {
-      const page = await request(params, "/project-rules");
-      if (!sameGen(next) || policy !== current) return;
-      if (page.revision !== current.revision) { await load(); return; }
-      policy = { ...page, rules: [...current.rules, ...page.rules] }; paintRules();
-    } catch (failure) { if (sameGen(next)) problem(banner, failure); }
-    finally { control.disabled = false; }
-  }
-  async function saveRule(form, message, body) {
-    const next = generation, controls = form.querySelectorAll("button,input");
-    saving = true; setDisabled(controls, true);
-    try {
-      const current = await request(query(), "/project-rules", { method: "POST", body });
-      if (!sameGen(next)) return;
-      policy = current; paintRules(); focusDetails();
-      detail.append(statusMsg(text("updated")));
-    } catch (failure) { if (sameGen(next)) problem(message, failure); }
-    finally { saving = false; setDisabled(controls, false); }
-  }
-  const syncControls = pick => {
-    root.dataset.view = showing; root.dataset.owner = owner.value;
-    const opts = [...project.options];
-    for (const opt of opts) if (nonProject(opt.value)) opt.hidden = showing === "rules";
-    if (pick && showing === "rules" && nonProject(project.value)) {
-      project.value = (opts.find(opt => opt.value === document.body.dataset.projectId) || opts.find(opt => !nonProject(opt.value)))?.value || "";
-    }
-  };
-  const space = part("space"), rowsNode = part("switches"), errorNode = part("space-error");
-  let spaceGeneration = 0;
-  async function loadSpace(change) {
-    const next = ++spaceGeneration, selected = project.value;
-    const current = () => next === spaceGeneration && root.isConnected && selected === project.value;
-    space.hidden = showing !== "grants" || !selected;
-    if (space.hidden) return;
-    errorNode.hidden = true;
-    if (!change) set(rowsNode, muted(text("loading")));
-    for (const input of rowsNode.querySelectorAll("input")) input.disabled = true;
-    try {
-      const answer = await request(new URLSearchParams({ project: selected === "home" ? "${PERSONAL_SPACE_PROJECT_ID}" : selected }),
-        "/space", change ? { method: "POST", body: change } : undefined);
-      if (!current()) return;
-      const controls = [];
-      function add(kind, enabled, title, hint, id) {
-        const item = part("switch").content.cloneNode(true), input = item.querySelector("input");
-        item.querySelector("[data-space-name]").textContent = title;
-        item.querySelector("[data-space-hint]").textContent = hint;
-        input.dataset.spaceKind = kind;
-        if (id) input.dataset.spaceId = id;
-        input.checked = enabled;
-        input.onchange = () => { void loadSpace({ kind, id, enabled: input.checked }); };
-        controls.push(item);
-      }
-      if (typeof answer.cross === "boolean") {
-        add("cross", answer.cross, text("cross"), text("cross-hint"));
-        if (answer.cross) for (const item of answer.targets) add("target", item.enabled, item.name, text("target-hint"), item.id);
-      }
-      add("trust", answer.trust, text("trust"), text("trust-hint"));
-      for (const item of answer.folders) add("folder", item.enabled, item.name, text("folder-hint"), item.id);
-      for (const item of answer.tasks) add("task", item.enabled, item.name, text("task-hint"), item.id);
-      set(rowsNode, ...controls);
-      if (change) [...rowsNode.querySelectorAll("input")].find(input =>
-        input.dataset.spaceKind === change.kind && input.dataset.spaceId === change.id)?.focus({ preventScroll: true });
+      const params = new URLSearchParams({ project: pid });
+      policy = await request(params, "/project-rules", { method: "POST", body });
+      ruleStatus.textContent = text("updated");
+      ruleStatus.hidden = false;
+      paintRules();
     } catch (failure) {
-      if (!current()) return;
-      if (!change) set(rowsNode);
-      for (const input of rowsNode.querySelectorAll("input")) {
-        input.disabled = false;
-        if (input.dataset.spaceKind === change.kind && input.dataset.spaceId === change.id) input.checked = !change.enabled;
-      }
-      problem(errorNode, failure);
+      problem(ruleError, failure);
+      if (body.kind === "set") ruleSwitch.checked = previousChecked;
+    } finally {
+      saving = false;
+      ruleSwitch.disabled = false;
     }
   }
-  async function load() {
-    void loadSpace();
-    syncControls();
-    const next = ++generation; ++detailGeneration; banner.hidden = true; busy(list, true);
-    try {
-      if (showing === "rules") {
-        policy = null; selectedRule = null; paintRules();
-        if (nonProject(project.value)) return;
-        const snapshot = await request(query(), "/project-rules");
-        if (!sameGen(next)) return;
-        policy = snapshot; paintRules(); return;
-      }
-      if (showing === "reviews") {
-        sources = []; source = null; set(detail, muted(text("loading")));
-        const history = await request(query(), "/reviews");
-        if (!sameGen(next)) return;
-        sources = history.rows; paintSources();
-        if (history.omitted) showBanner(text("review-omitted", { count: history.omitted }));
-        return;
-      }
-      const answer = await read();
-      if (!sameGen(next)) return;
-      const last = client.value; set(client, new Option(text("all-clients"), ""));
-      for (const item of answer.clients) client.add(new Option(item.title, item.id));
-      client.value = answer.clients.some(item => item.id === last) ? last : "";
-      syncControls(); rows = answer.entries;
-      const failed = answer.owners.filter(item => item.state === "failed");
-      if (failed.length) showBanner(text(failed.length === answer.owners.length ? "failed" : "partial", { owners: failed.map(item => text(item.owner)).join(text("separator")) }));
-      const selected = (row && rows.find(item => identity(item) === identity(row))) ?? rows[0] ?? null;
-      row = selected; paintList();
-      if (selected) await choose(selected);
-      else set(detail, muted(text("select")));
-    } catch (failure) { if (sameGen(next)) problem(banner, failure); }
-    finally { if (next === generation) busy(list, false); }
-  }
-  const modes = root.querySelectorAll(attr("view"));
-  for (const mode of modes) mode.addEventListener("click", () => {
-    if (saving || showing === mode.dataset.authorizationView) return;
-    showing = mode.dataset.authorizationView;
-    for (const option of modes) option.setAttribute("aria-pressed", String(option === mode));
-    syncControls(true); row = null; set(list); set(detail); void load();
+
+  ruleSwitch?.addEventListener("change", () => {
+    if (!policy) return;
+    void submitRule({ kind: "set", scope: { kind: "project_default" }, requires_person: ruleSwitch.checked });
   });
-  for (const select of [project, owner, client]) select.addEventListener("change", () => { syncControls(); void load(); });
+  ruleForm?.addEventListener("submit", event => {
+    event.preventDefault();
+    if (!policy) return;
+    void submitRule({ kind: "set", scope: { kind: "project_default" }, requires_person: ruleSwitch.checked });
+  });
+
+  async function loadReviews() {
+    const rgen = ++reviewsGeneration;
+    busy(reviewsBody, true);
+    reviewsBody.replaceChildren(muted(text("loading")));
+    try {
+      const history = await request(query(), "/reviews");
+      if (rgen !== reviewsGeneration || !root.isConnected) return;
+      reviewsLoaded = true;
+      reviewsBody.replaceChildren();
+      if (!history.rows?.length) { reviewsBody.append(muted(text("review-empty"))); return; }
+      const ul = el("ul", "up-reviews-list");
+      for (const item of history.rows) {
+        const li = el("li", "up-review-row");
+        const main = el("div", "up-review-main");
+        main.append(el("strong", "", item.title), el("span", "up-grant-hint", [projectLabelOf(item.project_id), item.decision, item.source || who(item.person), date(item.at)].filter(Boolean).join(" · ")));
+        li.append(main);
+        ul.append(li);
+      }
+      reviewsBody.append(ul);
+      if (history.omitted) reviewsBody.append(muted(text("review-omitted", { count: history.omitted })));
+    } catch (failure) {
+      if (rgen !== reviewsGeneration || !root.isConnected) return;
+      reviewsBody.replaceChildren();
+      const err = el("p", "settings-form-error", "", { role: "alert" });
+      problem(err, failure);
+      reviewsBody.append(err);
+    } finally {
+      if (rgen === reviewsGeneration) busy(reviewsBody, false);
+    }
+  }
+
+  reviewsDisclosure?.addEventListener("toggle", () => {
+    if (reviewsDisclosure.open && !reviewsLoaded) void loadReviews();
+  });
+
+  async function load() {
+    syncScopeUi();
+    const next = ++generation;
+    banner.hidden = true;
+    busy(list, true);
+    reviewsLoaded = false;
+    if (reviewsDisclosure?.open) void loadReviews();
+    try {
+      const params = query();
+      if (owner.value) params.set("owner", owner.value);
+      if (owner.value === "mcp-client" && client.value) params.set("client", client.value);
+      const pid = activeProjectId();
+      const [authRes, dirRes, rulesRes] = await Promise.allSettled([
+        request(params),
+        molisWorkRequest("/api/host/directory-grants"),
+        pid ? request(new URLSearchParams({ project: pid }), "/project-rules") : Promise.resolve(null),
+      ]);
+      if (next !== generation || !root.isConnected) return;
+      if (authRes.status === "fulfilled") {
+        const answer = authRes.value;
+        const last = client.value;
+        client.replaceChildren(new Option(text("all-clients"), ""));
+        for (const item of answer.clients || []) client.add(new Option(item.title, item.id));
+        client.value = (answer.clients || []).some(item => item.id === last) ? last : "";
+        grants = answer.entries || [];
+        const failed = (answer.owners || []).filter(item => item.state === "failed");
+        if (failed.length) { banner.textContent = text(failed.length === answer.owners.length ? "failed" : "partial", { owners: failed.map(item => text(item.owner)).join(text("separator")) }); banner.hidden = false; }
+      } else {
+        grants = [];
+        problem(banner, authRes.reason);
+      }
+      dirGrants = dirRes.status === "fulfilled" && Array.isArray(dirRes.value?.grants) ? dirRes.value.grants : [];
+      policy = rulesRes.status === "fulfilled" ? rulesRes.value : null;
+      syncScopeUi();
+      paintList();
+      paintRules();
+    } finally {
+      if (next === generation) busy(list, false);
+    }
+  }
+
+  if (scopeBar) {
+    for (const btn of scopeBar.querySelectorAll("[data-authorization-scope]")) {
+      btn.addEventListener("click", () => {
+        const target = btn.dataset.authorizationScope;
+        if (target === "all") project.value = "";
+        else if (target === "device") project.value = "device";
+        else if (target === "home") project.value = "home";
+        else if (target === "space") {
+          const firstProject = [...project.options].find(o => isProjectValue(o.value));
+          if (firstProject && !isProjectValue(project.value)) project.value = firstProject.value;
+        }
+        void load();
+      });
+    }
+  }
+  for (const select of [project, owner, client]) select.addEventListener("change", () => { void load(); });
+  originFilter.addEventListener("change", paintList);
+  search.addEventListener("input", paintList);
   part("reload").addEventListener("click", () => { void load(); });
   window.addEventListener("molis:authorization-changed", () => { if (root.isConnected && !saving) void load(); });
-  search.addEventListener("input", paintList); syncControls(true); void load();
+  syncScopeUi();
+  void load();
 };
 globalThis.molisWorkBindAuthorizationSettings(document);
 `;
 
-export const AUTHORIZATION_SETTINGS_STYLES = [
-  ".authorization-view,.authorization-tools,.authorization-actions{display:flex;flex-wrap:wrap;gap:8px}",
-  ".authorization-view [aria-pressed=true],.authorization-row[aria-current=true]{background:var(--nav-active)}",
-  ".authorization-tools{align-items:center;padding:8px 0 16px}",
-  ".authorization-tools>input{flex:1 1 180px;min-width:0}",
-  ".authorization-tools>:is(select,.mw-select-picker){flex:0 1 auto;width:auto;max-width:min(220px,100%)}",
-  ".authorization-tools .mw-select-picker__trigger{width:auto;min-width:112px;max-width:100%}",
-  "[data-authorization-settings]:not([data-view=grants]) :is(.authorization-owner-select,.authorization-client),[data-authorization-settings]:not([data-owner=mcp-client]) .authorization-client{display:none}",
-  ".authorization-settings-body{overflow:auto;padding-bottom:24px}",
-  "[data-authorization-list]{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;max-height:68vh;overflow:hidden auto}",
-  ".authorization-row.mw-btn{justify-content:space-between;width:100%;min-width:0;min-height:44px;text-align:start;border:1px solid var(--line)}",
-  ".authorization-row strong{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}",
-  ".authorization-row span{flex:none}",
-  ".authorization-facts{display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr);gap:8px 16px}",
-  ".authorization-facts dd{margin:0}",
-  ".authorization-facts dt{color:var(--muted)}",
-  ".authorization-actions{margin-top:16px}",
-  ".authorization-confirm{border:1px solid var(--line);border-radius:var(--radius-control);padding:10px}",
-  ".authorization-operation,.authorization-targets{min-width:0;border:0;padding:0;margin:4px 0}",
-  ".authorization-targets{padding-inline-start:12px}",
-  ".authorization-candidate+.authorization-candidate{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}",
-  "@media(max-width:720px){[data-authorization-layout]{grid-template-columns:1fr}[data-authorization-list]{max-height:38vh}}",
-].join("");
+export const AUTHORIZATION_SETTINGS_STYLES = PERSONAL_CROSS_SPACE_STYLES + `
+.up-perm-page{min-width:0;max-width:100%}
+.authorization-settings-body{flex:1;min-height:0;min-width:0;max-width:100%;overflow:auto;padding-bottom:40px}
+.up-scope-wrap{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:12px;min-width:0;max-width:100%}
+.up-scope{flex:0 1 auto}
+.up-scope-select{width:auto;max-width:min(240px,100%);min-width:0}
+.up-sum{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-bottom:12px;font-size:var(--type-note-size,12px);color:var(--muted)}
+.up-sum span{display:inline-flex;align-items:center;gap:4px}
+.up-sum b{color:var(--ink);font-weight:var(--weight-control);font-variant-numeric:tabular-nums}
+.up-ic svg{width:14px;height:14px;display:block}
+.authorization-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:4px 0 14px;min-width:0;max-width:100%}
+.authorization-tools>input{flex:1 1 180px;min-width:0}
+.authorization-tools>:is(select,.mw-select-picker){flex:0 1 auto;width:auto;max-width:min(200px,100%);min-width:0}
+.up-perm-groups{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0}
+.up-perm-card{display:grid;grid-template-columns:minmax(0,1fr);gap:0;min-width:0}
+.up-grant{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:10px 14px;border-bottom:1px solid var(--line);min-width:0}
+.up-grant:last-of-type{border-bottom:0}
+.up-grant[data-revoked]{opacity:.6}
+.up-grant-tile{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;flex:none;border-radius:var(--r-control);background:var(--surface-soft);color:var(--muted)}
+.up-grant-copy{flex:1 1 200px;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:2px}
+.up-grant-copy strong{font-size:var(--type-control-size,13px);font-weight:var(--weight-control);color:var(--ink);overflow-wrap:anywhere}
+.up-grant-hint{font-size:var(--type-note-size,12px);line-height:var(--type-note-line-height,1.5);color:var(--muted);overflow-wrap:anywhere}
+.local-directory-settings .local-directory-root{overflow-wrap:anywhere;white-space:break-spaces}
+.local-directory-grant .up-grant-copy p{margin:0}
+.local-directory-reads{margin-top:4px;font-size:var(--type-note-size,12px);color:var(--muted)}
+.local-directory-reads summary{cursor:pointer}
+.up-away-tag{margin-inline-start:6px;padding:1px 6px;border-radius:var(--r-tag,6px);background:var(--surface-soft);color:var(--muted);font-style:normal;font-size:var(--type-note-size,12px);font-weight:400}
+.up-origin{flex:none;padding:2px 8px;border-radius:var(--r-tag,6px);background:var(--surface-soft);color:var(--muted);font-size:var(--type-note-size,12px);white-space:nowrap}
+.up-origin-inline{display:none}
+.up-grant-actions{flex:none;display:inline-flex;align-items:center;gap:6px;margin-inline-start:auto}
+.up-grant-note{margin:0;padding:8px 14px 10px;font-size:var(--type-note-size,12px);line-height:var(--type-note-line-height,1.5);color:var(--muted);border-top:1px solid var(--line);background:var(--surface-soft)}
+.up-detail-panel{margin-top:12px;padding:14px;border:1px solid var(--line);border-radius:var(--r-card);background:var(--surface)}
+.up-detail-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.up-detail-head h2{margin:0;font-size:var(--type-section-size,15px)}
+.authorization-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.authorization-operation,.authorization-targets{min-width:0;border:0;padding:0;margin:4px 0}
+.authorization-targets{padding-inline-start:12px}
+.up-rules-section{margin-top:18px}
+.up-rule-form-foot{padding:0 14px 8px}
+.up-rule-form-foot p{margin:4px 0 0;font-size:var(--type-note-size,12px)}
+.up-rule-list{border-top:1px solid var(--line)}
+.up-rule-list:empty{display:none}
+.up-reviews-disclosure{margin-top:16px;padding-top:10px;border-top:1px solid var(--line)}
+.up-reviews-summary{display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:var(--type-control-size,13px);color:var(--muted);list-style:none}
+.up-reviews-summary::-webkit-details-marker{display:none}
+.up-reviews-summary svg{width:14px;height:14px;transition:transform var(--dur-hover) var(--ease-out)}
+.up-reviews-disclosure[open] .up-reviews-summary svg{transform:rotate(90deg)}
+.up-reviews-body{margin-top:10px}
+.up-reviews-list{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:var(--r-card);background:var(--paper)}
+.up-review-row{padding:9px 14px;border-bottom:1px solid var(--line)}
+.up-review-row:last-child{border-bottom:0}
+.up-review-main{display:grid;gap:2px}
+.up-review-main strong{font-size:var(--type-control-size,13px);font-weight:var(--weight-control);color:var(--ink)}
+@media(max-width:520px){
+  .mw-toggle-group.up-scope{display:none}
+  .up-scope-wrap,.authorization-tools{min-width:0;max-width:100%}
+  .up-scope-select{width:100%;max-width:100%;min-width:0}
+  .authorization-tools>input{flex:1 1 100%;max-width:100%;min-width:0}
+  .authorization-tools>:is(select,.mw-select-picker){flex:1 1 140px;max-width:100%;min-width:0}
+  .up-grant{flex-wrap:wrap;gap:8px 10px;padding:10px 12px}
+  .up-grant-actions{margin-inline-start:auto}
+  .up-origin{display:none}
+  .up-origin-inline{display:inline}
+}
+`;

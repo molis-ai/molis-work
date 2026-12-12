@@ -34,17 +34,32 @@ export function handoffKey(page: WorkflowsPage, run: Run, index: number) {
   return index + ":bar:" + readyState(page, run.chain.links[index]!).ready;
 }
 
-/** The box under a step's heading: the record of its handoff, or what can be done about it now. */
+/** The box under a step's heading: the record of its handoff, or what can be done about it now, and any model answer kept beside it. */
 export function renderHandoff(page: WorkflowsPage, run: Run, index: number) {
+  return handoffBox(page, run, index) + keptHtml(run.steps[index]!);
+}
+
+/** What the model organised for this step after another call had already handed it on: kept for the person to read, not handed on (decision 70). */
+function keptHtml(step: Run["steps"][number]) {
+  const kept = step.kept_handoffs ?? [];
+  if (!kept.length) return "";
+  return `<details class="wf-record mw-disclosure" data-wf-kept><summary><span>${esc(uiText.text("workflows.handoff.kept"))}</span></summary><div class="wf-record__body">`
+    + kept.map(handoff => `<p class="wf-record__label">${esc(when(handoff.at))}</p>${dataHtml(handoff.output)}`).join("") + "</div></details>";
+}
+
+function handoffBox(page: WorkflowsPage, run: Run, index: number) {
   const { ui } = page;
   const step = run.steps[index]!, chain = run.chain;
   if (step.handoff) {
     const handoff = step.handoff, next = label(page, chain.stations[index + 1]!);
+    const rule = typeof handoff.rule === "object" ? uiText.text("workflows.handoff.template", {
+      title: handoff.rule.title_template || "{title}", body: handoff.rule.body_template,
+    }) : handoff.rule;
     const who = handoff.actor === "ai" ? uiText.text("workflows.handoff.ai-done", { next }) : handoff.actor === "function" ? uiText.text("workflows.handoff.rule-done", { next })
       : handoff.actor === "judgment" ? uiText.text("workflows.handoff.judged", { choice: handoff.verdict?.choice || "", next }) : uiText.text("workflows.handoff.manual-done", { next });
     return `<details class="wf-record mw-disclosure"${handoff.actor === "ai" ? " open" : ""}><summary><span class="wf-handoff__kind" data-kind="${handoff.kind}">${esc(kindName(handoff.kind))}</span><span>${esc(who)}</span><span class="wf-muted">${esc(when(handoff.at))}</span></summary>`
       + `<div class="wf-record__body"><p class="wf-record__label">${handoff.actor === "ai" ? esc(uiText.text("workflows.handoff.ai-output")) : esc(uiText.text("workflows.handoff.handed-content"))}</p>${dataHtml(handoff.output)}`
-      + (handoff.rule ? `<p class="wf-record__label">${handoff.actor === "ai" ? esc(uiText.text("workflows.handoff.instruction")) : handoff.actor === "judgment" ? esc(uiText.text("workflows.kind.judgment")) : esc(uiText.text("workflows.handoff.rule"))}</p><pre class="wf-rule">${esc(handoff.rule)}</pre>` : "")
+      + (rule ? `<p class="wf-record__label">${handoff.actor === "ai" ? esc(uiText.text("workflows.handoff.instruction")) : handoff.actor === "judgment" ? esc(uiText.text("workflows.kind.judgment")) : esc(uiText.text("workflows.handoff.rule"))}</p><pre class="wf-rule">${esc(rule)}</pre>` : "")
       + (handoff.verdict ? `<p class="wf-record__label">${esc(uiText.text("workflows.handoff.judgment"))}</p><p class="wf-verdict">${verdictHtml(handoff.verdict)}</p>` : "")
       + `<button class="mw-btn mw-btn--ghost" type="button" data-wf-step="${index + 1}"><span>${esc(uiText.text("workflows.handoff.see-run", { next }))}</span>${ico("arrow")}</button></div></details>`;
   }
@@ -59,7 +74,13 @@ export function renderHandoff(page: WorkflowsPage, run: Run, index: number) {
           ? uiText.text("workflows.handoff.judgment-hold-review")
           : verdict.choice === null ? uiText.text("workflows.handoff.judgment-hold-no-choice")
             : uiText.text("workflows.handoff.judgment-hold-choice", { choice: verdict.choice })) : "";
-        return `<p class="wf-handoff__note is-held">${ico("pause")}<span>${verdict ? `<span>${explanation}</span> · ${verdictHtml(verdict)}` : `<span translate="no">${esc(reason)}</span>`}</span></p>`;
+        const note = `<p class="wf-handoff__note is-held">${ico("pause")}<span>${verdict ? `<span>${explanation}</span> · ${verdictHtml(verdict)}` : `<span translate="no">${esc(reason)}</span>`}</span></p>`;
+        // A judgment's own hold: the person may run that station's judgment again (`workflows.instances.retry`).
+        if (chain.links[index]?.kind !== "judgment" || step.pending) return note;
+        const busy = ui.busy && ui.busy.index === index;
+        return note + `<p class="wf-handoff__bar"><span class="wf-muted">${esc(uiText.text("workflows.handoff.retry-station-hint"))}</span>`
+          + `<button class="mw-btn mw-btn--secondary" type="button" data-wf-action="retry-station" data-index="${index}"${busy ? ' aria-disabled="true" aria-busy="true"' : ""}>`
+          + `${busy ? '<span class="mw-spinner" aria-hidden="true"></span>' : ico("refresh")}<span>${esc(busy ? uiText.text("workflows.handoff.judging") : uiText.text("workflows.handoff.retry-station"))}</span></button></p>`;
       }
       return `<p class="wf-handoff__note">${ico("pause")}<span>${esc(uiText.text("workflows.handoff.ended-here"))}</span></p>`;
     }
@@ -80,7 +101,7 @@ export function renderHandoff(page: WorkflowsPage, run: Run, index: number) {
   if (!step.pending && ui.handoff?.index === index && ui.handoff.mode === "manual") {
     const draft = ui.handoff.draft;
     return `<form class="wf-manual" data-wf-manual><header><strong>${esc(uiText.text("workflows.manual.hand-to", { next }))}</strong><span class="wf-muted">${esc(uiText.text("workflows.manual.hint"))}</span></header>`
-      + `<label class="mw-field"><span class="mw-field__label">${esc(uiText.text("workflows.field.title"))}</span><input class="mw-input" name="title" maxlength="200" value="${esc(draft.title)}"${busy ? " disabled" : ""}></label>`
+      + `<label class="mw-field"><span class="mw-field__label">${esc(uiText.text("workflows.field.title"))}</span><input class="mw-input" name="title" value="${esc(draft.title)}"${busy ? " disabled" : ""}></label>`
       + `<label class="mw-field"><span class="mw-field__label">${esc(uiText.text("workflows.field.body"))}</span><textarea class="mw-textarea" name="body" data-fit rows="5"${busy ? " disabled" : ""}>${esc(draft.body)}</textarea></label>`
       + `<footer><span class="wf-kbd-hint"><kbd class="mw-kbd">${esc(MOD)} ↵</kbd>${esc(uiText.text("workflows.manual.hand-over"))}<kbd class="mw-kbd">Esc</kbd>${esc(uiText.text("workflows.manual.not-now"))}</span>`
       + `<button class="mw-btn mw-btn--secondary" type="button" data-wf-action="handoff-cancel"${busy ? " disabled" : ""}>${esc(uiText.text("workflows.manual.not-now"))}</button>`
@@ -97,8 +118,11 @@ export function renderHandoff(page: WorkflowsPage, run: Run, index: number) {
     + `<button class="mw-btn mw-btn--primary" type="button" data-wf-action="continue" data-index="${index}"${busy ? ' aria-disabled="true" aria-busy="true"' : ""}>${busy ? '<span class="mw-spinner" aria-hidden="true"></span>' : ico("arrow")}<span>${esc(working)}</span></button></p>`;
 }
 
-/** Hands the content over: a manual link first shows what will be handed, the others go on at once. */
-export async function resumeRun(page: WorkflowsPage, index: number, manual?: { title: string; body: string }, options: { retry?: boolean } = {}) {
+/**
+ * Hands the content over: a manual link first shows what will be handed, the others go on at once. `station` retries the station a
+ * judgment stopped at (the run goes on again only through that action).
+ */
+export async function resumeRun(page: WorkflowsPage, index: number, manual?: { title: string; body: string }, options: { retry?: boolean; station?: boolean } = {}) {
   const { ui, view } = page;
   if (ui.busy) return;
   const run = ui.instance!, link = run.chain.links[index]!, revision = page.navId;
@@ -112,8 +136,9 @@ export async function resumeRun(page: WorkflowsPage, index: number, manual?: { t
       if (!current()) return;
       ui.handoff = { index, mode: "manual", input: preview.input, draft: { title: preview.input.title, body: preview.input.body } };
     } else {
-      const answer = await page.api<InstanceAnswer>("/instances/" + run.instance_id + "/continue", { from: index, updated_at: run.updated_at,
-        ...(!pending ? manual : {}), ...(options.retry ? { retry_action: true } : {}) });
+      const answer = options.station ? await page.api<InstanceAnswer>("/instances/" + run.instance_id + "/retry", { updated_at: run.updated_at })
+        : await page.api<InstanceAnswer>("/instances/" + run.instance_id + "/continue", { from: index, updated_at: run.updated_at,
+          ...(!pending ? manual : {}), ...(options.retry ? { retry_action: true } : {}) });
       if (!current()) return;
       ui.instance = answer.instance; ui.handoff = null; ui.step = answer.instance.current;
       if (answer.instance.steps[index]?.handoff) {

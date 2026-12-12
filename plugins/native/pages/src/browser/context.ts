@@ -1,8 +1,5 @@
-import { wholeEnds } from "../whole-characters.js";
-import { closingBlank } from "./blank.js";
 import { docText } from "./dom.js";
 import { fillGoalSelect } from "./menus.js";
-import { showNote } from "./notes.js";
 import type { PagesPage } from "./page.js";
 import type { SurfaceDetail } from "./types.js";
 
@@ -18,25 +15,10 @@ export function publishContext(page: PagesPage) {
     if (unsaved) {
       context.unsaved = true;
       const text = docText(editor ? Editor.getDoc(editor) : sel.body);
-      if (text) {
-        // Back off if the cut separates a supplementary Unicode character.
-        const prefix = (length: number) => text.slice(0, length - ((text.codePointAt(length - 1) ?? 0) > 0xffff ? 1 : 0));
-        let low = 0, high = Math.min(text.length, 20000);
-        context.draft_text = prefix(high);
-        if (JSON.stringify(context).length >= 32000) {
-          // The receiver budgets the whole JSON string, including escaping; only the excerpt may shrink.
-          while (low < high) {
-            const middle = Math.ceil((low + high) / 2);
-            context.draft_text = prefix(middle);
-            if (JSON.stringify(context).length < 32000) low = middle; else high = middle - 1;
-          }
-          context.draft_text = prefix(low);
-          if (!context.draft_text) delete context.draft_text;
-        }
-      }
+      if (text) context.draft_text = text;
     }
   }
-  bench.setAttribute("data-assistant-context", JSON.stringify(context)); page.landing.report(); closingBlank(page);
+  bench.setAttribute("data-assistant-context", JSON.stringify(context)); page.landing.report();
 }
 
 
@@ -80,11 +62,8 @@ function objectsFocus(page: PagesPage): SurfaceDetail | null {
   return { context_id: "pages-objects:" + picked.map((record) => record.id + "@" + record.version).sort().join(","),
     plugin_id: page.host.pluginId, activity: "selecting", granularity: "objects", ...(rect ? { screen: { rect, placement: "below" } } : {}),
     object: { kind: "pages_document", id: picked[0]!.id, version: picked[0]!.version, title: picked[0]!.title },
-    targets: picked.slice(0, 8).map((record) => {
-      const text = record.title + "\n" + docText(record.body);
-      return { kind: "object", role: "object", text: wholeEnds(text.slice(0, 1500)), ...(text.length > 1500 ? { truncated: true } : {}),
-        ref: { kind: "pages_document", id: record.id, version: record.version, title: record.title } };
-    }) };
+    targets: picked.map((record) => ({ kind: "object", role: "object", text: record.title + "\n" + docText(record.body),
+      ref: { kind: "pages_document", id: record.id, version: record.version, title: record.title } })) };
 }
 
 export function paintPicked(page: PagesPage) {
@@ -110,7 +89,13 @@ export function clearPicked(page: PagesPage) {
   reportFocus(page);
 }
 
-const placeOf = (detail: SurfaceDetail | null) => (detail ? detail.context_id + (detail.screen ? Object.values(detail.screen.rect).map(Math.round).join() : "") : "");
+const placeOf = (detail: SurfaceDetail | null) => {
+  if (!detail) return "";
+  const owner = detail.belongs_to as { kind?: string; id?: string; title?: string } | undefined;
+  return detail.context_id
+    + (owner ? `\0${owner.kind ?? ""}:${owner.id ?? ""}:${owner.title ?? ""}` : "")
+    + (detail.screen ? Object.values(detail.screen.rect).map(Math.round).join() : "");
+};
 
 export function reportFocus(page: PagesPage) {
   page.landing.report();
@@ -143,7 +128,7 @@ export function syncEditorChrome(page: PagesPage) {
   publishContext(page);
   reportFocus(page);
   const compareVersions = page.el("[data-pages-compare-versions]");
-  if (compareVersions) compareVersions.hidden = (sel?.artifact_version ?? 0) < 2;
+  if (compareVersions) compareVersions.hidden = (sel?.fixed_ordinal ?? 0) < 2;
   const diffDialog = page.el<HTMLDialogElement>("[data-pages-version-diff][open]");
   if (diffDialog && diffDialog.dataset.pageId !== sel?.id) diffDialog.close();
   if (!sel) return;
@@ -154,8 +139,7 @@ export function syncEditorChrome(page: PagesPage) {
   }
   fillGoalSelect(page);
   const artifactBar = page.el("[data-pages-artifact-bar]");
-  if (artifactBar) artifactBar.textContent = sel.publication_pending ? uiText.text("pages.version.continue") : sel.artifact_version > 0 ? uiText.text("pages.version.again") : uiText.text("pages.version.save");
-  if (sel.publication_pending) showNote(page, "", false);
+  if (artifactBar) artifactBar.textContent = sel.fixed_ordinal > 0 ? uiText.text("pages.version.again") : uiText.text("pages.version.save");
 }
 
 export function markSelected(page: PagesPage, id: string) {

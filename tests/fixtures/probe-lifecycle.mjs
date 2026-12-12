@@ -1,118 +1,270 @@
-// W4-01 (specs/archive/repository-anti-corruption/slices/w5-02-registry.md §6): one phase of the probe's lifecycle, run by
-// tests/probe-plugin.test.ts inside a copy of the repository where the probe is a built-in. Every import resolves to that copy's
-// builds, so the Host here is the one the generator and the build produced from the probe's own package. The phase prints one
-// JSON line of what it saw; the test asserts on it.
-//
-//   node probe-lifecycle.mjs first <home>                 enable, discover, invoke (route and action), undo, search, files, methods
-//   node probe-lifecycle.mjs after-upgrade <home> <id>    the upgraded version and the notes it kept; disable, revoke, uninstall
+// Run against the app that ships the probe or the unmodified app that installs its package.
+// Restart in a fresh process so the Host loads the rebuilt registration and the kept package from disk.
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { promisify } from "node:util";
+import { declaredUndo } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
-import { createDesktopWebCore } from "@molis-ai/molis-work-app-desktop";
-import { homeAgentDefinitions, MolisWorkLocalHost, molisWorkHostProjectReference, runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
+import { createDesktopWebCore, openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { bindPersonalSpaceAuthority, discoverRuntimeSyncCollections, homeAgentDefinitions, MolisWorkLocalHost, molisWorkHostProjectReference,
+  installDatabaseOf, pluginInstallRecords, pluginPackageExport, projectArtifactDeclaration, runningPluginDirectory, runningPluginPlatform, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 
-const [phase, home, givenProject] = process.argv.slice(2);
-const PLUGIN_ID = "5e20f0a3-18e4-472d-bdea-d804c0e6c437", KEY = "probe";
+const [mode, scratch, saved] = process.argv.slice(2);
+const home = join(scratch, mode);
+const restart = saved && JSON.parse(saved);
+const id = "5e20f0a3-18e4-472d-bdea-d804c0e6c437";
+const space = ensureStorageSpace(home, personalStorageSpace("https://auth.example.test", "work", "probe"));
+const release = bindPersonalSpaceAuthority(home, space.spaceId, () => {});
 const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
-const token = randomUUID();
-// The probe exercises the plugin lifecycle within this explicitly selected Home.
-const server = createDesktopWebCore({ ptyClientFilePath: () => "" })({ homeDirectory: home, localHost: host, controlToken: token });
+const withCatalog = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
+const server = createDesktopWebCore({ ptyClientFilePath: () => "" })({ homeDirectory: home, localHost: host });
 await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
 const origin = `http://127.0.0.1:${server.address().port}`;
-const request = async (path, method = "GET", body) => {
-  const response = await fetch(origin + path, { method, headers: { origin, "content-type": "application/json", "x-molis-work-control-token": token,
-    "x-molis-work-idempotency-key": randomUUID() }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+const token = readFileSync(join(home, "config/web-control-token"), "utf8").trim();
+async function request(path, method = "GET", body) {
+  const response = await fetch(origin + path, { method, headers: { origin, "content-type": "application/json",
+    "x-molis-work-control-token": token, "x-molis-work-idempotency-key": randomUUID() }, body: JSON.stringify(body) });
   const text = await response.text();
-  let json = null;
-  try { json = JSON.parse(text); } catch { json = { text }; }
-  return { status: response.status, body: json };
-};
-const revision = projectId => projectPluginRevision({ get: async path => (await request(path)).body }, projectId);
-const out = {};
-try {
-  let projectId = givenProject, databasePath;
-  if (phase === "first") {
-    const created = await request("/api/settings/projects", "POST", { display_name: "Probe project", user_confirmed: true });
-    out.created = created.status;
-    projectId = created.body.project.project_id;
-    databasePath = created.body.project.database_path;
-    out.project_id = projectId;
-    out.database_path = databasePath;
-  } else {
-    databasePath = process.argv[5];
-  }
-  const ref = molisWorkHostProjectReference({ databasePath, projectId });
-  const prefix = `/projects/${encodeURIComponent(projectId)}`, routes = `${prefix}/api/plugins/${PLUGIN_ID}`;
-  const owner = async () => await host.localPersonContext(ref);
-  const discovered = async () => (await host.actionClient(ref).discover(await owner()))
-    .filter(view => view.provider.plugin_id === PLUGIN_ID).map(view => view.capability_id).sort();
-  const methods = () => homeAgentDefinitions(home).methods().filter(method => method.owner_id === PLUGIN_ID).map(method => `${method.skill_id}@${method.version}`);
-  const platform = () => host.withProject(ref, runtime => runningProjectPlatform(runtime.store, projectId));
-  const installation = async () => {
-    const record = (await platform()).runtime.list().find(item => item.plugin_id === PLUGIN_ID);
-    return record ? { install_id: record.install_id, state: record.state, error: record.last_error_code, version: record.version, trust: typeof record.publisher_trust === "string" ? record.publisher_trust : record.publisher_trust?.level ?? null } : null;
-  };
+  return { status: response.status, body: response.headers.get("content-type")?.includes("application/json") ? JSON.parse(text) : text };
+}
 
-  if (phase === "first") {
-    out.before_enable = { discovered: await discovered(), route: (await request(`${routes}/notes`)).status };
-    out.enable = (await request(`/api/settings/projects/${encodeURIComponent(projectId)}/plugins`, "POST", { plugin_id: KEY, expected_revision: await revision(projectId) })).status;
-    out.installation = await installation();
-    out.discovered = await discovered();
-    const first = await request(`${routes}/notes`, "POST", { title: "first probe note" });
-    out.create_route = { status: first.status, title: first.body.note?.title };
-    out.list_route = (await request(`${routes}/notes`)).body.notes?.map(note => note.title);
-    // The undo the create declares: its output mapped onto the remove command's input.
-    const note = first.body.note;
-    const undone = await host.actionClient(ref).invoke(await owner(), { capability_id: "probe.notes.remove", version: 1 }, { id: note.id, expected_updated_at: note.updated_at });
-    out.undo = { result: undone, left: (await request(`${routes}/notes`)).body.notes?.length };
-    out.kept = (await request(`${routes}/notes`, "POST", { title: "kept probe note" })).status;
-    let search = null;
-    for (let attempt = 0; attempt < 40 && !search?.includes("kept probe note"); attempt++) {
-      if (attempt) await new Promise(resolve => setTimeout(resolve, 250));
-      search = JSON.stringify((await request(`${prefix}/api/search/query`, "POST", { query: "kept probe note" })).body);
+// Follow the document and assets advertised by the workbench, including the installation pinned to a framed page.
+async function page(prefix, surface, record) {
+  const stage = prefix + "/?openSurface=" + surface;
+  const shell = await fetch(origin + stage);
+  const html = await shell.text();
+  assert.equal(shell.status, 200);
+  const section = html => html.split('data-work-surface="' + surface + '"')[1]?.split("</section>")[0];
+  const source = section(html)?.match(/data-plugin-page-source="([^"]+)"/)?.[1]?.replaceAll("&amp;", "&");
+  const frame = source && await fetch(origin + source);
+  const body = section(frame ? await frame.text() : html);
+  const document = JSON.parse(body.match(/data-plugin-document>(.*?)<\/script>/s)[1]);
+  const bundle = body.match(/data-plugin-client="([^"]+)"/)[1];
+  const style = document.match(/href="([^"]+\.css)"/)?.[1];
+  const script = "/assets/molis-work-plugins/" + bundle + ".js";
+  const bundleResponse = await request(script);
+  const session = html.match(/name="molis-work-page-session" content="([^"]+)"/)?.[1];
+  const cookie = shell.headers.getSetCookie().find(row => row.startsWith("molis-work-web-"))?.split(";")[0];
+  const projection = source && await fetch(origin + source, { headers: { accept: "application/json", cookie, "x-molis-work-page-session": session } });
+  const client = projection && (await projection.json()).page?.client;
+  const module = client && await fetch(origin + client, { headers: { origin: "null", "sec-fetch-dest": "script" } });
+  const marker = "Probe notebook";
+  const address = path => {
+    const url = new URL(path, origin);
+    if (url.searchParams.has("installation")) {
+      const pin = JSON.parse(url.searchParams.get("installation"));
+      assert.equal(pin.install_id, record.install_id);
+      assert.equal(pin.installation_generation, record.installation_generation);
+      assert.equal(pin.manifest_digest, record.manifest_digest);
+      url.searchParams.set("installation", pin.scope);
     }
-    out.search_finds_note = search.includes("kept probe note");
-    const sources = (await request(`${prefix}/api/side/files/sources`)).body.sources ?? [];
-    const source = sources.find(item => item.kinds.some(kind => kind.kind === "probe_note"));
-    out.file_source = source ? { plugin_id: source.plugin_id,
-      titles: (await request(`${prefix}/api/side/files/entries?source=${encodeURIComponent(source.id)}`)).body.page?.entries.map(entry => entry.title) } : null;
-    out.methods = methods();
-  } else {
-    // The first request starts the project's plugins on this Host, as a page would.
-    const upgraded = await request(`${routes}/notes`);
-    out.notes_after_upgrade = upgraded.body.notes?.map(note => note.title) ?? upgraded.body;
+    if (url.searchParams.has("v")) url.searchParams.set("v", "digest");
+    if (url.searchParams.has("k")) url.searchParams.set("k", "key");
+    return url.pathname.replace(prefix, "/projects/:project") + url.search;
+  };
+  return {
+    stage: address(stage),
+    frame: source ? [address(source), frame.status, projection.status] : null,
+    style: style ? [style, (await request(style)).status] : null,
+    script: [script, bundleResponse.status],
+    client: client ? [address(client), module.status] : null,
+    marker: { document: document.includes(marker), script: bundleResponse.body.includes(marker), module: module ? (await module.text()).includes(marker) : false },
+  };
+}
+
+async function walk() {
+  const created = restart ? null : await request("/api/settings/projects", "POST", { display_name: "Probe project", user_confirmed: true });
+  if (created) assert.equal(created.status, 201, JSON.stringify(created.body));
+  const { project_id: projectId, database_path: databasePath } = created ? created.body.project : restart;
+  const ref = molisWorkHostProjectReference({ databasePath, projectId });
+  const prefix = `/projects/${projectId}`, notes = `${prefix}/api/plugins/${id}/notes`, trust = prefix + "/api/plugin-trust";
+  const owner = () => host.localPersonContext(ref);
+  const client = host.actionClient(ref);
+  const call = async (capability_id, input) => client.invoke(await owner(), { capability_id, provider_id: id }, input);
+  const list = () => call("probe.notes.list", {});
+  const titles = body => body.notes.map(note => note.title);
+  const actions = async () => (await client.discover(await owner())).filter(view => view.provider.plugin_id === id)
+    .sort((a, b) => a.capability_id.localeCompare(b.capability_id));
+  const methods = () => homeAgentDefinitions(home).methods().filter(method => method.owner_id === id).map(method => method.skill_id);
+  const prompts = () => homeAgentDefinitions(home).prompts().filter(view => view.owner_id === id).map(view => [view.prompt_id, view.source.state]);
+  const platform = () => host.withProject(ref, runtime => runningPluginPlatform(runtime.store, projectId, id));
+  const records = () => host.withProject(ref, runtime => pluginInstallRecords(installDatabaseOf(runtime.store.db)).list().filter(row => row.plugin_id === id));
+  const overview = async () => (await request(trust + "/overview")).body.plugins.filter(row => row.plugin_id === id);
+  const installation = async () => {
+    const rows = await records(), running = await platform();
+    const record = running?.runtime.list().find(row => row.plugin_id === id) ?? rows[0];
+    return { state: record?.state, stored: rows.map(row => row.state), listed: (await overview()).map(row => row.state),
+      execution: record?.execution, error: record?.last_error_code, digest: !!record?.manifest_digest };
+  };
+  const membership = async method => {
+    const expected_revision = await projectPluginRevision({ get: async path => (await request(path)).body }, projectId);
+    return request(`/api/settings/projects/${projectId}/plugins`, method, { plugin_id: id, expected_revision });
+  };
+  const install = async file => {
+    if (mode === "shipped") {
+      const result = await membership("POST");
+      assert.equal(result.status, 200, JSON.stringify(result.body));
+    } else {
+      const { stdout } = await promisify(execFile)(process.execPath, ["--import", "tsx", "apps/desktop/launchers/cli/main.ts", "plugin", "install", join(scratch, file), projectId],
+        { env: { ...process.env, MOLIS_WORK_HOME: home, MOLIS_WORK_WEB_URL: origin }, timeout: 60_000 });
+      assert.deepEqual(JSON.parse(stdout.trim().split("\n").at(-1)).installed, { plugin_id: id });
+    }
+  };
+  const visible = async () => {
+    const route = await request(notes);
+    return { route: route.status, code: route.body.code ?? null, actions: (await actions()).map(view => view.capability_id), methods: methods() };
+  };
+  if (!restart) {
+    out.before = await visible();
+    await install("initial.json");
+    out.enabled = (await request(notes)).status;
     out.installation = await installation();
-    out.methods_after_upgrade = methods();
+    const views = await actions();
+    out.discovered = views.map(({ capability_id, action }) => [capability_id, action.audiences]);
+    const { project_id, official, ...provider } = views[0].provider;
+    for (const view of views) assert.deepEqual(view.provider, views[0].provider);
+    out.official = official ?? null;
+    assert.equal(project_id, projectId);
+    out.provider = provider;
+    const running = await platform();
+    const directoryFor = locale => runWithLocale(locale, () => runningPluginDirectory(running.supervisor, home).find(entry => entry.plugin_id === id));
+    const directory = directoryFor("zh");
+    out.locales = { zh: directory.name, en: directoryFor("en").name, ja: directoryFor("ja").name };
+    const [original] = await records();
+    out.package_digest = !!original.package_digest;
+    out.chosen = directory.chosen;
+    out.views = directory.ui.views.map(view => view.slot);
+    Object.assign(out, await page(prefix, directory.id, original));
 
-    const disable = await request(`/api/settings/projects/${encodeURIComponent(projectId)}/plugins`, "DELETE", { plugin_id: KEY, expected_revision: await revision(projectId) });
-    out.disable = disable.status === 200 ? 200 : disable;
-    const disabled = await request(`${routes}/notes`);
-    out.disabled = { route: disabled.status, code: disabled.body.code ?? null, discovered: await discovered(), methods: methods(), state: (await installation())?.state };
-    out.reenable = (await request(`/api/settings/projects/${encodeURIComponent(projectId)}/plugins`, "POST", { plugin_id: KEY, expected_revision: await revision(projectId) })).status;
-    out.reenabled = { notes: (await request(`${routes}/notes`)).body.notes?.map(note => note.title), state: (await installation())?.state };
+    const settingsPath = "/settings/" + id, query = "?project=" + projectId;
+    const listed = async suffix => (await request("/settings/appearance" + suffix)).body.includes(settingsPath);
+    out.settings_listed = { personal: await listed(""), project: await listed(query), page: (await request(settingsPath + query)).status };
+    const readSetting = async () => {
+      const { source, value } = (await call("probe.settings.read", { keys: ["notebook"] })).values[0];
+      return { source, value };
+    };
+    const { install_id, manifest_digest, installation_generation } = original;
+    const writeSetting = async (layer, change) => {
+      const reply = await request("/api/settings/plugin-entries/write", "POST", { plugin_id: id, project_id: projectId, scope: "project",
+        plugin_install_id: install_id, manifest_digest, installation_generation, key: "notebook", layer, change, request_id: randomUUID() });
+      assert.equal(reply.status, 200, JSON.stringify(reply.body));
+      return readSetting();
+    };
+    out.settings = [await readSetting(), await writeSetting("personal", { set: "Mine" }), await writeSetting("project", { set: "Team" }),
+      await writeSetting("project", { inherit: true })];
+    out.methods = methods();
+    out.prompts = prompts();
 
-    // Revoke: without the write permission the probe does not start (an installation holds every permission it declares).
-    const running = await platform(), { install_id } = await installation();
-    const grants = running.runtime.list().find(item => item.install_id === install_id).grants;
-    await running.runtime.stop(install_id);
-    running.runtime.grant(install_id, grants.filter(permission => permission !== "probe:write"));
-    let refused = null;
-    try { await running.runtime.start(install_id); } catch (error) { refused = error?.code ?? String(error); }
-    out.revoked = { start: refused, route: (await request(`${routes}/notes`)).status, discovered: await discovered() };
-    running.runtime.grant(install_id, grants);
-    // Install means grant (batch 109): no check refuses the narrowed start beforehand; its start fails where it reaches what it lacks,
-    // which the Runtime records as a crash (the system's stop), so the restored installation is recovered rather than started.
-    await running.runtime.recover(install_id);
-    out.restored = (await request(`${routes}/notes`)).status;
+    const first = await request(notes, "POST", { title: "first probe note" });
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    out.create_route = { status: first.status, title: first.body.note.title };
+    out.list_route = titles((await request(notes)).body);
+    const undo = declaredUndo(views.find(view => view.capability_id === "probe.notes.create"), first.body);
+    out.undo = { result: await client.invoke(await owner(), undo.reference, undo.input), left: titles(await list()) };
+    const kept = await request(notes, "POST", { title: "kept probe note" });
+    out.kept = kept.status;
+    out.action = titles(await list());
+    const note = kept.body.note;
 
-    await running.runtime.stop(install_id);
-    await running.runtime.uninstall(install_id, { retain_private_data: false });
-    out.uninstalled = { state: (await installation())?.state ?? null, route: (await request(`${routes}/notes`)).status, discovered: await discovered(), methods: methods() };
+    for (let i = 0; i < 40; i++) {
+      if (i) await delay(250);
+      const search = await request(prefix + "/api/search/query", "POST", { query: note.title });
+      const hit = search.body.hits?.find(row => row.subject.kind === "probe_note" && row.subject.id === note.id);
+      out.search = hit?.title;
+      out.event = (await list()).delivered === note.id;
+      if (hit && out.event) break;
+    }
+    const sources = (await request(prefix + "/api/side/files/sources")).body.sources;
+    const source = sources.find(item => item.kinds.some(kind => kind.kind === "probe_note"));
+    out.files = source && { plugin_id: source.plugin_id, titles: (await request(prefix + "/api/side/files/entries?source=" + encodeURIComponent(source.id))).body.page.entries.map(entry => entry.title) };
+
+    running.wiring.bind({ project_id: projectId, actor_id: (await owner()).actor_id, origin: "user",
+      target_plugin_id: id, target_port: "received", source_plugin_id: id, source_port: "shared" });
+    const { version_uuid, notified } = await call("probe.notes.share", { id: note.id });
+    out.notification = notified;
+    await running.wiring.drain();
+    const shared = await list();
+    out.due = shared.due.includes(note.id);
+    out.received = shared.received === version_uuid;
+    out.wiring = running.wiring.view().plugins.find(plugin => plugin.plugin_id === id).ports;
+    const artifact = await host.withProject(ref, runtime => runtime.artifacts.query.getArtifactVersion(projectId, { version_uuid }));
+    const type = await host.withProject(ref, runtime => projectArtifactDeclaration(runtime.store.db, artifact));
+    out.type = type.title;
+    out.preview = (await call(type.preview.capability_id, { artifact })).data;
+
+    await host.closeProject(ref);
+    const closed = () => !host.projects().some(row => row.project_id === projectId);
+    assert.ok(closed());
+    const collections = await discoverRuntimeSyncCollections(home, space.spaceId, host, withCatalog, () => {});
+    out.sync = collections.filter(row => row.selection.plugin_uuid === id).map(row => [row.selection.collection_id, row.available()]).sort();
+    assert.ok(closed());
+
+    // Replace the package on the live Host. The shipped registration changes with the next app build.
+    if (mode === "installed") await install("updated.json");
+    assert.deepEqual(titles((await request(notes)).body), out.action);
+    assert.deepEqual(await installation(), out.installation);
+    return { project_id: projectId, database_path: databasePath, install_id, manifest_digest, version_uuid, note_id: note.id, out };
   }
+  const artifactType = () => host.withProject(ref, runtime => {
+    const artifact = runtime.artifacts.query.getArtifactVersion(projectId, { version_uuid: restart.version_uuid });
+    return projectArtifactDeclaration(runtime.store.db, artifact)?.title ?? null;
+  });
+  const after = await request(notes);
+  const restarted = await list();
+  assert.deepEqual(restarted.notes, after.body.notes);
+  out.restart = { notes: titles(restarted), same_note: restarted.notes[0].id === restart.note_id, methods: methods(), actions: (await actions()).map(view => view.capability_id) };
+  const [upgraded] = await records();
+  out.upgrade = { same: restart.install_id === upgraded.install_id, changed: restart.manifest_digest !== upgraded.manifest_digest,
+    installation: await installation() };
+
+  out.disable = (await membership("DELETE")).status;
+  out.disabled = { ...await visible(), state: (await installation()).state, type: await artifactType() };
+  out.reenable = (await membership("POST")).status;
+  out.reenabled = { notes: titles((await request(notes)).body), state: (await installation()).state };
+
+  const running = await platform(), { install_id } = upgraded;
+  const toggle = enabled => host.permissions.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: projectId },
+    { scope: { kind: "partition", partitionId: projectId }, subjectKey: `plugin:${id}`, capability: "service:probe:write", enabled });
+  await running.runtime.stop(install_id);
+  await toggle(false);
+  let refused = null;
+  try { await running.runtime.start(install_id); } catch (error) { refused = error.code; }
+  out.revoked = { start: refused, route: (await request(notes)).status, actions: (await actions()).map(view => view.capability_id) };
+  await toggle(true);
+  await running.runtime.recover(install_id);
+  out.restored = (await request(notes)).status;
+
+  const exported = async () => {
+    try {
+      const pkg = await client.invoke(await owner(), { capability_id: pluginPackageExport.capability_id }, { install_id });
+      return { plugin_id: pkg.plugin_id, media_type: pkg.media_type };
+    } catch (error) {
+      return { code: error.code, reason: error.details?.reason };
+    }
+  };
+  out.export_enabled = await exported();
+  await running.runtime.stop(install_id);
+  await running.runtime.uninstall(install_id, { retain_private_data: true });
+  out.uninstalled = { ...await visible(), state: (await records())[0]?.state };
+  await install("updated.json");
+  const back = await request(notes);
+  out.reinstalled = { status: back.status, code: back.body.code, notes: back.body.notes && titles(back.body), state: (await installation()).state };
+  out.export = await exported();
+}
+const out = restart ? restart.out : {};
+try {
+  process.stdout.write(JSON.stringify(await walk() ?? out) + "\n");
 } catch (error) {
-  out.error = error?.stack ?? String(error);
+  console.error(JSON.stringify(out), error);
+  process.exitCode = 1;
 } finally {
   server.closeAllConnections();
-  await new Promise(resolve => server.close(() => resolve()));
+  await new Promise(resolve => server.close(resolve));
   await host.close();
+  release();
 }
-process.stdout.write(`${JSON.stringify(out)}\n`);

@@ -8,6 +8,7 @@ import { openPluginOwnerFiles } from "./plugin-owner-files.js";
 import { personalDocumentOptions } from "./personal-document-options.js";
 import { pendingTeamDrafts } from "./team-recovery-drafts.js";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
+import { revokeCachedTeamIm } from "./cloud-im-client.js";
 
 interface AccountRecovery { personalOwner?: StorageOwner; personalHome: string; userId: string; assertCurrent(): void }
 interface TeamRecovery extends AccountRecovery { teamHome: string }
@@ -77,6 +78,7 @@ export async function evictTeamReplica(input: TeamRecovery): Promise<void> {
       const team = teamDescriptor(ctx), teamOwner = acquireStorageOwner(agentRuntimeDirectory(ctx.team));
       try {
         if (stat(ctx.purging)) throw new Error("TEAM_RECOVERY_PATH_CONFLICT");
+        revokeCachedTeamIm(ctx.personalHome, team.teamId);
         let shelf: ReturnType<typeof personalShelf> | undefined;
         for (const {text, ...source} of pendingTeamDrafts(ctx.team, team.spaceId)) {
           input.assertCurrent();

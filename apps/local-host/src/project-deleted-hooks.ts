@@ -1,3 +1,4 @@
+import { existsSync, realpathSync } from "node:fs";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import path from "node:path";
 import type { ProjectDeletionRecord } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -162,7 +163,8 @@ const registries = new Map<string, ProjectDeletedHooks>();
  * that need its live services (runtimes, indexes, queues) for as long as it runs.
  */
 export function projectDeletedHooksFor(homeDirectory: string): ProjectDeletedHooks {
-  const home = path.resolve(homeDirectory);
+  const resolved = path.resolve(homeDirectory);
+  const home = existsSync(resolved) ? (() => { try { return realpathSync(resolved); } catch { return resolved; } })() : resolved;
   let hooks = registries.get(home);
   if (!hooks) {
     hooks = new ProjectDeletedHooks();

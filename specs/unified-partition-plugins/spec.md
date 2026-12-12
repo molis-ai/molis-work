@@ -1,7 +1,6 @@
 # 统一工作分区：废除个人插件与项目插件之分、星型单向 Push、清零双轨（Unified Partition Plugins）
 
-> **决定 70（2026-11-28）架构演进声明**：本规范与 [`106`～`111`](../post-anticorruption-roadmap/reference/batches/106.md) 在[决定 70](../post-anticorruption-roadmap/reference/decisions.md#decision-70)与[瘦身与统一权限总规范](../slimming-and-unified-permissions/spec.md)下保持星型推送（`D-12` 保留 `111` 原案）与分区同构方向不变，同时在 [`113-4`](../post-anticorruption-roadmap/reference/batches/113.md#batch-113-item-4)／[`113-5`](../post-anticorruption-roadmap/reference/batches/113.md#batch-113-item-5) 作五项上游大一统覆写：① 撤销两类引擎并存（C6/C7），全员有状态插件统一独立分区库 `<partition>/libraries/<plugin_uuid>.db`（WAL）与唯一 `PartitionPluginHost`，删除 `databases.project`；② 撤销运行期签名与 Seatbelt 沙箱（C4），全员统一单扩展进程 `ExtensionHost`（`A1`）+ 懒加载 `srcdoc` iframe（`A2`）+ 唯一 `plugin_uuid`；③ 消除 `personal-space/` 异形目录统一 `<Home>/projects/personal/`，登录仍为必需、已登录后断网或登录过期不锁本机数据（`BLIND-10`）；④ `S01..S22` Opt-In Manifest 与游标分页/流式 `BlobHandle`/单 SSE 替代总览/同步/推送里的硬编码限额与轮询；⑤ `109` 完成后先落 `113`，再续推 `110`／`111`。
-> 下文保留 `106`～`109` 实施基线，涉及运行期签名、`databases.project`、`personal-space/` 与固定条数上限的条款以总规范与 `113.md` 为准。
+> **终态架构口径（[决定 70](../post-anticorruption-roadmap/reference/decisions.md#decision-70)／[决定 72](../post-anticorruption-roadmap/reference/decisions.md#decision-72)／[决定 87](../post-anticorruption-roadmap/reference/decisions.md#decision-87)，`113`/`113.1` 已落地）**：本规范与 [`106`～`111`](../post-anticorruption-roadmap/reference/batches/106.md) 保持分区同构与个人空间→项目单向推送方向，并已由第 `113`/`113.1` 批完成全部底座大一统：① 撤销两类存储引擎并存（原 C6/C7），全员有状态插件统一独立分区库 `<partition>/libraries/<plugin_uuid>.db`（`WAL + NORMAL` + 懒打开）与唯一 `PartitionPluginHost`，已删除 `databases.project`；② 撤销运行期/安装期签名、版本与 Seatbelt 沙箱（原 C4），全员统一单扩展进程 `ExtensionHost`（`A1`）+ 按需懒加载 `srcdoc` iframe（`A2`）+ 唯一 `plugin_uuid`，个人空间已于 `113.1` 开放外部代码包安装（带全项目影响提示，决定 87 `A5-1`）；③ **`personal-space/` 已于 `113.1` 正式更名为 `<Home>/projects/personal/`（决定 87 `A5-2`）**，登录仍为必需、已登录后断网或登录过期不锁本机数据（`BLIND-10`）；④ `S01..S22` Opt-In Manifest（含 `113.1` 补齐的 `file_handlers`/`ui.icon` 净化 SVG/`ui.views[].toolbar_actions`，决定 87 `A3`）与游标分页/流式 `BlobHandle`/单复用 SSE 替代旧硬编码限额与轮询（客户端 `100_000_000` 硬顶已于 `113.1` 清零）；⑤ 推送协议已按决定 72 升级为 `111` 的「发布＋引用」模型（见下文说明）。下文保留 `106`～`109` 历史实施记录，凡与上述五点冲突处以本段、总规范与 `111.md`/`113.md` 为准。
 
 状态：设计已定，按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)与[合并实施总纲](../plugin-specials-demotion/implementation-plan.md)分批实施。本文描述目标合同；今天的插件与数据位置见[事实归属表](../../docs/SSOT-MATRIX.md)。11 月 24 日本人确认个人助理跨项目读取的边界，见[总览读取权限](#overview-readers)。初审时的代码基线与候选 PR 保留在修订记录。
 
@@ -114,7 +113,7 @@
 | 保护 | 改名、删除、回收已拒（`project-catalog.ts:446-452`、`project-deletion-service.ts:45,121`、`project-sync-admission.ts:9`） | 加：团队共享拒绝；卸载确认不计入；统一写成一条安全不变量（`S-personal-partition-reserved`）。个人空间仍是 `catalog.db` 里的一行（`partition_plugins` 外键要它），目录表照 W5-17 只存 id 不存路径（`project-paths.ts:7-16`），路径只由 `partitionRoot()` 算 |
 | 一个算路径的地方 | 项目主库与库名目录的路径散写在快照策略（`home-store-snapshot.ts:51-62`、`home-snapshot-inventory.ts:108` 遇未登记的 SQLite 直接拒绝快照）、恢复（`home-restore-projects.ts:39-55` 要求每行目录都有 `projects/<id>/molis-work.db`）、升级枚举（`platform-upgrade-stores.ts:49,57-59`）、已装库升级（`installed-database-upgrade.ts:57`）、成果行连接（`plugin-artifact-row-library.ts:42-46`）、卸载清理 | 全部改成只经 `partitionRoot()` 与分区库登记求路径；加「个人空间 + 独立库」的快照与恢复往返测试 |
 | 到期的工作 | 今天 Home 插件常驻，Todo 提醒（`todo.reminders`，`plugins/native/todo/src/plugin.ts:57`）、Jelly 日程、Images 后台队列都由常驻实例跑；调度器只在项目主库里有到期项时唤醒项目（`web-project-schedulers.ts:39-66`） | 平台在 Home 层保留一张**到期登记**：分区实例把「某时刻要做的事」登记给平台调度器（`horizontal/scheduler`），到点只唤醒那个分区的那个插件实例，不起整套监督器；登记随禁用、卸载、删分区清除 |
-| 同构项 | 成果库、过程项、终端、认可、事件、调度、目录都已按项目（`project-host.ts:255,317`、`project-catalog.ts:259`、`project-plugins.ts:174,192`）；已实核 `system-materials-actions.ts` 已按分区，但 `material-original-files.ts:19-48` 与 `material-attachments.ts:24-49` 仍用 `project_id = ""` | 将 `material-original-files.ts` 与 `material-attachments.ts` 改为全分区存储（含 `personal`），清零 `project_id = ""`；**个人空间保留右栏「讨论 / IM」作成员只有本人的群聊（与项目讨论同一套 IM，V12）（R21）；自写 Skill 保持双层——个人全局技能（Home 层，个人空间直接读写不建第二套）+ 项目专属分区技能（R22）** |
+| 同构项 | 成果库、过程项、终端、认可、事件、调度、目录都已按项目（`project-host.ts:255,317`、`project-catalog.ts:259`、`project-plugins.ts:174,192`）；已实核 `system-materials-actions.ts` 已按分区，但 `material-original-files.ts:19-48` 与 `material-attachments.ts:24-49` 仍用 `project_id = ""` | 将 `material-original-files.ts` 与 `material-attachments.ts` 改为全分区存储（含 `personal`），清零 `project_id = ""`；**个人空间保留右栏「讨论 / IM」作成员只有本人的群聊（与项目讨论同一套 IM，V12）（R21）；自写 Skill 保持双层——个人全局技能（Home 层，技能启用设置按 §15 的 2026-12-11 裁定分层）+ 项目专属分区技能（R22）** |
 | 平台导航 | 成果库要项目上下文（`artifact-library-http.ts`）；外部会话两级都有（`web-catalog-routes.ts:105`、`web-project-platform-routes.ts:278`） | 个人空间下「成果」读写个人空间成果库；「外部会话」只列未归入任何项目或个人空间的会话 |
 | 首屏 | 空 Home 走 `/onboarding`，选「空白开始」再进 `/projects/personal/` | 空 Home 直接进个人空间，引导是第一张卡（U11） |
 | 初始启用哪些插件 | 个人插件处处开着；新项目只有 Schedule（`default_enabled`，`plugin-registry.ts:224`） | **按用户选的场景初始化**（V6）：引导与新建项目时挑场景包或说出目的、助理推荐一到三套，采用时启用场景声明的插件（[onboarding-coverage](../onboarding-coverage/spec.md) §3.8、§3.8.1，ONB-50～56；采用路径见 [scene-and-page-contract](../scene-and-page-contract/spec.md) 第 7 节）。平台不写默认名单；空白开始只有声明了 `default_enabled` 的插件（今天只有 Schedule；Shelf 已是纯平台 `system.shelf` 不计入插件列表）。助理可以帮你配置：它提出「给这个分区加/去掉这些插件」，以采用预览的形式给你确认后执行。启用与移除统一走平台动作 `partitions.plugins.set@1`（即 scene-and-page-contract P-3a 计划的 `projects.plugins.set@1`，扩到个人空间，归 `modules/projects`，带成员 revision）；场景包种类与各场景开哪些插件归 onboarding-coverage 与第 52 批，不在本需求里定 |
@@ -200,7 +199,7 @@
 
 ### 6.2 AI 与 MCP
 
-- 绑在某项目的外部 MCP 客户端、项目 Agent、以后的团队成员只能碰那个分区；个人空间对它们来说是另一个分区，今天的逐客户端逐项目授权（S-08，`config/mcp-tools.json`）已经能隔开。加一条：个人空间**永不作为默认分区**，外部 MCP 要碰个人空间必须在 MCP 管理页单独确认绑定（`S-mcp-personal-binding`）。
+- 绑在某项目的外部 MCP 客户端、项目 Agent、以后的团队成员只能碰那个分区；个人空间对它们来说是另一个分区，今天的逐客户端逐项目授权（S-08，`config/mcp-tools.json`）已经能隔开。加一条：个人空间**永不作为默认分区**，外部 MCP 首次请求个人空间时，由本人在当前页面（含设置页）的确认卡选择允许、仅这次对话或不允许（`S-mcp-personal-binding`）。
 - `scope: "home"` 的 MCP 授权（`project_id: null`，`apps/local-host/src/mcp-action-grants.ts:39,85,108`）随普通插件动作改分区作用域而失效；干净 v1，不迁移授权，用户重新授权。
 - **个人助理的位置。** 助理是 Home 级系统调用方（今天以 `project_id: null` 运行，`assistant-followups.ts:463`、`assistant-memory-bridge.ts:67`），不是某个分区里的插件：你在哪个分区，它就以那个分区为当前工作分区；跨项目仅取[本人显式授予的项目和摘要字段](#overview-readers)；本人记忆跟人走、分区记忆留在分区；`assistant-service-shared.ts:132-135` 把 `"personal"` 当作通配的写法删掉，改为明确规则。项目 Agent 只在它的项目分区里。
 - 推送由本机本人发起，或由本人**按目标项目**授权过的助理直接执行（U7）：授权在设置里可随时撤回，每次推送留记录并通知本人；项目 Agent、外部 MCP、工作流不能推；覆盖已被别人改过的副本、撤回并删除副本、**推送时需要在目标分区新启用插件**，都要本人逐次确认（助理获准推送不等于获准改项目的插件配置）。
@@ -215,7 +214,7 @@
 
 ## 7. 推送（Push）契约
 
-> **2026-11-30 [决定 72](../post-anticorruption-roadmap/reference/decisions.md#decision-72) ①：推送改为「发布 + 引用」，本节 7.2～7.4 中的副本复制、三步提交与私有回执、`push_superseded`、`S-push-ledger-repair`、再推覆盖与冲突规则作废**，以[第 111 批](../post-anticorruption-roadmap/reference/batches/111.md)为准；本节由 `111-3` 改写成终态。7.1 的插件声明改为「可发布的对象种类 + 按资产 UUID 只读显示 + 另存成本插件对象」。
+> **2026-11-30 [决定 72](../post-anticorruption-roadmap/reference/decisions.md#decision-72) ①：推送改为「发布 + 引用」，本节 7.2～7.4 中的副本复制、三步提交与私有回执、`push_superseded`、`S-push-ledger-repair`、再推覆盖与冲突规则作废**，以[第 111 批](../post-anticorruption-roadmap/reference/batches/111.md)及其[设计稿](publish-and-reference.md)为准；本节由 `111-3` 改写成终态。7.1 的插件声明改为「可发布的对象种类 + 按资产 UUID 只读显示 + 另存成本插件对象」。
 
 ### 7.1 插件声明（可选；纯工具插件不声明）
 
@@ -285,7 +284,7 @@ CREATE TABLE push_operations (            -- 只记已完成的操作（V2：不
 2. **一次本机提交。** 在写入前执行 `beforeEffect()` 并复核授权、启用、目标版本与分区状态，目标已归档、已删除或调用已撤销即退出。需要启用的先有本人的本次确认，旧结构先按现行规则打开该分区升级。宿主协调同一 SQLite 连接与写事务，原子提交插件内容、目标主库的逐操作来源标记及被覆盖版本，并在**推送人个人空间的账本库**留下该笔已提交操作的私有回执。回执保留补齐账本所需的源 ID、源与目标版本、操作模式与基准、快照摘要、可信操作者及提交时间；不留业务正文。不生成待执行记录。目标库与共享的项目数据均不含源 ID 明文或私有回执。
 3. **结算个人账本。** placement 按同一 `op_id` 对照已提交标记与私有回执，将首次血缘、操作结果和最后接受的版本在个人空间一次写入，成功后回收该私有回执。已结算的重放直接取当时的目标版本；迟到的旧操作不能倒退血缘当前指针。回执与账本只走本人的个人空间流，目标标记走项目流。异机只收到一侧时等待相应事实，不能据推送编号猜原件或操作者。
 
-**原生和签名插件共用的事务边界。** 主库型插件使用宿主的事务连接；独立库型（如 Pages）由宿主在同一事务加入该插件的分区库及本人的私有回执库。沿用 [Storage 已有的同卷、文件身份、回滚日志和事务检查](../../packages/storage/src/sqlite-library-transaction.ts)；现有工具只接一个附库，第 111 批须在 Storage 层兑现所需参与库、连接限制及故障验证。任一库不能安全参加时，在产生业务结果前拒绝。插件只经受限事务端口提交自己的数据，无权选择附库、修改平台表或独立提交。沙箱通过同一宿主端口完成最终提交；准备快照、等插件或外部服务在事务外完成。第 107 批退役的 `artifact_join` 是旧插件声明，不能成为新作者义务。
+**原生和第三方插件共用的事务边界。** 主库型插件使用宿主的事务连接；独立库型（如 Pages）由宿主在同一事务加入该插件的分区库及本人的私有回执库。沿用 [Storage 已有的库事务提交边界](../../packages/storage/src/library-commit.ts)（以及 `packages/storage/src/partition-library.ts` 的分区库隔离与路径检查）；第 111 批须在 Storage 层兑现跨库参与、连接限制及故障验证。任一库不能安全参加时，在产生业务结果前拒绝。插件只经受限事务端口提交自己的数据，无权选择附库、修改平台表或独立提交。沙箱通过同一宿主端口完成最终提交；准备快照、等插件或外部服务在事务外完成。第 107 批退役的 `artifact_join`（及原 `sqlite-library-transaction.ts`）是旧插件声明，不能成为新作者义务。
 
 **中断与补齐（V2）。** 目标提交前中断，各库均无本次写入。提交之后、个人账本结算之前中断，启动或打开个人空间时核对两份匹配的事实，按原操作者和版本补 `outcome='repaired'`，不重跑插件、不改业务内容。缺一侧先等待；不匹配的事实交给诊断。该平台记账例外仍限原决定 `S-push-ledger-repair`。落地时将具体条件和断点用例登记在安全不变量与合同变更文档。
 
@@ -389,7 +388,7 @@ CREATE TABLE push_operations (            -- 只记已完成的操作（V2：不
 | `S-personal-partition-reserved` | `personal` 是保留分区：建项目、导入、同步接收、整项目复制、团队共享不能产生或占用；不能改名、回收、删除、共享 | 每条入口用 `personal` 调用被拒 |
 | `S-partition-isolation` | 插件实例只拿自己分区的库与文件。跨分区总览按[读取权限](#overview-readers)裁决（取代 S-49、扩 S-74） | 本人可读 A、B，个人助理仅获 A 的截止日期时不含标题或 B；撤 A 后缓存和在途交付均收回。项目 Agent／MCP／插件／工作流均拒；分区 A 的实例读 B 的库仍拒 |
 | `S-push-authority` | 推送只由本机本人或本人按目标项目授权过的助理发起（授权可撤）；项目 Agent、外部 MCP、工作流一律拒；覆盖已被改过的副本与撤回删除只认本人逐次确认；`beforeEffect()` 复核；目标版本不符拒；快照带执行态、绑定或密钥引用被拒 | 未授权的助理推被拒、撤销授权后被拒；项目 Agent／MCP 推被拒；助理覆盖已改副本被拒；撤权后零写入；带 `credential_ref` 的快照被拒 |
-| `S-mcp-personal-binding` | 个人空间不作为任何外部客户端的默认分区；外部 MCP 碰个人空间需单独确认绑定 | 未单独绑定的客户端调个人空间被拒 |
+| `S-mcp-personal-binding` | 个人空间不作为任何外部客户端的默认分区；外部 MCP 的个人空间绑定与动作共用本人原地确认卡，仅能绑定稳定会话 | 未答复时拒绝并保留连接工具，拒绝后记住选择 |
 | `S-person-settings-private` | 本人级配置与凭据（`personSettings`、连接器凭据、本人默认连接槽）不给其他成员、未获准 Agent、跨分区客户端；`per_record` 绑定按分区 | 项目 Agent 读本人设置被拒；分区 B 找不到分区 A 的记录绑定；同步出站数据里没有密钥、令牌与本机路径；把密钥类键标 `portable` 被 SDK 拒绝 |
 | `S-sync-enablement-own-choice` | 收到的业务数据不启用插件、不装包、不建项目；只有本人账号下的「分区启用清单」记录能在另一台设备启用插件（V4）；未启用插件的数据挂起等启用 | 接收含未启用插件数据的变更后启用关系不变；伪造的、非本人账号的启用记录被拒 |
 | `S-push-ledger-repair` | 按[三步提交](#push-commit)，只有逐操作的已提交目标标记与同次私有回执匹配时可补个人账本，结果为 `repaired` | 目标提交前中断零写入；提交后中断只补平台账本，缺失、伪造或错配标记不补，恢复不写正文（**决定 72 起作废，由 111-3 改写**） |
@@ -442,7 +441,7 @@ CREATE TABLE push_operations (            -- 只记已完成的操作（V2：不
 | UPP-11 | 删除原件不删副本，副本显示「上游已删除」；「仅断开」与「撤回并删除」行为不同，后者走目标项目权限与版本门禁（**决定 72 起作废，由 111-3 改写**） |
 | UPP-12 | 推送快照不带执行态、连接绑定与密钥引用（`S-push-authority`）；附件 SHA-256 不变，云端不重复计配额（**决定 72 起作废，由 111-3 改写**） |
 | UPP-13 | 同一原件 v1 推项目 A、v3 推项目 B，两边各自正确 |
-| UPP-14 | 绑在项目 X 的 MCP 客户端与项目 Agent 读不到个人空间；未单独绑定的客户端调个人空间被拒（`S-mcp-personal-binding`） |
+| UPP-14 | 绑在项目 X 的 MCP 客户端与项目 Agent 读不到个人空间；外部客户端在本人答复原地确认卡前不能绑定或调用个人空间。仅本次授权按会话号生效，在权限页可见、可撤回，Host 重启即失效（`S-mcp-personal-binding`） |
 | UPP-15 | 本人级设置与凭据不被项目 Agent、其他分区客户端读取（`S-person-settings-private`） |
 | UPP-16 | 接收同步不启用插件；个人空间的启用清单在两台设备一致（`S-sync-enablement-own-choice`） |
 | UPP-17 | ⌘K「本项目与个人」的结果标明分区；副本与原件互相标注 |
@@ -598,7 +597,7 @@ CREATE TABLE push_operations (            -- 只记已完成的操作（V2：不
 | S20 | 在项目里随手记一条给自己的待办 | 两种：记在本项目（项目 Todo，需项目开着 Todo）；或「记到个人空间」（快捷入口，不切换页面） | R14 |
 | S21 | 助理在哪个上下文 | 你在哪个分区，助理就在哪个分区干活；要碰别的分区（含推送）按授权；跨项目总览只读[本人授权的项目和摘要字段](#overview-readers)；「记住我的偏好」这类本人记忆跟人走 | R15 |
 | S22 | ⌘K 搜索 | 在项目里默认「本项目与个人空间」，在个人空间里默认「全部」；每条结果标所在分区 | §6.3 |
-| S23 | 外部 AI 工具（MCP）接入 | 绑定时选分区；个人空间要单独勾选并确认；只能碰绑定的分区 | S-144 |
+| S23 | 外部 AI 工具（MCP）接入 | 绑定时选分区，个人空间由本人在当前页面的确认卡上答复；只能碰绑定的分区 | S-144 |
 | S24 | 换一台电脑 | 登录同一账号：分区、插件启用、偏好、连接名称都在；连接要在这台电脑重新授权；没装的插件提示安装 | §5.1 |
 | S25 | 两台电脑同时推同一份 | 同一原件推同一项目只会有一个副本（推送记录的编号由原件与目标决定，两台算出同一个）；后到的一次按「更新副本」处理 | R16 |
 | S31 | 推送中途断电或被取消 | 要么什么都没发生，要么副本已在、重启后原件上的推送记录自动补上；不会出现两份 | §7.3、V2 |
@@ -635,7 +634,7 @@ CREATE TABLE push_operations (            -- 只记已完成的操作（V2：不
 | R19 | 设置里有按分区、按插件的占用页；被覆盖的版本可在副本历史里删 | §6.4 |
 | R20 | 离线快照与恢复按分区枚举（`listPartitions`），个人空间必在其中 | §4.1 |
 | R21 | 个人空间保留右栏「讨论 / IM」：它就是成员只有本人的群聊，与项目讨论同一套 IM 逻辑，不另做「自对话」特例（V12） | §4.1、§15.1 |
-| R22 | 自写 Skill（`my-skills`）保持双层：个人全局技能（Home 层，全分区可用；个人空间直接读写，不另建第二套）+ 项目专属分区技能。**项目 AI 也能用你的个人全局技能**（V13，用户定）；以后项目共享给别人时，项目 AI 替别人做事也可能用到它们——第 SRV-6 批（团队）落地前要在共享确认里写明「项目 AI 会用到你的个人技能」 | §4.1 |
+| R22 | 自写 Skill（`my-skills`）保持双层：个人全局技能（Home 层，全分区可用；用户 2026-12-11 裁定，推翻 R22 对技能设置的规定：个人空间先读本分区设置，缺行再读本人层，使用记在实际调用分区）+ 项目专属分区技能。**项目 AI 也能用你的个人全局技能**（V13，用户定）；以后项目共享给别人时，项目 AI 替别人做事也可能用到它们——第 SRV-6 批（团队）落地前要在共享确认里写明「项目 AI 会用到你的个人技能」 | §4.1 |
 
 ## 16. 修订记录
 

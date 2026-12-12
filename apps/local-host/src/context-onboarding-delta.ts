@@ -20,28 +20,44 @@ export function classifyContextModelFailure(error: unknown, needsModel = false):
   const rec = error && typeof error === "object"
     ? error as { code?: unknown; status?: unknown; statusCode?: unknown; name?: unknown; message?: unknown }
     : null;
-  const status = typeof rec?.status === "number" ? rec.status : typeof rec?.statusCode === "number" ? rec.statusCode : 0;
-  const code = typeof rec?.code === "string" ? rec.code : "";
-  const name = typeof rec?.name === "string" ? rec.name : "";
+  const status = typeof rec?.status === "number" ? rec.status : typeof rec?.statusCode === "number" ? rec.statusCode : undefined;
+  if (status === 401 || status === 403) return "auth";
+  if (status === 429 || status === 402) return "rate_limit";
+  const code = typeof rec?.code === "string" ? rec.code : undefined;
+  switch (code) {
+    case "MODEL_AUTH":
+    case "invalid_api_key": return "auth";
+    case "MODEL_RATE_LIMITED":
+    case "rate_limit_exceeded":
+    case "insufficient_quota": return "rate_limit";
+    case "agent.inference.empty": return "invalid_output";
+    case "actions.timeout":
+    case "MODEL_TIMEOUT":
+    case "ETIMEDOUT":
+    case "UND_ERR_HEADERS_TIMEOUT": return "timeout";
+    case "MODEL_NETWORK_FAILED":
+    case "MODEL_HOST_NOT_FOUND":
+    case "MODEL_CONNECTION_REFUSED":
+    case "ECONNREFUSED":
+    case "ENOTFOUND":
+    case "ECONNRESET":
+    case "EAI_AGAIN":
+    case "ENETUNREACH": return "connection";
+    case "onboarding.context.notes_not_shorter":
+    case "MODEL_CONTEXT_OVERFLOW":
+    case "CONTEXT_BUDGET_EXCEEDED":
+    case "context_length_exceeded": return "context_limit";
+  }
+  if (rec?.name === "AbortError" || rec?.name === "TimeoutError") return "timeout";
+  if (status !== undefined || code) return "unknown";
+
+  // 兜底：模型服务商或网络层只给文字时，用原文选择失败提示。
   const msg = error instanceof Error ? error.message : typeof rec?.message === "string" ? rec.message : "";
-  if (status === 401 || status === 403 || /\b(?:401|403|unauthorized|forbidden|invalid[_ -]?api[_ -]?key|authentication|api[_ -]?key)\b|密钥无效|鉴权|未授权|权限不足/iu.test(code + " " + msg)) {
-    return "auth";
-  }
-  if (status === 429 || status === 402 || /\b(?:429|402|rate[_ -]?limit|quota|billing|insufficient[_ -]?quota|too many requests)\b|额度|限流|配额|频率|余额/iu.test(code + " " + msg)) {
-    return "rate_limit";
-  }
-  if (code === "agent.inference.empty" || code === "MODEL_STRUCTURED_INVALID" || /^(?:模型没有返回(?:有效摘要|正文|文字)|模型返回的结构不符合要求|摘要缺少有效来源)/u.test(msg)) {
-    return "invalid_output";
-  }
-  if (name === "AbortError" || name === "TimeoutError" || /\b(?:ETIMEDOUT|UND_ERR_HEADERS_TIMEOUT|timeout|timed[_ -]?out|deadline)\b/iu.test(code + " " + msg) || (msg.includes("超时") && !msg.startsWith("模型请求失败或超时"))) {
-    return "timeout";
-  }
-  if (/\b(?:ECONNREFUSED|ENOTFOUND|ECONNRESET|EAI_AGAIN|ENETUNREACH|fetch failed|socket hang up|network error)\b|无法连接|连接失败|网络错误/iu.test(code + " " + msg)) {
-    return "connection";
-  }
-  if (/\b(?:context[_ -]?length|maximum context|token limit|prompt is too long)\b|分批整理结果过长|未能归纳长材料|上下文过长|超出.*窗口/iu.test(code + " " + msg)) {
-    return "context_limit";
-  }
+  if (/\b(?:unauthorized|forbidden|invalid[_ -]?api[_ -]?key|authentication|api[_ -]?key)\b/iu.test(msg)) return "auth";
+  if (/\b(?:rate[_ -]?limit|quota|billing|insufficient[_ -]?quota|too many requests)\b/iu.test(msg)) return "rate_limit";
+  if (/\b(?:ETIMEDOUT|UND_ERR_HEADERS_TIMEOUT|timeout|timed[_ -]?out|deadline)\b/iu.test(msg)) return "timeout";
+  if (/\b(?:ECONNREFUSED|ENOTFOUND|ECONNRESET|EAI_AGAIN|ENETUNREACH|fetch failed|socket hang up|network error)\b/iu.test(msg)) return "connection";
+  if (/\b(?:context[_ -]?length|maximum context|token limit|prompt is too long)\b/iu.test(msg)) return "context_limit";
   return "unknown";
 }
 

@@ -1,8 +1,10 @@
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
+import { lstat, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import test from "node:test";
 
 
@@ -14,8 +16,8 @@ type ConnectorSyncFailure = Extract<IntegrationProviderSyncResult, { ok: false }
 type ConnectorSyncSuccess = Extract<IntegrationProviderSyncResult, { ok: true }>;
 
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { createFileSecretStore, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
-import type { FeedSourceRecord } from "@molis-ai/molis-work-plugin-feed";
+import { homeSqlitePath, readSecretsFileMeta, resetSecretStoreCache, resolveHomeSecurityDirectory, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { toFeedPublicError, type FeedSourceRecord } from "@molis-ai/molis-work-plugin-feed";
 import { DEMO_PROJECT_ID, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { createLocalFeedApplication, createLocalFeedConnectorSync, seedLocalFeedSourceAccount } from "./fixtures/feed-library.js";
@@ -460,7 +462,7 @@ test("Gmail incremental sync enforces the configured range and preserves account
   assert.equal(calls.some((url) => url.includes("/messages/ordinary-2")), true, "incremental candidates are checked against labels");
 });
 
-test("Gmail range changes force one bounded full sync instead of reusing the old history range", async () => {
+test("Gmail range changes force a complete full sync instead of reusing the old history range", async () => {
   const calls: string[] = [];
   const connector = createGmailProvider({
     accessToken: "gmail-scope-change-token",
@@ -564,12 +566,12 @@ test("Connector service persists cursor only after success and safely replays or
     assert.equal(first.source.account_label, "@molis-work-user");
     assert.equal(first.source.config.scope, "GitHub 通知 · Molis Work 只调用 GET · notifications scope");
     const firstItems = service.feed.snapshot(DEMO_PROJECT_ID).feed_items.filter((item) => item.source_id === source.source_id);
-    const issue = firstItems.find((item) => item.external_id.endsWith(":issue-1"));
+    const issue = firstItems.find((item) => item.external_id?.endsWith(":issue-1"));
     assert.equal(issue?.item_type, "feed");
     assert.ok(service.feed.listInboxEntries(DEMO_PROJECT_ID).some(
       (entry) => entry.subject_id === issue?.item_id && entry.reason === "source_rule",
     ));
-    assert.equal(firstItems.find((item) => item.external_id.endsWith(":release-1"))?.item_type, "feed");
+    assert.equal(firstItems.find((item) => item.external_id?.endsWith(":release-1"))?.item_type, "feed");
 
     const replay = await service.sync(source.source_id, { idempotencyKey: "connector-sync-0001" });
     assert.equal(replay.replayed, true);
@@ -642,8 +644,41 @@ test("Connector failure commits Source and event together while retaining the Li
     assert.equal(updated.last_error_code, "connector.needs_auth");
     assert.deepEqual(updated.cursor, source.cursor);
     const events = store.db.prepare("SELECT actor_id, reason, payload_json FROM events WHERE project_id = ? AND object_id = ? AND type = 'feed_connector.sync_failed'").all(DEMO_PROJECT_ID, source.source_id) as Array<{ actor_id: string; reason: string; payload_json: string }>;
-    assert.deepEqual(events, [{ actor_id: "feed-connector-service", reason: "GitHub 同步失败：Provider request failed safely", payload_json: JSON.stringify({ failure: "needs_auth", action: "Reconnect and retry" }) }]);
+    assert.deepEqual(events, [{ actor_id: "feed-connector-service", reason: 'feed.journal.connector-failed {"name":"GitHub","message":"Provider request failed safely"}', payload_json: JSON.stringify({ failure: "needs_auth", action: "Reconnect and retry" }) }]);
     assert.equal(service.feed.listInboxEntries(DEMO_PROJECT_ID).find((entry) => entry.subject_type === "source_fault" && entry.subject_id === source.source_id)?.status, "open");
+  });
+});
+
+// BL-1008: the Host ends a pull refused for a private address as `configuration`; Feed stops there instead of retrying it.
+test("Connector configuration failure is terminal: replaying the key never pulls again and the person is asked to fix the source", async () => {
+  await withBoard(async (store, home) => {
+    let calls = 0;
+    const port: ConnectorPort = {
+      type: "github",
+      async health() { return { ok: true, status: "connected", message: "stub" }; },
+      async sync() { calls += 1; return { ok: false, mode: "live", failure: "configuration", message: "这个来源的地址解析到本机或内网，宿主不会访问", action: "请改用可从公网访问的地址" }; },
+    };
+    const service = connectorService(store, home, port);
+    const source = service.feed.sources.upsert({ ...service.accountSource("github"), status: "active", cursor: { trusted: "cursor" } });
+    let refused: unknown;
+    await assert.rejects(service.sync(source.source_id, { idempotencyKey: "connector-private-address-1" }), (error: unknown) => {
+      refused = error;
+      return providerFailure(error, "connector.configuration");
+    });
+    assert.deepEqual(
+      { category: toFeedPublicError(refused).category, retryable: toFeedPublicError(refused).retryable, user_action: toFeedPublicError(refused).user_action },
+      { category: "configuration", retryable: false, user_action: "fix_configuration" },
+    );
+    const run = service.feed.snapshot(DEMO_PROJECT_ID).runs[0]!;
+    assert.deepEqual({ phase: run.phase, outcome: run.outcome, error_code: run.error_code }, { phase: "terminal", outcome: "failed", error_code: "connector.configuration" });
+    const replay = await service.sync(source.source_id, { idempotencyKey: "connector-private-address-1" });
+    assert.equal(replay.replayed, true);
+    assert.equal(calls, 1);
+    const updated = service.feed.sources.get(DEMO_PROJECT_ID, source.source_id);
+    assert.equal(updated.status, "error");
+    assert.deepEqual(updated.cursor, { trusted: "cursor" });
+    assert.equal(service.feed.listInboxEntries(DEMO_PROJECT_ID).find((entry) => entry.subject_type === "source_fault" && entry.subject_id === source.source_id)?.status, "open");
+    assert.equal((store.db.prepare("SELECT COUNT(*) AS n FROM events WHERE project_id = ? AND object_id = ? AND type = 'feed_connector.sync_interrupted'").get(DEMO_PROJECT_ID, source.source_id) as { n: number }).n, 0);
   });
 });
 
@@ -845,10 +880,10 @@ test("Connector service writes Gmail identity and keeps only explicit Gmail atte
     });
     const items = service.feed.snapshot(DEMO_PROJECT_ID).feed_items
       .filter((item) => item.source_id === source.source_id);
-    assert.equal(items.find((item) => item.external_id.endsWith(":gmail-attention-1"))?.item_type, "feed");
-    assert.equal(items.find((item) => item.external_id.endsWith(":gmail-feed-only-2"))?.item_type, "feed");
+    assert.equal(items.find((item) => item.external_id?.endsWith(":gmail-attention-1"))?.item_type, "feed");
+    assert.equal(items.find((item) => item.external_id?.endsWith(":gmail-feed-only-2"))?.item_type, "feed");
     const inbox = service.feed.listInboxEntries(DEMO_PROJECT_ID)
-      .find((entry) => entry.subject_id === items.find((item) => item.external_id.endsWith(":gmail-attention-1"))?.item_id);
+      .find((entry) => entry.subject_id === items.find((item) => item.external_id?.endsWith(":gmail-attention-1"))?.item_id);
     assert.deepEqual(inbox?.detail, {
       rule: "gmail_attention_v1",
       matched_by: ["important"],
@@ -947,4 +982,36 @@ test("F-pm3-08 connector failure after pending delivery recovery preserves the c
       1,
     );
   });
+});
+
+const LIVE_FEED_HOME_PREFIX = "molis-live-feed-home-";
+
+async function preparedLiveFeedHome(directory: string | undefined): Promise<string> {
+  assert.ok(directory, "Set MOLIS_WORK_LIVE_FEED_HOME to the prepared temporary Home");
+  const temp = await realpath("/tmp");
+  const name = basename(directory);
+  const home = join(temp, name);
+  assert.ok(/^molis-live-feed-home-[a-zA-Z0-9]{6,}$/u.test(name) && (directory === home || directory === join("/tmp", name)),
+    "Use a dedicated Home created with mktemp -d /tmp/molis-live-feed-home-XXXXXXXX");
+  const stat = await lstat(home);
+  assert.ok(stat.isDirectory() && stat.uid === process.getuid?.() && (stat.mode & 0o777) === 0o700,
+    "The prepared Home must be a private directory owned by this user");
+  const secrets = runWithMolisWorkHome(home, resolveHomeSecurityDirectory);
+  for (const file of [homeSqlitePath(home, "home"), join(secrets, "secrets.json"), join(secrets, "secrets.key")]) {
+    assert.ok(await realpath(file) === file, "Prepare the OAuth connections with files inside the temporary Home");
+  }
+  assert.equal(runWithMolisWorkHome(home, readSecretsFileMeta).backend, "aes-gcm-file", "Prepare the Home with the file secret backend");
+  return home;
+}
+
+test("BFR-04 live account setup rejects a missing path, ordinary Home and symlink alias", async t => {
+  const temp = await realpath("/tmp");
+  const ordinaryHome = await mkdtemp(join(temp, "molis-ordinary-home-"));
+  t.after(() => rm(ordinaryHome, { recursive: true, force: true }));
+  const link = join(temp, LIVE_FEED_HOME_PREFIX + randomUUID().replaceAll("-", ""));
+  await symlink(ordinaryHome, link, "dir");
+  t.after(() => rm(link, { force: true }));
+  await assert.rejects(preparedLiveFeedHome(undefined), /Set MOLIS_WORK_LIVE_FEED_HOME/u);
+  await assert.rejects(preparedLiveFeedHome(ordinaryHome), /Use a dedicated Home/u);
+  await assert.rejects(preparedLiveFeedHome(link), /must be a private directory/u);
 });

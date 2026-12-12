@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
-import { MemoryService } from "@molis-ai/molis-work-service-memory";
+import { MemoryService, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { memoryActions, type MemoryWriteResult, type MemoryChangeResult, type MemoryRecallResponse, type MemoryPageResponse } from "@molis-ai/molis-work-contracts/services/memory";
-import { openMemoryLedger } from "@molis-ai/molis-work-storage";
 import { openTestHome } from "./fixtures/test-home.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 // S-memory-pair-query: a read grant cannot settle a person's pending decision.
 async function pairedHome(t: TestContext, expires_at?: string) {
@@ -19,7 +19,7 @@ async function pairedHome(t: TestContext, expires_at?: string) {
     return upkeep.call(this, caller, { ...options, tidy: async () => ({ duplicates: [], conflicts: [{ a: a.memory_id, b: b.memory_id, why: "周报格式不一致" }] }) });
   });
   try { await home.web.post("/api/memory/upkeep", {}); } finally { classify.mock.restore(); }
-  const client = home.host.homeActionClient(), reader = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["memory:read"] };
+  const client = typedActionClient(home.host.homeActionClient()), reader = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["memory:read"] };
   const query = () => client.invoke(reader, memoryActions.pairs, { scope: "personal" });
   const initial = await query(); assert.equal(initial.pairs.length, 1);
   const ledger = openMemoryLedger({ homeDirectory: home.home }); t.after(() => ledger.close());

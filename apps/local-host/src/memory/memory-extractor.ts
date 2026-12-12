@@ -5,6 +5,7 @@ import { reportedPromptTotal, reportedTokenTotal, type PrologueStructuredRequest
 import { memoryErrors, sameText, sameWords } from "@molis-ai/molis-work-service-memory";
 import { isDeepStrictEqual } from "node:util";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
+import { recordKeptMemoryReply } from "./memory-reply.js";
 import { MEMORY_EXTRACT } from "../agent-definitions/system-prompts.js";
 import { resolveModelPrompt } from "../agent-definitions/instructions.js";
 import { hostTextGeneration, type HostTextGeneration } from "../host-complete-text.js";
@@ -14,23 +15,34 @@ interface Draft {
   suggested_basis: "explicit" | "inferred";
   evidence: Array<{ source_id: string; quote: string }>;
 }
-function schema(input: AgentMemoryExtractionRequest, slotIds: string[]) {
-  return { type: "object", properties: { drafts: { type: "array", maxItems: input.limits.max_drafts,
-    items: { type: "object", properties: {
-      slot_id: { type: "string", enum: slotIds },
-      text: { type: "string", minLength: 1, maxLength: Math.min(200, input.limits.max_draft_chars) },
-      // Models often answer "no condition" with a blank task; it is read as no condition below rather than failing the batch (BL-1073).
-      applies_when: { type: "object", properties: { task: { type: "string", maxLength: 100 } }, required: ["task"] },
-      suggested_basis: { type: "string", enum: ["explicit", "inferred"] },
-      evidence: { type: "array", minItems: 1, maxItems: input.sources.length, items: { type: "object",
-        properties: { source_id: { type: "string", enum: input.sources.map((_, index) => `s${index}`) }, quote: { type: "string", minLength: 1, maxLength: 200 } },
-        required: ["source_id", "quote"] } },
-    }, required: ["slot_id", "text", "suggested_basis", "evidence"] } } }, required: ["drafts"] } satisfies NonNullable<PrologueStructuredRequest["schema"]>;
+/**
+ * The shape of one draft: what it names and that it cites this round's sources. No length or count of the platform's own: the SDK, which
+ * owns the suggestions, holds each draft to its limits and reports one it cannot take as its own visible item (decision 70, D-30).
+ */
+function draftSchema(input: AgentMemoryExtractionRequest, slotIds: string[]) {
+  return { type: "object", properties: {
+    slot_id: { type: "string", enum: slotIds },
+    text: { type: "string", minLength: 1 },
+    // Models often answer "no condition" with a blank task; it is read as no condition below rather than failing the batch (BL-1073).
+    applies_when: { type: "object", properties: { task: { type: "string" } }, required: ["task"] },
+    suggested_basis: { type: "string", enum: ["explicit", "inferred"] },
+    evidence: { type: "array", minItems: 1, items: { type: "object",
+      properties: { source_id: { type: "string", enum: input.sources.map((_, index) => `s${index}`) }, quote: { type: "string", minLength: 1 } },
+      required: ["source_id", "quote"] } },
+  }, required: ["slot_id", "text", "suggested_basis", "evidence"] } satisfies NonNullable<PrologueStructuredRequest["schema"]>;
 }
+// What the model is asked for: each draft's fields, named but not required, so one bad draft does not cost the others. Each draft is
+// checked on its own against draftSchema below and one that fails is left out alone (113-6 §5.4).
+const FORMATION_SCHEMA = { type: "object", properties: { drafts: { type: "array", items: { type: "object", properties: {
+  slot_id: { type: "string" }, text: { type: "string" },
+  applies_when: { type: "object", properties: { task: { type: "string" } } },
+  suggested_basis: { type: "string", description: "explicit or inferred" },
+  evidence: { type: "array", items: { type: "object", properties: { source_id: { type: "string" }, quote: { type: "string" } } } },
+} } } }, required: ["drafts"] } satisfies PrologueStructuredRequest["schema"];
 
 /** One registered Host generation for all fixed destinations. The SDK owns admission and candidate writes. */
 export function memoryExtractor(homeDirectory: string, generation: () => HostTextGeneration | undefined = () => hostTextGeneration({ homeDirectory })): AgentMemoryExtractor {
-  return { async extract(_caller, input) {
+  return { async extract(caller, input) {
     const generate = generation();
     if (!generate) throw memoryErrors.unavailable("没有可用的文字模型");
     input.signal.throwIfAborted();
@@ -56,25 +68,22 @@ export function memoryExtractor(homeDirectory: string, generation: () => HostTex
         ({ id: `p${index}`, scope, kind, text, ...(work_title === undefined ? {} : { work_title }) })) } : {}),
       destinations: [...destinations.values()],
     }, randomBytes(8).toString("hex"));
-    // The SDK checks the whole answer against what it is given and refuses all of it for one bad field, so it is given only the
-    // outer shape; each draft is checked here against the full draft schema, and a draft that fails is left out alone (113-6 §5.4).
-    const draftSchema = schema(input, [...slots.keys()]).properties.drafts.items;
-    const outer = { type: "object", properties: { drafts: { type: "array", items: { type: "object" } } }, required: ["drafts"] } satisfies NonNullable<PrologueStructuredRequest["schema"]>;
+    // The Host checks again once the answer has arrived (its receipt comes first): from then on the recheck is told so, and a change
+    // the person made meanwhile marks the suggestions for review instead of refusing an answer already paid for (decision 70).
+    let arrived = false;
     const result = await generate(resolveModelPrompt(homeDirectory, instructed(MEMORY_EXTRACT, data), "memory.extract"), {
-      structured: { mode: "local", name: "memory_formation", schema: outer }, signal: input.signal,
-      timeoutMs: input.limits.timeout_ms, maxOutputTokens: 1500, beforeDispatch: input.before_dispatch,
+      structured: { name: "memory_formation", schema: FORMATION_SCHEMA }, signal: input.signal,
+      timeoutMs: input.limits.timeout_ms, maxOutputTokens: "model-window", beforeDispatch: () => input.before_dispatch(arrived),
+      onReceipt: () => { arrived = true; },
     });
     result.validateResult(); input.signal.throwIfAborted();
-    const wellFormed = compileActionSchema(draftSchema);
-    // Each draft that fits is kept, up to what this round takes; a draft past its destination's free slots is left out alone. The
-    // draft schema allows only this round's source IDs, so every kept draft's evidence names a source that was handed to the model.
-    const answered = (result.structured as { drafts?: unknown } | null)?.drafts;
-    if (!Array.isArray(answered)) throw memoryErrors.invalid("模型没有返回合格式的记忆草稿");
-    const drafts = answered.filter((draft): draft is Draft => wellFormed(draft)).slice(0, input.limits.max_drafts);
+    if (result.structured === undefined) recordKeptMemoryReply(homeDirectory, caller, MEMORY_EXTRACT.prompt_id, result);
+    const wellFormed = compileActionSchema(draftSchema(input, [...slots.keys()]));
+    const drafts = ((result.structured as { drafts: unknown[] } | undefined)?.drafts ?? []).filter((draft): draft is Draft => wellFormed(draft));
     const sources = new Map(input.sources.map((source, index) => [`s${index}`, source]));
     const taken = new Map<string, number>();
     const slotFor = (id: string): string | undefined => {
-      const index = taken.get(id) ?? 0, slot = slots.get(id)![index];
+      const index = taken.get(id) ?? 0, slot = slots.get(id)?.[index];
       if (!slot) return undefined;
       taken.set(id, index + 1); return slot.id;
     };
@@ -96,6 +105,10 @@ export function memoryExtractor(homeDirectory: string, generation: () => HostTex
         && entry.sources?.length && draft.evidence.every(evidence => entry.sources!.some(source =>
           source.event_id === evidence.source.event_id && source.version === evidence.source.version)));
     });
+    // The SDK stops at the first proposal it cannot commit. A correction is refused there when the person changed its memory
+    // meanwhile (they approve every replacement, D-18), so corrections go last and never take the new suggestions down with them.
+    const replaces = (draft: AgentMemoryExtractionDraft) => input.slots.find(slot => slot.id === draft.slot_id)!.replacement ? 1 : 0;
+    projected.sort((a, b) => replaces(a) - replaces(b));
     const outputTokens = reportedTokenTotal(result.usage, "output");
     // The SDK counts cached input inside input (it rejects cached > input). How a Provider reports input depends on its protocol,
     // so the whole prompt follows the Host's one rule for it; without that rule the input is left unknown rather than guessed.

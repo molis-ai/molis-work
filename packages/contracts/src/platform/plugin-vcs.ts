@@ -64,6 +64,8 @@ export interface PluginVcsRunInput {
   readonly stdin?: string;
   readonly presets?: readonly PluginVcsPreset[];
   readonly scratch_index?: PluginVcsScratchIndex;
+  /** Stream `cat-file blob` or `merge-file -p` stdout to a new file in this call's scratch area instead of returning it in memory. */
+  readonly stdout_to?: { readonly scratch_id: string; readonly name: string };
 }
 
 /** What a run answered. A run the platform stopped (time, size, a cancelled call) is a refusal, not a result. */
@@ -95,7 +97,7 @@ export interface PluginVcsClient {
   available(program: PluginVcsProgram): Promise<boolean>;
   run(input: PluginVcsRunInput): Promise<PluginVcsRunResult>;
   scratch(): Promise<PluginVcsScratch>;
-  readFile(input: { readonly directory: PluginVcsDirectory; readonly path: string }): Promise<PluginVcsFile>;
+  readFile(input: { readonly directory: PluginVcsDirectory; readonly path: string; readonly max_bytes?: number }): Promise<PluginVcsFile>;
   /**
    * The live index's checksum, to keep with a review document and hand back to `publishIndex`, and whether another Git writer holds its
    * lock (`index.lock`) now: an index being written is no evidence of what it holds.

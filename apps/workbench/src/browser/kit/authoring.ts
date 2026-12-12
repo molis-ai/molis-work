@@ -1,6 +1,6 @@
 import { bothWord, sceneWord, skillScenes } from "./scenes.js";
 import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { SkillAuthoredFields, SkillAuthoredSource, SkillCatalogEntry, SkillScope } from "@molis-ai/molis-work-contracts/services/skills";
+import type { SkillAuthoredFields, SkillAuthoredSource, SkillFieldsProposal, SkillCatalogEntry, SkillScope } from "@molis-ai/molis-work-contracts/services/skills";
 import { renderTextCount } from "@molis-ai/molis-work-design-system/capability-pack";
 import { renderToggleGroup } from "@molis-ai/molis-work-design-system/navigation";
 import { renderAlert, renderSpinner } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -12,7 +12,7 @@ import type { Fields } from "./editor.js";
 // sentence before a new Skill, the form's fields, what the form itself can tell, and whose a Skill is.
 
 type Field = keyof SkillAuthoredFields;
-export interface SkillWritingLimits { name: number; description: number; when: number; hint: number; lines: number; chars: number; intent: number }
+export interface SkillWritingLimits { chars: number }
 
 /** A new Skill before its form: the one sentence, and where it will live. */
 export interface Asking { scope: SkillScope; intent: string; busy?: boolean; failure?: string }
@@ -24,44 +24,39 @@ const lineCount = (text: string) => text ? text.split("\n").length : 0;
 const settingsPath = (project: string, path: string) => (project ? `/projects/${encodeURIComponent(project)}` : "") + `/api/skills/${path}`;
 const writingPath = (project: string, path: string) => `/projects/${encodeURIComponent(project || "personal")}/api/plugin-trust/skills/authored/${path}`;
 export const readSource = (project: string, skill: SkillCatalogEntry) => page.molisWorkRequest<SkillAuthoredSource>(settingsPath(project, "source"), { body: { ref: skill.ref } });
-/** A Skill's state is kept per place it is used in: `scope` is that place (by default where its pack is installed). */
-export const setState = (project: string, skill: SkillCatalogEntry, state: SkillCatalogEntry["state"], scope: SkillCatalogEntry["pack"]["scope"] = skill.pack.scope) =>
-  page.molisWorkRequest<SkillCatalogEntry>(settingsPath(project, "set"), { body: { scope, install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state, expected_revision: skill.settings_revision } });
+/** A Skill's state is kept per place it is used in: `scope` is that place (by default the layer of the open settings page). */
+export const setState = (project: string, skill: SkillCatalogEntry, state: SkillCatalogEntry["state"], scope: SkillCatalogEntry["pack"]["scope"] = project ? "project" : "home") =>
+  page.molisWorkRequest<SkillCatalogEntry>(settingsPath(project, "set"), { body: { scope, install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state } });
 export const removeSkill = (project: string, skill: SkillCatalogEntry) =>
-  page.molisWorkRequest<{ remaining: number }>(writingPath(project, "remove"), { body: { scope: skill.pack.scope, skill_id: skill.ref.skill_id, expected_version: skill.ref.version } });
+  page.molisWorkRequest<{ remaining: number }>(writingPath(project, "remove"), { body: { scope: skill.pack.scope, skill_id: skill.ref.skill_id } });
 /** One sentence into a form's fields: the assistant's first draft, which the person edits from there. */
-export const draftFromSentence = (project: string, intent: string) => page.molisWorkRequest<SkillAuthoredFields>(writingPath(project, "draft"), { body: { intent: intent.trim() } });
+export const draftFromSentence = (project: string, intent: string) => page.molisWorkRequest<SkillFieldsProposal>(writingPath(project, "draft"), { body: { intent: intent.trim() } });
 
 /** A Skill's writable fields alone, to start the form from what was read, or to put a deleted one back. */
 export const fieldsOfSource = (source: SkillAuthoredSource): SkillAuthoredFields => ({ name: source.name, description: source.description, applies_to: source.applies_to, body: source.body,
   ...(source.when_not_to_use ? { when_not_to_use: source.when_not_to_use } : {}), ...(source.argument_hint ? { argument_hint: source.argument_hint } : {}) });
 
-/** What the form itself can tell before saving; `taken` are the names of the person's other Skills in the scope. */
-export function check(fields: Fields, limits: SkillWritingLimits, taken: ReadonlySet<string>): Partial<Record<Field, string>> {
-  const { name, description, when_not_to_use, argument_hint, body } = fields, errors: Partial<Record<Field, string>> = {};
+/** What the form itself can tell before saving (same-name Skills are allowed, identified by unique UUID). */
+export function check(fields: Fields, limits: SkillWritingLimits): Partial<Record<Field, string>> {
+  const { name, description, body } = fields, errors: Partial<Record<Field, string>> = {};
   if (!name.trim()) errors.name = say("error-name");
-  else if (name.trim().length > limits.name) errors.name = say("error-long", { n: limits.name });
-  else if (taken.has(name.trim())) errors.name = say("error-name-taken");
   if (!description.trim()) errors.description = say("error-description");
-  else if (description.trim().length > limits.description) errors.description = say("error-long", { n: limits.description });
-  if (when_not_to_use.trim().length > limits.when) errors.when_not_to_use = say("error-long", { n: limits.when });
-  if (argument_hint.trim().length > limits.hint) errors.argument_hint = say("error-long", { n: limits.hint });
   if (!body.trim()) errors.body = say("error-body");
-  else if (body.length > limits.chars || lineCount(body) > limits.lines) errors.body = say("error-body-long", { ml: limits.lines, mc: limits.chars });
+  else if (body.length > limits.chars) errors.body = say("error-long", { n: limits.chars });
   return errors;
 }
 
 export const countOf = (body: string, limits: SkillWritingLimits) => {
   const lines = lineCount(body), chars = body.length;
-  return { text: say("count", { l: lines, ml: limits.lines, c: chars, mc: limits.chars }), over: lines > limits.lines || chars > limits.chars };
+  return { text: say("count", { l: lines, c: chars, mc: limits.chars }), over: chars > limits.chars };
 };
 
 /** The sentence before a new Skill's form: the assistant drafts from it, or the person writes it themself. */
-export function askingMarkup(a: Asking, limits: SkillWritingLimits, inProject: boolean): string {
+export function askingMarkup(a: Asking, inProject: boolean): string {
   const failed = a.failure ? renderAlert({ title: say("draft-failed"), body: a.failure, tone: "danger", role: "alert", className: "au-failure", attrs: { tabindex: -1 } }) : "";
   const scope = inProject ? toggles(say("where"), "scope", a.scope, [["project", say("scope-project")], ["home", say("scope-home")]], Boolean(a.busy)) : "";
   return `<div class="au-ask" data-au><h3 tabindex="-1" id="au-title">${esc(say("ask-title"))}</h3><p class="kit-note">${esc(say("ask-about"))}</p>${failed}
-    <textarea class="mw-textarea" data-slot="textarea" rows="4" maxlength="${limits.intent}" data-au-field="intent" aria-labelledby="au-title" placeholder="${esc(say("ask-placeholder"))}"${a.busy ? " disabled" : ""}>${esc(a.intent)}</textarea>
+    <textarea class="mw-textarea" data-slot="textarea" rows="4" data-au-field="intent" aria-labelledby="au-title" placeholder="${esc(say("ask-placeholder"))}"${a.busy ? " disabled" : ""}>${esc(a.intent)}</textarea>
     ${a.busy ? `<p class="au-drafting" role="status">${renderSpinner()}<span>${esc(say("drafting"))}</span></p>` : ""}${scope}
     <div class="au-actions">${button(say("draft"), { variant: "primary", icon: "sparkles", attrs: act("au-draft"), disabled: a.busy || !a.intent.trim() })}${button(say("write-myself"), { attrs: act("au-self"), disabled: a.busy })}${
       button(readText("common.control.cancel"), { variant: "ghost", attrs: act("au-drop"), disabled: a.busy })}</div></div>`;

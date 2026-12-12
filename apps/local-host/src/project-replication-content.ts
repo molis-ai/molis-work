@@ -9,11 +9,13 @@ import { createSyncJsonContent } from "@molis-ai/molis-work-plugin-sdk";
 import {
   createEvidenceContentStore,
   createLazyFileSecretStore,
-  PROJECT_SECTIONS_INLINE_ENCODING,
-  runWithMolisWorkHome,
-  receiveProjectReplicaRows,
-  validateProjectReplicaRows,
+  runWithMolisWorkHome
 } from "@molis-ai/molis-work-storage";
+import {
+  PROJECT_SECTIONS_INLINE_ENCODING,
+  receiveProjectReplicaRows,
+  validateProjectReplicaRows
+} from "@molis-ai/molis-work-module-sync-replication";
 import { replicaError } from "./project-replication-errors.js";
 
 const pattern = /^molis-work-evidence\/sha256\/([a-f0-9]{64})$/;
@@ -72,7 +74,6 @@ export function createProjectEvidenceContent(
       || project.id !== parts[0]
       || typeof project.title !== "string"
       || !project.title.trim()
-      || project.title.length > 120
     ) {
       throw replicaError("replica_scope_mismatch");
     }

@@ -9,24 +9,26 @@ import { DEMO_PROJECT_ID} from "@molis-ai/molis-work-app-local-host";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";
+import { feedDatabaseOf } from "./fixtures/feed-assembly.js";
 
 function insertRssFeedItem(store: LocalProjectDatabase, itemId: string): void {
+  const feedDb = feedDatabaseOf(store.db);
   const now = "2026-08-29T08:00:00.000Z";
-  store.db.prepare(`
+  feedDb.prepare(`
     INSERT OR IGNORE INTO feed_sources (
       source_id, kind, name, description, status, enabled, item_count,
       origin, last_sync_at, last_outcome, last_error_code, imported_at, updated_at
     ) VALUES ('source-rss', 'rss', '少数派', '公开 RSS', 'active', 1, 1,
       'molis_work', ?, 'completed', NULL, ?, ?)
   `).run(now, now, now);
-  store.db.prepare(`
+  feedDb.prepare(`
     INSERT INTO feed_items (
       item_id, source_id, kind, title, summary, body,
-      source_kind, source_label, external_id, url, origin_status, priority,
+      source_kind, source_label, provider, external_id, url, origin_status, priority,
       tags_json, author, disposition, read_at, revision,
       source_created_at, source_updated_at, imported_at, updated_at
     ) VALUES (?, 'source-rss', 'update', '第一条 Feed', '一个真实摘要', '一段正文',
-      'rss', '少数派', 'external-1', 'https://example.com/item', 'inbox', 'medium',
+      'rss', '少数派', 'rss', 'external-1', 'https://example.com/item', 'inbox', 'medium',
       '[]', '作者', 'inbox', NULL, 1, ?, ?, ?, ?)
   `).run(itemId, now, now, now, now);
 }
@@ -38,18 +40,25 @@ test("a new project has separated Feed and Inbox tables with persisted read stat
     await seedDemoGoals(databasePath);
     const store = new LocalProjectDatabase(databasePath);
     try {
-      const tables = new Set((store.db.prepare(
+      const mainTables = new Set((store.db.prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'table'",
+      ).all() as Array<{ name: string }>).map((row) => row.name));
+      assert.ok(mainTables.has("opaque_blobs"));
+      assert.equal(mainTables.has("feed_sources"), false);
+      assert.equal(mainTables.has("feed_items"), false);
+      assert.equal(mainTables.has("attention_entries"), false);
+      const feedDb = feedDatabaseOf(store.db);
+      const tables = new Set((feedDb.prepare(
         "SELECT name FROM sqlite_master WHERE type = 'table'",
       ).all() as Array<{ name: string }>).map((row) => row.name));
       assert.ok(tables.has("feed_sources"));
       assert.ok(tables.has("feed_items"));
       assert.ok(tables.has("feed_materials"));
-      const feedItemColumns = new Set((store.db.pragma("table_info(feed_items)") as Array<{ name: string }>).map((row) => row.name));
+      const feedItemColumns = new Set((feedDb.pragma("table_info(feed_items)") as Array<{ name: string }>).map((row) => row.name));
       assert.ok(feedItemColumns.has("read_at"));
       assert.ok(tables.has("feed_source_runs"));
-      assert.ok(tables.has("opaque_blobs"));
-      assert.ok(tables.has("attention_entries"));
-      const sourceColumns = new Set((store.db.pragma("table_info(feed_sources)") as Array<{ name: string }>).map((row) => row.name));
+      assert.ok(tables.has("molis_attention_entries"));
+      const sourceColumns = new Set((feedDb.pragma("table_info(feed_sources)") as Array<{ name: string }>).map((row) => row.name));
       assert.ok(sourceColumns.has("schedule_json"));
       assert.equal(sourceColumns.has("cursor_json"), false);
     } finally {
@@ -80,7 +89,7 @@ test("opening a Feed item persists read state without invalidating its action re
       assert.equal(reopened.read_at, opened.read_at);
       // The demo project also holds Feed's own sample, so the item is found by its id.
       assert.equal(feed.snapshot(DEMO_PROJECT_ID).feed_items.find(row => row.item_id === item.item_id)?.read_at, opened.read_at);
-      const readEvents = store.db.prepare(`
+      const readEvents = feedDatabaseOf(store.db).prepare(`
         SELECT COUNT(*) AS count FROM events
         WHERE project_id = ? AND object_id = ? AND type = 'feed_item.read'
       `).get(DEMO_PROJECT_ID, item.item_id) as { count: number };
@@ -101,14 +110,14 @@ test("Attention overlay no longer changes Feed Item type or blocks markRead", as
     const store = new LocalProjectDatabase(molisWorkPath);
     try {
       const now = "2026-08-30T02:00:00.000Z";
-      store.db.prepare(`
+      feedDatabaseOf(store.db).prepare(`
         INSERT INTO feed_items (
           item_id, source_id, kind, title, summary, body,
-          source_kind, source_label, external_id, url, origin_status, priority,
+          source_kind, source_label, provider, external_id, url, origin_status, priority,
           tags_json, author, disposition, read_at, revision,
           source_created_at, source_updated_at, imported_at, updated_at
         ) VALUES ('inbox-message-1', NULL, 'github_issue', ?, ?, NULL,
-          'github', 'GitHub', 'issue-1', 'https://example.com/issues/1', 'open', 'high',
+          'github', 'GitHub', 'github', 'issue-1', 'https://example.com/issues/1', 'open', 'high',
           '[]', 'octocat', 'inbox', NULL, 1, ?, ?, ?, ?)
       `).run("需要处理的 Issue", "这是一条待判断消息", now, now, now, now);
       const feed = createLocalFeedApplication(store.db);
@@ -224,13 +233,14 @@ test("the Feed v1 schema refuses the removed processing disposition, and promoti
       const feed = createLocalFeedApplication(store.db);
       const item = feed.getItem(DEMO_PROJECT_ID, "feed-processing-gone");
       // The v1 DDL no longer accepts the removed value: a real Feed database refuses it, not only the TypeScript type.
+      const feedDb = feedDatabaseOf(store.db);
       assert.throws(
-        () => store.db.prepare("UPDATE feed_items SET disposition = 'processing' WHERE item_id = ?").run(item.item_id),
+        () => feedDb.prepare("UPDATE feed_items SET disposition = 'processing' WHERE item_id = ?").run(item.item_id),
         /CHECK constraint/u,
       );
       const linked = feed.linkGoal(DEMO_PROJECT_ID, item.item_id, "CORE", "promoted");
       assert.equal(linked.disposition, "promoted");
-      const events = store.db.prepare("SELECT type FROM feed_item_events WHERE item_id = ? ORDER BY at, event_id").all(item.item_id) as Array<{ type: string }>;
+      const events = feedDb.prepare("SELECT type FROM feed_item_events WHERE item_id = ? ORDER BY at, event_id").all(item.item_id) as Array<{ type: string }>;
       assert.equal(events.at(-1)?.type, "feed_item.promoted", "promotion records the promoted event");
       assert.equal(events.some(event => event.type.includes("processing")), false, "no processing event is recorded");
     } finally {

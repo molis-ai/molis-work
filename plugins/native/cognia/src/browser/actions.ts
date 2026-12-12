@@ -17,7 +17,7 @@ const filter = (page: CogniaPage, name: "domain" | "source") => q<HTMLSelectElem
 
 async function removeMaterial(page: CogniaPage): Promise<void> {
   const material = page.cur;
-  if (!material || !await page.host.confirm(uiText.text("cognia.confirm.remove-material"))) return;
+  if (!material || !await page.host.confirm({ title: uiText.text("cognia.confirm.remove-material"), confirmLabel: uiText.text("cognia.action.remove"), tone: "danger" })) return;
   await page.api(`/materials/${encodeURIComponent(material.id)}/delete`, {});
   page.selected.delete(material.id);
   if (page.cur?.id === material.id) fold(page);
@@ -25,7 +25,7 @@ async function removeMaterial(page: CogniaPage): Promise<void> {
 }
 
 async function removeDraft(page: CogniaPage, element: HTMLElement): Promise<void> {
-  if (!await page.host.confirm(uiText.text("cognia.confirm.remove-draft"))) return;
+  if (!await page.host.confirm({ title: uiText.text("cognia.confirm.remove-draft"), confirmLabel: uiText.text("cognia.action.remove") })) return;
   await page.api(`/drafts/${encodeURIComponent(idOf(element))}/delete`, {});
   page.draft = null;
   page.dialog.close();
@@ -40,7 +40,7 @@ async function changeDomain(page: CogniaPage, rename: boolean): Promise<void> {
     if (name === null) return;
     await page.api(`/domains/${encodeURIComponent(id)}/update`, { name });
   } else {
-    if (!await page.host.confirm(uiText.text("cognia.confirm.delete-domain"))) return;
+    if (!await page.host.confirm({ title: uiText.text("cognia.confirm.delete-domain"), confirmLabel: uiText.text("cognia.confirm.delete-domain-action"), tone: "danger" })) return;
     await page.api(`/domains/${encodeURIComponent(id)}/delete`, {});
     filter(page, "domain").value = "";
   }
@@ -55,7 +55,7 @@ async function changeSource(page: CogniaPage, rename: boolean): Promise<void> {
     if (name === null) return;
     await page.api(`/sources/${encodeURIComponent(id)}/update`, { name });
   } else {
-    if (!await page.host.confirm(uiText.text("cognia.confirm.delete-source"))) return;
+    if (!await page.host.confirm({ title: uiText.text("cognia.confirm.delete-source"), confirmLabel: uiText.text("cognia.confirm.delete-source-action"), tone: "danger" })) return;
     await page.api(`/sources/${encodeURIComponent(id)}/delete`, {});
     filter(page, "source").value = "";
     page.selected.clear();

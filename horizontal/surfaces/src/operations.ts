@@ -10,7 +10,7 @@ export function ownsView(plugin: SurfacePlugin, view: ActionView): boolean {
     && (plugin.scope === "project") === (view.provider.project_id !== undefined);
 }
 
-export function declaredAction(ref: string, owner: SurfacePlugin, views: readonly ActionView[]): ActionView | undefined {
+function declaredAction(ref: string, owner: SurfacePlugin, views: readonly ActionView[]): ActionView | undefined {
   const matches = views.filter(view => viewRef(view) === ref);
   const own = matches.filter(view => ownsView(owner, view));
   const choices = own.length ? own : matches;
@@ -49,8 +49,8 @@ function genericOperations(form: FormKind, views: readonly ActionView[], depende
   const actions: SurfaceItemAction[] = [{ ref: "open", primary: false }];
   if (form === "chip" || form === "row") actions.push({ ref: "peek", primary: false });
   if (form === "card") {
-    const available = (definition: { capability_id: string; version: number }) => views.find(view => view.availability.available
-      && view.capability_id === definition.capability_id && view.version === definition.version && view.provider.provider_id === PLACEMENT_PROVIDER_ID);
+    const available = (definition: { capability_id: string }) => views.find(view => view.availability.available
+      && view.capability_id === definition.capability_id && view.provider.provider_id === PLACEMENT_PROVIDER_ID);
     const link = available(placementActions.link), convert = available(placementActions.convert);
     if (link) { actions.push({ ref: "place", primary: false }); dependencies.push(link); }
     if (convert) { actions.push({ ref: "hand_off", primary: false }); dependencies.push(convert); }

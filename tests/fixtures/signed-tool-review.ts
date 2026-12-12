@@ -7,6 +7,7 @@ import type { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import type { openTestHome } from "./test-home.js";
 import { recordingTextModel } from "./recording-text-model.js";
+import { toolField } from "./connector-assistant-model.js";
 import { CURRENT_WORK } from "./assistant-current-work.js";
 import { response } from "./prologue-reviewed-tool.js";
 
@@ -15,17 +16,20 @@ export async function exerciseReview(t: TestContext, served: Awaited<ReturnType<
   view: ActionView, input: { word: string }, browser: ChromeHarness) {
   const scenario = view.action.agent_scenario;
   assert.ok(scenario?.review);
-  const ref = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+  const ref = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
   let turn = 0, readRule = false;
   await recordingTextModel(t, served.home, request => {
-    const wire = JSON.stringify(request);
-    if (!wire.includes("find-capabilities")) return response();
-    if (turn++ === 0) return response("find-capabilities", { query: scenario.title });
-    if (turn === 2) {
-      readRule = wire.includes(scenario.title) && wire.includes(scenario.instructions);
+    if (readRule || !Array.isArray(request.tools) || !request.tools.some(tool => tool.name === "find-capabilities")) return response();
+    turn++;
+    const rows = toolField(request.messages, "capabilities");
+    if (Array.isArray(rows) && rows.some(row => row.capability_id === ref.capability_id && row.provider_id === ref.provider_id
+      && row.scenario?.title === scenario.title && row.scenario?.instructions === scenario.instructions)) {
+      readRule = true;
       return response("change-capability", { ...ref, input });
     }
-    return response();
+    const cursor = toolField(request.messages, "next_cursor");
+    if (turn > 1 && typeof cursor !== "string") return response();
+    return response("find-capabilities", { page_size: 8, ...(typeof cursor === "string" ? { cursor } : {}) });
   }, served.withCatalog);
   await served.grant("agent:prologue", project.project_id, [view]);
   const page = await browser.page();

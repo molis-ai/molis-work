@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -26,26 +27,27 @@ test("official stdio MCP clients share Lingguang Runtime, scoped grants and pers
     return client;
   };
   const call = async (client: Client, name: string, args: Record<string, unknown>) => {
-    const result = await client.callTool({ name: `${name}__v1`, arguments: args });
+    const result = await client.callTool({ name: `${name}`, arguments: args });
     assert.equal(result.isError, false, JSON.stringify(result)); return result.structuredContent as any;
   };
   try {
     await start();
-    const first = await web!.createProject("Lingguang A", ["lingguang"]), second = await web!.createProject("Lingguang B", ["lingguang"]);
+    const first = await web!.createProject("Lingguang A", [builtinPluginUuid("lingguang")]), second = await web!.createProject("Lingguang B", [builtinPluginUuid("lingguang")]);
     for (const [clientId, project] of [["writer", first], ["reader", first], ["other", second]] as const) {
-      const views = (await web!.inspect(clientId, project.project_id)).filter(view => view.capability_id.startsWith("lingguang.")
-        && (clientId !== "reader" || view.action.permissions.every(permission => permission === "lingguang:read")));
-      await web!.grant(clientId, project.project_id, views);
+      const all = (await web!.inspect(clientId, project.project_id)).filter(view => view.capability_id.startsWith("lingguang."));
+      const readsOnly = (view: typeof all[number]) => view.action.permissions.every(permission => permission === "lingguang:read");
+      await web!.grant(clientId, project.project_id, clientId === "reader" ? all.filter(readsOnly) : all);
+      if (clientId === "reader") await web!.revoke(clientId, project.project_id, all.filter(view => !readsOnly(view)));
     }
     const a = await connect(first.project_id), b = await connect(second.project_id, "other"), reader = await connect(first.project_id, "reader");
     const available = (await a.listTools()).tools.map(row => row.name);
-    assert.ok(available.includes("lingguang.conversation.message__v1"));
+    assert.ok(available.includes("lingguang.conversation.message"));
     // A project named in the arguments is dropped before the handler (W1-b): the spark is made in the connection's own project, never in B.
     const { spark } = await call(a, "lingguang.create", { title: "External", body: "Written through MCP", project_id: "b" });
     assert.equal((await call(reader, "lingguang.get", { id: spark.id })).spark.body, "Written through MCP");
     assert.deepEqual((await call(b, "lingguang.list", {})).items, []);
-    assert.equal((await b.callTool({ name: "lingguang.get__v1", arguments: { id: spark.id } })).isError, true);
-    assert.equal((await reader.callTool({ name: "lingguang.create__v1", arguments: { title: "Denied" } })).isError, true);
+    assert.equal((await b.callTool({ name: "lingguang.get", arguments: { id: spark.id } })).isError, true);
+    assert.equal((await reader.callTool({ name: "lingguang.create", arguments: { title: "Denied" } })).isError, true);
     await call(a, "lingguang.update", { id: spark.id, body: "Updated", expected_updated_at: spark.updated_at });
     const { conversation } = await call(a, "lingguang.conversation.open", { spark_ids: [spark.id] });
     const result = await call(a, "lingguang.conversation.message", { id: conversation.id, body: "Next step?" });

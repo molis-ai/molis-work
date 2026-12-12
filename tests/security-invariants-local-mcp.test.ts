@@ -7,15 +7,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { McpProcessGroupTransport, MolisWorkLocalHost, acquireUpgradedHomeOwner, callMcpConnectionTool, endLeftoverMcpProcessGroups, connectLocalMcp, connectorLocalActions, connectorManagementActions, connectorProtocolSecrets, mcpSessionOwner, withConnectorConnections, withConnectorProtocols, type ConnectorProtocolConfiguration, type McpSessionOwner } from "@molis-ai/molis-work-app-local-host";
+import { McpProcessGroupTransport, MolisWorkLocalHost, acquireHomeOwner, callMcpConnectionTool, endLeftoverMcpProcessGroups, connectLocalMcp, connectorLocalActions, connectorManagementActions, connectorProtocolSecrets, mcpSessionOwner, withConnectorConnections, withConnectorProtocols, type ConnectorProtocolConfiguration, type McpSessionOwner } from "@molis-ai/molis-work-app-local-host";
 import type { CallPrincipal, PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { hostChildEnvironment, inheritableEnvironment, startupCodeGroup } from "@molis-ai/molis-work-contracts/platform/local-process";
+import { runDirectoryPickerCommand } from "../apps/local-host/dist/directory-picker.js";
 import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
-import { newPublisher } from "./fixtures/plugin-publisher.js";
-import { signedContentPackage } from "./fixtures/content-package.js";
+import { packageAuthor } from "./fixtures/package-author.js";
+import { contentBundle } from "./fixtures/content-package.js";
 
 const caller: ActionCallContext = { actor_id: "local-mcp-person", audience: "agent", principal: { kind: "assistant" }, project_id: null,
-  permissions: ["connectors:management:read", "connectors:management:write", "mcp:external"] };
+  permissions: ["connectors:management:read", "connectors:management:write", "mcp:external", "connections:use"] };
 const source = `import {createInterface} from 'node:readline';
 import {appendFileSync,writeFileSync} from 'node:fs';
 if(process.env.ASC_PARENT_PRIVATE||process.env.SERVICE_KEY!=='fixture-local-credential')process.exit(3);
@@ -33,7 +34,7 @@ function input(home: string) {
     environment: { SERVICE_KEY: "fixture-local-credential" } };
 }
 const calls = (home: string) => existsSync(join(home, "calls.jsonl")) ? readFileSync(join(home, "calls.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line)) : [];
-const reference = (id: string) => ({ capability_id: `mcp.connector.${id}.record`, version: 1, provider_id: `system.connectors#mcp:${id}` });
+const reference = (id: string) => ({ capability_id: `mcp.connector.${id}.record`, provider_id: `system.connectors#mcp:${id}` });
 async function waitFor(check: () => boolean, limit = 5000) { const end = Date.now() + limit; while (!check() && Date.now() < end) await delay(20); assert.equal(check(), true); }
 
 test("ASC-06 ASC-14: actual local stdio setup, discovery and one directory call keep credentials out of metadata and inherited environment", async t => {
@@ -142,7 +143,7 @@ test("S-mcp-session-pool deleting a project ends its MCP programs with what they
 test("S-mcp-session-pool uninstalling a plugin ends the MCP sessions of its own calls, of the calls it relayed and of the calls another plugin relayed for it in every project, and nobody else's; a call already sent reports the uninstall", async t => {
   const home = await openTestHome(t), g = await groupedConnection(home);
   const [a, b] = [await createPackageProject(home, "Plugin A"), await createPackageProject(home, "Plugin B")];
-  const publisher = newPublisher(), content = signedContentPackage(publisher);
+  const publisher = packageAuthor(), content = contentBundle(publisher);
   await a.install(content);
   await b.install(content);
   // A relayed call carries the relaying plugin's Manifest `plugin_uuid` as `delegated_by` (plugin-action-delegation.ts); the uninstall
@@ -231,16 +232,16 @@ test("ASC-15 ASC-17 ASC-19: a failed local update preserves the working configur
   await home.host.homeActionClient().invoke(caller, reference(result.connectionId), { text: "old remains usable" });
   withConnectorConnections(home.home, store => store.rename(result.connectionId, "Renamed"));
   let dispatched = false;
-  await assert.rejects(connectLocalMcp(home.home, { ...plan, connectionId: result.connectionId, expectedRevision: original.updated_at }, { beforeDispatch() { dispatched = true; } }));
+  await assert.rejects(connectLocalMcp(home.home, { ...plan, connectionId: result.connectionId, expectedRevision: original.updated_at }, { beforeDispatch() { dispatched = true; } }), { code: "connector.connection.invalid" });
   assert.equal(dispatched, false); assert.deepEqual(calls(home.home), [{ text: "old remains usable" }]);
 });
 
 test("S-36 ASC-25: revoked or cancelled local setup never commits, and disabled connections stop their actual child", async t => {
   const home = await openTestHome(t), plan = input(home.home);
-  await assert.rejects(connectLocalMcp(home.home, plan, { beforeDispatch() { throw new ActionError("actions.forbidden", "Revoked"); } }));
+  await assert.rejects(connectLocalMcp(home.home, plan, { beforeDispatch() { throw new ActionError("actions.forbidden", "Revoked"); } }), { code: "actions.forbidden" });
   assert.equal(existsSync(join(home.home, "child-pid")), false);
   const controller = new AbortController(); let checks = 0;
-  await assert.rejects(connectLocalMcp(home.home, plan, { signal: controller.signal, beforeDispatch() { if (++checks === 2) controller.abort(); } }));
+  await assert.rejects(connectLocalMcp(home.home, plan, { signal: controller.signal, beforeDispatch() { if (++checks === 2) controller.abort(); } }), { name: "AbortError" });
   assert.equal(withConnectorConnections(home.home, store => store.list().length), 0); assert.deepEqual(calls(home.home), []);
   const result = await connectLocalMcp(home.home, plan, { beforeDispatch() {} });
   await home.host.homeActionClient().invoke(caller, connectorManagementActions.check, { connection_id: result.connectionId });
@@ -250,7 +251,7 @@ test("S-36 ASC-25: revoked or cancelled local setup never commits, and disabled 
   const pid = Number(readFileSync(join(home.home, "child-pid"), "utf8"));
   withConnectorConnections(home.home, store => store.setEnabled(result.connectionId, false));
   await refused; await waitFor(() => { try { process.kill(pid, 0); return false; } catch { return true; } }, 10_000);
-  await assert.rejects(home.host.homeActionClient().invoke(caller, reference(result.connectionId), { text: "must not run" }));
+  await assert.rejects(home.host.homeActionClient().invoke(caller, reference(result.connectionId), { text: "must not run" }), { code: "actions.connection_unavailable" });
   assert.deepEqual(calls(home.home), [{ text: "hold" }]);
 });
 
@@ -264,13 +265,14 @@ const STARTUP_CODE_VARIABLES = ["LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT", "DY
   "NPM_CONFIG_NODE_GYP", "SHELLOPTS", "PS4", "BASH_FUNC_LS", "JAVA_OPTS", "GRADLE_OPTS", "MAVEN_OPTS", "MAVEN_DEBUG_OPTS", "MAVEN_ARGS", "OPENSSL_CONF",
   "OPENSSL_MODULES", "OPENSSL_ENGINES", "PYTHONPATH", "PYTHONHOME", "PYTHONUSERBASE", "RUBYLIB", "PYTHONWARNINGS", "PYTHONPYCACHEPREFIX",
   "DOTNET_ROOT", "NODE_REPL_EXTERNAL_MODULE", "PNPM_CONFIG_SCRIPT_SHELL", "PNPM_CONFIG_NODE_OPTIONS", "PNPM_CONFIG_PNPMFILE", "PNPM_CONFIG_GLOBAL_PNPMFILE",
-  "PNPM_CONFIG_NPM_PATH",
+  "PNPM_CONFIG_NPM_PATH", "YARN_PLUGINS", "YARN_INJECT_ENVIRONMENT_FILES", "BUN_OPTIONS", "BUN_BE_BUN", "BUN_RUNTIME_TRANSPILER_CACHE_PATH",
   // The redirect group (`@molis-ai/molis-work-contracts/platform/local-process`): an inherited one is the person's and is kept, but a launch
   // may not declare one.
   "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_CONFIG_PARAMETERS", "GIT_EXEC_PATH",
   "RUSTFLAGS", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER", "CARGO_BUILD_RUSTC_WRAPPER", "CARGO_HOME", "COREPACK_HOME", "COREPACK_NPM_REGISTRY",
   "YARN_YARN_PATH", "YARN_RC_FILENAME", "GOFLAGS", "GOENV", "GOTOOLCHAIN", "GRADLE_USER_HOME", "PROMPT_COMMAND", "HOME", "USERPROFILE", "HOMEDRIVE",
-  "HOMEPATH", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_CONFIG_DIRS", "XDG_DATA_HOME", "XDG_DATA_DIRS", "XDG_STATE_HOME", "XDG_CACHE_HOME"];
+  "HOMEPATH", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_CONFIG_DIRS", "XDG_DATA_HOME", "XDG_DATA_DIRS", "XDG_STATE_HOME", "XDG_CACHE_HOME", "YARN_GLOBAL_FOLDER", "YARN_CACHE_FOLDER", "YARN_PNP_UNPLUGGED_FOLDER", "BUN_INSTALL",
+  "BUN_INSTALL_CACHE_DIR", "BUN_INSTALL_GLOBAL_DIR", "BUN_INSTALL_BIN"];
 // A runtime family's other names (search paths and settings: JAVA_HOME, NODE_PATH, NPM_CONFIG_REGISTRY…) are not on C-06's list, but a
 // declaration is refused them by family, new names included (the person chose to keep the whole family refused, 2026-12-03). One or more per family.
 const RUNTIME_FAMILY_SETTINGS = ["CLASSPATH", "JAVA_HOME", "JDK_HOME", "PYTHONIOENCODING", "PERL5LIB", "RUBY_YJIT_ENABLE", "NODE_PATH",
@@ -365,7 +367,7 @@ ${idle};`;
   assert.ok(alive(leader) && alive(helper) && alive(kept), "an instance without the Home's lock ends no program");
 
   // The Host that takes the lock ends the crashed Host's groups, and only those.
-  const owner = acquireUpgradedHomeOwner(home);
+  const owner = acquireHomeOwner(home);
   try { await until(() => !alive(leader) && !alive(helper), "the Host holding the lock ended the crashed Host's program and its helper"); }
   finally { owner.release(); }
   assert.deepEqual(groupsOf(crashedHost.pid as number), [], "the crashed Host's ledger was taken");
@@ -415,6 +417,43 @@ test("C-06 S-36 an inherited environment loses the Host's own settings, secrets 
   for (const name of [...hostOnly, ...launch]) assert.equal(decided[name], undefined, name);
   for (const name of [...redirect, "npm_config_userconfig"]) assert.equal(decided[name], source[name], name);
   assert.equal(decided.PATH, "/usr/bin:/opt/person/bin");
+});
+
+// Yarn Berry (every `.yarnrc.yml` setting is also `YARN_<SNAKE_CASE>`) and Bun, read against their own documentation: the ones that make
+// them load or run code as they start, and the ones that point them at another configuration, cache or home.
+const YARN_BUN_LAUNCH = ["YARN_PLUGINS", "YARN_INJECT_ENVIRONMENT_FILES", "BUN_OPTIONS", "BUN_BE_BUN", "BUN_RUNTIME_TRANSPILER_CACHE_PATH"];
+const YARN_BUN_REDIRECT = ["YARN_YARN_PATH", "YARN_RC_FILENAME", "YARN_GLOBAL_FOLDER", "YARN_CACHE_FOLDER", "YARN_PNP_UNPLUGGED_FOLDER", "BUN_INSTALL",
+  "BUN_INSTALL_CACHE_DIR", "BUN_INSTALL_GLOBAL_DIR", "BUN_INSTALL_BIN"];
+
+test("C-06 S-36 Yarn's and Bun's variables that load or run code as they start are in the launch group: a caller may not hand one in and an inherited one is dropped", () => {
+  for (const name of YARN_BUN_LAUNCH) for (const spelled of [name, name.toLowerCase()]) assert.equal(startupCodeGroup(spelled), "launch", spelled);
+  const decided = inheritableEnvironment(Object.fromEntries(YARN_BUN_LAUNCH.map(name => [name, `value-of-${name}`])), { delimiter: ":" });
+  for (const name of YARN_BUN_LAUNCH) assert.equal(decided[name], undefined, name);
+});
+
+test("C-06 S-36 Yarn's and Bun's variables that point them at another configuration, cache or home are in the redirect group: a caller may not hand one in and an inherited one is the person's", () => {
+  for (const name of YARN_BUN_REDIRECT) for (const spelled of [name, name.toLowerCase()]) assert.equal(startupCodeGroup(spelled), "redirect", spelled);
+  const source = Object.fromEntries(YARN_BUN_REDIRECT.map(name => [name, `value-of-${name}`]));
+  const decided = inheritableEnvironment(source, { delimiter: ":" });
+  for (const name of YARN_BUN_REDIRECT) assert.equal(decided[name], source[name], name);
+});
+
+// A platform program started by the Host itself (here the system folder window's runner, one of the fixed programs: osascript, zenity,
+// powershell, plutil, otool, launchctl, ps, security, the material helper) actually receives the scrubbed environment, not the Host's own.
+test("C-06 S-36 a program the platform fixes itself starts without the Host's own settings, secrets and provider keys", async () => {
+  const planted = { MOLIS_WORK_FIXTURE_SETTING: "host-only", FIXTURE_SECRET: "host-only", MINIMAX_API_KEY: "host-only", TYPESAFE_API_KEY: "host-only", FIXTURE_PERSON_SETTING: "kept" };
+  const original = Object.fromEntries(Object.keys(planted).map(name => [name, process.env[name]]));
+  Object.assign(process.env, planted);
+  try {
+    const result = await runDirectoryPickerCommand(process.execPath, ["-e", "process.stdout.write(JSON.stringify(process.env))"]);
+    assert.equal(result.code, 0);
+    const env = JSON.parse(result.stdout) as Record<string, string>;
+    for (const name of ["MOLIS_WORK_FIXTURE_SETTING", "FIXTURE_SECRET", "MINIMAX_API_KEY", "TYPESAFE_API_KEY"]) assert.equal(env[name], undefined, name);
+    assert.equal(Object.keys(env).some(name => name.toUpperCase().startsWith("MOLIS_WORK_")), false, "no MOLIS_WORK_* setting reaches the child");
+    assert.equal(env.FIXTURE_PERSON_SETTING, "kept", "the person's own setting is kept");
+  } finally {
+    for (const [name, value] of Object.entries(original)) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
+  }
 });
 
 test("S-36 a local launch declaring a runtime family's search path or setting is refused, on launch and on preparing, before any program starts", async t => {
@@ -488,7 +527,7 @@ test("RAC-1352 a stored local connection carrying a name on C-06's list is refus
   const beforeSecrets = connectorProtocolSecrets(home.home, connected.connectionId).get("environment");
   const launch = beforeProtocol?.launch;
   assert.ok(launch, "the stored protocol config exists");
-  withConnectorProtocols(home.home, store => store.save({ ...beforeProtocol!, launch: { ...launch, environment_names: [...launch.environment_names, "NPM_CONFIG_SCRIPT_SHELL"] } }));
+  withConnectorProtocols(home.home, store => store.save({ ...beforeProtocol!, launch: { ...launch, environment_names: [...launch.environment_names, "NPM_CONFIG_SCRIPT_SHELL"] } } as ConnectorProtocolConfiguration));
   const values = JSON.parse(beforeSecrets ?? "{}") as Record<string, string>;
   connectorProtocolSecrets(home.home, connected.connectionId).put("environment", JSON.stringify({ ...values, NPM_CONFIG_SCRIPT_SHELL: "/tmp/old-shell" }));
   const storedProtocol = readProtocol();

@@ -11,11 +11,11 @@ import { codingFixtureRoutes } from "./fixtures/coding-surface.js";
 import { noEffect } from "./fixtures/coding-sessions.js";
 import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
 
-const WRITE: ActionView = { capability_id: "fixture.notes.write", version: 1, operation: "command",
+const WRITE: ActionView = { capability_id: "fixture.notes.write", operation: "command",
   provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, availability: { available: true },
   action: { title: "Save a note", description: "Store a note", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [],
     input_schema: { type: "object", properties: { text: { type: "string", title: "内容" } }, required: ["text"] } } };
-const reference: ExactActionReference = { capability_id: WRITE.capability_id, version: WRITE.version, provider_id: WRITE.provider.provider_id };
+const reference: ExactActionReference = { capability_id: WRITE.capability_id, provider_id: WRITE.provider.provider_id };
 const offer: AgentRunOffer = { offer_id: "offer-1", offered_at: "2026-10-16T08:00:00.000Z", title: "保存这条笔记", summary: "把“会后发纪要”存进项目笔记",
   reference, input: { text: "会后发纪要" }, editable: ["text"], action_digest: "digest" };
 const run = (offers: AgentRunOffer[]) => ({ ref: { session_id: "sdk", run_id: "r1" }, phase: "completed", turns: [], activity: [], awaiting_input: [],

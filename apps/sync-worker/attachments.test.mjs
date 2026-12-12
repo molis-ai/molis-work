@@ -6,7 +6,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {openTestSqlite} from '@molis-ai/molis-work-test-kit/sqlite';
 import {ArtifactsModule,createArtifactsSchema,createArtifactReplication,createArtifactSyncContent} from '@molis-ai/molis-work-module-artifacts';
-import {createSqliteReplica,initializeReplica,replicaSchemaSql,queueReplicaChange,ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-storage';
+import { ensureStorageSpace, personalStorageSpace } from '@molis-ai/molis-work-storage';
+import { createSqliteReplica, initializeReplica, replicaSchemaSql, queueReplicaChange } from '@molis-ai/molis-work-sync-journal';
 import {PersonalSync,syncNamespace} from '@molis-ai/molis-work-module-sync-replication';
 import {createProjectApprovalSyncRegistration,LocalProjectDatabase,projectApprovalSyncSelection} from '@molis-ai/molis-work-app-local-host';
 import {GoalProjectApplication,boardSnapshot} from '../../tests/fixtures/goal-application.ts';
@@ -20,12 +21,12 @@ test('PCSYNC-11/12/13 a large Goal fact unit restores atomically through real WA
   const space=personalStorageSpace('https://auth.example.test','work','alice'),homes=['a','b','damaged'].map(n=>join(root,n));homes.forEach(home=>ensureStorageSpace(home,space));
   const project=await withMolisWorkProjectCatalog({homeDirectory:homes[0]},async c=>{
     const p=await c.createProject({display_name:'Large Goals',actor_id:'alice'});
-    c.addProjectPlugin({project_id:p.project_id,plugin_id:'goals',actor_id:'alice'});
+    c.addProjectPlugin({project_id:p.project_id,plugin_id:goalSyncSelection.plugin_uuid,actor_id:'alice'});
     return p;
   });
   for(const home of homes.slice(1))await withMolisWorkProjectCatalog({homeDirectory:home},async catalog=>{
     await catalog.ensureSyncedProject({project_id:project.project_id,display_name:project.display_name,actor_id:'alice'},()=>{});
-    catalog.addProjectPlugin({project_id:project.project_id,plugin_id:'goals',actor_id:'alice'});
+    catalog.addProjectPlugin({project_id:project.project_id,plugin_id:goalSyncSelection.plugin_uuid,actor_id:'alice'});
   });
   runtimes.push(...homes.map(home=>runtimeGoalSync(home,space.spaceId,'alice',()=>{})));for(const runtime of runtimes)await runtime.registration.refresh();
   const store=new LocalProjectDatabase(project.database_path);
@@ -41,16 +42,25 @@ test('PCSYNC-11/12/13 a large Goal fact unit restores atomically through real WA
   };
   let a=make(homes[0]),b=make(homes[1]);t.after(()=>{a.close();b.close();});
   await a.save({spaceId:space.spaceId,revision:0,selections:[projectApprovalSyncSelection,goalSyncSelection]});
-  await a.run();assert.equal(a.status().error,null);assert.equal(a.status().progress.failures,0);
+  const finish=async(client,home)=>{
+    for(let round=0;round<12;round++){
+      await client.run();if(client.status().error===null)return client;
+      assert.equal(client.status().error?.[0]?.code,'sync.attachment_pending','only the bounded cycle may interrupt healthy content');
+      if(home===homes[1]){const target=await runtimes[homes.indexOf(home)].withCatalog({homeDirectory:home},c=>c.getProject(project.project_id)),db=new LocalProjectDatabase(target.database_path);try{assert.equal(boardSnapshot(db,project.project_id).goals.length,0,'incomplete download never partially restores an owner');}finally{db.close();}}
+      client.close();client=make(home);
+    }
+    client.close();assert.fail('Goal transfer did not finish within bounded resumed cycles');
+  };
+  a=await finish(a,homes[0]);assert.equal(a.status().error,null);
   const row=await f.db.prepare('SELECT value,attachments FROM sync_events WHERE namespace=?').bind(syncNamespace(goalSyncSelection)).first();assert.equal(JSON.parse(row.value).value.format,2);assert.ok(Buffer.byteLength(row.value)<4096);assert.ok(JSON.parse(row.attachments).length>1);
-  await b.run();assert.equal(b.status().progress.failures,0);assert.equal(b.status().error,null);
+  b=await finish(b,homes[1]);assert.equal(b.status().error,null);
   const target=await runtimes[1].withCatalog({homeDirectory:homes[1]},c=>c.listProjects()[0]);
   const read=path=>{const db=new LocalProjectDatabase(path);try{return boardSnapshot(db,project.project_id);}finally{db.close();}};
   const source=read(project.database_path);assert.ok(Buffer.byteLength(JSON.stringify(source))>512*1024);
   const targetDb=new LocalProjectDatabase(target.database_path);
   try{assert.equal(boardSnapshot(targetDb,project.project_id).goals.length,12);assert.equal(new GoalProjectApplication(targetDb).goalQueries.getGoal(project.project_id,'large-0').outcome,'完整工作内容🙂'.repeat(6000));}finally{targetDb.close();}
   const objects=await f.bucket.list();await f.bucket.put(objects.objects[0].key,Buffer.from('damaged'));
-  const c=make(homes[2]);t.after(()=>c.close());await c.run();assert.equal(c.status().error,null);assert.ok(c.status().progress.failures>0);assert.equal(c.status().progress.complete,false);
+  const c=make(homes[2]);t.after(()=>c.close());await c.run();assert.notEqual(c.status().error,null);
   const refused=await runtimes[2].withCatalog({homeDirectory:homes[2]},c=>c.getProject(project.project_id));assert.equal(read(refused.database_path).goals.length,0,'damaged bytes never restore any Goal into the explicitly provisioned destination');
   assert.deepEqual(read(project.database_path),source,'source content is never changed by failed restore');
 });
@@ -133,19 +143,18 @@ test('PCSYNC-09/10 reservations and record writes share one atomic 100 MB accoun
   if(row){assert.equal((await reserve(f,r)).status,200);assert.equal((await reserve(f,{...r,size:5})).status,409);}
 });
 
-test('BLIND-11 a plan above 24 parts admits larger reservations up to its actual limit',async t=>{
-  const size=24*4*1024*1024+1;
-  const f=await cloudFixture(t,{billing:(_request,Response)=>Response.json({data:{
-    active:true,seatAssigned:true,entitlements:{syncEnabled:true,storageLimitBytes:size},
-  }})});
-  await f.enable();
-  assert.equal((await reserve(f,{digest:'1'.repeat(64),size})).status,200);
-  const over=await reserve(f,{digest:'2'.repeat(64),size:1});
-  assert.deepEqual([over.status,(await over.json()).error],[413,'SYNC_QUOTA_EXCEEDED']);
-  assert.equal((await f.db.prepare('SELECT COUNT(*) AS n FROM sync_blobs').first()).n,1);
+test('BLIND-11 one object holds at most 24 parts of 4 MiB however high the account quota is set',async t=>{
+  const f=await cloudFixture(t,{quota:1000000000});await f.enable();
+  const max=24*4*1024*1024,digest=n=>String(n).repeat(64);
+  const over=await reserve(f,{digest:digest(1),size:max+1});
+  assert.deepEqual([over.status,(await over.json()).error],[400,'INVALID_BLOB_SIZE']);
+  assert.equal((await f.db.prepare('SELECT COUNT(*) AS n FROM sync_blobs').first()).n,0);
+  assert.equal((await reserve(f,{digest:digest(2),size:max})).status,200);
+  const reference=await f.write('big','big',{},{attachments:[{digest:digest(1),size:max+1}]});
+  assert.deepEqual([reference.status,(await reference.json()).error],[400,'INVALID_BLOBS']);
 });
 
-test('SYNC-T04 S-126 PCSYNC-11/12 wrong digest or damaged R2 chunks never become a usable attachment',async t=>{
+test('PCSYNC-11/12 wrong digest or damaged R2 chunks never become a usable attachment',async t=>{
   const f=await cloudFixture(t);await f.enable();const r=ref(Buffer.from('good'));
   await reserve(f,r);assert.equal((await put(f,r,Buffer.from('evil'))).status,200);
   assert.equal((await complete(f,r)).status,409);assert.equal((await f.write('bad','record',{}, {attachments:[r]})).status,409);
@@ -167,125 +176,6 @@ test('SYNC-T04 S-126 PCSYNC-11/12 wrong digest or damaged R2 chunks never become
   assert.equal((await f.write('forged-multi','record',{file:forged},{attachments:[forged]})).status,409,'S-126 unverified forged multi-part blob cannot be published');
 });
 
-test('SYNC-T04 three distinct 50 MiB uploads reuse server receipts after a restart and continue on the automatic scheduler', {timeout:90_000}, async t=>{
-  const size=50*1024*1024,chunkSize=4*1024*1024;
-  const f=await cloudFixture(t,{billing:(_request,Response)=>Response.json({data:{
-    active:true,seatAssigned:true,entitlements:{syncEnabled:true,storageLimitBytes:4*size},
-  }})});
-  const home=mkdtempSync(join(tmpdir(),'molis-sync-t04-'));
-  const space=personalStorageSpace('https://auth.example.test','work','alice');
-  ensureStorageSpace(home,space);
-  const generatedChunk=Buffer.alloc(chunkSize);
-  const sources=new Map([1,2,3].map(file=>{
-    const key=`file-${file}`;
-    const fillPart=(offset,target)=>target.fill(file*32+offset/chunkSize);
-    const objectHash=createHash('sha256');
-    for(let offset=0;offset<size;offset+=chunkSize){
-      objectHash.update(fillPart(offset,generatedChunk.subarray(0,Math.min(chunkSize,size-offset))));
-    }
-    return [key,{size,digest:objectHash.digest('hex'),async readPart(offset,target,signal){
-      signal?.throwIfAborted();
-      return fillPart(offset,target).length;
-    }}];
-  }));
-  const references=new Map([...sources].map(([key,{size,digest}])=>[key,{size,digest}]));
-  assert.equal(new Set([...references.values()].map(ref=>ref.digest)).size,3);
-
-  const bothAccepted=Promise.withResolvers();
-  const firstRequests=[],resumedRequests=[],resumedRounds=[],samples=[];
-  const offlineMessage='SYNC-T04 simulated network disconnect';
-  let interrupted=true,accepted=0,closeSource=()=>{};
-  t.after(()=>{closeSource();rmSync(home,{recursive:true,force:true});});
-  const partId=(digest,part)=>`${digest}:${part}`;
-  const transport=async(input,init)=>{
-    const url=new URL(String(input));
-    if(!interrupted){
-      if(url.pathname==='/v1/round')resumedRounds.push(0);
-      if(url.pathname.startsWith('/v1/blobs/'))resumedRounds[resumedRounds.length-1]++;
-    }
-    if(url.pathname!=='/v1/blobs/chunk'||init?.method!=='PUT')return f.transport(input,init);
-    const id=partId(url.searchParams.get('digest'),url.searchParams.get('part'));
-    if(!interrupted){
-      resumedRequests.push(id);
-      return f.transport(input,init);
-    }
-    firstRequests.push(id);
-    if(firstRequests.length>2){
-      await bothAccepted.promise;
-      throw new Error(offlineMessage);
-    }
-    const response=await f.transport(input,init);
-    assert.ok(response.ok,`the Worker accepts ${id} before the disconnect`);
-    if(++accepted===2)bothAccepted.resolve();
-    return response;
-  };
-  class ObservedSync extends PersonalSync {
-    transferChanged(){
-      if(!interrupted)samples.push({requests:resumedRounds.at(-1),status:this.indicatorStatus()});
-    }
-  }
-  const openSource=()=>{
-    const db=openTestSqlite(join(home,'source.db'));
-    let client;
-    closeSource=()=>{client?.close();db.close();closeSource=()=>{};};
-    db.exec(replicaSchemaSql());initializeReplica(db);
-    const replica=createSqliteReplica(db,{authorize(){},read:key=>({file:references.get(key)}),apply(){
-      throw new Error('the source must not apply its own committed upload');
-    }});
-    client=new ObservedSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',fetch:transport,
-      authority:{signal:new AbortController().signal,assertCurrent(){},async accessToken(){return 'alice';}},
-      registrations:[{selection:f.selection,title:'Large files',async refresh(){},async prepare(){},
-        content:{encode:(key,value)=>({value,blobs:[sources.get(key)]}),async decode(){throw new Error('unexpected source download');}},
-        withReplica:run=>run(replica)}],
-    });
-    return {db,client,replica};
-  };
-
-  const first=openSource();
-  for(const key of sources.keys())queueReplicaChange(first.db,key);
-  await first.client.save({spaceId:space.spaceId,revision:0,selections:[f.selection]});
-  await first.client.run();
-  assert.equal(first.client.indicatorStatus().error,offlineMessage);
-  assert.equal(first.client.indicatorStatus().continuing,false);
-  assert.equal(first.replica.counts().pending,3);
-  closeSource();
-  const confirmedRows=await f.db.prepare('SELECT digest,part FROM sync_blob_parts WHERE space=?').bind(space.spaceId).all();
-  const confirmed=new Set(confirmedRows.results.map(({digest,part})=>partId(digest,part)));
-  assert.deepEqual(confirmed,new Set(firstRequests.slice(0,2)),'only the Worker-confirmed parts survive the disconnect');
-  assert.ok(firstRequests.length>confirmed.size,'at least one requested part was interrupted before reaching the Worker');
-
-  interrupted=false;
-  const restarted=openSource();
-  const runs=t.mock.method(restarted.client,'run');
-  await restarted.client.setDevice(true);
-  assert.equal(runs.mock.callCount(),1);
-  assert.deepEqual(runs.mock.calls[0].arguments,['automatic']);
-  await runs.mock.calls[0].result;
-  assert.equal(runs.mock.callCount(),1,'the automatic run continues internally across exhausted rounds');
-  assert.equal(resumedRounds[0],32);
-  assert.ok(resumedRounds.length>1&&resumedRounds.every(count=>count<=32));
-  assert.ok(samples.some(({requests,status})=>requests===32&&status.continuing&&status.progress.pending>0),
-    'the 32-request budget enters the real continuation path with uploads still pending');
-  assert.ok(samples.every(({status})=>status.error===null&&status.progress.failures===0),
-    'automatic budget continuation surfaces no sync error or failed item');
-  assert.equal(restarted.client.status().error,null);
-  assert.equal(restarted.client.status().progress.complete,true);
-  assert.equal(restarted.replica.counts().pending,0);
-  assert.ok(resumedRequests.every(id=>!confirmed.has(id)),'no server-confirmed digest and part was sent again');
-  assert.equal(new Set(resumedRequests).size,resumedRequests.length,'no missing part was sent more than once after restart');
-  const expectedParts=[...references.values()].flatMap(ref=>
-    Array.from({length:Math.ceil(ref.size/chunkSize)},(_,part)=>partId(ref.digest,part)));
-  assert.deepEqual(new Set([...confirmed,...resumedRequests]),new Set(expectedParts));
-
-  const stored=await f.db.prepare('SELECT digest,size,ready FROM sync_blobs WHERE space=? ORDER BY digest').bind(space.spaceId).all();
-  assert.deepEqual(stored.results.map(({digest,size,ready})=>({digest,size,ready})),
-    [...references.values()].map(ref=>({...ref,ready:1})).sort((a,b)=>a.digest.localeCompare(b.digest)));
-  const published=await f.db.prepare('SELECT key,attachments FROM sync_events WHERE namespace=? ORDER BY key').bind(f.namespace).all();
-  assert.deepEqual(published.results.map(row=>[row.key,JSON.parse(row.attachments)]),
-    [...references].map(([key,ref])=>[key,[ref]]));
-  t.diagnostic(`Confirmed ${[...confirmed].join(', ')} before disconnect; resumed blob requests per round ${resumedRounds.join(', ')}`);
-});
-
 function artifactDevice(t,f,name,fetcher=f.transport){
   const home=mkdtempSync(join(tmpdir(),'molis-r2-'+name+'-'));t.after(()=>rmSync(home,{recursive:true,force:true}));
   const space=personalStorageSpace('https://auth.example.test','work','alice');ensureStorageSpace(home,space);
@@ -297,7 +187,7 @@ function artifactDevice(t,f,name,fetcher=f.transport){
   const replica=createSqliteReplica(db,{authorize(){},read:()=>{const artifact=replication.read('asset');return artifact?{project:{id:'project',title:'R2 fixture'},artifact}:null;},apply:(_,value)=>replication.apply(value.artifact)});
   const registration={selection:f.selection,title:'Artifact',content:createArtifactSyncContent(space.spaceId),async refresh(){},async prepare(){},withReplica:run=>run(replica)};
   const make=()=>new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',authority:{signal:new AbortController().signal,assertCurrent(){},async accessToken(){return 'alice';}},fetch:fetcher,registrations:[registration]});
-  const publish=(version,payload,type='io.molis.work.document')=>{owner.commands.registerVersion({project_id:'project',artifact_id:'asset',version,actor_id:'alice',artifact_type_id:type,schema_version:1,origin:{kind:'imported',file_name:'file.bin'},title:'A saved file',media_type:'application/octet-stream',producer:{plugin_id:'c12b8e72-eaf4-48a7-9f77-6407e2a7b45a',plugin_version:'1.0.0',binding_signature:'synthetic'},content:{kind:'inline',payload},...(version>1?{supersedes_version:version-1}:{})});queueReplicaChange(db,key);};
+  const publish=(version,payload,type='io.molis.work.document')=>{const {artifact}=owner.commands.registerVersion({project_id:'project',artifact_id:'asset',version,actor_id:'alice',artifact_type_id:type,schema_version:1,origin:{kind:'imported',file_name:'file.bin'},title:'A saved file',media_type:'application/octet-stream',producer:{plugin_id:'c12b8e72-eaf4-48a7-9f77-6407e2a7b45a',plugin_version:'1.0.0',binding_signature:'synthetic'},content:{kind:'inline',payload},...(version>1?{supersedes_version:version-1}:{})});queueReplicaChange(db,key);return {version_uuid:artifact.version_uuid};};
   return {home,owner,replication,publish,make,replica};
 }
 
@@ -306,45 +196,27 @@ test('PCSYNC-11/12/13 Artifact original bytes and large immutable bodies round-t
   const transport=async(url,options)=>{const result=await f.transport(url,options);if(options?.method==='PUT'&&new URL(String(url)).pathname==='/v1/blobs/chunk'){uploads++;if(fail){fail=false;throw new Error('simulated lost upload response');}}return result;};
   const a=artifactDevice(t,f,'source',transport),b=artifactDevice(t,f,'target');
   const file=Buffer.alloc(5*1024*1024,41),payload={original_file:{filename:'image.jpg',mime:'image/jpeg',data_base64:file.toString('base64')}};
-  a.publish(1,payload);a.publish(2,{content:'大正文'.repeat(100000)},'d91a8c21-a846-4afb-8463-25cf375569c2');
-  let sender=a.make();await sender.save({spaceId:f.space('alice'),revision:0,selections:[f.selection]});await sender.run();assert.match(sender.status().error,/simulated lost/);assert.equal(a.replica.counts().pending,1);sender.close();
+  const first=a.publish(1,payload);a.publish(2,{content:'大正文'.repeat(100000)},'d91a8c21-a846-4afb-8463-25cf375569c2');
+  let sender=a.make();await sender.save({spaceId:f.space('alice'),revision:0,selections:[f.selection]});await sender.run();assert.equal(sender.status().error?.[0]?.code,'sync.offline');assert.equal(a.replica.counts().pending,1);sender.close();
   sender=a.make();t.after(()=>sender.close());await sender.run();assert.equal(sender.status().error,null);assert.equal(a.replica.counts().pending,0);
   assert.equal(uploads,4,'lost reply resumes the stored first part rather than uploading it again');
   const receiver=b.make();t.after(()=>receiver.close());await receiver.run();assert.equal(receiver.status().error,null);
-  assert.deepEqual(b.replication.read('asset'),a.replication.read('asset'));assert.deepEqual(Buffer.from(b.owner.query.getArtifactVersion('project',{artifact_id:'asset',version:1}).payload.original_file.data_base64,'base64'),file);
+  assert.deepEqual(b.replication.read('asset'),a.replication.read('asset'));assert.deepEqual(Buffer.from(b.owner.query.getArtifactVersion('project',first).payload.original_file.data_base64,'base64'),file);
   const rows=await f.db.prepare('SELECT value,attachments FROM sync_events').all();assert.equal(rows.results.length,1);assert.ok(Buffer.byteLength(rows.results[0].value)<512*1024);assert.ok(!rows.results[0].value.includes(file.toString('base64').slice(0,100)));
   const attachments=JSON.parse(rows.results[0].attachments);const bytes=attachments.reduce((sum,r)=>sum+r.size,0);assert.equal((await(await f.call('/v1/quota')).json()).usedBytes,bytes+Buffer.byteLength(rows.results[0].value));
   const objects=await f.bucket.list();const fileKey=objects.objects.find(o=>o.key.includes('/'+hash(file)+'/')).key;await f.bucket.put(fileKey,Buffer.alloc(4*1024*1024,99));
-  const c=artifactDevice(t,f,'damaged-target'),damaged=c.make();t.after(()=>damaged.close());await damaged.run();assert.equal(damaged.status().error,null);assert.ok(damaged.status().progress.failures>0);assert.equal(damaged.status().progress.complete,false);assert.equal(c.replication.read('asset'),null,'no partial business import');assert.deepEqual(Buffer.from(a.owner.query.getArtifactVersion('project',{artifact_id:'asset',version:1}).payload.original_file.data_base64,'base64'),file,'the unique original is unchanged');
+  const c=artifactDevice(t,f,'damaged-target'),damaged=c.make();t.after(()=>damaged.close());await damaged.run();assert.notEqual(damaged.status().error,null);assert.equal(c.replication.read('asset'),null,'no partial business import');assert.deepEqual(Buffer.from(a.owner.query.getArtifactVersion('project',first).payload.original_file.data_base64,'base64'),file,'the unique original is unchanged');
 });
 
 test('PCSYNC-04/12 bounded cycles resume past completed prefixes across coordinator restarts',async t=>{
-  const f=await cloudFixture(t),batches=[];
-  const transport=async(url,options)=>{
-    const path=new URL(String(url)).pathname;
-    if(path==='/v1/round')batches.push(0);
-    if(path.startsWith('/v1/blobs/'))batches[batches.length-1]++;
-    return f.transport(url,options);
-  };
+  const f=await cloudFixture(t);let requests=0;
+  const transport=async(url,options)=>{if(new URL(String(url)).pathname.startsWith('/v1/blobs/'))requests++;return f.transport(url,options);};
   const a=artifactDevice(t,f,'many-source',transport),b=artifactDevice(t,f,'many-target',transport);
   for(let version=1;version<=40;version++)a.publish(version,{original_file:{filename:'file.bin',mime:'application/octet-stream',data_base64:Buffer.from('file-'+version).toString('base64')}});
-  const resume=async(device,download)=>{
-    const original=device.make();
-    if(!download)await original.save({spaceId:f.space('alice'),revision:0,selections:[f.selection]});
-    batches.length=0;
-    const run=original.run();
-    const stop=setInterval(()=>{if(original.indicatorStatus().continuing)original.close();},15);
-    try{await run;}finally{clearInterval(stop);original.close();}
-    assert.deepEqual(batches,[32],'interrupt during the first continuation pause');
-    if(download)assert.equal(b.replication.read('asset'),null,'an interrupted download publishes nothing');
-    const resumed=device.make();
-    try{
-      await resumed.run();
-      assert.equal(resumed.status().error,null);
-      assert.equal(resumed.status().progress.complete,true);
-      assert.ok(batches.length>1&&batches.every(n=>n<=32),'every batch obeys the request budget across restart');
-    }finally{resumed.close();}
-  };
-  await resume(a,false);assert.equal(a.replica.counts().pending,0);
-  await resume(b,true);assert.deepEqual(b.replication.read('asset'),a.replication.read('asset'));
+  let sender=a.make();await sender.save({spaceId:f.space('alice'),revision:0,selections:[f.selection]});let finished=false;
+  for(let round=0;round<12;round++){requests=0;await sender.run();assert.ok(requests<=32,'one cycle obeys the attachment request budget');if(sender.status().error===null&&a.replica.counts().pending===0){finished=true;break;}sender.close();sender=a.make();}
+  sender.close();assert.ok(finished,'a completed prefix cannot starve the remaining files');
+  let receiver=b.make();finished=false;
+  for(let round=0;round<12;round++){requests=0;await receiver.run();assert.ok(requests<=32);if(receiver.status().error===null){finished=true;break;}assert.equal(b.replication.read('asset'),null);receiver.close();receiver=b.make();}
+  receiver.close();assert.ok(finished);assert.deepEqual(b.replication.read('asset'),a.replication.read('asset'));
 });

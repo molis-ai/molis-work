@@ -7,7 +7,7 @@ import { ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_ROLE_ID } from "./assistant-agen
 import { ownerOf } from "./assistant-round-start.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { assistantErrors } from "./assistant-errors.js";
-import { RUNTIME, sessionRef } from "./assistant-service-shared.js";
+import { workPartition, RUNTIME, sessionRef } from "./assistant-service-shared.js";
 
 /** The Assistant is a Host service with a fixed built-in identity. Plugin executors keep their own installation owner. */
 export function assistantWorkPermission(work: StoredWork): AgentStartExecution["delegation"] {
@@ -15,7 +15,7 @@ export function assistantWorkPermission(work: StoredWork): AgentStartExecution["
   return {
     session_owner_id: ownerOf(work),
     subject: { kind: "work", work: { owner_id: ASSISTANT_PLUGIN_ID, id: work.work_id }, actor_id: work.actor_id,
-      project_id: work.project_ref?.project_id ?? null, executor: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID,
+      project_id: workPartition(work), executor: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID,
         installation_generation: ASSISTANT_INSTALL_ID, role_id: work.delegated_by ? ASSISTANT_DELEGATED_ROLE_ID : ASSISTANT_ROLE_ID } },
   };
 }

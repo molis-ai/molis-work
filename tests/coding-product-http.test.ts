@@ -1,14 +1,16 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { artifactSubjectId } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm, mkdir, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
-import { addProjectInputFolder, directoriesWebOf } from "./fixtures/project-directories-http.js";
-import { CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT, CODING_SETTINGS_CLIENT_SCRIPT } from "@molis-ai/molis-work-plugin-coding";
+import { addProjectFolder, directoriesWebOf } from "./fixtures/project-directories-http.js";
+import { CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-coding";
 
 test("Coding formal routes preserve drafts and isolate projects across server restart", async () => {
   // BL305-BUSY-03: keep the existing archived 409, unknown-object 404 and unauthorized 403 HTTP paths.
@@ -31,7 +33,6 @@ test("Coding formal routes preserve drafts and isolate projects across server re
   const close = () => new Promise<void>(resolve => server.close(() => resolve()));
   try {
     new Function('return (' + CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT + ')');
-    new Function(CODING_SETTINGS_CLIENT_SCRIPT);
     await start();
     const projects = [];
     for (const name of ["A","B"]) {
@@ -52,20 +53,23 @@ test("Coding formal routes preserve drafts and isolate projects across server re
     assert.equal(refused.status, 403, JSON.stringify(refused.body));
     const elsewhereMaterial = await request(elsewhere, 'POST', elsewhereInput);
     assert.equal(elsewhereMaterial.status, 200, JSON.stringify(elsewhereMaterial.body));
-    assert.equal(elsewhereMaterial.body.reference.version, 1);
+    assert.equal(elsewhereMaterial.body.version, 1);
+    assert.ok(isUuid(elsewhereMaterial.body.reference.version_uuid));
     assert.equal((await request(`/api/settings/projects/${projects[0]}/plugins`, 'POST', { plugin_id: 'artifacts', expected_revision: await projectPluginRevisionAt(origin, projects[0]) })).status, 400);
     const projectMaterial = `/projects/${projects[0]}/api/platform/shelf/items/${shelfItem.body.item.item_id}/project-material`;
     const materialPreview = await request(projectMaterial);
     assert.equal(materialPreview.status, 200);
     const fixedMaterial = await request(projectMaterial, 'POST', { expected_fingerprint: materialPreview.body.fingerprint });
     assert.equal(fixedMaterial.status, 200, JSON.stringify(fixedMaterial.body));
-    assert.equal(fixedMaterial.body.reference.version, 1);
+    assert.equal(fixedMaterial.body.version, 1);
+    assert.ok(isUuid(fixedMaterial.body.reference.version_uuid));
+    assert.notEqual(fixedMaterial.body.reference.version_uuid, elsewhereMaterial.body.reference.version_uuid);
     assert.deepEqual((await request(projectMaterial, 'POST', { expected_fingerprint: materialPreview.body.fingerprint })).body.reference, fixedMaterial.body.reference, "the same text saved again keeps its version");
     assert.equal((await request(`/projects/${projects[0]}/api/platform/shelf/material-output`)).status, 404, "there is no material output to choose any more");
     const plugin = (project: string) => `/projects/${project}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8`;
     // W3-02-C: not enabled in this project is 403 actions.plugin_disabled (it was 404 plugin_not_enabled).
     const notEnabled = await request(plugin(projects[0])+'/state'); assert.equal(notEnabled.status,403); assert.equal(notEnabled.body.code,'actions.plugin_disabled');
-    for(const project of projects) assert.equal((await request(`/api/settings/projects/${project}/plugins`,'POST',{plugin_id:'coding', expected_revision: await projectPluginRevisionAt(origin, project) })).status,200);
+    for(const project of projects) assert.equal((await request(`/api/settings/projects/${project}/plugins`,'POST',{plugin_id:builtinPluginUuid('coding'), expected_revision: await projectPluginRevisionAt(origin, project) })).status,200);
     const a=plugin(projects[0]),b=plugin(projects[1]);
     assert.equal((await request(a+'/sessions','POST',{title:'denied'},false)).status,403);
     const created=await request(a+'/sessions','POST',{title:'待检查的任务'});
@@ -87,14 +91,16 @@ test("Coding formal routes preserve drafts and isolate projects across server re
     // Coding's own Skills are offered as exact references to this installation (specs/capability-pack §2.2, 9-4).
     const ownSkill=(await request(a+'/state')).body.skills.find((item:{ref:{skill_id:string}})=>item.ref.skill_id==='coding-review-change').ref;
     assert.equal((await request(a+'/sessions/'+session,'PATCH',{draft,question_drafts,expected_input_revision:0,configuration,mcp_sources:[{server:'docs-service',configuration_version:3}],mcp_tools:[{server:'retained-server',tool:'retained-tool',version:'schema-1',configuration_version:2}],skills:[ownSkill]})).status,200);
-    for (const premise of [{}, {expected_input_revision:0}]) {
-      const stale = await request(a+'/sessions/'+session,'PATCH',{...premise,draft:'outdated input',configuration:{...configuration,provider_id:'must-not-save'},title:'must-not-rename'});
-      assert.equal(stale.status,409); assert.equal(stale.body.code,'coding.inputs_changed');
-    }
+    // D6 / S-117: local draft saves without expected_input_revision or with a stale revision succeed LWW and return previous_inputs for undo.
+    const overwritten = await request(a+'/sessions/'+session,'PATCH',{expected_input_revision:0,draft:'later tab input'});
+    assert.equal(overwritten.status,200); assert.equal(overwritten.body.input_revision,2);
+    assert.deepEqual(overwritten.body.previous_inputs,{draft,question_drafts,revision:1});
+    const restored = await request(a+'/sessions/'+session,'PATCH',{draft:overwritten.body.previous_inputs.draft,question_drafts:overwritten.body.previous_inputs.question_drafts});
+    assert.equal(restored.status,200); assert.equal(restored.body.input_revision,3);
     const unchanged=await request(a+'/sessions/'+session);
     assert.equal(unchanged.body.draft,draft);assert.equal(unchanged.body.session.title,'待检查的任务');assert.deepEqual(unchanged.body.configuration,configuration);
-    const noOp=await request(a+'/sessions/'+session,'PATCH',{draft,question_drafts,expected_input_revision:1});
-    assert.equal(noOp.status,200);assert.equal(noOp.body.input_revision,1,'unchanged saves do not create synchronization edits');
+    const noOp=await request(a+'/sessions/'+session,'PATCH',{draft,question_drafts,expected_input_revision:3});
+    assert.equal(noOp.status,200);assert.equal(noOp.body.input_revision,3,'unchanged saves do not create synchronization edits');
     assert.equal((await request(b+'/sessions/'+session)).status,404);
     assert.equal((await request(b+'/sessions/'+session+'/recovery')).status,404);
     assert.equal((await request(b+'/sessions/'+session+'/runs/other/recover','POST',{expected_version:1})).status,404);
@@ -110,11 +116,15 @@ test("Coding formal routes preserve drafts and isolate projects across server re
     assert.equal((await request(a+'/sessions/'+session,'PATCH',{question_drafts:[],expected_input_revision:1})).status,400);
     assert.equal((await request(a+'/sessions/'+session+'/runs','POST',{task:'read',intent:'discuss',workspace_id:'invented'})).status,400);
     assert.equal((await request(a+'/sessions/'+session)).body.session.runtime_session_id,null);
-    // A new project has no folder of the person's yet: only its default output directory (SSC-17).
-    const state=await request(a+'/state');assert.equal(state.status,200);assert.deepEqual(state.body.workspaces.map((item:{roles:string[]})=>item.roles),[['output']]);
+    // A new project has no folder of the person's yet: only its default location, the default working directory (SSC-17).
+    const state=await request(a+'/state');assert.equal(state.status,200);assert.deepEqual(state.body.workspaces.map((item:{default:boolean})=>item.default),[true]);
     const settingsResponse = await fetch(origin + '/settings/coding-settings?project=' + projects[0]);
     assert.equal(settingsResponse.status, 200);
-    const settingsHtml = await settingsResponse.text();
+    const settingsPage = await settingsResponse.text();
+    assert.match(settingsPage, /data-plugin-slot="workbench\.settings"/, 'plugin settings render inside an opaque srcdoc settings slot');
+    const docMatch = /<script type="application\/json" data-plugin-document>([\s\S]*?)<\/script>/u.exec(settingsPage);
+    assert.ok(docMatch?.[1], 'settings frame carries inert JSON document payload');
+    const settingsHtml = JSON.parse(docMatch[1]) as string;
     assert.match(settingsHtml, /data-coding-settings/);
     for (const runtime of state.body.runtimes) assert.ok(settingsHtml.includes(runtime.display_name));
     assert.match(settingsHtml, /只读子任务协作/);
@@ -124,7 +134,7 @@ test("Coding formal routes preserve drafts and isolate projects across server re
     assert.ok(modelSettingsHtml.includes('/settings/coding-settings'));
     const workspace = path.join(root,'input-folder');await mkdir(workspace,{recursive:true});
     // An input folder, added in the project's settings as the person does, is one Coding offers.
-    const bound=await addProjectInputFolder(directoriesWebOf(request),projects[0],workspace);
+    const bound=await addProjectFolder(directoriesWebOf(request),projects[0],workspace);
     const workspaceId=bound.workspace_id;
     assert.ok((await request(a+'/state')).body.workspaces.some((item:{workspace_id:string})=>item.workspace_id===workspaceId),'Coding offers the added input');
     const mcpInput={expected_version:0,label:'HTTP fixture',transport:'http',endpoint:'http://127.0.0.1:1/mcp',enabled:true,timeout_ms:1000,auth:{kind:'none'}};
@@ -139,7 +149,7 @@ test("Coding formal routes preserve drafts and isolate projects across server re
     const reopened=await request(a+'/sessions/'+session);
     assert.equal(reopened.status,200);assert.equal(reopened.body.draft,draft);assert.deepEqual(reopened.body.runs,[]);
     assert.deepEqual(reopened.body.question_drafts,question_drafts);
-    assert.equal(reopened.body.input_revision,1);
+    assert.equal(reopened.body.input_revision,3);
     assert.deepEqual(reopened.body.configuration,configuration);
     assert.deepEqual(reopened.body.mcp_sources,[{server:"docs-service",configuration_version:3}]);
     assert.deepEqual(reopened.body.mcp_tools,[{server:"retained-server",tool:"retained-tool",version:"schema-1",configuration_version:2}]);
@@ -155,7 +165,7 @@ test("Coding formal routes preserve drafts and isolate projects across server re
     assert.match(skills[0].excerpt,/^先确认用户要求评审的文件/);
     assert.equal((await request(a+'/methods/coding-review-change/1')).status,404);
     assert.equal((await request(a+'/methods/coding-review-change/2')).status,404);
-    assert.equal(ownSkill.version,2);
+    assert.equal("version" in ownSkill, false);
     assert.equal((await request(a+'/sessions/'+session,'PATCH',{title:'继续检查'})).status,200);
     assert.equal((await request(a+'/state')).body.sessions.find((item:any)=>item.session_id===session).title,'继续检查');
   } finally {

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
@@ -6,6 +7,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 import { goalsManifest, goalsReadRouteOf, goalsPageRouteOf, type GoalsReadRoute } from "@molis-ai/molis-work-plugin-goals";
 import { matchDeclaredPageRoute } from "@molis-ai/molis-work-plugin-sdk";
 import { createGoalsFragmentRenderer, renderGoalsReadRoute, renderGoalsReadRequest, renderGoalsPageRequest, type GoalsReadRenderers } from "@molis-ai/molis-work-plugin-goals/page";
+import { pluginDocument } from "./fixtures/plugin-documents.js";
 
 /** The Host's match of a request, as the Host makes it: one matcher over the plugins' declared page routes (T-116). */
 const matchOf = (path: string) => { const url = new URL(path, "http://fixture.test"); return matchDeclaredPageRoute([goalsManifest], url.pathname, url.searchParams); };
@@ -99,7 +101,7 @@ test("declared route matches decode once, preserve collection/offset boundaries 
   assert.deepEqual(page("/goals/" + long), { status: 404, error: "Goal 页面不存在" });
   assert.deepEqual(read("/api/goals/" + long + "/document"), { status: 404, error: "Goal 内容不存在" });
   assert.deepEqual(read("/api/board/refresh?goal_id=" + long), { status: 400, error: "Goal 请求参数无效" });
-  const other = { plugin_id: "f64208a8-629a-4b23-84e8-8ac6d9331bfc", route_id: "goal-page", params: { goal_id: "a" } };
+  const other = { plugin_id: "f64208a8-629a-4b23-84e8-8ac6d9331bfc", kind: "page" as const, route_id: "goal-page", params: { goal_id: "a" } };
   assert.equal(goalsPageRouteOf(other), null);
   assert.equal(goalsReadRouteOf({ ...other, route_id: "board-refresh" }), null);
 });
@@ -126,11 +128,10 @@ test("Workbench routes call only the selected owner with exact inputs and retain
 test("Goal document HTTP routes retain bad-encoding, collection, offset, missing-content and response-header behavior", async t => {
   const served = await openTestHome(t);
   const withHostCatalog = served.host.configurePersonalPlanning(served.home, withCatalog);
-  const project = await withHostCatalog({ homeDirectory: served.home }, async catalog => { const created = await catalog.createProject({ display_name: "Document routes", actor_id: "test" }); catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "goals", actor_id: "test" }); return created; });
+  const project = await withHostCatalog({ homeDirectory: served.home }, async catalog => { const created = await catalog.createProject({ display_name: "Document routes", actor_id: "test" }); catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("goals"), actor_id: "test" }); return created; });
   const DEMO_PROJECT_ID = project.project_id;
   await seedDemoGoals(project.database_path, DEMO_PROJECT_ID);
   const origin = served.origin;
-  const controlToken = served.controlToken;
   // Every request this test makes belongs to the project: its pages and its Runtime plugin routes are served under the project prefix.
   const projectOrigin = `${origin}/projects/${encodeURIComponent(DEMO_PROJECT_ID)}`;
   const fetchProject = (path: string, init?: RequestInit) => globalThis.fetch(path.startsWith(origin) ? projectOrigin + path.slice(origin.length) : path, init);
@@ -207,9 +208,10 @@ test("Goal document HTTP routes retain bad-encoding, collection, offset, missing
     assert.match(response.headers.get("content-security-policy") ?? "", /default-src/);
     const html = await response.text();
     if (path.endsWith("/CORE")) {
+      const goalsHtml = pluginDocument(html, "goals");
       assert.match(html, /data-board-view="archive"/);
-      assert.match(html, /data-goal-view="CORE"/);
-      assert.doesNotMatch(html, /data-draft-form/);
+      assert.match(goalsHtml, /data-goal-view="CORE"/);
+      assert.doesNotMatch(goalsHtml, /data-draft-form/);
     }
   }
   assert.equal((await fetchProject(origin + "/decisions")).status, 404, "the Goal-era /decisions page is gone");
@@ -217,7 +219,7 @@ test("Goal document HTTP routes retain bad-encoding, collection, offset, missing
   assert.equal(wrongCollection.status, 404);
   assert.deepEqual(await wrongCollection.json(), { error: "找不到这个 Goal: CORE" });
   assert.deepEqual(await (await fetchProject(origin + "/api/board")).json(), beforeReads);
-  const empty = await served.createProject("Refresh without a selection", ["goals"]);
+  const empty = await served.createProject("Refresh without a selection", [builtinPluginUuid("goals")]);
   const emptyOrigin = `${origin}/projects/${empty.project_id}`;
   const emptyBefore = await (await globalThis.fetch(emptyOrigin + "/api/board")).json();
   for (const collection of ["current", "archive", "trash"] as const) await checkRefresh(emptyOrigin, empty.project_id, collection);

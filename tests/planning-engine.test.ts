@@ -1,4 +1,3 @@
-import { GovernanceCollaborationModule } from "./fixtures/goals-modules.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
@@ -46,15 +45,7 @@ test("Goals public Planning API owns graph checks and change impact", () => {
       idempotency_key: "init-module-planning",
     });
     // W5-08-MOD-02: planning crosses the same business interface as the Host.
-    const governance = new GovernanceCollaborationModule({ db: pluginLegalSql(store).governance, journal: store });
-    const goals = new GoalsModule(pluginLegalSql(store).db, store, {
-      supersedePendingContractProposals: (...args) => governance.records.supersedePendingContractProposals(...args),
-      currentActionToken: () => "token:planning",
-      authorizeRiskUpdate: () => undefined,
-      authorizeRiskState: () => undefined,
-      transitionRevisionDependents: () => undefined,
-      reconcileLifecycle: () => ({ observed_event_cursor: 0 }),
-    }, { now: clock });
+    const goals = new GoalsModule(pluginLegalSql(store).db, store, {}, { now: clock });
 
     goals.commands.createGoal("board-module-planning", {
       goal_id: "foundation",

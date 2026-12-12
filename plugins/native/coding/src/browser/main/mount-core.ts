@@ -38,7 +38,7 @@ function emptyState(readText: Page["readText"]): Omit<State, "ports" | "follow" 
     configurations: new Map(), creating: false, creatingCharacterSession: false, current: "", dialogueOffset: 0,
     directoryClaimed: false, directoryGroups: new Map(), directoryRows: new Map(), earlierFingerprint: "", earlierRuns: [],
     generation: 0, goalChoice: null, goalCursor: null, goalReading: 0, goalRows: [], goalSaving: false, goalTicket: 0,
-    indexSignature: "", indexTimer: 0, intent: "discuss", intents: [], indexed: [], itemTicket: 0, lastData: null, lastRun: null, liveRun: "", liveTicket: 0, loading: false, readAgain: false,
+    indexSignature: "", intent: "discuss", intents: [], indexed: [], itemTicket: 0, lastData: null, lastRun: null, liveRun: "", liveTicket: 0, loading: false, readAgain: false,
     materialSelections: new Map(), materialTicket: 0, mcpChoices: [], mcpSelections: new Map(), mcpSourceChoices: [], mcpSourceSelections: new Map(),
     methodChoices: [], methodSelections: new Map(), offeredApprovals: new Set(), offsets: new Map(),
     olderPlanEntries: [], olderSubagents: [], olderViews: new Map(), pageLoading: false, paintFrame: 0, phases: phaseWords(readText), planEntries: [],

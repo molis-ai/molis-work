@@ -481,7 +481,7 @@ export type KitEntryKey = string;
 
 /** Where an entry comes from. Never a credential, an endpoint with a secret or a raw local path. */
 export type KitSource =
-  | { kind: "plugin"; plugin_id: string; title: string; version: string; install_id: string; publisher_label: string; trust: SkillPackTrust }
+  | { kind: "plugin"; plugin_id: string; title: string; version: string; install_id: string; publisher_label: string }
   | { kind: "system"; module: string; title: string }
   | { kind: "runtime"; package: string; version: string }          // the Agent runtime's own tools
   | { kind: "character"; role: PersonalCharacterRef | ProjectCharacterMemberRef; title: string; revision: number }   // batch 36's refs
@@ -613,12 +613,7 @@ export interface KitMcpState {
   - `usage` 来自 `skill_uses`。
   - 状态与启用操作照 08（CPK-01、CPK-03）。
 - **`KitAvailability`**：`reason` 是主人自己的原因码（技能是 `SkillUnavailableReason`），`detail` 是给人看的字。界面按 `manage` 给去处。
-- **上限**（schema 写死）：
-  - `name` ≤200 字，`description` ≤2000；
-  - `where` ≤20 项，各 ≤200；
-  - `declares` 各 ≤64 项；
-  - 一个上报者 ≤2000 条；
-  - 一个包的 `roles` ≤64。
+- 上报者决定名称、说明、使用位置和声明的内容与数量。目录保留完整条目和每个角色的身份；不可用的角色也参与该包的状态计算。
 - **不进条目的**：提示词正文、改写原文、凭据、端点、本机路径。MCP 服务器的 `directory`、`executable`、`argv`、`endpoint` 都不进条目，schema 里也没有放它们的字段（CPK-09）。
 - **工具用量**：能便宜取到最近一次就是 `last_only`，否则 `not_counted`。界面只显示「最近一次」或什么都不显示，不出现「次数随第 62 批」这类内部说法（主会话定）。
 
@@ -766,7 +761,7 @@ export interface KitPackFile {
 export interface PluginPackageExportRequest { install_id: string }
 export interface PluginPackageExport {
   plugin_id: string; version: string;
-  /** The key the kept package is signed with: this Home's own for `home_local`, the third party's for `pinned`. */
+  /** Key identifier in the retained package export. */
   publisher_key_id: string;
   filename: string;
   media_type: "application/json";
@@ -776,9 +771,7 @@ export interface PluginPackageExport {
 ```
 
 - **只导内容包**（`kind: "content"`）：导出的就是 `SandboxPackageStore` 里安装时留存、验过签的 bundle JSON，原文本，**不重新签名**。
-  - 本机做的、本机导入的，本来就是这个 Home 的发布身份签的（`home_local`）；
-  - 第三方的带原签名（`pinned`）；
-  - 所以「第三方不被换成本机签名」由「从不重签」保证（CPK-06）。
+  导出保留原包字节，由安装服务给出包头与可导出状态（CPK-06）。
 - **页面入口**：能力包页的 `POST /api/kit/package-export`（项目里是 `/projects/<id>/api/kit/…`，见第 10 节）。
   - 宿主受保护入口，只认本人，拒插件页面（`pluginPageRequest`）；能力包页的其余动作同在 `/api/kit/` 下。
   - 「导出这个包」在页面里把动作的回答放进能力包文件再存盘；不另开下载路由。
@@ -796,7 +789,7 @@ export interface PromptOverridesFile {
   format: "molis.prompt-overrides";
   format_version: 1;                 // tooling/versions.json: file.molis.prompt-overrides
   exported_at: string;
-  /** At most `PROMPT_OVERRIDES_FILE_MAX_ROWS` (200); each `body` at most `AGENT_PROMPT_MAX_CHARS`. `title` is a reminder only. */
+  /** Every edited prompt, however many; each `body` at most `AGENT_PROMPT_MAX_CHARS`. `title` is a reminder only. */
   overrides: Array<{ owner_id: string; prompt_id: string; title: string; base_version: number; body: string }>;
 }
 ```
@@ -808,7 +801,7 @@ export interface PromptOverridesFile {
 | `agent-definitions.prompt-overrides.import.confirm@1`（command，要 `user_action`） | `{ preview_id; row_ids: string[] }` | `{ applied: Array<{ key; revision }>; skipped: Array<{ row_id; reason }> }` |
 
 主会话已定的四条限制：
-1. 文件超过 200 行，或某行 `body` 超过 `AGENT_PROMPT_MAX_CHARS`：预览整份拒绝。输入 schema 写死上限。
+1. 某行 `body` 超过 `AGENT_PROMPT_MAX_CHARS`：预览整份拒绝。行数不设上限，导出带上全部改过的提示词、标题原样（2026-12-09 按决定 88 D8 去掉 200 行上限与标题截断）。
 2. 显示登记表的标题，不用文件里的。
 3. 预览绑定发起的本人与项目，只用一次（照 `skills.import.preview`）。别人、别的项目、第二次确认，都报 `agent_definitions.overrides_preview_unknown`。
 4. 只有 `applicable` 的行能确认。另外两种标出、不套用，确认里点了它们报 `agent_definitions.overrides_row_not_applicable`：
@@ -983,7 +976,7 @@ export function isAgentTool(name: string): boolean;
 | 编号 | 片 | 证明它的测试或走查 |
 | --- | --- | --- |
 | CPK-01 | 9-10、9-11 | `tests/kit-catalog.test.ts`：<ul><li>能力包列表出插件包、自带包、你的角色；</li><li>包里分角色（带提示词）、技能、MCP、工具；</li><li>按类筛、能搜；</li><li>技能条目与 `skills.catalog.list@1` 逐字段一致。</li></ul>另有页面走查 |
-| CPK-02 | 9-10、9-2、9-4 | 同上。另外：<ul><li>同一技能在能力包、助理、Coding 三处的 `SkillRef` 与 `pack.version` 相等：`tests/kit-catalog.test.ts`（能力包技能条目与 `skills.catalog.list@1` 逐字段相同）、`tests/assistant-methods.test.ts`（助理读同一目录、同一 `SkillRef`）、`tests/security-invariants-skill-delegation.test.ts`（助理点名的同一 `SkillRef` 到 Coding 的一轮）；</li><li>来源与包盖章（`S-kit-catalog` 第 4、5 条）。</li><li>**已实现**（用户 2026-11-11 定「版本不升，做代码修复」）：包上次升级来自留存的签名包（`SandboxPackageStore.retainedVersions`，`tests/kit-catalog.test.ts`「CPK-02: a pack says which retained version it upgraded from」）；连接带的 MCP 发现差异来自 `config/connector-mcp-tools.json` 的 `change`（`tests/connector-mcp.test.ts`「CPK-02: a connection's listing counts what changed」）。项目 MCP 服务器的发现差异没有历史数据，随第 62 批 MCP M0（第 10 节）。</li></ul> |
+| CPK-02 | 9-10、9-2、9-4 | 同上。另外：<ul><li>同一技能在能力包、助理、Coding 三处的 `SkillRef` 与 `pack.version` 相等：`tests/kit-catalog.test.ts`（能力包技能条目与 `skills.catalog.list@1` 逐字段相同）、`tests/assistant-methods.test.ts`（助理读同一目录、同一 `SkillRef`）、`tests/security-invariants-skill-delegation.test.ts`（助理点名的同一 `SkillRef` 到 Coding 的一轮）；</li><li>来源与包盖章（`S-kit-catalog` 第 4、5 条）。</li><li>**已实现**（用户 2026-11-11 定「版本不升，做代码修复」）：当前安装记录选出的包和保存时间见 `tests/kit-catalog.test.ts` 的 CPK-02 用例；连接带的 MCP 发现差异来自 `config/connector-mcp-tools.json` 的 `change`（`tests/connector-mcp.test.ts`「CPK-02: a connection's listing counts what changed」）。项目 MCP 服务器的发现差异没有历史数据，随第 62 批 MCP M0（第 10 节）。</li></ul> |
 | CPK-03 | 9-10、9-11 | `tests/kit-catalog.test.ts`：<ul><li>只有技能条目有改状态的操作，其余只有 `manage`；</li><li>包没有开关字段，状态随插件停用、条目不可用而变；</li><li>MCP 三种「开」各一个字段；</li><li>代码里搜不到能力包自己的启用状态。</li></ul> |
 | CPK-04 | 9-10 | `tests/kit-catalog.test.ts`：<ul><li>`prompt_uses` 写满 200 行后，`usage.kind === "recent"`、`kept.rows_per_key === 200`；</li><li>工具是 `last_only` 或 `not_counted`；</li><li>没有能力包用量表（表主人门禁）。</li></ul> |
 | CPK-05 | 9-1～9-5 | <ul><li>`tests/assistant-methods.test.ts`（SKP-02、SKP-04、SKC-07）、`tests/agent-host-skill-reads.test.ts`（SKC-07：一轮只读一次目录与正文）、`tests/security-invariants-skill-delegation.test.ts`（S-skill-delegation 2、CPK-05）。</li><li>助理点名的技能进 Coding 的冻结记录 `named: true`：`tests/security-invariants-skill-delegation.test.ts` 的 CPK-05 用例；`tests/coding-work-executor.test.ts` 的 CODING-80 只证会话里**已存的**技能选择冻结进轮，不是这一条。</li></ul> |
@@ -1116,7 +1109,7 @@ CPK-13、CPK-14 是第 3 稿新加的，同一提交写进能力包需求 §11�
 | 项目 MCP 的资源也上报 | 只报服务器与工具，资源不单列 | 资源名常是带路径或地址的 URI，与「不带端点与路径」相冲；条目里不放（9-10） |
 | 上报者没有时限 | 每个上报者限 5 秒（`KIT_REPORT_TIMEOUT_MS`），上报动作与 `kit.catalog.list@1` 都声明 `scheduling: "concurrent"` | 不声明并行的动作在项目线上一个接一个跑，一个慢的上报者会挡住其他上报者；第 4.11 节第 13 条要求超时只影响它自己的包（9-10） |
 | `AgentDefinitions` 加 `useCounts()` | 提示词用量另成 `PromptUses`（`record`／`list`／`counts`），`AgentDefinitions.uses` 指向它 | 巨大单元只许变小：把用量这一件事拆出去，类不再是巨大单元，登记的例外删掉（9-10） |
-| 包头带上次升级（`KitReportedPack.upgraded`、`KitPack.upgraded`）：偏离记录原写「无数据主人」 | **已实现，不改存储也不升版本**：`pluginKitHeaders` 用 `SandboxPackageStore.retainedVersions()` 读 Home 里留存的签名包，取低于当前版本的最高留存版为 `from`、当前版本留存包的保存时间为 `at`（读不到时用 `record.updated_at`），只给 sandbox 且非 host trust 的安装；没有更低留存版就不给 `upgraded` | 安装记录只有当前 `version`，但留存包本来就在 `plugin-packages/`（卸载也留字节），「上次从哪版升来」据此能算出来，不必给记录加字段或写升级段；内置/宿主构建的包不在这里，所以不显示。用户 2026-11-11 定「版本不升，做代码修复」（9-10） |
+| 包头和技能工坊的安装信息 | 安装记录的插件 UUID 和整包摘要选出当前内容。工坊从这份包读取技能修订和保存时间。 | 仓库只留已采用的内容；同 UUID 的变更由本人确认替换。 |
 | MCP 显示最近一次发现的差异（`KitVersion.change.kind: "discovered"`）：偏离记录原写「连接 MCP 也无数据主人」 | **连接带的 MCP 已实现**：`config/connector-mcp-tools.json` 每项加可选 `change`（`added`／`removed`／`changed`／`at`；旧文件读作没有，列表没变不重写文件也不改 change），`remember` 每次发现时与上一份清单比较，`connectorsKitEntries` 把 change 挂到该连接的 server 条目（工具条目不挂）。**项目 MCP 服务器不做** | 连接器本来就每次发现覆盖写「最近一次清单」，加一个可选字段就能算出与上一次的差异，不改文件结构、不升版本。项目 MCP（Agent Host 的 MCP 库）只存安全视图、没有上一份清单，要历史数据与升级段，留第 62 批 MCP 策略 M0 |
 
 ## 11. 待决

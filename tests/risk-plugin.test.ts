@@ -1,25 +1,29 @@
-import { inlineSyncBytes } from './fixtures/inline-sync-blob.js';
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { RISK_PLUGIN_ID, RISK_READ, RISK_WRITE, riskActions, riskPresentationActions, riskReviewActions, riskSearchActions, toRiskReview, type RiskRecord, type RiskReview } from "@molis-ai/molis-work-plugin-risk";
+import { ActionError, bindActionClient, type ActionCallContext, type ActionExecutionContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability, permissionSubjectOf } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { PluginDatabase, PluginDatabaseTransaction, PluginSqlRow, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { RISK_PLUGIN_ID, RISK_READ, RISK_WRITE, createRiskPlugin, riskActions, riskPresentationActions, riskReviewActions, riskSearchActions, toRiskReview, type RiskRecord, type RiskReview } from "@molis-ai/molis-work-plugin-risk";
 import { SEARCH_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/search";
-import { scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
+import { SCHEDULE_PLUGIN_ID, scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
+import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { syncOwnerPair } from "./fixtures/runtime-personal-sync.js";
 
-const ref = (definition: { capability_id: string; version: number }) => ({ capability_id: definition.capability_id, version: definition.version });
+const ref = (definition: { capability_id: string }) => ({ capability_id: definition.capability_id });
 const code = async (operation: Promise<unknown>) => { try { await operation; return "accepted"; } catch (error) { return error instanceof ActionError ? error.code : String(error); } };
 
 test("AC-M1-01 Risk replicates first delivery, edits, conflicts and tombstones across personal Homes", { timeout: 90_000 }, async t => {
-  const { owner, source, target } = await syncOwnerPair(t, ["risk"], 2);
+  const { owner, source, target } = await syncOwnerPair(t, ["risk"].map(builtinPluginUuid), 2);
   const call = (device: typeof source, definition: Parameters<typeof ref>[0], input: unknown, index = 0) => device.actions(index).invoke(
     { ...person(RISK_WRITE, device.project(index).project_id), actor_id: owner }, ref(definition), input) as Promise<{ risk: RiskRecord; events: unknown[]; links: unknown[] }>;
   const made = (await call(source, riskActions.create, { title: "Delivery risk", statement: "Schedule slips", impact: "high", likelihood: "low" })).risk;
@@ -39,7 +43,7 @@ test("AC-M1-01 Risk replicates first delivery, edits, conflicts and tombstones a
   };
   const transfer = async (mutation: ReturnType<typeof next>, revision: number) => {
     const packed = a.content!.encode(mutation.key, mutation.value);
-    const value = await b.content!.decode(mutation.key, packed.value, async ref => inlineSyncBytes(packed.blobs.find(blob => blob.digest === ref.digest)));
+    const value = await b.content!.decode(mutation.key, packed.value, async ref => packed.blobs.find(blob => blob.digest === ref.digest)!.bytes);
     const event = { ...mutation, value, revision };
     await b.prepare(event);
     b.withReplica(replica => replica.receive(event));
@@ -69,23 +73,23 @@ test("AC-M1-01 Risk replicates first delivery, edits, conflicts and tombstones a
   assert.equal(settled.risk.title, "Remote choice");
 
   const remote = structuredClone(conflict.remote) as { value: { item: { project_id?: string; status: string; title: string }; events: unknown[] } };
-  const receive = (value: unknown, revision: number) => b.withReplica(replica => {
+  const receive = (value: unknown, revision: number, expected: Parameters<typeof assert.throws>[1]) => b.withReplica(replica => {
     replica.receive({ ...initial, value, base: 3, operationId: `bad-${revision}`, revision });
     const refused = replica.inspectConflict!(initial.key);
     assert.ok(refused);
-    assert.throws(() => replica.resolve(initial.key, "remote", refused.revision, refused.state));
+    assert.throws(() => replica.resolve(initial.key, "remote", refused.revision, refused.state), expected);
   });
   // The partition comes from the library the row lands in; an item that names one carries a column the wire format does not have.
   const wrongProject = structuredClone(remote);
   wrongProject.value.item.project_id = source.project(1).project_id;
-  receive(wrongProject, 4);
+  receive(wrongProject, 4, { code: "risk.invalid" });
   const badField = structuredClone(remote);
   badField.value.item.status = "running";
-  receive(badField, 5);
+  receive(badField, 5, { code: "risk.invalid" });
   const duplicateEvent = structuredClone(remote);
   duplicateEvent.value.item.title = "This update must roll back";
   duplicateEvent.value.events.push(duplicateEvent.value.events[0]);
-  receive(duplicateEvent, 6);
+  receive(duplicateEvent, 6, { code: "ERR_SQLITE_ERROR", message: /UNIQUE constraint failed: risk_events\.event_id/ });
   assert.deepEqual(await call(target, riskActions.get, fields), settled, "failed writes preserve the item and history");
   assert.equal(b.withReplica(replica => replica.counts()).pending, 0, "the rolled-back write never queues a change");
   assert.equal(await code(call(target, riskActions.get, { risk_id: made.risk_id }, 1)), "risk.not_found");
@@ -115,12 +119,12 @@ async function fixture(t: Parameters<typeof serveHomeRuntime>[0]) {
   const index = await f.request("/api/settings/project-plugins");
   const { projects } = await index.json() as { projects: Array<{ project_id: string; revision: string }> };
   const revision = projects.find(row => row.project_id === here.project_id)!.revision;
-  const added = await f.request(`/api/settings/projects/${encodeURIComponent(here.project_id)}/plugins`, { method: "POST", body: { plugin_id: "risk", expected_revision: revision } });
+  const added = await f.request(`/api/settings/projects/${encodeURIComponent(here.project_id)}/plugins`, { method: "POST", body: { plugin_id: builtinPluginUuid("risk"), expected_revision: revision } });
   assert.equal(added.status, 200, await added.clone().text());
   const client = host.actionClient(here.reference);
   const caller: ActionCallContext = person([...RISK_WRITE], here.project_id);
-  const call = <O>(definition: { capability_id: string; version: number }, input: unknown, who: ActionCallContext = caller) => client.invoke(who, ref(definition), input) as Promise<O>;
-  return { here, call, caller };
+  const call = <O>(definition: { capability_id: string }, input: unknown, who: ActionCallContext = caller) => client.invoke(who, ref(definition), input) as Promise<O>;
+  return { here, call, caller, client, host };
 }
 
 test("RISK-01 RISK-02 a risk is recorded, read back with its history, changed with the last save winning, and closed", { timeout: 60_000 }, async t => {
@@ -153,7 +157,7 @@ test("RISK-01 RISK-02 a risk is recorded, read back with its history, changed wi
 });
 
 test("RISK-02 the overview lists open risks by default, filters, and pages by cursor", { timeout: 60_000 }, async t => {
-  const { call } = await fixture(t);
+  const { call, caller } = await fixture(t);
   const made: RiskRecord[] = [];
   for (const [title, impact] of [["一", "high"], ["二", "low"], ["三", "high"]] as const) {
     made.push((await call<{ risk: RiskRecord }>(riskActions.create, { title, statement: "s", impact, likelihood: "low", owner_name: title === "二" ? "小王" : null })).risk);
@@ -168,6 +172,8 @@ test("RISK-02 the overview lists open risks by default, filters, and pages by cu
   const first = await call<Page>(riskActions.list, { status: "all", page_size: 2 });
   assert.equal(first.items.length, 2);
   assert.ok(first.next_cursor);
+  assert.equal(await code(call(riskActions.list, { status: "closed", cursor: first.next_cursor })), "risk.invalid");
+  assert.equal(await code(call(riskActions.list, { status: "all", cursor: first.next_cursor }, { ...caller, audit_actor_id: "other-reader" })), "risk.invalid");
   const second = await call<Page>(riskActions.list, { status: "all", page_size: 2, cursor: first.next_cursor });
   assert.equal(second.items.length, 1);
   assert.equal(second.next_cursor, null);
@@ -245,6 +251,21 @@ test("RISK-05 other plugins read risks through the public source: reader, search
   assert.equal(context.title, "上线延期");
   assert.match(context.content, /依赖的接口未就绪/);
   assert.deepEqual(context.open, { surface: "risk", id: risk.risk_id });
+  type Body = { content: string; next_cursor: string | null; truncated: boolean };
+  const subject_id = risk.risk_id;
+  const first = await call<Body>(riskSearchActions.subject, { subject_id, page_size: 1 }, reader);
+  assert.ok(first.next_cursor);
+  assert.equal(await code(call(riskSearchActions.subject, { subject_id, cursor: first.next_cursor }, { ...reader, permissions: [] })), "actions.forbidden");
+  const page = await call<Body>(riskSearchActions.subject, { subject_id, cursor: first.next_cursor, page_size: 3 }, reader);
+  const characters = Array.from(context.content);
+  assert.deepEqual([first.content, page.content, page.truncated], [characters[0], characters.slice(1, 4).join(""), characters.length > 4]);
+  let text = first.content + page.content, cursor = page.next_cursor;
+  while (cursor !== null) {
+    const next = await call<Body>(riskSearchActions.subject, { subject_id, cursor }, reader);
+    text += next.content;
+    cursor = next.next_cursor;
+  }
+  assert.equal(text, context.content);
   const entries = await call<{ entries: Array<{ subject: { id: string } }> }>(riskSearchActions.entries, { cursor: null, limit: 50 }, reader);
   assert.deepEqual(entries.entries.map(entry => entry.subject.id), [risk.risk_id]);
   const [values, overview] = riskPresentationActions;
@@ -252,10 +273,11 @@ test("RISK-05 other plugins read risks through the public source: reader, search
   assert.equal(shown.items[0]!.state, "ok");
   assert.deepEqual(shown.items[0]!.values?.severity, { key: "risk.presentation.severity-high" });
   assert.equal(shown.items[1]!.state, "deleted");
-  const home = await call<{ subjects: unknown[] }>(overview!, {}, reader);
-  assert.deepEqual(home.subjects, [{ kind: "risk", id: risk.risk_id }]);
+  const home = await call<{ items: unknown[]; next_cursor: string | null }>(overview!, {}, reader);
+  assert.deepEqual(home, { summary: { key: "risk.presentation.summary", args: [{ name: "count", kind: "number", number: 1 }] },
+    start: [], items: [{ kind: "risk", id: risk.risk_id }], next_cursor: null });
   assert.equal(await code(call(riskActions.create, { title: "x", statement: "s", impact: "low", likelihood: "low" }, reader)), "actions.forbidden", "reading does not let one write");
-  // RISK-09 the link pickers search as the person (actions:delegate): every source they can read, not only the ones Risk consumes.
+  // RISK-09 the link pickers search as the person (actions:delegate): every source they can read, not only the ones Risk itself calls.
   type Found = { items: Array<{ kind: string; id: string; label: string }>; next_cursor: string | null };
   const finder = person([...RISK_READ, SEARCH_READ_PERMISSION], here.project_id);
   const found = await call<Found>(riskActions.findLinks, { query: "上线延期", page_size: 8 }, finder);
@@ -268,10 +290,10 @@ test("RISK-05 other plugins read risks through the public source: reader, search
     assert.equal(await code(call(riskActions.findLinks, { query: "上线延期", page_size: 8 }, { ...finder, audience, principal: simulatedPrincipal(audience) })), "actions.forbidden", `${audience} is not offered risk.links.find`);
 });
 
-test("RISK-07 a risk's review is a one-off Schedule task about it: scheduled, moved, paused, read with its grant state, cancelled, and archived on close", { timeout: 60_000 }, async t => {
+test("RISK-07 a risk's review is a one-off Schedule task about it: scheduled, moved, paused, read with its grant state, cancelled, and deleted on close", { timeout: 60_000 }, async t => {
   const { call, here } = await fixture(t);
   const scheduler = person([...RISK_WRITE, "schedule:read", "schedule:write"], here.project_id);
-  const as = <O>(definition: { capability_id: string; version: number }, input: unknown) => call<O>(definition, input, scheduler);
+  const as = <O>(definition: { capability_id: string }, input: unknown) => call<O>(definition, input, scheduler);
   const { risk } = await as<{ risk: RiskRecord }>(riskActions.create, { title: "供应商延期", statement: "交付可能晚两周", impact: "high", likelihood: "medium" });
   assert.deepEqual(await as(riskReviewActions.get, { risk_id: risk.risk_id }), { state: "ok", review: null });
   assert.deepEqual(await call(riskReviewActions.get, { risk_id: risk.risk_id }), { state: "unavailable", review: null },
@@ -283,8 +305,6 @@ test("RISK-07 a risk's review is a one-off Schedule task about it: scheduled, mo
   assert.equal(review.at, at);
   assert.equal(review.focus, "看备选供应商回复了没有");
   assert.equal(review.result, null);
-  assert.deepEqual(review.reads, { categories: 0, granted: 0, needs_confirmation: 0, unavailable: 0, removed: 0, risk: "none" },
-    "no read grant yet: the round would not read the risk, and the detail says so");
 
   const later = new Date(Date.now() + 7_200_000).toISOString();
   const moved = await as<{ review: RiskReview }>(riskReviewActions.schedule, { risk_id: risk.risk_id, at: later });
@@ -299,22 +319,26 @@ test("RISK-07 a risk's review is a one-off Schedule task about it: scheduled, mo
   // Schedule at all, so the risk says the review is unavailable rather than reaching around the caller.
   assert.equal(await code(call(riskReviewActions.schedule, { risk_id: risk.risk_id, at })), "risk.review_unavailable");
 
+  assert.equal(riskReviewActions.cancel.action.effect, "destructive", "cancelling a review permanently deletes the Schedule task (C-08)");
   assert.deepEqual(await as(riskReviewActions.cancel, { risk_id: risk.risk_id }), { risk_id: risk.risk_id, cancelled: true });
   assert.deepEqual(await as(riskReviewActions.get, { risk_id: risk.risk_id }), { state: "ok", review: null });
+  assert.equal(await code(as(scheduleActions.subject, { subject_id: review.task_id })), "schedule.task_not_found", "cancelling a review deletes the Schedule task");
   assert.deepEqual(await as(riskReviewActions.cancel, { risk_id: risk.risk_id }), { risk_id: risk.risk_id, cancelled: false });
 
-  await as(riskReviewActions.schedule, { risk_id: risk.risk_id, at });
+  const rescheduled = await as<{ review: RiskReview }>(riskReviewActions.schedule, { risk_id: risk.risk_id, at });
+  assert.equal(riskActions.setStatus.action.effect, "destructive", "closing a risk permanently deletes its Schedule review task (C-08)");
   const closed = await as<{ risk: RiskRecord; review_left?: unknown }>(riskActions.setStatus, { risk_id: risk.risk_id, status: "closed" });
   assert.equal(closed.risk.status, "closed");
   assert.equal(closed.review_left, undefined);
-  assert.deepEqual(await as(riskReviewActions.get, { risk_id: risk.risk_id }), { state: "ok", review: null }, "closing a risk archives its review");
+  assert.deepEqual(await as(riskReviewActions.get, { risk_id: risk.risk_id }), { state: "ok", review: null }, "closing a risk deletes its review");
+  assert.equal(await code(as(scheduleActions.subject, { subject_id: rescheduled.review.task_id })), "schedule.task_not_found", "closing a risk permanently deletes the Schedule task");
   assert.equal(await code(as(riskReviewActions.schedule, { risk_id: risk.risk_id, at })), "risk.closed");
 });
 
 test("RISK-07 two concurrent schedule calls keep one task for the risk", { timeout: 60_000 }, async t => {
   const { call, here } = await fixture(t);
   const scheduler = person([...RISK_WRITE, "schedule:read", "schedule:write"], here.project_id);
-  const as = <O>(definition: { capability_id: string; version: number }, input: unknown) => call<O>(definition, input, scheduler);
+  const as = <O>(definition: { capability_id: string }, input: unknown) => call<O>(definition, input, scheduler);
   const { risk } = await as<{ risk: RiskRecord }>(riskActions.create, { title: "并发", statement: "s", impact: "low", likelihood: "low" });
   const at = new Date(Date.now() + 3_600_000).toISOString();
   const [first, second] = await Promise.all([
@@ -330,31 +354,271 @@ test("RISK-08 a review that found nothing new, one that failed, and one paused b
   const base = { task_id: "t", title: "供应商延期", instructions: "看", run_at: "2026-11-01T01:00:00.000Z", last_error: null };
   const now = Date.parse("2026-11-02T00:00:00.000Z");
   const quiet = toRiskReview({ ...base, enabled: false, last_run_at: "2026-11-01T01:00:05.000Z",
-    turns: [{ kind: "user", text: "看", important: false, created_at: "x" }, { kind: "assistant", text: "没有变化。", important: false, created_at: "y" }] }, [], now);
+    turns: [{ kind: "user", text: "看", important: false, created_at: "x" }, { kind: "assistant", text: "没有变化。", important: false, created_at: "y" }] }, now);
   assert.equal(quiet.state, "done");
   assert.deepEqual(quiet.result, { text: "没有变化。", important: false, at: "y" });
   assert.equal(quiet.failure, null);
   const failed = toRiskReview({ ...base, enabled: false, last_run_at: null, last_error: "模型没接上",
-    turns: [{ kind: "user", text: "看", important: false, created_at: "x" }, { kind: "system", text: "到点了，但这一轮没跑成：模型没接上", important: false, created_at: "y" }] }, null, now);
+    turns: [{ kind: "user", text: "看", important: false, created_at: "x" }, { kind: "system", text: "模型没接上", important: false, created_at: "y" }] }, now);
   assert.equal(failed.state, "done");
   assert.equal(failed.result, null);
-  assert.match(failed.failure ?? "", /没跑成/);
-  assert.equal(failed.reads, null, "the platform could not say what it may read: unknown, not none");
-  const otherGrant = toRiskReview({ ...base, run_at: "2026-11-03T01:00:00.000Z", enabled: true, last_run_at: null, turns: [] },
-    [{ task_id: "t", categories: 1, granted: 1, needs_confirmation: 0, unavailable: 0, removed: 0,
-      groups: [{ provider_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", group_id: "feed", status: "granted" }] }], now);
-  assert.equal(otherGrant.reads?.risk, "none", "another plugin's grant does not read the risk");
-  const ownGrant = toRiskReview({ ...base, run_at: "2026-11-03T01:00:00.000Z", enabled: true, last_run_at: null, turns: [] },
-    [{ task_id: "t", categories: 1, granted: 1, needs_confirmation: 0, unavailable: 0, removed: 0,
-      groups: [{ provider_id: "a2be2d9f-0fd8-4326-bf3a-fe0b50d0c1fe", group_id: "risk", status: "granted" }] }], now);
-  assert.equal(ownGrant.reads?.risk, "granted");
-  const paused = toRiskReview({ ...base, run_at: "2026-11-03T01:00:00.000Z", enabled: false, last_run_at: null, turns: [] }, [], now);
+  assert.equal(failed.failure, "模型没接上");
+  const paused = toRiskReview({ ...base, run_at: "2026-11-03T01:00:00.000Z", enabled: false, last_run_at: null, turns: [] }, now);
   assert.equal(paused.state, "paused");
-  const pausedPast = toRiskReview({ ...base, run_at: "2026-11-01T01:00:00.000Z", enabled: false, last_run_at: null, turns: [] }, [], now);
+  const pausedPast = toRiskReview({ ...base, run_at: "2026-11-01T01:00:00.000Z", enabled: false, last_run_at: null, turns: [] }, now);
   assert.equal(pausedPast.state, "paused", "switched off and left past its time without a round is paused, not reviewed");
   // Ran once, rescheduled a week out, then paused: still paused (it can resume and be cancelled), not done.
   const pausedAfterRun = toRiskReview({ ...base, run_at: "2026-11-08T01:00:00.000Z", enabled: false, last_run_at: "2026-11-01T01:00:05.000Z",
-    turns: [{ kind: "user", text: "看", important: false, created_at: "x" }, { kind: "assistant", text: "没有变化。", important: false, created_at: "y" }] }, [], now);
+    turns: [{ kind: "user", text: "看", important: false, created_at: "x" }, { kind: "assistant", text: "没有变化。", important: false, created_at: "y" }] }, now);
   assert.equal(pausedAfterRun.state, "paused");
   assert.deepEqual(pausedAfterRun.result, { text: "没有变化。", important: false, at: "y" }, "the earlier round's result stays shown");
+});
+
+test("RISK-07 isolated harness: cancel (destructive) and close both delegate irreversible schedule.tasks.delete@1", async t => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  const plugin = createRiskPlugin();
+  db.exec(plugin.manifest.databases!.partition!.schema);
+
+  const sqlOf = (): PluginDatabaseTransaction => ({
+    get: (sql, params: readonly SQLInputValue[] = []) => (db.prepare(sql).get(...params) as PluginSqlRow | undefined) ?? null,
+    all: (sql, params: readonly SQLInputValue[] = []) => db.prepare(sql).all(...params) as PluginSqlRow[],
+    run: (sql, params: readonly SQLInputValue[] = []) => db.prepare(sql).run(...params),
+    savepoint: (body) => {
+      db.exec("SAVEPOINT sp");
+      try {
+        const result = body();
+        db.exec(result.keep ? "RELEASE sp" : "ROLLBACK TO sp");
+        return result.value;
+      } catch (error) {
+        db.exec("ROLLBACK TO sp");
+        throw error;
+      }
+    },
+  });
+  const database: PluginDatabase = {
+    get: (sql, params: readonly SQLInputValue[] = []) => (db.prepare(sql).get(...params) as PluginSqlRow | undefined) ?? null,
+    all: (sql, params: readonly SQLInputValue[] = []) => db.prepare(sql).all(...params) as PluginSqlRow[],
+    transaction: async (beforeWrite, run) => {
+      await beforeWrite();
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const result = run(sqlOf());
+        db.exec("COMMIT");
+        return result;
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+    },
+  };
+
+  interface StubTask {
+    task_id: string;
+    title: string;
+    instructions: string;
+    enabled: boolean;
+    run_at: string | null;
+    last_run_at: string | null;
+    last_error: string | null;
+    subject: { kind: string; id: string } | null;
+    turns: [];
+  }
+  const tasks = new Map<string, StubTask>();
+  const deletedIds: string[] = [];
+  let seq = 0;
+
+  const scheduleView = (def: typeof scheduleActions.list | typeof scheduleActions.createTask | typeof scheduleActions.deleteTask): ActionView => ({
+    capability_id: def.capability_id,
+    provider_id: "schedule-stub",
+    operation: def.operation,
+    provider: { provider_id: "schedule-stub", kind: "plugin", title: "Schedule" },
+    action: def.action,
+    availability: { available: true },
+  });
+
+  const makeView = (def: { capability_id: string; operation: "query" | "command"; action: ActionView["action"] }): ActionView => ({
+    capability_id: def.capability_id,
+    provider_id: RISK_PLUGIN_ID,
+    operation: def.operation,
+    provider: { provider_id: RISK_PLUGIN_ID, kind: "plugin", title: "Risk" },
+    action: def.action,
+    availability: { available: true },
+  });
+
+  let riskActionsMap: Map<string, (caller: ActionExecutionContext, input: unknown) => unknown> = new Map();
+  const harness = createIsolatedPluginHarness({
+    stubs: [
+      {
+        view: scheduleView(scheduleActions.list),
+        invoke: (raw) => {
+          const input = raw as { subject?: { kind: string; id: string } };
+          const matched = [...tasks.values()].filter(item =>
+            !input.subject || (item.subject?.kind === input.subject.kind && item.subject?.id === input.subject.id));
+          return { tasks: matched };
+        },
+      },
+      {
+        view: scheduleView(scheduleActions.createTask),
+        invoke: (raw) => {
+          const input = raw as { title: string; instructions: string; at?: string; subject?: { kind: string; id: string } };
+          const task_id = `stub-task-${++seq}`;
+          const created: StubTask = {
+            task_id,
+            title: input.title,
+            instructions: input.instructions,
+            enabled: true,
+            run_at: input.at ?? null,
+            last_run_at: null,
+            last_error: null,
+            subject: input.subject ?? null,
+            turns: [],
+          };
+          tasks.set(task_id, created);
+          return { task: created };
+        },
+      },
+      {
+        view: scheduleView(scheduleActions.deleteTask),
+        invoke: (raw) => {
+          const { task_id } = raw as { task_id: string };
+          assert.ok(tasks.delete(task_id), `expected task ${task_id} to exist when deleted`);
+          deletedIds.push(task_id);
+          return { deleted: true as const };
+        },
+      },
+    ],
+    plugins: [
+      {
+        id: RISK_PLUGIN_ID,
+        actions: [
+          makeView(riskActions.create),
+          makeView(riskActions.setStatus),
+          makeView(riskReviewActions.get),
+          makeView(riskReviewActions.schedule),
+          makeView(riskReviewActions.cancel),
+        ],
+        invoke: (reference, input, caller) => {
+          const handler = riskActionsMap.get(`${reference.capability_id}`);
+          assert.ok(handler, `missing handler for ${reference.capability_id}`);
+          const execCaller = {
+            ...caller,
+            actor_id: "isolated-user",
+            project_id: "proj-1",
+            beforeEffect: async () => {},
+            assertEffectCurrent: () => {},
+          } as unknown as ActionExecutionContext;
+          return handler(execCaller, input);
+        },
+      },
+    ],
+  });
+
+  const started = await plugin.start({
+    plugin_id: RISK_PLUGIN_ID,
+    install_id: "risk-inst-1",
+    project_id: "proj-1",
+    grants: plugin.manifest.permissions.map(item => item.permission),
+    requireGrant: () => {},
+    services: {
+      database,
+      actions: {
+        directory: {
+          discover: () => harness.boundActions.discover(),
+          discoverOne: (reference: Parameters<typeof harness.boundActions.discoverOne>[0]) => harness.boundActions.discoverOne(reference),
+          invoke: (reference: Parameters<typeof harness.boundActions.invoke>[0], input: unknown) => harness.boundActions.invoke(reference, input),
+          check: async () => {},
+        },
+      },
+    },
+  } as unknown as PluginStartContext);
+
+  assert.equal(started.kind, "app");
+  riskActionsMap = new Map(started.actions!.map(binding => [`${binding.capability_id}`, binding.handle]));
+  assert.equal(riskReviewActions.cancel.action.effect, "destructive");
+  assert.equal(riskActions.setStatus.action.effect, "destructive");
+
+  const { risk } = await harness.boundActions.invoke(riskActions.create, {
+    title: "核心依赖延期",
+    statement: "可能需要替换方案",
+    impact: "high",
+    likelihood: "medium",
+  }) as { risk: RiskRecord };
+  const at = new Date(Date.now() + 3_600_000).toISOString();
+
+  const first = await harness.boundActions.invoke(riskReviewActions.schedule, { risk_id: risk.risk_id, at }) as { review: RiskReview };
+  assert.equal(first.review.state, "scheduled");
+  const cancelled = await harness.boundActions.invoke(riskReviewActions.cancel, { risk_id: risk.risk_id }) as { cancelled: boolean };
+  assert.equal(cancelled.cancelled, true);
+  assert.deepEqual(deletedIds, [first.review.task_id], "risk.review.cancel invokes schedule.tasks.delete@1");
+  assert.deepEqual(await harness.boundActions.invoke(riskReviewActions.get, { risk_id: risk.risk_id }), { state: "ok", review: null });
+
+  const second = await harness.boundActions.invoke(riskReviewActions.schedule, { risk_id: risk.risk_id, at }) as { review: RiskReview };
+  const closed = await harness.boundActions.invoke(riskActions.setStatus, { risk_id: risk.risk_id, status: "closed" }) as { risk: RiskRecord; review_left?: unknown };
+  assert.equal(closed.risk.status, "closed");
+  assert.equal(closed.review_left, undefined);
+  assert.deepEqual(deletedIds, [first.review.task_id, second.review.task_id], "closing a risk invokes schedule.tasks.delete@1");
+  assert.equal(tasks.size, 0);
+
+  // Decision 91: the review task carries the risk's whole title, however long.
+  const longTitle = "依赖 🟢 a*b_c ".repeat(40) + "末尾";
+  const { risk: long } = await harness.boundActions.invoke(riskActions.create, { title: longTitle, statement: "说明", impact: "low", likelihood: "low" }) as { risk: RiskRecord };
+  const third = await harness.boundActions.invoke(riskReviewActions.schedule, { risk_id: long.risk_id, at }) as { review: RiskReview };
+  assert.equal(tasks.get(third.review.task_id)?.title, long.title);
+  assert.ok([...long.title].length > 80);
+});
+
+test("RISK-07 C-08 risk.status.set declares destructive so non-human callers cannot close risks or delete Schedule reviews without approval", { timeout: 60_000 }, async t => {
+  const { call, here, host } = await fixture(t);
+  const scheduler = person([...RISK_WRITE, "schedule:read", "schedule:write"], here.project_id);
+  const as = <O>(definition: { capability_id: string }, input: unknown) => call<O>(definition, input, scheduler);
+
+  const views = await host.inspectActions(scheduler, here.reference);
+  const statusSetView = views.find(view => view.capability_id === riskActions.setStatus.capability_id);
+  const updateView = views.find(view => view.capability_id === riskActions.update.capability_id);
+  assert.equal(statusSetView?.action.effect, "destructive", "live Host exposes risk.status.set as destructive (C-08)");
+  assert.equal(updateView?.action.effect, "local_write");
+
+  const { risk } = await as<{ risk: RiskRecord }>(riskActions.create, {
+    title: "生产证书临期",
+    statement: "到期前需轮换",
+    impact: "high",
+    likelihood: "medium",
+  });
+  const at = new Date(Date.now() + 3_600_000).toISOString();
+  const scheduled = await as<{ review: RiskReview }>(riskReviewActions.schedule, { risk_id: risk.risk_id, at });
+
+  // 1. A bare workflow caller is refused by kernel's workflowIrreversibleRefusal (C-08) and deletes neither risk status nor Schedule review.
+  const workflowCaller: ActionCallContext = { ...scheduler, audience: "workflow", principal: simulatedPrincipal("workflow") };
+  assert.equal(await code(call(riskActions.setStatus, { risk_id: risk.risk_id, status: "closed" }, workflowCaller)), "actions.unavailable");
+  assert.equal(await code(call(riskActions.setStatus, { risk_id: risk.risk_id, status: "mitigating" }, workflowCaller)), "actions.unavailable");
+  assert.equal((await as<{ risk: RiskRecord }>(riskActions.get, { risk_id: risk.risk_id })).risk.status, "open");
+  assert.equal((await as<{ state: string; review: RiskReview | null }>(riskReviewActions.get, { risk_id: risk.risk_id })).review?.task_id, scheduled.review.task_id);
+
+  // 2. UnifiedPermissionService does not silently allow destructive risk.status.set under scope_default for enabled peer plugins or assistants.
+  const scope = { kind: "partition" as const, partitionId: here.project_id };
+  const permissions = host.permissions!.service;
+  for (const principal of [
+    { kind: "plugin" as const, plugin_uuid: SCHEDULE_PLUGIN_ID },
+    { kind: "assistant" as const, conversation_id: "conv-risk-c08" },
+  ]) {
+    const subject = permissionSubjectOf(principal);
+    const caller = { principal, project_id: here.project_id };
+    assert.equal(
+      permissions.check({ scope, subject, caller, capability: capability.action(riskActions.update.capability_id), effect: updateView.action.effect }).verdict,
+      "allow",
+      `${principal.kind} gets scope_default allow for local_write risk.update`,
+    );
+    assert.equal(
+      permissions.check({ scope, subject, caller, capability: capability.action(riskActions.setStatus.capability_id), effect: statusSetView.action.effect }).verdict,
+      "prompt",
+      `${principal.kind} must ask before destructive risk.status.set (C-08)`,
+    );
+  }
+
+  // 3. Direct person caller still closes the risk and permanently deletes its Schedule review task.
+  const closed = await as<{ risk: RiskRecord; review_left?: unknown }>(riskActions.setStatus, { risk_id: risk.risk_id, status: "closed" });
+  assert.equal(closed.risk.status, "closed");
+  assert.equal(closed.review_left, undefined);
+  assert.equal(await code(as(scheduleActions.subject, { subject_id: scheduled.review.task_id })), "schedule.task_not_found");
 });

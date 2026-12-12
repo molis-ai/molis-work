@@ -120,10 +120,9 @@ export const PLUGIN_EVENT_RECOVERY_CLIENT = `(host, market) => {
       source_plugin_id: cursor.source_plugin_id,
       event_type_id: cursor.event_type_id,
       type_version: cursor.type_version,
-      expected_revision: cursor.revision,
       expected_install_id: cursor.subscriber_install_id,
       expected_generation: cursor.subscriber_generation,
-      expected_version: selected.subscriber_version,
+      expected_manifest_digest: selected.subscriber_manifest_digest,
       event_id: selected.event.event_id,
       decision,
     };

@@ -1,6 +1,6 @@
 import type { AttentionSurfaceEntry } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { findSubjectReader, type ActionSubject, type ActionView, type SubjectReaderLookup } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PRESENTATION_LIMITS, type FormKind, type PresentationObject, type PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
+import { type FormKind, type PresentationObject, type PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { SurfaceGroup, SurfaceItem } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { actionErrorKind, compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { isPresentationValuesReader } from "@molis-ai/molis-work-plugin-sdk/presentation";
@@ -64,29 +64,18 @@ function objectRoutes(read: ComposeRead) {
   const { plugins, views } = read;
   const routes = new Map<string, ObjectRoute>();
   const values = views.filter(view => view.availability.available && isPresentationValuesReader(view));
-  return (kind: string): ObjectRoute => {
-    const existing = routes.get(kind);
+  return (kind: string, ownerPluginId?: string): ObjectRoute => {
+    const cacheKey = `${kind}\0${ownerPluginId ?? ""}`;
+    const existing = routes.get(cacheKey);
     if (existing) return existing;
-    // A generated page may hold the owner's values permission without its full object reader.
-    if (read.request.slot.kind === "home" && read.ports.caller.home_page) {
-      const matches = values.flatMap(view => {
-        if (!view.action.subject_kinds.includes(kind)) return [];
-        const plugin = plugins.find(owner => owner.scope === "project" && ownsView(owner, view) && owner.state === "running" && !owner.home?.unavailable);
-        const object = plugin?.presentation?.objects.find(entry => entry.kind === kind);
-        return plugin && object ? [{ plugin, object, values: view }] : [];
-      });
-      const route = { reader: { found: "none" as const }, ...(matches.length === 1 ? matches[0] : {}) };
-      routes.set(kind, route);
-      return route;
-    }
-    const reader = findSubjectReader(views, kind);
+    const reader = findSubjectReader(views, kind, ownerPluginId ? { plugin_id: ownerPluginId } : undefined);
     const view = reader.found === "one" || reader.found === "unavailable" ? reader.view : undefined;
     const plugin = view ? plugins.find(plugin => ownsView(plugin, view) && plugin.scope === view.action.scope) : undefined;
     const object = reader.found === "one" && plugin?.state === "running" && !plugin.home?.unavailable ? plugin.presentation?.objects.find(entry => entry.kind === kind) : undefined;
     const ownedValues = object && plugin ? values.filter(action => ownsView(plugin, action) && action.action.scope === view?.action.scope
       && action.action.subject_kinds.includes(kind)) : [];
     const route = { reader, plugin, object, values: ownedValues.length === 1 ? ownedValues[0] : undefined };
-    routes.set(kind, route);
+    routes.set(cacheKey, route);
     return route;
   };
 }
@@ -109,7 +98,12 @@ function pickCandidates(read: ComposeRead, sources: readonly ObjectSource[], rou
     for (const owner of new Set(facts.map(entry => entry.owner_plugin_id))) {
       if (disabledOwners.has(owner)) countDisabled(owner);
     }
-    const route = routeFor(subject.kind);
+    const offerOwners = new Set<string>();
+    for (const source of offers) {
+      if (source.kind === "attention") offerOwners.add(source.entry.owner_plugin_id);
+      else if (source.kind === "overview" || source.kind === "outline") offerOwners.add(source.plugin.plugin_id);
+    }
+    const route = routeFor(subject.kind, offerOwners.size === 1 ? [...offerOwners][0] : undefined);
     const { reader } = route;
     const view = reader.found === "one" || reader.found === "unavailable" ? reader.view : undefined;
     const fallback = view || !requested ? [] : plugins.filter(plugin => views.some(action => ownsView(plugin, action)
@@ -196,7 +190,7 @@ function renderCandidate(candidate: Candidate, answer: RuleAnswer | undefined, f
     actions: request.slot.kind === "home" && !attention ? actions.map(action => ({ ...action, primary: false })) : actions,
     ...(notices ? { notices } : {}), ...(state === "stale" && value?.read_at ? { read_at: value.read_at } : {}) };
   return { item, revision, attention, inOverview: candidate.inOverview, inOutline: candidate.inOutline, dependencies,
-    pin: pin ?? PRESENTATION_LIMITS.values_subjects, adjusted: Boolean(readable && (preference || !attention && pin !== undefined)),
+    pin: pin ?? Number.POSITIVE_INFINITY, adjusted: Boolean(readable && (preference || !attention && pin !== undefined)),
     projectId: plugin.scope === "home" ? null : ports.caller.project_id, simpler: Boolean(readable && display.form !== chosenForm) };
 }
 
@@ -258,7 +252,9 @@ export async function composeObjects(read: ComposeRead, sources: readonly Object
   const readable = rendered.filter(row => row.revision !== undefined);
   current();
   ports.keepCurrentSubjects?.(readable.filter(row => row.item.state === "ok").map(row => row.item.subject));
-  const relations = readable.length > 1 && deadline.active ? ports.relations(readable.map(row => ({ ...row.item.subject, project_id: row.projectId }))) : [];
+  // Placement records relations between objects in partitions only; a Home-level row (system content) has none.
+  const placed = readable.flatMap(row => row.projectId === null ? [] : [{ ...row.item.subject, project_id: row.projectId }]);
+  const relations = placed.length > 1 && deadline.active ? ports.relations(placed) : [];
   const merge = (rows: readonly Projected[]) => {
     const proved = rows.filter(row => row.revision !== undefined);
     const preferred = new Set(proved.filter(row => row.attention).map(row => subjectKey(row.item.subject)));

@@ -23,19 +23,22 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // This covers a plugin's protected source review and fixed-version comparison (each plugin registers its own rows), delivery between
   // plugins (`placement.convert` and the receiving plugin's own action),
   // and dynamic Skill/Kit scene candidate reads and bindings (`kit.catalog.list`, `skills.kit.report`, `skills.catalog.list`,
-  // `skills.import.preview`, `skills.import.confirm`, `skills.authored.save`, `plugins.install.preview`), and signed package repair through the two protected settings actions
+  // `skills.import.preview`, `skills.import.confirm`, `skills.authored.save`, `plugins.install.preview`), and package repair through the two protected settings actions
   // (`plugins.installed.repair`).
-  // Signed scenario tool calls and their approved commands share the agent tool and gateway exits. Studio calls the selected installation's four image actions here.
-  // Characters lists signed templates and records their explicit adoption through this same gateway.
-  // Both signed-package install screens record the same plugins.install.confirm action exit, including explicit choices to discard kept data or copy verified predecessor permissions.
+  // Scenario tool calls and their approved commands share the agent tool and gateway exits. Studio calls the selected installation's four image actions here.
+  // Characters lists packaged templates and records their explicit adoption through this same gateway.
+  // Both package install screens record the same plugins.install.confirm action exit, including an explicit discard of kept data.
   // Generated connection cards use the same connector binding and component-submit action exits; Studio icon selection belongs to the designer round.
   // Connector record binding, MCP configuration usage reports and connection list reads use this same action exit.
   // Same-named actions of several providers (batch 113 W1-f) change no exit: an MCP tool renamed to carry its provider, an Assistant call
   // by provider_id with no find before it, and the find's pages (`{ found, next_cursor }`) are recorded here and by the agent's tool fact;
   // an `actions.provider_ambiguous` refusal is recorded as any refused call.
   // Jelly reads note dates for the month through jelly.note.days; the query and each undo use the same action exit.
+  // Project guidance proposals and the person's answer to them (`projects.guidance.propose`, `.withdraw`, `.decide`) use the same action exit.
+  // The person's home layout — updated by the person or the assistant (`surfaces.home-layout.save`), undone (`.undo`) and back to the default (`.reset`) — uses the same action exit.
   // The action exit also covers the work line's `mainline.line.contains` and `background.tasks.decide` and Coding's `agent.reviews.pending-ids` and `agent.write-checks.read`.
-  // The Studio's drafts (`plugin_builder.drafts.create`, `.list`, `.get`, `.delete`, batch 113 K2-a) and `plugin_builder.build` use this catalog exit.
+  // The Studio's drafts (`plugin_builder.drafts.create`, `.list`, `.get`, `.delete`, batch 113 K2-a), `plugin_builder.build` and
+  // `plugin_builder.package` (3b: the latest build as an install package; installing it is the install sheet's own action) use this catalog exit.
   // So do its Advanced Settings (`plugin_builder.settings.get`, `.save`, `.reset`), its builder's conversation (`plugin_builder.session.send`,
   // `.get`, `.control`; the rounds themselves are the Agent Host's runs, recorded as every round is) and its sandbox (`plugin_builder.sandbox.test`,
   // `.invoke`, `.reset`; the sandboxed plugin's own calls are feedback inside that action, not the person's records).
@@ -45,7 +48,6 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // references, never content.
   // Returning a round's large tool outputs to the runtime's resource pool after its window (batch 113 A line) makes no fact: it
   // only frees bytes the round already reported; a project's conversations are purged inside the project deletion service's own record.
-  // Blueprint draft deletion (`blueprints.drafts.delete`) is recorded through the action exit.
   // Manifest refresh actions use this same action exit, including event-triggered calls and rejected or cancelled outcomes.
   // SSE replay, a reset and page or service invalidations carry transport metadata and create no business record.
   { owner: "service:gateway", fact: "action.call", entries: ["workbench", "cli", "mcp", "agent", "workflow", "plugin", SCHEDULE_ENTRY, "host"], state: "complete" },
@@ -57,6 +59,7 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // Any other caller's write through it keeps its content like any write.
   { owner: "service:gateway", fact: "action.call.draft_content", entries: ["workbench", "cli"], state: "by_rule", reason: "unsent_draft_not_kept" },
   { owner: "service:gateway", fact: "action.call.read_timing", entries: ["workbench", "cli", "mcp", "agent", "workflow", "plugin"], state: "by_rule", reason: "reads_coalesced_per_minute" },
+  // Skill subjects include the plugin UUID so equal Skill IDs in different packages stay distinct.
   // `agent.instructions`, `agent.skill`, and `agent.materials` cover `AgentTextMaterial.instruction_prompt_id` resolution
   // for registered plugin material instructions and parent-session short-handle (`s1..sN`) skill catalog reads.
   ...AGENT_FACTS.map(name => ({ owner: "service:agent", fact: `agent.${name}`, entries: ["agent"], state: "complete" } as const)),
@@ -78,8 +81,6 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // A plugin's person-reviewed operation (`services.reviews`, batch 109-2): it is asked inside the plugin's own command action and decided
   // through the person's protected review action, each the exit's record; what it ran is the plugin's own `vcs.run` records.
   { owner: "service:agent", fact: "agent.review.plugin_operation", entries: ["plugin", "workbench"], state: "by_rule", reason: "kept_by_action_exit" },
-  // Every wakeup of a project clock, in its own operation; the action it fired is the exit's record under the same call number.
-  { owner: "service:scheduler", fact: "scheduler.wakeup", entries: [SCHEDULE_ENTRY], state: "complete" },
   // Each fallen-due entry of a partition's due registry handed to its (plugin, partition) instance (batch 108): succeeded when it raised a
   // durable reminder, no_action for a rolling-window refresh (including after re-enable), failed and retried for an activation or notification failure.
   { owner: "service:scheduler", fact: "scheduler.due_wakeup", entries: [SCHEDULE_ENTRY], state: "complete" },
@@ -102,21 +103,11 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   { owner: "service:home", fact: "home.placement_carry_settle", entries: ["background"], state: "complete" },
   // Each panel write on an Assistant work, joined to that work; the call's content is the exit's, the rounds it started are the agent's.
   { owner: "service:assistant", fact: "assistant.work", entries: ["workbench"], state: "complete" },
-  // The team Home's new-conversation draft is local recovery storage. Its words stay out of work records.
-  { owner: "service:assistant", fact: "assistant.composer_draft", entries: ["workbench"], state: "by_rule", reason: "unsent_draft_not_kept" },
   // `host.assistant.work.changed@1` (batch 113, #2654): when an Assistant work changes, the Host tells the installation that owns each object
   // it relates to (`notifySubjectOwner`), only while it runs. The change is the work's own record above and the view it refreshes through
   // `refresh.triggers` is an invalidation, so the notice makes no fact; a failed announcement is written to the Host's diagnostic log only.
   { owner: "service:assistant", fact: "assistant.work_change_notice", entries: ["host"], state: "by_rule", reason: "host_diagnostic_only" },
-  { owner: "service:home", fact: "home.selection", entries: ["workbench"], state: "complete" },
-  { owner: "service:home", fact: "home.personal_sync_wake", entries: ["background", "workbench"], state: "by_rule", reason: "owner_keeps_history" },
-  // Personal space replication continues an active run after a batch limit. Durable byte, cursor and
-  // item progress stays with the sync owner and is read through its status projection.
-  { owner: "service:home", fact: "home.personal_sync_batch", entries: ["background", "workbench"], state: "by_rule", reason: "owner_keeps_history" },
-  // Only deletion and copy receipts own these records. Never report the project body or paths.
-  { owner: "service:home", fact: "home.personal_sync_cleanup", entries: ["background"], state: "by_rule", reason: "owner_keeps_history" },
-  { owner: "service:home", fact: "home.personal_project_copy", entries: ["workbench"], state: "by_rule", reason: "owner_keeps_history" },
-  // Portable person-settings sync channel (`horizontal/person-settings`, wired in `personal-config-sync.ts`): each change received and each
+  // Portable person-settings sync channel (`apps/local-host/src/person-settings`, wired in `personal-config-sync.ts`): each change received and each
   // upload confirmed, never the setting's key or value (batch 108).
   { owner: "service:home", fact: "home.person_settings_sync", entries: ["background"], state: "complete" },
   { owner: "service:automation", fact: "automation.adoption", entries: ["workbench"], state: "complete" },

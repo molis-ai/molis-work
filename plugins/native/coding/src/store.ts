@@ -1,5 +1,5 @@
 import {CODING_HISTORY_SCHEMA_SQL,readCodingSavedHistory} from './saved-history.js';
-import { type PluginDatabase, type PluginDatabaseReader, type PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDatabase, PluginDatabaseReader, PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { codingOverviewRow } from "./home-background.js";
 import { codingStoreErrors } from "./store-errors.js";
@@ -9,8 +9,6 @@ import { codingLocalFailure } from "./words.js";
 import {CodingInputStore,CODING_INPUTS_SCHEMA_SQL} from './inputs.js';
 import type { CodingSessionEntry, CodingSessionState } from "./projection.js";
 import type { CodingPlanDraft } from "./plans.js";
-
-const BACKGROUND_TASK_SUMMARY_LIMIT = 500;
 
 /**
  * Coding's own table in the project database.
@@ -25,6 +23,8 @@ export interface CodingSessionRecord {
   project_id: string;
   session_id: string;
   title: string;
+  /** Made to take on another session's delegation: shown with a delegation mark beside its title, never written into it. */
+  delegated: boolean;
   state: CodingSessionState;
   archived: boolean;
   /** Null when the user did not attach a Goal. Attaching one is optional by design. */
@@ -45,6 +45,8 @@ export interface CreateCodingSessionInput {
   title: string;
   runtime_id: string;
   goal_id?: string | null;
+  /** Made for a delegation (`delegation-dispatch.ts`). */
+  delegated?: boolean;
   at: string;
 }
 
@@ -53,6 +55,8 @@ export const CODING_SCHEMA_SQL = `
     CREATE TABLE IF NOT EXISTS coding_sessions (
       session_id TEXT PRIMARY KEY,
       title TEXT NOT NULL,
+      -- Made to take on another session's delegation: a fact of its own, so the title stays the untitled marker or the name it was given.
+      delegated INTEGER NOT NULL DEFAULT 0 CHECK (delegated IN (0, 1)),
       state TEXT NOT NULL,
       archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1)),
       goal_id TEXT,
@@ -99,6 +103,7 @@ function mapSession(row: Row, projectId: string): CodingSessionRecord {
     project_id: projectId,
     session_id: String(row.session_id),
     title: String(row.title),
+    delegated: Number(row.delegated) === 1,
     state: String(row.state) as CodingSessionState,
     archived: Number(row.archived) === 1,
     goal_id: row.goal_id === null || row.goal_id === undefined ? null : String(row.goal_id),
@@ -132,6 +137,12 @@ export const writeConfigurationIn = (tx: PluginDatabaseTransaction, sessionId: s
   tx.run("INSERT INTO coding_next_configuration (session_id, configuration_json) VALUES (?, ?) ON CONFLICT(session_id) DO UPDATE SET configuration_json = excluded.configuration_json",
     [sessionId, configuration]);
 };
+
+/** Advance a session's `updated_at` monotonically so distinct business writes within the same millisecond still move the clock. */
+export function nextUpdatedAt(previous: string): string {
+  const parsed = Date.parse(previous);
+  return new Date(Number.isFinite(parsed) ? Math.max(Date.now(), parsed + 1) : Date.now()).toISOString();
+}
 
 const sessionIn = (reader: PluginDatabaseReader, projectId: string, sessionId: string): CodingSessionRecord => {
   const row = reader.get("SELECT * FROM coding_sessions WHERE session_id = ?", [sessionId]);
@@ -170,31 +181,12 @@ export class CodingSessionStore {
   /** Writes the session's overview row, or removes it when the list of background work has nothing to show for it, in the session's transaction. */
   private summed(tx: PluginDatabaseTransaction, sessionId: string): void {
     // The library holds this one partition, so the session id alone finds the row.
-    const row = tx.get("SELECT session_id, runtime_session_id, title, state, updated_at, steps_json, background_json, archived FROM coding_sessions WHERE session_id = ?", [sessionId]);
+    const row = tx.get("SELECT session_id, runtime_session_id, title, delegated, state, updated_at, steps_json, background_json, archived FROM coding_sessions WHERE session_id = ?", [sessionId]);
     const session = row && Number(row.archived) === 0 ? backgroundSessionsOf([row])[0] : undefined;
     const rows = overviewRows(tx);
     if (!session) {
       rows.remove("background_task", sessionId);
       return;
-    }
-    const activeMarks = CODING_ACTIVE_STATES.map(() => "?").join(", ");
-    const total = Number((tx.get(
-      `SELECT count(*) AS total FROM coding_sessions WHERE archived = 0 AND (state IN (${activeMarks}) OR steps_json IS NOT NULL OR background_json IS NOT NULL)`,
-      [...CODING_ACTIVE_STATES],
-    ) as { total: number }).total);
-    if (total > BACKGROUND_TASK_SUMMARY_LIMIT) {
-      // Coding keeps active sessions first, then the most recently updated sessions.
-      const all = backgroundSessionsOf(tx.all(
-        `SELECT session_id, runtime_session_id, title, state, updated_at, steps_json, background_json FROM coding_sessions WHERE archived = 0 AND (state IN (${activeMarks}) OR steps_json IS NOT NULL OR background_json IS NOT NULL)`,
-        [...CODING_ACTIVE_STATES],
-      )).sort((a, b) => Number(b.active) - Number(a.active) || b.updated_at.localeCompare(a.updated_at) || a.session_id.localeCompare(b.session_id));
-      const evicted = all.slice(BACKGROUND_TASK_SUMMARY_LIMIT);
-      let evictedCurrent = false;
-      for (const dropped of evicted) {
-        rows.remove("background_task", dropped.session_id);
-        if (dropped.session_id === sessionId) evictedCurrent = true;
-      }
-      if (evictedCurrent) return;
     }
     rows.upsert("background_task", codingOverviewRow(session));
   }
@@ -221,22 +213,30 @@ export class CodingSessionStore {
     return row?Number(row.revision):0;
   }
 
-  async savePlan(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, expected: number, draft: CodingPlanDraft,
+  async savePlan(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, expected: number | undefined, draft: CodingPlanDraft,
     guard?: CodingWriteGuard): Promise<CodingPlanDraft> {
     return this.db.transaction(beforeEffect, tx => {
       guard?.(tx);
       sessionIn(tx, projectId, sessionId);
-      if (!Number.isSafeInteger(expected) || expected < 0 || draft.revision !== expected + 1) throw codingLocalFailure("coding.server.plan-revision", "计划修订无效");
       const clock = tx.get("SELECT revision FROM coding_plan_versions WHERE session_id=?", [sessionId]);
-      if (Number(clock?.revision ?? 0) !== expected) throw codingStoreErrors.plan_conflict(tryUiText("coding.server.plan-conflict-merge") ?? "计划已被另一页面修改，请重新打开后合并修改");
-      const exists = planIn(tx, projectId, sessionId);
-      const result = !exists
-        ? tx.run("INSERT OR IGNORE INTO coding_plan_drafts (session_id, revision, draft_json) VALUES (?, ?, ?)",
-          [sessionId, draft.revision, JSON.stringify(draft)])
-        : tx.run("UPDATE coding_plan_drafts SET revision = ?, draft_json = ? WHERE session_id = ? AND revision = ?",
-          [draft.revision, JSON.stringify(draft), sessionId, expected]);
-      if (Number(result.changes) !== 1) throw codingStoreErrors.plan_conflict(tryUiText("coding.server.plan-conflict-merge") ?? "计划已被另一页面修改，请重新打开后合并修改");
-      tx.run("INSERT INTO coding_plan_versions VALUES (?,?) ON CONFLICT(session_id) DO UPDATE SET revision=excluded.revision", [sessionId,draft.revision]);
+      if (expected !== undefined) {
+        if (!Number.isSafeInteger(expected) || expected < 0 || draft.revision !== expected + 1) throw codingLocalFailure("coding.server.plan-revision", "计划修订无效");
+        if (Number(clock?.revision ?? 0) !== expected) throw codingStoreErrors.plan_conflict(tryUiText("coding.server.plan-conflict-merge") ?? "计划已被另一页面修改，请重新打开后合并修改");
+        const exists = planIn(tx, projectId, sessionId);
+        const result = !exists
+          ? tx.run("INSERT OR IGNORE INTO coding_plan_drafts (session_id, revision, draft_json) VALUES (?, ?, ?)",
+            [sessionId, draft.revision, JSON.stringify(draft)])
+          : tx.run("UPDATE coding_plan_drafts SET revision = ?, draft_json = ? WHERE session_id = ? AND revision = ?",
+            [draft.revision, JSON.stringify(draft), sessionId, expected]);
+        if (Number(result.changes) !== 1) throw codingStoreErrors.plan_conflict(tryUiText("coding.server.plan-conflict-merge") ?? "计划已被另一页面修改，请重新打开后合并修改");
+        tx.run("INSERT INTO coding_plan_versions VALUES (?,?) ON CONFLICT(session_id) DO UPDATE SET revision=excluded.revision", [sessionId, draft.revision]);
+        return planIn(tx, projectId, sessionId)!;
+      }
+      const nextRevision = Number(clock?.revision ?? 0) + 1;
+      const nextDraft: CodingPlanDraft = { ...draft, revision: nextRevision };
+      tx.run("INSERT INTO coding_plan_drafts (session_id, revision, draft_json) VALUES (?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET revision = excluded.revision, draft_json = excluded.draft_json",
+        [sessionId, nextRevision, JSON.stringify(nextDraft)]);
+      tx.run("INSERT INTO coding_plan_versions VALUES (?,?) ON CONFLICT(session_id) DO UPDATE SET revision=excluded.revision", [sessionId, nextRevision]);
       return planIn(tx, projectId, sessionId)!;
     });
   }
@@ -259,9 +259,9 @@ export class CodingSessionStore {
       }
       tx.run(`
         INSERT INTO coding_sessions
-          (session_id, title, state, goal_id, runtime_id, runtime_session_id, created_at, updated_at)
-        VALUES (?, ?, 'idle', ?, ?, NULL, ?, ?)
-      `, [input.session_id, input.title, input.goal_id ?? null, input.runtime_id, input.at, input.at]);
+          (session_id, title, delegated, state, goal_id, runtime_id, runtime_session_id, created_at, updated_at)
+        VALUES (?, ?, ?, 'idle', ?, ?, NULL, ?, ?)
+      `, [input.session_id, input.title, input.delegated ? 1 : 0, input.goal_id ?? null, input.runtime_id, input.at, input.at]);
       return sessionIn(tx, input.project_id, input.session_id);
     }));
   }
@@ -306,7 +306,7 @@ export class CodingSessionStore {
 
   /** The sessions the person may have to come back to, newest first (the Home's background tasks, `home-background.ts`). */
   backgroundSessions(): CodingBackgroundSession[] {
-    return backgroundSessionsOf(this.db.all(`SELECT session_id, runtime_session_id, title, state, updated_at, steps_json, background_json FROM coding_sessions
+    return backgroundSessionsOf(this.db.all(`SELECT session_id, runtime_session_id, title, delegated, state, updated_at, steps_json, background_json FROM coding_sessions
       WHERE archived = 0 AND (state IN (${CODING_ACTIVE_STATES.map(() => "?").join(", ")}) OR steps_json IS NOT NULL OR background_json IS NOT NULL)
       ORDER BY updated_at DESC, session_id`, [...CODING_ACTIVE_STATES]));
   }
@@ -347,6 +347,22 @@ export class CodingSessionStore {
     }));
   }
 
+  /** Record a passive projection of the session's state without altering `updated_at`. Skips when `shouldWrite` returns false or the state already matches. */
+  async setObservedState(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, state: CodingSessionState,
+    shouldWrite?: (current: CodingSessionRecord) => boolean): Promise<CodingSessionRecord> {
+    let wrote = false;
+    const result = await this.db.transaction(beforeEffect, tx => {
+      const current = sessionIn(tx, projectId, sessionId);
+      if (current.state === state || shouldWrite && !shouldWrite(current)) return current;
+      tx.run("UPDATE coding_sessions SET state = ? WHERE session_id = ?", [state, sessionId]);
+      this.summed(tx, sessionId);
+      wrote = true;
+      return sessionIn(tx, projectId, sessionId);
+    });
+    if (wrote) this.changed(sessionId, true);
+    return result;
+  }
+
   /**
    * A round has started: the session shows as running, and one still named `rename.from` takes `rename.to` as its name. One
    * transaction, so the directory never shows the new name beside the old state.
@@ -362,9 +378,11 @@ export class CodingSessionStore {
     }));
   }
 
-  async rename(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, title: string, at: string): Promise<CodingSessionRecord> {
+  /** Names the session; with `from`, only while it is still named that (checked in the write's own transaction), else it is left as it is. */
+  async rename(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, title: string, at: string, from?: string): Promise<CodingSessionRecord> {
     return this.told(sessionId, this.db.transaction(beforeEffect, tx => {
-      sessionIn(tx, projectId, sessionId);
+      const record = sessionIn(tx, projectId, sessionId);
+      if (from !== undefined && record.title !== from) return record;
       tx.run("UPDATE coding_sessions SET title = ?, updated_at = ? WHERE session_id = ?", [title, at, sessionId]);
       this.summed(tx, sessionId);
       return sessionIn(tx, projectId, sessionId);
@@ -415,6 +433,7 @@ export interface CodingBackgroundSession {
   session_id: string;
   runtime_session_id?: string;
   title: string;
+  delegated?: true;
   state: CodingSessionState;
   updated_at: string;
   /** A round is under way or waiting (the state is one of CODING_ACTIVE_STATES). */
@@ -438,7 +457,7 @@ function backgroundSessionsOf(rows: readonly Row[]): CodingBackgroundSession[] {
     const state = String(row.state) as CodingSessionState;
     const active = (CODING_ACTIVE_STATES as readonly string[]).includes(state);
     if (!active && !steps?.mine && !commands?.length) continue;
-    sessions.push({ session_id: String(row.session_id), title: String(row.title), state, updated_at: String(row.updated_at), active,
+    sessions.push({ session_id: String(row.session_id), title: String(row.title), ...(Number(row.delegated) === 1 ? { delegated: true as const } : {}), state, updated_at: String(row.updated_at), active,
       ...(typeof row.runtime_session_id === "string" ? { runtime_session_id: row.runtime_session_id } : {}),
       ...(steps ? { steps } : {}), ...(commands?.length ? { commands } : {}) });
   }
@@ -459,6 +478,7 @@ export function toDirectoryEntries(
   return records.map((record) => ({
     session_id: record.session_id,
     title: record.title,
+    ...(record.delegated ? { delegated: true } : {}),
     state: record.state,
     updated_at: record.updated_at,
     ...(record.goal_id === null

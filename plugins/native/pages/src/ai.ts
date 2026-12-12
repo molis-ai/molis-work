@@ -32,6 +32,8 @@ export interface PagesAiResult {
   readonly text: string;
   readonly command: string;
   readonly style?: string;
+  /** A “更短” rewrite that came back no shorter than the original: still offered, marked so the person can see it. */
+  readonly not_shorter?: boolean;
 }
 
 const COMMAND_KEYS: Readonly<Record<PagesAiCommandId, string>> = {

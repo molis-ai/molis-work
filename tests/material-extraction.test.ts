@@ -13,20 +13,18 @@ import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { createMaterialExtractor, extractMaterial, readMaterialHtml } from "../apps/local-host/src/material-extraction.js";
 import { extractUploadedMaterial } from "../apps/local-host/src/material-upload.js";
 import { prepareContextDocument } from "../apps/local-host/src/context-onboarding-documents.js";
+import { pdf } from "./fixtures/material-pdf.js";
+import { wordDocument } from "./fixtures/office-files.js";
 
-function pdf(texts: string[]): Buffer {
-  const objects = ["<< /Type /Catalog /Pages 2 0 R >>", `<< /Type /Pages /Kids [${texts.map((_, i) => `${4 + i * 2} 0 R`).join(" ")}] /Count ${texts.length} >>`, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"];
-  texts.forEach((text, index) => {
-    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + index * 2} 0 R >>`);
-    const content = `BT /F1 12 Tf 50 700 Td (${text}) Tj ET`;
-    objects.push(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
-  });
-  let body = "%PDF-1.4\n"; const offsets: number[] = [];
-  objects.forEach((object, i) => { offsets.push(Buffer.byteLength(body)); body += `${i + 1} 0 obj\n${object}\nendobj\n`; });
-  const xref = Buffer.byteLength(body);
-  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n` + offsets.map(n => `${String(n).padStart(10, "0")} 00000 n \n`).join("");
-  return Buffer.from(body + `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
-}
+test("Office extraction respects the requested output budget and reports the omission", async () => {
+  const bytes = wordDocument("计划📝收尾");
+  const read = await extractMaterial({ file_name: "plan.docx", bytes }, { limits: { maxCharacters: 3 } });
+  assert.equal(read.text, "计划");
+  assert.equal(read.pages[0]?.text, read.text);
+  assert.equal(read.coverage.truncated, true);
+  assert.equal(read.coverage.status, "partial");
+});
+
 test("the shared extractor preserves page positions and declares missing text or exhausted budgets", async () => {
   const bytes = pdf(["First page", "Second page", ""]);
   const result = await extractMaterial({ file_name: "test.pdf", bytes });
@@ -129,13 +127,18 @@ test("Host sends the selected OCR languages to its helper and rejects invalid li
     lines: [{ text: "Known line", confidence: 0.9 }] }], coverage: { status: "sufficient", processed_pages: 1, total_pages: 1, issues: [] } };
   const fixture = (value: unknown) => writeFileSync(helper,
     `#!${process.execPath}\nrequire('node:fs').writeFileSync(${JSON.stringify(args)},JSON.stringify(process.argv.slice(2)));process.stdout.write(${JSON.stringify(JSON.stringify(value))});\n`, { mode: 0o700 });
-  const extract = createMaterialExtractor({ platform: "darwin", helperPath: helper });
+  const extract = createMaterialExtractor({ platform: "darwin", helperPath: helper, locale: "ja" });
   try {
     fixture(base);
+    await extract(source);
+    assert.deepEqual(JSON.parse(readFileSync(args, "utf8")).slice(2), ["--prefer-language", "ja"]);
+    for (const ocrLanguages of [[], [42] as never, ["ja,fr"]]) {
+      await assert.rejects(extract(source, { ocrLanguages }), { code: "material.invalid_limits" });
+    }
     const result = await extract(source, { ocrLanguages: ["zh-Hans", "en-US"] });
     assert.deepEqual(JSON.parse(readFileSync(args, "utf8")).slice(2), ["--languages", "zh-Hans,en-US"]);
-    await extract(source, { ocrLanguages: ["ja-JP", "ja-JP", "en-US"] });
-    assert.deepEqual(JSON.parse(readFileSync(args, "utf8")).slice(2), ["--languages", "ja-JP,en-US"], "duplicate OCR language tags are deduplicated preserving order");
+    await extract(source, { ocrLanguages: ["fr-FR", "fr-FR", "ja-JP"] });
+    assert.deepEqual(JSON.parse(readFileSync(args, "utf8")).slice(2), ["--languages", "fr-FR,ja-JP"], "duplicate OCR language tags are deduplicated preserving order");
     assert.deepEqual(result.pages[0]!.lines, [{ text: "Known line", confidence: 0.9 }]);
     for (const line of [{ text: "Known line", confidence: 2 }, { text: "Different line", confidence: 0.9 }]) {
       fixture({ ...base, pages: [{ ...base.pages[0], lines: [line] }] });
@@ -201,15 +204,15 @@ test("native source and build inputs invalidate the existing installation build 
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-// A title is cut to 500 whole characters (an emoji is one, as the action schemas count it), never between the two halves of one.
+// Both document formats preserve the original heading including Unicode beyond the former cutoff.
 const TITLES = [
-  { name: "the 500th character is a two-unit one", heading: "a".repeat(499) + "😀" + "尾".repeat(10), title: "a".repeat(499) + "😀" },
-  { name: "600 two-unit characters", heading: "😀".repeat(600), title: "😀".repeat(500) },
+  { name: "the 500th character is a two-unit one", heading: "a".repeat(499) + "😀" + "尾".repeat(10), title: "a".repeat(499) + "😀" + "尾".repeat(10) },
+  { name: "600 two-unit characters", heading: "😀".repeat(600), title: "😀".repeat(600) },
   { name: "exactly 500 two-unit characters", heading: "😀".repeat(500), title: "😀".repeat(500) },
   { name: "short", heading: "短标题", title: "短标题" },
 ];
 
-test("RAC-1861 a material title is cut to 500 whole characters, in Markdown and in HTML", async t => {
+test("SLIM-20-L1n RAC-1861 material titles retain the whole heading in Markdown and HTML", async t => {
   for (const kind of ["markdown", "html"] as const) for (const c of TITLES) await t.test(`${kind}: ${c.name}`, async () => {
     const source = kind === "markdown" ? { file_name: "title.md", bytes: Buffer.from(`# ${c.heading}\n\nbody`) }
       : { file_name: "title.html", bytes: Buffer.from(`<title>${c.heading}</title><p>body</p>`) };
@@ -222,7 +225,7 @@ test("RAC-1862 an onboarding document's title is whole characters, so the source
   try {
     for (const c of TITLES.slice(0, 3)) await t.test(c.name, async () => {
       const read = await prepareContextDocument(home, id, "files", { path: "notes/long.md", bytes: Buffer.from(`# ${c.heading}\n\nbody`) });
-      const title = "reference" in read ? read.reference.title : read.issue.reason;
+      const title = "reference" in read ? read.reference.title : "issue" in read ? read.issue.reason : JSON.stringify(read);
       // The onboarding page's sources line encodes the title this way (context-onboarding-service.ts); half a character throws here.
       assert.doesNotThrow(() => encodeURIComponent(title));
       assert.equal(title, c.title);
@@ -230,13 +233,13 @@ test("RAC-1862 an onboarding document's title is whole characters, so the source
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
-test("RAC-1863 a title that fits is kept as it is: the document's own, else the file name without its extension", async t => {
+test("RAC-1863 a title that fits is kept as it is: the document's own, else the file name without its extension", async _t => {
   const home = mkdtempSync(path.join(tmpdir(), "molis-onboarding-titles-")), id = randomUUID();
   try {
     const titles = [];
     for (const file of [{ path: "notes/plan.md", bytes: Buffer.from("# 十月计划\n\nbody") }, { path: "notes/周报 😀.txt", bytes: Buffer.from("body") }]) {
       const read = await prepareContextDocument(home, id, "files", file);
-      titles.push("reference" in read ? read.reference.title : read.issue.reason);
+      titles.push("reference" in read ? read.reference.title : "issue" in read ? read.issue.reason : JSON.stringify(read));
     }
     assert.deepEqual(titles, ["十月计划", "周报 😀"]);
   } finally { rmSync(home, { recursive: true, force: true }); }

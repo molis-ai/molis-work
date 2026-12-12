@@ -14,7 +14,7 @@ interface BuiltinRole {
   subagent?: boolean;
   edited?: boolean;
   prompt_keys: string[];
-  source: { kind: string; title: string; plugin_version?: string | null };
+  source: { kind: string; title: string };
 }
 
 const EXECUTION: Record<string, string> = { "read-only": "workbench.characters.execution-read-only", "text-edit": "workbench.characters.execution-text-edit", "workspace-write": "workbench.characters.execution-workspace-write", operate: "workbench.characters.execution-operate" };
@@ -25,8 +25,7 @@ const isSystem = (role: BuiltinRole): boolean => role.source.kind === "system";
 function settingsLink(section: HTMLElement, role: BuiltinRole): string {
   // They are the Home's, not the project's; the prompts page opens in the same settings, for this project.
   const parts = location.pathname.split("/"), project = parts[1] === "projects" ? parts[2] : "";
-  return (section.dataset.characterBuiltinSettings ?? "") + "?role=" + encodeURIComponent(role.key) + (project ? "&project=" + project : "")
-    + (new URLSearchParams(location.search).get("desktop") === "1" ? "&desktop=1" : "");
+  return (section.dataset.characterBuiltinSettings ?? "") + "?role=" + encodeURIComponent(role.key) + (project ? "&project=" + project : "");
 }
 
 function roleRow(section: HTMLElement, role: BuiltinRole, model: AgentDisplayModel): HTMLElement {
@@ -53,7 +52,7 @@ function roleRow(section: HTMLElement, role: BuiltinRole, model: AgentDisplayMod
 function groupsOf(roles: BuiltinRole[]): Map<string | null, BuiltinRole[]> {
   const groups = new Map<string | null, BuiltinRole[]>();
   for (const role of roles) {
-    const owner = isSystem(role) ? null : role.source.title + (role.source.plugin_version ? " " + role.source.plugin_version : "");
+    const owner = isSystem(role) ? null : role.source.title;
     if (!groups.has(owner)) groups.set(owner, []);
     groups.get(owner)?.push(role);
   }

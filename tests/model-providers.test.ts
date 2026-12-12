@@ -3,6 +3,7 @@ import test from "node:test";
 import { withPageText } from "./fixtures/page-text.js";
 
 import {
+  inspectThinkingChoice,
   modelRequestShape,
   providerHealth,
   type ModelProviderRecord,
@@ -37,6 +38,14 @@ function provider(overrides: Partial<ModelProviderRecord> = {}): ModelProviderRe
     ...overrides,
   };
 }
+
+test("image request shapes preserve a full endpoint and encode a custom model as one Gemini path segment", () => {
+  const endpoint = "https://gateway.example/v1/images/generations";
+  assert.equal(modelRequestShape({ api_format: "openai-images", base_url: endpoint }, "key", "custom").url, endpoint);
+  const gemini = modelRequestShape({ api_format: "gemini-images", base_url: "https://gateway.example/v1beta/" }, "key", "custom/v2");
+  assert.equal(new URL(gemini.url).pathname, "/v1beta/models/custom%2Fv2:generateContent");
+  assert.equal(gemini.headers["x-goog-api-key"], "key");
+});
 
 /** 这两个地址是对着真实服务验证过的，别改坏。 */
 test("两种格式的请求地址，就是真实跑通的那两个", () => {
@@ -94,7 +103,7 @@ test("模型设置只选择连接，不渲染密钥，并保留失效引用", ()
     providers: [provider()],
     health: [providerHealth(provider(), true)],
     selected_provider_id: "minimax",
-    connections: [{ connection_id: "saved-model-account", service_id: "model-api", display_name: "已保存账号", auth_method: "token", source: "managed", state: "connected", account_label: null }],
+    connections: [{ connection_id: "saved-model-account", service_id: "model-api", display_name: "已保存账号", auth_method: "token", source: "managed", state: "connected", enabled: true, account_label: null }],
     selected_connection_ids: { minimax: "saved-model-account" },
     primitives: p,
   });
@@ -115,7 +124,7 @@ test("模型设置只选择连接，不渲染密钥，并保留失效引用", ()
   assert.doesNotMatch(withoutKey, /请选择一条已保存的连接/);
   const unavailable = renderModelSettingsDocument({ templates: [], providers: [provider()], health: [providerHealth(provider(), false)],
     selected_provider_id: "minimax", primitives: p, selected_connection_ids: { minimax: "disconnected-account" },
-    connections: [{ connection_id: "disconnected-account", service_id: "model-api", display_name: "原有账号", auth_method: "token", source: "managed", state: "disconnected", account_label: null }] });
+    connections: [{ connection_id: "disconnected-account", service_id: "model-api", display_name: "原有账号", auth_method: "token", source: "managed", state: "disconnected", enabled: true, account_label: null }] });
   assert.match(unavailable, /value="disconnected-account" selected disabled>原有账号 · 连接不可用/);
   const missing = renderModelSettingsDocument({ templates: [], providers: [provider()], health: [], selected_provider_id: "minimax", primitives: p,
     selected_connection_ids: { minimax: "missing-account" } });
@@ -139,21 +148,19 @@ test("两种 API 格式都在下拉里，当前的被选中", () => {
   assert.match(html, /OpenAI Chat Completions/);
 });
 
-test("上下文徽标只在知道的时候出现，不猜", () => {
-  const known = renderModelSettingsDocument({
+test("最大窗口和压缩率各有输入框：填过的照样显示，没填的留空，不猜", () => {
+  const row = (model: Partial<ReturnType<typeof provider>["models"][number]>) => renderModelSettingsDocument({
     templates: [],
-    providers: [provider()],
+    providers: [provider({ models: [{ model_id: "x", enabled: true, ...model }] })],
     health: [providerHealth(provider(), true)], selected_provider_id: "minimax", primitives: p,
-  });
-  assert.match(known, /class="model-badge">1M</);
-  assert.match(known, /视觉/);
-
-  const unknown = renderModelSettingsDocument({
-    templates: [],
-    providers: [provider({ models: [{ model_id: "x", enabled: true }] })],
-    health: [providerHealth(provider(), true)], selected_provider_id: "minimax", primitives: p,
-  });
-  assert.doesNotMatch(unknown, /class="model-badge"/, "不知道上下文就不画徽标");
+  }).split("<template")[0]!;
+  const filled = row({ context_tokens: 1_000_000, compact_at_percent: 80, vision: true });
+  assert.match(filled, /data-model-window value="1M"/);
+  assert.match(filled, /data-model-compact value="80"/);
+  assert.match(filled, /class="model-badge">视觉</);
+  const empty = row({});
+  assert.match(empty, /data-model-window value="" placeholder="120K"/);
+  assert.match(empty, /data-model-compact value=""/);
 });
 
 test("上下文数字的写法", () => {
@@ -161,6 +168,8 @@ test("上下文数字的写法", () => {
   assert.equal(formatContext(200_000), "200K");
   assert.equal(formatContext(128_000), "128K");
   assert.equal(formatContext(512), "512");
+  assert.equal(formatContext(1_050_000), "1.05M");
+  assert.equal(formatContext(131_072), "131072", "写短了会变成另一个数的，按原数显示");
 });
 
 test("供应商名字里的标记被转义", () => {
@@ -224,4 +233,10 @@ test("RING-07 provider health uses readiness and credential states, not a succes
     assert.match(html, /title="连接状态说明"/);
     assert.doesNotMatch(html, /data-icon="dot"/);
   }
+});
+
+test("inspectThinkingChoice allows non-Anthropic text formats and refuses image formats", () => {
+  assert.equal(inspectThinkingChoice({ api_format: "openai-chat-completions", thinking: "adaptive" }), null);
+  assert.equal(inspectThinkingChoice({ api_format: "anthropic-messages", thinking: "adaptive" }), null);
+  assert.notEqual(inspectThinkingChoice({ api_format: "openai-images", thinking: "adaptive" }), null);
 });

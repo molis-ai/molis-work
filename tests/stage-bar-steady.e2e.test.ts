@@ -1,0 +1,50 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+
+// One Chrome for the file; each test still gets its own Home and browser context (#2459).
+const chrome = sharedGoalChrome();
+
+/**
+ * An editor's bar names what is open, how it stands (saved, in progress) and where it lives; the last arrives after the editor is on
+ * screen, and the status word changes with every press. None of that may move a button: a person pressing 「结果」 right after opening a
+ * form used to miss it. English, whose words are longest, at a phone's width, a middling one and a desktop's.
+ */
+for (const plugin of ["form", "ppt"] as const) test(`the ${plugin} editor's buttons stay where they are while its status and place arrive`, { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome }); if (!browser?.projectId) return;
+  const child = await pluginFrameBrowser(t, browser, plugin);
+  const bench = `document.querySelector('[data-${plugin}=workbench]')`, idle = () => child.waitFor(`${bench}.getAttribute('aria-busy') !== 'true'`);
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/locale?lang=en&next=${encodeURIComponent(`/projects/${browser.projectId}/?openPlugin=${plugin}`)}` }, browser.sessionId));
+  await child.clientReady();
+  for (const width of [390, 900, 1440]) {
+    await browser.setViewport(width, 950);
+    if (await child.evaluate<boolean>(`${bench}.dataset.expanded === 'true'`)) {
+      await child.click(`[data-${plugin}-back]`);
+      await child.waitFor(`${bench}.dataset.expanded === 'false'`);
+    }
+    // Every frame the bar shows: where each thing the person can press sits in it.
+    await child.evaluate(`(() => {
+      cancelAnimationFrame(window.__barFrame);
+      const bar = document.querySelector('[data-${plugin}-stage-workspace] > .plugin-stage-detail-bar'), seen = window.__bar = [];
+      const frame = () => {
+        const at = bar.offsetWidth ? [...bar.children].filter(node => node.offsetWidth && !node.matches('.plugin-stage-about'))
+          .map(node => (node.dataset.${plugin}Back !== undefined ? 'back' : node.textContent.trim().split(/\\s+/).slice(0, 2).join(' ')) + '@' + node.offsetLeft + ',' + node.offsetTop).join(' | ') : '';
+        if (at && seen.at(-1) !== at) seen.push(at);
+        window.__barFrame = requestAnimationFrame(frame);
+      };
+      frame();
+    })()`);
+    await child.click(`[data-${plugin}-new]`);
+    await child.waitFor(`(() => { const where = document.querySelector('[data-${plugin}-stage-workspace] .placement-bar-where')?.textContent; return Boolean(where) && where !== '…'; })()`);
+    await idle();
+    if (plugin === "form") { await child.click("[data-form-tab=results]"); await idle(); }
+    const seen = await child.evaluate<string[]>("window.__bar");
+    assert.equal(seen.length, 1, `${plugin} at ${width}px: the buttons moved\n${seen.join("\n")}`);
+    const shown = await child.evaluate<{ title: number; status: boolean; overflow: number }>(`(() => {
+      const bar = document.querySelector('[data-${plugin}-stage-workspace] > .plugin-stage-detail-bar'), status = bar.querySelector('[data-${plugin}-editor-status]');
+      return { title: bar.querySelector('h1').clientWidth, status: status.scrollWidth <= status.clientWidth + 1, overflow: bar.scrollWidth - bar.clientWidth };
+    })()`);
+    assert.ok(shown.title >= 60 && shown.status && shown.overflow <= 1, `${plugin} at ${width}px: title, status and the bar's width ${JSON.stringify(shown)}`);
+  }
+});

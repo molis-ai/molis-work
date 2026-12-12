@@ -1,3 +1,4 @@
+import { personalSpace } from "./assistant-partition.js";
 // The Host of tests/assistant-delegation-handback.test.ts's restart case: a work hands one part out and ends its round;
 // once that is over, the part's round answers, and this process is killed at the first task-graph write after it — so
 // the part's step end is not on disk, the way a Host that stops between a round's end and its step's end leaves it.
@@ -8,10 +9,11 @@ installHostUiText();
 import { join } from "node:path";
 import { DatabaseSync, StatementSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { installHostUiText, AssistantService, AssistantStore, LocalHost, assistantAuthority } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, AssistantService, AssistantStore, LocalHost, assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
 import { reply } from "./fixture-replies.js";
 import { sameProjectBoards } from "./board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService, withTestPermissions } from "./test-permissions.js";
 
 const [home, database] = process.argv.slice(2);
 if (!home || !database || !process.send) throw new Error("Expected a Home, a database and IPC");
@@ -36,14 +38,14 @@ const modelEndpoint = await loopbackModel({ after() {} }, async (_url: unknown, 
   return reply(undefined, "「开头」的草稿：三句话。");
 });
 
-const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
-const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "08cc60c4-83a1-4a7e-86f1-3f8418845fc1", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
+const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "08cc60c4-83a1-4a7e-86f1-3f8418845fc1", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
   modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
 host.register(adapter);
 const store = new AssistantStore(new DatabaseSync(database));
-const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
-  authority: async work => assistantAuthority(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "web-user");
+const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
+  authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "web-user");
 const sent = await service.send({ text: "把开头分给子任务起草，做完汇总", request_id: "req-handback-restart" }, { project_ref: { project_id: "board", storage_key: "memory:project" } });
 // The work's round is over once its root waits (the SDK has closed the round's attempt on it): no graph write is left of it.
 const rootWaits = async () => (await adapter.collaboration!.boards!.read(store.get("web-user", sent.work.work_id).taskboard_id!)).find(node => node.node_id === "work")?.state === "waiting";

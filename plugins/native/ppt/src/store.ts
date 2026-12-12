@@ -1,3 +1,6 @@
+import type { PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { finishPage, pageWindow } from "./pagination.js";
 import { sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import { mergeUnseenItems, stampItems } from "@molis-ai/molis-work-plugin-sdk";
 import { PPT_SUBJECT_KIND, type PptRecord, type PptSlide, type PptSlideInput } from "./contract.js";
@@ -35,6 +38,7 @@ export interface PptSql {
 
 /** Where the actions read and write: reads run on their own; a write waits for the call's authority. Each writing Store operation is already one transaction through the injected `atomically`; the Runtime adapter will bind the Store inside its one `database.transaction`. */
 export interface PptStores {
+  readonly ui?: Pick<PluginUiClient, "invalidate">;
   read<T>(run: (store: PptStore) => T): T;
   write<T>(caller: ActionExecutionContext, run: (store: PptStore) => T): Promise<T>;
 }
@@ -46,7 +50,11 @@ export function ownPptStores(withStore: <T>(run: (store: PptStore) => T) => T): 
 
 /** One partition's decks: the library is that partition's own, so a record's `project_id` is the partition this store was opened for. */
 export class PptStore {
-  constructor(private readonly db: PptSql, readonly partition: string, private readonly atomically: <T>(run: () => T) => T = run => run(), private readonly release: () => void = () => {}) {}
+  constructor(private readonly db: PptSql, readonly partition: string, private readonly atomically: <T>(run: () => T) => T = run => run(), private readonly release: () => void = () => {}, private readonly changed?: (id: string) => void) {}
+
+  recording(changed: (id: string) => void): PptStore {
+    return new PptStore(this.db, this.partition, this.atomically, this.release, changed);
+  }
 
   close(): void {
     this.release();
@@ -54,6 +62,13 @@ export class PptStore {
 
   list(): PptRecord[] {
     return this.rows("SELECT * FROM presentations ORDER BY datetime(updated_at) DESC, title COLLATE NOCASE").map(row => fromRow(row, this.partition));
+  }
+
+  listPage(request: PageRequest): Page<PptRecord> {
+    const { size, after } = pageWindow(request, pptErrors.invalid);
+    const where = after ? "WHERE (updated_at, id) < (?, ?)" : "";
+    const rows = this.rows(`SELECT * FROM presentations ${where} ORDER BY updated_at DESC, id DESC LIMIT ?`, [...(after ?? []), size + 1]);
+    return finishPage(rows.map(row => fromRow(row, this.partition)), size, row => [row.updated_at, row.id]);
   }
 
   get(id: string): PptRecord {
@@ -67,7 +82,7 @@ export class PptStore {
     const record: PptRecord = {
       id: crypto.randomUUID(),
       project_id: this.partition,
-      title: normalizeTitle(input.title ?? "未命名演示稿"),
+      title: input.title?.trim() ?? "",
       description: "",
       color_primary: DEFAULT_PRIMARY,
       color_background: DEFAULT_BACKGROUND,
@@ -98,8 +113,7 @@ export class PptStore {
     const current = this.get(id);
     const version = current.version + 1;
     const next: PptRecord = {
-      ...current,
-      title: patch.title !== undefined ? normalizeTitle(patch.title) : current.title,
+      ...current, title: patch.title?.trim() ?? current.title,
       description: patch.description !== undefined ? normalizeDescription(patch.description) : current.description,
       color_primary: patch.color_primary !== undefined ? normalizeColor(patch.color_primary) : current.color_primary,
       color_background: patch.color_background !== undefined ? normalizeColor(patch.color_background) : current.color_background,
@@ -108,6 +122,12 @@ export class PptStore {
       updated_at: new Date().toISOString(),
       version,
     };
+    if (next.title === current.title && next.description === current.description && next.color_primary === current.color_primary &&
+      next.color_background === current.color_background && next.color_text === current.color_text &&
+      next.slides.length === current.slides.length && next.slides.every((slide, i) => {
+        const old = current.slides[i]!;
+        return slide.id === old.id && slide.copy_of === old.copy_of && slide.order === old.order && sameSlide(slide, old);
+      })) return current;
     this.write(next, false, current.version);
     return next;
   }
@@ -117,6 +137,7 @@ export class PptStore {
       const current = this.get(id);
       if (current.publication_pending) throw pptErrors.publication_pending("请先恢复上次成果发布，再删除演示稿");
       this.db.run("DELETE FROM presentations WHERE id = ?", [id]);
+      this.changed?.(id);
     });
   }
 
@@ -167,7 +188,9 @@ export class PptStore {
       if (!row) return false;
       if (row.publication_pending_json) throw pptErrors.publication_pending("上次固定版本还没存完，请先在原位置恢复，再移动");
       if (String(row.version) !== revision) throw pptErrors.conflict("演示稿刚被修改，请重新读取后再移动");
-      return this.db.run("DELETE FROM presentations WHERE id = ? AND version = ?", [id, row.version as number]).changes === 1;
+      const removed = this.db.run("DELETE FROM presentations WHERE id = ? AND version = ?", [id, row.version as number]).changes === 1;
+      if (removed) this.changed?.(id);
+      return removed;
     });
   }
 
@@ -193,12 +216,14 @@ export class PptStore {
       this.db.run("INSERT INTO presentations (id, title, description, color_primary, color_background, color_text, slides_json, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         [record.id, record.title, record.description, record.color_primary,
           record.color_background, record.color_text, JSON.stringify(record.slides), record.created_at, record.updated_at, record.version]);
+      this.changed?.(record.id);
       return;
     }
     const result = this.db.run("UPDATE presentations SET title = ?, description = ?, color_primary = ?, color_background = ?, color_text = ?, slides_json = ?, updated_at = ?, version = ? WHERE id = ? AND version = ?",
       [record.title, record.description, record.color_primary, record.color_background,
         record.color_text, JSON.stringify(record.slides), record.updated_at, record.version, record.id, expectedVersion]);
     if (result.changes !== 1) throw pptErrors.conflict("演示稿已改变，请重新读取后保存");
+    this.changed?.(record.id);
   }
 }
 
@@ -243,14 +268,8 @@ function blankSlide(order: number): PptSlide {
   return { id: crypto.randomUUID(), title: "", bullets: [], notes: "", order };
 }
 
-function normalizeTitle(value: string): string {
-  const title = value.trim() || "未命名演示稿";
-  if ([...title].length > 80) throw pptErrors.invalid("标题须为 1 到 80 个字");
-  return title;
-}
 
 function normalizeDescription(value: string): string {
-  if ([...value].length > 2000) throw pptErrors.invalid("说明须为 0 到 2000 个字");
   return value;
 }
 
@@ -268,9 +287,9 @@ function normalizeSlides(value: readonly PptSlideInput[]): PptSlide[] {
   if (new Set(identities).size !== identities.length) throw pptErrors.invalid("幻灯片标识不能重复");
   return value.map((slide, index) => ({
     id: slide.id || crypto.randomUUID(),
-    title: [...String(slide.title ?? "").trim()].slice(0, 80).join(""),
+    title: String(slide.title ?? "").trim(),
     bullets: normalizeBullets(slide.bullets),
-    notes: [...String(slide.notes ?? "")].slice(0, 2000).join(""),
+    notes: String(slide.notes ?? ""),
     order: index + 1,
     // A carried or stored list keeps its stamps; a save restamps through `stampItems`.
     ...stamp("added_at_version", slide.added_at_version), ...stamp("changed_at_version", slide.changed_at_version),
@@ -281,8 +300,7 @@ function normalizeSlides(value: readonly PptSlideInput[]): PptSlide[] {
 function normalizeBullets(value: unknown): string[] {
   if (value === undefined || value === null) return [];
   if (!Array.isArray(value)) throw pptErrors.invalid("要点须是列表");
-  if (value.length > 12) throw pptErrors.invalid("每页最多 12 条要点");
-  return value.map((item) => [...String(item ?? "").trim()].slice(0, 200).join("")).filter((item) => item.length > 0);
+  return value.map((item) => String(item ?? "").trim()).filter((item) => item.length > 0);
 }
 
 /** A carried deck's record, as `exportRecord` wrote it; checked by the same rules an edit is, before a row is written. */
@@ -298,7 +316,7 @@ function carriedDeck(record: PlacementRecord): Omit<PptRecord, "id" | "project_i
     normalizeColor(value);
     return value;
   };
-  return { title: normalizeTitle(title), description: normalizeDescription(description), color_primary: color(color_primary),
+  return { title: title.trim(), description: normalizeDescription(description), color_primary: color(color_primary),
     color_background: color(color_background), color_text: color(color_text), slides: normalizeSlides(slides as PptSlideInput[]),
     created_at, updated_at, version: version as number };
 }

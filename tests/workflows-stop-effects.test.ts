@@ -10,6 +10,7 @@ import { workflowsActions as w, WORKFLOWS_ACTION_PERMISSIONS } from "@molis-ai/m
 import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 import { formActions, FORM_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-form";
 import { pagesActions, PAGES_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-pages";
+import { workflowChoices } from "./fixtures/workflows-actions.js";
 
 async function setup(t: test.TestContext, completeText: HostCompleteText | null = null, generated?: () => void) {
   const home = await mkdtemp(join(tmpdir(), "workflow-stop-effects-")), databasePath = join(home, "project.db");
@@ -43,7 +44,7 @@ async function setup(t: test.TestContext, completeText: HostCompleteText | null 
       return result.document;
     } finally { LocalHost.prototype.actionRegistry = originalRegistry; }
   })();
-  const pass = { kind: "function", title_template: "", body_template: "{正文}", instructions: "" };
+  const pass = { kind: "function", title_template: "", body_template: "{body}", instructions: "" };
   return { home, host, reference, actions, release, pageId: document.id, pass };
 }
 
@@ -57,7 +58,7 @@ test("W2-18-WF-STOP-01: stop reaches Form's final effect after its model wait an
   const create = { ...formActions.create, provider_id: providerId }, get = { ...formActions.get, provider_id: providerId };
   const { form } = await f.actions.invoke(create, { title: "Current target" });
   const { form: later } = await f.actions.invoke(create, { title: "Later target" });
-  const { actions } = await f.actions.invoke(w.actionSteps, {});
+  const actions = await workflowChoices(cursor => f.actions.invoke(w.actionSteps, { cursor }));
   const generate = actions.find(action => action.ref.capability_id === formActions.draft.capability_id && action.ref.provider_id === providerId)!;
   const local = actions.find(action => action.ref.capability_id === formActions.generate.capability_id)!;
   assert.ok(generate && local);
@@ -77,7 +78,7 @@ test("W2-18-WF-STOP-01: stop reaches Form's final effect after its model wait an
   const reread = (await f.actions.invoke(w.instance, { id: instance.instance_id })).instance;
   assert.equal(reread.status, "stopped"); assert.equal(reread.current, 0);
   assert.ok(reread.steps[0]!.pending?.attempted_at);
-  await assert.rejects(f.actions.invoke(w.continue, { id: instance.instance_id, retry_action: true }));
+  await assert.rejects(f.actions.invoke(w.continue, { id: instance.instance_id, retry_action: true }), { code: "workflows.invalid" });
   const reopened = openWorkflowsStore(f.home, f.reference.project_id);
   try { assert.equal(reopened.instance(instance.instance_id).status, "stopped"); } finally { reopened.close(); }
 });
@@ -94,7 +95,7 @@ test("W2-18-WF-STOP-02: an externally accepted result remains traceable and stop
   });
   await new Promise<void>(resolve => external.listen(0, "127.0.0.1", resolve)); const address = external.address(); assert.ok(address && typeof address === "object");
   t.after(async () => { finish.resolve(); external.closeAllConnections(); await new Promise<void>(resolve => external.close(() => resolve())); });
-  const definition: ActionDefinition<{ body: string }, { external_id: string }> = { capability_id: "fixture.external.accept", version: 1, operation: "command",
+  const definition: ActionDefinition<{ body: string }, { external_id: string }> = { capability_id: "fixture.external.accept", operation: "command",
     action: { title: "External acceptance", description: "Controlled external delivery", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user", "workflow"], permissions: ["external:write"], subject_kinds: [],
       input_schema: { type: "object", properties: { body: { type: "string" } }, required: ["body"] },
       output_schema: { type: "object", properties: { external_id: { type: "string" } }, required: ["external_id"] } } };
@@ -105,11 +106,11 @@ test("W2-18-WF-STOP-02: an externally accepted result remains traceable and stop
       return response.json();
     } }] });
   t.after(() => unregister());
-  const { actions } = await f.actions.invoke(w.actionSteps, {}); const step = actions.find(action => action.ref.capability_id === definition.capability_id)!; assert.ok(step);
+  const actions = await workflowChoices(cursor => f.actions.invoke(w.actionSteps, { cursor })); const step = actions.find(action => action.ref.capability_id === definition.capability_id)!; assert.ok(step);
   const { workflow } = await f.actions.invoke(w.create, { title: "External delivery", chain: { stations: [{ plugin: "pages" },
     { plugin: "action", action: { ref: step.ref, title: step.title, mapping: { body: { from: "body" } } } }], links: [f.pass] } });
   const { instance } = await f.actions.invoke(w.start, { id: workflow.workflow_id, item_id: f.pageId });
-  const pending = f.actions.invoke(w.continue, { id: instance.instance_id }); const rejected = assert.rejects(pending);
+  const pending = f.actions.invoke(w.continue, { id: instance.instance_id }); const rejected = assert.rejects(pending, { code: "actions.cancelled" });
   await entered.promise; await f.actions.invoke(w.stop, { id: instance.instance_id }); finish.resolve(); await rejected;
   assert.deepEqual(JSON.parse(await readFile(receiptFile, "utf8")), { external_id: "accepted-1", calls: 1, body: "The original request" }, "stop cannot undo actual external acceptance");
   const reopened = openWorkflowsStore(f.home, f.reference.project_id);
@@ -118,5 +119,5 @@ test("W2-18-WF-STOP-02: an externally accepted result remains traceable and stop
     assert.equal(retained.status, "stopped"); assert.ok(retained.steps[0]!.pending?.attempted_at);
     assert.match(retained.stopped!.reason, /结果尚未确认/);
   } finally { reopened.close(); }
-  await assert.rejects(f.actions.invoke(w.continue, { id: instance.instance_id, retry_action: true })); assert.equal(calls, 1);
+  await assert.rejects(f.actions.invoke(w.continue, { id: instance.instance_id, retry_action: true }), { code: "workflows.invalid" }); assert.equal(calls, 1);
 });

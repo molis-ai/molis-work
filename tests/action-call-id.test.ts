@@ -9,21 +9,20 @@ type Settled = NonNullable<Effects["settled"]>;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const provider = { provider_id: "fixture", title: "Fixture", kind: "system" as const };
 const caller: ActionCallContext = { actor_id: "alice", project_id: "project-one", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["items:write"] };
-const add: ActionDefinition<number, number> = { capability_id: "fixture.items.add", version: 1, operation: "command",
+const add: ActionDefinition<number, number> = { capability_id: "fixture.items.add", operation: "command",
   action: { title: "Add item", description: "Adds an item", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: ["items:write"],
     subject_kinds: [], input_schema: { type: "integer" }, output_schema: { type: "integer" } } };
 const variant = (capability_id: string, change: Partial<ActionDefinition<number, number>["action"]> = {}): ActionDefinition<number, number> =>
   ({ ...add, capability_id, action: { ...add.action, ...change } });
 
 interface Row { call_id: string; actor_id: string; capability_id: string; provider_id?: string; operation: string; title: string; provider_title: string;
-  ok: boolean; code?: string; refused?: true; path?: string }
+  ok: boolean; code?: string; refused?: true }
 /** What a host's `settled` hook is told, kept in order. */
 function settlements() {
   const rows: Row[] = [];
   const settled: Settled = (context, action, outcome) => {
     rows.push({ call_id: context.call_id, actor_id: context.actor_id, capability_id: action.capability_id, provider_id: action.provider_id, operation: action.operation,
-      title: action.title, provider_title: action.provider_title, ok: outcome.ok, ...(outcome.ok ? {} : { code: outcome.code, ...(outcome.refused ? { refused: outcome.refused } : {}) }),
-      ...(action.path ? { path: action.path } : {}) });
+      title: action.title, provider_title: action.provider_title, ok: outcome.ok, ...(outcome.ok ? {} : { code: outcome.code, ...(outcome.refused ? { refused: outcome.refused } : {}) }) });
   };
   return { rows, settled };
 }
@@ -59,7 +58,7 @@ test("every refusal before a handler runs is settled once, with the id, and mark
   assert.deepEqual(rows.map(row => [row.capability_id, row.ok]), [[limited.capability_id, true]]);
 
   const refusals: Array<[string, () => Promise<unknown>]> = [
-    ["actions.missing", () => service.invoke(caller, { capability_id: "fixture.items.nowhere", version: 1 }, 1)],
+    ["actions.missing", () => service.invoke(caller, { capability_id: "fixture.items.nowhere" }, 1)],
     ["actions.provider_changed", () => service.invoke(caller, { ...add, provider_id: "someone-else" }, 1)],
     ["actions.forbidden", () => service.invoke({ ...caller, permissions: [] }, add, 1)],
     ["actions.input_invalid", () => service.invoke(caller, add, "not an integer" as never)],
@@ -107,7 +106,7 @@ test("a handler that fails is settled once and is not a refusal, whichever way i
     { ...asynchronous, handle: async () => { throw new ActionError("fixture.async_failed", "rejected"); } },
     { ...throws, handle: () => { throw new ActionError("fixture.throw_failed", "thrown"); } },
     { ...synchronous, execution: "sync", handle: () => { throw new ActionError("fixture.sync_failed", "thrown while synchronous"); } },
-    // These two have already done their work when the result turns out not to match the contract.
+    // These two have already done their work when the result turns out not to match the contract: the result is still theirs (decision 70).
     { ...lateAsync, handle: async () => "not an integer" },
     { ...lateSync, execution: "sync", handle: () => "not an integer" },
   ] });
@@ -115,12 +114,11 @@ test("a handler that fails is settled once and is not a refusal, whichever way i
   await assert.rejects(service.invoke(caller, throws, 1), { code: "fixture.throw_failed" });
   await assert.rejects(service.invoke(caller, synchronous, 1), { code: "fixture.sync_failed" });
   assert.throws(() => service.invokeSync(caller, synchronous, 1), { code: "fixture.sync_failed" });
-  await assert.rejects(service.invoke(caller, lateAsync, 1), { code: "actions.output_invalid_after_effect" });
-  await assert.rejects(service.invoke(caller, lateSync, 1), { code: "actions.output_invalid_after_effect" });
-  assert.throws(() => service.invokeSync(caller, lateSync, 1), { code: "actions.output_invalid_after_effect" });
+  assert.equal(await service.invoke(caller, lateAsync, 1), "not an integer");
+  assert.equal(await service.invoke(caller, lateSync, 1), "not an integer");
+  assert.equal(service.invokeSync(caller, lateSync, 1), "not an integer");
   assert.deepEqual(rows.map(row => [row.code, row.refused]), [["fixture.async_failed", undefined], ["fixture.throw_failed", undefined],
-    ["fixture.sync_failed", undefined], ["fixture.sync_failed", undefined], ["actions.output_invalid_after_effect", undefined],
-    ["actions.output_invalid_after_effect", undefined], ["actions.output_invalid_after_effect", undefined]]);
+    ["fixture.sync_failed", undefined], ["fixture.sync_failed", undefined], [undefined, undefined], [undefined, undefined], [undefined, undefined]]);
 });
 
 test("a finished call is settled once with who, what and how it ended, and the caller's id", async () => {
@@ -140,7 +138,7 @@ test("an id that exists only for another project is described by the caller's re
     handlers: [{ ...secret, handle: (_context, input) => input }] });
   // Batch 113 W1-f (#2563): a capability only another project has is, to this caller, not there at all (no "it exists elsewhere").
   await assert.rejects(service.invoke(caller, secret, 1), { code: "actions.missing" });
-  await assert.rejects(service.invoke(caller, { capability_id: "fixture.items.never-registered", version: 1 }, 1), { code: "actions.missing" });
+  await assert.rejects(service.invoke(caller, { capability_id: "fixture.items.never-registered" }, 1), { code: "actions.missing" });
   assert.deepEqual(rows.map(row => [row.capability_id, row.operation, row.title, row.provider_title, row.refused]), [
     [secret.capability_id, "unknown", secret.capability_id, "", true],
     ["fixture.items.never-registered", "unknown", "fixture.items.never-registered", "", true],
@@ -243,7 +241,7 @@ const SURROGATE_PAIR = "\u{1F600}";
 const repeatA = (count: number) => "a".repeat(count);
 const endsWithLoneHigh = (text: string): boolean => /[\uD800-\uDBFF]$/.test(text);
 const cutContext: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
-const cutReference: ActionReference = { capability_id: "test.settle", version: 1, provider_id: "system.test" };
+const cutReference: ActionReference = { capability_id: "test.settle", provider_id: "system.test" };
 
 async function settleCutError(error: unknown): Promise<{ outcome: CallOutcome; caught: unknown }> {
   let told: CallOutcome | undefined;

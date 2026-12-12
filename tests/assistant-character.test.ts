@@ -1,3 +1,5 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import test from "node:test";
@@ -15,10 +17,11 @@ installHostUiText();
 import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-host";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host";
-import { assistantAuthority } from "@molis-ai/molis-work-app-local-host";
+import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 
 async function until<T>(read: () => T | Promise<T>, what = "state"): Promise<NonNullable<T>> {
   for (let i = 0; i < 400; i++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 20)); }
@@ -78,22 +81,22 @@ function roleAuthority(state: () => MemberState, tools: () => string[] | null = 
 
 async function fixture(t: import("node:test").TestContext) {
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-character-"));
-  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const project = { project_id: "project", storage_key: "memory:project" };
   const requests: any[] = [];
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(text), async (_url: unknown, init: RequestInit) => {
     requests.push(JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)));
     return reply();
   }));
-  const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-character-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-character-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only" });
   host.register(adapter);
   let editor: MemberState = "active", editorTools: string[] | null = null;
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
-  const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
-    authority: async work => ({ ...assistantAuthority(local, work, () => new Set()), ...roleAuthority(() => editor, () => editorTools) }),
+  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
+    authority: async work => ({ ...assistantRoundActions(local, work, () => new Set()), ...roleAuthority(() => editor, () => editorTools) }),
     characters: async scope => roleCatalog(scope, editor), projectTitle: async () => "项目", timeZone: "Asia/Shanghai" }, "web-user");
   return { service, store, db, requests, project, set: (state: MemberState) => { editor = state; }, tools: (tools: string[] | null) => { editorTools = tools; }, async close() { service.continuations.close(); db.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); } };
 }
@@ -144,7 +147,7 @@ test("B36F-02 a persisted artifact selection refuses sending and keeps the draft
 test("a Character the person chose really carries the round: its instructions reach the model and the round says who carried it", { timeout: 60_000 }, async t => {
   const f = await fixture(t);
   try {
-    const choices = await f.service.characters(undefined, { project_ref: f.project });
+    const choices = await f.service.characters(undefined, f.project);
     assert.deepEqual(choices!.members.map(entry => [entry.role.current.member_id, entry.availability.available]), [["m-editor", true], ["m-old", false]]);
     const sent = await f.service.send({ text: "帮我看看这段说明", request_id: "req-character-1", character: editorRef }, { project_ref: f.project });
     assert.deepEqual(sent.work.character, editorChoice, "the work keeps the stable choice, never a version");
@@ -167,7 +170,7 @@ test("ROLE-08 ROLE-11 an unavailable role is refused with why, never swapped for
     await assert.rejects(f.service.send({ text: "用旧编辑", request_id: "req-character-3", character: oldRef }, { project_ref: f.project }),
       (error: unknown) => error instanceof ActionError && error.code === "assistant.character_unavailable" && error.kind === "invalid" && /已停用/.test(error.message));
     // Plan C: personal work takes the person's own roles.
-    const personal = await f.service.send({ text: "个人事", request_id: "req-character-4", scope: { kind: "personal" }, character: { kind: "personal", character_id: "editor" } }, {});
+    const personal = await f.service.send({ text: "个人事", request_id: "req-character-4", scope: PERSONAL_SPACE_PROJECT_ID, character: { kind: "personal", character_id: "editor" } }, {});
     assert.deepEqual(personal.work.character, { ref: { kind: "personal", character_id: "editor" }, title: "严格的编辑", character_id: "editor" });
     await until(async () => (await f.service.read(personal.work.work_id)).work.state === "completed", "personal round");
     const sent = await f.service.send({ text: "第一轮", request_id: "req-character-5", character: editorRef }, { project_ref: f.project });
@@ -175,7 +178,7 @@ test("ROLE-08 ROLE-11 an unavailable role is refused with why, never swapped for
     assert.deepEqual(first.rounds[0]!.character, editorChoice);
     f.set("disabled");
     const calls = f.requests.length;
-    await assert.rejects(f.service.send({ text: "第二轮", request_id: "req-character-6", work_id: sent.work.work_id }, {}));
+    await assert.rejects(f.service.send({ text: "第二轮", request_id: "req-character-6", work_id: sent.work.work_id }, {}), { code: "actions.execution_failed" });
     assert.equal(f.requests.length, calls);
     // Removing the member prevents the next round from starting under it.
     f.set("removed");
@@ -216,7 +219,7 @@ function toolReply(name: string, input: unknown): Response {
 
 test("with no role chosen, the Assistant hands a part to a professional role by id: the sub-task runs as exactly that role; a role not on offer is refused, never swapped", { timeout: 90_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-role-delegation-"));
-  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const project = { project_id: "project", storage_key: "memory:project" };
   const parentRequests: any[] = [], childRequests: any[] = [];
   let step = 0;
@@ -231,13 +234,13 @@ test("with no role chosen, the Assistant hands a part to a professional role by 
     parentRequests.push(body);
     return (script[step++] ?? (() => reply()))(body);
   }));
-  const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-role-delegation-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-role-delegation-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
-    authority: async work => ({ ...assistantAuthority(local, work, () => new Set(), undefined, undefined, service.delegation(work)), ...roleAuthority(() => "active") }),
+  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
+    authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), ...roleAuthority(() => "active") }),
     characters: async scope => roleCatalog(scope, "active"),
     projectTitle: async () => "项目" }, "web-user");
   try {
@@ -255,7 +258,7 @@ test("with no role chosen, the Assistant hands a part to a professional role by 
 
 test("WLN-40 PWA-158: said to a Character, a new conversation is carried by it; a task it hands to the background is done by it and comes back to it; changing who carries a conversation keeps it the same conversation", { timeout: 90_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-character-main-"));
-  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const project = { project_id: "project", storage_key: "memory:project" };
   const childRequests: Array<{ messages: unknown }> = [];
   let step = 0;
@@ -268,13 +271,13 @@ test("WLN-40 PWA-158: said to a Character, a new conversation is carried by it; 
     if (JSON.stringify(body.messages).includes("委托的子任务")) { childRequests.push(body); return reply("改写：本周完成三项交付。"); }
     return (script[step++] ?? (() => reply()))();
   }));
-  const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-character-main-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-character-main-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
-    authority: async work => ({ ...assistantAuthority(local, work, () => new Set(), undefined, undefined, service.delegation(work)), ...roleAuthority(() => "active") }),
+  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
+    authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), ...roleAuthority(() => "active") }),
     characters: async scope => roleCatalog(scope, "active"),
     projectTitle: async () => "项目" }, "web-user");
   const editor = editorRef;

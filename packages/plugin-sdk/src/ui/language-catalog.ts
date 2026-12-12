@@ -1,5 +1,6 @@
-import { LOCALE_TAG, UI_FILE_LIMITS, UI_FORMAT_VERSIONS, type UiFileResult, type UiFrameLanguage, type UiLanguageCatalog, type UiLanguageDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
-import { checkFormatVersion, childPath, finishFile, readObject, readStrictJson } from "./file-reader.js";
+import { LOCALE_TAG, type UiFileResult, type UiFrameLanguage, type UiLanguageCatalog, type UiLanguageDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
+import { childPath, finishFile, readObject, readStrictJson } from "./file-reader.js";
+import { firstLocaleMatch } from "./locale-pack.js";
 import { isRecord } from "../json-value.js";
 
 const safeLabel = (value: unknown): boolean => typeof value === "string" && value.trim() === value && value.length > 0 && value.length <= 80 && !/[<>&"'\p{C}]/u.test(value);
@@ -11,11 +12,10 @@ const supportedIntl = (value: unknown): boolean => {
 
 /** A platform catalog of selectable languages. A plugin's own language files do not add platform languages. */
 export function parseUiLanguageCatalog(source: string, file = "languages.json"): UiFileResult<UiLanguageCatalog> {
-  const read = readStrictJson(source, file, UI_FILE_LIMITS.registry);
+  const read = readStrictJson(source, file, undefined);
   if (!read.ok) return read;
-  const { value, sink } = read, catalog = readObject(sink, value, "$", ["format_version", "default", "languages"]);
+  const { value, sink } = read, catalog = readObject(sink, value, "$", ["default", "languages"], ["format_version"]);
   if (!catalog) return finishFile(sink, value);
-  checkFormatVersion(sink, catalog, UI_FORMAT_VERSIONS.languages);
   const tags = new Set<string>(), html = new Set<string>();
   if (!Array.isArray(catalog.languages) || !catalog.languages.length) sink.add("$.languages", "ui.language_list", "语言清单必须是非空数组", "至少登记默认语言");
   for (const [index, raw] of (Array.isArray(catalog.languages) ? catalog.languages : []).entries()) {
@@ -37,16 +37,8 @@ export function parseUiLanguageCatalog(source: string, file = "languages.json"):
 
 /** Match the system's language list in priority order, keeping exact region/script preferences before the base. */
 export function preferredUiLanguage(catalog: UiLanguageCatalog, requested: readonly string[]): UiLanguageDescriptor | undefined {
-  for (const value of requested) {
-    const parts = value.toLowerCase().split("-");
-    const match = (key: string) => catalog.languages.find(item => item.tag.toLowerCase() === key)
-      ?? catalog.languages.find(item => item.html_lang.toLowerCase() === key || item.intl.toLowerCase() === key);
-    for (; parts.length; parts.pop()) {
-      const selected = match(parts.join("-"));
-      if (selected) return selected;
-    }
-  }
-  return undefined;
+  return firstLocaleMatch(requested, key => catalog.languages.find(item => item.tag.toLowerCase() === key)
+    ?? catalog.languages.find(item => item.html_lang.toLowerCase() === key || item.intl.toLowerCase() === key));
 }
 
 /** A projection from a checked catalog, or the exact closed shape expected on the frame channel. */

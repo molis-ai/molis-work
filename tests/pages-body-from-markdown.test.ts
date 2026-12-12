@@ -7,9 +7,13 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bindActionClient, type ActionAudience, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { pagesActions, PAGES_ACTION_PERMISSIONS, blocksFromMarkdown, pagesNodeJSON } from "@molis-ai/molis-work-plugin-pages";
+import { pagesActions, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID, blocksFromMarkdown, pagesNodeJSON } from "@molis-ai/molis-work-plugin-pages";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, initializeProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
+import { seedConfiguredModels } from "./fixtures/configured-models.js";
+import { openTestHome } from "./fixtures/test-home.js";
 
 async function fixture(run: (f: { as(audience: ActionAudience): ReturnType<typeof bindActionClient>; home: string }) => Promise<void>) {
   const home = await mkdtemp(join(tmpdir(), "pages-body-from-markdown-"));
@@ -85,7 +89,23 @@ test("RAC-617 a text that converts to more than one document holds gets pages.bo
     const { body } = await as("user").invoke(pagesActions.bodyFromMarkdown, { markdown: "# a\n\n".repeat(5_000) });
     assert.ok(JSON.stringify(body).length <= 1_500_000);
     // Over what the action reads at all, the input is refused before anything is converted.
-    await assert.rejects(as("user").invoke(pagesActions.bodyFromMarkdown, { markdown: "a".repeat(1_000_001) }), { code: "actions.input_invalid" });
+    await assert.rejects(as("user").invoke(pagesActions.bodyFromMarkdown, { markdown: "a".repeat(1_000_001) }), { code: "pages.body_too_large", message: /Markdown.*1,000,000/ });
     await assert.rejects(as("user").invoke(pagesActions.bodyFromMarkdown, { markdown: "" }), { code: "actions.input_invalid" });
   });
+});
+
+test("an unsaved Pages draft larger than the old Assistant request buffer reaches the work whole", async t => {
+  const home = await openTestHome(t);
+  const project = await home.createProject("Unsaved Pages material", [PAGES_PLUGIN_ID]);
+  const endpoint = await loopbackModel(t, () => cogniaModelResponse("已收到文稿。"));
+  await seedConfiguredModels(home.home, [{ provider_id: "fixture", model_id: "fixture" }], endpoint, home.withCatalog);
+  const api = `/projects/${project.project_id}/api/assistant`;
+  const text = '文稿 " 🟢\\\n'.repeat(45_000) + "最后一行";
+  const { work } = await home.web.post<{ work: { work_id: string } }>(api + "/send", {
+    text: "查看未保存文稿", scope: project.project_id, request_id: "read-pages-draft-001",
+    materials: [{ material_id: "draft", kind: "text", title: "未保存文稿", explicit: false, draft: true, text }],
+  });
+  const { material } = await home.web.get<{ material: { text: string; draft: boolean } }>(`${api}/works/${work.work_id}/materials/draft`);
+  assert.equal(material.draft, true);
+  assert.ok(material.text === text);
 });

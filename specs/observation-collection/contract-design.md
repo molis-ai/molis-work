@@ -54,15 +54,14 @@
 
 **上报：`observation.report@1`。** 一个动作，两种调用方：
 
-- **插件**（受众 `plugin`）：`owner` 取宿主签发的 `host_plugin.plugin_id`（`calling_plugin_uuid` 只在 Plugin Runtime 交给插件处理器时才有，system 提供方拿不到）；只收以自己 `plugin_id` 开头的事实。插件要在 Manifest `capabilities.consumes` 声明它，内置与第三方同一条路。
+- **插件**（受众 `plugin`）：`owner` 取宿主签发的 `host_plugin.plugin_id`（`calling_plugin_uuid` 只在 Plugin Runtime 交给插件处理器时才有，system 提供方拿不到）；只收以自己 `plugin_id` 开头的事实。插件经 `services.actions` 直接调用它（113 P 0b 起不在 Manifest 列名单，由统一权限服务判断），内置与第三方同一条路。
 - **外壳**（受众 `user`）：只经宿主的「界面阶段」路由进来。Home 的地址是 `/api/observation/ui`，记录不属于任何项目；项目里的地址是 `/projects/<项目 id>/api/observation/ui`，记录属于那个项目——项目身份来自地址与门签发的凭据，不读请求体（§13 2026-11-14 一行）。路由每次请求签发一个冻结的入口凭据（照 `S-page-entry-actions` 的 `webEntryDoor` 写法），处理器只服务本人、没有 `host_plugin` 与 `delegated_by`、带着这次签发的凭据的调用；`owner = shell`，只收 `ui.*`。别的路由、插件页面（含插件页面拿自己的凭据调这条路由）、手写的 `user` 调用一律拒（新不变量 `S-observation-records` 配拒绝测试）。
 - **处理器按受众分两条**：`webEntryDoor.define` 写死了 `audiences: ["user"]` 与 `scheduling: "concurrent"`，一个动作服务两种调用方用不了它。所以动作自己定义（`audiences: ["user","plugin"]`，不声明 `concurrent`：只入内存队列、不等外部），门只用来签发和核对：给门加一个只读的 `entryOf(caller)`，`user` 这一条照门的规则检查（与 `define` 用同一个函数），`plugin` 这一条查 `host_plugin`。
 
-限额（数字都在合同的 `OBSERVATION_LIMITS`）：
+限额（数字都在合同的 `OBSERVATION_LIMITS`，决定 87 `A4-1` 统一收口为 `L5-15` 64 MiB 磁盘滚动上限 + 90 天默认滚动清理，不再保留单次/每分钟/每日事实条数硬顶）：
 
-- **单次**：至多 100 条、内容合计至多 1 MiB，超出整次拒收（`observation.report_too_large`）。
-- **每分钟**：声明 `execution.max_calls_per_minute: 60`（按 actor＋项目＋安装计，平台已有）。这一层在处理器之前就拒（`actions.rate_limited`），看不到输入，所以只按次数记，不按条数。
-- **每天**：每个上报方各算各的（每个插件安装一份，外壳单独一份，不共用）；一个 UTC 日至多收 20,000 条、64 MiB 内容，所有项目合计；计数存在库里（`report_quota`），重启不清零。到了任一项，当日余下的上报整次拒收（`observation.report_quota_exceeded`）。所以一个第三方插件一天最多写进约 64 MiB 正文（压缩加密前），写不满磁盘。
+- **每上报方每天内容字节护栏**：每个上报方各算各的（每个插件安装一份，外壳单独一份，不共用）；一个 UTC 日至多收 `64 MiB` UTF-8 JSON 内容（所有项目合计，计数存在库里 `report_quota`，重启不清零）。超限时当日余下的上报整次拒收（`observation.report_quota_exceeded`），业务动作照常运行。
+- **全库 64 MiB 磁盘滚动上限与 90 天默认滚动清理（`L5-15`）**：观测库总量（`records` + `evidence_blobs`）受 `OBSERVATION_LIMITS.max_disk_bytes`（64 MiB）滚动约束，默认保留期为 `90` 天（`OBSERVATION_LIMITS.default_retention_days`）；超限或到期时按时间顺序滚出最旧非留存记录与无引用快照并记 `expired` 缺口（`disk_cap` / `retention_expired`），豁免有效 `evaluation_holds`。
 - **超限怎样记**：拒收的次数与条数只按上报方记一段覆盖缺口（`lost`，原因键 `report_quota`），覆盖登记里这一行的 `fact` 固定写 `observation.report`，不按插件给的事实名展开，所以覆盖登记的行数也刷不大。
 
 受众不给 `agent`、`mcp`、`workflow`：它们做的事由出口与服务在发生处记，不能自报。
@@ -152,7 +151,7 @@
 | # | 项 | 回答 |
 | --- | --- | --- |
 | 1 | 事实主人 | 采集层只拥有观察记录、关联、来源类别、覆盖与证据快照；业务事实与版本留在原主人，记录里放引用。SSOT 加一行 |
-| 2 | 插件同等待遇 | 插件只经 `observation.report@1` 报事实，内置与第三方同一条路、同一个前缀规则与限额，都在 Manifest 声明消费；沙箱插件拿不到来源范围的差别写进覆盖登记 |
+| 2 | 插件同等待遇 | 插件只经 `observation.report@1` 报事实，内置与第三方同一条路、同一个前缀规则与限额，都由统一权限服务判断（113 P 0b 起不在 Manifest 列名单）；沙箱插件拿不到来源范围的差别写进覆盖登记 |
 | 3 | 能力注册 | 上报注册一次成系统动作；出口与端口是平台内部装配，不是第二条能力路；身份全从调用上下文与装配来；不等模型，不 `concurrent` |
 | 4 | 合同 | 改：新子路径、kernel 的结算报告与调用范围、宿主选项、动作快照一行。M1 之前不留兼容期；没有别的批在等，随本批 PR（轨道规则 1） |
 | 5 | 放在哪个包 | 新包 `horizontal/observation`，宿主只装配 |
@@ -238,6 +237,7 @@
 | --- | --- | --- | --- | --- |
 | `observation.records.query@1` | `query` / `read` | `user,agent,workflow,plugin,mcp` | `use?`、`project_id?`、`all_projects?`、`work_ref?`、`call_id?`、`invocation_id?`、`runtime_session_id?`、`run_id?`、`subject?`、`fact?`、`owner_kind?`、`owner_id?`、`entry?`、`actor_id?`、`outcomes?`、`source_classes?`、`include_simulated?`、`kinds?`、`since?`、`until?`、`platform_version?`、`after_seq?`、`limit?`、`resolve_subjects?` | `records`（含 `kind`、`late`、`subject_status?`）、`next_seq`、`has_more`、`recording`（含 `state`、`paused_at?`、`complete_since`） |
 | `observation.evidence.get@1` | `query` / `read` | `user,agent,workflow,plugin,mcp` | `record_id`、`role?`、`use?` | `record_id`、`items`（每项 `status: "available" \| "owner_ref" \| "missing"`，快照解封后给 `text`、`media_type`、`bytes`、`redacted`；主人引用给 `owner_resolvable`；缺失给七种 `reason` 之一） |
+| `observation.evidence.list@1` | `query` / `read` | `user,agent,workflow,plugin,mcp` | `record_ids`（1～100 条）、`role?`、`use?` | `records`（按请求顺序、去重，每项同 `evidence.get` 的输出；每条记录照 `evidence.get` 核对用途、项目与模拟来源，任一条被拒整次拒绝；BL-evaluation-read-cost） |
 | `observation.coverage.get@1` | `query` / `read` | `user,agent,workflow,plugin,mcp` | `use?`、`project_id?`、`all_projects?`、`scope_filter?`、`platform_version?`、`since?`、`until?` | `recording`、`entries`（合并 `OBSERVATION_COVERAGE_PLAN` 与库内 `coverage`）、`gaps`、`versions`、`activity_summary`（区分「无活动」与「缺数据」） |
 | `observation.settings.get@1` | `query` / `read` | `user` | 无 | `recording`、`uses`、`retention`（含 `mode`、三项 `requirements`、`shortfall`、上次清理摘要）、`space_reminder_bytes`、`evaluation_holds` |
 | `observation.settings.set@1` | `command` / `write` | `user` | `paused?`、`uses?`（`assistant?`、`evaluation?`、`export?`）、`retention_mode?`、`space_reminder_bytes?` | 更新后的 `ObservationSettingsView` |

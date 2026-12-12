@@ -19,9 +19,9 @@ const PLUGIN = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", PUBLISHED_AT = "2026-12-0
 type Release = Parameters<typeof codePackageDefinition>[0];
 
 function manifest(over: Partial<PluginManifest> = {}): PluginManifest {
-  return { plugin_uuid: PLUGIN, version: "1.0.0", name: "Counter", kind: "app",
-    publisher: { publisher_id: "example", signature: "code-package-test" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
-    permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...over };
+  return { plugin_uuid: PLUGIN, name: "Counter", kind: "app",
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+    permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...over };
 }
 
 function payload(files: Record<string, string>, declared = manifest()): PluginPackagePayload {
@@ -72,7 +72,7 @@ async function installed(source: string) {
   const directory = join(home, "plugin-packages", `edition-${++entries}`);
   await mkdir(directory, { recursive: true });
   await writeFile(join(directory, PLUGIN_PACKAGE_FILES.entry), source);
-  const release: Release = { pluginId: PLUGIN, directory, publishedAt: PUBLISHED_AT, packaged: { manifest: manifest(), code: { entrySha256: "test" } } };
+  const release: Release = { pluginId: PLUGIN, directory, digest: createHash("sha256").update(source).digest("hex"), publishedAt: PUBLISHED_AT, packaged: { manifest: manifest(), code: { entrySha256: "test" } } };
   return codePackageDefinition(release, { host: async () => host });
 }
 
@@ -88,7 +88,7 @@ export default {
 };\n`;
 
 const context = (project_id: string): PluginStartContext => ({ install_id: "install-1", installation_generation: "g1", provider_id: PLUGIN, plugin_id: PLUGIN,
-  version: "1.0.0", deployment: "local", grants: [], project_id, requireGrant() {} });
+  deployment: "local", grants: [], project_id, requireGrant() {} });
 /** The handler of `id`, called as the test calls it: with no caller, which the counter does not read. */
 const action = (contribution: PluginContribution, id: string): (() => unknown) => {
   const found = contribution.actions?.find(item => item.capability_id === id);
@@ -118,12 +118,12 @@ test("an instance stopped while its start was still reaching the ExtensionHost l
   // The same ExtensionHost, with its loads counted.
   const watched: ExtensionHost = Object.create(host);
   watched.load = (key, entry, about) => { loaded.add(key); return host.load(key, entry, about); };
-  const release: Release = { pluginId: PLUGIN, directory, publishedAt: PUBLISHED_AT, packaged: { manifest: manifest(), code: { entrySha256: "test" } } };
+  const release: Release = { pluginId: PLUGIN, digest: "test", directory, publishedAt: PUBLISHED_AT, packaged: { manifest: manifest(), code: { entrySha256: "test" } } };
   const definition = codePackageDefinition(release, { host: async () => { await reached; return watched; } });
   const starting = definition.start(context("stopped-early"));
   await definition.stop!(context("stopped-early"));
   reach();
-  await assert.rejects(starting);
+  await assert.rejects(starting, { code: "extension_host.plugin_stopped" });
   assert.deepEqual([...loaded], [], "no worker was loaded for the stopped instance");
 });
 
@@ -197,7 +197,7 @@ test("a code package's page code is served only at the address its Host handed o
   await mkdir(directory, { recursive: true });
   const source = "export default (host) => { host.ready?.(); };\n", sha = createHash("sha256").update(source).digest("hex");
   await writeFile(join(directory, PLUGIN_PACKAGE_FILES.client), source);
-  const release = (code: { entrySha256: string; clientSha256?: string }): Release => ({ pluginId: PLUGIN, directory, publishedAt: PUBLISHED_AT, packaged: { manifest: manifest(), code } });
+  const release = (code: { entrySha256: string; clientSha256?: string }): Release => ({ pluginId: PLUGIN, directory, digest: createHash("sha256").update(source).digest("hex"), publishedAt: PUBLISHED_AT, packaged: { manifest: manifest(), code } });
   const withClient = release({ entrySha256: "e", clientSha256: sha }), key = codeClientKey(PLUGIN, sha);
   const read = (version: string | null, given: string | null, of = withClient) => installedCodeClient(of, { version, key: given });
   assert.equal(read(sha, key)?.toString(), source);

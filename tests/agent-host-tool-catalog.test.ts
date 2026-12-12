@@ -7,6 +7,7 @@ import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { KIT_TOOL_ORIGINS } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { BUSINESS_HOST_TOOLS, SKILL_TOOLS, type AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 // CPK-07 (specs/capability-pack/contract-design.md §5): every Agent tool is in one set in the Agent Host, aligned with the vendored SDK's own
 // tools, and a role naming a tool outside it is not available — shown when the plugin is assembled, and refused before a round starts.
@@ -19,7 +20,7 @@ const { OFFICIAL_CODING_PACK, SYSTEM_TOOL_NAMES } = await import(requireSdk.reso
 // The official coding pack contributes tools too (`coding.find-symbol`), provided by the round's pack rather than the SDK's
 // system closed set; the set may name either, and nothing else.
 // Only the tool the Host actually provides an executor for: the rest of the official pack is not offered here.
-const PACK_TOOLS = OFFICIAL_CODING_PACK.tools.map(tool => tool.registration.name).filter(name => name === "coding.find-symbol");
+const PACK_TOOLS: readonly string[] = OFFICIAL_CODING_PACK.tools.map(tool => tool.registration.name).filter(name => name === "coding.find-symbol");
 
 test("CPK-07: the tool set matches the SDK's tools — each runtime tool exists there, and each SDK tool is offered or says why not", () => {
   const sdkPackage = JSON.parse(readFileSync(new URL("../horizontal/agent-host/node_modules/@prologue/sdk/package.json", import.meta.url), "utf8")) as { version: string };
@@ -40,18 +41,18 @@ test("CPK-07: the tool set matches the SDK's tools — each runtime tool exists 
 
 test("CPK-07: the contract's two tool lists, and every role of the built-in plugins, name only tools in the set", () => {
   assert.deepEqual([...BUSINESS_HOST_TOOLS, ...SKILL_TOOLS].filter(name => !isAgentTool(name)), []);
-  const host = new AgentHost(); host.register(probe());
+  const host = new AgentHost({ permissions: testPermissionService() }); host.register(probe());
   for (const { manifest } of BUILTIN_PLUGIN_CATALOG) {
     if (!manifest.agent) continue;
     const named = [...manifest.agent.roles, ...manifest.agent.subagents?.roles ?? []].flatMap(role => role.host_tools ?? []);
-    assert.deepEqual(named.filter(name => !isAgentTool(name)), [], manifest.id);
-    assert.deepEqual(host.availableRoles("probe", manifest.agent).filter(role => role.reason?.includes("工具全集")), [], manifest.id);
+    assert.deepEqual(named.filter(name => !isAgentTool(name)), [], manifest.plugin_uuid);
+    assert.deepEqual(host.availableRoles("probe", manifest.agent).filter(role => role.reason?.includes("工具全集")), [], manifest.plugin_uuid);
   }
 });
 
 test("CPK-07: a role or a child role naming a tool outside the set is not available, and its round is refused before the runtime starts", async () => {
   const starts: unknown[] = [];
-  const host = new AgentHost(); host.register(probe(() => { starts.push(1); }));
+  const host = new AgentHost({ permissions: testPermissionService() }); host.register(probe(() => { starts.push(1); }));
   const manifest: AgentManifest = { directory_input_port: "project", prompts: [], roles: [
     { role_id: "reader", name: "Reader", host_tools: ["read-file", "web-search"] },
     { role_id: "lead", name: "Lead", host_tools: ["read-file"] },
@@ -80,7 +81,7 @@ test("the tools that work on the task board are marked once in the set: a round 
   const board = AGENT_TOOLS.filter(tool => tool.board).map(tool => tool.name).sort();
   // Opening, planning and revising the conversation board's cells, reading or reporting a step, waiting on one, and handing work out, to a child role (dispatch-subagent) or to a separate work (delegate-work).
   assert.deepEqual(board, ["await-subagents", "board-open", "board-plan", "board-read", "board-report", "board-revise", "board-wait", "check-delegated-work", "delegate-work", "dispatch-subagent",
-    "follow-up-delegated-work", "steer-subagent", "stop-delegated-work"]);
+    "follow-up-delegated-work", "steer-subagent", "step-progress", "stop-delegated-work"]);
   for (const name of board) assert.equal(worksOnBoard([name]), true, name);
   assert.equal(worksOnBoard(["read-file", "find-capabilities", "ask-user", "session-send"]), false, "no board tool, no board text");
   assert.equal(worksOnBoard([]), false);

@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { PersonalSync } from '@molis-ai/molis-work-module-sync-replication';
-import { createSqliteReplica, ensureStorageSpace, initializeReplica, personalStorageSpace, queueReplicaChange, replicaSchemaSql } from '@molis-ai/molis-work-storage';
+import { ensureStorageSpace, personalStorageSpace } from '@molis-ai/molis-work-storage';
+import { createSqliteReplica, initializeReplica, queueReplicaChange, replicaSchemaSql } from '@molis-ai/molis-work-sync-journal';
 import { openAccount } from './account.mjs';
 import { openWorker } from './worker.mjs';
 
@@ -15,7 +16,7 @@ const samples = Number(process.env.SAMPLES || 20);
 const rtt = Number(process.env.AUTH_RTT_MS || 25);
 assert.ok(Number.isSafeInteger(samples) && samples > 0 && Number.isSafeInteger(rtt) && rtt >= 0);
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
-const selection = { plugin_id: '58428a6b-851a-40e2-93d3-8aae2772b3fd', publisher_id: 'example', publisher_signature: 'synthetic-only', collection_id: 'records', schema_version: 1 };
+const selection = { plugin_uuid: '58428a6b-851a-40e2-93d3-8aae2772b3fd', collection_id: 'records'};
 
 async function measure() {
   const account = await openAccount(rtt);

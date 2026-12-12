@@ -5,7 +5,7 @@ import type { PlacementPorts, PlacementScope } from "./index.js";
 export interface PlacementRead { state: PlacementObjectState; reason: string | null; context: ActionSubjectContext | null; plugin: { plugin_id: string; title: string } | null }
 
 /** Adapt the subject owner's answer; only the owner may say the object is missing. */
-export async function readPlacementIn(ports: PlacementPorts, object: PlacedObject, projectId: string | null, t: (key: string) => string): Promise<PlacementRead> {
+export async function readPlacementIn(ports: PlacementPorts, object: PlacedObject, projectId: string, t: (key: string) => string): Promise<PlacementRead> {
     let scope: PlacementScope;
     try { scope = await ports.scope(projectId); }
     catch (error) {
@@ -23,7 +23,7 @@ export async function readPlacementIn(ports: PlacementPorts, object: PlacedObjec
       return { state: "unavailable", reason: state && !state.available ? state.reason : t("workbench.subject-reader.this-plugin-isn-t-enabled-or-doesn"), context: null, plugin };
     }
     try {
-      const context = await scope.client.invoke(scope.caller, { capability_id: reader.capability_id, version: reader.version, provider_id: reader.provider.provider_id }, { subject_id: object.id }) as ActionSubjectContext;
+      const context = await scope.client.invoke(scope.caller, { capability_id: reader.capability_id, provider_id: reader.provider.provider_id }, { subject_id: object.id }) as ActionSubjectContext;
       if (context.title && !ports.surfaceSource) { await ports.beforeEffect?.(); ports.titles.set(object.kind, object.id, context.title); }
       return { state: "ok", reason: null, context, plugin };
     } catch (error) {

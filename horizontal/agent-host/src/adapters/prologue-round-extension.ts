@@ -1,7 +1,7 @@
 import type { Runtime, ScenarioPack, ToolRunner } from "@prologue/sdk";
 import type { AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { createCodeIntelligence, unavailableSymbolIndex, unconfiguredSymbolIndex } from "../code-intelligence/index.js";
-import { FIND_SYMBOL_HOST_TOOL, FIND_SYMBOL_TOOL, withSymbolTool } from "../code-intelligence/coding-tools.js";
+import { FIND_SYMBOL_HOST_TOOL, FIND_SYMBOL_TOOL, withSymbolTool } from "../code-intelligence/symbol-tools.js";
 import type { PrologueNodeAdapterOptions, RoundState } from "./prologue-node-kit.js";
 import type { PrologueStartInput } from "./prologue.js";
 import { registerWriteChecks } from "./prologue-write-checks.js";
@@ -15,6 +15,7 @@ export interface RoundExtensionPrepareContext {
   readonly none: boolean;
   readonly hasGateway: boolean;
   readonly packScope: string | undefined;
+  readonly signal?: AbortSignal;
 }
 
 /** A single scoped dynamic tool augmentation contributed by a round extension. */
@@ -97,7 +98,7 @@ export const codeIntelligenceRoundExtension: RoundExtension = {
         hooks.push(registerWriteChecks(runtime, state.writeChecks, {
           sessionId: input.session_id,
           rootPath: input.root_path!,
-          intelligence: codeIntelligence,
+          intelligence: codeIntelligence, signal: context.signal,
         }));
       } catch (error) {
         void codeIntelligence.close().catch(() => undefined);

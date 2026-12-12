@@ -1,3 +1,4 @@
+import { prologueMemoryRecaller, type MemorySelection } from "./prologue-memory-recaller.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isDeepStrictEqual } from "node:util";
 import type { AgentMemoryCaller, AgentMemoryExtractor, AgentMemoryPromotion, AgentMemorySourceRequest, AgentMemorySourceRef, AgentMemorySourceIdentity, AgentMemorySourceSnapshot, AgentSessionView, AgentSessionWriteObservation } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -18,6 +19,7 @@ export interface PrologueMemoryOptions {
   policy: MemoryPolicyConfig;
   promotion?: AgentMemoryPromotion;
   extractor?: AgentMemoryExtractor;
+  selection?: MemorySelection;
   sources?: {
     capture?(caller: AgentMemoryCaller, request: AgentMemorySourceRequest & { refs: readonly AgentMemorySourceRef[] }): AgentSessionWriteObservation;
     resolve(caller: AgentMemoryCaller, request: AgentMemorySourceRequest & { refs: readonly AgentMemorySourceRef[] }): Promise<readonly AgentMemorySourceSnapshot[]>;
@@ -98,13 +100,13 @@ async function retainRunSources<T extends { run: Pick<Run, "subscribe"> }>(sourc
   } catch (error) { release(); throw error; }
 }
 
-export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | undefined, index: SessionIndexStore, effects: Pick<PrologueEffects, "beforeEffect" | "assertCurrent">): {
-  forAttempt<T extends { run: Pick<Run, "subscribe"> }>(sessionId: string, attemptIndex: number, work: () => Promise<T>, disposeDispatch?: () => void): Promise<T>;
+export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | undefined, index: SessionIndexStore, effects: Pick<PrologueEffects, "beforeEffect" | "assertCurrent" | "observeMemoryWrites">): {
+  forAttempt<T extends { run: Pick<Run, "subscribe"> }>(sessionId: string, attemptIndex: number, work: () => Promise<T>, prepareDispatch: () => Promise<() => void>, disposeDispatch?: () => void): Promise<T>;
   close(): void;
-  authority: MemoryAuthority; binding: PrologueMemoryBinding; sources?: MemorySourcePort; promotion?: MemoryPromotionPolicy; extractor?: MemoryExtractor;
+  authority: MemoryAuthority; binding: PrologueMemoryBinding; sources?: MemorySourcePort; promotion?: MemoryPromotionPolicy; extractor?: MemoryExtractor; recaller?: ReturnType<typeof prologueMemoryRecaller>;
 } {
   const calls = new AsyncLocalStorage<{ caller: AgentMemoryCaller; sources: SourceObservations; answered?: boolean } & PrologueMemoryCallFrame>();
-  type RunFrame = { ref: SessionIndex["ref"]; owner: SessionIndex["owner"]; attempt: SessionIndex["attempts"][number]; caller?: AgentMemoryCaller; sources: SourceObservations };
+  type RunFrame = { ref: SessionIndex["ref"]; owner: SessionIndex["owner"]; attempt: SessionIndex["attempts"][number]; caller?: AgentMemoryCaller; sources: SourceObservations; prepareDispatch: () => Promise<() => void>; taskRead?: AbortSignal };
   const runs = new AsyncLocalStorage<RunFrame>();
   const activeRuns = new Set<() => void>();
   let closed = false;
@@ -161,20 +163,32 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
   });
   return {
     close() { closed = true; for (const release of activeRuns) release(); },
-    async forAttempt(sessionId, attemptIndex, work, disposeDispatch) {
+    async forAttempt(sessionId, attemptIndex, work, prepareDispatch, disposeDispatch) {
       assertOpen();
       const sources = new SourceObservations(sourcePort?.capture);
       return retainRunSources(sources, activeRuns, async () => {
         const saved = await index.read(sessionId), attempt = saved?.attempts[attemptIndex];
         assertOpen();
         if (!saved || !attempt) throw agentErrors.capability_unavailable("原执行的记忆配方不可读取");
-        const frame: RunFrame = { ref: saved.ref, owner: saved.owner, attempt, sources };
+        const frame: RunFrame = { ref: saved.ref, owner: saved.owner, attempt, sources, prepareDispatch };
         const caller = options && runCaller(await options.callerForSession(frame.owner, saved.ref.id), frame);
         if (caller) frame.caller = Object.freeze(structuredClone(caller));
         assertOpen();
         return runs.run(frame, work);
       }, disposeDispatch);
     },
+    ...(options?.selection ? { recaller: prologueMemoryRecaller(options.selection, () => {
+      const frame = runs.getStore(), grant = frame?.taskRead;
+      if (!frame?.caller || !grant || calls.getStore()) return undefined;
+      const unchanged = effects.observeMemoryWrites();
+      let dispatch: (() => void) | undefined;
+      return { caller: frame.caller, task: frame.attempt.task, model: frame.attempt.model_selection,
+        beforeDispatch: async () => { dispatch = await frame.prepareDispatch(); },
+        assertCurrent: () => {
+          assertOpen(); unchanged(); sourceEffects.assertCurrent(); dispatch?.();
+          if (grant.aborted) throw agentErrors.memory_read_changed("记忆读取授权已改变");
+        } };
+    }) } : {}),
     ...(options?.extractor ? { extractor: prologueMemoryExtractor(options.extractor, () => calls.getStore(), sourceEffects) } : {}),
     ...(options?.promotion ? { promotion: prologueMemoryPromotion(options.promotion, requested => {
       const bound = calls.getStore()?.caller;
@@ -234,7 +248,7 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
         // switches from here to the commit, so a class closed at any point after planning leaves no suggestion. The SDK's own
         // checks before the model call are left to the extractor's dispatch boundary, which rechecks the same thing.
         const frame = calls.getStore(), validate = frame?.validateContext;
-        if (request.operation === "propose" && validate && frame.answered) { try { await validate(); } catch { return denied; } }
+        if (request.operation === "propose" && validate && frame.answered) { try { await validate(true); } catch { return denied; } }
         const requested = request.context;
         const stillCurrent = () => {
           sourceEffects.assertCurrent();
@@ -244,7 +258,10 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
           requireSynchronous(holds, "记忆最终授权检查必须同步完成");
           return holds;
         };
-        return { allowed: true, revoked: revokedWhen(stillCurrent), ...(decision.restrictions ? { restrictions: decision.restrictions } : {}) };
+        const revoked = revokedWhen(stillCurrent);
+        const run = runFor(requested);
+        if (run && automatic) run.taskRead = revoked;
+        return { allowed: true, revoked, ...(decision.restrictions ? { restrictions: decision.restrictions } : {}) };
       },
     },
   };

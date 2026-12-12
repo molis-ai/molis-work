@@ -4,23 +4,22 @@ import { renderCallRow, type CallRowView } from "./call-row.js";
 import type { SettingsRenderPrimitives } from "./settings-renderer.js";
 import type { MolisWorkSettingsView, WebPeriodicTask } from "./settings-view.js";
 
-type DiagnosticsPrimitives = Pick<SettingsRenderPrimitives, "readText" | "escapeHtml" | "icon" | "withDesktopQuery">;
+type DiagnosticsPrimitives = Pick<SettingsRenderPrimitives, "readText" | "escapeHtml" | "icon">;
 
 /** Where a row's project is, and the way to the call history of that project; a project deleted since has none to open. */
-function callPlace(row: CallRowView, view: MolisWorkSettingsView, p: DiagnosticsPrimitives, desktopShell: boolean): { label: string; href?: string } {
-  const href = (path: string) => desktopShell ? p.withDesktopQuery(path) : path;
-  if (row.project_id === null) return { label: uiText.text("workbench.settings-call-diagnostics.not-any-project"), href: href("/settings/history") };
+function callPlace(row: CallRowView, view: MolisWorkSettingsView): { label: string; href?: string } {
+  if (row.project_id === null) return { label: uiText.text("workbench.settings-call-diagnostics.not-any-project"), href: "/settings/history" };
   const project = view.projects.find(item => item.project_id === row.project_id);
-  return project ? { label: project.display_name, href: href(`/settings/history?project=${encodeURIComponent(project.project_id)}`) } : { label: uiText.text("workbench.settings-call-diagnostics.project-that-no-longer-exists") };
+  return project ? { label: project.display_name, href: `/settings/history?project=${encodeURIComponent(project.project_id)}` } : { label: uiText.text("workbench.settings-call-diagnostics.project-that-no-longer-exists") };
 }
 
 /** Look a call up by its 诊断编号, as the error that showed it gave it; or, with none asked for, the newest calls that failed or were turned away. A view the Host gave no call rows has no such section. */
-function renderCallLookup(view: MolisWorkSettingsView, p: DiagnosticsPrimitives, desktopShell: boolean): string {
+function renderCallLookup(view: MolisWorkSettingsView, p: DiagnosticsPrimitives): string {
   const { escapeHtml: e } = p;
   const query = view.call_query;
   if (!query) return "";
   const context = view.context_project ?? null;
-  const rows = (list: readonly CallRowView[], lead = "") => `<div class="capability-history">${lead}${list.map(row => renderCallRow(row, p, callPlace(row, view, p, desktopShell))).join("")}</div>`;
+  const rows = (list: readonly CallRowView[], lead = "") => `<div class="capability-history">${lead}${list.map(row => renderCallRow(row, p, callPlace(row, view))).join("")}</div>`;
   const note = (title: string, detail: string) => `<div class="settings-empty" role="status"><strong>${title}</strong><span>${detail}</span></div>`;
   let result: string;
   if (query.text === "") {
@@ -35,8 +34,8 @@ function renderCallLookup(view: MolisWorkSettingsView, p: DiagnosticsPrimitives,
     result = rows(query.matches, `<p role="status">${uiText("workbench.settings-call-diagnostics.count-count-found", { count: query.matches.length })}</p>`);
   }
   return renderSettingsSection({ title: uiText.text("workbench.settings-call-diagnostics.find-diagnostic-id"), id: "call-lookup-title", className: "settings-section", attrs: { "data-call-lookup-section": true }, body: result,
-    lead: `<form class="mw-list-toolbar" data-call-lookup action="/settings/diagnostics" method="get"><div class="mw-list-toolbar__main">${context ? `<input type="hidden" name="project" value="${e(context.project_id)}">` : ""}${desktopShell ? '<input type="hidden" name="desktop" value="1">' : ""}
-        <span class="mw-list-toolbar__search"><input class="mw-input" type="search" name="call" value="${e(query.text)}" maxlength="64" autocomplete="off" spellcheck="false" aria-label="${uiText("workbench.settings-call-diagnostics.diagnostic-id")}" placeholder="${uiText("workbench.settings-call-diagnostics.e-g-a1b2c3d4")}"></span>
+    lead: `<form class="mw-list-toolbar" data-call-lookup action="/settings/diagnostics" method="get"><div class="mw-list-toolbar__main">${context ? `<input type="hidden" name="project" value="${e(context.project_id)}">` : ""}
+        <span class="mw-list-toolbar__search"><input class="mw-input" type="search" name="call" value="${e(query.text)}" autocomplete="off" spellcheck="false" aria-label="${uiText("workbench.settings-call-diagnostics.diagnostic-id")}" placeholder="${uiText("workbench.settings-call-diagnostics.e-g-a1b2c3d4")}"></span>
         <span class="mw-list-toolbar__end"><button class="mw-btn mw-btn--secondary" type="submit">${uiText("workbench.settings-call-diagnostics.find")}</button></span>
       </div></form>` });
 }
@@ -57,7 +56,7 @@ function renderPeriodicTasks(tasks: readonly WebPeriodicTask[] | undefined, p: D
 }
 
 /** The diagnostics page: how to find a call by its 诊断编号, then the installation, the registries, the launchers and the resident service. */
-export function renderDiagnosticsSettings(view: MolisWorkSettingsView, p: DiagnosticsPrimitives, desktopShell: boolean): string {
+export function renderDiagnosticsSettings(view: MolisWorkSettingsView, p: DiagnosticsPrimitives): string {
   const { readText, escapeHtml, icon } = p;
   const diagnostics = view.diagnostics;
   const service = view.web_service;
@@ -85,10 +84,10 @@ export function renderDiagnosticsSettings(view: MolisWorkSettingsView, p: Diagno
   const serviceMessage = service.message ? escapeHtml(service.message) : "";
   return `<section class="settings-document" aria-labelledby="settings-title">
     <header class="settings-heading"><div class="settings-heading-title"><h1 id="settings-title">${uiText("workbench.settings-call-diagnostics.diagnostics")}</h1></div><p>${uiText("workbench.settings-call-diagnostics.only-reads-molis-work-s-own-installation-state")}</p></header>
-    ${renderCallLookup(view, p, desktopShell)}
+    ${renderCallLookup(view, p)}
     ${renderSettingsSection({ className: "settings-section", attrs: { "aria-label": uiText.text("workbench.settings-sections.call-history") }, body: renderSettingRow({
       name: uiText.text("workbench.settings-sections.call-history"), hint: uiText.text("workbench.capabilities.recent-operations-saved-judgments-only-who-called-what"),
-      control: `<a class="mw-btn mw-btn--secondary" href="${escapeHtml(desktopShell ? p.withDesktopQuery("/settings/history") : "/settings/history")}" data-call-history-link>${uiText("workbench.settings-call-diagnostics.open-call-history")}</a>` }) })}
+      control: `<a class="mw-btn mw-btn--secondary" href="/settings/history" data-call-history-link>${uiText("workbench.settings-call-diagnostics.open-call-history")}</a>` }) })}
     ${renderSettingsSection({ title: uiText.text("workbench.settings-call-diagnostics.molis-work-install"), id: "install-title", className: "settings-section", body: `
       ${renderSettingRow({ name: uiText.text("workbench.settings-call-diagnostics.install-state"),
         // An installation that is not whole says how to mend it here: 执行工具's 查看诊断 leads to this row.

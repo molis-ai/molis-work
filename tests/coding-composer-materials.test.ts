@@ -7,13 +7,17 @@ import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { artifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentQueuedInput, AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/agent-inputs";
-import { codingProductHost } from "./fixtures/coding-product-host.js";
+import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
 import { codingToolResponse } from "./fixtures/coding-sdk-runtime.js";
 
 const prefix = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 type Host = Awaited<ReturnType<typeof codingProductHost>>;
+function namedTool(request: CodingProviderRequest, capability: string) {
+  const { tools } = request as CodingProviderRequest & { tools?: Array<{ name: string; description?: string }> };
+  return tools?.find(tool => tool.name === capability || tool.description?.includes(` / ${capability}]`))?.name;
+}
 async function material(f: Host, text: string) {
   const admitted = await f.call<{ item: { item_id: string } }>(f.project.project_id, "/api/platform/shelf/items", { filename: "selected.md", bytes_base64: Buffer.from(text).toString("base64") });
   assert.equal(admitted.status, 200, JSON.stringify(admitted.body));
@@ -21,11 +25,14 @@ async function material(f: Host, text: string) {
   const preview = await f.call<{ fingerprint: string }>(f.project.project_id, path);
   const pinned = await f.call<{ reference: ArtifactReference }>(f.project.project_id, path, { expected_fingerprint: preview.body.fingerprint });
   assert.equal(pinned.status, 200, JSON.stringify(pinned.body));
-  return { ref: { subject: { kind: "artifact", id: artifactSubjectId(pinned.body.reference) }, pin: { mode: "fixed", version: pinned.body.reference } }, title: "材".repeat(1000) };
+  return { ref: { subject: { kind: "artifact", id: artifactSubjectId(pinned.body.reference) }, pin: { mode: "fixed", version: pinned.body.reference } }, title: "材".repeat(1_200) };
 }
 
-async function session(f: Host) {
-  const created = await f.call<{ session: { session_id: string } }>(f.project.project_id, prefix + "/sessions", {});
+// A named session unless a case passes `null`: these cases count the model requests, so the untitled-session naming a started round sets
+// off in the background (decision 91) must not add one of its own. An untitled session is kept where the case proves a refused round
+// changes nothing about it, its title included.
+async function session(f: Host, title: string | null = "核对所选材料") {
+  const created = await f.call<{ session: { session_id: string } }>(f.project.project_id, prefix + "/sessions", title === null ? {} : { title });
   assert.equal(created.status, 200, JSON.stringify(created.body));
   const path = `${prefix}/sessions/${created.body.session.session_id}`;
   const start = async (extra: Record<string, unknown> = {}) => {
@@ -40,12 +47,17 @@ async function session(f: Host) {
 
 for (const mode of ["next-boundary", "interrupt"] as const) test(`QEA-43: ${mode} reads the selected material before delivering one supplement to a real active Run`, { timeout: 60_000 }, async t => {
   const release = Promise.withResolvers<void>(); t.after(() => release.resolve());
-  const f = await codingProductHost(t, async (_request, turn) => {
+  let picked: Awaited<ReturnType<typeof material>>, read = false;
+  const f = await codingProductHost(t, async (request, turn) => {
     if (turn === 1) { await release.promise; return codingToolResponse("read", { path: "notes.md" }); }
+    const tool = namedTool(request, "knowledge.read");
+    if (!read && tool) { read = true; return codingToolResponse(tool, { subject: picked.ref.subject }); }
     return cogniaModelResponse("已采用所选材料。");
   });
   await writeFile(join(f.directory, "notes.md"), "这一轮读取的工作区文件");
-  const picked = await material(f, `实际 ${mode} 材料正文`), s = await session(f), run = await s.start();
+  const body = `实际 ${mode} 材料正文`;
+  picked = await material(f, body);
+  const s = await session(f), run = await s.start();
   await untilSetup(async () => f.requests.length ? true : undefined, "the original model call is in flight");
   const text = "  本人补充原句，不是材料的作者。  ", id = randomUUID();
   const sent = await f.call<{ receipt: AgentSteerReceipt }>(f.project.project_id, s.path + "/control", { kind: "steer", run_id: run.run_id, text, mode, key: `send.${id}`, materials: [picked], original_input: { input_id: id, text, use: "supplement" } });
@@ -55,15 +67,26 @@ for (const mode of ["next-boundary", "interrupt"] as const) test(`QEA-43: ${mode
   assert.equal(supplements.length, 1);
   assert.equal(supplements[0]!.steer!.source, "host");
   assert.deepEqual(supplements[0]!.steer!.original, { text, source: "person" });
-  assert.ok(supplements[0]!.text.includes(`实际 ${mode} 材料正文`));
-  assert.ok(JSON.stringify(f.requests.slice(1)).includes(`实际 ${mode} 材料正文`), "the material reached an actual subsequent SDK model request");
+  assert.ok(supplements[0]!.text.includes(JSON.stringify(picked.ref.subject.id)));
+  assert.ok(!supplements[0]!.text.includes(body));
+  assert.ok(JSON.stringify(f.requests.slice(1)).includes(body), "the material reached an actual subsequent SDK model request through its tool");
 });
 
-test("QEA-42 QEA-43: a selected fixed material and its 1000-character title reach a real first Run and an after-run supplement with one personal original", { timeout: 60_000 }, async t => {
-  const f = await codingProductHost(t, () => cogniaModelResponse("已核对。")), picked = await material(f, "共享来源的固定正文：青松与白鹭。"), s = await session(f);
+test("QEA-42 QEA-43: a selected fixed material with a long title reaches a real first Run and an after-run supplement with one personal original", { timeout: 60_000 }, async t => {
+  let picked: Awaited<ReturnType<typeof material>>, read = false;
+  const f = await codingProductHost(t, request => {
+    const tool = namedTool(request, "knowledge.read");
+    if (!read && tool && JSON.stringify(request.messages).includes("本人补充：请带上来源")) {
+      read = true;
+      return codingToolResponse(tool, { subject: picked.ref.subject });
+    }
+    return cogniaModelResponse("已核对。");
+  });
+  picked = await material(f, "共享来源的固定正文：青松与白鹭。");
+  const s = await session(f);
   const first = await f.ended(await s.start({ materials: [picked] }));
   assert.equal(first.phase, "completed", first.stop_reason);
-  assert.equal(first.frozen.text_materials[0]!.source_version, 1);
+  assert.equal(first.frozen.text_materials[0]!.source_version_uuid, picked.ref.subject.id);
   assert.ok(JSON.stringify(f.requests).includes("青松与白鹭"));
   const raw = "  本人补充：请带上来源。\r\n保留这段原话。  ", inputId = randomUUID();
   const send = { kind: "steer", run_id: first.ref.run_id, text: raw, key: `send.${inputId}`, mode: "after-run", materials: [picked], original_input: { input_id: inputId, text: raw, use: "supplement" } };
@@ -74,7 +97,8 @@ test("QEA-42 QEA-43: a selected fixed material and its 1000-character title reac
   assert.ok(queued?.state === "queued");
   assert.equal(queued.input.source, "host");
   assert.deepEqual(queued.input.original, { text: raw, source: "person" });
-  assert.ok(queued.input.text.includes("青松与白鹭"));
+  assert.ok(queued.input.text.includes(JSON.stringify(picked.ref.subject.id)));
+  assert.ok(!queued.input.text.includes("青松与白鹭"));
   const repeated = await f.call<{ receipt: AgentSteerReceipt }>(f.project.project_id, s.path + "/control", send);
   assert.equal(repeated.status, 200, JSON.stringify(repeated.body));
   assert.equal(repeated.body.receipt.replayed, true);
@@ -91,10 +115,25 @@ test("QEA-42 QEA-43: a selected fixed material and its 1000-character title reac
   assert.equal(wire.split("本人补充：请带上来源").length - 1, 1, "raw original is evidence, not a second model message");
 });
 
+test("Decision 91: a selected document keeps its full title when it is too long for inline delivery", { timeout: 60_000 }, async t => {
+  const f = await codingProductHost(t, () => cogniaModelResponse("已核对。")), s = await session(f);
+  const title = "资料标题，含有  空格。".repeat(200) + "最后一个字";
+  const imported = await f.call<ArtifactReference>(f.project.project_id, "/api/artifacts/import", {
+    source: "file", filename: "wide-title.md", title, content: "这是材料正文。",
+  });
+  assert.equal(imported.status, 201, JSON.stringify(imported.body));
+  const reference = { version_uuid: imported.body.version_uuid };
+  const picked = { ref: { subject: { kind: "artifact", id: artifactSubjectId(reference) }, pin: { mode: "fixed", version: reference } }, title };
+  const completed = await f.ended(await s.start({ materials: [picked] }));
+  assert.equal(completed.phase, "completed", completed.stop_reason);
+  assert.equal(completed.frozen.text_materials[0]?.title, title);
+  assert.equal(completed.frozen.text_materials[0]?.delivery, "on-demand");
+});
+
 test("QEA-44: a real overlapping round refuses unreadable materials before queue writes and rereads admitted materials when the wait ends", { timeout: 60_000 }, async t => {
   const release = Promise.withResolvers<void>(); t.after(() => release.resolve());
   const f = await codingProductHost(t, async (_request, turn) => { if (turn === 1) await release.promise; return cogniaModelResponse("完成 src/label.ts 核对。"); });
-  const picked = await material(f, "等待时仍须有读取权限的材料。"), first = await session(f), waiting = await session(f);
+  const picked = await material(f, "等待时仍须有读取权限的材料。"), first = await session(f), waiting = await session(f, null);
   const active = await first.start({ task: "核对 src/label.ts 的格式" });
   await untilSetup(async () => f.requests.length ? true : undefined, "first real SDK round is waiting for its provider");
   const task = { task: "再核对 src/label.ts 的说明", intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model", materials: [picked] };
@@ -120,12 +159,22 @@ test("QEA-44: a real overlapping round refuses unreadable materials before queue
   release.resolve(); await f.ended(active);
   const stopped = await untilSetup(async () => { const view = await waiting.view(); return view.body.session.queued?.note ? view.body : undefined; }, "queued round reports its now-unreadable material");
   assert.equal(stopped.runs.length, 0);
-  assert.equal(f.requests.length, 1, "revoked queued material starts no model");
-  assert.equal((await f.call(f.project.project_id, waiting.path + "/queued", { action: "cancel" })).status, 200);
+  assert.equal(f.requests.length, 1, "revoked queued material starts no model, nor a title for the untitled session it never began");
+  assert.equal((await f.call(f.project.project_id, waiting.path + "/queued", { action: "cancel", wait_id: stopped.session.queued.wait_id })).status, 200);
 });
 
-test("QEA-43: missing, excluded and oversize supplement materials write no runtime input or original and invoke no model", { timeout: 60_000 }, async t => {
-  const f = await codingProductHost(t, () => cogniaModelResponse("已核对。")), picked = await material(f, "正文已被本人从 Agent 可读范围排除。"), s = await session(f);
+test("QEA-43: unavailable materials leave no input, and a long personal supplement is saved whole and readable on demand", { timeout: 60_000 }, async t => {
+  const tail = "保留  最后一行🟢", offset = 110_000, text = "x".repeat(offset) + tail, id = randomUUID();
+  let read = false;
+  const f = await codingProductHost(t, request => {
+    const tool = namedTool(request, "read-round-text");
+    if (!read && tool && JSON.stringify(request.messages).includes(`send.${id}`)) {
+      read = true;
+      return codingToolResponse(tool, { id: `send.${id}`, offset });
+    }
+    return cogniaModelResponse("已核对。");
+  });
+  const picked = await material(f, "正文已被本人从 Agent 可读范围排除。"), s = await session(f);
   const first = await f.ended(await s.start());
   const calls = f.requests.length, before = (await s.view()).body;
   const excluded = await f.call(f.project.project_id, "/api/knowledge/exclude", { subject: picked.ref.subject, excluded: true });
@@ -140,12 +189,21 @@ test("QEA-43: missing, excluded and oversize supplement materials write no runti
     assert.equal(refused.status, 400, JSON.stringify(refused.body));
     assert.equal(refused.body.code, "coding.material_unreadable", JSON.stringify(refused.body));
   }
-  assert.equal((await f.call(f.project.project_id, "/api/knowledge/exclude", { subject: picked.ref.subject, excluded: false })).status, 200);
-  const text = "x".repeat(100_000), id = randomUUID();
-  const oversize = await f.call(f.project.project_id, s.path + "/control", { kind: "steer", run_id: first.ref.run_id, text, key: `send.${id}`, mode: "after-run", materials: [picked], original_input: { input_id: id, text, use: "supplement" } });
-  assert.equal(oversize.status, 400, JSON.stringify(oversize.body));
   const after = (await s.view()).body;
   assert.deepEqual(after.session.queued_inputs, before.session.queued_inputs);
   assert.deepEqual(after.runs, before.runs, "no refused supplement or claimed original enters the Run ledger");
   assert.equal(f.requests.length, calls);
+  const accepted = await f.call<{ receipt: AgentSteerReceipt }>(f.project.project_id, s.path + "/control", {
+    kind: "steer", run_id: first.ref.run_id, text, key: `send.${id}`, mode: "after-run", original_input: { input_id: id, text, use: "supplement" },
+  });
+  assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
+  const adapter = ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue");
+  const queued = await adapter.inputs!.read!({ session_id: first.ref.session_id, input_id: accepted.body.receipt.input_id });
+  assert.ok(queued?.state === "queued");
+  assert.deepEqual(queued.input.original, { text, source: "person" });
+  assert.ok(!queued.input.text.includes(text));
+  const completed = await f.ended(await s.start());
+  assert.equal(completed.phase, "completed", completed.stop_reason);
+  assert.equal(completed.turns.find(turn => turn.steer?.key === `send.${id}`)?.steer?.original?.text, text);
+  assert.ok(JSON.stringify(f.requests.slice(calls)).includes(tail), "the full input's tail is returned by the live SDK tool");
 });

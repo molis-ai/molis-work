@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // RAC-23: both Host routes close on cancellation or instance invalidation, before late effects.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -5,16 +6,17 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test, { type TestContext } from "node:test";
-import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
+import test from "node:test";
+import type { PluginDefinition, PluginExecutor, PluginLifecycleState } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bindPluginActionRoute, type ActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, handleProjectPluginHttp, openProjectVersionStores, hostDependencyCheck } from "@molis-ai/molis-work-app-local-host";
-import { ensureProjectPlugins, releaseProjectPlugins, runningPluginPlatform, runningProjectPlatform } from "../apps/local-host/dist/project-plugins.js";
+import { ensureProjectPlugins, projectPluginPlatform, projectPluginPlatforms, releaseProjectPlugins, runningPluginPlatform } from "../apps/local-host/dist/project-plugins.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
+import { addProjectPlugin, LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
-import { deferred, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { deferred, holdServicesAsGranted, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { streamProbe } from "./fixtures/plugin-stream.js";
 import { backgroundProbe } from "./fixtures/plugin-background.js";
 
@@ -42,7 +44,7 @@ for (const mode of ["stop", "revoke", "restart", "caller-revoke"] as const) {
     const pending = f.client.invoke({ ...f.caller, on_progress: event => { if (event.text_delta) seen.push(event.text_delta); },
       assert_authority_current: () => { if (!allowed) throw new Error("caller revoked"); },
     }, lingguangActions.message, { id: conversation.id, body: "取消的提问" });
-    const refused = assert.rejects(pending);
+    const refused = assert.rejects(pending, mode === "caller-revoke" ? { message: "caller revoked" } : { code: "extension_host.plugin_stopped" });
     try {
       await entered.promise;
       const platform = await f.host.withProject(f.project.reference, runtime => runningPluginPlatform(runtime.store, f.project.project_id, "1664eed4-14e6-4a1d-816d-0583cff24bab"));
@@ -52,7 +54,7 @@ for (const mode of ["stop", "revoke", "restart", "caller-revoke"] as const) {
       else if (mode === "revoke") platform.supervisor.revoke(plugin);
       else if (mode === "restart") assert.equal((await platform.supervisor.restart(plugin)).status, "running");
       else allowed = false;
-      assert.throws(() => progress!({ type: "text-delta", text: "迟到的文字" }));
+      assert.throws(() => progress!({ type: "text-delta", text: "迟到的文字" }), mode === "caller-revoke" ? { message: "caller revoked" } : { code: "actions.plugin_unavailable" });
       release.resolve(); await refused;
       assert.deepEqual(seen, ["预览"]);
       const reopened = openLingguangStore(f.home, f.project.project_id);
@@ -90,7 +92,7 @@ test("RAC-34 Lingguang HTTP disconnect cancels model preview and saves no partia
     await entered.promise;
     const closed = assert.rejects(response.text(), { name: "AbortError" });
     abort.abort(); await closed; await cancelled.promise;
-    assert.throws(() => progress!({ type: "text-delta", text: "取消后的文字" }));
+    assert.throws(() => progress!({ type: "text-delta", text: "取消后的文字" }), { code: "actions.cancelled" });
     release.resolve();
     const recovered = await f.bound.invoke(lingguangActions.message, { id: conversation.id, body: "重新提问" });
     assert.deepEqual(recovered.messages.map(row => [row.role, row.body]), [["user", "重新提问"], ["assistant", "完整回复"]]);
@@ -113,8 +115,7 @@ for (const invalidation of ["disconnect", "stop", "revoke", "upgrade"] as const)
       finally { finished.resolve(); }
     };
     // BL-588: the upgrade candidate is a definition this test installs by hand, so the Host is told of it.
-    const upgraded: PluginDefinition = { ...probe.definition, manifest: { ...probe.definition.manifest, version: "1.1.0",
-      upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } } };
+    const upgraded: PluginDefinition = { ...probe.definition, manifest: { ...probe.definition.manifest, summary: "upgraded" } };
     const { host, request, project } = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition], installed: new Set([upgraded]) } });
     const current = await project("Cancel a streamed action");
     const path = `/projects/${current.project_id}/api/plugins/${probe.id}/run`;
@@ -122,10 +123,10 @@ for (const invalidation of ["disconnect", "stop", "revoke", "upgrade"] as const)
     try {
       const response = await request(path, { method: "POST", body: {}, signal: abort.signal });
       await entered.promise;
-      const platform = await host.withProject(current.reference, runtime => runningProjectPlatform(runtime.store, current.project_id));
+      const platform = await host.withProject(current.reference, runtime => runningPluginPlatform(runtime.store, current.project_id, probe.id));
       assert.ok(platform);
       const text = response.text();
-      const closed = invalidation === "disconnect" ? assert.rejects(text) : text;
+      const closed = invalidation === "disconnect" ? assert.rejects(text, { name: "AbortError" }) : text;
       if (invalidation === "disconnect") abort.abort();
       else if (invalidation === "stop") await platform.runtime.stop(probe.contexts.at(-1)!.install_id);
       else if (invalidation === "upgrade") await platform.runtime.upgrade({ install_id: probe.contexts.at(-1)!.install_id, definition: upgraded });
@@ -149,6 +150,7 @@ for (const invalidation of ["disconnect", "stop", "revoke", "upgrade"] as const)
 
 test("formal Runtime HTTP entry discovers a new registered plugin without a Host ID list", async () => {
   const home = mkdtempSync(join(tmpdir(), "runtime-http-discovery-"));
+  await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const database = join(home, "project.db");
   seedDemoBoard(database);
   const store = new LocalProjectDatabase(database);
@@ -156,12 +158,12 @@ test("formal Runtime HTTP entry discovers a new registered plugin without a Host
   const shared = pluginActions(store, DEMO_PROJECT_ID);
   let dependencyCalls = 0;
   const installedByHand = new Set<PluginDefinition>();
-  const ports = { store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, actorId: "web-user", actions: shared, installedByHand,
+  const ports = { store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, actorId: "web-user", homeDirectory: home, membersWithoutCatalog: "every shipped plugin" as const, actions: shared, installedByHand,
     escapeHtml: String, translate: (value: string) => value,
     capabilities: { availability: () => ({ available: true as const }), invoke: async () => { dependencyCalls++; return null as never; } } };
   const pluginId = randomUUID();
   const action: ActionDefinition<{ value: number }, { doubled: number; report: { title: string; body_markdown: string; run_id: string } }> = {
-    capability_id: "unfamiliar.persist", version: 1, operation: "command", action: {
+    capability_id: "unfamiliar.persist", operation: "command", action: {
       title: "Save doubled value", description: "Persist the result", kind: "operation", effect: "local_write", scope: "project",
       audiences: ["user", "workflow", "mcp"], permissions: [], subject_kinds: [],
       input_schema: { type: "object", properties: { value: { type: "integer" } }, required: ["value"] },
@@ -173,10 +175,10 @@ test("formal Runtime HTTP entry discovers a new registered plugin without a Host
   const result = (value: number) => ({ doubled: value * 2, report: { title: "Opaque data", body_markdown: "**unchanged**", run_id: "unrelated" } });
   let starts = 0;
   const definition: PluginDefinition = {
-    manifest: { plugin_uuid: pluginId, version: "1.0.0", name: "Unfamiliar",
-      kind: "app", publisher: { publisher_id: "example", signature: "runtime-http-discovery" },
+    manifest: { plugin_uuid: pluginId, name: "Unfamiliar",
+      kind: "app", publisher: { publisher_id: "example" },
       entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
-      capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       actions: [action], routes: [{ route_id: action.capability_id, method: "POST", path: "/persist" }] },
     async start(context) {
       starts++;
@@ -194,11 +196,12 @@ test("formal Runtime HTTP entry discovers a new registered plugin without a Host
   });
   installedByHand.add(definition); // BL-588: an unsigned in-process definition the test starts by hand
   try {
-    const { platform } = await ensureProjectPlugins(ports);
+    const state = await ensureProjectPlugins(ports);
+    const platform = projectPluginPlatform(state, "920e5488-c8d1-41dc-a336-5bcfd3581a69");
     assert.ok(platform);
     const report = await platform.start([{ definition }]);
     assert.ok(report.running.includes(pluginId));
-    // A route the project platform registered before (Git's; Coding keeps a library in each partition and runs on its own platform).
+    // A route the Git instance registered before stays matched after adding a plugin on that platform.
     assert.ok(platform.router().match("GET", "/api/plugins/920e5488-c8d1-41dc-a336-5bcfd3581a69/state"), "adding a plugin must preserve previously registered routes");
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     const address = server.address(); assert.ok(address && typeof address === "object");
@@ -245,9 +248,10 @@ test("product Web server mounts a registered unfamiliar plugin with control-toke
   const other = await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "Other", actor_id: "user" }));
   const reference = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  host.configurePersonalPlanning(home, withCatalog);
   const pluginId = randomUUID();
   const action: ActionDefinition<{ text: string }, { count: number }> = {
-    capability_id: "unfamiliar.web.save", version: 1, operation: "command", action: {
+    capability_id: "unfamiliar.web.save", operation: "command", action: {
       title: "Save", description: "Save a project note", kind: "operation", effect: "local_write", scope: "project",
       audiences: ["user"], permissions: [], subject_kinds: [],
       input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
@@ -262,12 +266,13 @@ test("product Web server mounts a registered unfamiliar plugin with control-toke
       homeDirectory: home, installedByHand, dependencyCheck: hostDependencyCheck(host.client(reference)),
       // The ports the Host gives a project's platform, scenes included: Feed and the Inbox, Runtime plugins since FI-6, start only with them.
       actions: { registry: host.actionRegistry(reference), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, scenes: host.sceneClient(reference), project_id: project.project_id } });
-    assert.ok(started.platform);
+    const hostPlatform = projectPluginPlatforms(started)[0];
+    assert.ok(hostPlatform);
     const definition: PluginDefinition = {
-      manifest: { plugin_uuid: pluginId, version: "1.0.0", name: "Web Note",
-        kind: "app", publisher: { publisher_id: "example", signature: "web-note-example" },
+      manifest: { plugin_uuid: pluginId, name: "Web Note",
+        kind: "app", publisher: { publisher_id: "example" },
         entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
-        capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+        capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
         actions: [action], routes: [{ route_id: action.capability_id, method: "POST", path: "/notes" }] },
       async start(context) { return { kind: "app", actions: [{ ...action, handle: (_caller, input) => {
         handled.push(Object.keys(input as object));
@@ -276,8 +281,8 @@ test("product Web server mounts a registered unfamiliar plugin with control-toke
       } }], routes: [bindPluginActionRoute(context, action, request => request.body as { text: string })] }; },
     };
     installedByHand.add(definition);
-    await started.platform.start([{ definition }]);
-    return started.platform;
+    await hostPlatform.start([{ definition }]);
+    return hostPlatform;
   });
   const token = "runtime-http-discovery-control-token-0123456789";
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: token });
@@ -290,11 +295,17 @@ test("product Web server mounts a registered unfamiliar plugin with control-toke
         method: "POST", headers: { origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID(),
           ...(authorized ? { "x-molis-work-control-token": token } : {}) }, body: JSON.stringify(body),
       });
+    const outside = await request(project.project_id, "notes", { text: "before enablement" });
+    assert.equal(outside.status, 403);
+    assert.equal((await outside.json()).code, "actions.plugin_disabled");
+    await addProjectPlugin(new LocalHostHttpClient({ origin, controlToken: token }), project.project_id, pluginId);
     assert.equal((await request(project.project_id, "notes", { text: "no token" }, false)).status, 403);
     let response = await request(project.project_id, "notes", { text: "through real Web routing" });
     assert.equal(response.status, 200, await response.clone().text());
     assert.deepEqual(await response.json(), { count: 1 });
-    assert.equal((await request(other.project_id, "notes", { text: "wrong project" })).status, 404);
+    const otherProject = await request(other.project_id, "notes", { text: "wrong project" });
+    assert.equal(otherProject.status, 403);
+    assert.equal((await otherProject.json()).code, "actions.plugin_disabled");
     // W1-b: an actor in the body is dropped before the handler, which gets only the declared text.
     response = await request(project.project_id, "notes", { text: "named", actor_id: "someone" });
     assert.equal(response.status, 200, await response.clone().text());
@@ -327,24 +338,25 @@ test("S-18 RAC-52 RAC-54 project revokes accepted work before awaiting stop and 
   probe.behavior.work = async () => { entered.resolve(); await release.promise; throw new Error("late provider failure"); };
   const f = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } });
   const project = await f.project("Stop a background action");
-  // First activate project fixtures, then grant through the lifecycle API while stopped.
+  // First activate project fixtures, then have the person agree to what it declares in the permission service while it is stopped.
   await f.host.inspectActions(person(probe.permissions, project.project_id), project.reference);
-  const platform = await f.host.withProject(project.reference, runtime => runningProjectPlatform(runtime.store, project.project_id));
+  const platform = await f.host.withProject(project.reference, runtime => runningPluginPlatform(runtime.store, project.project_id, probe.id));
   assert.ok(platform);
   const installId = platform.supervisor.state(probe.id)!.install_id!;
   await platform.runtime.stop(installId);
-  platform.runtime.grant(installId, probe.permissions); await platform.supervisor.restart(probe.id);
+  await holdServicesAsGranted(f.host, project.project_id, probe.id, probe.permissions, probe.permissions); await platform.supervisor.restart(probe.id);
   const path = `/projects/${project.project_id}/api/plugins/${probe.id}/background`;
   const heldStop = deferred(), stopEntered = deferred();
   probe.lifecycle.stop = async () => { stopEntered.resolve(); await heldStop.promise; };
   try {
     assert.equal((await f.request(path, { method: "POST", body: { id: "held" } })).status, 200); await entered.promise;
-    const rejected = assert.rejects(probe.handles[0]!.result);
+    const rejected = assert.rejects(probe.handles[0]!.result, { code: "actions.plugin_unavailable" });
     const stop = platform.runtime.stop(installId); await stopEntered.promise;
     assert.equal(probe.controls[0]!.signal!.aborted, true); await rejected;
-    await assert.rejects(probe.controls[0]!.beforeEffect());
+    await assert.rejects(probe.controls[0]!.beforeEffect(), { code: "actions.plugin_unavailable" });
     heldStop.resolve(); await stop;
-    platform.runtime.grant(installId, probe.permissions.filter(permission => !permission.endsWith(":write")));
+    // The person switches its writes off in the permission service: the route that names one is refused at admission (perm-11b).
+    await holdServicesAsGranted(f.host, project.project_id, probe.id, probe.permissions.filter(permission => !permission.endsWith(":write")), probe.permissions);
     await platform.supervisor.restart(probe.id);
     release.resolve(); await new Promise<void>(resolve => setImmediate(resolve));
     assert.equal(probe.stored("result.held"), null); assert.equal(probe.stored("failure.held"), null);
@@ -357,7 +369,7 @@ test("S-18 RAC-52 RAC-54 project revokes accepted work before awaiting stop and 
 
 test("S-47 RAC-79 W5-06-STAGE-01 a project Runtime plugin's stage is its running instance's; a stopped one shows the unavailable shell, never the catalog's", { timeout: 60_000 }, async t => {
   const { host, project, request } = await serveHomeRuntime(t);
-  const one = await project("Project stage has one Runtime owner", ["form"]);
+  const one = await project("Project stage has one Runtime owner", [builtinPluginUuid("form")]);
   const formUnavailable = /data-work-surface="form"[^>]*\bdata-project-plugin-unavailable\b/u;
   const page = async (locale = "zh") => {
     const response = await request(`/projects/${one.project_id}`, { headers: { cookie: `molis_work_locale=${locale}` } });
@@ -392,7 +404,7 @@ test("S-47 RAC-79 W5-06-STAGE-01 a project Runtime plugin's stage is its running
     assert.doesNotMatch(unavailable, /data-form-new/u, "a stopped instance's stage is not drawn from the build catalog");
   }
   assert.equal((await platform.supervisor.restart(FORM_PLUGIN_ID)).status, "running");
-  assert.equal((await (await request(`/projects/${one.project_id}/api/plugins/${FORM_PLUGIN_ID}/forms`)).json()).forms.length, 0);
+  assert.equal((await (await request(`/projects/${one.project_id}/api/plugins/${FORM_PLUGIN_ID}/forms`)).json()).items.length, 0);
   const back = await page();
   assert.match(back, /data-form-new/u);
   assert.doesNotMatch(back, formUnavailable);
@@ -407,7 +419,7 @@ test("S-47 RAC-79 W5-06-STAGE-01 a project Runtime plugin's stage is its running
     [{ ...form, views: form.views?.map(view => ({ ...view, render() { throw new Error("page render failed"); } })) },
       "插件页面读取失败", "The plugin page could not be loaded"],
   ] as const) {
-    const fault = t.mock.method(platform.supervisor, "contribution", id => id === FORM_PLUGIN_ID ? contribution : original(id));
+    const fault = t.mock.method(platform.supervisor, "contribution", (id: string) => id === FORM_PLUGIN_ID ? contribution : original(id));
     try {
       assert.equal(platform.runtime.get(platform.supervisor.state(FORM_PLUGIN_ID)!.install_id!).state, "running");
       for (const [locale, reason] of [["zh", zh], ["en", en]]) {
@@ -424,7 +436,7 @@ test("S-47 RAC-79 W5-06-STAGE-01 a project Runtime plugin's stage is its running
 
 test("RAC-612 RAC-613 RAC-614 a failed or crashed project plugin's placeholder says why and offers to start it again; one switched off, blocked, stopped or uninstalled gets no button", { timeout: 90_000 }, async t => {
   const { host, project, request } = await serveHomeRuntime(t);
-  const one = await project("Project placeholder restart", ["form"]);
+  const one = await project("Project placeholder restart", [builtinPluginUuid("form")]);
   await request(`/projects/${one.project_id}`); // opening the project page starts its plugin platform
   const platform = await host.withProject(one.reference, runtime => runningPluginPlatform(runtime.store, one.project_id, FORM_PLUGIN_ID));
   assert.ok(platform);
@@ -448,13 +460,13 @@ test("RAC-612 RAC-613 RAC-614 a failed or crashed project plugin's placeholder s
   assert.equal(await placeholder(), null, "after the restart the stage is drawn again");
 
   const state = platform.supervisor.state.bind(platform.supervisor), contribution = platform.supervisor.contribution.bind(platform.supervisor), get = platform.runtime.get.bind(platform.runtime);
-  const fault = (supervisor: Record<string, unknown> | null, instance?: string) => {
-    const mocks = [t.mock.method(platform.supervisor, "contribution", id => id === FORM_PLUGIN_ID ? null : contribution(id))];
-    if (supervisor) mocks.push(t.mock.method(platform.supervisor, "state", id => id === FORM_PLUGIN_ID ? { plugin_id: FORM_PLUGIN_ID, install_id: installId, code: null, message: null, ...supervisor } : state(id)));
-    if (instance) mocks.push(t.mock.method(platform.runtime, "get", id => id === installId ? { ...get(id), state: instance } : get(id)));
+  const fault = (supervisor: Partial<NonNullable<ReturnType<typeof state>>> | null, instance?: PluginLifecycleState) => {
+    const mocks: Array<{ mock: { restore(): void } }> = [t.mock.method(platform.supervisor, "contribution", (id: string) => id === FORM_PLUGIN_ID ? null : contribution(id))];
+    if (supervisor) mocks.push(t.mock.method(platform.supervisor, "state", (id: string) => id === FORM_PLUGIN_ID ? { plugin_id: FORM_PLUGIN_ID, install_id: installId, status: "running" as const, code: null, message: null, ...supervisor } : state(id)));
+    if (instance) mocks.push(t.mock.method(platform.runtime, "get", (id: string) => id === installId ? { ...get(id), state: instance } : get(id)));
     return () => mocks.forEach(mock => mock.mock.restore());
   };
-  const failed = { status: "failed", code: "plugin.start_failed", message: "启动时出错" };
+  const failed = { status: "failed" as const, code: "plugin.start_failed", message: "启动时出错" };
 
   // RAC-612: the supervisor's failure shows as a status line with its code and reason, and a restart. The reason is the platform's own
   // words in the page's language, never the message the start threw (113 B1 security review).
@@ -515,7 +527,7 @@ test("RAC-612 RAC-613 RAC-614 the served client ignores forged controls, shows a
   });
   await platform.runtime.reportCrash(installId);
   await reloadPage();
-  await click('[data-plugin-strip] [data-plugin-id="form"]');
+  await click('[data-plugin-strip] [data-work-surface-open="form"]');
   await waitFor(`!!document.querySelector(${JSON.stringify(button)})`);
   const pageProof = await evaluate<string>('document.querySelector("meta[name=molis-work-page-session]").content');
   assert.notEqual(pageProof, browser.controlToken, "the page sends a session proof, never the Host control credential");
@@ -537,7 +549,7 @@ test("RAC-612 RAC-613 RAC-614 the served client ignores forged controls, shows a
   assert.deepEqual(await evaluate("window.restartDispatches"), [], "RAC-613: a plugin's content, even with a forged workspace/pool/placeholder, cannot borrow the shell's request");
   assert.equal(requests.length, 0);
   await evaluate("document.querySelector('#restart-forgeries').remove()");
-  await click('[data-plugin-strip] [data-plugin-id="form"]');
+  await click('[data-plugin-strip] [data-work-surface-open="form"]');
   await evaluate(`document.querySelector(${JSON.stringify(button)}).dataset.projectPluginRestart = 'disable'`);
   await click(button);
   assert.deepEqual(await evaluate("window.restartDispatches"), [], "RAC-613: an unknown operation cannot turn into release-quarantine");
@@ -546,8 +558,8 @@ test("RAC-612 RAC-613 RAC-614 the served client ignores forged controls, shows a
   // The existing Host route returns { state } on 409. Its actual reason must reach the placeholder as text.
   const restart = platform.supervisor.restart.bind(platform.supervisor), reason = "重启被拒：<b>依赖仍不可用</b>";
   let refuse = true;
-  t.mock.method(platform.supervisor, "restart", async (id, options) => refuse && id === FORM_PLUGIN_ID
-    ? { ...platform.supervisor.state(id)!, status: "failed", code: "plugin.start_failed", message: reason }
+  t.mock.method(platform.supervisor, "restart", async (id: string, options?: Parameters<typeof restart>[1]) => refuse && id === FORM_PLUGIN_ID
+    ? { ...platform.supervisor.state(id)!, status: "failed" as const, code: "plugin.start_failed", message: reason }
     : restart(id, options));
   await click(button);
   await waitFor(`document.querySelector(${JSON.stringify(note)})?.textContent === ${JSON.stringify(reason)} && !document.querySelector(${JSON.stringify(button)}).disabled`);
@@ -573,32 +585,33 @@ test("RAC-612 RAC-613 RAC-614 the served client ignores forged controls, shows a
   }
 
   refuse = false;
-  await navigate(() => click(button)); // The production listener, not the test, calls location.reload().
+  await evaluate("window.__samePage = true");
+  await click(button); // The stage becomes the one the server draws now, in place.
   await waitFor(`!document.querySelector(${JSON.stringify(stage)}) && !!document.querySelector('[data-work-surface="form"]')`);
+  assert.equal(await evaluate("window.__samePage"), true, "restarted in place, not reloaded");
   assert.equal(platform.runtime.get(installId).state, "running");
   const form = await pluginFrameBrowser(t, browser, "form");
   await form.waitFor("!!document.querySelector('[data-form-new]')");
 
-  // Reach real quarantine through the Runtime's recovery budget, then use the other Host-generated operation.
-  for (let attempt = 0; attempt < 4 && platform.runtime.get(installId).state !== "quarantined"; attempt++) {
-    await platform.runtime.reportCrash(installId);
-    await platform.supervisor.restart(FORM_PLUGIN_ID);
+  // Reach real quarantine the way the Runtime still quarantines: after a crash, consecutive failed starts spend the recovery budget.
+  // A successful restart clears the count, so crash-and-recover cycles never quarantine (spec §3.4 ruling 5). The executor's start
+  // really fails here; the release below starts it normally again.
+  const executor = Reflect.get(platform.runtime, "executor") as PluginExecutor;
+  const failing = t.mock.method(executor, "start", async () => { throw new Error("fixture start failure"); });
+  await platform.runtime.reportCrash(installId);
+  for (const expected of ["crashed", "crashed", "quarantined"] as const) {
+    assert.equal((await platform.supervisor.restart(FORM_PLUGIN_ID)).status, "failed");
+    assert.equal(platform.runtime.get(installId).state, expected);
   }
-  assert.equal(platform.runtime.get(installId).state, "quarantined");
+  failing.mock.restore();
   await reloadPage();
-  await click('[data-plugin-strip] [data-plugin-id="form"]');
+  await click('[data-plugin-strip] [data-work-surface-open="form"]');
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(button)}).dataset.projectPluginRestart`), "release-quarantine");
-  await navigate(() => click(button));
+  await click(button);
   await waitFor(`!document.querySelector(${JSON.stringify(stage)})`);
   assert.equal(platform.runtime.get(installId).state, "running");
   assert.deepEqual(requests.at(-1), { url: `/projects/${projectId}/api/plugins/${encodeURIComponent(FORM_PLUGIN_ID)}/release-quarantine`, method: "POST", token: pageProof });
 });
-
-/** How many times the fixture's own stage fragment is drawn. Batch 15: its root carries the owner's mount (`data-plugin-owner` …), so the
- * composition can find it; the fragment's text is still exactly the plugin's. */
-function drawnStages(page: string, pluginId: string, name: string): number {
-  return [...page.matchAll(new RegExp(`<section\\b[^>]*\\bdata-plugin-owner="${pluginId.replaceAll(".", "\\.")}"[^>]*\\bdata-plugin-slot="workbench\\.main"[^>]*>${name}</section>`, "gu"))].length;
-}
 
 // PG094-STAGE-01: a Home instance without a declared stage adds no Host placeholder; the opaque frame boundary remains enforced.
 test("S-47 RAC-79 W5-06-STAGE-01 the real Form frame stays usable after a stopped stage placeholder and restart; forged unavailable markers stay isolated", { timeout: 90_000 }, async t => {
@@ -619,7 +632,7 @@ test("S-47 RAC-79 W5-06-STAGE-01 the real Form frame stays usable after a stoppe
   const forged = { ...form, views: form.views?.map(view => ({ ...view, render(request: Parameters<typeof view.render>[0]) {
     return view.render(request).replace('data-form="workbench"', 'data-form="workbench" data-project-plugin-unavailable="workbench" data-home-plugin-unavailable="workbench"');
   } })) };
-  const spoof = t.mock.method(platform.supervisor, "contribution", id => id === FORM_PLUGIN_ID ? forged : original(id));
+  const spoof = t.mock.method(platform.supervisor, "contribution", (id: string) => id === FORM_PLUGIN_ID ? forged : original(id));
   try {
     await reloadPage(); await frame.waitFor(loaded);
     assert.equal(await frame.evaluate("Boolean(document.querySelector('[data-project-plugin-unavailable][data-home-plugin-unavailable]'))"), true);
@@ -640,6 +653,6 @@ test("S-47 RAC-79 W5-06-STAGE-01 the real Form frame stays usable after a stoppe
   assert.equal(await frame.evaluate("document.querySelectorAll('[data-project-plugin-unavailable]').length"), 0);
   await frame.click("[data-form-new]");
   await frame.waitFor("document.querySelector('[data-form-stage-workspace]')?.hidden === false && document.querySelector('[data-form=workbench]')?.getAttribute('aria-busy') === 'false'");
-  const created = await browser.web.get<{ forms: readonly unknown[] }>(`/projects/${projectId}/api/plugins/${FORM_PLUGIN_ID}/forms`);
-  assert.equal(created.forms.length, 1, "after recovery the real frame creates a persisted Form");
+  const created = await browser.web.get<{ items: readonly unknown[] }>(`/projects/${projectId}/api/plugins/${FORM_PLUGIN_ID}/forms`);
+  assert.equal(created.items.length, 1, "after recovery the real frame creates a persisted Form");
 });

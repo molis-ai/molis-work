@@ -117,7 +117,7 @@ test("W5-01-CODING-22: 写入等 beforeEffect 的时候会话开始了一轮，�
   const writes = [
     () => store.archive(startsRound, BOARD, "s1", "2026-09-19T16:00:00Z", guard),
     () => store.savePlan(startsRound, BOARD, "s1", 1, { revision: 2, content: { ...content, title: "下一版" }, source, confirmed: null }, guard),
-    () => store.confirmPlan(startsRound, BOARD, "s1", { revision: 1, content, source, confirmed: { artifact_id: "coding-plan:s1:1", version: 1 } }, guard),
+    () => store.confirmPlan(startsRound, BOARD, "s1", { revision: 1, content, source, confirmed: { version_uuid: "6f2c06fd-20f3-570f-b93d-d5c1e00fbc42" } }, guard),
     () => store.setGoal(startsRound, BOARD, "s1", "g2", "2026-09-19T16:00:00Z", guard),
   ];
   for (const write of writes) {
@@ -174,23 +174,21 @@ test("B113-R5 the session directory pages by cursor with the size the caller ask
   database.close();
 });
 
-test("AP-14 CodingSessionStore.summed bounds its overview rows to its newest 500 active sessions when the 501st arrives", async () => {
+test("SLIM-20 AP-14 every eligible session retains its overview row", async () => {
   const directory = await mkdtemp(join(tmpdir(), "coding-store-cap-"));
   try {
     const local = codingLibrary(directory, DEMO_PROJECT_ID);
     try {
       const store = local.sessions;
       const baseMs = Date.parse("2026-11-26T00:00:00.000Z");
-      for (let i = 0; i <= 500; i += 1) {
+      for (let i = 0; i < 501; i += 1) {
         const id = `s-${String(i).padStart(4, "0")}`;
         const at = new Date(baseMs + i * 1_000).toISOString();
         await store.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: id, title: `会话 ${i}`, runtime_id: "prologue", at });
         await store.setState(noEffect, DEMO_PROJECT_ID, id, "running", at);
       }
       const rows = local.database.all(`SELECT row_id FROM ${OVERVIEW_TABLE} WHERE kind = 'background_task' ORDER BY row_id`) as Array<{ row_id: string }>;
-      assert.equal(rows.length, 500, "Coding retains 500 summaries");
-      assert.equal(rows.some(row => row.row_id === "s-0000"), false, "oldest overflow session is evicted");
-      assert.equal(rows.some(row => row.row_id === "s-0500"), true, "newest session is retained");
+      assert.deepEqual(rows.map(row => row.row_id), Array.from({ length: 501 }, (_, i) => `s-${String(i).padStart(4, "0")}`));
     } finally {
       local.close();
     }

@@ -1,9 +1,11 @@
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { workPartition } from "./assistant-service-shared.js";
+import { withinWorkEventWindow, type WorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
+import { say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { bindActionHandler, defineBackgroundTasksAction, inputSchemaFor, defineTaskServesAction, defineWorkEventsAction, assertWorkEventWindow, requireSynchronous,
   type ActionDefinition, type ActionHandlerBinding, type ActionSubject, type BackgroundTask, type BackgroundTaskCollection, type BackgroundTaskDecision, type OpenTarget,
   type TaskServesBindInput, type TaskServesInput, type TaskServesResult, type WorkEvent, type WorkEventCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ReviewRequest, StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
-import { ASSISTANT_NEXT_STEP_REVIEW, type AssistantPendingReview, type AssistantScope, type AssistantSendInput, type AssistantWorkState, assistantUnderWay, assistantWaitsOnPerson } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_NEXT_STEP_REVIEW, type AssistantPendingReview, type AssistantSendInput, type AssistantWorkState, assistantUnderWay, assistantWaitsOnPerson } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MAINLINE_PROVIDER_ID, mainlineActions, mainlineItemActions, type BackgroundTasksReadResult, type MainlineReadResult, type WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { assistantErrors } from "./assistant-errors.js";
@@ -34,22 +36,22 @@ interface AssistantStopInput { work_id: string }
 interface AssistantDecideInput { work_id: string; review_id: string; version: string; decision: "approve" | "reject"; note?: string }
 
 export const ASSISTANT_LINE_ACTIONS = {
-  events: own(defineWorkEventsAction("assistant.events", 1, [ASSISTANT_WORK_KIND], "助理事件", [])),
-  tasks: own(defineBackgroundTasksAction("assistant.background.tasks", 1, [ASSISTANT_WORK_KIND], "助理后台任务", [])),
-  stop: own({ capability_id: "assistant.background.stop", version: 1, operation: "command", action: { title: "停止助理的后台任务",
+  events: own(defineWorkEventsAction("assistant.events", [ASSISTANT_WORK_KIND], "助理事件", [], ["work-finished"])),
+  tasks: own(defineBackgroundTasksAction("assistant.background.tasks", [ASSISTANT_WORK_KIND], "助理后台任务", [])),
+  stop: own({ capability_id: "assistant.background.stop", operation: "command", action: { title: "停止助理的后台任务",
     description: "停止一项在办的助理工作：它正在跑的一轮停下，已做出的保留。", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [ASSISTANT_WORK_KIND],
     input_schema: inputSchemaFor<AssistantStopInput>()({ type: "object", properties: { work_id: { type: "string", minLength: 1, maxLength: 200 } }, required: ["work_id"] } as const),
     output_schema: { type: "object", properties: { stopped: { type: "boolean" } }, required: ["stopped"] } } } as ActionDefinition<AssistantStopInput, { stopped: boolean }>),
-  decide: own({ capability_id: "assistant.background.decide", version: 1, operation: "command", action: { title: "回答助理任务要你确认的操作",
+  decide: own({ capability_id: "assistant.background.decide", operation: "command", action: { title: "回答助理任务要你确认的操作",
     description: "同意或拒绝一项助理工作里等你确认的那一步操作；拒绝时可以带上怎么改，这项工作按你说的接着办。只作用于这一条待确认的操作。", kind: "operation", effect: "local_write", scope: "project",
     audiences: ["user"], permissions: [], subject_kinds: [ASSISTANT_WORK_KIND],
     input_schema: inputSchemaFor<AssistantDecideInput>()({ type: "object", properties: { work_id: { type: "string", minLength: 1, maxLength: 200 }, review_id: { type: "string", minLength: 1, maxLength: 200 },
-      version: { type: "string", minLength: 1, maxLength: 200 }, decision: { enum: ["approve", "reject"] }, note: { type: "string", minLength: 1, maxLength: 2000 } }, required: ["work_id", "review_id", "version", "decision"] } as const),
+      version: { type: "string", minLength: 1, maxLength: 200 }, decision: { enum: ["approve", "reject"] }, note: { type: "string", minLength: 1 } }, required: ["work_id", "review_id", "version", "decision"] } as const),
     output_schema: { type: "object", properties: { decided: { enum: ["approve", "reject"] } }, required: ["decided"] } } } as ActionDefinition<AssistantDecideInput, { decided: "approve" | "reject" }>),
-  servesList: own(defineTaskServesAction("list", "assistant.serves.list", 1, [ASSISTANT_WORK_KIND], "助理任务为哪个事件办", [])),
-  servesBind: own(defineTaskServesAction("bind", "assistant.serves.bind", 1, [ASSISTANT_WORK_KIND], "把助理任务挂到事件", [])),
-  servesRelease: own(defineTaskServesAction("release", "assistant.serves.release", 1, [ASSISTANT_WORK_KIND], "把助理任务从事件移开", [])),
-  servesCreate: own(defineTaskServesAction("create", "assistant.serves.create", 1, [ASSISTANT_WORK_KIND], "把助理任务登记成事件", [])),
+  servesList: own(defineTaskServesAction("list", "assistant.serves.list", [ASSISTANT_WORK_KIND], "助理任务为哪个事件办", [])),
+  servesBind: own(defineTaskServesAction("bind", "assistant.serves.bind", [ASSISTANT_WORK_KIND], "把助理任务挂到事件", [])),
+  servesRelease: own(defineTaskServesAction("release", "assistant.serves.release", [ASSISTANT_WORK_KIND], "把助理任务从事件移开", [])),
+  servesCreate: own(defineTaskServesAction("create", "assistant.serves.create", [ASSISTANT_WORK_KIND], "把助理任务登记成事件", [])),
 } as const;
 
 /**
@@ -62,7 +64,7 @@ export const ASSISTANT_LINE_ACTIONS = {
 export interface AssistantTaskTableRow { subject: ActionSubject; title: string; state: StateRingState; step?: string; waiting: boolean; who: string; from: string; serves: ActionSubject[]; asks: string[]; updated_at: string }
 export interface AssistantTaskTable { tasks: AssistantTaskTableRow[]; unreadable: string[] }
 const SUBJECT = { type: "object", properties: { kind: { type: "string" }, id: { type: "string" } }, required: ["kind", "id"] } as const;
-export const ASSISTANT_TASK_TABLE_ACTION = own({ capability_id: "assistant.background.read", version: 1, operation: "query", action: { title: "后台任务办到哪了",
+export const ASSISTANT_TASK_TABLE_ACTION = own({ capability_id: "assistant.background.read", operation: "query", action: { title: "后台任务办到哪了",
   description: "读取这个项目里此刻正在办、或等着用户处理的后台任务：各是什么、办到哪一步、谁在办、为线上的哪个事件办、在等用户定什么。只读：不能停止任务，也不能替用户回答它问的事。用户问「现在后台有哪些在办」「那件事办得怎样了」时用。",
   kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["agent"], permissions: [], subject_kinds: [],
   input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }),
@@ -80,9 +82,9 @@ export function assistantTaskTable(table: BackgroundTasksReadResult): AssistantT
 
 /** How the Assistant service reads that table: as the person, in that project, through the mainline service — the providers answer nobody else (S-49). */
 export const personTaskTable = <Reference>(reference: ((projectId: string) => Promise<Reference>) | undefined,
-  client: (reference: Reference) => { invoke(action: { capability_id: string; version: number; provider_id: string }, input: unknown): Promise<unknown> }): AssistantLineSource["table"] => async projectId => {
+  client: (reference: Reference) => { invoke(action: { capability_id: string; provider_id: string }, input: unknown): Promise<unknown> }): AssistantLineSource["table"] => async projectId => {
   if (!reference) throw assistantErrors.scope("当前宿主未提供项目上下文");
-  return await client(await reference(projectId)).invoke({ capability_id: mainlineActions.tasks.capability_id, version: mainlineActions.tasks.version, provider_id: MAINLINE_PROVIDER_ID }, {}) as BackgroundTasksReadResult;
+  return await client(await reference(projectId)).invoke({ capability_id: mainlineActions.tasks.capability_id, provider_id: MAINLINE_PROVIDER_ID }, {}) as BackgroundTasksReadResult;
 };
 
 /** What the line needs of the Assistant service: the person's works in a project with their state now, the task's own record, and its stop. */
@@ -119,20 +121,20 @@ export const eventBehind = (parent: StoredWork): StoredWork["serves"] =>
   parent.reply_target || parent.delegated_by ? undefined : parent.serves?.length ? parent.serves.map(one => ({ ...one })) : [{ kind: ASSISTANT_WORK_KIND, id: parent.work_id }];
 const servesOf = (work: StoredWork): ActionSubject[] => isEvent(work) ? [subjectOf(work)] : (work.serves ?? []).map(one => ({ kind: one.kind, id: one.id }));
 
-export function assistantWorkEvents(works: ReadonlyArray<{ work: StoredWork; state: AssistantWorkState }>): WorkEvent[] {
+export function assistantWorkEvents(works: ReadonlyArray<{ work: StoredWork; state: AssistantWorkState }>, window?: WorkEventWindow): WorkEvent[] {
   // A part still going keeps the event it is done for on the line, though the conversation itself has paused.
   const partsGoing = new Set(works.filter(({ work, state }) => !isEvent(work) && assistantUnderWay(state))
     .flatMap(({ work }) => (work.serves ?? []).filter(one => one.kind === ASSISTANT_WORK_KIND).map(one => one.id)));
-  return works.filter(({ work, state }) => isEvent(work) && (assistantUnderWay(state) || partsGoing.has(work.work_id))).map(({ work, state }): WorkEvent => ({
-    event_id: work.work_id, subject: subjectOf(work), title: nameOf(work), summary: words(state), content: "", facts: [], category: "personal",
-    placement: "active", occurred_at: work.updated_at, state: RING[state],
+  return works.filter(({ work, state }) => isEvent(work) && (assistantUnderWay(state) || partsGoing.has(work.work_id) || state === "completed" && !!window && withinWorkEventWindow(work.updated_at, window))).map(({ work, state }): WorkEvent => ({
+    event_id: work.work_id, ...(state === "completed" ? { event_kind: "work-finished" } : {}), subject: subjectOf(work), title: nameOf(work), summary: words(state), content: "", facts: [], category: "personal",
+    placement: state === "completed" && !partsGoing.has(work.work_id) ? "occurred" : "active", occurred_at: work.updated_at, state: RING[state],
     // What waits on the person is said by the task table's row for the same work, so the line counts it once.
     needs_attention: false, open: openOf(work) }));
 }
 
 /** The held effects of a work as what its row asks (WLN-10): one decision an effect, by the review's own id, so an answer reaches that effect only. */
 function decisionsOf(work: StoredWork, reviews: readonly AssistantPendingReview[], acceptance?: ReviewRequest): BackgroundTaskDecision[] {
-  const action = { capability_id: ASSISTANT_LINE_ACTIONS.decide.capability_id, version: ASSISTANT_LINE_ACTIONS.decide.version }, name = nameOf(work);
+  const action = { capability_id: ASSISTANT_LINE_ACTIONS.decide.capability_id }, name = nameOf(work);
   const held = reviews.flatMap(review => {
     const input = (decision: "approve" | "reject") => ({ work_id: work.work_id, review_id: review.review_id, version: review.version, decision });
     const said = { name, what: review.summary || uiText.text("workbench.assistant-line.this-step") };
@@ -144,8 +146,8 @@ function decisionsOf(work: StoredWork, reviews: readonly AssistantPendingReview[
          ...(reject ? [{ role: "revise" as const, action, input: input("reject"), summary: uiText.text("workbench.assistant-line.revise-step", said) },
            { role: "reject" as const, action, input: input("reject"), summary: uiText.text("workbench.assistant-line.reject-step", said) }] : [])];
     if (!answers.length) return [];
-    return [{ id: review.review_id, ...(review.reference ? { reference: review.reference } : {}), ask: review.summary || uiText.text("workbench.assistant-line.step-to-approve"), why: uiText.text("workbench.assistant-line.why-ask"),
-      changes: review.fields.map(field => ({ label: field.label || uiText.text("workbench.assistant-line.content"), value: field.value })),
+    return [{ id: review.review_id, ...(review.reference ? { reference: review.reference } : {}), ask: review.summary || uiText.text("workbench.assistant-line.step-to-approve"), why: review.decisions.approve.available ? uiText.text("workbench.assistant-line.why-ask") : say.text(review.decisions.approve.reason),
+      changes: review.fields.map(field => ({ label: field.label || uiText.text("workbench.assistant-line.content"), value: field.value, ...(field.format ? { format: field.format } : {}) })),
       answers }];
   });
   const acceptAll = acceptance?.choices.find(choice => choice.id === "accept_all" && choice.availability.available);
@@ -176,7 +178,7 @@ export function assistantBackgroundTasks(works: ReadonlyArray<{ work: StoredWork
       started_at: work.created_at, updated_at: work.updated_at,
       executor: work.executor.kind === "plugin" ? { kind: "plugin", label: work.executor.title } : work.character ? { kind: "character", label: work.character.title } : { kind: "assistant", label: uiText.text("workbench.assistant-line.assistant") },
       serves: [...servesOf(work), ...(work.work_item_id ? [{ kind: "work_item", id: work.work_item_id }] : [])], scope: "project",
-      commands: state === "paused" || !assistantUnderWay(state) ? [] : [{ role: "stop", action: { capability_id: ASSISTANT_LINE_ACTIONS.stop.capability_id, version: ASSISTANT_LINE_ACTIONS.stop.version }, input: { work_id: work.work_id }, summary: uiText.text("workbench.assistant-line.stop-work", { title: nameOf(work) }) }],
+      commands: state === "paused" || !assistantUnderWay(state) ? [] : [{ role: "stop", action: { capability_id: ASSISTANT_LINE_ACTIONS.stop.capability_id }, input: { work_id: work.work_id }, summary: uiText.text("workbench.assistant-line.stop-work", { title: nameOf(work) }) }],
       decisions: decisionsOf(work, reviews ?? [], acceptance), open: openOf(work),
     };
   });
@@ -204,7 +206,7 @@ export function assistantLineRegistration(source: () => AssistantLineSource): { 
   return { definitions, handlers: [
     bindActionHandler(A.events, async (window, caller): Promise<WorkEventCollection> => {
       assertWorkEventWindow(window);
-      return { source: sourceNamed(), events: assistantWorkEvents(await source().works(project(caller), caller)) };
+      return { source: sourceNamed(), events: assistantWorkEvents(await source().works(project(caller), caller), window) };
     }),
     bindActionHandler(A.tasks, async (_input, caller): Promise<BackgroundTaskCollection> => ({ source: sourceNamed(), tasks: assistantBackgroundTasks(await source().works(project(caller), caller)) })),
     bindActionHandler(A.stop, async (input, caller) => {
@@ -269,7 +271,7 @@ export function assistantLineSource(store: Pick<AssistantStore, "list" | "observ
   return {
     // A work last seen ended is read from that record; one that may be under way is read from its session.
     works: async (projectId, caller) => {
-      const scoped = store.list(actorId, { limit: 500 }).filter(work => work.project_ref?.project_id === projectId);
+      const scoped = store.list(actorId).filter(work => workPartition(work) === projectId);
       const reviewsByWork = acceptance ? await acceptance.read(projectId, scoped.filter(isTask), caller).catch(() => new Map<string, ReviewRequest>()) : new Map<string, ReviewRequest>();
       return Promise.all(scoped.map(async work => {
         const seen = store.observed.of(actorId, work.work_id);
@@ -283,7 +285,7 @@ export function assistantLineSource(store: Pick<AssistantStore, "list" | "observ
     },
     decide: async (workId, input, boundary, caller) => {
       if (acceptance && input.review_id === `acceptance:${workId}`) {
-        const found = store.list(actorId, { limit: 500 }).find(work => work.work_id === workId);
+        const found = store.list(actorId).find(work => work.work_id === workId);
         if (found && await acceptance.decide(found, input, boundary, caller)) return;
       }
       await service.outcomes.decide(workId, input, {
@@ -313,22 +315,18 @@ export function assertSameWorkItem(work: Pick<StoredWork, "work_item_id">, reque
 
 /**
  * Verifies a `work_item_id` against `system.mainline` as the caller before creating or routing a project work (MLN-16):
- * rejects personal scope, missing/forged ids, and ids belonging to another project.
+ * checks the mainline in the destination partition, including the personal space.
  */
 export async function verifyWorkItem(
   workItemId: string | undefined,
-  scope: AssistantScope,
   actions: (() => Promise<Pick<AgentActionClient, "invoke">>) | undefined,
 ): Promise<string | undefined> {
   const checked = workItemIdOf(workItemId);
   if (checked === undefined) return undefined;
-  if (scope.kind !== "project") {
-    throw assistantErrors.invalid("只有项目工作才能关联事项");
-  }
   const client = await actions?.();
   if (!client) throw assistantErrors.unsupported("这项工作现在读不到项目主线");
   const read = await client.invoke(
-    { capability_id: mainlineItemActions.read.capability_id, version: mainlineItemActions.read.version, provider_id: MAINLINE_PROVIDER_ID },
+    { capability_id: mainlineItemActions.read.capability_id, provider_id: MAINLINE_PROVIDER_ID },
     {},
   ) as MainlineReadResult;
   if (!read.mainline.items.some(item => item.item_id === checked)) {
@@ -354,7 +352,7 @@ export async function eventServes(input: AssistantSendInput, actions: (() => Pro
 export async function lineEventsFor(actions: Pick<AgentActionClient, "invoke"> | undefined): Promise<ActionSubject[]> {
   if (!actions) throw assistantErrors.unsupported("这项工作现在读不到事项线");
   const at = Date.now(), day = 86_400_000;
-  const line = await actions.invoke({ capability_id: mainlineActions.line.capability_id, version: mainlineActions.line.version, provider_id: MAINLINE_PROVIDER_ID },
+  const line = await actions.invoke({ capability_id: mainlineActions.line.capability_id, provider_id: MAINLINE_PROVIDER_ID },
     { from: new Date(at - 30 * day).toISOString(), to: new Date(at + 2 * day).toISOString(), now: new Date(at).toISOString() }) as WorkLineReadResult;
   return line.events.map(event => event.subject);
 }

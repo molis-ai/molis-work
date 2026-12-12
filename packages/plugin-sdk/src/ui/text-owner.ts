@@ -47,7 +47,7 @@ export function pluginTextOwner(manifest: TextOwnerManifest): TextOwner {
 export const draftTextOwner = (manifest: { readonly plugin_uuid?: unknown; readonly ui?: unknown }): TextOwner | null =>
   typeof manifest.plugin_uuid === "string" && isOwnerName(manifest.plugin_uuid) ? pluginTextOwner(manifest as TextOwnerManifest) : null;
 
-/** One of the platform's own owners of words (`workbench`, `im-ui`, `system.shelf`): its keys start with the last segment of its name. */
+/** One of the platform's own owners of words (`workbench`, `system.shelf`): its keys start with the last segment of its name. */
 export function platformTextOwner(name: string): TextOwner {
   if (!isOwnerName(name)) throw new TypeError("platformTextOwner needs the owner's name");
   return made(name, name.slice(name.lastIndexOf(".") + 1));
@@ -56,28 +56,23 @@ export function platformTextOwner(name: string): TextOwner {
 /** The platform's own words, and the owner every `common.*` key is bound to. */
 export const WORKBENCH_TEXT_OWNER: TextOwner = platformTextOwner(PLATFORM_TEXT_OWNER);
 
-/** Owners found by the first segment of a key (`t`): prefix → owner. Two owners of one prefix would answer each other's keys, so building one refuses that. */
+/** Owners found by the first segment of a key (`t`): prefix → owner. Platform prefixes stay owned by the platform. */
 export interface TextOwnerIndex {
   readonly prefixes: ReadonlyMap<string, string>;
 }
 
-/**
- * Where owners are found by the first segment of a key, two owners of one prefix would answer each other's keys: refuses `owner` when `taken`,
- * the owner that already holds its prefix, is another one.
- */
-export function refuseSharedTextPrefix(taken: string | null | undefined, owner: TextOwner): void {
-  if (taken !== null && taken !== undefined && taken !== owner.owner) {
-    throw uiTextErrors.text_owner_conflict(`${taken} 和 ${owner.owner} 的键都以 ${owner.prefix} 开头，t 分不出是谁的：改其中一个的 ui.locales.text_prefix`);
-  }
-}
+const isPlatformOwner = (owner: string): boolean => owner === PLATFORM_TEXT_OWNER || owner.startsWith("system.");
 
-/** The index of the owners in hand. An owner given twice keeps the last value (an upgrade may rename its words). */
+/** The index of the owners in hand. Platform prefixes stay protected; non-platform plugins may coexist without conflict (A-22). */
 export function textOwnerIndex(owners: Iterable<TextOwner>): TextOwnerIndex {
   const byOwner = new Map<string, TextOwner>();
   for (const owner of owners) byOwner.set(owner.owner, owner);
   const prefixes = new Map<string, string>();
   for (const owner of byOwner.values()) {
-    refuseSharedTextPrefix(prefixes.get(owner.prefix), owner);
+    const existing = prefixes.get(owner.prefix);
+    if (existing !== undefined && existing !== owner.owner && (isPlatformOwner(existing) || isPlatformOwner(owner.owner))) {
+      throw uiTextErrors.text_owner_conflict(`${existing} 和 ${owner.owner} 的键都以平台前缀 ${owner.prefix} 开头，不能占用平台前缀`);
+    }
     prefixes.set(owner.prefix, owner.owner);
   }
   return { prefixes };

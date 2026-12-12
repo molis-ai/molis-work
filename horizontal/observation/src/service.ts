@@ -9,7 +9,7 @@ import { handleHoldsList, handleHoldsPut, handleHoldsRelease } from "./holds.js"
 import type { ObservationKeys } from "./keys.js";
 import type { PluginPurge } from "./lifecycle.js";
 import { handleCleanupApply, handleCleanupPreview, handleSettingsGet, handleSettingsSet, handleSpaceGet } from "./management-actions.js";
-import { handleCoverageGet, handleEvidenceGet, handleRecordsQuery } from "./read-actions.js";
+import { handleCoverageGet, handleEvidenceGet, handleEvidenceList, handleRecordsQuery } from "./read-actions.js";
 import { handleReport } from "./report.js";
 import { factOwned, pendingRecord, type ObservationEnvironment, type Origin } from "./records.js";
 import { ObservationWriter } from "./writer.js";
@@ -20,10 +20,12 @@ export interface ObservationLayerOptions {
   readonly keys: (hasEvidence: () => boolean) => ObservationKeys;
   readonly flushDelayMs?: number;
   readonly batchRows?: number;
-  /** Additional coverage plan entries declared by installed plugins. */
-  readonly extraCoverage?: readonly CoveragePlanEntry[];
-  /** Plugin ids whose observation records belong to the `"flow"` bucket. */
-  readonly flowOwners?: ReadonlySet<string>;
+  /** Total stored disk rolling cap in bytes (L5-15; defaults to `OBSERVATION_LIMITS.max_disk_bytes`, 64 MiB). */
+  readonly maxDiskBytes?: number;
+  /** Additional coverage plan entries declared by installed plugins (static or resolved dynamically at read time). */
+  readonly extraCoverage?: readonly CoveragePlanEntry[] | (() => readonly CoveragePlanEntry[]);
+  /** Plugin ids whose observation records belong to the `"flow"` bucket (static or resolved dynamically at read time). */
+  readonly flowOwners?: ReadonlySet<string> | (() => ReadonlySet<string>);
 }
 
 /**
@@ -88,6 +90,7 @@ export class ObservationLayer {
       this.reportAction(shellEntry),
       defineAction(observationActions.recordsQuery, (caller, input) => handleRecordsQuery(deps, caller, input)),
       defineAction(observationActions.evidenceGet, (caller, input) => handleEvidenceGet(deps, caller, input)),
+      defineAction(observationActions.evidenceList, (caller, input) => handleEvidenceList(deps, caller, input)),
       defineAction(observationActions.coverageGet, (caller, input) => handleCoverageGet(deps, caller, input)),
       defineAction(observationActions.settingsGet, (caller) => handleSettingsGet(deps, caller)),
       defineAction(observationActions.settingsSet, (caller, input) => handleSettingsSet(deps, caller, input)),
@@ -110,7 +113,7 @@ export class ObservationLayer {
     this.writer.flush();
     const opened = this.writer.withDatabase(db => sweepExpiredRecords(db, this.options.env.now()));
     if (!opened) return null;
-    const result = opened.value;
+    const result = opened.value?.result ?? null;
     if (result && result.deleted_records > 0) this.writer.clearFolds();
     return result;
   }

@@ -1,5 +1,5 @@
 import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { DEFAULT_SESSION_TITLE } from "./session-title.js";
+import { sessionTitleFor } from "./session-title.js";
 import { CODING_SETTINGS_STYLES } from "./settings-styles.js";
 import { codingUsageSummary } from "./usage.js";
 import { CODING_SESSION_ASKS, CODING_SESSION_MARKS } from "./session-marks.js";
@@ -7,7 +7,6 @@ import type {
   SettingsPageModel,
   UiContribution,
   UiContributionDeclaration,
-  UiNestedContentModel,
   UiRenderRequest,
 } from "@molis-ai/molis-work-contracts/platform/ui";
 import { icon, renderButton, renderComposer, renderDirectoryHeading, renderDirectoryPanel, renderMenu, renderMenuItem, renderSettingRow, renderSettingsSection, renderSidebar } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -25,13 +24,6 @@ import {
 
 export const CODING_UI_CONTRIBUTION_ID = "io.molis.work.native.coding.ui.v1";
 export const CODING_SETTINGS_UI_CONTRIBUTION_ID = "io.molis.work.native.coding.settings.v1";
-
-/**
- * The two places Coding's page opens for the plugins it embeds (`ui.embedded_plugins`): their browsers' lists go in the directory
- * column, their readers beside the conversation. An embedded plugin fills one by declaring a surface that targets its id.
- */
-export const CODING_COMPANION_DIRECTORY_SLOT = "coding.companion-directory";
-export const CODING_COMPANION_RESULT_SLOT = "coding.companion-result";
 
 export type CodingUiSurface = "workbench";
 
@@ -57,7 +49,7 @@ export interface CodingUiPrimitives {
   formatDate(value: string): string;
 }
 
-export interface CodingUiModel extends UiNestedContentModel {
+export interface CodingUiModel {
   readonly route_prefix: string;
   readonly face: CodingDirectoryFace;
   readonly filter: CodingDirectoryFilter;
@@ -78,10 +70,7 @@ export const codingUiDescriptor: UiContributionDeclaration = {
     // copy in its directory (one list, user 2026-11-10, specs/unified-input-voice §10.4).
     { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
   ],
-  slots: [
-    { slot_id: CODING_COMPANION_DIRECTORY_SLOT, accepts: ["declarative-html"] },
-    { slot_id: CODING_COMPANION_RESULT_SLOT, accepts: ["declarative-html"] },
-  ],
+  slots: [],
 };
 
 
@@ -98,10 +87,10 @@ export const codingUiContribution: UiContribution<CodingUiModel> = {
 };
 
 /**
- * What the platform hands any plugin's stage when it renders: the route prefix, the shared primitives and what the plugins this one
- * embeds drew in its slots. The rest of Coding's page is Coding's own: its face, the session directory and the primitives it brings.
+ * What the platform hands any plugin's stage when it renders: the route prefix and the shared primitives.
+ * The rest of Coding's page is Coding's own: its face, the session directory and the primitives it brings.
  */
-export interface CodingUiHostModel extends UiNestedContentModel {
+export interface CodingUiHostModel {
   readonly route_prefix: string;
   readonly primitives: Pick<CodingUiPrimitives, "escape" | "text"> & Partial<CodingUiPrimitives>;
 }
@@ -119,7 +108,7 @@ export function codingUiView(directory: () => readonly CodingSessionEntry[]): Ui
     descriptor: codingUiDescriptor,
     render: request => codingUiContribution.render({ ...request, model: {
       route_prefix: request.model.route_prefix, face: "sessions", filter: "all", tools: [], workspace_path: null,
-      ...(request.model.nested ? { nested: request.model.nested } : {}), sessions: directory(),
+      sessions: directory(),
       primitives: { icon: codingIcon, formatDate: codingDate, ...request.model.primitives },
     } }),
   };
@@ -174,8 +163,7 @@ export function renderCodingDirectory(model: CodingUiModel): string {
       <p class="coding-face-note" data-coding-artifact-status role="status"></p><div class="coding-outline" data-coding-artifact-list></div>
       ${renderButton({label:uiText.text("coding.artifacts.refresh"),icon:"refresh",variant:"ghost",attrs:{"data-coding-artifact-refresh":""}})}
     </section>
-    ${renderCodingFilesFace(p)}
-    ${model.nested?.[CODING_COMPANION_DIRECTORY_SLOT] ?? ""}`,
+    ${renderCodingFilesFace(p)}`,
     })});
 }
 
@@ -185,7 +173,7 @@ export function renderCodingDirectory(model: CodingUiModel): string {
  * out, not shown; where the state asks something of the person the chip shows its short word (CODING_SESSION_ASKS).
  */
 export function renderCodingSessionRow(entry: CodingSessionEntry, p: CodingUiPrimitives): string {
-  const mark = CODING_SESSION_MARKS[entry.state], id = p.escape(entry.session_id), shown = entry.title === DEFAULT_SESSION_TITLE ? uiText.text("coding.session.new-title") : entry.title;
+  const mark = CODING_SESSION_MARKS[entry.state], id = p.escape(entry.session_id), shown = sessionTitleFor(entry);
   const state = p.escape(uiText.text(mark.label)), short = CODING_SESSION_ASKS[entry.state];
   return `<a class="mw-dir-row mw-dir-row--meta coding-session-row" href="#session-${p.escape(encodeURIComponent(entry.session_id))}" data-coding-session="${id}" aria-current="false">`
     + `<span class="mw-dir-row__icon">${p.icon(CODING_DIRECTORY_FACES[0].icon)}</span><span class="mw-dir-row__copy"><span class="mw-dir-row__headline">`
@@ -207,7 +195,7 @@ function renderEmpty(p: CodingUiPrimitives): string {
 }
 
 /**
- * 「本轮设置」 (screen-polish §6.7): the model's rows, then 「规则 N」 (batch12-design §3.7), whose way out when the output is the default location is the project's 输入与输出 settings.
+ * 「本轮设置」 (screen-polish §6.7): the model's rows, then 「规则 N」 (batch12-design §3.7), whose way out when the default directory is the default location is the project's 文件夹 settings.
  * The model's rows are the SDK's settings section (composer-model.ts fills its rows). The outer `coding-rules__body` is one item
  * of the form body's grid that keeps its own height: the rows clip what overflows them, so as a grid item of a body that is short
  * of room they would be squeezed to nothing instead of the body scrolling.
@@ -245,7 +233,7 @@ export function renderCodingWorkbench(model: CodingUiModel): string {
     <dialog class="mw-dialog mw-dialog--form" data-coding-step-dialog aria-label="${p.escape(uiText.text("coding.step.title"))}"><div class="mw-form mw-dialog__shell">
       <header class="mw-form__header"><h2>${p.escape(uiText.text("coding.step.title"))}</h2>${renderButton({label:uiText.text("coding.common.close"),variant:"ghost",attrs:{"data-coding-step-close":""}})}</header>
       <section class="mw-form__body"><div data-coding-step-detail></div><p>${p.escape(uiText.text("coding.step.note"))}</p>
-      <label class="mw-field"><span>${p.escape(uiText.text("coding.step.notes-label"))}</span><textarea class="mw-input" rows="4" maxlength="4000" data-coding-step-notes></textarea></label><p data-coding-step-status role="status"></p></section>
+      <label class="mw-field"><span>${p.escape(uiText.text("coding.step.notes-label"))}</span><textarea class="mw-input" rows="4" data-coding-step-notes></textarea></label><p data-coding-step-status role="status"></p></section>
       <footer class="mw-form__footer">${renderButton({label:uiText.text("coding.step.refresh"),variant:"secondary",attrs:{"data-coding-step-refresh":""}})}${renderButton({label:uiText.text("coding.step.accept"),attrs:{"data-coding-step-accept":""}})}${renderButton({label:uiText.text("coding.step.reject"),variant:"secondary",attrs:{"data-coding-step-reject":""}})}${renderButton({label:uiText.text("coding.step.rework"),variant:"secondary",attrs:{"data-coding-step-rework":""}})}</footer>
     </div></dialog>
     <dialog class="mw-dialog mw-dialog--form" data-coding-integration-dialog aria-label="${p.escape(uiText.text("coding.integration.title"))}"><div class="mw-form mw-dialog__shell">
@@ -263,8 +251,8 @@ export function renderCodingWorkbench(model: CodingUiModel): string {
     <dialog class="mw-dialog mw-dialog--form" data-coding-delegate-dialog aria-label="${p.escape(uiText.text("coding.delegate.title"))}"><form class="mw-form mw-dialog__shell">
       <header class="mw-form__header"><h2>${p.escape(uiText.text("coding.delegate.title"))}</h2></header>
       <section class="mw-form__body"><p>${p.escape(uiText.text("coding.delegate.note"))}</p>
-      <label class="mw-field"><span>${p.escape(uiText.text("coding.delegate.title-label"))}</span><input class="mw-input" data-coding-delegate-title maxlength="80" placeholder="${p.escape(uiText.text("coding.delegate.title-placeholder"))}"></label>
-      <label class="mw-field"><span>${p.escape(uiText.text("coding.delegate.task-label"))}</span><textarea class="mw-textarea" rows="5" maxlength="20000" data-fit data-coding-delegate-task required></textarea></label>
+      <label class="mw-field"><span>${p.escape(uiText.text("coding.delegate.title-label"))}</span><input class="mw-input" data-coding-delegate-title placeholder="${p.escape(uiText.text("coding.delegate.title-placeholder"))}"></label>
+      <label class="mw-field"><span>${p.escape(uiText.text("coding.delegate.task-label"))}</span><textarea class="mw-textarea" rows="5" data-fit data-coding-delegate-task required></textarea></label>
       <fieldset class="mw-field coding-delegate-outputs"><legend>${p.escape(uiText.text("coding.delegate.outputs-legend"))}</legend><div data-coding-delegate-outputs></div>${renderButton({label:uiText.text("coding.delegate.pick"),variant:"secondary",attrs:{"data-coding-delegate-pick":""}})}</fieldset>
       <p data-coding-delegate-status role="status"></p></section>
       <footer class="mw-form__footer">${renderButton({label:uiText.text("coding.common.cancel"),variant:"secondary",attrs:{"data-coding-delegate-cancel":""}})}<button class="mw-btn mw-btn--primary" type="submit" data-coding-delegate-create>${p.escape(uiText.text("coding.delegate.create"))}</button></footer>
@@ -273,7 +261,7 @@ export function renderCodingWorkbench(model: CodingUiModel): string {
       <header class="mw-form__header"><h2>${p.escape(uiText.text("coding.worktrees.title"))}</h2>${renderButton({label:uiText.text("coding.common.close"),variant:"ghost",attrs:{"data-coding-writer-directories-close":""}})}</header>
       <section class="mw-form__body"><div><p data-coding-writer-parent></p><p>${p.escape(uiText.text("coding.worktrees.note"))}</p>
       <p>${p.escape(uiText.text("coding.worktrees.note-parallel"))}</p></div>
-      <div data-coding-writer-directories-list></div><p data-coding-writer-directories-status role="status"></p><div data-coding-writer-directory-reviews></div></section>
+      <div data-coding-writer-directories-list></div><p data-coding-writer-directories-status role="status"></p></section>
       <footer class="mw-form__footer">${renderButton({label:uiText.text("coding.worktrees.refresh"),variant:"secondary",attrs:{"data-coding-writer-directories-refresh":""}})}${renderButton({label:uiText.text("coding.worktrees.save"),variant:"secondary",attrs:{"data-coding-writer-assignments-save":""}})}${renderButton({label:uiText.text("coding.worktrees.create"),attrs:{"data-coding-writer-directories-create":""}})}</footer>
     </div></dialog>
     <dialog class="mw-dialog mw-dialog--form" data-coding-workspace-dialog aria-label="${p.escape(uiText.text("coding.workspace.title"))}"><form class="mw-form mw-dialog__shell" data-coding-workspace-form>
@@ -311,8 +299,8 @@ export function renderCodingWorkbench(model: CodingUiModel): string {
       <section class="mw-form__body"><p>${p.escape(uiText.text("coding.progress.note"))}</p>
         <section class="coding-material" data-coding-progress-facts></section>
         <details class="mw-disclosure coding-material"><summary>${p.escape(uiText.text("coding.progress.source"))}</summary><pre data-coding-progress-source></pre></details>
-        <label class="mw-form__field">${p.escape(uiText.text("coding.progress.summary"))}<textarea class="mw-textarea" data-coding-progress-summary maxlength="10000" rows="4" placeholder="${p.escape(uiText.text("coding.progress.summary-placeholder"))}"></textarea></label>
-        <label class="mw-form__field">${p.escape(uiText.text("coding.progress.next"))}<textarea class="mw-textarea" data-coding-progress-next maxlength="10000" rows="2"></textarea></label>
+        <label class="mw-form__field">${p.escape(uiText.text("coding.progress.summary"))}<textarea class="mw-textarea" data-coding-progress-summary rows="4" placeholder="${p.escape(uiText.text("coding.progress.summary-placeholder"))}"></textarea></label>
+        <label class="mw-form__field">${p.escape(uiText.text("coding.progress.next"))}<textarea class="mw-textarea" data-coding-progress-next rows="2"></textarea></label>
         <p data-coding-progress-status role="status"></p>
       </section><footer class="mw-form__footer">
         ${renderButton({label:uiText.text("coding.progress.refresh"),variant:"secondary",attrs:{"data-coding-progress-refresh":""}})}
@@ -385,7 +373,6 @@ export function renderCodingWorkbench(model: CodingUiModel): string {
       <aside class="coding-tools" data-coding-tools>
         <nav class="coding-tool-tabs mw-toolbar" aria-label="${p.escape(uiText.text("coding.results.tools"))}"><h3 class="coding-tools-title">${p.escape(uiText.text("coding.results.title"))}</h3>${tools}<button class="mw-btn mw-btn--ghost coding-results-close" type="button" data-coding-results-close aria-label="${p.escape(uiText.text("coding.results.back"))}" title="${p.escape(uiText.text("coding.results.back"))}">${p.icon("x")}</button></nav>
         <nav class="coding-results-index mw-toggle-group" data-slot="toggle-group" data-coding-results-index aria-label="${p.escape(uiText.text("coding.results.index"))}" hidden></nav>
-        ${model.nested?.[CODING_COMPANION_RESULT_SLOT] ?? ""}
         <section class="coding-result coding-changed" data-coding-changed hidden aria-labelledby="coding-changed-title"><header class="coding-changed-head"><h3 id="coding-changed-title">${p.escape(uiText.text("coding.results.changed"))}</h3><span data-coding-changed-round></span></header><div class="coding-changed-list" data-coding-changed-list></div></section>
         <section class="coding-change" data-coding-change-reader aria-labelledby="coding-change-title" hidden>
           <header class="coding-change-head">
@@ -408,7 +395,7 @@ export function renderCodingWorkbench(model: CodingUiModel): string {
             <div class="coding-change-feedback-foot"><button class="mw-btn mw-btn--primary" type="button" data-coding-feedback-return disabled>${p.escape(uiText.text("coding.feedback.return"))}</button></div>
           </section>
         </section>
-        <div data-coding-host-reviews hidden aria-label="${p.escape(uiText.text("coding.results.reviews"))}"></div>
+        <div data-coding-writer-directory-reviews></div><div data-coding-host-reviews hidden aria-label="${p.escape(uiText.text("coding.results.reviews"))}"></div>
         ${renderRecoverySection(p)}
         <section class="coding-result coding-commands" data-coding-commands aria-labelledby="coding-commands-title" hidden><h3 id="coding-commands-title">${p.escape(uiText.text("coding.commands.title"))}</h3></section>
         <section class="coding-result coding-outcomes" data-coding-outcomes hidden aria-labelledby="coding-outcomes-title"><h3 id="coding-outcomes-title">${p.escape(uiText.text("coding.outcomes.title"))}</h3><div data-coding-outcome-list></div></section>
@@ -477,6 +464,7 @@ export interface CodingSettingsModel {
   readonly project_href?: string | null;
   readonly project_name?: string;
   readonly projects?: ReadonlyArray<{ project_id: string; name: string }>;
+  readonly mcp_connections?: ReadonlyArray<{ connection_id: string; display_name: string; mcp_endpoint?: string }>;
   readonly primitives: Pick<CodingUiPrimitives, "escape" | "text">;
 }
 
@@ -530,7 +518,7 @@ export function renderCodingSettings(model: CodingSettingsModel): string {
         control: `<a class="mw-btn mw-btn--secondary" href="/settings/coding-settings">${p.escape(uiText.text("coding.settings.switch-project"))}</a>`,
       })}<div class="mw-settings-section__block" data-mcp-servers></div>` })}
       ${renderSettingsSection({ title: uiText.text("coding.settings.mcp.add"), titleAttrs: { "data-mcp-form-title": true }, body: `<form data-mcp-config class="mw-settings-section__block coding-mcp-fields">
-          <label class="mw-field">${p.escape(uiText.text("coding.settings.mcp.name"))}<input class="mw-input" name="label" required maxlength="128" aria-label="${p.escape(uiText.text("coding.settings.mcp.name-label"))}"></label>
+          <label class="mw-field">${p.escape(uiText.text("coding.settings.mcp.name"))}<input class="mw-input" name="label" required aria-label="${p.escape(uiText.text("coding.settings.mcp.name-label"))}"></label>
           <label class="mw-field">${p.escape(uiText.text("coding.settings.mcp.transport"))}<select class="mw-select" name="transport" aria-label="${p.escape(uiText.text("coding.settings.mcp.transport-label"))}"><option value="http">${p.escape(uiText.text("coding.settings.mcp.transport.http"))}</option><option value="stdio">${p.escape(uiText.text("coding.settings.mcp.transport.stdio"))}</option></select></label>
           <div data-mcp-stdio class="coding-mcp-fields">
             <label class="mw-field">${p.escape(uiText.text("coding.settings.granted-workspace"))}<select class="mw-select" name="workspace" aria-label="${p.escape(uiText.text("coding.settings.mcp.workspace-label"))}"></select></label>
@@ -541,7 +529,7 @@ export function renderCodingSettings(model: CodingSettingsModel): string {
           <div data-mcp-http class="coding-mcp-fields" hidden>
             <label class="mw-field">${p.escape(uiText.text("coding.settings.mcp.endpoint"))}<input class="mw-input" name="endpoint" aria-label="${p.escape(uiText.text("coding.settings.mcp.endpoint-label"))}" placeholder="https://example.com/mcp"></label>
             <label class="mw-field">${p.escape(uiText.text("coding.settings.mcp.auth"))}<select class="mw-select" name="auth" aria-label="${p.escape(uiText.text("coding.settings.mcp.auth-label"))}"><option value="none">${p.escape(uiText.text("coding.settings.mcp.auth.none"))}</option><option value="connection">${p.escape(uiText.text("coding.settings.mcp.auth.connection"))}</option><option value="keep-existing">${p.escape(uiText.text("coding.settings.mcp.auth.keep"))}</option></select></label>
-            <label class="mw-field">${p.escape(uiText.text("coding.settings.mcp.account"))}<select class="mw-select" name="auth_connection_id" aria-label="${p.escape(uiText.text("coding.settings.mcp.account-label"))}"><option value="">${p.escape(uiText.text("coding.settings.mcp.choose-connection"))}</option></select></label><p>${p.escape(uiText.text("coding.settings.mcp.http-note"))}</p><a href="/settings/connections">${p.escape(uiText.text("coding.settings.mcp.connections"))}</a>
+            <label class="mw-field">${p.escape(uiText.text("coding.settings.mcp.account"))}<select class="mw-select" name="auth_connection_id" aria-label="${p.escape(uiText.text("coding.settings.mcp.account-label"))}"><option value="">${p.escape(uiText.text("coding.settings.mcp.choose-connection"))}</option>${(model.mcp_connections ?? []).map(connection => `<option value="${p.escape(connection.connection_id)}"${connection.mcp_endpoint ? ` data-mcp-endpoint="${p.escape(connection.mcp_endpoint)}"` : ""}>${p.escape(connection.display_name)}</option>`).join("")}</select></label><p>${p.escape(uiText.text("coding.settings.mcp.http-note"))}</p><a href="/settings/connections">${p.escape(uiText.text("coding.settings.mcp.connections"))}</a>
           </div>
           <label class="mw-field">${p.escape(uiText.text("coding.settings.mcp.timeout"))}<input class="mw-input" type="number" name="timeout" value="30000" min="1000" max="600000" aria-label="${p.escape(uiText.text("coding.settings.mcp.timeout-label"))}"></label>
           <label class="mw-check-row"><input class="mw-check" type="checkbox" name="enabled" checked>${p.escape(uiText.text("coding.settings.mcp.enabled"))}</label>
@@ -564,7 +552,10 @@ function executionLabel(execution: string, _p: Pick<CodingUiPrimitives, "text">)
 /**
  * The page is drawn from the platform's settings context alone (its view declares no `settings_data`): the roles are this plugin's own, from its Agent Manifest, and the runtimes, projects and the project the page was opened from are the Host's.
  */
-export function codingSettingsModel({ context, primitives }: SettingsPageModel): CodingSettingsModel {
+export function codingSettingsModel({ context, data, primitives }: SettingsPageModel): CodingSettingsModel {
+  const rawConnections = data && typeof data === "object" && "mcp_connections" in data && Array.isArray((data as { mcp_connections?: unknown }).mcp_connections)
+    ? (data as { mcp_connections: Array<{ connection_id: string; display_name: string; mcp_endpoint?: string }> }).mcp_connections
+    : undefined;
   return {
     roles: codingAgentManifest.roles.map(role => ({ ...role, execution: role.execution ?? "read-only" })),
     runtimes: context.runtimes.map(runtime => ({ ...runtime,
@@ -575,6 +566,7 @@ export function codingSettingsModel({ context, primitives }: SettingsPageModel):
     projects: context.projects.map(project => ({ project_id: project.project_id, name: project.name })),
     project_name: context.project?.name,
     project_href: context.project?.href ?? null,
+    ...(rawConnections ? { mcp_connections: rawConnections } : {}),
     primitives,
   };
 }

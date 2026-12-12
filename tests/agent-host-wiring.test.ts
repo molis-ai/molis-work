@@ -17,18 +17,19 @@ import {
 import { agentHostCapabilities } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentCollaborationActions } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type {
-  AgentManifest,
   AgentRuntimeAdapter,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 
 import { hostOwnClient } from "./fixtures/principals.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 /**
  * C4 的接线证明：组合根用 registerAction 把 Agent Host 的动作接进宿主，
  * 插件经动作真的够得到它。在此之前这条注册入口只有测试在调用。
  */
 
 const AGENT: AgentManifest = {
-  roles: [{ role_id: "reader", execution: "read-only", prompts: ["read"], host_tools: [] }],
+  roles: [{ role_id: "reader", name: "Reader", execution: "read-only", prompts: ["read"], host_tools: [] }],
   prompts: [{ prompt_id: "read", version: 1 }],
 };
 
@@ -36,7 +37,7 @@ const ownerInvocation = () => ({ consumer: "plugin", plugin: { project_id: "proj
   beforeEffect: async () => {}, assertAuthorityCurrent() {} });
 
 test("Run review reads refresh original receipts and isolate project, session, run and producer without granting approval", async () => {
-  const host = new AgentHost({ reviews: new AgentReviewQueue({ decisions: reviewDecisionStorage().store }) }), adapter = readOnlyAdapter("reviews"), session = { runtime_id: "reviews", session_id: "session-1" }, run = { session_id: "session-1", run_id: "r" };
+  const host = new AgentHost({ reviews: new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }) }), adapter = readOnlyAdapter("reviews"), session = { runtime_id: "reviews", session_id: "session-1" }, run = { session_id: "session-1", run_id: "r" };
   const original = adapter.readSession.bind(adapter);
   adapter.readSession = async () => ({ ...await original(session), runs: [run] }); host.register(adapter);
   const handlers = new Map<string, Function>(); let refreshes = 0, unavailable = false;
@@ -50,8 +51,8 @@ test("Run review reads refresh original receipts and isolate project, session, r
   for (const request of [base, { ...base, review_id: "other-session", run: { ...run, session_id: "elsewhere" } },
     { ...base, review_id: "other-run", run: { ...run, run_id: "elsewhere" } }, { ...base, review_id: "other-plugin", plugin_id: "foreign" }, { ...base, review_id: "other-board", project_id: "foreign" }]) host.reviews.request({ ...request, reference: { ...base.reference, id: request.review_id, owner: { ...base.reference.owner, project_id: request.project_id, plugin_id: request.plugin_id } } });
   host.reviews.request({ ...base, review_id: "other-install", reference: { ...base.reference, id: "other-install", owner: { ...base.reference.owner, install_id: "install-2" } } });
-  await assert.rejects(read({ project_id: "foreign" }, [session, run]));
-  await assert.rejects(read(context, [session, { ...run, session_id: "foreign" }]));
+  await assert.rejects(read({ project_id: "foreign" }, [session, run]), { code: "agent.session_unknown" });
+  await assert.rejects(read(context, [session, { ...run, session_id: "foreign" }]), { code: "agent.run_unknown" });
   assert.equal(refreshes, 0);
   let rows = await read(context, [session, run]); assert.equal(rows.length, 1); assert.equal(rows[0].receipt.status, "pending");
   rows[0].request.document.after_text = "forged";
@@ -67,7 +68,7 @@ test("Run review reads refresh original receipts and isolate project, session, r
 // reviews are that round's own. A reviewed integration that names the round as its source is the Git plugin's operation (`services.reviews`, run
 // null): Coding reads it through Git's `git.writers.integration.results@1`, and the round's reviews never carry it, whoever's installation it is.
 test("DEL-07 S-50: run reviews carry only the round's own reviews, never a plugin operation that names the round as its source", async () => {
-  const host = new AgentHost({ reviews: new AgentReviewQueue({ decisions: reviewDecisionStorage().store }) }), adapter = readOnlyAdapter("reviews"), session = { runtime_id: "reviews", session_id: "session-1" }, run = { session_id: "session-1", run_id: "r" };
+  const host = new AgentHost({ reviews: new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }) }), adapter = readOnlyAdapter("reviews"), session = { runtime_id: "reviews", session_id: "session-1" }, run = { session_id: "session-1", run_id: "r" };
   const original = adapter.readSession.bind(adapter);
   adapter.readSession = async () => ({ ...await original(session), runs: [run] }); host.register(adapter);
   const handlers = new Map<string, Function>();
@@ -125,7 +126,7 @@ test("组合根把 Agent Host 接进宿主之后，插件经动作够得到它",
   });
   const store = new LocalProjectDatabase(join(directory, "plugins.db"));
   try {
-    const agentHost = new AgentHost();
+    const agentHost = new AgentHost({ permissions: testPermissionService() });
     agentHost.register(readOnlyAdapter("fixture-read-only"));
 
     // 这一步就是原先缺的那一环：生产装配调用注册入口
@@ -134,13 +135,12 @@ test("组合根把 Agent Host 接进宿主之后，插件经动作够得到它",
       {
         agentHost: () => agentHost,
         authority: () => ({ manifest: AGENT, authorizedDirectories: [directory] }),
-        projectId: (runtime) => runtime.project_id,
+        projectId: (runtime: unknown) => (runtime as { project_id: string }).project_id,
       },
     );
 
     // 插件以自己的身份调（R8 第 4 批）
-    const plugin = callerPlugin("wiring", "project", {}, [agentHostCapabilities.listRuntimes, agentHostCapabilities.availableRoles, agentCollaborationActions.read, agentCollaborationActions.control]
-      .map(definition => definition.capability_id));
+    const plugin = callerPlugin("wiring", {});
     await startPlugin(localHost, reference, store, plugin);
     const client = hostOwnClient(localHost, reference), actions = plugin.actions(reference.project_id);
     const runtimes = await actions.invoke(agentHostCapabilities.listRuntimes, []);
@@ -168,7 +168,7 @@ test("组合根把 Agent Host 接进宿主之后，插件经动作够得到它",
     );
 
     // RAC-187: 列项目全部审批的入口已删（插件看自己一轮的审批走 readRunReviews），宿主里没有这一项
-    await assert.rejects(() => client.invoke({ capability_id: "agent.reviews.list.v1", version: 1, operation: "query" } as ActionDefinition, ["project-a"]), { code: "actions.missing" });
+    await assert.rejects(() => client.invoke({ capability_id: "agent.reviews.list.v1", operation: "query" } as ActionDefinition, ["project-a"]), { code: "actions.missing" });
   } finally {
     store.close();
     await localHost.closeProject(reference);
@@ -178,19 +178,19 @@ test("组合根把 Agent Host 接进宿主之后，插件经动作够得到它",
 });
 
 test('checkpoint capability enforces current project, authorized roots and declared writable roles', async () => {
-  const agentHost=new AgentHost(),adapter=readOnlyAdapter('checkpoints');let prepared=0;
+  const agentHost=new AgentHost({ permissions: testPermissionService() }),adapter=readOnlyAdapter('checkpoints');let prepared=0;
   const cp={checkpoint_id:'cp',session_id:'session-1',created_at:'2026-09-20T00:00:00Z',label:'a',directory:{canonical_path:'/allowed',realpath_verified:true}};
   Object.assign(adapter,{checkpoints:{list:async()=>[cp,{...cp,checkpoint_id:'foreign-root',directory:{...cp.directory,canonical_path:'/other'}}],prepareRewind:async()=>{prepared++;return {review_id:'pending'};}}});
   agentHost.register(adapter);
   const handlers=new Map<string,Function>();let allowed=['/allowed'];
-  registerAgentHostCapabilities({register:(definition,handler)=>{handlers.set(definition.capability_id,handler);return ()=>{};}},{agentHost:()=>agentHost,projectId:(ctx:{project_id:string})=>ctx.project_id,authority:()=>({manifest:{...AGENT,roles:[...AGENT.roles,{role_id:'writer',execution:'text-edit',prompts:[],host_tools:[]}]},authorizedDirectories:allowed})});
+  registerAgentHostCapabilities({register:(definition,handler)=>{handlers.set(definition.capability_id,handler);return ()=>{};}},{agentHost:()=>agentHost,projectId:(ctx:{project_id:string})=>ctx.project_id,authority:()=>({manifest:{...AGENT,roles:[...AGENT.roles,{role_id:'writer',name:'Writer',execution:'text-edit',prompts:[],host_tools:[]}]},authorizedDirectories:allowed})});
   const session={runtime_id:'checkpoints',session_id:'session-1'},context={project_id:'project-a'};
   // Called as the session's own plugin, as every Agent Host action is (R8): authority is the caller's, never a plugin the session names.
   const asOwner={consumer:'plugin',plugin:{project_id:'project-a',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'install-1',actor_id:'user',assertActive(){},declaration:{}},beforeEffect:async()=>{},assertAuthorityCurrent:()=>{}};
   const listed=handlers.get(agentHostCapabilities.listCheckpoints.capability_id)!,prepared_=handlers.get(agentHostCapabilities.prepareRewind.capability_id)!;
   const list=(ctx:object,input:unknown[])=>listed(ctx,input,asOwner),prepare=(ctx:object,input:unknown[])=>prepared_(ctx,input,asOwner);
   assert.deepEqual(await list(context,[session]),[cp]);
-  await assert.rejects(list({project_id:'foreign'},[session]));
+  await assert.rejects(list({project_id:'foreign'},[session]), { code: "agent.session_unknown" });
   await assert.rejects(prepare(context,[session,'cp','reader']),/当前方式不能回退/);
   await assert.rejects(prepare(context,[session,'foreign-root','writer']),/授权工作区/);assert.equal(prepared,0);
   await prepare(context,[session,'cp','writer']);assert.equal(prepared,1);
@@ -198,7 +198,7 @@ test('checkpoint capability enforces current project, authorized roots and decla
 });
 
 test("recovery capabilities bind project and exact session/run before allowing closure", async () => {
-  const agentHost = new AgentHost(), adapter = readOnlyAdapter("recovery");
+  const agentHost = new AgentHost({ permissions: testPermissionService() }), adapter = readOnlyAdapter("recovery");
   let closes = 0;
   const session = { runtime_id: "recovery", session_id: "session-1" }, run = { session_id: "session-1", run_id: "owned" };
   const readSession = adapter.readSession.bind(adapter);
@@ -213,15 +213,15 @@ test("recovery capabilities bind project and exact session/run before allowing c
   const invocation = ownerInvocation();
   const inspect = (source: object, input: unknown[]) => handlers.get(agentHostCapabilities.inspectRecovery.capability_id)!(source, input, invocation);
   const close = (source: object, input: unknown[]) => handlers.get(agentHostCapabilities.recoverRun.capability_id)!(source, input, invocation);
-  await assert.rejects(inspect({ project_id: "other" }, [session]));
-  await assert.rejects(close({ project_id: "other" }, [session, run, 1]));
-  await assert.rejects(close({ project_id: "project-a" }, [session, { ...run, session_id: "other" }, 1]));
-  await assert.rejects(close({ project_id: "project-a" }, [session, { ...run, run_id: "foreign" }, 1]));
+  await assert.rejects(inspect({ project_id: "other" }, [session]), { code: "agent.session_unknown" });
+  await assert.rejects(close({ project_id: "other" }, [session, run, 1]), { code: "agent.session_unknown" });
+  await assert.rejects(close({ project_id: "project-a" }, [session, { ...run, session_id: "other" }, 1]), { code: "agent.run_unknown" });
+  await assert.rejects(close({ project_id: "project-a" }, [session, { ...run, run_id: "foreign" }, 1]), { code: "agent.run_unknown" });
   assert.equal(closes, 0);
   await close({ project_id: "project-a" }, [session, run, 1]); assert.equal(closes, 1);
   // A subtask's interrupted round is closed through its parent only while the parent's recovery lists it as the subtask's.
   await close({ project_id: "project-a" }, [session, { session_id: "session-1", run_id: "child-run" }, 1]); assert.equal(closes, 2);
-  await assert.rejects(close({ project_id: "project-a" }, [session, { session_id: "other", run_id: "child-run" }, 1]));
-  await assert.rejects(close({ project_id: "other" }, [session, { session_id: "session-1", run_id: "child-run" }, 1]));
+  await assert.rejects(close({ project_id: "project-a" }, [session, { session_id: "other", run_id: "child-run" }, 1]), { code: "agent.run_unknown" });
+  await assert.rejects(close({ project_id: "other" }, [session, { session_id: "session-1", run_id: "child-run" }, 1]), { code: "agent.session_unknown" });
   assert.equal(closes, 2);
 });

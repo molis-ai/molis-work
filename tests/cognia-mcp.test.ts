@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
@@ -16,7 +17,7 @@ test("standard Cognia MCP clients share real imports and fixed bytes, isolate Ho
   const logged: HostLogEntry[] = []; t.after(captureHostLog(logged));
   const homes = await Promise.all([openTestHome(t), openTestHome(t)]);
   // Cognia works in a partition (batch 108): each Home's clients are bound to one project that has it.
-  const projects = new Map(await Promise.all(homes.map(async home => [home, await home.createProject("Knowledge", ["cognia"])] as const)));
+  const projects = new Map(await Promise.all(homes.map(async home => [home, await home.createProject("Knowledge", [builtinPluginUuid("cognia")])] as const)));
   const clients: Client[] = [];
   const grant = residentMcpGrants();
   const connect = async (resident: TestHome, access = "write") => {
@@ -29,7 +30,7 @@ test("standard Cognia MCP clients share real imports and fixed bytes, isolate Ho
     try { await client.connect(transport); } catch (error) { throw new Error(`${String(error)}\n${errors}`); }
     return client;
   };
-  const tool = (name: string) => molisWorkActionToolName({ capability_id: `cognia.${name}`, version: 1 });
+  const tool = (name: string) => molisWorkActionToolName({ capability_id: `cognia.${name}` });
   const call = async (client: Client, name: string, args: Record<string, unknown> = {}) => {
     const result = await client.callTool({ name: tool(name), arguments: args });
     assert.equal(result.isError, false, JSON.stringify(result)); return result.structuredContent as any;
@@ -62,8 +63,9 @@ test("standard Cognia MCP clients share real imports and fixed bytes, isolate Ho
     const manual = (await call(restarted, "material.create", { title: "Editable", body: "Original" })).material;
     const before = await call(reader, "material.get", { id: manual.id });
     await call(restarted, "material.update", { id: manual.id, etag: before.etag, title: "Updated", body: "Newest" });
-    assert.equal((await restarted.callTool({ name: tool("material.update"), arguments: { id: manual.id, etag: before.etag, title: "Stale", body: "Overwrite" } })).isError, true);
-    assert.equal((await call(reader, "material.get", { id: manual.id })).material.body, "Newest");
+    const staleUpdate = await call(restarted, "material.update", { id: manual.id, etag: before.etag, title: "Stale", body: "Saved LWW" });
+    assert.equal(staleUpdate.previous.body, "Newest");
+    assert.equal((await call(reader, "material.get", { id: manual.id })).material.body, "Saved LWW");
     await call(restarted, "material.delete", { id: manual.id });
     await call(restarted, "source.delete", { id: receipt.source_id });
     assert.equal((await call(reader, "workspace.get")).items.length, 0);

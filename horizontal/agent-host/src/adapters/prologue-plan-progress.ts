@@ -3,32 +3,41 @@ import type {
   AgentStepBoard,
   AgentStepProgressSummary,
   AgentStoryPoints,
+  AgentToolActivity,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { isValidFibonacciStoryPoints } from "../execution-plan.js";
+import { isValidStoryPoints } from "../execution-plan.js";
 
-export interface ReconciledStepEntry {
-  action: "confirm-done" | "rerun";
-  note: string;
-  at_ms: number;
-  count?: number;
-}
+/**
+ * The person's amendments and the step holder's intermediate progress, recorded by the Host. Step metrics and
+ * reconcile state are read from these facts. Report notes are for reading.
+ * `reported`: a board report at `at_ms` records a reconcile decision (otherwise the projection shows one for it).
+ */
+export type StepFact =
+  | { kind: "insert"; at_ms: number; insertion: NonNullable<AgentStepBoard["nodes"][number]["inserted"]> }
+  | { kind: "confirm-done" | "rerun"; at_ms: number; note: string; reported: boolean }
+  | { kind: "unblock"; at_ms: number; note: string; reported: true }
+  | { kind: "skip" | "remove-scope"; at_ms: number }
+  | { kind: "estimate"; at_ms: number; story_points: AgentStoryPoints | null; reason?: string }
+  | { kind: "progress"; at_ms: number; progress: number; basis: string };
 
-export type ReconciledStepMap = Record<string, ReconciledStepEntry>;
+/** A plan's step facts by step id, oldest first. */
+export type StepFactLog = Record<string, StepFact[]>;
 
-export function mergeReconciledSteps(maps: ReadonlyArray<ReconciledStepMap | undefined>): ReconciledStepMap {
-  const merged: ReconciledStepMap = {};
-  for (const map of maps) {
-    if (!map) continue;
-    for (const [stepId, entry] of Object.entries(map)) {
-      const existing = merged[stepId];
-      if (!existing || entry.at_ms > existing.at_ms || (entry.at_ms === existing.at_ms && (entry.count ?? 1) >= (existing.count ?? 1))) merged[stepId] = entry;
+/** The facts of every round that ran the same plan, as one log: each fact once, oldest first. */
+export function mergeStepFacts(logs: ReadonlyArray<StepFactLog | undefined>): StepFactLog {
+  const merged: StepFactLog = {};
+  for (const log of logs) {
+    for (const [stepId, facts] of Object.entries(log ?? {})) {
+      const seen = new Set((merged[stepId] ??= []).map(fact => JSON.stringify(fact)));
+      for (const fact of facts) if (!seen.has(JSON.stringify(fact))) { merged[stepId]!.push(fact); seen.add(JSON.stringify(fact)); }
     }
   }
+  for (const facts of Object.values(merged)) facts.sort((a, b) => a.at_ms - b.at_ms);
   return merged;
 }
 
 /**
- * Leaf-only Fibonacci story-point weighted progress (`Σ(sᵢ × pᵢ) / Σsᵢ`, CHO-29..33):
+ * Leaf-only story-point weighted progress (`Σ(sᵢ × pᵢ) / Σsᵢ`, CHO-29..33):
  * - Parent nodes (`id` referenced by any child's `parent_id`) never double-count on top of their children (CHO-31).
  * - Scope-removed leaves (`scope_removed`) leave the active denominator while keeping history (CHO-32),
  *   whereas unfinished or skipped steps stay in the denominator.
@@ -63,7 +72,7 @@ export function computeWeightedStepBoardProgress(
     if (parentIds.has(node.id)) continue;
     if (node.scope_removed) {
       removedScopeLeaves += 1;
-      if (isValidFibonacciStoryPoints(node.story_points)) removedScopePoints += node.story_points;
+      if (isValidStoryPoints(node.story_points)) removedScopePoints += node.story_points;
       continue;
     }
     const done = node.state === "succeeded" && !node.unknown_outcome;
@@ -73,7 +82,7 @@ export function computeWeightedStepBoardProgress(
       : typeof node.progress === "number" && Number.isFinite(node.progress)
         ? Math.min(0.99, Math.max(0, node.progress))
         : 0;
-    if (isValidFibonacciStoryPoints(node.story_points)) {
+    if (isValidStoryPoints(node.story_points)) {
       estimatedLeaves += 1;
       totalPoints += node.story_points;
       completedPointsRaw += node.story_points * leafProgress;
@@ -104,29 +113,28 @@ export function computeWeightedStepBoardProgress(
 }
 
 function isCommandWithUnknownOutcome(
-  item: { readonly name: string; readonly state: string; readonly output?: string },
+  item: Pick<AgentToolActivity, "name" | "state" | "command_end">,
   runEnded: boolean,
 ): boolean {
   if (item.name !== "run-command" && item.name !== "start-command") return false;
   if (item.state === "unknown") return true;
   if (runEnded && item.state === "started") return true;
   if (item.state !== "completed") return false;
-  return !/^exit (-?\d+|cancelled|timed-out)\b/.test(item.output ?? "");
+  return item.command_end === undefined || item.command_end === "signal";
 }
 
 /**
  * Project command receipts with unknown outcomes onto the step board (BL-222):
- * any step during which a command ended without a known exit code (`exit N`, `cancelled`, `timed-out`)
+ * any step during which a command has no verified numeric, cancelled or timed-out receipt
  * is marked `unknown_outcome: true` (unless reconciled afterward by `confirm-done`, or reset/rerun after `rerun`)
- * and excluded from step/point completion.
+ * and excluded from step/point completion. Reconcile decisions are the reports' `decision`, which only the Host sets.
  */
 export function applyUnknownCommandOutcomes(
   view: {
     readonly phase: string;
-    readonly activity: ReadonlyArray<{ readonly name: string; readonly state: string; readonly output?: string; readonly at?: string | null }>;
+    readonly activity: ReadonlyArray<Pick<AgentToolActivity, "name" | "state" | "command_end"> & { readonly at?: string | null; readonly output?: string }>;
   },
   stepBoard: AgentStepBoard,
-  reconciledSteps?: ReconciledStepMap,
 ): AgentStepBoard {
   const runEnded = isTerminalOrReconcilingAgentPhase(view.phase);
   const unknownCmds = view.activity.filter(item => isCommandWithUnknownOutcome(item, runEnded));
@@ -160,33 +168,21 @@ export function applyUnknownCommandOutcomes(
     }
     target ??= candidates.filter(node => !["not-started", "ready", "cancelled"].includes(node.state)).at(-1) ?? candidates.at(-1);
     if (!target) continue;
-    const confirmInReports = target.reports.some(r =>
-      r.note.trim().startsWith("用户核对完成：") && (!Number.isFinite(cmdMs) || r.at_ms >= cmdMs));
-    const confirmSaved = reconciledSteps?.[target.id]?.action === "confirm-done"
-      && (!Number.isFinite(cmdMs) || reconciledSteps[target.id]!.at_ms >= cmdMs);
+    const afterCommand = (r: { readonly at_ms: number }) => !Number.isFinite(cmdMs) || r.at_ms >= cmdMs;
+    const confirmed = target.reports.some(r => r.decision === "confirm-done" && afterCommand(r));
     let lastRerunIdx = -1;
     for (let i = target.reports.length - 1; i >= 0; i--) {
       const r = target.reports[i]!;
-      if (r.note.trim().startsWith("用户决定重新执行：") && (!Number.isFinite(cmdMs) || r.at_ms >= cmdMs)) {
+      if (r.decision === "rerun" && afterCommand(r)) {
         lastRerunIdx = i;
         break;
       }
     }
-    const savedRerunAt = reconciledSteps?.[target.id]?.action === "rerun"
-      && (!Number.isFinite(cmdMs) || reconciledSteps[target.id]!.at_ms >= cmdMs)
-      ? reconciledSteps[target.id]!.at_ms
-      : undefined;
-    const latestRerunAt = Math.max(
-      -Infinity,
-      ...(lastRerunIdx >= 0 ? [target.reports[lastRerunIdx]!.at_ms] : []),
-      ...(savedRerunAt !== undefined ? [savedRerunAt] : []),
-    );
-    const hasPostRerunCompletion = (lastRerunIdx >= 0 && lastRerunIdx < target.reports.length - 1)
-      || (Number.isFinite(latestRerunAt) && target.reports.some(r => !r.note.trim().startsWith("用户决定重新执行：") && r.at_ms > latestRerunAt));
-    const rerunAccounted = (lastRerunIdx >= 0 || Number.isFinite(latestRerunAt)) && (
-      target.state !== "succeeded" || hasPostRerunCompletion
-    );
-    if (!confirmInReports && !confirmSaved && !rerunAccounted) {
+    const rerunAt = lastRerunIdx >= 0 ? target.reports[lastRerunIdx]!.at_ms : undefined;
+    const hasPostRerunCompletion = rerunAt !== undefined && (lastRerunIdx < target.reports.length - 1
+      || target.reports.some(r => r.decision !== "rerun" && r.at_ms > rerunAt));
+    const rerunAccounted = rerunAt !== undefined && (target.state !== "succeeded" || hasPostRerunCompletion);
+    if (!confirmed && !rerunAccounted) {
       flaggedIds.add(target.id);
     }
   }

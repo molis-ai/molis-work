@@ -1,10 +1,11 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pagesActions, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { goalsActions, goalsArtifactInputActions, goalsDeliverableActions, GOALS_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-goals";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
-import { openSqliteConnection } from "@molis-ai/molis-work-storage";
+import { fixedVersionRows, openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { goalApplicationOf } from "./fixtures/goal-application.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
@@ -17,9 +18,9 @@ for (const role of [goalsDeliverableActions, goalsArtifactInputActions]) for (co
       const gate = new Promise<void>(resolve => { release = resolve; }), barrier = new Promise<void>(resolve => { reached = resolve; });
       const h = await openTestHome(t, { host: { actionAvailability: (_caller, action) =>
         disabled && action.capability_id === role.pin.capability_id ? { available: false, code: "actions.plugin_disabled", reason: "Parent disabled" } : { available: true } } });
-      const { host, home } = h, project = await h.createProject("Goal and Pages pin", ["goals", "pages"]);
+      const { host, home } = h, project = await h.createProject("Goal and Pages pin", ["goals", "pages"].map(builtinPluginUuid));
       const ref = project.reference, projectId = project.project_id;
-      const user: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId,
+      const user: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId,
         permissions: [...GOALS_ACTION_PERMISSIONS, ...PAGES_ACTION_PERMISSIONS] };
       const client = host.actionClient(ref), abort = new AbortController();
       const actions = bindActionClient(client, () => user);
@@ -40,21 +41,26 @@ for (const role of [goalsDeliverableActions, goalsArtifactInputActions]) for (co
           assert.equal(closed.work_status, "completed");
         }
         const created = await actions.invoke(pagesActions.create, { title: "Pinned", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Keep this snapshot" }] }] } });
-        const subject = { kind: "pages_document", id: created.document.id }, artifactId = "pages-" + created.document.id;
+        const subject = { kind: "pages_document", id: created.document.id };
+        const pinnedRows = () => artifacts.query.listArtifacts(projectId, { producer_plugin_id: PAGES_PLUGIN_ID }).filter(row => row.origin.kind === "pinned" && row.origin.subject.kind === subject.kind && row.origin.subject.id === subject.id);
         // The parent must check again once Pages commits its own atomic pin.
         const pagesReturned = () => {
           const pages = openSqliteConnection(partitionLibraryFile(home, projectId, PAGES_PLUGIN_ID), { readonly: true });
-          try { return pages.prepare("SELECT artifact_version FROM pages WHERE id=?").get(created.document.id)?.artifact_version === 1; }
+          try {
+            const row = fixedVersionRows(pages).get(pinnedRows()[0]!.version_uuid);
+            return row?.object_kind === subject.kind && row.object_id === subject.id && row.ordinal === 1
+              && row.source_revision === String(created.document.version);
+          }
           finally { pages.close(); }
         };
         const assertGrant = (target?: ActionReference) => {
           if (target?.capability_id === role.pin.capability_id && !parentAllowed) throw new ActionError("actions.forbidden", "Only the parent's exact grant was revoked");
         };
         // This trusted caller's live grant keeps Pages allowed. The barrier is in the real dispatch validation, never in a fake owner.
-        const caller: ActionCallContext = { ...user, actor_id: "mcp:pin-fixture", actor_kind: "runtime", runtime_session_id: "pin-session", audience: "mcp", signal: abort.signal,
+        const caller: ActionCallContext = { ...user, actor_id: "mcp:pin-fixture", principal: { kind: "mcp_client", client_id: "mcp:pin-fixture" }, runtime_session_id: "pin-session", audience: "mcp", signal: abort.signal,
           assert_authority_current: assertGrant,
           validate_authority: async target => {
-            const committed = artifacts.query.getArtifactVersion(projectId, { artifact_id: artifactId, version: 1 }) !== null;
+            const committed = pinnedRows().length === 1;
             if (!holding && (phase === "before_dispatch" ? target.capability_id === pagesActions.artifactPin.capability_id
               : target.capability_id === role.pin.capability_id && committed && pagesReturned())) {
               holding = true; reached(); await gate;
@@ -64,7 +70,7 @@ for (const role of [goalsDeliverableActions, goalsArtifactInputActions]) for (co
         const pending = client.invoke(caller, role.pin, { goal_id: "G1", subject });
         const settled = pending.then(() => "completed", () => "refused");
         assert.equal(await Promise.race([barrier.then(() => "barrier"), settled]), "barrier", "the parent must check again after the owner's async return");
-        const fixedAtBarrier = artifacts.query.listArtifactVersions(projectId, artifactId);
+        const fixedAtBarrier = pinnedRows();
         assert.equal(fixedAtBarrier.length, phase === "after_pin" ? 1 : 0);
         if (interruption === "revoke_parent") parentAllowed = false;
         if (interruption === "cancel") abort.abort(new ActionError("actions.cancelled", "Cancelled"));
@@ -75,20 +81,20 @@ for (const role of [goalsDeliverableActions, goalsArtifactInputActions]) for (co
         await assert.rejects(pending, { code });
         if (interruption === "archive_goal") {
           const edges = await host.withProject(ref, runtime => createContextLedger(runtime.store.db, { authorize: () => true }).query.list({ actor_id: user.actor_id, scope: { kind: "personal", id: projectId } }));
-          assert.deepEqual(edges.filter(edge => edge.source.module === "goals" && edge.source.id === "G1"), []);
+          assert.deepEqual(edges.filter(edge => edge.source.module === "plugins" && edge.source.plugin_id === builtinPluginUuid("goals") && edge.source.id === "G1"), []);
           await assert.rejects(client.invoke(user, role.list, { goal_id: "G1" }), { code: "goals.not_found" });
         } else {
           const listed = await client.invoke(user, role.list, { goal_id: "G1" }) as { items: unknown[]; next_cursor: string | null };
           assert.deepEqual(listed, { items: [], next_cursor: null });
         }
-        const versions = artifacts.query.listArtifactVersions(projectId, artifactId);
+        const versions = pinnedRows();
         assert.deepEqual(versions.map(row => row.version), phase === "after_pin" ? [1] : []);
         if (phase === "after_pin" && interruption !== "archive_goal") {
           parentAllowed = true; disabled = false;
-          const input = { goal_id: "G1", reference: { artifact_id: artifactId, version: 1 } };
+          const input = { goal_id: "G1", reference: { version_uuid: versions[0]!.version_uuid } };
           await client.invoke(user, role.add, input);
           assert.equal((await client.invoke(user, role.add, input) as { replayed: boolean }).replayed, true);
-          assert.deepEqual(artifacts.query.listArtifactVersions(projectId, artifactId).map(row => row.version), [1], "recovering the committed owner version does not pin it again");
+          assert.deepEqual(pinnedRows().map(row => row.version), [1], "recovering the committed owner version does not pin it again");
         }
       } finally { release(); }
     });

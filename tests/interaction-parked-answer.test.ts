@@ -1,3 +1,4 @@
+import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -7,9 +8,10 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { AssistantService, AssistantStore, LocalHost, assistantAuthority, hostQuestionTypes, installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore, LocalHost, assistantRoundActions, QUESTION_CARD_TYPES, installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 
 // specs/ai-interaction-experience AC-07 (§15.9, BL-156): a question the Assistant asked survives a restart. The round is parked
 // on it, the card takes the answer, and the next round carries it. A next round that cannot start leaves the answer queued
@@ -38,23 +40,23 @@ async function until<T>(read: () => T | Promise<T>, what: string): Promise<NonNu
 async function parkedWork(t: TestContext, name: string) {
   installHostUiText();
   const home = await mkdtemp(join(tmpdir(), `interaction-parked-${name}-`));
-  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const bodies: string[] = [];
   const modelEndpoint = await loopbackModel(t, async (input: string | URL | Request, init?: RequestInit) => {
     bodies.push(await new Request(input, init).text());
     return bodies.length === 1 ? reply({ name: "ask-user", input: ASKED }) : reply(undefined, "好的，按 45 分钟约。");
   });
   const open = async () => {
-    const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-    const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: `be2b7509-c08c-4daa-8a20-f8b94ad81e45${name}-test`, appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-      questionTypes: hostQuestionTypes(), modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
+    const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+    const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: `be2b7509-c08c-4daa-8a20-f8b94ad81e45${name}-test`, appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+      questionTypes: QUESTION_CARD_TYPES, modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
       resolveCredential: () => "fixture-only" });
     host.register(adapter);
     return { host, adapter };
   };
   let current = await open();
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => current.host, authority: async work => assistantAuthority(local, work, () => new Set()), projectTitle: async () => "项目" }, "web-user");
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => current.host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目" }, "web-user");
   t.after(async () => { service.continuations.close(); await current.adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); });
   const sent = await service.send({ text: "帮我约一个复盘会", request_id: randomUUID() }, { project_ref: project });
   const workId = sent.work.work_id;

@@ -8,7 +8,7 @@ import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient, type 
  */
 export function managementCaller(projectId: string, key = "management", permissions: readonly string[] = ["goals:read", "goals:write"]): ActionCallContext {
   return {
-    actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId,
+    actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId,
     permissions: [...permissions],
     user_action: { source: "management", conversation_ref: `management:${projectId}`, message_ref: `management:${key}` },
   };
@@ -37,7 +37,7 @@ export function managementGoals(client: ActionClient, projectId: string): BoundA
  */
 export function mcpRuntimeCaller(projectId: string, actorId = "runtime:client", session = "session"): ActionCallContext {
   return {
-    actor_id: actorId, audit_actor_id: `${actorId}:${session}`, runtime_session_id: session, actor_kind: "runtime",
+    actor_id: actorId, audit_actor_id: `${actorId}:${session}`, runtime_session_id: session,
     audience: "mcp", principal: { kind: "mcp_client", client_id: actorId }, project_id: projectId, permissions: ["goals:read", "goals:write"],
   };
 }

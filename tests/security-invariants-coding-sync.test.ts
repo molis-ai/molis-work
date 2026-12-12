@@ -1,3 +1,4 @@
+import { syncRefusal } from './fixtures/sync-refusal.js';
 import {createStaticPersonalSync as createPersonalSync} from './fixtures/static-personal-sync.js';
 import { partitionPluginSyncFixture } from './fixtures/project-plugin-sync.js';
 import {noEffect} from './fixtures/coding-sessions.js';
@@ -12,30 +13,32 @@ import {mkdtempSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
-import {CodingSessionStore,createCodingSyncBindings,codingManifest,codingContentReplicationDefinition,CODING_CONTENT_REPLICA_ID} from '@molis-ai/molis-work-plugin-coding';
-import {ensureStorageSpace,personalStorageSpace,validateProjectContentReplication} from '@molis-ai/molis-work-storage';
+import {CodingSessionStore,createCodingPlugin,codingManifest,codingContentReplicationDefinition,CODING_CONTENT_REPLICA_ID} from '@molis-ai/molis-work-plugin-coding';
+import { ensureStorageSpace, personalStorageSpace } from '@molis-ai/molis-work-storage';
+import { validateProjectContentReplication } from '@molis-ai/molis-work-module-sync-replication';
 import {createSyncConflictState} from '@molis-ai/molis-work-plugin-sdk';
 import type {ProjectReplicaRows,SyncEvent} from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 async function fixture(t:TestContext){
  const root=mkdtempSync(join(tmpdir(),'coding-owner-sync-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
  const homes=[join(root,'a'),join(root,'b')],space=personalStorageSpace('https://auth.example.test','work','alice');homes.forEach(home=>ensureStorageSpace(home,space));
  const project=await withMolisWorkProjectCatalog({homeDirectory:homes[0]},catalog=>catalog.createProject({display_name:'Coding facts',actor_id:'alice'}));
- const other=await withMolisWorkProjectCatalog({homeDirectory:homes[1]},catalog=>catalog.ensureSyncedProject({project_id:project.project_id,display_name:'Coding facts',actor_id:'alice'},()=>{}));
+ await withMolisWorkProjectCatalog({homeDirectory:homes[1]},catalog=>catalog.ensureSyncedProject({project_id:project.project_id,display_name:'Coding facts',actor_id:'alice'},()=>{}));
  let active=true;
  const authorize=()=>{if(!active)throw new Error('REVOKED');};
- const owners=homes.map(home=>partitionPluginSyncFixture({home,space,projectId:project.project_id,manifest:codingManifest,bindings:createCodingSyncBindings,collectionId:'sessions',authorize,
+ const owners=homes.map(home=>partitionPluginSyncFixture({home,space,projectId:project.project_id,definition:createCodingPlugin(),collectionId:'sessions',authorize,
    services:{savedHistory:{read:async()=>{throw new Error('NO_LIVE_HISTORY');},validate:readSavedAgentHistory,view:savedAgentHistoryView}}}));
  t.after(()=>owners.forEach(owner=>owner.close()));
  const stores=owners.map(owner=>new CodingSessionStore(owner.client)),replicas=owners.map(owner=>owner.replica);
  const definition=codingContentReplicationDefinition(readSavedAgentHistory);
  const contexts=owners.map(()=>({spaceId:space.spaceId,projectId:project.project_id,title:'Coding facts',authorize,conflictState:createSyncConflictState}));
  const create=async (index:number,id='session')=>(await stores[index]!.create(noEffect,{project_id:project.project_id,session_id:id,title:'Saved session',runtime_id:'source-runtime',at:'2026-10-19T00:00:00Z',goal_id:'unresolved-goal'}));
- const plan=async (index:number,id='session',expected=stores[index]!.planRevision(project.project_id,id))=>(await stores[index]!.savePlan(noEffect,project.project_id,id,expected,{revision:expected+1,
+ const plan=async (index:number,id='session',expected=stores[index]!.planRevision(project.project_id,id),task='Original complete request')=>(await stores[index]!.savePlan(noEffect,project.project_id,id,expected,{revision:expected+1,
   content:{title:'Saved plan',steps:[{title:'Inspect source',acceptance:'Report evidence'}],blockers:'',change_reason:''},
-  source:{session_id:id,run_id:'planning-run',task:'Original complete request',workspace_path:'/source-only-native-directory'},confirmed:null}));
+  source:{session_id:id,run_id:'planning-run',task,workspace_path:'/source-only-native-directory'},confirmed:null}));
  const send=(revision=1)=>{const mutation=replicas[0]!.next();assert.ok(mutation);const event={...mutation,revision};replicas[1]!.receive(event);replicas[0]!.acknowledge(mutation.key,mutation.operationId,revision);return event;};
  return {root,homes,space,project,owners,stores,replicas,definition,contexts,create,plan,send,revoke(){active=false;},allow(){active=true;}};
 }
@@ -55,17 +58,34 @@ test('S-116 PCSYNC-22/23 Coding saved metadata and complete plans travel through
  assert.equal(f.replicas[1]!.next(),null);assert.deepEqual(f.replicas[1]!.conflicts(),[]);
  (await f.stores[0]!.setSteps(noEffect,'session',{mine:1,subtasks:0,unowned:0}));(await f.stores[0]!.setBackground(noEffect,'session',[]));
  (await f.stores[0]!.setState(noEffect,p,'session','done','2026-10-19T00:03:00Z'));
- assert.throws(()=>f.replicas[0]!.next(),{code:'storage.sync_busy'},'a terminal SDK transition stays pending until its complete history is captured; private cache polling alone adds no portable body');
+ assert.throws(()=>f.replicas[0]!.next(),{code:'sync_journal.sync_busy',kind:'conflict'},'a terminal SDK transition stays pending until its complete history is captured; private cache polling alone adds no portable body');
 });
 
-test('S-116 PCSYNC-12/22 saved input clocks reject old editors after adoption and accepted runs never clear newer typing',async t=>{
+test('S-116 PCSYNC-12/22 saved input clocks advance monotonically after adoption and accepted runs never clear newer typing',async t=>{
  const f=await fixture(t);(await f.create(0));(await f.stores[0]!.inputs.write(noEffect,'session',0,{draft:'First input'}));f.send();
  (await f.stores[1]!.inputs.write(noEffect,'session',1,{draft:'My concurrent typing'}));(await f.stores[0]!.inputs.write(noEffect,'session',1,{draft:'Other device input',question_drafts:{q:'All answer text'}}));const event=f.send(2);
  f.replicas[1]!.resolve(event.key,'remote',2);assert.deepEqual(f.stores[1]!.inputs.read('session'),{draft:'Other device input',question_drafts:{q:'All answer text'},revision:3});
- (await assert.rejects(async ()=>(await f.stores[1]!.inputs.write(noEffect,'session',2,{draft:'Stale text'})),{code:'coding.inputs_changed'}));
- const next=(await f.stores[1]!.inputs.write(noEffect,'session',3,{draft:'Typing after accepted run'}));assert.equal(next.revision,4);
+ // D6 / S-117: local write with a stale premise succeeds LWW, never lowers the high-water mark, and returns previous for undo.
+ const next=(await f.stores[1]!.inputs.write(noEffect,'session',2,{draft:'Typing after accepted run'}));
+ assert.equal(next.revision,4);assert.deepEqual(next.previous,{draft:'Other device input',question_drafts:{q:'All answer text'},revision:3});
  assert.equal((await f.stores[1]!.inputs.clearIfUnchanged(noEffect,'session',3)),false);assert.equal(f.stores[1]!.inputs.read('session').draft,'Typing after accepted run');
  assert.equal((await f.stores[1]!.inputs.clearIfUnchanged(noEffect,'session',4)),true);assert.deepEqual(f.stores[1]!.inputs.read('session'),{draft:'',question_drafts:{q:'All answer text'},revision:5});
+});
+
+test('a long saved session title, plan request, composer and answer keep their full text through sync', async t => {
+ const f = await fixture(t), project = f.project.project_id;
+ const title = 'renamed  session '.repeat(100) + 'end';
+ const task = 'context\n\n'.repeat(12_000) + 'actual request';
+ const draft = 'more  draft\n'.repeat(9_000) + 'complete';
+ const answer = 'more\r\nanswer '.repeat(9_000) + 'complete';
+ await f.create(0);
+ await f.stores[0]!.rename(noEffect, project, 'session', title, '2026-10-19T00:01:00Z');
+ await f.plan(0, 'session', 0, task);
+ await f.stores[0]!.inputs.write(noEffect, 'session', 0, { draft, question_drafts: { question: answer } });
+ f.send();
+ assert.equal(f.stores[1]!.get(project, 'session').title, title);
+ assert.equal(f.stores[1]!.plan(project, 'session')?.source.task, task);
+ assert.deepEqual(f.stores[1]!.inputs.read('session'), { draft, question_drafts: { question: answer }, revision: 1 });
 });
 
 test('S-116 PCSYNC-23 active or uncertain local execution blocks remote overwrite and explicit adoption, then preserves its local binding',async t=>{
@@ -73,7 +93,7 @@ test('S-116 PCSYNC-23 active or uncertain local execution blocks remote overwrit
  (await f.stores[1]!.setRuntimeSession(noEffect,p,'session','target-only-sdk','2026-10-19T00:01:00Z'));(await f.stores[1]!.setState(noEffect,p,'session','running','2026-10-19T00:02:00Z'));
  (await f.stores[0]!.rename(noEffect,p,'session','Remote title','2026-10-19T00:03:00Z'));const event=f.send(2);
  assert.equal(f.stores[1]!.get(p,'session').title,'Saved session');assert.equal(f.replicas[1]!.conflicts()[0]!.waiting,true);
- assert.throws(()=>f.replicas[1]!.resolve(event.key,'remote',event.revision),/关联资产尚未到达/);
+ assert.throws(()=>f.replicas[1]!.resolve(event.key,'remote',event.revision),syncRefusal('sync.dependency_pending'));
  (await f.stores[1]!.setState(noEffect,p,'session','reconcile-required','2026-10-19T00:04:00Z'));f.replicas[1]!.retryWaiting!();assert.equal(f.stores[1]!.get(p,'session').title,'Saved session');
  // No Run was created in this metadata-only fixture; clear its transient execution cache to idle. Real completed SDK history is tested below.
  (await f.stores[1]!.setState(noEffect,p,'session','idle','2026-10-19T00:05:00Z'));f.replicas[1]!.retryWaiting!();
@@ -85,7 +105,7 @@ test('S-116 PCSYNC-12/23 a tombstone cannot bypass execution guards and editor h
  const f=await fixture(t),p=f.project.project_id;(await f.create(0));(await f.plan(0));const first=f.send();
  (await f.stores[1]!.setState(noEffect,p,'session','paused','2026-10-19T00:01:00Z'));
  const removed:SyncEvent={...first,operationId:'remote-delete',base:1,revision:2,value:null};f.replicas[1]!.receive(removed);
- assert.equal(f.stores[1]!.get(p,'session').state,'paused');assert.throws(()=>f.replicas[1]!.resolve(removed.key,'remote',2),/关联资产尚未到达/);
+ assert.equal(f.stores[1]!.get(p,'session').state,'paused');assert.throws(()=>f.replicas[1]!.resolve(removed.key,'remote',2),syncRefusal('sync.dependency_pending'));
  (await f.stores[1]!.setState(noEffect,p,'session','done','2026-10-19T00:02:00Z'));f.replicas[1]!.retryWaiting!();assert.equal(f.stores[1]!.list(p).length,0);
  (await f.create(1));assert.equal(f.stores[1]!.planRevision(p,'session'),2);
  (await assert.rejects(async ()=>(await f.plan(1,'session',0)),/计划已被另一页面修改/));(await assert.rejects(async ()=>(await f.plan(1,'session',1)),/计划已被另一页面修改/));
@@ -108,7 +128,7 @@ test('S-116 PCSYNC-01/14 malformed Coding owner content cannot create a project,
  const f=await fixture(t);(await f.create(0));(await f.plan(0));(await f.stores[0]!.inputs.write(noEffect,'session',0,{draft:'Complete saved input'}));const event={...f.replicas[0]!.next()!,revision:1};
  const previous=process.env.MOLIS_WORK_SYNC_ORIGIN;process.env.MOLIS_WORK_SYNC_ORIGIN='https://sync.example.test';
  t.after(()=>{if(previous===undefined)delete process.env.MOLIS_WORK_SYNC_ORIGIN;else process.env.MOLIS_WORK_SYNC_ORIGIN=previous;});
- const collection=codingManifest.sync!.collections[0]!,selection={plugin_id:codingManifest.plugin_uuid,publisher_id:codingManifest.publisher.publisher_id,publisher_signature:codingManifest.publisher.signature,collection_id:collection.id,schema_version:collection.schema_version};
+ const collection=codingManifest.sync!.collections[0]!,selection={plugin_uuid:codingManifest.plugin_uuid,collection_id:collection.id};
  let incoming:unknown=null;
  t.mock.method(globalThis,'fetch',async(input:URL|string)=>{const url=new URL(String(input));
   if(url.pathname==='/v1/round')return syncRoundResponse({spaceId:f.space.spaceId,revision:1,selections:[selection]},(incoming as {revision:number}|null)?.revision??0);
@@ -133,7 +153,7 @@ test('S-116 PCSYNC-01/14 malformed Coding owner content cannot create a project,
   const client=(await createPersonalSync(home,f.space,lease,withMolisWorkProjectCatalog,check))!;
   try{await client.run();assert.notEqual(client.status().error,null);assert.deepEqual(await client.withCatalog({homeDirectory:home},catalog=>catalog.listProjects()),[]);}finally{client.close();}
  }
- assert.throws(()=>validateProjectContentReplication(event.value,[f.definition],{...f.contexts[0]!,spaceId:'foreign'}));
+ assert.throws(()=>validateProjectContentReplication(event.value,[f.definition],{...f.contexts[0]!,spaceId:'foreign'}), { code: "storage.sync_sections_invalid" });
 });
 
 test('S-116 PCSYNC-06 late revocation rolls back imported rows and high-water marks together',async t=>{
@@ -142,7 +162,7 @@ test('S-116 PCSYNC-06 late revocation rolls back imported rows and high-water ma
  // The import runs on the Host's own connection to Coding's library, so the revocation is hooked where a trigger would fire. The session is
  // already there, so the copy updates its row in place (decision 105) and revocation lands right after that write, inside the import's transaction.
  const run=StatementSync.prototype.run;let written=false;
- StatementSync.prototype.run=function(this:StatementSync,...args:Parameters<typeof run>){const result=Reflect.apply(run,this,args);if(/^\s*(?:INSERT\b[^;]*?\bINTO|UPDATE)\s+"?coding_sessions\b/iu.test(this.sourceSQL)){written=true;f.revoke();}return result;};
+ (StatementSync.prototype as unknown as { run: (...args: unknown[]) => unknown }).run=function(this:StatementSync,...args:unknown[]){const result=Reflect.apply(run,this,args);if(/^\s*(?:INSERT\b[^;]*?\bINTO|UPDATE)\s+"?coding_sessions\b/iu.test(this.sourceSQL)){written=true;f.revoke();}return result;};
  try{assert.throws(()=>f.replicas[1]!.receive(event),/REVOKED/);}finally{StatementSync.prototype.run=run;}
  assert.ok(written,'the session row was written before the revocation was seen');f.allow();
  assert.equal(f.stores[1]!.get(p,'session').title,'Saved session');assert.deepEqual(f.stores[1]!.plan(p,'session'),before);assert.equal(f.stores[1]!.planRevision(p,'session'),1);
@@ -153,8 +173,8 @@ test('S-116 PCSYNC-06 late revocation rolls back imported rows and high-water ma
 test('canonical saved SDK conversations round-trip through the Coding owner with no target execution binding', {timeout:45000},async t=>{
  const f=await fixture(t),p=f.project.project_id,identity={project_id:p,plugin_id:codingManifest.plugin_uuid,install_id:'source-coding',actor_id:'web-user'};
  let calls=0;const modelEndpoint=await loopbackModel(t,async()=>cogniaModelResponse('Actual SDK reply '+(++calls)+' — 完整中文结尾'));
- const adapter=await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,app:{appId:'c1b98244-07c4-4ccb-b3df-d7eeb39157b5',appVersion:'1.0.0'},storageRoot:join(f.root,'sdk'),modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'fixture-only'});
- t.after(()=>adapter.close());const runtime=await adapter.createSession({...identity,workspace:'business',title:'Portable conversation'});
+ const adapter=await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,app:{appId:'c1b98244-07c4-4ccb-b3df-d7eeb39157b5',appVersion:'1.0.0'},storageRoot:join(f.root,'sdk'),modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'fixture-only'});
+ t.after(()=>adapter.close());const runtime=await adapter.createSession({...identity,workspace:'business',role_id:'reader',title:'Portable conversation'});
  (await f.stores[0]!.create(noEffect,{project_id:p,session_id:'conversation',title:'Portable conversation',runtime_id:'prologue',at:'2026-10-19T00:00:00Z'}));
  (await f.stores[0]!.setRuntimeSession(noEffect,p,'conversation',runtime.session_id,'2026-10-19T00:00:00Z'));
  const authorize=()=>{},owner={project_id:p,plugin_id:identity.plugin_id,actor_id:identity.actor_id};let revision=0;
@@ -178,7 +198,7 @@ test('canonical saved SDK conversations round-trip through the Coding owner with
  await assert.rejects(()=>adapter.savedHistory.read(runtime.session_id,{...owner,project_id:'foreign'},authorize),{code:'agent.history_scope'});
  await assert.rejects(()=>adapter.savedHistory.read(runtime.session_id,owner,()=>{throw new Error('REVOKED');}),/REVOKED/);
  const before=f.owners[1]!.client.all('SELECT archive_json FROM coding_saved_history');
- const bad=structuredClone(event),facts=(bad.value as {facts:Record<string,Record<string,import('@molis-ai/molis-work-contracts/platform/sync-transport').ProjectReplicaRow[]>>}).facts.coding_content!.coding_saved_history!;facts[0].archive_json=cutTerminal(facts[0].archive_json);
+ const bad=structuredClone(event),facts=(bad.value as {facts:Record<string,Record<string,import('@molis-ai/molis-work-contracts/platform/sync-transport').ProjectReplicaRow[]>>}).facts.coding_content!.coding_saved_history!;facts[0]!.archive_json=cutTerminal(String(facts[0]!.archive_json));
  f.replicas[1]!.receive({...bad,operationId:'damaged-history',base:event.revision,revision:event.revision+1});assert.deepEqual(f.owners[1]!.client.all('SELECT archive_json FROM coding_saved_history'),before);assert.ok(f.replicas[1]!.conflicts().length);
  assert.equal(calls,2,'validation and target reads remain passive');
 });

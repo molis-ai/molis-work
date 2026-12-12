@@ -8,12 +8,12 @@ const GATE_RULE_TEST_INPUTS = [
   "tests/secret-scan.test.ts", "tests/native-checks.test.mjs", "tests/page-assets-budget.test.ts",
   "tests/storage-baseline.test.ts", "tests/home-store-baselines.test.ts", "tests/release-assets.test.ts",
   "tests/installer-symlink-dependencies.test.ts", "tests/shell-page-gate.test.ts", "tests/artifact-type-gate.test.ts",
-  "tests/artifact-declaration-gate.test.ts", "tests/artifact-host-writers.test.ts",
+  "tests/artifact-declaration-gate.test.ts",
   "tests/affected-tests.test.ts", "tests/fixtures/ci-workflow.ts",
 ];
 const ACCOUNT_LOGIN_INPUTS = [
   ".github/", "horizontal/account/", "apps/desktop/", "apps/local-host/", "apps/workbench/",
-  "packages/contracts/", "packages/kernel/", "packages/storage/", "packages/test-kit/", "packages/design-system/", "packages/ui-host/",
+  "packages/contracts/", "packages/kernel/", "packages/storage/", "packages/sync-journal/", "packages/test-kit/", "packages/design-system/", "packages/ui-host/",
   "packages/plugin-runtime/", "packages/plugin-sdk/", "modules/sync-replication/",
   "scripts/account-", "scripts/central-account.test.mjs", "scripts/ci-test-selection.mjs", "scripts/ci-check-selection.mjs",
   "scripts/build-workspace.mjs", "scripts/workspace-packages.mjs", "scripts/machine-slot.mjs", "vendor/",
@@ -63,7 +63,7 @@ const GATE_DATA = [
   { inputs: ["tests/home-store-baselines.test.ts"], tests: [] },
   { inputs: ["tests/ci-shard-weights.json"], tests: ["tests/ci-shard-weights.test.ts", "tests/run-tests-shard.test.ts", "tests/ci-product-subset-plan.test.ts", "tests/ci-test-selection.test.ts"] },
   { inputs: ["docs/system/DEVELOPMENT-REQUIREMENTS.md"], tests: ["tests/affected-tests.test.ts"] },
-  { inputs: ["docs/platform/UI-PLATFORM.md", "tests/fixtures/web-route-table.snapshot.json", "tests/fixtures/goals-page-golden/golden.json"], tests: [] },
+  { inputs: ["docs/platform/UI-PLATFORM.md", "tests/fixtures/web-route-table.snapshot.json"], tests: [] },
 ];
 const designPrototype = /^docs\/design\/.+\.(?:html|css|js|svg)$/;
 // Machine-read documents that no guardrail test opens since 113-2 retired the document gates.

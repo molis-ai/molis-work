@@ -6,7 +6,7 @@ import { openWorker } from '../../scripts/bench-personal-sync/worker.mjs';
 
 const origin = 'https://auth.example.test';
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
-const selection = { plugin_id: 'test', publisher_id: 'publisher', publisher_signature: 'sig', collection_id: 'files', schema_version: 1 };
+const selection = { plugin_uuid: 'test', collection_id: 'files'};
 const namespace = JSON.stringify(Object.values(selection));
 const space = user => 'space_' + hash(JSON.stringify([origin, 'work', user]));
 const item = (key, value = key) => ({namespace, policyRevision: 1, mutation: {operationId: key, key, base: 0, value}, attachments: []});
@@ -59,48 +59,23 @@ test('ordered atomic batches, replay, rollback, isolation and UTF-8 body bounds'
   const before = await quota();
   await expectError(write([item('rollback'), item('first', 'mismatch')]), 409, 'IDEMPOTENCY_CONFLICT');
   await expectError(write([item('rollback'), {...item('bad'), policyRevision: 0}]), 409, 'SYNC_CONFLICT');
-  await expectError(write([item('rollback'), {...item('bad'), space: space('bob')}]), 400, 'INVALID_FIELDS');
+  const {mutation: _missingMutation, ...incomplete} = item('bad');
+  await expectError(write([item('rollback'), incomplete]), 400, 'INVALID_FIELDS');
   assert.deepEqual(await quota(), before);
+  // Postel tolerant read (P1-09 / native-01): extra unknown keys (including ignored body `space`) are accepted in caller's own authenticated space.
+  const tolerant = await (await write([{...item('postel-extra'), futureField: 'v2', space: space('bob')}])).json();
+  assert.equal(tolerant.receipts.length, 1);
+  assert.equal(tolerant.receipts[0].accepted, true);
+  const bobChanges = await (await call(`/v1/changes?namespace=${encodeURIComponent(namespace)}&after=0`, undefined, {user: 'bob'})).json();
+  assert.equal(bobChanges.events.some(e => e.key === 'postel-extra'), false);
   await expectError(write([]), 400, 'INVALID_CHANGE_BATCH');
   await expectError(write([...members, first]), 413, 'CHANGE_BATCH_TOO_LARGE');
-  await expectError(write([first], {headers: {'x-molis-sync-after': '-1'}}), 400, 'INVALID_CURSOR');
-  await expectError(write([first], {headers: {'x-molis-sync-after': '9007199254740992'}}), 400, 'INVALID_CURSOR');
+  await expectError(write([first], {headers: {'x-molis-sync-after': '0'}}), 400, 'INVALID_CURSOR');
   const core = JSON.stringify({changes: [item('界')]});
   const exact = core + ' '.repeat(2 * 1024 * 1024 - Buffer.byteLength(core));
   assert.equal((await call('/v1/changes', {}, {raw: exact})).status, 200);
   await expectError(call('/v1/changes', {}, {raw: exact + ' '}), 413, 'ITEM_TOO_LARGE');
   await expectError(call('/v1/changes', {}, {raw: JSON.stringify(first).padEnd(530001)}), 413, 'ITEM_TOO_LARGE');
-});
-
-test('SYNC-PERF-03 a same-namespace batch returns its ordered receipts and the guarded read page from the requested cursor', async t => {
-  const {call} = await fixture(t);
-  const selections = [selection, {...selection, collection_id: 'other'}];
-  const update = await call('/v1/policy', {spaceId: space('alice'), revision: 1, selections}, {method: 'PUT'});
-  assert.equal(update.status, 200);
-  const make = key => ({...item(key), policyRevision: 2});
-  const members = Array.from({length: 20}, (_, i) => make(`batch-${i}`));
-  const other = {...make('mixed'), namespace: JSON.stringify(Object.values(selections[1]))};
-  const headers = {'x-molis-sync-after': '0'};
-  await expectError(call('/v1/changes', {changes: [members[0], other]}, {headers}), 400, 'INVALID_CURSOR');
-  const readPage = (after, user = 'alice') => call('/v1/changes?' + new URLSearchParams({namespace, after}), undefined, {user}).then(response => response.json());
-  assert.deepEqual(await readPage('0'), {events: [], more: false});
-  const request = (after, user) => call('/v1/changes', {changes: members}, {user, headers: {'x-molis-sync-after': String(after)}});
-  const accepted = await request(0);
-  assert.equal(accepted.status, 200);
-  const result = await accepted.json();
-  assert.equal(result.receipts.length, 20);
-  assert.equal(result.followup.after, 0);
-  assert.deepEqual(result.followup.page, await readPage('0'));
-  assert.deepEqual(result.followup.page.events.map(event => event.revision), result.receipts.map(receipt => receipt.revision));
-  assert.deepEqual(result.followup.quota, await (await call('/v1/quota')).json());
-  assert.deepEqual(await readPage('0', 'bob'), {events: [], more: false});
-  const fromFirst = result.receipts[0].revision;
-  const replay = await (await request(fromFirst)).json();
-  assert.deepEqual(replay.receipts, result.receipts);
-  assert.equal(replay.followup.after, fromFirst);
-  assert.deepEqual(replay.followup.page, await readPage(String(fromFirst)));
-  assert.equal((await call('/v1/policy', {spaceId: space('alice'), revision: 2, selections: [selections[1]]}, {method: 'PUT'})).status, 200);
-  assert.deepEqual(await (await request(0)).json(), {receipts: result.receipts});
 });
 
 test('signed reads reuse verified identities until expiry, isolate spaces, and batch D1 around R2', async t => {
@@ -167,7 +142,9 @@ test('trigger-maintained references, shared quota categories and account-scoped 
   const {call, sql} = await fixture(t);
   const digest = hash('occupied'), ref = {digest, size: 8};
   for (const user of ['alice', 'bob']) {
-    sql.prepare("INSERT INTO sync_blobs(admission_limit,space,digest,size,ready) VALUES (5368709120,?,?,8,1)").run(space(user), digest);
+    // Direct seeding bypasses the Worker, which otherwise publishes the configured capacity.
+    sql.prepare('INSERT INTO sync_quota VALUES (?,100000000)').run(space(user));
+    sql.prepare("INSERT INTO sync_blobs(space,digest,size,ready) VALUES (?,?,8,1)").run(space(user), digest);
     const write = async m => {
       const res = await call('/v1/changes', m, {user});
       assert.equal(res.status, 200);

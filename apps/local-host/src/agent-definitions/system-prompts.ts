@@ -16,14 +16,14 @@ export const ONBOARDING_NOTES = defineInstructionPrompt({
 });
 
 export const ONBOARDING_PROPOSAL = defineInstructionPrompt({
-  owner_id: ONBOARDING_OWNER, prompt_id: "onboarding.proposal", version: 5, title: "项目建议",
+  owner_id: ONBOARDING_OWNER, prompt_id: "onboarding.proposal", version: 6, title: "项目建议",
   purpose: "把已有材料整理成一个能继续工作的项目建议：背景、进展、下一步与待确认事项", used_by: [{ key: "workbench.agent-onboarding-prompt.onboarding-proposal.used-by-1", fallback: "项目上手" }],
   ...promptBody("onboarding.proposal"),
 });
 
 /** Settings › 能力包 › 新建技能: one sentence becomes the form's fields for the person to change (batch 41, 定样 B). It only proposes. */
 export const SKILL_DRAFT = defineInstructionPrompt({
-  owner_id: "system:skills", prompt_id: "skills.draft", version: 3, title: "起草技能",
+  owner_id: "system:skills", prompt_id: "skills.draft", version: 4, title: "起草技能",
   purpose: "把用户一句话写成一个技能的初稿：名称、什么时候用、什么时候不用、给谁用和正文；只起草，由用户改完再保存", used_by: [{ key: "workbench.agent-skills-prompt.skills-draft.used-by-1", fallback: "设置里的新建技能" }],
   ...promptBody("skills.draft"),
 });
@@ -31,20 +31,20 @@ export const SKILL_DRAFT = defineInstructionPrompt({
 /** Settings › 能力包 › a Skill being written › 试用: one entry's replay of the form or the Skill in effect against a known answer. Model only, no tools. */
 export const SKILL_TRIAL = defineInstructionPrompt({
   owner_id: "system:skills", prompt_id: "skills.trial", version: 1, title: "回放技能",
-  purpose: "照技能正文、以助理或 Coding 的身份做一遍已知答案里的任务，只写出结果；没有工具，要用工具的步骤写成「会做」", used_by: [{ key: "workbench.agent-skills-prompt.skills-trial.used-by-1", fallback: "编辑技能时的试用与回放" }],
+  purpose: "照技能正文、以助理或编程代理的身份做一遍已知答案里的任务，只写出结果；没有工具，要用工具的步骤写成「会做」", used_by: [{ key: "workbench.agent-skills-prompt.skills-trial.used-by-1", fallback: "编辑技能时的试用与回放" }],
   ...promptBody("skills.trial"),
 });
 
 /** The same replay's judge: each result against the result the person accepted, as match, differs (with where) or unknown. */
 export const SKILL_TRIAL_JUDGE = defineInstructionPrompt({
-  owner_id: "system:skills", prompt_id: "skills.trial-judge", version: 1, title: "对照回放结果",
+  owner_id: "system:skills", prompt_id: "skills.trial-judge", version: 2, title: "对照回放结果",
   purpose: "把每次回放的结果和用户认可的结果对照，说一致、哪几处不同或判断不了", used_by: [{ key: "workbench.agent-skills-prompt.skills-trial-judge.used-by-1", fallback: "编辑技能时的试用与回放" }],
   ...promptBody("skills.trial-judge"),
 });
 
 /** 「告诉助理怎么改」 while a Skill is written: one sentence changes the form's fields. It only proposes; the person saves. */
 export const SKILL_REVISE = defineInstructionPrompt({
-  owner_id: "system:skills", prompt_id: "skills.revise", version: 2, title: "改技能",
+  owner_id: "system:skills", prompt_id: "skills.revise", version: 3, title: "改技能",
   purpose: "按用户一句话改正在编辑的技能的字段与正文，没让改的地方原样保留；只给出改后的内容，由用户看过再保存", used_by: [{ key: "workbench.agent-skills-prompt.skills-revise.used-by-1", fallback: "编辑技能时的「告诉助理怎么改」" }],
   ...promptBody("skills.revise"),
 });
@@ -52,14 +52,22 @@ export const SKILL_REVISE = defineInstructionPrompt({
 /** The platform memory draws out, when a work ends, what may be worth keeping (specs/archive/memory-system §6.1). It only proposes. */
 const MEMORY_OWNER = "system:memory";
 export const MEMORY_EXTRACT = defineInstructionPrompt({
-  owner_id: MEMORY_OWNER, prompt_id: "memory.extract", version: 3, title: "从工作里提炼记忆",
+  owner_id: MEMORY_OWNER, prompt_id: "memory.extract", version: 5, title: "从工作里提炼记忆",
   purpose: "一项工作结束时，从用户本人的话里找出值得长期记住的偏好、项目约定和经验，只提议，由写入门决定记不记", used_by: [{ key: "workbench.agent-memory-prompt.memory-extract.used-by-1", fallback: "平台记忆" }],
   ...promptBody("memory.extract"),
 });
 
+// R8 catalog data: the first registered, editable revision of the F1/Q4 selection instructions.
+export const MEMORY_RECALL = defineInstructionPrompt({
+  owner_id: MEMORY_OWNER, prompt_id: "memory.recall", version: 1, title: "为本轮任务选择记忆",
+  purpose: "从本轮任务有权读取的全文检索结果中选择相关记忆",
+  used_by: [{ key: "workbench.agent-memory.source-title", fallback: "记忆" }],
+  ...promptBody("memory.recall"),
+});
+
 /** Upkeep asks for possible duplicates and contradictions among one scope's memories; the person decides each pair. */
 export const MEMORY_TIDY = defineInstructionPrompt({
-  owner_id: MEMORY_OWNER, prompt_id: "memory.tidy", version: 2, title: "整理记忆：找重复与冲突",
+  owner_id: MEMORY_OWNER, prompt_id: "memory.tidy", version: 3, title: "整理记忆：找重复与冲突",
   purpose: "定期整理时，在同一范围的记忆里找出意思相同或互相矛盾的两两一对，交给用户选择保留哪条", used_by: [{ key: "workbench.agent-memory-prompt.memory-tidy.used-by-1", fallback: "平台记忆" }],
   ...promptBody("memory.tidy"),
 });
@@ -121,8 +129,36 @@ export const SESSIONS_SUGGEST = defineInstructionPrompt({
   ...promptBody("sessions.attribution.suggest"),
 });
 
+/** Project automation suggestions ask whether each available skill or role fits what the project's folders show (specs/automation-recommender §7). English only. */
+export const AUTOMATION_FIT = defineInstructionPrompt({
+  owner_id: "system:automation", prompt_id: "automation.fit", version: 1, title: "判断技能和角色是否适合项目",
+  purpose: "查看项目自动化建议时，按项目目录里读到的线索判断每个可用技能或角色是否适合这个项目，并用一句话说明理由；只出建议，由用户决定是否启用",
+  used_by: [{ key: "workbench.agent-automation-prompt.automation-fit.used-by-1", fallback: "项目自动化建议" }],
+  ...readLocalizedMarkdown(new URL("../../prompts/", import.meta.url), "automation.fit", [], file => readFileSync(file, "utf8")),
+});
+
+/** Desktop action risk gate (C-08, Decision 88 / Ruling 28 D9): protected English prompt that cannot be overridden. */
+export const COMPUTER_OWNER = "system:computer";
+export const COMPUTER_ACTION_RISK = defineInstructionPrompt({
+  owner_id: COMPUTER_OWNER, prompt_id: "computer.action-risk", version: 2, title: "桌面操作风险判断",
+  purpose: "在桌面操控执行前判断单步操作是否可撤回，或存在外发、删除、提交、支付等不可逆风险；受安全策略保护不可覆盖",
+  used_by: [{ literal: "电脑控制" }],
+  override_policy: "protected",
+  ...readLocalizedMarkdown(new URL("../../prompts/", import.meta.url), "computer.action-risk", [], file => readFileSync(file, "utf8")),
+});
+
+/**
+ * A new Assistant work is named by the text model in the background (decision 91 rule 4): an automatic title of its own, never the
+ * person's request cut short. The person can rename the work; their name is never replaced.
+ */
+export const ASSISTANT_WORK_TITLE = defineInstructionPrompt({
+  owner_id: "system:assistant", prompt_id: "assistant.work-title", version: 2, title: "给新工作起标题",
+  purpose: "用户在助理里发出一件新工作后，在后台按这段话起一个简短的标题；用户改过的标题不会被它替换", used_by: [{ key: "workbench.agent-assistant-prompt.assistant-work-title.used-by-1", fallback: "助理的工作列表" }],
+  ...promptBody("assistant.work-title"),
+});
+
 export const TEAM_AI_REPLY = defineInstructionPrompt({
   owner_id: "system:team-ai", prompt_id: "team-ai.reply", version: 1, title: "团队 AI 回复",
   purpose: "使用发起人选择的个人模型回答团队空间里的请求", used_by: [{ key: "workbench.team-ai.title", fallback: "团队 AI" }],
-  ...promptBody("team-ai.reply"),
+  ...readLocalizedMarkdown(new URL("../../prompts/", import.meta.url), "team-ai.reply", [], file => readFileSync(file, "utf8")),
 });

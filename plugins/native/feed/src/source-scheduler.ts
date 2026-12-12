@@ -5,7 +5,6 @@ import type { FeedSourceSyncResult } from "./source-ports.js";
 import { createFeedSourceSyncGuard, type FeedSourceSyncAuthority, type FeedSourceSyncGuard } from "./source-sync-guard.js";
 import { stableId } from "./source-input.js";
 import { runIsMissed } from "@molis-ai/molis-work-contracts/platform/actions";
-import { missedPullRunId } from "./missed-pulls.js";
 
 export interface FeedSourceSchedulerResult {
   due: number;
@@ -41,19 +40,13 @@ export class FeedSourceScheduler {
     const attempts = await Promise.allSettled(due.map(async (source) => {
       const schedule = source.schedule;
       if (schedule.mode !== "interval" || !schedule.next_pull_at) return;
-      // Far past its time (Molis Work was not running, or the computer slept): written down for the person, not pulled now; the next
-      // time comes as usual (resident runtime §2.1). 「现在做」 puts the source back at the time it missed with the decision kept on that
-      // row, so that slot is pulled whenever the next tick comes, however late, and is never written down a second time.
-      // The row keeps the time as an ISO instant (a connector may set the next pull with an offset), so its seven days compare as text.
+      // User 12-06 §5.3 ("错过的定时任务不补"): a pull past grace while Molis Work was off or asleep is skipped and advances straight to the next future slot.
       const due = Date.parse(schedule.next_pull_at), dueAt = Number.isFinite(due) ? new Date(due).toISOString() : schedule.next_pull_at;
-      if (runIsMissed(dueAt, at.getTime())
-        && service.feed.sources.missed.get(missedPullRunId(source.source_id, dueAt))?.decision !== "run_now") {
+      if (runIsMissed(dueAt, at.getTime())) {
         const plannedAt = schedule.next_pull_at, guard = createFeedSourceSyncGuard(service.feed, source, authority);
         await guard();
         await this.write(service, () => {
           guard.check();
-          service.feed.sources.missed.record({ run_id: missedPullRunId(source.source_id, dueAt), source_id: source.source_id,
-            title: [...source.name].slice(0, 300).join("") || source.source_id, due_at: dueAt, missed_at: at.toISOString() });
           return service.advanceSchedule(source.source_id, plannedAt, at);
         });
         result.skipped += 1;
@@ -135,7 +128,7 @@ export class FeedSourceScheduler {
         at: at.toISOString(),
       });
       if (stored.entry.status === "done" || stored.entry.status === "dismissed") {
-        feed.setInboxEntryStatus(this.projectId, stored.entry.entry_id, "open", stored.entry.revision);
+        feed.setInboxEntryStatus(this.projectId, stored.entry.entry_id, "open");
       }
     });
     await feed.flushPendingJudgments();

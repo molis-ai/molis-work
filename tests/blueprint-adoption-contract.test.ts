@@ -6,14 +6,14 @@ import { actionReachesAudience, type ActionDefinition, type ActionSchema } from 
 import {
   CONTENT_ADOPTION_RESULT_SCHEMA, CONTENT_ADOPTION_REVERT_INPUT_SCHEMA, CONTENT_ADOPTION_REVERT_RESULT_SCHEMA,
   contentAdoptionInputSchema, contentAdoptionReadInputSchema, contentAdoptionReadOutputSchema,
-  type AdoptsDeclaration, type Blueprint, type BlueprintPartOrigin, type BlueprintSource, type ContentAdoptionReadOutput,
+  type Blueprint, type BlueprintPartOrigin, type BlueprintSource, type ContentAdoptionReadOutput,
 } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import type { JsonSchema } from "@molis-ai/molis-work-contracts/platform/json";
 import {
   blueprintActions, type BlueprintAdoptionPreviewResult, type BlueprintAdoptionReadResult, type UndoResult,
 } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { assertActionInput, compileActionSchema } from "@molis-ai/molis-work-kernel";
-import { inspectBlueprint, validateAdoptsDeclaration } from "@molis-ai/molis-work-plugin-sdk";
+import { inspectBlueprint } from "@molis-ai/molis-work-plugin-sdk";
 
 const title = { literal: "Weekly review" };
 const note = { kind: "content", type: "notes.outline.v1", body: { markdown: "Review the week." } } as const;
@@ -31,7 +31,7 @@ const body: Blueprint = {
 const source = { kind: "draft", draft_id: "weekly", revision: 4 } satisfies BlueprintSource;
 const blueprint = { source, part_id: "note" } satisfies BlueprintPartOrigin;
 const subject = { kind: "note", id: "week-outline" };
-const action = { capability_id: "notes.outline.adopt", version: 1, provider_id: "notes-install" };
+const action = { capability_id: "notes.outline.adopt", provider_id: "notes-install" };
 const receipt = { action, subject, revision: "owner-4" };
 const target = { kind: "current_project" } as const;
 const adoption = { adoption_id: "weekly-adoption", source, target: { kind: "project", project_id: "weekly-project" } as const, locale: "en" };
@@ -55,11 +55,11 @@ test("SPC-C03/SPC-C07: draft and pack actions wrap the Blueprint body and preser
     assert.equal(actionReachesAudience(definition.action, "plugin"), false);
   }
   assert.deepEqual(packSave.action.audiences, ["user"]);
+  assertActionInput(draftSave.action.input_schema, { blueprint: body });
   assertActionInput(draftSave.action.input_schema, { expected_revision: null, blueprint: body });
+  assertActionInput(draftSave.action.input_schema, { draft_id: source.draft_id, blueprint: body });
   assertActionInput(draftSave.action.input_schema, { draft_id: source.draft_id, expected_revision: 3, blueprint: body });
   reject(draftSave.action.input_schema,
-    { draft_id: source.draft_id, expected_revision: null, blueprint: body },
-    { expected_revision: 3, blueprint: body },
     { draft_id: source.draft_id, expected_revision: 0, blueprint: body },
     { draft_id: source.draft_id, expected_revision: 3, blueprint: body, actor_id: "forged" },
   );
@@ -71,6 +71,7 @@ test("SPC-C03/SPC-C07: draft and pack actions wrap the Blueprint body and preser
   assertActionInput(draftRead.action.input_schema, { draft_id: source.draft_id });
   const draft = { draft: { source, blueprint: body, locale: "en" } };
   assert.equal(validateResult(draftSave)(draft), true);
+  assert.equal(validateResult(draftSave)({ ...draft, previous: draft.draft, warnings: [{ path: "$.parts[0]", reason: "incomplete" }] }), true);
   assert.equal(validateResult(draftRead)(draft), true);
   assert.equal(validateResult(draftRead)({ draft: { ...draft.draft, source: { kind: "package", plugin_id: "scene" } } }), false);
   assertActionInput(packSave.action.input_schema, { source });
@@ -87,7 +88,7 @@ test("SPC-C07: preview separates verified bundled candidates from installed owne
     { ...input, target: { ...target, project_id: "other-project" } },
     { ...input, part_ids: ["note", "note"] },
     { ...input, changes: [{ part_id: "note", selection: { kind: "reuse", subject, expected_revision: "forged" } }] },
-    { ...input, changes: [{ part_id: "note", action: { capability_id: action.capability_id, version: action.version } }] },
+    { ...input, changes: [{ part_id: "note", action: { capability_id: action.capability_id } }] },
   );
   const installed = { kind: "owner", action, subject, current: { state: "present", value: editedNote.body, origin: null, revision: 8 } } as const;
   const bundled = { kind: "bundled", plugin_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", version: "2.0.0" } as const;
@@ -150,49 +151,9 @@ test("SPC-C07: apply, read and undo keep original writes separate from later res
 
 const contentSchema = { type: "object", properties: { markdown: { type: "string" } },
   required: ["markdown"] } satisfies JsonSchema;
-const owner = "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c";
-const declaration: AdoptsDeclaration = {
-  type: note.type, title: { key: "notes.outline.title" }, schema: contentSchema,
-  adopt: { capability_id: action.capability_id, version: 1 },
-  read: { capability_id: "notes.outline.read", version: 1 },
-  revert: { capability_id: "notes.outline.revert", version: 1 },
-};
-function definition(ref: AdoptsDeclaration["adopt"], operation: "command" | "query", input_schema: ActionSchema, output_schema: ActionSchema): ActionDefinition {
-  return { ...ref, operation, action: { input_schema, output_schema, scope: "project", title: "Outline", description: "Weekly outline",
-    kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", audiences: ["user"], permissions: [], subject_kinds: [] } };
-}
 const adoptInput = contentAdoptionInputSchema(contentSchema);
 const readInput = contentAdoptionReadInputSchema(contentSchema);
 const readOutput = contentAdoptionReadOutputSchema();
-const adoptAction = definition(declaration.adopt, "command", adoptInput, CONTENT_ADOPTION_RESULT_SCHEMA);
-const readAction = definition(declaration.read, "query", readInput, readOutput);
-const revertAction = definition(declaration.revert!, "command", CONTENT_ADOPTION_REVERT_INPUT_SCHEMA, CONTENT_ADOPTION_REVERT_RESULT_SCHEMA);
-
-test("SPC-C07: adopter declarations pin owner's exact actions, body schema, effect and scope", () => {
-  const actions = [adoptAction, readAction, revertAction];
-  // The owner's Manifest keys its words `notes.*` (`ui.locales.text_prefix`).
-  const manifest = { plugin_uuid: owner, ui: { locales: { text_prefix: "notes" } }, adopts: [declaration], actions };
-  assert.deepEqual(validateAdoptsDeclaration(manifest), []);
-  const edit = { type: "object", properties: { draft: contentSchema }, required: ["draft"] };
-  const dualUse = (editBranch: ActionSchema): ActionDefinition => ({ ...adoptAction,
-    action: { ...adoptAction.action, input_schema: { oneOf: [editBranch, adoptInput] } } });
-  assert.deepEqual(validateAdoptsDeclaration({ ...manifest, actions: [dualUse(edit), readAction, revertAction] }), []);
-  assert.equal(validateAdoptsDeclaration({ ...manifest, actions: [dualUse({ ...edit, additionalProperties: true }), readAction, revertAction] })[0]?.path, "adopts[0].adopt");
-  const properties = adoptInput.properties;
-  assert.ok(properties && typeof properties === "object");
-  const withoutCas = { ...adoptInput, properties: { ...properties, selection: { type: "object" } } };
-  for (const candidate of [
-    { ...manifest, actions: [{ ...adoptAction, version: 2 }, readAction, revertAction] },
-    { ...manifest, actions: [{ ...adoptAction, action: { ...adoptAction.action, input_schema: withoutCas } }, readAction, revertAction] },
-    { ...manifest, actions: [dualUse(withoutCas), readAction, revertAction] },
-    { ...manifest, actions: [adoptAction, { ...readAction, action: { ...readAction.action, scope: "home" } }, revertAction] },
-    { ...manifest, actions: [adoptAction, { ...readAction, action: { ...readAction.action, effect: "local_write" } }, revertAction] },
-    { ...manifest, adopts: [{ ...declaration, schema: { type: "string" } }] },
-    { ...manifest, adopts: [{ ...declaration, adopt: { ...declaration.adopt, provider_id: "other-install" } }] },
-    { ...manifest, adopts: [{ ...declaration, title: { key: "someone.outline.title", owner: "forged" } }] },
-  ]) assert.ok(validateAdoptsDeclaration(candidate).length > 0);
-});
-
 test("SPC-C07: write CAS and batch readback keep both original receipts and independent current state", () => {
   const write = { request_id: "weekly-adoption:note", blueprint, body: note.body };
   assertActionInput(adoptInput, { ...write, selection: { kind: "create" } });
@@ -213,7 +174,8 @@ test("SPC-C07: write CAS and batch readback keep both original receipts and inde
     { by: "request", operation: "revert", request_id: "another-undo" },
   ];
   assertActionInput(readInput, { queries });
-  reject(readInput, { queries: [{ by: "request", request_id: write.request_id }] }, { queries: Array(129).fill(queries[0]) });
+  reject(readInput, { queries: [{ by: "request", request_id: write.request_id }] });
+  assertActionInput(readInput, { queries: Array.from({ length: 129 }, (_, index) => ({ by: "request", operation: "adopt", request_id: `adopt-${index}` })) });
   const adopted = { outcome: "created", subject, revision: "owner-4" } as const;
   const reverted = { outcome: "restored", subject, revision: "owner-5" } as const;
   const current = { state: "present", value: editedNote.body, revision: "owner-6", origin: null } as const;

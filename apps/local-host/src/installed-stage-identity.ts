@@ -1,9 +1,10 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginInstanceRecord, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { isFrozenRegisteredManifest, pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
-import { installedVersion, sameInstalledRelease, type InstalledRelease } from "./installed-release.js";
+import { shippedOwnerManifest } from "./host-surfaces.js";
+import { hasStoredPackage, sameInstalledRelease, type InstalledRelease } from "./installed-release.js";
 
 /** The query a framed stage document is asked for with; without it the page is a direct visit and opens the workbench. */
 export const FRAME_PARAM = "frame", FRAME_VALUE = "workbench";
@@ -11,8 +12,9 @@ const FRAME_QUERY = FRAME_PARAM + "=" + FRAME_VALUE;
 
 type Release = Omit<SurfaceInstallationRef, "scope">;
 
-export function installedPageRelease({ install_id, installation_generation, version, manifest_digest }: Release): Readonly<Release> {
-  return Object.freeze({ install_id, installation_generation, version, manifest_digest });
+/** The installation the page was drawn for: its UUID-based install id and generation (decision 70: a package's digest is content, not identity). */
+export function installedPageRelease({ install_id, installation_generation, manifest_digest }: Release): Readonly<Release> {
+  return Object.freeze({ install_id, installation_generation, manifest_digest });
 }
 
 export { sameInstalledRelease };
@@ -21,8 +23,9 @@ export const installedStageIdentity = (scope: SurfaceInstallationRef["scope"], r
   ({ scope, ...installedPageRelease(record) });
 
 const STAGE_INSTALLATION = "installation";
-export function installedStagePath(prefix: string, pluginId: string, installation: SurfaceInstallationRef): string {
-  return prefix + "/plugins/" + encodeURIComponent(pluginId) + "?" + FRAME_QUERY + "&" + STAGE_INSTALLATION + "=" + encodeURIComponent(JSON.stringify(installation));
+export function installedStagePath(prefix: string, pluginId: string, installation: SurfaceInstallationRef, sideView?: string): string {
+  return prefix + "/plugins/" + encodeURIComponent(pluginId) + "?" + FRAME_QUERY + "&" + STAGE_INSTALLATION + "=" + encodeURIComponent(JSON.stringify(installation))
+    + (sideView === undefined ? "" : "&side=" + encodeURIComponent(sideView));
 }
 
 export function requestedStageInstallation(url: URL): SurfaceInstallationRef | undefined {
@@ -32,11 +35,11 @@ export function requestedStageInstallation(url: URL): SurfaceInstallationRef | u
   if (values.length !== 1 || values[0]!.length > 1200 || url.searchParams.get(FRAME_PARAM) !== FRAME_VALUE) throw invalid();
   let value: unknown;
   try { value = JSON.parse(values[0]!); } catch { throw invalid(); }
-  if (!isRecord(value) || Object.keys(value).length !== 5) throw invalid();
-  const { scope, install_id, installation_generation, version, manifest_digest } = value;
+  if (!isRecord(value) || Object.keys(value).some(key => !["scope", "install_id", "installation_generation", "manifest_digest"].includes(key))) throw invalid();
+  const { scope, install_id, installation_generation, manifest_digest } = value;
   if ((scope !== "project" && scope !== "home") || !identityPart(install_id) || !identityPart(installation_generation)
-    || !identityPart(version) || !identityPart(manifest_digest)) throw invalid();
-  return { scope, install_id, installation_generation, version, manifest_digest };
+    || !identityPart(manifest_digest)) throw invalid();
+  return { scope, install_id, installation_generation, manifest_digest };
 }
 const identityPart = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 200;
 
@@ -48,18 +51,30 @@ export function assertStageInstallation(scope: SurfaceInstallationRef["scope"], 
 }
 
 const frozenDigests = new WeakMap<PluginManifest, string>();
-export function installedManifestMatches(record: PluginInstanceRecord, manifest: PluginManifest | undefined): manifest is PluginManifest {
-  if (!manifest || record.plugin_id !== manifest.plugin_uuid || record.version !== manifest.version
-    || record.publisher_id !== manifest.publisher.publisher_id || record.publisher_signature !== manifest.publisher.signature) return false;
+export function installedManifestMatches(record: Pick<PluginInstanceRecord, "plugin_id" | "manifest_digest"> & Partial<Pick<PluginInstanceRecord, "install_id" | "package_digest">>, manifest: PluginManifest | undefined): manifest is PluginManifest {
+  if (!manifest || record.plugin_id !== manifest.plugin_uuid || record.install_id !== undefined && record.install_id !== record.plugin_id
+    || hasStoredPackage(record) && shippedOwnerManifest(record.plugin_id)) return false;
   const frozen = isFrozenRegisteredManifest(manifest);
   const digest = frozen && frozenDigests.get(manifest) || pluginManifestDigest(manifest);
   if (frozen) frozenDigests.set(manifest, digest);
   return record.manifest_digest === digest;
 }
 
+/** C-10/C-11: the manifest and activation must both belong to the specified installation. */
+export function activationMatchesInstallation(record: Pick<PluginInstanceRecord, "plugin_id" | "install_id" | "installation_generation" | "manifest_digest">,
+  source: { readonly manifest: PluginManifest; readonly activation: PluginStartContext }): boolean {
+  return record.install_id === record.plugin_id && source.activation.plugin_id === record.plugin_id && source.activation.install_id === record.install_id
+    && source.activation.installation_generation === record.installation_generation && installedManifestMatches(record, source.manifest);
+}
+
+export function runningInstallationMatches(record: PluginInstanceRecord,
+  source: { readonly manifest: PluginManifest; readonly activation: PluginStartContext }): boolean {
+  return record.state === "running" && activationMatchesInstallation(record, source);
+}
+
 /** The renderer must have the artifact of this exact installed release, even when its version string did not change. */
 export function installedStageReleaseMatches(record: PluginInstanceRecord, release: InstalledRelease | undefined,
   activeManifest?: PluginManifest): release is InstalledRelease {
-  return !!release && release.pluginId === record.plugin_id && installedVersion(release) === record.version
+  return !!release && release.pluginId === record.plugin_id && release.digest === record.package_digest
     && installedManifestMatches(record, release.packaged.manifest ?? activeManifest);
 }

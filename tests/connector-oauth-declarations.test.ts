@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { OAuthIdentityDeclaration, PluginOAuthMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import type { OAuthIdentityDeclaration, PluginConnectionServiceDeclaration, PluginOAuthMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import {
   oauthAccount,
   oauthAccountRequest,
@@ -21,7 +21,7 @@ import {
   publicOAuthFetch,
   resolveOAuthSettings,
 } from "@molis-ai/molis-work-app-local-host";
-import { catalogOAuthMethod, catalogWhoami } from "@molis-ai/molis-work-integration-catalog";
+import { catalogIntegrationManifest, catalogOAuthMethod, catalogWhoami, githubIntegrationManifest, gmailIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { oauthSettingValueFault } from "@molis-ai/molis-work-plugin-sdk/oauth";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
@@ -37,13 +37,28 @@ const method = (extra: Partial<PluginOAuthMethodDeclaration> = {}): PluginOAuthM
   scopes: ["read"], identity: { url: "{service}/v1/me", account_id: [[], ["identity:/id"]], label: ["identity:/name"] }, ...extra,
 });
 
+function serviceProfile(serviceId: string) {
+  const source: PluginConnectionServiceDeclaration | undefined = serviceId === "github" ? githubIntegrationManifest.connection_services[0]
+    : serviceId === "gmail" ? gmailIntegrationManifest.connection_services[0]
+      : catalogIntegrationManifest(serviceId).connection_services?.[0];
+  if (!source) return {};
+  return {
+    ...(source.origins ? { origins: source.origins } : {}),
+    ...(source.account_origins ? { account_origins: source.account_origins } : {}),
+    ...(source.tenant ? { tenant: source.tenant } : {}),
+    ...(source.request_credential ? { request_credential: source.request_credential } : {}),
+    ...(source.refresh ? { refresh: source.refresh } : {}),
+  };
+}
+
 function manifest(serviceId: string, oauth: unknown): PluginManifest {
   return {
-    plugin_uuid: "05a35333-0dde-4b4f-8e55-2bc3b8993816", version: "1.0.0", name: "oauth-fixture", kind: "integration",
-    publisher: { publisher_id: "io.example", signature: "example-signature-v1" },
+    plugin_uuid: "05a35333-0dde-4b4f-8e55-2bc3b8993816", name: "oauth-fixture", kind: "integration",
+    publisher: { publisher_id: "io.example" },
     entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
-    permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     connection_services: [{ service_id: serviceId, title: serviceId, group_id: "work", summary: "fixture", auth_kind: "token",
+      ...serviceProfile(serviceId),
       auth: { methods: [oauth as PluginOAuthMethodDeclaration] }, capabilities: [{ label: "Feed", fulfillment: "live" }] }],
   } as PluginManifest;
 }
@@ -72,6 +87,10 @@ test("RAC-1081 each declaration error fails the whole Manifest before anything i
   refused("slack", method({ token_url: "https://user:pass@auth.example.com/token" }), /token_url/u);
   refused("slack", method({ token_url: "https://auth.example.com:8443/token" }), /token_url/u);
   refused("slack", method({ token_url: "https://203.0.113.9/token" }), /token_url/u);
+  for (const host of ["login.lan", "login.corp", "login.home", "login.onion", "login.arpa"]) {
+    assert.throws(() => parsePluginManifest(manifest("slack", method({ token_url: `https://${host}/token` }))), { code: "plugin.declaration_invalid" });
+  }
+  assert.ok(parsePluginManifest(manifest("slack", method({ token_url: "https://login.corp.example/token" }))));
   refused("slack", method({ token_url: "https://localhost/token" }), /token_url/u);
   refused("slack", method({ token_url: "https://auth.example.com/token?x=1" }), /token_url/u);
   refused("slack", method({ authorize_url: "https://{setting.host}.example.com/authorize", settings: [{ key: "host", label: "h", use: "path", pattern: "[a-z]+" }] }), /只能写在路径里/u);
@@ -389,7 +408,9 @@ test("RAC-1080 the intended tightenings: x with no name, clickup and supabase wi
   const x = identities.x!;
   const nameless = { ...x, response: { data: { id: "x-1" } } };
   assert.throws(() => oauthAccount("x", x.identity, { identity: nameless.response, context: {} }), { code: "connector.oauth_declarations.account_missing" });
-  assert.equal((await catalogReading("x", nameless)).reading.login, "X", "today shows the fallback X");
+  const namelessReading = (await catalogReading("x", nameless)).reading;
+  assert.ok(namelessReading.ok);
+  assert.equal(namelessReading.login, "X", "today shows the fallback X");
   for (const serviceId of ["clickup", "supabase"]) {
     const fixture = identities[serviceId]!;
     const idless = { ...fixture, response: { user: { username: "ada" }, primary_email: "ada@example.com" } };
@@ -469,13 +490,15 @@ test("RAC-1080 RAC-1082 the Host's source has no OAuth table, only the interpret
   const root = new URL("../apps/local-host/src/", import.meta.url);
   const read = (name: string) => readFileSync(new URL(name, root), "utf8");
   const files = (readdirSync(root, { recursive: true }) as string[]).filter(name => name.endsWith(".ts"));
-  assert.ok(files.includes("connector-api-oauth.ts"));
+  assert.ok(files.includes("connectors/oauth.ts"));
   for (const name of files) {
     const text = read(name);
-    assert.doesNotMatch(text, /API_OAUTH_PROVIDERS|cloudflare\/providers/u, name);
-    if (name !== "connector-oauth-declarations.ts") assert.doesNotMatch(text, /CONNECTOR_ACCOUNT_ORIGINS/u, name);
+    assert.doesNotMatch(text, /API_OAUTH_PROVIDERS|cloudflare\/providers|CONNECTOR_ACCOUNT_ORIGINS|CONNECTOR_REQUEST_SERVICES/u, name);
+    if (name !== "connectors/oauth.ts" && name !== "integration-registry.ts") {
+      assert.doesNotMatch(text, /\bdeclaredAccountOrigins\b/u, name);
+    }
   }
-  for (const name of ["connector-api-oauth.ts", "connector-oauth-declarations.ts", "connector-oauth-send.ts"]) {
+  for (const name of ["connectors/oauth.ts"]) {
     assert.doesNotMatch(read(name), /catalogWhoami|["']@molis-ai\/molis-work-integration-|["']@molis-ai\/molis-work-plugin-(?!sdk["'/])/u, name);
   }
 });
@@ -498,9 +521,9 @@ test("RAC-2547 a service declares one oauth method per grant: the same grant twi
   assert.throws(() => parsePluginManifest(withMethods([method(), { kind: "token", label: "Token" }, { kind: "token", label: "Token again" }])), { code: "plugin.declaration_invalid", message: /接入方式重复：token/u }, "every other kind is still once");
 });
 
-test("RAC-2547 auth_kind is oauth, feishu, token or none: the per-service values of the dedicated flows are refused", () => {
-  for (const kind of ["oauth", "feishu", "token", "none"]) assert.ok(parsePluginManifest(withMethods([method()], kind)), kind);
-  for (const kind of ["github", "gmail", "notion", "slack", ""]) {
+test("RAC-2547 auth_kind accepts authentication mechanisms and rejects provider names", () => {
+  for (const kind of ["oauth", "token", "none"]) assert.ok(parsePluginManifest(withMethods([method()], kind)), kind);
+  for (const kind of ["feishu", "github", "gmail", "notion", "slack", ""]) {
     assert.throws(() => parsePluginManifest(withMethods([method()], kind)), { code: "plugin.declaration_invalid", message: /auth_kind 不合法/u }, kind);
   }
 });

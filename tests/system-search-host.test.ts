@@ -1,4 +1,4 @@
-import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -7,8 +7,9 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, pluginInstallRecords, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
-import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
+import { existingPartitionPluginHost, MolisWorkLocalHost, molisWorkHostProjectReference, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
+import { installIdentity, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
+import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { FORM_PLUGIN_ID, formActions as formPluginActions } from "@molis-ai/molis-work-plugin-form";
 import { lingguangActions } from "@molis-ai/molis-work-plugin-lingguang";
@@ -24,24 +25,25 @@ import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fix
 // W1-f: a grant without a provider admits only platform providers, so the Form grants below name Form.
 const formActions = pinProvider(formPluginActions, FORM_PLUGIN_ID);
 
-const doc = (text: string) => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
+const doc = (text: string) => ({ type: "doc" as const, content: [{ type: "paragraph" as const, content: [{ type: "text" as const, text }] }] });
 const ids = (response: SearchQueryResponse) => response.hits.map(hit => `${hit.plugin_id}:${hit.subject.kind}`).sort();
 
 test("real Host: unopened content of every wired plugin is searchable, kept current, scoped and opened by its owner", { timeout: 120_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "system-search-host-"));
   const [a, b] = await withCatalog({ homeDirectory: home }, async catalog => [
-    await (async () => { const p = await catalog.createProject({ display_name: "搜索项目甲", actor_id: "owner" }); for (const plugin_id of ["goals", "pages", "form", "lingguang"]) catalog.addProjectPlugin({ project_id: p.project_id, plugin_id, actor_id: "owner" }); return p; })(),
-    await (async () => { const p = await catalog.createProject({ display_name: "搜索项目乙", actor_id: "owner" }); for (const plugin_id of ["goals", "pages"]) catalog.addProjectPlugin({ project_id: p.project_id, plugin_id, actor_id: "owner" }); return p; })(),
+    await (async () => { const p = await catalog.createProject({ display_name: "搜索项目甲", actor_id: "owner" }); for (const plugin_id of ["goals", "pages", "form", "lingguang"].map(builtinPluginUuid)) catalog.addProjectPlugin({ project_id: p.project_id, plugin_id, actor_id: "owner" }); return p; })(),
+    await (async () => { const p = await catalog.createProject({ display_name: "搜索项目乙", actor_id: "owner" }); for (const plugin_id of ["goals", "pages"].map(builtinPluginUuid)) catalog.addProjectPlugin({ project_id: p.project_id, plugin_id, actor_id: "owner" }); return p; })(),
   ]);
   // Cognia is a partition plugin since batch 108: the person's own material is in the personal space.
   const space = await withCatalog({ homeDirectory: home }, async catalog => {
-    catalog.addProjectPlugin({ project_id: PERSONAL_SPACE_PROJECT_ID, plugin_id: "cognia", actor_id: "owner" });
+    catalog.addProjectPlugin({ project_id: PERSONAL_SPACE_PROJECT_ID, plugin_id: builtinPluginUuid("cognia"), actor_id: "owner" });
     return catalog.getProject(PERSONAL_SPACE_PROJECT_ID);
   });
   const refSpace = molisWorkHostProjectReference({ databasePath: space.database_path, projectId: space.project_id });
   const refA = molisWorkHostProjectReference({ databasePath: a.database_path, projectId: a.project_id });
   const refB = molisWorkHostProjectReference({ databasePath: b.database_path, projectId: b.project_id });
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const installedByHand = new Set<PluginDefinition>();
+  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { installed: installedByHand } });
   const token = resolveWebControlToken({ homeDirectory: home });
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: token });
   let runtime: PluginRuntime | undefined;
@@ -71,6 +73,7 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     assert.deepEqual(ids(await search(refA, "系统级搜索")), ["1bb0edb2-133e-4ec8-a8aa-f6461b1ba891:goal"]);
     assert.deepEqual(ids(await search(refA, "法务", { scope: "personal" })), [], "project content is not personal content");
     assert.deepEqual(ids(await search(refB, "预算")).length, 1);
+    assert.deepEqual((await search(refB, "预算")).hits[0]!.partition_label, { kind: "project", partition_id: refB.project_id, title: b.display_name });
     assert.equal((await search(refB, "预算")).hits[0]!.title, "乙项目的预算");
 
     // Personal content: one Cognia material in the personal space, found from either project and from outside any project, never as project content.
@@ -79,12 +82,14 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     for (const reference of [refA, refB, refSpace]) {
       const found = await search(reference, "鲸落");
       assert.deepEqual(ids(found), ["1057ecf4-58a6-4c70-9d49-8f55c16483f6:cognia_material"]);
+      assert.deepEqual(found.hits[0]!.partition_label, { kind: "personal", partition_id: PERSONAL_SPACE_PROJECT_ID });
       assert.equal(found.hits[0]!.project_id, PERSONAL_SPACE_PROJECT_ID, "the hit names the personal space it is in");
     }
     assert.deepEqual(ids(await search(refA, "鲸落", { scope: "project" })), []);
     const homeOnly = await host.homeActionClient().invoke(personalCaller, searchActions.query, { query: "深海生态" }) as SearchQueryResponse;
     assert.deepEqual(ids(homeOnly), ["1057ecf4-58a6-4c70-9d49-8f55c16483f6:cognia_material"]);
-    assert.ok(homeOnly.sources.every(source => source.scope === "personal"), "a caller without a project sees no project source");
+    assert.ok(homeOnly.sources.every(source => source.scope === "personal" || source.scope === "home"), "a caller without a project sees no project source");
+    assert.ok(homeOnly.sources.some(source => source.scope === "home"), "Home-level sources name the Home, never the personal space");
 
     // Shelf: a material reaches as far as it is readable; clipboard history stays with the local person, as every clipboard action does.
     await host.homeActionClient().invoke(personalCaller, shelfActions.admit, { text: "置物架里的抹香鲸观察笔记", title: "抹香鲸观察"});
@@ -93,6 +98,7 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     assert.deepEqual(ids(shelfHits), ["system.shelf:shelf_clip", "system.shelf:shelf_item"]);
     // W2-18-SHELF-OPEN-01: listing-backed open retains the real clipboard ID, without requiring a subject reader.
     const clipHit = shelfHits.hits.find(hit => hit.subject.kind === "shelf_clip")!;
+    assert.equal(clipHit.partition_label, null);
     const openedClip = await call(refA, searchActions.open, { hit_id: clipHit.hit_id });
     assert.equal(openedClip.state, "ok");
     if (openedClip.state === "ok") assert.deepEqual(openedClip.open, { surface: "shelf", id: clipHit.subject.id });
@@ -103,11 +109,11 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     const agentOpen = await host.actionClient(refA).invoke(agent, searchActions.open, { hit_id: clipHit.hit_id }) as { state: string };
     assert.notEqual(agentOpen.state, "ok", "a user's clipboard hit does not authorize an Agent to open it");
     const shelfClient: ActionCallContext = { actor_id: "mcp:shelf-client", project_id: refA.project_id, audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp:shelf-client" }, permissions: ["search:read", "shelf:read"],
-      allowed_actions: [searchActions.query, shelfActions.searchEntries, shelfActions.clipboardSearchEntries].map(definition => ({ capability_id: definition.capability_id, version: definition.version })) };
+      allowed_actions: [searchActions.query, shelfActions.searchEntries, shelfActions.clipboardSearchEntries].map(definition => ({ capability_id: definition.capability_id })) };
     assert.deepEqual(ids(await host.actionClient(refA).invoke(shelfClient, searchActions.query, { query: "暗号" }) as SearchQueryResponse), [], "a grant cannot widen a local-only source");
 
     // A change through the owner's command is visible to the next query; the old words are gone.
-    await call(refA, pagesActions.update, { id: page.id, expected_version: page.version, body: doc("成本控制在六十万以内。") });
+    await call(refA, pagesActions.update, { id: page.id, read_version: page.version, body: doc("成本控制在六十万以内。") });
     assert.deepEqual(ids(await search(refA, "预算")), []);
     assert.deepEqual(ids(await search(refA, "六十万")), ["94020ba8-1177-4976-a21a-f2ee58b702e2:pages_document"]);
     const hit = (await search(refA, "六十万")).hits[0]!;
@@ -122,7 +128,7 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     // An external client sees only what it was granted, through the same action.
     const mcp = (allowed: ReadonlyArray<ActionDefinition & { readonly provider_id?: string }>): ActionCallContext => ({ actor_id: "mcp:test-client", project_id: refA.project_id, audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp:test-client" },
       permissions: [...new Set(allowed.flatMap(definition => definition.action.permissions))],
-      allowed_actions: allowed.map(definition => ({ capability_id: definition.capability_id, version: definition.version, ...(definition.provider_id ? { provider_id: definition.provider_id } : {}) })) });
+      allowed_actions: allowed.map(definition => ({ capability_id: definition.capability_id, ...(definition.provider_id ? { provider_id: definition.provider_id } : {}) })) });
     const asClient = (allowed: ReadonlyArray<ActionDefinition & { readonly provider_id?: string }>, query: string) => host.actionClient(refA).invoke(mcp(allowed), searchActions.query, { query }) as Promise<SearchQueryResponse>;
     await assert.rejects(asClient([], "OKR"), (error: { code?: string }) => ["actions.forbidden", "actions.missing"].includes(error.code ?? ""));
     assert.deepEqual(ids(await asClient([searchActions.query], "OKR")), [], "search itself grants no content");
@@ -130,21 +136,23 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     assert.deepEqual(ids(await asClient([searchActions.query, formActions.searchEntries], "满意")), [], "reader-provided text needs the reader grant");
 
     // A plugin nobody told the Host about joins by declaring the protocol, through the real Plugin Runtime.
-    const entries = defineSearchEntriesAction("newcomer.search.entries", 1, [{ kind: "newcomer-note", title: "新插件笔记", surface: "newcomer" }], "新插件笔记", ["newcomer:read"]);
-    const reader = defineSubjectContextAction("newcomer.subject.read", 1, "newcomer-note", "新插件笔记", ["newcomer:read"]);
-    const plugin = definePlugin({ manifest: { plugin_uuid: "edf5cad6-1693-4d6a-94d9-f99d769ed01c", version: "1.0.0", name: "新插件",
-      kind: "app", publisher: { publisher_id: "example", signature: "example-newcomer" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-      permissions: [{ permission: "newcomer:read", reason: "读取笔记" }], actions: [entries, reader], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
+    const entries = defineSearchEntriesAction("newcomer.search.entries", [{ kind: "newcomer-note", title: "新插件笔记", surface: "newcomer" }], "新插件笔记", ["newcomer:read"]);
+    const reader = defineSubjectContextAction("newcomer.subject.read", "newcomer-note", "新插件笔记", ["newcomer:read"]);
+    const plugin = definePlugin({ manifest: { plugin_uuid: "edf5cad6-1693-4d6a-94d9-f99d769ed01c", name: "新插件",
+      kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      permissions: [{ permission: "newcomer:read", reason: "读取笔记" }], actions: [entries, reader], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
       async start() { return { kind: "app", actions: [
         { ...entries, ...bindSearchEntriesHandler(entries, () => [{ subject: { kind: "newcomer-note", id: "n1" }, revision: "1", title: "新来的笔记", summary: "",
           updated_at: null, content: "context", open: { surface: "newcomer", id: "n1" } }]) },
         { ...reader, handle: () => subjectContext({ subject: { kind: "newcomer-note", id: "n1" }, revision: "1", title: "新来的笔记", content: "插件自己的正文里有鲸鱼" }) },
       ] }; } });
-    // The project's own reader of its installations (batch 109): what this Runtime saves is what the project's readers, the person's
-    // authority among them, see, as an instance's own records are.
-    const repository = await host.withProject(refA, projectRuntime => pluginInstallRecords(projectRuntime.store.db));
-    runtime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS, actions: { registry: host.actionRegistry(refA), project_id: refA.project_id } });
-    const installId = runtime.install({ definition: plugin, deployment: "local", grants: ["newcomer:read"] }).install.install_id;
+    // The partition's own runtime instance (batch 109 / SLIM-05): what this Runtime saves is what the project's readers, the person's
+    // authority among them, see, through the partition's live installation overlay.
+    installedByHand.add(plugin);
+    const installId = installIdentity(plugin.manifest);
+    const platform = await existingPartitionPluginHost(home)!.openPluginInstance(plugin.manifest.plugin_uuid, refA.project_id, installId);
+    runtime = platform.runtime;
+    runtime.install({ definition: plugin, deployment: "local", grants: ["newcomer:read"] });
     await runtime.start(installId);
     const newcomer = await search(refA, "鲸鱼");
     assert.deepEqual(newcomer.hits.map(item => item.title), ["新来的笔记"]);

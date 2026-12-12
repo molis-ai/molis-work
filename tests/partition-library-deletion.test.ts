@@ -9,7 +9,7 @@ import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { createFormPlugin } from "@molis-ai/molis-work-plugin-form";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import type { BuiltinPluginEntry } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { MemoryPluginConsentLedger, installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
@@ -17,7 +17,7 @@ import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 // A plugin's own library in each partition (`databases.partition`, batch 107) lives in the project's directory: the project's deletion
 // removes the file there and runs none of the plugin's code.
 
-const catalog: readonly PluginRegistration[] = PLATFORM_PLUGIN_REGISTRATIONS;
+const catalog: readonly BuiltinPluginEntry[] = PLATFORM_PLUGIN_REGISTRATIONS;
 
 function withHome(t: TestContext): string {
   const directory = mkdtempSync(join(tmpdir(), "partition-library-deletion-"));
@@ -47,7 +47,7 @@ function projectPlatform(t: TestContext, home: string, partition: Pick<Parameter
     ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
     // No step here takes the Home's storage owner; one that did would fail the test rather than run without it.
     home: { directory: home, completeText: () => undefined, consents: new MemoryPluginConsentLedger(),
-      assertStorageOwner: () => { throw new Error("this platform holds no Home storage owner"); } }, ...partition });
+      assertStorageOwner: () => { throw new Error("this platform holds no Home storage owner"); }, storedServiceAllows: () => undefined }, ...partition });
   t.after(async () => {
     try {
       for (const record of platform.runtime.list()) if (record.state === "running") await platform.runtime.stop(record.install_id);
@@ -79,6 +79,6 @@ test("RAC-562 a copied catalog Manifest of a partition library keeps it in the p
   assert.equal(existsSync(file), true, "its library is the partition's");
   assert.equal(existsSync(join(home, "libraries", `${definition.manifest.plugin_uuid}.db`)), false, "and none in the Home");
   await platform.runtime.stop(platform.runtime.list()[0]!.install_id);
-  assert.equal(await projectDeletedHooksFor(home).clear("form", DEMO_PROJECT_ID), true);
+  assert.equal(await projectDeletedHooksFor(home).clear(definition.manifest.plugin_uuid, DEMO_PROJECT_ID), true);
   for (const suffix of ["", "-journal", "-wal", "-shm"]) assert.equal(existsSync(file + suffix), false);
 });

@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentRunHandle, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const key = process.env.MINIMAX_API_KEY;
 
@@ -21,7 +22,7 @@ test("Prologue Node: frozen instructions, real file tool and same-session contin
   await mkdir(workspace);
   const marker = `export const retryLimit = ${1000 + Number.parseInt(randomUUID().slice(0, 4), 16)};`;
   await writeFile(join(workspace, "sample.ts"), marker);
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
     app: { appId: "225ae6e4-d8f3-4564-aff7-d300de67312d", appVersion: "0.2.0" },
     storageRoot: join(root, "runtime"),
     modelConfiguration: async () => ({
@@ -36,7 +37,7 @@ test("Prologue Node: frozen instructions, real file tool and same-session contin
     const session = await adapter.createSession({ title: "真实读取与继续", project_id: "live", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "live", actor_id: "local-user", directory: { canonical_path: workspace, realpath_verified: true } });
     const run = async (task: string): Promise<AgentRunView> => {
       const handle = await adapter.start({
-        plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", session,
+        project_id: "live", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "live", actor_id: "local-user", session,
         role_id: "reader", task,
         directory: { canonical_path: workspace, realpath_verified: true },
         role: {

@@ -6,6 +6,7 @@ import test from "node:test";
 
 import type { ActionExecutionContext, ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FormRecord } from "@molis-ai/molis-work-plugin-form/contract";
+import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { AgentQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { formActions, createFormActionHandlers, ownFormStores } from "@molis-ai/molis-work-plugin-form";
 import { openFormStore } from "./fixtures/plugin-home-stores.js";
@@ -25,20 +26,27 @@ const DONE = { status: "done", questions: [
   { title: "给内部试用打分", type: "rating" },
 ] };
 
-/** Either reply, read without narrowing: each test knows which one it expects. */
-type Drafted = { status: string; interaction: { interaction_id: string; why: string; questions: AgentQuestion[] }; form: FormRecord };
+/**
+ * What the Host hands Form for each scripted reply: an object stands for an answer that fit the call's schema (`value`), a string
+ * for one that did not (its text, marked `json_invalid`). hardcoding-remediation Q7: Form reads only `value`, never parses text.
+ */
+const answer = (next: unknown) => typeof next === "string" ? { text: next, json_invalid: true as const } : { text: JSON.stringify(next), value: next };
 
-async function fixture(t: import("node:test").TestContext, replies: unknown[]) {
+/** Either reply, read without narrowing: each test knows which one it expects. */
+type Drafted = { status: string; interaction: { interaction_id: string; why: string; questions: AgentQuestion[] }; form: FormRecord; raw_reply?: string };
+
+async function fixture(t: import("node:test").TestContext, replies: unknown[], refuseNotice = false) {
   const home = await mkdtemp(join(tmpdir(), "form-draft-"));
   const forms = openFormStore(home, "p");
   t.after(async () => { forms.close(); await rm(home, { recursive: true, force: true }); });
-  const heard: string[] = [];
-  const handlers: ActionHandlerBinding[] = createFormActionHandlers({ ...ownFormStores(run => run(forms)), modelAvailability: () => ({ available: true }),
-    completeText: async prompt => { heard.push(JSON.stringify(prompt)); const next = replies.shift(); return typeof next === "string" ? next : JSON.stringify(next); } });
+  const heard: string[] = [], outputs: unknown[] = [];
+  const notices: Array<InvalidateTarget | undefined> = [];
+  const handlers: ActionHandlerBinding[] = createFormActionHandlers({ ...ownFormStores(run => run(forms)), ui: { invalidate: target => { if (refuseNotice) throw new Error("the caller's access has ended"); notices.push(target); } }, modelAvailability: () => ({ available: true }),
+    complete: async (prompt, request) => { heard.push(JSON.stringify(prompt)); outputs.push(request.output); return answer(replies.shift()); } });
   const draft = handlers.find(handler => handler.capability_id === formActions.draft.capability_id)!;
   const caller: ActionExecutionContext = { actor_id: "web-user", project_id: "p", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} };
   const form = forms.create({ title: "试用反馈" });
-  return { forms, form, heard, call: (input: Record<string, unknown>) => draft.handle(caller, { id: form.id, prompt: "做一份试用反馈问卷", ...input }) as Promise<Drafted> };
+  return { forms, form, heard, outputs, notices, call: (input: Record<string, unknown>) => draft.handle(caller, { id: form.id, prompt: "做一份试用反馈问卷", ...input }) as Promise<Drafted> };
 }
 
 test("AC-09 AC-26 a request that does not say enough is asked about first, in questions the shared card draws", async t => {
@@ -50,6 +58,7 @@ test("AC-09 AC-26 a request that does not say enough is asked about first, in qu
   assert.deepEqual(asked.interaction.questions.map((question: { index: number; type: string; required: boolean }) => [question.index, question.type, question.required]), [[0, "choice", true], [1, "choice", true]]);
   assert.deepEqual(asked.interaction.questions[0].options[0], { index: 0, label: "内部同事", description: "可以用内部说法", recommended: true });
   assert.equal(f.forms.get(f.form.id).questions.length, 0, "asking writes nothing");
+  assert.deepEqual(f.notices, [], "clarification does not announce new questions");
 });
 
 test("AC-09 AC-26 the answer is checked against the questions asked, each field on its own, and then drafting goes on with it", async t => {
@@ -60,11 +69,25 @@ test("AC-09 AC-26 the answer is checked against the questions asked, each field 
   assert.equal(f.heard.length, 1, "a refused answer does not call the model");
   const done = await f.call({ interaction: { interaction_id: interaction.interaction_id, values: { q0: { picked: [], other: "合作伙伴" }, q1: ["1"] } } });
   assert.equal(done.status, "done");
+  assert.deepEqual(f.notices, [{ topics: ["self", "search"], subjects: [{ kind: "form", id: f.form.id }] }]);
   assert.deepEqual(done.form.questions.map((question: { title: string; type: string }) => [question.type, question.title]),
     [["text", "你最常用的工具是什么？"], ["singleChoice", "你对内部试用满意吗？"], ["rating", "给内部试用打分"]]);
   assert.match(f.heard[1]!, /合作伙伴/); assert.match(f.heard[1]!, /5 题/); assert.match(f.heard[1]!, /做一份试用反馈问卷/, "the original request goes on with the answer");
   await assert.rejects(f.call({ interaction: { interaction_id: interaction.interaction_id, values: { q0: ["0"], q1: ["0"] } } }), (error: { code?: string }) => error.code === "form.invalid",
     "an answered question set is used once");
+});
+
+test("AC-26 access that ends after the questions are written: the call still reports them, and the answered set cannot write them twice", async t => {
+  // The Host refuses a post-commit notice once the caller's access has ended (it checks the caller again); the write has already landed.
+  const f = await fixture(t, [ASK, DONE], true);
+  const { interaction } = await f.call({});
+  const done = await f.call({ interaction: { interaction_id: interaction.interaction_id, values: { q0: ["0"], q1: ["0"] } } });
+  assert.equal(done.status, "done");
+  assert.equal(f.forms.get(f.form.id).questions.length, 3);
+  assert.deepEqual(f.notices, [], "no notice goes out for a caller whose access ended");
+  await assert.rejects(f.call({ interaction: { interaction_id: interaction.interaction_id, values: { q0: ["0"], q1: ["0"] } } }), (error: { code?: string }) => error.code === "form.invalid",
+    "the answered set was used; a retry does not draft the same questions again");
+  assert.equal(f.forms.get(f.form.id).questions.length, 3);
 });
 
 test("AC-26 B-F1 a form changed while the person answered still gets the questions, on its latest version; a made-up interaction is refused", async t => {
@@ -78,20 +101,81 @@ test("AC-26 B-F1 a form changed while the person answered still gets the questio
   assert.equal(f.heard.length, 2);
 });
 
-test("AC-26 the model is asked once: after an answer it must draft, and a reply Form cannot hold writes nothing", async t => {
-  const again = await fixture(t, [ASK, ASK]);
-  const { interaction } = await again.call({});
-  await assert.rejects(again.call({ interaction: { interaction_id: interaction.interaction_id, values: { q0: ["0"], q1: ["0"] } } }), /仍没有拟出题目/);
-  for (const reply of ["随便写的文字", { status: "done", questions: [{ title: "选一个", type: "singleChoice", options: ["只有一个"] }] },
-    { status: "needs_input", questions: [{ prompt: "问什么？", options: [] }] }, { status: "maybe" }]) {
+test("AC-26 BP form drafted questions kept: a second follow-up after an answer is shown like the first, and earlier answers go along", async t => {
+  const again = await fixture(t, [ASK, ASK, DONE]);
+  const first = (await again.call({})).interaction;
+  const second = await again.call({ interaction: { interaction_id: first.interaction_id, values: { q0: { picked: [], other: "合作伙伴" }, q1: ["0"] } } });
+  assert.equal(second.status, "needs_input", "asked again after an answer: shown, not refused");
+  assert.notEqual(second.interaction.interaction_id, first.interaction_id);
+  assert.equal(again.forms.get(again.form.id).questions.length, 0, "asking writes nothing");
+  const done = await again.call({ interaction: { interaction_id: second.interaction.interaction_id, values: { q0: ["1"], q1: ["1"] } } });
+  assert.equal(done.status, "done"); assert.equal(done.form.questions.length, 3);
+  assert.match(again.heard[2]!, /合作伙伴/, "the first answer goes along with the second"); assert.match(again.heard[2]!, /外部客户/);
+  assert.match(again.heard[2]!, /做一份试用反馈问卷/, "the original request goes on");
+});
+
+test("hardcoding-remediation B2 the call asks for the reply's structure, and an answer that fits it drives the result", async t => {
+  const f = await fixture(t, [DONE]);
+  const done = await f.call({});
+  const [output] = f.outputs as Array<{ schema?: unknown }>;
+  assert.equal(typeof output?.schema, "object", "the reply's shape travels as the call's schema, not as words in the prompt");
+  assert.equal(done.status, "done");
+  assert.equal(done.raw_reply, undefined, "an answer that fit is read as a value, not kept as text");
+  assert.deepEqual(done.form.questions.map((question: { type: string; title: string; required: boolean }) => [question.type, question.title, question.required]),
+    [["text", "你最常用的工具是什么？", false], ["singleChoice", "你对内部试用满意吗？", true], ["rating", "给内部试用打分", false]]);
+});
+
+test("AC-26 BP form drafted questions kept: a reply with nothing Form can hold writes nothing", async t => {
+  for (const reply of ["   ", { status: "done", questions: [] }, { status: "done", questions: [{ type: "text" }, { type: "text", title: "  " }] },
+    { status: "needs_input", questions: [{ prompt: "问什么？", options: [] }] }]) {
     const f = await fixture(t, [reply]);
     await assert.rejects(f.call({}), (error: { code?: string }) => error.code === "form.invalid", JSON.stringify(reply));
     assert.equal(f.forms.get(f.form.id).questions.length, 0);
   }
 });
 
+test("P1-07 an answer outside the schema (json_invalid) keeps its raw text as an editable draft instead of discarding paid AI output", async t => {
+  const rawText = "1. 你最常用的功能是什么？\n2. 还有哪些建议？";
+  const f = await fixture(t, ["  " + rawText + "  "]);
+  const done = await f.call({});
+  assert.equal(done.status, "done");
+  assert.equal(done.raw_reply, rawText);
+  assert.equal(done.form.questions.length, 1);
+  assert.deepEqual([done.form.questions[0]!.type, done.form.questions[0]!.title, done.form.questions[0]!.required], ["text", rawText, false]);
+  assert.equal(f.forms.get(f.form.id).questions[0]!.title, rawText, "persisted on the form for editing");
+});
+
+test("hardcoding-remediation B2 a scene change: the model wraps its answer in prose, the Host hands it back json_invalid, and the whole text is kept", async t => {
+  // Asked for a structure, a model may still talk around it. Nothing digs the JSON out of the prose (Q7), so Form gets the text marked
+  // json_invalid; it is paid for, so it is kept whole as a draft the person can see and edit, prose and all.
+  const prose = `好的，下面是为你拟的问卷：\n${JSON.stringify(DONE)}\n如需调整题量请告诉我。`;
+  const f = await fixture(t, [prose]);
+  const done = await f.call({});
+  assert.equal(done.status, "done");
+  assert.equal(done.raw_reply, prose, "the whole answer comes back to the page");
+  assert.deepEqual(done.form.questions.map((question: { type: string; title: string }) => [question.type, question.title]), [["text", prose]],
+    "nothing is parsed out of the prose: the answer is one text question to finish");
+  assert.equal(f.forms.get(f.form.id).questions[0]!.title, prose, "persisted on the form for editing");
+});
+
+test("BP form drafted questions kept: valid questions are kept as written, and one Form cannot hold becomes a text question to finish", async t => {
+  const f = await fixture(t, [{ status: "done", questions: [
+    { title: "你最常用的工具是什么？", type: "text" },
+    { title: "选一个", type: "singleChoice", options: ["只有一个"] },
+    { type: "dropdown", options: ["甲", "乙"] },
+    { type: "text" },
+  ] }]);
+  const done = await f.call({});
+  assert.equal(done.status, "done");
+  assert.deepEqual(done.form.questions.map((question: { type: string; title: string; options?: readonly { label: string }[] }) => [question.type, question.title, question.options?.map(option => option.label)]), [
+    ["text", "你最常用的工具是什么？", undefined],
+    ["text", "选一个", undefined],
+    ["dropdown", "问题 3", ["甲", "乙"]],
+  ], "a choice with one option becomes a text question; a question without a title gets the form's own name to finish; an empty row is left out");
+});
+
 test("LOGIC-05 questions the form cannot store leave the answers in place, so the same card can be sent again", async t => {
-  const bad = { status: "done", questions: [{ title: "选一个", type: "singleChoice", options: ["只有一个"] }] };
+  const bad = { status: "done", questions: [] };
   const f = await fixture(t, [ASK, bad, DONE]);
   const { interaction } = await f.call({});
   const values = { q0: ["0"], q1: ["0"] };
@@ -110,7 +194,7 @@ test("LOGIC-05 a failed save keeps the answers until the questions are actually 
   const stores = ownFormStores(run => run(forms));
   const handlers: ActionHandlerBinding[] = createFormActionHandlers({ ...stores, modelAvailability: () => ({ available: true }),
     write: async (caller, run) => { if (failWrite) { failWrite = false; throw new Error("落库失败"); } return stores.write(caller, run); },
-    completeText: async () => JSON.stringify(replies.shift()) });
+    complete: async () => answer(replies.shift()) });
   const draft = handlers.find(handler => handler.capability_id === formActions.draft.capability_id)!;
   const caller: ActionExecutionContext = { actor_id: "web-user", project_id: "p", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} };
   const form = forms.create({ title: "试用反馈" });

@@ -1,8 +1,10 @@
+import { workPartition } from "./assistant-service-shared.js";
+import type { StoredWork } from "./assistant-store.js";
 import { ledgerDatabase } from "../context-ledger-database.js";
 import type { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import type { ContextAccess, ContextEdge, ObjectRef } from "@molis-ai/molis-work-contracts/modules/context-ledger";
-import { ASSISTANT_RELATIONS, type AssistantContextSnapshot, type AssistantMaterial, type AssistantRelation, type AssistantScope } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_RELATIONS, type AssistantContextSnapshot, type AssistantMaterial, type AssistantRelation } from "@molis-ai/molis-work-contracts/services/assistant";
 import { hasExternalSessionContext, isExternalSessionMaterial } from "./assistant-external-sessions.js";
 import { hostLog } from "../host-log.js";
 
@@ -16,11 +18,11 @@ const RELATION_OF = new Map<string, AssistantRelation>(Object.entries(ASSISTANT_
 const RANK: Record<AssistantRelation, number> = { origin: 0, material: 1, session: 2, result: 3 };
 
 /** A work, as the source of its relations. */
-export interface WorkIdentity { work_id: string; project_id: string | null }
+export interface WorkIdentity { work_id: string; project_id: string }
 
-/** A work as the source of its relations: its project namespace, or none for personal work. */
-export function identity(work: { work_id: string; scope: AssistantScope }): WorkIdentity {
-  return { work_id: work.work_id, project_id: work.scope.kind === "project" ? work.scope.project_id : null };
+/** A work as the source of its relations: the partition that owns its objects and executor sessions. */
+export function identity(work: Pick<StoredWork, "work_id" | "scope">): WorkIdentity {
+  return { work_id: work.work_id, project_id: workPartition(work) };
 }
 
 /** A version as a relation keeps it: none when the object has no version. */
@@ -29,7 +31,7 @@ export function revisionOf(version: string | number | undefined): string | null 
 }
 
 /** The work has a source as soon as it exists, even if its first round cannot start. */
-export function linkWorkOrigin(relations: AssistantRelations, work: { work_id: string; scope: AssistantScope }, context: AssistantContextSnapshot | null, delegated?: AssistantMaterial): void {
+export function linkWorkOrigin(relations: AssistantRelations, work: Pick<StoredWork, "work_id" | "scope">, context: AssistantContextSnapshot | null, delegated?: AssistantMaterial): void {
   const object = delegated?.explicit && delegated.object && !isExternalSessionMaterial(delegated) ? delegated.object
     : context?.object && !hasExternalSessionContext(context) ? context.object : undefined;
   if (!object) return;
@@ -38,7 +40,7 @@ export function linkWorkOrigin(relations: AssistantRelations, work: { work_id: s
 }
 
 /** Record materials only once their Send has been accepted. */
-export function linkSentMaterials(relations: AssistantRelations, work: { work_id: string; scope: AssistantScope }, materials: AssistantMaterial[]): void {
+export function linkSentMaterials(relations: AssistantRelations, work: Pick<StoredWork, "work_id" | "scope">, materials: AssistantMaterial[]): void {
   const id = identity(work);
   try {
     for (const material of materials) {
@@ -71,7 +73,7 @@ export class AssistantRelations {
   /** `changed` hears each work whose links changed, so the work's objects hear of it too (`host.assistant.work.changed`). */
   constructor(db: DatabaseSync, now?: () => Date, private readonly changed?: (workId: string) => void) {
     // Its tables are part of the Assistant store's baseline (ASSISTANT_STORE_BASELINE).
-    this.ledger = createContextLedger(ledgerDatabase(db), { initializeSchema: false,
+    this.ledger = createContextLedger(ledgerDatabase(db), {
       authorize: access => access.actor_id === ACCESS.actor_id && access.scope.kind === ACCESS.scope.kind && access.scope.id === ACCESS.scope.id,
       ...(now ? { now } : {}),
     });
@@ -110,9 +112,9 @@ export class AssistantRelations {
   }
 
   /** The works that relate to one object in a project, whatever the revision they recorded. */
-  forObject(projectId: string | null, object: Pick<RelatedObject, "kind" | "id">): Array<WorkRelation & { work_id: string }> {
+  forObject(projectId: string, object: Pick<RelatedObject, "kind" | "id">): Array<WorkRelation & { work_id: string }> {
     return this.ledger.query.list(ACCESS).filter(edge => edge.source.module === "assistant" && edge.target.module === "plugins"
-      && edge.target.object_type === object.kind && edge.target.id === object.id && (edge.target.project_id ?? null) === projectId)
+      && edge.target.object_type === object.kind && edge.target.id === object.id && edge.target.project_id === projectId)
       .map(edge => { const row = this.view(edge); return row ? { ...row, work_id: edge.source.id } : null; })
       .filter((row): row is WorkRelation & { work_id: string } => row !== null);
   }

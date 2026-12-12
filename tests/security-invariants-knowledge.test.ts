@@ -6,8 +6,7 @@ import { MATERIALS_PROVIDER_ID, materialsActions } from "@molis-ai/molis-work-co
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { assertPinnedMaterialResult, pinnedMaterialRevisions, withPinnedKnowledgeRevision } from "@molis-ai/molis-work-service-agent-host";
-import { KnowledgeOrganizer, KnowledgeService, knowledgeCatalog, locateSections, type KnowledgeLocateDraftInput } from "@molis-ai/molis-work-service-knowledge";
-import { openKnowledgeCards } from "@molis-ai/molis-work-storage";
+import { KnowledgeOrganizer, KnowledgeService, knowledgeCatalog, locateSections, type KnowledgeLocateDraftInput, openKnowledgeCards } from "@molis-ai/molis-work-service-knowledge";
 import { person, referenceOwners } from "./fixtures/reference-owners.js";
 import { knowledgeWorkspace } from "./fixtures/knowledge-workspace.js";
 
@@ -125,22 +124,22 @@ test("PRR-01 S-41 a plugin with knowledge:read but no workspace:read cannot read
   const owner = f.agent();
   const plugin = { ...f.agent(["knowledge:read"]), actor_id: "plugin-install-x", audience: "plugin" as const };
   const views = [
-    { capability_id: workspaceReadActions.file.capability_id, version: workspaceReadActions.file.version, provider: { provider_id: "c11f5a02-6db0-417c-bb7d-d044d26829cc" }, availability: { available: true } },
-    { capability_id: projectDirectoryActions.get.capability_id, version: projectDirectoryActions.get.version, provider: { provider_id: "c11f5a02-6db0-417c-bb7d-d044d26829cc" }, availability: { available: true } },
+    { capability_id: workspaceReadActions.file.capability_id, provider: { provider_id: "c11f5a02-6db0-417c-bb7d-d044d26829cc" }, availability: { available: true } },
+    { capability_id: projectDirectoryActions.get.capability_id, provider: { provider_id: "c11f5a02-6db0-417c-bb7d-d044d26829cc" }, availability: { available: true } },
   ];
   const client = {
     discover: async (caller: ActionCallContext) => caller.permissions.includes("workspace:read") ? views : [],
     invoke: async (caller: ActionCallContext, ref: { capability_id: string }, input: { kind?: string }) => {
       assert.ok(caller.permissions.includes("workspace:read"), "workspace files need the caller's own grant");
       if (ref.capability_id === projectDirectoryActions.get.capability_id) return { project_id: "a", revision: "r1", source_links: [], instructions: { off: false, trusted: false },
-        directories: [{ workspace_id: "ws1", canonical_path: "/ws1", display_name: "ws1", realpath_verified: true, roles: ["output"], state: "ok" }] };
+        directories: [{ workspace_id: "ws1", canonical_path: "/ws1", display_name: "ws1", realpath_verified: true, access: "read_write", default: true, state: "ok" }] };
       if (ref.capability_id === workspaceReadActions.file.capability_id) return input.kind === "directory"
         ? { outcome: "directory", entries: [{ name: "README.md", path: ["README.md"], kind: "file" }], truncated: false }
         : { outcome: "text", text: "# 项目", fingerprint: "1" };
       throw new Error("unexpected " + ref.capability_id);
     },
   };
-  const denied = { client, caller: plugin, reader: owner, workspace: plugin } as never;
+  const denied = { client, caller: plugin, reader: owner, workspace: plugin } as unknown as Parameters<typeof f.knowledge.glob>[0];
   await assert.rejects(() => f.knowledge.glob(denied, { pattern: "**/*" }), refused("knowledge.unreadable"));
   await assert.rejects(() => f.knowledge.read(denied, { subject: { kind: "workspace_file", id: "ws1:README.md" } }), refused("knowledge.unreadable"));
   const granted = { ...denied, workspace: { ...plugin, permissions: ["knowledge:read", "workspace:read"] } };
@@ -183,7 +182,7 @@ test("S-41 C13 knowledge.read refuses a drifted expected_revision only after cal
 });
 
 test("S-41 C13 materials.read refuses a drifted revision or mismatched pin on a round-pinned subject", () => {
-  const matRef = { provider_id: MATERIALS_PROVIDER_ID, capability_id: materialsActions.read.capability_id, version: 1 };
+  const matRef = { provider_id: MATERIALS_PROVIDER_ID, capability_id: materialsActions.read.capability_id };
   const pinned = pinnedMaterialRevisions([
     {
       material_id: "workspace_file:ws1:docs/spec.md@sha-round-start",
@@ -212,7 +211,7 @@ test("S-41 C13 materials.read refuses a drifted revision or mismatched pin on a 
 });
 
 test("S-41 C13 long-key recorded materials (>160 chars, hashed material_id without colon) retain subject revision pinning for inline and overflow items", () => {
-  const knowledgeRef = { provider_id: "system.knowledge", capability_id: "knowledge.read", version: 1 };
+  const knowledgeRef = { provider_id: "system.knowledge", capability_id: "knowledge.read" };
   const inlineSubject = { kind: "goal", id: `goal-${"a".repeat(210)}` };
   const overflowSubject = { kind: "page", id: `page-${"b".repeat(220)}` };
   const pinned = pinnedMaterialRevisions([

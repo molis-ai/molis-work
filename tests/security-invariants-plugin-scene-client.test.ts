@@ -18,17 +18,17 @@ import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 const SCENES = "scenes:use";
 const textInput = { type: "object", properties: { text: { type: "string", minLength: 1 } }, required: ["text"] };
 const decisionOutput = { type: "object", properties: { follow_up: { type: "boolean" } }, required: ["follow_up"] };
-const judgment: ActionDefinition = { capability_id: "judgments.scene-client", version: 1, operation: "command",
+const judgment: ActionDefinition = { capability_id: "judgments.scene-client", operation: "command",
   action: { title: "判断", description: "判断一段文字", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user", "workflow", "mcp", "agent"], permissions: [],
     subject_kinds: ["feedback"], input_schema: textInput, output_schema: decisionOutput } };
-const judgmentRef = { capability_id: judgment.capability_id, version: judgment.version, provider_id: "system-judgments" };
+const judgmentRef = { capability_id: judgment.capability_id, provider_id: "system-judgments" };
 
 /** `provider` makes the plugin name another provider of the scene itself, the way a plugin trying to reach someone else's copy would. */
 interface StepInput { readonly step: string; readonly scene?: string; readonly version?: number; readonly binding?: string; readonly project?: string; readonly provider?: string }
 interface ProbeOptions { readonly grants?: readonly string[]; readonly scene?: boolean; readonly sceneId?: string }
 
 const bindingOf = (scene: string, id: string, project: string | null = DEMO_PROJECT_ID, version = 1): ActionSceneBinding => ({ binding_id: id, scene_id: scene, scene_version: version,
-  project_id: project, function: { capability_id: judgment.capability_id, version: 1 }, enabled: true, title: "绑定", href: "/x" });
+  project_id: project, function: { capability_id: judgment.capability_id }, enabled: true, title: "绑定", href: "/x" });
 
 /** A plugin of the test: three actions (concurrent, serial, query) that make the scene-client call `step` names, and a scene of its own unless told not. */
 function probe(short: string, options: ProbeOptions = {}) {
@@ -39,17 +39,17 @@ function probe(short: string, options: ProbeOptions = {}) {
     refs: [judgmentRef] as readonly ExactActionReference[],
     bindings: new Map<string, ActionSceneBinding>(), readViews: [] as ActionCallContext[], beforeBindings: undefined as (() => Promise<void>) | undefined,
     duringAvailability: undefined as (() => void) | undefined, afterAttempt: undefined as (() => void) | undefined };
-  const define = (name: string, operation: "command" | "query", scheduling?: "concurrent"): ActionDefinition<StepInput, boolean> => ({ capability_id: `${id}.${name}`, version: 1, operation,
+  const define = (name: string, operation: "command" | "query", scheduling?: "concurrent"): ActionDefinition<StepInput, boolean> => ({ capability_id: `${id}.${name}`, operation,
     action: { scope: "project", audiences: ["user"], permissions: [], subject_kinds: [], title: name, description: name, kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write",
       ...(scheduling ? { scheduling } : {}),
       input_schema: { type: "object", required: ["step"], properties: { step: { type: "string" }, scene: { type: "string" }, version: { type: "integer" }, binding: { type: "string" }, project: { type: "string" }, provider: { type: "string" } } },
       output_schema: { type: "boolean" } } });
   const wait = define("wait", "command", "concurrent"), serial = define("serial", "command"), look = define("look", "query");
-  const manifest: PluginManifest = { plugin_uuid: id, version: "1.0.0", name: id, kind: "app",
-    publisher: { publisher_id: "molis", signature: `probe-${short}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  const manifest: PluginManifest = { plugin_uuid: id, name: id, kind: "app",
+    publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: grants.map(permission => ({ permission, reason: "用自己的场景" })),
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [wait, serial, look],
-    ...(hasScene ? { action_scenes: [scene] } : {}), upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } };
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [wait, serial, look],
+    ...(hasScene ? { action_scenes: [scene] } : {})};
   const attempt = (input: StepInput) => {
     const scenes = state.services!.scenes!, sceneId = input.scene ?? scene.scene_id, version = input.version ?? 1;
     switch (input.step) {
@@ -63,7 +63,7 @@ function probe(short: string, options: ProbeOptions = {}) {
         return scenes.bind(input.provider ? { ...binding, scene_provider_id: input.provider } : binding);
       }
       case "configure": return scenes.bind({ ...bindingOf(sceneId, input.binding ?? "own-binding"), enabled: false }, { provider_id: input.provider ?? id, expected_revision: null });
-      case "bind-unknown": return scenes.bind({ ...bindingOf(sceneId, "unknown-function"), function: { capability_id: "judgments.nope", version: 1 } });
+      case "bind-unknown": return scenes.bind({ ...bindingOf(sceneId, "unknown-function"), function: { capability_id: "judgments.nope" } });
       // The plugin face takes no provider; a plugin can still put one on the object at run time.
       case "run": return scenes.runScene({ scene_id: sceneId, version, ...(input.provider ? { provider_id: input.provider } : {}) }, input.binding ?? "own-binding", { text: "hello" });
       case "revoked": state.hook(); return scenes.usages();
@@ -362,10 +362,10 @@ test("BRC-05 S-89 exact scene batches preserve order and refuse wrong providers,
     scene_handlers: [{ scene_id: restricted.scene_id, version: restricted.version, bindings: () => [],
       bind: () => assert.fail("discovery must not bind a scene"), consume: () => assert.fail("discovery must not run a scene") }],
   }));
-  const refs = [judgmentRef, { ...judgmentRef, provider_id: "different-provider" }, { ...judgmentRef, version: 2 },
+  const refs = [judgmentRef, { ...judgmentRef, provider_id: "different-provider" },
     ...definitions.map(definition => ({ ...judgmentRef, capability_id: definition.capability_id })), judgmentRef];
-  assert.ok(env.registry.discover({ ...who.context, audience: "workflow" }).some(row => row.capability_id === refs[3]!.capability_id));
-  assert.ok(env.registry.discover({ ...who.context, permissions: ["fixture:judgment"] }).some(row => row.capability_id === refs[4]!.capability_id));
+  assert.ok(env.registry.discover({ ...who.context, audience: "workflow" }).some(row => row.capability_id === refs[2]!.capability_id));
+  assert.ok(env.registry.discover({ ...who.context, permissions: ["fixture:judgment"] }).some(row => row.capability_id === refs[3]!.capability_id));
   env.main.state.refs = refs;
   const batch = await inAction(env, env.main, { step: "discover-batch" }, "look", who);
   assert.equal(batch.error, undefined, batch.error?.message);
@@ -378,11 +378,11 @@ test("BRC-05 S-89 exact scene batches preserve order and refuse wrong providers,
   const own = batch.value as readonly (readonly ActionSceneView[])[];
   assert.deepEqual(own, raw.map(rows => rows.filter(row => row.provider.plugin_id === env.main.id)));
   assert.deepEqual(own.map(rows => rows[0]?.mismatch?.code), [
-    undefined, "judgment_provider_changed", "judgment_missing", "judgment_missing",
+    undefined, "judgment_provider_changed", "judgment_missing",
     "judgment_missing", "other_scene", "input_schema", undefined,
   ]);
-  assert.deepEqual(own.map(rows => rows[0]?.compatible), [true, false, false, false, false, false, false, true]);
-  for (const ref of [{ ...judgmentRef, provider_id: undefined }, { ...judgmentRef, provider_id: " " }, { ...judgmentRef, version: 0 }]) {
+  assert.deepEqual(own.map(rows => rows[0]?.compatible), [true, false, false, false, false, false, true]);
+  for (const ref of [{ ...judgmentRef, provider_id: undefined }, { ...judgmentRef, provider_id: " " }, { ...judgmentRef, capability_id: "" }]) {
     env.main.state.refs = [judgmentRef, ref as ExactActionReference];
     const invalid = await inAction(env, env.main, { step: "discover-batch" }, "look", who);
     assert.ok(refused(invalid.error, "actions.reference_invalid"), invalid.error?.message);
@@ -445,14 +445,14 @@ async function stageCaller(env: Env) {
   const who = caller(), catalog = await env.client.discover(who.context);
   const entry = catalog.find(view => view.capability_id === env.main.look.capability_id)!;
   const install = env.running.runtime.list().find(row => row.plugin_id === env.main.id)!;
-  const reference = { capability_id: entry.capability_id, version: entry.version, provider_id: entry.provider.provider_id };
+  const reference = { capability_id: entry.capability_id, provider_id: entry.provider.provider_id };
   const metadata: StageSceneMetadataAuthority = { actor_id: who.context.actor_id, audience: who.context.audience, project_id: DEMO_PROJECT_ID, entry: reference,
     owner: { plugin_id: env.main.id, install_id: install.install_id, installation_generation: install.installation_generation, scope: "project" },
     scenes: [{ scene_id: env.main.scene.scene_id, version: 1 }],
-    actions: catalog.map(view => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id })) };
-  const context: ActionCallContext = { ...who.context, read_only_effects: true, allowed_actions: [reference], stage_scene_metadata: metadata };
+    actions: catalog.map(view => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id })) };
+  const context: ActionCallContext = { ...who.context, allowed_effects: ["read"], allowed_actions: [reference], stage_scene_metadata: metadata };
   env.main.state.bindings.set("metadata-binding", { ...bindingOf(env.main.scene.scene_id, "metadata-binding"), revision: "original",
-    function: { capability_id: judgment.capability_id, version: 1, provider_id: "system-judgments" } });
+    function: { capability_id: judgment.capability_id, provider_id: "system-judgments" } });
   return { ...who, context };
 }
 
@@ -462,13 +462,13 @@ test("T405-FULL17-B/D S-89 exact owner metadata reveals its saved judgment witho
   const before = ordinary.value as ActionSceneUsage[];
   assert.equal(before[0]!.availability.available, false); assert.equal(Object.hasOwn(before[0]!, "function_title"), false);
   const attempts: Promise<unknown>[] = [];
-  env.main.state.duringAvailability = () => attempts.push(env.main.state.services!.actions!.invokeQuery({ capability_id: "metadata.undeclared", version: 1 }, {})
+  env.main.state.duringAvailability = () => attempts.push(env.main.state.services!.actions!.invokeQuery({ capability_id: "metadata.undeclared" }, {})
     .then(() => assert.fail("an undeclared callback query ran"), error => assert.equal(error.code, "actions.forbidden")));
   const result = await inAction(env, env.main, { step: "usages" }, "look", who);
   assert.equal(result.error, undefined, result.error?.message);
   const usage = (result.value as ActionSceneUsage[])[0]!;
   assert.equal(usage.function_title, judgment.action.title); assert.equal(usage.availability.available, true);
-  assert.deepEqual(usage.function, { capability_id: judgment.capability_id, version: 1, provider_id: "system-judgments" });
+  assert.deepEqual(usage.function, { capability_id: judgment.capability_id, provider_id: "system-judgments" });
   env.main.state.duringAvailability = undefined; await Promise.all(attempts); assert.ok(attempts.length > 0);
   for (const view of env.main.state.readViews) {
     assert.equal(Object.hasOwn(view, "stage_scene_metadata"), false, "handler, action availability and scene callbacks never see accepted refs");
@@ -497,7 +497,7 @@ test("T405-FULL17-B S-89 metadata requires the exact entry, actor, owner, genera
     assert.equal(Object.hasOwn(rows[0]!, "function_title"), false);
   }
   const binding = env.main.state.bindings.get("metadata-binding")!;
-  env.main.state.bindings.set(binding.binding_id, { ...binding, function: { capability_id: judgment.capability_id, version: 1 } });
+  env.main.state.bindings.set(binding.binding_id, { ...binding, function: { capability_id: judgment.capability_id } });
   const unpinned = await inAction(env, env.main, { step: "usages" }, "look", who);
   assert.equal(Object.hasOwn((unpinned.value as ActionSceneUsage[])[0]!, "function_title"), false);
   assert.deepEqual(env.evaluated, []);
@@ -548,13 +548,13 @@ test("T405-FULL17-C S-89 a target grant revoked during validate_authority is che
 
 test("T405-FULL17-B/D metadata refs do not execute commands, metered or undeclared queries and a different dispatch drops the envelope", async t => {
   const env = await platform(t), who = await stageCaller(env), seen: ActionCallContext[] = [];
-  const query: ActionDefinition = { capability_id: "metadata.secret.read", version: 1, operation: "query", action: { title: "Secret query", description: "Metadata is not execution authority",
+  const query: ActionDefinition = { capability_id: "metadata.secret.read", operation: "query", action: { title: "Secret query", description: "Metadata is not execution authority",
     kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "boolean" } } };
   const paid: ActionDefinition = { ...query, capability_id: "metadata.paid.read", action: { ...query.action, execution: { cost: "metered" } } };
   env.registry.registerProvider({ provider: { provider_id: "metadata-targets", kind: "system", title: "Metadata targets" }, definitions: [query, paid],
     handlers: [query, paid].map(definition => ({ ...definition, handle: (caller: ActionCallContext) => { seen.push(caller); return true; } })) });
-  const refs = [query, paid].map(definition => ({ capability_id: definition.capability_id, version: 1, provider_id: "metadata-targets" }));
-  const context: ActionCallContext = { ...who.context, read_only_effects: undefined,
+  const refs = [query, paid].map(definition => ({ capability_id: definition.capability_id, provider_id: "metadata-targets" }));
+  const context: ActionCallContext = { ...who.context, allowed_effects: undefined,
     stage_scene_metadata: { ...who.context.stage_scene_metadata!, actions: [...who.context.stage_scene_metadata!.actions, ...refs] } };
   for (const definition of [judgment, query, paid]) await assert.rejects(env.client.invoke(context, definition, definition === judgment ? { text: "hello" } : {}), { code: "actions.forbidden" });
   assert.deepEqual(seen, []); assert.deepEqual(env.evaluated, []);
@@ -563,13 +563,13 @@ test("T405-FULL17-B/D metadata refs do not execute commands, metered or undeclar
 });
 
 test("T405-FULL17-B metadata dependencies use accepted refs while their callbacks keep the original execution refs", async t => {
-  const env = await platform(t), dependency: ActionDefinition = { capability_id: "metadata.required.read", version: 1, operation: "query", action: {
+  const env = await platform(t), dependency: ActionDefinition = { capability_id: "metadata.required.read", operation: "query", action: {
     title: "Required query", description: "Metadata dependency", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [], input_schema: { type: "object" } } };
   const views: ActionCallContext[] = [];
   env.registry.registerProvider({ provider: { provider_id: "metadata-dependency", title: "Dependency", kind: "system" }, definitions: [dependency],
     handlers: [{ ...dependency, handle: () => assert.fail("metadata must never execute a dependency"), availability: caller => { views.push(caller); return { available: true }; } }] });
   env.removeJudgment();
-  const definition = { ...judgment, action: { ...judgment.action, required_actions: [{ capability_id: dependency.capability_id, version: 1, provider_id: "metadata-dependency" }] } };
+  const definition = { ...judgment, action: { ...judgment.action, required_actions: [{ capability_id: dependency.capability_id, provider_id: "metadata-dependency" }] } };
   env.registry.registerProvider({ ...env.registration, definitions: [definition], handlers: [{ ...definition, handle: () => assert.fail("metadata must never execute a judgment") }] });
   const who = await stageCaller(env); views.length = 0;
   const first = await inAction(env, env.main, { step: "usages" }, "look", who);
@@ -580,4 +580,35 @@ test("T405-FULL17-B metadata dependencies use accepted refs while their callback
   const restricted = await inAction(env, env.main, { step: "usages" }, "look", { ...who, context: { ...who.context,
     stage_scene_metadata: { ...metadata, actions: metadata.actions.filter(ref => ref.capability_id !== dependency.capability_id) } } });
   assert.equal((restricted.value as ActionSceneUsage[])[0]!.availability.available, false, "a required action's declaration cannot grant its own metadata access");
+});
+
+test("113 4C-P allowed_effects enforces EffectClass directly without hiding directory metadata and never widens on narrowing", async t => {
+  const { narrowAllowedEffects, READ_ONLY_EFFECTS } = await import("@molis-ai/molis-work-contracts/platform/actions");
+  assert.deepEqual(narrowAllowedEffects(undefined, READ_ONLY_EFFECTS), ["read"]);
+  assert.deepEqual(narrowAllowedEffects([], READ_ONLY_EFFECTS), [], "narrowing an empty allowlist never widens it (C-11)");
+  assert.deepEqual(narrowAllowedEffects(["read", "local_write"], READ_ONLY_EFFECTS), ["read"]);
+
+  const env = await platform(t), who = await stageCaller(env);
+  const effects = ["read", "local_write", "exec", "external_send", "destructive"] as const;
+  const defs: ActionDefinition[] = [
+    ...effects.map(effect => ({
+      capability_id: `effect.probe.${effect}`, operation: effect === "read" ? "query" as const : "command" as const,
+      action: { title: `Probe ${effect}`, description: `Probe ${effect}`, kind: effect === "read" ? "query" as const : "operation" as const,
+        effect, scope: "project" as const, audiences: ["user" as const], permissions: [], subject_kinds: [], input_schema: { type: "object" as const } },
+    })),
+    { capability_id: "effect.probe.metered", operation: "query",
+      action: { title: "Metered read", description: "Metered read", kind: "query", effect: "read", execution: { cost: "metered" },
+        scope: "project", audiences: ["user"], permissions: [], subject_kinds: [], input_schema: { type: "object" } } },
+  ];
+  const ran: string[] = [];
+  env.registry.registerProvider({ provider: { provider_id: "effect-probes", title: "Effect probes", kind: "system", project_id: DEMO_PROJECT_ID },
+    definitions: defs, handlers: defs.map(definition => ({ ...definition, handle: () => { ran.push(definition.capability_id); return definition.capability_id; } })) });
+  const caller: ActionCallContext = { ...who.context, allowed_actions: undefined, stage_scene_metadata: undefined, allowed_effects: ["read"] };
+  const visible = (await env.client.discover(caller)).map(view => view.capability_id);
+  for (const def of defs) assert.ok(visible.includes(def.capability_id), `${def.capability_id}: allowed_effects keeps directory metadata visible`);
+  assert.equal(await env.client.invoke(caller, defs[0]!, {}), "effect.probe.read");
+  for (const refusedDef of defs.slice(1)) {
+    await assert.rejects(env.client.invoke(caller, refusedDef, {}), { code: "actions.forbidden" }, `${refusedDef.capability_id} must be refused under allowed_effects: ["read"]`);
+  }
+  assert.deepEqual(ran, ["effect.probe.read"]);
 });

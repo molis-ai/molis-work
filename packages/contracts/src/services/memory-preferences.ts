@@ -13,6 +13,8 @@ export interface MemoryPrefs {
   form: boolean;
   /** 自动记住低风险的偏好与经验: off, what would be written automatically waits for the person instead. */
   auto: boolean;
+  /** Merge model-identified duplicates of automatically learned memories; otherwise offer the pair for review. */
+  auto_merge: boolean;
   /** 从工作里提出建议. */
   learn_from_work: boolean;
   /** 从界面操作里学习. */

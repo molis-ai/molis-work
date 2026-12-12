@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -6,25 +7,30 @@ import { join } from "node:path";
 import test from "node:test";
 import { CONTEXT_ONBOARDING_HOME_TABLES, installHostUiText, ownerLabel, PLATFORM_PLUGIN_REGISTRATIONS, projectDeletedHooksFor, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { releaseHeldHomeSqlite, withHomeDatabase } from "@molis-ai/molis-work-storage";
-import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import type { BuiltinPluginEntry } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 
 /**
  * The platform's registration list, which the Host reads since W5-02 PR-B (the shell's copy of the catalog is no longer what the
  * deletion reads). It is one array shared by the process: a test that adds entries to it takes them out again.
  */
-const catalog: PluginRegistration[] = PLATFORM_PLUGIN_REGISTRATIONS as PluginRegistration[];
+const catalog: BuiltinPluginEntry[] = PLATFORM_PLUGIN_REGISTRATIONS as unknown as BuiltinPluginEntry[];
+
+/** The test's own plugins, by the name the test calls them: a deletion step is named by the plugin's UUID. */
+const uuids = new Map<string, string>();
+const uuidFor = (id: string) => uuids.get(id) ?? uuids.set(id, randomUUID()).get(id)!;
 
 /**
  * An entry for the test: a real entry's other parts with a probe library in each partition that says what its project's deletion shows
  * (the deletion reads only that library's `deletion`), under its own id.
  */
-function declaringEntry(id: string, deletion: { label: string; order?: number }): PluginRegistration {
+function declaringEntry(id: string, deletion: { label: string; order?: number }): BuiltinPluginEntry {
   const template = catalog.find(entry => entry.project_plugin_id === "work-brief");
   assert.ok(template);
   const library = { version: 1, read_permission: "storage:private", write_permission: "storage:private",
     schema: "CREATE TABLE probe_rows (id TEXT PRIMARY KEY);", deletion };
   return { ...template, project_plugin_id: id,
-    manifest: { ...template.manifest, databases: { partition: library } } } as PluginRegistration;
+    manifest: { ...template.manifest, plugin_uuid: uuidFor(id), databases: { partition: library } } } as BuiltinPluginEntry;
 }
 
 /** A Home directory that has no registry yet in this process: the registry is made from the catalog the first time it is asked for. */
@@ -46,14 +52,21 @@ test("RAC-563 a plugin's project data is what it declares, and the confirmation 
     // Batch 113-5 K1 removes `plugin-builder`: the old Studio and its project data are gone.
     // 113-4 ② item 9: the steps of the Home's blocks come from the owners' `forgetProject` in the Host's list, adding `context-onboarding`;
     // the `observation` block's two steps (work records, then their evaluation) run last of all (`WORK_RECORDS_PRIORITY`).
+    // Batch 113 P3a removes `task-grants`: a task reads by the space's default, so there is no grant ledger to clear (D-23).
+    // Wave A2 (`SLIM-05`) + Wave B3a (`SLIM-09`): `outbound-mcp`, `functions`, `characters`, `blueprints`, and `external-sessions`
+    // tables live in `home/home.db` (`HOME_DATABASE_TABLES`), so their `forgetProject` steps run together via `homeBlockProjectOwners`.
+    // Batch 111 adds `asset-blobs`: the bodies of fixed versions kept for this project.
     assert.deepEqual(owners.map(owner => owner.id), [
-      "pages", "form", "dataset", "ppt", "work-brief", "workflows", "todo", "risk", "functions", "coding", "lingguang", "images",
-      "characters", "issues", "cognia", "jelly", "artifacts", "assistant", "mainline", "home-pages", "context-onboarding", "knowledge", "plugin-originals", "conversation-attachments", "plugin-connections", "task-grants", "automation-recommendations", "blueprints", "partition-platform", "external-sessions", "memory", "agent-sessions", "search", "observation", "evaluation",
+      ...["goals", "pages", "form", "dataset", "ppt", "work-brief", "feed", "workflows", "inbox", "todo", "schedule", "risk", "coding", "lingguang", "images",
+        "cognia", "issues", "jelly"].map(builtinPluginUuid), "artifacts", "assistant", "mainline", "context-onboarding", "knowledge", "asset-blobs", "team-page-drafts", "outbound-mcp", "plugin-originals", "conversation-attachments",
+      "functions", "characters", "blueprints", "external-sessions", "plugin-connections", "automation-recommendations", "partition-platform", "memory", "agent-sessions", "search", "observation", "evaluation",
     ]);
     assert.deepEqual(runWithLocale("zh", () => owners.flatMap(owner => owner.label ? [ownerLabel(owner)] : [])), [
-      "Pages 文稿与文件夹", "Forms 问卷及收到的全部回答", "Dataset 数据表", "PPT 演示稿", "简报、它的版本与修改", "工作流程及其运行记录", "这里的待办与修改记录", "这里的风险、关联与变更记录",
-      "判断规则在这个项目里的场景绑定和判断记录", "Coding 会话、计划草稿与保存的历史", "灵光里的想法与对话", "图片生成记录和已生成的图片",
-      "这个项目的角色、默认角色与角色的执行记录", "Issue 在这个项目里的数据", "Cognia 在这个项目里的数据", "Jelly 在这个项目里的数据", "成果库保存的大文件原件", "助理在这个项目里的工作", "这个项目主线上的事项与排列", "项目资料的卡片与整理记录", "这个项目的外部会话 AI 读取许可与归属建议", "这个项目及其角色的记忆", "这个项目里和 AI 的对话、它们的子任务与存下的输出", "这个项目的工作记录与核验备份",
+      "项目里的目标、关系、进展与治理记录", "Pages 文稿与文件夹", "Forms 问卷及收到的全部回答", "Dataset 数据表", "PPT 演示稿", "简报、它的版本与修改", "Feed 订阅来源、消息与捕捉规则", "工作流程及其运行记录", "Inbox 的下一步规则配置与处理记录", "这里的待办与修改记录", "定时任务与提醒", "这里的风险、关联与变更记录",
+      "Coding 会话、计划草稿与保存的历史", "灵光里的想法与对话", "图片生成记录和已生成的图片",
+      "Cognia 在这个项目里的数据", "Issue 在这个项目里的数据", "Jelly 在这个项目里的数据", "成果库保存的大文件原件", "助理在这个项目里的工作", "这个项目主线上的事项与排列", "项目资料的卡片与整理记录",
+      "判断规则在这个项目里的场景绑定和判断记录", "这个项目的角色、默认角色与角色的执行记录", "这个项目的外部会话 AI 读取许可与归属建议",
+      "这个项目及其角色的记忆", "这个项目里和 AI 的对话、它们的子任务与存下的输出", "这个项目的工作记录与核验备份",
     ]);
     // No catalog entry carries code that clears a project's data (the 成果库's originals are its module's, which the Host names).
     // A library in each partition says what goes with it (`deletion`); the platform removes its whole file.
@@ -61,9 +74,9 @@ test("RAC-563 a plugin's project data is what it declares, and the confirmation 
       const label = entry.manifest.databases?.partition?.deletion?.label;
       return label ? [{ id: entry.project_plugin_id, label }] : [];
     });
-    assert.deepEqual(declared.map(entry => entry.id).sort(), ["coding", "dataset", "form", "images", "lingguang", "pages", "ppt", "risk", "todo", "work-brief", "workflows"]);
+    assert.deepEqual(declared.map(entry => entry.id).sort(), ["coding", "dataset", "feed", "form", "goals", "images", "inbox", "lingguang", "pages", "ppt", "risk", "schedule", "todo", "work-brief", "workflows"]);
     assert.deepEqual(catalog.filter(entry => "project_data" in entry).map(entry => entry.project_plugin_id), []);
-    for (const entry of declared) assert.equal(owners.find(owner => owner.id === entry.id)?.label, entry.label, entry.id);
+    for (const entry of declared) assert.equal(owners.find(owner => owner.id === builtinPluginUuid(entry.id))?.label, entry.label, entry.id);
   });
 });
 
@@ -73,9 +86,9 @@ test("a plugin added to the catalog with a declaration is cleared by a project's
     await withFreshHome(async home => {
       const hooks = projectDeletedHooksFor(home);
       const owners = hooks.owners();
-      assert.equal(owners[0]?.id, "declared-in-test", "its declared order puts it first");
+      assert.equal(owners[0]?.id, uuidFor("declared-in-test"), "its declared order puts it first");
       assert.equal(owners[0]?.label, "声明里的数据");
-      assert.equal(await hooks.clear("declared-in-test", "project-1"), true);
+      assert.equal(await hooks.clear(uuidFor("declared-in-test"), "project-1"), true);
       assert.equal(existsSync(join(home, "projects", "project-1")), false, "a library that does not exist yet has nothing to clear and is not made");
     });
   } finally { catalog.pop(); }
@@ -87,9 +100,9 @@ test("declarations without an order run after every numbered one, in catalog ord
   try {
     await withFreshHome(async home => {
       const ids = projectDeletedHooksFor(home).owners().map(owner => owner.id);
-      assert.equal(ids[0], "early");
-      const [a, b, images, host] = [ids.indexOf("unordered-a"), ids.indexOf("unordered-b"), ids.indexOf("images"), ids.indexOf("assistant")];
-      assert.ok(images < a && a < b && b < host, `${ids.join(",")}`);
+      assert.equal(ids[0], uuidFor("early"));
+      const [a, b, images, host] = [ids.indexOf(uuidFor("unordered-a")), ids.indexOf(uuidFor("unordered-b")), ids.indexOf(builtinPluginUuid("images")), ids.indexOf("assistant")];
+      assert.ok(images >= 0 && images < a && a < b && b < host, `${ids.join(",")}`);
     });
   } finally { catalog.splice(catalog.length - 3, 3); }
 });

@@ -1,4 +1,3 @@
-import { decodeJsonOutput } from "@prologue/sdk";
 import { DELEGATION_TOOLS, DELIVERY_TOOLS, GATEWAY_TOOLS, HOST_GOVERNED_TOOLS, MEMORY_TOOLS } from "./prologue-action-gateway.js";
 import { AGENT_TOOLS, SURFACE_TOOLS } from "../tool-catalog.js";
 
@@ -49,7 +48,7 @@ export const BUTTON_CLAIM_HELD =
 /**
  * A reply that writes a tool call out as text instead of making it. Seen from MiniMax-M3: asked for buttons, it
  * answered with “[suggest-action] … capability_id: pages.create …” blocks, so the person saw markup and no card.
- * Held once whatever the round's execution: nothing it wrote happened.
+ * Used as a structured write-claim signal for `reviewEnding` (`D-61` / `D18`), never a standalone regex deny.
  */
 // Every tool a business round can be given, from the same constants that register them: a new tool is covered by itself.
 // The runtime's tools are the business, sub-task and plan-step ones of the tool catalog and the interface tools; a file or
@@ -63,11 +62,6 @@ export function writesToolCallAsText(text: string): boolean {
   return WRITTEN_CALL.test(text);
 }
 
-/** What the model reads when it wrote a call instead of making it. */
-export const WRITTEN_CALL_HELD =
-  "Your reply wrote a tool call out as text (a [tool] block or capability_id lines), so nothing happened: the person sees that text, not a button or an action. Make the call itself now with the tool, or answer in plain words without it.";
-
-
 /**
  * Identifiers the Host itself handed the model, shown to the person in a reply: a tool's name, a capability or provider
  * id the round found, a field's own name, an object's id or an error code from a tool's result. Only those count, each
@@ -76,21 +70,50 @@ export const WRITTEN_CALL_HELD =
  * or more) is matched; one the person wrote in their own message is theirs.
  */
 const SPOKEN_TOOLS = GUARDED_TOOL_NAMES.filter(name => name.includes("-"));
+const ADDRESS_RE = /(?:https?:\/\/|\/(?!\/))[\w][^\s<>`"\u3000-\u303f\uff00-\uffef)\]]*/g;
 const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const idBoundaryPattern = (id: string, flags = "") => new RegExp(`(?<![\\w./@#:-])${escape(id)}(?![\\w/@-]|\\.\\w)`, flags);
+const candidateIds = (given: Iterable<string>, theirs: string) => [...new Set([...SPOKEN_TOOLS, ...given])]
+  .filter(id => id.length >= 4 && /[._:-]/.test(id) && !theirs.includes(id))
+  .sort((a, b) => b.length - a.length);
+
 export function mentionsInternalIds(text: string, given: Iterable<string>, theirs = ""): string[] {
   // Addresses are usable destinations, not spoken identifiers. Preserve their labels for the normal check.
-  text = text.replace(/(?:https?:\/\/|\/(?!\/))[\w][^\s<>`"\u3000-\u303f\uff00-\uffef)\]]*/g, "");
+  const stripped = text.replace(ADDRESS_RE, "");
   const found = new Set<string>();
-  for (const id of new Set([...SPOKEN_TOOLS, ...given])) {
-    if (id.length < 4 || !/[._:-]/.test(id) || theirs.includes(id)) continue;
-    if (new RegExp(`(?<![\\w./@#:-])${escape(id)}(?![\\w/@-]|\\.\\w)`).test(text)) found.add(id);
+  for (const id of candidateIds(given, theirs)) {
+    if (idBoundaryPattern(id).test(stripped)) found.add(id);
   }
   return [...found];
 }
 
-/** What the model reads when its reply showed internal identifiers. */
-export function internalIdsHeld(found: readonly string[]): string {
-  return `Your reply shows the person internal identifiers (${found.slice(0, 4).join(", ")}). Write it again naming things by their titles and names — the capability's title, the plugin, the document or project title — and leave the identifiers out. Keep one only if the person asked for that identifier itself.`;
+/**
+ * Sanitizes leaked internal identifiers inline (`D-61` / `D18`) without denying or rewriting the turn.
+ * Preserves URLs/paths and identifiers written by the user themselves.
+ */
+export function sanitizeInternalIds(text: string, given: Iterable<string>, theirs = ""): { text: string; redacted: string[] } {
+  const candidates = candidateIds(given, theirs);
+  if (!candidates.length || !text) return { text, redacted: [] };
+  const redacted = new Set<string>();
+  const sanitizeSegment = (segment: string) => {
+    let out = segment;
+    for (const id of candidates) {
+      out = out.replace(idBoundaryPattern(id, "g"), () => {
+        redacted.add(id);
+        return "[redacted]";
+      });
+    }
+    return out;
+  };
+  let result = "";
+  let last = 0;
+  for (const match of text.matchAll(ADDRESS_RE)) {
+    const start = match.index ?? 0;
+    result += sanitizeSegment(text.slice(last, start)) + match[0];
+    last = start + match[0].length;
+  }
+  result += sanitizeSegment(text.slice(last));
+  return { text: result, redacted: [...redacted] };
 }
 
 /**
@@ -132,9 +155,38 @@ export function noteRoundEvent(facts: RoundFacts, event: { type: string; [key: s
  * Keeping and forgetting a memory are counted by what they really did (a forget may return having switched nothing off).
  */
 const ACTING_TOOLS = new Set([...HOST_GOVERNED_TOOLS.filter(name => name !== MEMORY_TOOLS.remember && name !== MEMORY_TOOLS.forget), "surface-act"]);
+/** Tools whose failed/unknown invocation is a structured write-claim signal (`D-61` / `D18`). */
+const WRITE_CLAIM_TOOLS = new Set<string>([
+  ...ACTING_TOOLS,
+  ...Object.values(MEMORY_TOOLS),
+  GATEWAY_TOOLS.change,
+  GATEWAY_TOOLS.direct,
+  GATEWAY_TOOLS.suggest,
+  ...AGENT_TOOLS.filter(entry => entry.writes).map(entry => entry.runtime_name ?? entry.name),
+]);
 /** Whether a returned call this round recorded or acted on something (a capability change is judged by its effect, a memory by its count). */
 export function actedThisRound(facts: RoundFacts, options: { readonly except?: ReadonlySet<string> } = {}): boolean {
   return facts.calls.some(call => call.ended === "returned" && ACTING_TOOLS.has(call.tool) && !options.except?.has(call.tool));
+}
+
+/**
+ * Structured write-claim pre-gate for `reviewEnding` (`D-61` / Decision 88 `D18`):
+ * ordinary replies with no tool calls and no structured write-claim signal skip `reviewEnding` completely (zero extra model calls).
+ * Only a structured signal triggers ending review:
+ * 1. A suggestion-only tool (`suggest-action` / `suggest-memory`) returned with no actual write;
+ * 2. A write/memory/capability/MCP tool call in this round failed or ended with unknown outcome;
+ * 3. A business reply wrote a literal structured tool-call block (`[tool]` / `<tool>` / `capability_id:` / `provider_id:`) as text.
+ */
+export function hasStructuredWriteClaimSignal(
+  facts: RoundFacts,
+  text: string,
+  options: { readonly suggestionsOnly: boolean; readonly business: boolean },
+): boolean {
+  if (options.suggestionsOnly) return true;
+  if (facts.calls.some(call => (call.ended === "failed" || call.ended === "unknown")
+    && (WRITE_CLAIM_TOOLS.has(call.tool) || call.tool.startsWith("mcp:")))) return true;
+  if (options.business && writesToolCallAsText(text)) return true;
+  return false;
 }
 
 /** Field names, object ids and error codes in a tool's JSON result: things the Host named, never words of the person. */
@@ -153,20 +205,4 @@ function collectIds(text: string, into: Set<string>): void {
     if ((key === "code" || key === "error_code") && /^[a-z]+(?:\.[a-z_]+)+$/.test(node)) into.add(node);
   };
   walk(value, undefined, 0);
-}
-
-/** What a reply may claim against the facts. */
-const ENDING_CLAIMS = ["changed", "kept", "forgot", "button", "will_do"] as const;
-export type EndingClaim = typeof ENDING_CLAIMS[number];
-
-/**
- * The claims a review answered. The owner's instructions ask for one JSON line, {"last", "changed", "kept", "forgot",
- * "button"}: an ending that is the next step to take (last: "next_step"), and each kind of change for which it copied a
- * sentence saying the round made it. Anything else (not that JSON, an unknown value) reads as none.
- */
-export function endingClaims(text: string): EndingClaim[] {
-  const decoded = decodeJsonOutput(text.trim(), { allowCodeFence: true });
-  if (!decoded.ok || !decoded.value || typeof decoded.value !== "object") return [];
-  const answer = decoded.value as Record<string, unknown>;
-  return ENDING_CLAIMS.filter(name => name === "will_do" ? answer.last === "next_step" : typeof answer[name] === "string" && Boolean((answer[name] as string).trim()));
 }

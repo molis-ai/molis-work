@@ -1,6 +1,6 @@
-import { ActionError, requireSynchronous, type ActionExecutionContext, type ActionSceneView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, delegationPersonEntry, requireSynchronous, type ActionExecutionContext, type ActionSceneView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_SCENES_PERMISSION, pluginErrors, type PluginInstanceRecord, type PluginManifest, type PluginSceneClient, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { currentPluginAction, inPluginInstance, pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
+import { currentPluginAction, enclosingPluginsOf, inPluginInstance, pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
 import type { HostSceneClient } from "./local-host-types.js";
 import { checkedReference } from "./plugin-action-query.js";
 
@@ -34,7 +34,7 @@ export function pluginScenesFor(manifest: PluginManifest, context: PluginStartCo
   const holding = () => {
     ports.assertActive(); context.requireGrant(PLUGIN_SCENES_PERMISSION);
     const current = ports.record();
-    if (!generation || current?.installation_generation !== generation || current.state !== "running" || !current.grants.includes(PLUGIN_SCENES_PERMISSION)) {
+    if (!generation || current?.installation_generation !== generation || current.state !== "running") {
       throw new ActionError("actions.forbidden", "所属安装已停止或撤权");
     }
   };
@@ -57,7 +57,11 @@ export function pluginScenesFor(manifest: PluginManifest, context: PluginStartCo
     const check = () => { holding(); requireSynchronous(original.assert_authority_current?.(), "最终授权检查必须同步完成"); };
     check();
     // With the action's own signal (its caller's and its activation's, C-09): a stop or a revoked grant ends what the scene is waiting on.
-    const nested: ActionExecutionContext = { ...original, ...(scope.signal ? { signal: scope.signal } : {}), delegated_by: manifest.plugin_uuid };
+    // The plugins the action's call came through (the one that handed it on, the ones it runs inside) stay with it, so what the scene reaches
+    // is asked of them too (C-11; 统筹 12-05 security review, fifth round).
+    const nested: ActionExecutionContext = { ...original, ...(scope.signal ? { signal: scope.signal } : {}), delegated_by: manifest.plugin_uuid,
+      delegated_from_person: delegationPersonEntry(original, scope.source?.direct_person_entry === true),
+      ...enclosingPluginsOf(original, manifest.plugin_uuid) };
     // Where the action that runs the scene was handed in from is that action's own fact, one hop; the scene's targets are not told it (BL-803).
     Reflect.deleteProperty(nested, "delegated_action"); Reflect.deleteProperty(nested, "direct_person_entry");
     // Nor whose object a Host grant was for (S-acceptance-subject-owner).
@@ -88,7 +92,7 @@ export function pluginScenesFor(manifest: PluginManifest, context: PluginStartCo
     }),
     usages: judgment => call("none", async (caller, scope) => {
       const metadata = caller.stage_scene_metadata, entry = caller.current_action;
-      if (metadata && (!entry || metadata.entry.capability_id !== scope.definition.capability_id || metadata.entry.version !== scope.definition.version
+      if (metadata && (!entry || metadata.entry.capability_id !== scope.definition.capability_id
         || metadata.entry.provider_id !== entry.provider_id || metadata.owner.plugin_id !== manifest.plugin_uuid
         || metadata.owner.install_id !== scope.install_id || metadata.owner.installation_generation !== scope.installation_generation
         || metadata.actor_id !== caller.actor_id || metadata.audience !== caller.audience || metadata.project_id !== caller.project_id)) {

@@ -165,7 +165,7 @@
 - Goal 页、片段、设置、规划、胶囊：走 Runtime 的页面与路由声明（同其他插件），宿主删 `web-goals-read.ts`、`web-planning.ts` 和 `GoalsWebView` 里的 Goals 字段。
 - 宿主替 Goals 取数写数（H2）：项目简介、上手、演示数据各自改走公开动作目录（不钉死提供方）或声明式贡献。
 - 设置节（H3）：插件声明自己的设置节，外壳按声明排；Goals 只留属于 Goal 的设置。
-- 外壳启动（H4）：默认面取用户上次所在或首个已装插件，不写 `"goals"`；Goals 客户端只经登记的 `pageClient` 装载（[页面客户端生命周期](../page-client-lifecycle/spec.md)）。
+- 外壳启动（H4）：默认面取用户上次所在或首个已装插件，不写 `"goals"`；Goals 客户端只经登记的 `pageClient` 装载（[页面客户端生命周期](../archive/page-client-lifecycle/spec.md)）。
 - 样式（H5）：随 Goals 包下发（按 PG-070 的按需 css）。
 - CLI（H6，D6b 已定）：写死的 7 个 Goals 动作及对应命令一并删掉（`apps/cli/src/command-dispatch.ts` 的 `GOALS` 与各分支、`protocol.ts` 的相应条目、宿主交给 CLI 的 Goals 动作端口、CLI README 与文档里的这些命令），不改成通用命令、不留旧名。删前核清谁在调（脚本、测试、文档）。
 - 胶囊（H7，D6 已定）：整个删掉——桌面壳的胶囊窗口（`apps/desktop/src/capsule-shell.ts` 及 Tauri 一侧的接线）、宿主的胶囊路由与 `capsule.ts`、Goals 的 `createGoalsCapsuleProjection` 与 `capsule-menu.ts`；删的同一个改动里登记一条重做待办，不留兼容。
@@ -230,7 +230,7 @@
 | 3 能力注册 | 决定入口、接续摘要、设置节、上手承接都做成声明 + 动作目录，一份供页面、Agent、MCP（桌面胶囊已按 D6 删除） |
 | 4 合同 | 改：placement、action-subjects、memory、contextual、dom-events、context-ledger、skills、Goals 公开 contract、MCP 受保护决定入口（D3）、Manifest 新声明；删：胶囊的宿主路由与原生桥（D6）、CLI 的 Goals 命令（D6b）、`goal-advance` Skill（D7）。首个外部安装之前，按阶段一不留兼容期，一个 PR 改完消费者；先单独开合同片（片 1） |
 | 5 放在哪个包 | 新平台服务放 `horizontal/` 新包或 `modules/projects`，不进宿主 |
-| 6 表与存储 | 项目指导、决定记录搬家涉及表的主人变更：升版本、写升级段、补金样（[升级链设计](../upgrade-continuity/upgrade-chain-design.md)）；真实 Home 不动，开工前弹窗问 |
+| 6 表与存储 | 项目指导、决定记录搬家涉及表的主人变更：升版本、写升级段、补金样（[升级链设计](../archive/upgrade-continuity/upgrade-chain-design.md)）；真实 Home 不动，开工前弹窗问 |
 | 7 兼容与迁移 | 存量数据要搬（决定记录、项目指导；个人规划方法不搬，用户 2026-11-14 定直接删）：这是迁移逻辑，开工前按 `AGENTS.md` 写进 `docs/system/CONTRACT-CHANGES.md`「当前保留机制」并经用户确认 |
 | 8 安全边界 | 碰：MCP 受保护决定入口（可信来源）、动作网关的可信身份；改动同步 `docs/system/SECURITY-INVARIANTS.md` 与拒绝测试 |
 | 9 调用次数 | 每页请求不再额外读 Goals；接续摘要按已装插件汇总，限定一次批量读 |

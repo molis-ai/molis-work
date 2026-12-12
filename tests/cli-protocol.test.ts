@@ -4,9 +4,10 @@ import { createStandaloneProject } from "./fixtures/standalone-project.js";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
-import { cliFlagValue, dispatchCli, printCliLine, readCliJsonPayload, type CliCommandPorts } from "@molis-ai/molis-work-app-cli";
+import { cliFlagValue, dispatchCli, printCliLine, readCliJsonPayload, withCliText, type CliCommandPorts } from "@molis-ai/molis-work-app-cli";
 import { createMolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { runV1Cli } from "@molis-ai/molis-work-app-local-host";
+import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 
 async function captureCli(operation: () => Promise<number>): Promise<string[]> {
   const lines: string[] = [];
@@ -26,7 +27,7 @@ test("RAC-112: plugin dispatch keeps successful arguments and catches synchronou
   t.mock.method(console, "error", (message: string) => { errors.push(message); });
   t.mock.method(console, "log", (message: string) => { output.push(message); });
   const unused = async () => assert.fail("a plugin command must not invoke a different port");
-  const ports: CliCommandPorts = { home: unused, plugin: unused, install: unused, service: unused, demo: unused, uninstall: unused, v1: unused };
+  const ports: CliCommandPorts = { home: unused, plugin: unused, install: unused, service: unused, uninstall: unused, v1: unused };
   const calls: string[][] = [];
   ports.plugin = async args => { calls.push(args); printCliLine("plugin result"); return 7; };
   assert.equal(await dispatchCli(["plugin", "list", "--json"], ports), 7);
@@ -34,16 +35,18 @@ test("RAC-112: plugin dispatch keeps successful arguments and catches synchronou
   assert.deepEqual(output, ["plugin result"]);
   assert.deepEqual(errors, []);
 
+  // The error line is the caller's catalog sentence (Local Host passes the Workbench's), filled with the failure.
+  const say = (key: string, values?: Readonly<Record<string, string | number>>) => `${key}: ${values?.message ?? ""}`;
   ports.plugin = () => { throw new Error("sync failure"); };
-  assert.equal(await dispatchCli(["plugin", "list"], ports), 1);
-  assert.deepEqual(errors.splice(0), ["错误: sync failure"]);
+  assert.equal(await withCliText(say, () => dispatchCli(["plugin", "list"], ports)), 1);
+  assert.deepEqual(errors.splice(0), ["workbench.cli.error-prefix: sync failure"]);
 
   const pending = Promise.withResolvers<number>();
   ports.plugin = () => pending.promise;
-  const dispatched = dispatchCli(["plugin", "install"], ports);
+  const dispatched = withCliText(say, () => dispatchCli(["plugin", "install"], ports));
   pending.reject(new Error("async failure"));
   assert.equal(await dispatched, 1);
-  assert.deepEqual(errors, ["错误: async failure"]);
+  assert.deepEqual(errors, ["workbench.cli.error-prefix: async failure"]);
 });
 
 test("CLI preserves first-flag and inline JSON precedence, file errors and Goal URL output", () => {
@@ -109,6 +112,35 @@ test("CLI help and failed input retain storage side effects, error order and inj
   }
 });
 
+test("BLIND-15 v1 --project names a project of the Home by id or name, and a name several projects share is refused with each id", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "molis-work-cli-project-"));
+  const home = join(directory, "home");
+  const [single, twinA, twinB] = await withMolisWorkProjectCatalog({ homeDirectory: home }, async catalog => [
+    await catalog.createProject({ display_name: "只此一个", actor_id: "user" }),
+    await catalog.createProject({ display_name: "同名", actor_id: "user" }),
+    await catalog.createProject({ display_name: "同名", actor_id: "user" }),
+  ]);
+  const host = createMolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const previousLocale = process.env.MOLIS_WORK_LOCALE;
+  process.env.MOLIS_WORK_LOCALE = "zh";
+  try {
+    const run = (...flags: string[]) => runV1Cli(["review-request", ...flags, "--json", "{"], { localHost: host, homeDirectory: home });
+    // The project is found and its library opened: what stops the command is the broken payload, read only after that.
+    for (const wanted of [single!.project_id, "只此一个", twinA!.project_id]) await assert.rejects(run("--project", wanted), SyntaxError, wanted);
+    await assert.rejects(run("--project", "同名"), (error: Error & { code?: string }) => error.code === "actions.subject_ambiguous"
+      && error.message.includes(twinA!.project_id) && error.message.includes(twinB!.project_id));
+    await assert.rejects(run("--project", "没有这个"), (error: Error & { code?: string }) => error.code === "actions.missing" && /没有叫「没有这个」的项目/u.test(error.message));
+    await assert.rejects(run("--project", single!.project_id, "--db", twinA!.database_path),
+      (error: Error & { code?: string }) => error.code === "actions.scope_mismatch", "a --db that is another project's library is refused");
+    await assert.rejects(run("--project", single!.project_id, "--db", single!.database_path), SyntaxError, "the same library both ways is fine");
+  } finally {
+    if (previousLocale === undefined) delete process.env.MOLIS_WORK_LOCALE;
+    else process.env.MOLIS_WORK_LOCALE = previousLocale;
+    await host.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test("CLI has no default database: a command without --db fails before it creates or opens anything in the working directory", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-cli-no-default-"));
   let opens = 0;
@@ -123,7 +155,7 @@ test("CLI has no default database: a command without --db fails before it create
     const flagAfter = ["--json", JSON.stringify({ project_id: "p" })];
     for (const args of [["review-request"], ["review-request", "--db"], ["review-request", "--db", ""], ["review-decide", "--db", "  "], ["review-decide"],
       ["review-request", "--db", ...flagAfter], ["review-decide", "--db", "--file", "payload.json"]]) {
-      await assert.rejects(runV1Cli(args, { localHost: host }), { message: /需要 --db PATH/ }, args.join(" "));
+      await assert.rejects(runV1Cli(args, { localHost: host }), { message: /需要 --project[^\n]*--db PATH/ }, args.join(" "));
     }
     assert.deepEqual(readdirSync(directory), [], "nothing is created relative to the working directory");
     assert.equal(opens, 0);

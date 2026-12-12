@@ -1,48 +1,41 @@
+import { materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
+import { editableFile } from "./editable-file.js";
 import path from "node:path";
 import type { ShelfItemKind } from "./contract.js";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
-export const MAX_EDIT_BYTES = 512 * 1024;
-const TEXT_EDIT_EXTENSIONS = new Set([
-  "txt", "md", "markdown", "json",
-  "swift", "py", "js", "ts", "mjs", "css",
-  "yaml", "yml", "xml", "toml", "ini",
-  "rs", "go", "rb", "sh", "zsh",
-  "c", "h", "cc", "cpp", "m", "mm",
-  "csv", "log",
-]);
+export function isEditableShelfItem(item: { kind: ShelfItemKind; name: string }): boolean {
+  return editableFile(item.kind, item.name);
+}
 
-export function isEditableShelfItem(item: { kind: ShelfItemKind; name: string; size_bytes: number }): boolean {
-  if (item.size_bytes > MAX_EDIT_BYTES) return false;
-  if (item.kind === "pdf" || item.kind === "image" || item.kind === "folder" || item.kind === "url" || item.kind === "website") {
-    return false;
+/**
+ * An item's stored name: the file's or folder's own name, in full. Only its last path segment is kept, because a name never
+ * carries a folder (C-03); nothing else is cut or rewritten. The copy on disk goes by `diskName`.
+ */
+export function itemName(value: string): string {
+  const base = path.basename(value).trim();
+  return base && base !== "." && base !== ".." ? base : "untitled";
+}
+
+/** A filesystem name segment holds at most 255 bytes (L5). */
+const DISK_NAME_BYTES = 255;
+
+/**
+ * The name the copy has on disk, which the person never sees: `/`, `\` and NUL become `_` (C-03), and a name over the
+ * filesystem's 255 bytes (L5) is cut between whole characters, keeping a short trailing extension. The item keeps its full `name`.
+ */
+export function diskName(name: string): string {
+  const flat = name.replace(/[/\\\0]/gu, "_");
+  const base = flat && flat !== "." && flat !== ".." ? flat : "untitled";
+  if (Buffer.byteLength(base, "utf8") <= DISK_NAME_BYTES) return base;
+  const extension = /\.[A-Za-z0-9]{1,10}$/u.exec(base)?.[0] ?? "";
+  let room = DISK_NAME_BYTES - extension.length;
+  let stem = "";
+  for (const character of base.slice(0, base.length - extension.length)) {
+    room -= Buffer.byteLength(character, "utf8");
+    if (room < 0) break;
+    stem += character;
   }
-  const ext = path.extname(item.name).slice(1).toLowerCase();
-  if (ext === "html" || ext === "htm") return false;
-  if (item.kind === "markdown" || item.kind === "text") return true;
-  return TEXT_EDIT_EXTENSIONS.has(ext);
-}
-
-/** The name both stored names start from: a basename, no NUL, backslashes as "_", trimmed, never empty. */
-const cleanedName = (value: string): string => {
-  const base = path.basename(value).replaceAll("\0", "").replaceAll("\\", "_").trim() || "untitled";
-  return base === "." || base === ".." ? "untitled" : base;
-};
-
-/** A file's stored name: at most 180 UTF-16 units, cut between whole characters, keeping its trailing extension. */
-export function safeFilename(value: string): string {
-  const base = cleanedName(value);
-  if (base.length <= 180) return base;
-  const extension = /\.([A-Za-z0-9]{1,10})$/u.exec(base)?.[0] ?? "";
-  const room = 180 - extension.length;
-  const stem = base.slice(0, base.length - extension.length);
-  return cutHead(stem, room) + extension;
-}
-
-/** A folder's stored name: at most 180 UTF-16 units, cut between whole characters; a dotted tail is no extension here. */
-export function safeFolderName(value: string): string {
-  const base = cleanedName(value);
-  return cutHead(base, 180);
+  return stem + extension;
 }
 
 /** Folder entries stay inside the folder: no absolute paths, no `..`. */
@@ -55,13 +48,13 @@ export function safeRelative(value: string): string {
 }
 
 export function classify(filename: string, mime: string): ShelfItemKind {
-  const lower = filename.toLowerCase();
-  if (mime === "application/pdf" || lower.endsWith(".pdf")) return "pdf";
-  if (mime.startsWith("image/") || /\.(png|jpe?g|gif|webp|heic)$/u.test(lower)) return "image";
+  const format = materialFormatOf(filename);
+  if (mime === "application/pdf" || format?.extractor === "pdf") return "pdf";
+  if (mime.startsWith("image/") || format?.extractor === "image") return "image";
   if (mime === "text/x-shelf-website") return "website";
-  if (mime === "text/uri-list" || mime === "text/x-uri" || lower.endsWith(".url")) return "url";
-  if (lower.endsWith(".md") || mime === "text/markdown") return "markdown";
-  if (mime.startsWith("text/") || lower.endsWith(".txt")) return "text";
+  if (mime === "text/uri-list" || mime === "text/x-uri" || filename.toLowerCase().endsWith(".url")) return "url";
+  if (format?.document === "markdown" || mime === "text/markdown") return "markdown";
+  if (mime.startsWith("text/") || format?.document === "text") return "text";
   return "file";
 }
 
@@ -71,7 +64,11 @@ export function mimeFor(kind: ShelfItemKind, filename: string): string {
   if (kind === "text") return "text/plain";
   if (kind === "url") return "text/uri-list";
   if (kind === "website") return "text/x-shelf-website";
-  if (kind === "image") return filename.toLowerCase().endsWith(".png") ? "image/png" : "image/jpeg";
+  if (kind === "image") {
+    const mime = materialFormatOf(filename)?.mime;
+    // R8 format fallback: Shelf represents an image with no known format as JPEG.
+    return mime?.startsWith("image/") ? mime : "image/jpeg";
+  }
   return "application/octet-stream";
 }
 
@@ -81,20 +78,16 @@ export function previewFor(kind: ShelfItemKind, bytes: Buffer): string | null {
 }
 
 export function resultKind(name: string): ShelfItemKind {
-  const lower = name.toLowerCase();
-  if (lower.endsWith(".md")) return "markdown";
-  if (lower.endsWith(".json") || lower.endsWith(".txt")) return "text";
-  if (/\.(png|jpe?g|gif|webp|heic)$/u.test(lower)) return "image";
-  if (lower.endsWith(".pdf")) return "pdf";
+  const format = materialFormatOf(name);
+  if (format?.document === "markdown") return "markdown";
+  if (format?.document === "text" || format?.mime === "application/json") return "text";
+  if (format?.extractor === "image" || format?.extractor === "pdf") return format.extractor;
   return "file";
 }
 
 export function resultMime(name: string): string {
-  const lower = name.toLowerCase();
-  if (lower.endsWith(".md")) return "text/markdown";
-  if (lower.endsWith(".json")) return "application/json";
-  if (lower.endsWith(".txt")) return "text/plain";
-  return mimeFor(resultKind(name), name);
+  const kind = resultKind(name);
+  return kind === "file" ? mimeFor(kind, name) : materialFormatOf(name)?.mime ?? mimeFor(kind, name);
 }
 
 /** DropAgent `JobWorkspace.uniqueURL`: never overwrite a name already in the folder. */

@@ -1,9 +1,11 @@
-import type {
-  ActionSubjectContext,
-  SearchEntriesInput,
-  SearchEntriesPage,
-  SubjectContextRequest,
+import {
+  ActionError,
+  type ActionSubjectContext,
+  type SearchEntriesInput,
+  type SearchEntriesPage,
+  type SubjectContextRequest,
 } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { ConnectorUsage, ConnectorUsagesInput } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type {
   ExternalSessionAttributionInput,
@@ -45,12 +47,12 @@ import {
   runSubjectRead,
   runToolSearch,
 } from "./session-queries.js";
-import { SessionsStore } from "./store.js";
+import { parseSessionScopeCapability, SessionsStore } from "./store.js";
 import { runAttributionSuggest } from "./suggest.js";
 
 export {
   EXTERNAL_SESSIONS_BASELINE,
-  EXTERNAL_SESSIONS_HOME_STORE,
+  EXTERNAL_SESSIONS_HOME_TABLES,
   EXTERNAL_SESSIONS_STORE,
   clearExternalSessionsProjectFile,
   clearExternalSessionsProjectRows,
@@ -67,6 +69,8 @@ export {
   type SessionAttributionSuggester,
   type SessionCommandResult,
   type SessionDirectoryEntry,
+  type SessionPermissionsPort,
+  type SessionPermissionWriteOp,
   type SessionPortFailureKind,
   type SessionProjectSnapshot,
   type SessionServiceRequest,
@@ -108,20 +112,43 @@ export function evaluateSessionsListReadiness(scope: ExternalSessionScopeView): 
 export class SessionsService {
   private readonly store: SessionsStore;
   private readonly discovery: DiscoveryCoordinator;
+  private readonly stopRevocations: () => void;
+  private inOwnScopeWrite = false;
   private closed = false;
 
   constructor(
     homeDirectory: string,
     private readonly ports: SessionsPorts,
   ) {
-    this.store = new SessionsStore(homeDirectory);
+    if (!ports?.permissions) throw new ActionError("actions.unavailable", "权限服务尚未装配，无法启动外部会话服务", { kind: "unavailable" });
+    this.store = new SessionsStore(homeDirectory, ports.permissions);
     this.discovery = new DiscoveryCoordinator(this.store, ports);
+    this.stopRevocations = ports.permissions.onRevoked(event => {
+      if (this.closed) return;
+      if (event.capability === capability.sessionsRead) {
+        this.store.decisions.noteRevocation(event.scopeKey, event.capability);
+        if (!this.inOwnScopeWrite) {
+          this.store.inTransaction(() => { this.store.bumpScopeRevision(); });
+          this.ports.searchChanged();
+        }
+        return;
+      }
+      const parsed = parseSessionScopeCapability(event.capability);
+      if (!parsed) return;
+      this.store.decisions.noteRevocation(event.scopeKey, event.capability);
+      if (!this.inOwnScopeWrite) {
+        this.discovery.cancelSource(parsed.entry_id, parsed.location_key);
+        this.store.inTransaction(() => { this.store.bumpScopeRevision(); });
+        this.ports.searchChanged();
+      }
+    });
     this.discovery.resumeInterrupted();
   }
 
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    this.stopRevocations();
     this.discovery.cancelAll();
     this.store.close();
   }
@@ -162,7 +189,10 @@ export class SessionsService {
   }
 
   scopeSet(input: ExternalSessionScopeSetInput, caller: SessionsCaller): Promise<ExternalSessionScopeView> {
-    return runScopeSet(input, caller, this.store, this.discovery, this.ports);
+    return runScopeSet(input, caller, this.store, this.discovery, this.ports, work => {
+      this.inOwnScopeWrite = true;
+      try { work(); } finally { this.inOwnScopeWrite = false; }
+    });
   }
 
   projectAiReadSet(input: ExternalSessionProjectAiReadSetInput, caller: SessionsCaller): Promise<ExternalSessionProjectAiRead> {
@@ -201,3 +231,5 @@ export class SessionsService {
     return runConnectorUsages(input, caller, this.store);
   }
 }
+
+export { SUGGEST_INPUT_BUDGET_CHARS } from "./suggest-input.js";

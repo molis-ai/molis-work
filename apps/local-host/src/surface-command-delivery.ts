@@ -16,7 +16,6 @@ export function observeSurfaceCommand(caller: ActionCallContext, reference: Acti
     },
   };
   return { caller: observed, mayHaveWritten(error: unknown) {
-    return effectAllowed || error instanceof ActionError
-      && (error.code === "actions.output_invalid_after_effect" || error.code === "actions.outcome_unknown");
+    return effectAllowed || error instanceof ActionError && error.code === "actions.outcome_unknown";
   } };
 }

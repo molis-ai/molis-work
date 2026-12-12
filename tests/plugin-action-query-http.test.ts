@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
@@ -20,7 +21,7 @@ const request = (s: { origin: string; controlToken: string }, path: string, body
 
 test("AQD-04 real catalog project HTTP retains caller for Pages; copied controls, direct routes and forged body never acquire delegation", async t => {
   const probe = queryProbe("queryhttp", "project"), s = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [probe.definition] } } });
-  const project = await s.createProject("Query HTTP", ["pages"]), client = s.host.actionClient(project.reference);
+  const project = await s.createProject("Query HTTP", [builtinPluginUuid("pages")]), client = s.host.actionClient(project.reference);
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: project.project_id, permissions: ["pages:write", "pages:read"] };
   const page = await client.invoke(caller, pagesActions.create, { title: "HTTP material", markdown: "Trusted HTTP query" }) as { document: { id: string } };
   const prefix = `/projects/${project.project_id}/api/plugins/${probe.id}`;
@@ -30,7 +31,7 @@ test("AQD-04 real catalog project HTTP retains caller for Pages; copied controls
   assert.match(plainText, /Trusted HTTP query/);
   assert.equal(probe.seen.at(-1)!.actor_id, LOCAL_PERSON_ACTOR_ID); assert.equal(probe.seen.at(-1)!.audience, "user");
   assert.equal(probe.action.action.required_actions, undefined);
-  for (const reference of [pagesContentActions.read, pagesActions.get]) assert.ok(probe.seen.at(-1)!.allowed_actions?.some(item => item.capability_id === reference.capability_id && item.version === reference.version), "the real Host caller supplies both Pages references");
+  for (const reference of [pagesContentActions.read, pagesActions.get]) assert.ok(probe.seen.at(-1)!.allowed_actions?.some(item => item.capability_id === reference.capability_id), "the real Host caller supplies both Pages references");
   for (const route of ["clone", "direct"]) {
     const rejected = await request(s, `${prefix}/${route}`, { item_id: page.document.id });
     assert.notEqual(rejected.status, 200, await rejected.clone().text());
@@ -82,14 +83,14 @@ test("AQD-04 real Home root HTTP has no project fallback and text-only input nee
 
 test("AQD-04 disconnected project HTTP prevents a held delegated query result from being delivered", async t => {
   const probe = queryProbe("querydisconnect", "project"), s = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [probe.definition] } } });
-  const project = await s.createProject("Disconnect query", ["pages"]), client = s.host.actionClient(project.reference);
+  const project = await s.createProject("Disconnect query", [builtinPluginUuid("pages")]), client = s.host.actionClient(project.reference);
   await client.discover({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["pages:read"] });
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), over = Promise.withResolvers<void>(), cancelled = Promise.withResolvers<void>();
   probe.behavior.handle = async (context, caller) => {
     try { assert.ok(caller.signal); caller.signal.addEventListener("abort", () => cancelled.resolve(), { once: true }); entered.resolve(); await release.promise; const result = await context.services!.actions!.invokeQuery(pagesContentActions.list, {}); await caller.beforeEffect(); context.services!.storage!.set("delivered", JSON.stringify(result)); return result; }
     finally { over.resolve(); }
   };
-  const abort = new AbortController(), pending = request(s, `/projects/${project.project_id}/api/plugins/${probe.id}/read`, {}, abort.signal), rejected = assert.rejects(pending);
+  const abort = new AbortController(), pending = request(s, `/projects/${project.project_id}/api/plugins/${probe.id}/read`, {}, abort.signal), rejected = assert.rejects(pending, { name: "AbortError" });
   try { await Promise.race([entered.promise, pending.then(() => { throw new Error("Missed HTTP wait"); })]); abort.abort(); await cancelled.promise; await rejected; }
   finally { release.resolve(); }
   await over.promise; assert.equal(probe.contexts.at(-1)!.services!.storage!.get("delivered"), null);
@@ -98,7 +99,7 @@ test("AQD-04 disconnected project HTTP prevents a held delegated query result fr
 
 test("AQD-04 forged own metadata cannot drop source grants required by the actual nested target", async t => {
   const probe = queryProbe("queryforged", "project", false), s = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [probe.definition] } } });
-  const project = await s.createProject("Source grant intersection", ["pages"]), client = s.host.actionClient(project.reference);
+  const project = await s.createProject("Source grant intersection", [builtinPluginUuid("pages")]), client = s.host.actionClient(project.reference);
   await client.discover({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["pages:read"] });
   probe.behavior.handle = async (context, caller) => {
     // The public dispatcher supplies the real child's permissions even when this query omits beforeEffect.
@@ -127,10 +128,10 @@ test("AQD-07 project HTTP disconnect before background acceptance creates no exe
     }) };
   };
   const f = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } });
-  const project = await f.project("Before acceptance", ["pages"]);
+  const project = await f.project("Before acceptance", [builtinPluginUuid("pages")]);
   const abort = new AbortController();
   const pending = f.request(`/projects/${project.project_id}/api/plugins/${probe.id}/background`, { method: "POST", body: { id: "early" }, signal: abort.signal });
-  const rejected = assert.rejects(pending);
+  const rejected = assert.rejects(pending, { name: "AbortError" });
   try { await Promise.race([entered.promise, pending.then(() => { throw new Error("Missed acceptance wait"); })]); abort.abort(); await cancelled.promise; await rejected; }
   finally { release.resolve(); }
   await over.promise; assert.equal(probe.handles.length, 0); assert.equal(probe.controls.length, 0);

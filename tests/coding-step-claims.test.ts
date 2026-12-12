@@ -8,6 +8,7 @@ import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-
 import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const response = (text: string, tool?: { name: string; input: unknown }) => {
   const events: string[] = [], emit = (type: string, value: any) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
@@ -22,15 +23,15 @@ const opening = (message: any) => typeof message.content === "string" ? message.
 /** The latest board version this side saw in its own tool results. */
 const versionIn = (messages: string) => Number([...messages.matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1)?.[1] ?? 1);
 /** Where the round's plan is (the user's B, specs/prologue-adoption §4.6.10): the project's board, and the prefix of its steps. */
-const placeIn = (system: string) => ({ board: system.match(/本轮确认计划在本对话的任务板 (\S+) 上/)![1]!, prefix: system.match(/格 (plan-\d+)\./)![1]! });
+const placeIn = (system: string) => ({ board: system.match(/Confirmed plan on conversation board (\S+):/)![1]!, prefix: system.match(/cells (plan-\d+)\./)![1]! });
 const esc = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-const plan = { source: { artifact_id: "fixed-plan", version: 1 }, title: "三步", steps: [
+const plan = { source: { version_uuid: "80a5d96e-9e54-5628-b352-96209ebc51eb" }, title: "三步", steps: [
   { id: "step-1", title: "改 a.ts", acceptance: "a 的测试通过" },
   { id: "step-2", title: "改 b.ts", acceptance: "b 的测试通过", depends_on: [] },
   { id: "step-3", title: "合起来跑全部测试", acceptance: "npm test 全过", depends_on: ["step-1", "step-2"] },
 ] };
-const material = { material_id: "plan", source_artifact_id: plan.source.artifact_id, source_version: 1, title: plan.title, text: JSON.stringify(plan) };
+const material = { material_id: "plan", source_version_uuid: plan.source.version_uuid, title: plan.title, text: JSON.stringify(plan) };
 const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
 
 async function bench(t: { mock: { method: Function }; after(fn: () => unknown): void }, script: (side: "parent" | "child", body: any, turn: number) => Promise<Response> | Response) {
@@ -43,8 +44,8 @@ async function bench(t: { mock: { method: Function }; after(fn: () => unknown): 
     const side = child ? "child" : "parent";
     return script(side, body, ++turns[side]);
   });
-  const queue = new AgentReviewQueue();
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "67e2b822-c330-453f-a03e-2d9b83a1a342", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "67e2b822-c330-453f-a03e-2d9b83a1a342", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   const host = new AgentHost({ reviews: queue }); host.register(adapter);
   const directory = { canonical_path: main, realpath_verified: true };
@@ -114,16 +115,16 @@ test("a coordinator hands a step to a subtask: only the subtask reports on it, t
     assert.equal(done.phase, "completed", JSON.stringify({ phase: done.phase, turns: b.turns }));
     // The round starts with the graph at a glance, given with its task: every step and who holds it. The fixed
     // instructions say the snapshot is newer than the conversation.
-    assert.match(opening, /任务图现状（第 \d+ 版/);
-    assert.match(opening, new RegExp(`${esc(prefix)}\\.step-2「改 b\\.ts」可开始（ready），负责：本会话`));
-    assert.doesNotMatch(system, /任务图现状（第/);
-    assert.match(system, /比之前对话里的说法新/);
+    assert.match(opening, /Plan board snapshot \(version \d+/);
+    assert.match(opening, new RegExp(`${esc(prefix)}\\.step-2.*改 b\\.ts.*\\[ready\\], owner: this session`));
+    assert.doesNotMatch(system, /Plan board snapshot \(version/);
+    assert.match(opening, /supersedes earlier messages/);
     // While the subtask held step-2 the coordinator, holding no step, could not report on it, nor take up another step.
     assert.match(refused, /TASKBOARD_NOT_BOUND: Reporting progress needs a step this run holds/);
     assert.match(busy, /TASKBOARD_CONFLICT: A subagent you dispatched is still running/);
     // What the subtask did reached the coordinator without it asking.
-    assert.match(delta, /任务图有更新/);
-    assert.match(delta, new RegExp(`${esc(prefix)}\\.step-2「改 b\\.ts」.*负责：`));
+    assert.match(delta, /Plan board updated \(version \d+/);
+    assert.match(delta, new RegExp(`${esc(prefix)}\\.step-2.*改 b\\.ts.*owner:`));
     const nodes = done.step_board!.nodes;
     assert.deepEqual(nodes.map(node => [node.id, node.state, node.owner?.kind]), [["step-1", "succeeded", "session"], ["step-2", "succeeded", "session"], ["step-3", "succeeded", "session"]]);
     const two = nodes.find(node => node.id === "step-2")!;
@@ -142,7 +143,7 @@ test("a coordinator hands a step to a subtask: only the subtask reports on it, t
 
 test("a person takes a step on, records its result, adds a step for themselves and hands one back", { timeout: 60_000 }, async t => {
   let board = "", prefix = "", later = "";
-  const b = await bench(t, (side, body, turn) => {
+  const b = await bench(t, (_side, body, turn) => {
     const messages = JSON.stringify(body.messages);
     // The round's own request comes first; the ending review that follows also quotes the person's words, and is not the round.
     if (JSON.stringify(body.messages).includes("现在每一步谁在负责")) { later ||= JSON.stringify(body.messages); return response("step-1 用户已完成，step-2 在本会话，插入的一步由用户处理。"); }
@@ -165,10 +166,16 @@ test("a person takes a step on, records its result, adds a step for themselves a
     assert.equal(one.state, "succeeded");
     assert.deepEqual(one.reports.slice(-2).map(entry => [entry.by, entry.note]), [[{ kind: "person", label: "用户" }, "用户开始处理"], [{ kind: "person", label: "用户" }, "用户完成：手动改了 a 并跑过测试"]]);
     // A step the person adds for themselves is theirs from the start.
-    await amend({ kind: "insert", after: "step-2", title: "手工核对页面", acceptance: "页面正常", mine: true });
+    const acceptance = "检查完成条件：x < 10；由用户处理\n以及完成条件：x > 10";
+    await amend({ kind: "insert", after: "step-2", title: "手工核对页面", acceptance, mine: true });
     const added = view.nodes.find(node => node.inserted)!;
     assert.equal(added.owner?.kind, "person");
-    assert.match(added.reports[0]!.note, /由用户处理/);
+    assert.deepEqual(added.inserted, { acceptance, author: { kind: "person", actor_id: "user" } });
+    await amend({ kind: "assign", node: added.id, to: "session" });
+    const handedBack = view.nodes.find(node => node.id === added.id)!;
+    assert.equal(handedBack.owner?.kind, "session");
+    assert.deepEqual(handedBack.inserted, added.inserted);
+    await amend({ kind: "assign", node: added.id, to: "me" });
     // Taking one on and handing it back leaves both handovers on the record.
     await amend({ kind: "assign", node: "step-2", to: "me" });
     await amend({ kind: "assign", node: "step-2", to: "session" });
@@ -180,10 +187,10 @@ test("a person takes a step on, records its result, adds a step for themselves a
     // A later round without a plan of its own starts knowing who holds what on the unfinished graph.
     const asked = await b.startPlain("现在每一步谁在负责？");
     assert.equal((await b.settle(asked.ref)).phase, "completed");
-    assert.match(later, /本会话还有一份没做完的计划/);
-    assert.match(later, new RegExp(`${esc(prefix)}\\.step-1「改 a\\.ts」已完成（succeeded），负责：用户`));
-    assert.match(later, new RegExp(`${esc(prefix)}\\.step-2「改 b\\.ts」可开始（ready），负责：本会话`));
-    assert.match(later, new RegExp(`${esc(prefix)}\\.user-1「手工核对页面」.*负责：用户`));
+    assert.match(later, /This conversation has an unfinished plan/);
+    assert.match(later, new RegExp(`${esc(prefix)}\\.step-1.*改 a\\.ts.*\\[succeeded\\], owner: user`));
+    assert.match(later, new RegExp(`${esc(prefix)}\\.step-2.*改 b\\.ts.*\\[ready\\], owner: this session`));
+    assert.match(later, new RegExp(`${esc(prefix)}\\.user-1.*手工核对页面.*owner: user`));
     // A question asked after the plan does not close it: the person can still take a step on.
     await amend({ kind: "assign", node: "step-2", to: "me" });
     assert.equal(view.nodes.find(node => node.id === "step-2")!.owner?.kind, "person");

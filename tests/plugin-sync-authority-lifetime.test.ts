@@ -1,16 +1,17 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import { personalRuntimeSyncAuthority, pluginSyncAuthority, withPluginSyncAuthority, type LocalWebCatalogRunner } from '@molis-ai/molis-work-app-local-host';
 import { syncNamespace, type SyncRegistration } from '@molis-ai/molis-work-module-sync-replication';
-import { goalsManifest } from '@molis-ai/molis-work-plugin-goals';
+import { goalsManifest, createGoalsPlugin } from '@molis-ai/molis-work-plugin-goals';
 import { personalStorageSpace } from '@molis-ai/molis-work-storage';
 import { pagesSyncSelection, personalSyncFixture } from './fixtures/personal-sync-coordinator.js';
-import { projectPluginSyncFixture } from './fixtures/project-plugin-sync.js';
+import { partitionPluginSyncFixture } from './fixtures/project-plugin-sync.js';
 import { runtimePersonalSync } from './fixtures/runtime-personal-sync.js';
 
 const home='/tmp/sync-authority-lifetime';
-const identity={plugin_id:'6af539f5-69ea-4d94-bdf4-599498ac1785',publisher_id:'example',publisher_signature:'verified',collection_id:'items',schema_version:1};
+const identity={plugin_uuid:'6af539f5-69ea-4d94-bdf4-599498ac1785',collection_id:'items'};
 function fixture(){
   const context={spaceId:'personal:test',authorize(){},project(){return {title:'Project'};},canUploadProject:()=>true,hasArtifact:()=>false};
   const authority={home,context,assertCollection(value:typeof identity){assert.deepEqual(value,identity);}};
@@ -218,23 +219,23 @@ test('Runtime sync authority confines a callback to its current collection and e
   f.registration.withReplica(replica => {
     assert.equal(replica.counts().pending, 1);
     assert.equal(f.current().project('current').title, 'Current');
-    assert.throws(() => f.current().project('foreign'));
-    assert.throws(() => pluginSyncAuthority(f.home, { ...identity, collection_id: 'other' }));
+    assert.throws(() => f.current().project('foreign'), { code: "actions.forbidden" });
+    assert.throws(() => pluginSyncAuthority(f.home, { ...identity, collection_id: 'other' }), { code: "actions.forbidden" });
   });
-  assert.throws(f.current);
+  assert.throws(f.current, { code: "actions.forbidden" });
   f.unselect();
-  assert.throws(() => f.registration.withReplica(replica => replica.counts()));
+  assert.throws(() => f.registration.withReplica(replica => replica.counts()), { code: "actions.forbidden" });
 });
 
 test('a content read crossing policy or account revocation cannot return its old authority result', async () => {
-  for (const revoke of ['policy', 'account']) {
+  for (const [revoke, refusal] of [['policy', { code: 'actions.forbidden' }], ['account', { message: 'REVOKED' }]] as const) {
     const f = runtimeAuthorityFixture();
     await f.authority.refresh();
     const pending = f.registration.content!.decode('key', { retained: true }, async () => new Uint8Array());
     if (revoke === 'policy') f.unselect();
     else f.revoke();
     f.release();
-    await assert.rejects(pending);
+    await assert.rejects(pending, refusal);
   }
 });
 
@@ -244,18 +245,14 @@ for (const [manifest, collectionId, permissions] of [
   test(`${manifest.plugin_uuid} retained sync adapters recheck every platform grant`, async t => {
     let denied: string | undefined;
     const definition = manifest.sync!.collections.find(row => row.id === collectionId)!.sections!;
-    const owner = projectPluginSyncFixture({
+    const owner = partitionPluginSyncFixture({
       space: personalStorageSpace('https://auth.example', 'work', 'user'),
       projectId: 'project',
-      manifest,
+      definition: createGoalsPlugin(),
       collectionId,
       authorize(permission) {
         if (permission === denied && denied) throw new Error('grant revoked: ' + permission);
       },
-      bindings: context => [context.services!.sync!.sections(collectionId, {
-        ...definition,
-        business: definition.business.map(section => ({ ...section, validate: rows => rows })),
-      })],
     });
     t.after(() => owner.close());
     owner.replica.counts();
@@ -288,13 +285,13 @@ test('retained versions and conflicts cannot expose a hidden project through ano
       await catalog.createProject({ display_name: 'Hidden later', actor_id: 'alice' }),
       await catalog.createProject({ display_name: 'Still visible', actor_id: 'alice' }),
     ];
-    for (const project of created) catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: 'pages', actor_id: 'alice' });
+    for (const project of created) catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid('pages'), actor_id: 'alice' });
     return created;
   });
   await withMolisWorkProjectCatalog({ homeDirectory: f.homes[1] }, async catalog => {
     for (const project of projects) {
       await catalog.ensureSyncedProject({ project_id: project.project_id, display_name: project.display_name, actor_id: 'alice' }, () => {});
-      catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: 'pages', actor_id: 'alice' });
+      catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid('pages'), actor_id: 'alice' });
     }
   });
   const source = await runtimePersonalSync(f.homes[0], f.space);
@@ -306,11 +303,12 @@ test('retained versions and conflicts cannot expose a hidden project through ano
   await source.sync.save({ ...source.sync.policy(), selections: [pagesSyncSelection] });
   await source.sync.run();
   await target.sync.run();
-  const conflict = async (index: number) => {
+  // Each round edits both sides to new titles: Pages writes nothing for an edit that changes nothing, so a repeated title makes no conflict.
+  const conflict = async (index: number, round = '') => {
     const page = pages[index]!;
     const partition = projects[index]!.project_id;
-    f.withStore(0, store => store.update(page.id, { title: 'Remote secret ' + index }), partition);
-    f.withStore(1, store => store.update(page.id, { title: 'Local secret ' + index }), partition);
+    f.withStore(0, store => store.update(page.id, { title: 'Remote secret ' + index + round }), partition);
+    f.withStore(1, store => store.update(page.id, { title: 'Local secret ' + index + round }), partition);
     await source.sync.run();
     await target.sync.run();
     return target.sync.status().collections.find(row => syncNamespace(row.selection) === namespace)!.conflicts.find(row => row.key.includes(page.id))!;
@@ -324,15 +322,15 @@ test('retained versions and conflicts cannot expose a hidden project through ano
   const hidden = retained.find(row => row.key.includes(pages[0]!.id))!;
   const visible = retained.find(row => row.key.includes(pages[1]!.id))!;
   assert.ok(JSON.stringify(target.sync.inspectRecovery(namespace, hidden.id)).includes('Local secret 0'));
-  const unresolved = await conflict(0);
+  const unresolved = await conflict(0, ' again');
   assert.ok(unresolved);
-  await target.withCatalog({ homeDirectory: f.homes[1] }, catalog => catalog.removeProjectPlugin({ project_id: projects[0]!.project_id, plugin_id: 'pages', actor_id: 'alice' }));
+  await target.withCatalog({ homeDirectory: f.homes[1] }, catalog => catalog.removeProjectPlugin({ project_id: projects[0]!.project_id, plugin_id: builtinPluginUuid('pages'), actor_id: 'alice' }));
   assert.throws(() => target.sync.inspectRecovery(namespace, hidden.id), /未授权/, 'hidden retained bodies must not escape through an active instance in another project');
   assert.throws(() => target.sync.inspectConflict(namespace, unresolved.key), /未授权/);
   assert.ok(target.sync.recoveries(namespace).some(row => row.id === visible.id));
   assert.equal(target.sync.recoveries(namespace).some(row => row.id === hidden.id), false, 'hidden recovery keys are not listed');
   await assert.rejects(() => target.sync.restoreRecovery(namespace, hidden.id, 'local', hidden.revision), /未授权/);
   assert.ok(JSON.stringify(target.sync.inspectRecovery(namespace, visible.id)).includes('Local secret 1'), 'the other project keeps its own history');
-  await target.withCatalog({ homeDirectory: f.homes[1] }, catalog => catalog.addProjectPlugin({ project_id: projects[0]!.project_id, plugin_id: 'pages', actor_id: 'alice' }));
+  await target.withCatalog({ homeDirectory: f.homes[1] }, catalog => catalog.addProjectPlugin({ project_id: projects[0]!.project_id, plugin_id: builtinPluginUuid('pages'), actor_id: 'alice' }));
   assert.ok(JSON.stringify(target.sync.inspectRecovery(namespace, hidden.id)).includes('Local secret 0'), 'refusal preserves the original history');
 });

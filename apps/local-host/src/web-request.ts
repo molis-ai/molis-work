@@ -1,12 +1,13 @@
 import { serveShellEvents } from "./attention-http.js";
+import { renderPackageDirectoryPanels } from "./web-project-pages.js";
 import { webSurfaceSession } from "./web-sessions.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
+import { actionPermission } from "./permission-host.js";
 import { handleSkillSettingsHttp } from "./agent-definitions/skill-settings-http.js";
 import { handleKitSettingsHttp } from "./kit-settings-http.js";
 import { handlePluginConsentSettingsHttp } from "./plugin-consent-settings-http.js";
-import { handleTaskGrantsSettingsHttp } from "./task-grants-settings-http.js";
 import { ownerUnavailableCard, refusedOwner, sendOwnerUnavailablePage, withOwnerUnavailablePage } from "./web-owner-unavailable.js";
-import { isHomePluginStoreRefusal } from "./home-plugin-store.js";
+import { isHomePluginStoreRefusal, withReadOnlyHomePluginStore } from "./home-plugin-store.js";
 import { agentDefinitionsFor } from "./agent-definitions/agent-definitions.js";
 import { builtinRegistrations } from "./agent-definitions/builtin-agents.js";
 import { modelRoundLocale } from "./reply-language.js";
@@ -17,15 +18,16 @@ import { arriveAtProjectPage } from "./web-settings-arrival.js";
 import { ARTIFACT_ACTION_PERMISSIONS } from "@molis-ai/molis-work-module-artifacts";
 import { readArtifactDisplayFor } from "./artifact-display-words.js";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { sqliteErrorName } from "@molis-ai/molis-work-storage";
+import { readStorageSpace, sqliteErrorName } from "@molis-ai/molis-work-storage";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import type { RuntimeIntegrationService } from "./installer/runtime-integration.js";
 import type { MolisWorkWebServiceManager } from "./installer/web-service.js";
-import type { WebServerOptions, ProjectScheduleRuntime, ResolvedWebRequest } from "./web-types.js";
+import type { WebServerOptions, ResolvedWebRequest } from "./web-types.js";
 import type { LocalWebComposition } from "./web-composition.js";
 import { redirectProjectShellEvents, sendLocalWebJson as sendJson } from "./web-http.js";
-import { t as uiText, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, t, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readErrorWord, readWorkbenchText } from "./ui-error-words.js";
 import fs from "node:fs";
 import type { MolisWorkPtyHost } from "@molis-ai/molis-work-service-runtime-host";
 import { cachedMolisWorkWebView, type MolisWorkWebView, type MolisWorkWebViewCache } from "./web-view.js";
@@ -36,22 +38,21 @@ import { handleSurfaceHomeHttp } from "./surface-home-http.js";
 import { handleSurfaceAttentionHttp } from "./surface-position-http.js";
 import { handleSurfaceSlotHttp } from "./surface-slot-http.js";
 import { UI_LANGUAGE_PREVIEW_HEADER } from "./web-ui-preference.js";
-import { homeStageHalves } from "./home-plugin-http.js";
-import { partitionStageEntries, readRuntimeStageData, stageEntryFor, runtimeStageOwner, setStageErrors, shownRuntimeOwners, type RuntimeStageOwner } from "./project-plugin-stages.js";
+import { readRuntimeStageData, renderPartitionPluginStages, stageEntryFor, runtimeStageOwner, setStageErrors, shownRuntimeOwners, type RuntimeStageOwner } from "./project-plugin-stages.js";
 import { handlePluginStageFragmentHttp } from "./plugin-stage-fragment-http.js";
 import { handleSubjectContextHttp } from "./subject-context-http.js";
 import { declaredStageRequests } from "./project-stage-data.js";
-import { matchPageRoute } from "./page-routes.js";
+import { matchPageRoute, type ProjectPageRoute } from "./page-routes.js";
 import { handleLocalProjectReferenceHttp } from "./web-project-reference.js";
 import { handleAutomationRecommendationsHttp } from "./automation-recommendations-http.js";
 import { isCatalogIndexPath, redirectFunctionsPage, resolveWebRequest } from "./web-routing.js";
 import { catalogErrors } from "./project-catalog-contract.js";
 import { projectOrNull } from "./catalog-lookup.js";
-import { handleHomePluginHttp, renderHomePluginStages } from "./home-plugin-http.js";
-import { pagePluginDirectory } from "./plugin-directory.js";
+import { handleShelfHttp } from "./shelf-part-http.js";
+import { effectivePageDirectory } from "./plugin-directory.js";
 import { dispatchWebRoutes, type WebRequestContext, type WebRoute } from "./web-route-table.js";
 import { assistantPortsFor, CATALOG_INDEX_ROUTES } from "./web-catalog-index-routes.js";
-import { homeRouteProjectPlugins, projectPluginServices, projectRequestContext, projectRoutePrefix, type ProjectRequestContext, type ProjectRuntimeContext } from "./web-project-context.js";
+import { homeRouteProjectPlugins, projectPluginServices, projectRequestContext, projectRoutePrefix, readProjectUi, type ProjectRequestContext, type ProjectRuntimeContext } from "./web-project-context.js";
 import type { MolisWorkProjectRuntime } from "./project-host.js";
 import type { ProjectPluginSurfacePorts } from "./project-plugin-stages.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
@@ -76,7 +77,6 @@ export async function handleMolisWorkWebRequest(
   webService: MolisWorkWebServiceManager,
   pageToken: string,
   webViewCache: MolisWorkWebViewCache,
-  projectSchedules: Map<string, ProjectScheduleRuntime>,
   ptyHost: MolisWorkPtyHost,
   webUrl: string,
   localHost: MolisWorkLocalHost,
@@ -85,7 +85,7 @@ export async function handleMolisWorkWebRequest(
   agentReady: () => Promise<void>,
 ): Promise<void> {
   const handle = async () => {
-    const context: WebRequestContext = { request, response, url, serverOptions, runtimeIntegrations, webService, controlToken: pageToken, webViewCache, projectSchedules,
+    const context: WebRequestContext = { request, response, url, serverOptions, runtimeIntegrations, webService, controlToken: pageToken, webViewCache,
       ptyHost, webUrl, localHost, composition, agentHost, agentReady };
     if (request.method === "GET" && url.pathname === "/api/events" && serverOptions.homeDirectory) {
       const reader = localPersonCaller(undefined, [], webSurfaceSession());
@@ -130,10 +130,10 @@ export async function handleMolisWorkWebRequest(
  * the Home plugin ledger's recovery page (RAC-402, RAC-404), not a workbench that reads as nothing installed. Only the ledger's own refusal
  * is passed on; the Home's other start failures are its own entries' to report.
  */
-async function refuseUnreadablePluginLedger({ request, url, localHost }: WebRequestContext): Promise<void> {
-  if (request.method !== "GET" || url.pathname.startsWith("/api/")) return;
+async function refuseUnreadablePluginLedger({ request, url, serverOptions }: WebRequestContext): Promise<void> {
+  if (request.method !== "GET" || url.pathname.startsWith("/api/") || !serverOptions.homeDirectory) return;
   try {
-    await localHost.homePlugins?.ready();
+    withReadOnlyHomePluginStore(serverOptions.homeDirectory, () => undefined);
   } catch (error) {
     if (isHomePluginStoreRefusal(error)) throw error;
   }
@@ -168,36 +168,36 @@ async function resolveOrChooser(context: WebRequestContext): Promise<ResolvedWeb
     if (owner?.block.kind === "projects") {
       if (url.pathname !== "/" && isCatalogIndexPath(url.pathname)) return { kind: "catalog_index", projects: [], projectCount: 0 };
       if (request.method !== "GET" || url.pathname.includes("/api/")) throw error;
-      sendOwnerUnavailablePage(context, ownerUnavailableCard(owner, null, url.pathname + url.search, null), null);
+      sendOwnerUnavailablePage(context, ownerUnavailableCard(owner, null, url.pathname + url.search), null);
       return null;
     }
     if (request.method !== "GET" || url.pathname !== "/" || !serverOptions.homeDirectory) throw error;
     response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": composition.PAGE_CSP });
-    response.end(composition.workbenchRenderer.renderMolisWorkProjectIndex([], controlToken, composition.isDesktopShellRequest(request, url),
+    response.end(composition.workbenchRenderer.renderMolisWorkProjectIndex([], controlToken,
       { eventCursor: pluginPagesFor(serverOptions.homeDirectory).events.cursor, now: new Date().toISOString(), last_project_id: null, opened: {}, load_error: true }));
     return null;
   }
 }
 
-/** Home plugin HTTP keeps its Home caller and the same instance; under a project's prefix its routes run in that project, checked here. */
+/** Shelf HTTP keeps its fixed Home identity; under a project's prefix its routes run in that project, checked here. */
 const homePluginsRoute: WebRoute<WebRequestContext> = { id: "home-plugins", handle: context =>
-  handleHomePluginHttp(context.request, context.response, context.url, context.localHost, context.controlToken, context.composition.PAGE_CSP, homeRouteProjectPlugins(context), context.composition.accountRegistration, context.composition.appearance) };
+  handleShelfHttp(context.request, context.response, context.url, context.localHost, context.controlToken, context.composition.PAGE_CSP, homeRouteProjectPlugins(context), context.composition.accountRegistration, context.composition.appearance) };
 
 /** A project request before its runtime opens; the last entry opens it and runs PROJECT_RUNTIME_ROUTES there. */
 const PROJECT_ROUTES: readonly WebRoute<ProjectRequestContext>[] = [
   { id: "automation-recommendations", handle: handleAutomationRecommendationsHttp },
-  { id: "settings-arrival", handle: ({ request, response, url, options, serverOptions, composition }) => arriveAtProjectPage(request, response, url,
+  { id: "settings-arrival", handle: ({ request, response, url, options, serverOptions }) => arriveAtProjectPage(request, response, url,
     options.project ? { project_id: options.project.project_id, routePrefix: options.routePrefix ?? "" } : null,
-    serverOptions.homeDirectory, composition.isDesktopShellRequest(request, url)) },
+    serverOptions.homeDirectory) },
   { id: "database-missing", handle: async context => {
     const { response, url, options } = context;
     if (fs.existsSync(options.databasePath)) return false;
     if (await respondIfProjectDeleted(context)) return true;
     if (url.pathname.startsWith("/api/")) {
-      sendJson(response, 404, { error: "Molis Work 数据库不存在，请先初始化" });
+      sendJson(response, 404, { error: readErrorWord("common.error.not-found"), code: "actions.missing" });
     } else {
       response.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
-      response.end(`Molis Work 项目数据库不存在（${options.databasePath}），请先在工作台创建项目或运行 molis-work projects create。\n`);
+      response.end(`${readWorkbenchText("workbench.request.project-database-missing", null, textArgs({ path: options.databasePath }))}\n`);
     }
     return true;
   } },
@@ -207,7 +207,6 @@ const PROJECT_ROUTES: readonly WebRoute<ProjectRequestContext>[] = [
   { id: "surface-slot", handle: handleSurfaceSlotHttp },
   pluginPageRoute, directoryGrantRoute,
   { id: "project-plugin-consents", handle: context => handlePluginConsentSettingsHttp(context, context.hostReference) },
-  { id: "project-task-grants", handle: context => handleTaskGrantsSettingsHttp(context, context.hostReference) },
   sideViewRoute,
   sideFilesRoute,
   { id: "project-runtime", handle: async context => {
@@ -235,58 +234,60 @@ function projectRuntimeContext(context: ProjectRequestContext, runtime: MolisWor
   const pluginServices = projectPluginServices(context);
   const pluginPorts: ProjectPluginSurfacePorts = { ...pluginServices, routeCaller: () => localWebActionContext(localHost, hostReference, LOCAL_OWNER_PERMISSIONS), store, artifacts, processItems, projectId: options.projectId, routePrefix: projectRoutePrefix(options),
     actorId: LOCAL_PERSON_ACTOR_ID, escapeHtml: (value) => String(value) };
-  const withoutView = { ...context, store, homeActions, webEntryActions, pluginServices, pluginPorts, readArtifactDisplay: readArtifactDisplayFor({ store, localHost, hostReference }) };
+  let route: Promise<ProjectPageRoute | null> | undefined;
+  const readPageRoute = () => route ??= readProjectUi(context).then(async ({ state, directory }) =>
+    matchPageRoute(context.url, state, directory, await context.shownPlugins(options.projectId)));
+  const withoutView = { ...context, readPageRoute, store, homeActions, webEntryActions, pluginServices, pluginPorts, readArtifactDisplay: readArtifactDisplayFor({ store, localHost, hostReference }) };
   return { ...withoutView, readWebView: projectWebView(withoutView) };
 }
 
 /** What the project page shows: the shell view and the stages of the plugins this project shows (PEQ-01, PEQ-03). */
-function projectWebView({ options, webViewCache, localHost, hostReference, shownPluginSelection, url, composition, pluginPorts, serverOptions }: Omit<ProjectRuntimeContext, "readWebView">,
-  { scope = "shell", withMembershipRevision = false }: { scope?: "shell" | "page"; withMembershipRevision?: boolean } = {}) {
-  return async (): Promise<MolisWorkWebView> => {
+function projectWebView({ options, webViewCache, localHost, hostReference, shownPluginSelection, shownPluginsFresh, composition, pluginPorts, serverOptions }: Omit<ProjectRuntimeContext, "readWebView">,
+  { scope = "shell", projectOpen = false }: { scope?: "shell" | "page"; projectOpen?: boolean } = {}) {
+  return async (pageMatch?: ProjectPageRoute | null): Promise<MolisWorkWebView> => {
     let view = await cachedMolisWorkWebView(webViewCache, options);
     // The page, its refresh and its fragments use the current membership and the project halves supplied by the Host.
-    const { shown, revision } = await shownPluginSelection(options.projectId, withMembershipRevision);
+    const { shown, revision } = scope === "page" ? { shown: await shownPluginsFresh(options.projectId), revision: undefined }
+      : await shownPluginSelection(options.projectId, projectOpen);
     view = { ...view, shown_plugins: shown, project_plugin_revision: revision };
-    if (scope === "shell" && serverOptions.homeDirectory) {
+    if (scope === "shell" && serverOptions.homeDirectory && readStorageSpace(serverOptions.homeDirectory)?.kind === "team") {
       const access = await readCatalogAccess(serverOptions.homeDirectory);
       view = { ...view, can_manage_project_plugins: access.allows("manageProjectPlugins"),
         project: view.project && { ...view.project, can_delete: access.allows("deleteProject") } };
     }
     // Each shown plugin's stage reads its own data, as the person and with only that read's permissions (T-133).
     // A stage is given only the request parameters it names in `stage_data.input`, from its own plugin's declared page route (T-116).
-    const pageMatch = matchPageRoute(url);
-    const stage_request = declaredStageRequests(view.shown_plugins ?? [], pageMatch);
+    const owner = pageMatch && shown.includes(pageMatch.plugin_id) ? pageMatch.owner : undefined;
+    const stage_request = pageMatch && owner ? declaredStageRequests(shown, { ...pageMatch, ...owner.entry }) : {};
     view = { ...view, ...(pageMatch && !pageMatch.rejected ? { page_owner: pageMatch.plugin_id } : {}),
       ...(Object.keys(stage_request).length > 0 ? { stage_request } : {}) };
-    const plugins = await ensureProjectPlugins(pluginPorts);
-    const home = await homeStageHalves(localHost.homePlugins);
-    const stagePlugins = scope === "page" ? shown.filter(key =>
-      stageEntryFor(plugins, key, home)?.manifest.plugin_uuid === pageMatch?.plugin_id) : shown;
-    const prepared = await readRuntimeStageData(plugins, stagePlugins, home,
-      (action, owner) => bindLocalWebAction(localHost, hostReference, action, { stage_read: ownerRead(owner) }), stage_request);
-    view = { ...view, stage_data: prepared.data, plugin_stage_views: prepared.views };
+    const plugins = await ensureProjectPlugins(pluginPorts, projectOpen ? "open" : "refresh");
+    const stagePlugins = scope === "page" ? shown.filter(id => id === pageMatch?.plugin_id) : shown;
+    const prepared = await readRuntimeStageData(plugins, stagePlugins,
+      (action, owner) => bindLocalWebAction(localHost, hostReference, action, { stage_read: ownerRead(owner) }), stage_request, owner,
+      scope === "shell" ? (captured, surfaces, data) => renderPackageDirectoryPanels(captured, surfaces,
+        composition.workbenchRenderer.declaredStageModel(captured.entry.manifest.plugin_uuid, view), data) : undefined);
+    view = { ...view, stage_data: prepared.data, plugin_stage_views: prepared.views, plugin_directory: effectivePageDirectory(options.projectId, serverOptions.homeDirectory) };
     // A fragment consumes its matched owner's data, not the other stages or the Home shell.
-    if (scope === "page") return setStageErrors({ ...view, plugin_directory: await pagePluginDirectory(localHost.homePlugins) }, prepared.errors);
-    const homeStages = await renderHomePluginStages(localHost.homePlugins, { project_id: hostReference.project_id, shown: view.shown_plugins, views: prepared?.views, page_owner: view.page_owner,
-      partition: partitionStageEntries(plugins, new Set(stagePlugins), home),
+    if (scope === "page") return setStageErrors(view, prepared.errors);
+    const partitionStages = renderPartitionPluginStages(prepared.entries.filter(entry => !entry.workbench), { views: prepared.views, page_owner: view.page_owner,
       model: id => composition.workbenchRenderer.declaredStageModel(id, view) });
-    return setStageErrors({ ...view, plugin_stages: homeStages.html, plugin_panels: homeStages.panels, plugin_overlays: homeStages.overlays,
-      plugin_stage_surfaces: homeStages.surfaces, ...(homeStages.page ? { page_stage: homeStages.page } : {}), unavailable_plugin_stages: homeStages.unavailable,
-      plugin_directory: await pagePluginDirectory(localHost.homePlugins) }, prepared.errors);
+    return setStageErrors({ ...view, plugin_stages: partitionStages.html, plugin_panels: { ...partitionStages.panels, ...prepared.panels }, plugin_overlays: partitionStages.overlays,
+      plugin_stage_surfaces: partitionStages.surfaces, ...(partitionStages.page ? { page_stage: partitionStages.page } : {}), unavailable_plugin_stages: partitionStages.unavailable }, prepared.errors);
   };
 }
 
 /** The running owner a page read is bound for: the person's client then reaches only that owner's own declared reads (PG-060). */
 const ownerRead = (owner: RuntimeStageOwner) => ({ manifest: owner.entry.manifest, install_id: owner.install_id, installation_generation: owner.installation_generation,
-  scope: owner.scope, assertCurrent: owner.assertCurrent, capturePermission: owner.capturePermission });
+  scope: owner.scope, assertCurrent: owner.assertCurrent });
 
 /** The person in this project, capped by one plugin's permissions and reaching each provider by its own authority (PG-008). */
 const asPerson = ({ localHost, hostReference }: ProjectRuntimeContext, permissions: readonly string[]) => bindLocalWebActions(localHost, hostReference, permissions);
 
 /** The project settings pages, the platform's guidance among them (contract-design §9). */
 const projectSettingsRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
-  { id: "project-settings", handle: ({ request, response, url, readWebView, controlToken, webEntryActions, composition, store, serverOptions }) =>
-    composition.projectPagesHttp.settings(request, response, url, readWebView, controlToken, webEntryActions, store, serverOptions.homeDirectory) },
+  { id: "project-settings", handle: ({ request, response, url, readWebView, controlToken, webEntryActions, composition, serverOptions }) =>
+    composition.projectPagesHttp.settings(request, response, url, readWebView, controlToken, webEntryActions, serverOptions.homeDirectory) },
 ];
 
 /** The stages the project page redraws in place, and the home dock's judgment; both drop the page's cached view when they change it. */
@@ -294,16 +295,29 @@ const pageOwnerRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
   { id: "plugin-stage", handle: ({ request, response, url, webViewCache, options, composition, shownPlugins, localHost, hostReference, pluginPorts }) =>
     handlePluginStageFragmentHttp(request, response, url, { shown: () => shownPlugins(options.projectId),
       invalidateWebView: () => webViewCache.delete(options.databasePath), renderer: composition.workbenchRenderer,
-      context: { route_prefix: options.routePrefix ?? "", project: options.project ?? null, demo: Boolean(options.demo) },
+      context: { route_prefix: options.routePrefix ?? "", project: options.project ?? null, demo: Boolean(options.demo),
+        get plugin_directory() { return effectivePageDirectory(options.projectId, pluginPorts.homeDirectory); } },
       bind: (action, owner, signal) => bindLocalWebAction(localHost, hostReference, action, { signal, stage_read: ownerRead(owner) }),
+      allowPluginStageRead: (callingPluginUuid, callingProjectId, owner, action) => {
+        if (callingProjectId !== options.projectId) return false;
+        const permits = actionPermission(() => localHost.permissions?.service);
+        return permits(
+          { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: options.projectId, audience: "plugin",
+            principal: { kind: "plugin", plugin_uuid: callingPluginUuid }, permissions: [] },
+          action,
+          { provider_id: owner.entry.manifest.plugin_uuid, kind: "plugin", plugin_id: owner.entry.manifest.plugin_uuid,
+            plugin_install_id: owner.install_id, title: owner.entry.manifest.name,
+            ...(owner.scope === "home" ? {} : { project_id: options.projectId }) },
+        );
+      },
       owner: async key => {
-        const state = await ensureProjectPlugins(pluginPorts), home = await homeStageHalves(localHost.homePlugins);
-        const entry = stageEntryFor(state, key, home);
-        return entry ? runtimeStageOwner(state, entry, home).owner : undefined;
+        const state = await ensureProjectPlugins(pluginPorts);
+        const entry = stageEntryFor(state, key);
+        return entry ? runtimeStageOwner(state, entry).owner : undefined;
       } }) },
   { id: "subject-context", handle: ({ request, response, url, options, shownPlugins, localHost, hostReference, pluginPorts }) =>
     handleSubjectContextHttp(request, response, url, {
-      owners: async () => shownRuntimeOwners(await ensureProjectPlugins(pluginPorts), await shownPlugins(options.projectId), await homeStageHalves(localHost.homePlugins)),
+      owners: async () => shownRuntimeOwners(await ensureProjectPlugins(pluginPorts), await shownPlugins(options.projectId)),
       bind: (action, owner, signal) => bindLocalWebAction(localHost, hostReference, action, { signal, stage_read: ownerRead(owner) }) }) },
   homeDockRoute,
 
@@ -312,8 +326,10 @@ const pageOwnerRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
 /** Project shell pages; the project page is tried last, before the 404. */
 const projectPageRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
   { id: "project-reference", handle: context => handleLocalProjectReferenceHttp(context.request, context.response, context.url, asPerson(context, ARTIFACT_ACTION_PERMISSIONS)) },
-  { id: "project-page", handle: context => context.composition.projectPagesHttp.page(context.request, context.response, context.url, context.options, context.serverOptions.homeDirectory,
-    projectWebView(context, { withMembershipRevision: true }), context.controlToken,
+  { id: "project-fragments", handle: context => context.composition.projectPagesHttp.fragments(context.request, context.response, context.url, context.readPageRoute, projectWebView(context, { scope: "page" }),
+    asPerson(context, ARTIFACT_ACTION_PERMISSIONS), context.readArtifactDisplay, context.serverOptions.homeDirectory) },
+  { id: "project-page", handle: context => context.composition.projectPagesHttp.page(context.request, context.response, context.url, context.readPageRoute, context.options, context.serverOptions.homeDirectory,
+    projectWebView(context, { projectOpen: true }), context.controlToken,
     asPerson(context, ARTIFACT_ACTION_PERMISSIONS), context.readArtifactDisplay, context.store,
     { ...context.pluginServices, artifacts: context.pluginPorts.artifacts, processItems: context.pluginPorts.processItems }) },
 ];
@@ -329,8 +345,6 @@ const PROJECT_RUNTIME_ROUTES: readonly WebRoute<ProjectRuntimeContext>[] = [
   workspaceMembershipRoute,
   ...projectSettingsRoutes,
   ...projectProbeRoutes,
-  { id: "project-fragments", handle: context => context.composition.projectPagesHttp.fragments(context.request, context.response, context.url, projectWebView(context, { scope: "page" }),
-    asPerson(context, ARTIFACT_ACTION_PERMISSIONS), context.readArtifactDisplay) },
   agentReviewsRoute,
   { id: "project-approvals", handle: ({ request, response, url, localHost, hostReference, serverOptions }) =>
     handleProjectReviewHttp(request, response, url, localHost, hostReference, serverOptions.assertAccountCurrent, serverOptions.cloudImLease) },

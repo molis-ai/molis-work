@@ -1,22 +1,25 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { actionDotPathValue, declaredUndo, presentActionResult, type ActionDefinition, type ActionResultView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionDotPathValue, actionErrorFromAvailability, declaredUndo, presentActionResult, type ActionAvailability, type ActionDefinition, type ActionResultView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 
 const view: ActionResultView = { summary: "已保存材料", title_pointer: "/item/name", text_pointer: "/item/body",
   link: { label: "打开材料", href_template: "/projects/{project_id}/?openItem={/item/id}&openTitle={/item/name}" } };
-const definition = (resultView: unknown): ActionDefinition => ({ capability_id: "sample.create", version: 1, operation: "command",
+const definition = (resultView: unknown): ActionDefinition => ({ capability_id: "sample.create", operation: "command",
   action: { title: "新建", description: "新建一份材料", kind: "operation", effect: "local_write", scope: "project", audiences: ["workflow"], permissions: [], subject_kinds: [],
     input_schema: { type: "object" }, result_view: resultView as ActionResultView } });
 
-test("provider result presentation selects original values, safely encodes the original object link and bounds visible text", () => {
+test("SLIM-20-L1p result presentation keeps complete provider-selected fields and the safe internal link", () => {
   assert.deepEqual(inspectActionDeclarations([definition(view)], undefined), []);
   const result = presentActionResult(view, { item: { id: "a/b?x=1", name: "研究 & 复盘", body: "真实正文", internal_path: "/private/secret" } }, "project-one");
   assert.deepEqual(result, { summary: "已保存材料", title: "研究 & 复盘", text: "真实正文",
     link: { label: "打开材料", href: "/projects/project-one/?openItem=a%2Fb%3Fx%3D1&openTitle=%E7%A0%94%E7%A9%B6%20%26%20%E5%A4%8D%E7%9B%98" } });
-  const long = presentActionResult(view, { item: { body: "正文".repeat(3000) } }, "p");
-  assert.equal(long?.text?.length, 4000); assert.equal(long?.text_truncated, true);
-  assert.equal(long?.link, undefined); assert.equal(long?.title, undefined);
+  const name = "名".repeat(301), body = "正文".repeat(3000);
+  const long = presentActionResult(view, { item: { id: "目标", name, body } }, "p");
+  assert.equal(long?.title, name); assert.equal(long?.text, body);
+  assert.equal(long?.link?.href, `/projects/p/?openItem=${encodeURIComponent("目标")}&openTitle=${encodeURIComponent(name)}`);
+  const missing = presentActionResult(view, { item: { body } }, "p");
+  assert.equal(missing?.link, undefined); assert.equal(missing?.title, undefined);
   assert.equal(presentActionResult(undefined, { ok: true }), undefined);
   assert.equal(presentActionResult(view, { item: { id: "i", name: "t" } })?.link, undefined, "no project means no invented destination");
 });
@@ -67,13 +70,27 @@ test("a declared undo reads its input from the output by dot path, and offers no
   assert.equal(actionDotPathValue({ spark: null }, "spark.id"), undefined);
   assert.equal(actionDotPathValue("text", "length"), undefined);
   type Undo = ActionView["action"]["undo"];
-  const undoing = (undo: Undo, operation: "command" | "query" = "command"): ActionView => ({ capability_id: "sample.create", version: 1, operation,
+  const undoing = (undo: Undo, operation: "command" | "query" = "command"): ActionView => ({ capability_id: "sample.create", operation,
     provider: { provider_id: "sample-provider", title: "Sample", kind: "plugin" }, availability: { available: true }, action: { ...definition(undefined).action, undo } });
-  const undo: Undo = { capability_id: "sample.discard", version: 1, input: { id: "item.id", ids: ["item.id"], expected_revision: "item.revision" } };
+  const undo: Undo = { capability_id: "sample.discard", input: { id: "item.id", ids: ["item.id"], expected_revision: "item.revision" } };
   assert.deepEqual(declaredUndo(undoing(undo), { item: { id: "a1", revision: 3 } }),
-    { reference: { capability_id: "sample.discard", version: 1, provider_id: "sample-provider" }, input: { id: "a1", ids: ["a1"], expected_revision: 3 } });
+    { reference: { capability_id: "sample.discard", provider_id: "sample-provider" }, input: { id: "a1", ids: ["a1"], expected_revision: 3 } });
   for (const missing of [{ item: { id: "a1" } }, { item: { id: "", revision: 3 } }, { item: { id: null, revision: 3 } }, null])
     assert.equal(declaredUndo(undoing(undo), missing), null, "an output that does not say what to undo offers no undo");
   assert.equal(declaredUndo(undoing(undefined), { item: { id: "a1" } }), null);
   assert.equal(declaredUndo(undoing(undo, "query"), { item: { id: "a1", revision: 3 } }), null);
+});
+
+test("actionErrorFromAvailability preserves text_key and text_args", () => {
+  const unavailable: ActionAvailability = {
+    available: false,
+    code: "demo.not_ready",
+    reason: "Demo not ready",
+    text_key: "demo.error.not-ready",
+    text_args: { count: 3 },
+  };
+  const err = actionErrorFromAvailability(unavailable);
+  assert.equal(err.code, "demo.not_ready");
+  assert.equal(err.text_key, "demo.error.not-ready");
+  assert.deepEqual(err.text_args, { count: 3 });
 });

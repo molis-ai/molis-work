@@ -1,11 +1,13 @@
-import { requireSynchronous, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, requireSynchronous, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { EffectOrigin } from "@prologue/sdk";
 import { gatewayProblem, prologueActionGateway } from "./prologue-action-gateway.js";
 import { PrologueActionReviews } from "./prologue-action-reviews.js";
 import { pinnedMaterialRevisions, prologueActionTools, SUGGEST_HOST_TOOL } from "./prologue-action-tools.js";
 import { prepareRoundExtensions, type PreparedRoundExtension, type RoundExtension } from "./prologue-round-extension.js";
 import type { RunDeps } from "./prologue-run.js";
 import type { RoundMcp } from "./prologue-round-mcp.js";
-import { actionWorkVerdict, workToolVerdict, type PrologueWorkDelegation } from "./prologue-work-delegation.js";
+import { actionWorkVerdict, workToolVerdict, type PrologueWorkDelegation } from "./prologue-delegations.js";
 import type { PrologueStartInput } from "./prologue.js";
 import type { RoundState } from "./prologue-node-kit.js";
 
@@ -17,7 +19,7 @@ type Memory = RoundState["memoryRounds"] extends Map<string, infer M> ? M : neve
  * Scenario-specific per-round tools and hooks plug in through `extensions` with uniform lifecycle cleanup.
  */
 export function roundGateway(
-  deps: Pick<RunDeps, "state" | "runtime" | "options">,
+  deps: Pick<RunDeps, "state" | "runtime" | "options" | "index">,
   input: Pick<PrologueStartInput, "action_gateway" | "actions" | "assertBeforeDispatch" | "character" | "root_path" | "session_id" | "text_materials">,
   none: boolean,
   stopping: () => boolean,
@@ -26,6 +28,22 @@ export function roundGateway(
   extensions: readonly RoundExtension[] = [],
 ) {
   const { state, runtime } = deps;
+  // A Host refusal is stored by call id when it happens (its label and its code), so the step never reads it back from its words.
+  const recordRefusal = async (origin: EffectOrigin | undefined, refusal: { reason?: AgentToolActivity["failure_reason"] | null; code?: string }) => {
+    if (origin?.session !== input.session_id || !origin.run || !origin.toolCall || !await deps.index.read(input.session_id)) return;
+    await deps.index.update(input.session_id, saved => {
+      const attempt = saved.attempts.find(item => item.run_id === origin.run);
+      if (!attempt) return;
+      if (refusal.reason !== undefined) (attempt.tool_refusals ??= {})[origin.toolCall!] = refusal.reason;
+      if (refusal.code) (attempt.tool_refusal_codes ??= {})[origin.toolCall!] = refusal.code;
+    });
+  };
+  // The run each gateway call came from, as its hook saw it, so a refusal the tool itself raises later is stored on the same attempt.
+  const callOrigins = new Map<string, EffectOrigin>();
+  const refusedInTool = async (callId: string | undefined, code: string) => {
+    const origin = callId ? callOrigins.get(callId) : undefined;
+    if (origin) await recordRefusal(origin, { code });
+  };
   const actionController = new AbortController();
   const reviews = new PrologueActionReviews(input.session_id, () => {
     if (stopping()) throw new Error("原轮次正在停止");
@@ -51,8 +69,8 @@ export function roundGateway(
     } } : {}),
   } } : input.action_gateway;
   const pinnedRevisions = none ? undefined : pinnedMaterialRevisions(input.text_materials);
-  const gatewayTools = none || !gatewayForRun ? undefined : prologueActionGateway(gatewayForRun, runtime.tools.limits.maxTimeoutMs, actionController.signal, reviews, pinnedRevisions);
-  const extensionContext = { runtime, state, options: deps.options, input, none, hasGateway: gatewayTools !== undefined };
+  const gatewayTools = none || !gatewayForRun ? undefined : prologueActionGateway(gatewayForRun, runtime.tools.limits.maxTimeoutMs, actionController.signal, reviews, pinnedRevisions, refusedInTool);
+  const extensionContext = { runtime, state, signal: actionController.signal, options: deps.options, input, none, hasGateway: gatewayTools !== undefined };
   const hasExtensionTools = !none && gatewayTools === undefined && extensions.some(extension => extension.contributesTools(extensionContext));
   const actionTools = none ? undefined : gatewayTools ? { ...gatewayTools, scope: "gateway" }
     : prologueActionTools(input.actions, runtime.tools.limits.maxTimeoutMs, actionController.signal, input.character.tools.includes(SUGGEST_HOST_TOOL),
@@ -73,16 +91,31 @@ export function roundGateway(
       state.gatewayHooks.add(sessionId);
       runtime.hooks.register({ id: hookId, event: "tool-before", forSession: sessionId, handler: async context => {
         if (!context.toolName) return { kind: "allow" as const };
+        if (context.origin?.toolCall) callOrigins.set(context.origin.toolCall, context.origin);
         try {
+          const runId = context.origin?.run;
+          const active = runId ? state.activeRuns.get(runId) : undefined;
+          if (active) active.assertAuthority();
+          else if (runId && state.sessionRuns.has(runId)) return { kind: "deny" as const, why: "原轮次已结束，不能继续调用工具" };
+          else {
+            if (stopping()) throw new Error("原轮次正在停止");
+            requireSynchronous(input.assertBeforeDispatch?.(), "最终授权检查必须同步完成");
+          }
           const verdict = actionTools && "writes" in actionTools && actionTools.writes?.has(context.toolName)
             ? actionWorkVerdict(work) : workToolVerdict(work, context);
           if (verdict?.kind === "deny") return verdict;
           await mcp?.prepare(context.origin, context.toolName, context.input);
-          const problem = gateway ? await gatewayProblem(gateway, context.toolName, context.input, gatewayTools?.known, gatewayTools?.offered, { calls: reviews, origin: context.origin }) : null;
-          if (problem) return { kind: "deny" as const, why: problem };
+          let reason: AgentToolActivity["failure_reason"] | null = null;
+          const problem = gateway ? await gatewayProblem(gateway, context.toolName, context.input, gatewayTools?.known, gatewayTools?.offered, { calls: reviews, origin: context.origin }, value => { reason = value; }) : null;
+          if (problem) { await recordRefusal(context.origin, { reason, code: problem.code }); return { kind: "deny" as const, why: problem.why }; }
           if (actionTools && "prepareReview" in actionTools) await actionTools.prepareReview(context.origin, context.toolName, context.input);
           return verdict ?? { kind: "allow" as const };
-        } catch (error) { return { kind: "deny" as const, why: error instanceof Error ? error.message : "原能力审查授权不可读取" }; }
+        } catch (error) {
+          await recordRefusal(context.origin, { reason: error instanceof ActionError && ["assistant.action_revoked", "actions.missing"].includes(error.code) ? "unavailable" : "not-authorized",
+            ...(error instanceof ActionError ? { code: error.code } : {}) });
+          // The model reads the code first (as in `gatewayProblem`'s reasons); the step takes its code from the record above, not these words.
+          return { kind: "deny" as const, why: error instanceof ActionError ? `${error.code}: ${error.message}` : error instanceof Error ? error.message : "原能力审查授权不可读取" };
+        }
       } });
     }
     preparedExtensions = prepareRoundExtensions(extensions, { ...extensionContext, packScope: actionTools?.scope });

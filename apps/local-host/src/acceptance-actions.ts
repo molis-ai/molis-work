@@ -10,12 +10,12 @@ import { attentionChanged } from "./attention-changes.js";
 import { commitProjectReview } from "./project-review-commit.js";
 import { projectReviewForSystemWrite } from "./project-review-effect.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
-import { HOST_PROVIDER_ID } from "./local-host.js";
+import { HOST_PROVIDER_ID } from "./local-provider-permissions.js";
 import { ARTIFACTS_PROVIDER_ID } from "@molis-ai/molis-work-module-artifacts";
 
 // Both pinned to their owner (batch 113 W1-f): only the platform judges evidence, and a same-named plugin action never answers it.
-const CHECK_EVIDENCE = { capability_id: "agent.evidence.check", version: 1, provider_id: HOST_PROVIDER_ID } as const;
-const READ_ARTIFACT = { capability_id: "artifacts.read", version: 1, provider_id: ARTIFACTS_PROVIDER_ID } as const;
+const CHECK_EVIDENCE = { capability_id: "agent.evidence.check", provider_id: HOST_PROVIDER_ID } as const;
+const READ_ARTIFACT = { capability_id: "artifacts.read", provider_id: ARTIFACTS_PROVIDER_ID } as const;
 
 /**
  * Who is calling, from the call the Host authenticated and from nothing in the input (S-acceptance-person-decides). "The person" is a
@@ -38,7 +38,7 @@ function evidencePorts(caller: ActionExecutionContext, client: ActionClient): Ac
   const assertCurrent = checkAuthority(caller);
   return {
     artifactReadable: async reference => (await client.invoke(caller, READ_ARTIFACT, {
-      reference: { artifact_id: reference.artifact_id, version: reference.version },
+      reference: { version_uuid: reference.version_uuid },
     }) as { selected: unknown }).selected != null,
     checkRun: async (run_id, command_call_ids) => {
       try { return await client.invoke(caller, CHECK_EVIDENCE, { run_id, command_call_ids }) as Awaited<ReturnType<AcceptanceEvidencePorts["checkRun"]>>; } catch (error) {
@@ -135,19 +135,13 @@ export function acceptanceProvider(
         const bound = projectReviewForSystemWrite(caller, person.project_id, ACCEPTANCE_PROVIDER_ID);
         const project = await projectOf(person.project_id);
         const result = await withProjectAcceptance(localHost, project, (service, store) => {
-          const checkCommit = () => {
-            check();
-            if (bound.held.deadline !== undefined && Date.now() >= bound.held.deadline) {
-              throw new ActionError("actions.expired", "原决定请求已过期");
-            }
-          };
           // The item decisions and the trusted-decision record commit together, or neither does (§10.2).
           // Using `commitProjectReview` rolls back the transaction if a concurrent duplicate `request_key` already won,
           // preventing unvouched ghost rows in `acceptance_decisions`.
           const view = store.db.transaction(() => {
-            checkCommit();
+            check();
             return service.decide(person, input, bound.held.decisionId, () => {
-              commitProjectReview(store.db, bound.held, checkCommit);
+              commitProjectReview(store.db, bound.held, check);
             });
           }).immediate();
           try { attentionChanged(person.project_id); } catch { /* the write is done */ }

@@ -1,3 +1,4 @@
+import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,11 +8,12 @@ import test from "node:test";
 import { defineSubjectContextAction, defineWorkEventsAction, subjectContext, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
-import { openTestHome } from "./fixtures/test-home.js";
+import { testProjectReference, openTestHome } from "./fixtures/test-home.js";
 import { connectorAssistantModel } from "./fixtures/connector-assistant-model.js";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
-import { AssistantService, AssistantStore, ComputerDesk, ComputerRecords, ComputerSettings, LocalHost, assistantAuthority, captureHostLog,
+import { AssistantService, AssistantStore, ComputerDesk, ComputerRecords, ComputerSettings, LocalHost, assistantRoundActions, captureHostLog,
   assistantServiceFor, ensureSystemAgentService, eachListener, homeAgentDefinitions, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { withTestPermissions } from "./fixtures/test-permissions.js";
 
 type StoredCardOf = ReturnType<AssistantStore["addCard"]>;
 
@@ -33,7 +35,7 @@ const project = { project_id: "project", storage_key: "memory:project" };
 const person: ActionCallContext = { actor_id: "web-user", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
 const noRounds = async (): Promise<never> => { throw new Error("no rounds here"); };
 const newLocalHost = (options: Partial<ConstructorParameters<typeof LocalHost>[0]> = {}) =>
-  new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} }, ...options });
+  withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} }, ...options }));
 
 function desk() {
   const home = mkdtempSync(path.join(tmpdir(), "host-log-desk-"));
@@ -41,7 +43,7 @@ function desk() {
   const permissions = { accessibility: true, screen_recording: true, input_monitoring: true };
   const status = { version: "test", pid: 1, bundle_id: "test.helper", permissions, presence, watching: false, last_synthetic: 0 };
   const computer = new ComputerDesk({ settings: new ComputerSettings(home), records: new ComputerRecords(home),
-    helper: { on: () => () => undefined, ready: true, unsupported: () => null, problem: () => null, status: () => status, ensure: async () => status,
+    helper: { on: () => () => undefined, ready: true, generation: 1, unsupported: () => null, problem: () => null, status: () => status, ensure: async () => status,
       call: async <T>(op: string): Promise<T> => { throw new Error(op); } } });
   return { computer, close: () => rmSync(home, { recursive: true, force: true }) };
 }
@@ -65,7 +67,7 @@ test("RAC-1110 W5-13-12 a listener that throws does not stop the others or what 
   store.onChange(() => { throw failure("fixture.store_listener"); });
   store.onChange(id => changed.push(id));
   // A new work tells the listeners too, so the failing one is written when it starts failing there, and not again on the next write.
-  const created = await captured(() => store.create({ actor_id: "web-user", title: "整理", scope: { kind: "project", project_id: "project" }, origin: null, project_ref: project }));
+  const created = await captured(() => store.create({ actor_id: "web-user", title: "整理", scope: "project", origin: null, project_ref: project }));
   const work = created.value;
   assert.deepEqual(created.entries.map(entry => [entry.area, entry.fields?.of]), [["assistant", "work_changes"]]);
   const written = await captured(() => store.update("web-user", work.work_id, null, { title: "整理周报" }));
@@ -85,7 +87,7 @@ test("RAC-1110 W5-13-12 a listener that throws does not stop the others or what 
 
 });
 
-const command: ActionDefinition = { capability_id: "fixture.relation.change", version: 1, operation: "command", action: {
+const command: ActionDefinition = { capability_id: "fixture.relation.change", operation: "command", action: {
   title: "改一处", description: "A command the assistant may run", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: [],
   subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "object" } } };
 
@@ -96,12 +98,12 @@ test("RAC-1111 W5-13-13 a record the main step does not wait for (a command's re
   local.actionRegistry(project).registerProvider({ provider: { provider_id: "0c1f8b2c-705b-4a0b-8af6-71cef923d6f0", kind: "plugin", title: "Relation" }, definitions: [command],
     handlers: [{ ...command, handle: () => ({ changed: ++changes }) }] });
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const work = store.create({ actor_id: "web-user", title: "改一处", scope: { kind: "project", project_id: "project" }, origin: null, project_ref: project });
+  const work = store.create({ actor_id: "web-user", title: "改一处", scope: "project", origin: null, project_ref: project });
 
   // A command the assistant ran: its relation to the work fails to record, the change is still returned as made.
-  const authority = assistantAuthority(local, work, () => new Set(), undefined, () => { throw failure("fixture.relation_store"); });
+  const authority = assistantRoundActions(local, work, () => new Set(), undefined, () => { throw failure("fixture.relation_store"); });
   const client = await authority.actions!("prologue");
-  const ran = await captured(() => client!.invoke({ capability_id: command.capability_id, version: 1, provider_id: "0c1f8b2c-705b-4a0b-8af6-71cef923d6f0" }, {}));
+  const ran = await captured(() => client!.invoke({ capability_id: command.capability_id, provider_id: "0c1f8b2c-705b-4a0b-8af6-71cef923d6f0" }, {}));
   assert.deepEqual(ran.value, { changed: 1 });
   assert.deepEqual(of(ran.entries, "relation_unrecorded").map(entry => [entry.area, entry.event, entry.fields?.step, entry.fields?.capability_id, entry.error?.code]),
     [["assistant", "relation_unrecorded", "command", "fixture.relation.change", "fixture.relation_store"]]);
@@ -109,7 +111,7 @@ test("RAC-1111 W5-13-13 a record the main step does not wait for (a command's re
   // Fail only the accepted Send's material link, leaving its real runtime, receipt and round intact.
   const assistant = await openTestHome(t);
   const system = ensureSystemAgentService(assistant.host, assistant.home); await system.ready;
-  const assistantStore = assistantServiceFor({ localHost: assistant.host, homeDirectory: assistant.home, agentHost: system.agentHost,
+  const assistantStore = assistantServiceFor({ localHost: assistant.host, homeDirectory: assistant.home, projectReference: testProjectReference(assistant.host, assistant.home), agentHost: system.agentHost,
     agentReady: () => system.ready, projectTitle: async () => null, pages: async () => ["home"] }).store;
   await connectorAssistantModel(t, assistant.home, () => "已收到。", undefined, assistant.host.configurePersonalPlanning(assistant.home, withMolisWorkProjectCatalog));
   const link = assistantStore.relations.link.bind(assistantStore.relations);
@@ -132,7 +134,7 @@ test("RAC-1111 W5-13-13 a record the main step does not wait for (a command's re
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const prompts = homeAgentDefinitions(home);
   const [owner, prompt] = prompts.registrations().flatMap(entry => entry.prompts.map(one => [entry.owner_id, one] as const)).find(([, one]) => one.kind === "instruction")!;
-  const db = new DatabaseSync(homeSqlitePath(home, "agent-definitions"));
+  const db = new DatabaseSync(homeSqlitePath(home, "home"));
   db.exec("DROP TABLE prompt_uses"); db.close();
   const given = await captured(() => prompts.instructionForDeclaration(owner, prompt, "fixture"));
   assert.equal(given.value.body, prompt.body);
@@ -145,12 +147,12 @@ test("RAC-1112 W5-13-14 settling a job's cards: a card changed meanwhile is expe
   const step = { node_id: "job-1", title: "导出", job: { ended: "done" } };
   const graphs = { read: async () => [step], onJobEnded: () => () => undefined, follow: async () => ({ node_id: "job-1" }) };
   const host = { adapter: () => ({ collaboration: { boards: graphs } }) };
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host as never, authority: noRounds }, "web-user");
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host as never, authority: noRounds }, "web-user");
   t.after(() => service.continuations.close());
   let cards = 0;
   // Each case its own work, so only its own card waits on the job.
-  const card = () => store.addCard({ card_id: `card-${++cards}`, work_id: store.create({ actor_id: "web-user", title: "导出", scope: { kind: "project", project_id: "project" }, origin: null, project_ref: project }).work_id, revision: 1, run_id: null, title: "导出", summary: "", provider: "Export",
-    capability_title: "导出", effect: "local_write", reference: { capability_id: "fixture.export.start", version: 1, provider_id: "940c2f10-61a7-486e-9228-eb1e7e4cec07" }, input: {}, input_schema: {},
+  const card = () => store.addCard({ card_id: `card-${++cards}`, work_id: store.create({ actor_id: "web-user", title: "导出", scope: "project", origin: null, project_ref: project }).work_id, revision: 1, run_id: null, title: "导出", summary: "", provider: "Export",
+    capability_title: "导出", effect: "local_write", reference: { capability_id: "fixture.export.start", provider_id: "940c2f10-61a7-486e-9228-eb1e7e4cec07" }, input: {}, input_schema: {},
     editable: [], missing: [], status: "running", created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
   const update = store.updateCard.bind(store);
   // The card is linked first; settling it is the second write, which here fails.
@@ -172,19 +174,19 @@ test("RAC-1114 W5-13-16 a background look that keeps failing (a source of new ma
   const local = newLocalHost();
   t.after(() => local.close());
   let eventsBroken = true;
-  const events = defineWorkEventsAction("fixture.material.events", 1, ["note"], "事项", []);
+  const events = defineWorkEventsAction("fixture.material.events", ["note"], "事项", []);
   local.actionRegistry(project).registerProvider({ provider: { provider_id: "645f2ca1-68c9-4397-903d-d65a639e8f4b", kind: "plugin", title: "Material" }, definitions: [events],
     handlers: [{ ...events, handle: () => { if (eventsBroken) throw failure("fixture.events_down"); return { source: { surface: "notes", title: "Notes", icon: "note" }, events: [] }; } }] });
   // What the work is about is no longer a Goal by name (contract-design §2.2): its note says what the note is attached to, so the look asks the source each time.
-  const notes = defineSubjectContextAction("fixture.material.read", 1, "note", "读取笔记", []);
+  const notes = defineSubjectContextAction("fixture.material.read", "note", "读取笔记", []);
   local.actionRegistry(project).registerProvider({ provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, definitions: [notes],
     handlers: [{ ...notes, handle: (_caller: unknown, input: unknown) => subjectContext({ subject: { kind: "note", id: (input as { subject_id: string }).subject_id }, revision: "1", title: "笔记", content: "笔记",
       attached_to: [{ kind: "goal", id: "g1" }] }) }] });
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => { throw failure("fixture.runtime_down"); }, authority: noRounds,
-    scopeActions: async () => ({ discover: () => local.actionClient(project).discover(person), invoke: (action, input) => local.actionClient(project).invoke(person, action, input) }) }, "web-user");
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => { throw failure("fixture.runtime_down"); }, authority: noRounds,
+    scopeActions: async () => ({ discover: async () => local.actionClient(project).discover(person), invoke: (action, input) => local.actionClient(project).invoke(person, action, input) }) }, "web-user");
   t.after(() => service.continuations.close());
-  const work = store.create({ actor_id: "web-user", title: "整理", scope: { kind: "project", project_id: "project" }, origin: null, project_ref: project });
+  const work = store.create({ actor_id: "web-user", title: "整理", scope: "project", origin: null, project_ref: project });
   store.relations.link({ work_id: work.work_id, project_id: "project" }, "material", { kind: "note", id: "n1", revision: "1" }, "测试");
 
   // New material: each look asks the source, which fails; it is written once, then again only after it answered.

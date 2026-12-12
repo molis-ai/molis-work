@@ -23,11 +23,13 @@
 import { rankWorkLineEvents, placedWorkLineEvent, workLineTasksBySubject, WORK_LINE_UNDER_WAY_STATES } from "@molis-ai/molis-work-contracts/services/mainline";
 import { subscribeShellEvents } from "../../browser/shell-event-stream.js";
 import { objectLinkAt } from "@molis-ai/molis-work-contracts/platform/object-link";
+import { PERSONAL_ACCESS_CARD_SCRIPT } from "./personal-access-card.js";
 
 export const ATTENTION_FACTORY_SCRIPT = `(host) => {
   const { translate: readText, projectId, openItem, route: contextRoute, home = false } = host;
   const route = (path) => { const address = contextRoute(path); return home ? address + (address.includes("?") ? "&" : "?") + "view=home" : address; };
   if (document.body.dataset.paneEmbedded === "true") return;
+  (${PERSONAL_ACCESS_CARD_SCRIPT})();
   const tab = document.querySelector('[data-side-tab="tasks"]');
   const count = tab?.parentElement?.querySelector("[data-background-tasks-count]");
   const list = document.querySelector("[data-background-tasks-list]");
@@ -41,7 +43,6 @@ export const ATTENTION_FACTORY_SCRIPT = `(host) => {
   const linkAt = (${objectLinkAt.toString()});
   const hrefFor = (task) => {
     const place = task.open && task.open.id ? { surface: task.open.surface, id: task.open.id, title: task.open.title } : { surface: task.open ? task.open.surface : task.origin.surface };
-    const desktop = new URLSearchParams(location.search).get("desktop"); if (desktop) place.params = { desktop };
     return linkAt("/projects/" + encodeURIComponent(task.project_id), place);
   };
   const render = () => {
@@ -64,10 +65,12 @@ export const ATTENTION_FACTORY_SCRIPT = `(host) => {
     for (const task of tasks) {
       const row = node("a", undefined, "background-task"); row.href = hrefFor(task); row.dataset.state = task.state;
       const head = node("span", undefined, "background-task-head");
-      head.append(node("span", task.title, "background-task-title"), node("time", when(task.updated_at)));
+      // A plugin's title arrives whole (决定 91): the row shortens it on screen only; hovering shows it all, opening the task shows the rest.
+      const title = node("span", task.title, "background-task-title"); title.title = task.title;
+      head.append(title, node("time", when(task.updated_at)));
       const detail = node("span", undefined, "background-task-detail");
-      detail.append(node("span", [task.step, ...task.details].filter(Boolean).map(phrase => phrase.text).join(" · ")));
-      if (task.project_id !== projectId) detail.append(node("span", task.project_name, "background-task-project"));
+      const said = [task.step, ...task.details].filter(Boolean).map(phrase => phrase.text).join(" · "), step = node("span", said); step.title = said; detail.append(step);
+      if (task.project_id !== projectId) { const project = node("span", task.project_name, "background-task-project"); project.title = task.project_name; detail.append(project); }
       row.append(head, detail);
       row.addEventListener("click", (event) => {
         if (task.project_id !== projectId || event.metaKey || event.ctrlKey || event.shiftKey) return;
@@ -95,7 +98,7 @@ export const ATTENTION_FACTORY_SCRIPT = `(host) => {
           } catch (error) { commands.set(id, { state: "failed", error }); }
           finally { render(); }
         });
-        line.append(node("span", globalThis.t.text("workbench.attention.background-command"), "background-task-command-label"), node("code", command.summary), stop);
+        line.append(node("span", globalThis.t.text("workbench.attention.background-command"), "background-task-command-label"), Object.assign(node("code", command.summary), { title: command.summary }), stop);
         list.append(line, feedback);
       }
     }
@@ -113,7 +116,7 @@ export const ATTENTION_FACTORY_SCRIPT = `(host) => {
     const next = JSON.stringify(value);
     if (next !== key || commandChanged) { key = next; background = value; render(); }
   };
-  const surface = () => { const shown = document.querySelector(".plugin-rail-items [aria-current][data-plugin-id]"); return shown ? shown.dataset.pluginId : ""; };
+  const surface = () => { const shown = document.querySelector(".plugin-rail-items [aria-current][data-plugin-id]"); return shown ? shown.dataset.workSurfaceOpen : ""; };
   let currentWorkItemId = null;
   document.addEventListener("molis-work:work-item-changed", (event) => {
     const next = event?.detail?.item_id || null;
@@ -151,7 +154,7 @@ export const ATTENTION_FACTORY_SCRIPT = `(host) => {
         const controller = lineController = new AbortController();
         const reply = await molisWorkRequest(address + "&line_source=" + encodeURIComponent(frame.plugin_uuid) + "&line_partition=" + encodeURIComponent(frame.partition_id ?? "") + "&line_at=" + encodeURIComponent(base.line.read_at), { signal: controller.signal });
         if (controller.signal.aborted || document.hidden || address !== readAddress() || lastAttention !== base || !reply.line) continue;
-        const ref = value => value && JSON.stringify([value.provider_id, value.capability_id, value.version]);
+        const ref = value => value && JSON.stringify([value.provider_id, value.capability_id]);
         const sources = new Set(rows.map(ref));
         const replace = (before, next) => [...before.filter(item => !sources.has(ref(item.source))), ...next.filter(item => sources.has(ref(item.source)))];
         const table = { tasks: replace(base.line.table.tasks, reply.line.table.tasks), issues: replace(base.line.table.issues, reply.line.table.issues) };

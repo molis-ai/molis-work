@@ -6,12 +6,20 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { assertPageWords } from "./fixtures/page-text.js";
+import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
+import { inboxManifest } from "@molis-ai/molis-work-plugin-inbox";
+import { goalsManifest } from "@molis-ai/molis-work-plugin-goals";
+import { jellyManifest } from "@molis-ai/molis-work-plugin-jelly";
+import { scheduleActions, scheduleManifest } from "@molis-ai/molis-work-plugin-schedule";
 
 type Part = Record<string, unknown>;
 
-function action(id: string, operation: "query" | "command", over: Part = {}, version = 1): Part {
+function action(id: string, operation: "query" | "command", over: Part = {}, _version = 1): Part {
   return {
-    capability_id: id, version, operation,
+    capability_id: id, operation,
     action: { title: id, description: id, kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", scope: "project", permissions: [], subject_kinds: [],
       audiences: ["user", "agent"], input_schema: { type: "object" }, ...over },
   };
@@ -55,23 +63,75 @@ test("a group lists at least one of the plugin's own declared actions, and an ac
   assert.equal(problems([group({ actions: ["notes.calendar.list", "notes.calendar.list"] })]), "读取分组 calendar 重复列了动作 notes.calendar.list");
 });
 
-test("only a read-only query offered to agents may be in a group, judged on every declared version", () => {
+test("only a read-only query offered to agents may be in a group", () => {
   assert.equal(problems([group()], [action("notes.calendar.list", "query", { audiences: ["user"] })]),
-    "读取分组 calendar 的动作 notes.calendar.list@1 要对 agent 开放");
+    "读取分组 calendar 的动作 notes.calendar.list 要对 agent 开放");
   assert.equal(problems([group({ actions: ["notes.add"] })], [action("notes.add", "command")]),
-    "读取分组 calendar 只能放只读的查询，notes.add@1 不是");
+    "读取分组 calendar 只能放只读的查询，notes.add 不是");
   // A query that declares a write effect (the Home's aggregate test, S-49) is not read-only either.
   assert.equal(problems([group()], [action("notes.calendar.list", "query", { effect: "local_write" })]),
-    "读取分组 calendar 只能放只读的查询，notes.calendar.list@1 不是");
-  assert.equal(problems([group()], [calendar, action("notes.calendar.list", "query", { audiences: ["user"] }, 2)]),
-    "读取分组 calendar 的动作 notes.calendar.list@2 要对 agent 开放");
+    "读取分组 calendar 只能放只读的查询，notes.calendar.list 不是");
 });
 
 
 test("a malformed Manifest is refused as a Manifest, never by a TypeError from the read group checks", () => {
   // An action that is not an object, and one with no metadata: the action checks report them; a group naming them is refused too.
-  const told = problems([group({ actions: ["notes.calendar.list", "notes.search"] })], [null, { capability_id: "notes.calendar.list", version: 1, operation: "query" }, search]);
-  assert.ok(told.includes("读取分组 calendar 的动作 notes.calendar.list@1 要对 agent 开放"), told);
-  assert.ok(told.includes("读取分组 calendar 只能放只读的查询，notes.calendar.list@1 不是"), told);
+  const told = problems([group({ actions: ["notes.calendar.list", "notes.search"] })], [null, { capability_id: "notes.calendar.list", operation: "query" }, search]);
+  assert.ok(told.includes("读取分组 calendar 的动作 notes.calendar.list 要对 agent 开放"), told);
+  assert.ok(told.includes("读取分组 calendar 只能放只读的查询，notes.calendar.list 不是"), told);
   assert.ok(!told.includes("notes.search"), told);
+});
+
+// PWA-148 (moved here from the Schedule task grant tests): the read groups the five plugins declare, as the batch decided them (§3.2,
+// 2026-11-05): 日程 is Jelly's calendar and Schedule's reminders, not notes. Each Manifest is accepted as it is read.
+const MANIFESTS: Record<string, PluginManifest> = { todo: todoManifest, inbox: inboxManifest, goals: goalsManifest, jelly: jellyManifest, schedule: scheduleManifest };
+const EXPECTED: Record<string, Record<string, string>> = {
+  todo: { todo: "待办" }, inbox: { inbox: "来信" }, goals: { goals: "目标" },
+  jelly: { calendar: "日历", notes: "随手记" }, schedule: { reminders: "提醒", operations: "定时操作" },
+};
+
+test("PWA-148 the five plugins declare their read groups, and each Manifest is accepted as it is read", () => {
+  for (const [name, manifest] of Object.entries(MANIFESTS)) {
+    const groups = manifest.read_groups ?? [];
+    assert.deepEqual(Object.fromEntries(groups.map(entry => [entry.group_id, entry.title])), EXPECTED[name], `${name}'s groups`);
+    // The SDK's checks run when the Manifest is read: only the plugin's own agent-audience read-only queries, each in one group.
+    assert.deepEqual(parsePluginManifest(JSON.parse(JSON.stringify(manifest))).read_groups, groups, `${name} parses with its groups`);
+    for (const entry of groups) {
+      assert.ok(entry.description.trim(), `${name}/${entry.group_id} says what it contains`);
+      for (const id of entry.actions) {
+        for (const declared of (manifest.actions ?? []).filter(item => item.capability_id === id)) {
+          assert.ok(declared.action.audiences.includes("agent") && declared.operation === "query" && declared.action.effect === "read", `${id} reads only`);
+        }
+      }
+    }
+  }
+});
+
+test("PWA-148 日程 is Jelly's calendar and Schedule's reminders: notes, and other plugins' scheduled operations, are groups of their own", () => {
+  const jelly = new Map(jellyManifest.read_groups!.map(entry => [entry.group_id, entry.actions]));
+  assert.deepEqual([...jelly.get("calendar")!].sort(), ["jelly.calendar.list", "jelly.item.get", "jelly.item.subject.read"]);
+  for (const id of ["jelly.note.days", "jelly.note.list", "jelly.note.get", "jelly.note.subject.read", "jelly.content.read"]) {
+    assert.ok(jelly.get("notes")!.includes(id), `${id} is a note read`);
+    assert.ok(!jelly.get("calendar")!.includes(id), `and not in the calendar`);
+  }
+  // `schedule.tasks.list` carries other plugins' scheduled operations with their original input: it is not part of 日程.
+  const schedule = new Map(scheduleManifest.read_groups!.map(entry => [entry.group_id, entry.actions]));
+  assert.ok(schedule.get("operations")!.includes(scheduleActions.list.capability_id));
+  assert.deepEqual(schedule.get("reminders"), [scheduleActions.reminders.capability_id]);
+  for (const id of [scheduleActions.list.capability_id, scheduleActions.searchEntries.capability_id, scheduleActions.subject.capability_id]) {
+    assert.ok(!schedule.get("reminders")!.includes(id), `${id} is not read through 提醒`);
+  }
+  const reminders = scheduleManifest.actions!.find(declared => declared.capability_id === scheduleActions.reminders.capability_id)!;
+  assert.equal(reminders.operation, "query");
+  assert.ok(reminders.action.audiences.includes("agent"));
+  assert.deepEqual(reminders.action.audiences, scheduleActions.list.action.audiences, "offered to the same callers as the task list");
+  assert.equal(reminders.action.effect, "read");
+});
+
+test("PWA-148 every group's words have their English in the plugin's own translations", () => {
+  for (const [name, manifest] of Object.entries(MANIFESTS)) {
+    const prefix = pluginTextOwner(manifest).prefix;
+    assertPageWords(name, (manifest.read_groups ?? []).flatMap(entry =>
+      ["title", "description"].map(field => `${prefix}.read-group.${entry.group_id}.${field}`)));
+  }
 });

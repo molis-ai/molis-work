@@ -1,3 +1,4 @@
+import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { flushEdit } from "./edit.js";
 import { post, read } from "./request.js";
@@ -6,8 +7,8 @@ import type { ShelfPage, SnapshotAnswer } from "./types.js";
 
 const uiText = globalThis.t;
 
-interface ProjectResult { title: string; reference: { artifact_id: string; version: number } }
-interface ResultText { text: string; fingerprint: string; source: { reference: unknown } }
+interface ProjectResult { title: string; reference: ArtifactReference; version: number }
+interface ResultText { text: string; fingerprint: string; source: { reference: ArtifactReference } }
 
 /** Explicit receipt of fixed project results. */
 export function installResult(page: ShelfPage): void {
@@ -34,7 +35,7 @@ export function installResult(page: ShelfPage): void {
     if (!candidate) { status.textContent = uiText.text("shelf.result.no-saved-reports-or-changes"); return; }
     status.textContent = uiText.text("shelf.material.reading-the-full-text");
     try {
-      const value = await read<ResultText>(page, "/project-result?artifact_id=" + encodeURIComponent(candidate.reference.artifact_id) + "&version=" + candidate.reference.version, uiText.text("shelf.result.could-not-read-result"));
+      const value = await read<ResultText>(page, "/project-result?version_uuid=" + encodeURIComponent(candidate.reference.version_uuid), uiText.text("shelf.result.could-not-read-result"));
       if (token !== ticket) return;
       current = value;
       body.textContent = value.text;
@@ -57,7 +58,7 @@ export function installResult(page: ShelfPage): void {
       select.replaceChildren(...choices.map((item, index) => {
         const option = document.createElement("option");
         option.value = String(index);
-        option.textContent = item.title + " · v" + item.reference.version;
+        option.textContent = item.title + " · v" + item.version;
         return option;
       }));
       select.disabled = !choices.length;

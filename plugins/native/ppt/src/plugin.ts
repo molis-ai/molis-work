@@ -1,5 +1,7 @@
-import { syncBindings } from './sync-binding.js';
+import { pptAggregates } from "./replication.js";
 import { bindPluginActionRoute, projectRouteFields } from "@molis-ai/molis-work-plugin-sdk";
+import { type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { readPages } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionAvailability, type ActionDefinition, type ActionView, type WorkflowPayload, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionDirectory, PluginDefinition, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PPT_PLUGIN_ID } from "./contract.js";
@@ -12,12 +14,14 @@ import { promotePpt } from "./promote.js";
 import { PPT_INSTRUCTIONS } from "./prompts.js";
 
 /**
- * PPT as a Plugin Runtime plugin, one instance per partition (docs/system/RUNTIME-MIGRATION.md 5.3). Its library is that partition's
+ * PPT as a Plugin Runtime plugin, one instance per partition. Its library is that partition's
  * own `ppt` library (`databases.partition`); the 成果 it pins, the model and the Pages reads come from the Runtime's services.
  */
 export function createPptPlugin(): PluginDefinition {
-  return { manifest: pptManifest, partitionSync: syncBindings, instructions: PPT_INSTRUCTIONS, async start(context) {
-    for (const permission of pptManifest.permissions) context.requireGrant(permission.permission);
+  return { manifest: pptManifest,
+    syncProjection: () => ({ aggregates: pptAggregates }),
+    instructions: PPT_INSTRUCTIONS, async start(context) {
+    // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const database = context.services?.database, artifacts = context.services?.artifacts;
     if (!database) throw new ActionError("actions.unredeemed", "宿主未提供演示稿库");
     if (!artifacts) throw new ActionError("actions.unredeemed", "宿主未提供成果服务");
@@ -25,25 +29,26 @@ export function createPptPlugin(): PluginDefinition {
     const partition = context.project_id;
     if (!partition) throw new ActionError("actions.project_required", "演示稿需要在个人空间或项目里打开");
     const stores: PptStores = {
+      ui: context.services?.ui,
       read: run => run(new PptStore({ get: (sql, parameters) => database.get(sql, parameters), all: (sql, parameters) => database.all(sql, parameters),
         run: () => { throw new ActionError("actions.execution_failed", "演示稿的读取不写入"); } }, partition)),
       write: (caller, run) => database.transaction(() => caller.beforeEffect(), transaction => run(new PptStore(transaction, partition))),
     };
     const model = context.services?.model, directory = context.services?.actions?.directory;
     const ports: PptActionPorts = { ...stores,
-      ...(database.transactionProjectRow && artifacts.join ? {
-        promote: (id: string) => promotePpt(database, artifacts, partition, id),
-      } : {}),
+      promote: (id, caller) => promotePpt(database, artifacts, partition, id, caller),
       modelAvailability: (): ActionAvailability => model?.availability() ?? { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型" },
-      ...(model ? { complete: async (prompt, options) => { await options.beforeDispatch?.(); return model.complete(prompt, { signal: options.signal }); } } : {}),
+      ...(model ? { complete: async (prompt, { beforeDispatch, ...request }) => { await beforeDispatch?.(); return model.complete(prompt, request); } } : {}),
       ...(directory ? {
-        listPages: async () => {
+        listPages: async caller => {
           const stations = await discoverContentStations(directory);
           if (!stations.length) throw new ActionError("actions.forbidden", "没有可读取的文档内容站权限");
           const documents: Array<{ id: string; title: string; updated_at: string | null }> = [];
           for (const station of stations) {
-            const listed = await directory.invoke<readonly WorkflowStartItem[]>(refOf(station.list), {});
-            for (const item of listed) documents.push({ id: item.item_id, title: item.title, updated_at: item.at });
+            const pages = readPages(request => directory.invoke<Page<WorkflowStartItem>>(refOf(station.list), request), caller.execution_signal ?? caller.signal!);
+            for await (const page of pages) {
+              for (const item of page.items) documents.push({ id: item.item_id, title: item.title, updated_at: item.at });
+            }
           }
           return documents;
         },
@@ -67,7 +72,7 @@ export function createPptPlugin(): PluginDefinition {
         },
       } : {}),
     };
-    return { kind: "app", sync: syncBindings(context), views: [pptUiContribution],
+    return { kind: "app", views: [pptUiContribution],
       actions: [...createPptActionHandlers(ports), ...createPptContentHandlers(stores)],
       routes: pptRoutes(context) };
   } };
@@ -77,12 +82,14 @@ export function createPptPlugin(): PluginDefinition {
 function pptRoutes(context: PluginStartContext) {
   const route = (definition: ActionDefinition, routeId: string, input: (request: PluginRouteRequest, fields: Record<string, unknown>) => unknown) =>
     bindPluginActionRoute(context, definition, request => input(request, projectRouteFields(request, context.project_id, "演示稿项目与当前项目不一致")) as never, routeId);
-  const empty = () => ({}), fields = (_: PluginRouteRequest, value: Record<string, unknown>) => value;
+  const page = ({ query }: PluginRouteRequest) => ({ ...(query.cursor !== undefined ? { cursor: query.cursor } : {}),
+    ...(query.page_size !== undefined ? { page_size: Number(query.page_size) } : {}) });
+  const fields = (_: PluginRouteRequest, value: Record<string, unknown>) => value;
   const identified = (request: PluginRouteRequest, value: Record<string, unknown>) => ({ ...value, id: request.params.id });
   const id = (request: PluginRouteRequest) => ({ id: request.params.id });
   return [
-    route(pptActions.list, "ppt.list", empty),
-    route(pptActions.outlinePages, "ppt.outline_pages", empty),
+    route(pptActions.list, "ppt.list", page),
+    route(pptActions.outlinePages, "ppt.outline_pages", page),
     route(pptActions.create, "ppt.create", fields),
     route(pptActions.get, "ppt.get", id),
     route(pptActions.update, "ppt.update", identified),
@@ -95,7 +102,7 @@ function pptRoutes(context: PluginStartContext) {
   ];
 }
 
-const refOf = (view: ActionView) => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
+const refOf = (view: ActionView) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 
 /** Discover readable project content stations implementing the workflow-content `list` + `read` roles (Audit #10). */
 async function discoverContentStations(directory: PluginActionDirectory): Promise<Array<{ id: string; list: ActionView; read: ActionView }>> {

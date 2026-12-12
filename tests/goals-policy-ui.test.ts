@@ -2,19 +2,17 @@ import assert from "node:assert/strict";
 import { createWorkbenchUiHost } from "@molis-ai/molis-work-app-workbench";
 import { goalsRenderers, testGoalUi as test, withGoalLocale } from "./goals-page-mount.js";
 import { GOALS_POLICY_UI_CONTRIBUTION_ID, type GoalsPolicyItem } from "@molis-ai/molis-work-plugin-goals";
-import { icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { currentLocale } from "@molis-ai/molis-work-app-local-host";
+import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const base = { human_approval: true };
 const escapeHtml = (value: unknown) => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
-const renderer = goalsRenderers.policy({ translate: t.text, currentLocale, icon, escapeHtml,
-  formatDate: value => value ?? "", defaultPolicy: base });
-const item: GoalsPolicyItem = {
+const renderer = goalsRenderers.policy({ icon, escapeHtml });
+const item = {
   goal: { goal_id: 'goal-"<unsafe>' },
   policy_bindings: [{ policy_binding_id: "policy-project", goal_id: null, scope: "project_default", policy: base,
     state: "active", created_by: "user", reason: "Minimum baseline", created_at: "2026-09-05" }],
   resolved_policy: base,
-};
+} as GoalsPolicyItem;
 
 test("W1-18-GOAL-POLICY-01 Workbench mounts current rules and Goal requirements without a Goal override form", () => {
   const host = createWorkbenchUiHost();

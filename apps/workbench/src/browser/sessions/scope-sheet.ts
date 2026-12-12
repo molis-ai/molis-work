@@ -121,7 +121,7 @@ async function runPermitToggle(dlg: HTMLDialogElement, st: ScopeInternalState, p
   };
   setNote({ kind: "saving", label: uiText.text("workbench.sessions.permit-saving") });
   try {
-    const updated = await sessionsApi.projectAiReadSet(pid, { allowed: nextAllowed, expected_revision: row.revision });
+    const updated = await sessionsApi.projectAiReadSet(pid, { allowed: nextAllowed });
     if (st.scope === scope) {
       const idx = scope.project_ai_reads.findIndex((r) => r.project.project_id === pid);
       if (idx >= 0) (scope.project_ai_reads as ExternalSessionProjectAiRead[])[idx] = { ...row, ...updated, counts: row.counts };
@@ -155,7 +155,7 @@ async function runSaveToolsScope(dlg: HTMLDialogElement, st: ScopeInternalState,
     return { entry_id: src.entry_id, ...(conn ? { connection_id: conn } : {}), allowed: Boolean(check?.checked), directories };
   });
   try {
-    const saved = await sessionsApi.scopeSet({ sources: payload, expected_revision: st.scope.scope_revision });
+    const saved = await sessionsApi.scopeSet({ sources: payload });
     st.scope = saved;
     if (notice) notice.textContent = uiText.text("workbench.sessions.scope-saved");
     for (const fn of st.listeners) fn(saved);

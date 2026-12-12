@@ -11,7 +11,8 @@ import {
   type GoalEventTypeSource,
 } from "../contract/goals.js";
 
-const EXECUTABLE_CONFIG = /<\s*script\b|javascript\s*:|data\s*:\s*text\/html|<\s*iframe\b|\bon[a-z]+\s*=/iu;
+// 决定 90：守 C-05，命中只拒绝。事件处理器须出现在 HTML 标签的属性里，普通文字如「once = 1」仍可保存。
+const EXECUTABLE_CONFIG = /<\s*script\b|javascript\s*:|data\s*:\s*text\/html|<\s*iframe\b|<[^>]*[\s/]on[a-z]+\s*=/iu;
 const RESERVED_FIELD_IDS = new Set([
   "user_approved",
   "user_approval",

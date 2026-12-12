@@ -1,8 +1,9 @@
+import { PROLOGUE_APP_ID } from "../product-version.js";
 import { isDeepStrictEqual } from "node:util";
 import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentMemoryCaller, AgentMemorySourceRef, AgentMemorySourceRequest, AgentMemorySourceSnapshot, AgentRuntimeAdapter, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ASSISTANT_INSTALL_ID, ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { MemoryScope } from "@molis-ai/molis-work-contracts/services/memory";
 import { characterOwner, consumerAccess, formationAllowed as memoryFormationAllowed, memoryErrors } from "@molis-ai/molis-work-service-memory";
 import { assistantMemorySourceWork } from "../assistant/assistant-memory-sources.js";
@@ -46,7 +47,7 @@ function formationAllowed(owner: MemorySourceOwner, caller: AgentMemoryCaller, s
 /** Reads only the canonical input and its existing owners; body text is never copied into a source ledger. */
 async function readSource(home: string, owner: MemorySourceOwner, caller: AgentMemoryCaller, request: AgentMemorySourceRequest, ref: AgentMemorySourceRef): Promise<AgentMemorySourceSnapshot | undefined> {
   const identity = readMemoryInputSource(ref);
-  if (!identity || request.app_id !== "io.molis.work" || request.signal?.aborted || !owner.policy.alive()
+  if (!identity || request.app_id !== PROLOGUE_APP_ID || request.signal?.aborted || !owner.policy.alive()
     || identity.actor_id !== caller.actor_id || caller.actor_id !== LOCAL_PERSON_ACTOR_ID) return undefined;
   const sessionRef = { session_id: identity.session_id, runtime_id: owner.adapter.descriptor.runtime_id };
   const lifecycle = await owner.adapter.sessionLifecycle?.read(sessionRef);
@@ -57,7 +58,7 @@ async function readSource(home: string, owner: MemorySourceOwner, caller: AgentM
   const sourcePluginId = assistant ? undefined : session.owner.plugin_id;
   if (assistant ? session.owner.install_id !== ASSISTANT_INSTALL_ID || caller.consumer !== "assistant" && !caller.person
     : !sourcePluginId || caller.plugin_id !== sourcePluginId && !caller.person) return undefined;
-  const projectId = assistant && session.owner.project_id === ASSISTANT_PERSONAL_OWNER ? null : session.owner.project_id;
+  const projectId = session.owner.project_id;
   if (!assistant && !caller.person) {
     if (!caller.session_id || caller.project_id !== projectId) return undefined;
     const current = caller.session_id === sessionRef.session_id ? session : await owner.adapter.readSessionStatus?.({
@@ -123,7 +124,7 @@ export function memorySources(home: string, ownerFor: () => MemorySourceOwner | 
   };
   return { resolve, capture(caller, request) {
     const owner = ownerFor(), lifecycle = owner?.adapter.sessionLifecycle;
-    if (!owner || !owner.adapter.withEffect || !lifecycle?.observeWrites || request.app_id !== "io.molis.work" || request.signal?.aborted) throw memoryErrors.unavailable("当前来源会话写观察不可用");
+    if (!owner || !owner.adapter.withEffect || !lifecycle?.observeWrites || request.app_id !== PROLOGUE_APP_ID || request.signal?.aborted) throw memoryErrors.unavailable("当前来源会话写观察不可用");
     const ids = request.refs.map(ref => readMemoryInputSource(ref));
     if (ids.some(identity => !identity || identity.actor_id !== caller.actor_id)) throw memoryErrors.forbidden("来源会话身份不可核验");
     return lifecycle.observeWrites([...new Set(ids.map(identity => identity!.session_id))].map(session_id => ({ session_id, runtime_id: owner.adapter.descriptor.runtime_id })));

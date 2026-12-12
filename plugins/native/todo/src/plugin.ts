@@ -1,10 +1,11 @@
-import { syncBindings } from './sync-binding.js';
+import { todoCollection } from "./replication.js";
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionAvailability, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createTodoActionHandlers, todoActions } from "./actions.js";
 import { todoManifest } from "./manifest.js";
 import { todoOrganizeActions } from "./organize-actions.js";
+import { todoDateActions } from "./date-actions.js";
 import { todoSkills, todoPrompts } from "./roles.js";
 import { TODO_INSTRUCTIONS } from "./prompts.js";
 import { TodoStore, type TodoStores } from "./store.js";
@@ -17,8 +18,10 @@ import { todoUiContribution } from "./ui.js";
  * due wakes only this partition's instance, which says what it reminds of (`onDue`).
  */
 export function createTodoPlugin(): PluginDefinition {
-  return { manifest: todoManifest, partitionSync: syncBindings, agent_prompts: todoPrompts, instructions: TODO_INSTRUCTIONS, methods: todoSkills, async start(context) {
-    for (const permission of todoManifest.permissions) context.requireGrant(permission.permission);
+  return { manifest: todoManifest,
+    syncProjection: (_id, scope) => ({ records: todoCollection(scope.projectId) }),
+    agent_prompts: todoPrompts, instructions: TODO_INSTRUCTIONS, methods: todoSkills, async start(context) {
+    // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const database = context.services?.database;
     if (!database) throw new ActionError("actions.unredeemed", "宿主未提供待办库");
     const stores: TodoStores = {
@@ -27,11 +30,11 @@ export function createTodoPlugin(): PluginDefinition {
       write: (caller, run) => database.transaction(() => caller.beforeEffect(), transaction => run(new TodoStore(transaction))),
     };
     const model = context.services?.model;
-    return { kind: "app", sync: syncBindings(context), views: [todoUiContribution], routes: todoRoutes(context),
+    return { kind: "app", views: [todoUiContribution], routes: todoRoutes(context),
       onDue: entry => stores.read(store => todoDue(entry.entry_key, entry.due_at, id => store.find(id))),
       actions: createTodoActionHandlers({ ...stores, ui: context.services?.ui,
         modelAvailability: (): ActionAvailability => model?.availability() ?? { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型" },
-        ...(model ? { completeText: async (prompt, options) => (await model.complete(prompt, { signal: options.signal })).text } : {}) }) };
+        ...(model ? { complete: (prompt, options) => model.complete(prompt, options) } : {}) }) };
   } };
 }
 
@@ -61,6 +64,7 @@ function todoRoutes(context: PluginStartContext) {
     route(todoActions.batch, "todo.batch", fields),
     route(todoActions.revert, "todo.revert", fields),
     route(todoActions.dueReminders, "todo.reminders", ({ query }) => page(query)),
+    route(todoDateActions.read, "todo.dates.read", fields),
     route(todoOrganizeActions.list, "todo.organize.list", ({ query }) => ({ ...page(query), ...(query.status === "all" ? { status: "all" } : {}) })),
     route(todoOrganizeActions.get, "todo.organize.get", id),
     route(todoOrganizeActions.apply, "todo.organize.apply", identified),

@@ -1,14 +1,16 @@
+import { unconstrainedTextQuestions } from "./prologue-questions.js";
 import { answerPending, questionReader } from "./prologue-question-port.js";
 import {createPrologueSavedHistory,type PrologueSavedHistoryPort} from './prologue-saved-history.js';
 import { AsyncLocalStorage } from "node:async_hooks";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isAbsolute } from "node:path";
 import { isSupportedProtocol, listBuiltInProtocols } from "@prologue/sdk";
+import { withModelIdleWatchdog } from "./prologue-model-idle.js";
 import { createNodeHost } from "@prologue/sdk/node";
 import type { AgentRuntimeAdapter, AgentRuntimeDiagnostics, AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { endedOnPromise } from "./prologue-stop-guard.js";
+import { endedOnPromise, sanitizeRoundReply } from "./prologue-stop-guard.js";
 import { actionToolRefs } from "./prologue-action-tools.js";
-import { createPrologueConditionCheckers, type PrologueWorkspaceEffect } from "./prologue-checkers.js";
+import { createPrologueConditionCheckers } from "./prologue-checkers.js";
 import { createPrologueCheckpoints } from "./prologue-checkpoints.js";
 import { PrologueCredentialBridge } from "./prologue-credentials.js";
 import { prologueEffects } from "./prologue-effects.js";
@@ -43,7 +45,6 @@ import { agentErrors } from "../errors.js";
 import { sessionsReach } from "./prologue-messages.js";
 export { PrologueCredentialBridge, type PrologueCredentialHost } from "./prologue-credentials.js";
 export type { PrologueNodeAdapterOptions } from "./prologue-node-kit.js";
-export { SUBAGENT_DEFAULT_TURNS } from "./prologue-node-port.js";
 
 /**
  * The SDK-specific Node composition, with colocated SDK helpers.
@@ -118,8 +119,11 @@ export function createPrologueNodeAdapter(
   };
   const relinquish = () => { release?.(); release = undefined; };
   const initialized = (async () => {
-    if (typeof options.storageRoot !== "string" || !isAbsolute(options.storageRoot)) {
+    if (typeof options?.storageRoot !== "string" || !isAbsolute(options.storageRoot)) {
       throw agentErrors.storage_root_invalid("Agent 执行服务需要明确的绝对存储目录；不会回退到当前目录或用户默认存储");
+    }
+    if (!options.permissions) {
+      throw agentErrors.delegation_invalid("Agent 执行服务需要 UnifiedPermissionService，不能在缺少权限服务时启动");
     }
     release = acquirePrologueStorageOwner(options.storageRoot, options.storageOwner);
     try {
@@ -149,66 +153,29 @@ export function createPrologueNodeAdapter(
 async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions, onFailureClose: (close: () => unknown, nodeStorage?: boolean) => () => Promise<void>) {
   // Async context holds only a trusted denial guard, never serializes it in a Run.
   const dispatchGuards: DispatchGuards = new AsyncLocalStorage();
-  const state = createRoundState();
-  const workspaceEffect = options.checks?.workspaceEffect;
-  const assertWorkspace = (root: import("@prologue/sdk").ExactRef<"authorized-root">, effect: PrologueWorkspaceEffect, runId?: string) => {
-    if (!workspaceEffect) return;
-    // The Node SDK gives each authorized root a distinct reference. Children can inherit the exact root from their parent.
-    const owner = runId ?? [...state.runRoots].find(([id, ref]) =>
-      ref.id === root.id && ref.revision === root.revision && state.activeRuns.get(id)?.live())?.[0];
-    const run = owner === undefined ? undefined : state.activeRuns.get(owner);
-    const held = owner === undefined ? undefined : state.runRoots.get(owner);
-    if (!run?.live() || !run.workspace || held?.id !== root.id || held.revision !== root.revision) {
-      throw agentErrors.directory_unauthorized("原执行的工作目录已不可用");
-    }
-    run.assertAuthority();
-    workspaceEffect(run.workspace, effect);
-  };
   const node = createNodeHost({
     storageRoot: options.storageRoot,
     resolveHost: resolveModelHostname,
     network: { env: process.env },
     beforeNetworkDispatch: () => prepareDispatchFence(dispatchGuards.getStore()),
-    beforeCommandDispatch: createCommandDispatchGuard(dispatchGuards, command => assertWorkspace(command.rootRef, {
-      kind: "command", cwd: command.cwd, executable: command.executable,
-    })),
+    beforeCommandDispatch: createCommandDispatchGuard(dispatchGuards),
     // A model call that got no response at all (the connection dropped) is sent again under the retry policy, rather
     // than ending the round: the person's decision (2026-09-27), knowing a dropped request may be billed twice.
     retryUnansweredModelCalls: true,
   });
-  let checkpoints: ReturnType<typeof createPrologueCheckpoints> | undefined;
-  const guardedNode = workspaceEffect ? {
-    ...node,
-    async applyPatch(proposal: Parameters<typeof node.applyPatch>[0]) {
-      const fence = await prepareDispatchFence(dispatchGuards.getStore());
-      fence?.();
-      assertWorkspace(proposal.rootRef, { kind: "write", path: proposal.path }, proposal.runId);
-      return node.applyPatch(proposal);
-    },
-    async rewindToCheckpoint(input: Parameters<typeof node.rewindToCheckpoint>[0]) {
-      if (!checkpoints) throw agentErrors.directory_unauthorized("缺少检查点的工作目录权限");
-      checkpoints.assertRewindDispatch(input);
-      return node.rewindToCheckpoint(input);
-    },
-    async changePath(change: Parameters<typeof node.changePath>[0]) {
-      const fence = await prepareDispatchFence(dispatchGuards.getStore());
-      fence?.();
-      assertWorkspace(change.rootRef, { kind: "destructive", path: change.path }, change.runId);
-      if (change.to !== undefined) assertWorkspace(change.rootRef, { kind: "destructive", path: change.to }, change.runId);
-      return node.changePath(change);
-    },
-  } : node;
+  const state = createRoundState();
   let runtime: Awaited<ReturnType<typeof createNodeRuntime>>;
-  const receiptBridge = actionDispatchReceipts(guardedNode, state, () => runtime);
+  const receiptBridge = actionDispatchReceipts(withModelIdleWatchdog(node, () => dispatchGuards.getStore()?.modelIdleMs), state, () => runtime);
   const host = receiptBridge.host;
   onFailureClose(() => host.closeStorage(), true);
   const closeReceipts = onFailureClose(receiptBridge.close);
   const effects = prologueEffects(host);
   const closeEffects = onFailureClose(() => effects.close());
   const decisions = createPrologueReviewDecisions(effects, options.app.appId);
-  const delegations = createPrologueDelegations(effects, options.app.appId);
+  const delegations = createPrologueDelegations(options.permissions);
   const closeDelegations = onFailureClose(() => delegations.close());
   options.reviewQueue?.bindDecisionStore(decisions);
+  options.reviewQueue?.bindPermissions(options.permissions);
   const schedule = createPrologueSchedule();
   // Bound after the runtime exists; the redactor it is given reaches it only when a screenshot is taken.
   let surfaceHost: PrologueSurfaces | undefined;
@@ -222,7 +189,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const starts = createContinuationStarts(async id => (await index.read(id).catch(() => undefined))?.owner);
   // The board rule needs the boards, and the boards need the runtime: the rule reads them once they exist, and refuses before.
   let boardRule: ((who: { session: import("@prologue/sdk").ExactRef<"session"> }, board: string, action: "read" | "write") => boolean) | undefined;
-  runtime = await createNodeRuntime(options, effects, task => dispatchGuards.exit(() => schedule.run(task)), () => surfaceHost, {
+  runtime = await createNodeRuntime(options, effects, (task, signal) => dispatchGuards.exit(() => schedule.run(task, signal)), () => surfaceHost, {
     forRun: runId => state.dispatchChecks.get(runId),
     onAdmitted: async request => {
       const { parentRunId, parentSessionId, childSessionId, node } = request;
@@ -234,6 +201,23 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     },
   }, checks.checkers, memoryAuthority, state.modelRequests, starts, (who, board, action) => boardRule?.(who, board, action) ?? false, sessionsReach(index));
   starts.bind(runtime);
+  runtime.hooks.register({ id: "molis-question-input", event: "tool-before", blocking: true, handler: unconstrainedTextQuestions });
+  // Unified local-tool authority hook (`C-09`, `ai-05`): every local SDK tool (`session-send`, `board-report`, workspace tools, etc.)
+  // rechecks the live run's caller/plugin authority before executing, so a disabled plugin or revoked caller commits no further tool calls.
+  runtime.hooks.register({ id: "molis-run-authority", event: "tool-before", blocking: true, handler: context => {
+    const runId = context.origin?.run;
+    if (!runId) return { kind: "allow" as const };
+    const active = state.activeRuns.get(runId);
+    if (!active) {
+      return state.sessionRuns.has(runId) ? { kind: "deny" as const, why: "原轮次已结束，不能继续调用工具" } : { kind: "allow" as const };
+    }
+    try {
+      active.assertAuthority();
+      return { kind: "allow" as const };
+    } catch (error) {
+      return { kind: "deny" as const, why: error instanceof Error ? error.message : "原轮次授权已失效" };
+    }
+  } });
   let runtimeClosing: Promise<unknown> | undefined;
   const surfaceFailures = new Set<unknown>();
   const closeRuntime = onFailureClose(() => runtimeClosing ??= runtime.shutdown().catch(error => {
@@ -252,17 +236,23 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   // Sites the person allowed earlier, as approvals the person can take back at once (not as rules fixed at start).
   if (surfaceHost && options.reviewQueue) for (const entry of options.surfaces!.siteDecisions()) if (entry.decision === "allow") surfaceHost.decide(entry);
   const credentials = new PrologueCredentialBridge({
-    host: { writeCredential: (input) => runtime.credentials.write(input) },
+    host: { writeCredential: (input, control) => control ? effects.guardStorage({
+      beforeEffect: () => control.beforeDispatch?.(), assert_current: () => control.assertCurrent?.(),
+    }, () => runtime.credentials.write(input)) : runtime.credentials.write(input) },
     resolve: options.resolveCredential,
   });
   const mcpLibrary = createPrologueMcpLibrary(runtime, {
+    withStorageGuard: (control, operation) => effects.guardStorage({ beforeEffect: control.beforeEffect, assert_current: control.assertCurrent }, operation),
     withDispatchGuard: (guard, operation) => withDispatchControl(dispatchGuards, guard, operation),
     requestGuard: transport => createMcpRequestGuard(transport, dispatchGuards),
     directoryAuthorized: options.checks?.directoryAuthorized,
     holdDirectory: options.checks?.holdWorkspaceDirectory,
-    resolveConnection: options.resolveMcpConnection, saveConnection: options.saveMcpConnection,
+    resolveConnection: options.resolveMcpConnection && ((id, endpoint, control) => options.resolveMcpConnection!(id, endpoint, {
+      signal: control?.signal, beforeDispatch: control?.beforeEffect, assertCurrent: control?.assertCurrent,
+    })),
+    saveConnection: options.saveMcpConnection,
     subscribeConnections: options.subscribeMcpConnections,
-    credentialRefFor: (ref) => credentials.prologueRefFor(ref),
+    credentialRefFor: (ref, control) => credentials.mcpRefFor(ref, { signal: control?.signal, beforeDispatch: control?.beforeEffect, assertCurrent: control?.assertCurrent }),
   });
   const closeMcp = onFailureClose(() => mcpLibrary.dispose());
   const surfaces = () => surfaceHost;
@@ -274,7 +264,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   // Board events live only in the process: each conversation board is matched with its project cell again.
   const boardFailures = await conversationBoards.resync();
   // From here on each conversation board's changes carry its project cell along.
-  const stopFollowing = conversationBoards.follow((board, error) => { boardFailures.push({ board, error: (error instanceof Error ? error.message : String(error)).slice(0, 300) }); });
+  const stopFollowing = conversationBoards.follow((board, error) => { boardFailures.push({ board, error: error instanceof Error ? error.message : String(error) }); });
   const closeBoardFollowing = onFailureClose(async () => stopFollowing());
   const workGraphs = createWorkGraphs(runtime, index, conversationBoards);
   // A part's round that ended while the Host stopped before its step's end was written: its step ends now (§6.0n).
@@ -288,14 +278,15 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const approvals = createApprovals(reviews, pendings, remember);
   const closeReviewHistory = restoreReviewHistory(reviews, pendings, remember);
   const closeReviews = onFailureClose(async () => { await Promise.all([approvals?.close(), closeReviewHistory?.()]); });
-  checkpoints = options.reviewQueue ? createPrologueCheckpoints({ runtime, workspaceEffect, queue: options.reviewQueue, decisionStore: decisions, readIndex: index.read, readResource: ref => readResource(runtime, ref),
+  const checkpoints = options.reviewQueue ? createPrologueCheckpoints({ runtime, queue: options.reviewQueue, decisionStore: decisions, readIndex: index.read, readResource: ref => readResource(runtime, ref),
     remember: (id, intent) => index.update(id, saved => { (saved.rewinds ??= []).push(intent); }),
     decision: (id, pendingId, receipt) => index.update(id, saved => {
       (saved.review_decisions ??= {})[pendingId] = { status: receipt.status, decided_by: receipt.decided_by, decided_at: receipt.decided_at, note: receipt.note };
     }),
   }) : undefined;
   const closeCheckpoints = onFailureClose(() => checkpoints?.close());
-  const { inference, close: stopInference } = createNodeInference(runtime, credentials, dispatchGuards);
+  const { assertDirectoriesIdle, trackTextRun } = directoriesIdle(runtime, index);
+  const { inference, close: stopInference } = createNodeInference(runtime, credentials, dispatchGuards, trackTextRun);
   const closeInference = onFailureClose(stopInference);
   const roundResources = createRoundResourceExpiry(runtime);
   const closeRoundResources = onFailureClose(() => roundResources.close());
@@ -331,6 +322,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     stopHeld: runId => { const queue = state.heldLabels.get(runId); const next = queue?.shift(); if (queue && !queue.length) state.heldLabels.delete(runId); return next; },
     // Judged when the run ends, from its facts: held for only announcing, and nothing called after that.
     endedOnPromise: (runId, sessionId) => endedOnPromise(state, runId, sessionId),
+    sanitizeReply: (runId, sessionId, text) => sanitizeRoundReply(state, runId, sessionId, text),
     approvals,
     answerPending: answerPending({ runtime, host, state, readQuestion, index, options, effects }),
   }), { inference, savedHistory:createPrologueSavedHistory(runtime,index), pluginOperations, delegations, writeCheckers: createPrologueWriteCheckers(runtime), diagnostics: () => {
@@ -346,7 +338,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
       for (const run of state.activeRuns.values()) if (run.live()) count += 1;
       return count;
     },
-    assertDirectoriesIdle: directoriesIdle(runtime, index), withEffect: effects.call });
+    assertDirectoriesIdle, withEffect: effects.call });
 }
 
 function rememberSurfaceFailures(error: unknown, failures: Set<unknown>): void {

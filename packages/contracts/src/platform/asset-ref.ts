@@ -4,7 +4,8 @@
  * Nothing writes back into the owner's rows or commits across libraries. When people share a project, the publisher uploads the real
  * bytes by UUID and the others download them by UUID; the project library keeps the reference only.
  */
-import { PLUGIN_UUID_PATTERN, type PluginUuid } from "./plugin-identity.js";
+import type { PluginUuid } from "./plugin-identity.js";
+import { isUuid } from "./uuid.js";
 
 /** The asset's identity: minted by its owner when created, unique in the Home, unchanged by a move, never reused after deletion. */
 export type AssetUuid = string;
@@ -24,7 +25,19 @@ export interface AssetSnapshot {
   readonly sha256?: string;
 }
 
-/** An asset's bytes, stored and fetched by its UUID; the digest checks and deduplicates. `local: false` means not yet fetched to this machine. */
+/** The one shape kept anywhere other than the owner: owner, asset UUID and the snapshot. */
+export interface AssetRef {
+  readonly owner: AssetOwner;
+  readonly asset_uuid: AssetUuid;
+  readonly snapshot: AssetSnapshot;
+}
+
+/** Whether a value is spelled as an asset UUID: the platform's one UUID spelling (`isUuid`), as `mintAssetUuid()` writes it. */
+export function isAssetUuid(value: unknown): value is AssetUuid {
+  return isUuid(value);
+}
+
+/** The kept bytes of one asset: its identity, what they are, and whether this machine has them (`local: false`: known, not fetched yet). */
 export interface AssetBlobInfo {
   readonly asset_uuid: AssetUuid;
   readonly sha256: string;
@@ -33,22 +46,13 @@ export interface AssetBlobInfo {
   readonly local: boolean;
 }
 
-/** The one shape kept anywhere other than the owner: owner, asset UUID and the snapshot. */
-export interface AssetRef {
-  readonly owner: AssetOwner;
-  readonly asset_uuid: AssetUuid;
-  readonly snapshot: AssetSnapshot;
-}
-
-/** Resolving a reference with its owner. When it is not found, the caller still shows the snapshot and says the original is gone. */
-export type AssetResolution =
-  | { readonly found: true; readonly partition_id: string; readonly current: AssetSnapshot }
-  | { readonly found: false; readonly reason: "deleted" | "owner_unavailable" | "not_local" };
-
-/** Asset UUIDs are spelled like plugin UUIDs. */
-const ASSET_UUID = new RegExp(PLUGIN_UUID_PATTERN, "u");
-
-/** Whether a value is spelled as an asset UUID: lowercase, as `mintAssetUuid()` writes it. */
-export function isAssetUuid(value: unknown): value is AssetUuid {
-  return typeof value === "string" && ASSET_UUID.test(value);
+/**
+ * An asset's bytes as the platform hands them out after checking who reads: for one call, and never the file's path. `stream` gives them in
+ * order and fails at the end when they are not the bytes that were kept (`sha256`); `bytes` is the same read gathered, for content that is
+ * small by nature. Either stops when the call is cancelled or the right to read is taken back (C-09).
+ */
+export interface BlobHandle {
+  readonly info: AssetBlobInfo;
+  stream(): AsyncIterable<Uint8Array>;
+  bytes(): Promise<Uint8Array>;
 }

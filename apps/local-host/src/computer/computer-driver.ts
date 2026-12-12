@@ -4,8 +4,9 @@ import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/acti
 import { scopedDeskContext } from "./computer-round.js";
 import { computerWindowTarget, expectedComputerWindow, NO_APP_SCOPE, sameComputerWindow, type ComputerWindowTarget } from "./computer-target.js";
 import type { ComputerActivity } from "@molis-ai/molis-work-contracts/services/computer";
-import { showsMolis, tierOf, type AppTierVerdict } from "./app-tiers.js";
-import { isUnnamedContainer, modelImageReason, nodeIsClickable, observationExpired, pointerFromNode, roleName } from "./computer-act.js";
+import { defaultSelfPids, isSelfProcess, tierOf, type AppTierVerdict } from "./app-tiers.js";
+import { isUnnamedContainer, modelImageReason, nodeIsClickable, pointerFromNode, roleName } from "./computer-act.js";
+import { isDesktopRiskWithdrawalError, preAssessDesktopAction, type DesktopActionRiskAssessor } from "./computer-action-risk.js";
 import { isHelperFailure, isRefused, refused } from "./computer-errors.js";
 import { injectDesktopAction } from "./computer-inject.js";
 import { refuseCapture, refuseDespiteWindowText, refuseLanding, refuseSelfApproval, type LandingProbe } from "./computer-policy.js";
@@ -19,11 +20,6 @@ import type { HelperConnection } from "./helper-connection.js";
 /** Moves of the person's mouse this recent make the next action wait for the mouse to settle. */
 const SETTLE_MS = 600;
 const TREE_TEXT_BUDGET = 22_000;
-
-/** Words on a control or menu item that mean the step cannot be taken back. */
-const IRREVERSIBLE_WORDS = /发送|send\b|提交|submit|删除|delete|移到废纸篓|move to trash|清空|empty trash|抹掉|erase|付款|支付|\bpay\b|购买|buy\b|purchase|下单|place order|转账|transfer|发布|publish|\bpost\b|回复全部|reply all|签署|sign\b|确认订单|checkout|永久/iu;
-/** Apps where Return in a text field sends a message. */
-const MESSAGING_APP = /微信|wechat|messages|信息|mail|邮件|slack|telegram|discord|钉钉|dingtalk|飞书|lark|\bqq\b|whatsapp|signal|teams|outlook|spark|airmail/iu;
 
 export interface TreeNode {
   readonly role: string; readonly subrole?: string; readonly name?: string; readonly value?: string; readonly depth: number;
@@ -81,38 +77,17 @@ function renderTree(state: AppState, tree: Tree): { text: string; cut: boolean }
 function renderApps(apps: readonly { bundle_id: string; name: string }[], forbidden: readonly string[]): string {
   const lines = apps.map(app => {
     const verdict = tierOf(app, forbidden);
-    const tier = verdict.tier === "forbidden" ? "禁区，不能查看或操作" : verdict.tier === "look-and-click" ? "只能看和点，不能输入或按键" : "可以操作，每一步先问用户";
+    const tier = verdict.tier === "forbidden" ? "禁区，不能查看或操作" : "可以操作，每一步先问用户";
     return `- ${app.name}（${app.bundle_id}）：${tier}`;
   });
   return ["还没有选定要操作的应用。正在运行的应用：", ...lines, "",
     "要操作某个应用：用 surface-act 的 app 动作（app 填上面括号里的标识，也可以填没在运行、但装在这台电脑上的应用标识），用户确认后会打开或切到它；再用 surface-observe 看它的窗口。"].join("\n");
 }
 
-/** Whether an action cannot be taken back, from the control's name, the keys, or the app. */
-function assessAction(action: HostSurfaceAction, label: string, targetName: string | null): { irreversible: boolean; why: string } {
-  switch (action.what) {
-    case "pointer": return IRREVERSIBLE_WORDS.test(label) ? { irreversible: true, why: `点击「${label}」可能无法撤回` } : { irreversible: false, why: "" };
-    case "menu": { const last = action.path.at(-1) ?? ""; return IRREVERSIBLE_WORDS.test(last) ? { irreversible: true, why: `菜单项「${last}」可能无法撤回` } : { irreversible: false, why: "" }; }
-    case "key": {
-      const keys = action.keys.flatMap(key => key.split("+")).map(key => key.trim().toLowerCase());
-      const command = keys.some(key => ["cmd", "command", "meta"].includes(key));
-      const enter = keys.some(key => key === "return" || key === "enter");
-      const remove = keys.some(key => key === "delete" || key === "backspace" || key === "forwarddelete");
-      if (command && (enter || remove)) return { irreversible: true, why: `${action.keys.join("+")} 常用来发送或删除` };
-      if (enter && targetName && MESSAGING_APP.test(targetName)) return { irreversible: true, why: `在「${targetName}」里按回车通常会发送` };
-      return { irreversible: false, why: "" };
-    }
-    case "upload": case "download": return { irreversible: true, why: "交出或取出文件算对外发送" };
-    default: return { irreversible: false, why: "" };
-  }
-}
-
 /** What the desk shares with its driver: the helper, the settings, the lease's target, and recording the live view. */
 export interface DeskContext {
   readonly helper: Pick<HelperConnection, "call">;
   readonly settings: { forbiddenIds(): readonly string[] };
-  /** An action reached the screen. The desk times it so a confirm on this round cannot be that click. */
-  noteInjected(): void;
   /** This call obtained a definite native acknowledgment or finished a synchronous copy. */
   noteCompleted?(): void;
   target(): Target | null;
@@ -125,6 +100,7 @@ export interface DeskContext {
   readiness(context: HostSurfaceContext): Promise<{ refusal: HostSurfaceRefusal; detail: string } | null>;
   mark(summary: string, point: { x: number; y: number } | null): void;
   activity(): ComputerActivity | null;
+  noteRepeats?(count: number): void;
   recordStep(step: Parameters<ComputerRecords["step"]>[1], png?: Uint8Array): void;
   emitFrame(png: Buffer): void;
   rememberProduced(png: Buffer): void;
@@ -142,6 +118,10 @@ export interface DeskContext {
   release(context: HostSurfaceContext, ended?: HostSurfaceRoundEnd): void;
   /** Clock for an observation's age. Tests pass one; a real desk uses the wall clock. */
   now?(): number;
+  /** Real OS PIDs belonging to Molis Work itself (C-07); defaults to `defaultSelfPids()`. */
+  selfPids?(): readonly number[];
+  /** AI risk assessor for desktop actions (C-08, Decision 88 D9); absent fails closed to approval. */
+  readonly assessActionRisk?: DesktopActionRiskAssessor;
 }
 
 /**
@@ -161,6 +141,7 @@ export class ComputerDriver {
     private readonly useWindow?: (expected: ComputerWindowTarget | null) => void) {}
 
   private now(): number { return this.ctx.now?.() ?? Date.now(); }
+  private selfPids(): readonly number[] { return this.ctx.selfPids?.() ?? defaultSelfPids(); }
 
   private surfaceDriver: HostSurfaceDriver | undefined;
 
@@ -226,7 +207,7 @@ export class ComputerDriver {
         if (state) driver.forbidCheck(state);
         return driver.focusedField();
       }),
-      assess: (action, context, expected) => checkedWindow(context, expected, (driver, state) => driver.assess(action, state)),
+      assess: (action, context, expected) => checkedWindow(context, expected, (driver, state) => driver.assess(action, state, context)),
       currentApp: (context, expected) => checkedWindow(context, expected, async driver => driver.appRef()),
       masked: bytes => this.ctx.masked(bytes),
     };
@@ -241,7 +222,7 @@ export class ComputerDriver {
     requireSynchronous(assertCurrent?.());
     const target = this.ctx.target();
     if (!target) throw new Error("还没有选定要操作的应用");
-    const state = await this.ctx.helper.call<AppState>("app.state", { pid: target.pid }, undefined, assertCurrent);
+    const state = await this.ctx.helper.call<AppState>("app.state", { pid: target.pid, self_pids: this.selfPids() }, undefined, assertCurrent);
     requireSynchronous(assertCurrent?.());
     if (state.pid !== target.pid || state.bundle_id !== target.bundle_id) throw refused("outside-target", "原应用进程已变化，请重新选择应用后观察");
     return state;
@@ -278,17 +259,25 @@ export class ComputerDriver {
 
   private forbidCheck(state: AppState, action?: string): void {
     const title = state.window?.title ?? "";
-    const why = refuseDespiteWindowText({ app: { bundle_id: state.bundle_id, name: state.name }, windowTitle: title, windowText: title, ...(action ? { action } : {}), userForbidden: this.ctx.settings.forbiddenIds() });
+    const why = refuseDespiteWindowText({
+      app: { bundle_id: state.bundle_id, name: state.name },
+      pid: state.pid,
+      selfPids: this.selfPids(),
+      windowTitle: title,
+      windowText: title,
+      ...(action ? { action } : {}),
+      userForbidden: this.ctx.settings.forbiddenIds(),
+    });
     if (why) throw refused("outside-target", why);
   }
 
   private async screenshot(state: AppState, assertCurrent?: () => void): Promise<Buffer> {
     const expected_window = computerWindowTarget(state.target);
     const shot = await this.ctx.helper.call<{ png: string; included_pids?: number[]; password_fields?: number; masked?: number }>("observe.screenshot",
-      { pid: state.pid, rect: expected_window.frame, scale: 1, expected_window }, undefined, assertCurrent)
+      { pid: state.pid, rect: expected_window.frame, scale: 1, expected_window, self_pids: this.selfPids() }, undefined, assertCurrent)
       .catch(error => { requireSynchronous(assertCurrent?.()); throw windowChanged(error) ? error : this.translate(error); });
     requireSynchronous(assertCurrent?.());
-    const why = refuseCapture({ targetPid: state.pid, includedPids: shot.included_pids, passwordFields: shot.password_fields, coveredFields: shot.masked });
+    const why = refuseCapture({ targetPid: state.pid, includedPids: shot.included_pids, passwordFields: shot.password_fields, coveredFields: shot.masked, selfPids: this.selfPids() });
     if (why) throw refused("outside-target", why);
     const png = Buffer.from(shot.png, "base64");
     this.ctx.emitFrame(png);
@@ -333,11 +322,11 @@ export class ComputerDriver {
     if (kind === "window-metadata") {
       const [x, y] = state.window.frame;
       return new TextEncoder().encode(JSON.stringify({ app: { bundle_id: state.bundle_id, name: state.name }, window: { title: state.window.title,
-        width: state.window.frame[2], height: state.window.frame[3] }, windows: (state.windows ?? []).filter(one => !showsMolis(one.title)).map(one => ({ title: one.title, focused: one.focused,
+        width: state.window.frame[2], height: state.window.frame[3] }, windows: (state.windows ?? []).map(one => ({ title: one.title, focused: one.focused,
           minimized: one.minimized, at: [Number(one.frame[0]) - x, Number(one.frame[1]) - y], size: [one.frame[2], one.frame[3]] })) }));
     }
     if (kind === "dom") throw new Error("桌面应用没有 DOM：请用 accessibility-tree 观察");
-    const tree = await this.ctx.helper.call<Tree>("observe.tree", { pid: target.pid, max_nodes: 600 });
+    const tree = await this.ctx.helper.call<Tree>("observe.tree", { pid: target.pid, max_nodes: 600, self_pids: this.selfPids() });
     const rendered = renderTree(state, tree);
     const base = rendered.text;
     const sparse = !tree.nodes.some(node => node.secure)
@@ -351,9 +340,11 @@ export class ComputerDriver {
     });
     this.ctx.assertCurrent(context);
     this.observedAt = this.now();
-    this.progress.seen(base);
+    // A step's receipt reaches the model only as a picture, so what the last step left is said on this look.
+    const lastStep = this.progress.seen(base);
+    this.ctx.noteRepeats?.(this.progress.unchangedRepeats);
     this.ctx.recordStep({ kind: "look", app: this.appRef(), summary: `查看「${target.name}」的窗口（${state.window.title || "无标题"}）` }, png);
-    return new TextEncoder().encode(text);
+    return new TextEncoder().encode(text + lastStep);
   }
 
   /** Waits for the person's mouse to settle before the Assistant moves it; refuses when it does not. */
@@ -379,20 +370,12 @@ export class ComputerDriver {
     const [ox, oy] = state.window.frame;
     const at = (x: number, y: number): [number, number] => [ox + x, oy + y];
     const aimed = await this.aim(action, target.pid, state.window.frame);
-    if (aimed.what === "menu" && aimed.path.some(showsMolis)) {
-      const why = "菜单项指向显示着 Molis Work 的窗口：助理不能操作自己的确认卡";
-      this.ctx.recordStep({ kind: "refused", app: this.appRef(), summary: why });
-      throw refused("outside-target", why);
-    }
     const step = this.progress.before(aimed);
-    if (step.stuck) {
-      this.ctx.recordStep({ kind: "failed", app: this.appRef(), summary: `没有执行：${step.stuck}` });
-      throw new Error(step.stuck);
-    }
     try {
       await injectDesktopAction(aimed, target, at, target.pid, {
         helper: this.ctx.helper, ctx: this.ctx, assertCurrent: () => this.ctx.assertReady(context), settled: () => this.settled(), landsOnTarget: point => this.landsOnTarget(point, originalWindow.window_id),
         pointerTarget: (x, y) => this.pointerTarget(x, y, state, expected.assessed_pointer !== undefined), focusedField: () => this.focusedField(),
+        selfPids: this.selfPids(),
         ...(originalWindow.document_hash ? { documentHash: originalWindow.document_hash } : {}),
         ...(expected.assessed_pointer ? { assessedPointer: expected.assessed_pointer } : {}),
       });
@@ -410,15 +393,12 @@ export class ComputerDriver {
     return this.receipt(sameWindow, aimed, step);
   }
 
-  /** A node id is resolved on the tree read now. A bare coordinate from an expired look is refused before it is sent. */
+  /** A node id is resolved on the tree read now. */
   private async aim(action: HostSurfaceAction, pid: number, frame: readonly [number, number, number, number]): Promise<HostSurfaceAction> {
     if (action.what === "pointer" && action.node) {
-      const tree = await this.ctx.helper.call<Tree>("observe.tree", { pid, max_nodes: 600 });
+      const tree = await this.ctx.helper.call<Tree>("observe.tree", { pid, max_nodes: 600, self_pids: this.selfPids() });
       const point = pointerFromNode(action.node, tree, frame);
       return { ...action, x: point.x, y: point.y };
-    }
-    if ((action.what === "pointer" || action.what === "hover" || action.what === "scroll" || action.what === "drag") && observationExpired(this.observedAt, this.now())) {
-      throw new Error("观察已经过了大约 10 秒，坐标可能已经不准；请重新观察后再操作。");
     }
     return action;
   }
@@ -437,7 +417,7 @@ export class ComputerDriver {
     if (!target || !state?.window || !state.target) return noView();
     try { this.forbidCheck(state); } catch (error) { if (step) return noView(); rememberRefusal(this.ctx, this.appRef(), this.translate(error)); }
     this.useWindow?.(computerWindowTarget(state.target));
-    const tree = await this.ctx.helper.call<Tree>("observe.tree", { pid: target.pid, max_nodes: 600 }).catch(() => null);
+    const tree = await this.ctx.helper.call<Tree>("observe.tree", { pid: target.pid, max_nodes: 600, self_pids: this.selfPids() }).catch(() => null);
     if (!tree) return noView();
     let png: Uint8Array | undefined;
     try { png = await this.screenshot(state); } catch (error) {
@@ -448,6 +428,7 @@ export class ComputerDriver {
     let note = "";
     if (step) note = this.progress.after({ action, signature: step.signature, beforeHash: step.beforeHash, afterHash: treeHash(rendered.text) });
     else this.progress.seen(rendered.text);
+    this.ctx.noteRepeats?.(this.progress.unchangedRepeats);
     const reason = modelImageReason(tree.nodes, rendered.cut);
     const modelImage = step ? await modelPicture(this.ctx, state, action, png, reason !== null) : png;
     return { tree: rendered.text + note, ...(reason && modelImage ? { model_image: modelImage, image_reason: reason } : {}) };
@@ -464,60 +445,119 @@ export class ComputerDriver {
     await this.settled();
     this.ctx.mark(`打开或切到「${known.name}」`, null);
     let state: AppState;
-    try { state = await this.ctx.helper.call<AppState>("app.open", { bundle_id: bundleId }, 30_000); }
+    try { state = await this.ctx.helper.call<AppState>("app.open", { bundle_id: bundleId, self_pids: this.selfPids() }, 30_000); }
     catch (error) { throw this.translate(error); }
     // Prologue judged the switch by exactly this identity: an app that answers to another one is not the app approved.
     if (state.bundle_id !== bundleId) throw refused("outside-target", `打开的应用是「${state.bundle_id}」，不是要求的「${bundleId}」`);
+    if (isSelfProcess(state.pid, this.selfPids())) {
+      rememberRefusal(this.ctx, { bundle_id: known.bundle_id, name: known.name }, refused("outside-target", "禁区：Molis Work 自己的进程窗口：助理不能操作自己的确认卡"));
+    }
     this.ctx.setTarget(state.window && state.target ? { bundle_id: bundleId, name: state.name || known.name, pid: state.pid, verdict } : null);
     this.ctx.changed();
     this.progress.reset();
     return state;
   }
 
-  /** The point is on the target app and not on a window that shows Molis Work. The helper checks again at the last moment. */
+  /** The point is on the target app and not on Molis Work's own OS process. The helper checks again at the last moment. */
   private async landsOnTarget(point: [number, number], windowId: number): Promise<void> {
-    const probe = await this.ctx.helper.call<LandingProbe>("probe.point", { point });
-    const why = refuseLanding(probe, this.ctx.target()?.pid ?? -1);
+    const probe = await this.ctx.helper.call<LandingProbe>("probe.point", { point, self_pids: this.selfPids() });
+    const why = refuseLanding(probe, this.ctx.target()?.pid ?? -1, this.selfPids());
     if (why || probe.window?.id !== windowId) throw refused("outside-target", why ?? "落点不在原应用窗口");
   }
 
-  private async pointerTarget(x: number, y: number, state: AppState | null, requireUncovered = true): Promise<{ label: string; fingerprint: string; truncated: boolean }> {
+  private async pointerTarget(x: number, y: number, state: AppState | null, requireUncovered = true): Promise<{ label: string; role?: string; fingerprint: string; truncated: boolean }> {
     const target = this.ctx.target();
     if (!target || !state?.window || !state.target) throw refused("outside-target", "无法核对原点击位置");
-    const probe = await this.ctx.helper.call<LandingProbe & { element?: { name?: string; fingerprint?: string; name_truncated?: boolean } }>(
-      "probe.point", { point: [state.window.frame[0] + x, state.window.frame[1] + y] });
-    const why = refuseLanding(probe, target.pid);
+    const probe = await this.ctx.helper.call<LandingProbe & { element?: { name?: string; role?: string; fingerprint?: string; name_truncated?: boolean } }>(
+      "probe.point", { point: [state.window.frame[0] + x, state.window.frame[1] + y], self_pids: this.selfPids() });
+    const selfPids = this.selfPids();
+    const why = refuseLanding(probe, target.pid, selfPids);
     if (why || probe.window?.id !== state.target.window_id) {
-      if (requireUncovered || showsMolis(probe.window?.title ?? "") || showsMolis(probe.element?.window_title ?? "")) {
+      if (requireUncovered || isSelfProcess(probe.window?.pid, selfPids) || isSelfProcess(probe.element?.pid, selfPids)) {
         throw refused("outside-target", why ?? "原坐标不再落在原应用窗口");
       }
       return { label: "", fingerprint: "", truncated: true };
     }
     const label = (probe.element?.name ?? "").replace(/\s+/gu, " ").trim();
-    return { label, fingerprint: probe.element?.fingerprint ?? "", truncated: probe.element?.name_truncated !== false };
+    const role = (probe.element?.role ?? "").trim() || undefined;
+    return { label, ...(role ? { role } : {}), fingerprint: probe.element?.fingerprint ?? "", truncated: probe.element?.name_truncated !== false };
   }
 
   private async focusedField(): Promise<{ label: string; sensitive: boolean }> {
     const target = this.ctx.target();
     if (!target) throw refused("outside-target", "还没有选定输入目标");
-    const field = await this.ctx.helper.call<{ name: string; secure: boolean }>("focused.field", { pid: target.pid });
+    const field = await this.ctx.helper.call<{ name: string; secure: boolean }>("focused.field", { pid: target.pid, self_pids: this.selfPids() });
     if (typeof field.name !== "string" || typeof field.secure !== "boolean") throw refused("driver-unavailable", "无法核对原输入框");
     return { label: field.name, sensitive: field.secure };
   }
 
-  /** When the driver cannot tell, it says irreversible: the person is asked once more rather than once too few. */
-  private async assess(action: HostSurfaceAction, state: AppState | null): Promise<{ irreversible: boolean; why: string; pointer?: HostSurfacePointerTarget }> {
-    try {
-      if (state) this.forbidCheck(state);
-      const point = action.what === "pointer" && action.node && state?.window
-        ? pointerFromNode(action.node, await this.ctx.helper.call<Tree>("observe.tree", { pid: state.pid, max_nodes: 600 }), state.window.frame)
-        : action.what === "pointer" ? action : undefined;
-      if (!point) return assessAction(action, "", this.ctx.target()?.name ?? null);
-      const { label, fingerprint, truncated } = await this.pointerTarget(point.x, point.y, state);
-      if (!label || !fingerprint) return { irreversible: true, why: "无法辨认将点击的控件" };
-      const risk = truncated ? { irreversible: true, why: "控件名称过长，无法核对完整操作含义" } : assessAction(action, label, null);
-      return { ...risk, pointer: { x: point.x, y: point.y, fingerprint } };
-    } catch { return { irreversible: true, why: "判断不出这一步能不能撤回，按不能撤回处理" }; }
+  /**
+   * AI-driven desktop action risk assessment (C-08, Decision 88 / Ruling 28 D9):
+   * - Provably non-mutating primitives (`wait`, `scroll`, `hover`) return reversible without calling AI.
+   * - File transfers (`upload`, `download`) are always irreversible.
+   * - All other actions (`pointer`, `menu`, `key`, `drag`, `text`) are judged by AI over fenced screen data;
+   *   any risky, uncertain, icon-only/unlabeled, truncated, malformed, or unavailable result fails closed to approval.
+   */
+  private async assess(action: HostSurfaceAction, state: AppState | null, context: HostSurfaceContext): Promise<{ irreversible: boolean; why: string; pointer?: HostSurfacePointerTarget }> {
+    if (state) this.forbidCheck(state);
+    const quick = preAssessDesktopAction(action);
+    if (quick) return quick;
+
+    let pointer: HostSurfacePointerTarget | undefined;
+    let controlLabel: string | undefined;
+    let controlRole: string | undefined;
+    if (action.what === "pointer") {
+      try {
+        const point = action.node && state?.window
+          ? pointerFromNode(action.node, await this.ctx.helper.call<Tree>("observe.tree", { pid: state.pid, max_nodes: 600, self_pids: this.selfPids() }), state.window.frame)
+          : action;
+        const probed = await this.pointerTarget(point.x, point.y, state);
+        if (!probed.fingerprint) return { irreversible: true, why: "无法辨认将点击的控件" };
+        pointer = { x: point.x, y: point.y, fingerprint: probed.fingerprint };
+        if (!probed.label) return { irreversible: true, why: "无法辨认将点击的控件（纯图标或无名称），请用户确认", pointer };
+        if (probed.truncated) return { irreversible: true, why: "控件名称过长，无法核对完整操作含义", pointer };
+        controlLabel = probed.label;
+        controlRole = probed.role;
+      } catch (error) {
+        if (isDesktopRiskWithdrawalError(error)) throw error;
+        return { irreversible: true, why: "判断不出这一步能不能撤回，按不能撤回处理" };
+      }
+    }
+
+    const assessor = this.ctx.assessActionRisk;
+    if (!assessor) {
+      return { irreversible: true, why: "未配置可用风险评估模型，按不可撤回处理并请用户确认", ...(pointer ? { pointer } : {}) };
+    }
+
+    let focusedFieldLabel: string | undefined;
+    if (action.what === "text") {
+      try {
+        const field = await this.focusedField();
+        if (field.sensitive) throw refused("outside-target", "焦点在密码类输入框里：助理不替用户输入密码，请用户自己完成");
+        focusedFieldLabel = field.label || undefined;
+      } catch (error) {
+        if (isDesktopRiskWithdrawalError(error)) throw error;
+      }
+    }
+
+    const beforeDispatch = async () => {
+      this.ctx.assertCurrent(context);
+      await context.beforeEffect();
+      this.ctx.assertCurrent(context);
+    };
+    const risk = await assessor({
+      action,
+      app: this.appRef(),
+      window_title: state?.window?.title ?? "",
+      ...(controlLabel !== undefined ? { control_label: controlLabel } : {}),
+      ...(controlRole !== undefined ? { control_role: controlRole } : {}),
+      ...(focusedFieldLabel !== undefined ? { focused_field: focusedFieldLabel } : {}),
+    }, { beforeDispatch });
+    this.ctx.assertCurrent(context);
+    if (risk.raw_reply) {
+      this.ctx.recordStep({ kind: "note", app: this.appRef(), summary: `${risk.why}\n模型原文：\n${risk.raw_reply}` });
+    }
+    return { irreversible: risk.irreversible, why: risk.why, ...(pointer ? { pointer } : {}) };
   }
 
   private translate(error: unknown): Error {
@@ -530,7 +570,7 @@ export class ComputerDriver {
           return refused("person-present", "用户动了鼠标或键盘，助理暂停；等用户交还后先重新观察。", error.partial !== false);
         case "window.changed": case "file.delivery_unavailable": return refused("outside-target", error.message, error.partial === true);
         case "landing.covered": return refused("outside-target", `${error.message}；不点，先重新观察。`);
-        case "capture.password": case "field.password": case "field.none": case "input.look_only": return refused("outside-target", error.message);
+        case "capture.password": case "field.password": case "field.none": return refused("outside-target", error.message);
         case "presence.unavailable": return refused("screen-locked", error.message);
         case "permission.input_monitoring": case "monitor.unavailable": case "helper.closed":
         case "permission.accessibility": case "permission.screen_recording": case "helper.crashed": case "computer.crashed": case "helper.timeout": case "computer.timeout":

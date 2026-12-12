@@ -25,11 +25,12 @@ export async function fixed(page: GitPage, item: Selected, selection: ResultSele
   if (!currentResult(page, selection)) return;
   title(page, item);
   setContentHtml(q("[data-git-diff]"), value.html || "");
-  diffNotice.textContent = uiText.text("git.diff.as-read", { version: item.reference.version });
+  diffNotice.textContent = uiText.text("git.diff.as-read", { version: item.version });
+  await showReviews(page);
+  if (!currentResult(page, selection)) return;
   selection.item = item;
   action.hidden = false;
   action.textContent = item.side === "index" ? uiText.text("git.diff.unstage") : uiText.text("git.diff.stage");
-  await showReviews(page);
 }
 
 /** Opens one changed file's diff in the result panel. */

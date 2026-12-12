@@ -2,6 +2,8 @@ import { managementGoals } from "./goal-management-caller.js";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { cp, mkdtemp, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,7 +12,7 @@ import { ArtifactsModule } from "@molis-ai/molis-work-module-artifacts";
 
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import {
-  createMolisWorkLocalHost, molisWorkHostProjectReference,
+  createHomeSnapshot, createMolisWorkLocalHost, listRestoredOriginals, molisWorkHostProjectReference, restoreHomeSnapshot,
 } from "@molis-ai/molis-work-app-local-host";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { boardSnapshot } from "./fixtures/goal-application.js";
@@ -34,13 +36,14 @@ test("offline Home restore preserves Project, Goal history, and Artifact version
 
     const source = new LocalProjectDatabase(project.database_path);
     const artifacts = new ArtifactsModule({ db: source.db, appendEvent: event => source.appendEvent(event), eventCursor: projectId => source.eventCursor(projectId) });
+    const versions = new Map<number, string>();
     try {
-      for (const version of [1, 2]) artifacts.commands.registerVersion({ ...pinnedArtifact(`第${version}版报告`, { kind: "item", id: "report" }, String(version)),
+      for (const version of [1, 2]) versions.set(version, artifacts.commands.registerVersion({ ...pinnedArtifact(`第${version}版报告`, { kind: "item", id: "report" }, String(version)),
         project_id: project.project_id, artifact_id: "report", version, actor_id: "user",
         artifact_type_id: "example.report", schema_version: 1,
-        producer: { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f", plugin_version: "1.0.0", binding_signature: "example-publisher" },
+        producer: { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f", binding_signature: "example-publisher" },
         content: { kind: "inline", payload: { text: `第${version}版报告`, custom: [null, 7, "附件说明"] } },
-      });
+      }).artifact.version_uuid);
     } catch (error) { source.close(); throw error; }
     const before = boardSnapshot(source, project.project_id);
     source.close();
@@ -65,10 +68,46 @@ test("offline Home restore preserves Project, Goal history, and Artifact version
       const reader = new ArtifactsModule({ db: restored.db, appendEvent: event => restored.appendEvent(event), eventCursor: projectId => restored.eventCursor(projectId) });
       assert.deepEqual(reader.query.listArtifactVersions(project.project_id, "report").map(item => item.version).sort(), [1, 2]);
       for (const version of [1, 2]) assert.deepEqual(
-        reader.query.getArtifactVersion(project.project_id, { artifact_id: "report", version })?.payload,
+        reader.query.getArtifactVersion(project.project_id, { version_uuid: versions.get(version)! })?.payload,
         { text: `第${version}版报告`, custom: [null, 7, "附件说明"] },
       );
     } finally { restored.close(); }
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
+
+test("an interrupted restore rolls back every swapped file and can be retried", async t => {
+  const root = fs.realpathSync(await mkdtemp(join(tmpdir(), "restore-rollback-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const homeDirectory = join(root, "home"), source = join(root, "snapshot");
+  fs.mkdirSync(homeDirectory);
+  await createMolisWorkLocalHost({ homeDirectory, completeText: null }).close();
+  const files = ["001-entry.txt", "002-entry.txt"].map(name => join(homeDirectory, name));
+  const read = () => files.map(file => fs.readFileSync(file, "utf8"));
+  for (const path of files) fs.writeFileSync(path, "saved");
+  await createHomeSnapshot({ homeDirectory, destination: source });
+  for (const path of files) fs.writeFileSync(path, "current");
+
+  const move = fs.renameSync;
+  let interrupted = false;
+  const fault = t.mock.method(fs, "renameSync", (from: fs.PathLike, to: fs.PathLike) => {
+    if (!interrupted && to === files[1]) {
+      interrupted = true;
+      assert.equal(fs.readFileSync(files[0]!, "utf8"), "saved");
+      throw Object.assign(new Error("restore write failed"), { code: "EIO" });
+    }
+    move(from, to);
+  });
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(restoreHomeSnapshot({ homeDirectory, source }), { code: "EIO" });
+  } finally {
+    fault.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.ok(interrupted);
+  assert.deepEqual(read(), ["current", "current"]);
+  assert.deepEqual(listRestoredOriginals({ homeDirectory }), []);
+  await restoreHomeSnapshot({ homeDirectory, source });
+  assert.deepEqual(read(), ["saved", "saved"]);
+});

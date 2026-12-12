@@ -12,11 +12,12 @@ import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { PluginRuntime, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import { PluginHostExecutor, LocalProjectDatabase, seedDemoBoard, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
+import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
 
 test("W3-09-AUTH-03 the SDK owner binder retains the real old invocation instead of adopting a replacement directory entry", { timeout: 15_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "sdk-owner-effect-")), file = join(home, "project.sqlite");
   seedDemoBoard(file);
-  const store = new LocalProjectDatabase(file), service = new ActionService();
+  const store = new LocalProjectDatabase(file), service = new ActionService(undefined, { pluginPermits: permitsInOneSpace });
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const contexts: PluginStartContext[] = [];
   let registration: ActionProviderRegistration | undefined, withdraw: (() => void) | undefined, replacement: (() => void) | undefined, held = true;
@@ -33,16 +34,16 @@ test("W3-09-AUTH-03 the SDK owner binder retains the real old invocation instead
   const artifacts = new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: id => store.eventCursor(id) });
   const processItems = new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: id => store.eventCursor(id) });
   const storage = new SqlitePluginPrivateStorage(store.db);
-  const action: ActionDefinition<Record<string, never>, boolean> = { capability_id: "fixture.owner.save", version: 1, operation: "command", action: {
+  const action: ActionDefinition<Record<string, never>, boolean> = { capability_id: "fixture.owner.save", operation: "command", action: {
     title: "Save own fact", description: "One installation's real SQLite fact", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent",
     // `plugin`: the installation invokes its own action outside every call (PG-028 gives that self-call the plugin audience).
     audiences: ["user", "plugin"], permissions: ["storage:private"], subject_kinds: [],
     input_schema: { type: "object" }, output_schema: { type: "boolean" },
   } };
   const definition: PluginDefinition = { manifest: {
-    plugin_uuid: "77388620-6029-41ed-8a33-83a8a57e83d2", version: "1.0.0", name: "Owner fence", kind: "app",
-    publisher: { publisher_id: "example", signature: "example-owner-fence" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission: "storage:private", reason: "Keep this installation's own fact" }], capabilities: { provides: [], consumes: [] },
+    plugin_uuid: "77388620-6029-41ed-8a33-83a8a57e83d2", name: "Owner fence", kind: "app",
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    permissions: [{ permission: "storage:private", reason: "Keep this installation's own fact" }], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action],
   }, async start(context) {
     contexts.push(context);

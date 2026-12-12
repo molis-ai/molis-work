@@ -1,8 +1,8 @@
 import { SYSTEM_TABS_FACTORY, SCROLL_MEMORY_FACTORY } from "./system-tabs.js";
 import { SIDE_PANE_FACTORY } from "../../side-panel.js";
-import { recordRows, searchRows } from "../../search-rows.js";
-import { pluginManifestIds, pluginNoReopenRecords, pluginSurfaceAliases } from "../../plugin-catalog.js";
-import { readClientPluginDirectory, readClientPluginTitles } from "../../plugin-directory.js";
+import { platformSearchRows } from "../../search-rows.js";
+import { directorySurface, readClientPluginDirectory, readClientPluginTitles } from "../../plugin-directory.js";
+import { dispatchFileHandler, matchFileHandlers, matchesMimePattern, normalizeFileExtension } from "../../file-handlers.js";
 import { createTabWorkspaceOps, isLoosePluginTab, settlePluginTabs, withLayout, withPluginGroups, withSidePane } from "../../tab-workspace-ops.js";
 import { PLUGIN_TAB_GROUPS_FACTORY } from "./plugin-tab-groups.js";
 import { OPENED_PLUGIN_RECORD_SCRIPT } from "./plugin-open-record.js";
@@ -23,22 +23,31 @@ import { KIT_SETTINGS_SECTIONS } from "../../platform-settings-registry.js";
 
 export { placeLayoutMenu } from "./tab-workspace-menus.js";
 
-/** Cross-plugin tabs and split panes. A plugin whose page the shell draws answers for its own tabs through its page client (`pageClient`, specs/page-client-lifecycle). */
+/** Cross-plugin tabs and split panes. */
 export const TAB_WORKSPACE_FACTORY_SCRIPT = `(host) => {
-  const { showToast, translate: readText, getSurface, setWorkSurface, setDirectory, setWorkspaceMode, setMobileView, getProjectId, pageClient,
-    pageClients, declareTab } = host;
+  const { showToast, translate: readText, getSurface, setWorkSurface, setDirectory, setWorkspaceMode, setMobileView, getProjectId } = host;
   const root = document.querySelector("[data-tab-workspace]");
   const panesEl = document.querySelector("[data-tab-panes]");
   const pool = document.querySelector("[data-surface-pool]");
   if (!root || !panesEl || !pool) return { pluginTitle: (plugin) => plugin, homeNavigationFrom: () => () => false, apply() {}, openPlugin() {}, openPluginRecord() {}, openItem() {}, openBeside() {}, setExclusive() {}, restore() {}, isExclusive() { return false; },
     leavePlugin() { return false; }, closeCover() { return false; }, openCover() {}, registerCover() {}, noteCover() {}, coverPlace() { return ""; }, goHistory() { return false; }, shownPlugin() { return null; }, exclusive() { return null; } };
-  const PLUGIN_MANIFEST_IDS = ${JSON.stringify(pluginManifestIds())}, RECORD_ROWS = ${JSON.stringify(recordRows())}, SURFACE_ALIASES = ${JSON.stringify(pluginSurfaceAliases())}, NO_REOPEN_RECORDS = ${JSON.stringify(pluginNoReopenRecords())};
-  // The Host's plugin directory on the page: each plugin's group colour (the hue its Manifest declares), what ＋ lists (口径 8) and
-  // where opening it lands in the side panel. A plugin added or taken out in place brings the next page, and its directory, with it.
+  const PLATFORM_SEARCH_ROWS = ${JSON.stringify(platformSearchRows())};
+  // The Host's plugin directory on the page: each plugin's group colour (the hue its Manifest declares), what ＋ lists (口径 8),
+  // declared search/record rows (113-B1) and where opening it lands in the side panel. A plugin added or taken out in place brings the next page, and its directory, with it.
   const readDirectory = ${readClientPluginDirectory.toString()};
   let directory = readDirectory(document);
+  const resolveSurface = ${directorySurface.toString()};
   const placeOf = (plugin) => directory.find((entry) => entry.id === plugin);
+  const recordRowOf = (plugin) => { const row = placeOf(plugin)?.record_row; return row ? [plugin, row.selector, row.id_dataset] : null; };
+  const searchRowOf = (plugin) => { const row = placeOf(plugin)?.search_row; return row ? [plugin, row.selector, row.id_dataset] : PLATFORM_SEARCH_ROWS.find(([id]) => id === plugin) || null; };
+  const safeQueryAll = (scope, selector) => { try { return [...scope.querySelectorAll(selector)]; } catch { return []; } };
+  const safeClosest = (element, selector) => { try { return element?.closest(selector) || null; } catch { return null; } };
+  const rowOf = (plugin) => recordRowOf(plugin) || searchRowOf(plugin);
   const iconOf = (plugin) => placeOf(plugin)?.icon ?? "package";
+  const iconSvgOf = (plugin) => {
+    const uri = placeOf(plugin)?.icon_svg_data_uri;
+    return typeof uri === "string" && uri.startsWith("data:image/svg+xml;charset=utf-8,") ? uri : null;
+  };
   // A plugin whose only place is a side view (the directory's \`side\`) opens there: the right side is a pane of this workspace, so
   // it is the side's own open (recall or open, never a second copy), not an event sent before the workspace knows.
   const openInSide = (plugin, item, title) => {
@@ -67,7 +76,7 @@ export const TAB_WORKSPACE_FACTORY_SCRIPT = `(host) => {
   };
   refreshPluginTitles();
   const GROUP_COLOR = { grey: "var(--hue-gray)", blue: "var(--hue-blue)", red: "var(--hue-red)", yellow: "var(--hue-yellow)", green: "var(--hue-green)", pink: "var(--hue-pink)", purple: "var(--hue-purple)", cyan: "var(--hue-cyan)" };
-  const ops = (${withLayout.toString()})((${withSidePane.toString()})((${withPluginGroups.toString()})((${createTabWorkspaceOps.toString()})(PLUGIN_TAB_TITLES, SURFACE_ALIASES), ${settlePluginTabs.toString()}, ${isLoosePluginTab.toString()})));
+  const ops = (${withLayout.toString()})((${withSidePane.toString()})((${withPluginGroups.toString()})((${createTabWorkspaceOps.toString()})(PLUGIN_TAB_TITLES, surface => resolveSurface(directory, surface)), ${settlePluginTabs.toString()}, ${isLoosePluginTab.toString()})));
 ${TAB_WORKSPACE_PANES_PART}
 ${TAB_WORKSPACE_STRIP_PART}
 ${TAB_WORKSPACE_PLACES_PART}
@@ -124,7 +133,7 @@ ${TAB_WORKSPACE_DRAG_PART}
       notifyParent("workbench-open-settings", { href: link.href });
     });
   }
-  const offeredPlugin = (plugin) => Boolean(document.querySelector('[data-global-menu] [data-plugin-id="' + CSS.escape(plugin) + '"], [data-plugin-strip] [data-plugin-id="' + CSS.escape(plugin) + '"]')); // a link opens only a plugin this project offers: its menu or strip lists the plugins it has on (RAC-400)
+  const offeredPlugin = (plugin) => Boolean(document.querySelector('[data-global-menu] [data-plugin-id][data-work-surface-open="' + CSS.escape(plugin) + '"], [data-plugin-strip] [data-plugin-id][data-work-surface-open="' + CSS.escape(plugin) + '"]')); // a link opens only a plugin this project offers: its menu or strip lists the plugins it has on (RAC-400)
   // A plugin taken out of the project keeps its tabs where they were, greyed and marked, with nothing else moving; added back,
   // they work again (design README, shared part 7). A Host surface is never one: it has its own stage or settings page.
   const removedPlugin = (plugin) => Boolean(plugin) && plugin !== "home" && plugin !== "market" && !offeredPlugin(plugin)
@@ -215,6 +224,8 @@ ${TAB_WORKSPACE_DRAG_PART}
     if (state.exclusive) coverPlace = historyCoverPlace(state.exclusive);
     const dropParams = (...names) => { const url = new URL(location.href); names.forEach(name => url.searchParams.delete(name)); history.replaceState(history.state, "", url); };
     let requestedPlugin = paneParams.get("openPlugin"), requestedItem = paneParams.get("openItem");
+    // A link made where this project's keys are not known (a row read across projects) names the plugin by its UUID.
+    if (requestedPlugin) requestedPlugin = resolveSurface(directory, requestedPlugin);
     // The shell's own materials surface is not a plugin: ?openPlugin=materials&openItem=<workspace:path> opens the main-area
     // reader as the side panel's 「在主区打开」 does (BL-materials-object-link), with the same object id.
     if (requestedPlugin === "materials" && requestedItem) {
@@ -368,10 +379,9 @@ ${TAB_WORKSPACE_DRAG_PART}
   /* Covers (settings, project settings, market, capabilities) are opened by their owners, who register how;
      history and the bar reopen them the same way. */
   const coverOpeners = new Map();
-  // Search keeps owner-specific save/select behavior, including inside a split pane.
-  const SEARCH_ROWS = ${JSON.stringify(searchRows())};
+  // Search and record rows are read dynamically from the live plugin directory (113-B1).
   const DIRECTORY_HUES = Object.fromEntries(directory.filter((entry) => entry.hue).map((entry) => [entry.id, entry.hue]));
-  const pluginGroups = (${PLUGIN_TAB_GROUPS_FACTORY})({ getState: () => state, ops, apply: () => apply(), persist, readText, rows: RECORD_ROWS.concat(SEARCH_ROWS), embedded, notify: notifyParent, editable: (node) => editable(node), appendTab, removed: removedPlugin, hues: DIRECTORY_HUES });
+  const pluginGroups = (${PLUGIN_TAB_GROUPS_FACTORY})({ getState: () => state, ops, apply: () => apply(), persist, readText, rows: rowOf, embedded, notify: notifyParent, editable: (node) => editable(node), appendTab, removed: removedPlugin, hues: DIRECTORY_HUES });
   // The right side, drawn from state.side; a tab closed there joins the closed groups, so ⌘⇧T reopens whichever closed last.
   // A main tab moved there shows in the workbench's own pane page, as a split pane does (07-S2).
   const paneUrl = (paneId, plugin, item, title, view) => {
@@ -406,8 +416,8 @@ ${TAB_WORKSPACE_DRAG_PART}
     const surface = target?.closest("[data-work-surface]");
     if (!surface) return;
     const plugin = ops.pluginOfSurface(surface.dataset.workSurface);
-    const spec = !NO_REOPEN_RECORDS.includes(plugin) && SEARCH_ROWS.find(([id]) => id === plugin);
-    const row = spec ? target.closest(spec[1]) : null;
+    const spec = searchRowOf(plugin);
+    const row = spec ? safeClosest(target, spec[1]) : null;
     const itemId = row && surface.contains(row) ? row.dataset[spec[2]] : "";
     const pane = ops.focused(state);
     if (!itemId || !pane || state.exclusive || pane.activeTabId || pane.viewPlugin !== plugin || openRecords[plugin] === itemId) return;
@@ -424,7 +434,7 @@ ${TAB_WORKSPACE_DRAG_PART}
       const plugin = ops.pluginOfSurface(surface.dataset.workSurface);
       if (surface.getAttribute("data-expanded") === "true") {
         // A record opened without its row being clicked (a note just created): the row the plugin marks as chosen names it.
-        const spec = !NO_REOPEN_RECORDS.includes(plugin) && SEARCH_ROWS.find(([id]) => id === plugin);
+        const spec = searchRowOf(plugin);
         if (spec) setTimeout(() => {
           const pane = ops.focused(state);
           if (!pane || state.exclusive || pane.activeTabId || pane.viewPlugin !== plugin || historyLock) return;
@@ -557,6 +567,24 @@ ${TAB_WORKSPACE_DRAG_PART}
     event.preventDefault();
     stepHistory(delta);
   });
+  /* ⌘W / Ctrl+W closes the focused pane's current tab, as its × does; ⌘1…⌘8 / Ctrl+1…8 show the strip's Nth tab and ⌘9 / Ctrl+9
+     its last, as in a browser (user 12-06, BLIND-23). Not under a cover, in the right side, in a terminal, or while a dialog such
+     as the ⌘K palette (which picks its Nth result with these) is open. A key left unused goes on to the browser or the app. */
+  document.addEventListener("keydown", (event) => {
+    if (embedded || event.defaultPrevented || event.repeat || event.isComposing || event.shiftKey || event.altKey) return;
+    if (!(MAC ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)) return;
+    const close = event.key.toLowerCase() === "w", n = /^Digit[1-9]$/.test(event.code) ? Number(event.code.slice(5)) : 0;
+    if (!close && !n) return;
+    if (state.exclusive || column === "side" || document.querySelector("dialog[open]") || event.target?.closest?.(".xterm")) return;
+    const strip = titlebarStrip && !titlebarStrip.hidden ? titlebarStrip : panesEl.querySelector('[data-tab-pane="' + state.focusedPaneId + '"] [data-tab-strip]');
+    const paneId = strip && strip === titlebarStrip ? titlebarStrip.dataset.chromePane : state.focusedPaneId;
+    const tabs = strip ? [...strip.querySelectorAll("[data-tab-id]")].filter((node) => node.getClientRects().length) : [];
+    const tab = close ? tabs.find((node) => node.hasAttribute("aria-current")) : tabs[n === 9 ? tabs.length - 1 : n - 1];
+    if (!paneId || !tab) return;
+    event.preventDefault();
+    if (close) closeTabBack(paneId, tab.dataset.tabId); else activate(paneId, tab.dataset.tabId);
+    focusActiveTab();
+  });
   window.addEventListener("mousedown", (event) => { if (sideButton(event)) event.preventDefault(); });
   window.addEventListener("mouseup", (event) => {
     if (!sideButton(event)) return;
@@ -645,7 +673,14 @@ ${TAB_WORKSPACE_DRAG_PART}
     });
     surface.addEventListener("dragend", finishDrag); surface.addEventListener("dragleave", () => { const depth = Math.max(0, (dragDepths.get(surface) || 0) - 1); dragDepths.set(surface, depth); if (dragTab && depth === 0) { root.querySelectorAll("[data-drop-preview]").forEach((node) => node.removeAttribute("data-drop-preview")); paintDropPreview({ paneId: dragTab.paneId, beforeId: dragTab.homeBeforeId }, false); } }); // off every tab surface a drop does nothing, so the preview is the tab back where it was
     surface.addEventListener("dragover", (event) => {
-      if (!dragTab) return; event.preventDefault();
+      if (!dragTab) {
+        if (!embedded && !event.defaultPrevented && event.dataTransfer?.types && [...event.dataTransfer.types].includes("Files")) {
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "copy";
+        }
+        return;
+      }
+      event.preventDefault();
       const copy = isCopyDrop(event);
       if (event.dataTransfer) event.dataTransfer.dropEffect = copy ? "copy" : "move";
       const target = dropTarget(event, surface);
@@ -654,7 +689,14 @@ ${TAB_WORKSPACE_DRAG_PART}
       paintDropPreview(target, copy);
     });
     surface.addEventListener("drop", (event) => {
-      if (!dragTab) return; event.preventDefault();
+      if (!dragTab) {
+        if (!embedded && !event.defaultPrevented && event.dataTransfer?.files?.length) {
+          event.preventDefault();
+          void handleDroppedFiles([...event.dataTransfer.files]);
+        }
+        return;
+      }
+      event.preventDefault();
       const target = dropTarget(event, surface);
       const copy = isCopyDrop(event);
       if (target.paneId) {
@@ -739,15 +781,15 @@ ${TAB_WORKSPACE_DRAG_PART}
   document.addEventListener("molis-work:record-selected", (event) => {
     const plugin = event.detail?.plugin, itemId = event.detail?.itemId;
     if (embedded || applying || !plugin || !itemId) return;
-    const pane = ops.focused(state), tab = ops.activeTab(state);
+    const pane = event.detail?.paneId ? paneById(event.detail.paneId) : ops.focused(state);
+    const tab = pane ? pane.tabs.find((item) => item.id === pane.activeTabId) : null;
     if (!pane || tab?.plugin !== plugin || tab.kind !== "item" || tab.itemId === itemId) return;
+    if (event.detail?.paneTab && event.detail.paneTab !== tab.id) return;
     const existing = pane.tabs.find((item) => item.plugin === plugin && item.kind === "item" && item.itemId === itemId);
     if (existing) { if (tab.view === "work") existing.view = "work"; activate(pane.id, existing.id); return; }
     tab.itemId = itemId;
     if (event.detail.title) tab.title = event.detail.title;
-    const page = pageClient?.(plugin);
-    if (page?.withItem) page.withItem(itemId, () => { apply(); persist(); });
-    else { apply(); persist(); }
+    apply(); persist();
   });
   // Per-item PFG-22 workspace state layer (specs/work-mainline §4.3, MLN-05, MLN-06): switching work items saves
   // the current item's panes/tabs/side/scroll and restores the target item's (or opens its First Page + 「这件事的东西」).
@@ -829,7 +871,77 @@ ${TAB_WORKSPACE_DRAG_PART}
     }
     persist();
   });
+  const normalizeFileExtension = ${normalizeFileExtension.toString()};
+  const matchesMimePattern = ${matchesMimePattern.toString()};
+  const matchFileHandlersRaw = ${matchFileHandlers.toString()};
+  const dispatchFileHandler = ${dispatchFileHandler.toString()};
+  const matchFileHandlers = (file, mode = "any") => matchFileHandlersRaw(directory, file || {}, mode)
+    .map((entry) => ({ ...entry, plugin_name: entry.plugin_name || ops.pluginTitle(entry.surface_id) }));
+  const encodeBase64Bytes = (bytes) => {
+    let binary = "";
+    for (let index = 0; index < bytes.length; index += 0x8000) binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+    return btoa(binary);
+  };
+  const openFileWithHandler = async (file, options = {}) => {
+    const mode = options.mode || "any";
+    const candidates = matchFileHandlers(file, mode);
+    const chosen = options.surfaceId ? candidates.find(item => item.surface_id === options.surfaceId) : candidates[0];
+    if (!chosen) return null;
+    const ports = {
+      openView: (surfaceId, viewId, openedFile) => {
+        openPlugin(surfaceId, viewId, undefined, openedFile);
+      },
+      invokeAction: async (_pluginUuid, capabilityId, input) => {
+        let surfaceEl = document.querySelector('[data-work-surface="' + CSS.escape(chosen.surface_id) + '"]');
+        if (!surfaceEl?.dataset.pluginPage) {
+          openPlugin(chosen.surface_id);
+          surfaceEl = document.querySelector('[data-work-surface="' + CSS.escape(chosen.surface_id) + '"]');
+          if (surfaceEl) await host.prepareSurface?.(surfaceEl, "open");
+          surfaceEl = document.querySelector('[data-work-surface="' + CSS.escape(chosen.surface_id) + '"]');
+        }
+        const pageId = surfaceEl?.dataset.pluginPage;
+        if (!pageId) return undefined;
+        return molisWorkRequest(host.route("/api/host/plugin-page-actions"), {
+          body: { reference: { capability_id: capabilityId }, input },
+          headers: { "x-molis-plugin-page": pageId },
+        });
+      },
+    };
+    return dispatchFileHandler(chosen, file || {}, ports, mode === "any" ? undefined : mode);
+  };
+  const handleDroppedFiles = async (files) => {
+    for (const droppedFile of files) {
+      const target = {
+        ...(droppedFile?.name ? { name: droppedFile.name } : {}),
+        ...(droppedFile?.type ? { mime_type: droppedFile.type } : {}),
+        ...(typeof droppedFile?.size === "number" ? { size_bytes: droppedFile.size } : {}),
+      };
+      const matches = matchFileHandlers(target, "any");
+      if (!matches.length) continue;
+      const first = matches[0];
+      if (!first.handler.preview_view && typeof droppedFile?.arrayBuffer === "function") {
+        try {
+          const buffer = await droppedFile.arrayBuffer();
+          target.content_base64 = encodeBase64Bytes(new Uint8Array(buffer));
+        } catch { /* Proceed with file metadata if bytes cannot be read inline. */ }
+      }
+      document.dispatchEvent(new CustomEvent("molis-work:open-file", { detail: { file: target, mode: "any", surfaceId: first.surface_id } }));
+    }
+  };
+  if (!embedded) {
+    globalThis.molisFileHandlers = { match: matchFileHandlers, open: openFileWithHandler };
+    document.addEventListener("molis-work:open-file", (event) => {
+      const detail = event.detail;
+      if (!detail?.file) return;
+      void openFileWithHandler(detail.file, { mode: detail.mode, surfaceId: detail.surfaceId })
+        .then(outcome => detail.onResult?.(outcome), error => {
+          showToast?.(error instanceof Error ? error.message : String(error), true);
+          detail.onError?.(error);
+        });
+    });
+  }
   return { apply, readView, writeView, openView, focusPane, syncHomeClones, homeNavigationFrom, positionNavigationFrom, openPlugin, openPluginRecord, openItem, openBeside, openBehind: pluginGroups.openBehind, setItemView, closeItem, setExclusive, restore, landAtProjectRoot,
+    matchFileHandlers, openFileWithHandler,
     pluginTitle: ops.pluginTitle, startPage, leavePlugin, closeCover, openCover, registerCover, noteCover, coverPlace: restoredCoverPlace, goHistory,
     shownPlugin: () => state.exclusive ? null : ops.shownPlugin(ops.focused(state)),
     // The plugin whose own page the focused pane shows: none while a tab or a cover is what shows.

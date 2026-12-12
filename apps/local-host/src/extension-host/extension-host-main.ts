@@ -1,7 +1,10 @@
 /**
  * The ExtensionHost process: platform code only, a router between the Host (Node's IPC channel) and one worker per plugin. It loads no
- * plugin code itself and holds nothing a plugin could use: no secrets (its environment is empty), no database, no network, no file it
- * may write (on macOS the whole process runs under Seatbelt; everywhere under Node's `--permission`, reading only the code roots).
+ * plugin code itself and holds nothing a plugin could use: no secrets (its environment is empty), no database, no file it may write (on
+ * macOS the whole process runs under Seatbelt; everywhere under Node's `--permission`, reading only the code roots), and no network but,
+ * in a tier granted `local:network`, the Host's forwarder (`network-forwarder.ts`). A worker in that tier is given its own proxy URL,
+ * carrying its own credential, as its only environment; every other worker's environment is empty. In a Linux network namespace,
+ * the URL points at a local relay that copies traffic to the forwarder's Unix socket.
  *
  * A plugin's worker starts when the Host first loads it, and ends when the Host unloads it or when it crashes; either way the Host is
  * told. A worker never names itself: every message from it is passed on under the plugin the main thread started it for.
@@ -9,6 +12,7 @@
  * Bundled alone into `dist/extension-host-process/extension-host.js`.
  */
 import { MessageChannel, Worker } from "node:worker_threads";
+import { startForwarderRelay } from "./forwarder-relay.js";
 import { sendError } from "./marshal.js";
 import type { FromExtensionHost, FromWorker, ToExtensionHost, WorkerStart } from "./protocol.js";
 import { deliver } from "./mailslot.js";
@@ -19,13 +23,24 @@ const send = (message: FromExtensionHost) => { process.send?.(message); };
 const workers = new Map<string, Running>();
 const workerFile = new URL("./worker.js", import.meta.url);
 
-function load(plugin: string, entry: string): void {
+// The Host went away: so does every plugin and the relay.
+process.on("disconnect", () => process.exit(0));
+const socketArgPrefix = "--forwarder-socket=";
+const socketArg = process.argv[2];
+const relay = socketArg?.startsWith(socketArgPrefix) ? await startForwarderRelay(socketArg.slice(socketArgPrefix.length)) : undefined;
+
+function load({ plugin, entry, textProvider, proxy }: Extract<ToExtensionHost, { t: "load" }>): void {
   if (workers.has(plugin)) return;
+  if (relay && proxy !== undefined) {
+    const url = new URL(proxy);
+    url.port = String(relay.port);
+    proxy = url.href;
+  }
   const signal = new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT);
   const { port1, port2 } = new MessageChannel();
-  const start: WorkerStart = { entry, signal, mailslot: port1 };
-  // `env: {}`: the worker sees no variables, the same as the process.
-  const worker = new Worker(workerFile, { workerData: start, transferList: [port1], env: {} });
+  const start: WorkerStart = { entry, signal, mailslot: port1, ...(textProvider === undefined ? {} : { textProvider }) };
+  const env = proxy === undefined ? {} : { HTTP_PROXY: proxy, HTTPS_PROXY: proxy };
+  const worker = new Worker(workerFile, { workerData: start, transferList: [port1], env });
   workers.set(plugin, { worker, signal, mailslot: port2 });
   let failure: unknown;
   worker.on("message", (message: FromWorker) => send({ t: "from_worker", plugin, message }));
@@ -40,7 +55,7 @@ function load(plugin: string, entry: string): void {
 process.on("message", (message: ToExtensionHost) => {
   switch (message.t) {
     case "load":
-      load(message.plugin, message.entry);
+      load(message);
       return;
     case "unload":
       void workers.get(message.plugin)?.worker.terminate();
@@ -54,6 +69,4 @@ process.on("message", (message: ToExtensionHost) => {
     }
   }
 });
-// The Host went away: so does every plugin.
-process.on("disconnect", () => process.exit(0));
 send({ t: "ready", platform: process.platform });

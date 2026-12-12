@@ -34,6 +34,7 @@ export interface GitRunOptions {
   readonly stdin?: string;
   readonly presets?: readonly PluginVcsPreset[];
   readonly scratch_index?: PluginVcsScratchIndex;
+  readonly stdout_to?: PluginVcsRunInput["stdout_to"];
   readonly program?: PluginVcsRunInput["program"];
 }
 
@@ -42,7 +43,8 @@ export async function runGit(vcs: PluginVcsClient, directory: PluginVcsDirectory
   const result = await vcs.run({ program: options.program ?? "git", args, directory,
     ...(options.stdin === undefined ? {} : { stdin: options.stdin }),
     ...(options.presets ? { presets: options.presets } : {}),
-    ...(options.scratch_index ? { scratch_index: options.scratch_index } : {}) });
+    ...(options.scratch_index ? { scratch_index: options.scratch_index } : {}),
+    ...(options.stdout_to ? { stdout_to: options.stdout_to } : {}) });
   if (result.exit_code !== 0) throw gitRunFailed(result);
   return result.stdout;
 }
@@ -59,6 +61,7 @@ export async function optionalGit(vcs: PluginVcsClient, directory: PluginVcsDire
 /** Whether a failure says the folder is no repository (or the executor does not run here): the calm "not a repository" answer. */
 export function notRepository(error: unknown): boolean {
   const run = runFailure(error);
+  // Git shares the same exit code across fatal errors. Its stderr identifies the non-repository case.
   if (run) return /not a git repository/i.test(run.stderr);
   const code = (error as { code?: unknown } | null)?.code;
   // `vcs.parent_repository`: the folder sits inside another repository; for this folder that is still no repository of its own.

@@ -1,3 +1,5 @@
+import { personalSpace } from "./fixtures/assistant-partition.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { noticeText } from "./fixtures/assistant-saved-text.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -17,12 +19,31 @@ import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 const reminder = (over: Partial<PartitionReminder>): PartitionReminder => ({ partition_id: "project-a", plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", install_id: "todo-install",
   entry_key: "task:t1", due_at: "2026-09-29T09:03:00Z", late: false, source_title: "待办", title: "给王总回电话", open: { surface: "todo", id: "t1" }, ...over });
 
+// CQ §8 R4: a rule is told apart by its kind; its words are only how the person put it, shown back, and may be absent.
+test("a rule holds notices by its kind: one with no words is named by kind, and words that read like a kind are only words", () => {
+  const clock = new Date("2026-09-29T09:04:00Z");
+  const store = new AssistantStore(new DatabaseSync(":memory:"), () => clock);
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => { throw new Error("no rounds here"); }, authority: async () => { throw new Error("no rounds here"); },
+    timeZone: "Asia/Shanghai" }, "web-user", () => clock);
+  assert.equal(service.followUps.tellReminder(reminder({})), true);
+  const held = (surface: string) => { const one = service.notices.notices(surface)[0]!.held; return one && { kind: one.kind, label: one.label }; };
+  // Made from the settings form: no words at all, still a pause everywhere until its end.
+  const [pause] = service.followUps.saveRule({ kind: "pause", surfaces: [], except: [], until: "2026-09-29T10:00:00Z" });
+  assert.equal(pause!.label, undefined);
+  assert.deepEqual([held("pages"), held("goals")], [{ kind: "pause", label: undefined }, { kind: "pause", label: undefined }]);
+  service.followUps.removeRule(pause!.rule_id);
+  // A quiet rule for one page whose words happen to read like a pause: it is a quiet rule, and holds nothing elsewhere.
+  service.followUps.saveRule({ kind: "quiet", surfaces: ["pages"], except: [], label: "  rule:pause  " });
+  assert.deepEqual(held("pages"), { kind: "quiet", label: "rule:pause" });
+  assert.equal(service.notices.notices("goals")[0]!.held, undefined);
+});
+
 // Batch 108: the Host no longer asks the plugins for reminders each minute. A reminder time in a partition's overview table (or an entry
 // the plugin registered) falls due in the due registry, only that plugin in that partition is woken, and its reminder reaches the Assistant.
 test("a reminder that fell due in a partition is told once, where to open it, under the person's rules; one reached late says so", async () => {
   const clock = new Date("2026-09-29T09:04:00Z");
   const store = new AssistantStore(new DatabaseSync(":memory:"), () => clock);
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => { throw new Error("no rounds here"); }, authority: async () => { throw new Error("no rounds here"); },
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => { throw new Error("no rounds here"); }, authority: async () => { throw new Error("no rounds here"); },
     timeZone: "Asia/Shanghai" }, "web-user", () => clock);
   assert.equal(service.followUps.tellReminder(reminder({})), true);
   let notices = service.notices.notices("pages");
@@ -33,7 +54,8 @@ test("a reminder that fell due in a partition is told once, where to open it, un
 
   // The person's quiet rule holds it on that page unless reminders are an exception.
   service.followUps.saveRule({ kind: "quiet", surfaces: ["pages"], except: [], label: "写文档时不要提醒" });
-  assert.equal(service.notices.notices("pages")[0]!.held?.reason, "写文档时不要提醒");
+  assert.deepEqual(service.notices.notices("pages")[0]!.held && { kind: service.notices.notices("pages")[0]!.held!.kind, label: service.notices.notices("pages")[0]!.held!.label },
+    { kind: "quiet", label: "写文档时不要提醒" });
   assert.equal(service.notices.notices("goals")[0]!.held, undefined);
   service.followUps.saveRule({ kind: "quiet", surfaces: ["goals"], except: ["reminder"], label: "看目标时不要提醒，我设的提醒除外" });
   assert.equal(service.notices.notices("goals")[0]!.held, undefined);
@@ -65,21 +87,18 @@ test("a reminder that fell due in a partition is told once, where to open it, un
   }
 });
 
-// BL-971: the title is cut at 120 UTF-16 units once, and both the saved notice text and the open target read that one cut, never half an emoji.
-test("a reminder title at the cut keeps or drops a trailing emoji whole, the same in the notice text and the open target", () => {
+// Decision 91: the entry's name as the person wrote it is kept whole in the saved notice text and the open target (a page shortens it on screen only).
+test("a reminder title is kept whole in the notice text and the open target, however long", () => {
   const clock = new Date("2026-09-29T09:04:00Z");
   const store = new AssistantStore(new DatabaseSync(":memory:"), () => clock);
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => { throw new Error("no rounds here"); }, authority: async () => { throw new Error("no rounds here"); },
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => { throw new Error("no rounds here"); }, authority: async () => { throw new Error("no rounds here"); },
     timeZone: "Asia/Shanghai" }, "web-user", () => clock);
-  for (const [ascii, expected] of [[118, `${"a".repeat(118)}😀`], [119, "a".repeat(119)]] as const) {
-    const id = `t-${ascii}`;
-    assert.equal(service.followUps.tellReminder(reminder({ entry_key: `task:${id}`, title: `${"a".repeat(ascii)}😀`, open: { surface: "todo", id } })), true);
-    const saved = service.notices.notices("goals").find(notice => notice.open?.id === id);
-    assert.ok(saved);
-    assert.equal(noticeText(saved, "zh"), `提醒（待办 · 17:03）：${expected}`);
-    assert.deepEqual(saved.open, { surface: "todo", id, title: expected, project_id: "project-a" });
-    assert.equal(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(noticeText(saved, "zh") + saved.open!.title), false);
-  }
+  const title = `${"给王总回电话😀".repeat(200)}结束`;
+  assert.equal(service.followUps.tellReminder(reminder({ entry_key: "task:long", title, open: { surface: "todo", id: "long" } })), true);
+  const saved = service.notices.notices("goals").find(notice => notice.open?.id === "long");
+  assert.ok(saved);
+  assert.ok(noticeText(saved, "zh").endsWith(title));
+  assert.deepEqual(saved.open, { surface: "todo", id: "long", title, project_id: "project-a" });
 });
 
 test("a reminder reaches the Assistant of its own Home only, and is refused while nobody takes reminders so its due entry is tried again", async () => {
@@ -119,7 +138,7 @@ test("W2-18-S8-TODO-01: a real Todo reminder automatically produces one Assistan
   };
   const noticesOf = async () => (await request("/api/assistant/notices") as { notices: AssistantNotice[] }).notices.filter(notice => noticeText(notice).includes("Read the actual overdue draft"));
   try {
-    await addProjectPlugin(new LocalHostHttpClient({ origin, controlToken: token }), PERSONAL_SPACE_PROJECT_ID, "todo");
+    await addProjectPlugin(new LocalHostHttpClient({ origin, controlToken: token }), PERSONAL_SPACE_PROJECT_ID, builtinPluginUuid("todo"));
     const created = await request(`/projects/${PERSONAL_SPACE_PROJECT_ID}/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items`, { title: "Read the actual overdue draft",
       remind_at: new Date(Date.now() + 200).toISOString() }) as { item: { id: string } };
     const deadline = Date.now() + 15_000;

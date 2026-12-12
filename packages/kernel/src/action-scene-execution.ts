@@ -1,9 +1,10 @@
 import {
-  ActionError, requireSynchronous, type ActionCallContext, type ActionReference, type ActionSceneExecutionContext,
+  ActionError, READ_ONLY_EFFECTS, narrowAllowedEffects, requireSynchronous, type ActionCallContext, type ActionReference, type ActionSceneExecutionContext,
   type ActionSceneBinding, type ActionSceneDefinition, type ActionSceneHandlerBinding,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assertCurrentAuthority } from "./action-settlement.js";
-import { inCheckPass, outsideDirectoryPass } from "./directory-pass.js";
+import { inCheckPass, inCheckPassAsync, outsideDirectoryPass } from "./directory-pass.js";
+import { attachNonBlockingCall, hasNonBlockingCall, tryNonBlockingCall } from "./non-blocking.js";
 import { validateActionValue, type ActionValidator } from "./action-schema.js";
 
 export function assertSceneHandler(definition: ActionSceneDefinition, handler: ActionSceneHandlerBinding): void {
@@ -28,7 +29,7 @@ export function protectSceneReads(handler: ActionSceneHandlerBinding, registered
       assertCurrentAuthority(caller, reference, permissions);
       caller.signal?.throwIfAborted(); registered();
     });
-    const context: ActionCallContext = { ...caller, read_only_effects: true, retain_background_authority: undefined, assert_authority_current: check };
+    const context: ActionCallContext = { ...caller, allowed_effects: narrowAllowedEffects(caller.allowed_effects, READ_ONLY_EFFECTS), retain_background_authority: undefined, assert_authority_current: check };
     try {
       check();
       const result = handle(context);
@@ -39,13 +40,28 @@ export function protectSceneReads(handler: ActionSceneHandlerBinding, registered
       return result;
     } catch (error) { active = false; throw error; }
   };
+  const bindings: ActionSceneHandlerBinding["bindings"] = caller => read(caller, context => handler.bindings(context));
+  if (hasNonBlockingCall(handler.bindings)) {
+    attachNonBlockingCall(bindings, ([caller]) => Promise.resolve(read(caller, context => tryNonBlockingCall(handler.bindings, [context]) ?? handler.bindings(context))));
+  }
+  const availability = handler.availability ? (() => {
+    const sync = (caller: ActionCallContext) => inCheckPass(() => requireSynchronous(read(caller, context => handler.availability!(context))));
+    return hasNonBlockingCall(handler.availability)
+      ? attachNonBlockingCall(sync, ([caller], options) => inCheckPassAsync(() => Promise.resolve(read(caller, context => tryNonBlockingCall(handler.availability!, [context], options) ?? handler.availability!(context)))))
+      : sync;
+  })() : undefined;
+  const configuration_availability = handler.configuration_availability ? (() => {
+    const sync = (caller: ActionCallContext) => inCheckPass(() => requireSynchronous(read(caller, context => handler.configuration_availability!(context))));
+    return hasNonBlockingCall(handler.configuration_availability)
+      ? attachNonBlockingCall(sync, ([caller], options) => inCheckPassAsync(() => Promise.resolve(read(caller, context => tryNonBlockingCall(handler.configuration_availability!, [context], options) ?? handler.configuration_availability!(context)))))
+      : sync;
+  })() : undefined;
   return { ...handler,
-    bindings: caller => read(caller, context => handler.bindings(context)),
+    bindings,
     ...(handler.targets ? { targets: (caller: ActionCallContext) => read(caller, context => handler.targets!(context)) } : {}),
     ...(handler.prepare ? { prepare: (caller: ActionCallContext, event: unknown) => read(caller, context => handler.prepare!(context, event)) } : {}),
-    ...(handler.availability ? { availability: (caller: ActionCallContext) => inCheckPass(() => requireSynchronous(read(caller, context => handler.availability!(context)))) } : {}),
-    ...(handler.configuration_availability ? { configuration_availability: (caller: ActionCallContext) =>
-      inCheckPass(() => requireSynchronous(read(caller, context => handler.configuration_availability!(context)))) } : {}),
+    ...(availability ? { availability } : {}),
+    ...(configuration_availability ? { configuration_availability } : {}),
   };
 }
 
@@ -59,7 +75,7 @@ export async function runSceneEffect<T>(caller: ActionCallContext, options: Scen
   // Guards the consumer's effects, so it reads what is current (C-09), never a directory pass's answer.
   const check = (reference?: ActionReference, permissions: readonly string[] = []) => outsideDirectoryPass(() => {
     if (!active) throw new ActionError("actions.expired", "原场景回调已经结束");
-    if (caller.query_only || caller.read_only_effects) throw new ActionError("actions.forbidden", "只读调用不能修改场景");
+    if (caller.query_only || (caller.allowed_effects !== undefined && !caller.allowed_effects.includes("local_write"))) throw new ActionError("actions.forbidden", "只读调用不能修改场景");
     caller.signal?.throwIfAborted(); options.assertCurrent();
     assertCurrentAuthority(caller, options.reference, options.permissions);
     if (reference || permissions.length) assertCurrentAuthority(caller, reference, permissions);

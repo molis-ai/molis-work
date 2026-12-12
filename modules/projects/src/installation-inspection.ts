@@ -2,8 +2,8 @@ import type { ProjectRecord } from "@molis-ai/molis-work-contracts/modules/proje
 import type { ProjectsSqliteDatabase } from "./sqlite.js";
 import { projectDatabasePath } from "./project-paths.js";
 
-function projectDataClass(value: unknown): ProjectRecord["data_class"] {
-  return String(value) === "regenerable_demo" ? "regenerable_demo" : "user";
+function projectDataClass(_value: unknown): ProjectRecord["data_class"] {
+  return "user";
 }
 
 /**

@@ -1,4 +1,4 @@
-import type { UiPageRouteDeclaration, UiViewDeclaration } from "./ui.js";
+import type { PluginFrameStyleFeature, UiIconDeclaration, UiPageRouteDeclaration, UiRecordRowDeclaration, UiViewDeclaration } from "./ui.js";
 import type { UiHelpDeclaration } from "./ui-help.js";
 import { PLUGIN_CONTRIBUTION_POINTS, type InvalidateTopic, type PluginContributionPoint, type PluginRefreshPolicy } from "./refresh.js";
 import type { PluginEventsDeclaration } from "./plugin-events.js";
@@ -41,7 +41,7 @@ export type PluginDeployment = "local" | "server";
  * Provider shape. `content` is a plugin with only declarations (「只有声明的插件」,
  * specs/skill-packs/contract-design.md §3): no entrypoint, permission, capability,
  * 成果 type or UI contribution, only the keys the SDK's `inspectContentPlugin`
- * allows; it is installed from a signed content package and never started.
+ * allows; it is installed from a content package and never started.
  * The kind selects the contribution, never the trust level.
  */
 export type PluginKind = "native" | "integration" | "app" | "content";
@@ -74,22 +74,13 @@ export interface PluginEntrypointManifest {
 
 /**
  * A contract dependency, never an implementation dependency. Any registered
- * provider of `capability_id@version` satisfies it.
+ * provider of `capability_id` satisfies it.
  */
 export interface PluginRequirementDeclaration {
   capability_id: string;
-  version: number;
   /** An unsatisfied optional requirement degrades the Plugin; it does not block it. */
   optional?: boolean;
   reason: string;
-}
-
-/** Exact installed versions this release can safely continue from or migrate from. */
-export interface PluginUpgradeCompatibilityDeclaration {
-  /** The new implementation can use the old installation and its existing grants without migration. */
-  compatible_from_versions?: string[];
-  /** Manual upgrade is supported only with a plugin-provided private-data validation hook. */
-  migratable_from_versions?: string[];
 }
 
 export type PluginRouteMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -137,26 +128,15 @@ export interface ArtifactLinkDeclaration {
   proposal?: boolean;
 }
 
-/**
- * Where a plugin runs (PG-011). Absent: once in each partition that enables it. `scope: "home"` is for a hosted platform surface and a
- * signed integration package, whose registry is the Home's (BL-530, S-80); no catalog plugin says it (batch 109-3).
- */
+/** Personal-space packages are available in each enabled partition. Hosted platform surfaces and integration declarations are shared. */
 export interface PluginRuntimeDeclaration {
   readonly scope: "home";
 }
-/** A bad list costs one message per entry, and a language is a file in the package: far more than any plugin translates into, so the author's mistake, not a real need. */
-export const PLUGIN_LOCALE_LIMITS = { available: 32 } as const;
-
 /** The pattern of an object kind a plugin may give context text for in the person's page (GAS-01). */
 export const UI_SUBJECT_CONTEXT_KIND_PATTERN = "^[a-z][a-z0-9_-]{0,63}$";
 export const isUiSubjectContextKind = (value: unknown): value is UiSubjectContextKind =>
   typeof value === "string" && new RegExp(UI_SUBJECT_CONTEXT_KIND_PATTERN, "u").test(value);
 export type UiSubjectContextKind = string;
-/** The longest text one plugin gives for one object, in UTF-16 code units; the Host cuts a longer answer without splitting a character and marks the cut. */
-export const UI_SUBJECT_CONTEXT_LIMIT = 12_000;
-/** The most plugins whose text the person's page receives for one object, in the order the Host lists the project's plugins. */
-export const UI_SUBJECT_CONTEXT_PLUGINS = 4;
-
 /**
  * Text a plugin keeps about an object another plugin owns (GAS-01), declared so that the person's own page can read it without the
  * owner naming the plugin: Feed's original message of a Goal made from it, for the prompt that advances that Goal. `action` is the
@@ -173,31 +153,51 @@ export interface UiSubjectContextDeclaration {
 /** Where the person's page reads it: `GET` with exactly `kind` and `id` in the query, under the project's route prefix. */
 export const SUBJECT_CONTEXT_PATH = "/api/host/subject-context";
 
-/** What the person's page receives for one object: each answering plugin's text, at most {@link UI_SUBJECT_CONTEXT_PLUGINS}. */
+/** What the person's page receives for one object: each answering plugin's text in discovery order. */
 export interface SubjectContextAnswer {
   readonly contexts: ReadonlyArray<{ readonly plugin_id: string; readonly source_context: string }>;
 }
 
+/**
+ * File types this plugin can preview, import, or export (S07).
+ * Matching by extension or MIME type is a discovery hint for listing/opening handlers, never a grant (`C-03`/`C-11`).
+ */
+export interface PluginFileHandlerDeclaration {
+  /** Lower-case file extensions with their leading dot (e.g. `.md`, `.csv`). */
+  readonly extensions?: readonly string[];
+  /** Standard MIME types (e.g. `text/markdown`, `application/json`, or `image/*`). */
+  readonly mime_types?: readonly string[];
+  /** View ID declared in `ui.views[]` that previews matching files. */
+  readonly preview_view?: string;
+  /** Action `capability_id` declared in `actions[]` that imports matching files. */
+  readonly import_action?: string;
+  /** Registered material reader. Discovery carries no authority to pass file bytes to its action. */
+  readonly extract_action?: string;
+  /** Directory basenames this extractor skips when matching a relative path. */
+  readonly skip_directories?: readonly string[];
+  /** Action `capability_id` declared in `actions[]` that exports matching files. */
+  readonly export_action?: string;
+}
+
 export interface PluginManifest {
-  /** Optional project demo initializer: own workflow command with an empty object input. Invoked after Runtime startup only for trusted regenerable_demo projects. */
-  demo_seed?: { capability_id: string; version: number };
   /** Opt in to host-scoped team collaboration rooms. */
   realtime?: { readonly rooms: true };
   /** Portable collections; requires an authorized owner adapter. */
   sync?: import("./plugin-sync.js").PluginSyncDeclaration;
   /** The plugin's one identity (batch 113 W1-c): a UUID minted when it was made; a built-in plugin holds a fixed one. */
   plugin_uuid: PluginUuid;
-  /** Optional predecessor to show for a person’s permission-copy choice during installation. */
+  /**
+   * Optional UUID of a predecessor plugin whose read-only partition library and owner files this plugin may read once the person agrees at
+   * install (`services.predecessor`, S14). Upgrading a plugin's schema or identity installs a new UUID; the predecessor stays untouched.
+   */
   supersedes?: PluginUuid;
-  version: string;
   name: string;
   /** The displayed Manifest name. Each view's own title is independent. Without usable words, show `name`. */
   name_text?: TextRef;
   kind: PluginKind;
-  publisher: {
+  /** Optional display-only author label (SLIM-08 / Decision 70: identity is `plugin_uuid` alone). */
+  publisher?: {
     publisher_id: string;
-    /** Signature identity. A changed value creates a different Plugin identity. */
-    signature: string;
   };
   /** One sentence for the plugin market and the page heading, at most 120 characters once trimmed. Without one the market lists the plugin by its name. */
   summary?: string;
@@ -207,7 +207,6 @@ export interface PluginManifest {
   permissions: PluginPermissionDeclaration[];
   capabilities: {
     provides: string[];
-    consumes: string[];
   };
   /**
    * Types this Plugin pins into the 成果库 (versions people keep and cite), and the 成果 types it reads. Each produced
@@ -221,11 +220,12 @@ export interface PluginManifest {
    * `[{ kind: "artifact", artifact_types, file? }]` on the plugin's `defineArtifactContinueAction` (contract-design §2.3).
    */
   artifacts: {
-    produces: Array<{ artifact_type_id: string; schema_version: number; title?: string; title_text?: { key: string }; preview?: { capability_id: string; version: number }; pin?: { capability_id: string; version: number }; compare?: { capability_id: string; version: number };
+    produces: Array<{ artifact_type_id: string; schema_version: number; title?: string; title_text?: { key: string }; preview?: { capability_id: string }; pin?: { capability_id: string }; compare?: { capability_id: string };
       /** Payload keys whose text a person reads, beyond the platform's own (title, text, body…): system search indexes them for this type (M12). */
       searchable_fields?: readonly string[];
       /** A person may copy this type's text out of the project (Shelf takes it), read through this Plugin's document or preview role. */
       copy_out?: true }>;
+    /** Authorizes reading other producers' versions and document bodies of exactly this type/schema; action permission still applies. */
     consumes: Array<{ artifact_type_id: string; schema_version: number }>;
     /** The kinds of link this Plugin writes between its own objects and exact 成果 versions; one Plugin owns a kind. */
     links?: ArtifactLinkDeclaration[];
@@ -234,12 +234,13 @@ export interface PluginManifest {
   process_items?: {
     /** `copy_out`: as on a 成果 type, a person may copy this item's text out of the project (Shelf takes it). */
     produces: Array<{ artifact_type_id: string; schema_version: number; copy_out?: true }>;
+    /** The same type/schema authorization for process-item versions and their exported document bodies. */
     consumes: Array<{ artifact_type_id: string; schema_version: number }>;
   };
   ui: {
     contributions: string[];
-    /** Plugin IDs whose embedded surfaces this UI uses. Enables discovery, never grants authority. */
-    embedded_plugins?: string[];
+    /** Optional plugin-level icon: a platform icon name (`PLUGIN_ICON_NAMES`) or a packaged SVG (`{ svg_path }`, C-03/C-05, S11). */
+    icon?: UiIconDeclaration;
     /** where each contribution is placed. Absent means the Host places nothing. */
     views?: UiViewDeclaration[];
     /** the GET pages of the project the Plugin answers, as data the Host matches (T-116). A view's `stage_data.input` names parameters declared here. */
@@ -250,6 +251,12 @@ export interface PluginManifest {
     locales?: PluginLocalesDeclaration;
     /** On-demand help topics for this Plugin's pages, resolved from its language files (VUX-55). */
     help?: UiHelpDeclaration;
+    /** Optional row selector & dataset key a search hit or placement jump opens on this Plugin's page (113-B1). */
+    search_row?: UiRecordRowDeclaration;
+    /** Optional row selector & dataset key a record tab opens from; falls back to `search_row` when absent (113-B1). */
+    record_row?: UiRecordRowDeclaration;
+    /** Optional specialized platform feature stylesheets prepended into this framed Plugin's `srcdoc` frame (113-B1). */
+    style_features?: readonly PluginFrameStyleFeature[];
   };
   /** named, typed connection points wired by the user inside a project. */
   ports?: PluginPortsDeclaration;
@@ -267,8 +274,6 @@ export interface PluginManifest {
    * gives them to a round only by id and version. `agent.skills` is the Plugin's own Agent's; this is for others.
    */
   methods?: import("./plugin-agent.js").PluginMethodDeclaration[];
-  /** Exact old installation versions this release can upgrade from. */
-  upgrade_compatibility?: PluginUpgradeCompatibilityDeclaration;
   /** The plugin's own tables, by scope (PG-020, specs/archive/plugin-project-database). */
   databases?: import("./plugin-database.js").PluginManifestDatabases;
   /**
@@ -286,6 +291,8 @@ export interface PluginManifest {
   badges?: { readonly refresh?: PluginRefreshPolicy };
   /** Facts this plugin reports to the observation layer, collected into the coverage plan (specs S22; replaces the registration field). */
   observation?: { readonly coverage?: readonly import("./plugin-registration.js").PluginObservationCoverageDeclaration[] };
+  /** Optional file extensions / MIME types this plugin can preview, import, or export (S07). */
+  file_handlers?: readonly PluginFileHandlerDeclaration[];
   /** What this plugin can push from the personal space into a project (§7.1); the push itself arrives in batch 111. */
   push?: import("./plugin-partition.js").PluginPushDeclaration;
   /** The one market group the plugin is listed under (user 2026-11-24, eight groups). */
@@ -304,11 +311,7 @@ export interface PluginManifest {
   owner_files?: import("./plugin-owner-files.js").PluginOwnerFilesDeclaration;
   /** The image connections this plugin uses (`services.imageGeneration`, PG-102): the namespace its bindings live in and the permissions that read, bind and generate. */
   image_generation?: import("./plugin-image-generation.js").PluginImageGenerationDeclaration;
-  /**
-   * Where this plugin runs, written here and nowhere else (PG-011). Left out, it is a project plugin. `home` is the Host's own Home
-   * Runtime: only code of the Host's build is started there; an installed code package that writes it is refused at install
-   * (`plugin.home_scope_unavailable`).
-   */
+  /** Personal-space membership. Installed code still executes in its partition's sandbox. */
   runtime?: PluginRuntimeDeclaration;
   /**
    * The plugin's code reads or writes this machine's files, or reaches the network by itself, outside the platform's services
@@ -320,7 +323,11 @@ export interface PluginManifest {
   local_tools?: import("./plugin-local-tools.js").PluginLocalToolsDeclaration;
   /** the kinds of subject its objects are for Attention, with `attention:write` (`services.attention`, PG-087). */
   attention?: import("./plugin-attention.js").PluginAttentionDeclaration;
-  /** places where the plugin may use an account the person binds, with `connections:use` (`services.connections`, S-57). */
+  /**
+   * places where the plugin may use an account the person binds, with `connections:use` (`services.connections`, S-57). `connections:use`
+   * may stand without them: then it is the person's one agreement that what the plugin sets off (a source pull, a call its own page hands
+   * on) may reach their connected accounts, and the plugin gets no `services.connections` (batch 113 #2627, decision 70).
+   */
   connections?: import("./plugin-connections.js").PluginConnectionsDeclaration;
   /** the services whose accounts this plugin works with and the cards shown for them (PG-046). Declaring one gives no right to any connection. */
   connection_services?: readonly import("./plugin-integrations.js").PluginConnectionServiceDeclaration[];
@@ -328,22 +335,18 @@ export interface PluginManifest {
   integrations?: readonly import("./plugin-integrations.js").PluginIntegrationDeclaration[];
   /** Exclusive ids of pure source presentations supplied by this integration. */
   source_presentations?: readonly string[];
-  /** kept jobs and commands the platform may wake for this installation. */
-  background?: { jobs: readonly import("./plugin-background.js").PluginJobDeclaration[]; wakeups?: readonly import("./plugin-scheduler.js").PluginWakeupDeclaration[] };
+  /** kept jobs for this installation (`services.background.keep`). */
+  background?: { jobs: readonly import("./plugin-background.js").PluginJobDeclaration[] };
   /** Stable setting entries and the declaring owner’s read and write actions. */
   settings_entries?: import("./settings.js").SettingsDeclaration;
   /** A content pack's Blueprint files. The default is blueprint.json; this lists the translated editions. */
   blueprint?: { locales: string[] };
-  /** Content types this owner can adopt, through its declared actions. */
-  adopts?: readonly import("./blueprints.js").AdoptsDeclaration[];
   /** Complete, callable capabilities registered with the system action service. */
   actions?: readonly import("./actions.js").ActionDefinition[];
   /** Actual judgment consumption points, automatically discovered by configuration UIs. */
   action_scenes?: readonly import("./actions.js").ActionSceneDefinition[];
   /** What a background task of another plugin may be allowed to read, one switch per group (`plugin-read-groups.ts`). */
   read_groups?: readonly import("./plugin-read-groups.js").PluginReadGroupDeclaration[];
-  /** What this plugin's background tasks are, by its own object kind (`plugin-task-subjects.ts`). */
-  task_subjects?: import("./plugin-task-subjects.js").PluginTaskSubjectsDeclaration;
   /**
    * How its objects are shown in the four basic forms and how the plugin is summed up (`platform/presentation`, specs/shared-sources-and-surfaces §5).
    * `parsePluginManifest` checks it with the SDK's `validatePresentationDeclaration`.
@@ -354,6 +357,17 @@ export interface PluginManifest {
    * for none of its own. Memory and Skills use the name; plugins that declare the same one share it (BL-b44-coding-scene-enum).
    */
   memory_scene?: string;
+  /**
+   * The plugin's own default budgets for the platform services it calls (R2: the caller sets limits). A request's own value wins over
+   * these; a value set in neither is no limit of the platform's, only the physical floors (C-01..C-12, L5) remain.
+   */
+  limits?: PluginLimitsDeclaration;
+}
+
+/** Default budgets by service, each value a positive integer; `parsePluginManifest` refuses any other key. */
+export interface PluginLimitsDeclaration {
+  /** A public-feed pull (`services.sourcePull.pull`, kind `public_feed`). */
+  readonly public_feed_pull?: import("./plugin-source-pull.js").PublicFeedPullLimits;
 }
 
 /** One surface a Manifest opts into, with the policy written there and the Manifest path an author tool points at. */

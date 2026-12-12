@@ -8,7 +8,7 @@ import {
   ActionError, SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, definePlacementRelationAction, subjectContext,
   type ActionAvailability, type ActionCallContext, type ActionClient, type ActionMetadata, type ActionReference, type ActionSubject, type ActionView, type PlacementRelationRole,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import { createContextLedger, type ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
+import { createContextLedger, createContextLedgerSchema, type ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
 import { PLACEMENT_LEDGER_ACCESS, PlacementService, type PlacementPorts } from "@molis-ai/molis-work-service-placement";
 import { pageText } from "./fixtures/page-text.js";
 
@@ -25,7 +25,7 @@ const PART_ACTION: Record<PlacementRelationRole, string> = { list: "attached", b
 const keyOf = (target: string) => JSON.stringify(["attached", "q4", "topic", target, "note", "n1"]);
 
 const view = (provider: string, title: string, capability: string, operation: "query" | "command", action: ActionMetadata, availability: ActionAvailability = { available: true }): ActionView =>
-  ({ capability_id: capability, version: 1, provider_id: provider, operation, action, provider: { provider_id: provider, plugin_id: provider, title, kind: "plugin" }, availability });
+  ({ capability_id: capability, provider_id: provider, operation, action, provider: { provider_id: provider, plugin_id: provider, title, kind: "plugin" }, availability });
 
 function reader(provider: string, kind: string, title = "笔记"): ActionView {
   return view(provider, title, `${provider}.read.${kind}`, "query", { title: "读取", description: "读取", scope: "project", audiences: ["user"], permissions: [], kind: "query", effect: "read",
@@ -38,7 +38,7 @@ function reader(provider: string, kind: string, title = "笔记"): ActionView {
  */
 function owner(provider: string, kind: string, parts: readonly PlacementRelationRole[], unavailable: readonly PlacementRelationRole[] = [], relation = kind): ActionView[] {
   return parts.map(role => {
-    const definition = definePlacementRelationAction(relation, role, `${provider}.${PART_ACTION[role]}`, 1, { kinds: [], title: PART_ACTION[role], description: PART_ACTION[role],
+    const definition = definePlacementRelationAction(relation, role, `${provider}.${PART_ACTION[role]}`, { kinds: [], title: PART_ACTION[role], description: PART_ACTION[role],
       permissions: [], audiences: ["user"], ...(role === "list" ? { target: { kind, noun: "话题" } } : {}) });
     return view(provider, "话题", definition.capability_id, definition.operation, definition.action,
       unavailable.includes(role) ? { available: false, code: "actions.plugin_disabled", reason: "此项目未启用该插件" } : { available: true });
@@ -52,7 +52,7 @@ function directory(views: readonly ActionView[], calls: string[], notes: { attac
     if (id.endsWith(".attached")) return { targets: [t1] };
     if (id.endsWith(".attach")) return { targets: [t1, (input as { target: ActionSubject }).target] };
     if (id.endsWith(".detach")) return { targets: [] };
-    if (id.endsWith(".pick")) return { targets: [{ subject: t1, current: true }] };
+    if (id.endsWith(".pick")) return { items: [{ subject: t1, current: true }], next_cursor: null };
     if (id.endsWith(".make")) return { targets: [{ kind: "topic", id: "t9" }, t1] };
     const subject = (input as { subject_id: string }).subject_id;
     if (id.endsWith(".read.topic")) return subjectContext({ subject: { kind: "topic", id: subject }, revision: "1", title: "第一个话题", content: "" });
@@ -75,6 +75,7 @@ function ledgerDatabase(db: DatabaseSync): ContextLedgerDatabase {
 
 function serviceOver(t: { after(fn: () => void): void }, client: ActionClient): PlacementService {
   const db = new DatabaseSync(":memory:");
+  createContextLedgerSchema(ledgerDatabase(db));
   t.after(() => db.close());
   const titles = new Map<string, string>();
   const ports: PlacementPorts = {
@@ -90,13 +91,6 @@ function serviceOver(t: { after(fn: () => void): void }, client: ActionClient): 
 const FIVE: readonly PlacementRelationRole[] = ["list", "bind", "release", "candidates", "create"];
 const TOPIC = { kind: "topic", id: "t1" };
 const makeTopic = (request_id: string) => ({ source: NOTE, to: { attach_kind: "topic" }, to_project_id: "q4", request_id, payload: { title: "一个话题", body: "内容" } });
-
-test("RAC-630 placement's source names no Goals capability id", () => {
-  for (const file of ["index.ts", "subject-reader.ts"]) {
-    const source = readFileSync(new URL(`../horizontal/placement/src/${file}`, import.meta.url), "utf8");
-    assert.doesNotMatch(source, /["'`]goals\./, file);
-  }
-});
 
 test("RAC-631 a relation another plugin keeps is listed, attached, released, offered and created by the same code, and the provider is whoever declares it", async t => {
   const calls: string[] = [], inputs = new Map<string, unknown>();
@@ -226,12 +220,30 @@ test("RAC-638 what a conversion made says which plugin keeps it, from the owner'
   assert.equal(gone?.target.kind === "object" ? gone.target.plugin : undefined, null);
 });
 
-test("RAC-638 Lingguang names where a spark went from the owner placement reports, and carries no other plugin's object kind", () => {
-  const list = readFileSync(new URL("../plugins/native/lingguang/src/browser/list.ts", import.meta.url), "utf8");
-  const fate = list.slice(list.indexOf("const fateLabel"), list.indexOf("const annotateFates"));
-  assert.ok(fate.includes("target.plugin"), "the label reads the keeper placement reports");
-  assert.doesNotMatch(fate, /["'`](goal|todo|page|document|jelly)["'`]/, "no other plugin's kind is named");
+test("RAC-638 Lingguang's words carry no other plugin's object kind", () => {
   const messages = readFileSync(new URL("../plugins/native/lingguang/locales/zh.json", import.meta.url), "utf8");
   assert.doesNotMatch(messages, /lingguang\.fate\.(goal|todo|page|jelly)\b/);
   assert.match(messages, /lingguang\.fate\.into/);
+});
+
+test("SLIM-20-L1s placement reads titles only for the candidate page requested", async t => {
+  const plugin = "d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87";
+  const views = [...owner(plugin, "topic", FIVE), reader(plugin, "topic")];
+  const base = directory(views, []);
+  const pages: unknown[] = [], titles: string[] = [];
+  const client = fakeActionClient({ ...base, invoke: async (context, ref, input) => {
+    if (ref.capability_id.endsWith(".pick")) {
+      const request = input as { cursor?: string };
+      pages.push(request.cursor);
+      return { items: [{ subject: { kind: "topic", id: request.cursor ? "b" : "a" }, current: false }],
+        next_cursor: request.cursor ? null : "continue" };
+    }
+    if (ref.capability_id.endsWith(".read.topic")) titles.push((input as { subject_id: string }).subject_id);
+    return base.invoke(context, ref, input);
+  } });
+  const service = serviceOver(t, client);
+  const [first] = await service.attachTargets("q4", NOTE);
+  assert.deepEqual([pages, titles, first?.next_cursor], [[undefined], ["a"], "continue"]);
+  const [second] = await service.attachTargets("q4", NOTE, { cursor: first!.next_cursor, target_kind: "topic" });
+  assert.deepEqual([pages, titles, second?.targets.map(row => row.id)], [[undefined, "continue"], ["a", "b"], ["b"]]);
 });

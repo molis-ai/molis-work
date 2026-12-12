@@ -11,7 +11,6 @@ import { LocalProjectDatabase, openProjectVersionStores, partitionPluginScope } 
 import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import { CODING_PLAN_TYPE, codingManifest } from '@molis-ai/molis-work-plugin-coding';
 import { cloudFixture } from './testing.mjs';
-import {exerciseFixedVersionChoices, runOwners} from './fixtures/owner-conflict.mjs';
 
 test('PCSYNC-11/13/22/23 complete process versions use the actual Host collection and Rust/D1/R2 without activating Coding', async t => {
   const cloud = await cloudFixture(t), root = mkdtempSync(join(tmpdir(), 'molis-process-cloud-'));
@@ -28,57 +27,40 @@ test('PCSYNC-11/13/22/23 complete process versions use the actual Host collectio
   const source = new LocalProjectDatabase(project.database_path); t.after(() => source.close());
   const app = openProjectVersionStores(source), text = '完整固定计划🙂\n'.repeat(75000), id = 'portable-coding-plan';
   const planSchema = codingManifest.process_items.produces.find(type => type.artifact_type_id === CODING_PLAN_TYPE).schema_version;
-  const publish = (owner, version, body) => owner.commands.registerVersion({ project_id: project.project_id,
+  const publish = version => app.processItems.commands.registerVersion({ project_id: project.project_id,
     artifact_id: id, version, artifact_type_id: CODING_PLAN_TYPE, schema_version: planSchema, actor_id: 'plugin:coding',
-    producer: { plugin_id: codingManifest.plugin_uuid, plugin_version: codingManifest.version, binding_signature: codingManifest.publisher.signature },
-    content: { kind: 'inline', payload: { text: body } },
+    producer: { plugin_id: codingManifest.plugin_uuid, binding_signature: codingManifest.plugin_uuid },
+    content: { kind: 'inline', payload: { text: version === 1 ? text : 'A later complete plan' } },
     ...(version > 1 ? { supersedes_version: version - 1 } : {}) });
-  publish(app.processItems, 1, text);
+  const { version_uuid } = publish(1).artifact;
   const check = () => {}, lease = { userId: 'alice', applicationId: 'work', authOrigin: 'https://auth.example.test',
     signal: new AbortController().signal, assertCurrent: check, accessToken: async () => 'alice' };
   const clients = await Promise.all(homes.map(home => createPersonalSync(home, space, lease, withMolisWorkProjectCatalog, check)));
   t.after(() => clients.forEach(client => client.close()));
   const selected = clients[0].status().collections.find(row => row.selection.collection_id === 'process_items');
-  assert.ok(selected); assert.equal(clients[0].policy().selections.length, 0);
-  await clients[0].save({ ...clients[0].policy(), selections: [selected.selection] });
+  // Only the project catalog makes a partition on another device (110-2 ①); content for it is taken once the catalog has landed.
+  const catalogSelection = clients[0].status().collections.find(row => row.selection.plugin_uuid === 'io.molis.work.module.projects.v1' && row.selection.collection_id === 'projects');
+  assert.ok(selected); assert.ok(catalogSelection); assert.equal(clients[0].policy().selections.length, 0);
+  await clients[0].save({ ...clients[0].policy(), selections: [catalogSelection.selection, selected.selection] });
   await clients[0].run(); await clients[1].run(); clients.forEach(client => assert.equal(client.status().error, null));
   const received = await clients[1].withCatalog({ homeDirectory: homes[1] }, catalog => ({
     project: catalog.listProjects().find(row => row.project_id === project.project_id),
     plugins: catalog.listProjectPlugins(project.project_id),
   }));
-  assert.ok(received.project); assert.equal(received.plugins.some(row => row.plugin_id === 'coding' || row.plugin_id === 'artifacts'), false);
+  assert.ok(received.project);
+  assert.ok(!received.plugins.includes(codingManifest.plugin_uuid));
+  assert.ok(!received.plugins.includes('artifacts'));
   const target = new LocalProjectDatabase(received.project.database_path); t.after(() => target.close());
   const restored = openProjectVersionStores(target);
-  assert.deepEqual(restored.processItems.query.getArtifactVersion(project.project_id, { artifact_id: id, version: 1 }).payload, { text });
+  assert.deepEqual(restored.processItems.query.getArtifactVersion(project.project_id, { version_uuid }).payload, { text });
   assert.deepEqual(restored.artifacts.query.listArtifacts(project.project_id), []);
   // Coding's own facts stay with Coding: its library in the target partition was never made.
   assert.equal(existsSync(partitionPluginScope(homes[1], project.project_id, codingManifest.plugin_uuid, 'coding-target').libraryPath('coding')), false);
   assert.ok((await cloud.bucket.list()).objects.length > 0, 'the full process body, not a preview, traversed R2');
-  const owners=[app.processItems,restored.processItems];
-  const ref=version=>({project_id:project.project_id,artifact_id:id,version,actor_id:'plugin:coding'});
-  const read=(index,version)=>owners[index].query.getArtifactVersion(project.project_id,ref(version));
-  await exerciseFixedVersionChoices(clients,'process_items',{
-    publish:(index,version,body)=>publish(owners[index],version,body),
-    read,
-    unavailable:(index,version)=>owners[index].commands.markUnavailable({...ref(version),reason:'Original source no longer available'}),
-  });
-  // Verify archive on a separate identity while the genuine version-6 conflict remains visible.
-  const archivedId='portable-archived-plan';
-  app.processItems.commands.registerVersion({
-    ...ref(1),artifact_id:archivedId,artifact_type_id:CODING_PLAN_TYPE,schema_version:planSchema,
-    producer:{plugin_id:codingManifest.plugin_uuid,plugin_version:codingManifest.version,binding_signature:codingManifest.publisher.signature},
-    content:{kind:'inline',payload:{text:'Archivable fixed process evidence'}},
-  });
-  await runOwners(clients[0],clients[1]);
-  restored.processItems.commands.archiveVersion({...ref(1),artifact_id:archivedId});
-  await runOwners(clients[1],clients[0],clients[1]);
-  const archived=app.processItems.query.getArtifactVersion(project.project_id,{artifact_id:archivedId,version:1});
-  assert.equal(archived.lifecycle_state,'archived');
-  assert.deepEqual(archived.payload,{text:'Archivable fixed process evidence'});
-  assert.equal(read(1,1).payload.text,text);
-  assert.ok((await cloud.bucket.list()).objects.length>0,'archive retains readable fixed evidence');
-
-  assert.deepEqual(restored.processItems.query.listArtifactVersions(project.project_id, id).filter(row=>row.version<6), app.processItems.query.listArtifactVersions(project.project_id, id).filter(row=>row.version<6));
+  publish(2);
+  app.processItems.commands.archiveVersion({ project_id: project.project_id, version_uuid, actor_id: 'plugin:coding' });
+  await clients[0].run(); await clients[1].run();
+  assert.deepEqual(restored.processItems.query.listArtifactVersions(project.project_id, id), app.processItems.query.listArtifactVersions(project.project_id, id));
   const count = (await cloud.db.prepare('SELECT COUNT(*) AS n FROM sync_events').first()).n;
   await clients[0].run(); await clients[1].run();
   assert.equal((await cloud.db.prepare('SELECT COUNT(*) AS n FROM sync_events').first()).n, count, 'receiving fixed versions has no upload echo');

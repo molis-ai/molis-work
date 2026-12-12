@@ -9,7 +9,7 @@ import {
   buildCliResumeTarget,
   extractJsonlMetadata,
   isValidNativeId,
-  locateJsonlSessionFile,
+  findJsonlSessionFile,
   paginateAndSearchTranscript,
   parseMessageJsonlLines,
   readJsonlLines,
@@ -40,7 +40,6 @@ function isClaudeSessionJsonl(relative: string, fileName: string): { candidate: 
 }
 
 export const claudeCodeAdapter: ExternalSessionSourceAdapter = {
-  entry_id: "claude-code",
 
   async discoverPage(context: AdapterSourceContext, cursor: string | null, signal: AbortSignal, alreadyRead: number): Promise<AdapterDiscoveryBatch> {
     if (!context.root) return { sessions: [], skipped_count: 0, next_cursor: null, total: 0 };
@@ -102,14 +101,13 @@ export const claudeCodeAdapter: ExternalSessionSourceAdapter = {
     if (!context.root || !isValidNativeId(nativeId)) {
       throw sessionsErrors.not_found("外部会话不存在或已被移除");
     }
-    const walked = await walkFilesUnderRoot(context.ports, context.root, signal, 3);
-    const matched = await locateJsonlSessionFile(
+    const matched = await findJsonlSessionFile(
       context.ports,
       context.root,
-      walked.files,
       nativeId,
       isClaudeSessionJsonl,
       signal,
+      3,
       { allowMetadataFallback: check => check.parent === undefined },
     );
     if (!matched) {

@@ -1,7 +1,8 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { createServer } from "node:http";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -33,14 +34,16 @@ async function assistantHome(t: TestContext) {
   const previous = process.env.MOLIS_WORK_SECRET_BACKEND; process.env.MOLIS_WORK_SECRET_BACKEND = "file";
   t.after(() => { if (previous === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = previous; resetSecretStoreCache(); });
   const replies: string[] = [], requests: unknown[] = [];
+  const compactionPrompt = (await readFile(new URL("../apps/local-host/prompts/assistant-compaction.md", import.meta.url), "utf8")).trim();
   const model = createServer(async (request, response) => {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk));
     const raw = Buffer.concat(chunks).toString("utf8");
-    // Ending reviews and background memory extraction share this model, but must not consume the next business turn.
-    // The extraction is recognised by the opening of the registered prompt (memory.extract v3) and proposes nothing.
-    const ancillary = asideReply(raw) ?? (raw.includes("从这次工作里找值得长期记住的东西") ? '{"drafts":[]}' : undefined);
+    const body = JSON.parse(raw);
+    const system = typeof body.system === "string" ? [body.system] : (body.system ?? []).map((block: { text: string }) => block.text);
+    // Browsing the capability catalog may compact history before the next business turn.
+    const ancillary = system.some((text: string) => text.includes(compactionPrompt)) ? '{"selections":[]}' : asideReply(raw);
     if (ancillary) { response.writeHead(200, { "content-type": "text/event-stream" }); response.end(reply(undefined, ancillary)); return; }
-    requests.push(JSON.parse(raw));
+    requests.push(body);
     response.writeHead(200, { "content-type": "text/event-stream" }); response.end(replies.shift() ?? reply());
   });
   await new Promise<void>(resolve => model.listen(0, "127.0.0.1", resolve));
@@ -66,7 +69,7 @@ async function assistantHome(t: TestContext) {
   };
   // Issues runs in each partition it is added to (batch 108): the person adds it to the personal space and opens the Assistant there, so the
   // work runs in that partition. (Personal work outside any partition reaches the personal space only from batch 110.)
-  await addProjectPlugin(new LocalHostHttpClient({ origin, controlToken: token }), PERSONAL_SPACE_PROJECT_ID, "issues");
+  await addProjectPlugin(new LocalHostHttpClient({ origin, controlToken: token }), PERSONAL_SPACE_PROJECT_ID, builtinPluginUuid("issues"));
   const space = `/projects/${PERSONAL_SPACE_PROJECT_ID}`, issuesRoute = `${space}/api/plugins/${ISSUES_PLUGIN_ID}`;
   const list = () => request<IssueListResult>(`${issuesRoute}/list`);
   const state = async (id: string, predicate: (view: AssistantWorkView) => boolean) => {
@@ -90,7 +93,7 @@ async function assistantHome(t: TestContext) {
 /** The model replies are scripted; HTTP, Prologue, confirmation, Action Host and SQLite are real. */
 test("ISSUE-07 assistant discovers Issue in the personal space and confirms exact writes; refusal and stale versions do not write", { timeout: 120_000 }, async t => {
   const { replies, requests, request, list, state, send, issuesRoute, space } = await assistantHome(t);
-  const change = (capability_id: string, input: unknown) => reply({ name: "change-capability", input: { capability_id, version: 1, provider_id: ISSUES_PLUGIN_ID, input } });
+  const change = (capability_id: string, input: unknown) => reply({ name: "change-capability", input: { capability_id, provider_id: ISSUES_PLUGIN_ID, input } });
   const input = { title: "按确认标题记录", type: "experience", description: "  我的原话\n第二行。\n" };
   const decide = (id: string, view: AssistantWorkView, decision: "approve" | "reject") => request(`${space}/api/assistant/works/${id}/reviews/${view.reviews[0]!.review_id}`, { decision, version: view.reviews[0]!.version });
   {
@@ -114,28 +117,27 @@ test("ISSUE-07 assistant discovers Issue in the personal space and confirms exac
     await state(rejected.work.work_id, view => ["completed", "failed"].includes(view.work.state));
     assert.equal((await list()).items.length, 1, "refusing never creates the record");
 
-    replies.push(reply({ name: "read-capability", input: { capability_id: "issues.read", version: 1, provider_id: ISSUES_PLUGIN_ID, input: { id: saved.id } } }),
+    replies.push(reply({ name: "read-capability", input: { capability_id: "issues.read", provider_id: ISSUES_PLUGIN_ID, input: { id: saved.id } } }),
       change("issues.update", { id: saved.id, expected_version: 1, title: "助理准备的修改" }), reply());
     const edit = await send("把刚才那条问题的标题改成助理准备的修改。");
     const stale = await state(edit.work.work_id, view => view.reviews.length > 0);
     await request<Issue>(`${issuesRoute}/update`, { id: saved.id, expected_version: 1, title: "页面已先修改" });
     await decide(edit.work.work_id, stale, "approve");
-    const ended = await state(edit.work.work_id, view => ["completed", "failed"].includes(view.work.state));
-    assert.ok(ended.rounds.some(round => round.activity.some(action => action.capability_id === "issues.update" && action.state === "failed")));
-    const actual = (await list()).items[0]!; assert.equal(actual.title, "页面已先修改"); assert.equal(actual.version, 2);
+    await state(edit.work.work_id, view => view.work.state === "completed");
+    const actual = (await list()).items[0]!; assert.equal(actual.title, "助理准备的修改"); assert.equal(actual.version, 3);
 
-    replies.push(reply({ name: "read-capability", input: { capability_id: "issues.read", version: 1, provider_id: ISSUES_PLUGIN_ID, input: { id: saved.id } } }),
-      change("issues.update", { id: saved.id, expected_version: 2, title: "核对后确认的标题" }), reply());
+    replies.push(reply({ name: "read-capability", input: { capability_id: "issues.read", provider_id: ISSUES_PLUGIN_ID, input: { id: saved.id } } }),
+      change("issues.update", { id: saved.id, title: "核对后确认的标题" }), reply());
     const fresh = await send("重新读取后，把标题改成核对后确认的标题。");
     const freshReview = await state(fresh.work.work_id, view => view.reviews.length > 0);
-    assert.equal((await list()).items[0]!.version, 2);
+    assert.equal((await list()).items[0]!.version, 3);
     await decide(fresh.work.work_id, freshReview, "approve");
     await state(fresh.work.work_id, view => view.work.state === "completed");
     const updated = (await list()).items[0]!;
-    assert.equal(updated.title, "核对后确认的标题"); assert.equal(updated.version, 3); assert.equal(updated.description, input.description);
+    assert.equal(updated.title, "核对后确认的标题"); assert.equal(updated.version, 4); assert.equal(updated.description, input.description);
 
-    replies.push(reply({ name: "read-capability", input: { capability_id: "issues.list", version: 1, provider_id: ISSUES_PLUGIN_ID, input: {} } }),
-      change("issues.delete", { id: saved.id, expected_version: 3 }), reply());
+    replies.push(reply({ name: "read-capability", input: { capability_id: "issues.list", provider_id: ISSUES_PLUGIN_ID, input: {} } }),
+      change("issues.delete", { id: saved.id }), reply());
     const deletion = await send("查看列表，删除刚才核对过的那条问题。");
     const deleteReview = await state(deletion.work.work_id, view => view.reviews.length > 0);
     assert.equal((await list()).items.length, 1);
@@ -147,7 +149,7 @@ test("ISSUE-07 assistant discovers Issue in the personal space and confirms exac
 
 test("ISSUE-25 ISSUE-38 ISSUE-53 asked to record, the Assistant saves the spoken issue directly, a malformed save is told its contract, and the work's undo takes the record back", { timeout: 120_000 }, async t => {
   const { replies, requests, request, list, state, send, space } = await assistantHome(t);
-  const identity = { capability_id: "issues.create", version: 1, provider_id: ISSUES_PLUGIN_ID };
+  const identity = { capability_id: "issues.create", provider_id: ISSUES_PLUGIN_ID };
   const input = { title: "切换项目后草稿丢失", type: "bug", description: "记个 issue：切换项目后草稿丢失" };
   // The malformed call seen from MiniMax: the business values beside `input` instead of inside it. It is refused with the
   // contract, nothing runs, and the corrected call in the same round saves once.

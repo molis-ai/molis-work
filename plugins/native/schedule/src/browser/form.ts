@@ -35,13 +35,12 @@ function readHints(page: SchedulePage, opening: number): Promise<void> {
   return read<Readiness>(page.host, "/readiness").then(ready => { if (opening === page.hinting) showHints(page, ready); }).catch(() => undefined);
 }
 
-/** The form for a new task or an edit; only a new one says that what it reads is chosen once it exists. */
+/** The form for a new task or an edit. */
 function open(page: SchedulePage, editing: string): void {
-  const { form, workbench } = page;
+  const { workbench } = page;
   page.editingTaskId = editing;
   const heading = workbench.querySelector("[data-schedule-form-title]");
   if (heading) heading.textContent = editing ? uiText.text("schedule.form.edit-title") : uiText.text("schedule.action.new");
-  required(form, "[data-schedule-form-reads]").hidden = Boolean(editing);
   setCreating(page, false);
   showMessage(page.errorEl, "");
   showForm(page);
@@ -99,7 +98,6 @@ async function submit(page: SchedulePage): Promise<void> {
       notify_important: data.get("notify_important") === "on",
     }, uiText.text("schedule.error.save"));
     form.reset();
-    if (!editing) page.created = result.task.task_id;
     await refreshStage(page, result.task.task_id, "task");
   } catch (error) {
     showMessage(page.errorEl, messageOf(error) || uiText.text("schedule.error.create"));

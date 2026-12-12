@@ -1,5 +1,5 @@
 import { escapeHtml as esc, icon, renderAlert, renderBadge, renderCard, renderEmpty, renderFrame, renderPopover, renderPreviewCard, renderTextarea } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { act, actOptions, choices, nextMark, plainMark, section, said, slot, sourceMark, text, when } from "./parts.js";
+import { act, actOptions, choices, nextMark, plainMark, section, said, slot, sourceMark, text, unavailableMark, when } from "./parts.js";
 import type { BriefChange, BriefPage, BriefProposal, BriefVersion, BriefView, Cite, Claim, NextMark, NextOption } from "./types.js";
 
 /**
@@ -90,9 +90,10 @@ function claimHtml(page: BriefPage, claim: Claim, index: number, names: Map<stri
   const conflict = !old && state.head?.proposal?.conflicts.find(entry => entry.claim_id === claim.claim_id);
   if (conflict) return `<li class="wb-claim">${conflictBlock(page, conflict.claim_id, conflict.mine, conflict.theirs)}</li>`;
   const change = !old && state.delta?.changes.find(entry => (entry.kind === "claim" || entry.kind === "cite") && entry.claim_id === claim.claim_id);
-  const tags = [claim.supplied_by === "owner" ? renderBadge({ label: text("claim.owner"), tone: "neutral" }) : "", claim.edited && claim.supplied_by !== "owner" ? renderBadge({ label: text("claim.edited"), tone: "neutral" }) : "",
-    change ? renderBadge({ label: text(change.kind === "claim" && change.change === "added" ? "claim.added" : "claim.changed"), tone: "info" }) : ""].join("");
   const gap = claim.cites.find(cite => cite.gap === "gone" || cite.gap === "unreadable")?.gap;
+  const tags = [claim.supplied_by === "owner" ? renderBadge({ label: text("claim.owner"), tone: "neutral" }) : "", claim.edited && claim.supplied_by !== "owner" ? renderBadge({ label: text("claim.edited"), tone: "neutral" }) : "",
+    claim.no_basis ? renderBadge({ label: text("claim.no-basis"), tone: "warning" }) : "", gap ? renderBadge({ label: text("claim.unreadable"), tone: "warning" }) : "",
+    change ? renderBadge({ label: text(change.kind === "claim" && change.change === "added" ? "claim.added" : "claim.changed"), tone: "info" }) : ""].join("");
   let after = gap ? renderAlert({ tone: "info", role: null, title: text("claim.gap.title"), body: text(`claim.gap.${gap}`) }) : "";
   if (old && state.thenNow === "now") {
     const now = state.head?.version?.claims.find(entry => entry.claim_id === claim.claim_id);
@@ -165,16 +166,18 @@ function changes(view: BriefView): string {
 function nextCard(page: BriefPage, option: NextOption, mark: NextMark | undefined, primary: boolean): string {
   const busy = Boolean(page.state.busy), card = mark?.card ?? (option.act.kind === "card" ? option.act.card : null);
   const state = mark?.state;
-  const kicker = option.act.kind === "card" ? text("next.kicker", { provider: option.act.card.provider }) : text("next.kicker-assistant");
+  const unavailable = option.act.kind === "unavailable";
+  const kicker = option.act.kind === "card" ? text("next.kicker", { provider: option.act.card.provider }) : unavailable ? text("sec.next") : text("next.kicker-assistant");
   const target = card?.target ? `<p class="wb-step__target">${esc(`${text("next.on")} ${card.target.title}`)}</p>` : "";
   const outcome = state === "stale" ? text("next.stale-note") : state === "unknown" ? text("next.unknown-note") : (state === "done" || state === "failed") && card?.outcome ? said.text(card.outcome) : "";
-  const body = `<p class="wb-step__why">${esc(option.why)}</p>${target}${option.subject && !card?.target ? slot("next", option.subject) : ""}${outcome ? `<p class="wb-muted">${esc(outcome)}</p>` : ""}`;
+  const body = `<p class="wb-step__why">${esc(option.why)}</p>${target}${option.subject && !card?.target ? slot("next", option.subject) : ""}${outcome ? `<p class="wb-muted">${esc(outcome)}</p>` : ""}${
+    unavailable && !state ? `<p class="wb-muted">${esc(text("next.unavailable-note"))}</p>` : ""}`;
   const run = option.act.kind === "card" ? act(text(state === "failed" ? "next.retry" : "next.do"), "run-next", { variant: primary ? "primary" : "secondary", value: option.option_id, disabled: busy, icon: state === "failed" ? "refresh" : undefined })
     : act(text("next.hand"), "hand-next", { variant: primary ? "primary" : "secondary", icon: "sparkles", value: option.option_id, disabled: busy });
   const footer = !state ? act(text("next.skip"), "skip-next", { variant: "ghost", value: option.option_id, disabled: busy }) + run
     : state === "failed" ? run : state === "later" || state === "handed" ? act(text("next.undo"), "undo-next", { variant: "ghost", icon: "undo", value: option.option_id, disabled: busy })
     : state === "unknown" ? act(text("next.clear"), "undo-next", { variant: "ghost", icon: "check", value: option.option_id, disabled: busy }) : "";
-  return renderCard({ className: "wb-step", title: option.text, description: kicker, action: state ? nextMark(state) : "", body, footer: footer ? `<div class="wb-actions wb-actions--end">${footer}</div>` : undefined });
+  return renderCard({ className: "wb-step", title: option.text, description: kicker, action: state ? nextMark(state) : unavailable ? unavailableMark() : "", body, footer: footer ? `<div class="wb-actions wb-actions--end">${footer}</div>` : undefined });
 }
 
 function next(page: BriefPage, view: BriefView): string {

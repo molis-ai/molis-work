@@ -1,8 +1,8 @@
 import { isDeepStrictEqual } from "node:util";
-import { ActionError, type ActionCallContext, type ActionClient, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionSchema, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CHARACTER_PLUGIN_ID } from "@molis-ai/molis-work-contracts/modules/characters";
 import {
-  KIT_REPORT_INPUT_TYPE, KIT_REPORT_OUTPUT_TYPE,
+  KIT_REPORT_INPUT_TYPE, KIT_REPORT_OUTPUT_SCHEMA, KIT_REPORT_OUTPUT_TYPE,
   type KitEntry, type KitKind, type KitPackId, type KitReport, type KitReportedEntry, type KitReportedPack, type KitRoleRef, type KitSource,
 } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { KIT_AGENT_DEFINITIONS_PROVIDER_ID, KIT_AGENT_MCP_PROVIDER_ID, KIT_AGENT_TOOLS_PROVIDER_ID, KIT_MCP_ACCESS_PROVIDER_ID, kitErrors,
@@ -43,9 +43,6 @@ export const KIT_SYSTEM_REPORTERS: Readonly<Record<string, KitSystemReporter>> =
   [PLUGIN_INSTALL_PROVIDER_ID]: { kinds: [], sources: [], packs: [], headers: true },
 };
 
-/** How long one reporter may take before the gatherer goes on without it (§4.7). */
-export const KIT_REPORT_TIMEOUT_MS = 5_000;
-
 /** What a plugin's own reporter may report: never a Skill, a tool or a pack header (§4.6). */
 const PLUGIN_KINDS: readonly KitKind[] = ["prompt", "role", "mcp"];
 const BUILTIN = "system:builtin", CHARACTERS = "system:characters";
@@ -56,39 +53,51 @@ type Issue = KitCatalog["issues"][number];
 interface Reporter { view: ActionView; system?: KitSystemReporter; install?: { id: string; plugin_id: string } }
 interface Answer { reporter: Reporter; report?: KitReport; issue?: number }
 
-/** Gather the kit in the caller's scope through the caller's own client: one discovery, one call per reporter, in parallel. */
-export async function gatherKit(caller: ActionCallContext, client: ActionClient, systemWords: SystemPackWords,
+/**
+ * A client that can list only the rows a selection keeps, each with its availability read now (the Host's own clients can): the kit
+ * then projects its reporters, never the whole directory.
+ */
+export type KitClient = ActionClient & {
+  discoverMatching?(context: ActionCallContext, select: (definition: ActionDefinition) => boolean): readonly ActionView[] | Promise<readonly ActionView[]>;
+};
+
+const reports = (action: Pick<ActionView["action"], "input_type" | "output_type">) => action.input_type === KIT_REPORT_INPUT_TYPE && action.output_type === KIT_REPORT_OUTPUT_TYPE;
+
+/** Gather the kit in the caller's scope through the caller's own client: one lookup of the reporters, one call per reporter, in parallel. */
+export async function gatherKit(caller: ActionCallContext, client: KitClient, systemWords: SystemPackWords,
   providerTitle?: (view: ActionView) => string): Promise<KitCatalog> {
   caller.signal?.throwIfAborted();
   const issues: Issue[] = [];
   const titleOf = (view: ActionView) => providerTitle?.(view) ?? view.provider.title;
   const issue = (view: ActionView, message: string) => issues.push({ provider_id: view.provider.provider_id, title: titleOf(view), message }) - 1;
-  const reporters = (await client.discover(caller)).filter(view => view.action.input_type === KIT_REPORT_INPUT_TYPE && view.action.output_type === KIT_REPORT_OUTPUT_TYPE)
+  // Which reporters there are and whether each may answer is read at every call: a plugin turned off or a grant taken back shows at once.
+  const listed = client.discoverMatching ? await client.discoverMatching(caller, definition => reports(definition.action)) : await client.discover(caller);
+  const reporters = listed.filter(view => reports(view.action))
     .flatMap(view => { const reporter = reporterOf(view); return reporter ? [reporter] : []; });
   caller.signal?.throwIfAborted();
   const answers = await Promise.all(reporters.map(async (reporter): Promise<Answer> => {
     const { view } = reporter;
     if (!view.availability.available) return { reporter, issue: issue(view, view.availability.reason) };
-    // A reporter that does not answer in time is cut off: its packs read 「没读到」, the rest of the page is not held up.
+    // Decision 88 / D8: no platform wall-clock timeout; waits until the reporter answers, fails, or the caller's signal cancels the gather.
     caller.signal?.throwIfAborted();
     const controller = new AbortController();
-    const timeoutError = new ActionError("actions.timeout", "上报超时");
     const onAbort = () => controller.abort(caller.signal!.reason);
     caller.signal?.addEventListener("abort", onAbort, { once: true });
-    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const report = await new Promise<KitReport>((resolve, reject) => {
-        const stop = () => reject(caller.signal?.aborted ? caller.signal.reason : timeoutError);
+        const stop = () => reject(caller.signal!.reason);
         if (caller.signal?.aborted) {
           reject(caller.signal.reason);
           return;
         }
         controller.signal.addEventListener("abort", stop, { once: true });
-        timer = setTimeout(() => controller.abort(timeoutError), KIT_REPORT_TIMEOUT_MS);
-        client.invoke({ ...caller, signal: controller.signal }, { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, {})
+        client.invoke({ ...caller, signal: controller.signal }, { capability_id: view.capability_id, provider_id: view.provider.provider_id }, {})
           .then(answer => resolve(answer as KitReport), reject);
       });
       caller.signal?.throwIfAborted();
+      if (!matchesKitReportSchema(report, KIT_REPORT_OUTPUT_SCHEMA)) {
+        throw kitErrors.report_invalid("上报内容不符合能力包合同或包含未声明字段");
+      }
       const ids = new Set<string>();
       for (const entry of report.entries) {
         if (ids.has(entry.entry_id)) throw kitErrors.report_invalid(`重复的条目 ${entry.entry_id}`);
@@ -100,7 +109,6 @@ export async function gatherKit(caller: ActionCallContext, client: ActionClient,
       if (error instanceof Error && error.name === "AbortError") throw error;
       return { reporter, issue: issue(view, error instanceof ActionError ? error.message : "暂时读不到") };
     } finally {
-      clearTimeout(timer);
       caller.signal?.removeEventListener("abort", onAbort);
     }
   }));
@@ -212,8 +220,8 @@ function assemble(systemWords: SystemPackWords, headers: ReadonlyMap<string, Kit
   }
   for (const header of headers.values()) {
     const id = `plugin:${header.source.install_id}`;
-    packs.set(id, { pack_id: id, kind: "plugin", name: header.source.title, description: header.description, source: header.source, version: { label: header.source.version },
-      ...(header.upgraded ? { upgraded: header.upgraded } : {}), state: { kind: header.status === "enabled" ? "active" : header.status }, roles: [], skills: [], mcp: [], tools: [],
+    packs.set(id, { pack_id: id, kind: "plugin", name: header.source.title, description: header.description, source: header.source,
+      state: { kind: header.status === "enabled" ? "active" : header.status }, roles: [], skills: [], mcp: [], tools: [],
       export: { package: false, prompt_overrides: false, references: false } });
   }
   // An uninstalled pack is its header only: no entries are listed for what is gone (§4.4, §4.10).
@@ -224,7 +232,6 @@ function assemble(systemWords: SystemPackWords, headers: ReadonlyMap<string, Kit
   for (const tool of tools) tool.in_packs = [...packs.values()].filter(pack => pack.tools.includes(tool.key)).map(pack => pack.pack_id);
   for (const pack of packs.values()) {
     pack.state = stateOf(pack, kept, answers);
-    pack.roles = pack.roles.slice(0, 64);
   }
   return { packs: [...packs.values()].sort(byAttention), entries: kept, ...(scenes !== undefined ? { scenes } : {}), issues };
 }
@@ -273,4 +280,68 @@ function couldHold(reporter: Reporter, pack: KitPack): boolean {
 const NEEDS_ATTENTION = new Set<KitPackState["kind"]>(["attention", "unknown"]);
 function byAttention(a: KitPack, b: KitPack): number {
   return Number(NEEDS_ATTENTION.has(b.state.kind)) - Number(NEEDS_ATTENTION.has(a.state.kind)) || a.name.localeCompare(b.name);
+}
+
+/**
+ * Enforces the closed `KIT_REPORT_OUTPUT_SCHEMA` directly at the gatherer boundary (`S-kit-catalog`, `C-02`):
+ * any undeclared field (such as a prompt/skill `body`, secret, or raw local path) voids the reporter's whole answer.
+ * `manage.href` pattern validation is left to `safeLocalPathname`, which strips unsafe links per entry.
+ */
+function matchesKitReportSchema(value: unknown, rawSchema: ActionSchema, propertyKey?: string): boolean {
+  const schema = rawSchema as Record<string, unknown>;
+  if ("const" in schema && !isDeepStrictEqual(value, schema.const)) return false;
+  if (Array.isArray(schema.enum) && !schema.enum.some(option => isDeepStrictEqual(value, option))) return false;
+  if (schema.type !== undefined) {
+    const types = Array.isArray(schema.type) ? schema.type : [schema.type];
+    const ok = types.some(kind => {
+      if (kind === "null") return value === null;
+      if (kind === "array") return Array.isArray(value);
+      if (kind === "object") return value !== null && typeof value === "object" && !Array.isArray(value);
+      if (kind === "integer") return typeof value === "number" && Number.isInteger(value);
+      return typeof value === kind;
+    });
+    if (!ok) return false;
+  }
+  if (typeof value === "string") {
+    if (typeof schema.minLength === "number" && value.length < schema.minLength) return false;
+    if (typeof schema.maxLength === "number" && value.length > schema.maxLength) return false;
+    if (typeof schema.pattern === "string" && propertyKey !== "href" && !new RegExp(schema.pattern, "u").test(value)) return false;
+  }
+  if (typeof value === "number") {
+    if (typeof schema.minimum === "number" && value < schema.minimum) return false;
+  }
+  if (Array.isArray(value) && schema.items && typeof schema.items === "object") {
+    if (!value.every(item => matchesKitReportSchema(item, schema.items as ActionSchema))) return false;
+  }
+  if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+    const record = value as Record<string, unknown>;
+    const properties = (schema.properties && typeof schema.properties === "object" ? schema.properties : {}) as Record<string, ActionSchema>;
+    if (Array.isArray(schema.required)) {
+      for (const req of schema.required) {
+        if (!Object.hasOwn(record, req) || record[req] === undefined) return false;
+      }
+    }
+    for (const key of Object.keys(record)) {
+      if (schema.propertyNames && typeof schema.propertyNames === "object"
+        && !matchesKitReportSchema(key, schema.propertyNames as ActionSchema)) return false;
+      const child = record[key];
+      if (Object.hasOwn(properties, key)) {
+        if (child !== undefined && !matchesKitReportSchema(child, properties[key]!, key)) return false;
+      } else if (schema.additionalProperties === false) {
+        return false;
+      } else if (schema.additionalProperties && typeof schema.additionalProperties === "object") {
+        if (child !== undefined && !matchesKitReportSchema(child, schema.additionalProperties as ActionSchema, key)) return false;
+      }
+    }
+  }
+  if (schema.not && typeof schema.not === "object" && matchesKitReportSchema(value, schema.not as ActionSchema, propertyKey)) return false;
+  if (Array.isArray(schema.anyOf) && !schema.anyOf.some(branch => matchesKitReportSchema(value, branch as ActionSchema, propertyKey))) return false;
+  if (Array.isArray(schema.oneOf)) {
+    let matches = 0;
+    for (const branch of schema.oneOf) {
+      if (matchesKitReportSchema(value, branch as ActionSchema, propertyKey)) matches += 1;
+    }
+    if (matches !== 1) return false;
+  }
+  return true;
 }

@@ -1,4 +1,4 @@
-import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createHash } from "node:crypto";
 import {
   goalEventWorkStatuses,
@@ -67,7 +67,6 @@ export class GoalEventApplication {
   constructor(private readonly ports: GoalEventApplicationPorts) {}
 
   createIntent(input: CreateGoalIntentInput, options?: { hangRequirements?: boolean }): CreateGoalIntentResult {
-    assertCreateIntentKeys(input);
     const title = input.title?.trim();
     if (!title) throw new ActionError("goals.goal.title_required", "意图创建只需要能辨认的标题");
     const outcome = input.outcome?.trim() ?? "";
@@ -100,7 +99,6 @@ export class GoalEventApplication {
         actor_id: input.actor_id,
         actor_kind: input.actor_kind,
         idempotency_key: `${input.idempotency_key}::identity`,
-        reason: "保存原始意图",
       });
       const hung = this.ports.events.intent.recordArtifacts({
         project_id: result.goal.project_id,
@@ -119,7 +117,6 @@ export class GoalEventApplication {
           to_goal_id: parentGoalId,
           type: "part_of",
           state: "active",
-          reason: "创建 Goal 时指定上级 Goal",
         }, {
           actor_id: input.actor_id,
           idempotency_key: `${input.idempotency_key}::parent`,
@@ -131,7 +128,6 @@ export class GoalEventApplication {
           to_goal_id: dependencyGoalId,
           type: "depends_on",
           state: "active",
-          reason: "创建 Goal 时指定上游依赖",
         }, {
           actor_id: input.actor_id,
           idempotency_key: `${input.idempotency_key}::dep::${dependencyGoalId}`,
@@ -230,6 +226,18 @@ export class GoalEventApplication {
       if (rows.length <= limit) return { goals: items, next_cursor: null, observed_event_cursor: observed };
       cursor = rows[rows.length - 1]!;
     }
+  }
+
+  /** Every current Goal in directory order, read page by page. */
+  directoryItems(projectId: string): GoalEventDirectoryItem[] {
+    const items: GoalEventDirectoryItem[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = this.listGoals({ project_id: projectId, limit: 100, ...(cursor ? { after_cursor: cursor } : {}) });
+      items.push(...page.goals);
+      cursor = page.next_cursor ?? undefined;
+    } while (cursor);
+    return items;
   }
 
   readDirectoryItem(projectId: string, goalId: string): GoalEventDirectoryItem | null {
@@ -361,21 +369,6 @@ function reportSummary(event: Extract<GoalWorkEventRecord, { kind: "report" }>):
     received_at: event.received_at,
     journal_seq: event.journal_seq,
   };
-}
-
-const CREATE_INTENT_KEYS = new Set([
-  "project_id", "title", "outcome", "why", "business_logic", "priority", "goal_id",
-  "actor_id", "actor_kind", "idempotency_key", "parent_goal_id", "dependency_goal_ids",
-  "requirements", "source_kind",
-]);
-
-const intentErrors = defineErrorCodes("goals.intent", { unexpected_field: "invalid" });
-
-function assertCreateIntentKeys(input: CreateGoalIntentInput): void {
-  const unexpected = Object.keys(input).filter((key) => !CREATE_INTENT_KEYS.has(key));
-  if (unexpected.length) {
-    throw intentErrors.unexpected_field(`不能使用未许可字段：${unexpected.join("、")}`, { fields: unexpected });
-  }
 }
 
 function uniqueIds(values: string[] | undefined): string[] {

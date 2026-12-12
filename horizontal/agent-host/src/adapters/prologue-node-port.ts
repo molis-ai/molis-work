@@ -1,25 +1,28 @@
-import { matchCommandReceipts, type CommandReceiptMatch } from "./prologue-command-receipts.js";
+import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
+import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
+import { matchCommandReceipts, readCommandReceipt } from "./prologue-command-receipts.js";
 import { personalContinuationOpenings } from "./prologue-session-opening.js";
 import { bindBusinessSubagent } from "./prologue-business-child.js";
-import { childRoleRestorer } from "./prologue-child-setup.js";
+import { rolePromptReader } from "./prologue-role-materials.js";
+import { childPromptDelivery, childRoleRestorer } from "./prologue-child-setup.js";
 import { stopSdkRun } from "./prologue-stop-run.js";
 import { parentsFirst, purgeConversations } from "./prologue-session-purge.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
-import { bindExistingWorkDelegation } from "./prologue-work-delegation.js";
+import { bindExistingWorkDelegation } from "./prologue-delegations.js";
 import { subagentAuthorityProblem } from "./prologue-subagent-conversation.js";
 import { answerPending, readPendingQuestion, childQuestionScope } from "./prologue-question-port.js";
 import { readOriginalInput, resolveOriginalInput, originalInputIdByKey, sessionNotifier } from "./prologue-original-inputs.js";
 import { createHash } from "node:crypto";
 import { realpath } from "node:fs/promises";
-import { WORKSPACE_COMMAND_RECEIPT_KIND, isTerminalEventType, DEFAULT_CONTEXT_WINDOW_TOKENS, createRuntime, type ConditionCheckers, type ExactRef, type ModelRequestObserved, type QueuedTask, type Runtime, type SessionOpeningReader, type SubagentHandle } from "@prologue/sdk";
-import { AGENT_TEXT_MATERIAL_CHARS, type AgentCommandOutput, type AgentReviewReceipt, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalEventType, DEFAULT_CONTEXT_WINDOW_TOKENS, createRuntime, type ConditionCheckers, type ExactRef, type ModelRequestObserved, type QueuedTask, type Runtime, type SessionOpeningReader, type SubagentHandle } from "@prologue/sdk";
+import type { TrackTextRun } from "./prologue-inference.js";
+import { type AgentReviewReceipt, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MAX_SKILL_BODY_CHARS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { GATEWAY_TOOLS, HOST_GOVERNED_TOOLS } from "./prologue-action-gateway.js";
 import type { createPrologueCheckpoints } from "./prologue-checkpoints.js";
 import { createCollaborationHost, type ContinuationStarts, type DispatchChecks } from "./prologue-collaboration.js";
 import { createPrologueImageIntake } from "./prologue-images.js";
 import { createProloguePluginOperations, PLUGIN_OPERATION_REVIEW_RULE } from "./prologue-plugin-operations.js";
-import { MAX_BROADCAST } from "./prologue-messages.js";
 import { workPaths } from "./prologue-conversation-board.js";
 import { queuedInput, type createPrologueRecovery } from "./prologue-recovery.js";
 import { startPrologueRun, type RunDeps } from "./prologue-run.js";
@@ -29,13 +32,14 @@ import { runModelParams } from "./prologue-run-params.js";
 import type { createPrologueSchedule } from "./prologue-schedule.js";
 import { createPrologueSubagents, exactCharacterKey, runLineage, SUBAGENT_DEFAULT_MAX_ATTEMPTS, type PrologueSubagentHooks } from "./prologue-subagents.js";
 import { surfaceRules, type PrologueSurfaces } from "./prologue-surfaces.js";
-import { agentExecutionRules } from "./prologue-taskboard.js";
+import { agentExecutionRules } from "./prologue-execution-rules.js";
 import type { PrologueRuntimePort } from "./prologue.js";
 import { PROLOGUE_RUNTIME_ID } from "./prologue-adapter-capabilities.js";
 import { RUN_MATERIAL_BYTES } from "./prologue-frozen.js";
 import { agentErrors } from "../errors.js";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MAX_COMPOSED_INSTRUCTION_CHARS, readResource, sameRef, stageTextResource, unexecutedApprovalCallOf, type DispatchControl, type DispatchGuard, type NodeHost, type PrologueNodeAdapterOptions, type RoundState } from "./prologue-node-kit.js";
+import { QUESTIONNAIRE_OVERRIDES } from "./prologue-questions.js";
+import { readResource, sameRef, stageTextResource, unexecutedApprovalCallOf, type DispatchControl, type DispatchGuard, type NodeHost, type PrologueNodeAdapterOptions, type RoundState } from "./prologue-node-kit.js";
 import { SESSION_INDEX_SCHEMA, sameSessionOwner, type SessionIndex, type SessionIndexStore } from "./prologue-session-index.js";
 import type { createPrologueMemoryAuthority } from "./prologue-memory-authority.js";
 import type { ReviewDecisionStore } from "../review-decisions.js";
@@ -45,9 +49,6 @@ import type { ReviewDecisionStore } from "../review-decisions.js";
  * `initializePrologueNodeAdapter`, which now only puts the parts together).
  */
 
-/** Turns a subagent may take when its dispatch does not say; the user set it to 20. */
-export const SUBAGENT_DEFAULT_TURNS = 20;
-
 /** The Prologue runtime on the Node host, with the Host's limits, posture and the rules every round runs under. */
 /**
  * The Runtime is given the effects layer's own host and guard, never the Node host underneath: a refused start's board
@@ -56,8 +57,11 @@ export const SUBAGENT_DEFAULT_TURNS = 20;
  * compile. The mark catches a wrong wiring, not a deliberate one: a copy that keeps the mark (`Object.assign`, a storage rebuilt
  * from pieces) still type-checks.
  */
-export function createNodeRuntime(options: PrologueNodeAdapterOptions, effects: Pick<PrologueEffects, "runtimeHost" | "storageGuard">, runScheduled: (task: QueuedTask) => Promise<void>, surfaceHost: () => PrologueSurfaces | undefined, dispatchChecks: DispatchChecks, conditionCheckers: ConditionCheckers, memoryAccess: ReturnType<typeof createPrologueMemoryAuthority>, modelRequests: RoundState["modelRequests"], starts: ContinuationStarts,
+export function createNodeRuntime(options: PrologueNodeAdapterOptions, effects: Pick<PrologueEffects, "runtimeHost" | "storageGuard">, runScheduled: (task: QueuedTask, signal: AbortSignal) => Promise<void>, surfaceHost: () => PrologueSurfaces | undefined, dispatchChecks: DispatchChecks, conditionCheckers: ConditionCheckers, memoryAccess: ReturnType<typeof createPrologueMemoryAuthority>, modelRequests: RoundState["modelRequests"], starts: ContinuationStarts,
   boardAccess: NonNullable<Parameters<typeof createRuntime>[0]["boardAccess"]>, sessionsReach: (from: ExactRef<"session">, to: ExactRef<"session">) => boolean) {
+  const budgets = options.budgets ?? DEFAULT_ASSISTANT_BUDGETS;
+  // Decision 88: retain the envelope TTL and the upper bound for explicitly timed waits.
+  const UNBOUNDED_WAIT_HORIZON_MS = 100 * 365 * 24 * 60 * 60 * 1000;
   return createRuntime({
     app: options.app,
     host: effects.runtimeHost,
@@ -82,15 +86,15 @@ export function createNodeRuntime(options: PrologueNodeAdapterOptions, effects: 
     // Each request a round's loop sends, as the runtime handed it to the Host, for the round's work record (observation, batch 28).
     onModelRequest: request => { for (const listen of modelRequests) { try { listen(request); } catch { /* a listener's fault stays its own */ } } },
     slots: {
+      // R8: the SDK slot contract requires a semantic version for this implementation.
+      ...(memoryAccess.recaller ? { "memory-recaller": { implementation: memoryAccess.recaller.algorithm, version: "1.0.0", impl: memoryAccess.recaller } } : {}),
       ...(memoryAccess.extractor ? { "memory-extractor": { implementation: "molis-host-memory-extractor", version: "1.0.0", impl: memoryAccess.extractor } } : {}),
     },
-    // The runtime's turn default is what a subagent gets when its dispatch names none; the user set it to 20.
-    // A request between sessions may wait for the other side's whole round, or a restart: a week, not half an hour.
-    // Background commands belong to the session and keep running after its round (the person's decision), at most four
-    // at a time; a step waits up to a week, like a request.
+    // The SDK requires numeric limits. Leave whole letters and original inputs within the JS string capacity.
+    // Background commands belong to the session and keep running after its round (the person's decision).
     // Images from one folder use one intake batch. Prologue also reads this intake limit when mounting a run's text resources.
-    config: { ...(options.memory ? { memory: options.memory.policy } : {}), delivery: { defaultTtlMs: 7 * 24 * 60 * 60 * 1000, maxPeopleBodyChars: 24_000 }, background: { outliveRun: true, maxPerSession: 4 }, waits: { maxDeadlineMs: 7 * 24 * 60 * 60 * 1000 }, agent: { maxTurns: SUBAGENT_DEFAULT_TURNS }, skill: { maxBodyChars: MAX_SKILL_BODY_CHARS }, tool: { deferToolSchemasBeyond: 32, maxTimeoutMs: Number.MAX_SAFE_INTEGER, observation: { maxLines: 1000, maxBytes: 64 * 1024 }, ...(options.questionTypes?.length ? { askUserQuestionTypes: options.questionTypes } : {}),
-      ...(options.referenceKinds?.length && options.questionTypes?.includes("reference") ? { askUserReferenceKinds: options.referenceKinds } : {}) }, context: { maxInstructionChars: MAX_COMPOSED_INSTRUCTION_CHARS, maxUntrustedChars: AGENT_TEXT_MATERIAL_CHARS }, resource: { publish: { maxBytes: RUN_MATERIAL_BYTES.item, maxTotalBytes: 512 * 1024 * 1024 }, intake: { maxItemsPerBatch: Number.MAX_SAFE_INTEGER, maxItemBytes: RUN_MATERIAL_BYTES.item, maxBatchBytes: RUN_MATERIAL_BYTES.batch } }, model: { images: { maxResponseBytes: 40 * 1024 * 1024, maxImageBytes: 20 * 1024 * 1024, maxImages: 4 } } },
+    config: { orchestration: { board: { maxNodes: Number.MAX_SAFE_INTEGER } }, ...(options.memory ? { memory: options.memory.policy } : {}), delivery: { defaultTtlMs: UNBOUNDED_WAIT_HORIZON_MS, maxPeopleBodyChars: Number.MAX_SAFE_INTEGER }, session: { maxInputOriginalChars: Number.MAX_SAFE_INTEGER }, background: { outliveRun: true, maxPerSession: budgets.backgroundPerSession }, waits: { maxDeadlineMs: UNBOUNDED_WAIT_HORIZON_MS }, agent: { maxTurns: budgets.childTurns }, skill: { maxBodyChars: MAX_SKILL_BODY_CHARS }, tool: { deferToolSchemasBeyond: budgets.eagerToolSchemas, maxTimeoutMs: Number.MAX_SAFE_INTEGER, observation: { maxLines: budgets.observationLines, maxBytes: budgets.observationBytes }, questionnaire: QUESTIONNAIRE_OVERRIDES, ...(options.questionTypes?.length ? { askUserQuestionTypes: options.questionTypes } : {}),
+      ...(options.referenceKinds?.length && options.questionTypes?.includes("reference") ? { askUserReferenceKinds: options.referenceKinds } : {}) }, context: { maxInstructionChars: budgets.instructionChars, maxUntrustedChars: budgets.untrustedChars }, resource: { publish: { maxBytes: RUN_MATERIAL_BYTES.item, maxTotalBytes: 512 * 1024 * 1024 }, intake: { maxItemsPerBatch: Number.MAX_SAFE_INTEGER, maxItemBytes: RUN_MATERIAL_BYTES.item, maxBatchBytes: RUN_MATERIAL_BYTES.batch } }, model: { images: { maxResponseBytes: 40 * 1024 * 1024, maxImageBytes: 20 * 1024 * 1024, maxImages: budgets.imagesPerResponse } } },
     network: { model: true, mcp: true, loopback: true },
     posture: { sandbox: options.reviewQueue ? "workspace-write" : "read-only" },
     // A step's wait only says what the step waits for and ends the run; what it rests on is checked when it is registered (prologue-checkers.ts).
@@ -113,7 +117,7 @@ export function createNodeRuntime(options: PrologueNodeAdapterOptions, effects: 
 export function createNodePluginOperations(options: PrologueNodeAdapterOptions, host: NodeHost, runtime: Runtime, decisions: ReviewDecisionStore) {
   if (!options.reviewQueue) return undefined;
   const kind = `molis-plugin-operation-${createHash("sha256").update(options.app.appId).digest("hex").slice(0, 24)}`;
-  const update = async (id: string, patch: { failure_reason?: string; reconciliation?: NonNullable<AgentReviewReceipt["reconciliation"]> },
+  const update = async (id: string, patch: { failure_reason?: string; reconciliation?: NonNullable<AgentReviewReceipt["reconciliation"]> | undefined; reconciliation_undone?: { actor_id: string; at: string } | undefined },
     decided?: Pick<AgentReviewReceipt, "status" | "decided_by" | "decided_at" | "note">) => {
     const record = await host.storage.get({ kind, id });
     if (record?.tombstoned || !record && !decided) throw new Error("原插件操作的审查记录不可读取");
@@ -137,7 +141,8 @@ export function createNodePluginOperations(options: PrologueNodeAdapterOptions, 
     async saveFailure(id, reason) {
       await update(id, { failure_reason: reason });
     },
-    saveReconciliation: (id, reconciliation, decided) => update(id, { reconciliation }, decided),
+    saveReconciliation: (id, reconciliation, decided) => update(id, { reconciliation, reconciliation_undone: undefined }, decided),
+    undoReconciliation: (id, reconciliation_undone, decided) => update(id, { reconciliation: undefined, reconciliation_undone }, decided),
     async readDecision(id) {
       const record = await host.storage.get({ kind, id });
       if (!record || record.tombstoned) return undefined;
@@ -174,11 +179,11 @@ function prioritize(deps: PortDeps): NonNullable<PrologueRuntimePort["messages"]
       const other = await deps.index.read(overlap.conversation.session_id).catch(() => undefined);
       if (other && sameSessionOwner(other.owner, index.owner)) ownOverlaps.push(overlap);
     }
-    const targets = [...new Set(ownOverlaps.map(overlap => overlap.conversation.session_id))].slice(0, MAX_BROADCAST);
+    const targets = [...new Set(ownOverlaps.map(overlap => overlap.conversation.session_id))];
     const paths = [...new Set(ownOverlaps.flatMap(overlap => overlap.paths))];
     if (!targets.length) return { notified: [], paths: [] };
     // The person's word, said by the Host to each round running now: it is not a letter between the sessions' agents.
-    const text = `（宿主代用户发出）用户把会话「${mine.title.slice(0, 40)}」标成了优先。它要改 ${paths.join("、")}：请让出这些文件——先别再改它们，手头和它们有关的修改先停下，说明你停在哪里；等它做完或用户另行安排再继续。和这些文件无关的部分照常做。（标记人：${actorId}）`;
+    const text = `（宿主代用户发出）用户把会话「${mine.title}」标成了优先。它要改 ${paths.join("、")}：请让出这些文件——先别再改它们，手头和它们有关的修改先停下，说明你停在哪里；等它做完或用户另行安排再继续。和这些文件无关的部分照常做。（标记人：${actorId}）`;
     const notified: string[] = [];
     for (const target of targets) {
       const run = state.liveSessions.get(target), active = run ? state.activeRuns.get(run) : undefined;
@@ -202,11 +207,11 @@ function projectBoardPort(deps: PortDeps): NonNullable<PrologueRuntimePort["proj
       let armed: { waitId: string; already: boolean };
       try {
         armed = await deps.waitsPort.queueBehind(index.ref, { board: queued.board.id, node: queued.cell }, { board: queued.target.board, node: queued.target.node },
-          `等「${queued.target.title.slice(0, 40)}」办完后再开始`);
+          `等「${queued.target.title}」办完后再开始`);
       } catch (error) {
         // That conversation is already waiting on this one: they would wait on each other for ever.
         await giveUp("没有排上：会互相等待");
-        if ((error as { code?: unknown }).code === "WAIT_CYCLE") throw new Error(`不能这样等：「${queued.target.title.slice(0, 40)}」那边已经在等这段对话，两边会一直互相等。先让其中一边继续，或者不等直接开始。`);
+        if ((error as { code?: unknown }).code === "WAIT_CYCLE") throw new Error(`不能这样等：「${queued.target.title}」那边已经在等这段对话，两边会一直互相等。先让其中一边继续，或者不等直接开始。`);
         throw error;
       }
       if (armed.already) {
@@ -221,30 +226,13 @@ function projectBoardPort(deps: PortDeps): NonNullable<PrologueRuntimePort["proj
   };
 }
 
-/** A single read and a batch verify exactly the same resource, authorized root, command and effect. */
-async function readReceipt(runtime: Runtime, runId: string, { event, root, check }: CommandReceiptMatch): Promise<AgentCommandOutput> {
-  const record = await readResource(runtime, event.receiptRef);
-  const receipt = record.receipt;
-  if (record.kind !== WORKSPACE_COMMAND_RECEIPT_KIND || record.version !== 1 || !sameRef(record.rootRef, root)
-    || typeof record.executable !== "string" || !Array.isArray(record.argv) || !record.argv.every((arg: unknown) => typeof arg === "string")
-    || !receipt || receipt.commandId !== event.commandId || !sameRef(receipt.effectRef, event.effectRef)
-    || typeof receipt.stdout !== "string" || typeof receipt.stderr !== "string" || typeof receipt.truncated !== "boolean"
-    || typeof receipt.timedOut !== "boolean" || typeof receipt.cancelled !== "boolean"
-    || receipt.exitCode !== undefined && !Number.isInteger(receipt.exitCode)
-    || receipt.stopReason !== undefined && !["cancelled", "timed-out"].includes(receipt.stopReason)) throw new Error("命令回执与这轮执行不一致，不能展示为已确认结果");
-  return { ref: { run_id: runId, call_id: event.callId }, command: [record.executable, ...record.argv.map((arg: string) => JSON.stringify(arg))].join(" "),
-    exit_code: receipt.exitCode ?? null, stdout: receipt.stdout, stderr: receipt.stderr, truncated: receipt.truncated,
-    timed_out: receipt.timedOut, cancelled: receipt.cancelled, ...(receipt.stopReason ? { stop_reason: receipt.stopReason } : {}),
-    ...(check ? { after_write_check: { checker_id: check.checker_id, display_name: check.display_name, version: check.version } } : {}) };
-}
-
 export function commandReceipts(deps: Pick<RunDeps, "runtime" | "index" | "state">):
   Required<Pick<PrologueRuntimePort, "readCommandOutput" | "readWriteChecks">> {
   return {
     async readCommandOutput(sessionId, ref) {
       const match = (await matchCommandReceipts(deps, sessionId, ref.run_id, new Set([ref.call_id]))).get(ref.call_id);
       if (!match) throw new Error(match === null ? "命令引用对应多次执行" : "没有这次命令的持久回执；结果未知，不能当作成功或自动重跑");
-      return readReceipt(deps.runtime, ref.run_id, match);
+      return readCommandReceipt(deps.runtime, ref.run_id, match);
     },
     async readWriteChecks(sessionId, runId, writeIds) {
       const found = await matchCommandReceipts(deps, sessionId, runId, new Set(writeIds.map(id => `${id}:diagnostics`)));
@@ -252,7 +240,7 @@ export function commandReceipts(deps: Pick<RunDeps, "runtime" | "index" | "state
       for (const call_id of writeIds) {
         const match = found.get(`${call_id}:diagnostics`);
         if (!match) continue;
-        const receipt = await readReceipt(deps.runtime, runId, match).catch(() => undefined);
+        const receipt = await readCommandReceipt(deps.runtime, runId, match).catch(() => undefined);
         if (receipt) results.push({ call_id, checker: receipt.after_write_check?.display_name ?? null,
           version: receipt.after_write_check?.version ?? null, exit_code: receipt.exit_code,
           timed_out: receipt.timed_out === true || receipt.stop_reason === "timed-out",
@@ -529,7 +517,7 @@ async function continueSubagentAttempt(
     ? await deps.options.modelConfiguration(parentAttempt.model_selection)
     : parentAttempt.frozen_model ?? await deps.options.modelConfiguration();
   if (!model) throw agentErrors.model_not_configured("当前未配置可用模型，不能重试子任务");
-  const credentialRef = await deps.credentials.prologueRefFor(model.credential_ref);
+  const credentialRef = await deps.credentials.modelRefFor(model.credential_ref);
   const params = runModelParams(model, parentAttempt.frozen.budget ?? null, parentAttempt.frozen.reasoning_effort);
   const cache = model.prompt_cache === undefined || model.prompt_cache === "off" ? {} : { promptCache: model.prompt_cache };
   const retryText = queued ? "" : text ?? (reason?.trim()
@@ -541,17 +529,22 @@ async function continueSubagentAttempt(
   execution?.assertSubagent?.(role);
   const { childIndex, baseFrozen, directory, directoryProof, rootRef, renewedRoot } = await prepareContinuationWorkspace(deps, input, parentIndex, parentAttempt, role);
   const business = parentAttempt.frozen.workspace === "business";
-  await restoreRole(child.character, role, child, business);
+  const delivery = childPromptDelivery(role, parentAttempt.frozen.model_context?.window_tokens, deps.options.budgets);
+  await restoreRole(child.character, role, child, business, delivery);
   const work = await bindExistingWorkDelegation(deps.delegations, execution?.delegation, parentAttempt.frozen.role_id, parentIndex.owner);
   const authority = continuationAuthority(deps, { parentRun, execution }, role, work,
     continuationGrantGuard(deps, parentRun, parentIndex.owner, parentAttempt, directory, directoryProof));
   const { assertCurrent, control, bound } = authority;
+  const reader = delivery.materials.length ? rolePromptReader(delivery.originals, child.session.id, assertCurrent, parentAttempt.frozen.model_context?.window_tokens, deps.options.budgets) : undefined;
   if (business) {
     if (!execution?.subagentGateway || !execution.beforeDispatch) throw agentErrors.capability_unavailable("业务子任务接续需要当前宿主动作授权");
     const gateway = await execution.subagentGateway(role, { runtime_id: PROLOGUE_RUNTIME_ID, session_id: child.session.id }).catch(error => { work?.release(); throw error; });
-    await bindBusinessSubagent(deps, child.session, role, gateway, child.tools ?? [], { assertCurrent, stopping: authority.stopping, work }).catch(error => { work?.release(); throw error; });
+    await bindBusinessSubagent(deps, child.session, role, gateway, child.tools ?? [], { assertCurrent, stopping: authority.stopping, work,
+      ...(parentAttempt.frozen.model_context ? { windowTokens: parentAttempt.frozen.model_context.window_tokens } : {}) }, reader).catch(error => { work?.release(); throw error; });
     const stopGuard = state.stopGuards.get(child.session.id);
     if (stopGuard) stopGuard.task = retryText;
+  } else if (reader) {
+    await runtime.sessions.open(child.session, { tools: [reader] });
   }
   // A new child attempt has its own ongoing authority; the submitting call still controls the SDK acceptance write.
   const continued = await deps.dispatchGuards.run(control, () => runtime.subagents.continue({
@@ -568,7 +561,7 @@ async function continueSubagentAttempt(
       model: model.model,
       credentialRef,
       ...(Object.keys(params).length ? { params } : {}),
-      timeoutMs: 180_000,
+      timeoutMs: MAX_TIMER_MS,
       messages: retryText ? [{ role: "user", text: retryText }] : [],
       ...cache,
     },
@@ -586,9 +579,6 @@ async function continueSubagentAttempt(
   state.activeRuns.set(newRunId, {
     live: () => ["prepared", "running"].includes(continued.run.state), policy: continued.policy,
     stop: () => stopSdkRun(continued.run), usePolicy: authority.usePolicy,
-    ...(rootRef && directory ? { workspace: {
-      owner: parentIndex.owner, directory, output: parentAttempt.frozen.directories?.output,
-    } } : {}),
     ...(work ? { work, workSelection: work.permission.mode !== "original", useExact: authority.useExact } : {}),
     assertAuthority: assertCurrent,
     steer: async text => { await continued.control.steer({ text, source: "app" }); },
@@ -669,7 +659,7 @@ async function continueSubagentAttempt(
 }
 
 function nodeSubagentsPort(deps: PortDeps): NonNullable<PrologueRuntimePort["subagents"]> {
-  const restoreRole = childRoleRestorer(deps.runtime);
+  const restoreRole = childRoleRestorer(deps.runtime, deps.options.budgets);
   const port = createPrologueSubagents(deps.runtime, async run => {
       const index = await deps.index.read(run.session_id), attempts = index?.attempts.filter(attempt => attempt.run_id === run.run_id) ?? [], attempt = attempts[0];
       if (!attempt || !attempt.frozen.directory && attempt.frozen.workspace !== "business") throw agentErrors.directory_unauthorized("原父任务没有工作区或业务归属");
@@ -688,7 +678,7 @@ function nodeSubagentsPort(deps: PortDeps): NonNullable<PrologueRuntimePort["sub
         errors: { ...attempt.subagent_errors, ...deps.state.subagentBridgeErrors.get(run.run_id) },
       };
     }, {
-      defaultMaxTurns: SUBAGENT_DEFAULT_TURNS,
+      defaultMaxTurns: (deps.options.budgets ?? DEFAULT_ASSISTANT_BUDGETS).childTurns,
       readQuestion: async (parent, child, id, revision) => readPendingQuestion(deps, { session_id: child.session.id, run_id: child.run.id }, id, revision, await childQuestionScope(deps.index, parent, child)),
       answerQuestion: async (parent, child, answer) => (await answerPending(deps, await childQuestionScope(deps.index, parent, child))({ session_id: child.session.id, run_id: child.run.id }, answer)) as "delivered" | "queued",
       async extendBudget(parentRun, subagentId, addAttempts) {
@@ -757,6 +747,7 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
     if (!from || !to || from.project_id !== project || !sameSessionOwner(from, to)) throw agentErrors.session_unknown("这封信不属于这个项目");
   };
   return {
+    budgets: deps.options.budgets,
     defaultContextWindowTokens: DEFAULT_CONTEXT_WINDOW_TOKENS,
     listenModelRequests(listen) {
       const heard = (request: ModelRequestObserved) => listen(request, () => runLineage(runtime, request.runId));
@@ -764,6 +755,21 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
     },
     unexecutedApprovalCall(run, waiting) {
       return unexecutedApprovalCallOf(runtime, run, waiting);
+    },
+    async readToolFailures(run) {
+      const saved = await deps.index.read(run.session_id);
+      const attempt = saved?.attempts.find(item => item.run_id === run.run_id);
+      const reasons = { ...attempt?.tool_refusals }, codes = { ...attempt?.tool_refusal_codes };
+      const pendings = await runtime.effects.pendings.readByOrigin({ session: run.session_id, run: run.run_id });
+      for (const pending of pendings) {
+        const origin = pending.origin;
+        if (pending.kind !== "effect-approval" || pending.state !== "settled" || !pending.effectRef
+          || origin?.session !== run.session_id || origin.run !== run.run_id || !origin.toolCall) continue;
+        const effect = runtime.effects.get(pending.effectRef);
+        if (effect?.state === "denied" && effect.proposal.origin?.session === run.session_id
+          && effect.proposal.origin.run === run.run_id && effect.proposal.origin.toolCall === origin.toolCall) reasons[origin.toolCall] = "declined";
+      }
+      return { reasons, codes };
     },
     readStepBoard: run => stepBoards.read(run),
     messages: {
@@ -841,11 +847,12 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
     inlineMethods: true,
     compaction: true,
     ...(deps.checkpoints ? { checkpoints: deps.checkpoints } : {}),
-    async saveRunTiming(run, timing) {
+    async saveRunTiming(run, timing, stopCategory) {
       await deps.index.update(run.session_id, index => {
         const attempt = index.attempts.find(item => item.run_id === run.run_id);
         if (!attempt) throw new Error("这轮执行不属于宿主会话索引，不能保存显示时间");
         attempt.timing = structuredClone(timing);
+        if (stopCategory === "model-idle") attempt.stop_category = stopCategory;
       });
     },
     actionTools: true,
@@ -860,16 +867,29 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
 
 /** Before a workspace is merged: no unfinished run may still write to, wait on, or hold an unknown outcome in those directories. */
 export function directoriesIdle(runtime: Runtime, index: SessionIndexStore) {
-  return async (paths: readonly string[]) => {
-    const open = await runtime.listOpenWork();
+  // The SDK lists live runs before it finishes reading waits and effects. Keep the exact starts overlapping
+  // each scan, including a text call that both starts and ends during it. Never wait for the model's reply.
+  const live = new Map<string, Promise<string | undefined>>();
+  const tracking = new Set([live]);
+  const trackTextRun: TrackTextRun = (sessionId, runId) => {
+    for (const runs of tracking) runs.set(sessionId, runId);
+    return () => live.delete(sessionId);
+  };
+  const assertDirectoriesIdle = async (paths: readonly string[]) => {
+    const textRuns = new Map(live);
+    tracking.add(textRuns);
+    const open = await runtime.listOpenWork().finally(() => tracking.delete(textRuns));
     if (open.unavailable.length) throw new Error("未能查清未结束执行，暂不能整合工作区");
     for (const item of open.items) {
-      if (!item.origin.session) continue; // Manual Git operations are guarded by the existing review queue.
-      const saved = await index.read(item.origin.session);
+      const session = item.origin.session;
+      if (!session && item.kind !== "run" && !item.origin.run) continue; // Manual Git operations are guarded by the existing review queue.
+      if (item.kind === "run" && session && textRuns.has(session) && await textRuns.get(session) === item.id) continue;
+      const saved = session && await index.read(session);
       if (!saved) throw new Error("未结束执行缺少目录归属，暂不能整合");
       const attempts = saved.attempts.filter(attempt => !item.origin.run || attempt.run_id === item.origin.run);
       if (!attempts.length || attempts.some(attempt => attempt.frozen.execution !== "read-only" && attempt.frozen.directory && paths.includes(attempt.frozen.directory.canonical_path)
         || attempt.subagent_roots?.some(root => paths.includes(root.path)))) throw new Error(`“${saved.title}”仍有涉及此目录的写入执行、待审或未知结果，请先核对原任务`);
     }
   };
+  return { assertDirectoriesIdle, trackTextRun };
 }

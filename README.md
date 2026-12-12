@@ -1,9 +1,5 @@
 # Molis Work
 
-> **Decision 70 (2026-11-28) Transition Notice**: All new code and reviews follow [`AGENTS.md`](AGENTS.md), [Decision 70](specs/post-anticorruption-roadmap/reference/decisions.md#decision-70), and the [Slimming & Unified Permissions Spec](specs/slimming-and-unified-permissions/spec.md).
-> Core target: enforce only the 12 Bucket C hard security floors (`C-01..C-12`) under the Non-Interference Principle; unify all plugins on unique UUIDs, per-partition SQLite databases, a single ExtensionHost, and lazy `srcdoc` iframes (zero runtime signing or plugin semver); consolidate default-permanent grants and same-scope cross-capability access (`scope_default`) in `UnifiedPermissionService`; and rebuild Plugin Studio as a specialized Coding Agent.
-> Any pre-113 notes below describing legacy database-version refusal, Home-level plugin DBs, publisher signing, Seatbelt sandboxing, or `tooling/versions.json` are transition-era records and will be updated or retired with code in Batches `113-2`–`113-8`.
-
 **English** | [简体中文](README.zh.md)
 
 Molis Work is a local-first **Agent OS**, **human-AI and team collaboration workbench**, and **multi-plugin platform**: you, the built-in Assistant, and external AI Runtimes work together across projects and mainlines on goals, sessions, feeds, code, documents and calendar, with every fact kept by the plugin or module that owns it (currently local single-Home collaboration, evolving toward shared team projects and team memory).
@@ -16,7 +12,7 @@ Molis Work keeps that record locally. Codex, Claude Code, OpenCode, or another c
 
 It does not ship a model: you configure models and keys in Settings, and the Assistant and plugins such as Coding, Schedule and the plugin studio run through the Home's one Prologue Runtime. External Harnesses still read and write through MCP; Molis Work does not dispatch work for you.
 
-The longer derivation (WeChat article, link forthcoming): *[placeholder — 公众号文章待发布]*. Draft: [From conversational facts to ledger facts](https://github.com/adeptify/article/blob/main/AI%E9%95%BF%E7%A8%8B%E4%BB%BB%E5%8A%A1-%E4%BB%8E%E5%AF%B9%E8%AF%9D%E6%80%81%E4%BA%8B%E5%AE%9E%E5%88%B0%E8%B4%A6%E6%9C%AC%E6%80%81%E4%BA%8B%E5%AE%9E.md).
+The longer derivation (WeChat article, link forthcoming): *[placeholder — article link forthcoming]*. Draft: [From conversational facts to ledger facts](https://github.com/adeptify/article/blob/main/AI%E9%95%BF%E7%A8%8B%E4%BB%BB%E5%8A%A1-%E4%BB%8E%E5%AF%B9%E8%AF%9D%E6%80%81%E4%BA%8B%E5%AE%9E%E5%88%B0%E8%B4%A6%E6%9C%AC%E6%80%81%E4%BA%8B%E5%AE%9E.md).
 
 ## Three ways to use it
 
@@ -54,7 +50,7 @@ The same local project in a browser. Desktop and Web share data under `~/.molis-
 
 ![Molis Work Web: Goal Tree (historical workspace surface)](docs/screenshots/showcase/web-workspace-en-dark.jpg)
 
-These images show the workspace, Goal list, Goal-bound terminal, and macOS status item. They are historical product surfaces, not the current Goal event document. The current Goal opens as a document: title, outcome, the current status callout, requirements and the timeline, whose events expand in place; the terminal is one switch away in the header.
+These images show the workspace, Goal list, historical Goal-bound terminal, and macOS status item. They are historical product surfaces, not the current Goal event document. The current Goal opens as a document: title, outcome, the current status callout, requirements and the timeline, whose events expand in place. The Goal-bound terminal shown in these historical captures has been retired (Decision 77); working terminals are now a platform capability owned by the Assistant and `services.terminal`.
 
 Built-in Runtime recipes cover Codex, Claude Code, OpenCode, Pi Agent, and Grok Build. Other Harnesses can use the same project through Molis Work's MCP server and authorized action tools.
 
@@ -62,7 +58,7 @@ Built-in Runtime recipes cover Codex, Claude Code, OpenCode, Pi Agent, and Grok 
 
 <p align="center">
   <img src="docs/screenshots/soft-workbench/home-en.jpg" width="49%" alt="Project home: today's work, a day strip, the Goal in progress and the day's events, with a note and things at hand in the margin">
-  <img src="docs/screenshots/soft-workbench/goals-en.jpg" width="49%" alt="Goals: a Goal opens as a document beside the Goal tree; the terminal is one switch away">
+  <img src="docs/screenshots/soft-workbench/goals-en.jpg" width="49%" alt="Goals: a Goal opens as a document beside the Goal tree">
 </p>
 <p align="center">
   <img src="docs/screenshots/soft-workbench/feed-en.jpg" width="49%" alt="Feed: a column of article cards beside a reading page">
@@ -73,7 +69,7 @@ Built-in Runtime recipes cover Codex, Claude Code, OpenCode, Pi Agent, and Grok 
   <img src="docs/screenshots/soft-workbench/phone-en.jpg" width="22%" alt="Project home at phone width with the two-row bottom bar">
 </p>
 <p align="center">
-  <sub>Captured from the current source with demo data. A mist-blue desk holds one continuous work surface; global navigation and the unified conversation live in the bottom bar. Every page shares one icon set, one type scale, four motion durations and a three-layer Dark mode. Visual spec: <a href="DESIGN.md">DESIGN.md</a>.</sub>
+  <sub>Soft Workbench with demo data. In the current workbench, use the top bar to switch projects and open plugins. The work line below keeps the Assistant and pending decisions in reach. See the <a href="docs/design/DESIGN.md">design guide</a>.</sub>
 </p>
 
 ## Core features
@@ -147,14 +143,11 @@ pnpm install:local
 
 # macOS: install the persistent Web service
 "$HOME/.molis-work/bin/molis-work" service install --home "$HOME/.molis-work" --confirm
-
-# Create a rebuildable demo kept separate from user data
-"$HOME/.molis-work/bin/molis-work" demo create --confirm
 ```
 
-Open `http://127.0.0.1:4173` and enter the demo project. In “Settings → AI & execution tools,” preview and confirm an integration, then **open a new Runtime Session**:
+Open `http://127.0.0.1:4173` and create or open a project (for repository development, `./Start.sh --env dev` starts an isolated dev Home directly). In “Settings → AI & execution tools,” preview and confirm an integration, then **open a new Runtime Session**:
 
-> Use Molis Work to connect to the demo project, open a Goal, and tell me the current judgment, what is already done, the next step, and the completion requirements.
+> Use Molis Work to connect to this project, open a Goal, and tell me the current judgment, what is already done, the next step, and the completion requirements.
 
 Runtimes read MCP and Skill manifests at Session startup, so a newly connected Runtime needs a new Session.
 
@@ -189,12 +182,12 @@ Each architecture ships separately because Molis Work's PTY native addon must ma
 
 ## Product boundaries
 
-- Content is stored in local SQLite under the Home (each partition has a main database and independent per-plugin SQLite databases; under [Decision 70](specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) all stateful plugins converge onto uniform per-partition databases with `WAL + NORMAL` and lazy connections); Molis Work does not bundle a model.
+- Content is stored in local SQLite under the Home (each partition has a main database and independent per-plugin SQLite databases with `WAL + synchronous=NORMAL` and lazy connections); Molis Work does not bundle a model.
 - Opening a page does not bind a Session, start a Runtime, or send a command.
 - Runtime integration, terminal launch, and accepted Goal changes require explicit action or confirmation.
-- All current work uses event records. Pre-1.0 development keeps a clean baseline with zero legacy migrations or dormant upgrade chains (old Claim/Run/Evidence/Review history and V3 import have been removed; Batches `113-2`–`113-8` retire remaining version locks and unify plugin storage, ExtensionHost execution, lazy `srcdoc` rendering, and `UnifiedPermissionService`).
+- All current work uses event records. Pre-1.0 development keeps a clean v1 baseline with zero legacy migrations, zero dormant upgrade chains, and zero historical format compatibility: only the single-Home exclusive write lock, idempotent `CREATE TABLE IF NOT EXISTS`, and multi-device conflict exits (`C-12`) remain; schema changes during pre-release development rebuild the local dev Home cleanly, and old Claim/Run/Evidence/Review history and V3 import have been removed.
 - Molis Work is a plugin base and its plugins: each plugin manages its own facts (Goals manages Goals and their closure); it does not replace a Harness or Agent Orchestration.
-- v0.2.0 introduced the event workflow and retired the legacy Runtime write protocol ([release notes](docs/releases/v0.2.0.md)); main has since removed the old-database upgrade path, so a project database at another version is refused and those upgrade steps no longer apply. Public macOS installers remain pending Developer ID signing and Apple notarization.
+- v0.2.0 introduced the event workflow and retired the legacy Runtime write protocol ([release notes](docs/releases/v0.2.0.md)); main has since removed the old-database upgrade path under the pre-release Clean v1 baseline, so those historical upgrade steps no longer apply. Public macOS installers remain pending Developer ID signing and Apple notarization.
 
 ## Further reading
 
@@ -204,7 +197,7 @@ Each architecture ships separately because Molis Work's PTY native addon must ma
 - [Runtime Protocol](docs/runtime.en.md)
 - [MCP Integration](docs/mcp.en.md)
 - [CLI & Development](docs/cli-and-development.en.md)
-- [Plugin 开发 Skill](skills/molis-plugin-dev/SKILL.md)
+- [Plugin Development Skill](skills/molis-plugin-dev/SKILL.md)
 
 For ongoing requirements and remaining work, see the [spec index](specs/README.md) and [backlog](specs/BACKLOG.md) (Chinese). The [0.1.x Bug Card Ledger](docs/molis-work-bug-cards.md) is historical; its workflows have been retired.
 

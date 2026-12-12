@@ -1,12 +1,10 @@
 import { noticeText, savedText } from "./fixtures/assistant-saved-text.js";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { RUN_MISSED_KEPT_MS } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentScheduleCapability, AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantRule, AssistantSavedText, AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
 import { AssistantFollowUpRecords, AssistantFollowUps, AssistantStore, FOLLOW_UP_KIND, type AssistantFollowUpPorts } from "@molis-ai/molis-work-app-local-host";
@@ -167,15 +165,7 @@ test("W4-05-02 attention rules are checked strictly and kept through the rules p
   assert.deepEqual(h.followUps.removeRule(rule!.rule_id), []);
 });
 
-test("W4-05-03 the collaborator depends on its own ports only: no import of another Assistant module's implementation", () => {
-  const source = readFileSync(new URL("../apps/local-host/src/assistant/assistant-followups.ts", import.meta.url), "utf8");
-  const siblings = [...source.matchAll(/from "\.\/([^"]+)"/g)].map(match => match[1]);
-  assert.deepEqual(siblings, ["assistant-errors.js", "assistant-saved-text.js"], "only the Assistant's shared error table and pure text reference constructor");
-  const imports = source.split("\n").filter(line => line.startsWith("import ")).join("\n");
-  assert.doesNotMatch(imports, /AssistantStore|AssistantService/, "the store and the service are reached through ports");
-});
-
-test("RES-04 a missed time is listed for the person, 现在做 starts that round once on the same path, 跳过 only takes it off; the queued times are the upcoming ones", async () => {
+test("RES-04 User 12-06 §5.3: missed follow-ups are never backfilled; upcoming times advance to the next slot and decideMissed returns gone", async () => {
   const h = harness("2026-11-11T08:00:00.000Z");
   const daily = await h.followUps.save({ work_id: "w1", text: "汇总今天的工作", at: "2026-11-11T10:00:00.000Z", label: "每日汇总", repeat: "daily" });
   const once = await h.followUps.save({ work_id: "w1", text: "看一眼合同", at: "2026-11-11T11:00:00.000Z", label: "看合同" });
@@ -184,53 +174,28 @@ test("RES-04 a missed time is listed for the person, 现在做 starts that round
   assert.deepEqual(view.upcoming.map(run => [run.title, run.due_at, run.needs, run.project_id]), [
     ["每日汇总", "2026-11-11T10:00:00.000Z", ["model"], null], ["看合同", "2026-11-11T11:00:00.000Z", ["model"], null]]);
   assert.deepEqual(view.missed, []);
+  assert.equal(view.expired, 0);
   assert.deepEqual(h.followUps.runsOverview(window("2026-11-11T08:00:00.000Z", 1)).upcoming, [], "nothing outside the window");
 
-  // Molis Work was off past both times: each is written down as missed, nothing is sent.
+  // Molis Work was off past both times: each is recorded as missed on `last`, nothing is sent, and neither enters a 7-day backfill queue.
   h.at("2026-11-11T12:00:00.000Z");
   await h.run(`fu-${daily.followup_id}-${Date.parse("2026-11-11T10:00:00.000Z")}`);
   await h.run(`fu-${once.followup_id}-${Date.parse("2026-11-11T11:00:00.000Z")}`);
   assert.equal(h.sent.length, 0);
   view = h.followUps.runsOverview(window("2026-11-11T12:00:00.000Z"));
-  assert.deepEqual(view.missed.map(run => [run.title, run.due_at, run.missed_at]), [
-    ["看合同", "2026-11-11T11:00:00.000Z", "2026-11-11T12:00:00.000Z"], ["每日汇总", "2026-11-11T10:00:00.000Z", "2026-11-11T12:00:00.000Z"]]);
+  assert.deepEqual(view.missed, [], "missed follow-ups are never queued for backfill");
+  assert.equal(view.expired, 0);
   assert.deepEqual(view.upcoming.map(run => [run.title, run.due_at]), [["每日汇总", "2026-11-12T10:00:00.000Z"]], "the daily one goes on to tomorrow");
-  const [contract, summary] = view.missed;
-
-  assert.deepEqual(await h.followUps.decideMissed({ run_id: summary!.run_id, decision: "run_now" }), { state: "started" });
-  assert.deepEqual(h.sent, [{ words: { owner: "workbench", key: "workbench.assistant-followup.scheduled-message",
-    args: [{ name: "label", kind: "text", text: "每日汇总" }, { name: "text", kind: "text", text: "汇总今天的工作" }] },
-    requestId: `fu-${daily.followup_id}-${Date.parse("2026-11-11T10:00:00.000Z")}` }],
-    "the round the time itself would have started, with its request id");
-  assert.deepEqual(await h.followUps.decideMissed({ run_id: summary!.run_id, decision: "run_now" }), { state: "gone" }, "a second click finds it decided");
-  assert.deepEqual(await h.followUps.decideMissed({ run_id: contract!.run_id, decision: "skip" }), { state: "skipped" });
-  assert.equal(h.sent.length, 1, "跳过 sends nothing");
-  assert.deepEqual(h.followUps.runsOverview(window("2026-11-11T12:00:00.000Z")).missed, [], "decided times leave the list");
-  assert.equal(h.followUps.list("w1").find(item => item.followup_id === daily.followup_id)!.next_at, "2026-11-12T10:00:00.000Z", "deciding leaves the next time alone");
+  const list = h.followUps.list("w1");
+  assert.equal(list.find(item => item.followup_id === daily.followup_id)?.last?.outcome, "missed");
+  assert.equal(list.find(item => item.followup_id === once.followup_id)?.last?.outcome, "missed");
+  assert.equal(list.find(item => item.followup_id === once.followup_id)?.enabled, false, "one-off follow-up disables once missed");
+  assert.deepEqual(await h.followUps.decideMissed({ run_id: `followup:${daily.followup_id}:${Date.parse("2026-11-11T10:00:00.000Z")}`, decision: "run_now" }), { state: "gone" });
   assert.deepEqual(await h.followUps.decideMissed({ run_id: "followup:nothing:1", decision: "skip" }), { state: "gone" });
-});
-
-test("RES-04 a missed time of a work since archived or a follow-up since removed is gone; a work in a round is refused, not started", async () => {
-  const h = harness("2026-11-11T08:00:00.000Z");
-  const first = await h.followUps.save({ work_id: "w1", text: "一", at: "2026-11-11T09:00:00.000Z", label: "一" });
-  const second = await h.followUps.save({ work_id: "w1", text: "二", at: "2026-11-11T09:30:00.000Z", label: "二" });
-  h.at("2026-11-11T11:00:00.000Z");
-  await h.run(`fu-${first.followup_id}-${Date.parse("2026-11-11T09:00:00.000Z")}`);
-  await h.run(`fu-${second.followup_id}-${Date.parse("2026-11-11T09:30:00.000Z")}`);
-  const [secondRun, firstRun] = h.followUps.runsOverview({ now: "2026-11-11T11:00:00.000Z", upcoming_until: "2026-11-12T11:00:00.000Z", expired_after: null }).missed;
-  h.working(true);
-  await assert.rejects(h.followUps.decideMissed({ run_id: firstRun!.run_id, decision: "run_now" }), { code: "assistant.busy" });
-  assert.equal(h.followUps.runsOverview({ now: "2026-11-11T11:00:00.000Z", upcoming_until: "2026-11-12T11:00:00.000Z", expired_after: null }).missed.length, 2, "a refused 现在做 keeps it on the list");
-  h.working(false);
-  await h.followUps.remove(first.followup_id);
-  assert.deepEqual(await h.followUps.decideMissed({ run_id: firstRun!.run_id, decision: "run_now" }), { state: "gone" });
-  h.works.set("w1", { ...h.works.get("w1")!, archived: true });
-  assert.deepEqual(await h.followUps.decideMissed({ run_id: secondRun!.run_id, decision: "run_now" }), { state: "gone" });
   assert.equal(h.sent.length, 0);
-  assert.deepEqual(h.followUps.runsOverview({ now: "2026-11-11T11:00:00.000Z", upcoming_until: "2026-11-12T11:00:00.000Z", expired_after: null }).missed, []);
 });
 
-test("a follow-up waits on a round the person has not checked and on a state that could not be read: skipped with its own reason, 现在做 refused", async () => {
+test("a follow-up waits on a round the person has not checked and on a state that could not be read: skipped with its own reason", async () => {
   for (const [state, key] of [["needs-check", "workbench.assistant-followup.needs-check"], ["unreadable", "workbench.assistant-followup.unreadable"]] as const) {
     const h = harness("2026-11-21T08:00:00.000Z");
     const due = "2026-11-21T09:00:00.000Z", saved = await h.followUps.save({ work_id: "w1", text: "看一眼", at: due, label: "一会儿看一眼" });
@@ -241,49 +206,7 @@ test("a follow-up waits on a round the person has not checked and on a state tha
     const last = h.followUps.list("w1")[0]!.last!;
     assert.deepEqual([last.outcome, last.detail], ["skipped", { owner: "workbench", key }]);
     assert.notEqual(savedText(last.detail, "zh"), savedText({ owner: "workbench", key: "workbench.assistant-followup.busy" }, "zh"), "not told as a round still running");
-    const missed = await h.followUps.save({ work_id: "w1", text: "补一次", at: "2026-11-21T09:30:00.000Z", label: "补一次" });
-    h.at("2026-11-21T11:00:00.000Z");
-    await h.run(`fu-${missed.followup_id}-${Date.parse("2026-11-21T09:30:00.000Z")}`);
-    const [run] = h.followUps.runsOverview({ now: "2026-11-21T11:00:00.000Z", upcoming_until: "2026-11-22T11:00:00.000Z", expired_after: null }).missed;
-    await assert.rejects(h.followUps.decideMissed({ run_id: run!.run_id, decision: "run_now" }), { code: "assistant.state" });
-    assert.equal(h.sent.length, 0);
   }
-});
-
-test("BL-missed-runs-never-expire a missed follow-up time waits seven days from its due time, then is skipped on its own and counted once", async () => {
-  const h = harness("2026-11-11T08:00:00.000Z");
-  const lapsed = await h.followUps.save({ work_id: "w1", text: "汇总", at: "2026-11-11T09:00:00.000Z", label: "过期的" });
-  const decided = await h.followUps.save({ work_id: "w1", text: "看看", at: "2026-11-11T09:30:00.000Z", label: "人跳过的" });
-  h.at("2026-11-11T11:00:00.000Z");
-  await h.run(`fu-${lapsed.followup_id}-${Date.parse("2026-11-11T09:00:00.000Z")}`);
-  await h.run(`fu-${decided.followup_id}-${Date.parse("2026-11-11T09:30:00.000Z")}`);
-  const window = (now: string, expiredAfter: string | null = null) => ({ now, upcoming_until: now, expired_after: expiredAfter });
-  const [skip, run] = h.followUps.runsOverview(window("2026-11-11T11:00:00.000Z")).missed;
-  assert.deepEqual(await h.followUps.decideMissed({ run_id: skip!.run_id, decision: "skip" }), { state: "skipped" });
-
-  const deadline = new Date(Date.parse("2026-11-11T09:00:00.000Z") + RUN_MISSED_KEPT_MS);
-  const before = new Date(deadline.getTime() - 1).toISOString();
-  assert.deepEqual(h.followUps.runsOverview(window(before)).missed.map(entry => entry.title), ["过期的"], "a moment before the seventh day it still waits");
-  assert.equal(h.followUps.runsOverview(window(before)).expired, 0);
-  // The computer was off across the seventh day and is back a day later.
-  const back = new Date(deadline.getTime() + 86_400_000).toISOString();
-  h.at(back);
-  assert.deepEqual(h.followUps.runsOverview(window(back)).missed, [], "found expired the moment it is back");
-  assert.equal(h.followUps.runsOverview(window(back)).expired, 1, "only the one nobody decided on");
-  assert.deepEqual(await h.followUps.decideMissed({ run_id: run!.run_id, decision: "run_now" }), { state: "gone" }, "现在做 after the seventh day finds it gone");
-  assert.equal(h.sent.length, 0, "nothing expired is sent");
-  assert.equal(h.followUps.runsOverview(window(back, back)).expired, 0, "once told, not said again");
-});
-
-test("BL-missed-runs-never-expire a follow-up time written down only after the person was last told is still counted once", async () => {
-  const h = harness("2026-11-11T08:00:00.000Z");
-  const late = await h.followUps.save({ work_id: "w1", text: "汇总", at: "2026-11-11T09:00:00.000Z", label: "晚记下的" });
-  // Its seven days ran out on the 18th; the summary of the 19th could not hold it, because the run only came up on the 20th.
-  h.at("2026-11-20T09:00:00.000Z");
-  await h.run(`fu-${late.followup_id}-${Date.parse("2026-11-11T09:00:00.000Z")}`);
-  const window = (now: string, expiredAfter: string | null) => ({ now, upcoming_until: now, expired_after: expiredAfter });
-  assert.equal(h.followUps.runsOverview(window("2026-11-20T09:01:00.000Z", "2026-11-19T09:00:00.000Z")).expired, 1, "said once");
-  assert.equal(h.followUps.runsOverview(window("2026-11-20T09:02:00.000Z", "2026-11-20T09:01:00.000Z")).expired, 0, "and not again");
 });
 
 test("F-host-subsystems-03 save rolls back DB row when enqueue fails and forwards control without holdWork", async () => {
@@ -356,4 +279,28 @@ test("F-host-subsystems-03 save rolls back DB row when enqueue fails and forward
   );
   assert.deepEqual(followUps.list("w1"), [], "queue failure must leave no ghost follow-up in SQLite");
   db.close();
+});
+
+test("a scheduler that becomes ready long after startup attaches, then stops retrying", async t => {
+  const { attachWebAssistant } = await import("../apps/local-host/dist/web-assistant.js");
+  const { createServer } = await import("node:http");
+  const directory = await mkdtemp(join(tmpdir(), "molis-late-scheduler-"));
+  const server = createServer(), started = Promise.withResolvers<void>();
+  t.after(() => { server.emit("close"); return rm(directory, { recursive: true, force: true }); });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let available = false, attempts = 0, attached = false;
+  const notices = { hasTimedWork: () => true, attachSchedule: async () => { attempts++; attached = available; return attached; }, scanNewMaterial: async () => 0 };
+  attachWebAssistant(server, directory, () => ({ notices }) as never, { ready: Promise.resolve(), started: started.promise }, () => "ja");
+  const turn = () => new Promise<void>(resolve => setImmediate(resolve));
+  await turn();
+  for (let i = 0; i < 51; i++) { t.mock.timers.tick(60_000); await turn(); }
+  assert.equal(attached, false);
+  available = true;
+  t.mock.timers.tick(60_000); await turn();
+  assert.equal(attached, true);
+  const whenAttached = attempts;
+  t.mock.timers.tick(60_000); await turn();
+  assert.equal(attempts, whenAttached);
+  started.resolve();
+  await turn();
 });

@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { MemoryService, characterOwner, purgeProjectMemories, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
+import { MemoryService, characterOwner, purgeProjectMemories, type MemoryCaller, MEMORY_LEDGER_STORE } from "@molis-ai/molis-work-service-memory";
 import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { memoryServiceHome, observeMemoryBackend } from "./fixtures/memory-service-home.js";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { homeSqlitePath, MEMORY_LEDGER_STORE } from "@molis-ai/molis-work-storage";
+import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 
 /** History rows physically kept in the ledger, whether or not an accepted forgetting decision hides them from reads. */

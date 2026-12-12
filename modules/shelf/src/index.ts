@@ -1,4 +1,5 @@
 export { openShelfReplica } from './store.js';
+export type { ShelfGarbageCollectionResult } from './file-gc.js';
 export { SHELF_DOCUMENT_PATH, type ShelfSyncOptions } from './sync-catalog.js';
 export { createShelfSyncContent } from './sync-content.js';
 export { shelfErrors, isShelfFailure, type ShelfFailure } from "./errors.js";
@@ -13,7 +14,6 @@ export type { ShelfWebsiteCapture } from "./website.js";
 export {
   OCR_LOW_CONFIDENCE,
   OCR_MISSING,
-  ocrLanguages,
   ocrMarkdown,
 } from "./ocr.js";
 export type { ShelfOcrLine } from "./ocr.js";
@@ -21,7 +21,6 @@ export {
   SHELF_RECIPES,
   SHELF_RECIPE_ORDER,
   SHELF_SHORTCUT_RECIPE,
-  looksLikeDeliverable,
   finalizeShelfRecipeResult,
   recipeAvailability,
   resolvedChoiceId,
@@ -89,5 +88,6 @@ export {
   shortcutSlotId,
 } from "./settings.js";
 
-export { isConcealedClipboard, isHttpUrl, clipFingerprint, clipTitleFor } from "./clipboard.js";
+export { isConcealedClipboard, isHttpUrl, clipFingerprint } from "./clipboard.js";
+export { clipLabel } from "./clip-label.js";
 export { SHELF_CATALOG_FILE } from "./files-catalog.js";

@@ -18,13 +18,12 @@ import type { PagesBody } from "./contract.js";
  */
 export const pagesOnboardingDocuments = createActionDefinition<InferActionInput<typeof ONBOARDING_DOCUMENTS_INPUT_SCHEMA>, OnboardingDocumentsResult>("pages.onboarding.documents", "local_write", {
   title: "保存文档", description: "把平台交来的一份文字（上手时的材料与工作摘要、项目自动化建议的报告）存成文档；太长时分成几篇，重试返回同样的文档",
-  audiences: ["user"], permissions: ["pages:write"], subject_kinds: [PAGES_SUBJECT_KIND],
+  audiences: ["user"], permissions: ["pages:write"], subject_kinds: [PAGES_SUBJECT_KIND], invalidates: [],
   input_schema: ONBOARDING_DOCUMENTS_INPUT_SCHEMA, output_schema: ONBOARDING_DOCUMENTS_RESULT_SCHEMA,
   intake: { intake_id: "onboarding.documents", item_kind: PAGES_SUBJECT_KIND, accepts: [{ kind: "documents" }] },
-}, 1);
+});
 
 const PART_UNITS = 400_000;
-const TITLE_MAX = 80;
 
 /** Where the part that starts at `offset` ends: at a line break in its second half, else at `size` units without splitting a character. */
 function partEnd(text: string, offset: number, size: number): number {
@@ -58,11 +57,9 @@ function bodies(convert: (markdown: string) => PagesBody, text: string): PagesBo
   return out;
 }
 
-/** A part's title: the name cut to fit, then which part it is, so the cut never takes the part number; counted in whole characters. */
+/** A part's title: the whole name, then which part it is. */
 function partTitle(title: string, part: number, parts: number): string {
-  const suffix = parts > 1 ? t.text("pages.onboarding.part-k-n", { k: part, n: parts }) : "";
-  const characters = [...title], room = TITLE_MAX - [...suffix].length;
-  return (characters.length <= room ? title : characters.slice(0, room - 1).join("") + "…") + suffix;
+  return title + (parts > 1 ? t.text("pages.onboarding.part-k-n", { k: part, n: parts }) : "");
 }
 
 /** What one call writes: the bodies of the text (an empty one is one blank paragraph) and the import of each as its own request. */

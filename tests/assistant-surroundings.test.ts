@@ -1,3 +1,4 @@
+import { personalPartition } from "./fixtures/assistant-partition.js";
 import { fakeBoundActionClient } from "@molis-ai/molis-work-test-kit";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -10,16 +11,16 @@ import { EXECUTOR_MODES, roleViews } from "./fixtures/work-executor-fake.js";
 // specs/visual-ui-experience VUX-08/09, the user's 2026-10-20 decision ②: the Assistant's 工作环境 and 连接与工具 are read
 // from each owner's own public read, as the person, when the panel asks; nothing is kept. These are those owners' reads,
 // answering in their contracts' shapes.
-const view = (capability_id: string, provider: string, available = true, reason = ""): ActionView => ({ capability_id, version: 1,
+const view = (capability_id: string, provider: string, available = true, reason = ""): ActionView => ({ capability_id, 
   provider: { provider_id: provider, title: provider === "system.connectors" ? "连接" : provider },
-  action: { title: capability_id, audiences: ["user", "agent"] }, availability: available ? { available: true } : { available: false, code: "x", reason } }) as ActionView;
+  action: { title: capability_id, audiences: ["user", "agent"] }, availability: available ? { available: true } : { available: false, code: "x", reason } }) as unknown as ActionView;
 
 /** An owner's answers, carried by the person's bound client as an executor plugin's reads are. */
 const bound = (owner: { discover(): Promise<readonly ActionView[]>; invoke(reference: { capability_id: string }, input: unknown): Promise<unknown> }): BoundActionClient =>
   (fakeBoundActionClient({ discover: owner.discover, invoke: async <Input, Output>(definition: ActionDefinition<Input, Output>, input: Input) => await owner.invoke(definition, input) as Output }));
 
 const mcp = (id: string, label: string, health: AgentMcpServerView["health"], tools: string[]): AgentMcpServerView => ({ id, version: 1, label, enabled: true, transport: "stdio",
-  timeout_ms: 1000, credential: "none", health, tools: tools.map(tool => ({ server: id, tool, version: "1", description: "" })), resources: [] });
+  timeout_ms: 1000, credential: "none", health, tools: tools.map(tool => ({ server: id, tool, version: "1", configuration_version: 1, description: "" })), resources: [] });
 
 const EXECUTOR = "6cf4632e-98e7-4733-8503-c8effcdc63f2";
 
@@ -56,15 +57,21 @@ function owners() {
 
 test("VUX-08 VUX-09 a plugin-carried work's 工作环境 is its session's directory, never a credential, and its tools are the session's MCP tools", async () => {
   const store = new AssistantStore(new DatabaseSync(":memory:")), { ports, calls } = owners();
-  const work = store.create({ actor_id: "web-user", title: "改发布脚本", scope: { kind: "project", project_id: "p1" }, scope_title: "发布计划", origin: null,
+  const work = store.create({ actor_id: "web-user", title: "改发布脚本", scope: "p1", scope_title: "发布计划", project_ref: { project_id: "p1", storage_key: ":memory:" }, origin: null,
     executor: { kind: "plugin", plugin_id: EXECUTOR, title: "样例 Agent", session_id: "s-1" } });
-  const read = await assistantSurroundings(store, ports, "web-user")(work.work_id);
+  const surroundings = assistantSurroundings(store, ports, "web-user");
+  const read = await surroundings(work.work_id);
+  const first = (await surroundings(work.work_id, { page_size: 1 })).tools.unavailable;
+  assert.ok(first.next_cursor);
+  const second = (await surroundings(work.work_id, { page_size: 1, cursor: first.next_cursor })).tools.unavailable;
+  assert.equal(second.next_cursor, null);
+  assert.deepEqual([...first.items, ...second.items], read.tools.unavailable.items);
   // Since batch 109-2 the 工作环境 carries no repository summary: the Git facts are the Git plugin's, not the Assistant's to read.
   assert.deepEqual(read.environment, { scope: { kind: "project", project_id: "p1", title: "发布计划" }, executor: { workspace: { name: "molis", path: "/work/molis" } } },
     "the session's own directory, not the executor's current one");
   assert.doesNotMatch(JSON.stringify(read), /ghp_secret123|someone/, "a credential in a remote's address never reaches the page");
-  assert.deepEqual(read.tools, { executor: "plugin", callable: [{ provider: "GitHub MCP", count: 1 }], unavailable: [
-    { title: "close_issue", provider: "GitHub MCP", reason: "服务里已没有这个工具" }, { title: "create_issue", provider: "Linear MCP", reason: "服务未连接" }] },
+  assert.deepEqual(read.tools, { executor: "plugin", callable: [{ provider: "GitHub MCP", count: 1 }], unavailable: { total: 2, next_cursor: null, items: [
+    { title: "close_issue", provider: "GitHub MCP", reason: "服务里已没有这个工具" }, { title: "create_issue", provider: "Linear MCP", reason: "服务未连接" }] } },
     "the MCP tools chosen for the session, live only while their server is connected and still offers them");
   assert.deepEqual(calls.filter(call => call.startsWith(`${EXECUTOR}.`)), [`${EXECUTOR}.session.read`, `${EXECUTOR}.state`], "one read of the executor serves both groups");
   assert.ok(!calls.some(call => call.startsWith("projects.workspace.git.") || call.startsWith("git.")), "no repository read for the 工作环境");
@@ -72,16 +79,16 @@ test("VUX-08 VUX-09 a plugin-carried work's 工作环境 is its session's direct
 
 test("VUX-08 VUX-09 连接与工具: each connection by its own status, what the Assistant can call by provider, what it cannot with the owner's reason", async () => {
   const store = new AssistantStore(new DatabaseSync(":memory:")), { ports } = owners();
-  const work = store.create({ actor_id: "web-user", title: "整理周报", scope: { kind: "personal" }, origin: null });
+  const work = store.create({ actor_id: "web-user", title: "整理周报", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
   const read = await assistantSurroundings(store, ports, "web-user")(work.work_id);
-  assert.deepEqual(read.environment, { scope: { kind: "personal" } });
+  assert.deepEqual(read.environment, { scope: { kind: "project", project_id: personalPartition.project_id, title: "发布计划" } });
   assert.deepEqual(read.connections.map(one => [one.title, one.state, one.tools, one.account]), [["GitHub", "connected", "callable", "octo"], ["Notion", "needs-authorization", "none-discovered", null], ["Linear", "off", "callable", null]]);
-  assert.deepEqual(read.tools, { executor: "assistant", callable: [{ provider: "Todo", count: 2 }, { provider: "Pages", count: 1 }], unavailable: [{ title: "mail.send", provider: "Mail", reason: "邮件连接需要重新登录" }] });
+  assert.deepEqual(read.tools, { executor: "assistant", callable: [{ provider: "Todo", count: 2 }, { provider: "Pages", count: 1 }], unavailable: { items: [{ title: "mail.send", provider: "Mail", reason: "邮件连接需要重新登录" }], total: 1, next_cursor: null } });
 });
 
 test("VUX-08 VUX-09 a part its owner cannot answer says why and the rest still answer; one answer serves redraws until the work changes", async () => {
   const store = new AssistantStore(new DatabaseSync(":memory:")), { ports, calls, fail } = owners();
-  const work = store.create({ actor_id: "web-user", title: "整理周报", scope: { kind: "personal" }, origin: null });
+  const work = store.create({ actor_id: "web-user", title: "整理周报", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
   const surroundings = assistantSurroundings(store, ports, "web-user");
   fail();
   const read = await surroundings(work.work_id);
@@ -89,7 +96,7 @@ test("VUX-08 VUX-09 a part its owner cannot answer says why and the rest still a
   assert.equal(read.connections_problem, "连接服务没有回应");
   assert.equal(read.tools.callable.length, 2, "the tools still answer");
   const asked = calls.length;
-  assert.equal(await surroundings(work.work_id), read, "asked again at the same revision, the held answer");
+  assert.deepEqual(await surroundings(work.work_id), read, "asked again at the same revision, the held answer");
   assert.equal(calls.length, asked);
   store.update("web-user", work.work_id, null, { title: "整理周报（改）" });
   await surroundings(work.work_id);

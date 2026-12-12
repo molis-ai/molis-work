@@ -1,4 +1,4 @@
-import RustWorker from '../dist/index.js';
+import RustWorker from '../dist/rust-worker.js';
 import {accessRequest, roomKey} from '../../../server/src/realtime/protocol.mjs';
 import {teamAI} from "../../../server/src/team-ai/gateway.mjs";
 export {TeamAIInvocation} from "../../../server/src/team-ai/invocation.mjs";
@@ -29,6 +29,7 @@ export default class extends RustWorker {
           !/^\d+$/.test(after) || !Number.isSafeInteger(Number(after))) {
         return Response.json({error:'INVALID_REALTIME_CHANNEL'}, {status:400});
       }
+      if (!rooms) return Response.json({error:'TEAM_REALTIME_UNAVAILABLE'}, {status:503});
       const authority = await super.fetch(accessRequest(request, {join:true}));
       if (!authority.ok) return authority;
       // Only an authenticated tenant can allocate a room. No caller-supplied
@@ -37,7 +38,7 @@ export default class extends RustWorker {
       return rooms.get(id).fetch(request);
     }
     const result = await super.fetch(request);
-    if (result.ok && tenant && request.method !== 'GET' && (changes.has(url.pathname) || url.pathname.startsWith("/v1/team-memory/"))) {
+    if (result.ok && tenant && rooms && request.method !== 'GET' && (changes.has(url.pathname) || url.pathname.startsWith("/v1/team-memory/"))) {
       const id = rooms.idFromName(roomKey(this.env, tenant, 'hints', null));
       this.ctx.waitUntil(rooms.get(id).fetch('https://realtime.internal/notify', {method:'POST'}));
     }

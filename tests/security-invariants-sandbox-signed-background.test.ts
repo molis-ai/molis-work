@@ -1,10 +1,9 @@
-// @requires-platform darwin
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { backgroundRig, signedBackgroundPackage, BACKGROUND_PERMISSIONS } from './fixtures/signed-background.js';
-import { mac } from './fixtures/signed-package-host.js';
+import { sandboxTimeout } from './fixtures/installed-package-host.js';
 
 // RAC-2871..RAC-2877 (S-67): a signed code package installed into a project keeps its jobs in its own partition library and runs them with
 // `services.background` from its ExtensionHost worker. A run is accepted only inside the package's concurrent launcher, holds the launcher's
@@ -14,7 +13,7 @@ import { mac } from './fixtures/signed-package-host.js';
 
 type Job = {job_id:string;state:string;last_state:string;execution_id:string;cancelled:boolean};
 
-test('RAC2871 RAC2877 a signed launcher returns a persistent job, its run may finish before the acceptance write, and the conditional acceptance keeps done',mac,async t=>{
+test('RAC2871 RAC2877 a signed launcher returns a persistent job, its run may finish before the acceptance write, and the conditional acceptance keeps done', sandboxTimeout,async t=>{
   const r=await backgroundRig(t),pkg=signedBackgroundPackage(),signed=JSON.stringify(pkg.payload.manifest);
   await r.install(pkg);
   const answer=await r.launch('race','race') as Job;
@@ -25,9 +24,9 @@ test('RAC2871 RAC2877 a signed launcher returns a persistent job, its run may fi
   await r.reopen();await r.launch('fresh');await r.until(async()=> (await r.status('fresh')).state==='done');
 });
 
-test('RAC2871 RAC2872 RAC2876 a quick query stays responsive during a run, the launcher refuses before pending without a permission its run needs, and restart reports only confirmed business state',mac,async t=>{
+test('RAC2871 RAC2872 RAC2876 a quick query stays responsive during a run, the launcher refuses before pending without a permission its run needs, and restart reports only confirmed business state', sandboxTimeout,async t=>{
   const r=await backgroundRig(t);await r.install(signedBackgroundPackage());
-  await assert.rejects(r.launch('no-caller','fast',r.caller({permissions:BACKGROUND_PERMISSIONS.filter(permission=>permission!=='owner-files:write')})));
+  await assert.rejects(r.launch('no-caller','fast',r.caller({permissions:BACKGROUND_PERMISSIONS.filter(permission=>permission!=='owner-files:write')})), { code: "actions.forbidden" });
   assert.deepEqual(r.read('SELECT * FROM jobs'),[]);
   const run=await r.launch('waiting','hold') as Job;
   await r.until(()=>r.read("SELECT state FROM jobs WHERE job_id='waiting'")[0]?.state==='running');
@@ -49,21 +48,21 @@ test('RAC2871 RAC2872 RAC2876 a quick query stays responsive during a run, the l
   assert.equal(r.read("SELECT * FROM jobs WHERE state='failed'").length,0);
 });
 
-test('RAC2873 an installed query cannot start a background run',mac,async t=>{
+test('RAC2873 an installed query cannot start a background run', sandboxTimeout,async t=>{
   const r=await backgroundRig(t);await r.install(signedBackgroundPackage());
   assert.equal(await r.call('queryStart',{job_id:'query'}),'plugin.background_undeclared');
   assert.deepEqual((await r.inspect()).starts,[]);assert.equal(r.read('SELECT * FROM results').length,0);
 });
 
-test('RAC2872 RAC2874 repeated enable keeps Runtime grant admission, and regrant restores the same signed package',mac,async t=>{
+test('RAC2872 RAC2874 repeated enable keeps Runtime grant admission, and regrant restores the same signed package', sandboxTimeout,async t=>{
   const r=await backgroundRig(t);await r.install(signedBackgroundPackage());await r.set('owner-files:write',false);
   // A project's enable applies to a stopped installation only: a second one is refused and leaves the running one as it was.
-  await r.control('disable');await r.control('enable');await assert.rejects(r.control('enable'));await assert.rejects(r.launch('grant-denied'));
+  await r.control('disable');await r.control('enable');await assert.rejects(r.control('enable'), { code: "plugin.state_invalid" });await assert.rejects(r.launch('grant-denied'), { code: "actions.plugin_permission" });
   assert.deepEqual(r.read('SELECT * FROM jobs'),[],'the grant refusal precedes pending even after a repeated enable');
   await r.set('owner-files:write',true);await r.launch('regranted');await r.until(async()=> (await r.status('regranted')).state==='done');
 });
 
-test('RAC2874 RAC2876 deleting the project and a fresh installation generation stop background runs without replaying their persistent jobs',mac,async t=>{
+test('RAC2874 RAC2876 deleting the project and a fresh installation generation stop background runs without replaying their persistent jobs', sandboxTimeout,async t=>{
   const r=await backgroundRig(t),pkg=signedBackgroundPackage();await r.install(pkg);
   const project=await r.project('Background deletion');await r.install(pkg,project);
   await r.launch('project','hold',r.caller({project_id:project.project_id}),project);
@@ -83,7 +82,7 @@ test('RAC2874 RAC2876 deleting the project and a fresh installation generation s
   assert.deepEqual((await r.inspect()).starts,['generation','independent']);
 });
 
-test('RAC2874 cancellation, grant withdrawal and disable stop runs without late records; the next explicitly authorized run starts afresh',mac,async t=>{
+test('RAC2874 cancellation, grant withdrawal and disable stop runs without late records; the next explicitly authorized run starts afresh', sandboxTimeout,async t=>{
   const r=await backgroundRig(t);await r.install(signedBackgroundPackage());
   const first=await r.launch('cancel','hold') as Job;await r.until(()=>r.read("SELECT state FROM jobs WHERE job_id='cancel'")[0]?.state==='running');
   assert.equal((await r.call('cancel',{job_id:'cancel',execution_id:first.execution_id}) as Job).cancelled,true);
@@ -91,16 +90,33 @@ test('RAC2874 cancellation, grant withdrawal and disable stop runs without late 
   await r.call('release',{job_id:'cancel'});
   await r.launch('revoke','hold');await r.until(()=>r.read("SELECT state FROM jobs WHERE job_id='revoke'")[0]?.state==='running');
   await r.set('owner-files:write',false);await r.call('release',{job_id:'revoke'});await r.set('owner-files:write',true);
+  // Regrant before the worker resumes. Only a newly launched job may use this new grant.
+  await r.launch('regrant','hold');await r.until(()=>r.read("SELECT state FROM jobs WHERE job_id='regrant'")[0]?.state==='running');
+  await r.set('owner-files:write',false);await r.set('owner-files:write',true);await r.call('release',{job_id:'regrant'});
   await r.launch('disable','hold');await r.until(()=>r.read("SELECT state FROM jobs WHERE job_id='disable'")[0]?.state==='running');
   await r.control('disable');await r.control('enable');await r.call('release',{job_id:'disable'});
   await r.launch('new');await r.until(async()=> (await r.status('new')).state==='done');
   assert.deepEqual(r.read("SELECT id FROM results ORDER BY id").map(row=>row.id),['new:a','new:b'],'only the run that was let finish wrote');
   assert.equal(r.read("SELECT * FROM jobs WHERE state='failed'").length,0);
-  for(const id of ['cancel','revoke','disable'])assert.equal((await r.status(id)).state,'待核对');
-  assert.equal(existsSync(await r.ownerFile('cancel.txt')),false);assert.equal(readFileSync(await r.ownerFile('new.txt'),'utf8'),'done');
+  for(const id of ['cancel','revoke','regrant','disable']) {
+    assert.equal((await r.status(id)).state,'待核对');
+    assert.equal(existsSync(await r.ownerFile(id+'.txt')),false);
+  }
+  assert.equal(readFileSync(await r.ownerFile('new.txt'),'utf8'),'done');
 });
 
-test('RAC2874 cancelling one run or withdrawing its caller\'s authority leaves another executing run alone and permits the next',mac,async t=>{
+test('RAC2874 a grant switched off and straight back on ends the run at the withdrawal, and giving it back never lets that run write', sandboxTimeout,async t=>{
+  const r=await backgroundRig(t);await r.install(signedBackgroundPackage());
+  await r.launch('flicker','hold');await r.until(()=>r.read("SELECT state FROM jobs WHERE job_id='flicker'")[0]?.state==='running');
+  await r.set('owner-files:write',false);await r.set('owner-files:write',true);
+  await r.until(async()=> (await r.inspect()).running===0);
+  await r.call('release',{job_id:'flicker'});
+  await r.launch('after');await r.until(async()=> (await r.status('after')).state==='done');
+  assert.deepEqual(r.read("SELECT id FROM results ORDER BY id").map(row=>row.id),['after:a','after:b'],'the withdrawn run wrote nothing, even with the grant back');
+  assert.equal((await r.status('flicker')).state,'待核对');
+});
+
+test('RAC2874 cancelling one run or withdrawing its caller\'s authority leaves another executing run alone and permits the next', sandboxTimeout,async t=>{
   for(const reason of ['cancel','caller-authority'] as const)await t.test(reason,async s=>{
     const r=await backgroundRig(s);await r.install(signedBackgroundPackage());
     let authorized=true;const who=r.caller({assert_authority_current(){if(!authorized)throw new ActionError('actions.forbidden','Only B lost its retained caller authority')}});
@@ -117,7 +133,7 @@ test('RAC2874 cancelling one run or withdrawing its caller\'s authority leaves a
   });
 });
 
-test('RAC2875 a run whose COMMIT fails rolls back all of that transaction and leaves the job for the plugin to report',mac,async t=>{
+test('RAC2875 a run whose COMMIT fails rolls back all of that transaction and leaves the job for the plugin to report', sandboxTimeout,async t=>{
   const r=await backgroundRig(t);await r.install(signedBackgroundPackage());
   await r.launch('fail','commit-fail');await r.until(async()=> (await r.inspect()).running===0);
   assert.equal(r.read("SELECT * FROM results WHERE id LIKE 'fail:%'").length,0,'neither row of the failed transaction was kept');
@@ -126,7 +142,7 @@ test('RAC2875 a run whose COMMIT fails rolls back all of that transaction and le
   await r.launch('after');await r.until(async()=> (await r.status('after')).state==='done');
 });
 
-test('RAC2877 a run reaches the partition library, storage and owner files; keep and reinstall preserve them, and discard removes owner files and the plugin-owned partition library',mac,async t=>{
+test('RAC2877 a run reaches the partition library, storage and owner files; keep and reinstall preserve them, and discard removes owner files and the plugin-owned partition library', sandboxTimeout,async t=>{
   const r=await backgroundRig(t),pkg=signedBackgroundPackage();
   const installed=await r.install(pkg);assert.equal(installed.preview.runtime_scope,'project');
   await r.launch('files');await r.until(async()=> (await r.status('files')).state==='done');

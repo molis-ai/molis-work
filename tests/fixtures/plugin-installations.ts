@@ -1,10 +1,10 @@
 import type { PluginInstanceRecord, PluginLifecycleState, PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { installDatabaseOf, openHomePluginStore, pluginInstallRecords, runningProjectPlatform, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { SqlitePluginRuntimeReleaseArtifactRepository, SqlitePluginRuntimeRepository, createPluginRuntimeReleaseArtifact, type PluginRuntimeDatabase, type PluginRuntimeReleaseArtifactDatabase } from "@molis-ai/molis-work-plugin-runtime";
+import { installDatabaseOf, openHomePluginStore, pluginInstallRecords, runningProjectPluginPlatforms, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { pluginManifestDigest, SqlitePluginRuntimeRepository, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { partitionOfDatabasePath } from "@molis-ai/molis-work-module-projects";
 import path from "node:path";
 
-type InstallDatabase = PluginRuntimeDatabase & PluginRuntimeReleaseArtifactDatabase;
+type InstallDatabase = PluginRuntimeDatabase;
 const homeTables = new WeakMap<PluginRuntimeDatabase, InstallDatabase>();
 
 /**
@@ -43,13 +43,11 @@ export function installRecordsOf(library: PluginRuntimeDatabase): PluginRuntimeR
  */
 export function recordInstallation(library: InstallDatabase, manifest: PluginManifest, state: PluginLifecycleState = "running", options: { archived?: boolean; grants?: readonly string[] } = {}): void {
   const db = installDatabaseFor(library);
-  const artifact = createPluginRuntimeReleaseArtifact(manifest, "export default {};");
-  if (options.archived !== false) new SqlitePluginRuntimeReleaseArtifactRepository(db).save(artifact);
   const at = "2026-10-25T00:00:00.000Z";
-  const record: PluginInstanceRecord = { install_id: `install-${manifest.plugin_uuid}`, installation_generation: "generation-1", plugin_id: manifest.plugin_uuid, version: manifest.version,
-    publisher_id: manifest.publisher.publisher_id, publisher_signature: manifest.publisher.signature, publisher_trust: "host", manifest_digest: artifact.manifest_digest, deployment: "local",
+  const record: PluginInstanceRecord = { install_id: `install-${manifest.plugin_uuid}`, installation_generation: "generation-1", plugin_id: manifest.plugin_uuid,
+    publisher_id: manifest.publisher?.publisher_id ?? "local", manifest_digest: pluginManifestDigest(manifest), deployment: "local",
     selected_entrypoint: "main", grants: [...options.grants ?? []], execution: "host", state, recovery_count: 0, last_error_code: null, installed_at: at, updated_at: at, uninstalled_at: null, retain_private_data: true };
-  new SqlitePluginRuntimeRepository(db).save(record);
+  new SqlitePluginRuntimeRepository(db).save(record, options.archived === false ? undefined : manifest);
 }
 
 /**
@@ -58,7 +56,7 @@ export function recordInstallation(library: InstallDatabase, manifest: PluginMan
  * over the partition's records: one would keep the plugin's lifecycle where no reader of the partition sees it.
  */
 export async function projectPluginRuntime(host: MolisWorkLocalHost, reference: Parameters<MolisWorkLocalHost["withProject"]>[0]) {
-  const platform = await host.withProject(reference, runtime => runningProjectPlatform(runtime.store, reference.project_id), { activatePlugins: true });
+  const [platform] = await host.withProject(reference, runtime => runningProjectPluginPlatforms(runtime.store, reference.project_id), { activatePlugins: true });
   if (!platform) throw new Error(`the plugins of ${reference.project_id} do not run`);
   return platform.runtime;
 }

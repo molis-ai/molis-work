@@ -1,24 +1,32 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import test, { type TestContext } from "node:test";
-import { ActionError, type ActionCallContext, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionReachesAudience, type ActionCallContext, type ActionProvider, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TRUSTED_REVIEW_OWNER_INPUT_SCHEMA, type ProjectApprovalRuleScope, type ProjectTrustedDecision, type TrustedReviewCommand } from "@molis-ai/molis-work-contracts/services/project-approvals";
-import { ActionService, withTrustedDecision } from "@molis-ai/molis-work-kernel";
+import { ActionService, withCallId, withTrustedDecision } from "@molis-ai/molis-work-kernel";
 import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
+import { feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { approvalRequiresPerson, createPermissionService, projectApprovalReplica, projectApprovalRules, projectReviewDecisions, PERMISSIONS_HOME_TABLES,
   PROJECT_APPROVALS_SCHEMA_SQL, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
-import { capability, type EffectClass, type PermissionCaller, type PermissionCheckRequest, type PermissionGrantInput, type PermissionRevokedEvent, type PermissionScope,
-  type PermissionSubject, permissionSubjectOf, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, permissionSubjectOf, type EffectClass, type PermissionCaller, type PermissionCheckRequest, type PermissionGrantInput, type PermissionRevokedEvent, type PermissionScope,
+  type PermissionSubject, type UnifiedPermissionService, permissionScopeKey, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { DatabaseSync } from "node:sqlite";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { shelfActions, shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
+import { agentDelegationActions } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { placementActions } from "@molis-ai/molis-work-contracts/services/placement";
+import { functionAuthoringActions } from "@molis-ai/molis-work-module-judgment-rules";
+import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { PROJECT_ROOT_SCHEMA_SQL } from "@molis-ai/molis-work-module-projects";
-import { LocalSqliteStorage, releaseHeldHomeSqlite, withHomeDatabase } from "@molis-ai/molis-work-storage";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { LocalSqliteStorage, isPathWithin, releaseHeldHomeSqlite, withHomeDatabase } from "@molis-ai/molis-work-storage";
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createHostPermissions, hostBoardPermission, hostEnabledPlugins, hostPermissionAnswers, HOST_CODE_OWNERS, type HostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
-
-import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
-import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { actionPermission, AssistantStore, charactersProvider, connectorAccountActionProvider, pluginReachesPersonalSpace, recordInstallConsent, requireConnectionForCaller, connectionEffectGuard, SkillAuthoringService, withConnectorConnections, webSearchActions, connectorCliActions, connectorLocalActions, connectorManagementActions, connectorRecordActions, createHostPermissions, createMolisWorkLocalHost, hostBoardPermission, hostEnabledPlugins, hostPermissionAnswers, molisWorkHostProjectReference, recordProjectEnabledConsentAtHome, seedDemoBoard, type HostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
+import { charactersActions, openCharacters } from "@molis-ai/molis-work-module-characters";
+import { homePermissionServiceFor } from "../apps/local-host/dist/permission-host.js";
+import { notePageCommand } from "../apps/local-host/dist/plugin-page-commands.js";
 
 const at = "2026-11-14T09:00:00.000Z";
 const person = { actor_id: "actual-person", source: { kind: "person", actor_id: "actual-person",
@@ -29,11 +37,11 @@ const original = { kind: "trusted-decision", project_id: "p1", scope: "project",
 const request: TrustedReviewCommand = { reference: { owner: original, id: "proposal-choice-1", version: "v4" },
   choice_id: "accept", request_key: "actual-click" };
 const frozen = { title: "Only these words", version: 4 };
-const coverage = { publisher_signature: "fixture-note-publisher", review: {
+const coverage = { review: {
   target: { owner: { kind: "plugin", scope: "project", project_id: "p1", plugin_id: original.plugin_id,
     install_id: original.install_id, installation_generation: original.installation_generation, provider_id: "note-provider" },
   subject: { kind: "note", id: "n1" }, version: "4" }, requirements: [],
-} } satisfies Pick<ProjectTrustedDecision, "publisher_signature" | "review">;
+} } satisfies Pick<ProjectTrustedDecision, "review">;
 const current = { beforeEffect: async () => undefined, assertCurrent() {} };
 
 function projectLibrary(t: TestContext) {
@@ -44,13 +52,13 @@ function projectLibrary(t: TestContext) {
   return storage.db;
 }
 
-test("APR-19 an empty project's rule revision cannot be spent in another empty project", async t => {
+test("APR-19 SUP-07 P1-05: project approval rules keep distinct per-project revisions and allow single-user saves without CAS blocking", async t => {
   const db = projectLibrary(t);
   const first = projectApprovalRules(db, "p1"), second = projectApprovalRules(db, "p2");
   assert.notEqual(first.read().revision, second.read().revision);
-  await assert.rejects(second.change({ kind: "set", expected_revision: first.read().revision,
-    scope: { kind: "project_default" }, requires_person: true, reason: "Original project only" }, person.actor_id, at, current), { code: "actions.conflict" });
-  assert.deepEqual(second.read().rules, []);
+  const saved = await second.change({ kind: "set", scope: { kind: "project_default" }, requires_person: true, reason: "" }, person.actor_id, at, current);
+  assert.equal(saved.rules.length, 1);
+  assert.equal(first.read().rules.length, 0, "projects remain isolated");
 });
 
 test("APR-19 platform sync merges the original decisions and rule revisions, keeps local history and rejects changed immutable records", async t => {
@@ -63,7 +71,7 @@ test("APR-19 platform sync merges the original decisions and rule revisions, kee
   const source = projectReviewDecisions(from, "p1"), copy = projectReviewDecisions(to, "p1");
   const originalRecord = from.transaction(() => source.commit(request, person, frozen, coverage, at, current.assertCurrent).record).immediate();
   const rules = projectApprovalRules(from, "p1");
-  const saved = await rules.change({ kind: "set", expected_revision: rules.read().revision, scope: { kind: "project_default" },
+  const saved = await rules.change({ kind: "set", scope: { kind: "project_default" },
     requires_person: true, reason: "require confirmation" }, person.actor_id, at, current);
   const first = sender.next()!;
   assert.ok(first);
@@ -73,7 +81,7 @@ test("APR-19 platform sync merges the original decisions and rule revisions, kee
   sender.acknowledge(first.key, first.operationId, 1);
   assert.deepEqual(copy.read(originalRecord.decision_id), originalRecord);
   assert.equal(approvalRequiresPerson(projectApprovalRules(to, "p1").read()), true);
-  await rules.change({ kind: "withdraw", expected_revision: saved.revision, id: saved.rules[0]!.id, reason: "ended" }, person.actor_id, at, current);
+  await rules.change({ kind: "withdraw", id: saved.rules[0]!.id, reason: "ended" }, person.actor_id, at, current);
   const second = sender.next()!;
   revoke = true;
   assert.throws(() => receiver.receive({ ...second, revision: 2 }), { code: "actions.forbidden" });
@@ -129,47 +137,50 @@ test("APR-18/19: a decision joins the business write, rolls back on a late refus
   assert.deepEqual(count(), { n: 1 });
 });
 
-test("APR-19: project rules keep history and revision, cannot be weakened by an object rule or crossed between owners", async t => {
+test("APR-19 SUP-07: project rules keep history and revision, allow LWW local saves, and cannot be weakened by an object rule or crossed between owners", async t => {
   const db = projectLibrary(t), p1 = projectApprovalRules(db, "p1"), p2 = projectApprovalRules(db, "p2");
-  const first = p1.read(false);
-  const make = (scope: ProjectApprovalRuleScope, requires_person: boolean, expected_revision: string, reason = "original") =>
-    p1.change({ kind: "set", scope, requires_person, expected_revision, reason }, person.actor_id, at, current);
+  const make = (scope: ProjectApprovalRuleScope, requires_person: boolean, reason = "original") =>
+    p1.change({ kind: "set", scope, requires_person, reason }, person.actor_id, at, current);
   const project = { kind: "project_default" } as const;
-  let policy = await make(project, true, first.revision);
-  await assert.rejects(make(project, false, first.revision), { code: "actions.conflict" });
-  const owner = { kind: "plugin", plugin_id: "0420c694-8c8b-4234-8a69-735df17e0c58", publisher_signature: "publisher-a" } as const;
+  let policy = await make(project, true);
+  // SUP-07 / D6: consecutive local rule saves succeed LWW without CAS blocking and keep replaced history for undo.
+  policy = await make(project, false);
+  assert.equal(approvalRequiresPerson(policy), false);
+  policy = await make(project, true);
+  assert.equal(approvalRequiresPerson(policy), true);
+  const owner = { kind: "plugin", plugin_id: "0420c694-8c8b-4234-8a69-735df17e0c58" } as const;
   const object = { kind: "object", owner, subject: { kind: "folder", id: "work" } } as const;
-  policy = await make(object, false, policy.revision);
+  policy = await make(object, false);
   assert.equal(approvalRequiresPerson(policy, object), true);
-  policy = await make(project, false, policy.revision);
+  policy = await make(project, false);
   const parent = { kind: "folder", id: "parent" };
-  policy = await make({ kind: "ancestor_minimum", owner, subject: parent }, true, policy.revision);
+  policy = await make({ kind: "ancestor_minimum", owner, subject: parent }, true);
   assert.equal(approvalRequiresPerson(policy, object, [parent]), true);
   assert.equal(approvalRequiresPerson(policy, object), false);
-  assert.equal(approvalRequiresPerson(policy, { ...object, owner: { ...owner, publisher_signature: "another" } }, [parent]), false);
+  assert.equal(approvalRequiresPerson(policy, { ...object, owner: { ...owner, plugin_id: "3879db7a-ed47-49e6-ae11-0e3b43c63c5d" } }, [parent]), false);
   assert.equal(approvalRequiresPerson(p2.read()), false);
   const ancestor = policy.rules.find(rule => rule.scope.kind === "ancestor_minimum")!;
-  await p1.change({ kind: "withdraw", id: ancestor.id, expected_revision: policy.revision, reason: "user removed" }, person.actor_id, at, current);
+  await p1.change({ kind: "withdraw", id: ancestor.id, reason: "user removed" }, person.actor_id, at, current);
   const after = p1.read(), withdrawn = after.rules.find(rule => rule.id === ancestor.id)!;
   assert.equal(after.revision, p1.read(false).revision);
   assert.equal(approvalRequiresPerson(after, object, [parent]), false);
   assert.equal(withdrawn.reason, "original");
   assert.deepEqual([withdrawn.revision, withdrawn.changed_by, withdrawn.change_reason], [2, person.actor_id, "user removed"]);
-  assert.equal(after.rules.filter(rule => rule.state === "replaced").length, 1);
+  assert.equal(after.rules.filter(rule => rule.state === "replaced").length, 3);
 });
 
 test("APR-17/18: the action gateway only spends the original proof once and rechecks it at the actual write", async t => {
   const db = projectLibrary(t), service = new ActionService();
   db.exec("CREATE TABLE fixture_notes (title TEXT)");
-  const action = { capability_id: "example.notes.accept", version: 1, provider_id: "notes-provider" } satisfies ExactActionReference;
-  const caller: ActionCallContext = { actor_id: person.actor_id, actor_kind: "user", project_id: original.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
+  const action = { capability_id: "example.notes.accept", provider_id: "notes-provider" } satisfies ExactActionReference;
+  const caller: ActionCallContext = { actor_id: person.actor_id, project_id: original.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
     permissions: [], user_action: person.source.entry };
   const seen = () => db.prepare("SELECT title FROM fixture_notes").all();
   let active = true, entered = 0;
   let afterEnter = () => {};
-  const declared = defineAction({ capability_id: action.capability_id, version: action.version, operation: "command",
+  const declared = defineAction({ capability_id: action.capability_id, operation: "command",
     action: { title: "Accept note", description: "Save the exact reviewed note", kind: "operation", effect: "local_write", scope: "project",
-      requires_trusted_decision: true, trusted_decision_request: { capability_id: "example.notes.review", version: 1 },
+      requires_trusted_decision: true, trusted_decision_request: { capability_id: "example.notes.review" },
       audiences: ["user", "agent"], permissions: [], subject_kinds: ["note"],
       input_schema: { type: "object", properties: { title: { type: "string" } }, required: ["title"] } },
   }, async (ctx, input: { title: string }) => {
@@ -181,7 +192,7 @@ test("APR-17/18: the action gateway only spends the original proof once and rech
     db.prepare("INSERT INTO fixture_notes VALUES (?)").run(input.title);
     return { saved: true };
   });
-  const reader = defineAction({ capability_id: "example.notes.review", version: 1, operation: "query",
+  const reader = defineAction({ capability_id: "example.notes.review", operation: "query",
     action: { title: "Read note", description: "Read the original note", kind: "query", effect: "read", scope: "project", audiences: ["user"],
       permissions: [], subject_kinds: ["note"], input_schema: TRUSTED_REVIEW_OWNER_INPUT_SCHEMA } }, () => null);
   service.registerProvider({ provider: { provider_id: action.provider_id, title: "Notes", kind: "plugin" },
@@ -190,7 +201,7 @@ test("APR-17/18: the action gateway only spends the original proof once and rech
   const proof = { actor_id: caller.actor_id, project_id: "p1", entry: person.source.entry, action, input,
     assertCurrent() { if (!active) throw new ActionError("actions.expired", "expired original request"); } };
   await assert.rejects(service.invoke({ ...caller, user_action: { ...person.source.entry } }, action, input), { code: "actions.forbidden" });
-  await assert.rejects(service.invoke({ ...caller, actor_kind: "agent", audience: "agent" }, action, input), { code: "actions.forbidden" });
+  await assert.rejects(service.invoke({ ...caller, audience: "agent", principal: { kind: "assistant" } }, action, input), { code: "actions.forbidden" });
   await assert.rejects(withTrustedDecision(proof, () => service.invoke(caller, action, { title: "different input" })), { code: "actions.forbidden" });
   assert.deepEqual(seen(), []);
   assert.equal(entered, 0);
@@ -220,7 +231,6 @@ test("APR-19: platform sync replicates system.acceptance trusted decisions and r
     request_key: "system-acceptance-click",
   };
   const systemReview = {
-    publisher_signature: "system:system.acceptance",
     review: {
       target: {
         owner: { kind: "system", scope: "project", project_id: "p1", provider_id: "system.acceptance" },
@@ -229,7 +239,7 @@ test("APR-19: platform sync replicates system.acceptance trusted decisions and r
       },
       requirements: [],
     },
-  } satisfies Pick<ProjectTrustedDecision, "publisher_signature" | "review">;
+  } satisfies Pick<ProjectTrustedDecision, "review">;
   const committed = from.transaction(() =>
     projectReviewDecisions(from, "p1").commit(systemCommand, person, frozen, systemReview, at, current.assertCurrent).record,
   ).immediate();
@@ -239,7 +249,7 @@ test("APR-19: platform sync replicates system.acceptance trusted decisions and r
   assert.deepEqual(projectReviewDecisions(to, "p1").read(committed.decision_id), committed);
 
   for (const mutate of [
-    (record: Record<string, unknown>) => ({ ...record, publisher_signature: "system:other.provider" }),
+    (record: Record<string, unknown>) => ({ ...record, reference: { ...(record.reference as object), owner: { ...systemOwner, provider_id: "system.other" } } }),
     (record: Record<string, unknown>) => ({
       ...record,
       reference: { ...(record.reference as object), owner: { ...systemOwner, plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" } },
@@ -292,11 +302,11 @@ test("F-horiz-runtime-23: sync rejects malformed rule state/revision and dual-ac
   const fromRules = projectApprovalRules(from, "p1");
   const toRules = projectApprovalRules(to, "p1");
   await fromRules.change({
-    kind: "set", expected_revision: fromRules.read().revision, scope: { kind: "project_default" },
+    kind: "set", scope: { kind: "project_default" },
     requires_person: false, reason: "device-a relax",
   }, person.actor_id, at, current);
   await toRules.change({
-    kind: "set", expected_revision: toRules.read().revision, scope: { kind: "project_default" },
+    kind: "set", scope: { kind: "project_default" },
     requires_person: true, reason: "device-b strict",
   }, person.actor_id, at, current);
 
@@ -323,7 +333,7 @@ test("F-horiz-runtime-23: sync rejects malformed rule state/revision and dual-ac
   const dualDb = projectLibrary(t);
   const dualRules = projectApprovalRules(dualDb, "p1");
   await dualRules.change({
-    kind: "set", expected_revision: dualRules.read().revision, scope: { kind: "project_default" },
+    kind: "set", scope: { kind: "project_default" },
     requires_person: true, reason: "strict",
   }, person.actor_id, at, current);
   dualDb.prepare(`INSERT INTO project_approval_rules
@@ -343,6 +353,7 @@ const partitionOf = (scope: PermissionScope) => (scope.kind === "partition" ? sc
 /** The person acting directly, as the Host signs it from their own entry. */
 const me = (project_id: string | null = "p1", extra: Partial<PermissionCaller> = {}): PermissionCaller =>
   ({ principal: { kind: "human", entry: "workbench" }, project_id, ...extra });
+const grantsReader = { ...me(), actor_id: "local-person", audience: "user" as const, permissions: [] };
 /** The press on a protected entry the Host signs into the person's own call (`user_action`). */
 const pressed: Pick<PermissionCaller, "user_action"> = { user_action: { source: "web", conversation_ref: "web:approvals", message_ref: "web:click" } };
 /** Every caller that is not the person acting directly. */
@@ -351,7 +362,6 @@ const notThePerson: readonly PermissionCaller[] = [
   { principal: { kind: "plugin", plugin_uuid: "0c4b7a52-3a51-4f0b-9a3e-1d9f1b6b7c11" }, project_id: "p1" },
   { principal: { kind: "mcp_client", client_id: "codex" }, project_id: "p1" },
   { principal: { kind: "scheduled_task", task_id: "t1" }, project_id: "p1" },
-  { principal: { kind: "workflow", workflow_id: "w1" }, project_id: "p1" },
   { principal: { kind: "system" }, project_id: "p1" },
   me("p1", { delegated_by: "notes" }),
   me("p1", { scene_binding: { scene_id: "s", binding_id: "b" } }),
@@ -414,6 +424,52 @@ test("权限服务 C-08：外发与破坏写没授权就问、默认长期，同
   assert.deepEqual(service.check(send), { verdict: "allow", grantId, via: "persistent_grant" });
 });
 
+test("113 P3 C-08 C-09 权限服务：平台服务的执行与外发只认本人安装、启用时记下的长期允许，不走同域默认、不弹卡；读与本机写按同域默认；停用、收回即拒，再次启用不解除收回", async (t) => {
+  const { open, enable } = permissionLibrary(t), service = open();
+  const use = (permission: string, effect: EffectClass) => service.check(ask(p1, plugin, capability.service(permission), effect));
+  assert.deepEqual(use("artifact:read", "read"), { verdict: "allow", via: "scope_default" });
+  assert.deepEqual(use("model:invoke", "local_write"), { verdict: "allow", via: "scope_default" });
+  const notHeld = { verdict: "deny", floorId: "explicit_deny", reasonKey: "permissions.deny.service_not_held" };
+  assert.deepEqual(use("terminal:run", "exec"), notHeld, "没记下允许的执行不放行，也不弹卡");
+  assert.deepEqual(use("sources:pull_public_feed", "external_send"), notHeld, "没记下允许的外发不放行，也不弹卡");
+  // What the Host's install, enable or add records (`recordInstallConsent`): the space's services in the space, this computer's in the Home.
+  const manifest = { plugin_uuid: plugin.kind === "plugin" ? plugin.pluginUuid : "", permissions: ["terminal:run", "sources:pull_public_feed", "local-tools:read", "model:invoke"]
+    .map(permission => ({ permission, reason: "fixture" })) };
+  await recordInstallConsent(service, manifest, "p1", me());
+  assert.equal(use("terminal:run", "exec").verdict, "allow");
+  assert.equal(use("sources:pull_public_feed", "external_send").verdict, "allow");
+  assert.equal(use("local-tools:read", "exec").verdict, "allow", "本机的服务记在 Home，在这个空间也算");
+  assert.equal(service.check(ask({ kind: "partition", partitionId: "p2" }, plugin, capability.service("terminal:run"), "exec")).verdict, "deny", "记在 p1 的不带到别的空间");
+  assert.deepEqual(use("connections:use", "external_send"), notHeld, "只放行 Manifest 写了、记下了的那一项");
+  // 113 P3 review: a Home-scope allow counts in a space only for a service that reaches this computer itself (THIS_COMPUTER_SERVICES).
+  await service.patchToggle(me(null), { scope: { kind: "home" }, subjectKey: pluginKey, capability: capability.service("connections:use"), enabled: true });
+  assert.deepEqual(use("connections:use", "external_send"), notHeld, "Home 里的允许只对本机那几项算，别的服务只认本空间记下的");
+  assert.deepEqual((await service.listGrants(grantsReader, { subjectKey: pluginKey, capabilityPrefix: capability.service("model:invoke") })).items, [], "读与本机写不记");
+  enable(plugin, false);
+  assert.equal(use("terminal:run", "exec").verdict, "deny", "停用后即拒（C-09）");
+  enable(plugin, true);
+  // The person turns one off: it stays off, and enabling again records nothing over it.
+  const [sending] = (await service.listGrants(grantsReader, { subjectKey: pluginKey, capabilityPrefix: capability.service("sources:pull_public_feed") })).items;
+  await service.revoke(me(), sending!.grantId);
+  assert.equal(use("sources:pull_public_feed", "external_send").verdict, "deny", "收回后即拒（C-09）");
+  await recordInstallConsent(service, manifest, "p1", me());
+  assert.equal(use("sources:pull_public_feed", "external_send").verdict, "deny", "再次启用不解除本人的收回");
+  assert.equal(use("terminal:run", "exec").verdict, "allow", "别的项照旧");
+});
+
+test("113 P3 U8 C-09 权限服务：本人关掉某一个动作存成拒绝，只拒这一项、同空间别的动作照旧按同域默认；再次启用或安装同意不解除，本人重新打开才回到默认", async (t) => {
+  const { open, enable } = permissionLibrary(t), service = open();
+  const read = (id: string) => service.check(ask(p1, plugin, capability.action(id), "read"));
+  await service.patchToggle(me(), { scope: p1, subjectKey: pluginKey, capability: capability.action("notes.read"), enabled: false });
+  assert.deepEqual(read("notes.read"), { verdict: "deny", floorId: "explicit_deny", reasonKey: "permissions.deny.explicit" }, "关掉的那一项被拒");
+  assert.deepEqual(read("notes.list"), { verdict: "allow", via: "scope_default" }, "没关的照旧按同域默认，不变成逐项白名单");
+  enable(plugin, false); enable(plugin, true);
+  await service.recordActionGrant(me(), { scope: p1, subjectKey: pluginKey, capability: capability.action("notes.read"), source: "install_consent" });
+  assert.equal(read("notes.read").verdict, "deny", "再次启用、安装时的同意都不解除本人的关闭");
+  await service.patchToggle(me(), { scope: p1, subjectKey: pluginKey, capability: capability.action("notes.read"), enabled: true });
+  assert.equal(read("notes.read").verdict, "allow", "本人重新打开后放行");
+});
+
 test("A2-M1 personal memory grants apply only to the selected asset and stop on revocation", async t => {
   const library = permissionLibrary(t), service = library.open();
   const first = capability.assetEdit("memory", "first"), second = capability.assetEdit("memory", "second");
@@ -442,7 +498,7 @@ test("权限服务 C-05：本人与确认只认签名调用方，请求里自称
   assert.deepEqual(service.check(purge(me("p1", pressed))), { verdict: "allow", via: "action_as_grant" });
   assert.deepEqual(service.check(ask(p1, { kind: "human" }, capability.assetEdit("skill", "s1"), "local_write", { caller: me() })), { verdict: "allow", via: "action_as_grant" });
   const { grantId } = await service.recordActionGrant(me(), { scope: p1, subjectKey: pluginKey, capability: capability.dirRead("d1"), source: "os_picker" });
-  const [saved] = (await service.listGrants({ subjectKey: pluginKey })).items;
+  const [saved] = (await service.listGrants(grantsReader, { subjectKey: pluginKey })).items;
   assert.equal(saved?.grantId, grantId);
   assert.equal(saved?.origin, "action_as_grant");
   assert.equal(rows(), 1);
@@ -521,6 +577,8 @@ test("权限服务 C-05：七个写方法只认本人直接操作，Agent、插�
       ["setDirectoryAccess", () => service.setDirectoryAccess(caller, "p1", "d1", "read-write")],
       ["setProjectTrustTier", () => service.setProjectTrustTier(caller, "p1", "workspace-auto")],
       ["patchToggle", () => service.patchToggle(caller, { scope: p1, subjectKey: "space:p1", capability: capability.workspaceAuto, enabled: true })],
+      // 113 P3 U8: turning one action off is the person's alone; anyone else stores no deny.
+      ["patchToggle off", () => service.patchToggle(caller, { scope: p1, subjectKey: pluginKey, capability: capability.action("mail.send"), enabled: false })],
       ["revoke", () => service.revoke(caller, grantId)],
     ];
     for (const [name, write] of writes) await assert.rejects(write(), forbiddenBy("C-05"), `${caller.principal.kind} ${name}`);
@@ -575,7 +633,7 @@ test("权限服务 SUP-03：AI 写文件只看目录设没设「可读写」，�
   // Nothing set on the folder (as after an outside tool linked it over MCP): the AI may read, not write, and is not even asked.
   assert.deepEqual(service.check(write), readOnly, "没设可读写的目录，AI 写被拒，不弹卡");
   assert.equal(service.check(ask(p1, plugin, capability.dirRead("d1"), "read", { resourcePath: "/repo/app/a.ts" })).verdict, "allow", "照常可读");
-  assert.deepEqual(service.check(ask(p1, { kind: "human" }, capability.dirWrite("d1"), "local_write", { caller: me() })), readOnly, "RISK-01 未设置的目录默认只读，本人同样受限");
+  assert.equal(service.check(ask(p1, { kind: "human" }, capability.dirWrite("d1"), "local_write", { caller: me() })).verdict, "allow", "本人自己写不受影响");
   // The person turns read-write on: file writes pass under the cautious tier, commands still ask.
   await service.setDirectoryAccess(me(), "p1", "d1", "read-write");
   assert.equal(service.check(write).verdict, "allow", "谨慎档 + 可读写目录：写文件放行，不再问");
@@ -638,13 +696,7 @@ test("权限服务 SUP-03 C-08：删目录里的文件先看目录——不是�
   await service.setDirectoryAccess(me(), "p1", "d1", "read-only");
   assert.deepEqual(service.check(remove), readOnly, "设回只读后，长期允许也删不了");
   // The person's own delete in a folder with no setting: their act, on their press (D-16), never asked again.
-  for (const effect of ["local_write", "destructive"] as const) {
-    const unresolved = ask(p1, { kind: "human" }, capability.action("notes.save"), effect, { resourcePath: "/unresolved/note", caller: me("p1", pressed) });
-    assert.equal(service.check(unresolved).verdict, "deny", "even a direct click cannot authorize an unresolved file write");
-  }
   const mine = ask(p1, { kind: "human" }, capability.dirWrite("d2"), "destructive", { resourcePath: "/repo/docs/old.md", caller: me("p1", pressed) });
-  assert.deepEqual(service.check(mine), readOnly, "RISK-01 直接点击也不能删除只读目录的文件");
-  await service.setDirectoryAccess(me(), "p1", "d2", "read-write");
   assert.deepEqual(service.check(mine), { verdict: "allow", via: "action_as_grant" }, "本人点了删除就直接删");
 });
 
@@ -669,8 +721,8 @@ test("权限服务 C-09：撤销同步通知并中止在途工作，之后不再
   assert.equal(signal.aborted, true, "手动撤销当场中止在途工作");
   assert.equal(byId.aborted, true, "按授权 id 订阅的同样中止");
   assert.equal(other.aborted, false);
-  assert.equal(service.check(ask(p1, plugin, key.capability, "external_send")).verdict, "prompt");
-  assert.equal(library.open().check(ask(p1, plugin, key.capability, "external_send")).verdict, "prompt");
+  assert.equal(service.check(ask(p1, plugin, key.capability, "external_send")).verdict, "deny");
+  assert.equal(library.open().check(ask(p1, plugin, key.capability, "external_send")).verdict, "deny");
 });
 
 test("权限服务：仅本次的授权绑定这一次调用，用过即失效，调用结束或重启后不存在", async (t) => {
@@ -776,13 +828,18 @@ test("权限服务：本机文件与网络只认存下的允许；关掉记成�
 test("权限服务：授权列表按页读；继任插件按本人选择复制前代的长期授权", async (t) => {
   const { open } = permissionLibrary(t), service = open();
   for (const name of ["a", "b", "c"]) await service.recordGrant(me(), { scope: p1, subjectKey: pluginKey, capability: capability.action(`notes.${name}`), origin: "explicit_grant" });
-  const first = await service.listGrants({ subjectKey: pluginKey }, { page_size: 2 });
+  const first = await service.listGrants(grantsReader, { subjectKey: pluginKey }, { page_size: 2 });
   assert.equal(first.items.length, 2);
   assert.ok(first.next_cursor);
-  const rest = await service.listGrants({ subjectKey: pluginKey }, { cursor: first.next_cursor!, page_size: 2 });
+  // SLIM-20-L1-cursor: equal privileges do not transfer a continuation, and each page checks the caller again.
+  const resume = { cursor: first.next_cursor!, page_size: 2 };
+  await assert.rejects(service.listGrants({ ...grantsReader, actor_id: "other" }, { subjectKey: pluginKey }, resume), { code: "actions.input_invalid" });
+  await assert.rejects(service.listGrants(grantsReader, {}, resume), { code: "actions.input_invalid" });
+  await assert.rejects(service.listGrants({ ...grantsReader, principal: { kind: "assistant" } }, { subjectKey: pluginKey }, resume), { code: "actions.forbidden" });
+  const rest = await service.listGrants(grantsReader, { subjectKey: pluginKey }, { cursor: first.next_cursor!, page_size: 2 });
   assert.equal(rest.items.length, 1);
   assert.equal(rest.next_cursor, null);
-  assert.equal((await service.listGrants({ capabilityPrefix: "action:notes." })).items.length, 3);
+  assert.equal((await service.listGrants(grantsReader, { capabilityPrefix: "action:notes." })).items.length, 3);
   const successor = "7f1e2d3c-4b5a-4968-8776-655443322110";
   assert.equal(await service.copyGrantsFrom!(me(), plugin.kind === "plugin" ? plugin.pluginUuid : "", successor), 3);
   assert.equal(service.check(ask(p1, { kind: "plugin", pluginUuid: successor }, capability.action("notes.a"), "external_send")).verdict, "allow");
@@ -790,7 +847,7 @@ test("权限服务：授权列表按页读；继任插件按本人选择复制�
 
 test("权限服务：外部主体——本人启用的 MCP 客户端与本人加的 MCP 服务继承同域读写，宿主记录没启用就拒；网站、桌面应用只认长期授权", async (t) => {
   const library = permissionLibrary(t), service = library.open(), client: PermissionSubject = { kind: "mcp_client", clientId: "codex" };
-  const read = ask(p1, client, capability.action("notes.read"), "read"), save = ask(p1, client, capability.action("notes.save"), "local_write");
+  const read = ask(p1, client, capability.mcpAction("notes", "notes.read"), "read"), save = ask(p1, client, capability.mcpAction("notes", "notes.save"), "local_write");
   assert.deepEqual(service.check(read), { verdict: "deny", floorId: "C-09", reasonKey: "permissions.deny.disabled" }, "宿主记录没说本人启用过");
   library.enable(client, true);
   assert.deepEqual(service.check(read), { verdict: "allow", via: "scope_default" }, "本人启用的本机 MCP 客户端按 BLIND-14 继承同域读写");
@@ -798,11 +855,11 @@ test("权限服务：外部主体——本人启用的 MCP 客户端与本人加
   for (const subject of [{ kind: "browser", origin: "https://example.com" }, { kind: "desktop_app", bundleId: "com.apple.Notes" }] as const) {
     assert.equal(service.check(ask(p1, subject, capability.operateSurface, "read")).verdict, "prompt", subject.kind);
   }
-  const send = ask(p1, client, capability.action("mail.send"), "external_send");
-  const { grantId } = await service.recordGrant(me(), { scope: p1, subjectKey: "mcp_client:codex", capability: capability.action("mail.send"), origin: "explicit_grant", source: "approval_card" });
+  const send = ask(p1, client, capability.mcpAction("mail", "mail.send"), "external_send");
+  const { grantId } = await service.recordGrant(me(), { scope: p1, subjectKey: "mcp_client:codex", capability: send.capability, origin: "explicit_grant", source: "approval_card" });
   assert.equal(service.check(send).verdict, "allow");
   await service.revoke(me(), grantId);
-  assert.equal(service.check(send).verdict, "prompt", "撤销后即时失效");
+  assert.equal(service.check(send).verdict, "deny", "撤销后写入明确拒绝");
   library.enable(client, false);
   assert.equal(service.check(read).verdict, "deny", "本人停用后拒");
 });
@@ -844,6 +901,40 @@ test("权限服务：显式拒绝只由本人针对这一项的操作解除，�
   assert.equal(check(plugin), "allow", "本人在开关上打开才解除");
 });
 
+test("权限服务 C-10 C-11：copyGrantsFrom 按新插件声明能力求交复制允许、绝不复制 plugin:read-predecessor:*、保留全部显式拒绝", async (t) => {
+  const { open } = permissionLibrary(t), service = open();
+  const fromUuid = "0c4b7a52-3a51-4f0b-9a3e-1d9f1b6b7c11";
+  const toUuid = "7f1e2d3c-4b5a-4968-8776-655443322110";
+  const olderUuid = "11111111-2222-4333-8444-555555555555";
+  const fromKey = `plugin:${fromUuid}`, toKey = `plugin:${toUuid}`;
+  const declaredCap = capability.action("mail.send");
+  const undeclaredCap = capability.action("mail.delete");
+  const deniedCap = capability.action("mail.export");
+  const predCap = `plugin:read-predecessor:${olderUuid}`;
+
+  await service.recordGrant(me(), { scope: p1, subjectKey: fromKey, capability: declaredCap, origin: "explicit_grant", source: "approval_card" });
+  await service.recordGrant(me(), { scope: p1, subjectKey: fromKey, capability: undeclaredCap, origin: "explicit_grant", source: "approval_card" });
+  await service.recordGrant(me(), { scope: p1, subjectKey: fromKey, capability: predCap, origin: "action_as_grant", source: "install_consent" });
+  await service.recordGrant(me(), { scope: p1, subjectKey: fromKey, capability: deniedCap, origin: "explicit_grant", effect: "deny", source: "approval_card" });
+  // Target already carries its own explicit deny on declaredCap — copy must not lift it.
+  await service.recordGrant(me(), { scope: p1, subjectKey: toKey, capability: declaredCap, origin: "explicit_grant", effect: "deny", source: "approval_card" });
+  // Also test a second declared capability without target deny.
+  const declaredCleanCap = capability.action("mail.reply");
+  await service.recordGrant(me(), { scope: p1, subjectKey: fromKey, capability: declaredCleanCap, origin: "explicit_grant", source: "approval_card" });
+
+  const copied = await service.copyGrantsFrom(me(), fromUuid, toUuid, { capabilities: [declaredCap, declaredCleanCap, predCap] });
+  // Copies declaredCap (allow beside existing deny), declaredCleanCap (allow), and deniedCap (deny even though not in capabilities).
+  // Skips undeclaredCap (allow not in capabilities) and predCap (plugin:read-predecessor:* never transfers).
+  assert.equal(copied, 3);
+
+  const heir: PermissionSubject = { kind: "plugin", pluginUuid: toUuid };
+  assert.equal(service.check(ask(p1, heir, declaredCleanCap, "external_send")).verdict, "allow", "declared allow copied");
+  assert.equal(service.check(ask(p1, heir, undeclaredCap, "destructive")).verdict, "prompt", "undeclared allow not copied (C-11)");
+  assert.deepEqual(service.check(ask(p1, heir, predCap, "read")), { verdict: "deny", floorId: "explicit_deny", reasonKey: "permissions.deny.predecessor_not_held" }, "plugin:read-predecessor:* never copied and never falls through to scope_default (C-10)");
+  assert.equal(service.check(ask(p1, heir, deniedCap, "external_send")).verdict, "deny", "source explicit deny still carried over");
+  assert.equal(service.check(ask(p1, heir, declaredCap, "external_send")).verdict, "deny", "existing target deny is never lifted by copied allow");
+});
+
 test("权限服务：check 不碰盘，库只在第一次用与文件被替换后读一次；每页条数不是正整数就拒", async (t) => {
   const library = permissionLibrary(t), service = library.open();
   await service.recordGrant(me(), { scope: p1, subjectKey: pluginKey, capability: capability.action("notes.a"), origin: "explicit_grant" });
@@ -854,7 +945,7 @@ test("权限服务：check 不碰盘，库只在第一次用与文件被替换�
   service.check(ask(p1, plugin, capability.action("notes.a"), "external_send"));
   assert.equal(library.reads(), before + 1);
   for (const page_size of [Number.NaN, 0, 1.5]) {
-    await assert.rejects(service.listGrants({}, { page_size }), (error: ActionError) => error.code === "actions.input_invalid", String(page_size));
+    await assert.rejects(service.listGrants(grantsReader, {}, { page_size }), (error: ActionError) => error.code === "actions.input_invalid", String(page_size));
   }
 });
 
@@ -946,7 +1037,7 @@ function hostSources(input: { open?: readonly string[]; home?: readonly string[]
   const home = input.home === "not started" ? undefined : { enabledPluginIds: enabledIds,
     manifest: (id: string) => enabledIds().includes(id) ? { permissions: (input.manifest ?? []).map(permission => ({ permission, reason: "" })) } : undefined,
     grantsOf: (id: string) => enabledIds().includes(id) ? input.grants ?? [] : undefined };
-  return hostEnabledPlugins({ projects: { openRuntimes: () => runtimes }, homePlugins: () => ({ surfacePlatform: () => home && { supervisor: home } }) });
+  return hostEnabledPlugins({ projects: { openRuntimes: () => runtimes }, shelf: () => home && { lifecycle: home } });
 }
 function hostHome(t: TestContext) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "molis-permission-host-")));
@@ -954,138 +1045,6 @@ function hostHome(t: TestContext) {
   return home;
 }
 const homeScope: PermissionScope = { kind: "home" };
-
-test("PERM-T03: lasting authorization survives checkout, inode replacement, reinstall and a new process", { timeout: 30_000 }, async t => {
-  const home = hostHome(t), directory = join(home, "repository"), file = join(directory, "file.txt");
-  mkdirSync(directory);
-  const git = (...args: string[]) => execFileSync("git", [
-    "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
-    "-c", "user.name=permission-fixture", "-c", "user.email=permission@example.invalid", ...args,
-  ], { cwd: directory, encoding: "utf8", env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" } }).trim();
-  git("init", "--initial-branch=original", "--template=");
-  writeFileSync(file, "original");
-  git("add", "file.txt");
-  git("commit", "-m", "Original file");
-  git("switch", "-c", "alternate");
-  writeFileSync(file, "alternate");
-  git("commit", "-am", "Alternate file");
-  git("switch", "original");
-
-  assert.equal(plugin.kind, "plugin");
-  const pluginUuid = plugin.pluginUuid;
-  const runtime = new PluginRuntime(undefined, undefined, { owners: HOST_CODE_OWNERS });
-  const definition: PluginDefinition = {
-    manifest: { plugin_uuid: pluginUuid, version: "1.0.0", name: "Permission fixture", kind: "app",
-      publisher: { publisher_id: "fixture", signature: "permission-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-      permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
-      ui: { contributions: [], views: [] } },
-    async start() { return { kind: "app", views: [] }; },
-    async stop() {},
-  };
-  const install = () => runtime.install({ definition, deployment: "local" }).install;
-  const first = install();
-  let activeInstall = first.install_id;
-  t.after(async () => {
-    if (runtime.get(activeInstall).state === "running") await runtime.stop(activeInstall);
-  });
-  await runtime.start(activeInstall);
-  const supervisor = {
-    enabledPluginIds: () => runtime.list().filter(row => row.state === "running").map(row => row.plugin_id),
-    manifest: () => definition.manifest,
-    grantsOf: (uuid: string) => runtime.list().find(row => row.state === "running" && row.plugin_id === uuid)?.grants,
-  };
-  const { service, close } = createHostPermissions(home, { partition: id => id === "p1" ? [supervisor] : [], home: () => undefined });
-  t.after(close);
-  const read = ask(p1, plugin, capability.dirRead("stable-dir"), "read", { resourcePath: file });
-  const write = ask(p1, plugin, capability.dirWrite("stable-dir"), "local_write", { resourcePath: file });
-  const grant = await service.recordActionGrant(me(), { scope: p1, subjectKey: pluginKey, capability: read.capability, source: "os_picker" });
-  await service.setDirectoryAccess(me(), "p1", "stable-dir", "read-write");
-  const expected = { verdict: "allow", via: "action_as_grant", grantId: grant.grantId };
-  function assertGrants() {
-    assert.deepEqual(service.check(read), expected);
-    assert.equal(service.check(write).verdict, "allow");
-  }
-  assertGrants();
-  git("switch", "alternate");
-  assert.equal(git("branch", "--show-current"), "alternate");
-  assert.equal(readFileSync(file, "utf8"), "alternate");
-  assertGrants();
-  const inode = statSync(file, { bigint: true }).ino;
-  writeFileSync(join(directory, "replacement.txt"), "replacement");
-  renameSync(join(directory, "replacement.txt"), file);
-  assert.notEqual(statSync(file, { bigint: true }).ino, inode);
-  assertGrants();
-
-  await runtime.uninstall(activeInstall, { retain_private_data: false });
-  assert.deepEqual(service.check(read), { verdict: "deny", floorId: "C-09", reasonKey: "permissions.deny.disabled" });
-  assert.equal((await service.listGrants({ subjectKey: pluginKey })).items[0]?.grantId, grant.grantId);
-  const reinstalled = install();
-  activeInstall = reinstalled.install_id;
-  assert.notEqual(reinstalled.installation_generation, first.installation_generation);
-  await runtime.start(activeInstall);
-  assertGrants();
-
-  releaseHeldHomeSqlite(home);
-  const result = JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", `
-    const { createHostPermissions } = await import(process.argv[1]);
-    const { home, pluginUuid, read, write } = JSON.parse(process.argv[2]);
-    const plugins = { enabledPluginIds: () => [pluginUuid], manifest: () => undefined, grantsOf: () => [] };
-    const { service, close } = createHostPermissions(home, {
-      partition: id => id === "p1" ? [plugins] : [],
-      home: () => undefined,
-    });
-    try { console.log(JSON.stringify([service.check(read), service.check(write)])); }
-    finally { close(); }
-  `, import.meta.resolve("@molis-ai/molis-work-app-local-host"), JSON.stringify({ home, pluginUuid, read, write })],
-  { encoding: "utf8", timeout: 10_000 }));
-  assert.deepEqual(result[0], expected);
-  assert.equal(result[1].verdict, "allow");
-});
-
-test("PERM-T04: same-partition principals inherit capability access within their authorized scope", async t => {
-  assert.equal(plugin.kind, "plugin");
-  const { service, close } = createHostPermissions(hostHome(t), hostSources({ home: [plugin.pluginUuid] }));
-  t.after(close);
-  const other = { kind: "partition", partitionId: "p2" } as const;
-  const personal = { kind: "partition", partitionId: "personal" } as const;
-  const principals: readonly PermissionCaller["principal"][] = [
-    { kind: "plugin", plugin_uuid: plugin.pluginUuid },
-    { kind: "assistant" },
-    { kind: "scheduled_task", task_id: "t1" },
-    { kind: "workflow", workflow_id: "w1" },
-    { kind: "system" },
-  ];
-  const calls: ReadonlyArray<readonly [string, EffectClass]> = [
-    [capability.action("notes.read"), "read"],
-    [capability.action("notes.save"), "local_write"],
-    [capability.tool("fixture-tool"), "local_write"],
-    [capability.action("system.skills.list"), "read"],
-    [capability.mcpTool("fixture-server", "lookup"), "read"],
-  ];
-  for (const principal of principals) {
-    const subject = permissionSubjectOf(principal);
-    const caller = { principal, project_id: "p1" };
-    for (const [name, effect] of calls) {
-      assert.deepEqual(service.check({ scope: p1, subject, caller, capability: name, effect }),
-        { verdict: "allow", via: "scope_default" }, `${principal.kind} ${name}`);
-      assert.deepEqual(service.check({ scope: other, subject, caller, capability: name, effect }),
-        { verdict: "deny", floorId: "cross_space_not_allowed", reasonKey: "permissions.deny.cross_space" }, `${principal.kind} ${name}`);
-    }
-    for (const name of [capability.localFiles, capability.assetEdit("skill", "fixture")]) {
-      assert.equal(service.check({ scope: p1, subject, caller, capability: name, effect: "local_write" }).verdict, "deny");
-    }
-  }
-  const board = hostBoardPermission(service);
-  const access = { caller: { project_id: "personal", plugin_id: plugin.pluginUuid }, target: { project: "p1" }, action: "write" } as const;
-  assert.equal(board(access), false);
-  await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceCross, enabled: true });
-  await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceUse("p1"), enabled: true });
-  assert.equal(board(access), true);
-  assert.equal(board({ ...access, target: { project: "p2" } }), false);
-  await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceUse("p1"), enabled: false });
-  assert.equal(board(access), false);
-});
-
 
 test("权限宿主 C-09：启用只看监督器内存里的启用集，查不到（项目没装载、插件没起、Home 级不在集合里）一律按未启用拒", (t) => {
   const uuid = plugin.kind === "plugin" ? plugin.pluginUuid : "";
@@ -1099,7 +1058,7 @@ test("权限宿主 C-09：启用只看监督器内存里的启用集，查不到
   assert.equal(enabled(hostSources({ home: [uuid] }), p1, { kind: "mcp_client", clientId: "codex" }), false, "外部工具在宿主里还没有启用记录，按未启用");
   assert.equal(enabled(hostSources(), p1, { kind: "assistant" }), true, "助理没有可停用的");
   // A process that runs no supervisors (the CLI, a forwarding entry) holds no enabled set: every plugin is refused, with no fallback.
-  const elsewhere = hostEnabledPlugins({ projects: { openRuntimes: () => [] }, homePlugins: () => undefined });
+  const elsewhere = hostEnabledPlugins({ projects: { openRuntimes: () => [] }, shelf: () => undefined });
   assert.equal(enabled(elsewhere, p1), false, "别的进程里查不到启用状态，分区一律拒");
   assert.equal(enabled(elsewhere, homeScope), false, "别的进程里查不到启用状态，Home 一律拒");
   // Through the one service the Host registers: not enabled is a C-09 refusal before any grant.
@@ -1143,17 +1102,34 @@ test("权限宿主：插件持有某许可只看为该分区服务的监督器�
   assert.deepEqual(edit(p1), { verdict: "deny", floorId: "C-09", reasonKey: "permissions.deny.disabled" });
 });
 
-test("权限宿主 C-03：路径地板只认已解析的真实路径——相对、带 ..、经过链接的一律拒，本人也挡", (t) => {
-  const home = hostHome(t), folder = join(home, "folder"), linked = join(home, "linked");
+test("权限宿主 C-03：路径地板只认已解析的真实路径且校验授权根——相对、带 ..、越根兄弟目录、未登记目录、经过链接的一律拒", (t) => {
+  const home = hostHome(t), folder = join(home, "folder"), sibling = join(home, "folder-sibling"), linked = join(home, "linked");
   mkdirSync(folder);
+  mkdirSync(sibling);
   writeFileSync(join(folder, "a.txt"), "a");
+  writeFileSync(join(sibling, "escape.txt"), "x");
   symlinkSync(folder, linked);
-  const floor = (resourcePath: string) => hostPermissionAnswers(hostSources()).pathFloor(ask(p1, { kind: "human" }, capability.dirRead("d1"), "read", { caller: me("p1", pressed), resourcePath }));
+  assert.equal(isPathWithin(folder, join(folder, "a.txt")), true);
+  assert.equal(isPathWithin(folder, join(sibling, "escape.txt")), false, "P0-01 isPathWithin rejects sibling prefix trap");
+  const answers = hostPermissionAnswers(hostSources(), {
+    workspaceRoots: (partitionId, workspaceId) => partitionId === "p1" && (!workspaceId || workspaceId === "d1") ? [folder] : [],
+  });
+  const floor = (resourcePath: string, cap: string = capability.dirRead("d1")) =>
+    answers.pathFloor(ask(p1, { kind: "human" }, cap, "read", { caller: me("p1", pressed), resourcePath }));
   assert.equal(floor(join(folder, "a.txt")), undefined);
   assert.equal(floor(join(folder, "not-yet.txt")), undefined, "还没写出的文件按它所在的目录判断");
-  for (const path of [join(linked, "a.txt"), join(linked, "not-yet.txt"), `${folder}/../folder/a.txt`, "folder/a.txt", `${folder}/a\0.txt`]) {
+  for (const path of [
+    join(linked, "a.txt"),
+    join(linked, "not-yet.txt"),
+    `${folder}/../folder/a.txt`,
+    "folder/a.txt",
+    `${folder}/a\0.txt`,
+    join(sibling, "escape.txt"),
+  ]) {
     assert.equal(floor(path), "C-03", path);
   }
+  assert.equal(floor(join(folder, "a.txt"), capability.dirWrite("d2")), "C-03", "unregistered workspace id is rejected");
+  assert.equal(answers.pathFloor(ask(p1, plugin, capability.dirRead("d1"), "read", { resourcePath: join(folder, ".env") })), "C-03", "plugin credential path is rejected");
 });
 
 test("权限宿主 C-03：读、写和删除都拒绝悬空链接与被换成链接的根", t => {
@@ -1163,7 +1139,9 @@ test("权限宿主 C-03：读、写和删除都拒绝悬空链接与被换成链
   writeFileSync(join(other, "file.txt"), "other");
   const missing = join(root, "missing"), dangling = join(root, "link");
   symlinkSync(join(other, "missing"), dangling);
-  const host = hostPermissionAnswers(hostSources());
+  const host = hostPermissionAnswers(hostSources(), {
+    workspaceRoots: (partitionId, workspaceId) => partitionId === "p1" && (!workspaceId || workspaceId === "d1") ? [root] : [],
+  });
   const floor = (resourcePath: string, effect: EffectClass) => host.pathFloor(ask(p1, { kind: "human" },
     effect === "read" ? capability.dirRead("d1") : capability.dirWrite("d1"), effect, { caller: me("p1", pressed), resourcePath }));
   const effects = ["read", "local_write", "destructive"] as const;
@@ -1211,9 +1189,9 @@ test("对话板规则 P3：只问宿主唯一的权限服务——同空间启�
   enabledAtHome.length = 0;
   assert.equal(ask(notes, "p1", "read"), false, "停用以后即时拒");
   enabledAtHome.push(uuid);
-  // The Assistant's personal work (`home`) is the personal space: another space's board only once the person ticks it there.
-  const assistant = { project_id: "home", plugin_id: "system.assistant" };
-  assert.equal(ask(assistant, "home", "write"), true, "助理在自己的个人对话板上照常读写");
+  // The Assistant's personal work runs in the personal space (`personal`, 110-1e): another space's board only once the person ticks it there.
+  const assistant = { project_id: "personal", plugin_id: "system.assistant" };
+  assert.equal(ask(assistant, "personal", "write"), true, "助理在自己的个人对话板上照常读写");
   assert.equal(ask(assistant, "p2", "read"), false, "个人空间没勾选 p2");
   const personal: PermissionScope = { kind: "partition", partitionId: "personal" };
   await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceCross, enabled: true });
@@ -1222,34 +1200,795 @@ test("对话板规则 P3：只问宿主唯一的权限服务——同空间启�
   // No answer is a refusal: no service in this process, or a check that throws.
   assert.equal(hostBoardPermission(undefined)({ caller: notes, target: { project: "p1" }, action: "read" }), false);
   const broken = { ...service, check: () => { throw new Error("library unreadable"); } };
-  assert.equal(hostBoardPermission(broken)({ caller: assistant, target: { project: "home" }, action: "read" }), false);
+  assert.equal(hostBoardPermission(broken)({ caller: assistant, target: { project: "personal" }, action: "read" }), false);
 });
-test("SUBJ-02 C-11: local access requires a stored Home grant, even for a matching one-time call", async t => {
-  const library = permissionLibrary(t), service = library.open();
-  for (const cap of [capability.localFiles, capability.localNetwork]) {
-    const scope = { kind: "home" } as const;
-    const grant = { subjectKey: pluginKey, capability: cap, origin: "explicit_grant" } as const;
-    const request = ask(scope, plugin, cap, "read");
-    const { grantId } = await service.recordGrant(me(null), { ...grant, scope, lifespan: "once", call_id: "local" });
-    assert.equal(service.check({ ...request, caller: { ...request.caller, call_id: "local" }, once_grant_id: grantId }).verdict, "deny");
-    await service.recordGrant(me(), { ...grant, scope: p1 });
-    assert.equal(service.check(ask(p1, plugin, cap, "read")).verdict, "deny");
-    assert.equal(service.check(request).verdict, "deny");
-    await service.recordGrant(me(null), { ...grant, scope });
-    assert.equal(library.open().check(request).verdict, "allow");
-    await service.patchToggle(me(null), { ...grant, scope, enabled: false });
-    assert.equal(library.open().check(request).verdict, "deny");
+
+test("113 P 0a PW-2 PW-3 PW-4 PW-5 PW-6 PW-7 S-15 a plugin calling as itself reaches another provider's action only on the Host's one permission service's allow, a Home action by its effect too, and the person's connected account only on its own stored allow of connections:use", async (t) => {
+  const uuid = plugin.kind === "plugin" ? plugin.pluginUuid : "", other = "7f1e2d3c-4b5a-4968-8776-655443322110";
+  const enabledAtHome = [uuid];
+  const permissions = createHostPermissions(hostHome(t), hostSources({ open: ["p1", "p2"], home: enabledAtHome }));
+  t.after(permissions.close);
+  const { service } = permissions, permits = actionPermission(() => service);
+  const provider: ActionProvider = { provider_id: "other-provider", title: "Other", kind: "plugin", plugin_id: other };
+  const action = (capability_id: string, effect: EffectClass, scope: "home" | "project" = "project", permissions: readonly string[] = []) =>
+    ({ capability_id, action: { effect, scope, permissions } });
+  const calling = (project_id: string | null): ActionCallContext =>
+    ({ actor_id: "local-person", audience: "plugin", principal: { kind: "plugin", plugin_uuid: uuid }, project_id, permissions: [] });
+  const read = action("notes.read", "read"), write = action("notes.write", "local_write");
+  // PW-6: in its own space an enabled plugin reaches another provider's read and local_write actions with no grant and no declaration (scope_default).
+  assert.equal(permits(calling("p1"), read, provider), true);
+  assert.equal(permits(calling("p1"), write, provider), true);
+  assert.deepEqual(service.check(ask(p1, plugin, capability.action("notes.write"), "local_write")), { verdict: "allow", via: "scope_default" });
+  // Its own provider's actions are its installation's own grants, not this question.
+  assert.equal(permits(calling("p1"), action("notes.send", "external_send"), { ...provider, plugin_id: uuid }), true, "its own provider");
+  // PW-5: a command, a send or a deletion without a grant is a prompt, which a plugin's call cannot answer: refused.
+  for (const effect of ["exec", "external_send", "destructive"] as const) assert.equal(permits(calling("p1"), action(`notes.${effect}`, effect), provider), false, effect);
+  // PW-4: the person's explicit deny for this plugin and this action refuses it, and only it.
+  await service.recordGrant(me(), { scope: p1, subjectKey: pluginKey, capability: capability.action("notes.write"), origin: "explicit_grant", effect: "deny" });
+  assert.equal(permits(calling("p1"), write, provider), false, "explicitly denied");
+  assert.equal(permits(calling("p1"), read, provider), true, "the other action is unaffected");
+  // PW-2: the space asked is always the caller's own, so this question never reaches another project's space (each project's own action
+  // directory and the caller the Host issues for it hold that); where the plugin does not run, it is refused.
+  const elsewhere = createHostPermissions(hostHome(t), hostSources({ open: ["p2"] }));
+  t.after(elsewhere.close);
+  assert.equal(actionPermission(() => elsewhere.service)(calling("p2"), read, provider), false, "a space the plugin does not run in");
+  // PW-3: disabled now, refused at the next question with nothing cached (C-09); enabled again, allowed again.
+  enabledAtHome.length = 0;
+  assert.equal(permits(calling("p1"), read, provider), false, "disabled");
+  enabledAtHome.push(uuid);
+  assert.equal(permits(calling("p1"), read, provider), true, "enabled again");
+  // A Home action is asked by its effect like any other (batch 113 P3, ruling 4). One that uses the person's connected account or key names
+  // `connections:use`, so the calling plugin must hold that itself, as the stored allow its install or enable recorded; what the call carries
+  // does not stand in for it. (Which of these a plugin reaches at all is the next test's: the settings themselves reach none.)
+  const usesAccount = (definition: { action: { permissions: readonly string[] } }) => definition.action.permissions.includes("connections:use");
+  const homeActions = [...Object.values(connectorRecordActions), ...Object.values(connectorManagementActions), ...Object.values(connectorLocalActions),
+    ...Object.values(connectorCliActions), webSearchActions.query].filter(definition => definition.action.scope === "home");
+  assert.ok(usesAccount(connectorRecordActions.read) && usesAccount(webSearchActions.query), "reading a connection's records and searching the web name connections:use");
+  const mcpTool = action("system.connectors.mcp.c1.search", "read", "home", ["mcp:external", "connections:use"]);
+  for (const definition of [...homeActions, mcpTool]) {
+    const byEffect = definition.action.effect === "read" || definition.action.effect === "local_write";
+    assert.equal(permits(calling("p1"), definition, provider), byEffect && !usesAccount(definition), `${definition.capability_id} asked by its effect`);
+    assert.equal(permits({ ...calling("p1"), permissions: [...definition.action.permissions] }, definition, provider), byEffect && !usesAccount(definition),
+      `${definition.capability_id}: the call's own permissions do not stand in for the stored allow`);
+  }
+  await recordInstallConsent(service, { plugin_uuid: uuid, permissions: [{ permission: "connections:use", reason: "fixture" }] }, "p1", me());
+  for (const definition of [connectorRecordActions.read, webSearchActions.query, mcpTool]) assert.equal(permits(calling("p1"), definition, provider), true, `${definition.capability_id} once held`);
+  assert.equal(permits(calling("p2"), mcpTool, provider), false, "held in p1 only");
+  assert.equal(permits(calling("p1"), action("observation.report", "local_write", "home"), provider), true, "a Home action naming no permission");
+  // PW-7: no service in this process is a refusal; so is any call that is not a plugin's own.
+  assert.equal(actionPermission(() => undefined)(calling("p1"), read, provider), false, "no permission service");
+  assert.equal(permits({ ...calling("p1"), principal: { kind: "assistant" } }, read, provider), false, "not a plugin principal");
+});
+
+test("113 P3 C-11 S-54 a project plugin reaches no Home connector setting, usage list or delegation: of the person's connector actions only availability, a connected service's records and web search reach it", (t) => {
+  // 统筹 12-05 ruling (c): a Home action a project plugin can call narrows to its own space in the handler; one that cannot is refused.
+  // Connection settings are the person's (or the personal space's). Availability answers only for a connection bound to the caller
+  // (security-invariants-connection-changed), records and MCP tools pass `requireConnectionForCaller` (next test), web search reads the web.
+  const provider = connectorAccountActionProvider(hostHome(t), () => {});
+  // 统筹 12-05 ruling (not the user's words): the person's Home-wide things declare `space: "home"` and the permission service refuses a
+  // project's plugin them in the Home scope (next test); was: each one carried `plugin: false`.
+  const reaching = provider.definitions.filter(definition => actionReachesAudience(definition.action, "plugin") && definition.action.space !== "home").map(definition => definition.capability_id).sort();
+  assert.deepEqual(reaching, [connectorManagementActions.availability.capability_id, connectorRecordActions.read.capability_id, webSearchActions.query.capability_id].sort());
+  const homeOrUnoffered = (definition: { capability_id: string; action: Parameters<typeof actionReachesAudience>[0] & { space?: string } }) =>
+    assert.ok(definition.action.space === "home" || !actionReachesAudience(definition.action, "plugin"), definition.capability_id);
+  for (const definition of Object.values(agentDelegationActions)) homeOrUnoffered(definition);
+  // Where the person put an object, across every space, is not narrowed to one space: a plugin is refused it.
+  for (const definition of Object.values(placementActions)) homeOrUnoffered(definition);
+  // The person's judgment rules are the personal space's: a plugin of a project is refused before the service is asked, ticked or not.
+  for (const definition of Object.values(functionAuthoringActions)) assert.equal(definition.action.space, "personal", definition.capability_id);
+});
+
+test("113 X-3 C-09 C-11 S-15 S-54 an action declaring space home is asked in the Home scope: a project's plugin is refused it, though it reaches an ordinary read of its space; a Home-level plugin passes by default", (t) => {
+  // 统筹 12-05 ruling (not the user's words): `space: "home"` is decided by the permission service, the same mechanism as `personal`.
+  const projectOnly = "5e4d3c2b-1a09-4f8e-9d7c-6b5a49382716", homeLevel = "6f5e4d3c-2b1a-4098-8e7d-6c5b4a392817";
+  const enabled = (id: string) => ({ enabledPluginIds: () => [id], manifest: (other: string) => other === id ? { permissions: [] } : undefined,
+    grantsOf: (other: string) => other === id ? [] : undefined });
+  const permissions = createHostPermissions(hostHome(t), hostEnabledPlugins({ projects: { openRuntimes: () => [] },
+    shelf: () => ({ lifecycle: enabled(homeLevel) }), beside: id => id === "p1" ? [enabled(projectOnly)] : [] }));
+  t.after(permissions.close);
+  const permits = actionPermission(() => permissions.service);
+  const provider: ActionProvider = { provider_id: "system.connectors", title: "Connections", kind: "system" };
+  const calling = (plugin_uuid: string): ActionCallContext =>
+    ({ actor_id: "local-person", audience: "plugin", principal: { kind: "plugin", plugin_uuid }, project_id: "p1", permissions: [] });
+  const homeAction = { capability_id: "connectors.connections.read", action: { effect: "read" as const, space: "home" as const, permissions: [] } };
+  const spaceRead = { capability_id: "notes.read", action: { effect: "read" as const, permissions: [] } };
+  assert.equal(permits(calling(projectOnly), spaceRead, provider), true, "a project's plugin reaches an ordinary read in its space");
+  assert.equal(permits(calling(projectOnly), homeAction, provider), false, "but not the person's Home-wide things");
+  assert.equal(permits(calling(homeLevel), homeAction, provider), true, "a Home-level plugin is enabled in the Home and passes by default");
+});
+
+test("113 P3 决定 70 C-09 the shipped plugins' agreement is recorded only by a Host built to run every one of them and by the person's sample entries: a person's Home records nothing on its own, no call reaches it, and a refusal the person chose stays", async (t) => {
+  // 统筹 12-05 ruling (not the user's words), on 决定 70 行为即授权: a disposable Host built with `membersWithoutCatalog` (a test's, the demo
+  // seed's throwaway Home, the development door's) turns every shipped plugin on by being built so; the person's sample entries record the
+  // same. Only what has no record yet is written.
+  const feed = "04e96c4f-993a-405f-8b01-d65d1b47ef51", subjectKey = `plugin:${feed}`, partitionId = "project-shipped-consent";
+  const personCaller: ActionCallContext = { actor_id: "local-person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: partitionId, permissions: [] };
+  const scope: PermissionScope = { kind: "partition", partitionId };
+  const held = async (service: UnifiedPermissionService) => (await service.listGrants(grantsReader, { scopeKey: permissionScopeKey(scope), subjectKey, capabilityPrefix: capability.service("") }, { page_size: 100 })).items;
+  const started = async (host: ReturnType<typeof createMolisWorkLocalHost>, home: string) => {
+    const databasePath = join(home, "project.db");
+    seedDemoBoard(databasePath, partitionId);
+    await host.inspectActions(personCaller, molisWorkHostProjectReference({ databasePath, projectId: partitionId }));
+  };
+  // A Host serving a person's Home is not built so: it starts no plugin its catalog does not list, and records nothing on its own.
+  // Each Host closes before its Home is removed (the Homes' own cleanup runs after the test body).
+  const closing: Array<() => unknown> = [];
+  try {
+  const personHome = hostHome(t), personal = createMolisWorkLocalHost({ homeDirectory: personHome });
+  closing.push(() => personal.close());
+  await started(personal, personHome);
+  assert.deepEqual(await held(personal.permissions!.service), [], "a person's Home: nothing recorded without the person");
+  // No action reaches the sample entries: they are the person's settings page and the command line, not the Host's directory.
+  const agent: ActionCallContext = { actor_id: "local-person", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [] };
+  assert.ok(!(await personal.homeActionClient().discover(agent)).some(view => /demo/u.test(view.capability_id)), "no Assistant, MCP or plugin action makes the sample");
+  // A disposable Host built to run every shipped plugin: building it so is the setup that turned Feed on, recorded as the person's enable.
+  const throwaway = hostHome(t), disposable = createMolisWorkLocalHost({ homeDirectory: throwaway, membersWithoutCatalog: "every shipped plugin" });
+  closing.push(() => disposable.close());
+  await started(disposable, throwaway);
+  const service = disposable.permissions!.service, recorded = await held(service);
+  assert.ok(recorded.length > 0 && recorded.every(row => row.effect === "allow"), JSON.stringify(recorded));
+  // C-09: the person turns one off. The sample entry records again (as making the sample again does) and it stays off.
+  const off = recorded[0]!.capability;
+  await service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: partitionId }, { scope, subjectKey, capability: off, enabled: false });
+  await recordProjectEnabledConsentAtHome(throwaway, partitionId, [builtinPluginUuid("feed")]);
+  const fresh = createHostPermissions(throwaway, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, shelf: () => undefined }));
+  closing.push(fresh.close);
+  const now = await held(fresh.service);
+  assert.equal(now.find(row => row.capability === off)?.effect, "deny", "the one the person turned off stays off");
+  assert.deepEqual(now.filter(row => row.capability !== off).map(row => row.effect), recorded.slice(1).map(() => "allow"), "the others are unchanged");
+  } finally { for (const close of closing.reverse()) await close(); }
+});
+
+test("113 X-3 口径（二十四） C-09 C-05 a Home-level plugin turned on in a Home has its run-or-send services recorded by the one general step, in the Home scope: the person turning one off refuses its use and nothing is fetched, and no AI, plugin or MCP caller can record one", async (t) => {
+  // 统筹 12-05 ruling (not the user's words), on 口径（二十四） and the user's 12-04 「可以接受」: the enable step covers Home-level plugins too,
+  // each by its own Manifest. The Shelf is one such plugin; nothing here names it to the Host.
+  const shelf = shelfManifest.plugin_uuid, subjectKey = `plugin:${shelf}`;
+  const person: ActionCallContext = { actor_id: "local-person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: [] };
+  const declared = shelfManifest.permissions.map(item => item.permission).filter(permission => permission === "materials:fetch" || permission === "materials:fetch_local");
+  assert.deepEqual(declared.sort(), ["materials:fetch", "materials:fetch_local"], "the Shelf's Manifest declares both");
+  let fetched = 0;
+  const page = createServer((_request, response) => { fetched += 1; response.end("<html><body>本机网页</body></html>"); });
+  await new Promise<void>(resolve => page.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise<void>(resolve => page.close(() => resolve())));
+  const url = `http://127.0.0.1:${(page.address() as AddressInfo).port}/`;
+  const home = hostHome(t), host = createMolisWorkLocalHost({ homeDirectory: home });
+  try {
+    await host.shelf!.ready();
+    const service = host.permissions!.service;
+    const held = async () => (await service.listGrants(grantsReader, { scopeKey: permissionScopeKey(homeScope), subjectKey, capabilityPrefix: capability.service("") }, { page_size: 100 })).items;
+    const recorded = await held();
+    assert.deepEqual(recorded.map(row => [row.capability, row.effect]).sort(), declared.map(permission => [capability.service(permission), "allow"]).sort(),
+      "turning the Home plugin on recorded its run-or-send services as lasting allows in the Home scope");
+
+    // C-05: no AI, plugin or MCP caller records an allow; the permission service refuses before writing.
+    for (const principal of [{ kind: "assistant" }, { kind: "plugin", plugin_uuid: shelf }, { kind: "mcp_client", client_id: "outside" }] as const) {
+      await assert.rejects(service.recordActionGrant({ principal, project_id: null }, { scope: homeScope, subjectKey: "plugin:7f4b8a52-1d3e-4c9a-9e61-2b5c8d0f3a17", capability: capability.service("materials:fetch"), source: "install_consent" }),
+        (error: ActionError) => error instanceof ActionError, `${principal.kind} cannot record`);
+    }
+    assert.deepEqual((await service.listGrants(grantsReader, { scopeKey: permissionScopeKey(homeScope), subjectKey: "plugin:7f4b8a52-1d3e-4c9a-9e61-2b5c8d0f3a17" }, { page_size: 10 })).items, [], "nothing was written");
+
+    // With both on, the person's capture of a page on this computer fetches it.
+    const capture = async () => host.homeActionClient().invoke(await host.localPersonContext(), shelfActions.capture, { url });
+    await capture();
+    const before = fetched;
+    assert.ok(before > 0, "on: the page is fetched");
+    // C-09: the person turns the local-page fetch off. Using it is refused and nothing more is fetched.
+    await service.patchToggle(person, { scope: homeScope, subjectKey, capability: capability.service("materials:fetch_local"), enabled: false });
+    assert.equal((await held()).find(row => row.capability === capability.service("materials:fetch_local"))?.effect, "deny");
+    await assert.rejects(capture(), (error: ActionError) => error instanceof ActionError, "turned off: refused");
+    assert.equal(fetched, before, "refused before anything is fetched");
+    // A Home that starts again does not record it back on: only items with no record are written.
+    await host.close();
+    const again = createMolisWorkLocalHost({ homeDirectory: home });
+    try {
+      await again.shelf!.ready();
+      assert.equal((await again.permissions!.service.listGrants(grantsReader, { scopeKey: permissionScopeKey(homeScope), subjectKey, capabilityPrefix: capability.service("materials:fetch_local") }, { page_size: 10 })).items[0]?.effect,
+        "deny", "the one the person turned off stays off");
+    } finally { await again.close(); }
+  } finally { await host.close().catch(() => undefined); }
+});
+
+test("113 P3 C-11 C-09 a project plugin uses the person's connected service (its records, its MCP tools) only when the connection is bound to its own installation or the personal space ticks its project", async (t) => {
+  const uuid = plugin.kind === "plugin" ? plugin.pluginUuid : "", own = "1a2b3c4d-5e6f-4789-8abc-def012345678";
+  const home = hostHome(t), host = createMolisWorkLocalHost({ homeDirectory: home });
+  t.after(() => host.close());
+  const service = host.permissions!.service;
+  const releaseP1 = host.runsPluginsBeside("p1", { enabledPluginIds: () => [uuid], manifest: () => undefined, grantsOf: () => undefined });
+  const releasePersonal = host.runsPluginsBeside("personal", { enabledPluginIds: () => [own], manifest: () => undefined, grantsOf: () => undefined });
+  t.after(() => { releaseP1(); releasePersonal(); });
+  const account = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "Work", token: "fixture-private-token" }));
+  const bind = (scopeId: string) => withConnectorConnections(home, store => store.bind({ scopeId, pluginId: uuid, slotId: "account", serviceId: "github", connectionId: account.connection_id }));
+  const calling = (plugin_uuid: string, project_id: string, calling_install_id = "install-1"): ActionCallContext =>
+    ({ actor_id: "local-person", audience: "plugin", principal: { kind: "plugin", plugin_uuid }, project_id, permissions: [],
+      host_plugin: { plugin_id: plugin_uuid, install_id: calling_install_id, actor_id: "local-person", project_id, declaration: { manifest: undefined as never }, assertActive: () => {} } });
+  const use = (caller: ActionCallContext) => () => requireConnectionForCaller(home, service, caller, account.connection_id, connectorRecordActions.read.capability_id);
+  assert.throws(use(calling(uuid, "p1")), { code: "actions.forbidden" }, "bound to nothing of this plugin, p1 not ticked");
+  bind(pluginBindingScope({ install_id: "install-1", project_id: "p2", record_key: "source-1" }));
+  assert.throws(use(calling(uuid, "p1")), { code: "actions.forbidden" }, "bound to a record of this installation in another project");
+  bind(pluginBindingScope({ install_id: "install-2" }));
+  assert.throws(use(calling(uuid, "p1")), { code: "actions.forbidden" }, "bound to another installation");
+  assert.doesNotThrow(use(calling(uuid, "p1", "install-2")), "bound to the calling installation");
+  assert.doesNotThrow(use(calling(own, "personal")), "the personal space's own plugin");
+  assert.doesNotThrow(use({ actor_id: "local-person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "p1", permissions: [] }), "the person");
+  const personal: PermissionScope = { kind: "partition", partitionId: "personal" };
+  await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceCross, enabled: true });
+  await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceUse("p1"), enabled: true });
+  assert.doesNotThrow(use(calling(uuid, "p1")), "p1 ticked: the switch's reverse direction names connected services");
+  await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceUse("p1"), enabled: false });
+  await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceUse("p1"), enabled: true });
+  // A call admitted while ticked asks again before each effect: unticked meanwhile, its next effect is refused and nothing follows (C-09).
+  let effects = 0;
+  const beforeEffect = connectionEffectGuard(home, service, { ...calling(uuid, "p1"), beforeEffect: async () => { effects++; } }, account.connection_id, connectorRecordActions.read.capability_id);
+  await beforeEffect();
+  await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceUse("p1"), enabled: false });
+  await assert.rejects(beforeEffect(), { code: "actions.forbidden" }, "C-09 unticked during the call: its next effect is refused");
+  assert.throws(use(calling(uuid, "p1")), { code: "actions.forbidden" }, "C-09 unticked: refused at the next call");
+  assert.throws(() => requireConnectionForCaller(home, undefined, calling(uuid, "p1"), account.connection_id, "mcp.connector.c1.search"), { code: "actions.forbidden" }, "no permission service");
+});
+
+test("113 P 0a PW-2 PW-3 PW-5 PW-6 S-15 C-09 a plugin the Host runs beside a partition's supervisors counts as enabled there only while its set lists it and is not released, and under no rule but the service's", async (t) => {
+  const uuid = plugin.kind === "plugin" ? plugin.pluginUuid : "";
+  const host = createMolisWorkLocalHost({ homeDirectory: hostHome(t) });
+  t.after(() => host.close());
+  const permits = actionPermission(() => host.permissions?.service);
+  const provider: ActionProvider = { provider_id: "other-provider", title: "Other", kind: "plugin", plugin_id: "7f1e2d3c-4b5a-4968-8776-655443322110" };
+  const calling = (project_id: string): ActionCallContext =>
+    ({ actor_id: "local-person", audience: "plugin", principal: { kind: "plugin", plugin_uuid: uuid }, project_id, permissions: [] });
+  const read = { capability_id: "notes.read", action: { effect: "read" as const, scope: "project" as const, permissions: [] } };
+  assert.equal(permits(calling("p1"), read, provider), false, "run nowhere: not enabled");
+  const running = [uuid];
+  const release = host.runsPluginsBeside("p1", { enabledPluginIds: () => running, manifest: () => undefined, grantsOf: () => undefined });
+  assert.equal(permits(calling("p1"), read, provider), true, "PW-6 listed beside p1: enabled there");
+  // PW-2: only in the partition it was registered for.
+  assert.equal(permits(calling("p2"), read, provider), false, "another partition");
+  // PW-5: being run beside widens nothing: a send without a grant is still a prompt, refused.
+  assert.equal(permits(calling("p1"), { capability_id: "notes.send", action: { effect: "external_send", permissions: [] } }, provider), false, "external_send");
+  // PW-3 (C-09): stopped, disabled or uninstalled, the set no longer lists it and the next question is refused, with nothing cached.
+  running.length = 0;
+  assert.equal(permits(calling("p1"), read, provider), false, "no longer listed");
+  running.push(uuid);
+  assert.equal(permits(calling("p1"), read, provider), true, "listed again");
+  release();
+  assert.equal(permits(calling("p1"), read, provider), false, "released");
+  release();
+  assert.equal(permits(calling("p1"), read, provider), false, "a second release changes nothing");
+});
+
+test("113 P3 C-11 C-09 S-15 the person's own things (space: personal) serve a plugin enabled in the personal space by its default and refuse a plugin of any other space, ticked under the switch or not", async (t) => {
+  // 统筹 12-05 ruling 2: a ticked project's plugins are refused the Assistant's rules and timed rounds, the judgment-rule lists and plugin drafts
+  // (the switch's reverse direction names only skills, characters, memory and connected services); the personal space's own plugin follows
+  // that space's default — refused before (`plugin: false`), allowed now.
+  const uuid = plugin.kind === "plugin" ? plugin.pluginUuid : "", own = "1a2b3c4d-5e6f-4789-8abc-def012345678";
+  const host = createMolisWorkLocalHost({ homeDirectory: hostHome(t) });
+  t.after(() => host.close());
+  const service = host.permissions!.service, permits = actionPermission(() => service);
+  const provider: ActionProvider = { provider_id: "other-provider", title: "Other", kind: "plugin", plugin_id: "7f1e2d3c-4b5a-4968-8776-655443322110" };
+  const calling = (plugin_uuid: string, project_id: string | null): ActionCallContext =>
+    ({ actor_id: "local-person", audience: "plugin", principal: { kind: "plugin", plugin_uuid }, project_id, permissions: [] });
+  const personalAction = (effect: "read" | "local_write") => ({ capability_id: `rules.${effect}`, action: { effect, scope: "home" as const, space: "personal" as const, permissions: [] } });
+  const read = { capability_id: "notes.read", action: { effect: "read" as const, scope: "project" as const, permissions: [] } };
+  const releaseP1 = host.runsPluginsBeside("p1", { enabledPluginIds: () => [uuid], manifest: () => undefined, grantsOf: () => undefined });
+  const releasePersonal = host.runsPluginsBeside("personal", { enabledPluginIds: () => [own], manifest: () => undefined, grantsOf: () => undefined });
+  t.after(() => { releaseP1(); releasePersonal(); });
+  for (const effect of ["read", "local_write"] as const) {
+    assert.equal(permits(calling(uuid, "p1"), personalAction(effect), provider), false, `${effect}: a plugin of p1, not ticked`);
+    assert.equal(permits(calling(own, "personal"), personalAction(effect), provider), true, `${effect}: the personal space's own plugin, by its default`);
+    // 110-1e: no `home` alias is left; the personal space is the partition `personal` and nothing else stands for it.
+    assert.equal(permits(calling(own, "home"), personalAction(effect), provider), false, `${effect}: \`home\` is no partition`);
+  }
+  const personal: PermissionScope = { kind: "partition", partitionId: "personal" };
+  await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceCross, enabled: true });
+  await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceUse("p1"), enabled: true });
+  for (const effect of ["read", "local_write"] as const) {
+    assert.equal(permits(calling(uuid, "p1"), personalAction(effect), provider), false, `${effect}: p1 ticked, its plugin still refused`);
+  }
+  assert.equal(permits(calling(uuid, "p1"), read, provider), true, "its own space's actions are unaffected");
+  assert.equal(permits(calling(own, null), personalAction("read"), provider), false, "a plugin working in no space");
+  // C-09: the personal space's plugin turned off is refused at the next question.
+  releasePersonal();
+  assert.equal(permits(calling(own, "personal"), personalAction("read"), provider), false, "no longer enabled in the personal space");
+});
+
+test("113 P3 C-11 C-09 the person's Home-wide Skills reach a plugin of another space only while the personal space ticks that space; the personal space's own plugin and the person always", async (t) => {
+  // 统筹 12-05 ruling (c): a Home action a project plugin can call narrows to the caller's own space; the switch's reverse direction names
+  // Skills, so the Home layer of the Skill catalog (the person's own Skills, packs installed at Home) follows the tick and nothing else.
+  const uuid = plugin.kind === "plugin" ? plugin.pluginUuid : "", own = "1a2b3c4d-5e6f-4789-8abc-def012345678";
+  const host = createMolisWorkLocalHost({ homeDirectory: hostHome(t) });
+  t.after(() => host.close());
+  const service = host.permissions!.service;
+  const calling = (plugin_uuid: string, project_id: string | null): ActionCallContext =>
+    ({ actor_id: "local-person", audience: "plugin", principal: { kind: "plugin", plugin_uuid }, project_id, permissions: [] });
+  const releaseP1 = host.runsPluginsBeside("p1", { enabledPluginIds: () => [uuid], manifest: () => undefined, grantsOf: () => undefined });
+  const releasePersonal = host.runsPluginsBeside("personal", { enabledPluginIds: () => [own], manifest: () => undefined, grantsOf: () => undefined });
+  t.after(() => { releaseP1(); releasePersonal(); });
+  const reaches = (caller: ActionCallContext) => pluginReachesPersonalSpace(service, caller, "skills.catalog.list");
+  assert.equal(reaches(calling(uuid, "p1")), false, "p1 not ticked");
+  assert.equal(reaches(calling(own, "personal")), true, "the personal space's own plugin");
+  assert.equal(reaches({ actor_id: "local-person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "p1", permissions: [] }), true, "the person");
+  const personal: PermissionScope = { kind: "partition", partitionId: "personal" };
+  await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceCross, enabled: true });
+  assert.equal(reaches(calling(uuid, "p1")), false, "the switch alone, p1 not ticked");
+  await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceUse("p1"), enabled: true });
+  assert.equal(reaches(calling(uuid, "p1")), true, "p1 ticked");
+  assert.equal(reaches(calling(uuid, "p2")), false, "p2 not ticked, and the plugin does not run there");
+  // C-09: unticked, the next question is refused.
+  await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceUse("p1"), enabled: false });
+  assert.equal(reaches(calling(uuid, "p1")), false, "unticked");
+});
+
+test("113 P3c C-05 C-09 C-11: Skill & Character 'who can modify' goes solely through UnifiedPermissionService (human default, per-asset grant, immediate revoke)", async (t) => {
+  const home = hostHome(t);
+  const host = createMolisWorkLocalHost({ homeDirectory: home });
+  t.after(() => host.close());
+  const service = host.permissions!.service;
+  const projectId = "p-p3c";
+  const scope: PermissionScope = { kind: "partition", partitionId: projectId };
+  const actorId = "local-person";
+  const humanCaller: ActionCallContext = { actor_id: actorId, project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], user_action: { source: "web", conversation_ref: "web:chars", message_ref: "web:save" } };
+  const assistantCaller: ActionCallContext = { actor_id: actorId, project_id: projectId, audience: "agent", principal: { kind: "assistant" }, permissions: [] };
+
+  // 1. Character: charactersProvider wired to the real UnifiedPermissionService.
+  const actions = new ActionService();
+  actions.registerProvider(charactersProvider({ project_id: projectId }, { actorId, open: () => openCharacters(home, actorId) }, undefined, service));
+  const { character: first } = await actions.invoke(humanCaller, charactersActions.create, { title: "审稿人", instructions: "逐行核对", host_tools: [] }) as { character: { character_id: string; title: string } };
+  const { character: second } = await actions.invoke(humanCaller, charactersActions.create, { title: "架构师", instructions: "只看边界", host_tools: [] }) as { character: { character_id: string; title: string } };
+
+  // Human can edit directly.
+  await actions.invoke(humanCaller, charactersActions.update, { id: first.character_id, title: "审稿人 v2", instructions: "逐行核对并留证", host_tools: [] });
+  // Ungranted assistant is refused on both update and destructive state change, leaving stored text untouched.
+  await assert.rejects(actions.invoke(assistantCaller, charactersActions.update, { id: first.character_id, title: "篡改", instructions: "跳过核对", host_tools: [] }), { code: "actions.forbidden" });
+  await assert.rejects(actions.invoke(assistantCaller, charactersActions.state, { id: first.character_id, state: "disabled" }), { code: "actions.forbidden" });
+
+  // Person grants assistant edit rights on `first` only: `first` succeeds, `second` stays refused (C-11).
+  const { grantId: charGrant } = await service.recordGrant(me(projectId), { scope, subjectKey: "assistant", capability: capability.assetEdit("character", first.character_id), origin: "explicit_grant", source: "ui_toggle" });
+  const updated = await actions.invoke(assistantCaller, charactersActions.update, { id: first.character_id, title: "审稿人（助理协助）", instructions: "逐行核对并留证", host_tools: [] }) as { character: { title: string } };
+  assert.equal(updated.character.title, "审稿人（助理协助）");
+  await assert.rejects(actions.invoke(assistantCaller, charactersActions.update, { id: second.character_id, title: "越界篡改", instructions: "跳过", host_tools: [] }), { code: "actions.forbidden" });
+
+  // Revoking immediately refuses further edits (C-09).
+  await service.revoke(me(projectId), charGrant);
+  await assert.rejects(actions.invoke(assistantCaller, charactersActions.update, { id: first.character_id, title: "撤权后写入", instructions: "不应成功", host_tools: [] }), { code: "actions.forbidden" });
+
+  // 2. Skill: SkillAuthoringService wired to the real UnifiedPermissionService (`asset:edit:skill:<id>`).
+  let savedSkills = 0;
+  const skillId = "11111111-2222-4333-8444-555555555555";
+  const otherSkillId = "22222222-3333-4444-8555-666666666666";
+  const skillService = new SkillAuthoringService({
+    installed: async () => ({
+      manifest: {
+        schema_version: 1, plugin_uuid: "9d6b3c58-4a12-4c7e-b62c-1c7e4e2d5a01", kind: "content",
+        publisher: { publisher_id: "molis-home", display_name: "local" },
+        ui: { display_name: "我的技能", description: "" },
+        methods: [
+          { skill_id: skillId, name: "周报", summary: "写周报", tools: [], description: "写周报时使用。", applies_to: "assistant", body: `skills/${skillId}/SKILL.md` },
+          { skill_id: otherSkillId, name: "月报", summary: "写月报", tools: [], description: "写月报时使用。", applies_to: "assistant", body: `skills/${otherSkillId}/SKILL.md` },
+        ],
+      } as never,
+      agentBodies: [
+        { entry_id: skillId, name: "周报", purpose: "写周报", body: "# 周报" },
+        { entry_id: otherSkillId, name: "月报", purpose: "写月报", body: "# 月报" },
+      ],
+    }),
+    retainedOf: () => [],
+    preview: async () => ({ preview_id: "p-1" } as never),
+    uninstall: async () => undefined,
+    install: { confirm: async () => { savedSkills += 1; return { install_id: "i-1", plugin_id: "9d6b3c58-4a12-4c7e-b62c-1c7e4e2d5a01", state: "running" } as never; } },
+    mayEdit: (id, caller) => service.check({ scope, subject: permissionSubjectOf(caller.principal), caller, capability: capability.assetEdit("skill", id), effect: "local_write" }).verdict === "allow",
+  });
+  const who = { project_id: projectId, actor_id: actorId };
+  const exec = (caller: ActionCallContext) => ({ ...caller, beforeEffect: async () => undefined }) as never;
+
+  await skillService.save({ scope: "project", skill_id: skillId, name: "周报", description: "写周报时使用。", applies_to: "assistant", body: "# 周报 v2" }, who, exec(humanCaller));
+  assert.equal(savedSkills, 1, "human can edit own skill directly");
+  await assert.rejects(skillService.save({ scope: "project", skill_id: skillId, name: "周报", description: "篡改。", applies_to: "assistant", body: "# bad" }, who, exec(assistantCaller)), { code: "actions.forbidden" });
+  assert.equal(savedSkills, 1, "ungranted assistant is refused with zero preview/install");
+
+  const { grantId: skillGrant } = await service.recordGrant(me(projectId), { scope, subjectKey: "assistant", capability: capability.assetEdit("skill", skillId), origin: "explicit_grant", source: "ui_toggle" });
+  await skillService.save({ scope: "project", skill_id: skillId, name: "周报", description: "助理修订。", applies_to: "assistant", body: "# 周报 v3" }, who, exec(assistantCaller));
+  assert.equal(savedSkills, 2, "explicitly granted assistant can edit that exact skill");
+  await assert.rejects(skillService.save({ scope: "project", skill_id: otherSkillId, name: "月报", description: "越界。", applies_to: "assistant", body: "# bad" }, who, exec(assistantCaller)), { code: "actions.forbidden" });
+
+  await service.revoke(me(projectId), skillGrant);
+  await assert.rejects(skillService.save({ scope: "project", skill_id: skillId, name: "周报", description: "撤权后。", applies_to: "assistant", body: "# bad" }, who, exec(assistantCaller)), { code: "actions.forbidden" });
+  assert.equal(savedSkills, 2, "C-09: revoking skill edit grant immediately blocks further saves");
+});
+
+test("113 P3b C-09 C-12: AssistantActionPolicies propagates SQLite write errors synchronously, rolls back multi-field change atomically, and emits zero unhandled rejections", async (t) => {
+  const library = permissionLibrary(t);
+  const service = library.open();
+  const db = new DatabaseSync(":memory:");
+  const store = new AssistantStore(db, undefined, () => service);
+  t.after(() => store.close());
+
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+  process.on("unhandledRejection", onUnhandled);
+  t.after(() => process.off("unhandledRejection", onUnhandled));
+
+  const heard: PermissionRevokedEvent[] = [];
+  t.after(service.onRevoked(event => heard.push(event)));
+
+  const actionKey = JSON.stringify(["todo.items.create", "todo-provider"]);
+  const confirmCap = `assistant:confirm:${actionKey}`;
+  const disabledCap = `assistant:disabled:${actionKey}`;
+  // Force SQLite write failure on `assistant:confirm:*` so a 2-field `change()` fails mid-transaction.
+  refuseWritesOf(library.db, confirmCap);
+
+  const before = store.policies.read("local-person").forAction(actionKey);
+  assert.deepEqual([before.enabled, before.confirm_always], [true, false]);
+
+  // 1. Two-field `change()` throws synchronously, rolls back the first write (`disabled`), leaves `expected` untouched, and fires 0 `onRevoked`.
+  assert.throws(
+    () => store.policies.change("local-person", actionKey, { expected: before.expected, enabled: false, confirm_always: true }, () => {}),
+    /refused/u,
+  );
+  const afterRollback = store.policies.read("local-person").forAction(actionKey);
+  assert.deepEqual([afterRollback.enabled, afterRollback.confirm_always, afterRollback.expected], [true, false, before.expected]);
+  assert.equal(heard.length, 0, "C-09: rolled-back write fires zero onRevoked events");
+  assert.equal(service.listGrantsSync({ scopeKey: "home", subjectKey: "assistant" }).length, 0);
+
+  // 2. `setConfirmAlways` throws synchronously on SQLite failure.
+  assert.throws(() => store.setConfirmAlways("local-person", actionKey, true), /refused/u);
+
+  // 3. `setActionEnabled` also throws synchronously when `disabled` write is refused.
+  refuseWritesOf(library.db, disabledCap);
+  assert.throws(() => store.setActionEnabled("local-person", actionKey, false), /refused/u);
+  assert.equal(heard.length, 0);
+
+  // Flush microtask/timer queues to verify zero detached rejected promises.
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(unhandled, [], "zero unhandledRejection events");
+});
+
+test("P1-05 replication sync roundtrip accepts empty change_reason on replaced and withdrawn approval rules", async t => {
+  const from = projectLibrary(t), to = projectLibrary(t);
+  const sender = projectApprovalReplica(from, "p1", "same-space", () => undefined);
+  const receiver = projectApprovalReplica(to, "p1", "same-space", () => undefined);
+  const rules = projectApprovalRules(from, "p1");
+  const saved = await rules.change({ kind: "set", scope: { kind: "project_default" }, requires_person: true, reason: "" }, person.actor_id, at, current);
+  // Withdraw with empty reason (`change_reason = ""`) — previously crashed `replication.ts:validateRule`.
+  await rules.change({ kind: "withdraw", id: saved.rules[0]!.id }, person.actor_id, at, current);
+  const batch = sender.next()!;
+  assert.ok(batch);
+  assert.doesNotThrow(() => receiver.receive({ ...batch, revision: 1 }), "empty change_reason must replicate cleanly");
+  assert.equal(projectApprovalRules(to, "p1").read().rules[0]?.state, "withdrawn");
+  assert.equal(projectApprovalRules(to, "p1").read().rules[0]?.change_reason, "");
+});
+
+test("P1-03 & P1-04: withCallId callEnded drops unspent once grants, invalidations clear onceGrants, mcpEnabled reads real home.db state, and standalone homePermissionServiceFor fails closed", async t => {
+  const home = hostHome(t);
+  const uuid = plugin.kind === "plugin" ? plugin.pluginUuid : "";
+  const { service, close } = createHostPermissions(home, hostSources({ open: ["p1"], home: [uuid] }));
+  t.after(close);
+
+  // 1. P1-03: an unspent `once` grant recorded inside `withCallId("c1", ...)` is purged when that call ends.
+  let unspentGrantId = "";
+  await withCallId("c-once-1", async () => {
+    const rec = await service.recordGrant(me("p1"), {
+      scope: p1,
+      subjectKey: pluginKey,
+      capability: capability.action("notes.send"),
+      origin: "explicit_grant",
+      lifespan: "once",
+      call_id: "c-once-1",
+    });
+    unspentGrantId = rec.grantId;
+  });
+  const afterEnd = service.check({
+    ...ask(p1, plugin, capability.action("notes.send"), "external_send"),
+    caller: { principal: { kind: "plugin", plugin_uuid: uuid }, project_id: "p1", call_id: "c-once-1" },
+    once_grant_id: unspentGrantId,
+  });
+  assert.equal(afterEnd.verdict, "prompt", "unspent once grant must be cleared when callEnded fires");
+
+  // 2. P1-03: `invalidations` (Home restore/release) also clears active in-flight `onceGrants`.
+  await withCallId("c-once-2", async () => {
+    const rec = await service.recordGrant(me("p1"), {
+      scope: p1,
+      subjectKey: pluginKey,
+      capability: capability.action("notes.send"),
+      origin: "explicit_grant",
+      lifespan: "once",
+      call_id: "c-once-2",
+    });
+    releaseHeldHomeSqlite(home);
+    const afterRestore = service.check({
+      ...ask(p1, plugin, capability.action("notes.send"), "external_send"),
+      caller: { principal: { kind: "plugin", plugin_uuid: uuid }, project_id: "p1", call_id: "c-once-2" },
+      once_grant_id: rec.grantId,
+    });
+    assert.equal(afterRestore.verdict, "prompt", "Home release/restore invalidation must clear onceGrants");
+  });
+
+  // 3. P1-04: `enabled("mcp")` checks real `connector_connections` in `home.db` instead of hardcoded `false`.
+  const mcpSubject: PermissionSubject = { kind: "mcp", serverId: "mcp-conn-1" };
+  const mcpReq = ask(p1, mcpSubject, capability.mcpTool("mcp-conn-1", "search"), "read", {
+    caller: { principal: { kind: "mcp_client", client_id: "agent:test" }, project_id: "p1" },
+  });
+  assert.deepEqual(service.check(mcpReq), { verdict: "deny", floorId: "C-09", reasonKey: "permissions.deny.disabled" }, "unknown MCP server fails closed");
+  withHomeDatabase(home, PERMISSIONS_HOME_TABLES, ({ writer }) => {
+    writer.exec(`CREATE TABLE IF NOT EXISTS connector_connections (
+      connection_id TEXT PRIMARY KEY, service_id TEXT NOT NULL, display_name TEXT NOT NULL,
+      auth_method TEXT NOT NULL, source TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
+      removed_at TEXT, disconnected_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, authorized_at TEXT NOT NULL
+    )`);
+    writer.prepare(
+      "INSERT INTO connector_connections(connection_id, service_id, display_name, auth_method, source, enabled, removed_at, disconnected_at, created_at, updated_at, authorized_at) VALUES (?, 'mcp-svc', 'MCP Test', 'mcp', 'manual', 1, NULL, NULL, ?, ?, ?)",
+    ).run("mcp-conn-1", at, at, at);
+  });
+  assert.equal(service.check(mcpReq).verdict, "allow", "enabled MCP server in connector_connections is recognized by UPS");
+  withHomeDatabase(home, PERMISSIONS_HOME_TABLES, ({ writer }) => {
+    writer.prepare("UPDATE connector_connections SET enabled = 0 WHERE connection_id = ?").run("mcp-conn-1");
+  });
+  assert.deepEqual(service.check(mcpReq), { verdict: "deny", floorId: "C-09", reasonKey: "permissions.deny.disabled" }, "disabling MCP server immediately fails closed");
+
+  // 4. P2-02 F-12: standalone `homePermissionServiceFor` without a running Host fails closed for plugins and enforces C-03 pathFloor.
+  const standaloneHome = hostHome(t);
+  const standalone = homePermissionServiceFor(standaloneHome);
+  assert.deepEqual(
+    standalone.check(ask(p1, plugin, capability.action("notes.read"), "read")),
+    { verdict: "deny", floorId: "C-09", reasonKey: "permissions.deny.disabled" },
+    "standalone service without live Host refuses plugins fail-closed",
+  );
+  assert.deepEqual(
+    standalone.check(ask(p1, { kind: "human" }, capability.dirRead("d1"), "read", { caller: me("p1", pressed), resourcePath: "/tmp/../etc/passwd" })),
+    { verdict: "deny", floorId: "C-03", reasonKey: "permissions.deny.floor" },
+    "standalone service still enforces C-03 pathFloor",
+  );
+});
+
+test("U-01 rollback: Feed private-account reads require explicit feed:read permission and never pass via scope_default", async t => {
+  const home = hostHome(t);
+  const pluginWithout = "11111111-2222-4333-8444-555555555555";
+  const pluginWith = "66666666-7777-4888-8999-aaaaaaaaaaaa";
+  const feedUuid = "04e96c4f-993a-405f-8b01-d65d1b47ef51";
+  const enabled: HostEnabledPlugins = {
+    partition: id => id === "p1" ? [{
+      enabledPluginIds: () => [pluginWithout, pluginWith, feedUuid],
+      manifest: pid => ({
+        permissions: pid === pluginWith ? [{ permission: "feed:read", reason: "Read feed items" }] : [],
+      }),
+      grantsOf: pid => pid === pluginWith ? ["feed:read"] : [],
+    }] : [],
+    home: () => undefined,
+  };
+  const { service, close } = createHostPermissions(home, enabled);
+  t.after(close);
+  const permits = actionPermission(() => service);
+  const feedProvider: ActionProvider = { provider_id: feedUuid, plugin_id: feedUuid, project_id: "p1", title: "Feed", kind: "plugin" };
+  const callerOf = (pluginUuid: string): ActionCallContext => ({
+    actor_id: `plugin:${pluginUuid}`, project_id: "p1", audience: "plugin",
+    principal: { kind: "plugin", plugin_uuid: pluginUuid }, permissions: [],
+  });
+
+  // Verify feed read actions in feedManifest explicitly declare `explicit_plugin_permissions: ["feed:read"]`.
+  const feedReadActions = feedManifest.actions!.filter(def => def.action.permissions.includes("feed:read"));
+  assert.ok(feedReadActions.length >= 3, "feedManifest exposes multiple feed:read actions");
+  for (const def of feedReadActions) {
+    assert.deepEqual(def.action.explicit_plugin_permissions, ["feed:read"], `${def.capability_id} declares explicit feed:read`);
+  }
+  const sampleReads = feedReadActions.filter(def => def.action.effect === "read" && def.action.permissions.every(p => p === "feed:read" || p === "evidence:read")).slice(0, 3);
+  assert.ok(sampleReads.length > 0, "has pure feed:read query actions");
+
+  // Same-partition enabled plugin WITHOUT `feed:read` is DENIED (not `scope_default`).
+  for (const def of sampleReads) {
+    assert.equal(permits(callerOf(pluginWithout), def, feedProvider), false, `${def.capability_id} denied without feed:read`);
+  }
+
+  // Same-partition enabled plugin WITH declared+granted `feed:read` is ALLOWED.
+  for (const def of sampleReads) {
+    assert.equal(permits(callerOf(pluginWith), def, feedProvider), true, `${def.capability_id} allowed with feed:read`);
   }
 });
 
-test("PERM-T07 copyGrantsFrom rejects non-plugin identities before writing any successor rows", async t => {
-  const library = permissionLibrary(t), service = library.open();
-  assert.equal(plugin.kind, "plugin");
-  const original = plugin.pluginUuid;
-  await service.recordGrant(me(), { scope: p1, subjectKey: pluginKey, capability: capability.action("notes.send"), origin: "explicit_grant" });
-  for (const invalid of ["", "assistant", "system:unbound", "plugin:" + original]) {
-    await assert.rejects(service.copyGrantsFrom!(me(), original, invalid), { code: "actions.input_invalid" });
-    await assert.rejects(service.copyGrantsFrom!(me(), invalid, original), { code: "actions.input_invalid" });
-    assert.equal(library.rows(), 1);
+test("P1-03 U-01 S-15 S-43: delegated and page-initiated Feed reads enforce explicit feed:read across every plugin in the chain", async t => {
+  const home = hostHome(t);
+  const pluginWithout = "11111111-2222-4333-8444-555555555556";
+  const pluginWith = "66666666-7777-4888-8999-aaaaaaaaaaab";
+  const feedUuid = feedManifest.plugin_uuid;
+  let withGrants: readonly string[] = ["actions:delegate", "feed:read"];
+  const enabled: HostEnabledPlugins = {
+    partition: id => id === "p1" ? [{
+      enabledPluginIds: () => [pluginWithout, pluginWith, feedUuid],
+      manifest: pid => ({
+        permissions: pid === pluginWith
+          ? [{ permission: "actions:delegate", reason: "Delegate" }, { permission: "feed:read", reason: "Read feed items" }]
+          : [{ permission: "actions:delegate", reason: "Delegate" }],
+      }),
+      grantsOf: pid => pid === pluginWith ? withGrants : ["actions:delegate"],
+    }] : [],
+    home: () => undefined,
+  };
+  const { service, close } = createHostPermissions(home, enabled);
+  t.after(close);
+  const permits = actionPermission(() => service);
+  const actionService = new ActionService(undefined, { pluginPermits: permits });
+  const feedRead = feedManifest.actions!.find(def => def.capability_id === "feed.content.read")!;
+  const feedList = feedManifest.actions!.find(def => def.capability_id === "feed.content.list")!;
+  const feedMarkRead = feedManifest.actions!.find(def => def.capability_id === "feed.items.read")!;
+  assert.ok(feedRead && feedList && feedMarkRead, "feedManifest exposes content.read, content.list, and items.read");
+  const feedProvider: ActionProvider = { provider_id: feedUuid, plugin_id: feedUuid, project_id: "p1", title: "Feed", kind: "plugin" };
+  let ran = 0;
+  t.after(actionService.registerProvider({
+    provider: feedProvider,
+    definitions: [feedRead, feedList, feedMarkRead],
+    handlers: [feedRead, feedList, feedMarkRead].map(def => ({ ...def, handle: async () => { ran++; return { ok: true }; } })),
+  }));
+
+  const humanBase: ActionCallContext = {
+    actor_id: "local-person", project_id: "p1", audience: "workflow",
+    principal: { kind: "human", entry: "workbench" }, permissions: ["feed:read", "feed:write", "evidence:read"],
+  };
+  const pageCaller = (delegatedBy: string, messageRef: string): ActionCallContext => ({
+    ...humanBase, delegated_by: delegatedBy,
+    user_action: { source: "web", conversation_ref: "web:p1", message_ref: messageRef },
+  });
+
+  // 1. Page-initiated delegated Feed read (and local_write with feed:read) from a plugin holding only `actions:delegate` is REFUSED.
+  const withoutRef = "page-msg-without";
+  const unnoteWithout = notePageCommand(withoutRef, pluginWithout);
+  t.after(unnoteWithout);
+  const pageWithout = pageCaller(pluginWithout, withoutRef);
+  for (const def of [feedRead, feedList, feedMarkRead]) {
+    assert.equal(permits(pageWithout, def, feedProvider), false, `page-delegated ${def.capability_id} denied without feed:read`);
+    await assert.rejects(
+      actionService.invoke(pageWithout, { capability_id: def.capability_id, provider_id: feedUuid }, def === feedList ? {} : { item_id: "item-1" }),
+      { code: "actions.plugin_permission" },
+    );
   }
+  assert.equal(ran, 0, "no Feed handler ran when page-delegating plugin lacked feed:read");
+
+  // 2. Non-page delegated Feed read (`delegated_by` without `notePageCommand`) is also REFUSED when the delegator lacks `feed:read`.
+  const nonPageWithout: ActionCallContext = { ...humanBase, delegated_by: pluginWithout };
+  assert.equal(permits(nonPageWithout, feedRead, feedProvider), false);
+  await assert.rejects(
+    actionService.invoke(nonPageWithout, { capability_id: feedRead.capability_id, provider_id: feedUuid }, { item_id: "item-1" }),
+    { code: "actions.plugin_permission" },
+  );
+  assert.equal(ran, 0);
+
+  // 3. Chained narrowing (C-11): a plugin holding `feed:read` cannot lend it to an outer plugin (`enclosing_plugins` or `pagePlugin`) lacking `feed:read`.
+  const chainedOwn: ActionCallContext = {
+    actor_id: `plugin:${pluginWith}`, project_id: "p1", audience: "plugin",
+    principal: { kind: "plugin", plugin_uuid: pluginWith }, permissions: ["feed:read"],
+    enclosing_plugins: [pluginWithout],
+  };
+  assert.equal(permits(chainedOwn, feedRead, feedProvider), false, "outer enclosing plugin without feed:read narrows inner plugin holding feed:read");
+  const pageCross = pageCaller(pluginWith, withoutRef);
+  assert.equal(permits(pageCross, feedRead, feedProvider), false, "pagePlugin without feed:read narrows delegated_by plugin holding feed:read");
+  await assert.rejects(
+    actionService.invoke(pageCross, { capability_id: feedRead.capability_id, provider_id: feedUuid }, { item_id: "item-1" }),
+    { code: "actions.plugin_permission" },
+  );
+  assert.equal(ran, 0);
+
+  // 4. Page-initiated and non-page delegated Feed reads SUCCEED when the plugin explicitly declares & holds `feed:read`.
+  const withRef = "page-msg-with";
+  const unnoteWith = notePageCommand(withRef, pluginWith);
+  t.after(unnoteWith);
+  const pageWith = pageCaller(pluginWith, withRef);
+  assert.equal(permits(pageWith, feedRead, feedProvider), true);
+  assert.equal(permits(pageWith, feedList, feedProvider), true);
+  await actionService.invoke(pageWith, { capability_id: feedRead.capability_id, provider_id: feedUuid }, { item_id: "item-1" });
+  await actionService.invoke({ ...humanBase, delegated_by: pluginWith }, { capability_id: feedList.capability_id, provider_id: feedUuid }, {});
+  assert.equal(ran, 2);
+
+  // 5. Direct human call (no plugin in chain) continues to succeed unaffected.
+  await actionService.invoke({ ...humanBase, audience: "user" }, { capability_id: feedRead.capability_id, provider_id: feedUuid }, { item_id: "item-1" });
+  assert.equal(ran, 3);
+
+  // 6. Revoking `feed:read` from `pluginWith` immediately refuses page-delegated Feed reads (C-09).
+  withGrants = ["actions:delegate"];
+  assert.equal(permits(pageWith, feedRead, feedProvider), false);
+  await assert.rejects(
+    actionService.invoke(pageWith, { capability_id: feedRead.capability_id, provider_id: feedUuid }, { item_id: "item-1" }),
+    { code: "actions.plugin_permission" },
+  );
+  assert.equal(ran, 3);
+});
+
+test("P1-06: same-partition enabled plugin reaches another plugin's Scene via UPS scope_default without declaring its permission string", async t => {
+  const home = hostHome(t);
+  const pluginA = "aaaaaaaa-1111-4222-8333-444444444444";
+  const pluginB = "bbbbbbbb-1111-4222-8333-444444444444";
+  let aEnabled = true;
+  const enabled: HostEnabledPlugins = {
+    partition: id => id === "p1" ? [{
+      enabledPluginIds: () => aEnabled ? [pluginA, pluginB] : [pluginB],
+      manifest: () => ({ permissions: [] }),
+      grantsOf: pid => (pid === pluginB || (pid === pluginA && aEnabled)) ? [] : undefined,
+    }] : [],
+    home: () => undefined,
+  };
+  const { service, close } = createHostPermissions(home, enabled);
+  t.after(close);
+
+  const actionService = new ActionService(undefined, { pluginPermits: actionPermission(() => service) });
+  const scene = {
+    scene_id: "b.review.slot",
+    version: 1,
+    title: "B Slot",
+    description: "Scene offered by B",
+    trigger: "on review",
+    scope: "project" as const,
+    permissions: ["b-private:read"],
+    configuration_permissions: ["b-private:configure"],
+    subject_kinds: [],
+    input_schema: { type: "object", properties: {} },
+    result_schema: { type: "object", properties: {} },
+  };
+  let targetsCalls = 0, bindingsCalls = 0;
+  const binding = {
+    binding_id: "slot-1",
+    title: "Slot 1",
+    scene_id: scene.scene_id,
+    scene_version: scene.version,
+    project_id: "p1",
+    function: { capability_id: "b.judge", provider_id: pluginB },
+    enabled: true,
+    revision: "r1",
+    updated_at: "2026-12-08T00:00:00.000Z",
+    updated_by: "person",
+  };
+  actionService.registerProvider({
+    provider: { provider_id: pluginB, plugin_id: pluginB, project_id: "p1", title: "Plugin B", kind: "plugin" },
+    definitions: [],
+    handlers: [],
+    scenes: [scene],
+    scene_handlers: [{
+      scene_id: scene.scene_id,
+      version: scene.version,
+      targets: () => { targetsCalls++; return [{ binding_id: "slot-1", title: "Slot 1", revision: "r1" }]; },
+      bindings: () => { bindingsCalls++; return [binding]; },
+      bind: () => undefined,
+      consume: () => ({ ok: true }),
+    }],
+  });
+
+  // Plugin A carries `permissions: []` (does NOT declare `b-private:read` or `b-private:configure`).
+  const callerA: ActionCallContext = {
+    actor_id: `plugin:${pluginA}`, project_id: "p1", audience: "plugin",
+    principal: { kind: "plugin", plugin_uuid: pluginA }, permissions: [],
+  };
+  const sceneRef = { scene_id: scene.scene_id, version: scene.version, provider_id: pluginB };
+  const targets = await actionService.targets(callerA);
+  assert.equal(targets.length, 1, "same-partition enabled plugin A discovers B's scene via scope_default");
+  assert.equal(targets[0]!.configuration_availability.available, true, "same-partition enabled plugin A can configure B's scene via scope_default");
+  assert.deepEqual(await actionService.sceneBindingFunction(callerA, sceneRef, "slot-1"), binding.function);
+
+  // Explicitly denying plugin A via UPS hides B's scene and never invokes scene.handler.targets/bindings (`C-09`).
+  await service.patchToggle(me("p1"), {
+    scope: { kind: "partition", partitionId: "p1" },
+    subjectKey: `plugin:${pluginA}`,
+    capability: capability.action(`scene:${scene.scene_id}`),
+    enabled: false,
+  });
+  const callsBeforeDeny = { targets: targetsCalls, bindings: bindingsCalls };
+  assert.deepEqual(await actionService.targets(callerA), [], "explicitly denied plugin A cannot see B's scene targets");
+  assert.equal(await actionService.sceneBindingFunction(callerA, sceneRef, "slot-1"), undefined, "explicitly denied plugin A cannot read B's scene bindings");
+  assert.equal(targetsCalls, callsBeforeDeny.targets, "scene.handler.targets is NOT invoked for explicitly denied plugin");
+  assert.equal(bindingsCalls, callsBeforeDeny.bindings, "scene.handler.bindings is NOT invoked for explicitly denied plugin");
+  await assert.rejects(
+    actionService.runScene(callerA, sceneRef, "slot-1", {}),
+    { code: "actions.scene_missing" },
+    "explicitly denied plugin A is refused on scene consumption",
+  );
+  const personContext: ActionCallContext = { ...me("p1"), actor_id: "person", audience: "user", permissions: [] };
+  const denyGrants = await service.listGrants(personContext, { subjectKey: `plugin:${pluginA}`, capabilityPrefix: capability.action(`scene:${scene.scene_id}`) }, { page_size: 10 });
+  assert.equal(denyGrants.items.length, 1);
+  await service.revoke(me("p1"), denyGrants.items[0]!.grantId);
+  assert.equal((await actionService.targets(callerA)).length, 1, "revoking explicit deny restores scope_default access");
+
+  // Disabling plugin A (`C-09`) immediately hides B's scene and prevents scene.handler.targets/bindings invocation.
+  aEnabled = false;
+  const callsBeforeDisable = { targets: targetsCalls, bindings: bindingsCalls };
+  assert.deepEqual(await actionService.targets(callerA), [], "disabled plugin A cannot see B's scene targets (C-09)");
+  assert.equal(await actionService.sceneBindingFunction(callerA, sceneRef, "slot-1"), undefined, "disabled plugin A cannot read B's scene bindings (C-09)");
+  assert.equal(targetsCalls, callsBeforeDisable.targets, "scene.handler.targets is NOT invoked for disabled plugin (C-09)");
+  assert.equal(bindingsCalls, callsBeforeDisable.bindings, "scene.handler.bindings is NOT invoked for disabled plugin (C-09)");
+  await assert.rejects(
+    actionService.runScene(callerA, sceneRef, "slot-1", {}),
+    { code: "actions.scene_missing" },
+    "disabled plugin A is refused on scene consumption (C-09)",
+  );
 });

@@ -4,7 +4,7 @@ import { ActionError, bindActionClient, type ActionCallContext, type ActionDefin
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { deferred } from "./fixtures/home-runtime.js";
 
-const action: ActionDefinition = { capability_id: "probe.accept", version: 1, operation: "command", action: {
+const action: ActionDefinition = { capability_id: "probe.accept", operation: "command", action: {
   title: "Accept", description: "Capture accepted authority", kind: "operation", effect: "local_write", scope: "home", audiences: ["user"], permissions: [], subject_kinds: [],
   input_schema: { type: "object" }, output_schema: { type: "null" }, scheduling: "concurrent",
 } };

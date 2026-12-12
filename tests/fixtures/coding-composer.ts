@@ -15,17 +15,28 @@ export const CODING_PAUSE = `${CODING_COMPOSER} [data-composer-pause]`;
 export const CODING_COMPOSER_STATUS = `${CODING_COMPOSER} .mw-composer__status`;
 /** True (top document) once a Coding session on show has taken the bar: before that the box is the Assistant's. */
 export const CODING_TAKEN = "(document.querySelector('[data-assistant-island]')?.dataset.receiver === 'page' && globalThis.molisBarReceivers?.front()?.options.entry === 'session')";
-/** True (top document) once the bar is Coding's and its box takes words (the session's first read landed). */
-export const CODING_OPEN = `(${CODING_TAKEN} && !document.querySelector(${JSON.stringify(CODING_BOX)}).disabled)`;
+/** True (top document) once the bar is Coding's and its box and ＋ button take input (the session's first read landed). */
+export const CODING_OPEN = `(${CODING_TAKEN} && !document.querySelector(${JSON.stringify(CODING_BOX)}).disabled && !document.querySelector(${JSON.stringify(`${CODING_COMPOSER} [data-composer-add]`)}).disabled)`;
+/** True (top document) once a read-only intent ("discuss"/"plan"/"review") and model selection have round-tripped through Coding and settled above the box. */
+export const CODING_READONLY_READY = `(document.querySelector(${JSON.stringify(`${CODING_COMPOSER} .mw-composer`)})?.dataset.notice === 'readonly' && !document.querySelector(${JSON.stringify(`${CODING_COMPOSER} .mw-composer__box`)})?.hasAttribute('data-settling') && /[（(]/.test(document.querySelector(${JSON.stringify(`${CODING_COMPOSER} [data-composer-control="intent"]`)})?.title || ''))`;
+/** True (top document) once the send button is enabled and the composer's rest ↔ rows settle animation has finished. */
+export const CODING_SEND_READY = `(!document.querySelector(${JSON.stringify(CODING_SEND)})?.disabled && !document.querySelector(${JSON.stringify(`${CODING_COMPOSER} .mw-composer__box`)})?.hasAttribute('data-settling') && !(document.querySelector(${JSON.stringify(`${CODING_COMPOSER} .mw-composer__end`)})?.getAnimations().some(a => a.playState === 'running')))`;
 
 /** The bar's control by its id: `intent` (a select). */
 export const codingControl = (id: string) => `${CODING_COMPOSER} [data-composer-control="${id}"]`;
 
-/** A script (top document) that opens ＋ (unless it is open) and presses the command found by `/slash` (`materials`, `character`, `actions`…). */
-export const codingAdd = (slash: string) => `(()=>{const shell=document.querySelector(${JSON.stringify(CODING_COMPOSER)});
-  if(!shell.querySelector('[data-compose-menu]:not([hidden]) [data-composer-command]'))shell.querySelector('[data-composer-add]').click();
-  const row=[...shell.querySelectorAll('[data-composer-command]')].find(node=>node.querySelector('kbd, .mw-menu__shortcut')?.textContent.trim()===${JSON.stringify("/" + slash)}||node.textContent.includes(${JSON.stringify("/" + slash)}));
-  if(!row)throw Error('no ＋ command /${slash}');row.click();})()`;
+/** A script (top document) that waits for ＋ to be enabled (if the session's first read is still landing), opens it and presses `/slash` (`materials`, `character`, `actions`…). */
+export const codingAdd = (slash: string) => `(async()=>{const deadline=Date.now()+12000;
+  for(;;){
+    const shell=document.querySelector(${JSON.stringify(CODING_COMPOSER)}),add=shell?.querySelector('[data-composer-add]');
+    if(shell&&add&&!add.disabled){
+      if(!shell.querySelector('[data-compose-menu]:not([hidden]) [data-composer-command]'))add.click();
+      const row=[...shell.querySelectorAll('[data-composer-command]')].find(node=>node.querySelector('kbd, .mw-menu__shortcut')?.textContent.trim()===${JSON.stringify("/" + slash)}||node.textContent.includes(${JSON.stringify("/" + slash)}));
+      if(row){row.click();return;}
+    }
+    if(Date.now()>=deadline)throw Error('no ＋ command /${slash}');
+    await new Promise(resolve=>setTimeout(resolve,25));
+  }})()`;
 
 /** A script (top document) that chooses how the next words reach the running round: opens the ▾ menu and picks `mode`. */
 export const codingDeliver = (mode: "next-boundary" | "interrupt" | "after-run") => `(()=>{const shell=document.querySelector(${JSON.stringify(CODING_COMPOSER)});

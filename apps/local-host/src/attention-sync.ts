@@ -1,41 +1,19 @@
-import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isAttentionId, type AttentionOwnedEntry } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import {
-  ATTENTION_ENTRIES_TABLE, ATTENTION_ENTRY_COLUMNS, ATTENTION_SYNC_COLLECTION, ATTENTION_SYNC_COLLECTION_ID,
-  type PartitionSyncContext, type PluginAttentionDeclaration, type PluginManifest, type PluginSyncBinding,
+  ATTENTION_ENTRIES_TABLE, ATTENTION_ENTRY_COLUMNS, ATTENTION_SYNC_COLLECTION,
+  type PluginAttentionDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginSyncBusinessDatabase, PluginSyncCollectionDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
-import { checkAttentionEntry, createSyncJsonContent } from "@molis-ai/molis-work-plugin-sdk";
+import { checkAttentionEntry } from "@molis-ai/molis-work-plugin-sdk";
 
 const errors = defineErrorCodes("host", { attention_sync_invalid: "invalid", attention_sync_scope: "forbidden" });
 const COLUMNS = ATTENTION_ENTRY_COLUMNS;
 
-/**
- * The platform's sync of an owner's attention entries between devices (batch 113 item 20). The owner lists `ATTENTION_SYNC_COLLECTION`
- * in its Manifest's `sync.collections` and writes no sync code: the Host adds this binding to the owner's own partition sync, both for its
- * running instance and for the passive sync of a partition it is not running in. A key is `[partition, "attention", entry_id]`; a received
- * entry is checked as a written one, and its revision never goes back: different content moves past the local revision, the same content
- * keeps it, so the person's handling of it still holds.
- */
-export function attentionSyncBindings(manifest: PluginManifest, context: PartitionSyncContext): PluginSyncBinding[] {
-  const declaration = manifest.attention;
-  const scope = context.sync;
-  if (!scope || !declaration?.subjects.length || !declaresAttentionSync(manifest)) return [];
-  const service = context.services?.sync;
-  if (!service) throw new ActionError("actions.unredeemed", "个人空间同步服务未提供");
-  return [{
-    collection_id: ATTENTION_SYNC_COLLECTION_ID, replica: service.collection(ATTENTION_SYNC_COLLECTION_ID, attentionCollection(context.project_id!, declaration)),
-    content: createSyncJsonContent({ spaceId: scope.spaceId, authorize: () => scope.assertActive() }),
-  }];
-}
-
-/** Whether the owner listed the platform's collection for its entries; the binding is then the platform's to give. */
-export function declaresAttentionSync(manifest: PluginManifest): boolean {
-  return manifest.sync?.collections.some(row => row.id === ATTENTION_SYNC_COLLECTION_ID) ?? false;
-}
-
-function attentionCollection(projectId: string, declaration: PluginAttentionDeclaration): PluginSyncCollectionDefinition {
+/** Platform-owned projection of the manifest's attention subjects, scoped to their verified partition library. */
+export function attentionCollection(projectId: string, declaration: PluginAttentionDeclaration): PluginSyncCollectionDefinition {
   return {
+    statusScope: "library",
     tracking: ATTENTION_SYNC_COLLECTION.tracking!,
     create(db, context) {
       const decode = (key: string): string => {

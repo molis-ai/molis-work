@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
@@ -8,7 +9,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { formActions, FORM_PLUGIN_ID } from "@molis-ai/molis-work-plugin-form";
 import { goalsActions, GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { pagesActions, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
-import { openTextSearchIndex } from "@molis-ai/molis-work-storage";
+import { openTextSearchIndex } from "@molis-ai/molis-work-service-search";
 import { openTestHome } from "./fixtures/test-home.js";
 
 const plugins = [PAGES_PLUGIN_ID, FORM_PLUGIN_ID, GOALS_PLUGIN_ID];
@@ -17,7 +18,7 @@ const document = (text: string) => ({ type: "doc" as const, content: [{ type: "p
 test("BRC-04 · one background search directory refreshes the two changed sources", { timeout: 60_000 }, async t => {
   t.mock.timers.enable({ apis: ["Date", "setTimeout", "setInterval"], now: Date.parse("2026-11-09T18:00:00Z") });
   const home = await openTestHome(t, { host: { clock: () => new Date() } });
-  const project = await home.createProject("Search refresh", ["goals", "pages", "form"]);
+  const project = await home.createProject("Search refresh", ["goals", "pages", "form"].map(builtinPluginUuid));
   const caller = await home.host.localPersonContext(project.reference);
   const actions = home.host.actionClient(project.reference);
   const call = <I, O>(definition: ActionDefinition<I, O>, input: I) => actions.invoke(caller, definition, input) as Promise<O>;
@@ -58,6 +59,11 @@ test("BRC-04 · one background search directory refreshes the two changed source
   t.mock.method(ActionService.prototype, "discover", function (this: ActionService, ...args: Parameters<typeof discover>) {
     if (measuring) counts.discover++;
     return discover.apply(this, args);
+  });
+  const discoverAsync = ActionService.prototype.discoverAsync;
+  t.mock.method(ActionService.prototype, "discoverAsync", function (this: ActionService, ...args: Parameters<typeof discoverAsync>) {
+    if (measuring) counts.discover++;
+    return discoverAsync.apply(this, args);
   });
   const invoke = ActionService.prototype.invoke;
   t.mock.method(ActionService.prototype, "invoke", function (this: ActionService, ...args: Parameters<typeof invoke>) {

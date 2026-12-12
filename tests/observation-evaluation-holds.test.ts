@@ -17,6 +17,8 @@ import {
   type ObservationEnvironment,
 } from "@molis-ai/molis-work-service-observation";
 import { observationBlock } from "./fixtures/observation-block.js";
+import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 function memorySecrets() {
   const values = new Map<string, string>();
@@ -33,7 +35,6 @@ function memorySecrets() {
 
 const person = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({
   actor_id: LOCAL_PERSON_ACTOR_ID,
-  actor_kind: "user",
   audience: "user", principal: { kind: "human", entry: "workbench" },
   project_id: "p1",
   permissions: [],
@@ -53,12 +54,13 @@ function createFixture(t: test.TestContext, initialNow = "2026-11-15T12:00:00.00
   };
 
   let layer: ObservationLayer | undefined;
-  let service = new ActionService(undefined, { observed: (caller, action, value) => layer?.observed(caller, action, value) });
+  // the Host's permission service as it answers inside one space (113 P 0a PW-6)
+  let service = typedActionClient(new ActionService(undefined, { pluginPermits: permitsInOneSpace, observed: (caller, action, value) => layer?.observed(caller, action, value) }));
 
   const mount = () => {
     layer = new ObservationLayer({ home, env, keys: has => observationKeys(secrets, has), flushDelayMs: 5 });
     const bound = layer.actions(() => {});
-    service = new ActionService(undefined, { observed: (caller, action, value) => layer?.observed(caller, action, value) });
+    service = typedActionClient(new ActionService(undefined, { pluginPermits: permitsInOneSpace, observed: (caller, action, value) => layer?.observed(caller, action, value) }));
     service.registerProvider({
       provider: { provider_id: "system.observation", title: "工作记录", kind: "system" },
       definitions: bound.definitions,
@@ -92,7 +94,7 @@ test("OCL-12 EC-16: evaluation holds exempt records and encrypted snapshots from
 
   const writeWorkRecord = (occurredAt: string, workRef: string, payloadText: string) => {
     fx.layer.sink("assistant")
-      .bind({ kind: "background", entry: "workbench", actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "p1" })
+      .bind({ kind: "background", entry: "workbench" as never, actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "p1" })
       .record({
         fact: "assistant.work",
         outcome: "succeeded",
@@ -158,9 +160,11 @@ test("OCL-12 EC-16: evaluation holds exempt records and encrypted snapshots from
   assert.deepEqual(afterClean.records.map(r => r.record_id).sort(), [recRegression.record_id, recExpiring.record_id].sort());
 
   const regEvidence = await fx.service.invoke(person(), observationActions.evidenceGet, { use: "evaluation", record_id: recRegression.record_id, role: "output" });
-  assert.equal(regEvidence.items[0]!.text, "regression-evidence-body");
+  const regItem = regEvidence.items[0]!;
+  assert.equal(regItem.status === "available" ? regItem.text : undefined, "regression-evidence-body");
   const expEvidence = await fx.service.invoke(person(), observationActions.evidenceGet, { use: "evaluation", record_id: recExpiring.record_id, role: "output" });
-  assert.equal(expEvidence.items[0]!.text, "shared-evidence-body");
+  const expItem = expEvidence.items[0]!;
+  assert.equal(expItem.status === "available" ? expItem.text : undefined, "shared-evidence-body");
 
   // Advance clock past `hold-exp`'s expiry: automatic retention sweep now deletes `recExpiring` and its snapshot, keeping `recRegression`
   fx.setNow("2026-11-25T00:00:00.000Z");
@@ -192,7 +196,6 @@ test("OCL-12 OCL-17: project deletion and plugin purge override evaluation holds
   await fx.service.invoke(
     {
       actor_id: "plugin:3fa81c26-b3c3-4aa7-acca-772ed57b1d6c",
-      actor_kind: "runtime",
       audience: "plugin", principal: { kind: "plugin", plugin_uuid: {
         plugin_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c",
         install_id: "notes-install-1",
@@ -223,7 +226,7 @@ test("OCL-12 OCL-17: project deletion and plugin purge override evaluation holds
     },
   );
   fx.layer.sink("assistant")
-    .bind({ kind: "background", entry: "workbench", actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "p2" })
+    .bind({ kind: "background", entry: "workbench" as never, actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "p2" })
     .record({
       fact: "assistant.work",
       outcome: "succeeded",
@@ -234,7 +237,7 @@ test("OCL-12 OCL-17: project deletion and plugin purge override evaluation holds
   // Meta-call answered by `system.evaluation` must be skipped by `observed` (OCL-17)
   fx.layer.observed(
     person(),
-    { capability_id: "evaluation.runs.execute", version: 1, provider_id: EVALUATION_PROVIDER_ID, operation: "command" },
+    { capability_id: "evaluation.runs.execute", provider_id: EVALUATION_PROVIDER_ID, operation: "command" },
     {
       invocation_id: "inv-eval-1",
       started_at: Date.parse("2026-11-15T12:00:00.000Z"),
@@ -249,7 +252,7 @@ test("OCL-12 OCL-17: project deletion and plugin purge override evaluation holds
   fx.layer.flush();
 
   const recordsBefore = readRecords(fx.db());
-  assert.equal(recordsBefore.some(r => r.detail.action === "evaluation.runs.execute@1"), false, "system.evaluation meta-call not recorded as real work");
+  assert.equal(recordsBefore.some(r => r.detail.action === "evaluation.runs.execute"), false, "system.evaluation meta-call not recorded as real work");
   const noteRec = recordsBefore.find(r => r.fact === "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c.saved")!;
   const p2Rec = recordsBefore.find(r => r.project_id === "p2")!;
   assert.ok(noteRec && p2Rec);
@@ -331,7 +334,7 @@ test("F-horiz-runtime-22: holds.put and holds.release honor beforeEffect and rev
   const ac = new AbortController();
   ac.abort();
   await assert.rejects(
-    fx.service.invoke(person({ signal: ac.signal }), observationActions.holdsRelease, { hold_id: "hold-kept" }),
+    fx.service.invoke(person({ signal: ac.signal }), observationActions.holdsRelease, { hold_id: "hold-kept" }), { name: "AbortError" },
   );
   assert.equal((fx.db().prepare("SELECT COUNT(*) AS n FROM evaluation_holds WHERE hold_id = 'hold-kept'").get() as { n: number }).n, 1);
 });

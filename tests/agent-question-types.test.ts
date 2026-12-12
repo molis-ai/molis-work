@@ -3,7 +3,7 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { agentQuestionHtml, hostQuestionTypes, hostReferenceKinds, questionErrors } from "@molis-ai/molis-work-app-local-host";
+import { agentQuestionHtml, QUESTION_CARD_TYPES, hostReferenceKinds, questionErrors } from "@molis-ai/molis-work-app-local-host";
 import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentPendingQuestion, AgentQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
@@ -12,13 +12,14 @@ import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-m
 import { chinesePagePacks, pageTextForPacks, withPagePacks } from "./fixtures/page-text-packs.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 // specs/ai-interaction-experience T1 (AC-27): words, numbers, dates and a date and time are offered once both surfaces draw them.
 
 const packs = chinesePagePacks();
 const say = pageTextForPacks("zh", packs);
 const ASKED = { why: "约下周的复盘会", questions: [
-  { id: "title", type: "text", prompt: "会议标题" },
+  { id: "title", type: "text", prompt: "会议标题", maxLength: 2 },
   { id: "minutes", type: "number", prompt: "时长", min: 15, max: 120, integer: true, unit: "分钟" },
   { id: "due", type: "date", prompt: "截止日期", required: false },
   { id: "at", type: "datetime", prompt: "开会时间", min: "2026-10-19T09:00+08:00" },
@@ -35,14 +36,14 @@ test("AC-11 AC-27-1 AC-27-3 AC-27-5 AC-27-6: the model is offered the six types,
     bodies.push(body);
     return bodies.length === 1 ? cogniaScriptedResponse({ name: "ask-user", input: ASKED }) : cogniaModelResponse("复盘会已安排。");
   });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "45dd854a-6ed1-41cd-93d8-eb1b8d823079", appVersion: "1.0.0" },
-    storageRoot: join(home, "sdk"), questionTypes: hostQuestionTypes(), reviewQueue: new AgentReviewQueue(),
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "45dd854a-6ed1-41cd-93d8-eb1b8d823079", appVersion: "1.0.0" },
+    storageRoot: join(home, "sdk"), questionTypes: QUESTION_CARD_TYPES, reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only",
   });
   t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
   const owner = { project_id: "questions", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
-  const session = await adapter.createSession({ ...owner, workspace: "business", title: "Questions" });
+  const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Questions" });
   const role = { role_id: "helper", workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
   const handle = await adapter.start({ ...owner, session, workspace: "business", role_id: "helper", role, task: "约复盘会" });
   const deadline = Date.now() + 20_000;
@@ -54,9 +55,9 @@ test("AC-11 AC-27-1 AC-27-3 AC-27-5 AC-27-6: the model is offered the six types,
 
   // What the provider really receives: the six types the surfaces draw, with their limits.
   const fields = bodies[0]!.tools!.find(tool => tool.name === "ask-user")!.input_schema.properties.questions.items.properties;
-  assert.deepEqual(hostQuestionTypes(), ["choice", "text", "number", "date", "datetime", "reference"]);
+  assert.deepEqual(QUESTION_CARD_TYPES, ["choice", "text", "number", "date", "datetime", "reference"]);
   assert.deepEqual(fields.type!.enum, ["choice", "text", "number", "date", "datetime", "reference"], "the tool's own schema names the types");
-  for (const name of ["default", "multiline", "maxLength", "min", "max", "integer", "unit", "refKinds", "maxCount"]) assert.ok(fields[name], `the schema carries ${name}`);
+  for (const name of ["default", "multiline", "min", "max", "integer", "unit", "refKinds", "maxCount"]) assert.ok(fields[name], `the schema carries ${name}`);
   const questions = pending.questions!;
   assert.deepEqual(questions.map(item => [item.index, item.type]), [[0, "text"], [1, "number"], [2, "date"], [3, "datetime"]]);
   assert.equal(questions[1]!.unit, "分钟", "AC-27-6: the run holds the number's unit as the model wrote it");
@@ -75,7 +76,7 @@ test("AC-11 AC-27-1 AC-27-3 AC-27-5 AC-27-6: the model is offered the six types,
     });
     return problems as Parameters<typeof questionErrors>[0];
   };
-  const good = { t0: "Q4 发布复盘", n1: "45", d2: "", w3: { date: "2026-10-23", time: "15:00" } };
+  const good = { t0: "Q4 发布复盘" + "计划".repeat(1500) + "长答案末尾", n1: "45", d2: "", w3: { date: "2026-10-23", time: "15:00" } };
   // The field name only says how a value is read: a number sent under a text field's name is still the Runtime's to judge.
   const { n1, ...renamed } = good;
   assert.deepEqual(await refused({ ...renamed, t1: n1 }), [{ question: 1, id: "minutes", reason: "not-a-number" }], "a number question sent as text is refused, not taken");
@@ -96,7 +97,7 @@ test("AC-11 AC-27-1 AC-27-3 AC-27-5 AC-27-6: the model is offered the six types,
   }
   assert.equal((await adapter.read(handle.ref)).phase, "completed");
   const told = JSON.stringify(bodies[1]!.messages);
-  for (const part of ["Q4 发布复盘", "45", "2026-10-23T15:00"]) assert.ok(told.includes(part), `the run went on with ${part}`);
+  for (const part of [good.t0, "45", "2026-10-23T15:00"]) assert.ok(told.includes(part), `the run went on with ${part}`);
 });
 
 const two = (part: number) => String(part).padStart(2, "0");
@@ -126,13 +127,15 @@ test("AC-27-3: the card's fields read back by what they answer; a date and time 
 test("AC-27-2 AC-27-6: the shared card draws words, numbers, dates and a date and time, with the person's draft and no stray weekday", () => {
   const typed = (overrides: Partial<AgentQuestion>): AgentQuestion => ({ index: 0, prompt: "?", type: "text", required: true, options: [], multiple: false, allow_other: false, ...overrides });
   const question: AgentPendingQuestion = { pending_id: "p1", kind: "questionnaire", prompt: "约复盘会", options: [], allows_free_text: false, questions: [
-    typed({ index: 0, prompt: "会议标题", multiline: true, max_length: 80 }),
+    typed({ index: 0, prompt: "会议标题", multiline: true }),
     typed({ index: 1, prompt: "时长", type: "number", min: 15, max: 120, integer: true, default: 45, unit: "分钟" }),
     typed({ index: 2, prompt: "截止日期", type: "date", required: false }),
     typed({ index: 3, prompt: "开会时间", type: "datetime", default: "2026-10-23T15:00+08:00" }),
   ] };
   const html = withPagePacks("zh", packs, () => agentQuestionHtml(question, say, { d2: "2026-10-30" }));
-  assert.match(html, /<textarea[^>]*maxlength="80"[^>]*data-ix-value="t0"/);
+  // A text question accepts whatever the person enters.
+  assert.match(html, /<textarea[^>]*data-ix-value="t0"/);
+  assert.doesNotMatch(html, /maxlength/i, "no field cuts what the person types");
   assert.match(html, /value="45"[^>]*inputmode="numeric"[^>]*data-ix-min="15" data-ix-max="120" data-ix-value="n1"/);
   assert.match(html, /aria-label="减少 1"/);
   // AC-27-6: the unit sits beside the stepper and is read with the field.
@@ -144,8 +147,8 @@ test("AC-27-2 AC-27-6: the shared card draws words, numbers, dates and a date an
   assert.match(blank, new RegExp(`value="${when}"[^>]*data-ix-part="time"`), "a default moment is shown on this computer's clock");
   assert.match(blank, /<span class="mw-ix-clock"><input[^>]*mw-ix-time[\s\S]*?<span class="mw-ix-zone">[^<]*UTC[+-]\d/, "the zone sits once, right after the time");
   assert.doesNotMatch(blank, /按你本机时区/);
-  assert.deepEqual(questionErrors([{ question: 0, reason: "too-long" }, { question: 2, reason: "bad-date" }, { question: 3, reason: "bad-date" }, { question: 1, reason: "not-an-integer" }], say, question.questions),
-    { t0: "不能超过 80 个字", d2: "请按 2026-10-23 这样的格式填日期", w3: "请填日期和时刻，例如 2026-10-23 15:00", n1: "请填整数" });
+  assert.deepEqual(questionErrors([{ question: 2, reason: "bad-date" }, { question: 3, reason: "bad-date" }, { question: 1, reason: "not-an-integer" }], say, question.questions),
+    { d2: "请按 2026-10-23 这样的格式填日期", w3: "请填日期和时刻，例如 2026-10-23 15:00", n1: "请填整数" });
   assert.deepEqual(questionErrors([{ question: 1, reason: "too-small" }], say, question.questions), { n1: "不能小于 15 分钟" }, "AC-27-6: a limit is named in the question's unit");
   assert.deepEqual(questionErrors([{ question: 1, reason: "too-large" }], say), { q1: "这个数太大了" }, "without the questions, the reason alone");
 });
@@ -163,14 +166,14 @@ test("AC-28-1: the ask-user schema names the Home's readable kinds, and a questi
   });
   const kinds = hostReferenceKinds();
   assert.ok(kinds.some(entry => entry.kind === "goal" && entry.title === "目标") && kinds.some(entry => entry.kind === "cognia_material"), "the kinds come from the plugins' search sources");
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "fb85ff39-d255-4f20-bcce-39b79424f933", appVersion: "1.0.0" },
-    storageRoot: join(home, "sdk"), questionTypes: hostQuestionTypes(), referenceKinds: kinds, reviewQueue: new AgentReviewQueue(),
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "fb85ff39-d255-4f20-bcce-39b79424f933", appVersion: "1.0.0" },
+    storageRoot: join(home, "sdk"), questionTypes: QUESTION_CARD_TYPES, referenceKinds: kinds, reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only",
   });
   t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
   const owner = { project_id: "questions", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
-  const session = await adapter.createSession({ ...owner, workspace: "business", title: "Questions" });
+  const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Questions" });
   const role = { role_id: "helper", workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
   const handle = await adapter.start({ ...owner, session, workspace: "business", role_id: "helper", role, task: "把复盘挂到资料下" });
   const deadline = Date.now() + 20_000;

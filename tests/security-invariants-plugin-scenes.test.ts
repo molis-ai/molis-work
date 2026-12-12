@@ -1,3 +1,4 @@
+import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,7 +23,7 @@ const ID = "3b27a6b4-a678-4dea-bb94-b2de3c12f928", EVENT = `${ID}.written`, PERM
 const scene: ActionSceneDefinition = { scene_id: `${ID}.scene`, version: 1, title: "场景探针", description: "检查场景回调", trigger: "manual",
   scope: "project", subject_kinds: [], input_schema: { type: "object" }, result_schema: { type: "boolean" },
   event_schema: { type: "object" }, permissions: [PERMISSION], configuration_permissions: [PERMISSION] };
-const judgment: ActionDefinition = { capability_id: "sceneprobe.judge", version: 1, operation: "command", action: {
+const judgment: ActionDefinition = { capability_id: "sceneprobe.judge", operation: "command", action: {
   title: "判断探针", description: "返回固定判断", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user"], permissions: [],
   subject_kinds: [], input_schema: scene.input_schema, output_schema: scene.result_schema,
 } };
@@ -32,7 +33,7 @@ type Nested = "own" | "consumed";
 type NestedOperation = "query" | "command" | "paid";
 type Read = "bindings" | "targets" | "prepare" | "availability" | "configuration";
 const nestedDefinition = (route: Nested, operation: NestedOperation): ActionDefinition<Record<string, never>, number> => ({
-  capability_id: `sceneprobe.${route}.${operation}`, version: 1, operation: operation === "command" ? "command" : "query",
+  capability_id: `sceneprobe.${route}.${operation}`, operation: operation === "command" ? "command" : "query",
   action: { title: `${route} ${operation}`, description: "场景间接调用探针", kind: operation === "command" ? "operation" : "query", effect: operation === "command" ? "local_write" : "read", scope: "project",
     audiences: ["user", "plugin"], permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "number" },
     ...(operation === "paid" ? { execution: { cost: "metered" } } : {}) },
@@ -67,15 +68,14 @@ async function setup(t: TestContext) {
     handlers: consumedDefinitions.map(definition => ({ ...definition, handle: caller => nestedHandle(definition.operation === "command" ? "command" : definition.action.execution?.cost === "metered" ? "paid" : "query", caller.beforeEffect) })) });
   const nested = async () => {
     const asked = state.nested!, definition = nestedDefinition(asked.route, asked.operation);
-    const passed = asked.spoof ? { ...definition, action: { ...definition.action, execution: { cost: "free" as const } } } : definition;
+    const passed = (asked.spoof ? { ...definition, action: { ...definition.action, execution: { cost: "free" } } } : definition) as typeof definition;
     return services!.actions!.invoke(passed, {});
   };
   const alterView = (caller: ActionCallContext) => {
     Object.assign(caller.permissions, { 0: "forged:grant" });
     if (caller.allowed_actions?.[0]) Object.assign(caller.allowed_actions[0], { capability_id: "forged.action" });
-    if (caller.allowed_capability_ids) Object.assign(caller.allowed_capability_ids, { 0: "forged.action" });
     if (caller.signal) Object.assign(caller.signal, { throwIfAborted: () => {} });
-    Object.assign(caller, { query_only: undefined, read_only_effects: undefined, signal: undefined, assert_authority_current: () => {}, beforeEffect: async () => {} });
+    Object.assign(caller, { query_only: undefined, allowed_effects: undefined, signal: undefined, assert_authority_current: () => {}, beforeEffect: async () => {} });
   };
   const write = () => {
     if (state.target === "storage") services!.storage!.set("written", "yes");
@@ -95,7 +95,7 @@ async function setup(t: TestContext) {
     if (state.nested) { await nested(); return; }
     if (state.model) {
       assert.ok(services!.model);
-      await services!.model.complete(instructed("sceneprobe.prompt", {}));
+      await services!.model.complete(instructed({ owner_id: ID, prompt_id: "sceneprobe.prompt", version: 1, title: "Scene probe", purpose: "test", used_by: [], body: "test" }, "{}"));
       return;
     }
     if (state.leave) {
@@ -109,14 +109,14 @@ async function setup(t: TestContext) {
     write();
   };
   const definition: PluginDefinition = { manifest: {
-    plugin_uuid: ID, version: "1.0.0", name: "Scene probe", kind: "app",
-    publisher: { publisher_id: "sceneprobe", signature: "sceneprobe-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+    plugin_uuid: ID, name: "Scene probe", kind: "app",
+    publisher: { publisher_id: "sceneprobe" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: ["storage:private", "artifact:read", "artifact:write", "model:invoke", PERMISSION].map(permission => ({ permission, reason: "场景验证" })),
-    capabilities: { provides: [], consumes: consumedDefinitions.map(value => value.capability_id) }, artifacts: { produces: [preview.type], consumes: [] }, ui: { contributions: [] },
+    capabilities: { provides: []}, artifacts: { produces: [preview.type], consumes: [] }, ui: { contributions: [] },
     events: { publishes: [{ event_type_id: EVENT, type_version: 1 }], subscribes: [] }, actions: [preview.definition, ...ownDefinitions], action_scenes: [scene],
-  }, event_types: [{ event_type_id: EVENT, type_version: 1, validate: payload => payload }], start(context) {
+  }, event_types: [{ event_type_id: EVENT, type_version: 1, validate: payload => payload }], async start(context) {
     services = context.services;
-    return { kind: "app", views: [], actions: [preview.handler, ...ownDefinitions.map(definition => ({ ...definition, handle: caller => nestedHandle(definition.operation === "command" ? "command" : definition.action.execution?.cost === "metered" ? "paid" : "query", caller.beforeEffect) }))], action_scenes: [{
+    return { kind: "app", views: [], actions: [preview.handler, ...ownDefinitions.map(definition => ({ ...definition, handle: (caller: { beforeEffect: () => Promise<void> }) => nestedHandle(definition.operation === "command" ? "command" : definition.action.execution?.cost === "metered" ? "paid" : "query", caller.beforeEffect) }))], action_scenes: [{
       ...scene,
       bindings: () => { read("bindings"); return [binding]; },
       targets: async caller => {
@@ -134,7 +134,7 @@ async function setup(t: TestContext) {
     }] };
   } };
   const platform = createPluginPlatform({ actions, project_id: DEMO_PROJECT_ID, actor_id: "owner", db: store.db, journal: store, artifacts, processItems,
-    ui: new UiHost(), privateStorageFor: (context, manifest) => storage.forPlugin(context, manifest), home: { directory, completeText: () => null } });
+    ui: new UiHost(), privateStorageFor: (context, manifest) => storage.forPlugin(context, manifest), home: testPluginPlatformHome(directory, () => null) });
   const registerJudgment = () => actions.registry.registerProvider({ provider: { provider_id: "scene-judgment", kind: "system", title: "判断探针" },
     definitions: [judgment], handlers: [{ ...judgment, handle: () => { if (state.failJudgment) throw new Error("judgment failed"); return true; } }] });
   let disposeJudgment = registerJudgment();
@@ -143,7 +143,7 @@ async function setup(t: TestContext) {
     try { await platform.closeCoordination(); for (const install of platform.runtime.list()) if (install.state === "running") await platform.runtime.stop(install.install_id); }
     finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
   });
-  assert.deepEqual((await platform.start([{ definition: registerHostCode(definition), releaseArtifact: { capture: () => "export {}", restore: () => definition } }])).running, [ID]);
+  assert.deepEqual((await platform.start([{ definition: registerHostCode(definition) }])).running, [ID]);
   services!.storage!.set("seed", "readable");
   const caller = (): ActionCallContext => ({ actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [PERMISSION] });
   const invoke = (kind: Mutation, context = caller()) => {
@@ -234,12 +234,10 @@ for (const route of ["own", "consumed"] as const) {
     state.nested = { route, operation: "query" }; state.scrubControl = true;
     // W1-f: a grant without a provider admits only platform providers, so each grant names its provider (the probe plugin's own actions name it).
     const references = [{ ...judgment, provider_id: "scene-judgment" }, ...(["query", "command", "paid"] as const).map(operation => ({ ...nestedDefinition("own", operation), provider_id: ID }))];
-    const caller = { ...fixture.caller(), allowed_actions: references.map(value => ({ capability_id: value.capability_id, version: value.version, provider_id: value.provider_id })),
-      allowed_capability_ids: references.map(value => value.capability_id) };
+    const caller = { ...fixture.caller(), allowed_actions: references.map(value => ({ capability_id: value.capability_id, provider_id: value.provider_id })) };
     assert.equal((await fixture.actions.targets(caller)).length, 1);
     assert.deepEqual(caller.permissions, [PERMISSION]);
     assert.equal(caller.allowed_actions[0]!.capability_id, judgment.capability_id);
-    assert.equal(caller.allowed_capability_ids[0], judgment.capability_id);
     assert.equal(state.nestedReads, 1);
     assert.ok(state.metadata.includes(judgment.capability_id), "authorized judgment metadata remains visible");
     assert.ok(state.metadata.includes(nestedDefinition("own", "command").capability_id));

@@ -21,10 +21,10 @@ export interface ContextualDirectory {
 export interface PreparedSubjectOffer extends SubjectActionOffer { source: ActionReference; availability: ActionAvailability; recommendation_key?: string }
 export interface PreparedSubjectOffers { offers: PreparedSubjectOffer[]; issues: string[]; sources: ActionReference[] }
 
-export const sameReference = (a: ActionReference, b: ActionReference) => a.capability_id === b.capability_id && a.version === b.version && a.provider_id === b.provider_id;
+export const sameReference = (a: ActionReference, b: ActionReference) => a.capability_id === b.capability_id && a.provider_id === b.provider_id;
 
 /**
- * What a provider's fragment-offers query is asked for one focus: the selected parts (at most eight, the ones chosen first), or, for a
+ * What a provider's fragment-offers query is asked for one focus: the selected parts in order, or, for a
  * whole-object action (整篇), the object itself so the provider reads its own current content.
  */
 export function fragmentOffersInput(focus: SurfaceFocus, requestId: string, whole = false): FragmentOffersInput {
@@ -32,7 +32,7 @@ export function fragmentOffersInput(focus: SurfaceFocus, requestId: string, whol
   return { request_id: requestId, fragment: { object,
     granularity: whole ? "object" : focus.granularity as FragmentOffersInput["fragment"]["granularity"],
     targets: whole ? [{ kind: "object", role: "object", ref: object, text: (focus.granularity === "object" ? focus.targets[0]?.text : undefined) || object.title || object.id }]
-      : focus.targets.slice(0, 8).map(({ kind, role, ref, text, truncated }) => ({ kind, ...(role ? { role } : {}), ...(ref ? { ref } : {}), text, ...(truncated ? { truncated } : {}) })),
+      : focus.targets.map(({ kind, role, ref, text }) => ({ kind, ...(role ? { role } : {}), ...(ref ? { ref } : {}), text })),
     ...(focus.surroundings?.heading_path.length ? { heading_path: focus.surroundings.heading_path } : {}),
     ...(focus.belongs_to ? { belongs_to: { plugin_id: focus.belongs_to.plugin_id, kind: focus.belongs_to.kind, id: focus.belongs_to.id, title: focus.belongs_to.title } } : {}) } };
 }
@@ -75,7 +75,7 @@ export async function prepareSubjectOffers(actions: ContextualDirectory, input: 
   if (source && providers.length !== 1) throw new ActionError("actions.offer_source_changed", "原动作提供方已不可访问，请重新载入事项");
   const offers: PreparedSubjectOffer[] = [], issues: string[] = [], sources: ActionReference[] = [];
   for (const provider of providers) {
-    const providerReference = { capability_id: provider.capability_id, version: provider.version, provider_id: provider.provider.provider_id };
+    const providerReference = { capability_id: provider.capability_id, provider_id: provider.provider.provider_id };
     if (!provider.availability.available) { issues.push(`${provider.action.title}：${provider.availability.reason}`); continue; }
     try {
       const result = await actions.invoke(providerReference, input) as { offers: SubjectActionOffer[] };
@@ -88,7 +88,7 @@ export async function prepareSubjectOffers(actions: ContextualDirectory, input: 
         if (offer.action.provider_id && offer.action.provider_id !== providerReference.provider_id) throw new ActionError("actions.offer_invalid", "事项动作不能借用另一个提供方的身份");
         const action = { ...offer.action, provider_id: providerReference.provider_id };
         const declaration = provider.action.subject_offer_choices?.find(choice => choice.offer_id === offer.offer_id);
-        if (declaration && (declaration.action.capability_id !== action.capability_id || declaration.action.version !== action.version
+        if (declaration && (declaration.action.capability_id !== action.capability_id
           || !(declaration.subject_kinds ?? provider.action.subject_kinds).includes(input.subject.kind))) throw new ActionError("actions.offer_invalid", "实际动作与插件声明的推荐选项不符");
         const target = current.find(view => sameReference(action, { ...view, provider_id: view.provider.provider_id }));
         let state: ActionAvailability = target?.availability ?? { available: false, code: "actions.missing", reason: "原动作尚未注册或当前授权不可访问" };

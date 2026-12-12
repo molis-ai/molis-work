@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { activateConnectorConnection, pluginSlotScope, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { ConnectorProtocolStore } from "@molis-ai/molis-work-service-connector-host";
+import { ConnectorProtocolStore } from "@molis-ai/molis-work-app-local-host";
 import { createFileSecretStore, homeSqlitePath, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 
 type Completion = Parameters<typeof activateConnectorConnection>[1];
@@ -23,7 +23,7 @@ async function homeFor(t: TestContext) {
   return home;
 }
 
-function oauth(serviceId: string, context: Record<string, string>, connectionId = randomUUID()): Extract<Completion, { kind: "oauth" }> {
+function oauth(serviceId: string, context: Record<string, string>, connectionId: string = randomUUID()): Extract<Completion, { kind: "oauth" }> {
   const accessRef = `connector-protocol:${connectionId}:access`, refreshRef = `connector-protocol:${connectionId}:refresh`;
   const protocol = { connectionId, serviceId, protocol: "oauth" as const, context };
   return { kind: "oauth", target: { connectionId }, protocol,
@@ -34,7 +34,7 @@ function oauth(serviceId: string, context: Record<string, string>, connectionId 
 function snapshot(home: string, id: string) {
   const connection = withConnectorConnections(home, store => ({ row: store.require(id), origin: store.targetOrigin(id),
     binding: store.binding(pluginSlotScope("tenant-activation"), "be15d07c-406a-4ccf-b13d-9a9a8aea97cc", "account")?.connection_id ?? null }));
-  const db = new DatabaseSync(homeSqlitePath(home, "connectors"));
+  const db = new DatabaseSync(homeSqlitePath(home, "home"));
   let protocol;
   try { protocol = new ConnectorProtocolStore(db).get(id); } finally { db.close(); }
   const secrets = runWithMolisWorkHome(home, () => {
@@ -47,11 +47,11 @@ function snapshot(home: string, id: string) {
 test("S-69 RAC-654 tenant reauthorization without a valid origin refuses before changing credentials, connection, pin, binding or protocol", async t => {
   const home = await homeFor(t);
   for (const service of ["salesforce", "jira", "confluence"]) {
-    const context = service === "salesforce" ? { instance: tenant(service) } : { site_url: tenant(service), cloud_id: "original-cloud", base: `https://api.atlassian.com/ex/${service}/original-cloud` };
+    const context: Record<string, string> = service === "salesforce" ? { instance: tenant(service) } : { site_url: tenant(service), cloud_id: "original-cloud", base: `https://api.atlassian.com/ex/${service}/original-cloud` };
     const original = oauth(service, context), saved = activateConnectorConnection(home, original), id = saved.connection_id;
     withConnectorConnections(home, store => store.bind({ scopeId: pluginSlotScope("tenant-activation"), pluginId: "be15d07c-406a-4ccf-b13d-9a9a8aea97cc", slotId: "account", serviceId: service, connectionId: id }));
     const before = snapshot(home, id);
-    for (const context of [{}, service === "salesforce" ? { instance: "https://outside.example" } : { site_url: "https://outside.example" }]) {
+    for (const context of ([{}, service === "salesforce" ? { instance: "https://outside.example" } : { site_url: "https://outside.example" }] as Array<Record<string, string>>)) {
       const replacement = oauth(service, context, id);
       replacement.target.expectedRevision = before.row.updated_at;
       replacement.input.displayName = "Replacement account";

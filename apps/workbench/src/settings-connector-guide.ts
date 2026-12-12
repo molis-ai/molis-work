@@ -10,7 +10,7 @@ export interface ConnectorPrimitives {
 }
 
 /** A package declares a card's name, summary and source line with no length limit: these are the limits the card shows, in characters. */
-export const CONNECTOR_NAME_MAX_CHARS = 120;
+const CONNECTOR_NAME_MAX_CHARS = 120;
 export const CONNECTOR_SUMMARY_MAX_CHARS = 400;
 /** The source line's package name and the card's title are both display text a package provides (the title from the service declaration, the source line from the declaring plugin's Manifest name or its id when that has no name), so they share the same limit. */
 export const CONNECTOR_SOURCE_MAX_CHARS = CONNECTOR_NAME_MAX_CHARS;
@@ -20,6 +20,9 @@ export function connectorCardText(text: string, max: number): string {
   const characters = [...text];
   return characters.length <= max ? text : characters.slice(0, max - 1).join("") + "…";
 }
+
+/** A service's declared name wherever the page says it, outside the card too (request header, device code, guide text): the card's limit. */
+export const connectorName = (card: Pick<ConnectorSettingsCardView, "title">): string => connectorCardText(card.title, CONNECTOR_NAME_MAX_CHARS);
 
 /** Whether the page can sign in for the person now: the method's login is ready, or the service also takes a device code and the product has a client for it. */
 export function loginReady(method?: ConnectorMethodOption): boolean {
@@ -36,14 +39,9 @@ export function recommendedMethod(card: ConnectorSettingsCardView): ConnectorMet
   if (direct) return direct;
   if (methods.length === 1 && methods[0]?.kind === "token" && methods[0].support === "paste") return methods[0];
   if (preferred === "mcp") return methods.find(m => m.mcp);
-  if (preferred === "token" || PLATFORM_CONNECTION_SERVICE_SET.has(card.connector_id)) return methods.find(m => m.kind === "token" && m.support === "paste");
+  if (preferred === "token") return methods.find(m => m.kind === "token" && m.support === "paste");
   return undefined;
 }
-
-/** The platform's own keys (the Host's `platform-connection-services.ts`): no account is behind them and nothing but a key connects them. */
-export const PLATFORM_CONNECTION_SERVICE_IDS = ["model-api", "image-api", "typesafe", "mcp-bearer"] as const;
-export type PlatformConnectionServiceId = (typeof PLATFORM_CONNECTION_SERVICE_IDS)[number];
-const PLATFORM_CONNECTION_SERVICE_SET: ReadonlySet<string> = new Set(PLATFORM_CONNECTION_SERVICE_IDS);
 
 type Translate = (text: string, values?: Record<string, string | number>) => string;
 
@@ -60,17 +58,8 @@ export function requestGuideVariant(method: ConnectorMethodOption): "main" | "fu
   return method.oauth && !loginReady(method) ? "full" : "main";
 }
 
-/** What each of the platform's own keys is for. */
-const PLATFORM_PURPOSE: Readonly<Record<PlatformConnectionServiceId, string>> = {
-  "model-api": "workbench.settings-connector-guide.choose-text-models-molis-can-use",
-  "image-api": "workbench.settings-connector-guide.use-own-image-generation-service-images",
-  typesafe: "workbench.settings-connector-guide.let-functions-use-type-safe-account",
-  "mcp-bearer": "workbench.settings-connector-guide.save-key-remote-tool-service-choose-coding",
-};
-
 /** What a connector is for: the sentence its declaration gives for it, else its summary (its words are its own; specs/font-and-skin-system FSS-36). */
 export function connectorPurpose(card: ConnectorSettingsCardView, _readText: Translate): string {
-  if (Object.hasOwn(PLATFORM_PURPOSE, card.connector_id)) return uiText.text(PLATFORM_PURPOSE[card.connector_id as PlatformConnectionServiceId]);
   return card.card?.purpose ?? card.summary;
 }
 
@@ -93,12 +82,12 @@ export function credentialInputs(card: ConnectorSettingsCardView, p: ConnectorPr
 function tokenGuide(card: ConnectorSettingsCardView, option: ConnectorMethodOption, p: ConnectorPrimitives): string {
   const { escapeHtml: e } = p;
   const { fields, separator } = credentialInputs(card, p);
-  return `<form class="settings-connector-auth" data-connector-auth="${e(card.connector_id)}"${separator ? ` data-credential-separator="${e(separator)}"` : ""}>
+  return `<form class="settings-connector-auth" data-connector-auth="${e(card.connector_id)}"${card.declared_by === null ? " data-platform-key" : ""}${separator ? ` data-credential-separator="${e(separator)}"` : ""}>
     <ol class="settings-connector-steps"><li><strong>${uiText("workbench.settings-connector-guide.get-credentials-official-console")}</strong><p>${uiText("workbench.settings-connector-guide.open-official-page-below-sign-create-key-need")}</p>${officialLinks(option.links, p)}</li>
     <li><strong>${uiText("workbench.settings-connector-guide.come-back-here-enter-credentials")}</strong>${fields}</li></ol>
     ${card.auth_help || option.note ? `<details class="settings-connector-help"><summary>${uiText("workbench.settings-connector-guide.permission-requirements-help-filling")}</summary><p>${e((card.auth_help || option.note))}</p></details>` : ""}
     <p>${uiText("workbench.settings-connector-guide.credentials-stored-only-computer-not-shown-again-after")}</p>
-    <button class="mw-btn mw-btn--primary" type="submit">${uiText(PLATFORM_CONNECTION_SERVICE_SET.has(card.connector_id) ? "workbench.settings-connector-guide.save-continue" : "workbench.settings-connector-guide.save-check-connection")}</button>
+    <button class="mw-btn mw-btn--primary" type="submit">${uiText(card.declared_by === null ? "workbench.settings-connector-guide.save-continue" : "workbench.settings-connector-guide.save-check-connection")}</button>
     <div data-protocol-result hidden></div></form>`;
 }
 
@@ -121,10 +110,10 @@ export function renderMethodGuide(card: ConnectorSettingsCardView, option: Conne
     const ready = dedicated || Boolean(option.login_ready);
     // An own app always needs its fields; the full guide needs them only while the product's own app is not ready.
     const own = variant === "own" || !ready;
-    const provider = card.card?.provider ?? card.title;
+    const provider = card.card?.provider ?? connectorName(card);
     const start = (label: string) => primary(`data-protocol-start="oauth"${dedicated && variant === "main" ? ` data-device-login="${e(provider)}"` : ""}`, label);
     if (variant === "main") body = `<ol class="settings-connector-steps"><li><strong>${e(uiText.text("workbench.settings-connector-guide.sign-name-browser-agree", { name: provider }))}</strong><p>${uiText("workbench.settings-connector-guide.come-back-here-yourself-nothing-copy")}</p></li></ol>
-      ${option.oauth.note ? `<p>${e(option.oauth.note)}</p>` : ""}${start(uiText.text("workbench.settings-connector-guide.connect-name", { name: card.title }))}${manualReturn}`;
+      ${option.oauth.note ? `<p>${e(option.oauth.note)}</p>` : ""}${start(uiText.text("workbench.settings-connector-guide.connect-name", { name: connectorName(card) }))}${manualReturn}`;
     else body = `<ol class="settings-connector-steps"><li><strong>${uiText("workbench.settings-connector-guide.open-official-console-prepare-app")}</strong>${officialLinks(option.links, p)}<p>${uiText("workbench.settings-connector-guide.if-don-t-have-developer-access-ask-app")}</p></li>
       <li><strong>${uiText("workbench.settings-connector-guide.register-callback-url")}</strong><p>${uiText("workbench.settings-connector-guide.add-address-below-app-s-allowed-callback-urls")}</p><div class="settings-connector-copy"><code data-oauth-callback${option.oauth.callback_path ? ` data-callback-path="${e(option.oauth.callback_path)}"` : ""}${option.oauth.callback_host ? ` data-callback-host="${e(option.oauth.callback_host)}"` : ""}${ready ? ` data-account-callback="${e(card.connector_id)}"` : ""}></code><button type="button" class="mw-btn mw-btn--ghost" data-copy-code>${uiText("common.control.copy")}</button></div></li>
       <li><strong>${uiText("workbench.settings-connector-guide.enter-app-details")}</strong>${field("client_id", uiText.text("workbench.settings-connector-guide.app-client-id"), "", false, "", own)}${field("client_secret", uiText.text(option.oauth.client_secret_required ? "workbench.settings-connector-guide.app-client-secret" : "workbench.settings-connector-guide.client-secret-optional"), "", true, "", own && option.oauth.client_secret_required)}${option.oauth.fields.map(f => field(`setting:${f.key}`, f.label, "", false, f.placeholder, own && f.required)).join("")}</li></ol>
@@ -132,11 +121,11 @@ export function renderMethodGuide(card: ConnectorSettingsCardView, option: Conne
       ${field("redirect_uri", uiText.text("workbench.settings-connector-guide.https-callback-url-optional"))}<p>${uiText("workbench.settings-connector-guide.use-only-when-service-doesn-t-accept-local")}</p>
       ${start(uiText.text("workbench.settings-connector-guide.sign-app"))}${manualReturn}`;
   } else if (option.mcp) {
-    const custom = card.connector_id === "mcp-bearer";
+    const custom = card.declared_by === null && card.ui_kind === "mcp";
     const manual = custom || !option.login_ready && (option.mcp.client_registration === "manual" || card.card?.own_app);
     const select = (key: string, label: string, values: Array<[string, string]>, selected?: string) => `<label class="settings-connector-field"><span>${e(uiText.text(label))}</span><select class="mw-input" data-protocol-field="${key}">${values.map(([value, text]) => `<option value="${value}"${value === selected ? " selected" : ""}>${e(text)}</option>`).join("")}</select></label>`;
     const fixed = ["authentication", "transport"].map(key => { const value = setup?.[key as "authentication" | "transport"]; return value ? `<input type="hidden" data-protocol-field="${key}" value="${e(value)}">` : ""; }).join("");
-    const start = primary('data-protocol-start="mcp"', uiText.text("workbench.settings-connector-guide.connect-name-tools", { name: card.title }));
+    const start = primary('data-protocol-start="mcp"', uiText.text("workbench.settings-connector-guide.connect-name-tools", { name: connectorName(card) }));
     // The one-click path sends the declared address and nothing else: the settings a service may also take are under 高级.
     if (variant === "main" && !manual) body = `<p>${uiText("workbench.settings-connector-guide.after-connecting-can-view-use-tools-provider-offers")}</p><input type="hidden" data-protocol-field="endpoint" value="${e(option.mcp.endpoint)}">${fixed}${start}${manualReturn}`;
     else body = `<p>${e(option.note)}</p>${officialLinks(option.links, p)}
@@ -146,7 +135,7 @@ export function renderMethodGuide(card: ConnectorSettingsCardView, option: Conne
   } else if (option.cli) {
     const cli = option.cli, ready = cli.state === "ready";
     // PowerShell is Microsoft's, not the service's: a module client says so instead of calling it the service's official tool.
-    body = `<p>${cli.powershell_module ? uiText("workbench.settings-connector-guide.cli-why-powershell", { name: card.title }) : uiText("workbench.settings-connector-guide.cli-why", { name: card.title, program: cli.binary })}</p>
+    body = `<p>${cli.powershell_module ? uiText("workbench.settings-connector-guide.cli-why-powershell", { name: connectorName(card) }) : uiText("workbench.settings-connector-guide.cli-why", { name: connectorName(card), program: cli.binary })}</p>
       ${card.card?.client_note ? `<p>${e(card.card.client_note)}</p>` : ""}
       ${renderCliState(cli, p)}
       ${(cli.environment_fields ?? []).map(input => field(`setting:${input.name}`, input.label, "", input.secret)).join("")}
@@ -198,9 +187,9 @@ export function renderConnectorConnect(card: ConnectorSettingsCardView, p: Conne
   if (card.availability === "placeholder") return `<div class="settings-connector-pending"><p>${e(card.unavailable_reason || uiText.text("workbench.settings-connector-guide.service-isn-t-integrated-yet-can-read-official"))}</p>${officialLinks(card.setup_links ?? [], p)}</div>`;
   const recommended = recommendedMethod(card);
   if (recommended) return `${renderCapabilities(card, p)}${renderMethodGuide(card, recommended, p, undefined, undefined, "main")}`;
-  const provider = card.card?.provider ?? card.title;
+  const provider = card.card?.provider ?? connectorName(card);
   const ways = [...new Set((card.method_options ?? []).map(m => m.kind))].filter(kind => Object.hasOwn(WAY, kind)).map(kind => uiText.text(WAY[kind]!, { provider }));
-  return `<div class="settings-connector-pending"><p>${e(uiText.text("workbench.settings-connector-guide.not-one-click-yet-molis-work-hasn-t", { name: card.title }))}</p>
+  return `<div class="settings-connector-pending"><p>${e(uiText.text("workbench.settings-connector-guide.not-one-click-yet-molis-work-hasn-t", { name: connectorName(card) }))}</p>
     <p>${e(ways.length ? uiText.text("workbench.settings-connector-guide.what-works-now-ways-all-under-advanced-below", { ways: ways.join(uiText.text("common.list.separator")) }) : uiText.text("workbench.settings-connector-guide.there-no-other-way-yet-can-connect-another"))}</p></div>
     ${renderCapabilities(card, p)}${ways.length ? `<button class="mw-btn mw-btn--secondary" type="button" data-connector-advanced-open>${uiText("workbench.settings-connector-guide.see-other-ways-connect")}</button>` : ""}`;
 }
@@ -220,6 +209,6 @@ export function renderConnectorWays(card: ConnectorSettingsCardView, p: Connecto
   const way = (summary: string, note: string, body: string, kind: string) => `<details class="settings-connector-alternative" data-method-choice="${kind}"><summary>${e(summary)}<small>${e(note)}</small></summary>${body}</details>`;
   return `${own ? way(uiText.text(own.oauth ? "workbench.settings-connector-guide.use-own-app" : "workbench.settings-connector-guide.server-address-authorization-settings"), uiText.text(own.oauth ? "workbench.settings-connector-guide.when-company-requires-its-own-registered-app" : "workbench.settings-connector-guide.change-address-fill-app-details-service-asks"), renderMethodGuide(card, own, p, undefined, undefined, "own"), own.kind) : ""}
     ${others.map(m => way(methodLabel(m, readText), uiText.text(m.kind === "mcp" ? "workbench.settings-connector-guide.tool-calls" : m.kind === "cli" ? "workbench.settings-connector-guide.requires-official-client" : m.kind === "oauth" ? "workbench.settings-connector-guide.use-own-app-2" : "workbench.settings-connector-guide.get-credentials-official-console"), renderMethodGuide(card, m, p), m.kind)).join("")}
-    <label class="settings-connector-field"><span>${uiText("workbench.settings-connector-guide.name-new-connection-optional")}</span><input class="mw-input" data-connector-new-name maxlength="100" placeholder="${e(card.title)}" autocomplete="off"></label>
+    <label class="settings-connector-field"><span>${uiText("workbench.settings-connector-guide.name-new-connection-optional")}</span><input class="mw-input" data-connector-new-name placeholder="${e(connectorName(card))}" autocomplete="off"></label>
     ${card.outbound_note ? `<p>${e(card.outbound_note)}</p>` : ""}${extra.length ? officialLinks(extra, p) : ""}`;
 }

@@ -1,24 +1,33 @@
+import { linkedFileType } from "./import-file-type.js";
+export { ignoredPath } from "./import-file-type.js";
+import { materialFormats } from "@molis-ai/molis-work-contracts/services/materials";
 import { createHash } from "node:crypto";
 import { posix } from "node:path";
-import { COGNIA_LIMITS, cogniaErrors, requireCognia, type ImportFile, type Link, type Material, type Metadata } from "./types.js";
+import { COGNIA_LIMITS, importSkipped, requireCognia, requireImportFile, type ImportFile, type Link, type Material, type Metadata } from "./types.js";
+import { SKIP_REASON } from "./import-reasons.js";
 export const contentHash = (data: Uint8Array | string): string => createHash("sha256").update(data).digest("hex");
-const textExtensions = new Set([".md", ".markdown", ".txt"]);
-const attachmentTypes: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".avif": "image/avif", ".svg": "image/svg+xml", ".pdf": "application/pdf", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".mp4": "video/mp4", ".webm": "video/webm" };
 export function safeRelativePath(value: unknown): string {
   requireCognia(typeof value === "string" && value.length > 0 && [...value].length <= 1000 && !/[\x00-\x1f\\]/u.test(value), "资料路径无效");
   requireCognia(!posix.isAbsolute(value) && !/^[a-z]:/iu.test(value) && value.split("/").every(p => p && p !== "." && p !== ".."), "资料路径不能越过来源目录"); return value;
 }
-export function ignoredPath(path: string): boolean { return path.split("/").some(p => p.startsWith(".") || ["node_modules", "__pycache__", "cache"].includes(p)); }
-export function fileType(path: string): { text: boolean; mime: string; limit: number } | null {
-  const ext = posix.extname(path).toLowerCase();
-  if (textExtensions.has(ext)) return { text: true, mime: "text/plain; charset=utf-8", limit: COGNIA_LIMITS.text_bytes };
-  if (attachmentTypes[ext]) return { text: false, mime: attachmentTypes[ext], limit: COGNIA_LIMITS.attachment_bytes }; return null;
+export function fileType(path: string) {
+  const type = linkedFileType(path);
+  return type && { ...type, limit: type.text ? COGNIA_LIMITS.text_bytes : COGNIA_LIMITS.attachment_bytes };
 }
 export function decodeFile(file: ImportFile): { bytes: Buffer; body: string; mime: string; text: boolean } {
-  const type = fileType(file.path); requireCognia(type, "暂不支持此文件类型");
-  requireCognia(typeof file.data === "string" && file.data.length <= Math.ceil(type.limit / 3) * 4 && file.data.length % 4 === 0 && !/[^A-Za-z0-9+/=]/u.test(file.data), "文件编码无效或超过大小限制");
-  const bytes = Buffer.from(file.data, "base64"); requireCognia(bytes.toString("base64") === file.data, "文件编码无效"); requireCognia(bytes.length <= type.limit, "文件超过大小限制");
-  let body = ""; if (type.text) { try { body = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes); } catch { throw cogniaErrors.invalid("正文不是有效 UTF-8"); } }
+  const type = fileType(file.path);
+  requireImportFile(type, SKIP_REASON.unsupported, "暂不支持此文件类型");
+  requireImportFile(typeof file.data === "string", SKIP_REASON.unreadable, "文件编码无效");
+  requireImportFile(file.data.length <= Math.ceil(type.limit / 3) * 4, SKIP_REASON.tooLarge, "文件超过大小限制");
+  requireImportFile(file.data.length % 4 === 0 && !/[^A-Za-z0-9+/=]/u.test(file.data), SKIP_REASON.unreadable, "文件编码无效");
+  const bytes = Buffer.from(file.data, "base64");
+  requireImportFile(bytes.toString("base64") === file.data, SKIP_REASON.unreadable, "文件编码无效");
+  requireImportFile(bytes.length <= type.limit, SKIP_REASON.tooLarge, "文件超过大小限制");
+  let body = "";
+  if (type.text) {
+    try { body = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes); }
+    catch { throw importSkipped(SKIP_REASON.unreadable, "正文不是有效 UTF-8"); }
+  }
   return { bytes, body, ...type };
 }
 export function metadata(body: string, path: string): Metadata {
@@ -37,6 +46,7 @@ export function materialRole(path: string, text: boolean, kind: string): Materia
   if (!text) return "attachment";
   if (kind === "llm-wiki") { const filename = posix.basename(path).toLowerCase(); if (filename === "index.md") return "index"; if (filename === "log.md") return "log"; if (path.split("/").includes("wiki")) return "wiki"; } return "material";
 }
+const textExtensions = materialFormats.filter(format => format.extractor === "text").flatMap(format => format.extensions);
 export function linksFor(material: Material, all: Material[]): Link[] {
   const links: Link[] = []; const seen = new Set<string>();
   const candidates = all.filter(m => m.source_id === material.source_id);
@@ -48,7 +58,7 @@ export function linksFor(material: Material, all: Material[]): Link[] {
     target = target.split("#")[0] ?? "";
     const path = posix.normalize(posix.join(posix.dirname(material.path), target));
     if (target.startsWith("/") || path === ".." || path.startsWith("../")) { links.push({ target, label, status: "unsafe" }); return; }
-    const variants = (p: string) => [p, p + ".md", p + ".markdown", p + ".txt"];
+    const variants = (p: string) => [p, ...textExtensions.map(ext => p + ext)];
     let found = target ? candidates.filter(m => variants(path).includes(m.path)) : [material];
     if (!found.length) found = candidates.filter(m => variants(target).includes(m.path));
     if (!found.length && !target.includes("/")) found = candidates.filter(m => variants(target).includes(posix.basename(m.path)) || m.aliases.includes(target) || m.title === target);

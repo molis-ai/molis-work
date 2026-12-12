@@ -18,6 +18,9 @@ import { codingSessions, noEffect } from "./coding-sessions.js";
 import { seedConfiguredModels } from "./configured-models.js";
 import { sameProjectBoards } from "./board-permission.js";
 import { loopbackModel, type LoopbackModelAnswer } from "@molis-ai/molis-work-test-kit";
+import { hostPluginPermits } from "./plugin-permits.js";
+import { testPluginPlatformHome } from "./plugin-home.js";
+import { testPermissionService } from "./test-permissions.js";
 
 /** The existing Coding effect fixture's real Plugin Runtime, Host and SDK composition, shared by recovery tests. */
 export async function codingSdkRuntime(t: TestContext, options: { modelEndpoint?: string; extraPlugins?: ReadonlyArray<{ definition: PluginDefinition; grants: string[] }>; wrapCoding?: (definition: PluginDefinition) => PluginDefinition;
@@ -30,17 +33,18 @@ export async function codingSdkRuntime(t: TestContext, options: { modelEndpoint?
   // The model Coding lists comes from the Home's provider catalog through `services.model` (PG-047), as it does in the Host.
   await seedConfiguredModels(home, [{ provider_id: "fixture", model_id: "fixture" }]);
   seedDemoBoard(file);
-  const store = new LocalProjectDatabase(file), sessions = codingSessions(home, DEMO_PROJECT_ID), reviews = new AgentReviewQueue();
+  const store = new LocalProjectDatabase(file), sessions = codingSessions(home, DEMO_PROJECT_ID), reviews = new AgentReviewQueue({ permissions: testPermissionService() });
   // Coding keeps its sessions in its own library in the project's partition (`databases.partition`), so it starts as the per-partition
   // assembly starts it: with the Home's install table and the scope of its one partition.
   const installs = openHomePluginStore(home), partitionScope = partitionPluginScope(home, DEMO_PROJECT_ID, codingManifest.plugin_uuid, installIdentity(codingManifest));
   // The model answers what the test sets with `answerModel`; until then a model request is a test failure.
   let modelAnswer: LoopbackModelAnswer = () => { throw new Error("this test expects no model request"); };
   const ownModel = options.modelEndpoint ? undefined : await loopbackModel(t, (url, init) => modelAnswer(url, init));
-  const makeAdapter = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "b3f0ad52-9285-4941-8d46-aefac5365824", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: reviews,
+  const makeAdapter = () => createPrologueNodeAdapter({ permissions: reviews.permissions, boardPermission: sameProjectBoards, app: { appId: "b3f0ad52-9285-4941-8d46-aefac5365824", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: reviews,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: options.modelEndpoint ?? ownModel!, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   let adapter = await makeAdapter(), agentHost = new AgentHost({ reviews }); agentHost.register(adapter);
-  const local = new LocalHost<null>({ runtimeFactory: { open: () => null, close: () => {} } }), reference = { project_id: DEMO_PROJECT_ID, storage_key: file };
+  const permits = hostPluginPermits("4195638c-0ef3-4d89-9f95-e97baad5e8c8");
+  const local = new LocalHost<null>({ runtimeFactory: { open: () => null, close: () => {} }, pluginPermits: permits.pluginPermits }), reference = { project_id: DEMO_PROJECT_ID, storage_key: file };
   const service = { ...local.actionRegistry(reference), ...local.actionClient(reference), ...local.syncActionClient(reference) };
   registerAgentHostCapabilities({ register: (definition, handler) => local.registerAction(definition, handler) }, {
     agentHost: () => agentHost, projectId: () => DEMO_PROJECT_ID, authority: () => ({ manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [home], mcp_owner: { project_id: DEMO_PROJECT_ID, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" } }),
@@ -52,21 +56,22 @@ export async function codingSdkRuntime(t: TestContext, options: { modelEndpoint?
   // a fixed version from the project's stores. The knowledge service's own reads are tested in tests/knowledge-*.test.ts.
   service.registerProvider({ provider: { provider_id: KNOWLEDGE_PROVIDER_ID, title: "项目资料", kind: "system" }, definitions: [knowledgeActions.read],
     handlers: [{ ...knowledgeActions.read, handle: (_caller, input) => {
-      const asked = input as KnowledgeReadRequest, reference = asked.subject.kind === "artifact" ? parseArtifactSubjectId(asked.subject.id) : null;
+      const asked = input as KnowledgeReadRequest, subject = typeof asked.subject === "string" ? null : asked.subject;
+      const reference = subject?.kind === "artifact" ? parseArtifactSubjectId(subject.id) : null;
       const record = reference && (artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, reference) ?? processItems.query.getArtifactVersion(DEMO_PROJECT_ID, reference));
-      if (!record) throw new ActionError("knowledge.unreadable", "这份资料现在读不到");
+      if (!subject || !record) throw new ActionError("knowledge.unreadable", "这份资料现在读不到");
       const text = JSON.stringify(record.payload).slice(0, asked.max_chars ?? 6_000);
-      return { subject: asked.subject, ref: null, revision: String(record.version), title: record.artifact_id, layer: "original", text, start: 0, end: text.length, start_line: 1, end_line: 1, total_lines: 1,
+      return { subject, ref: null, revision: String(record.version), title: record.artifact_id, layer: "original", text, start: 0, end: text.length, start_line: 1, end_line: 1, total_lines: 1,
         remaining: 0, owner_truncated: false, round_chars_left: null } satisfies KnowledgeReadResponse;
     } }] });
   if (!options.ownRoles) withoutRoles({ registry: service });
-  const platform = createPluginPlatform({ project_id: DEMO_PROJECT_ID, actor_id: "web-user", db: store.db, artifacts, processItems, ui: new UiHost(), home: { directory: home, completeText: () => undefined },
-    actions: { registry: service, client: service, project_id: DEMO_PROJECT_ID }, capabilities: (options.wrapCapabilities ?? (client => client))(local.client(reference)),
-    localePacks: definition => registeredBuiltinText(definition.manifest), privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest),
+  const platform = createPluginPlatform({ project_id: DEMO_PROJECT_ID, actor_id: "web-user", db: store.db, artifacts, processItems, ui: new UiHost(), home: testPluginPlatformHome(home, () => undefined),
+    actions: { registry: service, client: service, project_id: DEMO_PROJECT_ID },
+    privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest),
     installDatabase: installs.db, partitionScope });
-  await platform.start([{ definition: registerHostCode((options.wrapCoding ?? (definition => definition))(createCodingPlugin())), grants: ["search:read", "goals:read", "goals:write", "artifact:read", "artifact:write", "knowledge:read", "model:read", "storage:private", "workspace:read", "review:git-worktree", "review:git-integration"] }, ...(options.extraPlugins ?? [])]);
+  await platform.start([{ definition: registerHostCode((options.wrapCoding ?? (definition => definition))(createCodingPlugin())), grants: ["search:read", "goals:read", "goals:write", "artifact:read", "artifact:write", "knowledge:read", "model:read", "storage:private", "workspace:read", "review:git-worktree", "review:git-integration"], localePacks: () => registeredBuiltinText(codingManifest) }, ...(options.extraPlugins ?? [])]);
   t.after(async () => { await platform.closeCoordination(); for (const id of platform.supervisor.enabledPluginIds()) { const active = platform.supervisor.state(id); platform.supervisor.revoke(id); if (active?.install_id) await platform.runtime.stop(active.install_id); }
-    await local.close(); await adapter.close(); store.close(); installs.db.close(); await rm(home, { recursive: true, force: true }); });
+    await local.close(); permits.close(); await adapter.close(); store.close(); installs.db.close(); await rm(home, { recursive: true, force: true }); });
   const router = platform.router(), prefix = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   const call = (path: string, body?: unknown, method = body === undefined ? "GET" : "POST") => runWithLocale("zh", () =>
     router.dispatch({ method, pathname: prefix + path, actor_id: "web-user", ...(body === undefined ? {} : { body }) }));

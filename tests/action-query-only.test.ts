@@ -3,7 +3,7 @@ import test from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ActionError, bindActionClient, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 const caller: ActionCallContext = { actor_id: "reader", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["query:read", "query:extra"] };
-const query: ActionDefinition = { capability_id: "query.target", version: 1, operation: "query", action: { title: "Query", description: "Registered query", kind: "query", effect: "read", scope: "project",
+const query: ActionDefinition = { capability_id: "query.target", operation: "query", action: { title: "Query", description: "Registered query", kind: "query", effect: "read", scope: "project",
   permissions: ["query:read"], audiences: ["user"], subject_kinds: [], input_schema: { type: "object" } } };
 const command: ActionDefinition = { ...query, capability_id: "query.command", operation: "command", action: { ...query.action, kind: "operation" } };
 
@@ -15,9 +15,9 @@ test("AQD-03 actual dispatch and fresh bound callers retain query_only, includin
   ] });
   const restricted = { ...caller, query_only: true as const };
   assert.deepEqual(service.discover(restricted).map(view => view.capability_id), [query.capability_id]);
-  await assert.rejects(service.invoke(restricted, command, {}));
-  assert.throws(() => service.invokeSync(restricted, command, {}));
-  await assert.rejects(service.invoke(restricted, query, {}));
+  await assert.rejects(service.invoke(restricted, command, {}), { code: "actions.forbidden" });
+  assert.throws(() => service.invokeSync(restricted, command, {}), { code: "actions.forbidden" });
+  await assert.rejects(service.invoke(restricted, query, {}), { code: "actions.forbidden" });
   assert.equal(commands, 0);
   assert.equal(await service.invoke(caller, command, {}), 1);
 });
@@ -46,5 +46,5 @@ test("AQD-03 a discovered query replaced with a command cannot run under its old
   remove();
   const changed: ActionDefinition = { ...query, operation: "command", action: { ...query.action, kind: "operation" } };
   service.registerProvider({ provider, definitions: [changed], handlers: [{ ...changed, handle: () => ++commands }] });
-  await assert.rejects(service.invoke(restricted, old, {})); assert.equal(commands, 0);
+  await assert.rejects(service.invoke(restricted, old, {}), { code: "actions.forbidden" }); assert.equal(commands, 0);
 });

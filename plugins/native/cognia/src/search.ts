@@ -1,10 +1,11 @@
-import { bindFileEntriesHandler, bindSearchEntriesHandler, defineFileEntriesAction, defineSearchEntriesAction, defineSubjectContextAction, searchText, subjectContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindFileEntriesHandler, bindSearchEntriesHandler, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { defineFileEntriesAction, defineSearchEntriesAction, bindActionHandler, defineSubjectContextAction, searchText, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { CogniaStore } from "./store.js";
 import { cogniaErrors, type Material } from "./types.js";
 
 const searchKinds = [{ kind: "cognia_material", title: "资料", surface: "cognia" }];
-const subjectReader = defineSubjectContextAction("cognia.subject.read", 1, "cognia_material", "Cognia 资料", ["cognia:read"], "project");
-const entries = defineSearchEntriesAction("cognia.search.entries", 1, searchKinds, "Cognia 资料", ["cognia:read"], "project");
+const subjectReader = defineSubjectContextAction("cognia.subject.read", "cognia_material", "Cognia 资料", ["cognia:read"], "project");
+const entries = defineSearchEntriesAction("cognia.search.entries", searchKinds, "Cognia 资料", ["cognia:read"], "project");
 
 /** Cognia's part in the system search: the person's imported knowledge (not attachments), in the partition it is enabled in. */
 export const cogniaSearchActions = {
@@ -12,7 +13,7 @@ export const cogniaSearchActions = {
   entries: { ...entries, action: { ...entries.action, search_source: { kinds: searchKinds, refresh: {} } } },
   subject: { ...subjectReader, action: { ...subjectReader.action, execution: { cost: "none" as const } } },
   /** The side panel's file tab (specs/archive/side-panel): the person's knowledge by folder; previews read `subject`. */
-  files: defineFileEntriesAction("cognia.files.entries", 1, [{ kind: "cognia_material", title: "资料", surface: "cognia" }], "Cognia 资料", ["cognia:read"], "project"),
+  files: defineFileEntriesAction("cognia.files.entries", [{ kind: "cognia_material", title: "资料", surface: "cognia" }], "Cognia 资料", ["cognia:read"], "project"),
 };
 
 const revisionOf = (material: Material) => `${material.revision}:${material.hash}`;
@@ -28,15 +29,15 @@ export function createCogniaSearchHandlers(withStore: <T>(run: (store: CogniaSto
       subject: { kind: "cognia_material", id: material.id }, revision: revisionOf(material), title: titleOf(material),
       folder: material.path.split("/").slice(0, -1).filter(Boolean).slice(0, 32), media_type: "text/markdown", size: null, updated_at: material.updated_at,
       open: { surface: "cognia", id: material.id } })))),
-    { ...cogniaSearchActions.subject, handle: (_caller, input) => withStore(store => {
+    bindActionHandler(cogniaSearchActions.subject, (input, caller) => withStore(store => {
       let material: Material;
-      try { material = store.read((input as { subject_id: string }).subject_id); }
+      try { material = store.read(input.subject_id); }
       catch (error) {
         if ((error as { code?: string })?.code === "cognia.not_found") throw cogniaErrors.not_found("资料已删除");
         throw error;
       }
-      return subjectContext({ subject: { kind: "cognia_material", id: material.id }, revision: revisionOf(material), title: titleOf(material),
-        content: material.role === "attachment" ? "" : material.body, open: { surface: "cognia", id: material.id } }, input as { offset?: number });
-    }) },
+      return subjectContextPage({ subject: { kind: "cognia_material", id: material.id }, revision: revisionOf(material), title: titleOf(material),
+        content: material.role === "attachment" ? "" : material.body, open: { surface: "cognia", id: material.id } }, input, caller);
+    })),
   ];
 }

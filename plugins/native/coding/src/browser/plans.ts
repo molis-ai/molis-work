@@ -1,6 +1,7 @@
+import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { isValidFibonacciStoryPoints, parseCodingPlanAnswer, type CodingPlanContent } from "../plan-content.js";
+import { isValidFibonacciStoryPoints, submittedPlan, type CodingPlanContent } from "../plan-content.js";
 import { el, errorMessage } from "./dom.js";
 import type { PagePorts } from "./types.js";
 
@@ -9,34 +10,31 @@ export interface PlanDraft {
   readonly revision: number;
   readonly content: CodingPlanContent;
   readonly source: { readonly run_id: string; readonly task: string };
-  readonly confirmed: { readonly artifact_id: string; readonly version: number } | null;
+  readonly confirmed: ArtifactReference | null;
 }
 
 /** A round, as far as the plan reads it. */
 export interface PlanRun {
   readonly ref: { readonly run_id: string };
   readonly phase: string;
-  readonly frozen: { readonly role_id: string; readonly text_materials: readonly { readonly material_id: string; readonly title?: string; readonly source_artifact_id?: string; readonly source_version?: number }[] };
-  readonly turns?: readonly { readonly kind: string; readonly text: string }[];
+  readonly frozen: { readonly role_id: string; readonly text_materials: readonly { readonly material_id: string; readonly title?: string; readonly source_version_uuid?: string; readonly subject?: { readonly kind: string; readonly id: string }; readonly read_revision?: string }[] };
+  readonly submitted_result?: Record<string, unknown>;
+  readonly has_plan_proposal?: true;
 }
 
-export interface PlanPorts extends Pick<PagePorts, "lifetime" | "translate" | "q" | "api" | "current" | "status"> {
+export interface PlanPorts extends Pick<PagePorts, "lifetime" | "q" | "api" | "current" | "status"> {
   /** Starts a round that carries out the plan's revision. */
-  readonly execute: (revision: number) => Promise<unknown>;
+  readonly execute: (revision: number, versionUuid: string) => Promise<unknown>;
 }
 
 export interface PlansClient {
   /** Opens the editor on the plan with the reason for reworking a step added. */
   prepareStepRework(reason: string): void;
-  /** Shows a revision as it was fixed. */
-  openFixed(revision: number): Promise<void>;
   update(id: string, value: PlanDraft | null, runs: readonly PlanRun[], revision: number): void;
-  /** Draws a planner's answer as the plan it proposes; false when the turn is not one. */
-  renderTurn(node: HTMLElement, run: PlanRun, turn: { readonly kind: string; readonly text: string }): boolean;
 }
 
 type PlanField<Kind extends "input" | "textarea"> = { node: HTMLLabelElement; input: HTMLElementTagNameMap[Kind] };
-type StepFields = { title: HTMLInputElement; acceptance: HTMLTextAreaElement; after: HTMLInputElement; points: HTMLInputElement; estimateReason: HTMLInputElement; parent?: number; basePoints?: number; baseSource?: "agent" | "human" };
+type StepFields = { title: HTMLInputElement; acceptance: HTMLTextAreaElement; after: HTMLInputElement; noWait: HTMLInputElement; points: HTMLInputElement; estimateReason: HTMLInputElement; parent?: number; basePoints?: number; baseSource?: "agent" | "human" };
 
 /** The plan being edited: its inputs, and what it was opened from. */
 interface Editor {
@@ -84,7 +82,7 @@ const path = (state: Plans) => "/sessions/" + encodeURIComponent(state.owner) + 
 const storedKey = (id: string) => "molis-coding-plan-editor:" + location.pathname + ":" + id;
 
 /** A plan's title, steps with their acceptance, and what it waits on. */
-function describe(_L: PlanPorts["translate"], parent: HTMLElement, content: CodingPlanContent) {
+function describe(parent: HTMLElement, content: CodingPlanContent) {
   parent.append(el("h3", content.title));
   const list = el("ol");
   for (const [index, step] of content.steps.entries()) {
@@ -92,7 +90,7 @@ function describe(_L: PlanPorts["translate"], parent: HTMLElement, content: Codi
     item.append(el("p", step.title), el("p", uiText.text("coding.board.acceptance", { acceptance: step.acceptance })));
     if (step.story_points !== undefined) {
       const src = step.estimate_source === "human" ? uiText.text("coding.board.points-by-user") : uiText.text("coding.board.points-by-agent");
-      const line = [uiText.text("coding.board.points", { points: step.story_points }), src, step.estimate_reason || "", step.story_points >= 13 ? uiText.text("coding.board.split-hint") : ""].filter(Boolean).join(" · ");
+      const line = [uiText.text("coding.board.points", { points: step.story_points }), src, step.estimate_reason || "", isValidFibonacciStoryPoints(step.story_points) ? "" : uiText.text("coding.board.points-off-scale"), step.story_points >= 13 ? uiText.text("coding.board.split-hint") : ""].filter(Boolean).join(" · ");
       item.append(el("p", line, "coding-plan-points-line"));
     }
     if (index && step.after) item.append(el("p", step.after.length ? uiText.text("coding.plan.after", { steps: step.after.join(uiText.text("coding.list.joiner")) }) : uiText.text("coding.plan.after-none-long"), "coding-plan-after"));
@@ -106,23 +104,24 @@ function describe(_L: PlanPorts["translate"], parent: HTMLElement, content: Codi
 /** The plan as the editor compares it with what it was opened from. */
 const shape = (content: Partial<CodingPlanContent> | undefined) => JSON.stringify({ title: content?.title || "", steps: (content?.steps || []).map(step => ({ title: step.title || "", acceptance: step.acceptance || "", ...(step.after ? { after: step.after } : {}), ...(step.parent !== undefined ? { parent: step.parent } : {}), ...(step.story_points !== undefined ? { story_points: step.story_points } : {}), ...(step.estimate_reason ? { estimate_reason: step.estimate_reason } : {}) })), blockers: content?.blockers || "", change_reason: content?.change_reason || "" });
 
-// A step's waits are typed as earlier step numbers: empty keeps the default (the step before), localized "none" means none.
+// A step's waits are earlier step numbers typed in its field: empty keeps the default (the step before). Waiting for none is
+// its own checkbox, never a word typed into the field (decision 90).
 const afterOf = (text: string): number[] | undefined => {
   const value = text.trim();
-  if (!value) return undefined;
-  if (value.toLocaleLowerCase() === uiText.text("coding.plan.none").trim().toLocaleLowerCase() || /^(无|没有|不等|none|なし|0)$/i.test(value)) return [];
-  return value.split(/[\s,，、]+/).filter(Boolean).map(Number);
+  return value ? value.split(/[\s,，、]+/).filter(Boolean).map(Number) : undefined;
 };
-const afterText = (_L: PlanPorts["translate"], after: readonly number[] | undefined) => after === undefined ? "" : after.length ? after.join(uiText.text("coding.list.joiner")) : uiText.text("coding.plan.none");
+const stepAfter = (step: StepFields): number[] | undefined => step.noWait.checked ? [] : afterOf(step.after.value);
+const afterText = (after: readonly number[] | undefined) => after?.length ? after.join(uiText.text("coding.list.joiner")) : "";
 
 function validateEditor(editor: Editor): string | null {
   for (const [index, step] of editor.steps.entries()) {
-    const after = afterOf(step.after.value);
+    const after = stepAfter(step);
     if (after !== undefined && (after.some(n => !Number.isSafeInteger(n) || n < 1 || n > index) || new Set(after).size !== after.length)) {
       return uiText.text("coding.server.plan-after", { step: index + 1 });
     }
     const rawPoints = step.points.value.trim();
-    if (rawPoints && !isValidFibonacciStoryPoints(Number(rawPoints))) {
+    // A value the planner gave off the scale is kept as it is; only a number the person types is asked to be Fibonacci.
+    if (rawPoints && Number(rawPoints) !== step.basePoints && !isValidFibonacciStoryPoints(Number(rawPoints))) {
       return uiText.text("coding.server.plan-story-points");
     }
   }
@@ -131,7 +130,7 @@ function validateEditor(editor: Editor): string | null {
 
 function values(editor: Editor): CodingPlanContent {
   const steps: EditedStep[] = editor.steps.map((step, index) => {
-    const after = afterOf(step.after.value);
+    const after = stepAfter(step);
     const rawPoints = step.points.value.trim();
     const rawNumber = rawPoints ? Number(rawPoints) : undefined;
     // Never serialize invalid input (NaN -> null) as clearing saved story points; save() rejects it explicitly.
@@ -164,16 +163,15 @@ function remember(state: Plans) {
 }
 
 // Reordering or removing steps renumbers them; every typed wait and parent follows its step, and a removed or later parent is dropped.
-function renumber(state: Plans, editor: Editor, map: (n: number) => number | null) {
+function renumber(editor: Editor, map: (n: number) => number | null) {
   for (const [index, step] of editor.steps.entries()) {
     if (step.parent !== undefined) {
       const nextParent = map(step.parent);
       step.parent = nextParent !== null && nextParent < index + 1 ? nextParent : undefined;
     }
-    const after = afterOf(step.after.value);
+    const after = stepAfter(step);
     if (!after?.length) continue;
-    const next = after.map(map).filter((n): n is number => n !== null);
-    step.after.value = next.length ? afterText(state.ports.translate, next) : "";
+    step.after.value = afterText(after.map(map).filter((n): n is number => n !== null));
   }
 }
 
@@ -190,27 +188,35 @@ function savedEditor(id: string): { revision: number; content: CodingPlanContent
 
 /** One step of the editor: its title, acceptance and waits, and the buttons that move or remove it. */
 function addStep(state: Plans, editor: Editor, steps: HTMLElement, value: EditedStep) {
-  const { translate: readText } = state.ports;
   const row = el("section", "", "coding-material"), title = field(uiText.text("coding.plan.step"), value.title, "input"), acceptance = field(uiText.text("coding.board.insert-acceptance"), value.acceptance, "textarea");
-  const after = field(uiText.text("coding.plan.after-field"), afterText(readText, value.after), "input");
+  const after = field(uiText.text("coding.plan.after-field"), afterText(value.after), "input");
   after.input.inputMode = "numeric";
   after.node.dataset.codingPlanAfter = "";
+  const noWaitRow = el("label", "", "mw-check-row"), noWait = el("input");
+  noWait.type = "checkbox";
+  noWait.className = "mw-check";
+  noWait.checked = value.after?.length === 0;
+  noWaitRow.dataset.codingPlanNoWait = "";
+  noWaitRow.append(noWait, el("span", uiText.text("coding.plan.no-wait")));
+  const syncWait = () => { after.input.disabled = noWait.checked; };
+  noWait.addEventListener("change", () => { syncWait(); remember(state); });
+  syncWait();
   const points = field(uiText.text("coding.plan.points-field"), value.story_points !== undefined ? String(value.story_points) : "", "input");
   points.input.inputMode = "numeric";
   points.input.placeholder = "1, 2, 3, 5, 8, 13, 21";
   points.node.dataset.codingPlanPoints = "";
   const estimateReason = field(uiText.text("coding.plan.points-reason-field"), value.estimate_reason || "", "input");
   estimateReason.node.dataset.codingPlanPointsReason = "";
-  const entry: StepFields = { title: title.input, acceptance: acceptance.input, after: after.input, points: points.input, estimateReason: estimateReason.input, ...(value.parent !== undefined ? { parent: value.parent } : {}), basePoints: value.story_points, baseSource: value.estimate_source };
+  const entry: StepFields = { title: title.input, acceptance: acceptance.input, after: after.input, noWait, points: points.input, estimateReason: estimateReason.input, ...(value.parent !== undefined ? { parent: value.parent } : {}), basePoints: value.story_points, baseSource: value.estimate_source };
   editor.steps.push(entry);
-  row.append(title.node, acceptance.node, after.node, points.node, estimateReason.node);
+  row.append(title.node, acceptance.node, after.node, noWaitRow, points.node, estimateReason.node);
   row.append(button(state, uiText.text("coding.plan.move-up"), () => {
     const index = editor.steps.indexOf(entry), above = editor.steps[index - 1];
     if (index > 0 && above) {
       editor.steps[index - 1] = entry;
       editor.steps[index] = above;
       steps.insertBefore(row, row.previousElementSibling);
-      renumber(state, editor, n => n === index ? index + 1 : n === index + 1 ? index : n);
+      renumber(editor, n => n === index ? index + 1 : n === index + 1 ? index : n);
       remember(state);
     }
   }));
@@ -218,7 +224,7 @@ function addStep(state: Plans, editor: Editor, steps: HTMLElement, value: Edited
     const gone = editor.steps.indexOf(entry) + 1;
     editor.steps = editor.steps.filter(one => one !== entry);
     row.remove();
-    renumber(state, editor, n => n === gone ? null : n > gone ? n - 1 : n);
+    renumber(editor, n => n === gone ? null : n > gone ? n - 1 : n);
     remember(state);
   }));
   steps.append(row);
@@ -226,7 +232,7 @@ function addStep(state: Plans, editor: Editor, steps: HTMLElement, value: Edited
 
 /** Opens the editor on the session's plan, over what was typed and not saved when that is for the same revision. */
 function edit(state: Plans) {
-  const { ports, plan, dialog } = state, { translate: readText, q } = ports;
+  const { ports, plan, dialog } = state, { q } = ports;
   if (!plan) return;
   const content = structuredClone(plan.content), saved = savedEditor(state.owner);
   const heading = dialog.querySelector("h2");
@@ -243,7 +249,7 @@ function edit(state: Plans) {
   if (saved && saved.revision !== plan.revision) {
     const comparison = el("details");
     comparison.append(el("summary", uiText.text("coding.plan.saved-version", { revision: plan.revision })));
-    describe(readText, comparison, content);
+    describe(comparison, content);
     body.append(comparison, button(state, uiText.text("coding.plan.discard", { revision: plan.revision }), () => {
       try { sessionStorage.removeItem(storedKey(state.owner)); } catch { /* storage closed: nothing was kept */ }
       edit(state);
@@ -254,12 +260,8 @@ function edit(state: Plans) {
   body.append(steps);
   for (const step of draft.steps) addStep(state, editor, steps, step);
   body.append(button(state, uiText.text("coding.plan.add-step"), () => {
-    if (editor.steps.length < 20) {
-      addStep(state, editor, steps, { title: "", acceptance: "" });
-      remember(state);
-    } else {
-      q("[data-coding-plan-error]").textContent = uiText.text("coding.plan.max-steps");
-    }
+    addStep(state, editor, steps, { title: "", acceptance: "" });
+    remember(state);
   }));
   body.append(blockers.node, reason.node);
   q("[data-coding-plan-error]").textContent = saved && saved.revision !== plan.revision ? uiText.text("coding.plan.newer") : "";
@@ -267,19 +269,19 @@ function edit(state: Plans) {
 }
 
 /** Shows a revision as it was fixed, read-only. */
-async function fixed(state: Plans, revision: number) {
-  const { ports, dialog } = state, { translate: readText, q, api, current } = ports;
-  const id = state.owner, data = await api<{ plan: PlanDraft }>(path(state) + "?revision=" + revision);
+async function fixed(state: Plans, versionUuid: string) {
+  const { ports, dialog } = state, { q, api, current } = ports;
+  const id = state.owner, data = await api<{ plan: PlanDraft }>(path(state) + "?version_uuid=" + encodeURIComponent(versionUuid));
   if (id !== current()) return;
   state.editor = null;
   const heading = dialog.querySelector("h2");
-  if (heading) heading.textContent = uiText.text("coding.plan.fixed-title", { revision });
+  if (heading) heading.textContent = uiText.text("coding.plan.fixed-title", { revision: data.plan.revision });
   q("[data-coding-plan-save]").hidden = true;
   dialog.setAttribute("aria-label", uiText.text("coding.plan.fixed"));
   q("[data-coding-plan-help]").textContent = uiText.text("coding.plan.fixed-help");
   const body = q("[data-coding-plan-fields]");
   body.replaceChildren();
-  describe(readText, body, data.plan.content);
+  describe(body, data.plan.content);
   q("[data-coding-plan-error]").textContent = uiText.text("coding.plan.fixed-note");
   dialog.showModal();
 }
@@ -304,22 +306,11 @@ async function action(state: Plans, job: (id: string) => Promise<unknown>) {
   }
 }
 
-/** Whether a finished planner round's answer reads as a plan; an unreadable one keeps its note in the conversation. */
-function readable(run: PlanRun) {
-  if (!run.turns) return true;
-  try {
-    parseCodingPlanAnswer((run.turns.filter(turn => turn.kind === "assistant").at(-1)?.text || "").trim());
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /** The confirm or execute button of the plan, or what carrying it out has come to. */
 function drawProgress(state: Plans, plan: PlanDraft, active: boolean) {
   const { ports, region, runs } = state, { q, api, current, status, execute } = ports;
   const confirmed = plan.confirmed;
-  const execution = confirmed ? runs.find(run => run.frozen.text_materials.some(item => item.source_artifact_id === confirmed.artifact_id && item.source_version === confirmed.version)) : null;
+  const execution = confirmed ? runs.find(run => run.frozen.text_materials.some(item => item.source_version_uuid === confirmed.version_uuid)) : null;
   if (execution) {
     const names: Readonly<Record<string, string>> = { completed: uiText.text("coding.plan.run.completed"), failed: uiText.text("coding.plan.run.failed"), stopped: uiText.text("coding.plan.run.stopped"), cancelled: uiText.text("coding.state.cancelled"), "awaiting-review": uiText.text("coding.plan.run.awaiting-review"), "awaiting-input": uiText.text("coding.phase.awaiting-input"), "reconcile-required": uiText.text("coding.plan.run.reconcile") };
     region.append(el("p", names[execution.phase] || uiText.text("coding.plan.run.running")));
@@ -332,7 +323,7 @@ function drawProgress(state: Plans, plan: PlanDraft, active: boolean) {
       }
     }));
   } else if (confirmed) {
-    region.append(button(state, uiText.text("coding.plan.execute"), () => action(state, () => execute(plan.revision)), state.busy || active));
+    region.append(button(state, uiText.text("coding.plan.execute"), () => action(state, () => execute(plan.revision, confirmed.version_uuid)), state.busy || active));
   } else {
     region.append(button(state, uiText.text("coding.plan.confirm"), () => action(state, async id => {
       const data = await api<{ plan: PlanDraft }>(path(state) + "/confirm", "POST", { expected_revision: plan.revision });
@@ -347,9 +338,9 @@ function drawProgress(state: Plans, plan: PlanDraft, active: boolean) {
 
 /** The plan, its source and how far it has got. */
 function drawPlan(state: Plans, plan: PlanDraft, active: boolean) {
-  const { translate: readText } = state.ports, { region } = state;
+  const { region } = state;
   region.append(el("p", uiText.text("coding.board.revision", { revision: plan.revision }) + " · " + (plan.confirmed ? uiText.text("coding.board.plan.confirmed") : uiText.text("coding.board.plan.unconfirmed"))));
-  describe(readText, region, plan.content);
+  describe(region, plan.content);
   const origin = el("details");
   origin.append(el("summary", uiText.text("coding.plan.source")), el("p", plan.source.task));
   region.append(origin, button(state, uiText.text("coding.plan.view-adjust"), () => edit(state), state.busy));
@@ -362,11 +353,11 @@ function drawRevisions(state: Plans) {
   const { region, plan, runs, owner } = state;
   for (const [index, run] of runs.entries()) {
     for (const material of run.frozen.text_materials) {
-      const prefix = "coding-plan:" + owner + ":";
-      if (!material.source_artifact_id?.startsWith(prefix)) continue;
-      const revision = Number(material.source_artifact_id.slice(prefix.length));
+      const uuid = material.source_version_uuid;
+      if (material.subject?.kind !== "coding_plan" || material.subject.id !== owner || !uuid) continue;
+      const revision = Number(material.read_revision);
       if (!Number.isSafeInteger(revision) || revision < 1) continue;
-      region.append(button(state, uiText.text("coding.plan.turn-plan", { number: index + 1, revision }), () => action(state, () => fixed(state, revision)), state.busy));
+      region.append(button(state, uiText.text("coding.plan.turn-plan", { number: index + 1, revision }), () => action(state, () => fixed(state, uuid)), state.busy));
       if (plan && revision !== plan.revision) region.append(el("p", uiText.text("coding.plan.turn-uses", { number: index + 1, revision })));
     }
   }
@@ -376,7 +367,7 @@ function drawRevisions(state: Plans) {
 function render(state: Plans) {
   const { ports, region, runs } = state, { api, current } = ports, plan = state.plan;
   const active = runs.some(run => !isTerminalAgentPhase(run.phase));
-  const planners = runs.filter(run => run.frozen.role_id === "planner" && run.phase === "completed" && readable(run));
+  const planners = runs.filter(run => run.has_plan_proposal || submittedPlan(run));
   const key = JSON.stringify([state.owner, plan, planners.map(run => run.ref.run_id), runs.map(run => [run.ref.run_id, run.phase]), state.busy]);
   if (key === state.renderKey) return;
   state.renderKey = key;
@@ -431,26 +422,25 @@ async function save(state: Plans, event: Event) {
   }
 }
 
-function proposalOf(readText: PlanPorts["translate"], node: HTMLElement, run: PlanRun, text: string) {
-  node.replaceChildren();
-  try {
-    const content = parseCodingPlanAnswer(text);
-    node.append(el("p", uiText.text("coding.plan.proposal")));
-    describe(readText, node, content);
-    const detail = el("details");
-    detail.append(el("summary", uiText.text("coding.plan.planner-answer")), el("pre", text));
-    node.append(detail);
-  } catch {
-    node.append(el("p", run.phase === "completed" ? uiText.text("coding.plan.proposal-incomplete") : uiText.text("coding.plan.forming")));
-    const detail = el("details");
-    detail.append(el("summary", uiText.text("coding.plan.answer")), el("pre", text));
-    node.append(detail);
+/** Render once per proposal, independently of the number or contents of assistant messages. */
+export function planProposalCard(run: PlanRun, previous: HTMLElement | null): HTMLElement | null {
+  const content = submittedPlan(run);
+  if (!content) {
+    previous?.remove();
+    return null;
   }
+  const key = JSON.stringify(content);
+  if (previous?.dataset.proposal === key) return previous;
+  const card = previous ?? el("article", "", "coding-turn coding-plan-proposal");
+  card.dataset.proposal = key;
+  card.replaceChildren(el("p", uiText.text("coding.plan.proposal")));
+  describe(card, content);
+  return card;
 }
 
 /** The plan panel, the plan editor and the planner's proposals in the conversation. Plan drafts are UI inputs; execution state is always projected from Run records. */
 export function plansClient(ports: PlanPorts): PlansClient {
-  const { lifetime, q } = ports, readText = ports.translate;
+  const { lifetime, q } = ports;
   const state: Plans = { ports, region: q("[data-coding-plan]"), dialog: q<HTMLDialogElement>("[data-coding-plan-dialog]"), plan: null, runs: [], owner: "", revision: 0, busy: false, editor: null, renderKey: "" };
   lifetime.listen(q("[data-coding-plan-form]"), "input", () => remember(state));
   lifetime.listen(q("[data-coding-plan-close]"), "click", () => {
@@ -468,7 +458,6 @@ export function plansClient(ports: PlanPorts): PlansClient {
       remember(state);
       q("[data-coding-plan-error]").textContent = uiText.text("coding.plan.rework");
     },
-    openFixed: revision => fixed(state, revision),
     update(id, value, nextRuns, revision) {
       if (state.owner !== id) {
         remember(state);
@@ -485,11 +474,6 @@ export function plansClient(ports: PlanPorts): PlansClient {
       state.revision = Math.max(state.revision, revision);
       state.runs = nextRuns;
       render(state);
-    },
-    renderTurn(node, run, turn) {
-      if (run.frozen.role_id !== "planner" || turn.kind !== "assistant" || !(/^\s*\{/.test(turn.text) || turn.text.includes("\n{") || turn.text.includes("```"))) return false;
-      proposalOf(readText, node, run, turn.text);
-      return true;
     },
   };
 }

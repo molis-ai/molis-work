@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { acceptanceErrors, type AcceptanceDecideRequest, type AcceptanceDeliverRequest, type AcceptanceEvidenceRef, type AcceptanceGap, type AcceptanceReadRequest, type AcceptanceReadResult, type AcceptanceReportInput,
-  type AcceptanceReportRequest, type AcceptanceSetRequest, type AcceptanceSubject, type AcceptanceTier, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
+  type AcceptanceReportRequest, type AcceptanceSetRequest, type AcceptanceSubject, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
+import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { SqliteBaselineDatabase } from "@molis-ai/molis-work-storage";
 import { acceptanceView, currentRequirements, standsOn, type DecisionVoucher, type DeliveryRow } from "./state.js";
 import { AcceptanceStore } from "./store.js";
@@ -12,7 +14,7 @@ export interface AcceptanceCaller { project_id: string; actor_id: string; person
 /** What the platform can look up about cited evidence, asked as the caller. A lookup that fails is evidence that could not be read. */
 export interface AcceptanceEvidencePorts {
   /** Whether this exact version is in the 成果库 for the caller to read. */
-  artifactReadable(reference: { artifact_id: string; version: number }): Promise<boolean>;
+  artifactReadable(reference: ArtifactReference): Promise<boolean>;
   /** The Agent Host's own record of commands in one round of the caller's own session; "none" when that session has no such round. */
   checkRun(runId: string, callIds: readonly string[]): Promise<{ commands: ReadonlyArray<{ call_id: string; recorded: boolean; exit_code: number | null; timed_out: boolean; cancelled: boolean; changed_after: boolean }> } | "none">;
   /** The call was cancelled: a failed lookup is then the cancellation, not unreadable evidence. */
@@ -23,21 +25,17 @@ export interface AcceptanceEvidencePorts {
   assertCurrent?(): void;
 }
 
-interface Finding { tier: AcceptanceTier; gap: AcceptanceGap | null }
-const SELF: Finding = { tier: "self_reported", gap: null };
-const gap = (kind: AcceptanceGap): Finding => ({ tier: "self_reported", gap: kind });
 const clean = (value: string | undefined) => { const text = value?.trim(); return text ? text : null; };
 const sameSubject = (a: AcceptanceSubject["subject"], b: AcceptanceSubject["subject"]) => a.kind === b.kind && a.id === b.id;
 
 /**
- * How far the evidence a report cites backs it, for the delivery it says it checked — found by the platform and never taken from the
- * reporter (PWA-144). Machine-checked means every cited command was run by the platform in the very round that made this version, in
- * the reporter's own session, ended normally with exit 0, and the round wrote nothing after it. Whatever cannot be established
- * stays the reporter's own word with what was missing; nothing here refuses the report.
+ * Checks any cited evidence references factually without assigning or downgrading evidence tiers (D-35):
+ * reports with no cited evidence are recorded truthfully with `gap: null`; cited artifacts or command receipts
+ * are looked up and record a factual gap only when unreadable, missing, failed, or mismatched.
  */
-async function weigh(report: AcceptanceReportInput, delivery: DeliveryRow, caller: AcceptanceCaller, ports: AcceptanceEvidencePorts): Promise<Finding> {
+async function checkCitedEvidence(report: AcceptanceReportInput, delivery: DeliveryRow, caller: AcceptanceCaller, ports: AcceptanceEvidencePorts): Promise<AcceptanceGap | null> {
   const evidence = report.evidence ?? [];
-  if (!evidence.length) return SELF;
+  if (!evidence.length) return null;
   const lookup = async <T>(read: () => Promise<T>): Promise<T | "unreadable"> => {
     try { return await read(); } catch (error) {
       if (ports.stopped()) throw error;
@@ -46,23 +44,19 @@ async function weigh(report: AcceptanceReportInput, delivery: DeliveryRow, calle
     }
   };
   for (const reference of evidence) {
-    if (reference.kind === "artifact_version" && await lookup(() => ports.artifactReadable(reference)) !== true) return gap("evidence_unreadable");
+    if (reference.kind === "artifact_version" && await lookup(() => ports.artifactReadable({ version_uuid: reference.version_uuid })) !== true) return "evidence_unreadable";
   }
   const receipts = evidence.flatMap(reference => reference.kind === "command_receipt" ? [reference] : []);
-  // Readable evidence and no command: a known session other than the one that made this version checked it (contract-design §10.9
-  // question 2). The maker saying so again, or a session nobody bound, stays the reporter's own word.
-  if (!receipts.length) return caller.session && delivery.made_in_session && delivery.made_in_session !== caller.session ? { tier: "peer_reviewed", gap: null } : SELF;
-  // No platform session behind the call: nothing it cites can be looked up as its own.
-  if (!caller.session) return gap("evidence_missing");
-  // A command of another round, or of a session that did not make this version, says nothing about this version.
-  if (!delivery.made_in_run || delivery.made_in_session !== caller.session || receipts.some(reference => reference.run_id !== delivery.made_in_run)) return gap("wrong_object");
+  if (!receipts.length) return null;
+  if (!caller.session) return "evidence_missing";
+  if (!delivery.made_in_run || delivery.made_in_session !== caller.session || receipts.some(reference => reference.run_id !== delivery.made_in_run)) return "wrong_object";
   const run = await lookup(() => ports.checkRun(delivery.made_in_run!, [...new Set(receipts.map(reference => reference.call_id))].sort()));
-  if (run === "unreadable") return gap("evidence_unreadable");
-  if (run === "none") return gap("wrong_object");
-  if (run.commands.some(command => !command.recorded)) return gap("evidence_missing");
-  if (run.commands.some(command => command.exit_code !== 0 || command.timed_out || command.cancelled)) return gap("check_failed");
-  if (run.commands.some(command => command.changed_after)) return gap("wrong_object");
-  return { tier: "machine_checked", gap: null };
+  if (run === "unreadable") return "evidence_unreadable";
+  if (run === "none") return "wrong_object";
+  if (run.commands.some(command => !command.recorded)) return "evidence_missing";
+  if (run.commands.some(command => command.exit_code !== 0 || command.timed_out || command.cancelled)) return "check_failed";
+  if (run.commands.some(command => command.changed_after)) return "wrong_object";
+  return null;
 }
 
 /**
@@ -110,6 +104,8 @@ export class AcceptanceService {
       assertCurrent?.();
       this.scoped(caller);
       const subjectNo = this.store.subjectNo(subject, { at })!, rows = this.store.rows(subjectNo);
+      // The initial set commits as a unit. Any history (including withdrawals) means it already happened.
+      if (request.initialize_only && rows.requirements.length) return;
       if (rows.deliveries.length && !caller.person) throw acceptanceErrors.requirements_fixed("已经交付过，之后只有用户本人能改要求");
       const latest = new Map(rows.requirements.map(row => [row.requirement_id, row]));
       listed.forEach((item, position) => {
@@ -168,15 +164,22 @@ export class AcceptanceService {
    */
   async report(caller: AcceptanceCaller, request: AcceptanceReportRequest, ports: AcceptanceEvidencePorts): Promise<AcceptanceView> {
     const subject = this.subject(request.subject), at = this.now();
-    for (const report of request.reports) {
+    const reports = request.reports.map(report => {
       if (!report.checked.version.trim() || !report.method.trim() || !report.observed.trim()) {
         throw acceptanceErrors.invalid("核查版本、方法与观察结果不能为空");
       }
-    }
+      const evidence = (report.evidence ?? []).map((ref): AcceptanceEvidenceRef => {
+        if (ref.kind !== "artifact_version") return ref;
+        if (!isUuid(ref.version_uuid)) throw acceptanceErrors.invalid("成果证据缺少有效的版本编号");
+        return { kind: ref.kind, version_uuid: ref.version_uuid };
+      });
+      return { ...report, evidence };
+    });
     const before = this.store.rows(this.known(caller, subject));
     if (!before.deliveries.length) throw acceptanceErrors.version_unknown("还没有记过交付，没有可核对的版本");
-    // `null`: not this object, or not a version that was ever delivered — nothing to weigh.
-    const findings: Array<Finding | null> = [];
+    // `undefined`: not this object, or not a version that was ever delivered — recorded as `wrong_object`.
+    const assessed = currentRequirements(before.requirements);
+    const citedGaps: Array<AcceptanceGap | null | undefined> = [];
     // Several requirements citing the same version or the same commands of the same round ask once (EVD-16): a report is one reading.
     const once = <T,>(cache: Map<string, Promise<T>>, key: string, read: () => Promise<T>) => {
       const hit = cache.get(key) ?? read();
@@ -186,11 +189,11 @@ export class AcceptanceService {
     const readable = new Map<string, Promise<boolean>>();
     const runs = new Map<string, ReturnType<AcceptanceEvidencePorts["checkRun"]>>();
     const asked: AcceptanceEvidencePorts = { ...ports,
-      artifactReadable: reference => once(readable, `${reference.artifact_id}@${reference.version}`, () => ports.artifactReadable(reference)),
+      artifactReadable: reference => once(readable, reference.version_uuid, () => ports.artifactReadable(reference)),
       checkRun: (runId, callIds) => once(runs, JSON.stringify([runId, callIds]), () => ports.checkRun(runId, callIds)) };
-    for (const report of request.reports) {
+    for (const report of reports) {
       const delivery = before.deliveries.find(item => item.version === report.checked.version.trim());
-      findings.push(!delivery || (report.checked.subject && !sameSubject(report.checked.subject, subject.subject)) ? null : await weigh(report, delivery, caller, asked));
+      citedGaps.push(!delivery || (report.checked.subject && !sameSubject(report.checked.subject, subject.subject)) ? undefined : await checkCitedEvidence(report, delivery, caller, asked));
     }
     if (ports.beforeCommit) await ports.beforeCommit();
     if (ports.stopped()) throw new ActionError("actions.cancelled", "请求已取消");
@@ -198,16 +201,16 @@ export class AcceptanceService {
     this.store.write(() => {
       if (ports.stopped()) throw new ActionError("actions.cancelled", "请求已取消");
       ports.assertCurrent?.();
-      const subjectNo = this.known(caller, subject), rows = this.store.rows(subjectNo), current = currentRequirements(rows.requirements);
-      request.reports.forEach((report, index) => {
-        const requirement = current.find(row => row.requirement_id === report.requirement_id.trim());
+      const subjectNo = this.known(caller, subject), rows = this.store.rows(subjectNo);
+      reports.forEach((report, index) => {
+        const requirement = assessed.find(row => row.requirement_id === report.requirement_id.trim());
         if (!requirement) throw acceptanceErrors.requirement_unknown("报告的要求不在清单里", { requirement_id: report.requirement_id });
-        const stands = standsOn(rows.deliveries, requirement.requirement_id)!, checked = report.checked.version.trim(), found = findings[index] ?? null;
-        // Evidence of a delivered version the requirement does not stand on cannot prove the one it does, whatever it is worth there.
-        const finding = found === null ? gap("wrong_object") : checked !== stands.version ? gap("evidence_stale") : found;
-        const round = finding.gap === "wrong_object" || finding.gap === "evidence_stale" ? stands.round : rows.deliveries.at(-1)!.round;
+        const stands = standsOn(rows.deliveries, requirement.requirement_id)!, checked = report.checked.version.trim(), cited = citedGaps[index];
+        // Evidence of a delivered version the requirement does not stand on is marked stale rather than applied to the current delivery.
+        const gap: AcceptanceGap | null = cited === undefined ? "wrong_object" : checked !== stands.version ? "evidence_stale" : cited;
+        const round = gap === "wrong_object" || gap === "evidence_stale" ? stands.round : rows.deliveries.at(-1)!.round;
         this.store.addCheck(subjectNo, { requirement_id: requirement.requirement_id, requirement_version: requirement.version, round, kind: report.kind ?? "engineering", verdict: report.verdict,
-          tier: finding.tier, gap: finding.gap, checked_version: checked, method: report.method.trim(), observed: report.observed.trim(), evidence: (report.evidence ?? []) as AcceptanceEvidenceRef[], reported_at: at },
+          gap, checked_version: checked, method: report.method.trim(), observed: report.observed.trim(), evidence: report.evidence, reported_by: caller.actor_id, reported_at: at },
         { session: caller.session, actor_id: caller.actor_id });
       });
     });

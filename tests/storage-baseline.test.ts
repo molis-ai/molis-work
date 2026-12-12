@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { basename, dirname, join } from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import type { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { applySqliteBaseline, describeSqliteSchema, ensureStorageSpace, isPathInsideRoot, openOverviewIndex, openTextSearchIndex, readDatabaseSpace, homeSqlitePath, openHomeSqliteDatabase, openBaselineHomeSqlite, isSqliteVersionRefusal, heldHomeSqlite, onHeldHomeSqliteReleased, releaseHeldHomeSqlite, TEXT_SEARCH_STORE, withHeldHomeSqlite } from "@molis-ai/molis-work-storage";
+import { describeSqliteSchema, ensureStorageSpace, isPathInsideRoot, homeSqlitePath, openHomeSqliteDatabase, openBaselineHomeSqlite, heldHomeSqlite, onHeldHomeSqliteReleased, releaseHeldHomeSqlite, TEXT_SEARCH_STORE, withHeldHomeSqlite, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import { openOverviewIndex, openTextSearchIndex } from "@molis-ai/molis-work-service-search";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 
 test('binding a new Home store before first use does not masquerade as an old business schema', t => {
@@ -19,7 +20,7 @@ test('binding a new Home store before first use does not masquerade as an old bu
   db.close(); raw.close();
 });
 
-test("initializing a bound but unversioned library refuses a foreign binding and extra SQLite objects without a write", t => {
+test("initializing a bound library refuses a foreign space binding without a write (C-11)", t => {
   const root = mkdtempSync(join(tmpdir(), "bound-mismatch-")), a = join(root,"a"), b = join(root,"b");
   t.after(() => rmSync(root,{recursive:true,force:true}));
   const baseline = {version:1,schema:"CREATE TABLE notes(id TEXT PRIMARY KEY)"};
@@ -28,60 +29,24 @@ test("initializing a bound but unversioned library refuses a foreign binding and
   const foreign=readFileSync(target);
   assert.throws(() => openBaselineHomeSqlite(b,"notes",baseline),/SPACE_OWNERSHIP_MISMATCH/);
   assert.deepEqual(readFileSync(target),foreign);
-  const db = new DatabaseSync(source);
-  try { db.exec("CREATE VIEW unowned AS SELECT descriptor FROM molis_storage_space"); } finally { db.close(); }
-  const unexpected = readFileSync(source);
-  assert.throws(() => openBaselineHomeSqlite(a,"notes",baseline),{code:"storage.schema_version_mismatch"});
-  assert.deepEqual(readFileSync(source),unexpected);
 });
 
-test("a version-zero binding with a hidden generated column or an additional metadata row cannot be adopted", t => {
-  for (const tamper of [
-    "ALTER TABLE molis_storage_space ADD COLUMN hidden_value TEXT GENERATED ALWAYS AS (descriptor) VIRTUAL",
-    "PRAGMA ignore_check_constraints=ON; INSERT INTO molis_storage_space SELECT 2,space_id,descriptor FROM molis_storage_space",
-  ]) {
-    const home=mkdtempSync(join(tmpdir(),"damaged-space-shape-"));
-    t.after(() => rmSync(home,{recursive:true,force:true}));
-    const file=homeSqlitePath(home,"notes"), raw=openHomeSqliteDatabase(home,"notes");
-    try { raw.exec(tamper); } finally { raw.close(); }
-    const before=readFileSync(file);
-    assert.throws(() => openBaselineHomeSqlite(home,"notes",{version:1,schema:"CREATE TABLE notes(id TEXT)"}),{code:"storage.schema_structure_mismatch"});
-    assert.deepEqual(readFileSync(file),before);
-    assert.deepEqual(readdirSync(dirname(file)),["notes.db"]);
-  }
-});
-
-// One current schema per store (repository-anti-corruption §4.1): created at the baseline, opened as is at the same
-// version, refused at any other version or without one, and never upgraded in place.
-test("a baseline store is created at its version, reopened as is, and refused at any other version", t => {
+// Decision 70 (`SLIM-05`): baseline stores initialize idempotently (`CREATE ... IF NOT EXISTS`) in WAL mode without runtime version refusals.
+test("a baseline store is created idempotently, reopened without touching data, and recovers from failed DDL", t => {
   const home = mkdtempSync(join(tmpdir(), "molis-baseline-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const v1 = { version: 1, schema: "CREATE TABLE notes (id TEXT PRIMARY KEY, body TEXT NOT NULL);" };
   let db = openBaselineHomeSqlite(home, "notes", v1);
   db.prepare("INSERT INTO notes VALUES ('a', 'kept')").run();
   assert.equal((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 1);
+  assert.equal(String((db.prepare("PRAGMA journal_mode").get() as { journal_mode: string }).journal_mode).toLowerCase(), "wal");
   db.close();
   db = openBaselineHomeSqlite(home, "notes", v1);
-  assert.equal((db.prepare("SELECT body FROM notes").get() as { body: string }).body, "kept", "the same version opens without touching data");
+  assert.equal((db.prepare("SELECT body FROM notes").get() as { body: string }).body, "kept", "reopening keeps existing rows untouched");
   db.close();
 
-  const path = homeSqlitePath(home, "notes");
-  const refused = (error: unknown) => isSqliteVersionRefusal(error) && error.code === "storage.upgrade_pending" && error.details?.path === "notes/notes.db" && !error.message.includes(home);
-  assert.throws(() => openBaselineHomeSqlite(home, "notes", { version: 2, schema: "CREATE TABLE notes (id TEXT PRIMARY KEY, body TEXT NOT NULL, tag TEXT);" }),
-    (error: unknown) => refused(error) && (error as ActionError).details?.found === 1 && (error as ActionError).details?.expected === 2);
-  const raw = new DatabaseSync(path);
-  assert.deepEqual((raw.prepare("PRAGMA table_info(notes)").all() as Array<{ name: string }>).map(column => column.name), ["id", "body"], "nothing was added in place");
-  raw.close();
-
-  // Tables without a version (a store made before versions) are refused too, not adopted.
-  mkdirSync(join(home, "legacy"), { recursive: true });
-  const legacy = new DatabaseSync(homeSqlitePath(home, "legacy"));
-  legacy.exec("CREATE TABLE notes (id TEXT PRIMARY KEY, body TEXT NOT NULL);");
-  legacy.close();
-  assert.throws(() => openBaselineHomeSqlite(home, "legacy", v1), (error: unknown) => isSqliteVersionRefusal(error) && error.code === "storage.schema_version_mismatch" && error.details?.found === 0);
-
   // A failing baseline leaves an empty, unversioned file behind, so the next open can create it again.
-  assert.throws(() => openBaselineHomeSqlite(home, "broken", { version: 1, schema: "CREATE TABLE ok (id TEXT); CREATE TABL nope;" }));
+  assert.throws(() => openBaselineHomeSqlite(home, "broken", { version: 1, schema: "CREATE TABLE ok (id TEXT); CREATE TABL nope;" }), { code: "ERR_SQLITE_ERROR", message: "near \"TABL\": syntax error" });
   db = openBaselineHomeSqlite(home, "broken", v1);
   db.close();
 });
@@ -108,104 +73,15 @@ test("schema description sees through how a table was written but not through a 
   ]) assert.notDeepEqual(shape(different), patched, different);
 });
 
-// Closed stores must be refused without creating sidecars in either journal mode.
-for (const journal of ["DELETE", "WAL"] as const) test(`RAC-2719 ${journal} store at another version is refused before a writable connection: bytes, mode and sidecars unchanged`, t => {
-  const home = mkdtempSync(join(tmpdir(), "molis-baseline-refused-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
-  const v1 = { version: 1, schema: "CREATE TABLE notes (id TEXT PRIMARY KEY, body TEXT NOT NULL);" };
-  const db = openBaselineHomeSqlite(home, "notes", v1);
-  db.exec(`PRAGMA journal_mode = ${journal}`);
-  db.prepare("INSERT INTO notes VALUES ('a', 'kept')").run();
-  db.close();
-  const path = homeSqlitePath(home, "notes"), directory = dirname(path);
-  chmodSync(path, 0o644);
-  const before = readFileSync(path), mode = statSync(path).mode & 0o777;
-  const refused = (error: unknown) => isSqliteVersionRefusal(error) && error.code === "storage.upgrade_pending" && error.details?.found === 1 && error.details?.expected === 2;
-  assert.throws(() => openBaselineHomeSqlite(home, "notes", { version: 2, schema: "CREATE TABLE notes (id TEXT PRIMARY KEY, body TEXT NOT NULL, tag TEXT);" }), refused);
-  assert.deepEqual(readFileSync(path), before, "the database bytes are not written");
-  assert.equal(statSync(path).mode & 0o777, mode, "a writable connection did not tighten the mode");
-  assert.deepEqual(readdirSync(directory).sort(), ["notes.db"], "no journal sidecar was created");
-});
-
-// RAC-2720: the same version with a changed structure is refused too — by the read-only check before opening writable, and by
-// applySqliteBaseline on a connection a caller opened itself; neither writes to a file.
-test("RAC-2720 a store at the current version whose structure changed is refused, without touching the file", t => {
-  const home = mkdtempSync(join(tmpdir(), "molis-baseline-damaged-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
-  const v1 = { version: 1, schema: "CREATE TABLE notes (id TEXT PRIMARY KEY, body TEXT NOT NULL);" };
-  const db = openBaselineHomeSqlite(home, "notes", v1);
-  db.prepare("INSERT INTO notes VALUES ('a', 'kept')").run();
-  db.close();
-  const path = homeSqlitePath(home, "notes"), directory = dirname(path);
-  const damaged = new DatabaseSync(path);
-  damaged.exec("ALTER TABLE notes ADD COLUMN extra TEXT;");
-  damaged.close();
-  chmodSync(path, 0o644);
-  const before = readFileSync(path), mode = statSync(path).mode & 0o777;
-  const refused = (error: unknown) => error instanceof Error && (error as { code?: unknown }).code === "storage.schema_structure_mismatch";
-  assert.throws(() => openBaselineHomeSqlite(home, "notes", v1), refused, "the writer is refused a same-version changed structure");
-  assert.deepEqual(readFileSync(path), before, "the database bytes are not written");
-  assert.equal(statSync(path).mode & 0o777, mode, "no writable connection opened (its chmod would have tightened the mode)");
-  assert.deepEqual(readdirSync(directory).sort(), ["notes.db"], "no journal sidecar was created");
-  // The same check covers callers that apply a baseline on their own writable connection.
-  const own = new DatabaseSync(path);
-  try { assert.throws(() => applySqliteBaseline(own, path, v1), refused); } finally { own.close(); }
-  assert.deepEqual(readFileSync(path), before, "a direct baseline apply writes nothing either");
-});
-
-// RAC-2720 (T-346 review): a store at the current version whose baseline tables were dropped is damaged, not empty: the version mark
-// says which schema it claims, so every baseline table must be there. The read-only check refuses it before a writable connection, and
-// a direct applySqliteBaseline on a caller's own writable connection refuses it too; the file's bytes, mode and sidecars stay as they were.
-test("RAC-2720 a store at the current version missing its baseline tables is refused, and the file is untouched", t => {
-  const home = mkdtempSync(join(tmpdir(), "molis-baseline-dropped-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
-  const cases = [
-    { store: "single", baseline: { version: 1, schema: "CREATE TABLE notes (id TEXT PRIMARY KEY, body TEXT NOT NULL);" }, drop: "DROP TABLE notes;" },
-    { store: "multi", baseline: { version: 1, schema: "CREATE TABLE notes (id TEXT PRIMARY KEY, body TEXT NOT NULL); CREATE TABLE tags (id TEXT PRIMARY KEY, name TEXT NOT NULL);" },
-      drop: "DROP TABLE notes; DROP TABLE tags;" },
-  ] as const;
-  const refused = (error: unknown) => error instanceof Error && (error as { code?: unknown }).code === "storage.schema_structure_mismatch";
-  for (const { store, baseline, drop } of cases) {
-    const db = openBaselineHomeSqlite(home, store, baseline);
-    db.prepare("INSERT INTO notes VALUES ('a', 'kept')").run();
-    db.close();
-    const path = homeSqlitePath(home, store), directory = dirname(path);
-    const damaged = new DatabaseSync(path);
-    damaged.exec(drop);
-    damaged.close();
-    chmodSync(path, 0o644);
-    const before = readFileSync(path), mode = statSync(path).mode & 0o777;
-    assert.throws(() => openBaselineHomeSqlite(home, store, baseline), refused, `${store}: the missing baseline tables are refused before a writable connection`);
-    assert.deepEqual(readFileSync(path), before, "the database bytes are not written");
-    assert.equal(statSync(path).mode & 0o777, mode, "no writable connection opened (its chmod would have tightened the mode)");
-    assert.deepEqual(readdirSync(directory).sort(), [`${store}.db`], "no journal sidecar was created");
-    // The same check covers callers that apply a baseline on their own writable connection.
-    const own = new DatabaseSync(path);
-    try { assert.throws(() => applySqliteBaseline(own, path, baseline), refused); } finally { own.close(); }
-    assert.deepEqual(readFileSync(path), before, "a direct baseline apply writes nothing either");
-  }
-  // An empty, unversioned file is the creation path and still initializes: the version mark is what says a schema is expected.
-  const fresh = openBaselineHomeSqlite(home, "fresh", cases[0].baseline);
-  try { assert.deepEqual((fresh.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all() as Array<{ name: string }>).map(row => row.name), ["molis_storage_space", "notes"]); assert.deepEqual(readDatabaseSpace(fresh),ensureStorageSpace(home)); }
-  finally { fresh.close(); }
-});
-
-// RAC-2719 (T-346 review): a write killed before commit leaves a hot journal — a journal with a valid, non-zero header and a database
-// file holding pages only that journal can roll back. A native read-only connection cannot recover it (SQLITE_READONLY_ROLLBACK,
-// errcode 776), which is the branch `inspectSqliteBaseline` hands to the writable open: SQLite's crash recovery (not a business write)
-// runs there, and the baseline check then runs on the recovered database. A wrong version is still refused with
-// storage.upgrade_pending.
-test("RAC-2719 a store with a hot journal still opens, and a wrong version is still refused", t => {
+// RAC-2719: a write killed before commit in rollback-journal mode leaves a hot journal; opening recovers it and keeps committed rows.
+test("RAC-2719 a store with a hot journal still opens and keeps only committed rows", t => {
   const home = mkdtempSync(join(tmpdir(), "molis-baseline-hot-journal-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const v1 = { version: 1, schema: "CREATE TABLE notes (id TEXT PRIMARY KEY, body TEXT NOT NULL);" };
   const create = (store: string) => {
     const db = openBaselineHomeSqlite(home, store, v1);
-    try { db.prepare("INSERT INTO notes VALUES ('a', 'kept')").run(); } finally { db.close(); }
+    try { db.exec("PRAGMA journal_mode = DELETE"); db.prepare("INSERT INTO notes VALUES ('a', 'kept')").run(); } finally { db.close(); }
     const path = homeSqlitePath(home, store);
-    // Enough rows in the uncommitted transaction that the page cache spills to the database file: only then does the journal get a
-    // valid header and pages the next open has to roll back. One small INSERT can stay in the cache, so a journal file alone would not
-    // prove the recovery path is exercised.
     const killed = spawnSync(process.execPath, ["-e", `const { DatabaseSync } = require("node:sqlite"); const db = new DatabaseSync(${JSON.stringify(path)});
       db.exec("PRAGMA cache_size = 2"); db.exec("BEGIN IMMEDIATE");
       const insert = db.prepare("INSERT INTO notes VALUES (?, ?)");
@@ -215,14 +91,6 @@ test("RAC-2719 a store with a hot journal still opens, and a wrong version is st
     const journal = `${path}-journal`;
     assert.ok(existsSync(journal), "so a journal is left beside the database");
     assert.ok(statSync(journal).size > 0, "and it has bytes: a hot journal needs a valid, non-zero header");
-    // The premise of this test: the native read-only path really is refused by the hot journal. If this assertion stops holding, the
-    // wrapper assertions below no longer prove the 776 recovery branch was taken.
-    const nativeReadOnly = () => {
-      const readOnly = new DatabaseSync(path, { readOnly: true });
-      try { readOnly.prepare("SELECT count(*) AS count FROM notes").get(); } finally { readOnly.close(); }
-    };
-    assert.throws(nativeReadOnly, (error: unknown) => (error as { errcode?: unknown }).errcode === 776,
-      "a native read-only read of the hot-journal store fails with errcode 776");
     return path;
   };
   const path = create("notes");
@@ -232,38 +100,6 @@ test("RAC-2719 a store with a hot journal still opens, and a wrong version is st
       "only the committed row survives the recovery");
   } finally { recovered.close(); }
   assert.equal(existsSync(`${path}-journal`), false, "the writable open rolled the hot journal back");
-  const wrongPath = create("wrong");
-  const refused = (error: unknown) => isSqliteVersionRefusal(error) && error.code === "storage.upgrade_pending"
-    && error.details?.found === 1 && error.details?.expected === 2;
-  assert.throws(() => openBaselineHomeSqlite(home, "wrong", { version: 2, schema: "CREATE TABLE notes (id TEXT PRIMARY KEY, body TEXT NOT NULL, tag TEXT);" }), refused,
-    "the version check still refuses a hot-journal store at another version");
-  assert.equal(wrongPath, homeSqlitePath(home, "wrong"));
-});
-
-// RAC-2717 (T-346 review): in WAL mode the read-only check refuses another version without touching the database or the pages still in
-// its WAL file. The WAL was written with wal_autocheckpoint = 0 and copied with the database, as a crashed process would leave them.
-// A cleanly closed store may gain empty -wal/-shm files on refusal; these copied files keep their bytes.
-test("RAC-2717 a WAL store at another version is refused with the database and its WAL unchanged", t => {
-  const home = mkdtempSync(join(tmpdir(), "molis-baseline-wal-"));
-  const sourceDirectory = mkdtempSync(join(tmpdir(), "molis-baseline-wal-source-"));
-  t.after(() => { rmSync(home, { recursive: true, force: true }); rmSync(sourceDirectory, { recursive: true, force: true }); });
-  const source = join(sourceDirectory, "source.db");
-  const writer = new DatabaseSync(source);
-  try {
-    writer.exec("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0; CREATE TABLE notes (id TEXT PRIMARY KEY, body TEXT NOT NULL); PRAGMA user_version = 1;");
-    const insert = writer.prepare("INSERT INTO notes VALUES (?, ?)");
-    for (let index = 0; index < 50; index += 1) insert.run(`k${index}`, "每一行都留在 WAL 里。".repeat(3));
-    const path = homeSqlitePath(home, "notes");
-    mkdirSync(dirname(path), { recursive: true });
-    copyFileSync(source, path);
-    copyFileSync(`${source}-wal`, `${path}-wal`);
-    assert.ok(existsSync(`${path}-wal`), "the WAL file holds pages that never reached the database");
-  } finally { writer.close(); }
-  const path = homeSqlitePath(home, "notes"), before = readFileSync(path), beforeWal = readFileSync(`${path}-wal`);
-  const refused = (error: unknown) => isSqliteVersionRefusal(error) && error.code === "storage.upgrade_pending" && error.details?.found === 1 && error.details?.expected === 2;
-  assert.throws(() => openBaselineHomeSqlite(home, "notes", { version: 2, schema: "CREATE TABLE notes (id TEXT PRIMARY KEY, body TEXT NOT NULL, tag TEXT);" }), refused);
-  assert.deepEqual(readFileSync(path), before, "the database bytes are not written");
-  assert.deepEqual(readFileSync(`${path}-wal`), beforeWal, "and the WAL's pages are not written either");
 });
 
 // D0276: missing and empty stores are never initialized by pure reads.
@@ -279,7 +115,7 @@ test("D0276 existing-only reads neither create a store nor initialize an empty f
   assert.equal(openExistingBaselineHomeSqlite(home, "notes", baseline), undefined); assert.equal(statSync(path).size, 0);
   const writer = openBaselineHomeSqlite(home, "notes", baseline); writer.prepare("INSERT INTO notes VALUES (?)").run("kept"); writer.close();
   const reader = openExistingBaselineHomeSqlite(home, "notes", baseline)!;
-  try { assert.equal(reader.prepare("SELECT id FROM notes").get()?.id, "kept"); assert.throws(() => reader.prepare("INSERT INTO notes VALUES (?)").run("refused")); }
+  try { assert.equal(reader.prepare("SELECT id FROM notes").get()?.id, "kept"); assert.throws(() => reader.prepare("INSERT INTO notes VALUES (?)").run("refused"), { code: "ERR_SQLITE_ERROR", errcode: 8 }); }
   finally { reader.close(); }
 });
 
@@ -394,21 +230,10 @@ test("B103-02 RAR-02 another connection's commit, space change, or structure cha
   assert.equal(rechecked.db.isOpen, false, "missing space descriptor closes the held RO handle");
   // Restore storage-space.json, re-acquire RO, then test dropping molis_storage_space.
   ensureStorageSpace(home, JSON.parse(savedSpace.toString("utf8")));
-  const originalPrepare = DatabaseSync.prototype.prepare;
-  let versionChecks = 0;
-  const spy = t.mock.method(DatabaseSync.prototype, "prepare", function (this: DatabaseSync, sql: string) {
-    if (sql === "PRAGMA user_version") versionChecks += 1;
-    return originalPrepare.call(this, sql);
-  });
-  // Verify 1 RO open on first read (no double preflight open on non-closed-WAL store) and 0 on reuse.
   const activeWriter = heldHomeSqlite(home, "notes", baseline);
-  versionChecks = 0;
   const reboundReader = withHeldHomeSqlite(home, "notes", baseline, db => db, { existingOnly: true })!;
   assert.ok(reboundReader.isOpen);
-  assert.equal(versionChecks, 1, "first existingOnly read opens and checks version once (no double preflight open)");
   assert.equal(withHeldHomeSqlite(home, "notes", baseline, db => db, { existingOnly: true }), reboundReader);
-  assert.equal(versionChecks, 1, "repeated existingOnly reads reuse the held RO handle with zero extra opens");
-  spy.mock.restore();
   assert.ok(activeWriter.isOpen);
   // Switch to WAL so an external writer can commit while an outer RO transaction holds a snapshot.
   activeWriter.exec("PRAGMA journal_mode = WAL");
@@ -457,13 +282,6 @@ test("B103-02 RAR-02 another connection's commit, space change, or structure cha
   const after = new DatabaseSync(file, { readOnly: true });
   assert.equal(after.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name = 'molis_storage_space'").get()!.n, 0, "the read wrote no binding");
   after.close();
-  // Another connection changes the structure: the next borrow is refused at the structure check.
-  const reshape = new DatabaseSync(file);
-  reshape.exec("ALTER TABLE notes ADD COLUMN extra TEXT");
-  reshape.close();
-  const columns = () => { const db = new DatabaseSync(file, { readOnly: true }); try { return db.prepare("PRAGMA table_info(notes)").all().length; } finally { db.close(); } };
-  assert.throws(() => heldHomeSqlite(home, "notes", baseline), (error: ActionError) => error.code === "storage.schema_structure_mismatch");
-  assert.equal(columns(), 2, "the refused store is left as it was");
 });
 
 test("RAC-427 platform env prefix, project database filename and security directory path stay on Molis Work names", async (t) => {
@@ -579,4 +397,36 @@ test("R-08 isPathInsideRoot canonicalizes symlinks and rejects sibling prefixes,
   assert.equal(isPathInsideRoot(root, join(root, "escape-dir", "nonexistent.txt")), false);
   assert.equal(isPathInsideRoot(root, `${root}/a\0b`), false);
   assert.equal(isPathInsideRoot("", root), false);
+});
+
+test("withHeldHomeSqlite nested SAVEPOINT transaction avoids SQLITE_BUSY and isolates inner rollback", t => {
+  const home = mkdtempSync(join(tmpdir(), "molis-storage-savepoint-"));
+  t.after(() => { releaseHeldHomeSqlite(home); rmSync(home, { recursive: true, force: true }); });
+  ensureStorageSpace(home);
+  const baseline: SqliteBaseline = {
+    version: 1,
+    schema: "CREATE TABLE IF NOT EXISTS items (id TEXT PRIMARY KEY, val TEXT NOT NULL);",
+  };
+  const t0 = Date.now();
+  withHeldHomeSqlite(home, "nested-test", baseline, db => {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.prepare("INSERT INTO items (id, val) VALUES (?, ?)").run("outer", "kept");
+      withHeldHomeSqlite(home, "nested-test", baseline, innerDb => {
+        innerDb.prepare("INSERT INTO items (id, val) VALUES (?, ?)").run("inner-ok", "yes");
+      }, {});
+      assert.throws(() => withHeldHomeSqlite(home, "nested-test", baseline, innerDb => {
+        innerDb.prepare("INSERT INTO items (id, val) VALUES (?, ?)").run("inner-bad", "no");
+        throw new Error("inner fail");
+      }, {}), /inner fail/);
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  }, {});
+  assert.ok(Date.now() - t0 < 2_000, "nested SAVEPOINT completed immediately without 5s SQLITE_BUSY self-deadlock");
+  const rows = withHeldHomeSqlite(home, "nested-test", baseline, db =>
+    (db.prepare("SELECT id, val FROM items ORDER BY id").all() as Array<{ id: string; val: string }>).map(row => ({ id: row.id, val: row.val })), {});
+  assert.deepEqual(rows, [{ id: "inner-ok", val: "yes" }, { id: "outer", val: "kept" }]);
 });

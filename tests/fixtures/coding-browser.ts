@@ -58,10 +58,10 @@ export async function openCoding(t: TestContext, before = "", prepareHome?: (hom
   await browser.waitFor("!!document.querySelector('[data-directories-add]') && document.querySelector('[data-project-directories]')?.dataset.state==='ready'");
   await browser.evaluate(`(()=>{const node=document.querySelector('[data-directories-add] [name=path]');node.value=${JSON.stringify(workspace)};node.dispatchEvent(new Event('input',{bubbles:true}));node.dispatchEvent(new Event('change',{bubbles:true}));})()`);
   await browser.click("[data-directories-add] [type=submit]");
-  await browser.waitFor("document.querySelector('[data-directories-inputs]').textContent.includes('coding-first-read')");
-  await browser.click("[data-directories-inputs] [data-directory-row]:has([title$='/coding-first-read']) [data-act=set-output]");
-  await browser.waitFor("document.querySelector('[data-directories-output] [data-directory-row] [data-text=path]')?.title.endsWith('/coding-first-read')");
-  await browser.click('[data-plugin-strip] [data-plugin-id="coding"]');
+  await browser.waitFor("document.querySelector('[data-directories-list]').textContent.includes('coding-first-read')");
+  await browser.click("[data-directories-list] [data-directory-row]:has([title$='/coding-first-read']) [data-act=set-default]");
+  await browser.waitFor("document.querySelector('[data-directories-default] [data-text=default]')?.title.endsWith('/coding-first-read')");
+  await browser.click('[data-plugin-strip] [data-work-surface-open="coding"]');
   await browser.waitFor(`document.querySelector('[data-work-surface="coding"]')?.getBoundingClientRect().width > 100`);
   await browser.waitFor(`document.querySelector('[data-work-surface="coding"]')?.dataset.uiClientState === 'ready'`);
   await evaluate(interceptRequests);
@@ -77,12 +77,6 @@ export async function openCoding(t: TestContext, before = "", prepareHome?: (hom
     // The model is a row of 「本轮设置」 in the Coding frame (POLISH-28), drawn with the page: closed is its select's own `disabled`.
     model: await evaluate<boolean>(`document.querySelector(${JSON.stringify(CODING_MODEL)}).disabled === true`),
   });
-  /** Presses 发送, and ⌘↵ in the box past the button (the composer's own key); then gives the page a moment. */
-  const trySend = async () => {
-    await browser.evaluate(`(()=>{document.querySelector('${CODING_SEND}').click();
-      ${box}.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',metaKey:true,ctrlKey:true,bubbles:true,cancelable:true}));})()`);
-    await new Promise(resolve => setTimeout(resolve, 500));
-  };
   /** Where requests that start or steer work carried these words (a draft is saved with PATCH, not counted). */
   const sentWith = (words: string) => evaluate<string[]>(`posts.filter(one=>one.body.includes(${JSON.stringify(words)})).map(one=>one.path)`);
   /** Opens a session with words in its box (a session holding nothing is reused by「新会话」) and returns its id. */
@@ -134,12 +128,12 @@ export async function openCoding(t: TestContext, before = "", prepareHome?: (hom
   /** What the service holds for this session, read past the page. */
   const stored = (id: string) => evaluate<Record<string, unknown>>(`(async()=>{const made=posts.find(one=>one.path.endsWith('/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions')).path;
     return (await fetch(made+'/'+${JSON.stringify(encodeURIComponent(id))}+'?window=1')).json();})()`);
-  /** Opens an item the way the workbench does: a session by its id, a fixed change as `coding-changeset:<session>:<run>`. */
+  /** Opens an item the way the workbench does: a session by its id, a fixed change by its version path. */
   const openItem = (itemId: string) => evaluate(`document.querySelector('${coding}').dispatchEvent(new CustomEvent('molis-work:select-item',{detail:{itemId:${JSON.stringify(itemId)}}}))`);
   /** Puts the request hooks back into Coding's page after the page loaded again (a language change, rule 93): they start empty. */
   const intercept = async () => {
     await browser.waitFor(`document.querySelector('[data-work-surface="coding"]')?.dataset.uiClientState === 'ready'`, 30_000);
     await evaluate(interceptRequests);
   };
-  return { ...browser, ...frame, frame, owner: browser, box, type, current, closed, trySend, sentWith, start, comeBack, afterAStateRead, shut, press, offered, nextRound, saved, stored, openItem, intercept };
+  return { ...browser, ...frame, frame, owner: browser, box, type, current, closed, sentWith, start, comeBack, afterAStateRead, shut, press, offered, nextRound, saved, stored, openItem, intercept };
 }

@@ -10,6 +10,22 @@ export function safeInside(top: "files" | "jobs", relative: string): string {
   return relative;
 }
 
+/** A direct child directory (`files/<id>` or `jobs/<id>`), refusing nested paths or traversal segments. */
+export function safeShelfChild(top: "files" | "jobs", id: string): string {
+  if (!id || id.includes("/") || id.includes("\\") || id.includes("\0") || id === "." || id === "..") {
+    throw shelfErrors.path_invalid("删除路径不在架子内");
+  }
+  return safeInside(top, `${top}/${id}`);
+}
+
+/** Thaws any read-only nodes inside `target` and removes the entire subtree if it exists. */
+export function removeShelfTree(writer: PluginOwnerFilesWriter, target: string): boolean {
+  if (!writer.stat(target)) return false;
+  thawTree(writer, target);
+  writer.removeTree(target);
+  return true;
+}
+
 /** `base/relative` for a relative path kept in the catalog, refusing any segment that could leave `base`. */
 export function within(base: string, relative: string): string {
   if (relative.split("/").some((part) => !part || part === "." || part === "..")) throw shelfErrors.path_invalid("路径不在架子内");

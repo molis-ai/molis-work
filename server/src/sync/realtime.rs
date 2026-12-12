@@ -1,4 +1,4 @@
-use super::{identity, team::Team};
+use super::team::Team;
 use crate::auth::{self, Credentials};
 use crate::error::{ApiResult, Failure, require};
 use crate::{admission, http::query, write_mode};
@@ -17,11 +17,13 @@ pub(super) async fn access(req: &Request, env: &Env, url: &Url) -> ApiResult<Res
         .headers()
         .get("X-Molis-Team-Id")?
         .ok_or(Failure(400, "TEAM_ID_REQUIRED"))?;
-    let user = identity::identity(req, env, &auth).await?;
+    let user = auth
+        .user("/api/v1/users/me", "TEAM_AUTH_UNAVAILABLE")
+        .await?;
     if joining {
         admission::account(
             env,
-            &auth::space_id(&auth.origin, &auth.application, &user)?,
+            &auth::space_id(&auth.origin, &auth.application, &user.id)?,
         )
         .await?;
     }
@@ -35,7 +37,7 @@ pub(super) async fn access(req: &Request, env: &Env, url: &Url) -> ApiResult<Res
     let writable = write_mode::writable(env)?;
     require(method == Method::Get || writable, 503, "SYNC_READ_ONLY")?;
     Ok(Response::from_json(&json!({
-        "userId": user, "readOnly": !writable || team.entitlement.read_only(), "aiAllowed": ai_allowed
+        "userId": user.id, "readOnly": !writable || team.read_only(), "aiAllowed": ai_allowed
     }))?)
 }
 

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { cliEntryProbe, REACHED_THE_PLATFORM } from "./fixtures/cli-entry-probe.js";
 import { ActionError, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { managementGoals } from "./goal-management-caller.js";
@@ -25,7 +26,7 @@ import { runV1Cli } from "@molis-ai/molis-work-app-local-host";
 import { hostOwnClient } from "./fixtures/principals.js";
 /** A Host action of these tests: offered to the person in a project, taking anything. */
 function hostAction<Input, Output>(capability_id: string, operation: "query" | "command", scheduling?: "concurrent"): ActionDefinition<Input, Output> {
-  return { capability_id, version: 1, operation, action: { title: capability_id, description: "fixture", kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", scope: "project",
+  return { capability_id, operation, action: { title: capability_id, description: "fixture", kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", scope: "project",
     audiences: ["user"], permissions: [], subject_kinds: [], input_schema: {}, ...(scheduling ? { scheduling } : {}) } };
 }
 
@@ -115,7 +116,7 @@ test("closing the Host ends its concurrent reads: close does not wait out a long
 
 test("no action can be declared as a wait", async () => {
   const host = new LocalHost<{ value: number }>({ instanceId: "transport-wait-host", runtimeFactory: { open: () => ({ value: 0 }), close: () => {} } });
-  const declared = Object.assign({ capability_id: "test.transport.declared", version: 1, operation: "query",
+  const declared = Object.assign({ capability_id: "test.transport.declared", operation: "query",
     action: { title: "跟随", description: "等下一轮", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "mcp"], permissions: [], subject_kinds: [],
       input_schema: { type: "object" }, output_schema: { type: "string" } } } as ActionDefinition<Record<string, never>, string>, { operation: "wait" });
   assert.throws(() => host.registerAction(declared, () => "never"), /operation 与 kind 不一致|operation 必须是 query 或 command/, "an action is a query or a command, never a wait");
@@ -200,7 +201,7 @@ test("CLI snapshot, MCP intent, and Workbench-style client share one writer and 
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: directory });
   // A project of the Home's catalog, made the way the app makes one: its Board is initialised, and the access settings can grant for it.
   const project = await catalog.createProject({ display_name: "Shared Host", actor_id: "user" });
-  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "goals", actor_id: "user" });
+  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("goals"), actor_id: "user" });
   const { database_path: databasePath, project_id: projectId } = project;
   let openCount = 0;
   catalog.close();
@@ -232,9 +233,9 @@ test("CLI snapshot, MCP intent, and Workbench-style client share one writer and 
     const reference = molisWorkHostProjectReference({ databasePath, projectId });
     await grantGoalsMcp(served, project, "runtime:shared");
     const { project_id, actor_id, actor_kind, source_kind, ...businessInput } = intent;
-    const mcpCreated = JSON.parse(await mcp.callTool("molis_work_v1_action_goals.create__v1", businessInput)) as {
+    const mcpCreated = JSON.parse(await mcp.callTool("molis_work_v1_action_goals.create", businessInput)) as {
       goal: { goal_id: string }; observed_event_cursor: number; replayed: boolean };
-    const mcpReplay = JSON.parse(await mcp.callTool("molis_work_v1_action_goals.create__v1", businessInput)) as {
+    const mcpReplay = JSON.parse(await mcp.callTool("molis_work_v1_action_goals.create", businessInput)) as {
       goal: { goal_id: string }; replayed: boolean };
     assert.equal(mcpCreated.goal.goal_id, "shared-entry-goal");
     assert.equal(mcpReplay.replayed, true);
@@ -263,22 +264,6 @@ test("CLI snapshot, MCP intent, and Workbench-style client share one writer and 
     await host.close();
     rmSync(directory, { recursive: true, force: true });
   }
-});
-
-test("legacy entrypoints no longer construct independent business stores", async () => {
-  const { readFile } = await import("node:fs/promises");
-  for (const relativePath of ["../apps/local-host/src/web-request.ts", "../apps/local-host/src/web-catalog-index-routes.ts", "../apps/local-host/src/web-project-context.ts",
-    "../apps/local-host/src/web-project-platform-routes.ts", "../apps/local-host/src/web-route-table.ts", "../apps/local-host/src/mcp-server.ts", "../apps/local-host/src/cli-project.ts"]) {
-    const source = await readFile(new URL(relativePath, import.meta.url), "utf8");
-    assert.doesNotMatch(source, /new\s+(?:SqliteMolisWorkStore|LocalProjectDatabase|MolisWorkCoordinator|GoalProjectApplication)\s*\(/u, relativePath);
-    assert.match(source, /MolisWorkLocalHost|localHost/u, relativePath);
-  }
-  const mcpEntrypoint = await readFile(new URL("../apps/desktop/launchers/mcp/server.ts", import.meta.url), "utf8");
-  assert.doesNotMatch(mcpEntrypoint, /new\s+(?:LocalProjectDatabase|GoalProjectApplication)|prepareLocalProjectStorage|callV1Tool|assertToolAllowed/u);
-  assert.match(mcpEntrypoint, /MolisWorkServer.*from "@molis-ai\/molis-work-app-desktop"/u);
-  const composition = await readFile(new URL("../apps/local-host/src/project-host.ts", import.meta.url), "utf8");
-  assert.match(composition, /new LocalProjectDatabase\(/u);
-  assert.doesNotMatch(composition, /GoalProjectApplication/u, "Goals is a plugin of the project: the Host holds no Goals application");
 });
 
 test("a page asked of a database that does not exist names the database the CLI must be given to create it", async t => {

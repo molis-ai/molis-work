@@ -105,25 +105,17 @@ const NATIVE_PLUGIN_ENTRIES = nativePluginEntries(REPOSITORY_ROOT);
 export const REGISTERED_PLUGINS = NATIVE_PLUGIN_ENTRIES.filter((entry) => entry.registration !== undefined);
 
 export const WORKSPACE_PACKAGES = [
-  entry("modules/sync-replication", "@molis-ai/molis-work-contracts/modules/sync-replication", { maturity: "slice", extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage"] }),
+  entry("modules/sync-replication", "@molis-ai/molis-work-contracts/modules/sync-replication", { maturity: "slice", extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-runtime", "@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage", "@molis-ai/molis-work-sync-journal"] }),
   entry("apps/server", "@molis-ai/molis-work-contracts/platform/app-host", {
     maturity: "experimental",
     extraWorkspaceDependencies: [
-      "@molis-ai/molis-work-module-local-collab",
-      "@molis-ai/molis-work-im-ui"
+      "@molis-ai/molis-work-module-local-collab"
     ]
   }),
   entry("modules/local-collab", "@molis-ai/molis-work-contracts/platform/app-host", {
     maturity: "production",
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-storage",
-      "@molis-ai/molis-work-plugin-sdk"
-    ]
-  }),
-  entry("packages/im-ui", "@molis-ai/molis-work-contracts/services/im", {
-    maturity: "production",
-    extraWorkspaceDependencies: [
-      "@molis-ai/molis-work-design-system",
       "@molis-ai/molis-work-plugin-sdk"
     ]
   }),
@@ -150,8 +142,6 @@ export const WORKSPACE_PACKAGES = [
     registeredPluginDependencies: true,
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-module-artifacts",
-      // The project discussion's object bridge type (batch 15): the parent draws objects into the im-ui frame it hosts.
-      "@molis-ai/molis-work-im-ui",
       "@molis-ai/molis-work-ui-host",
       "@molis-ai/molis-work-design-system",
       "@molis-ai/molis-work-plugin-sdk",
@@ -174,8 +164,8 @@ export const WORKSPACE_PACKAGES = [
     registeredPluginDependencies: true,
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-module-sync-replication",
+      "@molis-ai/molis-work-sync-journal",
       "@molis-ai/molis-work-module-local-collab",
-      "@molis-ai/molis-work-im-ui",
       // The platform's plugin studio (47-1 C): its workflow, drafts and the surface the Host serves.
       "@molis-ai/molis-work-plugin-studio",
       "@molis-ai/molis-work-app-cli",
@@ -198,9 +188,7 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-service-account",
       "@molis-ai/molis-work-service-agent-host",
       "@molis-ai/molis-work-service-appearance",
-      "@molis-ai/molis-work-service-automation-recommender",
       "@molis-ai/molis-work-service-blueprints",
-      "@molis-ai/molis-work-service-connector-host",
       "@molis-ai/molis-work-service-runtime-host",
       "@molis-ai/molis-work-service-scheduler",
       "@molis-ai/molis-work-service-placement",
@@ -209,10 +197,6 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-service-observation",
       "@molis-ai/molis-work-service-permissions",
       "@molis-ai/molis-work-service-evaluation",
-      // Batch 106 (specs/unified-partition-plugins §5, §6.1): the evidence ledger and the settings that follow the person.
-      "@molis-ai/molis-work-service-evidence",
-      "@molis-ai/molis-work-service-person-settings",
-      "@molis-ai/molis-work-service-home",
       "@molis-ai/molis-work-service-knowledge",
       "@molis-ai/molis-work-service-mainline",
       "@molis-ai/molis-work-service-memory",
@@ -223,14 +207,14 @@ export const WORKSPACE_PACKAGES = [
     ],
     extraOptionalDependencies: { "node-pty": "1.1.0" },
     extraDependencies: {
-      "@modelcontextprotocol/sdk": "^1.31.0",
+      "@modelcontextprotocol/sdk": "^1.32.2",
       typescript: "^5.8.0",
       "pdfjs-dist": "6.3.289",
-      fflate: "0.8.2",
+      fflate: "0.8.3",
       mammoth: "1.11.0",
       officeparser: "8.1.1",
       esbuild: "^0.28.2",
-      ws: "^8.21.3",
+      ws: "^8.23.1",
       "@adeptify/search-evidence-layer": "file:../../vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz",
       "@adeptify/intelligence-client": "file:../../vendor/intelligence-client/adeptify-intelligence-client-0.2.2.tgz",
       // Implicitly resolved via createRequire in stdio-mcp-launch.ts for the Feishu/Lark catalog MCP connector (mcp-methods.ts).
@@ -248,7 +232,7 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-plugin-sdk"
     ]
   }),
-  entry("packages/contracts", "@molis-ai/molis-work-contracts/platform/package", {
+  entry("packages/contracts", "@molis-ai/molis-work-contracts", {
     maturity: "production"
   }),
   entry("packages/kernel", "@molis-ai/molis-work-contracts/platform/kernel", {
@@ -284,10 +268,12 @@ export const WORKSPACE_PACKAGES = [
   }),
   entry("packages/storage", "@molis-ai/molis-work-contracts/platform/storage", {
     maturity: "production",
-    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk"],
-    extraDependencies: {
-      "@adeptify/search-evidence-layer": "file:../../vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz"
-    }
+    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk"]
+  }),
+  // 110-2: the local change journal and person-config replica, below the platform services that sync their own config.
+  entry("packages/sync-journal", "@molis-ai/molis-work-contracts/platform/sync-transport", {
+    maturity: "production",
+    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage"]
   }),
   entry("packages/ui-host", "@molis-ai/molis-work-contracts/platform/ui", {
     maturity: "slice",
@@ -325,7 +311,7 @@ export const WORKSPACE_PACKAGES = [
     maturity: "production",
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-plugin-sdk",
-      "@molis-ai/molis-work-storage"
+      "@molis-ai/molis-work-sync-journal"
     ],
     capabilities: [
       "project-identity",
@@ -347,7 +333,8 @@ export const WORKSPACE_PACKAGES = [
     ],
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-plugin-sdk",
-      "@molis-ai/molis-work-storage"
+      "@molis-ai/molis-work-storage",
+      "@molis-ai/molis-work-sync-journal"
     ]
   }),
   entry("modules/attention-resumption", "@molis-ai/molis-work-contracts/modules/attention-resumption", {
@@ -377,7 +364,7 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-plugin-sdk"
     ]
   }),
-  entry("modules/shelf", "@molis-ai/molis-work-contracts/platform/package", {
+  entry("modules/shelf", "@molis-ai/molis-work-contracts/platform/plugin", {
     maturity: "slice",
     capabilities: [
       "shelf.store.v1",
@@ -399,7 +386,8 @@ export const WORKSPACE_PACKAGES = [
     ],
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-plugin-sdk",
-      "@molis-ai/molis-work-storage"
+      "@molis-ai/molis-work-storage",
+      "@molis-ai/molis-work-sync-journal"
     ]
   }),
   entry("modules/judgment-rules", "@molis-ai/molis-work-contracts/modules/functions", {
@@ -411,7 +399,8 @@ export const WORKSPACE_PACKAGES = [
     ],
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-plugin-sdk",
-      "@molis-ai/molis-work-storage"
+      "@molis-ai/molis-work-storage",
+      "@molis-ai/molis-work-sync-journal"
     ]
   }),
   entry("horizontal/account", "@molis-ai/molis-work-contracts/services/account", {
@@ -435,13 +424,6 @@ export const WORKSPACE_PACKAGES = [
       "@prologue/sdk": "file:../../vendor/prologue-sdk/prologue-sdk-0.1.0-rc.4.tgz"
     }
   }),
-  entry("horizontal/connector-host", "@molis-ai/molis-work-contracts/services/connector-host", {
-    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk"],
-    maturity: "production",
-    capabilities: [
-      "connector.host.v1"
-    ]
-  }),
   entry("horizontal/runtime-host", "@molis-ai/molis-work-contracts/services/runtime-host", {
     maturity: "slice",
     capabilities: [
@@ -461,19 +443,6 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-storage"
     ]
   }),
-  // Batch 106 (specs/unified-partition-plugins §5): which bodies of evidence a plugin in a partition still holds, and the platform's one
-  // collection path; the bodies stay the content store's.
-  entry("horizontal/evidence", "@molis-ai/molis-work-contracts/services/evidence", {
-    maturity: "slice",
-    capabilities: ["evidence.holds.v1"],
-    extraWorkspaceDependencies: ["@molis-ai/molis-work-storage"],
-  }),
-  // Batch 106 (specs/unified-partition-plugins §4.1, §11 S-person-settings-private): the settings a plugin declares to follow the person.
-  entry("horizontal/person-settings", "@molis-ai/molis-work-contracts/services/person-settings", {
-    maturity: "slice",
-    capabilities: ["person-settings.values.v1"],
-    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage"],
-  }),
   entry("horizontal/observation", "@molis-ai/molis-work-contracts/services/observation", {
     maturity: "slice",
     capabilities: [
@@ -486,11 +455,11 @@ export const WORKSPACE_PACKAGES = [
   }),
   entry("horizontal/blueprints", "@molis-ai/molis-work-contracts/services/blueprints", {
     maturity: "slice",
-    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage"],
+    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage", "@molis-ai/molis-work-sync-journal"],
   }),
   entry("horizontal/permissions", "@molis-ai/molis-work-contracts/services/project-approvals", {
     maturity: "slice",
-    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage"],
+    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage", "@molis-ai/molis-work-sync-journal"],
   }),
   entry("horizontal/evaluation", "@molis-ai/molis-work-contracts/services/evaluation", {
     maturity: "slice",
@@ -506,17 +475,12 @@ export const WORKSPACE_PACKAGES = [
     ]
   }),
   entry("horizontal/memory", "@molis-ai/molis-work-contracts/services/memory", {
-    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk"],
+    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage"],
     maturity: "production",
     capabilities: [
       "memory.recall.v1",
       "memory.manage.v1"
     ]
-  }),
-  entry("horizontal/automation-recommender", "@molis-ai/molis-work-contracts/services/automation-recommender", {
-    maturity: "slice",
-    capabilities: ["automation.recommendations.v1"],
-    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage"],
   }),
   entry("horizontal/knowledge", "@molis-ai/molis-work-contracts/services/knowledge", {
     maturity: "production",
@@ -524,7 +488,8 @@ export const WORKSPACE_PACKAGES = [
       "knowledge.recall.v1"
     ],
     extraWorkspaceDependencies: [
-      "@molis-ai/molis-work-plugin-sdk"
+      "@molis-ai/molis-work-plugin-sdk",
+      "@molis-ai/molis-work-storage"
     ]
   }),
   entry("horizontal/search", "@molis-ai/molis-work-contracts/services/search", {
@@ -533,7 +498,10 @@ export const WORKSPACE_PACKAGES = [
       "search.query.v1",
       "search.index.v1"
     ],
-    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk"]
+    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage"],
+    extraDependencies: {
+      "@adeptify/search-evidence-layer": "file:../../vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz"
+    }
   }),
   entry("horizontal/appearance", "@molis-ai/molis-work-contracts/platform/ui", {
     maturity: "slice",
@@ -541,23 +509,8 @@ export const WORKSPACE_PACKAGES = [
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-design-system",
       "@molis-ai/molis-work-plugin-sdk",
-      "@molis-ai/molis-work-storage"
-    ]
-  }),
-  entry("horizontal/home", "@molis-ai/molis-work-contracts/services/home", {
-    maturity: "slice",
-    capabilities: [
-      "home.pages.v1"
-    ],
-    extraDependencies: {
-      "css-select": "6.0.0",
-      "css-what": "7.0.0",
-      "htmlparser2": "10.1.0",
-      "postcss": "8.5.26"
-    },
-    extraWorkspaceDependencies: [
-      "@molis-ai/molis-work-plugin-sdk",
-      "@molis-ai/molis-work-storage"
+      "@molis-ai/molis-work-storage",
+      "@molis-ai/molis-work-sync-journal"
     ]
   }),
   entry("horizontal/kit", "@molis-ai/molis-work-contracts/services/kit", {
@@ -637,6 +590,19 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-plugin-sdk"
     ]
   }),
+  entry("tooling/design-board", "@molis-ai/molis-work-contracts/platform/ui", {
+    maturity: "production",
+    capabilities: [
+      "design-board.catalog.v1"
+    ],
+    extraWorkspaceDependencies: [
+      "@molis-ai/molis-work-design-system",
+      "@molis-ai/molis-work-module-shelf",
+      "@molis-ai/molis-work-plugin-coding",
+      "@molis-ai/molis-work-plugin-diff",
+      "@molis-ai/molis-work-plugin-sdk"
+    ]
+  }),
   ...NATIVE_PLUGIN_ENTRIES.map(({ registration: _registration, ...entry }) => entry),
 ];
 
@@ -648,6 +614,7 @@ export const WORKSPACE_GLOBS = [
   "plugins/native/*",
   "plugins/official-integrations/*",
   "tooling/plugin-cli",
+  "tooling/design-board",
 ];
 
 const CONTRACT_SUBPATHS = [

@@ -8,9 +8,9 @@ import { type ActionErrorKind, defineErrorCodes } from "@molis-ai/molis-work-con
  * the codes only raised inside MCP's JSON-RPC answers say what sort of failure they are, which that transport does not read.
  */
 const MCP_ERROR_KINDS = {
-  action_revoked: "forbidden", permission_revoked: "forbidden", authority_denied: "forbidden", tool_unknown: "not_found",
+  action_revoked: "forbidden", permission_revoked: "forbidden", personal_confirmation_pending: "forbidden", authority_denied: "forbidden", tool_unknown: "not_found",
   unexpected_field: "invalid", startup_entry_missing: "unavailable", startup_failed: "unavailable",
-  grant_invalid: "invalid", grant_scope: "invalid", grant_missing: "invalid", grant_requires: "invalid",
+  grant_invalid: "invalid",
   context_host_missing: "invalid", runtime_identity_missing: "invalid",
   context_changed: "invalid", context_refresh_required: "conflict", tool_disabled: "unavailable", connection_incomplete: "unavailable",
   not_found: "not_found", path_required: "invalid", url_invalid: "invalid", runtime_decide_unsupported: "invalid",

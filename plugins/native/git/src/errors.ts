@@ -1,3 +1,4 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineErrorCodes } from "@molis-ai/molis-work-plugin-sdk";
 import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { gitSays } from "./review-text.js";
@@ -26,11 +27,11 @@ export function gitRefusal(key: string, args?: TextArgs, raise: typeof gitErrors
 }
 /** The repository moved since it was read or reviewed (`git.changed`), in Git's words. */
 export const gitChanged = (key: string, args?: TextArgs) => gitRefusal(key, args, gitErrors.changed);
+/** A platform refusal (`actions.connection_required`, `actions.input_invalid`) raised by Git, in Git's words, with the sentence's key in `details.text`. */
+export const gitPlatformRefusal = (code: "actions.connection_required" | "actions.input_invalid", key: string) => new ActionError(code, gitSays(key), { details: { text: key } });
 
 /** A writer's worktree (moved from the Host's `workspace_git.worktree.*`, batch 109-2). */
 export const gitWorktreeErrors = defineErrorCodes("git.worktree", {
-  unavailable: "invalid",
-  not_a_repository: "invalid",
   failed: "invalid",
   not_owned: "invalid",
   dirty: "invalid",

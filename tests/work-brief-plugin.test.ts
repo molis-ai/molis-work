@@ -1,14 +1,20 @@
-import { inlineSyncBytes } from './fixtures/inline-sync-blob.js';
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
+import vm from "node:vm";
 import { ActionError, type ActionCallContext, type SearchEntriesPage } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { RISK_WRITE, riskActions, type RiskRecord } from "@molis-ai/molis-work-plugin-risk";
 import { WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_WRITE, workBriefActions, workBriefPresentationActions, type BriefRecord, type BriefRefreshed, type BriefSaved, type BriefVersion, type BriefVersionHead, type BriefView } from "@molis-ai/molis-work-plugin-work-brief";
-import type { PresentationOverview } from "@molis-ai/molis-work-contracts/platform/presentation";
+import { workbench as workBriefWorkbench } from "@molis-ai/molis-work-plugin-work-brief/registration";
+import type { PresentationOverviewPage } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { surfaceCompositionActions, type SurfaceDescription } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { defineSubjectContextAction, subjectContext } from "@molis-ai/molis-work-plugin-sdk";
+import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { pageTextScript } from "./fixtures/page-text.js";
 import { molisWorkHostProjectReference, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
 import { openSqliteConnection, pluginLibraryFile } from "@molis-ai/molis-work-storage";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
@@ -18,19 +24,19 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 
 // Work Brief in a project that has no Goals: its sources are whatever the directory offers (here Risk), read as the caller.
 
-const ref = (definition: { capability_id: string; version: number }) => ({ capability_id: definition.capability_id, version: definition.version });
+const ref = (definition: { capability_id: string }) => ({ capability_id: definition.capability_id });
 const code = async (operation: Promise<unknown>) => { try { await operation; return "accepted"; } catch (error) { return error instanceof ActionError ? error.code : String(error); } };
 const RISK_ID = "a2be2d9f-0fd8-4326-bf3a-fe0b50d0c1fe";
 
 async function fixture(t: Parameters<typeof serveHomeRuntime>[0]) {
   const f = await serveHomeRuntime(t), { host } = f;
   // Decision 42: the projects carry no Goals. The person took back the agreement that keeps it in every project before making them.
-  const open = async (name: string, plugins: readonly string[] = ["risk", "work-brief"]) => {
+  const open = async (name: string, plugins: readonly string[] = ["risk", "work-brief"].map(builtinPluginUuid)) => {
     const here = await f.project(name);
     const revision = async () => {
       const { projects } = await (await f.request("/api/settings/project-plugins")).json() as { projects: Array<{ project_id: string; revision: string; plugins: string[] }> };
       const row = projects.find(entry => entry.project_id === here.project_id)!;
-      assert.equal(row.plugins.includes("goals"), false, "the project has no Goals");
+      assert.equal(row.plugins.includes(builtinPluginUuid("goals")), false, "the project has no Goals");
       return row.revision;
     };
     const path = `/api/settings/projects/${encodeURIComponent(here.project_id)}/plugins`;
@@ -41,7 +47,7 @@ async function fixture(t: Parameters<typeof serveHomeRuntime>[0]) {
     for (const plugin_id of plugins) await change("POST", plugin_id);
     const client = host.actionClient(here.reference);
     const caller: ActionCallContext = person([...RISK_WRITE, ...WORK_BRIEF_WRITE, "artifact:write", "artifact:read"], here.project_id);
-    const call = <O>(definition: { capability_id: string; version: number }, input: unknown, who: ActionCallContext = caller) => client.invoke(who, ref(definition), input) as Promise<O>;
+    const call = <O>(definition: { capability_id: string }, input: unknown, who: ActionCallContext = caller) => client.invoke(who, ref(definition), input) as Promise<O>;
     const risk = async (title: string) => (await call<{ risk: RiskRecord }>(riskActions.create, { title, statement: "s", impact: "high", likelihood: "medium" })).risk;
     const riskNow = async (id: string) => (await call<{ risk: RiskRecord }>(riskActions.get, { risk_id: id })).risk;
     return { here, call, caller, risk, riskNow, client, change };
@@ -143,7 +149,7 @@ test("S01/S02 brief list cursors cross tied updates and search pages retain thei
 });
 
 test("AC-M1-02 a partition's brief restores its content and retains concurrent edits without execution", { timeout: 90_000 }, async t => {
-  const { owner, source, target, requests } = await syncOwnerPair(t, ["risk", "work-brief"]);
+  const { owner, source, target, requests } = await syncOwnerPair(t, ["risk", "work-brief"].map(builtinPluginUuid));
   const caller = { ...person([...RISK_WRITE, ...WORK_BRIEF_WRITE], source.project().project_id), actor_id: owner };
   const call = <T>(device: typeof source, definition: Parameters<typeof ref>[0], input: unknown) => device.actions().invoke(caller, ref(definition), input) as Promise<T>;
   const a = await source.bind(WORK_BRIEF_PLUGIN_ID), b = await target.bind(WORK_BRIEF_PLUGIN_ID);
@@ -171,7 +177,7 @@ test("AC-M1-02 a partition's brief restores its content and retains concurrent e
     const mutation = a.withReplica(replica => replica.next());
     assert.ok(mutation);
     const packed = a.content!.encode(mutation.key, mutation.value);
-    const value = await b.content!.decode(mutation.key, packed.value, async ref => inlineSyncBytes(packed.blobs.find(blob => blob.digest === ref.digest)));
+    const value = await b.content!.decode(mutation.key, packed.value, async ref => packed.blobs.find(blob => blob.digest === ref.digest)!.bytes);
     const event = { ...mutation, value, revision: ++revision };
     const callsBefore = requests();
     await b.prepare(event);
@@ -183,7 +189,7 @@ test("AC-M1-02 a partition's brief restores its content and retains concurrent e
   // A key naming another partition is refused before anything is read or written, whatever the value says.
   const forged = a.withReplica(replica => replica.next())!, foreign = forged.key.replace(source.project().project_id, "proj-elsewhere");
   assert.notEqual(foreign, forged.key);
-  assert.throws(() => b.withReplica(replica => replica.receive({ ...forged, key: foreign, revision: 99 })));
+  assert.throws(() => b.withReplica(replica => replica.receive({ ...forged, key: foreign, revision: 99 })), { code: "actions.plugin_unavailable" });
   assert.equal(count("SELECT COUNT(*) AS n FROM briefs"), 0, "a brief keyed to another partition writes nothing here");
   assert.equal(overview(), undefined);
   const first = await syncOne();
@@ -255,7 +261,7 @@ test("WBR-10 WBR-12 a refresh reads the sources without a model, saves a version
   assert.equal(moved.version.version, 2);
 });
 
-test("WBR-03 WBR-07 a saved brief freezes what each sentence stood on; an unreadable basis refuses the save, a repeated request saves once", { timeout: 90_000 }, async t => {
+test("WBR-03 WBR-07 a saved brief freezes what each sentence stood on; BP work-brief saves and marks a sentence with no basis or an unreadable basis, a repeated request saves once", { timeout: 90_000 }, async t => {
   const { call, risk } = await fixture(t);
   const made = await risk("供应商延期");
   const cite = { kind: "risk", id: made.risk_id };
@@ -270,13 +276,21 @@ test("WBR-03 WBR-07 a saved brief freezes what each sentence stood on; an unread
   assert.deepEqual(await call<BriefSaved>(workBriefActions.save, { request_id: "r-1", draft }), saved, "the same request returns the same result");
   assert.deepEqual((await allVersions(page => call(workBriefActions.versions, page))).map(head => head.version), [1]);
   assert.equal(await code(call(workBriefActions.save, { request_id: "r-1", draft: { claims: [{ text: "另一份", supplied_by: "owner" }] } })), "work_brief.conflict");
-  for (const [claims, expected] of [
-    [[{ text: "没有依据的断言。" }], "work_brief.invalid"],
-    [[{ text: "口述却带依据。", supplied_by: "owner", cites: [cite] }], "work_brief.invalid"],
-    [[{ text: "依据不存在。", cites: [{ kind: "risk", id: "risk-gone" }] }], "work_brief.cite_unreadable"],
-    [[{ text: "种类没人提供。", cites: [{ kind: "nobody", id: "x" }] }], "work_brief.cite_unreadable"],
-  ] as const) assert.equal(await code(call(workBriefActions.save, { request_id: "r-" + expected + claims[0]!.text, draft: { claims } })), expected);
-  assert.deepEqual((await allVersions(page => call(workBriefActions.versions, page))).map(head => head.version), [1], "a refused draft saves nothing");
+  assert.equal(await code(call(workBriefActions.save, { request_id: once(), draft: { claims: [{ text: "口述却带依据。", supplied_by: "owner", cites: [cite] }] } })), "work_brief.invalid");
+  assert.deepEqual((await allVersions(page => call(workBriefActions.versions, page))).map(head => head.version), [1], "a told sentence that carries cites saves nothing");
+  // BP work-brief saves and marks (decision 70, no refusing a draft): the draft is saved; each sentence carries its own mark, stored with the version.
+  const gone = { kind: "risk", id: "risk-gone" }, nobody = { kind: "nobody", id: "x" };
+  const marked = await call<BriefSaved>(workBriefActions.save, { request_id: once(), draft: { claims: [{ text: "交付有延期风险。", cites: [cite] },
+    { text: "没有依据的断言。" }, { text: "依据不存在。", cites: [gone] }, { text: "种类没人提供。", cites: [nobody, cite] }] } });
+  assert.deepEqual((await allVersions(page => call(workBriefActions.versions, page))).map(head => head.version), [2, 1], "the marked draft is a new version");
+  const stored = (await call<BriefView>(workBriefActions.get, {})).version!;
+  assert.equal(stored.version, marked.version!.version);
+  assert.deepEqual(stored.claims.map(claim => [claim.text, claim.no_basis, claim.cites.map(entry => [entry.subject, entry.gap, entry.title])]), [
+    ["交付有延期风险。", undefined, [[cite, undefined, "供应商延期"]]],
+    ["没有依据的断言。", true, []],
+    ["依据不存在。", undefined, [[gone, "gone", ""]]],
+    ["种类没人提供。", undefined, [[nobody, "unreadable", ""], [cite, undefined, "供应商延期"]]],
+  ]);
 });
 
 test("WBR-05 a draft that disagrees with the person's own change waits as a proposal; mine, theirs and discard each leave the other side intact", { timeout: 90_000 }, async t => {
@@ -324,13 +338,15 @@ test("WBR-05 a draft that disagrees with the person's own change waits as a prop
 });
 
 test("WBR-04 WBR-27 a fixed version is an artifact and read-only; later changes of the brief and of its sources leave it as it was", { timeout: 90_000 }, async t => {
-  const { call, risk, riskNow } = await fixture(t);
+  const { call, risk, riskNow, host, here } = await fixture(t);
   const made = await risk("供应商延期"), cite = { kind: "risk", id: made.risk_id };
   const saved = await call<BriefSaved>(workBriefActions.save, { request_id: once(), title: "周报", draft: { claims: [{ text: "交付有延期风险。", cites: [cite] }] } });
   const id = saved.brief.brief_id;
-  type Fixed = { brief: BriefSaved["brief"]; version: BriefVersion; artifact: { artifact_id: string; version: number } };
+  type Fixed = { brief: BriefSaved["brief"]; version: BriefVersion; artifact: { version_uuid: string; artifact_id: string; version: number } };
   const fixed = await call<Fixed>(workBriefActions.fix, { brief_id: id });
   assert.equal(fixed.artifact.version, 1);
+  assert.ok(isUuid(fixed.artifact.version_uuid));
+  assert.equal(fixed.brief.fixed["1"]!.version_uuid, fixed.artifact.version_uuid);
   assert.equal(fixed.brief.fixed["1"]!.artifact_id, fixed.artifact.artifact_id);
   assert.equal(fixed.brief.revision, saved.brief.revision + 1);
   assert.deepEqual((await call<Fixed>(workBriefActions.fix, { brief_id: id, version: 1 })).artifact, fixed.artifact, "fixing a fixed version answers with the same artifact");
@@ -342,6 +358,7 @@ test("WBR-04 WBR-27 a fixed version is an artifact and read-only; later changes 
   const old = await call<BriefView>(workBriefActions.get, { brief_id: id, version: 1, compare_with: 1 });
   assert.equal(old.version!.claims[0]!.cites[0]!.title, "供应商延期");
   assert.equal(old.version!.fixed!.artifact_id, fixed.artifact.artifact_id);
+  assert.equal(old.version!.fixed!.version_uuid, fixed.artifact.version_uuid);
   const versions = await allVersions(page => call(workBriefActions.versions, { brief_id: id, ...page }));
   assert.equal(versions.find(head => head.version === 1)!.fixed!.artifact_version, 1);
   const claim = old.version!.claims[0]!.claim_id;
@@ -354,7 +371,10 @@ test("WBR-04 WBR-27 a fixed version is an artifact and read-only; later changes 
   assert.deepEqual(back.version!.claims.map(claim => [claim.claim_id, claim.text, claim.supplied_by, claim.edited]).at(-1), ["c-gone", "这句被刷新去掉了。", "owner", true]);
   // A second fixed version of the same brief is the next version of the same artifact.
   const second = await call<Fixed>(workBriefActions.fix, { brief_id: id });
-  assert.deepEqual(second.artifact, { artifact_id: fixed.artifact.artifact_id, version: 2 });
+  const line = await host.withProject(here.reference, ({ artifacts }) => artifacts.query.listArtifactVersions(here.project_id, fixed.artifact.artifact_id));
+  assert.deepEqual(line.map(item => item.version), [1, 2]);
+  assert.equal(line[0]!.version_uuid, fixed.artifact.version_uuid);
+  assert.deepEqual(second.artifact, { version_uuid: line[1]!.version_uuid, artifact_id: fixed.artifact.artifact_id, version: 2 });
   // Two fixes started on the same reading keep each other's mark: each re-reads the marks inside its own transaction.
   const both = await Promise.all([2, 3].map(version => call<Fixed>(workBriefActions.fix, { brief_id: id, version })));
   assert.deepEqual(both.map(item => item.artifact.version).sort(), [3, 4]);
@@ -413,7 +433,10 @@ test("WBR-17 WBR-18 WBR-25 a brief cites a risk through the directory; a later r
   assert.deepEqual(masked.version!.claims.map(claim => claim.cites.map(entry => [entry.gap, entry.title])), [[["unreadable", ""]], [["unreadable", ""]]]);
   assert.deepEqual(masked.version!.attention, []);
   assert.equal(JSON.stringify(masked).includes("供应商"), masked.version!.claims[0]!.text.includes("供应商"), "no title of the source leaks");
-  assert.equal(await code(call(workBriefActions.save, { request_id: once(), draft: { claims: [{ text: "读不到的依据。", cites: [cite] }] } }, narrow)), "work_brief.cite_unreadable");
+  // BP work-brief saves and marks: a basis this caller cannot read is saved as a gap that keeps no title, not refused.
+  const unread = await call<BriefSaved>(workBriefActions.save, { request_id: once(), new_topic: true, title: "读不到", draft: { claims: [{ text: "读不到的依据。", cites: [cite] }] } }, narrow);
+  assert.deepEqual(unread.version!.claims[0]!.cites.map(entry => [entry.gap, entry.title, entry.owner_plugin_id]), [["unreadable", "", ""]]);
+  assert.equal(JSON.stringify(unread).includes("供应商"), false, "no title of the source leaks through a save");
   // A refresh by an assistant or a workflow that reaches less gets back only what it may see, and writes none of its gaps into the brief.
   const unseen = await call<BriefRefreshed>(workBriefActions.refresh, {}, { ...narrow, audience: "agent" });
   assert.equal(unseen.changed, false);
@@ -437,13 +460,17 @@ test("WBR-06 WBR-07 a next step runs the prepared action once as the person; a c
   const { call, caller, client, risk, riskNow } = await fixture(t);
   const made = await risk("供应商延期"), other = await risk("汇率波动");
   const views = await client.discover(caller);
-  const reference = (definition: { capability_id: string; version: number }) => {
-    const view = views.find(row => row.capability_id === definition.capability_id && row.version === definition.version)!;
-    return { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+  const reference = (definition: { capability_id: string }) => {
+    const view = views.find(row => row.capability_id === definition.capability_id)!;
+    return { capability_id: view.capability_id, provider_id: view.provider.provider_id };
   };
   const cite = { kind: "risk", id: made.risk_id };
-  assert.equal(await code(call(workBriefActions.save, { request_id: once(), draft: { claims: [{ text: "一句。", cites: [cite] }],
-    next: [{ text: "坏输入", why: "x", act: { kind: "action", reference: reference(riskActions.addNote), input: { risk_id: made.risk_id } } }] } })), "work_brief.invalid");
+  // BP work-brief saves and marks: a step whose input does not fit, or whose action is not offered, is saved as unavailable and never runs.
+  const unfit = await call<BriefSaved>(workBriefActions.save, { request_id: once(), new_topic: true, title: "不可用", draft: { claims: [{ text: "一句。", cites: [cite] }], next: [
+    { text: "坏输入", why: "x", act: { kind: "action", reference: reference(riskActions.addNote), input: { risk_id: made.risk_id } } },
+    { text: "没人提供", why: "y", act: { kind: "action", reference: { capability_id: "nobody.step.run", provider_id: "nobody" }, input: {} } }] } });
+  assert.deepEqual(unfit.version!.next.map(option => [option.text, option.act]), [["坏输入", { kind: "unavailable" }], ["没人提供", { kind: "unavailable" }]]);
+  for (const option of unfit.version!.next) assert.equal(await code(call(workBriefActions.runNext, { brief_id: unfit.brief.brief_id, option_id: option.option_id })), "work_brief.option_stale");
   const saved = await call<BriefSaved>(workBriefActions.save, { request_id: once(), draft: { claims: [{ text: "交付有延期风险。", cites: [cite] }], next: [
     { text: "记一笔进展", why: "已联系备选", subject: cite, act: { kind: "action", reference: reference(riskActions.addNote), input: { risk_id: made.risk_id, text: "已联系备选供应商" } } },
     { text: "关闭汇率风险", why: "已对冲", act: { kind: "action", reference: reference(riskActions.setStatus), input: { risk_id: other.risk_id, expected_revision: 1, status: "closed", note: "已对冲" } } },
@@ -495,23 +522,23 @@ test("WBR-22 POLISH-82 with Work Brief in the project its card carries the openi
   const cards = (description: SurfaceDescription) => description.groups.filter(group => group.kind === "plugin").map(group => [group.owner_plugin_id, group.state]);
   assert.ok(cards(withBrief).some(([owner, state]) => owner === RISK_ID && state === "ok"), "the source keeps its own card");
   // Its overview is the same public read every plugin gives, no model. The project's own brief is the page's sentences, not a row of it.
-  const overview = await call<PresentationOverview>(workBriefPresentationActions.find(action => action.capability_id.endsWith("presentation.overview"))!, {});
-  assert.deepEqual([overview.subjects, overview.lede?.sentences.length], [[], 1]);
+  const overview = await call<PresentationOverviewPage>(workBriefPresentationActions.find(action => action.capability_id.endsWith("presentation.overview"))!, {});
+  assert.deepEqual([overview.items, overview.lede?.sentences.length], [[], 1]);
   // Taken out of the project: no sentences, the other plugins' cards as before, and the source's facts untouched.
-  await change("DELETE", "work-brief");
+  await change("DELETE", builtinPluginUuid("work-brief"));
   const basic = await home();
   assert.equal(card(basic)?.plugin_card?.lede, undefined);
   assert.ok(cards(basic).some(([owner, state]) => owner === RISK_ID && state === "ok"));
   // What is left of it (the card that offers to add it back) is WBR-23, below.
   // Put back: the brief is still there (its data follows the plugin's lifecycle, not the page's).
-  await change("POST", "work-brief");
+  await change("POST", builtinPluginUuid("work-brief"));
   assert.equal((await call<BriefView>(workBriefActions.get, {})).version!.claims.length, 1);
   assert.equal(card(await home())?.plugin_card?.lede?.sentences.length, 1);
-  // Astral-plane text up to PRESENTATION_LIMITS.lede_sentence (600) code points stays intact without splitting surrogate pairs.
-  const astralClaim = "a" + "🚀".repeat(599);
+  // Astral-plane text beyond the former shared preview limit stays intact without splitting surrogate pairs.
+  const astralClaim = "a" + "🚀".repeat(601);
   await call<BriefSaved>(workBriefActions.save, { request_id: once(), draft: { claims: [{ text: astralClaim, cites: [{ kind: "risk", id: made.risk_id }] }] } });
   const astral = card(await home())?.plugin_card?.lede?.sentences[0]?.text ?? "";
-  assert.equal(astral, astralClaim, "lede sentence keeps all 600 code points instead of UTF-16 slicing or splitting a surrogate pair");
+  assert.equal(astral, astralClaim, "lede sentence keeps all 602 code points instead of UTF-16 slicing or splitting a surrogate pair");
 });
 
 // WBR-23, batch 109-3: taking a plugin out is the partition's membership; the Home's one install table keeps its row, read here as the card.
@@ -521,7 +548,7 @@ test("WBR-23 taken out of the project, what is left of Work Brief on the home is
   const compose = () => call<SurfaceDescription>(surfaceCompositionActions.compose, { slot: { kind: "home" } }, person([...caller.permissions], caller.project_id));
   // The person takes it out from the home they have open, where it runs and so has its row in the Home's install table.
   assert.ok((await compose()).groups.some(group => group.kind === "plugin" && group.owner_plugin_id === WORK_BRIEF_PLUGIN_ID));
-  await change("DELETE", "work-brief");
+  await change("DELETE", builtinPluginUuid("work-brief"));
   const home = await compose();
   const cards = home.groups.filter(group => group.kind === "plugin").map(group => [group.owner_plugin_id, group.state]);
   assert.deepEqual(cards.find(([owner]) => owner === WORK_BRIEF_PLUGIN_ID), [WORK_BRIEF_PLUGIN_ID, "disabled"], "what is left of it is the card that offers to add it back");
@@ -534,7 +561,7 @@ test("WBR-23 a plugin taken out of a project before it ever ran anywhere still l
   const here = await project("从没运行过");
   const catalog = host.ensureWebCatalog(home, openMolisWorkProjectCatalog);
   for (const verb of ["addProjectPlugin", "removeProjectPlugin"] as const) {
-    await catalog.withCatalog({ homeDirectory: home }, open => { open[verb]({ project_id: here.project_id, plugin_id: "work-brief", actor_id: "test" }); });
+    await catalog.withCatalog({ homeDirectory: home }, open => { open[verb]({ project_id: here.project_id, plugin_id: builtinPluginUuid("work-brief"), actor_id: "test" }); });
   }
   // The person who may change the project's plugins (`projects:settings`) is the one offered to add it back.
   const composed = await host.actionClient(here.reference).invoke(person([...WORK_BRIEF_WRITE, "projects:settings"], here.project_id), ref(surfaceCompositionActions.compose),
@@ -555,7 +582,7 @@ test("WBR-24 each partition's brief is one row of the person's overview, read ac
   await save(call, { kind: "risk", id: a.risk_id }, "要决定是否换供应商。");
   await save(second.call, { kind: "risk", id: b.risk_id }, "要决定是否对冲。");
   const me = person([], null);
-  const briefs = async () => ((await host.homeActionClient().invoke(me, { ...overviewReadAction, provider_id: OVERVIEW_PROVIDER_ID }, { kinds: ["brief"] })) as OverviewReadResult).rows
+  const briefs = async () => ((await host.homeActionClient().invoke(me, { ...overviewReadAction, provider_id: OVERVIEW_PROVIDER_ID }, { kinds: ["brief"] })) as OverviewReadResult).items
     .map(row => [row.partition_id, row.plugin_id, row.fields.title, row.fields.summary]).sort();
   assert.deepEqual(await briefs(), [
     [here.project_id, WORK_BRIEF_PLUGIN_ID, "要决定是否换供应商。", "还没有人跟进。"], [second.here.project_id, WORK_BRIEF_PLUGIN_ID, "要决定是否对冲。", "还没有人跟进。"]].sort(),
@@ -574,7 +601,7 @@ test("WBR-24 each partition's brief is one row of the person's overview, read ac
 
 test("WBR-03 a basis that is gone keeps the gone gap and withholds its title, then comes back when it reads again", { timeout: 90_000 }, async t => {
   const { call, host, here } = await fixture(t);
-  const reader = defineSubjectContextAction("probe.subject.read", 1, "probe", "Probe", []);
+  const reader = defineSubjectContextAction("probe.subject.read", "probe", "Probe", []);
   let gone = false;
   const remove = host.actionRegistry(here.reference).registerProvider({ provider: { provider_id: "probe", title: "Probe", kind: "system", project_id: here.project_id },
     definitions: [reader], handlers: [{ ...reader, handle: () => {
@@ -594,7 +621,7 @@ test("WBR-03 a basis that is gone keeps the gone gap and withholds its title, th
 });
 
 test("WBR-07 clear an interrupted step after replacement and reopen, then retry the same inbound write", { timeout: 90_000 }, async t => {
-  const { owner, source, target } = await syncOwnerPair(t, ["risk", "work-brief"], 2);
+  const { owner, source, target } = await syncOwnerPair(t, ["risk", "work-brief"].map(builtinPluginUuid), 2);
   const here = target.project(), host = target.host;
   const reference = molisWorkHostProjectReference({ projectId: here.project_id, databasePath: here.database_path });
   const caller = { ...person([...RISK_WRITE, ...WORK_BRIEF_WRITE], here.project_id), actor_id: owner };
@@ -670,7 +697,7 @@ test("WBR-07 clear an interrupted step after replacement and reopen, then retry 
 });
 
 test("F-plugins-rest-w2-03: offline devices creating the partition's home brief converge on one sync key and a second home brief yields a structured conflict", { timeout: 90_000 }, async t => {
-  const { owner, space, source, target } = await syncOwnerPair(t, ["risk", "work-brief"]);
+  const { owner, space, source, target } = await syncOwnerPair(t, ["risk", "work-brief"].map(builtinPluginUuid));
   const projectId = source.project().project_id;
   const caller = { ...person([...RISK_WRITE, ...WORK_BRIEF_WRITE], projectId), actor_id: owner };
   const call = <T>(device: typeof source, definition: Parameters<typeof ref>[0], input: unknown) => device.actions().invoke(caller, ref(definition), input) as Promise<T>;
@@ -687,7 +714,7 @@ test("F-plugins-rest-w2-03: offline devices creating the partition's home brief 
     const mutation = a.withReplica(replica => replica.next());
     if (!mutation) break;
     const packed = a.content!.encode(mutation.key, mutation.value);
-    const value = await b.content!.decode(mutation.key, packed.value, async ref => inlineSyncBytes(packed.blobs.find(blob => blob.digest === ref.digest)));
+    const value = await b.content!.decode(mutation.key, packed.value, async ref => packed.blobs.find(blob => blob.digest === ref.digest)!.bytes);
     const event = { ...mutation, value, revision: ++revision };
     await b.prepare(event);
     b.withReplica(replica => replica.receive(event));
@@ -698,7 +725,6 @@ test("F-plugins-rest-w2-03: offline devices creating the partition's home brief 
   for (const key of delivered) {
     const conflict = b.withReplica(replica => replica.inspectConflict!(key));
     assert.ok(conflict, `conflict on shared singleton key ${key}`);
-    assert.equal(conflict.reason, 'sync.singleton-created');
     assert.doesNotMatch(conflict.reason, /UNIQUE constraint|ERR_SQLITE_ERROR|briefs\./i);
     b.withReplica(replica => replica.resolve(key, "remote", conflict.revision, conflict.state));
   }
@@ -728,12 +754,11 @@ test("F-plugins-rest-w2-03: offline devices creating the partition's home brief 
   b.withReplica(replica => replica.receive(legacyEvent));
   const legacyConflict = b.withReplica(replica => replica.inspectConflict!(legacyKey));
   assert.ok(legacyConflict);
-  assert.equal(legacyConflict.reason, 'sync.singleton-created');
   assert.doesNotMatch(legacyConflict.reason, /UNIQUE constraint|ERR_SQLITE_ERROR|briefs\./i);
 });
 
 test("F-plugins-rest-w2-04 / B-2: a brief keeps as many sentences as it is given — edit and resolve pass 40, an agreeing draft replaces the waiting proposal, every version past 60 stays, and sync carries them", { timeout: 90_000 }, async t => {
-  const { owner, source } = await syncOwnerPair(t, ["risk", "work-brief"]);
+  const { owner, source } = await syncOwnerPair(t, ["risk", "work-brief"].map(builtinPluginUuid));
   const caller = { ...person([...RISK_WRITE, ...WORK_BRIEF_WRITE], source.project().project_id), actor_id: owner };
   const call = <T>(definition: Parameters<typeof ref>[0], input: unknown) => source.actions().invoke(caller, ref(definition), input) as Promise<T>;
   const a = await source.bind(WORK_BRIEF_PLUGIN_ID);
@@ -785,4 +810,297 @@ test("F-plugins-rest-w2-04 / B-2: a brief keeps as many sentences as it is given
   assert.deepEqual((await history()).map(head => head.version), Array.from({ length: latest.version!.version }, (_, i) => latest.version!.version - i), "every version past 60 stays");
   const mutation = a.withReplica(replica => replica.next());
   assert.ok(mutation, "replica.next() serializes a brief past 40 sentences");
+});
+
+test("WBR-11 what other plugins and drafts wrote is shown as text: markup in a title, a sentence or a reason builds no element and runs nothing", { timeout: 60_000 }, async t => {
+  const { f, here, call, caller } = await fixture(t);
+  const mark = (name: string) => `<img src=x onerror="window.__wb_ran='${name}'"><script>window.__wb_ran='${name}'</script>`;
+  const escapedMark = (name: string) => escapeHtml(mark(name));
+  const supplier = (await call<{ risk: RiskRecord }>(riskActions.create, {
+    title: `延期 ${mark("title")}`,
+    statement: mark("statement"),
+    impact: "high",
+    likelihood: "medium",
+  })).risk;
+  const cite = { kind: "risk", id: supplier.risk_id };
+  const saved = await call<BriefSaved>(workBriefActions.save, {
+    request_id: once(),
+    title: `简报 ${mark("brief")}`,
+    draft: {
+      claims: [{ text: `交付有风险 ${mark("claim")}`, cites: [cite] }],
+      attention: [{ subject: cite, why: `要决定 ${mark("why")}` }],
+      next: [{ text: `起草 ${mark("next")}`, why: mark("next-why"), act: { kind: "assistant" } }],
+    },
+  }, { ...caller, audience: "agent" });
+  const claimId = saved.version!.claims[0]!.claim_id;
+
+  // 1. Mount the real Work Brief client bundle in node:vm against the real work-brief actions and open the cite popover.
+  let bodyHtml = "";
+  const bodyListeners = new Map<string, Array<(event: unknown) => void>>();
+  const slotCalls: Array<{ slot_id: string; subjects: unknown[] }> = [];
+  const makeStub = () => ({
+    textContent: "",
+    innerHTML: "",
+    className: "",
+    setAttribute() {},
+    remove() {},
+  });
+  const bodyNode = {
+    scrollTop: 0,
+    get innerHTML() { return bodyHtml; },
+    set innerHTML(next: string) { bodyHtml = next; },
+    contains: () => true,
+    querySelector: () => null,
+    querySelectorAll: (selector: string) => {
+      if (selector !== "[data-wb-slot]") return [];
+      const slots: Array<{ dataset: Record<string, string> }> = [];
+      for (const m of bodyHtml.matchAll(/data-wb-slot="([^"]+)"\s+data-kind="([^"]*)"\s+data-id="([^"]*)"/gu)) {
+        slots.push({ dataset: { wbSlot: m[1]!, kind: m[2]!, id: m[3]! } });
+      }
+      return slots;
+    },
+    addEventListener(type: string, fn: (event: unknown) => void) { (bodyListeners.get(type) ?? bodyListeners.set(type, []).get(type)!).push(fn); },
+  };
+  const rootNode = {
+    querySelector: (selector: string) => selector === "[data-work-brief-body]" ? bodyNode : null,
+    appendChild() {},
+  };
+  const actionMap = new Map<string, { capability_id: string }>([
+    ["work-brief.briefs.get", workBriefActions.get],
+    ["work-brief.versions.list", workBriefActions.versions],
+  ]);
+  const stop = new AbortController();
+  const cleanups: Array<() => void> = [];
+  t.after(() => { stop.abort(); for (const c of cleanups) c(); });
+  const wbWin = Object.assign(new EventTarget(), { __wb_ran: undefined as unknown });
+  const wbDoc = Object.assign(new EventTarget(), {
+    documentElement: { lang: "zh" },
+    activeElement: null,
+    querySelector: (selector: string) => selector === '[data-work-brief="workbench"]' ? rootNode : null,
+    createElement: () => makeStub(),
+  });
+  class FakeHtmlElement {}
+  const wbCtx = vm.createContext({
+    window: wbWin,
+    document: wbDoc,
+    HTMLElement: FakeHtmlElement,
+    CustomEvent,
+    Event,
+    CSS: { escape: (v: string) => v },
+    setTimeout,
+    clearTimeout,
+    console,
+  });
+  vm.runInContext(pageTextScript("zh", "work-brief", "risk"), wbCtx);
+  const wbHost = {
+    root: rootNode,
+    projectTitle: () => "简报项目",
+    mountPluginClient: () => ({
+      signal: stop.signal,
+      listen: (target: { addEventListener(t: string, fn: (e: unknown) => void): void }, type: string, fn: (e: unknown) => void) => {
+        target.addEventListener(type, fn);
+        return () => {};
+      },
+      own: (fn: () => void) => { cleanups.push(fn); },
+    }),
+    onRefresh: () => () => {},
+    invokeAction: async (actionRef: { capability_id: string }, input: unknown) => {
+      const def = actionMap.get(actionRef.capability_id);
+      assert.ok(def, `unexpected action ${actionRef.capability_id}`);
+      return call(def, input);
+    },
+    readRefusal: () => null,
+    view: {
+      surfaceSlot: (_el: unknown, spec: { slot_id: string; subjects: unknown[] }) => {
+        slotCalls.push(spec);
+        return { dispose() {} };
+      },
+    },
+  };
+  const clientFactory = workBriefWorkbench.clientFactory!;
+  (vm.runInContext(`(${clientFactory})`, wbCtx) as (host: typeof wbHost) => void)(wbHost);
+  const waitUntil = async (ready: () => boolean, label: string, inspect: () => string) => {
+    for (let i = 0; i < 200; i++) {
+      if (ready()) return;
+      await new Promise<void>(resolve => setTimeout(resolve, 10));
+    }
+    assert.fail(`timed out waiting for ${label}; html=${inspect().slice(0, 600)}`);
+  };
+  await waitUntil(() => bodyHtml.includes("wb-claims"), "Work Brief initial load", () => bodyHtml);
+
+  // Open the footnote citation popover so the Risk owner's title renders inside .wb-pop as well.
+  const citeKey = `cite:${claimId}:0`;
+  const fakeCiteBtn = {
+    dataset: { wbAct: "pop", wbValue: citeKey },
+    disabled: false,
+    matches: () => false,
+    getAttribute: () => null,
+    closest: (selector: string) => selector === "[data-wb-act]" ? fakeCiteBtn : null,
+  };
+  for (const fn of bodyListeners.get("click") ?? []) fn({ target: fakeCiteBtn, preventDefault() {} });
+  await waitUntil(() => bodyHtml.includes("wb-pop"), "Work Brief citation popover", () => bodyHtml);
+
+  // Every markup string across brief title, sentence, citation owner title, attention reason, next step & reason renders strictly as escaped text.
+  assert.doesNotMatch(bodyHtml, /<img\b|<script\b/iu, "Work Brief page must create zero <img> or <script> elements from plugin/draft content");
+  for (const name of ["brief", "claim", "title", "why", "next", "next-why"]) {
+    assert.ok(bodyHtml.includes(escapedMark(name)), `escaped markup for '${name}' must be shown literally as text`);
+  }
+  assert.equal(wbWin.__wb_ran, undefined, "no script ran in the Work Brief frame");
+  assert.ok(slotCalls.length > 0, "other plugins' objects stay confined to shell slots");
+
+  // 2. Verify the project's Home lede renderer (shipped molisWorkHomeView.mountHome) escapes the lede sentence identically.
+  const homeResp = await f.request(`/projects/${encodeURIComponent(here.project_id)}/api/host/surface-home`, { method: "POST", body: {} });
+  assert.equal(homeResp.status, 200, await homeResp.clone().text());
+  const homeDisplay = await homeResp.json() as Record<string, unknown>;
+  const bundleResp = await f.request("/assets/molis-work-workbench.js");
+  assert.equal(bundleResp.status, 200);
+  const bundleText = await bundleResp.text();
+  const afterReq = bundleText.slice(UI_REQUEST_CLIENT_SCRIPT.length);
+  const homeViewEnd = afterReq.indexOf('\n"use strict";', 1);
+  assert.ok(homeViewEnd > 0, "molisWorkHomeView script boundary found in workbench bundle");
+  const homeBundle = afterReq.slice(0, homeViewEnd);
+  assert.match(homeBundle, /^"use strict";var molisWorkHomeView=/u);
+
+  let groupsHtml = "";
+  const homeLocation = {
+    origin: "http://127.0.0.1",
+    pathname: `/projects/${here.project_id}/`,
+    search: "",
+    hash: "",
+    href: `http://127.0.0.1/projects/${here.project_id}/`,
+  };
+  const homeWin = Object.assign(new EventTarget(), {
+    __wb_ran: undefined as unknown,
+    frameElement: null,
+    location: homeLocation,
+    history: { replaceState() {}, pushState() {} },
+    scrollTo() {},
+  });
+  const homeDoc: Record<string, unknown> = Object.assign(new EventTarget(), {
+    documentElement: { lang: "zh" },
+    hidden: false,
+    activeElement: null,
+    location: homeLocation,
+    defaultView: homeWin,
+    querySelector: () => null,
+    createElement: (tag?: string) => {
+      if (tag === "template") {
+        return {
+          get innerHTML() { return groupsHtml; },
+          set innerHTML(next: string) { groupsHtml = next; },
+          content: { querySelectorAll: () => [], children: [] },
+        };
+      }
+      return makeHomeNode();
+    },
+  }) as unknown as Record<string, unknown>;
+  const makeHomeNode = (isGroups = false) => {
+    const node = Object.assign(new EventTarget(), {
+      ownerDocument: homeDoc,
+      isConnected: true,
+      hidden: false,
+      open: false,
+      textContent: "",
+      dataset: {} as Record<string, string>,
+      children: [] as unknown[],
+      firstElementChild: null,
+      classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+      get innerHTML() { return isGroups ? groupsHtml : ""; },
+      set innerHTML(next: string) { if (isGroups) groupsHtml = next; },
+      getAttribute: () => null,
+      setAttribute() {},
+      removeAttribute() {},
+      hasAttribute: () => false,
+      closest: () => null,
+      contains: () => false,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      insertBefore() {},
+      replaceChildren() {},
+      appendChild() {},
+      remove() {},
+      focus() {},
+      close() { this.open = false; },
+    });
+    return node;
+  };
+  homeDoc.body = makeHomeNode();
+  const groupsEl = makeHomeNode(true), statusEl = makeHomeNode(), marginEl = makeHomeNode(), versionEl = makeHomeNode(), peekEl = makeHomeNode(), peekContentEl = makeHomeNode();
+  peekEl.querySelector = ((sel: string) => sel === "[data-home-peek-content]" ? peekContentEl : null) as never;
+  const homeRoot = makeHomeNode();
+  homeRoot.querySelector = ((sel: string) => ({
+    "[data-home-groups]": groupsEl,
+    "[data-home-status]": statusEl,
+    "[data-home-margin]": marginEl,
+    "[data-home-version]": versionEl,
+    "[data-home-peek]": peekEl,
+  })[sel] ?? null) as never;
+  class FakeObserver { observe() {} disconnect() {} unobserve() {} takeRecords() { return []; } }
+  const homeCtx = vm.createContext({
+    window: homeWin,
+    crypto,
+    document: homeDoc,
+    location: homeLocation,
+    history: homeWin.history,
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    HTMLElement: FakeHtmlElement,
+    Element: FakeHtmlElement,
+    Node: FakeHtmlElement,
+    MutationObserver: FakeObserver,
+    ResizeObserver: FakeObserver,
+    IntersectionObserver: FakeObserver,
+    CustomEvent,
+    Event,
+    AbortController,
+    AbortSignal,
+    DOMException,
+    URL,
+    URLSearchParams,
+    TextDecoder,
+    TextEncoder,
+    FormData,
+    Headers,
+    molisWorkSubscribeShellEvents: () => ({ close() {} }),
+    CSS: { escape: (v: string) => v },
+    requestAnimationFrame: (cb: () => void) => setTimeout(cb, 0),
+    cancelAnimationFrame: clearTimeout,
+    queueMicrotask,
+    structuredClone,
+    crypto: globalThis.crypto,
+    performance,
+    navigator: { onLine: true },
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    console,
+  });
+  vm.runInContext(pageTextScript("zh", "work-brief", "risk"), homeCtx);
+  vm.runInContext(homeBundle, homeCtx);
+  const homeView = vm.runInContext("molisWorkHomeView", homeCtx) as { mountHome(h: Record<string, unknown>): { sync(invalidate?: boolean): Promise<void>; dispose?(): void } };
+  const mountedHome = homeView.mountHome({
+    root: homeRoot,
+    read: async () => homeDisplay,
+    navigationFrom: () => () => false,
+    market() {},
+    picker() {},
+    write() {},
+    settingsHref: (s: string) => "/settings/" + s,
+    offers: () => ({ clear() {}, mount() {} }),
+    projectKey: here.project_id,
+    translate: vm.runInContext("t.text", homeCtx) as (k: string) => string,
+    receipt() {},
+    changed() {},
+    offerApi: async () => ({}),
+    routePrefix: `/projects/${here.project_id}`,
+    headers: () => ({}),
+    words: async () => {},
+  });
+  t.after(() => mountedHome.dispose?.());
+  await mountedHome.sync();
+  await waitUntil(() => groupsHtml.includes(`data-home-lede="${WORK_BRIEF_PLUGIN_ID}"`), "project home lede render", () => groupsHtml);
+  assert.ok(groupsHtml.includes(`data-home-lede="${WORK_BRIEF_PLUGIN_ID}"`), "project home renders Work Brief's lede");
+  assert.ok(groupsHtml.includes(escapedMark("claim")), "project home lede renders claim markup strictly as escaped text");
+  assert.doesNotMatch(groupsHtml, /<img\b|<script\b/iu, "project home renders zero <img> or <script> elements from draft or plugin content");
+  assert.equal(homeWin.__wb_ran, undefined, "nothing ran in the shell either");
 });

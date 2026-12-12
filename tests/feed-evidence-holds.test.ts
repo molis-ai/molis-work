@@ -5,21 +5,22 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
-import { EVIDENCE_COLLECT_PERMISSION, openEvidenceLedger, type EvidenceHolder } from "@molis-ai/molis-work-service-evidence";
-import { createEvidenceContentStore, createLazyFileSecretStore, homeSqlitePath, runWithMolisWorkHome, sqliteErrorName, type EvidenceContentStore } from "@molis-ai/molis-work-storage";
+import { createEvidenceContentStore, createLazyFileSecretStore, EVIDENCE_HOME_TABLES, homeSqlitePath, openEvidenceLedger, registerHomeTables, runWithMolisWorkHome, sqliteErrorName, type EvidenceContentStore, type EvidenceHolder } from "@molis-ai/molis-work-storage";
 import { FEED_CONTENT_LEDGER_BATCH, FEED_FORGET_BATCH, createConnectionWatch, keepFeedReconcile, releaseHeldHistory, type FeedApplication, type FeedHistoryReleasePorts,
   type FeedReconcilePorts } from "@molis-ai/molis-work-plugin-feed";
+import { PLUGIN_EVIDENCE_COLLECT_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import type { PluginBackgroundClient, PluginJobControl } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
-import { ATTENTION_SCHEMA_SQL, AttentionModule } from "@molis-ai/molis-work-module-attention-resumption";
 import { CONTEXT_LEDGER_SCHEMA, createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
-import { assembleFeedApplication, feedOwnedAttention, FEED_PROJECT_DATABASE, FEED_UNASSIGNED_BODY_HOLDER, holdKeptBodies } from "@molis-ai/molis-work-plugin-feed";
+import { assembleFeedApplication, FEED_DATABASE, FEED_UNASSIGNED_BODY_HOLDER, holdKeptBodies } from "@molis-ai/molis-work-plugin-feed";
 import { FeedModule, fromProjectConnection, SignalsModule, SourcesModule } from "@molis-ai/molis-work-plugin-feed/store";
+import { ownedFeedPartitionAttention } from "./fixtures/feed-assembly.js";
 import { feedLedgerPort } from "./fixtures/feed-ledger.js";
 
 // RAC-494, RAC-1016, FI-C-06 and FI-C-07: Feed's holds on the bodies its sources retained. Since batch 109 they are the platform's evidence
-// ledger's (`horizontal/evidence`, reached through `services.evidence`, S-98): a holder is a partition, Feed's installation and a source.
+// ledger's (now in `packages/storage` `home/home.db`, reached through `services.evidence`, S-98): a holder is a partition, Feed's installation and a source.
 // What the ledger decides is proven here against the real ledger; what Feed does with it (batches, retries) against Feed's own code.
+registerHomeTables(EVIDENCE_HOME_TABLES);
 
 test("QEA-08 connection waits release abort listeners after changes and cancellation without losing a pending change", async () => {
   const watch = createConnectionWatch(), stop = new AbortController();
@@ -40,7 +41,7 @@ test("QEA-08 connection waits release abort listeners after changes and cancella
   await watch.next(stop.signal);
   assert.equal(getEventListeners(stop.signal, "abort").length, 0);
 });
-const COLLECT = { permissions: [EVIDENCE_COLLECT_PERMISSION] };
+const COLLECT = { permissions: [PLUGIN_EVIDENCE_COLLECT_PERMISSION] };
 const holder = (partition: string, source: string): EvidenceHolder => ({ partition_id: partition, owner_install: "feed-install", holder_key: source });
 
 /** A Home of its own: the evidence store sealed with its key, and the ledger in it. Never the Home the test process would resolve to by default. */
@@ -50,7 +51,7 @@ function fixture(t: TestContext) {
   const ledger = openEvidenceLedger(home);
   t.after(() => { ledger.close(); rmSync(home, { recursive: true, force: true }); });
   const rows = () => {
-    const db = new DatabaseSync(homeSqlitePath(home, "evidence"), { readOnly: true });
+    const db = new DatabaseSync(homeSqlitePath(home, "home"), { readOnly: true });
     try {
       return db.prepare("SELECT content_ref, partition_id, holder_key FROM evidence_holds ORDER BY content_ref, partition_id, holder_key").all() as
         Array<{ content_ref: string; partition_id: string; holder_key: string }>;
@@ -229,7 +230,7 @@ test("RAC-494: a hold cannot enter while a release deletes files, so a body is w
   const x = f.evidence.write("shared body").contentRef;
   f.ledger.hold(holder("p1", "s1"), [x]);
   // While p1's release is deleting, p2's hold tries from another connection to the same ledger: the write lock is taken, so it cannot begin.
-  const other = new DatabaseSync(homeSqlitePath(f.home, "evidence"), { timeout: 0 });
+  const other = new DatabaseSync(homeSqlitePath(f.home, "home"), { timeout: 0 });
   t.after(() => other.close());
   let during: unknown;
   const watching = { collect(input: { candidates: Iterable<string>; isReferenced(ref: string): boolean }) {
@@ -258,13 +259,12 @@ test("P0-09 holdKeptBodies names active, retain_history retired, sourceless item
   const db = openTestSqlite(":memory:");
   t.after(() => db.close());
   db.exec("CREATE TABLE project_root (project_id TEXT PRIMARY KEY); INSERT INTO project_root (project_id) VALUES ('proj-a');");
-  db.exec(FEED_PROJECT_DATABASE.schema);
-  db.exec(ATTENTION_SCHEMA_SQL);
+  db.exec(FEED_DATABASE.schema);
   db.exec(CONTEXT_LEDGER_SCHEMA);
-  const sql = fromProjectConnection(db), attention = new AttentionModule(db, { exists: () => true });
+  const sql = fromProjectConnection(db), attention = ownedFeedPartitionAttention(db);
   const ledgerPort = feedLedgerPort(createContextLedger(db, { authorize: () => true }));
-  const feedStore = new FeedModule(sql, feedOwnedAttention(attention), { ledger: ledgerPort });
-  const feed = assembleFeedApplication({ sql, ledger: ledgerPort, attention: () => feedOwnedAttention(attention), subscribeInboxCreated: () => {}, appendEvent: () => {} });
+  const feedStore = new FeedModule(sql, attention, { ledger: ledgerPort });
+  const feed = assembleFeedApplication({ sql, ledger: ledgerPort, attention: () => attention, subscribeInboxCreated: () => {}, appendEvent: () => {} });
   const sources = new SourcesModule(sql), signals = new SignalsModule(sql), at = "2026-11-26T10:00:00.000Z";
   const [refActive, refShared, refUnassigned, refSignal] = ["active body", "shared body", "sourceless body", "signal body"].map(body => f.evidence.write(body).contentRef) as [string, string, string, string];
   const saveSource = (sourceId: string) => sources.commands.save({ project_id: "proj-a", source_id: sourceId, kind: "manual", definition_id: null, sync_kind: "manual", name: sourceId,
@@ -283,7 +283,7 @@ test("P0-09 holdKeptBodies names active, retain_history retired, sourceless item
   sources.commands.retire("proj-a", "s-retired", "retain_history", at);
   assert.deepEqual(feed.sources.list("proj-a").map(row => row.source_id), ["s-active"], "the retired source is no longer listed");
   signals.commands.submitDraft({ project_id: "proj-a", source_id: "s-signal", provider_dedupe_id: "sig-1", kind: "update", occurred_at: at, observed_at: at,
-    payload: { title: "Signal" }, content_refs: [refSignal], raw_event_id: "raw-1", adapter: { plugin_id: "fixture", version: "1.0.0" }, provenance: { source: "fixture" } });
+    payload: { title: "Signal" }, content_refs: [refSignal], raw_event_id: "raw-1", adapter: { plugin_id: "fixture"}, provenance: { source: "fixture" } });
   // Another partition holds the shared body before this partition's job names its own.
   f.ledger.hold(holder("proj-b", "s-b"), [refShared]);
   await holdKeptBodies({ feed, projectId: "proj-a", connections: undefined, commit: async (_control, body) => body(),

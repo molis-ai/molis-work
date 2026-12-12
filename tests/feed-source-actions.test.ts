@@ -5,11 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
-import { feedSourceActions as s } from "@molis-ai/molis-work-plugin-feed";
+import { FEED_ACTION_PERMISSIONS, feedSourceActions as s } from "@molis-ai/molis-work-plugin-feed";
 import { FEED_API, feedTestRoutes } from "./fixtures/feed-http.js";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { NATIVE_CONTENT_PERMISSIONS } from "../apps/local-host/dist/native-content-permissions.js";
 
 const PROJECT = "project-feed-sources";
 
@@ -19,7 +18,7 @@ test("Feed sources are managed through registered actions; the Feed page route f
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   seedDemoBoard(dbPath, PROJECT);
   const reference = molisWorkHostProjectReference({ databasePath: dbPath, projectId: PROJECT });
-  const caller: ActionCallContext = { actor_id: "web-user", project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: NATIVE_CONTENT_PERMISSIONS };
+  const caller: ActionCallContext = { actor_id: "web-user", project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: FEED_ACTION_PERMISSIONS };
   const client = host.actionClient(reference);
   const actions = bindActionClient(client, () => caller);
   try {
@@ -32,9 +31,26 @@ test("Feed sources are managed through registered actions; the Feed page route f
     const id = first.source.source_id;
 
     assert.equal((await actions.invoke(s.update, { source_id: id, name: "改名后的研究库" })).source.name, "改名后的研究库");
+    // What the person typed is kept as typed (decision 91): a long name, description and scope whole, a GitHub address beside the `owner/name`
+    // parsed from it, and a web query with its own blanks.
+    const longName = "名".repeat(3000) + "😀".repeat(20) + "\n第二行", longText = "说明  " + "尾".repeat(10_000) + "\n😀";
+    const renamed = (await actions.invoke(s.update, { source_id: id, name: `  ${longName}  `, description: longText, scope: longText })).source as unknown as { name: string; description: string; config: Record<string, unknown> };
+    assert.ok(renamed.name === longName && renamed.description === longText && renamed.config.scope === longText, "name, description and scope are stored whole");
+    const typedAddress = "https://github.com/molis-ai/research-notes/";
+    const addressed = (await actions.invoke(s.register, { kind: "research_library", repository: typedAddress, research_source: "notes" })).source as unknown as { config: Record<string, unknown> };
+    assert.deepEqual([addressed.config.repository_input, addressed.config.repository], [typedAddress, "molis-ai/research-notes"]);
+    const query = "AI   agent\n news 😀 ".repeat(40) + "最后";
+    const queried = (await actions.invoke(s.register, { kind: "web_query", query: `  ${query}  ` })).source as unknown as { name: string; config: Record<string, unknown> };
+    assert.deepEqual([queried.config.query, queried.name], [query, `网页查询：${query}`]);
+    const typedFeed = "https://EXAMPLE.com/typed-feed.xml";
+    const custom = (await actions.invoke(s.register, { kind: "custom_rss", feed_url: `  ${typedFeed}  ` })).source as unknown as { source_id: string; config: Record<string, unknown> };
+    assert.equal(custom.config.feed_url_input, typedFeed, "the address is kept as typed");
+    assert.ok(typeof custom.config.feed_url === "string" && custom.config.feed_url, "beside the normalized address the pull uses");
+    const retyped = (await actions.invoke(s.update, { source_id: custom.source_id, feed_url: " https://EXAMPLE.com/retyped-feed.xml " })).source as unknown as { config: Record<string, unknown> };
+    assert.equal(retyped.config.feed_url_input, "https://EXAMPLE.com/retyped-feed.xml");
     const scheduled = (await actions.invoke(s.schedule, { source_id: id, mode: "interval", enabled: true, interval_minutes: 60 })).source as unknown as { schedule: { mode: string; interval_minutes?: number } };
     assert.equal(scheduled.schedule.mode, "interval");
-    await assert.rejects(actions.invoke(s.schedule, { source_id: id, mode: "interval" }), { code: "actions.input_invalid" });
+    await assert.rejects(actions.invoke(s.schedule, { source_id: id, mode: "interval" } as never), { code: "actions.input_invalid" });
     const paused = (await actions.invoke(s.enabled, { source_id: id, enabled: false })).source as unknown as { enabled: boolean };
     assert.equal(paused.enabled, false);
     await assert.rejects(actions.invoke(s.disconnect, { source_id: id }), { code: "feed.source_invalid_state" });

@@ -4,15 +4,15 @@
 
 **定位：** 两套固定版本库的唯一 owner：成果库（人要留存、引用的结果）与过程项（插件之间交接的数据），及其内容引用。两者使用同一套版本规则，各自的表、事件和可见位置分开。
 
-**拥有：** `artifact_id + version`、Artifact Type、schema version、content/blob references、metadata、producer provenance、scope、可用性、生命周期和 supersession。
+**拥有：** 每一版的 `version_uuid`、所在成果线与版号（`artifact_id`、`version`，只用于显示和分组）、Artifact Type、schema version、content/blob references、metadata、producer provenance、scope、可用性、生命周期和 supersession。
 
-**公开面：** 按精确 `artifact_id + version` 查询/读取、列出 lineage 和类型；注册 Plugin 明确提供的新版本、标记内容不可用、归档精确版本、判断 consumer 是否兼容；发布 Artifact 生命周期事件。
+**公开面：** 按 `version_uuid` 查询/读取、列出 lineage 和类型；注册 Plugin 明确提供的新版本、标记内容不可用、归档精确版本、判断 consumer 是否兼容；发布 Artifact 生命周期事件。
 
 **不负责：** 不依赖生产或消费它的 Plugin implementation；不把 producer identity 当消费依赖；不拥有跨对象关系、传输 ACK/Cursor 或 Plugin 私有草稿。
 
-**特殊边界：** 成果库的界面与入口属于平台，在 `apps/workbench/src/artifacts/` 经 UiHost 挂载；Host 登记平台动作，Module 保存唯一事实与原件。界面只接收投影，不打开 Store。消费兼容性由 `artifact_type_id + schema_version` 判断，来源由 `producer_plugin_id + version` 审计。
+**特殊边界：** 成果库的界面与入口属于平台，在 `apps/workbench/src/artifacts/` 经 UiHost 挂载；Host 登记平台动作，Module 保存唯一事实与原件。界面只接收投影，不打开 Store。消费兼容性由 `artifact_type_id + schema_version` 判断，来源由 `producer_plugin_id` 和版本编号审计。插件自己存的固定版本（`molis_fixed_versions`）在这里只有索引行：列出时、或按编号找不到时从主人重建，正文始终从主人读。
 
-**版本规则：** 平台不再区分“可变/不可变 Artifact”，也不维护 canonical head。生产 Plugin 自己提供严格递增的整数 version；同一 `artifact_id + version` 的相同重放是幂等，不同 envelope 不能覆盖。精确引用永远使用 ID 和 version 两个值。
+**版本规则：** 平台不再区分“可变/不可变 Artifact”，也不维护 canonical head。生产 Plugin 自己提供严格递增的整数 version；同一成果线、同一版号的相同重放是幂等，不同 envelope 不能覆盖。引用永远只用 `version_uuid`，不写成果线加版号。
 
 **内容规则：** 小内容可以是任意可往返 JSON，平台只做规范化、摘要和保存，不解释字段。大内容保存 Storage/Blob reference、摘要和大小。没有安装兼容 consumer 时仍能保存、同步和重放，只是不能在本地解释。
 
@@ -22,7 +22,7 @@ SDK 的动作输入从 schema 推导。写入时，schema 校验成果与过程�
 
 **归属：** 版本的生产者（工作流、Agent、MCP 客户端、人）记在 `created_by`；归属 `owner_actor_id` 另给。一个人的 Home 装配 `homeOwner` 后，这个 Home 里的个人成果一律归这个人，不论谁生产，也不要求读它的行为者就是生产者；固定与导入端口传本机的人。已存的、归在行为者名下的身份读作这个人的，不迁移数据。`team_project` 仍归共享它的行为者。
 
-**当前实现：** 成果库（`library_artifacts` / `library_artifact_versions`，人要留存、引用的固定版本）与过程项（`process_items` / `process_item_versions`，插件之间交接的数据）两套版本库，同一套版本/owner/digest/scope 校验；类型由 manifest 的 `artifacts.produces` 与 `process_items.produces` 声明，宿主拒绝未声明的写入。成果类型在整个 Home 只有一个属主（S-82）；过程项类型可以由几个插件共同声明，每一份记着平台写下的生产插件，接收方按类型取全部有权读取的，或按 `producer_plugin_id` 只取某一家（BL-375）。过程项不进成果库、侧栏文件和搜索。旧代码的字符串引用不会被猜测回填；其浏览、下载和明确转换归平台成果界面。
+**当前实现：** 成果库（`visibility = 'library'`，人要留存、引用的固定版本）与过程项（`visibility = 'internal'`，插件之间交接的数据）合表存于 `artifacts` / `artifact_versions`（D2-01），共用同一套版本/owner/digest/scope 校验与 `visibility` 隔离；类型由 manifest 的 `artifacts.produces` 与 `process_items.produces` 声明，宿主拒绝未声明的写入（`S-81`）。成果类型与链接种类均按 `(plugin_uuid, id)` 归属隔离（`S-82`，用户 2026-12-08 拍板对齐决定 70），不同 UUID 插件可声明同名类型/链接种类而互不串扰；过程项类型同样可由多个插件共同声明，每一份记着平台写下的生产插件，接收方按类型取全部有权读取的，或按 `producer_plugin_id` 只取某一家（BL-375）。过程项不进成果库、侧栏文件和搜索。旧代码的字符串引用不会被猜测回填；其浏览、下载和明确转换归平台成果界面。
 
 **文档导入：** 平台成果库可将 Notion、飞书/Lark docx、Google Docs 或本地 Markdown/TXT/HTML 转成 `io.molis.work.document` v1 的个人正文快照。读取外部 API 由官方 catalog integration 负责，凭据与 HTTP 由 Local Host 注入；本 Module 继续只保存通用 Artifact 事实，不理解文档供应商、不抓取外部内容、不承担同步。从成果目录选择「导入文档」，选择已有连接或本地文件，再保存正文快照；在线内容变化时新增版本，旧版本与精确引用保留。HTML 在可终止 worker 中解析，原文件及正文均受 2 MiB 限制。取消、撤权或提供方撤下不新增版本。真实在线账号联调与本人验收仍未建立。
 

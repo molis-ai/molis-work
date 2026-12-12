@@ -5,11 +5,13 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { MemoryService, defaultPrefs, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
-import { acquireStorageOwner, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-storage";
+import { MemoryService, defaultPrefs, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, type MemoryCaller,
+  initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { memoryRuntimePolicy, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const caller = (operation_id: string, extra: Partial<MemoryCaller> = {}): MemoryCaller => ({
   actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui", person: true,
@@ -30,7 +32,7 @@ async function fixture(t: TestContext) {
     projectExists: async id => projectCheck ? projectCheck() : id === "project-a", deletingProject: () => undefined };
   const options = memoryRuntimePolicy(() => owner);
   let calls = 0;
-  const open = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), memory: { ...options,
+  const open = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), memory: { ...options,
       promotion: { policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION, decide: (caller, request) => service.promotion.decide(caller, request) } },
     modelConfiguration: async () => { calls++; throw new Error("Classification must not invoke a model"); } });
   let adapter = await open();
@@ -96,7 +98,7 @@ test("new classification grants no permission when current preferences are revok
   const saving = f.service.write(caller("revoked"), { scope: "project", kind: "convention", text: "Keep concise notes" });
   await entered;
   f.service.savePrefs(caller("off"), "project", "off");
-  release(); await assert.rejects(saving);
+  release(); await assert.rejects(saving, { code: "memory.off" });
   f.projectCheck(); await f.reopen();
   assert.deepEqual(await f.raw().list("project", "project-a"), []);
 });
@@ -104,7 +106,7 @@ test("new classification grants no permission when current preferences are revok
 test("MEM-15 unclassified direct writes, unknown scenes and unclassified current imports receive no guessed classification", async t => {
   const f = await fixture(t);
   await assert.rejects(f.raw().write({ scope: "project", owner: "project-a", operation_id: "raw", text: "No class", origin: "person", meta: { kind: "convention", source: "manual", approved_by: { by: "person" } } }), { code: "MEMORY_META_INVALID" });
-  await assert.rejects(f.service.write(caller("unknown", { current_scene: "unknown" }), { scope: "project", text: "Unknown scene" }));
+  await assert.rejects(f.service.write(caller("unknown", { current_scene: "unknown" }), { scope: "project", text: "Unknown scene" }), { code: "MEMORY_SCOPE_DENIED" });
   await assert.rejects(f.service.importScope(caller("import"), "project", { format: "molis.memory", version: 1, exported_at: new Date().toISOString(), scope: "project", redactions: [],
     entries: [{ text: "An older unclassified convention", kind: "convention", source: "manual", basis: "explicit", applies: {}, origin: "person", expires_at: null }] }), /缺少明确分类/);
   assert.deepEqual(await f.raw().list("project", "project-a"), []);

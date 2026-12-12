@@ -6,13 +6,13 @@ import type { EffectClass } from "../platform/effect-class.js";
 export interface AssistantPreparedCard {
   title: string;
   summary: string;
-  reference: { capability_id: string; version: number; provider_id: string };
+  reference: { capability_id: string; provider_id: string };
   input: unknown;
   editable?: string[];
   missing?: Array<{ field: string; question: string }>;
   /** Where the selection came from (e.g. the Pages document and its version): the work's origin, apart from the object the action targets. */
   source_object?: { kind: string; id: string; version?: number | string | null; title?: string };
-  /** The selected text, kept as the work's material for later rounds: as many as one Send carries (`CONVERSATION_ATTACHMENT_LIMITS.round_materials`); past one material's text a text keeps its beginning and its title says so. */
+  /** Selected passages stay whole and can be read by the work in later rounds. */
   materials?: Array<{ title: string; text: string }>;
   /**
    * Choices the preparer gives an editable field (at most 8 fields, 12 choices each): the person picks among them, several for a

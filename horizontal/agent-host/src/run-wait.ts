@@ -36,25 +36,3 @@ export function waitForRunChange(adapter: AgentRuntimeAdapter, run: AgentRunRef,
     } catch (error) { finished = true; clearTimeout(timer); clearTimeout(gather); stop?.(); signal?.removeEventListener("abort", cancel); reject(error); }
   });
 }
-
-/**
- * How many waits each installation has open, held to `limit` (coordinator 10-23): the action service caps calls per minute, not calls
- * in flight, and every open page and every followed session holds one. `hold` refuses one over the limit; its release gives the place back.
- */
-export function installationWaits(limit: number) {
-  const open = new Map<string, number>();
-  return {
-    hold(installId: string): () => void {
-      const held = open.get(installId) ?? 0;
-      if (held >= limit) throw agentErrors.wait_limit_reached(`这个插件同时在等的执行已有 ${limit} 个，请先结束其中一个再等`);
-      open.set(installId, held + 1);
-      let released = false;
-      return () => {
-        if (released) return;
-        released = true;
-        const left = (open.get(installId) ?? 1) - 1;
-        if (left > 0) open.set(installId, left); else open.delete(installId);
-      };
-    },
-  };
-}

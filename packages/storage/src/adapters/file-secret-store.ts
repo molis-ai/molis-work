@@ -7,9 +7,8 @@ import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
  *  2. darwin + keychain available → master key in Keychain, ciphertext in secrets.json
  *  3. otherwise → install key file (0600) + AES-GCM secrets.json
  *
- * Only the current AES-GCM format is read. An older file is refused here too: the upgrade process takes it (`SECRET_STORE_FILE`), and reading
- * never converts. Only the map's version is in the chain: `format.secret-store.envelope` and `.home-payload` stay at 1 (user 2026-11-08), and
- * a new way of sealing has to raise the map with them (upgrade-chain-design §8.2).
+ * Only the current AES-GCM format is read. Another format is refused and never converted (zero migration, decision 70):
+ * `format.secret-store.envelope` and `.home-payload` stay at 1 (user 2026-11-08).
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -23,8 +22,9 @@ import {
 import { execFileSync } from "node:child_process";
 import { withFileLock } from './file-lock.js';
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { atomicWriteFileSync } from "./atomic-write.js";
-import { assertVersionedFileWritable, type VersionedFile, type VersionedFileStep } from "../versioned-file.js";
+import { assertVersionedFileWritable, type VersionedFile } from "../versioned-file.js";
 import { readProductEnv, resolveHomeSecurityDirectory, resolveMolisWorkHome, runWithMolisWorkHome } from "./local-security-paths.js";
 
 /** Automatic services may use an already unlocked Keychain store without initiating access themselves. */
@@ -66,7 +66,6 @@ export interface SecretStoreBackendInfo {
 }
 
 const FORMAT_VERSION = 1;
-const FORMAT_UPGRADES: readonly VersionedFileStep[] = [];
 const ALG = "aes-256-gcm" as const;
 const KEYCHAIN_SERVICE = "com.molis.work.feed.secretstore";
 const KEYCHAIN_ACCOUNT = "install-master-key";
@@ -103,11 +102,6 @@ function secretsLockDbPath(): string {
  */
 function withSecretsLock<T>(fn: () => T): T {
   return withFileLock(secretsLockDbPath(), fn);
-}
-
-/** Test helper: hold the secrets mutex until `fn` returns. */
-export function holdSecretsLockForTest<T>(fn: () => T): T {
-  return withSecretsLock(fn);
 }
 
 function installKeyPath(): string {
@@ -154,7 +148,7 @@ function readKeychainService(service: string): string | null {
         service,
         "-w",
       ],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 3000 },
+      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 3000, env: hostChildEnvironment(process.env), shell: false },
     );
     const key = out.trim();
     return key || null;
@@ -175,7 +169,7 @@ function keychainItemExists(): boolean {
     execFileSync(
       "security",
       ["find-generic-password", "-a", KEYCHAIN_ACCOUNT, "-s", KEYCHAIN_SERVICE],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 3000 },
+      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 3000, env: hostChildEnvironment(process.env), shell: false },
     );
     return true;
   } catch {
@@ -207,7 +201,7 @@ function writeKeychain(keyB64: string): boolean {
         "-T",
         "/usr/bin/security",
       ],
-      { encoding: "utf8", stdio: "ignore", timeout: 3000 },
+      { encoding: "utf8", stdio: "ignore", timeout: 3000, env: hostChildEnvironment(process.env), shell: false },
     );
     return true;
   } catch {
@@ -368,8 +362,8 @@ function parseSecretsFile(contents: string): SecretsFile {
   return parseSecretsValue(parsed);
 }
 
-/** `security/secrets.json` for the upgrade process. Its steps go through a `SecretStore`, never around it, and its group is the stores it seals (§8.2). */
-export const SECRET_STORE_FILE: VersionedFile<SecretsFile> = { version: FORMAT_VERSION, field: "version", upgrades: FORMAT_UPGRADES, parse: parseSecretsValue };
+/** `security/secrets.json` as a versioned file: another format is refused, never converted. */
+const SECRET_STORE_FILE: VersionedFile<SecretsFile> = { version: FORMAT_VERSION, field: "version", parse: parseSecretsValue };
 
 function parseSecretsValue(parsed: unknown): SecretsFile {
   if (!isRecord(parsed) || !isRecord(parsed.entries)) {
@@ -498,7 +492,8 @@ function saveFile(file: SecretsFile): void {
     backend: file.backend,
     entries: file.entries,
   };
-  atomicWriteFileSync(p, JSON.stringify(payload, null, 2), { mode: 0o600 });
+  // Durable: a credential connected or revoked must survive a power loss as it was answered (an MCP client's registration among them).
+  atomicWriteFileSync(p, JSON.stringify(payload, null, 2), { mode: 0o600, durable: true });
 }
 
 /**
@@ -659,22 +654,6 @@ export function peekSealedEntry(authRef: string): string | null {
   const file = loadFile();
   // Only the file's own entries: a reference named like an object's member (`toString`) is not one.
   return Object.hasOwn(file.entries, authRef) ? file.entries[authRef]! : null;
-}
-
-/**
- * Deletes every entry whose reference starts with `prefix` (a deleted project's secrets), under the same cross-process
- * lock as the store's other writes. Nothing is decrypted, so it needs no master key. Returns how many went.
- */
-export function deleteSecretEntriesWithPrefix(prefix: string): number {
-  if (!prefix) throw new Error("a secret prefix is required");
-  if (!fs.existsSync(secretsPath())) return 0;
-  return withSecretsLock(() => {
-    const file = loadFile();
-    const names = Object.keys(file.entries).filter(name => name.startsWith(prefix));
-    for (const name of names) delete file.entries[name];
-    if (names.length) saveFile(file);
-    return names.length;
-  });
 }
 
 export function readSecretsFileMeta(): {

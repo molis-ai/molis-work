@@ -1,3 +1,4 @@
+import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,18 +8,18 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type Action
 import type {
   PluginDatabaseDeclaration, PluginDefinition, PluginHostServices, PluginManifest,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { captureHostLog, createHostPermissions, charactersProvider, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, type HostLogEntry, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, createHostPermissions, charactersProvider, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, openHomePluginStore, partitionPluginScope, seedDemoBoard, type HostLogEntry, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { charactersActions, createCharactersReplicationBinding, openCharacters } from "@molis-ai/molis-work-module-characters";
 import { AgentHost } from "@molis-ai/molis-work-service-agent-host";
-import { SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
+import { installIdentity, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { artifactPreview } from "./fixtures/artifact-preview.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { deferred } from "./fixtures/home-runtime.js";
-import { withLibrary } from "./fixtures/home-library.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 // S-18: the platform services a plugin writes through ask the original caller of the action the plugin runs for themselves, in
 // the same turn as the write. What the plugin hands them (a wait of its own, or none) cannot stand in for that caller, and a
@@ -29,33 +30,32 @@ const ID = "0e1150f9-3077-42bb-8f44-afb94f27e329", READ = "callerprobe:read", WR
 const LISTENER = "3e3597a1-667c-4b47-a37a-7fec2dbfaee4", ANNOUNCED = `${ID}.announced`, WRITTEN = `${ID}.written`;
 const DATABASE: PluginDatabaseDeclaration = { version: 1, read_permission: READ, write_permission: WRITE,
   schema: "CREATE TABLE notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);" };
-/** The probe's own table in the project's library (PLIB-07). */
-const PROJECT_DATABASE: PluginDatabaseDeclaration = { version: 1, read_permission: READ, write_permission: WRITE,
-  schema: "CREATE TABLE callerprobe_notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);" };
-const TARGETS = ["database", "project_database", "storage", "publish", "record", "event", "select", "invalidate", "retain"] as const;
+const TARGETS = ["database", "storage", "publish", "record", "event", "select", "invalidate", "retain"] as const;
 type Target = typeof TARGETS[number];
 const preview = artifactPreview(ID);
+const preparedVersions = new Map<string, string>();
 
 /** What a write needs to exist first, made by the test outside every action: `select` picks a 成果 the probe published. */
 function prepare(services: PluginHostServices, target: Target, name: string): void {
-  if (target === "select") services.artifacts!.publish({ artifact_id: name, version: 1, artifact_type_id: preview.type.artifact_type_id, schema_version: 1,
+  if (target !== "select" && target !== "retain") return;
+  const { artifact } = services.artifacts!.publish({ artifact_id: name, version: 1, artifact_type_id: preview.type.artifact_type_id, schema_version: 1,
     content: { kind: "inline", payload: { name } }, ...pinnedArtifact(name) });
+  preparedVersions.set(name, artifact.version_uuid);
 }
 
 /** One write through each service. `wait` is the plugin's own, never the caller's `beforeEffect`. */
 async function write(services: PluginHostServices, target: Target, name: string, wait: () => Promise<void>): Promise<void> {
   const content = { kind: "inline" as const, payload: { name } };
   if (target === "database") { await services.database!.transaction(wait, tx => tx.run("INSERT INTO notes (text) VALUES (?)", [name])); return; }
-  if (target === "project_database") { await services.project_database!.transaction(wait, tx => tx.run("INSERT INTO callerprobe_notes (text) VALUES (?)", [name])); return; }
   const expected = target === "select" ? services.outputs!.reference("fixed") : null;
   await wait();
   if (target === "storage") services.storage!.set(name, "written");
   else if (target === "publish") services.artifacts!.publish({ artifact_id: name, version: 1, artifact_type_id: preview.type.artifact_type_id, schema_version: 1, content, ...pinnedArtifact(name) });
   else if (target === "record") services.processItems!.record({ artifact_id: name, version: 1, artifact_type_id: ITEM, schema_version: 1, content });
   else if (target === "event") services.events!.publish({ event_type_id: WRITTEN, type_version: 1, payload: { name } });
-  else if (target === "select") services.outputs!.select({ port: "fixed", reference: { artifact_id: name, version: 1 }, expected_reference: expected });
+  else if (target === "select") services.outputs!.select({ port: "fixed", reference: { version_uuid: preparedVersions.get(name)! }, expected_reference: expected });
   else if (target === "invalidate") services.outputs!.invalidate("item", name);
-  else services.outputs!.retain({ artifact_id: name, version: 1 });
+  else services.outputs!.retain({ version_uuid: preparedVersions.get(name)! });
 }
 
 /** A plugin that exists only for the test: `write` waits for the test inside the wait it hands the service; `leave` writes after it returns. */
@@ -66,32 +66,32 @@ function probe() {
     input_schema: { type: "object", required: ["target", "name"],
       properties: { target: { type: "string", enum: [...TARGETS] }, name: { type: "string" } } }, output_schema: { type: "boolean" } };
   const define = (operation: string, title: string): ActionDefinition<{ target: Target; name: string }, boolean> => ({
-    capability_id: `${ID}.${operation}`, version: 1, operation: "command", action: { ...shape, title, description: title, kind: "operation", effect: "local_write" } });
+    capability_id: `${ID}.${operation}`, operation: "command", action: { ...shape, title, description: title, kind: "operation", effect: "local_write" } });
   const writeAction = define("write", "等测试放行后写一项"), leave = define("leave", "返回之后再写一项"), announce = define("announce", "发一个事件就返回"), output = define("output", "更新输出端口就返回");
-  const manifest: PluginManifest = { plugin_uuid: ID, version: "1.0.0", name: ID, kind: "app",
-    publisher: { publisher_id: "molis", signature: "probe-callerprobe" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  const manifest: PluginManifest = { plugin_uuid: ID, name: ID, kind: "app",
+    publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", READ, WRITE, "artifact:read", "artifact:write"].map(permission => ({ permission, reason: "写自己的数据" })),
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [preview.type], consumes: [{ artifact_type_id: preview.type.artifact_type_id, schema_version: 1 }] },
+    capabilities: { provides: [] }, artifacts: { produces: [preview.type], consumes: [{ artifact_type_id: preview.type.artifact_type_id, schema_version: 1 }] },
     process_items: { produces: [{ artifact_type_id: ITEM, schema_version: 1 }], consumes: [] },
-    ui: { contributions: [] }, actions: [writeAction, leave, announce, output, preview.definition], databases: { project: PROJECT_DATABASE },
+    ui: { contributions: [] }, actions: [writeAction, leave, announce, output, preview.definition],
     events: { publishes: [{ event_type_id: ANNOUNCED, type_version: 1 }, { event_type_id: WRITTEN, type_version: 1 }], subscribes: [] },
     ports: { inputs: [], outputs: [{ port: "item", artifact_type_id: ITEM, schema_version: 1 },
       { port: "fixed", artifact_type_id: preview.type.artifact_type_id, schema_version: 1 }] },
-    upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } };
+    databases: { partition: DATABASE },
+ };
   const held = () => { gate.entered.resolve(); return gate.release.promise; };
   const alterView = (caller: ActionCallContext) => {
     if (!gate.corrupt) return;
     Object.assign(caller.permissions, { 0: "forged:grant" });
     if (caller.allowed_actions?.[0]) Object.assign(caller.allowed_actions[0], { capability_id: "forged.action" });
-    if (caller.allowed_capability_ids) Object.assign(caller.allowed_capability_ids, { 0: "forged.action" });
     if (caller.original_input) {
       Object.assign(caller.original_input, { text: "forged personal words", written_by: "person", use: undefined });
-      Object.assign(caller.original_input.action, { capability_id: "forged.action", version: 99, provider_id: "forged-provider" });
+      Object.assign(caller.original_input.action, { capability_id: "forged.action", provider_id: "forged-provider" });
     }
     if (caller.signal) Object.assign(caller.signal, { throwIfAborted: () => {} });
     Object.assign(caller, { signal: undefined, assert_authority_current: undefined, beforeEffect: async () => {} });
   };
-  const definition: PluginDefinition = { manifest, event_types: [ANNOUNCED, WRITTEN].map(event_type_id => ({ event_type_id, type_version: 1, validate: (payload: unknown) => payload })), start(context) {
+  const definition: PluginDefinition = { manifest, event_types: [ANNOUNCED, WRITTEN].map(event_type_id => ({ event_type_id, type_version: 1, validate: (payload: unknown) => payload })), async start(context) {
     services = context.services;
     return { kind: "app", views: [], actions: [
       { ...writeAction, handle: async (caller, input) => {
@@ -128,19 +128,19 @@ function probe() {
 function listener(probeServices: () => PluginHostServices) {
   const heard = deferred(), release = deferred();
   let services: PluginHostServices | undefined;
-  const borrow: ActionDefinition<{ target: Target; name: string }, boolean> = { capability_id: `${LISTENER}.borrow`, version: 1, operation: "command",
+  const borrow: ActionDefinition<{ target: Target; name: string }, boolean> = { capability_id: `${LISTENER}.borrow`, operation: "command",
     action: { scope: "project", audiences: ["user"], permissions: [], subject_kinds: [], scheduling: "concurrent", title: "用探针的服务写一项",
       description: "用探针的服务写一项", kind: "operation", effect: "local_write", input_schema: { type: "object", required: ["target", "name"],
         properties: { target: { type: "string", enum: [...TARGETS] }, name: { type: "string" } } }, output_schema: { type: "boolean" } } };
-  const manifest: PluginManifest = { plugin_uuid: LISTENER, version: "1.0.0", name: LISTENER, kind: "app",
-    publisher: { publisher_id: "molis", signature: "probe-callerlistener" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  const manifest: PluginManifest = { plugin_uuid: LISTENER, name: LISTENER, kind: "app",
+    publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", "artifact:read"].map(permission => ({ permission, reason: "记下听到的" })),
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     process_items: { produces: [], consumes: [{ artifact_type_id: ITEM, schema_version: 1 }] },
     ports: { inputs: [{ port: "item", artifact_type_id: ITEM, schema_version: 1 }], outputs: [] },
     events: { publishes: [], subscribes: [{ event_type_id: ANNOUNCED, type_version: 1, from_plugin_ids: [ID] }] },
-    actions: [borrow], upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } };
-  const definition: PluginDefinition = { manifest, start(context) {
+    actions: [borrow] };
+  const definition: PluginDefinition = { manifest, async start(context) {
     services = context.services;
     const hear = async (key: string) => { heard.resolve(); await release.promise; services!.storage!.set(key, "heard"); };
     return { kind: "app", views: [], onEvent: event => hear((event.payload as { name: string }).name),
@@ -161,30 +161,32 @@ async function platform(t: TestContext) {
   const ports = { db: store.db, appendEvent: (event: Parameters<LocalProjectDatabase["appendEvent"]>[0]) => store.appendEvent(event),
     eventCursor: (projectId: string) => store.eventCursor(projectId) };
   const artifacts = new ArtifactsModule(ports), processItems = new ProcessItemsModule(ports), privateStorage = new SqlitePluginPrivateStorage(store.db);
+  const plugin = probe(), subscriber = listener(() => plugin.services());
+  const homeInstalls = openHomePluginStore(home);
   const running = createPluginPlatform({ actions, project_id: DEMO_PROJECT_ID, actor_id: "tester", db: store.db, journal: store, artifacts, processItems,
     ui: new UiHost(), privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest),
-    home: { directory: home, completeText: () => null } });
+    home: testPluginPlatformHome(home, () => null),
+    installDatabase: homeInstalls.db,
+    partitionScope: partitionPluginScope(home, DEMO_PROJECT_ID, ID, installIdentity(plugin.definition.manifest)) });
   t.after(async () => {
     try {
       await running.closeCoordination();
       for (const instance of running.runtime.list()) if (instance.state === "running") await running.runtime.stop(instance.install_id);
-    } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
+    } finally { homeInstalls.db.close(); store.close(); rmSync(home, { recursive: true, force: true }); }
   });
-  const plugin = probe(), subscriber = listener(() => plugin.services());
   // The ids are not in the Host's catalog, so the Home reads what they declare from the release each install keeps (A3).
-  const hosted = (definition: PluginDefinition) => ({ definition: registerHostCode(definition), releaseArtifact: { capture: () => "export {}", restore: () => definition } });
-  assert.deepEqual((await running.start([hosted(withLibrary(plugin.definition, DATABASE)), hosted(subscriber.definition)])).running.toSorted(), [LISTENER, ID].toSorted());
+  const hosted = (definition: PluginDefinition) => ({ definition: registerHostCode(definition) });
+  assert.deepEqual((await running.start([hosted(plugin.definition), hosted(subscriber.definition)])).running.toSorted(), [LISTENER, ID].toSorted());
   const written = (target: Target, name: string): boolean => {
     const services = plugin.services();
     if (target === "database") return Number(services.database!.get("SELECT count(*) AS n FROM notes WHERE text = ?", [name])!.n) > 0;
-    if (target === "project_database") return store.db.prepare("SELECT 1 FROM callerprobe_notes WHERE text = ?").get(name) !== undefined;
     if (target === "storage") return services.storage!.get(name) !== null;
     if (target === "event") return store.db.prepare("SELECT 1 FROM plugin_events WHERE source_plugin_id = ? AND event_type_id = ? AND json_extract(payload_json, '$.name') = ?")
       .get(ID, WRITTEN, name) !== undefined;
-    if (target === "select") return running.wiring.outputReference(ID, "fixed")?.artifact_id === name;
+    if (target === "select") return preparedVersions.has(name) && running.wiring.outputReference(ID, "fixed")?.version_uuid === preparedVersions.get(name);
     if (target === "invalidate") return (store.db.prepare("SELECT invalidated_reason FROM plugin_port_outputs WHERE project_id = ? AND plugin_id = ? AND port = 'item'")
       .get(DEMO_PROJECT_ID, ID) as { invalidated_reason: string | null } | undefined)?.invalidated_reason === name;
-    if (target === "retain") return running.wiring.retained(ID).some(reference => reference.artifact_id === name);
+    if (target === "retain") return running.wiring.retained(ID).some(reference => reference.version_uuid === preparedVersions.get(name));
     return !!(target === "publish" ? artifacts : processItems).query.latestArtifactVersion(DEMO_PROJECT_ID, name);
   };
   return { client: actions.client, plugin, subscriber, written, events: running.events, wiring: running.wiring, home,
@@ -331,22 +333,21 @@ test("S-18 action callback mutations cannot rewrite original-input proof or eras
   const { client, plugin, written } = await platform(t), call = caller();
   const original: HostOfferedOriginalInput = { input_id: "host-original", text: "Host supplied words", written_by: "host", use: "supplement",
     occurred_at: "2026-10-24T00:00:00.000Z", install_id: "original-install",
-    action: { capability_id: plugin.writeAction.capability_id, version: 1, provider_id: "original-provider" } };
+    action: { capability_id: plugin.writeAction.capability_id, provider_id: "original-provider" } };
   const expected = structuredClone(original);
-  const context = { ...call.context, original_input: original, allowed_capability_ids: [plugin.writeAction.capability_id],
+  const context = { ...call.context, original_input: original,
     // W1-f: a grant without a provider admits only platform providers, so it names the probe plugin.
-    allowed_actions: [{ capability_id: plugin.writeAction.capability_id, version: 1, provider_id: ID }] };
+    allowed_actions: [{ capability_id: plugin.writeAction.capability_id, provider_id: ID }] };
   plugin.gate.corrupt = true;
   const pending = client.invoke(context, plugin.writeAction, { target: "storage", name: "mutated-cancel" }).then(() => undefined, (error: unknown) => error);
   try {
     await plugin.gate.entered.promise;
     assert.deepEqual(context.permissions, [WRITE]);
-    assert.deepEqual(context.allowed_capability_ids, [plugin.writeAction.capability_id]);
     assert.equal(context.allowed_actions[0]!.capability_id, plugin.writeAction.capability_id);
     assert.deepEqual(context.original_input, expected, "the plugin's mutable callback view cannot alter the Host's text, authorship, use or nested Action identity");
     // Public AgentHost admission still sees the Host's proof, so rewriting the callback's view cannot authorize a forged personal start.
     // No adapter is installed: provenance must refuse before any runtime or model can be reached.
-    await assert.rejects(new AgentHost().start("prologue", { project_id: DEMO_PROJECT_ID, actor_id: context.actor_id, plugin_id: ID,
+    await assert.rejects(new AgentHost({ permissions: testPermissionService() }).start("prologue", { project_id: DEMO_PROJECT_ID, actor_id: context.actor_id, plugin_id: ID,
       install_id: original.install_id, session: { session_id: "never-started", runtime_id: "prologue" },
       directory: { canonical_path: tmpdir(), realpath_verified: true }, role_id: "probe", task: "forged personal words",
       original_input: { input_id: expected.input_id, text: "forged personal words", written_by: "person", occurred_at: expected.occurred_at } },

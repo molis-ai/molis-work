@@ -2,42 +2,30 @@ import assert from "node:assert/strict";
 import fs, { chmodSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PLUGIN_DATA_EXPORT_PERMISSION, PLUGIN_DATA_PROVIDER_ID, pluginDataActions, type HomePluginDatabaseDeclaration, type PluginDataExportResult, type PluginDataSectionDeclaration, type PluginInstanceRecord, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { pluginManifestDigest, SqlitePluginRuntimeReleaseArtifactRepository, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
-import { applySqliteBaseline, homeSqlitePath, openBaselineHomeSqlite, openPartitionLibrary, pluginLibraryFile } from "@molis-ai/molis-work-storage";
+import { PLUGIN_DATA_EXPORT_PERMISSION, PLUGIN_DATA_PROVIDER_ID, pluginDataActions, type PluginDatabaseDeclaration, type PluginDataExportResult, type PluginDataSectionDeclaration, type PluginInstanceRecord, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { pluginManifestDigest, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { openHomePluginStore } from "@molis-ai/molis-work-app-local-host";
+import { applySqliteBaseline, homeSqlitePath, openPartitionLibrary, pluginLibraryFile } from "@molis-ai/molis-work-storage";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { partitionOwnerFiles, partitionOwnerFilesProbe } from "./fixtures/partition-plugin-fixture-b.js";
+import m_plugin_owner_files_registration_assert from "node:assert/strict";
+import { existsSync as m_plugin_owner_files_registration_existsSync, mkdtempSync, readFileSync as m_plugin_owner_files_registration_readFileSync, rmSync as m_plugin_owner_files_registration_rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join as m_plugin_owner_files_registration_join } from "node:path";
+import m_plugin_owner_files_registration_test from "node:test";
+import { partitionRoot } from "@molis-ai/molis-work-module-projects";
+import { grantPartitionFixture, serveHomeRuntime as m_plugin_owner_files_registration_serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { partitionOwnerFiles as m_plugin_owner_files_registration_partitionOwnerFiles, partitionOwnerFilesProbe as m_plugin_owner_files_registration_partitionOwnerFilesProbe } from "./fixtures/partition-plugin-fixture-b.js";
+import { ownerFilesProbe, ownerFilesProject } from "./fixtures/plugin-owner-files.js";
 
-/** The Home's ledger of installed plugins' libraries (`installed-plugin-libraries.ts`), as the Host makes it. */
-const LEDGER_BASELINE = { version: 1, schema: `
-    CREATE TABLE IF NOT EXISTS plugin_home_libraries (
-      plugin_id TEXT PRIMARY KEY,
-      publisher_signature TEXT NOT NULL,
-      version INTEGER NOT NULL CHECK (version >= 1),
-      schema_digest TEXT NOT NULL,
-      created_at TEXT NOT NULL
-    );
-  ` };
-/** A Home library of an installed plugin, at `<Home>/libraries/<plugin_uuid>.db`, as the Host makes one when the plugin starts: the library
- * under its own baseline, bound to the Home's storage space, without the ledger's row. */
-function homeLibrary(home: string, pluginUuid: string, declaration: HomePluginDatabaseDeclaration): string {
-  const root = realpathSync(home), file = pluginLibraryFile(root, pluginUuid);
-  openPartitionLibrary({ homeDirectory: root, partitionRoot: root, pluginUuid, initialize: db => applySqliteBaseline(db, file, declaration) }).close();
-  return file;
-}
-/** The same library and the ledger's row for it, naming the publisher of the install record (`openInstalledPluginLibrary`). */
-function ledgerLibrary(home: string, owner: { plugin_id: string; publisher_signature: string }, declaration: HomePluginDatabaseDeclaration): string {
-  const file = homeLibrary(home, owner.plugin_id, declaration);
-  const ledger = openBaselineHomeSqlite(home, "plugin-libraries", LEDGER_BASELINE);
-  try {
-    ledger.prepare("INSERT INTO plugin_home_libraries (plugin_id, publisher_signature, version, schema_digest, created_at) VALUES (?, ?, ?, ?, ?)")
-      .run(owner.plugin_id, owner.publisher_signature, declaration.version, createHash("sha256").update(declaration.schema).digest("hex"), new Date().toISOString());
-  } finally { ledger.close(); }
+/** A partition library of an installed plugin, at `<partitionRoot>/libraries/<plugin_uuid>.db`, bound to the Home's storage space. */
+function partitionLibrary(home: string, partitionRoot: string, pluginUuid: string, declaration: PluginDatabaseDeclaration): string {
+  const root = realpathSync(home), pRoot = realpathSync(partitionRoot), file = pluginLibraryFile(pRoot, pluginUuid);
+  openPartitionLibrary({ homeDirectory: root, partitionRoot: pRoot, pluginUuid, initialize: db => applySqliteBaseline(db, file, declaration) }).close();
   return file;
 }
 
@@ -69,8 +57,8 @@ test("SHF-IO-S03 SHF-IO-S06 owner files keep Unicode bytes, exclusive creates an
     writer.mkdir("documents/保留 空格"); writer.writeFile("documents/保留 空格/原件.txt", bytes, "create"); bytes.fill(0);
     assert.equal(Buffer.from(writer.read("documents/保留 空格/原件.txt")!).toString(), "中文\u0000original", "synchronous writes consume bytes before returning");
     writer.copyFile("documents/保留 空格/原件.txt", "documents/copy.txt");
-    assert.throws(() => writer.copyFile("documents/copy.txt", "documents/copy.txt"));
-    assert.throws(() => writer.writeFile("documents/copy.txt", Buffer.from("overwrite"), "create"));
+    assert.throws(() => writer.copyFile("documents/copy.txt", "documents/copy.txt"), { code: "host.owner_file_exists" });
+    assert.throws(() => writer.writeFile("documents/copy.txt", Buffer.from("overwrite"), "create"), { code: "host.owner_file_exists" });
     assert.throws(() => writer.writeFile("documents/missing.txt", Buffer.from("missing"), "replace"), { code: "ENOENT" });
     writer.writeFile("documents/copy.txt", Buffer.from("short"), "replace");
     writer.replaceFileAtomic("catalog.json", Buffer.from("complete catalog"));
@@ -98,8 +86,8 @@ test("SHF-IO-S03 invalid paths fail before creating any parent and undeclared ro
     await assert.rejects(run.read(client => client.stat(relative)), /路径|声明/u, relative);
     assert.equal(existsSync(root), false, relative);
   }
-  await assert.rejects(run.write(writer => writer.mkdir("catalog.json")));
-  await assert.rejects(run.write(writer => writer.removeTree("documents")));
+  await assert.rejects(run.write(writer => writer.mkdir("catalog.json")), { code: "host.owner_file_invalid" });
+  await assert.rejects(run.write(writer => writer.removeTree("documents")), { code: "host.owner_file_invalid" });
   assert.equal(existsSync(root), false);
 });
 
@@ -113,24 +101,24 @@ test("SHF-IO-S03 symlinks, special nodes, file parents and directory-as-file are
   mkdirSync(join(directory, "folder")); writeFileSync(join(directory, "file-parent"), "ordinary");
   execFileSync("mkfifo", [join(directory, "pipe")]);
   for (const relative of ["documents/linked", "documents/linked-parent/child", "documents/pipe", "documents/folder", "documents/file-parent/child"]) {
-    await assert.rejects(run.read(client => client.read(relative)), undefined, relative);
-    await assert.rejects(run.write(writer => writer.writeFile(relative, Buffer.from("refused"), "replace")), undefined, relative);
+    await assert.rejects(run.read(client => client.read(relative)), () => true, relative);
+    await assert.rejects(run.write(writer => writer.writeFile(relative, Buffer.from("refused"), "replace")), () => true, relative);
   }
   await assert.rejects(run.read(client => client.list("documents")), { code: "host.owner_file_unsafe" });
   await assert.rejects(run.read(client => client.stat("documents/pipe")), { code: "host.owner_file_unsafe" });
   for (const relative of ["documents/linked", "documents/pipe"]) {
-    await assert.rejects(run.write(writer => writer.setAccess(relative, "readonly")));
-    await assert.rejects(run.write(writer => writer.removeTree(relative)));
-    await assert.rejects(run.write(writer => writer.replaceFileAtomic(relative, Buffer.from("refused"))));
+    await assert.rejects(run.write(writer => writer.setAccess(relative, "readonly")), { code: "host.owner_file_unsafe" });
+    await assert.rejects(run.write(writer => writer.removeTree(relative)), { code: "host.owner_file_unsafe" });
+    await assert.rejects(run.write(writer => writer.replaceFileAtomic(relative, Buffer.from("refused"))), { code: "host.owner_file_unsafe" });
   }
   assert.equal(readFileSync(join(outside, "original"), "utf8"), "another owner");
   assert.equal(existsSync(join(outside, "child")), false);
   rmSync(directory, { recursive: true }); symlinkSync(outside, directory);
-  await assert.rejects(run.write(writer => writer.mkdir("documents/new")));
-  await assert.rejects(run.read(client => client.list("documents")));
+  await assert.rejects(run.write(writer => writer.mkdir("documents/new")), { code: "host.owner_file_unsafe" });
+  await assert.rejects(run.read(client => client.list("documents")), { code: "host.owner_file_unsafe" });
   rmSync(directory); rmSync(root, { recursive: true }); symlinkSync(outside, root);
-  await assert.rejects(run.read(client => client.stat("documents")));
-  await assert.rejects(run.write(writer => writer.writeFile("catalog.json", Buffer.from("refused"), "create")));
+  await assert.rejects(run.read(client => client.stat("documents")), { code: "host.owner_file_unsafe" });
+  await assert.rejects(run.write(writer => writer.writeFile("catalog.json", Buffer.from("refused"), "create")), { code: "host.owner_file_unsafe" });
   assert.deepEqual(readdirSync(outside), ["original"]);
 });
 
@@ -143,12 +131,12 @@ test("SHF-IO-S03 hard links are refused by every file primitive and unsafe remov
   for (const read of [(client: ReturnType<typeof probe.client>) => client.stat("documents/tree/hard"), (client: ReturnType<typeof probe.client>) => client.read("documents/tree/hard"), (client: ReturnType<typeof probe.client>) => client.list("documents/tree")]) {
     await assert.rejects(run.read(read), { code: "host.owner_file_unsafe" });
   }
-  await assert.rejects(run.write(writer => writer.copyFile("documents/tree/hard", "documents/new")));
-  await assert.rejects(run.write(writer => writer.copyFile("documents/source", "documents/tree/hard")));
-  await assert.rejects(run.write(writer => writer.writeFile("documents/tree/hard", Buffer.from("bad"), "replace")));
-  await assert.rejects(run.write(writer => writer.replaceFileAtomic("documents/tree/hard", Buffer.from("bad"))));
-  await assert.rejects(run.write(writer => writer.setAccess("documents/tree/hard", "readonly")));
-  await assert.rejects(run.write(writer => writer.removeTree("documents/tree")));
+  await assert.rejects(run.write(writer => writer.copyFile("documents/tree/hard", "documents/new")), { code: "host.owner_file_unsafe" });
+  await assert.rejects(run.write(writer => writer.copyFile("documents/source", "documents/tree/hard")), { code: "host.owner_file_unsafe" });
+  await assert.rejects(run.write(writer => writer.writeFile("documents/tree/hard", Buffer.from("bad"), "replace")), { code: "host.owner_file_unsafe" });
+  await assert.rejects(run.write(writer => writer.replaceFileAtomic("documents/tree/hard", Buffer.from("bad"))), { code: "host.owner_file_unsafe" });
+  await assert.rejects(run.write(writer => writer.setAccess("documents/tree/hard", "readonly")), { code: "host.owner_file_unsafe" });
+  await assert.rejects(run.write(writer => writer.removeTree("documents/tree")), { code: "host.owner_file_unsafe" });
   assert.equal(readFileSync(join(directory, "tree/good"), "utf8"), "keep");
   assert.equal(readFileSync(outside, "utf8"), "outside");
   assert.equal(statSync(outside).mode, outsideMode);
@@ -163,13 +151,13 @@ test("SHF-IO-S06 atomic rename failure keeps old bytes and removes only its temp
   // Inject a real permission failure after the temporary file has been written and closed.
   const rename = fs.renameSync, targetFile = realpathSync(join(root, "catalog.json"));
   let attempted = false;
-  const failing = t.mock.method(fs, "renameSync", (source, target) => {
+  const failing = t.mock.method(fs, "renameSync", (source: fs.PathLike, target: fs.PathLike) => {
     if (target !== targetFile) return rename(source, target);
     attempted = true; assert.equal(readFileSync(source, "utf8"), "new catalog"); chmodSync(root, 0o500);
     try { return rename(source, target); } finally { chmodSync(root, 0o700); }
   });
   syncBuiltinESMExports();
-  try { await assert.rejects(run.write(writer => writer.replaceFileAtomic("catalog.json", Buffer.from("new catalog")))); }
+  try { await assert.rejects(run.write(writer => writer.replaceFileAtomic("catalog.json", Buffer.from("new catalog"))), { code: "EACCES" }); }
   finally { failing.mock.restore(); syncBuiltinESMExports(); }
   assert.equal(attempted, true);
   assert.equal(readFileSync(join(root, "catalog.json"), "utf8"), "old catalog");
@@ -186,49 +174,39 @@ test("SHF-IO-S06 atomic rename failure keeps old bytes and removes only its temp
 });
 
 test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, unowned Home DB, and non-partitioned Home tables without project_id under project scope", async t => {
-  const ownedDecl: HomePluginDatabaseDeclaration = {
+  const ownedDecl: PluginDatabaseDeclaration = {
     version: 1,
     read_permission: "p06data:read",
     write_permission: "p06data:write",
     schema: "CREATE TABLE p06_notes (id INTEGER PRIMARY KEY, label TEXT NOT NULL); CREATE TABLE p06_kv (k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID;",
   };
-  const unownedDecl: HomePluginDatabaseDeclaration = {
-    version: 1,
-    read_permission: "p06unowned:read",
-    write_permission: "p06unowned:write",
-    schema: "CREATE TABLE orphan_rows (id INTEGER PRIMARY KEY, body TEXT NOT NULL);",
-  };
-  const quarantinedDecl: HomePluginDatabaseDeclaration = {
+  const quarantinedDecl: PluginDatabaseDeclaration = {
     version: 1,
     read_permission: "p06q:read",
     write_permission: "p06q:write",
     schema: "CREATE TABLE q_rows (id INTEGER PRIMARY KEY, body TEXT NOT NULL);",
   };
 
-  const makeManifest = (pluginId: string, signature: string, homeDb: HomePluginDatabaseDeclaration): PluginManifest => ({
+  const makeManifest = (pluginId: string, author: string, partitionDb: PluginDatabaseDeclaration): PluginManifest => ({
     plugin_uuid: pluginId,
-    version: "1.0.0",
     name: pluginId,
     kind: "app",
-    publisher: { publisher_id: "third-party", signature },
+    publisher: { publisher_id: author },
     entrypoints: [{ deployment: "local", entrypoint: "./plugin.mjs" }],
     permissions: [
       { permission: "storage:private", reason: "private storage" },
-      { permission: homeDb.read_permission, reason: "read" },
-      { permission: homeDb.write_permission, reason: "write" },
+      { permission: partitionDb.read_permission, reason: "read" },
+      { permission: partitionDb.write_permission, reason: "write" },
     ],
-    capabilities: { provides: [], consumes: [] },
+    capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] },
     ui: { contributions: [] },
-    runtime: { scope: "home" },
-    databases: { home: homeDb },
+    databases: { partition: partitionDb },
   });
 
   const ownedId = "e873a6ce-5d15-48f2-a6b7-7dd66ba7904e";
-  const unownedId = "b1762082-2a17-40ec-914d-463bf0c4b9f9";
   const quarantinedId = "530c1ec6-9e6a-4c5f-a60a-b0ed5d79e4f4";
   const ownedManifest = makeManifest(ownedId, "sig-p06-owned", ownedDecl);
-  const unownedManifest = makeManifest(unownedId, "sig-p06-unowned", unownedDecl);
   const quarantinedManifest = makeManifest(quarantinedId, "sig-p06-quarantined", quarantinedDecl);
 
   const f = await serveHomeRuntime(t);
@@ -238,32 +216,21 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
   const sectionsRef = { ...pluginDataActions.sections, provider_id: PLUGIN_DATA_PROVIDER_ID };
   const exportRef = { ...pluginDataActions.export, provider_id: PLUGIN_DATA_PROVIDER_ID };
 
-  // Ensure plugin-runtime DB exists, then record three third-party installed plugins (running, unowned, quarantined).
-  await f.host.homePlugins!.ready();
+  // Ensure home.db install table exists, then record third-party installed plugins (running and quarantined).
+  openHomePluginStore(f.home).db.close();
   {
-    const db = new DatabaseSync(homeSqlitePath(f.home, "plugin-runtime"));
+    const db = new DatabaseSync(homeSqlitePath(f.home, "home"));
     try {
       const installs = new SqlitePluginRuntimeRepository(db);
-      const releases = new SqlitePluginRuntimeReleaseArtifactRepository(db);
       const now = new Date().toISOString();
       const seedInstall = (manifest: PluginManifest, state: PluginInstanceRecord["state"]) => {
         const digest = pluginManifestDigest(manifest);
-        releases.save({
-          plugin_id: manifest.plugin_uuid,
-          publisher_signature: manifest.publisher.signature,
-          version: manifest.version,
-          manifest_digest: digest,
-          manifest,
-          module_source: "export default {};",
-        });
         installs.save({
-          install_id: `install-${manifest.plugin_uuid}`,
+          // A5: the installation that owns the data is keyed by the manifest UUID.
+          install_id: manifest.plugin_uuid,
           installation_generation: "1",
           plugin_id: manifest.plugin_uuid,
-          version: manifest.version,
-          publisher_id: manifest.publisher.publisher_id,
-          publisher_signature: manifest.publisher.signature,
-          publisher_trust: "pinned",
+          publisher_id: manifest.publisher!.publisher_id,
           manifest_digest: digest,
           deployment: "local",
           selected_entrypoint: "./index.js",
@@ -276,10 +243,9 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
           updated_at: now,
           uninstalled_at: null,
           retain_private_data: false,
-        });
+        }, manifest);
       };
       seedInstall(ownedManifest, "running");
-      seedInstall(unownedManifest, "running");
       seedInstall(quarantinedManifest, "quarantined");
     } finally {
       db.close();
@@ -294,10 +260,10 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
     permissions: [PLUGIN_DATA_EXPORT_PERMISSION],
   };
   const forbiddenCallers: Array<[string, ActionCallContext]> = [
-    ["agent", { ...basePerson, audience: "agent", actor_kind: "runtime" }],
-    ["plugin", { ...basePerson, audience: "plugin", actor_kind: "runtime" }],
-    ["workflow", { ...basePerson, audience: "workflow", actor_kind: "runtime" }],
-    ["mcp", { ...basePerson, audience: "mcp", actor_kind: "runtime" }],
+    ["agent", { ...basePerson, audience: "agent", principal: { kind: "assistant" } }],
+    ["plugin", { ...basePerson, audience: "plugin", principal: { kind: "plugin", plugin_uuid: "00000000-0000-4000-8000-000000000001" } }],
+    ["workflow", { ...basePerson, audience: "workflow", principal: { kind: "workflow", workflow_id: "wf-1" } }],
+    ["mcp", { ...basePerson, audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp-1" } }],
     ["delegated", { ...basePerson, delegated_by: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" }],
     ["calling_plugin_uuid", { ...basePerson, calling_plugin_uuid: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" }],
     ["host_plugin", {
@@ -351,24 +317,9 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
     (error: unknown) => error instanceof ActionError && error.code === "host.plugin_data_not_found",
   );
 
-  // 3. Unowned Home DB file on disk without a plugin-libraries ledger row is refused.
-  const unownedDbPath = homeLibrary(f.home, unownedId, unownedDecl);
-  {
-    const db = new DatabaseSync(unownedDbPath);
-    try {
-      db.prepare("INSERT INTO orphan_rows(id, body) VALUES (1, 'forged')").run();
-    } finally {
-      db.close();
-    }
-  }
-  await assert.rejects(
-    homeClient.invoke(homePerson, exportRef, { plugin_id: unownedId }),
-    (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden",
-    "unowned Home DB without ledger ownership row is refused",
-  );
-
-  // 4. Ledger-owned non-partitioned Home DB without project_id column: refused under project scope, deterministic under Home scope.
-  const ownedDbPath = ledgerLibrary(f.home, { plugin_id: ownedId, publisher_signature: ownedManifest.publisher.signature }, ownedDecl);
+  // 3. Partition DB export under project scope requires project_id and exports deterministically.
+  const projectRoot = dirname(project.reference.storage_key);
+  const ownedDbPath = partitionLibrary(f.home, projectRoot, ownedId, ownedDecl);
   {
     const db = new DatabaseSync(ownedDbPath);
     try {
@@ -378,43 +329,20 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
       db.close();
     }
   }
-  await assert.rejects(
-    projectClient.invoke(basePerson, exportRef, { plugin_id: ownedId, project_id: project.project_id }),
-    (error: unknown) => error instanceof ActionError && error.code === "actions.scope_mismatch",
-    "non-partitioned Home table lacking project_id must fail closed under project scope",
-  );
-  const homeExport = await homeClient.invoke(homePerson, exportRef, { plugin_id: ownedId }) as PluginDataExportResult;
-  assert.equal(homeExport.sections.length, 1);
-  const items = homeExport.sections[0]!.items as Array<{ table: string; rows: Array<Record<string, unknown>> }>;
+  const projectExport = await projectClient.invoke(basePerson, exportRef, { plugin_id: ownedId, project_id: project.project_id }) as PluginDataExportResult;
+  assert.equal(projectExport.sections.length, 1);
+  const items = projectExport.sections[0]!.items as Array<{ table: string; rows: Array<Record<string, unknown>> }>;
   assert.deepEqual(items.find(item => item.table === "p06_notes")?.rows.map(row => row.label), ["first", "second"]);
   assert.deepEqual(items.find(item => item.table === "p06_kv")?.rows.map(row => row.k), ["a", "b"]);
 
-  // 5. Cross-publisher mismatch in plugin-libraries ledger is refused, and so is a ledger row whose structure is not the plugin's current declaration.
-  const editLedger = (sql: string, ...values: string[]) => {
-    const ledgerDb = new DatabaseSync(homeSqlitePath(f.home, "plugin-libraries"));
-    try { ledgerDb.prepare(sql).run(...values); } finally { ledgerDb.close(); }
-  };
-  editLedger("UPDATE plugin_home_libraries SET publisher_signature = 'other-publisher' WHERE plugin_id = ?", ownedId);
-  await assert.rejects(
-    homeClient.invoke(homePerson, exportRef, { plugin_id: ownedId }),
-    (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden",
-    "cross-publisher Home DB ledger mismatch is refused",
-  );
-  editLedger("UPDATE plugin_home_libraries SET publisher_signature = ?, schema_digest = ? WHERE plugin_id = ?", ownedManifest.publisher.signature, "0".repeat(64), ownedId);
-  await assert.rejects(
-    homeClient.invoke(homePerson, exportRef, { plugin_id: ownedId }),
-    (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden",
-    "a ledger row whose structure differs from the declaration is refused",
-  );
-
-  // 6. P1-2: project-scoped export refuses Home-level owner_files for built-in Shelf, third-party Home sandbox plugins,
+  // 4. P1-2: project-scoped export refuses Home-level owner_files for built-in Shelf, third-party Home sandbox plugins,
   //    and non-builtin execution: "host" plugins (never falling back to real homeDirectory).
   const shelfDir = join(f.home, "plugin-files", "system.shelf");
   mkdirSync(shelfDir, { recursive: true });
   writeFileSync(join(shelfDir, "catalog.json"), JSON.stringify({ copies: [{ id: "cross-project-secret" }] }));
   assert.ok(
     listed.sections.some(section => section.plugin_id === "system.shelf" && section.scope === "home"),
-    "built-in Shelf without databases and with runtime.scope=home must declare home-scoped sections",
+    "the registered Shelf host surface declares Home sections",
   );
   const shelfHomeExport = await homeClient.invoke(homePerson, exportRef, { plugin_id: "system.shelf" }) as PluginDataExportResult;
   assert.ok(shelfHomeExport.sections.some(section => section.files?.some(file => file.path === "catalog.json")), "Shelf exports under Home scope");
@@ -427,7 +355,7 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
   const homeSandboxFilesId = "ce6fa56d-fde4-4cb4-a4f6-da8750eb5373";
   const hostExecFilesId = "ee8d5152-0ef7-4328-825b-4aa26333ffcc";
   const multiInstallId = "08bb4f73-4d6a-4168-9915-19e936493774";
-  const hardenedDbDecl: HomePluginDatabaseDeclaration = {
+  const hardenedDbDecl: PluginDatabaseDeclaration = {
     version: 1,
     read_permission: "p23multi:read",
     write_permission: "p23multi:write",
@@ -435,22 +363,22 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
   };
 
   const homeSandboxFilesManifest: PluginManifest = {
-    plugin_uuid: homeSandboxFilesId, version: "1.0.0", name: "Home Sandbox Files",
-    kind: "app", publisher: { publisher_id: "third-party", signature: "sig-home-sandbox-files" },
+    plugin_uuid: homeSandboxFilesId, name: "Home Sandbox Files",
+    kind: "app", publisher: { publisher_id: "third-party" },
     entrypoints: [{ deployment: "local", entrypoint: "./plugin.mjs" }],
     permissions: [
       { permission: "storage:private", reason: "storage" },
       { permission: "owner-files:read", reason: "read" },
       { permission: "owner-files:write", reason: "write" },
     ],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     runtime: { scope: "home" },
     owner_files: { entries: [{ name: "notes", kind: "directory" }], read_permission: "owner-files:read", write_permission: "owner-files:write" },
   };
   const hostExecFilesManifest: PluginManifest = {
     ...homeSandboxFilesManifest,
     plugin_uuid: hostExecFilesId, name: "Host Exec Forged",
-    publisher: { publisher_id: "third-party", signature: "sig-host-exec-forged" },
+    publisher: { publisher_id: "third-party" },
     owner_files: { entries: [{ name: "catalog.json", kind: "file" }], read_permission: "owner-files:read", write_permission: "owner-files:write" },
   };
   const multiActiveManifest: PluginManifest = {
@@ -459,114 +387,85 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
   };
   const multiRetainedManifest: PluginManifest = {
     ...makeManifest(multiInstallId, "sig-multi-old", hardenedDbDecl),
-    version: "0.9.0",
     owner_files: { entries: [{ name: "old-notes", kind: "directory" }], read_permission: "owner-files:read", write_permission: "owner-files:write" },
   };
 
   {
-    const homeDb = new DatabaseSync(homeSqlitePath(f.home, "plugin-runtime"));
+    const homeDb = new DatabaseSync(homeSqlitePath(f.home, "home"));
     try {
       const installs = new SqlitePluginRuntimeRepository(homeDb);
-      const releases = new SqlitePluginRuntimeReleaseArtifactRepository(homeDb);
       const now = new Date().toISOString();
       const seedRow = (
         manifest: PluginManifest,
         opts: { installId: string; execution: "sandbox" | "host"; state: PluginInstanceRecord["state"]; retain?: boolean; updatedAt?: string },
       ) => {
         const digest = pluginManifestDigest(manifest);
-        releases.save({
-          plugin_id: manifest.plugin_uuid, publisher_signature: manifest.publisher.signature, version: manifest.version,
-          manifest_digest: digest, manifest, module_source: "export default {};",
-        });
         installs.save({
-          install_id: opts.installId, installation_generation: "1", plugin_id: manifest.plugin_uuid, version: manifest.version,
-          publisher_id: manifest.publisher.publisher_id, publisher_signature: manifest.publisher.signature, publisher_trust: "pinned",
-          manifest_digest: digest, deployment: "local", selected_entrypoint: "./index.js", execution: opts.execution,
+          install_id: opts.installId, installation_generation: "1", plugin_id: manifest.plugin_uuid,
+          publisher_id: manifest.publisher!.publisher_id, manifest_digest: digest, deployment: "local", selected_entrypoint: "./index.js", execution: opts.execution,
           state: opts.state, recovery_count: 0, last_error_code: null, grants: ["storage:private"],
           installed_at: now, updated_at: opts.updatedAt ?? now,
           uninstalled_at: opts.state === "uninstalled" ? now : null, retain_private_data: opts.retain === true,
-        });
+        }, manifest);
       };
-      seedRow(homeSandboxFilesManifest, { installId: "install-p12-home-sandbox", execution: "sandbox", state: "running" });
-      seedRow(hostExecFilesManifest, { installId: "install-p12-host-exec", execution: "host", state: "running" });
-      // Active install has lexicographically EARLIER install_id than uninstalled-retained row (would be overwritten by naive ORDER BY install_id).
-      seedRow(multiActiveManifest, { installId: "install-aaa-active", execution: "sandbox", state: "running", updatedAt: "2026-11-20T00:00:00.000Z" });
+      seedRow(homeSandboxFilesManifest, { installId: homeSandboxFilesId, execution: "sandbox", state: "running" });
+      seedRow(hostExecFilesManifest, { installId: hostExecFilesId, execution: "host", state: "running" });
+      // A5: a newer retained row claiming the UUID under another install_id must never supply its files.
+      seedRow(multiActiveManifest, { installId: multiInstallId, execution: "sandbox", state: "running", updatedAt: "2026-11-20T00:00:00.000Z" });
       seedRow(multiRetainedManifest, { installId: "install-zzz-retained", execution: "sandbox", state: "uninstalled", retain: true, updatedAt: "2026-11-21T00:00:00.000Z" });
     } finally {
       homeDb.close();
     }
   }
 
-  // Write real Home sandbox owner_files for homeSandboxFilesId and multiInstallId.
-  const hsNotesDir = join(f.home, "plugin-files", homeSandboxFilesId, "notes");
-  mkdirSync(hsNotesDir, { recursive: true });
-  writeFileSync(join(hsNotesDir, "cross.txt"), "home-only-secret");
-  const hsHomeExport = await homeClient.invoke(homePerson, exportRef, { plugin_id: homeSandboxFilesId }) as PluginDataExportResult;
-  assert.equal(hsHomeExport.sections[0]?.files?.length, 1, "third-party Home sandbox owner_files export under Home scope");
-  await assert.rejects(
-    projectClient.invoke(basePerson, exportRef, { plugin_id: homeSandboxFilesId, project_id: project.project_id }),
-    (error: unknown) => error instanceof ActionError && error.code === "actions.scope_mismatch",
-    "third-party Home sandbox owner_files must be refused under project scope",
-  );
-
-  // Non-builtin execution: "host" plugin must never fall back to real homeDirectory under Home or project scope.
-  await assert.rejects(
-    homeClient.invoke(homePerson, exportRef, { plugin_id: hostExecFilesId }),
-    (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden",
-    "non-builtin execution:host plugin must be refused under Home scope",
-  );
+  // A personal package executes in the partition. Its Manifest cannot select the Home file tree.
+  const rootNotes = join(f.home, "plugin-files", homeSandboxFilesId, "notes");
+  const projectNotes = join(projectRoot, "plugin-files", homeSandboxFilesId, "notes");
+  mkdirSync(rootNotes, { recursive: true }); mkdirSync(projectNotes, { recursive: true });
+  writeFileSync(join(rootNotes, "cross.txt"), "home-only-secret");
+  writeFileSync(join(projectNotes, "project.txt"), "project file");
+  await assert.rejects(homeClient.invoke(homePerson, exportRef, { plugin_id: homeSandboxFilesId }),
+    { code: "host.plugin_data_project_required" });
+  const personalFiles = await projectClient.invoke(basePerson, exportRef, { plugin_id: homeSandboxFilesId }) as PluginDataExportResult;
+  assert.deepEqual(personalFiles.sections.flatMap(section => section.files?.map(file => [file.path, file.content_base64]) ?? []),
+    [["notes/project.txt", Buffer.from("project file").toString("base64")]]);
+  await assert.rejects(homeClient.invoke(homePerson, exportRef, { plugin_id: hostExecFilesId }),
+    { code: "host.plugin_data_project_required" });
   await assert.rejects(
     projectClient.invoke(basePerson, exportRef, { plugin_id: hostExecFilesId, project_id: project.project_id }),
     (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden",
     "non-builtin execution:host plugin must be refused under project scope",
   );
 
-  // 7. P2-3: multi-install selection prefers active over uninstalled-retained regardless of install_id order,
-  //    (A project library keeps no install rows since batch 109-3, so there is no project-only install to borrow a publisher from.)
-  const multiDbFile = ledgerLibrary(f.home, { plugin_id: multiInstallId, publisher_signature: "sig-multi-active" }, hardenedDbDecl);
+  // 5. P2-3: multi-install selection prefers active over uninstalled-retained regardless of install_id order.
+  const multiDbFile = partitionLibrary(f.home, projectRoot, multiInstallId, hardenedDbDecl);
   {
     const mdb = new DatabaseSync(multiDbFile);
     try { mdb.prepare("INSERT INTO m_items(id, label) VALUES (1, 'active-row')").run(); } finally { mdb.close(); }
   }
-  // Both installations share the UUID's one folder; the active one's declaration decides what is read from it.
-  const activeNotesDir = join(f.home, "plugin-files", multiInstallId, "notes");
-  const oldNotesDir = join(f.home, "plugin-files", multiInstallId, "old-notes");
+  const activeNotesDir = join(projectRoot, "plugin-files", multiInstallId, "notes");
+  const oldNotesDir = join(projectRoot, "plugin-files", multiInstallId, "old-notes");
   mkdirSync(activeNotesDir, { recursive: true });
   mkdirSync(oldNotesDir, { recursive: true });
   writeFileSync(join(activeNotesDir, "from-active.txt"), "active-file");
   writeFileSync(join(oldNotesDir, "from-old.txt"), "stale-file");
-  const multiExport = await homeClient.invoke(homePerson, exportRef, { plugin_id: multiInstallId }) as PluginDataExportResult;
+  const multiExport = await projectClient.invoke(basePerson, exportRef, { plugin_id: multiInstallId, project_id: project.project_id }) as PluginDataExportResult;
   assert.deepEqual(multiExport.sections[0]?.files?.map(file => file.path), ["notes/from-active.txt"], "the active install's declaration wins over a later install_id retained row");
 
-  // 8. P2-3: verifyInstalledHomeLibrary refuses hardlinks, symlinks, tampered user_version, and foreign storage space.
+  // 6. C-03 / C-11: partition library export refuses hardlinks, symlinks, and foreign storage spaces.
   const hardCopy = join(f.home, "p23-hardlink-outside.db");
   linkSync(multiDbFile, hardCopy);
   try {
     await assert.rejects(
-      homeClient.invoke(homePerson, exportRef, { plugin_id: multiInstallId }),
-      (error: unknown) => error instanceof ActionError,
-      "hardlinked third-party Home DB must be refused by snapshotFileStat",
+      projectClient.invoke(basePerson, exportRef, { plugin_id: multiInstallId, project_id: project.project_id }),
+      (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden",
+      "hardlinked partition DB must be refused (C-03)",
     );
   } finally {
     rmSync(hardCopy, { force: true });
   }
 
-  // Tamper PRAGMA user_version -> refused; restore -> passes.
-  {
-    const mdb = new DatabaseSync(multiDbFile);
-    try { mdb.exec("PRAGMA user_version = 99;"); } finally { mdb.close(); }
-  }
-  await assert.rejects(
-    homeClient.invoke(homePerson, exportRef, { plugin_id: multiInstallId }),
-    (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden",
-    "third-party Home DB with mismatched PRAGMA user_version must be refused",
-  );
-  {
-    const mdb = new DatabaseSync(multiDbFile);
-    try { mdb.exec("PRAGMA user_version = 1;"); } finally { mdb.close(); }
-  }
-
-  // Tamper molis_storage_space -> refused; restore -> passes.
+  // Tamper molis_storage_space -> refused (C-11); restore -> passes.
   let originalSpaceRow: { space_id: string; descriptor: string } | undefined;
   {
     const mdb = new DatabaseSync(multiDbFile);
@@ -577,9 +476,9 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
     } finally { mdb.close(); }
   }
   await assert.rejects(
-    homeClient.invoke(homePerson, exportRef, { plugin_id: multiInstallId }),
+    projectClient.invoke(basePerson, exportRef, { plugin_id: multiInstallId, project_id: project.project_id }),
     (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden",
-    "third-party Home DB belonging to another storage space must be refused",
+    "partition DB belonging to another storage space must be refused (C-11)",
   );
   {
     const mdb = new DatabaseSync(multiDbFile);
@@ -589,13 +488,72 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
     } finally { mdb.close(); }
   }
 
-  // Replace DB file with symlink -> refused.
+  // Replace DB file with symlink -> refused (C-03).
   const outsideTarget = join(f.home, "p23-symlink-target.db");
   fs.renameSync(multiDbFile, outsideTarget);
   symlinkSync(outsideTarget, multiDbFile);
   await assert.rejects(
-    homeClient.invoke(homePerson, exportRef, { plugin_id: multiInstallId }),
-    (error: unknown) => error instanceof ActionError,
-    "symlinked third-party Home DB must be refused by snapshotFileStat",
+    projectClient.invoke(basePerson, exportRef, { plugin_id: multiInstallId, project_id: project.project_id }),
+    (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden",
+    "symlinked partition DB must be refused (C-03)",
   );
 });
+
+
+// --- Consolidated from tests/security-invariants-plugin-owner-files-registration.test.ts ---
+{
+const libraryOf = (probe: ReturnType<typeof ownerFilesProbe>, extra: Record<string, unknown> = {}) => ({ version: 1,
+  schema: "CREATE TABLE own (id TEXT);", read_permission: probe.read, write_permission: probe.write, ...extra });
+
+// "SHF-IO-S01 all trusted declaration failures precede managed Home stores" handed the Host bad declarations as Home fixtures
+// (`pluginFixtures.home`). Batch 109-3 removed the Home runtime for every plugin but the Home's own surfaces, and with it that fixture list:
+// the start-list checks (`assertOwnerFilesEntries`, `assertDatabaseEntries`) still run before the Home store opens, over the shipped entries
+// only, which no test can hand a bad declaration.
+
+// A per-partition plugin (batch 109-3: the only kind with files of its own besides a Home platform surface) keeps its library in the
+// partition's `libraries/<plugin_uuid>.db` and its files under `plugin-files/<plugin_uuid>/`: one UUID, two places.
+m_plugin_owner_files_registration_test("RAC-323 a root may hold the plugin's own library: a plugin whose Manifest declares both, in the same store, starts, and its files and library are apart", async t => {
+  const probe = ownerFilesProbe("ownerprobe", "project");
+  probe.definition.manifest = { ...probe.definition.manifest, databases: { partition: libraryOf(probe) } };
+  const f = await m_plugin_owner_files_registration_serveHomeRuntime(t, { pluginFixtures: { project: [probe.entry()] } });
+  const { run, root, space } = await m_plugin_owner_files_registration_partitionOwnerFiles(f, probe);
+  await run.write(writer => writer.writeFile("catalog.json", Buffer.from("beside the library"), "create"));
+  m_plugin_owner_files_registration_assert.equal(m_plugin_owner_files_registration_readFileSync(m_plugin_owner_files_registration_join(root, "catalog.json"), "utf8"), "beside the library");
+  m_plugin_owner_files_registration_assert.ok(m_plugin_owner_files_registration_existsSync(m_plugin_owner_files_registration_join(partitionRoot(f.home, space.project_id), "libraries", `${probe.id}.db`)), "the library is the partition's, named for the same UUID");
+  m_plugin_owner_files_registration_assert.equal(m_plugin_owner_files_registration_existsSync(m_plugin_owner_files_registration_join(root, `${probe.id}.db`)), false, "not among its files");
+  m_plugin_owner_files_registration_assert.ok(probe.contexts.at(-1)!.services?.database, "and it has its library too");
+  await m_plugin_owner_files_registration_assert.rejects(run.write(writer => writer.writeFile(`${probe.id}.db`, Buffer.from("bad"), "replace")), { code: "host.owner_file_invalid" }, "the library's file is not one of its declared entries");
+});
+
+// The three "SHF-IO-S01 … cross-scope entries" cases put one plugin id in the Home and in a project at once. With no Home runtime for a
+// fixture since batch 109-3, there is no second scope for an entry to be in, and the check that refused it went with that runtime.
+
+m_plugin_owner_files_registration_test("SHF-IO-S01 deep-frozen declaration cannot be retargeted after trusted startup", async t => {
+  const probe = m_plugin_owner_files_registration_partitionOwnerFilesProbe();
+  const f = await m_plugin_owner_files_registration_serveHomeRuntime(t, { pluginFixtures: { project: [probe.entry()] } });
+  const space = await f.project("Frozen declaration");
+  await grantPartitionFixture(f.host, space, probe.id);
+  Object.assign(probe.owner_files.entries[0]!, { name: "outside.json" });
+  Object.assign(probe.owner_files, { entries: [{ name: "changed", kind: "directory" }], write_permission: probe.read });
+  const { run, root } = await m_plugin_owner_files_registration_partitionOwnerFiles({ ...f, project: async () => space }, probe);
+  await run.write(writer => writer.replaceFileAtomic("catalog.json", Buffer.from("original")));
+  m_plugin_owner_files_registration_assert.equal(await run.read(client => Buffer.from(client.read("catalog.json")!).toString()), "original");
+  await m_plugin_owner_files_registration_assert.rejects(run.write(writer => writer.writeFile("outside.json", Buffer.from("bad"), "create")), { code: "host.owner_file_invalid" });
+  m_plugin_owner_files_registration_assert.equal(m_plugin_owner_files_registration_existsSync(m_plugin_owner_files_registration_join(root, "outside.json")), false);
+  m_plugin_owner_files_registration_assert.equal(m_plugin_owner_files_registration_readFileSync(m_plugin_owner_files_registration_join(root, "catalog.json"), "utf8"), "original");
+});
+
+m_plugin_owner_files_registration_test("SHF-IO-S07 actual project platform refuses ownerFiles declarations and ordinary project/Home definitions receive no service", async t => {
+  const home = mkdtempSync(m_plugin_owner_files_registration_join(tmpdir(), "owner-files-project-")), probe = ownerFilesProbe("project-owner", "project");
+  const project = ownerFilesProject(home);
+  t.after(async () => { await project.close(); m_plugin_owner_files_registration_rmSync(home, { recursive: true, force: true }); });
+  await m_plugin_owner_files_registration_assert.rejects(project.platform.start([probe.entry()]), /项目插件/u);
+  m_plugin_owner_files_registration_assert.equal(probe.contexts.length, 0); m_plugin_owner_files_registration_assert.equal(m_plugin_owner_files_registration_existsSync(m_plugin_owner_files_registration_join(home, "plugin-files")), false);
+  const bare = ownerFilesProbe("project-owner", "project");
+  m_plugin_owner_files_registration_assert.deepEqual((await project.platform.start([{ definition: bare.withoutFiles() }])).running, [bare.id]);
+  m_plugin_owner_files_registration_assert.equal(bare.contexts.at(-1)!.services?.ownerFiles, undefined);
+  // No Home runtime runs an ordinary plugin since batch 109-3: the Host's fixture without files runs in a partition, with no files service.
+  const plain = ownerFilesProbe("plainowner", "project"), served = await m_plugin_owner_files_registration_serveHomeRuntime(t, { pluginFixtures: { project: [plain.withoutFiles()] } });
+  await grantPartitionFixture(served.host, await served.project("Plain owner"), plain.id); m_plugin_owner_files_registration_assert.equal(plain.contexts.at(-1)!.services?.ownerFiles, undefined);
+});
+}

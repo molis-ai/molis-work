@@ -1,3 +1,4 @@
+import { syncRefusal } from './fixtures/sync-refusal.js';
 import {openFormCopyOwner, openFormStore, openPartitionedCopyOwner} from "./fixtures/plugin-sync-stores.js";
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -6,7 +7,8 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createProjectCopyJournal,previewProjectCopy,executeProjectCopy,projectCopyIdentities,type ProjectCopyPlan,type ProjectCopyExecution} from '@molis-ai/molis-work-service-placement';
 import {openProjectCopyJournal} from '@molis-ai/molis-work-app-local-host';
-import {ensureStorageSpace,personalStorageSpace,createAtomicFileDocument,type AggregateCopyContext} from '@molis-ai/molis-work-storage';
+import { ensureStorageSpace, personalStorageSpace, createAtomicFileDocument } from '@molis-ai/molis-work-storage';
+import { type AggregateCopyContext } from '@molis-ai/molis-work-module-sync-replication';
 
 import {ActionError} from '@molis-ai/molis-work-contracts/platform/actions';
 
@@ -18,7 +20,7 @@ function fixture(t:import('node:test').TestContext){
  for(const project of projects){const form=openFormStore(localHome,project.id);form.create({title:'Complete original '+project.id});form.close();}
  const source=openPartitionedCopyOwner('form',localHome,context('source',check),openFormCopyOwner);t.after(()=>source.close());const sources=[{ownerId:'320281a5-951e-4d88-8059-982a0578e75e',owner:source.owner}],preview=previewProjectCopy({sourceSpaceId:local.spaceId,projectIds:projects.map(p=>p.id),sources,authorize:check});
  const visible=new Set<string>(),prepared=new Set<string>();
- const input:ProjectCopyExecution={...identity,fingerprint:preview.view.fingerprint,preview,sources,journal:journal(),authorize:check,target(ownerId,authorize){assert.equal(ownerId,'320281a5-951e-4d88-8059-982a0578e75e');return openPartitionedCopyOwner('form',targetHome,context('target',authorize),openFormCopyOwner);},async prepareProject(project,authorize){authorize();prepared.add(project.targetId);assert.equal(visible.size,0,'preparation does not publish');},async publishProject(project,authorize){authorize();visible.add(project.targetId);}};
+ const input:{ -readonly [K in keyof ProjectCopyExecution]: ProjectCopyExecution[K] }={...identity,fingerprint:preview.view.fingerprint,preview,sources,journal:journal(),authorize:check,target(ownerId,authorize){assert.equal(ownerId,'320281a5-951e-4d88-8059-982a0578e75e');return openPartitionedCopyOwner('form',targetHome,context('target',authorize),openFormCopyOwner);},async prepareProject(project,authorize){authorize();prepared.add(project.targetId);assert.equal(visible.size,0,'preparation does not publish');},async publishProject(project,authorize){authorize();visible.add(project.targetId);}};
  /** A store on one copied project's library, and the rows of every copied project: each project has its own library (U2). */
  const copiedForms=(project:string)=>openFormStore(targetHome,maps.project(project));
  const copiedRows=()=>projects.flatMap(project=>{const store=copiedForms(project.id);try{return store.list();}finally{store.close();}});
@@ -46,10 +48,10 @@ test('copy execution recovers an owner commit whose acknowledgement was lost, wi
 
 test('copy restart refuses a changed partial target and keeps both originals and the unpublished receipt',async t=>{
  const f=fixture(t);let commits=0;const targetPort=f.input.target;
- f.input.target=(ownerId,check,projectId)=>{const port=targetPort(ownerId,check,projectId);return {...port,owner:{...port.owner,apply(asset){port.owner.apply(asset);if(++commits===1)throw new Error('INTERRUPTED');}}};};
+ f.input.target=(ownerId,check)=>{const port=targetPort(ownerId,check);return {...port,owner:{...port.owner,apply(asset){port.owner.apply(asset);if(++commits===1)throw new Error('INTERRUPTED');}}};};
  await assert.rejects(executeProjectCopy(f.input),/INTERRUPTED/);assert.equal(f.visible.size,0);
  {const target=f.input.projects.map(p=>f.copiedForms(p.id));try{const holder=target.find(store=>store.list().length)!,item=holder.list()[0]!;holder.update(item.id,{title:'User edited partial copy'});}finally{for(const store of target)store.close();}}
- f.input.target=targetPort;f.input.journal=f.journal();await assert.rejects(executeProjectCopy(f.input),/目标副本已经变化/);assert.equal(f.visible.size,0);assert.equal(f.journal().get(f.input.operationId)!.state,'copying');
+ f.input.target=targetPort;f.input.journal=f.journal();await assert.rejects(executeProjectCopy(f.input),syncRefusal('sync.copy_target_changed'));assert.equal(f.visible.size,0);assert.equal(f.journal().get(f.input.operationId)!.state,'copying');
  for(const project of f.input.projects){const source=openFormStore(f.localHome,project.id);try{assert.equal(source.list()[0]!.title,'Complete original '+project.id);}finally{source.close();}}
 });
 
@@ -66,7 +68,7 @@ test('copy revoked after asynchronous preparation cannot publish or write any ow
 });
 
 test('copy dependency waits are bounded and preserve the incomplete receipt without publishing',async t=>{
- const f=fixture(t);let calls=0;f.input.target=()=>({owner:{kinds:['320281a5-951e-4d88-8059-982a0578e75e:form'],snapshot(){return [];},read(){return null;},references(){return [];},fork(){throw new Error('NOT_SOURCE');},apply(){calls++;throw new ActionError('storage.sync_dependencies','Wait for exact dependency',{kind:'conflict',details:{sync_waiting:true}});}},close(){}});
+ const f=fixture(t);let calls=0;f.input.target=()=>({owner:{kinds:['320281a5-951e-4d88-8059-982a0578e75e:form'],snapshot(){return [];},read(){return null;},references(){return [];},fork(){throw new Error('NOT_SOURCE');},apply(){calls++;throw new ActionError('sync_journal.sync_dependencies','Wait for exact dependency',{kind:'conflict',details:{sync_waiting:true}});}},close(){}});
  await assert.rejects(executeProjectCopy(f.input),/关联内容尚未全部到达/);assert.equal(calls,2);assert.equal(f.visible.size,0);assert.equal(f.journal().get(f.input.operationId)!.state,'copying');
 });
 
@@ -74,15 +76,15 @@ test('copy journal refuses old format, wrong target account and stale CAS withou
  const f=fixture(t),localEntries=readdirSync(f.localHome);assert.throws(()=>openProjectCopyJournal(f.localHome,f.local.spaceId,f.check),{code:'host.copy_space_refused'});assert.deepEqual(readdirSync(f.localHome),localEntries);
  assert.throws(()=>openProjectCopyJournal(f.targetHome,'space_another_account',f.check),{code:'host.copy_space_refused'});
  const filename=join(f.targetHome,'placement','project-copies.json'),old='{"format":0,"spaceId":"'+f.target.spaceId+'","operations":{}}';writeFileSync(filename,old);assert.throws(()=>f.journal().get('any'),{code:'placement.copy_journal_invalid'});assert.equal(readFileSync(filename,'utf8'),old);
- rmSync(filename);const storage=createAtomicFileDocument(filename,f.check),journal=createProjectCopyJournal({...storage,compareAndSet(expected,value){storage.compareAndSet(expected,JSON.stringify({format:1,spaceId:f.target.spaceId,operations:{}}));return false;}},f.target.spaceId,f.check);
+ rmSync(filename);const storage=createAtomicFileDocument(filename,f.check),journal=createProjectCopyJournal({...storage,compareAndSet(expected,_value){storage.compareAndSet(expected,JSON.stringify({format:1,spaceId:f.target.spaceId,operations:{}}));return false;}},f.target.spaceId,f.check);
  assert.throws(()=>journal.reserve({operationId:'race',sourceSpaceId:f.local.spaceId,targetSpaceId:f.target.spaceId,fingerprint:'a'.repeat(64),projects:[{sourceId:'original-a',targetId:f.maps.project('original-a'),title:'copy'}],assets:[]}),{code:'placement.copy_journal_conflict'});assert.equal(f.journal().get('race'),null);
 });
 
 test('copy restart cannot recreate a partial target that the person subsequently deleted',async t=>{
  const f=fixture(t),targetPort=f.input.target;let interrupted=true;
- const input={...f.input,target(ownerId:string,check:()=>void,projectId:string|null){const port=targetPort(ownerId,check,projectId);return {...port,owner:{...port.owner,apply(asset:Parameters<typeof port.owner.apply>[0]){port.owner.apply(asset);if(interrupted){interrupted=false;throw new Error('INTERRUPTED');}}}};}};
+ const input={...f.input,target(ownerId:string,check:()=>void){const port=targetPort(ownerId,check);return {...port,owner:{...port.owner,apply(asset:Parameters<typeof port.owner.apply>[0]){port.owner.apply(asset);if(interrupted){interrupted=false;throw new Error('INTERRUPTED');}}}};}};
  await assert.rejects(executeProjectCopy(input),/INTERRUPTED/);{const target=f.input.projects.map(p=>f.copiedForms(p.id));try{const holder=target.find(store=>store.list().length)!,row=holder.list()[0]!;holder.delete(row.id);}finally{for(const store of target)store.close();}}
- await assert.rejects(executeProjectCopy({...f.input,journal:f.journal()}),/删除或替换历史/);assert.equal(f.visible.size,0);assert.equal(f.journal().get(f.input.operationId)!.state,'copying');
+ await assert.rejects(executeProjectCopy({...f.input,journal:f.journal()}),syncRefusal('sync.copy_target_history'));assert.equal(f.visible.size,0);assert.equal(f.journal().get(f.input.operationId)!.state,'copying');
 });
 
 test('copy failed attempts close retained asynchronous commit callbacks even before another retry begins',async t=>{
@@ -95,4 +97,34 @@ test('copy failed attempts close retained asynchronous commit callbacks even bef
 test('copy journal cached handles refuse a directory replaced by a symlink before reading or writing foreign files',t=>{
  const f=fixture(t),journal=f.journal(),directory=join(f.targetHome,'placement'),moved=join(f.targetHome,'placement-held'),filename=join(directory,'project-copies.json'),raw=JSON.stringify({format:1,spaceId:f.target.spaceId,operations:{}});
  writeFileSync(filename,raw);renameSync(directory,moved);symlinkSync(moved,directory);assert.throws(()=>journal.get('any'),{code:'host.copy_space_refused'});assert.equal(readFileSync(join(moved,'project-copies.json'),'utf8'),raw);
+});
+
+test('host-09 P1-10: copy journal rolls completed receipts so copy #1001 succeeds while preserving in-flight receipts',t=>{
+ const f=fixture(t);
+ let stored:string|null=null;
+ const journal=createProjectCopyJournal({
+  read:()=>stored,
+  compareAndSet(expected,value){if(stored!==expected)return false;stored=value;return true;},
+ },f.target.spaceId,f.check);
+ const makePlan=(index:number):ProjectCopyPlan=>({
+  operationId:`op-${index}`,
+  sourceSpaceId:f.local.spaceId,
+  targetSpaceId:f.target.spaceId,
+  fingerprint:'a'.repeat(64),
+  projects:[{sourceId:`src-${index}`,targetId:`dst-${index}`,title:`Copy ${index}`}],
+  assets:[],
+ });
+ // Keep one in-flight receipt from the beginning and verify rolling completed receipts never drops it.
+ const inFlight=journal.reserve(makePlan(0));
+ assert.equal(inFlight.state,'copying');
+ for(let index=1;index<=1001;index++){
+  const plan=makePlan(index);
+  const receipt=journal.reserve(plan);
+  const started=journal.start(plan.operationId,receipt.planHash);
+  journal.published(plan.operationId,started.attempt,plan.projects[0]!.targetId);
+  const done=journal.complete(plan.operationId,started.attempt);
+  assert.equal(done.state,'complete');
+ }
+ assert.equal(journal.get('op-0')?.state,'copying','in-flight receipt survives rolling cleanup');
+ assert.equal(journal.get('op-1001')?.state,'complete','copy #1001 completed cleanly without a 1000-receipt refusal');
 });

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { PROJECT_SETTINGS_READS, fakeWriterActions, pluginActions, withFakeAgentHost } from "./fixtures/plugin-actions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -5,7 +6,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
-import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
+import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { agentHostCapabilities as agent, type AgentSessionMessage } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { projectDirectoryActions, projectSettingsCapabilities } from "@molis-ai/molis-work-contracts/modules/projects";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
@@ -13,14 +15,42 @@ import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 
 test("however many pages poll the Coding directory at once, one read runs and at most one waits; a request mid-read gets the next read", { timeout: 30_000 }, async () => {
-  const root = mkdtempSync(join(tmpdir(), "coding-state-coalesce-")), dbPath = join(root, "board.db");
-  await seedConfiguredModels(root); seedDemoBoard(dbPath); const store = new LocalProjectDatabase(dbPath);
-  const sessions = codingSessions(root, DEMO_PROJECT_ID);
+  const root = mkdtempSync(join(tmpdir(), "coding-state-coalesce-"));
+  const catalog = await openMolisWorkProjectCatalog({ homeDirectory: root });
+  const project = await catalog.createProject({ display_name: "Coding state coalesce", actor_id: "web-user" });
+  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("coding"), actor_id: "web-user" });
+  const enabledPlugins = catalog.listProjectPlugins(project.project_id);
+  catalog.close();
+  await recordProjectEnabledConsentAtHome(root, project.project_id, enabledPlugins);
+  const projectId = project.project_id, dbPath = project.database_path;
+  await seedConfiguredModels(root); seedDemoBoard(dbPath, projectId); const store = new LocalProjectDatabase(dbPath);
+  const sessions = codingSessions(root, projectId);
   for (const id of ["a", "b", "c"]) {
-    await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: id, title: `会话 ${id}`, runtime_id: "prologue", at: new Date().toISOString() });
-    await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, id, `sdk-${id}`, new Date().toISOString());
+    await sessions.create(noEffect, { project_id: projectId, session_id: id, title: `会话 ${id}`, runtime_id: "prologue", at: new Date().toISOString() });
+    await sessions.setRuntimeSession(noEffect, projectId, id, `sdk-${id}`, new Date().toISOString());
   }
   let reads = 0, inFlight = 0, most = 0; const batches: string[][] = [];
+  const actions = pluginActions(store, projectId);
+  actions.registry.registerProvider({
+    provider: { provider_id: "agent-host-status-fixture", title: "Agent 宿主", kind: "system" },
+    definitions: [agent.readSessionStatuses],
+    handlers: [{ ...agent.readSessionStatuses, handle: async (caller, input) => {
+      // Keep the activation's 5s background `observe` job (a writable background job with `query_only: undefined`)
+      // from racing this polling-only test on slow CI hosts; HTTP `/state` polls run inside the read-only `coding.state`
+      // query (`query_only: true`) and still execute every status read and projection assertion in full.
+      if (!caller.query_only) {
+        await new Promise<never>((_resolve, reject) => {
+          if (caller.signal?.aborted) { reject(caller.signal.reason); return; }
+          caller.signal?.addEventListener("abort", () => reject(caller.signal!.reason), { once: true });
+        });
+      }
+      const ids = (input as [string, string[]])[1];
+      batches.push([...ids]);
+      // One session is mid-review, one has never run, and one cannot be read.
+      return ids.map(session_id => session_id === "sdk-a" ? { session_id, latest_phase: "awaiting-review", recovery: false, checkpoint_busy: false, steps: { mine: 1, subtasks: 1, unowned: 0 } }
+        : session_id === "sdk-b" ? { session_id, latest_phase: null, recovery: false, checkpoint_busy: true } : { session_id, error: "读不到" });
+    } }],
+  });
   const agentHost = { async invoke<Input, Output>(definition: { capability_id: string }, _args: Input): Promise<Output> {
     if (definition.capability_id === projectSettingsCapabilities.runtime.capability_id) return null as Output;
     if (definition.capability_id === agent.listRuntimes.capability_id) {
@@ -30,21 +60,15 @@ test("however many pages poll the Coding directory at once, one read runs and at
       inFlight--;
       return [{ runtime_id: "prologue", capabilities: { mcp: "unsupported" } }] as Output;
     }
-    if (definition.capability_id === agent.readSessionStatuses.capability_id) {
-      batches.push([...(_args as unknown as [string, string[]])[1]]);
-      // One session is mid-review, one has never run, and one cannot be read.
-      return (_args as unknown as [string, string[]])[1].map(session_id => session_id === "sdk-a" ? { session_id, latest_phase: "awaiting-review", recovery: false, checkpoint_busy: false, steps: { mine: 1, subtasks: 1, unowned: 0 } }
-        : session_id === "sdk-b" ? { session_id, latest_phase: null, recovery: false, checkpoint_busy: true } : { session_id, error: "读不到" }) as Output;
-    }
     if (definition.capability_id === projectDirectoryActions.get.capability_id) return [] as Output;
     if (definition.capability_id === agent.availableRoles.capability_id) return [{ role_id: "builder", available: true }] as Output;
     if (definition.capability_id === agent.listActions.capability_id) return [] as Output;
     throw new Error(`Unexpected capability ${definition.capability_id}`);
   } };
-  const host = () => withFakeAgentHost({ store, ...openProjectVersionStores(store), homeDirectory: root, projectId: DEMO_PROJECT_ID, actions: pluginActions(store, DEMO_PROJECT_ID), actorId: "web-user",
+  const host = () => withFakeAgentHost({ store, ...openProjectVersionStores(store), homeDirectory: root, projectId, actions, actorId: "web-user",
     escapeHtml: (value: unknown) => String(value), translate: (value: string) => value,
     agentHost,
-  }, [], PROJECT_SETTINGS_READS);
+  }, [agent.readSessionStatuses], PROJECT_SETTINGS_READS);
   const server = createServer((request, response) => { void handleProjectPluginHttp(request, response, new URL(request.url!, "http://localhost"), host()).catch(error => { response.writeHead(500); response.end(String(error)); }); });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
@@ -76,7 +100,7 @@ test("however many pages poll the Coding directory at once, one read runs and at
     await state();
     assert.equal(reads, 3);
     assert.equal(sessions.stepsOf("a"), null, "polling never persists the projected steps");
-  } finally { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); }
+  } finally { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, projectId); store.close(); rmSync(root, { recursive: true, force: true }); }
 });
 
 // PG-054 (specs/archive/repository-anti-corruption/privileges.md): Coding names no Runtime. A new session, and the methods and MCP servers the
@@ -86,7 +110,7 @@ test("however many pages poll the Coding directory at once, one read runs and at
 type Level = "supported" | "partial" | "unsupported";
 type Entry = { runtime_id: string; display_name: string; capabilities: Record<string, Level> };
 const runtime = (runtime_id: string, capabilities: Record<string, Level> = {}): Entry => ({ runtime_id, display_name: runtime_id,
-  capabilities: { "session.create": "supported", "run.start": "supported", skills: "partial", mcp: "partial", subagents: "partial", ...capabilities } });
+  capabilities: { "session.create": "supported", "run.start": "supported", skills: "partial", mcp: "partial", subagents: "partial", "session.message": "supported", ...capabilities } });
 /** What a letter between two sessions carries from the person who sends it. */
 type Wording = { from_session: string; to_session: string; body: string };
 const PLUGIN = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
@@ -96,7 +120,7 @@ async function harness(initial: Entry[]) {
   await seedConfiguredModels(root); seedDemoBoard(dbPath); const store = new LocalProjectDatabase(dbPath);
   const sessions = codingSessions(root, DEMO_PROJECT_ID);
   const calls: Array<[string, unknown]> = [];
-  const world = { runtimes: initial, noLetters: false, created: 0 };
+  const world = { runtimes: initial, created: 0 };
   // Reading a child's result is the Host's action (PG-035): it answers an empty view, and the call is recorded with the others.
   const actions = fakeWriterActions(pluginActions(store, DEMO_PROJECT_ID), definition => {
     if (definition.capability_id !== gitActions.integrationRead.capability_id) throw new Error(`Unexpected action ${definition.capability_id}`);
@@ -116,11 +140,7 @@ async function harness(initial: Entry[]) {
     if (id === agent.controlMcp.capability_id) return undefined as Output;
     if (id === agent.createSession.capability_id) return { runtime_id: input[0], session_id: `rt-${++world.created}` } as Output;
     if (id === agent.readMessages.capability_id) return [] as Output;
-    if (id === agent.sendPeopleMessage.capability_id) {
-      // A Runtime with no letters between sessions says so before it sends anything.
-      if (world.noLetters) throw Object.assign(new Error("当前运行时不能发会话间的信"), { code: "agent.capability_unavailable" });
-      return letter(input[1] as Wording, "queued") as Output;
-    }
+    if (id === agent.sendPeopleMessage.capability_id) return letter(input[1] as Wording, "queued") as Output;
     if (id === agent.actOnPeopleMessage.capability_id) return letter({ from_session: "rt-1", to_session: "rt-2", body: JSON.stringify({ title: "t", task: "task" }) }, "delivered") as Output;
     if (id === agent.readSessionStatuses.capability_id) return (input[1] as string[]).map(session_id => ({ session_id, latest_phase: "completed", recovery: false, checkpoint_busy: false })) as Output;
     if (id === agent.availableRoles.capability_id) return [{ role_id: "builder", available: true }] as Output;
@@ -215,6 +235,32 @@ test("PG-054 a Runtime whose matrix offers no MCP shows no MCP servers and refus
   } finally { await h.close(); }
 });
 
+test("BL-371 a first delegation leaves its sender unbound when its Runtime is missing or cannot send letters", { timeout: 30_000 }, async () => {
+  const h = await harness([]);
+  try {
+    await h.sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "a", title: "发起", runtime_id: "beta", at: new Date().toISOString() });
+    const delegate = () => h.call("/sessions/a/delegations", { task: "整理会议记录" });
+    for (const [runtimes, reason] of [
+      [[runtime("prologue")], /已不在运行时目录里/],
+      [[runtime("beta", { "session.message": "unsupported" }), runtime("prologue")], /不能在会话之间发信/],
+    ] as const) {
+      h.world.runtimes = [...runtimes];
+      const refused = await delegate();
+      assert.deepEqual([refused.status, refused.body.code], [503, "coding.runtime_unavailable"]);
+      assert.match(refused.body.error, reason);
+      assert.deepEqual(h.sessions.list(DEMO_PROJECT_ID).map(session => [session.session_id, session.runtime_session_id]), [["a", null]]);
+      for (const action of [agent.createSession, agent.readMessages, agent.sendPeopleMessage, agent.actOnPeopleMessage])
+        assert.equal(h.made(action).length, 0, action.capability_id);
+    }
+    h.world.runtimes = [runtime("beta")];
+    const retried = await delegate();
+    assert.equal(retried.status, 200, JSON.stringify(retried.body));
+    assert.equal(retried.body.delegation.state, "delivered");
+    assert.deepEqual(h.made(agent.createSession).map(args => args[0]), ["beta", "beta"]);
+    assert.equal(h.made(agent.sendPeopleMessage).length, 1);
+  } finally { await h.close(); }
+});
+
 test("PG-054 a delegation is made on the Runtime of the session that asks, and a Runtime with no letters between sessions refuses before sending anything", { timeout: 30_000 }, async () => {
   const h = await harness([runtime("beta"), runtime("prologue")]);
   const at = new Date().toISOString();
@@ -226,13 +272,13 @@ test("PG-054 a delegation is made on the Runtime of the session that asks, and a
     assert.equal(sent.body.session.runtime_id, "beta", "the receiving session is on the asking session's Runtime");
     assert.deepEqual(h.made(agent.createSession).map(args => args[0]), ["beta", "beta"]);
     assert.equal(h.made(agent.sendPeopleMessage)[0]![0], "beta");
-    // A Runtime that cannot send letters: the call is refused, the session made for it is put away, and no letter exists.
-    h.world.noLetters = true;
-    const before = h.sessions.list(DEMO_PROJECT_ID).length;
+    // BL-371: a Runtime whose matrix carries no letters between sessions is refused before anything is made: no session, no letter.
+    h.world.runtimes = [runtime("beta", { "session.message": "unsupported" }), runtime("prologue")];
+    const before = { sessions: h.sessions.list(DEMO_PROJECT_ID).length, created: h.made(agent.createSession).length, sent: h.made(agent.sendPeopleMessage).length };
     const refused = await h.call("/sessions/a/delegations", { task: "再整理一份" });
-    assert.notEqual(refused.status, 200);
-    assert.match(refused.body.error, /不能发会话间的信/);
-    assert.equal(h.sessions.list(DEMO_PROJECT_ID).length, before, "the session made for the refused delegation is archived");
+    assert.deepEqual([refused.status, refused.body.code], [503, "coding.runtime_unavailable"]);
+    assert.match(refused.body.error, /不能在会话之间发信/);
+    assert.deepEqual({ sessions: h.sessions.list(DEMO_PROJECT_ID).length, created: h.made(agent.createSession).length, sent: h.made(agent.sendPeopleMessage).length }, before, "nothing was made for the refused delegation");
     assert.equal(h.made(agent.actOnPeopleMessage).length, 1, "nothing was delivered for the refused one");
   } finally { await h.close(); }
 });

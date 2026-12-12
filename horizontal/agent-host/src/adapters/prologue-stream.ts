@@ -1,4 +1,7 @@
-import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { roundMaterialReads } from "./prologue-material-reads.js";
+import type { AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { isTerminalAgentPhase, type AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { applyMemoryContext, applyMemoryRecalled } from "./prologue-memory-stream.js";
 import type { PrologueUsageReceipt } from "../inference.js";
@@ -65,7 +68,7 @@ export type PrologueEvent =
   | { type: "todo-changed"; items?: ReadonlyArray<{ id?: unknown; text?: unknown; state?: unknown }> }
   | { type: "run-recovered"; atMs: number; transcript: "durable-prefix"; questions?: ReadonlyArray<{ ref: { id: string; revision: number }; kind: string; prompt: string }>; operations: Array<{ summary: string; outcome: "completed" | "failed" | "not-dispatched" | "unknown" }> }
   | { type: "completed" }
-  | { type: "failed"; why?: string; error?: { code: string; safeMessage: string } }
+  | { type: "failed"; why?: string; error?: { code: string; safeMessage: string; stop_category?: "model-idle" } }
   | { type: "cancelled" }
   | { type: string; [key: string]: unknown };
 
@@ -78,33 +81,13 @@ export interface PrologueApprovalWaiting {
   character?: string;
 }
 
-export type PrologueStopCategory =
-  | "memory-permission"
-  | "turn-limit"
-  | "budget"
-  | "time-limit"
-  | "auth"
-  | "rate-limit"
-  | "service-unavailable"
-  | "network"
-  | "context-overflow"
-  | "refused"
-  | "output-truncated"
-  | "interrupted"
-  | "compaction-failed"
-  | "compaction-cancelled"
-  | "guardrail"
-  | "guardrail-error"
-  | "cancelled"
-  | "stopped"
-  | "outcome-unknown"
-  | "path-protected"
-  | "storage-unavailable"
-  | "room-full"
-  | "model-error";
-
-/** Classify a Prologue stop reason / error string into a stable stop category for localized UI presentation. */
-export function classifyPrologueStopReason(reason: string): PrologueStopCategory | null {
+/**
+ * 兜底（决定 90）：只读运行时自己的错误码与英文原因，结果只决定怎么向人说明这次停止。
+ * The stop category of a reason the runtime gave only as text (an SDK error string or control reason). Stops the Host
+ * learned from an event or code carry `stop_category` already; this reads the runtime's own codes and words, never the
+ * Host's sentences.
+ */
+export function classifyPrologueStopReason(reason: string): AgentStopCategory | null {
   const trimmed = reason.trim();
   if (!trimmed) return null;
   // Checked first: a write whose outcome is unknown may carry a timeout's words, and must never read as "send continue".
@@ -125,14 +108,14 @@ export function classifyPrologueStopReason(reason: string): PrologueStopCategory
   if (/MODEL_NETWORK_FAILED|ECONNREFUSED|ENOTFOUND|ECONNRESET|EHOSTUNREACH|ENETUNREACH|fetch failed/iu.test(trimmed)) return "network";
   if (/MODEL_REFUSED|content.?filter|safety.?refus|refused by model/iu.test(trimmed)) return "refused";
   if (/MODEL_OUTPUT_TRUNCATED|output.?truncated|max_tokens/iu.test(trimmed)) return "output-truncated";
-  if (/RUN_INTERRUPTED|本轮因中断结束/u.test(trimmed)) return "interrupted";
-  if (/compaction-cancelled|上下文整理已取消/u.test(trimmed)) return "compaction-cancelled";
-  if (/CONTEXT_COMPACTION|上下文整理失败/u.test(trimmed)) return "compaction-failed";
-  if (/护栏.*自身出错|guardrail.*(?:error|failed)/iu.test(trimmed)) return "guardrail-error";
-  if (/被护栏.*拦下|\bguardrail\b/iu.test(trimmed)) return "guardrail";
-  if (/^(?:已取消|cancelled|canceled)$/iu.test(trimmed)) return "cancelled";
-  if (/^(?:已停止|stopped)$/iu.test(trimmed)) return "stopped";
-  if (/\b(?:MODEL|AGENT|CONTEXT|RUN|TOOL|EFFECT|RUNTIME)_[A-Z0-9_]+\b/u.test(trimmed) || /运行时报告失败/u.test(trimmed)) return "model-error";
+  if (/RUN_INTERRUPTED/u.test(trimmed)) return "interrupted";
+  if (/compaction-cancelled/u.test(trimmed)) return "compaction-cancelled";
+  if (/CONTEXT_COMPACTION/u.test(trimmed)) return "compaction-failed";
+  if (/guardrail.*(?:error|failed)/iu.test(trimmed)) return "guardrail-error";
+  if (/\bguardrail\b/iu.test(trimmed)) return "guardrail";
+  if (/^(?:cancelled|canceled)$/iu.test(trimmed)) return "cancelled";
+  if (/^stopped$/iu.test(trimmed)) return "stopped";
+  if (/\b(?:MODEL|AGENT|CONTEXT|RUN|TOOL|EFFECT|RUNTIME)_[A-Z0-9_]+\b/u.test(trimmed)) return "model-error";
   return null;
 }
 
@@ -140,6 +123,7 @@ export interface PrologueStreamState {
   /** Derived presentation order, not another execution ledger. */
   next_sequence: number;
   command_calls: string[];
+  submission?: { call_id: string; input?: Record<string, unknown>; accepted: boolean };
   turns: AgentTurnView[];
   activity: AgentToolActivity[];
   usage: AgentRunUsage;
@@ -152,6 +136,12 @@ export interface PrologueStreamState {
   /** OpenAI-style providers count cached prompt tokens inside input; Anthropic-style report them beside it. */
   prompt_includes_cache?: boolean;
   stop_reason?: string;
+  /** What kind of end `stop_reason` describes, set where the event or code said so. */
+  stop_category?: AgentStopCategory;
+  error_code?: string;
+  material_reads?: ReturnType<typeof roundMaterialReads>;
+  /** The Host held the ending as only a promise, continued it once, and the round still called nothing. */
+  ended_without_acting?: true;
   /** Approvals the Run is stopped on. The bridge mirrors these to the Host queue. */
   awaiting_approval: PrologueApprovalWaiting[];
   /** The ledger events its supplements' receipts are projected from (prologue-inputs.ts). */
@@ -195,7 +185,7 @@ export function emptyPrologueStreamState(): PrologueStreamState {
     command_calls: [],
     turns: [],
     activity: [],
-    usage: { tokens: { input: 0, output: 0 }, unavailable_reason: "运行时尚未报告用量" },
+    usage: { tokens: { input: 0, output: 0 }, unavailable_reason: "unreported" },
     phase: "starting",
     usage_receipts: new Map(),
     compaction_receipts: new Map(),
@@ -296,6 +286,7 @@ function closeAwaitingApproval(state: PrologueStreamState, readCall?: ApprovalCa
     if (activity?.state !== "started") continue;
     activity.state = "failed";
     activity.summary = `${activity.name} · ${AWAITING_APPROVAL_ENDED}`;
+    activity.ended_by = "round-ended";
   }
 }
 
@@ -311,7 +302,7 @@ export function closeInterruptedPrologueStream(state: PrologueStreamState, readC
       activity.summary = "运行已中断，未保存此活动的结束结果；请结合核对事实判断。";
     }
   }
-  state.usage.unavailable_reason = "中断前用量未完整保存，已报告部分仍保留";
+  state.usage.unavailable_reason = "interrupted";
 }
 
 /** A Run that ended is not asleep any more: a wait it was in ends with it. */
@@ -322,8 +313,6 @@ function closeSleep(state: PrologueStreamState): void {
   if (asleep) Object.assign(asleep, { state: "completed", summary: "这一轮在等待中结束" });
 }
 
-/** Marks one activity as a desktop step. Stripped before the person reads the target. */
-const DESKTOP_STEP = "\u0000desktop";
 const desktopSurfaces = new WeakMap<PrologueStreamState, Set<string>>();
 const desktopObservations = new WeakMap<PrologueStreamState, Set<string>>();
 
@@ -334,15 +323,16 @@ function remember(map: WeakMap<PrologueStreamState, Set<string>>, state: Prologu
 }
 
 /** The desk a round was given, when the desktop is attached: the round's start returns it and its attempt keeps it. */
-export interface RoundDesk { readonly desktop_target?: string; readonly desktop_targets?: readonly string[] }
+export interface RoundDesk { readonly action_tool_scope?: string; readonly desktop_target?: string; readonly desktop_targets?: readonly string[] }
 
 /**
  * A run's stream state before its first event, the same for a run just started and one restored. A call to any desk target
  * this session was given is a desktop step whether or not the round listed the surfaces.
  */
-export function runStreamState(promptIncludesCache: boolean, desk: RoundDesk): PrologueStreamState {
+export function runStreamState(promptIncludesCache: boolean, desk: RoundDesk, frozen?: AgentFrozenStart): PrologueStreamState {
   const state = emptyPrologueStreamState();
   state.prompt_includes_cache = promptIncludesCache;
+  if (frozen?.text_materials.length) state.material_reads = roundMaterialReads(frozen, desk.action_tool_scope);
   if (desk.desktop_target) remember(desktopSurfaces, state, desk.desktop_target);
   for (const id of desk.desktop_targets ?? []) remember(desktopSurfaces, state, id);
   return state;
@@ -375,12 +365,15 @@ function desktopCall(state: PrologueStreamState, name: string, input: Record<str
 function noteToolCall(state: PrologueStreamState, event: Extract<PrologueEvent, { type: "tool-call" }>, at: string | null): boolean {
   const call = event.call;
   closeStreaming(state);
+  if (call.name === SUBMIT_RESULT_TOOL) state.submission = { call_id: call.id, input: call.input, accepted: false };
   const named = call.name === "ask-user" ? askedOf(call.input) ?? target(call.input) : target(call.input);
+  state.material_reads?.start(call.id, call.name, call.input);
   if (isSkillReadCall(call.name, call.input)) state.skill_read_calls.add(call.id);
   state.activity.push({
     call_id: call.id,
     name: call.name,
-    target: desktopCall(state, call.name, call.input) ? DESKTOP_STEP : named,
+    target: named,
+    ...(desktopCall(state, call.name, call.input) ? { surface: "desktop" as const } : {}),
     state: "started",
     summary: call.name,
     at,
@@ -393,12 +386,18 @@ function noteToolResult(state: PrologueStreamState, event: Extract<PrologueEvent
   const index = state.activity.findIndex((entry) => entry.call_id === event.callId);
   if (index < 0) return false;
   const prior = state.activity[index]!;
+  if (event.name === SUBMIT_RESULT_TOOL && state.submission?.call_id === event.callId)
+    state.submission.accepted = event.outcome === "returned" && !event.errorCode;
   const listed = event.name === "surface-list" && rememberDesktopSurfaces(state, event.text);
-  if (event.name === "surface-observe" && prior.target === DESKTOP_STEP) rememberDesktopObservation(state, event.text);
+  if (event.name === "surface-observe" && prior.surface === "desktop") rememberDesktopObservation(state, event.text);
   if (event.name.startsWith(SUGGEST_TOOL_PREFIX) && event.outcome === "returned") rememberOffer(state, event.text);
   if (state.skill_read_calls.delete(event.callId) && event.outcome === "returned") rememberSkillReads(state.skill_reads, event.text);
+  const materialId = state.material_reads?.finish(event.callId, event.text, event.outcome === "returned" && !event.errorCode);
+  const failure = event.outcome === "failed" || event.errorCode ? failureOf(event) : {};
   state.activity[index] = {
     ...prior,
+    ...(materialId ? { read_material_id: materialId } : {}),
+    ...failure,
     state: event.errorCode === "EFFECT_RECONCILE_REQUIRED"
       ? "unknown"
       : event.outcome === "failed"
@@ -410,9 +409,45 @@ function noteToolResult(state: PrologueStreamState, event: Extract<PrologueEvent
     output: event.text.slice(0, 16_384),
     output_truncated: event.text.length > 16_384,
     at,
-    ...(listed ? { target: DESKTOP_STEP } : {}),
+    ...(listed ? { surface: "desktop" as const } : {}),
   };
   return true;
+}
+
+// R8 第三方固定格式兜底（决定 90）：the SDK gives one code, EFFECT_NOT_AUTHORIZED, both for an effect the person declined and for one
+// policy refused; only its own fixed sentence for an effect in the `denied` state (effect-policy dispatch) tells the person's "no".
+// It only names the step as declined on the page; nothing runs or is allowed on it.
+const PERSON_DECLINED = "EFFECT_NOT_AUTHORIZED: This effect is denied;";
+
+/**
+ * The structured failure of a tool result as the runtime reports it: its own code and, for a declined effect, so. A refusal the Host
+ * raised is recorded by the Host under the call id when it refuses (`tool_refusal_codes`) and put on the step by `applyToolFailures`;
+ * its words crossing the runtime are never read back for it (decision 90).
+ */
+function failureOf(event: Extract<PrologueEvent, { type: "tool-result" }>): Pick<AgentToolActivity, "error_code" | "ended_by"> {
+  const code = event.errorCode;
+  const declined = event.errorCode === "EFFECT_NOT_AUTHORIZED" && event.text.startsWith(PERSON_DECLINED);
+  return { ...(code ? { error_code: code } : {}), ...(declined ? { ended_by: "person-declined" as const } : {}) };
+}
+
+/** What the Host recorded about its own refusals of this run's calls, by SDK call id. */
+export interface ToolFailureRecords {
+  /** The permission label of a Host refusal (or an SDK decline); null is an input/tool mismatch with none. */
+  reasons: Record<string, AgentToolActivity["failure_reason"] | null>;
+  /** The platform or owner code the Host refused with, stored when it refused. */
+  codes: Record<string, string>;
+}
+
+/** Put the Host's recorded refusals on the failed steps they belong to (one step per call id; an ambiguous id is left alone). */
+export function applyToolFailures(activity: AgentToolActivity[], records: ToolFailureRecords): void {
+  for (const item of activity) {
+    if (item.state !== "failed" || activity.filter(other => other.call_id === item.call_id).length !== 1) continue;
+    if (Object.hasOwn(records.codes, item.call_id)) item.error_code = records.codes[item.call_id]!;
+    if (!Object.hasOwn(records.reasons, item.call_id)) continue;
+    const reason = records.reasons[item.call_id];
+    if (reason) item.failure_reason = reason;
+    else delete item.failure_reason;
+  }
 }
 
 /** A suggestion the round's own suggest tool recorded: its result carries the offer exactly as checked, once per id. */
@@ -429,7 +464,7 @@ function applyResponseRepair(state: PrologueStreamState, frame: PrologueEvent, a
     // One answer in several calls: what the model writes next joins the text it was cut off in.
     state.continuing = true;
     const sequence = state.next_sequence++;
-    state.activity.push({ call_id: `model-continue-${sequence}`, name: "接着写", target: "回答",
+    state.activity.push({ call_id: `model-continue-${sequence}`, name: "continue-writing", target: "回答",
       state: "completed", summary: "回答写到单次输出上限，已让模型从断开处接着写", at, sequence });
     return true;
   }
@@ -437,7 +472,7 @@ function applyResponseRepair(state: PrologueStreamState, frame: PrologueEvent, a
     // The round said what it would do and did nothing: the Host let it continue, once. Shown, not hidden.
     closeStreaming(state);
     const sequence = state.next_sequence++;
-    state.activity.push({ call_id: `model-held-${sequence}`, name: "自动续做", target: "上一段只说了要做什么，没有实际执行",
+    state.activity.push({ call_id: `model-held-${sequence}`, name: "auto-continue", target: "上一段只说了要做什么，没有实际执行",
       state: "completed", summary: "这一轮只说明了接下来要做什么、没有调用工具，已让它接着实际去做（每轮最多一次）", at, sequence });
     state.phase = "running";
     return true;
@@ -445,7 +480,7 @@ function applyResponseRepair(state: PrologueStreamState, frame: PrologueEvent, a
   if (event.reason !== "tool-not-declared") return false;
   closeStreaming(state);
   const sequence = state.next_sequence++;
-  state.activity.push({ call_id: `model-repair-${sequence}`, name: "工具调用纠正", target: "未开放的工具",
+  state.activity.push({ call_id: `model-repair-${sequence}`, name: "tool-call-repair", target: "未开放的工具",
     state: "completed", summary: "已拦下这批调用并加入纠正要求",
     output: "这批工具请求均未执行，纠正要求已加入本轮上下文；已有结果保留。后续仍受预算与停止控制，是否恢复成功以实际执行结果为准。", at, sequence });
   state.phase = "running";
@@ -623,14 +658,14 @@ function applyCompactionStarted(state: PrologueStreamState, _event: PrologueEven
   updateUsage(state);
   closeStreaming(state);
   const sequence = state.next_sequence++;
-  state.activity.push({ call_id: `context-compaction-${sequence}`, name: "上下文整理", target: "保留历史原文",
+  state.activity.push({ call_id: `context-compaction-${sequence}`, name: "compaction", target: "保留历史原文",
     state: "started", summary: "正在选择继续任务所需的原文片段", output: "正在整理较早上下文；原始会话与执行记录保留。", at, sequence });
   state.phase = "compacting";
   return true;
 }
 
 function applyCompactionEnded(state: PrologueStreamState, event: PrologueEvent, at: string | null): boolean {
-  const activity = [...state.activity].reverse().find(item => item.name === "上下文整理" && item.state === "started");
+  const activity = [...state.activity].reverse().find(item => item.name === "compaction" && item.state === "started");
   const succeeded = event.type === "compacted";
   const skipped = event.type === "compaction-skipped";
   if (activity && (succeeded || skipped) && event.usageRecorded === true) state.compaction_unaccounted = Math.max(0, state.compaction_unaccounted - 1);
@@ -644,17 +679,19 @@ function applyCompactionEnded(state: PrologueStreamState, event: PrologueEvent, 
   // A failed compaction is not the round's end: the round goes on while its history fits, and says so if it stops.
   if (event.type === "compaction-cancelled") {
     state.stop_reason = message;
+    state.stop_category = "compaction-cancelled";
   }
   return true;
 }
 
 /** The round's end: what it was streaming closes, a wait it slept in ends, and the phase says how it ended. */
-function endRound(state: PrologueStreamState, phase: AgentRunPhase, stopReason?: string, readCall?: ApprovalCallReader): boolean {
+function endRound(state: PrologueStreamState, phase: AgentRunPhase, stopReason?: string, readCall?: ApprovalCallReader, category?: AgentStopCategory): boolean {
   closeStreaming(state);
   closeSleep(state);
   closeAwaitingApproval(state, readCall);
   state.phase = phase;
   if (stopReason !== undefined) state.stop_reason = stopReason;
+  if (category !== undefined) state.stop_category = category;
   return true;
 }
 
@@ -663,16 +700,22 @@ function applyTripped(state: PrologueStreamState, event: PrologueEvent, _at: str
   // A guardrail stop is terminal but is not a failure of the work.
   return endRound(state, "stopped", tripped.railFailed === true
     ? `护栏 ${tripped.rail} 自身出错，已按绊停处理`
-    : `被护栏 ${tripped.rail} 拦下：${tripped.why}`, readCall);
+    : `被护栏 ${tripped.rail} 拦下：${tripped.why}`, readCall, tripped.railFailed === true ? "guardrail-error" : "guardrail");
 }
 
 function applyFailed(state: PrologueStreamState, event: PrologueEvent, _at: string | null, readCall?: ApprovalCallReader): boolean {
   const failed = event as Extract<PrologueEvent, { type: "failed"; why?: string }>;
-  return endRound(state, "failed", failed.error?.code === "RUN_INTERRUPTED" ? "本轮因中断结束。已核实的操作已保留，可输入新要求继续。"
-    : failed.error?.code?.startsWith("CONTEXT_COMPACTION") ? "上下文整理失败，原上下文未被替换，而它已放不下模型窗口，这一轮停下了；可以点继续再整理一次。"
-    : failed.error === undefined
-    ? failed.why ?? "运行时报告失败"
-    : `${failed.error.code}: ${failed.error.safeMessage}`, readCall);
+  const code = failed.error?.code;
+  if (code) state.error_code = code;
+  if (failed.error?.stop_category === "model-idle") return endRound(state, "stopped", failed.error.safeMessage, readCall, "model-idle");
+  if (code === "RUN_INTERRUPTED") return endRound(state, "failed", "本轮因中断结束。已核实的操作已保留，可输入新要求继续。", readCall, "interrupted");
+  if (code?.startsWith("CONTEXT_COMPACTION")) {
+    return endRound(state, "failed", "上下文整理失败，原上下文未被替换，而它已放不下模型窗口，这一轮停下了；可以点继续再整理一次。", readCall, "compaction-failed");
+  }
+  if (!failed.error && !failed.why) return endRound(state, "failed", "运行时报告失败", readCall, "model-error");
+  // The runtime said why only in its own words: those are read once, here, as the runtime wrote them.
+  const reason = failed.error ? `${failed.error.code}: ${failed.error.safeMessage}` : failed.why!;
+  return endRound(state, "failed", reason, readCall, classifyPrologueStopReason(reason) ?? undefined);
 }
 
 /**
@@ -700,7 +743,7 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   tripped: applyTripped,
   completed: (state, _event, _at, readCall) => endRound(state, "completed", undefined, readCall),
   failed: applyFailed,
-  cancelled: (state, _event, _at, readCall) => endRound(state, "cancelled", "已取消", readCall),
+  cancelled: (state, _event, _at, readCall) => endRound(state, "cancelled", "已取消", readCall, "cancelled"),
   "model-response-repair": applyResponseRepair,
   "memory-recalled": applyMemoryRecalled,
   "memory-context": applyMemoryContext,
@@ -742,10 +785,13 @@ export function applyRunEvent(state: PrologueStreamState, event: PrologueEvent, 
  * step list, the files each turn wrote, a wait it sleeps in. A fact that no longer holds is not carried forward.
  */
 export function withRunFacts(state: PrologueStreamState, ended: boolean, view: AgentRunView): AgentRunView {
-  const { memory_recalled: _memory, todo: _todo, turn_changes: _changes, sleeping_until: _asleep, retry_wait: _retry, model_switch: _switch, offers: _offers, skill_reads: _reads, ...rest } = view;
+  const { submitted_result: _result, memory_recalled: _memory, todo: _todo, turn_changes: _changes, sleeping_until: _asleep, retry_wait: _retry, model_switch: _switch, offers: _offers, skill_reads: _reads, ...rest } = view;
   const requested = ended ? undefined : state.model_requested;
   return {
     ...rest,
+    ...(state.error_code ? { error_code: state.error_code } : {}),
+    ...(view.frozen.host_tools.includes(SUBMIT_RESULT_TOOL) && state.submission?.accepted && state.submission.input
+      ? { submitted_result: structuredClone(state.submission.input) } : {}),
     ...(state.memory_recalled ? { memory_recalled: structuredClone(state.memory_recalled) } : {}),
     ...(state.todo?.length ? { todo: state.todo.map(item => ({ ...item })) } : {}),
     ...(state.turn_changes.length ? { turn_changes: structuredClone(state.turn_changes) } : {}),

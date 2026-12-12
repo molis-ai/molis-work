@@ -11,13 +11,13 @@ import type {
 
 export { createPluginUiClient } from "./plugin-client.js";
 export { pluginTextForOwner, pluginTextOwnerOfPrefix, pluginTextReader, registerPlatformText, registerPluginText, type PluginTextReader } from "./text-sources.js";
-export { PLUGIN_OFFERS, pluginNameWords, projectDirectoryWords, type PluginNameWordSource, type PluginOffer, type DirectoryView, type DirectoryWordSource, type PluginDirectory, type PluginDirectoryEntry } from "./plugin-directory-words.js";
+export { pluginNameWords, projectDirectoryWords, type PluginNameWordSource, type DirectoryView, type DirectoryViewToolbarAction, type DirectoryWordSource, type PluginDirectory, type PluginDirectoryEntry } from "./plugin-directory-words.js";
 export { PLATFORM_SURFACES, PLATFORM_SURFACE_CLIENT_PATHS, platformSurface, type PlatformSurface, type PlatformSurfaceClient, type PlatformSurfaceClientPath, type PlatformSurfaceId } from "./platform-surfaces.js";
 export type { AssistantReviewDisplay, AssistantReviewField, AssistantReviewWords, FormattedReviewField } from "./assistant-review-words.js";
 export type { WorkbenchAppearance, WorkbenchAppearanceChoices, WorkbenchAppearancePorts } from "./appearance-view.js";
 export type { UiDeclaredMountHost } from "./declared-mount-host.js";
 export { UiViewRegistry } from "./view-registry.js";
-export { directoryRegistry, placedDirectoryViews, stageOnlyDirectoryViews, type DirectoryRegistry, type PlacedDirectoryView } from "./directory-placement.js";
+export { directoryEntryEnabled, directoryRegistry, placedDirectoryViews, stageOnlyDirectoryViews, type DirectoryRegistry, type PlacedDirectoryView } from "./directory-placement.js";
 export { UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT } from "./client-lifecycle.js";
 export { shortCallId } from "./call-id.js";
 export { createUiFailureView, createUiRequest, UI_REQUEST_CLIENT_SCRIPT } from "./request-client.js";

@@ -1,6 +1,8 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { DatabaseSync } from "node:sqlite";
+import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { extractActionDelegation, inspectActionDeclarations, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
@@ -10,6 +12,8 @@ import { createPagesActionHandlers, ownPagesStores, pagesActions, pagesManifest,
 import { pagesBodyContent } from "@molis-ai/molis-work-plugin-pages/contract";
 import { goalsDeliverableActions, goalsArtifactInputActions } from "@molis-ai/molis-work-plugin-goals";
 import { openTestHome } from "./fixtures/test-home.js";
+import { simulatedPrincipal } from "./fixtures/principals.js";
+import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
 
 const body = (text: string) => ({ type: "doc" as const, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
 const caller: ActionCallContext = { actor_id: "owner", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "a", permissions: PAGES_ACTION_PERMISSIONS };
@@ -23,7 +27,7 @@ function fixture() {
     db.exec("BEGIN IMMEDIATE");
     try { const result = run(); db.exec("COMMIT"); return result; } catch (error) { db.exec("ROLLBACK"); throw error; }
   });
-  const service = new ActionService();
+  const service = new ActionService(undefined, { pluginPermits: permitsInOneSpace });
   const dispose = service.registerProvider({ provider: { provider_id: pagesManifest.plugin_uuid, title: "Pages", kind: "plugin", project_id: "a" },
     definitions: PAGES_ACTIONS, handlers: createPagesActionHandlers({ ...ownPagesStores(run => run(store)),
       modelAvailability: () => ({ available: false, code: "actions.connection_required", reason: "fixture" }), prepareImport: async () => { throw new Error("unused"); } }) });
@@ -32,10 +36,10 @@ function fixture() {
 }
 
 async function publicationFixture(t: TestContext) {
-  const f = await openTestHome(t), project = await f.createProject("Delegated publication", ["pages"]);
+  const f = await openTestHome(t), project = await f.createProject("Delegated publication", [builtinPluginUuid("pages")]);
   const person = await f.host.localPersonContext(project.reference);
   const bound = bindActionClient(f.host.actionClient(project.reference), () => person);
-  const artifacts = (id: string) => f.host.withProject(project.reference, runtime => runtime.artifacts.query.listArtifactVersions(project.project_id, "pages-" + id));
+  const artifacts = (id: string) => f.host.withProject(project.reference, runtime => runtime.artifacts.query.listArtifacts(project.project_id).filter(row => row.origin.kind === "pinned" && row.origin.subject.id === id));
   return { bound, artifacts };
 }
 
@@ -47,14 +51,14 @@ test("APR-07/08: Pages declares real effects; a content grant cannot acquire mov
   assert.deepEqual(effects({ id: "doc", markdown: "Second", folder_id: "", goal_id: "" }), { state: "resolved", operations: [
     { key: "edit", targets: { document: "doc" } }, { key: "move", targets: { document: "doc", folder: "" } }, { key: "associate", targets: { document: "doc", goal: "" } },
   ] });
-  const reference = { provider_id: pagesManifest.plugin_uuid, capability_id: "pages.update", version: 1 };
+  const reference = { provider_id: pagesManifest.plugin_uuid, capability_id: "pages.update" };
   const owner = { provider_id: pagesManifest.plugin_uuid, installation_generation: "install-1", kind: PAGES_SUBJECT_KIND };
-  const scope: AgentActionDelegationScope = { kind: "action-objects", action: reference, declaration_digest: "decl-1", provider_installation_generation: "install-1",
+  const scope: AgentActionDelegationScope = { kind: "action-objects", action: reference,
     operations: [{ key: "edit", targets: { document: { owner, ids: ["doc"] } } }] };
   const matches = (input: unknown) => {
     const extracted = effects(input); assert.equal(extracted.state, "resolved");
     if (extracted.state !== "resolved") throw new Error("unresolved fixture");
-    return actionDelegationMatches(scope, { kind: "action-objects", action: reference, declaration_digest: "decl-1", provider_installation_generation: "install-1", operations: extracted.operations, target_owners: { document: owner, folder: null, goal: null } });
+    return actionDelegationMatches(scope, { kind: "action-objects", action: reference, operations: extracted.operations, target_owners: { document: owner, folder: null, goal: null } });
   };
   assert.equal(matches({ id: "doc", markdown: "Another body" }), true);
   assert.equal(matches({ id: "doc", markdown: "Changed", folder_id: "" }), false);
@@ -68,7 +72,7 @@ test("APR-07/08: Pages declares real effects; a content grant cannot acquire mov
     for (const goal_id of ["foreign-goal", "  ", null]) assert.deepEqual(extractActionDelegation(definition.action, { ...(definition === pagesActions.create ? { title: "New" } : { id: "doc" }), goal_id }),
       { state: "confirmation-required", reason: "target-unsupported" });
   }
-  for (const key of ["delete", "discard"] as const) assert.deepEqual(extractActionDelegation(pagesActions[key].action, { id: "doc", ...(key === "discard" ? { expected_version: 1 } : {}) }),
+  for (const key of ["delete", "discard"] as const) assert.deepEqual(extractActionDelegation(pagesActions[key].action, { id: "doc", ...(key === "discard" ? { creation_token: "token-1" } : {}) }),
     { state: "resolved", operations: [{ key, targets: { document: "doc" } }] });
 });
 
@@ -109,11 +113,12 @@ test("APR-07/08: indirect publication and historical restoration require confirm
   assert.equal(restored.title, "Original"); assert.equal(restored.goal_id, "original-goal");
   const { document } = await f.bound.invoke(pagesActions.create, { title: "Original", goal_id: "original-goal" });
   const pinned = await f.bound.invoke(pagesActions.artifactPin, { subject_id: document.id });
-  assert.equal(pinned.artifact.version, 1);
-  assert.equal((await f.artifacts(document.id)).length, 1);
+  const versions = await f.artifacts(document.id);
+  assert.equal(versions.length, 1);
+  assert.deepEqual([versions[0]!.version_uuid, versions[0]!.version], [pinned.artifact.version_uuid, 1]);
   const stored = (await f.bound.invoke(pagesActions.get, { id: document.id })).document;
   assert.equal(stored.goal_id, "original-goal");
-  assert.equal(stored.artifact_version, 1);
+  assert.equal(stored.fixed_ordinal, 1);
 });
 
 test("APR-08: Pages presentation reads names once, excludes bodies and other projects, and retains current permissions", async t => {
@@ -142,20 +147,22 @@ test("APR-08: Pages presentation reads names once, excludes bodies and other pro
   assert.equal(current.items[0]!.revision, "2"); assert.doesNotMatch(JSON.stringify(current), /Secret/);
 });
 
-test("APR-07/08: publication pins the document's current association, and an explicit pin uses the same Goal on both sides", async t => {
+test("APR-07/08: a pin preserves the current Goal unless explicitly cleared and keeps local IDs out of fixed content", async t => {
   const f = await publicationFixture(t);
   const { document: original } = await f.bound.invoke(pagesActions.create, { title: "Approved", goal_id: "original-goal", body: body("Approved text") });
   const { document: edited } = await f.bound.invoke(pagesActions.update, { id: original.id, goal_id: "other-goal" });
   // A pin without a Goal takes the association the document has now, not the one it was created with.
   const first = await f.bound.invoke(pagesActions.promote, { id: original.id });
-  assert.equal(first.artifact.version, 1); assert.equal(first.document.goal_id, "other-goal");
-  assert.equal(((await f.artifacts(original.id))[0]?.payload as { goal_id?: string } | undefined)?.goal_id, "other-goal");
-  const { document: saved, artifact } = await f.bound.invoke(pagesActions.promote, { id: original.id, goal_id: "" });
-  assert.equal(artifact.version, 2);
-  assert.equal(saved.goal_id, ""); assert.equal(saved.publication_pending, undefined);
+  assert.equal(first.ordinal, 1); assert.equal(first.document.goal_id, "other-goal");
+  assert.deepEqual(first.document, { ...edited, fixed_ordinal: 1 });
+  const fixed = async () => (await f.bound.invoke(artifactsActions.read, { reference: first.artifact, with_content: true })).selected;
+  assert.deepEqual((await fixed())?.payload, { title: edited.title, body: edited.body });
+  const { document: saved, artifact, ordinal, recovered } = await f.bound.invoke(pagesActions.promote, { id: original.id, goal_id: "" });
+  assert.deepEqual([artifact, ordinal, recovered], [first.artifact, 1, true]);
+  assert.equal(saved.goal_id, ""); assert.equal("publication_pending" in saved, false);
   assert.deepEqual((await f.bound.invoke(pagesActions.get, { id: original.id })).document, saved);
-  const version = (await f.artifacts(original.id)).find((entry: { version: number }) => entry.version === 2);
-  assert.deepEqual(version?.payload, { title: edited.title, page_id: edited.id, goal_id: "", body: edited.body });
+  assert.deepEqual((await f.artifacts(original.id)).map(version => version.version_uuid), [artifact.version_uuid]);
+  assert.deepEqual((await fixed())?.payload, { title: edited.title, body: edited.body });
 });
 
 test("APR-07/08: actual Pages writes still reject wrong targets without side effects, never overwrite a later body from an older read, and ignore undeclared fields", async t => {
@@ -183,4 +190,38 @@ test("APR-07/08: actual Pages writes still reject wrong targets without side eff
   const blocks = stored.content as { attrs: { id: string; copy_of?: string } }[];
   assert.equal(blocks[1]?.attrs.copy_of, blocks[0]?.attrs.id, "the later body is kept and marked as the other version");
   assert.equal(merged.version, edited.version + 1);
+});
+
+test("C-08 S-pages-discard-token: pages.discard requires the one-time creation token and never deletes unowned or edited documents", async t => {
+  const f = fixture(); t.after(() => f.close());
+  const first = await f.bound.invoke(pagesActions.create, { title: "Victim", body: body("Keep me") });
+  const second = await f.bound.invoke(pagesActions.create, { title: "Other", body: body("Other") });
+  assert.equal(typeof first.creation_token, "string");
+  assert.ok(first.creation_token!.length >= 32);
+  assert.notEqual(first.creation_token, second.creation_token);
+  assert.equal(JSON.stringify(await f.bound.invoke(pagesActions.get, { id: first.document.id })).includes(first.creation_token!), false);
+  assert.equal(JSON.stringify(await f.bound.invoke(pagesActions.list, {})).includes(first.creation_token!), false);
+
+  // Non-creator agent, workflow, MCP, and same-space plugin callers with only (id, version) or forged/cross-document tokens are refused with 0 rows deleted.
+  const agent: ActionCallContext = { ...caller, actor_id: "agent-1", audience: "agent", principal: simulatedPrincipal("agent", "agent-1") };
+  const mcp: ActionCallContext = { ...caller, actor_id: "mcp-1", audience: "mcp", principal: simulatedPrincipal("mcp", "mcp-1") };
+  const workflow: ActionCallContext = { ...caller, actor_id: "wf-1", audience: "workflow", principal: simulatedPrincipal("workflow", "wf-1") };
+  const plugin: ActionCallContext = { ...caller, actor_id: "plugin:other", audience: "plugin", principal: simulatedPrincipal("plugin", "plugin:other") };
+  assert.ok(f.service.discover(plugin).some(view => view.capability_id === "pages.discard"), "same-space plugin can reach local_write pages.discard and must be stopped by creation_token");
+  for (const actor of [agent, mcp, workflow, plugin]) {
+    await assert.rejects(f.service.invoke(actor, pagesActions.discard, { id: first.document.id, expected_version: first.document.version } as never), { code: "actions.input_invalid" });
+    await assert.rejects(f.service.invoke(actor, pagesActions.discard, { id: first.document.id, creation_token: "guessed-token", expected_version: first.document.version } as never), { code: "pages.not_found" });
+    await assert.rejects(f.service.invoke(actor, pagesActions.discard, { id: first.document.id, creation_token: second.creation_token! }), { code: "pages.not_found" });
+  }
+  assert.equal(f.store.list().length, 2, "refused discards delete 0 rows");
+
+  // Editing invalidates discard even with the genuine token.
+  await f.bound.invoke(pagesActions.update, { id: first.document.id, body: body("Edited by human"), read_version: first.document.version });
+  await assert.rejects(f.bound.invoke(pagesActions.discard, { id: first.document.id, creation_token: first.creation_token! }), { code: "pages.conflict" });
+  assert.equal(f.store.get(first.document.id).version, 2, "edited document stays intact");
+
+  // Genuine token deletes the unchanged document once, then reusing it is refused.
+  await f.bound.invoke(pagesActions.discard, { id: second.document.id, creation_token: second.creation_token! });
+  assert.equal(f.store.list().length, 1);
+  await assert.rejects(f.bound.invoke(pagesActions.discard, { id: second.document.id, creation_token: second.creation_token! }), { code: "pages.not_found" });
 });

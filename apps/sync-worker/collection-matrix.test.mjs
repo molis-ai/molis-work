@@ -7,8 +7,9 @@ import { cloudFixture } from './testing.mjs';
 
 // Check actual Host discovery against an independent inventory, not a second
 // traversal of the same manifest. The server treats the owner body as opaque.
-const inventory = [
+const platform = new Set([
   'io.molis.work.module.projects.v1/projects',
+  'io.molis.work.module.projects.v1/partition-enablement',
   'system.artifacts/versions',
   'system.artifacts/process_items',
   'system.characters/records',
@@ -17,13 +18,17 @@ const inventory = [
   'system.acceptance/acceptance',
   'system.appearance/appearance',
   'system.surfaces/surfaces',
+  'system.home-layouts/home_layouts',
   'system.prompt-overrides/prompt_overrides',
   'system.blueprints/blueprints',
   'system.judgment-rules/judgment_rules',
   'system.person-settings/person_settings',
   'system.attention/attention',
+]);
+const plugins = [
   'system.shelf/copies',
   '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/project_goals',
+  '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/molis_attention_entries',
   '94020ba8-1177-4976-a21a-f2ee58b702e2/documents',
   'e09bb1cc-e709-492a-a1f8-b27ed89514c8/todo_items',
   '180d8725-84a4-4575-b313-1b2bc156db5b/entries',
@@ -34,6 +39,7 @@ const inventory = [
   '04e96c4f-993a-405f-8b01-d65d1b47ef51/capture_rules',
   '04e96c4f-993a-405f-8b01-d65d1b47ef51/source_descriptions',
   '04e96c4f-993a-405f-8b01-d65d1b47ef51/messages',
+  '04e96c4f-993a-405f-8b01-d65d1b47ef51/molis_attention_entries',
   '1664eed4-14e6-4a1d-816d-0583cff24bab/ideas',
   '320281a5-951e-4d88-8059-982a0578e75e/forms',
   '2c190cf4-acdf-4090-b805-ddfbc6327da3/datasets',
@@ -42,29 +48,38 @@ const inventory = [
   '4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions',
   'a2be2d9f-0fd8-4326-bf3a-fe0b50d0c1fe/risks',
   '1fcdcb0b-f1b8-4ae7-bed8-dc4925980bc8/briefs',
+  // The fixed versions the platform keeps for each plugin that publishes results from its own partition library (batch 111-1).
+  '94020ba8-1177-4976-a21a-f2ee58b702e2/@fixed_versions',
+  '04e96c4f-993a-405f-8b01-d65d1b47ef51/@fixed_versions',
+  '320281a5-951e-4d88-8059-982a0578e75e/@fixed_versions',
+  '2c190cf4-acdf-4090-b805-ddfbc6327da3/@fixed_versions',
+  'a1be8c16-c50b-45ea-9235-3bc9a4df9e89/@fixed_versions',
+  '4195638c-0ef3-4d89-9f95-e97baad5e8c8/@fixed_versions',
+  '1fcdcb0b-f1b8-4ae7-bed8-dc4925980bc8/@fixed_versions',
 ];
 
-test('A1 / X-03 all Host namespaces support two cursors, CAS, branch recovery, trash and account isolation', async t => {
+test('A1 / X-03 all personal Host collections support two cursors, CAS, branch recovery, trash and account isolation', async t => {
   const cloud = await cloudFixture(t, {rateLimit: 2000});
-  const plugins = BUILTIN_PLUGIN_CATALOG.filter(entry => entry.project_runtime && entry.manifest.sync).map(entry => entry.project_plugin_id);
-  const {source, target} = await syncOwnerPair(t, plugins);
+  const installed = BUILTIN_PLUGIN_CATALOG.filter(entry => 'create' in entry && entry.manifest.sync?.collections.length)
+    .map(entry => entry.manifest.plugin_uuid);
+  const {source, target} = await syncOwnerPair(t, installed);
   const discover = async side => {
     await side.sync.refreshCatalog();
     assert.deepEqual(side.sync.policy().selections, []);
     return side.sync.status().collections.map(({selection, group}) => {
-      const identity = selection.plugin_id + '/' + selection.collection_id;
-      assert.equal(group, inventory.slice(0, 14).includes(identity) ? 'platform' : 'plugin', identity);
+      const identity = selection.plugin_uuid + '/' + selection.collection_id;
+      assert.equal(group, platform.has(identity) ? 'platform' : 'plugin', identity);
       return selection;
     });
   };
   const selections = await discover(source);
-  assert.deepEqual(selections.map(s => s.plugin_id + '/' + s.collection_id).sort(), [...inventory].sort());
+  assert.deepEqual(selections.map(s => s.plugin_uuid + '/' + s.collection_id).sort(), [...platform, ...plugins].sort());
   assert.deepEqual((await discover(target)).map(syncNamespace).sort(), selections.map(syncNamespace).sort());
   for (const user of ['alice', 'bob']) {
     const policy = {spaceId: cloud.space(user), revision: 0, selections};
     assert.equal((await cloud.call('/v1/policy', user, policy, 'PUT')).status, 200);
   }
-  for (const selection of selections) await t.test(selection.collection_id, async () => {
+  for (const selection of selections) await t.test(selection.plugin_uuid + '/' + selection.collection_id, async () => {
     const namespace = syncNamespace(selection), key = 'same-key', common = {namespace, policyRevision: 1};
     const device = name => {
       let cursor = 0, serial = 0;
@@ -72,25 +87,27 @@ test('A1 / X-03 all Host namespaces support two cursors, CAS, branch recovery, t
       return {
         async pull(expected, user = 'alice') {
           const response = await cloud.call('/v1/changes?' + new URLSearchParams({namespace, after: String(cursor)}), user);
-          assert.equal(response.status, 200);
-          const {events} = await response.json();
-          if (user === 'bob') return assert.deepEqual(events, []);
-          const head = events.at(-1);
-          assert.ok(head && head.revision > cursor);
-          assert.equal(head.key, key);
-          assert.deepEqual(head.value, expected);
-          cursor = head.revision;
+          const body = await response.json();
+          assert.equal(response.status, 200, JSON.stringify(body));
+          const {events} = body;
+          assert.deepEqual(events.map(event => event.value), expected);
+          for (const event of events) {
+            assert.equal(event.key, key);
+            assert.ok(event.revision > cursor);
+            cursor = event.revision;
+          }
         },
         async write(value, status = 200, path = '/v1/changes') {
           const mutation = {key, base: cursor, value, operationId: operation()};
           const response = await cloud.call(path, 'alice', {...common, mutation, attachments: []});
-          assert.equal(response.status, status);
-          return (await response.json()).revision;
+          const body = await response.json();
+          assert.equal(response.status, status, JSON.stringify(body));
+          return body.revision;
         },
         async restore(path, sourceRevision) {
           const response = await cloud.call('/v1/' + path + '/restore', 'alice',
             {...common, key, revision: cursor, sourceRevision, operationId: operation()});
-          assert.equal(response.status, 200);
+          assert.equal(response.status, 200, await response.text());
         },
       };
     };
@@ -99,22 +116,22 @@ test('A1 / X-03 all Host namespaces support two cursors, CAS, branch recovery, t
     const first = value('初稿'), back = value('B 修订'), winner = value('云端'), local = value('本机');
     await a.write('x'.repeat(512 * 1024), 413);
     await a.write(first);
-    await b.pull(first);
+    await b.pull([first]);
     await b.write(back);
-    await a.pull(back);
-    await b.pull(back);
+    await a.pull([first, back]);
+    await b.pull([back]);
     await a.write(winner);
     await b.write(local, 409);
-    await b.pull(winner);
+    await b.pull([winner]);
     const branch = await b.write(local, 200, '/v1/history/archive');
     await b.restore('history', branch);
-    await a.pull(local);
-    await b.pull(local);
+    await a.pull([winner, local]);
+    await b.pull([local]);
     await b.write(null);
-    await a.pull(null);
+    await a.pull([null]);
     await a.restore('trash');
-    await b.pull(local);
-    await device('other-account').pull(undefined, 'bob');
+    await b.pull([null, local]);
+    await device('other-account').pull([], 'bob');
   });
   const count = () => cloud.db.prepare('SELECT COUNT(*) AS n FROM sync_events').first();
   const before = await count();

@@ -48,14 +48,32 @@ private func checkFile(_ path: String) throws -> URL {
     guard let size = values.fileSize, size > 0, size <= 32 * 1024 * 1024 else { throw MaterialError.failure("file_too_large", "File size must be between 1 byte and 32 MB") }
     return url
 }
-private func recognize(_ image: CGImage, languages: [String]?) throws -> (String, Double?, [MaterialLine]) {
+private func recognitionLanguage(_ tag: String, supported: [String]) -> String? {
+    let wanted = Locale.Language(identifier: tag)
+    return supported.first { $0.caseInsensitiveCompare(tag) == .orderedSame }
+        ?? supported.first {
+            let available = Locale.Language(identifier: $0)
+            return available.languageCode == wanted.languageCode && available.script == wanted.script
+        }
+}
+private func recognize(_ image: CGImage, languages: [String]?, preferred: String?) throws -> (String, Double?, [MaterialLine]) {
     guard image.width > 0, image.height > 0, image.width <= 20000, image.height <= 20000, image.width * image.height <= 50_000_000 else { throw MaterialError.failure("image_too_large", "Image dimensions exceed the safe extraction limit") }
     let request = VNRecognizeTextRequest()
     request.recognitionLevel = .accurate; request.usesLanguageCorrection = true
     let supported = try request.supportedRecognitionLanguages()
-    if let languages, !languages.allSatisfy({ supported.contains($0) }) { throw MaterialError.failure("unsupported_language", "Selected OCR language is not supported on this device") }
-    // Vision uses list order for ambiguous mixed-language lines. Prefer Japanese to retain kana alongside Latin text.
-    request.recognitionLanguages = languages ?? ["ja-JP", "zh-Hans", "zh-Hant", "en-US"].filter { supported.contains($0) }
+    if let languages {
+        request.recognitionLanguages = try languages.map {
+            guard let match = recognitionLanguage($0, supported: supported) else {
+                throw MaterialError.failure("unsupported_language", "Selected OCR language is not supported on this device")
+            }
+            return match
+        }
+    } else {
+        let wanted = [preferred].compactMap { $0 } + Locale.preferredLanguages
+        let ordered = wanted.compactMap { recognitionLanguage($0, supported: supported) } + supported
+        var seen = Set<String>()
+        request.recognitionLanguages = ordered.filter { seen.insert($0).inserted }
+    }
     request.automaticallyDetectsLanguage = request.recognitionLanguages.count > 1
     try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
     let observations = (request.results ?? []).sorted { left, right in
@@ -66,7 +84,7 @@ private func recognize(_ image: CGImage, languages: [String]?) throws -> (String
     func containsKana(_ text: String) -> Bool {
         text.range(of: #"[\p{Hiragana}\p{Katakana}]"#, options: .regularExpression) != nil
     }
-    // Vision can assign an entire mixed line to Latin, including its kana, even at full confidence.
+    // R8 third-party fallback: Vision can assign an entire mixed line to Latin, including its kana, even at full confidence.
     // A Japanese reading may repair that line only if it agrees on the Latin words and reads kana in the same place.
     func latinWords(_ text: String) -> [Substring] {
         text.split { !($0.isASCII && $0.isLetter) }
@@ -101,7 +119,7 @@ private func recognize(_ image: CGImage, languages: [String]?) throws -> (String
     let confidence = readings.isEmpty ? nil : readings.reduce(0.0) { $0 + Double($1.confidence) } / Double(readings.count)
     return (text, confidence, lines)
 }
-private func extractImage(_ url: URL, languages: [String]?) throws -> MaterialOutput {
+private func extractImage(_ url: URL, languages: [String]?, preferred: String?) throws -> MaterialOutput {
     guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
           let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
           let width = properties[kCGImagePropertyPixelWidth] as? Int,
@@ -109,7 +127,7 @@ private func extractImage(_ url: URL, languages: [String]?) throws -> MaterialOu
           width > 0, height > 0, width <= 20000, height <= 20000, width * height <= 50_000_000,
           let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
     else { throw MaterialError.failure("invalid_image", "Could not read image or image dimensions exceed the limit") }
-    let (text, confidence, lines) = try recognize(image, languages: languages)
+    let (text, confidence, lines) = try recognize(image, languages: languages, preferred: preferred)
     let multiple = CGImageSourceGetCount(source) > 1
     var issueCodes: [MaterialIssue] = multiple ? [MaterialIssue("first_frame_only")] : []
     if text.isEmpty { issueCodes.append(MaterialIssue("no_readable_text")) }
@@ -126,7 +144,7 @@ private func extractImage(_ url: URL, languages: [String]?) throws -> MaterialOu
         extractor: "macos-vision"
     )
 }
-private func extractPDF(_ url: URL, languages: [String]?) throws -> MaterialOutput {
+private func extractPDF(_ url: URL, languages: [String]?, preferred: String?) throws -> MaterialOutput {
     guard let document = PDFDocument(url: url) else { throw MaterialError.failure("invalid_pdf", "Could not read PDF") }
     guard !document.isLocked else { throw MaterialError.failure("locked_pdf", "PDF is password-protected; unlock it before uploading") }
     guard document.pageCount > 0 else { throw MaterialError.failure("empty_pdf", "PDF has no pages") }
@@ -148,10 +166,12 @@ private func extractPDF(_ url: URL, languages: [String]?) throws -> MaterialOutp
             let thumbnail = page.thumbnail(of: NSSize(width: 2000, height: 2000), for: .mediaBox)
             if let image = thumbnail.cgImage(forProposedRect: nil, context: nil, hints: nil) {
                 do {
-                    let result = try recognize(image, languages: languages)
+                    let result = try recognize(image, languages: languages, preferred: preferred)
                     text = result.0
                     confidence = result.1
                     method = "vision-ocr"
+                } catch MaterialError.failure("unsupported_language", let message) {
+                    throw MaterialError.failure("unsupported_language", message)
                 } catch {
                     issueCodes.append(MaterialIssue("pdf_page_ocr_failed", page: index + 1))
                 }
@@ -187,11 +207,18 @@ private func extractPDF(_ url: URL, languages: [String]?) throws -> MaterialOutp
         do {
             let arguments = Array(CommandLine.arguments.dropFirst())
             if arguments == ["capabilities"] { try emit(["extractor": "molis-material", "pdf": "available", "image_ocr": "available"]); return }
-            guard (arguments.count == 2 || (arguments.count == 4 && arguments[2] == "--languages")), arguments[0] == "extract" else { throw MaterialError.failure("invalid_arguments", "Usage: molis-material extract <file> [--languages list], or capabilities") }
-            let languages: [String]? = arguments.count == 4 ? arguments[3].split(separator: ",").map(String.init) : nil
-            if let languages, languages.isEmpty || languages.count > 4 || !languages.allSatisfy({ ["zh-Hans", "zh-Hant", "en-US", "ja-JP"].contains($0) }) { throw MaterialError.failure("invalid_arguments", "Invalid recognition languages") }
+            if arguments == ["languages"] {
+                let request = VNRecognizeTextRequest()
+                request.recognitionLevel = .accurate
+                try emit(request.supportedRecognitionLanguages())
+                return
+            }
+            guard (arguments.count == 2 || (arguments.count == 4 && ["--languages", "--prefer-language"].contains(arguments[2]))), arguments[0] == "extract" else { throw MaterialError.failure("invalid_arguments", "Usage: molis-material extract <file> [--languages list | --prefer-language tag], languages or capabilities") }
+            let languages = arguments.count == 4 && arguments[2] == "--languages" ? arguments[3].split(separator: ",", omittingEmptySubsequences: false).map(String.init) : nil
+            let preferred = arguments.count == 4 && arguments[2] == "--prefer-language" ? arguments[3] : nil
+            if languages?.contains("") == true { throw MaterialError.failure("invalid_arguments", "Invalid recognition languages") }
             let url = try checkFile(arguments[1])
-            let output = url.pathExtension.lowercased() == "pdf" ? try extractPDF(url, languages: languages) : try extractImage(url, languages: languages)
+            let output = url.pathExtension.lowercased() == "pdf" ? try extractPDF(url, languages: languages, preferred: preferred) : try extractImage(url, languages: languages, preferred: preferred)
             try emit(output)
         } catch {
             let code: String

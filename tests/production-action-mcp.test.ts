@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -13,7 +14,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 test("production MCP reads persisted scoped grants on every list/call, shares real Pages data and preserves revocation after restart", { timeout: 120_000 }, async t => {
   const clients: Client[] = [];
   const testHome = await openTestHome(t), home = testHome.home;
-  const a = await testHome.createProject("授权项目 A", ["pages"]), b = await testHome.createProject("授权项目 B", ["pages"]);
+  const a = await testHome.createProject("授权项目 A", [builtinPluginUuid("pages")]), b = await testHome.createProject("授权项目 B", [builtinPluginUuid("pages")]);
   const diagnostics = new Map<Client, () => string>();
   const connect = async (project: { project_id: string; database_path: string }, actor: string) => {
     changeMcpClientCredential(home, `runtime:${actor}`, "connect");
@@ -38,6 +39,8 @@ test("production MCP reads persisted scoped grants on every list/call, shares re
     assert.equal((await names(alpha)).includes(createName), false);
     await testHome.grant("runtime:alpha", a.project_id, [definition(pages.create.capability_id), definition(pages.list.capability_id)]);
     await testHome.grant("runtime:beta", a.project_id, [definition(pages.list.capability_id)]);
+    // BLIND-14 (User 12-06): space switch (`client:use`) allows local_write by default; explicitly turn off pages.create for read-only beta.
+    await testHome.revoke("runtime:beta", a.project_id, [definition(pages.create.capability_id)]);
     assert.ok((await names(alpha)).includes(createName));
     assert.equal((await names(beta)).includes(createName), false);
     assert.equal((await names(otherProject)).includes(createName), false);

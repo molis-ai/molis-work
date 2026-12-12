@@ -1,7 +1,9 @@
 import type { UiPageFiles, UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { TakeInteractionCredential } from "./interaction-credential.js";
 import type { FrameScope, FrameUp } from "./types.js";
+import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-export function pageFiles(port: MessagePort, scope: FrameScope, request: UiRequest, copyText: (text: string) => Promise<void>): UiPageFiles<HTMLImageElement | HTMLIFrameElement> {
+export function pageFiles(port: MessagePort, scope: FrameScope, request: UiRequest, copyText: (text: string) => Promise<void>, takeCredential?: TakeInteractionCredential): UiPageFiles<HTMLImageElement | HTMLIFrameElement> {
   const media = new Map<Element, { controller: AbortController; address?: string }>();
   let observer: MutationObserver | null = null;
   const stopWatchingIfEmpty = () => {
@@ -31,10 +33,14 @@ export function pageFiles(port: MessagePort, scope: FrameScope, request: UiReque
   return {
     copyText,
     async download(blob, filename) {
+      const credential = takeCredential?.();
       const bytes = await blob.arrayBuffer(); scope.assertCurrent();
-      port.postMessage({ type: "download", bytes, filename, mime: blob.type } satisfies FrameUp, [bytes]);
+      port.postMessage({ type: "download", bytes, filename, mime: blob.type, ...(credential ? { credential } : {}) } satisfies FrameUp, [bytes]);
     },
-    printDocument: html => port.postMessage({ type: "print", html } satisfies FrameUp),
+    printDocument: html => {
+      const credential = takeCredential?.();
+      port.postMessage({ type: "print", html, ...(credential ? { credential } : {}) } satisfies FrameUp);
+    },
     loadMedia(element, path) {
       release(element); const entry = { controller: new AbortController(), address: undefined as string | undefined }; media.set(element, entry);
       watchMedia();
@@ -54,7 +60,6 @@ export function pageFiles(port: MessagePort, scope: FrameScope, request: UiReque
 }
 
 const HTML_NS = "http://www.w3.org/1999/xhtml";
-const MAX_PRINT_HTML_CHARS = 5 * 1024 * 1024;
 const FORBIDDEN_PRINT_TAGS = new Set([
   "meta", "base", "iframe", "frame", "frameset", "object", "embed", "applet",
   "script", "noscript", "template", "link", "portal", "noembed", "noframes",
@@ -64,10 +69,6 @@ const HREF_ATTRS = new Set(["href", "xlink:href"]);
 const activePrintCleanup = new WeakMap<FrameScope, () => void>();
 
 export const PRINT_DOCUMENT_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; font-src 'none'; frame-src 'none'; object-src 'none'; child-src 'none'; base-uri 'none'; form-action 'none'; navigate-to 'none'";
-
-function escapePrintAttr(value: string): string {
-  return value.replace(/[&<>"']/gu, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
-}
 
 function isSafePrintMediaUrl(value: string): boolean {
   return /^(?:data:|blob:)/iu.test(value.trim());
@@ -121,18 +122,17 @@ function scrubPrintNode(node: Node): void {
  * into the scriptless print document, and prepend our restrictive CSP as the sole `<meta>` directive.
  */
 export function sanitizePrintHtml(html: string): string {
-  const bounded = html.slice(0, MAX_PRINT_HTML_CHARS);
   if (typeof DOMParser === "function") {
-    const doc = new DOMParser().parseFromString(bounded, "text/html");
+    const doc = new DOMParser().parseFromString(html, "text/html");
     scrubPrintNode(doc.documentElement);
     const lang = doc.documentElement.getAttribute("lang");
     const dir = doc.documentElement.getAttribute("dir");
-    const htmlAttrs = (lang ? ` lang="${escapePrintAttr(lang)}"` : "") + (dir ? ` dir="${escapePrintAttr(dir)}"` : "");
+    const htmlAttrs = (lang ? ` lang="${escapeHtml(lang)}"` : "") + (dir ? ` dir="${escapeHtml(dir)}"` : "");
     const head = doc.head ? doc.head.innerHTML : "";
     const body = doc.body ? doc.body.innerHTML : "";
     return `<!doctype html><html${htmlAttrs}><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${PRINT_DOCUMENT_CSP}">${head}</head><body>${body}</body></html>`;
   }
-  let stripped = bounded;
+  let stripped = html;
   let previous: string;
   do {
     previous = stripped;
@@ -146,7 +146,6 @@ export function sanitizePrintHtml(html: string): string {
 
 export function printPageDocument(html: string, scope: FrameScope): void {
   scope.assertCurrent();
-  if (html.length > MAX_PRINT_HTML_CHARS) return;
   activePrintCleanup.get(scope)?.();
   const frame = document.createElement("iframe");
   // This is a scriptless print document, not the plugin execution frame. Same-origin lets the trusted parent

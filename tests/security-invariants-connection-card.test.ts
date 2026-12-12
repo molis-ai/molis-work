@@ -5,16 +5,23 @@ import test, { type TestContext } from "node:test";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginDefinition, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { activateConnectorConnection, connectorManagementActions, pluginImageNamespace, pluginInstallActions, pluginPagesFor, pluginSlotScope, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
+import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { connectionsProbe } from "./fixtures/connections-runtime.js";
 import { partitionInstallation, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { person as installer, ref } from "./fixtures/home-sandbox.js";
-import { mac } from "./fixtures/signed-package-host.js";
-import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./fixtures/code-package.js";
+import { sandboxTimeout } from "./fixtures/installed-package-host.js";
+import { PACKAGE_PLUGIN_ID, packageAuthor, codeBundle } from "./fixtures/code-package.js";
 import { openTestHome } from "./fixtures/test-home.js";
-import { setInstallGrant } from "./fixtures/runtime-grants.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import m_connection_login_url_assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import m_connection_login_url_test from "node:test";
+import { connectionNeedHtml, isConnectionLoginUrl, type ConnectionNeedView } from "@molis-ai/molis-work-app-workbench";
+import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
+import { LOGIN_URLS_OPENED, LOGIN_URLS_REFUSED, loginOpens } from "./fixtures/connection-login-urls.js";
 
 // S-plugin-connection-card (docs/system/security-invariants/S-plugin-connection-card.md), the Host's half of the in-place connection card (specs/assistant-service-connections/spec.md
 // §13.5 C2, C3; ASC-68): the trusted shell writes through `POST /api/host/plugin-page-connection` with the outer document's page header.
@@ -33,14 +40,14 @@ function imageProbe(name: string) {
   const id = testPluginUuid(`com.example.${name}`), declaration = { read_permission: `${name}:read`, write_permission: `${name}:write`, generate_permission: `${name}:generate` };
   const permissions = ["storage:private", "model:invoke", declaration.read_permission, declaration.write_permission, declaration.generate_permission];
   const contexts: PluginStartContext[] = [];
-  const rebind: ActionDefinition<{ base_url: string; connection_id: string }, { bound: true }> = { capability_id: `${name}.rebind`, version: 1, operation: "command", action: {
+  const rebind: ActionDefinition<{ base_url: string; connection_id: string }, { bound: true }> = { capability_id: `${name}.rebind`, operation: "command", action: {
     title: "rebind", description: "以给定地址绑定封面的图片连接", scope: "project", kind: "operation", effect: "local_write", subject_kinds: [], audiences: ["user"], permissions: [declaration.write_permission],
     input_schema: { type: "object", properties: { base_url: { type: "string" }, connection_id: { type: "string" } }, required: ["base_url", "connection_id"] } } };
   const definition: PluginDefinition = { manifest: {
-    plugin_uuid: id, version: "1.0.0", name, kind: "app",
-    publisher: { publisher_id: "example", signature: `connection-card-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    plugin_uuid: id, name, kind: "app",
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: permissions.map(permission => ({ permission, reason: "连接卡测试声明" })),
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [rebind], image_generation: declaration,
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [rebind], image_generation: declaration,
     // Image connections are a per-partition instance's (batch 108): the plugin keeps its library in each partition, and binds under its
     // declared namespace in the Home's connections (they follow the person).
     databases: { partition: { version: 1, read_permission: declaration.read_permission, write_permission: declaration.write_permission,
@@ -57,7 +64,7 @@ function imageProbe(name: string) {
 
 /** Every record a card could write: bindings, connections (state and revision), address pins and authorization records. */
 function records(home: string): string {
-  const path = homeSqlitePath(home, "connectors");
+  const path = homeSqlitePath(home, "home");
   // No store yet is the same as an empty one: opening the store to read creates its tables, which is no record.
   if (!existsSync(path)) return JSON.stringify([[], [], [], []]);
   const db = new DatabaseSync(path, { readOnly: true });
@@ -88,8 +95,8 @@ async function cardHome(t: TestContext) {
   await f.host.inspectActions(person([], project.project_id), project.reference);
   const installs = { records: await grant(f.host, project, recordsProbe.id, recordsProbe.permissions), whole: await grant(f.host, project, whole.id, whole.permissions),
     second: await grant(f.host, project, second.id, second.permissions), images: await grant(f.host, project, images.id, images.permissions) };
-  // Install means grant, so every probe starts holding all it declares; the "ungranted" ones are narrowed to their private storage through
-  // the Runtime's own grant() (no person-facing switch exists) to prove the card asks the installation's grant, not only its declaration.
+  // Install means grant, so every probe starts holding all it declares; the "ungranted" ones have everything but their private storage
+  // switched off in the permission service (perm-11b) to prove the card asks what the installation holds, not only its declaration.
   for (const probe of [ungranted, ungrantedRecords, imagesUngranted]) await grant(f.host, project, probe.id, ["storage:private"]);
   const open = async (plugin_id: string) => {
     const opened = await f.request(prefix + "/api/host/plugin-pages", { method: "POST", body: { plugin_id } });
@@ -265,7 +272,7 @@ function endPageMidRequest(c: Awaited<ReturnType<typeof cardHome>>, page_id: str
 test("S-plugin-connection-card ASC-68 C3-8 a page that ends while the request is under way writes nothing: an image key, an image account or a slot's account", { timeout: 120_000 }, async t => {
   const c = await cardHome(t), account = c.token("Work GitHub");
   const image = { kind: "image", slot_id: "cover", base_url: "https://images.example.test/v1" };
-  const pinned = withConnectorConnections(c.f.home, store => store.createToken({ serviceId: "image-api", displayName: "Images key", token: `${IMAGE_KEY}-existing` }));
+  const pinned = withConnectorConnections(c.f.home, store => store.createToken({ serviceId: "model-api", displayName: "Images key", token: `${IMAGE_KEY}-existing` }));
   const before = records(c.f.home);
   for (const [plugin_id, body] of [
     [c.probes.images.id, { operation: "save_key", target: image, api_key: IMAGE_KEY }],
@@ -288,11 +295,11 @@ const PACKAGE_IMAGE = { read_permission: "image:read", write_permission: "image:
 
 /** A signed code package that declares image generation (S-91) and reads its own `main` slot from its code in the ExtensionHost (`fixture.images.state`). */
 function imagePackage() {
-  const state = { capability_id: "fixture.images.state", version: 1, operation: "query", action: { title: "Image state", description: "Read the package's own image slot.",
+  const state = { capability_id: "fixture.images.state", operation: "query", action: { title: "Image state", description: "Read the package's own image slot.",
     scope: "project", kind: "query", effect: "read", audiences: ["user"], permissions: [PACKAGE_IMAGE.read_permission], subject_kinds: [],
     input_schema: { type: "object", properties: {} },
     output_schema: { type: "object", properties: { available: { type: "boolean" }, has_key: { type: "boolean" } }, required: ["available", "has_key"] } } };
-  return signedPackage(newPublisher(), (files, manifest) => {
+  return codeBundle(packageAuthor(), (files, manifest) => {
     files[PLUGIN_PACKAGE_FILES.entry] = files[PLUGIN_PACKAGE_FILES.entry]!.replace("return { kind: \"app\", views: [], actions: [", `return { kind: "app", views: [], actions: [
       { capability_id: "fixture.images.state", version: 1, handle: async () => {
         const state = await context.services.imageGeneration.inspect({ slot_id: "main", base_url: "https://images.example.com/v1" });
@@ -303,7 +310,7 @@ function imagePackage() {
   });
 }
 
-test("S-plugin-connection-card ASC-68 C3-1 S-91 a code package in a project gets image generation; its card binds under the namespace the Host derives, and only while its installation holds image write", { ...mac, timeout: 120_000 }, async t => {
+test("S-plugin-connection-card ASC-68 C3-1 S-91 a code package in a project gets image generation; its card binds under the namespace the Host derives, and only while its installation holds image write", { ...sandboxTimeout, timeout: 120_000 }, async t => {
   // The package is installed into the project (batch 109-3: no Home scope for a signed package); its pages and card are that project's, and
   // since the user decision of 2026-11-28 its project instance is given the person's image connections like any plugin there.
   const h = await openTestHome(t), project = await h.createProject("Sandbox connection card");
@@ -323,16 +330,16 @@ test("S-plugin-connection-card ASC-68 C3-1 S-91 a code package in a project gets
     { "x-molis-context-page": page });
   const bound = (slot = "main") => withConnectorConnections(h.home, store => store.binding("home", pluginImageNamespace(PACKAGE_PLUGIN_ID), slot)?.connection_id ?? null);
   /** The package's own `fixture.images.state`: its code asks `services.imageGeneration.inspect` of the project instance, as the person. */
-  const state = () => client.invoke({ ...installer(project.project_id), permissions: [PACKAGE_IMAGE.read_permission] }, { capability_id: "fixture.images.state", version: 1 }, {});
-  // Install means grant: the declared image write is held from install. An installation narrowed without it (through the Runtime's own grant();
-  // no person-facing switch exists) gets no card.
+  const state = () => client.invoke({ ...installer(project.project_id), permissions: [PACKAGE_IMAGE.read_permission] }, { capability_id: "fixture.images.state" }, {});
+  // Install means grant: the declared image write is held from install. With it switched off by the person in the permission service
+  // (perm-11b), the package gets no card.
   const { platform } = await partitionInstallation(h.host, project, PACKAGE_PLUGIN_ID);
   assert.ok(platform.runtime.get(install_id).grants.includes(PACKAGE_IMAGE.write_permission), "installing granted the declared image write");
-  await setInstallGrant(platform.runtime, install_id, PACKAGE_IMAGE.write_permission, false);
+  await setServiceSwitch(h.host.permissions!.service, PACKAGE_PLUGIN_ID, project.project_id, PACKAGE_IMAGE.write_permission, false);
   const before = records(h.home);
   await refusedWith(await save(await open()), 403, "host.connection_need.not_granted");
   assert.equal(records(h.home), before);
-  await setInstallGrant(platform.runtime, install_id, PACKAGE_IMAGE.write_permission, true);
+  await setServiceSwitch(h.host.permissions!.service, PACKAGE_PLUGIN_ID, project.project_id, PACKAGE_IMAGE.write_permission, true);
   // Nothing the person set up yet: the package sees no key and nothing to generate with.
   assert.deepEqual(await state(), { available: false, has_key: false });
   // Closing its trusted page cancels the card and leaves the namespace unbound.
@@ -385,7 +392,7 @@ test("S-plugin-connection-card ASC-68 C3-10 connecting, choosing, logging in aga
   const c = await cardHome(t), first = c.token("First"), second = c.token("Second");
   const recordsPage = await c.open(c.probes.records.id), imagesPage = await c.open(c.probes.images.id);
   const target = { kind: "slot", slot_id: "github", record_key: "source-1" };
-  const count = (sql: string) => { const db = new DatabaseSync(homeSqlitePath(c.f.home, "connectors"), { readOnly: true }); try { return (db.prepare(sql).get() as { n: number }).n; } finally { db.close(); } };
+  const count = (sql: string) => { const db = new DatabaseSync(homeSqlitePath(c.f.home, "home"), { readOnly: true }); try { return (db.prepare(sql).get() as { n: number }).n; } finally { db.close(); } };
   // Choosing an account: bound once; the same again is no write; another one over it is refused (a change is a switch).
   const chosen = await c.card(recordsPage, { operation: "bind", target, connection_id: first.connection_id });
   const text = await chosen.text(); assert.equal(chosen.status, 200, text);
@@ -414,10 +421,62 @@ test("S-plugin-connection-card ASC-68 C3-10 connecting, choosing, logging in aga
   assert.equal((await c.card(recordsPage, { operation: "enable", target })).status, 200);
   assert.equal(records(c.f.home), afterEnable);
   // A key typed on an image card: one connection, one pin, one binding.
-  const imageConnections = count("SELECT COUNT(*) AS n FROM connector_connections WHERE service_id = 'image-api'");
+  const imageConnections = count("SELECT COUNT(*) AS n FROM connector_connections WHERE service_id = 'model-api'");
   const image = { kind: "image", slot_id: "cover", base_url: "https://images.example.test/v1" };
   assert.equal((await c.card(imagesPage, { operation: "save_key", target: image, api_key: IMAGE_KEY })).status, 200);
-  assert.equal(count("SELECT COUNT(*) AS n FROM connector_connections WHERE service_id = 'image-api'"), imageConnections + 1);
+  assert.equal(count("SELECT COUNT(*) AS n FROM connector_connections WHERE service_id = 'model-api'"), imageConnections + 1);
   assert.equal(count("SELECT COUNT(*) AS n FROM connector_connection_targets"), 1);
   assert.notEqual(c.bound("home", pluginImageNamespace(c.probes.images.id), "cover"), null);
+});
+
+
+// --- Consolidated from tests/security-invariants-connection-login-url.test.ts ---
+{
+m_connection_login_url_test("S-plugin-connection-card B1 the card opens only an https login or one on this computer, never one with a user name in it", () => {
+  m_connection_login_url_assert.equal(new URL("http://localhost:@evil.example/cb").hostname, "evil.example", "the address that looks local is not");
+  for (const url of LOGIN_URLS_OPENED) m_connection_login_url_assert.equal(isConnectionLoginUrl(url), true, url);
+  for (const url of LOGIN_URLS_REFUSED) m_connection_login_url_assert.equal(isConnectionLoginUrl(url), false, url);
+});
+
+m_connection_login_url_test("S-plugin-connection-card B1 the shell's card checks the login address before it opens the browser or the window it reserved", () => {
+  const source = readFileSync(new URL("../apps/workbench/src/browser/plugin-frame/connection-need.ts", import.meta.url), "utf8");
+  const { opens, unchecked } = loginOpens(source);
+  m_connection_login_url_assert.equal(opens, 2, "the card opens the login in the system browser or in the window it reserved");
+  m_connection_login_url_assert.deepEqual(unchecked, [], "each open comes after isConnectionLoginUrl");
+});
+}
+
+// ASC-71 (BL-connection-card-key-origin-fixed-head): every step that hands over a key or an account says where it goes in the card's fixed
+// header, in the place the account step says it, so it cannot scroll out of sight while the step's button can still be pressed. The
+// small window's half (the line shows whole scrolled to the bottom, and every step still fits) is in the e2e file.
+test("ASC-71 the account, other-account and key steps all say where the key or account goes in the fixed header, never in the scrolling middle, in every language", () => {
+  const SCOPE = 'class="connection-need-area__scope"';
+  let say = pageTextForPacks("zh", [shippedPagePack("workbench", "zh")]);
+  const image = { kind: "image", slot_id: "cover", base_url: "https://images.example.test/v1" } as const;
+  const slot = { kind: "slot", slot_id: "github", record_key: "source-1" } as const;
+  const accounts = [{ connection_id: "a", account_label: "first", display_name: "GitHub" }];
+  const read = { service_title: "GitHub", origin: "https://api.github.example", connection: { label: "first" } };
+  const view = (stage: ConnectionNeedView["stage"], target: ConnectionNeedView["target"]) =>
+    ({ stage, note: "", danger: false, busy: false, answered: false, accounts, target, other: { label: "second" }, read });
+  const said = (stage: ConnectionNeedView["stage"], target: ConnectionNeedView["target"]) => {
+    const html = connectionNeedHtml(say, "Images", view(stage, target)), [head = "", rest = ""] = html.split("</header>");
+    assert.equal(head.split(SCOPE).length - 1, 1, `${stage}: one line in the fixed header`);
+    assert.equal(rest.includes(SCOPE), false, `${stage}: none in the scrolling middle or the foot`);
+    return head.slice(head.indexOf(SCOPE)).replace(/^[^>]*>/u, "").replace(/<\/p>[\s\S]*$/u, "");
+  };
+  for (const locale of ["zh", "en", "ja"] as const) {
+    say = pageTextForPacks(locale, [shippedPagePack("workbench", locale)]);
+    // An image key goes to the image service's address: every image step says the account step's sentence.
+    const imageLine = said("choose", image);
+    for (const stage of ["other", "paste", "key", "refused"] as const) assert.equal(said(stage, image), imageLine, `${locale} image ${stage}`);
+    // A service's account is used where the account step says; a service's own key names the address it is sent to.
+    const slotLine = said("choose", slot);
+    assert.equal(said("other", slot), slotLine, `${locale} other`);
+    const keyLine = escapeHtml(say("workbench.connection-need-card.key-goes-only-origin", { origin: read.origin }));
+    for (const stage of ["key", "refused"] as const) assert.equal(said(stage, slot), keyLine, `${locale} ${stage}`);
+    // Steps that hand nothing over yet carry no line in the header.
+    for (const stage of ["ask", "running", "unsupported"] as const) {
+      assert.equal(connectionNeedHtml(say, "Images", view(stage, slot)).includes(SCOPE), false, `${locale} ${stage}`);
+    }
+  }
 });

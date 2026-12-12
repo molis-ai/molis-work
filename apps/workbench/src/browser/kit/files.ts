@@ -7,7 +7,7 @@ import { icon, renderAlert, renderStatusMark } from "@molis-ai/molis-work-plugin
 import { act, badge, button, esc, goTo, itemsOf, KIND_GLYPH, KIND_WORD, readText, note, post, section, sourceTitle, type Kit } from "./common.js";
 
 // 「导出这个包」 and 「导入」 (contract-design §4.9, §5): a pack leaves as one file whose parts each go back their own owner's way — a
-// content package as signed, to the plugin install review; the person's prompt edits, previewed and applied row by row; and
+// content package as kept, to the plugin install review; the person's prompt edits, previewed and applied row by row; and
 // references, checked one by one against what is here. Nothing is installed or applied without the person's own click.
 
 /** The hand-over to the plugin settings page's install review (settings-plugins.ts reads it once when it opens). */
@@ -51,7 +51,7 @@ export async function exportPack(project: string, kit: Kit, pack: KitPack, part:
   const references = part === "prompts" ? [] : itemsOf(kit, pack).filter(entry => entry.kind !== "prompt" && !(carried && entry.kind === "skill")).map(reference)
     .filter((value): value is KitPackFile["references"][number] => value !== null);
   const file: KitPackFile = { format: "molis.kit-pack", format_version: 1, exported_at: new Date().toISOString(),
-    pack: { name: pack.name, ...(pack.source ? { plugin_id: pack.source.plugin_id, version: pack.source.version } : {}) },
+    pack: { name: pack.name, ...(pack.source ? { plugin_id: pack.source.plugin_id } : {}) },
     ...(carried ? { package: carried } : {}), ...(overrides ? { prompt_overrides: overrides } : {}), references };
   const link = document.createElement("a");
   link.href = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: "application/json" }));
@@ -121,7 +121,7 @@ export function importPanel(kit: Kit, project: string, importing: Importing): st
       <p class="kit-file">${icon("package")}<span><strong>${esc(readText("workbench.kit.file-kit", { p: file.pack.name }))}</strong><small>${esc(importing.name)}</small></span></p></header>
     ${section(readText("workbench.kit.reference-count", { n: file.references.length }), note(readText("workbench.kit.reference-disclaimer")) + (refs ? `<ul class="mw-items">${refs}</ul>` : note(readText("workbench.kit.no-references"))))}
     ${rows ? section(readText("workbench.kit.edit-count", { n: importing.preview!.rows.length }), note(readText("workbench.kit.import-edit-explanation")) + `<ul class="kit-cards">${rows}</ul>`) : ""}
-    ${file.package ? section(readText("workbench.kit.content-package"), `<p class="kit-line">${icon("package")}<span>${esc(`${file.package.plugin_id} · ${file.package.version}`)}</span></p>${note(readText("workbench.kit.review-content-package"))}`) : ""}
+    ${file.package ? section(readText("workbench.kit.content-package"), `<p class="kit-line">${icon("package")}<span>${esc(file.package.plugin_id)}</span></p>${note(readText("workbench.kit.review-content-package"))}`) : ""}
     <footer class="kit-import__foot">${button(readText("common.control.cancel"), { variant: "ghost", size: "md", attrs: act("import-close") })}${importing.preview
       ? button(count === 0 ? readText("workbench.kit.pick-edits") : readText("workbench.kit.import-apply-edits", { n: count }), { variant: "primary", size: "md", disabled: !count, attrs: act("import-apply") })
       : button(readText(file.package ? "workbench.kit.continue-install" : "workbench.computer-record.completed"), { variant: "primary", size: "md", attrs: act(file.package ? "import-package" : "import-close") })}</footer></section>`;

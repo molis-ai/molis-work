@@ -7,6 +7,7 @@ import { catalogFixtureBoard, openFixtureBoard } from "./demo-seed.js";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./local-web-core.js";
+import { installProducers } from "./installed-producers.js";
 import { pinnedArtifact } from "./artifacts.js";
 import { GoalProjectApplication } from "./goal-application.js";
 
@@ -29,23 +30,25 @@ for (const [key, locator] of [["file", "project://result.txt"], ["opaque", "arti
     source_type: "reference", source_ref: locator, snapshot_digest: null, state: "confirmed", reason: "fixture", created_by: "fixture-user",
     created_at: new Date().toISOString() });
 }
-for (const [artifact_id, version, title] of [
-  ["架构迁移核对报告（测试数据）", 1, "原始结果：目标、证据和引用保持不变"],
-  ["架构迁移核对报告（测试数据）", 2, "第二版补充了包边界检查"],
-  ["导入检查记录（测试数据）", 1, "来源引用不可用时保留原始元数据"],
-] as const) {
-  library.artifacts.commands.registerVersion({ ...pinnedArtifact(title), project_id: DEMO_PROJECT_ID, artifact_id, version,
-    actor_id: "fixture-user", artifact_type_id: "a62a1b3e-2c8c-4874-ba2f-9e1932865d15", schema_version: 1,
-    producer: { plugin_id: "75b9e3e9-03f5-40c1-9b29-b9dbcbad7fb3", plugin_version: "1.0.0", binding_signature: "fixture-signature" },
-    content: { kind: "inline", payload: { title, sections: ["公开 API", "精确版本引用", "现有功能核对"], synthetic: true } },
-    metadata: { source: "本地验收数据，不是真实项目结论" } });
-}
+const producer = { plugin_id: "75b9e3e9-03f5-40c1-9b29-b9dbcbad7fb3", binding_signature: "fixture-signature" };
+const artifact_type_id = "a62a1b3e-2c8c-4874-ba2f-9e1932865d15";
+installProducers(store.db, { plugin_id: producer.plugin_id, artifact_types: [artifact_type_id] });
 const ledger = createContextLedger(store.db, { authorize: () => true });
 const scope = { kind: 'personal' as const, id: DEMO_PROJECT_ID };
-for (const [key, type, version] of [['input', 'goal.input', 1], ['output', 'goal.output', 2]] as const) {
+for (const [artifact_id, version, title, key] of [
+  ["架构迁移核对报告（测试数据）", 1, "原始结果：目标、证据和引用保持不变", "input"],
+  ["架构迁移核对报告（测试数据）", 2, "第二版补充了包边界检查", "output"],
+  ["导入检查记录（测试数据）", 1, "来源引用不可用时保留原始元数据"],
+] as const) {
+  const { artifact } = library.artifacts.commands.registerVersion({ ...pinnedArtifact(title), project_id: DEMO_PROJECT_ID, artifact_id, version,
+    actor_id: "fixture-user", artifact_type_id, schema_version: 1, producer,
+    content: { kind: "inline", payload: { title, sections: ["公开 API", "精确版本引用", "现有功能核对"], synthetic: true } },
+    metadata: { source: "本地验收数据，不是真实项目结论" } });
+  if (!key) continue;
+  const type = key === "input" ? "goal.input" : "goal.output";
   ledger.commands.put({ actor_id: 'fixture-user', scope }, { key, type, cause: 'Explicit fixture relation',
     source: { module: 'plugins', plugin_id: '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891', object_type: 'goal', id: 'AR3-REFERENCE', version: null, scope },
-    target: { module: 'artifacts', id: '架构迁移核对报告（测试数据）', version, scope } });
+    target: { module: 'artifacts', id: artifact.version_uuid, version: null, scope } });
 }
 store.close();
 const server = createMolisWorkWebServer({ databasePath, projectId: DEMO_PROJECT_ID, projectRoot: directory,

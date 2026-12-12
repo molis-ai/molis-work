@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -137,7 +138,7 @@ test("Web catalog owner reuses one connection, observes commits, and closes afte
   const metadata = openTestSqlite(join(home, "projects", "catalog.db"));
   const version = metadata.prepare<unknown[], { value: unknown }>("SELECT value FROM catalog_meta WHERE key='schema_version'").get()?.value;
   metadata.prepare("UPDATE catalog_meta SET value=? WHERE key='schema_version'").run(String(Number(version) + 1));
-  await assert.rejects(access.warm(), error => (error as { code?: string }).code === "storage.store_too_new");
+  await assert.rejects(access.warm(), error => (error as { code?: string }).code === "storage.schema_version_mismatch");
   metadata.prepare("UPDATE catalog_meta SET value=? WHERE key='schema_version'").run(version);
   metadata.close();
   await assert.rejects(access.withCatalog({ homeDirectory: join(home, "other") }, () => undefined), /another Home/);
@@ -161,7 +162,7 @@ test("live-stamped projectActionAvailability and web-catalog-access reuse snapsh
   t.after(async () => { await access.close(); releaseHeldHomeSqlite(home); storageOwner.release(); await rm(home, { recursive: true, force: true }); });
   const project = await access.withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "实时失效验证", actor_id: "user" }));
   assert.equal(access.projectCount, 1);
-  await access.withCatalog({ homeDirectory: home }, catalog => catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "pages", actor_id: "user" }));
+  await access.withCatalog({ homeDirectory: home }, catalog => catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: "user" }));
 
   const availability = projectActionAvailability(access.withCatalog, home);
   const caller = { actor_id: "user", project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
@@ -186,14 +187,14 @@ test("live-stamped projectActionAvailability and web-catalog-access reuse snapsh
   assert.equal(projectListReads, 0, "pure-read withCatalog turns skip redundant listProjects refreshes");
 
   // Removing a plugin via the catalog immediately invalidates the stamp.
-  await access.withCatalog({ homeDirectory: home }, catalog => catalog.removeProjectPlugin({ project_id: project.project_id, plugin_id: "pages", actor_id: "user" }));
+  await access.withCatalog({ homeDirectory: home }, catalog => catalog.removeProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: "user" }));
   assert.equal((await availability(caller, pagesAction)).available, false, "plugin removal takes effect immediately");
   assert.equal(membershipReads, 2);
 
   // External SQLite write to catalog.db immediately invalidates the stamp via PRAGMA data_version.
   const external = openTestSqlite(join(home, "projects", "catalog.db"));
   try {
-    external.prepare("INSERT INTO partition_plugins (partition_id, plugin_id, enabled_at, enabled_by) VALUES (?, 'pages', '2026-11-22T00:00:00Z', 'local-person')").run(project.project_id);
+    external.prepare("INSERT INTO partition_plugins (partition_id, plugin_id, enabled_at, enabled_by) VALUES (?, ?, '2026-11-22T00:00:00Z', 'local-person')").run(project.project_id, builtinPluginUuid("pages"));
   } finally { external.close(); }
   assert.equal((await availability(caller, pagesAction)).available, true, "external catalog.db write invalidates snapshot immediately");
   assert.equal(membershipReads, 3);

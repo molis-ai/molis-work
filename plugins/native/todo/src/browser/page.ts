@@ -31,7 +31,7 @@ function initialState(): TodoState {
   return {
     view: "today", query: "", items: [], counts: {}, today: "", listSeq: 0, listCursor: null, listTotal: 0, selected: null, works: [],
     history: { items: [], next_cursor: null }, backlinks: [], linkPool: [], picked: new Set(), undo: null, noteView: null, noteTimer: 0, saveTimer: 0,
-    saving: null, dirtyKeys: new Set(), read: null, busy: false, quickAttempt: null, dropped: new Set(), detailTicket: 0, reminders: [],
+    saving: null, dirtyKeys: new Set(), read: null, busy: false, quickAttempt: null, dropped: new Set(), quickRead: null, detailTicket: 0, reminders: [],
     reminderSeq: 0, batchSeq: 0, batches: [], focusBatch: "", choices: new Map(), linkRelation: "blocked_by",
   };
 }
@@ -109,6 +109,8 @@ export function todoPage(host: TodoClientHost, bench: HTMLElement): TodoPage {
     if (state.selected) {
       context.object = { kind: "todo_item", id: state.selected.id, version: state.selected.revision, title: page.field("title").value || state.selected.title };
       if (state.dirtyKeys.size || state.saveTimer) context.unsaved = true;
+    } else if (state.view === "review" && state.focusBatch) {
+      context.object = { kind: "todo_batch", id: `batch:${state.focusBatch}` };
     }
     bench.setAttribute("data-assistant-context", JSON.stringify(context));
   };

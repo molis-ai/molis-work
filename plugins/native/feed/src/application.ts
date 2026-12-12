@@ -1,8 +1,10 @@
 import { FeedReads } from "./application-reads.js";
-import type { FeedItemPage } from "./contract/feed-page.js";
+import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { pageOf, pageSize } from "./pagination.js";
+import { FEED_PAGE_SIZE, FEED_SOURCE_RUN_PAGE_SIZE, type FeedItemPage } from "./contract/feed-page.js";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AttentionEntryRecord, AttentionReason as ModuleAttentionReason, AttentionStatus as ModuleAttentionStatus, AttentionSubjectType as ModuleAttentionSubjectType } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
-import type { FeedItemDisposition, FeedItemRecord, FeedMaterialRecord, FeedSnapshot, FeedSourceRecord, InboxEntryReason, InboxEntryRecord, InboxEntryStatus, InboxEntrySubjectType } from "./projection.js";
+import type { FeedItemDisposition, FeedItemRecord, FeedMaterialRecord, FeedSnapshot, FeedSourceRecord, FeedSourceRunRecord, InboxEntryReason, InboxEntryRecord, InboxEntryStatus, InboxEntrySubjectType } from "./projection.js";
 
 import { callAttention } from "./application-errors.js";
 import { feedErrors, type FeedAttentionReason } from "./contract/feed.js";
@@ -10,6 +12,7 @@ import { feedItemRecord, sourceRunRecord } from "./application-projection.js";
 import type { FeedApplicationPorts } from "./application-ports.js";
 import { FeedCapture } from "./application-capture.js";
 import { FeedOutRules } from "./application-out-rules.js";
+import { feedSourceUiKind } from "./source-presentation.js";
 import { FeedSources } from "./application-sources.js";
 import { FEED_PLUGIN_ID } from "./identity.js";
 import { JudgmentQueue } from "./judgment-queue.js";
@@ -44,20 +47,32 @@ export class FeedApplication {
     ports.subscribeInboxCreated(entry => this.judgments.queueEntry(entry));
   }
 
-  snapshot(projectId: string, page: FeedItemPage = { limit: 200, offset: 0 }): FeedSnapshot {
-    return { ...this.directory(projectId, page), attention_entries: this.listInboxEntries(projectId) };
+  /** The first page of messages unless `page` says otherwise; the rest follow `next_cursor`. */
+  snapshot(projectId: string, page: FeedItemPage = { limit: FEED_PAGE_SIZE, offset: 0 }): FeedSnapshot & { next_cursor: string | null } {
+    const { items, ...directory } = this.directory(projectId, page);
+    return { ...directory, feed_items: [...items], attention_entries: this.listInboxEntries(projectId) };
   }
 
-  directory(projectId: string, page: FeedItemPage): Omit<FeedSnapshot, "attention_entries"> {
+  /** `earlierRuns` names one source whose runs continue from a cursor; every other source shows its latest runs. */
+  directory(projectId: string, page: FeedItemPage, earlierRuns?: { source_id: string; cursor: string }) {
     const sources = this.ports.sources.query.list(projectId).map((source) => this.sources.record(source));
-    const feedItems = this.reads.page(projectId, page);
-    const runs = this.ports.listener.listRuns(projectId, { limit: 200, summaries: true }).map(sourceRunRecord);
-    return {
-      sources,
-      feed_items: feedItems,
-      runs,
-      out_rules: this.ports.outRules?.list(projectId) ?? [],
-    };
+    const feedItems = this.reads.messagePage(projectId, page);
+    // Each source's latest runs; its earlier runs are read from `run_cursors[source_id]` when the person asks for them.
+    const runs: FeedSourceRunRecord[] = [], run_cursors: Record<string, string | null> = {};
+    for (const source of sources) {
+      const cursor = earlierRuns?.source_id === source.source_id ? earlierRuns.cursor : null;
+      const latest = this.runPage(projectId, { cursor, page_size: FEED_SOURCE_RUN_PAGE_SIZE }, source.source_id);
+      runs.push(...latest.items);
+      run_cursors[source.source_id] = latest.next_cursor;
+    }
+    return { sources, ...feedItems, runs, run_cursors, out_rules: this.ports.outRules?.list(projectId) ?? [] };
+  }
+
+  runPage(projectId: string, request: PageRequest, sourceId?: string) {
+    const size = pageSize(request);
+    const rows = this.ports.listener.listRuns(projectId, { summaries: true, source_id: sourceId, cursor: request.cursor, limit: size + 1 });
+    const page = pageOf(rows, size, run => JSON.stringify([run.started_at, run.run_id]));
+    return { items: page.items.map(sourceRunRecord), next_cursor: page.next_cursor };
   }
 
   getItem(projectId: string, itemId: string): FeedItemRecord {
@@ -130,7 +145,6 @@ export class FeedApplication {
     projectId: string,
     entryId: string,
     status: InboxEntryStatus,
-    expectedRevision?: number,
   ): InboxEntryRecord {
     const entry = this.getInboxEntry(projectId, entryId);
     if (status === "open" || status === "in_progress") {
@@ -142,7 +156,6 @@ export class FeedApplication {
         projectId,
         entryId,
         status as ModuleAttentionStatus,
-        expectedRevision,
       ),
     );
   }
@@ -173,6 +186,7 @@ export class FeedApplication {
       source_id: input.source.source_id,
       source_kind: input.source.kind,
       source_label: input.source.name,
+      provider: feedSourceUiKind(input.source),
       external_id: input.externalId,
       signal: input.signal,
       refresh: input.refresh,

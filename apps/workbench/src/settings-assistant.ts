@@ -1,3 +1,5 @@
+import { ASSISTANT_BUDGET_SETTING, assistantBudgetFields } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
+import { MODEL_IDLE_SETTING } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { renderAssistantPreferenceForms } from "./settings-assistant-preference-forms.js";
 import { t as uiText, renderButton, renderListToolbar, renderObjectRow, renderPreActionFacts, renderSettingRow, renderSettingsSection, renderSwitch } from "@molis-ai/molis-work-plugin-sdk/ui";
 
@@ -52,28 +54,8 @@ export function renderAssistantSettings({ projectId }: { readText(text: string):
       <p class="settings-form-error" data-assistant-offers-error role="alert" hidden></p>`,
     }) : ""}
     ${renderSettingsSection({
-      title: text("workbench.settings-assistant.usage-cap"), id: "assistant-usage-title", attrs: { "data-assistant-usage": true },
-      body: `${renderSettingRow({ name: text("workbench.settings-assistant.used-today"), hint: text("workbench.settings-assistant.loading"), hintAttrs: { "data-assistant-usage-today": true } })}
-      ${renderSettingRow({
-        name: text("workbench.settings-assistant.budget-tier-label"),
-        hint: text("workbench.settings-assistant.budget-tier-hint"),
-        control: `<div class="mw-toggle-group settings-segmented" role="group" aria-label="${uiText("workbench.settings-assistant.budget-tier-label")}" data-budget-presets>
-          <button class="mw-toggle" type="button" data-budget-preset="0" aria-pressed="false">${uiText("workbench.settings-assistant.budget-tier-unlimited")}</button>
-          <button class="mw-toggle" type="button" data-budget-preset="100000" aria-pressed="false">${uiText("workbench.settings-assistant.budget-tier-light")}</button>
-          <button class="mw-toggle" type="button" data-budget-preset="500000" aria-pressed="false">${uiText("workbench.settings-assistant.budget-tier-daily")}</button>
-          <button class="mw-toggle" type="button" data-budget-preset="2000000" aria-pressed="false">${uiText("workbench.settings-assistant.budget-tier-heavy")}</button>
-          <button class="mw-toggle" type="button" data-budget-preset="custom" aria-pressed="false">${uiText("workbench.settings-assistant.budget-tier-custom")}</button>
-        </div>`,
-      })}
-      ${renderSettingRow({ name: "", nameAttrs: { "data-budget-source": true }, control: renderButton({ label: text("workbench.settings-assistant.use-default"), variant: "ghost", size: "sm", attrs: { "data-budget-inherit": true, hidden: true } }) })}
-      <details class="mw-collapsible" data-slot="collapsible" data-budget-custom>
-        <summary>${uiText("workbench.settings-assistant.budget-custom-summary")}</summary>
-        <div class="mw-collapsible__body">
-          <form data-assistant-budget>${renderSettingRow({ name: text("workbench.settings-assistant.daily-cap"), hint: text("workbench.settings-assistant.assistant-tokens-per-day-input-plus-output-empty"),
-            control: `<input class="mw-input" type="number" min="1000" step="1000" inputmode="numeric" data-assistant-budget-input aria-label="${uiText("workbench.settings-assistant.daily-cap")}">${renderButton({ label: text("common.control.save"), variant: "secondary", size: "sm", type: "submit" })}` })}</form>
-        </div>
-      </details>
-      <p class="settings-form-error" data-assistant-budget-error role="alert" hidden></p>`,
+      title: text("workbench.assistant-side-context.usage"), id: "assistant-usage-title", attrs: { "data-assistant-usage": true },
+      body: renderSettingRow({ name: text("workbench.settings-assistant.used-today"), hint: text("workbench.settings-assistant.loading"), hintAttrs: { "data-assistant-usage-today": true } }),
     })}
     ${renderSettingsSection({
       title: text("workbench.settings-assistant.capabilities"), id: "assistant-capabilities-title",
@@ -203,7 +185,7 @@ globalThis.molisWorkBindAssistantSettings = (container = document) => {
         const item = el("li", "assistant-capability");
         const { control, toggle } = switchOf(row.enabled, row.title);
         const save = async (patch) => {
-          const saved = await api("/capabilities", { capability_id: row.capability_id, version: row.version, provider_id: row.provider_id, expected: row.expected, ...patch });
+          const saved = await api("/capabilities", { capability_id: row.capability_id, provider_id: row.provider_id, expected: row.expected, ...patch });
           window.dispatchEvent(new CustomEvent("molis:authorization-changed"));
           return saved;
         };
@@ -328,7 +310,8 @@ globalThis.molisWorkBindAssistantSettings = (container = document) => {
     rules.forEach((rule) => {
       const item = el("li"); item.dataset.ruleId = rule.rule_id;
       const expired = rule.until && new Date(rule.until) <= new Date();
-      const title = rule.label === "rule:quiet" || rule.label === "rule:pause" ? ruleTitle(rule) : rule.label;
+      // The person's own words for the rule when it has some; one made here is named from what it does.
+      const title = rule.label || ruleTitle(rule);
       const { control, toggle } = switchOf(rule.enabled, globalThis.t.text("workbench.settings-assistant.enable-rule", { label: title }));
       toggle.addEventListener("change", () => void run(() => rulesApi("/rules", { rule_id: rule.rule_id, rule: Object.assign({}, rule, { enabled: toggle.checked }) })));
       const remove = el("button", "mw-btn mw-btn--ghost mw-btn--sm", globalThis.t.text("common.control.delete")); remove.type = "button";
@@ -359,14 +342,14 @@ globalThis.molisWorkBindAssistantSettings = (container = document) => {
     event.preventDefault();
     const form = event.currentTarget, surfaces = chosen();
     const except = exceptOf(form);
-    void add(form, { kind: "quiet", surfaces, except, label: "rule:quiet" }, () => { surfacesBox.querySelectorAll('[aria-pressed="true"]').forEach((chip) => chip.setAttribute("aria-pressed", "false")); paintChosen(); });
+    void add(form, { kind: "quiet", surfaces, except }, () => { surfacesBox.querySelectorAll('[aria-pressed="true"]').forEach((chip) => chip.setAttribute("aria-pressed", "false")); paintChosen(); });
   });
   root.querySelector("[data-assistant-rule-pause]").addEventListener("submit", (event) => {
     event.preventDefault();
     const form = event.currentTarget, choice = form.querySelector("[data-assistant-rule-duration]").value;
     const until = choice === "day" ? (() => { const end = new Date(); end.setHours(23, 59, 0, 0); return end; })() : new Date(Date.now() + Number(choice) * 60000);
     const except = exceptOf(form);
-    void add(form, { kind: "pause", surfaces: [], except, until: until.toISOString(), label: "rule:pause" });
+    void add(form, { kind: "pause", surfaces: [], except, until: until.toISOString() });
   });
   void run(() => rulesApi("/rules"));
   // Memory is managed on its own pages (个人 → 记忆, 项目记忆): here only how much there is and whether the Assistant may use it.
@@ -386,19 +369,18 @@ globalThis.molisWorkBindAssistantSettings = (container = document) => {
       memorySummary.textContent = parts.join(" · ");
     } catch { memorySummary.textContent = globalThis.t.text("workbench.settings-assistant.memory-not-ready-yet-look-again-shortly"); }
   })();
-  // Usage and the daily cap belong to the person: the Home's own route.
-  const usageLine = root.querySelector("[data-assistant-usage-today]");
-  const budgetForm = root.querySelector("[data-assistant-budget]");
-  const budgetInput = root.querySelector("[data-assistant-budget-input]");
-  const budgetError = root.querySelector("[data-assistant-budget-error]");
-  const paintUsage = (usage) => {
-    const used = usage.today.input + usage.today.output;
-    usageLine.textContent = globalThis.format.number(used) + " tokens" + globalThis.t.text("common.punctuation.in-parens", { value: globalThis.t.text("workbench.settings-assistant.inputs") + " " + globalThis.format.number(usage.today.input) + globalThis.t.text("common.punctuation.clause-separator") + globalThis.t.text("workbench.settings-assistant.output") + " " + globalThis.format.number(usage.today.output)
-      + (usage.today.cached_input ? globalThis.t.text("common.punctuation.clause-separator") + globalThis.t.text("workbench.settings-assistant.cached-reads") + " " + globalThis.format.number(usage.today.cached_input) : "") + globalThis.t.text("common.punctuation.clause-separator") + usage.today.rounds + " " + globalThis.t.text("workbench.settings-assistant.turns") })
-      + (usage.daily_tokens ? " · " + globalThis.t.text("workbench.settings-assistant.cap") + " " + globalThis.format.number(usage.daily_tokens) : " · " + globalThis.t.text("workbench.settings-assistant.no-cap"));
-  };
   async function refreshUsage() {
-    try { paintUsage(await rulesApi("/usage")); } catch (failure) { molisWorkRequest.show(budgetError, failure); budgetError.hidden = false; }
+    const line = root.querySelector("[data-assistant-usage-today]");
+    try {
+      const { today } = await rulesApi("/usage");
+      line.textContent = [
+        globalThis.t.text("workbench.assistant-usage.tokens", { count: today.input + today.output }),
+        globalThis.t.text("workbench.settings-assistant.token-breakdown", { input: today.input, output: today.output }),
+        today.cached_input && globalThis.t.text("workbench.settings-assistant.cached-count", { count: today.cached_input }),
+        globalThis.t.text("workbench.assistant-usage.rounds", { count: today.rounds }),
+        today.unreported_rounds && globalThis.t.text("workbench.assistant-usage.unreported-rounds", { count: today.unreported_rounds }),
+      ].filter(Boolean).join(" · ");
+    } catch (failure) { molisWorkRequest.show(line, failure); }
   }
   const rangeForm = root.querySelector("[data-assistant-lookback]"), count = rangeForm.querySelector("[data-lookback-count]"), unit = rangeForm.querySelector("[data-lookback-unit]");
   const rangeError = root.querySelector("[data-lookback-error]");
@@ -419,61 +401,32 @@ globalThis.molisWorkBindAssistantSettings = (container = document) => {
     const write = async change => {
       if (!latest || latest.state !== "ok" || save.disabled) {
         if (latest?.state === "ok") paint(latest.value);
-        return false;
+        return;
       }
       const request = { key, layer: "personal", expected_revision: latest.revision, change };
       if (!pending || JSON.stringify(pending.change) !== JSON.stringify(change) || pending.expected_revision !== latest.revision)
         pending = { ...request, request_id: crypto.randomUUID() };
       save.disabled = true; reset.disabled = true; error.hidden = true;
-      try { const result = await rulesApi("/preferences", pending); pending = undefined; render(result.values[0]); if (key === "assistant.daily_tokens") await refreshUsage(); return true; }
+      try { const result = await rulesApi("/preferences", pending); pending = undefined; render(result.values[0]); }
       catch (failure) {
         if (latest?.state === "ok") paint(latest.value);
         molisWorkRequest.show(error, failure); error.hidden = false;
         if (failure.code === "assistant.setting_conflict") { pending = undefined; await loadPreferences(); }
-        return false;
       } finally { save.disabled = latest?.state !== "ok"; reset.disabled = false; }
     };
     form.addEventListener("submit", event => { event.preventDefault(); void write({ set: value() }); });
     reset.addEventListener("click", () => void write({ inherit: true }));
-    return { ready: () => Boolean(latest && latest.state === "ok" && !save.disabled), restore: () => { if (latest?.state === "ok") paint(latest.value); } };
   }
   preference("assistant.lookback", rangeForm, rangeForm.querySelector("[data-inherit]"), root.querySelector("[data-lookback-source]"), rangeError,
     () => ({ count: Number(count.value), unit: unit.value }), value => { count.value = String(value.count); unit.value = value.unit; });
-  const budgetPresets = root.querySelectorAll("[data-budget-preset]");
-  const budgetCustom = root.querySelector("[data-budget-custom]");
-  const PRESET_VALUES = new Set(["0", "100000", "500000", "2000000"]);
-  const syncBudgetPresets = (value) => {
-    const key = value ? String(value) : "0";
-    const active = PRESET_VALUES.has(key) ? key : "custom";
-    budgetPresets.forEach((btn) => {
-      const on = btn.dataset.budgetPreset === active;
-      btn.classList.toggle("is-current", on);
-      btn.setAttribute("aria-pressed", String(on));
-    });
-    if (budgetCustom && active === "custom") budgetCustom.open = true;
-  };
-  const budgetPref = preference("assistant.daily_tokens", budgetForm, root.querySelector("[data-budget-inherit]"), root.querySelector("[data-budget-source]"), budgetError,
-    () => Number(budgetInput.value || 0), value => {
-      budgetInput.value = value ? String(value) : "";
-      syncBudgetPresets(value);
-    });
-  budgetPresets.forEach((btn) => btn.addEventListener("click", () => {
-    const preset = btn.dataset.budgetPreset;
-    if (preset === "custom") {
-      if (budgetCustom) budgetCustom.open = true;
-      budgetPresets.forEach((other) => {
-        const on = other === btn;
-        other.classList.toggle("is-current", on);
-        other.setAttribute("aria-pressed", String(on));
-      });
-      budgetInput.focus();
-      return;
-    }
-    if (!budgetPref.ready()) { budgetPref.restore(); return; }
-    budgetInput.value = preset === "0" ? "" : preset;
-    syncBudgetPresets(Number(preset || 0));
-    budgetForm.requestSubmit();
-  }));
+  const idleForm = root.querySelector("[data-assistant-model-idle]"), idleError = idleForm.querySelector("[data-model-idle-error]");
+  preference(${JSON.stringify(MODEL_IDLE_SETTING)}, idleForm, idleForm.querySelector("[data-inherit]"), idleForm.querySelector("[data-model-idle-source]"), idleError,
+    () => idleForm.elements.minutes.valueAsNumber, value => { idleForm.elements.minutes.value = String(value); });
+  const budgetForm = root.querySelector("[data-assistant-budgets]"), budgetError = budgetForm.querySelector("[data-budgets-error]");
+  const budgetFields = ${JSON.stringify(assistantBudgetFields)};
+  preference(${JSON.stringify(ASSISTANT_BUDGET_SETTING)}, budgetForm, budgetForm.querySelector("[data-inherit]"), budgetForm.querySelector("[data-budgets-source]"), budgetError,
+    () => Object.fromEntries(budgetFields.map(field => [field, budgetForm.elements[field].valueAsNumber])),
+    value => { for (const field of budgetFields) budgetForm.elements[field].value = String(value[field]); });
   const report = root.querySelector("[data-assistant-report]"), reportError = root.querySelector("[data-report-error]");
   const r = report.elements;
   const dayNames = new Intl.DateTimeFormat(document.documentElement.lang, { weekday: "long", timeZone: "UTC" });
@@ -495,7 +448,7 @@ globalThis.molisWorkBindAssistantSettings = (container = document) => {
     });
   async function loadPreferences() {
     try { for (const item of (await rulesApi("/preferences")).values) fields.get(item.key)?.(item); }
-    catch (failure) { for (const error of [budgetError, rangeError, reportError]) { molisWorkRequest.show(error, failure); error.hidden = false; } }
+    catch (failure) { for (const error of [rangeError, reportError, idleError, budgetError]) { molisWorkRequest.show(error, failure); error.hidden = false; } }
   }
   void loadPreferences(); void refreshUsage();
   if (location.hash === "#contributions") { contributionsFold.open = true; void loadContributions(); }

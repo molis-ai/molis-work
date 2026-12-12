@@ -5,14 +5,16 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentMemoryCaller, AgentMemoryMeta } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ASSISTANT_INSTALL_ID, ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { MemoryClassRestriction } from "@molis-ai/molis-work-contracts/services/memory";
-import { MemoryService, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, characterOwner, defaultPrefs } from "@molis-ai/molis-work-service-memory";
-import { acquireStorageOwner, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-storage";
+import { MemoryService, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, characterOwner, defaultPrefs,
+  initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { memoryRuntimePolicy, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
 import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const person: AgentMemoryCaller & { consumer: "ui"; current_scene: string } = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "a", consumer: "ui", person: true, current_scene: "common", purpose: "management" };
 const task: AgentMemoryCaller & { consumer: "agent"; current_scene: string } = { ...person, consumer: "agent", person: false, purpose: "task" };
@@ -26,7 +28,7 @@ async function fixture(t: TestContext, onAuthorize?: (caller: AgentMemoryCaller,
   initializeMemoryForgetting({ homeDirectory: home, storageOwner, assertCurrent() {} });
   const ledger = openMemoryLedger({ homeDirectory: home, storageOwner });
   for (const key of ["personal", "project-default"]) ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, key, defaultPrefs(key === "personal" ? "personal" : "project", "reviewed"));
-  const projects = new Set(["a", "b"]);
+  const projects = new Set(["personal", "a", "b"]);
   let alive = true, registered = true, projectCheck: ((id: string) => Promise<boolean>) | undefined;
   let service!: MemoryService;
   const owner: MemoryRuntimePolicyOwner = { alive: () => alive,
@@ -45,7 +47,7 @@ async function fixture(t: TestContext, onAuthorize?: (caller: AgentMemoryCaller,
   }
   let network = 0;
   t.mock.method(globalThis, "fetch", async () => { network++; throw new Error("Memory policy must not send model requests"); });
-  const open = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, memory: options,
+  const open = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, memory: options,
     modelConfiguration: async () => { throw new Error("No model is needed for policy"); } });
   let adapter!: Awaited<ReturnType<typeof open>>;
   t.after(async () => { await adapter?.close(); ledger.close(); storageOwner.release(); rmSync(home, { recursive: true, force: true }); assert.equal(network, 0); });
@@ -121,9 +123,9 @@ test("off keeps personal management and deletion but refuses new saves, candidat
   const disabled = await memory.disable({ scope: "user", owner: person.actor_id, memory_id: entry.memory_id, expected_version: entry.version, operation_id: "disable", reason: "person" });
   f.service.savePrefs({ ...caller, consumer: "ui" }, "personal", "off");
   assert.equal((await memory.list("user", person.actor_id)).length, 1);
-  await assert.rejects(memory.write({ scope: "user", owner: person.actor_id, text: "New text", origin: "person", operation_id: "off-save", meta }));
-  await assert.rejects(memory.resume({ scope: "user", owner: person.actor_id, memory_id: entry.memory_id, expected_version: disabled.version, operation_id: "off-restore" }));
-  await assert.rejects(memory.candidates.accept({ scope: "user", owner: person.actor_id, candidate_id: candidate.candidate_id, expected_version: candidate.version, operation_id: "off-accept" }));
+  await assert.rejects(memory.write({ scope: "user", owner: person.actor_id, text: "New text", origin: "person", operation_id: "off-save", meta }), { code: "MEMORY_SCOPE_DENIED" });
+  await assert.rejects(memory.resume({ scope: "user", owner: person.actor_id, memory_id: entry.memory_id, expected_version: disabled.version, operation_id: "off-restore" }), { code: "MEMORY_SCOPE_DENIED" });
+  await assert.rejects(memory.candidates.accept({ scope: "user", owner: person.actor_id, candidate_id: candidate.candidate_id, expected_version: candidate.version, operation_id: "off-accept" }), { code: "MEMORY_SCOPE_DENIED" });
   await memory.remove({ scope: "user", owner: person.actor_id, memory_id: entry.memory_id, expected_version: disabled.version, operation_id: "delete" });
   await f.reopen(); assert.deepEqual(await f.bound(caller).list("user", person.actor_id), []);
 });
@@ -137,12 +139,12 @@ test("MEM-20 with form off the assistant still turns a memory off; turning it on
   prefs({ form: false });
   const disabled = await memory.disable({ ...at(first), operation_id: "off-disable", reason: "assistant" });
   assert.ok(disabled.disabled);
-  await assert.rejects(memory.resume({ ...at(disabled), operation_id: "off-resume" }), undefined, "turning it on again is not forgetting");
-  await assert.rejects(memory.update({ ...at(third), operation_id: "off-update", change: { text: "Rewritten convention" } }), undefined, "an edit still needs form");
-  prefs({ form: false, consumers: { assistant: false } });
-  await assert.rejects(memory.disable({ ...at(third), operation_id: "off-revoked", reason: "assistant" }), undefined, "the consumer's own grant still applies");
+  await assert.rejects(memory.resume({ ...at(disabled), operation_id: "off-resume" }), Error, "turning it on again is not forgetting");
+  await assert.rejects(memory.update({ ...at(third), operation_id: "off-update", change: { text: "Rewritten convention" } }), Error, "an edit still needs form");
+  prefs({ form: false, consumers: { ...defaultPrefs("project", "reviewed").consumers, assistant: false } });
+  await assert.rejects(memory.disable({ ...at(third), operation_id: "off-revoked", reason: "assistant" }), Error, "the consumer's own grant still applies");
   // The same refused calls pass once form and the grant are back: what refused them was the switch, nothing else.
-  prefs({ form: true, consumers: { assistant: true } });
+  prefs({ form: true, consumers: { ...defaultPrefs("project", "reviewed").consumers, assistant: true } });
   assert.equal((await memory.resume({ ...at(disabled), operation_id: "on-resume" })).disabled, undefined);
   assert.equal((await memory.update({ ...at(third), operation_id: "on-update", change: { text: "Rewritten convention" } })).text, "Rewritten convention");
 });
@@ -222,7 +224,7 @@ test("the trusted scene, plugin kinds and namespace intersect without granting a
   assert.deepEqual((await f.bound(coding).recall({ scope: "user", owner: LOCAL_PERSON_ACTOR_ID, text: "Convention" })).map(hit => hit.entry.text), ["Convention personal habit"],
     "the plugin reads the person's conventions, so the missing personal fact is its kind being held back, not the scope");
   await assert.rejects(f.bound(coding).list("project", "b"), { code: "MEMORY_SCOPE_DENIED" });
-  await assert.rejects(f.bound(coding).write({ scope: "project", owner: "b", text: "Cross-project", origin: "person", meta, operation_id: "foreign-project" }));
+  await assert.rejects(f.bound(coding).write({ scope: "project", owner: "b", text: "Cross-project", origin: "person", meta, operation_id: "foreign-project" }), { code: "MEMORY_SCOPE_DENIED" });
   f.service.savePrefs({ ...person, consumer: "ui" }, "project", { plugins: { "4195638c-0ef3-4d89-9f95-e97baad5e8c8": { allowed: false, kinds: ["convention"] } } });
   await assert.rejects(f.bound(coding).recall({ scope: "project", owner: "a", text: "Convention" }), { code: "MEMORY_SCOPE_DENIED" });
 });
@@ -233,15 +235,15 @@ test("revoking current preferences during project admission prevents the formal 
   f.projectCheck(async () => { entered(); await gate; return true; });
   const pending = f.save("revoked"); await waiting;
   f.service.savePrefs({ ...person, consumer: "ui" }, "project", "off"); release();
-  await assert.rejects(pending); await f.reopen(); assert.deepEqual(await f.bound().list("project", "a"), []);
+  await assert.rejects(pending, { code: "MEMORY_SCOPE_DENIED" }); await f.reopen(); assert.deepEqual(await f.bound().list("project", "a"), []);
 });
 
 test("missing owners, deleted projects and unknown actors cannot reuse management grants", async t => {
   const f = await fixture(t); await f.save("before-deletion"); f.projects.delete("a");
   await assert.rejects(f.bound().list("project", "a"), { code: "MEMORY_SCOPE_DENIED" });
-  await assert.rejects(f.save("deleted"));
-  await assert.rejects(f.bound({ ...person, actor_id: "other" }).write({ scope: "user", owner: "other", text: "Foreign", origin: "person", operation_id: "foreign", meta }));
-  f.projects.add("a"); f.unregister(); await assert.rejects(f.save("missing-owner"));
+  await assert.rejects(f.save("deleted"), { code: "MEMORY_SCOPE_DENIED" });
+  await assert.rejects(f.bound({ ...person, actor_id: "other" }).write({ scope: "user", owner: "other", text: "Foreign", origin: "person", operation_id: "foreign", meta }), { code: "MEMORY_SCOPE_DENIED" });
+  f.projects.add("a"); f.unregister(); await assert.rejects(f.save("missing-owner"), { code: "MEMORY_SCOPE_DENIED" });
   assert.equal(await f.options.callerForSession({ actor_id: "other", project_id: "a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "coding" }, "session"), undefined);
 });
 
@@ -280,7 +282,7 @@ test("global personal candidate management binds each ledger-owned project witho
   assert.deepEqual((await f.service.candidates(global, { scope: "all", anywhere: true })).map(one => one.candidate_id).sort(), [a.candidate_id, b.candidate_id].sort());
   assert.deepEqual((await f.service.candidates(task, { scope: "all", anywhere: true })).map(one => one.candidate_id), [a.candidate_id],
     "task candidate results stay in their own authorized project; anywhere cannot expose the other project's candidate");
-  await assert.rejects(f.service.accept({ ...person, project_id: "b" }, a.candidate_id, { expected_version: a.version }));
+  await assert.rejects(f.service.accept({ ...person, project_id: "b" }, a.candidate_id, { expected_version: a.version }), { code: "MEMORY_SCOPE_DENIED" });
   const accepted = await f.service.accept(global, a.candidate_id, { expected_version: a.version });
   assert.equal(accepted.memory?.project_id, "a");
   assert.equal((await f.service.discard(global, b.candidate_id, b.version)).candidate.state, "discarded");
@@ -319,14 +321,14 @@ test("an app or session scope cannot reuse a recorded character owner", async t 
 
 test("Assistant session owners restore their actual personal/project scope without a private plugin namespace", async t => {
   const f = await fixture(t);
-  for (const project_id of [ASSISTANT_PERSONAL_OWNER, "a"]) {
+  for (const project_id of [PERSONAL_SPACE_PROJECT_ID, "a"]) {
     const session = await f.adapter.createSession({ actor_id: person.actor_id, project_id, plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID, workspace: "none", role_id: "assistant", title: "Assist" });
     const view = await f.adapter.readSession(session), caller = await f.options.callerForSession(view.owner, session.session_id);
     assert.equal(caller?.consumer, "assistant"); assert.equal(caller?.current_scene, "assistant"); assert.equal(caller?.plugin_id, undefined);
-    assert.equal(caller?.project_id, project_id === ASSISTANT_PERSONAL_OWNER ? null : "a");
+    assert.equal(caller?.project_id, project_id);
     assert.equal(await f.options.callerForSession({ ...view.owner, install_id: "other-install" }, session.session_id), undefined);
   }
-  f.closeOwner(); assert.equal(await f.options.callerForSession({ actor_id: person.actor_id, project_id: ASSISTANT_PERSONAL_OWNER,
+  f.closeOwner(); assert.equal(await f.options.callerForSession({ actor_id: person.actor_id, project_id: PERSONAL_SPACE_PROJECT_ID,
     plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID }, "session"), undefined);
 });
 
@@ -349,7 +351,7 @@ test("only the real deletion hook clears a missing project, keeping unrelated sc
   f.service.savePrefs({ ...person, consumer: "ui" }, "project", "off");
   const clearing = projectDeletedHooksFor(f.home).clear("memory", "a", receipt); await pending;
   assert.equal(deletion.deletingProject(), undefined, "the in-flight clear does not grant its scope to another invocation");
-  await assert.rejects(f.bound(task).remove({ scope: "project", owner: "a", memory_id: original.memory_id, expected_version: original.version, operation_id: "task-delete" }));
+  await assert.rejects(f.bound(task).remove({ scope: "project", owner: "a", memory_id: original.memory_id, expected_version: original.version, operation_id: "task-delete" }), { code: "MEMORY_SCOPE_DENIED" });
   release(); assert.equal(await clearing, true);
   assert.equal(deletion.deletingProject(), undefined);
   f.projects.add("a"); f.service.savePrefs({ ...person, consumer: "ui" }, "project", "reviewed");
@@ -371,7 +373,7 @@ test("demo cleanup keeps its operation after a failed dispatch and starts a new 
   const deletion = registerMemoryProjectDeletion({ homeDirectory: f.home, backend, ledger: f.ledger,
     alive: f.owner.alive, executes: () => true, ready: async () => undefined, projectExists: f.owner.projectExists });
   f.owner.deletingProject = deletion.deletingProject;
-  await assert.rejects(projectDeletedHooksFor(f.home).clear("memory", "a"));
+  await assert.rejects(projectDeletedHooksFor(f.home).clear("memory", "a"), { message: "controlled cleanup failure" });
   const first = f.ledger.marker(person.actor_id, "memory-project-delete:a")?.body;
   assert.ok(first && typeof first === "object" && "operation_id" in first && "complete" in first && first.complete === false);
   refuse = false; await projectDeletedHooksFor(f.home).clear("memory", "a");
@@ -406,8 +408,8 @@ test("candidate sources resolve through the same trusted caller and foreign or a
   assert.deepEqual(candidate.sources?.map(one => [one.event_id, one.version, one.speaker.kind]), [[original.event_id, "1", "person"]]);
   assert.ok(calls.includes("resolve")); assert.ok(calls.includes("check"));
   const before = calls.length;
-  await assert.rejects(f.adapter.memory!.candidates.propose({ ...proposal, operation_id: "no-caller" }));
-  await assert.rejects(f.bound({ ...person, project_id: "b" }).candidates.propose({ ...proposal, operation_id: "foreign-caller" }));
+  await assert.rejects(f.adapter.memory!.candidates.propose({ ...proposal, operation_id: "no-caller" }), { code: "agent.capability_unavailable" });
+  await assert.rejects(f.bound({ ...person, project_id: "b" }).candidates.propose({ ...proposal, operation_id: "foreign-caller" }), { code: "MEMORY_SCOPE_DENIED" });
   assert.equal(calls.length, before, "rejected identities never ask the source owner for text");
   sourceCurrent = false;
   await assert.rejects(f.bound().candidates.propose({ ...proposal, operation_id: "withdrawn" }), { code: "MEMORY_NOT_ACCEPTED" });

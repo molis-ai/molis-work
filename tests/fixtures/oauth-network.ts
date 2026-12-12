@@ -6,7 +6,7 @@ import { Readable } from "node:stream";
 import type { TestContext } from "node:test";
 
 /** What a stand-in answers, given the request as `sendPublicHttps` sent it. */
-export type OAuthNetworkAnswer = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Response | Promise<Response>;
+export type OAuthNetworkAnswer = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal }) => Response | Promise<Response>;
 
 /**
  * Routes the Host's OAuth requests to `answer` for one test: since W5-11 slice 4 they leave by `sendPublicHttps`, not the global fetch.
@@ -42,7 +42,7 @@ export function oauthNetwork(t: TestContext, answer: OAuthNetworkAnswer): string
           outgoing.emit("socket", new EventEmitter());
           const url = `https://${options.hostname}${options.path ?? "/"}`;
           sent.push(url);
-          Promise.resolve().then(() => answer(url, { method: String(options.method ?? "GET"), headers: { ...options.headers as Record<string, string> }, body: Buffer.concat(chunks).toString() }))
+          Promise.resolve().then(() => answer(url, { method: String(options.method ?? "GET"), headers: { ...options.headers as Record<string, string> }, body: Buffer.concat(chunks).toString(), ...(options.signal ? { signal: options.signal } : {}) }))
             .then(async response => {
               const headers = Object.fromEntries(response.headers);
               const contentType = response.headers.get("content-type") ?? "";

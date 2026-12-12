@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
@@ -18,13 +19,13 @@ test("WLN-37 Coding registers its sessions as events with the event registry's t
   const declared = codingManifest.actions?.find(action => action.capability_id === "coding.events");
   assert.ok(declared, "Coding's Manifest declares the registration");
   assert.deepEqual([declared.operation, declared.action.scope, declared.action.input_type, declared.action.output_type, declared.action.subject_kinds],
-    ["query", "project", WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, ["coding_session"]]);
+    ["query", "project", WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, ["coding_session", "coding_run", "artifact"]]);
   assert.deepEqual(declared.action.permissions, ["artifact:read"], "it asks for nothing beyond reading");
 });
 
 test("WLN-37, WLN-38, WLN-39 the workbench's line shows Coding's sessions: one under way or waiting is beside now with its task behind it, one that ended today is behind now in its own state, an old one is not on the line; the waiting count and the panel agree", { timeout: 90_000 }, async t => {
   const home = await openTestHome(t);
-  const project = await home.createProject("Alpha", ["coding"]);
+  const project = await home.createProject("Alpha", [builtinPluginUuid("coding")]);
   await startProjectPlugins(home.host, project.reference);
   const now = Date.now(), at = (minutes: number) => new Date(now + minutes * 60_000).toISOString();
   const store = new LocalProjectDatabase(project.database_path), coding = codingSessions(home.home, project.project_id);
@@ -36,9 +37,19 @@ test("WLN-37, WLN-38, WLN-39 the workbench's line shows Coding's sessions: one u
       if (steps) await coding.setSteps(noEffect, id, steps);
     }
   } finally { store.close(); }
+  const { artifact } = await home.host.withProject(project.reference, runtime => runtime.artifacts.commands.registerVersion({
+    project_id: project.project_id, actor_id: "web-user", artifact_id: "coding-report:s-done:r1", version: 1,
+    artifact_type_id: "coding.report.v1", schema_version: 1, producer: { plugin_id: codingManifest.plugin_uuid, binding_signature: codingManifest.plugin_uuid },
+    content: { kind: "inline", payload: { title: "交付报告", body_markdown: "结果", run_id: "r1", source: { session_id: "s-done" } } },
+    title: "交付报告", media_type: "text/markdown", origin: { kind: "pinned", subject: { kind: "coding_session", id: "s-done" }, revision: "1" } }));
   const window = { from: at(-12 * 60), to: at(12 * 60), now: at(0) }, base = `/projects/${encodeURIComponent(project.project_id)}/api/mainline`;
   const line = await home.web.post<WorkLineReadResult>(`${base}/line`, window);
   assert.deepEqual(line.issues, []);
+  const report = line.events.find(event => event.subject.kind === "artifact")!;
+  assert.equal(report.event_kind, "artifact-delivered");
+  assert.deepEqual(report.subject, { kind: "artifact", id: artifact.version_uuid });
+  assert.equal(report.title, "交付报告");
+  assert.equal(report.open?.id, "s-done");
   const sessions = line.events.filter(event => event.subject.kind === "coding_session");
   assert.deepEqual(sessions.map(event => [event.subject.id, event.wing, event.line_state, event.waiting, event.tasks.running, event.tasks.waiting]), [
     ["s-done", "done", "round-ended", false, 0, 0],   // ended today: behind now, in its own state
@@ -57,4 +68,61 @@ test("WLN-37, WLN-38, WLN-39 the workbench's line shows Coding's sessions: one u
   assert.deepEqual(waiting.items.filter(item => item.subject.kind === "coding_session").map(item => [item.subject.id, item.source]), [["s-held", "task"], ["s-ask", "task"]]);
   assert.deepEqual(table.tasks.filter(task => task.waiting).map(task => task.subject.id).sort(), ["s-ask", "s-held"]);
   assert.deepEqual(table.tasks.map(task => task.subject.id).sort(), ["s-ask", "s-held", "s-run"]);
+});
+
+
+test("Recent uses persisted rounds: starting again and editing a session preserve the first ending and its window", { timeout: 60_000 }, async t => {
+  const { codingSdkRuntime } = await import("./fixtures/coding-sdk-runtime.js");
+  const { cogniaModelResponse } = await import("./fixtures/cognia-model-response.js");
+  const { DEMO_PROJECT_ID } = await import("@molis-ai/molis-work-app-local-host");
+  const { codingWorkEventsAction } = await import("../plugins/native/coding/dist/work-events.js");
+  const f = await codingSdkRuntime(t); await f.create("history");
+  const opened = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  let hold = false, calls = 0;
+  f.answerModel(async () => { calls++; if (hold) { opened.resolve(); await release.promise; } return cogniaModelResponse("完成这一轮。"); });
+  t.after(() => release.resolve());
+  const start = async () => {
+    const response = await f.call("/sessions/history/runs", { intent: "discuss", workspace_id: "work", provider_id: "fixture", model_id: "fixture", task: "检查这一轮" });
+    assert.equal(response?.status, 200, JSON.stringify(response));
+    return (response!.body as { run: { ref: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRunRef } }).run.ref;
+  };
+  const settle = async (ref: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRunRef) => {
+    for (const deadline = Date.now() + 15_000;;) {
+      const run = await f.adapter.read(ref);
+      if (run.phase === "completed") return run;
+      assert.ok(Date.now() < deadline, "real SDK round must settle");
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+  };
+  const first = await settle(await start()); assert.ok(first.ended_at);
+  const window = { from: new Date(Date.parse(first.ended_at!) - 1).toISOString(), now: new Date(Date.parse(first.ended_at!) + 1).toISOString(), to: new Date(Date.parse(first.ended_at!) + 60_000).toISOString() };
+  const caller = { actor_id: "web-user", project_id: DEMO_PROJECT_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["artifact:read"] };
+  const events = async (range = window) => (await f.service.invoke(caller, codingWorkEventsAction, range)).events;
+  const before = (await events()).filter(event => event.event_kind === "round-finished");
+  assert.equal(before.length, 1); assert.equal(before[0]!.occurred_at, first.ended_at); assert.ok(before[0]!.event_id.includes(first.ref.run_id));
+  const later = new Date(Date.parse(first.ended_at!) + 10_000).toISOString();
+  await f.sessions.rename(noEffect, DEMO_PROJECT_ID, "history", "改名后", later);
+  await f.sessions.setGoal(noEffect, DEMO_PROJECT_ID, "history", "goal-after-finish", later);
+  const renamed = (await events()).filter(event => event.event_kind === "round-finished");
+  assert.equal(renamed[0]!.event_id, before[0]!.event_id); assert.equal(renamed[0]!.occurred_at, first.ended_at);
+  assert.deepEqual((await events({ ...window, from: later, now: new Date(Date.parse(later) + 1).toISOString() })).filter(event => event.event_kind === "round-finished"), []);
+  await f.sessions.setGoal(noEffect, DEMO_PROJECT_ID, "history", null, later);
+  hold = true; const second = await start(); await opened.promise;
+  const running = await events();
+  assert.equal(running.find(event => event.event_id === before[0]!.event_id)?.occurred_at, first.ended_at);
+  assert.ok(running.some(event => event.event_id === "coding-session:history"), "the original work-line session summary stays");
+  const reads = calls; await events(); assert.equal(calls, reads, "event reads do not call the model");
+  release.resolve(); await settle(second); await f.reopenSdk();
+  const persisted = (await events()).filter(event => event.event_kind === "round-finished");
+  assert.equal(persisted.length, 2); assert.equal(new Set(persisted.map(event => event.event_id)).size, 2);
+  assert.equal(persisted.find(event => event.event_id === before[0]!.event_id)?.occurred_at, first.ended_at);
+  const original = await f.adapter.readSession({ runtime_id: "prologue", session_id: first.ref.session_id });
+  assert.ok(original.owner);
+  for (const changed of [{ project_id: "other-project" }, { install_id: "other-installation" }]) {
+    const foreign = await f.adapter.createSession({ ...original.owner!, ...changed, title: "Foreign", workspace: "none", role_id: "test" });
+    await f.create(foreign.session_id);
+    await f.sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, foreign.session_id, foreign.session_id, later);
+    await assert.rejects(events(), { code: "agent.session_unknown" });
+    await f.sessions.archive(noEffect, DEMO_PROJECT_ID, foreign.session_id, later);
+  }
 });

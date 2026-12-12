@@ -174,7 +174,10 @@ export interface GoalWorkEventBase {
   event_id: string;
   project_id: string;
   goal_id: string;
+  /** The author's own heading (a report's title, a note, an acknowledgement); empty for a record Goals wrote, which `heading` names. */
   title: string;
+  /** What a record Goals wrote about an operation is called, as a code (plugins-10); null when the author's own `title` names it. */
+  heading: GoalEventHeading | null;
   actor_id: string;
   actor_kind: "user" | "runtime" | null;
   received_at: string;
@@ -365,11 +368,25 @@ export interface GoalEventHistoryPage {
 
 export type GoalHistoryLane = "result" | "decision" | "problem" | "other";
 
+/**
+ * What a record Goals wrote about an operation is called, as a code and the one piece of its author's words it quotes (a decision's
+ * question, an issue's title, a record type's name). The words are put around it when read, in the reader's language (plugins-10).
+ */
+export const goalEventHeadingCodes = [
+  "progress_summary", "decision_requested", "decision_cited", "user_decision", "goal_cancelled", "goal_completed", "completion_not_applied",
+  "completion_resumed", "completion_invalidated", "work_resumed", "intent_created", "agreement_set", "concern_opened", "concern_resolved",
+  "concern_accepted", "concern_overturned", "event_owner_continued", "record_type_added", "config_updated",
+] as const;
+export type GoalEventHeadingCode = (typeof goalEventHeadingCodes)[number];
+export interface GoalEventHeading { code: GoalEventHeadingCode; words?: string }
+
 export interface GoalEventTimelineItem {
   event_id: string;
   journal_seq: number;
   received_at: string;
+  /** The author's own heading (a report's title, a note, an acknowledgement); empty for a record Goals wrote, which `heading` names. */
   title: string;
+  heading: GoalEventHeading | null;
   kind: "configuration" | "report" | "system";
   type_id: string | null;
   type_name: string | null;

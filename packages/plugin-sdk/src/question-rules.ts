@@ -5,13 +5,8 @@ import { AGENT_QUESTION_TYPES, type AgentQuestion, type AgentQuestionAnswer, typ
  * S1, §15.7): its model says it needs something before it can finish, the plugin keeps the questions, the person answers in the
  * shared question card, and the plugin calls its model again with the answer. The Agent runtime checks the same rules for an
  * Agent's questions (Prologue's `validateQuestionnaireAnswer`), and `tests/question-rules-consistency.test.ts` holds the two to
- * the same verdicts on the same inputs, so a question never passes in one place and fails in the other.
+ * the same verdicts on declared constraints. Each owner determines the size of its own questions and answers.
  */
-export const QUESTION_LIMITS = Object.freeze({
-  maxQuestions: 10, maxOptionsPerQuestion: 20, maxOtherChars: 500, maxTextChars: 2000, maxHelpChars: 500, maxOptionDescriptionChars: 300,
-  maxRefKinds: 10, maxRefKindChars: 64, maxReferences: 20, maxReferenceChars: 200, maxUnitChars: 24,
-});
-
 type Flaw = AgentQuestionProblemReason | undefined;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 // The offset may be left out: a browser's `datetime-local` gives a local wall-clock moment without one.
@@ -51,12 +46,12 @@ function momentOrder(a: Moment, b: Moment): number {
 
 function referenceFlaw(question: AgentQuestion, value: unknown): Flaw {
   if (!Array.isArray(value)) return "wrong-shape";
-  const most = question.multiple ? question.max_count ?? QUESTION_LIMITS.maxReferences : 1;
-  if (value.length > most) return "too-many";
+  const most = question.multiple ? question.max_count : 1;
+  if (most !== undefined && value.length > most) return "too-many";
   const seen = new Set<string>();
   for (const one of value) {
     const row = one && typeof one === "object" ? one as Record<string, unknown> : undefined;
-    if ([row?.kind, row?.id, row?.label].some(field => typeof field !== "string" || field.length < 1 || field.length > QUESTION_LIMITS.maxReferenceChars)) return "wrong-shape";
+    if ([row?.kind, row?.id, row?.label].some(field => typeof field !== "string" || field.length < 1)) return "wrong-shape";
     if (!(question.ref_kinds ?? []).includes(row!.kind as string)) return "kind-not-allowed";
     const key = `${row!.kind}\u0000${row!.id}`;
     if (seen.has(key)) return "duplicate";
@@ -68,7 +63,7 @@ function referenceFlaw(question: AgentQuestion, value: unknown): Flaw {
 /** Whether a value fits a question that is not a choice. Blank is not judged here: required or not is the caller's. */
 function valueFlaw(question: AgentQuestion, value: unknown): Flaw {
   const type = question.type;
-  if (type === "text") return typeof value !== "string" ? "wrong-shape" : value.length > (question.max_length ?? QUESTION_LIMITS.maxTextChars) ? "too-long" : undefined;
+  if (type === "text") return typeof value === "string" ? undefined : "wrong-shape";
   if (type === "number") {
     if (typeof value !== "number" || !Number.isFinite(value)) return "not-a-number";
     if (question.integer && !Number.isInteger(value)) return "not-an-integer";
@@ -99,7 +94,6 @@ function choiceFlaw(question: AgentQuestion, answer: Pick<AgentQuestionAnswer, "
   }
   if (answer.other !== undefined) {
     if (!question.allow_other) return "other-not-allowed";
-    if (answer.other.length > QUESTION_LIMITS.maxOtherChars) return "too-long";
   }
   return answer.indexes.length < 1 && answer.other === undefined && question.required ? "required" : undefined;
 }
@@ -134,24 +128,20 @@ export function questionProblems(questions: readonly AgentQuestion[], answers: r
 
 /** Fields that belong to some types only: on another type the question was written wrong, so it is refused, not trimmed. */
 const OWN_FIELDS: Readonly<Record<string, readonly string[]>> = {
-  max_length: ["text"], multiline: ["text"], integer: ["number"], unit: ["number"], min: ["number", "date", "datetime"], max: ["number", "date", "datetime"],
+  multiline: ["text"], integer: ["number"], unit: ["number"], min: ["number", "date", "datetime"], max: ["number", "date", "datetime"],
   ref_kinds: ["reference"], max_count: ["reference"],
 };
 
 function constraintFlaw(question: AgentQuestion): string | null {
   const { type, index } = question;
-  if (type === "choice" ? question.options.length < 1 || question.options.length > QUESTION_LIMITS.maxOptionsPerQuestion : question.options.length > 0) {
-    return `Question ${index}: only choice questions carry options, 1 to ${QUESTION_LIMITS.maxOptionsPerQuestion} of them.`;
+  if (type === "choice" ? question.options.length < 1 : question.options.length > 0) {
+    return `Question ${index}: only choice questions carry options and need at least one.`;
   }
-  if (question.options.some(option => (option.description?.length ?? 0) > QUESTION_LIMITS.maxOptionDescriptionChars)) return `Question ${index}: an option description is too long.`;
   if (type !== "choice" && question.allow_other) return `Question ${index}: only choice questions take an answer of their own.`;
   if (question.multiple && type !== "choice" && type !== "reference") return `Question ${index}: only choice and reference questions take several answers.`;
-  if (type === "text" && question.max_length !== undefined && (!Number.isInteger(question.max_length) || question.max_length < 1 || question.max_length > QUESTION_LIMITS.maxTextChars)) {
-    return `Question ${index}: max_length must be from 1 to ${QUESTION_LIMITS.maxTextChars}.`;
-  }
   if (type === "number" && [question.min, question.max].some(bound => bound !== undefined && (typeof bound !== "number" || !Number.isFinite(bound)))) return `Question ${index}: its bounds must be numbers.`;
-  if (type === "number" && question.unit !== undefined && (typeof question.unit !== "string" || !question.unit.trim() || question.unit.length > QUESTION_LIMITS.maxUnitChars || /[\r\n]/.test(question.unit))) {
-    return `Question ${index}: its unit must be one line of 1 to ${QUESTION_LIMITS.maxUnitChars} characters.`;
+  if (type === "number" && question.unit !== undefined && (typeof question.unit !== "string" || !question.unit.trim() || /[\r\n]/.test(question.unit))) {
+    return `Question ${index}: its unit must be one line of nonblank text.`;
   }
   if ((type === "date" || type === "datetime") && [question.min, question.max].some(bound => bound !== undefined && momentKey(type, bound) === undefined)) {
     return `Question ${index}: its bounds must be written like its answers.`;
@@ -165,11 +155,11 @@ function constraintFlaw(question: AgentQuestion): string | null {
   }
   if (type === "reference") {
     const kinds = question.ref_kinds ?? [];
-    if (kinds.length < 1 || kinds.length > QUESTION_LIMITS.maxRefKinds || new Set(kinds).size !== kinds.length || kinds.some(kind => !kind || kind.length > QUESTION_LIMITS.maxRefKindChars)) {
-      return `Question ${index}: name 1 to ${QUESTION_LIMITS.maxRefKinds} distinct kinds of object.`;
+    if (kinds.length < 1 || new Set(kinds).size !== kinds.length || kinds.some(kind => !kind)) {
+      return `Question ${index}: name one or more distinct kinds of object.`;
     }
-    if (question.max_count !== undefined && (!question.multiple || !Number.isInteger(question.max_count) || question.max_count < 1 || question.max_count > QUESTION_LIMITS.maxReferences)) {
-      return `Question ${index}: max_count needs multiple and must be from 1 to ${QUESTION_LIMITS.maxReferences}.`;
+    if (question.max_count !== undefined && (!question.multiple || !Number.isInteger(question.max_count) || question.max_count < 1)) {
+      return `Question ${index}: max_count needs multiple and must be a positive integer.`;
     }
   }
   return null;
@@ -189,10 +179,10 @@ function defaultFlaw(question: AgentQuestion): string | null {
 
 /**
  * What is wrong with a question set before anyone is asked it (a plugin's model wrote it), or null when it may be shown:
- * bounded, numbered once each, every field on a type it belongs to, bounds and defaults that fit.
+ * numbered once each, every field on a type it belongs to, bounds and defaults that fit.
  */
 export function questionSetFlaw(questions: readonly AgentQuestion[]): string | null {
-  if (questions.length < 1 || questions.length > QUESTION_LIMITS.maxQuestions) return `A question set has 1 to ${QUESTION_LIMITS.maxQuestions} questions.`;
+  if (questions.length < 1) return `A question set needs at least one question.`;
   const seen = new Set<number>(), ids = new Set<string>();
   for (const question of questions) {
     if (seen.has(question.index)) return `Question ${question.index} appears twice.`;
@@ -202,8 +192,7 @@ export function questionSetFlaw(questions: readonly AgentQuestion[]): string | n
       if (!ID.test(question.id) || ids.has(question.id)) return `Question ${question.index}: its id must be unique and look like "deadline".`;
       ids.add(question.id);
     }
-    if ((question.help?.length ?? 0) > QUESTION_LIMITS.maxHelpChars) return `Question ${question.index}: its help is too long.`;
-    const present: Record<string, unknown> = { max_length: question.max_length, multiline: question.multiline, integer: question.integer, unit: question.unit, min: question.min,
+    const present: Record<string, unknown> = { multiline: question.multiline, integer: question.integer, unit: question.unit, min: question.min,
       max: question.max, ref_kinds: question.ref_kinds, max_count: question.max_count };
     for (const [field, types] of Object.entries(OWN_FIELDS)) {
       if (present[field] !== undefined && !types.includes(question.type)) return `Question ${question.index}: "${field}" does not apply to a ${question.type} question.`;

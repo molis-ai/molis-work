@@ -1,13 +1,5 @@
+import type { JsonSchema } from "./json.js";
 import type { LocalizedAgentBody, PromptOverridePolicy } from "./model-prompts.js";
-import type { ContractDescriptor } from "./package.js";
-
-export const platformPluginAgentContract = {
-  contractId: "io.molis.work.platform.plugin-agent.v1",
-  kind: "platform",
-  schemaVersion: 1,
-  maturity: "partial",
-  ssot: "docs/horizontal/agent-host.md",
-} as const satisfies ContractDescriptor;
 
 /**
  * How far a role may act. Omitting it means read-only. A role can never widen
@@ -34,6 +26,8 @@ export const BUSINESS_SUBAGENT_HOST_TOOLS = ["dispatch-subagent", "await-subagen
  */
 export const SKILL_TOOLS = ["find-capabilities", "read-capability", "change-capability", "suggest-action", ...BUSINESS_HOST_TOOLS] as const;
 
+export const SUBMIT_RESULT_TOOL = "submit-result";
+
 export interface AgentRoleDeclaration {
   role_id: string;
   name: string;
@@ -53,6 +47,8 @@ export interface AgentRoleDeclaration {
   prompts?: string[];
   /** Host tool names this role may call. Implementation and effect class stay with the Host. */
   host_tools?: string[];
+  /** Object schema for this role's submit-result tool. Its arguments belong to the calling round. */
+  result_schema?: Extract<JsonSchema, { type: "object" }>;
   /** Read-only parent roles that must hand each child its own directory. */
   subagent_workspaces?: "required";
 }
@@ -169,33 +165,33 @@ export interface SkillResourceDeclaration {
 export const MAX_SKILL_BODY_CHARS = 20_000;
 
 /**
- * The limits a Skill declaration and its package are checked against (specs/skill-packs/contract-design.md §4.2). The package
- * limits are `CHARACTER_IMPORT_LIMITS`' (`modules/character-import`): an imported folder and a package are held to the same.
+ * Physical/DoS guardrails for Skill packages (`L5-02` archive bounds, `L5-09` POSIX segment token) plus the per-round Skill
+ * body budget the Agent Host sets in Prologue (`bodyChars`): a platform-chosen model-context budget, not an `L5` bound
+ * (Prologue's own default is 100,000 and the App may set it). Arbitrary business text/line/count caps (`descriptionChars`,
+ * `whenChars`, `argumentHintChars`, `bodyLines`, `skillsPerPackage`, `resourcesPerSkill`) are removed per Decision 70 /
+ * Decision 88 A7.
  */
 export const SKILL_LIMITS = {
-  /** A `skill_id`: lower-case letters, digits and hyphens, so it is also the folder name `skills/<skill_id>/`. */
+  /** [L5-09] POSIX-safe skill folder token length (`skills/<skill_id>/`). */
   skillIdChars: 64,
-  descriptionChars: 1024,
-  whenChars: 500,
-  argumentHintChars: 80,
-  bodyLines: 500,
+  /** Per-round Skill body budget handed to Prologue as `config.skill.maxBodyChars` (`MAX_SKILL_BODY_CHARS`); model-context budget, not `L5`. */
   bodyChars: MAX_SKILL_BODY_CHARS,
-  resourcesPerSkill: 300,
-  skillsPerPackage: 128,
+  /** [L5-02] Per-package archive file count DoS guard. */
   filesPerPackage: 4000,
+  /** [L5-02] Per-file byte DoS/OOM guard (8 MiB). */
   fileBytes: 8 * 1024 * 1024,
+  /** [L5-02] Total package byte DoS/OOM guard (64 MiB). */
   packageBytes: 64 * 1024 * 1024,
 } as const;
 
 /**
- * A Skill: a versioned, on-demand way of doing something, which grants nothing. In Manifest `methods` it is offered to other
+ * A Skill: a versionless, on-demand way of doing something, which grants nothing. In Manifest `methods` it is offered to other
  * Agents (`PluginMethodDeclaration`, where `description` and `applies_to` are required); in `agent.skills` it is the Plugin's own
  * Agent's. The two differ only in what they may write, and the SDK's checks say so: `applies_to`, `user_invocable` and
  * `argument_hint` are only for `methods` (specs/skill-packs/contract-design.md §4.2).
  */
 export interface AgentSkillDeclaration {
   skill_id: string;
-  version: number;
   name: string;
   summary: string;
   /** A declaration, not a grant: each must be in `SKILL_TOOLS` for `methods`; a round still needs the action's authorization. */
@@ -210,13 +206,13 @@ export interface AgentSkillDeclaration {
   user_invocable?: boolean;
   /** `methods` only: what to write after the name when naming it, at most 80 characters. */
   argument_hint?: string;
-  /** methods only: this Skill requires a local Agent; the signed reason survives import and restart (1–512 characters). */
+  /** methods only: this Skill requires a local Agent; the declared reason survives import and restart (1–512 characters). */
   native_only_reason?: string;
-  /** The body's path in the package, always `skills/<skill_id>/SKILL.md`; required in a signed package. */
+  /** The body's path in the package, always `skills/<skill_id>/SKILL.md`; required in a package. */
   body?: string;
   /**
    * `methods` only: the languages this Skill's body is also written in, each at `skills/<skill_id>/SKILL.<locale>.md` beside the
-   * default one. Translations only: a subset of `ui.locales.available` without its default. One `version` covers every language.
+   * default one. Translations only: a subset of `ui.locales.available` without its default.
    */
   locales?: string[];
   resources?: SkillResourceDeclaration[];

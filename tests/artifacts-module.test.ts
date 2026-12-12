@@ -12,7 +12,6 @@ import {
   canonicalArtifactJson,
   createArtifactsSchema,
   ARTIFACTS_SCHEMA_SQL,
-  PROCESS_ITEMS_SCHEMA_SQL,
   type ArtifactEventInput,
   type ArtifactsSqliteDatabase,
 } from "@molis-ai/molis-work-module-artifacts";
@@ -89,7 +88,6 @@ function registration(
     schema_version: 1,
     producer: {
       plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4",
-      plugin_version: "1.0.0",
       binding_signature: "publisher-signature-a",
     },
     content: {
@@ -133,7 +131,7 @@ test("Artifacts Module owns exact id + version, opaque content, scope and produc
     const replayed = module.commands.registerVersion(firstInput);
     assert.equal(replayed.replayed, true);
     assert.equal(replayed.artifact.created_at, first.artifact.created_at);
-    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM library_artifact_versions").get().count, 1);
+    assert.equal((db.prepare("SELECT COUNT(*) AS count FROM artifact_versions WHERE visibility = 'library'").get() as { count: number }).count, 1);
 
     const journalBeforeRefusals = db.prepare("SELECT * FROM events ORDER BY seq").all();
     expectCode(
@@ -160,15 +158,14 @@ test("Artifacts Module owns exact id + version, opaque content, scope and produc
       "artifacts.artifact.team_share_not_authorized",
     );
     // I1-01: conflict, bad digest and unauthorized sharing leave the version and journal unchanged.
-    assert.deepEqual(module.query.getArtifactVersion("board-artifacts", { artifact_id: "artifact-report", version: 1 }), first.artifact);
-    assert.equal(module.query.getArtifactVersion("board-artifacts", { artifact_id: "artifact-bad-hash", version: 1 }), null);
+    assert.deepEqual(module.query.getArtifactVersion("board-artifacts", { version_uuid: first.artifact.version_uuid }), first.artifact);
+    assert.equal(module.query.getLineVersion("board-artifacts", "artifact-bad-hash", 1), null);
     assert.deepEqual(module.query.listArtifactVersions("board-artifacts", "artifact-report"), [first.artifact]);
     assert.deepEqual(db.prepare("SELECT * FROM events ORDER BY seq").all(), journalBeforeRefusals);
     const thirdInput = registration({
       version: 3,
       producer: {
         plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4",
-        plugin_version: "2.0.0",
         binding_signature: "publisher-signature-a",
       },
       content: { kind: "inline", payload: { result: { score: 9 }, extension: [1, 2, 3] } },
@@ -178,7 +175,6 @@ test("Artifacts Module owns exact id + version, opaque content, scope and produc
     });
     const third = module.commands.registerVersion(thirdInput);
     assert.equal(third.artifact.version, 3);
-    assert.equal(third.artifact.producer_plugin_version, "2.0.0");
     assert.equal(third.artifact.scope, "team_project");
     assert.equal(third.artifact.supersedes_version, 1);
     assert.deepEqual(module.query.listArtifactVersions("board-artifacts", "artifact-report")
@@ -200,7 +196,6 @@ test("Artifacts Module owns exact id + version, opaque content, scope and produc
         version: 4,
         producer: {
           plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4",
-          plugin_version: "3.0.0",
           binding_signature: "different-binding-signature",
         },
       })),
@@ -208,24 +203,23 @@ test("Artifacts Module owns exact id + version, opaque content, scope and produc
     );
 
     assert.deepEqual(
-      module.query.consumptionCompatibility("board-artifacts", { artifact_id: "artifact-report", version: 3 }, []),
+      module.query.consumptionCompatibility("board-artifacts", { version_uuid: third.artifact.version_uuid }, []),
       {
-        artifact: { artifact_id: "artifact-report", version: 3 },
+        artifact: { version_uuid: third.artifact.version_uuid },
         consumable: false,
         reason: "consumer_missing",
       },
     );
     assert.equal(module.query.consumptionCompatibility(
       "board-artifacts",
-      { artifact_id: "artifact-report", version: 3 },
+      { version_uuid: third.artifact.version_uuid },
       [{ artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1 }],
     ).consumable, true);
 
     expectCode(
       () => module.commands.markUnavailable({
         project_id: "board-artifacts",
-        artifact_id: "artifact-report",
-        version: 3,
+        version_uuid: third.artifact.version_uuid,
         actor_id: "user-b",
         reason: "blob missing",
       }),
@@ -233,15 +227,14 @@ test("Artifacts Module owns exact id + version, opaque content, scope and produc
     );
     const unavailable = module.commands.markUnavailable({
       project_id: "board-artifacts",
-      artifact_id: "artifact-report",
-      version: 3,
+      version_uuid: third.artifact.version_uuid,
       actor_id: "user-a",
       reason: "Blob adapter confirmed the object is missing",
     });
     assert.equal(unavailable.artifact.availability, "unavailable");
     assert.equal(module.query.consumptionCompatibility(
       "board-artifacts",
-      { artifact_id: "artifact-report", version: 3 },
+      { version_uuid: third.artifact.version_uuid },
       [{ artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1 }],
     ).reason, "artifact_unavailable");
     const replayAfterAvailabilityChange = module.commands.registerVersion(thirdInput);
@@ -250,14 +243,13 @@ test("Artifacts Module owns exact id + version, opaque content, scope and produc
 
     const archived = module.commands.archiveVersion({
       project_id: "board-artifacts",
-      artifact_id: "artifact-report",
-      version: 1,
+      version_uuid: first.artifact.version_uuid,
       actor_id: "user-a",
     });
     assert.equal(archived.artifact.lifecycle_state, "archived");
     assert.equal(module.query.consumptionCompatibility(
       "board-artifacts",
-      { artifact_id: "artifact-report", version: 1 },
+      { version_uuid: first.artifact.version_uuid },
       [{ artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1 }],
     ).reason, "artifact_archived");
   } finally {
@@ -296,13 +288,13 @@ test("a replay reports the journal cursor the Host injected, for the project it 
 
     // Unavailable path: the first call appends its own event, the repeated one reports the injected cursor.
     const unavailable = module.commands.markUnavailable({
-      project_id: "board-artifacts", artifact_id: "artifact-report", version: 1, actor_id: "user-a", reason: "blob missing",
+      project_id: "board-artifacts", version_uuid: first.artifact.version_uuid, actor_id: "user-a", reason: "blob missing",
     });
     assert.equal(unavailable.replayed, false);
     assert.ok(unavailable.observed_event_cursor > afterRegistration);
     const afterUnavailable = unrelatedEvent("after-unavailable");
     const unavailableReplay = module.commands.markUnavailable({
-      project_id: "board-artifacts", artifact_id: "artifact-report", version: 1, actor_id: "user-a", reason: "blob missing",
+      project_id: "board-artifacts", version_uuid: first.artifact.version_uuid, actor_id: "user-a", reason: "blob missing",
     });
     assert.equal(unavailableReplay.replayed, true);
     assert.equal(unavailableReplay.observed_event_cursor, afterUnavailable);
@@ -310,13 +302,13 @@ test("a replay reports the journal cursor the Host injected, for the project it 
 
     // Archived path, the same way.
     const archived = module.commands.archiveVersion({
-      project_id: "board-artifacts", artifact_id: "artifact-report", version: 1, actor_id: "user-a",
+      project_id: "board-artifacts", version_uuid: first.artifact.version_uuid, actor_id: "user-a",
     });
     assert.equal(archived.replayed, false);
     assert.ok(archived.observed_event_cursor > afterUnavailable);
     const afterArchive = unrelatedEvent("after-archive");
     const archiveReplay = module.commands.archiveVersion({
-      project_id: "board-artifacts", artifact_id: "artifact-report", version: 1, actor_id: "user-a",
+      project_id: "board-artifacts", version_uuid: first.artifact.version_uuid, actor_id: "user-a",
     });
     assert.equal(archiveReplay.replayed, true);
     assert.equal(archiveReplay.observed_event_cursor, afterArchive);
@@ -356,14 +348,13 @@ test("Artifact reference digest mismatch is rollback-safe, and the owner schema 
       );
     `);
     schemaDb.exec(ARTIFACTS_SCHEMA_SQL);
-    schemaDb.exec(PROCESS_ITEMS_SCHEMA_SQL);
-    // The 成果库 (A1) and the process items store (A2); the pre-A1 tables are no longer created.
+    // D2-01: the 成果库 (`visibility = 'library'`) and process items (`visibility = 'internal'`) share unified `artifacts` / `artifact_versions` tables.
     const tables = schemaDb.prepare(`
       SELECT name FROM sqlite_master
       WHERE type = 'table' AND name IN ('artifacts', 'artifact_versions', 'library_artifacts', 'library_artifact_versions', 'process_items', 'process_item_versions')
       ORDER BY name
-    `).all().map((row) => row.name);
-    assert.deepEqual(tables, ["library_artifact_versions", "library_artifacts", "process_item_versions", "process_items"]);
+    `).all().map((row) => (row as { name: string }).name);
+    assert.deepEqual(tables, ["artifact_versions", "artifacts"]);
   } finally {
     schemaDb.close();
   }
@@ -388,38 +379,46 @@ test("D0264: filtered artifact pages retain later matches and stable ties withou
 });
 
 
-test("D0264 listConsumable reads bounded declared pages and preserves artifact precedence without loading rejected bodies", t => {
+test("D0264 listConsumable reads bounded declared pages and keeps same-line UUIDs independent without loading rejected bodies", t => {
   const { db, module } = createHarness(() => "2026-11-08T00:00:00.000Z");
   try {
-    db.exec(PROCESS_ITEMS_SCHEMA_SQL);
     const process = new artifactsPackage.ProcessItemsModule({ db, appendEvent: () => 0, eventCursor: () => 0 });
     for (let n = 0; n < 405; n++) module.commands.registerVersion(registration({ artifact_id: `unrelated-${n}`, artifact_type_id: "586543a2-1f9a-44a6-bf72-9f0bcd767a36", content: { kind: "inline", payload: { content: "unselected body".repeat(100) } } }));
     for (let n = 0; n < 205; n++) {
       module.commands.registerVersion(registration({ artifact_id: `wanted-artifact-${n}` }));
       process.commands.registerVersion(registration({ artifact_id: `wanted-process-${n}` }));
     }
-    module.commands.registerVersion(registration({ artifact_id: "shadowed", artifact_type_id: "586543a2-1f9a-44a6-bf72-9f0bcd767a36" }));
-    process.commands.registerVersion(registration({ artifact_id: "shadowed" }));
+    const { artifact: shadowed } = module.commands.registerVersion(registration({ artifact_id: "shadowed", artifact_type_id: "586543a2-1f9a-44a6-bf72-9f0bcd767a36" }));
+    assert.throws(() => process.commands.registerVersion(registration({ artifact_id: "shadowed", version_uuid: shadowed.version_uuid })),
+      /UNIQUE constraint failed: artifact_versions.version_uuid/);
     process.commands.registerVersion(registration({ artifact_id: "foreign-personal", actor_id: "someone-else" }));
     let loaded = 0, bodiesByReference = 0;
     for (const query of [module.query, process.query]) {
       const list = query.listArtifacts.bind(query);
-      t.mock.method(query, "listArtifacts", (projectId, filter) => { assert.ok(filter?.limit && filter.limit <= 200); const page = list(projectId, filter); loaded += page.length; return page; });
+      t.mock.method(query, "listArtifacts", (projectId: Parameters<typeof list>[0], filter?: Parameters<typeof list>[1]) => { assert.ok(filter?.limit && filter.limit <= 200); const page = list(projectId, filter); loaded += page.length; return page; });
       const get = query.getArtifactVersion.bind(query);
-      t.mock.method(query, "getArtifactVersion", (...args) => { bodiesByReference++; return get(...args); });
+      t.mock.method(query, "getArtifactVersion", (...args: Parameters<typeof get>) => { bodiesByReference++; return get(...args); });
     }
-    const manifest = { plugin_uuid: "7d94b64d-2cd3-4793-935f-8105c89e4556", version: "1.0.0", name: "Reader", kind: "app" as const,
-      publisher: { publisher_id: "example", signature: "example" }, entrypoints: [{ deployment: "local" as const, entrypoint: "./index.js" }],
-      permissions: [{ permission: "artifact:read", reason: "Read selected versions" }], capabilities: { provides: [], consumes: [] }, ui: { contributions: [] },
+    const manifest = { plugin_uuid: "7d94b64d-2cd3-4793-935f-8105c89e4556", name: "Reader", kind: "app" as const,
+      publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local" as const, entrypoint: "./index.js" }],
+      permissions: [{ permission: "artifact:read", reason: "Read selected versions" }], capabilities: { provides: [] }, ui: { contributions: [] },
       artifacts: { produces: [], consumes: [{ artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1 }] }, process_items: { produces: [], consumes: [{ artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1 }] } };
     const operations = artifactsPackage.createPluginArtifactOperations({ api: module, process, manifest, project_id: "board-artifacts", actor_id: "user-a", authorize() {}, assertCallerCurrent() {}, assertInput: assertActionInput });
     const listed = operations.client.listConsumable();
     assert.deepEqual([listed.filter(item => item.kind === "artifact").length, listed.filter(item => item.kind === "process_item").length], [205, 205]);
     assert.ok(!listed.some(item => item.artifact_id === "shadowed" || item.artifact_id === "foreign-personal"));
+    const { artifact: distinct } = process.commands.registerVersion(registration({ artifact_id: "shadowed" }));
+    assert.notEqual(distinct.version_uuid, shadowed.version_uuid);
     assert.ok(loaded <= 420, "unrelated and foreign-personal content never enters the list's pages");
-    assert.equal(bodiesByReference, 0, "compatibility and cross-store precedence do not re-read content per candidate");
-    assert.deepEqual(module.query.existingReferences("board-artifacts", [{ artifact_id: "shadowed", version: 1 }, { artifact_id: "missing", version: 1 }]), [{ artifact_id: "shadowed", version: 1 }]);
-    assert.deepEqual(module.query.existingReferences("other-project", [{ artifact_id: "shadowed", version: 1 }]), []);
-    assert.throws(() => module.query.existingReferences("board-artifacts", Array.from({ length: 201 }, () => ({ artifact_id: "shadowed", version: 1 }))), { code: "artifacts.artifact.input_invalid" });
+    assert.equal(bodiesByReference, 0, "compatibility and listing do not re-read content per candidate");
+    loaded = 0;
+    const withSameLine = operations.client.listConsumable();
+    assert.ok(loaded <= 420);
+    assert.equal(bodiesByReference, 0);
+    assert.equal(withSameLine.length, 411);
+    assert.deepEqual(withSameLine.filter(row => row.artifact_id === "shadowed").map(row => row.version_uuid), [distinct.version_uuid]);
+    assert.deepEqual(module.query.existingReferences("board-artifacts", [{ version_uuid: shadowed.version_uuid }, { version_uuid: crypto.randomUUID() }]), [{ version_uuid: shadowed.version_uuid }]);
+    assert.deepEqual(module.query.existingReferences("other-project", [{ version_uuid: shadowed.version_uuid }]), []);
+    assert.throws(() => module.query.existingReferences("board-artifacts", Array.from({ length: 201 }, () => ({ version_uuid: shadowed.version_uuid }))), { code: "artifacts.artifact.input_invalid" });
   } finally { db.close(); }
 });

@@ -1,26 +1,27 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
+import { createServer, type AddressInfo, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { buildSync } from "esbuild";
-import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { EXTERNAL_TOOLS, externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { KNOWLEDGE_PROVIDER_ID, KNOWLEDGE_READ_PERMISSION, knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
-import { SESSIONS_PROVIDER_ID, sessionsActions, type ExternalSessionRow } from "@molis-ai/molis-work-contracts/services/sessions";
 import {
-  MolisWorkLocalHost,
-  assertReadOnlyToolArgv,
-  createHostSessionsPorts,
-  hostReferenceKinds,
-  molisWorkHostProjectReference,
-  projectReferenceKinds,
-} from "@molis-ai/molis-work-app-local-host";
+  EXTERNAL_SESSION_ENTRY_MAX_BYTES,
+  EXTERNAL_SESSION_PAGE_MAX_BYTES,
+  SESSIONS_PROVIDER_ID,
+  sessionsActions,
+  type ExternalSessionEntry,
+  type ExternalSessionHistoryOutput,
+  type ExternalSessionRow,
+} from "@molis-ai/molis-work-contracts/services/sessions";
+import { assertReadOnlyToolArgv, createHostSessionsPorts, hostReferenceKinds, projectReferenceKinds } from "@molis-ai/molis-work-app-local-host";
 import {
   SessionsService,
   identifySessionDirectory,
@@ -31,7 +32,9 @@ import {
   type SessionsPorts,
 } from "@molis-ai/molis-work-service-sessions";
 
+import { createHostCodexProtocolsPort } from "../apps/local-host/dist/sessions-codex-rpc.js";
 import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
+import { testSessionsPermissions } from "./fixtures/test-permissions.js";
 const PERSON: ActionCallContext = {
   actor_id: LOCAL_PERSON_ACTOR_ID,
   project_id: null,
@@ -196,7 +199,7 @@ test("S-sessions-read-only-commands 1: unknown executable, disallowed subcommand
       () => ports.commands.run("claude-code", ["--version"], AbortSignal.any([])),
       (err: unknown) => err instanceof ActionError && err.code === "sessions.not_allowed",
     );
-    await assert.rejects(() => realpath(markerFile));
+    await assert.rejects(() => realpath(markerFile), { code: "ENOENT" });
   });
 });
 
@@ -317,10 +320,8 @@ test("S-sessions-recheck-before-return 1: disabling a source or narrowing its di
 
     const svc = new SessionsService(homeDir, ports);
     try {
-      const s0 = await svc.scopeRead({}, PERSON);
-      const s1 = await svc.scopeSet(
+      await svc.scopeSet(
         {
-          expected_revision: s0.scope_revision,
           sources: [
             { entry_id: "claude-code", allowed: true, directories: { mode: "all" } },
             { entry_id: "droid", allowed: true, directories: { mode: "all" } },
@@ -335,9 +336,8 @@ test("S-sessions-recheck-before-return 1: disabling a source or narrowing its di
       const droidLoc = (listedAll.sources.find(s => s.entry_id === "droid") as { location_key: string }).location_key;
 
       // Narrow directories to `linked_projects`: `unlinkedDir` session immediately disappears from list, historyRead, and toolSearch!
-      const s2 = await svc.scopeSet(
+      await svc.scopeSet(
         {
-          expected_revision: s1.scope_revision,
           sources: [
             { entry_id: "claude-code", allowed: true, directories: { mode: "linked_projects" } },
             { entry_id: "droid", allowed: true, directories: { mode: "linked_projects" } },
@@ -360,15 +360,15 @@ test("S-sessions-recheck-before-return 1: disabling a source or narrowing its di
       );
 
       // Re-open `all`, then disable mid-flight during `historyRead`: must throw `sessions.scope_changed` with zero leaked content!
-      const s3 = await svc.scopeSet(
-        { expected_revision: s2.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] },
+      await svc.scopeSet(
+        { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] },
         PERSON,
       );
       await svc.waitForDiscoveryIdle();
       pauseMidRead = async () => {
         pauseMidRead = null;
         await svc.scopeSet(
-          { expected_revision: s3.scope_revision, sources: [{ entry_id: "claude-code", allowed: false, directories: { mode: "all" } }] },
+          { sources: [{ entry_id: "claude-code", allowed: false, directories: { mode: "all" } }] },
           PERSON,
         );
       };
@@ -424,9 +424,8 @@ test("S-sessions-recheck-before-return 2: disabling a connector or switching its
 
     const svc = new SessionsService(homeDir, ports);
     try {
-      const s0 = await svc.scopeRead({}, PERSON);
       await svc.scopeSet(
-        { expected_revision: s0.scope_revision, sources: [{ entry_id: "copilot-coding-agent", connection_id: "conn-1", allowed: true, directories: { mode: "all" } }] },
+        { sources: [{ entry_id: "copilot-coding-agent", connection_id: "conn-1", allowed: true, directories: { mode: "all" } }] },
         PERSON,
       );
       await svc.waitForDiscoveryIdle();
@@ -506,10 +505,9 @@ test("S-sessions-untrusted-text 1: prompt-injection, HTML, script and tool paylo
     });
 
     try {
-      const s0 = await svc.scopeRead({}, PERSON);
-      await svc.scopeSet({ expected_revision: s0.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
+      await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
       await svc.waitForDiscoveryIdle();
-      await svc.projectAiReadSet({ allowed: true, expected_revision: 0 }, { ...PERSON, project_id: "proj-1" });
+      await svc.projectAiReadSet({ allowed: true }, { ...PERSON, project_id: "proj-1" });
 
       const unfiledList = await svc.list({ view: "unfiled" }, PERSON);
       const unfiledKey = unfiledList.sessions[0]!.session_key;
@@ -538,7 +536,7 @@ test("S-sessions-untrusted-text 1: prompt-injection, HTML, script and tool paylo
   });
 });
 
-test("S-sessions-untrusted-text 2: binary attachments stay unread markers and oversized entries and pages stop cleanly at byte caps", async () => {
+test("S-sessions-untrusted-text 2: binary attachments stay unread markers, oversized tool entries and pages stop cleanly at byte caps, and the person's messages stay whole", async () => {
   await withSandbox(async root => {
     const homeDir = path.join(root, "home");
     const userHome = path.join(root, "user");
@@ -569,8 +567,7 @@ test("S-sessions-untrusted-text 2: binary attachments stay unread markers and ov
       directories: { identify: () => null },
     });
     try {
-      const s0 = await svc.scopeRead({}, PERSON);
-      await svc.scopeSet({ expected_revision: s0.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
+      await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
       await svc.waitForDiscoveryIdle();
 
       const key = (await svc.list({ view: "all" }, PERSON)).sessions[0]!.session_key;
@@ -578,7 +575,9 @@ test("S-sessions-untrusted-text 2: binary attachments stay unread markers and ov
       let totalBytes = 0;
       for (const entry of page.entries) {
         const bytes = Buffer.byteLength(entry.text, "utf8");
-        assert.ok(bytes <= 64 * 1024, "each entry obeys 64 KiB cap");
+        // Decision 91: what the person said is read whole; the tool's and model's text keeps the per-entry cap.
+        if (entry.role === "you") assert.ok(/^Chunk-\d-Z{70000}$/.test(entry.text) && !entry.truncated, "the person's message is whole");
+        else assert.ok(bytes <= 64 * 1024, "each tool or model entry obeys 64 KiB cap");
         totalBytes += bytes;
         assert.equal(entry.text.includes("JVBERi0xLjQK"), false, "base64 document bytes are never returned");
       }
@@ -618,8 +617,7 @@ test("S-sessions-person-decides 1: plugins, workflows, MCP, project agents and d
     });
 
     try {
-      const s0 = await svc.scopeRead({}, PERSON);
-      await svc.scopeSet({ expected_revision: s0.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
+      await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
       await svc.waitForDiscoveryIdle();
       const reportedKey = (await svc.list({ view: "all" }, PERSON)).sessions[0]!.session_key;
 
@@ -633,9 +631,9 @@ test("S-sessions-person-decides 1: plugins, workflows, MCP, project agents and d
 
       for (const caller of nonPersonCallers) {
         await assert.rejects(() => svc.scopeRead({}, caller), (e: unknown) => e instanceof ActionError && e.code === "actions.forbidden");
-        await assert.rejects(() => svc.scopeSet({ expected_revision: 1, sources: [] }, caller), (e: unknown) => e instanceof ActionError && e.code === "actions.forbidden");
-        await assert.rejects(() => svc.projectAiReadSet({ allowed: true, expected_revision: 0 }, caller), (e: unknown) => e instanceof ActionError && e.code === "actions.forbidden");
-        await assert.rejects(() => svc.attributionSet({ session_key: reportedKey, decision: { kind: "project", project_id: "proj-1" }, expected_revision: 0 }, caller), (e: unknown) => e instanceof ActionError && e.code === "actions.forbidden");
+        await assert.rejects(() => svc.scopeSet({ sources: [] }, caller), (e: unknown) => e instanceof ActionError && e.code === "actions.forbidden");
+        await assert.rejects(() => svc.projectAiReadSet({ allowed: true }, caller), (e: unknown) => e instanceof ActionError && e.code === "actions.forbidden");
+        await assert.rejects(() => svc.attributionSet({ session_key: reportedKey, decision: { kind: "project", project_id: "proj-1" } }, caller), (e: unknown) => e instanceof ActionError && e.code === "actions.forbidden");
         await assert.rejects(() => svc.attributionSuggest({ session_keys: [reportedKey] }, caller), (e: unknown) => e instanceof ActionError && e.code === "actions.forbidden");
         await assert.rejects(() => svc.discoveryRun({}, caller), (e: unknown) => e instanceof ActionError && e.code === "actions.forbidden");
         await assert.rejects(() => svc.toolSearch({ entry_id: "claude-code", location_key: "local:x", query: "a" }, caller), (e: unknown) => e instanceof ActionError && e.code === "actions.forbidden");
@@ -647,7 +645,7 @@ test("S-sessions-person-decides 1: plugins, workflows, MCP, project agents and d
       }
 
       // Even after the person enables project AI read on `proj-1`, `reported` (unconfirmed runtime binding) stays invisible to non-person callers!
-      await svc.projectAiReadSet({ allowed: true, expected_revision: 0 }, { ...PERSON, project_id: "proj-1" });
+      await svc.projectAiReadSet({ allowed: true }, { ...PERSON, project_id: "proj-1" });
       const agentCaller = nonPersonCallers[0]!;
       const agentList = await svc.list({ view: "project" }, agentCaller);
       assert.equal(agentList.sessions.length, 0);
@@ -692,10 +690,9 @@ test("S-sessions-person-decides 2: model attribution suggestions never write ses
     });
 
     try {
-      const s0 = await svc.scopeRead({}, PERSON);
-      await svc.scopeSet({ expected_revision: s0.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
+      await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
       await svc.waitForDiscoveryIdle();
-      await svc.projectAiReadSet({ allowed: true, expected_revision: 0 }, { ...PERSON, project_id: "proj-1" });
+      await svc.projectAiReadSet({ allowed: true }, { ...PERSON, project_id: "proj-1" });
 
       const unfiled = await svc.list({ view: "unfiled" }, PERSON);
       const key = unfiled.sessions[0]!.session_key;
@@ -712,7 +709,7 @@ test("S-sessions-person-decides 2: model attribution suggestions never write ses
 
       // Only after person calls `attributionSet` does it enter `proj-1`!
       const filed = await svc.attributionSet(
-        { session_key: key, decision: { kind: "project", project_id: "proj-1", suggestion_accepted: true }, expected_revision: 0 },
+        { session_key: key, decision: { kind: "project", project_id: "proj-1", suggestion_accepted: true } },
         PERSON,
       );
       assert.equal(filed.attribution.state, "confirmed");
@@ -754,15 +751,14 @@ test("S-sessions-person-decides 5: plugins with knowledge:read cannot proxy-read
         },
       },
     });
-    const proj = await home.createProject("Alpha", ["coding", "goals"]);
+    const proj = await home.createProject("Alpha", ["coding", "goals"].map(builtinPluginUuid));
     const ref = proj.reference;
     const personProjectCaller = await home.host.localPersonContext(ref);
     await home.web.get(`/projects/${proj.project_id}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/goals`);
     assert.ok(capturedPlugin, "captured real Host-issued Coding plugin caller holding knowledge:read");
 
     const svc = home.host.sessions!.service;
-    const s0 = await svc.scopeRead({}, PERSON);
-    await svc.scopeSet({ expected_revision: s0.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
+    await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
     await svc.waitForDiscoveryIdle();
     const sessionKey = (await svc.list({ view: "all" }, PERSON)).sessions[0]!.session_key;
 
@@ -793,7 +789,7 @@ test("S-sessions-person-decides 5: plugins with knowledge:read cannot proxy-read
 
     for (const [rev, allowAi] of [[0, false], [0, true]] as const) {
       if (allowAi) {
-        await svc.projectAiReadSet({ allowed: true, expected_revision: rev }, { ...PERSON, project_id: proj.project_id });
+        await svc.projectAiReadSet({ allowed: true }, { ...PERSON, project_id: proj.project_id });
       }
       await assert.rejects(
         () => projectClient.invoke(pluginCaller, { ...knowledgeActions.read, provider_id: KNOWLEDGE_PROVIDER_ID }, { subject: { kind: "external_session", id: sessionKey } }),
@@ -936,10 +932,9 @@ test("S-sessions-recheck-before-return 3: unlinking a root-exact workspace direc
     });
     const agentCaller: ActionCallContext = { actor_id: "agent:prologue", project_id: "proj-exact", audience: "agent", principal: { kind: "assistant" }, permissions: [] };
     try {
-      const s0 = await svc.scopeRead({}, PERSON);
-      await svc.scopeSet({ expected_revision: s0.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
+      await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
       await svc.waitForDiscoveryIdle();
-      await svc.projectAiReadSet({ allowed: true, expected_revision: 0 }, { ...PERSON, project_id: "proj-exact" });
+      await svc.projectAiReadSet({ allowed: true }, { ...PERSON, project_id: "proj-exact" });
 
       // Steady-state calls after discovery hit the in-memory workspace cache + `dir_*` rows with zero disk `identify()` calls.
       identifyCalls = 0;
@@ -1118,7 +1113,7 @@ test("P0-07 F-wb2-02 scope-sheet toggling an already-allowed project switch send
       };
     }
     if (url.endsWith("/api/sessions/project-ai-read")) {
-      const body = options?.body as { allowed: boolean; expected_revision: number };
+      const body = options?.body as { allowed: boolean };
       if (failNextSet) {
         failNextSet = false;
         throw new Error("simulated write failure");
@@ -1168,7 +1163,7 @@ test("P0-07 F-wb2-02 scope-sheet toggling an already-allowed project switch send
   assert.deepEqual(structuredClone(requests.at(-1)), {
     url: "/projects/proj-1/api/sessions/project-ai-read",
     method: "POST",
-    body: { allowed: false, expected_revision: 3 },
+    body: { allowed: false },
   }, "revoking an initially authorized project sends allowed: false");
   assert.equal(sw.checked, false, "switch stays unchecked after revoke succeeds");
   assert.equal(sw.disabled, false, "switch re-enables after request settles");
@@ -1176,13 +1171,13 @@ test("P0-07 F-wb2-02 scope-sheet toggling an already-allowed project switch send
   // 2. Re-enabling succeeds (`allowed: true`), then a failed revoke rolls `.checked` back to `true`.
   sw.click();
   await flush();
-  assert.deepEqual(structuredClone(requests.at(-1)?.body), { allowed: true, expected_revision: 4 });
+  assert.deepEqual(structuredClone(requests.at(-1)?.body), { allowed: true });
   assert.equal(sw.checked, true);
 
   failNextSet = true;
   sw.click();
   await flush();
-  assert.deepEqual(structuredClone(requests.at(-1)?.body), { allowed: false, expected_revision: 5 });
+  assert.deepEqual(structuredClone(requests.at(-1)?.body), { allowed: false });
   assert.equal(sw.checked, true, "failed revoke rolls native checkbox .checked back to true");
   assert.equal(sw.disabled, false, "switch re-enables after failure");
 
@@ -1192,7 +1187,7 @@ test("P0-07 F-wb2-02 scope-sheet toggling an already-allowed project switch send
   assert.equal(retryBtn.dataset.permitWant, "false");
   dispatch("click", retryBtn);
   await flush();
-  assert.deepEqual(structuredClone(requests.at(-1)?.body), { allowed: false, expected_revision: 5 });
+  assert.deepEqual(structuredClone(requests.at(-1)?.body), { allowed: false });
   assert.equal(sw.checked, false, "successful retry syncs native checkbox .checked to false");
   assert.equal(sw.disabled, false);
 });
@@ -1250,10 +1245,8 @@ test("AC-14 S-sessions-read-roots 4 F-horiz-runtime-43: switching CODEX_HOME or 
     let codexKeyA = "";
     let claudeKeyA = "";
     try {
-      const s0 = await svcA.scopeRead({}, PERSON);
       await svcA.scopeSet(
         {
-          expected_revision: s0.scope_revision,
           sources: [
             { entry_id: "codex", allowed: true, directories: { mode: "all" } },
             { entry_id: "claude-code", allowed: true, directories: { mode: "all" } },
@@ -1387,10 +1380,9 @@ test("S-sessions-untrusted-text 4 F-horiz-runtime-45: non-person history.read qu
     });
     const agentCaller: ActionCallContext = { actor_id: "agent:prologue", project_id: "proj-1", audience: "agent", principal: { kind: "assistant" }, permissions: [] };
     try {
-      const s0 = await svc.scopeRead({}, PERSON);
-      await svc.scopeSet({ expected_revision: s0.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
+      await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
       await svc.waitForDiscoveryIdle();
-      await svc.projectAiReadSet({ allowed: true, expected_revision: 0 }, { ...PERSON, project_id: "proj-1" });
+      await svc.projectAiReadSet({ allowed: true }, { ...PERSON, project_id: "proj-1" });
 
       const key = (await svc.list({ view: "all" }, PERSON)).sessions[0]!.session_key;
       const normalHit = await svc.historyRead({ session_key: key, query: "MIGRATION_DECISION", limit: 20 }, agentCaller);
@@ -1413,6 +1405,364 @@ test("S-sessions-untrusted-text 4 F-horiz-runtime-45: non-person history.read qu
       assert.ok(personRead.entries.some(e => e.text.includes(secretToken)));
     } finally {
       svc.close();
+    }
+  });
+});
+
+test("S-sessions-untrusted-text 3: attribution suggest redacts secrets in the whole strings it sends so no token or token prefix leaks", async () => {
+  await withSandbox(async root => {
+    const homeDir = path.join(root, "home");
+    const userHome = path.join(root, "user");
+    const claudeDir = path.join(userHome, ".claude", "projects", "redact-order");
+    const unfiledDir = path.join(root, "unfiled-redact-order");
+    for (const dir of [homeDir, userHome, claudeDir, unfiledDir]) await mkdir(dir, { recursive: true });
+
+    const tokenPayload = "BoundaryLeakValue1234567890ABCD";
+    const openingToken = ["sk", "live", tokenPayload].join("_");
+    const projectToken = ["ya", "29.", tokenPayload].join("");
+    // Position the secret across the 300-character opening cut so truncate-before-redact would leave a short unredacted prefix.
+    const openingText = `${"a".repeat(288)} ${openingToken} end`;
+    await writeFile(
+      path.join(claudeDir, "cut-order.jsonl"),
+      `${JSON.stringify({ sessionId: "cut-order", cwd: unfiledDir, timestamp: "2026-11-10T04:05:00Z", message: { role: "user", content: openingText } })}\n`,
+    );
+
+    let capturedOpening = "";
+    let capturedProject = "";
+    const base = createHostSessionsPorts(homeDir, () => undefined, () => {}, { homeRoot: userHome, env: {} });
+    const snapshot: SessionProjectSnapshot = {
+      projects: [{ project_id: "proj-cut", display_name: `${"p".repeat(110)} ${projectToken} suffix` }],
+      directories: [],
+      bindings: [],
+    };
+    const svc = new SessionsService(homeDir, {
+      ...base,
+      projects: { read: async op => op(snapshot) },
+      directories: { identify: p => identifySessionDirectory(p, { homeDir: userHome }) },
+      suggester: {
+        promptVersion: () => 1,
+        suggest: async input => {
+          capturedOpening = input.groups[0]?.opening[0] ?? "";
+          capturedProject = input.projects[0]?.name ?? "";
+          return { items: [{ group: 0, project: 0, alternatives: [], reason: "ok", evidence: [] }] };
+        },
+      },
+    });
+    try {
+      await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
+      await svc.waitForDiscoveryIdle();
+      const key = (await svc.list({ view: "unfiled" }, PERSON)).sessions[0]!.session_key;
+      await svc.attributionSuggest({ session_keys: [key] }, PERSON);
+
+      assert.equal(capturedOpening.includes("sk_live_"), false, "opening truncation must happen after redaction");
+      assert.equal(capturedOpening.includes("BoundaryLeak"), false, "no partial opening secret suffix may survive");
+      assert.equal(capturedProject.includes("ya29."), false, "project name truncation must happen after redaction");
+      assert.equal(capturedProject.includes("BoundaryLeak"), false, "no partial project secret suffix may survive");
+    } finally {
+      svc.close();
+    }
+  });
+});
+
+/** A project with one linked directory, so a session started there is filed to it automatically and its AI may read it once allowed. */
+function filedProjectSnapshot(wsDir: string): SessionProjectSnapshot {
+  return {
+    projects: [{ project_id: "proj-1", display_name: "P1" }],
+    directories: [{ workspace_id: "ws-1", canonical_path: wsDir, realpath_verified: true, display_name: "ws", project_ids: ["proj-1"], person_project_ids: ["proj-1"], created_at: NOW_ISO, updated_at: NOW_ISO }],
+    bindings: [],
+  };
+}
+
+const AI_READER: ActionCallContext = { actor_id: "agent:prologue", project_id: "proj-1", audience: "agent", principal: { kind: "assistant" }, permissions: [] };
+/** Looks like the person but is not: the Host acting on someone else's behalf reads like any other caller. */
+const DELEGATED_READER: ActionCallContext = {
+  actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "proj-1", audience: "user", principal: { kind: "human", entry: "workbench" },
+  delegated_by: "738c293f-f4f6-4752-9526-2580d65c2ae4", permissions: [],
+};
+
+/** Reads a session newest page first and back through `older_cursor`, checking every block and page against the bounds as it goes. */
+async function readAllPagesBounded(svc: SessionsService, key: string, caller: ActionCallContext): Promise<ExternalSessionEntry[]> {
+  const entries: ExternalSessionEntry[] = [];
+  let before: string | null = null;
+  do {
+    const page: ExternalSessionHistoryOutput = await svc.historyRead({ session_key: key, ...(before ? { from: { before } } : {}) }, caller);
+    let pageBytes = 0;
+    for (const entry of page.entries) {
+      const bytes = Buffer.byteLength(entry.text, "utf8");
+      assert.ok(bytes <= EXTERNAL_SESSION_ENTRY_MAX_BYTES, "no block handed to a reader other than the person is over one entry's bound");
+      pageBytes += bytes;
+    }
+    assert.ok(pageBytes <= EXTERNAL_SESSION_PAGE_MAX_BYTES, "and no page is over the page bound");
+    entries.unshift(...page.entries);
+    before = page.older_cursor;
+  } while (before);
+  return entries;
+}
+
+/** The parts of one long entry, in order, checked to be numbered 0..count-1 and to name the same whole entry. */
+function partsOf(entries: readonly ExternalSessionEntry[]): ExternalSessionEntry[] {
+  const parts = entries.filter(entry => entry.part);
+  assert.ok(parts.length > 1, "the long entry comes in more than one part");
+  const of = parts[0]!.part!.of;
+  parts.forEach((entry, index) => {
+    assert.equal(entry.part!.of, of);
+    assert.equal(entry.part!.index, index);
+    assert.equal(entry.part!.count, parts.length);
+    assert.notEqual(entry.position, of, "each part has its own position");
+  });
+  return parts;
+}
+
+test("S-sessions-untrusted-text 4: the person reads a long message whole, while every other reader gets it in parts no larger than one entry and reads on with the page cursors", async () => {
+  await withSandbox(async root => {
+    const homeDir = path.join(root, "home");
+    const userHome = path.join(root, "user");
+    const wsDir = path.join(root, "ws");
+    const claudeDir = path.join(userHome, ".claude", "projects", "long");
+    for (const d of [homeDir, wsDir, claudeDir]) await mkdir(d, { recursive: true });
+
+    // An untrusted file can hold one message of any size. This one is well over a page; the needle sits across the first part's end.
+    const needle = "NEEDLE-ACROSS-PARTS";
+    const said = "a".repeat(EXTERNAL_SESSION_ENTRY_MAX_BYTES - 8) + needle
+      + Array.from({ length: 12_000 }, (_, index) => `第${index}句🙂 line ${index}\n`).join("");
+    assert.ok(Buffer.byteLength(said, "utf8") > EXTERNAL_SESSION_PAGE_MAX_BYTES);
+    await writeFile(path.join(claudeDir, "long-1.jsonl"), [
+      JSON.stringify({ sessionId: "long-1", cwd: wsDir, timestamp: "2026-11-10T04:00:00Z", message: { role: "user", content: said } }),
+      JSON.stringify({ sessionId: "long-1", cwd: wsDir, timestamp: "2026-11-10T04:01:00Z", message: { role: "assistant", content: "Short reply" } }),
+    ].join("\n") + "\n");
+
+    const base = createHostSessionsPorts(homeDir, () => undefined, () => {}, { homeRoot: userHome, env: {} });
+    const svc = new SessionsService(homeDir, {
+      ...base,
+      projects: { read: async op => op(filedProjectSnapshot(wsDir)) },
+      directories: { identify: p => identifySessionDirectory(p, { homeDir: userHome }) },
+    });
+    try {
+      const s0 = await svc.scopeRead({}, PERSON);
+      await svc.scopeSet({ expected_revision: s0.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
+      await svc.waitForDiscoveryIdle();
+      await svc.projectAiReadSet({ allowed: true }, { ...PERSON, project_id: "proj-1" });
+      const key = (await svc.list({ view: "project" }, AI_READER)).sessions[0]!.session_key;
+
+      // The person: the message whole, as written, on a page of its own, with no parts.
+      const personOlder = await svc.historyRead({ session_key: key, limit: 1, from: { before: (await svc.historyRead({ session_key: key, limit: 1 }, PERSON)).entries[0]!.position } }, PERSON);
+      const mine = personOlder.entries.find(entry => entry.role === "you")!;
+      assert.equal(mine.text, said, "the person reads every character of their message");
+      assert.equal(mine.truncated, false);
+      assert.equal(mine.part, undefined, "and never in parts");
+
+      // The project's AI: never one block over the entry bound; the parts join back to the message, nothing dropped or changed.
+      const read = await readAllPagesBounded(svc, key, AI_READER);
+      const parts = partsOf(read);
+      assert.equal(parts.map(entry => entry.text).join(""), said);
+      assert.ok(parts.every(entry => entry.role === "you" && entry.truncated === false));
+      const reply = read.find(entry => entry.role === "tool")!;
+      assert.equal(reply.part, undefined, "an entry within the bound is not split");
+
+      // Reading on: the next part follows by `after`, and the whole entry's own position still works as a cursor.
+      const next = await svc.historyRead({ session_key: key, limit: 1, from: { after: parts[0]!.position } }, AI_READER);
+      assert.equal(next.entries[0]!.position, parts[1]!.position);
+      const around = await svc.historyRead({ session_key: key, limit: 1, from: { around: parts[0]!.part!.of } }, AI_READER);
+      assert.equal(around.entries[0]!.position, parts[0]!.position);
+
+      // Search finds the needle across the part boundary and says where it is in each part.
+      const textByPosition = new Map(read.map(entry => [entry.position, entry.text]));
+      const hit = await svc.historyRead({ session_key: key, query: needle }, AI_READER);
+      assert.ok(hit.matches.length >= 2, "the hit spans two parts");
+      const found = hit.matches.flatMap(match => match.ranges.map(([from, to]) => textByPosition.get(match.position)!.slice(from, to))).join("");
+      assert.equal(found, needle);
+
+      // Looks like the person but is not: a delegated `user` reads in parts too.
+      const delegated = partsOf(await readAllPagesBounded(svc, key, DELEGATED_READER));
+      assert.equal(delegated.map(entry => entry.text).join(""), said);
+    } finally {
+      svc.close();
+    }
+  });
+});
+
+test("S-sessions-read-only-commands Codex waits for its reply and closes the child on caller cancellation", async t => {
+  const root = await mkdtemp(path.join(tmpdir(), "codex-rpc-lifetime-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  let ready = Promise.withResolvers<Socket>();
+  const server = createServer(socket => ready.resolve(socket));
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const binary = path.join(root, "codex");
+  await writeFile(binary, `#!${process.execPath}
+const readline = require("node:readline").createInterface({input:process.stdin});
+readline.on("line", line => {
+  const req = JSON.parse(line);
+  if (req.id === 1) console.log(JSON.stringify({ id: 1, result: {} }));
+  if (req.method === "thread/list") {
+    const socket = require("node:net").connect(${(server.address() as AddressInfo).port}, "127.0.0.1");
+    socket.once("data", () => console.log(JSON.stringify({id: 2, result: {data: [], nextCursor: "continued"}})));
+  }
+});
+`, { mode: 0o755 });
+  const rpc = createHostCodexProtocolsPort({ homeRoot: root, sourceEnv: {}, resolveBinary: async () => ({ binary, env: {} }) });
+  assert.ok(rpc);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const cancel of [false, true]) {
+    ready = Promise.withResolvers<Socket>();
+    const caller = new AbortController();
+    t.after(() => caller.abort());
+    const result = rpc.codexThreadList(root, null, caller.signal);
+    const socket = await ready.promise;
+    const closed = new Promise<void>(resolve => socket.once("close", resolve));
+    t.mock.timers.tick(16_000);
+    if (cancel) {
+      const reason = new Error("person cancelled");
+      caller.abort(reason);
+      await assert.rejects(result, error => error === reason);
+    } else {
+      socket.write("answer");
+      assert.deepEqual(await result, { threads: [], next_cursor: "continued" });
+    }
+    await closed;
+  }
+});
+
+test("S-sessions-untrusted-text 5: the Codex app-server path keeps the person's long message whole for the person and in parts for an AI reader", async () => {
+  await withSandbox(async root => {
+    const homeDir = path.join(root, "home");
+    const userHome = path.join(root, "user");
+    const codexDir = path.join(root, "codex");
+    const wsDir = path.join(root, "ws");
+    const binDir = path.join(root, "bin");
+    for (const d of [homeDir, userHome, codexDir, wsDir, binDir]) await mkdir(d, { recursive: true });
+
+    const said = Array.from({ length: 12_000 }, (_, index) => `第${index}句🙂 line ${index}\n`).join("");
+    const longReply = "r".repeat(EXTERNAL_SESSION_ENTRY_MAX_BYTES * 2);
+    // A stand-in `codex app-server`: answers `initialize`, then `thread/read` with one long message from the person and a long reply.
+    await writeFile(path.join(binDir, "thread.json"), JSON.stringify({ thread: { status: "idle", turns: [{ items: [
+      { type: "userMessage", content: [{ type: "text", text: said }] },
+      { type: "agentMessage", text: longReply },
+    ] }] } }));
+    const fakeCodex = path.join(binDir, "codex");
+    await writeFile(fakeCodex, `#!${process.execPath}
+const reply = require("node:fs").readFileSync(require("node:path").join(__dirname, "thread.json"), "utf8");
+let buffer = "";
+process.stdin.on("data", chunk => {
+  buffer += chunk;
+  for (let at = buffer.indexOf("\\n"); at >= 0; at = buffer.indexOf("\\n")) {
+    const line = buffer.slice(0, at);
+    buffer = buffer.slice(at + 1);
+    if (!line.trim()) continue;
+    const message = JSON.parse(line);
+    if (message.id === 1) process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: 1, result: {} }) + "\\n");
+    if (message.id === 2) process.stdout.write('{"jsonrpc":"2.0","id":2,"result":' + reply + "}\\n");
+  }
+});
+`);
+    await chmod(fakeCodex, 0o755);
+    const codexRpc = createHostCodexProtocolsPort({ homeRoot: userHome, sourceEnv: {}, resolveBinary: async () => ({ binary: fakeCodex, env: {} }) });
+
+    const base = createHostSessionsPorts(homeDir, () => undefined, () => {}, { homeRoot: userHome, env: { CODEX_HOME: codexDir } });
+    const svc = new SessionsService(homeDir, {
+      ...base,
+      projects: { read: async op => op(filedProjectSnapshot(wsDir)) },
+      directories: { identify: p => identifySessionDirectory(p, { homeDir: userHome }) },
+      protocols: {
+        codexThreadList: async () => ({
+          threads: [{ id: "codex-long-1", title: "Long", cwd: wsDir, updated_at: "2026-11-10T08:00:00Z", activity: "idle", parent_thread_id: null }],
+          next_cursor: null,
+        }),
+        codexThreadRead: codexRpc.codexThreadRead,
+      },
+    });
+    try {
+      const s0 = await svc.scopeRead({}, PERSON);
+      await svc.scopeSet({ expected_revision: s0.scope_revision, sources: [{ entry_id: "codex", allowed: true, directories: { mode: "all" } }] }, PERSON);
+      await svc.waitForDiscoveryIdle();
+      await svc.projectAiReadSet({ allowed: true }, { ...PERSON, project_id: "proj-1" });
+      const key = (await svc.list({ view: "project" }, AI_READER)).sessions[0]!.session_key;
+
+      // The tool's own text still keeps the per-entry bound, the same rule as every other tool.
+      const replyPage = await svc.historyRead({ session_key: key, limit: 1 }, PERSON);
+      const reply = replyPage.entries[0]!;
+      assert.equal(reply.role, "tool");
+      assert.ok(Buffer.byteLength(reply.text, "utf8") <= EXTERNAL_SESSION_ENTRY_MAX_BYTES);
+      assert.equal(reply.truncated, true);
+      const mine = (await svc.historyRead({ session_key: key, limit: 1, from: { before: reply.position } }, PERSON)).entries[0]!;
+      assert.equal(mine.role, "you");
+      assert.equal(mine.text, said, "the Host no longer cuts what the person said on the Codex path");
+      assert.equal(mine.part, undefined);
+
+      const parts = partsOf(await readAllPagesBounded(svc, key, AI_READER));
+      assert.equal(parts.map(entry => entry.text).join(""), said);
+    } finally {
+      svc.close();
+    }
+  });
+});
+
+test("S-sessions-person-decides 3 P1-05 ai-01: SessionsService refuses missing UnifiedPermissionService and live UPS revocation blocks reads immediately (C-09)", async () => {
+  await withSandbox(async root => {
+    const homeDir = path.join(root, "home");
+    const userHome = path.join(root, "user");
+    const wsDir = path.join(root, "ws-p1");
+    const claudeDir = path.join(userHome, ".claude", "projects", "p1");
+    for (const d of [homeDir, userHome, wsDir, claudeDir]) await mkdir(d, { recursive: true });
+    await writeFile(
+      path.join(claudeDir, "ups-revoke.jsonl"),
+      `${JSON.stringify({ sessionId: "ups-revoke", cwd: wsDir, timestamp: "2026-11-10T09:00:00Z", message: { role: "user", content: "UPS C-09 revocation proof" } })}\n`,
+    );
+
+    const base = createHostSessionsPorts(homeDir, () => undefined, () => {}, { homeRoot: userHome, env: {} });
+    const { permissions: _omitted, ...withoutPermissions } = base;
+    assert.throws(
+      () => new SessionsService(homeDir, withoutPermissions as unknown as SessionsPorts),
+      (err: unknown) => err instanceof ActionError && err.code === "actions.unavailable",
+    );
+
+    const perms = testSessionsPermissions();
+    const snapshot: SessionProjectSnapshot = {
+      projects: [{ project_id: "proj-1", display_name: "P1" }],
+      directories: [{ workspace_id: "ws-1", canonical_path: wsDir, realpath_verified: true, display_name: "ws-p1", project_ids: ["proj-1"], person_project_ids: ["proj-1"], created_at: NOW_ISO, updated_at: NOW_ISO }],
+      bindings: [],
+    };
+    const svc = new SessionsService(homeDir, {
+      ...base,
+      permissions: perms.permissions,
+      projects: { read: async op => op(snapshot) },
+      directories: { identify: p => identifySessionDirectory(p, { homeDir: userHome }) },
+    });
+    const agentCaller: ActionCallContext = { actor_id: "agent:prologue", project_id: "proj-1", audience: "agent", principal: { kind: "assistant" }, permissions: [] };
+    try {
+      await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
+      await svc.waitForDiscoveryIdle();
+      await svc.projectAiReadSet({ allowed: true }, { ...PERSON, project_id: "proj-1" });
+
+      const listed = await svc.list({ view: "project" }, agentCaller);
+      assert.equal(listed.sessions.length, 1);
+      const key = listed.sessions[0]!.session_key;
+      assert.equal((await svc.historyRead({ session_key: key }, agentCaller)).entries.length, 1);
+
+      // Direct revocation of `sessions:read` on real UnifiedPermissionService immediately triggers onRevoked and blocks AI reads (C-09).
+      const aiGrant = perms.service.listGrantsSync({ scopeKey: "partition:proj-1", capabilityPrefix: "sessions:read" }).find(g => g.effect === "allow");
+      assert.ok(aiGrant, "project AI read switch is persisted in UnifiedPermissionService");
+      await perms.service.revoke(PERSON, aiGrant.grantId);
+      await assert.rejects(
+        () => svc.list({ view: "project" }, agentCaller),
+        (err: unknown) => err instanceof ActionError && err.code === "sessions.project_ai_read_off",
+      );
+      await assert.rejects(
+        () => svc.historyRead({ session_key: key }, agentCaller),
+        (err: unknown) => err instanceof ActionError && err.code === "sessions.project_ai_read_off",
+      );
+
+      // Direct revocation of `sessions:scope:claude-code:*` on real UnifiedPermissionService immediately blocks source reads (C-09).
+      const scopeGrant = perms.service.listGrantsSync({ scopeKey: "home", capabilityPrefix: "sessions:scope:claude-code:" }).find(g => g.effect === "allow");
+      assert.ok(scopeGrant, "source scope permit is persisted in UnifiedPermissionService");
+      await perms.service.revoke(PERSON, scopeGrant.grantId);
+      await assert.rejects(
+        () => svc.historyRead({ session_key: key }, PERSON),
+        (err: unknown) => err instanceof ActionError && err.code === "sessions.not_allowed",
+      );
+    } finally {
+      svc.close();
+      perms.close();
     }
   });
 });

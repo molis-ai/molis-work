@@ -1,10 +1,11 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // QEA-26: Images public actions, cancellation/revocation and stored jobs after migration to the shared binder.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionAudience, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { imagesActions as actions, IMAGES_ACTION_PERMISSIONS, type ImageJob, IMAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-images";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
@@ -14,6 +15,9 @@ import { DatabaseSync } from "node:sqlite";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import { pinImageAccountByCard } from "./fixtures/images-runtime.js";
 import { httpsImageProvider } from "./fixtures/https-image-provider.js";
+import { callerPlugin, projectPluginCaller } from "./fixtures/plugin-callers.js";
+import { simulatedPrincipal } from "./fixtures/principals.js";
+import { openTestHome } from "./fixtures/test-home.js";
 const PNG="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=";
 async function fixture(t:test.TestContext,directory?:string) {
   const home=directory??await mkdtemp(join(tmpdir(),'images-actions-'));
@@ -75,7 +79,7 @@ test('Images actions use real provider bytes, original jobs, retry identity and 
   const catalog=await f.client.discover();for(const action of Object.values(actions))assert.ok(catalog.some(item=>item.capability_id===action.capability_id));assert.equal(calls,0);
   const {connection:saved}=await f.global.invoke(actions.saveConnection,{name:'Keyed images',api_format:'openai-images',base_url:`${origin}/v1`,model:'fixture-images'});
   assert.equal(saved.available,false,'a service with nothing bound is never usable (decision 98)');
-  const account=withConnectorConnections(f.home,store=>store.createToken({serviceId:'image-api',displayName:'图片账号',token:'fixture-image-key'}));
+  const account=withConnectorConnections(f.home,store=>store.createToken({serviceId:'model-api',displayName:'图片账号',token:'fixture-image-key'}));
   pinImageAccountByCard(f.home,saved,account.connection_id);
   const connection=(await f.global.invoke(actions.connections,{})).connections.find(row=>row.id===saved.id)!;
   assert.equal(connection.available,true);assert.equal(connection.has_key,true);
@@ -114,7 +118,7 @@ test('Images connection revocation rejects late results and cannot fall back to 
   const f=await fixture(t),entered=Promise.withResolvers<void>(),release=Promise.withResolvers<void>();let calls=0;
   t.after(()=>release.resolve());
   const {origin}=await httpsImageProvider(t,async(req,res)=>{for await(const _ of req){};calls++;assert.equal(req.headers.authorization,'Bearer fixture-image-token');entered.resolve();await release.promise;res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({data:[{b64_json:PNG}]}));});
-  const auth=withConnectorConnections(f.home,store=>store.createToken({serviceId:'image-api',displayName:'fixture',token:'fixture-image-token'}));
+  const auth=withConnectorConnections(f.home,store=>store.createToken({serviceId:'model-api',displayName:'fixture',token:'fixture-image-token'}));
   const {connection}=await f.global.invoke(actions.saveConnection,{name:'Bound keyed',api_format:'openai-images',base_url:`${origin}/v1`,model:'fixture'});pinImageAccountByCard(f.home,connection,auth.connection_id);
   const {job}=await f.client.invoke(actions.start,{request_id:'revoke',connection_id:connection.id,prompt:'first'});await entered.promise;
   withConnectorConnections(f.home,store=>store.disconnect(auth.connection_id));release.resolve();
@@ -135,7 +139,7 @@ test('Images action cancellation and Host shutdown preserve terminal jobs withou
   const f=await fixture(t);let calls=0;
   const {origin}=await httpsImageProvider(t,async(req,_res)=>{for await(const _ of req){};calls++;});
   const {connection}=await f.global.invoke(actions.saveConnection,{name:'Waiting',api_format:'openai-images',base_url:`${origin}/v1`,model:'fixture'});
-  pinImageAccountByCard(f.home,connection,withConnectorConnections(f.home,store=>store.createToken({serviceId:'image-api',displayName:'图片账号',token:'fixture-image-key'})).connection_id);
+  pinImageAccountByCard(f.home,connection,withConnectorConnections(f.home,store=>store.createToken({serviceId:'model-api',displayName:'图片账号',token:'fixture-image-key'})).connection_id);
   const first={request_id:'cancel',connection_id:connection.id,prompt:'first'},second={...first,request_id:'close'};
   const a=(await f.client.invoke(actions.start,first)).job,b=(await f.client.invoke(actions.start,second)).job;
   await assert.rejects(f.client.invoke(actions.delete,{id:a.id}),{code:'images.running'});
@@ -155,7 +159,7 @@ test('Images discovery never decrypts the chosen connection key, and generation 
   const authorizations: string[] = [];
   const { origin } = await httpsImageProvider(t, async (req, res) => { for await (const _ of req) { /* drain */ } authorizations.push(String(req.headers.authorization ?? ''));
     res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ data: [{ b64_json: PNG }] })); });
-  const account = withConnectorConnections(f.home, store => store.createToken({ serviceId: 'image-api', displayName: '图片账号', token: 'existing-fixture-image-key' }));
+  const account = withConnectorConnections(f.home, store => store.createToken({ serviceId: 'model-api', displayName: '图片账号', token: 'existing-fixture-image-key' }));
   const { connection } = await f.global.invoke(actions.saveConnection, { name: '已有服务', api_format: 'openai-images',
     base_url: `${origin}/v1`, model: 'existing-model' });
   pinImageAccountByCard(f.home, connection, account.connection_id);
@@ -210,9 +214,42 @@ test('RAC-105-A-18 Images refuses an occupied Home before business initializatio
   owner.release();
   const f=await fixture(t,home);opened=true;
   const {connection}=await f.global.invoke(actions.saveConnection,{name:'Busy images',api_format:'openai-images',base_url:`${origin}/v1`,model:'fixture-images'});
-  pinImageAccountByCard(f.home,connection,withConnectorConnections(f.home,store=>store.createToken({serviceId:'image-api',displayName:'图片账号',token:'fixture-image-key'})).connection_id);
+  pinImageAccountByCard(f.home,connection,withConnectorConnections(f.home,store=>store.createToken({serviceId:'model-api',displayName:'图片账号',token:'fixture-image-key'})).connection_id);
   const {job}=await f.client.invoke(actions.start,{request_id:'busy',connection_id:connection.id,prompt:'被占用时'});
   const finished=await terminal(f.client,job.id);
   assert.equal(finished.status,'succeeded');assert.equal(calls,1);
   assert.doesNotMatch(finished.error??'',/无法连接厂商|网络/);
+});
+
+/** Ruling 3 (ii): Images' service settings, as a person and as each other caller of `images.connections.save`, in a project with Images on. */
+async function addressFixture(t:test.TestContext){
+  const plugin=callerPlugin('imagescaller',Object.fromEntries(IMAGES_ACTION_PERMISSIONS.map(permission=>[permission,true])));
+  const {host,createProject}=await openTestHome(t,{host:{pluginFixtures:{project:[plugin.definition]}},catalogPolicy:false});
+  const {reference:ref}=await createProject('Image services',[builtinPluginUuid('images')]);
+  const as=(audience:ActionAudience)=>bindActionClient(host.actionClient(ref),()=>({actor_id:LOCAL_PERSON_ACTOR_ID,project_id:ref.project_id,audience,principal:simulatedPrincipal(audience),permissions:IMAGES_ACTION_PERMISSIONS}));
+  const pluginCall=await projectPluginCaller(host,ref,plugin,IMAGES_ACTION_PERMISSIONS);
+  const asPlugin={invoke:<I,O>(definition:ActionDefinition<I,O>,input:I)=>host.actionClient(ref).invoke(pluginCall,definition,input) as Promise<O>};
+  const person=as('user');
+  const {connection:saved}=await person.invoke(actions.saveConnection,{name:'本人的服务',api_format:'openai-images',base_url:'https://images.example.com/v1',model:'m1'});
+  const stored=async()=>(await person.invoke(actions.connections,{})).connections;
+  return {as,asPlugin,person,saved,stored};
+}
+
+for(const audience of ['plugin','agent','mcp','workflow'] as const){
+  test(`Ruling 3 (ii): a ${audience} caller changing a saved image service's address is refused and writes nothing`,async t=>{
+    const f=await addressFixture(t),client=audience==='plugin'?f.asPlugin:f.as(audience);
+    const before=await f.stored();
+    // The services are the person's settings (S-person-settings-private): anyone but the person, or Images' own background, is refused
+    // at the first read, before Images' own address rule (user decision 108) would be asked.
+    await assert.rejects(client.invoke(actions.saveConnection,{id:f.saved.id,name:f.saved.name,api_format:'openai-images',base_url:'https://elsewhere.example.net/v1',model:'m1'}),
+      {code:'actions.forbidden',message:/本人的设置只给本人/},'only the person changes the address, on the settings page');
+    assert.deepEqual(await f.stored(),before,'the stored service is untouched');
+  });
+}
+
+test('Ruling 3 (ii): the person changes a saved image service\'s address on the settings page',async t=>{
+  const f=await addressFixture(t);
+  const {connection:moved}=await f.person.invoke(actions.saveConnection,{id:f.saved.id,name:'改了名字',api_format:'openai-images',base_url:'https://elsewhere.example.net/v1',model:'m1'});
+  assert.equal(moved.base_url,'https://elsewhere.example.net/v1');
+  assert.deepEqual((await f.stored()).map(row=>[row.name,row.base_url]),[['改了名字','https://elsewhere.example.net/v1']]);
 });

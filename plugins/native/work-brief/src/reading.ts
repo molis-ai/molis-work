@@ -1,3 +1,5 @@
+import { type PresentationOverviewPage } from "@molis-ai/molis-work-contracts/platform/presentation";
+import { compareCodeUnits, readPresentationOverview } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, findSubjectReader, type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorKind, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { isPresentationOverviewReader } from "@molis-ai/molis-work-plugin-sdk/presentation";
@@ -17,7 +19,7 @@ export interface BriefDirectory {
   check(reference: ActionReference, input: unknown): Promise<void>;
 }
 
-const exact = (view: ActionView) => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
+const exact = (view: ActionView) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 const ownerOf = (view: ActionView) => view.provider.plugin_id ?? view.provider.provider_id;
 
 /** Runs `work` over `items`, a few at a time, keeping their order. */
@@ -35,15 +37,25 @@ export type SubjectRead = { state: "ok"; context: ActionSubjectContext; owner_pl
 /** One object as its owner reads it for this caller now. A refusal or a missing reader is `unreadable`; an owner's "not found" is `gone`. */
 async function readBriefSubject(directory: BriefDirectory, views: readonly ActionView[], subject: ActionSubject): Promise<SubjectRead> {
   const lookup = findSubjectReader(views, subject.kind);
-  if (lookup.found !== "one") return { state: "unreadable" };
-  try {
-    const context = await directory.invoke<ActionSubjectContext>(exact(lookup.view), { subject_id: subject.id });
-    if (!isRecord(context) || !isRecord(context.subject) || context.subject.kind !== subject.kind || context.subject.id !== subject.id) return { state: "unreadable" };
-    return { state: "ok", context, owner_plugin_id: ownerOf(lookup.view) };
-  } catch (error) {
-    if (!(error instanceof ActionError)) throw error;
-    return { state: actionErrorKind(error) === "not_found" ? "gone" : "unreadable" };
+  if (lookup.found !== "one" && lookup.found !== "ambiguous") return { state: "unreadable" };
+  const candidates = lookup.found === "one" ? [lookup.view] : lookup.views;
+  const matched: Array<{ context: ActionSubjectContext; owner_plugin_id: string }> = [];
+  let allGone = true;
+  for (const view of candidates) {
+    try {
+      const context = await directory.invoke<ActionSubjectContext>(exact(view), { subject_id: subject.id });
+      if (isRecord(context) && isRecord(context.subject) && context.subject.kind === subject.kind && context.subject.id === subject.id) {
+        matched.push({ context, owner_plugin_id: ownerOf(view) });
+      } else {
+        allGone = false;
+      }
+    } catch (error) {
+      if (!(error instanceof ActionError)) throw error;
+      if (actionErrorKind(error) !== "not_found") allGone = false;
+    }
   }
+  if (matched.length === 1) return { state: "ok", ...matched[0]! };
+  return { state: matched.length === 0 && allGone ? "gone" : "unreadable" };
 }
 
 /** Reads each distinct object once. */
@@ -76,9 +88,9 @@ function overviewOf(value: unknown, owner: TextOwner): Pick<SourceRow, "summary"
  * version before knew, marked `stale` with that read's time; one never read is `unreadable`; one this caller may not read is
  * `unauthorized`. Nothing is made up for a source that gave nothing. `turn` is filled by the caller, which knows the brief's content.
  */
-export async function readBriefSources(directory: BriefDirectory, views: readonly ActionView[], before: readonly SourceRow[], at: string): Promise<SourceRow[]> {
+export async function readBriefSources(directory: BriefDirectory, views: readonly ActionView[], before: readonly SourceRow[], at: string, signal: AbortSignal): Promise<SourceRow[]> {
   const known = new Map(before.map(row => [row.plugin_id, row]));
-  const readers = [...overviewReaders(views)].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+  const readers = [...overviewReaders(views)].sort(([a], [b]) => compareCodeUnits(a, b));
   return mapLimited(readers, async ([pluginId, matches]): Promise<SourceRow> => {
     const view = matches[0]!, name: OwnedTextRef = view.provider.title_text ?? { literal: view.provider.title }, old = known.get(pluginId);
     const failed = (read: "unreadable" | "unauthorized"): SourceRow => read === "unreadable" && old && (old.read === "ok" || old.read === "stale") && old.read_at
@@ -87,10 +99,11 @@ export async function readBriefSources(directory: BriefDirectory, views: readonl
     if (!view.availability.available) return failed(actionErrorKind(new ActionError(view.availability.code, view.availability.reason)) === "forbidden" ? "unauthorized" : "unreadable");
     try {
       const words = providerTextOwner(view.provider);
-      const overview = words && overviewOf(await directory.invoke(exact(view), {}), words);
+      const overview = words && overviewOf(await readPresentationOverview(page => directory.invoke<PresentationOverviewPage>(exact(view), { ...page }), signal), words);
       if (!overview) return failed("unreadable");
       return { plugin_id: pluginId, name, read: overview.subjects.length || overview.summary ? "ok" : "none", read_at: at, ...overview, turn: "idle" };
     } catch (error) {
+      signal.throwIfAborted();
       if (!(error instanceof ActionError)) throw error;
       return failed(actionErrorKind(error) === "forbidden" ? "unauthorized" : "unreadable");
     }

@@ -2,8 +2,6 @@ export * from "./decision-view.js";
 export * from "./actions.js";
 export type { InitializeBoardOutput } from "./library-actions.js";
 export * from "./decision-groups.js";
-export * from "./decision-results.js";
-export * from "./decision-results-ui.js";
 export * from "./proposal-styles.js";
 export * from "./proposal-ui.js";
 export * from "./proposal-ui-model.js";
@@ -68,6 +66,6 @@ export type { GoalsDocumentReadPorts } from "./document-read-ports.js";
 export { goalsRoutes } from "./http/index.js";
 export type { GoalsRoutePorts } from "./http/types.js";
 export { GOALS_PLUGIN_ID, GOALS_PROJECT_PLUGIN_ID, goalsManifest } from "./manifest.js";
-export { GOALS_PROJECT_DATABASE } from "./project-database.js";
+export { GOALS_DATABASE } from "./project-database.js";
 export { PluginSqlite, type PluginSqliteDatabase } from "./plugin-sqlite.js";
 

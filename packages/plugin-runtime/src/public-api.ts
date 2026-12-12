@@ -1,33 +1,18 @@
 /** Public entry exports; Runtime lifecycle implementation remains in index.ts. */
 export { SqlitePluginPrivateStorage, PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL } from "./private-storage.js";
 export type { PluginPrivateStorageDatabase } from "./private-storage.js";
-export { SqlitePluginRuntimeRepository, readPluginRuntimeRecords, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL } from "./repository.js";
-export { holdsFailedDatabaseUpgrade } from "./plugin-database-version.js";
-export { MemoryPluginConsentLedger, PLUGIN_CONSENT_SCHEMA_SQL, SqlitePluginConsentLedger, readPluginConsents } from "./consent-ledger.js";
-export type { PluginConsentEntry, PluginConsentLedger } from "./consent-ledger.js";
+export { SqlitePluginRuntimeRepository, readInstalledManifest, readPluginRuntimeRecords, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL } from "./repository.js";
+export {
+  MemoryPluginConsentLedger, PermissionConsentLedger, PLUGIN_CONSENT_CAPABILITY_PREFIX, pluginConsentCapability, pluginConsentsFromGrant,
+} from "./consent-ledger.js";
+export type { PermissionConsentBackend, PluginConsentEntry, PluginConsentLedger } from "./consent-ledger.js";
 export { assertConsentsDeclared, consentGranter, consentStands, consentSubject, declarationsNeedingConsent, ownerBuildConsents } from "./consent-rules.js";
 export type { PluginRuntimeDatabase } from "./repository.js";
-export { PLUGIN_PROJECT_DATABASES_SCHEMA_SQL, PROJECT_ROOT_REFERENCE, inspectPluginProjectSchema, inspectPluginProjectDatabase, openPluginProjectDatabase, listPluginProjectDatabases, pluginProjectDatabaseErrors, type PluginProjectDatabaseRecord, type PluginProjectSchemaInspector, type PluginSchemaObject, type PluginSchemaShape } from "./project-database.js";
-export { stageProjectDatabaseDiscard } from "./project-database-discard.js";
-export { PLUGIN_HOME_SCHEMA_LIMITS, assertPluginHomeSchema, inspectPluginHomeSchema } from "./project-database.js";
-export {
-  PLUGIN_UPGRADE_NONDETERMINISTIC_FUNCTIONS, assertPluginUpgradeSteps, pluginProjectTablesVersion, pluginUpgradeSteps, upgradePluginHomeLibrary, upgradePluginProjectTables,
-  type PluginUpgradeExecution, type PluginUpgradeInspector, type PluginUpgradeResult, type PluginUpgradeStatement, type PluginUpgradeStepStatements,
-} from "./plugin-upgrade-steps.js";
-export { PLUGIN_STATEMENT_SQLITE_VERSION, pluginStatementGuard, type PluginStatementMode } from "./project-database-statements.js";
-export {
-  createPluginRuntimeReleaseArtifact,
-  MemoryPluginRuntimeReleaseArtifactRepository,
-  SqlitePluginRuntimeReleaseArtifactRepository, PLUGIN_RELEASE_ARTIFACTS_SCHEMA_SQL, readPluginReleaseManifest,
-} from "./release-artifacts.js";
-export type {
-  PluginRuntimeReleaseArtifact,
-  PluginRuntimeReleaseArtifactDatabase,
-  PluginRuntimeReleaseArtifactRepository,
-} from "./release-artifacts.js";
+export { PLUGIN_STATEMENT_SQLITE_VERSION, assertPluginHomeSchema, inspectPluginHomeSchema, pluginProjectDatabaseErrors, type PluginProjectDatabaseRecord, type PluginProjectSchemaInspector, type PluginSchemaObject, type PluginSchemaShape } from "./project-database.js";
 
-export { assertPluginActionCurrent, assertPluginReadCurrent, currentTurn, advanceReadCheckGeneration, currentReadCheckGeneration, assertCapturedPluginActionCurrent, inPluginInstance, markPluginActionChecked, pluginActionBeforeEffect, reservePluginInvocationPlace, pluginSceneEffectPassed, currentPluginAction, currentPluginInvocation, insideOpenPluginCall, lastBegunPluginInvocation, pluginInvocationOpen, pluginInvocationReadOnly, outsidePluginAction, runInPluginAction, withPluginPermissionChecks, assertPluginRoutePermissions } from "./action-scope.js";
-export { abortPluginActivationCalls, currentPluginTextCall, pluginActivationOpen, pluginCallSignal } from "./action-scope.js";
+export { assertPluginActionCurrent, assertPluginReadCurrent, currentTurn, advanceReadCheckGeneration, currentReadCheckGeneration, assertCapturedPluginActionCurrent, inPluginInstance, markPluginActionChecked, pluginActionBeforeEffect, reservePluginInvocationPlace, pluginSceneEffectPassed, currentPluginAction, currentPluginInvocation, insideOpenPluginCall, lastBegunPluginInvocation, pluginInvocationOpen, pluginInvocationReadOnly, outsidePluginAction, runInPluginAction, withPluginPermissionChecks, assertPluginRoutePermissions, isActivePluginRouteControl } from "./action-scope.js";
+export { abortPluginActivationCalls, currentPluginTextCall, onPluginActivationRevoked, pluginActivationOpen, pluginCallSignal } from "./action-scope.js";
+export { enclosingPluginsOf } from "./enclosing-plugins.js";
 export type { PluginInstance } from "./action-scope.js";
 export { inertAfterStop, StoppedServiceCalls, type StoppedServiceCall } from "./stopped-services.js";
 export { createPluginOwnerFilesClient } from "./owner-files-service.js";
@@ -43,13 +28,14 @@ export type { PluginProjectsPort, PluginProjectsGate } from "./projects.js";
 export type { PluginModelDispatch, PluginModelGate, PluginModelPort } from "./model-service.js";
 export { MemoryPluginRuntimeRepository } from "./memory-repository.js";
 export { NativePluginExecutor } from "./native-executor.js";
-export { pluginManifestDigest } from "./identity.js";
+export { pluginPackageDigest, pluginManifestDigest } from "./identity.js";
 export { assertIdUnowned, assertOwnedNames, ownsDefinition, resolveActionProviderId, type InProcessAdmission, type PluginOwners, type ReleasePackages } from "./install-identity.js";
 export { loadDevelopmentLocalePacks, loadDevelopmentPlugin, readDevelopmentManifest } from "./development-loader.js";
 export { assertPluginLocales, inspectPluginLocales, refuseLocaleProblems, pluginLocaleFilePaths, pluginLocaleReader, type PluginLocaleManifest, type PluginLocaleRead, type PluginLocaleReader } from "./locale-packs.js";
 export { assertContributionMatchesManifest, offeredManifest, viewContributionId, type PluginStartNotice } from "./contribution.js";
-export { bindRuntimeSyncCollection } from './sync-binding.js';
-export type { RuntimeSyncCollection, RuntimeSyncAuthority } from './sync-binding.js';
+/** What a platform part with a fixed identity (Shelf, `ShelfPart` in local-host) starts from without a Runtime: its activation and its action provider. */
+export { createActivationContext } from "./activation-context.js";
+export { pluginActionProvider } from "./action-provider.js";
 export { resolvePluginActivation } from "./resolution.js";
 export { PluginEventBus } from "./events.js";
 export { PluginHostEvents } from "./host-events.js";
@@ -62,9 +48,8 @@ export type { PluginEventsDatabase } from "./event-repository.js";
 export { PluginNotificationQueue, PLUGIN_NOTIFICATIONS_SCHEMA_SQL, pluginNotificationId } from "./notification-queue.js";
 export type { PluginNotificationRow, PluginNotificationsDatabase } from "./notification-queue.js";
 export { PLUGIN_ROUTE_PREFIX, PluginRouteRouter, pluginRouteMatcher } from "./routes.js";
-export { INSTANCE_WATCH_INTERVAL_MS, type InstanceWatchTimers } from "./instance-watch.js";
 export type { PluginRouteDispatchInput, PluginRouteMatch } from "./routes.js";
-export { createPluginInputsClient, createPluginOutputsClient, pluginRequiredPorts, portArtifactId } from "./services.js";
+export { createPluginInputsClient, createPluginOutputsClient, portArtifactId } from "./services.js";
 export type { PluginWiringServicesInput } from "./services.js";
 export { PluginInputGraph } from "./wiring.js";
 export type { PluginArtifactReaderPort, PluginInputFailure, PluginWiringPeers } from "./wiring.js";
@@ -85,6 +70,6 @@ export type {
   PluginResolutionDiagnosticCode,
   PluginResolutionInput,
 } from "./resolution.js";
-export { pluginPublisherIdentity, assertPluginPackagePath, parsePluginPackage, pluginPackageSigningBytes, signPluginPackage, verifyPluginPackage, verifyPluginPackageSignature } from "./package-verification.js";
+export { assertPluginPackagePath, parsePluginPackage } from "./package-verification.js";
 export { PLUGIN_LIFECYCLE_MACHINE, assertLifecycleStep, lifecycleGuarded } from "./lifecycle-machine.js";
-export { projectStateMachines, stateMachineActionProvider, type StateMachineRegistryPorts, type StateMachineRegistrySources, type StateMachineRegistryStore } from "./state-machine-registry.js";
+export { projectStateMachines, stateMachineActionProvider, type StateMachinePluginSource } from "./state-machine-registry.js";

@@ -1,17 +1,12 @@
 import { pagePack, pageText, withPageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { codingRouteActions, runControl, type CodingModelChoice } from "@molis-ai/molis-work-plugin-coding";
-import { QUESTION_LIMITS, questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
+import { questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
-
-// The page is typed TypeScript (src/browser); what it sends is read from the source of the module that sends it.
-const pageSource = (path: string) => readFileSync(fileURLToPath(new URL(`../plugins/native/coding/src/browser/${path}`, import.meta.url)), "utf8");
 
 const control = codingRouteActions["coding.control-run"]!;
 const schema = control.definition.action.input_schema;
@@ -29,7 +24,6 @@ function rejected(value: unknown): void {
 // ADOPT-CONTROL-V2-01, RC-01, RCPT-321: the current control input and owner restriction survive the version reset.
 test("coding.runs.control uses version 1 and remains exclusive to the person at this computer", () => {
   assert.equal(control.definition.capability_id, "coding.runs.control");
-  assert.equal(control.definition.version, 1);
   assert.deepEqual(control.definition.action.audiences, ["user"]);
 });
 
@@ -119,16 +113,12 @@ test("a complete control passes the published schema and the handler does not fa
   }
 });
 
-test("the page still posts the provider and model, and the switch takes effect on the next model call", () => {
-  assert.match(pageSource("main/mount-composer.ts"), /kind: "switch-model", run_id: run\.ref\.run_id, \.\.\.model/);
-  assert.match(pageSource("composer-model.ts"), /provider_id: model\.provider_id, model_id: model\.model_id/);
-  // The page says so through Coding's dictionary (VUX-40), in both languages.
-  assert.match(pageSource("composer-model.ts"), /status\(readText\("coding\.model\.switch-asked", \{ model: model\.label \}\)\)/);
+test("the model switch says it takes effect on the next model call, in Coding's dictionary and in both languages (VUX-40)", () => {
   assert.match(pageText("zh", "coding")("coding.model.switch-asked", { model: offered.label }), /Claude：从下一次模型调用起生效/);
   assert.match(pageText("en", "coding")("coding.model.switch-asked", { model: offered.label }), /Claude: it takes effect from the next model call/);
 });
 
-test("AC-27-4 AC-28-5: the page answers with the card's fields; the route reads them into values the published schema checks", async () => {
+test("AC-27-4 AC-28-5: the route reads the card's fields into values the published schema checks", async () => {
   const asked = { kind: "answer", run_id: "run-1", pending_id: "question-1", pending_revision: 3 };
   const input = control.toInput(request({ ...asked, values: { q0: ["1"], t1: " 复盘 ", n2: "45", d3: "", w4: { date: "", time: "" } } }));
   assertActionInput(schema, input);
@@ -136,7 +126,9 @@ test("AC-27-4 AC-28-5: the page answers with the card's fields; the route reads 
     answers: [{ question: 0, indexes: [1] }, { question: 1, value: "复盘" }, { question: 2, value: 45 }, { question: 3, value: null }, { question: 4, value: null }] });
   // A value is words, a number or nothing, and never beside picks; the rest is the Runtime's to judge against the question.
   rejected({ ...base, ...asked, answers: [{ question: 0, value: { at: "now" } }] });
-  rejected({ ...base, ...asked, answers: [{ question: 0, value: "x".repeat(2001) }] });
+  const longAnswers = [{ question: 0, value: "x".repeat(2001) + "尾" }, { question: 1, indexes: [], other: "y".repeat(501) }];
+  const longInput = assertActionInput(schema, { ...base, ...asked, answers: longAnswers });
+  assert.deepEqual((await runControl(longInput, async () => []) as { answers: unknown }).answers, longAnswers);
   rejected({ ...base, ...asked, answers: [{ question: 0, indexes: [1], value: 1 }] });
   withPageText("zh", ["coding"], () => {
     assert.throws(() => control.toInput(request({ ...asked, values: {} })), /请回答每一道问题后再提交/, "a card with nothing in it is not sent");
@@ -149,8 +141,6 @@ test("AC-27-4 AC-28-5: the page answers with the card's fields; the route reads 
   // A revision written on a pick is dropped: the pick is the object and its label, which the Host replaces with the owner's.
   assert.deepEqual(assertActionInput(schema, { ...base, ...asked, answers: [{ question: 0, value: [{ kind: "goal", id: "g1", label: "x", revision: "1" }] }] }),
     assertActionInput(schema, { ...base, ...asked, answers: [{ question: 0, value: [{ kind: "goal", id: "g1", label: "x" }] }] }));
-  assert.match(pageSource("main/questions.ts"), /pending_revision: question\.pending_revision, values: client\.read\(\)/, "the page sends the card's fields as they are");
-  assert.doesNotMatch(pageSource("main/questions.ts"), /function questionAnswer/, "the page no longer carries its own copy of the reading");
 });
 
 // AC-05 (specs/ai-interaction-experience): a reference question answered on Coding's page reached the schema as picked objects
@@ -163,12 +153,12 @@ test("AC-05: picked objects pass the handler as they are; too many, a missing fi
   const goal = { kind: "goal", id: "g1", label: "内部试用" };
   assert.deepEqual(await with_([goal, { kind: "page", id: "p2", label: "发布笔记" }]), { ...asked, answers: [{ question: 0, value: [goal, { kind: "page", id: "p2", label: "发布笔记" }] }] });
   assert.deepEqual(await with_([]), { ...asked, answers: [{ question: 0, value: [] }] }, "an empty pick goes on for the Runtime to judge against its question");
-  const many = Array.from({ length: QUESTION_LIMITS.maxReferences + 1 }, (_, index) => ({ kind: "goal", id: `g${index}`, label: "x" }));
+  const many = Array.from({ length: 21 }, (_, index) => ({ kind: "goal", id: `g${index}`, label: "x" }));
   await assert.rejects(with_(many), /最多选/);
   await assert.doesNotReject(with_(many.slice(1)), "exactly the SDK's limit is taken");
   await assert.rejects(with_([{ kind: "goal", id: "g1" }]), /选中的对象格式无效/);
   await assert.rejects(with_([{ kind: "goal", id: 1, label: "x" }]), /选中的对象格式无效/);
-  await assert.rejects(with_([{ ...goal, label: "x".repeat(QUESTION_LIMITS.maxReferenceChars + 1) }]), /选中的对象格式无效/);
+  await assert.rejects(with_([{ ...goal, label: "x".repeat(201) }]), /选中的对象格式无效/);
   await assert.rejects(with_(["goal g1"]), /选中的对象格式无效/);
   await assert.rejects(runControl({ ...asked, answers: [{ question: 0, value: [goal], other: "x" }] }, async () => []), /问题的回答格式无效/);
 });

@@ -12,7 +12,7 @@ import { chinesePagePacks, installPageClientText, pageTextForPacks } from "./fix
 const ORIGIN = "http://127.0.0.1:4999";
 const packs = chinesePagePacks("goals");
 const readText = pageTextForPacks("zh", packs);
-interface Sent { url: string; method: string; headers: Record<string, string>; cache: string; body?: string; signal?: AbortSignal }
+interface Sent { url: string; method: string; headers: Record<string, string>; cache: string; body?: string | Blob; signal?: AbortSignal }
 type Answer = (sent: Sent) => Promise<Response>;
 
 const helper = (answer: Answer) => {
@@ -25,9 +25,9 @@ const helper = (answer: Answer) => {
 };
 const json = (status: number, body: unknown) => async () => new Response(JSON.stringify(body), { status });
 const unreachable = async (): Promise<Response> => { throw new TypeError("Failed to fetch"); };
-// The parts tests mount alone, bundled from src/browser by the Goals build (scripts/build-test-pieces.mjs), and the page itself.
+// The parts tests mount alone, bundled from src/browser by the Goals build (scripts/build-test-pieces.mjs), and the framed client itself.
 const goalsBundle = (name: string) => readFileSync(new URL(`../plugins/native/goals/dist/${name}-bundle.js`, import.meta.url), "utf8");
-const PAGE_CLIENT = readFileSync(new URL("../plugins/native/goals/dist/goals-page-client.js", import.meta.url), "utf8");
+const FRAMED_CLIENT = readFileSync(new URL("../plugins/native/goals/dist/goals-client.js", import.meta.url), "utf8");
 const GOALS_LIFECYCLE_CLIENT_FACTORY_SCRIPT = goalsBundle("lifecycle"), GOALS_DOCUMENT_CLIENT_FACTORY_SCRIPT = goalsBundle("document");
 // The scripts are page text: run them with the helper standing where the page publishes it.
 const factory = <T>(source: string, request: unknown, document: unknown = undefined): (host: object) => T =>
@@ -35,7 +35,7 @@ const factory = <T>(source: string, request: unknown, document: unknown = undefi
 
 test("PG094-09: every Goals client script parses and sends no request of its own", () => {
   const factories: Record<string, string> = Object.fromEntries([...["dialogs", "document", "event-document", "lifecycle", "momentum", "proposal", "relation"]
-    .map((name): [string, string] => [name, goalsBundle(name)]), ["page", PAGE_CLIENT]]);
+    .map((name): [string, string] => [name, goalsBundle(name)]), ["client", FRAMED_CLIENT]]);
   for (const [name, source] of Object.entries(factories)) {
     assert.doesNotThrow(() => new Function(`return (${source});`), name + " does not parse");
     assert.ok(!/(^|[^.\w])fetch\(/.test(source), name + " calls fetch itself");
@@ -65,7 +65,7 @@ test("PG094-09: archiving a Goal is one write with the control token, and its fa
   assert.equal(write!.cache, "no-store");
   assert.equal(write!.headers["x-molis-work-page-session"], "control-token");
   assert.equal(write!.headers["x-molis-work-idempotency-key"], "one-time-key");
-  assert.deepEqual(JSON.parse(write!.body!), { archived: true, reason: "用户在 Molis Work 手动归档已完成 Goal" });
+  assert.deepEqual(JSON.parse(write!.body as string), { archived: true });
 
   // The Host's own reason, then the script's fallback when it gives none; the button comes back either way.
   const refused = await run(json(409, { error: "这条 Goal 还没有收尾", code: "goals.not_done" }));
@@ -136,9 +136,9 @@ test("PG094-09: a Goal document read keeps its one refusal copy, and an unreacha
   assert.equal(superseded.sent[0]!.signal!.aborted, true);
 });
 
-test("PCL-10: the page asks the platform to record the two protected Goals decisions by their contract descriptors", () => {
-  // The page bundle does not carry the contract, so src/browser/decision-actions.ts keeps a copy; it must stay the contract's.
+test("PCL-10: the framed client asks the platform to record the two protected Goals decisions by their contract descriptors", () => {
+  // The framed client bundle does not carry the contract, so src/browser/decision-actions.ts keeps a copy; it must stay the contract's.
   for (const action of [goalEntryActions.decide, goalEntryActions.treeDecide]) {
-    assert.ok(PAGE_CLIENT.includes(`capability_id:${JSON.stringify(action.capability_id)},version:${action.version}`), action.capability_id + " is sent as the contract names it");
+    assert.ok(FRAMED_CLIENT.includes(`capability_id:${JSON.stringify(action.capability_id)}`), action.capability_id + " is sent as the contract names it");
   }
 });

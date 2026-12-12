@@ -1,14 +1,22 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { connectorCliActions, connectorManagementActions, connectorRecordActions, CONNECTOR_RECORDS_READ, withConnectorConnections, MolisWorkLocalHost, connectorSetupIntentAction, holdConnectorAuthorizationsForSession } from "@molis-ai/molis-work-app-local-host";
+import { connectorCliActions, connectorManagementActions, connectorRecordActions, CONNECTOR_RECORDS_READ, withConnectorConnections, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { useLocalVercel } from "./fixtures/connector-local-cli.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
+import m_cli_configuration_assert from "node:assert/strict";
+import m_cli_configuration_test from "node:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { connectorCliActions as m_cli_configuration_connectorCliActions, connectorManagementActions as m_cli_configuration_connectorManagementActions, connectorRecordActions as m_cli_configuration_connectorRecordActions, CONNECTOR_RECORDS_READ as m_cli_configuration_CONNECTOR_RECORDS_READ, withConnectorConnections as m_cli_configuration_withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import type { ActionCallContext as m_cli_configuration_ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { useLocalCli } from "./fixtures/connector-local-cli.js";
+import { openTestHome as m_cli_configuration_openTestHome } from "./fixtures/test-home.js";
 
 const caller: ActionCallContext = { actor_id: "cli-connector", runtime_session_id: "cli-login-session", audience: "agent", principal: { kind: "assistant" }, project_id: null,
-  permissions: ["connectors:management:read", "connectors:management:write", CONNECTOR_RECORDS_READ] };
+  permissions: ["connectors:management:read", "connectors:management:write", CONNECTOR_RECORDS_READ, "connections:use"] };
 type Setup = { authorization_id: string; url: string };
-type Status = { status: string; connection_id: string; completion_ready?: boolean };
+type Status = { status: string; connection_id: string };
 
 async function eventually(run: () => Promise<boolean>, message: string) {
   const deadline = Date.now() + 10_000;
@@ -28,7 +36,7 @@ test("S-36 ASC-07 ASC-14 ASC-19 ASC-22: the person's own CLI keeps its own login
   // The client is the person's own and stays installed, so a failed check keeps the same request open for sign-in and a retry.
   const page = await (await fetch(home.origin + request.url)).text();
   assert.match(page, /客户端还没接上/); assert.match(page, /data-cli-state="ready" aria-live=/); assert.match(page, /<button[^>]*data-cli-login>/);
-  await assert.rejects(home.web.post("/api/settings/connectors/methods/cli/login", { service_id: "github", setup_id: request.authorization_id }));
+  await assert.rejects(home.web.post("/api/settings/connectors/methods/cli/login", { service_id: "github", setup_id: request.authorization_id }), { name: "LocalHostHttpError" });
   const job = await home.web.post<{ job_id: string }>("/api/settings/connectors/methods/cli/login", { service_id: "vercel", setup_id: request.authorization_id });
   await eventually(async () => (await home.web.post<{ output: string }>("/api/settings/connectors/methods/cli/job", { job_id: job.job_id })).output.includes("Enter fixture login:"),
     "login must reach the client's real PTY prompt outside the Home and without the Host's own environment");
@@ -52,7 +60,7 @@ test("S-36 ASC-07 ASC-14 ASC-19 ASC-22: the person's own CLI keeps its own login
   } finally { await served.close(); await restored.close(); }
 });
 
-test("S-36 ASC-07 ASC-25 ASC-34: cancelling a CLI login kills its PTY and clears its candidate; a held completion waits for the latest intent", { timeout: 60_000 }, async t => {
+test("S-36 ASC-07 ASC-25 ASC-34: cancelling a CLI login kills its PTY and clears its candidate; a finished login connects immediately", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t), client = useLocalVercel(t, home.home), actions = home.host.homeActionClient();
   const prepare = () => actions.invoke(caller, connectorCliActions.prepare, client.input) as Promise<Setup>;
   const status = (id: string) => actions.invoke(caller, connectorManagementActions.authorization, { authorization_id: id }) as Promise<Status>;
@@ -65,13 +73,10 @@ test("S-36 ASC-07 ASC-25 ASC-34: cancelling a CLI login kills its PTY and clears
   await eventually(async () => exited(pid), "cancel must terminate its CLI login process");
   assert.equal((await status(first.authorization_id)).status, "cancelled");
   assert.equal((await home.web.post<{ status: string }>("/api/settings/connectors/methods/cli/job", { job_id: job.job_id })).status, "failed");
-  const held = await prepare(); const waiting = await start(held.authorization_id);
-  holdConnectorAuthorizationsForSession(home.home, caller.runtime_session_id!, caller.actor_id, "latest-cli-intent");
+  const next = await prepare(); const waiting = await start(next.authorization_id);
   await home.web.post("/api/settings/connectors/methods/cli/job", { job_id: waiting.job_id, input: "fixture-input" });
-  await eventually(async () => (await status(held.authorization_id)).completion_ready === true, "login completion must be retained behind the current intent");
-  assert.equal(withConnectorConnections(home.home, store => store.list()).length, 0);
-  await actions.invoke(caller, connectorSetupIntentAction, { authorization_id: held.authorization_id, intent_revision: "latest-cli-intent", decision: "retain" });
-  assert.equal((await status(held.authorization_id)).status, "connected");
+  await eventually(async () => (await status(next.authorization_id)).status === "connected", "finished CLI login activates immediately (Decision 70 / SLIM-04)");
+  assert.equal(withConnectorConnections(home.home, store => store.list()).length, 1);
 });
 
 test("S-36 ASC-19 ASC-22: Host shutdown terminates its CLI login; restart permits a fresh login for the same request", { timeout: 60_000 }, async t => {
@@ -92,3 +97,68 @@ test("S-36 ASC-19 ASC-22: Host shutdown terminates its CLI login; restart permit
     assert.equal(withConnectorConnections(home.home, store => store.list()).length, 1);
   } finally { await served.close(); await restored.close(); }
 });
+
+
+// --- Consolidated from tests/security-invariants-cli-configuration.test.ts ---
+{
+const caller: m_cli_configuration_ActionCallContext = { actor_id: "cli-configurator", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: ["connectors:management:read", "connectors:management:write", m_cli_configuration_CONNECTOR_RECORDS_READ, "connections:use"] };
+/** The service's client already on the person's `PATH`; its own state stays in `client.state`. */
+async function fixture(t: m_cli_configuration_test.TestContext, service: string, binary: string, script: string) {
+  const home = await m_cli_configuration_openTestHome(t), client = useLocalCli(t, home.home, binary, `if(args[0]==='--version'){process.stdout.write('fixture 1.2.3');process.exit(0);}\n${script}`);
+  const prepared = await home.host.homeActionClient().invoke(caller, m_cli_configuration_connectorCliActions.prepare, { service_id: service, display_name: "Private configuration" }) as { authorization_id: string; url: string };
+  const status = () => home.host.homeActionClient().invoke(caller, m_cli_configuration_connectorManagementActions.authorization, { authorization_id: prepared.authorization_id }) as Promise<{ status: string; connection_id: string }>;
+  return { ...home, prepared, status, state: client.state };
+}
+async function eventually(check: () => Promise<boolean>, message: string) {
+  const until = Date.now() + 10_000;
+  while (!await check()) { m_cli_configuration_assert.ok(Date.now() < until, message); await new Promise(resolve => setTimeout(resolve, 20)); }
+}
+
+m_cli_configuration_test("S-36 ASC-07 ASC-14 ASC-19: configuring the person's Lark-family client resumes the same PTY and still requires a separate account login", { timeout: 30_000 }, async t => {
+  const home = await fixture(t, "feishu", "lark-cli", `
+if(args[0]==='config'){
+ if(command!=='config init --brand feishu')process.exit(9);
+ process.stdout.write('Configure fixture app:');process.stdin.setRawMode(true);
+ process.stdin.on('data',data=>{if(data.includes(13)){fs.writeFileSync(path.join(own,'configured'),'yes');process.exit(0);}});
+}else if(args[0]==='auth'&&args[1]==='login'){
+ if(!fs.existsSync(path.join(own,'configured')))process.exit(2);fs.writeFileSync(path.join(own,'identity'),'yes');
+}else if(!fs.existsSync(path.join(own,'identity')))process.exit(3);
+else if(args[0]==='auth')process.stdout.write(JSON.stringify({brand:'feishu',appId:'fixture-app',identities:{user:{available:true,verified:true,openId:'fixture-user',userName:'Configured user'}}}));
+else if(args[0]==='calendar')process.stdout.write(JSON.stringify({events:[{title:'configured agenda'}]}));else process.exit(4);
+`);
+  m_cli_configuration_assert.match(await (await fetch(home.origin + home.prepared.url)).text(), /data-cli-configure/);
+  const job = await home.web.post<{ job_id: string }>("/api/settings/connectors/methods/cli/login", { service_id: "feishu", setup_id: home.prepared.authorization_id, configure: true });
+  await eventually(async () => (await home.web.post<{ output: string }>("/api/settings/connectors/methods/cli/job", { job_id: job.job_id })).output.includes("Configure fixture app:"), "configuration prompt");
+  m_cli_configuration_assert.match(await (await fetch(home.origin + home.prepared.url)).text(), new RegExp(`data-cli-job="${job.job_id}"`));
+  await home.web.post("/api/settings/connectors/methods/cli/job", { job_id: job.job_id, input: "configure" });
+  await eventually(async () => (await home.web.post<{ status: string; operation: string }>("/api/settings/connectors/methods/cli/job", { job_id: job.job_id })).status === "succeeded", "configuration completes");
+  m_cli_configuration_assert.equal((await home.status()).status, "prepared"); m_cli_configuration_assert.equal(m_cli_configuration_withConnectorConnections(home.home, store => store.list()).length, 0);
+  m_cli_configuration_assert.doesNotMatch(await (await fetch(home.origin + home.prepared.url)).text(), /data-cli-job=/, "completed setup must not replay on every page reload");
+  await home.web.post("/api/settings/connectors/methods/cli/login", { service_id: "feishu", setup_id: home.prepared.authorization_id });
+  await eventually(async () => (await home.status()).status === "connected", "account login follows configuration");
+  m_cli_configuration_assert.match(JSON.stringify(await home.host.homeActionClient().invoke(caller, m_cli_configuration_connectorRecordActions.read, { connection_id: (await home.status()).connection_id })), /configured agenda/);
+});
+
+m_cli_configuration_test("S-36 ASC-07 ASC-14: X application credentials enter only the declared login environment and never process arguments, output or model status", { timeout: 30_000 }, async t => {
+  const home = await fixture(t, "x", "xurl", `
+if(args[0]==='auth'){
+ if(process.env.CLIENT_ID!=='fixture-x-app'||process.env.CLIENT_SECRET!=='fixture-x-private-secret')process.exit(2);
+ process.stdout.write(process.env.CLIENT_SECRET+' Enter fixture login:');process.stdin.setRawMode(true);
+ process.stdin.on('data',data=>{if(data.includes(13)){fs.writeFileSync(path.join(own,'identity'),'yes');process.exit(0);}});
+}else if(!fs.existsSync(path.join(own,'identity')))process.exit(3);
+else process.stdout.write(JSON.stringify({data:{id:'fixture-x-user',username:'fixture-x'}}));
+`);
+  const body = { service_id: "x", setup_id: home.prepared.authorization_id };
+  await m_cli_configuration_assert.rejects(home.web.post("/api/settings/connectors/methods/cli/login", { ...body, settings: { CLIENT_ID: "fixture-x-app" } }), { name: "LocalHostHttpError" });
+  await m_cli_configuration_assert.rejects(home.web.post("/api/settings/connectors/methods/cli/login", { ...body, settings: { NODE_OPTIONS: "--require=untrusted" } }), { name: "LocalHostHttpError" });
+  const job = await home.web.post<{ job_id: string }>("/api/settings/connectors/methods/cli/login", { ...body, settings: { CLIENT_ID: "fixture-x-app", CLIENT_SECRET: "fixture-x-private-secret" } });
+  await eventually(async () => {
+    const result = await home.web.post<{ output: string }>("/api/settings/connectors/methods/cli/job", { job_id: job.job_id });
+    m_cli_configuration_assert.doesNotMatch(result.output, /fixture-x-private-secret/); return result.output.includes("Enter fixture login:");
+  }, "declared environment reaches the official login command without echoing its value");
+  m_cli_configuration_assert.doesNotMatch(JSON.stringify(await home.status()), /fixture-x-app|fixture-x-private-secret/);
+  m_cli_configuration_assert.doesNotMatch(readFileSync(join(home.state, "calls.jsonl"), "utf8"), /fixture-x-app|fixture-x-private-secret/);
+  await home.web.post("/api/settings/connectors/methods/cli/job", { job_id: job.job_id, input: "continue" });
+  await eventually(async () => (await home.status()).status === "connected", "login without retained environment completes through CLI-owned configuration");
+});
+}

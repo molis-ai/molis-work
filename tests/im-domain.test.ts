@@ -7,7 +7,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openTestSqlite, type SqliteDatabase } from "@molis-ai/molis-work-test-kit/sqlite";
 import { createImDomain, ImError, type ImSession, type ImEvents, type ImIdentity } from "../modules/local-collab/src/im/index.js";
-import type { ImMember, ImMessagePage, ImMessage, ImRoom, ImThreadState } from "@molis-ai/molis-work-contracts/services/im";
+import type { ImMember, ImMessagePage, ImMessage, ImRoom, ImSearchPage, ImThreadState } from "@molis-ai/molis-work-contracts/services/im";
+
+test("a discussion message retains all distinct object references in their supplied order", async () => {
+  const { messageSubjects } = await import("../modules/local-collab/src/im/subjects.js");
+  const subjects = Array.from({ length: 19 }, (_, i) => ({ kind: "note", id: String(i) }));
+  assert.deepEqual(messageSubjects([...subjects, subjects[0]]), subjects);
+  assert.throws(() => messageSubjects([...subjects, { kind: "note" }]), { code: "im.invalid_subjects" });
+});
 
 async function fixture() {
   const directory = await mkdtemp(join(tmpdir(), "molis-im-domain-"));
@@ -197,23 +204,54 @@ test("IM commits messages, receipts and common events atomically; retries surviv
   } finally { await f.close(); }
 });
 
+test("Room and topic titles and a share note can exceed the client fields within the request body budget", async () => {
+  const f = await fixture();
+  try {
+    const person = await f.person("member");
+    const title = "群" + "g".repeat(80), topic = "题" + "t".repeat(120), note = "开头\n" + "s".repeat(12_000) + "末尾";
+    const room = (await f.post(person.session, "/rooms", { title })).body.room as ImRoom;
+    assert.equal(room.title, title);
+    const threads = `/rooms/${room.id}/threads`;
+    const thread = (await f.post(person.session, threads, { title: topic, body: "开场" })).body.thread;
+    assert.equal((await f.call(person.session, "GET", `${threads}/${thread.id}`)).body.thread.title, topic);
+    const message = (await f.post(person.session, `${threads}/${thread.id}/messages`, { body: "A reply" })).body.message;
+    const share = `${threads}/${thread.id}/share`;
+    assert.equal((await f.post(person.session, share, { message_id: message.id, body: note })).body.message.body, note);
+    assert.equal((await f.post(person.session, share, { message_id: message.id, body: note.repeat(6) })).status, 413);
+    assert.equal((await f.post(person.session, threads, { title: " ", body: "开场" })).status, 400);
+  } finally { await f.close(); }
+});
+
 test("IM input validation rejects arrays, malformed pagination, oversize bodies and expired or revoked sessions", async () => {
   const f = await fixture();
   try {
     const person = await f.person("测试"), room = (await f.post(person.session, "/rooms", { title: "验证群" })).body.room as ImRoom;
     const route = `/rooms/${room.id}/messages`;
     for (const body of [[], null, "text", 2]) assert.equal((await f.call(person.session, "POST", route, body)).status, 400);
-    for (const body of ["", " ", 2, [], { text: "正文" }, "x".repeat(12001)]) assert.equal((await f.post(person.session, route, { body })).status, 400);
+    for (const body of ["", " ", 2, [], { text: "正文" }]) assert.equal((await f.post(person.session, route, { body })).status, 400);
     assert.equal((await f.call(person.session, "POST", route, { body: "没有client_id" })).status, 400);
     assert.equal((await f.post(person.session, route, { body: "中".repeat(25000) })).status, 413);
     assert.equal((await f.call(person.session, "POST", route, {}, { "content-type": "text/plain" })).status, 415);
     for (const query of ["before=0", "before=-1", "before=1.5", "before=9007199254740992", "before=a", "limit=101", "limit=0", "limit=2&limit=3"]) {
       assert.equal((await f.call(person.session, "GET", `${route}?${query}`)).status, 400, query);
     }
+    for (const query of ["cursor=0", "cursor=a", "page_size=0", "page_size=1.5", "page_size=2&page_size=3"]) {
+      assert.equal((await f.call(person.session, "GET", `/rooms/${room.id}/search?q=x&${query}`)).status, 400, query);
+    }
     assert.equal((await f.call(person.session, "PUT", route)).status, 405);
     assert.equal((await f.call(person.session, "GET", "/rooms/%2F/messages")).status, 400);
+    const body = "正文\n" + "x".repeat(12_001) + "  \r\n最后一行";
+    const posted = await f.post(person.session, route, { body });
+    assert.equal(posted.status, 200);
+    const message = posted.body.message as ImMessage;
+    assert.equal(message.body, body);
     const response = await f.call(person.session, "GET", route);
     assert.equal(response.headers.get("referrer-policy"), "no-referrer");
+    assert.equal(response.status, 200);
+    const readBack = (response.body as ImMessagePage).messages.find(item => item.id === message.id);
+    assert.equal(readBack?.body, body);
+    const stored = f.db.prepare("SELECT body FROM im_messages WHERE id = ?").get(message.id) as { body: string } | undefined;
+    assert.equal(stored?.body, body);
     f.db.prepare("UPDATE mw_sessions SET revoked=1 WHERE id=?").run(person.session);
     assert.equal((await f.post(person.session, route, { body: "被撤销" })).status, 401);
     assert.equal((await f.call(person.session, "GET", "/session")).status, 401);
@@ -255,7 +293,7 @@ test("project main group uses live project access; tags, quotes, search and read
     assert.equal((await f.call(bob.session,'GET',`/rooms/${legacy.id}`)).status,403);
     assert.equal((await f.call(alice.session,'GET',`/rooms/${room.id}/invite`)).status,403);
     assert.equal((await f.post(alice.session,`/rooms/${room.id}/threads`,{title:'Empty'})).status,400);
-    assert.equal(f.db.prepare('SELECT count(*) AS n FROM im_threads').get().n,0);
+    assert.equal((f.db.prepare('SELECT count(*) AS n FROM im_threads').get() as { n: number }).n,0);
     const body={title:'Launch',body:'First **decision**',client_id:randomUUID()};
     const thread=(await f.post(alice.session,`/rooms/${room.id}/threads`,body)).body.thread;
     assert.equal((await f.post(alice.session,`/rooms/${room.id}/threads`,body)).body.thread.id,thread.id);
@@ -266,7 +304,7 @@ test("project main group uses live project access; tags, quotes, search and read
     assert.equal(reply.quoted_message.thread_id,thread.id);
     const secret=(await f.post(alice.session,`/rooms/${legacy.id}/messages`,{body:'Private decision'})).body.message;
     assert.equal((await f.post(bob.session,`/rooms/${room.id}/messages`,{body:'forged',quote_id:secret.id})).status,404);
-    assert.deepEqual((await f.call(bob.session,'GET',`/rooms/${room.id}/search?q=decision`)).body.messages.map(m=>m.id),[messages[0].id]);
+    assert.deepEqual((await f.call(bob.session,'GET',`/rooms/${room.id}/search?q=decision`)).body.items.map((m: { id: string })=>m.id),[messages[0].id]);
     assert.equal((await f.call(bob.session,'GET',`/rooms/${room.id}/read`)).body.unread[thread.id],true);
     await f.post(bob.session,`/rooms/${room.id}/read`,{message_id:messages[0].id});
     assert.equal((await f.call(bob.session,'GET',`/rooms/${room.id}/read`)).body.unread[''],true,'reading a thread never clears the group');
@@ -279,6 +317,35 @@ test("project main group uses live project access; tags, quotes, search and read
     assert.equal((await f.call(bob.session,'GET','/rooms')).body.rooms.length,0);
     assert.deepEqual(f.db.pragma('foreign_key_check'),[]);
   } finally {await f.close();}
+});
+
+test("IM search pages through every match at the size the caller asks, newest first, and says when more remain", async () => {
+  const f = await fixture();
+  try {
+    const person = await f.person("测试"), room = (await f.post(person.session, "/rooms", { title: "搜索群" })).body.room as ImRoom;
+    const sent: string[] = [];
+    for (let n = 0; n < 5; n++) sent.push((await f.post(person.session, `/rooms/${room.id}/messages`, { body: `match ${n}` })).body.message.id);
+    const prefix = "x".repeat(201);
+    const exact = (await f.post(person.session, `/rooms/${room.id}/messages`, { body: prefix + "<10" })).body.message;
+    await f.post(person.session, `/rooms/${room.id}/messages`, { body: prefix + ">10" });
+    const specific = await f.call(person.session, "GET", `/rooms/${room.id}/search?q=${encodeURIComponent(prefix + "<10")}`);
+    assert.equal(specific.status, 200);
+    assert.deepEqual((specific.body as ImSearchPage).items.map(message => message.id), [exact.id]);
+    const search = async (query: string) => (await f.call(person.session, "GET", `/rooms/${room.id}/search?q=match&${query}`)).body as ImSearchPage;
+    const found: string[] = [];
+    let page = await search("page_size=2"), pages = 1;
+    for (; page.next_cursor !== null; pages++) {
+      assert.equal(page.items.length, 2, "a page that has a next page is full");
+      found.push(...page.items.map(m => m.id));
+      page = await search(`page_size=2&cursor=${encodeURIComponent(page.next_cursor)}`);
+    }
+    found.push(...page.items.map(m => m.id));
+    assert.equal(pages, 3);
+    assert.deepEqual(found, sent.toReversed(), "every match once, newest first");
+    const whole = await search("");
+    assert.equal(whole.next_cursor, null, "one page holds them all at the default size");
+    assert.deepEqual(whole.items.map(m => m.id), found);
+  } finally { await f.close(); }
 });
 
 // RAC-2716: a join only takes a current invitation credential — 64 lowercase hex digits. Anything else is refused at the entry with

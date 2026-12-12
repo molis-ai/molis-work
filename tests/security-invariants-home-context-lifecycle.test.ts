@@ -28,7 +28,7 @@ test("RAC-105-A-09: a forwarding MCP with no resident creates no Home business o
   const original = homeStorageTree(home);
   const listed = await remote.mcp.handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/list" });
   assert.ok((listed?.result as { tools: Array<{ name: string }> }).tools.some(tool => tool.name === "molis_work_v1_context_resolve"));
-  await assert.rejects(remote.mcp.callTool("molis_work_v1_context_create_and_bind", { display_name: "No fallback", user_confirmed: true, idempotency_key: "offline-create" }), { code: "actions.service_unavailable" });
+  await assert.rejects(remote.mcp.callTool("molis_work_v1_context_create_and_bind", { display_name: "No fallback", idempotency_key: "offline-create" }), { code: "actions.service_unavailable" });
   assert.equal(remote.localCatalogCalls(), 0);
   assert.deepEqual(homeStorageTree(home), original);
 });
@@ -39,7 +39,7 @@ test("RAC-105-A-09: the shipped stdio without an explicit Home refuses writes in
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const original = homeStorageTree(directory);
   assert.ok((await client.listTools()).tools.some(tool => tool.name === "molis_work_v1_context_resolve"));
-  const reply = await client.callTool({ name: "molis_work_v1_context_create_and_bind", arguments: { display_name: "No default Home", user_confirmed: true, idempotency_key: "missing-home" } });
+  const reply = await client.callTool({ name: "molis_work_v1_context_create_and_bind", arguments: { display_name: "No default Home", idempotency_key: "missing-home" } });
   assert.equal(reply.isError, true); assert.match(JSON.stringify(reply), /actions.home_required/);
   await client.close();
   assert.deepEqual(homeStorageTree(directory), original);
@@ -56,7 +56,7 @@ test("S-07 RAC-105-A-10: unknown context delivery is sent once and a redirect ne
     if (redirect) { response.writeHead(302, { location: `http://127.0.0.1:${targetAddress.port}/secret` }); response.end(); return; }
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk));
     const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { operation: string };
-    if (body.operation === "describe") { response.setHeader("content-type", "application/json"); response.end(JSON.stringify({ instance_id: "one" })); }
+    if (body.operation === "context.describe") { response.setHeader("content-type", "application/json"); response.end(JSON.stringify({ instance_id: "one" })); }
     else { tools++; response.destroy(); }
   });
   await new Promise<void>(resolve => service.listen(0, "127.0.0.1", resolve));
@@ -89,10 +89,10 @@ for (const stop of ["subject", "host"] as const) {
     };
     t.after(() => { files.rename = rename; });
     resident.server.on("request", (request, response) => {
-      if (request.url === "/api/internal/runtime-context") response.once("close", () => { if (!response.writableFinished) disconnected.resolve(); });
+      if (request.url === "/api/internal/action-service") response.once("close", () => { if (!response.writableFinished) disconnected.resolve(); });
     });
-    const pending = remote.mcp.callTool("molis_work_v1_context_create_and_bind", { display_name: "Must be rolled back", user_confirmed: true, idempotency_key: `late-${stop}` });
-    const refusal = assert.rejects(pending, stop === "subject" ? /主体已变化/ : { code: "actions.host_closed" });
+    const pending = remote.mcp.callTool("molis_work_v1_context_create_and_bind", { display_name: "Must be rolled back", idempotency_key: `late-${stop}` });
+    const refusal = assert.rejects(pending, stop === "subject" ? { code: "mcp.context_changed" } : { code: "actions.host_closed" });
     await entered.promise;
     let closing: Promise<void> | undefined;
     if (stop === "subject") {
@@ -108,7 +108,7 @@ for (const stop of ["subject", "host"] as const) {
       ? await import("@molis-ai/molis-work-app-desktop").then(desktop => desktop.withMolisWorkProjectCatalog({ homeDirectory: resident.home }, catalog => ({ projects: catalog.listProjects(), events: catalog.listRuntimeContextBindingEvents() })))
       : await resident.catalog({ homeDirectory: resident.home }, catalog => ({ projects: catalog.listProjects(), events: catalog.listRuntimeContextBindingEvents() }));
     assert.deepEqual(after, before);
-    assert.deepEqual(readdirSync(join(resident.home, "projects")).filter(name => !/^catalog\.db(?:-wal|-shm|-journal)?$/u.test(name)), [], "no staging or promoted project directory survives the cancelled publication");
+    assert.deepEqual(readdirSync(join(resident.home, "projects")).filter(name => name !== "personal" && !/^catalog\.db(?:-wal|-shm|-journal)?$/u.test(name)), [], "no staging or promoted project directory survives the cancelled publication");
     if (stop === "host") {
       const peer = await peers.start(join(resident.home, "agent-runtime"));
       assert.equal((await peer.request("acquire")).state, "held"); await peer.stop();

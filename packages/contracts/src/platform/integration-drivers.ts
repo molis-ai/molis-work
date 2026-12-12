@@ -1,8 +1,9 @@
-import type { ConnectorCallControl, ConnectorMethodOption } from "../services/connector-host.js";
+import type { MaterialExtraction, MaterialSource, MaterialSourceContent } from "../services/materials.js";
+import type { TextArg } from "./ui-text.js";
 import type { WebSearchResult } from "../services/web-search.js";
 import type { ImportedDocumentWarning } from "../modules/artifacts.js";
 import type { IntegrationProviderPort, PluginDefinition } from "./plugin.js";
-import type { IntegrationBinding, PluginConnectionLink, PluginConnectionWord } from "./plugin-integrations.js";
+import type { IntegrationBinding } from "./plugin-integrations.js";
 import type { PublicFeedAddressedDefinition, RepositoryReadRequest, RepositoryReadResult, RssFetchReceipt, SourceCatalogEntry } from "./plugin-source-pull.js";
 
 /**
@@ -12,16 +13,16 @@ import type { PublicFeedAddressedDefinition, RepositoryReadRequest, RepositoryRe
  * registry's (the generator lists packages by name), then each package's own (there is no order field).
  */
 export interface IntegrationDrivers {
-  /** The integrations themselves, built over the Host's ports: what a signed sandbox package hands over from its own instance. */
+  /** The integrations themselves, built over the Host's ports: what an installed package hands over from its own instance. */
   readonly integrations?: (ports: IntegrationHostPorts) => readonly IntegrationDriverDefinition[];
   /** Reading a service's account with its connection's credential, by service. */
   readonly accounts?: Readonly<Record<string, AccountDriver>>;
   /** Importing one document from a connected service. */
   readonly documents?: DocumentDriver;
+  /** Public site readers supplied by a trusted host-driver bundle (C-10). */
+  readonly material_sites?: Readonly<Record<string, MaterialSiteDriver>>;
   /** The brand mark of a service, an SVG file's text: shown as an isolated image, on a light surface in either theme. */
   readonly marks?: Readonly<Record<string, string>>;
-  /** A web search through a connected service, by service. */
-  readonly web_search?: Readonly<Record<string, WebSearchDriver>>;
   /** Official command-line clients, by service: the Host runs only their fixed commands. */
   readonly cli?: Readonly<Record<string, CliDriver>>;
   /** The OAuth return addresses the services were registered under in their providers' consoles, kept byte for byte. */
@@ -36,39 +37,20 @@ export interface IntegrationDrivers {
   readonly mailbox?: MailboxDriver;
 }
 
-/** What the Host gives the integrations it builds: a provider for each source's binding, and the clock. */
+/** What the Host gives the integrations it builds: a provider override slot (for tests), and the clock. */
 export interface IntegrationHostPorts {
   /**
-   * The provider of one source's binding: `own`, over the connection the binding names. A Host that brings its own provider (a test)
-   * answers for every integration instead, asked by the integration's id.
+   * The provider of one source's binding: answered by a Host that brings its own provider override (a test), asked by the
+   * integration's id. Production official integrations run confined in ExtensionHost (`extension-entry.ts`) over `control.account`.
    */
-  provider(integration_id: string, own: (account: ConnectorSourceAccount, binding: IntegrationBinding) => IntegrationProviderPort): (binding: IntegrationBinding) => IntegrationProviderPort;
+  provider(integration_id: string): (binding: IntegrationBinding) => IntegrationProviderPort;
   readonly now?: () => Date;
 }
 /** An integration as the Host starts it, with the words of its connection guides. */
 export type IntegrationDriverDefinition = PluginDefinition & { readonly connectionText?: IntegrationConnectionText };
 export interface IntegrationConnectionText {
   readonly readLocale: (path: string) => string | null;
-  readonly guides: Readonly<Record<string, readonly IntegrationConnectionGuide[]>>;
 }
-export type IntegrationConnectionGuide = Pick<ConnectorMethodOption, "kind" | "support"> & {
-  readonly note: PluginConnectionWord;
-  readonly connected_note?: PluginConnectionWord;
-  readonly links: readonly PluginConnectionLink[];
-};
-
-/** The account a source reads: the Host owns the connection, its credential and every refresh. */
-export interface ConnectorSourceAccount {
-  /** The credential now; `none` without a usable connection, `needs_auth` when the service must be authorized again. */
-  credential(control: ConnectorCallControl, forceRefresh?: boolean): Promise<{ ok: true; token: string } | { ok: false; status: "none" | "needs_auth" }>;
-  /** A fresh token after the service refused the last one; `null` when there is nothing to refresh with. A refresh that fails throws. */
-  refreshed(control: ConnectorCallControl): Promise<string | null>;
-  /** What the connection keeps beside its token (an authorized site); `undefined` when it keeps nothing. */
-  context(): Record<string, string> | undefined;
-  /** Whether the binding names a connection at all. */
-  readonly bound: boolean;
-}
-
 /** A credential in hand (a check, a preview, a key not saved yet), sent only through `fetch` when the Host gives one. */
 export interface AccountAccess {
   readonly token: string;
@@ -90,6 +72,32 @@ export interface AccountDriver {
   token?(secret: string): { readonly accessToken: string; readonly extra: Record<string, string> };
 }
 
+export interface MaterialSiteResponse {
+  readonly final_url: string;
+  readonly status: number;
+  readonly type: string;
+  readonly data: Uint8Array;
+}
+
+/** The caller's transport and extractor. A follow-up can neither expand allowed domains nor inherit a private paste. */
+export interface MaterialSitePorts {
+  readonly locale: string;
+  fetch(url: string, options: { headers?: Record<string, string>; maxBytes?: number }): Promise<MaterialSiteResponse>;
+  extract(material: MaterialSource): Promise<MaterialExtraction>;
+  publicHttps(value: unknown): string | null;
+  decodeEntities(html: string): string;
+  text(key: string, args?: readonly TextArg[]): string;
+  errorMessage(error: Error): string;
+  checkAborted(): void;
+  rethrowControlFailure(error: unknown): void;
+}
+
+export interface MaterialSiteDriver {
+  matches(url: URL): boolean;
+  readonly headers?: Readonly<Record<string, string>>;
+  read(source: string, response: MaterialSiteResponse, ports: MaterialSitePorts): Promise<MaterialSourceContent>;
+}
+
 /** One document read once from a connected service, as a copy. */
 export interface DocumentDriver {
   read(input: { readonly source: string; readonly url: string }, ports: { readonly token: string; readonly fetch?: typeof fetch; readonly tokenKind?: "access_token" | "app_credentials";
@@ -98,15 +106,14 @@ export interface DocumentDriver {
   refused(error: unknown): boolean;
 }
 
-/**
- * A web search through one search service: the built-in one or a connected account's. `token` is the account's key and is absent for a
- * service that needs none; `fetch` is the Host's guarded fetch and `signal` the call's own, which ends the request when the call stops.
- */
+/** A provider returns a structured refusal across the ExtensionHost boundary. */
+export type WebSearchDriverResult =
+  | { readonly ok: true; readonly results: WebSearchResult[] }
+  | { readonly ok: false; readonly kind: "needs_auth" | "provider" | "network" | "rate_limited" | "configuration"; readonly status?: number; readonly retryAfterAt?: string };
+
 export interface WebSearchDriver {
   readonly max_query_characters?: number;
-  search(input: { readonly token?: string; readonly query: string; readonly count: number; readonly fetch: typeof fetch; readonly signal?: AbortSignal }): Promise<WebSearchResult[]>;
-  /** What the service answered a failed search with; `null` when the failure is not the service's answer. */
-  failure(error: unknown): { readonly kind: "needs_auth" | "provider" | "network" | "rate_limited" | "configuration"; readonly status?: number; readonly retryAfterAt?: string } | null;
+  search(input: { readonly query: string; readonly count: number }, control: import("../services/connector-host.js").ConnectorCallControl): Promise<WebSearchDriverResult>;
 }
 
 export interface CliEnvironmentField { name: string; label: string; secret: boolean }

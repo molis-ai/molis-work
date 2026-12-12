@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -15,13 +16,13 @@ const previous = phase === "replay" ? JSON.parse(await readFile(receiptPath, "ut
 const project = await withMolisWorkProjectCatalog({ homeDirectory: home }, async catalog => {
   if (previous) return catalog.getProject(previous.project_id);
   const created = await catalog.createProject({ display_name: "Locale retry", actor_id: LOCAL_PERSON_ACTOR_ID });
-  catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "goals", actor_id: LOCAL_PERSON_ACTOR_ID });
+  catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("goals"), actor_id: LOCAL_PERSON_ACTOR_ID });
   return created;
 });
 const project_id = project.project_id;
 const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
 const reference = molisWorkHostProjectReference({ projectId: project_id, databasePath: project.database_path });
-const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
+const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
   permissions: ["goals:read", "goals:write", "attention:write"], user_action: { source: "management", conversation_ref: "test://locale", message_ref: "test://locale-report" } };
 const actions = bindActionClient(host.actionClient(reference), () => caller);
 const keys = ["é", "e\u0301", "e", "中", "阿", "😀", "\ue000", "2", "10"];

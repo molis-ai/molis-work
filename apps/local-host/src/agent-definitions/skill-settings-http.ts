@@ -1,8 +1,9 @@
+import { LOCAL_JSON_CONTROL_BYTES } from "../native-plugin-http.js";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SKILLS_PERMISSIONS, skillAuthoringActions, skillCatalogActions, skillWorkshopActions } from "@molis-ai/molis-work-contracts/services/skills";
-import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { dispatchNativePluginJsonHttp } from "../native-plugin-http.js";
 import { localWebActionContext } from "../local-web-actions.js";
@@ -13,12 +14,11 @@ import type { MolisWorkLocalHost } from "../project-host.js";
 const WORKSHOP_ROUTES = new Map<string, ActionDefinition>([
   ["/api/skills/cases/list", skillWorkshopActions.listCases], ["/api/skills/cases/put", skillWorkshopActions.putCase], ["/api/skills/cases/remove", skillWorkshopActions.removeCase],
   ["/api/skills/trial", skillWorkshopActions.runTrial], ["/api/skills/revise", skillWorkshopActions.revise], ["/api/skills/sources/read", skillWorkshopActions.readSource],
-  ["/api/skills/lineage/dismiss", skillWorkshopActions.dismissSource],
 ] as Array<[string, ActionDefinition]>);
 /** The routes that carry the form or a known answer: a 20,000-char UTF-8 body plus a 20,080-char known answer (~125 KB in CJK). */
 const FORM_ROUTES = new Set(["/api/skills/trial", "/api/skills/revise", "/api/skills/cases/put"]);
 
-/** Both settings scopes invoke the same catalog, through the authenticated person's transport. */
+/** The partition URL (including personal space) supplies the caller's project; the global URL supplies no project. */
 export async function handleSkillSettingsHttp(request: IncomingMessage, response: ServerResponse, url: URL,
   host: MolisWorkLocalHost, project?: LocalHostProjectReference): Promise<boolean> {
   if (!url.pathname.startsWith("/api/skills/")) return false;
@@ -26,7 +26,7 @@ export async function handleSkillSettingsHttp(request: IncomingMessage, response
   const disconnected = () => { if (!response.writableEnded) cancel(); };
   request.once("aborted", cancel); response.once("close", disconnected);
   // Every other skills request names Skills and states, and gets no room the form needs (MR21-13).
-  const maxBodyBytes = FORM_ROUTES.has(url.pathname) ? 256_000 : 64_000;
+  const maxBodyBytes = FORM_ROUTES.has(url.pathname) ? LOCAL_JSON_CONTROL_BYTES : 64_000;
   try { return await dispatchNativePluginJsonHttp(request, response, url, { prefix: "/api/skills", maxBodyBytes,
     async handle({ method, pathname, body }) {
       const definition = pathname === "/api/skills/list" ? skillCatalogActions.list : pathname === "/api/skills/set" ? skillCatalogActions.setState : pathname === "/api/skills/body" ? skillCatalogActions.readBodies
@@ -36,11 +36,11 @@ export async function handleSkillSettingsHttp(request: IncomingMessage, response
       const caller = { ...await localWebActionContext(host, project, [...new Set([...SKILLS_PERMISSIONS, ...definition.action.permissions])], controller.signal),
         user_action: { source: "web" as const, conversation_ref: `web:${project?.project_id ?? "home"}`, message_ref: `web:${randomUUID()}` } };
       const client = project ? host.actionClient(project) : host.homeActionClient();
-      const invoke = (context = caller) => client.invoke(context, { capability_id: definition.capability_id, version: definition.version }, body);
+      const invoke = (context = caller) => client.invoke(context, { capability_id: definition.capability_id }, body);
       if (definition === skillCatalogActions.readBodies && Array.isArray(body.refs) && body.refs.length === 1) {
         // The person's protected click names exactly this Skill, so the Host freezes it as the named list of this one read (§2.3): a
         // `manual` Skill's body can be shown in one catalog snapshot without listing first. It is not a round: nothing is enabled and no use is recorded.
-        return { status: 200, body: await invoke({ ...caller, skill_round: { named: [body.refs[0] as SkillRef] } }) };
+        return { status: 200, body: await invoke({ ...caller, skill_round: { named: [body.refs[0] as SkillSelection] } }) };
       }
       return { status: 200, body: await invoke() };
     } });

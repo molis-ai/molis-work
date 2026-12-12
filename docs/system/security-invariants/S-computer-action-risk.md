@@ -1,0 +1,5 @@
+# S-computer-action-risk
+
+| ID | 不变量（拒绝什么） | 代码位置 | 测试（CI 里跑） | 测试（只在本机跑） |
+| --- | --- | --- | --- | --- |
+| S-computer-action-risk | 桌面操控不可逆风险判定（C-07 / C-08，决定 88 / 口径二十八 D9）。只读视口操作（`scroll`、`hover`、`wait`）按可逆处理，文件传输（`upload`、`download`）固定不可逆。禁止用中英关键词表判断风险。需要 AI 判断的操作通过受保护提示词（`COMPUTER_ACTION_RISK`，`override_policy: "protected"`）和随机围栏（C-05）提交，Host 按 `desktop_action_risk` schema 校验答复。只有结构化判定为 `reversible` 且理由非空白，才可凭已有的 UPS 应用长期授权放行。`irreversible`、`uncertain`、名称缺失或截断的控件、模型未配置、报错、超时、缺少有效判定或理由，一律按不可逆处理（`irreversible: true`），逐次请求审批。Host 交回的不合结构的原文完整保存在本轮电脑操作记录中。评估遵循 `until-cancelled`，取消或撤权立即阻断（C-09）。 | `apps/local-host/src/computer/computer-action-risk.ts`、`apps/local-host/src/computer/computer-driver.ts`、`apps/local-host/src/computer/computer-desk.ts`、`apps/local-host/src/computer/computer-round.ts`、`apps/local-host/src/computer/computer-surfaces.ts`、`apps/local-host/src/agent-definitions/system-prompts.ts`、`apps/local-host/src/agent-definitions/builtin-instructions.ts` | `tests/security-invariants-computer-driver.test.ts`「S-computer-action-risk C-08 D9」；`tests/security-invariants-surface-round.test.ts`「S-computer-action-risk C-08 D9」 | — |

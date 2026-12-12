@@ -8,7 +8,8 @@ import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work
 import { MolisWorkLocalHost, molisWorkHostProjectReference, cachedMolisWorkWebView, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
 import { goalsActions, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";
-import { bindActionClient, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { finishPage, pageByKey, pageSize } from "../plugins/native/goals/dist/pagination.js";
 import { materializeGoalEventHistory, goalEventHistoryKinds } from "./goal-event-history-fixture.js";
 import { readTestGoalCollection } from "./fixtures/web-view.js";
 import { goalApplicationOf, boardSnapshot } from "./fixtures/goal-application.js";
@@ -27,7 +28,7 @@ test("Goals query actions preserve full bodies, cursor order, scope and live pol
       ? { available: false, code: "actions.plugin_disabled", reason: "当前查询已停用" } : { available: true } });
   const actions = bindActionClient(host.actionClient(ref), () => ({ actor_id: "query-reader", audience: "user", principal: { kind: "human", entry: "workbench" },
     project_id: project.project_id, permissions: ["goals:read", "goals:write"] }));
-  const typed = host.client(ref), goal_id = "QUERY-GOAL", project_id = project.project_id;
+  const goal_id = "QUERY-GOAL", project_id = project.project_id;
   try {
     await actions.invoke(goalsActions.create, { goal_id, title: "保持原始记录", outcome: "分页能读到全部原文", idempotency_key: "create" });
     const noteIds: string[] = [];
@@ -62,7 +63,7 @@ test("Goals query actions preserve full bodies, cursor order, scope and live pol
     assert.equal(document.description.outcome, "分页能读到全部原文");
     assert.equal(document.timeline.items[0]?.event_id, noteIds.at(-1));
     assert.deepEqual(document.transfer, { available: false, kind: null });
-    await assert.rejects(actions.invoke(goalsActions.document, { goal_id: "MISSING" }));
+    await assert.rejects(actions.invoke(goalsActions.document, { goal_id: "MISSING" }), { code: "goals.not_found" });
     // A project named in the input is dropped before the read: the document is the one of the caller's own project.
     assert.deepEqual(await actions.invoke(goalsActions.document, { goal_id, project_id: "foreign" } as never), document);
     await assert.rejects(host.actionClient(ref).invoke({ actor_id: "query-reader", audience: "mcp", principal: { kind: "mcp_client", client_id: "query-reader" }, project_id: "foreign", permissions: ["goals:read"] },
@@ -111,7 +112,7 @@ test("Goals query actions preserve full bodies, cursor order, scope and live pol
     assert.doesNotMatch(body!.html, /<script>/);
     assert.equal(await actions.invoke(goalsActions.historyItem, { goal_id, item_id: "MISSING" }), null);
     await actions.invoke(goalsActions.create, { goal_id: "OTHER-GOAL", title: "另一个目标", idempotency_key: "other" });
-    await assert.rejects(actions.invoke(goalsActions.event, { goal_id: "OTHER-GOAL", event_id }));
+    await assert.rejects(actions.invoke(goalsActions.event, { goal_id: "OTHER-GOAL", event_id }), { code: "goals.event.not_found" });
     await assert.rejects(actions.invoke(goalsActions.events, { goal_id, limit: 101 }), { code: "actions.input_invalid" });
     // A project named in the input is dropped before the read: the state is the one of the caller's own project.
     assert.deepEqual(await actions.invoke(goalsActions.state, { goal_id, project_id: "foreign" } as never), await actions.invoke(goalsActions.state, { goal_id }));
@@ -206,7 +207,7 @@ test("Web cache keeps the cursor of its authorized collection when a write lands
     permissions: ["goals:read", "goals:write"] }));
   try {
     await actions.invoke(goalsActions.create, { goal_id: "before", title: "原目标", idempotency_key: "before" });
-    const runtime = await host.withProject(ref, r => r);
+    await host.withProject(ref, r => r);
     let interleave = true;
     const delayed: BoundActionClient = fakeBoundActionClient({ discover: actions.discover, async invoke(definition, input) {
       const result = await actions.invoke(definition, input);
@@ -224,4 +225,14 @@ test("Web cache keeps the cursor of its authorized collection when a write lands
     const cache = new Map(), options = { databasePath: project.database_path, projectId: project.project_id, homeDirectory: home };
     assert.equal("goals" in cachedMolisWorkWebView(cache, options), false, "platform WebView cache stores no Goals collection");
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
+});
+
+test("Goals pagination rejects page_size <= 0 or non-integer and advances cleanly by cursor", () => {
+  for (const bad of [0, -1, -50, 1.5, Number.NaN]) {
+    assert.throws(() => pageSize({ page_size: bad }), (err: unknown) => err instanceof ActionError && err.code === "actions.input_invalid", `pageSize(${bad}) must throw invalid`);
+    assert.throws(() => finishPage(["a", "b"], bad, (x) => x), (err: unknown) => err instanceof ActionError && err.code === "actions.input_invalid", `finishPage(${bad}) must throw invalid`);
+    assert.throws(() => pageByKey(["a", "b"], { page_size: bad }, (x) => x), (err: unknown) => err instanceof ActionError && err.code === "actions.input_invalid", `pageByKey(${bad}) must throw invalid`);
+  }
+  assert.deepEqual(pageByKey(["a", "b", "c"], { page_size: 2 }, (x) => x), { items: ["a", "b"], next_cursor: "b" });
+  assert.deepEqual(pageByKey(["a", "b", "c"], { page_size: 2, cursor: "b" }, (x) => x), { items: ["c"], next_cursor: null });
 });

@@ -1,9 +1,11 @@
+import { workPartition } from "./assistant-service-shared.js";
+import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { randomUUID } from "node:crypto";
 import { exactBoundActionView, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AgentActionOffer } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
-import type { AssistantCard, AssistantContextSnapshot, AssistantPageCardInput, AssistantPreparedCard, AssistantScope } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantCard, AssistantContextSnapshot, AssistantPageCardInput, AssistantPreparedCard } from "@molis-ai/molis-work-contracts/services/assistant";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { cardInputValues, dismissActionCard, draftActionCard, runActionCard, sweepActionCard, type ActionCardPorts, type ActionCardRefusal } from "@molis-ai/molis-work-plugin-sdk";
 import { assistantCardHtml, cardView } from "./assistant-card-view.js";
@@ -14,16 +16,14 @@ import { assertPersonDecisionProject, type AssistantPersonDecision, type PersonA
 import { AUTOMATION_ADOPTION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import type { AssistantStore, StoredCard, StoredWork } from "./assistant-store.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
-import { broughtText } from "./assistant-send-materials.js";
 
 const RUNTIME = "prologue";
 /** The Assistant's codes for the shared card rules' refusals. */
 const REFUSALS: Record<ActionCardRefusal, string> = { revoked: "assistant.action_revoked", invalid: "assistant.invalid", conflict: "assistant.conflict" };
 
-/** Who placed a page's card: the project it was placed from, when there is one. */
+/** The entry partition for this card, including the personal space for a Home entry. */
 interface OfferCaller {
-  project_ref?: LocalHostProjectReference;
+  project_ref: LocalHostProjectReference;
   assertBeforeStart?(): void;
 }
 
@@ -41,7 +41,7 @@ interface OfferPorts {
   authority(work: StoredWork): Promise<AgentStartAuthority>;
   /** The background jobs works follow: a card that starts one shows it running until it ends. */
   readonly jobs: Pick<AssistantJobs, "follow" | "claimForCard" | "linkCard">;
-  createWork(title: string, scope: AssistantScope | undefined, context: AssistantContextSnapshot, caller: OfferCaller): Promise<StoredWork>;
+  createWork(title: string, scope: PartitionId | undefined, context: AssistantContextSnapshot, caller: OfferCaller): Promise<StoredWork>;
   fail(code: string, message: string): Error;
   /** The person's own actions in a work's scope: the only way a card the Host placed for the person runs. */
   personActions?(work: StoredWork, decision?: AssistantPersonDecision): Promise<PersonActions>;
@@ -56,34 +56,33 @@ export interface HostCardInput {
   /** What the work is kept for (one work per key and project): a later card with the same key goes in the same work. */
   key: string;
   work_title: string;
-  scope: AssistantScope;
+  scope: PartitionId;
   source: { surface: string; title?: string };
   card: AssistantPreparedCard;
 }
 
 /** A page's prepared card, bounded and shaped as the contract says; anything else is refused before any check runs. */
-function checkPreparedCard(card: AssistantPreparedCard | undefined, fail: (code: string, message: string) => Error): AssistantPreparedCard {
+function checkPreparedCard(card: AssistantPreparedCard | undefined, most: number, fail: (code: string, message: string) => Error): AssistantPreparedCard {
   const text = (value: unknown, what: string, max: number) => {
     if (typeof value !== "string" || !value.trim() || value.length > max) throw fail("assistant.invalid", `${what}需要 1–${max} 个字符`);
     return value.trim();
   };
   if (!card || typeof card !== "object") throw fail("assistant.invalid", "缺少操作卡");
   const ref = card.reference;
-  if (!ref || typeof ref.capability_id !== "string" || !ref.capability_id || typeof ref.provider_id !== "string" || !ref.provider_id || !Number.isSafeInteger(ref.version)) {
-    throw fail("assistant.invalid", "操作卡要写明准确的能力（capability_id、version、provider_id）");
+  if (!ref || typeof ref.capability_id !== "string" || !ref.capability_id || typeof ref.provider_id !== "string" || !ref.provider_id) {
+    throw fail("assistant.invalid", "操作卡要写明准确的能力（capability_id、provider_id）");
   }
   const strings = (value: unknown) => Array.isArray(value) && value.every(item => typeof item === "string" && item.length <= 120);
   if (card.editable !== undefined && !strings(card.editable)) throw fail("assistant.invalid", "可调整的字段写法不对");
   const missing = card.missing === undefined ? undefined : Array.isArray(card.missing)
     ? card.missing.map(item => ({ field: text(item?.field, "缺少的字段", 120), question: text(item?.question, "要问的问题", 300) })) : null;
   if (missing === null) throw fail("assistant.invalid", "缺少的字段写法不对");
-  // What the card brings along keeps the one rule for brought text: as many as one Send carries, said and not dropped; a longer
-  // text brings its beginning and its title says so.
-  const most = CONVERSATION_ATTACHMENT_LIMITS.round_materials;
+  // What the card brings along: as many as one Send carries, said and not dropped; the person's selected text goes whole (decision 91)
+  // and the round can read long originals by reference.
   const materials = card.materials === undefined ? undefined : Array.isArray(card.materials) && card.materials.length <= most
     ? card.materials.map(item => {
       if (typeof item?.text !== "string" || !item.text.trim()) throw fail("assistant.invalid", "选中的内容是空的");
-      return broughtText(text(item.title, "选中内容的标题", 200), item.text);
+      return { title: text(item.title, "选中内容的标题", 200), text: item.text };
     }) : null;
   if (materials === null) throw fail("assistant.invalid", `选中的内容最多 ${most} 段`);
   const object = card.source_object;
@@ -91,10 +90,10 @@ function checkPreparedCard(card: AssistantPreparedCard | undefined, fail: (code:
     throw fail("assistant.invalid", "来源对象写法不对");
   }
   return { ...(card.choices ? { choices: card.choices } : {}), title: text(card.title, "按钮文字", 40), summary: text(card.summary, "说明", 600),
-    reference: { capability_id: ref.capability_id, version: ref.version, provider_id: ref.provider_id }, input: card.input,
+    reference: { capability_id: ref.capability_id, provider_id: ref.provider_id }, input: card.input,
     ...(card.editable ? { editable: [...card.editable] } : {}), ...(missing ? { missing } : {}), ...(materials ? { materials } : {}),
     ...(object ? { source_object: { kind: object.kind, id: object.id, ...(object.version !== undefined ? { version: object.version } : {}),
-      ...(typeof object.title === "string" && object.title.trim() ? { title: cutHead(object.title.trim(), 200) } : {}) } } : {}) };
+      ...(typeof object.title === "string" && object.title.trim() ? { title: object.title.trim() } : {}) } } : {}) };
 }
 
 /**
@@ -123,7 +122,7 @@ export class AssistantOffers {
   async offerFromPage(input: AssistantPageCardInput, caller: OfferCaller): Promise<{ work_id: string; card: AssistantCard }> {
     const messageId = String(input?.message_id ?? "");
     if (!/^[A-Za-z0-9-]{8,80}$/.test(messageId)) throw this.ports.fail("assistant.invalid", "页面消息标识无效");
-    const card = checkPreparedCard(input.card, this.ports.fail);
+    const card = checkPreparedCard(input.card, this.ports.store.preferences.budgets(this.ports.actorId).materialsPerSend, this.ports.fail);
     const source = input.source && typeof input.source.surface === "string" && input.source.surface.trim()
       ? { surface: cutHead(input.source.surface.trim(), 120), ...(typeof input.source.title === "string" && input.source.title.trim() ? { title: cutHead(input.source.title.trim(), 120) } : {}) }
       : null;
@@ -144,7 +143,8 @@ export class AssistantOffers {
     if (input.work_id) {
       work = this.ports.store.get(this.ports.actorId, input.work_id);
       if (work.archived) throw this.ports.fail("assistant.state", "这项工作已归档，不能再放入操作卡");
-      if (work.scope.kind === "project" && work.scope.project_id !== caller.project_ref?.project_id) throw this.ports.fail("assistant.scope", "这项工作不在当前项目里");
+      // A card placed from Home belongs to the personal-space panel.
+      if (work.scope.project_id !== caller.project_ref.project_id) throw this.ports.fail("assistant.scope", "这项工作不在当前项目里");
     } else work = await this.ports.createWork(card.title, input.scope, context, caller);
     if (work.executor.kind === "plugin") throw this.ports.fail("assistant.unsupported", "执行方插件负责的工作不放操作卡，请交给助理或新开一项工作");
     const client = await (await this.ports.authority(work)).actions?.(RUNTIME);
@@ -169,13 +169,13 @@ export class AssistantOffers {
    */
   async placeForPerson(input: HostCardInput, caller: OfferCaller): Promise<{ work_id: string; card: AssistantCard }> {
     if (!this.ports.personActions) throw this.ports.fail("assistant.unsupported", "这里不能放本人的建议卡");
-    const card = checkPreparedCard(input.card, this.ports.fail);
+    const card = checkPreparedCard(input.card, this.ports.store.preferences.budgets(this.ports.actorId).materialsPerSend, this.ports.fail);
     const setting = `host-card-work:${input.key}`;
     const kept = this.ports.store.setting(this.ports.actorId, setting);
     let work: StoredWork | undefined;
     if (kept) {
       try { work = this.ports.store.get(this.ports.actorId, kept); } catch { work = undefined; }
-      if (work && (work.archived || work.executor.kind === "plugin" || (work.scope.kind === "project" ? work.scope.project_id : null) !== (input.scope.kind === "project" ? input.scope.project_id : null))) work = undefined;
+      if (work && (work.archived || work.executor.kind === "plugin" || work.scope.project_id !== input.scope)) work = undefined;
     }
     if (!work) {
       work = await this.ports.createWork(input.work_title, input.scope, { source: input.source, captured_at: this.ports.now().toISOString() }, caller);
@@ -223,7 +223,7 @@ export class AssistantOffers {
       let checked: ActionView | undefined;
       if (card.reference.provider_id === AUTOMATION_ADOPTION_PROVIDER_ID) {
         const assertCurrent = () => {
-          assertPersonDecisionProject(work.project_ref?.project_id ?? null, decision);
+          assertPersonDecisionProject(workPartition(work), decision);
           const live = this.ports.store.get(this.ports.actorId, workId);
           if (live.archived || live.executor.kind !== "assistant") throw this.ports.fail("assistant.scope", "建议所在的工作已经关闭");
           if (this.ports.store.cards(workId, AUTOMATION_ADOPTION_PROVIDER_ID)[0]?.card_id !== cardId) {
@@ -337,7 +337,7 @@ export class AssistantOffers {
   /** What the shared card rules read for a work's cards: its objects, the person's clock and zone, and the Assistant's own refusals. */
   private rules(work: StoredWork): Omit<ActionCardPorts<StoredCard>, "authority"> {
     return { store: this.store, readSubject: subject => this.ports.readSubject(work, subject), now: () => this.ports.now(),
-      ...(work.project_ref ? { projectId: work.project_ref.project_id } : {}),
+      projectId: workPartition(work),
       ...(this.ports.timeZone ? { timeZone: this.ports.timeZone } : {}), refuse: (reason, message) => this.ports.fail(REFUSALS[reason], message) };
   }
 }

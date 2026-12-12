@@ -2,9 +2,10 @@ import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { lstat, mkdtemp, open, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { constants, type BigIntStats } from "node:fs";
-import { tmpdir } from "node:os";
+import { devNull, tmpdir } from "node:os";
 import path from "node:path";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { inheritableEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { pluginErrors, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginReviewDocument } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
@@ -16,15 +17,16 @@ import {
 import type { ObservationBackgroundOrigin, ObservationRecorder } from "@molis-ai/molis-work-contracts/services/observation";
 import { LOCAL_SEARCH_PATH_SYNTAX } from "@molis-ai/molis-work-service-runtime-host";
 import { assertCapturedPluginActionCurrent, currentPluginInvocation, inPluginInstance, pluginInvocationOpen } from "@molis-ai/molis-work-plugin-runtime";
-import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { homePermissionServiceNow, pluginCatalogFor } from "./home-side.js";
+import { pluginCatalogFor } from "./home-side.js";
+import { activePermissionService } from "./permission-host.js";
+import { whileStoredServiceAllowed, type StoredServiceAllowsOf } from "./plugin-service-allow.js";
 import { liveObservation } from "./observation-live.js";
 import {
-  DERIVED_NAME, VCS_GIT_PREFIX, checkIndexInfo, planVcsRun, validRemoteName, validRepoPath, validScratchName, type VcsMode, type VcsPlan,
+  DERIVED_NAME, VCS_GIT_PREFIX, VCS_LIMITS, checkIndexInfo, planVcsRun, validRemoteName, validRepoPath, validScratchName, type VcsMode, type VcsPlan,
 } from "./plugin-vcs-arguments.js";
 import { vcsErrors } from "./plugin-vcs-errors.js";
 import {
-  allocateDerived, derivedDirectory, derivedNamespace, indexBytes, indexLocked, readPlaceFile, replaceIndex, repositoryOf, sameRealDirectory, vcsFingerprint,
+  allocateDerived, assertNoPopulatedSubmodules, derivedDirectory, derivedNamespace, indexBytes, indexLocked, readPlaceFile, replaceIndex, repositoryOf, sameRealDirectory, vcsFingerprint,
   writeReviewedFiles as writeFiles, type VcsPlace,
 } from "./plugin-vcs-files.js";
 
@@ -41,8 +43,7 @@ import {
  * cancelled or revoked, that `beforeEffect` passes and that the directory is still the one it resolved (S-103 ②).
  */
 
-export const VCS_READ_TIMEOUT_MS = 10_000;
-export const VCS_WRITE_TIMEOUT_MS = 120_000;
+// L5-16: bound the child-process output buffered in memory.
 export const VCS_OUTPUT_LIMIT = 8 * 1024 * 1024;
 const KILL_GRACE_MS = 2_000;
 /** The first git that reads `--end-of-options` in every subcommand of the allow-list (`rev-parse` learned it in 2.31). */
@@ -56,9 +57,12 @@ export interface VcsProcessRequest {
   readonly cwd: string;
   readonly env: Readonly<Record<string, string>>;
   readonly stdin?: string;
-  readonly timeout_ms: number;
+  /** Optional caller deadline; omitted waits until the process exits, exceeds `output_limit`, or `signal` aborts (Decision 88 / D8). */
+  readonly timeout_ms?: number;
   /** Bytes of standard output and error together before the run is stopped; `VCS_OUTPUT_LIMIT` when not given. */
   readonly output_limit?: number;
+  /** An already opened scratch file when the caller streams stdout instead of buffering it. */
+  readonly stdout_fd?: number;
   readonly signal?: AbortSignal;
   /** `probe`: the platform's own read (version, top level, remotes, filters, object format); `run`: what the plugin asked for. */
   readonly purpose: "probe" | "run";
@@ -67,13 +71,13 @@ export interface VcsProcessResult { readonly exit_code: number; readonly stdout:
 /** Starts one program, without a shell; the default is `spawnVcsProcess`. Tests count what starts through this port. */
 export type VcsProcessPort = (request: VcsProcessRequest) => Promise<VcsProcessResult>;
 
-/** The project's directories from the directory library, read now (S-directory-output-only). */
+/** The project's directories from the directory library, read now (S-directory-read-only). */
 export interface VcsDirectoryPort {
   /**
-   * The folder `workspace_id` of the project: verified real path and state `ok`, or refused. With `mode: "write"` a folder that is only an
-   * input is refused with the library's own code (`projects.directory_input_only`). `output` says whether it is the project's output.
+   * The folder `workspace_id` of the project: verified real path and state `ok`, or refused. With `mode: "write"` a folder the person set
+   * read-only is refused with the library's own code (`projects.directory_read_only`). `writable` says whether it is read-write now.
    */
-  workspace(projectId: string, workspaceId: string, mode: "read" | "write"): Promise<{ readonly path: string; readonly output: boolean; readonly assertWritable?: () => void }>;
+  workspace(projectId: string, workspaceId: string, mode: "read" | "write"): Promise<{ readonly path: string; readonly writable: boolean }>;
 }
 
 /** The plugin installation that called the running action, as the Host issued its caller (S-15); never anything a plugin wrote. */
@@ -119,7 +123,7 @@ export interface VcsInstallOptions {
 
 // ── Process and environment ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** `child_process.spawn` without a shell: output capped (`output_limit`, 8 MiB by default), SIGTERM at the deadline or on the signal, SIGKILL after a grace. */
+/** `child_process.spawn` without a shell: output capped (`output_limit`, 8 MiB by default), SIGTERM on `signal` (or optional caller deadline), SIGKILL after a grace. */
 export const spawnVcsProcess: VcsProcessPort = request => new Promise((resolve, reject) => {
   let settled = false;
   const settle = (done: () => void) => { if (!settled) {
@@ -130,7 +134,8 @@ export const spawnVcsProcess: VcsProcessPort = request => new Promise((resolve, 
     done();
   } };
   let stopped: "timeout" | "size" | "cancelled" | undefined, kill: NodeJS.Timeout | undefined;
-  const child = spawn(request.program, [...request.argv], { cwd: request.cwd, env: { ...request.env }, shell: false, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+  const child = spawn(request.program, [...request.argv], { cwd: request.cwd, env: { ...request.env }, shell: false, windowsHide: true,
+    stdio: ["pipe", request.stdout_fd ?? "pipe", "pipe"] });
   const stop = (why: NonNullable<typeof stopped>) => {
     if (stopped) return;
     stopped = why;
@@ -138,8 +143,8 @@ export const spawnVcsProcess: VcsProcessPort = request => new Promise((resolve, 
     kill = setTimeout(() => child.kill("SIGKILL"), KILL_GRACE_MS);
     kill.unref();
   };
-  const deadline = setTimeout(() => stop("timeout"), request.timeout_ms);
-  deadline.unref();
+  const deadline = request.timeout_ms === undefined ? undefined : setTimeout(() => stop("timeout"), request.timeout_ms);
+  deadline?.unref();
   const onAbort = () => stop("cancelled");
   request.signal?.addEventListener("abort", onAbort, { once: true });
   if (request.signal?.aborted) onAbort();
@@ -150,17 +155,17 @@ export const spawnVcsProcess: VcsProcessPort = request => new Promise((resolve, 
     size += chunk.length;
     if (size > limit) stop("size"); else into.push(chunk);
   };
-  child.stdout.on("data", collect(out));
-  child.stderr.on("data", collect(err));
-  child.stdin.on("error", () => undefined);
+  child.stdout?.on("data", collect(out));
+  child.stderr!.on("data", collect(err));
+  child.stdin!.on("error", () => undefined);
   child.on("error", error => settle(() => reject((error as NodeJS.ErrnoException).code === "ENOENT" ? vcsErrors.unavailable("这台电脑找不到这个程序") : error)));
   child.on("close", exitCode => settle(() => {
     if (stopped === "timeout") return reject(vcsErrors.timeout("运行超时，已停止"));
-    if (stopped === "size") return reject(vcsErrors.output_too_large("输出超过上限，已停止"));
+    if (stopped === "size") return reject(vcsErrors.output_too_large(`子进程输出超过本机 ${limit} 字节的内存缓冲容量，已停止`, { max_bytes: limit }));
     if (stopped === "cancelled") return reject(vcsErrors.cancelled("调用已取消，已停止"));
     resolve({ exit_code: exitCode ?? -1, stdout: Buffer.concat(out).toString("utf8"), stderr: Buffer.concat(err).toString("utf8") });
   }));
-  child.stdin.end(request.stdin ?? "");
+  child.stdin!.end(request.stdin ?? "");
 });
 
 /**
@@ -207,6 +212,7 @@ const NO_SIGNATURES: ReadonlyArray<readonly [string, string]> = [["gpg.program",
 
 /** The review a write client is bound to: its project directory, and the paths its approved document names. */
 export interface VcsReviewBinding {
+  readonly remove_derived?: { readonly name: string; readonly discard_changes: boolean };
   readonly workspace_id: string;
   /** Paths the approved review names, beside the document's own files: the only ones `--index-info`, `publishIndex` and `writeReviewedFiles` touch. */
   readonly paths: readonly string[];
@@ -289,8 +295,6 @@ class VcsExecutor {
   private readonly programs: ReadonlySet<PluginVcsProgram>;
   private readonly scratches = new Map<string, ScratchArea>();
   private readonly versions = new Map<PluginVcsProgram, Promise<boolean>>();
-  // Calls are frozen. Each approved write is bound to exactly one workspace.
-  private readonly writeChecks = new WeakMap<VcsCall, () => void>();
   private readonly vettings = new WeakMap<VcsCall, CallVetting>();
   private locations: Promise<ConfigLocations> | undefined;
   private sweeper: NodeJS.Timeout | undefined;
@@ -316,7 +320,6 @@ class VcsExecutor {
     if (call.signal?.aborted) throw vcsErrors.cancelled("调用已取消");
     if (!call.open()) throw vcsErrors.call_unbound("这次调用已经结束");
     call.check();
-    this.writeChecks.get(call)?.();
   }
 
   private record(call: VcsCall, fact: { program: unknown; args: unknown; mode: VcsMode; outcome: "succeeded" | "failed" | "refused" | "cancelled" | "unknown"; exit_code?: number; refusal?: string }) {
@@ -346,7 +349,7 @@ class VcsExecutor {
     try {
       const cwd = await this.tempRoot();
       const result = await this.process({ program, argv: ["--version"], cwd, env: vcsEnvironment(this.environment(), { ceiling: cwd, configuration: [] }),
-        timeout_ms: VCS_READ_TIMEOUT_MS, purpose: "probe" });
+        purpose: "probe" });
       if (result.exit_code !== 0) return false;
       if (program === "gh") return true;
       const match = /git version (\d+)\.(\d+)/u.exec(result.stdout);
@@ -388,16 +391,12 @@ class VcsExecutor {
     if (!call.project_id) throw vcsErrors.directory_denied("项目目录只在项目里的调用中可用");
     const folder = await this.options.directories.workspace(call.project_id, workspaceId, writing ? "write" : "read");
     this.alive(call);
-    if (writing && folder.assertWritable) {
-      folder.assertWritable();
-      this.writeChecks.set(call, folder.assertWritable);
-    }
     const root = await sameRealDirectory(folder.path);
     if (derived === undefined) {
       const { gitdir } = await repositoryOf(root, { kind: "workspace", output: root });
-      return { kind: "workspace", root, gitdir, output: folder.output ? root : null, workspace_id: workspaceId, derived: null };
+      return { kind: "workspace", root, gitdir, output: folder.writable ? root : null, workspace_id: workspaceId, derived: null };
     }
-    if (!folder.output) throw vcsErrors.directory_denied("派生目录只在输出目录下");
+    if (!folder.writable) throw vcsErrors.directory_denied("派生目录只在可读写的目录下");
     const place = await derivedDirectory(root, this.options.install_id, derived as string);
     const { gitdir } = await repositoryOf(place, { kind: "derived", output: root });
     return { kind: "derived", root: place, gitdir, output: root, workspace_id: workspaceId, derived: derived as string };
@@ -408,7 +407,7 @@ class VcsExecutor {
     this.alive(call);
     return this.process({ program: GIT, argv: [...VCS_GIT_PREFIX, ...args], cwd: place.root,
       env: vcsEnvironment(this.environment(), { ceiling: path.dirname(place.root), configuration: [...NO_HOOKS, ...NO_SIGNATURES, ...(options.configuration ?? [])], ...(options.indexFile ? { indexFile: options.indexFile } : {}) }),
-      timeout_ms: VCS_READ_TIMEOUT_MS, ...(call.signal ? { signal: call.signal } : {}), purpose: "probe" });
+      ...(call.signal ? { signal: call.signal } : {}), purpose: "probe" });
   }
 
   /** The real top level is the place itself: a repository found above it, or one whose configuration moves the work tree, is refused. */
@@ -528,7 +527,7 @@ class VcsExecutor {
     const ask = async (name: string): Promise<string[] | null> => {
       try {
         const result = await this.process({ program: GIT, argv: ["var", name], cwd, env: vcsEnvironment(environment, { ceiling: cwd, configuration: [] }),
-          timeout_ms: VCS_READ_TIMEOUT_MS, purpose: "probe" });
+          purpose: "probe" });
         return result.exit_code === 0 ? result.stdout.split("\n").filter(Boolean).map(file => path.resolve(cwd, file)) : null;
       } catch {
         asked = false;
@@ -536,7 +535,40 @@ class VcsExecutor {
       }
     };
     const [system, global] = await Promise.all([ask("GIT_CONFIG_SYSTEM"), ask("GIT_CONFIG_GLOBAL")]);
-    return Object.freeze({ known: system !== null && global !== null, system: system ?? [], global: global ?? [], asked });
+    if (system === null || global === null) {
+      return Object.freeze({ known: false, system: system ?? [], global: global ?? [], asked });
+    }
+    // Some distributions (e.g. Apple Git on macOS) also compile in a vendor gitconfig outside `GIT_CONFIG_SYSTEM`, reported with scope
+    // `unknown`. Probe once with system and global diverted to `devNull` so any vendor config files are fingerprinted before and after
+    // every `inspect()` (S-53) without ever retaining or logging configuration values (C-02).
+    const vendor = await this.askVendorConfigFiles(environment, cwd);
+    if (vendor === null) {
+      return Object.freeze({ known: false, system, global, asked: false });
+    }
+    return Object.freeze({ known: true, system: [...new Set([...system, ...vendor])], global, asked });
+  }
+
+  private async askVendorConfigFiles(environment: NodeJS.ProcessEnv, cwd: string): Promise<string[] | null> {
+    const env = vcsEnvironment(environment, { ceiling: cwd, configuration: [] });
+    for (const key of Object.keys(env)) {
+      const upper = key.toUpperCase();
+      if (upper === "GIT_CONFIG_GLOBAL" || upper === "GIT_CONFIG_SYSTEM") delete env[key];
+    }
+    env.GIT_CONFIG_GLOBAL = devNull;
+    env.GIT_CONFIG_SYSTEM = devNull;
+    try {
+      const result = await this.process({ program: GIT, argv: ["config", "--null", "--list", "--show-origin", "--show-scope"], cwd, env,
+        purpose: "probe" });
+      if (result.exit_code !== 0 && result.exit_code !== 1) return [];
+      const tokens = result.stdout.split("\0"), files = new Set<string>();
+      for (let index = 0; index + 2 < tokens.length; index += 3) {
+        const scope = tokens[index]!, origin = tokens[index + 1]!;
+        if (scope === "unknown" && origin.startsWith("file:")) files.add(path.resolve(cwd, origin.slice("file:".length)));
+      }
+      return [...files];
+    } catch {
+      return null;
+    }
   }
 
   private async remotes(call: VcsCall, place: VcsPlace): Promise<string[]> {
@@ -600,8 +632,22 @@ class VcsExecutor {
     let plan: VcsPlan | undefined, started = false;
     try {
       this.alive(call);
-      if (!plain(input) || !exactKeys(input, ["program", "args", "directory", "stdin", "presets", "scratch_index"])) throw vcsErrors.value_invalid("运行参数只认 program、args、directory、stdin、presets、scratch_index");
-      plan = planVcsRun({ program: input.program, args: input.args, stdin: input.stdin, hasScratchIndex: input.scratch_index !== undefined }, call.mode, this.programs);
+      if (!plain(input) || !exactKeys(input, ["program", "args", "directory", "stdin", "presets", "scratch_index", "stdout_to"])) throw vcsErrors.value_invalid("运行参数只认 program、args、directory、stdin、presets、scratch_index、stdout_to");
+      const document = call.review?.document, stdin = input.stdin;
+      // Hashing a large conflict resolution is limited to the exact bytes of a file the person approved in this execution.
+      const reviewedBlob = typeof stdin === "string" && stdin.length > VCS_LIMITS.stdin
+        && document?.shape === "file-changes" && document.files.some(file => file.after_text === stdin);
+      plan = planVcsRun({ program: input.program, args: input.args, stdin, hasScratchIndex: input.scratch_index !== undefined, reviewedBlob }, call.mode, this.programs);
+      const stdout = input.stdout_to;
+      let stdoutPath: string | undefined;
+      if (stdout !== undefined) {
+        // S-git-plugin-command-scope: only these read commands may stream, and only into a file owned by this call.
+        if (plan.subcommand !== "merge-file" && !(plan.subcommand === "cat-file" && plan.argv[1] === "blob"))
+          throw vcsErrors.value_invalid("stdout_to 只用于 cat-file blob 和 merge-file -p");
+        if (!plain(stdout) || !exactKeys(stdout, ["scratch_id", "name"]) || !validScratchName(stdout.name))
+          throw vcsErrors.scratch_invalid("stdout_to 要写成 {scratch_id, name}");
+        stdoutPath = path.join(this.scratchOf(call, stdout.scratch_id).directory, stdout.name);
+      }
       if (!(await this.available(plan.program))) throw vcsErrors.unavailable("这台电脑上的程序不可用或版本太低");
       const writing = plan.mode === "write";
       const place = await this.place(call, input.directory, writing);
@@ -617,7 +663,7 @@ class VcsExecutor {
       // A write that may change configuration, work tree or HEAD; the three that only fill a scratch index and the object store change none.
       const effecting = writing && plan.scratchIndex !== "required";
       await this.substitute(call, plan, place, argv, presets.pinned, configuration);
-      if (plan.stdin === "index-info") checkIndexInfo(input.stdin as string, await this.objectFormat(call, place), call.review?.reviewed ?? new Set());
+      if (plan.stdin === "index-info") checkIndexInfo(stdin as string, await this.objectFormat(call, place), call.review?.reviewed ?? new Set());
       // The two S-53 checks (real top level, configured filters), once per call and place; a run that turns no filter off (gh, a write
       // without the preset) checks only the top level when nothing is vetted yet, as it always did.
       const vet = (fresh: boolean) => filtersOff ? this.vet(call, place, fresh)
@@ -632,13 +678,28 @@ class VcsExecutor {
         await this.gate(call);
         await this.recheck(place);
       }
+      if (plan.subcommand === "worktree remove" && plan.derived && argv.includes("--force")) {
+        const target = argv[plan.derived.index]!;
+        const { gitdir } = await repositoryOf(target, { kind: "derived", output: place.output });
+        const index = await this.probe(call, { root: target }, ["ls-files", "--stage", "-z"]);
+        if (index.exit_code !== 0) throw vcsErrors.directory_denied("无法核对工作树中的子模块");
+        await assertNoPopulatedSubmodules(target, gitdir, index.stdout);
+        await this.gate(call);
+      }
       if (filtersOff) configuration.push(...vetting.filters);
       const env = vcsEnvironment(this.environment(), { ceiling: path.dirname(place.root), configuration, ...(indexFile ? { indexFile } : {}) });
-      started = true;
       const program = plan.program;
-      const start = () => this.process({ program, argv: program === GIT ? [...VCS_GIT_PREFIX, ...argv] : argv, cwd: place.root, env,
-        ...(typeof input.stdin === "string" ? { stdin: input.stdin } : {}), timeout_ms: writing ? VCS_WRITE_TIMEOUT_MS : VCS_READ_TIMEOUT_MS,
-        ...(call.signal ? { signal: call.signal } : {}), purpose: "run" });
+      const start = async () => {
+        const stream = stdoutPath === undefined ? undefined : await open(stdoutPath,
+          constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+        try {
+          this.alive(call);
+          started = true;
+          return await this.process({ program, argv: program === GIT ? [...VCS_GIT_PREFIX, ...argv] : argv, cwd: place.root, env,
+            ...(typeof stdin === "string" ? { stdin } : {}), ...(stream ? { stdout_fd: stream.fd } : {}),
+            ...(call.signal ? { signal: call.signal } : {}), purpose: "run" });
+        } finally { await stream?.close(); }
+      };
       const result = effecting ? await this.effect(call, start) : await start();
       this.record(call, { program: plan.program, args: argv, mode: plan.mode, outcome: result.exit_code === 0 ? "succeeded" : "failed", exit_code: result.exit_code });
       return Object.freeze({ exit_code: result.exit_code, stdout: result.stdout, stderr: result.stderr });
@@ -663,8 +724,13 @@ class VcsExecutor {
 
   /** Replaces what the plan names by the platform's own values, after checking them against the repository and the call. */
   private async substitute(call: VcsCall, plan: VcsPlan, place: VcsPlace, argv: string[], pinned: string | undefined, configuration: Array<readonly [string, string]>) {
+    if (plan.subcommand === "worktree remove") {
+      const removal = call.review?.remove_derived;
+      if (!removal || removal.name !== plan.derived?.name || plan.argv.includes("--force") && !removal.discard_changes)
+        throw vcsErrors.outside_review("移除目标或丢弃修改确认不属于本次审查");
+    }
     if (plan.derived) {
-      if (place.kind !== "workspace" || !place.output) throw vcsErrors.directory_denied("派生目录只在输出目录里加或移除");
+      if (place.kind !== "workspace" || !place.output) throw vcsErrors.directory_denied("派生目录只在可读写的目录里加或移除");
       if (plan.derived.allocated) {
         if (!call.allocated.has(plan.derived.name)) throw vcsErrors.directory_denied("这个派生目录没有在这次审查里分配");
         argv[plan.derived.index] = path.join(derivedNamespace(place.output, this.options.install_id), plan.derived.name);
@@ -684,9 +750,9 @@ class VcsExecutor {
     }
     if (plan.configWrite) {
       const { key, value } = plan.configWrite;
-      if (place.kind !== "workspace" || !place.output) throw vcsErrors.config_refused("只在输出目录的仓库里写配置");
+      if (place.kind !== "workspace" || !place.output) throw vcsErrors.config_refused("只在可读写目录的仓库里写配置");
       if (key.endsWith(".remote") && !(await this.remotes(call, place)).includes(value)) throw vcsErrors.config_refused("branch.<b>.remote 只能是已配置的远端名");
-      if (key.endsWith(".molisWorkOrigin") && !validOrigin(value, place.output)) throw vcsErrors.config_refused("来源记录要写 {version:1, owner:<输出目录>, base:<提交>}");
+      if (key.endsWith(".molisWorkOrigin") && !validOrigin(value, place.output)) throw vcsErrors.config_refused("来源记录要写 {version:1, owner:<所在目录>, base:<提交>}");
     }
   }
 
@@ -705,7 +771,7 @@ class VcsExecutor {
       scratch_id: id,
       async write(name: string, text: string) {
         executor.alive(call);
-        if (!validScratchName(name) || typeof text !== "string" || text.length > VCS_OUTPUT_LIMIT) throw vcsErrors.scratch_invalid("临时区的名字只能是一段，内容要是文本");
+        if (!validScratchName(name) || typeof text !== "string") throw vcsErrors.scratch_invalid("临时区的名字只能是一段，内容要是文本");
         const handle = await open(path.join(area().directory, name), constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 0o600);
         try { await handle.writeFile(text); } finally { await handle.close(); }
       },
@@ -714,9 +780,13 @@ class VcsExecutor {
         if (!validScratchName(name)) throw vcsErrors.scratch_invalid("临时区的名字只能是一段");
         const handle = await open(path.join(area().directory, name), constants.O_RDONLY | constants.O_NOFOLLOW).catch(() => { throw vcsErrors.scratch_invalid("临时区里没有这个文件"); });
         try {
-          const bytes = await handle.readFile();
-          if (bytes.length > VCS_OUTPUT_LIMIT) throw vcsErrors.output_too_large("临时文件太大");
-          return bytes.toString("utf8");
+          return await handle.readFile({ encoding: "utf8" });
+        } catch (error) {
+          // L5-11: Node must be able to represent the entire scratch file as one string.
+          const code = (error as NodeJS.ErrnoException).code;
+          if (code === "ERR_FS_FILE_TOO_LARGE" || code === "ERR_STRING_TOO_LONG")
+            throw vcsErrors.output_too_large("临时文件超过 Node 可读取为单块文本的容量");
+          throw error;
         } finally { await handle.close(); }
       },
       async index(input: { readonly directory: PluginVcsDirectory; readonly from: "live" | "empty"; readonly name: string }): Promise<PluginVcsScratchIndex> {
@@ -778,12 +848,15 @@ class VcsExecutor {
 
   async readFile(call: VcsCall, input: unknown): Promise<PluginVcsFile> {
     this.alive(call);
-    if (!plain(input) || !exactKeys(input, ["directory", "path"])) throw vcsErrors.value_invalid("readFile 要写 {directory, path}");
+    if (!plain(input) || !exactKeys(input, ["directory", "path", "max_bytes"])) throw vcsErrors.value_invalid("readFile 要写目录、路径，可选 max_bytes");
+    // R8 / L5-16: one buffered result uses the VCS output budget unless the caller specifies its own.
+    const maxBytes = input.max_bytes === undefined ? VCS_OUTPUT_LIMIT : input.max_bytes;
+    if (typeof maxBytes !== "number" || !Number.isSafeInteger(maxBytes) || maxBytes < 1) throw vcsErrors.value_invalid("max_bytes 必须是正整数");
     const place = await this.place(call, input.directory, false);
     // A project directory is read through `projects.workspace.files.read`, which answers the same fingerprint.
     if (place.kind === "workspace") throw vcsErrors.directory_denied("项目目录经 projects.workspace.files.read 读");
     await this.gate(call);
-    return Object.freeze(await readPlaceFile(place.root, input.path as string));
+    return Object.freeze(await readPlaceFile(place.root, input.path as string, maxBytes));
   }
 
   async indexState(call: VcsCall, input: unknown): Promise<{ readonly checksum: string | null; readonly locked: boolean }> {
@@ -847,7 +920,7 @@ class VcsExecutor {
   }
 
   /**
-   * `writeReviewedFiles` (S-git-plugin-command-scope ⑨, S-11): only the output directory of the review, only the document's files, each with
+   * `writeReviewedFiles` (S-git-plugin-command-scope ⑨, S-11): only the read-write directory of the review, only the document's files, each with
    * exactly the reviewed text and mode; the path rules and fingerprints are checked for every file before the first one is written.
    */
   async writeReviewedFiles(call: VcsCall, input: unknown): Promise<void> {
@@ -856,7 +929,7 @@ class VcsExecutor {
       throw vcsErrors.value_invalid("writeReviewedFiles 要写 {directory, files}");
     }
     const place = await this.place(call, input.directory, true);
-    if (place.kind !== "workspace" || !place.output) throw vcsErrors.directory_denied("只写这次审查的输出目录");
+    if (place.kind !== "workspace" || !place.output) throw vcsErrors.directory_denied("只写这次审查的可读写目录");
     const document = call.review?.document;
     const reviewedFiles = document?.shape === "file-changes" ? document.files : [];
     const seen = new Set<string>();
@@ -887,7 +960,7 @@ class VcsExecutor {
     this.alive(call);
     if (!plain(input) || !exactKeys(input, ["workspace_id", "name"]) || typeof input.name !== "string" || !DERIVED_NAME.test(input.name)) throw vcsErrors.value_invalid("allocate 要写 {workspace_id, name}，名字是小写字母、数字和连字符");
     const place = await this.place(call, { workspace_id: input.workspace_id }, true);
-    if (place.kind !== "workspace" || !place.output) throw vcsErrors.directory_denied("派生目录只在输出目录下");
+    if (place.kind !== "workspace" || !place.output) throw vcsErrors.directory_denied("派生目录只在可读写的目录下");
     await this.gate(call);
     const name = input.name, output = place.output;
     await this.effect(call, () => allocateDerived(output, this.options.install_id, name, () => this.alive(call)));
@@ -965,7 +1038,7 @@ function presetsOf(value: unknown): { hooks: boolean; filters: boolean; pinned: 
   return chosen;
 }
 
-/** `branch.<b>.molisWorkOrigin`: exactly `{version:1, owner:<the output's real path>, base:<object id>}`. */
+/** `branch.<b>.molisWorkOrigin`: exactly `{version:1, owner:<the read-write folder's real path>, base:<object id>}`. */
 function validOrigin(value: string, output: string): boolean {
   try {
     const origin: unknown = JSON.parse(value);
@@ -1057,14 +1130,14 @@ export function createVcsWriteClient(input: VcsWriteClientInput): PluginVcsWrite
     },
     beforeEffect: () => input.beforeEffect(),
     open: () => !closed && !input.signal.aborted,
-    review: Object.freeze({ ...review, reviewed }),
+    review: Object.freeze({ ...review, ...(review.remove_derived ? { remove_derived: Object.freeze({ ...review.remove_derived }) } : {}), reviewed }),
     allocated: new Set<string>(),
   });
   return Object.freeze({
     available: (program: PluginVcsProgram) => executor.available(program),
     run: (run: PluginVcsRunInput) => executor.run(call, run),
     scratch: () => executor.scratch(call),
-    readFile: (read: { readonly directory: PluginVcsDirectory; readonly path: string }) => executor.readFile(call, read),
+    readFile: (read: Parameters<PluginVcsClient["readFile"]>[0]) => executor.readFile(call, read),
     indexState: (state: { readonly directory: PluginVcsDirectory }) => executor.indexState(call, state),
     publishIndex: (publish: Parameters<PluginVcsWriteClient["publishIndex"]>[0]) => executor.publishIndex(call, publish),
     writeReviewedFiles: (write: Parameters<PluginVcsWriteClient["writeReviewedFiles"]>[0]) => executor.writeReviewedFiles(call, write),
@@ -1086,7 +1159,7 @@ export function pluginVcsInstall(activation: PluginStartContext): VcsInstall | u
 }
 
 /** The project's directories through the directory library this Home's catalog keeps. */
-export function catalogVcsDirectories(home: string): VcsDirectoryPort {
+export function catalogVcsDirectories(home: string, pluginUuid?: string): VcsDirectoryPort {
   return {
     async workspace(projectId, workspaceId, mode) {
       const catalog = pluginCatalogFor(home);
@@ -1094,15 +1167,24 @@ export function catalogVcsDirectories(home: string): VcsDirectoryPort {
       return catalog({ homeDirectory: home }, projects => {
         const folder = projects.projectDirectories(projectId).directories.find(item => item.workspace_id === workspaceId);
         if (!folder || !folder.realpath_verified || folder.state !== "ok") throw vcsErrors.directory_denied("不是本项目已关联且核实过的目录");
-        const output = folder.roles.includes("output");
-        // Resolve the current directory permission again for each write, including the default output.
-        if (mode === "write") projects.prepareWorkspaceDirectory(projectId, workspaceId, "write");
-        const assertWritable = () => {
-          if (homePermissionServiceNow(home)?.spaceGrant(projectId, capability.dirWrite(workspaceId)) !== "allow") {
-            throw vcsErrors.directory_denied("这个目录已设为只读");
-          }
-        };
-        return { path: folder.canonical_path, output, assertWritable };
+        const permissions = activePermissionService(home);
+        if (permissions && pluginUuid) {
+          const explicitMode = permissions.directoryAccess(projectId, workspaceId);
+          const checkCap = mode === "write" && explicitMode !== undefined ? capability.dirWrite(workspaceId) : capability.dirRead(workspaceId);
+          const decision = permissions.check({
+            scope: { kind: "partition", partitionId: projectId },
+            subject: { kind: "plugin", pluginUuid },
+            caller: { principal: { kind: "plugin", plugin_uuid: pluginUuid }, project_id: projectId },
+            capability: checkCap,
+            effect: mode === "write" && explicitMode !== undefined ? "local_write" : "read",
+            resourcePath: folder.canonical_path,
+          });
+          if (decision.verdict === "deny" && decision.floorId === "C-03") throw vcsErrors.directory_denied("目录未通过 C-03 路径边界核验");
+        }
+        const writable = folder.access === "read_write";
+        // Writing only in a read-write folder (S-directory-read-only): a read-only one is refused with the library's own code.
+        if (mode === "write" && !writable) projects.prepareWorkspaceDirectory(projectId, workspaceId, "write");
+        return { path: folder.canonical_path, writable };
       });
     },
   };
@@ -1115,23 +1197,29 @@ export function catalogVcsDirectories(home: string): VcsDirectoryPort {
 export function pluginVcsFor(options: {
   readonly home: string; readonly manifest: PluginManifest; readonly context: PluginStartContext; readonly project_id: string | null;
   readonly assertActive: () => void;
+  /** The person's lasting allows on the Host's permission service: `vcs:run` is asked there at each run (user decision 130). */
+  readonly storedAllows: StoredServiceAllowsOf;
   readonly sourceRuns?: VcsSourceRunPort; readonly process?: VcsProcessPort;
 }): { client: PluginVcsClient; install: VcsInstall; dispose(): Promise<void> } | undefined {
   const { manifest, context } = options;
   const holds = manifest.permissions.some(item => item.permission === PLUGIN_VCS_PERMISSION);
-  if (!holds && manifest.vcs === undefined) return undefined;
-  if (!holds || !manifest.vcs) throw pluginErrors.declaration_invalid(`插件 ${manifest.plugin_uuid} 的 vcs 与 ${PLUGIN_VCS_PERMISSION} 要一起声明`);
+  // `vcs:run` alone lets the plugin drive actions that run git or gh, and gives it no service of its own; the programs it runs itself are
+  // its `vcs` declaration, which needs `vcs:run` (batch 113 #2627, coordinator ruling 12-05, not the user's words).
+  if (manifest.vcs === undefined) return undefined;
+  if (!holds) throw pluginErrors.declaration_invalid(`插件 ${manifest.plugin_uuid} 声明了 vcs，还要声明 ${PLUGIN_VCS_PERMISSION}`);
   const assertInstall = () => {
     try {
       options.assertActive();
       context.requireGrant(PLUGIN_VCS_PERMISSION);
+      // The lasting allow the person's install or enable recorded, asked at each run: taken back, the next run is refused (user decision 130).
+      whileStoredServiceAllowed(options.storedAllows, manifest.plugin_uuid, options.project_id, PLUGIN_VCS_PERMISSION, "exec", () => {})();
     }
     catch (error) { throw error instanceof ActionError && error.code.startsWith("vcs.") ? error : vcsErrors.not_given("这个插件实例已停止或不再持有 vcs:run"); }
   };
   const sourceRuns = options.sourceRuns;
   const install = createVcsInstall({
     plugin_id: manifest.plugin_uuid, install_id: context.install_id, project_id: options.project_id, programs: manifest.vcs.programs, assertInstall,
-    directories: catalogVcsDirectories(options.home), ...(sourceRuns ? { sourceRuns } : {}), ...(options.process ? { process: options.process } : {}),
+    directories: catalogVcsDirectories(options.home, manifest.plugin_uuid), ...(sourceRuns ? { sourceRuns } : {}), ...(options.process ? { process: options.process } : {}),
     observe: origin => liveObservation(options.home)?.sink("vcs").bind(origin),
   });
   activations.set(context, install);
@@ -1140,6 +1228,11 @@ export function pluginVcsFor(options: {
     const scope = currentPluginInvocation();
     if (!scope || !inPluginInstance(scope, context) || !("definition" in scope) || !pluginInvocationOpen(scope)) {
       throw vcsErrors.call_unbound("版本控制只能在这个插件正在运行的动作里调用");
+    }
+    // The running action names vcs:run itself, so whoever calls it must hold it too: no caller runs a program on the provider's holding
+    // (总规范 §5.9 统筹口径二十四; 统筹 12-05 security review), as `terminal:run`, the materials and the source pulls already ask.
+    if (!scope.definition.action.permissions.includes(PLUGIN_VCS_PERMISSION)) {
+      throw vcsErrors.not_given(`动作 ${scope.definition.capability_id} 没有声明 ${PLUGIN_VCS_PERMISSION}，不能运行 git 或 gh`);
     }
     return {
       ...(scope.signal ? { signal: scope.signal } : {}), project_id: scope.caller.project_id ?? options.project_id, origin: scope.caller,

@@ -10,11 +10,12 @@ import { pathToFileURL } from 'node:url';
 import { createMolisWorkLocalHost } from '@molis-ai/molis-work-app-local-host';
 import { createDesktopWebCore, createDesktopWebHost } from '@molis-ai/molis-work-app-desktop';
 import { ChromeHarness } from '@molis-ai/molis-work-test-kit/browser';
+import { reserveLoopbackPort } from './account-test-port.mjs';
 const source = process.env.MOLIS_AUTH_SOURCE; assert.ok(source && isAbsolute(source));
 const { getRustProxy, initializeLocalRuntime } = await import(pathToFileURL(resolve(source, 'worker/scripts/local-runtime.mjs')).href);
 const directory = await mkdtemp(join(tmpdir(), 'work04-')), home = join(directory, 'home'), control = randomBytes(32).toString('hex');
 process.env.MOLIS_WORK_SECRET_BACKEND = 'file'; process.env.MOLIS_WORK_ENCRYPTION_KEY = '';
-let proxy, host, server, browser, page, origin, authOrigin, barrier, maliciousStart = false;
+let proxy, host, server, browser, page, origin, authOrigin, barrier, maliciousStart = false, reserved;
 const authServer = http.createServer(async (req, res) => {
   try {
     const chunks = []; for await (const c of req) chunks.push(c);
@@ -70,7 +71,7 @@ async function authorizeMockProvider(startUrl, method, outcome, accountId) {
 }
 try {
   authOrigin = await listen(authServer);
-  const reserve = http.createServer(); origin = await listen(reserve); await stop(reserve);
+  reserved = await reserveLoopbackPort(); origin = reserved.origin;
   proxy = await getRustProxy({ AUTH_ORIGIN: authOrigin, PROVIDER_STATE_KEY: randomBytes(32).toString('base64url'), UNIFIED_ACCOUNT_CONFIG: JSON.stringify({ environmentId: 'unified-local', kind: 'LOCAL', authOrigin, deliveryMode: 'MOCK', providerMode: 'MOCK' }) });
   await initializeLocalRuntime(proxy,false);
   for (const file of ['unified-account-local-seed.sql', 'mock-provider-local-seed.sql']) for (const sql of readFileSync(resolve(source, 'worker', file), 'utf8')
@@ -82,7 +83,7 @@ try {
   const installation = createDesktopWebHost({ ptyClientFilePath: () => join(home, 'unused.js') })({
     homeDirectory: join(directory, 'installation'), controlToken: control,
   });
-  await new Promise(resolve => installation.listen(Number(new URL(origin).port), '127.0.0.1', resolve));
+  await reserved.listen(installation);
   try {
     let cookie = '';
     const submit = async (path, body, nonce) => {
@@ -127,7 +128,7 @@ try {
       const result = await proxy.fetch(new Request(url, init));
       if (barrier && path === '/api/v1/auth/token') { const gate = barrier; barrier = null; gate.enter(); await gate.wait; }
       return result;
-    } } }); await new Promise(r => server.listen(Number(new URL(origin).port), '127.0.0.1', r));
+    } } }); await reserved.listen(server);
   }; await boot();
   for (const method of ['GOOGLE', 'GITHUB']) {
     const p = await grant(method); const wrong = new URL(p.url); wrong.searchParams.set('state', randomBytes(32).toString('base64url'));
@@ -192,4 +193,4 @@ try {
     await logout(); assert.equal((await api('/session')).state, 'ANONYMOUS'); await clickText('关闭'); await page.click('[data-account-link]'); await page.click('#mw-account-menu [data-unified-account-link]'); await page.wait("document.querySelector('.account-form button[type=submit]')&&!document.querySelector('.account-form button[type=submit]').disabled");
   }
   process.stdout.write('PASS WORK-04 Chrome: browser popup and desktop bridge to mock providers, real local callback and original dialog recovery, responsive screenshots\n');
-} catch (error) { if(page) { process.stderr.write(JSON.stringify(await page.evaluate('({url:location.href, text:document.body?.innerText?.slice(0,1200),state:document.readyState})').catch(()=>null))+'\n'); await page.screenshot(join(tmpdir(), 'work04-browser-failure.png')).catch(()=>{}); } throw error; } finally { await browser?.close(); if (server) await stop(server); await host?.close(); await stop(authServer); await proxy?.dispose(); await rm(directory, { recursive: true, force: true }); }
+} catch (error) { if(page) { process.stderr.write(JSON.stringify(await page.evaluate('({url:location.href, text:document.body?.innerText?.slice(0,1200),state:document.readyState})').catch(()=>null))+'\n'); await page.screenshot(join(tmpdir(), 'work04-browser-failure.png')).catch(()=>{}); } throw error; } finally { await reserved?.release(); await browser?.close(); if (server) await stop(server); await host?.close(); await stop(authServer); await proxy?.dispose(); await rm(directory, { recursive: true, force: true }); }

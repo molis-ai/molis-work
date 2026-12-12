@@ -79,18 +79,21 @@ export function connectionNeedHtml(say: Say, owner: string, entry: ConnectionNee
     other: [t("workbench.connection-need-card.signed-account-use-here-instead-nothing-else-changes", { account: entry.other?.label ?? "" }), "switch*"],
   };
   const [text, acts, more = ""] = rows[entry.stage], keyed = ["paste", "key", "refused"].includes(entry.stage);
+  // Every step that hands over a key or an account says where it goes in the fixed header, the account step's sentence; a service's
+  // own key names the origin it is sent to, which is where that key goes.
+  const goes = keyed && !image && read.origin ? t("workbench.connection-need-card.key-goes-only-origin", { origin: read.origin }) : scope;
+  const fixedScope = keyed || entry.stage === "choose" || entry.stage === "other" ? p("scope", goes) : "";
   const note = p("note" + (entry.danger ? " is-error" : ""), entry.note, ' role="status"');
-  // One form for every key the card asks for: an image's says where it goes (only that origin), where to find one and how it is kept
+  // One form for every key the card asks for (where it goes is in the header): an image's says where to find one and how it is kept
   // (the model settings' words, #1881); a service's that it is checked first.
-  const field = keyed ? some("origin", read.origin ? t("workbench.connection-need-card.key-goes-only-origin", { origin: read.origin }) : "")
-    + `<div class="${PART}key"><label class="mw-field"><span class="mw-field__label">${escape(t("workbench.connection-need-card.name-api-key", name))}</span><input class="mw-input" type="password" autocomplete="off" spellcheck="false" data-connection-need-key${entry.danger ? ' aria-invalid="true"' : ""}></label>${more ? buttons(more) : ""}</div>`
+  const field = keyed ? `<div class="${PART}key"><label class="mw-field"><span class="mw-field__label">${escape(t("workbench.connection-need-card.name-api-key", name))}</span><input class="mw-input" type="password" autocomplete="off" spellcheck="false" data-connection-need-key${entry.danger ? ' aria-invalid="true"' : ""}></label>${more ? buttons(more) : ""}</div>`
     + note + (image ? some("hint", t("workbench.connection-need-card.find-api-key-services-console") + t("workbench.connection-need-card.encrypted-computer-never-shown-again-after-saving")) : "") : "";
   const list = entry.stage === "choose" ? `<div class="mw-choice-group ${PART}accounts" role="group" aria-label="${escape(t("workbench.connection-need-card.accounts"))}">${entry.accounts.map(row =>
     `<button type="button" class="mw-choice" data-slot="choice" data-framed-control="${escape("use:" + row.connection_id)}"><span class="mw-choice__label">${escape(row.account_label || row.display_name)}</span></button>`).join("")}</div>` : "";
   return `<header class="mw-platform-area__head" data-framed-area-head><span class="mw-platform-area__kicker"><svg aria-hidden="true"><use href="#icon-link"></use></svg>${escape(t("workbench.connection-need-card.molis-work-connection"))}</span><span class="mw-platform-area__owner" title="${escape(owner)}">${escape(owner)}</span>`
-    // Where the key goes, or who may use the account, sits in the fixed header while accounts are picked: it never scrolls out of
-    // sight while an account can still be pressed (the header showing whole is part of the area's floor, `framed-area.ts`).
-    + `${p("title", t("workbench.connection-need-card.connect-name", name))}${entry.stage === "choose" ? p("scope", scope) : ""}</header><div class="mw-platform-area__body" data-framed-scroll${entry.busy ? ' aria-busy="true"' : ""}>`
+    // Where the key goes, or who may use the account, sits in the fixed header while a key is entered or an account picked: it never
+    // scrolls out of sight while the step's button can still be pressed (the header showing whole is part of the area's floor, `framed-area.ts`).
+    + `${p("title", t("workbench.connection-need-card.connect-name", name))}${fixedScope}</header><div class="mw-platform-area__body" data-framed-scroll${entry.busy ? ' aria-busy="true"' : ""}>`
     + (read.reason ? p("quote", t("workbench.connection-need-card.owner-says-reason", { owner, reason: read.reason })) : "")
     + (entry.stage === "running" ? p("wait", t("workbench.connection-need-card.waiting-sign-name-browser-once-approve-ll-come", name), ' tabindex="-1"') : "") + some("text", text) + field + list
     + (more && !keyed ? `<div class="${PART}more">${buttons(more)}</div>` : "")

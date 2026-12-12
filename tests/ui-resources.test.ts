@@ -2,18 +2,20 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { BASELINE_REGISTRY, INTER_VARIABLE_ASSET_PATH, interVariableFontFilePath, NOTO_SANS_SC_500_ASSET_PATH, NOTO_SANS_SC_600_ASSET_PATH, NOTO_SANS_SC_ASSET_PATH, notoSansSc500FontFilePath, notoSansSc600FontFilePath, notoSansScFontFilePath } from "@molis-ai/molis-work-design-system";
 import { inspectLocaleSet, parseUiLanguageCatalog } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createLocalWebAssets } from "@molis-ai/molis-work-app-local-host";
 import { parseShippedLanguageFile } from "./fixtures/shipped-language-file.js";
 
 // The one table of what ships with the product (specs/font-and-skin-system/a-section-contract.md §1.3, §3.6). What a row says of a file, and that nothing ships without a row.
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
-const PACKAGE_DIRECTORIES: Readonly<Record<string, string>> = { "@molis-ai/molis-work-design-system": "packages/design-system", "@molis-ai/molis-work-app-workbench": "apps/workbench", "@molis-ai/molis-work-im-ui": "packages/im-ui" };
+const PACKAGE_DIRECTORIES: Readonly<Record<string, string>> = { "@molis-ai/molis-work-design-system": "packages/design-system", "@molis-ai/molis-work-app-workbench": "apps/workbench" };
 const NOT_REGISTERED = new Set(["packages/design-system/fonts/README.md", "packages/design-system/resources/registry.json"]);
 const directoryOf = (name: string) => PACKAGE_DIRECTORIES[name] ?? assert.fail(`登记表的包 ${name} 不认识，在 PACKAGE_DIRECTORIES 加上它`);
 const RESOURCES = BASELINE_REGISTRY.resources;
@@ -66,28 +68,44 @@ test("FSS-58 the package's files cover every row, so a release carries them", ()
   }
 });
 
-test("FSS-58 a row's route is the literal Local Host serves, which the page-asset gate reads", () => {
-  const webAssets = readFileSync(path.join(ROOT, "apps/local-host/src/web-assets.ts"), "utf8");
-  const routes = RESOURCES.flatMap((row) => row.route ?? []);
+const serve = (pathname: string): Promise<{ status: number; type: string; body: Buffer }> => new Promise((resolve, reject) => {
+  const assets = createLocalWebAssets({ ptyClientFilePath: () => "/missing-pty-client.js", renderer: {
+    renderMolisWorkWorkbenchClientScript: () => "", renderMolisWorkWorkbenchStylesheet: () => "", renderMolisWorkArrivalStylesheet: () => "", renderMolisWorkSettingsStylesheet: () => "" } });
+  const server = createServer((request, response) => { if (!assets.serveWorkbenchAsset(request, response, pathname)) { response.statusCode = 404; response.end(); } });
+  server.listen(0, "127.0.0.1", () => {
+    const address = server.address();
+    if (!address || typeof address === "string") { server.close(); reject(new Error("no port")); return; }
+    fetch(`http://127.0.0.1:${address.port}/`).then(async (response) => {
+      const body = Buffer.from(await response.arrayBuffer());
+      server.close(() => resolve({ status: response.status, type: response.headers.get("content-type") ?? "", body }));
+    }).catch((error) => server.close(() => reject(error)));
+  });
+});
+
+test("FSS-58 Local Host serves each row's route with the row's own file", async () => {
+  const routed = RESOURCES.filter((row) => row.route !== undefined);
   const folioRoutes = FOLIO_ASSET_IDS.map(id => `/assets/${id.slice("font.".length)}.woff2`);
-  assert.deepEqual([...routes].sort(), [INTER_VARIABLE_ASSET_PATH, NOTO_SANS_SC_ASSET_PATH, NOTO_SANS_SC_500_ASSET_PATH, NOTO_SANS_SC_600_ASSET_PATH, ...folioRoutes].sort());
-  for (const route of routes) assert.ok(webAssets.includes(`case "${route}":`), route);
+  assert.deepEqual(routed.map((row) => row.route!).sort(), [INTER_VARIABLE_ASSET_PATH, NOTO_SANS_SC_ASSET_PATH, NOTO_SANS_SC_500_ASSET_PATH, NOTO_SANS_SC_600_ASSET_PATH, ...folioRoutes].sort());
+  for (const row of routed) {
+    const served = await serve(row.route!);
+    assert.equal(served.status, 200, row.route);
+    assert.equal(served.type, "font/woff2", row.route);
+    if (row.kind === "font" || row.kind === "asset") assert.equal(createHash("sha256").update(served.body).digest("hex"), row.sha256, `${row.route} serves ${row.path}`);
+  }
 });
 
 test("FSS-58 the two font rows keep Local Host off the path the release does not have", () => {
-  assert.doesNotMatch(readFileSync(path.join(ROOT, "apps/local-host/src/web-assets.ts"), "utf8"), /\.\.\/packages\//u);
-  // The files on disk come from the rows' path as the routes come from their route: typeface.ts writes neither (#1976 review ② item 5).
+  // The files on disk come from the rows' path as the routes come from their route (#1976 review ② item 5).
   const fileOf = (id: string) => path.join(ROOT, directoryOf(RESOURCES.find((row) => row.id === id)!.package), RESOURCES.find((row) => row.id === id)!.path);
   assert.equal(interVariableFontFilePath(), fileOf("font.inter-latin-variable"));
   assert.equal(notoSansScFontFilePath(), fileOf("font.noto-sans-sc-400"));
   assert.equal(notoSansSc500FontFilePath(), fileOf("font.noto-sans-sc-500-common"));
   assert.equal(notoSansSc600FontFilePath(), fileOf("font.noto-sans-sc-600-common"));
-  assert.doesNotMatch(readFileSync(path.join(ROOT, "packages/design-system/src/typeface.ts"), "utf8"), /\.woff2/u);
 });
 
 test("FSS-58 a language directory's files parse, are the row's owner's, and agree with each other", () => {
   const rows = RESOURCES.filter((row) => row.kind === "locale");
-  assert.deepEqual(rows.map((row) => row.owner), ["workbench", "im-ui"]);
+  assert.deepEqual(rows.map((row) => row.owner), ["workbench"]);
   const catalog = parseUiLanguageCatalog(readFileSync(path.join(ROOT, "apps/workbench/resources/languages.json"), "utf8"));
   assert.ok(catalog.ok);
   for (const row of rows) {
@@ -101,6 +119,7 @@ test("FSS-58 a language directory's files parse, are the row's owner's, and agre
         assert.equal(`${parsed.value.locale}.json`, name, `${file}: the file is named for its language`);
         return parsed.value;
       });
+      assert.ok(catalog.ok);
       assert.deepEqual(inspectLocaleSet(packs, { default: catalog.value.default, directory }), [], directory);
       return packs;
     }
@@ -233,61 +252,25 @@ test("FSS-34 the same Workbench build discovers and serves a language added only
     const rule = "Reply to the person in British English unless they explicitly ask for another language this round.";
     writeFileSync(path.join(host, "prompts/reply-language/en-GB.md"), rule + "\n");
     assert.deepEqual(authority(), { prompt_id: "reply-language", version: 2, body: rule });
-    const imSource = path.join(ROOT, "packages/im-ui"), im = path.join(scratch, "im");
-    for (const item of ["package.json", "dist", "resources", "node_modules"]) cpSync(path.join(imSource, item), path.join(im, item), { recursive: true });
-    const imLink = path.join(host, "node_modules/@molis-ai/molis-work-im-ui");
-    rmSync(imLink); symlinkSync(im, imLink);
-    const discussion = () => JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", String.raw`
-      import http from "node:http";
-      import { createLocalImServer } from "./host/dist/im-server.js";
-      import { resolveWebLocaleChoice, runWithLocale } from "./host/dist/web-locale.js";
-      const im = createLocalImServer(process.cwd() + "/discussion-home");
-      let origin = "";
-      const server = http.createServer((request, response) => {
-        const { tag, source } = resolveWebLocaleChoice(undefined, request.headers["accept-language"]);
-        void runWithLocale(tag, () => im.handle(request, response, new URL(request.url, origin), origin), source);
-      });
-      await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-      origin = "http://127.0.0.1:" + server.address().port;
-      try {
-        const response = await fetch(origin + "/im?embedded=1", { headers: { "accept-language": "en-GB" } });
-        const html = await response.text();
-        const projection = JSON.parse(html.match(/id="im-locale-pack">([^<]+)</)[1]);
-        process.stdout.write(JSON.stringify({ status: response.status, language: projection.language, packs: projection.packs.map(pack => pack.locale),
-          title: html.match(/<title>([^<]+)<\/title>/)[1], placeholder: html.match(/id="im-group-input"[^>]+placeholder="([^"]+)"/)[1] }));
-      } finally { im.stop(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); im.close(); }
-    `], { cwd: scratch, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }));
-    const { name: _name, ...language } = descriptor;
-    assert.deepEqual(discussion(), { status: 200, language, packs: ["zh", "en"], title: "Project discussion · Molis Work", placeholder: "Write a message…" });
-    const imLocale = path.join(im, "resources/locales/en.json"), imEnglish = JSON.parse(readFileSync(imLocale, "utf8"));
-    delete imEnglish.messages["im-ui.message.group-placeholder"];
-    writeFileSync(imLocale, JSON.stringify(imEnglish));
-    writeFileSync(path.join(im, "resources/locales/en-GB.json"), JSON.stringify({ ...imEnglish, locale: "en-GB", messages: { "im-ui.page.title": "Project conversation · Molis Work" } }));
-    const selected = discussion();
-    assert.equal(selected.title, "Project conversation · Molis Work");
-    assert.equal(selected.placeholder, "发送消息…", "a word missing from the exact and base IM packs uses its owner default");
-    assert.deepEqual(selected.language, language);
-    assert.equal(selected.packs[0], "zh");
-    assert.deepEqual(selected.packs.slice(1).sort(), ["en", "en-GB"]);
     const messages = { ...registeredPack.messages }; delete messages["workbench.language.retry"];
     writeFileSync(packPath, JSON.stringify({ ...registeredPack, messages }));
     assert.throws(probe, /workbench\.language\.retry/, "an incomplete selected platform pack is refused");
   } finally { rmSync(scratch, { recursive: true, force: true }); }
 });
 
-test("FSS-34 a platform language descriptor refuses malformed or unknown values", () => {
+test("FSS-34 a platform language descriptor refuses malformed values while ignoring unknown fields and format_version", () => {
   const row = { tag: "en", html_lang: "en", intl: "en-US", direction: "ltr", name: "English" };
   const catalog = { format_version: 1, default: "en", languages: [row] };
+  assert.ok(parseUiLanguageCatalog(JSON.stringify({ ...catalog, format_version: 2 })).ok);
+  assert.ok(parseUiLanguageCatalog(JSON.stringify({ ...catalog, path: "unregistered" })).ok);
+  assert.ok(parseUiLanguageCatalog(JSON.stringify(catalog).padEnd(70_000)).ok);
   for (const [source, code] of [
-    [JSON.stringify({ ...catalog, format_version: 2 }), "ui.file_format_version"],
-    [JSON.stringify({ ...catalog, path: "unregistered" }), "ui.file_unknown_field"],
     [JSON.stringify({ ...catalog, default: "fr" }), "ui.language_default"],
     [JSON.stringify({ ...catalog, languages: [row, row] }), "ui.language_tag"],
     [JSON.stringify({ ...catalog, languages: [{ ...row, tag: "../en" }] }), "ui.language_tag"],
     [JSON.stringify({ ...catalog, languages: [{ ...row, intl: "zz-ZZ" }] }), "ui.language_intl"],
     [JSON.stringify({ ...catalog, languages: [{ ...row, direction: "auto" }] }), "ui.language_direction"],
     [JSON.stringify({ ...catalog, languages: [{ ...row, name: "<English>" }] }), "ui.language_name"],
-    [" ".repeat(70_000), "ui.file_too_large"],
   ]) {
     const parsed = parseUiLanguageCatalog(source);
     assert.ok(!parsed.ok && parsed.problems.some(problem => problem.code === code), code);

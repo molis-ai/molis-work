@@ -1,13 +1,13 @@
 //! Directory access is granted by AppKit, never by a path supplied by web content.
 use crate::loopback_http;
-use crate::native_language::tr;
+use crate::native_language::{text, words};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager, Url, WebviewWindow};
 
-pub(crate) const IDS: [&str; 4] = ["downloads", "documents", "desktop", "custom"];
+const DEFAULT_IDS: [&str; 4] = ["downloads", "documents", "desktop", "custom"];
 
 #[derive(Default)]
 pub(crate) struct ContextDirectoryState {
@@ -90,20 +90,48 @@ pub(crate) struct DirectoryRecord {
 type Records = BTreeMap<String, DirectoryRecord>;
 
 fn valid_id(id: &str) -> Result<(), String> {
-    if IDS.contains(&id) {
+    let bytes = id.as_bytes();
+    if (1..=128).contains(&bytes.len())
+        && bytes[0].is_ascii_alphanumeric()
+        && bytes
+            .iter()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+    {
         Ok(())
     } else {
-        Err(tr(
-            "未知的文件夹来源。",
-            "Unknown folder source.",
-            "不明なフォルダー種別です。",
-        )
-        .into())
+        Err(text(words::FOLDERS_UNKNOWN_FOLDER_SOURCE).into())
     }
 }
 
 pub(crate) fn directory_name(id: &str) -> String {
     crate::native_language::folder_name(id)
+}
+
+fn directory_name_for(id: &str, path: Option<&str>) -> String {
+    if DEFAULT_IDS.contains(&id) {
+        return directory_name(id);
+    }
+    path.and_then(|value| Path::new(value).file_name())
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| directory_name(id))
+}
+
+fn status_list(
+    records: &Records,
+    mut resolve: impl FnMut(&str, Option<&DirectoryRecord>) -> DirectoryStatus,
+) -> Vec<DirectoryStatus> {
+    let mut statuses: Vec<DirectoryStatus> = DEFAULT_IDS
+        .iter()
+        .map(|id| resolve(id, records.get(*id)))
+        .collect();
+    for (id, record) in records {
+        if !DEFAULT_IDS.contains(&id.as_str()) {
+            statuses.push(resolve(id, Some(record)));
+        }
+    }
+    statuses
 }
 
 fn unconnected(id: &str) -> DirectoryStatus {
@@ -123,26 +151,16 @@ fn trusted_location(label: &str, url: &Url) -> bool {
         && url.port_or_known_default() == Some(crate::host_port::port())
         && url.username().is_empty()
         && url.password().is_none()
-        && url.path() == "/onboarding"
 }
 
 pub(crate) fn validate_caller(window: &WebviewWindow) -> Result<(), String> {
-    let url = window.url().map_err(|_| {
-        tr(
-            "无法确认当前页面来源。",
-            "Couldn’t verify the folder access request.",
-            "フォルダーアクセス元のページを確認できませんでした。",
-        )
-    })?;
+    let url = window
+        .url()
+        .map_err(|_| text(words::FOLDERS_COULDNT_VERIFY_FOLDER_ACCESS_REQUEST))?;
     if trusted_location(window.label(), &url) {
         Ok(())
     } else {
-        Err(tr(
-            "只有在主窗口的工作准备页面里才能授权文件夹。",
-            "Folders can only be authorized from the setup page in the main window.",
-            "フォルダーの許可はメインウィンドウのセットアップ画面からのみ行えます。",
-        )
-        .into())
+        Err(text(words::FOLDERS_FOLDERS_CAN_ONLY_AUTHORIZED_FROM).into())
     }
 }
 
@@ -156,56 +174,30 @@ fn store_path(app: &AppHandle) -> Result<PathBuf, String> {
         Some(value) if !value.is_empty() => {
             let path = PathBuf::from(value);
             if !path.is_absolute() {
-                return Err(tr(
-                    "数据目录配置无效，请使用完整路径。",
-                    "The configured data folder path must be an absolute path.",
-                    "データフォルダーのパスには絶対パスを指定してください。",
-                )
-                .into());
+                return Err(text(words::FOLDERS_CONFIGURED_DATA_FOLDER_PATH_MUST).into());
             }
             path
         }
-        _ => app.path().app_data_dir().map_err(|_| {
-            tr(
-                "找不到应用数据目录。",
-                "Couldn’t locate the app data folder.",
-                "アプリのデータフォルダーが見つかりません。",
-            )
-        })?,
+        _ => app
+            .path()
+            .app_data_dir()
+            .map_err(|_| text(words::FOLDERS_COULDNT_LOCATE_APP_DATA_FOLDER))?,
     };
     Ok(root.join("directory-access").join("bookmarks.json"))
 }
 
 fn load_records(path: &Path) -> Result<Records, String> {
     match std::fs::read(path) {
-        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| {
-            tr(
-                "已保存的文件夹授权记录损坏了，重新选择一次文件夹即可恢复。",
-                "Saved folder permissions are damaged. Select the folder again to reconnect.",
-                "保存されたフォルダー権限のデータが破損しています。フォルダーを選び直してください。",
-            )
-            .into()
-        }),
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map_err(|_| text(words::FOLDERS_SAVED_FOLDER_PERMISSIONS_ARE_DAMAGED).into()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Records::new()),
-        Err(_) => Err(tr(
-            "暂时读不到已保存的文件夹授权。",
-            "Couldn’t read saved folder permissions.",
-            "保存されたフォルダー権限を読み込めませんでした。",
-        )
-        .into()),
+        Err(_) => Err(text(words::FOLDERS_COULDNT_READ_SAVED_FOLDER_PERMISSIONS).into()),
     }
 }
 
 fn save_records(path: &Path, records: &Records) -> Result<(), String> {
     use std::io::Write;
-    let save_err = || {
-        tr(
-            "没能保存文件夹授权，请稍后再试。",
-            "Couldn’t save folder permissions. Please try again.",
-            "フォルダー権限を保存できませんでした。もう一度お試しください。",
-        )
-        .to_string()
-    };
+    let save_err = || text(words::FOLDERS_COULDNT_SAVE_FOLDER_PERMISSIONS_PLEASE).to_string();
     let directory = path.parent().ok_or_else(save_err)?;
     std::fs::create_dir_all(directory).map_err(|_| save_err())?;
     #[cfg(unix)]
@@ -230,35 +222,46 @@ fn save_records(path: &Path, records: &Records) -> Result<(), String> {
     std::fs::rename(&temporary, path).map_err(|_| save_err())
 }
 
-fn status_for(id: &str, record: Option<&DirectoryRecord>) -> DirectoryStatus {
+fn status_for_with_refresh(
+    id: &str,
+    record: Option<&DirectoryRecord>,
+    on_refresh: &mut dyn FnMut(DirectoryRecord),
+) -> DirectoryStatus {
     let Some(record) = record else {
         return unconnected(id);
     };
     #[cfg(target_os = "macos")]
-    let access = crate::context_directories_macos::access(record).map(|scope| scope.path.clone());
+    let access = crate::context_directories_macos::access(record).map(|scope| {
+        if let Some(refreshed) = scope.refreshed.clone() {
+            on_refresh(refreshed);
+        }
+        scope.path.clone()
+    });
     #[cfg(not(target_os = "macos"))]
-    let access: Result<String, String> = Err(tr(
-        "文件夹授权目前仅支持 macOS 桌面应用。",
-        "Folder authorization is currently available only in the macOS desktop app.",
-        "フォルダーの許可は現在 macOS デスクトップアプリでのみ利用できます。",
-    )
-    .into());
+    let access: Result<String, String> = {
+        let _ = on_refresh;
+        Err(text(words::FOLDERS_FOLDER_AUTHORIZATION_CURRENTLY_AVAILABLE_ONLY).into())
+    };
     match access {
         Ok(path) => DirectoryStatus {
             id: id.into(),
-            name: directory_name(id),
+            name: directory_name_for(id, Some(&path)),
             path: Some(path),
             state: "ready".into(),
             message: None,
         },
         Err(message) => DirectoryStatus {
             id: id.into(),
-            name: directory_name(id),
+            name: directory_name_for(id, Some(&record.path)),
             path: Some(record.path.clone()),
             state: "unavailable".into(),
             message: Some(message),
         },
     }
+}
+
+fn status_for(id: &str, record: Option<&DirectoryRecord>) -> DirectoryStatus {
+    status_for_with_refresh(id, record, &mut |_| {})
 }
 
 async fn operation<T: Send + 'static>(
@@ -269,26 +272,16 @@ async fn operation<T: Send + 'static>(
     validate_caller(&window)?;
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<ContextDirectoryState>();
-        let _guard = state.operation.lock().map_err(|_| {
-            tr(
-                "文件夹访问暂时不可用，请重新打开应用后再试。",
-                "Folder access is temporarily unavailable. Reopen the app and try again.",
-                "フォルダーアクセスが一時的に利用できません。アプリを開き直してからお試しください。",
-            )
-        })?;
+        let _guard = state
+            .operation
+            .lock()
+            .map_err(|_| text(words::FOLDERS_FOLDER_ACCESS_TEMPORARILY_UNAVAILABLE_REOPEN))?;
         validate_caller(&window)?;
         let path = store_path(&app)?;
         action(&app, &window, &path)
     })
     .await
-    .map_err(|_| {
-        tr(
-            "文件夹读取中断了，请再试一次。",
-            "Folder access was interrupted. Please try again.",
-            "フォルダーの処理が中断されました。もう一度お試しください。",
-        )
-        .to_string()
-    })?
+    .map_err(|_| text(words::FOLDERS_FOLDER_ACCESS_WAS_INTERRUPTED_PLEASE).to_string())?
 }
 
 #[tauri::command]
@@ -297,11 +290,20 @@ pub async fn context_directory_status(
     window: WebviewWindow,
 ) -> Result<Vec<DirectoryStatus>, String> {
     operation(app, window, |_, _, path| {
-        let records = load_records(path)?;
-        Ok(IDS
-            .iter()
-            .map(|id| status_for(id, records.get(*id)))
-            .collect())
+        let mut records = load_records(path)?;
+        let mut refreshed: Vec<(String, DirectoryRecord)> = Vec::new();
+        let statuses = status_list(&records, |id, record| {
+            status_for_with_refresh(id, record, &mut |updated| {
+                refreshed.push((id.to_string(), updated));
+            })
+        });
+        if !refreshed.is_empty() {
+            for (id, updated) in refreshed {
+                records.insert(id, updated);
+            }
+            let _ = save_records(path, &records);
+        }
+        Ok(statuses)
     })
     .await
 }
@@ -327,12 +329,7 @@ pub async fn context_directory_authorize(
         #[cfg(not(target_os = "macos"))]
         {
             let _ = (app, window, records);
-            Err(tr(
-                "文件夹授权目前仅支持 macOS 桌面应用。",
-                "Folder authorization is currently available only in the macOS desktop app.",
-                "フォルダーの許可は現在 macOS デスクトップアプリでのみ利用できます。",
-            )
-            .into())
+            Err(text(words::FOLDERS_FOLDER_AUTHORIZATION_CURRENTLY_AVAILABLE_ONLY).into())
         }
     })
     .await
@@ -381,12 +378,7 @@ pub async fn context_directory_preview(
         });
     }
     if ![0, 7, 30, 90].contains(&days) {
-        return Err(tr(
-            "请选择最近 7 天、30 天、90 天或全部。",
-            "Choose the last 7, 30, or 90 days, or all time.",
-            "過去 7 日・30 日・90 日、または全期間から選んでください。",
-        )
-        .into());
+        return Err(text(words::FOLDERS_CHOOSE_LAST_7_30_OR).into());
     }
     let offset = resume_offset.unwrap_or(0);
     operation(app, window, move |app, window, path| {
@@ -394,18 +386,19 @@ pub async fn context_directory_preview(
         state
             .cancel_scan
             .store(false, std::sync::atomic::Ordering::SeqCst);
-        let records = load_records(path)?;
-        let record = records.get(&id).ok_or_else(|| {
-            tr(
-                "请先连接这个文件夹。",
-                "Connect this folder first.",
-                "先にこのフォルダーを接続してください。",
-            )
-        })?;
+        let mut records = load_records(path)?;
+        let record = records
+            .get(&id)
+            .cloned()
+            .ok_or_else(|| text(words::FOLDERS_CONNECT_FOLDER_FIRST))?;
         #[cfg(target_os = "macos")]
         {
             use tauri::Emitter;
-            let scope = crate::context_directories_macos::access(record)?;
+            let scope = crate::context_directories_macos::access(&record)?;
+            if let Some(updated) = scope.refreshed.clone() {
+                records.insert(id.clone(), updated);
+                let _ = save_records(path, &records);
+            }
             let progress_id = id.clone();
             crate::context_directory_files::preview_with_progress(
                 &scope.directory,
@@ -429,12 +422,7 @@ pub async fn context_directory_preview(
         #[cfg(not(target_os = "macos"))]
         {
             let _ = (app, window, record, offset);
-            Err(tr(
-                "文件夹授权目前仅支持 macOS 桌面应用。",
-                "Folder authorization is currently available only in the macOS desktop app.",
-                "フォルダーの許可は現在 macOS デスクトップアプリでのみ利用できます。",
-            )
-            .into())
+            Err(text(words::FOLDERS_FOLDER_AUTHORIZATION_CURRENTLY_AVAILABLE_ONLY).into())
         }
     })
     .await
@@ -449,12 +437,7 @@ fn valid_journey(journey: &str) -> Result<(), String> {
     {
         Ok(())
     } else {
-        Err(tr(
-            "这次准备会话已失效，请刷新页面后重试。",
-            "This setup session isn’t valid. Refresh the page and try again.",
-            "セットアップセッションが無効です。ページを再読み込みしてからもう一度お試しください。",
-        )
-        .into())
+        Err(text(words::FOLDERS_SETUP_SESSION_ISNT_VALID_REFRESH).into())
     }
 }
 
@@ -469,26 +452,13 @@ fn stage_on_host(
 ) -> Result<StagedFile, String> {
     use crate::context_directory_files::{stream_one, StreamFailure};
     use std::io::Write;
-    let unreachable = || {
-        tr(
-            "暂时连不上 Molis Work 服务，请稍后再试。",
-            "Can’t reach the Molis Work service right now. Please try again in a moment.",
-            "現在 Molis Work サービスに接続できません。少し待ってからもう一度お試しください。",
-        )
-        .to_string()
-    };
+    let unreachable = || text(words::FOLDERS_CANT_REACH_MOLIS_WORK_SERVICE).to_string();
     let token = crate::web_identity::control_token()?;
     let mut target = Url::parse(&format!(
         "{}/api/onboarding/context/{journey}/files",
         crate::host_port::origin()
     ))
-    .map_err(|_| {
-        tr(
-            "这次准备会话已失效，请刷新页面后重试。",
-            "This setup session isn’t valid. Refresh the page and try again.",
-            "セットアップセッションが無効です。ページを再読み込みしてからもう一度お試しください。",
-        )
-    })?;
+    .map_err(|_| text(words::FOLDERS_SETUP_SESSION_ISNT_VALID_REFRESH))?;
     target.query_pairs_mut().append_pair("path", &expected.path);
     let mut stream = loopback_http::open(
         crate::host_port::address(),
@@ -551,14 +521,9 @@ fn stage_on_host(
             staged: Some(staged),
             reason: None,
         }),
-        _ => Err(answer.error.unwrap_or_else(|| {
-            tr(
-                "这份文件没能存下，请再试一次。",
-                "Couldn’t save this file. Please try again.",
-                "このファイルを保存できませんでした。もう一度お試しください。",
-            )
-            .into()
-        })),
+        _ => Err(answer
+            .error
+            .unwrap_or_else(|| text(words::FOLDERS_COULDNT_SAVE_FILE_PLEASE_TRY).into())),
     }
 }
 
@@ -573,28 +538,24 @@ pub async fn context_directory_stage(
     valid_id(&id)?;
     valid_journey(&journey)?;
     operation(app, window, move |_, _, path| {
-        let records = load_records(path)?;
-        let record = records.get(&id).ok_or_else(|| {
-            tr(
-                "请先连接这个文件夹。",
-                "Connect this folder first.",
-                "先にこのフォルダーを接続してください。",
-            )
-        })?;
+        let mut records = load_records(path)?;
+        let record = records
+            .get(&id)
+            .cloned()
+            .ok_or_else(|| text(words::FOLDERS_CONNECT_FOLDER_FIRST))?;
         #[cfg(target_os = "macos")]
         {
-            let scope = crate::context_directories_macos::access(record)?;
+            let scope = crate::context_directories_macos::access(&record)?;
+            if let Some(updated) = scope.refreshed.clone() {
+                records.insert(id.clone(), updated);
+                let _ = save_records(path, &records);
+            }
             stage_on_host(&scope.directory, &journey, &file)
         }
         #[cfg(not(target_os = "macos"))]
         {
             let _ = (record, journey, file);
-            Err(tr(
-                "文件夹授权目前仅支持 macOS 桌面应用。",
-                "Folder authorization is currently available only in the macOS desktop app.",
-                "フォルダーの許可は現在 macOS デスクトップアプリでのみ利用できます。",
-            )
-            .into())
+            Err(text(words::FOLDERS_FOLDER_AUTHORIZATION_CURRENTLY_AVAILABLE_ONLY).into())
         }
     })
     .await
@@ -604,25 +565,42 @@ pub async fn context_directory_stage(
 mod tests {
     use super::*;
     #[test]
-    fn caller_is_only_the_main_local_onboarding_page() {
+    fn caller_accepts_any_local_main_window_route_and_enforces_c01_loopback_origin() {
         for address in [
-            "http://127.0.0.1:4173/onboarding?desktop=1",
+            "http://127.0.0.1:4173/onboarding",
+            "http://127.0.0.1:4173/onboarding/child",
+            "http://127.0.0.1:4173/projects/a",
+            "http://127.0.0.1:4173/settings/directories",
+            "http://127.0.0.1:4173/",
             "http://localhost:4173/onboarding",
-            "http://[::1]:4173/onboarding?desktop=1",
+            "http://localhost:4173/projects/a",
             "http://[::1]:4173/onboarding",
+            "http://[::1]:4173/settings/directories",
         ] {
-            assert!(trusted_location("main", &Url::parse(address).unwrap()));
-            assert!(!trusted_location("capsule", &Url::parse(address).unwrap()));
+            assert!(
+                trusted_location("main", &Url::parse(address).unwrap()),
+                "{address}"
+            );
+            assert!(
+                !trusted_location("capsule", &Url::parse(address).unwrap()),
+                "{address}"
+            );
+            assert!(
+                !trusted_location("other", &Url::parse(address).unwrap()),
+                "{address}"
+            );
         }
         for address in [
             "https://127.0.0.1:4173/onboarding",
-            "https://[::1]:4173/onboarding",
+            "https://[::1]:4173/projects/a",
             "http://127.0.0.1:4339/onboarding",
-            "http://[::1]:4339/onboarding",
+            "http://[::1]:4339/projects/a",
+            "http://127.0.0.2:4173/projects/a",
+            "http://169.254.169.254:4173/latest/meta-data",
             "http://example.com:4173/onboarding",
-            "http://localhost:4173/onboarding/child",
-            "http://localhost:4173/projects/a",
             "http://user@localhost:4173/onboarding",
+            "http://user:pass@127.0.0.1:4173/projects/a",
+            "tauri://localhost/index.html",
         ] {
             assert!(
                 !trusted_location("main", &Url::parse(address).unwrap()),
@@ -631,10 +609,84 @@ mod tests {
         }
     }
     #[test]
-    fn unconnected_status_has_no_path_and_cannot_access_a_directory() {
+    fn directory_ids_allow_multiple_custom_slots_and_enforce_c03_safety() {
         assert_eq!(status_for("downloads", None).state, "unconnected");
         assert!(status_for("downloads", None).path.is_none());
-        assert!(valid_id("../../etc").is_err());
+        for accepted in [
+            "downloads",
+            "documents",
+            "desktop",
+            "custom",
+            "custom-2",
+            "work_notes",
+            "550e8400-e29b-41d4-a716-446655440000",
+        ] {
+            assert!(valid_id(accepted).is_ok(), "{accepted}");
+        }
+        let too_long = "a".repeat(129);
+        for refused in [
+            "",
+            ".",
+            "..",
+            "../../etc",
+            "/etc/passwd",
+            "a/b",
+            "a\\b",
+            "foo\0bar",
+            ".ssh",
+            "-leading",
+            "_leading",
+            "with space",
+            too_long.as_str(),
+        ] {
+            assert!(valid_id(refused).is_err(), "{refused}");
+        }
+        let mut records = Records::new();
+        records.insert(
+            "custom".into(),
+            DirectoryRecord {
+                path: "/tmp/first".into(),
+                bookmark: "b1".into(),
+            },
+        );
+        records.insert(
+            "custom-2".into(),
+            DirectoryRecord {
+                path: "/tmp/research-notes".into(),
+                bookmark: "b2".into(),
+            },
+        );
+        records.insert(
+            "work_docs".into(),
+            DirectoryRecord {
+                path: "/tmp/client-work".into(),
+                bookmark: "b3".into(),
+            },
+        );
+        let list = status_list(&records, |id, record| match record {
+            Some(entry) => DirectoryStatus {
+                id: id.into(),
+                name: directory_name_for(id, Some(&entry.path)),
+                path: Some(entry.path.clone()),
+                state: "ready".into(),
+                message: None,
+            },
+            None => unconnected(id),
+        });
+        let ids: Vec<&str> = list.iter().map(|entry| entry.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            vec![
+                "downloads",
+                "documents",
+                "desktop",
+                "custom",
+                "custom-2",
+                "work_docs"
+            ]
+        );
+        assert_eq!(list[4].name, "research-notes");
+        assert_eq!(list[5].name, "client-work");
     }
     #[test]
     fn records_persist_and_forget_without_touching_imports() {
@@ -657,11 +709,25 @@ mod tests {
                 bookmark: "fixture-data".into(),
             },
         );
+        records.insert(
+            "custom-2".into(),
+            DirectoryRecord {
+                path: "/fixture-two".into(),
+                bookmark: "fixture-data-2".into(),
+            },
+        );
         save_records(&path, &records).unwrap();
         let mut restored = load_records(&path).unwrap();
         assert_eq!(restored["custom"].bookmark, "fixture-data");
+        assert_eq!(restored["custom-2"].bookmark, "fixture-data-2");
         restored.remove("custom");
         save_records(&path, &restored).unwrap();
+        let after_one = load_records(&path).unwrap();
+        assert!(!after_one.contains_key("custom"));
+        assert_eq!(after_one["custom-2"].bookmark, "fixture-data-2");
+        let mut emptied = after_one;
+        emptied.remove("custom-2");
+        save_records(&path, &emptied).unwrap();
         assert!(load_records(&path).unwrap().is_empty());
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }

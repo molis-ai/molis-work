@@ -1,12 +1,14 @@
+import type { PluginUuid } from "../platform/plugin-identity.js";
+import { UUID_PATTERN } from "../platform/uuid.js";
+import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "../platform/refresh.js";
 import type { TextRef } from "../platform/ui.js";
-import type { ContractDescriptor } from "../platform/package.js";
 import { defineErrorCodes, inputSchemaFor, type ActionDefinition, type ActionMetadata, type ActionSchema } from "../platform/actions.js";
 import {
-  MATERIAL_ORIGIN_ANSWER_SCHEMA, MATERIAL_ORIGIN_QUERY_SCHEMA, MATERIAL_ORIGIN_SCHEMA, MATERIAL_ORIGINS_MAX, MATERIAL_RECENT_KEEP, MATERIAL_RECENT_RECORD_MAX, MATERIAL_REF_SCHEMA,
+  MATERIAL_ORIGIN_ANSWER_SCHEMA, MATERIAL_ORIGIN_QUERY_SCHEMA, MATERIAL_ORIGIN_SCHEMA, MATERIAL_REF_SCHEMA,
   type MaterialOriginAnswer, type MaterialOriginQuery, type MaterialRef, type RecentMaterial,
 } from "../platform/project-materials.js";
 
-export { directoryInputOnly, projectDirectoryErrors } from "./projects-errors.js";
+export { directoryReadOnly, projectDirectoryErrors } from "./projects-errors.js";
 
 // Keep the Catalog's current transport classification; project absence is a 404.
 const projectErrors = defineErrorCodes("catalog", {
@@ -14,7 +16,6 @@ const projectErrors = defineErrorCodes("catalog", {
   plugin_not_found: "invalid",
   project_not_found: "not_found",
   project_storage_invalid: "invalid",
-  project_name_conflict: "conflict",
   /** `personal` is the reserved personal-space partition (S-personal-partition-reserved): no entry may create, take, rename, recycle or delete it. */
   personal_space: "invalid",
 });
@@ -26,14 +27,8 @@ const workspaceErrors = defineErrorCodes("catalog.context", {
 
 export const projectCatalogErrors = { ...projectErrors, ...workspaceErrors };
 
-
-export const modulesProjectsContract = {
-  contractId: "io.molis.work.module.projects.v1",
-  kind: "module",
-  schemaVersion: 1,
-  maturity: "partial",
-  ssot: "docs/modules/projects.md",
-} as const satisfies ContractDescriptor;
+/** The projects module's contract id; sync names the project catalog's owner by it. */
+export const PROJECTS_CONTRACT_ID = "io.molis.work.module.projects.v1";
 
 /** One project, one database: `project_id` names both the catalog entry and the Goals board inside it. */
 export interface ProjectRecord {
@@ -43,7 +38,7 @@ export interface ProjectRecord {
   display_name: string;
   database_path: string;
   source: "created";
-  data_class: "user" | "regenerable_demo";
+  data_class: "user";
   created_at: string;
   updated_at: string;
 }
@@ -53,12 +48,8 @@ export interface ProjectSelection {
   display_name: string;
 }
 
-/**
- * A project plugin id is an open string validated at runtime against the
- * installed registry, not a closed literal set. Adding a Plugin is an install,
- * not a schema migration.
- */
-export type ProjectPluginId = string;
+/** A partition member is named by its Manifest UUID in storage, sync and actions. */
+export type ProjectPluginId = PluginUuid;
 
 /**
  * What the Host knows is installable right now. Projects validates against this
@@ -102,7 +93,7 @@ export interface VersionedProjectPluginMembership extends ProjectPluginMembershi
 export interface SetProjectPluginInput {
   plugin_id: ProjectPluginId;
   enabled: boolean;
-  expected_revision: string;
+  expected_revision?: string;
 }
 
 /** One plugin to turn on or off in the call's partition (`partitions.plugins.set@1`); its companions follow it as with one change. */
@@ -118,7 +109,7 @@ export interface PartitionPluginChange {
  */
 export interface SetPartitionPluginsInput {
   changes: PartitionPluginChange[];
-  expected_revision: string;
+  expected_revision?: string;
 }
 
 /** A partition's plugin members, with the revision a later write names. The partition is the call's, never the input's. */
@@ -139,8 +130,8 @@ export interface ProjectWorkspaceMembership {
   workspace_name: string;
   realpath_verified: boolean;
   project_id: string;
-  /** What the folder is to this project; one membership carries `output` per project (specs/shared-sources-and-surfaces §3). */
-  roles: DirectoryRole[];
+  /** Whether this folder is the project's default working directory (one per project, batch 113 D-10). */
+  default: boolean;
   /**
    * Who made the relation: the person's id (`LOCAL_PERSON_ACTOR_ID`), `binding:<actor>` when a tool binding brought it in,
    * `molis-work-upgrade` for catalog-upgraded default outputs with no person-linked sibling, or plain actor ids written before P-1.
@@ -159,28 +150,36 @@ export interface ProjectWorkspaceDirectoryRecord extends ProjectWorkspaceRef {
   updated_at: string;
 }
 
-/** Links a local folder to a project as an input; the folder's row is found by its verified path, and a new one gets a new id. */
+/**
+ * Links a local folder to a project; the folder's row is found by its verified path, and a new one gets a new id. The person choosing
+ * the folder is the consent (batch 113 D-10, D-16): no second confirmation is asked, and removing it again is one click.
+ */
 export interface AddWorkspaceProjectInput {
   canonical_path: string;
   project_id: string;
   actor_id: string;
-  user_confirmed: boolean;
 }
 
-/** The interface calls `input` 参考 and `output` 输出. */
-export type DirectoryRole = "input" | "output";
+/**
+ * A folder's one switch in a project (batch 113 D-10, the two-layer model): the interface calls them 只读 and 可读写. It is the person's,
+ * kept in the unified permission service (`dir:write:<workspace_id>` in the project's partition); a folder the person linked and the
+ * project's default location are read-write until the person says otherwise, a folder a tool's binding brought in is read.
+ */
+export type DirectoryAccess = "read" | "read_write";
 
 export interface ProjectDirectory extends ProjectWorkspaceRef {
-  /** One folder is linked once: when it is both input and output, `roles` has both. */
-  roles: DirectoryRole[];
+  /** Read-write: written in and run in; read: read only. Every project folder is readable. */
+  access: DirectoryAccess;
+  /** The project's default working directory: where a round, a terminal or a write that names no folder goes. Exactly one, always read-write. */
+  default: boolean;
   /**
-   * `missing`: a linked folder that is no longer there (the person repairs it). `not_created`: the project's default output directory, which
+   * `missing`: a linked folder that is no longer there (the person repairs it). `not_created`: the project's default location, which
    * is made the first time something starts there to write or run (SSC-24); a read makes nothing and answers that it is not there yet.
    */
   state: "ok" | "missing" | "not_created";
 }
 
-/** Which folder a directory is named by: an existing one, a path to link, or the project's default location. */
+/** Which folder a directory is named by: an existing one, a path to link, or the project's default location (`outputs/<project_id>`). */
 export type DirectoryTarget =
   | { workspace_id: string }
   | { workspace_path: string }
@@ -188,74 +187,72 @@ export type DirectoryTarget =
 
 /** One change of `projects.directories.*`: the action's input without `expected_revision`, which `ChangeDirectoriesInput` carries. */
 export type DirectoryChange =
-  | { kind: "add_input"; workspace_path: string }
-  | { kind: "remove_input"; workspace_id: string }
-  | { kind: "set_output"; target: DirectoryTarget }
+  | { kind: "add"; workspace_path: string; access?: DirectoryAccess }
+  | { kind: "remove"; workspace_id: string }
+  /** The access itself is written to the unified permission service by the Host; the catalog checks the folder. */
+  | { kind: "set_access"; workspace_id: string; access: DirectoryAccess }
+  | { kind: "set_default"; target: DirectoryTarget }
   | { kind: "repair"; workspace_id: string; workspace_path: string }
   | { kind: "map_source"; source_workspace_id: string; target: DirectoryTarget }
   | { kind: "unmap_source"; source_workspace_id: string }
-  /** Whether rounds read the repository's instruction files. Turning it on confirms the current output as the person's (batch12-design §3.2). */
+  /** Whether rounds read the repository's instruction files. Turning it on confirms the current default directory as the person's (batch12-design §3.2). */
   | { kind: "set_instructions"; off: boolean };
 
 export interface ChangeDirectoriesInput {
   project_id: string;
   actor_id: string;
   change: DirectoryChange;
-  /** The `ProjectDirectories.revision` the change was made from; a newer one refuses it with `actions.conflict`. */
-  expected_revision: string;
+  /** Optional observation revision from the caller (informational; single-user local writes do not block on stale revision). */
+  expected_revision?: string;
 }
 
 export interface ProjectDirectories {
   project_id: string;
-  /** Exactly one carries `output`, also in a project with no local input (the default location the owner creates with the project). */
+  /**
+   * Every folder of the project, each read or read-write; exactly one is `default` (at first the default location the owner creates with
+   * the project). The same folder may be linked to several projects at once, each with its own access (batch 113 D-10).
+   */
   directories: ProjectDirectory[];
   /** Ids only, no paths. Kept on this device alone and never synced. */
   source_links: { source_workspace_id: string; workspace_id: string }[];
   /**
-   * Whether a round reads the repository's instruction files (AGENTS.md and the like) in the output (specs/coding-harness-optimization/
-   * batch12-design.md §3). `trusted` is worked out now, never stored: the output is not the default location, the person chose it
+   * Whether a round reads the repository's instruction files (AGENTS.md and the like) in the default directory (specs/coding-harness-optimization/
+   * batch12-design.md §3). `trusted` is worked out now, never stored: the default directory is not the default location, the person chose it
    * (linked it, or confirmed it with `set_instructions`), and reading is not `off`. It adds no permission; it decides only what is read.
-   * `why_not`, only when not trusted, is the first thing a person would change: the output is the default location (choose a folder),
-   * reading is off, or the output is not the person's yet (confirm it); the last two are both undone by `set_instructions` with `off: false`.
+   * `why_not`, only when not trusted, is the first thing a person would change: the default directory is the default location (choose a
+   * folder), reading is off, or the default directory is not the person's yet (confirm it); the last two are undone by `set_instructions` `off: false`.
    */
   instructions: { off: boolean; trusted: boolean; why_not?: "default_output" | "off" | "not_chosen" };
-  /** Where changes commit from, as `expected_revision`. */
+  /** Monotonic observation revision of the project's directories (optional/informational in `expected_revision`). */
   revision: string;
 }
 
-/** What a source link's folder was, for naming it without a path: the project's own earlier default output, another one, or a folder. */
-export type SourceKind = "folder" | "former_default_output" | "other_default_output";
-
 /**
  * What the settings page's route adds to `projects.directories.get@1` for drawing it (`apps/local-host/src/project-workspace-http.ts`):
- * which folder is the default output directory (shown by that name, and offered to set back), whether it is made yet (it is made the
- * first time it is used, SSC-24), and what each source link's folder was. Page-only: not part of the action contract and not versioned.
+ * which folder is the project's default location (shown by that name, and offered to set back as the default directory), and whether it
+ * is made yet (it is made the first time it is used, SSC-24). Page-only: not part of the action contract.
  */
 export interface ProjectDirectoryPage {
   default_output_id: string;
-  /** False only when the default output directory is the output and is not made yet. */
+  /** False only when the default location is linked and is not made yet. */
   default_output_made: boolean;
-  /** What each folder of a source link was (spec §3 「另一台设备上的引用」). */
-  source_kinds: Record<string, SourceKind>;
 }
 
 /**
  * Where a run works, frozen when it starts: this says where, never whether. Every read, write and execution still checks the current
- * roles and grants, so a revoked or removed folder is refused at once. Not `placement`, which names the project partition an object is in.
+ * access and grants, so a folder set read-only, revoked or removed is refused at once. Not `placement`, which names the partition an object is in.
  */
 export interface RunDirectories {
   /** The `ProjectDirectories.revision` read when the run started. */
   directories_revision: string;
-  /** A `workspace_id`. */
-  output: string;
-  /** `workspace_id`s. */
-  inputs: string[];
-  execution: { kind: "output" } | { kind: "worktree"; worktree_id: string };
-}
-
-export interface CreateProjectInput {
-  display_name: string;
-  actor_id: string;
+  /** The default directory's `workspace_id`. */
+  default: string;
+  /** The read-write folders' `workspace_id`s, the default among them. */
+  read_write: string[];
+  /** The read-only folders' `workspace_id`s. */
+  read: string[];
+  /** A read-write folder of the project, or one of the Host's own worktrees of the default directory. */
+  execution: { kind: "folder"; workspace_id: string } | { kind: "worktree"; worktree_id: string };
 }
 
 /**
@@ -351,13 +348,13 @@ export interface ProjectsQueryApi {
   selections(): ProjectSelection[];
   listWorkspaceMemberships(): ProjectWorkspaceMembership[];
   listWorkspaceDirectory(projectId?: string): ProjectWorkspaceDirectoryRecord[];
-  /** This project's inputs and output, as `projects.directories.get@1` answers. */
+  /** This project's folders and their access, as `projects.directories.get@1` answers. */
   projectDirectories(projectId: string): ProjectDirectories;
-  /** Where a read, a write or a run that names no folder goes: the project's one output directory (§3). */
-  outputDirectory(projectId: string): ProjectWorkspaceRef;
+  /** Where a read, a write or a run that names no folder goes: the project's default working directory (batch 113 D-10). */
+  defaultDirectory(projectId: string): ProjectWorkspaceRef;
   /**
-   * The id this project's default output directory has, whether or not it is the output now: a reference to it after the output moved
-   * reads as this project's former default output (`MATERIAL_ORIGIN_NOTES.former_default_output`).
+   * The id this project's default location has, whether or not it is linked now: a reference to it after the person unlinked it reads as
+   * this project's former default location (`MATERIAL_ORIGIN_NOTES.former_default_output`).
    */
   defaultOutputDirectoryId(projectId: string): string;
   /**
@@ -372,9 +369,9 @@ export interface ProjectsQueryApi {
 export interface ProjectsCommandApi {
   addProjectPlugin(input: AddProjectPluginInput): ProjectPluginId[];
   removeProjectPlugin(input: RemoveProjectPluginInput): ProjectPluginMembership;
-  /** Project and actor are supplied by the trusted entry. A stale observation fails with `actions.conflict`. */
+  /** Project and actor are supplied by the trusted entry. Single-user local writes do not block on stale `expected_revision`. */
   setProjectPlugin(projectId: string, actorId: string, input: SetProjectPluginInput): VersionedProjectPluginMembership;
-  /** Every change in one transaction, from the revision the caller read; the personal space is a partition like any project here. */
+  /** Every change in one transaction; the personal space is a partition like any project here. */
   setPartitionPlugins(partitionId: string, actorId: string, input: SetPartitionPluginsInput): VersionedPartitionPluginMembership;
   /**
    * Records (`disabled: true`) or clears the person's 「停用」 of one member of this partition; the actor is supplied by the trusted entry.
@@ -382,9 +379,9 @@ export interface ProjectsCommandApi {
    */
   setPartitionPluginDisabled(partitionId: string, pluginId: ProjectPluginId, actorId: string, disabled: boolean): boolean;
   /** expectedDisplayName is the name observed by the editor, not a fresh server read. */
-  renameProject(projectId: string, displayName: string, actorId: string, expectedDisplayName: string): ProjectRecord;
+  renameProject(projectId: string, displayName: string, actorId: string, expectedDisplayName?: string): ProjectRecord;
   addWorkspaceProject(input: AddWorkspaceProjectInput): ProjectWorkspaceDirectoryRecord;
-  /** The person's change to this project's directories (`projects.directories.*`), committed from the revision they read. */
+  /** The person's change to this project's directories (`projects.directories.*`); single-user local writes do not block on stale `expected_revision`. */
   changeDirectories(input: ChangeDirectoriesInput): ProjectDirectories;
 }
 
@@ -400,14 +397,13 @@ const WORKSPACE_SCHEMA = { type: "object", properties: {
 
 const RUNTIME_PICK_SCHEMA = { anyOf: [{ type: "string", minLength: 1, maxLength: 200 }, { type: "null" }] };
 
-/** Current-project settings: each item is independently declared in Manifest consumes.
+/** Current-project settings: each item is its own action, asked of the permission service like any other.
  * No project selector, wildcard, private storage access, or arbitrary key bag.
  */
 export const projectSettingsCapabilities = {
   /** The Runtime the person picked for this project's Agent sessions (`resolveProjectRuntime` reads it); null means the Home default. */
   runtime: {
     capability_id: "projects.settings.runtime.read",
-    version: 1,
     operation: "query",
     action: { title: "项目运行时", description: "读取当前项目选定的 Agent 运行时标识；没有选择时返回空值，表示用默认运行时", kind: "query", effect: "read", scope: "project",
       audiences: ["user", "agent", "workflow", "mcp"], permissions: [], subject_kinds: ["project"],
@@ -416,7 +412,6 @@ export const projectSettingsCapabilities = {
   /** Which Runtime this project's sessions run on is the person's own setting: the local user only. Null returns to the Home default. */
   selectRuntime: {
     capability_id: "projects.settings.runtime.select",
-    version: 1,
     operation: "command",
     action: { title: "选择项目运行时", description: "为当前项目选一个 Agent 运行时；空值恢复为默认运行时。选定的运行时不可用时，新会话与新一轮会被拒绝，不会换别的运行时", kind: "operation", effect: "local_write", scope: "project",
       audiences: ["user"], permissions: ["projects:settings"], subject_kinds: ["project"],
@@ -432,9 +427,9 @@ export const PROJECT_WORKSPACE_PROVIDER_ID = "system.project-workspaces";
 const PROJECT_DIRECTORIES_SCHEMA: ActionSchema = { type: "object", properties: {
   project_id: { type: "string" },
   directories: { type: "array", items: { type: "object", properties: { ...WORKSPACE_SCHEMA.properties,
-    roles: { type: "array", items: { enum: ["input", "output"] }, minItems: 1, uniqueItems: true },
+    access: { enum: ["read", "read_write"] }, default: { type: "boolean" },
     state: { enum: ["ok", "missing", "not_created"] },
-  }, required: [...WORKSPACE_SCHEMA.required, "roles", "state"] } },
+  }, required: [...WORKSPACE_SCHEMA.required, "access", "default", "state"] } },
   source_links: { type: "array", items: { type: "object", properties: { source_workspace_id: { type: "string" }, workspace_id: { type: "string" } },
     required: ["source_workspace_id", "workspace_id"] } },
   instructions: { type: "object", properties: { off: { type: "boolean" }, trusted: { type: "boolean" }, why_not: { enum: ["default_output", "off", "not_chosen"] } },
@@ -444,50 +439,59 @@ const PROJECT_DIRECTORIES_SCHEMA: ActionSchema = { type: "object", properties: {
 
 const expectedRevision = { type: "string", minLength: 1, maxLength: 200 } as const;
 const closedInput = (properties: Record<string, unknown>): ActionSchema => ({ type: "object", properties: { ...properties, expected_revision: expectedRevision },
-  required: [...Object.keys(properties), "expected_revision"] });
-/** A change to this project's directories: the local user's, who stands for the confirmation, committed from the revision they read. */
-const directoryCommand = <Input>(id: string, version: number, title: string, description: string, input_schema: ActionSchema, effect: ActionMetadata["effect"] = "local_write"): ActionDefinition<Input & { expected_revision: string }, ProjectDirectories> => ({
-  capability_id: id, version, operation: "command", action: { title, description, kind: "operation", effect, scope: "project", audiences: ["user"], permissions: ["projects:settings"],
+  required: [...Object.keys(properties)] });
+/** A change to this project's directories: the local user's, who stands for the confirmation. */
+const directoryCommand = <Input>(id: string, title: string, description: string, input_schema: ActionSchema, effect: ActionMetadata["effect"] = "local_write"): ActionDefinition<Input & { expected_revision?: string }, ProjectDirectories> => ({
+  capability_id: id, operation: "command", action: { title, description, kind: "operation", effect, scope: "project", audiences: ["user"], permissions: ["projects:settings"],
     subject_kinds: ["project"], input_schema, output_schema: PROJECT_DIRECTORIES_SCHEMA, output_type: "project.directories" },
 });
 
-/** A project's inputs and output (specs/shared-sources-and-surfaces §3). Reads and writes name no project: it comes from the call context. */
+const directoryAccess = { enum: ["read", "read_write"] } as const;
+
+/**
+ * A project's folders, each 只读 or 可读写, one of them the default working directory (batch 113 D-10, the two-layer model). Reads and writes
+ * name no project: it comes from the call context.
+ */
 export const projectDirectoryActions = {
   get: {
     capability_id: "projects.directories.get",
-    version: 1,
     operation: "query",
-    action: { title: "项目目录", description: "读取当前项目的输入目录与输出目录；只读", kind: "query", effect: "read", scope: "project", audiences: ["user", "plugin", "agent", "workflow", "mcp"],
+    action: { title: "项目目录", description: "读取当前项目关联的文件夹：每个是只读还是可读写，哪个是默认工作目录；只读", kind: "query", effect: "read", scope: "project", audiences: ["user", "plugin", "agent", "workflow", "mcp"],
       permissions: [], subject_kinds: ["project"], input_schema: { type: "object", properties: {} },
       output_schema: PROJECT_DIRECTORIES_SCHEMA, output_type: "project.directories" },
   } as ActionDefinition<Record<string, never>, ProjectDirectories>,
-  addInput: directoryCommand<{ workspace_path: string }>("projects.directories.add_input", 1, "添加输入目录", "把本机一个文件夹加为当前项目的输入目录；路径核实不了时拒绝",
-    closedInput({ workspace_path: folderPath })),
+  add: directoryCommand<{ workspace_path: string; access?: DirectoryAccess }>("projects.directories.add", "添加目录",
+    "把本机一个文件夹关联到当前项目，默认可读写，也可以选只读；同一个文件夹可以同时关联到几个项目；路径核实不了时拒绝",
+    { type: "object", properties: { workspace_path: folderPath, access: directoryAccess, expected_revision: expectedRevision }, required: ["workspace_path"] }),
   // The folder stays on disk and can be added again, so the `remove` in the id does not make this irreversible.
-  removeInput: directoryCommand<{ workspace_id: string }>("projects.directories.remove_input", 1, "移除输入目录", "让一个文件夹不再是当前项目的输入目录；磁盘上的文件不动",
+  remove: directoryCommand<{ workspace_id: string }>("projects.directories.remove", "移除目录", "让一个文件夹不再关联到当前项目；磁盘上的文件不动。默认工作目录要先换掉才能移除",
     closedInput({ workspace_id: folderId })),
-  setOutput: directoryCommand<DirectoryTarget>("projects.directories.set_output", 1, "设置输出目录",
-    "设或改当前项目的输出目录，也可以把一个输入目录设为输出，或设回默认位置；旧文件不搬移、不删除、不覆盖",
+  setAccess: directoryCommand<{ workspace_id: string; access: DirectoryAccess }>("projects.directories.set_access", "设为只读或可读写",
+    "把当前项目的一个文件夹设为只读或可读写；只读的文件夹里不写入、不起进程。默认工作目录总是可读写",
+    closedInput({ workspace_id: folderId, access: directoryAccess })),
+  setDefault: directoryCommand<DirectoryTarget>("projects.directories.set_default", "设为默认工作目录",
+    "选当前项目的默认工作目录：没有指定文件夹的一轮、终端和写入都去这里。可以选一个可读写的文件夹、关联一个新文件夹，或设回默认位置；旧文件不搬移、不删除、不覆盖",
     { ...closedInput({ workspace_id: folderId, workspace_path: folderPath, default_output: { const: true } }),
-      required: ["expected_revision"],
+      required: [],
       oneOf: [{ required: ["workspace_id"] }, { required: ["workspace_path"] }, { required: ["default_output"] }] }),
-  repair: directoryCommand<{ workspace_id: string; workspace_path: string }>("projects.directories.repair", 1, "修复目录路径", "文件夹换了位置以后重新找到它：只在它失效时允许，目录的身份不变，关联它的每个项目一起跟着走",
+  repair: directoryCommand<{ workspace_id: string; workspace_path: string }>("projects.directories.repair", "修复目录路径", "文件夹换了位置以后重新找到它：只在它失效时允许，目录的身份不变，关联它的每个项目一起跟着走",
     closedInput({ workspace_id: folderId, workspace_path: folderPath })),
-  mapSource: directoryCommand<{ source_workspace_id: string } & DirectoryTarget>("projects.directories.map_source", 1, "指定对应的文件夹",
+  mapSource: directoryCommand<{ source_workspace_id: string } & DirectoryTarget>("projects.directories.map_source", "指定对应的文件夹",
     "把另一台设备或已换走的一个目录对应到当前项目的文件夹；已有对应就换掉；读的时候换算，引用不变",
     { ...closedInput({ source_workspace_id: folderId, workspace_id: folderId, workspace_path: folderPath, default_output: { const: true } }),
-      required: ["source_workspace_id", "expected_revision"],
+      required: ["source_workspace_id"],
       oneOf: [{ required: ["workspace_id"] }, { required: ["workspace_path"] }, { required: ["default_output"] }] }),
   // The person's own switch: audiences ["user"] (directoryCommand), so no Agent, MCP client, workflow or plugin turns reading on.
-  setInstructions: directoryCommand<{ off: boolean }>("projects.directories.set_instructions", 1, "读取仓库说明文件",
-    "开或关：每一轮是否读输出目录里的说明文件（AGENTS.md 等）。打开即确认当前输出目录是你选的；只决定读不读，不加任何权限",
+  setInstructions: directoryCommand<{ off: boolean }>("projects.directories.set_instructions", "读取仓库说明文件",
+    "开或关：每一轮是否读默认工作目录里的说明文件（AGENTS.md 等）。打开即确认当前默认工作目录是你选的；只决定读不读，不加任何权限",
     closedInput({ off: { type: "boolean" } })),
-  unmapSource: directoryCommand<{ source_workspace_id: string }>("projects.directories.unmap_source", 1, "取消对应的文件夹",
+  unmapSource: directoryCommand<{ source_workspace_id: string }>("projects.directories.unmap_source", "取消对应的文件夹",
     "取消对应；文件夹还是当前项目的目录，磁盘上的文件不动",
     closedInput({ source_workspace_id: folderId })),
 };
 
-const membershipPluginIds = { type: "array", items: { type: "string" }, uniqueItems: true };
+const pluginUuid = { type: "string", pattern: UUID_PATTERN } as const;
+const membershipPluginIds = { type: "array", items: pluginUuid, uniqueItems: true };
 const projectPluginMembershipSchema: ActionSchema = {
   type: "object",
   properties: { plugins: membershipPluginIds, revision: expectedRevision },
@@ -498,7 +502,6 @@ const projectPluginMembershipSchema: ActionSchema = {
 export const projectPluginActions = {
   get: {
     capability_id: "projects.plugins.get",
-    version: 1,
     operation: "query",
     action: {
       title: "项目插件成员",
@@ -510,7 +513,6 @@ export const projectPluginActions = {
   } as ActionDefinition<Record<string, never>, VersionedProjectPluginMembership>,
   set: {
     capability_id: "projects.plugins.set",
-    version: 1,
     operation: "command",
     action: {
       title: "更改项目插件成员",
@@ -518,8 +520,8 @@ export const projectPluginActions = {
       kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: ["projects:settings"], subject_kinds: ["project"],
       input_schema: inputSchemaFor<SetProjectPluginInput>()({
         type: "object",
-        properties: { plugin_id: { type: "string", minLength: 1 }, enabled: { type: "boolean" }, expected_revision: expectedRevision },
-        required: ["plugin_id", "enabled", "expected_revision"],
+        properties: { plugin_id: pluginUuid, enabled: { type: "boolean" }, expected_revision: expectedRevision },
+        required: ["plugin_id", "enabled"],
       }),
       output_schema: projectPluginMembershipSchema, output_type: "project.plugin_membership",
     },
@@ -532,9 +534,6 @@ const partitionPluginMembershipSchema: ActionSchema = {
   required: ["partition_id", "plugins", "revision"],
 };
 
-/** The most changes one `partitions.plugins.set@1` call carries: a scene declares a handful of plugins, never the whole directory. */
-export const PARTITION_PLUGIN_CHANGES_MAX = 32;
-
 /**
  * The partition's plugin members (specs/unified-partition-plugins §4.1, V6; scene-and-page-contract P-3a widened to every partition). The call
  * context gives the partition, `personal` included, and the actor; scene adoption and the assistant's configuration both write through `set`,
@@ -543,7 +542,6 @@ export const PARTITION_PLUGIN_CHANGES_MAX = 32;
 export const partitionPluginActions = {
   get: {
     capability_id: "partitions.plugins.get",
-    version: 1,
     operation: "query",
     action: {
       title: "分区插件成员",
@@ -555,7 +553,6 @@ export const partitionPluginActions = {
   } as ActionDefinition<Record<string, never>, VersionedPartitionPluginMembership>,
   set: {
     capability_id: "partitions.plugins.set",
-    version: 1,
     operation: "command",
     action: {
       title: "更改分区插件成员",
@@ -564,12 +561,12 @@ export const partitionPluginActions = {
       input_schema: inputSchemaFor<SetPartitionPluginsInput>()({
         type: "object",
         properties: {
-          changes: { type: "array", minItems: 1, maxItems: PARTITION_PLUGIN_CHANGES_MAX, items: {
-            type: "object", properties: { plugin_id: { type: "string", minLength: 1 }, enabled: { type: "boolean" } },
+          changes: { type: "array", minItems: 1, items: {
+            type: "object", properties: { plugin_id: pluginUuid, enabled: { type: "boolean" } },
             required: ["plugin_id", "enabled"] } },
           expected_revision: expectedRevision,
         },
-        required: ["changes", "expected_revision"],
+        required: ["changes"],
       }),
       output_schema: partitionPluginMembershipSchema, output_type: "partition.plugin_membership",
     },
@@ -581,23 +578,21 @@ export const materialRecentActions = {
   /** To a plugin, only what it can read this moment: a material it cannot read is not named, and not counted. */
   read: {
     capability_id: "materials.recent",
-    version: 1,
     operation: "query",
     // It asks each owner now, so it waits like a call to another service and does not hold the project's queue.
     action: { title: "最近用过的资料", description: "按调用方和当前项目读取最近用过的资料，新的在前，出处是现读的", kind: "query", effect: "read", scope: "project", audiences: ["user", "plugin"], scheduling: "concurrent",
-      permissions: [], subject_kinds: ["project"], input_schema: { type: "object", properties: {} },
-      output_schema: { type: "object", properties: { items: { type: "array", maxItems: MATERIAL_RECENT_KEEP, items: { type: "object",
-        properties: { ref: MATERIAL_REF_SCHEMA, origin: { anyOf: [MATERIAL_ORIGIN_SCHEMA, { type: "null" }] } }, required: ["ref", "origin"] } } }, required: ["items"] },
+      permissions: [], subject_kinds: ["project"], input_schema: { type: "object", properties: PAGE_REQUEST_PROPERTIES },
+      output_schema: { type: "object", properties: { next_cursor: NEXT_CURSOR_SCHEMA, items: { type: "array", items: { type: "object",
+        properties: { ref: MATERIAL_REF_SCHEMA, origin: { anyOf: [MATERIAL_ORIGIN_SCHEMA, { type: "null" }] } }, required: ["ref", "origin"] } } }, required: ["items", "next_cursor"] },
       output_type: "materials.recent" },
-  } as ActionDefinition<Record<string, never>, { items: RecentMaterial[] }>,
+  } as ActionDefinition<PageRequest, Page<RecentMaterial>>,
   /** Answers nothing about what it kept: a reference the caller cannot read is dropped silently, so a call here cannot probe for one. */
   record: {
     capability_id: "materials.recent.record",
-    version: 1,
     operation: "command",
     // Reading each reference's origin waits on its owner, so it is concurrent too and commits after `beforeEffect()`.
     action: { title: "记下用过的资料", description: "在引用、加入任务或打开资料这件事提交成功之后调用；只记引用不记正文，调用方此刻读不了的引用不记", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "plugin"], scheduling: "concurrent",
-      permissions: [], subject_kinds: ["project"], input_schema: { type: "object", properties: { refs: { type: "array", items: MATERIAL_REF_SCHEMA, minItems: 1, maxItems: MATERIAL_RECENT_RECORD_MAX } }, required: ["refs"] },
+      permissions: [], subject_kinds: ["project"], input_schema: { type: "object", properties: { refs: { type: "array", items: MATERIAL_REF_SCHEMA, minItems: 1 } }, required: ["refs"] },
       output_schema: { type: "object", properties: {} } },
   } as ActionDefinition<{ refs: MaterialRef[] }, Record<string, never>>,
 };
@@ -606,18 +601,11 @@ export const materialRecentActions = {
 export const materialOriginActions = {
   read: {
     capability_id: "materials.origins",
-    version: 1,
     operation: "query",
     action: { title: "资料的出处", description: "按调用方此刻的授权现读每份引用的出处，按给的顺序一一返回；读不了的不说原因", kind: "query", effect: "read", scope: "project",
       audiences: ["user", "plugin"], scheduling: "concurrent", permissions: [], subject_kinds: ["project"],
-      input_schema: { type: "object", properties: { items: { type: "array", items: MATERIAL_ORIGIN_QUERY_SCHEMA, minItems: 1, maxItems: MATERIAL_ORIGINS_MAX } }, required: ["items"] },
-      output_schema: { type: "object", properties: { items: { type: "array", items: MATERIAL_ORIGIN_ANSWER_SCHEMA, maxItems: MATERIAL_ORIGINS_MAX } }, required: ["items"] },
+      input_schema: { type: "object", properties: { items: { type: "array", items: MATERIAL_ORIGIN_QUERY_SCHEMA, minItems: 1 } }, required: ["items"] },
+      output_schema: { type: "object", properties: { items: { type: "array", items: MATERIAL_ORIGIN_ANSWER_SCHEMA } }, required: ["items"] },
       output_type: "materials.origins" },
   } as ActionDefinition<{ items: MaterialOriginQuery[] }, { items: MaterialOriginAnswer[] }>,
 };
-
-/** Explicit projection: catalog records also contain other projects' memberships. */
-export function projectWorkspaceRef(value: ProjectWorkspaceRef): ProjectWorkspaceRef {
-  return { workspace_id: value.workspace_id, canonical_path: value.canonical_path,
-    realpath_verified: value.realpath_verified, display_name: value.display_name };
-}

@@ -4,7 +4,7 @@ import {
   buildCliResumeTarget,
   extractJsonlMetadata,
   isValidNativeId,
-  locateJsonlSessionFile,
+  findJsonlSessionFile,
   paginateAndSearchTranscript,
   parseMessageJsonlLines,
   readJsonlLines,
@@ -16,18 +16,17 @@ import {
 
 const DISCOVERY_BATCH_SIZE = 50;
 const DISCOVERY_SCAN_BYTES = 2 * 1024 * 1024;
+// Decision 90, C-02/C-03: exact credential filenames veto reads during discovery and history lookup.
+const CREDENTIAL_FILES = new Set(["auth.jsonl", "auth-token.jsonl", "credential.jsonl", "credentials.jsonl", "token.jsonl", "tokens.jsonl"]);
 
-function isMinimaxSessionFile(relative: string, fileName: string): { candidate: boolean; stem: string } {
-  if (!fileName.endsWith(".jsonl")) return { candidate: false, stem: "" };
-  const lower = relative.toLowerCase();
-  if (lower.includes("auth") || lower.includes("credential") || lower.includes("token") || lower.includes("config")) {
+function isMinimaxSessionFile(_relative: string, fileName: string): { candidate: boolean; stem: string } {
+  if (!fileName.endsWith(".jsonl") || CREDENTIAL_FILES.has(fileName.toLowerCase())) {
     return { candidate: false, stem: "" };
   }
   return { candidate: true, stem: fileName.slice(0, -".jsonl".length) };
 }
 
 export const minimaxCodeAdapter: ExternalSessionSourceAdapter = {
-  entry_id: "minimax-code",
 
   async discoverPage(context: AdapterSourceContext, cursor: string | null, signal: AbortSignal, alreadyRead: number): Promise<AdapterDiscoveryBatch> {
     if (!context.root) return { sessions: [], skipped_count: 0, next_cursor: null, total: 0 };
@@ -89,14 +88,13 @@ export const minimaxCodeAdapter: ExternalSessionSourceAdapter = {
     if (!context.root || !isValidNativeId(nativeId)) {
       throw sessionsErrors.not_found("外部会话不存在或已被移除");
     }
-    const walked = await walkFilesUnderRoot(context.ports, context.root, signal, 4);
-    const matched = await locateJsonlSessionFile(
+    const matched = await findJsonlSessionFile(
       context.ports,
       context.root,
-      walked.files,
       nativeId,
       isMinimaxSessionFile,
       signal,
+      4,
     );
     if (!matched) {
       throw sessionsErrors.not_found("外部会话不存在或已被移除");

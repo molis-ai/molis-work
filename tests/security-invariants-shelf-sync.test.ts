@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { createAtomicFileDocument,ensureStorageSpace,personalStorageSpace } from '@molis-ai/molis-work-storage';
-import {syncDocumentFiles,createPersonalPluginRegistrations} from '@molis-ai/molis-work-app-local-host';
+import {syncDocumentFiles,personalDocumentRegistrations} from '@molis-ai/molis-work-app-local-host';
 import { openShelfStore, SHELF_DOCUMENT_PATH, hashBytes } from '@molis-ai/molis-work-module-shelf';
 import { shelfTestAi,shelfTestReceipt } from './shelf-test-ai.js';
 
@@ -42,12 +42,14 @@ test('S-139 PCSYNC-11/15/22 Shelf transfers full text, binary, nested folders an
   const a=fixture(t),b=fixture(t),source=a.open(),target=b.open();
   assert.equal(source.replica().hasProjectChanges!('unrelated-project'),false,'Home copies remain independent even with provenance');
   (await saveShelfSettings(source, {drop_wheel_enabled:false}));(await saveShelfSettings(target, {drop_wheel_enabled:true}));(await source.addClipboard('private clipboard'));(await target.addClipboard('target clipboard'));
-  const bytes=Buffer.from('beyond preview\n'.repeat(15000)),text=(await source.admit({filename:'long.md',bytes,origin_realpath:join(a.home,'original.md')})),binary=(await source.admit({filename:'raw.bin',bytes:Buffer.from([255,0,254,128])}));
+  const reference={version_uuid:'92a08b6f-0e45-43b2-b493-d5701c6d891c'};
+  const bytes=Buffer.from('beyond preview\n'.repeat(15000)),text=(await source.admit({filename:'long.md',bytes,artifact_source:{project_id:'project',project_path:'/projects/project',reference,producer_plugin_id:'producer',content_hash:hashBytes(bytes)},origin_realpath:join(a.home,'original.md')} as Parameters<typeof source.admit>[0])),binary=(await source.admit({filename:'raw.bin',bytes:Buffer.from([255,0,254,128])}));
   const folder=(await source.admitFolder({name:'directory',entries:[{relative:'z.txt',bytes:Buffer.from('last')},{relative:'nested/a.bin',bytes:Buffer.from([0,255])}]}));
   const origin=join(a.home,'original.md');writeFileSync(origin,bytes);
   const jobStore=openShelfStore(testShelfRoot(a.home),openTestShelfFiles(a.home),{},shelfTestAi(),a.options),job=await jobStore.runJob({recipe:'summarize',item_id:text.item_id});
   assert.equal(job.job.status,'succeeded');let rev=transfer(a,b);
   assert.deepEqual(target.readFile(text.item_id).bytes,bytes);assert.deepEqual(target.readFile(binary.item_id).bytes,Buffer.from([255,0,254,128]));
+  assert.deepEqual(target.readFile(text.item_id).item.artifact_source?.reference,reference);
   assert.deepEqual(target.readChild(folder.item_id,'nested/a.bin').bytes,Buffer.from([0,255]));assert.ok(job.result);assert.equal(target.readFile(job.result.item_id).bytes.toString(),source.readFile(job.result.item_id).bytes.toString());
   const received=JSON.parse(readFileSync(b.filename,'utf8'));assert.equal(received.version,1);assert.equal(received.settings.drop_wheel_enabled,true);assert.equal(received.clipboard[0].body,'target clipboard');
   assert.equal(received.jobs[0].runtime,'');assert.equal(received.jobs[0].isolation,'');assert.equal(received.jobs[0].execution,undefined);assert.equal(received.items.find((row:{item_id:string})=>row.item_id===text.item_id).origin_realpath,null);
@@ -71,7 +73,7 @@ test('S-139 PCSYNC-05/12 Shelf frozen bytes survive edits/deletion and conflict 
   (await s.writeCopy(item.item_id,'remote branch',hashBytes(s.readFile(item.item_id).bytes)));(await d.writeCopy(item.item_id,'local branch',hashBytes(d.readFile(item.item_id).bytes)));
   const op=s.replica().next()!;d.replica().receive({...op,revision:++rev});s.replica().acknowledge(op.key,op.operationId,rev);
   const seen=d.replica().inspectConflict!(op.key);assert.ok(seen);(await d.writeCopy(item.item_id,'new local branch',hashBytes(d.readFile(item.item_id).bytes)));
-  assert.throws(()=>d.replica().resolve(op.key,'remote',seen.revision,seen.state));assert.equal(d.readFile(item.item_id).bytes.toString(),'new local branch');
+  assert.throws(()=>d.replica().resolve(op.key,'remote',seen.revision,seen.state), { code: "plugin.sync_conflict" });assert.equal(d.readFile(item.item_id).bytes.toString(),'new local branch');
   const latest=d.replica().inspectConflict!(op.key)!;d.replica().resolve(op.key,'remote',latest.revision,latest.state);assert.equal(d.readFile(item.item_id).bytes.toString(),'remote branch');
   assert.equal(d.replica().recoveries!().length,1);(await s.writeCopy(item.item_id,'frozen before delete',hashBytes(s.readFile(item.item_id).bytes)));const frozen=s.replica().next()!;
   (await s.deleteCopy(item.item_id));assert.deepEqual(s.replica().next(),frozen);assert.match(JSON.stringify(frozen.value),/frozen before delete/);
@@ -83,28 +85,34 @@ test('S-139 PCSYNC-06/15 Shelf rejects bad scope, body, paths, format and revoke
   const values:unknown[]=[{...op.value as object,spaceId:'other'},JSON.parse(JSON.stringify(op.value)),JSON.parse(JSON.stringify(op.value))];
   (values[1] as {items:{files:{data:string}[]}[]}).items[0]!.files[0]!.data=Buffer.from('fake').toString('base64');
   (values[2] as {items:{record:{name:string}}[]}).items[0]!.record.name='../escape';
-  values.forEach((value,index)=>{d.replica().receive({...op,operationId:'invalid-'+index,value,revision:index+1});assert.equal(d.replica().conflicts().length,1);assert.throws(()=>d.readFile(item.item_id));});
+  values.forEach((value,index)=>{d.replica().receive({...op,operationId:'invalid-'+index,value,revision:index+1});assert.equal(d.replica().conflicts().length,1);assert.throws(()=>d.readFile(item.item_id), { code: "shelf.item_not_found" });});
   assert.equal(existsSync(join(b.home,'escape')),false);assert.equal(s.readFile(item.item_id).bytes.toString(),'unique original');
   const prior=readFileSync(a.filename);assert.throws(()=>openShelfStore(testShelfRoot(a.home),openTestShelfFiles(a.home)).settings(),{code:'shelf.invalid_file'});assert.deepEqual(readFileSync(a.filename),prior);
   a.revoke();(await assert.rejects(async ()=>(await s.hide(item.item_id)),/REVOKED/));assert.deepEqual(readFileSync(a.filename),prior);
 });
 
-test('S-139 PCSYNC-05/15 Shelf atomic CAS failure leaves the prior bytes reachable; stale text edits cannot overwrite them',async t=>{
+test('S-139 PCSYNC-05/15 Shelf atomic CAS failure leaves the prior bytes reachable while single-user local text edits apply without hash CAS',async t=>{
   const f=fixture(t),s=f.open(),item=(await s.admit({filename:'one.md',bytes:Buffer.from('initial')})),port=f.options.storage;
-  const stale=hashBytes(s.readFile(item.item_id).bytes);(await s.writeCopy(item.item_id,'latest',stale));const before=readFileSync(f.filename);
-  (await assert.rejects(async ()=>(await s.writeCopy(item.item_id,'old edit',stale)),{code:'shelf.conflict'}));assert.deepEqual(readFileSync(f.filename),before);
+  const stale=hashBytes(s.readFile(item.item_id).bytes);
+  const first=await s.writeCopy(item.item_id,'latest',stale);
+  // P1-06: single-user local edit succeeds with a stale hash (LWW) and preserves prior versioned bytes on disk.
+  await s.writeCopy(item.item_id,'second local edit',stale);
+  assert.equal(s.readFile(item.item_id).bytes.toString(),'second local edit');
+  assert.equal(readFileSync(join(s.root,first.relative_path),'utf8'),'latest','previous versioned bytes remain reachable');
+  const before=readFileSync(f.filename);
+  // S-139 / C-12: storage/sync compareAndSet conflict MUST still refuse and leave catalog & bytes intact.
   const loser=openShelfStore(testShelfRoot(f.home),openTestShelfFiles(f.home),{},undefined,{...f.options,storage:{files:port.files,read:port.read,compareAndSet:()=>false}});
   (await assert.rejects(async ()=>(await loser.writeCopy(item.item_id,'CAS lost',hashBytes(s.readFile(item.item_id).bytes))),{code:'plugin.sync_conflict'}));
-  assert.deepEqual(readFileSync(f.filename),before);assert.equal(s.readFile(item.item_id).bytes.toString(),'latest');
+  assert.deepEqual(readFileSync(f.filename),before);assert.equal(s.readFile(item.item_id).bytes.toString(),'second local edit');
 });
 
 test('S-139 PCSYNC-12/15 Shelf unavailable original keeps its queue and identifies only that key, without freezing a partial upload',async t=>{
   const f=fixture(t),s=f.open(),bad=(await s.admit({filename:'missing.md',bytes:Buffer.from('not discarded')})),good=(await s.admit({filename:'ok.md',bytes:Buffer.from('keep moving')}));
   const filename=join(s.root,bad.relative_path),bytes=readFileSync(filename);rmSync(filename);
-  const key=JSON.stringify(['item',bad.item_id]);assert.throws(()=>s.replica().next(),{code:'plugin.sync_unavailable',kind:'unavailable',details:{sync_key:key,sync_waiting:false}});
+  const key=JSON.stringify(['item',bad.item_id]);assert.throws(()=>s.replica().next(),{code:'plugin.sync_unavailable',kind:'unavailable',details:{sync_key:key,sync_waiting:false,reason:'sync.asset_unavailable'}});
   const healthy=s.replica().next({excludeKeys:[key]})!;assert.equal(healthy.key,JSON.stringify(['item',good.item_id]));s.replica().acknowledge(healthy.key,healthy.operationId,1);
   writeFileSync(filename,bytes);assert.equal(s.replica().next()!.key,key);assert.equal(s.replica().counts().pending,1);
-  const prior=readFileSync(f.filename);const other=openShelfStore(testShelfRoot(f.home),openTestShelfFiles(f.home),{},undefined,{...f.options,spaceId:'personal:bob'});assert.throws(()=>other.replica().cursor());assert.deepEqual(readFileSync(f.filename),prior);
+  const prior=readFileSync(f.filename);const other=openShelfStore(testShelfRoot(f.home),openTestShelfFiles(f.home),{},undefined,{...f.options,spaceId:'personal:bob'});assert.throws(()=>other.replica().cursor(), { code: "plugin.sync_scope" });assert.deepEqual(readFileSync(f.filename),prior);
 });
 
 test('S-139 PCSYNC-12/15 Shelf live work waits on its own asset, while healthy items continue; receive never starts a job',async t=>{
@@ -116,7 +124,7 @@ test('S-139 PCSYNC-12/15 Shelf live work waits on its own asset, while healthy i
   assert.equal((await d.snapshot()).materials.some(row=>row.item_id===item.item_id),true);assert.equal((await d.snapshot()).materials.some(row=>row.item_id===healthy.item_id),false);
   assert.equal(d.replica().conflicts()[0]!.waiting,true);assert.equal(d.replica().counts().pending,0,'live job is not uploaded');
   finish({text:'completed explicitly',execution:shelfTestReceipt});await running;
-  d.replica().retryWaiting();assert.equal((await d.snapshot()).materials.some(row=>row.item_id===item.item_id),false);assert.equal(d.replica().conflicts().length,0);assert.ok(rev);
+  d.replica().retryWaiting!();assert.equal((await d.snapshot()).materials.some(row=>row.item_id===item.item_id),false);assert.equal(d.replica().conflicts().length,0);assert.ok(rev);
 });
 
 
@@ -148,7 +156,7 @@ test('Shelf bounded collection advances beyond a large retained prefix across pa
  const f=fixture(t,true),s=f.open(),item=(await s.admit({filename:'current.md',bytes:Buffer.from('Keep current complete bytes')})),directory=join(s.root,'files'),unknown=join(directory,'aaaa_unknown');mkdirSync(unknown);
  for(let index=0;index<5100;index++)writeFileSync(join(unknown,String(index).padStart(5,'0')),'unknown owner path');
  const orphanDirectory=join(directory,'item_zzzzzz_aaaaaaaa');mkdirSync(orphanDirectory);const orphan=join(orphanDirectory,'orphan.bin');writeFileSync(orphan,'old unreferenced bytes');const aged=new Date(Date.now()-172800000);utimesSync(orphan,aged,aged);
- const registration=createPersonalPluginRegistrations(f.home,f.options.spaceId,'alice',f.options.authorize,async()=>{throw new Error('DISCOVERY_MUST_NOT_OPEN_CATALOG');},()=>false,()=>false).find(row=>row.selection.collection_id==='copies')!;assert.ok(registration);
+ const registration=personalDocumentRegistrations(f.home,f.options.spaceId,'alice',f.options.authorize).find(row=>row.selection.collection_id==='copies')!;assert.ok(registration);
  registration.withReplica(replica=>replica.maintain!());assert.equal(existsSync(orphan),true,'first bounded pass stops before the suffix');
  registration.withReplica(replica=>replica.maintain!());assert.equal(existsSync(orphan),false,'real Host calls reuse the same owner traversal cursor');
  assert.equal(readFileSync(join(unknown,'00000'),'utf8'),'unknown owner path');assert.equal(readFileSync(join(unknown,'05099'),'utf8'),'unknown owner path');assert.equal(s.readFile(item.item_id).bytes.toString(),'Keep current complete bytes');
@@ -169,15 +177,55 @@ test('sync file capability enforces declared paths, link refusal, separate grant
  const files=syncDocumentFiles(f.root,SHELF_OWNER_FILES,()=>{f.options.authorize();if(!canRead)throw new Error('READ_DENIED');},()=>{f.options.authorize();if(!canWrite)throw new Error('WRITE_DENIED');});
  files.create('files/kept.txt',Buffer.from('kept'));
  for(const relative of ['../outside','/tmp/outside','files/../../outside','undeclared/file']){
-  assert.throws(()=>files.read(relative));assert.throws(()=>files.create(relative,Buffer.from('bad')));assert.throws(()=>files.removeFile(relative));
+  assert.throws(()=>files.read(relative), { code: "host.owner_file_invalid" });assert.throws(()=>files.create(relative,Buffer.from('bad')), { code: "host.owner_file_invalid" });assert.throws(()=>files.removeFile(relative), { code: "host.owner_file_invalid" });
  }
  const outside=join(f.home,'outside');writeFileSync(outside,'outside');symlinkSync(outside,join(f.root,'files/link'));
  assert.equal(files.list('files').find(entry=>entry.name==='link')?.kind,'unsafe');
- assert.throws(()=>files.read('files/link'));assert.throws(()=>files.removeFile('files/link'));
+ assert.throws(()=>files.read('files/link'), { code: "host.owner_file_unsafe" });assert.throws(()=>files.removeFile('files/link'), { code: "host.owner_file_unsafe" });
  assert.equal(readFileSync(outside,'utf8'),'outside');
  canWrite=false;assert.throws(()=>files.create('files/denied',Buffer.from('bad')),/WRITE_DENIED/);assert.throws(()=>files.removeFile('files/kept.txt'),/WRITE_DENIED/);
  assert.equal(Buffer.from(files.read('files/kept.txt')!).toString(),'kept');
  canRead=false;assert.throws(()=>files.stat('files/kept.txt'),/READ_DENIED/);assert.throws(()=>files.list('files'),/READ_DENIED/);
  canRead=true;canWrite=true;f.revoke();assert.throws(()=>files.read('files/kept.txt'),/REVOKED/);assert.throws(()=>files.removeFile('files/kept.txt'),/REVOKED/);
  assert.equal(readFileSync(join(f.root,'files/kept.txt'),'utf8'),'kept');
+});
+
+test('S-shelf-true-delete C-08 deleting an edited material removes all versions and frozen job inputs; sync and local GC reclaim orphaned jobs without following links or bypassing revocation',async t=>{
+ const f=fixture(t);
+ const ai=shelfTestAi();
+ const s=openShelfStore(testShelfRoot(f.home),openTestShelfFiles(f.home),{},ai,f.options);
+ const item=await s.admit({filename:'note.md',bytes:Buffer.from('v1 body')});
+ const origPath=join(s.root,item.relative_path);
+ const v2=await s.writeCopy(item.item_id,'v2 body',hashBytes(s.readFile(item.item_id).bytes));
+ const v2Path=join(s.root,v2.relative_path);
+ const v3=await s.writeCopy(item.item_id,'v3 body',hashBytes(s.readFile(item.item_id).bytes));
+ const v3Path=join(s.root,v3.relative_path);
+ const outcome=await s.runJob({recipe:'summarize',item_id:item.item_id});
+ const jobDir=join(s.root,'jobs',outcome.job.job_id);
+ assert.equal(existsSync(origPath),true);assert.equal(existsSync(v2Path),true);assert.equal(existsSync(v3Path),true);
+ assert.equal(existsSync(join(jobDir,'input',item.name)),true);
+
+ await s.deleteCopy(item.item_id);
+ assert.equal(existsSync(join(s.root,'files',item.item_id)),false,'entire files/<item_id> directory must be removed');
+ assert.equal(existsSync(jobDir),false,'associated frozen job input directory must be removed when deleting a material');
+ assert.ok(s.readFile(outcome.result!.item_id).bytes.byteLength>0,'result copy survives material deletion');
+
+ // Aged orphaned job files are reclaimed by sync maintain(), while unknown directories and symlinks stay untouched.
+ const aged=new Date(Date.now()-172800000);
+ const orphanJobInput=join(s.root,'jobs','job_orphan99_abcdef01','input');
+ mkdirSync(orphanJobInput,{recursive:true});
+ const orphanJobFile=join(orphanJobInput,'stale.md');
+ writeFileSync(orphanJobFile,'orphaned frozen copy');utimesSync(orphanJobFile,aged,aged);
+ const unknownJobDir=join(s.root,'jobs','unknown-owner');mkdirSync(unknownJobDir,{recursive:true});
+ const unknownJobFile=join(unknownJobDir,'keep.txt');writeFileSync(unknownJobFile,'unknown-job');utimesSync(unknownJobFile,aged,aged);
+ const external=join(f.home,'external-job.txt');writeFileSync(external,'outside');
+ symlinkSync(external,join(s.root,'jobs','external-link'));
+
+ s.replica().maintain!();
+ assert.equal(existsSync(orphanJobFile),false,'sync maintain must reclaim aged orphaned job files');
+ assert.equal(readFileSync(unknownJobFile,'utf8'),'unknown-job');
+ assert.equal(readFileSync(external,'utf8'),'outside');
+
+ f.revoke();
+ assert.throws(()=>s.replica().maintain!(),/REVOKED/);
 });

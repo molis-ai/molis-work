@@ -4,9 +4,9 @@ import { workbenchSurfaceHelpDeclaration } from "./settings-help-topics.js";
 import { renderPluginFrameSurface } from "./plugin-frame.js";
 import { renderMaterialsStage } from "./materials-stage.js";
 import { renderUnavailablePluginStage, type UnavailablePluginStage } from "./unavailable-plugin-stage.js";
-import { pluginSurfaceClients, deferredSurfaceClients, pluginShellStyleLinks } from "./plugin-workbench.js";
+import { pluginSurfaceClients, deferredSurfaceClients } from "./plugin-workbench.js";
 import { HOST_FRAMED_SURFACES, WORKBENCH_SURFACE_CATALOG } from "./host-surfaces.js";
-import { listPluginSettingsNavItems } from "./plugin-settings-catalog.js";
+import { directorySettingsNavItems, listPluginSettingsNavItems } from "./plugin-settings-catalog.js";
 import type { UiRenderRequest, WorkbenchDocumentRenderRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 
 import type { PluginIconName as PageIcon } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -34,7 +34,7 @@ function projectSideTabs(enabled: readonly string[], routePrefix: string, direct
       src: `${routePrefix}/side/${encodeURIComponent(side.project_plugin_id)}/${encodeURIComponent(side.view_id)}` }))];
 }
 function stagedFrameSource(view: WorkbenchShellPageView, id: string) {
-  const drawn = view.plugin_stage_views?.[`project:${id}`] ?? view.plugin_stage_views?.[`home:${id}`];
+  const drawn = view.plugin_stage_views?.[`project:${id}`];
   const descriptor = drawn?.descriptor;
   const main = descriptor?.surfaces?.find(surface => surface.surface_id === "workbench" && surface.target_slot_id === "workbench.main");
   if (!drawn?.producer || !descriptor || !main) return null;
@@ -66,7 +66,7 @@ function deferredSurfaces(enabledPlugins: readonly string[], view: WorkbenchShel
     if (view.pane_plugin && view.pane_plugin !== match[3]) return match[1]!.replace(/>$/, ' data-pane-placeholder>') + match[5];
     if (!isolatedIds.has(match[3]!)) return match[1]!.replace(/>$/, ' data-deferred-surface>') + '<template data-deferred-content>' + match[4] + '</template>' + match[5];
     const id = match[3]!, entry = WORKBENCH_SURFACE_CATALOG.find(plugin => plugin.project_plugin_id === id);
-    const source = stagedFrameSource(view, id), settings = listPluginSettingsNavItems(enabledPlugins).some(item => item.section_id === id);
+    const source = entry && stagedFrameSource(view, entry.manifest.plugin_uuid), settings = listPluginSettingsNavItems(enabledPlugins).some(item => item.section_id === id);
     return renderPluginFrameSurface(html, id, (titles[id] ?? entry?.manifest.name ?? id), true, settings, id, source?.mount, entry?.manifest.plugin_uuid, source?.producer, Boolean(source));
   };
   return (html: string): string => defer(html).replace(/^(\s*<[a-z][^>]*\bdata-work-surface="([^"]+)"[^>]*)(>)/u,
@@ -115,6 +115,8 @@ export interface WorkbenchShellPageView {
    * and installed at run time alike (W5-06 余项 2). Absent means a page drawn with no Runtime, which reads the built-in catalog's.
    */
   plugin_directory?: PluginDirectory;
+  /** Dynamically discovered settings nav items for running non-built-in plugins. */
+  dynamic_plugin_settings?: readonly import("./settings-view.js").DynamicPluginSettingsNavItem[];
   project: ShellProject | null;
   projects: ShellProject[];
   route_prefix: string;
@@ -132,19 +134,17 @@ export interface WorkbenchShellPageOwners<TView extends WorkbenchShellPageView> 
   controlTokenMeta(token: string): string;
   themeBootstrapScript: string;
   renderIconSprite(): string;
-  prefixLocalLinks(html: string, prefix: string, desktopShell?: boolean): string;
+  prefixLocalLinks(html: string, prefix: string): string;
   renderWorkbenchDocument(request: WorkbenchDocumentRenderRequest): string;
-  renderDesktopProjectChrome(project: ShellProject | null, projects: readonly ShellProject[],
-    desktop: boolean, settingsHref: string | null,
+  renderDesktopProjectChrome(project: ShellProject | null, projects: readonly ShellProject[], settingsHref: string | null,
     options: { switcherClass: string; manageHref: string; directoryToggle: boolean; globalSearch?: boolean }): string;
-  renderProjectSwitcher(project: ShellProject | null, projects: readonly ShellProject[],
-    desktop: boolean, className: string, manageHref: string): string;
+  renderProjectSwitcher(project: ShellProject | null, projects: readonly ShellProject[], className: string, manageHref: string): string;
   /** The top strip's first place, 「项目 › 项目主页」, and its list of projects and pages. */
-  renderProjectCorner(project: ShellProject | null, projects: readonly ShellProject[], desktop: boolean, manageHref: string): string;
+  renderProjectCorner(project: ShellProject | null, projects: readonly ShellProject[], manageHref: string): string;
   /** The model a plugin's declared stage is drawn with, from this page's view. */
-  stageModel(projectPluginId: string, view: TView): unknown;
+  stageModel(projectPluginId: string, view: TView, owner: string): unknown;
   appearance?: WorkbenchAppearancePorts;
-  projectDeletionLabels?(): readonly string[];
+  projectDeletionLabels?(projectId: string): readonly string[];
 }
 
 /** A project file that evidence points to opens here, in an overlay over the workbench, never in a new browser tab. */
@@ -158,7 +158,7 @@ function renderProjectReferenceDialog(_L: (text: string) => string): string {
 interface ResolvedShellStageSelection {
   readonly page: RenderedStagePage | undefined;
   readonly parts: RenderedStagePage["parts"] | undefined;
-  readonly offered: ReadonlyArray<{ readonly id: string }>;
+  readonly offered: ReadonlyArray<{ readonly surface: string }>;
   readonly initialDesktopSurface: string;
   readonly initialDesktopDirectory: string;
   readonly directoryEmpty: boolean;
@@ -180,18 +180,18 @@ function resolveShellStageSelection<TView extends WorkbenchShellPageView>(
   const offered = [
     ...railEntries(enabledPlugins, directory),
     ...islandEntries(enabledPlugins, directory),
-    ...HOST_FRAMED_SURFACES.map(surface => ({ id: surface.project_plugin_id })),
+    ...HOST_FRAMED_SURFACES.map(surface => ({ surface: surface.project_plugin_id })),
   ];
+  const requestedId = directory.find(entry => entry.id === requested)?.plugin_id;
   const contributions = requested
     ? [
-        view.plugin_stage_views?.[`home:${requested}`],
-        view.plugin_stage_views?.[`project:${requested}`],
-        ...WORKBENCH_SURFACE_CATALOG.filter(entry => entry.project_plugin_id === requested).flatMap(entry => entry.workbench.contributions),
+        view.plugin_stage_views?.[`project:${requestedId}`],
+        ...(view.plugin_stage_views ? HOST_FRAMED_SURFACES : WORKBENCH_SURFACE_CATALOG).filter(entry => entry.project_plugin_id === requested).flatMap(entry => entry.workbench.contributions),
       ]
     : [];
   const requestedMain = Boolean(
     requested
-    && offered.some(entry => entry.id === requested)
+    && offered.some(entry => entry.surface === requested)
     && !Object.hasOwn(places.side, requested)
     && !(view.unavailable_plugin_stages ?? []).some(stage => stage.surface === requested)
     && contributions.some(contribution => contribution?.descriptor.surfaces?.some(surface => surface.surface_id === "workbench"
@@ -200,8 +200,8 @@ function resolveShellStageSelection<TView extends WorkbenchShellPageView>(
       && surfaces.some(drawn => drawn.contribution_id === contribution.descriptor.contribution_id && drawn.surface === surface.surface_id))),
   );
   const initialDesktopSurface = parts?.open_stage ? page!.owner : requested && requestedMain ? requested : "home";
-  const initialDesktopDirectory = railEntries(enabledPlugins, directory).some(entry => entry.id === initialDesktopSurface
-    && directoryPanelIdentity(entry.id, directoryPanels[entry.id] ?? "").ids.includes(initialDesktopSurface))
+  const initialDesktopDirectory = railEntries(enabledPlugins, directory).some(entry => entry.surface === initialDesktopSurface
+    && directoryPanelIdentity(entry.surface, directoryPanels[entry.surface] ?? "").ids.includes(initialDesktopSurface))
     ? initialDesktopSurface
     : "root";
   return {
@@ -225,32 +225,35 @@ interface ShellMainBodyInput<TView extends WorkbenchShellPageView> {
   readonly directoryPanels: Readonly<Record<string, string>>;
   readonly selection: ResolvedShellStageSelection;
   readonly projectOptions: readonly ShellProject[];
-  readonly desktopShell: boolean;
   readonly title: string;
 }
 
 function renderShellMainBody<TView extends WorkbenchShellPageView>(input: ShellMainBodyInput<TView>): string {
-  const { view, owners, primitives, enabledPlugins, directory, places, declared, directoryPanels, selection, projectOptions, desktopShell, title } = input;
+  const { view, owners, primitives, enabledPlugins, directory, places, declared, directoryPanels, selection, projectOptions, title } = input;
   const { readText, escapeHtml, icon, renderIconSprite, renderDesktopProjectChrome, renderProjectCorner } = owners;
   const { page, parts, offered, initialDesktopDirectory, directoryEmpty } = selection;
   const appearance = owners.appearance?.current();
-  const settingsDirectory = `${renderSettingsDirectorySection(primitives, enabledPlugins)}${view.project ? renderProjectSettingsDirectorySection(primitives) : ""}`;
+  const dynamicSettings = [
+    ...directorySettingsNavItems(enabledPlugins, directory),
+    ...(view.dynamic_plugin_settings ?? []),
+  ];
+  const settingsDirectory = `${renderSettingsDirectorySection(primitives, enabledPlugins, dynamicSettings)}${view.project ? renderProjectSettingsDirectorySection(primitives) : ""}`;
   const settingsSurfaces = `${renderSettingsWorkSurface(primitives, `${view.route_prefix || ""}/?settings=appearance`,
-    appearance && owners.appearance ? { current: appearance, choices: owners.appearance.choices() } : undefined)}${view.project ? renderProjectSettingsWorkSurface({ ...primitives, projectDeletionLabels: owners.projectDeletionLabels }, view.project, desktopShell) : ""}`;
+    appearance && owners.appearance ? { current: appearance, choices: owners.appearance.choices() } : undefined)}${view.project ? renderProjectSettingsWorkSurface({ ...primitives, projectDeletionLabels: owners.projectDeletionLabels }, view.project) : ""}`;
   const defer = deferredSurfaces(enabledPlugins, view, directory);
-  const projectTitlebarChrome = renderDesktopProjectChrome(view.project ?? null, projectOptions, desktopShell, view.project ? "__PROJECT_SETTINGS__" : null, { switcherClass: "desktop-project-switcher", manageHref: "__PROJECT_INDEX__", directoryToggle: true, globalSearch: true });
+  const projectTitlebarChrome = renderDesktopProjectChrome(view.project ?? null, projectOptions, view.project ? "__PROJECT_SETTINGS__" : null, { switcherClass: "desktop-project-switcher", manageHref: "__PROJECT_INDEX__", directoryToggle: true, globalSearch: true });
   const sideTabs = projectSideTabs(enabledPlugins, view.route_prefix, directory);
   const bootstrap = parts?.bootstrap;
   return `
   ${renderIconSprite()}
-  ${renderPluginDirectoryData([...directory, ...hostSurfaceDirectory().filter(surface => !directory.some(entry => entry.id === surface.id))], offered.map(entry => entry.id), places)}
+  ${renderPluginDirectoryData([...directory, ...hostSurfaceDirectory().filter(surface => !directory.some(entry => entry.id === surface.id))], offered.map(entry => entry.surface), places)}
   ${renderPluginTabTitlesData(pluginTabTitles(directory))}
   <div class="app">
     <main class="immersive-workspace${directoryEmpty ? " is-plugin-directory-empty" : ""}" data-workspace data-mobile-view="document" data-workspace-mode="graph">
-      ${renderImmersiveHeader(primitives, desktopShell, sideTabs, {
-        enabled: enabledPlugins,
+      ${renderImmersiveHeader(primitives, sideTabs, {
+        enabled: enabledPlugins, directory,
         rail: renderPluginRail(primitives, enabledPlugins, directory, view.can_manage_project_plugins),
-        corner: renderProjectCorner(view.project ?? null, projectOptions, desktopShell, "__PROJECT_INDEX__"),
+        corner: renderProjectCorner(view.project ?? null, projectOptions, "__PROJECT_INDEX__"),
         projectChrome: renderWorkspaceChrome(primitives, projectTitlebarChrome.replace("<!-- project-menu-extra -->", renderPersonalMenuItems(primitives, !!appearance))),
         hostSurfaces: true,
       })}
@@ -268,7 +271,7 @@ function renderShellMainBody<TView extends WorkbenchShellPageView>(input: ShellM
           <div class="tab-workspace-exclusive" data-tab-exclusive hidden></div>
           <div class="tab-workspace-pool" data-surface-pool hidden>
             ${renderProjectHome(view.project?.display_name || title, primitives, view.project?.project_id)}
-            ${page?.html ?? ""}
+            ${page?.html ? defer(page.html) : ""}
             <section class="desktop-work-surface immersive-artifact-surface plugin-stage-shell" data-work-surface="artifacts" data-work-surface-label="${uiText("workbench.artifacts.navigation-name")}" data-artifact-stage-shell data-expanded="false" hidden><div class="plugin-stage-list mw-stage-tree" data-artifact-directory></div><div class="plugin-stage-workspace" data-artifact-stage-workspace hidden><div data-artifact-detail></div></div>${renderHelpDeclarationScript(workbenchSurfaceHelpDeclaration("artifacts"))}</section>
             ${view.project ? renderMaterialsStage() : ""}${renderSessionsStage(view.project?.project_id)}
             <section class="desktop-work-surface immersive-market" data-work-surface="market" data-work-surface-label="${uiText("workbench.shell-page-renderer.plugin-market")}" hidden>${renderPluginMarket(primitives, directory)}</section>
@@ -287,7 +290,7 @@ function renderShellMainBody<TView extends WorkbenchShellPageView>(input: ShellM
   ${page?.after_global_search ?? ""}
   <div class="mw-toast toast" data-toast data-settings-toast role="status" aria-live="polite"></div>${renderProjectReferenceDialog(readText)}${renderAppearanceNotice(appearance)}
   ${bootstrap ? `<script id="${escapeHtml(bootstrap.id)}" type="application/json">${JSON.stringify(bootstrap.value).replaceAll("<", "\\u003c")}</script>` : ""}
-  <script src="/assets/molis-work-mainline.js"></script><script src="/assets/molis-work-workbench.js"></script><script src="/assets/molis-work-account.js"></script>${knowledgeClientTag()}`;
+  <script src="/assets/molis-work-mainline.js"></script><script src="/assets/molis-work-workbench.js"></script>${knowledgeClientTag()}`;
 }
 
 const SHELL_DOCUMENT_PREAMBLE = `<!--
@@ -306,15 +309,15 @@ export function createWorkbenchShellPageRenderer<TView extends WorkbenchShellPag
   const { readText, escapeHtml, icon, htmlLang, controlTokenMeta, themeBootstrapScript, prefixLocalLinks, renderWorkbenchDocument, stageModel } = owners;
   const primitives = { readText, escapeHtml, icon, htmlLang };
 
-  function renderMolisWorkWeb(view: TView, controlToken = "", desktopShell = false, eventCursor?: string): string {
+  function renderMolisWorkWeb(view: TView, controlToken = "", eventCursor?: string): string {
     const enabledPlugins = shownPagePlugins(view);
     const declared = renderDeclaredStages({
-      enabled: enabledPlugins,
+      enabled: view.plugin_stage_views ? [] : enabledPlugins,
       hostSurfaces: true,
       rendered: view.plugin_stage_surfaces ?? [],
       unavailable: (view.unavailable_plugin_stages ?? []).map(stage => stage.surface),
       page_owner: view.page_owner,
-      model: pluginId => stageModel(pluginId, view),
+      model: (key, owner) => stageModel(key, view, owner),
     });
     // What the Runtimes run in this project, as their Manifests declare it; a page drawn with no Runtime reads the built-in catalog.
     const directory = pluginDirectoryFor(view.plugin_directory);
@@ -337,7 +340,7 @@ export function createWorkbenchShellPageRenderer<TView extends WorkbenchShellPag
       title,
       head_before_title_html: controlTokenMeta(controlToken) + (eventCursor ? `<meta name="molis-work-event-cursor" content="${escapeHtml(eventCursor)}">` : "") + projectedPageText(view, owners.catalogTextPacks),
       head_html: `<script>${themeBootstrapScript};${homeToolKeysScript()};${widthPreference}</script>
-  <link rel="stylesheet" href="__WORKBENCH_CSS__">${pluginShellStyleLinks(enabledPlugins)}${appearanceHead(appearance)}`,
+  <link rel="stylesheet" href="__WORKBENCH_CSS__">${appearanceHead(appearance)}`,
       body_attributes: {
         class: "immersive-workbench",
         ...Object.fromEntries(Object.entries(selection.parts?.body_attributes ?? {}).filter(([name]) => /^data-[a-z0-9-]+$/.test(name))),
@@ -348,7 +351,11 @@ export function createWorkbenchShellPageRenderer<TView extends WorkbenchShellPag
         "data-team-composer-drafts": view.team_composer_drafts ?? null,
         "data-desktop-shell": "true",
         "data-desktop-surface": selection.initialDesktopSurface,
-        "data-native-desktop": desktopShell ? "true" : null,
+        "data-page-owner": selection.page?.owner ?? null,
+        "data-page-owns-address": selection.parts?.open_stage ? "true" : null,
+        "data-page-address-item": selection.parts?.address_item?.item_id ?? null,
+        "data-page-address-title": selection.parts?.address_item?.title ?? null,
+        "data-page-address-view": selection.parts?.address_item?.view ?? null,
       },
       body_html: renderShellMainBody({
         view,
@@ -361,11 +368,10 @@ export function createWorkbenchShellPageRenderer<TView extends WorkbenchShellPag
         directoryPanels,
         selection,
         projectOptions,
-        desktopShell,
         title,
       }),
     });
-    return prefixLocalLinks(html, view.route_prefix, desktopShell);
+    return prefixLocalLinks(html, view.route_prefix);
   }
   return { renderMolisWorkWeb };
 }

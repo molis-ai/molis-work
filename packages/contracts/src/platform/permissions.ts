@@ -8,7 +8,7 @@
 import type { TextRef } from "./ui-text.js";
 import { pluginSubjectKey, type PluginUuid } from "./plugin-identity.js";
 import type { Page, PageRequest } from "./refresh.js";
-import type { ActionCallContext } from "./actions.js";
+import type { ActionCallContext, ExactActionReference } from "./actions.js";
 import type { EffectClass } from "./effect-class.js";
 
 /** A stable logical scope. Never a session or round id. */
@@ -66,17 +66,31 @@ export function subjectKeyOf(subject: PermissionSubject): string {
 
 export { EFFECT_CLASSES, type EffectClass } from "./effect-class.js";
 
-/** Two lifespans only: lasting, or this one time. There is no session, project or timed lifespan. */
-export type GrantLifespan = "permanent" | "once";
+/**
+ * Lasting, this one call, or this one conversation of an outside AI tool. `conversation` is only what the person picks on the card an outside
+ * client's first use of the personal space raises (S-mcp-personal-binding; user 12-10: 「仅本次」 there means this conversation): it is kept in
+ * memory, bound to the Runtime session it answered, and gone on restart. There is no project or timed lifespan.
+ */
+export type GrantLifespan = "permanent" | "once" | "conversation";
 
-/** A natural action of the person (picking a folder, installing, turning a switch on) or an approval card; both are equally lasting. */
+/**
+ * An external Runtime (a Codex or Claude Code session) reaches the Host as `runtime:<id>`; it is the client that has a Session to name or lack.
+ * Only these local Runtime clients can raise or answer a personal-space card. The Host decides its built-in Agent's access for its own round.
+ * A cross-device member (`runtime:cross-device:<member>`, named by the continuity server) is not a Runtime session: the member id is its stable author.
+ */
+export const isExternalRuntimeClient = (clientId: string) => clientId.startsWith("runtime:") && !clientId.startsWith("runtime:cross-device:");
+
+/** The key of the card an outside client's first use of the personal space raises (S-mcp-personal-binding, batch 110-3). */
+export const PERSONAL_CLIENT_PROMPT_KEY = "permissions.prompt.personal_client";
+
+/** A natural action of the person (picking a folder, installing, turning a switch on) or an explicit decision. */
 export type GrantOrigin = "action_as_grant" | "explicit_grant";
 
 /** Where a grant came from, for the "source" column of the permissions page. */
 export type GrantSource = "os_picker" | "ui_toggle" | "install_consent" | "approval_card" | "task_created";
 
-/** One stored grant. Its key is (scope, subjectKey, capability); nothing else. */
-export interface PermissionGrantRecord {
+/** A lasting decision or a Host-memory allow limited to the client conversation named on its card. */
+export type PermissionGrantRecord = ({ readonly lifespan: "permanent" } | { readonly lifespan: "conversation"; readonly conversationId: string }) & {
   readonly grantId: string;
   readonly scope: PermissionScope;
   readonly subjectKey: string;
@@ -90,7 +104,7 @@ export interface PermissionGrantRecord {
   readonly subjectLabel?: TextRef;
   /** The Prologue SDK's coverage (match, kinds, escalation, sandbox grants, upload), stored and returned as is; Work never reads it. */
   readonly coverage?: Readonly<Record<string, unknown>>;
-}
+};
 
 /**
  * Who is calling and how, as the Host signed it into the call context (C-05): never read from business input. Whether this is the person
@@ -98,7 +112,7 @@ export interface PermissionGrantRecord {
  * (`"personal"` for the personal space, `null` for a Home-wide caller): the cross-space floor (C-11) reads it from here and nowhere else. A
  * caller that is not an action (a conversation board's rule, for one) has it filled by the Host from its own records, never from input.
  */
-export type PermissionCaller = Pick<ActionCallContext, "principal" | "project_id" | "delegated_by" | "scene_binding" | "user_action" | "call_id">;
+export type PermissionCaller = Pick<ActionCallContext, "principal" | "project_id" | "delegated_by" | "scene_binding" | "user_action" | "call_id" | "runtime_session_id">;
 
 export interface PermissionCheckRequest {
   readonly scope: PermissionScope;
@@ -113,6 +127,16 @@ export interface PermissionCheckRequest {
    * (`dir:write:<dir_id>`), never read from this path.
    */
   readonly resourcePath?: string;
+  /**
+   * Optional manifest permissions that a plugin subject must explicitly declare and hold (never bypassed by `scope_default`, e.g. reading
+   * content pulled from the person's external private accounts).
+   */
+  readonly requiredPermissions?: readonly string[];
+  /**
+   * Only with `asset:read:<asset_uuid>`: the partition the asset's bytes belong to, from the platform's own record, never from input. Without
+   * it the read is refused, so a caller that forgot to say where an asset lives cannot fall through to the scope's default (C-11).
+   */
+  readonly assetPartition?: string;
   readonly effect: EffectClass;
   readonly metadata?: {
     readonly commandPrefix?: string;
@@ -133,7 +157,8 @@ export type PermissionDecision =
       readonly verdict: "prompt";
       readonly promptKey: string;
       readonly defaultLifespan: "permanent";
-      readonly allowedLifespans: readonly ["permanent", "once"];
+      /** `conversation` in place of `once` only on the personal-space card for an outside client (S-mcp-personal-binding). */
+      readonly allowedLifespans: readonly ["permanent", "once"] | readonly ["permanent", "conversation"];
     }
   | { readonly verdict: "deny"; readonly floorId: PermissionDenyFloor; readonly reasonKey: string };
 
@@ -157,12 +182,14 @@ interface PermissionGrantInputBase {
 }
 
 /**
- * Left out or `permanent`, the grant is lasting and stored. `once` lets the one call `call_id` names through and stores nothing; without a
+ * Left out or `permanent`, the grant is lasting and stored. `conversation` holds for the calls of the one Runtime session `conversation_id`
+ * names (`caller.runtime_session_id`), an allow only, stored nowhere. `once` lets the one call `call_id` names through and stores nothing; without a
  * `call_id` it does not compile. The `system` subject (`system:unbound`) may only be granted `once`: the key is a string, so the service
  * refuses a lasting one (`actions.forbidden`, `details.floor` C-11) rather than the type.
  */
 export type PermissionGrantInput = PermissionGrantInputBase
-  & ({ readonly lifespan?: "permanent"; readonly call_id?: never } | { readonly lifespan: "once"; readonly call_id: string });
+  & ({ readonly lifespan?: "permanent"; readonly call_id?: never } | { readonly lifespan: "once"; readonly call_id: string }
+    | { readonly lifespan: "conversation"; readonly conversation_id: string; readonly call_id?: never });
 
 /**
  * A grant the person's own action is (picking a folder, turning a switch on, creating a task): always an `allow`, lasting, `action_as_grant`.
@@ -208,6 +235,10 @@ export interface UnifiedPermissionService {
    *    the same capability as `destructive`: refused as read-only unless the folder is read-write, and in a read-write folder it is C-08 (step 2
    *    or step 5);
    * 5. `external_send` / `destructive` (C-08) without a step-2 grant → prompt, "allow, lasting" first.
+   * A platform service a plugin uses (`service:<permission>`) that runs a command, sends out or deletes passes only on a stored allow: the one
+   * the person's install, enable or add of the plugin recorded in the `home` scope under `plugin:<uuid>` (for each such service its Manifest
+   * declares), or a same-key grant in the request's scope. A deny on either holds. It is refused, not asked, otherwise; a service that reads
+   * or writes ordinarily is step 3 like any call between enabled parts of one scope.
    * `local:files` / `local:network` are kept in the `home` scope and pass only on a stored allow (never steps 3–4); revoking one stores an
    * explicit deny on the same key, so installing or reseeding never turns it back on by itself.
    * Who may change a personal asset (Skill, Character, memory or judgment rule) (`asset:edit:*`) is the person alone unless a grant says otherwise, or, for a kind
@@ -216,39 +247,57 @@ export interface UnifiedPermissionService {
    * any other subject is refused without a prompt, and a model's change is a suggestion the person adopts.
    */
   check(request: PermissionCheckRequest): PermissionDecision;
+  /**
+   * The one answer whether a plugin may use a platform service (`service:<permission>`) in a space, under the effect the Host's service table
+   * gives it (batch 113 #2627: every Host path that asks this asks here). It is `check` in the space the call works in (a partition, or the
+   * Home when `space` is null); a Home-level plugin, whose agreements are kept in the Home scope, is asked there too, but only after the space
+   * gave no explicit deny (the person turning it off in that space comes first; a plugin not enabled in the Home is refused there, C-09).
+   * `use: "read"` is a read of a sending service's state (whether an account is connected, a vocabulary): asked as a read, so it passes on the
+   * space's default and the person's refusal still refuses (总规范 §5.9 统筹口径二十四); a service that reaches this computer itself is never
+   * asked so.
+   */
+  holdsService(request: { readonly plugin_uuid: PluginUuid; readonly space: string | null; readonly permission: string; readonly effect: EffectClass; readonly use?: "read" }): boolean;
   /*
    * Every write takes the signed caller first (C-05): the person's decisions reach the service only through their own protected entries,
    * and identity comes from the call context, never from input. A caller `isDirectHuman` does not accept is refused
    * (`actions.forbidden`, `details.floor` C-05) before anything is stored or revoked.
    */
-  /** Records a grant; lasting unless `once`. Uninstalling, reinstalling, restarting or upgrading never removes one. */
-  recordGrant(caller: PermissionCaller, input: PermissionGrantInput): Promise<{ readonly grantId: string; readonly lifespan: GrantLifespan }>;
+  /** Records a grant. A Host owner can guard the write synchronously against the current lasting grant (deny takes precedence). */
+  recordGrant(caller: PermissionCaller, input: PermissionGrantInput, assertBeforeStore?: (current: PermissionGrantRecord | undefined) => void): Promise<{ readonly grantId: string; readonly lifespan: GrantLifespan }>;
   /** Records the grant the person's own action is. */
   recordActionGrant(caller: PermissionCaller, input: PermissionActionGrantInput): Promise<{ readonly grantId: string }>;
-  /** Copies a predecessor plugin's lasting grants to its successor, only when the person chooses to (`supersedes`). */
-  copyGrantsFrom?(caller: PermissionCaller, fromPluginUuid: PluginUuid, toPluginUuid: PluginUuid): Promise<number>;
+  /** Copies a predecessor plugin's lasting grants to its successor, only when the person chooses to (`supersedes`), intersected with `options.capabilities` when given (C-11). */
+  copyGrantsFrom?(caller: PermissionCaller, fromPluginUuid: PluginUuid, toPluginUuid: PluginUuid, options?: { readonly capabilities?: readonly string[] }): Promise<number>;
   setDirectoryAccess(caller: PermissionCaller, partitionId: string, dirId: string, mode: "read-only" | "read-write"): Promise<void>;
+  /**
+   * The person's stored switch for one folder of a partition (`setDirectoryAccess`), or undefined when they never set one: the project
+   * directory owner then gives the folder its default access (batch 113 D-10). Synchronous, from the index; it decides nothing by itself.
+   */
+  directoryAccess(partitionId: string, dirId: string): "read-only" | "read-write" | undefined;
   setProjectTrustTier(caller: PermissionCaller, partitionId: string, tier: "cautious" | "workspace-auto"): Promise<void>;
   patchToggle(
     caller: PermissionCaller,
     input: { readonly scope: PermissionScope; readonly subjectKey: string; readonly capability: string; readonly enabled: boolean },
   ): Promise<void>;
-  /** Only the person's own revocation removes a lasting grant; it notifies `onRevoked` at once (C-09). */
+  /**
+   * Only the person's own revocation removes a lasting grant; it notifies `onRevoked` at once (C-09). Revoking or turning off what an install
+   * agreed to (`local:*`, `service:*`), or a stored `action:*` allow, records an explicit deny so the default cannot turn it back on.
+   */
   revoke(caller: PermissionCaller, grantId: string): Promise<void>;
-  /** The one subscription for long or later work: it stops on revocation instead of keeping its own grant snapshot. */
-  onRevoked(listener: (event: PermissionRevokedEvent) => void): () => void;
+  /** A committed withdrawal stops live work immediately. An async permission change waits for registered shutdowns before answering. */
+  onRevoked(listener: (event: PermissionRevokedEvent, waitUntil?: (ended: Promise<void>) => void) => void): () => void;
   /** A signal that aborts on the first matching revocation (C-09); it stops listening once `done` aborts. */
   revocationSignal(filter: PermissionRevocationFilter, done?: AbortSignal): AbortSignal;
   /** The grants for the permissions page, a page at a time. */
-  listGrants(query: PermissionGrantQuery, page?: PageRequest): Promise<Page<PermissionGrantRecord>>;
+  listGrants(caller: ActionCallContext, query: PermissionGrantQuery, page?: PageRequest): Promise<Page<PermissionGrantRecord>>;
 }
 
 /**
- * Capability prefixes only the platform writes. A Manifest permission under one of them will be refused at install from wave 3 on; until then
- * nothing checks them. `review:`, `surface:browser`, `vcs:run`, `workspace:read` and the like stay permissions a plugin may declare.
+ * Capability prefixes only the platform writes. The SDK's Manifest parser refuses a permission under one of them (`plugin.permission_invalid`),
+ * so a Manifest never grants itself one. `review:`, `surface:browser`, `vcs:run`, `workspace:read` and the like stay permissions a plugin may declare.
  */
 export const RESERVED_CAPABILITY_PREFIXES = [
-  "dir:", "local:", "asset:edit:", "space:", "tool:", "action:", "mcp-tool:", "exec:", "trust:", "sessions:", "operate:",
+  "dir:", "local:", "asset:edit:", "asset:read:", "space:", "tool:", "action:", "mcp-tool:", "exec:", "trust:", "sessions:", "operate:", "service:", "client:", "plugin:",
 ] as const;
 
 export function isReservedCapability(name: string): boolean {
@@ -290,15 +339,54 @@ export const capability = {
   exec: (commandPrefix: string) => `exec:${commandPrefix}` as const,
   tool: (toolName: string) => `tool:${toolName}` as const,
   action: (capabilityId: string) => `action:${capabilityId}` as const,
+  /** An MCP client's decision names the exact provider and action, independent of labels, installations and versions. */
+  mcpAction: (providerId: string, capabilityId: string) => `action:${JSON.stringify([providerId, capabilityId])}` as const,
+  /**
+   * A platform service a plugin uses (`services.*`), named by the Manifest permission string the service has always been asked for (batch 113
+   * P3: no new names). Its effect is the Host's, set once in its service table, never the plugin's.
+   */
+  service: (permission: string) => `service:${permission}` as const,
   mcpTool: (serverId: string, toolName: string) => `mcp-tool:${serverId}:${toolName}` as const,
   operateSurface: "operate:surface",
+  /** Master switch for whether the Assistant may use the side-panel browser (on by default; explicit deny turns it off). */
+  operateBrowser: "operate:browser",
+  /** Master switch for whether the Assistant may use desktop Computer Control (off by default; lasting allow turns it on). */
+  operateComputer: "operate:computer",
   sessionsRead: "sessions:read",
   localFiles: "local:files",
   localNetwork: "local:network",
   spaceCross: "space:cross",
+  /**
+   * An outside MCP client turned on in one space (batch 113 BLIND-14, user 12-06 「每个空间一个开关（推荐）」): the person's switch, kept as a
+   * lasting allow in that space under `mcp_client:<client_id>`. With it on, the client is an enabled part of the space (its reads and ordinary
+   * writes pass on the space default); off, every call of the client in that space is refused (C-09).
+   */
+  clientUse: "client:use",
   spaceUse: (partitionId: string | "all") => `space:use:${partitionId}` as const,
   assetEdit: (kind: EditableAssetKind, assetId: string) => `asset:edit:${kind}:${assetId}` as const,
+  /**
+   * Reading the bytes of one asset by its UUID. Inside the partition the asset belongs to it is an ordinary read; from any other partition it
+   * passes only on the lasting allow its publishing recorded for that whole space (`space:<partition>` as subject), or where the personal
+   * space has ticked the other one. Knowing the UUID is never enough (C-11).
+   */
+  assetRead: (assetUuid: string) => `asset:read:${assetUuid}` as const,
+  /** Lasting OS-picker consent for a plugin to read one local directory at its canonical path (`plugin:<uuid>` + scope + path; no install_id or inode). */
+  pluginDir: (root: string) => `plugin:dir:${root}` as const,
+  /** Lasting consent for a successor plugin (`supersedes`) to read a predecessor plugin's partition library and owner files read-only (S14, C-10). */
+  readPredecessor: (pluginUuid: PluginUuid) => `plugin:read-predecessor:${pluginUuid}` as const,
 } as const;
+
+/** Reads only the provider-qualified form of an MCP action grant. */
+export function mcpActionReference(key: string): ExactActionReference | undefined {
+  const prefix = capability.action("");
+  if (!key.startsWith(prefix + "[")) return undefined;
+  try {
+    const value: unknown = JSON.parse(key.slice(prefix.length));
+    if (!Array.isArray(value) || value.length !== 2) return undefined;
+    const [provider_id, capability_id] = value;
+    if (typeof provider_id === "string" && provider_id && typeof capability_id === "string" && capability_id) return { provider_id, capability_id };
+  } catch { /* A malformed grant names no action. */ }
+}
 
 /** Who is calling, as the Host signs it into the call context (C-05). Never read from input. A subagent calls as its parent. */
 export type CallPrincipal =

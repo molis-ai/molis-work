@@ -17,7 +17,7 @@ export function createEditorPopup(options: PagesEditorMountOptions) {
   overlayRoot().append(pop);
 
   let view!: EditorView;
-  const state = { token: null as string | null, request: 0, docked: false };
+  const state = { token: null as string | null, request: 0, aiRequest: null as AbortController | null, docked: false };
   let placement: { anchor: FloatingAnchor; mode: "above" | "below" } | undefined;
   const reflow = () => { if (!pop.hidden && !state.docked && placement) placeOverlay(pop, placement.anchor, placement.mode); };
   const backToStage = () => {
@@ -29,6 +29,8 @@ export function createEditorPopup(options: PagesEditorMountOptions) {
     pop.hidden = true;
     pop.replaceChildren();
     state.request += 1;
+    state.aiRequest?.abort();
+    state.aiRequest = null;
     placement = undefined;
     if (state.token) { releasePagesFrozen(view, state.token); state.token = null; }
     if (state.docked) { state.docked = false; pop.classList.remove("is-docked"); if (!fromPanel) options.openPanel?.({ node: null }); }

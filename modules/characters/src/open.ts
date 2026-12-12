@@ -1,27 +1,24 @@
-import { replicaSchemaSql } from "@molis-ai/molis-work-storage";
-import { chmodSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
-import { applySqliteBaseline, type HomeStoreDeclaration, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import { ensureStorageSpace, openHomeBlockDatabase, type HomeTables, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import { replicaSchemaSql } from "@molis-ai/molis-work-sync-journal";
+import type { AggregateReplicaContext } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import type { DatabaseSync } from "node:sqlite";
 import { CharactersService } from "./service.js";
 import { characterErrors } from "@molis-ai/molis-work-contracts/modules/characters";
 import { CharactersRepository } from "./repository.js";
-import { bindDatabaseSpace, ensureStorageSpace, type AggregateReplicaContext } from "@molis-ai/molis-work-storage";
 import { createCharactersReplica, initializeCharactersReplication, CHARACTERS_SYNC_TRIGGERS } from "./replication.js";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 
 import { CharacterRunsRepository, type CharacterRuns } from "./runs.js";
 import { CHARACTER_ROLE_TABLES_SQL } from "./role-schema.js";
-import { CharacterRoles } from "./roles.js";
+import { CharacterRoles, purgeRoleProjectRows } from "./roles.js";
 
-/** Current personal originals, project memberships, native runs and sync records. */
-export const CHARACTERS_STORE_BASELINE: SqliteBaseline = { version: 1, schema: (`CREATE TABLE character_records (
+const CHARACTERS_SCHEMA = (`CREATE TABLE IF NOT EXISTS character_records (
   character_id TEXT PRIMARY KEY,
   owner_actor_id TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   record TEXT NOT NULL
 );
-CREATE TABLE character_runs (
+CREATE TABLE IF NOT EXISTS character_runs (
   run_id TEXT PRIMARY KEY,
   panel_id TEXT NOT NULL UNIQUE,
   owner_actor_id TEXT NOT NULL,
@@ -38,11 +35,24 @@ CREATE TABLE character_runs (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
-CREATE INDEX character_runs_by_character ON character_runs (owner_actor_id, project_id, character_id, created_at);`)+CHARACTER_ROLE_TABLES_SQL+replicaSchemaSql('characters') + CHARACTERS_SYNC_TRIGGERS,
-  upgrades: [] };
+CREATE INDEX IF NOT EXISTS character_runs_by_character ON character_runs (owner_actor_id, project_id, character_id, created_at);`) + CHARACTER_ROLE_TABLES_SQL + replicaSchemaSql('characters') + CHARACTERS_SYNC_TRIGGERS;
 
-/** The Characters store in the Home's store registry (W4-11): `characters/characters.sqlite`. */
-export const CHARACTERS_HOME_STORE = { path: "characters", library: { baseline: CHARACTERS_STORE_BASELINE, file: "characters.sqlite" }, replication: createCharactersReplicationBinding } as const satisfies HomeStoreDeclaration;
+/** Current personal originals, project memberships, native runs and sync records in `home/home.db` (`SLIM-05`). */
+export const CHARACTERS_STORE_BASELINE: SqliteBaseline = { version: 1, schema: CHARACTERS_SCHEMA };
+
+export const CHARACTERS_HOME_TABLES: HomeTables = {
+  block: "home",
+  owner: "modules/characters",
+  schema: CHARACTERS_SCHEMA,
+  forgetProject: {
+    id: "characters",
+    label: { key: "workbench.project-deletion.character-runs" },
+    forget(db, projectId) {
+      db.prepare("DELETE FROM character_runs WHERE project_id = ?").run(projectId);
+      purgeRoleProjectRows(db, projectId);
+    },
+  },
+};
 
 /** Trusted sync composition; ordinary Character actions do not get this adapter. */
 export function createCharactersReplicationBinding(homeDirectory: string, userId: string) {
@@ -58,21 +68,12 @@ export function createCharactersReplicationBinding(homeDirectory: string, userId
   };
 }
 
-// This store keeps its own connection settings (busy timeout 3000, its own journal/WAL start and the replication init below) rather than
-// going through `openBaselineHomeSqlite`; the 2026-11-11 review lists that as a boundary note, not a fix here (same SQLite engine, same
-// process rule as every Home store; PLIB-08 holds).
 function openStore(homeDirectory: string, actorId: string): DatabaseSync {
   if (!actorId.trim() || actorId.length > 200) throw characterErrors.invalid("角色库缺少有效所有者");
-  const directory = join(homeDirectory, CHARACTERS_HOME_STORE.path);
-  mkdirSync(directory, { recursive: true, mode: 0o700 });
-  const filename = join(directory, CHARACTERS_HOME_STORE.library.file), db = new DatabaseSync(filename);
+  const db = openHomeBlockDatabase(homeDirectory, CHARACTERS_HOME_TABLES);
   try {
-    db.exec("PRAGMA busy_timeout = 3000; PRAGMA foreign_keys = ON;");
-    applySqliteBaseline(db, filename, CHARACTERS_STORE_BASELINE);
     const space = ensureStorageSpace(homeDirectory);
-    bindDatabaseSpace(db, space);
     if (space.kind === "personal") initializeCharactersReplication(db);
-    chmodSync(filename, 0o600);
     return db;
   } catch (error) { db.close(); throw error; }
 }

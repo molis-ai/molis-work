@@ -1,4 +1,3 @@
-import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { FragmentActionOffer, FragmentOfferChoice, FragmentOffersInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { readPagesText as localized } from "./ui-text-safe.js";
 
@@ -30,7 +29,7 @@ const OFFER_TITLE_KEYS: Readonly<Record<string, string>> = {
  * writing menu show (specs/archive/contextual-interaction §6.4.1). Each `pages.ai` choice only proposes text; nothing is written
  * until the person accepts the preview. `object` (整篇) choices act on the whole document.
  */
-const ai = { capability_id: "pages.ai", version: 1 } as const;
+const ai = { capability_id: "pages.ai" } as const;
 const text = ["word", "range", "block"] as const;
 const passages = ["range", "block", "blocks"] as const;
 
@@ -52,7 +51,7 @@ export const PAGES_FRAGMENT_CHOICES: readonly FragmentOfferChoice[] = [
   { offer_id: "translate", title: "翻译", intent: "rewrite", apply: "replace", hint: "在中英文之间翻译", action: ai, granularities: [...text, "blocks"] },
   { offer_id: "compare", title: "比较异同", intent: "combine", apply: "result", hint: "并排比较两段、几段内容或几份材料的相同点、不同点和冲突", action: ai, granularities: ["blocks", "objects"] },
   { offer_id: "merge", title: "合并成一段", intent: "combine", apply: "replace", hint: "把几段内容合并成一段连贯的文字", action: ai, granularities: ["blocks"] },
-  { offer_id: "synthesize", title: "合成新文档", intent: "combine", apply: "record", hint: "把几份材料提炼整合成一篇新文档，原材料不变", action: { capability_id: "pages.generate", version: 1 }, granularities: ["objects"] },
+  { offer_id: "synthesize", title: "合成新文档", intent: "combine", apply: "record", hint: "把几份材料提炼整合成一篇新文档，原材料不变", action: { capability_id: "pages.generate" }, granularities: ["objects"] },
   { offer_id: "proofread", title: "全文校对", intent: "rewrite", apply: "replace", hint: "检查整篇的错别字、语病和标点，给出改好的全文", action: ai, granularities: ["object"] },
   { offer_id: "translate_new", title: "整篇翻译成新文档", intent: "rewrite", apply: "result", hint: "把整篇翻译成另一种语言，确认后存为新文档，原文不变", action: ai, granularities: ["object"] },
 ];
@@ -79,8 +78,6 @@ export function preparePagesFragmentOffers(input: FragmentOffersInput, kind: str
       ? fragment.targets.map((target, index) => `【第 ${index + 1} 段】\n${target.text}`).join("\n\n")
       : fragment.targets[0]?.text ?? "";
   if (!joined.trim()) return [];
-  // One bounded cut shared by every choice: 180000 characters never take more than 360000 units, so the whole text is not spread.
-  const text180000 = joined.length > 180_000 ? cutCharacters(joined, 180_000) : joined;
   return PAGES_FRAGMENT_CHOICES.filter(choice => (!choice.granularities || choice.granularities.includes(fragment.granularity))
     && (!choice.roles || fragment.granularity === "object" || roles.some(role => role && choice.roles!.includes(role))))
     .map(choice => ({
@@ -88,7 +85,7 @@ export function preparePagesFragmentOffers(input: FragmentOffersInput, kind: str
       title: OFFER_TITLE_KEYS[choice.offer_id] ? localized(OFFER_TITLE_KEYS[choice.offer_id]!, choice.title) : choice.title,
       action: { ...choice.action, ...(providerId ? { provider_id: providerId } : {}) },
       input: choice.offer_id === "synthesize" ? synthesizeInput(input)
-        : { id: fragment.object.id, ...COMMAND[choice.offer_id], text: text180000 },
+        : { id: fragment.object.id, ...COMMAND[choice.offer_id], text: joined },
       // Several documents in hand have no place to write back to: the card says which ones it works on.
       ...(fragment.granularity === "objects" ? { summary: objectsSummary(choice.offer_id, fragment.targets) } : {}),
       ...(choice.offer_id === "synthesize" ? { editable: ["title", "instructions"] } : {}),
@@ -111,10 +108,9 @@ function objectsSummary(offerId: string, targets: FragmentOffersInput["fragment"
   const fallback = offerId === "synthesize"
     ? `用 ${targets.length} 篇文档${names}合成一篇新文档，原文不变`
     : `并排比较 ${targets.length} 篇文档${names}的相同点、不同点和冲突`;
-  const text = offerId === "synthesize"
+  return offerId === "synthesize"
     ? localized("pages.offer.synthesize-summary", fallback, { count: targets.length, names })
     : localized("pages.offer.compare-summary", fallback, { count: targets.length, names });
-  return cutCharacters(text, 600);
 }
 
 /** `pages.generate` input for several selected documents: their current text as snapshots, one stable request per selection. */
@@ -122,13 +118,12 @@ function synthesizeInput(input: FragmentOffersInput): unknown {
   const inputs = input.fragment.targets.filter(target => target.ref).map(target => ({
     entry_id: `pages:${target.ref!.id}`, item_id: target.ref!.id, revision: Number(target.ref!.version) || 0, title: target.ref!.title ?? "",
     body: target.text, url: null, source_label: "Pages", captured_at: new Date(0).toISOString(),
-    provenance: [{ kind: target.ref!.kind, id: target.ref!.id, version: target.ref!.version ?? null, selected_as: "context-actions", snapshot_scope: "selection", truncated: target.truncated === true }],
+    provenance: [{ kind: target.ref!.kind, id: target.ref!.id, version: target.ref!.version ?? null, selected_as: "context-actions", snapshot_scope: "selection" }],
   }));
   const titles = inputs.map(item => item.title).filter(Boolean);
-  const rawTitle = titles.length
+  const title = titles.length
     ? localized("pages.offer.synthesize-title", `综合：${titles.slice(0, 3).join(" · ")}`, { titles: titles.slice(0, 3).join(" · ") })
     : localized("pages.offer.synthesize-untitled", "综合文稿");
-  return { request_id: input.request_id, request_hash: input.request_id, inputs,
-    title: cutCharacters(rawTitle, 80),
+  return { request_id: input.request_id, request_hash: input.request_id, inputs, title,
     instructions: localized("pages.offer.synthesize-instructions", "提炼这些材料的共同结论、分歧和可执行建议，写成一篇结构清楚的新文档；引用时注明出自哪份材料。") };
 }

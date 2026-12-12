@@ -1,9 +1,9 @@
 import type { SyncEvent } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import { syncError } from './sync-errors.js';
 
-/** A missing head is a scoped response, never an omitted or unreadable event. */
+/** Only an explicit absence within the expected tenant, collection, and key is a missing head. */
 export function parseCurrentChange(value:unknown,spaceId:string,namespace:string,key:string):SyncEvent|null {
-  const invalid=()=>syncError('invalid','云端当前内容无效，原件已保留');
+  const invalid=()=>syncError('invalid','sync.response_invalid');
   if(!value||typeof value!=='object'||!('spaceId' in value)||value.spaceId!==spaceId
     ||!('namespace' in value)||value.namespace!==namespace||!('key' in value)||value.key!==key||!('event' in value))throw invalid();
   const event=value.event;

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -26,7 +27,7 @@ test("Runtime public JSON-RPC binds, records current events, and replays the sam
   async function wire(name: string, args: object) {
     const response = await server.handleMessage({
       jsonrpc: "2.0", id: ++requestId, method: "tools/call",
-      params: { name: name.startsWith("context_") ? `molis_work_v1_${name}` : `molis_work_v1_action_${name}__v1`, arguments: args, _meta: { threadId: "skill-session" } },
+      params: { name: name.startsWith("context_") ? `molis_work_v1_${name}` : `molis_work_v1_action_${name}`, arguments: args, _meta: { threadId: "skill-session" } },
     });
     return response!.result as { isError: boolean; content: Array<{ text: string }> };
   }
@@ -38,7 +39,7 @@ test("Runtime public JSON-RPC binds, records current events, and replays the sam
   try {
     assert.equal((await call<{ status: string }>("context_resolve", {})).status, "unbound");
     const connected = await call<{ connection: { project_id: string }; status: string }>("context_create_and_bind", {
-      display_name: "协议验证项目", user_confirmed: true, idempotency_key: "create-project",
+      display_name: "协议验证项目", idempotency_key: "create-project",
     });
     assert.equal(connected.status, "bound");
     assert.ok(connected.connection.project_id);
@@ -46,7 +47,7 @@ test("Runtime public JSON-RPC binds, records current events, and replays the sam
     const grantedProject = await withMolisWorkProjectCatalog({ homeDirectory: host.homeDirectory }, permissionsCatalog => {
       // The connection tools take no actor: the Host records the MCP client and the Runtime Session of the call.
       assert.deepEqual(permissionsCatalog.listRuntimeContextBindingEvents(host.runtimeContext).map((event) => [event.type, event.actor_id]), [["context.bound", "runtime:codex:skill-session"]]);
-      permissionsCatalog.addProjectPlugin({ project_id: connected.connection.project_id, plugin_id: "goals", actor_id: "test" });
+      permissionsCatalog.addProjectPlugin({ project_id: connected.connection.project_id, plugin_id: builtinPluginUuid("goals"), actor_id: "test" });
       return permissionsCatalog.getProject(connected.connection.project_id);
     });
     // The MCP process is stopped while the person saves its grant, then reconnects to the same Home.

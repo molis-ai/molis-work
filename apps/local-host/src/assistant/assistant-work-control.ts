@@ -38,16 +38,15 @@ export async function takeBackAssistantWork(child: StoredWork, parent: StoredWor
 }
 
 /** Controls both a live round and a parked work. Stopping a wait does not pretend its already committed effects vanished. */
-export async function controlAssistantWork(work: StoredWork, control: Exclude<AssistantControl, { kind: "withdraw" }>, ports: {
+export async function controlAssistantWork(work: StoredWork, control: Exclude<AssistantControl, { kind: "withdraw" | "stop-following" }>, ports: {
   actorId: string; store: AssistantStore; continuations: AssistantContinuations; delegations: AssistantDelegations;
   host(): Promise<AgentHost>; executor(work: StoredWork, control: ExecutorControl): Promise<WorkExecutor>;
   latest(host: AgentHost, work: StoredWork): Promise<AgentRunView | null>;
   cancelSetups?(sessionId: string): void;
-  retainSetups?(sessionId: string, control: AgentActionReviewControl): Promise<void>;
 }, caller?: AgentActionReviewControl, closeForDeletion?: (work: StoredWork, host: AgentHost, control: AgentActionReviewControl) => Promise<void>): Promise<void> {
   if (!["pause", "resume", "stop"].includes(control?.kind)) throw assistantErrors.invalid("不支持的操作");
   if ("keep_connections" in control && (control.kind !== "stop" || typeof control.keep_connections !== "boolean")) throw assistantErrors.invalid("保留接入必须由停止操作明确选择");
-  if (control.kind === "stop" && control.keep_connections && (work.executor.kind !== "assistant" || !ports.retainSetups)) throw assistantErrors.state("当前工作不支持停止后保留接入");
+  if (control.kind === "stop" && control.keep_connections && (work.executor.kind !== "assistant" || !ports.cancelSetups)) throw assistantErrors.state("当前工作不支持停止后保留接入");
   if (control.subtask) {
     if (control.kind !== "stop" || control.keep_connections) throw assistantErrors.invalid("子任务只停止绑定的原执行");
     const binding = control.subtask, endAccess = ports.store.permissionTransitions.holdWorkPermissions([work.work_id]);
@@ -185,9 +184,6 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
         else { await childControl.beforeEffect(); childControl.assertCurrent(); await host.adapter(RUNTIME).control(run.ref, { kind: "stop" }); }
         host.reviews.cancelPending(run.ref.run_id, "委托它的工作已停止");
       }
-    }
-    if (control.kind === "stop" && control.keep_connections) for (const kept of [work, ...activeChildren.map(item => item.child)]) {
-      if (kept.session_id) await ports.retainSetups?.(kept.session_id, assistantEndControl(ports.store, kept, caller));
     }
     if (closeForDeletion) {
       for (const member of [work, ...children]) await closeForDeletion(member, host, assistantEndControl(ports.store, member, caller));

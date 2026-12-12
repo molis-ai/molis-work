@@ -47,8 +47,8 @@ test("RAC-603 RAC-772 the exact drawing source owns its words; nested draws and 
 }));
 
 test("RAC-770 RAC-771 RAC-2342 raw deletion descriptions and action titles keep their declared wording", () => runWithLocale("en", () => {
-  const base: McpAccessEntry = { capability_id: "acme.notes.tidy", version: 1, provider_id: ACME, title: ORIGINAL, provider_title: "Acme Notes",
-    description: DESCRIPTION, kind: "operation", effect: "local_write", permissions: [], status: "ungranted", can_enable: true, can_revoke: false };
+  const base: McpAccessEntry = { capability_id: "acme.notes.tidy", provider_id: ACME, title: ORIGINAL, provider_title: "Acme Notes",
+    description: DESCRIPTION, kind: "operation", permissions: [], status: "ungranted", can_enable: true, can_revoke: false };
   const rows = (...entries: McpAccessEntry[]) => renderMcpAccessRows({ entries, query: "", filter: "all" }, { readText: t.text, escapeHtml });
   runWithRegisteredText(acme, () => {
     assert.equal(ownerLabel({ label: DATA }), DATA);

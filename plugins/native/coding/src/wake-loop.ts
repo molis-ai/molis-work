@@ -81,7 +81,7 @@ export function codingWakeLoop<Execution>(deps: CodingWakeDeps<Execution>) {
   };
   /** The session's open wait; none when the Host keeps no task graph. */
   const openWaitOf = async (record: CodingSessionRecord) => record.runtime_session_id
-    ? openWait((await hostActions().invoke(collaboration.read, { runtime_id: record.runtime_id, session_id: record.runtime_session_id }).catch(() => ({ sessions: [] }))).sessions[0]) : undefined;
+    ? openWait((await hostActions().invoke(collaboration.read, { runtime_id: record.runtime_id, session_id: record.runtime_session_id })).sessions[0]) : undefined;
   /**
    * A continuation held for the person says why from the wait itself: the runtime asks to start only one that may go on by itself,
    * so no word comes for a held one. A kept note is the one an automatic start that failed left.
@@ -111,7 +111,7 @@ export function codingWakeLoop<Execution>(deps: CodingWakeDeps<Execution>) {
       const code = (error as { code?: unknown } | undefined)?.code;
       const message = error instanceof Error ? error.message : String(error);
       // The round it waited in may still be closing: try again shortly rather than give up.
-      if (code === "agent.session_busy" || code === "coding.session_busy" || /still running|session_busy/i.test(message)) return "later";
+      if (code === "agent.session_busy" || code === "coding.session_busy") return "later";
       if (refused(error, control.signal)) return "refused";
       return holdChecked(control, view.wait.wait_id, JSON.stringify({ key: "coding.wait.auto-start-failed", reason: message }));
     } finally { deps.busy.delete(found.session_id); }

@@ -1,5 +1,6 @@
-import { compareTexts, mergeUnseenItems, stampItems, type StampedItem } from "@molis-ai/molis-work-plugin-sdk";
+import { compareTexts, isRecord, mergeUnseenItems, type StampedItem, stampItems } from "@molis-ai/molis-work-plugin-sdk";
 import type { PagesBody } from "./contract.js";
+import { isDeepStrictEqual } from "node:util";
 import { pagesSchema } from "./schema.js";
 
 /**
@@ -23,7 +24,6 @@ interface Block extends StampedItem {
   readonly node: BlockNode;
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const attrsOf = (node: BlockNode): Record<string, unknown> => (isRecord(node.attrs) ? node.attrs : {});
 
 /** The body with every top-level block holding its own id (see `identify`), for a body with nothing stored to meet. */
@@ -111,6 +111,12 @@ function meet(sent: readonly BlockNode[], stored: readonly Block[]): ({ readonly
   }
   pair();
   return met;
+}
+
+/** Two bodies are one document once read through the editor's schema: an attribute left at its default and one written out read alike, block ids included. */
+export function sameBody(a: PagesBody, b: PagesBody): boolean {
+  try { return pagesSchema.nodeFromJSON(a).eq(pagesSchema.nodeFromJSON(b)); }
+  catch { return isDeepStrictEqual(a, b); }
 }
 
 /** Stamps as stored: a body written before any stamp (none, after a clean rebuild) counts every block as added at 0. */

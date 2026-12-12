@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError, defineBackgroundTasksAction, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -5,6 +6,7 @@ import { runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { overviewRows } from "@molis-ai/molis-work-plugin-sdk";
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { beforeOverviewResponds, observeOverviewRows } from "./fixtures/overview-rows.js";
 import { codingLibrary, noEffect } from "./fixtures/coding-sessions.js";
 import type { HomeBackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-home.js";
@@ -20,7 +22,7 @@ const answer = (project: string) => ({ source, tasks: [{ subject: { kind: "homeb
  */
 function hostTaskSource(home: TestHome, projects: readonly TestProject[]) {
   const state = { answer: answer as (project: string) => unknown, calls: [] as Array<{ project: string | null; query_only: boolean }> };
-  const query = defineBackgroundTasksAction("homebg.tasks", 1, ["homebg_task"], "示例后台任务", []);
+  const query = defineBackgroundTasksAction("homebg.tasks", ["homebg_task"], "示例后台任务", []);
   const declared = { ...query, action: { ...query.action, output_schema: { type: "object" as const } } };
   for (const project of projects) home.host.actionRegistry(project.reference).registerProvider({ provider: { provider_id: "homebg", title: "Example", kind: "system" },
     definitions: [declared], handlers: [{ ...declared, async handle(caller: ActionExecutionContext) {
@@ -32,7 +34,7 @@ function hostTaskSource(home: TestHome, projects: readonly TestProject[]) {
 
 test("B2R-02 removing one installation while Home attention waits drops only its projected work", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t);
-  const a = await home.createProject("A", ["coding"]), b = await home.createProject("B", ["coding"]);
+  const a = await home.createProject("A", [builtinPluginUuid("coding")]), b = await home.createProject("B", [builtinPluginUuid("coding")]);
   // Coding keeps its overview rows in its own library in each partition; the Host's client joins them to the partition's overview index.
   for (const project of [a, b]) {
     const library = codingLibrary(home.home, project.project_id);
@@ -42,19 +44,14 @@ test("B2R-02 removing one installation while Home attention waits drops only its
       }));
     } finally { library.close(); }
   }
-  const release = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>(), projected = Promise.withResolvers<void>();
-  const index = runningPartitionPlatformServices(home.home)!.overview, readIndex = index.read.bind(index);
-  t.mock.method(index, "read", (...args: Parameters<typeof readIndex>) => {
-    const rows = readIndex(...args);
-    if ([a, b].every(p => rows.some(row => row.row_id === p.project_id && row.kind === "background_task"))) projected.resolve();
-    return rows;
-  });
+  const release = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>();
+  const projected = observeOverviewRows(t, home.home, "background_task", [a.project_id, b.project_id]);
   const provider = hostTaskSource(home, [a, b]);
   provider.answer = async id => { entered.resolve(); await release.promise; return answer(id); };
   const pending = home.web.get<{ background_tasks: HomeBackgroundTasksReadResult }>("/api/attention");
   try {
-    await Promise.all([entered.promise, projected.promise]);
-    await home.web.delete(`/api/settings/projects/${a.project_id}/plugins`, { plugin_id: "coding", expected_revision: await projectPluginRevision(home.web, a.project_id) });
+    await beforeOverviewResponds(pending, entered.promise, projected);
+    await home.web.delete(`/api/settings/projects/${a.project_id}/plugins`, { plugin_id: builtinPluginUuid("coding"), expected_revision: await projectPluginRevision(home.web, a.project_id) });
   } finally { release.resolve(); }
   const tasks = (await pending).background_tasks.tasks;
   assert.deepEqual(tasks.filter(task => task.subject.kind === codingManifest.plugin_uuid).map(task => task.title), ["Projected " + b.project_id]);
@@ -64,7 +61,7 @@ test("B2R-02 removing one installation while Home attention waits drops only its
 test("QEA-14/16 Home attention keeps partial failure, invalid-answer and timeout evidence until a real read recovers", { timeout: 90_000 }, async t => {
   let denied = "";
   const home = await openTestHome(t, { catalogPolicy: false, host: { overviewProjectAccess: (_caller, id) => id !== denied } });
-  const a = await home.createProject("Alpha", ["images", "coding"]), b = await home.createProject("Beta");
+  const a = await home.createProject("Alpha", ["images", "coding"].map(builtinPluginUuid)), b = await home.createProject("Beta");
   const provider = hostTaskSource(home, [a, b]);
   const read = async () => (await home.web.get<{ background_tasks: HomeBackgroundTasksReadResult }>("/api/attention")).background_tasks;
   const secret = "provider-private-error-content";
@@ -87,13 +84,11 @@ test("QEA-14/16 Home attention keeps partial failure, invalid-answer and timeout
   assert.deepEqual(invalid.tasks, []);
   assert.deepEqual(invalid.issues.map(issue => issue.code), ["actions.output_invalid", "actions.output_invalid"]);
 
-  const released = Promise.withResolvers<unknown>();
-  provider.answer = () => released.promise;
-  try {
-    const timeout = await read();
-    assert.deepEqual(timeout.tasks, []);
-    assert.deepEqual(timeout.issues.map(issue => issue.code), ["actions.timeout", "actions.timeout"]);
-  } finally { released.resolve({ source, tasks: [] }); }
+  // D8: Mainline no longer imposes a 2s wall-clock kill; explicit timeout errors reported by a provider are still preserved as issue evidence.
+  provider.answer = () => { throw new ActionError("actions.timeout", "provider timed out"); };
+  const timeout = await read();
+  assert.deepEqual(timeout.tasks, []);
+  assert.deepEqual(timeout.issues.map(issue => issue.code), ["actions.timeout", "actions.timeout"]);
 
   provider.answer = answer;
   const recovered = await read();
@@ -124,7 +119,10 @@ test("QEA-14/16 Home attention keeps partial failure, invalid-answer and timeout
     return progress;
   });
   const pending = read();
-  try { await Promise.all([entered.promise, scheduled.promise]); denied = a.project_id; } finally { resume.resolve(); }
+  try {
+    await beforeOverviewResponds(pending, entered.promise, scheduled.promise);
+    denied = a.project_id;
+  } finally { resume.resolve(); }
   const filtered = await pending;
   assert.deepEqual(filtered.issues, []);
   assert.equal(filtered.updating, undefined, "A was the only project refreshing");

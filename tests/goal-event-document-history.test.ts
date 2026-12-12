@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { copyFileSync, rmSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
@@ -5,7 +6,7 @@ import test from "node:test";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openTestHome } from "./fixtures/test-home.js";
-import { materializeGoalEventHistory } from "./goal-event-history-fixture.js";
+import { materializeGoalEventHistory, populateGoalsPartitionFromDb } from "./goal-event-history-fixture.js";
 import { GoalProjectApplication, boardSnapshot } from "./fixtures/goal-application.js";
 
 // The immutable v35 dump predates the current demo project ID and names the project it was made under.
@@ -24,14 +25,13 @@ function renameProject(path: string, from: string, to: string): void {
     }
   } finally { db.close(); }
 }
-const TOKEN = "molis-work-history-contract-token-0123456789abcdef";
 
 test("public document timeline is bounded and keeps the journal", async t => {
   const served = await openTestHome(t);
   const withHostCatalog = served.host.configurePersonalPlanning(served.home, withCatalog);
   const project = await withHostCatalog({ homeDirectory: served.home }, async catalog => {
     const created = await catalog.createProject({ display_name: "Goal event history", actor_id: "test" });
-    catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "goals", actor_id: "test" });
+    catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("goals"), actor_id: "test" });
     return created;
   });
   const DEMO_PROJECT_ID = project.project_id;
@@ -42,6 +42,7 @@ test("public document timeline is bounded and keeps the journal", async t => {
   rmSync(`${project.database_path}-wal`, { force: true });
   rmSync(`${project.database_path}-shm`, { force: true });
   copyFileSync(fixture.path, project.database_path);
+  populateGoalsPartitionFromDb(served.home, DEMO_PROJECT_ID, project.database_path);
   rmSync(fixture.directory, { recursive: true, force: true });
   const databasePath = project.database_path;
   const store = new LocalProjectDatabase(databasePath);

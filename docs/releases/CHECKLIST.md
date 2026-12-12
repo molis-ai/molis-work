@@ -1,19 +1,15 @@
 # 发布前检查清单
 
-> **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
-> 核心收口：只守 `C-01..C-12` 硬安全底线与【不干涉原则】，全员插件统一为唯一 UUID、独立分区库、单扩展进程与按需懒加载 `srcdoc` iframe（零运行期签名与插件版本号），权限与跨能力同域默认放行收口至统一轻量权限服务（默认长期有效、卸载重装不清理），Plugin Studio 重塑为特化 Coding Agent。
-> 本文中涉及旧 Ed25519 发布者签名与 `plugin_publishers`、Seatbelt 双轨宿主、`databases.project` / `databases.home`、休眠升级引擎、`tooling/versions.json` 及 380 条 `studio:replay` 的条款仅为过渡期现役记录，将于 `113-2`～`113-8` 随代码同步删改。
-
 每次发布把这份清单复制进发布 PR 的描述，逐项勾选；做不到的项写明原因，不删项。规则出处是 [POLICY.md](POLICY.md)。
 
-当前处于**开发前阶段（2026-11-26 定）**：产品与内置插件版本为 0.1.0（未公开发布），零存量外部用户、零旧 Home 保留、零数据迁移、零开发金样。所有持久化 SQLite 库与带版本文件一律固定为干净 v1 基线，结构调整直接原地修改基线；旧本机开发 Home 直接删除并干净重建。原 [0.3.0 候选](v0.3.0.md)只作历史记录。
+当前处于**开发前阶段（2026-11-26 定）**：产品版本为 0.1.0（未公开发布；插件与技能/角色无版本号，按 `plugin_uuid` 与内容摘要识别），零存量外部用户、零旧 Home 保留、零数据迁移、零开发金样。所有持久化 SQLite 库与配置文件一律固定为干净 v1 基线，采用幂等 `CREATE TABLE IF NOT EXISTS` 与单 Home 独占写锁（`C-12`），结构调整直接原地修改基线；旧本机开发 Home 直接删除并干净重建。原 [0.3.0 候选](v0.3.0.md)只作历史记录。
 
 ## 1. 定版本，写材料
 
 - [ ] 对照上个 tag 以来的变化选次版本或补丁（[POLICY.md](POLICY.md) 第 2 节）。各库与带版本文件清单见第 3 节。
 - [ ] 这个版本是 1.0.0 或之后、并且会装到开发机之外吗？用户 2026-10-08 的决定 #15：「不留兼容」到第一个装到开发机之外的版本为止；用户 2026-10-29 又定「1.0.0 之前都是开发版本」，2026-11-26 进一步明确开发前阶段零存量、零迁移、全量 v1。两样都是的话，发布 PR 把版本号、日期和提交写进 [docs/system/CONTRACT-CHANGES.md](../system/CONTRACT-CHANGES.md) 顶部的「起点日期」，把第 3 节标为已结束，并启用第 4 节的读取兼容与持久化升级链（第 5 节的前置须在发版前就位）。有一样不是的话，在这一项写明「不是外部版本」，所有合同与持久化库继续保持干净 v1、不写升级段。
 - [ ] 改版本号：同一个 PR 里改根 `package.json` 的 `version`、`apps/desktop/src-tauri/` 的 `tauri.conf.json`、`Cargo.toml` 与 `Cargo.lock` 里的 `molis-work-desktop`，以及 `apps/local-host/src/product-version.ts` 的 `PRODUCT_VERSION`（Feed、搜索运行时、MCP 客户端、Codex 会话传输的版本都从它取）。`node scripts/verify-release-versions.mjs` 核对这五处一致（[POLICY.md](POLICY.md) 第 1 节）。
-- [ ] 内置插件清单的版本与摘要：`BUILTIN_PLUGIN_CATALOG` 中现行的内置 Manifest（不在这里写死个数）均等于产品版本，`tests/plugin-declaration-rules.test.ts` 核对构建后的目录（插件版本号随第 113 批 `113-5` 取消）。官方集成、示例与第三方插件独立编号。跑 `tests/plugin-release-artifact.test.ts` 验证 `bundled` 清单降版及同版本摘要变化仍跟随宿主。按第 4.5 节方法取得实际清单摘要并写入发布说明；表应覆盖整个目录，不只覆盖早期 7 个项目 Runtime 插件。
+- [ ] 内置插件清单摘要：`BUILTIN_PLUGIN_CATALOG` 中的全部现行内置插件均为无版本号声明（按 `plugin_uuid` 与内容摘要随宿主构建跟随）；跑 `tests/plugin-declaration-rules.test.ts` 与 `tests/bundled-plugin-grants.test.ts` 核对构建后的目录、授权跟随及声明规则。官方集成、示例与第三方插件同样无插件版本号。按第 4.5 节方法取得实际清单摘要并写入发布说明；表应覆盖整个目录，不只覆盖早期 7 个项目 Runtime 插件。
 - [ ] [CHANGELOG.md](CHANGELOG.md)：`[Unreleased]` 改成 `[<版本>] - <日期>`，上面另起一个空的 `[Unreleased]`，页尾比较链接（若有）跟着改。
 - [ ] 写 `docs/releases/v<版本>.md`，包含「兼容与升级」（开发前阶段说明干净 v1 与需手动重接的 Runtime；1.0 起列库版本变更与升级说明）和「发布范围与验证」（真实的回归数字、已知失败、没验证的东西）。
 - [ ] `node scripts/verify-release-versions.mjs` 通过（打 tag 时再加 `--tag v<版本>`）。
@@ -27,99 +23,53 @@
 - [ ] 安装器：源码与 `dist` 不一致会停止（`apps/local-host/src/installer/fingerprint.ts`）；所以发布构建前整体 `pnpm build`，不复用旧的 `dist`。
 - [ ] 发 npm 归档（`pnpm package:npm` 的产物对外发出）时，飞书/Lark 连接器带来的两件已接受的事要如实写出（用户 2026-10-10 决定：接受，两件事写进安装说明和这份清单，不加 `overrides`，不打包依赖树；`specs/archive/repository-anti-corruption/spec.md` §1、`apps/local-host/README.md` 的飞书/Lark 连接器一条）。（1）`docs/installation.md` 与 `docs/installation.en.md` 的「npm 路径上的飞书/Lark 连接器」一节还成立，发布说明的「兼容与升级」写同样两条：归档里的 `basic-ftp` 是带高危公告 GHSA-c475-qrg2-pj4r 的 5.x（只有用户自己把代理配成指向 FTP 上的 PAC 文件才会走到）；`keytar` 的安装脚本要联网或编译工具链，装好后连接器每次启动都读写钥匙串里服务名 `lark-mcp` 的一项并建 `lark-mcp-nodejs` 数据目录，都在 Home 之外（Home 之外的状态清单见 [HOME-DATA.md](../system/HOME-DATA.md) 第 8 节；该包的日志目录 `~/Library/Logs/lark-mcp-nodejs/` 不限于 npm 路径，安装说明同一小节末尾也写了）。（2）决定的前提还在：`npm view @larksuiteoapi/lark-mcp version` 仍是归档里固定的版本（有新版本就看它的依赖有没有升到 `basic-ftp` 6.2.1 以上；`basic-ftp` 5.x 线发了修复版本、或 `get-uri` 声明的范围已能解析到 6.2.1 以上，也算前提变了），归档的 `package.json` 没有 `overrides`，`bundledDependencies` 里没有 `@larksuiteoapi/lark-mcp` 及其依赖树（里面本来有工作区包，不算），连接器没有改成别的接法；前提变了就重新弹窗问，不沿用这条决定。`node scripts/run-tests.mjs tests/npm-package.test.ts` 把（1）（2）里能机器核对的部分固定下来。
 
-## 3. 各库版本表
+<a id="3-各库版本表"></a>
+## 3. 存储架构与持久化基线（Clean v1）
 
-开发前阶段（2026-11-26 定）：所有持久化 SQLite 库与带版本 JSON 文件一律固定为干净版本 `1`，零 `upgrades` 升级步骤、零读时兼容、零开发金样。版本号直接写在各库的基线里（中央版本表与 v1 锁定检查已随第 113 批 `113-2` G1 退役）；本表作各库与带版本文件的现行参考清单（不再作为门禁自动解析表）。每个库的 owner、表、备份与卸载规则见 [docs/system/HOME-DATA.md](../system/HOME-DATA.md)。位置都相对 Home（默认 `~/.molis-work`，`MOLIS_WORK_HOME` 可改）。
+开发前阶段（Clean v1，零存量、零迁移、零历史读时兼容）：所有持久化 SQLite 库一律采用幂等 `CREATE TABLE IF NOT EXISTS`、单 Home 独占写锁与 `WAL + synchronous=NORMAL`（无中央版本表、无 `upgrades` 升级链、无休眠期升级/回滚引擎）。每个存储块的 owner、表、备份与卸载规则见 [docs/system/HOME-DATA.md](../system/HOME-DATA.md) 与 `apps/local-host/src/home-stores.ts`。路径均相对 Home（默认 `~/.molis-work`，`MOLIS_WORK_HOME` 可改）。
 
-创作台在空 Home 新建 v1 草稿后，重启须保留配图使用的安装及连接。角色模板发布、安装并由用户采用后，从 Characters 读回作者的正文。
+创作台在空 Home 新建草稿后，重启须保留配图使用的安装及连接。角色保存并由用户采用后，从 Characters 读回作者的正文。
 
-| 库 | 位置 | 版本 | 记在 | 定义处 | 版本或结构不符时 |
-| --- | --- | --- | --- | --- | --- |
-| 安装与发行清单 | `config/installation.json、releases/molis-work-<version>/release.json` | 1 | `schema_version` | `apps/local-host/src/installer/home-contract.ts#SCHEMA_VERSION` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建（高版本在修改前拒绝并保留文件） |
-| 项目库（每个分区一份：`projects/<project_id>/` 或个人空间 `personal-space/`） | `<partition>/molis-work.db` | 1 | `user_version` | `apps/local-host/src/project-database-schema.ts#PROJECT_DATABASE_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| 场景草稿与采用记录 | `blueprints/blueprints.db` | 1 | `user_version` | `horizontal/blueprints/src/schema.ts#BLUEPRINTS_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| 项目库里 Feed 的表 | `<partition>/molis-work.db#feed` | 1 | `plugin_project_databases.version` | `plugins/native/feed/src/database.ts#FEED_PROJECT_DATABASE` | 开发前阶段固定 v1，不兼容拒绝（只停 Feed，旧开发库直接清空重建） |
-| 项目库里 Goals 的表 | `<partition>/molis-work.db#goals` | 1 | `plugin_project_databases.version` | `plugins/native/goals/src/project-database.ts#GOALS_PROJECT_DATABASE` | 开发前阶段固定 v1，不兼容拒绝（只停 Goals，旧开发库直接清空重建） |
-| 项目库里 Inbox 的表 | `<partition>/molis-work.db#inbox` | 1 | `plugin_project_databases.version` | `plugins/native/inbox/src/database.ts#INBOX_PROJECT_DATABASE` | 开发前阶段固定 v1，不兼容拒绝（只停 Inbox，旧开发库直接清空重建） |
-| 项目库里 Schedule 的表 | `<partition>/molis-work.db#schedule` | 1 | `plugin_project_databases.version` | `plugins/native/schedule/src/database.ts#SCHEDULE_PROJECT_DATABASE` | 开发前阶段固定 v1，不兼容拒绝（只停 Schedule，旧开发库直接清空重建） |
-| 目录库 | `projects/catalog.db` | 1 | `catalog_meta.schema_version` | `apps/local-host/src/project-catalog-contract.ts#CATALOG_SCHEMA_VERSION` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| Functions | `functions/functions.db` | 1 | `user_version` | `modules/judgment-rules/src/store-schema.ts#FUNCTIONS_STORE_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| 助理 | `assistant/assistant.db` | 1 | `user_version` | `apps/local-host/src/assistant/assistant-store.ts#ASSISTANT_STORE_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| 个人同步队列 | `spaces/<spaceId>/sync/sync.db` | 1 | `user_version` | `modules/sync-replication/src/database.ts#SYNC_STORE_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| Home Plugin Runtime | `plugin-runtime/plugin-runtime.db` | 1 | `user_version` | `apps/local-host/src/home-plugin-store.ts#HOME_PLUGIN_RUNTIME_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| 装进来的插件的 Home 库账本 | `plugin-libraries/plugin-libraries.db` | 1 | `user_version` | `apps/local-host/src/installed-plugin-libraries.ts#LEDGER_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| 插件的本机目录授权 | `plugin-directories/plugin-directories.db` | 1 | `user_version` | `apps/local-host/src/plugin-directory-store.ts#DIRECTORY_GRANTS_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| 插件原文件登记 | `plugin-originals/plugin-originals.db` | 1 | `user_version` | `apps/local-host/src/material-original-files.ts#ORIGINAL_FILES_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| 对话附件 | `conversation-attachments/conversation-attachments.db` | 1 | `user_version` | `apps/local-host/src/material-attachments.ts#ATTACHMENTS_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| Issue | `<partition>/libraries/<plugin_uuid>.db` | 1 | `user_version` | `plugins/native/issues/src/database.ts#ISSUES_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| Coding | `<partition>/libraries/<plugin_uuid>.db` | 1 | `user_version` | `plugins/native/coding/src/database.ts#CODING_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| 分区到期登记 | `due-registry/due-registry.db` | 1 | `user_version` | `horizontal/scheduler/src/due-registry.ts#DUE_REGISTRY_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| 证据正文持有账 | `evidence/evidence.db` | 1 | `user_version` | `horizontal/evidence/src/index.ts#EVIDENCE_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建（第 109 批起也记 Feed 来源的正文持有） |
-| 随本人设置 | `person-settings/person-settings.db` | 1 | `user_version` | `horizontal/person-settings/src/index.ts#PERSON_SETTINGS_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| 记忆 | `memory/memory.db` | 1 | `user_version` | `packages/storage/src/adapters/memory-ledger.ts#MEMORY_LEDGER_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| 项目资料 | `knowledge/knowledge.db` | 1 | `user_version` | `packages/storage/src/adapters/knowledge-cards.ts#KNOWLEDGE_CARDS_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| 外部会话 | `external-sessions/external-sessions.db` | 1 | `user_version` | `horizontal/sessions/src/schema.ts#EXTERNAL_SESSIONS_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| Form | `<partition>/libraries/<plugin_uuid>.db` | 1 | `user_version` | `plugins/native/form/src/database.ts#FORM_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| 放置 | `placement/placement.db` | 1 | `user_version` | `apps/local-host/src/placement-actions.ts#PLACEMENT_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| Agent 定义 | `agent-definitions/agent-definitions.db` | 1 | `user_version` | `apps/local-host/src/agent-definitions/agent-definitions.ts#AGENT_DEFINITIONS_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| 插件的 Agent 声明 | `agent-declarations/agent-declarations.db` | 1 | `user_version` | `apps/local-host/src/agent-definitions/agent-declarations.ts#AGENT_DECLARATIONS_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| 连接 | `connectors/connectors.db` | 1 | `user_version` | `apps/local-host/src/connectors-store.ts#CONNECTORS_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| 网页搜索设置 | `web-search/web-search.db` | 1 | `user_version` | `apps/local-host/src/web-search-store.ts#WEB_SEARCH_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| Cognia | `<partition>/libraries/<plugin_uuid>.db` | 1 | `user_version` | `plugins/native/cognia/src/database.ts#COGNIA_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| Dataset | `<partition>/libraries/<plugin_uuid>.db` | 1 | `user_version` | `plugins/native/dataset/src/database.ts#DATASET_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| Images | `<partition>/libraries/<plugin_uuid>.db` | 1 | `user_version` | `plugins/native/images/src/database.ts#IMAGES_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| Jelly | `<partition>/libraries/<plugin_uuid>.db` | 1 | `user_version` | `plugins/native/jelly/src/database.ts#JELLY_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| 灵光 | `<partition>/libraries/<plugin_uuid>.db` | 1 | `user_version` | `plugins/native/lingguang/src/database.ts#LINGGUANG_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| Pages | `<partition>/libraries/<plugin_uuid>.db` | 1 | `user_version` | `plugins/native/pages/src/database.ts#PAGES_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| PPT | `<partition>/libraries/<plugin_uuid>.db` | 1 | `user_version` | `plugins/native/ppt/src/database.ts#PPT_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| Risk | `<partition>/libraries/<plugin_uuid>.db` | 1 | `user_version` | `plugins/native/risk/src/database.ts#RISK_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| Todo | `<partition>/libraries/<plugin_uuid>.db` | 1 | `user_version` | `plugins/native/todo/src/database.ts#TODO_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| Work Brief | `<partition>/libraries/<plugin_uuid>.db` | 1 | `user_version` | `plugins/native/work-brief/src/database.ts#WORK_BRIEF_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建（每个分区一份，第 109 批起） |
-| Workflows | `<partition>/libraries/<plugin_uuid>.db` | 1 | `user_version` | `plugins/native/workflows/src/database.ts#WORKFLOWS_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| server（讨论） | `server/server.sqlite` | 1 | `user_version` | `modules/local-collab/src/database.ts#SERVER_DATABASE_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| 角色 | `characters/characters.sqlite` | 1 | `user_version` | `modules/characters/src/open.ts#CHARACTERS_STORE_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| Home 共用库（权限、主线、首页、新建项目引导的表） | `home/home.db` | 无 | 每张登记表的结构（`homeDatabaseMismatch`） | `apps/local-host/src/home-stores.ts#HOME_DATABASE_TABLES` | 开发前阶段不迁移；登记表与登记结构不同即拒绝打开、备份与恢复，旧开发库直接清空重建 |
-| Home 块 `observation`（工作记录与端到端评测的表） | `observation/observation.db` | 无 | 每张登记表的结构（`homeDatabaseMismatch`） | `apps/local-host/src/home-stores.ts#HOME_DATABASE_TABLES`（`OBSERVATION_HOME_TABLES`、`EVALUATION_HOME_TABLES`） | 与 `home/home.db` 同一口径：开发前阶段不迁移，不看 `user_version`；登记表与登记结构不同即拒绝打开、备份与恢复 |
-| 搜索索引（可重建的派生库） | `search/search.db` | 1 | `search_meta.schema` | `packages/storage/src/adapters/text-search-index.ts#SCHEMA_VERSION` | 清空重建 |
-| 总览索引（同一文件里可重建的派生表） | `search/search.db#overview` | 1 | `overview_meta.schema` | `packages/storage/src/adapters/overview-index.ts#OVERVIEW_INDEX_VERSION` | 清空重读 |
-| 密钥与凭据（JSON 文件，不是库） | `security/secrets.json` | 1 | 文件里的 `version` | `packages/storage/src/adapters/file-secret-store.ts#FORMAT_VERSION` | 开发前阶段固定 v1；版本或结构不符拒绝读取与写入（`assertSecretStoreWritable`），保留原文件 |
-| MCP 授权（JSON 文件，不是库） | `config/mcp-tools.json` | 1 | 文件里的 `version` | `apps/local-host/src/mcp-settings-store.ts#MCP_TOOL_PREFERENCE_VERSION` | 开发前阶段固定 v1；版本或结构不符拒绝读取并报告配置错误，保留原文件 |
-| Shelf 目录（JSON 文件，不是库） | `shelf/catalog.json` | 1 | `version` | `modules/shelf/src/catalog-shape.ts#CATALOG_VERSION` | 开发前阶段固定 v1，不兼容拒绝并清空重建 |
-| 上次使用语言（JSON 文件，不是库） | `config/ui-locale.json` | 1 | 文件里的 `schema_version` | `horizontal/appearance/src/locale-memory.ts#SCHEMA_VERSION` | 开发前阶段固定 v1；高版本或非法结构读成「没有记录」且不覆盖原文件 |
-| 新用户引导（JSON 文件，不是库） | `config/onboarding.json` | 1 | `schema_version` | `apps/local-host/src/onboarding.ts#ONBOARDING_SCHEMA_VERSION` | 开发前阶段固定 v1；高版本或读不了时按未引导展示且拒绝保存（`storage.store_too_new`／`storage.schema_version_mismatch`），原文件不变 |
-| 项目到达记录（JSON 文件，不是库） | `config/project-arrival.json` | 1 | `schema_version` | `apps/local-host/src/project-arrival.ts#PROJECT_ARRIVAL_SCHEMA_VERSION` | 开发前阶段固定 v1；高版本或读不了时当作空且拒绝覆盖原文件 |
-| 侧栏浏览器的网站决定（JSON 文件，不是库） | `browser/sites.json` | 1 | `version` | `apps/local-host/src/browser/browser-surfaces.ts#BROWSER_SITES_VERSION` | 开发前阶段固定 v1；高版本或读不了时 fail-closed（关闭助理使用侧栏浏览器并阻断全部网站）且拒绝保存，原文件不变 |
-| 电脑操作设置（JSON 文件，不是库） | `computer/settings.json` | 1 | `version` | `apps/local-host/src/computer/computer-settings.ts#COMPUTER_SETTINGS_VERSION` | 开发前阶段固定 v1；高版本或读不了时总开关关且拒绝保存，原文件不变 |
-| 电脑操作记录（JSON 文件，不是库） | `computer/records/<id>/record.json` | 1 | `version` | `apps/local-host/src/computer/computer-records.ts#COMPUTER_RECORD_VERSION` | 开发前阶段固定 v1；高版本或读不了的记录不列出且拒绝改写，原文件不变 |
-| 常驻 Web 服务的收据（JSON 文件，不是库） | `config/web-service.json` | 1 | `schema_version` | `apps/local-host/src/installer/web-service-contract.ts#schema_version` | 读的时候核对 `owner`、`label`、`plist_path`、`plist_hash`；文件不在或不是 JSON 时当作没有收据，已有的同名 LaunchAgent 算不是自己的，不覆盖（报 `conflict`） |
-| 本机 Runtime 接入收据（JSON 文件，不是库） | `runtime-integrations/<runtime>.json` | 1 | `schema_version` | `apps/local-host/src/installer/runtime-integration-receipt.ts#CURRENT` | 开发前阶段固定 v1；版本或结构不符拒绝读取且不覆盖原文件 |
+| 存储块 / 文件 | 位置 | 引擎 / 形式 | 定义与归属 | Clean v1 基线说明 |
+| --- | --- | --- | --- | --- |
+| **Home 共用块**（权限、主线、引导、创作台、知识、证据、云 IM、外观、上下文账本、插件安装记录、助理、放置、Agent 定义/声明、连接器、出站 MCP、网页搜索、随本人设置、原文件/附件、判断规则、到期登记、角色、蓝图、外部会话、记忆账本等 27 组平台表） | `home/home.db` | SQLite WAL（4 块之一） | `apps/local-host/src/home-stores.ts#HOME_DATABASE_TABLES` | 幂等 `CREATE TABLE IF NOT EXISTS` 初始化；插件业务表永不入此库；开发期结构变动直接清空重建本机开发 Home |
+| **观测与评测块**（工作记录与端到端评测） | `observation/observation.db` | SQLite WAL（4 块之一） | `apps/local-host/src/home-stores.ts#HOME_DATABASE_TABLES`（`OBSERVATION_HOME_TABLES`、`EVALUATION_HOME_TABLES`） | 与 `home/home.db` 同口径，保留 `L5-15` 64 MiB 磁盘上限 / 90 天滚动清理（无每日条数硬顶） |
+| **搜索与总览索引块**（可重建派生库） | `search/search.db` | SQLite WAL（4 块之一） | `packages/storage/src/search-store.ts`（开库与重建）、`horizontal/search/src/text-index-store.ts`、`horizontal/search/src/overview-index.ts` | 纯派生缓存，不存唯一事实；异常时清空重建 |
+| **个人同步队列块** | `sync/sync.db`（及账号空间 `spaces/<spaceId>/sync/sync.db`） | SQLite WAL（4 块之一） | `modules/sync-replication/src/database.ts`（`SYNC_HOME_TABLES`） | 多端增量复制与真并发冲突出口（`C-12`），遵循 Postel 宽容读与 additive-only |
+| **项目目录库** | `projects/catalog.db` | SQLite WAL | `apps/local-host/src/project-catalog-contract.ts` | 项目身份、Session/workspace 关联与 `workspace_default`、删除收据 |
+| **分区主库**（每个项目 `projects/<project_id>/` 及个人空间 `projects/personal/`） | `<partition>/molis-work.db` | SQLite WAL | `apps/local-host/src/project-database-schema.ts` | 分区平台主库，不再混放插件业务表 |
+| **插件分区独立库**（全部有状态内置、外装与创作台插件统一） | `<partition>/libraries/<plugin_uuid>.db` | SQLite WAL + `synchronous=NORMAL`（懒打开长连接） | 各插件 Manifest `databases.partition` 与 `apps/local-host/src/partition-plugin-host.ts` | 每个 `(plugin_uuid, partition)` 物理隔离；所有插件一视同仁 |
+| **项目讨论库** | `server/server.sqlite` | SQLite WAL | `modules/local-collab/src/database.ts` | 本机项目讨论 IM 事实 |
+| **Agent 运行记录库** | `agent-runtime/records.sqlite` | SQLite | `horizontal/agent-host`（Prologue Runtime） | 助理与子代理运行记录、检查点与输入暂存 |
+| **密钥与凭据文件** | `security/secrets.json`（及钥匙串密钥 `security/secrets.key`） | 加密 JSON | `packages/storage/src/adapters/file-secret-store.ts` | 严守 `C-02`：不进快照、不进同步、结构不符拒写并保留原文件 |
+| **其他平台配置文件** | `config/{installation,web-service,mcp-tools,ui-locale,onboarding,project-arrival,desktop}.json`、`shelf/catalog.json`、`runtime-integrations/<runtime>.json`、`computer/records/<id>/record.json` | JSON | 各所属宿主/模块 | 读时宽容忽略未知扩展键（安全块与密钥/凭据文件除外）；高版本或损坏时不静默覆盖原件 |
 
-- 「拒绝」在已有连接上是 `applySqliteBaseline` 的行为（`packages/storage/src/sqlite-baseline.ts`）：空文件建基线并写版本；版本相同且基线表齐全才放行；版本不符、有表无版本、同号缺表或基线表形状不同都报错并说明路径，不就地升级。`openBaselineHomeSqlite` 先只读预检再开可写连接。目录库用自己的 meta 表，同样只认当前版本（`apps/local-host/src/catalog-schema.ts` 的 `assertCurrentCatalog`）。
+- `applySqliteBaseline`（`packages/storage/src/sqlite-baseline.ts`）与 `openHomeDatabase` / `openHomeBlockDatabase` 按 Clean v1 基线幂等执行 `CREATE TABLE IF NOT EXISTS` 并受单 Home 独占写锁（`C-12`）保护；开发前阶段不维护旧库逐版升级链或版本拒开机制。
 
 <a id="4-真实-home搬开后干净重建"></a>
 ## 4. 开发期 Home 处置（干净 v1 重建）
 
 **开发前阶段（2026-11-26 定）：** 产品尚未对外发布，零存量外部用户、零旧 Home 保留、零数据迁移、零开发金样。
 
-- 所有持久化库与带版本文件均由最新构建直接干净创建为第 1 版，无需执行旧 Home 迁移或维护窗口。
+- 所有持久化库与配置文件均由最新构建直接干净创建，无需执行旧 Home 迁移或维护窗口。
 - 自动化测试与日常预览一律使用隔离 `MOLIS_WORK_HOME`；如需刷新本机开发 Home（`~/.molis-work`），按 pid 停止该 Home 的常驻进程后直接删除并干净重建即可。
 - 历史 2026-11-07 的 0.1.0 复位重建记录保留在 Git 历史中，不再作为现行操作清单。
 
 <a id="45-动完之后"></a>
 ### 4.5 内置插件清单摘要核对
 
-内置插件的版本与摘要按 [POLICY.md](POLICY.md) 第 7.8 节核对（宿主构建拥有的代码随构建跟随）。可在构建好的仓库根目录打印当前构建的清单摘要：
+内置插件的清单摘要按 [POLICY.md](POLICY.md) 第 7.8 节核对（宿主构建拥有的代码按内容自动跟随）。可在构建好的仓库根目录打印当前构建的清单摘要：
 
 ```sh
 node --input-type=module -e '
 import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 for (const { manifest } of BUILTIN_PLUGIN_CATALOG) {
-  console.log(manifest.plugin_uuid, manifest.version, pluginManifestDigest(manifest));
+  console.log(manifest.plugin_uuid, pluginManifestDigest(manifest));
 }'
 ```
 
-在只读拷贝中，对 Home 唯一的安装表 `plugin-runtime/plugin-runtime.db` 执行（第 109-3 批起各分区的库里没有安装表，每个分区读的都是这一张）：`SELECT json_extract(record_json,'$.plugin_id'), json_extract(record_json,'$.version'), json_extract(record_json,'$.manifest_digest'), json_extract(record_json,'$.state') FROM plugin_runtime_installs;`。只打开拷贝里的路径，不沿用目录库里指向真实 Home 的路径；逐条确认实际启动的内置插件记录与上面构建清单的版本、摘要一致，`state` 和监督器报告没有启动失败。
+在只读拷贝中，对 Home 统一库 `home/home.db` 执行安装记录核对：`SELECT json_extract(record_json,'$.plugin_id'), json_extract(record_json,'$.manifest_digest'), json_extract(record_json,'$.state') FROM plugin_runtime_installs;`。只打开拷贝里的路径，不沿用目录库里指向真实 Home 的路径；逐条确认实际启动的内置插件记录与上面构建清单的摘要一致，`state` 和监督器报告没有启动失败。
 
 ## 5. 发布后
 

@@ -16,16 +16,16 @@ export function ongoingDelegationSubject(subject: AgentDelegationSubject): Agent
   return { kind: "ongoing", actor_id: subject.actor_id, project_id: subject.project_id, executor: structuredClone(subject.executor) };
 }
 
-/** An expired/revoked choice remains a choice. It must never restore an older policy or ongoing permission. */
-function mode(selection: AgentDelegationSelection | undefined, now: number): AgentDelegationMode | undefined {
+/** A revoked choice remains a choice. It must never restore an older policy or ongoing permission. Grants are permanent by default (Decision 70). */
+function mode(selection: AgentDelegationSelection | undefined): AgentDelegationMode | undefined {
   if (!selection) return undefined;
   if (selection.mode !== "automatic") return selection.mode;
-  return selection.revoked_at !== null || !selection.scopes.length || selection.expires_at !== null && Date.parse(selection.expires_at) <= now ? "confirm" : "automatic";
+  return selection.revoked_at !== null || !selection.scopes.length ? "confirm" : "automatic";
 }
 
-export function workDelegationPermission(work: AgentDelegationState, ongoing: AgentDelegationState | undefined, now: number): Omit<WorkDelegationPermission, "assertCurrent" | "work_epoch" | "subject"> {
+export function workDelegationPermission(work: AgentDelegationState, ongoing: AgentDelegationState | undefined): Omit<WorkDelegationPermission, "assertCurrent" | "work_epoch" | "subject"> {
   const current = currentDelegation(work), persistent = currentDelegation(ongoing);
-  const currentMode = mode(current, now), ongoingMode = mode(persistent, now);
+  const currentMode = mode(current), ongoingMode = mode(persistent);
   const strongest = [currentMode, ongoingMode].filter((value): value is AgentDelegationMode => value !== undefined)
     .sort((left, right) => delegationModeRank(right) - delegationModeRank(left))[0];
   if (!strongest) return { mode: "original", automatic: null };

@@ -1,8 +1,21 @@
 use crate::error::{ApiResult, Failure};
 use serde_json::{Value, json};
-use worker::D1Database;
+use wasm_bindgen::JsValue;
+use worker::{D1Database, D1PreparedStatement};
 
 pub(super) const READ: &str = "SELECT used_bytes FROM sync_usage WHERE space=?";
+
+/// Publish the current capacity for this space in the same D1 transaction as a charged
+/// write, so the admission triggers compare against it. Unchanged values write nothing.
+pub(super) fn prepare_publish(
+    db: &D1Database,
+    space: &str,
+    limit: i64,
+) -> ApiResult<D1PreparedStatement> {
+    Ok(db
+        .prepare("INSERT INTO sync_quota(space,limit_bytes) VALUES(?1,?2) ON CONFLICT(space) DO UPDATE SET limit_bytes=excluded.limit_bytes WHERE limit_bytes<>excluded.limit_bytes")
+        .bind(&[space.into(), JsValue::from_f64(limit as f64)])?)
+}
 
 pub(crate) async fn read(db: &D1Database, space: &str, limit: i64) -> ApiResult<Value> {
     let row = db

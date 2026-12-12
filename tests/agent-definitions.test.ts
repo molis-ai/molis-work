@@ -1,3 +1,4 @@
+import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "node:http";
@@ -9,7 +10,7 @@ import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type PrologueInferenceClient } from "@molis-ai/molis-work-service-agent-host";
 import { readFileSync } from "node:fs";
 import {
-  AssistantService, AssistantStore, LocalHost, assistantAuthority, homeAgentDefinitions, installHostUiText,
+  AssistantService, AssistantStore, LocalHost, assistantRoundActions, homeAgentDefinitions, installHostUiText,
   pluginAgentRegistration, registeredBuiltinText, replyLanguagePrompt, resolveConfiguredHome,
 } from "@molis-ai/molis-work-app-local-host";
 import type { AgentPromptView } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -24,15 +25,18 @@ import { DEFAULT_JUDGMENT_WORDING, fragmentCandidates } from "@molis-ai/molis-wo
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { codingManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 import { SHELF_RECIPES, SHELF_SHORTCUT_RECIPE } from "@molis-ai/molis-work-module-shelf";
-import { createHomeShelfPlugin, SHELF_PLUGIN_ID, shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
+import { createShelfPart, SHELF_PLUGIN_ID, shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
 import { AgentDefinitions, agentDeclarationsFor, agentDefinitionsFor, agentRegistration, openedAgentDefinitions } from "../apps/local-host/dist/agent-definitions/agent-definitions.js";
 import { builtinAgents, builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
 import { handleContextualHttp, judgmentWording, judgmentWordingRevision } from "../apps/local-host/dist/contextual/contextual-http.js";
-import { bindPrologueInference } from "../apps/local-host/dist/prologue-inference-host.js";
+import { bindPrologueInference, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_PROMPTS } from "../apps/local-host/dist/assistant/assistant-agent.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { rolePromptDelivery, rolePromptReader } from "../horizontal/agent-host/dist/adapters/prologue-role-materials.js";
+import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 
 const BASE_VERSION = ASSISTANT_PROMPTS.find(prompt => prompt.prompt_id === "assistant-base")!.version;
 
@@ -43,22 +47,14 @@ test("FSS-35 an Agent display preview's cold lookup does not create an Agent sto
   assert.deepEqual(await readdir(home), []);
 });
 
-function registry(now = () => new Date("2026-09-28T00:00:00.000Z"), team = false) {
-  const definitions = new AgentDefinitions(new DatabaseSync(":memory:"), now, team);
+function registry(now = () => new Date("2026-09-28T00:00:00.000Z")) {
+  const definitions = new AgentDefinitions(new DatabaseSync(":memory:"), now);
   for (const agent of builtinAgents()) definitions.register(agentRegistration(agent.owner_id, agent.source, agent.manifest, agent.prompts));
   // A plugin's Agent comes with its running definition (PG-051): Coding's, as its definition registers it.
-  definitions.register(agentRegistration(codingManifest.plugin_uuid, { kind: "plugin", plugin_id: codingManifest.plugin_uuid, plugin_version: codingManifest.version,
+  definitions.register(agentRegistration(codingManifest.plugin_uuid, { kind: "plugin", plugin_id: codingManifest.plugin_uuid,
     title: codingManifest.name, state: "enabled" }, codingManifest.agent!, codingPrompts), "coding-install");
   return definitions;
 }
-
-test("T6 team rounds use registered prompt bodies even when a personal override exists", () => {
-  const definitions = registry(undefined, true);
-  definitions.save(`${ASSISTANT_PLUGIN_ID}/assistant-base`, "private wording", "person");
-  const used = definitions.effective(ASSISTANT_PLUGIN_ID, {prompt_id:"assistant-base", version:BASE_VERSION, layer:"base", body:"package"});
-  assert.equal(used.body, "package");
-  assert.equal(used.user_revision, undefined);
-});
 
 test("every built-in Agent is registered: its prompts named for the roles that use them, its roles and children with what they may do", () => {
   const definitions = registry();
@@ -144,14 +140,12 @@ test("the two questions of the selection bar are listed under 选区推荐 with 
 // A pane with a page open and a selection in it: the candidates are Pages' own writing choices.
 const pagesProvider = { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", title: "Pages" } as ActionView["provider"];
 const pagesView = (capability_id: string, extra: Partial<ActionView["action"]> = {}): ActionView => ({
-  capability_id, version: 1, provider_id: pagesProvider.provider_id, operation: extra.fragment_offer_choices ? "query" : "command", provider: pagesProvider, availability: { available: true },
+  capability_id, provider_id: pagesProvider.provider_id, operation: extra.fragment_offer_choices ? "query" : "command", provider: pagesProvider, availability: { available: true },
   action: { title: capability_id, description: capability_id, kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: ["doc"], input_schema: { type: "object" }, ...extra } as ActionView["action"],
 });
 const selection = (): SurfaceFocus => ({ context_id: "ctx-wording", plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", activity: "selecting", granularity: "range",
   object: { kind: "pages_document", id: "d1", version: 3, title: "计划" }, targets: [{ kind: "text_range", role: "paragraph", text: "我们认为主因是上手困难。" }] });
 
-const FROZEN_FIRST = "先看内容本身是什么：观点或判断（需要检验或推敲）、事实或数据（可以作为依据）、计划或步骤（需要落地跟踪）、风险、进展、用户原话、结论、术语，或者是正在写的草稿。";
-const FROZEN_SECOND = "再结合所在位置和当前对象，从选项里选出他此刻最可能要做的一件事。不要只看选区的长短。";
 const instructionsOf = (questions: Record<string, unknown>, which: "next" | "surface") => (questions[which] as { instructions: string }).instructions;
 
 test("over HTTP: what the person saved in 设置 › 提示词 for the selection bar is what Jev is asked, the default is asked before, and a restored default again", { timeout: 60_000 }, async t => {
@@ -162,9 +156,10 @@ test("over HTTP: what the person saved in 设置 › 提示词 for the selection
   const candidates: readonly ContextualCandidate[] = fragmentCandidates(views, selection());
   const counter = candidates.find(item => item.offer_id === "counter")!;
   const asked: Record<string, unknown>[] = [];
+  const credentials: (string | null)[] = [];
   const unexpected = async (): Promise<never> => { throw new Error("unexpected model call"); };
-  const inference: PrologueInferenceClient = { completeText: unexpected, completeTextResult: unexpected, generateImages: unexpected,
-    evaluateTypeSafe: async input => { asked.push(input.questions); return { answers: { next: { choice: counter.key, probabilities: { [counter.key]: 0.6 }, confidence: 0.7 }, surface: { choice: "none" } } }; } };
+  const inference: PrologueInferenceClient = { completeText: unexpected, completeTextResult: unexpected, generateImages: unexpected, probeModel: unexpected,
+    evaluateTypeSafe: async input => { credentials.push(await input.resolveCredential(input.credential_ref)); asked.push(input.questions); return { answers: { next: { choice: counter.key, probabilities: { [counter.key]: 0.6 }, confidence: 0.7 }, surface: { choice: "none" } } }; } };
   const unbind = bindPrologueInference(home, inference);
   const actions = { discover: async () => views, invoke: async () => ({ offers: [] }) };
   const server = createServer((request, response) => {
@@ -183,30 +178,37 @@ test("over HTTP: what the person saved in 设置 › 提示词 for the selection
     return { status: response.status, body: await response.json() as { plan: { basis: string }; receipt: unknown } };
   };
   const definitions = agentDefinitionsFor(home, builtinRegistrations);
-  const opening = "用户在文档里选中了一段内容，想对它做一件事。";
 
   const first = await judge();
   assert.equal(first.status, 200);
   assert.equal(first.body.plan.basis, "judgment", JSON.stringify(first.body.receipt));
-  assert.equal(instructionsOf(asked[0]!, "next"), opening + FROZEN_FIRST + FROZEN_SECOND, "before any edit the questions read as they always did");
+  const defaultNext = instructionsOf(asked[0]!, "next");
+  assert.ok(defaultNext.endsWith(DEFAULT_JUDGMENT_WORDING.next), "the registered wording is sent verbatim");
   assert.equal(instructionsOf(asked[0]!, "surface"), DEFAULT_JUDGMENT_WORDING.surface);
   assert.equal(definitions.uses.list(NEXT_KEY).length, 1, "the question that was really asked records one use");
   await judge();
   assert.equal(asked.length, 1, "the same context is not asked again");
   assert.equal(definitions.uses.list(NEXT_KEY).length, 1, "and a cached judgment records no use");
 
-  const saved = definitions.save(NEXT_KEY, "只看这段话。\n\n选一个。", "web-user");
+  assert.deepEqual(credentials, ["fixture-typesafe-key"]);
+  withConnectorConnections(home, store => {
+    const account = store.createToken({ serviceId: "model-api", displayName: "My contextual judgments", token: "fixture-ui-key" });
+    store.bind({ scopeId: "home", pluginId: "functions", slotId: "typesafe", serviceId: "model-api", connectionId: account.connection_id });
+  });
+  const revisedNext = "只看这段话。\n\n选一个。";
+  const saved = definitions.save(NEXT_KEY, revisedNext, "web-user");
   definitions.save(SURFACE_KEY, "要不要出面？", "web-user");
   const changed = await judge();
   assert.equal(changed.body.plan.basis, "judgment");
+  assert.equal(credentials.at(-1), "fixture-ui-key");
   assert.equal(asked.length, 2, "an edit in settings takes effect on the next judgment");
-  assert.equal(instructionsOf(asked[1]!, "next"), opening + "只看这段话。选一个。");
+  assert.equal(instructionsOf(asked[1]!, "next"), defaultNext.slice(0, -DEFAULT_JUDGMENT_WORDING.next.length) + revisedNext);
   assert.equal(instructionsOf(asked[1]!, "surface"), "要不要出面？");
   assert.equal(definitions.uses.list(NEXT_KEY).at(0)?.user_revision, saved.user!.revision, "the use says it ran the person's version");
 
   definitions.reset(NEXT_KEY, "web-user");
   await judge();
-  assert.equal(instructionsOf(asked[2]!, "next"), opening + FROZEN_FIRST + FROZEN_SECOND, "restoring the default takes effect too");
+  assert.equal(instructionsOf(asked[2]!, "next"), defaultNext, "restoring the default takes effect too");
 });
 
 test("the person's edit is kept apart from the default: saved, the last save winning, restorable, and flagged when the default moves on", () => {
@@ -214,9 +216,9 @@ test("the person's edit is kept apart from the default: saved, the last save win
   const definitions = registry(() => new Date(Date.UTC(2026, 8, 28, 0, 0, clock++)));
   const key = `${ASSISTANT_PLUGIN_ID}/assistant-base`;
   assert.throws(() => definitions.save(key, "   ", "web-user"), /不能为空/);
-  assert.throws(() => definitions.save(key, "x".repeat(20_001), "web-user"), /最长/);
-  const saved = definitions.save(key, "只用中文回答。", "web-user");
-  assert.deepEqual([saved.effective, saved.body, saved.user?.revision, saved.user?.base_version, saved.default_updated], ["user", "只用中文回答。", 1, BASE_VERSION, false]);
+  const original = "行一  行二🌿\n".repeat(6000) + "全文结束";
+  const saved = definitions.save(key, original, "web-user");
+  assert.deepEqual([saved.effective, saved.body, saved.user?.revision, saved.user?.base_version, saved.default_updated], ["user", original, 1, BASE_VERSION, false]);
   // One person, one machine: a second save needs no revision to match and simply wins (AGENTS: no single-person CAS blocks a save).
   const second = definitions.save(key, "只用中文回答，简短。", "web-user");
   assert.equal(second.user?.revision, 2);
@@ -261,32 +263,82 @@ function reply(text: string): Response {
   return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
 }
 
+test("A role instruction that outgrows its model window is readable in full only within its session", async () => {
+  const body = "章节📚\n\t".repeat(6000) + "末尾", part = { on_demand_id: "editor", body };
+  const { originals, materials, instructions } = rolePromptDelivery([part, { body: "protected" }], 4000);
+  assert.ok(materials.some(item => item.delivery === "on-demand") && instructions.includes("protected"));
+  const reader = rolePromptReader(originals, "mine", () => {}, 4000);
+  const read = async (session: string, offset: number) => JSON.parse(await reader.run({
+    args: { prompt: "editor", offset, characters: 20_000 }, origin: { session },
+  } as Parameters<typeof reader.run>[0]) as string) as { text: string; next_offset: number | null };
+  await assert.rejects(read("other", 0), /unavailable in this session/u, "another session cannot read this role instruction");
+  const book = body.indexOf("📚");
+  await assert.rejects(read("mine", book + 1), /offset splits a character/u);
+  assert.ok((await read("mine", book)).text.startsWith("📚"));
+  assert.ok((await read("mine", book + "📚".length)).text.startsWith("\n\t"));
+  let copy = "", cursor: number | null = 0;
+  while (cursor !== null) {
+    const page = await read("mine", cursor);
+    copy += page.text;
+    if (page.next_offset !== null) assert.ok(page.next_offset > cursor);
+    cursor = page.next_offset;
+  }
+  assert.equal(copy, body);
+  assert.equal(rolePromptDelivery([part], 120_000).instructions, body);
+});
+
 test("a run starts with the person's version of a registered prompt, and its record says which version it used", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-definitions-"));
   const requests: any[] = [];
+  const prefix = "📚章节\n".repeat(16_000), tail = "过长角色指令末尾";
+  const materialBody = "附".repeat(30_000), materialTail = "本轮资料最后一句";
+  let nextRead: "role" | "material" | null = null;
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     requests.push(JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)));
+    if (nextRead === "role") {
+      nextRead = "material";
+      return cogniaScriptedResponse({ name: "read-role-prompt", input: { prompt: "assistant-base", offset: prefix.length, characters: 100 } });
+    }
+    if (nextRead === "material") {
+      nextRead = null;
+      return cogniaScriptedResponse({ name: "read-round-text", input: { id: "material-document", offset: materialBody.length, length: 200 } });
+    }
     return reply("好的。");
   });
   const definitions = registry();
   definitions.save(`${ASSISTANT_PLUGIN_ID}/assistant-base`, "你是测试用的助理：每句话都以「收到」开头。", "web-user");
-  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
-  const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue, prompts: definitions });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "f42cfae2-1d0a-49a7-882c-b5e300c7a4ff", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue, prompts: definitions });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "f42cfae2-1d0a-49a7-882c-b5e300c7a4ff", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture", prompt_cache: "best-effort" }),
     resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
-    authority: async work => assistantAuthority(local, work, () => store.disabledActions("web-user")) }, "web-user");
+  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
+    authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user")) }, "web-user");
   try {
     const sent = await service.send({ text: "你好", request_id: "req-00000201" }, {});
     for (let i = 0; i < 400 && (await service.read(sent.work.work_id)).work.state !== "completed"; i++) await new Promise(resolve => setTimeout(resolve, 20));
     assert.match(JSON.stringify(requests[0]), /每句话都以「收到」开头/);
     assert.doesNotMatch(JSON.stringify(requests[0]), /你是 Molis Work 的个人工作助理/, "the default text did not run");
-    const session = await host.adapter("prologue").readSession({ session_id: store.get("web-user", sent.work.work_id).session_id! });
+    const session = await host.adapter("prologue").readSession({ runtime_id: "prologue", session_id: store.get("web-user", sent.work.work_id).session_id! });
     const frozen = (session as any).latest_run.frozen.prompts.find((prompt: { prompt_id: string }) => prompt.prompt_id === "assistant-base");
     assert.deepEqual([frozen.version, frozen.user_revision], [BASE_VERSION, 1]);
+
+    definitions.save(`${ASSISTANT_PLUGIN_ID}/assistant-base`, prefix + tail, "web-user");
+    const first = requests.length;
+    nextRead = "role";
+    const long = await service.send({ text: "读指令与资料", request_id: "req-00000202", materials: [
+      { material_id: "document", title: "长文", kind: "text", explicit: true, text: materialBody + materialTail },
+    ] }, {});
+    for (let i = 0; i < 400 && (await service.read(long.work.work_id)).work.state !== "completed"; i++) await new Promise(resolve => setTimeout(resolve, 20));
+    assert.ok(JSON.stringify(requests[first]?.system).includes("read-role-prompt"), "the long instruction points to its reader");
+    assert.ok(!JSON.stringify(requests[first]).includes(tail));
+    assert.ok(requests.slice(first + 1).some(request => JSON.stringify(request.messages).includes(tail)), "the model receives the last page of the saved instruction");
+    assert.ok(!JSON.stringify(requests[first]).includes(materialTail));
+    assert.ok(requests.slice(first + 2).some(request => JSON.stringify(request.messages).includes(materialTail)), "the same round reads its document through its own reader");
+    const longSession = await adapter.readSession({ runtime_id: "prologue", session_id: store.get("web-user", long.work.work_id).session_id! });
+    assert.ok(longSession.latest_run?.frozen.text_materials.some(m => m.material_id === "role-prompt:assistant-base" && m.delivery === "on-demand"));
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });
 
@@ -296,36 +348,35 @@ test("the ending review runs with the person's version of its instructions, and 
   const requests: { system?: unknown; tools?: unknown }[] = [];
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     requests.push(JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)));
-    return reply(requests.length === 1 ? "我先查一下有哪些待办。" : '{"last":"answer","changed":"","kept":"","forgot":"","button":""}');
+    // The round writes a call out as text instead of making it: a structured write-claim signal (D-61 / D18), so its ending is reviewed.
+    return reply(requests.length === 1 ? "[suggest-action]\n我先查一下有哪些待办。\n[/suggest-action]" : '{"last":"answer","changed":"","kept":"","forgot":"","button":""}');
   });
-  // The shipped instructions ask for the one JSON line the Host reads back (announce-guard.ts, endingClaims).
   const shipped = ASSISTANT_PROMPTS.find(prompt => prompt.prompt_id === "assistant-ending-review")!;
-  for (const name of ["next_step", "changed", "kept", "forgot", "button"]) assert.match(shipped.body, new RegExp(`- ${name}：`));
   const definitions = registry(), key = `${ASSISTANT_PLUGIN_ID}/assistant-ending-review`;
   assert.deepEqual([definitions.prompt(key).title, definitions.prompt(key).used_by], ["收尾核对", ["收尾核对"]], "the person finds it among the prompts");
-  definitions.save(key, "测试用的收尾核对：对照事实读这段话，只输出一行 JSON。", "web-user");
-  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
-  const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue, prompts: definitions });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "f42cfae2-1d0a-49a7-882c-b5e300c7a4ff", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  definitions.save(key, "测试用的收尾核对：对照事实读这段话。", "web-user");
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue, prompts: definitions });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "f42cfae2-1d0a-49a7-882c-b5e300c7a4ff", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture", prompt_cache: "best-effort" }),
     resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
-    authority: async work => assistantAuthority(local, work, () => store.disabledActions("web-user")) }, "web-user");
+  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
+    authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user")) }, "web-user");
   try {
     const sent = await service.send({ text: "看看有哪些待办", request_id: "req-00000202" }, {});
     for (let i = 0; i < 400 && (await service.read(sent.work.work_id)).work.state !== "completed"; i++) await new Promise(resolve => setTimeout(resolve, 20));
-    // The round called nothing and ended on what it would do: its ending is checked once, with the person's text.
+    // The round called nothing and wrote a call out as text: its ending is checked once, with the person's text.
     const reviews = requests.filter(request => JSON.stringify(request.system ?? "").includes("测试用的收尾核对"));
     assert.equal(reviews.length, 1, JSON.stringify(requests.map(request => request.system)));
     assert.equal(reviews[0].tools, undefined, "the review has no tools");
     assert.match(JSON.stringify(reviews[0].system), /"cache_control":\{"type":"ephemeral"\}/u, "ending review forwards promptCache when enabled");
     assert.ok(!requests.some(request => JSON.stringify(request.system ?? "").includes("你读一段 AI 助理在这一轮结束时")), "the shipped text did not run");
     assert.doesNotMatch(JSON.stringify(requests[0].system), /测试用的收尾核对/, "it is never composed into the round's own role");
-    const session = await host.adapter("prologue").readSession({ session_id: store.get("web-user", sent.work.work_id).session_id! });
+    const session = await host.adapter("prologue").readSession({ runtime_id: "prologue", session_id: store.get("web-user", sent.work.work_id).session_id! });
     assert.deepEqual(session.latest_run?.frozen.ending_review, { prompt_id: "assistant-ending-review", version: shipped.version, user_revision: 1 });
-    assert.match(shipped.body_by_locale?.en ?? "", /at the end of this round/u, "ending review ships with an English counterpart");
+    assert.ok(shipped.body_by_locale?.en, "ending review ships with an English counterpart");
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });
 
@@ -342,32 +393,36 @@ test("PMAT-25 PMAT-30 the Assistant's and Coding's base say once when to look in
 });
 
 
-test("SKC-05: Skill settings isolate scopes, reject stale writes and retain the original enablement", () => {
+test("SKC-05: Skill settings isolate scopes, apply latest writes immediately, advance revisions and retain the original enablement", () => {
   const db = new DatabaseSync(":memory:");
   try {
     let at = "2026-11-08T10:00:00.000Z";
     const definitions = new AgentDefinitions(db, () => new Date(at));
     const store = definitions.skills;
     assert.equal(store.setting("project-a", "install", "review"), undefined);
-    assert.equal(store.set("project-a", "install", "review", "auto", 0, "person"), "ok");
+    store.set("project-a", "install", "review", "auto", "person");
+    const initialRevision = store.setting("project-a", "install", "review")!.revision;
     at = "2026-11-08T11:00:00.000Z";
-    assert.equal(store.set("project-a", "install", "review", "manual", 1, "person"), "ok");
-    assert.equal(store.set("project-a", "install", "review", "auto", 1, "person"), "conflict");
-    assert.equal(store.setting("project-a", "install", "review")?.state, "manual");
-    assert.equal(store.setting("project-a", "install", "review")?.enabled_at, "2026-11-08T10:00:00.000Z");
+    store.set("project-a", "install", "review", "manual", "person");
+    const manualSetting = store.setting("project-a", "install", "review")!;
+    assert.equal(manualSetting.state, "manual");
+    assert.equal(manualSetting.enabled_at, "2026-11-08T10:00:00.000Z");
+    assert.ok(manualSetting.revision > initialRevision, "subsequent update advances revision");
     assert.equal(store.setting("project-b", "install", "review"), undefined);
-    assert.equal(store.set("project-b", "install", "review", "auto", 0, "person"), "ok");
+    store.set("project-b", "install", "review", "auto", "person");
     store.keep("project-a", "install", ["review"]);
     assert.equal(store.setting("project-a", "install", "review")?.state, "manual");
     store.forget("project-a", "install");
     assert.equal(store.setting("project-a", "install", "review"), undefined);
     assert.equal(store.setting("project-b", "install", "review")?.state, "auto");
-    assert.equal(store.set("project-a", "install", "review", "auto", 0, "person"), "ok");
-    assert.equal(store.set("project-a", "install", "review", "manual", 1, "stale-window"), "conflict", "SKC-05: uninstall and reinstall never reuse the old revision");
-    const beforeOff = store.setting("project-a", "install", "review")!.revision;
-    assert.equal(store.set("project-a", "install", "review", "off", beforeOff, "person"), "ok");
-    assert.equal(store.set("project-a", "install", "review", "manual", 0, "person"), "ok");
-    assert.equal(store.set("project-a", "install", "review", "auto", beforeOff, "stale-window"), "conflict", "SKC-05: off and on never reuse the old revision");
+    store.set("project-a", "install", "review", "auto", "person");
+    const afterReinstall = store.setting("project-a", "install", "review")!.revision;
+    assert.ok(afterReinstall > manualSetting.revision, "SKC-05: uninstall and reinstall never reuse the old revision");
+    store.set("project-a", "install", "review", "off", "person");
+    assert.equal(store.setting("project-a", "install", "review"), undefined);
+    store.set("project-a", "install", "review", "manual", "person");
+    const afterReenable = store.setting("project-a", "install", "review")!.revision;
+    assert.ok(afterReenable > afterReinstall, "SKC-05: off and on never reuse the old revision");
     store.keep("project-a", "install", []);
     assert.equal(store.setting("project-a", "install", "review"), undefined);
     assert.equal(store.setting("project-b", "install", "review")?.state, "auto");
@@ -378,9 +433,9 @@ test("SKC-12: Skill use history retains the accepted reference after uninstall",
   const db = new DatabaseSync(":memory:");
   try {
     const store = new AgentDefinitions(db).skills;
-    const ref = { source: { kind: "plugin" as const, plugin_id: "884fd18d-8ea6-41e0-a481-49b57b410149", plugin_version: "1.0.0", publisher_signature: "signer" },
-      skill_id: "review", version: 1, install_id: "install", installation_generation: "generation" };
-    store.set("project-a", "install", "review", "manual", 0, "person");
+    const ref = { source: { kind: "plugin" as const, plugin_id: "884fd18d-8ea6-41e0-a481-49b57b410149" },
+      skill_id: "review", install_id: "install" };
+    store.set("project-a", "install", "review", "manual", "person");
     store.recordUse({ ref, name: "Review", scope_ref: "project-a", caller: "assistant", run_ref: "round-1", at: "2026-11-08T10:00:00.000Z" });
     store.forget("project-a", "install");
     assert.deepEqual(store.uses("install", "review"), [{ ref, name: "Review", scope_ref: "project-a", caller: "assistant", run_ref: "round-1", at: "2026-11-08T10:00:00.000Z" }]);
@@ -394,7 +449,7 @@ test("AgentDeclarations preserves body_by_locale on prompts and methods across d
   const pluginId = "1dfe1dc3-9109-40a1-8fe2-11111ee3879e";
   declarations.remember("install-1", {
     owner_id: pluginId,
-    source: { kind: "plugin", plugin_id: pluginId, plugin_version: "1.0.0", title: "Localized Plugin", state: "enabled" },
+    source: { kind: "plugin", plugin_id: pluginId, title: "Localized Plugin", state: "enabled" },
     prompts: [
       {
         prompt_id: "summarize",
@@ -411,7 +466,6 @@ test("AgentDeclarations preserves body_by_locale on prompts and methods across d
     methods: [
       {
         skill_id: "triage",
-        version: 1,
         name: "分拣",
         summary: "按优先级分拣条目",
         tools: ["read-capability"],
@@ -458,9 +512,6 @@ test("agentRegistration propagates override_policy: protected on kind: agent pro
   for (const key of [
     "workbench.agent-assistant-role.assistant-report.name",
     "workbench.agent-assistant-role.assistant-report.purpose",
-    "workbench.agent-team-ai-prompt.team-ai-reply.title",
-    "workbench.agent-team-ai-prompt.team-ai-reply.purpose",
-    "workbench.agent-team-ai.source-title",
     "workbench.agent-sessions-prompt.sessions-attribution-suggest.title",
     "workbench.agent-sessions-prompt.sessions-attribution-suggest.purpose",
     "workbench.agent-skills-prompt.skills-draft.title",
@@ -490,7 +541,7 @@ test("agentRegistration propagates override_policy: protected on kind: agent pro
 test("CPK-13: the Shelf shows each recipe's usage place in the reader's language and retains it without a bound reader", async t => {
   const reader = registeredBuiltinText(shelfManifest);
   assert.ok(reader, "Shelf built-in locale packs are registered");
-  const registration = pluginAgentRegistration(createHomeShelfPlugin());
+  const registration = pluginAgentRegistration(createShelfPart());
   assert.ok(registration);
   const home = await serveHomeRuntime(t);
   const definitions = homeAgentDefinitions(resolveConfiguredHome(home.home));

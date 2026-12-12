@@ -1,5 +1,5 @@
 import { openReviewPermission } from "./plugin-frame/review-permission.js";
-import type { AssistantPendingReview, AssistantScope, AssistantSubtaskBinding, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantPendingReview, AssistantWork, AssistantSubtaskBinding, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentSubagentConversation } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SubtaskConversationOptions } from "@molis-ai/molis-work-plugin-sdk/subtask-conversation";
 import { t, type MwSubtaskDetail } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -23,7 +23,7 @@ export function assistantSubtaskReviews(ports: AssistantSubtaskReviewFactories &
   api: AssistantSubtaskRequest; sdkPath(target: string): string; work: AssistantWorkReviewMount; refresh(): void;
 }) {
   const works = new Map<string, { binding: AssistantSubtaskBinding; workId: string; work: AssistantWorkView["work"]; reviews: DrawnReview[] }>();
-  const children = new Map<string, { scope: AssistantScope; conversation: AgentSubagentConversation }>();
+  const children = new Map<string, { scope: AssistantWork["scope"]; conversation: AgentSubagentConversation }>();
   const key = (target: string, binding: string) => JSON.stringify([target, binding]);
   const mount: NonNullable<SubtaskConversationOptions["mountDetail"]> = (root, view, detail) => {
     const record = works.get(key(view.target, view.binding)), review = record?.reviews.find(one => "review:" + one.review_id === detail.id);
@@ -50,7 +50,7 @@ export function assistantSubtaskReviews(ports: AssistantSubtaskReviewFactories &
       update = () => { if (lifetime.alive) { const current = works.get(key(view.target, view.binding))?.reviews.find(one => one.review_id === review.review_id); if (current) mounted.update(current); } };
     } else {
       const original = sdk!, childRun = original.conversation.child.child_run!;
-      const route = (path: string) => (original.scope.kind === "project" ? "/projects/" + encodeURIComponent(original.scope.project_id) : "") + path;
+      const route = (path: string) => "/projects/" + encodeURIComponent(original.scope.project_id) + path;
       const show = ports.reviews({ mountPluginClient: node => { const child = ports.mountPluginClient(node); if (child) lifetime.own(() => child.dispose()); return child; }, route, headers: () => ({}),
         confirm: pageDialogs(lifetime, t.text, true).confirm,
         permission: (trigger, reviewId, version) => openReviewPermission(trigger, reviewId, version, lifetime, route, () => ({})),
@@ -69,7 +69,7 @@ export function assistantSubtaskReviews(ports: AssistantSubtaskReviewFactories &
       works.set(key(target, binding), { binding: parsed, workId: original.work.work_id, work: original.work, reviews });
       return reviews.map(review => ({ id: "review:" + review.review_id, title: review.summary, content: { text: "" }, expanded: true }));
     },
-    rememberSdk(target: string, scope: AssistantScope, conversation: AgentSubagentConversation, hasReviews: boolean): MwSubtaskDetail[] {
+    rememberSdk(target: string, scope: AssistantWork["scope"], conversation: AgentSubagentConversation, hasReviews: boolean): MwSubtaskDetail[] {
       if (!conversation.child.child_run || !hasReviews) return [];
       children.set(key(target, JSON.stringify(conversation.child.child_run)), { scope, conversation });
       return [{ id: "sdk-reviews", title: t.text("workbench.subtask-conversation.approvals"), content: { text: "" }, expanded: true }];

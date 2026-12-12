@@ -1,13 +1,15 @@
+import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { codingArtifacts, CODING_REPORT_TYPE, CODING_CHANGESET_TYPE } from "./artifacts.js";
-import { codingChangeSetReference, codingChangeSetPreview, readCodingChangeSet, createCodingChangeSet, codingChangeFeedback, codingChangeStats } from "./changeset.js";
+import { withRound } from "./rounds.js";
+import { codingChangeSetLine, codingChangeSetPreview, readCodingChangeSet, createCodingChangeSet, codingChangeFeedback, codingChangeStats } from "./changeset.js";
 import { codingOutputs } from "./outputs.js";
-import { COMMIT_DRAFT_ROUNDS, commitDraftMaterial, commitMessageFrom } from "./commit-draft.js";
+import { COMMIT_DRAFT_ROUNDS, COMMIT_DRAFT_OUTPUT, commitDraftMaterial, composeCommitMessage, type CommitMessageDraft } from "./commit-draft.js";
 import { codingDraft } from "./drafts.js";
 import { runGoalContext } from "./goal-context.js";
 import { artifactReferenceOf } from "./materials.js";
 import { CODING_COMMIT_DRAFT } from "./prompts.js";
 import { codingReportSteps } from "./report-steps.js";
-import { codingReportPreview, codingReportPublication, codingReportReference, createCodingExecutionReport, readCodingExecutionReport } from "./report.js";
+import { codingReportPreview, codingReportPublication, codingReportLine, createCodingExecutionReport, readCodingExecutionReport } from "./report.js";
 import { type CodingActivation, selected } from "./route-activation.js";
 import { codingActions, type CodingBeforeWrite } from "./route-entry.js";
 import { bodyOf } from "./route-selections.js";
@@ -15,7 +17,7 @@ import { text } from "./run-inputs.js";
 import type { CodingSessionRecord } from "./store.js";
 import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent, isTerminalAgentPhase, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { codingFailure } from "./words.js";
+import { codingFailure, codingText } from "./words.js";
 import { GIT_ACTIONS, gitAnswers, type WriterIntegrationResult } from "./git-actions.js";
 
 /** The integrations Coding asked Git for, as Git records them now; none without Git (a round then wrote in the main workspace alone). */
@@ -26,19 +28,21 @@ async function integrationResults(a: CodingActivation, beforeWrite: CodingBefore
 
 /** Coding routes for what a round fixes: its change set, its report, their outputs, the outputs listed, and a commit message drafted from them. */
 
+const queryReference = (query: Readonly<Record<string, string>>) => query.version_uuid === undefined ? undefined : artifactReferenceOf({ version_uuid: query.version_uuid });
+
 /** A round's report: the fixed version when there is one; built from the round and, when asked, fixed now. */
-export const roundReport = async (a: CodingActivation, record: CodingSessionRecord, runId: string, save: boolean, beforeWrite: CodingBeforeWrite, fixedOnly = false) => {
+export const roundReport = async (a: CodingActivation, record: CodingSessionRecord, runId: string, save: boolean, beforeWrite: CodingBeforeWrite, fixedOnly = false, pinned?: ArtifactReference) => {
   const { context } = a;
   const artifacts = codingArtifacts(context);
-  const existing = readCodingExecutionReport(artifacts, record.session_id, runId);
+  const existing = readCodingExecutionReport(artifacts, record.session_id, runId, pinned);
   if (existing) return existing;
-  if (fixedOnly) throw codingFailure("coding.server.report-unreadable");
+  if (fixedOnly || pinned) throw codingFailure("coding.server.report-unreadable");
   if (!record.runtime_session_id) throw codingFailure("coding.server.session-no-run");
   const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
   const snapshot = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]);
   const ref = snapshot.runs.find(entry => entry.run_id === runId);
   if (!ref) throw codingFailure("coding.server.run-elsewhere");
-  const run = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]);
+  const run = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view));
   if (!isTerminalAgentPhase(run.phase)) throw codingFailure("coding.server.report-not-ready");
   const commands = await Promise.all((run.command_outputs ?? []).map(async command => {
     try {
@@ -47,20 +51,19 @@ export const roundReport = async (a: CodingActivation, record: CodingSessionReco
     } catch { return { call_id: command.call_id, output: null }; }
   }));
   // The round number keeps two fixed reports of one session apart wherever they are listed.
-  const report = createCodingExecutionReport({ session_id: record.session_id, runtime_id: record.runtime_id, title: `${record.title} · 第 ${snapshot.runs.indexOf(ref) + 1} 轮`, run, commands, steps: codingReportSteps(context, record.session_id, run), ...runGoalContext(context, run) });
+  const report = createCodingExecutionReport({ session_id: record.session_id, runtime_id: record.runtime_id, title: `${record.title} · ${codingText("coding.turn.number", { number: snapshot.runs.indexOf(ref) + 1 })}`, run, commands, steps: codingReportSteps(context, record.session_id, run), ...runGoalContext(context, run) });
   if (!save) return { report, reference: null, saved_at: null };
   // No asynchronous gap between recheck and publish: concurrent clicks share
   // the existing fixed version, even if their evidence reads finished later.
   await beforeWrite(); beforeWrite.assert_current();
   const saved = readCodingExecutionReport(artifacts, record.session_id, runId);
   if (saved) return saved;
-  const reference = codingReportReference(record.session_id, runId);
-  const result = artifacts.publish({ ...reference, artifact_type_id: CODING_REPORT_TYPE, schema_version: 1,
-    content: { kind: "inline", payload: JSON.parse(JSON.stringify(report)) }, ...codingReportPublication(report, record.session_id, runId, artifacts) });
-  return { report, reference, saved_at: result.artifact.created_at };
+  const result = artifacts.publish({ artifact_id: codingReportLine(record.session_id, runId), version: 1, artifact_type_id: CODING_REPORT_TYPE, schema_version: 1,
+    content: { kind: "inline", payload: JSON.parse(JSON.stringify(report)) }, ...codingReportPublication(report, record.session_id, runId, context) });
+  return { report, reference: { version_uuid: result.artifact.version_uuid }, version: result.artifact.version, saved_at: result.artifact.created_at };
 };
 const reportRoute = (a: CodingActivation, save: boolean) => a.route(save ? "coding.save-report" : "coding.read-report", async (request, _api, execution, beforeWrite) =>
-  roundReport(a, selected(a, request, execution), text(request.params.runId, "coding.field.run"), save, beforeWrite, request.query?.fixed === "1"));
+  roundReport(a, selected(a, request, execution), text(request.params.runId, "coding.field.run"), save, beforeWrite, request.query?.fixed === "1", queryReference(request.query)));
 const reportOutput = (a: CodingActivation, write: boolean) => a.route(write ? "coding.select-report-output" : "coding.report-output", async (request, _api, execution) => {
   const session = selected(a, request, execution);
   const saved = readCodingExecutionReport(codingArtifacts(a.context), session.session_id, text(request.params.runId, "coding.field.run"));
@@ -72,7 +75,7 @@ const reportOutput = (a: CodingActivation, write: boolean) => a.route(write ? "c
     outputs.select({ port: "report", reference: saved.reference, expected_reference: expected });
   }
   const current = outputs.reference("report");
-  return { reference: saved.reference, current, selected: current?.artifact_id === saved.reference.artifact_id && current?.version === saved.reference.version };
+  return { reference: saved.reference, current, selected: current?.version_uuid === saved.reference.version_uuid };
 });
 
 type RouteMaker = (a: CodingActivation) => PluginRouteBinding | PluginRouteBinding[];
@@ -82,34 +85,33 @@ const ROUTES: RouteMaker[] = [
     const { context, route } = a;
     return [false, true].map(save => route(save ? "coding.save-changeset" : "coding.read-changeset", async (request, _api, execution, beforeWrite) => {
       const record = selected(a, request, execution), runId = text(request.params.runId, "coding.field.run");
-      const artifacts = codingArtifacts(context);
       // 只回统计 (`stats`): the same round, answered in lines alone — no text of any file, no reader markup.
       const stats = !save && request.query?.stats === "1";
-      const existing = readCodingChangeSet(artifacts, record.session_id, runId);
+      const pinned = queryReference(request.query);
+      const existing = readCodingChangeSet(context, record.session_id, runId, pinned);
       if (existing) return stats ? codingChangeStats(existing.change) : { ...existing, output: context.services!.outputs!.reference("changeset") };
-      if (request.query?.fixed === "1") throw codingFailure("coding.server.change-unreadable");
+      if (pinned || request.query?.fixed === "1") throw codingFailure("coding.server.change-unreadable");
       if (!record.runtime_session_id) throw codingFailure("coding.server.session-no-run");
       const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
       const snapshot = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]), ref = snapshot.runs.find(run => run.run_id === runId);
       if (!ref) throw codingFailure("coding.server.run-elsewhere");
-      const run = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]);
+      const run = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view));
       const change = createCodingChangeSet(record.session_id, run, await codingActions(a.context, beforeWrite).invoke(agent.readRunReviews, [session, ref]), await integrationResults(a, beforeWrite));
       if (stats) return codingChangeStats(change);
       if (!save) return { change, reference: null, saved_at: null, output: context.services!.outputs!.reference("changeset") };
       await beforeWrite(); beforeWrite.assert_current();
-      const saved = readCodingChangeSet(artifacts, record.session_id, runId);
+      const saved = readCodingChangeSet(context, record.session_id, runId);
       if (saved) return { ...saved, output: context.services!.outputs!.reference("changeset") };
-      const reference = codingChangeSetReference(record.session_id, runId);
-      const result = context.services!.processItems!.record({ ...reference, artifact_type_id: CODING_CHANGESET_TYPE, schema_version: 1,
+      const result = context.services!.processItems!.record({ artifact_id: codingChangeSetLine(record.session_id, runId), version: 1, artifact_type_id: CODING_CHANGESET_TYPE, schema_version: 1,
         content: { kind: "inline", payload: JSON.parse(JSON.stringify(change)) },
         metadata: { title: `${record.title} · 第 ${snapshot.runs.indexOf(ref) + 1} 轮固定变更`, session_id: record.session_id, run_id: runId } });
-      return { change, reference, saved_at: result.artifact.created_at, output: context.services!.outputs!.reference("changeset") };
+      return { change, reference: { version_uuid: result.artifact.version_uuid }, version: result.artifact.version, saved_at: result.artifact.created_at, output: context.services!.outputs!.reference("changeset") };
     }));
   },
   (a) => {
     const { context, route } = a;
     return route("coding.changeset-output", async (request, _api, execution) => {
-      const record = selected(a, request, execution), saved = readCodingChangeSet(codingArtifacts(context), record.session_id, text(request.params.runId, "coding.field.run"));
+      const record = selected(a, request, execution), saved = readCodingChangeSet(context, record.session_id, text(request.params.runId, "coding.field.run"));
       if (!saved) throw codingFailure("coding.server.change-save-first");
       const body = bodyOf(request), expected = body.expected_reference === null ? null : artifactReferenceOf(body.expected_reference);
       context.services!.outputs!.select({ port: "changeset", reference: saved.reference, expected_reference: expected });
@@ -120,9 +122,10 @@ const ROUTES: RouteMaker[] = [
     const { context, route } = a;
     return route("coding.changeset-feedback", async (request, _api, execution) => {
       const record = selected(a, request, execution), runId = text(request.params.runId, "coding.field.run");
-      const saved = readCodingChangeSet(codingArtifacts(context), record.session_id, runId);
+      const saved = readCodingChangeSet(context, record.session_id, runId);
       if (!saved) throw codingFailure("coding.server.change-save-for-notes");
-      return { task: codingChangeFeedback(saved.change, bodyOf(request).comments), reference: saved.reference };
+      const source = `${record.title} · 固定变更 v${saved.version} · ${saved.saved_at}`;
+      return { task: codingChangeFeedback(saved.change, source, bodyOf(request).comments), reference: saved.reference };
     });
   },
   (a) => {
@@ -139,15 +142,17 @@ const ROUTES: RouteMaker[] = [
   },
   (a) => {
     const { context, route } = a;
-    return route("coding.artifacts", async () => {
-      const artifacts = codingOutputs(context, [CODING_REPORT_TYPE, CODING_CHANGESET_TYPE]).flatMap(({ record }) => {
+    return route("coding.artifacts", async request => {
+      const reference = queryReference(request.query);
+      const records = reference ? [codingArtifacts(context).read(reference)] : codingOutputs(context, [CODING_REPORT_TYPE, CODING_CHANGESET_TYPE]).map(item => item.record);
+      const artifacts = records.flatMap(record => {
         const report = codingReportPreview(record);
         if (report) { const { body_markdown: _body, ...entry } = report; return [{ ...entry, kind: "report", file_count: 0 }]; }
         const saved = codingChangeSetPreview(record);
         if (!saved) return [];
         const { change, ...entry } = saved;
         return [{ ...entry, kind: "changeset", file_count: change.files.length }];
-      }).sort((a, b) => b.saved_at.localeCompare(a.saved_at) || a.reference.artifact_id.localeCompare(b.reference.artifact_id));
+      }).sort((a, b) => b.saved_at.localeCompare(a.saved_at) || a.reference.version_uuid.localeCompare(b.reference.version_uuid));
       return { artifacts };
     });
   },
@@ -164,7 +169,7 @@ const ROUTES: RouteMaker[] = [
       const rounds: Array<{ number: number; run: AgentRunView; change: ReturnType<typeof createCodingChangeSet> }> = [];
       const integrations = await integrationResults(a, beforeWrite);
       for (let index = at; index >= 0 && rounds.length < COMMIT_DRAFT_ROUNDS; index--) {
-        const ref = snapshot.runs[index]!, run = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]);
+        const ref = snapshot.runs[index]!, run = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view));
         if (!isTerminalAgentPhase(run.phase)) continue;
         let change: ReturnType<typeof createCodingChangeSet>;
         try { change = createCodingChangeSet(record.session_id, run, await codingActions(a.context, beforeWrite).invoke(agent.readRunReviews, [session, ref]), integrations); } catch { continue; }
@@ -173,9 +178,9 @@ const ROUTES: RouteMaker[] = [
       if (!rounds.length) throw codingFailure("coding.server.no-saved-edits");
       const plan = execution.sessions.plan(projectId, record.session_id);
       const selection = typeof body.provider_id === "string" && typeof body.model_id === "string" ? { provider_id: body.provider_id, model_id: body.model_id } : undefined;
-      const draft = await codingDraft(a.context, { purpose: "起草 git 提交说明", prompt: CODING_COMMIT_DRAFT.prompt_id,
+      const draft = await codingDraft(a.context, { purpose: "Draft a git commit message", prompt: CODING_COMMIT_DRAFT.prompt_id, output: COMMIT_DRAFT_OUTPUT,
         material: commitDraftMaterial({ ...(plan?.confirmed ? { planTitle: plan.content.title } : {}), rounds }), ...(selection ? { model_selection: selection } : {}) }, beforeWrite);
-      return { message: commitMessageFrom(draft.text), usage: draft.usage, rounds: rounds.map(round => round.number) };
+      return { message: draft.json_invalid ? draft.text : composeCommitMessage(draft.value as CommitMessageDraft), truncated: draft.truncated, usage: draft.usage, rounds: rounds.map(round => round.number) };
     });
   },
   (a) => [reportRoute(a, false), reportRoute(a, true), reportOutput(a, false), reportOutput(a, true)],

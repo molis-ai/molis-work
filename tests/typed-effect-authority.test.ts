@@ -1,10 +1,12 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import { mcpActionReference } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { LocalHost, LocalProjectDatabase, PluginHostExecutor, readMcpToolPreference } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost, LocalProjectDatabase, PluginHostExecutor } from "@molis-ai/molis-work-app-local-host";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import type { HostCapabilityInvocation } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
@@ -12,9 +14,12 @@ import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { recordedCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { openTestHome } from "./fixtures/test-home.js";
+import { clientGrants } from "./fixtures/mcp-client-grants.js";
 import { managementGoals } from "./goal-management-caller.js";
+import { runsOutsideSupervisors } from "./fixtures/outside-supervisors.js";
+import { hostPluginPermits } from "./fixtures/plugin-permits.js";
 
-const origin: ActionDefinition = { capability_id: "fixture.typed.progress", version: 1, operation: "command", action: {
+const origin: ActionDefinition = { capability_id: "fixture.typed.progress", operation: "command", action: {
   title: "Record through the declared Host capability", description: "A real installed consumer of the existing Goal note action",
   kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["mcp"], permissions: ["goals:write"], subject_kinds: [],
   input_schema: { type: "object" }, output_schema: goalsActions.note.action.output_schema,
@@ -36,17 +41,17 @@ test("W2-18-CODING-EFFECT-01 / W3-09-AUTH-03: a real MCP origin cannot borrow it
     return { available: true };
   } } });
   t.signal.addEventListener("abort", () => release.resolve(), { once: true });
-  const project = await home.createProject("Typed origin authority", ["goals"]);
+  const project = await home.createProject("Typed origin authority", [builtinPluginUuid("goals")]);
   const goals = managementGoals(home.host.actionClient(project.reference), project.project_id);
   const goal_id = "TYPED-EFFECT";
   await goals.invoke(goalsActions.create, { goal_id, title: "Only currently authorized progress", idempotency_key: "create" });
   const beforeState = await goals.invoke(goalsActions.state, { goal_id });
   const progress = { goal_id, body: "One genuinely authorized note", idempotency_key: "typed-note" };
   const definition: PluginDefinition = { manifest: {
-    plugin_uuid: "2bc5c8f1-606d-407e-8c01-94ccdc97aea9", version: "1.0.0", name: "Typed consumer", kind: "app",
-    publisher: { publisher_id: "example", signature: "typed-authority-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    plugin_uuid: "2bc5c8f1-606d-407e-8c01-94ccdc97aea9", name: "Typed consumer", kind: "app",
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "goals:write", reason: "Record authorized progress" }],
-    capabilities: { provides: [], consumes: [goalsActions.note.capability_id] },
+    capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [origin, peer],
   }, async start(context) {
     assert.ok(context.services?.actions);
@@ -54,24 +59,24 @@ test("W2-18-CODING-EFFECT-01 / W3-09-AUTH-03: a real MCP origin cannot borrow it
     return { kind: "app", actions: [{ ...origin, handle: async caller => {
       await caller.beforeEffect(); originChecked = true;
       return actions.invoke(goalsActions.note, progress, { signal: caller.signal, beforeEffect: caller.beforeEffect,
-        assert_authority_current: () => { caller.assert_authority_current(); } });
+        assert_authority_current: () => { caller.assert_authority_current!(); } });
     } }, { ...peer, handle: () => true }] };
   } };
-  const actions = { registry: home.host.actionRegistry(project.reference), client: home.host.actionClient(project.reference, false), project_id: project.project_id };
+  const actions = { registry: home.host.actionRegistry(project.reference), client: { ...home.host.actionClient(project.reference, false), ...home.host.syncActionClient(project.reference) }, project_id: project.project_id };
   const runtime = await home.host.withProject(project.reference, owner => new PluginRuntime(undefined, new PluginHostExecutor({
     actions, project_id: project.project_id, actor_id: "typed-owner", artifacts: owner.artifacts, processItems: owner.processItems,
-    ui: new UiHost(), capabilities: home.host.client(project.reference),
-    privateStorageFor: () => { throw new Error("This consumer declares no private storage"); },
+    ui: new UiHost(),
+    privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
   }), { owners: ISOLATED_OWNERS, actions }));
+  runsOutsideSupervisors(home.host, project.project_id, runtime);
   const installed = runtime.install({ definition, deployment: "local", grants: ["goals:write"] }).install;
   t.after(async () => { held = false; release.resolve(); await runtime.stop(installed.install_id); });
   await runtime.start(installed.install_id);
   const clientId = "runtime:typed-authority";
-  await home.grant(clientId, project.project_id, [origin, peer]);
-  const grants = (await readMcpToolPreference(home.home)).action_grants.filter(row => row.client_id === clientId && row.project_id === project.project_id);
+  const grants = await home.grant(clientId, project.project_id, [origin, peer]);
   const originalGrant = grants.find(row => row.capability_id === origin.capability_id), peerGrant = grants.find(row => row.capability_id === peer.capability_id);
   assert.ok(originalGrant?.enabled); assert.ok(peerGrant?.enabled);
-  assert.deepEqual(originalGrant.permissions, ["goals:write"]); assert.deepEqual(peerGrant.permissions, originalGrant.permissions);
+  assert.deepEqual(origin.action.permissions, ["goals:write"]); assert.deepEqual(peer.action.permissions, origin.action.permissions);
   const mcp = await home.mcp(clientId, project.project_id), callId = randomUUID();
   const before = await goals.invoke(goalsActions.snapshot, {});
   const pending = withCallId(callId, async () => {
@@ -80,9 +85,12 @@ test("W2-18-CODING-EFFECT-01 / W3-09-AUTH-03: a real MCP origin cannot borrow it
   });
   await Promise.race([entered.promise, pending.then(outcome => { throw new Error("SDK progress settled before the downstream policy barrier", { cause: outcome.error ?? outcome.result }); })]);
   await home.revoke(clientId, project.project_id, [origin]);
-  const current = (await readMcpToolPreference(home.home)).action_grants.filter(row => row.client_id === clientId && row.project_id === project.project_id);
-  assert.equal(current.find(row => row.capability_id === origin.capability_id)?.enabled, false);
-  assert.equal(current.find(row => row.capability_id === peer.capability_id)?.enabled, true);
+  const current = new Map((await clientGrants(home.host, clientId)).flatMap(row => {
+    const action = mcpActionReference(row.capability);
+    return action ? [[action.capability_id, row.effect] as const] : [];
+  }));
+  assert.equal(current.get(origin.capability_id), "deny");
+  assert.equal(current.get(peer.capability_id), "allow");
   assert.equal(await mcp.client.invoke(mcp.caller, peer, {}), true, "the equally permissioned peer remains genuinely usable");
   held = false; release.resolve(); const outcome = await pending;
   assert.ok(outcome.error instanceof ActionError); assert.equal(outcome.error.code, "mcp.action_revoked");
@@ -97,7 +105,7 @@ test("W2-18-CODING-EFFECT-01 / W3-09-AUTH-03: a real MCP origin cannot borrow it
   assert.ok(recovered && typeof recovered === "object" && "event_id" in recovered);
   const after = await goals.invoke(goalsActions.state, { goal_id });
   assert.equal(after.goal_event_cursor, beforeState.goal_event_cursor + 1);
-  assert.equal((await goals.invoke(goalsActions.event, { goal_id, event_id: String(recovered.event_id) })).payload.body, progress.body);
+  assert.equal(((await goals.invoke(goalsActions.event, { goal_id, event_id: String(recovered.event_id) })).payload as { body?: string }).body, progress.body);
   const replayed = await mcp.client.invoke(mcp.caller, origin, {});
   assert.ok(replayed && typeof replayed === "object" && "event_id" in replayed);
   assert.equal(replayed.event_id, recovered.event_id);
@@ -110,14 +118,15 @@ for (const change of ["origin", "cancel", "provider", "closing", "async-checker"
     const controller = new AbortController();
     const project = { project_id: randomUUID(), storage_key: "memory:typed-effect-tail" };
     const descriptor: ActionDefinition<Record<string, never>, number> = {
-      capability_id: "fixture.typed.effect-tail", version: 1, operation: "command",
+      capability_id: "fixture.typed.effect-tail", operation: "command",
       action: { title: "Tail", description: "Actual Host owner effect", kind: "operation", effect: "local_write",
         scope: "project", audiences: ["plugin"], scheduling: "concurrent",
         permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "integer" } },
     };
     let held = true, allowed = true, returnsPromise = false, effects = 0;
     let captured: HostCapabilityInvocation | undefined;
-    const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+    const permits = hostPluginPermits("4c1a2f75-2929-4e0e-9dd5-f93f4388bd59");
+    const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} }, pluginPermits: permits.pluginPermits });
     const handler = async (_runtime: object, _input: Record<string, never>, invocation: HostCapabilityInvocation) => {
       captured = invocation;
       await invocation.beforeEffect();
@@ -133,11 +142,11 @@ for (const change of ["origin", "cancel", "provider", "closing", "async-checker"
     const actions = { registry: host.actionRegistry(project), client: { ...host.actionClient(project), ...host.syncActionClient(project) }, project_id: project.project_id };
     const runtime = new PluginRuntime(undefined, new PluginHostExecutor({ actions, project_id: project.project_id, actor_id: "tail-fixture-actor",
       artifacts, processItems, ui: new UiHost(), dependencyCheck: reference => host.client(project).availability(reference, { consumer: "plugin" }),
-      privateStorageFor: () => { throw new Error("This consumer declares no private storage"); } }), { owners: ISOLATED_OWNERS, actions });
+      privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) }), { owners: ISOLATED_OWNERS, actions });
     let capturedSdk: PluginActionClient | undefined;
-    const definition: PluginDefinition = { manifest: { plugin_uuid: "4c1a2f75-2929-4e0e-9dd5-f93f4388bd59", version: "1.0.0", name: "Tail consumer", kind: "app",
-      publisher: { publisher_id: "fixture", signature: "tail" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
-      capabilities: { provides: [], consumes: [descriptor.capability_id] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] },
+    const definition: PluginDefinition = { manifest: { plugin_uuid: "4c1a2f75-2929-4e0e-9dd5-f93f4388bd59", name: "Tail consumer", kind: "app",
+      publisher: { publisher_id: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] },
       async start(context) { capturedSdk = context.services?.actions; return { kind: "app" }; } };
     const install = runtime.install({ definition, deployment: "local", grants: [] }).install;
     t.after(async () => { await runtime.stop(install.install_id); store.close(); });
@@ -151,7 +160,7 @@ for (const change of ["origin", "cancel", "provider", "closing", "async-checker"
     };
     t.signal.addEventListener("abort", () => release.resolve(), { once: true });
     let closing: Promise<void> | undefined;
-    t.after(async () => { held = false; release.resolve(); remove(); await (closing ?? host.close()); });
+    t.after(async () => { held = false; release.resolve(); remove(); await (closing ?? host.close()); permits.close(); });
     const pending = sdk.invoke(descriptor, {}, { signal: controller.signal, beforeEffect: async () => {}, assert_authority_current: current });
     const expected = {
       cancel: { name: "AbortError" }, origin: { code: "fixture.origin_revoked" },
@@ -171,7 +180,7 @@ for (const change of ["origin", "cancel", "provider", "closing", "async-checker"
     allowed = true; returnsPromise = false;
     assert.equal(await sdk.invoke(descriptor, {}, { beforeEffect: async () => {}, assert_authority_current: current }), 1, "a new authorized call remains usable");
     assert.ok(captured);
-    assert.throws(() => captured.assertAuthorityCurrent(), { code: "actions.expired" }, "an ended invocation cannot be revived");
+    assert.throws(() => captured!.assertAuthorityCurrent(), { code: "actions.expired" }, "an ended invocation cannot be revived");
     assert.equal(effects, 1);
   });
 }

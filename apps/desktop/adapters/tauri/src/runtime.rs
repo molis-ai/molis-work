@@ -5,7 +5,7 @@
 //! with the capsule (batch 44, PEQ-13); it comes back with the capsule's redo (BL-capsule-redo).
 use crate::desktop_config::keep_running;
 use crate::host_port;
-use crate::native_language::tr;
+use crate::native_language::{text, words};
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, AtomicU32};
 use tauri::Url;
@@ -50,17 +50,17 @@ fn running_settings(app: &tauri::AppHandle) -> RunningSettings {
     }
 }
 
-fn from_running_settings(window: &tauri::WebviewWindow) -> Result<(), String> {
-    if running_settings_source(window.label(), window.url().ok().as_ref()) {
-        Ok(())
-    } else {
-        Err(tr(
-            "当前页面没有权限修改这项设置。",
-            "This page isn’t allowed to change this setting.",
-            "このページではこの設定を変更できません。",
-        )
-        .into())
+/// What a runtime command does, run only for 设置 › 运行与更新 in the main window (RES-11): the check comes
+/// first, and a refused call runs nothing of `act`.
+fn from_running_settings<T>(
+    label: &str,
+    url: Option<&Url>,
+    act: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    if !running_settings_source(label, url) {
+        return Err(text(words::SERVICE_PAGE_ISNT_ALLOWED_CHANGE_SETTING).into());
     }
+    act()
 }
 
 #[tauri::command]
@@ -68,8 +68,9 @@ pub(crate) fn runtime_settings_get(
     app: tauri::AppHandle,
     window: tauri::WebviewWindow,
 ) -> Result<RunningSettings, String> {
-    from_running_settings(&window)?;
-    Ok(running_settings(&app))
+    from_running_settings(window.label(), window.url().ok().as_ref(), || {
+        Ok(running_settings(&app))
+    })
 }
 
 #[tauri::command]
@@ -79,8 +80,17 @@ pub(crate) fn runtime_settings_set(
     key: String,
     value: bool,
 ) -> Result<RunningSettings, String> {
-    from_running_settings(&window)?;
-    match key.as_str() {
+    from_running_settings(window.label(), window.url().ok().as_ref(), || {
+        change_running_setting(&app, &key, value)
+    })
+}
+
+fn change_running_setting(
+    app: &tauri::AppHandle,
+    key: &str,
+    value: bool,
+) -> Result<RunningSettings, String> {
+    match key {
         "launch_at_login" => {
             let launcher = app.autolaunch();
             if value {
@@ -90,12 +100,7 @@ pub(crate) fn runtime_settings_set(
             }
             .map_err(|error| {
                 eprintln!("autolaunch toggle error: {error}");
-                tr(
-                    "系统没能更新登录启动设置，请稍后再试。",
-                    "The system couldn’t update launch-at-login. Please try again.",
-                    "ログイン時の起動設定を変更できませんでした。もう一度お試しください。",
-                )
-                .to_string()
+                text(words::SERVICE_SYSTEM_COULDNT_UPDATE_LAUNCH_AT).to_string()
             })?;
         }
         "keep_running" => crate::desktop_config::write_key(
@@ -103,26 +108,46 @@ pub(crate) fn runtime_settings_set(
             "keep_running",
             value.into(),
         )?,
-        _ => {
-            return Err(tr(
-                "没有这项设置。",
-                "Unknown setting.",
-                "その設定は見つかりません。",
-            )
-            .into())
-        }
+        _ => return Err(text(words::SERVICE_UNKNOWN_SETTING).into()),
     }
-    Ok(running_settings(&app))
+    Ok(running_settings(app))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    // RES-08 / S-14: both commands go through `from_running_settings`; a refused caller runs nothing.
+    #[test]
+    fn res08_s14_a_refused_runtime_command_runs_nothing() {
+        let settings = Url::parse("http://127.0.0.1:4173/settings/update").unwrap();
+        let other = Url::parse("http://127.0.0.1:4173/settings/running").unwrap();
+        for (label, url) in [
+            ("capsule", Some(&settings)),
+            ("main", Some(&other)),
+            ("main", None),
+        ] {
+            let mut ran = false;
+            assert!(from_running_settings(label, url, || {
+                ran = true;
+                Ok(())
+            })
+            .is_err());
+            assert!(!ran, "{label} {url:?}");
+        }
+        let mut ran = false;
+        assert!(from_running_settings("main", Some(&settings), || {
+            ran = true;
+            Ok(())
+        })
+        .is_ok());
+        assert!(ran);
+    }
+
     // RES-08 / S-14: the settings commands answer 设置 › 运行与更新 in the main window only.
     #[test]
     fn res08_s14_runtime_commands_refuse_every_other_window_and_origin() {
-        let settings = Url::parse("http://127.0.0.1:4173/settings/update?desktop=1").unwrap();
+        let settings = Url::parse("http://127.0.0.1:4173/settings/update").unwrap();
         assert!(running_settings_source("main", Some(&settings)));
         assert!(!running_settings_source("capsule", Some(&settings)));
         for address in [

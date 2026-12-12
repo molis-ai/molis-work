@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { mock, type TestContext } from "node:test";
 import type { JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
-import { createFunctionsService, FUNCTIONS_HOME_STORE, judgmentConfigReplica, type TypeSafeProvider } from "@molis-ai/molis-work-module-judgment-rules";
+import { createFunctionsService, FUNCTIONS_HOME_TABLES, judgmentConfigReplica, type TypeSafeProvider } from "@molis-ai/molis-work-module-judgment-rules";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 
 const criteria = [{ key: "save", description: "Save the note" }, { key: "skip", description: "No change" }];
@@ -18,7 +18,7 @@ const provider: TypeSafeProvider = { async evaluate() { return { primitive: "cho
 
 async function fixture(t: TestContext, name: string) {
   const home = await mkdtemp(join(tmpdir(), `functions-versions-${name}-`));
-  const store = createFunctionsService({ home, credential: () => null, env: { TYPESAFE_API_KEY: "fixture-only" }, provider });
+  const store = createFunctionsService({ home, credential: () => "fixture-only", provider });
   t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
   return { store, home };
 }
@@ -117,10 +117,10 @@ test("AIC-09: undo cannot take a key another rule took meanwhile", async (t) => 
 test("F-modules-server-05 judgmentConfigReplica round-trips a rule, applies remote edits and deletes, rejects score+UI scene, and reports key_conflict", async (t) => {
   const homeA = await mkdtemp(join(tmpdir(), "functions-sync-a-"));
   const homeB = await mkdtemp(join(tmpdir(), "functions-sync-b-"));
-  const storeA = createFunctionsService({ home: homeA, credential: () => null, env: { TYPESAFE_API_KEY: "fixture-only" }, provider });
-  const storeB = createFunctionsService({ home: homeB, credential: () => null, env: { TYPESAFE_API_KEY: "fixture-only" }, provider });
-  const dbA = new DatabaseSync(homeSqlitePath(homeA, FUNCTIONS_HOME_STORE.path));
-  const dbB = new DatabaseSync(homeSqlitePath(homeB, FUNCTIONS_HOME_STORE.path));
+  const storeA = createFunctionsService({ home: homeA, credential: () => "fixture-only", provider });
+  const storeB = createFunctionsService({ home: homeB, credential: () => "fixture-only", provider });
+  const dbA = new DatabaseSync(homeSqlitePath(homeA, FUNCTIONS_HOME_TABLES.block));
+  const dbB = new DatabaseSync(homeSqlitePath(homeB, FUNCTIONS_HOME_TABLES.block));
   t.after(async () => {
     dbA.close(); dbB.close(); storeA.close(); storeB.close();
     await rm(homeA, { recursive: true, force: true });
@@ -163,4 +163,34 @@ test("F-modules-server-05 judgmentConfigReplica round-trips a rule, applies remo
 
   replicaB.receive({ ...outgoing, operationId: "delete", base: 2, revision: 5, value: null });
   assert.throws(() => storeB.get(rule.id), { code: "functions.not_found" });
+
+  // P1-09 data-11: unknown future fields on a synced rule survive apply + local edit round-trip via replica_extras and clear on delete.
+  replicaA.acknowledge(outgoing.key, outgoing.operationId, 1);
+  const rule2 = storeA.update(storeA.create({ primitive: "choice", name: "Postel Rule" }).id, { instructions: "Initial", criteria });
+  const out2 = replicaA.next()!;
+  assert.equal(out2.key, rule2.id);
+  const extended = structuredClone(out2.value as { space_id: string; data: Record<string, unknown>; future_envelope?: string });
+  extended.future_envelope = "env-v2";
+  extended.data.future_rule_option = { mode: "strict-v2" };
+  replicaB.receive({ ...out2, revision: 6, value: extended });
+  assert.equal(storeB.get(rule2.id).instructions, "Initial");
+  storeB.update(rule2.id, { instructions: "Updated on B" });
+  const outboundB = replicaB.next()!;
+  const outValue = outboundB.value as { space_id: string; data: Record<string, unknown>; future_envelope?: string };
+  assert.equal(outValue.future_envelope, "env-v2");
+  assert.equal(outValue.data.instructions, "Updated on B");
+  assert.deepEqual(outValue.data.future_rule_option, { mode: "strict-v2" });
+  replicaB.acknowledge(outboundB.key, outboundB.operationId, 7);
+  replicaB.receive({ ...out2, operationId: "delete-2", base: 7, revision: 8, value: null });
+  assert.equal((dbB.prepare("SELECT COUNT(*) AS n FROM personal_judgment_rules_replica_extras").get() as { n: number }).n, 0);
+});
+
+test("untitled scores retain their default endpoints and distinguish person-authored labels", async t => {
+  const { store } = await fixture(t, "score-endpoints");
+  const score = store.create({ primitive: "score" });
+  assert.equal(store.get(score.id).name, "");
+  assert.deepEqual(score.criteria, [{ endpoint: "low" }, { endpoint: "high" }]);
+  store.update(score.id, { name: "未命名评分", criteria: ["low", { endpoint: "high" }] });
+  assert.deepEqual(store.get(score.id).criteria, ["low", { endpoint: "high" }]);
+  assert.equal(store.get(score.id).name, "未命名评分");
 });

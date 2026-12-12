@@ -3,15 +3,11 @@ import type { AgentManifest, AgentPromptText } from "@molis-ai/molis-work-contra
 
 const promptBody = (id: string) => readNativeMarkdown("prompts", id, ["en"]);
 
-
-export const SCHEDULE_READER_ROLE = "reader";
 /**
- * A task the person let read business data (a task grant subject with categories, specs/proactive-assistant/schedule-task-reads.md
- * §3.6): no directory, only the read-only actions the catalog gives this one task. Which role a round runs is decided when it is
- * due, from the platform's grants; the task itself stores no kind.
+ * Every round runs this read-only role: project files through its host tools and, by the space's default, the project's read
+ * queries through the available read actions. There is no per-task grant (D-23).
  */
-export const SCHEDULE_BRIEF_ROLE = "brief";
-
+export const SCHEDULE_READER_ROLE = "reader";
 
 export const scheduleAgentManifest: AgentManifest = {
   roles: [
@@ -22,19 +18,10 @@ export const scheduleAgentManifest: AgentManifest = {
       prompts: ["schedule-base", "schedule-reader"],
       host_tools: ["read-file", "search"],
     },
-    {
-      role_id: SCHEDULE_BRIEF_ROLE,
-      name: "读数据执行",
-      execution: "read-only",
-      workspace: "business",
-      prompts: ["schedule-base", "schedule-brief"],
-      host_tools: [],
-    },
   ],
   prompts: [
     { prompt_id: "schedule-base", version: 2, layer: "base" },
-    { prompt_id: "schedule-reader", version: 2 },
-    { prompt_id: "schedule-brief", version: 2 },
+    { prompt_id: "schedule-reader", version: 3 },
   ],
 };
 
@@ -47,12 +34,7 @@ export const schedulePrompts: readonly AgentPromptText[] = [
   },
   {
     prompt_id: "schedule-reader",
-    version: 2,
+    version: 3,
     ...promptBody("schedule-reader"),
-  },
-  {
-    prompt_id: "schedule-brief",
-    version: 2,
-    ...promptBody("schedule-brief"),
   },
 ];

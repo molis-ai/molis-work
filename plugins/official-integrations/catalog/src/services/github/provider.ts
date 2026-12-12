@@ -1,5 +1,5 @@
 import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { controlledConnectorFetch } from "@molis-ai/molis-work-plugin-sdk";
+import { controlledConnectorFetch, parseRetryAfter } from "@molis-ai/molis-work-plugin-sdk";
 import { githubAccountIdentity, grantedScopes, type GithubAccountIdentity } from "./account-identity.js";
 /**
  * GitHub Connector — live mode by default.
@@ -111,6 +111,8 @@ export function createGithubProvider(opts?: {
   allowFixture?: boolean;
   /** Injectable for tests — defaults to global fetch */
   fetchImpl?: GithubFetch;
+  /** Call-scoped transport adapter (e.g. ExtensionHost `control.account.request`). */
+  fetchForCall?: (control: ConnectorCallControl) => GithubFetch;
   /** Injectable clock for polling and retry tests. */
   now?: () => Date;
 }): ConnectorPort {
@@ -118,14 +120,18 @@ export function createGithubProvider(opts?: {
   const allowFixture = opts?.allowFixture ?? false;
   const resolveToken = (control: ConnectorCallControl) =>
     opts?.token ?? opts?.resolveToken?.(control);
-  const request = opts?.fetchImpl ?? globalThis.fetch?.bind(globalThis);
+  const defaultFetch = opts?.fetchImpl ?? globalThis.fetch?.bind(globalThis);
+  const fetchFor = (control: ConnectorCallControl) => {
+    const fn = opts?.fetchForCall?.(control) ?? defaultFetch;
+    return fn ? controlledConnectorFetch(fn, control) : undefined;
+  };
   const now = opts?.now ?? (() => new Date());
 
   return {
     type: "github",
     async health(control: ConnectorCallControl): Promise<ConnectorHealth> {
       control.current();
-      const fetchImpl = request ? controlledConnectorFetch(request, control) : undefined;
+      const fetchImpl = fetchFor(control);
       const token = await resolveToken(control);
       await control.beforeEffect(); control.current();
       if (!token) {
@@ -176,7 +182,7 @@ export function createGithubProvider(opts?: {
     },
     async sync({ cursor }, control: ConnectorCallControl): Promise<ConnectorSyncResult> {
       control.current();
-      const fetchImpl = request ? controlledConnectorFetch(request, control) : undefined;
+      const fetchImpl = fetchFor(control);
       const token = await resolveToken(control);
       await control.beforeEffect(); control.current();
       if (!token) {
@@ -305,12 +311,9 @@ function githubHeaders(token: string): Record<string, string> {
 }
 
 function retryAfterAt(response: Response, at: Date): string {
-  const retryAfterSeconds = Number(response.headers.get("retry-after"));
   const resetSeconds = Number(response.headers.get("x-ratelimit-reset"));
   const candidates = [
-    Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0
-      ? at.getTime() + retryAfterSeconds * 1_000
-      : 0,
+    parseRetryAfter(response.headers.get("retry-after"), at.getTime()) ?? 0,
     Number.isFinite(resetSeconds) && resetSeconds > 0 ? resetSeconds * 1_000 : 0,
     at.getTime() + 60_000,
   ];

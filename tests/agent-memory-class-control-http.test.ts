@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, mkdir, realpath, rm } from "node:fs/promises";
@@ -14,6 +15,7 @@ import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions, type MemoryClass
 import { grantMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { asideReply } from "./fixtures/ending-review.js";
+import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 
 const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
@@ -47,8 +49,13 @@ for (const readAction of [memoryActions.list, memoryActions.recall]) test(`produ
       for await (const chunk of request.setEncoding("utf8")) body += chunk;
       const input = JSON.parse(body) as ProviderRequest;
       const aside = asideReply(body);
+      const selection = memorySelectionAnswer(input);
       let reply: Response;
       if (aside) reply = cogniaScriptedResponse(undefined, aside);
+      else if (selection) {
+        if (round === 0) assert.ok(!body.includes(SENTINEL), "the old Run's selector cannot read a forbidden memory");
+        reply = cogniaScriptedResponse({ name: "submit_answer", input: selection });
+      }
       else {
         const seen = requests[round]!;
         seen.push(input);
@@ -92,20 +99,21 @@ for (const readAction of [memoryActions.list, memoryActions.recall]) test(`produ
       credential_ref: connection.credential_ref!, models: [{ model_id: "fixture-model", enabled: true }],
     });
   } finally { database.close(); }
+  let withCatalog!: ReturnType<MolisWorkLocalHost["ensureWebCatalog"]>["withCatalog"];
   host = new MolisWorkLocalHost({ homeDirectory: home,
     workspacesFor: projectId => withCatalog({ homeDirectory: home }, catalog => catalog.listWorkspaceDirectory(projectId)),
     workspaceFor: projectId => withCatalog({ homeDirectory: home }, catalog => workspaceRefFor(catalog, projectId)),
   });
-  const withCatalog = host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog;
+  withCatalog = host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog;
   served = await serveTestHost(null, { home, host });
-  const project = await served.createProject("Run memory action policy", ["coding"]);
-  // The run's folder is the project's output, set the way the settings page sets it.
-  type Directories = { directories: Array<{ workspace_id: string; roles: string[] }>; revision: string };
+  const project = await served.createProject("Run memory action policy", [builtinPluginUuid("coding")]);
+  // The run's folder is the project's default working directory, set the way the settings page sets it.
+  type Directories = { directories: Array<{ workspace_id: string; default: boolean }>; revision: string };
   const folders = `/projects/${project.project_id}/api/project-settings/directories`, { revision } = await served.web.get<Directories>(folders);
-  const set = await served.web.post<Directories>(folders, { change: "set_output", input: { workspace_path: directory, expected_revision: revision } });
-  const output = set.directories.find(item => item.roles.includes("output"));
+  const set = await served.web.post<Directories>(folders, { change: "set_default", input: { workspace_path: directory, expected_revision: revision } });
+  const output = set.directories.find(item => item.default);
   assert.ok(output);
-  const action = { capability_id: readAction.capability_id, version: readAction.version, provider_id: MEMORY_PROVIDER_ID };
+  const action = { capability_id: readAction.capability_id, provider_id: MEMORY_PROVIDER_ID };
   await grantMcpAction(served.web, { clientId: "agent:prologue", projectId: null, action });
 
   const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: [...MEMORY_PERMISSIONS] };

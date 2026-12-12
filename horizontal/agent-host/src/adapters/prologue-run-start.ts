@@ -1,15 +1,17 @@
-import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { isTerminalAgentPhase, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { promptIncludesCache } from "../inference.js";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentImageMaterial, AgentRunHandle, AgentRunRef, AgentRunView, AgentRuntimeDescriptor, AgentStartExecution, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { STEP_TOOLS } from "../execution-plan.js";
-import { skillRefKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
+import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { freezeRunStart, validateRunAttachments } from "./prologue-frozen.js";
 import type { PrologueAdapterPorts, PrologueModelConfiguration, PrologueRuntimePort, PrologueStartInput } from "./prologue-ports.js";
 import type { PrologueRunStore, RunRecord, SessionRecord } from "./prologue-run-store.js";
 import { RunMemoryBinding } from "./prologue-run-memory.js";
 import { runStreamState } from "./prologue-stream.js";
+import { promptInstruction } from "./prologue-role-materials.js";
 import { UNMARKED_IMAGES_NOTE } from "../run-images.js";
 
 /** What starting a round needs from the adapter (prologue.ts). */
@@ -30,8 +32,8 @@ type FrozenRole = NonNullable<AgentStartRequest["role"]>;
  */
 async function checkRoundStartable(context: RunStartContext, request: AgentStartRequest) {
   const { runtime, descriptor } = context;
-  const { textMaterials, imageMaterials } = validateRunAttachments(request, Boolean(runtime.images));
-  if (request.budget?.max_turns !== undefined && (!Number.isSafeInteger(request.budget.max_turns) || request.budget.max_turns < 1 || request.budget.max_turns > 100)) throw new Error("执行轮次预算必须为 1–100 的整数");
+  parseAgentRunBudget(request.budget);
+  const { textMaterials, imageMaterials, taskMaterialId } = validateRunAttachments(request, Boolean(runtime.images), runtime.budgets);
   const model = await context.ports.modelConfiguration(request.model_selection);
   if (model === null) {
     throw agentErrors.model_not_configured("还没有配置可用的模型");
@@ -61,15 +63,15 @@ async function checkRoundStartable(context: RunStartContext, request: AgentStart
     throw agentErrors.capability_unavailable("这个 Runtime 尚未接通副作用审批，不能运行会写入的角色");
   }
 
-  const requested = (request.skills ?? []).map(skillRefKey), frozen = (role.skills ?? []).map(skill => skillRefKey(skill.ref));
+  const requested = (request.skills ?? []).map(skillSelectionKey), frozen = (role.skills ?? []).map(skill => skillSelectionKey(skill.ref));
   if (JSON.stringify(requested) !== JSON.stringify(frozen) || (frozen.length > 0 && !runtime.inlineMethods)) {
     throw agentErrors.capability_unavailable("技能未由宿主解析或当前运行时不能展开技能");
   }
   if ((request.mcp_tools?.length || request.mcp_sources?.length) && descriptor.capabilities.mcp === "unsupported") throw agentErrors.capability_unavailable("此运行时尚未接通 MCP 审查");
   if (role.compaction && !runtime.compaction) throw agentErrors.capability_unavailable("上下文整理尚未接通");
   if ((role.actions?.tools.length || role.action_gateway) && !runtime.actionTools) throw agentErrors.capability_unavailable("Action tools are not connected to this runtime");
-  if (role.action_gateway && request.workspace !== "business") throw agentErrors.capability_unavailable("能力网关只用于业务会话");
-  return { textMaterials, imageMaterials, model, role, mode };
+  if (role.action_gateway && request.workspace !== "business" && role.execution !== "read-only") throw agentErrors.capability_unavailable("能力网关只用于业务会话或只读角色");
+  return { textMaterials, imageMaterials, taskMaterialId, model, role, mode };
 }
 
 /** What the runtime is asked to run: exactly the Host's frozen role, materials and selections, with the round's provenance. */
@@ -77,16 +79,21 @@ function startInput(request: AgentStartRequest, role: FrozenRole, model: Prologu
   materials: Pick<PrologueStartInput, "text_materials" | "image_materials">, provenance: PrologueStartInput["provenance"],
   execution: AgentStartExecution | undefined): PrologueStartInput {
   const instructionBodies = role.character_instructions ? [
-    ...role.prompts.filter(prompt => !prompt.position).map(prompt => prompt.body),
-    role.character_instructions,
-    ...role.prompts.filter(prompt => prompt.position === "after_character").map(prompt => prompt.body),
-  ] : role.prompts.map(prompt => prompt.body);
+    ...role.prompts.filter(prompt => !prompt.position).map(promptInstruction),
+    { body: role.character_instructions, on_demand_id: `Character ${role.character?.character_id ?? role.role_id}` },
+    ...role.prompts.filter(prompt => prompt.position === "after_character").map(promptInstruction),
+  ] : role.prompts.filter(prompt => prompt.position !== "round_tail").map(promptInstruction);
+  // Pictures for a model not marked either way go with a line telling it not to guess (decision 51 ③); one marked as not seeing
+  // them never starts. Like the reply language, which comes last, it is about this round only.
+  const roundTail = [...(materials.image_materials?.length && model.vision === undefined ? [UNMARKED_IMAGES_NOTE] : []),
+    ...role.prompts.filter(prompt => prompt.position === "round_tail").map(prompt => prompt.body)];
   return {
     beforeStart: execution?.beforeStart,
     assertBeforeStart: execution?.assertBeforeStart,
     beforeDispatch: execution?.beforeDispatch,
     subagentGateway: execution?.subagentGateway,
     assertBeforeDispatch: execution?.assertBeforeDispatch,
+    ...(execution?.revocationSignal ? { revocationSignal: execution.revocationSignal } : {}),
     ...(execution?.delegation ? { delegation: structuredClone(execution.delegation) } : {}),
     disposeDispatch: execution?.disposeDispatch,
     provenance,
@@ -97,10 +104,11 @@ function startInput(request: AgentStartRequest, role: FrozenRole, model: Prologu
     character: {
       id: role.role_id,
       name: role.role_id,
-      // Pictures for a model not marked either way go with a line telling it not to guess (decision 51 ③); one marked as not seeing them never starts.
-      instructions: [...instructionBodies, ...(materials.image_materials?.length && model.vision === undefined ? [UNMARKED_IMAGES_NOTE] : [])].join("\n\n"),
+      instructions: instructionBodies,
       tools: [...role.host_tools],
+      ...(role.host_tools.includes(SUBMIT_RESULT_TOOL) && role.result_schema ? { result_schema: role.result_schema } : {}),
     },
+    ...(roundTail.length ? { round_tail: roundTail } : {}),
     ...(role.compaction ? { compaction: { prompt: role.compaction.prompt.body, above_tokens: provenance.frozen.compaction?.above_tokens ?? role.compaction.above_tokens } } : {}), ...(role.ending_review ? { ending_review: { prompt: role.ending_review.prompt.body } } : {}),
     task: request.task,
     ...(role.memory ? { memory: structuredClone(role.memory) } : {}),
@@ -117,7 +125,7 @@ function startInput(request: AgentStartRequest, role: FrozenRole, model: Prologu
     mode,
     ...(request.history === "digest" ? { history: "digest" as const } : {}),
     ...(request.queued_wait_id ? { queued_wait_id: request.queued_wait_id } : {}), ...(request.queued ? { queued: request.queued } : {}),
-    ...(request.session_title ? { session_title: request.session_title.slice(0, 120) } : {}),
+    ...(request.session_title ? { session_title: request.session_title } : {}),
     ...(request.browser === false ? { browser: false as const } : {}),
   };
 }
@@ -151,9 +159,9 @@ export async function startPrologueRun(context: RunStartContext, request: AgentS
   const { runtime, store } = context;
   if ((request.original_input || request.continued_from) && !runtime.sessions.originalInput) throw agentErrors.capability_unavailable("当前运行时没有初始原件读取能力");
   const original = await runtime.sessions.originalInput?.(request.session.session_id, request);
-  const { textMaterials, imageMaterials, model, role, mode } = await checkRoundStartable(context, request);
+  const { textMaterials, imageMaterials, taskMaterialId, model, role, mode } = await checkRoundStartable(context, request);
   const at = store.now().toISOString();
-  const frozen = { ...freezeRunStart({ request, role, model, textMaterials, imageMaterials, defaultWindow: runtime.defaultContextWindowTokens, callId: execution?.call_id }),
+  const frozen = { ...freezeRunStart({ budgets: runtime.budgets, request, role, model, textMaterials, imageMaterials, defaultWindow: runtime.defaultContextWindowTokens, callId: execution?.call_id }),
     ...(original ? { original_input: original.ref } : {}), ...(request.continued_from ? { continued_from: request.continued_from } : {}) };
 
   // The pictures are taken in for this Run only and let go when it is over (or refused): their own copy is the caller's attachment.
@@ -165,7 +173,7 @@ export async function startPrologueRun(context: RunStartContext, request: AgentS
   } catch (error) { images.release(); throw error; }
   const memoryBinding = new RunMemoryBinding(role.memory, execution?.beforeDispatch);
   const input = { ...startInput(request, memoryBinding.role(role), model, mode, { text_materials: textMaterials, image_materials: images.materials },
-    { frozen, started_at: at }, held), ...(original ? { original_input: original } : {}) };
+    { frozen, started_at: at }, held), ...(taskMaterialId ? { task_material_id: taskMaterialId } : {}), ...(original ? { original_input: original } : {}) };
   // Every check before the hand-off is behind us: from here a refusal of the Host's or the runtime's leaves the outcome unknown.
   try {
     requireSynchronous(execution?.handing?.(), "受理回调必须同步完成");
@@ -178,7 +186,7 @@ export async function startPrologueRun(context: RunStartContext, request: AgentS
 
   if (started.instructions) frozen.instructions = structuredClone(started.instructions);
   if (started.code_intelligence) frozen.code_intelligence = structuredClone(started.code_intelligence);
-  const state = runStreamState(promptIncludesCache(model.protocol), started);
+  const state = runStreamState(promptIncludesCache(model.protocol), started, frozen);
   const ref: AgentRunRef = {
     run_id: started.run.ref.id,
     session_id: request.session.session_id,

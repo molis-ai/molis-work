@@ -29,7 +29,7 @@ globalThis.molisWorkOpenAutomation = (project, trigger) => {
     if (next.kind === "skill") {
       const ref = next.ref;
       return link("open-skill", path, {
-        skill: ref.skill_id, install: ref.install_id, generation: ref.installation_generation, version: ref.version,
+        skill: ref.skill_id, install: ref.install_id,
       });
     }
     return link("open-role", path, {
@@ -65,7 +65,7 @@ globalThis.molisWorkOpenAutomation = (project, trigger) => {
       gaps.append(node("summary", text("partial")), list);
       for (const gap of report.gaps) {
         const at = [gap.category && text(gap.category), gap.workspace, gap.path].filter(Boolean).join(" / ");
-        list.append(node("li", text(gap.code) + (at ? " · " + at : "")));
+        list.append(node("li", text(gap.code, gap.max_bytes === undefined ? undefined : { bytes: gap.max_bytes }) + (at ? " · " + at : "")));
       }
       result.append(gaps);
     }

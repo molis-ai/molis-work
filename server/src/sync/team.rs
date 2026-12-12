@@ -8,6 +8,15 @@ use worker::{Env, Method, js_sys::Promise, wasm_bindgen_futures::JsFuture};
 
 const AUTH_ERROR: Failure = Failure(503, "TEAM_AUTH_UNAVAILABLE");
 
+pub(crate) fn team_space_id(auth: &Credentials, tenant: &str) -> ApiResult<String> {
+    let tuple =
+        serde_json::to_string(&[auth.origin.as_str(), &auth.application, "TENANT", tenant])?;
+    Ok(format!(
+        "space_{}",
+        hex::encode(Sha256::digest(tuple.as_bytes()))
+    ))
+}
+
 #[wasm_bindgen(module = "/src/sync/team-auth.js")]
 extern "C" {
     #[wasm_bindgen(js_name = teamAuthDocument)]
@@ -18,16 +27,10 @@ extern "C" {
         tenant: &str,
         bearer: &str,
         token_hash: &str,
-        live_policy: bool,
     ) -> Promise;
 }
 
-async fn auth_data(
-    env: &Env,
-    auth: &Credentials,
-    tenant: &str,
-    live_policy: bool,
-) -> ApiResult<Value> {
+async fn auth_data(env: &Env, auth: &Credentials, tenant: &str) -> ApiResult<Value> {
     let token_hash = hex::encode(Sha256::digest(auth.bearer().as_bytes()));
     let value = JsFuture::from(document(
         env,
@@ -36,7 +39,6 @@ async fn auth_data(
         tenant,
         auth.bearer(),
         &token_hash,
-        live_policy,
     ))
     .await
     .map_err(|_| AUTH_ERROR)?
@@ -90,20 +92,13 @@ impl Team {
             400,
             "INVALID_TENANT",
         )?;
-        let member = auth_data(env, auth, &id, false).await?;
+        let member = auth_data(env, auth, &id).await?;
         require(member["status"] == "ACTIVE", 403, "TENANT_DISABLED")?;
         let role = member["myRole"].as_str().ok_or(AUTH_ERROR)?.to_owned();
-        let policy = auth_data(
-            env,
-            auth,
-            "",
-            path == "/v1/realtime"
-                || path.starts_with("/v1/team/")
-                || path.starts_with("/v1/team-memory")
-                || path.starts_with("/v1/im/"),
+        let (entitlement, policy) = futures_util::join!(
+            billing::tenant(env, auth.bearer(), &id),
+            auth_data(env, auth, "")
         );
-        let (entitlement, policy) =
-            futures_util::join!(billing::tenant(env, auth.bearer(), &id), policy);
         let entitlement = entitlement.map_err(|error| {
             if error == billing::SEAT_UNCONFIRMED
                 && method != Method::Get
@@ -128,12 +123,7 @@ impl Team {
     }
 
     pub fn space_id(&self, auth: &Credentials) -> ApiResult<String> {
-        let tuple =
-            serde_json::to_string(&[auth.origin.as_str(), &auth.application, "TENANT", &self.id])?;
-        Ok(format!(
-            "space_{}",
-            hex::encode(Sha256::digest(tuple.as_bytes()))
-        ))
+        team_space_id(auth, &self.id)
     }
 
     fn allows(&self, capability: &str) -> bool {
@@ -174,9 +164,10 @@ impl Team {
         auth_url: String,
         billing_url: String,
         credits: Option<i64>,
+        writable: bool,
     ) -> Value {
         json!({"teamId": self.id, "role": self.role, "active": self.entitlement.active,
-            "seatAssigned": true, "syncEnabled": self.entitlement.sync_enabled, "readOnly": self.entitlement.read_only(),
+            "seatAssigned": true, "syncEnabled": self.entitlement.sync_enabled, "readOnly": !writable || self.read_only(),
             "abilities": {
                 "deleteProject": self.allows("work.project.delete"),
                 "restoreProject": self.allows("work.sync.restore") && self.allows("work.project.create"),

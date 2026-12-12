@@ -35,15 +35,17 @@ test("duplicate selectors are rejected even when order or decisions differ", () 
   assert.equal(isMemoryClassRestrictions([first, restriction({ kind: "convention" })]), true);
 });
 
-// MEM-CLASS-03 / MEM-40: current reads demand the ninth field; incomplete current profiles are refused.
-test("current profiles require nine fields and prefs actions retain the current phase-one version", () => {
+// MEM-CLASS-03 / MEM-40: current reads demand class restrictions; incomplete current profiles are refused.
+test("current profiles require class restrictions and a duplicate-merge preference and prefs actions retain the current phase-one version", () => {
   const prefs = defaultPrefs("personal");
   assert.equal(isCompleteMemoryPrefs(prefs), true);
   const { class_restrictions: _rules, ...old } = prefs;
   assert.equal(isCompleteMemoryPrefs(old), false);
+  const { auto_merge: _merge, ...incomplete } = prefs;
+  assert.equal(isCompleteMemoryPrefs(incomplete), false);
   assert.equal(isCompleteMemoryPrefs({ ...prefs, class_restrictions: [restriction(), restriction()] }), false);
   assert.equal(isCompleteMemoryPrefs({ ...prefs, extra: true }), false);
-  assert.equal(memoryActions.prefs.version, 1); assert.equal(memoryActions.savePrefs.version, 1);
+  assert.equal(memoryActions.prefs.capability_id, "memory.prefs.read"); assert.equal(memoryActions.savePrefs.capability_id, "memory.prefs.write");
 });
 
 // MEM-CLASS-01 / MEM-24: independent controls, including resident and explicit reads.

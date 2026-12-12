@@ -10,14 +10,15 @@ import {
   type JudgmentRulePreviewRecord,
   type JudgmentRulePrimitive,
   isJudgmentRuleDestinationId,
+  isScoreEndpoint, type ScoreCriteria,
   type NoulCriteria,
 } from "@molis-ai/molis-work-contracts/modules/functions";
 import { isDeepStrictEqual } from "node:util";
 import { hashFunctionConfig } from "./hash.js";
-import { isRecord, readFields } from "@molis-ai/molis-work-plugin-sdk";
+import { isRecord, splitFields } from "@molis-ai/molis-work-plugin-sdk";
 import { assertFunctionKey, declarerOf, functionsErrors, isPinnedJevModel } from "./keys.js";
 import {
-  assertPrimitive, assertSceneReference, defaultCriteria, normalizeActionMap, normalizeCriteria, normalizeDraftInstructions, normalizeName,
+  assertPrimitive, assertSceneReference, defaultCriteria, normalizeActionMap, normalizeCriteria, normalizeDraftInstructions,
   normalizeSceneId, normalizeSceneMap, normalizeSubjectKinds,
 } from "./record-rules.js";
 
@@ -77,12 +78,13 @@ export const RULE_DEFINITION_FIELDS = ["name", "function_key", "primitive", "mod
 const date = (value: unknown): value is string => typeof value === "string" && value.length <= 32 && Number.isFinite(Date.parse(value));
 
 /**
- * A rule definition read from outside the store (a synced copy, a rule created from its full content), checked field by field with the same rules a
- * save applies; anything else, or a value a save would have written differently, is refused.
+ * Postel tolerant read of a rule definition (P1-09 / Decision 105): validates all known fields with the same rules
+ * a save applies and separates unknown future fields into `extras` so sync owners can keep them in `replica_extras`.
  */
-export function readRuleDefinition(input: unknown) {
+export function readRuleDefinitionWithExtras(input: unknown): { definition: RuleDefinition; extras: Record<string, unknown> } {
   const invalid = () => functionsErrors.invalid("判断规则的定义无效");
-  const row = readFields(input, RULE_DEFINITION_FIELDS, () => { throw invalid(); });
+  const { fields: row, rest } = splitFields(input, RULE_DEFINITION_FIELDS, () => { throw invalid(); });
+  for (const field of RULE_DEFINITION_FIELDS) if (!Object.hasOwn(row, field)) throw invalid();
   if (typeof row.name !== "string" || typeof row.function_key !== "string" || typeof row.primitive !== "string"
     || typeof row.model !== "string" || typeof row.instructions !== "string"
     || !(row.scene_id === null || typeof row.scene_id === "string") || !(row.scene_provider_id === null || typeof row.scene_provider_id === "string")
@@ -94,21 +96,39 @@ export function readRuleDefinition(input: unknown) {
   const sceneVersion = row.scene_version as number | null;
   assertSceneReference(sceneId, sceneVersion, row.scene_provider_id);
   const result = {
-    name: normalizeName(row.name), function_key: assertFunctionKey(row.function_key), primitive, model: row.model,
+    name: row.name.trim(), function_key: assertFunctionKey(row.function_key), primitive, model: row.model,
     instructions: normalizeDraftInstructions(row.instructions), criteria, scene_id: sceneId, scene_version: sceneVersion,
     scene_provider_id: row.scene_provider_id, subject_kinds: normalizeSubjectKinds(row.subject_kinds),
     scene_map: normalizeSceneMap(row.scene_map, primitive, criteria, sceneId),
     action_map: normalizeActionMap(row.action_map as JudgmentRuleActionMap, sceneId, primitive, criteria), created_at: row.created_at,
   } as const;
   if (!isDeepStrictEqual(result, row)) throw invalid();
-  return result;
+  return { definition: result, extras: rest };
 }
 
-export type RuleDefinition = ReturnType<typeof readRuleDefinition>;
+export function readRuleDefinition(input: unknown) {
+  return readRuleDefinitionWithExtras(input).definition;
+}
+
+export type RuleDefinition = {
+  readonly name: string;
+  readonly function_key: string;
+  readonly primitive: JudgmentRulePrimitive;
+  readonly model: string;
+  readonly instructions: string;
+  readonly criteria: JudgmentRuleCriteria;
+  readonly scene_id: string | null;
+  readonly scene_version: number | null;
+  readonly scene_provider_id: string | null;
+  readonly subject_kinds: readonly string[];
+  readonly scene_map: JudgmentRuleSceneMap;
+  readonly action_map: JudgmentRuleActionMap;
+  readonly created_at: string;
+};
 
 export function fromRow(row: FunctionRow): JudgmentRuleRecord {
   const primitive = parsePrimitive(row.primitive);
-  const criteria = parseCriteria(primitive, row.criteria_json);
+  const criteria = parseCriteria(primitive, row.criteria_json, declarerOf(row.id, row.function_key) !== null);
   return buildRecord({
     id: row.id,
     name: row.name,
@@ -177,7 +197,7 @@ export function buildRecord(input: {
     return { ...base, primitive: "noul", criteria: input.criteria as NoulCriteria };
   }
   if (input.primitive === "score") {
-    return { ...base, primitive: "score", criteria: input.criteria as readonly string[] };
+    return { ...base, primitive: "score", criteria: input.criteria as ScoreCriteria };
   }
   return { ...base, primitive: "choice", criteria: input.criteria as readonly ChoiceCriterion[] };
 }
@@ -187,9 +207,12 @@ function parsePrimitive(value: string): JudgmentRulePrimitive {
   return "choice";
 }
 
-function parseCriteria(primitive: JudgmentRulePrimitive, raw: string): JudgmentRuleCriteria {
+function parseCriteria(primitive: JudgmentRulePrimitive, raw: string, declared: boolean): JudgmentRuleCriteria {
   try {
-    return normalizeCriteria(primitive, JSON.parse(raw) as JudgmentRuleCriteria, false);
+    const criteria = JSON.parse(raw) as JudgmentRuleCriteria;
+    // A joined declaration keeps its row and samples when its last contributor leaves.
+    if (declared && primitive === "choice" && Array.isArray(criteria) && !criteria.length) return [];
+    return normalizeCriteria(primitive, criteria, false);
   } catch {
     return defaultCriteria(primitive);
   }
@@ -207,7 +230,7 @@ function parsePreview(raw: string | null, primitive: JudgmentRulePrimitive): Jud
       choice: typeof value.choice === "string" ? value.choice : null,
       noul: typeof value.noul === "number" ? value.noul : null,
       score: typeof value.score === "number" ? value.score : null,
-      legend: Array.isArray(value.legend) ? value.legend.filter((item): item is string => typeof item === "string") : null,
+      legend: Array.isArray(value.legend) ? value.legend.filter(item => typeof item === "string" || isScoreEndpoint(item)) : null,
       probabilities: isRecord(value.probabilities)
         ? Object.fromEntries(Object.entries(value.probabilities).filter((entry): entry is [string, number] => typeof entry[1] === "number"))
         : {},

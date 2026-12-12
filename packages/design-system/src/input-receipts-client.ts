@@ -22,7 +22,7 @@ export interface InputReceiptRound { run_id?: string; awaiting_input?: readonly 
  * What the receipt reads of the round's step board (`AgentStepBoard`): the reports on each step that name an input, and the
  * steps added for one (`origins`) with their title, state, whether a person added them and who holds them. Absent: not read.
  */
-export interface InputReceiptBoard { nodes: readonly { state: AgentStepState; title?: string; inserted?: boolean; owner?: Pick<AgentStepOwner, "kind">; origins?: readonly { input_id: string }[]; reports: readonly { note: string; inputs?: readonly { input_id: string }[] }[] }[] }
+export interface InputReceiptBoard { nodes: readonly { state: AgentStepState; title?: string; inserted?: AgentStepBoard["nodes"][number]["inserted"]; owner?: Pick<AgentStepOwner, "kind">; origins?: readonly { input_id: string }[]; reports: readonly { note: string; inputs?: readonly { input_id: string }[] }[] }[] }
 type AgentStepState = AgentStepBoard["nodes"][number]["state"];
 /** What the tray reads of an input waiting in the session for the next round (`AgentQueuedInput`). */
 export interface InputReceiptQueued { input_id: string; text: string }
@@ -100,7 +100,6 @@ export function createInputReceipts(readText: InputReceiptParts["readText"], tra
     });
     pending.push(words); };
   const row = (list: HTMLElement, term: string | undefined, value: string) => { list.append(make("dt", "", term ? readText(term) : ""), make("dd", "", value)); };
-  const quote = (text: string) => text.length > 12 ? text.slice(0, 12) + "…" : text;
   /** Both ends of a correction, as drawn on the same surface: the input this one corrects, and the latest one correcting it. */
   const ends = ({ at, turn }: Shown) => [at.byInput.get(turn.steer!.about ?? ""), at.byInput.get(at.fixes.get(turn.steer!.id)?.at(-1) ?? "")] as const;
   const button = (cls: string, text: string, click: () => void) => {
@@ -165,8 +164,8 @@ export function createInputReceipts(readText: InputReceiptParts["readText"], tra
     const ask = asking(steer.questions ?? []);
     const [about, fixed] = ends(entry), cited = cites(steer, round?.step_board), steps = added(steer, round?.step_board);
     const link = steer.about ? readText("common.input-receipts.corrects")
-      + (about ? readText("common.punctuation.quoted", { value: quote(about.turn.text) }) : readText("common.input-receipts.earlier-one"))
-      : fixed ? readText("common.input-receipts.changed") + readText("common.punctuation.quoted", { value: quote(fixed.turn.text) }) : "";
+      + (about ? readText("common.punctuation.quoted", { value: about.turn.text }) : readText("common.input-receipts.earlier-one"))
+      : fixed ? readText("common.input-receipts.changed") + readText("common.punctuation.quoted", { value: fixed.turn.text }) : "";
     const key = JSON.stringify([fact, ask, steer, link, Boolean(entry.act), cited, steps]), before = entry.said ? JSON.parse(entry.said) as string[] : null;
     if (!force && entry.said === key) return;
     const summary = make("summary", ""), head = make("span", "mw-receipt__fact", fact), part = body(steer, cited, steps);
@@ -178,7 +177,7 @@ export function createInputReceipts(readText: InputReceiptParts["readText"], tra
     // A correction being written stays where it is, focus and words untouched: only what comes before it is drawn again,
     // and focus on what was redrawn moves to its new copy rather than falling back to the page.
     redraw(root, summary, part, entry.form);
-    if (before) { const words = quote(turn.text);
+    if (before) { const words = turn.text;
       if (before[0] !== fact) say(readText("common.input-receipts.supplement") + readText("common.punctuation.quoted", { value: words })
         + readText("common.punctuation.label-separator") + fact);
       if (ask && before[1] !== ask) say(ask);
@@ -192,14 +191,14 @@ export function createInputReceipts(readText: InputReceiptParts["readText"], tra
     return at ? [...at.byInput.values()].map(entry => ({ turn: entry.turn, round: entry.round, open: () => reveal(at.byInput.get(entry.turn.steer!.id)) })) : [];
   };
   // What the tray and the correction form share of the receipts.
-  const parts = { readText, say, make, button, quote, latest, attempt, redraw }, correct = correction<Shown>(parts, entry => draw(entry, true));
+  const parts = { readText, say, make, button, latest, attempt, redraw }, correct = correction<Shown>(parts, entry => draw(entry, true));
   return {
     tray: tray(parts),
     step: word,
     link(owner, inputId, first, kind = "about") {
       const at = surfaces.get(owner), entry = at && at.byInput.get(inputId);
       const key = kind === "origin" ? "common.input-receipts.link-origin" : "common.input-receipts.link-about";
-      return entry ? button("mw-btn--link", readText(key, { text: quote(entry.turn.text) }), () => { first?.(); reveal(entry); }) : null;
+      return entry ? button("mw-btn--link", readText(key, { text: entry.turn.text }), () => { first?.(); reveal(entry); }) : null;
     },
     line(owner, turn, round, act) {
       const steer = turn.steer;
@@ -227,7 +226,7 @@ export interface CorrectionEntry { root: HTMLDetailsElement; turn: InputReceiptT
  * 「更正…」 (stage 3b-2a): a form in the receipt whose choices fill in a sentence the person can change; what is sent is
  * their words naming this supplement (`about`), under one key until it arrives. Esc or 取消 closes it, focus back on 「更正…」.
  */
-export function createCorrection<E extends CorrectionEntry>({ readText, say, make, button, quote }: InputReceiptParts, again: (entry: E) => void): (entry: E) => void {
+export function createCorrection<E extends CorrectionEntry>({ readText, say, make, button }: InputReceiptParts, again: (entry: E) => void): (entry: E) => void {
   return (entry: E) => {
     const steer = entry.turn.steer!;
     const form = entry.form = make("form", "mw-receipt__body"), area = make("textarea", "mw-textarea"), status = make("p", "mw-receipt__note");
@@ -240,7 +239,7 @@ export function createCorrection<E extends CorrectionEntry>({ readText, say, mak
     const close = () => { entry.form = undefined; form.remove(); again(entry); entry.root.querySelector<HTMLElement>(".mw-receipt__acts .mw-btn--ghost")?.focus(); };
     const done = make("div", "mw-receipt__acts");
     done.append(send, button("mw-btn--ghost", readText("common.control.cancel"), close));
-    area.setAttribute("aria-label", readText("common.input-receipts.correct-2") + readText("common.punctuation.quoted", { value: quote(entry.turn.text) }));
+    area.setAttribute("aria-label", readText("common.input-receipts.correct-2") + readText("common.punctuation.quoted", { value: entry.turn.text }));
     status.setAttribute("role", "status"); status.hidden = true;
     form.append(make("p", "mw-receipt__note", readText("common.input-receipts.correction-goes-out-new-supplement-that-points-one")), choices, area, status, done);
     form.addEventListener("keydown", event => { if (event.key === "Escape") { event.stopPropagation(); close(); } });
@@ -267,7 +266,6 @@ export interface InputReceiptParts {
   say(words: string): void;
   make<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K];
   button(cls: string, text: string, click: () => void): HTMLButtonElement;
-  quote(text: string): string;
   latest(owner: Element): Array<{ turn: InputReceiptTurn; round?: InputReceiptRound; open(): void }>;
   attempt(holder: { problem?: string }, work: () => Promise<string | void>): Promise<void>;
   redraw(root: HTMLElement, summary: HTMLElement, part: HTMLElement): void;
@@ -279,7 +277,7 @@ export interface InputReceiptParts {
  * round, what a question asked about it still waits on. Each item opens its receipt; its count is
  * said once when it changes, never on the first paint.
  */
-export function createInputTray({ readText, say, make, button, quote, latest, attempt, redraw }: InputReceiptParts): InputReceipts["tray"] {
+export function createInputTray({ readText, say, make, button, latest, attempt, redraw }: InputReceiptParts): InputReceipts["tray"] {
   const GROUPS = ["common.input-receipts.waiting-next-turn-takes-them", "common.input-receipts.question-about-them-still-waits-answer"];
   // One tray per surface that draws it, so a Coding page and the Assistant beside it showing the same round each keep their own.
   type Tray = { root: HTMLDetailsElement; said: string; run?: string; count?: number; problem?: string };
@@ -320,7 +318,7 @@ export function createInputTray({ readText, say, make, button, quote, latest, at
       for (const item of group) {
         const li = make("li", "mw-receipt__acts");
         // An item with a receipt opens it; one that only waits in the session has nothing to open, so taking it back is its button.
-        li.append(item.open ? button("mw-btn--link", quote(item.text), item.open) : make("span", "", quote(item.text)));
+        li.append(item.open ? button("mw-btn--link", item.text, item.open) : make("span", "", item.text));
         if (item.queued && act) li.append(button("mw-btn--secondary", readText("common.input-receipts.withdraw"), () => void take(tray, item.id, act)));
         list.append(li);
       }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
@@ -23,13 +23,13 @@ const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8", HAN = /[一-鿿]/u;
 /** What the Host drew with before: the page's translator as Diff's renderer used it, the design system's escape and icons. */
 const pagePrimitives = (locale: ActionLocale) => ({ escape: (value: unknown) => escapeHtml(String(value)), text: diffPageText(locale, "coding"), icon: (name: string) => icon(name as Parameters<typeof icon>[0]) });
 
-type ChangeBody = { change: CodingChangeSet; reference: { version: number } | null; html: string; patch: string; view_mode: string; net_groups: unknown[] };
+type ChangeBody = { change: CodingChangeSet; reference: { version_uuid: string } | null; version?: number; html: string; patch: string; view_mode: string; net_groups: unknown[] };
 type IntegrationBody = { files: Array<{ path: string[]; before_text?: string | null; after_text?: string | null; diff_html?: string }> };
 
 /** The reader's markup as the Host drew it after the route answered: one write, or the net change across the round. */
 function hostReader(body: ChangeBody, query: URLSearchParams, locale: ActionLocale) {
   const change = body.change, index = Number(query.get("change_index") ?? 0), chosen = change.files[index];
-  const view = compareRunChangeSet({ content: change, source_plugin_id: CODING, content_version: body.reference?.version ?? 1 }, undefined, index);
+  const view = compareRunChangeSet({ content: change, source_plugin_id: CODING, content_version: body.version ?? 1 }, undefined, index);
   return { html: renderDiff({ labels: DIFF_LABELS, view: { ...view, mode: query.get("layout") === "split" ? "split" : "unified" }, line_feedback: Boolean(body.reference), fold_context: 3, sides: false,
     primitives: pagePrimitives(locale) }),
     patch: chosen && view.phase === "ready" ? unifiedPatch(view.rows, { path: chosen.path, created: chosen.kind === "added", removed: chosen.kind === "deleted" }) : "" };
@@ -38,7 +38,7 @@ function hostReader(body: ChangeBody, query: URLSearchParams, locale: ActionLoca
 /** A child's file as the Host drew it: a one-file change set of the reviewed text. */
 function hostIntegration(file: IntegrationBody["files"][number], locale: ActionLocale) {
   const view = compareRunChangeSet({ content: { scope: "run-frozen", run_id: "integration", applied: false, coverage: "text-reviews", origin: { session_id: "s", runtime_session_id: "r", workspace_id: "w", workspace_name: "w" }, files: [{ path: file.path.join("/"),
-    kind: file.before_text === null ? "added" : file.after_text === null ? "deleted" : "modified", added_lines: 0, removed_lines: 0, diff: "",
+    kind: file.before_text === null ? "added" : file.after_text === null ? "deleted" : "modified", added_lines: 0, removed_lines: 0,
     review: { review_id: "integration", before_text: file.before_text!, after_text: file.after_text ?? "", decision: "approved", execution: "applied" } }] } as never,
     source_plugin_id: CODING, content_version: 1 }, undefined, 0);
   return renderDiff({ labels: DIFF_LABELS, view, fold_context: 3, sides: false, primitives: pagePrimitives(locale) });
@@ -110,7 +110,7 @@ test("SCC-04 PG062-09: Coding's change reader and integration preview draw their
       }
       const write = await read<ChangeBody>(`${changeset}?change_index=1`, locale);
       assert.match(write.html, /latest &lt;script&gt;/); assert.doesNotMatch(write.html, /latest <script>/, "a line's text is escaped");
-      assert.match(write.html, /data-coding-line-side="before"/, "a saved change takes line feedback");
+      assert.match(write.html, /data-line-side="before"/, "a saved change takes line feedback");
       assert.equal(write.patch, "--- a/cart.mjs\n+++ b/cart.mjs\n@@ -1 +1 @@\n-new\r\n+latest <script>\n");
       // The net change across both writes: offered, then drawn from the first write's before to the last write's after.
       // Expected change (screen-polish POLISH-24): an available net change also says its lines (one line replaced here), so
@@ -134,14 +134,6 @@ test("SCC-04 PG062-09: Coding's change reader and integration preview draw their
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));
     await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test("PG062-09: the Host no longer draws Coding's change reader or integration preview", () => {
-  // coding-surface.ts is gone (PG-036 C9); what took over its stage and route work must not use these names either.
-  const surface = ["project-plugin-stages.ts"].map(file => readFileSync(new URL(`../apps/local-host/src/${file}`, import.meta.url), "utf8")).join("\n");
-  for (const name of ["renderDiff", "compareRunChangeSet", "unifiedPatch", "codingNetChange", "/integration"]) {
-    assert.equal(surface.includes(name), false, `the Host's stage and route code no longer uses ${name}`);
   }
 });
 

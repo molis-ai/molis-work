@@ -1,4 +1,6 @@
 import { objectSchema, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { cursorSchema, keyedPage, pageFields } from "./pagination.js";
 import { feedCaptureContent } from "./scenes.js";
 import { bindActionHandler as bind, retainActionAuthority, ActionError, type ActionCallContext, type ActionExecutionContext, type ActionReference, type ActionSceneUsage, type ActionDefinition, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FeedApplication } from "./application.js";
@@ -10,37 +12,37 @@ import { feedOutRuleMatches, type FeedOutRuleWrite } from "./out-rules.js";
 const text = { type: "string" };
 const id = { type: "string", minLength: 1 };
 const match = { type: "object", properties: { contains: { type: "string" }, source_id: text, source_kind: text } };
-const reference = { type: "object", properties: { capability_id: id, version: { type: "integer", minimum: 1 }, provider_id: id }, required: ["capability_id", "version", "provider_id"] };
+const reference = { type: "object", properties: { capability_id: id, provider_id: id }, required: ["capability_id", "provider_id"] };
 const fields = { name: { type: "string", minLength: 1 }, match, enabled: { type: "boolean" },
   judgment: { anyOf: [reference, { type: "null" }] }, admission: { enum: ["suggest", "inbox"] } };
 const rule = { type: "object", properties: { ...fields, project_id: id, rule_id: id, created_at: text, updated_at: text, revision: id },
   required: ["project_id", "rule_id", "name", "match", "enabled", "judgment", "admission", "revision", "created_at", "updated_at"] };
 const object = (properties: Record<string, unknown>, required: string[] = []): ActionSchema => objectSchema(properties, required);
 const result = { type: "object", properties: { rule }, required: ["rule"] };
-function define<I, O>(suffix: string, version: number, title: string, description: string, input_schema: ActionSchema, output_schema: ActionSchema, shape: ActionShape = "query", permissions?: string[], execution?: ActionDefinition["action"]["execution"]): ActionDefinition<I, O> {
+function define<I, O>(suffix: string, title: string, description: string, input_schema: ActionSchema, output_schema: ActionSchema, shape: ActionShape = "query", permissions?: string[], execution?: ActionDefinition["action"]["execution"]): ActionDefinition<I, O> {
   return createActionDefinition<I, O>(`feed.rules.${suffix}`, shape, {
     title, description, ...(execution ? { execution } : {}), kind: shape === "query" ? "query" : "operation", audiences: ["user", "agent", "workflow", "mcp"],
     permissions: permissions ?? (shape === "query" ? ["feed:read"] : ["feed:read", "feed:write"]), subject_kinds: ["feed_item", "source"], input_schema, output_schema,
     ...(["evaluate", "preview-judgment"].includes(suffix) ? { scheduling: "concurrent" as const } : {}),
-  }, version);
+  });
 }
 export interface FeedJudgmentChoice { reference: ActionReference; title: string; available: boolean; reason?: string }
 export interface FeedJudgmentCatalog { choices: FeedJudgmentChoice[]; usages: readonly ActionSceneUsage[] }
 interface FeedCaptureRecommendations { recommendations: { item_id: string; suggested_behavior_ids: string[] }[] }
 export interface FeedRulePreview { samples: { item_id: string; title: string; matched: boolean; input: string }[] }
 export const feedRuleActions = {
-  recommendations: define<Record<string, never>, FeedCaptureRecommendations>("recommendations", 1, "查看捕捉建议", "只返回当前消息、绑定与授权仍然有效的最新捕捉建议；旧结果保留历史。", object({}), object({ recommendations: { type: "array", items: object({ item_id: id, suggested_behavior_ids: { type: "array", items: text } }, ["item_id", "suggested_behavior_ids"]) } }, ["recommendations"])),
-  judgments: define<Record<string, never>, FeedJudgmentCatalog>("judgments", 1, "查看捕捉判断能力", "从当前授权目录读取 Feed 可选判断、可用状态与真实绑定。", object({}), { type: "object", properties: {
-    choices: { type: "array", items: object({ reference, title: text, available: { type: "boolean" }, reason: text }, ["reference", "title", "available"]) }, usages: { type: "array", items: { type: "object" } },
-  }, required: ["choices", "usages"] }),
-  previewJudgment: define<{ judgment: ActionReference; item_id: string }, { status: "ok" | "needs_review"; suggested_behavior_ids: string[] }>("preview-judgment", 1, "预览捕捉判断", "对一条原消息试跑兼容判断能力，不保存捕捉结果或加入 Inbox。", object({ judgment: reference, item_id: id }, ["judgment", "item_id"]),
+  recommendations: define<PageRequest & { item_ids?: readonly string[] }, Page<FeedCaptureRecommendations["recommendations"][number]>>("recommendations", "查看捕捉建议", "分页返回当前仍然有效的捕捉建议", object({ ...pageFields, item_ids: { type: "array", items: id } }), object({ items: { type: "array", items: object({ item_id: id, suggested_behavior_ids: { type: "array", items: text } }, ["item_id", "suggested_behavior_ids"]) }, next_cursor: cursorSchema }, ["items", "next_cursor"])),
+  judgments: define<PageRequest, Page<FeedJudgmentChoice> & Pick<FeedJudgmentCatalog, "usages">>("judgments", "查看捕捉判断能力", "分页读取当前授权目录中的判断能力，并附带场景的绑定。", object(pageFields), { type: "object", properties: {
+    items: { type: "array", items: object({ reference, title: text, available: { type: "boolean" }, reason: text }, ["reference", "title", "available"]) }, next_cursor: cursorSchema, usages: { type: "array", items: { type: "object" } },
+  }, required: ["items", "next_cursor", "usages"] }),
+  previewJudgment: define<{ judgment: ActionReference; item_id: string }, { status: "ok" | "needs_review"; suggested_behavior_ids: string[] }>("preview-judgment", "预览捕捉判断", "对一条原消息试跑兼容判断能力，不保存捕捉结果或加入 Inbox。", object({ judgment: reference, item_id: id }, ["judgment", "item_id"]),
     { type: "object", properties: { status: { enum: ["ok", "needs_review"] }, suggested_behavior_ids: { type: "array", items: text } }, required: ["status", "suggested_behavior_ids"] }, "local_write", ["feed:read", "model:invoke"], { cost: "metered" }),
-  list: define<Record<string, never>, { rules: FeedOutRuleRecord[] }>("list", 1, "查看捕捉规则", "读取当前项目的 Feed 捕捉规则与原函数引用。", object({}), { type: "object", properties: { rules: { type: "array", items: rule } }, required: ["rules"] }),
-  create: define<FeedOutRuleWrite, { rule: FeedOutRuleRecord }>("create", 1, "创建捕捉规则", "保存当前项目的捕捉条件；不会处理已经存在的消息。", object(fields, ["name", "match"]), result, "local_write"),
-  update: define<{ rule_id: string; patch: Partial<FeedOutRuleWrite> }, { rule: FeedOutRuleRecord }>("update", 1, "修改捕捉规则", "修改当前项目的原规则；不复制规则或自动重新处理消息。", object({ rule_id: id, patch: object(fields) }, ["rule_id", "patch"]), result, "local_write"),
-  delete: define<{ rule_id: string }, { rule: FeedOutRuleRecord }>("delete", 1, "删除捕捉规则", "删除当前项目指定规则及其绑定；保留已捕捉材料和判断历史。", object({ rule_id: id }, ["rule_id"]), result, "local_write"),
-  evaluate: define<{ item_ids: string[] }, { evaluated: number }>("evaluate", 1, "处理已有消息", "按当前捕捉规则处理指定消息并保存真实判断结果。", object({ item_ids: { type: "array", minItems: 1, maxItems: 20, items: id } }, ["item_ids"]), object({ evaluated: { type: "integer", minimum: 0 } }, ["evaluated"]), "local_write", ["feed:read", "feed:write", "inbox:write", "model:invoke"], { cost: "metered" }),
-  preview: define<{ source_id: string; contains?: string }, FeedRulePreview>("preview", 1, "预览关键词命中", "只读取当前来源最近五条消息，展示关键词是否命中及原文；不会运行模型、写入 Inbox 或生成成果。", object({ source_id: id, contains: { type: "string" } }, ["source_id"]), {
+  list: define<PageRequest, Page<FeedOutRuleRecord>>("list", "查看捕捉规则", "分页读取当前项目的 Feed 捕捉规则与原函数引用。", object(pageFields), object({ items: { type: "array", items: rule }, next_cursor: cursorSchema }, ["items", "next_cursor"])),
+  create: define<FeedOutRuleWrite, { rule: FeedOutRuleRecord }>("create", "创建捕捉规则", "保存当前项目的捕捉条件；不会处理已经存在的消息。", object(fields, ["name", "match"]), result, "local_write"),
+  update: define<{ rule_id: string; patch: Partial<FeedOutRuleWrite> }, { rule: FeedOutRuleRecord }>("update", "修改捕捉规则", "修改当前项目的原规则；不复制规则或自动重新处理消息。", object({ rule_id: id, patch: object(fields) }, ["rule_id", "patch"]), result, "local_write"),
+  delete: define<{ rule_id: string }, { rule: FeedOutRuleRecord }>("delete", "删除捕捉规则", "删除当前项目指定规则及其绑定；保留已捕捉材料和判断历史。", object({ rule_id: id }, ["rule_id"]), result, "local_write"),
+  evaluate: define<{ item_ids: string[] }, { evaluated: number }>("evaluate", "处理已有消息", "按当前捕捉规则处理指定消息并保存真实判断结果。", object({ item_ids: { type: "array", minItems: 1, maxItems: 20, items: id } }, ["item_ids"]), object({ evaluated: { type: "integer", minimum: 0 } }, ["evaluated"]), "local_write", ["feed:read", "feed:write", "inbox:write", "model:invoke"], { cost: "metered" }),
+  preview: define<{ source_id: string; contains?: string }, FeedRulePreview>("preview", "预览关键词命中", "只读取当前来源最近五条消息，展示关键词是否命中及原文；不会运行模型、写入 Inbox 或生成成果。", object({ source_id: id, contains: { type: "string" } }, ["source_id"]), {
     type: "object", properties: { samples: { type: "array", items: { type: "object", properties: { item_id: id, title: text, matched: { type: "boolean" }, input: text }, required: ["item_id", "title", "matched", "input"] } } }, required: ["samples"],
   }),
 } as const;
@@ -48,7 +50,7 @@ export const feedRuleActions = {
 export interface FeedRuleJudgmentSelection {
   validate(reference: ActionReference, caller: ActionCallContext): Promise<ActionReference>;
   catalog(caller: ActionCallContext): Promise<FeedJudgmentCatalog>;
-  recommendations(caller: ActionCallContext): Promise<FeedCaptureRecommendations>;
+  recommendations(caller: ActionCallContext, itemIds?: ReadonlySet<string>): Promise<FeedCaptureRecommendations>;
   preview(reference: ActionReference, content: string, caller: ActionCallContext): Promise<{ status: "ok" | "needs_review"; suggested_behavior_ids: string[] }>;
 }
 /**
@@ -85,15 +87,21 @@ export function createFeedRuleHandlers(feed: FeedApplication, projectId: string,
     }
   };
   return [
-    bind(feedRuleActions.recommendations, async (_args, caller) => judgments ? judgments.recommendations(caller) : { recommendations: [] }),
-    bind(feedRuleActions.judgments, async (_args, caller) => judgments ? judgments.catalog(caller) : { choices: [], usages: [] }),
+    bind(feedRuleActions.recommendations, async (request, caller) => {
+      const current = await judgments?.recommendations(caller, request.item_ids && new Set(request.item_ids));
+      return keyedPage(current?.recommendations ?? [], request, row => row.item_id);
+    }),
+    bind(feedRuleActions.judgments, async (request, caller) => {
+      const catalog = await judgments?.catalog(caller);
+      return { ...keyedPage(catalog?.choices ?? [], request, ({ reference: ref }) => JSON.stringify([ref.provider_id, ref.capability_id])), usages: catalog?.usages ?? [] };
+    }),
     // Not `async`: precondition checks and read run synchronously before awaiting hydration and preview.
     bind(feedRuleActions.previewJudgment, (args, caller) => {
       if (!judgments) throw new ActionError("actions.scene_missing", "捕捉判断服务未连接");
       const item = feed.getFeedItem(projectId, args.item_id);
       return Promise.resolve(hydrate(item)).then(hydrated => judgments.preview(args.judgment, feedCaptureContent(hydrated), caller));
     }),
-    bind(feedRuleActions.list, () => ({ rules: feed.outRules.list(projectId) })),
+    bind(feedRuleActions.list, request => feed.outRules.page(projectId, request)),
     bind(feedRuleActions.create, async (args, caller) => {
       checkSource(args.match.source_id);
       const next = await select(feed.outRules.prepareCreate(projectId, args), args, caller);

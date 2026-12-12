@@ -4,7 +4,7 @@ import {
   buildCliResumeTarget,
   extractJsonlMetadata,
   isValidNativeId,
-  locateJsonlSessionFile,
+  findJsonlSessionFile,
   paginateAndSearchTranscript,
   parseMessageJsonlLines,
   readJsonlLines,
@@ -24,7 +24,6 @@ function isQoderSessionFile(relative: string, fileName: string): { candidate: bo
 }
 
 export const qoderCnAdapter: ExternalSessionSourceAdapter = {
-  entry_id: "qoder-cn",
 
   async discoverPage(context: AdapterSourceContext, cursor: string | null, signal: AbortSignal, alreadyRead: number): Promise<AdapterDiscoveryBatch> {
     if (!context.root) return { sessions: [], skipped_count: 0, next_cursor: null, total: 0 };
@@ -86,14 +85,13 @@ export const qoderCnAdapter: ExternalSessionSourceAdapter = {
     if (!context.root || !isValidNativeId(nativeId)) {
       throw sessionsErrors.not_found("外部会话不存在或已被移除");
     }
-    const walked = await walkFilesUnderRoot(context.ports, context.root, signal, 4);
-    const matched = await locateJsonlSessionFile(
+    const matched = await findJsonlSessionFile(
       context.ports,
       context.root,
-      walked.files,
       nativeId,
       isQoderSessionFile,
       signal,
+      4,
     );
     if (!matched) {
       throw sessionsErrors.not_found("外部会话不存在或已被移除");

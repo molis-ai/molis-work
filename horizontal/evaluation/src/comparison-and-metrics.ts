@@ -34,12 +34,11 @@ function formatModels(run: EvaluationRunView): string {
 }
 
 function formatSkills(run: EvaluationRunView): string {
-  return run.observed_conditions.skills.map((s) => `${s.id}@${s.version}`).sort().join(",") || "none";
+  return run.observed_conditions.skills.map((s) => s.id).sort().join(",") || "none";
 }
 
 function formatPlugins(run: EvaluationRunView): string {
-  const entries = Object.entries(run.observed_conditions.plugins).sort(([a], [b]) => a.localeCompare(b));
-  return entries.map(([id, ver]) => `${id}@${ver}`).join(",") || "none";
+  return run.observed_conditions.plugins.map((p) => p.id).sort().join(",") || "none";
 }
 
 /**
@@ -97,7 +96,7 @@ export function compareEvaluationRuns(baseline: EvaluationRunView, candidate: Ev
   const baseSkills = formatSkills(baseline);
   const candSkills = formatSkills(candidate);
   if (baseSkills === candSkills) shared.push(`skills=${baseSkills}`);
-  else differences.push(`Skill 版本变化：${baseSkills} -> ${candSkills}`);
+  else differences.push(`Skill 变化：${baseSkills} -> ${candSkills}`);
 
   const basePlugins = formatPlugins(baseline);
   const candPlugins = formatPlugins(candidate);

@@ -1,3 +1,5 @@
+import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -6,11 +8,12 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createPrologueNodeAdapter, AgentHost, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { ASSISTANT_STORE_BASELINE, AssistantService, AssistantStore, assistantServiceFor, closeAssistantService, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentContinuationStarter } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 
 import { setTimeout as delay } from "node:timers/promises";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { OVERVIEW_PROVIDER_ID, overviewReadAction } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -18,14 +21,15 @@ import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { cogniaScriptedResponse as respond } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 test("ASC-18: rejecting controls on an idle work changes neither its stored choice nor its setup requests", async () => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   let cancellations = 0;
-  const host = new AgentHost({ reviews: new AgentReviewQueue() });
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
+  const host = new AgentHost({ reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async () => { throw new Error("No round should start"); }, cancelSetups: () => { cancellations++; } }, "user");
-  const work = store.create({ actor_id: "user", title: "Untouched work", scope: { kind: "personal" }, origin: null });
+  const work = store.create({ actor_id: "user", title: "Untouched work", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
   try {
     for (const kind of ["pause", "resume", "stop"] as const) {
       await assert.rejects(service.control(work.work_id, { kind }), /没有在执行或等待的工作/);
@@ -35,40 +39,37 @@ test("ASC-18: rejecting controls on an idle work changes neither its stored choi
   } finally { service.continuations.close(); db.close(); }
 });
 
-test("ASC-34: a failed latest Send keeps a durable pause and draft, including when setup ownership cannot be held", async () => {
-  for (const holdFails of [false, true]) {
-    const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
-    const ports = { pages: async () => ["home"], host: async (): Promise<AgentHost> => { throw new Error("runtime unavailable"); },
-      authority: async () => { throw new Error("must not dispatch"); },
-      holdSetups: () => { if (holdFails) throw new Error("setup storage unavailable"); } };
-    const service = new AssistantService(store, ports, "user");
-    const work = store.create({ actor_id: "user", title: "Waiting work", scope: { kind: "personal" }, origin: null });
-    store.update("user", work.work_id, null, { session_id: "waiting-session" });
+test("ASC-34: a failed latest Send keeps a durable pause and draft", async () => {
+  const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
+  const ports = { personalSpace, pages: async () => ["home"], host: async (): Promise<AgentHost> => { throw new Error("runtime unavailable"); },
+    authority: async () => { throw new Error("must not dispatch"); } };
+  const service = new AssistantService(store, ports, "user");
+  const work = store.create({ actor_id: "user", title: "Waiting work", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
+  store.update("user", work.work_id, null, { session_id: "waiting-session" });
+  try {
+    await assert.rejects(service.send({ work_id: work.work_id, request_id: "latest-failed", text: "只查资料，别保存" }, {}), { code: "actions.execution_failed" });
+    const saved = store.get("user", work.work_id);
+    assert.equal(saved.continuation_hold, "input"); assert.equal(saved.draft, "只查资料，别保存");
+    service.continuations.close();
+    const restarted = new AssistantService(new AssistantStore(db), ports, "user");
     try {
-      await assert.rejects(service.send({ work_id: work.work_id, request_id: `latest-${holdFails}`, text: "只查资料，别保存" }, {}));
-      const saved = store.get("user", work.work_id);
-      assert.equal(saved.continuation_hold, "input"); assert.equal(saved.draft, "只查资料，别保存");
-      service.continuations.close();
-      const restarted = new AssistantService(new AssistantStore(db), ports, "user");
-      try {
-        assert.equal(restarted.continuations.pending(), false, "restart must not launch the old eligible wait");
-        assert.equal(await restarted.continuations.state(saved, "completed"), "paused");
-      } finally { restarted.continuations.close(); }
-    } finally { service.continuations.close(); db.close(); }
-  }
+      assert.equal(restarted.continuations.pending(), false, "restart must not launch the old eligible wait");
+      assert.equal(await restarted.continuations.state(saved, "completed"), "paused");
+    } finally { restarted.continuations.close(); }
+  } finally { service.continuations.close(); db.close(); }
 });
 
 test("ASC-34: an earlier Send failing after a newer accepted input cannot replace its draft or pause it", async () => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-  const host = new AgentHost({ reviews: new AgentReviewQueue() });
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
+  const host = new AgentHost({ reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async () => { throw new Error("must not dispatch old input"); },
     characters: async () => { entered.resolve(); await release.promise; throw new Error("old character lookup failed"); } }, "user");
-  const work = store.create({ actor_id: "user", title: "Waiting work", scope: { kind: "project", project_id: "project" },
+  const work = store.create({ actor_id: "user", title: "Waiting work", scope: "project",
     project_ref: { project_id: "project", storage_key: "memory:project" }, origin: null });
   try {
-    const earlier = assert.rejects(service.send({ work_id: work.work_id, request_id: "earlier-input", text: "Old request", character: { kind: "project", member_id: "character" } }, {}));
+    const earlier = assert.rejects(service.send({ work_id: work.work_id, request_id: "earlier-input", text: "Old request", character: { kind: "project", member_id: "character" } }, {}), { message: "old character lookup failed" });
     await entered.promise;
     const later = service.continuations.begin(store.get("user", work.work_id), "New draft");
     later.accept(); later.end();
@@ -84,51 +85,26 @@ test("ASC-34: an earlier Send failing after a newer accepted input cannot replac
 test("B10-R3: a late failed Send preserves a newer saved or explicitly cleared draft", async () => {
   for (const newer of ["New durable draft", ""]) {
     const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
-    const service = new AssistantService(store, { pages: async () => ["home"], host: async () => { throw new Error("runtime unavailable"); },
+    const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => { throw new Error("runtime unavailable"); },
       authority: async () => { throw new Error("must not dispatch"); } }, "user");
     try {
-      const work = store.create({ actor_id: "user", title: "Draft owner", scope: { kind: "personal" }, origin: null });
+      const work = store.create({ actor_id: "user", title: "Draft owner", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
       const original = service.saveDraft(work.work_id, "Old unsent text");
       service.saveDraft(work.work_id, newer);
-      await assert.rejects(service.send({ work_id: work.work_id, text: "Old unsent text", request_id: "late-draft-request", draft_revision: original.draft_revision }, {}));
+      await assert.rejects(service.send({ work_id: work.work_id, text: "Old unsent text", request_id: "late-draft-request", draft_revision: original.draft_revision }, {}), { code: "actions.execution_failed" });
       assert.equal(store.get("user", work.work_id).draft, newer, "neither the input hold nor the failure writes an older draft");
       assert.equal(store.rounds(work.work_id).length, 0);
     } finally { service.continuations.close(); db.close(); }
   }
 });
 
-test("ASC-34: a newer Send whose setup hold fails invalidates the older Send before failure and preserves its own draft", () => {
-  const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
-  const host = new AgentHost({ reviews: new AgentReviewQueue() });
-  let holds = 0;
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
-    authority: async () => { throw new Error("No round should start"); }, holdSetups: () => {
-      if (++holds === 2) {
-        assert.equal(first.current(), false, "the old Send loses authority before the new setup hold runs");
-        throw new Error("setup storage unavailable");
-      }
-    } }, "user");
-  const work = store.create({ actor_id: "user", title: "Waiting work", scope: { kind: "personal" }, origin: null });
-  const first = service.continuations.begin(store.update("user", work.work_id, null, { session_id: "waiting-session" }), "First draft");
-  try {
-    assert.throws(() => service.continuations.begin(store.get("user", work.work_id), "Newer unsent draft"), /setup storage unavailable/);
-    assert.equal(first.current(), false, "failure must not restore the earlier Send's authority");
-    assert.equal(service.continuations.currentInput(work.work_id)(), false, "the failed new Send leaves no live token");
-    const saved = store.get("user", work.work_id);
-    assert.equal(saved.continuation_hold, "input"); assert.equal(saved.draft, "Newer unsent draft");
-    first.accept(); first.end();
-    assert.deepEqual(store.get("user", work.work_id), saved, "late acceptance cannot clear the failed newer input or change its revision");
-    assert.equal(service.continuations.pending(), false);
-  } finally { service.continuations.close(); db.close(); }
-});
-
 // PWA-136: a late acceptance does not resume a work its parent stopped.
 test("ASC-34: late Send acceptance preserves a delegated work stopped directly by its parent", async () => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
-  const host = new AgentHost({ reviews: new AgentReviewQueue() });
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
+  const host = new AgentHost({ reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async () => { throw new Error("No round should start"); } }, "user");
-  const work = store.create({ actor_id: "user", title: "Child work", scope: { kind: "personal" }, origin: null,
+  const work = store.create({ actor_id: "user", title: "Child work", scope: personalPartition.project_id, project_ref: personalPartition, origin: null,
     delegated_by: { taskboard_id: "parent-graph", node_id: "child", title: "Parent work", acceptance: "Return findings" } });
   const input = service.continuations.begin(work, "Continue the child");
   try {
@@ -143,30 +119,28 @@ test("ASC-34: late Send acceptance preserves a delegated work stopped directly b
 });
 
 
-test("ASC-36: explicit keep-connections stops and withdraws business before retaining setups; default stop cancels", async t => {
+test("ASC-36: explicit keep-connections stops and withdraws business without cancelling setups; default stop cancels", async t => {
   const home = await mkdtemp(join(tmpdir(), "assistant-control-keep-"));
-  const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.keep-control", appVersion: "1.0.0" }, storageRoot: home, reviewQueue: queue,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "io.molis.keep-control", appVersion: "1.0.0" }, storageRoot: home, reviewQueue: queue,
     modelConfiguration: async () => null, resolveCredential: () => null });
   host.register(adapter);
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db), events: string[] = [];
   let workId = "";
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, authority: async () => { throw new Error("No business round may start"); },
-    cancelSetups: () => { events.push("cancel"); }, retainSetups: async () => {
-      assert.equal(store.get("user", workId).continuation_hold, "stopped"); assert.ok(events.includes("withdraw")); events.push("retain");
-    } }, "user");
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async () => { throw new Error("No business round may start"); },
+    cancelSetups: () => { events.push("cancel"); } }, "user");
   // The SDK wait mechanism has separate live coverage; this test isolates the control/owner ordering.
   t.mock.method(service.continuations, "view", async () => ({ wait: { wait_id: "control-fixture", state: "waiting" } }));
   t.mock.method(service.continuations, "withdraw", async () => { events.push("withdraw"); return true; });
   try {
     for (const keep of [true, false]) {
-      const work = store.create({ actor_id: "user", title: "Waiting connection", scope: { kind: "personal" }, origin: null }); workId = work.work_id;
+      const work = store.create({ actor_id: "user", title: "Waiting connection", scope: personalPartition.project_id, project_ref: personalPartition, origin: null }); workId = work.work_id;
       const session = await adapter.createSession({ project_id: "assistant-personal", plugin_id: "system.assistant", actor_id: "user", install_id: "assistant",
         directory: { canonical_path: home, realpath_verified: true }, title: work.title });
       store.update("user", workId, null, { session_id: session.session_id }); events.length = 0;
       const stopped = await service.control(workId, { kind: "stop", ...(keep ? { keep_connections: true } : {}) });
       assert.equal(stopped.work.state, "stopped"); assert.equal(service.continuations.pending(), false);
-      assert.deepEqual(events, keep ? ["withdraw", "retain"] : ["cancel", "withdraw"]);
+      assert.deepEqual(events, keep ? ["withdraw"] : ["cancel", "withdraw"]);
     }
     for (const input of [{ kind: "stop", keep_connections: "yes" }, { kind: "pause", keep_connections: true }]) {
       await assert.rejects(service.control(workId, input as never), /明确选择/);
@@ -176,19 +150,19 @@ test("ASC-36: explicit keep-connections stops and withdraws business before reta
 
 test("ASC-18 ASC-25: closing the Assistant withdraws its continuation starter and does not serve it again on later store changes", async t => {
   const directory = await mkdtemp(join(tmpdir(), "assistant-watcher-close-"));
-  const host = new AgentHost({ reviews: new AgentReviewQueue() });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.wait-close", appVersion: "1.0.0" }, storageRoot: directory,
+  const host = new AgentHost({ reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.wait-close", appVersion: "1.0.0" }, storageRoot: directory,
     modelConfiguration: async () => null, resolveCredential: () => null });
   host.register(adapter);
   // The starter the Home serves to the runtime, as the runtime holds it.
   let starter: AgentContinuationStarter | undefined;
   const serving = t.mock.method(adapter.collaboration!, "serveStarts", (served: AgentContinuationStarter) => { starter = served; return () => {}; });
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, authority: async () => { throw new Error("No round should start"); } }, "user");
-  const ask = () => starter!({ runtime_id: "prologue", project_id: ASSISTANT_PERSONAL_OWNER, session_id: "owned-session", owner: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: "assistant" },
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async () => { throw new Error("No round should start"); } }, "user");
+  const ask = () => starter!({ runtime_id: "prologue", project_id: PERSONAL_SPACE_PROJECT_ID, session_id: "owned-session", owner: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: "assistant" },
     request_key: "k", wait_id: "w", taskboard_id: "g", node_id: "n" });
   try {
-    const work = store.create({ actor_id: "user", title: "Pending work", scope: { kind: "personal" }, origin: null });
+    const work = store.create({ actor_id: "user", title: "Pending work", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
     store.update("user", work.work_id, null, { session_id: "owned-session" });
     service.continuations.attach();
     for (let i = 0; i < 100 && !starter; i++) await new Promise(resolve => setTimeout(resolve, 10));
@@ -206,23 +180,23 @@ test("ASC-18 ASC-25: closing the Assistant withdraws its continuation starter an
 
 for (const change of ["close", "latest-input"] as const) test(`ASC-18 ASC-34: a terminal status read finishing after ${change} cannot overwrite the work`, { timeout: 10_000 }, async t => {
   const directory = await mkdtemp(join(tmpdir(), "assistant-late-status-"));
-  const host = new AgentHost({ reviews: new AgentReviewQueue() });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.late-status", appVersion: "1.0.0" }, storageRoot: directory,
+  const host = new AgentHost({ reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.late-status", appVersion: "1.0.0" }, storageRoot: directory,
     modelConfiguration: async () => null, resolveCredential: () => null });
   host.register(adapter);
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, authority: async () => { throw new Error("No round should start"); } }, "user");
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async () => { throw new Error("No round should start"); } }, "user");
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const observer = Promise.withResolvers<Parameters<typeof adapter.observe>[1]>();
-  t.mock.method(adapter, "observe", (_run, callback) => { observer.resolve(callback); return () => {}; });
+  t.mock.method(adapter, "observe", (_run: Parameters<typeof adapter.observe>[0], callback: Parameters<typeof adapter.observe>[1]) => { observer.resolve(callback); return () => {}; });
   t.mock.method(service.continuations, "state", async () => { entered.resolve(); await release.promise; return "completed" as const; });
   try {
     const session = await adapter.createSession({ project_id: "assistant-personal", plugin_id: "system.assistant", actor_id: "user", install_id: "assistant",
       directory: { canonical_path: directory, realpath_verified: true }, title: change });
-    const work = store.create({ actor_id: "user", title: change, scope: { kind: "personal" }, origin: null });
+    const work = store.create({ actor_id: "user", title: change, scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
     const saved = store.update("user", work.work_id, null, { session_id: session.session_id });
     store.observed.set("user", work.work_id, "running");
-    service.continuations.watch(saved, { runtime_id: "prologue", session_id: session.session_id, run_id: "finished-round" });
+    service.continuations.watch(saved, { session_id: session.session_id, run_id: "finished-round" });
     // Freeze the read after the terminal notification; the production callback still owns the eventual write.
     (await observer.promise)({ phase: "completed" } as never);
     await entered.promise;
@@ -239,7 +213,7 @@ for (const change of ["close", "latest-input"] as const) test(`ASC-18 ASC-34: a 
 test("B10-R3: draft generations distinguish same-text rewrites from unrelated work updates", () => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   try {
-    const work = store.create({ actor_id: "user", title: "Draft generations", scope: { kind: "personal" }, origin: null });
+    const work = store.create({ actor_id: "user", title: "Draft generations", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
     const first = store.update("user", work.work_id, null, { draft: "X" });
     const title = store.update("user", work.work_id, null, { title: "Renamed" });
     assert.equal(title.draft_revision, first.draft_revision);
@@ -253,11 +227,11 @@ test("B10-R3: draft generations distinguish same-text rewrites from unrelated wo
 test("B10-R3: the current version works and saved send receipts survive a real database reopen without writes", async () => {
   const directory = await mkdtemp(join(tmpdir(), "assistant-v1-reopen-")), file = join(directory, "assistant.db");
   let db = new DatabaseSync(file);
-  const store = new AssistantStore(db), host = new AgentHost({ reviews: new AgentReviewQueue() });
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
+  const store = new AssistantStore(db), host = new AgentHost({ reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async () => { throw new Error("This storage check starts no model"); } }, "user");
   try {
-    const work = store.create({ actor_id: "user", title: "Durable draft", scope: { kind: "personal" }, origin: null });
+    const work = store.create({ actor_id: "user", title: "Durable draft", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
     const originalDraft = service.saveDraft(work.work_id, "Keep this draft");
     service.saveDraft(work.work_id, "");
     const view = service.saveDraft(work.work_id, "Keep this draft");
@@ -272,7 +246,6 @@ test("B10-R3: the current version works and saved send receipts survive a real d
     const bytes = await readFile(file);
     db = new DatabaseSync(file);
     assert.equal(ASSISTANT_STORE_BASELINE.version, 1);
-    assert.deepEqual(ASSISTANT_STORE_BASELINE.upgrades ?? [], []);
     const changes = db.prepare("SELECT total_changes() AS count").get()!.count;
     const reopened = new AssistantStore(db);
     assert.deepEqual(reopened.get("user", work.work_id), saved);
@@ -288,11 +261,11 @@ test("B10-R3: the current version works and saved send receipts survive a real d
 test("101-2: concurrent startFor reuses settled same-key run and re-evaluates after deferred attempt instead of stranding with start_in_progress", async t => {
   const db = new DatabaseSync(":memory:");
   const store = new AssistantStore(db);
-  const work = store.create({ actor_id: "user", title: "Concurrent continuation", scope: { kind: "personal" }, origin: null });
+  const work = store.create({ actor_id: "user", title: "Concurrent continuation", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
   store.update("user", work.work_id, null, { session_id: "sess-concurrent" });
   const request = {
     runtime_id: "prologue",
-    project_id: ASSISTANT_PERSONAL_OWNER,
+    project_id: PERSONAL_SPACE_PROJECT_ID,
     session_id: "sess-concurrent",
     owner: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: "assistant" },
     request_key: "req-k1",
@@ -309,6 +282,7 @@ test("101-2: concurrent startFor reuses settled same-key run and re-evaluates af
     readSession: async () => ({ latest_run: null }),
   };
   const service = new AssistantService(store, {
+    personalSpace,
     pages: async () => ["home"],
     host: async () => ({ adapter: () => adapter } as never),
     authority: async () => { throw new Error("No real dispatch expected"); },
@@ -357,79 +331,83 @@ test("101-2: concurrent startFor reuses settled same-key run and re-evaluates af
   }
 });
 
-for (const removal of ["project", "switch"] as const) test(`B2R-02 the next model request after withdrawing A's ${removal} can read B again on the same work`, { timeout: 65_000 }, async t => {
-  const home = await openTestHome(t), a = await home.createProject("A", ["todo"]), b = await home.createProject("B", ["todo"]);
+// SLIM-12: Personal Space cross-space switch & revocation (D-13 / AST-29) persists via UnifiedPermissionService without wiping session history.
+test("D-13 / AST-29: revoking a space from Personal Space cross-space switch governs subsequent reads (C-09) without wiping session history", { timeout: 65_000 }, async t => {
+  const home = await openTestHome(t), a = await home.createProject("A", [builtinPluginUuid("todo")]), b = await home.createProject("B", [builtinPluginUuid("todo")]);
   const self = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: null, permissions: [] };
-  const aTitle = "orchid-19273", bTitle = "plum-62011";
+  const aTitle = "orchid-19273", bTitle = "plum-62011", firstUserMarker = "keep-prior-conversation-history-9941";
   for (const [project, title] of [[a, aTitle], [b, bTitle]] as const) {
     await home.host.actionClient(project.reference).invoke({ ...self, permissions: todoActions.create.action.permissions, project_id: project.project_id }, todoActions.create, { title });
   }
-  const toggle = (capability: string, enabled: boolean) => home.host.permissions!.service.patchToggle(self, {
-    scope: { kind: "partition", partitionId: "personal" }, subjectKey: "space:personal", capability, enabled,
-  });
-  await toggle("space:cross", true);
-  await toggle("space:use:" + a.project_id, true);
-  await toggle("space:use:" + b.project_id, true);
+  const permissions = home.host.permissions!.service;
+  const toggleCross = (cap: string, enabled: boolean) => permissions.patchToggle(
+    { principal: { kind: "human", entry: "workbench" }, project_id: PERSONAL_SPACE_PROJECT_ID },
+    { scope: { kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID }, subjectKey: `space:${PERSONAL_SPACE_PROJECT_ID}`, capability: cap, enabled },
+  );
+  await toggleCross(capability.spaceCross, true);
+  await toggleCross(capability.spaceUse(a.project_id), true);
+  await toggleCross(capability.spaceUse(b.project_id), true);
+
   let round = 0;
   const wire: string[][] = [[], [], []];
+  const toolResults: string[] = [];
   const asked = [false, false, false];
   const reply = answeringEndingReviews(text => respond(undefined, text), async () => {
     if (asked[round]) return respond();
     asked[round] = true;
-    return respond({ name: "read-capability", input: { capability_id: overviewReadAction.capability_id, version: 1,
+    return respond({ name: "read-capability", input: { capability_id: overviewReadAction.capability_id, 
       provider_id: OVERVIEW_PROVIDER_ID, input: { kinds: ["task"] } } });
   });
   const modelEndpoint = await loopbackModel(t, async (url: RequestInfo | URL, init?: RequestInit) => {
     const body = init?.body;
     assert.ok(typeof body === "string" || body instanceof Uint8Array, "the model transport supplied a request body");
-    wire[round]!.push(typeof body === "string" ? body : new TextDecoder().decode(body));
+    const raw = typeof body === "string" ? body : new TextDecoder().decode(body);
+    wire[round]!.push(raw);
+    if (wire[round]!.length === 2) toolResults[round] = raw;
     return reply(url, init);
   });
-  const queue = new AgentReviewQueue(), agents = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "8d922f02-391b-4e91-9785-06a8bd58815c", appVersion: "1.0.0" },
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), agents = new AgentHost({ reviews: queue });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "8d922f02-391b-4e91-9785-06a8bd58815c", appVersion: "1.0.0" },
     storageRoot: join(home.home, "test-model"), reviewQueue: queue, modelConfiguration: async () => ({
       protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture" });
   agents.register(adapter);
   closeAssistantService(home.host);
-  const { service, store } = assistantServiceFor({ localHost: home.host, homeDirectory: home.home, agentHost: agents, agentReady: async () => {},
+  const { service } = assistantServiceFor({ localHost: home.host, homeDirectory: home.home, agentHost: agents, agentReady: async () => {},
     projectTitle: async () => "Overview", pages: async () => [], projectReference: async id => {
       if (id === a.project_id) return a.reference;
       if (id === b.project_id) return b.reference;
       assert.equal(id, "personal");
-      return molisWorkHostProjectReference({ projectId: id, databasePath: join(home.home, "personal-space", "molis-work.db") });
+      return molisWorkHostProjectReference({ projectId: id, databasePath: join(home.home, "projects", "personal", "molis-work.db") });
     } });
   t.after(async () => { service.continuations.close(); await adapter.close(); });
-  async function send(workId?: string, expectRefusal = false) {
-    const started = await service.send({ text: "读取已获准的待办摘要", request_id: "overview-round-" + round, work_id: workId }, {});
+  async function send(text: string, workId?: string) {
+    const started = await service.send({ text, request_id: "overview-round-" + round, work_id: workId }, {});
     const end = Date.now() + 25_000;
     for (;;) {
       const { work } = await service.read(started.work.work_id);
-      if (work.state === "completed" || (expectRefusal && ["blocked", "failed", "needs-check", "interrupted"].includes(work.state))) return work.work_id;
-      assert.ok(Date.now() < end && !["failed", "blocked"].includes(work.state), "round ends successfully");
+      if (work.state === "completed") return work.work_id;
+      assert.ok(Date.now() < end && !["failed", "blocked"].includes(work.state), `round ${round} ends successfully (got ${work.state})`);
       await delay(50);
     }
   }
-  const workId = await send();
-  assert.ok(wire[0]!.some(body => body.includes(aTitle) && body.includes(bTitle)));
-  if (removal === "switch") await toggle("space:cross", false);
-  await toggle("space:use:" + a.project_id, false);
-  if (removal === "switch") await toggle("space:cross", true);
+  const workId = await send(`读取已获准的待办摘要 ${firstUserMarker}`);
+  assert.ok(wire[0]!.some(body => body.includes(aTitle) && body.includes(bTitle)), "round 0 reads both ticked spaces A and B");
+
+  // Uncheck A: subsequent read returns only B (C-09), while session history from round 0 is preserved (AST-29 fixed).
+  await toggleCross(capability.spaceUse(a.project_id), false);
   round = 1;
-  assert.equal(await send(workId), workId);
-  assert.ok(wire[1]!.every(body => !body.includes(aTitle)), "no outgoing request contains the former A title");
-  assert.ok(wire[1]!.some(body => body.includes(bTitle)), "fresh tool output with B reaches the model in this work");
-  // Withdraw B immediately after the fresh digest's tool receives B and before its next model dispatch.
-  let revoked = false;
-  const accept = store.preferences.noteOverview.bind(store.preferences);
-  t.mock.method(store.preferences, "noteOverview", (...args: Parameters<typeof accept>) => {
-    accept(...args);
-    if (!revoked && args[2].some(row => row.fields.title === bTitle)) {
-      revoked = true;
-      void toggle(removal === "switch" ? "space:cross" : "space:use:" + b.project_id, false);
-    }
-  });
+  assert.equal(await send("再次读取待办摘要", workId), workId);
+  assert.ok(wire[1]![0]!.includes(firstUserMarker), "AST-29: toggling cross-space switch preserves full session history instead of wiping to digest");
+  const round1ToolPayload = JSON.parse(toolResults[1]!) as { messages: Array<{ content: unknown }> };
+  const lastToolText = JSON.stringify(round1ToolPayload.messages.at(-1));
+  assert.ok(lastToolText.includes(bTitle), "fresh overview.read@1 still returns B");
+  assert.ok(!lastToolText.includes(aTitle), "C-09: fresh overview.read@1 no longer returns revoked space A");
+
+  // Turn off master switch space:cross: subsequent read returns neither A nor B, while session history stays intact.
+  await toggleCross(capability.spaceCross, false);
   round = 2;
-  await send(workId, true);
-  assert.ok(revoked && wire[2]!.length > 0, "B was actually delivered to the fresh round before its permission was withdrawn");
-  assert.ok(wire[2]!.every(body => !body.includes(aTitle) && !body.includes(bTitle)), "the model transport receives neither withdrawn title");
+  assert.equal(await send("总开关关闭后再读一次", workId), workId);
+  const round2ToolPayload = JSON.parse(toolResults[2]!) as { messages: Array<{ content: unknown }> };
+  const round2LastTool = JSON.stringify(round2ToolPayload.messages.at(-1));
+  assert.ok(!round2LastTool.includes(aTitle) && !round2LastTool.includes(bTitle), "C-09: space:cross off yields no other project rows");
 });

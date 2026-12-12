@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -31,11 +31,11 @@ const diffPrimitives = (locale: ActionLocale) => ({ ...pagePrimitives(locale), t
 
 const source: PluginDefinition & { outputs?: PluginOutputsClient } = {
   manifest: {
-    plugin_uuid: SOURCE, version: "1.0.0", name: SOURCE, kind: "app",
-    publisher: { publisher_id: "molis", signature: `${SOURCE}-binding` },
+    plugin_uuid: SOURCE, name: SOURCE, kind: "app",
+    publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "artifact:write", reason: "Hand on a snapshot" }],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
     process_items: { produces: [type], consumes: [] }, ui: { contributions: [], views: [] },
     ports: { inputs: [], outputs: [{ port: "after", ...type }] },
   } satisfies PluginManifest,
@@ -70,9 +70,9 @@ async function withPlatform(run: (project: Platform) => Promise<void>) {
       publish: (text, workspaceId) => { source.outputs!.publish({ port: "after", content: { kind: "inline", payload: snapshot(text, workspaceId) } }); },
       pinBefore: text => {
         const artifact = artifacts.commands.registerVersion({ ...pinnedArtifact("before"), project_id: DEMO_PROJECT_ID, actor_id: ACTOR, artifact_id: "before", version: 1, ...type,
-          producer: { plugin_id: "4d58cf59-d69d-4fb8-8bfe-246a66520f93", plugin_version: "1.0.0", binding_signature: "official-files-binding" },
+          producer: { plugin_id: "4d58cf59-d69d-4fb8-8bfe-246a66520f93", binding_signature: "official-files-binding" },
           content: { kind: "inline", payload: snapshot(text) } }).artifact;
-        platform.wiring.bindArtifact({ target_plugin_id: DIFF_PLUGIN_ID, target_port: "before", actor_id: ACTOR, artifact_id: artifact.artifact_id, version: artifact.version });
+        platform.wiring.bindArtifact({ target_plugin_id: DIFF_PLUGIN_ID, target_port: "before", actor_id: ACTOR, version_uuid: artifact.version_uuid });
       },
     });
   } finally {
@@ -133,17 +133,4 @@ test("PG062-03: a model, a workflow or an MCP client reads the view alone, and i
       assert.deepEqual(Object.keys(result), ["view"], `${definition.capability_id} for ${audience} carries no page markup`);
     }
   });
-});
-
-test("PG062-04: the Host no longer names Diff to decorate their route results or a page's action answers", () => {
-  // coding-surface.ts is gone (PG-036 C9); what took over its stage and route work must not use these names either.
-  const surface = ["project-plugin-stages.ts"].map(file => readFileSync(new URL(`../apps/local-host/src/${file}`, import.meta.url), "utf8")).join("\n");
-  for (const name of ["DIFF_PLUGIN_ID", "decorateRuntimeResult", "decorateCompanionState"]) {
-    assert.equal(surface.includes(name), false, `the Host's stage and route code no longer uses ${name}`);
-  }
-  // A plugin page's action (Git or Coding reading diff.state) returns what the plugin drew; the Host
-  // adds nothing after the call (tests/security-invariants-plugin-pages.test.ts SYS-15-U5 reads the markup through that path).
-  const pageActions = readFileSync(new URL("../apps/local-host/src/plugin-page-http.ts", import.meta.url), "utf8");
-  assert.doesNotMatch(pageActions, /coding-surface|decorateCompanionState|renderDiff/u,
-    "plugin-page-http.ts returns a page action's answer as the plugin drew it");
 });

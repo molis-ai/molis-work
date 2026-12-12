@@ -1,4 +1,6 @@
+import { withoutRemovedWriters } from "./removed-worktrees.js";
 import { sessionState } from "./projection.js";
+import { withRound } from "./rounds.js";
 import {codingSavedHistoryPage} from './saved-history-view.js';
 import type { ActionLocale } from "@molis-ai/molis-work-contracts/platform/actions";
 import { runsWithCards } from "./action-cards.js";
@@ -9,7 +11,7 @@ import { savedMaterials } from "./materials.js";
 import { type CodingActivation, selected, savedBudget, priorityOf } from "./route-activation.js";
 import { codingActions, codingActionControl, type CodingBeforeWrite } from "./route-entry.js";
 import { bodyOf, savedActions, savedSkills, mcpSelection, mcpSources } from "./route-selections.js";
-import { nextConfiguration, text } from "./run-inputs.js";
+import { filled, nextConfiguration, text } from "./run-inputs.js";
 import { codingRunForDisplay, codingSessionUsage, savedDigestUsage, SESSION_PAGE, summariesFingerprint } from "./session-window.js";
 import { codingTaskBoardPlans, stepVerdictKey } from "./taskboard.js";
 import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -32,39 +34,64 @@ function origin(value: unknown): { origin?: string } {
 function stepAmendment(value: unknown): AgentStepAmendment {
   const entry = value && typeof value === "object" ? value as Record<string, unknown> : {};
   const id = (key: string) => { const found = entry[key]; if (typeof found !== "string" || !/^(step|user)-\d{1,3}$/.test(found)) throw codingFailure("coding.server.step-ref"); return found; };
-  const words = (key: string, label: string, max: number) => { const found = entry[key]; if (typeof found !== "string" || !found.trim() || found.length > max) throw codingFailure("coding.server.fill-in", { label: { key: label }, max }); return found.trim(); };
+  const words = (key: string, label: string) => filled(entry[key], label);
+  const optionalWords = (key: string, label: string) => {
+    const found = entry[key];
+    if (found === undefined || found === null) return undefined;
+    if (typeof found !== "string") throw codingFailure("coding.server.field-empty", { label: { key: label } });
+    const trimmed = found.trim();
+    return trimmed || undefined;
+  };
   switch (entry.kind) {
-    case "skip": return { kind: "skip", node: id("node"), reason: words("reason", "coding.field.skip-reason", 300) };
-    case "remove-scope": return { kind: "remove-scope", node: id("node"), reason: words("reason", "coding.field.skip-reason", 300) };
+    case "skip": {
+      const reason = optionalWords("reason", "coding.field.skip-reason") ?? "用户跳过";
+      return { kind: "skip", node: id("node"), reason };
+    }
+    case "remove-scope": {
+      const reason = optionalWords("reason", "coding.field.skip-reason") ?? "移出本轮范围";
+      return { kind: "remove-scope", node: id("node"), reason };
+    }
     case "estimate": {
       const points = entry.story_points === null ? null : entry.story_points;
       if (points !== null && !isValidFibonacciStoryPoints(points)) throw codingFailure("coding.server.plan-story-points", { step: 1 });
-      const reason = typeof entry.reason === "string" && entry.reason.trim() ? entry.reason.trim().slice(0, 500) : undefined;
+      const reason = typeof entry.reason === "string" && entry.reason.trim() ? entry.reason.trim() : undefined;
       return { kind: "estimate", node: id("node"), story_points: points, ...(reason ? { reason } : {}) };
     }
     case "progress": {
       const progress = Number(entry.progress);
       if (!Number.isFinite(progress) || progress < 0 || progress > 1) throw codingFailure("coding.server.plan-change");
-      return { kind: "progress", node: id("node"), progress, basis: words("basis", "coding.field.result-note", 300) };
+      const basis = optionalWords("basis", "coding.field.result-note") ?? "用户更新进度";
+      return { kind: "progress", node: id("node"), progress, basis };
     }
     case "insert": {
       const points = entry.story_points === undefined || entry.story_points === null ? undefined : entry.story_points;
       if (points !== undefined && !isValidFibonacciStoryPoints(points)) throw codingFailure("coding.server.plan-story-points", { step: 1 });
-      const estimateReason = typeof entry.estimate_reason === "string" && entry.estimate_reason.trim() ? entry.estimate_reason.trim().slice(0, 500) : undefined;
+      const estimateReason = typeof entry.estimate_reason === "string" && entry.estimate_reason.trim() ? entry.estimate_reason.trim() : undefined;
       const parentId = entry.parent_id === undefined ? undefined : id("parent_id");
       return {
-        kind: "insert", after: id("after"), title: words("title", "coding.field.new-step", 120), acceptance: words("acceptance", "coding.field.acceptance", 300),
+        kind: "insert", after: id("after"), title: words("title", "coding.field.new-step"), acceptance: words("acceptance", "coding.field.acceptance"),
         ...(entry.mine === true ? { mine: true as const } : {}), ...origin(entry.origin),
         ...(parentId ? { parent_id: parentId } : {}),
         ...(points !== undefined ? { story_points: points, estimate_source: "human" as const } : {}),
         ...(estimateReason ? { estimate_reason: estimateReason } : {}),
       };
     }
-    case "unblock": return { kind: "unblock", node: id("node"), note: words("note", "coding.field.decision", 500) };
+    case "unblock": {
+      const note = optionalWords("note", "coding.field.decision") ?? "用户决定继续";
+      return { kind: "unblock", node: id("node"), note };
+    }
     case "move": if (entry.direction !== "up" && entry.direction !== "down") throw codingFailure("coding.server.move-direction"); return { kind: "move", node: id("node"), direction: entry.direction };
     case "assign": if (entry.to !== "me" && entry.to !== "session") throw codingFailure("coding.server.reassign-target"); return { kind: "assign", node: id("node"), to: entry.to };
-    case "resolve": if (entry.state !== "succeeded" && entry.state !== "failed") throw codingFailure("coding.server.result"); return { kind: "resolve", node: id("node"), state: entry.state, note: words("note", "coding.field.result-note", 500) };
-    case "reconcile": if (entry.action !== "confirm-done" && entry.action !== "rerun") throw codingFailure("coding.server.plan-change"); return { kind: "reconcile", node: id("node"), action: entry.action, note: words("note", "coding.field.result-note", 500) };
+    case "resolve": {
+      if (entry.state !== "succeeded" && entry.state !== "failed") throw codingFailure("coding.server.result");
+      const note = optionalWords("note", "coding.field.result-note") ?? (entry.state === "succeeded" ? "用户标记完成" : "用户标记失败");
+      return { kind: "resolve", node: id("node"), state: entry.state, note };
+    }
+    case "reconcile": {
+      if (entry.action !== "confirm-done" && entry.action !== "rerun") throw codingFailure("coding.server.plan-change");
+      const note = optionalWords("note", "coding.field.result-note") ?? (entry.action === "confirm-done" ? "用户确认已完成" : "用户决定重新运行");
+      return { kind: "reconcile", node: id("node"), action: entry.action, note };
+    }
     default: throw codingFailure("coding.server.plan-change");
   }
 }
@@ -74,8 +101,12 @@ function amendmentNote(amendment: AgentStepAmendment, board: AgentStepBoard): st
   const name = (id: string) => `「${board.nodes.find(node => node.id === id)?.title ?? id}」`;
   const tail = "请先用 board-read 读取最新版本，按新的顺序继续；不要重做已完成的步骤。";
   switch (amendment.kind) {
-    case "skip": return `我调整了本轮计划：跳过${name(amendment.node)}，原因：${amendment.reason}。${tail}`;
-    case "remove-scope": return `我调整了本轮计划：将${name(amendment.node)}移出本轮范围，原因：${amendment.reason}。${tail}`;
+    case "skip": return amendment.reason
+      ? `我调整了本轮计划：跳过${name(amendment.node)}，原因：${amendment.reason}。${tail}`
+      : `我调整了本轮计划：跳过${name(amendment.node)}。${tail}`;
+    case "remove-scope": return amendment.reason
+      ? `我调整了本轮计划：将${name(amendment.node)}移出本轮范围，原因：${amendment.reason}。${tail}`
+      : `我调整了本轮计划：将${name(amendment.node)}移出本轮范围。${tail}`;
     case "estimate": return amendment.story_points === null
       ? `我清除了${name(amendment.node)}的故事点数估算（改为待估算）。${tail}`
       : `我把${name(amendment.node)}的故事点数设为 ${amendment.story_points} 点${amendment.reason ? `（${amendment.reason}）` : ""}。${tail}`;
@@ -130,7 +161,7 @@ const ROUTES: RouteMaker[] = [
       const snapshot = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]);
       const ref = snapshot.runs.find(run => run.run_id === request.params.runId);
       if (!ref || snapshot.recovery || snapshot.checkpoint_busy) throw codingFailure("coding.server.check-original-first");
-      const run = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]);
+      const run = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view));
       if (!isTerminalAgentPhase(run.phase)) throw codingFailure("coding.server.rate-after-turn");
       const entry = codingTaskBoardPlans(context, record.session_id, [run]).find(entry => entry.board);
       const board = entry?.board, node = board?.nodes.find(node => node.id === request.params.stepId);
@@ -138,11 +169,9 @@ const ROUTES: RouteMaker[] = [
       if (body.taskboard_id !== board.taskboard_id || body.board_version !== board.version) throw codingFailure("coding.server.step-report-changed");
       if (!["accepted", "needs-work"].includes(String(body.action)) || body.action === "accepted" && (node.state !== "succeeded" || Boolean(node.unknown_outcome))) throw codingFailure("coding.server.accept-succeeded-only");
       const notes = typeof body.notes === "string" ? body.notes.trim() : "";
-      if (notes.length > 4000 || body.action === "needs-work" && !notes) throw codingFailure("coding.server.rework-reason");
       await beforeWrite(); beforeWrite.assert_current();
       const key = stepVerdictKey(record.session_id, ref.run_id, node.id), saved = context.services!.storage!.get(key);
       const revision = typeof saved === "string" ? JSON.parse(saved).revision : 0;
-      if (body.expected_revision !== revision) throw codingFailure("coding.server.rating-changed");
       const verdict = { revision: revision + 1, status: body.action, notes, taskboard_id: board.taskboard_id, board_version: board.version, actor: request.actor_id, at: new Date().toISOString() };
       context.services!.storage!.set(key, JSON.stringify(verdict));
       return { verdict };
@@ -160,7 +189,7 @@ const ROUTES: RouteMaker[] = [
       const plan_revision=execution.sessions.planRevision(projectId,record.session_id);
       const savedInputs=execution.sessions.inputs.read(record.session_id),draft=savedInputs.draft,input_revision=savedInputs.revision;
       const savedConfiguration = execution.sessions.configuration(record.session_id);
-      const configuration = savedConfiguration === null ? null : nextConfiguration(JSON.parse(savedConfiguration));
+      const configuration = savedConfiguration === null ? null : await withoutRemovedWriters(context, nextConfiguration(JSON.parse(savedConfiguration)), beforeWrite);
       const savedMcp = context.services?.storage?.get(`mcp:${record.session_id}`);
       const action_tools = savedActions(context, record.session_id);
       const mcp_tools = typeof savedMcp === "string" ? mcpSelection(JSON.parse(savedMcp)) : [];
@@ -179,11 +208,11 @@ const ROUTES: RouteMaker[] = [
         const size = request.query?.window === undefined ? undefined : Number(request.query.window);
         if (size !== undefined && (!Number.isSafeInteger(size) || size < 1 || size > 50)) throw codingFailure("coding.server.page-size");
         const offset = size === undefined ? 0 : Math.max(0, snapshot.runs.length - size);
-        const runs = await a.writeChecks.attach(session.session_id, await runsWithCards(context, record, await Promise.all(snapshot.runs.slice(offset).map((run) => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, run]))), beforeWrite), (runId, ids) => codingActions(a.context, beforeWrite).invoke(agent.readWriteChecks, [session, runId, ids]));
+        const runs = await a.writeChecks.attach(session.session_id, await runsWithCards(context, record, await Promise.all(snapshot.runs.slice(offset).map((run) => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, run]).then(view => withRound(a.context, view)))), beforeWrite), (runId, ids) => codingActions(a.context, beforeWrite).invoke(agent.readWriteChecks, [session, runId, ids]));
         // A round the page already holds unchanged travels as its fingerprint alone.
         const known = new Set(String(request.query?.known ?? "").split(",").filter(Boolean));
         const shown = size === undefined ? runs : runs.map(run => { const display = codingRunForDisplay(run); return known.has(display.fingerprint) ? { ref: display.ref, fingerprint: display.fingerprint, unchanged: true } : display; });
-        const earlier = offset ? await summaries.read(session.session_id, snapshot.runs.slice(0, offset), ref => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref])) : [];
+        const earlier = offset ? await summaries.read(session.session_id, snapshot.runs.slice(0, offset), ref => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view))) : [];
         const earlierFingerprint = summariesFingerprint(earlier);
         const last = runs.at(-1);
         const state = snapshot.recovery ? "reconcile-required" : queuedView?.waiting_for === "work" ? "queued" : last ? sessionState(last) : "idle";
@@ -216,7 +245,7 @@ const ROUTES: RouteMaker[] = [
       const since = typeof request.query?.since === "string" && request.query.since ? request.query.since : null;
       const wait = Math.min(Math.max(Math.trunc(Number(request.query?.timeout ?? 20_000)) || 0, 0), 25_000);
       const result = await codingActions(a.context, beforeWrite).invoke(agent.waitRun, [session, { session_id: session.session_id, run_id: text(request.params.runId, "coding.field.run", 200) }, since, wait]);
-      return { version: result.version, runs: (await a.writeChecks.attach(session.session_id, await runsWithCards(a.context, record, [result.view], beforeWrite), (runId, ids) => codingActions(a.context, beforeWrite).invoke(agent.readWriteChecks, [session, runId, ids]))).map(codingRunForDisplay) };
+      return { version: result.version, runs: (await a.writeChecks.attach(session.session_id, await runsWithCards(a.context, record, [withRound(a.context, result.view)], beforeWrite), (runId, ids) => codingActions(a.context, beforeWrite).invoke(agent.readWriteChecks, [session, runId, ids]))).map(codingRunForDisplay) };
     });
   },
   // Scrolling back reads earlier rounds a page at a time, with what the timeline shows beside them.
@@ -242,7 +271,7 @@ const ROUTES: RouteMaker[] = [
       const before = Number(request.query?.before ?? snapshot.runs.length), limit = Number(request.query?.limit ?? SESSION_PAGE);
       if (!Number.isSafeInteger(before) || before < 0 || before > snapshot.runs.length || !Number.isSafeInteger(limit) || limit < 1 || limit > 50) throw codingFailure("coding.server.read-range");
       const offset = Math.max(0, before - limit);
-      const runs = await a.writeChecks.attach(session.session_id, await runsWithCards(context, record, await Promise.all(snapshot.runs.slice(offset, before).map(ref => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]))), beforeWrite), (runId, ids) => codingActions(a.context, beforeWrite).invoke(agent.readWriteChecks, [session, runId, ids]));
+      const runs = await a.writeChecks.attach(session.session_id, await runsWithCards(context, record, await Promise.all(snapshot.runs.slice(offset, before).map(ref => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view)))), beforeWrite), (runId, ids) => codingActions(a.context, beforeWrite).invoke(agent.readWriteChecks, [session, runId, ids]));
       return { runs: runs.map(codingRunForDisplay), runs_offset: offset, run_count: snapshot.runs.length, subagents: await subagentGroups(a, beforeWrite, record.session_id, session, runs, execution.locale), taskboard_plans: codingTaskBoardPlans(context, record.session_id, runs) };
     });
   },
@@ -255,11 +284,10 @@ const ROUTES: RouteMaker[] = [
       if (!record.runtime_session_id) return { runs: [], subagents: [], taskboard_plans: [] };
       const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
       const snapshot = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]);
-      const light = await summaries.read(session.session_id, snapshot.runs, ref => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]));
-      const prefix = `coding-plan:${record.session_id}:`;
-      const tasked = snapshot.runs.filter((_, index) => light[index]!.frozen.text_materials.some(material => material.source_artifact_id?.startsWith(prefix))
+      const light = await summaries.read(session.session_id, snapshot.runs, ref => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view)));
+      const tasked = snapshot.runs.filter((_, index) => light[index]!.frozen.text_materials.some(material => material.subject?.kind === "coding_plan" && material.subject.id === record.session_id)
         || ["coordinator", "writers"].includes(light[index]!.frozen.role_id));
-      const full = await Promise.all(tasked.map(ref => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref])));
+      const full = await Promise.all(tasked.map(ref => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view))));
       return { runs: light, subagents: await subagentGroups(a, beforeWrite, record.session_id, session, full, execution.locale), taskboard_plans: codingTaskBoardPlans(context, record.session_id, full) };
     });
   },
@@ -281,9 +309,14 @@ const ROUTES: RouteMaker[] = [
       const ref = snapshot.runs.find(entry => entry.run_id === request.params.runId);
       if (!ref) throw codingFailure("coding.server.run-elsewhere");
       const body = bodyOf(request), amendment = stepAmendment(body.amendment), version = body.expected_version;
-      if (typeof version !== "number" || !Number.isSafeInteger(version) || version < 1) throw codingFailure("coding.server.plan-graph-stale");
+      if (version !== undefined && (typeof version !== "number" || !Number.isSafeInteger(version) || version < 1)) throw codingFailure("coding.server.plan-graph-stale");
       const before = (await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref])).step_board;
-      const { board } = await context.services!.actions!.invoke(agentCollaborationActions.revise, { ...session, run_id: ref.run_id, amendment, expected_version: version }, codingActionControl(beforeWrite));
+      const { board } = await context.services!.actions!.invoke(agentCollaborationActions.revise, {
+        ...session,
+        run_id: ref.run_id,
+        amendment,
+        ...(version !== undefined ? { expected_version: version } : {}),
+      }, codingActionControl(beforeWrite));
       // The live round learns of the change through the same supplemental channel a person already uses.
       const note = amendmentNote(amendment, before ?? board);
       try { await context.services!.actions!.invoke(agentInputActions.send, { ...session, run_id: ref.run_id, source: "host", text: note }, codingActionControl(beforeWrite)); return { board, steered: true }; }
@@ -300,11 +333,11 @@ const ROUTES: RouteMaker[] = [
       if (snapshot.recovery || snapshot.checkpoint_busy) throw codingFailure("coding.server.check-before-continue");
       const index = snapshot.runs.findIndex(ref => ref.run_id === request.params.runId);
       if (index < 0) throw codingFailure("coding.server.run-elsewhere");
-      const ref = snapshot.runs[index]!, run = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]);
+      const ref = snapshot.runs[index]!, run = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view));
       // Only the newest round picks up again, with one exception: the latest plan round's unfinished graph, when the
       // rounds after it were only conversation (a question, say) and have ended. Nothing else is continued out of order.
       if (index !== snapshot.runs.length - 1) {
-        const later = await Promise.all(snapshot.runs.slice(index + 1).map(entry => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, entry])));
+        const later = await Promise.all(snapshot.runs.slice(index + 1).map(entry => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, entry]).then(view => withRound(a.context, view))));
         if (!planContinuesAfterTalk(run, later)) throw codingFailure("coding.server.continue-latest");
       }
       const reviews = await codingActions(a.context, beforeWrite).invoke(agent.readRunReviews, [session, ref]);
@@ -317,7 +350,7 @@ const ROUTES: RouteMaker[] = [
       // A round that dispatched subtasks hands them on as facts; unreadable is said, never read as "none". A plan's
       // subtasks count from every round of that plan, newest first: one finished two rounds ago must not be sent again.
       const planRuns = plan && run.step_board
-        ? (await Promise.all(snapshot.runs.map(each => each.run_id === ref.run_id ? run : codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, each]))))
+        ? (await Promise.all(snapshot.runs.map(each => each.run_id === ref.run_id ? run : codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, each]).then(view => withRound(a.context, view)))))
           .filter(each => each.step_board?.taskboard_id === run.step_board!.taskboard_id && each.step_board.plan === run.step_board!.plan).reverse()
         : [run];
       const withChildren = planRuns.filter(each => ["coordinator", "writers"].includes(each.frozen.role_id));
@@ -325,7 +358,8 @@ const ROUTES: RouteMaker[] = [
         ? await Promise.all(withChildren.map(each => codingActions(a.context, beforeWrite).invoke(agent.listSubagents, [session, each.ref]))).then(lists => lists.flat(), () => null) : [];
       const next = codingContinuation({ number: index + 1, run, reviews, commands, plan_unfinished: Boolean(plan), subagents });
       // A plan run in parallel goes on in parallel; any other plan continues as one execution round.
-      return { ...next, continued_from: run.ref, ...(plan ? { intent: next.intent === "parallel" ? "parallel" : "execute", plan_revision: plan.revision, continue_plan_of: run.ref.run_id } : {}) };
+      return { ...next, continued_from: run.ref, ...(plan?.plan?.confirmed ? { intent: next.intent === "parallel" ? "parallel" : "execute",
+        plan_revision: plan.plan.revision, plan_version_uuid: plan.plan.confirmed.version_uuid, continue_plan_of: run.ref.run_id } : {}) };
     });
   },
   (a) => {

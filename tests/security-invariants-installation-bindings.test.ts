@@ -1,25 +1,33 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { captureHostLog, collectRetained, directoryForHome, forgetHomeChoicesOf, homeAgentDefinitions, mayUseInstallationSlot, pluginImageNamespace, ProjectDeletionService, withConnectorConnections, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import {
+  captureHostLog,
+  collectRetained,
+  forgetHomeChoicesOf,
+  homeAgentDefinitions,
+  mayUseInstallationSlot,
+  pluginBindingScope,
+  pluginImageNamespace,
+  ProjectDeletionService,
+  withConnectorConnections,
+  type HostLogEntry,
+} from "@molis-ai/molis-work-app-local-host";
 import { runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
 import { ownerFilesProbe, ownerFilesProject } from "./fixtures/plugin-owner-files.js";
-
 import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
-// S-71 (docs/system/SECURITY-INVARIANTS.md; s57-connections-extension §4.2, BL-596): the accounts a plugin was bound to are the person's
-// authorization for an installation. Batch 109-3: a plugin is installed once, in the Home's one install table, and runs in every project it
-// is added to; its slots (`plugin-installation:<id>`) and its record bindings under every project go with that installation's uninstall,
-// asked of `heldInstalls`, the one reading of that table: an uninstall that keeps only private data no longer counts, a table that cannot
-// be read keeps the bindings, and a binding no installation holds goes when a project is deleted. A first install of an identity nobody
-// has installed takes the bindings left over first (a table that still cannot be read refuses it).
+
+// S-71 / SLIM-03 (Decision 70): installation slots (`plugin-installation:<uuid>`) and per-record bindings
+// (`plugin-installation:<uuid>/project:<id>/record:<key>`) are lasting authorizations keyed by plugin UUID.
+// Uninstall and reinstall of the same UUID never clear them; only explicit user unbind or project deletion
+// (for that deleted project's `per_record` bindings) clears them.
 
 const PROBE = "bindings", OTHER = "bindingsother";
 
@@ -55,108 +63,70 @@ async function world(t: TestContext, projectCount: number) {
   const uninstall = (index: number, installId: string, retain: boolean) => open(index).platform.runtime.uninstall(installId, { retain_private_data: retain });
   const bind = (pluginId: string, scope: string, slot: string) =>
     withConnectorConnections(home, store => store.bind({ scopeId: scope, pluginId, slotId: slot, serviceId: "github", connectionId: connection.connection_id }));
+  const unbind = (pluginId: string, scope: string, slot: string) =>
+    withConnectorConnections(home, store => store.unbind(scope, pluginId, slot));
   const bound = (pluginId: string, scope: string, slot: string) => withConnectorConnections(home, store => store.binding(scope, pluginId, slot)) !== null;
   const account = () => withConnectorConnections(home, store => store.get(connection.connection_id));
-  /** Installs without starting: what the Runtime says of the install itself. */
-  const attempt = (index: number) => open(index).platform.runtime.install({ definition: probe.withoutFiles(), deployment: "local", grants: probe.permissions });
-  /** The Runtime's records of the plugin in one project: what a refused install left there. */
+  /** The Runtime's records of the plugin in one project. */
   const records = (index: number) => open(index).platform.runtime.list().filter(record => record.plugin_id === probe.id);
   /** Installs the package to run in the sandbox, without starting it: its image slots are the Home's, per installation. */
   const sandboxed = (index: number) => open(index).platform.runtime.install({ definition: { ...probe.withoutFiles(), execution: "sandbox" }, deployment: "local", grants: probe.permissions }).install;
-  return { home, projects, probe, sandboxed, other, install, attempt, uninstall, bind, bound, account, records, closeProject, connection };
+  return { home, projects, probe, sandboxed, other, install, uninstall, bind, unbind, bound, account, records, closeProject, connection };
 }
 
-/**
- * A Home that still cannot be read refuses the install with the platform's code, and tells the person to mend the library: retrying is
- * refused the same way until it can be read (BL-596 review, #1311 comment 6408434114).
- */
-const refusedUnreadable = (run: () => unknown, message?: string) => assert.throws(run, (error: { code?: string; message?: string }) => {
-  assert.equal(error.code, "plugin.executor_failed");
-  assert.match(error.message ?? "", /读不了.*修好/u);
-  assert.doesNotMatch(error.message ?? "", /重试/u, "a retry is refused the same way: the message names what to mend instead");
-  return true;
-}, message);
-
-test("S-71 RAC-861 the installation slot and its record bindings under every project go with the uninstall of the Home's one installation, never those of an identity that begins like it", { timeout: 120_000 }, async t => {
+test("S-71 SLIM-03 RAC-861 uninstall preserves the installation slot and record bindings under every project until explicitly unbound", { timeout: 120_000 }, async t => {
   const w = await world(t, 2), id = await w.install(0);
-  assert.equal(await w.install(1), id, "the same plugin and publisher is the Home's one installation, in every project it runs in");
+  assert.equal(await w.install(1), id, "the same plugin UUID is the Home's one installation in every project it runs in");
   const otherId = id + "0";
   const slot = pluginBindingScope({ install_id: id }), recordA = pluginBindingScope({ install_id: id, project_id: w.projects[0]!.project_id, record_key: "src-1" });
   const recordB = pluginBindingScope({ install_id: id, project_id: w.projects[1]!.project_id, record_key: "src-1" });
-  // An identity that only begins like this one, and another plugin's slot, are not this installation's.
   const neighbour = [pluginBindingScope({ install_id: otherId }), pluginBindingScope({ install_id: otherId, project_id: w.projects[0]!.project_id, record_key: "src-1" })];
   const mine: Array<[string, string, string]> = [[w.probe.id, slot, "account"], [w.probe.id, recordA, "feed"], [w.probe.id, recordB, "feed"]];
   const theirs: Array<[string, string, string]> = [[w.probe.id, neighbour[0]!, "account"], [w.probe.id, neighbour[1]!, "feed"], [w.other.id, pluginBindingScope({ install_id: "plugin-install-other" }), "account"]];
   for (const [pluginId, scope, binding] of [...mine, ...theirs]) w.bind(pluginId, scope, binding);
   const state = () => [...mine, ...theirs].map(([pluginId, scope, binding]) => w.bound(pluginId, scope, binding));
 
-  // B27-UN-02: the uninstall takes everything of the installation, so nothing stays behind to be said to the person taking it off.
   assert.deepEqual(await collectRetained(w.projects[0]!.project_id, id, async () => { await w.uninstall(0, id, false); }), []);
-  assert.deepEqual(state(), [false, false, false, true, true, true], "the slot and its record bindings in both projects went; nothing of the identity next to it");
+  assert.deepEqual(state(), [true, true, true, true, true, true], "uninstall never clears installation slot or per-record bindings");
+  // Explicit user unbind clears only the unbound scopes; neighbours and account stay untouched.
+  for (const [pluginId, scope, binding] of mine) w.unbind(pluginId, scope, binding);
+  assert.deepEqual(state(), [false, false, false, true, true, true], "explicit unbind removes only this plugin's unbound scopes");
   assert.equal(w.account()?.connection_id, w.connection.connection_id, "the account itself stays");
 });
 
-test("S-71 RAC-862 an uninstall that keeps only private data takes the slot: a reinstall binds again", { timeout: 120_000 }, async t => {
+test("S-71 SLIM-03 RAC-862 uninstall keeping private data and reinstall of the same UUID preserve the installation slot and record bindings", { timeout: 120_000 }, async t => {
   const w = await world(t, 2), id = await w.install(0);
   await w.install(1);
   const slot = pluginBindingScope({ install_id: id });
+  const recordA = pluginBindingScope({ install_id: id, project_id: w.projects[0]!.project_id, record_key: "src-1" });
   w.bind(w.probe.id, slot, "account");
+  w.bind(w.probe.id, recordA, "feed");
+
   await w.uninstall(0, id, true);
-  assert.equal(w.bound(w.probe.id, slot, "account"), false,
-    "the installation keeps its private data, but nothing of what the person authorized, though another project runs it too");
+  assert.equal(w.bound(w.probe.id, slot, "account"), true, "retaining uninstall preserves the installation slot");
+  assert.equal(w.bound(w.probe.id, recordA, "feed"), true, "retaining uninstall preserves the per-record binding");
+
+  assert.equal(await w.install(0), id, "reinstalling the same UUID reuses the stable install_id");
+  assert.equal(w.bound(w.probe.id, slot, "account"), true, "reinstalled same UUID retains the installation slot");
+  assert.equal(w.bound(w.probe.id, recordA, "feed"), true, "reinstalled same UUID retains the per-record binding");
 });
 
-test("S-71 RAC-863 a Home that cannot be read all the way through keeps the bindings, and says so", { timeout: 120_000 }, async t => {
-  const w = await world(t, 3), id = await w.install(0);
-  const slot = pluginBindingScope({ install_id: id });
-  w.bind(w.probe.id, slot, "account");
-  // Batch 109-3: every installation is in the Home's one install table, and a partition's library holds none, so a project library gone from
-  // disk hides nothing. What cannot be read is that table itself: a fresh read of it is refused (the running platform's own connection stays).
-  const table = join(w.home, "plugin-runtime", "plugin-runtime.db");
-  rmSync(w.projects[2]!.database_path, { force: true });
-  chmodSync(table, 0o000);
-  const entries: HostLogEntry[] = [], restore = captureHostLog(entries);
-  let retained: unknown;
-  try { retained = await collectRetained(w.projects[0]!.project_id, id, async () => { await w.uninstall(0, id, false); }); } finally { restore(); chmodSync(table, 0o600); }
-  assert.equal(w.bound(w.probe.id, slot, "account"), true, "the slot is kept: a binding left is an unused row, one taken from an installation in use is not");
-  assert.deepEqual(retained, [{ kind: "installation_binding", reason: "inventory_unavailable" }], "B27-UN-02: and the person taking it off is told why");
-  assert.ok(entries.some(entry => entry.area === "connections" && entry.event === "installation_holders_unreadable"), JSON.stringify(entries));
-});
-
-test("S-71 RAC-863 B27-UN-02 one uninstall reads who still has the installation once: what it kept for a table it could not read, a later read in the same uninstall does not take", { timeout: 120_000 }, async t => {
-  const w = await world(t, 1), id = await w.install(0);
-  const slot = pluginBindingScope({ install_id: id });
-  w.bind(w.probe.id, slot, "account");
-  // A folder the person let this installation read from the Home: a platform record that goes with the last place the installation is in.
-  const folder = join(w.home, "chosen"); mkdirSync(folder);
-  const directories = directoryForHome(w.home), connected = directories.connect({ plugin_id: w.probe.id, project_id: null, actor_id: LOCAL_PERSON_ACTOR_ID,
-    install_id: id, installation_generation: "g1", name: "Bindings", assertCurrent() {} });
-  t.after(() => connected.dispose());
-  const grant = await directories.select({ plugin_id: w.probe.id, project_id: null, actor_id: LOCAL_PERSON_ACTOR_ID }, async () => ({ status: "picked", path: folder }));
-  assert.ok(grant);
-  // The table cannot be read the first time anyone asks, and can be read again right after: every later read in the same uninstall would see
-  // the installation gone and take what the first decision kept.
-  const table = join(w.home, "plugin-runtime", "plugin-runtime.db"), seen: HostLogEntry[] = [];
-  let readable = false;
-  const mend = () => { if (!readable) { readable = true; chmodSync(table, 0o600); } };
-  const stopLog = captureHostLog(Object.assign(seen, { push(entry: HostLogEntry) { if (entry.event === "installation_holders_unreadable") mend(); return Array.prototype.push.call(seen, entry); } }));
-  chmodSync(table, 0o000);
-  let retained: unknown;
-  try { retained = await collectRetained(w.projects[0]!.project_id, id, async () => { await w.uninstall(0, id, false); }); } finally { stopLog(); mend(); }
-  assert.equal(w.bound(w.probe.id, slot, "account"), true, "the binding is kept, as the person was told");
-  assert.deepEqual(retained, [{ kind: "installation_binding", reason: "inventory_unavailable" }], "the person taking it off is told it was kept, and why");
-  assert.ok((await directories.list()).some(item => item.grant_id === grant.grant_id), "the data goes, but the Home-level folder grant is kept on the same answer");
-  // That the uninstall read once is shown by the two kept above (a later read would have found the table and taken them); this only says the
-  // unreadable table is logged once.
-  assert.equal(seen.filter(entry => entry.event === "installation_holders_unreadable").length, 1, `the unreadable table is logged once: ${JSON.stringify(seen.map(entry => entry.event))}`);
-});
-
-test("S-71 RAC-864 deleting the projects an installation runs in leaves its slot while the Home has it installed; a binding no installation holds goes in the same pass", { timeout: 120_000 }, async t => {
+test("S-71 SLIM-03 RAC-864 deleting a project removes only that project's per_record bindings and preserves installation slots and other projects' bindings even after uninstall", { timeout: 120_000 }, async t => {
   const w = await world(t, 2), id = await w.install(0);
   await w.install(1);
-  const slot = pluginBindingScope({ install_id: id }), orphan = pluginBindingScope({ install_id: id + "0" });
+  const slot = pluginBindingScope({ install_id: id });
+  const uninstalledSlot = pluginBindingScope({ install_id: id + "0" });
+  const record0 = pluginBindingScope({ install_id: id, project_id: w.projects[0]!.project_id, record_key: "src-1" });
+  const record1 = pluginBindingScope({ install_id: id, project_id: w.projects[1]!.project_id, record_key: "src-1" });
+  const uninstalledRecord1 = pluginBindingScope({ install_id: id + "0", project_id: w.projects[1]!.project_id, record_key: "src-1" });
   w.bind(w.probe.id, slot, "account");
-  w.bind(w.probe.id, orphan, "account");
+  w.bind(w.probe.id, uninstalledSlot, "account");
+  w.bind(w.probe.id, record0, "feed");
+  w.bind(w.probe.id, record1, "feed");
+  w.bind(w.probe.id, uninstalledRecord1, "feed");
+  // Uninstall keeping data before deleting project 1: project deletion must clear project 1's per_record bindings,
+  // while preserving project 0's per_record bindings and installation slots of both installed and uninstalled plugins.
+  await w.uninstall(0, id, true);
   const service = new ProjectDeletionService(withMolisWorkProjectCatalog, { isPanelAlive: () => false, releaseProject: async () => {} });
   const remove = async (index: number) => {
     const project = w.projects[index]!;
@@ -165,49 +135,40 @@ test("S-71 RAC-864 deleting the projects an installation runs in leaves its slot
     assert.equal(result.deletion.cleanup_state, "complete");
   };
   await remove(1);
-  assert.deepEqual([w.bound(w.probe.id, slot, "account"), w.bound(w.probe.id, orphan, "account")], [true, false],
-    "the installation is still the Home's: its slot stays; the identity that begins like it is held by no one and goes");
+  assert.equal(w.bound(w.probe.id, record1, "feed"), false, "deleting project 1 removes its per_record binding");
+  assert.equal(w.bound(w.probe.id, uninstalledRecord1, "feed"), false, "deleting project 1 removes uninstalled plugins' per_record bindings in project 1");
+  assert.equal(w.bound(w.probe.id, record0, "feed"), true, "deleting project 1 leaves project 0's per_record binding intact");
+  assert.equal(w.bound(w.probe.id, slot, "account"), true, "deleting project 1 preserves the uninstalled plugin's installation slot");
+  assert.equal(w.bound(w.probe.id, uninstalledSlot, "account"), true, "deleting project 1 never sweeps another uninstalled plugin's installation slot");
+
   await remove(0);
-  assert.equal(w.bound(w.probe.id, slot, "account"), true, "deleting a project does not uninstall the Home's installation, so its slot stays");
+  assert.equal(w.bound(w.probe.id, record0, "feed"), false, "deleting project 0 removes project 0's per_record binding");
+  assert.equal(w.bound(w.probe.id, slot, "account"), true, "installation slot persists until explicitly unbound");
+  w.unbind(w.probe.id, slot, "account");
+  assert.equal(w.bound(w.probe.id, slot, "account"), false, "explicit unbind clears the installation slot");
   assert.equal(w.account()?.connection_id, w.connection.connection_id, "the account itself stays");
 });
 
-test("S-71 RAC-866 an identity no place has installed starts again without the bindings an unreadable install table let it keep; a table that still cannot be read refuses the install; a slot the installed identity holds stays", { timeout: 240_000 }, async t => {
+test("S-71 SLIM-03 RAC-866 reinstall of the same UUID succeeds without pre-cleanup gate and preserves existing installation and record bindings", { timeout: 120_000 }, async t => {
   const w = await world(t, 3), id = await w.install(0);
   const slot = pluginBindingScope({ install_id: id }), record = pluginBindingScope({ install_id: id, project_id: w.projects[2]!.project_id, record_key: "src-1" });
-  const bindBoth = () => { w.bind(w.probe.id, slot, "account"); w.bind(w.probe.id, record, "feed"); };
+  w.bind(w.probe.id, slot, "account");
+  w.bind(w.probe.id, record, "feed");
   const both = () => [w.bound(w.probe.id, slot, "account"), w.bound(w.probe.id, record, "feed")];
-  // The record binding sits under project 2, which never had it added, so no uninstall takes it as a project's own.
-  // The Home's install table cannot be read for a moment (a fresh read of it is refused; each running platform keeps its own connection, so
-  // the projects are opened first): whether the identity is installed cannot be told, so nothing is taken from anyone.
-  w.records(1); w.records(2);
-  const table = join(w.home, "plugin-runtime", "plugin-runtime.db");
-  const unreadable = async <T>(run: () => Promise<T> | T): Promise<T> => { chmodSync(table, 0o000); try { return await run(); } finally { chmodSync(table, 0o600); } };
 
-  bindBoth();
-  await unreadable(() => w.uninstall(0, id, false));
-  assert.deepEqual(both(), [true, true], "the uninstall kept the bindings: the install table could not be read");
-  // A first install in another project: nobody has the identity installed, so what was kept goes before it starts.
-  await unreadable(async () => refusedUnreadable(() => w.attempt(1), "a table that still cannot be read refuses the install rather than guess"));
-  assert.deepEqual(both(), [true, true], "the refused install took nothing");
-  assert.deepEqual(w.records(1).map(row => row.state), ["uninstalled"], "the refused install left the Home's uninstalled row as it was");
+  // Uninstall keeping data, then reinstall in another project and again in the same project: no pre-cleanup gate blocks install or clears bindings.
+  await w.uninstall(0, id, true);
+  assert.deepEqual(both(), [true, true], "retaining uninstall keeps installation and per-record bindings");
   assert.equal(await w.install(1), id);
-  assert.deepEqual(both(), [false, false], "the new installation starts with no account of the old one's");
+  assert.deepEqual(both(), [true, true], "reinstall in another project preserves existing bindings");
 
-  // The same for a reinstall in the project that uninstalled it.
-  bindBoth();
-  await unreadable(() => w.uninstall(1, id, false));
-  assert.deepEqual(both(), [true, true]);
-  await unreadable(async () => refusedUnreadable(() => w.attempt(1)));
-  assert.deepEqual(both(), [true, true]);
-  assert.deepEqual(w.records(1).map(row => row.state), ["uninstalled"], "the refused reinstall left the uninstalled row as it was");
+  await w.uninstall(1, id, false);
+  assert.deepEqual(both(), [true, true], "non-retaining uninstall keeps installation and per-record bindings");
   assert.equal(await w.install(1), id);
-  assert.deepEqual(both(), [false, false], "a reinstall binds again, whether or not the table could be read at the uninstall");
+  assert.deepEqual(both(), [true, true], "reinstall after non-retaining uninstall preserves existing bindings");
 
-  // While the identity is installed its slots are the installation's: adding it to another project takes nothing.
-  bindBoth();
   assert.equal(await w.install(2), id);
-  assert.deepEqual(both(), [true, true], "the Home still has it installed");
+  assert.deepEqual(both(), [true, true], "adding to another project preserves existing bindings");
   assert.equal(w.account()?.connection_id, w.connection.connection_id, "the account itself stays");
 });
 
@@ -219,8 +180,8 @@ test("SKC-05 an uninstall removes the installation's Skill settings in every sco
   const w = await world(t, 2), id = await w.install(0), store = homeAgentDefinitions(w.home).skills;
   const here = w.projects[0]!, elsewhere = w.projects[1]!, neighbour = id + "0";
   for (const scope of ["home", here.project_id, elsewhere.project_id]) {
-    assert.equal(store.set(scope, id, "review", "manual", 0, LOCAL_PERSON_ACTOR_ID), "ok");
-    assert.equal(store.set(scope, neighbour, "review", "manual", 0, LOCAL_PERSON_ACTOR_ID), "ok");
+    store.set(scope, id, "review", "manual", LOCAL_PERSON_ACTOR_ID);
+    store.set(scope, neighbour, "review", "manual", LOCAL_PERSON_ACTOR_ID);
   }
   const kept = ["home", here.project_id, elsewhere.project_id].map(scope => store.settings(scope).filter(row => row.install_id === neighbour));
   renameSync(elsewhere.database_path, elsewhere.database_path + ".away");
@@ -237,12 +198,12 @@ test("SKC-05 an uninstall removes the installation's Skill settings in every sco
 // a project Agent, an MCP client, another plugin's call and a delegated call are refused before the account is read.
 test("S-71 UPP-15 only the person, the personal assistant, the person's workflows and the plugin's own work use an installation slot", () => {
   const install_id = "3fd1edc6-18b4-45d3-ad89-a8c47be004b8@molis";
-  const definition = { capability_id: "slots.use", version: 1 } as ActionDefinition;
+  const definition = { capability_id: "slots.use" } as ActionDefinition;
   const as = (caller: Partial<ActionExecutionContext>) => runInPluginAction({ install_id, installation_generation: "1",
     definition, caller: { project_id: "personal", permissions: [], ...caller } as ActionExecutionContext }, () => mayUseInstallationSlot(install_id));
   assert.equal(mayUseInstallationSlot(install_id), true, "the plugin's own work outside any call");
   assert.equal(as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" } }), true, "the person");
-  assert.equal(as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "agent", principal: { kind: "assistant" }, actor_kind: "runtime", audit_actor_id: "assistant:main" }), true, "the personal assistant");
+  assert.equal(as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "agent", principal: { kind: "assistant" }, audit_actor_id: "assistant:main" }), true, "the personal assistant");
   assert.equal(as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "workflow", principal: { kind: "workflow", workflow_id: LOCAL_PERSON_ACTOR_ID } }), true, "the person's workflow");
   assert.equal(as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, plugin_install_id: install_id }), true, "the plugin's own call");
   assert.equal(as({ actor_id: "agent:project-a", audience: "agent", principal: { kind: "assistant" } }), false, "a project Agent");
@@ -276,15 +237,15 @@ test("S-71 B27-UN-02 the image slots bound for a package that an uninstall keeps
   assert.deepEqual(kept(read), [false]);
   // Another place still has the installation installed (the answer read says so): they are that place's too, so they stay, and that is not said.
   const elsewhere = chosen(), at = "2026-12-02T00:00:00.000Z";
-  const record: PluginInstanceRecord = { install_id: elsewhere, installation_generation: "generation-1", plugin_id: randomUUID(), version: "1.0.0",
-    publisher_id: "example", publisher_signature: "elsewhere", publisher_trust: "host", manifest_digest: "digest", deployment: "local", selected_entrypoint: "main",
+  const record: PluginInstanceRecord = { install_id: elsewhere, installation_generation: "generation-1", plugin_id: randomUUID(), 
+    publisher_id: "example", manifest_digest: "digest", deployment: "local", selected_entrypoint: "main",
     grants: [], execution: "sandbox", state: "running", recovery_count: 0, last_error_code: null, installed_at: at, updated_at: at, uninstalled_at: null, retain_private_data: false };
   assert.deepEqual(await uninstall(elsewhere, [{ record, manifest: null, scope: { kind: "home" } }]), [], "still installed elsewhere: nothing is said");
   assert.deepEqual(kept(elsewhere), [true], "and it stays for the place that has it");
   // A check that cannot tell whether an image slot is bound counts as one: what stays is said, never left unsaid. The bindings' table is set aside
   // from another connection, so the Home's held one cannot read it.
   const unknown = randomUUID(), aside = (from: string, to: string) => {
-    const db = new DatabaseSync(join(home, "connectors", "connectors.db"));
+    const db = new DatabaseSync(join(home, "home", "home.db"));
     try { db.exec(`ALTER TABLE ${from} RENAME TO ${to}`); } finally { db.close(); }
   };
   let unsure: unknown;
@@ -306,25 +267,27 @@ test("S-60 S-91 B27-UN-02 the image slots an uninstall kept because the Home cou
   const kept = () => [w.bound(namespace, "home", "image")];
   // Each running platform keeps its own connection, so the projects are opened before the Home's install table is made unreadable.
   w.records(1); w.records(2);
-  const table = join(w.home, "plugin-runtime", "plugin-runtime.db");
-  const unreadable = async <T>(run: () => Promise<T> | T): Promise<T> => { chmodSync(table, 0o000); try { return await run(); } finally { chmodSync(table, 0o600); } };
+  const table = join(w.home, "home", "home.db");
+  const unreadable = async <T>(run: () => Promise<T> | T): Promise<T> => {
+    const db = new DatabaseSync(table);
+    try { db.prepare("INSERT OR REPLACE INTO plugin_runtime_installs (install_id, record_json) VALUES (?, ?)").run("__corrupt__", "{not-json"); } finally { db.close(); }
+    try { return await run(); } finally {
+      const fix = new DatabaseSync(table);
+      try { fix.prepare("DELETE FROM plugin_runtime_installs WHERE install_id = ?").run("__corrupt__"); } finally { fix.close(); }
+    }
+  };
 
   choose();
   assert.deepEqual(await collectRetained(here, id, async () => { await unreadable(() => w.uninstall(0, id, false)); }), [{ kind: "image_slot", reason: "inventory_unavailable" }],
     "the Home could not be read: its image slots stay, and the person taking it off is told");
   assert.deepEqual(kept(), [true]);
 
-  // A reinstall whose cleanup cannot finish is refused: it never starts with the image slots bound for the earlier installation. The cleanup is
-  // made to fail where it runs for this package: it declares no files, so it never owned a folder under `plugin-files/` and its cleanup never
-  // opens one (S-64); it does read the connection bindings. Another connection writes to their store, so the Home's held one opens it again,
-  // and the file cannot be opened: the cleanup fails before it takes anything.
-  const store = join(w.home, "connectors", "connectors.db");
-  const other = new DatabaseSync(store);
-  try { other.exec("CREATE TABLE fixture_touch (x); DROP TABLE fixture_touch;"); } finally { other.close(); }
-  const mode = statSync(store).mode & 0o7777;
-  chmodSync(store, 0o000);
+  // A reinstall whose cleanup cannot finish is refused: a BEFORE DELETE trigger on `connector_bindings` causes image-slot cleanup to fail.
+  const triggerSql = "CREATE TRIGGER test_refuse_binding_delete BEFORE DELETE ON connector_bindings BEGIN SELECT RAISE(ABORT, 'cleanup_refused'); END;";
+  const withTrigger = (sql: string) => { const db = new DatabaseSync(table); try { db.exec(sql); } finally { db.close(); } };
+  withTrigger(triggerSql);
   try { assert.throws(() => w.sandboxed(1), { code: "plugin.executor_failed", message: /清理失败/u }, "the cleanup could not finish: the reinstall is refused"); }
-  finally { chmodSync(store, mode); }
+  finally { withTrigger("DROP TRIGGER IF EXISTS test_refuse_binding_delete;"); }
   assert.deepEqual(kept(), [true], "the refused reinstall did not take it and left it for the retry");
   assert.deepEqual(w.records(1).map(row => row.state), ["uninstalled"], "the refused reinstall left the uninstalled row as it was");
 

@@ -3,6 +3,7 @@ import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-ide
 import { capability, isDirectHuman, permissionSubjectOf, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { AgentMemoryExecutionControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { MemoryLedgerPort } from "@molis-ai/molis-work-contracts/services/memory";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { MemoryService, memoryErrors, type MemoryBackendPort, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { pluginMemoryScene } from "./memory-plugin-scene.js";
 
@@ -38,17 +39,17 @@ export function memoryEditBinding(assertEdit: (id: string, effect: MemoryEditEff
 }
 
 export function isMemoryPerson(context: ActionCallContext): boolean {
-  return context.audience === "user" && context.actor_id === LOCAL_PERSON_ACTOR_ID && context.actor_kind !== "runtime" && isDirectHuman(context);
+  return context.audience === "user" && context.actor_id === LOCAL_PERSON_ACTOR_ID && isDirectHuman(context);
 }
 
 export function memoryCaller(context: ActionCallContext, work?: { work_id: string; title: string } | null): MemoryCaller {
-  const agent = context.actor_kind === "runtime" && context.audience !== "mcp", run = agent ? context.runtime_memory : undefined;
+  const agent = context.audience === "agent" || (context.audience === "user" && context.principal.kind !== "human"), run = agent ? context.runtime_memory : undefined;
   if (agent && (!run || !context.runtime_session_id)) throw new ActionError("memory.unavailable", "原 Run 的记忆权限快照不可用，请新开一轮");
   if (context.memory_context_selection) {
     if (!agent || !run || !context.runtime_session_id) throw new ActionError("memory.unavailable", "记忆选择缺少当前 Run");
     context.memory_context_selection.assert_current();
   }
-  const consumer = agent ? "agent" : context.audience === "plugin" ? "plugin" : context.audience === "mcp" ? "mcp" : context.audience === "user" ? "ui" : "agent";
+  const consumer = agent ? "agent" : context.audience === "plugin" ? "plugin" : context.audience === "mcp" ? "mcp" : context.audience === "user" && context.principal.kind === "human" ? "ui" : "agent";
   const person = isMemoryPerson(context);
   const session = context.memory_session;
   if (session && !person)
@@ -60,7 +61,7 @@ export function memoryCaller(context: ActionCallContext, work?: { work_id: strin
   const by = principal.kind === "human" ? (person ? "person" : "unknown") : principal.kind === "system" ? "policy"
     : principal.kind === "assistant" ? "assistant" : principal;
   return { by, actor_id: LOCAL_PERSON_ACTOR_ID, project_id: context.project_id, consumer, plugin_id: pluginId, work: work ?? null,
-    ...(pluginId ? { current_scene: pluginMemoryScene(pluginId, declaredScene) } : {}),
+    ...(pluginId ? { current_scene: pluginMemoryScene(pluginId, declaredScene, context.project_id) } : {}),
     ...(session ? { session_id: session.session.session_id, memory_session: structuredClone({ session: session.session, current_scene: session.current_scene, target: session.target }),
       current_scene: session.current_scene, purpose: "management" as const } : {}),
     ...(context.memory_context_selection ? { context_selection: true } : {}),
@@ -74,7 +75,7 @@ export function memoryCaller(context: ActionCallContext, work?: { work_id: strin
 export function memoryCommandBody(input: Record<string, unknown>): { body: Record<string, unknown>; operation_id?: string } {
   const { operation_id, ...body } = input;
   if (operation_id === undefined) return { body };
-  if (typeof operation_id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(operation_id)) {
+  if (!isUuid(operation_id)) {
     throw new ActionError("memory.invalid", "记忆操作号无效，请重新发起操作");
   }
   return { body, operation_id };
@@ -91,7 +92,7 @@ function memoryExecutionControl(context: ActionExecutionContext, alive: () => bo
   return { beforeEffect: async () => { await context.beforeEffect(); await context.memory_session?.beforeEffect(); assert_current(); }, assert_current };
 }
 
-/** The ledger's methods are synchronous: their actual SQL starts under this call's final synchronous assertion. */
+/** Each ledger operation checks this invocation. Queued proposals use the same checked methods when they reach the SDK and SQL. */
 function controlledMemoryLedger(ledger: MemoryLedgerPort, control: AgentMemoryExecutionControl): MemoryLedgerPort {
   return new Proxy(ledger, { get(target, key) {
     if (key === "forgetting") return {

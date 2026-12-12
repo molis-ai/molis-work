@@ -2,8 +2,10 @@ import type { PluginSourceVocabulary, PublicFeedAddressedDefinition, SourcePullR
 import { feedErrors } from "./contract/feed.js";
 import type { FeedSourceRecord } from "./projection.js";
 import type { FeedSourceProviders, RegisterFeedSourceInput } from "./source-ports.js";
-import { sha256, bounded, normalizeQuery } from "./source-input.js";
-const WEB_QUERY_DEFINITION_ID = "anysearch";
+import { sha256, checkedQuery } from "./source-input.js";
+const WEB_QUERY_DEFINITION_ID = "web-search";
+/** How many of a web query's first results Feed asks the platform to read the page of: Feed's own choice, the platform fixes none. */
+const WEB_QUERY_PAGES = 3;
 
 /** Feed's own source kinds whose pulls keep an HTTP cursor (a catalog feed and a custom address; a channel's feed keeps none). */
 export function isHttpFeedSourceKind(kind: string): boolean {
@@ -25,12 +27,14 @@ export function normalizeRegistration(input: RegisterFeedSourceInput, providers:
   description: string;
 } {
   if (input.kind === "research_library") {
-    const repository = input.repository.trim().replace(/^https:\/\/github.com\//u, "").replace(/\/$/u, "");
+    // `repository_input` is what the person typed; `repository` is the `owner/name` parsed from it for the pull.
+    const repositoryInput = input.repository.trim();
+    const repository = repositoryInput.replace(/^https:\/\/github.com\//u, "").replace(/\/$/u, "");
     const researchSource = input.research_source.trim();
     if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository) || !/^[a-z0-9][a-z0-9_-]{0,79}$/.test(researchSource)) {
       throw feedErrors.source_invalid_configuration("请填写 GitHub 仓库和研究来源 id");
     }
-    return { kind: "research_library", definitionId: "research-library", config: { repository, research_source: researchSource },
+    return { kind: "research_library", definitionId: "research-library", config: { repository_input: repositoryInput, repository, research_source: researchSource },
       configFingerprint: sha256(`${repository}\n${researchSource}`), name: input.name?.trim() || `研究库：${researchSource}`,
       description: "读取 GitHub 研究库已发布成果，保留证据与限制；使用本机 Git 凭据。" };
   }
@@ -48,32 +52,34 @@ export function normalizeRegistration(input: RegisterFeedSourceInput, providers:
     };
   }
   if (input.kind === "web_query") {
-    const query = normalizeQuery(input.query);
+    const query = checkedQuery(input.query);
     return {
       kind: "web_query",
       definitionId: WEB_QUERY_DEFINITION_ID,
       config: { query },
       configFingerprint: sha256(query),
-      name: input.name?.trim() || `网页查询：${bounded(query, 40)}`,
+      name: input.name?.trim() || `网页查询：${query}`,
       description: "固定公开网页查询；每次手动同步重新搜索，失败时不回退 Mock。",
     };
   }
   if (input.kind === "youtube_channel") {
+    // `channel_input` is what the person typed; `channel_id` is the channel parsed from it for the pull.
     const channelId = providers.youtube.normalizeChannel(input.channel_id);
     return {
       kind: "youtube_channel",
       definitionId: providers.youtube.definitionId,
-      config: { channel_id: channelId },
+      config: { channel_input: input.channel_id.trim(), channel_id: channelId },
       configFingerprint: sha256(channelId),
       name: input.name?.trim() || "YouTube 公开频道",
       description: "YouTube 官方公开频道最近视频；不读取评论、字幕或账号数据。",
     };
   }
+  // `feed_url_input` is the address as the person typed it; `feed_url` is the normalized one the pull uses.
   const feedUrl = providers.customRss.normalizeUrl(input.feed_url);
   return {
     kind: "custom_rss",
     definitionId: providers.customRss.definitionId,
-    config: { feed_url: feedUrl },
+    config: { feed_url_input: input.feed_url.trim(), feed_url: feedUrl },
     configFingerprint: sha256(feedUrl),
     name: input.name?.trim() || "自定义 RSS",
     description: "自定义 HTTPS RSS/Atom；无凭据、无 Cookie，不跟随跨主机跳转。",
@@ -86,7 +92,7 @@ export function normalizeRegistration(input: RegisterFeedSourceInput, providers:
  */
 export function sourcePullRequestFor(source: FeedSourceRecord, operationId: string, providers: FeedSourceProviders): SourcePullRequest {
   const base = { operation_id: operationId, source_name: source.name };
-  if (source.kind === "web_query") return { kind: "web_query", ...base, query: normalizeQuery(String(source.config.query ?? "")) };
+  if (source.kind === "web_query") return { kind: "web_query", ...base, query: checkedQuery(String(source.config.query ?? "")), read_pages: WEB_QUERY_PAGES };
   const cursor = { cursor: source.cursor };
   if (source.kind === "youtube_channel") return { kind: "public_feed", ...base, definition_id: providers.youtube.definitionId, address: providers.youtube.normalizeChannel(String(source.config.channel_id ?? "")), ...cursor };
   if (source.kind === "custom_rss") return { kind: "public_feed", ...base, definition_id: providers.customRss.definitionId, address: providers.customRss.normalizeUrl(String(source.config.feed_url ?? "")), ...cursor };

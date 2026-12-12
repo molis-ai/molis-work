@@ -19,7 +19,7 @@ export const GOALS_DOCUMENT_STYLES = `
     .tree-node .goal-status > span { white-space: nowrap; }
   }
   body[data-desktop-shell="true"] .goal-document,
-  .goal-document { min-height: calc(100% - (var(--focus-canvas-inset) * 2)); padding: 0; background: transparent; display: grid; align-content: start; }
+  .goal-document { padding: 0; background: transparent; display: grid; align-content: start; }
   body[data-desktop-shell="true"] .goal-header,
   .goal-header { padding-bottom: 24px; }
   .goal-hero,

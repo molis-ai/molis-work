@@ -1,3 +1,5 @@
+import { personalSpace } from "./fixtures/assistant-partition.js";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -13,12 +15,16 @@ import { ActionError, defineSubjectContextAction, subjectContext, type ActionCal
 import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-host";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host";
-import { assistantAuthority } from "@molis-ai/molis-work-app-local-host";
+import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
+import { checkLanding, landingMaterials } from "../apps/local-host/dist/assistant/assistant-landing.js";
+import { MATERIAL_PART_UNITS } from "../apps/local-host/dist/assistant/assistant-material-parts.js";
 import { roundParts } from "./fixtures/round-parts.js";
+import { endingReviewReply } from "./fixtures/ending-review.js";
 import { pagePack } from "./fixtures/page-text.js";
 import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 
 // A card's outcome is a key with its raw values, read in the language the person reads.
 const chinese = createTextReader({ locale: "zh", packs: [pagePack("workbench", "zh")] }).text;
@@ -42,22 +48,22 @@ function reply(tool?: { name: string; input: unknown }, text = "Done."): Respons
 
 /** A small notes plugin with what the continuity protocol asks of an owner: a subject reader and version-checked writes. */
 const note = { type: "object", properties: { id: { type: "string" }, version: { type: "integer" }, text: { type: "string" } } };
-const create: ActionDefinition = { capability_id: "fixture.notes.create", version: 1, operation: "command", action: {
+const create: ActionDefinition = { capability_id: "fixture.notes.create", operation: "command", action: {
   title: "New note", description: "Create a note", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent", "user"], permissions: ["notes:write"], subject_kinds: ["note"],
   input_schema: { type: "object", properties: { text: { type: "string", title: "内容" } }, required: ["text"] },
   output_schema: { type: "object", properties: { note } } } };
-const update: ActionDefinition = { capability_id: "fixture.notes.update", version: 1, operation: "command", action: {
+const update: ActionDefinition = { capability_id: "fixture.notes.update", operation: "command", action: {
   title: "Edit note", description: "Change a note", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent", "user"], permissions: ["notes:write"], subject_kinds: ["note"],
   result_subject: { id: "note.id", revision: "note.version" },
   input_schema: { type: "object", properties: { id: { type: "string" }, text: { type: "string", title: "内容" }, expected_version: { type: "integer", minimum: 1 } }, required: ["id", "text"] },
   output_schema: { type: "object", properties: { note } } } };
-const subject = defineSubjectContextAction("fixture.notes.subject.read", 1, "note", "笔记", ["notes:read"]);
+const subject = defineSubjectContextAction("fixture.notes.subject.read", "note", "笔记", ["notes:read"]);
 
 async function fixture(t: import("node:test").TestContext, script: Array<(body: any) => Response>) {
   const home = await mkdtemp(join(tmpdir(), "molis-continuity-"));
   const notes = new Map<string, { text: string; version: number }>();
   let next = 0;
-  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const project = { project_id: "project", storage_key: "memory:project" };
   const bump = (id: string, text: string, expected?: number) => {
     const current = notes.get(id);
@@ -80,27 +86,31 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
   const requests: any[] = [];
   let turn = 0;
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
-    const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
+    const raw = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
+    // A round that only suggested is reviewed once (D-61 / D18): the review is answered "nothing found" and spends no scripted turn.
+    const review = endingReviewReply(raw);
+    if (review !== undefined) return reply(undefined, review);
+    const body = JSON.parse(raw);
     requests.push(body);
     return (script[turn++] ?? (() => reply()))(body);
   });
-  const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "ce847566-dd2c-40f8-b189-d6db8490b4cd", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "ce847566-dd2c-40f8-b189-d6db8490b4cd", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const person: ActionCallContext = { actor_id: "web-user", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:read", "notes:write"] };
-  const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
-    authority: async work => assistantAuthority(local, work, () => store.disabledActions("web-user"), (offer, views) => service.offers.recordOffer(work, offer, views), (view, input, output) => service.outcomes.recordResult(work, view, input, output)),
-    scopeActions: async () => ({ discover: () => local.actionClient(project).discover(person), invoke: (action, input) => local.actionClient(project).invoke(person, action, input) }),
+  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
+    authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user"), (offer, views) => service.offers.recordOffer(work, offer, views), (view, input, output) => service.outcomes.recordResult(work, view, input, output)),
+    scopeActions: async () => ({ discover: async () => local.actionClient(project).discover(person), invoke: (action, input) => local.actionClient(project).invoke(person, action, input) }),
     projectTitle: async () => "Fixture project",
     // H3's owner read, as the notes plugin would answer it: the note's label while it exists.
     readReferences: async (_projectId, picked) => picked.map(item => item.kind === "note" && notes.has(item.id) ? { label: notes.get(item.id)!.text } : null) }, "web-user");
   return { service, store, notes, requests, project, local, async close() { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); } };
 }
 
-const ref = (capability_id: string) => ({ capability_id, version: 1, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" });
+const ref = (capability_id: string) => ({ capability_id, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" });
 
 test("a work keeps what it used and produced; an edit by hand shows as changed and the next round is told; the related query finds it", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [
@@ -134,7 +144,7 @@ test("a work keeps what it used and produced; an edit by hand shows as changed a
 
     // Other entries can ask which works relate to the note.
     assert.deepEqual((await f.service.reads.related("project", { kind: "note", id })).map(row => [row.work_id, row.relation]), [[sent.work.work_id, "result"]]);
-    assert.deepEqual(await f.service.reads.related(null, { kind: "note", id }), [], "a project's objects are not another scope's");
+    assert.deepEqual(await f.service.reads.related(PERSONAL_SPACE_PROJECT_ID, { kind: "note", id }), [], "a project's objects are not another scope's");
 
     // Continue the same work.
     assert.equal(id, "n1");
@@ -235,7 +245,7 @@ test("an object the person moved to another project is named where it went, not 
   ]);
   // The placement service follows moves: the old identity finds the object in its new place.
   const where = new Map<string, { project_id: string; title: string }>();
-  const describe: ActionDefinition = { capability_id: "placement.describe", version: 1, operation: "query", action: {
+  const describe: ActionDefinition = { capability_id: "placement.describe", operation: "query", action: {
     title: "对象放在哪里", description: "按对象身份说明它现在存放在哪里", kind: "query", effect: "read", scope: "project", audiences: ["user", "agent"], permissions: ["notes:read"], subject_kinds: [],
     input_schema: { type: "object", properties: { object: { type: "object" } }, required: ["object"] } } };
   f.local.actionRegistry(f.project).registerProvider({ provider: { provider_id: "system.placement", kind: "system", title: "放置" }, definitions: [describe],
@@ -249,7 +259,7 @@ test("an object the person moved to another project is named where it went, not 
     } }] });
   // A Home-kept to-do says which project it belongs to; the reader alone would still hand it over.
   let todoProject = "project";
-  const todoReader = defineSubjectContextAction("fixture.todo.subject.read", 1, "todo", "待办", ["notes:read"], "home");
+  const todoReader = defineSubjectContextAction("fixture.todo.subject.read", "todo", "待办", ["notes:read"], "home");
   f.local.actionRegistry(f.project).registerProvider({ provider: { provider_id: "efba883a-7685-4698-b35b-47ca86569935", kind: "plugin", title: "Todo" }, definitions: [todoReader],
     handlers: [{ ...todoReader, handle: () => subjectContext({ subject: { kind: "todo", id: "t1" }, revision: "1", title: "Ship it", content: todoProject === "project" ? "ship" : "secret plan of the other project", project_id: todoProject }) }] });
   try {
@@ -281,13 +291,23 @@ test("an object the person moved to another project is named where it went, not 
 });
 
 test("a subject reader may live in the Home, and one declared with the schema before `open` is still accepted", async () => {
-  const { SUBJECT_CONTEXT_OUTPUT_SCHEMA_WITHOUT_OPEN } = await import("@molis-ai/molis-work-contracts/platform/actions");
+  const { SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA_WITHOUT_OPEN } = await import("@molis-ai/molis-work-contracts/platform/actions");
   const { inspectActionDeclarations } = await import("@molis-ai/molis-work-plugin-sdk");
-  const home = defineSubjectContextAction("fixture.calendar.subject.read", 1, "calendar_item", "日历事项", ["calendar:read"], "home");
+  const home = defineSubjectContextAction("fixture.calendar.subject.read", "calendar_item", "日历事项", ["calendar:read"], "home");
   assert.equal(home.action.scope, "home");
   assert.deepEqual(inspectActionDeclarations([home], undefined), []);
   const older = { ...subject, action: { ...subject.action, output_schema: SUBJECT_CONTEXT_OUTPUT_SCHEMA_WITHOUT_OPEN } };
   assert.deepEqual(inspectActionDeclarations([older], undefined), []);
+  // SLIM-20-L1-ci: fields may extend the protocol, but a caller can use the shared input alone and rely on the nested result.
+  const input = { ...SUBJECT_CONTEXT_INPUT_SCHEMA, properties: { ...SUBJECT_CONTEXT_INPUT_SCHEMA.properties, style: { type: "string", maxLength: 15 } } };
+  const result = { ...SUBJECT_CONTEXT_OUTPUT_SCHEMA, properties: { ...SUBJECT_CONTEXT_OUTPUT_SCHEMA.properties, rating: { type: "number" } } };
+  const check = (input_schema: object, output_schema: object) => inspectActionDeclarations([{ ...subject, action: { ...subject.action, input_schema, output_schema } }], undefined);
+  assert.deepEqual(check(input, result), []);
+  assert.match(check({ ...input, required: ["subject_id", "style"] }, result).join(), /对象上下文协议/u);
+  // The page position is the shared cursor (`{ cursor, page_size }`): redeclaring it with another type leaves the protocol.
+  assert.match(check({ ...input, properties: { ...input.properties, cursor: { type: "number" } } }, result).join(), /对象上下文协议/u);
+  const malformedSubject = { ...result.properties.subject, properties: { ...result.properties.subject.properties, id: { type: "number" } } };
+  assert.match(check(input, { ...result, properties: { ...result.properties, subject: malformedSubject } }).join(), /对象上下文协议/u);
   const wrong = { ...subject, action: { ...subject.action, output_schema: { type: "object" } } };
   assert.equal(inspectActionDeclarations([wrong], undefined).length, 1);
 });
@@ -313,4 +333,19 @@ test("STRIP-05: the Host keeps a landing only in the object the Send carries and
     const inherited = await asked("landing-prototype-key", { ...object, landing: landing("bg", "constructor") });
     assert.equal(inherited.includes("左边可以放进去的位置") || inherited.includes("function Object"), false, "a position that is not one of the landing's own is dropped");
   } finally { await f.close(); }
+});
+
+// Decision 91: what the person selected at the landing goes to the round whole, in parts the runtime takes, and its headings and object name stay as written.
+test("decision 91 a landing keeps the selection, headings and object name whole and reaches the round in parts that join back to it", async () => {
+  const selected = "选中的文字 🟢\n".repeat(9_000), headings = ["第一章 🟢", "一节", "二节", "三节", "四节", "五节", `很长的小节标题${"题".repeat(300)}`];
+  const title = `对象🟢${"名".repeat(300)}`;
+  const object = { kind: "note", id: "n1", title };
+  const context = { source: { surface: "notes" }, object, captured_at: "2026-12-09T00:00:00.000Z",
+    landing: { plugin_id: "51356ef3-5972-4da7-acd6-9636384c01ff", object, position: "selection" as const, heading_path: headings, selected } };
+  const landing = checkLanding(context).landing!;
+  assert.deepEqual([landing.selected, landing.heading_path, landing.object.title], [selected, headings, title]);
+  const parts = await landingMaterials({ readReferences: async () => [{ label: title }] }, "project", { ...context, landing });
+  assert.ok(parts.length > 1, "longer than one material: split");
+  assert.ok(parts.every(part => part.text.length <= MATERIAL_PART_UNITS));
+  assert.ok(parts.map(part => part.text).join("").includes(selected), "the parts joined hold the selection whole");
 });

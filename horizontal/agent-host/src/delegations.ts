@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { permissionScopeKey, subjectKeyOf, type PermissionCaller, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { PluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentDelegationMode, AgentDelegationScope, AgentDelegationSelection, AgentDelegationState, AgentDelegationSubject } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { reviewProposalVersion, type ReviewDecisionControl } from "./review-decisions.js";
-import { currentDelegation, delegationDate, delegationModeRank, delegationSnapshot, readDelegationState, validDelegationMode, validDelegationSubject, WORK_DELEGATION_SCHEMA_VERSION, type StoredDelegationState } from "./delegation-state.js";
+import { currentDelegation, delegationModeRank, delegationSnapshot, readDelegationState, sameDelegationSubject, validDelegationMode, validDelegationSubject, WORK_DELEGATION_SCHEMA_VERSION, type StoredDelegationState } from "./delegation-state.js";
 import { delegationScopesNarrow, validDelegationScope } from "./delegation-scopes.js";
 import { agentErrors } from "./errors.js";
 import { ongoingDelegationSubject, workDelegationPermission, type WorkDelegationPermission } from "./delegation-permissions.js";
@@ -22,9 +25,9 @@ export interface WorkDelegationGrant {
   readonly expires_at: string | null;
 }
 export interface WorkDelegationChange {
-  readonly expected_version: number;
+  readonly expected_version?: number;
   readonly id: string;
-  readonly revision: number;
+  readonly revision?: number;
 }
 export interface WorkDelegationInvalidation {
   readonly subject: AgentDelegationSubject;
@@ -32,19 +35,40 @@ export interface WorkDelegationInvalidation {
   readonly reason: "selection" | "ending";
 }
 
+export const DELEGATION_CAPABILITY_PREFIX = "delegation:";
+export const delegationCapability = (key: string): string => `${DELEGATION_CAPABILITY_PREFIX}${key}`;
+export const delegationScopeOf = (subject: Pick<AgentDelegationSubject, "project_id">): PermissionScope =>
+  subject.project_id === null ? { kind: "home" } : { kind: "partition", partitionId: subject.project_id };
+export const delegationPermissionSubject = (subject: Pick<AgentDelegationSubject, "executor">): PermissionSubject =>
+  subject.executor.plugin_id === ASSISTANT_PLUGIN_ID
+    ? { kind: "assistant" }
+    : { kind: "plugin", pluginUuid: subject.executor.plugin_id as PluginUuid };
+export const delegationPermissionCaller = (subject: Pick<AgentDelegationSubject, "project_id" | "executor">): PermissionCaller => ({
+  principal: subject.executor.plugin_id === ASSISTANT_PLUGIN_ID
+    ? { kind: "assistant" }
+    : { kind: "plugin", plugin_uuid: subject.executor.plugin_id as PluginUuid },
+  project_id: subject.project_id,
+});
+
+/** Stable delegation identity: keyed by scope, actor, work and executor UUID/role, never install_id or installation_generation (Decision 70). */
 export function workDelegationKey(subject: AgentDelegationSubject): string {
   if (!validDelegationSubject(subject)) throw agentErrors.delegation_invalid("工作授权缺少可信主体");
-  return reviewProposalVersion(subject);
+  return reviewProposalVersion({
+    kind: subject.kind,
+    actor_id: subject.actor_id,
+    project_id: subject.project_id,
+    executor: { plugin_id: subject.executor.plugin_id, role_id: subject.executor.role_id },
+    ...(subject.kind === "work" ? { work: subject.work } : {}),
+  });
 }
 const selectionKey = (key: string, row: Pick<AgentDelegationSelection, "id" | "revision">) => `${key}:${row.id}:${row.revision}`;
 const assertControl = (control: ReviewDecisionControl) => requireSynchronous(control.assertCurrent(), "授权最终检查必须同步完成");
 function assertStorageVersion(state: StoredDelegationState | undefined, expected: number): void {
   if (!Number.isSafeInteger(expected) || expected < 0 || (state?.storage_version ?? 0) !== expected) throw agentErrors.delegation_changed("授权已变化，请按当前范围重新决定");
 }
-function selectedAt(state: StoredDelegationState | undefined, token: WorkDelegationChange): AgentDelegationSelection {
-  assertStorageVersion(state, token.expected_version);
+function selectionForShrink(state: StoredDelegationState | undefined, token: WorkDelegationChange): AgentDelegationSelection {
   const row = currentDelegation(state);
-  if (!row || row.id !== token.id || row.revision !== token.revision) throw agentErrors.delegation_changed("当前授权已变化");
+  if (!row || row.id !== token.id) throw agentErrors.delegation_changed("当前授权已变化");
   return row;
 }
 function newDelegationState(subject: AgentDelegationSubject): StoredDelegationState {
@@ -65,8 +89,42 @@ export class WorkDelegationStore {
   readonly #listeners = new Set<(change: WorkDelegationInvalidation) => WorkDelegationCancellation | void>();
   readonly #cancellations = new DelegationCancellations();
   readonly #lists = new Set<Promise<readonly AgentDelegationState[]>>();
+  readonly #unwatchPermissions?: () => void;
   #closed = false;
-  constructor(readonly storage: WorkDelegationStorage, readonly now: () => number = Date.now) {}
+  constructor(readonly storage: WorkDelegationStorage, readonly now: () => number = Date.now, readonly permissions?: UnifiedPermissionService) {
+    if (permissions) {
+      this.#unwatchPermissions = permissions.onRevoked(event => {
+        if (this.#closed) return;
+        const matchedKeys = new Set<string>();
+        if (event.capability.startsWith(DELEGATION_CAPABILITY_PREFIX)) {
+          matchedKeys.add(event.capability.slice(DELEGATION_CAPABILITY_PREFIX.length));
+        } else {
+          for (const [key, state] of this.#states) {
+            if (!state) continue;
+            const scopeKey = permissionScopeKey(delegationScopeOf(state.subject));
+            const subjectKey = subjectKeyOf(delegationPermissionSubject(state.subject));
+            if (subjectKey === event.subjectKey && (event.scopeKey === "home" || event.scopeKey === scopeKey)) matchedKeys.add(key);
+          }
+        }
+        for (const key of matchedKeys) {
+          if (this.#changing.has(key)) continue;
+          const state = this.#states.get(key);
+          const current = currentDelegation(state);
+          if (current) this.#invalid.set(key, selectionKey(key, current));
+          this.#fences.set(key, (this.#fences.get(key) ?? 0) + 1);
+          this.#states.delete(key);
+          if (!state) continue;
+          const receipts: WorkDelegationCancellation[] = [];
+          for (const listener of this.#listeners) {
+            const receipt = listener({ subject: structuredClone(state.subject), previous: delegationSnapshot(state), reason: "selection" });
+            if (receipt) receipts.push(receipt);
+          }
+          for (const receipt of receipts) this.#cancellations.add(key, receipt);
+          if (receipts.length) void this.#cancellations.settle(key).catch(() => undefined);
+        }
+      });
+    }
+  }
 
   subscribe(listener: (change: WorkDelegationInvalidation) => WorkDelegationCancellation | void): () => void {
     if (this.#closed) throw agentErrors.delegation_ended("授权服务已关闭");
@@ -141,13 +199,13 @@ export class WorkDelegationStore {
     this.assertCurrent(subject, work.epoch);
     const current = this.#states.get(workDelegationKey(subject))!, ongoing = this.#states.get(workDelegationKey(ongoingSubject));
     this.#executing(workDelegationKey(ongoingSubject), ongoing);
-    const permission = workDelegationPermission(delegationSnapshot(current), ongoing && delegationSnapshot(ongoing), this.now());
+    const permission = workDelegationPermission(delegationSnapshot(current), ongoing && delegationSnapshot(ongoing));
     if (permission.automatic) this.assertCurrent(permission.automatic.state.subject, permission.automatic.state.epoch, permission.automatic.selection);
     const key = workDelegationKey(subject), ongoingKey = workDelegationKey(ongoingSubject);
     const fence = this.#fences.get(key) ?? 0, ongoingFence = this.#fences.get(ongoingKey) ?? 0;
     return { ...permission, subject: structuredClone(subject), work_epoch: work.epoch, assertCurrent: () => {
       this.assertCurrent(subject, work.epoch); this.#executing(ongoingKey, this.#states.get(ongoingKey));
-      const live = workDelegationPermission(this.#states.get(key)!, this.#states.get(ongoingKey), this.now());
+      const live = workDelegationPermission(this.#states.get(key)!, this.#states.get(ongoingKey));
       if ((this.#fences.get(key) ?? 0) !== fence || (this.#fences.get(ongoingKey) ?? 0) !== ongoingFence
         || live.mode !== permission.mode || live.automatic?.selection.id !== permission.automatic?.selection.id
         || live.automatic?.selection.revision !== permission.automatic?.selection.revision) throw agentErrors.delegation_changed("工作或持续权限选择已变化");
@@ -157,7 +215,7 @@ export class WorkDelegationStore {
   /** Host-only: the original action control validates schema and captures current provider/target identities. */
   async actionDecision(subject: AgentDelegationSubject, proposal: WorkActionProposal, control: ReviewDecisionControl, captured?: WorkDelegationPermission) {
     const fixed = structuredClone(subject);
-    if (captured && !isDeepStrictEqual(captured.subject, fixed)) throw agentErrors.delegation_changed("原轮次授权主体不一致");
+    if (captured && !sameDelegationSubject(captured.subject, fixed)) throw agentErrors.delegation_changed("原轮次授权主体不一致");
     const prepared = prepareActionDelegation(proposal, control);
     await prepared.beforeEffect();
     const permission = captured ?? await this.permission(fixed);
@@ -204,7 +262,7 @@ export class WorkDelegationStore {
     await this.read(fixed);
     if (request && token) {
       await request.control.beforeEffect(); assertControl(request.control);
-      selectedAt(this.#states.get(key), token);
+      selectionForShrink(this.#states.get(key), token);
     }
     if (this.#closed) throw agentErrors.delegation_ended("授权服务已关闭");
     await this.#cancellations.settle(key);
@@ -241,8 +299,9 @@ export class WorkDelegationStore {
   #grant(subject: AgentDelegationSubject, input: WorkDelegationGrant, control: ReviewDecisionControl, reopen: boolean): Promise<AgentDelegationState> {
     const fixed = structuredClone(subject), grant = structuredClone(input), key = workDelegationKey(fixed);
     const endAttempt = this.#endAttempts.get(key) ?? 0;
-    if (!validDelegationMode(grant.mode) || !Array.isArray(grant.scopes) || !grant.scopes.every(validDelegationScope)
-      || grant.expires_at !== null && (!delegationDate(grant.expires_at) || Date.parse(grant.expires_at) <= this.now())) return Promise.reject(agentErrors.delegation_invalid("权限方式、范围或到期时间无效"));
+    if (!validDelegationMode(grant.mode) || !Array.isArray(grant.scopes) || !grant.scopes.every(validDelegationScope)) {
+      return Promise.reject(agentErrors.delegation_invalid("权限方式或范围无效"));
+    }
     return this.#mutating(key, async receipts => {
       const current = await this.#load(key, fixed); assertStorageVersion(current, grant.expected_version);
       await control.beforeEffect(); assertControl(control);
@@ -252,8 +311,9 @@ export class WorkDelegationStore {
         }
       } else this.#open(key, current);
       const at = new Date(this.now()).toISOString(), previous = currentDelegation(current);
+      // Permanent by default (Decision 70): never persist or enforce artificial expiry timers.
       const row: AgentDelegationSelection = { id: randomUUID(), revision: 1, mode: grant.mode === "automatic" && !grant.scopes.length ? "confirm" : grant.mode,
-        scopes: grant.scopes, expires_at: grant.expires_at, granted_by: fixed.actor_id, granted_at: at, revoked_at: null, supersedes: previous?.id ?? null };
+        scopes: grant.scopes, expires_at: null, granted_by: fixed.actor_id, granted_at: at, revoked_at: null, supersedes: previous?.id ?? null };
       receipts.push(...this.#invalidate(key, fixed, current, "selection"));
       const next: StoredDelegationState = { ...(current ?? newDelegationState(fixed)), ...(reopen ? { epoch: randomUUID() } : {}), lifecycle: "open", ended_at: null, ended_reason: null,
         selection_id: row.id, selections: [...(current?.selections ?? []).map(old => old.revoked_at ? old : { ...old, revoked_at: at }), row] };
@@ -269,10 +329,8 @@ export class WorkDelegationStore {
     const change = structuredClone(input);
     return this.#change(subject, expected, control, row => {
       if (!validDelegationMode(change.mode) || delegationModeRank(change.mode) < delegationModeRank(row.mode)
-        || !Array.isArray(change.scopes) || !delegationScopesNarrow(row.scopes, change.scopes)
-        || change.expires_at !== null && !delegationDate(change.expires_at)
-        || row.expires_at !== null && (change.expires_at === null || Date.parse(change.expires_at) > Date.parse(row.expires_at))) throw agentErrors.delegation_invalid("只能收窄现有范围、缩短有效期或选择更严格方式");
-      return { ...row, scopes: change.scopes, expires_at: change.expires_at, mode: change.mode === "automatic" && !change.scopes.length ? "confirm" : change.mode };
+        || !Array.isArray(change.scopes) || !delegationScopesNarrow(row.scopes, change.scopes)) throw agentErrors.delegation_invalid("只能收窄现有范围或选择更严格方式");
+      return { ...row, scopes: change.scopes, expires_at: null, mode: change.mode === "automatic" && !change.scopes.length ? "confirm" : change.mode };
     });
   }
   revoke(subject: AgentDelegationSubject, expected: WorkDelegationChange, control: ReviewDecisionControl): Promise<AgentDelegationState> {
@@ -283,7 +341,8 @@ export class WorkDelegationStore {
     return this.#mutating(key, async receipts => {
       const current = await this.#load(key, fixed); this.#open(key, current);
       if (!current) throw agentErrors.delegation_changed("当前授权已变化");
-      const row = selectedAt(current, token);
+      const row = selectionForShrink(current, token);
+      if (row.revoked_at !== null) throw agentErrors.delegation_changed("当前授权已撤销，授权已变化");
       const next = { ...update(row), revision: row.revision + 1 };
       await control.beforeEffect(); assertControl(control); this.#open(key, current);
       receipts.push(...this.#invalidate(key, fixed, current, "selection"));
@@ -345,11 +404,22 @@ export class WorkDelegationStore {
     if (selection) {
       const current = currentDelegation(state);
       if (!current || current.id !== selection.id || current.revision !== selection.revision || current.revoked_at !== null
-        || current.expires_at !== null && Date.parse(current.expires_at) <= this.now() || this.#invalid.get(key) === selectionKey(key, selection)) throw agentErrors.delegation_changed("原授权已收窄、撤销或到期");
+        || this.#invalid.get(key) === selectionKey(key, selection)) throw agentErrors.delegation_changed("原授权已收窄或撤销");
+      if (this.permissions && current.mode === "automatic") {
+        const decision = this.permissions.check({
+          scope: delegationScopeOf(state.subject),
+          subject: delegationPermissionSubject(state.subject),
+          caller: delegationPermissionCaller(state.subject),
+          capability: delegationCapability(key),
+          effect: "local_write",
+        });
+        if (decision.verdict !== "allow") throw agentErrors.delegation_changed("原授权已在统一权限服务中撤销或停用");
+      }
     }
   }
   async close(): Promise<void> {
     this.#closed = true;
+    this.#unwatchPermissions?.();
     await Promise.allSettled([...this.#queues.values(), ...this.#lists]); await this.#cancellations.close();
     this.#listeners.clear(); this.#states.clear(); this.#invalid.clear(); this.#blocked.clear(); this.#endAttempts.clear(); this.#fences.clear(); this.#unreadable.clear(); this.#uncertain.clear(); this.#changing.clear();
   }

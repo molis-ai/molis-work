@@ -90,13 +90,16 @@ export function renderPptWorkbench(_model: PptUiModel): string {
       </div>
       <p class="ppt-placement-line" data-placement-target></p>
       <div data-ppt-rows></div>
+      <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-ppt-more hidden>${uiText("ppt.list.more")}</button>
     </div>
     <div class="plugin-stage-workspace" data-ppt-stage-workspace hidden>
       <div class="plugin-stage-detail-bar">
         <button class="plugin-stage-back" type="button" data-ppt-back aria-label="${uiText("ppt.editor.back")}" title="${uiText("ppt.editor.back")}">${icon("chevron-right")}</button>
-        <h1 data-ppt-editor-title>${uiText("ppt.page.title")}</h1>
-        <span data-ppt-editor-status></span>
-        <span data-placement-slot data-placement-saved="off"></span>
+        <div class="plugin-stage-about">
+          <h1 data-ppt-editor-title>${uiText("ppt.page.title")}</h1>
+          <span data-ppt-editor-status></span>
+          <span data-placement-slot data-placement-saved="off"></span>
+        </div>
         <button class="mw-btn mw-btn--primary" type="button" data-ppt-present title="${uiText("ppt.present.hint")}">${icon("arrow")}<span>${uiText("ppt.present.action")}</span></button>
         <details class="plugin-stage-more ppt-export-menu">
           <summary class="mw-btn mw-btn--secondary">${icon("download")}<span>${uiText("ppt.export.menu")}</span></summary>

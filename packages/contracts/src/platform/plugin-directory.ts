@@ -1,3 +1,5 @@
+import type { Page, PageRequest } from "./refresh.js";
+
 /**
  * One directory the person authorized for a Plugin (PRR-03, S-41's sibling for non-project folders). It stands until the person
  * takes it back in Settings › 本机目录 (PG-049, user 2026-10-25), survives the installation's upgrades, and goes with an uninstall
@@ -10,7 +12,7 @@ export interface PluginDirectoryGrant {
   readonly granted_at: string;
 }
 
-export interface PluginDirectoryReadRequest {
+export interface PluginDirectoryReadRequest extends PageRequest {
   readonly grant_id: string;
   /** Path segments below the grant root; empty means the root itself. */
   readonly path?: readonly string[];
@@ -26,7 +28,7 @@ export interface PluginDirectoryEntry {
 }
 
 export type PluginDirectoryReadResult =
-  | { readonly outcome: "directory"; readonly entries: readonly PluginDirectoryEntry[]; readonly truncated: boolean }
+  | ({ readonly outcome: "directory" } & Page<PluginDirectoryEntry>)
   | { readonly outcome: "text"; readonly text: string; readonly bytes: number }
   | { readonly outcome: "bytes"; readonly data: string; readonly bytes: number }
   | { readonly outcome: "too-large"; readonly bytes: number; readonly limit: number }

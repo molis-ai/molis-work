@@ -1,19 +1,20 @@
+import { TOKEN_LABELS } from "./template-fields.js";
 import { objectSchema as object, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import type { PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { ActionError, platformErrorKind, isIrreversible, retainActionAuthority, defineActionUsagesAction, referencesAction, type ActionAvailability, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionSchema, type ActionUsage, type ActionView, type InferActionInput, type WorkflowContentBinding, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { ActionError, platformErrorKind, isIrreversible, retainActionAuthority, defineActionUsagesAction, referencesAction, type ActionAvailability, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionSchema, type ActionUsage, type ActionView, type InferActionInput, type WorkflowContentBinding, type WorkflowContentRole, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  applyFunctionRule, linkReadiness, parseChain, withPendingLinks,
+  applyFunctionRule, linkReadiness, parseChain, reopenHeldInstance, withPendingLinks,
   isActionStation, sameUndo, WORKFLOW_PAYLOAD_FIELDS, WORKFLOWS_PLUGIN_ID,
   type Workflow, type WorkflowChain, type WorkflowInstance, type WorkflowInstanceSummary, type WorkflowStep, type WorkflowStepItem, type WorkflowLink, type WorkflowPayload, type WorkflowStation,
 } from "./model.js";
 import type { WorkflowSummary, WorkflowsStore, WorkflowsStores } from "./store.js";
 import { createWorkflowsSearchHandlers, workflowsSearchActions } from "./search.js";
 import { workflowsErrors } from "./error.js";
-import { textArgs, tryOwnedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, textArgs, tryOwnedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { InvalidateTarget, Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { pageFields, pageOutput } from "./pagination.js";
+import { choicePage, pageFields, pageOutput } from "./pagination.js";
 import { createWorkflowRunControls } from "./run-control.js";
 import { createWorkflowContinuation, handoffIndex } from "./continuation.js";
 import type { WorkflowStepReport } from "./observation.js";
@@ -55,7 +56,7 @@ export interface WorkflowStationInfo {
 export interface WorkflowContentPorts {
   stations(): Promise<readonly WorkflowStationInfo[]>;
   resolveStation(station: WorkflowChain["stations"][number]): Promise<WorkflowChain["stations"][number]>;
-  listStartItems(plugin: string): Promise<readonly WorkflowStartItem[]>;
+  listStartItems(plugin: string, signal: AbortSignal): Promise<readonly WorkflowStartItem[]>;
   createBlank(plugin: string, title: string, content?: WorkflowContentBinding): Promise<WorkflowStepItem>;
   read(item: WorkflowStepItem, content?: WorkflowContentBinding): Promise<WorkflowPayload>;
   /** Receivers return the same item for the same request id: a workflow's is the one for an instance and a step (`workflowRequestId`). */
@@ -80,7 +81,7 @@ export interface WorkflowsActionPorts extends WorkflowsStores {
   /** Whether the text model can be used now, and why not in the person's words. */
   textModel(): ActionAvailability;
   /** The full result, so the synchronous `validateResult()` can run inside the write transaction. */
-  complete?(prompt: InstructedPrompt, options: { signal?: AbortSignal; beforeDispatch(): void | Promise<void> }): Promise<PluginModelResult>;
+  complete?(prompt: InstructedPrompt, options: { output: PluginModelSchemaOutput; signal?: AbortSignal; beforeDispatch(): void | Promise<void> }): Promise<PluginModelResult>;
   /**
    * Tells open pages that a run changed in a call that then failed (`services.ui.invalidate`): a successful command's own
    * `invalidates` already covers its writes, a failed one announces nothing. Absent, nothing is told.
@@ -92,6 +93,10 @@ export interface WorkflowsActionPorts extends WorkflowsStores {
 
 const text = { type: "string" };
 const id = { type: "string", minLength: 1, maxLength: 200 };
+const choiceKey = (choice: WorkflowActionChoice | WorkflowJudgmentChoice): readonly (string | number)[] =>
+  [choice.title, choice.ref.provider_id, choice.ref.capability_id];
+const CHOICE_KEY_TYPES = ["string", "string", "string"] as const;
+const ITEM_KEY_TYPES = ["string", "string"] as const;
 const chain = { type: "object", properties: { stations: { type: "array", maxItems: 12 }, links: { type: "array" } }, required: ["stations"] };
 const workflow = { type: "object", properties: { workflow_id: text, revision: { type: "integer" } }, required: ["workflow_id", "title", "stations", "links", "revision"] };
 const instance = { type: "object", properties: { instance_id: text, workflow_id: text }, required: ["instance_id", "workflow_id", "status", "current", "chain", "steps"] };
@@ -99,12 +104,12 @@ const payload = { type: "object", required: ["title", "body"] };
 const read = ["workflows:read"], write = ["workflows:write"];
 const instancesInput = object({ id: { type: "string", minLength: 1, maxLength: 200 }, ...pageFields }, ["id"]);
 const undoStepInput = object({ id: { type: "string", minLength: 1, maxLength: 200 }, step: { type: "integer", minimum: 0 }, retry: { type: "boolean", description: "上次撤销已经发出、还没确认结果时，确认原处还没撤回后再发一次" } }, ["id", "step"]);
-type Declared = Partial<Pick<ActionDefinition["action"], "execution" | "invalidates" | "result_subject" | "task_authority">>;
-function define<I, O>(name: string, version: number, title: string, description: string, operation: ActionShape, input: ActionSchema, output: ActionSchema,
+type Declared = Partial<Pick<ActionDefinition["action"], "audiences" | "execution" | "invalidates" | "result_subject">>;
+function define<I, O>(name: string, title: string, description: string, operation: ActionShape, input: ActionSchema, output: ActionSchema,
   permissions: readonly string[], declared: Declared = {}): ActionDefinition<I, O> {
   // Handoffs wait on other plugins and on a model; the store's revisions and delivery keys keep concurrent calls safe.
   return createActionDefinition<I, O>(`workflows.${name}`, operation, { title, description, ...declared,
-    scheduling: "concurrent", audiences: ["user", "agent", "mcp"], permissions, subject_kinds: ["workflow"], input_schema: input, output_schema: output }, version);
+    scheduling: "concurrent", audiences: declared.audiences ?? ["user", "agent", "mcp"], permissions, subject_kinds: ["workflow"], input_schema: input, output_schema: output });
 }
 /** A write to a workflow changes the list, its page and what search indexes for it. */
 const workflowWrite: Declared = { invalidates: ["self", "search"], result_subject: { id: "workflow.workflow_id", revision: "workflow.revision" } };
@@ -112,48 +117,52 @@ const workflowWrite: Declared = { invalidates: ["self", "search"], result_subjec
 const runWrite: Declared = { result_subject: { id: "instance.workflow_id" } };
 
 export const workflowsActions = {
-  list: define<PageRequest, Page<WorkflowSummary> & { stations: readonly WorkflowStationInfo[]; ai_available: boolean }>("list", 1, "工作流程列表",
+  list: define<PageRequest, Page<WorkflowSummary> & { stations: readonly WorkflowStationInfo[]; ai_available: boolean }>("list", "工作流程列表",
     "按最近改动分页列出本项目的流程、每站当前可用性，以及可以串进流程的插件", "query", object(pageFields, []),
     object({ ...pageOutput(workflow), stations: { type: "array" }, ai_available: { type: "boolean" } }), read),
-  get: define<{ id: string }, { workflow: Workflow; ai_available: boolean }>("get", 1, "读取工作流程", "读取一条流程（它的运行用「一条流程的运行」分页读；每步收到的内容与返回值用「读取一次运行」读）",
+  get: define<{ id: string }, { workflow: Workflow; ai_available: boolean }>("get", "读取工作流程", "读取一条流程（它的运行用「一条流程的运行」分页读；每步收到的内容与返回值用「读取一次运行」读）",
     "query", object({ id }), object({ workflow, ai_available: { type: "boolean" } }), read),
-  instances: define<InferActionInput<typeof instancesInput>, Page<WorkflowInstanceSummary> & { total: number }>("instances.list", 1, "一条流程的运行",
+  instances: define<InferActionInput<typeof instancesInput>, Page<WorkflowInstanceSummary> & { total: number }>("instances.list", "一条流程的运行",
     "按开始时间从新到旧分页列出一条流程的每一次运行（只含进度）和总次数", "query", instancesInput,
     object({ ...pageOutput(instance), total: { type: "integer" } }), read),
-  create: define<{ title?: string; chain?: unknown }, { workflow: Workflow }>("create", 1, "新建工作流程", "按站点与交接方式新建流程；站点固定到当时授权的能力版本",
-    "local_write", object({ title: { type: "string", maxLength: 200 }, chain }, []), object({ workflow }), write, { ...workflowWrite, task_authority: { subject: "workflow", mode: "create", label: "workflow.title" } }),
-  update: define<{ id: string; revision: number; title?: string; chain?: unknown }, { workflow: Workflow }>("update", 1, "修改工作流程",
-    "按读取时的版本保存标题或站点；过期修改被拒绝", "local_write", object({ id, revision: { type: "integer", minimum: 1 }, title: { type: "string", maxLength: 200 }, chain }, ["id", "revision"]),
+  create: define<{ title?: string; chain?: unknown }, { workflow: Workflow }>("create", "新建工作流程", "按站点与交接方式新建流程；站点固定到当时授权的能力版本",
+    "local_write", object({ title: text, chain }, []), object({ workflow }), write, workflowWrite),
+  update: define<{ id: string; revision?: number; title?: string; chain?: unknown }, { workflow: Workflow }>("update", "修改工作流程",
+    "保存工作流程的标题、说明或站点编排内容", "local_write", object({ id, revision: { type: "integer", minimum: 1 }, title: text, chain }, ["id"]),
     object({ workflow }), write, workflowWrite),
-  delete: define<{ id: string }, { ok: true }>("delete", 1, "删除工作流程", "从列表移除流程；已有运行的历史保留", "destructive", object({ id }), object({ ok: { const: true } }), write,
+  delete: define<{ id: string }, { ok: true }>("delete", "删除工作流程", "从列表移除流程；已有运行的历史保留", "destructive", object({ id }), object({ ok: { const: true } }), write,
     { invalidates: ["self", "search"] }),
-  stationItems: define<{ plugin: string }, { items: readonly WorkflowStartItem[]; can_start_blank: boolean }>("stations.items", 1, "起点可选内容",
-    "列出第一站可以用来开始一次运行的已有内容", "query", object({ plugin: { type: "string", pattern: "^[a-z][a-z0-9-]{1,40}$" } }),
-    object({ items: { type: "array" }, can_start_blank: { type: "boolean" } }), read),
-  start: define<{ id: string; item_id?: string; title?: string }, { instance: WorkflowInstance }>("instances.start", 1, "开始一次运行",
-    "从第一站的已有内容或空白内容开始一次运行", "local_write", object({ id, item_id: { type: "string", maxLength: 200 }, title: { type: "string", maxLength: 200 } }, ["id"]),
-    object({ instance }), write, { ...runWrite, task_authority: { subject: "workflow", mode: "run", id: "id", allowUserStart: true } }),
-  instance: define<{ id: string }, { instance: WorkflowInstance; workflow_title: string; ai_available: boolean }>("instances.get", 1, "读取一次运行",
+  stationItems: define<{ plugin: string } & PageRequest, Page<WorkflowStartItem> & { can_start_blank: boolean }>("stations.items", "起点可选内容",
+    "按游标分页列出第一站可以用来开始一次运行的已有内容", "query", object({ plugin: { type: "string", pattern: "^[a-z][a-z0-9-]{1,40}$" }, ...pageFields }, ["plugin"]),
+    object({ items: { type: "array" }, next_cursor: pageFields.cursor, can_start_blank: { type: "boolean" } }), read),
+  start: define<{ id: string; item_id?: string; title?: string }, { instance: WorkflowInstance }>("instances.start", "开始一次运行",
+    "从第一站的已有内容或空白内容开始一次运行", "local_write", object({ id, item_id: { type: "string", maxLength: 200 }, title: text }, ["id"]),
+    object({ instance }), write, runWrite),
+  instance: define<{ id: string }, { instance: WorkflowInstance; workflow_title: string; ai_available: boolean }>("instances.get", "读取一次运行",
     "读取运行进度、每一步的交接记录和站点可用性", "query", object({ id }), object({ instance, workflow_title: text, ai_available: { type: "boolean" } }), read),
   preview: define<{ id: string; from?: number }, { from: number; link: WorkflowLink; readiness: { ready: boolean; reason: string }; input: WorkflowPayload; output: WorkflowPayload | null }>(
-    "instances.preview", 1, "预览交接", "读取当前一步交出去前的内容；模板转换会给出交接后的样子，不调用模型、不写入", "query",
+    "instances.preview", "预览交接", "读取当前一步交出去前的内容；模板转换会给出交接后的样子，不调用模型、不写入", "query",
     object({ id, from: { type: "integer", minimum: 0 } }, ["id"]),
     object({ from: { type: "integer" }, link: { type: "object" }, readiness: { type: "object" }, input: payload, output: { anyOf: [payload, { type: "null" }] } }), read),
-  continue: define<{ id: string; from?: number; updated_at?: string; title?: string; body?: string; retry_action?: boolean }, { instance: WorkflowInstance }>("instances.continue", 1, "交给下一站",
+  continue: define<{ id: string; from?: number; updated_at?: string; title?: string; body?: string; retry_action?: boolean }, { instance: WorkflowInstance }>("instances.continue", "交给下一站",
     "按这一段的交接方式（判断规则、模板转换、AI 整理或人工交接）把内容交给下一站；下一站是动作时按字段映射执行。同一步重试只交付一次；动作结果未确认时需明确 retry_action 才会重新执行", "local_write",
-    object({ id, from: { type: "integer", minimum: 0 }, updated_at: text, title: { type: "string", maxLength: 400 }, body: { type: "string", maxLength: 100_000 }, retry_action: { type: "boolean" } }, ["id"]),
-    object({ instance }), [...write, "model:invoke"], { ...runWrite, execution: { cost: "metered" },
-      task_authority: { subject: "workflow", mode: "run" } }),
-  actionSteps: define<Record<string, never>, { actions: WorkflowActionChoice[]; fields: readonly string[] }>("steps.actions", 1, "可放进流程的动作",
-    "列出可以作为一步执行的已注册动作，按提供方分组，并给出每个输入字段；交过来的标题、正文、来源、链接和日期可以映射进去", "query", object({}),
-    object({ actions: { type: "array" }, fields: { type: "array", items: text } }), read),
-  judgments: define<Record<string, never>, { judgments: WorkflowJudgmentChoice[] }>("judgments.list", 1, "可用的判断规则",
-    "列出可以放在一段交接上的 Choice 判断规则及其可选结果", "query", object({}), object({ judgments: { type: "array" } }), read),
+    object({ id, from: { type: "integer", minimum: 0 }, updated_at: text, title: text, body: text, retry_action: { type: "boolean" } }, ["id"]),
+    object({ instance }), [...write, "model:invoke"], { ...runWrite, execution: { cost: "metered" } }),
+  // Started by the person only: a run a judgment stopped stays stopped until they ask, and then runs that station's handoff again.
+  retry: define<{ id: string; updated_at?: string }, { instance: WorkflowInstance }>("instances.retry", "重试这一站",
+    "这一次被判断规则拦下停住时，由本人让它回到进行中，并在停下的那一站按原来的交接方式再交一次；判断与权限和平常交给下一站相同", "local_write",
+    object({ id, updated_at: text }, ["id"]), object({ instance }), [...write, "model:invoke"], { ...runWrite, audiences: ["user"], execution: { cost: "metered" } }),
+  actionSteps: define<PageRequest, Page<WorkflowActionChoice> & { fields: readonly string[] }>("steps.actions", "可放进流程的动作",
+    "按游标分页列出可以作为一步执行的已注册动作，按提供方分组，并给出每个输入字段；交过来的标题、正文、来源、链接和日期可以映射进去", "query", object(pageFields, []),
+    object({ items: { type: "array" }, next_cursor: pageFields.cursor, fields: { type: "array", items: text } }), read),
+  judgments: define<PageRequest, Page<WorkflowJudgmentChoice>>("judgments.list", "可用的判断规则",
+    "按游标分页列出可以放在一段交接上的 Choice 判断规则及其可选结果", "query", object(pageFields, []),
+    object({ items: { type: "array" }, next_cursor: pageFields.cursor }), read),
   /** Saved references to a capability: action steps, judgment links and pinned content stations. */
-  usages: defineActionUsagesAction("workflows.usages", 1, "流程里的使用位置", read),
-  stop: define<{ id: string }, { instance: WorkflowInstance }>("instances.stop", 1, "结束一次运行", "取消当前尚未提交的步骤；已发生的外部结果保留，未知结果不自动重派", "local_write",
+  usages: defineActionUsagesAction("workflows.usages", "流程里的使用位置", read),
+  stop: define<{ id: string }, { instance: WorkflowInstance }>("instances.stop", "结束一次运行", "取消当前尚未提交的步骤；已发生的外部结果保留，未知结果不自动重派", "local_write",
     object({ id }), object({ instance }), write, runWrite),
-  undoStep: define<InferActionInput<typeof undoStepInput>, { instance: WorkflowInstance }>("runs.undo-step", 1, "撤销一步",
+  undoStep: define<InferActionInput<typeof undoStepInput>, { instance: WorkflowInstance }>("runs.undo-step", "撤销一步",
     "用这一步所调动作的主人自己的撤销命令，撤回这一步做的事；后面的步骤不受影响", "local_write",
     undoStepInput, object({ instance }), write, runWrite),
   searchEntries: workflowsSearchActions.entries,
@@ -172,8 +181,8 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     return ports.content(caller);
   };
   const bind = <I, O>(definition: ActionDefinition<I, O>, handle: (input: I, content: WorkflowContentPorts, caller: ActionExecutionContext, reach: Reach, original: ActionExecutionContext) => Promise<O>): ActionHandlerBinding => ({
-    capability_id: definition.capability_id, version: definition.version, handle: async (caller, input) => {
-      const run = definition === workflowsActions.continue ? runs.acquire((input as ContinueInput).id, caller) : null;
+    capability_id: definition.capability_id, handle: async (caller, input) => {
+      const run = definition === workflowsActions.continue || definition === workflowsActions.retry ? runs.acquire((input as ContinueInput).id, caller) : null;
       try {
         const execution = run?.caller ?? caller;
         const authority = retainActionAuthority(execution, { ...definition, provider_id: WORKFLOWS_PLUGIN_ID }, execution.beforeEffect);
@@ -201,6 +210,10 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
   const commit = <T>(caller: ActionExecutionContext, run: (store: WorkflowsStore) => T): Promise<T> =>
     ports.write(caller, store => { caller.assert_authority_current?.(); caller.signal?.throwIfAborted(); return run(store); });
   const scope = { projectId, commit, ports };
+  const continuation = createWorkflowContinuation<Reach>({ projectId, read: ports.read, write: ports.write, commit, live, report: ports.report,
+    announce: (caller, workflowId) => announce(ports, caller, workflowId),
+    prepareHandoff: (caller, content, reach, current, from, input) => prepareHandoff(scope, caller, content, reach, current, from, input),
+    runActionStep: (caller, reach, current, from, pending, target, retry) => runActionStep(scope, caller, reach, current, from, pending, target, retry) });
   const undoing = new Map<string, Promise<{ instance: WorkflowInstance }>>();
   /** One step's undo mark, changed on the stored run inside the write: nothing read before it is written back. */
   const markUndo = (caller: ActionExecutionContext, instanceId: string, index: number, change: (step: WorkflowStep) => WorkflowStep) => commit(caller, store => {
@@ -274,10 +287,11 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       await commit(caller, store => store.delete(input.id));
       return { ok: true as const };
     }),
-    bind(workflowsActions.stationItems, async (input, content) => {
+    bind(workflowsActions.stationItems, async (input, content, caller) => {
       const info = (await content.stations()).find(station => station.plugin === input.plugin);
       if (!info?.supported) throw workflowsErrors.invalid("这个插件暂不能串进流程");
-      return { items: await content.listStartItems(input.plugin), can_start_blank: info.can_start_blank };
+      const items = await content.listStartItems(input.plugin, caller.execution_signal ?? caller.signal!);
+      return { ...choicePage(items, input, item => [item.title, item.item_id], ITEM_KEY_TYPES), can_start_blank: info.can_start_blank };
     }),
     bind(workflowsActions.start, async (input, content, caller, reach) => {
       const stored = ports.read(store => store.get(input.id));
@@ -292,7 +306,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
         const info = (await content.stations()).find(station => station.plugin === first.plugin);
         if (!info?.can_start_blank) throw workflowsErrors.invalid(`请先在 ${info?.label ?? first.plugin} 里选一条内容`);
         await caller.beforeEffect();
-        item = await content.createBlank(first.plugin, input.title?.trim() || `${current.title} · 新的一次`, first.content);
+        item = await content.createBlank(first.plugin, input.title?.trim() ?? "", first.content);
       }
       return { instance: await commit(caller, store => store.startInstance(current, item)) };
     }),
@@ -308,10 +322,19 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       const handed = await readStep(content, current, from);
       return { from, link, readiness, input: handed, output: link.kind === "function" && readiness.ready ? applyFunctionRule(link, handed) : null };
     }),
-    bind(workflowsActions.continue, createWorkflowContinuation<Reach>({ projectId, read: ports.read, write: ports.write, commit, live, report: ports.report,
-      announce: (caller, workflowId) => announce(ports, caller, workflowId),
-      prepareHandoff: (caller, content, reach, current, from, input) => prepareHandoff(scope, caller, content, reach, current, from, input),
-      runActionStep: (caller, reach, current, from, pending, target, retry) => runActionStep(scope, caller, reach, current, from, pending, target, retry) })),
+    bind(workflowsActions.continue, continuation),
+    // BP workflows retry stopped station: the judgment's stop wrote nothing more (C-09); this is a new call the person starts. It sets the run
+    // active at the held station with its own authority, then hands that station on through the same continuation as 「交给下一站」: the
+    // same judgment, run again with the caller's own reach, and the same run controls, so 「结束」 still cancels it.
+    bind(workflowsActions.retry, async (input, content, caller, reach, original) => {
+      const reopened = await commit(original, store => {
+        store.assertExecutableInstance(input.id);
+        const current = live(store, input.id);
+        if (input.updated_at !== undefined && input.updated_at !== current.updated_at) throw workflowsErrors.conflict("这一次刚被推进过，已载入最新进度");
+        return store.saveInstance(current, reopenHeldInstance(current, new Date().toISOString()));
+      });
+      return continuation({ id: input.id, from: reopened.current, updated_at: reopened.updated_at }, content, caller, reach, original);
+    }),
     bind(workflowsActions.usages, async input => ({ usages: ports.read(store => store.list()).flatMap(flow => workflowUsages(flow, input.action)) })),
     bind(workflowsActions.stop, async (input, _content, caller) => {
       return { instance: await commit(caller, store => { const stopped = store.stopInstance(input.id); runs.stop(input.id); return stopped; }) };
@@ -330,9 +353,9 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       return undo.finally(() => undoing.delete(claim));
     }),
     // What a workflow cannot run yet (a deletion or a send, the kernel's `workflowIrreversibleRefusal`) is not offered as a step; a saved one stops with that reason.
-    bind(workflowsActions.actionSteps, async (_input, _content, _caller, reach) => ({
-      actions: workflowActionChoices((await reach.all()).filter(view => !isIrreversible(view.action.effect))), fields: WORKFLOW_PAYLOAD_FIELDS })),
-    bind(workflowsActions.judgments, async (_input, _content, _caller, reach) => ({ judgments: workflowJudgmentChoices(await reach.all()) })),
+    bind(workflowsActions.actionSteps, async (input, _content, _caller, reach) => ({
+      ...choicePage(workflowActionChoices((await reach.all()).filter(view => !isIrreversible(view.action.effect))), input, choiceKey, CHOICE_KEY_TYPES), fields: WORKFLOW_PAYLOAD_FIELDS })),
+    bind(workflowsActions.judgments, async (input, _content, _caller, reach) => choicePage(workflowJudgmentChoices(await reach.all()), input, choiceKey, CHOICE_KEY_TYPES)),
     ...createWorkflowsSearchHandlers(projectId, ports.read),
   ];
 }
@@ -354,27 +377,31 @@ async function sourcesFirst(stations: WorkflowStation[], labelOf: (plugin: strin
   return stations;
 }
 
-const CONTENT_ROLE: Readonly<Record<string, string>> = { list: "列出内容", read: "读取内容", receive: "接收内容", create: "新建空白内容" };
-const FIELD_NAME: Readonly<Record<string, string>> = { title: "标题", body: "正文", source: "来源", url: "链接", date: "日期" };
+const CONTENT_ROLE_USE: Readonly<Record<WorkflowContentRole, string>> = {
+  list: "workflows.usage.station-lists", read: "workflows.usage.station-reads", receive: "workflows.usage.station-receives", create: "workflows.usage.station-creates",
+};
 /** Every place in one workflow that names this capability, in the words the editor uses. */
 function workflowUsages(flow: Pick<Workflow, "workflow_id" | "title" | "stations" | "links">, action: ActionReference): ActionUsage[] {
   const usages: ActionUsage[] = [];
+  const list = (items: readonly string[]) => items.join(uiText.text("common.list.separator"));
   flow.stations.forEach((station, index) => {
     if (station.action && referencesAction(station.action.ref, action)) {
-      const fields = Object.entries(station.action.mapping).map(([name, source]) => "from" in source ? `${name} ← ${FIELD_NAME[source.from] ?? source.from}` : `${name} = ${String(source.value)}`);
-      usages.push({ usage_id: `${flow.workflow_id}:step:${station.station_id}`, title: `流程「${flow.title}」第 ${index + 1} 步`, enabled: true,
-        detail: fields.length ? `执行这个动作；${fields.join("，")}` : "执行这个动作，不传入字段" });
+      const fields = Object.entries(station.action.mapping).map(([name, source]) => "from" in source
+        ? uiText.text("workflows.usage.field-from", { name, source: uiText.text(TOKEN_LABELS[source.from]) })
+        : uiText.text("workflows.usage.field-value", { name, value: String(source.value) }));
+      usages.push({ usage_id: `${flow.workflow_id}:step:${station.station_id}`, title: uiText.text("workflows.usage.step", { workflow: flow.title, step: index + 1 }), enabled: true,
+        detail: fields.length ? uiText.text("workflows.usage.runs-with-fields", { fields: list(fields) }) : uiText.text("workflows.usage.runs-without-fields") });
     }
-    for (const [role, ref] of Object.entries(station.content?.actions ?? {})) {
-      if (ref && referencesAction(ref, action)) usages.push({ usage_id: `${flow.workflow_id}:station:${station.station_id}:${role}`, title: `流程「${flow.title}」第 ${index + 1} 站`,
-        detail: `这一站用它${CONTENT_ROLE[role] ?? role}`, enabled: true });
+    for (const [role, ref] of Object.entries(station.content?.actions ?? {}) as [WorkflowContentRole, ActionReference | undefined][]) {
+      if (ref && referencesAction(ref, action)) usages.push({ usage_id: `${flow.workflow_id}:station:${station.station_id}:${role}`,
+        title: uiText.text("workflows.usage.station", { workflow: flow.title, station: index + 1 }), detail: uiText.text(CONTENT_ROLE_USE[role]), enabled: true });
     }
   });
   flow.links.forEach((link, index) => {
     if (link.kind !== "judgment" || !link.judgment || !referencesAction(link.judgment, action)) return;
     const pass = link.pass ?? [];
-    usages.push({ usage_id: `${flow.workflow_id}:link:${index}`, title: `流程「${flow.title}」第 ${index + 1} → ${index + 2} 步的交接`, enabled: pass.length > 0,
-      detail: pass.length ? `判断结果为 ${pass.join("、")} 时交给下一站` : "还没选哪些结果可以交过去" });
+    usages.push({ usage_id: `${flow.workflow_id}:link:${index}`, title: uiText.text("workflows.usage.handoff", { workflow: flow.title, from: index + 1, to: index + 2 }), enabled: pass.length > 0,
+      detail: pass.length ? uiText.text("workflows.usage.handoff-passes", { results: list(pass) }) : uiText.text("workflows.usage.handoff-none") });
   });
   return usages;
 }

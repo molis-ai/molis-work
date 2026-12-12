@@ -10,13 +10,11 @@ import { actionErrorFromResponse, actionErrorKind, actionErrorResponse, draftAct
 // each is a conflict: 409 at the action gateway, still a conflict after the HTTP hop, and a stale card, never a plain failure.
 const MOVED_ON = [
   [characterErrors.conflict("草稿已变化，请重新读取后发布"), "characters.conflict"],
-  [goalErrors["goals.event_agreement.stale_config_version"]("当前配置版本已变化"), "goals.event_agreement.stale_config_version"],
   [goalErrors["goals.event_decision.stale_commitment"]("原约定已经变化"), "goals.event_decision.stale_commitment"],
-  [goalErrors["goals.event_progress.stale_goal"]("原目标已变化"), "goals.event_progress.stale_goal"],
   [attentionErrors.revision_conflict("这条 Inbox Entry 已经变化"), "attention.revision_conflict"],
 ] as const;
 
-const reference = { capability_id: "fixture.items.update", version: 1, provider_id: "98ad8919-eae1-4129-8894-3bfc9dcdb860" };
+const reference = { capability_id: "fixture.items.update", provider_id: "98ad8919-eae1-4129-8894-3bfc9dcdb860" };
 const view = { ...reference, operation: "command", provider: { provider_id: reference.provider_id, title: "Fixture" },
   action: { title: "改一项", description: "", subject_kinds: [], permissions: [], audiences: ["agent"], input_schema: { type: "object", properties: { title: { type: "string" } } } },
   availability: { available: true } } as never as ActionView;

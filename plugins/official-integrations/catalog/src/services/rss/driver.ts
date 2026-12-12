@@ -2,7 +2,7 @@ import type { SearchHostTransportPort } from "@adeptify/search-evidence-layer/ho
 import type { SearchIntentRouteResolverV1 } from "@adeptify/search-evidence-layer/intent";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PublicFeedAddressedDefinition, RssFetchReceipt, SourceCatalogEntry } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
-import { FEED_CATEGORY_LABEL, listFeedUrls, listRegisterableFeeds } from "./catalog.js";
+import { feedCategoryLabel, listFeedUrls, listRegisterableFeeds } from "./catalog.js";
 import { CUSTOM_RSS_DEFINITION_ID, customRssFeedHost, isCustomRssFeedUrl, normalizeCustomRssFeedUrl } from "./custom-rss.js";
 import { createRssExactRouteResolver } from "./exact-source-routes.js";
 import { createAllowlistedRssTransport } from "./host.js";
@@ -25,6 +25,7 @@ const ADDRESSED: readonly PublicFeedAddressedDefinition[] = Object.freeze([
 
 const unknownDefinition = () => new ActionError("actions.input_invalid", "RSS 目录来源不存在");
 
+/** The fetch form of an address the person typed (C-04): a separate value for pulling and de-duplicating, never stored in place of what they typed. */
 function normalizeAddress(definitionId: string, value: string): string {
   if (definitionId === CUSTOM_RSS_DEFINITION_ID) return normalizeCustomRssFeedUrl(value);
   if (definitionId === YOUTUBE_CHANNEL_DEFINITION_ID) return normalizeYouTubeChannelId(value);
@@ -39,7 +40,7 @@ function normalizeAddress(definitionId: string, value: string): string {
 export function createRssPublicFeedDriver() {
   return Object.freeze({
     catalog: (): SourceCatalogEntry[] => listRegisterableFeeds().map(source => ({ source_id: source.sourceId, name: source.name, feed_url: source.feedUrl,
-      enabled: source.enabled, category: source.category, category_label: FEED_CATEGORY_LABEL[source.category], limitations: [...(source.limitations ?? [])] })),
+      enabled: source.enabled, category: source.category, category_label: feedCategoryLabel(source.category), limitations: [...(source.limitations ?? [])] })),
     addressed: (): readonly PublicFeedAddressedDefinition[] => ADDRESSED,
     normalizeAddress,
     /** Where a pull of `definition_id` (with the person's `address` for an addressed one) goes; refuses what the driver does not know. */

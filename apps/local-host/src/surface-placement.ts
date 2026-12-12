@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { ActionError, bindActionClient, findSubjectReader, isSubjectReader, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, READ_ONLY_EFFECTS, bindActionClient, findSubjectReader, isSubjectReader, narrowAllowedEffects, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { placementActions, PLACEMENT_PROVIDER_ID, type PlacedObject } from "@molis-ai/molis-work-contracts/services/placement";
 import type { SurfaceItem } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
@@ -32,9 +32,11 @@ function originalMetadata(views: readonly Registered[], source: ActionView, kind
 
 export function bindSurfacePlacement(sample: HomeReadSample, route: Route, item: SurfaceItem, kind: PlacementKind, revision: string, project: string,
   metadata: readonly Registered[]): SurfacePlacementTarget | undefined {
+  // Placement carries objects between partitions only; a Home-level installation's content is not placed.
+  if (route.entry.installation.scope === "home") return undefined;
   if (item.form !== "card" || item.state !== "ok" || !item.actions.some(operation => operation.ref === kind) || !isSafeSurfaceReader(route.reader)) return undefined;
   const form = presentationFormFields(route.object, "card"), subject = item.subject;
-  const original = findSubjectReader(sample.directory.filter(view => view.action.scope === route.reader.action.scope), subject.kind);
+  const original = findSubjectReader(sample.directory.filter(view => view.action.scope === route.reader.action.scope), subject.kind, { provider_id: route.reader.provider.provider_id });
   if (!form || original.found !== "one" || original.view !== route.reader) return undefined;
   const available = kind === "hand_off" ? availableSurfaceReceivers(sample) : undefined;
   if (available && !available.length) return undefined;
@@ -45,7 +47,7 @@ export function bindSurfacePlacement(sample: HomeReadSample, route: Route, item:
   if (placement.some(view => !view)) return undefined;
   sample.retain([route.reader, route.action, ...placement.flatMap(view => view ? [view] : [])]);
   return { object: { subject, values: route.action, fields: form.fields, revision }, reader: route.reader, source: {
-    ...subject, project_id: route.entry.installation.scope === "home" ? null : project,
+    ...subject, project_id: project,
   }, receivers, original: originalMetadata(metadata, route.reader, subject.kind) };
 }
 
@@ -89,7 +91,7 @@ export async function prepareSurfacePlacement(context: SurfaceProjectContext, bo
   const valid = checkDirectory(bound, context, () => { current(); source.current?.(); source.beforeWrite?.(); });
   const version = () => surfaceOfferOperation(context, valid).version(bound.object);
   await version();
-  const client = bindActionClient(context.client, () => ({ ...context.caller, query_only: true, read_only_effects: true }));
+  const client = bindActionClient(context.client, () => ({ ...context.caller, query_only: true, allowed_effects: narrowAllowedEffects(context.caller.allowed_effects, READ_ONLY_EFFECTS) }));
   const call: SurfacePlacementCall = protectedCall(context, bound, "describe");
   const description = await withSurfacePlacementCall(call, () => client.invoke(action("describe"), { object: bound.source }, controlFor(context, valid)));
   if (description.state !== "ok" || !call.checkedRevision || description.object.project_id !== bound.source.project_id) throw homeChanged();
@@ -104,7 +106,7 @@ export async function prepareSurfacePlacement(context: SurfaceProjectContext, bo
   const { spaces } = await client.invoke(action("spaces"), {}, controlFor(context, valid));
   const used = new Set(description.associations.flatMap(edge => edge.type === "used_in" && edge.target.kind === "project" ? [edge.target.project_id] : []));
   const choices = description.can.use_in_project ? spaces.filter(space => space.kind === "project" && space.project_id !== description.location?.project_id
-    && space.project_id !== bound.source.project_id && !used.has(space.project_id)).slice(0, 30)
+    && space.project_id !== bound.source.project_id && !used.has(space.project_id))
     .map(space => placementChoice(binding, { project: space.project_id, name: space.title })) : [];
   valid();
   return { title: uiText.text("workbench.placement.use-project-2"), description: uiText.text("workbench.placement.stays-place-project-only-gets-link", { place: description.location?.title ?? uiText.text("workbench.placement.its-current-location") }), choices };

@@ -20,11 +20,10 @@ const PROJECT_ACTIONS = [...Object.values(workBriefActions), ...workBriefPresent
  */
 export const workBriefManifest: PluginManifest = {
   plugin_uuid: WORK_BRIEF_PLUGIN_ID,
-  version: "0.1.0",
   name: "Work Brief",
   summary: "项目此刻怎么样、要你处理什么、下一步做什么，每句话都能核对来源。", summary_text: { key: "work-brief.directory.summary" },
   kind: "native",
-  publisher: { publisher_id: "molis", signature: "official-work-brief-binding" },
+  publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [
     { permission: "work-brief:read", reason: "读取简报、历史版本与引用依据", reason_text: { key: "work-brief.permission.work-brief-read.reason" } },
@@ -44,10 +43,10 @@ export const workBriefManifest: PluginManifest = {
   overview_projection: { kinds: ["brief"], refresh: {} },
   home: { refresh: {} },
   sync: workBriefSync,
-  capabilities: { provides: [], consumes: ["search.references"] },
+  capabilities: { provides: [] },
   artifacts: {
     produces: [{ artifact_type_id: BRIEF_ARTIFACT_TYPE_ID, schema_version: BRIEF_ARTIFACT_SCHEMA_VERSION, title: "简报", title_text: { key: "work-brief.artifacts.type-title" },
-      preview: { capability_id: briefArtifactPreview.capability_id, version: briefArtifactPreview.version } }],
+      preview: { capability_id: briefArtifactPreview.capability_id } }],
     consumes: [],
   },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "work-brief" },

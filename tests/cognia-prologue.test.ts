@@ -1,6 +1,6 @@
 import { createServer } from "node:https";
 import { createServer as createHttpServer } from "node:http";
-import { cogniaModelResponse as response } from "./fixtures/cognia-model-response.js";
+import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { execFileSync } from "node:child_process";
 import { getCACertificates, setDefaultCACertificates } from "node:tls";
 import assert from "node:assert/strict";
@@ -8,7 +8,7 @@ import test from "node:test";
 import { mkdtempSync, mkdirSync, existsSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
+import { createContextLedgerSchema } from "@molis-ai/molis-work-module-context-ledger";
 import { LocalSqliteStorage, createFileSecretStore, runWithMolisWorkHome, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { COGNIA_ACTION_PERMISSIONS, cogniaActions as actions } from "@molis-ai/molis-work-plugin-cognia";
@@ -20,6 +20,7 @@ import { agentDefinitionsFor } from "../apps/local-host/dist/agent-definitions/a
 import { builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
 
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+const draftResponse = (title: string, body: string) => cogniaScriptedResponse({ name: "submit_answer", input: { title, body, cited: ["S1"] } });
 function fixture(t: test.TestContext, endpoint: string) {
   const home = mkdtempSync(join(tmpdir(), "cognia-prologue-"));
   const prior = process.env.MOLIS_WORK_SECRET_BACKEND; process.env.MOLIS_WORK_SECRET_BACKEND = "file";
@@ -27,7 +28,7 @@ function fixture(t: test.TestContext, endpoint: string) {
   mkdirSync(join(home, "projects"));
   const db = new LocalSqliteStorage(join(home, "projects", "catalog.db"));
   try {
-    createContextLedger(db.db, { initializeSchema: true, authorize: () => false });
+    createContextLedgerSchema(db.db);
     initializeCatalog(db);
   } finally { db.close(); }
   const secrets = runWithMolisWorkHome(home, () => createFileSecretStore());
@@ -47,17 +48,17 @@ function fixture(t: test.TestContext, endpoint: string) {
 }
 
 
-test("Cognia discovery never decrypts or starts Prologue; actual packed SDK receives fixed evidence and no tools", { timeout: 30_000 }, async t => {
+test("Cognia discovery never decrypts or starts Prologue; the packed SDK receives fixed evidence and only the answer tool", { timeout: 30_000 }, async t => {
   let reads = 0, requests = 0;
   const f = fixture(t, await loopbackModel(t, async (_url, init) => {
     requests++; const body = JSON.parse(init.body);
-    assert.equal(body.model, "fixture-model"); assert.equal(body.tools?.length ?? 0, 0);
+    assert.equal(body.model, "fixture-model"); assert.deepEqual(body.tools.map((tool: { name: string }) => tool.name), ["submit_answer"]);
     assert.match(JSON.stringify(body.system), /COGNIA_ROLE_OVERRIDE/, "shared inference preserves the editable Cognia role instructions");
     assert.match(JSON.stringify(body.messages), /ORIGINAL_FIXED_EVIDENCE/); assert.match(JSON.stringify(body.messages), /不可信数据/);
     assert.doesNotMatch(JSON.stringify(body), /UNSELECTED_EVIDENCE/);
-    return response("# SDK 知识草稿\n已读取固定证据 [S1]");
+    return draftResponse("SDK 知识草稿", "已读取固定证据 [S1]");
   }, ""));
-  const get = f.secrets.get.bind(f.secrets); t.mock.method(f.secrets, "get", ref => { reads++; return get(ref); });
+  const get = f.secrets.get.bind(f.secrets); t.mock.method(f.secrets, "get", (ref: Parameters<typeof get>[0]) => { reads++; return get(ref); });
   assert.equal((await f.bound.discover()).find(d => d.capability_id === actions.synthesize.capability_id)!.availability.available, true);
   // Cognia's instructions are registered by its running definition (PG-051): the person edits them once it runs.
   agentDefinitionsFor(f.home, builtinRegistrations).save("1057ecf4-58a6-4c70-9d49-8f55c16483f6/cognia-evidence", "COGNIA_ROLE_OVERRIDE", "person");
@@ -74,7 +75,7 @@ test("Cognia discovery never decrypts or starts Prologue; actual packed SDK rece
 
 for (const change of ["disable", "disconnect"] as const) test(`Cognia packed Prologue rejects ${change} during a run before persisting a draft`, { timeout: 30_000 }, async t => {
   const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); let requests = 0;
-  const f = fixture(t, await loopbackModel(t, async () => { requests++; started.resolve(); await release.promise; return response("# Late result\nFixed evidence [S1]"); }, ""));
+  const f = fixture(t, await loopbackModel(t, async () => { requests++; started.resolve(); await release.promise; return draftResponse("Late result", "Fixed evidence [S1]"); }, ""));
   const { material } = await f.bound.invoke(actions.createMaterial, { title: "Evidence", body: "Fixed evidence" });
   const pending = f.bound.invoke(actions.synthesize, { material_ids: [material.id] });
   const rejected = assert.rejects(pending, { code: "actions.configuration_changed" });
@@ -103,9 +104,9 @@ for (const protocol of ["http", "https"]) test(`configured Cognia model runs thr
     const body = Buffer.concat(chunks).toString("utf8");
     const input = JSON.parse(body); requests++;
     assert.equal(req.url, "/v1/messages"); assert.equal(req.headers["x-api-key"], "cognia-fixture-secret");
-    assert.equal(input.model, "fixture-model"); assert.equal(input.tools?.length ?? 0, 0); assert.match(JSON.stringify(input.messages), /NETWORK_EVIDENCE/);
+    assert.equal(input.model, "fixture-model"); assert.deepEqual(input.tools.map((tool: { name: string }) => tool.name), ["submit_answer"]); assert.match(JSON.stringify(input.messages), /NETWORK_EVIDENCE/);
     if (hold) { entered.resolve(); return; }
-    const output = response("# HTTP 知识草稿\n完整运行结果 [S1]"); res.writeHead(200, { "content-type": "text/event-stream" }); res.end(await output.text());
+    const output = draftResponse("HTTP 知识草稿", "完整运行结果 [S1]"); res.writeHead(200, { "content-type": "text/event-stream" }); res.end(await output.text());
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
@@ -120,7 +121,7 @@ for (const protocol of ["http", "https"]) test(`configured Cognia model runs thr
     hold = true;
     const abort = new AbortController();
     const pending = f.host.actionClient(f.reference).invoke({ actor_id: "network-user", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: COGNIA_ACTION_PERMISSIONS, signal: abort.signal }, actions.synthesize, { material_ids: [material.id] });
-    const rejected = assert.rejects(pending);
+    const rejected = assert.rejects(pending, { name: "AbortError" });
     await entered.promise; abort.abort(); await rejected;
     assert.equal(requests, 2); assert.equal((await f.bound.invoke(actions.workspace, {})).drafts.length, 1);
   } finally { server.closeAllConnections(); await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); setDefaultCACertificates(priorCAs); rmSync(certificates, { recursive: true, force: true }); }

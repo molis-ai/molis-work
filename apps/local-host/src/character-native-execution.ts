@@ -1,7 +1,8 @@
+import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { mkdirSync, mkdtempSync, writeFileSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { characterErrors, type CharacterContent, type CharacterImportRuntimeId } from "@molis-ai/molis-work-contracts/modules/characters";
-import { directoryInputOnly, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
+import { directoryReadOnly, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import { openCharacterRuns, type CharactersImportPorts, type CharacterRunRecord } from "@molis-ai/molis-work-module-characters";
 import type { PtySpawnRequest, PtySpawnResult } from "@molis-ai/molis-work-contracts/services/runtime-host";
 import { localSearchPath } from "@molis-ai/molis-work-service-runtime-host";
@@ -11,7 +12,7 @@ const CHARACTER_NATIVE_NOTICE = "外部 AI 工具使用它自己的账号、模�
 
 /** Interactive invocations deliberately preserve the original trust and permission prompts. */
 export function characterNativeArgs(runtime: CharacterImportRuntimeId, cwd: string, prompt: string): string[] {
-  return runtime === "opencode" ? [cwd, "--prompt", prompt] : [prompt];
+  return externalTool(runtime).character_import.argv_template.map(arg => arg === "{prompt}" ? prompt : arg === "{cwd}" ? cwd : arg);
 }
 
 function writeCharacterBundle(home: string, character: CharacterContent): { path: string; prompt: string } {
@@ -58,12 +59,12 @@ function sameRequest(previous: CharacterRunRecord, owner: { actorId: string; pro
 /**
  * Native launches use the Character content admitted at startup. Characters records each run in its own store (`openCharacterRuns`). The terminal
  * is reached by the run's panel alone, so nothing of the run goes to the Sessions registry and its output is not recorded.
- * A native Agent writes where it runs, so it starts only in the project's output (SSC-15): a folder that is only an input is refused.
+ * A native Agent writes where it runs, so it starts only in a read-write folder of the project (SSC-15): a read-only one is refused.
  */
 export function characterNativeExecution(options: { home: string; actorId: string; projectId: string; workspaces(): Promise<readonly ProjectWorkspaceRef[]>;
-  /** The project's output directory, read now: the one folder a native run may start in. */
-  output(): Promise<ProjectWorkspaceRef | null>;
-  /** Makes the output on disk if it is a default output directory not made yet, before a run starts there (§3 「碰磁盘的调用方」). */
+  /** Whether this folder of the project is read-write now: only such a folder may a native run start in (batch 113 D-10). */
+  writable(workspaceId: string): Promise<boolean>;
+  /** Makes the folder on disk if it is a default location not made yet, before a run starts there (§3 「碰磁盘的调用方」). */
   prepare?(workspaceId: string): Promise<void>;
   spawn(request: PtySpawnRequest): PtySpawnResult; executable(runtime: CharacterImportRuntimeId): string | null }): Pick<CharactersImportPorts, "execution" | "launch" | "runs"> {
   const runs = <T>(action: (store: ReturnType<typeof openCharacterRuns>["runs"]) => T): T => {
@@ -77,20 +78,20 @@ export function characterNativeExecution(options: { home: string; actorId: strin
     async launch(content, input, control) {
       if (!content.import_snapshot) throw characterErrors.invalid("此角色不是从外部 AI 工具导入的");
       const snapshot = content.import_snapshot;
-      const incomplete = snapshot.skills.filter(skill => skill.reason?.startsWith("部分资源未读取"));
+      const incomplete = snapshot.skills.filter(skill => skill.incomplete);
       if (incomplete.length) throw characterErrors.invalid(`以下技能资源未完整导入：${incomplete.map(skill => skill.name).join("、")}。请检查来源更新、修复读取问题或取消选择后重新导入；系统不会使用不完整的包启动任务。`);
-      if (typeof input.task !== "string" || !input.task.trim() || input.task.length > 20_000) throw characterErrors.invalid("请填写本次任务（最多 20000 字）");
+      if (typeof input.task !== "string" || !input.task.trim()) throw characterErrors.invalid("请填写本次任务");
       if (typeof input.request_id !== "string" || !/^[a-zA-Z0-9-]{20,80}$/.test(input.request_id)) throw characterErrors.invalid("执行请求标识无效");
       const workspace = (await options.workspaces()).find(item => item.workspace_id === input.workspace_id);
       if (!workspace) throw characterErrors.invalid("请选择当前项目已添加的目录");
-      if ((await options.output())?.workspace_id !== workspace.workspace_id) throw directoryInputOnly(workspace.workspace_id);
+      if (!await options.writable(workspace.workspace_id)) throw directoryReadOnly(workspace.workspace_id);
       const executable = options.executable(snapshot.runtime_id);
       if (!executable) throw characterErrors.invalid("电脑上未检测到对应的外部 AI 工具命令行程序，请先安装后再试；不会自动替换为其他工具");
       // The terminal it starts in gets the person's login environment, read once: wait for that read, as the other terminal callers do,
       // so a run right after a cold start does not get the minimal one.
       await localSearchPath();
       await control?.beforeStart();
-      // The caller still may: a default output directory not made yet is made for the run (§3 「碰磁盘的调用方」), then read where it is.
+      // The caller still may: a default location not made yet is made for the run (§3 「碰磁盘的调用方」), then read where it is.
       await options.prepare?.(workspace.workspace_id);
       const cwd = realpathSync(workspace.canonical_path);
       const source = snapshot.project_root;

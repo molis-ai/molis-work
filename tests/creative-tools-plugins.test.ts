@@ -1,15 +1,14 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pagePack } from "./fixtures/page-text.js";
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
 import { pptTestPorts } from "./fixtures/ppt-actions.js";
 import { formTestPorts } from "./fixtures/form-actions.js";
 import { datasetTestPorts } from "./fixtures/dataset-actions.js";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 
 import {
   pluginMarketCards, railEntries,
@@ -33,26 +32,6 @@ import { withHostPluginFacts } from "./fixtures/host-plugin-facts.js";
 const PROJECT = "project-creative-tools";
 const OTHER = "project-other";
 
-function projectQuery(): URLSearchParams {
-  return new URLSearchParams({ project_id: PROJECT });
-}
-
-function projectBody(body: Record<string, unknown> = {}): Record<string, unknown> {
-  return { project_id: PROJECT, ...body };
-}
-
-// Forms' page is TypeScript bundled into its client pack (W4-04): what its code does is read in the sources, what it ships in the bundle.
-const formSource = (file: string) => readFileSync(fileURLToPath(new URL(`../plugins/native/form/src/browser/${file}`, import.meta.url)), "utf8");
-// Dataset's page is the same: TypeScript bundled into its client pack, read here in the sources.
-const datasetSource = (file: string) => readFileSync(fileURLToPath(new URL(`../plugins/native/dataset/src/browser/${file}`, import.meta.url)), "utf8");
-// PPT's page is the same.
-const pptSource = (file: string) => readFileSync(fileURLToPath(new URL(`../plugins/native/ppt/src/browser/${file}`, import.meta.url)), "utf8");
-const between = (text: string, from: string, to: string) => {
-  const start = text.indexOf(from), end = text.indexOf(to, start);
-  assert.ok(start >= 0 && end > start, `找不到 ${from}`);
-  return text.slice(start, end);
-};
-
 function emptyView(): MolisWorkWebView {
   return {
     snapshot: {
@@ -72,7 +51,7 @@ function emptyView(): MolisWorkWebView {
     project: { project_id: PROJECT, display_name: "创作工具" },
     projects: [{ project_id: PROJECT, display_name: "创作工具" }],
     route_prefix: `/projects/${PROJECT}`,
-    enabled_plugins: ["form", "dataset", "ppt"],
+    enabled_plugins: ["form", "dataset", "ppt"].map(builtinPluginUuid),
     demo: false,
     active_goal_id: null,
     goals: [],
@@ -105,24 +84,24 @@ test("Forms / Dataset / PPT 由项目按分区启用，不再是常开的个人�
   assert.equal(BUILTIN_PLUGIN_IDS.includes("functions" as never), false, "判断已迁入系统服务");
   assert.equal([...BUILTIN_PLUGIN_IDS].includes("characters"), false, "角色是宿主设置的一节，不是插件（CHR-1）");
   for (const id of ["form", "dataset", "ppt"]) {
-    assert.equal(BUILTIN_PLUGIN_IDS.includes(id), true, `${id} 由项目添加`);
+    assert.equal(BUILTIN_PLUGIN_IDS.includes(builtinPluginUuid(id)), true, `${id} 由项目添加`);
   }
-  const rail = railEntries(["goals", "form", "dataset", "ppt", "files"]).map((entry) => entry.id);
+  const rail = railEntries([builtinPluginUuid("goals"), builtinPluginUuid("form"), builtinPluginUuid("dataset"), builtinPluginUuid("ppt"), "files"]).map((entry) => entry.surface);
   assert.deepEqual(
     rail.filter((id) => ["form", "dataset", "ppt"].includes(id)),
     ["form", "dataset", "ppt"],
   );
   const market = pluginMarketCards(builtinMarketDirectory());
-  for (const id of ["form", "dataset", "ppt"]) assert.ok(market.some(card => card.id === id), `${id} 可从市场添加到本分区`);
-  assert.equal(market.find((card) => card.id === "form")?.copy, "建问卷，收答卷，看逐题汇总。");
+  for (const id of ["form", "dataset", "ppt"]) assert.ok(market.some(card => card.id === builtinPluginUuid(id)), `${id} 可从市场添加到本分区`);
+  assert.equal(market.find((card) => card.id === builtinPluginUuid("form"))?.copy, "建问卷，收答卷，看逐题汇总。");
 });
 
 test("工作台 HTML 挂上三个创作入口，确认与工具条不在 label 里", () => {
-  const owner = renderMolisWorkWeb(withHostPluginFacts(emptyView()));
+  const owner = renderMolisWorkWeb(withHostPluginFacts({ ...emptyView(), plugin_directory: undefined }));
   const html = owner + pluginDocuments(owner).join("\n");
-  assert.match(html, /data-plugin-id="form"/);
-  assert.match(html, /data-plugin-id="dataset"/);
-  assert.match(html, /data-plugin-id="ppt"/);
+  assert.match(html, /data-work-surface-open="form"/);
+  assert.match(html, /data-work-surface-open="dataset"/);
+  assert.match(html, /data-work-surface-open="ppt"/);
   assert.match(html, /data-form="workbench"/);
   assert.match(html, /data-dataset="workbench"/);
   assert.match(html, /data-ppt="workbench"/);
@@ -177,18 +156,6 @@ test("工作台 HTML 挂上三个创作入口，确认与工具条不在 label �
 test("工作台客户端脚本在挂上三个创作插件后仍能解析", () => {
   const script = renderMolisWorkWorkbenchClientScript();
   assert.doesNotThrow(() => new Function(script));
-  assert.doesNotMatch(formSource("save.ts"), /fillEditor/);
-  assert.doesNotMatch(between(datasetSource("editor.ts"), "const drain", "page.queueSave"), /fillEditor/);
-  assert.doesNotMatch(between(pptSource("editor.ts"), "const drain", "page.queueSave"), /fillEditor/);
-  // Form serialization and stale-response preservation are exercised in the actual browser.
-  // Dataset save ordering and conflict preservation are exercised in the real browser tests.
-  // PPT save ordering and conflict retention are verified through the real browser.
-  assert.match(formSource("results.ts"), /seq !== page\.resultsSeq \|\| page\.sel\?\.id !== id/); // the open questionnaire is `sel` (fa63ade24)
-  assert.match(between(formSource("list.ts"), "export const fillEditor", "export const closeEditor"), /resetEditing\(page\)/);
-  assert.match(between(formSource("list.ts"), "const resetEditing", "export const fillEditor"), /clearTimeout\(page\.saveTimer\)/);
-  assert.match(between(datasetSource("editor.ts"), "page.fillEditor = ", "page.closeEditor"), /clearTimeout\(s\.saveTimer\)/);
-  assert.match(between(pptSource("editor.ts"), "page.fillEditor = ", "page.closeEditor"), /clearTimeout\(s\.saveTimer\)/);
-  assert.match(datasetSource("commands.ts"), /closest\("\[data-column-type\]"\)/);
   assert.match(FORM_CLIENT_FACTORY_SCRIPT, /data-question-move/);
   assert.match(FORM_CLIENT_FACTORY_SCRIPT, /mw-check/);
   assert.match(FORM_CLIENT_FACTORY_SCRIPT, /form-preview-rating/);
@@ -196,40 +163,11 @@ test("工作台客户端脚本在挂上三个创作插件后仍能解析", () =>
   assert.match(FORM_CLIENT_FACTORY_SCRIPT, /data-form-result-list/);
   assert.match(FORM_CLIENT_FACTORY_SCRIPT, /form\.fill\.missing-required/);
   assert.match(FORM_CLIENT_FACTORY_SCRIPT, /form\.result\.loading/);
-  assert.match(pptSource("slides.ts"), /ppt-card-notes/);
-  assert.match(pptSource("slides.ts"), /ppt-card-empty/);
   assert.match(FORM_CLIENT_FACTORY_SCRIPT, /mw-stage-entry directory-list-row/);
-  assert.match(datasetSource("list.ts"), /mw-stage-entry directory-list-row/);
-  assert.match(pptSource("list.ts"), /mw-stage-entry directory-list-row/);
-  // Rows no longer repeat the plugin's name as a chip; their only label is the record's state (plugin-e2e-review §4 X2).
-  for (const [owner, script, cell] of [
-    ["form", formSource("list.ts"), /fixedCell\(readText, record\)/],
-    ["dataset", datasetSource("list.ts"), /fixedCell\(record\)/],
-    ["ppt", pptSource("list.ts"), /fixedCell\(page, record\)/],
-  ] as const) {
-    assert.doesNotMatch(script, /kindChip\(/);
-    assert.doesNotMatch(script, /plugin-stage-kind/);
-    assert.match(script, cell);
-    assert.ok(script.includes(`node.textContent = uiText.text("${owner}.fixed.label") + " v" + record.artifact_version;`));
-    // The row-level "存为固定版本" control is gone: it looked like share and was the least-used action; the editor keeps it.
-    assert.doesNotMatch(script, /creative-artifact-act/);
-  }
-  assert.match(datasetSource("list.ts"), /uiText\.text\("dataset\.list\.empty-table"\)/);
   assert.match(FORM_CLIENT_FACTORY_SCRIPT, /is-arriving/);
-  assert.match(datasetSource("page.ts"), /is-arriving/);
-  assert.match(pptSource("page.ts"), /is-arriving/);
-  assert.match(formSource("list.ts"), /mw-status mw-status--plain mw-status--" \+ \(published/);
-  assert.match(pptSource("slides.ts"), /ppt-slide-index/);
-  // The PPT row carries no placeholder status span any more; its state cell is fixedCell (asserted above).
-  assert.doesNotMatch(pptSource("list.ts"), /mw-status--quiet mw-entry-status/);
-  assert.match(pptSource("list.ts"), /node\.textContent = uiText\.text\("ppt\.fixed\.label"\) \+ " v" \+ record\.artifact_version;\s*\} else node\.setAttribute\("aria-hidden", "true"\);/);
-  assert.doesNotMatch(pptSource("list.ts"), /草稿/);
-  assert.doesNotMatch(formSource("list.ts"), /className = "form-row/);
-  assert.doesNotMatch(datasetSource("list.ts"), /className = "dataset-row/);
-  assert.doesNotMatch(pptSource("list.ts"), /className = "ppt-row/);
 });
 
-test("Dataset：画出来又删掉的行丢掉，没画出来的行（筛掉的、长表还没画到的）原样留下；页面包用同一合并函数", () => {
+test("Dataset：画出来又删掉的行丢掉，没画出来的行（筛掉的、长表还没画到的）原样留下", () => {
   const deleted = mergeDatasetDraftRows(
     [
       { id: "keep-hidden", cells: { name: "苹果" } },
@@ -263,9 +201,6 @@ test("Dataset：画出来又删掉的行丢掉，没画出来的行（筛掉的�
   assert.equal(windowed.find((row) => row.id === "r7")?.cells.name, "改");
   assert.deepEqual(windowed.slice(-2).map((row) => row.cells.name), ["998", "999"]);
 
-  assert.match(datasetSource("table.ts"), /import \{ mergeDatasetDraftRows \} from "\.\.\/row-merge\.js"/);
-  // Actual type switching (including textarea replacement) is covered by Dataset browser tests.
-  assert.match(datasetSource("table-commands.ts"), /filter\(\(item\) => item\.id !== id\)/);
 });
 
 test("Forms：建题、预览提交、结果计数，重开还在；出题是本地 stub", async () => {
@@ -388,7 +323,7 @@ test("问卷、数据表、演示稿按项目隔离", async () => {
     assert.deepEqual(otherForms.list().map((item) => item.title), ["项目乙问卷"]);
     assert.deepEqual(datasets.list().map((item) => item.title), ["项目甲表"]);
     assert.deepEqual(otherPpts.list().map((item) => item.title), ["项目乙演示"]);
-    assert.throws(() => otherForms.get(formA.id));
+    assert.throws(() => otherForms.get(formA.id), { code: "form.not_found" });
     // A page asking Forms in one project for another project's forms is refused by the route: tests/form-runtime-routes.test.ts.
     for (const store of [forms, otherForms, datasets, otherDatasets, ppts, otherPpts]) store.close();
   });

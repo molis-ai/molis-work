@@ -1,7 +1,7 @@
 export type { AgentOriginalInputRef, AgentOriginalInputDraft, AgentOriginalInput } from "./agent-inputs.js";
-import type { ContractDescriptor } from "../platform/package.js";
 import type { AgentRuntimeAdapter, AgentRuntimeDescriptor, AgentRuntimeCapabilityMatrix } from "./agent-host-runtime.js";
 import type { AgentReviewQueueApi } from "./agent-host-reviews.js";
+import type { PluginModelSchemaOutput } from "../platform/plugin-model.js";
 export type { ReviewReference, ReviewDelegationReference, ReviewDecisionSource, ReviewDecisionRecord } from "../platform/reviews.js";
 export type { AgentDelegationMode, AgentDelegationExecutor, AgentDelegationSubject, AgentDelegationTargetOwner, AgentDelegationOperationScope,
   AgentActionDelegationScope, AgentExactDelegationScope, AgentDelegationScope, AgentDelegationSelection, AgentDelegationState } from "./agent-delegations.js";
@@ -14,7 +14,7 @@ export type { AgentDelegationActionChoice, AgentDelegationCandidate, AgentDelega
   AgentDelegationPreparation } from "./agent-delegation-actions.js";
 export type {AgentSavedHistoryMessage,AgentSavedHistoryRun,AgentSavedHistoryView} from './agent-history.js';
 // Declared by domain in the agent-host-*.ts files beside this one (W5-09); this subpath exports all of them.
-export { AGENT_RUNTIME_CAPABILITIES, defaultAgentRuntime, hostsAgentSessions, isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, resolveProjectRuntime } from "./agent-host-runtime.js";
+export { AGENT_RUNTIME_CAPABILITIES, AGENT_STOP_CATEGORIES, defaultAgentRuntime, hostsAgentSessions, isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, resolveProjectRuntime } from "./agent-host-runtime.js";
 export type {
   AgentRuntimeCapability,
   AgentCapabilitySupport,
@@ -26,6 +26,7 @@ export type {
   AgentSessionRef,
   AgentRunRef,
   AgentRunPhase,
+  AgentStopCategory,
   AgentRuntimeDiagnostics,
   AgentRuntimeAdapter,
   AgentSessionLifecycleCapability,
@@ -33,13 +34,14 @@ export type {
   AgentSessionWriteObservation,
   AgentSessionLifecycleView,
 } from "./agent-host-runtime.js";
-export { agentTextMaterialContent, AGENT_TEXT_MATERIAL_CHARS, AGENT_REASONING_EFFORTS, FIBONACCI_STORY_POINTS, isValidFibonacciStoryPoints, parseAgentRunBudget } from "./agent-host-start.js";
+export { agentTextMaterialContent, planTextMaterial, RUN_MATERIAL_BYTES, AGENT_TEXT_MATERIAL_CHARS, AGENT_INLINE_MATERIAL_TITLE_CHARS, AGENT_TEXT_MATERIAL_ID_CHARS, AGENT_REASONING_EFFORTS, isValidStoryPoints, parseAgentRunBudget } from "./agent-host-start.js";
 export type {
   AgentActionReviewControl,
   AgentActionReviewAuthority,
   AgentWorkingDirectory,
   AgentWorkspace,
   AgentTextMaterial,
+  AgentOnDemandTextMaterial,
   AgentMaterialDeliveryMode,
   AgentMaterialChecklistItem,
   AgentMaterialOrigin,
@@ -66,6 +68,7 @@ export type {
   AgentDeliveryReport,
   AgentDelivery,
   AgentDelegation,
+  AgentReportRange,
   AgentMemoryTools,
   AgentActionClient,
   AgentFrozenRole,
@@ -95,6 +98,7 @@ export type {
   AgentTurnKind,
   AgentTurnView,
   AgentToolActivityState,
+  AgentToolActivityEnd,
   AgentToolActivity,
   AgentRunSkillRead,
   AgentTokenCount,
@@ -145,6 +149,7 @@ export type {
   AgentMcpServerInput,
   AgentMcpServerView,
   AgentMcpLibrary,
+  AgentMcpOperationControl,
   AgentMcpToolDescriptor,
   AgentMcpCallResult,
   AgentSubagentState,
@@ -173,56 +178,11 @@ export type { AgentMemoryFormationSlot, AgentMemoryFormationContext, AgentMemory
   AgentMemoryFormationResult, AgentMemoryExtractionDraft, AgentMemoryExtractionRequest, AgentMemoryExtractor } from "./agent-host-memory-formation.js";
 
 export { agentOfferActions, type AgentActionOffer, type AgentOfferRunRequest, type AgentRunOffer } from "./agent-host-offers.js";
-export { agentWriteCheckerActions, type AgentWriteChecker, type AgentWriteCheckerList, type AgentWriteCheckerSave, type AgentWriteCheckerStore, type AgentWriteCheckNote } from "./agent-host-write-checkers.js";
+export { agentWriteCheckerActions, type AgentWriteChecker, type AgentWriteCheckerList, type SavedAgentWriteChecker, type AgentWriteCheckerSave, type AgentWriteCheckerStore, type AgentWriteCheckNote } from "./agent-host-write-checkers.js";
 
 // Memory and documents through the runtime: declared beside this file, part of the same contract.
 export type { AgentMemoryClassPolicy, AgentMemoryExecutionControl, AgentMemoryPageQuery, AgentMemoryPage, AgentMemoryEntry, AgentMemoryMeta, AgentMemoryCandidateEntry, AgentPinnedMemory, AgentRecalledMemory, AgentMemoryRecallFact, AgentMemoryUseReceipt, AgentMemoryCapability, AgentMemoryCandidateCapability,
   AgentMemoryCaller, AgentMemoryMutation, AgentMemoryChange, AgentMemoryPreviewMutation, AgentMemorySourceRef, AgentMemorySourceIdentity, AgentMemorySourceSnapshot, AgentMemorySourceRequest, AgentMemoryPromotionIdentity, AgentMemoryPromotionRequest, AgentMemoryPromotion, AgentMemoryScopePreview, AgentMemoryBatchPreview, AgentMemoryClearResult } from "./agent-host-memory.js";
-
-export const servicesAgentHostContract = {
-  contractId: "io.molis.work.service.agent-host.v1",
-  kind: "service",
-  schemaVersion: 1,
-  maturity: "contract-only",
-  ssot: "docs/horizontal/agent-host.md",
-} as const satisfies ContractDescriptor;
-
-/**
- * Every failure the Agent Host and its adapters can report.
- *
- * This is the whole domain, not a sample: each error class narrows from it with
- * `Extract`, so a code that is thrown but not listed here stops compiling. An
- * earlier version listed eight codes while seventeen were in use, and declared
- * one (`agent.review_required`) that nothing ever threw.
- */
-export type AgentHostErrorCode =
-  // Runtime registry
-  | "agent.runtime_unknown"
-  | "agent.runtime_duplicate"
-  // Start authority: the three gates, plus what the adapter needs before it runs
-  | "agent.capability_unavailable"
-  | "agent.role_not_declared"
-  | "agent.role_not_frozen"
-  | "agent.role_execution_exceeded"
-  | "agent.directory_unauthorized"
-  | "agent.model_not_configured"
-  | "agent.material_too_large"
-  | "agent.material_batch_too_large"
-  | "agent.material_capacity_full"
-  // Session and run lookup
-  | "agent.session_unknown"
-  | "agent.session_busy"
-  | "agent.run_unknown"
-  // Host-owned review queue
-  | "agent.review_unknown"
-  | "agent.review_already_decided"
-  | "agent.review_not_approved"
-  // Approval bridge between a Runtime's pending effect and the queue
-  | "agent.pending_unknown"
-  | "agent.pending_not_open"
-  // An answer to a question the Runtime would not take; the problems name each question and why (agent-interaction)
-  | "agent.answer_invalid"
-  | "agent.pinned_revision_mismatch";
 
 export interface AgentHostApi {
   register(adapter: AgentRuntimeAdapter): void;
@@ -242,12 +202,24 @@ export interface AgentDraftTextRequest {
   prompt: string;
   material: string;
   model_selection?: { provider_id: string; model_id: string };
+  /**
+   * With `{ schema }` the Host checks the whole answer against the supplied JSON Schema and hands the decoded answer over as `value`.
+   * A code fence around the JSON is allowed. An answer with extra prose or one that does not fit is still handed over as `text`
+   * with `json_invalid`. The default is "text".
+   */
+  output?: "text" | PluginModelSchemaOutput;
 }
 
 export interface AgentDraftTextResult {
   text: string;
+  /** The model reached its output limit. The available text is kept, even for a structured request. */
+  truncated: boolean;
+  /** With a schema, the decoded answer that fits it. */
+  value?: unknown;
+  /** With a schema, a paid answer that failed the check is kept in `text` (decision 70). */
+  json_invalid?: true;
   /** Tokens the call used, when the provider reported them. */
   usage: { input: number; output: number } | null;
 }
 
-export { agentSubagentCommandSchema, agentHostCapabilities, PENDING_REVIEW_SESSIONS_PER_QUERY, type AgentHostCapabilityId } from "./agent-host-capabilities.js";
+export { agentSubagentCommandSchema, agentHostCapabilities, type AgentHostCapabilityId } from "./agent-host-capabilities.js";

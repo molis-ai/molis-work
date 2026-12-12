@@ -4,14 +4,22 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
-import { CHARACTERS_STORE_BASELINE, openCharacterRuns, openCharacters, purgeCharactersProject } from "@molis-ai/molis-work-module-characters";
-import { projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
+import { CHARACTERS_STORE_BASELINE, openCharacterRuns, openCharacters } from "@molis-ai/molis-work-module-characters";
+import { forgetHomeProject, homeSqlitePath, personalStorageSpace, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
+import { HOME_DATABASE_TABLES, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 
 // BL-385: a project's deletion clears the native Character runs recorded in it (`character_runs`), whoever launched them,
 // and leaves other projects' runs and the person's drafts alone.
 const start = (n: number) => ({ panel_id: `panel-${n}`, title: `Run ${n}`, workspace_path: "/work",
   character_id: "character-1", task: `task ${n}`, workspace_id: "workspace", runtime_id: "runtime", bundle_path: "/bundle" });
+
+/** The project's deletion as the Host runs it: the Characters entry in the Host's table list, by its own `forgetProject`. */
+function forgetCharactersProject(directory: string, projectId: string): void {
+  const tables = HOME_DATABASE_TABLES.find(item => item.owner === "modules/characters");
+  assert.ok(tables?.forgetProject, "the Host lists the Characters tables with their project deletion");
+  forgetHomeProject(directory, tables, projectId);
+}
 
 function home(t: TestContext): string {
   const directory = mkdtempSync(join(tmpdir(), "characters-project-deletion-"));
@@ -31,23 +39,23 @@ function seed(directory: string) {
 }
 
 const rows = (directory: string, sql: string) => {
-  const db = new DatabaseSync(join(directory, "characters", "characters.sqlite"));
+  const db = new DatabaseSync(homeSqlitePath(directory, "home"), { readOnly: true });
   try { return db.prepare(sql).all().map(row => ({ ...row })); } finally { db.close(); }
 };
 
-test("RAC-254 BL-385: purging a project clears its Character runs for every launcher, and keeps other projects' runs and the drafts", t => {
+test("RAC-254 BL-385: forgetting a project clears its Character runs for every launcher, and keeps other projects' runs and the drafts", t => {
   const directory = home(t);
   seed(directory);
   const drafts = rows(directory, "SELECT * FROM character_records");
   assert.equal(drafts.length, 1);
-  purgeCharactersProject(directory, "doomed");
+  forgetCharactersProject(directory, "doomed");
   assert.deepEqual(rows(directory, "SELECT project_id, owner_actor_id, panel_id FROM character_runs"), [{ project_id: "kept", owner_actor_id: "person-a", panel_id: "panel-3" }]);
   assert.deepEqual(rows(directory, "SELECT * FROM character_records"), drafts, "the drafts name no project and stay");
-  purgeCharactersProject(directory, "doomed");
+  forgetCharactersProject(directory, "doomed");
   assert.equal(rows(directory, "SELECT * FROM character_runs").length, 1, "running it again finds nothing");
 });
 
-test("RAC-254 ROLE-10: purging a project clears its role members and its default; the originals and another project's members stay", t => {
+test("RAC-254 ROLE-10: forgetting a project clears its role members and its default; the originals and another project's members stay", t => {
   const directory = home(t), opened = openCharacters(directory, "person-a");
   try {
     const original = opened.service.create({ title: "核对者", instructions: "先核对证据。", host_tools: null });
@@ -57,7 +65,7 @@ test("RAC-254 ROLE-10: purging a project clears its role members and its default
   } finally { opened.close(); }
   const originals = rows(directory, "SELECT * FROM character_records");
   const kept = rows(directory, "SELECT * FROM character_members WHERE project_id = 'kept'");
-  purgeCharactersProject(directory, "doomed");
+  forgetCharactersProject(directory, "doomed");
   assert.deepEqual(rows(directory, "SELECT project_id FROM character_members"), [{ project_id: "kept" }]);
   assert.deepEqual(rows(directory, "SELECT project_id FROM character_defaults"), [{ project_id: "kept" }]);
   assert.equal(kept.length, 1);
@@ -75,16 +83,22 @@ test("RAC-255 BL-385: the Host lists Characters among a project's data owners an
   assert.deepEqual(rows(directory, "SELECT panel_id FROM character_runs"), [{ panel_id: "panel-3" }]);
 });
 
-test("MR19-12 RAC-255 BL-385: a Home with no Characters library has nothing to clear and gets none; a store at another version is refused untouched", t => {
+test("MR19-12 RAC-255 BL-385 C-11: a Home with no home.db has nothing to clear and gets none; a foreign-space home.db is refused untouched", t => {
   const empty = home(t);
-  purgeCharactersProject(empty, "doomed");
-  assert.equal(existsSync(join(empty, "characters")), false, "the purge creates nothing");
-  const newer = home(t);
-  seed(newer);
-  const file = join(newer, "characters", "characters.sqlite"), db = new DatabaseSync(file);
-  const expected = CHARACTERS_STORE_BASELINE.version, found = expected + 1;
-  db.exec(`PRAGMA user_version = ${found}`); db.close();
+  forgetCharactersProject(empty, "doomed");
+  assert.equal(existsSync(homeSqlitePath(empty, "home")), false, "forgetting creates nothing");
+  const foreignHome = home(t);
+  seed(foreignHome);
+  releaseHeldHomeSqlite(foreignHome);
+  const file = homeSqlitePath(foreignHome, "home"), db = new DatabaseSync(file);
+  const foreign = personalStorageSpace("https://issuer.example", "test", "other-person");
+  try {
+    db.prepare("UPDATE molis_storage_space SET space_id = ?, descriptor = ? WHERE singleton = 1").run(foreign.spaceId, JSON.stringify(foreign));
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE);");
+  } finally { db.close(); }
   const bytes = readFileSync(file);
-  assert.throws(() => purgeCharactersProject(newer, "doomed"), error => error instanceof ActionError && error.code === "storage.store_too_new" && error.details?.found === found && error.details?.expected === expected);
+  assert.throws(() => forgetCharactersProject(foreignHome, "doomed"), /SPACE_OWNERSHIP_MISMATCH|space_ownership_mismatch/);
   assert.deepEqual(readFileSync(file), bytes, "the refusal writes nothing");
+  void CHARACTERS_STORE_BASELINE;
+  void ActionError;
 });

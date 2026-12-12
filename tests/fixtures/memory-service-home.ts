@@ -1,18 +1,19 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
 import type { TestContext } from "node:test";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { createPrologueNodeAdapter, type PrologueNodeAdapterOptions, type PrologueRunRef } from "@molis-ai/molis-work-service-agent-host";
-import { MemoryService, type MemoryBackendPort, type MemoryCaller, type MemoryProposal } from "@molis-ai/molis-work-service-memory";
+import { MemoryService, type MemoryBackendPort, type MemoryCaller, type MemoryProposal, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentMemoryCaller, AgentMemorySourceSnapshot, AgentMemorySourceRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { MemoryLedgerPort } from "@molis-ai/molis-work-contracts/services/memory";
-import { acquireStorageOwner, initializeMemoryForgetting, openMemoryLedger, type StorageOwner } from "@molis-ai/molis-work-storage";
+import { acquireStorageOwner, type StorageOwner } from "@molis-ai/molis-work-storage";
 import { memoryExtractor, memoryRuntimePolicy, prologueMemoryBackend, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
 import { parseFencedMaterials } from "./fenced-materials.js";
 import { sameProjectBoards } from "./board-permission.js";
+import { testPermissionService } from "./test-permissions.js";
 
 type Generation = NonNullable<ReturnType<NonNullable<Parameters<typeof memoryExtractor>[1]>>>;
 /** A bounded model response, passed through the production registered prompt, schema and extractor before the real SDK. */
@@ -78,7 +79,7 @@ export async function memoryServiceHome(t: Pick<TestContext, "after" | "mock">, 
   /** Which business session an original source belongs to; the Host reads its own source identity format. */
   sourceSession?: (ref: { event_id: string; version: string }) => string | undefined;
 }) {
-  const home = await mkdtemp(join(tmpdir(), "molis-memory-service-"));
+  const home = await realpath(await mkdtemp(join(tmpdir(), "molis-memory-service-")));
   const initialOwner = acquireStorageOwner(join(home, "agent-runtime"));
   try { initializeMemoryForgetting({ homeDirectory: home, storageOwner: initialOwner, assertCurrent() {} }); }
   finally { initialOwner.release(); }
@@ -100,7 +101,7 @@ export async function memoryServiceHome(t: Pick<TestContext, "after" | "mock">, 
   const open = async () => {
     storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
     ledger = openMemoryLedger({ homeDirectory: home, storageOwner });
-    adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
+    adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
       memory: { ...memoryRuntimePolicy(() => owner, options.extractor ?? (options.generate ? memoryExtractor(home, () => options.generate) : undefined)), ...(options.sources ? { sources: options.sources } : {}),
         promotion: { policy: "memory.write-gate", version: 1, decide: (caller, request) => service.promotion.decide(caller, request) } }, modelConfiguration: async () => { throw new Error("Memory fixture does not call a model"); } });
     service = new MemoryService({ backend: backend(), ledger, timeZone: "Asia/Shanghai",

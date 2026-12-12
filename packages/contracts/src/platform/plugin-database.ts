@@ -2,8 +2,8 @@ import type { TextRef } from "./ui-text.js";
 import type { ProjectApprovalRules, ProjectTrustedDecision } from "../services/project-approvals.js";
 
 /**
- * SQL over a plugin's own tables, in the Home (`services.database`) or in the project's library (`services.project_database`). The
- * Host owns the connections and checks every call: reads only through a read-only connection, writes only inside `transaction`.
+ * SQL over a plugin's own tables, in the Home or in a partition (`services.database`). The Host owns the connections and checks
+ * every call: reads only through a read-only connection, writes only inside `transaction`.
  */
 export type PluginSqlValue = string | number | bigint | Uint8Array | null;
 export type PluginSqlRow = Record<string, PluginSqlValue>;
@@ -18,6 +18,9 @@ export interface PluginDatabaseReader {
  * activation and live transaction; a retained or copied handle cannot start another write.
  */
 export interface PluginDatabaseTransaction extends PluginDatabaseReader {
+  readonly journal?: PluginJournalWriter;
+  /** Proof joined to this transaction by the platform, available while applying the original reviewed command. */
+  readonly decision?: ProjectTrustedDecision;
   run(sql: string, parameters?: readonly PluginSqlValue[]): { changes: number | bigint };
   /**
    * Runs `body` (synchronously) so that what it writes can be undone without ending the transaction: when `body` says `keep: false`,
@@ -31,26 +34,22 @@ export interface PluginDatabaseTransaction extends PluginDatabaseReader {
 }
 
 export interface PluginDatabase extends PluginDatabaseReader {
+  /** This plugin's own domain journal (`events` and `idempotency_records`), when it holds `journal:project` (S-63). */
+  readonly journal?: PluginJournalReader;
+  /** Project-wide and original-publisher rules relevant to this activation's objects. */
+  readonly approvalRules?: { read(history?: boolean): ProjectApprovalRules };
+  /** The original publisher's decisions in this partition's library. */
+  readonly approvalHistory?: {
+    read(id: string): ProjectTrustedDecision | null;
+  };
   /** Wait for current action authority, then run one synchronous transaction. Async bodies are rejected and rolled back. */
   transaction<T>(beforeEffect: () => Promise<void>, write: (transaction: PluginDatabaseTransaction) => T): Promise<T>;
-  /**
-   * Pin from one declared Home root row in the current project. The Host waits for the original authority and takes a structured
-   * clone of the synchronous body's data before committing. An uncloneable result rolls the transaction back.
-   */
-  transactionProjectRow?<T>(id: string, write: (transaction: PluginProjectRowTransaction) => T): Promise<T>;
-}
-
-/** The bound row in a Home library that participates in `artifacts.join`. Both capabilities expire when the synchronous body ends. */
-export interface PluginProjectRowTransaction {
-  read(): PluginSqlRow | null;
-  /** Record the newly joined artifact and increment the row revision if it is still `expectedVersion`. `changes` contains only declared extra columns. */
-  compareAndSet(expectedVersion: number, changes: Readonly<PluginSqlRow>): boolean;
 }
 
 /**
- * The permission under which a plugin reaches the project's domain journal (`services.project_database.journal`, PG-094 S9-0): the
- * project's event log and the idempotency records of its actions. The two tables belong to the storage package, not to a plugin's
- * own declaration, so the statement-checked client above refuses them; this is the port that does not.
+ * The permission under which a plugin reaches its own domain journal (`services.database.journal`, S-63): its event log and
+ * the idempotency records of its actions. The two tables belong to the storage package, not to a plugin's own declaration,
+ * so the statement-checked client above refuses them; this is the port that does not.
  */
 export const PROJECT_JOURNAL_PERMISSION = "journal:project";
 
@@ -124,85 +123,24 @@ export interface PluginJournalWriter extends PluginJournalReader {
   putIdempotency(input: PluginIdempotencyPut): void;
 }
 
-export interface PluginProjectDatabaseTransaction extends PluginDatabaseTransaction {
-  readonly journal: PluginJournalWriter;
-  /** Proof joined to this transaction by the platform, available while applying the original reviewed command. */
-  readonly decision?: ProjectTrustedDecision;
-}
-
-/** `services.project_database`: the plugin's own tables, and the project's journal beside them. */
-export interface PluginProjectDatabase extends PluginDatabase {
-  readonly journal: PluginJournalReader;
-  /** Project-wide and original-publisher rules relevant to this activation's objects. */
-  readonly approvalRules?: { read(history?: boolean): ProjectApprovalRules };
-  /** The original publisher's decisions in this project's library. */
-  readonly approvalHistory?: {
-    read(id: string): ProjectTrustedDecision | null;
-  };
-  transaction<T>(beforeEffect: () => Promise<void>, write: (transaction: PluginProjectDatabaseTransaction) => T): Promise<T>;
-}
-
 /**
  * A plugin's own tables: the version recorded for them and the statements that create them. The library holding them is named by the
- * plugin's UUID (`pluginLibraryPath`), never by the plugin. Never chosen by an
- * action argument or an installed script. Declared in the Manifest (`databases.project` in a project's library, PG-020;
- * `databases.home` in a library of the Home, PG-022), like any plugin's: the Host starts no plugin with a library the Home's
- * store registry does not hold as that plugin's own, at this baseline.
+ * plugin's UUID (`pluginLibraryPath`), never by the plugin. Never chosen by an action argument or an installed script. Declared in the
+ * Manifest (`databases.partition` for a library in each partition).
+ *
+ * `schema` is the current idempotent baseline (`CREATE TABLE IF NOT EXISTS`, C-12). There is no platform upgrade engine or
+ * same-UUID schema-change refusal (Decision 88 / Ruling 28 D11): plugins add any new columns/tables themselves when opened,
+ * and breaking replacements may optionally ship as a new plugin with a new UUID (`supersedes`).
  */
 export interface PluginDatabaseDeclaration {
   readonly version: number;
   readonly schema: string;
   readonly read_permission: string;
   readonly write_permission: string;
-  /**
-   * How a library at an older `version` reaches this one: one step from each `from` up to `version - 1`, each once (the oldest may
-   * be dropped once no supported library is that old). `schema` is always the complete current statements; the steps only bring an
-   * older library there. The platform runs them, in its upgrade process only, by one set of checks for every plugin
-   * (specs/upgrade-continuity/upgrade-chain-design.md §2.4): a step may only add, drop, rename or create this plugin's own tables and
-   * indexes and change their rows, by deterministic SQL; afterwards the tables must be exactly what `schema` makes, or none of it is
-   * kept and the plugin stops.
-   *
-   * A signed installed plugin's explicit package upgrade runs its steps in the bounded SQL process. Ordinary activation only checks
-   * the current version and declaration.
-   */
-  readonly upgrades?: readonly PluginDatabaseUpgradeStep[];
 }
 
-/**
- * One step of a plugin's tables, from version `from` to `from + 1`. Only SQL: the statements a step may hold are the `ALTER` of a
- * table (`ADD`, `DROP`, `RENAME`), `CREATE TABLE`, `CREATE [UNIQUE] INDEX`, `DROP TABLE`, `DROP INDEX`, `INSERT`, `UPDATE` and `DELETE`,
- * none of them with `IF [NOT] EXISTS` or a library's name, and nothing that gives another result on another device (the time, a
- * random value). The platform drops this plugin's triggers before the first step and makes them again from `schema` after the last,
- * so a step's row changes reach no sync journal and run no trigger.
- */
-export interface PluginDatabaseUpgradeStep {
-  readonly from: number;
-  readonly sql: string;
-  /** Tables this step means to leave with fewer rows (a table dropped counts; a renamed one keeps its rows under its new name). Every other table keeps at least its row count. */
-  readonly reduces_rows?: readonly string[];
-}
-
-/**
- * The one table of a plugin's own library whose rows record the 成果 version pinned from them (`services.database.transactionProjectRow` with
- * `services.artifacts.join`): the row and the version commit together or not at all. The plugin names only its own table and columns; the
- * Host joins the plugin's library and the partition's main database in one transaction itself, on the same volume, and no author chooses a path
- * or attaches a library (specs/unified-partition-plugins §7.3). The table has a single-column text key (`id_column`); `version_column` is
- * the row's revision, raised by one with each pin; `write_columns` are the only other columns a pin may change.
- */
-export interface PluginPinnedRowsDeclaration {
-  readonly table: string;
-  readonly id_column: string;
-  readonly version_column: string;
-  readonly artifact_id_column: string;
-  readonly artifact_version_column: string;
-  readonly write_columns: readonly string[];
-  /** A text column that, while set, says a publication is still under way: such a row is not pinned again until it is cleared. */
-  readonly pending_column?: string;
-}
-
-/** A plugin's own library in each partition (`databases.partition`): a library declaration, and the table its pins are recorded on, if any. */
+/** A plugin's own library in each partition (`databases.partition`). */
 export interface PartitionPluginDatabaseDeclaration extends PluginDatabaseDeclaration {
-  readonly pinned_rows?: PluginPinnedRowsDeclaration;
   /**
    * What a project's deletion confirmation says goes with this library, and where its step runs among the others. The platform removes
    * the whole file; omitted, the confirmation names the plugin.
@@ -218,30 +156,16 @@ export interface PluginPartitionDeletionDeclaration {
   readonly order?: number;
 }
 
-/** The library a Home-level instance is given (`services.database`): one file in the Home, `<home>/libraries/<plugin_uuid>.db`. */
-export type HomePluginDatabaseDeclaration = PluginDatabaseDeclaration;
-
 /**
- * The plugin's own tables, one declaration per scope. `project`: tables in each project's library, which the platform makes from
- * `schema` the first time the plugin opens there and records, with the publisher's signature, in its ledger; the statements may
- * only create tables and indexes, and foreign keys may only point at the plugin's own tables or the project's root row
- * (specs/archive/plugin-project-database). A refusal (another publisher, version or shape) stops only that plugin in that project. The Host
- * makes them for the built-in project plugins when it opens a library, and checks them again for any plugin it starts with the
- * service (`services.project_database`).
- *
- * `home`: a library in the Home (`services.database`). The Host gives it only when its store registry holds a library of that name
- * as this plugin's own, at this version and `schema` (specs/archive/repository-anti-corruption/slices/pg022-manifest-declarations.md);
- * a plugin whose library is not registered does not start.
+ * The plugin's own tables: a library of the plugin's own in every partition it is enabled in (`databases.partition`),
+ * `<partition root>/libraries/<plugin_uuid>.db` (S-partition-isolation).
  */
 export interface PluginManifestDatabases {
-  readonly project?: PluginDatabaseDeclaration;
-  readonly home?: HomePluginDatabaseDeclaration;
   /**
    * A library of the plugin's own in every partition it is enabled in, the personal space as well as each project
    * (specs/unified-partition-plugins §5, U2): `<partition root>/libraries/<plugin_uuid>.db`, given to the (plugin, partition) instance as
    * `services.database`. Each instance reaches only its own partition's file (S-partition-isolation), which the Host derives from the call's
-   * trusted partition, never from an input; deleting a partition deletes the file. A plugin that declares it
-   * does not also declare `home` or `project`, and records its pins on `pinned_rows`.
+   * trusted partition, never from an input; deleting a partition deletes the file.
    */
   readonly partition?: PartitionPluginDatabaseDeclaration;
 }
@@ -263,12 +187,11 @@ export interface HomeStoreDeclaration {
 }
 
 /**
- * A library's one baseline: its version, its complete current statements, and how an older library reaches them. A plugin's library has
- * its Manifest's steps (`PluginDatabaseUpgradeStep`, SQL only, run through the plugin's checks); a store of the platform may carry more
- * in each step (storage's `SqliteUpgradeStep`: a function that fills new columns, its own check), which only its owner's code writes.
+ * A library's baseline: its informational `version` (kept in `PRAGMA user_version` for new files; pre-1.0.0 opens do not refuse
+ * on `user_version` or run platform migrations, Decision 70 / Decision 88 D11 / REL-4) and its complete current statements
+ * applied idempotently (`CREATE TABLE IF NOT EXISTS`, `packages/storage/src/sqlite-baseline.ts`).
  */
 export interface HomeStoreBaseline {
   readonly version: number;
   readonly schema: string;
-  readonly upgrades?: readonly { readonly from: number; readonly sql?: string; readonly reduces_rows?: readonly string[] }[];
 }

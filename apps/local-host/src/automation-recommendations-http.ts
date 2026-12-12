@@ -3,7 +3,7 @@ import { automationRecommendationActions as actions } from "@molis-ai/molis-work
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
 import { invokeAutomationRecommendation } from "./automation-recommendations.js";
 import { webManagementAuthenticated } from "./web-sessions.js";
-import { markSyncUnchanged, readLocalWebBody, respondLocalWebRefusal, sendLocalWebJson } from "./web-http.js";
+import { readLocalWebBody, respondLocalWebRefusal, sendLocalWebJson } from "./web-http.js";
 import type { ProjectRequestContext } from "./web-project-context.js";
 import type { AutomationOfferHooks } from "./automation-proactive.js";
 
@@ -35,9 +35,6 @@ export async function handleAutomationRecommendationsHttp(context: ProjectReques
     const result = await invokeAutomationRecommendation({ host: { actionClient: host.projectCatalogActions.passiveClient, homeActionClient: () => host.homeActionClient() },
       request, reference: hostReference, entry, assertCurrent: control.assertCurrent }, route.definition, input as never);
     control.assertCurrent();
-    if (route.definition === actions.offer && result && typeof result === "object" && "offered" in result && result.offered === false) {
-      markSyncUnchanged(response);
-    }
     sendLocalWebJson(response, 200, result);
   } catch (error) {
     if (!response.destroyed) respondLocalWebRefusal({ respond: (status, body) => sendLocalWebJson(response, status, body) }, error);

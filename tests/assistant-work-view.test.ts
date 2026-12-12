@@ -1,13 +1,15 @@
+import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { AssistantService, AssistantStore } from "@molis-ai/molis-work-app-local-host";
+import { AssistantQuestionDrafts } from "../apps/local-host/dist/assistant/assistant-questions.js";
 
 const REQUIRED = ["archived", "created_at", "draft", "draft_revision", "executor", "origin", "revision", "scope", "session_id", "state", "title", "updated_at", "work_id"];
 
 function fixture(t: test.TestContext) {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => { throw new Error("no runtime in this test"); }, authority: async () => { throw new Error("no authority in this test"); } }, "web-user");
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => { throw new Error("no runtime in this test"); }, authority: async () => { throw new Error("no authority in this test"); } }, "web-user");
   t.after(() => db.close());
   /** Writes a work's body as an older version, or a key no version reads, could have left it. */
   const storeBody = (workId: string, extra: Record<string, unknown>) => {
@@ -21,7 +23,7 @@ function fixture(t: test.TestContext) {
 test("W2-18-A4-VIEW-01 a work's view holds exactly the AssistantWork fields, whatever its stored body carries", t => {
   const { store, service, storeBody } = fixture(t);
   const project_ref = { project_id: "p1", storage_key: "p1" };
-  const plain = store.create({ actor_id: "web-user", title: "整理周报", scope: { kind: "project", project_id: "p1" }, origin: null, project_ref });
+  const plain = store.create({ actor_id: "web-user", title: "整理周报", scope: "p1", origin: null, project_ref });
   storeBody(plain.work_id, { handed_back_run: "run-1", hand_back_held: true, some_later_key: { kept: "no" }, taskboard_id: "graph-plain",
     handover_brief: "交接", question_drafts: { q1: { a: 1 } }, thread_round: { provider_id: "x" } });
   const view = service.saveDraft(plain.work_id, "草稿");
@@ -31,23 +33,84 @@ test("W2-18-A4-VIEW-01 a work's view holds exactly the AssistantWork fields, wha
   assert.equal(view.state, "idle");
 
   // Every optional field the contract names comes through when the work has it, a delegated part's asker read from its graph.
-  const parent = store.create({ actor_id: "web-user", title: "季度计划", scope: { kind: "personal" }, origin: null });
+  const parent = store.create({ actor_id: "web-user", title: "季度计划", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
   storeBody(parent.work_id, { taskboard_id: "graph-parent" });
-  const part = store.create({ actor_id: "web-user", title: "查数据", scope: { kind: "personal" }, origin: null,
+  const part = store.create({ actor_id: "web-user", title: "查数据", scope: personalPartition.project_id, project_ref: personalPartition, origin: null,
     delegated_by: { taskboard_id: "graph-parent", node_id: "p-1", title: "季度计划", acceptance: "列出三项" } });
   const reply_target = { provider_id: "pages", subject_kind: "page", subject_id: "s1", thread_id: "t1", title: "讨论" };
   const character = { ref: { kind: "personal", character_id: "c1" }, character_id: "c1", title: "分析师" };
   // Its `delegated_by` also carries a key the current shape does not have: the asker is still the one its graph names.
-  storeBody(part.work_id, { reply_target, scope_title: "个人", character, budget_tokens: 5000, handed_back_run: "run-2",
+  storeBody(part.work_id, { reply_target, scope_title: "个人", character, handed_back_run: "run-2",
     delegated_by: { ...store.get("web-user", part.work_id).delegated_by, work_id: "work-elsewhere", owed: 1 } });
   const full = service.saveDraft(part.work_id, "");
-  assert.deepEqual(Object.keys(full).sort(), [...REQUIRED, "budget_tokens", "character", "delegated_by", "reply_target", "scope_title"].sort());
+  assert.deepEqual(Object.keys(full).sort(), [...REQUIRED, "character", "delegated_by", "reply_target", "scope_title"].sort());
   assert.deepEqual(full.delegated_by, { work_id: parent.work_id, title: "季度计划", acceptance: "列出三项" }, "which work asked, never the graph's own ids");
-  assert.deepEqual([full.reply_target, full.scope_title, full.character, full.budget_tokens], [reply_target, "个人", character, 5000]);
+  assert.deepEqual([full.reply_target, full.scope_title, full.character], [reply_target, "个人", character]);
 
   // B36F-02: a retired selection projects only the recovery marker.
   storeBody(part.work_id, { character: { artifact_id: "a1", version: 2, title: "分析师" } });
   const needsChoice = service.saveDraft(part.work_id, "");
-  assert.deepEqual(Object.keys(needsChoice).sort(), [...REQUIRED, "budget_tokens", "character_selection_required", "delegated_by", "reply_target", "scope_title"].sort());
+  assert.deepEqual(Object.keys(needsChoice).sort(), [...REQUIRED, "character_selection_required", "delegated_by", "reply_target", "scope_title"].sort());
   assert.equal(needsChoice.character_selection_required, true);
+});
+
+// Decision 91: nothing the person did is dropped from a work. Its rounds are read a page at a time, and every half-written answer stays.
+test("decision 91 a work's own rounds are paged, never dropped, and every half-written answer is kept", async t => {
+  const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
+  t.after(() => db.close());
+  const host = { adapter: () => ({ readSession: async () => null, read: async () => null }), reviews: { list: () => [] } };
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host as never, authority: async () => { throw new Error("no authority in this test"); } }, "web-user");
+  const work = store.create({ actor_id: "web-user", title: "很长的一项工作", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
+  store.update("web-user", work.work_id, null, { session_id: "session-1" }, false);
+  const ids = Array.from({ length: 65 }, (_, index) => `run-${index}`);
+  ids.forEach((run_id, index) => store.addRound(work.work_id, { run_id, text: `第 ${index} 轮 🟢`, materials: [], context: null, started_at: new Date(Date.UTC(2026, 11, 9, 0, index)).toISOString() }));
+
+  const latest = await service.reads.assistantPart(store.get("web-user", work.work_id));
+  const pages = [latest.rounds.map(round => round.run_id)];
+  let before = latest.earlier_rounds;
+  while (before) {
+    const page = await service.rounds(work.work_id, before);
+    pages.unshift(page.rounds.map(round => round.run_id));
+    before = page.earlier_rounds;
+  }
+  assert.deepEqual(pages.flat(), ids, "every round, once, in order");
+  assert.ok(pages.length > 1, "a long work is paged");
+  await assert.rejects(service.rounds(work.work_id, "run-elsewhere"), (error: unknown) => (error as { code?: string }).code === "assistant.not_found");
+
+  const drafts = new AssistantQuestionDrafts({ store, actorId: "web-user", fail: (code, message) => Object.assign(new Error(message), { code }) });
+  const asked = Array.from({ length: 7 }, (_, index) => [`pending-${index}`, { answer: `第 ${index} 个回答 🟢\n${"细节".repeat(100)}` }] as const);
+  for (const [pendingId, values] of asked) drafts.save(work.work_id, pendingId, values);
+  assert.deepEqual(drafts.read(work.work_id), Object.fromEntries(asked), "all of them, as written");
+});
+
+test("works and their related objects can be followed past the first page, within the requesting person's scope", async t => {
+  const { store, service } = fixture(t);
+  const create = (title: string, actor_id = "web-user") => store.create({ actor_id, title, scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
+  const works = Array.from({ length: 8 }, (_, i) => create(String(i)));
+  create("private", "other");
+  const read = store.workPage("web-user", { page_size: 3 });
+  assert.ok(read.next_cursor);
+  assert.throws(() => store.workPage("other", { cursor: read.next_cursor }), { code: "actions.input_invalid" });
+  const found = read.items.map(row => row.work_id);
+  store.update("web-user", found.at(-1)!, null, { archived: true });
+  let after: string | null = read.next_cursor;
+  while (after) {
+    const page = store.workPage("web-user", { cursor: after, page_size: 2 });
+    found.push(...page.items.map(row => row.work_id));
+    after = page.next_cursor;
+  }
+  assert.deepEqual(found.sort(), works.map(work => work.work_id).sort());
+
+  const work = works[0]!;
+  const ids = Array.from({ length: 67 }, (_, i) => "item-" + i);
+  for (const id of ids) store.relations.link({ work_id: work.work_id, project_id: work.scope.project_id }, "material", { kind: "note", id, revision: "1" }, "picked");
+  let page = await service.objects(work.work_id, { page_size: 4 });
+  const seen = [...page.items.map(row => row.subject.id)];
+  assert.ok(page.next_cursor);
+  await assert.rejects(service.objects(works[1]!.work_id, { cursor: page.next_cursor }), { code: "actions.input_invalid" });
+  while (page.next_cursor) {
+    page = await service.objects(work.work_id, { cursor: page.next_cursor });
+    seen.push(...page.items.map(row => row.subject.id));
+  }
+  assert.deepEqual(seen.sort(), [...ids].sort());
 });

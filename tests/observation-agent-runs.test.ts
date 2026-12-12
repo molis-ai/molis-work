@@ -13,6 +13,7 @@ import { ObservationLayer, observationKeys, readRecords, snapshotText } from "@m
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { observationBlock } from "./fixtures/observation-block.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 // OCL-01, OCL-03, OCL-05, OCL-06 (specs/observation-collection/spec.md; contract-design §4): an Agent round is recorded by agent-host through the
 // recorder the Host binds when the round starts, from the runtime's own events, joined to the call that started it. Real Node, HTTP and
@@ -44,18 +45,18 @@ async function round(t: test.TestContext, observeRun: (start: { owner: typeof ow
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), observeRun,
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), observeRun,
     modelConfiguration: async () => ({ protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/chat/completions`, model: "scripted", credential_ref: "fixture" }),
     resolveCredential: () => "test-only" });
   t.after(async () => {
-    await adapter.dispose?.(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
+    await adapter.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
     await rm(home, { recursive: true, force: true });
   });
   const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "reader", title: "Work records" });
-  const skill = { source: { kind: "plugin" as const, plugin_id: plugin, plugin_version: "1.0.0", publisher_signature: "fixture" }, skill_id: "release-notes", version: 2,
-    install_id: owner.install_id, installation_generation: "g1" };
+  const skill = { source: { kind: "plugin" as const, plugin_id: plugin }, skill_id: "release-notes",
+    install_id: owner.install_id };
   const handle = await adapter.start({ ...owner, session, workspace: "business", role_id: "reader", task: "Summarise the release notes", skills: [skill],
-    text_materials: [{ material_id: "m1", title: "Release notes", text: "v2: faster sync; fixed login", source_artifact_id: "artifact-7", source_version: 3 }],
+    text_materials: [{ material_id: "m1", title: "Release notes", text: "v2: faster sync; fixed login", source_version_uuid: "e560a65c-956d-4321-b7e7-3b31fb123a47" }],
     role: { role_id: "reader", workspace: "business", execution: "read-only", host_tools: ["context-remaining"],
       prompts: [{ prompt_id: "reader.base", version: 4, body: "Read carefully; answer in one line." }],
       skills: [{ ref: skill, origin: "own", name: "Release notes", tools: [], named: true, body: "Group the notes by area." }] } }, { call_id: "call-start-1" });
@@ -97,13 +98,13 @@ test("OCL-01 OCL-03 OCL-05 OCL-06: an Agent round records its start, the prompt 
   assert.deepEqual(started.conditions.model, { provider: "openai-compatible", model_id: "scripted" });
   assert.deepEqual(started.conditions.tools, ["context-remaining"], "the start says which tools the role ran with");
   assert.deepEqual(started.conditions.prompts, [{ key: "reader.base", version: 4 }]);
-  assert.deepEqual(started.conditions.skills, [{ id: "release-notes", version: 2 }]);
+  assert.deepEqual(started.conditions.skills, [{ id: `${plugin}/release-notes` }]);
   // OCL-06: the bodies in force when the round started, not their names alone.
   assert.equal(text("prompt:reader.base", find("agent.instructions")), "Read carefully; answer in one line.");
   assert.equal(text("body", find("agent.skill")), "Group the notes by area.");
-  assert.deepEqual(find("agent.skill").subjects[1], { kind: "skill", id: "release-notes", version: 2 });
+  assert.deepEqual(find("agent.skill").subjects[1], { kind: "skill", id: `${plugin}/release-notes` });
   assert.equal(text("material:m1", find("agent.materials")), "v2: faster sync; fixed login", "the text the model could read, as it was");
-  assert.deepEqual(find("agent.materials").subjects[1], { kind: "artifact", id: "artifact-7", version: 3 });
+  assert.deepEqual(find("agent.materials").subjects[1], { kind: "artifact", id: "e560a65c-956d-4321-b7e7-3b31fb123a47" });
   assert.equal(text("reply", find("agent.reply")), "Ready to help.", "one reply per model call, its deltas joined");
   // The request the model received, byte for byte as the runtime sent it, one per model call and joined to that call's usage.
   const requests = records.filter(record => record.fact === "agent.model_request"), usage = find("agent.usage");
@@ -158,9 +159,9 @@ test("OCL-01 OCL-05 OCL-09: a subagent's start, end and every request it sent ar
     if (parentCalls === 2 && ref) return reply("", { name: "await-subagents", input: { refs: [ref], mode: "all" } });
     return reply("Delegated and done.");
   });
-  const queue = new AgentReviewQueue(), root = join(home, "work");
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), root = join(home, "work");
   await mkdir(root); await writeFile(join(root, "sample.txt"), "CHILD FILE");
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "f7e68f29-be72-4729-9737-7e4751bf746c", appVersion: "1.0.0" }, storageRoot: join(home, "runtime"), reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "f7e68f29-be72-4729-9737-7e4751bf746c", appVersion: "1.0.0" }, storageRoot: join(home, "runtime"), reviewQueue: queue,
     observeRun: start => layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: start.owner.actor_id, project_id: start.owner.project_id, install_id: start.owner.install_id }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   t.after(async () => { await adapter.close(); layer.close(); await rm(home, { recursive: true, force: true }); });
@@ -178,6 +179,7 @@ test("OCL-01 OCL-05 OCL-09: a subagent's start, end and every request it sent ar
     await new Promise(resolve => setTimeout(resolve, 10));
   }
   const [child] = await adapter.subagents!.list(handle.ref); assert.ok(child);
+  assert.ok(child.child_run);
   layer.flush();
   const db = observationBlock(t, join(home, "layer"), () => layer)(), parent = readRecords(db, { run_id: handle.ref.run_id }), own = readRecords(db, { run_id: child.child_run.run_id });
   const dispatched = parent.filter(record => record.fact === "agent.subagent").map(record => [record.stage, record.outcome, record.detail.child_run_id, record.subjects[1]]);

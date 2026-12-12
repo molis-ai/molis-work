@@ -41,7 +41,7 @@ function api(runs: Reply, jobs: Record<number, Reply> = {}) {
 }
 const baseStep = (base: string, conclusion = "success") => ({ name: `${BASE_STEP} ${base}`, conclusion });
 const verifyJob = (conclusion: string, steps: unknown[] = [baseStep(BEFORE)]) => ({ body: { jobs: [{ name: "Gates", conclusion: "success" }, { name: REQUIRED_JOB, conclusion, steps }] } });
-const ask = (stand: ReturnType<typeof api>, sha = SHA, before = BEFORE) => queueVerified({ repo: REPO, sha, before, token: "t", api: "https://api.example", fetch: stand.fetch });
+const ask = (stand: ReturnType<typeof api>, sha = SHA, before = BEFORE) => queueVerified({ repo: REPO, sha, before, token: "t", api: "https://api.example", fetch: stand.fetch as unknown as typeof fetch });
 
 test("RAC-1900 verified only for a successful merge_group run of ci.yml on this very commit, against this push's base, whose Verify passed", async () => {
   const yes = api({ body: { workflow_runs: [run()] } }, { 7: verifyJob("success") });
@@ -352,7 +352,7 @@ test("RAC-1903 ci.yml: Verify records the queue's base, waits for the blocking j
 
   assert.match(verify, /^    needs: \[build, checks, account-login, native-checks, security-invariants, security-invariants-macos, product-subset, queue-check, test-selection\]$/m);
   assert.ok(verify.includes("          TEST_SELECTION_RESULT: ${{ needs.test-selection.result }}"), "Verify receives the selector result directly");
-  for (const [name, output] of [["SECURITY_MODE", "security_mode"], ["MACOS_MODE", "macos_mode"], ["PRODUCT_MODE", "product_mode"], ["NATIVE_MODE", "native_mode"], ["ACCOUNT_LOGIN_MODE", "account_login_mode"]]) {
+  for (const [name, output] of [["SECURITY_MODE", "security_mode"], ["PRODUCT_MODE", "product_mode"], ["NATIVE_MODE", "native_mode"], ["ACCOUNT_LOGIN_MODE", "account_login_mode"]]) {
     assert.ok(verify.includes(`          ${name}: \${{ needs.test-selection.outputs.${output} }}`), `${output} reaches its own Verify verdict`);
   }
 });

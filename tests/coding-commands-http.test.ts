@@ -42,7 +42,7 @@ async function codingServer(t: test.TestContext) {
     } }, { ...personalPromptCommandsCapability, handle: async () => ({ commands: await personalPromptCommands() }) }] });
   const host = () => ({ store, ...openProjectVersionStores(store), homeDirectory: molis, projectId: DEMO_PROJECT_ID, actions, actorId: "web-user",
     escapeHtml: (value: unknown) => String(value), translate: (value: string) => value,
-    agentHost: { async invoke<Input, Output>(definition: { capability_id: string }): Promise<Output> {
+    agentHost: { async invoke<_Input, Output>(definition: { capability_id: string }): Promise<Output> {
       if (definition.capability_id === projectDirectoryActions.get.capability_id) return [{ workspace_id: "work", canonical_path: workspace }] as Output;
       throw new Error(`Unexpected capability ${definition.capability_id}`);
     } },

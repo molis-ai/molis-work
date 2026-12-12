@@ -1,11 +1,12 @@
 import { codingArtifacts } from "./artifacts.js";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { CONTINUATION_MARKER, originalTask, requestText } from "./continuation.js";
+import { roundRequest, roundTask, type CodingRunView } from "./rounds.js";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { agentTextMaterialContent, type AgentRunView, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { planTextMaterial, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { CODING_PLAN_SCHEMA_VERSION, CODING_PLAN_TYPE } from "./artifacts.js";
-import { parseCodingPlan, parseCodingPlanAnswer, type CodingPlanContent } from "./plan-content.js";
-import { codingLocalFailure } from "./words.js";
+import { parseCodingPlan, parseSubmittedPlan, type CodingPlanContent } from "./plan-content.js";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
+import { codingFailure, codingLocalFailure } from "./words.js";
 
 export interface CodingPlanDraft {
   revision: number;
@@ -17,9 +18,9 @@ export interface CodingPlanDraft {
 export type CodingFixedPlan = Omit<CodingPlanDraft, "source"> & {
   source: Omit<CodingPlanDraft["source"], "workspace_path">;
 };
-export function portableCodingPlan(draft: CodingPlanDraft): CodingFixedPlan {
+export function portableCodingPlan(draft: CodingPlanDraft): Omit<CodingFixedPlan, "confirmed"> {
   return { revision: draft.revision, content: draft.content,
-    source: { session_id: draft.source.session_id, run_id: draft.source.run_id, task: draft.source.task }, confirmed: draft.confirmed };
+    source: { session_id: draft.source.session_id, run_id: draft.source.run_id, task: draft.source.task } };
 }
 /**
  * The task a plan serves. A plan worked out over several planning rounds belongs to the request that started them;
@@ -27,43 +28,52 @@ export function portableCodingPlan(draft: CodingPlanDraft): CodingFixedPlan {
  * (specs/ai-input-receipts G14). A resumed round adds nothing of its own. `chain` runs oldest first and ends with the
  * round the proposal came from.
  */
-export function planTask(chain: readonly AgentRunView[]): string {
+export function planTask(chain: readonly CodingRunView[]): string {
   const [root, ...later] = chain;
-  const asked = (run: AgentRunView) => run.turns.filter(turn => turn.kind === "user" && !turn.steer).map(turn => requestText(turn.text).trim()).filter(Boolean);
-  const first = asked(root!)[0]?.startsWith(CONTINUATION_MARKER) ? [originalTask(root!).trim()] : asked(root!);
-  const notes = later.flatMap(asked).filter(text => !text.startsWith(CONTINUATION_MARKER));
-  return first.join("\n\n") + (notes.length ? "\n\n规划时补充的意见（没有逐条核对是否已写进计划；以确认的计划为准）：\n" + notes.map(text => "- " + text).join("\n") : "");
+  const notes = later.filter(run => !run.round?.continues).map(run => roundRequest(run).trim()).filter(Boolean);
+  return roundTask(root!).trim() + (notes.length ? "\n\n规划时补充的意见（没有逐条核对是否已写进计划；以确认的计划为准）：\n" + notes.map(text => "- " + text).join("\n") : "");
 }
-export function planFromRun(sessionId: string, run: AgentRunView, earlier: readonly AgentRunView[] = []): Omit<CodingPlanDraft, "revision" | "confirmed"> {
+export function planFromRun(sessionId: string, run: CodingRunView, earlier: readonly CodingRunView[] = []): Omit<CodingPlanDraft, "revision" | "confirmed"> {
   if (run.phase !== "completed" || run.frozen.role_id !== "planner") throw codingLocalFailure("coding.server.plan-wait-turn", "请等待规划轮次完成，再查看提案");
   if (!run.frozen.directory) throw codingLocalFailure("coding.server.plan-need-workspace", "代码计划需要原授权工作区");
-  const answer = run.turns.filter(turn => turn.kind === "assistant").at(-1)?.text.trim() ?? "";
-  return { content: parseCodingPlanAnswer(answer), source: { session_id: sessionId, run_id: run.ref.run_id, task: planTask([...earlier, run]), workspace_path: run.frozen.directory.canonical_path } };
+  const content = parseSubmittedPlan(run);
+  if (!content) throw codingLocalFailure("coding.server.plan-answer-invalid", "规划轮次没有提交有效计划");
+  return { content, source: { session_id: sessionId, run_id: run.ref.run_id, task: planTask([...earlier, run]), workspace_path: run.frozen.directory.canonical_path } };
 }
-export function planReference(sessionId: string, revision: number): ArtifactReference {
-  return { artifact_id: `coding-plan:${sessionId}:${revision}`, version: 1 };
+export function planLine(sessionId: string, revision: number): string {
+  return `coding-plan:${sessionId}:${revision}`;
 }
-export function confirmedPlan(context: PluginStartContext, sessionId: string, revision: number) {
-  const reference = planReference(sessionId, revision), record = codingArtifacts(context).read(reference);
+export function confirmedPlan(context: PluginStartContext, sessionId: string, revision: number | undefined, pinned: ArtifactReference) {
+  const record = codingArtifacts(context).read(pinned);
   if (!record || record.artifact_type_id !== CODING_PLAN_TYPE || record.schema_version !== CODING_PLAN_SCHEMA_VERSION
-    || record.producer_plugin_id !== context.plugin_id || record.producer_binding_signature !== "official-coding-binding"
+    || record.version_uuid !== pinned.version_uuid || record.version !== 1 || record.producer_plugin_id !== context.plugin_id
     || record.project_id !== context.project_id || record.content_kind !== "inline" || record.availability !== "available"
     || record.lifecycle_state !== "active") throw codingLocalFailure("coding.server.plan-confirmed-unreadable", "确认计划不可读，请重新查看原计划");
-  const plan = record.payload as CodingFixedPlan | null;
-  if (plan?.revision !== revision || plan.source?.session_id !== sessionId || typeof plan.source?.run_id !== "string" || !plan.source.run_id
+  const plan = record.payload as Omit<CodingFixedPlan, "confirmed"> | null;
+  if (!plan || !Number.isSafeInteger(plan.revision) || plan.revision < 1 || (revision !== undefined && revision !== plan.revision)
+    || record.artifact_id !== planLine(sessionId, plan.revision) || plan.source?.session_id !== sessionId || typeof plan.source?.run_id !== "string" || !plan.source.run_id
     || typeof plan.source.task !== "string" || Object.keys(plan.source).sort().join() !== "run_id,session_id,task"
-    || Object.keys(plan).sort().join() !== "confirmed,content,revision,source"
-    || plan.confirmed?.artifact_id !== reference.artifact_id || plan.confirmed.version !== reference.version) throw codingLocalFailure("coding.server.plan-source-mismatch", "计划来源与当前会话不一致");
+    || Object.keys(plan).sort().join() !== "content,revision,source") throw codingLocalFailure("coding.server.plan-source-mismatch", "计划来源与当前会话不一致");
   const content = parseCodingPlan(plan.content);
   if (content.blockers) throw codingLocalFailure("coding.server.plan-blocked", "计划仍有未解决阻塞");
-  return { ...plan, content, confirmed: reference };
+  return { ...plan, content, confirmed: { version_uuid: record.version_uuid } };
 }
+/** The client pins the confirmed plan when starting or queuing work. A draft revision only guards against stale edits. */
+export function planForExecution(context: PluginStartContext, sessionId: string, body: Record<string, unknown>, draft: CodingPlanDraft | null, continuing: boolean) {
+  const revision = body.plan_revision, uuid = body.plan_version_uuid;
+  if (!continuing && revision === undefined && uuid === undefined) return null;
+  if (typeof revision !== "number" || !Number.isSafeInteger(revision) || !isUuid(uuid) || !["execute", "parallel"].includes(String(body.intent))) {
+    throw codingFailure(continuing ? "coding.server.continue-plan" : "coding.server.plan-confirm-first");
+  }
+  if (!continuing && (draft?.confirmed?.version_uuid !== uuid || draft.revision !== revision)) throw codingFailure("coding.server.plan-confirm-first");
+  return confirmedPlan(context, sessionId, revision, { version_uuid: uuid });
+}
+
 export function planMaterial(plan: CodingPlanDraft | CodingFixedPlan): AgentTextMaterial {
   if (!plan.confirmed) throw codingLocalFailure("coding.server.plan-confirm-version", "请先确认这个计划版本");
   const ref = plan.confirmed;
-  const material = { material_id: `${ref.artifact_id}@${ref.version}`, source_artifact_id: ref.artifact_id,
-    source_version: ref.version, title: `确认计划 / ${plan.content.title} / 修订 ${plan.revision}`,
+  const material = { material_id: ref.version_uuid, source_version_uuid: ref.version_uuid,
+    subject: { kind: "coding_plan", id: plan.source.session_id }, read_revision: String(plan.revision), title: `确认计划 / ${plan.content.title} / 修订 ${plan.revision}`,
     text: `以下是用户确认的固定计划。按有序步骤核对实际完成条件；如发现阻塞或需要实质变更，说明证据并等待调整计划，不自行扩大范围。确认不批准任何文件修改或命令，不代表步骤已完成；执行、检查与用户验收分别报告。${plan.content.steps.some(step => step.after) ? "步骤里的 after 是它等待的更早步骤编号：没写就等上一步，[] 表示不等任何步骤。" : ""}\n\n${JSON.stringify({ revision: plan.revision, ...plan.content }, null, 2)}` };
-  agentTextMaterialContent(material);
-  return material;
+  return planTextMaterial(material);
 }

@@ -1,7 +1,7 @@
 import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
- * The platform's own settings pages, one entry each (docs/system/EXTENSION-POINTS.md X-2). The directory, the settings page, the cover in
+ * The platform's own settings pages, one entry each. The directory, the settings page, the cover in
  * the workbench, the address filter and the Host's route all read this list; a page is drawn by its entry in `settings-renderer.ts`
  * (`PLATFORM_SETTINGS_PAGES`), and what it is drawn from is its entry in the Host's `PLATFORM_SETTINGS_DATA` (`web-catalog-settings.ts`). A plugin's settings page
  * is declared in its Manifest and is in none of them.
@@ -31,7 +31,7 @@ const SECTIONS = [
   // 本机: the look, the program (运行 and 更新 in one page; its two desktop switches show only in the desktop app) and what went wrong.
   { id: "appearance", title: "workbench.settings-renderer.interface-language", row: { label: "workbench.settings-sections.appearance-and-language", icon: "sun", group: "workbench.settings-sections.this-device", order: 10 } },
   { id: "update", title: "workbench.settings-sections.running-and-updates", row: { label: "workbench.settings-sections.running-and-updates", icon: "refresh", group: "workbench.settings-sections.this-device", order: 11 } },
-  // diagnostics: web-call-diagnostics.ts:20 reads call.
+  // diagnostics: the Host's web-call-diagnostics.ts reads call.
   { id: "diagnostics", title: "workbench.settings-renderer.diagnostics", query: "call", hash: "#agent-diagnostics", row: { label: "workbench.settings-sections.diagnostics", icon: "bug", group: "workbench.settings-sections.this-device", order: 12 } },
   // 调用记录 has no row: diagnostics links to it. web-capabilities.ts reads project/q/kind for it.
   { id: "history", title: "workbench.settings-sections.call-history", help: "call-history", query: "q kind", under: "diagnostics" },
@@ -51,9 +51,9 @@ const SECTIONS = [
   { id: "library", title: "workbench.kit.all-capabilities", help: "capabilities", query: "q kind action version", under: "kit" },
   // judgment-rules: the rules editor (apps/workbench/src/judgment-rules/client-events.ts) reads rule/key.
   { id: "judgment-rules", title: "workbench.ui.judgment-rule", query: "rule key", under: "kit" },
-  // connections (with 网页搜索 in it): web-connector-settings.ts:14 reads setup; scripts/connectors-settings.ts reads connector/connected/connection_error.
-  { id: "connections", page: "connectors", title: "workbench.settings-sections.service-connections", query: "setup connector connected connection_error",
-    moved: { connectors: {}, functions: { connector: "typesafe" } }, row: { label: "workbench.settings-sections.service-connections", icon: "link", group: "workbench.settings-sections.tools-and-access", order: 50 } },
+  // connections (with 网页搜索 in it): the Host's web-connector-settings.ts reads setup; scripts/connectors-settings.ts reads connector.
+  { id: "connections", page: "connectors", title: "workbench.settings-sections.service-connections", query: "setup connector",
+    moved: { connectors: {}, functions: { connector: "model-api" } }, row: { label: "workbench.settings-sections.service-connections", icon: "link", group: "workbench.settings-sections.tools-and-access", order: 50 } },
   // runtimes: the tools on this machine, then what they may use here (mcp-action-access.ts reads client/client_custom, project and q/filter).
   { id: "runtimes", title: "workbench.settings-sections.external-ai-tools", query: "client client_custom q filter",
     row: { label: "workbench.settings-sections.external-ai-tools", icon: "terminal", group: "workbench.settings-sections.tools-and-access", order: 55 } },
@@ -130,8 +130,7 @@ export const PLATFORM_PROJECT_SETTINGS_REGISTRY = [
   { id: "plugins", row: { label: "workbench.settings-directory.plugins", icon: "package" } },
   { id: "kit", row: { label: "workbench.kit.title", icon: "sparkles" } },
   { id: "characters", row: { label: "workbench.settings-sections.characters", icon: "user" } },
-  { id: "grants", row: { label: "workbench.settings-sections.permissions-and-allowances", icon: "lock" } },
-  { id: "rules" },
+  { id: "rules", row: { label: "workbench.settings-sections.permissions-and-allowances", icon: "lock" } },
 ] as const satisfies readonly { readonly id: string; readonly row?: { readonly label: string; readonly icon: PluginIconName;
   /** Its name where the project is not beside it (the page outside the workbench). */ readonly standalone?: string } }[];
 export type ProjectSettingsPage = (typeof PLATFORM_PROJECT_SETTINGS_REGISTRY)[number]["id"];

@@ -1,20 +1,13 @@
 import { existsSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import type { ProjectDataDeclaration } from "@molis-ai/molis-work-contracts/modules/projects";
-import { homeSqlitePath, openBaselineHomeSqlite, rollbackPreservingError, type HomeStoreDeclaration, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import { homeSqlitePath, openHomeBlockDatabase, rollbackPreservingError, type HomeTables, type SqliteBaseline } from "@molis-ai/molis-work-storage";
 
-/** The Home store of external AI tool sessions: `<Home>/external-sessions/external-sessions.db` (contract-design §9.2). */
-export const EXTERNAL_SESSIONS_STORE = "external-sessions";
+/** The Home store of external AI tool sessions in the unified `home` block (`<Home>/home/home.db`, SLIM-05). */
+export const EXTERNAL_SESSIONS_STORE = "home";
 
-/**
- * Index, directory cache, source progress, the person's read scopes, per-project AI read permits, per-session filing decisions
- * and model attribution suggestions (contract-design §9.2). Transcripts are never stored here. `session_attributions` carries no
- * foreign key so filing decisions survive index rebuilds, and its `revision` never resets to 0 on `clear`.
- */
-export const EXTERNAL_SESSIONS_BASELINE: SqliteBaseline = {
-  version: 1,
-  schema: `
-  CREATE TABLE external_sessions (
+const EXTERNAL_SESSIONS_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS external_sessions (
     session_key TEXT PRIMARY KEY,
     entry_id TEXT NOT NULL,
     location_key TEXT NOT NULL,
@@ -33,15 +26,15 @@ export const EXTERNAL_SESSIONS_BASELINE: SqliteBaseline = {
     subagent INTEGER NOT NULL DEFAULT 0,
     UNIQUE (entry_id, location_key, native_id)
   );
-  CREATE INDEX external_sessions_activity_idx
+  CREATE INDEX IF NOT EXISTS external_sessions_activity_idx
     ON external_sessions (last_activity_at DESC, session_key ASC);
-  CREATE INDEX external_sessions_directory_idx
+  CREATE INDEX IF NOT EXISTS external_sessions_directory_idx
     ON external_sessions (directory_key, last_activity_at DESC, session_key ASC);
-  CREATE INDEX external_sessions_reported_idx
+  CREATE INDEX IF NOT EXISTS external_sessions_reported_idx
     ON external_sessions (reported_project_id, last_activity_at DESC, session_key ASC);
-  CREATE INDEX external_sessions_source_idx
+  CREATE INDEX IF NOT EXISTS external_sessions_source_idx
     ON external_sessions (entry_id, location_key);
-  CREATE TABLE session_directories (
+  CREATE TABLE IF NOT EXISTS session_directories (
     directory_key TEXT PRIMARY KEY,
     path TEXT NOT NULL,
     kind TEXT NOT NULL,
@@ -55,9 +48,9 @@ export const EXTERNAL_SESSIONS_BASELINE: SqliteBaseline = {
     candidates TEXT NOT NULL,
     directory_digest TEXT NOT NULL
   );
-  CREATE INDEX session_directories_project_idx
+  CREATE INDEX IF NOT EXISTS session_directories_project_idx
     ON session_directories (derived_project_id);
-  CREATE TABLE session_sources (
+  CREATE TABLE IF NOT EXISTS session_sources (
     entry_id TEXT NOT NULL,
     location_key TEXT NOT NULL,
     state TEXT NOT NULL,
@@ -71,24 +64,7 @@ export const EXTERNAL_SESSIONS_BASELINE: SqliteBaseline = {
     checked_at TEXT NOT NULL,
     PRIMARY KEY (entry_id, location_key)
   );
-  CREATE TABLE session_read_scopes (
-    entry_id TEXT NOT NULL,
-    location_key TEXT NOT NULL,
-    allowed INTEGER NOT NULL,
-    directories TEXT NOT NULL,
-    connection_id TEXT,
-    revision INTEGER NOT NULL,
-    decided_at TEXT NOT NULL,
-    PRIMARY KEY (entry_id, location_key)
-  );
-  CREATE TABLE session_project_ai_reads (
-    project_id TEXT PRIMARY KEY,
-    allowed INTEGER NOT NULL,
-    revision INTEGER NOT NULL,
-    decided_by TEXT NOT NULL,
-    decided_at TEXT NOT NULL
-  );
-  CREATE TABLE session_attributions (
+  CREATE TABLE IF NOT EXISTS session_attributions (
     session_key TEXT PRIMARY KEY,
     decision TEXT NOT NULL,
     project_id TEXT,
@@ -97,38 +73,46 @@ export const EXTERNAL_SESSIONS_BASELINE: SqliteBaseline = {
     decided_by TEXT NOT NULL,
     decided_at TEXT NOT NULL
   );
-  CREATE INDEX session_attributions_project_idx
+  CREATE INDEX IF NOT EXISTS session_attributions_project_idx
     ON session_attributions (project_id);
-  CREATE TABLE session_suggestions (
+  CREATE TABLE IF NOT EXISTS session_suggestions (
     session_key TEXT PRIMARY KEY,
     status TEXT NOT NULL,
     project_id TEXT,
     alternatives TEXT NOT NULL,
     reason TEXT NOT NULL,
+    reason_code TEXT,
     evidence TEXT NOT NULL,
     input_digest TEXT NOT NULL,
     prompt_version INTEGER NOT NULL,
     created_at TEXT NOT NULL
   );
-  CREATE TABLE session_meta (
+  CREATE TABLE IF NOT EXISTS session_meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
   );
-`,
-};
+`;
 
-export const EXTERNAL_SESSIONS_HOME_STORE: HomeStoreDeclaration = {
-  path: EXTERNAL_SESSIONS_STORE,
-  library: { baseline: EXTERNAL_SESSIONS_BASELINE },
+export const EXTERNAL_SESSIONS_BASELINE: SqliteBaseline = { version: 1, schema: EXTERNAL_SESSIONS_SCHEMA };
+
+export const EXTERNAL_SESSIONS_HOME_TABLES: HomeTables = {
+  block: "home",
+  owner: "horizontal/sessions",
+  schema: EXTERNAL_SESSIONS_SCHEMA,
+  forgetProject: {
+    id: "external-sessions",
+    label: { key: "workbench.project-deletion.external-sessions" },
+    forget: (db, projectId) => clearExternalSessionsProjectRows(db, projectId),
+  },
 };
 
 /**
- * Deletes a removed project's AI read permit and suggestions pointing at that project (contract-design §8.5).
- * `session_attributions` is deliberately preserved so sessions the person filed there show `project_gone` and can be refiled.
+ * Deletes suggestions pointing at a removed project (contract-design §8.5).
+ * Project AI read grants live in `UnifiedPermissionService` (`permission_grants`, cleared via UPS); `session_attributions` is
+ * deliberately preserved so sessions the person filed there show `project_gone` and can be refiled.
  * Callers must invoke inside an active transaction (`store.inTransaction` or `clearExternalSessionsProjectFile`).
  */
 export function clearExternalSessionsProjectRows(db: DatabaseSync, projectId: string): void {
-  db.prepare("DELETE FROM session_project_ai_reads WHERE project_id = ?").run(projectId);
   db.prepare("DELETE FROM session_suggestions WHERE project_id = ?").run(projectId);
   const rows = db.prepare("SELECT session_key, alternatives FROM session_suggestions").all() as Array<{ session_key: string; alternatives: string }>;
   const remove = db.prepare("DELETE FROM session_suggestions WHERE session_key = ?");
@@ -143,8 +127,8 @@ export function clearExternalSessionsProjectRows(db: DatabaseSync, projectId: st
 }
 
 export function clearExternalSessionsProjectFile(home: string, projectId: string): void {
-  if (!existsSync(homeSqlitePath(home, EXTERNAL_SESSIONS_STORE))) return;
-  const db = openBaselineHomeSqlite(home, EXTERNAL_SESSIONS_STORE, EXTERNAL_SESSIONS_BASELINE);
+  if (!existsSync(homeSqlitePath(home, EXTERNAL_SESSIONS_HOME_TABLES.block))) return;
+  const db = openHomeBlockDatabase(home, EXTERNAL_SESSIONS_HOME_TABLES);
   try {
     db.exec("BEGIN IMMEDIATE");
     try {

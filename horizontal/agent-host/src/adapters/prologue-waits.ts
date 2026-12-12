@@ -8,10 +8,8 @@ interface WaitSessions {
   project(sessionId: string): Promise<string | undefined>;
   /** How the person knows a session. */
   title(sessionId: string): Promise<string>;
+  projectTitle(boardId: string, sessionId: string): Promise<string | undefined>;
 }
-
-/** How long the Host's own waits (a round queued behind another) may last: a week, like a request between sessions. */
-export const APP_WAIT_MS = 7 * 24 * 60 * 60 * 1000;
 
 const iso = (ms: number) => new Date(ms).toISOString();
 /** A continuation (and its step) held for the person: the wait failed or expired, or its result needs reconciling. */
@@ -33,9 +31,10 @@ const conditionLabel = async (runtime: Runtime, sessions: WaitSessions, conditio
     return { ref: condition.envelope.id, label: `会话「${to ? await sessions.title(to) : "?"}」的答复` };
   }
   if (condition.kind === "node") {
-    const title = boardNode(runtime, condition.board, condition.node)?.title;
-    // A project work item's title is 「session」task: the person knows it by the session.
-    return { ref: `${condition.board}/${condition.node}`, label: `${title?.match(/^「[^」]*」/)?.[0] ?? title ?? condition.node}那一步` };
+    const node = boardNode(runtime, condition.board, condition.node);
+    const sessionTitle = node?.assignee?.kind === "session" ? await sessions.projectTitle(condition.board, node.assignee.id) : undefined;
+    const title = sessionTitle ?? node?.title ?? condition.node;
+    return { ref: `${condition.board}/${condition.node}`, label: `${title}那一步` };
   }
   if (condition.kind === "pending") return { ref: condition.pending.id, label: "你的回答" };
   return { ref: `${condition.check.checker.id}@${condition.check.checker.version}`, label: condition.check.source ? `${condition.check.source.kind} ${condition.check.source.id}` : "外部检查" };
@@ -47,7 +46,7 @@ const waitView = async (runtime: Runtime, sessions: WaitSessions, wait: HeldWait
     conditions.push({ kind: condition.kind, ...named, last: { status: seen.status, at: iso(seen.atMs), ...(seen.note ? { note: seen.note } : {}), ...(seen.checkerError ? { checker_error: seen.checkerError.code } : {}) } });
   }
   return { wait_id: wait.ref.id, session_id: wait.session.id, ...(wait.run ? { run_id: wait.run.id } : {}), taskboard_id: wait.scope.board, node_id: wait.scope.node,
-    by: wait.by, reason: wait.reason, mode: wait.mode, until: wait.until, on_failure: wait.onFailure, deadline_at: iso(wait.deadlineMs), conditions, state: wait.state,
+    by: wait.by, reason: wait.reason, mode: wait.mode, until: wait.until, on_failure: wait.onFailure, ...(wait.deadlineMs === undefined ? {} : { deadline_at: iso(wait.deadlineMs) }), conditions, state: wait.state,
     ...(wait.continued ? { continued: true as const } : {}), created_at: iso(wait.createdAtMs), ...(wait.settledAtMs === undefined ? {} : { settled_at: iso(wait.settledAtMs) }),
     ...(wait.note === undefined ? {} : { note: wait.note }) };
 };
@@ -160,7 +159,7 @@ export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions) {
       const nowMs = await now();
       const armed = await runtime.waits.arm({ session, reason, by: "app", arrangement: {
         scope: { board: at.board, node: at.node, generation: step.generation }, on: [{ kind: "node", board: work.board, node: work.node }],
-        mode: "all", until: "success", onFailure: "block", onEarlyContinue: "keep", deadlineMs: nowMs + APP_WAIT_MS, autoContinue: true,
+        mode: "all", until: "success", onFailure: "block", onEarlyContinue: "keep", autoContinue: true,
       } }, nowMs);
       // No round of this session runs now: the step waits (a running round would hand it over when it ends).
       if (!armed.already && nodeOf(at.board, at.node)?.state === "running") await runtime.boards.transition({ ref: boardRef(at.board), nodeId: at.node, to: "waiting" });

@@ -1,11 +1,11 @@
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
+import { matchPluginConnectionSlot, PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import {
   PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION, type ConnectorPullReceipt, type ConnectorPullRequest, type ConnectorSignalDraft, type PluginConnectorAccountState, type PluginConnectorSourceClient, type RawEventAdapter,
 } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import type { ConnectorRawEvent } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { assertCapturedPluginActionCurrent, currentPluginInvocation, holdPluginResult, inPluginInstance, pluginInvocationReadOnly } from "./action-scope.js";
+import { assertCapturedPluginActionCurrent, currentPluginInvocation, enterPluginRead, holdPluginResult, inPluginInstance, pluginInvocationReadOnly } from "./action-scope.js";
 import { slotTarget, type PluginConnectionTarget } from "./connections-service.js";
 import type { PluginSourcePullGate, PluginSourcePullRun } from "./source-pull-service.js";
 
@@ -23,6 +23,7 @@ const RAW_EVENT_TEXT = ["raw_event_id", "provider_dedupe_id", "occurred_at", "ob
 
 /** The Host's side of a connector pull: the registry's integrations and the person's binding. No plugin code chooses either. */
 export interface PluginConnectorPort {
+  catalog: PluginConnectorSourceClient["catalog"];
   /** Whether the integration is registered as a source of this service, and its adapter's identity. Refuses what is not. */
   open(service_id: string, integration_id: string): Promise<RawEventAdapter["adapter"]>;
   pull(target: PluginConnectionTarget, request: { readonly integration_id: string; readonly cursor: unknown; readonly intent?: { readonly sync_mode?: string }; readonly settings?: Readonly<Record<string, string>> },
@@ -41,7 +42,7 @@ export interface PluginConnectorPort {
  * the record is the call's project's. The request is closed: the account is the person's binding, never a field.
  */
 export function createPluginConnectorSourceClient(manifest: PluginManifest, port: PluginConnectorPort, gate: PluginSourcePullGate): PluginConnectorSourceClient {
-  const slots = new Map((manifest.connections?.slots ?? []).map(slot => [slot.slot_id, slot]));
+  const slots = manifest.connections?.slots ?? [];
   const enter = (permissions: readonly string[], pulls: boolean) => {
     const scope = currentPluginInvocation();
     if (!scope || !inPluginInstance(scope, gate) || "scene" in scope) throw errors.source_pull_connector_call_required("账号来源只能在本插件自己的动作或后台作业里使用");
@@ -57,7 +58,7 @@ export function createPluginConnectorSourceClient(manifest: PluginManifest, port
     assertCapturedPluginActionCurrent(scope, gate); signal?.throwIfAborted();
   };
   const slotOf = (slot_id: unknown) => {
-    const slot = typeof slot_id === "string" ? slots.get(slot_id) : undefined;
+    const slot = matchPluginConnectionSlot(manifest.connections, slot_id);
     if (!slot || slot.binding !== "per_record") throw errors.source_pull_connector_slot_undeclared(`连接槽 ${String(slot_id)} 不是 Manifest 声明的按记录绑定的槽`);
     return slot;
   };
@@ -71,7 +72,7 @@ export function createPluginConnectorSourceClient(manifest: PluginManifest, port
       const slot = slotOf(slot_id), id = integration(integration_id), scope = enter(both, false);
       currentFor(scope, both, scope.signal)();
       const adapter = await port.open(slot.service_id, id);
-      return { adapter: { plugin_id: String(adapter.plugin_id), version: String(adapter.version) } };
+      return { adapter: { plugin_id: String(adapter.plugin_id) } };
     },
     async pull(request, options) {
       const checked = checkedPull(request), slot = slotOf(checked.slot_id), scope = enter(both, true);
@@ -93,16 +94,31 @@ export function createPluginConnectorSourceClient(manifest: PluginManifest, port
       currentFor(scope, both, scope.signal)();
       return structuredClone(await port.adapt(target, checked.integration_id, checked.event));
     },
-    async accounts(service_ids) {
-      const declared = new Set([...slots.values()].map(slot => slot.service_id));
-      if (!Array.isArray(service_ids) || service_ids.length > MAX_SERVICES || !service_ids.every(id => typeof id === "string" && declared.has(id))) {
+    async catalog() {
+      const current = enterPluginRead(gate, PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION, message => errors.source_pull_connector_call_required(message));
+      const entries = await port.catalog();
+      current();
+      return structuredClone(entries);
+    },
+    async accounts(requested) {
+      if (requested !== undefined && (!Array.isArray(requested) || requested.length > MAX_SERVICES || !requested.every(id => typeof id === "string"))) {
         throw errors.source_pull_connector_request_invalid("只能问 Manifest 声明了连接槽的服务");
       }
-      const scope = enter([PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION], false);
-      currentFor(scope, [PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION], scope.signal)();
-      const answer = await port.accounts([...new Set(service_ids)]);
-      currentFor(scope, [PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION], scope.signal)();
-      return Object.fromEntries(Object.entries(answer).filter(([service]) => declared.has(service)).map(([service, state]) => [service, {
+      // Which of the declared services has an account, and whether it can be pulled: a pure read, never a credential or token (C-02). Any call
+      // of this installation may ask, its action declaring the permission or not, and the permission service is asked as for a read (总规范
+      // §5.9 统筹口径二十四); the person turning the permission off refuses it.
+      const current = enterPluginRead(gate, PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION, message => errors.source_pull_connector_call_required(message));
+      const selected = requested && new Set(requested);
+      const declared = new Set(slots.flatMap(slot => slot.service_id === undefined ? [] : [slot.service_id]));
+      if (slots.some(slot => slot.service_kind === "source")) {
+        for (const { service_id } of await port.catalog()) declared.add(service_id);
+        current();
+      }
+      if (selected && [...selected].some(id => !declared.has(id))) throw errors.source_pull_connector_request_invalid("只能问 Manifest 声明了连接槽的服务");
+      const services = selected ?? declared;
+      const answer = await port.accounts([...services]);
+      current();
+      return Object.fromEntries(Object.entries(answer).filter(([service]) => services.has(service)).map(([service, state]) => [service, {
         bound: state.bound === true, pullable: state.pullable === true, title: typeof state.title === "string" && state.title.trim() ? state.title.trim().slice(0, 120) : service }]));
     },
   });
@@ -111,13 +127,13 @@ export function createPluginConnectorSourceClient(manifest: PluginManifest, port
     const value = closed(request, ["slot_id", "integration_id", "record_key", "cursor", "intent", "settings"], "取数请求");
     const intent = value.intent === undefined ? undefined : closed(value.intent, ["sync_mode"], "intent");
     if (intent?.sync_mode !== undefined && (typeof intent.sync_mode !== "string" || intent.sync_mode.length === 0 || intent.sync_mode.length > 40)) throw errors.source_pull_connector_request_invalid("sync_mode 不合法");
-    return { slot_id: String(value.slot_id), integration_id: integration(value.integration_id), record_key: value.record_key as string, cursor: plainCursor(value.cursor),
+    return { slot_id: value.slot_id as string, integration_id: integration(value.integration_id), record_key: value.record_key as string, cursor: plainCursor(value.cursor),
       ...(intent ? { intent: intent as { sync_mode?: string } } : {}), ...(value.settings === undefined ? {} : { settings: checkedSettings(value.settings) }) };
   }
 
   function checkedAdapt(request: unknown): { slot_id: string; integration_id: string; record_key: string; event: ConnectorRawEvent } {
     const value = closed(request, ["slot_id", "integration_id", "record_key", "event"], "适配请求");
-    return { slot_id: String(value.slot_id), integration_id: integration(value.integration_id), record_key: value.record_key as string, event: checkedEvent(value.event) };
+    return { slot_id: value.slot_id as string, integration_id: integration(value.integration_id), record_key: value.record_key as string, event: checkedEvent(value.event) };
   }
 }
 

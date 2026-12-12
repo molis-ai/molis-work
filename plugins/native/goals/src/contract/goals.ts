@@ -243,7 +243,7 @@ export interface AddGoalRelationInput {
   to_goal_id: string;
   type: GoalRelationType;
   state?: "proposed" | "active";
-  reason: string;
+  reason?: string;
 }
 
 /** A Goal's rules. Only the user's acceptance at closure is a rule; quality checks belong to Coding (specs/coding-quality-assurance). */
@@ -377,7 +377,7 @@ export interface GoalsCommandApi {
   validateGoalInput(input: CreateGoalInput): void;
   applyConfirmedRelations(input: ConfirmedRelationBatch): Array<{ relation_id: string }>;
   initializeBoard(input: { project_id: string; actor_id: string; idempotency_key: string }): { project_id: string; replayed: boolean; observed_event_cursor: number };
-  setActiveGoal(projectId: string, input: { goal_id: string; reason: string }, write: GoalsActorWrite): { active_goal_id: string; replayed: boolean; observed_event_cursor: number };
+  setActiveGoal(projectId: string, input: { goal_id: string; reason?: string }, write: GoalsActorWrite): { active_goal_id: string; replayed: boolean; observed_event_cursor: number };
   createGoal(projectId: string, input: CreateGoalInput, write: GoalsActorWrite): {
     goal: GoalRecord;
     observed_event_cursor: number;
@@ -388,7 +388,7 @@ export interface GoalsCommandApi {
     observed_event_cursor: number;
     replayed: boolean;
   };
-  deactivateRelation(projectId: string, input: { relation_id: string; reason: string }, write: GoalsActorWrite): {
+  deactivateRelation(projectId: string, input: { relation_id: string; reason?: string }, write: GoalsActorWrite): {
     relation: GoalRelationRecord;
     observed_event_cursor: number;
     replayed: boolean;
@@ -398,12 +398,12 @@ export interface GoalsCommandApi {
 export interface GoalsLifecycleApi {
   setArchived(
     projectId: string,
-    input: { goal_id: string; archived: boolean; reason: string },
+    input: { goal_id: string; archived: boolean; reason?: string },
     write: GoalsActorWrite,
   ): GoalArchiveResult;
   setTrashed(
     projectId: string,
-    input: { goal_id: string; trashed: boolean; reason: string },
+    input: { goal_id: string; trashed: boolean; reason?: string },
     write: GoalsActorWrite,
   ): GoalTrashResult & { observed_event_cursor: number; replayed: boolean };
   listTrashed(projectId: string): GoalRecord[];
@@ -488,6 +488,8 @@ export type {
   GoalEventStateOwnerView,
   GoalEventStateView,
   GoalEventSystemPayload,
+  GoalEventHeading,
+  GoalEventHeadingCode,
   GoalEventTimelineItem,
   GoalEventTimelinePage,
   GoalHistoryLane,
@@ -499,6 +501,7 @@ export type {
   GoalEventTypeSource,
   GoalEventTypeSourceKind,
   GoalEventUnmetReason,
+  GoalAgreementMissingPart,
   GoalEventWorkStateView,
   GoalEventWorkStatus,
   GoalReportWorkEventRecord,
@@ -519,6 +522,7 @@ export type {
   SubmitGoalEventClosureInput,
 } from "./goal-events.js";
 export {
+  goalAgreementMissingParts,
   goalEventAcknowledgementCategories,
   goalEventAcknowledgementTreatments,
   goalEventClosureKinds,
@@ -530,6 +534,8 @@ export {
   goalEventDecisionPurposes,
   goalEventDecisionRequestStatuses,
   goalEventFieldFormats,
+  goalEventHeadingCodes,
+  goalEventReopenCauses,
   goalEventSemanticFamilies,
   goalEventSystemOperations,
   goalEventTrustedAuthoritySources,

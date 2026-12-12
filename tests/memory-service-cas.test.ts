@@ -4,14 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { MemoryService, memoryErrors, characterOwner, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
-import { acquireStorageOwner, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-storage";
+import { MemoryService, memoryErrors, characterOwner, type MemoryCaller, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import type { MemoryExportPackage } from "@molis-ai/molis-work-contracts/services/memory";
 import { memoryServiceHome } from "./fixtures/memory-service-home.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { currentMemoryOptions } from "./fixtures/current-memory.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const caller = (operation_id: string): MemoryCaller => ({ actor_id: "memory-owner", project_id: "project-a", consumer: "ui",
   current_scene: "coding", purpose: "management", person: true, operation_id });
@@ -27,7 +28,7 @@ test("MEM-20 candidate decisions retain the observed candidate version and repla
   const candidate = await env.service.propose(caller("proposal-cas"), { scope: "personal", text: "Prefer short summaries", kind: "preference",
     basis: "inferred", why: "One bounded observation", from: "gate" });
   await assert.rejects(env.service.discard(caller("stale-discard"), candidate.candidate_id, candidate.version + 1), { code: "memory.conflict" });
-  await assert.rejects(env.service.accept(caller("stale-accept"), candidate.candidate_id, { expected_version: candidate.version + 1 }));
+  await assert.rejects(env.service.accept(caller("stale-accept"), candidate.candidate_id, { expected_version: candidate.version + 1 }), { code: "STORAGE_CONFLICT" });
   assert.deepEqual((await env.raw.candidates.list("personal", "memory-owner")).map(item => item.version), [candidate.version], "still pending, unchanged");
   assert.deepEqual(await env.raw.list("personal", "memory-owner"), []);
   const acceptedVersion = candidate.version;
@@ -91,8 +92,8 @@ async function fixture(t: TestContext, character?: { project_id: string; owner: 
     let adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>>;
     try {
       ledger = openMemoryLedger({ homeDirectory: home, storageOwner });
-      pending = createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId, appVersion: "0.0.0" }, storageRoot, storageOwner,
-        reviewQueue: new AgentReviewQueue(), memory, modelConfiguration: async () => null as never, resolveCredential: () => null });
+      pending = createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId, appVersion: "0.0.0" }, storageRoot, storageOwner,
+        reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }), memory, modelConfiguration: async () => null as never, resolveCredential: () => null });
       adapter = await pending;
     } catch (failure) { await close(); throw failure; }
     const backend = prologueMemoryBackend(async () => adapter.memory!);
@@ -142,7 +143,7 @@ test("an SDK append survives ledger failure; the same original request repairs o
     assert.equal((await env.raw.list("personal", who.actor_id)).length, 1);
     assert.equal(env.ledger.revisions(original.memory_id).length, 1);
     assert.equal(env.ledger.changesOf(original.memory_id).length, 1);
-    await assert.rejects(env.service.write(who, { ...input, text: "Changed original command" }));
+    await assert.rejects(env.service.write(who, { ...input, text: "Changed original command" }), { code: "MEMORY_NOT_ACCEPTED" });
     assert.equal((await env.raw.list("personal", who.actor_id))[0]!.text, input.text);
   } finally { await env.close(); }
 });
@@ -161,7 +162,7 @@ test("text and metadata update is one CAS; ledger repair replays its old version
     assert.equal((await env.service.change(who, request)).memory!.version, 2);
     assert.deepEqual(env.ledger.revisions(id).map(row => row.version), [1, 2]);
     await env.service.change(caller("edit-b"), { action: "update", memory_id: id, expected_version: 2, text: "A newer human edit" });
-    await assert.rejects(env.service.change(who, request));
+    await assert.rejects(env.service.change(who, request), { code: "STORAGE_CONFLICT" });
     assert.equal((await env.raw.list("personal", who.actor_id))[0]!.text, "A newer human edit");
     assert.equal((await env.raw.history!({ scope: "personal", owner: who.actor_id, memory_id: id }))?.revisions.find(row => row.version === 2)!.text, request.text);
   } finally { await env.close(); }
@@ -287,7 +288,7 @@ test("cancellation creates no marker, and a purged operation cannot reintroduce 
   const setup = await fixture(t); let env = await setup.open();
   try {
     const controller = new AbortController(); controller.abort();
-    await assert.rejects(env.service.write({ ...caller("cancelled"), signal: controller.signal }, { scope: "personal", text: "Cancelled preference" }));
+    await assert.rejects(env.service.write({ ...caller("cancelled"), signal: controller.signal }, { scope: "personal", text: "Cancelled preference" }), { name: "AbortError" });
     assert.equal(env.ledger.marker("memory-owner", "memory-operation:cancelled:commit"), null);
     const request = { scope: "personal" as const, text: "A preference to forget" };
     const saved = await env.service.write(caller("save"), request);
@@ -304,7 +305,7 @@ test("cancellation creates no marker, and a purged operation cannot reintroduce 
     assert.equal(env.ledger.marker("", `memory-forgotten:${saved.memory!.memory_id}`), null);
     await env.close(); env = await setup.open();
     await env.service.change(caller("delete"), { action: "remove", memory_id: saved.memory!.memory_id, expected_version: 1 });
-    await assert.rejects(env.service.write(caller("save"), request));
+    await assert.rejects(env.service.write(caller("save"), request), { code: "memory.conflict" });
     assert.deepEqual(await env.raw.list("personal", "memory-owner"), []);
     assert.deepEqual(env.ledger.revisions(saved.memory!.memory_id), []);
     assert.deepEqual(env.ledger.forgetting.read().decisions, decisions);
@@ -850,7 +851,7 @@ for (const state of ["active", "disabled"] as const) for (const failure of ["sdk
         if (args[1].endsWith(":duplicate") && (args[2] as { phase?: string }).phase === "committed") throw new Error("ordinary duplicate ledger interrupted");
         return setMarker(...args);
       }) : undefined;
-      await assert.rejects(env.service.write(who, input, { originals: [text] }));
+      await assert.rejects(env.service.write(who, input, { originals: [text] }), { message: failure === "sdk-response" ? "ordinary adoption response lost" : "ordinary duplicate ledger interrupted" });
       fail?.mock.restore(); setup.afterUpdate(async () => { responses++; });
       const applied = (await env.raw.list("personal", "memory-owner"))[0]!;
       assert.equal(applied.version, original.version + 1); assert.equal(applied.meta.source, "said");
@@ -880,7 +881,7 @@ for (const changed of ["replace-evidence", "delete-evidence", "same-text-edit"] 
         meta: { kind: "preference", source: "auto", classification: { scenes: ["coding"], lifecycle: "long-term" } } });
       const input = { scope: "personal" as const, text, said: text, kind: "preference" as const, rests_on: { kind: "document", id: "first-evidence" } };
       setup.afterUpdate(async () => { throw new Error("adoption response lost"); });
-      await assert.rejects(env.service.write(who, input)); setup.afterUpdate();
+      await assert.rejects(env.service.write(who, input), { message: "adoption response lost" }); setup.afterUpdate();
       const applied = (await env.raw.list("personal", "memory-owner"))[0]!;
       if (changed === "same-text-edit") await env.raw.update({ scope: "personal", owner: "memory-owner", memory_id: original.memory_id,
         expected_version: applied.version, operation_id: "external-same-text", change: { text: applied.text, meta: applied.meta } });
@@ -915,7 +916,8 @@ for (const after of ["edit", "delete", "revoke", "cancel", "other-project"] as c
       await env.close(); env = await setup.open();
       const controller = new AbortController(); if (after === "cancel") controller.abort();
       if (after === "revoke") setup.authorize(false);
-      await assert.rejects(env.service.write({ ...who, signal: controller.signal, ...(after === "other-project" ? { project_id: "project-b" } : {}) }, input));
+      await assert.rejects(env.service.write({ ...who, signal: controller.signal, ...(after === "other-project" ? { project_id: "project-b" } : {}) }, input),
+        after === "revoke" ? { code: "MEMORY_SCOPE_DENIED" } : after === "cancel" ? { name: "AbortError" } : { code: "memory.conflict" });
       setup.authorize(true);
       assert.equal(appends, 0); assert.deepEqual(await env.raw.list("project", "project-a"), before);
       assert.deepEqual(env.ledger.marker(who.actor_id, key), mark);
@@ -933,7 +935,7 @@ for (const revoke of [false, true]) test(`ordinary adoption stops ledger complet
     const input = { scope: "personal" as const, text, said: text, kind: "preference" as const }, key = "memory-operation:ordinary-tail:duplicate";
     let checkpoint: ReturnType<typeof env.ledger.marker>;
     setup.afterUpdate(async () => { checkpoint = env.ledger.marker(who.actor_id, key); if (revoke) setup.authorize(false); else controller.abort(); });
-    await assert.rejects(env.service.write({ ...who, signal: controller.signal }, input));
+    await assert.rejects(env.service.write({ ...who, signal: controller.signal }, input), revoke ? { code: "MEMORY_SCOPE_DENIED" } : { name: "AbortError" });
     setup.authorize(true); setup.afterUpdate();
     const applied = (await env.raw.list("personal", "memory-owner"))[0]!;
     assert.equal(applied.version, original.version + 1);
@@ -1037,7 +1039,8 @@ for (const change of ["omit-id", "replace-id", "version", "decided", "scope", "r
       const { candidate_id: _removed, ...withoutId } = input;
       const retry = change === "omit-id" ? withoutId : change === "replace-id" ? { ...input, candidate_id: other!.candidate_id }
         : change === "version" ? { ...input, candidate_version: candidate.version + 1 } : input;
-      await assert.rejects(env.service.offer({ ...who, signal: controller.signal, ...(change === "scope" ? { project_id: "project-b" } : {}) }, retry));
+      await assert.rejects(env.service.offer({ ...who, signal: controller.signal, ...(change === "scope" ? { project_id: "project-b" } : {}) }, retry),
+        change === "revoke" ? { code: "MEMORY_SCOPE_DENIED" } : change === "cancel" ? { name: "AbortError" } : { code: "memory.conflict" });
       setup.authorize(true);
       assert.deepEqual(env.ledger.candidates(who.actor_id), notes); assert.deepEqual(env.ledger.marker(who.actor_id, key), mark);
       assert.deepEqual(await env.raw.list("project", "project-a"), []);
@@ -1150,7 +1153,7 @@ test("an import interrupted before a reliable duplicate decision stays unknown r
       if (args[1].endsWith(":import-duplicate")) throw new Error("decision transaction interrupted");
       return setMarker(...args);
     });
-    await assert.rejects(env.service.importScope(who, "personal", pack)); fail.mock.restore();
+    await assert.rejects(env.service.importScope(who, "personal", pack), { code: "memory.conflict" }); fail.mock.restore();
     const before = await env.raw.list("personal", "memory-owner");
     await env.close(); env = await setup.open();
     await assert.rejects(env.service.importScope(who, "personal", pack), error => {
@@ -1208,7 +1211,7 @@ for (const revoke of [false, true]) test(`import adoption ${revoke ? "revocation
       checkpoint = env.ledger.marker(who.actor_id, key);
       if (revoke) setup.authorize(false); else controller.abort();
     });
-    await assert.rejects(env.service.importScope({ ...who, signal: controller.signal }, "personal", pack));
+    await assert.rejects(env.service.importScope({ ...who, signal: controller.signal }, "personal", pack), { code: "memory.conflict" });
     setup.authorize(true); setup.afterUpdate();
     assert.deepEqual(env.ledger.marker(who.actor_id, key), checkpoint!);
     assert.equal((checkpoint!.body as { phase: string }).phase, "pending");
@@ -1227,7 +1230,7 @@ test("an interrupted import adoption cannot use a later imported label as its SD
       meta: { kind: "preference", source: "auto", classification: { scenes: ["coding"], lifecycle: "long-term" } } });
     const pack = await env.service.exportScope(caller("successor-export"), "personal"), who = caller("successor-import");
     setup.afterUpdate(async () => { throw new Error("original adoption response lost"); });
-    await assert.rejects(env.service.importScope(who, "personal", pack)); setup.afterUpdate();
+    await assert.rejects(env.service.importScope(who, "personal", pack), { code: "memory.conflict" }); setup.afterUpdate();
     const adopted = (await env.raw.list("personal", "memory-owner"))[0]!;
     await env.raw.update({ scope: "personal", owner: "memory-owner", memory_id: original.memory_id, expected_version: adopted.version,
       operation_id: "external-same-content-edit", change: { text: adopted.text, meta: adopted.meta } });
@@ -1256,7 +1259,7 @@ for (const after of ["edit", "delete", "revoke", "cancel"] as const)
       await env.close(); env = await setup.open();
       if (after === "revoke") setup.authorize(false);
       const controller = new AbortController(); if (after === "cancel") controller.abort();
-      await assert.rejects(env.service.importScope({ ...who, signal: controller.signal }, "personal", pack));
+      await assert.rejects(env.service.importScope({ ...who, signal: controller.signal }, "personal", pack), after === "cancel" ? { name: "AbortError" } : { code: "memory.conflict" });
       setup.authorize(true);
       assert.equal(appends, 0); assert.deepEqual(await env.raw.list("personal", "memory-owner"), before);
       assert.deepEqual(env.ledger.marker(who.actor_id, markerKey), marker);
@@ -1283,7 +1286,7 @@ test("an append receipt arriving after an observed deletion cannot restore histo
     assert.equal(JSON.stringify(env.ledger.changesOf(held.memory_id)).includes("A later-forgotten preference"), false);
     env.ledger.forgetScopes({ scopes: [{ scope: "personal", owner: "memory-owner" }], project_id: "project-a", prefs_keys: [], signal_prefixes: [], marker_keys: [`memory-forgotten:${held.memory_id}`] });
     await env.close(); env = await setup.open(); setup.afterWrite();
-    await assert.rejects(env.service.write(caller("late-create"), { scope: "personal", text: "A later-forgotten preference", kind: "preference" }));
+    await assert.rejects(env.service.write(caller("late-create"), { scope: "personal", text: "A later-forgotten preference", kind: "preference" }), { code: "memory.conflict" });
     assert.deepEqual(await env.raw.list("personal", "memory-owner"), []);
     assert.deepEqual(env.ledger.forgetting.read().decisions, decisions);
     assert.throws(() => env.ledger.addRevision(held.memory_id, { version: 1, change: "created", by: "person", at: "2026-10-23T00:00:00Z" }), /已经删除/);
@@ -1485,4 +1488,80 @@ test("concurrent imports keep the original character owner while caller identity
     await env.service.importScope(original, "character", pack);
     assert.deepEqual(await env.raw.list("character", firstOwner), first);
   } finally { release(); await pending.catch(() => undefined); await env.close(); }
+});
+
+test("D6 single-user Memory update, renew, disable and remove apply to the live version with a stale or omitted expected_version; the overwritten edit stays undoable", async t => {
+  let memNow = Date.parse("2026-12-08T00:00:00.000Z");
+  const memEnv = await memoryServiceHome(t, { projects: ["proj-cas"], now: () => new Date(memNow) });
+  const memory = await memEnv.open();
+  const personCaller = (op: string): MemoryCaller => ({
+    actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "proj-cas", consumer: "ui", purpose: "management", person: true, operation_id: op,
+  });
+  const written = await memory.write(personCaller("mem-write-1"), { scope: "project", kind: "preference", text: "Prefer pnpm" });
+  const memoryId = written.memory!.memory_id;
+  // Two pages both showed version 1; each saves its own edit, and neither is refused.
+  const first = await memory.change(personCaller("mem-upd-a"), { memory_id: memoryId, action: "update", text: "Prefer pnpm v2", expected_version: 1 });
+  const second = await memory.change(personCaller("mem-upd-b"), { memory_id: memoryId, action: "update", text: "Prefer pnpm v3", expected_version: 1 });
+  assert.equal(first.memory?.version, 2);
+  assert.deepEqual([second.memory?.text, second.memory?.version], ["Prefer pnpm v3", 3], "the later save wins over the edit it did not see");
+  assert.equal(second.change.undoable, true);
+  // Undoing the later save brings back the edit it overwrote, not the version the page had shown.
+  await memory.undo(personCaller("mem-undo-b"), second.change.change_id);
+  const current = async (id: string) => (await memory.list(personCaller("mem-list"), { scope: "project" })).items.find(item => item.memory_id === id);
+  assert.equal((await current(memoryId))?.text, "Prefer pnpm v2");
+  const omitted = await memory.change(personCaller("mem-upd-none"), { memory_id: memoryId, action: "update", text: "Prefer pnpm v4" });
+  assert.equal(omitted.memory?.text, "Prefer pnpm v4");
+  const disabled = await memory.change(personCaller("mem-disable-stale"), { memory_id: memoryId, action: "disable", expected_version: 1 });
+  assert.equal(disabled.memory?.state, "disabled");
+  const expWritten = await memory.write(personCaller("mem-write-exp"), {
+    scope: "project", kind: "convention", text: "Expiring note", expires_at: new Date(memNow + 1000).toISOString(),
+  });
+  const expId = expWritten.memory!.memory_id;
+  memNow += 2000;
+  const firstRenewal = new Date(memNow + 10_000).toISOString();
+  const renewed = await memory.change(personCaller("mem-renew-1"), { memory_id: expId, action: "renew", expires_at: firstRenewal });
+  assert.equal(renewed.memory?.expires_at, firstRenewal);
+  memNow += 20_000;
+  const secondRenewal = new Date(memNow + 86_400_000).toISOString();
+  const renewedStale = await memory.change(personCaller("mem-renew-stale"), { memory_id: expId, action: "renew", expires_at: secondRenewal, expected_version: 1 });
+  assert.equal(renewedStale.memory?.expires_at, secondRenewal);
+  const removed = await memory.change(personCaller("mem-remove-stale"), { memory_id: expId, action: "remove", expected_version: 1 });
+  assert.equal(removed.memory, null);
+  assert.equal(await current(expId), undefined);
+  // Not the person: an assistant that read an older version does not overwrite the person's newer edit (user 2026-12-10, QEA-56).
+  const assistantCaller = (op: string): MemoryCaller => ({ ...personCaller(op), person: false, consumer: "assistant", current_scene: "assistant" });
+  const live = (await current(memoryId))!;
+  // (The Assistant's own forget tool is the change it may make here: switching one memory off.)
+  await assert.rejects(memory.change(assistantCaller("mem-disable-assistant-stale"), { memory_id: memoryId, action: "disable",
+    expected_version: live.version - 1 }), { code: "memory.conflict" }, "an assistant's stale version is refused");
+  assert.deepEqual([(await current(memoryId))?.text, (await current(memoryId))?.disabled], [live.text, live.disabled], "the person's newer edit stays");
+  // Look-alike: the same Assistant with the live version is not refused.
+  const onLive = await memory.change(assistantCaller("mem-disable-assistant-live"), { memory_id: memoryId, action: "disable", expected_version: live.version });
+  assert.equal(onLive.change.memory_id, memoryId, "the Assistant's change on the live version is not refused");
+});
+
+test("P1-06 single-user memory batch, move, and erase apply cleanly with stale or omitted expected_version", async t => {
+  const setup = await fixture(t);
+  const env = await setup.open();
+  try {
+    const first = (await env.service.write(caller("seed-1"), { scope: "personal", text: "Keep batch notes short" })).memory!;
+    const second = (await env.service.write(caller("seed-2"), { scope: "personal", text: "Keep secret=demo-1234 out of notes" })).memory!;
+    // Advance both versions so version 1 is stale.
+    await env.service.change(caller("bump-1"), { action: "update", memory_id: first.memory_id, expected_version: first.version, text: "Keep batch notes very short" });
+    await env.service.change(caller("bump-2"), { action: "update", memory_id: second.memory_id, expected_version: second.version, text: "Keep secret=demo-1234 strictly out of notes" });
+
+    // Batch disable with stale expected_version succeeds against live version.
+    const batched = await env.service.changeBatch(caller("batch-stale"), { scope: "personal", action: "disable", items: [{ memory_id: first.memory_id, expected_version: 1 }] });
+    assert.equal(batched.complete, true);
+    assert.equal(batched.items[0]?.outcome, "completed");
+
+    // Erase with stale expected_version succeeds against live version.
+    const erased = await env.service.change(caller("erase-stale"), { action: "erase", memory_id: second.memory_id, expected_version: 1, passage: "secret=demo-1234" });
+    assert.ok(erased.memory);
+    assert.ok(!erased.memory.text.includes("secret=demo-1234"));
+
+    // Move with stale expected_version succeeds against live version.
+    const moved = await env.service.change(caller("move-stale"), { action: "move", memory_id: first.memory_id, expected_version: 1, to: "project" });
+    assert.equal(moved.memory?.scope, "project");
+  } finally { await env.close(); }
 });

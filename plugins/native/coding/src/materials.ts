@@ -1,13 +1,15 @@
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { artifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { materialsActions, type MaterialRef, type MaterialsReadResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { defineErrorCodes, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { agentTextMaterialContent, type AgentMaterialChecklistItem, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_TEXT_MATERIAL_ID_CHARS, AGENT_INLINE_MATERIAL_TITLE_CHARS, agentTextMaterialContent, type AgentMaterialChecklistItem, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { knowledgeActions, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { createHash } from "node:crypto";
+import { codingText } from "./words.js";
 
 const codingMaterialErrors = defineErrorCodes("coding", { material_unreadable: "invalid" });
 
@@ -19,41 +21,25 @@ const codingMaterialErrors = defineErrorCodes("coding", { material_unreadable: "
  * as that exact version.
  */
 export interface CodingPickedMaterial { ref: MaterialRef; title: string }
-/**
- * A piece kept from a draft or queued round written before pieces had exact references (specs/batch-06-shared-tools/
- * current-version-adoption.md「Coding 私有值」): its old subject and title only, never a made-up version. It is read the way it was
- * then, through its owner (`knowledge.read`), and the round records no reference for it. It grants nothing a picked piece does not:
- * a picked piece outside the project's folders is read by its subject the same way.
- */
-export interface CodingRecordedMaterial { recorded: { kind: string; id: string }; title: string }
-export type CodingMaterial = CodingPickedMaterial | CodingRecordedMaterial;
+export type CodingMaterial = CodingPickedMaterial;
 
 export const CODING_MATERIALS_MAX = 200;
 export const CODING_INLINE_MATERIALS_MAX = 30;
 /** One material's text: the envelope around it stays under the runtime's 20,000 for a text resource. */
 const MATERIAL_TEXT_CHARS = 12_000;
-const TOKEN = /^[a-zA-Z0-9_.:-]{1,64}$/u;
-export const codingMaterialKey = (material: CodingMaterial) => "ref" in material
-  ? JSON.stringify([material.ref.subject.kind, material.ref.subject.id, material.ref.pin, material.ref.range ?? null])
-  : JSON.stringify(["recorded", material.recorded.kind, material.recorded.id]);
+export const codingMaterialKey = (material: CodingMaterial) =>
+  JSON.stringify([material.ref.subject.kind, material.ref.subject.id, material.ref.pin, material.ref.range ?? null]);
 const materialKey = codingMaterialKey;
-const subjectOf = (material: CodingMaterial) => "ref" in material ? material.ref.subject : material.recorded;
+const subjectOf = (material: CodingMaterial) => material.ref.subject;
 
-/**
- * The current shapes only: `{ ref, title }`, or a recorded piece `{ recorded, title }` kept by the project's adoption. A draft in the
- * earlier `{ kind, id, title }` shape is converted when the project is adopted (`adoptCodingPrivateValue`), never here.
- */
+/** Only exact material references (`{ ref, title }`) are accepted. */
 export function materialSelection(value: unknown): CodingMaterial[] {
   if (!Array.isArray(value) || value.length > CODING_MATERIALS_MAX) throw new Error(`材料选择无效，每轮最多 ${CODING_MATERIALS_MAX} 份`);
   const picks = value.map((item): CodingMaterial => {
-    if (!item || typeof item !== "object" || typeof item.title !== "string" || item.title.length > 1000) throw new Error("材料无效，请重新选择");
-    if ("recorded" in item && !("ref" in item) && Object.keys(item).length === 2) {
-      const { kind, id } = (item.recorded ?? {}) as { kind?: unknown; id?: unknown };
-      if (typeof kind !== "string" || !TOKEN.test(kind) || typeof id !== "string" || !id || id.length > 2_000 || Object.keys(item.recorded).length !== 2) throw new Error("材料无效，请重新选择");
-      return { recorded: { kind, id }, title: (item.title as string).trim() || id };
-    }
+    if (!item || typeof item !== "object" || typeof item.title !== "string") throw new Error("材料无效，请重新选择");
     try { assertMaterialRef(item.ref); } catch { throw new Error("材料无效，请重新选择"); }
-    return { ref: item.ref as MaterialRef, title: (item.title as string).trim() || (item.ref as MaterialRef).subject.id };
+    const ref: MaterialRef = item.ref;
+    return { ref, title: item.title.trim() || (ref.subject.kind === "artifact" ? codingText("coding.turn.material") : ref.subject.id) };
   });
   if (new Set(picks.map(materialKey)).size !== picks.length) throw new Error("材料选择重复");
   return picks;
@@ -61,10 +47,9 @@ export function materialSelection(value: unknown): CodingMaterial[] {
 
 /** An exact fixed version a request names (a change set's expected version). */
 export function artifactReferenceOf(value: unknown): ArtifactReference {
-  const item = value as { artifact_id?: unknown; version?: unknown } | null;
-  if (!item || typeof item !== "object" || typeof item.artifact_id !== "string" || !item.artifact_id.trim()
-    || item.artifact_id.length > 200 || !Number.isSafeInteger(item.version) || (item.version as number) < 1) throw new Error("材料版本无效");
-  return { artifact_id: item.artifact_id, version: item.version as number };
+  const item = value as Partial<ArtifactReference> | null;
+  if (!isUuid(item?.version_uuid)) throw new Error("材料版本无效");
+  return { version_uuid: item.version_uuid };
 }
 
 export function savedMaterials(context: PluginStartContext, sessionId: string): CodingMaterial[] {
@@ -73,7 +58,7 @@ export function savedMaterials(context: PluginStartContext, sessionId: string): 
 }
 
 /** The 成果 version a material is, when it is one; null for anything else (a live piece, a quote or a snapshot of a folder file). */
-export const materialArtifact = (material: CodingMaterial): ArtifactReference | null => "ref" in material && material.ref.pin.mode === "fixed" ? material.ref.pin.version : null;
+export const materialArtifact = (material: CodingMaterial): ArtifactReference | null => material.ref.pin.mode === "fixed" ? material.ref.pin.version : null;
 
 /** A 成果 version as a material, by its exact reference. */
 export const artifactMaterial = (version: ArtifactReference, title: string): CodingPickedMaterial =>
@@ -88,7 +73,7 @@ export interface CodingFailedMaterial {
   reason: string;
   failure_kind?: "not_found" | "forbidden" | "unavailable";
   error_code?: string;
-  artifact_id?: string;
+  version_uuid?: string;
 }
 
 function classifyMaterialReadError(error: unknown): { failure_kind: "not_found" | "forbidden" | "unavailable"; error_code?: string; reason: string } {
@@ -113,7 +98,7 @@ function classifyMaterialReadError(error: unknown): { failure_kind: "not_found" 
  *   pieces `31..N` travel as one structured on-demand directory resource with pinned `read_revision`s so mid-round `knowledge.read`
  *   still enforces single-revision consistency (`C13`, `C14`).
  */
-export async function resolveMaterials(context: PluginStartContext, materials: readonly CodingMaterial[], control?: Control): Promise<AgentTextMaterial[]> {
+async function resolveMaterialEntries(context: PluginStartContext, materials: readonly CodingMaterial[], inlineCount: number, control?: Control) {
   const actions = context.services?.actions;
   if (materials.length && !actions) {
     throw Object.assign(codingMaterialErrors.material_unreadable("现在读不到项目资料，请稍后再试或移除材料"), {
@@ -140,8 +125,8 @@ export async function resolveMaterials(context: PluginStartContext, materials: r
       // Only the first 30 travel with their text (`C14`). A material after them is checked without reading its body:
       // `materials.read` head returns the current revision, and `knowledge.read` asks only for the first 200 characters. A body is
       // read when the model actually continues reading it through the pointer in the directory.
-      if (index < CODING_INLINE_MATERIALS_MAX) {
-        if ("ref" in material && (material.ref.subject.kind === WORKSPACE_FILE_SUBJECT_KIND || material.ref.pin.mode === "snapshot")) {
+      if (index < inlineCount) {
+        if (material.ref.subject.kind === WORKSPACE_FILE_SUBJECT_KIND || material.ref.pin.mode === "snapshot") {
           const read = await actions!.invoke(materialsActions.read, { ref: material.ref, mode: "text" }, control);
           assertMaterialUnchanged(read);
           const pair = fromMaterials(material, read);
@@ -151,7 +136,7 @@ export async function resolveMaterials(context: PluginStartContext, materials: r
           const pair = fromKnowledge(material, read);
           resolved.push({ material, ...pair });
         }
-      } else if ("ref" in material && (material.ref.subject.kind === WORKSPACE_FILE_SUBJECT_KIND || material.ref.pin.mode === "snapshot")) {
+      } else if (material.ref.subject.kind === WORKSPACE_FILE_SUBJECT_KIND || material.ref.pin.mode === "snapshot") {
         const read = await actions!.invoke(materialsActions.read, { ref: material.ref, mode: "head" }, control);
         assertMaterialUnchanged(read);
         resolved.push({ material, overflow: overflowFromMaterials(material, read) });
@@ -169,7 +154,7 @@ export async function resolveMaterials(context: PluginStartContext, materials: r
         reason: classified.reason,
         failure_kind: classified.failure_kind,
         ...(classified.error_code ? { error_code: classified.error_code } : {}),
-        ...(fixed ? { artifact_id: fixed.artifact_id } : {}),
+        ...(fixed ? { version_uuid: fixed.version_uuid } : {}),
       });
     }
   }
@@ -180,6 +165,21 @@ export async function resolveMaterials(context: PluginStartContext, materials: r
       : `材料「${first.title}」等 ${failed.length} 份读不到（${first.reason}），请移除不可读项或重新选择`;
     throw Object.assign(codingMaterialErrors.material_unreadable(summary), { details: { failed_materials: failed } });
   }
+  return resolved;
+}
+
+/** A live supplement carries the checked references only. It does not expand the selection in the user's message. */
+export async function resolveSupplementMaterials(context: PluginStartContext, materials: readonly CodingMaterial[], control: Control): Promise<import("@molis-ai/molis-work-contracts/services/agent-inputs").AgentInputMaterial[]> {
+  const checked = await resolveMaterialEntries(context, materials, 0, control);
+  return checked.map(({ material, overflow }) => ({
+    via: material.ref.subject.kind === WORKSPACE_FILE_SUBJECT_KIND || material.ref.pin.mode === "snapshot" ? "materials.read" : "knowledge.read",
+    ref: overflow!.material_ref!,
+    read_revision: overflow!.read_revision!,
+  }));
+}
+
+export async function resolveMaterials(context: PluginStartContext, materials: readonly CodingMaterial[], control?: Control): Promise<AgentTextMaterial[]> {
+  const resolved = await resolveMaterialEntries(context, materials, CODING_INLINE_MATERIALS_MAX, control);
   if (materials.length <= CODING_INLINE_MATERIALS_MAX) {
     return resolved.map(entry => entry.inline!).filter(Boolean);
   }
@@ -218,9 +218,10 @@ function assertMaterialUnchanged(read: MaterialsReadResult): void {
 function overflowFromMaterials(material: CodingPickedMaterial, read: MaterialsReadResult): AgentMaterialChecklistItem & { pointer: string } {
   const fixed = materialArtifact(material);
   return {
+    material_id: frozenMaterialId(material, read.read_revision),
     title: read.title || material.title,
     material_ref: readRef(material.ref, read.read_revision),
-    ...(fixed ? { source_artifact_id: fixed.artifact_id, source_version: fixed.version } : {}),
+    ...(fixed ? { source_version_uuid: fixed.version_uuid } : {}),
     read_revision: read.read_revision,
     delivery: "on-demand",
     pointer: `materials.read ${material.ref.subject.kind}:${material.ref.subject.id.slice(0, 60)}`,
@@ -231,9 +232,10 @@ function overflowFromKnowledge(material: CodingMaterial, read: KnowledgeReadResp
   const fixed = materialArtifact(material), totalChars = read.text.length + Math.max(0, read.remaining);
   const subjectLabel = read.ref ?? JSON.stringify(read.subject);
   return {
+    material_id: frozenMaterialId(material, read.revision),
     title: read.title || material.title,
-    ...("ref" in material ? { material_ref: readRef(material.ref, read.revision) } : {}),
-    ...(fixed ? { source_artifact_id: fixed.artifact_id, source_version: fixed.version } : {}),
+    material_ref: readRef(material.ref, read.revision),
+    ...(fixed ? { source_version_uuid: fixed.version_uuid } : {}),
     read_revision: read.revision,
     delivery: "on-demand",
     total_chars: totalChars,
@@ -264,7 +266,7 @@ function fromMaterials(material: CodingPickedMaterial, read: MaterialsReadResult
       title,
       ...(inline.subject ? { subject: inline.subject } : {}),
       material_ref: pinnedRef,
-      ...(inline.source_artifact_id !== undefined ? { source_artifact_id: inline.source_artifact_id, source_version: inline.source_version } : {}),
+      ...(inline.source_version_uuid !== undefined ? { source_version_uuid: inline.source_version_uuid } : {}),
       read_revision: read.read_revision,
       delivery: "on-demand",
       total_chars: text.length,
@@ -291,14 +293,25 @@ function fromKnowledge(material: CodingMaterial, read: KnowledgeReadResponse): {
       material_id: inline.material_id,
       title,
       ...(inline.subject ? { subject: inline.subject } : {}),
-      ...("ref" in material ? { material_ref: readRef(material.ref, read.revision) } : {}),
-      ...(inline.source_artifact_id !== undefined ? { source_artifact_id: inline.source_artifact_id, source_version: inline.source_version } : {}),
+      material_ref: readRef(material.ref, read.revision),
+      ...(inline.source_version_uuid !== undefined ? { source_version_uuid: inline.source_version_uuid } : {}),
       read_revision: read.revision,
       delivery: "on-demand",
       total_chars: totalChars,
       pointer: `knowledge.read subject ${subjectLabel} expected_revision "${read.revision}"`,
     },
   };
+}
+
+function frozenMaterialId(material: CodingPickedMaterial | CodingMaterial, revision: string): string {
+  const subject = subjectOf(material);
+  const id = `${subject.kind}:${subject.id}@${revision}`;
+  // A range or snapshot has its own identity. Hash the complete reference when the readable ID
+  // is ambiguous or exceeds the round reader's ID limit, so distinct revisions stay distinct.
+  if (material.ref.range || material.ref.pin.mode === "snapshot" || revision.includes("@") || id.length > AGENT_TEXT_MATERIAL_ID_CHARS) {
+    return createHash("sha256").update(JSON.stringify([codingMaterialKey(material), revision])).digest("hex");
+  }
+  return id;
 }
 
 function envelope(
@@ -309,21 +322,16 @@ function envelope(
   meta: { delivery: "full" | "clipped"; total_chars: number; delivered_chars: number },
 ): AgentTextMaterial {
   const fixed = materialArtifact(material), subject = subjectOf(material);
-  const range = "ref" in material ? material.ref.range : undefined;
-  const rangeKey = range ? `#${JSON.stringify([range.anchor ?? null, range.line ?? null, range.length ?? null, range.page ?? null])}` : "";
-  const key = `${subject.kind}:${subject.id}${rangeKey}`;
-  // A fixed version keeps its own identity; anything else is named by its subject, and its version is the revision read.
-  const plain = {
-    material_id: `${key.length > 160 ? createHash("sha256").update(key).digest("hex").slice(0, 32) : key}@${revision.slice(0, 64)}`,
+  const plain: AgentTextMaterial = {
+    material_id: frozenMaterialId(material, revision),
     subject: { kind: subject.kind, id: subject.id },
     title, text, read_revision: revision,
-    delivery: meta.delivery,
-    total_chars: meta.total_chars,
-    delivered_chars: meta.delivered_chars,
-    // A recorded piece never had an exact reference; the round says so rather than guess one from what it read now.
-    ...("ref" in material ? { material_ref: readRef(material.ref, revision) } : {}),
+    ...(title.length > AGENT_INLINE_MATERIAL_TITLE_CHARS
+      ? { read_by_range: true, delivery: "on-demand", total_chars: meta.total_chars, delivered_chars: 0 }
+      : meta),
+    material_ref: readRef(material.ref, revision),
   };
-  const result: AgentTextMaterial = fixed ? { ...plain, source_artifact_id: fixed.artifact_id, source_version: fixed.version } : plain;
+  const result: AgentTextMaterial = fixed ? { ...plain, source_version_uuid: fixed.version_uuid } : plain;
   // Same envelope and bound as the model-facing adapter.
   agentTextMaterialContent(result);
   return result;

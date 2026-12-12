@@ -1,4 +1,4 @@
-export const STYLES = `
+const BASE_SHELL_STYLES = `
   * { box-sizing: border-box; }
   html { width: 100%; height: 100%; height: 100dvh; overflow: hidden; overscroll-behavior: none; }
   body { width: 100%; height: 100dvh; min-height: 0; margin: 0; overflow: hidden; overscroll-behavior: none; }
@@ -32,6 +32,9 @@ export const STYLES = `
   .tree-resizer::before { content: ""; position: absolute; inset: 0 -5px; }
   .tree-resizer::after { content: ""; position: absolute; inset: 0 auto 0 2px; width: 1px; background: var(--line-strong); }
   .tree-resizer:hover::after, .tree-resizer:focus-visible::after, .tree-resizer.is-dragging::after { width: 2px; background: var(--blue); }
+`;
+
+export const TREE_DOCUMENT_STYLES = `
   .tree-chrome { position: relative; z-index: 4; padding: 12px 12px 8px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--rail) 55%, var(--paper)); display: grid; gap: 8px; }
   .tree-search { position: relative; display: flex; align-items: center; }
   .tree-search svg { position: absolute; left: 10px; color: var(--muted); pointer-events: none; }
@@ -183,5 +186,7 @@ export const STYLES = `
   .check-box.is-checked { color: var(--action-ink); border-color: var(--action); background: var(--action); }
   .check-box svg { font-size: 12px; stroke-width: 3; }
 `;
+
+export const STYLES = BASE_SHELL_STYLES + TREE_DOCUMENT_STYLES;
 
 

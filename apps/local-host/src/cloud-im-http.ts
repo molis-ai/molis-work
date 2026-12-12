@@ -1,3 +1,4 @@
+import { IM_HISTORY_PAGE_SIZE } from "./cloud-im-cache.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CloudImClient, cloudImFailure, cloudImStatus } from "./cloud-im-client.js";
@@ -45,16 +46,30 @@ function text(v: unknown) {
   if (typeof v !== "string" || !v.trim()) throw cloudImFailure(400);
   return v;
 }
+/** Search page size when the caller names none, as on a room on this machine; any caller may ask for another. */
+const SEARCH_PAGE_SIZE = 50;
+function positive(raw: string | null, fallback: number | null): number | null {
+  if (raw === null) return fallback;
+  const n = Number(raw);
+  if (!/^[1-9]\d*$/u.test(raw) || !Number.isSafeInteger(n)) throw cloudImFailure(400);
+  return n;
+}
+const offline = (err: unknown) =>
+  err instanceof TypeError || [429, 502, 503, 504].includes(cloudImStatus(err));
 async function roomAction(
   client: CloudImClient,
   link: Binding,
   path: string,
   url: URL,
   body: Record<string, unknown> | null,
-  res: ServerResponse,
 ) {
   const room = { id: link.room, project_id: link.project, title: link.title, owner_id: "", latest_message: null };
   if (!body && path === "/session") {
+    try {
+      await client.refresh(link);
+    } catch (err) {
+      if (!offline(err)) throw err;
+    }
     return { member: client.member };
   }
   if (!body && path === "/rooms") return { rooms: [room] };
@@ -62,9 +77,13 @@ async function roomAction(
   const root = "/rooms/" + link.room;
   if (path !== root && !path.startsWith(root + "/")) throw cloudImFailure(403);
   const sub = path.slice(root.length);
-  if (!body && sub === "/events") {
-    client.watch(link, res);
-    return;
+  if (body && sub === "/refresh") {
+    try {
+      await client.refresh(link);
+    } catch (err) {
+      if (!offline(err)) throw err;
+    }
+    return { ok: true };
   }
   if (!body && !sub)
     return {
@@ -72,20 +91,31 @@ async function roomAction(
       members: [],
       threads: client.cache((c) => c.threads(link.room).map((t) => topic(link.room, t))),
     };
-  if (body && (sub==='/archive' || sub==='/retract')) {
-    await client.moderate(link, sub==='/archive'?'archive':'retract', sub==='/retract'?text(body.messageId):undefined);
-    return {};
-  }
   if (sub === "/read") {
     if (body) {
       const msg = client.cache((c) => c.message(link.room, text(body.message_id)));
-      if (msg) await client.read(link, msg);
+      if (msg)
+        try {
+          await client.read(link, msg);
+        } catch (err) {
+          if (!offline(err)) throw err;
+        }
     }
     return { positions: client.cache((c) => c.positions(link.room)), unread: {} };
   }
+  // The same page as a room on this machine answers (`ImSearchPage`): the caller picks page_size, next_cursor reads on.
   if (!body && sub === "/search") {
-    const rows = await client.search(link, url.searchParams.get("q") ?? "");
-    return { messages: client.cache((c) => rows.map((row) => message(c, row))) };
+    const found = await client.search(link, url.searchParams.get("q") ?? "", {
+      before: positive(url.searchParams.get("cursor"), null), size: positive(url.searchParams.get("page_size"), SEARCH_PAGE_SIZE)!,
+    });
+    return {
+      items: client.cache((c) => found.messages.flatMap((row) => {
+        // A newer revision can arrive while this search page is in flight.
+        const current = c.message(link.room, row.id);
+        return current?.sequence === row.sequence ? [message(c, current)] : [];
+      })),
+      next_cursor: found.next === null ? null : String(found.next),
+    };
   }
   const parts = sub.match(/^\/threads\/([^/]+)(\/messages|\/share)?$/);
   const thread = parts?.[1] ?? "";
@@ -103,15 +133,19 @@ async function roomAction(
       url.searchParams.has("before") ||
       (thread && !client.cache((c) => c.messages(link.room, thread, before).length))
     ) {
-      await client.history(link, thread, before);
+      try {
+        await client.history(link, thread, before);
+      } catch (err) {
+        if (!offline(err)) throw err;
+      }
     }
     return client.cache((c) => {
       const rows = c.messages(link.room, thread, before);
-      const page = rows.slice(0, 50).reverse();
+      const page = rows.slice(0, IM_HISTORY_PAGE_SIZE).reverse();
       return {
         messages: page.map((m) => message(c, m)),
-        has_more: rows.length >= 50,
-        next_before: page[0]?.sequence ?? null,
+        has_more: rows.length > IM_HISTORY_PAGE_SIZE,
+        next_before: rows.length > IM_HISTORY_PAGE_SIZE ? page[0]!.sequence : null,
       };
     });
   }
@@ -167,17 +201,21 @@ export async function cloudImHttp(
       }
       throw cloudImFailure(403);
     }
-    let link = client.cache(c => c.link(id));
-    if (client.teamId && op === "/state" && get && (!link || link.revoked)) {
+    let link = client.cache((c) => c.link(id));
+    if (get && op === "/state" && client.teamId && !link) {
       await client.bind(id, project.title, client.teamId, id);
       link = client.cache(c => c.link(id));
     }
+    if (client.teamId && link && (link.tenant !== client.teamId || link.remote !== id)) throw cloudImFailure(403);
     const body = get ? null : await readLocalWebBody(req);
     let result: unknown;
     if (get && op === "/state") {
-      if (link && !link.revoked) {
+      if (client.teamId && link && !link.revoked) {
         try { await client.pull(link); }
-        catch (error) { link=client.cache(c=>c.link(id)); if (!link?.revoked) throw error; }
+        catch (error) {
+          link=client.cache(c=>c.link(id));
+          if(!link?.revoked)throw error;
+        }
       }
       result = {
         available: true,
@@ -202,13 +240,8 @@ export async function cloudImHttp(
       await client.revoke(link);
       result = {};
     } else {
-      // A plain outgoing draft has no dependency on cached history. The Worker admits its send
-      // against live grants, while an offline attempt stays queued for the next admitted refresh.
-      const ownMessage = body && typeof body.body === 'string' && body.body.trim()
-        && (op === '/rooms/' + link.room + '/messages'
-          || op.startsWith('/rooms/' + link.room + '/threads/') && /^\/rooms\/[^/]+\/threads\/[^/]+\/messages$/.test(op));
-      if (!ownMessage) await client.pull(link);
-      result = await roomAction(client, link, op, url, body, res);
+      if (client.teamId && get) await client.pull(link);
+      result = await roomAction(client, link, op, url, body);
     }
     if (!res.headersSent) sendLocalWebJson(res, 200, result);
     return true;

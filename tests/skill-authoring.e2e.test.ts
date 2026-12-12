@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
+import type { HostTextRequestOptions } from "@molis-ai/molis-work-app-local-host";
 import { SKILL_AUTHORED_PLUGIN_UUIDS, type SkillAuthoredSource, type SkillCase, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -26,16 +27,20 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   let browser: ChromeHarness | undefined;
   t.after(async () => { try { await browser?.close(); } finally { await rm(directory, { recursive: true, force: true }); } });
   const answers: string[] = [];
-  const completeText = async (prompt: unknown) => {
-    const text = String(prompt);
-    if (text.includes("你在对照技能回放的结果")) return judge(text);
+  /** An answer that never arrives: the model call itself fails. An answer that did arrive is always handed back (decision 70, D-34). */
+  const MODEL_FAILS = "\u0000model-fails";
+  let judgeAnswer: string | undefined;
+  const completeText = async (text: string, options?: HostTextRequestOptions) => {
+    if (options?.structured?.name === "skill_trial_judge") return judgeAnswer ?? judge(text);
     if (text.includes("没有任何工具")) {
       if (text.includes("纯一致样本")) return "周报：按负责人分组。";
       return text.includes("改过的做法") ? "周报：A 完成。（two-differs）" : "周报：按负责人分组。";
     }
-    return answers.shift() ?? "";
+    const answer = answers.shift() ?? "";
+    if (answer === MODEL_FAILS) throw new Error("the model call failed");
+    return answer;
   };
-  const f = await serveHomeRuntime(t, { completeText: completeText as never }), project = await f.project("Skill authoring");
+  const f = await serveHomeRuntime(t, { completeText }), project = await f.project("Skill authoring");
   browser = await ChromeHarness.start(directory, { executable: requiredHeadlessTestBrowser() });
   const page = await browser.page();
   await page.command("Runtime.enable");
@@ -49,6 +54,8 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   const api = async <T>(path: string, body: object = {}) => (await (await f.request(`/projects/${project.project_id}/api/skills/${path}`, { method: "POST", body })).json()) as T;
   const all = async () => (await api<{ skills: SkillCatalogEntry[] }>("list")).skills;
   const mine = async () => (await all()).filter(skill => skill.pack.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS.project);
+  // The installed Skill's body, as the authoring read gives it (Skills are versionless, decision 70).
+  const bodyOf = async (skill: SkillCatalogEntry | undefined) => skill && (await api<SkillAuthoredSource>("source", { ref: skill.ref })).body;
   const text = (selector: string) => page.evaluate<string>(`document.querySelector(${JSON.stringify(selector)})?.innerText ?? ""`);
   const state = "JSON.stringify({ href: location.href, notice: document.querySelector('[data-kit-notice]')?.innerText, work: document.querySelector('[data-sk-work]')?.innerText.slice(0, 600), detail: document.querySelector('.kit-detail')?.innerText.slice(0, 400) })";
   const act = (name: string, value?: string) => `[data-kit-settings] [data-kit-act="${name}"]${value ? `[data-kit-v="${value}"]` : ""}`;
@@ -56,7 +63,7 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   const noticeHas = (words: string) => `document.querySelector('[data-kit-notice]')?.innerText.includes(${JSON.stringify(words)})`;
   const kitPath = `${f.origin}/projects/${project.project_id}/settings/kit`;
   /** A catalog entry opened by its link, as a receipt or a search result opens it. */
-  const linkTo = (entry: SkillCatalogEntry) => `${kitPath}?install=${entry.ref.install_id}&skill=${entry.ref.skill_id}&generation=${entry.ref.installation_generation}&version=${entry.ref.version}`;
+  const linkTo = (entry: SkillCatalogEntry) => `${kitPath}?install=${entry.ref.install_id}&skill=${entry.ref.skill_id}`;
 
   await page.command("Page.navigate", { url: kitPath });
   await page.wait("!!document.querySelector('[data-kit-body] .mw-item__pick')");
@@ -66,7 +73,7 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   await page.wait("document.activeElement?.dataset.auField === 'intent'");
   assert.equal(await page.evaluate(`document.querySelector('${act("au-draft")}').disabled`), true, "nothing to draft from yet");
   await page.fill("[data-au-field=intent]", "每周五把一周的进展整理成周报");
-  answers.push("我不确定。");
+  answers.push(MODEL_FAILS);
   await page.click(act("au-draft"));
   await page.wait("!!document.querySelector('.au-ask .au-failure')", { describe: state });
   assert.equal(await page.evaluate("document.querySelector('[data-au-field=intent]').value"), "每周五把一周的进展整理成周报", "the sentence stays");
@@ -78,15 +85,16 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   await page.click(act("au-draft"));
   await page.wait("document.querySelector('#au-name')?.value === '每周周报' && document.activeElement?.id === 'sk-title'", { describe: state });
   assert.equal(await page.evaluate("!!document.querySelector('[data-kit-body] .mw-list-detail')"), false, "the list folds away while the form is open");
-  assert.equal(await text(".sk-work__live"), "保存后就开始用，不想用随时可以关掉");
-  assert.match(await text("[data-au-count]"), /4 \/ 500 行/);
+  assert.match(await text(".sk-work__live"), /保存后就开始用/);
+  assert.match(await text("[data-au-count]"), /4 行/);
   assert.match(await text("[data-sk-bar]"), /保存/);
   assert.deepEqual(await mine(), [], "nothing is saved before the person saves");
   await page.click(act("au-applies", "both"));
   assert.equal(await page.evaluate(`document.querySelector('${act("au-applies", "both")}').getAttribute('aria-pressed')`), "true");
   await page.click(act("au-applies", "assistant"));
   await shot("form-new-1440");
-  await page.evaluate("Promise.all(document.querySelector('.settings-content').getAnimations({ subtree: true }).filter(a => a.effect?.getComputedTiming().endTime !== Infinity).map(a => a.finished.catch(() => {})))");
+  // The form rises into place (250 ms); where the bar sits is read once nothing is moving.
+  await page.wait("[...document.querySelectorAll('.sk-work, .sk-work *')].every(node => node.getAnimations().every(animation => animation.playState !== 'running'))", { describe: state });
   const gap = await page.evaluate<number>("document.querySelector('.settings-content').getBoundingClientRect().bottom - document.querySelector('[data-sk-bar]').getBoundingClientRect().bottom");
   assert.ok(Math.abs(gap) <= 1, `the save bar sits on the edge, nothing shows under it (gap ${gap}px)`);
 
@@ -102,7 +110,7 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   await page.click(save);
   await page.wait(noticeHas("已保存，已经开始用了"), { describe: state });
   let [skill] = await mine();
-  assert.deepEqual([skill?.name, skill?.state, skill?.ref.version], ["每周周报", "auto", 1]);
+  assert.deepEqual([skill?.name, skill?.state, await bodyOf(skill)], ["每周周报", "auto", "# 每周周报\n\n1. 列出完成的事。\n2. 列出卡住的事。"]);
 
   // 修改：在表单里改，保存前 AI 照旧用现在的；已知答案跟着已保存的技能，加了就记下。
   await page.click(act("skill-edit"));
@@ -110,7 +118,7 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   assert.match(await text(".sk-work__live"), /保存后马上生效/);
   await page.fill("#au-body", "# 每周周报\n\n改过的做法。");
   assert.match(await text("[data-sk-bar] [data-save-status]"), /还没保存/);
-  assert.equal((await mine())[0]?.ref.version, 1, "a change is not in use until it is saved");
+  assert.equal(await bodyOf((await mine())[0]), "# 每周周报\n\n1. 列出完成的事。\n2. 列出卡住的事。", "a change is not in use until it is saved");
   await page.click(act("sk-case-add"));
   await page.wait("document.activeElement?.id === 'sk-case-title'");
   await page.fill("#sk-case-title", "上周的周报");
@@ -147,11 +155,17 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   await page.wait("document.querySelectorAll('.sk-case [data-kit-act=sk-run]').length === 2", { describe: state });
   await page.evaluate("document.querySelectorAll('.sk-case')[1].querySelector('[data-kit-act=sk-run]').click()");
   await page.wait("document.querySelectorAll('.sk-case')[1].querySelector('[data-kit-act=sk-run]')?.innerText.includes('再回放')", { describe: state });
-  assert.equal((await mine())[0]?.ref.version, 1, "trying keeps nothing and changes nothing");
+  judgeAnswer = '请核对 <原文>\n{"results":[]}\n这是我的判断。';
+  await page.evaluate("document.querySelectorAll('.sk-case')[1].querySelector('[data-kit-act=sk-run]').click()");
+  await page.wait("!!document.querySelector('[data-sk-replay] [data-slot=alert] p')", { describe: state });
+  assert.equal(await text("[data-sk-replay] [data-slot=alert] p"), judgeAnswer);
+  assert.ok(await page.evaluate("[...document.querySelectorAll('.mw-replay-cell')].every(cell => cell.dataset.verdict === 'unknown')"));
+  judgeAnswer = undefined;
+  assert.equal(await bodyOf((await mine())[0]), "# 每周周报\n\n1. 列出完成的事。\n2. 列出卡住的事。", "trying keeps nothing and changes nothing");
   await page.click(save);
   await page.wait(noticeHas("已保存，下一次用到时就用新的"), { describe: state });
   [skill] = await mine();
-  assert.deepEqual([skill?.ref.version, skill?.state], [2, "auto"], "saving keeps the person's choice of state");
+  assert.deepEqual([await bodyOf(skill), skill?.state], ["# 每周周报\n\n改过的做法。", "auto"], "saving keeps the person's choice of state");
 
   // 只留最新版（决定 70）：详情里没有版本列表，也没有恢复旧版的入口；没有草稿。
   assert.equal(await page.evaluate("!!document.querySelector('[data-sk-versions], [data-kit-act^=sk-version], [data-kit-act=sk-open], [data-kit-act=sk-undiscard]')"), false);
@@ -162,7 +176,7 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   await page.fill("#au-body", "# 不要了的改动");
   await page.click(act("sk-close"));
   await page.wait("!document.querySelector('[data-sk-work]') && !!document.querySelector('.mw-list-detail')", { describe: state });
-  assert.equal((await mine())[0]?.ref.version, 2, "leaving the form writes nothing");
+  assert.equal(await bodyOf((await mine())[0]), "# 每周周报\n\n改过的做法。", "leaving the form writes nothing");
 
   // B42-F06 / B42-F07: the receipt of a deletion describes exactly what can be restored.
   await page.click(act("skill-delete"));
@@ -173,20 +187,24 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   await page.click(`[data-kit-notice] [data-kit-act="au-undelete"]`);
   await page.wait(noticeHas("已恢复「每周周报」的内容"), { describe: state });
   [skill] = await mine();
-  assert.deepEqual([skill?.name, skill?.state, skill?.ref.version, skill?.based_on], ["每周周报", "auto", 1, undefined]);
+  assert.deepEqual([skill?.name, skill?.state, await bodyOf(skill), skill?.based_on], ["每周周报", "auto", "# 每周周报\n\n改过的做法。", undefined]);
   assert.deepEqual((await api<{ cases: SkillCase[] }>("cases/list", { scope: "project", skill_id: skill!.ref.skill_id })).cases, [], "the deleted Skill's known answers were not restored");
 
   // The later save wins: a save made elsewhere while the form is open is followed by the form's, not refused.
   await page.click(act("skill-edit"));
   await page.wait("!!document.querySelector('[data-sk-work]')");
+  await page.fill("#au-body", "# 页面里保存");
+  await page.evaluate("document.addEventListener('molis-work:plugins-changed', () => { window.__followed = true; }, { once: true })");
   const elsewhere = await f.request(`/projects/${project.project_id}/api/plugin-trust/skills/authored/save`, { method: "POST",
     body: { scope: "project", skill_id: skill!.ref.skill_id, fields: { name: "每周周报", description: "要把一周的进展整理成周报时用。", applies_to: "assistant", body: "# 别处保存的做法" } } });
   assert.equal(elsewhere.status, 200);
-  await page.fill("#au-body", "# 页面里保存的做法");
+  // The shell follows that change while the person is typing: the field keeps the focus and the caret, and the typing goes on.
+  await page.wait("window.__followed === true", { describe: state });
+  assert.equal(await page.evaluate("document.activeElement?.id"), "au-body", "the refresh does not take the focus from the field being typed in");
+  await page.command("Input.insertText", { text: "的做法" });
   await page.click(save);
   await page.wait(noticeHas("已保存，下一次用到时就用新的"), { describe: state });
   [skill] = await mine();
-  assert.equal(skill!.ref.version, 3);
   assert.equal((await api<SkillAuthoredSource>("source", { ref: skill!.ref })).body, "# 页面里保存的做法");
 
   // 改一份通用技能：说明不能直接改；「改一份我的」打开表单；写进占位符就列出来让你换成自己用的；保存时把原来的关掉。
@@ -319,10 +337,10 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   assert.match(installedCopy.body, /结论发到 Slack，任务记进 Jira，别改项目进度。/);
   assert.deepEqual([duringRevise, duringSave], [[true, true], [true, true]], "companion fields are protected for the same operation as the main fields");
 
-  // B42-F02: a newer switch setting arrives before the page can turn the original off; the copy has already been saved.
+  // B42-F02 / decision 70: a newer switch setting arrives before the page turns the original off; no single-user CAS blocks turning it off.
   const original = (await all()).find(item => item.name === "分析与决策" && item.pack.plugin_id !== SKILL_AUTHORED_PLUGIN_UUIDS.project)!;
   const changeOriginal = (entry: SkillCatalogEntry, state: "auto" | "manual") => api<SkillCatalogEntry>("set", {
-    scope: "project", install_id: entry.ref.install_id, skill_id: entry.ref.skill_id, expected_revision: entry.settings_revision, state,
+    scope: "project", install_id: entry.ref.install_id, skill_id: entry.ref.skill_id, state,
   });
   const enabled = await changeOriginal(original, "auto");
   await page.command("Page.navigate", { url: linkTo(enabled) });
@@ -336,10 +354,9 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
     await page.wait("window.__qeaCopyReceipt.status === 200", { describe: state });
     assert.equal((await changeOriginal(enabled, "manual")).state, "manual");
   } finally { await page.evaluate("window.__qeaCopyReceipt.release()"); }
-  await page.wait(noticeHas("已保存「另一份分析方法」，原来的没能关掉"), { describe: state });
-  assert.match(await text("[data-kit-notice]"), /技能状态已变化/);
+  await page.wait(noticeHas("原来的已关掉"), { describe: state });
   assert.ok((await mine()).some(item => item.name === "另一份分析方法"));
-  assert.equal((await all()).find(item => item.ref.install_id === original.ref.install_id && item.ref.skill_id === original.ref.skill_id)?.state, "manual");
+  assert.equal((await all()).find(item => item.ref.install_id === original.ref.install_id && item.ref.skill_id === original.ref.skill_id)?.state, "off");
 
   // 1024 与 390、深色：1024 时两栏变成页签；390 没有横向滚动。
   await page.command("Page.navigate", { url: linkTo(copy) });

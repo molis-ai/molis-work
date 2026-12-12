@@ -1,16 +1,26 @@
 /** Public F2 sync configuration boundary; implementation remains outside contracts. */
-import type { ContractDescriptor } from "../platform/package.js";
 import type { PluginSyncIdentity } from "../platform/plugin-sync.js";
 
 /** Persisted per-space selection. Host authenticates its editor separately. No device opt-in flag. */
 export interface SpaceSyncPolicy {
   readonly spaceId: string;
   readonly revision: number;
-  /** Effective selections include required dependencies at the versions explicitly approved. */
-  readonly selections: readonly (PluginSyncIdentity & {
-    readonly collection_id: string;
-    readonly schema_version: number;
-  })[];
+  /** Effective selections include required dependencies. A collection is named by its owner and id only. */
+  readonly selections: readonly SyncSelectionIdentity[];
+}
+
+/**
+ * One selected collection: the sync namespace is exactly `[plugin_uuid, collection_id]`. Readers take these
+ * fields and ignore any other field a newer writer added.
+ */
+export interface SyncSelectionIdentity extends PluginSyncIdentity {
+  readonly collection_id: string;
+  /**
+   * Set only by the Host when it registers a platform collection, never from a plugin manifest: when one of this
+   * collection's keys is permanently purged, the server also purges other collections' keys whose JSON-array key
+   * starts with that key (a project and everything filed under it).
+   */
+  readonly cascade_children?: true;
 }
 
 /** A device preference is never part of the shared cloud policy. */
@@ -33,8 +43,6 @@ export interface SpaceSyncProgress {
   readonly waiting: number;
   readonly failures: number;
   readonly unavailable: number;
-  /** Selected collections waiting for local plugin enablement. No data has been acknowledged. */
-  readonly inactive?: number;
   /** All selected content settled at the last successful check, not a promise that remote writers are idle. */
   readonly complete: boolean;
 }
@@ -43,20 +51,20 @@ export interface SpaceSyncProgress {
 export interface SyncRoundSummary {
   readonly format: 1;
   readonly policy: SpaceSyncPolicy;
-  /** Null only when the client requests a round without quota (`quota=0`). */
-  readonly quota: SyncQuotaStatus | null;
-  /** Present on TENANT rounds, including quota-free pulls. */
-  readonly readOnly?: boolean;
+  readonly quota: SyncQuotaStatus;
   readonly heads: readonly { readonly namespace: string; readonly revision: number }[];
 }
 
-/** A future policy owner must preserve unsupported selections for repair, never silently upgrade them. */
-export type SyncCollectionAvailability = "available" | "adapter_missing" | "schema_unsupported" | "publisher_changed";
-
-export const modulesSyncReplicationContract = {
-  contractId: "io.molis.work.module.sync-replication.v1",
-  kind: "module",
-  schemaVersion: 1,
-  maturity: "partial",
-  ssot: "docs/modules/sync-replication.md",
-} as const satisfies ContractDescriptor;
+/**
+ * The partition enablement list (V4, S-sync-enablement-own-choice), synced as its own kind: which plugins are on in which partition.
+ * Another device aligns to it and asks to install a package it lacks. Receiving business data never creates a partition or enables a
+ * plugin; data for a partition or plugin not ready here waits.
+ */
+export const PARTITION_ENABLEMENT_SYNC_KIND = "partition-enablement";
+export interface PartitionEnablementEntry {
+  /** A project id or `"personal"`. */
+  readonly partition_id: string;
+  readonly plugin_uuid: string;
+  readonly enabled: boolean;
+  readonly changed_at: string;
+}

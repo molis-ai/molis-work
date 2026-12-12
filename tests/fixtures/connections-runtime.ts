@@ -10,7 +10,7 @@ export function connectionsProbe(name = "connectionsprobe", options: { permissio
   const id = testPluginUuid(`com.example.${name}`), permissions = ["storage:private", ...(options.permissions ?? ["connections:use"])];
   const contexts: PluginStartContext[] = [];
   const action = (suffix: string, needed: string[], shape: { concurrent?: boolean; query?: boolean } = {}): ActionDefinition<Record<string, never>, unknown> => ({
-    capability_id: `${name}.${suffix}`, version: 1, operation: shape.query ? "query" : "command", action: {
+    capability_id: `${name}.${suffix}`, operation: shape.query ? "query" : "command", action: {
       title: suffix, description: "连接服务的探针动作", scope: "home", kind: shape.query ? "query" : "operation", effect: shape.query ? "read" : "local_write", subject_kinds: [],
       audiences: ["user", "agent", "workflow", "mcp", "plugin"],
       permissions: needed.filter(permission => permissions.includes(permission)),
@@ -25,10 +25,10 @@ export function connectionsProbe(name = "connectionsprobe", options: { permissio
   };
   const declared = permissions.includes("connections:use") && options.slots !== false;
   const definition: PluginDefinition = { execution: options.execution, manifest: {
-    plugin_uuid: id, version: "1.0.0", name, kind: "app",
-    publisher: { publisher_id: "example", signature: `connections-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    plugin_uuid: id, name, kind: "app",
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: permissions.map(permission => ({ permission, reason: "连接服务测试声明" })),
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [send, query, serial, plain],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [send, query, serial, plain],
     ...(declared ? { connections: { slots: [{ slot_id: "github", service_id: options.service ?? "github", reason: "读取本人的 GitHub 通知", ...(options.binding ? { binding: options.binding } : {}) }] } } : {}),
   }, async start(context) {
     contexts.push(context);

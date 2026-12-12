@@ -1,3 +1,5 @@
+import { pageCaller, pageByKey } from "@molis-ai/molis-work-plugin-sdk";
+import { createHash } from "node:crypto";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { affectsGoalSlices } from "./contract/goal-action-definition.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -5,7 +7,7 @@ import { parseArtifactSubjectId } from "@molis-ai/molis-work-contracts/modules/a
 import { ActionError, bindActionHandler, definePlacementRelationAction, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding,
   type ActionSubject, type PlacementRelationResult } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ARTIFACTS_READ_PERMISSION, CONTEXT_LEDGER_WRITE_PERMISSION, usingServices } from "./action-contract.js";
-import { goalEntryActions, goalPluginActions } from "./contract/goal-actions.js";
+import { goalEntryActions } from "./contract/goal-actions.js";
 import { goalsArtifactInputActions } from "./deliverable-actions.js";
 import { goalsInputActions, type GoalBoundObject } from "./input-actions.js";
 
@@ -26,15 +28,15 @@ const part = (title: string, description: string, permission: "goals:read" | "go
  * listing, binding and releasing a Goal's inputs, its directory, and creating a Goal.
  */
 export const goalsAttachActions = {
-  list: definePlacementRelationAction(GOALS_ATTACH_RELATION, "list", "goals.attach.list", 1,
+  list: definePlacementRelationAction(GOALS_ATTACH_RELATION, "list", "goals.attach.list", 
     { ...part("资料挂在哪些目标上", "读取一个对象此刻挂在哪些目标上；只读。", "goals:read"), target: { kind: GOAL, noun: "Goal", noun_text: { key: "goals.attach.noun" }, open_view: "work" } }),
-  bind: usingServices(authored(definePlacementRelationAction(GOALS_ATTACH_RELATION, "bind", "goals.attach.bind", 1,
+  bind: usingServices(authored(definePlacementRelationAction(GOALS_ATTACH_RELATION, "bind", "goals.attach.bind", 
     part("挂到目标", "把一个对象挂到一个目标上，作为它的输入；不复制、不移动原对象，重复挂接不另加一条。", "goals:write"))), [CONTEXT_LEDGER_WRITE_PERMISSION, ARTIFACTS_READ_PERMISSION]),
-  release: authored(definePlacementRelationAction(GOALS_ATTACH_RELATION, "release", "goals.attach.release", 1,
+  release: authored(definePlacementRelationAction(GOALS_ATTACH_RELATION, "release", "goals.attach.release", 
     part("从目标取下", "把一个对象从一个目标的输入里取下；原对象不变。", "goals:write"))),
-  candidates: definePlacementRelationAction(GOALS_ATTACH_RELATION, "candidates", "goals.attach.candidates", 1,
+  candidates: definePlacementRelationAction(GOALS_ATTACH_RELATION, "candidates", "goals.attach.candidates", 
     part("可以挂接的目标", "列出这里可以把对象挂上去的目标，已挂上的在前；只读。", "goals:read")),
-  create: affectsGoalSlices(authored(definePlacementRelationAction(GOALS_ATTACH_RELATION, "create", "goals.attach.create", 1,
+  create: affectsGoalSlices(authored(definePlacementRelationAction(GOALS_ATTACH_RELATION, "create", "goals.attach.create", 
     part("建成目标", "用一个对象新建一个目标并把它挂上去；给了读到的内容时，开头一段作为目标的结果描述。", "goals:write"))), "home", "search", "mainline"),
 } as const;
 
@@ -48,16 +50,16 @@ const goalOf = (target: ActionSubject) => {
  * The parts' handlers, over Goals' own handlers as the platform runs them (`windowed`: each in the window Goals opens for it), so a part
  * may ask several of them in turn and wait between them. The parts open no window of their own.
  */
-export function createGoalsAttachActionHandlers(windowed: readonly ActionHandlerBinding[]): ActionHandlerBinding[] {
+export function createGoalsAttachActionHandlers(windowed: readonly ActionHandlerBinding[], readGoalIds: () => string[]): ActionHandlerBinding[] {
   // Looked up when a part asks: a part over a handler that is not there is refused, the others still answer.
   const of = (definition: ActionDefinition) => (caller: ActionExecutionContext, input: unknown) => {
-    const found = windowed.find(handler => handler.capability_id === definition.capability_id && handler.version === definition.version);
+    const found = windowed.find(handler => handler.capability_id === definition.capability_id);
     if (!found) throw new ActionError("actions.definition_invalid", `Goals 缺少 ${definition.capability_id} 的处理`);
     return found.handle(caller, input);
   };
   const list = of(goalsInputActions.list), bind = of(goalsInputActions.bind), release = of(goalsInputActions.release);
   const artifactAdd = of(goalsArtifactInputActions.add), artifactPin = of(goalsArtifactInputActions.pin);
-  const directory = of(goalPluginActions.list), create = of(goalEntryActions.create);
+  const create = of(goalEntryActions.create);
   // The object itself as it follows its original; a fixed version of it (`ref`) is bound and taken off on the Goal's page, not here.
   const bindings = async (caller: ActionExecutionContext, subject: ActionSubject) => {
     const live: GoalBoundObject[] = [];
@@ -107,23 +109,17 @@ export function createGoalsAttachActionHandlers(windowed: readonly ActionHandler
     }),
     bindActionHandler(goalsAttachActions.candidates, async (input, caller) => {
       const current = new Set((await bindings(caller, input.subject)).map(binding => binding.goal_id));
-      const goals: string[] = [];
-      let after: string | undefined;
-      do {
-        caller.signal?.throwIfAborted();
-        const result = await directory(caller, { limit: 100, ...(after ? { after_cursor: after } : {}) }) as { goals: { goal_id: string }[]; next_cursor?: string | null };
-        goals.push(...result.goals.map(goal => goal.goal_id));
-        after = result.next_cursor ?? undefined;
-      } while (after);
-      const ordered = [...goals.filter(id => current.has(id)), ...goals.filter(id => !current.has(id))];
-      return { targets: ordered.map(id => ({ subject: asGoal(id), current: current.has(id) })) };
+      const goals = readGoalIds();
+      return pageByKey(goals.map(id => ({ subject: asGoal(id), current: current.has(id) })), input, 100,
+        target => (target.current ? "0" : "1") + target.subject.id, pageCaller(caller), ["placement.candidates", input.subject.kind, input.subject.id]);
     }),
     bindActionHandler(goalsAttachActions.create, async (input, caller) => {
       // The start of the content becomes the Goal's outcome; where it came from is its why. The same request makes the same Goal.
       const source = input.read?.title.trim();
       const made = await create(caller, { title: input.name, outcome: input.read?.excerpt?.trim() || input.name,
         ...(source ? { why: uiText.text("goals.attach.source", { source }) } : {}), source_kind: "web",
-        idempotency_key: (input.request_id ?? `attach:${input.subject.kind}:${input.subject.id}:${input.name}`).slice(0, 200) }) as { goal: { goal_id: string } };
+        idempotency_key: createHash("sha256").update(JSON.stringify(input.request_id === undefined
+          ? [input.subject.kind, input.subject.id, input.name] : [input.request_id])).digest("hex") }) as { goal: { goal_id: string } };
       await bind(caller, { goal_id: made.goal.goal_id, subject: input.subject, title: source || input.subject.id,
         ...(input.read?.revision ? { read_revision: input.read.revision } : {}) });
       return targets(caller, input.subject, made.goal.goal_id);

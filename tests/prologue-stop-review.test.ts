@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { AgentReviewQueue, createPrologueNodeAdapter } from '@molis-ai/molis-work-service-agent-host';
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const until = async <T>(read: () => T | Promise<T>, what: string): Promise<NonNullable<T>> => {
   for (let i=0;i<200;i++) { const result=await read(); if(result)return result as NonNullable<T>; await new Promise(r=>setTimeout(r,25)); }
@@ -32,8 +33,8 @@ test('AC-11: packed SDK: stop withdraws waiting reviews and never surfaces one a
     emit('content_block_stop',{index:0});emit('message_delta',{delta:{stop_reason:'tool_use',stop_sequence:null},usage:{output_tokens:10}});emit('message_stop',{});
     return new Response(events.join(''),{headers:{'content-type':'text/event-stream'}});
   });
-  const queue=new AgentReviewQueue();
-  const adapter=await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,app:{appId:'molis.stop-review.test',appVersion:'1.0.0'},storageRoot:join(root,'sdk'),reviewQueue:queue,
+  const queue=new AgentReviewQueue({ permissions: testPermissionService() });
+  const adapter=await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,app:{appId:'molis.stop-review.test',appVersion:'1.0.0'},storageRoot:join(root,'sdk'),reviewQueue:queue,
     modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'test'}),resolveCredential:()=> 'test-only'});
   try{
     const owner={project_id:'board',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'installed',actor_id:'user'},directory={canonical_path:project,realpath_verified:true};
@@ -45,10 +46,10 @@ test('AC-11: packed SDK: stop withdraws waiting reviews and never surfaces one a
     const waiting=await until(()=>queue.list('board','pending')[0],'a pending review');
     await adapter.control(first.ref,{kind:'stop'});
     const stopped=await until(async()=>{const view=await adapter.read(first.ref);return view.phase==='stopped'?view:null;},'the round to stop without a decision');
-    assert.equal(stopped.awaiting_review?.length ?? 0,0);
+    assert.equal(((stopped as unknown as { awaiting_review?: unknown[] }).awaiting_review)?.length ?? 0,0);
     await queue.refresh('board');
     assert.equal(queue.receipt(waiting.review_id)?.status,'cancelled','the review is withdrawn, not left for a decision');
-    await assert.rejects(queue.respond({review_id:waiting.review_id, version: waiting.reference.version,decision:'approve',actor_id:'user'}));
+    await assert.rejects(queue.respond({review_id:waiting.review_id, version: waiting.reference.version,decision:'approve',actor_id:'user'}), { code: "agent.review_already_decided" });
     assert.equal(await readFile(join(project,'a.ts'),'utf8'),'original\n');
     assert.equal(requests,2,'no further model request after the stop');
 
@@ -59,7 +60,7 @@ test('AC-11: packed SDK: stop withdraws waiting reviews and never surfaces one a
     await adapter.control(second.ref,{kind:'stop'});
     release();
     const ended=await until(async()=>{const view=await adapter.read(second.ref);return view.phase==='stopped'?view:null;},'the second round to stop');
-    assert.equal(ended.awaiting_review?.length ?? 0,0);
+    assert.equal(((ended as unknown as { awaiting_review?: unknown[] }).awaiting_review)?.length ?? 0,0);
     await queue.refresh('board');
     assert.equal(queue.list('board','pending').length,0,'nothing waits for the person after they stopped');
     assert.equal(await readFile(join(project,'a.ts'),'utf8'),'original\n');

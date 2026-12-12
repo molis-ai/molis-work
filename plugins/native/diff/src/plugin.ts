@@ -26,16 +26,14 @@ export function createDiffPlugin(ports: DiffPluginPorts = {}): PluginDefinition 
   return {
     manifest: diffManifest,
     async start(context: PluginStartContext): Promise<PluginAppContribution> {
-      for (const permission of diffManifest.permissions) {
-        context.requireGrant(permission.permission);
-      }
+      // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
       await ports.onGroupSelected?.(context.input_group);
       return {
         kind: "app",
         views: [diffUiContribution],
         actions: diffActionHandlers(context),
         routes: [bindPluginActionRoute(context, diffActions.state, request => ({
-          ...(request.query.artifact_id === undefined ? {} : { reference: { artifact_id: request.query.artifact_id, version: Number(request.query.version) } }),
+          ...(request.query.version_uuid === undefined ? {} : { reference: { version_uuid: request.query.version_uuid } }),
           ...(request.query.change_index === undefined ? {} : { change_index: Number(request.query.change_index) }),
         }))],
         onUpstreamReady: (_inputs, delivery) => {

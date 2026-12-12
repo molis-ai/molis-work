@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { closeHomeExtensionHost, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import type { IntegrationProviderPort } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { accountSourceRecord } from "./feed-account-source.js";
@@ -28,6 +28,7 @@ export async function withIntegrationHome(run: (home: {
     await run({ directory, store: () => store!, reopen() { store!.close(); store = new LocalProjectDatabase(path); },
       chain: port => integrationChain(store!, port, directory) });
   } finally {
+    await closeHomeExtensionHost(directory);
     store?.close(); resetSecretStoreCache();
     ["MOLIS_WORK_HOME", "MOLIS_WORK_SECRET_BACKEND", "NODE_ENV"].forEach((name, index) => {
       if (previous[index] === undefined) delete process.env[name]; else process.env[name] = previous[index];

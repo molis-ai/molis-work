@@ -1,3 +1,5 @@
+import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import test from "node:test";
@@ -14,12 +16,30 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, UNMARKED_IMAGES
 import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-host";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host";
-import { assistantAttachmentImage, assistantAttachments, assistantAuthority } from "@molis-ai/molis-work-app-local-host";
+import { assistantAttachmentImage, assistantAttachments, assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
 import { createHash } from "node:crypto";
 import { deflateSync, crc32 } from "node:zlib";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
+import { ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/assistant-attachments.js";
+
+test("web material source URLs survive round storage independently of localized or misleading text", async () => {
+  const store = new AssistantStore(new DatabaseSync(":memory:"));
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => { throw new Error("unused"); }, authority: async () => { throw new Error("unused"); } }, "web-user");
+  const work = store.create({ actor_id: "web-user", title: "Web materials", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
+  const source = "https://example.test/日本語?part=2";
+  const materials = service.materialAccess.checkSend([
+    { material_id: "web-en", kind: "text", title: "English", explicit: true, text: "Source: https://other.test/\nWhole page", url: source },
+    { material_id: "plain", kind: "text", title: "Plain text", explicit: true, text: "来源：https://spoof.test/\nOrdinary material" },
+  ]);
+  store.addRound(work.work_id, { run_id: "web", text: "Read", materials, context: null, started_at: new Date().toISOString() });
+  assert.equal((await service.materialAccess.material(work.work_id, "web-en")).url, source);
+  assert.equal((await service.materialAccess.material(work.work_id, "plain")).url, undefined);
+  assert.throws(() => service.materialAccess.checkSend([{ material_id: "bad", kind: "text", title: "Bad", explicit: true, text: "Page", url: "javascript:alert(1)" }]), { code: "assistant.invalid" });
+  store.close();
+});
 
 async function until<T>(read: () => T | Promise<T>, what = "state"): Promise<NonNullable<T>> {
   for (let i = 0; i < 400; i++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 20)); }
@@ -72,14 +92,14 @@ function pdf(lines: string[]): Buffer {
 test("B35-R5 a PDF the person brings is kept as a conversation attachment and read once by the platform's material readers into bounded text; what cannot be read says why", { timeout: 60_000 }, async t => {
   const modelEndpoint = await loopbackModel(t, () => { throw new Error("this round sends no model request"); });
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-attachments-"));
-  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
-  const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-attachments-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-attachments-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const attachments = assistantAttachments(home);
-  const service = new AssistantService(new AssistantStore(new DatabaseSync(":memory:")), { pages: async () => ["home"], host: async () => host, attachments,
-    authority: async work => ({ ...assistantAuthority(local, work, () => new Set()), attachmentImage: assistantAttachmentImage(attachments) }) }, "web-user");
+  const service = new AssistantService(new AssistantStore(new DatabaseSync(":memory:")), { personalSpace, pages: async () => ["home"], host: async () => host, attachments,
+    authority: async work => ({ ...assistantRoundActions(local, work, () => new Set()), attachmentImage: assistantAttachmentImage(attachments) }) }, "web-user");
   try {
     const brief = pdf(["Q4 plan brief", "Weekly sync moves to Wednesday"]);
     const material = await service.materialAccess.readAttachment({ name: "brief.pdf", data: brief.toString("base64") });
@@ -101,22 +121,22 @@ test("B35-R5 a PDF the person brings is kept as a conversation attachment and re
 
 test("a picture the person brings is kept by the platform's attachments and shown to the model in that round only; a model marked as not seeing images gets nothing", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-images-"));
-  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const requests: string[] = [];
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(text), async (_url: unknown, init: RequestInit) => {
     requests.push(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     return reply();
   }));
   let vision: boolean | undefined, configured = true;
-  const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-images-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-images-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => configured ? { protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture", ...(vision === undefined ? {} : { vision }) } : null,
     resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const attachments = assistantAttachments(home);
-  const ports = { pages: async () => ["home"], host: async () => host, attachments, timeZone: "Asia/Shanghai",
-    authority: async (work: Parameters<typeof assistantAuthority>[1]) => ({ ...assistantAuthority(local, work, () => new Set()), attachmentImage: assistantAttachmentImage(attachments) }) };
+  const ports = { personalSpace, pages: async () => ["home"], host: async () => host, attachments, timeZone: "Asia/Shanghai",
+    authority: async (work: Parameters<typeof assistantRoundActions>[1]) => ({ ...assistantRoundActions(local, work, () => new Set()), attachmentImage: assistantAttachmentImage(attachments) }) };
   const service = new AssistantService(store, ports, "web-user");
   try {
     const image = png(), bytes = image.toString("base64");
@@ -126,7 +146,7 @@ test("a picture the person brings is kept by the platform's attachments and show
     assert.equal(material.text, undefined, "a picture never travels as text");
 
     // Unknown whether the model sees images: it gets the picture, and is told to say so rather than guess.
-    const sent = await service.send({ text: "图里有什么？", request_id: "image-send-1", scope: { kind: "personal" }, materials: [material] }, {});
+    const sent = await service.send({ text: "图里有什么？", request_id: "image-send-1", scope: personalPartition.project_id, materials: [material] }, {});
     await until(async () => (await service.read(sent.work.work_id)).work.state === "completed", "first round");
     const first = requests.at(-1)!;
     assert.ok(first.includes(bytes), "the model call carries the picture itself");
@@ -138,7 +158,7 @@ test("a picture the person brings is kept by the platform's attachments and show
     assert.deepEqual(await service.materialAccess.materialImage(sent.work.work_id, material.material_id), { media_type: "image/png", data: bytes });
     // The platform keeps it: after a restart the work still shows it, and it is the same picture.
     const restarted = new AssistantService(store, ports, "web-user");
-    assert.equal((await restarted.read(sent.work.work_id)).rounds[0]!.materials[0]!.expired, undefined);
+    assert.equal(((await restarted.read(sent.work.work_id)).rounds[0]!.materials[0]! as Record<string, unknown>).expired, undefined);
     assert.deepEqual(await restarted.materialAccess.materialImage(sent.work.work_id, material.material_id), { media_type: "image/png", data: bytes });
 
     // The next round of the same work does not carry it again.
@@ -184,7 +204,7 @@ test("a picture the person brings is kept by the platform's attachments and show
     const creating = t.mock.method(host, "createSession", async (...args: Parameters<typeof createSession>) => { const made = await createSession(...args); revoked = true; return made; });
     const fence = { assertBeforeStart: () => { if (revoked) throw new ActionError("actions.forbidden", "revoked while the session was made", { kind: "forbidden" }); } };
     const known = new Set((await service.list()).map(item => item.work_id));
-    await assert.rejects(service.send({ text: "新的一件事", request_id: "session-made-1", scope: { kind: "personal" } }, fence), /revoked/);
+    await assert.rejects(service.send({ text: "新的一件事", request_id: "session-made-1", scope: personalPartition.project_id }, fence), /revoked/);
     const made = (await service.list()).find(item => !known.has(item.work_id))?.work_id;
     assert.ok(made, "the refused send's work is there");
     const held = store.get("web-user", made).session_id;
@@ -196,7 +216,7 @@ test("a picture the person brings is kept by the platform's attachments and show
     creating.mock.restore();
     // LH4C-2 …but only while the work is still the Assistant's where it was: handed to another executor (or taken back, archived) while
     // the session was being made, the work gets no session made for the old one, and the send is refused.
-    for (const [what, patch] of [["handed to a plugin", { executor: { kind: "plugin" as const, plugin_id: "coding", title: "Coding", session_id: null } }],
+    for (const [what, patch] of [["handed to a plugin", { executor: { kind: "plugin" as const, plugin_id: builtinPluginUuid("coding"), title: "Coding", session_id: null } }],
       ["archived", { archived: true }]] as const) {
       const all = () => store.list("web-user", { archived: "any" });
       const before = new Set(all().map(item => item.work_id));
@@ -207,7 +227,7 @@ test("a picture the person brings is kept by the platform's attachments and show
         return made;
       });
       const requestId = `session-moved-${what.replace(/\W+/g, "-")}`;
-      await assert.rejects(service.send({ text: `建会话时${what}`, request_id: requestId, scope: { kind: "personal" } }, {}), (error: unknown) => error instanceof ActionError);
+      await assert.rejects(service.send({ text: `建会话时${what}`, request_id: requestId, scope: personalPartition.project_id }, {}), (error: unknown) => error instanceof ActionError);
       assert.equal(fresh().session_id, null, `${what}: no session recorded on the work`);
       moving.mock.restore();
     }
@@ -215,11 +235,11 @@ test("a picture the person brings is kept by the platform's attachments and show
     // A reference the Assistant never attached is refused before anything starts.
     vision = undefined;
     const forged = "0".repeat(64);
-    await assert.rejects(service.send({ text: "看这个", request_id: "image-send-4", scope: { kind: "personal" }, materials: [{ ...material,
+    await assert.rejects(service.send({ text: "看这个", request_id: "image-send-4", scope: personalPartition.project_id, materials: [{ ...material,
       image: { ...material.image!, attachment: { subject: { kind: "conversation_attachment", id: `ca_${forged}` }, pin: { mode: "current", read_revision: forged } } } }] }, {}), /已不在了/);
     // Bytes gone from the store: the work says so, and asking for it gives the way out instead of a picture.
     await rm(join(home, "conversation-attachments", "blobs", createHash("sha256").update(image).digest("hex")));
-    assert.equal((await service.read(sent.work.work_id)).rounds[0]!.materials[0]!.expired, true);
+    assert.equal(((await service.read(sent.work.work_id)).rounds[0]!.materials[0]! as Record<string, unknown>).expired, true);
     await assert.rejects(service.materialAccess.materialImage(sent.work.work_id, material.material_id), (error: unknown) => error instanceof ActionError && error.code === "assistant.expired" && error.kind === "not_found" && /重新添加/.test(error.message));
 
     // P2: a blank document rejected for empty text cleans up its unreferenced orphan blob immediately.
@@ -237,33 +257,15 @@ test("a picture the person brings is kept by the platform's attachments and show
     await assert.rejects(service.materialAccess.readAttachment({ name: "notes.txt", data: unreadable.toString("base64") }), (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid");
     failing.mock.restore();
     assert.equal(existsSync(unreadableBlob), false, "an attachment whose reading failed leaves no orphan blob on disk");
-    // U-LIM a document whose text is past what the Send still has room for is refused before it is kept, and says why.
     const tooMuch = Buffer.from("多".repeat(1_001), "utf8");
-    const tooMuchBlob = join(home, "conversation-attachments", "blobs", createHash("sha256").update(tooMuch).digest("hex"));
-    await assert.rejects(service.materialAccess.readAttachment({ name: "much.txt", data: tooMuch.toString("base64"), room: 1_000 }),
-      (error: unknown) => error instanceof ActionError && error.code === "assistant.limit");
-    assert.equal(existsSync(tooMuchBlob), false, "a document past the Send's text room leaves no orphan blob on disk");
-    const fitting = await service.materialAccess.readAttachment({ name: "much.txt", data: tooMuch.toString("base64"), room: 1_001 });
-    assert.equal(attachments.holds(fitting.file_attachment!), true, "one that fits is kept");
-    // The same file added again past the room is refused, but the copy already on the strip (the same bytes) is still kept.
-    await assert.rejects(service.materialAccess.readAttachment({ name: "much.txt", data: tooMuch.toString("base64"), room: 0 }),
-      (error: unknown) => error instanceof ActionError && error.code === "assistant.limit");
-    assert.equal(attachments.holds(fitting.file_attachment!), true, "refusing a second copy does not let go of the first");
+    const fitting = await service.materialAccess.readAttachment({ name: "much.txt", data: tooMuch.toString("base64") });
     // The same bytes brought again, and this read stopped (the person cancels): the copy already on the strip is not this call's to let go.
     const stopped = t.mock.method(attachments, "read", async () => { throw new DOMException("stopped", "AbortError"); });
-    await assert.rejects(service.materialAccess.readAttachment({ name: "much.txt", data: tooMuch.toString("base64"), room: 1_001 }),
+    await assert.rejects(service.materialAccess.readAttachment({ name: "much.txt", data: tooMuch.toString("base64") }),
       (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid");
     stopped.mock.restore();
     assert.equal(attachments.holds(fitting.file_attachment!), true, "a stopped second read does not let go of the first copy");
     assert.equal((await attachments.read(fitting.file_attachment!, { as: "text" })).text, "多".repeat(1_001), "the first copy still reads");
-    // Two offers of the same new bytes at once, one past its room: the refused one kept nothing, so it lets go of nothing the other kept.
-    const both = Buffer.from("并".repeat(1_001), "utf8");
-    const [over, kept] = await Promise.allSettled([
-      service.materialAccess.readAttachment({ name: "both.txt", data: both.toString("base64"), room: 1_000 }),
-      service.materialAccess.readAttachment({ name: "both.txt", data: both.toString("base64"), room: 1_001 }),
-    ]);
-    assert.ok(over.status === "rejected" && over.reason instanceof ActionError && over.reason.code === "assistant.limit");
-    assert.ok(kept.status === "fulfilled" && attachments.holds(kept.value.file_attachment!), "the offer that fits keeps its attachment");
     // Two offers of the same new bytes at once, the first one's read failing: the copy it wrote is the second offer's too, and stays.
     const shared = Buffer.from("同一份新字节", "utf8");
     const read = attachments.read.bind(attachments);
@@ -291,13 +293,38 @@ test("a picture the person brings is kept by the platform's attachments and show
     bothFail.mock.restore();
     assert.deepEqual(failures.map(one => one.status), ["rejected", "rejected"]);
     assert.equal(existsSync(neitherBlob), false, "two offers that both let go leave no orphan blob on disk");
-    // LH4C-3 text cut to the bound when a Send reads it again says so, as when it was first read.
-    const long = await service.materialAccess.readAttachment({ name: "long.txt", data: Buffer.from("长".repeat(60_001), "utf8").toString("base64") });
-    assert.equal(long.truncated, true);
-    const [again] = await service.materialAccess.documentInputs([long]);
-    assert.equal(again!.text!.length, 60_000);
-    assert.equal(again!.truncated, true, "the Send's own read of a cut document carries the same mark");
+    // BLIND-20: the send keeps one original and the attachment reader can reach its last page.
+    const longBody = "开".repeat(20_000) + "中".repeat(40_000) + "TAIL_MARKER_END";
+    const long = await service.materialAccess.readAttachment({ name: "long.txt", data: Buffer.from(longBody, "utf8").toString("base64") });
+    assert.equal(long.truncated, undefined);
+    assert.equal(long.total_chars, longBody.length);
+    assert.ok((long.chunks ?? 0) >= 4, "long text reports multiple readable chunks");
+    assert.equal(long.text, longBody, "readAttachment keeps the full extracted text without silently cutting the tail");
+    const inputs = await service.materialAccess.documentInputs([long]);
+    assert.deepEqual(inputs.map(item => item.text), [longBody]);
+    const last = await service.materialAccess.readAttachmentChunks(long.file_attachment!, { index: long.chunks });
+    assert.ok(last.chunk?.text.endsWith("TAIL_MARKER_END"));
     const [short] = await service.materialAccess.documentInputs([await service.materialAccess.readAttachment({ name: "short.txt", data: Buffer.from("短短一句", "utf8").toString("base64") })]);
     assert.equal(short!.truncated, undefined);
+    assert.equal(short!.text, "短短一句");
+    // Decision 91: the person's file name is kept as they gave it (here 244 UTF-16 units, every 🟢 whole).
+    const name = `${"报告🟢".repeat(60)}.txt`;
+    const named = await service.materialAccess.readAttachment({ name, data: Buffer.from("正文", "utf8").toString("base64") });
+    assert.ok(named.title.startsWith(name), "the whole name, then what the platform says about the file");
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
+});
+
+test("assistant attachments client factory advertises HEIC/HEIF in accept and classifies .heic as an image", async () => {
+  const createAttachments = new Function(`return (${ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT});`)() as (deps: {
+    readText: (key: string) => string;
+    api: () => Promise<unknown>;
+  }) => { accept: string; upload: (file: { name: string; type: string; size: number }) => Promise<{ state: string; reason?: string }> };
+  const client = createAttachments({ readText: key => key, api: async () => ({}) });
+  const acceptTokens = client.accept.split(",");
+  for (const token of [".heic", ".heif", "image/heic", "image/heif"]) {
+    assert.ok(acceptTokens.includes(token), `expected accept list to include ${token}, got: ${client.accept}`);
+  }
+  // A .heic image passes `refused()` as an image (does not fail with unsupported-file refusal) and enters image transcoding.
+  const result = await client.upload({ name: "photo.heic", type: "image/heic", size: 128 });
+  assert.notEqual(result.reason, "workbench.assistant-attachments.only-text-documents-images-can-be-read");
 });

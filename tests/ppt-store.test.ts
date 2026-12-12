@@ -4,14 +4,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { SyncEvent } from "@molis-ai/molis-work-contracts/platform/sync-transport";
+import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
+import { type AggregateReplicaContext } from "@molis-ai/molis-work-module-sync-replication";
 import { DatabaseSync } from "node:sqlite";
 import { ownPptStores, PPT_DATABASE, pptManifest, PPT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
 import { openPptStore, partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
+import { openPptStore as openPptSyncStore } from "./fixtures/plugin-sync-stores.js";
 
 // W5-01-PPT-STORE-01: the unique declaration is the library in each partition (U2), and the narrow SQL port reads and writes through one store.
 test("W5-01-PPT-STORE-01: one PPT declaration and one SQL port under the partition's library", async t => {
   assert.equal(pptManifest.databases?.partition, PPT_DATABASE);
-  assert.equal(pptManifest.databases?.home, undefined);
   const home = await mkdtemp(join(tmpdir(), "ppt-store-"));
   const store = openPptStore(home, "a");
   t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
@@ -53,4 +56,46 @@ test("W5-01-PPT-STORE-03: a refused beforeEffect does not enter the write", asyn
   await assert.rejects(stores.write(caller, () => { entered = true; return 0; }), /refused/u);
   assert.equal(entered, false);
   assert.deepEqual(store.list(), []);
+});
+
+// C14: PPT storage and personal-space sync keep full deck/slide titles, descriptions, notes, and >12 long bullets without cap rejection or truncation.
+test("C14: PPT store and sync replication preserve content past the former 80/2000/12/200 caps", async t => {
+  const root = await mkdtemp(join(tmpdir(), "ppt-c14-sync-"));
+  const homeA = join(root, "a"), homeB = join(root, "b");
+  const space = personalStorageSpace("http://127.0.0.1:8787", "work", "alice");
+  ensureStorageSpace(homeA, space);
+  ensureStorageSpace(homeB, space);
+  const storeA = openPptSyncStore(homeA, "personal");
+  const storeB = openPptSyncStore(homeB, "personal");
+  t.after(async () => { storeA.close(); storeB.close(); await rm(root, { recursive: true, force: true }); });
+  const context: AggregateReplicaContext = {
+    spaceId: space.spaceId, authorize() {}, canUploadProject: () => true,
+    project: () => ({ title: "个人空间" }), hasArtifact: () => true,
+  };
+  const replicaA = storeA.replica(context), replicaB = storeB.replica(context);
+  const wide = (n: number) => "🟢".repeat(n);
+  const title = "标" + wide(120);
+  const description = "说" + wide(2500);
+  const slideTitle = "页" + wide(120);
+  const bullets = Array.from({ length: 16 }, (_, index) => `要${index + 1}` + wide(240));
+  const notes = "备" + wide(2500);
+  const created = storeA.create({ title });
+  const updated = storeA.update(created.id, { description, slides: [{ id: "s1", title: slideTitle, bullets, notes }] });
+  assert.equal(updated.title, title);
+  assert.equal(updated.description, description);
+  assert.equal(updated.slides[0]!.title, slideTitle);
+  assert.deepEqual(updated.slides[0]!.bullets, bullets);
+  assert.equal(updated.slides[0]!.notes, notes);
+  const mutation = replicaA.next();
+  assert.ok(mutation);
+  const event: SyncEvent = { ...mutation, revision: 1 };
+  replicaA.acknowledge(mutation.key, mutation.operationId, event.revision);
+  replicaB.receive(event);
+  assert.deepEqual(replicaB.conflicts(), []);
+  const synced = storeB.get(created.id);
+  assert.equal(synced.title, title);
+  assert.equal(synced.description, description);
+  assert.equal(synced.slides[0]!.title, slideTitle);
+  assert.deepEqual(synced.slides[0]!.bullets, bullets);
+  assert.equal(synced.slides[0]!.notes, notes);
 });

@@ -5,14 +5,15 @@ import path from "node:path";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import type { ProjectDirectories, ProjectDirectoryPage } from "@molis-ai/molis-work-contracts/modules/projects";
+import { EXTERNAL_TOOLS } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import type {
   ExternalSessionHistoryOutput,
   ExternalSessionListOutput,
-  ExternalSessionProjectAiReadSetOutput,
+  ExternalSessionProjectAiRead,
   ExternalSessionScopeView,
   ExternalSessionAttributionSuggestOutput,
 } from "@molis-ai/molis-work-contracts/services/sessions";
-import type { SessionToolMetaEntry } from "@molis-ai/molis-work-app-local-host";
+import type { SessionToolMetaEntry } from "../apps/local-host/dist/sessions-http.js";
 import type { SessionsListReadiness } from "@molis-ai/molis-work-service-sessions";
 import { openTestHome } from "./fixtures/test-home.js";
 
@@ -39,22 +40,18 @@ test("QEA-29: real HTTP scope withdrawal during Host model preparation refuses d
   } } } });
   await home.createProject("Suggestion candidate");
   try {
-    const first = await home.web.get<ScopeHttpView>("/api/sessions/scope");
-    const enabled = await home.web.post<ScopeHttpView>("/api/sessions/scope", { expected_revision: first.scope_revision,
-      sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] });
+    await home.web.post<ScopeHttpView>("/api/sessions/scope", { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] });
     await home.host.sessions!.service.waitForDiscoveryIdle();
     const key = (await home.web.get<ExternalSessionListOutput>("/api/sessions/list?view=unfiled")).sessions[0]!.session_key;
     const pending = home.web.post<ExternalSessionAttributionSuggestOutput>("/api/sessions/suggest", { session_keys: [key] });
     const outcome = pending.then(value => ({ value, error: null }), error => ({ value: null, error }));
     await Promise.race([entered.promise, outcome.then(() => { throw new Error("Host preparation was not reached"); })]);
-    const disabled = await home.web.post<ScopeHttpView>("/api/sessions/scope", { expected_revision: enabled.scope_revision,
-      sources: [{ entry_id: "claude-code", allowed: false, directories: { mode: "all" } }] });
+    await home.web.post<ScopeHttpView>("/api/sessions/scope", { sources: [{ entry_id: "claude-code", allowed: false, directories: { mode: "all" } }] });
     release.resolve();
     const result = await outcome;
     assert.equal(dispatched, 0, "withdrawal wins before the model transport sends");
     assert.equal(result.error?.code, "sessions.scope_changed");
-    await home.web.post("/api/sessions/scope", { expected_revision: disabled.scope_revision,
-      sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] });
+    await home.web.post("/api/sessions/scope", { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] });
     await home.host.sessions!.service.waitForDiscoveryIdle();
     const restored = (await home.web.get<ExternalSessionListOutput>("/api/sessions/list?view=unfiled")).sessions[0]!;
     assert.equal(restored.attribution.state, "unfiled");
@@ -63,6 +60,38 @@ test("QEA-29: real HTTP scope withdrawal during Host model preparation refuses d
     assert.equal(recovered.suggestions[0]?.suggestion.status, "ready");
     assert.equal(dispatched, 1);
   } finally { release.resolve(); }
+});
+
+test("decision 70: a suggestion that came back out of shape, cut off or in prose is kept whole as its reason; nothing is dug out of the text (decision Q7)", { timeout: 60_000 }, async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "sessions-kept-suggestion-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const userHome = path.join(root, "user"), source = path.join(userHome, ".claude", "projects", "fixture");
+  await mkdir(source, { recursive: true });
+  await writeFile(path.join(source, "kept.jsonl"), `${JSON.stringify({ sessionId: "kept", timestamp: "2026-11-10T10:00:00Z",
+    message: { role: "user", content: "Tidy the parser" } })}\n`);
+  let reply = "", sizing: unknown;
+  // Prologue keeps an answer whose structure does not check out (`kept: "structure_invalid"`, no `structured`): the text is all there is.
+  const home = await openTestHome(t, { host: { sessions: { homeRoot: userHome, env: {}, textGeneration: () => async (_prompt, request) => {
+    await request?.beforeDispatch?.();
+    sizing = [(request as { timeoutMs?: unknown } | undefined)?.timeoutMs, request?.maxOutputTokens];
+    return { value: reply, kept: "structure_invalid", run_ref: { kind: "run", id: "fixture", revision: 1 } as never, state: "completed",
+      configuredModel: "fixture", reportedModels: [], usage: [], validateResult() {} };
+  } } } });
+  await home.createProject("Kept candidate");
+  await home.web.post<ScopeHttpView>("/api/sessions/scope", { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] });
+  await home.host.sessions!.service.waitForDiscoveryIdle();
+  const key = (await home.web.get<ExternalSessionListOutput>("/api/sessions/list?view=unfiled")).sessions[0]!.session_key;
+
+  reply = '{"items":[{"group":0,"project":0,"alternatives":[],"reason":"Parser work belongs here","evidence":[{"kind":"title","text":"Tidy the par';
+  const cut = (await home.web.post<ExternalSessionAttributionSuggestOutput>("/api/sessions/suggest", { session_keys: [key] })).suggestions[0]?.suggestion;
+  assert.deepEqual([cut?.status, cut?.project ?? null, cut?.reason, cut?.evidence], ["no_match", null, reply, []],
+    "an answer cut off by its output tokens is not closed up from its text: it chooses nothing, and the person reads it whole");
+  assert.deepEqual(sizing, [undefined, "model-window"], "no clock of the suggestion's own and no output number of ours (D-30)");
+
+  reply = "This reads like the parser work in Kept candidate.";
+  const prose = (await home.web.post<ExternalSessionAttributionSuggestOutput>("/api/sessions/suggest", { session_keys: [key], retry: true })).suggestions[0]?.suggestion;
+  assert.deepEqual([prose?.status, prose?.project, prose?.reason], ["no_match", null, "This reads like the parser work in Kept candidate."],
+    "an answer in prose chooses nothing for the person, and its words are kept for them to read");
 });
 
 // SRB-01..SRB-16: Workbench HTTP surface for `system.sessions`, readiness projection, 50-row tool_meta grouping,
@@ -96,29 +125,33 @@ test("SRB-01 SRB-07 SRB-12: /api/sessions/scope projects 50-tool groups, readine
 
   const initDirs = await home.web.get<DirectoriesHttpView>(`/projects/${alpha.project_id}/api/project-settings/directories`);
   await home.web.post(`/projects/${alpha.project_id}/api/project-settings/directories`, {
-    change: "add_input",
+    change: "add",
     input: { workspace_path: projDir, expected_revision: initDirs.revision },
   });
 
-  // 1. Initial readiness is `open_scope` and 50 tool_meta entries split cleanly into 10 / 2 / 38.
+  // 1. Initial readiness is `open_scope`, and every registered tool is sorted into exactly one group by its own facts: connected when
+  // Molis reads it, export-only when the tool can only hand its sessions over by a command, unsupported otherwise.
   const ready0 = await home.web.get<SessionsListReadiness>(`/projects/${alpha.project_id}/api/sessions/readiness`);
   assert.deepEqual(ready0, { ready: false, has_allowed_source: false, project_ai_read_allowed: false, next_step: "open_scope" });
 
   const scope0 = await home.web.get<ScopeHttpView>("/api/sessions/scope");
-  assert.equal(scope0.tool_meta.length, 50);
-  assert.equal(scope0.tool_meta.filter((m) => m.group === "connected").length, 10);
-  const exportOnly = scope0.tool_meta.filter((m) => m.group === "export_only");
-  assert.deepEqual(exportOnly.map((m) => m.id).sort(), ["amp", "grok-build"]);
-  assert.ok(exportOnly.every((m) => Boolean(m.export_command)));
+  assert.deepEqual(scope0.tool_meta.map((m) => m.id), EXTERNAL_TOOLS.map((tool) => tool.id), "each registered tool once, in register order");
+  const adapterOf = new Map(scope0.sources.map((source) => [source.entry_id, source.adapter]));
+  for (const meta of scope0.tool_meta) {
+    const exportsByCommand = EXTERNAL_TOOLS.find((tool) => tool.id === meta.id)!.sessions.export.via === "command";
+    const group = adapterOf.get(meta.id as never) === "available" ? "connected" : exportsByCommand ? "export_only" : "unsupported";
+    assert.equal(meta.group, group, meta.id);
+    assert.equal(meta.export_command !== null, exportsByCommand, `${meta.id}: an export command exactly when the tool exports by command`);
+    assert.equal(meta.unsupported_kind !== null, group === "unsupported", `${meta.id}: only unsupported tools say why`);
+  }
+  for (const group of ["connected", "export_only", "unsupported"]) assert.ok(scope0.tool_meta.some((m) => m.group === group), `${group} is not empty`);
   const unsupported = scope0.tool_meta.filter((m) => m.group === "unsupported");
-  assert.equal(unsupported.length, 38);
   assert.ok(unsupported.some((m) => m.unsupported_kind === "not_open"));
   assert.ok(unsupported.some((m) => m.unsupported_kind === "pending"));
   assert.equal(scope0.tool_meta.find((m) => m.id === "droid")?.can_tool_search, true);
 
   // 2. Enable `claude-code` across `all` directories via POST /api/sessions/scope -> readiness moves to `open_project_ai_read`, then `ready` once permitted.
   const scope1 = await home.web.post<ScopeHttpView>("/api/sessions/scope", {
-    expected_revision: scope0.scope_revision,
     sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }],
   });
   assert.ok(scope1.scope_revision > scope0.scope_revision);
@@ -128,9 +161,9 @@ test("SRB-01 SRB-07 SRB-12: /api/sessions/scope projects 50-tool groups, readine
   assert.deepEqual(ready1, { ready: false, has_allowed_source: true, project_ai_read_allowed: false, next_step: "open_project_ai_read" });
 
   const alphaPermit0 = scope1.project_ai_reads.find((r) => r.project.project_id === alpha.project_id)!;
-  await home.web.post<ExternalSessionProjectAiReadSetOutput>(
+  await home.web.post<ExternalSessionProjectAiRead>(
     `/projects/${alpha.project_id}/api/sessions/project-ai-read`,
-    { allowed: true, expected_revision: alphaPermit0.revision },
+    { allowed: true },
   );
   const ready2 = await home.web.get<SessionsListReadiness>(`/projects/${alpha.project_id}/api/sessions/readiness`);
   assert.deepEqual(ready2, { ready: true, has_allowed_source: true, project_ai_read_allowed: true, next_step: null });
@@ -161,24 +194,29 @@ test("SRB-01 SRB-07 SRB-12: /api/sessions/scope projects 50-tool groups, readine
   const filed = await home.web.post<{ attribution_revision: number }>("/api/sessions/attribution", {
     session_key: unfiledRow.session_key,
     decision: { kind: "project", project_id: beta.project_id },
-    expected_revision: (unfiledRow as { attribution_revision: number }).attribution_revision,
   });
   assert.equal(filed.attribution_revision, 1);
   const betaList = await home.web.get<ExternalSessionListOutput>(`/projects/${beta.project_id}/api/sessions/list?view=project`);
   assert.equal(betaList.sessions.length, 1);
   assert.equal(betaList.sessions[0]!.attribution.state, "confirmed");
 
-  // 6. Cross-project AI read toggle + revision conflict (409).
+  // 6. Cross-project AI read toggle succeeds without single-user CAS blocking (Decision 70 / P1-05).
   const betaPermitRow = scope1.project_ai_reads.find((r) => r.project.project_id === beta.project_id)!;
-  const toggledOn = await home.web.post<ExternalSessionProjectAiReadSetOutput>(
+  const toggledOn = await home.web.post<ExternalSessionProjectAiRead>(
     `/projects/${beta.project_id}/api/sessions/project-ai-read`,
-    { allowed: true, expected_revision: betaPermitRow.revision },
+    { allowed: true },
   );
   assert.equal(toggledOn.allowed, true);
-  await assert.rejects(
-    () => home.web.post(`/projects/${beta.project_id}/api/sessions/project-ai-read`, { allowed: false, expected_revision: betaPermitRow.revision }),
-    (err: { status?: number; code?: string }) => err.status === 409 && err.code === "sessions.scope_conflict",
+  const toggledOff = await home.web.post<ExternalSessionProjectAiRead>(
+    `/projects/${beta.project_id}/api/sessions/project-ai-read`,
+    { allowed: false },
   );
+  assert.equal(toggledOff.allowed, false);
+  const toggledBackOn = await home.web.post<ExternalSessionProjectAiRead>(
+    `/projects/${beta.project_id}/api/sessions/project-ai-read`,
+    { allowed: true },
+  );
+  assert.equal(toggledBackOn.allowed, true);
 
   // 7. Manual discovery rerun and unsupported tool-search refusal (400/422 -> structured error).
   const disc = await home.web.post<{ queued: string[] }>("/api/sessions/discovery", { entry_id: "claude-code" });
@@ -218,7 +256,6 @@ test("SRB-14 S-sessions-person-decides: Project Settings distinguishes tool-brou
         },
         project_id: proj.project_id,
         actor_id: "runtime:claude-code",
-        user_confirmed: true,
       }),
     ),
   );
@@ -229,18 +266,16 @@ test("SRB-14 S-sessions-person-decides: Project Settings distinguishes tool-brou
   assert.deepEqual(before.page.tool_brought_ids, [toolEntry.workspace_id]);
 
   // Enable claude-code in `linked_projects` mode: tool-brought directory is NOT person-linked yet!
-  const s0 = await home.web.get<ScopeHttpView>("/api/sessions/scope");
   await home.web.post<ScopeHttpView>("/api/sessions/scope", {
-    expected_revision: s0.scope_revision,
     sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "linked_projects" } }],
   });
   await home.host.sessions!.service.waitForDiscoveryIdle();
   const listBefore = await home.web.get<ExternalSessionListOutput>(`/projects/${proj.project_id}/api/sessions/list?view=project`);
   assert.equal(listBefore.sessions.length, 0, "tool-brought folder does not enter linked_projects scope before person confirms");
 
-  // Person clicks `确认连入` (`add_input`) in Project Settings -> `tool_brought_ids` clears and folder becomes person-linked!
+  // Person clicks `确认连入` (`add`) in Project Settings -> `tool_brought_ids` clears and folder becomes person-linked!
   const after = await home.web.post<DirectoriesHttpView>(`/projects/${proj.project_id}/api/project-settings/directories`, {
-    change: "add_input",
+    change: "add",
     input: { workspace_path: toolDir, expected_revision: before.revision },
   });
   assert.equal(after.page.tool_brought_ids, undefined);
@@ -265,9 +300,7 @@ test("sessions-http localizes external tool names across zh, en, and ja over rea
   );
 
   const home = await openTestHome(t, { host: { sessions: { homeRoot: userHome, env: {} } } });
-  const initialScope = await home.web.get<ScopeHttpView>("/api/sessions/scope");
   await home.web.post<ScopeHttpView>("/api/sessions/scope", {
-    expected_revision: initialScope.scope_revision,
     sources: [{ entry_id: "qoder-cn", allowed: true, directories: { mode: "all" } }],
   });
   await home.host.sessions!.service.waitForDiscoveryIdle();

@@ -1,14 +1,13 @@
 import type { ActionDefinition, ActionSchema } from "../platform/actions.js";
-import { PLUGIN_UUID_PATTERN, type PluginUuid } from "../platform/plugin-identity.js";
-import type { SkillRef } from "./agent-definitions.js";
+import type { PluginUuid } from "../platform/plugin-identity.js";
+import { UUID_PATTERN } from "../platform/uuid.js";
+import type { SkillSelection } from "./agent-definitions.js";
 import type { SkillState } from "./skills.js";
 
 export const AUTOMATION_CATEGORIES = ["hooks", "skills", "connections", "roles", "commands"] as const;
 export type AutomationCategory = typeof AUTOMATION_CATEGORIES[number];
-export type AutomationSignal = "javascript" | "python" | "rust" | "go" | "frontend" | "tests" | "format" | "ci" | "configured";
 /** What in a project matched a service's declared hint: a Git remote host, a file or folder at the root, or a declared dependency. */
-export const AUTOMATION_HINT_KINDS = ["git_host", "file", "dependency"] as const;
-export type AutomationHintKind = (typeof AUTOMATION_HINT_KINDS)[number];
+export type AutomationHintKind = "git_host" | "file" | "dependency";
 /**
  * A service's declared `project_hints` entry that this file matched (§7): the service, which kind of hint, and the hint exactly as the
  * service declared it — a Git host, a project path, a package name. Never a remote address, a version or other text from the file.
@@ -23,12 +22,11 @@ export interface AutomationEvidence {
   readonly workspace: string;
   readonly path: string;
   readonly fingerprint?: string;
-  readonly signals: readonly AutomationSignal[];
   /** The services whose declared hints this file matched; absent when none did. */
   readonly hints?: readonly AutomationHint[];
 }
 export type AutomationNext =
-  | { readonly kind: "skill"; readonly ref: SkillRef }
+  | { readonly kind: "skill"; readonly ref: SkillSelection }
   | { readonly kind: "connection"; readonly service_id: string }
   | { readonly kind: "role"; readonly owner_id: string; readonly role_id: string };
 export interface AutomationSuggestion {
@@ -51,10 +49,12 @@ export interface AutomationPreference {
 }
 export interface AutomationPreferences { readonly revision: string; readonly choices: readonly AutomationPreference[] }
 export interface AutomationGap {
-  readonly code: "no-workspace" | "budget" | "unreadable" | "directory-unavailable" | "preferences-unavailable";
+  /** `judgment-unavailable`: whether this category's candidates fit the project is the text model's call, and none answered this time. */
+  readonly code: "no-workspace" | "budget" | "unreadable" | "document-buffer" | "directory-unavailable" | "preferences-unavailable" | "judgment-unavailable";
   readonly workspace?: string;
   readonly path?: string;
   readonly category?: AutomationCategory;
+  readonly max_bytes?: number;
 }
 export interface AutomationReport {
   readonly groups: readonly { category: AutomationCategory; suggestions: readonly AutomationSuggestion[] }[];
@@ -70,13 +70,12 @@ export interface AutomationPreferenceInput {
 }
 
 export const AUTOMATION_PROVIDER_ID = "system.automation-recommendations";
-const token = { type: "string", pattern: "^[0-9a-f-]{36}$" } as const;
-const pluginUuid = { type: "string", pattern: PLUGIN_UUID_PATTERN } as const;
+const uuid = { type: "string", pattern: UUID_PATTERN } as const;
 const closed = (properties: Record<string, ActionSchema>): ActionSchema =>
   ({ type: "object", properties, required: Object.keys(properties) });
 
-function action<I, O>(name: string, version: number, title: string, operation: "query" | "command", input_schema: ActionSchema, output_schema: ActionSchema = { type: "object" }): ActionDefinition<I, O> {
-  return { capability_id: name, version, provider_id: AUTOMATION_PROVIDER_ID, operation,
+function action<I, O>(name: string, title: string, operation: "query" | "command", input_schema: ActionSchema, output_schema: ActionSchema = { type: "object" }): ActionDefinition<I, O> {
+  return { capability_id: name, provider_id: AUTOMATION_PROVIDER_ID, operation,
     action: { title, description: title, scope: "project", kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write",
       scheduling: "concurrent", audiences: ["user"], permissions: [], subject_kinds: [], input_schema, output_schema } };
 }
@@ -91,26 +90,26 @@ export type AutomationReportSaveResult = AutomationSavedReport | {
   readonly candidates: readonly { readonly plugin_uuid: PluginUuid; readonly name: string }[];
 };
 export const automationRecommendationActions = {
-  scan: action<Record<string, never>, AutomationReport>("automation.recommendations.scan", 1,
+  scan: action<Record<string, never>, AutomationReport>("automation.recommendations.scan",
     "查看项目自动化建议", "query", closed({})),
-  preference: action<AutomationPreferenceInput, AutomationPreferences>("automation.recommendations.preferences.set", 1,
-    "保存项目建议偏好", "command", closed({ save_token: token, suggestion_id: { type: "string", pattern: "^[a-f0-9]{64}$" },
+  preference: action<AutomationPreferenceInput, AutomationPreferences>("automation.recommendations.preferences.set",
+    "保存项目建议偏好", "command", closed({ save_token: uuid, suggestion_id: { type: "string", pattern: "^[a-f0-9]{64}$" },
       choice: { enum: ["ignored", "already-have", "hidden", "show"] } })),
-  save: action<{ save_token: string; plugin_uuid?: PluginUuid }, AutomationReportSaveResult>("automation.recommendations.report.save", 1,
-    "将项目建议保存为文稿", "command", { type: "object", properties: { save_token: token, plugin_uuid: pluginUuid }, required: ["save_token"] }, { anyOf: [
+  save: action<{ save_token: string; plugin_uuid?: PluginUuid }, AutomationReportSaveResult>("automation.recommendations.report.save",
+    "将项目建议保存为文稿", "command", { type: "object", properties: { save_token: uuid, plugin_uuid: uuid }, required: ["save_token"] }, { anyOf: [
       closed({ document_id: { type: "string" }, open: closed({ surface: { type: "string" }, id: { type: "string" }, title: { type: "string" } }) }),
-      closed({ status: { const: "selection_required" }, candidates: { type: "array", items: closed({ plugin_uuid: pluginUuid, name: { type: "string" } }) } }),
+      closed({ status: { const: "selection_required" }, candidates: { type: "array", items: closed({ plugin_uuid: uuid, name: { type: "string" } }) } }),
     ] }),
   /**
    * Look at the project for the Assistant (§7): when it finds suggestions it has not said before, it puts a card listing the most worth
    * having in the project's conversation for them and lights the Dock; with nothing new, no folder, or the person's switch off, it says
    * nothing. Asked as the person opens the project; a look within the last minutes is not repeated.
    */
-  offer: action<Record<string, never>, AutomationOfferResult>("automation.recommendations.offer", 1,
+  offer: action<Record<string, never>, AutomationOfferResult>("automation.recommendations.offer",
     "让助理说说项目里新的可加项", "command", closed({})),
-  offers: action<Record<string, never>, AutomationOffersSetting>("automation.recommendations.offers.get", 1,
+  offers: action<Record<string, never>, AutomationOffersSetting>("automation.recommendations.offers.get",
     "查看助理是否主动说项目建议", "query", closed({})),
-  setOffers: action<AutomationOffersSetting, AutomationOffersSetting>("automation.recommendations.offers.set", 1,
+  setOffers: action<AutomationOffersSetting, AutomationOffersSetting>("automation.recommendations.offers.set",
     "设置助理是否主动说项目建议", "command", closed({ enabled: { type: "boolean" } })),
 };
 /** Why the Assistant said nothing this time: switched off, looked recently, no folder, nothing it has not said, or no Assistant here. */
@@ -162,14 +161,14 @@ export interface AutomationUndoResult {
 }
 const suggestionIds = { type: "array", maxItems: AUTOMATION_OFFER_LIMIT, uniqueItems: true, items: { type: "string", pattern: "^[a-f0-9]{64}$" } } as const;
 const named = { type: "array", items: { type: "object", properties: { id: { type: "string" }, title: { type: "string" } }, required: ["id", "title"] } } as const;
-const adoption = (name: string, version: number, title: string, description: string, input_schema: ActionSchema, output_schema: ActionSchema,
+const adoption = (name: string, title: string, description: string, input_schema: ActionSchema, output_schema: ActionSchema,
   extra: Partial<ActionDefinition["action"]>): ActionDefinition => ({
-  capability_id: name, version, provider_id: AUTOMATION_ADOPTION_PROVIDER_ID, operation: "command",
+  capability_id: name, provider_id: AUTOMATION_ADOPTION_PROVIDER_ID, operation: "command",
   action: { title, description, scope: "project", kind: "operation", effect: "local_write", scheduling: "concurrent", audiences: ["user"], permissions: [], subject_kinds: [],
     input_schema, output_schema, ...extra },
 });
 export const automationAdoptionActions = {
-  adopt: adoption("automation.adoption.adopt", 1, "开启所选建议",
+  adopt: adoption("automation.adoption.adopt", "开启所选建议",
     "本人在这个项目里开启助理卡片列出的建议：技能按所选方式开启，连接准备好后在卡里接上；勾了「以后别再提」的不再出现。只认这个项目最近一次列出的建议。",
     { type: "object", properties: {
       adopt: { ...suggestionIds, title: "开启这些" }, never: { ...suggestionIds, title: "以后别再提" },
@@ -177,12 +176,12 @@ export const automationAdoptionActions = {
     }, required: ["adopt", "never", "skill_state"] },
     { type: "object", properties: { adoption_id: { type: "string", format: "uuid" }, kit_section: { const: "kit" }, summary: { type: "string" }, enabled: named, hidden: named,
       authorization_id: { type: "string", format: "uuid" } }, required: ["summary", "enabled", "hidden"] },
-    { undo: { capability_id: "automation.adoption.undo", version: 1, input: { adoption_id: "adoption_id" } },
+    { undo: { capability_id: "automation.adoption.undo", input: { adoption_id: "adoption_id" } },
       result_view: { summary: "已处理所选建议", text_pointer: "/summary",
         link: { label: "在能力包里看", href_template: "/settings/{/kit_section}?project={project_id}" }, pending_connection: { authorization_pointer: "/authorization_id" } } }) as ActionDefinition<AutomationAdoptInput, AutomationAdoptResult>,
-  undo: adoption("automation.adoption.undo", 1, "撤销开启的建议",
+  undo: adoption("automation.adoption.undo", "撤销开启的建议",
     "本人撤销一次开启：把那次开的技能关回原来的状态；之后被别人改过的保持现状并说明。",
-    { type: "object", properties: { adoption_id: { type: "string", pattern: "^[0-9a-f-]{36}$" } }, required: ["adoption_id"] },
+    { type: "object", properties: { adoption_id: uuid }, required: ["adoption_id"] },
     { type: "object", properties: { adoption_id: { type: "string" }, summary: { type: "string" }, restored: { type: "array", items: { type: "string" } },
       kept: { type: "array", items: { type: "object", properties: { title: { type: "string" }, reason: { type: "string" } }, required: ["title", "reason"] } } },
       required: ["adoption_id", "summary", "restored", "kept"] },

@@ -1,9 +1,9 @@
 import { ActionError, isSearchEntriesSource, isSubjectReader, type ActionCallContext, type ActionSubject, type ActionClient, type ActionHandlerBinding, type ActionProvider, type ActionRegistryPort, type ActionView, type FragmentOffersInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { callerSees, type ActionSelection } from "@molis-ai/molis-work-kernel";
 import { selectedActionClient, type HostActionClient } from "./local-host-types.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { SEARCH_PROVIDER_ID, prepareSearchFragmentOffers, searchActions, type SearchOpenRequest, type SearchQueryRequest, type SearchRebuildRequest, type SearchReferencesRequest, type SearchScope } from "@molis-ai/molis-work-contracts/services/search";
-import { SearchService, findReferenceCandidates, readReferences, type SearchAccess } from "@molis-ai/molis-work-service-search";
-import { openTextSearchIndex } from "@molis-ai/molis-work-storage";
+import { SearchService, findReferenceCandidates, readReferences, type SearchAccess, openTextSearchIndex } from "@molis-ai/molis-work-service-search";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { projectDeletedHooksFor } from "./project-deleted-hooks.js";
 import { SEARCH_OWNER } from "./project-deleted-owners.js";
@@ -11,6 +11,7 @@ import type { KnowledgeAccess } from "@molis-ai/molis-work-service-knowledge";
 import { createKnowledgeHost, type KnowledgeHost } from "./knowledge-actions.js";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { runBackgroundWorkIn } from "./ui-locale-memory.js";
+import { outsideWebSessionRequest } from "./web-sessions.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 
 /**
@@ -22,6 +23,7 @@ interface SearchHostPorts {
   homeDirectory: string;
   sessionLifecycle?: import("./knowledge-actions.js").KnowledgeHostPorts["sessionLifecycle"];
   registry: ActionRegistryPort;
+  refusedActions(caller: ActionCallContext, project: LocalHostProjectReference, select: ActionSelection): readonly (ActionView & { availability: { available: false } })[];
   /** The open project behind a caller, or undefined when it is not open (or the caller has none). */
   project(projectId: string): LocalHostProjectReference | undefined;
   /** Open project eligible for background search/knowledge catch-up (excludes partitions opened only for a single due wakeup). */
@@ -32,6 +34,8 @@ interface SearchHostPorts {
   ownerContext(reference: LocalHostProjectReference | undefined): Promise<ActionCallContext>;
   /** Project ids still in this Home's catalog; null until the catalog is configured. */
   knownProjects(): Promise<readonly string[] | null>;
+  /** This Home's catalog of projects by name (the person's ⌘K across projects); empty until the catalog is configured. */
+  catalogProjects?(): Promise<readonly { project_id: string; title: string }[]>;
   /** Open the personal space when it exists (never creates it), so the person finds its content from any project. */
   openPersonalSpace?(): Promise<LocalHostProjectReference | undefined>;
   onError?(error: unknown, where: string): void;
@@ -58,6 +62,8 @@ export interface SearchHost {
   /** How many pieces of project knowledge a caller whose directory is `views` would see listed (specs/project-knowledge PMAT-33). */
   knowledgeTally(projectId: string, views: readonly ActionView[]): { total: number; sources: Array<{ plugin_title: string; count: number }> };
   knowledgeCatalog(projectId: string, views: readonly ActionView[], words: string, access: KnowledgeAccess): ReturnType<KnowledgeHost["catalog"]>;
+  /** Resolves once the project's knowledge has nothing pending: no organize timer, catch-up or organizing pass (`KnowledgeHost.settled`). */
+  knowledgeSettled(projectId: string): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -73,16 +79,26 @@ export function createSearchHost(ports: SearchHostPorts): SearchHost {
   const backgroundProject = ports.backgroundProject ?? ports.project;
   const service = new SearchService({
     index,
-    background: refresh => outsidePluginAction(() => runBackgroundWorkIn(ports.homeDirectory, refresh)),
+    disabledSources: caller => {
+      const project = caller.project_id && ports.project(caller.project_id);
+      if (!project) return [];
+      const visible = callerSees(caller);
+      return ports.refusedActions(caller, project, (definition, provider) =>
+        isSearchEntriesSource(definition.action) && visible({ ...definition, action_provider: provider }));
+    },
+    background: refresh => outsidePluginAction(() => outsideWebSessionRequest(() => runBackgroundWorkIn(ports.homeDirectory, refresh))),
     canBackgroundRefresh: projectId => projectId === null || Boolean(backgroundProject(projectId)),
     indexer: async projectId => {
-      if (!projectId) return { client: searchClient(ports.homeClient()), caller: await ports.ownerContext(undefined) };
+      // null is Home-level content (Shelf and the other Home modules), read through the Home itself; every partition, the personal space included, opens below.
+      if (projectId === null) return { client: searchClient(ports.homeClient()), caller: await ports.ownerContext(undefined) };
       const reference = ports.project(projectId) ?? (projectId === PERSONAL_SPACE_PROJECT_ID ? await ports.openPersonalSpace?.() : undefined);
       if (!reference) throw new ActionError("search.project_closed", "项目未打开，稍后在该项目里搜索时再更新");
       return { client: searchClient(ports.projectClient(reference)), caller: await ports.ownerContext(reference) };
     },
     knownProjects: () => ports.knownProjects(),
     personalSpace: PERSONAL_SPACE_PROJECT_ID,
+    // A keystroke searches what is open; a sleeping or due-woken partition is named as not searched, never woken for it.
+    projects: async () => (await ports.catalogProjects?.() ?? []).map(project => ({ ...project, open: Boolean(backgroundProject(project.project_id)) })),
     ...(ports.onError ? { onError: ports.onError } : {}),
   });
   const access = (caller: ActionCallContext): SearchAccess => ({ client: searchClient(clientFor(caller)), caller });
@@ -133,6 +149,7 @@ export function createSearchHost(ports: SearchHostPorts): SearchHost {
     readReferences: (projectId, picked, kinds) => read(projectId, picked, kinds),
     knowledgeTally: (projectId, views) => knowledge.tally(projectId, views),
     knowledgeCatalog: (projectId, views, words, access) => knowledge.catalog(projectId, views, words, access),
+    knowledgeSettled: projectId => knowledge.settled(projectId),
     close: async () => { closed = true; stopRefresh(); for (const dispose of disposers) dispose(); await knowledge.close(); await service.close(); index.close(); },
   };
 }

@@ -1,14 +1,15 @@
+import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { AssistantService, AssistantStore, assistantAuthority, assistantServiceFor, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore, assistantRoundActions, assistantServiceFor, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MemoryService, memoryErrors } from "@molis-ai/molis-work-service-memory";
-import { openMemoryLedger, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
-import { openTestHome, type TestHome } from "./fixtures/test-home.js";
+import { MemoryService, memoryErrors, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
+import { testProjectReference, openTestHome, type TestHome } from "./fixtures/test-home.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 
 const memoryToolControl = () => ({ operation_id: crypto.randomUUID(), signal: new AbortController().signal });
@@ -23,7 +24,7 @@ async function answer(home: TestHome, path: string, body?: object | string) {
 }
 
 // W3-02-G3-01/02: real management routes, including the Assistant's actually reachable Memory operations.
-test("Memory's scope and stale selection keep their owner codes; Assistant management does not rewrite a missing memory", { timeout: 60_000 }, async t => {
+test("Memory's scope keeps its owner code, a stale selection applies to the live version, and Assistant management does not rewrite a missing memory", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t);
   const scope = await answer(home, "/api/memory/items", { scope: "project", text: "周报先写风险" });
   assert.deepEqual([scope.status, scope.body.code], [403, "memory.scope"]);
@@ -46,41 +47,54 @@ test("Memory's scope and stale selection keep their owner codes; Assistant manag
   const edit = await answer(home, "/api/memory/change", { action: "update", memory_id: memory.memory_id,
     expected_version: memory.version, text: "回答用简短编号列表", operation_id: randomUUID() });
   assert.equal(edit.status, 200);
+  // D6 (decision 88): a local batch names the memories, not a version lock; the version it saw being older applies to the live one (last write wins).
   const stale = await answer(home, "/api/memory/batch", { scope: "personal", action: "remove", operation_id: randomUUID(),
     items: [{ memory_id: memory.memory_id, expected_version: memory.version }] });
-  assert.deepEqual([stale.status, stale.body.code], [409, "memory.conflict"]);
-  assert.match(String(stale.body.error), /重新查看/);
+  assert.equal(stale.status, 200, JSON.stringify(stale.body));
   const overview = await answer(home, "/api/memory/overview?scope=personal");
   assert.equal(overview.status, 200); assert.ok(Array.isArray(overview.body.items));
-  assert.deepEqual(overview.body.items.map(item => item.text).sort(), ["回答用简短编号列表", "邮件保持正式语气"].sort(), "a stale selection deleted neither fact");
+  assert.deepEqual(overview.body.items.map(item => item.text), ["邮件保持正式语气"], "the selected fact is removed at its live version; the other stays");
 
   const prompt = await answer(home, "/api/agent-definitions/prompt?key=not-registered");
   assert.deepEqual([prompt.status, prompt.body.code], [404, "agent_definitions.not_found"]);
-  const daily = (await answer(home, "/api/assistant/usage")).body.daily_tokens;
-  const oldBudget = await answer(home, "/api/assistant/budget", { daily_tokens: 5000 });
-  assert.deepEqual([oldBudget.status, oldBudget.body.code], [400, "assistant.setting_invalid"]);
-  assert.match(String(oldBudget.body.error), /\/api\/assistant\/preferences/);
-  assert.equal((await answer(home, "/api/assistant/usage")).body.daily_tokens, daily);
-  for (const path of ["/api/assistant/budget", "/api/memory/items", "/api/agent-definitions/prompt"]) {
+  for (const path of ["/api/assistant/preferences", "/api/memory/items", "/api/agent-definitions/prompt"]) {
     const malformed = await answer(home, path, "{");
     assert.deepEqual([malformed.status, malformed.body.code, malformed.body.error], [400, "actions.input_invalid", "请求不是有效 JSON"]);
   }
-  for (const [path, limit] of [["/api/assistant/budget", 400_000], ["/api/memory/items", 400_000], ["/api/agent-definitions/prompt", 200_000]] as const) {
+  for (const [path, limit] of [["/api/assistant/preferences", 400_000], ["/api/memory/items", 400_000], ["/api/agent-definitions/prompt", 200_000]] as const) {
     const large = await answer(home, path, "x".repeat(limit + 1));
-    assert.deepEqual([large.status, large.body.code, large.body.error], [413, "actions.input_too_large", "请求内容过大"]);
+    assert.deepEqual([large.status, large.body.code], [413, "actions.input_too_large"]);
   }
 });
 
 // W3-02-G3-01: an actual SQLite read failure, not a fabricated owner error or a test-only HTTP handler.
 test("an unreadable Assistant store answers the common internal failure and retains SQLite's message", async t => {
   const home = await openTestHome(t);
-  const directory = join(home.home, "assistant"), path = join(directory, "assistant.db");
+  // Warm the shared catalog connection without opening `AssistantStore` so corrupting `home/home.db` hits the Assistant HTTP handler.
+  assert.equal((await answer(home, "/api/memory/overview?scope=personal")).status, 200);
+  const directory = join(home.home, "home"), path = join(directory, "home.db");
+  const { releaseHeldHomeSqlite } = await import("@molis-ai/molis-work-storage");
+  const { rm } = await import("node:fs/promises");
+  releaseHeldHomeSqlite(home.home);
+  const checkpoint = new DatabaseSync(path);
+  try { checkpoint.exec("PRAGMA wal_checkpoint(TRUNCATE)"); } finally { checkpoint.close(); }
+  const originalDatabase = await readFile(path);
   await mkdir(directory, { recursive: true });
+  await Promise.all([`${path}-wal`, `${path}-shm`].map(sidecar => rm(sidecar, { force: true })));
   const badDatabase = Buffer.from("not a SQLite database");
   await writeFile(path, badDatabase);
-  const result = await answer(home, "/api/assistant/works");
-  assert.deepEqual([result.status, result.body.code, result.body.error], [500, "actions.execution_failed", "file is not a database"]);
-  assert.deepEqual(await readFile(path), badDatabase, "a read failure does not replace the person's facts");
+  try {
+    const result = await answer(home, "/api/assistant/works");
+    assert.deepEqual([result.status, result.body.code], [500, "actions.execution_failed"]);
+    assert.match(String(result.body.error), /file is not a database|database disk image is malformed/u);
+    assert.deepEqual(await readFile(path), badDatabase, "a read failure does not replace the person's facts");
+  } finally {
+    // SLIM-05: restore unified home/home.db before openTestHome(t) closes ShelfPart and Host cleanly.
+    releaseHeldHomeSqlite(home.home);
+    await Promise.all([`${path}-wal`, `${path}-shm`].map(sidecar => rm(sidecar, { force: true })));
+    await writeFile(path, originalDatabase);
+    releaseHeldHomeSqlite(home.home);
+  }
 });
 
 // W3-02-G3-01/03: inject at the existing public Host port, with a real Store/full Send and a real model for recovery.
@@ -99,8 +113,8 @@ test("Send keeps uncoded and owner failures correctly, overrides a forged work, 
   try {
     const store = new AssistantStore(db);
     let fault: unknown = new Error("decoder lost its resource");
-    service = new AssistantService(store, { pages: async () => ["home"], host: async () => { if (fault) throw fault; return agent.agentHost; },
-      authority: async work => assistantAuthority(home.host, work, () => new Set()) }, LOCAL_PERSON_ACTOR_ID);
+    service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => { if (fault) throw fault; return agent.agentHost; },
+      authority: async work => assistantRoundActions(home.host, work, () => new Set()) }, LOCAL_PERSON_ACTOR_ID);
     const input = { text: "保留我发送的原话", request_id: "g3-send-recovery-001" };
     await assert.rejects(service.send(input, {}), error => {
       assert.ok(error instanceof ActionError);
@@ -139,10 +153,10 @@ test("Assistant memory tools keep Memory's forbidden and pending-limit kinds wit
   const ledger = openMemoryLedger({ homeDirectory: home.home });
   try {
     const memory = new MemoryService({ backend: prologueMemoryBackend(async () => agent.agentHost.adapter("prologue").memory!), ledger });
-    const { service, store } = assistantServiceFor({ localHost: home.host, homeDirectory: home.home, agentHost: agent.agentHost,
+    const { service, store } = assistantServiceFor({ localHost: home.host, homeDirectory: home.home, projectReference: testProjectReference(home.host, home.home), agentHost: agent.agentHost,
       agentReady: () => agent.ready, projectTitle: async () => null, pages: async () => ["home"] });
     const project = await home.createProject("记忆错误分类");
-    const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "写周报", scope: { kind: "project", project_id: project.project_id }, origin: null, project_ref: project.reference });
+    const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "写周报", scope: project.project_id, origin: null, project_ref: project.reference });
     const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, consumer: "ui" as const, person: true };
     memory.savePrefs(person, "personal", { learn_from_work: true });
     memory.savePrefs(person, "project", { learn_from_work: false });

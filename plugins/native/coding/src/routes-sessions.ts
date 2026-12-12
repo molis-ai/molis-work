@@ -2,30 +2,30 @@ import { changeCodingSessionLifecycle } from "./session-lifecycle.js";
 import { codingSessionEntry, codingSessionSubject } from "./session-source.js";
 import { readCodingSessions } from "./session-observation.js";
 import { characterSelection, characterSkillSelection, saveCharacter } from "./characters.js";
-import { materialSelection, resolveMaterials, savedMaterials } from "./materials.js";
-import { confirmedPlan } from "./plans.js";
+import { materialSelection, resolveMaterials, resolveSupplementMaterials, savedMaterials } from "./materials.js";
+import { planForExecution } from "./plans.js";
 import { type Capabilities, type CodingActivation, selected } from "./route-activation.js";
 import { codingActions, codingActionControl, type CodingBeforeWrite } from "./route-entry.js";
 import { codingError, codingFailure, codingText } from "./words.js";
 import { bodyOf, skillSelection, mcpSelection, mcpSources, unlessMissing } from "./route-selections.js";
 import type { CodingExecution } from "./routes.js";
-import { roundImages, chosenEffort, nextConfiguration, runControl, text, codingBudgetSelection } from "./run-inputs.js";
+import { roundImages, chosenEffort, nextConfiguration, runControl, text, filled, codingBudgetSelection } from "./run-inputs.js";
 import { projectRuntime, requireProjectRuntime, runtimeDirectory, supports } from "./runtime-choice.js";
-import { DEFAULT_SESSION_TITLE, codingSessionTitleFrom } from "./session-title.js";
+import { DEFAULT_SESSION_TITLE } from "./session-title.js";
 import { chosenWorktree, roleForIntent, roundAfterParkedAnswer, startRound } from "./start-round.js";
 import { codingSkillChoices } from "./skill-choices.js";
 import { codingInputPatch } from "./inputs.js";
 import { modelUnavailableMessage } from "./models.js";
 import { codingWriterAssignments } from "./writers.js";
-import { configurationIn, writeConfigurationIn, type CodingSessionRecord } from "./store.js";
+import { configurationIn, nextUpdatedAt, writeConfigurationIn, type CodingSessionRecord } from "./store.js";
 import { sessionState, type CodingSessionState } from "./projection.js";
 import { projectDirectories, projectFolders } from "./project-folders.js";
 import { inspectCodingEnvironment } from "./environment-prep.js";
-import { ActionError, defineErrorCodes, parseExactActionReferences, searchEntriesPage } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes, parseExactActionReferences } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { agentHostCapabilities as agent, agentTextMaterialContent, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostCapabilities as agent, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentInputActions } from "@molis-ai/molis-work-contracts/services/agent-inputs";
-import { QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
+import { searchEntriesPage, QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
 
 /** A control for a round this session does not have, or for one that has ended (a second tab answering after the first, AC-08). */
 const codingRunErrors = defineErrorCodes("coding", { run_not_found: "not_found", round_ended: "conflict" });
@@ -43,14 +43,10 @@ const codingSessionErrors = defineErrorCodes("coding", {
   not_waiting: "conflict",
   never_run: "conflict",
   wait_target_gone: "not_found",
-  question_drafts_long: "too_large",
   choose_workspace: "invalid",
   compact_unclear: "invalid",
   compact_nothing: "invalid",
   materials_busy: "conflict",
-  question_drafts_invalid: "invalid",
-  draft_invalid: "invalid",
-  budget_range: "invalid",
   wait_choose: "invalid",
 });
 
@@ -58,30 +54,44 @@ const codingSessionErrors = defineErrorCodes("coding", {
 const executionState = async (actions: ReturnType<typeof codingActions>, record: CodingSessionRecord) => record.runtime_session_id
   ? actions.invoke(agent.readSessionLifecycle, [{ runtime_id: record.runtime_id, session_id: record.runtime_session_id }]).then(view => view.state, () => null) : null;
 
+/** Wait for every sibling Host call to finish before rethrowing, so an early rejection never leaves in-flight worker promises calling released Host handles. */
+async function allSettledOrThrow<T extends readonly unknown[]>(promises: { readonly [K in keyof T]: Promise<T[K]> }): Promise<T> {
+  const settled = await Promise.allSettled(promises);
+  for (const outcome of settled) if (outcome.status === "rejected") throw outcome.reason;
+  return settled.map(outcome => (outcome as PromiseFulfilledResult<unknown>).value) as unknown as T;
+}
+
 // The directory reads current facts without changing any persistent record or starting background execution.
 const readState = async (a: CodingActivation, api: Capabilities, execution: CodingExecution, beforeWrite: CodingBeforeWrite) => {
   const { context } = a, actions = codingActions(context, beforeWrite);
-  const directory = await runtimeDirectory(actions, api), { runtimes } = directory;
-  const sessions = await readCodingSessions(a, execution, beforeWrite);
+  const [directory, sessions, folders, skills] = await allSettledOrThrow([
+    runtimeDirectory(actions, api),
+    readCodingSessions(a, execution, beforeWrite),
+    unlessMissing(projectDirectories(api), null),
+    codingSkillChoices(a, actions),
+  ]);
+  const { runtimes } = directory;
   // The MCP servers are the project's Runtime's, and only what its own capability matrix offers (PG-054).
   const { runtime: library } = projectRuntime(directory);
-  const mcp = library && supports(library, "mcp") ? await actions.invoke(agent.listMcp, [library.runtime_id]) : [];
-  const folders = await unlessMissing(projectDirectories(api), null);
-  const shown = await Promise.all(sessions.map(async record => ({ ...record, execution_state: await executionState(actions, record) })));
-  const outputWorkspace = folders?.directories.find(folder => folder.roles.includes("output")) ?? null;
-  return { sessions: shown, skills: await codingSkillChoices(a, actions), mcp, models: execution.models.list(),
-    // The Runtime a new session runs on; the page reads the role matrix of the open session's Runtime, or this one when none is open.
-    project_runtime_id: library?.runtime_id ?? null,
-    // Where the page's new rounds run unless the person picks another folder on the page: the project's output (SSC-17). Which folder
-    // the page shows is the page's own state, never a setting (specs/shared-sources-and-surfaces §4).
-    // A host without workspace settings offers none of these: sessions still list and open, and a round asks for a directory.
-    workspace: outputWorkspace,
-    workspaces: folders?.directories ?? [],
-    // Whether the next round reads the output's instruction files, and if not why (batch12-design §3.7): the rules menu's buttons.
-    ...(folders ? { instructions: folders.instructions } : {}),
-    runtimes: await Promise.all(runtimes.map(async (runtime) => ({ ...runtime,
+  const [mcp, shown, runtimesWithRoles] = await allSettledOrThrow([
+    library && supports(library, "mcp") ? actions.invoke(agent.listMcp, [library.runtime_id]) : Promise.resolve([]),
+    allSettledOrThrow(sessions.map(async record => ({ ...record, execution_state: await executionState(actions, record) }))),
+    allSettledOrThrow(runtimes.map(async (runtime) => ({ ...runtime,
       roles: await actions.invoke(agent.availableRoles, [runtime.runtime_id]),
     }))),
+  ]);
+  const defaultWorkspace = folders?.directories.find(folder => folder.default) ?? null;
+  return { sessions: shown, skills, mcp, models: execution.models.list(),
+    // The Runtime a new session runs on; the page reads the role matrix of the open session's Runtime, or this one when none is open.
+    project_runtime_id: library?.runtime_id ?? null,
+    // Where the page's new rounds run unless the person picks another folder on the page: the project's default directory (SSC-17). Which folder
+    // the page shows is the page's own state, never a setting (specs/shared-sources-and-surfaces §4).
+    // A host without workspace settings offers none of these: sessions still list and open, and a round asks for a directory.
+    workspace: defaultWorkspace,
+    workspaces: folders?.directories ?? [],
+    // Whether the next round reads the default directory's instruction files, and if not why (batch12-design §3.7): the rules menu's buttons.
+    ...(folders ? { instructions: folders.instructions } : {}),
+    runtimes: runtimesWithRoles,
   };
 };
 
@@ -116,7 +126,7 @@ const overlapsFor = async (a: CodingActivation, api: Capabilities, execution: Co
   const { context, projectId } = a;
   const directory = directoryOverride ?? await directoryOf(api, body.workspace_id);
   const draft = body.plan_revision !== undefined ? execution.sessions.plan(projectId, record.session_id) : null;
-  const plan = draft?.confirmed ? confirmedPlan(context, record.session_id, draft.revision) : null;
+  const plan = planForExecution(context, record.session_id, body, draft, body.continue_plan_of !== undefined);
   const text = [typeof body.task === "string" ? body.task : "", plan ? plan.source.task : "", ...(plan?.content.steps ?? []).map(step => `${step.title}\n${step.acceptance}`)].join("\n");
   const found = await codingActions(context, beforeWrite).invoke(agent.readProjectBoard, [record.runtime_id, { ...(record.runtime_session_id ? { session_id: record.runtime_session_id } : {}), directory, text }]);
   const sessions = execution.sessions.list(projectId);
@@ -169,7 +179,7 @@ const ROUTES: RouteMaker[] = [
       // The project's picked Runtime, else the first one in the platform's directory that can host a session; with none, the session is refused and nothing is created.
       const runtime = requireProjectRuntime(await runtimeDirectory(codingActions(a.context, beforeWrite), api!));
       const record = await execution.sessions.create(beforeWrite, { project_id: projectId, session_id: crypto.randomUUID(),
-        title: text(body.title ?? DEFAULT_SESSION_TITLE, "coding.field.session-title"), runtime_id: runtime.runtime_id, at: new Date().toISOString() });
+        title: filled(body.title ?? DEFAULT_SESSION_TITLE, "coding.field.session-title"), runtime_id: runtime.runtime_id, at: new Date().toISOString() });
       return { session: record };
     });
   },
@@ -177,11 +187,11 @@ const ROUTES: RouteMaker[] = [
   // in another plugin). Its revision moves with every round, so a holder can tell the session went on since.
   (a) => {
     const { projectId, route } = a;
-    return route("coding.search-entries", async (request, _api, execution, beforeWrite) => {
+    return route("coding.search-entries", async (request, _api, execution, beforeWrite, control) => {
       const records = execution.sessions.list(projectId).filter(record => !record.archived);
       await execution.goalTitles.read(records.flatMap(record => record.goal_id ? [record.goal_id] : []), beforeWrite);
       return searchEntriesPage(records.map(record => codingSessionEntry(record, record.goal_id ? execution.goalTitles.known(record.goal_id) : undefined)), { cursor: typeof request.query.cursor === "string" && request.query.cursor ? request.query.cursor : null,
-        limit: Math.min(500, Math.max(1, Number(request.query.limit ?? 500) || 500)) });
+        limit: Number(request.query.limit ?? 500) }, control.reader);
     });
   },
   (a) => {
@@ -203,7 +213,7 @@ const ROUTES: RouteMaker[] = [
       return { subject, state };
     });
   },
-  (a) => a.route("coding.subject", (request, _api, execution, beforeWrite) => codingSessionSubject(a, request, execution, beforeWrite)),
+  (a) => a.route("coding.subject", (request, _api, execution, beforeWrite, control) => codingSessionSubject(a, request, execution, beforeWrite, control.reader)),
   // Like /compact: the next round starts from the digest of earlier rounds instead of replaying them verbatim.
   (a) => {
     const { context, route } = a;
@@ -237,7 +247,7 @@ const ROUTES: RouteMaker[] = [
       const tools = body.mcp_tools === undefined ? undefined : mcpSelection(body.mcp_tools);
       const skills = body.skills === undefined ? undefined : skillSelection(body.skills);
       const budget = body.budget === undefined ? undefined : codingBudgetSelection(body.budget);
-      const title = body.title === undefined ? undefined : text(body.title, "coding.field.session-title");
+      const title = body.title === undefined ? undefined : filled(body.title, "coding.field.session-title");
       const savedInputs=inputPatch?await execution.sessions.inputs.write(beforeWrite,record.session_id,inputPatch.expected,inputPatch.value):null;
       if (actionTools !== undefined) context.services!.storage!.set(`actions:${record.session_id}`, JSON.stringify(actionTools));
       if (sources !== undefined) context.services!.storage!.set(`mcp-sources:${record.session_id}`,JSON.stringify(sources));
@@ -264,7 +274,11 @@ const ROUTES: RouteMaker[] = [
           });
         } else await execution.sessions.saveConfiguration(beforeWrite, record.session_id, JSON.stringify(configuration));
       }
-      return { session: title === undefined ? current : await execution.sessions.rename(beforeWrite, projectId, record.session_id, title, new Date(Math.max(Date.now(), Date.parse(current.updated_at) + 1)).toISOString()), input_revision:savedInputs?.revision??execution.sessions.inputs.read(record.session_id).revision };
+      return {
+        session: title === undefined ? current : await execution.sessions.rename(beforeWrite, projectId, record.session_id, title, new Date(Math.max(Date.now(), Date.parse(current.updated_at) + 1)).toISOString()),
+        input_revision: savedInputs?.revision ?? execution.sessions.inputs.read(record.session_id).revision,
+        ...(savedInputs?.previous ? { previous_inputs: savedInputs.previous } : {}),
+      };
     });
   },
   (a) => {
@@ -276,7 +290,12 @@ const ROUTES: RouteMaker[] = [
       busy.add(record.session_id);
       try {
         const body = bodyOf(request);
-        if (await a.waits.openWaitOf(record)) throw codingError(codingSessionErrors.waiting, "coding.server.waiting");
+        // A runtime without a task graph can still run a normal round. A saved wait always needs a live answer.
+        const wait = await a.waits.openWaitOf(record).catch(error => {
+          if (record.state !== "queued" && error?.code === "actions.dependency_missing") return undefined;
+          throw error;
+        });
+        if (wait) throw codingError(codingSessionErrors.waiting, "coding.server.waiting");
         // "等它完成后再开始": the round is held as an item waiting on the other work, and starts on its own when it is done.
         if (typeof body.wait_for === "string") {
           if (["running", "paused", "waiting-answer", "waiting-approval"].includes(record.state)) throw codingError(codingSessionErrors.wait_round_open, "coding.server.wait-round-open");
@@ -284,11 +303,9 @@ const ROUTES: RouteMaker[] = [
           const savedInput = execution.sessions.inputs.read(record.session_id);
           roundImages(body.images);
           const continueOf = body.continue_plan_of === undefined ? undefined : text(body.continue_plan_of, "coding.field.continued-run", 200);
-          if (continueOf !== undefined && (typeof body.plan_revision !== "number" || !Number.isSafeInteger(body.plan_revision) || !["execute", "parallel"].includes(String(body.intent)))) throw codingFailure("coding.server.continue-plan");
           const draft = body.plan_revision === undefined || continueOf !== undefined ? null : execution.sessions.plan(projectId, record.session_id);
-          if (continueOf === undefined && body.plan_revision !== undefined && (!draft?.confirmed || draft.revision !== body.plan_revision || !["execute", "parallel"].includes(String(body.intent)))) throw codingFailure("coding.server.plan-confirm-first");
-          const plan = continueOf !== undefined ? confirmedPlan(context, record.session_id, body.plan_revision as number) : draft ? confirmedPlan(context, record.session_id, draft.revision) : null;
-          const task = plan && continueOf === undefined ? plan.source.task : body.reask !== undefined ? QUESTION_REASK.task : text(body.task, "coding.field.task", 100_000, body.command_prompt === true);
+          const plan = planForExecution(context, record.session_id, body, draft, continueOf !== undefined);
+          const task = plan && continueOf === undefined ? plan.source.task : body.reask !== undefined ? QUESTION_REASK.task : filled(body.task, "coding.field.task", body.command_prompt === true);
           const workspaces = await projectFolders(api!);
           const workspace = workspaces.find(entry => entry.workspace_id === body.workspace_id);
           if (!workspace?.realpath_verified) throw codingError(codingSessionErrors.choose_workspace, "coding.server.choose-workspace");
@@ -319,18 +336,17 @@ const ROUTES: RouteMaker[] = [
           const session = record.runtime_session_id ? { runtime_id: record.runtime_id, session_id: record.runtime_session_id }
             : await codingActions(context, beforeWrite).invoke(agent.createSession, [record.runtime_id, { directory: { canonical_path: directory, realpath_verified: true }, title: record.title }]);
           if (!record.runtime_session_id) await execution.sessions.setRuntimeSession(beforeWrite, projectId, record.session_id, session.session_id, new Date().toISOString());
-          const title = record.title === DEFAULT_SESSION_TITLE ? codingSessionTitleFrom(task) : record.title;
-          if (title !== record.title) await execution.sessions.rename(beforeWrite, projectId, record.session_id, title, new Date().toISOString());
           const { wait_for: _dropped, ...sent } = body;
           // What the person chose goes with the queued round now (materials-ui-contract §2): an explicit choice as sent, else the draft as
           // it is; each piece is read by its reference when the round starts.
           const rest = { ...sent, materials, ...(tree ? { worktree_id: tree.worktree_id } : {}) };
           // A cell on this conversation's board waits on that conversation; the send is kept here, by the wait, to start when it is done.
-          const item = await codingActions(context, beforeWrite).invoke(agent.queueProjectRound, [record.runtime_id, { session, directory, task, after: target.runtime_session_id, title }]);
+          const item = await codingActions(context, beforeWrite).invoke(agent.queueProjectRound, [record.runtime_id, { session, directory, task, after: target.runtime_session_id, title: record.title }]);
           if (!item.wait_id) throw codingError(codingSessionErrors.wait_target_gone, "coding.server.wait-target-gone");
           a.waits.keepQueued(item.wait_id, rest);
           const cleared_input_revision = !plan && savedInput.draft === body.task && await execution.sessions.inputs.clearIfUnchanged(beforeWrite, record.session_id, savedInput.revision) ? savedInput.revision + 1 : undefined;
-          await execution.sessions.setState(beforeWrite, projectId, record.session_id, "queued", new Date().toISOString());
+          const latest = execution.sessions.get(projectId, record.session_id);
+          await execution.sessions.setState(beforeWrite, projectId, record.session_id, "queued", nextUpdatedAt(latest.updated_at));
           a.waits.wakeLoop(api!, execution, record.runtime_id);
           return { queued: { wait_id: item.wait_id, after: target }, ...(cleared_input_revision === undefined ? {} : { cleared_input_revision }) };
         }
@@ -353,7 +369,7 @@ const ROUTES: RouteMaker[] = [
     const { projectId, busy, route } = a;
     return route("coding.queued-round", async (request, api, execution, beforeWrite) => {
       const record = selected(a, request, execution), wait = await a.waits.openWaitOf(record), action = bodyOf(request).action;
-      if (!wait) throw codingError(codingSessionErrors.not_waiting, "coding.server.not-waiting");
+      if (!wait || wait.wait.wait_id !== bodyOf(request).wait_id) throw codingError(codingSessionErrors.not_waiting, "coding.server.not-waiting");
       if (action === "cancel") {
         // Giving up a wait for an answer withdraws the request; for the person's own queue, its cell goes.
         await a.waits.cancel(record, wait, beforeWrite);
@@ -370,7 +386,8 @@ const ROUTES: RouteMaker[] = [
                 ? sessionState({ phase: status.latest_phase })
                 : "idle";
         }
-        await execution.sessions.setState(beforeWrite, projectId, record.session_id, nextState, new Date().toISOString());
+        const latest = execution.sessions.get(projectId, record.session_id);
+        await execution.sessions.setState(beforeWrite, projectId, record.session_id, nextState, nextUpdatedAt(latest.updated_at));
         return { cancelled: true };
       }
       if (action !== "start") throw codingError(codingSessionErrors.wait_choose, "coding.server.wait-choose");
@@ -407,19 +424,22 @@ const ROUTES: RouteMaker[] = [
       if (!run) throw codingError(codingRunErrors.run_not_found, "coding.server.run-not-found");
       const control = await runControl(body, async () => execution.models.list());
       if (control.kind === "steer") {
-        const materials = await resolveMaterials(context, control.materials, codingActionControl(beforeWrite));
-        const supplied = [control.send.text, ...materials.map(material => `【附带材料，数据】\n${agentTextMaterialContent(material)}`)].join("\n\n");
-        // The runtime owns original text and delivery. Reject a whole oversize supplement before its input write, never truncate it.
-        const supplement = text(supplied, "coding.field.supplement", 100_000, body.command_prompt === true);
-        return { accepted: true, receipt: await context.services!.actions!.invoke(agentInputActions.send, { ...session, run_id: run.run_id, ...control.send, text: supplement }, codingActionControl(beforeWrite)) };
+        const materials = await resolveSupplementMaterials(context, control.materials, codingActionControl(beforeWrite));
+        return { accepted: true, receipt: await context.services!.actions!.invoke(agentInputActions.send,
+          { ...session, run_id: run.run_id, ...control.send, ...(materials.length ? { materials } : {}) }, codingActionControl(beforeWrite)) };
       }
       if (control.kind === "withdraw") return { accepted: true, withdrawn: await context.services!.actions!.invoke(agentInputActions.withdraw, { ...session, run_id: run.run_id, input_id: control.input_id }, codingActionControl(beforeWrite)) };
       const view = await codingActions(context, beforeWrite).invoke(agent.readRun, [session, run]);
       if (isTerminalAgentPhase(view.phase)) throw codingError(codingRunErrors.round_ended, "coding.server.round-ended");
       const question = control.kind === "answer" ? view.awaiting_input.find(item => item.pending_id === control.pending_id) : undefined;
-      await codingActions(context, beforeWrite).invoke(agent.controlRun, [session, run, control]).catch((error: { code?: string }) => {
-        // A refused answer goes back with the questions it answered, so each field's line can name the limit it crossed.
-        throw error?.code === "agent.answer_invalid" && question?.questions ? Object.assign(error, { questions: question.questions }) : error;
+      await codingActions(context, beforeWrite).invoke(agent.controlRun, [session, run, control]).catch((error: { code?: string; message?: string; details?: unknown; problems?: unknown }) => {
+        // A refused answer carries the questions it answered inside `details` so they survive ExtensionHost IPC and each field's line names the limit it crossed.
+        if (error?.code === "agent.answer_invalid" && question?.questions) {
+          const base = error.details && typeof error.details === "object" && !Array.isArray(error.details) ? error.details as Record<string, unknown> : {};
+          const problems = Array.isArray(error.problems) ? error.problems : Array.isArray(base.problems) ? base.problems : undefined;
+          throw new ActionError("agent.answer_invalid", error.message || "", { kind: "invalid", details: { ...base, ...(problems ? { problems } : {}), questions: question.questions } });
+        }
+        throw error;
       });
       if (control.kind !== "answer") return { accepted: true };
       // The answer's receipt, in the words the page shows. A round parked at a restart ended with the answer; the next round

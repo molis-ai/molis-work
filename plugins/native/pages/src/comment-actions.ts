@@ -1,6 +1,5 @@
 import { createActionDefinition, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
-import { cutHead, cutTail } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { pagesErrors } from "./error.js";
 import { ActionError, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantThreadContext, AssistantThreadDraft } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -9,6 +8,8 @@ import type { PagesStores } from "./store.js";
 import type { AppendPagesComment } from "./comments-store.js";
 import { nodesToMarkdown } from "./to-markdown.js";
 import { nodeFromUnknown } from "./schema.js";
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { pageFields, pageOutput } from "./pagination.js";
 
 const id = { type: "string", minLength: 1, maxLength: 160 };
 const text = { type: "string" };
@@ -17,30 +18,28 @@ const message = object({ message_id: id, author: { enum: ["user", "assistant", "
 const thread = object({ thread_id: id, page_id: id, revision: { type: "integer", minimum: 0 },
   anchor: object({ kind: { enum: ["document", "text"] }, mark_id: id, excerpt: text }, ["kind", "excerpt"]),
   detached: { type: "boolean" }, messages: { type: "array", items: message } });
-const define = <I, O>(suffix: string, version: number, title: string, input: ActionSchema, output: ActionSchema, write = false, role?: "context" | "reply"): ActionDefinition<I, O> => ({ ...createActionDefinition<I, O>(`pages.comments.${suffix}`, write ? "local_write" : "query", { title, description: title, kind: write ? "operation" : "query", scope: "project", audiences: ["user"],
+const define = <I, O>(suffix: string, title: string, input: ActionSchema, output: ActionSchema, write = false, role?: "context" | "reply"): ActionDefinition<I, O> => ({ ...createActionDefinition<I, O>(`pages.comments.${suffix}`, write ? "local_write" : "query", { title, description: title, kind: write ? "operation" : "query", scope: "project", audiences: ["user"],
     permissions: write ? ["pages:read", "pages:write"] : ["pages:read"], subject_kinds: ["pages_document"],
-    input_schema: input, output_schema: output, ...(role ? { thread_source: { role, subject_kind: "pages_document" } } : {}) }, version), provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" });
+    input_schema: input, output_schema: output, ...(write ? { invalidates: [] } : {}),
+    ...(role ? { thread_source: { role, subject_kind: "pages_document" } } : {}) }), provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" });
 const target = { subject_id: id, thread_id: id };
 export const pagesCommentActions = {
-  list: define<{ page_id: string }, { threads: PagesCommentThread[] }>("list", 1, "查看文档评论", object({ page_id: id }), object({ threads: { type: "array", items: thread } })),
-  append: define<AppendPagesComment, { thread: PagesCommentThread }>("append", 1, "发送评论", object({ page_id: id, thread_id: id, request_id: id,
-    body: { type: "string", minLength: 1, maxLength: 20000 }, reply_to: id,
-    anchor: object({ kind: { enum: ["document", "text"] }, mark_id: id, excerpt: { type: "string", maxLength: 2000 } }, ["kind"]) }, ["page_id", "thread_id", "request_id", "body"]), object({ thread }), true),
-  context: define<{ subject_id: string; thread_id: string; message_id: string; draft?: AssistantThreadDraft }, AssistantThreadContext>("context", 1, "读取评论的回复上下文",
-    object({ ...target, message_id: id, draft: object({ text: { type: "string", maxLength: 100000 }, revision: id }) }, ["subject_id", "thread_id", "message_id"]),
-    object({ title: text, revision: text, text, truncated: { type: "boolean" }, message: object({ message_id: id, body: text, request_id: id }) }), false, "context"),
-  reply: define<{ subject_id: string; thread_id: string }, { thread: PagesCommentThread }>("reply", 1, "接收助理在原评论的回复", object(target), object({ thread }), true, "reply"),
+  list: define<PageRequest & { page_id: string }, Page<PagesCommentThread>>("list", "查看文档评论", object({ page_id: id, ...pageFields }, ["page_id"]), pageOutput(thread)),
+  append: define<AppendPagesComment, { thread: PagesCommentThread }>("append", "发送评论", object({ page_id: id, thread_id: id, request_id: id,
+    body: { type: "string", minLength: 1 }, reply_to: id,
+    anchor: object({ kind: { enum: ["document", "text"] }, mark_id: id, excerpt: text }, ["kind"]) }, ["page_id", "thread_id", "request_id", "body"]), object({ thread }), true),
+  context: define<{ subject_id: string; thread_id: string; message_id: string; draft?: AssistantThreadDraft }, AssistantThreadContext>("context", "读取评论的回复上下文",
+    object({ ...target, message_id: id, draft: object({ text, revision: id }) }, ["subject_id", "thread_id", "message_id"]),
+    object({ title: text, revision: text, text, message: object({ message_id: id, body: text, request_id: id }) }), false, "context"),
+  reply: define<{ subject_id: string; thread_id: string }, { thread: PagesCommentThread }>("reply", "接收助理在原评论的回复", object(target), object({ thread }), true, "reply"),
 };
-
-/** What of a document and of a comment thread the assistant is handed: at most this many UTF-16 units of each (the opening of the document, the latest of the thread). The Host refuses a context text over 100000 units, and these two parts are most of it. */
-const CONTEXT_PART_UNITS = 30000;
 
 export function createPagesCommentHandlers(stores: PagesStores): ActionHandlerBinding[] {
   const bind = <I, O>(definition: ActionDefinition<I, O>, handle: (input: I, caller: ActionExecutionContext) => O | Promise<O>): ActionHandlerBinding => ({
-    capability_id: definition.capability_id, version: definition.version, handle: (caller, input) => handle(input as I, caller),
+    capability_id: definition.capability_id, handle: (caller, input) => handle(input as I, caller),
   });
   return [
-    bind(pagesCommentActions.list, (input) => stores.read(store => ({ threads: store.comments.list(input.page_id) }))),
+    bind(pagesCommentActions.list, input => stores.read(store => store.comments.list(input.page_id, input))),
     bind(pagesCommentActions.append, (input, caller) => stores.write(caller, store => ({ thread: store.comments.append(input) }))),
     bind(pagesCommentActions.context, (input) => stores.read(store => {
       const page = store.get(input.subject_id);
@@ -50,10 +49,9 @@ export function createPagesCommentHandlers(stores: PagesStores): ActionHandlerBi
       if (input.draft && input.draft.revision !== String(page.version)) throw pagesErrors.conflict("正文已改变，请保存后重新发起评论");
       const document = input.draft?.text ?? nodesToMarkdown(nodeFromUnknown(page.body).content.content);
       const messages = found.messages.map(message => `${message.author} [${message.message_id}]${message.reply_to ? ` 回复 ${message.reply_to}` : ""}: ${message.body}`).join("\n\n");
-      const documentCut = document.length > CONTEXT_PART_UNITS, messagesCut = messages.length > CONTEXT_PART_UNITS;
-      const documentNote = documentCut ? `（只取开头的部分，不超过 ${CONTEXT_PART_UNITS} 字）` : "", messagesNote = messagesCut ? `（只取最近的部分，不超过 ${CONTEXT_PART_UNITS} 字）` : "";
-      return { title: page.title, revision: String(page.version), truncated: documentCut || messagesCut,
-        text: `Page: ${page.title}\n版本: ${page.version}${input.draft ? "（用户明确附上的未保存草稿）" : ""}\n引用: ${found.anchor.excerpt}\n${found.detached ? "原文已变更，保留引用。\n" : ""}正文${documentNote}:\n${cutHead(document, CONTEXT_PART_UNITS)}\n\n本评论线程${messagesNote}:\n${cutTail(messages, CONTEXT_PART_UNITS)}`,
+      // The document and the whole thread go as written (decision 91): the Host makes long context available by range.
+      const text = `Page: ${page.title}\n版本: ${page.version}${input.draft ? "（用户明确附上的未保存草稿）" : ""}\n引用: ${found.anchor.excerpt}\n${found.detached ? "原文已变更，保留引用。\n" : ""}正文:\n${document}\n\n本评论线程:\n${messages}`;
+      return { title: page.title, revision: String(page.version), text,
         message: { message_id: request.message_id, body: request.body, request_id: request.request_id } };
     })),
     bind(pagesCommentActions.reply, async (input, caller) => {

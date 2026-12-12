@@ -1,3 +1,4 @@
+import { statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { FormQuestionType } from "../contract.js";
 import type { Reflow } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { arrive } from "./dom.js";
@@ -90,13 +91,29 @@ const version: Command = {
   },
 };
 
+export const selectForm = async (page: FormPage, id: string, panel = "editor", signal = page.host.scope.signal) => {
+  if (!await leaveEditing(page) || signal.aborted) return;
+  if (page.sel?.id === id) {
+    if (page.tab === panel) return;
+    page.dirty = false;
+    setTab(page, panel);
+    if (panel === "preview") renderPreview(page, page.sel);
+  } else {
+    const payload = await page.request<FormAnswer>("GET", path(id), undefined, signal).catch((error: unknown) => {
+      if (!signal.aborted && (statusOf(error) === 403 || statusOf(error) === 404))
+        page.bench.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
+      throw error;
+    });
+    if (signal.aborted) return;
+    setTab(page, panel);
+    fillEditor(page, payload.form);
+  }
+  if (panel === "results") await loadResults(page, false, signal);
+};
+
 const pick: Command = {
   find: on("[data-form-id]", false),
-  async run(page, found) {
-    if (!await leaveEditing(page)) return;
-    const payload = await page.request<FormAnswer>("GET", path(found.dataset.formId!));
-    setTab(page, "editor"); fillEditor(page, payload.form);
-  },
+  run: (page, found) => selectForm(page, found.dataset.formId!),
 };
 
 const back: Command = {
@@ -110,14 +127,9 @@ const back: Command = {
 
 const switchTab: Command = {
   find: on("[data-form-tab]"),
-  async run(page, found) {
-    const next = found.dataset.formTab!;
-    if (next === page.tab) return;
-    if (!await leaveEditing(page)) return;
-    page.dirty = false;
-    setTab(page, next);
-    if (next === "preview") renderPreview(page, open(page));
-    if (next === "results") await loadResults(page);
+  run: (page, found) => {
+    const panel = found.dataset.formTab!;
+    if (panel !== page.tab) return selectForm(page, open(page).id, panel);
   },
 };
 
@@ -281,7 +293,9 @@ const remove: Command = {
   },
 };
 
-const COMMANDS: readonly Command[] = [reload, create, version, pick, back, switchTab, addQuestion, addOption, removeOption, moveQuestion,
+const COMMANDS: readonly Command[] = [reload, create, version, pick, back,
+  { find: on("[data-form-more]", false), run: page => loadList(page, true) },
+  { find: on("[data-form-results-more]"), run: page => loadResults(page, true) }, switchTab, addQuestion, addOption, removeOption, moveQuestion,
   removeQuestion, draftWithModel, generate, publish, stopCollecting, fill, exportFill, exportCsv, importFiles, toDataset, remove];
 
 /** A click on the page: the first command that answers runs while the page is busy; a failure is said in the note. */

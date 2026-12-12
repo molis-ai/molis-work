@@ -7,6 +7,7 @@ import test from "node:test";
 import { AgentHost, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentRunHandle } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const owner = { project_id: "p", plugin_id: "fixture", install_id: "i", actor_id: "person" };
 const manifest = { roles: [{ role_id: "reader", name: "Reader", execution: "read-only" as const, host_tools: [], workspace: "none" as const }], prompts: [] };
@@ -19,11 +20,11 @@ for (const revoke of [false, true]) test(`real Node transport executes the origi
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "21918fd3-9362-4e17-8449-62ff226edb6b", appVersion: "1.0.0" }, storageRoot: root,
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "21918fd3-9362-4e17-8449-62ff226edb6b", appVersion: "1.0.0" }, storageRoot: root,
     modelConfiguration: async () => ({ protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/chat/completions`, model: "scripted", credential_ref: "fixture" }), resolveCredential: () => "fixture" });
   try {
-    const host = new AgentHost(); host.register(adapter);
-    const session = await adapter.createSession({ ...owner, workspace: "none", title: "Final fence" });
+    const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
+    const session = await adapter.createSession({ ...owner, workspace: "none", role_id: "reader", title: "Final fence" });
     const handle: AgentRunHandle = await host.start("prologue", { ...owner, session, workspace: "none", role_id: "reader", task: "No tools." }, {
       manifest, authorizedDirectories: [],
       async beforeDispatch() {
@@ -51,11 +52,11 @@ for (const outcome of ["cancel", "async-fence"] as const) test(`C3 waiting actua
   const server = createServer(async (req, res) => { for await (const _chunk of req) {} requests++; res.writeHead(500); res.end(); });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "d4316446-e84d-468d-858a-67fb1be1b0b3", appVersion: "1.0.0" }, storageRoot: root,
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "d4316446-e84d-468d-858a-67fb1be1b0b3", appVersion: "1.0.0" }, storageRoot: root,
     modelConfiguration: async () => ({ protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/chat/completions`, model: "scripted", credential_ref: "fixture" }), resolveCredential: () => "fixture" });
   try {
-    const host = new AgentHost(); host.register(adapter);
-    const session = await adapter.createSession({ ...owner, workspace: "none", title: "Final cancellation" });
+    const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
+    const session = await adapter.createSession({ ...owner, workspace: "none", role_id: "reader", title: "Final cancellation" });
     const handle = await host.start("prologue", { ...owner, session, workspace: "none", role_id: "reader", task: "No tools" }, {
       manifest, authorizedDirectories: [], async beforeDispatch() { entered.resolve(); await release.promise; return outcome === "async-fence" ? async () => {} : () => {}; },
     });
@@ -83,11 +84,11 @@ test("C3 two live callers release in reverse order without borrowing the other's
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "312f8a54-e2e1-423e-8ec9-833c8c952707", appVersion: "1.0.0" }, storageRoot: root,
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "312f8a54-e2e1-423e-8ec9-833c8c952707", appVersion: "1.0.0" }, storageRoot: root,
     modelConfiguration: async () => ({ protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/chat/completions`, model: "scripted", credential_ref: "fixture" }), resolveCredential: () => "fixture" });
   try {
-    const host = new AgentHost(); host.register(adapter);
-    const a = await adapter.createSession({ ...owner, workspace: "none", title: "A" }), b = await adapter.createSession({ ...owner, workspace: "none", title: "B" });
+    const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
+    const a = await adapter.createSession({ ...owner, workspace: "none", role_id: "reader", title: "A" }), b = await adapter.createSession({ ...owner, workspace: "none", role_id: "reader", title: "B" });
     const start = (session: typeof a, task: string, beforeDispatch: () => Promise<() => void>) => host.start("prologue", { ...owner, session, workspace: "none", role_id: "reader", task }, { manifest, authorizedDirectories: [], beforeDispatch });
     const first = await start(a, "CALLER_A", async () => { enteredA.resolve(); await releaseA.promise; return () => { checksA++; if (!currentA) throw new Error("A original authority revoked"); }; });
     await enteredA.promise;

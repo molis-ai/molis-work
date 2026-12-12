@@ -37,7 +37,8 @@ export class MolisWorkCommands {
         type: "board.created",
         objectType: "board",
         objectId: input.project_id,
-        reason: "创建 Molis Work 真相源",
+        // A journal reason is someone's own words; Goals' own records leave it empty and are named by their type when read (plugins-10).
+        reason: "",
         payload: {},
         at,
       });
@@ -57,10 +58,11 @@ export class MolisWorkCommands {
 
   setActiveGoal(
     projectId: string,
-    input: { goal_id: string; reason: string },
+    input: { goal_id: string; reason?: string },
     write: ActorWrite,
   ): { active_goal_id: string; replayed: boolean; observed_event_cursor: number } {
-    const hash = requestHash({ project_id: projectId, ...input });
+    const reasonText = input.reason?.trim() ?? "";
+    const hash = requestHash({ project_id: projectId, ...input, reason: reasonText });
     return this.context.repository.immediate(() => {
       const replay = this.context.replay<{ active_goal_id: string; observed_event_cursor: number }>(
         projectId,
@@ -89,7 +91,7 @@ export class MolisWorkCommands {
         type: "board.active_goal_changed",
         objectType: "goal",
         objectId: input.goal_id,
-        reason: input.reason,
+        reason: reasonText,
         payload: {},
         at: now,
       });

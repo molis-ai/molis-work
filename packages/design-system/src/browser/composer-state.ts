@@ -13,6 +13,20 @@ import { composerGenerations } from "../composer-rules.js";
  */
 
 export type Request = <T>(url: string, init: { body?: unknown; signal?: AbortSignal }) => Promise<T>;
+export interface ComposerPickedMaterial {
+  readonly title: string;
+  readonly from: string;
+  readonly material: ComposerMaterial;
+}
+export interface ComposerParentPickerRequest {
+  readonly mode: "sources" | "mention";
+  readonly layer: "ai" | "plain";
+  readonly query?: string;
+  readonly near?: { readonly kind: string; readonly id: string } | null;
+  readonly anchor?: { readonly left: number; readonly top: number; readonly width: number; readonly height: number };
+  readonly labels?: { readonly searching?: string; readonly nothing?: string; readonly unavailable?: string; readonly title?: string };
+}
+export type ComposerParentPicker = (request: ComposerParentPickerRequest, signal?: AbortSignal) => Promise<ComposerPickedMaterial | null>;
 /**
  * One row of the strip. `key` names it while it lives, so the row keeps its element through its states (VUX-18); `file` is what was
  * added, kept for 重试 (`retry`: the page could not read it this time, so trying again may help); `thumb` is a picture's own preview.
@@ -24,7 +38,7 @@ let keys = 0;
 export const itemKey = () => `f${++keys}`;
 /** Lets rows go: a picture's preview is given back. */
 export const letGo = (items: readonly Item[]) => { for (const item of items) if (item.thumb) URL.revokeObjectURL(item.thumb); };
-export type Source = ComposerMenuSource & { capability_id: string; version: number; provider_id: string };
+export type Source = ComposerMenuSource & { capability_id: string; provider_id: string };
 export type Status = MwComposerStatus | undefined;
 type AiOptions = Extract<ComposerOptions, { kind: "ai" }>;
 type Check = () => Promise<"sent" | "not-sent" | "unknown">;
@@ -49,9 +63,9 @@ export interface Composer {
 }
 
 export const mac = /Mac|iP(hone|ad|od)/.test(navigator.platform);
-export const framed = self !== top;
 export const http = () => (globalThis as { molisWorkRequest?: Request }).molisWorkRequest;
 export const route = (path: string) => (document.body.dataset.routePrefix || "") + path;
+export const parentPicker = () => (globalThis as { molisComposerSourcePicker?: ComposerParentPicker }).molisComposerSourcePicker;
 export const storage = () => localStorage;
 
 /** What a mount knows before anything is drawn: its options and how it words things. */
@@ -60,7 +74,7 @@ export function composerBasics(options: ComposerOptions): ComposerBasics {
   const lang = document.documentElement.lang || undefined;
   const fill: Fill = (text, values) => formatMessage(text, Object.entries(values).map(([name, value]) => ({ name, kind: "text", text: value })), lang);
   const ai = options.kind === "ai" ? options : null;
-  return { options, labels: options.labels, ai, fill, lang, offersSources: !framed && (options.sources ?? Boolean(ai)) };
+  return { options, labels: options.labels, ai, fill, lang, offersSources: options.sources ?? Boolean(ai) };
 }
 
 /** The state a new mount starts with; the parts fill in `paint` and `close`. */

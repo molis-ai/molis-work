@@ -19,6 +19,10 @@ function results(rows: unknown, pick: (row: Record<string, unknown>) => CatalogW
   });
 }
 
+function excerpt(...fields: unknown[]): string {
+  return fields.find((field): field is string => typeof field === "string") ?? "";
+}
+
 function braveHeaders(token: string): Record<string, string> {
   return { "X-Subscription-Token": token, Accept: "application/json", "User-Agent": USER_AGENT };
 }
@@ -40,8 +44,11 @@ const WEB_SEARCH_CONNECTORS: readonly Draft[] = [
     identity: { request: (ctx) => ({ url: braveSearch("molis", 1), headers: braveHeaders(ctx.accessToken) }), read: () => "Brave Search API" },
     feed: NO_FEED,
     web_search: {
-      request: (ctx, query) => ({ url: braveSearch(query.q, query.count), headers: braveHeaders(ctx.accessToken) }),
-      read: (json) => results(asRecord(asRecord(json)?.web)?.results, (row) => ({ title: text(row.title), url: text(row.url), snippet: text(row.description),
+      // Brave's Web Search API returns at most 20 results per request.
+      max_results: 20,
+      read_method: "GET",
+      request: query => ({ url: braveSearch(query.q, query.count), headers: { Accept: "application/json" } }),
+      read: (json) => results(asRecord(asRecord(json)?.web)?.results, (row) => ({ title: text(row.title), url: text(row.url), snippet: excerpt(row.description),
         ...(nestedText(asRecord(row.meta_url), ["hostname"]) ? { site: nestedText(asRecord(row.meta_url), ["hostname"]) } : {}),
         ...(text(row.page_age, row.age) ? { published: text(row.page_age, row.age) } : {}) })),
     },
@@ -56,9 +63,10 @@ const WEB_SEARCH_CONNECTORS: readonly Draft[] = [
     feed: NO_FEED,
     web_search: {
       max_query_characters: 128,
-      request: (ctx, query) => ({ url: "https://api.deepseek.com/v1/tools/search", method: "POST", headers: { ...bearer(ctx), "content-type": "application/json" },
+      read_method: "POST",
+      request: query => ({ url: "https://api.deepseek.com/v1/tools/search", method: "POST", headers: { "content-type": "application/json" },
         body: { query: query.q, count: query.count } }),
-      read: (json) => results(asRecord(json)?.results, (row) => ({ title: text(row.title), url: text(row.url), snippet: text(row.snippet, row.summary),
+      read: (json) => results(asRecord(json)?.results, (row) => ({ title: text(row.title), url: text(row.url), snippet: excerpt(row.snippet, row.summary),
         ...(text(row.site_name) ? { site: text(row.site_name) } : {}), ...(text(row.date) ? { published: text(row.date) } : {}) })),
     },
   },
@@ -72,9 +80,12 @@ const WEB_SEARCH_CONNECTORS: readonly Draft[] = [
       read: (json) => text(nestedText(asRecord(asRecord(json)?.account), ["current_plan"]) ? `Tavily · ${nestedText(asRecord(asRecord(json)?.account), ["current_plan"])}` : "", "Tavily API") },
     feed: NO_FEED,
     web_search: {
-      request: (ctx, query) => ({ url: "https://api.tavily.com/search", method: "POST", headers: { ...bearer(ctx), "content-type": "application/json" },
+      // Tavily's `max_results` accepts at most 20.
+      max_results: 20,
+      read_method: "POST",
+      request: query => ({ url: "https://api.tavily.com/search", method: "POST", headers: { "content-type": "application/json" },
         body: { query: query.q, max_results: query.count, search_depth: "basic" } }),
-      read: (json) => results(asRecord(json)?.results, (row) => ({ title: text(row.title), url: text(row.url), snippet: text(row.content),
+      read: (json) => results(asRecord(json)?.results, (row) => ({ title: text(row.title), url: text(row.url), snippet: excerpt(row.content),
         ...(text(row.published_date) ? { published: text(row.published_date) } : {}) })),
     },
   },

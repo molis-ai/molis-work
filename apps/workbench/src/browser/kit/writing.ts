@@ -11,7 +11,7 @@ import { workshopMarkup } from "./workshop.js";
 export type { WritingFocus } from "./writing-context.js";
 
 // What the person does with a Skill on the 「能力包」 page (decision 70: saving takes effect): open the form (a new Skill, a change, a
-// copy, a source's newer version), write in it, ask the assistant to change it, keep known answers and try them, compare, and save
+// copy), write in it, ask the assistant to change it, keep known answers and try them, compare, and save
 // it. The page (page.ts) keeps the view and draws; this routes the page's actions and events to the parts that keep the form's
 // turns (editor-typing.ts, editor-turns.ts, skill-actions.ts).
 
@@ -91,14 +91,14 @@ export function skillWriting(page: WritingPage) {
         && !skillScenes("home").some(row => row.scene === fields.applies_to)) {
         fields.applies_to = "assistant";
       }
-      if (view.asking === asking) edit.opened({ scope: asking.scope, kind: "new", fields, name: "" });
+      if (view.asking === asking) edit.opened({ scope: asking.scope, kind: "new", fields, truncated: fields.truncated, name: "" });
     }
     catch (cause) { asking.busy = false; asking.failure = messageOf(cause); if (view.asking === asking) draw("au-failure"); }
   }
 
   /** One of the page's actions that is the editor's; others are left to the page. */
   async function run(name: string, value: string | undefined, origin: HTMLElement): Promise<void> {
-    if (await skill.start(name, value, origin) || await skill.inDetail(name)) return;
+    if (await skill.start(name, value, origin)) return;
     if (view.asking && name.startsWith("au-")) return fromSentence(name, value);
     if (view.workshop) return turns.run(view.workshop, name, value);
   }
@@ -112,7 +112,7 @@ export function skillWriting(page: WritingPage) {
 
   return {
     run, leaving, focus: focusIn, decorate: skill.decorate,
-    asking: () => view.asking && askingMarkup(view.asking, c.limits, Boolean(project)),
+    asking: () => view.asking && askingMarkup(view.asking, Boolean(project)),
     workshop: () => view.workshop && workshopMarkup(view.workshop, c.limits),
   };
 }

@@ -1,14 +1,17 @@
+import type { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { holdServicesAsGranted } from "./home-runtime.js";
 import { ISOLATED_OWNERS } from "./isolated-host.js";
 import { declaredReviews } from "./review-plugins.js";
 import assert from "node:assert/strict";
-import { PluginHostExecutor, homeAgentDefinitions, homelessInstallDatabase, pluginAgentRegistration, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { PluginHostExecutor, homeAgentDefinitions, homelessInstallDatabase, pluginAgentRegistration, servicePermission, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionReference, type ActionRegistryPort, type SyncActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller, LocalHostProjectClient, LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
-import { PluginRuntime, SqlitePluginRuntimeReleaseArtifactRepository, SqlitePluginRuntimeRepository, createPluginRuntimeReleaseArtifact } from "@molis-ai/molis-work-plugin-runtime";
+import { PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { testPluginUuid } from "./plugin-uuids.js";
+import { runsOutsideSupervisors, type BesideSet } from "./outside-supervisors.js";
 
 /*
  * A plugin's call reaches the action gateway only with a caller the Host issued its session. A test that calls an action the way a
@@ -20,10 +23,10 @@ export type CallerScope = "home" | "project";
 export const CALLERS_READ = "callers:read", CALLERS_WRITE = "callers:write";
 
 export function probeActions(scope: CallerScope) {
-  const peek: ActionDefinition<Record<string, never>, string | null> = { capability_id: `callers.${scope}.peek`, version: 1, operation: "query",
+  const peek: ActionDefinition<Record<string, never>, string | null> = { capability_id: `callers.${scope}.peek`, operation: "query",
     action: { title: "读取探针", description: "读取探针记下的内容", kind: "query", effect: "read", scope, audiences: ["plugin"], permissions: [CALLERS_READ], subject_kinds: [],
       input_schema: { type: "object" } } };
-  const note: ActionDefinition<{ text: string }, string> = { capability_id: `callers.${scope}.note`, version: 1, operation: "command",
+  const note: ActionDefinition<{ text: string }, string> = { capability_id: `callers.${scope}.note`, operation: "command",
     action: { title: "记下内容", description: "记下一段内容", kind: "operation", effect: "local_write", scope, scheduling: "concurrent", audiences: ["plugin"], permissions: [CALLERS_WRITE], subject_kinds: [],
       input_schema: { type: "object", required: ["text"], properties: { text: { type: "string" } } } } };
   return { peek, note };
@@ -51,21 +54,20 @@ export function registerProbe(registry: ActionRegistryPort, scope: CallerScope) 
 export type CallerProbe = ReturnType<typeof registerProbe>;
 
 /**
- * A plugin fixture that consumes the probe and `consumes`. `permissions` maps each permission its Manifest declares to whether the fixture's
+ * A plugin fixture that calls the probe. `permissions` maps each permission its Manifest declares to whether the fixture's
  * installation starts holding it (`held`): a product install holds every declared permission, and a fixture that leaves one out checks what
  * a plugin without it is refused. It always declares and holds its private storage and reading the probe.
  */
-export function callerPlugin(name: string, scope: CallerScope, permissions: Readonly<Record<string, boolean>> = {}, consumes: readonly string[] = [],
+export function callerPlugin(name: string, permissions: Readonly<Record<string, boolean>> = {},
   agent?: Pick<PluginDefinition, "agent_prompts" | "agent_skills"> & { block: NonNullable<PluginDefinition["manifest"]["agent"]> }) {
-  const { peek, note } = probeActions(scope);
   const contexts: PluginStartContext[] = [];
   const declared = { "storage:private": true, [CALLERS_READ]: true, ...permissions };
   const manifestPermissions = Object.keys(declared).map(permission => ({ permission, reason: "动作网关探针" }));
   const held = Object.entries(declared).filter(([, holds]) => holds).map(([permission]) => permission);
-  const definition: PluginDefinition = { manifest: { plugin_uuid: testPluginUuid(`com.example.${name}`), version: "1.0.0", name, kind: "app",
-    publisher: { publisher_id: "example", signature: `callers-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  const definition: PluginDefinition = { manifest: { plugin_uuid: testPluginUuid(`com.example.${name}`), name, kind: "app",
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: manifestPermissions, ...declaredReviews(name, manifestPermissions),
-    capabilities: { provides: [], consumes: [peek.capability_id, note.capability_id, ...consumes] }, artifacts: { produces: [], consumes: [] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: [] }, routes: [], ...(agent ? { agent: agent.block } : {}) },
     ...(agent?.agent_prompts ? { agent_prompts: agent.agent_prompts } : {}), ...(agent?.agent_skills ? { agent_skills: agent.agent_skills } : {}),
   async start(context) { contexts.push(context); return { kind: "app" }; } };
@@ -81,7 +83,7 @@ export type CallerPlugin = ReturnType<typeof callerPlugin>;
 
 /** `plugin`, declaring one read-only `reader` role: a plugin a test starts rounds as, since starting one is a plugin's own action. */
 export function withReaderRole(plugin: CallerPlugin): CallerPlugin {
-  plugin.definition.manifest.agent = { roles: [{ role_id: "reader", execution: "read-only", prompts: ["reader"], host_tools: [] }], prompts: [{ prompt_id: "reader", version: 1 }] };
+  plugin.definition.manifest.agent = { roles: [{ role_id: "reader", name: "Reader", execution: "read-only", prompts: ["reader"], host_tools: [] }], prompts: [{ prompt_id: "reader", version: 1 }] };
   plugin.definition.agent_prompts = [{ prompt_id: "reader", version: 1, body: "Answer from the supplied context only.", layer: "role" }];
   return plugin;
 }
@@ -95,11 +97,14 @@ export async function startProjectPlugins(host: { inspectActions(caller: ActionC
  * Starts `plugin` in a project through the Host's public plugin executor, acting for `actorId`, its installation recorded in the
  * project's own library: for a Host that starts no plugins of its own (a bare LocalHost), or a plugin that acts as itself
  * (`plugin:<id>`, as a generated plugin does). It is granted what the fixture holds, plus `grants`. With `dependencies` (the
- * Host's project client) its `services.actions.availability` asks the Host, as the running Host's does.
+ * Host's project client) its `services.actions.availability` asks the Host, as the running Host's does. With `permissionService` what it
+ * may use is answered by the Host's permission service (`servicePermission`), as the product's Runtime asks it, so the person's switch
+ * there (`setServiceSwitch`) takes a permission from it (perm-11b).
  */
 export async function startPlugin(host: { actionRegistry(reference: LocalHostProjectReference): ActionRegistryPort; actionClient(reference: LocalHostProjectReference): ActionClient;
-  syncActionClient(reference: LocalHostProjectReference): SyncActionClient; overviewHome?(): string | undefined }, reference: LocalHostProjectReference, store: Pick<LocalProjectDatabase, "db" | "appendEvent" | "eventCursor">,
-  plugin: CallerPlugin, options: { actorId?: string; grants?: readonly string[]; dependencies?: Pick<LocalHostProjectClient, "availability">; home?: string } = {}) {
+  syncActionClient(reference: LocalHostProjectReference): SyncActionClient; overviewHome?(): string | undefined;
+  runsPluginsBeside?(partitionId: string, plugins: BesideSet): () => void }, reference: LocalHostProjectReference, store: Pick<LocalProjectDatabase, "db" | "appendEvent" | "eventCursor">,
+  plugin: CallerPlugin, options: { actorId?: string; grants?: readonly string[]; dependencies?: Pick<LocalHostProjectClient, "availability">; home?: string; permissionService?: true } = {}) {
   const executor = new PluginHostExecutor({ project_id: reference.project_id, actor_id: options.actorId ?? LOCAL_PERSON_ACTOR_ID, ui: new UiHost(),
     actions: { registry: host.actionRegistry(reference), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, project_id: reference.project_id },
     artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
@@ -109,10 +114,13 @@ export async function startPlugin(host: { actionRegistry(reference: LocalHostPro
   // A project library keeps no install table since batch 109-3; a platform without a Home keeps one beside its own library, as the product's
   // standalone platform does (`homelessInstallDatabase`).
   const installs = homelessInstallDatabase(store.db);
-  const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(installs), executor, { owners: ISOLATED_OWNERS });
+  const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(installs), executor, { owners: ISOLATED_OWNERS,
+    ...(options.permissionService ? { servicePermits: servicePermission(() => (host as Partial<MolisWorkLocalHost>).permissions?.service, reference.project_id) } : {}) });
+  runsOutsideSupervisors(host, reference.project_id, runtime);
   const { install } = runtime.install({ definition: plugin.definition, deployment: "local", grants: [...plugin.held, ...(options.grants ?? [])] });
-  // The release a product start archives (its supervisor does), so the project's own reads of what this plugin declares find it.
-  new SqlitePluginRuntimeReleaseArtifactRepository(installs).save(createPluginRuntimeReleaseArtifact(plugin.definition.manifest, "export default {};"));
+  // What it is granted that a platform service gives only on a stored allow (`vcs:run` to drive Git's reads) is the person's agreement,
+  // kept in the Host's permission service as their enable keeps it (batch 113 P3).
+  if ("permissions" in host) await holdServicesAsGranted(host as MolisWorkLocalHost, reference.project_id, plugin.id, [...plugin.held, ...(options.grants ?? [])]);
   await runtime.start(install.install_id);
   // Mirror product PluginHostExecutor: when the Host has a Home, register the started plugin's Agent declarations with that Home's registry.
   // `overviewHome` names the Home once its catalog is bound; a Host given a Home without a catalog passes it (batch 108 took out the
@@ -134,7 +142,7 @@ export async function issuedCaller(probe: CallerProbe, plugin: CallerPlugin, pro
 
 /** A plugin-audience call that presents `issued`, as a plugin's SDK makes it, claiming whatever the test says. */
 export const callAs = (issued: HostPluginCaller, permissions: readonly string[], change: Partial<ActionCallContext> = {}): ActionCallContext => ({
-  actor_id: issued.actor_id, actor_kind: "user", project_id: issued.project_id, audience: "plugin", principal: { kind: "plugin", plugin_uuid: issued.plugin_id }, permissions,
+  actor_id: issued.actor_id, project_id: issued.project_id, audience: "plugin", principal: { kind: "plugin", plugin_uuid: issued.plugin_id }, permissions,
   plugin_install_id: issued.install_id, host_plugin: issued, ...change,
 });
 

@@ -1,3 +1,4 @@
+import { DEFAULT_ASSISTANT_BUDGETS, type AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import type { AsyncLocalStorage } from "node:async_hooks";
 import { OFFICIAL_CODING_PACK, SYSTEM_TOOL_NAMES, type ExactRef, type ModelEvent, type ModelRequestObserved, type PolicySnapshot, type Runtime, type Skill } from "@prologue/sdk";
 import type { createNodeHost } from "@prologue/sdk/node";
@@ -16,19 +17,30 @@ import type { StopGuard } from "./prologue-stop-guard.js";
 import { agentTool } from "../tool-catalog.js";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
-import type { PrologueWorkDelegation } from "./prologue-work-delegation.js";
+import type { PrologueWorkDelegation } from "./prologue-delegations.js";
 
 /**
  * What the parts of the Node composition share (W4-06 split `initializePrologueNodeAdapter` into them): the adapter's
  * options, what the rounds keep beside the SDK in memory, and the few helpers every part uses.
  */
 
+export type CredentialChannel = "model" | "mcp";
+
 export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
+  /**
+   * The Host's one unified permission service (batch 113 P3b / P1-05): required; work delegations converge onto it
+   * (`check` / `recordActionGrant` / `revocationSignal`) with zero parallel ledger or in-memory fallback.
+   */
+  permissions: import("@molis-ai/molis-work-contracts/platform/permissions").UnifiedPermissionService;
   /**
    * The Host's answer to the runtime's board rule: may a conversation read or write a board of this project. The Host
    * answers it with its unified permission check (prologue-conversation-board.ts `access`).
    */
   boardPermission: import("./prologue-conversation-board.js").BoardPermission;
+  /** SDK configuration is fixed when the Home starts its runtime. */
+  budgets?: AssistantBudgets;
+  /** Reads the personal model-stream idle setting when a round starts. */
+  modelIdleMinutes?(): number | undefined;
   /** App taxonomy and live memory authority; absent means memory is unavailable. */
   memory?: import("./prologue-memory-authority.js").PrologueMemoryOptions;
   /** Host-owned surface; absence keeps all writes unavailable. */
@@ -71,30 +83,22 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
   /**
    * Turns a Molis Work credential reference into the actual key.
    *
-   * The two systems keep separate credential stores, so a reference minted by
-   * Molis Work means nothing to Prologue. The key crosses here, once per
-   * reference, and is handed straight to Prologue's own store in exchange for a
-   * reference it can resolve. Without this, a Run reaches the provider with a
-   * reference that resolves to nothing.
+   * Work uses its original reference to look up the current key for the calling
+   * channel. Prologue receives a separate handle for each channel and reference.
    */
-  resolveCredential?: (credentialRef: string) => string | null | Promise<string | null>;
-  resolveMcpConnection?: (connectionId: string, endpoint: string) => HostMcpConnection | Promise<HostMcpConnection>;
+  resolveCredential?: (credentialRef: string, channel: CredentialChannel, control?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentMcpOperationControl) => string | null | Promise<string | null>;
+  resolveMcpConnection?: (connectionId: string, endpoint: string, control?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentMcpOperationControl) => HostMcpConnection | Promise<HostMcpConnection>;
   saveMcpConnection?: SaveMcpConnection;
   subscribeMcpConnections?: (listener: (connectionId: string) => void) => () => void;
 }
 
 export type NodeHost = ReturnType<typeof createNodeHost>;
 export type DispatchGuard = NonNullable<AgentStartExecution["beforeDispatch"]>;
-export type DispatchControl = ReviewDecisionControl & { readonly mcp?: McpDispatch; prepareDispatch?: DispatchGuard };
+export type DispatchControl = ReviewDecisionControl & { readonly mcp?: McpDispatch; readonly modelIdleMs?: number; prepareDispatch?: DispatchGuard };
 export type DispatchGuards = AsyncLocalStorage<DispatchControl>;
 export type CommandEvent = Extract<ModelEvent, { type: "command-receipt" }>;
 /** The kinds of ending a round's stop check holds once each. */
-export type HeldKind = "memory" | "written" | "button" | "ids" | "saved" | "announce";
-
-// This resource combines base/role/Character/project instructions, selected
-// methods and recovery context. The SDK default is for one instruction file;
-// it must not silently cut a valid 20,000-character Character instruction.
-export const MAX_COMPOSED_INSTRUCTION_CHARS = 64_000;
+export type HeldKind = "memory" | "button" | "saved" | "announce";
 
 /** What the rounds of this runtime keep beside the SDK, in memory, by session or by run. */
 export interface RoundState {
@@ -125,7 +129,6 @@ export interface RoundState {
   readonly actionControllers: Map<string, AbortController>;
   readonly runRoots: Map<string, ExactRef<"authorized-root">>;
   readonly activeRuns: Map<string, { live(): boolean; assertAuthority(): void; steer(text: string): Promise<void>;
-    readonly workspace?: import("./prologue-checkers.js").PrologueWorkspaceOwner;
     usePolicy?(id: string, assertCurrent: () => void): void; useExact?(id: string, control: ReviewDecisionControl): void;
     stop?(): Promise<void>; readonly policy?: PolicySnapshot; readonly work?: PrologueWorkDelegation; readonly workSelection?: boolean; readonly mcp?: RoundMcp }>;
   /** Run ids started during this adapter process lifetime; historical restore only reads earlier processes. */
@@ -227,10 +230,10 @@ export function prologueToolName(name: string): string {
 /** Publish the actual instructions before handing their exact reference to Character. */
 export async function stageInstructions(
   sdk: Pick<Runtime, "resources">,
-  instructions: string,
+  instructions: string, maxChars = DEFAULT_ASSISTANT_BUDGETS.instructionChars,
 ): Promise<ExactRef<"resource"> | undefined> {
-  if (instructions.length > MAX_COMPOSED_INSTRUCTION_CHARS) {
-    throw agentErrors.capability_unavailable("本轮角色、项目说明、方法与恢复上下文合计超过 64000 字符，未启动执行。请缩短指令或减少本轮选择的方法后重试；不会截断指令。");
+  if (instructions.length > maxChars) {
+    throw agentErrors.capability_unavailable(`本轮指令超过设置的 ${maxChars} 字符预算，未启动执行。`);
   }
   if (instructions.trim() === "") return undefined;
   return stageTextResource(sdk, instructions, "role-instructions");

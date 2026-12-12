@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 import { pageText } from "./fixtures/page-text.js";
 import { ASSISTANT_ISLAND_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/assistant-island.js";
@@ -77,37 +76,6 @@ test("the bottom bar measures no line of its own and gives the bar's height to t
   assert.match(ASSISTANT_ISLAND_FACTORY_SCRIPT, /bar\.toggleAttribute\("data-dock-hidden", !height\);/, "an undrawn bar is marked for the side panel");
 });
 
-// RAC-2571: the script is cut by job into twelve parts joined in place (W5-10 batch A, T-060), so the main file stays under the
-// giant-unit limit. Each part is one String.raw constant (the main template is raw: a plain template would turn its \n and \d into
-// other characters), and the main file joins each on a line of its own, which keeps the line breaks around it as they were.
-test("RAC-2571: the bottom-bar script is twelve String.raw parts joined in place, and the main file stays under 770 lines", () => {
-  const dir = new URL("../apps/workbench/src/scripts/client/", import.meta.url);
-  const main = readFileSync(new URL("assistant-island.ts", dir), "utf8");
-  assert.ok(main.split("\n").length <= 770, `assistant-island.ts has ${main.split("\n").length} lines`);
-  const parts = {
-    "assistant-choosers.ts": "ASSISTANT_CHOOSERS_PART",
-    "assistant-browser-handback.ts": "ASSISTANT_BROWSER_HANDBACK_PART",
-    "assistant-layout.ts": "ASSISTANT_LAYOUT_PART",
-    "assistant-conversation.ts": "ASSISTANT_CONVERSATION_PART",
-    "assistant-side-kit.ts": "ASSISTANT_SIDE_KIT_PART",
-    "assistant-side-path.ts": "ASSISTANT_SIDE_PATH_PART",
-    "assistant-strip.ts": "ASSISTANT_STRIP_PART",
-    "assistant-head.ts": "ASSISTANT_HEAD_PART",
-    "assistant-notices.ts": "ASSISTANT_NOTICES_PART",
-    "assistant-materials.ts": "ASSISTANT_MATERIALS_PART",
-    "assistant-composer.ts": "ASSISTANT_COMPOSER_PART",
-    "assistant-page-messages.ts": "ASSISTANT_PAGE_MESSAGES_PART",
-    "assistant-permissions.ts": "ASSISTANT_PERMISSIONS_PART",
-  };
-  for (const [file, name] of Object.entries(parts)) {
-    const source = readFileSync(new URL(file, dir), "utf8");
-    assert.deepEqual([...source.matchAll(/^export const (ASSISTANT_[A-Z_]+_PART) = String\.raw`/gm)].map(found => found[1]), [name], `${file} exports ${name} as one String.raw template`);
-    assert.equal(source.match(/^export /gm)?.length, 1, `${file} exports nothing else`);
-    assert.ok(source.split("\n").length < 800, `${file} has ${source.split("\n").length} lines`);
-    assert.equal(main.split("\n").filter(line => line === "${" + name + "}").length, 1, `the main file joins ${name} once, on a line of its own`);
-  }
-});
-
 // S-plugin-connection-card B1: the Assistant's connection card checks the login address with the card's own function, written into
 // the script from it (on the one loopback spelling); the same addresses are opened and refused as by the shell's card.
 test("S-plugin-connection-card B1 the Assistant's card opens only an https login or one on this computer, never one with a user name in it", () => {
@@ -129,7 +97,7 @@ test("D0007 D0337 actual list script rejects late A/B/A responses and preserves 
   const begin = ASSISTANT_ISLAND_FACTORY_SCRIPT.indexOf("  let worksRead = ");
   const end = ASSISTANT_ISLAND_FACTORY_SCRIPT.indexOf("  const reload = ", begin);
   assert.ok(begin > 0 && end > begin);
-  const pending: Array<{ route: string; resolve(value: { works: Array<{ work_id: string; draft: string; draft_revision?: number }> }): void }> = [];
+  const pending: Array<{ route: string; resolve(value: { items: Array<{ work_id: string; draft: string; draft_revision?: number }>; next_cursor?: string | null }): void }> = [];
   let route = "A";
   const script = new Function("host", "api", `let works=[],curId=null,tabs=[],view=null;
     const island={isConnected:true}, remember=()=>{},saveTabs=()=>{},openTab=()=>{},paintList=()=>{},paintAim=()=>{},paintSum=()=>{},drawTabs=()=>{};
@@ -139,13 +107,17 @@ test("D0007 D0337 actual list script rejects late A/B/A responses and preserves 
   const a = list.loadWorks(); route = "B"; const b = list.loadWorks(); route = "A"; const again = list.loadWorks();
   assert.deepEqual(pending.map(item => item.route), ["A", "B", "A"]);
   const work = assistantWorkFixture;
-  pending[2]!.resolve({ works: [work] }); await again;
-  pending[1]!.resolve({ works: [{ work_id: "foreign", draft: "" }] }); await b;
-  pending[0]!.resolve({ works: [] }); await a;
-  assert.deepEqual(list.read(), [work], "old replies cannot clear the latest work or unsent draft");
+  const older = { ...work, work_id: "older-work" };
+  pending[2]!.resolve({ items: [work], next_cursor: "older" });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(pending[3]?.route, "A?cursor=older");
+  pending[3]!.resolve({ items: [older], next_cursor: null }); await again;
+  pending[1]!.resolve({ items: [{ work_id: "foreign", draft: "" }] }); await b;
+  pending[0]!.resolve({ items: [] }); await a;
+  assert.deepEqual(list.read(), [work, older], "old replies cannot clear the latest work or unsent draft");
   list.edit(work.work_id, "new local text", 7);
   const refresh = list.loadWorks();
-  pending[3]!.resolve({ works: [{ ...work, draft: "older server text", draft_revision: 2 }] }); await refresh;
+  pending[4]!.resolve({ items: [{ ...work, draft: "older server text", draft_revision: 2 }] }); await refresh;
   assert.equal(list.read()[0].draft, "new local text", "refresh preserves the person's current draft");
   assert.equal(list.read()[0].draft_revision, 7, "the draft and its revision remain one observation");
 });
@@ -188,10 +160,7 @@ test("D0007: served Assistant response fixtures compile against the owning publi
 
 test("D0007 D0009: the served usage client reads empty, running and failed responses and never reuses an older round's model or tokens", async () => {
   const { assistantViewFixtures } = await import("./fixtures/assistant-browser-contract.js");
-  const start = ASSISTANT_ISLAND_FACTORY_SCRIPT.indexOf("const usagePane = (") + "const usagePane = (".length;
-  const end = ASSISTANT_ISLAND_FACTORY_SCRIPT.indexOf(")({ readText, el, progress, api, toast:", start);
-  assert.ok(start > 0 && end > start, "execute the usage factory actually embedded in the served Assistant client");
-  const ASSISTANT_SIDE_USAGE_FACTORY_SCRIPT = ASSISTANT_ISLAND_FACTORY_SCRIPT.slice(start, end);
+  const { ASSISTANT_SIDE_USAGE_FACTORY_SCRIPT } = await import("../apps/workbench/dist/scripts/client/assistant-side-context.js");
   class Node {
     children: Array<Node | string> = []; hidden = false; dataset: Record<string, string> = {};
     querySelector() { return null; }
@@ -202,13 +171,13 @@ test("D0007 D0009: the served usage client reads empty, running and failed respo
   const create = new Function("globalThis", `return (${ASSISTANT_SIDE_USAGE_FACTORY_SCRIPT});`)({ t: { text: pageText("zh") } });
   for (const [name, view] of Object.entries(assistantViewFixtures)) {
     const box = new Node();
-    const client = create({ readText: pageText("zh"), el: (_tag: string, _class: string, text?: string) => { const node = new Node(); if (text) node.append(text); return node; },
+    const client = create({ el: (_tag: string, _class: string, text?: string) => { const node = new Node(); if (text) node.append(text); return node; },
       progress: () => new Node(), box: () => box, current: () => JSON.parse(JSON.stringify(view)) });
     client.paint(view.work);
     assert.equal(box.hidden, name === "empty");
     assert.doesNotMatch(box.text(), /old-model|777|888/, name);
-    if (name === "running" || name === "latestWithoutUsage") assert.match(box.text(), /进行中/);
-    if (name === "failed") assert.match(box.text(), /暂不可用/);
+    if (name === "running" || name === "latestWithoutUsage") assert.ok(box.text().includes(pageText("zh")("workbench.assistant-side-context.progress")));
+    if (name === "failed") assert.ok(box.text().includes(pageText("zh")("workbench.assistant-side-context.unavailable")));
   }
 });
 
@@ -237,16 +206,42 @@ test("files the side pane takes say why they were not added while a page has the
 // Batch 101-1: Assistant problem action routing and material/group labels must not match Chinese text.
 test("101-1: assistant-island routes problem actions by action_kind and translates material kinds and work groups", () => {
   const script = ASSISTANT_ISLAND_FACTORY_SCRIPT;
-  assert.doesNotMatch(script, /\/模型\/\.test|\/这项工作的上限\/\.test|shown\.action === "打开设置"/, "no Chinese regex or literal action routing");
+  assert.doesNotMatch(script, /\/模型\/\.test|shown\.action === "打开设置"/, "no Chinese regex or literal action routing");
   assert.match(script, /shown\.action_kind === "open_model_settings"/);
-  assert.match(script, /shown\.action_kind === "raise_work_budget"/);
-  assert.match(script, /shown\.action_kind === "open_assistant_settings"/);
   assert.match(script, /problem\.action_kind === "open_model_settings"/);
   assert.match(script, /const problemOf = \(next\) =>/);
   assert.match(script, /workbench\.assistant-island\.material-kind-image/);
   assert.match(script, /workbench\.assistant-island\.group-waiting/);
   assert.equal(pageText("en")("workbench.assistant-island.open-model-settings"), "Open model settings");
-  assert.equal(pageText("en")("workbench.assistant-island.raise-work-budget"), "Raise this work’s cap");
   assert.equal(pageText("zh")("workbench.assistant-island.group-waiting"), "等你");
   assert.equal(pageText("en")("workbench.assistant-island.group-waiting"), "Waiting on you");
+});
+
+test("slash catalogs follow the new work selection or saved work and discard replies from the previous partition", async () => {
+  const script = ASSISTANT_ISLAND_FACTORY_SCRIPT;
+  const selection = script.slice(script.indexOf("  const personalSpaceId ="), script.indexOf("  const executorOffer ="));
+  const catalog = script.slice(script.indexOf("  let catalog ="), script.indexOf('  compose.addEventListener("focusin"'));
+  const pending: Array<{ route: string; resolve(value: unknown): void }> = [];
+  const menu = new Function("api", `let project = null, nextScope = "personal", curEvent = null, work = null;
+    const getWork = () => work, input = { value: "" }, document = {}, json = JSON.stringify;
+    ${selection}
+    ${catalog}
+    return { readCatalog, rows: () => catalogReady() ? rows : null, page: id => project = { id }, select: id => nextScope = id,
+      openWork: id => work = { scope: { kind: "project", project_id: id } } };`)(
+    (_path: string, _method: string, _body: unknown, route: string) => new Promise(resolve => pending.push({ route, resolve })));
+  const checkRequests = (partition: string) => {
+    const pair = pending.splice(0);
+    assert.deepEqual(pair.map(request => request.route), ["capabilities", "methods"].map(name => `/projects/${partition}/api/assistant/${name}`));
+    return () => { pair[0]!.resolve({ capabilities: [{ title: partition, enabled: true }] }); pair[1]!.resolve({ methods: [{ name: partition }] }); };
+  };
+  const home = menu.readCatalog(); checkRequests("personal")(); await home;
+  menu.page("board");
+  assert.equal(menu.rows().methods[0].name, "personal");
+  menu.select("project");
+  assert.equal(menu.rows(), null);
+  const board = menu.readCatalog(), finishBoard = checkRequests("board");
+  menu.openWork("saved");
+  const saved = menu.readCatalog(); checkRequests("saved")(); await saved;
+  finishBoard(); await board;
+  assert.deepEqual(menu.rows(), { capabilities: [{ title: "saved", enabled: true }], methods: [{ name: "saved" }] });
 });

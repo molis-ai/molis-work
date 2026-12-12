@@ -1,10 +1,8 @@
 import { createHash } from "node:crypto";
 import { ActionError, type ActionCallContext, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { EXTERNAL_TOOLS } from "@molis-ai/molis-work-contracts/platform/external-tools";
-import { MODEL_DATA_MAX_CHARS } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import {
   EXTERNAL_SESSION_SUGGEST_MAX_GROUPS,
-  EXTERNAL_SESSION_SUGGESTION_REASON_MAX_CHARS,
   sessionsErrors,
   type ExternalSessionAttributionSuggestInput,
   type ExternalSessionAttributionSuggestOutput,
@@ -12,29 +10,23 @@ import {
   type ExternalSessionSuggestion,
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import { canonicalJsonText, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
-import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { getSessionAdapter } from "./adapters/index.js";
 import { canonicalEntryId, type PreparedLinkedWorkspace } from "./attribution.js";
 import type {
   AdapterSourceContext,
   SessionAttributionSuggester,
   SessionProjectSnapshot,
-  SessionSuggestDraft,
   SessionSuggestDraftItem,
   SessionSuggestGroupMaterial,
-  SessionSuggestInput,
   SessionSuggestProjectMaterial,
   SessionsPorts,
 } from "./ports.js";
 import { isLocationActiveForTool, isSessionInScopeWithMaps, resolveDerivedSnapshot, resolveLocalToolRoot } from "./runtime-view.js";
+import { suggestBatches } from "./suggest-input.js";
 import { materializeSuggestion, type SessionsStore, type StoredExternalSessionRow } from "./store.js";
 
+// R8 external model-context budget: attribution uses the first person messages in the representative session.
 const OPENING_MAX_MESSAGES = 3;
-const OPENING_MESSAGE_MAX_CHARS = 300;
-const TITLES_MAX_PER_GROUP = 5;
-const EVIDENCE_MAX_ITEMS = 4;
-const EVIDENCE_TEXT_MAX_CHARS = 200;
-const SUGGEST_INPUT_BUDGET_CHARS = Math.min(MODEL_DATA_MAX_CHARS - 8_000, 160_000);
 
 interface PreparedGroup {
   group_id: string;
@@ -94,8 +86,9 @@ function buildProjectMaterials(
   snapshot.projects.forEach((proj, idx) => {
     materials.push({
       ref: idx,
-      name: redactSecrets(cutCharacters(proj.display_name, 120)),
-      directories: (dirsByProject.get(proj.project_id) ?? []).slice(0, 10),
+      // C-02: secrets become placeholders on the outgoing copy; the stored name is the original.
+      name: redactSecrets(proj.display_name),
+      directories: dirsByProject.get(proj.project_id) ?? [],
     });
     projectIdsByRef.push(proj.project_id);
   });
@@ -107,7 +100,7 @@ async function readOpeningMessages(
   scopeConnectionId: string | null,
   ports: SessionsPorts,
   signal: AbortSignal,
-): Promise<string[]> {
+): Promise<string[] | null> {
   const adapter = getSessionAdapter(session.entry_id);
   if (!adapter?.readHistory) return [];
   const tool = EXTERNAL_TOOLS.find(
@@ -123,13 +116,15 @@ async function readOpeningMessages(
     const messages: string[] = [];
     for (const entry of out.entries) {
       if (entry.role !== "you") continue;
-      const cleaned = redactSecrets(cutCharacters(entry.text.replace(/\s+/gu, " ").trim(), OPENING_MESSAGE_MAX_CHARS));
-      if (cleaned) messages.push(cleaned);
+      // C-02: secrets become placeholders on the outgoing copy; the person's message is otherwise sent whole, as written.
+      const message = redactSecrets(entry.text);
+      if (message.trim()) messages.push(message);
       if (messages.length >= OPENING_MAX_MESSAGES) break;
     }
     return messages;
   } catch (error) {
     if (signal.aborted) throw error;
+    if (error instanceof ActionError && (error.code === "sessions.material_too_large" || error.code === "sessions.file_too_large")) return null;
     return [];
   }
 }
@@ -172,11 +167,9 @@ function prepareSuggestionGroups(
       const titles: string[] = [];
       for (const r of rows) {
         if (!r.title) continue;
-        const clean = redactSecrets(cutCharacters(r.title, 200));
-        if (clean && !titles.includes(clean)) {
-          titles.push(clean);
-          if (titles.length >= TITLES_MAX_PER_GROUP) break;
-        }
+        // C-02: secrets become placeholders on the outgoing copy.
+        const title = redactSecrets(r.title);
+        if (title && !titles.includes(title)) titles.push(title);
       }
       const digest = computeGroupInputDigest(directory, tools, titles, projectMaterials, promptVersion);
       const group: PreparedGroup = { group_id: groupKey, directory, sessions: rows, tools, titles, input_digest: digest };
@@ -195,44 +188,63 @@ function prepareSuggestionGroups(
   });
 }
 
-async function queryModelForGroups(
-  suggester: SessionAttributionSuggester | null,
-  initial: InitialSuggestionPlan,
-  ports: SessionsPorts,
-  signal: AbortSignal,
-  beforeDispatch: () => void | Promise<void>,
-): Promise<{ draft: SessionSuggestDraft | null; modelFailed: boolean }> {
-  if (!suggester) return { draft: null, modelFailed: true };
-  const groupMaterials: SessionSuggestGroupMaterial[] = [];
+async function* readGroupMaterials(initial: InitialSuggestionPlan, ports: SessionsPorts, signal: AbortSignal, failed: SuggestFailures): AsyncGenerator<SessionSuggestGroupMaterial> {
   for (let idx = 0; idx < initial.uncachedGroups.length; idx++) {
     signal.throwIfAborted();
     const group = initial.uncachedGroups[idx]!;
     const lead = group.sessions[0]!;
     const scopeRow = initial.scopeMap.get(`${lead.entry_id}\0${lead.location_key}`);
     const opening = await readOpeningMessages(lead, scopeRow?.connection_id ?? null, ports, signal);
-    groupMaterials.push({
+    if (opening === null) { failed.set(idx, "material_too_large"); continue; }
+    yield {
       ref: idx,
       tools: group.tools,
-      directory: group.directory ? redactSecrets(cutCharacters(group.directory, 300)) : null,
+      // C-02: secrets become placeholders on the outgoing copy.
+      directory: group.directory ? redactSecrets(group.directory) : null,
       titles: group.titles,
       opening,
-    });
-  }
-
-  let suggestInput: SessionSuggestInput = { groups: groupMaterials, projects: initial.projectMaterials };
-  if (canonicalJsonText(suggestInput, "null").length > SUGGEST_INPUT_BUDGET_CHARS) {
-    suggestInput = {
-      groups: groupMaterials.map(g => ({ ...g, opening: g.opening.slice(0, 1) })),
-      projects: initial.projectMaterials,
     };
   }
-  try {
-    const draft = await suggester.suggest(suggestInput, signal, beforeDispatch);
-    return { draft, modelFailed: false };
-  } catch (error) {
-    if (signal.aborted || (error instanceof ActionError && error.code === "sessions.scope_changed")) throw error;
-    return { draft: null, modelFailed: true };
+}
+
+type SuggestFailures = Map<number, NonNullable<ExternalSessionSuggestion["reason_code"]> | null>;
+
+async function queryModelForGroups(
+  suggester: SessionAttributionSuggester | null,
+  initial: InitialSuggestionPlan,
+  ports: SessionsPorts,
+  signal: AbortSignal,
+  beforeDispatch: () => void | Promise<void>,
+): Promise<{ items: Map<number, SessionSuggestDraftItem>; failed: SuggestFailures }> {
+  const items = new Map<number, SessionSuggestDraftItem>();
+  const failed: SuggestFailures = new Map();
+  if (!initial.uncachedGroups.length) return { items, failed };
+  if (!suggester) {
+    for (const ref of initial.uncachedGroups.keys()) failed.set(ref, null);
+    return { items, failed };
   }
+  // Nothing of a group is dropped to fit: past the budget the groups go in several calls, each numbered from 0 as the model reads it.
+  for await (const batch of suggestBatches(readGroupMaterials(initial, ports, signal, failed), initial.projectMaterials)) {
+    if ("tooLarge" in batch) {
+      failed.set(batch.tooLarge, "material_too_large");
+      continue;
+    }
+    const { input, refs } = batch;
+    try {
+      const draft = await suggester.suggest(input, signal, beforeDispatch);
+      for (const item of Array.isArray(draft?.items) ? draft.items : []) {
+        if (typeof item.group === "number" && Number.isInteger(item.group) && item.group >= 0 && item.group < refs.length) items.set(refs[item.group]!, item);
+      }
+    } catch (error) {
+      if (signal.aborted || (error instanceof ActionError && error.code === "sessions.scope_changed")) throw error;
+      const code = error instanceof Error && "code" in error ? error.code : undefined;
+      const reason = code === "RESOURCE_CAPACITY_FULL" || code === "agent.material_capacity_full" ? "material_capacity_full"
+        : code === "agent.material_too_large" || code === "agent.material_batch_too_large" || code === "RESOURCE_LIMIT_EXCEEDED" ? "material_too_large"
+        : null;
+      for (const ref of refs) failed.set(ref, reason);
+    }
+  }
+  return { items, failed };
 }
 
 function sanitizeDraftItem(
@@ -270,12 +282,12 @@ function sanitizeDraftItem(
     }
   }
   if (typeof rawItem.reason === "string") {
-    reason = cutCharacters(redactSecrets(rawItem.reason.replace(/\s+/gu, " ").trim()), EXTERNAL_SESSION_SUGGESTION_REASON_MAX_CHARS);
+    reason = redactSecrets(rawItem.reason).replace(/\s+/gu, " ").trim();
   }
   if (Array.isArray(rawItem.evidence)) {
-    for (const ev of rawItem.evidence.slice(0, EVIDENCE_MAX_ITEMS)) {
+    for (const ev of rawItem.evidence) {
       if (ev && (ev.kind === "directory" || ev.kind === "title" || ev.kind === "message") && typeof ev.text === "string" && ev.text.trim()) {
-        evidence.push({ kind: ev.kind, text: cutCharacters(redactSecrets(ev.text.replace(/\s+/gu, " ").trim()), EVIDENCE_TEXT_MAX_CHARS) });
+        evidence.push({ kind: ev.kind, text: redactSecrets(ev.text).replace(/\s+/gu, " ").trim() });
       }
     }
   }
@@ -310,9 +322,7 @@ export async function runAttributionSuggest(
       }
     });
   };
-  const { draft, modelFailed } = initial.uncachedGroups.length
-    ? await queryModelForGroups(suggester ?? null, initial, ports, signal, beforeDispatch)
-    : { draft: null, modelFailed: false };
+  const { items: draftByGroup, failed } = await queryModelForGroups(suggester ?? null, initial, ports, signal, beforeDispatch);
 
   await caller.beforeEffect?.();
   const nowIso = (ports.clock ?? (() => new Date()))().toISOString();
@@ -322,14 +332,6 @@ export async function runAttributionSuggest(
     caller.assert_authority_current?.();
     const { dirMap, workspaces, projectMap } = resolveDerivedSnapshot(postSnapshot, store, ports, { allowDiskIdentify: false });
     const postScopeMap = new Map(store.decisions.readScopes().map(s => [`${s.entry_id}\0${s.location_key}`, s]));
-    const draftByGroup = new Map<number, SessionSuggestDraftItem>();
-    if (draft && Array.isArray(draft.items)) {
-      for (const item of draft.items) {
-        if (typeof item.group === "number" && Number.isInteger(item.group) && item.group >= 0 && item.group < initial.uncachedGroups.length) {
-          draftByGroup.set(item.group, item);
-        }
-      }
-    }
 
     const freshByKey = new Map<string, ExternalSessionSuggestion>();
     for (const key of initial.cachedKeys) {
@@ -339,7 +341,8 @@ export async function runAttributionSuggest(
     store.inTransaction(() => {
       for (let idx = 0; idx < initial.uncachedGroups.length; idx++) {
         const group = initial.uncachedGroups[idx]!;
-        const sanitized = sanitizeDraftItem(draftByGroup.get(idx), modelFailed, initial.projectIdsByRef, projectMap);
+        const reason_code = failed.get(idx);
+        const sanitized = sanitizeDraftItem(draftByGroup.get(idx), failed.has(idx), initial.projectIdsByRef, projectMap);
         for (const sessionRow of group.sessions) {
           const liveRow = store.getSession(sessionRow.session_key);
           if (!liveRow || !isSessionInScopeWithMaps(liveRow, postScopeMap, dirMap, workspaces, ports, false)) {
@@ -352,6 +355,7 @@ export async function runAttributionSuggest(
             project_id: sanitized.status === "ready" ? sanitized.chosenProjectId : null,
             alternatives: sanitized.alternativeIds,
             reason: sanitized.reason,
+            ...(reason_code ? { reason_code } : {}),
             evidence: sanitized.evidence,
             input_digest: group.input_digest,
             prompt_version: promptVersion,

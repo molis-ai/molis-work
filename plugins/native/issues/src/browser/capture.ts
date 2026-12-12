@@ -1,15 +1,13 @@
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { codeOf, isAbort, statusOf } from "./dom.js";
 import { issueNote, type IssueNote } from "./note.js";
-import type { Issue, IssuesHost, IssuesPage, PageReport, Pending, QuestionResult, SavedResult } from "./types.js";
+import type { CreatedIssue, Issue, IssuesHost, IssuesPage, PageReport, Pending, QuestionResult, SavedResult, TitledResult } from "./types.js";
 
 const t = globalThis.t;
 
 const UNSENT = "molis:issue-unsent";
-/** Beside the model's own limit: still waiting after this long, the draft is retired first so a late answer cannot save beside one made by hand. */
-const ORGANIZE_LIMIT_MS = 120_000;
 const MODEL_DOWN = ["actions.connection_required", "plugin.model_failed"];
-const NO_WORDS_OF_OURS = ["actions.execution_failed", "plugin.model_output_invalid"];
+const NO_WORDS_OF_OURS = ["actions.execution_failed"];
 
 type Stored = Omit<Pending, "images"> & { shots?: number };
 
@@ -30,7 +28,7 @@ const stored = (): Stored[] => {
 };
 // Why naming did not work, as the person reads it on the row; the words and pictures are kept either way. A refusal with
 // its own reason (a picture over the limit, too many unsaved captures, a model reply Issue cannot use) says it in its own
-// words; a failure with no code of ours, an internal one, or a model answer that was not JSON has no wording worth showing.
+// words, including the model's whole reply when naming failed.
 const failureText = (error: unknown) => {
   const code = codeOf(error);
   if (code && MODEL_DOWN.includes(code)) return issueNote("issues.capture.model-down", { models: true });
@@ -63,9 +61,14 @@ export function installCapture(page: IssuesPage): void {
     state.rows = [issue, ...state.rows.filter((row) => row.id !== issue.id)];
     state.fresh = issue.id;
   };
-  // Undo takes the record back while nobody has changed it, and returns the words to an empty composer.
-  const undo = async (issue: Issue, item: Pending) => {
-    await page.api("discard", { id: issue.id, expected_version: issue.version });
+  // Keep the one-time creation_token strictly in the Undo closure, never in list state.
+  const splitToken = (created: CreatedIssue): { record: Issue; token?: string } => {
+    const { creation_token: token, ...record } = created;
+    return token ? { record, token } : { record };
+  };
+  // Undo takes the record back while nobody has changed it using the one-time creation_token (Decision 88 / Ruling 28 D1), and returns the words to an empty composer.
+  const undo = async (issue: Issue, item: Pending, creationToken: string) => {
+    await page.api("discard", { id: issue.id, creation_token: creationToken });
     state.rows = state.rows.filter((row) => row.id !== issue.id);
     page.render();
     if (!el.desc.value.trim() && !state.images.length) {
@@ -79,11 +82,12 @@ export function installCapture(page: IssuesPage): void {
       await restored;
     } else page.toast(t.text("issues.capture.undone"));
   };
-  const saved = (item: Pending, issue: Issue) => {
+  const saved = (item: Pending, created: CreatedIssue) => {
+    const { record, token } = splitToken(created);
     drop(item);
-    add(issue);
+    add(record);
     page.render();
-    page.toast(t.text("issues.capture.recorded", { title: issue.title }), t.text("issues.capture.undo"), () => undo(issue, item));
+    page.toast(t.text("issues.capture.recorded", { title: record.title }), token ? t.text("issues.capture.undo") : "", token ? () => undo(record, item, token) : null);
   };
   // Retires an unfinished draft. It may have been saved meanwhile: then that record is the result.
   const release = async (item: Pending) => {
@@ -96,22 +100,14 @@ export function installCapture(page: IssuesPage): void {
   const organize = async (item: Pending) => {
     item.state = "organizing";
     delete item.note;
-    item.at = Date.now();
     page.render();
-    let over = false;
-    const live = () => !over && item.state === "organizing" && state.pending.includes(item);
-    const overdue = () => {
-      if (!live()) return;
-      if (Date.now() - item.at <= ORGANIZE_LIMIT_MS) { scope.timeout(overdue, 1000); return; }
-      over = true;
-      release(item).then((already) => { if (already) saved(item, already); else attention(item, issueNote("issues.capture.timed-out")); }, (error: unknown) => attention(item, messageOf(error)));
-    };
-    overdue();
+    const live = () => scope.alive && item.state === "organizing" && state.pending.includes(item);
     try {
       await page.api("prepare", { draft_id: item.id, description: item.text, images: item.images, ...(item.page ? { page: item.page } : {}) });
-      const result = await page.api<SavedResult | QuestionResult>("name-draft", { draft_id: item.id });
+      const result = await page.api<SavedResult | QuestionResult | TitledResult>("name-draft", { draft_id: item.id });
       if (!live()) return;
       if (result.status === "saved") saved(item, result.issue);
+      else if (result.status === "needs_type") { item.card = { title: result.title, type: "" }; attention(item, issueNote("issues.capture.pick-type")); }
       else attention(item, issueNote("issues.capture.need-more", { question: result.question }), "question");
     } catch (error) {
       if (isAbort(error) || !live()) return;
@@ -125,8 +121,16 @@ export function installCapture(page: IssuesPage): void {
   };
   page.submit = async () => {
     if (state.importing || state.restoring || (!el.desc.value.trim() && !state.images.length)) return;
-    const item: Pending = { id: crypto.randomUUID(), text: el.desc.value, images: state.images, page: where(host), at: Date.now() };
-    const cleared = page.pictures(() => []);
+    const item: Pending = { id: crypto.randomUUID(), text: el.desc.value, images: state.images, page: where(host) };
+    // The shared draft may have acquired more images in another window since this view read it.
+    const cleared = page.pictures(items => {
+      const left = items.slice();
+      for (const sent of item.images) {
+        const index = left.findIndex(image => image.name === sent.name && image.data_url === sent.data_url);
+        if (index >= 0) left.splice(index, 1);
+      }
+      return left;
+    });
     state.pending.unshift(item);
     el.desc.value = "";
     state.images = [];
@@ -136,13 +140,15 @@ export function installCapture(page: IssuesPage): void {
     el.desc.focus();
     try { await cleared; await organize(item); } catch (error) { attention(item, messageOf(error)); }
   };
-  const settled = async (item: Pending, issue: Issue, original?: Pending) => {
+  const settled = async (item: Pending, created: CreatedIssue, original?: Pending) => {
+    const { record, token } = splitToken(created);
     drop(item);
-    add(issue);
+    add(record);
     state.current = null;
     state.editing = false;
     await page.back();
-    page.toast(t.text("issues.capture.recorded", { title: issue.title }), original ? t.text("issues.capture.undo") : "", original ? () => undo(issue, original) : null);
+    const canUndo = Boolean(original && token);
+    page.toast(t.text("issues.capture.recorded", { title: record.title }), canUndo ? t.text("issues.capture.undo") : "", canUndo ? () => undo(record, original!, token!) : null);
   };
   page.keep = async (item, data) => {
     const already = await release(item);
@@ -153,7 +159,7 @@ export function installCapture(page: IssuesPage): void {
     page.remember();
     const id = item.id;
     await page.api("prepare", { draft_id: id, description: data.description, images: data.images, ...(item.page ? { page: item.page } : {}) });
-    const issue = await page.api<Issue>("capture", { draft_id: id, title: data.title, type: data.type });
+    const issue = await page.api<CreatedIssue>("capture", { draft_id: id, title: data.title, type: data.type });
     await settled(item, issue, item);
   };
   page.redo = async (item) => {
@@ -161,7 +167,7 @@ export function installCapture(page: IssuesPage): void {
     if (!text.trim() && !shot.length) { page.flag(t.text("issues.composer.need-words")); return; }
     const already = await release(item);
     if (already) return settled(item, already);
-    const next: Pending = { id: crypto.randomUUID(), text, images: shot, page: item.page, at: Date.now() };
+    const next: Pending = { id: crypto.randomUUID(), text, images: shot, page: item.page };
     state.pending[state.pending.indexOf(item)] = next;
     state.current = null;
     state.editing = false;

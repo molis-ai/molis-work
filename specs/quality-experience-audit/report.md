@@ -231,7 +231,7 @@ QEA-29～32 的最新界面验收 `/tmp/quality-audit-sessions-browser-final.log
 
 ### QF-08 / P2：搜索请求取消没有穿过 HTTP 入口
 
-`apps/local-host/src/search-http.ts` 的四条路由及 `web-project-platform-routes.ts` / `web-catalog-routes.ts` 原来都不把断连交给 BoundActionClient。[BL-search-query-abort](../backlog/BL-search-query-abort.md) 的传输缺口成立，但“每次搜索把各来源跑完”需纠正：`horizontal/search/src/index.ts` 的 `catchUp → sync → indexer` 是由 Search owner 维护、供多个查询复用的索引工作，不能随某个查询取消。`docs/horizontal/search.md` 明确没有按查询触发的外部来源协议。
+`apps/local-host/src/search-http.ts` 的四条路由及 `web-project-platform-routes.ts` / `web-catalog-routes.ts` 原来都不把断连交给 BoundActionClient。[BL-search-query-abort](../../docs/backlog-removed.md) 的传输缺口成立，但“每次搜索把各来源跑完”需纠正：`horizontal/search/src/index.ts` 的 `catchUp → sync → indexer` 是由 Search owner 维护、供多个查询复用的索引工作，不能随某个查询取消。`docs/horizontal/search.md` 明确没有按查询触发的外部来源协议。
 
 2026-11-16 深查又确认两处同链缺口：`SearchService.open` 切到个人空间时整体替换 access，丢失原信号；对象读取 catch 会将取消降为不可用并继续查存在。`horizontal/search/src/references.ts:ownerRead` 则把取消吞成 null，直接服务调用方无法区分放弃与对象缺失。根因是传输生命周期、共享索引和单请求读取没有被分别保留。
 
@@ -279,7 +279,7 @@ Host JSON、原件上传原来都没有把断连传给已支持取消的 artifac
 | 候选与当前实现/消费者 | 定制造成的问题 | 事实与规则 owner；处置 | 顺序/成本 |
 | --- | --- | --- | --- |
 | PF-01 对象引用、跨插件呈现：`packages/contracts/src/platform/object-link.ts:12`、`horizontal/surfaces/src/position.ts:20-34`、`apps/local-host/src/surface-slot-http.ts:75,122` 已有受控 plugin-slot；Inbox `plugins/native/inbox/src/browser/client.ts:40`、Risk `plugins/native/risk/src/browser/client.ts:45`、Work Brief `plugins/native/work-brief/src/browser/client.ts:22` 已使用，PPT `plugins/native/ppt/src/plugin.ts:35-45` 经 Pages 公开动作读内容 | 未发现这条 PPT→Pages 路径跨实现直连。组合槽已有 UI contribution 声明、Host 兑现和真实消费者，不能只搜 manifest.ts 就误报未采用，更不应重建底座 | 插件拥有内容/修订；平台拥有位置、身份及授权。保持 surfaceSlot 与 objectLink；新增组合沿相同入口验停用、撤权、对象删除和返回，不开放任意 iframe、不解除 mountDeclared 的 owner 限制 | 保持现有方案 |
-| PF-02 输入的材料来源：旧 parent 固定 sources:false，底栏菜单和来源服务已存在；实施见 QF-24～29 | 已采用父页受控交接和 Coding 消费。首次、后续补充、steer、未知回执、来源撤回、混合材料失败和重挂均有真实路径验收，最终组合 CI 通过 | 平台父页持本人身份获取选择，只在本人发送时交材料引用。回传材料与子页发送使用同一受控入口。Coding 消费 `input.materials` 并保留失败待处理项，复用原菜单及 owner 的大小约束。清理依据见 [BL-composer-frame-sources](../backlog/BL-composer-frame-sources.md) | P1 体验／中 |
+| PF-02 输入的材料来源：旧 parent 固定 sources:false，底栏菜单和来源服务已存在；实施见 QF-24～29 | 已采用父页受控交接和 Coding 消费。首次、后续补充、steer、未知回执、来源撤回、混合材料失败和重挂均有真实路径验收，最终组合 CI 通过 | 平台父页持本人身份获取选择，只在本人发送时交材料引用。回传材料与子页发送使用同一受控入口。Coding 消费 `input.materials` 并保留失败待处理项，复用原菜单及 owner 的大小约束。清理依据见 [BL-composer-frame-sources](../../docs/backlog-removed.md) | P1 体验／中 |
 | PF-03 Memory 会话来源：`apps/local-host/src/memory/memory-sources.ts:13`、`apps/local-host/src/memory/memory-session-binding.ts:51-64`、`apps/local-host/src/memory/memory-runtime.ts:20` 点名 Coding/Assistant | 未来第三调用方须改Host；当前未找到必须提前迁移的第三消费者。用户2026-11-12已批准两消费者例外，详见BL-memory-session-kinds | 平台拥有可信会话身份/授权，插件提供来源可读性/业务状态。按原批准在第三真实消费者出现时一并迁移公开binding、Host mapping和session-clear-plan持久结构；不能只扩字符串或将资格交输入。不记“已平台化” | 按用户已定后续条件保留；P2/高 |
 | PF-04 后台任务：`apps/local-host/src/home-background-tasks.ts:22` 与 mainline；Coding/Images 已贡献，项目引导整理仍只有后台执行 | 有工作却不在任务入口；汇总失败又看似无工作 | 任务状态仍归业务 owner，平台管发现/完整性/可执行命令。接入既有 background_tasks/reports_to，修 QF-04；引导归 [BL-107](../backlog/BL-107.md) | P1体验/中 |
 | PF-05 设置：`packages/contracts/src/platform/settings.ts:16,30` 有层级/CAS/request_id；SDK现行拒绝沙箱settings_entries | 有合同不等于作者可用；用户2026-11-08已将沙箱设置兑现明确后置，当前拒绝是边界，不是应删除的过度防御。BL38-1与BL44-6不可混作同一完成项 | 设置业务规则归owner，平台管声明、继承呈现和调用。按原路线补Runtime并迁一个真实消费者后再推广；本轮已检查并保持拒绝，不建全局配置仓，不声称底座已全面采用 | 按用户已定后续条件保留；P2/高 |
@@ -301,7 +301,7 @@ PF-03/05/07/13 是采用或职责收口候选，即使目前只有一个实际�
 
 平台基础和主要插件已有正常入口、持久写入与回归证据。本轮改造达到 spec 的内部完整目标。整套 Molis Work 达到内部完整及可发布还需要各需求的原验收，逐项依据如下。
 
-最终候选索引的 57 份活跃 spec 均指向现行文件，包括第 36 批合后修复与对话和执行的流式体验。收尾拉取的 `517a4d78fa` 增加项目删除、待办与生图一致性 spec，合并预检索引共 58 份。原产品验收以各自编号和证据判断。逐屏打磨的十项 P0 缺陷已随 #2110 合入，第 36A 批沿原排期。 [第 36 批合后修复](../batch-36-audit-fixes/spec.md) · [对话与执行流式体验](../conversation-execution-ui/spec.md) · [主干新增 spec](https://github.com/molis-ai/molis-work/blob/517a4d78fa0f9abb4f673ac606932c003c4f2147/specs/architecture-review-fixes/spec.md) · [逐屏打磨](../screen-polish/spec.md)
+最终候选索引的 57 份活跃 spec 均指向现行文件，包括第 36 批合后修复与对话和执行的流式体验。收尾拉取的 `517a4d78fa` 增加项目删除、待办与生图一致性 spec，合并预检索引共 58 份。原产品验收以各自编号和证据判断。逐屏打磨的十项 P0 缺陷已随 #2110 合入，第 36A 批沿原排期。 [第 36 批合后修复](../archive/batch-36-audit-fixes/spec.md) · [对话与执行流式体验](../conversation-execution-ui/spec.md) · [主干新增 spec](https://github.com/molis-ai/molis-work/blob/517a4d78fa0f9abb4f673ac606932c003c4f2147/specs/architecture-review-fixes/spec.md) · [逐屏打磨](../screen-polish/spec.md)
 
 | 需求族 | 当前实现与证据层级 | 剩余实际结果 |
 | --- | --- | --- |
@@ -338,11 +338,11 @@ PF-03/05/07/13 是采用或职责收口候选，即使目前只有一个实际�
 | [BL-943](../backlog/BL-943.md) | 双 Goal 窗格探针 main 为 47/48，候选为 35/36，低于原预算 60/58。候选逐次授权及拒绝后的实际读写已复验 | 工程验收已通过，合入后按原流程清理。持续使用原预算检验，移除「必须先实施目录代次」的假定依赖 |
 | [BL-inbox-update-blocks-host](../../docs/backlog-removed.md) | 第 120 批隔离 Home 复验。独立请求在写至第 3～4 条时返回，二十条固定结果中位 2,438 ms，Inbox 重读一次。取消保留第一条已提交记录，剩余重试各写一次 | 同一候选 Full 已通过，固定规则与宿主持续阻塞的工程部分可在合入后结算。真实模型、实际部署多项目负载按原性能验收继续 |
 | BL-360（main 第39批已归档） | 最新主干已实现 owner 的 `decisions/readMany`、版本与持久决定；本轮旧投影被覆盖 | 接受主干删除，迁移并保留 QEA-21/22 的撤权、重启及三个界面反证；合并交集复验中，不复活重复待办 |
-| [BL-search-query-abort](../backlog/BL-search-query-abort.md) | 第五批已补 HTTP/个人空间/引用 signal，真实取消与共享索引测试通过，见 QF-08 | 已纠正原正文的索引前提，最终 CI 通过，可在合入后按原流程结算 |
+| [BL-search-query-abort](../../docs/backlog-removed.md) | 第五批已补 HTTP/个人空间/引用 signal，真实取消与共享索引测试通过，见 QF-08 | 已纠正原正文的索引前提，最终 CI 通过，可在合入后按原流程结算 |
 | [BL-home-events-endpoint-unused](../../docs/backlog-removed.md) | 第 41 批删两条无生产调用的旧 POST 转发及只读放行。隔离 Home 验旧地址 404 且触发零读取和零写入，MCP 正常使用现行动作 | 8 文件 50 项定向及最终组合通过，可在合入后结算工程遗留 |
-| [BL-first-screen-duplicate-requests](../backlog/BL-first-screen-duplicate-requests.md) | 第 62 批修复后，窄宽两条正常流只读取一次 Placement，再打开及移动同一个原件。真实首屏的旧 Home Events POST 为零 | 首屏样本及最终组合通过，两项工程部分可在合入后结算。隐藏侧栏文档的加载归原 BL |
+| [BL-first-screen-duplicate-requests](../../docs/backlog-removed.md) | 第 62 批修复后，窄宽两条正常流只读取一次 Placement，再打开及移动同一个原件。真实首屏的旧 Home Events POST 为零 | 首屏样本及最终组合通过，两项工程部分可在合入后结算。隐藏侧栏文档的加载归原 BL |
 | BL-plugin-release-module-source（main 第 103 批已结清） | 已有明确待用户决定，涉及库内保留内容及恢复路径 | 保留决定；“现在通常用不到”不等于授权删库/兼容机制（第 103 批 103-1 #2205 已对 `HOST_BUILD_TRUST` 内置插件停写 `module_source`，保留第三方恢复与旧行合法读取） |
-| [BL-composer-frame-sources](../backlog/BL-composer-frame-sources.md) | 父页受控交接及 Coding 的首次、后续、steer、未知回执、撤回与重新挂载已有实际验收 | 最终组合通过，可在合入后收口。父页身份与共享组件职责见 PF-02 和 QF-24 |
+| [BL-composer-frame-sources](../../docs/backlog-removed.md) | 父页受控交接及 Coding 的首次、后续、steer、未知回执、撤回与重新挂载已有实际验收 | 最终组合通过，可在合入后收口。父页身份与共享组件职责见 PF-02 和 QF-24 |
 | [BL-107](../backlog/BL-107.md) | 引导已经 Host 后台执行，缺后台任务登记 | 收窄为登记/进度/返回入口，复用现有任务贡献，不新做执行引擎；新main已注明45/57批排期，保留该归属 |
 | [BL-177](../backlog/BL-177.md) | 第 34 批已合入，原 BL 已标部分实现。索引中的「尚未实现」已按现行 spec 更新 | 保留已安排的场景与来源缺口，实际整合随后续，原本人验收继续 |
 | [BL-b42-followups](../archive/bl-b42-followups/spec.md) | ③ 地址消费与 Home 草稿回执以及 ④ 共用导航控件均有本地实操和最终候选验收。① 本轮修复了文字调用的结果有效性 | ③④随 #2101 合入归档。① 用量采集归 Observation，②、⑤–⑧由 #2271 完成 |
@@ -472,7 +472,7 @@ Full #1035在24片通过后暴露Goals整页的预期文案未同步，第33片�
 
 #2094的账号入口采用现行Auth合同：`apps/local-host/src/account-auth-http.ts:10-35` 三条固定可信HTTP入口，`horizontal/account/src/authentication.ts:37-65` 负责登录世代、权限/取消复核及Host句柄映射，`authentication-protocol.ts:70-77` 负责一次性授权换取，工作台只消费公共结果；中央账号与验证码事实仍在Auth。保留主干实现和原批资源许可，不将其计作本轮改造。唯一冲突在几何失败诊断，采用主干完整测试文件，QEA-10独立回归保留。新基线的构建、相关账号/正常入口回归及最终CI结果见PR。
 
-#2102补入[后台提供方缺口](../backlog/BL-work-line-background-provider-gaps.md)、[同拍汇报合并](https://github.com/molis-ai/molis-work/blob/e985e19aec4fbe21c93f5ad73f3dd43925e02656/specs/backlog/BL-work-line-report-batch.md)、[本人认可入口待决定](../backlog/BL-b32-acceptance-entry.md)。分别接PF-04采用缺口、助理汇报连续性及既有可信决定依赖；不新建平行BL、不替用户作出认可入口决定。初始527条统计保持历史快照，同步累计新增的5条不混进原分类数字。
+#2102补入[后台提供方缺口](../backlog/BL-work-line-background-provider-gaps.md)、[同拍汇报合并](https://github.com/molis-ai/molis-work/blob/e985e19aec4fbe21c93f5ad73f3dd43925e02656/specs/backlog/BL-work-line-report-batch.md)、[本人认可入口待决定](../../docs/backlog-removed.md)。分别接PF-04采用缺口、助理汇报连续性及既有可信决定依赖；不新建平行BL、不替用户作出认可入口决定。初始527条统计保持历史快照，同步累计新增的5条不混进原分类数字。
 
 新基线完整构建、包边界和健康门禁通过（输入断言248→245）。整合6文件中5文件通过：账号client15、session23、Host安全18、几何1、Goals快照56（另2个原录制开关用例跳过）。到达页18项中16通过，方向键切换及快速切换两个场景在简介aria-busy结束前超时；保持原断言和超时单独复核，2/2通过（72.5秒）。首次超时保留为未确认根因的运行失败，不声称已修复；最终CI仍须覆盖完整到达页文件。
 
@@ -977,7 +977,7 @@ QF-58 实施和验收记录。`apps/local-host/src/installed-plugin-lifecycle.ts
 
 `apps/workbench/src/scripts/client/placement.ts:594,636,652` 在脚本装配时直接请求真实关联，随后首次可见的重绘又进入同一入口。两个独立构建的浏览器记录都包含重复请求。默认、全插件和示例项目的两种语言、冷和热均有两次。默认和示例样本来自同一主文档，两个 200 回答各 254 B，发生在页面加载前。现行浏览器记录里，原 BL 还包括的 `/api/home/events` 重复 POST 已无调用。
 
-第 62 批删掉装配中的独立读取，保留首次可见、重新聚焦和失效后的原读取。关联资料和归属继续由 Placement 提供，Workbench 沿同一路径显示和打开原件。QEA-135 随现有个人资料放入项目真实流程核首次读取次数、原件打开与后续移动。用户进入原首页即可打开关联资料。页面少发一次相同读取，工作台少维护一个初始化入口。[原重复读取 BL](../backlog/BL-first-screen-duplicate-requests.md) 待本批和最终组合验收收口。
+第 62 批删掉装配中的独立读取，保留首次可见、重新聚焦和失效后的原读取。关联资料和归属继续由 Placement 提供，Workbench 沿同一路径显示和打开原件。QEA-135 随现有个人资料放入项目真实流程核首次读取次数、原件打开与后续移动。用户进入原首页即可打开关联资料。页面少发一次相同读取，工作台少维护一个初始化入口。[原重复读取 BL](../../docs/backlog-removed.md) 待本批和最终组合验收收口。
 
 完整构建通过。正常个人空间建资料、用到项目、首页一次读取、继续编辑和移动在 1440 与 390 均通过（`quality-audit-b62-package.log`）。真实静态资源保持 66 条路径，工作台脚本少 4 B。沿拟定清单的同源 HTTP 测量再次小幅减少，现有组合候选相对实际主干的首屏最大净增为冷 8,704 B、热 1,039 B，两个词包及申请审核的路径范围相同。项目选择页热加载净减 319–321 B。见 `quality-audit-b62-{assets,observed-first-screen}.json`，真实冷、热请求次数纳入随后浏览器复验。
 

@@ -2,36 +2,32 @@ import assert from "node:assert/strict";
 import { mkdtemp, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, runningProjectPluginPlatforms } from "@molis-ai/molis-work-app-local-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createPluginRuntimeReleaseArtifact, SqlitePluginRuntimeReleaseArtifactRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { bindActionHandler, defineSettingsActions, parsePluginManifest, parsePluginPackageManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 function definition(name: string, key: string, options: {
-  next?: true; link?: string; start?(): Promise<void>; preflight?(): Promise<void>;
+  link?: string; start?(): Promise<void>;
 } = {}): PluginDefinition {
   const plugin_id = testPluginUuid(`com.example.admission.${name}`);
-  const action = (operation: string) => ({ capability_id: `${plugin_id}.settings.${operation}`, version: 1, title: operation, description: operation, permissions: [] });
+  const action = (operation: string) => ({ capability_id: `${plugin_id}.settings.${operation}`, title: operation, description: operation, permissions: [] });
   const { read, write } = defineSettingsActions({ scope: "project", read: action("read"), write: { ...action("write"), effect: "local_write" } });
   return {
-    manifest: { kind: "app", plugin_uuid: plugin_id, name, version: options.next ? "2.0.0" : "1.0.0",
-      publisher: { publisher_id: "admission", signature: "settings-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "index.js" }],
-      permissions: [], capabilities: { provides: [], consumes: [] }, ui: { contributions: [] },
+    manifest: { kind: "app", plugin_uuid: plugin_id, name, 
+      publisher: { publisher_id: "admission" }, entrypoints: [{ deployment: "local", entrypoint: "index.js" }],
+      permissions: [], capabilities: { provides: [] }, ui: { contributions: [] },
       artifacts: { produces: [], consumes: [], ...(options.link ? { links: [{ kind: options.link, role: "output" as const }] } : {}) },
       actions: [read, write], settings_entries: { entries: [{ key, title: { key: `${plugin_id}.settings.title` }, layers: ["project"], schema: { type: "string" } }],
-        read: { capability_id: read.capability_id, version: read.version }, write: { capability_id: write.capability_id, version: write.version } },
-      ...(options.next ? { upgrade_compatibility: { compatible_from_versions: ["1.0.0"] } } : {}),
+        read: { capability_id: read.capability_id }, write: { capability_id: write.capability_id } },
     },
     async start() {
       await options.start?.();
       return { kind: "app", actions: [bindActionHandler(read, () => ({ values: [] })), bindActionHandler(write, () => ({ values: [] }))] };
     },
-    ...(options.preflight ? { validateUpgrade: options.preflight } : {}),
   };
 }
 
@@ -47,8 +43,8 @@ test("SPC-C01: public Manifest parsing validates setting text, layers and the ow
     change(copy);
     return () => parsePluginManifest(copy);
   };
-  assert.throws(changed(draft => { draft.settings_entries!.read.version++; }), pathOfRefusal("settings_entries.read"));
-  assert.throws(changed(draft => { draft.actions![1]!.action!.input_schema = { type: "object" }; }), pathOfRefusal("settings_entries.write"));
+  assert.throws(changed(draft => { Reflect.set(draft.settings_entries!.read, "capability_id", "missing.read"); }), pathOfRefusal("settings_entries.read"));
+  assert.throws(changed(draft => { Reflect.set(draft.actions![1]!.action!, "input_schema", { type: "object" }); }), pathOfRefusal("settings_entries.write"));
   // 113 W1-d: a settings write declares local_write or destructive; reading or starting a program is not a settings write.
   for (const effect of ["read", "exec", "external_send"] as const) {
     assert.throws(changed(draft => { Reflect.set(draft.actions![1]!.action!, "effect", effect); }), pathOfRefusal("settings_entries.write"), effect);
@@ -63,11 +59,6 @@ test("SPC-C01: public Manifest parsing validates setting text, layers and the ow
   assert.throws(() => parsePluginPackageManifest({ ...manifest, kind: "integration" }), pathOfRefusal("settings_entries"));
 });
 
-function usingDb<T>(path: string, run: (db: DatabaseSync) => T): T {
-  const db = new DatabaseSync(path);
-  try { return run(db); } finally { db.close(); }
-}
-
 // Batch 109-3: every plugin is installed once, in the Home's one install table (`<Home>/plugin-runtime/plugin-runtime.db`), and runs in each
 // partition that enables it. The per-project install tables and the Home Runtime for ordinary plugins these cases were first written over are
 // gone, so "the project and the Home" became two partitions over the one table.
@@ -79,12 +70,12 @@ async function setup(t: TestContext) {
   ]);
   const admitted = new Set<PluginDefinition>();
   const host = new MolisWorkLocalHost({ homeDirectory: directory, completeText: null, pluginFixtures: { installed: admitted } });
+  host.configurePersonalPlanning(directory, withMolisWorkProjectCatalog);
   t.after(async () => { try { await host.close(); } finally { await rm(directory, { recursive: true, force: true }); } });
-  /** The Home's one install table, where every partition's installations and their archived releases are kept. */
-  const installs = join(directory, "plugin-runtime", "plugin-runtime.db");
+  /** The Home's one install table (`home/home.db`), where every partition's installations and their stored Manifests live. */
+  const installs = join(directory, "home", "home.db");
   const archive = (definition: PluginDefinition) => {
     admitted.add(definition);
-    usingDb(installs, db => new SqlitePluginRuntimeReleaseArtifactRepository(db).save(createPluginRuntimeReleaseArtifact(definition.manifest, "export {}")));
   };
   return {
     installs, archive,
@@ -94,7 +85,7 @@ async function setup(t: TestContext) {
       const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
       await host.localPersonContext(reference);
       return host.withProject(reference, async running => {
-        const platform = await runningProjectPlatform(running.store, running.project_id);
+        const [platform] = await runningProjectPluginPlatforms(running.store, running.project_id);
         assert.ok(platform);
         const runtime = platform.runtime;
         return { runtime, library: project.database_path, archive,
@@ -124,25 +115,26 @@ test("SPC-C01 109: different plugins may declare the same setting key, in one pa
   }
   await a.runtime.stop(record.install_id);
   assert.equal((await a.runtime.start(record.install_id)).install.state, "running", "starting again is not refused by the others' keys");
-  // Artifact names still have one owner across the Home: a second plugin with the same link kind is refused in either partition.
-  for (const partition of [a, b]) {
-    assert.throws(() => partition.install(definition("other-link", "sample.distinct", { link: "sample.output" })),
-      { code: "plugin.definition_conflict", message: /链接种类 sample\.output 已由/ });
+  // S-82 (User 2026-12-08 ruling, Decision 70): link kinds are also scoped by `(plugin_uuid, kind)`, so distinct plugins declaring the same link kind install and start cleanly.
+  for (const [label, partition] of [["other-link-a", a], ["other-link-b", b]] as const) {
+    const peer = partition.install(definition(label, "sample.distinct", { link: "sample.output" }));
+    assert.equal(peer.state, "installed");
+    assert.equal((await partition.runtime.start(peer.install_id)).install.state, "running");
   }
-  assert.throws(() => b.install(definition("delta", "sample.shared", { link: "sample.output" })), (error: unknown) =>
-    error instanceof ActionError && error.code === "plugin.definition_conflict" && !error.message.includes("设置键"), "the refusal names the link kind, never the setting key");
+  const delta = b.install(definition("delta", "sample.shared", { link: "sample.output" }));
+  assert.equal((await b.runtime.start(delta.install_id)).install.state, "running");
 });
 
-test("SPC-C01 109: a version switch may add a key another plugin declares, and keeps working whatever the other does", { timeout: 60_000 }, async t => {
+test("SPC-C01 109: a replacement may add a key another plugin declares, and keeps working whatever the other does", { timeout: 60_000 }, async t => {
   const world = await setup(t), project = await world.partition(0), elsewhere = await world.partition(1);
-  const first = definition("first", "sample.original"), upgraded = definition("first", "sample.contested", { next: true });
+  const first = definition("first", "sample.original"), upgraded = definition("first", "sample.contested");
   const previous = project.install(first);
   await project.runtime.start(previous.install_id);
   const rival = elsewhere.install(definition("rival", "sample.contested"));
   await elsewhere.runtime.start(rival.install_id);
   world.archive(upgraded);
   const moved = await project.runtime.upgrade({ install_id: previous.install_id, definition: upgraded });
-  assert.equal(moved.install.version, "2.0.0");
+  assert.equal(moved.install.install_id, previous.install_id, "the same installation");
   assert.equal(project.runtime.get(previous.install_id).state, "running");
   assert.equal(elsewhere.runtime.get(rival.install_id).state, "running");
   const claimant = elsewhere.install(definition("claimant", "sample.original"));
@@ -157,7 +149,7 @@ test("SPC-C01 109-3: an unreadable partition library does not stop another parti
   try {
     assert.equal(a.install(definition("local", "sample.local")).state, "installed");
     assert.equal(a.install(definition("linked", "sample.linked", { link: "sample.unread" })).state, "installed");
-    assert.throws(() => a.install(definition("again", "sample.local", { link: "sample.unread" })),
-      { code: "plugin.definition_conflict", message: /链接种类 sample\.unread 已由/ }, "and artifact names are still checked across the Home");
+    assert.equal(a.install(definition("again", "sample.local", { link: "sample.unread" })).state, "installed",
+      "link kinds are scoped by (plugin_uuid, kind), so another plugin declaring the same link kind installs cleanly");
   } finally { await rename(aside, b.library); }
 });

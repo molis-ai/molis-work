@@ -10,7 +10,8 @@ import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/mol
 import { functionsActions, ruleFunctionAction, functionContextActions } from "@molis-ai/molis-work-module-judgment-rules";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JudgmentRuleRecord, JudgmentRulePrimitive, JudgmentRuleCriteria, TypeSafeProvider, TypeSafeEvaluateResult } from "@molis-ai/molis-work-contracts/modules/functions";
-import { withFunctionsService, withFunctionsServiceAsync } from "../apps/local-host/dist/judgment-rules-host.js";
+import { withFunctionsService } from "../apps/local-host/dist/judgment-rules-host.js";
+import { withFunctionsServiceAsync } from "./fixtures/functions-service.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 
 const caller: ActionCallContext = { actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["functions:invoke"] };
@@ -52,7 +53,7 @@ test("saved rules are system actions without a project, preserve uncertainty and
       records.push(record);
       const definition = ruleFunctionAction(record);
       const discovered = (await client.discover(caller)).find(action => action.capability_id === definition.capability_id)!;
-      assert.equal(discovered.version, definition.version);
+      assert.equal(discovered.capability_id, definition.capability_id);
       assert.equal(discovered.provider.kind, "system");
       const result = await client.invoke(caller, definition, { content: "judge this" }) as { primitive: string; config_hash: string; data: unknown };
       assert.equal(result.primitive, primitive);
@@ -84,7 +85,7 @@ test("saved rules are system actions without a project, preserve uncertainty and
     options.provider.evaluate = originalProvider;
     const beforeDenied = calls.value;
     await assert.rejects(client.invoke({ ...caller, permissions: [] }, definition, { content: "no grant" }), { code: "actions.forbidden" });
-    await assert.rejects(client.invoke(caller, { ...definition, version: 9 }, { content: "wrong version" }), { code: "actions.missing" });
+    await assert.rejects(client.invoke(caller, { capability_id: "functions.rule.missing" }, { content: "missing rule" }), { code: "actions.missing" });
     await assert.rejects(client.invoke({ ...caller, project_id: "forged" }, definition, { content: "scope" }), { code: "actions.scope_mismatch" });
     options.env.TYPESAFE_API_KEY = "";
     const disconnected = (await client.discover(caller)).find(action => action.capability_id === definition.capability_id)!;
@@ -144,17 +145,17 @@ test("global invocation of a saved rule by the Host action client and by MCP use
     await external.connect(new StdioClientTransport({ command: process.execPath, args: ["--import", "tsx",
       fileURLToPath(new URL("./fixtures/system-functions-mcp-server.ts", import.meta.url)), home, origin], stderr: "pipe" }));
     const tools = await external.listTools();
-    const directoryName = "molis_work_v1_action_functions.list__v1";
+    const directoryName = "molis_work_v1_action_functions.list";
     assert.ok(tools.tools.some(tool => tool.name === directoryName));
-    const authoringCatalog = await external.callTool({ name: "molis_work_v1_action_functions.authoring.catalog__v1", arguments: {} });
+    const authoringCatalog = await external.callTool({ name: "molis_work_v1_action_functions.authoring.catalog", arguments: {} });
     assert.notEqual(authoringCatalog.isError, true, JSON.stringify(authoringCatalog));
     assert.ok(Array.isArray((authoringCatalog.structuredContent as { catalog: { destinations: unknown[] } }).catalog.destinations));
-    const usages = await external.callTool({ name: "molis_work_v1_action_functions.authoring.usages__v1", arguments: { id: record.id } });
+    const usages = await external.callTool({ name: "molis_work_v1_action_functions.authoring.usages", arguments: { id: record.id } });
     assert.notEqual(usages.isError, true, JSON.stringify(usages));
     assert.deepEqual((usages.structuredContent as { usages: unknown[] }).usages, []);
     const directory = await external.callTool({ name: directoryName, arguments: {} });
     assert.ok((directory.structuredContent as { functions: { function_key: string }[] }).functions.some(row => row.function_key === record.function_key));
-    const result = await external.callTool({ name: "molis_work_v1_action_functions.invoke__v1", arguments: { function_key: record.function_key, input: "external MCP" } });
+    const result = await external.callTool({ name: "molis_work_v1_action_functions.invoke", arguments: { function_key: record.function_key, input: "external MCP" } });
     assert.notEqual(result.isError, true, JSON.stringify(result));
     assert.equal(JSON.parse((result.content as { text: string }[])[0]!.text).data.choice, "yes");
     assert.equal(calls.value, before + 2, "the Host action client and MCP each run this same resident provider once");
@@ -186,8 +187,8 @@ test("system judgments use the selected TypeSafe account and a disconnected sele
   try {
     runWithMolisWorkHome(home, () => createLazyFileSecretStore(home).put(OLD_FIXED_SLOT, "fixture-old-key"));
     const [first, second] = withConnectorConnections(home, store => [
-      store.createToken({ serviceId: "typesafe", displayName: "Account A", token: "fixture-account-a" }),
-      store.createToken({ serviceId: "typesafe", displayName: "Account B", token: "fixture-account-b" }),
+      store.createToken({ serviceId: "model-api", displayName: "Account A", token: "fixture-account-a" }),
+      store.createToken({ serviceId: "model-api", displayName: "Account B", token: "fixture-account-b" }),
     ]);
     bindTypeSafeConnection(home, first!.connection_id);
     const record = withFunctionsService(home, service => {

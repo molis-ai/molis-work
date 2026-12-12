@@ -1,5 +1,6 @@
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,7 +16,7 @@ import type {
 import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { PLUGIN_ROUTE_PREFIX } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
+import { afterTransaction, ArtifactsModule, onVersionStoreWrite, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import {
   DEMO_PROJECT_ID,
   LocalProjectDatabase,
@@ -52,17 +53,16 @@ function manifestFor(input: {
   const hasInputs = (input.inputs ?? []).length > 0;
   return {
     plugin_uuid: input.id,
-    version: "1.0.0",
     name: input.id,
     kind: "app",
-    publisher: { publisher_id: "molis", signature: `${input.id}-binding` },
+    publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [
       { permission: "ui:register", reason: "注册视图" },
       ...(hasOutputs ? [{ permission: "artifact:write", reason: "发布端口值" }] : []),
       ...(hasInputs ? [{ permission: "artifact:read", reason: "读取输入" }] : []),
     ],
-    capabilities: { provides: [], consumes: [] },
+    capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] },
     // Port values are process items: exchange data kept out of the 成果库 (artifact-positioning A2).
     process_items: {
@@ -337,64 +337,79 @@ test('committed changes to a port\'s process item refresh existing inputs across
   const consumer: PluginDefinition = { ...base, async start(context) { return { ...await base.start(context) as PluginAppContribution,
     onUpstreamReady: (_inputs, delivery) => { delivery.beforeEffect(); contexts.push(delivery); },
     onUpstreamUnavailable: () => { unavailable++; onUnavailable.resolve(); } }; } };
-  const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-  // W4-09-03: the watcher is told about writes in this process; its only timer is the slow fallback for other processes.
-  const intervals: number[] = [], setIntervalBefore = globalThis.setInterval;
-  globalThis.setInterval = ((handler: Parameters<typeof setInterval>[0], ms?: number, ...rest: unknown[]) => { intervals.push(ms ?? 0); return setIntervalBefore(handler, ms, ...rest); }) as typeof setInterval;
+  const afterWatcher = () => new Promise<void>(resolve => afterTransaction(store.db, resolve));
+  // The next write to the project's 成果库/过程项, as everyone listening in this process hears it: a listener added after the
+  // watcher's is told after it, so once this resolves the watcher has read the journal for that write and handed on what changed.
+  const heard = () => {
+    const told = Promise.withResolvers<void>(), stop = onVersionStoreWrite(store.db, () => { stop(); afterTransaction(store.db, told.resolve); });
+    return async () => { await told.promise; await platform.wiring.drain(); };
+  };
+  // A few turns of the event loop: an announcement not held back for an open transaction would have been read by then.
+  const turns = async () => { for (let turn = 0; turn < 4; turn++) await new Promise(resolve => setImmediate(resolve)); };
   try {
-    try {
-      await platform.start([
-        { definition: definitionFor(manifestFor({ id: PRODUCER, outputs: ['payload'] }), recorder, services => { outputs = (services as { outputs: PluginOutputsClient }).outputs; }) },
-        { definition: consumer },
-      ]);
-    } finally { globalThis.setInterval = setIntervalBefore; }
-    assert.ok(intervals.every(ms => ms >= 30_000), `W4-09-03: no interval shorter than the fallback (${intervals.join(', ')})`);
+    await platform.start([
+      { definition: definitionFor(manifestFor({ id: PRODUCER, outputs: ['payload'] }), recorder, services => { outputs = (services as { outputs: PluginOutputsClient }).outputs; }) },
+      { definition: consumer },
+    ]);
     platform.wiring.bind({ project_id: DEMO_PROJECT_ID, target_plugin_id: CONSUMER, target_port: 'payload',
       source_plugin_id: PRODUCER, source_port: 'payload', origin: 'user', actor_id: 'tester' });
+    const firstHeard = heard();
     const first = outputs.publish({ port: 'payload', content: { kind: 'inline', payload: 'first' } }).artifact;
     await platform.wiring.drain(); assert.equal(contexts.length, 1);
-    // Let the watcher establish its cursor; repeating the current projection is idempotent.
-    await delay(1100); assert.equal(contexts.length, 1);
+    // The watcher reads the write and establishes its cursor; repeating the current projection is idempotent.
+    await firstHeard(); assert.equal(contexts.length, 1);
     store.db.prepare('INSERT INTO project_root (project_id, created_at) VALUES (?, ?)').run('other-board', new Date().toISOString());
     const originalEvaluate = platform.wiring.evaluateAll.bind(platform.wiring); let refreshes = 0;
     platform.wiring.evaluateAll = () => { refreshes++; originalEvaluate(); };
     store.appendEvent({ eventId: 'other-project-artifact', projectId: 'other-board', actorId: 'tester', type: 'artifact.published',
       objectType: 'artifact', objectId: 'unrelated@1', reason: 'Other project', payload: {}, at: new Date().toISOString() });
-    await delay(1100); assert.equal(refreshes, 0, 'another project does not invalidate this input graph');
+    await afterWatcher(); assert.equal(refreshes, 0, 'another project does not invalidate this input graph');
     assert.throws(() => createPluginPlatform({ actions: pluginActions(store, DEMO_PROJECT_ID), project_id: DEMO_PROJECT_ID,
       actor_id: 'tester', db: store.db, journal: other, artifacts, processItems, ui: new UiHost(), home: null,
       privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) }), /当前项目连接/u);
     store.db.exec('BEGIN IMMEDIATE');
-    processItems.commands.markUnavailable({ project_id: DEMO_PROJECT_ID, actor_id: 'tester', ...first, reason: 'rolled back' });
-    await delay(1100);
+    const rolledBackHeard = heard();
+    processItems.commands.markUnavailable({ actor_id: 'tester', ...first, reason: 'rolled back' });
+    await turns(); await platform.wiring.drain();
     assert.equal(unavailable, 0); assert.equal(contexts[0]!.signal.aborted, false);
-    store.db.exec('ROLLBACK'); await delay(1100);
+    store.db.exec('ROLLBACK'); await rolledBackHeard();
     assert.equal(unavailable, 0); contexts[0]!.beforeEffect();
     assert.equal(processItems.query.getArtifactVersion(DEMO_PROJECT_ID, first)!.availability, 'available');
 
     other.db.exec('BEGIN IMMEDIATE');
-    remote.commands.markUnavailable({ project_id: DEMO_PROJECT_ID, actor_id: 'tester', ...first, reason: 'removed remotely' });
-    await delay(1100); assert.equal(unavailable, 0, 'uncommitted work on another connection is invisible');
-    // W4-09-03: the commit on another connection is announced, not found by the 30-second fallback (this test stops at 18 s).
-    const committedAt = Date.now(); other.db.exec('COMMIT'); await onUnavailable.promise;
-    assert.ok(Date.now() - committedAt < 1000, 'the input learns of the commit within a second');
+    remote.commands.markUnavailable({ actor_id: 'tester', ...first, reason: 'removed remotely' });
+    await afterWatcher(); await platform.wiring.drain();
+    assert.equal(unavailable, 0, 'uncommitted work on another connection is invisible');
+    other.db.exec('COMMIT'); await onUnavailable.promise;
     assert.equal(unavailable, 1); assert.equal(contexts[0]!.signal.aborted, true);
     assert.equal(platform.wiring.status(CONSUMER).status, 'missing');
 
     const second = outputs.publish({ port: 'payload', content: { kind: 'inline', payload: 'second' } }).artifact;
     await platform.wiring.drain(); assert.equal(contexts.length, 2);
     onUnavailable = Promise.withResolvers<void>();
-    remote.commands.archiveVersion({ project_id: DEMO_PROJECT_ID, actor_id: 'tester', ...second });
+    // This writer shares neither the Host's connection nor its in-process listeners.
+    execFileSync(process.execPath, ["--input-type=module", "-e", `
+      import { LocalSqliteStorage } from "@molis-ai/molis-work-storage";
+      import { ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
+      const [file, project, version_uuid] = process.argv.slice(1);
+      const store = new LocalSqliteStorage(file);
+      try {
+        new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event),
+          eventCursor: id => store.eventCursor(id) }).commands.archiveVersion({
+            actor_id: "tester", project_id: project, version_uuid });
+      } finally { store.close(); }
+    `, join(directory, "board.db"), DEMO_PROJECT_ID, second.version_uuid]);
     await onUnavailable.promise; assert.equal(unavailable, 2);
     assert.equal(processItems.query.getArtifactVersion(DEMO_PROJECT_ID, second)!.lifecycle_state, 'archived');
     outputs.publish({ port: 'payload', content: { kind: 'inline', payload: 'third' } });
     await platform.wiring.drain(); assert.equal(contexts.length, 3);
     await platform.supervisor.restart(CONSUMER); await platform.wiring.drain();
     assert.equal(contexts.length, 4, 'a new activation receives the existing fixed input');
-    assert.throws(() => contexts[2]!.beforeEffect()); contexts[3]!.beforeEffect();
+    assert.throws(() => contexts[2]!.beforeEffect(), { code: "plugin.port_binding_invalid" }); contexts[3]!.beforeEffect();
     await platform.closeCoordination(); assert.equal(contexts[3]!.signal.aborted, true);
+    const closedHeard = heard();
     outputs.publish({ port: 'payload', content: { kind: 'inline', payload: 'after close' } });
-    await delay(1100); assert.equal(contexts.length, 4); assert.equal(unavailable, 2);
+    await closedHeard(); await afterWatcher(); assert.equal(contexts.length, 4); assert.equal(unavailable, 2);
   } finally {
     if (store.db.inTransaction) store.db.exec('ROLLBACK');
     if (other.db.inTransaction) other.db.exec('ROLLBACK');

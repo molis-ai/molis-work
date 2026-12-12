@@ -1,8 +1,9 @@
 import {
-  AGENT_PROMPT_LAYERS, BUSINESS_HOST_TOOLS, BUSINESS_SUBAGENT_HOST_TOOLS,
+  AGENT_PROMPT_LAYERS, SUBMIT_RESULT_TOOL, BUSINESS_HOST_TOOLS, BUSINESS_SUBAGENT_HOST_TOOLS,
   type AgentManifest, type AgentRoleDeclaration, type AgentSubagentRoleDeclaration, type AgentSubagentsDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { PluginDeclarationProblem } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { assertJsonSchema } from "./json-schema.js";
 import { validToken, validVersion } from "./declaration-problems.js";
 import { skillFieldProblems } from "./skill-declarations.js";
 
@@ -134,6 +135,13 @@ function reviewRoles(agent: AgentManifest, promptIds: ReadonlySet<string>): Revi
 /** One role that passed the identity check: its workspace, execution and prompts. */
 function agentRoleProblems(agent: AgentManifest, role: AgentRoleDeclaration, promptIds: ReadonlySet<string>): string[] {
   const problems: string[] = [];
+  if (Boolean(role.host_tools?.includes(SUBMIT_RESULT_TOOL)) !== (role.result_schema !== undefined)
+    || (role.result_schema !== undefined && role.result_schema?.type !== "object")) {
+    problems.push(`角色 ${role.role_id} 的提交工具需要声明对象结果格式`);
+  } else if (role.result_schema) {
+    try { assertJsonSchema(role.result_schema, (_kind, reason) => { throw new Error(reason); }); }
+    catch (error) { problems.push(`角色 ${role.role_id} 的结果格式无效：${error instanceof Error ? error.message : String(error)}`); }
+  }
   if (role.workspace !== undefined && role.workspace !== "required" && role.workspace !== "none" && role.workspace !== "business") {
     problems.push(`Agent 角色 ${role.role_id} 的工作区声明无效`);
   }
@@ -189,7 +197,7 @@ function agentSkillProblems(agent: AgentManifest): Array<string | PluginDeclarat
   const problems: Array<string | PluginDeclarationProblem> = [];
   const skills = new Set<string>();
   for (const skill of agent.skills ?? []) {
-    if (!validToken(skill.skill_id) || !validVersion(skill.version)) {
+    if (!validToken(skill.skill_id)) {
       problems.push("Agent 方法声明不合法");
       continue;
     }
@@ -237,6 +245,7 @@ function agentSubagentProblems(
       problems.push(`子 Agent 角色重复：${child.role_id}`);
       continue;
     }
+    if (child.host_tools?.includes(SUBMIT_RESULT_TOOL)) problems.push("子 Agent 没有独立的结果提交契约");
     childRoles.add(child.role_id);
     problems.push(...subagentRoleProblems(subagents, child, promptIds, workspaceParents));
   }

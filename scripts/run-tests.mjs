@@ -3,7 +3,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { availableParallelism } from "node:os";
 import { relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { acquireSlot } from "./machine-slot.mjs";
+import { acquireLight, acquireSlot } from "./machine-slot.mjs";
 import { prepareIsolatedTestEnv } from "./ci-linux-probe/run.mjs";
 
 // node scripts/run-tests.mjs [options] [files…]       without files: every test file, the `.mjs` boundary checks included
@@ -23,16 +23,19 @@ import { prepareIsolatedTestEnv } from "./ci-linux-probe/run.mjs";
 //                           given): one declaring `// @requires-platform darwin`, or one whose cases include some skipped unless on
 //                           darwin (hasMacOnlyCases in scripts/ci-linux-probe/select.mjs, which the security-invariants gate reads
 //                           the same way), so the macOS job runs them without a hand-kept list.
+//   --fail-on-all-skipped   treat a file whose every test case skipped (0/N executed) as a failure instead of a pass
 //   --exclude-gate-meta     leave out CI/gate/health/runner self-tests (scripts/run-tests/strata.mjs) before --shard picks.
 //   --exclude-visual-audit  leave out the full-screen VUX crawl tests (scripts/run-tests/strata.mjs) before --shard picks.
+//   --allow-long            run locally even when the files are expected to take more than 30 minutes (refused otherwise, before
+//                           queuing: a run that long holds a machine slot while every other checkout waits)
 // Any other `--` option is handed to `node --test` (e.g. `--test-name-pattern=…`).
 // One file: one `node --test` process, as before. Several files: each file runs alone in its own process with its own
 // MOLIS_WORK_HOME and secret store (this script again, with that one file), several at once (scripts/run-tests/pool.mjs).
 // Heavy local batches (4+ files, any `.e2e.test.*` browser test, sharded runs, or `--gate-rules`) share the global machine slot
 // with builds and health checks. Under Decision 85 (T0 fast loop), 1..3 explicit non-browser unit test files without `--shard` or
-// `--gate-rules` bypass the global slot so inner-loop tests finish in seconds without queueing behind other worktrees.
+// `--gate-rules` skip that queue so inner-loop tests finish in seconds, a few at a time per checkout (machine-slot.mjs acquireLight).
 // --gate-rules <JSON> runs the selected CI self-tests. An empty string requests the complete gate suite.
-const USAGE = "usage: run-tests.mjs [--jobs <n>] [--browser-jobs <n>] [--timeout-seconds <n>] [--verbose] [--retries <n>] [--bail] [--shard <k>/<n>] [--skip-macos-only] [--with-macos-cases] [--gate-rules <JSON>] [--exclude-gate-meta] [--exclude-visual-audit] [node --test options] [files…]";
+const USAGE = "usage: run-tests.mjs [--jobs <n>] [--browser-jobs <n>] [--timeout-seconds <n>] [--verbose] [--retries <n>] [--bail] [--fail-on-all-skipped] [--shard <k>/<n>] [--skip-macos-only] [--with-macos-cases] [--gate-rules <JSON>] [--exclude-gate-meta] [--exclude-visual-audit] [--allow-long] [node --test options] [files…]";
 const die = (message) => { console.error(`run-tests: ${message}\n${USAGE}`); process.exit(2); };
 const whole = (name, value, least) => {
   const number = Number(value);
@@ -48,12 +51,14 @@ const options = {
   verbose: false,
   retries: 0,
   bail: false,
+  failOnAllSkipped: false,
   shard: undefined,
   skipMacosOnly: false,
   withMacosCases: false,
   excludeGateMeta: false,
   gateRules: undefined,
   excludeVisualAudit: false,
+  allowLong: false,
 };
 const targets = [], testArgs = [];
 const args = process.argv.slice(2);
@@ -74,6 +79,8 @@ for (let index = 0; index < args.length; index++) {
   else if (name === "--gate-rules") options.gateRules = value() ?? die("--gate-rules needs a selection");
   else if (name === "--exclude-visual-audit") options.excludeVisualAudit = true;
   else if (name === "--bail") options.bail = true;
+  else if (name === "--fail-on-all-skipped") options.failOnAllSkipped = true;
+  else if (name === "--allow-long") options.allowLong = true;
   else if (name === "--shard") {
     const shard = /^(\d+)\/(\d+)$/.exec(value() ?? "");
     if (!shard || Number(shard[1]) < 1 || Number(shard[1]) > Number(shard[2])) die(`--shard needs <k>/<n> with 1 <= k <= n, not "${args[index]}"`);
@@ -99,11 +106,34 @@ if (options.withMacosCases) {
   }
 }
 const label = targets.length ? targets.join(", ").slice(0, 90) : (options.gateRules === undefined ? "all tests" : "gate self-tests");
-// Decision 85 (T0 fast loop): 1..3 explicit non-browser unit test files without sharding bypass the global heavy machine slot
-// so inner-loop test runs finish in seconds without queueing behind builds or suites in other worktrees.
+const fromEnvironment = (name, fallback) => process.env[name] === undefined ? fallback : whole(name, process.env[name], 1);
+const defaultJobs = process.env.CI === "true" ? Math.max(1, Math.min(6, Math.floor(availableParallelism() / 2))) : 1;
+const jobs = options.jobs ?? fromEnvironment("MOLIS_WORK_TEST_JOBS", defaultJobs);
+const browserJobs = Math.min(jobs, options.browserJobs ?? fromEnvironment("MOLIS_WORK_TEST_BROWSER_JOBS", 2));
+const root = fileURLToPath(new URL("..", import.meta.url));
+// A local run that would hold a machine slot for more than LONG_RUN_MINUTES keeps every other checkout waiting that long (one
+// run of 892 files held a slot for over two hours): refuse it before queuing unless --allow-long says it is meant. The estimate
+// uses the durations this checkout recorded, else the CI shard weights, else a guess. CI, shards, gate self-tests and 1..3 files
+// are exempt.
+const LONG_RUN_MINUTES = 30;
+if (process.env.CI !== "true" && !options.allowLong && !options.shard && options.gateRules === undefined && (targets.length === 0 || targets.length > 3)) {
+  const { durationsFile, plan, readDurations } = await import("./run-tests/pool.mjs");
+  const { readWeights } = await import("./run-tests/shard.mjs");
+  const planned = targets.length ? targets : (await readdir("tests")).filter(name => /\.test\.(ts|mjs)$/.test(name)).map(name => `tests/${name}`);
+  const entries = planned.map((file) => { const name = relative(root, resolve(file)).split("\\").join("/"); return { file: name, browser: /\.e2e\.test\./.test(name) }; });
+  const minutes = Math.round(plan(entries, readDurations(durationsFile(root)), readWeights(root)).reduce((sum, entry) => sum + entry.expected, 0) / jobs / 60);
+  if (minutes > LONG_RUN_MINUTES) {
+    console.error(`run-tests: ${planned.length} files would take about ${minutes} min at ${jobs} at a time, holding a machine slot that long while other checkouts wait (more than ${LONG_RUN_MINUTES} min is refused locally). Run the tests your change needs (node scripts/affected-tests.mjs --run), leave the full suite to CI (docs/system/PARALLEL-DEVELOPMENT.md section 7), or pass --allow-long if this run is really meant.`);
+    process.exit(2);
+  }
+}
+// Decision 85 (T0 fast loop): 1..3 explicit non-browser unit test files without sharding skip the heavy queue, so inner-loop
+// test runs finish in seconds without queueing behind builds or suites in other worktrees. acquireLight lets only a few such runs
+// go at once per checkout and per machine; a further one (a loop starting single files in parallel) queues like a heavy batch.
 const isLightweightT0 = targets.length > 0 && targets.length <= 3 && !options.shard && options.gateRules === undefined
   && targets.every((file) => !/\.e2e\.test\./.test(file));
-if (!isLightweightT0) await acquireSlot("test", { label });
+if (isLightweightT0) await acquireLight("test", { label });
+else await acquireSlot("test", { label });
 if (!targets.length) {
   const files = (await readdir("tests")).filter(name => /\.test\.(ts|mjs)$/.test(name)).sort().map(name => `tests/${name}`);
   if (!files.length) die("no test files found in tests/");
@@ -113,7 +143,6 @@ if (!targets.length) {
     targets.push(...gateRuleFiles(files, options.gateRules));
   }
 }
-const root = fileURLToPath(new URL("..", import.meta.url));
 if (options.skipMacosOnly) {
   const { isMacOnlyTest } = await import("./ci-linux-probe/select.mjs");
   const kept = targets.filter(file => !isMacOnlyTest(root, resolve(file)));
@@ -139,10 +168,6 @@ if (!targets.length && !options.shard) {
   console.log("run-tests: 0 of 0 files passed (no applicable files)");
   process.exit(0);
 }
-const fromEnvironment = (name, fallback) => process.env[name] === undefined ? fallback : whole(name, process.env[name], 1);
-const defaultJobs = process.env.CI === "true" ? Math.max(1, Math.min(6, Math.floor(availableParallelism() / 2))) : 1;
-const jobs = options.jobs ?? fromEnvironment("MOLIS_WORK_TEST_JOBS", defaultJobs);
-const browserJobs = Math.min(jobs, options.browserJobs ?? fromEnvironment("MOLIS_WORK_TEST_BROWSER_JOBS", 2));
 if (options.shard) {
   const { index, count } = options.shard;
   const { planShards, readWeights, describeShards } = await import("./run-tests/shard.mjs");
@@ -165,10 +190,10 @@ if (nativeToolchain && targets.some(file => relative(root, resolve(file)) === "t
   process.env.RUSTUP_TOOLCHAIN = nativeToolchain;
 }
 
-// A one-file shard, or a single file with an explicit timeout or retries, still needs the coordinator's timeout, retries and timed summary.
-if (targets.length > 1 || options.shard || options.retries > 0 || options.hasExplicitTimeout) {
+// A one-file shard, or a single file with an explicit timeout, retries, or --fail-on-all-skipped, still needs the coordinator's summary and verdict.
+if (targets.length > 1 || options.shard || options.retries > 0 || options.hasExplicitTimeout || options.failOnAllSkipped) {
   const { runParallel } = await import("./run-tests/pool.mjs");
-  process.exitCode = await runParallel(root, targets, { jobs, browserJobs, timeoutSeconds: options.timeoutSeconds, testArgs, verbose: options.verbose, retries: options.retries, bail: options.bail, inOrder: Boolean(options.shard) });
+  process.exitCode = await runParallel(root, targets, { jobs, browserJobs, timeoutSeconds: options.timeoutSeconds, testArgs, verbose: options.verbose, retries: options.retries, bail: options.bail, inOrder: Boolean(options.shard), failOnAllSkipped: options.failOnAllSkipped });
 } else {
   // Test processes, including spawned web servers, inherit an isolated credential
   // home. Production's Keychain selection and existing ciphertext stay untouched.

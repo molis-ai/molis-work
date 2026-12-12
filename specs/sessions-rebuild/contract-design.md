@@ -1,6 +1,6 @@
 # Sessions 来源与历史的合同设计（路线书 22）
 
-状态：设计稿，2026-11-05 写，2026-11-06 按用户定的八项改完（第 13 节，决策记录在[需求 §8](spec.md#8-决策记录)）；合同片 C-1～C-3 与 P-1 已随 #2001、#2038 合入。2026-11-15 第 34 批实现 `horizontal/sessions` 服务、10 家适配、归属建议、搜索与工作台界面，同步回写第 3.1、3.2、7.2、9.3、9.5、12、14 节。
+状态：设计稿，2026-11-05 写，2026-11-06 按用户定的八项改完（第 13 节，决策记录在[需求 §8](spec.md#8-决策记录)）；合同片 C-1～C-3 与 P-1 已随 #2001、#2038 合入。2026-11-15 第 34 批实现 `horizontal/sessions` 服务、10 家适配、归属建议、搜索与工作台界面，同步回写第 3.1、3.2、7.2、9.3、9.5、12、14 节。2026-12-09 又按现行目录合同（`packages/contracts/src/modules/projects.ts` 的 `projects.directories.*`，批 113 D-10 两层模型；旧的 `projects.workspaces.*` 已随 #1979 删除）改了第 7.3、8.1、9 节里提到目录动作的几处；`add_input`、`remove_input`、`set_output` 这几个名字也不再存在，现名是 `add`、`remove`、`set_access`、`set_default`、`repair`、`map_source`、`unmap_source`、`set_instructions`，读用 `get`。其余各节没有逐句重核，动手实现前仍以代码与合同为准。
 
 ## 0. 这份稿子做什么
 
@@ -490,14 +490,16 @@ export interface ExternalSessionEntry {
   position: string;              // 不透明、稳定；日志追加后旧位置不变
   role: "you" | "tool" | "tool_step" | "note";
   at: string | null;
-  text: string;                  // 单条最多 64 KB
+  text: string;                  // 工具和模型的话单条最多 64 KB；本人说的话不截，见下
   truncated: boolean;
   step?: { name: string; status: "ok" | "failed" | "unknown" };
+  part?: { of: string; index: number; count: number }; // 只给本人以外的读取方：超过 64 KB 的一条分段返回
 }
 ```
 
 - 四种 `role` 对应定样 A 的「你／工具／工具步骤／说明」。工具的隐藏推理不输出。附件不读，写一条 `note`。
 - 一页文字合计不超过 256 KB，到了就提前结束，用 `older_cursor` 接着读。
+- **本人说的话（`you`）不截（决定 91），人看全文、AI 分段读（用户 2026-12-10 裁定）**：本人读取时整条原样返回，超过 256 KB 的一条独占一页。本人以外的读取方（`agent`、`workflow`、`mcp`、`plugin`、经委托的 `user`）拿到超过 64 KB 的一条时，按 UTF-8 字符边界分成不超过 64 KB 的段，每段有自己的 `position`（不透明）并带 `part`：`of` 是整条的位置，`index` 从 0 数，`count` 是段数。段照常进页，一页仍不超过 256 KB；用 `newer_cursor`（或 `from: { after }`）读下一段，`older_cursor` 读前一段。各段拼起来就是整条，不删不改。`of` 也能当游标：`before`、`around` 落在第一段，`after` 落在最后一段。密钥先在整条上脱敏再分段；会话内搜索在整条上找，命中按所在的段给出位置和范围。
 - **读到一半断了**：已读的照常返回，`read_state: "partial"`，`stopped` 写码和位置。**一条都没读到**：抛错，码见第 9.3 节，不返回空页。
 - `session_key` 不在索引里、已在目录范围外、或不归调用者当前项目：一律 `sessions.not_found`，不透露它存在。来源整个没允许，本人调用时才报 `sessions.not_allowed`，别的受众还是 `sessions.not_found`。
 - **会话内搜索**：原文不落盘，所以每次在来源上流式扫。一次最多扫 32 MB，超了 `scanned_all: false`，用 `search.next_cursor` 接着扫。同一会话的解析结果可放进程内短缓存，键含文件大小与修改时间，不写库。
@@ -664,7 +666,7 @@ export interface ExternalSessionScopeSetInput {
 
 云端来源多核一条：连接仍在且 `enabled`（`ports.connections.current`）。
 
-**目录关系变了谁通知。** 服务导出 `directoriesChanged()`，宿主在目录关系的每个写入口之后调：`projects.workspaces.add`、`repair`、`unlink`，项目删除，以及 `context_bind` 里的目录写入。它做两件事：取消已不在范围内的在跑任务，调 `searchChanged()`。漏调不会放出原文，因为上面的尾检是现算的；只影响后台任务和搜索索引何时收窄。
+**目录关系变了谁通知。** 服务导出 `directoriesChanged()`，宿主在目录关系的每个写入口之后调：`projects.directories.*` 里改目录的各动作（`add`、`remove`、`set_default`、`repair`、`map_source` 等）经 `changeDirectories` 提交之后，项目删除，以及 `context_bind` 里的目录写入。现在目录关系的这些入口在 `apps/local-host/src/project-catalog.ts` 里已统一包一层 `notifyAfter`，调 `apps/local-host/src/sessions-live.ts` 的 `notifySessionsDirectoriesChanged`，终端绑定走同文件的 `terminalContextBinder`。它做两件事：取消已不在范围内的在跑任务，调 `searchChanged()`。漏调不会放出原文，因为上面的尾检是现算的；只影响后台任务和搜索索引何时收窄。
 
 后台发现的依据是读取范围这条记录，不是留住某次调用的授权：它要跨重启接着读，而 `retainBackgroundAuthority` 不跨重启。需求 §1.2 也要求已有许可不因重启重问。Host 关停时取消全部任务；启动时把上一轮没读完的来源排回队列，从 `session_sources` 的进度接着读。
 
@@ -752,7 +754,7 @@ export interface SessionProjectSnapshot {
 
 宿主的 `withCatalog`（`apps/local-host/src/web-catalog-access.ts`）是异步借用一条长开连接，`projects.read` 就是包一层：回调在 `withCatalog` 里同步跑。Host 关停时 `withCatalog` 抛错，`projects.read` 随之失败，读取不返回内容，发现这一批不写，都按被取消处理。
 
-快照里的项目和目录来自 `ProjectsQueryApi`，这是 `packages/contracts/src/modules/projects.ts` 的公开合同，`modules/private-work-context` 用的同一份。不用 `projects.workspaces.list@1`：它只回当前项目，要全局关系就得按项目逐个调（N52 那一类）。
+快照里的项目和目录来自 `ProjectsQueryApi`，这是 `packages/contracts/src/modules/projects.ts` 的公开合同，`modules/private-work-context` 用的同一份。不用 `projects.directories.get@1`：它只回当前项目的目录，要全局关系就得按项目逐个调（N52 那一类）；`ProjectsQueryApi.listWorkspaceDirectory()` 一次给全部（`apps/local-host/src/sessions-ports.ts` 的快照里就这样取）。
 
 `listRuntimeContextBindings()` 是 `modules/private-work-context` 已有的读取，宿主放进快照。Sessions 不读它的表，也不回写。
 
@@ -771,8 +773,8 @@ export interface ProjectWorkspaceDirectoryRecord extends ProjectWorkspaceRef {
 
 | 写入口 | 算不算本人建的 |
 | --- | --- |
-| `projects.workspaces.add`、`add_input`、`set_output`（本人，只给 `user`；`set_output` 选已有目录时也认领） | 算 |
-| `repair`（本人） | 不改：只挪目录行，关系原来算不算照旧 |
+| `projects.directories.add`，以及 `set_default`、`map_source` 里给路径或已有目录的写法（本人，只给 `user`；写法 `explicit`，`bound_by` 记本人，已有关系也会被改记为本人认领，`modules/projects/src/workspace.ts` 的 `link`／`member`） | 算 |
+| `projects.directories.repair`（本人） | 不改：只挪目录行，关系原来算不算照旧 |
 | Onboarding 选目录（`web-onboarding.ts`） | 算 |
 | 工作树目录授权（`system-agent-service.ts` 的 `authorizeWriterDirectory`，经本人审查通过） | 算 |
 | `context_bind`（`project-binding-commands.ts` 的两处 `upsertWorkspaceMembership`） | 不算 |
@@ -858,7 +860,7 @@ export interface MolisWorkRuntimeContextUnbindResult {
 
 `identify` 同时给出工作树根的相对路径。会话目录每轮发现时重新认一次，已关联目录在目录表摘要变化时认一次，一个目录一次，都放 `session_directories`（`kind` 分会话目录与已关联目录）。worktree 已删时目录不存在，`identify` 返回空，走第 9 行；这只发生在读取范围是「所有目录」时，`linked_projects` 下它不在范围内（第 7.1 节）。
 
-单次历史选择、同名目录、相似标题、「只有一个候选」都不进这张表（需求 §1.3）。现役 MCP 的 `RuntimeProjectResolution` 用 `recent_project`、`session_title` 这类线索打分，这里不复用，它的结果只算建议。
+单次历史选择、同名目录、相似标题、「只有一个候选」都不进这张表（需求 §1.3）。现役 MCP 的 `RuntimeProjectResolution` 按关联文件夹与同一 Runtime 最近确认的项目给建议（F2 已删去按名字打分），这里不复用，它的结果只算建议。
 
 ### 8.3 合同形状
 

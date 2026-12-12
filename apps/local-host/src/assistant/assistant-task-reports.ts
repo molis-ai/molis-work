@@ -1,3 +1,4 @@
+import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { BACKGROUND_TASK_DONE_STATES, exactBoundActionView, type ActionReference, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { BackgroundTaskRow, BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
@@ -45,17 +46,14 @@ interface ReportPorts {
   retryDelayMs?: number;
 }
 
-/** The least time between two reads of one project's table. */
+/** R8, §7 C7: existing spacing for table reads and retry backoff. It never limits the number of attempts. */
 const LOOK_MS = 1000;
-/** Maximum tasks reported in one combined round so the message stays well under MAX_TEXT. */
+/** R8, §7 C2/C7: one report page. Every remaining task stays pending for the following round. */
 const REPORT_BATCH_LIMIT = 20;
-/** Bounded transient retries per project before waiting for the next real project change. */
-const MAX_TRANSIENT_RETRIES = 5;
 const BUSY_REPORT_CODES = new Set(["assistant.state", "assistant.busy", "agent.session_busy", "assistant.runtime_busy"]);
 const NOTICE_ONLY_REPORT_CODES = new Set([
   "agent.model_not_configured",
   "assistant.model_missing",
-  "assistant.budget",
   "assistant.character_unavailable",
   "assistant.executor_unavailable",
   "assistant.unsupported",
@@ -116,7 +114,7 @@ export class AssistantTaskReports {
   #scheduleRetry(projectId: string, failures: number): void {
     this.#clearRetry(projectId);
     const baseMs = this.ports.retryDelayMs ?? this.ports.lookMs ?? LOOK_MS;
-    const delay = Math.max(0, baseMs * failures);
+    const delay = Math.min(MAX_TIMER_MS, Math.max(0, baseMs * failures));
     const timer = setTimeout(() => {
       this.#retryTimers.delete(projectId);
       if (this.#closed) return;
@@ -159,12 +157,9 @@ export class AssistantTaskReports {
         } catch {
           const failures = (this.#failures.get(projectId) ?? 0) + 1;
           this.#failures.set(projectId, failures);
-          if (!this.#closed && failures <= MAX_TRANSIENT_RETRIES) {
+          if (!this.#closed) {
             this.#pending.add(projectId);
             this.#scheduleRetry(projectId, failures);
-          } else {
-            this.#clearRetry(projectId);
-            this.#pending.delete(projectId);
           }
         }
       }
@@ -251,7 +246,7 @@ export class AssistantReportRounds {
       const code = String((error as { code?: unknown } | undefined)?.code ?? "");
       // The round could not start yet: the report waits for the next change.
       if (BUSY_REPORT_CODES.has(code)) return "later";
-      // Permanent refusals (no model, budget, unavailable character/executor) cannot start a round: still tell the person once.
+      // Permanent refusals (no model, unavailable character/executor) cannot start a round: still tell the person once.
       // Any other error is transient: propagate so neither noticeReceipts nor #told silently swallows the report.
       if (!NOTICE_ONLY_REPORT_CODES.has(code)) throw error;
     }
@@ -313,6 +308,7 @@ export function reportOnlyAuthority(authority: AgentStartAuthority): AgentStartA
       direct: () => false,
       check: async (action, input) => { await readable(action); await all.check?.(action, input); },
       invoke: async (action, input, signal, memorySelection) => { await readable(action); return all.invoke(action, input, signal, memorySelection); },
+      ...(all.budgetSkills ? { budgetSkills: all.budgetSkills.bind(all) } : {}),
     };
     return client;
   } };

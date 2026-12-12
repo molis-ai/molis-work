@@ -32,7 +32,9 @@ export type CallMessage =
   /** A function of the other side this side no longer holds. */
   | { readonly t: "release"; readonly ref: number }
   /** The outcome of a promise this side sent inside a value (`marshal.ts`), by the number it sent it as. */
-  | { readonly t: "resolve"; readonly promise: number; readonly outcome: Outcome };
+  | { readonly t: "resolve"; readonly promise: number; readonly outcome: Outcome }
+  /** An AbortSignal this side sent inside a value (`marshal.ts`) aborted with `reason`. */
+  | { readonly t: "abort"; readonly signal: number; readonly reason: unknown };
 
 /** Worker → Host (the ExtensionHost's main thread adds `plugin`). */
 export type FromWorker =
@@ -47,7 +49,7 @@ export type ToWorker = CallMessage;
 /** Host → ExtensionHost process. */
 export type ToExtensionHost =
   /** Start the plugin's worker and load its code; `entry` is an absolute path under a code root. */
-  | { readonly t: "load"; readonly plugin: string; readonly entry: string }
+  | { readonly t: "load"; readonly plugin: string; readonly entry: string; readonly textProvider?: unknown; readonly proxy?: string }
   | { readonly t: "unload"; readonly plugin: string }
   | { readonly t: "to_worker"; readonly plugin: string; readonly message: ToWorker };
 
@@ -61,6 +63,8 @@ export type FromExtensionHost =
 /** What a plugin's worker is given at start. */
 export interface WorkerStart {
   readonly entry: string;
+  /** The Host's UI text provider encoded as Host function refs, installed before importing the plugin's entry. */
+  readonly textProvider?: unknown;
   /** The worker's mailslot (`mailslot.ts`): every Host message reaches the worker here, so it can take one while it is blocked. */
   readonly signal: SharedArrayBuffer;
   readonly mailslot: MessagePort;

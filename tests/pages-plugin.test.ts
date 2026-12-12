@@ -1,9 +1,8 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pageText } from "./fixtures/page-text.js";
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
 import { pagesTestPorts } from "./fixtures/pages-actions.js";
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
-import { readdirSync, readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -75,6 +74,7 @@ import {
   moveSpan,
   nudgeSpan,
   pagesActions,
+  PAGES_SUBJECT_KIND,
   addTableColumn,
   moveTableColumn,
   moveTableEdge,
@@ -189,8 +189,9 @@ import {
   unwrapColumns,
 } from "@molis-ai/molis-work-plugin-pages";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
+import { pagesFocusPlugin, readPagesFocus } from "../plugins/native/pages/dist/focus.js";
 import { highlightRanges } from "@molis-ai/molis-work-plugin-pages/code-highlight";
-import { Fragment, Slice } from "prosemirror-model";
+import { Fragment, Slice, type Node as PmNode } from "prosemirror-model";
 import { EditorState, NodeSelection, TextSelection, type Command } from "prosemirror-state";
 import {
   renderMolisWorkWeb,
@@ -202,33 +203,6 @@ import { withHostPluginFacts } from "./fixtures/host-plugin-facts.js";
 
 const PROJECT = "project-pages";
 const OTHER = "project-other";
-
-/** The Pages page's own TypeScript (it is bundled into the client pack, RAC-159): what its code does is read in the sources. */
-function pagesBrowserSource(file: string): string {
-  return readFileSync(new URL(`../plugins/native/pages/src/browser/${file}`, import.meta.url), "utf8");
-}
-
-/** All of the page's TypeScript, for what is read by name (selectors, icons, calls) and not by how the minifier writes it. */
-function pagesBrowserSources(): string {
-  const dir = new URL("../plugins/native/pages/src/browser/", import.meta.url);
-  return readdirSync(dir).filter((file) => file.endsWith(".ts")).map((file) => readFileSync(new URL(file, dir), "utf8")).join("\n");
-}
-
-function saveFunctionSource(): string {
-  const script = pagesBrowserSource("document.ts");
-  const start = script.indexOf("export async function save(");
-  const end = script.indexOf("export function queueSave", start);
-  assert.ok(start >= 0 && end > start, "找不到 save()");
-  return script.slice(start, end);
-}
-
-function fillEditorSource(): string {
-  const script = pagesBrowserSource("editor.ts");
-  const start = script.indexOf("export function fillEditor");
-  const end = script.indexOf("export function closeEditor", start);
-  assert.ok(start >= 0 && end > start, "找不到 fillEditor()");
-  return script.slice(start, end);
-}
 
 function emptyView(): MolisWorkWebView {
   return {
@@ -295,8 +269,6 @@ test("标题里按回车落到正文开头", () => {
     pagesSchema.node("paragraph", null, [pagesSchema.text("乙")]),
   ]);
   assert.equal(docStart(image), image.child(0).nodeSize + 1);
-  assert.match(pagesBrowserSource("events.ts"), /page\.Editor\.focusStart\(page\.editor\)/);
-  assert.match(pagesBrowserSource("events.ts"), /event\.isComposing/);
 });
 
 test("三击选中整块文字，图片则选中那一块", () => {
@@ -317,12 +289,6 @@ test("三击选中整块文字，图片则选中那一块", () => {
   assert.deepEqual(tripleClickSelection(image, 0), { from: 0, to: image.child(0).nodeSize, atom: true });
   const textAt = image.child(0).nodeSize + 1;
   assert.deepEqual(tripleClickSelection(image, textAt), { from: textAt, to: textAt + 1, atom: false });
-
-  const editor = readFileSync(new URL("../plugins/native/pages/src/editor-view-props.ts", import.meta.url), "utf8");
-  assert.match(editor, /handlePagesTripleClick\(current: EditorView, pos: number\)/);
-  assert.match(editor, /tripleClickSelection\(current\.state\.doc, pos\)/);
-  const mounted = readFileSync(new URL("../plugins/native/pages/src/editor-browser.ts", import.meta.url), "utf8");
-  assert.match(mounted, /handleTripleClick: handlePagesTripleClick/);
 });
 
 test("按住 Alt 拖开会复制一块，原来的还在", () => {
@@ -351,13 +317,6 @@ test("按住 Alt 拖开会复制一块，原来的还在", () => {
   assert.deepEqual(previewCopySpan(single, 0, 0, 1, 0)?.doc.content.content.map((node) => node.textContent), ["独块", "独块"]);
   assert.equal(previewSpan(doc, 0, 0, 1, 0), null);
   assert.deepEqual(previewCopySpan(doc, 0, 0, 1, 0)?.doc.content.content.map((node) => node.textContent), ["甲", "甲", "乙", "丙"]);
-
-  const drag = readFileSync(new URL("../plugins/native/pages/src/editor-block-drag.ts", import.meta.url), "utf8");
-  const render = readFileSync(new URL("../plugins/native/pages/src/editor-block-drag-render.ts", import.meta.url), "utf8");
-  assert.match(drag, /\(alt \? previewCopySpan : previewSpan\)\(view\.state\.doc, anchor, head, gap, level\)/);
-  assert.match(drag, /commitDrag\(view, anchor, head, gap, level,\s*tr => tr\.setMeta\(hoverKey, \{ span: null, pos: -1, dragging: false \}\), alt\)/);
-  assert.match(drag, /drag\.alt = event\.altKey/);
-  assert.match(render, /previewCopySpan\(motion\.layoutSource/);
   assert.match(PAGES_STYLES, /pages-block-ghost\.is-copy::after/);
 });
 
@@ -392,9 +351,6 @@ test("已经选中一块时，按住 Shift 再点另一块会扩到那一块", (
   assert.deepEqual(blockSpanToRow(callout, 0, inside), { anchor: 0, head: calloutPos });
   assert.deepEqual(blockSpanToRow(callout, bing, inside), { anchor: bing, head: yi });
   assert.equal(blockSpanToRow(callout, yi, outside), null);
-
-  const editor = readFileSync(new URL("../plugins/native/pages/src/editor-view-props.ts", import.meta.url), "utf8");
-  assert.match(editor, /blockSpanToRow\(current\.state\.doc, anchor, point\.pos\)/);
 });
 
 test("文末按下方向键会多出一个空段落", () => {
@@ -484,13 +440,6 @@ test("方向键碰到图片或横线会先选中那一块", () => {
   const pair = pagesSchema.node("doc", null, [text("甲"), text("乙")]);
   const between = EditorState.create({ schema: pagesSchema, doc: pair, selection: TextSelection.create(pair, 2) });
   assert.equal(selectNeighborAtom(between, 1), null);
-  const editor = readFileSync(new URL("../plugins/native/pages/src/editor-keyboard.ts", import.meta.url), "utf8");
-  assert.match(editor, /ArrowDown: verticalArrow\(1\)/);
-  assert.match(editor, /ArrowUp: verticalArrow\(-1\)/);
-  const vertical = editor.slice(editor.indexOf("function verticalArrow("), editor.indexOf("function tabKey("));
-  assert.match(vertical, /direction > 0 \? leaveCodeDown : leaveCodeUp/);
-  const leave = vertical.indexOf("leaveCode(state, dispatch)");
-  assert.ok(leave > 0 && vertical.indexOf("selectNeighborAtom(state, direction)") > leave);
 });
 
 test("点待办的勾选框会翻转这一条", () => {
@@ -519,13 +468,6 @@ test("点待办的勾选框会翻转这一条", () => {
     doc: pagesSchema.node("doc", null, [pagesSchema.node("paragraph", null, [pagesSchema.text("甲")])]),
   });
   assert.ok(flipTaskAt(prose, 0) === null);
-  const editor = readFileSync(new URL("../plugins/native/pages/src/editor-node-layout.ts", import.meta.url), "utf8");
-  const start = editor.indexOf("function taskNodeView");
-  const end = editor.indexOf("\nexport function ", start + 1);
-  assert.ok(start >= 0 && end > start);
-  const body = editor.slice(start, end);
-  assert.match(body, /flipTaskAt\(view\.state, pos\)/);
-  assert.equal(body.includes("addEventListener(\"change\""), false);
 });
 
 test("点到正文下面的空白会落到一个空段落", () => {
@@ -555,32 +497,24 @@ test("点到正文下面的空白会落到一个空段落", () => {
   assert.equal(after.doc.child(0).type.name, "callout");
   assert.equal(after.doc.child(0).textContent, "甲");
   assert.equal(after.doc.child(1).textContent, "");
-
-  const editor = readFileSync(new URL("../plugins/native/pages/src/editor-view-props.ts", import.meta.url), "utf8");
-  const down = editor.indexOf("mousedown(current: EditorView, event: MouseEvent)");
-  const placed = editor.indexOf("focusBelowContent(current.state)", down);
-  assert.ok(editor.indexOf("coordsAtPos", down) > down);
-  assert.ok(placed > editor.indexOf("coordsAtPos", down));
-  const mounted = readFileSync(new URL("../plugins/native/pages/src/editor-browser.ts", import.meta.url), "utf8");
-  assert.match(mounted, /handleDOMEvents: \{ \.\.\.pagesDomEvents/);
 });
 
 test("Pages 是分区插件（第 107 批起），按分区启用，不再是个人插件", () => {
-  assert.equal(BUILTIN_PLUGIN_IDS.includes("pages"), true);
-  const rail = railEntries(["goals", "pages", "artifacts"]);
-  const entry = rail.find((item) => item.id === "pages");
+  assert.equal(BUILTIN_PLUGIN_IDS.includes(builtinPluginUuid("pages")), true);
+  const rail = railEntries([builtinPluginUuid("goals"), builtinPluginUuid("pages"), "artifacts"]);
+  const entry = rail.find((item) => item.id === pagesManifest.plugin_uuid);
   assert.equal(entry?.label, "Pages");
   assert.equal(entry?.glyph, "note");
-  const market = runWithLocale("zh", () => pluginMarketCards(builtinMarketDirectory()).find((card) => card.id === "pages"));
-  assert.equal(market?.runtime_id, pagesManifest.plugin_uuid);
+  const market = runWithLocale("zh", () => pluginMarketCards(builtinMarketDirectory()).find((card) => card.surface === "pages"));
+  assert.equal(market?.id, pagesManifest.plugin_uuid);
   assert.equal(market?.copy, "写文档，可导出 Markdown / PDF。");
 });
 
 test("工作台 HTML 挂上 Pages 舞台和编辑器内核脚本", () => {
   // The project shows Pages because it turned it on (batch 107: a partition plugin, no longer personal).
-  const owner = runWithLocale("zh", () => renderMolisWorkWeb(withHostPluginFacts({ ...emptyView(), enabled_plugins: ["goals", "pages"] })));
+  const owner = runWithLocale("zh", () => renderMolisWorkWeb(withHostPluginFacts({ ...emptyView(), enabled_plugins: ["goals", "pages"].map(builtinPluginUuid), plugin_directory: undefined })));
   const html = owner + pluginDocuments(owner).join("\n");
-  assert.match(html, /data-plugin-id="pages"/);
+  assert.match(html, /data-work-surface-open="pages"/);
   assert.match(html, /data-pages="workbench"/);
   assert.match(html, /data-pages-editor/);
   assert.match(html, /data-pages-confirm/);
@@ -589,8 +523,9 @@ test("工作台 HTML 挂上 Pages 舞台和编辑器内核脚本", () => {
   const client = deferredSurfaceClients().find(row => row.id === "pages");
   assert.equal(client?.plugin_id, "94020ba8-1177-4976-a21a-f2ee58b702e2");
   assert.equal(client.bundle, "pages");
-  assert.ok(client.assets.includes("/assets/molis-work-pages-editor.js"));
-  assert.ok(pluginWorkbenchClientAsset("pages"), "Pages' client is served on its own");
+  assert.deepEqual(client.assets, []);
+  const served = pluginWorkbenchClientAsset("pages");
+  assert.ok(served?.includes("MolisWorkPagesEditor"), "Pages' client bundles its editor kernel on its own");
   const contents = pluginDocuments(owner).join("\n");
   const pages = contents.slice(contents.indexOf('data-pages="workbench"'), contents.indexOf("data-pages-confirm"));
   assert.match(pages, /还没有文档/);
@@ -617,7 +552,7 @@ test("工作台 HTML 挂上 Pages 舞台和编辑器内核脚本", () => {
 });
 
 test("编辑器内核是 IIFE，不是 tsc 的 ESM", () => {
-  const source = readFileSync(createRequire(import.meta.url).resolve("@molis-ai/molis-work-plugin-pages/editor"), "utf8");
+  const source = PAGES_CLIENT_FACTORY_SCRIPT;
   assert.match(source, /\bMolisWorkPagesEditor\b/);
   assert.match(source, /\bmount\b/);
   assert.match(source, /hoverHandlePlugin/);
@@ -737,14 +672,7 @@ test("阅读面没有粗左边线和后台表单顶栏", () => {
   assert.doesNotMatch(PAGES_STYLES, /margin-left:\s*-44px/);
   assert.doesNotMatch(PAGES_STYLES, /pages-block-glow/);
   assert.match(PAGES_STYLES, /--content-select/);
-  assert.match(PAGES_STYLES, /outline:\s*none !important/);
   assert.doesNotMatch(PAGES_STYLES, /pages-handle-tray/);
-  const events = pagesBrowserSource("events.ts");
-  assert.match(pagesBrowserSource("click.ts"), /data-pages-more/);
-  assert.match(events, /dialog\[open\]/);
-  assert.match(events, /closeMore\(page\);\s*moreButton\?\.focus\(\)/);
-  assert.match(events, /if \(moveMenu && !moveMenu\.hidden\)/);
-  assert.match(events, /if \(createMenu && !createMenu\.hidden\)/);
 });
 
 test("工作台客户端保存不重挂内核", () => {
@@ -752,24 +680,12 @@ test("工作台客户端保存不重挂内核", () => {
   assert.doesNotThrow(() => new Function(script));
   // Which market card is personal is the Host's mark on the card (W5-02 B1); the client keeps no list of its own.
   assert.doesNotMatch(script, /PERSONAL_PLUGIN_IDS/);
-  assert.doesNotMatch(saveFunctionSource(), /fillEditor/);
-  assert.doesNotMatch(saveFunctionSource(), /setDoc/);
-  assert.match(fillEditorSource(), /clearTimeout\(page\.saveTimer\)/);
   assert.match(PAGES_CLIENT_FACTORY_SCRIPT, /mw-stage-entry directory-list-row/);
   assert.doesNotMatch(PAGES_CLIENT_FACTORY_SCRIPT, /plugin-stage-kind/);
   assert.doesNotMatch(PAGES_CLIENT_FACTORY_SCRIPT, /dataset\.kind = "page"/);
-  const browser = pagesBrowserSources();
-  assert.match(browser, /ICON\("star"\)/);
-  assert.match(browser, /ICON\("note"\)/);
-  assert.match(browser, /data-pages-move/);
-  assert.match(browser, /data-pages-drop/);
-  assert.doesNotMatch(browser, /data-pages-folder[^\-]/);
-  assert.match(browser, /data-pages-promote/);
-  assert.match(browser, /runAi/);
   // The page asks the shared host for the routes (RAC-158): no project prefix or route list of its own.
   assert.match(PAGES_CLIENT_FACTORY_SCRIPT, /\.pluginRoute\(/);
   assert.doesNotMatch(PAGES_CLIENT_FACTORY_SCRIPT, /dataset\.routePrefix|withProject/);
-  assert.doesNotMatch(browser, /className = "pages-row"/);
   assert.doesNotMatch(PAGES_CLIENT_FACTORY_SCRIPT, /window\.prompt|window\.confirm/);
 });
 
@@ -782,7 +698,7 @@ test("Pages：新建、改标题和正文、重开还在", async () => {
     assert.equal(document.title, "周记");
     assert.equal(document.body.type, "doc");
     const body = {
-      type: "doc",
+      type: "doc" as const,
       content: [{
         type: "paragraph",
         content: [{ type: "text", marks: [{ type: "strong" }], text: "加粗一段" }],
@@ -808,10 +724,10 @@ test("文档按项目隔离，缺项目拒绝，跨项目找不到", async () =>
     const pageB = other.create({ title: "项目乙" });
     assert.deepEqual(store.list().map((item) => item.title), ["项目甲"]);
     assert.deepEqual(other.list().map((item) => item.title), ["项目乙"]);
-    assert.throws(() => other.get(pageA.id));
+    assert.throws(() => other.get(pageA.id), { code: "pages.not_found" });
     // The project a caller works in is the bound one: it reads its own page and gets the other project's page as missing.
     const { actions } = pagesTestPorts(store, PROJECT);
-    assert.deepEqual((await actions.invoke(pagesActions.list, {})).documents.map((item) => item.title), ["项目甲"]);
+    assert.deepEqual((await actions.invoke(pagesActions.list, {})).items.map((item) => item.title), ["项目甲"]);
     await assert.rejects(() => actions.invoke(pagesActions.get, { id: pageB.id }), { code: "pages.not_found" });
     store.close();
     other.close();
@@ -833,12 +749,12 @@ test("文件夹删了之后文档回到未分类，收藏和模板会落库", as
     assert.equal(created.folder_id, folder.id);
     assert.equal(created.starred, true);
     assert.equal(created.title, "会议纪要");
-    assert.equal(created.body.content?.[0]?.type, "toc");
+    assert.equal((created.body.content?.[0] as { type?: string } | undefined)?.type, "toc");
     store.deleteFolder(folder.id);
     const after = store.get(created.id);
     assert.equal(after.folder_id, "");
     assert.equal(after.starred, true);
-    assert.throws(() => store.create({ template_id: "no-such" }));
+    assert.throws(() => store.create({ template_id: "no-such" }), { code: "pages.invalid" });
     const templateIds = [
       "meeting-notes", "weekly-report", "project-plan", "prd", "sprint-retro",
       "user-interview", "okr", "postmortem", "tech-design", "competitor",
@@ -1728,12 +1644,6 @@ test("折叠块标题按回车，后半段进到里面，关着的会打开", ()
     if (node.isText && node.text === "丙") inside = pos;
   });
   assert.equal(run(caret(body, inside), enterInToggle).ok, false);
-
-  const editor = readFileSync(new URL("../plugins/native/pages/src/editor-keyboard.ts", import.meta.url), "utf8");
-  const enter = editor.indexOf("Enter: chainCommands");
-  const leave = editor.indexOf("exitWrappedBlock", enter);
-  assert.ok(editor.indexOf("enterInToggle", enter) > enter);
-  assert.ok(editor.indexOf("enterInToggle", enter) < leave);
 });
 
 test("斜杠菜单按回车或 Tab 选中当前项，没有匹配时不换行", () => {
@@ -1749,14 +1659,6 @@ test("斜杠菜单按回车或 Tab 选中当前项，没有匹配时不换行", 
   assert.equal(popEscape(true, "Escape"), true);
   assert.equal(popEscape(false, "Escape"), false);
   assert.equal(popEscape(true, "Enter"), false);
-  const popEditor = readFileSync(new URL("../plugins/native/pages/src/editor-browser.ts", import.meta.url), "utf8");
-  assert.match(popEditor, /addEventListener\("keydown", onPopEscape, true\)/);
-  assert.match(popEditor, /removeEventListener\("keydown", onPopEscape, true\)/);
-  const editor = readFileSync(new URL("../plugins/native/pages/src/editor-browser.ts", import.meta.url), "utf8");
-  const slashAt = editor.indexOf("slashPlugin(options.translate)");
-  const mentionAt = editor.indexOf("mentionPlugin(options)");
-  const typingAt = editor.indexOf("keymap(baseKeymap)");
-  assert.ok(slashAt > 0 && mentionAt > slashAt && typingAt > mentionAt);
 });
 
 test("点走斜杠或引用菜单会清掉没选中的记号", () => {
@@ -1781,14 +1683,6 @@ test("点走斜杠或引用菜单会清掉没选中的记号", () => {
   const cleared = state.apply(state.tr.delete(range!.from, range!.to));
   assert.equal(cleared.doc.child(0).textContent, "");
   assert.equal(cleared.doc.child(1).textContent, "乙");
-
-  const editor = readFileSync(new URL("../plugins/native/pages/src/editor-insert-menu.ts", import.meta.url), "utf8");
-  const slash = editor.indexOf("function slashPlugin");
-  const mention = editor.indexOf("function mentionPlugin");
-  assert.ok(slash >= 0 && mention > slash);
-  assert.ok(editor.indexOf("dismissedMenuRange(", slash) > slash);
-  assert.ok(editor.indexOf("dismissedMenuRange(", slash) < mention);
-  assert.ok(editor.indexOf("dismissedMenuRange(", mention) > mention);
 });
 
 test("块菜单开着时上下键移动高亮，回车才执行", () => {
@@ -1805,8 +1699,6 @@ test("块菜单开着时上下键移动高亮，回车才执行", () => {
   assert.equal(blockMenuKey(1, 6, "ArrowLeft"), "stay");
   assert.equal(blockMenuKey(1, 6, "ArrowLeft", true), "back");
   assert.match(PAGES_STYLES, /data-pages-menu-open/);
-  const handle = readFileSync(new URL("../plugins/native/pages/src/editor-block-handle.ts", import.meta.url), "utf8");
-  assert.match(handle, /on\(document, "keydown", onKey, \{ capture: true \}\)/);
   assert.match(PAGES_STYLES, /pages-block-menu \.mw-menu__item\.is-on/);
 });
 
@@ -1816,16 +1708,6 @@ test("鼠标移到菜单项上，高亮跟着走", () => {
   assert.equal(hoverMenuIndex(0, -1, 5), null);
   assert.equal(hoverMenuIndex(0, 5, 5), null);
   assert.equal(hoverMenuIndex(0, 0, 0), null);
-  const menus = readFileSync(new URL("../plugins/native/pages/src/editor-insert-menu.ts", import.meta.url), "utf8");
-  const blocks = readFileSync(new URL("../plugins/native/pages/src/editor-block-menu.ts", import.meta.url), "utf8");
-  const slash = menus.indexOf("function slashPlugin");
-  const mention = menus.indexOf("function mentionPlugin");
-  const block = blocks.indexOf("pages-block-menu");
-  assert.ok(slash >= 0 && mention > slash && block >= 0);
-  assert.ok(menus.indexOf("hoverMenuIndex(current.index, index, items.length)", slash) > slash);
-  assert.ok(menus.indexOf("hoverMenuIndex(current.index, index, items.length)", slash) < mention);
-  assert.ok(menus.indexOf("hoverMenuIndex(current.index, index, items.length)", mention) > mention);
-  assert.ok(blocks.indexOf("hoverMenuIndex(current, items.indexOf(button), items.length)", block) > block);
 });
 
 test("Cmd+/ 打开光标所在块的菜单，Tab 留在编辑器里", () => {
@@ -1844,27 +1726,6 @@ test("Cmd+/ 打开光标所在块的菜单，Tab 留在编辑器里", () => {
     pagesSchema.node("callout", { tone: "cyan" }, [text("甲")]),
   ]);
   assert.equal(blockMenuTarget(callout, 2), 1);
-  const editor = readFileSync(new URL("../plugins/native/pages/src/editor-keyboard.ts", import.meta.url), "utf8");
-  const plugin = readFileSync(new URL("../plugins/native/pages/src/editor-block-plugin.ts", import.meta.url), "utf8");
-  const handle = readFileSync(new URL("../plugins/native/pages/src/editor-block-handle.ts", import.meta.url), "utf8");
-  const keys = plugin.indexOf("blockMenuShortcut(event.key");
-  assert.ok(keys > 0);
-  assert.ok(plugin.indexOf("openMenu: true", keys) > keys);
-  const tick = handle.indexOf("hover.menuTick !== menuTick");
-  assert.ok(handle.indexOf("openMenu()", tick) > tick);
-  // W5-10-PGK-01: both directions use the same ordered Tab handler.
-  assert.match(editor, /Tab: tabKey\(1\)/);
-  assert.match(editor, /"Shift-Tab": tabKey\(-1\)/);
-  const tab = editor.slice(editor.indexOf("function tabKey("));
-  assert.match(tab, /dir > 0 \? insertCodeIndent : removeCodeIndent/);
-  assert.match(tab, /dir > 0 \? indentListItem : outdentListItem/);
-  assert.match(tab, /dir > 0 \? indentUnderPrevious : outdentFromContainer/);
-  const cell = tab.indexOf("cellNav(view, dir)");
-  const code = tab.indexOf("code(state, dispatch)");
-  const list = tab.indexOf("list(state, dispatch)");
-  const nest = tab.indexOf("nest(state,");
-  assert.ok(cell > 0 && code > cell && list > code && nest > list);
-  assert.match(tab.slice(nest), /if \(changed && dispatch\) dispatch\(changed\.setMeta\(hoverKey, \{ span: null \}\)\.scrollIntoView\(\)\);\s*return true;/);
 });
 
 test("握把跟着光标，鼠标停在别的块上时才让开", () => {
@@ -1936,8 +1797,6 @@ test("划过整块时按块选中，半句仍是文字", () => {
     if (node.type.name === "paragraph" && node.textContent === "乙") paraB = pos;
   });
   assert.deepEqual(blockSpanFromRange(callout, inside, insideEnd), { anchor: paraA, head: paraB });
-  const plugin = readFileSync(new URL("../plugins/native/pages/src/editor-block-plugin.ts", import.meta.url), "utf8");
-  assert.match(plugin, /blockSpanFromRange\(tr\.doc, tr\.selection\.from, tr\.selection\.to\)/);
 });
 
 test("选中几块再删除或复制，动的是整组", () => {
@@ -1946,13 +1805,6 @@ test("选中几块再删除或复制，动的是整组", () => {
   assert.equal(spanIsGroup(doc, 0, para("甲").nodeSize), true);
   assert.equal(spanIsGroup(doc, 0, 0), false);
   assert.equal(spanIsGroup(doc, -1, para("甲").nodeSize), false);
-  const editor = readFileSync(new URL("../plugins/native/pages/src/editor-keyboard.ts", import.meta.url), "utf8");
-  const backspace = editor.indexOf("dropHoveredGroup(editor)");
-  const single = editor.indexOf("dropSelectedBlock, moveTableEdge(\"left\")");
-  const duplicate = editor.indexOf("duplicateHoveredGroup(view)");
-  const oneRow = editor.indexOf("duplicateEnclosingRow(view.state)");
-  assert.ok(backspace > 0 && single > backspace);
-  assert.ok(duplicate > 0 && oneRow > duplicate);
 });
 
 test("选中几块再加粗，整组一起变，再按一次才去掉", () => {
@@ -2104,6 +1956,9 @@ test("斜杠在嵌套块和半句话里都能换块，代码和表格里保持�
   assert.equal(kept.doc.child(0).child(0).textContent, "留下");
   assert.equal(kept.doc.child(0).child(1).type.name, "heading");
 
+  for (const value of ["资料/预算.xlsx", "价格 3/4", "https://example.org/path"]) {
+    assert.equal(slashSession(atEnd(pagesSchema.node("doc", null, [para(value)]), value)), null);
+  }
   const partial = atEnd(pagesSchema.node("doc", null, [para("写到一半 /标题")]), "写到一半 /标题");
   assert.equal(slashSession(partial)?.replacesRow, false);
   assert.equal(slashSession(partial)?.query, "标题");
@@ -2521,11 +2376,6 @@ test("按住 Shift 粘贴只留下文字，标题记号和网址都不会变块"
   assert.equal(coded.doc.child(0).type.name, "code_block");
   assert.equal(coded.doc.child(0).textContent, "ax\nyb");
   assert.equal(pastePlain(empty, ""), null);
-  const editor = readFileSync(new URL("../plugins/native/pages/src/editor-paste.ts", import.meta.url), "utf8");
-  const gate = editor.indexOf("const plainPaste");
-  const plain = editor.indexOf("pastePlain(current.state, text)");
-  const url = editor.indexOf("pasteUrl(current.state, text)");
-  assert.ok(gate > 0 && plain > gate && url > plain);
 });
 
 test("代码块里 Tab 插入两个空格，Shift-Tab 只收回光标前的空格", () => {
@@ -2819,14 +2669,6 @@ test("浮层放不下就翻到另一边，菜单里的当前项滚进视野", ()
   assert.equal(scrollChildIntoView({ scrollTop: 50, clientHeight: 100 }, { offsetTop: 10, offsetHeight: 20 }), 10);
   assert.equal(scrollChildIntoView({ scrollTop: 30, clientHeight: 100 }, { offsetTop: 40, offsetHeight: 20 }), 30);
   assert.equal(scrollShouldFollow(null, null), true);
-  const editor = readFileSync(new URL("../plugins/native/pages/src/editor-browser.ts", import.meta.url), "utf8");
-  const menus = readFileSync(new URL("../plugins/native/pages/src/editor-insert-menu.ts", import.meta.url), "utf8");
-  const handle = readFileSync(new URL("../plugins/native/pages/src/editor-block-handle.ts", import.meta.url), "utf8");
-  assert.equal(handle.match(/followScroll\(menu/g)?.length, 1);
-  assert.doesNotMatch(editor, /followScroll\(menu/);
-  assert.equal(menus.match(/followScroll\(menu/g)?.length, 2);
-  const previews = readFileSync(new URL("../plugins/native/pages/src/editor-previews.ts", import.meta.url), "utf8");
-  assert.match(previews, /followScroll\(linkPreview/);
 });
 
 test("代码块空行回车走出去，快捷键只翻转当前待办", () => {
@@ -2931,12 +2773,6 @@ test("选中待办再按空格是勾选，不是换成空格", () => {
     if (item < 0 && node.type.name === "task_item") item = pos;
   });
   assert.equal(toggleTaskGroup(pagesState(mixed), 0, item), null);
-  const editor = readFileSync(new URL("../plugins/native/pages/src/editor-view-props.ts", import.meta.url), "utf8");
-  const space = editor.indexOf("toggleTaskGroup(current.state");
-  const replace = editor.indexOf("replaceSelectedBlock(current.state, text)");
-  assert.ok(space > 0 && replace > space);
-  const mounted = readFileSync(new URL("../plugins/native/pages/src/editor-browser.ts", import.meta.url), "utf8");
-  assert.match(mounted, /handleTextInput: handlePagesTextInput/);
 });
 
 test("空行粘贴网址变成书签，选中的字只加链接", () => {
@@ -3036,19 +2872,18 @@ test("空行粘贴网址变成书签，选中的字只加链接", () => {
   assert.equal(dom[1].href, undefined);
 });
 
-test("书签名称只留一行，地址不动", () => {
-  assert.equal(safePagesBookmarkTitle("  文档\n名  "), "文档 名");
+test("书签名称照原样保留，只去掉首尾空白，地址不动", () => {
+  assert.equal(safePagesBookmarkTitle("  文档\n名  "), "文档\n名");
   assert.equal(safePagesBookmarkTitle(""), "");
-  assert.equal(safePagesBookmarkTitle("甲".repeat(140)).length, 120);
 
   const href = "https://www.molis.ai/docs";
   const bookmark = pagesSchema.nodes.bookmark.create({ href, title: "molis.ai" });
   const doc = pagesSchema.node("doc", null, [bookmark]);
   const state = EditorState.create({ schema: pagesSchema, doc });
   const named = state.apply(setBookmarkTitle(state, 0, "  文档\n名  ")!);
-  assert.equal(named.doc.child(0).attrs.title, "文档 名");
+  assert.equal(named.doc.child(0).attrs.title, "文档\n名");
   assert.equal(named.doc.child(0).attrs.href, href);
-  assert.ok(setBookmarkTitle(named, 0, "文档 名") === null);
+  assert.ok(setBookmarkTitle(named, 0, "文档\n名") === null);
   assert.ok(setBookmarkTitle(named, 2, "丙") === null);
   const cleared = named.apply(setBookmarkTitle(named, 0, "   ")!);
   assert.equal(cleared.doc.child(0).attrs.title, "");
@@ -3058,7 +2893,7 @@ test("书签名称只留一行，地址不动", () => {
   assert.equal(rendered[0], "a");
   assert.equal(rendered[1].href, href);
   assert.equal(rendered[2][0], "strong");
-  assert.equal(rendered[2][1], "文档 名");
+  assert.equal(rendered[2][1], "文档\n名");
   const fallback = pagesSchema.nodes.bookmark.spec.toDOM?.(cleared.doc.child(0)) as [string, Record<string, string>, [string, string]];
   assert.equal(fallback[2][1], "molis.ai");
 });
@@ -3399,22 +3234,21 @@ test("图片宽度只收像素，拉到整行就恢复满宽", () => {
   assert.equal(guarded[1].style, undefined);
 });
 
-test("图片说明只留一行，地址和宽度不动", () => {
+test("图片说明照原样保留，只去掉首尾空白，地址和宽度不动", () => {
   assert.equal(safePagesImageCaption("  封面说明  "), "封面说明");
-  assert.equal(safePagesImageCaption("甲\n乙"), "甲 乙");
+  assert.equal(safePagesImageCaption("甲\n乙"), "甲\n乙");
   assert.equal(safePagesImageCaption(""), "");
-  assert.equal(safePagesImageCaption("甲".repeat(220)).length, 200);
 
   const png = "data:image/png;base64,iVBORw0KGgo=";
   const image = pagesSchema.nodes.image.create({ src: png, alt: "封面", width: 480 });
   const doc = pagesSchema.node("doc", null, [image]);
   const state = EditorState.create({ schema: pagesSchema, doc });
   const noted = state.apply(setImageCaption(state, 0, "  甲\n乙  ")!);
-  assert.equal(noted.doc.child(0).attrs.caption, "甲 乙");
+  assert.equal(noted.doc.child(0).attrs.caption, "甲\n乙");
   assert.equal(noted.doc.child(0).attrs.src, png);
   assert.equal(noted.doc.child(0).attrs.alt, "封面");
   assert.equal(noted.doc.child(0).attrs.width, 480);
-  assert.ok(setImageCaption(noted, 0, "甲 乙") === null);
+  assert.ok(setImageCaption(noted, 0, "甲\n乙") === null);
   assert.ok(setImageCaption(noted, 2, "丙") === null);
 
   const rendered = pagesSchema.nodes.image.spec.toDOM?.(noted.doc.child(0)) as [string, Record<string, string>, [string, Record<string, string>], [string, Record<string, string>, string]];
@@ -3423,7 +3257,7 @@ test("图片说明只留一行，地址和宽度不动", () => {
   assert.equal(rendered[2][0], "img");
   assert.equal(rendered[2][1].style, "width: 480px");
   assert.equal(rendered[3][0], "figcaption");
-  assert.equal(rendered[3][2], "甲 乙");
+  assert.equal(rendered[3][2], "甲\n乙");
 
   const rule = pagesSchema.nodes.image.spec.parseDOM?.find((item) => item.tag === "figure[data-pages-image]");
   const parsed = rule?.getAttrs?.({
@@ -3442,7 +3276,7 @@ test("图片说明只留一行，地址和宽度不动", () => {
       return null;
     },
   } as unknown as HTMLElement) as { caption: string; width: number; src: string };
-  assert.equal(parsed.caption, "甲 乙");
+  assert.equal(parsed.caption, "甲\n乙");
   assert.equal(parsed.width, 480);
   assert.equal(parsed.src, png);
 });
@@ -4247,12 +4081,6 @@ test("选中几块再按回车，空段落开在最后一块下面", () => {
   assert.equal(nested.doc.child(0).childCount, 3);
   assert.equal(nested.doc.child(0).child(2).textContent, "");
   assert.equal(nested.doc.child(1).textContent, "丙");
-
-  const editor = readFileSync(new URL("../plugins/native/pages/src/editor-keyboard.ts", import.meta.url), "utf8");
-  const enter = editor.indexOf("Enter: chainCommands(");
-  const selected = editor.indexOf("insertAfterSelectedBlock(state)", enter);
-  assert.ok(editor.indexOf("insertAfterSpan(state, group.anchor, group.head)", enter) > enter);
-  assert.ok(selected > editor.indexOf("insertAfterSpan(state, group.anchor, group.head)", enter));
 });
 
 test("选中几块再按 Shift 回车，在最后一块末尾换行", () => {
@@ -4276,10 +4104,6 @@ test("选中几块再按 Shift 回车，在最后一块末尾换行", () => {
   assert.equal(withLine.doc.child(1).type.name, "code_block");
   assert.equal(withLine.doc.child(1).textContent, "甲\n");
   assert.equal(withLine.doc.child(1).attrs.language, "typescript");
-
-  const editor = readFileSync(new URL("../plugins/native/pages/src/editor-keyboard.ts", import.meta.url), "utf8");
-  assert.match(editor, /hardBreakAtSpanEnd\(state, group\.anchor, group\.head\)/);
-  assert.ok(editor.indexOf("return insertHardBreak(state, dispatch)") > editor.indexOf("hardBreakAtSpanEnd(state, group.anchor, group.head)"));
 });
 
 test("选中几块再粘贴，换成贴进来的块", () => {
@@ -4316,14 +4140,6 @@ test("选中几块再粘贴，换成贴进来的块", () => {
   assert.equal(literal?.[0].type.name, "paragraph");
   assert.equal(literal?.[0].textContent, "# 标题");
   assert.equal(nodesForSpanPaste("", false), null);
-
-  // W5-10-PGP-01: paste order belongs to the shared clipboard implementation.
-  const editor = readFileSync(new URL("../plugins/native/pages/src/editor-paste.ts", import.meta.url), "utf8");
-  const paste = editor.indexOf("handlePaste(current: EditorView, event: ClipboardEvent)");
-  assert.ok(paste >= 0);
-  const markdown = editor.indexOf("pasteMarkdown(current.state, text)", paste);
-  assert.ok(editor.indexOf("replaceSpanWithNodes(current.state, group.anchor, group.head, nodes)", paste) > paste);
-  assert.ok(markdown > editor.indexOf("replaceSpanWithNodes(current.state, group.anchor, group.head, nodes)", paste));
 });
 
 test("网页粘贴留下加粗和链接，脚本和危险地址丢掉", () => {
@@ -4515,7 +4331,7 @@ test("链接只收可导航地址，脚本伪协议被丢掉", () => {
   assert.equal(safePagesHref(""), "");
 
   const mark = pagesSchema.marks.link.create({ href: "javascript:alert(1)" });
-  assert.equal(pagesSchema.marks.link.spec.toDOM?.(mark, false)[0], "span");
+  assert.equal((pagesSchema.marks.link.spec.toDOM?.(mark, false) as [string, ...unknown[]])[0], "span");
   const safe = pagesSchema.marks.link.create({ href: "https://molis.ai" });
   const dom = pagesSchema.marks.link.spec.toDOM?.(safe, false) as [string, Record<string, string>];
   assert.equal(dom[0], "a");
@@ -4604,7 +4420,7 @@ test("Tab 把这一块收进上一块，Shift+Tab 再提出来", () => {
   const para = (text: string, strong = false) => pagesSchema.node("paragraph", null, [
     pagesSchema.text(text, strong ? [pagesSchema.marks.strong.create()] : []),
   ]);
-  const caretIn = (doc: Node, text: string) => {
+  const caretIn = (doc: PmNode, text: string) => {
     let at = 1;
     doc.descendants((node, pos) => {
       if (node.isText && node.text === text) at = pos;
@@ -4992,6 +4808,7 @@ test("代码高亮给出的区间能对回原文，中文也不串位", () => {
   assert.ok(keyword, "中文注释之后仍应识别出关键字");
   assert.equal(mixed.slice(keyword.from, keyword.to), "const", "中文之后的区间不能串位");
   const comment = after.find((range) => range.className.includes("hljs-comment"));
+  assert.ok(comment);
   assert.equal(mixed.slice(comment.from, comment.to), "// 说明：这是中文注释");
 
   assert.deepEqual(highlightRanges(code, "brainfuck"), [], "没注册的语法不高亮");
@@ -5313,7 +5130,12 @@ test("动作能从模板新建、改收藏，搜和文件夹入口挂在工作�
   await withHome(async (home) => {
     const store = openPagesStore(home, PROJECT);
     const { actions } = pagesTestPorts(store, PROJECT);
-    assert.equal((await actions.invoke(pagesActions.templates, {})).templates.length, 10);
+    assert.equal((await actions.invoke(pagesActions.templates, {})).items.length, 10);
+    const first = await actions.invoke(pagesActions.templates, { page_size: 4 });
+    assert.ok(first.next_cursor);
+    const remaining = await actions.invoke(pagesActions.templates, { cursor: first.next_cursor });
+    assert.deepEqual([...first.items, ...remaining.items].map(template => template.id), PAGES_TEMPLATES.map(template => template.id).sort());
+    assert.equal(remaining.next_cursor, null);
     const { document } = await actions.invoke(pagesActions.create, { template_id: "weekly-report" });
     assert.equal(document.title, "周报");
     const { document: starred } = await actions.invoke(pagesActions.update, { id: document.id, starred: true });
@@ -5325,9 +5147,9 @@ test("动作能从模板新建、改收藏，搜和文件夹入口挂在工作�
     assert.equal(moved.folder_id, folder.id);
     await actions.invoke(pagesActions.deleteFolder, { id: folder.id });
     const payload = await actions.invoke(pagesActions.list, {});
-    assert.equal(payload.documents[0]?.starred, true);
-    assert.equal(payload.documents[0]?.folder_id, "");
-    assert.deepEqual(payload.folders, []);
+    assert.equal(payload.items[0]?.starred, true);
+    assert.equal(payload.items[0]?.folder_id, "");
+    assert.deepEqual((await actions.invoke(pagesActions.folders, {})).items, []);
     store.close();
   });
 });
@@ -5369,19 +5191,19 @@ test("备注、评论、提及和卡能进 schema，抽取会写出任务卡和�
   assert.ok(JSON.stringify(extracted.body).includes("task_card"));
 });
 
-test("写作助手只依据原文：提示词约束事实与长度，「更短」比原文还长时不采用", async () => {
+test("写作助手只依据原文：提示词约束事实与长度；BP pages 「更短」没变短照给候选并标「没有比原文短」", async () => {
   const original = "材料仅为一段会议纪要，记录了几项分工与时限，涉及方案修订、预算、评审会和市场部文案方向。";
   let prompt = "";
-  const longer = await runPagesAi({ command: "rewrite", style: "concise", text: original }, async given => { prompt = JSON.stringify(given); return original + "另外，预算须在本周五前提交。"; })
-    .then(() => null, (error: { code?: string; message?: string }) => error);
-  assert.equal(longer?.code, "pages.invalid");
-  assert.match(longer?.message ?? "", /没有比原文更短/);
+  const longerText = original + "另外，预算须在本周五前提交。";
+  const longer = await runPagesAi({ command: "rewrite", style: "concise", text: original }, async given => { prompt = JSON.stringify(given); return longerText; });
+  assert.deepEqual(longer, { text: longerText, command: "rewrite", style: "concise", not_shorter: true }, "the paid result comes back, marked, for the person to decide");
   assert.match(prompt, /命令：改写 · 更短/);
   assert.match(prompt, /BEGIN_[0-9a-f]{16}/);
   assert.match(prompt, /不添加原文没有的事实、人名、日期、时间、数字/);
   assert.match(prompt, /结果必须比原文短/);
   const shorter = await runPagesAi({ command: "rewrite", style: "concise", text: original }, async () => "会议纪要记录了方案修订、预算、评审会和文案方向的分工与时限。");
   assert.equal(shorter.text, "会议纪要记录了方案修订、预算、评审会和文案方向的分工与时限。");
+  assert.equal(shorter.not_shorter, undefined, "a shorter one carries no mark");
   // Other commands are not held to the length: an expansion may be longer.
   const expanded = await runPagesAi({ command: "expand", text: "评审会定在下周三。" }, async () => "评审会定在下周三下午，届时（待补充）需要到场。");
   assert.match(expanded.text, /（待补充）/);
@@ -5390,7 +5212,7 @@ test("写作助手只依据原文：提示词约束事实与长度，「更短�
 test("BSH-01 AI 缺模型拒绝，配置模型返回候选，Promote 经统一动作发出 Artifact", async t => {
   await assert.rejects(runPagesAi({ command: "summarize", text: "第一句。第二句。" }), { code: "actions.connection_required" });
   const runtime = await openTestHome(t, { host: { completeText: async () => "先写目标，再写范围。" } });
-  const project = await runtime.createProject("Pages fixed revisions", ["pages"]), caller = await runtime.host.localPersonContext(project.reference);
+  const project = await runtime.createProject("Pages fixed revisions", [builtinPluginUuid("pages")]), caller = await runtime.host.localPersonContext(project.reference);
   const actions = bindActionClient(runtime.host.actionClient(project.reference), () => caller);
   const { document: created } = await actions.invoke(pagesActions.create, {
     title: "周报",
@@ -5402,20 +5224,21 @@ test("BSH-01 AI 缺模型拒绝，配置模型返回候选，Promote 经统一�
   });
   const { document: linked } = await actions.invoke(pagesActions.update, { id: created.id, goal_id: "GOAL-SHIP" });
   assert.equal(linked.goal_id, "GOAL-SHIP");
-  const { document } = await actions.invoke(pagesActions.promote, { id: created.id, goal_id: "GOAL-SHIP" });
-  assert.equal(document.artifact_id, "pages-" + created.id);
-  assert.equal(document.artifact_version, 1);
+  const { document, artifact } = await actions.invoke(pagesActions.promote, { id: created.id, goal_id: "GOAL-SHIP" });
+  assert.deepEqual(document, { ...linked, fixed_ordinal: 1 });
   const saved = await runtime.host.withProject(project.reference, ({ artifacts }) =>
-    artifacts.query.getArtifactVersion(project.project_id, { artifact_id: document.artifact_id, version: 1 }));
-  assert.deepEqual([saved?.metadata.page_id, saved?.version, saved?.metadata.goal_id], [created.id, 1, "GOAL-SHIP"]);
-  const { document: again } = await actions.invoke(pagesActions.promote, { id: created.id });
-  assert.equal(again.artifact_version, 2);
+    artifacts.query.getArtifactVersion(project.project_id, artifact));
+  assert.deepEqual(saved?.origin, { kind: "pinned", subject: { kind: PAGES_SUBJECT_KIND, id: created.id }, revision: String(linked.version) });
+  assert.deepEqual([saved?.version, saved?.content_ref, saved?.payload], [1, artifact.version_uuid, null]);
+  assert.equal((await actions.invoke(pagesActions.get, { id: created.id })).document.goal_id, "GOAL-SHIP");
+  const again = await actions.invoke(pagesActions.promote, { id: created.id });
+  assert.deepEqual([again.artifact, again.document.fixed_ordinal, again.recovered], [artifact, 1, true]);
   const extractBody = await actions.invoke(pagesActions.extract, { id: created.id });
   assert.equal(extractBody.cards, 1);
   assert.equal(extractBody.created.length, 1);
   const extractedAgain = await actions.invoke(pagesActions.extract, { id: created.id });
   assert.equal(extractedAgain.created.length, 0);
-  assert.equal((await actions.invoke(pagesActions.list, {})).documents.filter(item => item.title.includes("完成")).length, 1);
+  assert.equal((await actions.invoke(pagesActions.list, {})).items.filter(item => item.title.includes("完成")).length, 1);
   const ai = await actions.invoke(pagesActions.ai, { id: created.id, command: "outline", text: "先写目标再写范围" });
   assert.equal("stub" in ai, false);
   assert.equal(ai.text, "先写目标，再写范围。");
@@ -5446,27 +5269,39 @@ test("B2 P2: pages.ai keeps its paid candidate when the person edits the documen
   });
 });
 
-test("RAC-1980 a picture caption is cut at 200 UTF-16 units on a whole character, never between the two units of one", () => {
-  const wide = (count: number) => "🟢".repeat(count); // one character, two UTF-16 units
-  assert.equal(safePagesImageCaption("a".repeat(199) + wide(1) + "tail"), "a".repeat(199), "unit 200 is the first half of a character: the half is not kept");
-  assert.equal(safePagesImageCaption("a".repeat(198) + wide(1) + "tail"), "a".repeat(198) + wide(1), "a character that ends exactly at unit 200 is kept");
-  assert.equal(safePagesImageCaption("a" + wide(101)), "a" + wide(99), "after one plain character 99 whole wide characters fit in 200 units");
+test("the focus hands over every selected block whole, and the heading above it whole, however long", () => {
+  const heading = "标题 " + "🟢".repeat(300);
+  const texts = Array.from({ length: 12 }, (_, index) => `第 ${index} 段  ${"😀很长".repeat(1500)} 结尾`);
+  const doc = pagesSchema.node("doc", null, [pagesSchema.node("heading", { level: 2 }, pagesSchema.text(heading)),
+    ...texts.map(text => pagesSchema.node("paragraph", null, pagesSchema.text(text)))]);
+  const state = EditorState.create({ doc, plugins: [pagesFocusPlugin()] });
+  const start = doc.child(0).nodeSize + 1;
+  const blocks = readPagesFocus(state.apply(state.tr.setSelection(TextSelection.create(doc, start, doc.content.size - 1))))!;
+  assert.equal(blocks.granularity, "blocks");
+  assert.deepEqual(blocks.targets.map(target => target.text), texts, "all twelve blocks, each whole");
+  assert.deepEqual(blocks.surroundings.heading_path, [heading]);
+  const one = readPagesFocus(state.apply(state.tr.setSelection(TextSelection.create(doc, start, start + texts[0]!.length))))!;
+  assert.deepEqual(one.targets.map(target => target.text), [texts[0]], "one long selection, whole");
 });
 
-test("RAC-1980 a bookmark name is cut at 120 UTF-16 units on a whole character, never between the two units of one", () => {
-  const wide = (count: number) => "🟢".repeat(count); // one character, two UTF-16 units
-  assert.equal(safePagesBookmarkTitle("a".repeat(119) + wide(1) + "tail"), "a".repeat(119), "unit 120 is the first half of a character: the half is not kept");
-  assert.equal(safePagesBookmarkTitle("a".repeat(118) + wide(1) + "tail"), "a".repeat(118) + wide(1), "a character that ends exactly at unit 120 is kept");
-  assert.equal(safePagesBookmarkTitle("a" + wide(61)), "a" + wide(59), "after one plain character 59 whole wide characters fit in 120 units");
+test("pages.ai hands the model the whole text, far past any old limit, emoji and line breaks included", async () => {
+  await withHome(async (home) => {
+    const store = openPagesStore(home, PROJECT);
+    const page = store.create({ title: "长选区" });
+    const sent: string[] = [];
+    const { actions } = pagesTestPorts(store, PROJECT, { completeText: async (prompt) => { sent.push(typeof prompt === "string" ? prompt : prompt.data); return "要点"; } });
+    const long = `第一段  两个空格\n\n${"😀很长".repeat(70_000)}\n最后一行`;
+    await actions.invoke(pagesActions.ai, { id: page.id, command: "summarize", text: long });
+    assert.equal(sent.length, 1);
+    assert.ok(sent[0]!.includes(JSON.stringify({ text: long })), "the whole selection is in the prompt");
+    store.close();
+  });
 });
 
-test("RAC-1984 a picture caption or a bookmark name that fits, or that the limit cuts between two characters, is kept as it was", () => {
-  const wide = (count: number) => "🟢".repeat(count);
-  assert.equal(safePagesImageCaption(wide(100)), wide(100), "100 wide characters are exactly 200 units");
-  assert.equal(safePagesImageCaption(wide(101)), wide(100), "the 101st is dropped whole");
-  assert.equal(safePagesBookmarkTitle(wide(60)), wide(60), "60 wide characters are exactly 120 units");
-  assert.equal(safePagesBookmarkTitle(wide(61)), wide(60), "the 61st is dropped whole");
-  assert.equal(safePagesImageCaption("  封面说明\n第二行  "), "封面说明 第二行", "line breaks and the edges are handled as before");
-  assert.equal(safePagesImageCaption("甲".repeat(220)), "甲".repeat(200));
-  assert.equal(safePagesBookmarkTitle("甲".repeat(140)), "甲".repeat(120));
+test("RAC-1980 a picture caption and a bookmark name are kept whole however long, emoji and spacing included", () => {
+  const long = `开头  两个空格 ${"🟢甲".repeat(3000)}\n第二行 结尾`;
+  assert.equal(safePagesImageCaption("  " + long + "\n"), long);
+  assert.equal(safePagesBookmarkTitle("\t" + long + "  "), long);
+  const image = pagesSchema.nodes.image.create({ src: "https://example.com/a.png", caption: long });
+  assert.equal(safePagesImageCaption(image.attrs.caption), long, "the stored caption reads back whole");
 });

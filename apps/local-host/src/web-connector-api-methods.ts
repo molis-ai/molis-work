@@ -1,21 +1,21 @@
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { currentCallId } from "@molis-ai/molis-work-kernel";
-import { preparedCliRequest, connectPreparedCli } from "./connector-cli-setup.js";
+import { preparedCliRequest, connectPreparedCli } from "./connectors/cli.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readLocalWebBody, requestHost, sendLocalWebJson as json } from "./web-http.js";
-import { startApiOAuth, completeApiOAuth, ApiOAuthError } from "./connector-api-oauth.js";
-import { pollDeviceOAuth, startDeviceOAuth } from "./connector-device-oauth.js";
-import { checkCli, cliAvailability, cliLoginJob, connectCli, ConnectorCliError, inspectCliConnection, startCliLogin } from "./connector-cli.js";
-import { inspectApiConnection } from "./connector-access.js";
-import { withConnectorConnections } from "./connector-connection-store.js";
-import { inspectMcpConnection } from "./connector-mcp.js";
-import { connectorAuthorizationFailed } from "./connector-authorization-return.js";
-import type { ConnectorMcpDirectory, ConnectorMcpTool } from "./connector-mcp-actions.js";
-import { connectorAuthorizationStatus } from "./connector-authorization-status.js";
-import { saveConnectorAuthorizationPresentation } from "./connector-authorization-presentation.js";
-import { startConnectorSetupSubmission } from "./connector-setup-submission.js";
-import { OAUTH_CALLBACK, oauthCallbackAlias } from "./connector-oauth-callback-paths.js";
-import { oauthReturnLocation, requestedOAuthReturn } from "./connector-oauth-return.js";
+import { startApiOAuth, completeApiOAuth, ApiOAuthError } from "./connectors/oauth.js";
+import { pollDeviceOAuth, startDeviceOAuth } from "./connectors/oauth.js";
+import { checkCli, cliAvailability, cliLoginJob, connectCli, ConnectorCliError, inspectCliConnection, startCliLogin } from "./connectors/cli.js";
+import { inspectApiConnection } from "./connectors/access.js";
+import { withConnectorConnections } from "./connectors/store.js";
+import { inspectMcpConnection } from "./connectors/mcp-transport.js";
+import { connectorAuthorizationEnded } from "./connectors/oauth.js";
+import type { ConnectorMcpDirectory, ConnectorMcpTool } from "./connectors/outbound-mcp.js";
+import { connectorAuthorizationStatus } from "./connectors/oauth.js";
+import { saveConnectorAuthorizationPresentation } from "./connectors/oauth.js";
+import { startConnectorSetupSubmission } from "./connectors/oauth.js";
+import { OAUTH_CALLBACK, oauthCallbackAlias } from "./connectors/oauth.js";
+import { oauthReturnLocation, requestedOAuthReturn } from "./connectors/oauth.js";
 
 const ROOT = "/api/settings/connectors/methods";
 /** Where the service came back to: the generic callback, or an alias the service's redirect URI was registered under (W5-11 §3.1). */
@@ -33,9 +33,10 @@ export async function handleConnectorApiMethodsHttp(request: IncomingMessage, re
     if (request.method === "GET" && isOAuthCallback(url.pathname)) {
       const result = await completeApiOAuth(home, { origin, callback: `${origin}${url.pathname}`, state: url.searchParams.get("state") || "",
         code: url.searchParams.get("code") || "", error: url.searchParams.get("error") || undefined, iss: url.searchParams.get("iss") ?? undefined });
-      response.writeHead(302, { location: result.status === "pending" ? `/settings/connections?setup=${result.authorization_id}`
-        : oauthReturnLocation("return_to" in result ? result.return_to : undefined, "connected")
-          ?? `/settings/connectors?connected=${encodeURIComponent(result.service_id)}&connection=${encodeURIComponent(result.connection.connection_id)}`, "cache-control": "no-store" }); response.end(); return true;
+      const back = oauthReturnLocation(result.return_to, "connected");
+      if (back) { response.writeHead(302, { location: back, "cache-control": "no-store", "referrer-policy": "no-referrer" }); response.end(); }
+      else connectorAuthorizationEnded(response, "connected", { service: result.service_id, connection: result.connection.connection_id });
+      return true;
     }
     if (request.method !== "POST") { json(response, 405, { error: "请使用应用内连接操作" }); return true; }
     const body = await readLocalWebBody(request);
@@ -45,10 +46,10 @@ export async function handleConnectorApiMethodsHttp(request: IncomingMessage, re
       if (body.settings && typeof body.settings === "object" && !Array.isArray(body.settings)) for (const [key, value] of Object.entries(body.settings)) if (typeof value === "string" && value.length < 2048) settings[key] = value;
       let returnTo: ReturnType<typeof requestedOAuthReturn>;
       try { returnTo = requestedOAuthReturn(home, body); } catch (refused) { throw new ApiOAuthError(refused instanceof Error ? refused.message : "请从来源清单重新发起连接"); }
-      json(response, 200, await startApiOAuth(home, { settingsStart: true, serviceId: str("service_id"), displayName: str("display_name"), clientId: str("client_id"), clientSecret: str("client_secret"), settings, origin, redirectUri: str("redirect_uri"), connectionId: str("connection_id") || undefined, setupId: str("setup_id") || undefined, returnTo }));
+      json(response, 200, await startApiOAuth(home, { serviceId: str("service_id"), displayName: str("display_name"), clientId: str("client_id"), clientSecret: str("client_secret"), settings, origin, redirectUri: str("redirect_uri"), connectionId: str("connection_id") || undefined, setupId: str("setup_id") || undefined, returnTo }));
     } else if (url.pathname === `${ROOT}/oauth/complete`) json(response, 200, await completeApiOAuth(home, { origin, returnedUrl: str("returned_url") }));
-    else if (url.pathname === `${ROOT}/device/start`) json(response, 200, await startDeviceOAuth(home, { settingsStart: true, serviceId: str("service_id"), displayName: str("display_name"), clientId: str("client_id"), origin,
-      connectionId: str("connection_id") || undefined, setupId: str("setup_id") || undefined }));
+    else if (url.pathname === `${ROOT}/device/start`) json(response, 200, await startDeviceOAuth(home, { serviceId: str("service_id"), displayName: str("display_name"), clientId: str("client_id"), origin,
+      connectionId: str("connection_id") || undefined, setupId: str("setup_id") || undefined, signal: control?.signal }));
     else if (url.pathname === `${ROOT}/device/poll`) json(response, 200, await pollDeviceOAuth(home, { origin, state: str("state"), ...(control?.signal ? { signal: control.signal } : {}) }));
     // Reading what this computer has runs nothing; only the person's check runs the client.
     else if (url.pathname === `${ROOT}/cli/status`) json(response, 200, cliAvailability(str("service_id")));
@@ -80,7 +81,7 @@ export async function handleConnectorApiMethodsHttp(request: IncomingMessage, re
       const setup = startConnectorSetupSubmission(home, str("setup_id") || undefined, { service_id: str("service_id"), method: "cli" });
       try {
         const result = await connectCli(home, { serviceId: str("service_id"), displayName: str("display_name") }, control?.signal, beforeEffect, setup?.submit);
-        json(response, "status" in result && result.status === "pending" ? 202 : 200, result);
+        json(response, 200, result);
       } catch (error) { setup?.fail(); throw error; }
     }
     else if (item) {
@@ -101,8 +102,8 @@ export async function handleConnectorApiMethodsHttp(request: IncomingMessage, re
     if (request.method === "GET" && isOAuthCallback(url.pathname)) {
       const cancelled = url.searchParams.get("error") === "access_denied";
       const back = error instanceof ApiOAuthError ? oauthReturnLocation(error.returnTo, cancelled ? "cancelled" : "failed") : undefined;
-      if (back) { response.writeHead(302, { location: back, "cache-control": "no-store" }); response.end(); }
-      else connectorAuthorizationFailed(response, error instanceof ApiOAuthError ? error.serviceId : undefined, cancelled);
+      if (back) { response.writeHead(302, { location: back, "cache-control": "no-store", "referrer-policy": "no-referrer" }); response.end(); }
+      else connectorAuthorizationEnded(response, cancelled ? "cancelled" : "failed", { service: error instanceof ApiOAuthError ? error.serviceId : undefined });
       return true;
     }
     json(response, 400, { error: error instanceof ApiOAuthError || error instanceof ConnectorCliError || error instanceof ActionError || (item && error instanceof Error) ? error.message : "连接失败，请检查应用配置、回调地址及权限后重试" });

@@ -28,8 +28,8 @@ const plugin = (presentation?: PresentationObject): SurfacePlugin => ({ plugin_i
 function view(definition: ActionDefinition, owner = pluginId, availability: ActionAvailability = active): ActionView {
   return { ...definition, provider: { provider_id: owner, plugin_install_id: owner, plugin_id: owner, title: owner, kind: "plugin", project_id: scope.project_id }, availability };
 }
-const reader = (kind = "note", owner = pluginId) => view(defineSubjectContextAction(`${owner}.${kind}.read`, 1, kind, "Context", []), owner);
-const values = (kinds = ["note"], owner = pluginId) => view(definePresentationValuesAction(`${owner}.${kinds[0]}.values`, 1, kinds, "Values", []), owner);
+const reader = (kind = "note", owner = pluginId) => view(defineSubjectContextAction(`${owner}.${kind}.read`, kind, "Context", []), owner);
+const values = (kinds = ["note"], owner = pluginId) => view(definePresentationValuesAction(`${owner}.${kinds[0]}.values`, kinds, "Values", []), owner);
 const group = (description: SurfaceDescription) => description.groups[0]!;
 
 function harness(changes: Partial<SurfaceComposePorts> = {}) {
@@ -61,7 +61,7 @@ function harness(changes: Partial<SurfaceComposePorts> = {}) {
 test("IUI-04 SCS-01 SCS-09 SCS-14 conversation mixes mentions and deliveries, folds only readable items, and expands in place", async () => {
   const h = harness();
   const subjects = Array.from({ length: 9 }, (_, index) => note(String(index)));
-  const request = { slot: { kind: "conversation" }, subjects, delivery_subjects: [subjects[1]!] } as const;
+  const request: SurfaceRequest = { slot: { kind: "conversation" }, subjects, delivery_subjects: [subjects[1]!] };
   const description = await h.compose(request);
   assert.deepEqual(description.reason, { owner: "workbench", key: "workbench.surfaces.reason.conversation" });
   assert.deepEqual(h.counts, { directory: 1, catalog: 1, corrections: 1, relations: 1, attention: 0 });
@@ -106,7 +106,7 @@ test("SCS-02 SCS-05 SCS-10 corrections, the form ladder and hard mount limits ap
 });
 
 test("SCS-03 SCS-12 SCS-15 resolves exact providers, replaces the locked operation and preserves the next action's inputs", async () => {
-  const edit: ActionDefinition = { capability_id: "notes.edit", version: 1, operation: "command", action: {
+  const edit: ActionDefinition = { capability_id: "notes.edit", operation: "command", action: {
     ...reader().action, input_type: undefined, output_type: undefined, kind: "operation", effect: "destructive", external: true, execution: { cost: "metered" },
   } };
   const details: ActionDefinition = { ...edit, capability_id: "notes.details", operation: "query", action: {
@@ -114,22 +114,22 @@ test("SCS-03 SCS-12 SCS-15 resolves exact providers, replaces the locked operati
   } };
   const remove: ActionDefinition = { ...edit, capability_id: "notes.remove", action: { ...edit.action, effect: "destructive", external: undefined, execution: undefined } };
   const purge: ActionDefinition = { ...remove, capability_id: "notes.purge", action: { ...remove.action, effect: "local_write" } };
-  const display: PresentationObject = { ...object, actions: [{ ref: "notes.edit@1", primary: true, when: { slots: ["discussion"] }, unavailable: {
-    when: { status: ["draft"], codes: ["notes.locked"] }, reason: { key: "surface-notes.edit.locked" }, next: "notes.details@1",
-  } }, { ref: "notes.details@1", primary: true, input_from: { note_id: "title" } }, { ref: "notes.remove@1" }, { ref: "notes.purge@1" }] };
+  const display: PresentationObject = { ...object, actions: [{ ref: "notes.edit", primary: true, when: { slots: ["discussion"] }, unavailable: {
+    when: { status: ["draft"], codes: ["notes.locked"] }, reason: { key: "surface-notes.edit.locked" }, next: "notes.details",
+  } }, { ref: "notes.details", primary: true, input_from: { note_id: "title" } }, { ref: "notes.remove" }, { ref: "notes.purge" }] };
   const locked: ActionAvailability = { available: false, code: "notes.locked", reason: "internal reason is never displayed" };
   let own: ActionAvailability | undefined = locked, next: ActionAvailability = active;
   let detailsDefinition = details;
   const h = harness({ catalog: () => [plugin(display)], discover: () => ({ views: [reader(), values(), view(edit, "other-a"), view(edit, "other-b"),
     ...(own ? [view(edit, pluginId, own)] : []), view(detailsDefinition, pluginId, next), view(remove), view(purge)], retain: () => () => undefined }) });
-  const request = { slot: { kind: "discussion" }, subjects: [note("a")] } as const;
+  const request: SurfaceRequest = { slot: { kind: "discussion" }, subjects: [note("a")] };
   const blocked = await h.compose(request);
   const first = group(blocked).items[0]!;
-  assert.equal(first.actions.some(action => action.ref === "notes.edit@1"), false);
-  assert.deepEqual(first.actions.find(action => action.ref === "notes.remove@1")?.consequence, ["irreversible"]);
-  assert.equal(first.actions.find(action => action.ref === "notes.purge@1")?.consequence, undefined);
+  assert.equal(first.actions.some(action => action.ref === "notes.edit"), false);
+  assert.deepEqual(first.actions.find(action => action.ref === "notes.remove")?.consequence, ["irreversible"]);
+  assert.equal(first.actions.find(action => action.ref === "notes.purge")?.consequence, undefined);
   assert.deepEqual(first.notices, [{ reason: { owner: pluginId, key: "surface-notes.edit.locked" },
-    next: { ref: "notes.details@1", provider_id: pluginId, primary: false, prepared_input: { note_id: "title" } } }]);
+    next: { ref: "notes.details", provider_id: pluginId, primary: false, prepared_input: { note_id: "title" } } }]);
   next = locked;
   assert.deepEqual(group(await h.compose(request)).items[0]?.notices, [{ reason: { owner: pluginId, key: "surface-notes.edit.locked" } }]);
   next = active;
@@ -140,12 +140,12 @@ test("SCS-03 SCS-12 SCS-15 resolves exact providers, replaces the locked operati
   const allowed = await h.compose(request);
   assert.notEqual(allowed.revision, blocked.revision);
   assert.deepEqual(group(allowed).items[0]?.actions.slice(0, 2), [
-    { ref: "notes.edit@1", provider_id: pluginId, primary: true, consequence: ["external", "cost", "irreversible"] },
-    { ref: "notes.details@1", provider_id: pluginId, primary: false, prepared_input: { note_id: "title" } },
+    { ref: "notes.edit", provider_id: pluginId, primary: true, consequence: ["external", "cost", "irreversible"] },
+    { ref: "notes.details", provider_id: pluginId, primary: false, prepared_input: { note_id: "title" } },
   ]);
   own = undefined;
   const ambiguous = group(await h.compose(request)).items[0]!;
-  assert.equal(ambiguous.actions.some(action => action.ref === "notes.edit@1"), false);
+  assert.equal(ambiguous.actions.some(action => action.ref === "notes.edit"), false);
   assert.equal(ambiguous.notices, undefined);
 });
 
@@ -164,7 +164,7 @@ test("IUI-02 SCS-11 SCS-13 the same directory's unique reader owns the fallback 
   }), subject: async (view, input) => {
     assert.equal(view, exact);
     reads.push(input.subject_id);
-    return { subject: note(input.subject_id), title, revision, content: "sensitive body", truncated: false,
+    return { subject: note(input.subject_id), title, revision, content: "sensitive body", next_cursor: null, truncated: false,
       open: { surface: "other", id: "original-item" } };
   }, keepFallback: proof => {
     const { reader, plugin, ...display } = proof;
@@ -173,7 +173,7 @@ test("IUI-02 SCS-11 SCS-13 the same directory's unique reader owns the fallback 
     proofs.push(display);
     return true;
   } });
-  const request = { slot: { kind: "discussion" }, subjects: [note("a"), note("a")] } as const;
+  const request: SurfaceRequest = { slot: { kind: "discussion" }, subjects: [note("a"), note("a")] };
   const description = await h.compose(request);
   const fallback = group(description).items[0]!;
   assert.deepEqual([fallback.owner_plugin_id, fallback.state, fallback.fields, fallback.actions], [other.plugin_id, "ok", [], [open]]);
@@ -224,7 +224,7 @@ test("SCS-04 SCS-06 SCS-17 Attention uses only active owner references and suppr
 test("IUI-02 rejects unknown cost, external, model, delegated, command and mis-scoped readers before invocation", async () => {
   const context = reader();
   const local = { ...context.action, execution: { cost: "none" as const } };
-  const request = { slot: { kind: "discussion" }, subjects: [note("hidden-id")] } as const;
+  const request: SurfaceRequest = { slot: { kind: "discussion" }, subjects: [note("hidden-id")] };
   for (const candidate of [
     context,
     { ...context, action: { ...local, external: true as const } },
@@ -257,7 +257,7 @@ test("IUI-02 folds only proved fallback subjects and preserves the normal values
       reads.push(id);
       if (id === "refused") throw new ActionError("actions.forbidden", "private denied subject");
       return { subject: { kind: "fallback", id: id === "mismatch" ? "other-id" : id },
-        title: id === "raw-title" ? id : "Name " + id, revision: "1", content: "private body", truncated: false,
+        title: id === "raw-title" ? id : "Name " + id, revision: "1", content: "private body", next_cursor: null, truncated: false,
         ...(id === "five" ? { open: { surface: "foreign", id } } : {}) };
     } });
   const subjects = ["mismatch", "raw-title", "refused", "one", "two", "three", "four", "five", "six", "seven"]
@@ -279,7 +279,7 @@ test("IUI-02 Attention uses its existing list beyond fifty subject reads", async
     attention: () => subjects.map(subject => ({ subject, owner_plugin_id: pluginId, reason: "manual", revision: 1, entered_at: "2026-11-09T00:00:00Z" })),
     subject: async (_view, { subject_id }) => {
       calls++;
-      return { subject: note(subject_id), title: "Real " + subject_id, revision: "1", content: "", truncated: false };
+      return { subject: note(subject_id), title: "Real " + subject_id, revision: "1", content: "", next_cursor: null, truncated: false };
     } });
   const result = await h.compose({ slot: { kind: "attention" } });
   assert.equal(calls, 55);

@@ -1,3 +1,4 @@
+import { DEFAULT_SHORTCUT_KINDS } from "./contract.js";
 import type {
   ShelfModelSelection,
   ShelfDeviceSettings,
@@ -11,6 +12,7 @@ import type {
 } from "./contract.js";
 import { defaultShelfHotKeys, normalizeHotKeys, parseHotkeysPatch, SHELF_HOTKEY_SLOTS } from "./hotkeys.js";
 import { SHELF_RECIPE_ORDER } from "./recipes.js";
+import { newId } from "./ids.js";
 
 export const SETTINGS_EMPTY = "请提供要保存的设置";
 export const SHORTCUT_PREFIX = "shortcut:";
@@ -270,7 +272,7 @@ function normalizeShortcuts(raw: unknown): ShelfShortcutAction[] {
 function parseShortcuts(raw: unknown): { ok: ShelfShortcutAction[] } | { error: string } {
   if (!Array.isArray(raw)) return { error: "shortcuts 无效" };
   const out: ShelfShortcutAction[] = [];
-  for (const entry of raw.slice(0, 30)) {
+  for (const entry of raw) {
     if (!entry || typeof entry !== "object") return { error: "shortcuts 无效" };
     const record = entry as Record<string, unknown>;
     const name = String(record.name ?? "").trim();
@@ -282,16 +284,12 @@ function parseShortcuts(raw: unknown): { ok: ShelfShortcutAction[] } | { error: 
       : [];
     out.push({
       id: String(record.id ?? "").trim() || newId("shortcut"),
-      name: name.slice(0, 40),
-      kinds: kinds.length ? kinds : ["pdf", "markdown", "text", "website"],
-      prompt: prompt.slice(0, 2_000),
+      name,
+      kinds: kinds.length ? kinds : DEFAULT_SHORTCUT_KINDS,
+      prompt,
     });
   }
   return { ok: out };
-}
-
-function newId(prefix: string): string {
-  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
 function parseModelSelection(raw: unknown): ShelfModelSelection | null {

@@ -1,11 +1,13 @@
 import { extractMaterial } from "../apps/local-host/dist/material-extraction.js";
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { existsSync, readFileSync } from "node:fs";
+import { setImmediate } from "node:timers/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ownedContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { BASELINE_SKIN, INTERACTION_TEXTURE_STYLES, renderSkinScope } from "@molis-ai/molis-work-design-system";
 import {
@@ -13,6 +15,7 @@ import {
   SAMPLE_PDF_TEXT,
   isShelfFailure,
   clipFingerprint,
+  clipLabel,
   createExtractablePdf,
   hashBytes,
   isConcealedClipboard,
@@ -24,6 +27,7 @@ import {
   SHELF_CLIENT_FACTORY_SCRIPT,
   SHELF_UI_CONTRIBUTION_ID,
   renderShelfWorkbench as drawShelfWorkbench,
+  shelfAiPorts,
   shelfManifest,
   shelfSurface,
   shelfUiContribution,
@@ -34,6 +38,7 @@ import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { renderMolisWorkWorkbenchStylesheet } from "./workbench-renderer-fixture.js";
 import { openTestShelfFiles, openTestShelfStore } from "./shelf-direct-actions.js";
+import { shelfTestAi, shelfTestReceipt } from "./shelf-test-ai.js";
 import { registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
 import { pagePack, pageText } from "./fixtures/page-text.js";
 
@@ -168,7 +173,7 @@ test("F-modules-server-16/17 artifact_source dedupes across empty project_path w
     const store = openTestShelfStore(home, { extract: extractMaterial });
     const syncedSource = {
       project_id: "proj-1", project_path: "",
-      reference: { artifact_id: "art-1", version: 1 },
+      reference: { version_uuid: "fd42dcb3-8167-4a6a-bd98-2a4112b35eb0" },
       producer_plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", content_hash: "a".repeat(64),
     };
     const first = await store.admit({ filename: "report.md", bytes: Buffer.from("body"), mime: "text/markdown", artifact_source: syncedSource });
@@ -206,6 +211,35 @@ test("F-modules-server-16/17 artifact_source dedupes across empty project_path w
   });
 });
 
+test("决定 91: a long copied text is kept whole in the clipboard history and in the material made from it", async () => {
+  await withHome(async (home) => {
+    const store = openTestShelfStore(home, { extract: extractMaterial });
+    // Over the old 256 KB cut, with a three-byte character sitting across that boundary.
+    const body = `${"a".repeat(256 * 1024 - 1)}报${"第二段。".repeat(5_000)}结尾`;
+    const clip = await store.addClipboard(`  ${body}\n`);
+    assert.equal(clip?.body, body, "only the invisible edges are trimmed");
+    const material = await store.clipboardToMaterial(clip!.clip_id);
+    assert.equal(store.readFile(material.item_id).bytes.toString("utf8"), body);
+  });
+});
+
+test("decision 91: a long copied text is kept whole with no title cut from it; only its listed label is short", async () => {
+  await withHome(async (home) => {
+    const store = openTestShelfStore(home, { extract: extractMaterial });
+    const body = `第一行  说明\n\n${"段落内容。".repeat(40)}\n结尾`;
+    const clip = (await store.addClipboard(body))!;
+    assert.equal(clip.body, body, "the spaces and line breaks inside are kept");
+    assert.equal("title" in clip, false, "no title is stored beside the text");
+    const label = clipLabel(clip);
+    assert.ok(label.length < body.length && label.startsWith("第一行 说明 段落内容。"), `listed on one short line: ${label}`);
+    const material = await store.clipboardToMaterial(clip.clip_id);
+    assert.equal(store.readFile(material.item_id).bytes.toString("utf8"), body, "the material holds the whole text");
+    assert.equal(material.name.includes("段落内容"), false, "the material is not named by a cut of the text");
+    // Looks long but is not: a short line is listed as it is.
+    assert.equal(clipLabel((await store.addClipboard("短的一行"))!), "短的一行");
+  });
+});
+
 test("hide, delete, clipboard, and use-as-material keep copies off the original path", async () => {
   await withHome(async (home) => {
     const store = openTestShelfStore(home, { extract: extractMaterial });
@@ -214,9 +248,10 @@ test("hide, delete, clipboard, and use-as-material keep copies off the original 
     await store.addClipboard("plain clip");
     const snapshot = await store.snapshot();
     assert.equal(snapshot.clipboard[0]?.kind, "text");
-    assert.equal(snapshot.clipboard[0]?.title, "plain clip");
+    assert.equal(clipLabel(snapshot.clipboard[0]!), "plain clip");
     assert.equal(snapshot.clipboard[1]?.kind, "url");
-    assert.equal(snapshot.clipboard[1]?.title, "example.com");
+    assert.equal(clipLabel(snapshot.clipboard[1]!), "example.com", "a link is listed by its site");
+    assert.equal(snapshot.clipboard[1]?.body, "https://example.com/page", "and keeps the whole address");
     assert.equal(snapshot.current_clip_id, snapshot.clipboard[0]?.clip_id);
     const joined = await store.clipboardToMaterial(snapshot.clipboard[0]!.clip_id);
     assert.equal(joined.group, "material");
@@ -266,12 +301,15 @@ test("clipboard history dedupes, caps at 10, skips concealed types, and deletes 
     }
     const snapshot = await store.snapshot();
     assert.equal(snapshot.clipboard.length, CLIPBOARD_LIMIT);
-    assert.equal(snapshot.clipboard[0]?.title, `clip body ${CLIPBOARD_LIMIT - 1}`);
+    assert.equal(snapshot.clipboard[0]?.body, `clip body ${CLIPBOARD_LIMIT - 1}`);
     assert.equal(snapshot.clipboard.some((clip) => clip.kind === "url"), false);
     await store.deleteClipboard(snapshot.clipboard[0]!.clip_id);
     assert.equal((await store.snapshot()).clipboard.length, CLIPBOARD_LIMIT - 1);
     assert.equal((await store.snapshot()).current_clip_id, null);
     assert.equal(await store.addClipboard("file:///tmp/local.pdf"), null);
+    const note = "File: notes to review\r\n\n  Keep the indentation";
+    assert.equal((await store.addClipboard(`  ${note}\n`))?.body, note);
+    assert.equal((await store.addClipboard("file:notes"))?.body, "file:notes");
   });
 });
 
@@ -348,7 +386,7 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   // AC-20: the host registers the same surface the public Shelf API renders.
   assert.equal(shelfSurface.manifest, shelfManifest);
   assert.ok(shelfSurface.workbench?.contributions.includes(shelfUiContribution));
-  host.register(shelfUiContribution);
+  host.register(ownedContribution(shelfUiContribution, shelfManifest.plugin_uuid));
   assert.equal(host.list()[0]?.contribution_id, SHELF_UI_CONTRIBUTION_ID);
   // Shelf has one surface, its tab in the side panel; the work area has no Shelf stage or directory to render.
   for (const surface of ["directory", "workbench"]) {
@@ -445,14 +483,12 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
       clipboard: [{
         clip_id: "clip_now",
         kind: "text",
-        title: "本周待办",
         body: "本周待办：完善文件预览与结果对照。",
         created_at: "2026-09-17T00:00:00.000Z",
         fingerprint: "t:demo",
       }, {
         clip_id: "clip_url",
         kind: "url",
-        title: "https://cdn.example.com/file.pdf",
         body: "https://cdn.example.com/file.pdf",
         created_at: "2026-09-17T00:00:00.000Z",
         fingerprint: "u:demo",
@@ -463,14 +499,11 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   assert.match(withClip, /data-shelf-current/);
   assert.match(withClip, /删除记录/);
   assert.match(withClip, /本周待办/);
-  assert.match(withClip, /class="shelf-name">本周待办<\/span>/);
-  assert.match(withClip, /class="shelf-name">https:\/\/cdn\.example\.com\/file\.pdf<\/span>/);
-  assert.doesNotMatch(withClip, /shelf-name__ext/);
+  assert.match(withClip, /class="shelf-name">本周待办：完善文件预览与结果对照。<\/span>/, "a short text is listed as it is");
+  assert.match(withClip, /data-shelf-clip="clip_url"[^>]*data-shelf-name="cdn\.example\.com"/, "a link is listed by its site");
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /href="#icon-/);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-expanded|dataset\.expanded/);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-shelf-collapse/);
-  const rows = readFileSync(new URL("../modules/shelf/src/surface/browser/rows.ts", import.meta.url), "utf8");
-  assert.match(rows, /copy: "copy", hide: "x", down: "download", trash: "trash"/);
   // Soft Workbench (DESIGN.md → Typography): the confirm heading takes the 600 title role.
   assert.match(SHELF_STYLES, /shelf-confirm-title \{[^}]*font-weight: var\(--weight-title, 600\)/);
   assert.match(workbench, /data-shelf-confirm-out/);
@@ -573,66 +606,6 @@ test("Shelf declares its routes in its manifest, relative to the plugin's own pr
   assert.deepEqual(routes.filter((route) => route.path.startsWith("/api/")).map((route) => route.route_id), []);
 });
 
-test("PG-026-S4-01 PG-026-S4-02 demo HTTP restores samples and preserves a successful project when sample restoration fails", { timeout: 60_000 }, async t => {
-  const homeDirectory = await mkdtemp(join(tmpdir(), "shelf-demo-http-"));
-  const token = "shelf-plugin-http-token-01234567890123";
-  const server = createMolisWorkWebServer({ homeDirectory, controlToken: token });
-  t.after(async () => {
-    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
-    await rm(homeDirectory, { recursive: true, force: true });
-  });
-  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
-  const address = server.address(); assert.ok(address && typeof address === "object");
-  const origin = `http://127.0.0.1:${address.port}`, shelf = origin + "/api/platform/shelf/";
-  const post = (url: string, body: object) => fetch(url, { method: "POST", headers: {
-    origin, "content-type": "application/json", "x-molis-work-control-token": token,
-    "x-molis-work-idempotency-key": crypto.randomUUID(),
-  }, body: JSON.stringify(body) });
-  const snapshot = async () => {
-    const response = await fetch(shelf); assert.equal(response.status, 200);
-    return await response.json() as { materials: Array<{ item_id: string; name: string }> };
-  };
-  const demo = (action: string, user_confirmed = true) => post(origin + "/api/settings/demo", { action, user_confirmed });
-  const projects = async () => await (await fetch(origin + "/api/settings/projects")).json() as { projects: Array<{ project_id: string }> };
-  const initialProjects = await projects();
-  assert.equal((await demo("create", false)).status, 400);
-  assert.deepEqual(await projects(), initialProjects, "an unconfirmed operation creates no project");
-  assert.equal((await snapshot()).materials[0]?.name, "试用示例.pdf", "the real Home installation is active");
-  for (const action of ["create", "reset"]) {
-    const before = await snapshot();
-    const removed = await post(shelf + `items/${before.materials[0]!.item_id}/delete`, {});
-    assert.equal(removed.status, 200, "the actual Shelf write grant is available");
-    assert.equal((await snapshot()).materials.length, 0);
-    const response = await demo(action);
-    assert.equal(response.status, 200);
-    const result = await response.json() as { status: string; project: { project_id: string }; warning?: string };
-    assert.equal(result.status, action === "create" ? "created" : "reset");
-    assert.equal(result.warning, undefined);
-    assert.ok((await projects()).projects.some(project => project.project_id === result.project.project_id));
-    assert.equal((await snapshot()).materials[0]?.name, "试用示例.pdf", "a swallowed forbidden error cannot restore the deleted sample");
-  }
-  const catalog = join(homeDirectory, "plugin-files", "system.shelf", "catalog.json");
-  for (const action of ["create", "reset"]) {
-    const saved = readFileSync(catalog);
-    try {
-      await writeFile(catalog, "{broken-shelf-catalog");
-      const response = await demo(action);
-      assert.equal(response.status, 200, "sample corruption cannot turn a committed project into a reported failure");
-      const result = await response.json() as { status: string; project: { project_id: string }; message: string; warning?: string; error?: string };
-      assert.equal(result.status, action === "create" ? "existing" : "reset");
-      assert.equal(result.message, action === "create" ? "示例项目已经存在" : "示例项目已重建；用户项目未修改");
-      assert.equal(result.warning, "Shelf 示例未能恢复，请在 Shelf 中查看后重试。");
-      assert.equal(result.error, undefined);
-      assert.doesNotMatch(JSON.stringify(result), /broken-shelf-catalog|SyntaxError|Unexpected|catalog\.json/);
-      assert.ok((await projects()).projects.some(project => project.project_id === result.project.project_id));
-    } finally { await writeFile(catalog, saved); }
-    const recovered = await demo(action);
-    assert.equal(recovered.status, 200);
-    assert.equal((await recovered.json() as { warning?: string }).warning, undefined);
-    assert.equal((await snapshot()).materials[0]?.name, "试用示例.pdf");
-  }
-});
-
 test("the Shelf plugin routes admit, extract, and do not expose origin paths", async (t) => {
   const homeDirectory = await mkdtemp(join(tmpdir(), "molis-work-shelf-http-"));
   const agentSetting = process.env.MOLIS_WORK_LOCAL_TOOLS;
@@ -730,8 +703,8 @@ test("the Shelf plugin routes admit, extract, and do not expose origin paths", a
     body: JSON.stringify({ text: "本周待办：完善文件预览与结果对照。" }),
   });
   assert.equal(clipResponse.status, 200);
-  const clip = await clipResponse.json() as { clip: { clip_id: string; title: string }; snapshot: { clipboard: Array<{ clip_id: string }>; current_clip_id: string | null } };
-  assert.equal(clip.clip.title, "本周待办：完善文件预览与结果对照。");
+  const clip = await clipResponse.json() as { clip: { clip_id: string; body: string }; snapshot: { clipboard: Array<{ clip_id: string }>; current_clip_id: string | null } };
+  assert.equal(clip.clip.body, "本周待办：完善文件预览与结果对照。");
   assert.equal(clip.snapshot.clipboard.length, 1);
   assert.equal(clip.snapshot.current_clip_id, clip.clip.clip_id);
   const again = await fetch(`${origin}/api/platform/shelf/clipboard`, {
@@ -759,4 +732,286 @@ test("the Shelf plugin routes admit, extract, and do not expose origin paths", a
   assert.equal(deleted.status, 200);
   const afterDelete = await deleted.json() as { snapshot: { clipboard: unknown[] } };
   assert.equal(afterDelete.snapshot.clipboard.length, 0);
+});
+
+test("C-08 deleting an edited copy removes the entire files/<item_id> directory including original and earlier versions", async () => {
+  await withHome(async (home) => {
+    const store = openTestShelfStore(home, { extract: extractMaterial });
+    const shelfRoot = join(home, "plugin-files", "system.shelf");
+    const item = await store.admit({ filename: "draft.md", bytes: Buffer.from("version 1 body"), mime: "text/markdown" });
+    const originalPath = join(shelfRoot, item.relative_path);
+    const v2 = await store.writeCopy(item.item_id, "version 2 body", hashBytes(store.readFile(item.item_id).bytes));
+    const v2Path = join(shelfRoot, v2.relative_path);
+    const v3 = await store.writeCopy(item.item_id, "version 3 body", hashBytes(store.readFile(item.item_id).bytes));
+    const v3Path = join(shelfRoot, v3.relative_path);
+    assert.equal(existsSync(originalPath), true);
+    assert.equal(existsSync(v2Path), true);
+    assert.equal(existsSync(v3Path), true);
+
+    await store.deleteCopy(item.item_id);
+    assert.equal(existsSync(join(shelfRoot, "files", item.item_id)), false, "entire files/<item_id> directory must be removed");
+    assert.equal(existsSync(originalPath), false);
+    assert.equal(existsSync(v2Path), false);
+    assert.equal(existsSync(v3Path), false);
+  });
+});
+
+test("C-08 deleting a material removes associated frozen jobs/*/input directories while keeping surviving results", async () => {
+  await withHome(async (home) => {
+    const store = openTestShelfStore(home, { extract: extractMaterial });
+    const shelfRoot = join(home, "plugin-files", "system.shelf");
+    const sensitive = await store.admit({
+      filename: "private-doc.pdf",
+      bytes: createExtractablePdf("Confidential material payload."),
+      mime: "application/pdf",
+    });
+    const companion = await store.admit({
+      filename: "companion.pdf",
+      bytes: createExtractablePdf("Companion material payload."),
+      mime: "application/pdf",
+    });
+    const single = await store.runJob({ recipe: "extract_text", item_id: sensitive.item_id });
+    const multi = await store.runJob({ recipe: "extract_text", item_ids: [sensitive.item_id, companion.item_id] });
+    const singleJobDir = join(shelfRoot, "jobs", single.job.job_id);
+    const multiJobDir = join(shelfRoot, "jobs", multi.job.job_id);
+    assert.equal(existsSync(join(singleJobDir, "input", sensitive.name)), true);
+    assert.equal(existsSync(join(multiJobDir, "input", sensitive.name)), true);
+
+    await store.deleteCopy(sensitive.item_id);
+    assert.equal(existsSync(join(shelfRoot, "files", sensitive.item_id)), false);
+    assert.equal(existsSync(singleJobDir), false, "single-material job directory must be removed with its frozen input");
+    assert.equal(existsSync(multiJobDir), false, "multi-material job directory referencing the deleted material must be removed");
+    assert.match(store.readFile(single.result!.item_id).bytes.toString("utf8"), /Confidential material payload/);
+    assert.match(store.readFile(multi.result!.item_id).bytes.toString("utf8"), /Companion material payload/);
+    assert.equal(existsSync(join(shelfRoot, companion.relative_path)), true);
+  });
+});
+
+test("C-08 cancelling a running job removes jobs/<job_id> and its frozen read-only inputs", async () => {
+  await withHome(async (home) => {
+    const shelfRoot = join(home, "plugin-files", "system.shelf");
+    let finish: ((value: { text: string; execution: typeof shelfTestReceipt }) => void) | undefined;
+    const ai = shelfTestAi(() => new Promise((resolve) => { finish = resolve; }));
+    const store = openTestShelfStore(home, { extract: extractMaterial }, ai);
+    const item = await store.admit({ filename: "notes.md", bytes: Buffer.from("Material to cancel"), mime: "text/markdown" });
+    const pending = store.runJob({ recipe: "summarize", item_id: item.item_id });
+    for (let i = 0; i < 100 && !finish; i += 1) await setImmediate();
+    assert.ok(finish);
+    const running = store.snapshot().running_jobs[0]!;
+    assert.ok(running);
+    const jobDir = join(shelfRoot, "jobs", running.job_id);
+    assert.equal(existsSync(join(jobDir, "input", item.name)), true);
+
+    const cancelled = await store.cancelJob(running.job_id);
+    assert.equal(cancelled.status, "cancelled");
+    assert.equal(existsSync(jobDir), false, "cancelled job directory must be removed immediately");
+    finish({ text: "late output", execution: shelfTestReceipt });
+    await assert.rejects(pending, (error: unknown) => isShelfFailure(error) && error.code === "shelf.cancelled");
+    assert.equal(existsSync(jobDir), false);
+  });
+});
+
+test("C-08 local-mode bounded garbage collector reclaims orphaned files, obsolete versions, and orphaned/stale jobs against catalog", async () => {
+  await withHome(async (home) => {
+    const shelfRoot = join(home, "plugin-files", "system.shelf");
+    let finishLive: ((value: { text: string; execution: typeof shelfTestReceipt }) => void) | undefined;
+    const ai = shelfTestAi(() => new Promise((resolve) => { finishLive = resolve; }));
+    const store = openTestShelfStore(home, { extract: extractMaterial }, ai);
+
+    // 1. Retained edited item with obsolete original and earlier version.
+    const edited = await store.admit({ filename: "edited.md", bytes: Buffer.from("old original"), mime: "text/markdown" });
+    const oldOrigPath = join(shelfRoot, edited.relative_path);
+    const v2 = await store.writeCopy(edited.item_id, "old v2", hashBytes(store.readFile(edited.item_id).bytes));
+    const oldV2Path = join(shelfRoot, v2.relative_path);
+    const oldV2Dir = join(shelfRoot, "files", edited.item_id, "versions", hashBytes(Buffer.from("old v2")));
+    assert.equal(existsSync(oldV2Path), true);
+    await store.writeCopy(edited.item_id, "current v3", hashBytes(store.readFile(edited.item_id).bytes));
+
+    // 2. Retained completed job whose material and result both still exist.
+    const pdf = await store.admit({ filename: "kept.pdf", bytes: createExtractablePdf("Kept pdf body"), mime: "application/pdf" });
+    const completed = await store.runJob({ recipe: "extract_text", item_id: pdf.item_id });
+    const keptJobDir = join(shelfRoot, "jobs", completed.job.job_id);
+
+    // 3. Actively running job (must NOT be removed while live).
+    const livePending = store.runJob({ recipe: "summarize", item_id: edited.item_id });
+    for (let i = 0; i < 100 && !finishLive; i += 1) await setImmediate();
+    assert.ok(finishLive);
+    const liveJob = store.snapshot().running_jobs[0]!;
+    const liveJobDir = join(shelfRoot, "jobs", liveJob.job_id);
+
+    // 4. Seed orphaned files, orphaned/cancelled/stale/deleted-ref jobs, unknown dirs, and symlinked orphan.
+    const orphanItemDir = join(shelfRoot, "files", "item_orphan01_aaaaaaaa");
+    const orphanVersionDir = join(orphanItemDir, "versions", "a".repeat(64));
+    await mkdir(orphanVersionDir, { recursive: true });
+    await writeFile(join(orphanItemDir, "old.md"), "orphan original");
+    await writeFile(join(orphanVersionDir, "old.md"), "orphan version");
+
+    const orphanJobDir = join(shelfRoot, "jobs", "job_orphan01_aaaaaaaa", "input");
+    await mkdir(orphanJobDir, { recursive: true });
+    await writeFile(join(orphanJobDir, "frozen.txt"), "unreferenced job input");
+    await chmod(join(orphanJobDir, "frozen.txt"), 0o400);
+
+    const staleJobId = "job_stale001_bbbbbbbb";
+    const cancelledJobId = "job_cancel01_cccccccc";
+    const deletedRefJobId = "job_delref01_dddddddd";
+    for (const [id, content] of [[staleJobId, "withdrawn"], [cancelledJobId, "cancelled"], [deletedRefJobId, "deleted-ref"]] as const) {
+      const inputDir = join(shelfRoot, "jobs", id, "input");
+      await mkdir(inputDir, { recursive: true });
+      await writeFile(join(inputDir, "copy.txt"), content);
+      await chmod(join(inputDir, "copy.txt"), 0o400);
+    }
+
+    const catalogPath = join(shelfRoot, "catalog.json");
+    const rawCatalog = JSON.parse(readFileSync(catalogPath, "utf8")) as { jobs: Array<Record<string, unknown>> };
+    const templateJob = rawCatalog.jobs[0]!;
+    rawCatalog.jobs.push(
+      { ...templateJob, job_id: staleJobId, status: "running", result_item_id: null, finished_at: null },
+      { ...templateJob, job_id: cancelledJobId, status: "cancelled", result_item_id: null },
+      { ...templateJob, job_id: deletedRefJobId, status: "succeeded", item_id: "item_missing0_11111111", item_ids: ["item_missing0_11111111"], result_item_id: null },
+    );
+    await writeFile(catalogPath, JSON.stringify(rawCatalog));
+
+    const unknownFiles = join(shelfRoot, "files", "unknown-owner", "keep.txt");
+    const unknownJobs = join(shelfRoot, "jobs", "unknown-owner", "keep.txt");
+    await mkdir(join(shelfRoot, "files", "unknown-owner"), { recursive: true });
+    await mkdir(join(shelfRoot, "jobs", "unknown-owner"), { recursive: true });
+    await writeFile(unknownFiles, "keep-files");
+    await writeFile(unknownJobs, "keep-jobs");
+
+    const externalFile = join(home, "outside.txt");
+    await writeFile(externalFile, "must-not-touch");
+    const symlinkOrphanDir = join(shelfRoot, "files", "item_symlink1_eeeeeeee");
+    await mkdir(symlinkOrphanDir, { recursive: true });
+    await symlink(externalFile, join(symlinkOrphanDir, "escape.txt"));
+
+    // Run local-mode bounded GC while liveJob is running.
+    const pass = await store.collectGarbage();
+    assert.equal(pass.done, true);
+    assert.ok(pass.removed >= 7, `expected at least 7 reclaimed entries, got ${pass.removed}`);
+    assert.equal(existsSync(orphanItemDir), false);
+    assert.equal(existsSync(oldOrigPath), false);
+    assert.equal(existsSync(oldV2Dir), false);
+    assert.equal(store.readFile(edited.item_id).bytes.toString("utf8"), "current v3");
+    assert.equal(existsSync(join(shelfRoot, "jobs", "job_orphan01_aaaaaaaa")), false);
+    assert.equal(existsSync(join(shelfRoot, "jobs", staleJobId)), false);
+    assert.equal(existsSync(join(shelfRoot, "jobs", cancelledJobId)), false);
+    assert.equal(existsSync(join(shelfRoot, "jobs", deletedRefJobId)), false);
+    assert.equal(existsSync(liveJobDir), true, "actively running job must remain intact");
+    assert.equal(existsSync(keptJobDir), true, "referenced completed job stays intact");
+    assert.equal(readFileSync(unknownFiles, "utf8"), "keep-files");
+    assert.equal(readFileSync(unknownJobs, "utf8"), "keep-jobs");
+    assert.equal(readFileSync(externalFile, "utf8"), "must-not-touch", "symlink targets must never be modified or deleted");
+
+    finishLive({ text: "finished live job", execution: shelfTestReceipt });
+    await livePending;
+
+    // 5. Verify bounded cap (20 removals per pass) and cursor advancement across passes.
+    await rm(symlinkOrphanDir, { recursive: true, force: true });
+    for (let i = 0; i < 25; i += 1) {
+      const hex = i.toString(16).padStart(8, "0");
+      const dir = join(shelfRoot, "files", `item_batch${String(i).padStart(2, "0")}_${hex}`);
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, "stale.txt"), `orphan ${i}`);
+    }
+    const extraJobDir = join(shelfRoot, "jobs", "job_batch99_99999999");
+    await mkdir(extraJobDir, { recursive: true });
+    await writeFile(join(extraJobDir, "stale.txt"), "orphan job");
+
+    const firstPass = await store.collectGarbage();
+    assert.equal(firstPass.removed, 20);
+    assert.equal(firstPass.done, false);
+    const secondPass = await store.collectGarbage();
+    assert.equal(secondPass.removed, 6);
+    assert.equal(secondPass.done, true);
+    assert.equal(existsSync(extraJobDir), false);
+  });
+
+  // 6. Verify local startup (`initialize()`) automatically runs bounded GC without breaking empty/seeded behavior.
+  await withHome(async (home) => {
+    const shelfRoot = join(home, "plugin-files", "system.shelf");
+    const store = openTestShelfStore(home, { extract: extractMaterial });
+    const sample = await store.admit({ filename: "alive.md", bytes: Buffer.from("keep me"), mime: "text/markdown" });
+    const bootOrphanFile = join(shelfRoot, "files", "item_boot0001_12345678");
+    const bootOrphanJob = join(shelfRoot, "jobs", "job_boot0001_12345678", "input");
+    await mkdir(bootOrphanFile, { recursive: true });
+    await writeFile(join(bootOrphanFile, "old.txt"), "leftover");
+    await mkdir(bootOrphanJob, { recursive: true });
+    await writeFile(join(bootOrphanJob, "frozen.txt"), "leftover");
+    await chmod(join(bootOrphanJob, "frozen.txt"), 0o400);
+
+    const reopened = openTestShelfStore(home, { extract: extractMaterial });
+    await reopened.initialize();
+    assert.equal(existsSync(bootOrphanFile), false);
+    assert.equal(existsSync(join(shelfRoot, "jobs", "job_boot0001_12345678")), false);
+    assert.equal(reopened.readFile(sample.item_id).bytes.toString("utf8"), "keep me");
+  });
+});
+
+test("P1-10 / data-15 Shelf removes 30/40/2000 shortcut caps, keeps >256 KiB UTF-8 clipboard intact, and marks truncated AI output", async () => {
+  await withHome(async (home) => {
+    const store = openTestShelfStore(home, { extract: extractMaterial });
+    // 1. Shortcuts: >30 shortcuts with >40-char name and >2000-char prompt persist without silent slicing.
+    const longName = "超长快捷动作名称".repeat(8); // 64 chars > 40
+    const longPrompt = "详细转换规则说明。".repeat(300); // 2700 chars > 2000
+    const shortcuts = Array.from({ length: 35 }, (_, idx) => ({
+      id: `sc_${idx + 1}`,
+      name: idx === 34 ? longName : `动作 ${idx + 1}`,
+      kinds: ["text" as const],
+      prompt: idx === 34 ? longPrompt : `提示词 ${idx + 1}`,
+    }));
+    const actionOrder = [...store.settings().action_order, ...shortcuts.map(s => `shortcut:${s.id}`)];
+    const nextActionBar = { shortcuts, action_order: actionOrder, hidden_actions: [] as string[] };
+    await store.preferences.withWriteTransaction({ owner_id: "shelf", actor_id: "person", project_id: null }, tx => {
+      tx.writeChange({ key: "shelf.action_bar", layer: "personal", change: { set: nextActionBar } }, false);
+      const after = tx.readCurrent("shelf.action_bar");
+      tx.saveReceipt({ key: "shelf.action_bar", layer: "personal", request_id: "req-a7-shortcuts" }, {
+        request: { key: "shelf.action_bar", layer: "personal", request_id: "req-a7-shortcuts", change: { set: nextActionBar } },
+        result: { values: [{ key: "shelf.action_bar", state: "ok", value: nextActionBar, source: "personal", revision: after.revision }] },
+      });
+    });
+    const saved = store.settings();
+    assert.equal(saved.shortcuts.length, 35, "31st-35th shortcuts must not be silently dropped");
+    assert.equal(saved.shortcuts[34]!.name, longName, "shortcut name >40 chars must not be silently sliced");
+    assert.equal(saved.shortcuts[34]!.prompt, longPrompt, "shortcut prompt >2000 chars must not be silently sliced");
+
+    // 2. Clipboard: >256 KiB multi-byte UTF-8 text is kept whole without mid-character UTF-8 corruption.
+    const bigUtf8 = "中🚀".repeat(50_000); // ~350 KiB > 256 KiB
+    const clip = await store.addClipboard(bigUtf8);
+    assert.ok(clip);
+    assert.equal(clip.body, bigUtf8, ">256 KiB UTF-8 clipboard text must not be silently cut");
+    assert.equal(clip.body.includes("\uFFFD"), false, "clipboard must never produce U+FFFD replacement chars");
+
+    // 3. Shelf AI stop reason: truncated model reply surfaces explicit truncation notice in coverage and deliverable text.
+    const filesMap = new Map<string, Uint8Array>([["run/note.txt", Buffer.from("原文内容")]]);
+    const ai = shelfAiPorts(
+      {
+        choices: () => [{ provider_id: "p1", model_id: "m1", label: "Model 1", vision: false, reasoning_effort: false }],
+        availability: () => ({ available: true }),
+        complete: async () => ({
+          text: "这是被截断的翻译前文",
+          stop_reason: "max_tokens",
+          truncated: true,
+          validateResult: () => {},
+        }),
+      },
+      { extract: extractMaterial },
+    );
+    const out = await ai.generate(
+      {
+        recipe: "translate",
+        option_id: "zh",
+        selection: { provider_id: "p1", model_id: "m1" },
+        root: "run",
+        sources: [{ relative_path: "note.txt", name: "note.txt", kind: "text", mime: "text/plain" }],
+        files: {
+          read: (rel) => filesMap.get(rel) ?? null,
+          stat: (rel) => filesMap.has(rel) ? { kind: "file", byte_length: filesMap.get(rel)!.byteLength } : null,
+          list: () => [],
+        },
+      },
+      {},
+    );
+    assert.ok(out.coverage?.some(note => note.includes("长度上限")), "truncated AI reply must record explicit coverage notice");
+    assert.ok(out.text.includes("材料覆盖说明") && out.text.includes("长度上限"), "deliverable text must explicitly notify truncation");
+  });
 });

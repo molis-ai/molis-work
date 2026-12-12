@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { pagesActions as actions, pagesContentActions as content, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
@@ -8,11 +9,13 @@ import type { HostCompleteText } from "@molis-ai/molis-work-app-local-host";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { openPagesStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-home.js";
+import { simulatedPrincipal } from "./fixtures/principals.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
-/** A project the Home's catalog holds: since the atomic pin (batch 06, N12) only such a project's library takes a Pages publication. */
+/** A catalog project with a Pages partition library, the Home blob store and the project index. */
 async function catalogFixture(t: TestContext, run: (f: { home: string; host: TestHome["host"]; caller: ActionCallContext; client: ReturnType<TestHome["host"]["actionClient"]>;
   bound: ReturnType<typeof bindActionClient>; ref: TestProject["reference"]; reopen: () => Promise<void> }) => Promise<void>) {
-  const f = await openTestHome(t), project = await f.createProject("Pages actions", ["pages"]);
+  const f = await openTestHome(t), project = await f.createProject("Pages actions", [builtinPluginUuid("pages")]);
   const ref = project.reference, client = f.host.actionClient(ref);
   const person = async (): Promise<ActionCallContext> => ({ ...await f.host.localPersonContext(ref), actor_id: "owner", permissions: PAGES_ACTION_PERMISSIONS });
   let caller = await person();
@@ -32,7 +35,7 @@ test("Pages auto-registers all business contracts; HTTP and workflow use the sam
     await assert.rejects(client.invoke({ ...caller, permissions: ["pages:read"] }, actions.create, { title: "Denied" }), { code: "actions.forbidden" });
     // W1-b: a project in the input is dropped before the handler, so the document is made in the caller's own project, never in b.
     const named = (await bound.invoke(actions.create, { title: "Named", project_id: "b" } as never)).document;
-    assert.ok((await bound.invoke(actions.list, {})).documents.some(row => row.id === named.id));
+    assert.ok((await bound.invoke(actions.list, {})).items.some(row => row.id === named.id));
     await assert.rejects(client.invoke({ ...caller, project_id: "b" }, actions.get, { id: named.id }), { code: "actions.scope_mismatch" });
     await bound.invoke(actions.delete, { id: named.id });
     const delivery = { title: "Workflow", body: "# Shared\nActual content", request_id: "workflow:workflow-1:1" };
@@ -40,7 +43,8 @@ test("Pages auto-registers all business contracts; HTTP and workflow use the sam
     assert.equal((await bound.invoke(content.receive, delivery)).subject.id, received.subject.id, "W4-6-02 the same request id returns the document it made");
     const receivedDocument = await bound.invoke(actions.get, { id: received.subject.id });
     assert.match(JSON.stringify(receivedDocument.document.body), /Actual content/);
-    await assert.rejects(client.invoke({ ...caller, allowed_capability_ids: [content.receive.capability_id] }, content.receive,
+    const receiver = (await bound.discover()).find(view => view.capability_id === content.receive.capability_id)!;
+    await assert.rejects(client.invoke({ ...caller, allowed_actions: [{ capability_id: receiver.capability_id, provider_id: receiver.provider.provider_id }] }, content.receive,
       { title: "Bypass", body: "Denied", request_id: "workflow:workflow-1:2" }), { code: "actions.forbidden" });
     const updated = (await bound.invoke(actions.update, { id: document.id, body: body("Edited"), read_version: document.version })).document;
     // Roadmap item 75 (保存合并): was "a save on an older read is refused (pages.conflict)". Now it lands on the latest body:
@@ -57,20 +61,21 @@ test("Pages auto-registers all business contracts; HTTP and workflow use the sam
     await assert.rejects(bound.invoke(actions.get, { id: foreign }), { code: "pages.not_found" });
     await assert.rejects(bound.invoke(actions.update, { id: foreign, title: "Leak" }), { code: "pages.not_found" });
     const promoted = await bound.invoke(actions.promote, { id: document.id });
-    assert.equal(promoted.document.artifact_version, 1);
-    await host.withProject(ref, runtime => {
-      const artifact = runtime.artifacts.query.getArtifactVersion(ref.project_id, promoted.artifact);
-      assert.ok(artifact); assert.match(JSON.stringify(artifact), /Edited/);
-    });
+    assert.equal(promoted.document.fixed_ordinal, 1);
+    const indexed = await host.withProject(ref, runtime => runtime.artifacts.query.getArtifactVersion(ref.project_id, promoted.artifact));
+    assert.ok(indexed);
+    assert.deepEqual([indexed.content_ref, indexed.payload], [promoted.artifact.version_uuid, null]);
+    assert.match((await bound.invoke(actions.artifactPreview, { artifact: indexed })).data, /Edited/);
     await bound.invoke(actions.updateFolder, { id: folder.id, title: "Moved" });
     await bound.invoke(actions.deleteFolder, { id: folder.id });
     assert.equal((await bound.invoke(actions.get, { id: document.id })).document.folder_id, "");
     assert.equal((await bound.invoke(actions.get, { id: document.id })).document.body.content?.length, merged.body.content?.length);
     await host.closeProject(ref);
     await reopen();
-    assert.equal((await bound.invoke(actions.get, { id: document.id })).document.artifact_id, promoted.artifact.artifact_id);
+    assert.equal((await bound.invoke(actions.get, { id: document.id })).document.fixed_ordinal, promoted.ordinal);
+    assert.deepEqual((await bound.invoke(actions.promote, { id: document.id })).artifact, promoted.artifact);
     await bound.invoke(actions.delete, { id: received.subject.id });
-    assert.deepEqual((await bound.invoke(actions.list, {})).documents.map(row => row.id), [document.id]);
+    assert.deepEqual((await bound.invoke(actions.list, {})).items.map(row => row.id), [document.id]);
   });
 });
 
@@ -87,7 +92,7 @@ test("extract rolls back both source and new knowledge pages when any insert fai
       db.exec("CREATE UNIQUE INDEX fail_knowledge ON pages ((1))");
       await assert.rejects(bound.invoke(actions.extract, { id: document.id }), /UNIQUE constraint failed/);
       assert.deepEqual((await bound.invoke(actions.get, { id: document.id })).document, document);
-      assert.equal((await bound.invoke(actions.list, {})).documents.length, 1);
+      assert.equal((await bound.invoke(actions.list, {})).items.length, 1);
       db.exec("DROP INDEX fail_knowledge");
       const result = await bound.invoke(actions.extract, { id: document.id });
       assert.equal(result.cards, 1); assert.equal(result.created.length, 1);
@@ -97,29 +102,85 @@ test("extract rolls back both source and new knowledge pages when any insert fai
   });
 });
 
-test("pages.ai declares the candidate text, the command and the style, and no placeholder flag", () => {
+// BP pages shorter: a "shorter" rewrite that is not shorter still comes back, with `not_shorter` saying so.
+test("pages.ai declares the candidate text, the command, the style and whether a shorter rewrite came out shorter, and no placeholder flag", () => {
   const output = actions.ai.action.output_schema as { properties: Record<string, unknown>; required?: string[] };
-  assert.deepEqual(Object.keys(output.properties).sort(), ["command", "style", "text"]);
+  assert.deepEqual(Object.keys(output.properties).sort(), ["command", "not_shorter", "style", "text"]);
   assert.deepEqual([...(output.required ?? [])].sort(), ["command", "text"]);
 });
 
 test("a new document can be taken back only while unchanged: create names its undo, discard refuses once it was edited", async () => {
-  assert.deepEqual(actions.create.action.undo, { capability_id: "pages.discard", version: 1, input: { id: "document.id", expected_version: "created_version" } });
+  assert.deepEqual(actions.create.action.undo, { capability_id: "pages.discard", input: { id: "document.id", creation_token: "creation_token" } });
   assert.deepEqual(inspectActionDeclarations([actions.create, actions.discard], undefined), []);
-  assert.equal(actions.discard.action.effect, "local_write", "W1-d taking back an unchanged new document is an ordinary write (user ruling)");
+  assert.equal(actions.discard.action.effect, "local_write", "Decision 88 / Ruling 28 D1: taking back an unchanged new document with its one-time creation token is one-step local_write");
   await fixture(async ({ bound }) => {
-    const { document: kept } = await bound.invoke(actions.create, { title: "Draft", body: body("First draft") });
-    await bound.invoke(actions.discard, { id: kept.id, expected_version: kept.version });
-    assert.equal((await bound.invoke(actions.list, {})).documents.some(doc => doc.id === kept.id), false, "taken back while unchanged");
-    const { document: edited } = await bound.invoke(actions.create, { title: "Plan", body: body("v1") });
-    await bound.invoke(actions.update, { id: edited.id, body: body("v2 by the person"), read_version: edited.version });
-    await assert.rejects(bound.invoke(actions.discard, { id: edited.id, expected_version: edited.version }), { code: "pages.conflict" });
-    assert.equal((await bound.invoke(actions.get, { id: edited.id })).document.version, edited.version + 1, "the edited document stays");
+    const created = await bound.invoke(actions.create, { title: "Draft", body: body("First draft") });
+    assert.equal(typeof created.creation_token, "string");
+    assert.ok(created.creation_token!.length >= 32, "creation token carries cryptographic entropy");
+    const readBack = await bound.invoke(actions.get, { id: created.document.id });
+    assert.equal("creation_token" in readBack.document, false, "reading a document never discloses its creation token");
+    assert.equal(JSON.stringify(readBack).includes(created.creation_token!), false, "pages.get output never leaks creation_token");
+    await bound.invoke(actions.discard, { id: created.document.id, creation_token: created.creation_token! });
+    assert.equal((await bound.invoke(actions.list, {})).items.some(doc => doc.id === created.document.id), false, "taken back while unchanged");
+    // Reusing a consumed token is refused with zero rows deleted.
+    await assert.rejects(bound.invoke(actions.discard, { id: created.document.id, creation_token: created.creation_token! }), { code: "pages.not_found" });
+    const edited = await bound.invoke(actions.create, { title: "Plan", body: body("v1") });
+    assert.ok(edited.creation_token && edited.creation_token !== created.creation_token, "each creation issues a distinct token");
+    await bound.invoke(actions.update, { id: edited.document.id, body: body("v2 by the person"), read_version: edited.document.version });
+    await assert.rejects(bound.invoke(actions.discard, { id: edited.document.id, creation_token: edited.creation_token! }), { code: "pages.conflict" });
+    assert.equal((await bound.invoke(actions.get, { id: edited.document.id })).document.version, edited.document.version + 1, "the edited document stays");
+  });
+});
+
+test("C-08 pages.discard refuses non-creators, cross-document tokens, and replayed tokens with zero rows deleted", async () => {
+  await fixture(async ({ bound, client, caller }) => {
+    const victim = await bound.invoke(actions.create, { title: "Important doc", body: body("Long written content") });
+    const decoy = await bound.invoke(actions.create, { title: "Decoy", body: body("Other page") });
+    assert.ok(victim.creation_token && decoy.creation_token);
+
+    // An agent, workflow, or MCP caller that only reads the document's id and version cannot discard it.
+    const attackers: readonly ActionCallContext[] = [
+      { ...caller, actor_id: "assistant", audience: "agent", principal: simulatedPrincipal("agent", "assistant") },
+      { ...caller, actor_id: "mcp-ext", audience: "mcp", principal: simulatedPrincipal("mcp", "mcp-ext") },
+      { ...caller, actor_id: "wf-1", audience: "workflow", principal: simulatedPrincipal("workflow", "wf-1") },
+    ];
+    for (const attacker of attackers) {
+      // Legacy payload with matching expected_version but no creation_token is rejected before reaching the store.
+      await assert.rejects(
+        client.invoke(attacker, actions.discard, { id: victim.document.id, expected_version: victim.document.version } as never),
+        { code: "actions.input_invalid" },
+      );
+      // Forged/guessed creation_token paired with matching expected_version is refused with 0 rows deleted.
+      await assert.rejects(
+        client.invoke(attacker, actions.discard, { id: victim.document.id, creation_token: "forged-token", expected_version: victim.document.version } as never),
+        { code: "pages.not_found" },
+      );
+      // A valid creation_token issued for another document cannot discard the victim document.
+      await assert.rejects(
+        client.invoke(attacker, actions.discard, { id: victim.document.id, creation_token: decoy.creation_token! }),
+        { code: "pages.not_found" },
+      );
+    }
+
+    // Even the owner presenting a wrong/cross-document/blank token cannot delete the victim or decoy.
+    await assert.rejects(bound.invoke(actions.discard, { id: victim.document.id, creation_token: decoy.creation_token! }), { code: "pages.not_found" });
+    await assert.rejects(bound.invoke(actions.discard, { id: victim.document.id, creation_token: victim.document.id }), { code: "pages.not_found" });
+    await assert.rejects(bound.invoke(actions.discard, { id: victim.document.id, creation_token: "   " }), { code: "actions.input_invalid" });
+    assert.deepEqual((await bound.invoke(actions.list, {})).items.map(doc => doc.id).sort(), [decoy.document.id, victim.document.id].sort(), "0 rows deleted on every refused discard");
+
+    // Deleting a page via pages.delete also invalidates its creation token.
+    await bound.invoke(actions.delete, { id: decoy.document.id });
+    await assert.rejects(bound.invoke(actions.discard, { id: decoy.document.id, creation_token: decoy.creation_token! }), { code: "pages.not_found" });
+
+    // Only the holder of the victim's own creation token can discard it once, while unchanged.
+    await bound.invoke(actions.discard, { id: victim.document.id, creation_token: victim.creation_token! });
+    assert.deepEqual((await bound.invoke(actions.list, {})).items, []);
+    await assert.rejects(bound.invoke(actions.discard, { id: victim.document.id, creation_token: victim.creation_token! }), { code: "pages.not_found" });
   });
 });
 
 test("an edit an agent made can be taken back while nothing changed since; the person's own edits keep no record", async () => {
-  assert.deepEqual(actions.update.action.undo, { capability_id: "pages.revert", version: 1, input: { change_id: "change_id" } });
+  assert.deepEqual(actions.update.action.undo, { capability_id: "pages.revert", input: { change_id: "change_id" } });
   assert.deepEqual(inspectActionDeclarations([actions.update, actions.revert], undefined), []);
   await fixture(async ({ bound, client, caller }) => {
     const agent = { ...caller, audience: "agent" as const };
@@ -142,23 +203,24 @@ test("an edit an agent made can be taken back while nothing changed since; the p
 });
 
 test("what an agent writes is what the editor can show: Markdown is converted by Pages, a body in another editor's structure is refused", async () => {
-  await fixture(async ({ client, caller }) => {
+  await fixture(async ({ bound, client, caller }) => {
+    const typed = typedActionClient(client);
     const agent: ActionCallContext = { ...caller, audience: "agent" };
     // Seen with MiniMax-M3: list and table nodes named the way another editor names them. Saved, it opened as an empty page.
     const foreign = { type: "doc" as const, content: [{ type: "bulletList", content: [{ type: "listItem", content: [{ type: "paragraph", content: [{ type: "text", text: "项目创建于 9 月 28 日" }] }] }] }] };
     await assert.rejects(client.invoke(agent, actions.create, { title: "现状报告", body: foreign }),
       (error: { code?: string; message?: string }) => error.code === "pages.invalid" && /bullet_list/.test(error.message ?? "") && /markdown/.test(error.message ?? ""));
-    assert.equal((await client.invoke(caller, actions.list, {})).documents.length, 0, "nothing was saved");
-    const { document } = await client.invoke(agent, actions.create, { markdown: "# Q4 plan 项目现状报告\n\n## 目标清单\n\n| 目标 | 状态 |\n| --- | --- |\n| 卡片测试 | 待开始 |\n\n- 进展一\n- 进展二" });
+    assert.equal((await typed.invoke(caller, actions.list, {})).items.length, 0, "nothing was saved");
+    const { document } = await typed.invoke(agent, actions.create, { markdown: "# Q4 plan 项目现状报告\n\n## 目标清单\n\n| 目标 | 状态 |\n| --- | --- |\n| 卡片测试 | 待开始 |\n\n- 进展一\n- 进展二" });
     assert.equal(document.title, "Q4 plan 项目现状报告", "the Markdown's own heading names the page");
     const types = JSON.stringify(document.body);
     for (const name of ["heading", "table", "bullet_list", "list_item"]) assert.match(types, new RegExp(`"type":"${name}"`));
     assert.match(types, /卡片测试/);
-    const { document: updated } = await client.invoke(agent, actions.update, { id: document.id, markdown: "## 下一步\n\n1. 补全目标定义", read_version: document.version });
+    const { document: updated } = await typed.invoke(agent, actions.update, { id: document.id, markdown: "## 下一步\n\n1. 补全目标定义", read_version: document.version });
     assert.match(JSON.stringify(updated.body), /"type":"ordered_list"/);
     await assert.rejects(client.invoke(agent, actions.update, { id: document.id, markdown: "x", body: foreign, read_version: updated.version }), { code: "pages.invalid" });
     // The person's own editor writes Pages' structure; its saves are not second-guessed.
-    const own = await client.invoke(caller, actions.update, { id: document.id, body: body("我自己改的") });
+    const own = await bound.invoke(actions.update, { id: document.id, body: body("我自己改的") });
     assert.match(JSON.stringify(own.document.body), /我自己改的/);
   });
 });
@@ -215,11 +277,10 @@ test("Roadmap item 75 (保存合并): a body sent without block ids (Markdown, t
 
 // ---- W4-2 (specs/context-program §21.10): 存为文档 is Pages' own creation entry -----------------------------------------------------
 test("W4-2-06 W4-2-12: 存为文档 is declared on pages.create@1 with its own deterministic offers query, and the declarations check", () => {
-  assert.equal(actions.create.version, 1);
-  // RAC-633-MIG-01: the current directory exposes the revised shapes at the common starting version.
-  for (const action of Object.values(actions)) assert.equal(action.version, 1, action.capability_id);
+  assert.equal(actions.create.capability_id, "pages.create");
+  for (const action of Object.values(actions)) assert.ok(action.capability_id.startsWith("pages."), action.capability_id);
   const intake = actions.create.action.intake as PersonIntake;
-  assert.deepEqual([intake.intake_id, intake.verb, intake.material_field, intake.effect, intake.prepare], ["document", "存为文档", "markdown", undefined, { capability_id: "pages.intake.offers", version: 1 }]);
+  assert.deepEqual([intake.intake_id, intake.verb, intake.material_field, intake.effect, intake.prepare], ["document", "存为文档", "markdown", undefined, { capability_id: "pages.intake.offers" }]);
   assert.ok(intake.examples.length >= 1 && intake.examples.length <= 3);
   assert.equal(actions.create.action.undo?.capability_id, "pages.discard", "taken back by Pages' own undo, not by a platform rule");
   assert.equal(actions.intakeOffers.operation, "query");
@@ -231,25 +292,21 @@ test("W4-2-06: the offer is the whole input of pages.create from the selection: 
     const offerOf = async (over: Record<string, unknown>, request = "req-1") => (await bound.invoke(actions.intakeOffers, selection(over, request))).offers;
     // Under a heading: the nearest heading names it; the text is the selection, then where it came from.
     const [under] = await offerOf({ heading_path: ["方案", "兼容性"] });
-    assert.deepEqual([under!.offer_id, under!.title, under!.action], ["document", "存为文档", { capability_id: "pages.create", version: 1 }]);
+    assert.deepEqual([under!.offer_id, under!.title, under!.action], ["document", "存为文档", { capability_id: "pages.create" }]);
     assert.deepEqual(under!.input, { title: "兼容性", markdown: "接口先不改，只加一层适配。\n\n摘自『留存计划』", request_id: "req-1" });
     assert.deepEqual(under!.editable, ["title", "markdown"]);
-    // No heading: the selection's own first line, without a list marker.
+    // No heading: the selection's own first line, as written.
     const [plain] = await offerOf({ targets: [{ kind: "block", role: "list", text: "- 先做适配层\n- 再迁移调用方" }] });
-    assert.equal((plain!.input as { title: string }).title, "先做适配层");
+    assert.equal((plain!.input as { title: string }).title, "- 先做适配层");
     // A selected heading is the title and stays a heading in the text.
     const [heading] = await offerOf({ granularity: "blocks", targets: [{ kind: "block", role: "heading", text: "兼容性" }, { kind: "block", role: "paragraph", text: "只加一层适配。" }] });
     assert.deepEqual(heading!.input, { title: "兼容性", markdown: "## 兼容性\n\n只加一层适配。\n\n摘自『留存计划』", request_id: "req-1" });
-    // Long first lines are cut; a cut selection says so on the card.
-    const [long] = await offerOf({ targets: [{ kind: "text_range", role: "paragraph", text: "很".repeat(120), truncated: true }] });
-    assert.equal((long!.input as { title: string }).title.length, 80);
-    assert.match(long!.summary!, /选中的内容太长，只存了前面的部分/u);
-    // The cut is by whole characters, as Pages counts a title (81 of them become 79 and 「…」), so it never falls inside an emoji, and Pages still accepts it.
-    const [emoji] = await offerOf({ targets: [{ kind: "text_range", role: "paragraph", text: `a${"😀".repeat(80)}` }] });
-    const emojiTitle = (emoji!.input as { title: string }).title;
-    assert.equal(emojiTitle, `a${"😀".repeat(78)}…`);
-    assert.doesNotMatch(emojiTitle, /[\ud800-\udfff]/u, "with the u flag only a lone half of a pair matches");
-    assert.equal((await bound.invoke(actions.create, emoji!.input as never)).document.title, emojiTitle);
+    // A long passage loses nothing: the whole first line is the title, every line is in the text, and Pages stores both as given.
+    const longLine = `开头${"很".repeat(3000)}😀结尾`, longText = `${longLine}\n第二行 🟢\n\n第三段`;
+    const [long] = await offerOf({ targets: [{ kind: "text_range", role: "paragraph", text: longText }] });
+    assert.deepEqual(long!.input, { title: longLine, markdown: `${longText}\n\n摘自『留存计划』`, request_id: "req-1" });
+    assert.doesNotMatch(long!.summary!, /太长/u);
+    assert.equal((await bound.invoke(actions.create, long!.input as never)).document.title, longLine);
     // No document in a blank selection, a word, or whole objects.
     assert.deepEqual(await offerOf({ targets: [{ kind: "text_range", role: "paragraph", text: "   " }] }), []);
     assert.deepEqual(await offerOf({ granularity: "word" }), []);
@@ -263,17 +320,21 @@ test("W4-2-06: pages.create with a request id makes the document once; other con
     const first = await bound.invoke(actions.create, offer!.input as never);
     const again = await bound.invoke(actions.create, offer!.input as never);
     assert.equal(again.document.id, first.document.id, "the same request is the same document");
-    // Only the call that made the document can take it back: the undo reads `created_version`, which a retry does not carry.
-    assert.deepEqual([first.created_version, again.created_version], [1, undefined]);
-    assert.equal((await bound.invoke(actions.list, {})).documents.length, 1);
+    // Only the call that made the document can take it back: the undo reads `creation_token`, which a retry does not carry.
+    assert.equal(typeof first.creation_token, "string");
+    assert.ok(first.creation_token!.length >= 32);
+    assert.equal(again.creation_token, undefined);
+    assert.equal((await bound.invoke(actions.list, {})).items.length, 1);
     assert.equal(first.document.title, "接口先不改，只加一层适配。");
     const [other] = (await bound.invoke(actions.intakeOffers, selection({}, "req-other"))).offers;
     assert.notEqual((await bound.invoke(actions.create, other!.input as never)).document.id, first.document.id);
-    assert.equal((await bound.invoke(actions.list, {})).documents.length, 2);
+    assert.equal((await bound.invoke(actions.list, {})).items.length, 2);
     await assert.rejects(bound.invoke(actions.create, { ...(offer!.input as object), markdown: "别的内容" } as never), { code: "pages.unavailable", message: /同一个请求的内容已改变，请重新发起/u });
-    // Without a request id, create behaves as it always did.
-    assert.equal((await bound.invoke(actions.create, { title: "无请求号" })).created_version, 1);
-    assert.equal((await bound.invoke(actions.list, {})).documents.length, 3);
+    // Without a request id, create behaves as it always did and issues a one-time creation token.
+    const withoutId = await bound.invoke(actions.create, { title: "无请求号" });
+    assert.equal(typeof withoutId.creation_token, "string");
+    assert.ok(withoutId.creation_token!.length >= 32);
+    assert.equal((await bound.invoke(actions.list, {})).items.length, 3);
     // A request whose document has been deleted since is not made again, and says so in create's own words.
     await bound.invoke(actions.delete, { id: first.document.id });
     await assert.rejects(bound.invoke(actions.create, offer!.input as never), { code: "pages.unavailable", message: /这个请求已完成，但其中的文档已被删除；不会重新创建/u });
@@ -301,7 +362,7 @@ test("F-pm3-15: pages.create and pages.update reject non-integer or out-of-range
         await assert.rejects(client.invoke(actor, actions.update, { id: document.id, body: nestedInvalid, read_version: document.version }), { code: "pages.invalid" });
       }
     }
-    assert.equal((await bound.invoke(actions.list, {})).documents.length, 1);
+    assert.equal((await bound.invoke(actions.list, {})).items.length, 1);
   });
 });
 
@@ -333,7 +394,7 @@ for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "
         const translated = await bound.invoke(actions.ai, { id: document.id, command: "translate_new", text: "Original" });
         assert.equal("stub" in translated, false, "the result no longer carries the retired placeholder flag");
         assert.equal(translated.text, "Actual candidate");
-        assert.equal((await bound.invoke(actions.list, {})).documents.length, 1, "a candidate is returned, not saved as a document");
+        assert.equal((await bound.invoke(actions.list, {})).items.length, 1, "a candidate is returned, not saved as a document");
       } else {
         // A document edited or deleted while the model writes still returns the paid candidate (decision 70); nothing is written.
         const outcome = mode === "edit" || mode === "delete"
@@ -356,7 +417,7 @@ for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "
           release();
         }
         await outcome;
-        assert.equal((await bound.invoke(actions.list, {})).documents.length, mode === "delete" ? 0 : 1);
+        assert.equal((await bound.invoke(actions.list, {})).items.length, mode === "delete" ? 0 : 1);
       }
       if (mode !== "delete") {
         assert.deepEqual(pagesBodyContent((await bound.invoke(actions.get, { id: document.id })).document.body), body(mode === "edit" ? "Concurrent edit" : "Original"));

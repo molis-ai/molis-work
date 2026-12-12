@@ -10,9 +10,12 @@
       "DOM.Iterable"
     ]
   },
-  "files": ["../../packages/plugin-sdk/tooling/hosted-browser-text.d.ts"],
+  "files": [
+    "../../packages/plugin-sdk/tooling/hosted-browser-text.d.ts"
+  ],
   "include": [
-    "src/browser/**/*.ts"
+    "src/browser/**/*.ts",
+    "src/board/browser/**/*.ts"
   ],
   "exclude": [
     "node_modules",

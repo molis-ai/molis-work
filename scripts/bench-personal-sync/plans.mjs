@@ -8,17 +8,18 @@ const dir = 'server/src/sync/';
 const read = file => readFileSync(file, 'utf8');
 const db = new DatabaseSync(':memory:');
 db.exec(read('server/migrations/0001_sync.sql'));
-const insertPolicy = db.prepare('INSERT INTO sync_policy VALUES (?,1,?,?)');
-const insertEvent = db.prepare('INSERT INTO sync_events(admission_limit,space,namespace,operation,key,base,value,attachments,fingerprint,policy_revision) VALUES (5368709120,?,?,?,?,0,\'1\',\'[]\',?,1)');
+const insertPolicy = db.prepare('INSERT INTO sync_policy(space,revision,json,namespaces) VALUES (?,1,?,?)');
+const insertEvent = db.prepare('INSERT INTO sync_events(space,namespace,operation,key,base,value,attachments,fingerprint,policy_revision) VALUES (?,?,?,?,0,\'1\',\'[]\',?,1)');
 for (let s = 0; s < 4; s++) {
   const space = 'space-' + s;
   const namespaces = ['["records"]', '["files"]'];
   insertPolicy.run(space, '{}', JSON.stringify(namespaces));
+  db.prepare('INSERT INTO sync_quota VALUES (?,100000000)').run(space);
   for (let i = 0; i < 256; i++)
     insertEvent.run(space, namespaces[i % 2], 'op-' + i, 'key-' + i, 'hash-' + i);
   for (let i = 0; i < 32; i++) {
     const digest = i.toString(16).padStart(64, '0');
-    db.prepare('INSERT INTO sync_blobs(admission_limit,space,digest,size) VALUES (5368709120,?,?,100)').run(space, digest);
+    db.prepare('INSERT INTO sync_blobs(space,digest,size) VALUES (?,?,100)').run(space, digest);
     db.prepare('INSERT INTO sync_gc_jobs(space,digest,generation) SELECT space,digest,generation FROM sync_blobs WHERE space=? AND digest=?').run(space, digest);
   }
 }
@@ -29,7 +30,7 @@ const predicate = (file, name) => {
   return match[1];
 };
 const substitutions = {
-  PROJECT_CATALOG_NS: predicate('maintenance.rs', 'PROJECT_CATALOG_NS'),
+  CASCADE_PARENT: predicate('maintenance.rs', 'CASCADE_PARENT'),
   selection: predicate('policy_store.rs', 'SELECT_ENABLED'),
 };
 console.log('# 个人同步本地 SQLite 执行计划\n');

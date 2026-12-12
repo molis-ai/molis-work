@@ -77,7 +77,7 @@ test("B4: discovery after reopen supplies the exact bodyless original accepted d
   const deleting = new MemoryService({ ledger: f.ledger(), backend: observeMemoryBackend(f.raw(), bound => ({ ...bound,
     remove: async () => { throw new Error("physical pending"); },
   })) });
-  await assert.rejects(deleting.change(caller("forget-original"), { action: "remove", memory_id: saved.memory_id, expected_version: saved.version }));
+  await assert.rejects(deleting.change(caller("forget-original"), { action: "remove", memory_id: saved.memory_id, expected_version: saved.version }), { code: "memory.unavailable" });
   await f.close(); service = await f.open();
   const pending = await service.listOperations(caller("read"), { scope: "personal" });
   const original = pending.items.find(item => item.operation_id === "forget-original")!;
@@ -148,7 +148,7 @@ test("B4 scope clear accepts every fixed owner before the first physical cleanup
     clearScope: async () => { throw new Error("first physical scope failed"); },
   })) });
 
-  await assert.rejects(failing.clearScope(person, "project"));
+  await assert.rejects(failing.clearScope(person, "project"), { code: "memory.unavailable" });
   assert.equal(f.ledger().forgetting.read().decisions.length, 2);
   assert.deepEqual((await service.page(person, { scope: "project" })).items, []);
   await f.close(); service = await f.open();
@@ -164,7 +164,7 @@ test("B4 batch retains SDK success across ledger failure, confirms its original 
   const a = (await service.write(caller("a"), { scope: "personal", text: "SDK已清但账本尚待清理甲", kind: "preference" })).memory!;
   const selection: import("@molis-ai/molis-work-contracts/services/memory").MemoryBatchRequest = { scope: "personal", action: "remove", items: [{ memory_id: a.memory_id, expected_version: a.version }] };
   const fail = t.mock.method(f.ledger(), "forget", () => { throw new Error("ledger unavailable after SDK success"); });
-  await assert.rejects(service.changeBatch(caller("confirm"), selection));
+  await assert.rejects(service.changeBatch(caller("confirm"), selection), { code: "memory.unavailable" });
   assert.deepEqual(await f.raw().list(where.scope, where.owner), []);
   const plan = f.ledger().marker(LOCAL_PERSON_ACTOR_ID, "memory-batch:confirm")!;
   assert.equal(JSON.stringify(plan).includes(a.text), false);
@@ -222,7 +222,7 @@ test("B4 second acceptance failure and cancellation preserve unaccepted groups a
   const selection: import("@molis-ai/molis-work-contracts/services/memory").MemoryBatchRequest = { scope: "project", action: "remove", items: [a, b].map(item => ({ memory_id: item.memory_id, expected_version: item.version })) };
   const accept = f.ledger().forgetting.accept.bind(f.ledger().forgetting); let decisions = 0;
   const failure = t.mock.method(f.ledger().forgetting, "accept", (input: Parameters<typeof accept>[0]) => { if (++decisions === 2) throw new Error("second acceptance failed"); return accept(input); });
-  await assert.rejects(measured.changeBatch(person, selection));
+  await assert.rejects(measured.changeBatch(person, selection), { code: "memory.unavailable" });
   assert.equal(physical, 0); assert.equal(f.ledger().forgetting.read().decisions.length, 1);
   const first = await service.page(person, { scope: "project" });
   assert.deepEqual(first.items, [], "accepted project item stays hidden");
@@ -232,7 +232,7 @@ test("B4 second acceptance failure and cancellation preserve unaccepted groups a
   assert.equal(pending.items.find(item => item.kind === "batch")!.forgetting, "unknown", "the unaccepted group is not reported as forgotten");
   failure.mock.restore();
   const cancelled = new AbortController(); cancelled.abort();
-  await assert.rejects(measured.changeBatch({ ...person, signal: cancelled.signal }, selection));
+  await assert.rejects(measured.changeBatch({ ...person, signal: cancelled.signal }, selection), { name: "AbortError" });
   assert.equal(physical, 0); assert.equal(f.ledger().forgetting.read().decisions.length, 1);
   assert.equal((await measured.changeBatch(person, selection)).complete, true);
 });
@@ -244,12 +244,16 @@ test("B4: bounded discovery never skips accepted originals created in reverse op
   })) });
   for (const operation_id of ["z-original", "a-original"]) {
     const entry = (await service.write(caller(`write-${operation_id}`), { scope: "personal", text: operation_id, kind: "preference" })).memory!;
-    await assert.rejects(failing.change(caller(operation_id), { action: "remove", memory_id: entry.memory_id, expected_version: entry.version }));
+    await assert.rejects(failing.change(caller(operation_id), { action: "remove", memory_id: entry.memory_id, expected_version: entry.version }), { code: "memory.unavailable" });
   }
   const found: string[] = [];
   let cursor: string | undefined;
   do {
     const page = await service.listOperations(caller("read"), { scope: "personal", limit: 1, ...(cursor ? { cursor } : {}) });
+    if (page.cursor) {
+      await assert.rejects(async () => service.listOperations({ ...caller("read"), session_id: "second-session" },
+        { scope: "personal", limit: 1, cursor: page.cursor }), { code: "memory.invalid" });
+    }
     found.push(...page.items.map(item => item.operation_id)); cursor = page.cursor;
   } while (cursor);
   assert.deepEqual(found.sort(), ["a-original", "z-original"]);
@@ -261,7 +265,7 @@ test("B4 v2 missing original clear SDK decision stays needs-reconcile and cannot
   const failing = new MemoryService({ ledger: f.ledger(), backend: observeMemoryBackend(f.raw(), bound => ({ ...bound,
     clearScope: async () => { throw new Error("physical clear interrupted"); },
   })) });
-  await assert.rejects(failing.clearScope(caller("clear"), "personal"));
+  await assert.rejects(failing.clearScope(caller("clear"), "personal"), { code: "memory.unavailable" });
   assert.equal(f.ledger().forgetting.read().decisions.length, 1, "the original real clear was accepted before its physical failure");
   const key = "memory-clear:clear", marker = f.ledger().marker(LOCAL_PERSON_ACTOR_ID, key)!;
   const broken = structuredClone(marker.body) as { parts: Array<{ decision?: unknown }> };

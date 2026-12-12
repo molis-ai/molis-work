@@ -1,4 +1,3 @@
-import { inlineSyncBytes } from './fixtures/inline-sync-blob.js';
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -6,9 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ActionError, objectLink, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { InvalidateTarget, Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
 import type { PagesBody } from "@molis-ai/molis-work-plugin-pages/contract";
 import { DatabaseSync } from "node:sqlite";
-import { createPagesSyncContent, ownPagesStores, PAGES_DATABASE, pagesManifest, type PreparedPagesImport, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
+import { createPagesSyncContent, ownPagesStores, PAGES_DATABASE, pagesActions, pagesManifest, type PreparedPagesImport, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { openPagesStore, partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import { openPagesStore as openSyncPagesStore } from "./fixtures/plugin-sync-stores.js";
@@ -18,11 +19,129 @@ const body = (text: string): PagesBody => ({ type: "doc", content: [{ type: "par
 const caller = (beforeEffect: () => Promise<void> = async () => {}): ActionExecutionContext =>
   ({ actor_id: "test", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect });
 
+test("113-6 Pages sends only the committed document or discussion, including across retries and a failed import", async t => {
+  const pages = await servePages(t, { completeText: async () => "Generated document body" });
+  await pages.http("");
+  const database = new DatabaseSync(partitionLibraryFile(pages.home, pages.project.project_id, PAGES_PLUGIN_ID));
+  t.after(() => database.close());
+  const bus = pluginPagesFor(pages.home).events, invalidate = bus.invalidate;
+  const observed: Array<{ target: InvalidateTarget; documents: number; threads: number }> = [];
+  const count = (table: "pages" | "page_comments") => Number(database.prepare("SELECT COUNT(*) AS n FROM " + table).get()!.n);
+  t.mock.method(bus, "invalidate", (...args: Parameters<typeof invalidate>) => {
+    const [owner, raw] = args, target = raw as InvalidateTarget | undefined;
+    if (owner.plugin_uuid === PAGES_PLUGIN_ID && owner.partition_id === pages.project.project_id && target?.topics?.length !== 0) {
+      observed.push({ target: target ?? {}, documents: count("pages"), threads: count("page_comments") });
+    }
+    return invalidate.apply(bus, args);
+  });
+  const request = { request_id: randomUUID(), request_hash: "two-documents", documents: [{ title: "A", body: body("a") }, { title: "B", body: body("b") }] };
+  database.exec("CREATE TRIGGER reject_import BEFORE INSERT ON page_imports BEGIN SELECT RAISE(ABORT, 'fixture receipt failure'); END");
+  await assert.rejects(pages.bound.invoke(pagesActions.importDocuments, request), { code: "ERR_SQLITE_ERROR", message: "not authorized" });
+  assert.deepEqual([count("pages"), observed], [0, []], "the receipt rolled both rows back before a reader could be notified");
+  database.exec("DROP TRIGGER reject_import");
+  const { documents } = await pages.bound.invoke(pagesActions.importDocuments, request);
+  const subjects = documents.map(({ id }) => ({ kind: "pages_document", id }));
+  assert.deepEqual(observed.splice(0), [{ target: { topics: ["self", "search"], subjects }, documents: 2, threads: 0 }]);
+  await pages.bound.invoke(pagesActions.importDocuments, request);
+  const first = documents[0]!;
+  const unchanged = await pages.bound.invoke(pagesActions.update, { id: first.id, title: first.title, body: first.body, read_version: first.version });
+  assert.equal(unchanged.document.version, first.version);
+  assert.equal(observed.length, 0, "neither a receipt replay nor an identical save invalidates the readers");
+
+  const comment = { thread_id: "local-thread", request_id: "comment-once", body: "review", anchor: { kind: "document" } };
+  await pages.http("/" + first.id + "/comments", comment);
+  assert.deepEqual(observed.splice(0), [{ target: { topics: ["view:comments"], subjects: [subjects[0]] }, documents: 2, threads: 1 }]);
+  await pages.http("/" + first.id + "/comments", comment);
+  await assert.rejects(pages.client.invoke({ ...pages.caller, permissions: ["pages:read"] }, pagesActions.update, { id: first.id, title: "denied" }), { code: "actions.forbidden" });
+  assert.equal((await pages.bound.invoke(pagesActions.get, { id: first.id })).document.title, first.title);
+  assert.equal(observed.length, 0, "the duplicate comment and denied edit send no notice");
+
+  const { folder } = await pages.bound.invoke(pagesActions.createFolder, { title: "Drafts" });
+  const folderTarget = { topics: ["view:directory"], subjects: [{ kind: "pages_folder", id: folder.id }] };
+  assert.deepEqual(observed.splice(0).map(change => change.target), [folderTarget]);
+  await pages.bound.invoke(pagesActions.updateFolder, { id: folder.id, title: "Drafts" });
+  assert.equal(observed.length, 0);
+  await pages.bound.invoke(pagesActions.updateFolder, { id: folder.id, title: "Filed" });
+  assert.deepEqual(observed.splice(0).map(change => change.target), [folderTarget]);
+  await pages.bound.invoke(pagesActions.update, { id: first.id, folder_id: folder.id });
+  const movedTarget = { topics: ["self", "search"], subjects: [subjects[0]] };
+  assert.deepEqual(observed.splice(0).map(change => change.target), [movedTarget]);
+  await pages.bound.invoke(pagesActions.deleteFolder, { id: folder.id });
+  assert.deepEqual(new Set(observed.splice(0).map(change => change.target)), new Set([movedTarget, folderTarget]));
+  assert.equal((await pages.bound.invoke(pagesActions.get, { id: first.id })).document.folder_id, "");
+  assert.equal((await pages.bound.invoke(pagesActions.get, { id: documents[1]!.id })).document.version, documents[1]!.version);
+
+  const generate = { request_id: "draft-once", request_hash: "material", title: "Summary", instructions: "Summarize",
+    inputs: [{ entry_id: "source", item_id: "source", revision: 1, title: "A", body: "Source material", url: null,
+      source_label: "Test", captured_at: "2026-01-01T00:00:00Z", provenance: [] }] };
+  const generated = await pages.bound.invoke(pagesActions.generate, generate);
+  const receipt = { topics: ["self"], subjects: [{ kind: "pages_generation", id: generate.request_id }] };
+  assert.deepEqual(observed.shift(), { target: receipt, documents: 2, threads: 1 });
+  assert.deepEqual(new Set(observed.splice(0)), new Set([
+    { target: { topics: ["self", "search"], subjects: [{ kind: "pages_document", id: generated.document.id }] }, documents: 3, threads: 1 },
+    { target: receipt, documents: 3, threads: 1 },
+  ]));
+  assert.equal((await pages.bound.invoke(pagesActions.generate, generate)).replayed, true);
+  assert.equal(observed.length, 0);
+  await pages.http("/" + first.id + "/delete", {});
+  assert.deepEqual(observed.splice(0), [{ target: movedTarget, documents: 2, threads: 0 }]);
+  assert.equal((await pages.request("/" + first.id + "/delete", {})).status, 404);
+  assert.equal(observed.length, 0, "the missing document was not deleted twice");
+});
+
+test("113-6 Pages directory, folder, discussion and generation cursors outlive the last row of a page", async t => {
+  const pages = await servePages(t);
+  await pages.http("");
+  const store = openPagesStore(pages.home, pages.project.project_id);
+  const db = new DatabaseSync(partitionLibraryFile(pages.home, pages.project.project_id, PAGES_PLUGIN_ID));
+  t.after(() => { db.close(); store.close(); });
+  const ids = Array.from({ length: 54 }, (_, i) => store.create({ title: i % 2 ? "same" : "Same" }).id).sort();
+  const starred = store.create({ title: "Last by name", starred: true });
+  const day = "2026-01-01T12:00:00.000Z";
+  db.prepare("UPDATE pages SET updated_at = ?").run(day);
+  const first = await pages.http<Page<{ id: string }>>("");
+  assert.deepEqual(first.items.map(row => row.id), [starred.id, ...ids.slice(0, 49)]);
+  assert.ok(first.next_cursor);
+  store.delete(first.items.at(-1)!.id);
+  const rest = await pages.http<Page<{ id: string }>>("?" + new URLSearchParams({ cursor: first.next_cursor, page_size: "20" }));
+  assert.equal(rest.next_cursor, null);
+  assert.deepEqual(rest.items.map(row => row.id), ids.slice(49));
+
+  const folders = ["X", "x", "X"].map(title => store.createFolder({ title }).id).sort();
+  const folder = await pages.bound.invoke(pagesActions.folders, { page_size: 1 });
+  assert.equal(folder.items[0]!.id, folders[0]);
+  assert.ok(folder.next_cursor);
+  store.deleteFolder(folders[0]!);
+  assert.deepEqual((await pages.bound.invoke(pagesActions.folders, { cursor: folder.next_cursor })).items.map(row => row.id), folders.slice(1));
+
+  for (const id of ["c", "a", "b"]) {
+    store.comments.append({ page_id: starred.id, thread_id: id, request_id: id, body: id, anchor: { kind: "document" } });
+    store.beginGeneration({ project_id: pages.project.project_id, request_id: id, request_hash: id, inputs: [], title: id, instructions: id,
+      status: "running", document_id: null, error: null, updated_at: day });
+  }
+  store.comments.append({ page_id: ids[0]!, thread_id: "between", request_id: "elsewhere", body: "elsewhere", anchor: { kind: "document" } });
+  db.prepare("UPDATE page_comments SET created_at = ?").run(day);
+  db.prepare("UPDATE page_generations SET updated_at = ?").run(day);
+  const comments = await pages.http<Page<{ thread_id: string }>>("/" + starred.id + "/comments?page_size=1");
+  assert.equal(comments.items[0]!.thread_id, "a");
+  assert.ok(comments.next_cursor);
+  db.prepare("DELETE FROM page_comments WHERE page_id=? AND thread_id=?").run(starred.id, "a");
+  const later = await pages.http<Page<{ thread_id: string }>>("/" + starred.id + "/comments?" + new URLSearchParams({ cursor: comments.next_cursor }));
+  assert.deepEqual(later.items.map(row => row.thread_id), ["b", "c"]);
+  assert.equal(later.next_cursor, null);
+  const generations = await pages.bound.invoke(pagesActions.generations, { page_size: 1 });
+  assert.equal(generations.items[0]!.request_id, "c");
+  assert.ok(generations.next_cursor);
+  db.prepare("DELETE FROM page_generations WHERE request_id=?").run("c");
+  const older = await pages.bound.invoke(pagesActions.generations, { cursor: generations.next_cursor });
+  assert.deepEqual(older.items.map(row => row.request_id), ["b", "a"]);
+  assert.equal(older.next_cursor, null);
+});
+
 // W5-01-PAGES-STORE-01 (and the library half of W5-01-PAGES-09): the one declaration is the library in each partition (U2), and the narrow SQL port
 // reads and writes through one store.
 test("W5-01-PAGES-STORE-01 one Pages declaration and one SQL port under the partition's library", async t => {
   assert.equal(pagesManifest.databases?.partition, PAGES_DATABASE);
-  assert.equal(pagesManifest.databases?.home, undefined);
   const home = await mkdtemp(join(tmpdir(), "pages-store-"));
   const store = openPagesStore(home, "a");
   t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
@@ -70,7 +189,7 @@ test("W5-01-PAGES-STORE-03 a refused beforeEffect does not enter the write", asy
 test("W5-01-PAGES-STORE-04 on the Runtime a failing import receipt rolls the imported documents back, and the same import works once the failure is gone", async t => {
   const pages = await servePages(t);
   // The partition's library is made the first time the plugin reads there (batch 107); the fixture's trigger goes into that one file.
-  assert.deepEqual((await pages.http<{ documents: unknown[] }>("")).documents, []);
+  assert.deepEqual((await pages.http<{ items: unknown[] }>("")).items, []);
   const db = new DatabaseSync(partitionLibraryFile(pages.home, pages.project.project_id, PAGES_PLUGIN_ID));
   t.after(() => db.close());
   const files = [{ name: "甲.md", data: Buffer.from("# 甲\n\n正文甲").toString("base64") }, { name: "乙.md", data: Buffer.from("# 乙\n\n正文乙").toString("base64") }];
@@ -79,11 +198,11 @@ test("W5-01-PAGES-STORE-04 on the Runtime a failing import receipt rolls the imp
   db.exec("CREATE TRIGGER fail_receipt BEFORE INSERT ON page_imports BEGIN SELECT RAISE(ABORT, 'fixture receipt failure'); END");
   const refused = await pages.request("/import", request);
   assert.notEqual(refused.status, 200);
-  assert.deepEqual((await pages.http<{ documents: unknown[] }>("")).documents, [], "no half-imported document is visible");
+  assert.deepEqual((await pages.http<{ items: unknown[] }>("")).items, [], "no half-imported document is visible");
   db.exec("DROP TRIGGER fail_receipt");
   const imported = await pages.http<{ documents: Array<{ title: string }> }>("/import", request);
   assert.equal(imported.documents.length, 2);
-  assert.equal((await pages.http<{ documents: unknown[] }>("")).documents.length, 2, "the retry of the same request id wrote each document once");
+  assert.equal((await pages.http<{ items: unknown[] }>("")).items.length, 2, "the retry of the same request id wrote each document once");
 });
 
 function openPagesSyncPair(t: { after(fn: () => void): void }, homeRoot: string) {
@@ -96,12 +215,13 @@ function openPagesSyncPair(t: { after(fn: () => void): void }, homeRoot: string)
   return { a, b, source: a.replica(context), target: b.replica(context) };
 }
 
-test("F-pm3-12: Pages sync counts document titles and folder names by Unicode code points, matching store limits", async t => {
+test("F-pm3-12: Pages sync carries a document title of any length whole, and counts folder names by Unicode code points as the store does", async t => {
   const root = await mkdtemp(join(tmpdir(), "pages-sync-unicode-"));
   t.after(async () => { await rm(root, { recursive: true, force: true }); });
   const { a, b, source, target } = openPagesSyncPair(t, root);
   const folderTitle = "🟢".repeat(40);
   const pageTitle = "🟢".repeat(80);
+  const longTitle = `长标题 ${"🟢".repeat(5000)} 结尾`;
   const folder = a.createFolder({ title: folderTitle });
   const page = a.create({ folder_id: folder.id, title: pageTitle, body: body("非 BMP 标题正文") });
   let revision = 1;
@@ -121,11 +241,10 @@ test("F-pm3-12: Pages sync counts document titles and folder names by Unicode co
   assert.equal(b.get(page.id).title, pageTitle);
   assert.ok(lastPageEvent);
   const envelope = lastPageEvent.value as { project: unknown; record: Record<string, unknown> };
-  target.receive({ ...lastPageEvent, base: pageRevision, operationId: "too-long-title", revision: revision++,
-    value: { ...envelope, record: { ...envelope.record, title: "🟢".repeat(81) } } });
-  assert.equal(target.conflicts().length, 1);
-  assert.equal(target.conflicts()[0]!.waiting, false);
-  assert.equal(b.get(page.id).title, pageTitle);
+  target.receive({ ...lastPageEvent, base: pageRevision, operationId: "long-title", revision: revision++,
+    value: { ...envelope, record: { ...envelope.record, title: longTitle } } });
+  assert.deepEqual(target.conflicts(), []);
+  assert.equal(b.get(page.id).title, longTitle);
 });
 
 test("F-pm3-13: Pages sync allows same-project portable object links and refuses cross-project or unsafe links", async t => {
@@ -164,7 +283,7 @@ test("F-pm3-13: Pages sync allows same-project portable object links and refuses
     a.update(page.id, { body: linkBody([href]) });
     assert.throws(
       () => source.next(),
-      (error: unknown) => error instanceof ActionError && /本机或相对链接/u.test(error.message),
+      (error: unknown) => error instanceof ActionError && error.details?.reason === "pages.error.sync_local_link",
     );
   }
   const envelope = event.value as { project: unknown; record: Record<string, unknown> };
@@ -177,7 +296,7 @@ test("F-pm3-13: Pages sync allows same-project portable object links and refuses
   });
   assert.equal(target.conflicts().length, 1);
   assert.equal(target.conflicts()[0]!.waiting, true);
-  assert.match(target.conflicts()[0]!.reason, /本机或相对链接/u);
+  assert.equal(target.conflicts()[0]!.reason, "pages.error.sync_local_link");
   assert.deepEqual(b.get(page.id).body, page.body);
 });
 
@@ -202,12 +321,12 @@ test("F-pm3-18: createPagesSyncContent projects only image.attrs.src, ignores da
   const snapshot = structuredClone(value);
   const encoded = codec.encode("asset", value);
   assert.deepEqual(value, snapshot, "encode must not mutate caller input in place");
-  const pngBlobs = encoded.blobs.filter(blob => Buffer.from(inlineSyncBytes(blob)).equals(png));
+  const pngBlobs = encoded.blobs.filter(blob => Buffer.from(blob.bytes).equals(png));
   assert.equal(pngBlobs.length, 1, "only the real image node's src is projected to a blob");
   const restored = await codec.decode("asset", encoded.value, async ref => {
     const found = encoded.blobs.find(blob => blob.digest === ref.digest && blob.size === ref.size);
     assert.ok(found);
-    return inlineSyncBytes(found);
+    return found.bytes;
   });
   assert.deepEqual(restored, snapshot);
 
@@ -219,4 +338,18 @@ test("F-pm3-18: createPagesSyncContent projects only image.attrs.src, ignores da
     () => codec.encode("asset", badImage),
     (error: unknown) => error instanceof ActionError && error.code === "pages.sync_invalid",
   );
+});
+
+test("blank page and folder titles survive save, read and copy without storing a display label", async t => {
+  const home = await mkdtemp(join(tmpdir(), "pages-untitled-"));
+  const store = openPagesStore(home, "a"), target = openPagesStore(home, "b");
+  t.after(async () => { store.close(); target.close(); await rm(home, { recursive: true, force: true }); });
+  const folder = store.createFolder({});
+  assert.equal(store.getFolder(folder.id).title, "");
+  const doc = store.create({ folder_id: folder.id });
+  assert.equal(store.get(doc.id).title, "");
+  const exported = store.exportRecord(doc.id);
+  assert.equal(target.putRecord(exported.record, randomUUID()).title, "");
+  store.update(doc.id, { title: "未命名文档" });
+  assert.equal(store.get(doc.id).title, "未命名文档");
 });

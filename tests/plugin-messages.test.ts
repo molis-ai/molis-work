@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { createTextReader, inspectLocaleSet, parseLocalePack, platformTextOwner, pluginTextOwner, refuseSharedTextPrefix, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createTextReader, inspectLocaleSet, parseLocalePack, platformTextOwner, pluginTextOwner, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pagePack } from "./fixtures/page-text.js";
 
@@ -19,9 +19,9 @@ const checked = (locale: string, messages: unknown): UiLocalePack => {
   return result.value;
 };
 const manifest = (extra: Record<string, unknown>) => ({
-  plugin_uuid: OWNER, version: "1.0.0", name: "Notes", kind: "app",
-  publisher: { publisher_id: "acme", signature: "acme-notes" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-  permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+  plugin_uuid: OWNER, name: "Notes", kind: "app",
+  publisher: { publisher_id: "acme" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
   ui: { contributions: [], ...extra }, actions: [],
 });
 
@@ -37,7 +37,8 @@ test("RAC-750 a pack accepts the owner’s stable keys and rejects unsafe text a
   refused({ "goals.tree.title": "Goals" }, "ui.locale_key_owner");
   refused({ "common.save": "Save" }, "ui.locale_owner", "com.acme.common");
   refused({ [TITLE]: "" }, "ui.locale_text");
-  refused({ [TITLE]: "x".repeat(2001) }, "ui.locale_text");
+  const longText = "x".repeat(2001);
+  assert.equal(checked("en", { [TITLE]: longText }).messages[TITLE], longText);
   refused({ [TITLE]: "<script>bad</script>" }, "ui.locale_markup");
   refused({ [COUNT]: "{count} {count|item|items}" }, "ui.locale_old_plural");
   refused([], "ui.file_wrong_type");
@@ -54,14 +55,12 @@ test("RAC-751 a current Manifest accepts locale files and rejects each retired i
   }
 });
 
-test("RAC-752 plugin text validation checks both languages and refuses a second owner with the same key prefix", () => {
+test("RAC-752 plugin text validation checks both languages", () => {
   const zh = checked("zh", { [TITLE]: "笔记", [COUNT]: "共 {count} 条" });
   const en = checked("en", { [TITLE]: "Notes", [COUNT]: { plural_arg: "count", forms: { one: "{count} item", other: "{count} items" } } });
   assert.deepEqual(inspectLocaleSet([zh, en], { default: "zh" }), []);
   const wrong = checked("en", { [TITLE]: "Notes", [COUNT]: "{total} notes" });
   assert.ok(inspectLocaleSet([zh, wrong], { default: "zh" }).some(problem => problem.blocking && problem.key === COUNT));
-  assert.throws(() => refuseSharedTextPrefix(OWNER, platformTextOwner("com.other.notes")), /notes/u);
-  assert.doesNotThrow(() => refuseSharedTextPrefix(OWNER, WORDS));
 });
 
 test("RAC-753 RAC-754 a reader answers only from the authorized owner’s supplied packs", () => {

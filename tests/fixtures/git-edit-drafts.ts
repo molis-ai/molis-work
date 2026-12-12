@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { openGoalBrowser } from "./goal-browser.js";
+import { openGoalBrowser, type SharedGoalChrome } from "./goal-browser.js";
 import { pluginFrameBrowser } from "./plugin-frame-browser.js";
-import { setProjectOutputFolder } from "./project-directories-http.js";
-import { CODING_TAKEN } from "./coding-composer.js";
+import { setProjectDefaultFolder } from "./project-directories-http.js";
 import type { TestContext } from "node:test";
 
-export async function gitEditor(t: TestContext, surface: "git" | "coding", conflicts = false) {
-  const browser = await openGoalBrowser(t, "seeded");
+/** Git's own page: since C-10 Git renders only in its own frame, never inside Coding's page (SLIM-17 / S-72). */
+export async function gitEditor(t: TestContext, conflicts = false, chrome?: SharedGoalChrome) {
+  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, chrome ? { chrome } : {});
   if (!browser) return null;
   assert.ok(browser.projectId);
   const root = join(browser.homeDirectory, "editable-repository");
@@ -33,27 +33,14 @@ export async function gitEditor(t: TestContext, surface: "git" | "coding", confl
     assert.equal(merge.status, 1, merge.stderr);
     assert.equal(git("diff", "--name-only", "--diff-filter=U").split("\n").length, 2);
   }
-  const workspace = await setProjectOutputFolder(browser.web, browser.projectId, root);
-  const frame = await pluginFrameBrowser(t, browser, surface);
-  const visible = (selector: string) => `document.querySelector(${JSON.stringify(selector)})?.checkVisibility()`;
-  const codingFace = async (face: "files" | "sessions") => {
-    const control = `[data-coding-face=${face}]`, back = "[data-coding-directory-back]";
-    await frame.waitFor(`${visible(control)} || ${visible(back)}`);
-    if (!await frame.evaluate(visible(control))) await frame.click(back);
-    await frame.click(control);
-  };
-  const startCodingSession = async () => {
-    await codingFace("sessions");
-    await frame.click("[data-coding-new]");
-    await browser.waitFor(CODING_TAKEN);
-  };
+  const workspace = await setProjectDefaultFolder(browser.web, browser.projectId, root);
+  const frame = await pluginFrameBrowser(t, browser, "git");
   const show = async () => {
-    if (surface === "coding") await codingFace("files");
-    await frame.waitFor("document.querySelector('[data-git-sc]')?.checkVisibility() && !document.querySelector('[data-git-refresh]').disabled");
+    await frame.waitFor("document.querySelector('[data-git-sc]')?.checkVisibility() && !document.querySelector('[data-git-refresh]').disabled", 30_000);
   };
-  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${surface}` }, browser.sessionId));
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=git` }, browser.sessionId));
   await show();
-  return { browser, frame, root, show, git, workspace, startCodingSession, codingFace };
+  return { browser, frame, root, show, git, workspace };
 }
 
 /** Use the visible Back control when the compact result covers the directory. */

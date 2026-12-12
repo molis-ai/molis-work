@@ -1,3 +1,5 @@
+import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
+import { codeBundle, PACKAGE_PLUGIN_ID, packageAuthor } from "./fixtures/code-package.js";
 import { ISOLATED_OWNERS, ownersOf } from "./fixtures/isolated-host.js";
 import { contentPackageParts } from "./fixtures/content-package.js";
 import assert from "node:assert/strict";
@@ -16,15 +18,15 @@ import { catalogProblems } from "@molis-ai/molis-work-app-local-host";
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
 
 const manifest = (runtime: unknown, extra: Partial<PluginManifest> = {}): PluginManifest => ({
-  plugin_uuid: "c31b50fa-ea2f-488e-83f9-dc50b38ab9bc", version: "1.0.0", name: "Scope fixture", kind: "app",
-  publisher: { publisher_id: "someone", signature: "scope-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-  permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+  plugin_uuid: "c31b50fa-ea2f-488e-83f9-dc50b38ab9bc", name: "Scope fixture", kind: "app",
+  publisher: { publisher_id: "someone" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
   ...(runtime === undefined ? {} : { runtime }), ...extra,
 } as PluginManifest);
 const definition = (value: PluginManifest): PluginDefinition =>
   ({ manifest: value, async start() { return { kind: "app", views: [] }; }, async stop() {} }) as PluginDefinition;
 const sandboxed = (value: PluginManifest): PluginDefinition => ({ ...definition(value), execution: "sandbox" }) as PluginDefinition;
-const runtimeOf = (scope?: "home" | "project") => new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS, ...(scope ? { scope } : {}) });
+const runtimeOf = () => new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS });
 
 test("RAC-739 a Manifest says it runs in the Home with runtime.scope alone; the dual-instance mark is gone (batch 109-3, S-80)", () => {
   assert.equal(parsePluginManifest(manifest(undefined)).runtime, undefined, "a project plugin writes nothing");
@@ -60,56 +62,64 @@ test("RAC-740 the Home plugins the Host ships say so in their Manifests, and the
 
 test("RAC-741 runtime.scope home is installed only for the Host's own build: code the Host does not own that would run in its process is refused", () => {
   const home = definition(manifest({ scope: "home" }));
-  for (const scope of [undefined, "home", "project"] as const) {
-    const refused = runtimeOf(scope);
-    assert.throws(() => refused.install({ definition: home, deployment: "local", grants: [] }), code("plugin.home_scope_unavailable"), `in a ${scope ?? "silent"} Runtime`);
-    assert.deepEqual(refused.list(), [], "nothing is recorded for a refused install");
-  }
+  const refused = runtimeOf();
+  assert.throws(() => refused.install({ definition: home, deployment: "local", grants: [] }), code("plugin.home_scope_unavailable"));
+  assert.deepEqual(refused.list(), []);
   // A copy of an owned definition is not the owned one.
   const owners = ownersOf([home]);
   assert.throws(() => new PluginRuntime(undefined, undefined, { owners }).install({ definition: { ...home }, deployment: "local", grants: [] }), code("plugin.id_namespace_conflict"));
-  assert.equal(new PluginRuntime(undefined, undefined, { owners }).install({ definition: home, deployment: "local" }).install.publisher_trust, "host");
+  assert.equal(new PluginRuntime(undefined, undefined, { owners }).install({ definition: home, deployment: "local" }).install.state, "installed");
   // A project plugin is not asked: it writes no runtime.
-  assert.equal(runtimeOf().install({ definition: definition(manifest(undefined)), deployment: "local", grants: [] }).install.publisher_trust, "unsigned");
+  assert.equal(runtimeOf().install({ definition: definition(manifest(undefined)), deployment: "local", grants: [] }).install.state, "installed");
 });
 
-test("RAC-960 a sandboxed package may write runtime.scope home, and code the Host owns never goes with the sandbox", () => {
+test("RAC-960 a sandboxed package may write runtime.scope home, and a packaged sandboxed definition never installs as host-owned", () => {
   const home = sandboxed(manifest({ scope: "home" }));
-  assert.equal(runtimeOf("home").install({ definition: home, deployment: "local", grants: [] }).install.publisher_trust, "unsigned");
-  // Owned code and the sandbox are still two things that do not go together (S-34), and the refusal leaves no record.
-  const owned = new PluginRuntime(undefined, undefined, { owners: ownersOf([home]), scope: "home" });
-  assert.throws(() => owned.install({ definition: home, deployment: "local", grants: [] }), code("plugin.grant_denied"));
+  assert.equal(runtimeOf().install({ definition: home, deployment: "local", grants: [] }).install.state, "installed");
+  // Shipped built-ins run in the confined ExtensionHost with no `package_digest` (113-5 ②), while an installed code package carrying
+  // `package_digest` is still refused as host-owned (S-34), leaving no record.
+  assert.equal(new PluginRuntime(undefined, undefined, { owners: ownersOf([home]) }).install({ definition: home, deployment: "local" }).install.state, "installed");
+  const packaged = { ...home, package_digest: "0".repeat(64) } as PluginDefinition;
+  const owned = new PluginRuntime(undefined, undefined, { owners: ownersOf([packaged]) });
+  assert.throws(() => owned.install({ definition: packaged, deployment: "local", grants: [] }), code("plugin.grant_denied"));
   assert.deepEqual(owned.list(), []);
 });
 
-test("RAC-961 the Runtime a package is installed into is the one its Manifest names: Home and project cannot cross", () => {
-  const home = sandboxed(manifest({ scope: "home" })), project = sandboxed(manifest(undefined));
-  const projectRuntime = runtimeOf("project"), homeRuntime = runtimeOf("home");
-  assert.throws(() => projectRuntime.install({ definition: home, deployment: "local", grants: [] }), code("plugin.home_scope_unavailable"));
-  assert.throws(() => homeRuntime.install({ definition: project, deployment: "local", grants: [] }), code("plugin.home_scope_unavailable"));
-  assert.deepEqual([...projectRuntime.list(), ...homeRuntime.list()], [], "a refused install leaves no record");
-  assert.equal(projectRuntime.install({ definition: project, deployment: "local", grants: [] }).install.plugin_id, project.manifest.plugin_uuid);
-  assert.equal(homeRuntime.install({ definition: home, deployment: "local", grants: [] }).install.plugin_id, home.manifest.plugin_uuid);
-  // A personal Skill pack (content, no code) is a member of every partition (user decision 2026-11-28): its Home scope runs in a partition.
+test("a partition runs both an external personal skill pack and a project-only package", () => {
   const content = sandboxed(contentPackageParts("scope-fixture", { scope: "home" }).manifest);
-  assert.equal(runtimeOf("project").install({ definition: content, deployment: "local", grants: [] }).install.plugin_id, content.manifest.plugin_uuid);
-  // The Host's own build is placed by the Host and not asked; the Host's in-process fixtures are not asked about the Home's Runtime.
-  const ownedHome = definition(manifest({ scope: "home" }));
-  assert.equal(new PluginRuntime(undefined, undefined, { owners: ownersOf([ownedHome]), scope: "project" }).install({ definition: ownedHome, deployment: "local" }).install.publisher_trust, "host");
-  assert.equal(runtimeOf("home").install({ definition: definition(manifest(undefined)), deployment: "local", grants: [] }).install.publisher_trust, "unsigned");
-  // A Runtime that says nothing about where it is (the Host's own tests) asks nothing.
-  assert.equal(runtimeOf().install({ definition: project, deployment: "local", grants: [] }).install.plugin_id, project.manifest.plugin_uuid);
+  for (const candidate of [content, sandboxed(manifest({ scope: "home" })), sandboxed(manifest(undefined))]) {
+    assert.equal(runtimeOf().install({ definition: candidate, deployment: "local" }).install.plugin_id, candidate.manifest.plugin_uuid);
+  }
 });
 
-test("RAC-742 only the Host's own build can be installed with local_tools: code it does not own that declares them is refused before any record, wherever it runs", () => {
+test("RAC-961 a partition accepts sandboxed personal-space packages only after confirmation, while a project-only install stays in its selected partition", async t => {
+  const host = await openTestHome(t);
+  const selected = await createPackageProject(host, "Selected project");
+  const other = await createPackageProject(host, "Other project");
+  const author = packageAuthor();
+  const listed = async (partition: typeof selected) => (await partition.overview()).some(row => row.plugin_id === PACKAGE_PLUGIN_ID);
+  await selected.install(codeBundle(author));
+  assert.equal(await listed(selected), true);
+  assert.equal(await listed(other), false);
+  const base = `/projects/${selected.project_id}/api/plugin-trust/install`;
+  const preview = await host.web.post<{ preview_id: string; runtime_scope: string }>(base + "/preview", { bundle: codeBundle(author, undefined, { scope: "home" }) });
+  assert.equal(preview.runtime_scope, "home");
+  await assert.rejects(host.web.post(`/projects/${other.project_id}/api/plugin-trust/install/confirm`, { preview_id: preview.preview_id, consent: true }),
+    { code: "plugin.preview_unknown" }, "a different partition cannot confirm the global install");
+  assert.equal(await listed(other), false, "a global preview does not extend the project installation");
+  await host.web.post(base + "/confirm", { preview_id: preview.preview_id, consent: true });
+  assert.equal(await listed(other), true);
+});
+
+test("RAC-742 local_tools installs the same way whoever built the plugin: the Host's own build, and code it does not own in either runtime, with the grant installing gives", () => {
+  // 总规范 §5.9 item 69: one declaration, one consent on the sheet, one check in the service; no list of plugins that may not declare it.
   const declares = { permissions: [{ permission: "local-tools:read", reason: "Look for the tools it can use" }], local_tools: { tools: [{ tool_id: "probe", binaries: ["probe"] }] } } as Partial<PluginManifest>;
   const inHost = definition(manifest(undefined, declares)), inSandbox = sandboxed(manifest(undefined, declares));
   for (const declared of [inHost, inSandbox]) {
-    const refused = runtimeOf();
-    assert.throws(() => refused.install({ definition: declared, deployment: "local", grants: [] }), code("plugin.declaration_invalid"));
-    assert.deepEqual(refused.list(), [], "nothing is recorded for a refused install");
+    const { install } = runtimeOf().install({ definition: declared, deployment: "local", grants: ["local-tools:read"] });
+    assert.deepEqual([install.plugin_id, install.grants], [declared.manifest.plugin_uuid, ["local-tools:read"]], declared.execution ?? "host");
   }
   // The Host's own build is asked nothing, and a plugin that declares none is not asked either.
-  assert.equal(new PluginRuntime(undefined, undefined, { owners: ownersOf([inHost]) }).install({ definition: inHost, deployment: "local" }).install.publisher_trust, "host");
-  assert.equal(runtimeOf().install({ definition: definition(manifest(undefined)), deployment: "local", grants: [] }).install.publisher_trust, "unsigned");
+  assert.equal(new PluginRuntime(undefined, undefined, { owners: ownersOf([inHost]) }).install({ definition: inHost, deployment: "local" }).install.state, "installed");
+  assert.equal(runtimeOf().install({ definition: definition(manifest(undefined)), deployment: "local", grants: [] }).install.state, "installed");
 });

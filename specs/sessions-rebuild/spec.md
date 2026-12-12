@@ -146,7 +146,7 @@
 
 第 34 批已合入并交付历史发现、按页读取、搜索、确定性目录／worktree 自动归属、AI 归属建议、工作台「外部会话」表面及安全不变量；Gemini/Qoder/Kimi/MiniMax/Pi 的未知 schema 与 Kimi 双格式、`gh` 403 恢复也已有测试（`tests/sessions-service.test.ts`、`tests/sessions-adapters.test.ts`、`tests/sessions-search-assistant.test.ts`、`tests/sessions-workbench.test.ts`、`tests/sessions-workbench.e2e.test.ts`、`tests/security-invariants-external-sessions.test.ts`）；界面实物与本机已装外部工具实操待用户本人验收（[`BL-b34-sessions-acceptance`](../backlog/BL-b34-sessions-acceptance.md)）。冷启动引导导入（`SRB-09`）与持续跟进、直接控制发送、运行中交接（`SRB-04`、`SRB-05`、`SRB-17`、`SRB-18` 及 `SRB-03/06/08/10/11` 控制侧）分别按路线书第 35、60 批推进。
 
-第 35 批接续 SRB-09。已有项目可从「外部会话 → 开始整理」进入，新项目在采用后进入这一步。Onboarding 以项目 AI 的身份经 `sessions.list@1`、`sessions.history.read@1` 读，由本人在引导里开启项目许可，派发和发布结果前经 `sessions.history.authorize@1` 重验原许可与会话归属。每份材料带原文、时间和说话人。整理失败或撤权时保留已读原文，相同来源与经确认的摘要复用原成果。见[合后修复](../batch-35-audit-fixes/spec.md)。真实外部工具、真实模型和一骏本人验收仍待执行。
+第 35 批接续 SRB-09。已有项目可从「外部会话 → 开始整理」进入，新项目在采用后进入这一步。Onboarding 以项目 AI 的身份经 `sessions.list@1`、`sessions.history.read@1` 读，由本人在引导里开启项目许可，派发和发布结果前经 `sessions.history.authorize@1` 重验原许可与会话归属。每份材料带原文、时间和说话人。整理失败或撤权时保留已读原文，相同来源与经确认的摘要复用原成果。见[合后修复](../archive/batch-35-audit-fixes/spec.md)。真实外部工具、真实模型和一骏本人验收仍待执行。
 
 ## 6. 接续事项
 

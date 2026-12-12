@@ -10,11 +10,11 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { ModelProviderStore, createModelProviderTables, readProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { isLoopbackHostname, isLoopbackHttpOrigin, isLoopbackHttpUrl, loopbackHost } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { isLocalOnlyHostname, isLoopbackHostname, isLoopbackHttpOrigin, isLoopbackHttpUrl, LOOPBACK_BIND_HOST, LOOPBACK_HOSTNAMES, loopbackHost, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { isPublicAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
-import { ConnectorConnectionStore, CONNECTOR_CONNECTIONS_SCHEMA } from "@molis-ai/molis-work-service-connector-host";
+import { ConnectorConnectionStore, CONNECTOR_CONNECTIONS_SCHEMA } from "@molis-ai/molis-work-app-local-host";
 import { isDisallowedResolvedAddress, normalizeCustomRssFeedUrl } from "@molis-ai/molis-work-integration-catalog";
 import { ADDRESSES_NEVER_PUBLIC, ADDRESSES_PUBLIC } from "./fixtures/public-address-policy.js";
 
@@ -35,12 +35,38 @@ test("S-09 only the loopback spellings count as the local machine; names that me
   assert.equal(isLoopbackHttpUrl(new URL("http://[::ffff:127.0.0.1]/")), false);
 });
 
+test("S-09 C-04 a name public DNS never answers for is local-only by its name, whatever its case or trailing dots; look-alike public names are not", () => {
+  for (const name of ["127.0.0.1", "localhost", "LOCALHOST", "[::1]", "::1", "localhost.", "Localhost..", "foo.localhost", "A.B.LOCALHOST.", "printer.local", "Printer.Local.",
+    "metadata.google.internal", "router.home.arpa", "1.0.0.127.in-addr.arpa", "nas.lan", "box.home", "intranet.corp", "hidden.onion", "local", "internal"]) {
+    assert.equal(isLocalOnlyHostname(name), true, name);
+  }
+  for (const name of ["example.com", "example.com.", "localhost.evil.example", "local.example.com", "internal.example", "home.arpa.example", "notlocal", "mylocalhost",
+    "evil-localhost", "printer-local", "arpa-mirror.example", "127.0.0.1.evil.example", "127.0.0.2", "10.0.0.1", "0.0.0.0", "[::ffff:127.0.0.1]", ""]) {
+    assert.equal(isLocalOnlyHostname(name), false, JSON.stringify(name));
+  }
+  // This machine alone: the loopback spellings and `localhost` with its subdomains; the person's network names are not counted.
+  for (const name of ["127.0.0.1", "[::1]", "LOCALHOST.", "foo.localhost"]) assert.equal(isLocalOnlyHostname(name, { machineOnly: true }), true, name);
+  for (const name of ["printer.local", "router.home.arpa", "metadata.google.internal", "nas.lan", "example.com"]) assert.equal(isLocalOnlyHostname(name, { machineOnly: true }), false, name);
+});
+
 test("S-09 a loopback origin is plain HTTP on a loopback host with no credentials, path, query or fragment", () => {
   for (const value of ["http://127.0.0.1", "http://127.0.0.1:4173", "http://127.0.0.1:4173/", "http://[::1]:4173/", "http://localhost:4173"]) assert.equal(isLoopbackHttpOrigin(new URL(value)), true, value);
   for (const value of ["https://127.0.0.1", "http://127.0.0.1/path", "http://127.0.0.1/?q=1", "http://127.0.0.1/#x", "http://user@127.0.0.1", "http://user:pass@127.0.0.1", "http://127.0.0.1.evil.example",
     "http://evil.example", "http://evil.example@127.0.0.1.evil.example", "http://0.0.0.0", "ws://127.0.0.1"]) assert.equal(isLoopbackHttpOrigin(new URL(value)), false, value);
   assert.equal(isLoopbackHttpOrigin(new URL("http://localhost:4173"), { numeric: true }), false);
   assert.equal(isLoopbackHttpOrigin(new URL("http://127.0.0.1:4173"), { numeric: true }), true);
+});
+
+test("S-09 the origin builder writes only loopback origins: numeric by default, every accepted spelling on request, never a bad port", () => {
+  assert.equal(loopbackOrigin(4173), "http://127.0.0.1:4173");
+  assert.equal(isLoopbackHostname(LOOPBACK_BIND_HOST, { numeric: true }), true, "the Host listens on a numeric loopback address");
+  assert.equal(new URL(loopbackOrigin(4173)).origin, loopbackOrigin(4173), "an origin and nothing more");
+  for (const hostname of LOOPBACK_HOSTNAMES) {
+    assert.equal(isLoopbackHostname(hostname), true, hostname);
+    assert.equal(isLoopbackHttpOrigin(new URL(loopbackOrigin(65_535, { hostname }))), true, hostname);
+  }
+  assert.equal(loopbackOrigin(9222, { scheme: "ws" }), "ws://127.0.0.1:9222");
+  for (const port of [0, -1, 65_536, 1.5, Number.NaN]) assert.throws(() => loopbackOrigin(port), RangeError, String(port));
 });
 
 test("S-09 a Host header names this machine or nothing: foreign, malformed, userinfo and prefix tricks all give null", () => {

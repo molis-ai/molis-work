@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {openGoalBrowser} from './fixtures/goal-browser.js';
@@ -34,13 +35,13 @@ test('ASR-04 first installation page stays inert until registration, while its r
     await f.login('alice');
     // Cognia is a partition plugin (batch 108): the page opens it in the personal space it is added to.
     const web={get:async<T,>(path:string)=>await (await f.request(path)).json() as T,post:async<T,>(path:string,body:unknown)=>{const response=await f.request(path,'POST',{},body);assert.equal(response.status,200,path);return await response.json() as T;}};
-    await addProjectPlugin(web as never,PERSONAL_SPACE_PROJECT_ID,'cognia');
+    await addProjectPlugin(web as never,PERSONAL_SPACE_PROJECT_ID,builtinPluginUuid('cognia'));
     const cogniaPage=`/projects/${PERSONAL_SPACE_PROJECT_ID}/?openPlugin=cognia`;
     const html = await (await f.request(cogniaPage)).text();
     assert.match(html, /<body[^>]*\binert\b[^>]*data-account-registering/u, 'the interaction gate is present in SSR, before browser scripts run');
     await browser.command('Network.enable',{},browser.sessionId);
     await browser.command('Network.setCookie',{name:'molis-work-session',value:f.cookie.slice(f.cookie.indexOf('=')+1),url:f.origin},browser.sessionId);
-    await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:`{
+    const holdRegistration = await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:`{
       const original=window.fetch.bind(window);
       window.registrationProbe={held:false};
       window.fetch=(input,init)=>{
@@ -51,7 +52,7 @@ test('ASR-04 first installation page stays inert until registration, while its r
         }
         return original(input,init);
       };
-    }`},browser.sessionId);
+    }`},browser.sessionId) as {identifier:string};
     const child = await pluginFrameBrowser(t,browser,'cognia');
     await browser.navigate(()=>browser.command('Page.navigate',{url:f.origin+cogniaPage},browser.sessionId));
     await browser.waitFor('window.registrationProbe?.held && document.body.inert');
@@ -113,6 +114,34 @@ test('ASR-04 first installation page stays inert until registration, while its r
       assert.equal(cancelled.status,200);
       await browser.waitFor('!molisWorkAccountTransition.preparing');
       await child.waitFor('!document.body.inert');
+    });
+    await t.test('ASR-04 a browser leaving while its first status reply is pending does not block logout', async () => {
+      await browser.command('Page.removeScriptToEvaluateOnNewDocument', holdRegistration, browser.sessionId);
+      await browser.command('Page.addScriptToEvaluateOnNewDocument', {source:`{
+        const original = window.fetch.bind(window);
+        const probe = window.leavingProbe = {};
+        window.fetch = async (input, init) => {
+          const url = new URL(String(input), location.href);
+          const response = await original(input, init);
+          if (url.pathname === '/api/personal/status' && url.searchParams.has('page') && !probe.registered) {
+            probe.page = url.searchParams.get('page');
+            probe.registered = Boolean((await response.clone().json()).pageBinding);
+            if (probe.registered) return new Promise(() => {});
+          }
+          if (url.pathname === '/api/personal/prepare' && url.searchParams.get('action') === 'leave' && url.searchParams.get('page') === probe.page)
+            probe.departure = response.status;
+          return response;
+        };
+      }`}, browser.sessionId);
+      await browser.navigate(() => browser.command('Page.navigate', {url:f.origin+cogniaPage}, browser.sessionId));
+      await browser.waitFor('window.leavingProbe?.registered && document.body.hasAttribute("data-account-registering")');
+      await browser.evaluate('window.dispatchEvent(new PageTransitionEvent("pagehide"))');
+      await browser.waitFor('window.leavingProbe?.departure === 200');
+      const logout = await f.logout();
+      assert.equal(logout.status,200,await logout.clone().text());
+      const result = await logout.json();
+      assert.equal(result.signedOut,true);
+      assert.equal(result.remoteRevoked,true);
     });
   } catch(error) {
     t.diagnostic(JSON.stringify({network,consoleErrors,owner:await browser.evaluate("({url:location.pathname,bodyInert:document.body.inert,registration:document.body.hasAttribute('data-account-registering'),roots:[...document.querySelectorAll('[data-ui-client-state]')].map(node=>({state:node.dataset.uiClientState,inert:node.inert,busy:node.getAttribute('aria-busy')})),alerts:[...document.querySelectorAll('[role=alert]')].map(node=>node.textContent)})").catch(()=>null)}));

@@ -1,12 +1,12 @@
-import { newPublisher, signedPackage } from "./fixtures/code-package.js";
+import { packageAuthor, codeBundle } from "./fixtures/code-package.js";
 import { createHash, randomUUID } from "node:crypto";
 import {accountPeer} from './fixtures/account-peer.js';
 import {completeInstallationLogin} from './fixtures/installation-login.js';
 import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host";
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {createServer,type Server} from 'node:http';
-import {mkdtempSync,mkdirSync,readFileSync,rmSync,existsSync,unlinkSync,writeFileSync} from 'node:fs';
+import { type Server } from 'node:http';
+import {mkdtempSync,mkdirSync,readFileSync,realpathSync,rmSync,existsSync,unlinkSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -15,7 +15,7 @@ import {promisify} from 'node:util';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {createDesktopWebHost} from '@molis-ai/molis-work-app-desktop';
-import {ACCOUNT_CONNECT_PATH,connectResidentAccount,createMcpResidentStarter,initializeProjectDatabase,NATIVE_SESSION_FILE,NATIVE_SESSION_HEADER,LocalActionGatewayClient} from '@molis-ai/molis-work-app-local-host';
+import {ACTION_GATEWAY_PATH,cliAccountUncertain,connectResidentAccount,createMcpResidentStarter,initializeProjectDatabase,NATIVE_SESSION_FILE,NATIVE_SESSION_HEADER,LocalActionGatewayClient} from '@molis-ai/molis-work-app-local-host';
 import {cliEntryProbe} from './fixtures/cli-entry-probe.js';
 
 const listen=async(server:Server)=>{await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const a=server.address();assert.ok(a&&typeof a==='object');return 'http://127.0.0.1:'+a.port;};
@@ -24,10 +24,10 @@ const run=promisify(execFile);
 
 // ASR-02/03/06: shipped process entrypoints attach through the installation's existing native proof, never a disk account selector.
 test('ASR-02/03/06 shipped stdio and CLI explicitly connect current A/B/A while old process credentials remain refused',async()=>{
- const home=mkdtempSync(join(tmpdir(),'account-process-'));
- let user='alice',authOrigin='';
+ const home=realpathSync(mkdtempSync(join(tmpdir(),'account-process-')));
+ let user='alice';
  const peer=accountPeer(()=>user),auth=peer.server;
- authOrigin=await listen(auth);
+ await listen(auth);
  const env={MOLIS_WORK_ACCOUNT_CONFIG:'',MOLIS_WORK_SECRET_BACKEND:'file'};
  const before=Object.fromEntries(Object.keys(env).map(key=>[key,process.env[key]]));Object.assign(process.env,env);
  const server=createDesktopWebHost({ptyClientFilePath:()=>'/unused-for-process-test'})({homeDirectory:home}),origin=await listen(server);
@@ -66,40 +66,40 @@ test('ASR-02/03/06 shipped stdio and CLI explicitly connect current A/B/A while 
   assert.equal(existsSync(join(home,'projects','catalog.db')),false,'login-only installation has no root business catalog');
   mkdirSync(home+'-external',{recursive:true});
   const external=join(home+'-external','project.db');
-  initializeProjectDatabase(external);
+  await initializeProjectDatabase(external,'external');
   await snapshot({project_id:'external',database_path:external});
-  const unlogged=await fetch(origin+ACCOUNT_CONNECT_PATH,{method:'POST',headers:{Origin:origin,[NATIVE_SESSION_HEADER]:proof,'x-molis-work-control-token':rootToken,'x-molis-work-idempotency-key':'unlogged-native-connect'},body:'{}'});assert.equal(unlogged.status,401);
+  const unlogged=await fetch(origin+ACTION_GATEWAY_PATH,{method:'POST',headers:{Origin:origin,[NATIVE_SESSION_HEADER]:proof,'x-molis-work-control-token':rootToken,'x-molis-work-idempotency-key':'unlogged-native-connect','x-molis-work-operation':'account.connect'},body:JSON.stringify({operation:'account.connect'})});assert.equal(unlogged.status,401);
   await login('alice');
   for(const native of [undefined,'forged-native-proof']){
-   const refused=await fetch(origin+ACCOUNT_CONNECT_PATH,{method:'POST',headers:{Cookie:cookie,Origin:origin,'content-type':'application/json','x-molis-work-control-token':rootToken,'x-molis-work-idempotency-key':'no-native-'+(++sequence),...(native?{[NATIVE_SESSION_HEADER]:native}:{})},body:'{}'});
+   const refused=await fetch(origin+ACTION_GATEWAY_PATH,{method:'POST',headers:{Cookie:cookie,Origin:origin,'content-type':'application/json','x-molis-work-control-token':rootToken,'x-molis-work-idempotency-key':'no-native-'+(++sequence),'x-molis-work-operation':'account.connect',...(native?{[NATIVE_SESSION_HEADER]:native}:{})},body:JSON.stringify({operation:'account.connect'})});
    assert.equal(refused.status,403,'a browser root CSRF token and current cookie do not grant OS account switching authority');assert.doesNotMatch(await refused.text(),/homeDirectory|controlToken/);
   }
-  const foreign=await fetch(origin+ACCOUNT_CONNECT_PATH,{method:'POST',headers:{Origin:'https://foreign.invalid',[NATIVE_SESSION_HEADER]:proof,'x-molis-work-control-token':rootToken,'x-molis-work-idempotency-key':'foreign-native-origin'},body:'{}'});assert.equal(foreign.status,403);
+  const foreign=await fetch(origin+ACTION_GATEWAY_PATH,{method:'POST',headers:{Origin:'https://foreign.invalid',[NATIVE_SESSION_HEADER]:proof,'x-molis-work-control-token':rootToken,'x-molis-work-idempotency-key':'foreign-native-origin','x-molis-work-operation':'account.connect'},body:JSON.stringify({operation:'account.connect'})});assert.equal(foreign.status,403);
   const a=(await json('/api/settings/projects',{display_name:'Alice process project',user_confirmed:true})).project;await request('/projects/'+a.project_id);
-  const attached=await connectResidentAccount(home,origin);assert.equal(attached.controlToken,token);assert.ok(attached.homeDirectory.startsWith(join(home,'spaces')));
+  const attached=await connectResidentAccount(home,origin,cliAccountUncertain);assert.equal(attached.controlToken,token);assert.ok(attached.homeDirectory.startsWith(join(home,'spaces')));
   await starter.ensure(attached.homeDirectory,origin,new AbortController().signal);
   const caller={actor_id:'runtime:account-process-test',project_id:null,audience:'mcp' as const, principal: { kind: "mcp_client" as const, client_id: 'runtime:account-process-test' },permissions:[]};
   const oldGateway=new LocalActionGatewayClient({url:origin,homeDirectory:attached.homeDirectory,credentialHomeDirectory:home,clientId:caller.actor_id,projectId:null});await oldGateway.discover(caller);
   const oldA=await stdio();assert.ok((await projects(oldA)).some(project=>project.project_id===a.project_id));await snapshot(a);
   // QRF-08/09 S-84: keep the personal Home and credential a CLI received from the resident installation.
   const packageFile = join(home, 'signed-package.json');
-  const bundle = signedPackage(newPublisher());
+  const bundle = codeBundle(packageAuthor());
   writeFileSync(packageFile, JSON.stringify(bundle));
   const homeId = createHash('sha256').update(attached.homeDirectory).digest('hex');
-  const previousInstall = () => fetch(origin + '/api/internal/plugin-install', { method: 'POST',
+  const previousInstall = () => fetch(origin + ACTION_GATEWAY_PATH, { method: 'POST',
    headers: { Origin: origin, 'content-type': 'application/json', 'x-molis-work-home-id': homeId,
-    'x-molis-work-control-token': attached.controlToken, 'x-molis-work-idempotency-key': randomUUID() },
-   body: JSON.stringify({ home_id: homeId, project_id: a.project_id, bundle }) });
+    'x-molis-work-control-token': attached.controlToken, 'x-molis-work-idempotency-key': randomUUID(), 'x-molis-work-operation': 'plugin.install' },
+   body: JSON.stringify({ operation: 'plugin.install', home_id: homeId, project_id: a.project_id, bundle }) });
   assert.equal((await previousInstall()).status, 200, 'the original attachment can preview its own package');
   await login('bob');const b=(await json('/api/settings/projects',{display_name:'Bob process project',user_confirmed:true})).project;await request('/projects/'+b.project_id);
   assert.equal((await oldA.callTool({name:'molis_work_v1_context_list_projects',arguments:{}})).isError,true);
   assert.equal((await previousInstall()).status, 403, 'after switching, the original installation attachment can no longer preview');
-  await assert.rejects(cli(['plugin', 'install', packageFile, a.project_id, '--confirm']),
+  await assert.rejects(cli(['plugin', 'install', packageFile, a.project_id]),
    (error: unknown) => error instanceof Error && 'stderr' in error
     && JSON.parse(String(error.stderr).trim().split('\n').at(-1)!).code === 'actions.scope_mismatch',
    'a fresh CLI attaches to B and cannot install in the real project owned by A');
   const currentB=await stdio(),bProjects=await projects(currentB);assert.ok(bProjects.some(project=>project.project_id===b.project_id));assert.ok(!bProjects.some(project=>project.project_id===a.project_id));
-  await assert.rejects(snapshot(a));await snapshot(b);
+  await assert.rejects(snapshot(a), { code: "ERR_ASSERTION" });await snapshot(b);
   await login('alice');
   assert.equal((await previousInstall()).status, 403, 'returning to the same Home does not renew its retired CLI attachment');
   await assert.rejects(oldGateway.discover(caller),{code:'host.request_refused'},'the old direct client never rereads the renewed A token');
@@ -110,7 +110,7 @@ test('ASR-02/03/06 shipped stdio and CLI explicitly connect current A/B/A while 
   const offlineA=await stdio();assert.ok((await projects(offlineA)).some(project=>project.project_id===a.project_id));await snapshot(a);
   for(const missing of [[NATIVE_SESSION_FILE],['config/web-control-token'],[NATIVE_SESSION_FILE,'config/web-control-token']]){
    for(const file of missing)unlinkSync(join(home,file));
-   try{await assert.rejects(snapshot(a),assert.AssertionError,'a missing installation credential must not select anonymous business');await assert.rejects(cli(['demo','create','--confirm','--json']));assert.equal(existsSync(join(home,'projects','catalog.db')),false);}
+   try{await assert.rejects(snapshot(a),assert.AssertionError,'a missing installation credential must not select anonymous business');await assert.rejects(cli(['demo','create','--confirm','--json']),{code:1,stderr:/未知命令：demo/});assert.equal(existsSync(join(home,'projects','catalog.db')),false);}
    finally{writeFileSync(join(home,NATIVE_SESSION_FILE),proof,{mode:0o600});writeFileSync(join(home,'config','web-control-token'),rootToken+'\n',{mode:0o600});}
   }
  }finally{

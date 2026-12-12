@@ -1,7 +1,24 @@
+import { localDate } from "@molis-ai/molis-work-plugin-sdk";
+import { observationErrors } from "./errors.js";
 import type { DatabaseSync } from "node:sqlite";
+import type { CallPrincipal } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type {
   ObservationCoverageState, ObservationEntry, ObservationOutcome, ObservationRecord, ObservationSourceClass,
 } from "@molis-ai/molis-work-contracts/services/observation";
+
+/** A bare date denotes the whole local civil day; explicit instants retain their own offset. */
+export function parseQueryTimestamp(raw: string, endOfDayForDateOnly = false): string {
+  const trimmed = raw.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/u.test(trimmed)) {
+    const expanded = endOfDayForDateOnly ? `${trimmed}T23:59:59.999` : `${trimmed}T00:00:00.000`;
+    const ms = Date.parse(expanded);
+    if (!Number.isFinite(ms) || localDate(new Date(ms)) !== trimmed) throw observationErrors.invalid_query("日期格式无效");
+    return new Date(ms).toISOString();
+  }
+  const ms = Date.parse(trimmed);
+  if (!Number.isFinite(ms)) throw observationErrors.invalid_query("时间格式无效");
+  return new Date(ms).toISOString();
+}
 
 /**
  * Package-internal reads of the library (contract-design §1): batch 29 turns these into read actions with their own audience rules. Until
@@ -19,7 +36,7 @@ export interface RecordFilter {
 
 interface RecordRowRead {
   record_id: string; owner_kind: "plugin" | "service" | "shell"; owner_id: string | null; fact: string; provider_id: string | null; stage: string | null;
-  outcome: ObservationOutcome; actor_id: string; actor_kind: "user" | "runtime" | null; audience: string; delegated_by: string | null; entry: ObservationEntry;
+  outcome: ObservationOutcome; actor_id: string; principal_kind: CallPrincipal["kind"] | null; audience: string; delegated_by: string | null; entry: ObservationEntry;
   project_id: string | null; install_id: string | null; occurred_at: string; received_at: string; clock_adjusted: number; call_id: string | null;
   invocation_id: string | null; parent_invocation_id: string | null; runtime_session_id: string | null; run_id: string | null; work_ref: string | null;
   source_class: ObservationSourceClass; subjects: string; conditions: string; detail: string; evidence: string; coalesced_count: number | null; coalesced_last_at: string | null;
@@ -47,7 +64,7 @@ function recordOf(row: RecordRowRead): ObservationRecord {
     record_id: row.record_id,
     owner: row.owner_kind === "shell" ? { kind: "shell" } : { kind: row.owner_kind, id: row.owner_id! } as ObservationRecord["owner"],
     fact: row.fact, ...optional("stage", row.stage), outcome: row.outcome,
-    actor: { actor_id: row.actor_id, actor_kind: row.actor_kind, audience: row.audience, ...optional("delegated_by", row.delegated_by) },
+    actor: { actor_id: row.actor_id, principal_kind: row.principal_kind, audience: row.audience, ...optional("delegated_by", row.delegated_by) },
     entry: row.entry, project_id: row.project_id, ...optional("install_id", row.install_id),
     subjects: JSON.parse(row.subjects), occurred_at: row.occurred_at, received_at: row.received_at, ...(row.clock_adjusted ? { clock_adjusted: true as const } : {}),
     work: { call_id: row.call_id, ...optional("invocation_id", row.invocation_id), ...optional("parent_invocation_id", row.parent_invocation_id),

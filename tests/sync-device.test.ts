@@ -1,3 +1,4 @@
+import { syncRefusal } from './fixtures/sync-refusal.js';
 import {createHash} from 'node:crypto';
 import { syncRoundResponse } from './fixtures/sync-round.js';
 import test, {type TestContext} from 'node:test';
@@ -6,7 +7,7 @@ import {mkdtempSync,rmSync,readFileSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setImmediate} from 'node:timers/promises';
-import {PersonalSync,SYNC_STORE_BASELINE,syncNamespace,type SyncRegistration} from '@molis-ai/molis-work-module-sync-replication';
+import {PersonalSync,syncNamespace,type SyncRegistration} from '@molis-ai/molis-work-module-sync-replication';
 import {ensureStorageSpace,homeSqlitePath,personalStorageSpace} from '@molis-ai/molis-work-storage';
 import {DatabaseSync} from 'node:sqlite';
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
@@ -51,7 +52,7 @@ test('PCSYNC-02/05 choices persist independently per account and resume after re
   await b.sync.setDevice(false);assert.deepEqual(a.sync.status().device,{automatic:true});
   a.sync.close();const restarted=f.create();assert.deepEqual(restarted.sync.status().device,{automatic:true});
   const before=f.requests();restarted.sync.start();await restarted.sync.run();assert.equal(f.requests(),before+1);assert.deepEqual(f.paths.slice(before),['/v1/round']);
-  f.offline();t.mock.timers.tick(30000);await restarted.sync.run();assert.match(restarted.sync.status().error??'',/offline/);
+  f.offline();t.mock.timers.tick(30000);await restarted.sync.run();assert.equal(restarted.sync.status().error?.[0]?.code,'sync.offline');
   f.online();t.mock.timers.tick(20000);await restarted.sync.run();assert.equal(restarted.sync.status().error,null);
   await restarted.sync.setDevice(false);const disabled=f.requests();t.mock.timers.tick(60000);
   assert.equal(f.requests(),disabled);assert.deepEqual(f.create().sync.status().device,{automatic:false});
@@ -83,7 +84,7 @@ test('PCSYNC-06 disabling cancels a delayed response before applying policy; rev
   const before=f.requests();t.mock.timers.tick(60000);assert.equal(f.requests(),before);
   const b=f.create('bob');await b.sync.setDevice(true);await b.sync.run();b.authority.abort();b.sync.close();
   const revoked=f.requests();t.mock.timers.tick(60000);assert.equal(f.requests(),revoked);
-  await assert.rejects(()=>b.sync.setDevice(true));
+  await assert.rejects(()=>b.sync.setDevice(true), { name: "AbortError" });
 });
 
 test('PCSYNC-OPT-06 local writes coalesce into one opt-in round and cannot wake a disabled device',async t=>{
@@ -92,11 +93,8 @@ test('PCSYNC-OPT-06 local writes coalesce into one opt-in round and cannot wake 
   t.mock.timers.tick(3000);assert.equal(f.requests(),0);
   await sync.setDevice(true);await sync.run();
   sync.notifyLocalChange();sync.notifyLocalChange();
-  t.mock.timers.tick(200);assert.equal(f.requests(),1);
-  sync.notifyLocalChange(); // continuous edits do not push back the first deadline
-  t.mock.timers.tick(49);assert.equal(f.requests(),1);
+  t.mock.timers.tick(1499);assert.equal(f.requests(),1);
   t.mock.timers.tick(1);await setImmediate();assert.equal(f.requests(),2);
-  t.mock.timers.tick(1250);await setImmediate();assert.equal(f.requests(),2);
   sync.notifyLocalChange();
   await sync.setDevice(false);
   t.mock.timers.tick(3000);await setImmediate();assert.equal(f.requests(),2);
@@ -106,24 +104,25 @@ test('PCSYNC-02 a copied or malformed preference is rejected instead of enabling
   const f=fixture(t),a=f.create();await a.sync.setDevice(true);await a.sync.run();a.sync.close();
   const b=f.create('bob');b.sync.close();
   writeFileSync(join(b.home,'sync','device.json'),readFileSync(join(a.home,'sync','device.json')));
-  assert.throws(()=>f.create('bob'),/本机同步设置无效/);
+  assert.throws(()=>f.create('bob'),syncRefusal('sync.device_settings_invalid'));
   writeFileSync(join(a.home,'sync','device.json'),JSON.stringify({version:1,spaceId:'wrong',automatic:true}));
-  assert.throws(()=>f.create(),/本机同步设置无效/);
+  assert.throws(()=>f.create(),syncRefusal('sync.device_settings_invalid'));
 });
 
 // V7 (batch 106, user 2026-11-24): sync.db's one step was reset; its v1 structure has the retry columns, so the event is written into it directly.
 test('PCSYNC-OPT-13 a stored deferred event survives reopening the store and retry deadlines survive it too',async t=>{
   const f=fixture(t),{home,sync}=f.create();
-  const selection={plugin_id:'4aaae2a6-e23f-4228-87c0-ec7c67f1546d',publisher_id:'example',publisher_signature:'example-key',collection_id:'docs',schema_version:1};
+  const selection={plugin_uuid:'4aaae2a6-e23f-4228-87c0-ec7c67f1546d',collection_id:'docs'};
   const namespace=syncNamespace(selection),spaceId=sync.policy().spaceId;
   const path=homeSqlitePath(home,'sync');
   sync.close();
   const db=new DatabaseSync(path);
   const event={operationId:'original',key:'pending',base:0,value:{title:'Original'},revision:3};
   try{
-    db.prepare('INSERT INTO sync_failures(namespace,key,direction,event,reason,revision,automatic) VALUES (?,?,?,?,?,?,?)').run(namespace,event.key,'download',JSON.stringify(event),'waiting',event.revision,1);
+    db.prepare('INSERT INTO sync_failures VALUES (?,?,?,?,?,?,?,0,0)').run(namespace,event.key,'download',JSON.stringify(event),'waiting',event.revision,1);
     db.prepare('INSERT INTO sync_stream_cursors VALUES (?,?)').run(namespace,event.revision);
-    assert.equal(db.prepare('PRAGMA user_version').get()!.user_version,SYNC_STORE_BASELINE.version);
+    const columns = (db.prepare('PRAGMA table_info(sync_failures)').all() as Array<{ name: string }>).map(row => row.name);
+    assert.ok(columns.includes('attempts') && columns.includes('next_retry_at'), 'sync.db declares retry columns idempotently (SLIM-05)');
   }finally{db.close();}
   let attempts=0,dependencyReady=false;
   const coordinator=new PersonalSync({home,spaceId,endpoint:'http://127.0.0.1:8788',
@@ -151,7 +150,7 @@ test('PCSYNC-OPT-07 independent collections sync in bounded parallel layers whil
   t.after(()=>rmSync(root,{recursive:true,force:true}));
   const space=personalStorageSpace('https://auth.example.test','work','alice');
   ensureStorageSpace(root,space);
-  const selections=Array.from({length:7},(_,i)=>({plugin_id:i===0?'io.molis.work.module.projects.v1':`687eeabf-a8af-4715-b95b-3a24d7cc3cb4${i}`,publisher_id:i===0?'molis':'example',publisher_signature:i===0?'official-project-catalog-binding':'example-key',collection_id:i===0?'projects':`items-${i}`,schema_version:1}));
+  const selections=Array.from({length:7},(_,i)=>({plugin_uuid:i===0?'io.molis.work.module.projects.v1':`687eeabf-a8af-4715-b95b-3a24d7cc3cb4${i}`,collection_id:i===0?'projects':`items-${i}`}));
   const completed=new Set<string>(), waves:string[][]=[];
   let pending:Promise<void>|null=null, active=0, peak=0;
   // Every request started in this turn can finish in one network round trip.
@@ -163,7 +162,7 @@ test('PCSYNC-OPT-07 independent collections sync in bounded parallel layers whil
     waves.at(-1)!.push(ns);
     return pending;
   };
-  const registrations=selections.map((selection,i)=>({
+  const registrations: SyncRegistration[] = selections.map((selection,i)=>({
     selection,title:`Col ${i}`,
     ...(i===0?{restoreTier:'catalog' as const}:{}),
     ...(i===6?{dependencies:[selections[1]!]}:{}),
@@ -199,18 +198,18 @@ test('CORE-13 declarative restoreTier orders catalog -> version-store -> referen
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const space = personalStorageSpace('https://auth.example.test', 'work', 'alice');
   ensureStorageSpace(root, space);
-  const makeSel = (id: string) => ({ plugin_id: testPluginUuid(`com.example.${id}`), publisher_id: 'example', publisher_signature: 'sig', collection_id: 'items', schema_version: 1 });
+  const makeSel = (id: string) => ({ plugin_uuid: testPluginUuid(`com.example.${id}`), collection_id: 'items' });
   const sDefault = makeSel('consumer');
   const sRef = makeSel('owner');
   const sVersion = makeSel('versions');
   const sCatalog = makeSel('directory');
   const order: string[] = [];
   const makeReg = (selection: ReturnType<typeof makeSel>, extra: Partial<SyncRegistration> = {}): SyncRegistration => ({
-    selection, title: selection.plugin_id, ...extra,
+    selection, title: selection.plugin_uuid, ...extra,
     async refresh() {}, async prepare() {},
     withReplica: run => run({
       cursor: () => 0, next: () => null, acknowledge() {}, counts: () => ({ pending: 0, conflicts: 0 }), conflicts: () => [], resolve() {},
-      receive() { order.push(selection.plugin_id); },
+      receive() { order.push(selection.plugin_uuid); },
     }),
   });
   const selections = [sDefault, sRef, sVersion, sCatalog];
@@ -242,7 +241,7 @@ test('CORE-13 declarative restoreTier orders catalog -> version-store -> referen
 test('PCSYNC-OPT-09 indicatorStatus reflects local edits when automatic sync is off without refreshCatalog scans',async t=>{
   const f=fixture(t),{home,sync}=f.create();
   let pending=0,refreshes=0;
-  const selection={plugin_id:'a59f6114-72ee-4acb-98aa-e5a4cace1ed8',publisher_id:'example',publisher_signature:'example-key',collection_id:'docs',schema_version:1};
+  const selection={plugin_uuid:'a59f6114-72ee-4acb-98aa-e5a4cace1ed8',collection_id:'docs'};
   const spaceId=sync.policy().spaceId;
   sync.close();
   const client=new PersonalSync({home,spaceId,endpoint:'http://127.0.0.1:8788',
@@ -275,11 +274,8 @@ test('PCSYNC-OPT-07 transport_backoff aborts concurrent sibling requests in the 
   const space = personalStorageSpace('https://auth.example.test', 'work', 'alice');
   ensureStorageSpace(root, space);
   const selections = Array.from({ length: 5 }, (_, i) => ({
-    plugin_id: `a691bd97-d31a-4ac1-bbf7-b0e7b037a035${i}`,
-    publisher_id: 'example',
-    publisher_signature: 'example-key',
+    plugin_uuid: `a691bd97-d31a-4ac1-bbf7-b0e7b037a035${i}`,
     collection_id: i === 0 ? 'projects' : `items-${i}`,
-    schema_version: 1,
   }));
   const registrations = selections.map((selection, i) => ({
     selection,
@@ -348,11 +344,8 @@ test('P2-9 transport_backoff immediately aborts concurrent blob chunks within a 
   const space = personalStorageSpace('https://auth.example.test', 'work', 'alice');
   ensureStorageSpace(root, space);
   const selection = {
-    plugin_id: '76674255-a051-42da-ac99-903fb411066d',
-    publisher_id: 'example',
-    publisher_signature: 'example-key',
+    plugin_uuid: '76674255-a051-42da-ac99-903fb411066d',
     collection_id: 'files',
-    schema_version: 1,
   };
   // > 4 MiB so blob-transfer splits into 2 concurrent chunks uploaded together in transferParts().
   const payload = Buffer.alloc(4 * 1024 * 1024 + 1024, 0x42);
@@ -462,13 +455,13 @@ test('F-modules-server-20 revoked setDevice does not persist device.json and ret
   const pendingToggle = sync.setDevice(false);
   authority.abort(new Error('revoked'));
   releaseRound();
-  await assert.rejects(pendingToggle);
+  await assert.rejects(pendingToggle, { message: "revoked" });
   const persisted = JSON.parse(readFileSync(join(root, 'sync', 'device.json'), 'utf8')) as { automatic: boolean };
   assert.equal(persisted.automatic, true, 'revoked setDevice must not dirty device.json before draining and re-authenticating');
 
   // retryItem must enforce declared sync dependencies before retrying a download.
-  const dep = { plugin_id: 'c6dcb00f-7498-4d19-91e4-18d43d1b683c', publisher_id: 'example', publisher_signature: 'sig', collection_id: 'base', schema_version: 1 };
-  const child = { plugin_id: 'c736532b-cf53-402b-bc66-b0f6ca08da68', publisher_id: 'example', publisher_signature: 'sig', collection_id: 'items', schema_version: 1 };
+  const dep = { plugin_uuid: 'c6dcb00f-7498-4d19-91e4-18d43d1b683c', collection_id: 'base'};
+  const child = { plugin_uuid: 'c736532b-cf53-402b-bc66-b0f6ca08da68', collection_id: 'items'};
   const childNs = syncNamespace(child);
   const home2 = join(root, 'retry-dep');
   ensureStorageSpace(home2, space);
@@ -485,21 +478,70 @@ test('F-modules-server-20 revoked setDevice does not persist device.json and ret
   });
   t.after(() => sync2.close());
   await sync2.run();
-  await assert.rejects(() => sync2.retryItem(childNs, 'k1', 'download'), /依赖|开启|可用/);
+  await assert.rejects(() => sync2.retryItem(childNs, 'k1', 'download'), syncRefusal('sync.dependency_required'));
 });
 
-test('SYNC-PERF-02 waking bypasses idle delay once, respects opt-in, Retry-After and revocation',async t=>{
-  const f=fixture(t),{sync,authority}=f.create();
-  assert.equal(sync.wake('online'),false);
-  await sync.setDevice(true);await setImmediate();
-  for(const ms of [30000,60000,120000]){t.mock.timers.tick(ms);await setImmediate();}
-  const before=f.requests();
-  for(let n=0;n<10;n++){assert.equal(sync.wake('focus'),n===0);await setImmediate();}
-  assert.equal(f.requests(),before+1);
-  t.mock.timers.tick(4999);assert.equal(sync.wake('resume'),false);
-  t.mock.timers.tick(1);f.limit(true);assert.equal(sync.wake('online'),true);await setImmediate();
-  t.mock.timers.tick(5001);assert.equal(sync.wake('resume'),false);
-  assert.equal(f.requests(),before+2);
-  await sync.setDevice(false);assert.equal(sync.wake('focus'),false);
-  authority.abort();assert.throws(()=>sync.wake('resume'));
+test('P1-09 native-01 data-11: PersonalSync round and save preserve unknown top-level and selection fields while keeping host-declared cascade_children', async t => {
+  t.mock.timers.reset();
+  const root = mkdtempSync(join(tmpdir(), 'molis-sync-postel-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const space = personalStorageSpace('https://auth.example.test', 'work', 'alice');
+  ensureStorageSpace(root, space);
+  const selA = { plugin_uuid: 'c6dcb00f-7498-4d19-91e4-18d43d1b683c', collection_id: 'notes', cascade_children: true as const };
+  const selB = { plugin_uuid: 'c736532b-cf53-402b-bc66-b0f6ca08da68', collection_id: 'tasks' };
+  const nsA = syncNamespace(selA);
+  let putBody: Record<string, unknown> | undefined;
+  let serverPolicy: Record<string, unknown> = {
+    spaceId: space.spaceId,
+    revision: 1,
+    note: 'future-top-level',
+    selections: [{ ...selA, future: { retentionDays: 90 } }],
+  };
+  const noopReplica = () => ({ cursor: () => 0, next: () => null, receive() {}, acknowledge() {}, counts: () => ({ pending: 0, conflicts: 0 }), conflicts: () => [], resolve() {} });
+  const sync = new PersonalSync({
+    home: root, spaceId: space.spaceId, endpoint: 'http://127.0.0.1:8788',
+    authority: { signal: new AbortController().signal, assertCurrent() {}, accessToken: async () => 'synthetic' },
+    registrations: [
+      { selection: selA, title: 'Notes', async refresh() {}, async prepare() {}, withReplica: run => run(noopReplica()) },
+      { selection: selB, title: 'Tasks', async refresh() {}, async prepare() {}, withReplica: run => run(noopReplica()) },
+    ],
+    fetch: async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname === '/v1/round') {
+        return Response.json({
+          format: 1,
+          extraSummaryField: 'ignored-safely',
+          policy: serverPolicy,
+          quota: { limitBytes: 100_000_000, usedBytes: 0, extraQuotaField: 1 },
+          heads: [{ namespace: nsA, revision: 0, extraHeadField: 'ok' }],
+        });
+      }
+      if (url.pathname === '/v1/policy' && init?.method === 'PUT') {
+        putBody = JSON.parse(String(init.body)) as Record<string, unknown>;
+        serverPolicy = { ...putBody, revision: Number(putBody.revision) + 1 };
+        return Response.json(serverPolicy);
+      }
+      throw new Error(`unexpected ${init?.method ?? 'GET'} ${url.pathname}`);
+    },
+  });
+  t.after(() => sync.close());
+  await sync.run();
+  assert.equal(sync.status().error, null);
+  // Save edits selections (adding selB and attempting to spoof cascade_children on selB):
+  // previously cached unknown fields (`note`, `future`) and caller unknown fields survive round-trip; host-declared `cascade_children` wins.
+  await sync.save({
+    spaceId: space.spaceId,
+    revision: 1,
+    editorFuture: 'kept',
+    selections: [
+      { plugin_uuid: selA.plugin_uuid, collection_id: selA.collection_id },
+      { plugin_uuid: selB.plugin_uuid, collection_id: selB.collection_id, cascade_children: true, clientExtra: 42 },
+    ],
+  });
+  assert.ok(putBody);
+  assert.equal(putBody.note, 'future-top-level');
+  assert.equal(putBody.editorFuture, 'kept');
+  const savedSelections = putBody.selections as Array<Record<string, unknown>>;
+  assert.deepEqual(savedSelections[0], { plugin_uuid: selA.plugin_uuid, collection_id: selA.collection_id, cascade_children: true, future: { retentionDays: 90 } });
+  assert.deepEqual(savedSelections[1], { plugin_uuid: selB.plugin_uuid, collection_id: selB.collection_id, clientExtra: 42 });
 });

@@ -1,5 +1,8 @@
 import { projectCatalogErrors as catalogErrors } from "@molis-ai/molis-work-contracts/modules/projects";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectHuman, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 
+import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { insertProjectOutput } from "./project-output.js";
 import type {
   AddProjectPluginInput,
@@ -16,6 +19,7 @@ import { projectDatabasePath } from "./project-paths.js";
 import { assertOrdinaryPartition } from "./reserved-partition.js";
 import { deletionRecord, type StoredProjectDeletion } from "./deletion-repository.js";
 import type { ProjectsRepository } from "./repository.js";
+import { markTeamProjectTitleDraft } from "./project-title-drafts.js";
 
 export interface ProjectRecordDraftInput {
   project_id?: string;
@@ -33,6 +37,7 @@ export class ProjectService {
     private readonly id: (prefix: string) => string,
     /** Which Plugins exist is a Host fact. Projects only validates against it. */
     private readonly plugins: ProjectPluginRegistry,
+    private readonly trackTeamDrafts: boolean,
   ) {}
 
   list(): ProjectRecord[] {
@@ -74,14 +79,18 @@ export class ProjectService {
     };
   }
 
-  register(record: ProjectRecord, eventType: string, actorId: string): void {
+  register(record: ProjectRecord, eventType: string, actorId: string, author?: PermissionCaller): void {
     this.repository.transaction(() => {
+      const recoverTitle = eventType === "project.created" && author?.project_id === null && this.recoverableTitle(record, actorId, author);
       this.repository.projects.insertProject(record);
       for (const pluginId of new Set(this.plugins.initial?.(record.project_id) ?? [])) {
-        if (!this.plugins.has(pluginId)) throw catalogErrors.plugin_not_found("新项目的默认插件未在目录登记");
+        if (!isPluginUuid(pluginId) || !this.plugins.has(pluginId)) throw catalogErrors.plugin_not_found("新项目的默认插件未在目录登记");
         this.repository.projects.addProjectPlugin(record.project_id, pluginId, record.created_at, this.requiredActorId(actorId));
       }
-      this.appendEvent(record.project_id, eventType, this.requiredActorId(actorId), { project_id: record.project_id });
+      const eventId = this.appendEvent(record.project_id, eventType, this.requiredActorId(actorId), {
+        project_id: record.project_id, ...(recoverTitle ? { display_name: record.display_name } : {}),
+      });
+      if (recoverTitle) markTeamProjectTitleDraft(this.repository.db, record.project_id, eventId);
       // Every way a project is made comes here, so every project has its output from the start (§3); the folder waits until first used.
       insertProjectOutput(this.repository.db, record.project_id, record.created_at, this.requiredActorId(actorId));
     });
@@ -89,7 +98,7 @@ export class ProjectService {
 
   rollbackRegistration(projectId: string): void {
     const id = this.requiredProjectId(projectId);
-    // The default output directory's row went in with the project; it goes with it, not left behind with no member.
+    // The default location's row went in with the project; it goes with it, not left behind with no member.
     this.repository.transaction(() => {
       this.repository.workspaces.removeWorkspaceMembershipsForProject(id);
       this.repository.projects.removeProject(id);
@@ -109,7 +118,8 @@ export class ProjectService {
   /** Records or clears the person's 「停用」 of one member here; membership is unchanged, so its revision is too. */
   setPluginDisabled(partitionId: string, pluginId: ProjectPluginId, actorId: string, disabled: boolean): boolean {
     const partition = this.get(partitionId), actor = this.requiredActorId(actorId);
-    return this.repository.projects.setPartitionPluginDisabled(partition.project_id, pluginId, disabled ? { at: this.now(), by: actor } : null);
+    if (!isPluginUuid(pluginId)) throw catalogErrors.plugin_not_found("找不到这个插件");
+    return this.repository.projects.setPartitionPluginDisabled(partition.project_id, pluginId, { disabled, at: this.now(), by: actor });
   }
 
   pluginMembership(projectId: string): ProjectPluginMembership {
@@ -131,7 +141,7 @@ export class ProjectService {
   addPlugin(input: AddProjectPluginInput): ProjectPluginId[] {
     const project = this.get(input.project_id);
     const actor = this.requiredActorId(input.actor_id);
-    if (!this.plugins.has(input.plugin_id)) {
+    if (!isPluginUuid(input.plugin_id) || !this.plugins.has(input.plugin_id)) {
       throw catalogErrors.plugin_not_found("找不到这个插件");
     }
     return this.repository.transaction(() => {
@@ -148,7 +158,7 @@ export class ProjectService {
   removePlugin(input: RemoveProjectPluginInput): ProjectPluginMembership {
     const project = this.get(input.project_id);
     const actor = this.requiredActorId(input.actor_id);
-    if (!this.plugins.has(input.plugin_id)) {
+    if (!isPluginUuid(input.plugin_id) || !this.plugins.has(input.plugin_id)) {
       throw catalogErrors.plugin_not_found("找不到这个插件");
     }
     return this.repository.transaction(() => {
@@ -167,8 +177,9 @@ export class ProjectService {
           }
         }
       }
+      const at = this.now();
       for (const id of removing) {
-        if (this.repository.projects.removeProjectPlugin(project.project_id, id)) {
+        if (this.repository.projects.removeProjectPlugin(project.project_id, id, at)) {
           this.appendEvent(project.project_id, "project.plugin_removed", actor, { plugin_id: id });
         }
       }
@@ -176,23 +187,27 @@ export class ProjectService {
     });
   }
 
-  rename(projectId: string, displayName: string, actorId: string, expectedDisplayName: string): ProjectRecord {
+  rename(projectId: string, displayName: string, actorId: string, _expectedDisplayName?: string, author?: PermissionCaller): ProjectRecord {
     assertOrdinaryPartition(projectId, "不能改名");
     const nextName = this.requiredName(displayName);
     const actor = this.requiredActorId(actorId);
     return this.repository.transaction(() => {
       const existing = this.get(projectId);
-      if (typeof expectedDisplayName !== "string" || existing.display_name !== expectedDisplayName) {
-        throw catalogErrors.project_name_conflict("Project name changed. Reopen project settings before saving; your draft was not applied.");
-      }
       if (existing.display_name === nextName) return existing;
       this.repository.projects.renameProject(existing.project_id, nextName, this.now());
-      this.appendEvent(existing.project_id, "project.renamed", actor, {
+      const eventId = this.appendEvent(existing.project_id, "project.renamed", actor, {
         previous_display_name: existing.display_name,
         display_name: nextName,
       });
+      if (author?.project_id === existing.project_id && this.recoverableTitle(existing, actor, author)) {
+        markTeamProjectTitleDraft(this.repository.db, existing.project_id, eventId);
+      }
       return this.get(existing.project_id);
     });
+  }
+
+  private recoverableTitle(record: ProjectRecord, actor: string, author: PermissionCaller): boolean {
+    return this.trackTeamDrafts && actor === LOCAL_PERSON_ACTOR_ID && isDirectHuman(author) && record.data_class === "user";
   }
 
   touch(projectId: string, eventType: string, actorId: string, payload: Record<string, unknown>): ProjectRecord {
@@ -204,15 +219,17 @@ export class ProjectService {
     return this.get(project.project_id);
   }
 
-  appendEvent(projectId: string, type: string, actorId: string, payload: Record<string, unknown>): void {
+  appendEvent(projectId: string, type: string, actorId: string, payload: Record<string, unknown>): string {
+    const eventId = this.id("project-event");
     this.repository.projects.appendEvent({
-      event_id: this.id("project-event"),
+      event_id: eventId,
       project_id: this.requiredProjectId(projectId),
       type,
       actor_id: this.requiredActorId(actorId),
       payload,
       created_at: this.now(),
     });
+    return eventId;
   }
 
   removeFacts(projectId: string): number {
@@ -223,14 +240,15 @@ export class ProjectService {
   /** Synchronize a staged (hidden) project's stored plugin membership to match its source project exactly. */
   syncStagedPlugins(projectId: string, desiredPlugins: readonly ProjectPluginId[], actorId: string): void {
     const id = this.requiredProjectId(projectId);
+    if (!desiredPlugins.every(isPluginUuid)) throw catalogErrors.plugin_not_found("找不到这个插件");
     const desired = new Set(desiredPlugins);
     this.repository.transaction(() => {
+      const at = this.now();
       for (const existing of this.repository.projects.listProjectPlugins(id)) {
         if (!desired.has(existing)) {
-          this.repository.projects.removeProjectPlugin(id, existing);
+          this.repository.projects.removeProjectPlugin(id, existing, at);
         }
       }
-      const at = this.now();
       for (const pluginId of desired) {
         if (!this.plugins.has(pluginId)) continue;
         this.repository.projects.addProjectPlugin(id, pluginId, at, this.requiredActorId(actorId));

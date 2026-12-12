@@ -7,6 +7,7 @@ import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-wor
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 test("a round the runtime refuses while packing its context leaves the session usable, across a restart; the window and context use are recorded", { timeout: 30_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-start-refusal-"));
@@ -21,7 +22,7 @@ test("a round the runtime refuses while packing its context leaves the session u
     return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
   });
   let window: number | undefined = 200;
-  const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.refusal-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
+  const make = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.refusal-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture", ...(window ? { context_tokens: window } : {}) }),
     resolveCredential: () => "test-only" });
   let adapter = await make();
@@ -72,13 +73,13 @@ test("AC-07 AC-11 a round parked on its question at shutdown comes back with tha
   const modelEndpoint = await loopbackModel(t, async (input: string | URL | Request, init?: RequestInit) => (bodies.push(await new Request(input, init).text()), ++requests === 1)
     ? cogniaScriptedResponse({ name: "ask-user", input: { why: "确认安排", questions: [{ id: "when", prompt: "什么时候开会", options: [{ label: "今天" }, { label: "明天" }] }] } })
     : cogniaModelResponse("好的。"));
-  const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.parked-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), questionTypes: ["choice"], reviewQueue: new AgentReviewQueue(),
+  const make = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.parked-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), questionTypes: ["choice"], reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only" });
   let adapter = await make();
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const owner = { project_id: "parked", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
-  const session = await adapter.createSession({ ...owner, workspace: "business", title: "Parked" });
+  const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Parked" });
   const role = { role_id: "helper", workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
   const start = () => adapter.start({ ...owner, session, workspace: "business", role_id: "helper", role, task: "安排会议" });
   const until = async <T>(read: () => Promise<T | undefined>, what: string) => {
@@ -125,12 +126,12 @@ test("RCPT-363, 3e-0: a business role still gets no directory or command tool; a
   const root = await mkdtemp(join(tmpdir(), "molis-business-tools-"));
   let requests = 0;
   const modelEndpoint = await loopbackModel(t, async () => (requests++, cogniaModelResponse("好的。")));
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.business-tools-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: new AgentReviewQueue(),
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.business-tools-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only" });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const owner = { project_id: "business", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
-  const session = await adapter.createSession({ ...owner, workspace: "business", title: "Business tools" });
+  const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Business tools" });
   const start = (host_tools: string[]) => adapter.start({ ...owner, session, workspace: "business", role_id: "helper", task: "安排会议",
     role: { role_id: "helper", workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools } });
   for (const tool of ["read-file", "list", "search", "write", "edit-file", "run-command"]) {

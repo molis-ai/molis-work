@@ -1,1 +1,1 @@
-Turn the person's text into a slide outline. Output Markdown only. Start with `# Presentation title`. Give each slide a `## Slide title` and two to five `- ` bullets of at most 40 characters each. Start any speaker notes with `> `. Use no more than 12 slides and give no explanation. The following JSON is the supplied text:
+Turn the person's text into a presentation of up to 12 slides. Give the presentation and each slide a title. Use two to five bullets per slide, with at most 40 characters per bullet. Add speaker notes where helpful.

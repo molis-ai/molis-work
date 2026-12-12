@@ -21,7 +21,7 @@ export const PLUGIN_WORKBENCH_FACTORY_SCRIPT = `(host) => {
   // The market entry is the button at the head of the switcher, in the bar's Dock menu; its count lights the switcher's dot too.
   const marketLink = document.querySelector('[data-global-menu] [data-plugin-id="market"]');
   const updateCount = marketLink?.querySelector("[data-market-update-count]");
-  let projects = null, updates = [], marketRequest = null, updatesRequest = null, pending = false, marketDirty = true, marketRevision = 0;
+  let projects = null, updates = null, marketRequest = null, updatesRequest = null, pending = false, marketDirty = true, marketRevision = 0, sayingReading = false;
   let conflictIntent = "";
   // What a market card brings or takes, from the Host's own marks on the cards (W5-02 B1): the same data the Projects service applies.
   const listOf = (value) => (value || "").split(" ").filter(Boolean);
@@ -33,13 +33,14 @@ export const PLUGIN_WORKBENCH_FACTORY_SCRIPT = `(host) => {
   // One sentence with the names filled in; no sentence when the list is empty (so a button has no empty title).
   const relation = (ids, template) => ids.length ? globalThis.t.text(template, { list: ids.map(marketName).join(globalThis.t.text("common.list.separator")) }) : "";
   const paintUpdateCount = () => {
+    const count = updates?.length ?? 0;
     if (updateCount) {
-      updateCount.hidden = updates.length === 0;
-      updateCount.textContent = updates.length ? String(updates.length) : "";
-      updateCount.closest(".plugin-picker")?.toggleAttribute("data-market-updates", updates.length > 0);
+      updateCount.hidden = count === 0;
+      updateCount.textContent = count ? String(count) : "";
+      updateCount.closest(".plugin-picker")?.toggleAttribute("data-market-updates", count > 0);
     }
-    if (marketLink) marketLink.setAttribute("aria-label", updates.length
-      ? globalThis.t.text("workbench.plugin-workbench.plugin-market-updates", { n: updates.length })
+    if (marketLink) marketLink.setAttribute("aria-label", count
+      ? globalThis.t.text("workbench.plugin-workbench.plugin-market-updates", { n: count })
       : globalThis.t.text("workbench.plugin-workbench.plugin-market"));
   };
   const refreshUpdates = () => {
@@ -47,8 +48,11 @@ export const PLUGIN_WORKBENCH_FACTORY_SCRIPT = `(host) => {
     updatesRequest = (async () => {
       try {
         if (!projectId) { updates = []; return; }
-        updates=(await molisWorkRequest(route("/api/plugins/runtime/updates"),{fallback:globalThis.t.text("workbench.plugin-workbench.could-not-check-plugin-updates")})).updates||[];
-      } catch { updates = []; }
+        const response = await molisWorkRequest(route("/api/plugins/runtime/updates"),{fallback:globalThis.t.text("workbench.plugin-workbench.could-not-check-plugin-updates")});
+        if (!Array.isArray(response.updates)) throw new Error(globalThis.t.text("workbench.plugin-workbench.could-not-check-plugin-updates"));
+        updates = response.updates;
+      }
+      catch (error) { updates = null; throw error; }
       finally { paintUpdateCount(); }
     })().finally(() => { updatesRequest = null; });
     return updatesRequest;
@@ -143,17 +147,17 @@ export const PLUGIN_WORKBENCH_FACTORY_SCRIPT = `(host) => {
           relation(neededBy.filter(id => !addedIds.includes(id)), "workbench.plugin-workbench.plugins-that-depend-not-added-list")].filter(Boolean).join(" · ");
       if (current?.canManagePlugins === false) button.title = readText("common.error.team-policy-denied");
       else if (title) button.title = title; else button.removeAttribute("title");
-      const update = added && currentProject ? updates.find(item => item.project_plugin_id === card.dataset.marketPlugin && item.plugin_id === card.dataset.marketRuntimeId) : null;
+      const update = added && currentProject ? updates?.find(item => item.plugin_id === card.dataset.marketPlugin) : null;
       const upgradeButton = card.querySelector("[data-market-upgrade]");
       upgradeButton.dataset.marketUpgrade = update?.plugin_id || "";
       upgradeButton.hidden = !update;
-      upgradeButton.disabled = !current || pending || marketDirty || !update?.can_upgrade;
+      upgradeButton.disabled = !current || pending || marketDirty || !update;
       const version = card.querySelector("[data-market-version]");
       if (update) {
         version.hidden = false;
-        version.textContent = globalThis.t.text("workbench.plugin-workbench.installed") + " v" + update.installed_version + " · " + globalThis.t.text("workbench.plugin-workbench.upgrade-available") + " v" + update.target_version;
-        upgradeButton.textContent = update.can_upgrade ? globalThis.t.text("workbench.plugin-workbench.upgrade") : globalThis.t.text("workbench.plugin-workbench.cannot-upgrade-yet");
-        upgradeButton.title = update.can_upgrade ? globalThis.t.text("workbench.plugin-workbench.existing-data-granted-permissions-will-be-preserved") : globalThis.t.text("workbench.plugin-workbench.target-release-does-not-yet-declare-support-installed");
+        version.textContent = globalThis.t.text("workbench.plugin-workbench.upgrade-available");
+        upgradeButton.textContent = globalThis.t.text("workbench.plugin-workbench.upgrade");
+        upgradeButton.title = globalThis.t.text("workbench.plugin-workbench.existing-data-granted-permissions-will-be-preserved");
       } else {
         version.hidden = true;
         version.textContent = "";
@@ -166,20 +170,27 @@ export const PLUGIN_WORKBENCH_FACTORY_SCRIPT = `(host) => {
   const loadMarket = async () => {
     if (marketRequest || pending) return marketRequest;
     const revision = marketRevision, selectedProject = selector.value;
-    marketDirty = true; selector.disabled = true;
-    status.textContent = globalThis.t.text("workbench.plugin-workbench.loading-projects"); retry.hidden = true;
+    // The first read and a retry say they are reading. Following a change in the background leaves the line alone: it may be
+    // the receipt of what the person just did, and clearing it moves every card under the pointer.
+    sayingReading ||= !projects || !retry.hidden;
+    marketDirty = true; selector.disabled = true; retry.hidden = true;
+    if (sayingReading) status.textContent = globalThis.t.text("workbench.plugin-workbench.loading-projects");
     marketRequest = (async () => {
       try {
         const latest=(await molisWorkRequest("/api/settings/project-plugins",{fallback:globalThis.t.text("workbench.plugin-workbench.could-not-load-project-plugins")})).projects;
-        await refreshUpdates();
+        let updateError;
+        try { await refreshUpdates(); } catch (error) { updateError = error; }
         if (revision !== marketRevision) return;
         projects = latest; marketDirty = false;
         selector.replaceChildren(...projects.map(project => new Option(project.display_name, project.project_id)));
         if (projects.some(project => project.project_id === selectedProject)) selector.value = selectedProject;
         else if (projects.some(project => project.project_id === projectId)) selector.value = projectId;
         selector.disabled = !projects.length;
-        status.textContent = conflictIntent ? readText("workbench.plugin-workbench.review-the-current-plugins-before-trying-again-intent", { intent: conflictIntent })
-          : projects.length ? "" : readText("workbench.plugin-workbench.create-project-before-adding-plugins");
+        if (conflictIntent) status.textContent = readText("workbench.plugin-workbench.review-the-current-plugins-before-trying-again-intent", { intent: conflictIntent });
+        else if (!projects.length) status.textContent = readText("workbench.plugin-workbench.create-project-before-adding-plugins");
+        else if (sayingReading) status.textContent = "";
+        sayingReading = false;
+        if (updateError) { molisWorkRequest.show(status, updateError); retry.hidden = false; }
         filter();
       } catch (error) { if (revision === marketRevision) { molisWorkRequest.show(status,error); retry.hidden = false; } }
     })().finally(() => {
@@ -249,9 +260,9 @@ export const PLUGIN_WORKBENCH_FACTORY_SCRIPT = `(host) => {
       pending = true; selector.disabled = true; filter();
       status.textContent = globalThis.t.text("workbench.plugin-workbench.upgrading-plugin");
       try {
-        const result=await molisWorkRequest(route("/api/plugins/"+encodeURIComponent(pluginId)+"/upgrade"),{body:{},fallback:globalThis.t.text("workbench.plugin-workbench.plugin-upgrade-failed")});
-        updates = updates.filter(item => item.plugin_id !== pluginId);
-        status.textContent = globalThis.t.text("workbench.plugin-workbench.upgraded") + " v" + result.version;
+        await molisWorkRequest(route("/api/plugins/"+encodeURIComponent(pluginId)+"/upgrade"),{body:{},fallback:globalThis.t.text("workbench.plugin-workbench.plugin-upgrade-failed")});
+        updates = updates?.filter(item => item.plugin_id !== pluginId);
+        status.textContent = globalThis.t.text("workbench.plugin-workbench.upgraded");
         filter();
       } catch (error) { molisWorkRequest.show(status,error); }
       finally { pending = false; selector.disabled = !projects?.length; filter(); if (marketDirty) void loadMarket(); }
@@ -304,12 +315,50 @@ export const PLUGIN_WORKBENCH_FACTORY_SCRIPT = `(host) => {
     const storedPath = sessionStorage.getItem(artifactKey);
     if (inArtifactStage(storedPath)) artifactPath = storedPath;
   } catch { /* Ignore unavailable sessionStorage for last artifact path. */ }
+  const artifactFileTargetOf = (node) => {
+    if (!node) return null;
+    const name = (node.dataset.artifactFileName || "").trim();
+    const path = (node.dataset.artifactFilePath || node.dataset.artifactFileUrl || "").trim();
+    const mime = (node.dataset.artifactFileMime || "").trim();
+    if (!name && !path && !mime) return null;
+    return { ...(name ? { name } : {}), ...(path ? { path } : {}), ...(mime ? { mime_type: mime } : {}) };
+  };
+  const showArtifactFileHandlers = () => {
+    const hostNode = detail?.querySelector("[data-artifact-file-name]");
+    const slot = hostNode?.querySelector("[data-artifact-file-handlers]");
+    if (!hostNode || !slot) return;
+    const target = artifactFileTargetOf(hostNode);
+    const matches = target ? globalThis.molisFileHandlers?.match?.(target, "any") || [] : [];
+    const seen = new Set();
+    const nodes = [];
+    for (const entry of matches) {
+      const plugin = entry.plugin_name || entry.surface_id;
+      const modes = [...(entry.handler.preview_view ? ["preview"] : []), ...(entry.handler.import_action ? ["import"] : []), ...(entry.handler.export_action ? ["export"] : [])];
+      for (const mode of modes) {
+        const key = entry.surface_id + "\u0000" + mode;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "mw-btn mw-btn--secondary";
+        button.dataset.artifactFileOpen = "";
+        button.dataset.handlerSurface = entry.surface_id;
+        button.dataset.handlerMode = mode;
+        const labelKey = mode === "import" ? "workbench.file-handlers.import-with-plugin" : mode === "export" ? "workbench.file-handlers.export-with-plugin" : "workbench.file-handlers.open-in-plugin";
+        button.textContent = globalThis.t.text(labelKey, { plugin });
+        nodes.push(button);
+      }
+    }
+    slot.replaceChildren(...nodes);
+    slot.hidden = !nodes.length;
+  };
   const showArtifacts = () => {
     const selected = Boolean(detail.querySelector("[data-artifact-id]"));
     shell?.setAttribute("data-expanded", String(selected));
     if (workspace) workspace.hidden = !selected;
     void loadArtifactWorks();
     showHandoff();
+    showArtifactFileHandlers();
   };
   const loadArtifacts = async (path = artifactPath || artifactBase, refresh = false) => {
     if (!refresh && !artifactRequest && selection.artifactFragmentPath === path) {
@@ -378,7 +427,31 @@ export const PLUGIN_WORKBENCH_FACTORY_SCRIPT = `(host) => {
     } catch (error) { molisWorkRequest.show(status,error); }
     finally { button.disabled = false; }
   };
+  const openArtifactFileWithHandler = async (button) => {
+    const hostNode = button.closest("[data-artifact-file-name]");
+    const target = artifactFileTargetOf(hostNode);
+    if (!target) return;
+    const mode = button.dataset.handlerMode || "any";
+    const surfaceId = button.dataset.handlerSurface || undefined;
+    const fileUrl = hostNode?.dataset.artifactFileUrl;
+    if ((mode === "import" || mode === "export") && fileUrl) {
+      try {
+        const response = await fetch(fileUrl);
+        if (response.ok) {
+          const bytes = new Uint8Array(await response.arrayBuffer());
+          let binary = "";
+          for (let index = 0; index < bytes.length; index += 0x8000) binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+          target.content_base64 = btoa(binary);
+          target.size_bytes = bytes.length;
+        }
+      } catch { /* Dispatch with file metadata if original bytes are unavailable. */ }
+    }
+    document.dispatchEvent(new CustomEvent("molis-work:open-file", { detail: { file: target, mode, surfaceId } }));
+  };
+  document.addEventListener("molis-work:plugins-changed", () => { showArtifactFileHandlers(); });
   document.addEventListener("click", event => {
+    const fileHandlerButton = event.target.closest("[data-artifact-file-open]");
+    if (fileHandlerButton) { void openArtifactFileWithHandler(fileHandlerButton); return; }
     const continueButton = event.target.closest("[data-artifact-continue]");
     if (continueButton) { void continueFrom(continueButton); return; }
     const retryButton = event.target.closest("[data-artifact-retry]");
@@ -403,12 +476,12 @@ export const PLUGIN_WORKBENCH_FACTORY_SCRIPT = `(host) => {
     if (matchMedia("(max-width: 600px)").matches) setMobileView(url.pathname === artifactBase ? "tree" : "document");
   });
   shell?.addEventListener('molis-work:select-item', event => {
-    // A version's own path (/artifacts/ID/versions/N, as search, the side panel and toasts give it) opens in this project.
+    // A version's own path (/artifacts/versions/UUID, as search, the side panel and toasts give it) opens in this project.
     const raw = event.detail.itemId || artifactBase, path = !inArtifactStage(raw) && raw.startsWith('/artifacts') ? route(raw) : raw;
     if (!inArtifactStage(path)) return;
     void loadArtifacts(path);
   });
-  void refreshUpdates();
+  void refreshUpdates().catch(error => { molisWorkRequest.show(status, error); retry.hidden = false; });
   // Opening the library reads its last place only after the opening that showed it: a restore names its version in the same turn, and that read wins.
   return { open: surface => { if (surface === "market") void loadMarket(); if (surface === "artifacts" && !artifactRequest) setTimeout(() => { if (!artifactRequest) void loadArtifacts(); }, 0); } };
 }`;

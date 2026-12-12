@@ -1,34 +1,53 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {openWorker} from '../../scripts/bench-personal-sync/worker.mjs';
 import {discussionAuthority} from '../../apps/sync-worker/fixtures/team-im.mjs';
 
 test('T5 catalog project discussion and moderation use live tenant grants and seats',async t=>{
   const origin='https://auth.example.test', {state,teamAuth}=discussionAuthority();
-  const worker=await openWorker((url,init)=>{
+  let waitForMembership;
+  const worker=await openWorker(async (url,init)=>{
     const req=new Request(url,init);
-    return new URL(req.url).pathname==='/api/v1/users/me'
-      ? Response.json({data:{user:{userId:req.headers.get('Authorization').slice(7),issuer:origin},session:{applicationId:'work'}}})
-      : teamAuth.member(req,Response);
+    const path = new URL(req.url).pathname;
+    const bearer = req.headers.get('Authorization');
+    if (path === '/api/v1/users/me') return Response.json({data:{user:{userId:bearer.slice(7),issuer:origin},session:{applicationId:'work'}}});
+    const answer = teamAuth.member(req,Response);
+    if (path === '/api/v1/tenants/team1' && bearer === 'Bearer bob' && waitForMembership) {
+      const wait = waitForMembership;
+      waitForMembership = undefined;
+      await wait();
+    }
+    return answer;
   },origin,'work',{teamAuth});
   t.after(worker.close);
-  worker.sql.exec(readFileSync('server/migrations/0002_im.sql', 'utf8'));
   const tenant='team1',space='space_'+createHash('sha256').update(JSON.stringify([origin,'work','TENANT',tenant])).digest('hex');
   const call=(path,body,user='bob',method=body===undefined?'GET':'POST')=>worker.request('https://sync.test'+path,{method,
     headers:{Authorization:'Bearer '+user,'X-Molis-Team-Id':tenant},...(body===undefined?{}:{body:JSON.stringify(body)})});
   const ok=async p=>{const r=await p,b=await r.json();assert.equal(r.status,200,JSON.stringify(b));return b;};
   const error=async(p,status,code)=>{const r=await p;assert.deepEqual([r.status,await r.json()],[status,{error:code}]);};
-  const selection={plugin_id:'io.molis.work.module.projects.v1',publisher_id:'molis',publisher_signature:'official-project-catalog-binding',collection_id:'projects',schema_version:1};
+  const selection={plugin_uuid:'io.molis.work.module.projects.v1',collection_id:'projects'};
   await ok(call('/v1/policy',{spaceId:space,revision:0,selections:[selection]},'alice','PUT'));
-  const pid='project-discussion',namespace=JSON.stringify(Object.values(selection));
+  const pid='project-discussion',namespace=JSON.stringify([selection.plugin_uuid, selection.collection_id]);
   await ok(call('/v1/changes',{namespace,policyRevision:1,mutation:{key:pid,operationId:'create',base:0,value:{format:1,spaceId:space,
     project:{id:pid,title:'Independent',created_at:'now',updated_at:'now'},plugins:[]}},attachments:[]}));
   const ensure=()=>call('/v1/im/rooms/ensure',{tenantId:tenant,projectId:pid});
   const {id}=await ok(ensure()),room='/v1/im/rooms/'+id+'/';
   const send=()=>call(room+'messages',{body:'Project facts',clientId:'one'});
   const {message}=await ok(send());
+  const held = Promise.withResolvers(), release = Promise.withResolvers();
+  waitForMembership = async () => { held.resolve(); await release.promise; };
+  const delayed = call(room+'messages',{body:'must not appear after withdrawal',clientId:'delayed'});
+  await held.promise;
+  state.roles.delete('bob');
+  try {
+    await error(call(room+'changes?afterSequence=0'),403,'TEAM_MEMBERSHIP_REVOKED');
+  } finally {
+    release.resolve();
+  }
+  await error(delayed,403,'FORBIDDEN');
+  assert.equal(worker.sql.prepare("SELECT count(*) AS count FROM im_messages WHERE client_id='delayed'").get().count,0);
+  state.roles.set('bob','MEMBER');
   state.grants['work.im.post'].MEMBER='SELF';
   await error(send(),403,'TEAM_POLICY_DENIED');
   await ok(call(room+'bootstrap'));

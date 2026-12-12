@@ -16,12 +16,20 @@ import { partitionProbe, servePartition } from "./fixtures/partition-plugin-fixt
 import { backgroundProbe } from "./fixtures/plugin-background.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import m_plugin_page_files_assert from "node:assert/strict";
+import m_plugin_page_files_test from "node:test";
+import { realpath, symlink, writeFile } from "node:fs/promises";
+import { join as m_plugin_page_files_join } from "node:path";
+import { serveHomeRuntime as m_plugin_page_files_serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { grantPartitionFixture, partitionProbe as m_plugin_page_files_partitionProbe } from "./fixtures/partition-plugin-fixture-b.js";
 
 test("ASR-07 page storage scopes isolate identical installations and projects by Home", () => {
   const homes = [mkdtempSync(join(tmpdir(), "page-scope-a-")), mkdtempSync(join(tmpdir(), "page-scope-b-"))];
   const disconnect: Array<() => void> = [];
   try {
-    const manifest = {plugin_uuid: "5b3a6b06-0e92-43f5-a186-c5d26f2c41a0", ui: {}, actions: [], routes: []} as PluginManifest;
+    const manifest = {plugin_uuid: "5b3a6b06-0e92-43f5-a186-c5d26f2c41a0", ui: {}, actions: [], routes: []} as unknown as PluginManifest;
     const activation = {manifest, install_id: "same-install", project_id: "same-project", actor_id: "web-user", assertCurrent() {}};
     for (const home of homes) disconnect.push(pluginPagesFor(home).connect(activation));
     const open = (home: string) => pluginPagesFor(home).open(manifest.plugin_uuid, "same-project", "web-user");
@@ -39,6 +47,26 @@ test("ASR-07 page storage scopes isolate identical installations and projects by
   }
 });
 
+test("A5 C-10 a page cannot choose between two installations claiming one plugin UUID", t => {
+  const home = mkdtempSync(join(tmpdir(), "page-install-owner-"));
+  const pages = pluginPagesFor(home);
+  const manifest = { plugin_uuid: builtinPluginUuid("coding"), ui: {}, actions: [], routes: [] } as unknown as PluginManifest;
+  const original = { manifest, install_id: "original", actor_id: "web-user", project_id: "project", assertCurrent() {} };
+  const detach = pages.connect(original);
+  t.after(() => { detach(); rmSync(home, { recursive: true, force: true }); });
+  const open = () => pages.open(manifest.plugin_uuid, original.project_id, original.actor_id);
+  const first = open();
+  const withdraw = pages.connect({ ...original, install_id: "replacement" });
+  try {
+    assert.throws(open, { code: "actions.forbidden" });
+    assert.equal(pages.refreshOwner(manifest.plugin_uuid, original.project_id), undefined);
+  } finally { withdraw(); }
+  pages.close(first.page_id);
+  const again = open();
+  assert.equal(again.storage_scope, first.storage_scope);
+  pages.close(again.page_id);
+});
+
 test("SYS-15 S-47 page authority allows declared routes and refuses other plugins, lifecycle and owner services", async t => {
   // The probes run in each partition (batch 109-3): their pages are opened, and their routes asked, in one project.
   const a = partitionProbe("pagea"), b = partitionProbe("pageb");
@@ -49,7 +77,9 @@ test("SYS-15 S-47 page authority allows declared routes and refuses other plugin
     if (contribution.kind !== "app") throw new Error("Expected app");
     return { ...contribution, routes: [...(contribution.routes ?? []), { route_id: "collision", handle: () => ({ status: 200, body: {} }) }] };
   };
-  const f = await servePartition(t, [a.definition, b.definition]);
+  const chosen = mkdtempSync(join(tmpdir(), "page-chosen-")), picks: string[] = [];
+  t.after(() => rmSync(chosen, { recursive: true, force: true }));
+  const f = await servePartition(t, [a.definition, b.definition], {}, undefined, [], { chooseDirectory: async () => { picks.push(chosen); return { status: "picked", path: chosen }; } });
   await f.grant(a); await f.grant(b);
   const opened = await f.request("/api/host/plugin-pages", { method: "POST", body: { plugin_id: a.id } });
   assert.equal(opened.status, 200, await opened.clone().text());
@@ -61,16 +91,36 @@ test("SYS-15 S-47 page authority allows declared routes and refuses other plugin
     const response = await send(path, { method: path.endsWith("disable") || path.endsWith("plugin-pages") ? "POST" : "GET", headers });
     assert.equal(response.status, 403, `${path}: ${await response.text()}`);
   }
-  assert.equal((await f.request("/api/host/directory-grants", { method: "POST", body: { plugin_id: a.id }, headers })).status, 403, "undeclared directory permission");
+  // Batch 113 P3 (ruling 5; user 12-05 「改测仍存在的拒绝」, applied by the coordinator to this row): the folder chooser opens for a page of
+  // any enabled plugin of the space, declared `directory:read` or not. What stays refused: a page asking for another plugin or another
+  // project, a page listing or taking back folder grants, and a path the page names itself.
+  const grants = "/api/host/directory-grants";
+  assert.equal((await f.request(grants, { method: "POST", body: { plugin_id: b.id }, headers })).status, 403, "a page asks for another plugin's folder");
+  assert.equal((await f.homeRequest(grants, { method: "POST", body: { plugin_id: a.id }, headers })).status, 403, "a page asks outside its own project");
+  for (const [path, method] of [[grants, "GET"], [`${grants}/plugin/${encodeURIComponent(a.id)}`, "DELETE"]] as const) {
+    assert.equal((await f.request(path, { method, headers })).status, 403, `a page cannot ${method === "GET" ? "list" : "take back"} folder grants`);
+    assert.equal((await f.homeRequest(path, { method, headers })).status, 403, `nor on the Home's address: ${method}`);
+  }
+  assert.equal((await f.request(grants, { method: "POST", body: { plugin_id: a.id, path: tmpdir() }, headers })).status, 400, "the page cannot name a path");
+  assert.deepEqual(picks, [], "none of those reached the chooser");
+  const picked = await f.request(grants, { method: "POST", body: { plugin_id: a.id }, headers });
+  assert.equal(picked.status, 200, await picked.clone().text());
+  assert.equal((await picked.json()).status, "picked");
+  assert.deepEqual(picks, [chosen], "the folder is the one the person picked in the system chooser, and only that");
   // S-plugin-page-person-routes: a plugin page cannot write another plugin's settings, the project's guidance, or start a terminal as the person.
+  // Nor can it make the sample project: the person's press there is their agreement to the plugins it turns on (batch 113 P3, user 12-05
+  // popup 「算作允许」), so a page's request makes no project and records no allow.
+  const projectsBefore = await (await f.homeRequest("/api/settings/projects")).json();
   for (const [path, body] of [
     ["/api/settings/plugin-entries/write", { plugin_id: b.id, key: "k", layer: "home", change: { set: "x" }, expected_revision: "1", request_id: "r" }],
+    ["/api/settings/projects", { display_name: "from a plugin page" }],
     ["/api/project-guidance", { kind: "context", content: "from a plugin page" }],
     ["/api/platform/shelf/terminal", {}],
   ] as const) {
     const response = await (path.startsWith("/api/settings/") ? f.homeRequest : f.request)(path, { method: "POST", body, headers });
     assert.equal(response.status, 403, `${path}: ${await response.text()}`);
   }
+  assert.deepEqual(await (await f.homeRequest("/api/settings/projects")).json(), projectsBefore, "a page's request cannot create a project");
   assert.equal((await f.request(`/api/plugins/${a.id}/state`, { headers: { "x-molis-plugin-page": "invented" } })).status, 403);
   await f.grant(a);
   assert.equal((await f.request(`/api/plugins/${a.id}/state`, { headers })).status, 403, "same installation after activation restart");
@@ -79,7 +129,7 @@ test("SYS-15 S-47 page authority allows declared routes and refuses other plugin
 
 test("SYS-15 S-47 project page cannot switch project or Home and deletion invalidates its authority", async t => {
   // Cognia and Todo run in each project they are added to (batch 108): both projects have them, so a refusal is the page binding's.
-  const f = await serveHomeRuntime(t), p = await f.project("Page owner", ["pages", "cognia", "todo"]), q = await f.project("Other page", ["pages", "cognia", "todo"]);
+  const f = await serveHomeRuntime(t), p = await f.project("Page owner", ["pages", "cognia", "todo"].map(builtinPluginUuid)), q = await f.project("Other page", ["pages", "cognia", "todo"].map(builtinPluginUuid));
   const prefix = `/projects/${p.project_id}`;
   const response = await f.request(prefix + "/api/host/plugin-pages", { method: "POST", body: { plugin_id: "1057ecf4-58a6-4c70-9d49-8f55c16483f6" } });
   assert.equal(response.status, 200, await response.clone().text());
@@ -110,7 +160,7 @@ test("SYS-15 S-47 closing a page cancels a running command without revoking the 
 });
 
 test("SYS-15 S-47 toolbar callbacks retain the exact page, project and lifetime; an ordinary page cannot call them", async t => {
-  const f = await serveHomeRuntime(t), p = await f.project("Toolbar owner", ["pages", "cognia", "todo"]), q = await f.project("Other toolbar", ["pages", "cognia", "todo"]);
+  const f = await serveHomeRuntime(t), p = await f.project("Toolbar owner", ["pages", "cognia", "todo"].map(builtinPluginUuid)), q = await f.project("Other toolbar", ["pages", "cognia", "todo"].map(builtinPluginUuid));
   const prefix = `/projects/${p.project_id}`;
   const opened = await f.request(prefix + "/api/host/plugin-pages", { method: "POST", body: { plugin_id: "1057ecf4-58a6-4c70-9d49-8f55c16483f6" } });
   assert.equal(opened.status, 200);
@@ -143,7 +193,7 @@ test("SYS-15 S-47 toolbar callbacks retain the exact page, project and lifetime;
 });
 
 test("SYS-15-U14 S-47 object placement uses the owner's declared scope and rejects forged projects and kinds", async t => {
-  const f = await serveHomeRuntime(t), project = await f.project("Object scope", ["pages"]);
+  const f = await serveHomeRuntime(t), project = await f.project("Object scope", [builtinPluginUuid("pages")]);
   const prefix = `/projects/${project.project_id}`;
   const open = async (id: string) => {
     const response = await f.request(prefix + "/api/host/plugin-pages", {method:"POST",body:{plugin_id:id}});
@@ -158,15 +208,21 @@ test("SYS-15-U14 S-47 object placement uses the owner's declared scope and rejec
   const document = store.create({title:"Project document"}); store.close();
   const describe = (headers: Record<string,string>, object: {kind:string;id:string;project_id:string|null}) =>
     f.request(prefix + "/api/placement/describe", {method:"POST",headers,body:{object}});
-  const personal = {kind:"shelf_item",id:item.item_id,project_id:null};
+  // Placement carries objects between partitions only (batch 110): a Shelf item is Home-level and is not a placed object, so it
+  // cannot be named with a Home scope, and a Home plugin page has no placement route of its own.
   const local = {kind:"pages_document",id:document.id,project_id:project.project_id};
-  for (const [headers, object] of [[shelf,personal],[pages,local]] as const) {
-    const response = await describe(headers,object);
-    assert.equal(response.status,200,await response.clone().text());
-  }
-  for (const [headers, object] of [[shelf,{...personal,project_id:project.project_id}], [pages,{...local,project_id:null}],
-    [pages,{...local,project_id:"different-project"}], [shelf,local], [pages,personal]] as const)
+  const accepted = await describe(pages,local);
+  assert.equal(accepted.status,200,await accepted.clone().text());
+  for (const [headers, object] of [[pages,{kind:"shelf_item",id:item.item_id,project_id:project.project_id}],
+    [shelf,local], [shelf,{kind:"shelf_item",id:item.item_id,project_id:project.project_id}]] as const)
     assert.equal((await describe(headers,object)).status,403);
+  for (const [headers, object] of [[pages,{...local,project_id:"different-project"}], [pages,{...local,project_id:null}],
+    [pages,{kind:"shelf_item",id:item.item_id,project_id:null}]] as const)
+    assert.equal((await describe(headers,object)).status,403);
+  // A Home-level object has no partition to name: the placement contract refuses a null scope before any owner is asked.
+  const homeLevel = await describe(shelf,{kind:"shelf_item",id:item.item_id,project_id:null});
+  assert.equal(homeLevel.status,400,await homeLevel.clone().text());
+  assert.equal((await homeLevel.json()).code,"actions.input_invalid");
 });
 
 test("SYS-15 S-47 an opaque frame cannot navigate into owner HTML to recover a token", async t => {
@@ -200,17 +256,16 @@ test("SYS-15 S-47 a raw route cannot return buffered private content after its p
   assert.equal(response.status, 499); assert.doesNotMatch(await response.text(), /buffered private content/);
 });
 
-test("SYS-15 S-47 page actions use the real definition, declared dependencies and installation grants", async t => {
+test("SYS-15 S-47 page actions use the real definition, the permission service and installation grants", async t => {
   const source = partitionProbe("pagesource"), target = partitionProbe("pagetarget");
-  target.state.action.audiences.push("plugin");
-  source.definition.manifest.capabilities.consumes.push(target.state.capability_id, target.save.capability_id);
+  (target.state.action.audiences as string[]).push("plugin");
   source.definition.manifest.permissions.push({ permission: target.permissions[1]!, reason: "读取所声明的依赖" });
   const f = await servePartition(t, [source.definition, target.definition]);
   await f.grant(source, [...source.permissions, target.permissions[1]!]); await f.grant(target);
   await f.request(`/api/plugins/${target.id}/save`, { method: "POST", body: { text: "target-owned" } });
   const opened = await f.request("/api/host/plugin-pages", { method: "POST", body: { plugin_id: source.id } });
   const { page_id } = await opened.json();
-  const invoke = (reference: { capability_id: string; version: number; provider_id?: string }, input: unknown = {}) =>
+  const invoke = (reference: { capability_id: string; provider_id?: string }, input: unknown = {}) =>
     f.request("/api/host/plugin-page-actions", { method: "POST", headers: { "x-molis-plugin-page": page_id }, body: { reference, input } });
   const own = await invoke(source.save, { text: "own-page" }); assert.equal(own.status, 200, await own.clone().text());
   assert.equal((await (await invoke(source.state)).json()).value, "own-page");
@@ -219,8 +274,9 @@ test("SYS-15 S-47 page actions use the real definition, declared dependencies an
   assert.equal(source.seen.at(-1)?.audience, "user");
   const consumed = await invoke(target.state); assert.equal(consumed.status, 200, await consumed.clone().text());
   assert.equal((await consumed.json()).value, "target-owned");
-  assert.notEqual((await invoke(target.save, { text: "forbidden" })).status, 200, "consumes alone does not grant the target's write or audience");
-  assert.equal((await invoke(target.ask)).status, 403, "undeclared dependency");
+  assert.notEqual((await invoke(target.save, { text: "forbidden" })).status, 200, "another plugin's write open only to people is refused, with no Manifest list to open it (batch 113 P 0b)");
+  // 113 P 0b: with no Manifest list to name it, an action not open to plugins is simply not found for a plugin's page (still refused, never run).
+  const ask = await invoke(target.ask); assert.equal(ask.status, 503); assert.equal((await ask.json()).code, "actions.dependency_missing", "an action not open to plugins");
   assert.equal((await invoke({ ...source.state, provider_id: target.id })).status, 403, "cannot replace an own action's provider");
   assert.equal((await f.request("/api/host/plugin-page-actions", { method: "POST", body: { reference: source.state, input: {} } })).status, 403);
   assert.equal((await (await f.request(`/api/plugins/${target.id}/state`)).json()).value, "target-owned");
@@ -229,8 +285,7 @@ test("SYS-15 S-47 page actions use the real definition, declared dependencies an
 test("RAC-2518 S-47 page availability uses the same caller and grants, executes nothing and refuses a withdrawal during discovery", { timeout: 30000 }, async t => {
   const source = partitionProbe("pageavailability"), target = partitionProbe("pageavailabletarget"), entered = deferred(), release = deferred();
   let block = false;
-  target.state.action.audiences.push("plugin");
-  source.definition.manifest.capabilities.consumes.push(target.state.capability_id);
+  (target.state.action.audiences as string[]).push("plugin");
   source.definition.manifest.permissions.push({ permission: target.permissions[1]!, reason: "Read declared availability" });
   const f = await servePartition(t, [source.definition, target.definition], {
     actionAvailability: async (_caller, view) => { if (block && view.capability_id === target.state.capability_id) { entered.resolve(); await release.promise; } return { available: true }; } });
@@ -238,10 +293,11 @@ test("RAC-2518 S-47 page availability uses the same caller and grants, executes 
   const response = await f.request("/api/host/plugin-pages", { method: "POST", body: { plugin_id: source.id } });
   assert.equal(response.status, 200, await response.clone().text());
   const { page_id } = await response.json(), headers = { "x-molis-plugin-page": page_id };
-  const availability = (reference: { capability_id: string; version: number; provider_id?: string }) => f.request("/api/host/plugin-page-actions", { method: "POST", headers, body: { mode: "availability", reference } });
+  const availability = (reference: { capability_id: string; provider_id?: string }) => f.request("/api/host/plugin-page-actions", { method: "POST", headers, body: { mode: "availability", reference } });
   const allowed = await availability(target.state); assert.equal(allowed.status, 200, await allowed.clone().text());
   assert.deepEqual(await allowed.json(), { available: true }); assert.equal(target.seen.length, 0, "metadata never calls the state handler");
-  assert.equal((await availability(target.save)).status, 403, "a name outside consumes is refused before discovery");
+  const closed = await availability(target.save); assert.equal(closed.status, 503);
+  assert.equal((await closed.json()).code, "actions.dependency_missing", "an action not open to plugins is refused before discovery (113 P 0b: not found, no Manifest list names it)");
   assert.equal((await availability({ ...source.state, provider_id: target.id })).status, 403, "an own action cannot select another provider");
   assert.equal((await f.request("/api/host/plugin-page-actions", { method: "POST", headers, body: { mode: "availability", reference: target.state, input: {} } })).status, 400);
   block = true;
@@ -255,7 +311,7 @@ test("RAC-2518 S-47 page availability uses the same caller and grants, executes 
 test("RAC-2516 S-47 own object presentation checks exactly the selected declaration and grants, while raw Host stage reads remain refused", async t => {
   const probe = partitionProbe("pageobject"), contribution_id = probe.id + ".stage";
   const reader = { ...probe.state, capability_id: "pageobject.reader", action: { ...probe.state.action, input_schema: { type: "object", properties: { object_id: { type: "string" } }, required: ["object_id"] } } };
-  probe.definition.manifest.actions!.push(reader);
+  (probe.definition.manifest.actions as unknown[]).push(reader);
   probe.definition.manifest.ui = { contributions: [contribution_id], views: [{ view_id: "stage", slot: "stage", title: "Object presentation", stage_data: { action: probe.state.capability_id, object_action: reader.capability_id } }] };
   let reads = 0;
   const start = probe.definition.start;
@@ -263,7 +319,7 @@ test("RAC-2516 S-47 own object presentation checks exactly the selected declarat
     const value = await start(context); if (value.kind !== "app") throw new Error("Expected app");
     return { ...value, actions: [...value.actions ?? [], { ...reader, handle: () => { reads++; return {}; } }], views: [{ descriptor: { contribution_id, kind: "embedded", label: "Object presentation", surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }, { surface_id: "detail", target_slot_id: "workbench.main", format: "declarative-html" }], slots: [] }, render: () => "<section>Object presentation</section>" }] };
   };
-  const f = await servePartition(t, [probe.definition], {}, "Object presentation", ["pages"]);
+  const f = await servePartition(t, [probe.definition], {}, "Object presentation", [builtinPluginUuid("pages")]);
   const prefix = "", mount = { contribution_id, surface: "workbench", target_slot_id: "workbench.main" };
   const open = async () => {
     const response = await f.request(prefix + "/api/host/plugin-pages", { method: "POST", body: { plugin_id: probe.id, mount } });
@@ -303,10 +359,10 @@ for (const transport of ["route", "action"] as const) test(`SYS-15 S-47 ${transp
 });
 
 
-test("SYS-15-U5 S-47 Coding and Git previews use declared public reads; raw foreign routes and undeclared consumers stay refused", async t => {
-  const f = await serveHomeRuntime(t), project = await f.project("Companion page previews", ["pages"]);
+test("SYS-15-U5 S-47 113 P 0b PW-6 Coding and Git previews use public reads; raw foreign routes stay refused and Diff's compare is the page plugin's own in-space read", async t => {
+  const f = await serveHomeRuntime(t), project = await f.project("Companion page previews", [builtinPluginUuid("pages")]);
   const prefix = `/projects/${project.project_id}`;
-  for (const plugin_id of ["coding", "git", "diff"]) {
+  for (const plugin_id of ["coding", "git", "diff"].map(builtinPluginUuid)) {
     const enabled = await f.request(`/api/settings/projects/${project.project_id}/plugins`, {method: "POST", body: {plugin_id, expected_revision: await projectPluginRevisionAt(f.origin, project.project_id) }});
     assert.equal(enabled.status, 200, await enabled.clone().text());
   }
@@ -317,63 +373,76 @@ test("SYS-15-U5 S-47 Coding and Git previews use declared public reads; raw fore
     assert.equal(opened.status, 200, await opened.clone().text());
     const {page_id, refresh} = await opened.json(), headers = {"x-molis-plugin-page": page_id};
     for (const capability_id of capabilities) {
-      const response = await f.request(prefix + "/api/host/plugin-page-actions", {method: "POST", headers, body: {reference: {capability_id, version: 1}, input: {}}});
+      const response = await f.request(prefix + "/api/host/plugin-page-actions", {method: "POST", headers, body: {reference: {capability_id}, input: {}}});
       assert.equal(response.status, 200, await response.clone().text());
       const result = await response.json(); assert.equal(result.view.phase, "waiting"); assert.match(result.html, /data-phase="waiting"/);
     }
     assert.equal((await f.request(prefix + "/api/plugins/b146d5da-fb05-4e3a-9e7a-1b1038f79ceb/state", {headers})).status, 403);
-    // SYS-15-U7: embedding declares only a presentation invalidation hint; ordinary routes retain their own authority.
-    assert.equal((await f.request(prefix + "/api/host/plugin-page-check", {method: "POST", headers, body: {refresh_activation: refresh.activation, refresh_source: "920e5488-c8d1-41dc-a336-5bcfd3581a69"}})).status, 200);
+    // SYS-15-U7 / C-10: each plugin runs in its own isolated frame without `embedded_plugins`;
+    // a page may check refresh only for its own plugin UUID, never another plugin's.
+    assert.equal((await f.request(prefix + "/api/host/plugin-page-check", {method: "POST", headers, body: {refresh_activation: refresh.activation, refresh_source: builtinPluginUuid(source)}})).status, 200);
     if (source === "coding") {
       assert.equal((await f.request(prefix + "/api/plugins/920e5488-c8d1-41dc-a336-5bcfd3581a69/state", {headers})).status, 403);
+      assert.equal((await f.request(prefix + "/api/host/plugin-page-check", {method: "POST", headers, body: {refresh_activation: refresh.activation, refresh_source: "920e5488-c8d1-41dc-a336-5bcfd3581a69"}})).status, 403);
       assert.equal((await f.request(prefix + "/api/host/plugin-page-check", {method: "POST", headers, body: {refresh_activation: refresh.activation, refresh_source: "94020ba8-1177-4976-a21a-f2ee58b702e2"}})).status, 403);
     }
-    assert.equal((await f.request(prefix + "/api/host/plugin-page-actions", {method: "POST", headers,
-      body: {reference: {capability_id: "diff.compare", version: 1}, input: {before: "a", after: "b"}}})).status, 403);
+    // Flip (113 P 0b PW-6): no Manifest list decides; the page plugin's read of Diff's compare in its own space is let through by the permission service.
+    const compared = await f.request(prefix + "/api/host/plugin-page-actions", {method: "POST", headers,
+      body: {reference: {capability_id: "diff.compare"}, input: {before: "a", after: "b"}}});
+    assert.equal(compared.status, 200, await compared.clone().text()); assert.equal((await compared.json()).identical, false);
   }
 });
 
 
-test("SYS-15-U8 S-47 required actions need both a consumer declaration and the consumer's grant", async t => {
-  for (const mode of ["allowed", "undeclared", "ungranted"] as const) await t.test(mode, async t => {
+test("SYS-15-U8 S-47 required actions pass on the space default; one the person turned off is a stored deny, lifted only when they turn it back on (batch 113 P 0b, P3 U8)", async t => {
+  for (const mode of ["allowed", "turned off"] as const) await t.test(mode, async t => {
     const source = partitionProbe("dependencypage"), target = partitionProbe("dependencyreader"), leaf = partitionProbe("dependencydata");
-    leaf.state.action.audiences.push("plugin"); target.state.action.audiences.push("plugin");
-    Object.assign(target.state.action, {required_actions:[{capability_id:leaf.state.capability_id,version:1}]});
-    target.definition.manifest.capabilities.consumes.push(leaf.state.capability_id);
+    (leaf.state.action.audiences as string[]).push("plugin"); (target.state.action.audiences as string[]).push("plugin");
+    Object.assign(target.state.action, {required_actions:[{capability_id:leaf.state.capability_id}]});
     target.definition.manifest.permissions.push({permission:leaf.permissions[1]!,reason:"读取明确的依赖"});
-    source.definition.manifest.capabilities.consumes.push(target.state.capability_id);
-    if (mode !== "undeclared") source.definition.manifest.capabilities.consumes.push(leaf.state.capability_id);
     for (const permission of [target.permissions[1]!, leaf.permissions[1]!]) source.definition.manifest.permissions.push({permission,reason:"读取明确的依赖"});
     const start = target.definition.start;
+    let ran = 0;
     target.definition.start = async context => {
       const contribution = await start(context); assert.equal(contribution.kind, "app");
       if (contribution.kind !== "app") throw new Error("Expected app");
       return {...contribution, actions:contribution.actions?.map(action => action.capability_id === target.state.capability_id
-        ? {...action,handle:() => context.services!.actions!.invoke(leaf.state,{})} : action)};
+        ? {...action,handle:() => { ran++; return context.services!.actions!.invoke(leaf.state,{}); }} : action)};
     };
     const f = await servePartition(t, [source.definition,target.definition,leaf.definition]);
     await f.grant(leaf); await f.grant(target,[...target.permissions,leaf.permissions[1]!]);
-    await f.grant(source,[...source.permissions,target.permissions[1]!,...(mode === "ungranted" ? [] : [leaf.permissions[1]!])]);
+    await f.grant(source,[...source.permissions,target.permissions[1]!,leaf.permissions[1]!]);
     await f.request(`/api/plugins/${leaf.id}/save`, {method:"POST",body:{text:"declared dependency data"}});
     const opened = await f.request("/api/host/plugin-pages", {method:"POST",body:{plugin_id:source.id}});
     const {page_id} = await opened.json();
-    const result = await f.request("/api/host/plugin-page-actions", {method:"POST",headers:{"x-molis-plugin-page":page_id},
-      body:{reference:{capability_id:target.state.capability_id,version:1},input:{}}});
-    assert.equal(result.status, mode === "allowed" ? 200 : 403, await result.clone().text());
-    if (mode === "allowed") assert.equal((await result.json()).value,"declared dependency data");
-    else assert.equal((await result.json()).code,"actions.forbidden");
+    const call = () => f.request("/api/host/plugin-page-actions", {method:"POST",headers:{"x-molis-plugin-page":page_id},
+      body:{reference:{capability_id:target.state.capability_id},input:{}}});
+    // The person's own toggle on this one action for the page's plugin (batch 113 P3 U8, 统筹 12-05 ruling A).
+    const toggle = (enabled: boolean) => f.host.permissions!.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: f.space.project_id },
+      { scope: { kind: "partition", partitionId: f.space.project_id }, subjectKey: pluginSubjectKey(source.id), capability: capability.action(target.state.capability_id), enabled });
+    if (mode === "turned off") {
+      await toggle(false);
+      const refused = await call();
+      assert.equal(refused.status, 403, await refused.clone().text());
+      assert.equal((await refused.json()).code, "actions.plugin_permission", "the permission service's refusal");
+      assert.equal(ran, 0, "refused before the provider ran: nothing written");
+      await toggle(true);
+    }
+    const result = await call();
+    assert.equal(result.status, 200, await result.clone().text());
+    assert.equal((await result.json()).value, "declared dependency data");
   });
 });
 
 
 test("SYS-15-L4 S-47 closing cleanup runs once, uses its own current authority and cancels ordinary work", async t => {
   const probe = partitionProbe("pagecleanup"), foreign = partitionProbe("foreigncleanup"), entered = deferred(), release = deferred();
-  probe.definition.manifest.capabilities.consumes.push(foreign.save.capability_id);
+  Object.assign(foreign.save.action, { audiences: [...foreign.save.action.audiences, "plugin"] });
   probe.behavior.ask = async context => { entered.resolve(); await release.promise; context.services!.storage!.set("late", "forbidden"); return "late"; };
   const f = await servePartition(t, [probe.definition, foreign.definition]);
   await f.grant(probe); await f.grant(foreign);
   const open = async () => (await (await f.request("/api/host/plugin-pages", {method:"POST",body:{plugin_id:probe.id}})).json()).page_id as string;
-  const finish = (id: string, text: string, reference = {capability_id:probe.save.capability_id,version:1}) =>
+  const finish = (id: string, text: string, reference = {capability_id:probe.save.capability_id}) =>
     f.request("/api/host/plugin-pages/"+id, {method:"DELETE",body:{closing:{reference,input:{text}}}});
   const page = await open(), other = await open();
   const pending = f.request(`/api/plugins/${probe.id}/ask`, {method:"POST",body:{},headers:{"x-molis-plugin-page":page}});
@@ -386,7 +455,7 @@ test("SYS-15-L4 S-47 closing cleanup runs once, uses its own current authority a
   assert.equal((await finish(page, "duplicate")).status, 200);
   assert.equal(probe.contexts.at(-1)!.services!.storage!.get("note"), "cleanup");
   assert.equal((await f.request(`/api/plugins/${probe.id}/state`, {headers:{"x-molis-plugin-page":other}})).status, 200);
-  assert.equal((await finish(await open(), "foreign", {capability_id:foreign.save.capability_id,version:1})).status, 403, "even a consumed action cannot be closing cleanup");
+  assert.equal((await finish(await open(), "foreign", {capability_id:foreign.save.capability_id})).status, 403, "even an action the plugin may call cannot be closing cleanup");
   assert.equal(foreign.contexts.at(-1)!.services!.storage!.get("note"), null);
   const revoked = await open(); await f.grant(probe, probe.permissions.filter(permission => permission !== "pagecleanup:write"));
   assert.equal((await finish(revoked, "revoked")).status, 200);
@@ -402,7 +471,7 @@ test("SYS-15-L4 S-47 a second close cancels cleanup already waiting before it ca
   const f = await servePartition(t, [probe.definition]);
   await f.grant(probe);
   const {page_id} = await (await f.request("/api/host/plugin-pages", {method:"POST",body:{plugin_id:probe.id}})).json();
-  const closing = f.request("/api/host/plugin-pages/"+page_id, {method:"DELETE",body:{closing:{reference:{capability_id:probe.ask.capability_id,version:1},input:{}}}});
+  const closing = f.request("/api/host/plugin-pages/"+page_id, {method:"DELETE",body:{closing:{reference:{capability_id:probe.ask.capability_id},input:{}}}});
   await entered.promise;
   assert.equal((await f.request("/api/host/plugin-pages/"+page_id, {method:"DELETE"})).status, 200);
   // The second close cancels the waiting cleanup (`actions.cancelled`, 499 since T-218): it writes nothing.
@@ -454,7 +523,7 @@ test("SYS-15 S-47 RAC-1810 a page's request with bad percent-encoding outside it
     assert.equal((await refused.json()).code, "actions.forbidden", path);
   }
   const declared = `/api/plugins/${id}/items/%E0%A4%A`;
-  for (const headers of [{ "x-molis-context-page": page }, { "x-molis-context-page": page, "x-molis-plugin-page": page }]) {
+  for (const headers of ([{ "x-molis-context-page": page }, { "x-molis-context-page": page, "x-molis-plugin-page": page }] as Array<Record<string, string>>)) {
     const callback = await f.request(declared, { headers });
     assert.equal(callback.status, 403, `${Object.keys(headers).join("+")}: ${await callback.clone().text()}`);
   }
@@ -483,11 +552,11 @@ test("RAC-2442 a plugin page cancels its in-flight requests when the person leav
   const home = mkdtempSync(join(tmpdir(), "molis-work-page-authority-"));
   try {
     const authority = pluginPagesFor(home);
-    const manifest = { plugin_uuid: "5a2626f9-f7d8-48cb-9601-e71483954f68", ui: {}, actions: [], routes: [] } as PluginManifest;
+    const manifest = { plugin_uuid: "5a2626f9-f7d8-48cb-9601-e71483954f68", ui: {}, actions: [], routes: [] } as unknown as PluginManifest;
     authority.connect({ manifest, install_id: "inst-leave", project_id: null, actor_id: "web-user", assertCurrent() {} });
     const requestOf = async (pageId: string) => {
       // The availability check is a request every plugin page may make; it stands for any request the page has in flight.
-      const request = { headers: { "x-molis-plugin-page": pageId }, method: "POST" } as IncomingMessage;
+      const request = { headers: { "x-molis-plugin-page": pageId }, method: "POST" } as unknown as IncomingMessage;
       await authority.bind(request, new URL("http://127.0.0.1/api/host/plugin-page-check"));
       return pluginPageRequest(request)!.signal;
     };
@@ -549,7 +618,7 @@ test("B12 S-47 S-web-sessions an idle plugin page follows its original WebSessio
   const sessions = new WebSessions(home, () => Date.now(), lifetime);
   const authority = pluginPagesFor(home);
   const { definition: { manifest }, save } = homeProbe("registered");
-  const closingAction = { reference: { capability_id: save.capability_id, version: save.version }, input: { text: "saved on close" } };
+  const closingAction = { reference: { capability_id: save.capability_id }, input: { text: "saved on close" } };
   const writes: unknown[] = [];
   const disconnect = authority.connect({ manifest, install_id: "inst-stream", project_id: null, actor_id: "web-user", assertCurrent() {},
     async invoke(call) { await call.beforeEffect(); writes.push(call.input); } });
@@ -658,14 +727,14 @@ test("RAC-2442 BL-1006 two in-flight requests of one page each take their own ca
   const home = mkdtempSync(join(tmpdir(), "molis-work-page-authority-"));
   try {
     const authority = pluginPagesFor(home);
-    const reference = { capability_id: "io.example.registered.save", version: 1 };
+    const reference = { capability_id: "io.example.registered.save" };
     const manifest = { plugin_uuid: "5a2626f9-f7d8-48cb-9601-e71483954f68", ui: {}, routes: [],
-      actions: [{ ...reference, action: { permissions: [] } }] } as PluginManifest;
+      actions: [{ ...reference, action: { permissions: [] } }] } as unknown as PluginManifest;
     const invoked: unknown[] = [];
     authority.connect({ manifest, install_id: "inst-two", project_id: null, actor_id: "web-user", assertCurrent() {},
       invoke: async (call: unknown) => { invoked.push(call); } });
     const requestOf = async (pageId: string) => {
-      const request = { headers: { "x-molis-plugin-page": pageId }, method: "POST" } as IncomingMessage;
+      const request = { headers: { "x-molis-plugin-page": pageId }, method: "POST" } as unknown as IncomingMessage;
       await authority.bind(request, new URL("http://127.0.0.1/api/host/plugin-page-check"));
       return pluginPageRequest(request)!.signal;
     };
@@ -704,17 +773,16 @@ test("RAC-2442 BL-1006 two in-flight requests of one page each take their own ca
 // address into a settings page through `molis-work:open-settings-path`; undeclared query parameters and an undeclared fragment must not
 // reach it, while what the page reads stays. The same table is injected into the shell and into the standalone Home model settings dialog.
 import {
-  GLOBAL_SETTINGS_QUERY_EXTRAS,
   HOME_MODEL_SETTINGS_CLIENT_SCRIPT,
   HOME_SETTINGS_QUERY_EXTRAS,
   PROJECT_ID_HASH_SECTION,
   PROJECT_SETTINGS_QUERY_EXTRAS,
+  PLATFORM_SETTINGS_HASHES,
+  PLATFORM_SETTINGS_QUERY,
   SETTINGS_ADDRESS_DEFAULTS,
-  SETTINGS_ADDRESS_HASHES,
   SETTINGS_DIRECTORY_FACTORY_SCRIPT,
 } from "@molis-ai/molis-work-app-workbench";
 import vm from "node:vm";
-import { readFileSync } from "node:fs";
 
 /** The `table` a script injected: `const NAME = {…};` read back out of its source. */
 function injectedTable(script: string, name: string): unknown {
@@ -777,7 +845,7 @@ test("RAC-2412 S-47 a settings address keeps only the parameters and fragment it
   assert.equal(openSettingsAddress("/settings/models?setup=1&template=balanced&provider=second&new=1&x=1#frag"),
     "/settings/models?setup=1&template=balanced&provider=second&new=1", "models keeps setup, template, provider and new; drops x and #frag");
   assert.equal(openSettingsAddress("/settings/connectors?connector=image-api&connected=notion&connection_error=cancelled&setup=s-1&x=1"),
-    "/settings/connections?connector=image-api&connected=notion&connection_error=cancelled&setup=s-1", "connectors (opened as the 能力 connections page) keeps connector, connected, connection_error and setup; drops x");
+    "/settings/connections?connector=image-api&setup=s-1", "connectors (opened as the 能力 connections page) keeps connector and setup; drops connected, connection_error and x");
   assert.equal(openSettingsAddress("/settings/library?kind=action&action=feed.list@1&version=2&provider=not-read&x=1"),
     "/settings/library?kind=action&action=feed.list%401&version=2", "library keeps kind, action and version; drops provider (only models reads it) and x");
   assert.equal(openSettingsAddress("/settings/diagnostics?call=c-1#agent-diagnostics"),
@@ -790,11 +858,11 @@ test("RAC-2412 S-47 a settings address keeps only the parameters and fragment it
     "/settings/runtimes?client=agent%3Aprologue&client_custom=acme&project=desk-1&q=feed&filter=all", "the same retention on the full address when a plugin page's link clicks through to the access page");
   assert.equal(openSettingsAddress("/settings/judgment-rules?project=p1&rule=r-1&key=k-1&x=1"),
     "/settings/judgment-rules?project=p1&rule=r-1&key=k-1", "the rules page keeps project, rule and key, drops x");
-  assert.equal(openSettingsAddress("/settings/coding-settings?project=p1&desktop=1&x=1", ["coding-settings"]),
-    "/settings/coding-settings?project=p1&desktop=1", "a plugin settings page keeps project and desktop, drops x");
+  assert.equal(openSettingsAddress("/settings/coding-settings?project=p1&x=1", ["coding-settings"]),
+    "/settings/coding-settings?project=p1", "a plugin settings page keeps project, drops x");
   // A plugin section may be named like an Object property: only the table's own keys count, so it gets the plugin defaults and no hash.
-  assert.equal(openSettingsAddress("/settings/constructor?project=p1&desktop=1&function=not-declared#frag", ["constructor"]),
-    "/settings/constructor?project=p1&desktop=1", "a plugin section named constructor keeps project and desktop, drops an undeclared parameter and the fragment");
+  assert.equal(openSettingsAddress("/settings/constructor?project=p1&function=not-declared#frag", ["constructor"]),
+    "/settings/constructor?project=p1", "a plugin section named constructor keeps project, drops an undeclared parameter and the fragment");
   // Projects reads the picked project's id from the fragment; only a project-id-shaped value is kept, and the page's own project
   // parameter stays while an undeclared one does not.
   assert.equal(openSettingsAddress("/settings/projects?project=p1&x=1#p1.2_x~y-3"),
@@ -826,31 +894,27 @@ test("RAC-2412 S-47 the Home model dialog keeps only the parameters its page rea
   assert.equal(connectors.searchParams.get("x"), null);
 });
 
-test("RAC-2412 S-47 the access declaration lists exactly what the access page reader reads", () => {
+test("RAC-2412 S-47 the access declaration lists exactly what the access page reader reads", async () => {
   // Tie the declaration to the real reader instead of a second copy: every parameter mcpAccessPageModel reads (after the defaults every
-  // page gets) must be declared, so a new read there without a new declaration turns this red.
-  const source = readFileSync(new URL("../apps/local-host/src/mcp-action-access.ts", import.meta.url), "utf8");
-  const start = source.indexOf("export async function mcpAccessPageModel");
-  assert.ok(start > 0, "the access page reader is found");
-  const bodyStart = source.indexOf("{", source.indexOf("Promise<", start));
-  let depth = 0, end = -1;
-  for (let at = bodyStart; at < source.length; at += 1) {
-    if (source[at] === "{") depth += 1;
-    else if (source[at] === "}" && --depth === 0) { end = at; break; }
+  // page gets) must be declared, so a new read there without a new declaration turns this red. The reader runs on an address that records
+  // each parameter it asks for; once with no client, once with a blank custom one, so it asks for every parameter without opening a grant.
+  const { mcpAccessPageModel } = await import("../apps/local-host/dist/mcp-action-access.js");
+  const read = new Set<string>();
+  for (const values of [{}, { client: "custom", client_custom: " " }] as Array<Record<string, string>>) {
+    const url = { searchParams: { get: (key: string) => { read.add(key); return values[key] ?? null; } } } as unknown as URL;
+    await mcpAccessPageModel({ host: {} as never, url, clients: [], projects: [], withCatalog: (() => assert.fail("no project is opened")) as never, home: "" });
   }
-  assert.ok(end > bodyStart, "the reader's body is found");
-  const read = new Set([...source.slice(bodyStart, end).matchAll(/url\.searchParams\.get\("([A-Za-z_]+)"\)/gu)].map(match => match[1]!));
   assert.ok(read.has("client") && read.has("client_custom"), "the reader reads the client selector");
   const shared = new Set(SETTINGS_ADDRESS_DEFAULTS.global.split(" "));
   const expected = [...read].filter(key => !shared.has(key)).sort();
-  const declared = (GLOBAL_SETTINGS_QUERY_EXTRAS.runtimes ?? "").split(" ").filter(Boolean).sort();
+  const declared = (PLATFORM_SETTINGS_QUERY.runtimes ?? "").split(" ").filter(Boolean).sort();
   assert.deepEqual(declared, expected, "the access declaration is exactly the reader's own parameters");
 });
 
 test("RAC-2412 S-47 both scripts carry the one declaration table", () => {
-  assert.deepEqual(injectedTable(SETTINGS_DIRECTORY_FACTORY_SCRIPT, "GLOBAL_QUERY_EXTRAS"), JSON.parse(JSON.stringify(GLOBAL_SETTINGS_QUERY_EXTRAS)));
+  assert.deepEqual(injectedTable(SETTINGS_DIRECTORY_FACTORY_SCRIPT, "GLOBAL_QUERY_EXTRAS"), JSON.parse(JSON.stringify(PLATFORM_SETTINGS_QUERY)));
   assert.deepEqual(injectedTable(SETTINGS_DIRECTORY_FACTORY_SCRIPT, "PROJECT_QUERY_EXTRAS"), JSON.parse(JSON.stringify(PROJECT_SETTINGS_QUERY_EXTRAS)));
-  assert.deepEqual(injectedTable(SETTINGS_DIRECTORY_FACTORY_SCRIPT, "ADDRESS_HASHES"), JSON.parse(JSON.stringify(SETTINGS_ADDRESS_HASHES)));
+  assert.deepEqual(injectedTable(SETTINGS_DIRECTORY_FACTORY_SCRIPT, "ADDRESS_HASHES"), JSON.parse(JSON.stringify(PLATFORM_SETTINGS_HASHES)));
   assert.equal(injectedString(SETTINGS_DIRECTORY_FACTORY_SCRIPT, "GLOBAL_DEFAULTS"), SETTINGS_ADDRESS_DEFAULTS.global);
   assert.equal(injectedString(SETTINGS_DIRECTORY_FACTORY_SCRIPT, "PROJECT_DEFAULTS"), SETTINGS_ADDRESS_DEFAULTS.project);
   assert.equal(injectedString(SETTINGS_DIRECTORY_FACTORY_SCRIPT, "PROJECT_ID_HASH_SECTION"), PROJECT_ID_HASH_SECTION);
@@ -865,8 +929,8 @@ test("RAC-2743 S-47 a plugin settings page keeps what its Manifest declares, and
   const declared = [{ id: "roles", query: "tab filter", hash: "#section #members" }];
   assert.equal(openSettingsAddress("/settings/roles?tab=members&filter=active&evil=1#section", declared),
     "/settings/roles?tab=members&filter=active#section", "the declared query names and fragment stay; the undeclared one goes");
-  assert.equal(openSettingsAddress("/settings/roles?project=p1&desktop=1&tab=members&evil=1#members", declared),
-    "/settings/roles?project=p1&desktop=1&tab=members#members", "the defaults stay beside the declared names");
+  assert.equal(openSettingsAddress("/settings/roles?project=p1&tab=members&evil=1#members", declared),
+    "/settings/roles?project=p1&tab=members#members", "the defaults stay beside the declared names");
   assert.equal(openSettingsAddress("/settings/roles?tab=members#other", declared),
     "/settings/roles?tab=members", "a fragment the page did not declare is dropped");
   assert.equal(openSettingsAddress("/settings/plain?tab=members&evil=1#section", ["plain"]),
@@ -879,11 +943,11 @@ test("RAC-2743 S-47 a plugin settings page keeps what its Manifest declares, and
 
 test("RAC-2743 RAC-2744 S-47 the same factory follows replaced, added, removed and reappearing settings rows", () => {
   const shell = createSettingsAddressHarness([{ id: "shelf", query: "tab", hash: "#old" }]);
-  assert.equal(shell.open("/settings/shelf?project=p1&desktop=1&tab=old&filter=new#old"),
-    "/settings/shelf?project=p1&desktop=1&tab=old#old");
+  assert.equal(shell.open("/settings/shelf?project=p1&tab=old&filter=new#old"),
+    "/settings/shelf?project=p1&tab=old#old");
   shell.replaceNavigation([{ id: "shelf", query: "filter", hash: "#new" }]);
-  assert.equal(shell.open("/settings/shelf?project=p1&desktop=1&tab=old&filter=new#new"),
-    "/settings/shelf?project=p1&desktop=1&filter=new#new", "replacement uses the current row, not the cached declaration");
+  assert.equal(shell.open("/settings/shelf?project=p1&tab=old&filter=new#new"),
+    "/settings/shelf?project=p1&filter=new#new", "replacement uses the current row, not the cached declaration");
   assert.equal(shell.open("/settings/shelf?tab=old&filter=new#old"), "/settings/shelf?filter=new", "old hash is no longer declared");
   shell.replaceNavigation([{ id: "shelf", query: "filter", hash: "#new" }, { id: "added", query: "tab", hash: "#added" }]);
   assert.equal(shell.open("/settings/added?tab=active&evil=1#added"), "/settings/added?tab=active#added", "new row is discovered");
@@ -891,8 +955,8 @@ test("RAC-2743 RAC-2744 S-47 the same factory follows replaced, added, removed a
   assert.equal(shell.open("/settings/shelf?filter=new#new"), null, "a removed row does not open");
   assert.equal(shell.open("/settings/added?tab=active#added"), null, "the other removed row does not open");
   shell.replaceNavigation(["shelf"]);
-  assert.equal(shell.open("/settings/shelf?project=p1&desktop=1&tab=old&filter=new#new"),
-    "/settings/shelf?project=p1&desktop=1", "a reappearing row without declarations keeps only defaults");
+  assert.equal(shell.open("/settings/shelf?project=p1&tab=old&filter=new#new"),
+    "/settings/shelf?project=p1", "a reappearing row without declarations keeps only defaults");
 });
 
 
@@ -902,13 +966,13 @@ test("A4-M S-47 memory settings retain only their four declared session navigati
   assert.equal(openSettingsAddress("/projects/p1/settings/memory?memory_session_kind=coding&memory_session_plugin=4195638c-0ef3-4d89-9f95-e97baad5e8c8&memory_session_provider=4195638c-0ef3-4d89-9f95-e97baad5e8c8&memory_session_id=session-1&actor=forged&scope=all&evil=1#raw"),
     "/projects/p1/settings/memory?memory_session_kind=coding&memory_session_plugin=4195638c-0ef3-4d89-9f95-e97baad5e8c8&memory_session_provider=4195638c-0ef3-4d89-9f95-e97baad5e8c8&memory_session_id=session-1");
   assert.deepEqual(PROJECT_SETTINGS_QUERY_EXTRAS.memory?.split(" "), ["memory_session_kind", "memory_session_id", "memory_session_plugin", "memory_session_provider"], "the project memory declaration adds the exact four session navigation names");
-  assert.deepEqual(GLOBAL_SETTINGS_QUERY_EXTRAS.memory?.split(" "), ["memory_session_kind", "memory_session_id", "memory_session_plugin", "memory_session_provider"]);
+  assert.deepEqual(PLATFORM_SETTINGS_QUERY.memory?.split(" "), ["memory_session_kind", "memory_session_id", "memory_session_plugin", "memory_session_provider"]);
   // Another dialog page reads its own names only; the memory session names do not follow the person there.
   assert.equal(openSettingsAddress("/settings/models?memory_session_kind=assistant&memory_session_id=work-1&memory_session_plugin=4195638c-0ef3-4d89-9f95-e97baad5e8c8&memory_session_provider=p&evil=1"), "/settings/models");
 });
 
 test("S-skill-authoring a plugin page cannot call the authored Skills routes through its page authority", async t => {
-  const f = await serveHomeRuntime(t), project = await f.project("Skills authoring page", ["pages"]);
+  const f = await serveHomeRuntime(t), project = await f.project("Skills authoring page", [builtinPluginUuid("pages")]);
   const prefix = `/projects/${project.project_id}`;
   // The project's Pages plugin (94020ba8-…) is the page here: any plugin page is refused the Skills routes.
   const opened = await f.request(prefix + "/api/host/plugin-pages", { method: "POST", body: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" } });
@@ -917,7 +981,7 @@ test("S-skill-authoring a plugin page cannot call the authored Skills routes thr
   // Saving is the only way a Skill's content changes (decision 70); the known answers, trying, 「告诉助理怎么改」 and the sources are
   // under `/api/skills/` and are refused the same way.
   for (const route of ["/api/plugin-trust/skills/authored/save", "/api/plugin-trust/skills/authored/draft", "/api/plugin-trust/skills/authored/remove",
-    "/api/skills/cases/list", "/api/skills/cases/put", "/api/skills/cases/remove", "/api/skills/trial", "/api/skills/revise", "/api/skills/sources/read", "/api/skills/lineage/dismiss"]) {
+    "/api/skills/cases/list", "/api/skills/cases/put", "/api/skills/cases/remove", "/api/skills/trial", "/api/skills/revise", "/api/skills/sources/read"]) {
     const response = await f.request(`${prefix}${route}`, { method: "POST", headers,
       body: { scope: "project", skill_id: "s", case_id: "c", fields: { name: "n", description: "d", applies_to: "assistant", body: "b" }, intent: "i", instruction: "i" } });
     assert.equal(response.status, 403, `${route}: ${await response.text()}`);
@@ -930,7 +994,7 @@ test("P1-D2 S-47 declared project page route surfaces stageErrorsOf HTTP status 
       ? { available: false, code: "actions.forbidden", kind: "forbidden", reason: "目标舞台读取被拒绝" }
       : { available: true },
   });
-  const project = await f.project("Denied stage page", ["goals"]);
+  const project = await f.project("Denied stage page", [builtinPluginUuid("goals")]);
   const response = await f.request(`/projects/${project.project_id}/archive`, {
     headers: { accept: "text/html" },
   });
@@ -1041,9 +1105,15 @@ test("X1-04 C-11 a page invalidates only its own installation and cannot supply 
   assert.equal((await invalidate(one.id, { topics: ["search"], subjects: [{ kind: "note", id: "界".repeat(6000) }], revision: "wide" }, headers)).status, 200);
   const broad = await wide.promise;
   assert.deepEqual([broad.topics, broad.subjects, broad.partition_id, broad.plugin_uuid], [["search"], undefined, f.space.project_id, one.id]);
-  const oversized = await invalidate(one.id, { topics: ["search"], reason: "x".repeat(256000) }, headers);
+  // L5-16 bounds the whole buffered JSON request at 256 KiB.
+  const envelope = { topics: ["search"], reason: "" };
+  const reason = "x".repeat(256 * 1024 - Buffer.byteLength(JSON.stringify(envelope)));
+  assert.equal((await invalidate(one.id, { ...envelope, reason }, headers)).status, 200);
+  const cursor = events.cursor;
+  const oversized = await invalidate(one.id, { ...envelope, reason: reason + "x" }, headers);
+  assert.equal(oversized.status, 413);
   assert.equal((await oversized.json()).code, "actions.input_too_large");
-
+  assert.equal(events.cursor, cursor);
 });
 
 test("X1-04 a page grant identifies its mounted view when several views share the contribution", t => {
@@ -1061,7 +1131,7 @@ test("X1-04 a page grant identifies its mounted view when several views share th
   assert.deepEqual(stage.refresh.view, { view_id: "items", refresh: { revalidate_on_visible: true } });
   const side = pages.open(probe.id, "p", "reader", undefined, undefined, "capture");
   assert.equal(side.refresh.view?.view_id, "capture");
-  assert.throws(() => pages.open(probe.id, "p", "reader", undefined, undefined, "missing"));
+  assert.throws(() => pages.open(probe.id, "p", "reader", undefined, undefined, "missing"), { code: "actions.forbidden" });
 });
 
 test("X1-06 X1-11 C-09 revocation aborts a running page refresh and refuses late output, fallback delivery and queued calls", async t => {
@@ -1104,7 +1174,7 @@ test("X1-06 X1-11 C-09 revocation aborts a running page refresh and refuses late
   assert.deepEqual(delivered, [{ kind: "invalidate", topics: ["view:panel"], partition_id: "p", plugin_uuid: probe.id, seq: cursor + 1 }]);
   const frames: string[] = [];
   t.after(pages.events.subscribe(pages.events.cursor, frame => frames.push(frame.kind)));
-  const permissions = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, homePlugins: () => undefined }));
+  const permissions = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, shelf: () => undefined }));
   t.after(permissions.close);
   const me = { principal: { kind: "human", entry: "workbench" }, project_id: null } as const;
   const { grantId } = await permissions.service.recordGrant(me, { scope: { kind: "partition", partitionId: "p" },
@@ -1124,3 +1194,46 @@ test("X1-06 X1-11 C-09 revocation aborts a running page refresh and refuses late
   assert.ok(replayed.includes("directory"));
   assert.equal(replayed.includes("invalidate"), false, "a revoked activation cannot replay a previously delivered frame");
 });
+
+
+// --- Consolidated from tests/security-invariants-plugin-page-files.test.ts ---
+{
+m_plugin_page_files_test("SYS-15-F2 S-47 native handoff resolves only existing declared owner files and rejects other pages, traversal, links and revoked activation", async t => {
+  const probe = m_plugin_page_files_partitionProbe("nofiles"), f = await m_plugin_page_files_serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } });
+  // The probe runs in each partition (batch 109-3): its page is opened in a project, as every plugin page is.
+  const p = await f.project("File handoff"), q = await f.project("Other file handoff"), prefix = `/projects/${p.project_id}`;
+  await grantPartitionFixture(f.host, p, probe.id, probe.permissions);
+  await f.host.shelf!.ready(); // Shelf, the owner of the files below, runs as a fixed platform part
+  const open = async (pluginId: string, route = "") => {
+    const result = await f.request(route + "/api/host/plugin-pages", { method: "POST", body: { plugin_id: pluginId } });
+    m_plugin_page_files_assert.equal(result.status, 200, await result.clone().text());
+    return { "x-molis-plugin-page": (await result.json()).page_id as string };
+  };
+  const headers = await open("system.shelf", prefix);
+  const check = (route = prefix, page = headers) => f.request(route + "/api/host/plugin-page-check", { method: "POST", headers: page, body: {} });
+  m_plugin_page_files_assert.equal((await check()).status, 200);
+  m_plugin_page_files_assert.equal((await check(`/projects/${q.project_id}`)).status, 403);
+  m_plugin_page_files_assert.equal((await check(prefix, { "x-molis-plugin-page": "invented" })).status, 403);
+  m_plugin_page_files_assert.equal((await check(prefix, await open(probe.id, prefix))).status, 200, "the picker is a public page service, independent of owner files");
+  const admitted = await f.request(prefix + "/api/platform/shelf/items", {
+    method: "POST", headers, body: { filename: "owned.txt", bytes_base64: Buffer.from("only this owner's file").toString("base64") },
+  });
+  m_plugin_page_files_assert.equal(admitted.status, 200, await admitted.clone().text());
+  const { item } = await admitted.json();
+  const resolve = (paths: unknown[], route = prefix, page = headers) => f.request(route + "/api/host/plugin-page-files", { method: "POST", headers: page, body: { paths } });
+  const allowed = await resolve([item.relative_path]);
+  m_plugin_page_files_assert.equal(allowed.status, 200, await allowed.clone().text());
+  const [path] = (await allowed.json()).paths; m_plugin_page_files_assert.equal(path, m_plugin_page_files_join(await realpath(f.home), "plugin-files", "system.shelf", item.relative_path));
+  await writeFile(m_plugin_page_files_join(f.home, "outside.txt"), "must not be handed off");
+  await symlink(m_plugin_page_files_join(f.home, "outside.txt"), m_plugin_page_files_join(f.home, "plugin-files", "system.shelf", "files", "outside-link.txt"));
+  for (const paths of [["../outside.txt"], [m_plugin_page_files_join(f.home, "outside.txt")], ["files/outside-link.txt"], ["files/missing.txt"], ["files"], [null], []]) {
+    const denied = await resolve(paths); m_plugin_page_files_assert.ok(denied.status >= 400 && denied.status < 500, JSON.stringify(paths) + ": " + await denied.text());
+  }
+  m_plugin_page_files_assert.equal((await resolve([item.relative_path], "")).status, 403);
+  m_plugin_page_files_assert.equal((await resolve([item.relative_path], `/projects/${q.project_id}`)).status, 403);
+  m_plugin_page_files_assert.equal((await resolve([item.relative_path], prefix, await open(probe.id, prefix))).status, 403);
+  await f.host.shelf!.close();
+  m_plugin_page_files_assert.equal((await check()).status, 403, "a revoked activation cannot search or select a local file");
+  m_plugin_page_files_assert.equal((await resolve([item.relative_path])).status, 403);
+});
+}

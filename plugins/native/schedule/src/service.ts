@@ -4,8 +4,8 @@ import type { ScheduleReminderManagement } from "./reminder-management.js";
 import type { ScheduledOperationManagement } from "./operation-management.js";
 import { setScheduledOperationEnabled } from "./operations.js";
 import {
-  archiveScheduleConversationTask,
   bindScheduleConversationJob,
+  deleteScheduleConversationTask,
   createScheduleConversationTask,
   getScheduleConversationTask,
   listScheduleConversationTasks,
@@ -32,8 +32,6 @@ export function createScheduleActionPorts(options: {
   reminders?: ScheduleReminderManagement;
   operations?: ScheduledOperationManagement;
   readiness?: ScheduleActionPorts["readiness"];
-  archived?: ScheduleActionPorts["archived"];
-  taskReads?: ScheduleActionPorts["taskReads"];
   now?: () => Date;
 }): ScheduleActionPorts {
   const now = options.now ?? (() => new Date());
@@ -58,10 +56,6 @@ export function createScheduleActionPorts(options: {
       if (operation) return operation;
       return options.schedule.setEnabled(jobId, enabled);
     },
-    recoverReminder: input => {
-      if (!options.reminders) throw scheduleErrors.task_invalid("当前宿主未提供提醒恢复入口");
-      return options.reminders.recover(input);
-    },
     rescheduleReminder: input => {
       if (!options.reminders) throw scheduleErrors.task_invalid("当前宿主未提供提醒重新定时入口");
       return options.reminders.reschedule(input);
@@ -79,11 +73,9 @@ export function createScheduleActionPorts(options: {
     pageTasks: (after, limit) => pageScheduleConversationTasks(options.db, after, limit).map(viewOf),
     getTask: taskId => {
       const task = getScheduleConversationTask(options.db, taskId);
-      return task && !task.archived ? viewOf(task) : null;
+      return task ? viewOf(task) : null;
     },
-    ...(options.taskReads ? { taskReads: options.taskReads } : {}),
     ...(options.readiness ? { readiness: options.readiness } : {}),
-    ...(options.archived ? { archived: options.archived } : {}),
     createTask(input) {
       const created = createScheduleConversationTask(options.db, input, now);
       const job = registerConversationJob(options.schedule, created, now());
@@ -100,11 +92,11 @@ export function createScheduleActionPorts(options: {
       }).immediate();
       return asView(taskId);
     },
-    archiveTask(taskId) {
+    deleteTask(taskId) {
       options.db.transaction(() => {
         const task = getScheduleConversationTask(options.db, taskId);
-        if (!task || task.archived) throw scheduleErrors.task_not_found("定时任务不存在", undefined, { key: "schedule.error.task-missing" });
-        archiveScheduleConversationTask(options.db, taskId, now);
+        if (!task) throw scheduleErrors.task_not_found("定时任务不存在", undefined, { key: "schedule.error.task-missing" });
+        deleteScheduleConversationTask(options.db, taskId);
         if (task.job_id && options.schedule.get(task.job_id)) options.schedule.cancel(task.job_id);
       }).immediate();
     },

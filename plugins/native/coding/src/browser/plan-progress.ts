@@ -29,8 +29,8 @@ export interface PlanProgress {
   render(run: ProgressRun, entry: PlanEntry | undefined, live: boolean, latest?: boolean): HTMLElement | null;
 }
 
-/** An input of the inline form: its name, placeholder, longest text, starting text and whether it may be left empty. */
-type FormField = readonly [name: string, placeholder: string, max: number, value?: string, optional?: boolean];
+/** An input of the inline form: its name, placeholder, starting text and whether it may be left empty. Nothing typed is cut. */
+type FormField = readonly [name: string, placeholder: string, value?: string, optional?: boolean];
 
 type Board = NonNullable<PlanEntry["board"]>;
 
@@ -91,11 +91,10 @@ function openForm(ports: ProgressPorts, card: HTMLElement, row: HTMLElement, fie
   card.querySelector(".coding-plan-form")?.remove();
   card.dataset.editing = "true";
   const box = el("form", "", "coding-plan-form");
-  const inputs = fields.map(([name, placeholder, max, value, optional]) => {
+  const inputs = fields.map(([name, placeholder, value, optional]) => {
     const input = el("input", "", "mw-input");
     input.name = name;
     input.placeholder = placeholder;
-    input.maxLength = max;
     input.required = !optional;
     input.value = value || "";
     box.append(input);
@@ -120,7 +119,7 @@ function openForm(ports: ProgressPorts, card: HTMLElement, row: HTMLElement, fie
   });
   lifetime.listen(box, "submit", event => {
     event.preventDefault();
-    if (inputs.some((input, idx) => !fields[idx]?.[4] && !input.value.trim())) return;
+    if (inputs.some((input, idx) => !fields[idx]?.[3] && !input.value.trim())) return;
     ok.disabled = true;
     void Promise.resolve(submit(inputs.map(input => input.value.trim()))).finally(() => { ok.disabled = false; });
   });
@@ -209,17 +208,17 @@ function stepTools(d: Drawing, row: HTMLElement, node: StepNode, index: number, 
   };
   const form = (fields: readonly FormField[], submit: (values: string[]) => Promise<void>, label: string) => openForm(ports, card, row, fields, submit, label);
   if (node.unknown_outcome) {
-    tool(uiText.text("coding.board.reconcile-confirm"), "check", () => form([["note", uiText.text("coding.board.reconcile-confirm-note"), 500]], ([note]) => change({ kind: "reconcile", node: node.id, action: "confirm-done", note: note ?? "" }), uiText.text("coding.board.reconcile-confirm")));
-    tool(uiText.text("coding.board.reconcile-rerun"), "undo", () => form([["note", uiText.text("coding.board.reconcile-rerun-note"), 500]], ([note]) => change({ kind: "reconcile", node: node.id, action: "rerun", note: note ?? "" }), uiText.text("coding.board.reconcile-rerun")));
+    tool(uiText.text("coding.board.reconcile-confirm"), "check", () => form([["note", uiText.text("coding.board.reconcile-confirm-note"), "", true]], ([note]) => change({ kind: "reconcile", node: node.id, action: "confirm-done", note: note ?? "" }), uiText.text("coding.board.reconcile-confirm")));
+    tool(uiText.text("coding.board.reconcile-rerun"), "undo", () => form([["note", uiText.text("coding.board.reconcile-rerun-note"), "", true]], ([note]) => change({ kind: "reconcile", node: node.id, action: "rerun", note: note ?? "" }), uiText.text("coding.board.reconcile-rerun")));
   }
   const waiting = WAITING.includes(node.state);
   const before = board.nodes[index - 1], after = board.nodes[index + 1];
   if (waiting && before && WAITING.includes(before.state)) tool(uiText.text("coding.board.move-up"), "chevron-up", () => void change({ kind: "move", node: node.id, direction: "up" }));
   if (waiting && after && WAITING.includes(after.state)) tool(uiText.text("coding.board.move-down"), "chevron-down", () => void change({ kind: "move", node: node.id, direction: "down" }));
-  if (node.state === "blocked") tool(uiText.text("coding.board.decide"), "edit", () => form([["note", uiText.text("coding.plan.decide-note"), 500]], ([note]) => change({ kind: "unblock", node: node.id, note: note ?? "" }), uiText.text("coding.board.decide-ok")));
-  if (waiting || node.state === "blocked" || node.state === "failed") tool(node.state === "failed" ? uiText.text("coding.board.pass-over") : uiText.text("coding.board.skip"), "minus", () => form([["reason", uiText.text("coding.board.skip-reason"), 300]], ([reason]) => change({ kind: "skip", node: node.id, reason: reason ?? "" }), uiText.text("coding.board.skip")));
+  if (node.state === "blocked") tool(uiText.text("coding.board.decide"), "edit", () => form([["note", uiText.text("coding.plan.decide-note"), "", true]], ([note]) => change({ kind: "unblock", node: node.id, note: note ?? "" }), uiText.text("coding.board.decide-ok")));
+  if (waiting || node.state === "blocked" || node.state === "failed") tool(node.state === "failed" ? uiText.text("coding.board.pass-over") : uiText.text("coding.board.skip"), "minus", () => form([["reason", uiText.text("coding.board.skip-reason"), "", true]], ([reason]) => change({ kind: "skip", node: node.id, reason: reason ?? "" }), uiText.text("coding.board.skip")));
   if (node.state !== "cancelled") {
-    tool(uiText.text("coding.board.estimate"), "edit", () => form([["points", uiText.text("coding.board.estimate-points"), 10, typeof node.story_points === "number" ? String(node.story_points) : "", true], ["reason", uiText.text("coding.board.estimate-reason"), 300, node.estimate_reason || "", true]], async ([pts, reason]) => {
+    tool(uiText.text("coding.board.estimate"), "edit", () => form([["points", uiText.text("coding.board.estimate-points"), typeof node.story_points === "number" ? String(node.story_points) : "", true], ["reason", uiText.text("coding.board.estimate-reason"), node.estimate_reason || "", true]], async ([pts, reason]) => {
       const cleaned = (pts ?? "").trim();
       if (!cleaned || cleaned === "0" || cleaned === "-") {
         await change({ kind: "estimate", node: node.id, story_points: null, ...(reason ? { reason } : {}) });
@@ -234,7 +233,7 @@ function stepTools(d: Drawing, row: HTMLElement, node: StepNode, index: number, 
     }, uiText.text("coding.board.estimate-ok")));
     if (node.state !== "succeeded") {
       const initPct = node.progress !== undefined ? String(Math.round(node.progress * 100)) : "";
-      tool(uiText.text("coding.board.progress-edit"), "edit", () => form([["percent", uiText.text("coding.board.progress-percent"), 6, initPct], ["basis", uiText.text("coding.board.progress-basis-input"), 300, node.progress_basis || ""]], async ([pctText, basis]) => {
+      tool(uiText.text("coding.board.progress-edit"), "edit", () => form([["percent", uiText.text("coding.board.progress-percent"), initPct], ["basis", uiText.text("coding.board.progress-basis-input"), node.progress_basis || "", true]], async ([pctText, basis]) => {
         const fraction = parseStepProgressPercent(pctText ?? "");
         if (fraction === null) {
           ports.status(uiText.text("coding.board.progress-percent"), true);
@@ -242,7 +241,7 @@ function stepTools(d: Drawing, row: HTMLElement, node: StepNode, index: number, 
         }
         await change({ kind: "progress", node: node.id, progress: fraction, basis: basis ?? "" });
       }, uiText.text("coding.board.progress-save")));
-      tool(uiText.text("coding.board.remove-scope"), "x", () => form([["reason", uiText.text("coding.board.remove-scope-reason"), 300]], ([reason]) => change({ kind: "remove-scope", node: node.id, reason: reason ?? "" }), uiText.text("coding.board.remove-scope")));
+      tool(uiText.text("coding.board.remove-scope"), "x", () => form([["reason", uiText.text("coding.board.remove-scope-reason"), "", true]], ([reason]) => change({ kind: "remove-scope", node: node.id, reason: reason ?? "" }), uiText.text("coding.board.remove-scope")));
     }
     tool(uiText.text("coding.board.insert"), "plus", () => d.insert(row, node.id, uiText.text("coding.board.insert-ok")));
   }
@@ -250,8 +249,8 @@ function stepTools(d: Drawing, row: HTMLElement, node: StepNode, index: number, 
   if (open && kind !== "person") tool(uiText.text("coding.board.mine"), "user", () => void change({ kind: "assign", node: node.id, to: "me" }));
   if (open && kind && kind !== "session") tool(kind === "none" ? uiText.text("coding.board.give-session") : uiText.text("coding.board.return-session"), "undo", () => void change({ kind: "assign", node: node.id, to: "session" }));
   if (open && kind === "person" && node.state !== "not-started") {
-    tool(uiText.text("coding.board.mark-done"), "check", () => form([["note", uiText.text("coding.board.mark-done-note"), 500]], ([note]) => change({ kind: "resolve", node: node.id, state: "succeeded", note: note ?? "" }), uiText.text("coding.board.mark-done-ok")));
-    tool(uiText.text("coding.board.mark-failed"), "x", () => form([["note", uiText.text("coding.board.mark-failed-note"), 500]], ([note]) => change({ kind: "resolve", node: node.id, state: "failed", note: note ?? "" }), uiText.text("coding.board.mark-failed")));
+    tool(uiText.text("coding.board.mark-done"), "check", () => form([["note", uiText.text("coding.board.mark-done-note"), "", true]], ([note]) => change({ kind: "resolve", node: node.id, state: "succeeded", note: note ?? "" }), uiText.text("coding.board.mark-done-ok")));
+    tool(uiText.text("coding.board.mark-failed"), "x", () => form([["note", uiText.text("coding.board.mark-failed-note"), "", true]], ([note]) => change({ kind: "resolve", node: node.id, state: "failed", note: note ?? "" }), uiText.text("coding.board.mark-failed")));
   }
   return tools;
 }
@@ -296,7 +295,7 @@ function drawCard(ports: ProgressPorts, card: HTMLElement, run: ProgressRun, ent
     ports, card, run, entry, board, editable, who,
     change: amendment => amend(ports, card, run.ref.run_id, board.version, amendment),
     // A new step, after a step.
-    insert: (row, after, label) => openForm(ports, card, row, [["title", uiText.text("coding.board.insert-title"), 120], ["acceptance", uiText.text("coding.board.insert-acceptance"), 300]],
+    insert: (row, after, label) => openForm(ports, card, row, [["title", uiText.text("coding.board.insert-title")], ["acceptance", uiText.text("coding.board.insert-acceptance")]],
       ([title, acceptance]) => amend(ports, card, run.ref.run_id, board.version, { kind: "insert", after, title: title ?? "", acceptance: acceptance ?? "" }), label),
   };
   board.nodes.forEach((node, index) => list.append(stepRow(d, node, index)));

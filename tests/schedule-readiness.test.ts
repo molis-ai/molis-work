@@ -1,7 +1,7 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { SchedulePluginRouteTable, SCHEDULE_NATIVE_PLUGIN_ROUTES } from "./schedule-direct-actions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -95,8 +95,8 @@ test("the readiness action is a project query that reports what the Host reports
 
 test("a Host that gives no readiness check answers the way other missing host ports do, and the route says why", async () => {
   const unused = () => { throw new Error("unused"); };
-  const bound = directScheduleActions({ listJobs: () => [], setEnabled: unused, listTasks: () => [], pageTasks: unused, getTask: unused, recoverReminder: unused, createTask: unused, updateTask: unused,
-    archiveTask: unused, setTaskEnabled: unused, openTask: unused });
+  const bound = directScheduleActions({ listJobs: () => [], setEnabled: unused, listTasks: () => [], pageTasks: unused, getTask: unused, createTask: unused, updateTask: unused,
+    deleteTask: unused, setTaskEnabled: unused, openTask: unused });
   const routes = new SchedulePluginRouteTable(createScheduleRouteHandlers({ actions: bound }));
   const answered = await routes.handle({ method: "GET", pathname: "/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/readiness", query: new URLSearchParams(), body: {} }).catch(actionErrorResponse);
   assert.deepEqual([answered?.status, (answered?.body as { code: string }).code], [503, "actions.unredeemed"]);
@@ -107,7 +107,7 @@ function renderReadinessForm(): string {
   const words = registeredBuiltinText(scheduleManifest);
   assert.ok(words);
   const primitives: ScheduleUiModel["primitives"] = { escape: String, icon: name => `<i data-icon="${name}"></i>`, text: zh, formatDate: value => value };
-  const model = { route_prefix: "/projects/p1", shown_plugins: ["schedule"], data: { jobs: [], tasks: [] }, primitives };
+  const model = { route_prefix: "/projects/p1", shown_plugins: [builtinPluginUuid("schedule")], data: { jobs: [], tasks: [] }, primitives };
   return runWithLocale("zh", () => runWithRegisteredText(words, () => scheduleUiContribution.render({
     contribution_id: "io.molis.work.native.schedule.ui.v1", surface: "workbench", model,
   })));
@@ -131,11 +131,11 @@ test("the new-task form carries two hidden hints, one per missing thing, and not
   assert.doesNotMatch(form, /type="submit"[^>]*disabled/);
 });
 
-test("each hint says where to fix it with a plain link: the model settings, and the project's inputs and output settings", () => {
+test("each hint says where to fix it with a plain link: the model settings, and the project's folder settings", () => {
   const html = renderReadinessForm();
   const hint = (kind: string) => new RegExp(`<div[^>]*data-schedule-hint="${kind}"[^>]*>([\\s\\S]*?)</div>`).exec(html)?.[1] ?? "";
   assert.match(hint("model"), /<a href="\/settings\/models"[^>]*>打开模型设置<\/a>/, "the model settings are global, so the link carries no project prefix");
-  assert.match(hint("workspace"), /<a href="\/projects\/p1\/settings\/workspaces"[^>]*>打开输入与输出设置<\/a>/, "the project's folders are bound in this project's settings, on the inputs and output page");
+  assert.match(hint("workspace"), /<a href="\/projects\/p1\/settings\/workspaces"[^>]*>打开文件夹设置<\/a>/, "the project's folders are bound in this project's settings, on the folders page");
   assert.doesNotMatch(hint("model"), /“模型设置”/, "the sentence no longer names a place the person cannot click");
   // .mw-alert is a grid: a link that is a direct child of the alert would drop to its own row and stretch to the full width,
   // so its hit area and focus ring would cover the line. The sentence and its link share one span, and the link keeps its own text's width.
@@ -145,10 +145,6 @@ test("each hint says where to fix it with a plain link: the model settings, and 
     assert.match(hint(kind), /<a [^>]*style="white-space:nowrap"/, `${kind}: a narrow form moves the whole link to the next line instead of breaking its words`);
   }
   assert.doesNotMatch(html, /<p[^>]*data-schedule-hint/, "the hints are divs, like the design system's alert");
-});
-
-test("the client reads readiness when the form opens, and a failed read stays silent (the behaviour itself is in plugin-small-ux.e2e.test.ts)", () => {
-  assert.match(readFileSync("plugins/native/schedule/src/browser/form.ts", "utf8"), /read<Readiness>\(page\.host, "\/readiness"\)[\s\S]{0,300}\.catch\(/);
 });
 
 // The form asks the Host each time it opens for a new task. The answer belongs to that opening: if the person has since left the
@@ -197,8 +193,7 @@ async function scheduleDialog() {
   Object.assign(workbench, { ownerDocument: (globalThis as { document?: unknown }).document });
   Object.defineProperty(globalThis, "sessionStorage", { value: { getItem: () => null, removeItem() {} }, configurable: true, writable: true });
   globalThis.fetch = (async (url: string) => {
-    // What each task reads is read once when the page starts; this page has no task rows to mark, so its answer does not matter.
-    if (/\/grants$/.test(String(url))) return new Response(JSON.stringify({ tasks: [] }), { status: 200, headers: { "content-type": "application/json" } });
+    // The page asks only whether a task can run now (there is no per-task grant to read, batch 113 P3a).
     assert.match(String(url), /\/api\/plugins\/4bf2ba62-9fbf-4992-afb8-a439d8224336\/readiness$/);
     return new Promise<Response>(resolve => {
       asked.push(async answer => { resolve(new Response(JSON.stringify(answer), { status: 200, headers: { "content-type": "application/json" } })); await flush(); });

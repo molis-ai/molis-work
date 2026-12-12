@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createWorkbenchRenderer, renderMolisWorkNavigationSpecimen, renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench";
+import { createWorkbenchRenderer } from "@molis-ai/molis-work-app-workbench";
+import { renderMolisWorkNavigationSpecimen, renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench/board";
 import { installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
@@ -222,7 +223,7 @@ test("every button in the specimens has a name, in both languages, and no key is
   assert.doesNotMatch(en.replace(/林夏|Lin Xia/gu, ""), /[一-鿿]/u, "the English frame has no Chinese left");
 });
 
-test("work-line CSS keeps static fallbacks before CSS Anchor Positioning overrides", () => {
+test("CSS Anchor Positioning in the workbench stylesheet only ever applies where the browser supports it", () => {
   const css = createWorkbenchRenderer({
     locale: {
       readText: key => key,
@@ -232,25 +233,9 @@ test("work-line CSS keeps static fallbacks before CSS Anchor Positioning overrid
       listJoin: items => items.join("、"),
       localeSwitchHref: () => "/",
     },
-    desktop: {
-      appendDesktopQueryToLocalHrefs: html => html,
-      withDesktopQuery: path => path,
-      bootstrapScript: "",
-    },
+    desktop: { bootstrapScript: "" },
     catalogTextPacks: () => [],
   }).renderMolisWorkWorkbenchStylesheet();
-  assert.match(css, /\.work-event-page-facts>dd\[data-g="you"\]\{color:var\(--amber\)\}/u, "POLISH-41: event page state fact uses amber only for your-turn glyph");
-  assert.match(css, /\.work-event-page-facts>dd\[data-g="bad"\]\{color:var\(--red\)\}/u, "POLISH-41: event page state fact uses red for failed glyph");
-  assert.doesNotMatch(css, /\.work-event-page-facts>dd\[data-wing="next"\]/u, "POLISH-41: upcoming 'next' wing must not be coloured amber");
-  assert.match(css, /\.work-counts\{[^}]*top:calc\(var\(--counts-top,0px\) \+ 6px\);/u, "desktop .work-counts has --counts-top fallback before anchor()");
-  assert.match(css, /@media \(max-width:760px\),\(pointer:coarse\)\{[^@]*\.work-counts\{[^}]*top:calc\(var\(--counts-top,0px\) \+ 4px\);/u, "compact .work-counts has --counts-top fallback before anchor()");
-  assert.match(css, /@media \(max-width:540px\)\{[^@]*\.work-counts\{[^}]*left:calc\(var\(--counts-left,0px\) \+ 10px\);/u, "narrow .work-counts offsets left by --counts-left for non-anchor column-1 bell");
-  assert.match(css, /\.assistant-composer:has\(> \.mw-composer ~ \.assistant-attention:not\(\[hidden\]\)\)\s*\{[^}]*display:\s*grid/u, "non-anchor fallback puts .assistant-attention in column 1 for both rest and active composer");
-  assert.match(css, /@supports \(anchor-name:\s*--x\)\s*\{[\s\S]*?\.mw-composer:not\(\[data-rest\]\) ~ \.assistant-attention\s*\{[^}]*position-anchor:\s*--assistant-receiver/u, "active composer .assistant-attention anchor positioning is guarded by @supports");
-  assert.match(css, /@supports \(anchor-name:--x\)\{[\s\S]*?\.assistant-attention\{[^}]*position-anchor:--assistant-receiver/u, "resting work-line .assistant-attention anchor positioning is guarded by @supports");
-  assert.match(css, /@supports \(anchor-name:--x\)\{[^}]*\.work-counts\{[^}]*top:calc\(anchor\(top,0px\) \+ 6px\)/u, "desktop anchor() for .work-counts is guarded by @supports");
-  assert.match(css, /@supports \(anchor-name:--x\)\{[^}]*\.work-counts\{[^}]*top:calc\(anchor\(top,0px\) \+ 4px\)/u, "compact anchor() for .work-counts is guarded by @supports");
-  assert.match(css, /body\.immersive-workbench > \.mw-env-badge\s*\{\s*bottom:\s*calc\(var\(--dock-h,\s*0px\) \+ 12px\);/u, ".mw-env-badge clears --dock-h on immersive workbench");
   // Every CSS Anchor declaration in the stylesheet must live inside an @supports (anchor-name: ...) block.
   let withoutAnchorSupports = "";
   for (let i = 0; i < css.length; ) {

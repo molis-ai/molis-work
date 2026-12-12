@@ -48,10 +48,10 @@ function startRequest(): AgentStartRequest {
       role_id: "reader", execution: "read-only",
       prompts: [{ prompt_id: "p", version: 1, body: "b" }], host_tools: [],
     },
-  } as AgentStartRequest;
+  } as unknown as AgentStartRequest;
 }
 
-async function adapterFor(answerPending?: (run: AgentRunRef, answer: Extract<AgentRunControl, { kind: "answer" }>) => Promise<void>, readPendingQuestion?: PrologueRuntimePort["readPendingQuestion"]) {
+async function adapterFor(answerPending?: (run: AgentRunRef, answer: Extract<AgentRunControl, { kind: "answer" }>) => Promise<"queued" | "delivered" | void>, readPendingQuestion?: PrologueRuntimePort["readPendingQuestion"]) {
   const double = runtimeDouble();
   const adapter = new PrologueAgentAdapter({
     runtime: { ...double.runtime, ...(readPendingQuestion ? {readPendingQuestion} : {}) },
@@ -59,9 +59,9 @@ async function adapterFor(answerPending?: (run: AgentRunRef, answer: Extract<Age
       protocol: "anthropic-messages", endpoint: "https://x.test",
       model: "m", credential_ref: "c",
     }),
-    ...(answerPending === undefined ? {} : { answerPending }),
+    ...(answerPending === undefined ? {} : { answerPending: async (run, answer) => (await answerPending(run, answer)) ?? "delivered" }),
   });
-  await adapter.createSession({ title: "t" });
+  await adapter.createSession({ title: "t", project_id: "p", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "a", directory: { canonical_path: "/tmp/ws", realpath_verified: true } });
   const handle = await adapter.start(startRequest());
   return { adapter, emit: double.emit, ref: handle.ref };
 }
@@ -128,7 +128,7 @@ test("精确问题版本与归属不匹配时不交给执行者，成功答案�
   assert.equal(calls,0);
   const answer={kind:'answer' as const,pending_id:'q1',pending_revision:3,text:'原问题答案'};
   await item.adapter.control(item.ref,answer);
-  await assert.rejects(()=>item.adapter.control(item.ref,answer));
+  await assert.rejects(()=>item.adapter.control(item.ref,answer), { code: "agent.pending_not_open" });
   assert.equal(calls,1);
 });
 

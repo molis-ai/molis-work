@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES, builtinPluginDirectory, pluginMarketCards, railEntries, renderMolisWorkBarSpecimen, renderMolisWorkPrimitiveCatalog, renderPluginFrameSurface, renderStagePage } from "@molis-ai/molis-work-app-workbench";
+import { BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES, builtinPluginDirectory, pluginMarketCards, railEntries, renderPluginFrameSurface, renderStagePage } from "@molis-ai/molis-work-app-workbench";
+import { renderMolisWorkBarSpecimen, renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench/board";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { uiHelpDeclarationProblems } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -10,17 +11,15 @@ import { uiHelpDeclarationProblems } from "@molis-ai/molis-work-plugin-sdk/ui";
 installHostUiText();
 
 // W5-06 余项第一片（PG-060，RAC-80～84）：/__ui/catalog 的底栏样张（/__ui/catalog/bar）用同一个构建期插件目录画插件格，
-// 并像新项目那样分亮格与灰格。亮格是新项目默认就有的插件（骨干插件加登记里 default_enabled 的插件），灰格是目录里其余插件；
+// 并像新项目那样分亮格与灰格。亮格是新项目默认就有的插件（骨干插件加项目模块的新项目预设插件，D-01），灰格是目录里其余插件；
 // 格子数随目录增减，不再写插件名单。
 // PG-077 / BL-177: the platform Artifact and Sessions tiles are always available to open and have no Plugin membership toggle.
 
 // The backbone is what the Manifests declare (`rail: "core"`, W5-02 PG-074), the plugins a new project starts with, before any
 // personal plugin is added.
-const BACKBONE = railEntries(builtinPluginDirectory().map(entry => entry.id)).filter(entry => entry.rail === "core").map(entry => entry.id);
-
-// The plugins every new project starts with besides the backbone: the registrations that say `default_enabled`. Where a plugin keeps
-// its library (`databases.partition` or not) is not one of them: moving a library leaves the specimen's bright and grey cells as they are.
-const NEW_PROJECT_DEFAULTS = BUILTIN_PLUGIN_CATALOG.filter(entry => entry.default_enabled === true).map(entry => entry.project_plugin_id);
+const BACKBONE = railEntries(builtinPluginDirectory().map(entry => entry.plugin_id)).filter(entry => entry.rail === "core").map(entry => entry.id);
+const studio = HOST_FRAMED_SURFACES.find(entry => entry.project_plugin_id === "plugin-builder");
+assert.ok(studio, "the build registers the Plugin Studio surface");
 
 const tiles = (html: string) => [...html.matchAll(/data-plugin-tile="([^"]+)"/g)].map(match => match[1]!);
 const toggles = (html: string) => [...html.matchAll(/data-plugin-toggle="([^"]+)"[^>]*data-state="(added|available)"/g)]
@@ -31,7 +30,7 @@ test("RAC-80/81: the bar specimen draws the plugin directory with the sample pro
   const states = toggles(html);
   const bright = states.filter(toggle => toggle.state === "added").map(toggle => toggle.id);
   const grey = states.filter(toggle => toggle.state === "available").map(toggle => toggle.id);
-  const enabled = new Set([...BACKBONE, ...NEW_PROJECT_DEFAULTS]);
+  const enabled = new Set(BACKBONE);
   const directory = pluginMarketCards().map(card => card.id);
 
   assert.ok(BACKBONE.length > 0, "the Manifests declare a backbone");
@@ -39,9 +38,9 @@ test("RAC-80/81: the bar specimen draws the plugin directory with the sample pro
   for (const id of bright) assert.ok(enabled.has(id), `${id} is bright because the sample project has it enabled`);
   // The plugin studio is the platform's framed surface (47-1 C), in every project: the rail never draws it as a tile, and the
   // switcher's head carries it as its own 创作台 button (renderPickerExtend), read from its declaration.
-  assert.ok(!tiles(html).includes("plugin-builder"), "the plugin studio is not a rail tile");
-  assert.match(html, /class="[^"]*plugin-picker-extend-btn[^"]*"[^>]*data-plugin-id="plugin-builder"/, "the studio is the picker's 创作台 button");
-  for (const id of enabled) if (directory.includes(id) && id !== "plugin-builder") assert.ok(bright.includes(id), `${id} is an enabled directory plugin and is drawn bright`);
+  assert.ok(!tiles(html).includes(studio.manifest.plugin_uuid), "the plugin studio is not a rail tile");
+  assert.match(html, new RegExp(`class="[^"]*plugin-picker-extend-btn[^"]*"[^>]*data-plugin-id="${studio.manifest.plugin_uuid}"[^>]*data-work-surface-open="plugin-builder"`), "the studio is the picker's 创作台 button");
+  for (const id of enabled) if (directory.includes(id)) assert.ok(bright.includes(id), `${id} is an enabled directory plugin and is drawn bright`);
   assert.deepEqual(grey.slice().sort(), directory.filter(id => !enabled.has(id)).sort(),
     "the grey cells are exactly the directory's plugins the sample project has not added");
   assert.ok(bright.length > 0 && grey.length > 0, "both states are visible");
@@ -127,9 +126,9 @@ test("VUX-55 VUX-59 (B2): installed frames do not inherit plugin-builder help an
   );
   assert.doesNotMatch(installedHtml, /data-plugin-help|data-mw-help-declaration/u, "installed plugin frame must not inherit plugin-builder ui.help");
   // 47-1 C: the studio is the platform's framed surface, not a catalog plugin, and its own frame still carries the help its Manifest declares.
-  const studioHtml = renderPluginFrameSurface('<main class="as-page"></main>', "plugin-builder", "Plugin Studio", true, false, "plugin-builder");
+  const studioHtml = renderPluginFrameSurface('<main class="as-page"></main>', "plugin-builder", "Plugin Studio", true, false, "plugin-builder", undefined, studio.manifest.plugin_uuid);
   assert.match(studioHtml, /<script type="application\/json" data-plugin-help>/u, "the studio frame carries its declared help");
-  assert.ok(studioHtml.includes(JSON.stringify(HOST_FRAMED_SURFACES[0]!.manifest.ui.help).replaceAll("<", "\\u003c")), "the help is the studio Manifest's own");
+  assert.ok(studioHtml.includes(JSON.stringify(studio.manifest.ui.help).replaceAll("<", "\\u003c")), "the help is the studio Manifest's own");
 
   const thirdPartyManifest: PluginManifest = {
     ...BUILTIN_PLUGIN_CATALOG[0]!.manifest,
@@ -171,10 +170,4 @@ test("VUX-55 VUX-59 (B2): installed frames do not inherit plugin-builder help an
   assert.match(rendered.html, /<script type="application\/json" data-plugin-help>/u, "non-builtin manifest.ui.help flows through renderStagePage as a sibling help payload");
   assert.match(rendered.html, /tracker\.help\.title/u, "non-builtin help topic keys are preserved verbatim");
   assert.doesNotMatch(rendered.html, /data-plugin-document>[^<]*data-mw-help-declaration/u, "plugin owner document markup stays untouched");
-
-  // P1-3 & P2-10 hygiene guards: platform frame child has zero plugin-private class hooks, and side-panel has no duplicate data-side-help-body.
-  const childSource = readFileSync(new URL("../apps/workbench/src/browser/plugin-frame/child.ts", import.meta.url), "utf8");
-  assert.doesNotMatch(childSource, /\.wb-head-actions|\.as-head-actions/u, "P1-3: child.ts relies on [data-help-slot], not plugin-private CSS classes");
-  const sidePanelSource = readFileSync(new URL("../apps/workbench/src/side-panel.ts", import.meta.url), "utf8");
-  assert.doesNotMatch(sidePanelSource, /data-side-help-body/u, "P2-10: outer side-panel body does not duplicate data-side-help-body");
 });

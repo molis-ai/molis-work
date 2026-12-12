@@ -32,8 +32,8 @@ export interface SessionIndex {
   title: string;
   owner: PrologueRestoredSession["owner"];
   /** Frozen intent and display times only; streamed output stays in the SDK ledger. */
-  attempts: Array<PrologueStartInput["provenance"] & { action_tool_scope?: string; refused?: { code: string; at: string }; /** The revision of the confirmed plan this round admitted or continued: its cells' ids carry it (prologue-plan-steps.ts). */
-    plan_revision?: number; task: string; subagent_errors?: Record<string, string>; subagent_roots?: PrologueSubagentRoot[]; subagent_roles?: Array<[string, NonNullable<PrologueStartInput["subagents"]>[number]]>; run_id?: string; stop_intent?: "stopped" | "cancelled"; stop_reason?: string; root_ref?: ExactRef<"authorized-root">; timing?: PrologueRunTiming; desktop_target?: string;
+  attempts: Array<PrologueStartInput["provenance"] & { action_tool_scope?: string; refused?: { code: string; at: string }; /** The revision of the confirmed plan this round admitted or continued: its cells' ids carry it (prologue-confirmed-plan.ts). */
+    plan_revision?: number; task: string; subagent_errors?: Record<string, string>; subagent_roots?: PrologueSubagentRoot[]; subagent_roles?: Array<[string, NonNullable<PrologueStartInput["subagents"]>[number]]>; run_id?: string; stop_intent?: "stopped" | "cancelled"; stop_reason?: string; stop_category?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStopCategory; root_ref?: ExactRef<"authorized-root">; timing?: PrologueRunTiming; desktop_target?: string;
     /** The first occurrence owns text; later attempts refer to that immutable input in this same Session. */
     original_input?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInput;
     original_input_ref?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInputRef;
@@ -50,8 +50,12 @@ export interface SessionIndex {
     /** Parent model selection and resolved model frozen at round start so subagent retries inherit the exact chosen model (BL-051). */
     model_selection?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartRequest["model_selection"];
     frozen_model?: PrologueModelConfiguration;
-    /** Human reconciliation decisions on steps whose command ended with an unknown outcome (BL-222). */
-    reconciled_steps?: Record<string, { action: "confirm-done" | "rerun"; note: string; at_ms: number; count?: number }>;
+    /** What the person decided about this round's plan steps (skip, scope, estimate, progress, reconcile; BL-222), by step id. */
+    step_facts?: import("./prologue-plan-progress.js").StepFactLog;
+    /** Host gateway refusals by SDK call id; null is an input/tool mismatch, with no permission label. */
+    tool_refusals?: Record<string, import("@molis-ai/molis-work-contracts/services/agent-host").AgentToolActivity["failure_reason"] | null>;
+    /** The platform or owner code of each Host refusal, by SDK call id, stored when the Host refused (never read back from its words). */
+    tool_refusal_codes?: Record<string, string>;
     /** Trusted applicability facts for this attempt; body-free and never inferred from the model's query. */
     memory_context?: { class_restrictions?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentMemoryClassPolicy; consumer: string; current_scene: string; facts?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["facts"]; usage?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["usage"] };
     /** The round's after-write checks, by the SDK's key for each: which checker answered (prologue-after-write.ts). */

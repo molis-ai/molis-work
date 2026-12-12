@@ -1,3 +1,4 @@
+import { workPartition } from "./assistant-service-shared.js";
 import { assistantErrors } from "./assistant-errors.js";
 import { randomUUID } from "node:crypto";
 import { ActionError, requireSynchronous, type RetainedActionAuthority, type ActionClient, type ActionCallContext, type ActionExecutionContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -18,15 +19,19 @@ interface ThreadPorts {
   caller(project: LocalHostProjectReference): Promise<ActionCallContext>;
   alive(): boolean;
 }
-const reference = (view: ActionView): ActionReference => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
+const reference = (view: ActionView): ActionReference => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 const identity = (input: StartThreadReply["target"]): string => JSON.stringify([input.provider_id, input.subject_kind, input.subject_id, input.thread_id]);
 
 /** Fixed destinations, retries and delivery. Runtime execution stays in the existing Assistant service. */
 export class AssistantThreads {
-  private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Per work, the end of the watch on its running round (`watch`): an observation of the run, no timer. */
+  private readonly watching = new Map<string, () => void>();
+  /** Per work, the delivery check under way after its run ended (`tick`): a stop waits for it, so nothing is delivered after. */
+  private readonly ticking = new Map<string, Promise<void>>();
   private readonly guards = new Map<string, RetainedActionAuthority>();
   private readonly failures = new Map<string, string>();
   private readonly delivering = new Map<string, AbortController>();
+  private readonly stopping = new Map<string, Promise<void>>();
   constructor(private readonly store: AssistantStore, private readonly service: AssistantService, private readonly ports: ThreadPorts) {}
 
   async start(input: StartThreadReply, caller: ActionExecutionContext): Promise<ThreadReplyStatus> {
@@ -42,7 +47,7 @@ export class AssistantThreads {
     const context = this.context(await client.invoke(caller, reader, { subject_id: input.target.subject_id, thread_id: input.target.thread_id, message_id: input.message_id,
       ...(input.draft ? { draft: input.draft } : {}) }));
     await caller.beforeEffect();
-    let work = this.store.list(this.ports.actorId, { archived: "any", limit: -1 }).find(work => work.project_ref?.project_id === project.project_id
+    let work = this.store.list(this.ports.actorId, { archived: "any", limit: -1 }).find(work => workPartition(work) === project.project_id
       && work.reply_target && identity(work.reply_target) === identity(input.target));
     if (work?.thread_round?.message_id === input.message_id) return work.thread_round.state === "failed"
       ? this.retry(work.work_id, work.revision, caller) : this.status(work.work_id, caller.project_id!);
@@ -52,7 +57,7 @@ export class AssistantThreads {
       await caller.beforeEffect();
     }
     if (!work) work = this.store.create({ actor_id: this.ports.actorId, title: `${context.title} · 评论`,
-      scope: { kind: "project", project_id: project.project_id }, project_ref: project, origin: { surface: "discussion", plugin_id: input.target.provider_id, title: context.title } });
+      scope: project.project_id, project_ref: project, origin: { surface: "discussion", plugin_id: input.target.provider_id, title: context.title } });
     if (work.archived || work.session_id) {
       await this.service.archive(work.work_id, false, { beforeEffect: () => caller.beforeEffect(),
         assertCurrent: () => { caller.signal?.throwIfAborted(); requireSynchronous(caller.assert_authority_current?.(), "最终授权检查必须同步完成"); } });
@@ -72,11 +77,11 @@ export class AssistantThreads {
       ? this.guards.has(workId) && !this.failures.has(workId) ? "delivering" : "delivery-pending" : run?.phase ?? "needs-check";
     if (state === "starting") state = "needs-check";
     return { work_id: work.work_id, revision: work.revision, message_id: round.message_id, state,
-      ...(this.failures.has(workId) ? { error: this.failures.get(workId) } : {}), truncated: round.context.truncated };
+      ...(this.failures.has(workId) ? { error: this.failures.get(workId) } : {}) };
   }
 
   async list(target: StartThreadReply["target"], projectId: string): Promise<ThreadReplyStatus | null> {
-    const work = this.store.list(this.ports.actorId, { archived: "any", limit: -1 }).find(work => work.project_ref?.project_id === projectId
+    const work = this.store.list(this.ports.actorId, { archived: "any", limit: -1 }).find(work => workPartition(work) === projectId
       && work.reply_target && identity(work.reply_target) === identity(target));
     return work ? this.status(work.work_id, projectId) : null;
   }
@@ -110,10 +115,17 @@ export class AssistantThreads {
     if (work.thread_round!.state === "delivered") return this.status(workId, caller.project_id!);
     await caller.beforeEffect();
     this.delivering.get(workId)?.abort();
-    clearTimeout(this.timers.get(workId));this.timers.delete(workId);
+    this.watching.get(workId)?.();
     this.store.update(this.ports.actorId, workId, work.revision, { thread_round: { ...work.thread_round!, state: "stopped" } });
-    const run = await this.run(work);
-    if (run && !isTerminalAgentPhase(run.phase)) await this.service.control(workId, { kind: "stop" });
+    // A delivery check already under way reads the round again before it writes: let it finish against the stopped state.
+    await this.ticking.get(workId)?.catch(() => undefined);
+    const stopRun = this.stopActiveRun(work);
+    this.stopping.set(workId, stopRun);
+    try {
+      await stopRun;
+    } finally {
+      if (this.stopping.get(workId) === stopRun) this.stopping.delete(workId);
+    }
     return this.status(workId, caller.project_id!);
   }
 
@@ -121,10 +133,13 @@ export class AssistantThreads {
     this.assertRoundCurrent(work, restarting);
     const guard = this.guards.get(work.work_id);
     await guard?.();
-    const caller = await this.ports.caller(work.project_ref!);
-    const value = await this.ports.client(work.project_ref!).invoke(caller, work.thread_round!.reader,
+    const caller = await this.ports.caller(work.project_ref);
+    const value = await this.ports.client(work.project_ref).invoke(caller, work.thread_round!.reader,
       { subject_id: work.reply_target!.subject_id, thread_id: work.reply_target!.thread_id, message_id: work.thread_round!.message_id });
     this.context(value);
+    // If an explicit stop landed while the context read was in flight, let its runtime cancel request register before
+    // this fence rejects so Prologue records an explicit stop ("cancelled") rather than a dispatch failure ("failed").
+    await this.stopping.get(work.work_id)?.catch(() => undefined);
     const fence = () => {
       this.assertRoundCurrent(work, restarting);
       if (this.guards.get(work.work_id) !== guard) throw new ActionError("actions.forbidden", "原评论回复授权已被替换");
@@ -146,12 +161,10 @@ export class AssistantThreads {
     const previousRun = this.store.rounds(work.work_id).at(-1)?.run_id;
     this.retainAuthority(work, caller);
     try {
-      const result = await this.service.send({ work_id: work.work_id, text: round.context.message.body, request_id: round.attempt_id,
-        materials: [{ material_id: `thread-${round.attempt_id}`, kind: "text",
-          title: round.context.title + " · " + uiText.text("workbench.assistant-threads.original-comment-context")
-            + (round.context.truncated ? uiText.text("common.punctuation.in-parens", { value: uiText.text("workbench.assistant-threads.partial-content") }) : ""),
-          text: round.context.text, explicit: true }] },
-      { project_ref: work.project_ref, thread_request: round.attempt_id, beforeStart: async () => { await this.authorize(work); await caller.beforeEffect(); },
+      const result = await this.service.send({ work_id: work.work_id, text: round.context.message.body, request_id: round.attempt_id },
+      { project_ref: work.project_ref, thread_request: round.attempt_id, thread_context: { material_id: `thread-${round.attempt_id}`, kind: "text",
+          title: round.context.title + " · " + uiText.text("workbench.assistant-threads.original-comment-context"),
+          text: round.context.text, explicit: true }, beforeStart: async () => { await this.authorize(work); await caller.beforeEffect(); },
         assertBeforeStart: () => { this.assertRoundCurrent(work); this.guards.get(work.work_id)?.assertCurrent(); requireSynchronous(caller.assert_authority_current?.(), "最终授权检查必须同步完成"); } }, "page");
       await this.authorize(work);
       const current = this.assertRoundCurrent(work);
@@ -168,21 +181,38 @@ export class AssistantThreads {
         this.store.update(this.ports.actorId, work.work_id, current.revision, { thread_round: { ...round,
           run_id: started ? run.ref.run_id : null, state: started ? "running" : session === undefined ? "needs-check" : "failed" } });
         if (started) this.watch(work.work_id);
-      } else if (current.thread_round?.state === "stopped") await this.service.control(work.work_id, { kind: "stop" });
+      } else if (current.thread_round?.state === "stopped") {
+        await this.stopping.get(work.work_id)?.catch(() => undefined);
+        await this.stopActiveRun(current);
+      }
       this.failures.set(work.work_id, error instanceof Error ? error.message : "助理未能开始");
       throw error;
     }
     return this.status(work.work_id, caller.project_id!);
   }
 
+  /** Follows the round's run until it ends (the runtime's own `observe`, no polling), then checks once whether to deliver its reply. */
   private watch(workId: string): void {
-    if (this.timers.has(workId)) return;
-    const timer = setTimeout(() => {
-      this.timers.delete(workId);
-      if (!this.ports.alive()) return;
-      void this.tick(workId).catch(error => this.failures.set(workId, error instanceof Error ? error.message : "回复暂未投递"));
-    }, 500);
-    timer.unref();this.timers.set(workId, timer);
+    if (this.watching.has(workId)) return;
+    let ended = false, stop: (() => void) | undefined;
+    const end = () => { if (ended) return; ended = true; if (this.watching.get(workId) === end) this.watching.delete(workId); stop?.(); };
+    this.watching.set(workId, end);
+    const failed = (error: unknown) => { this.failures.set(workId, error instanceof Error ? error.message : "回复暂未投递"); };
+    void (async () => {
+      const work = this.store.get(this.ports.actorId, workId);
+      if (!work.session_id || !work.thread_round?.run_id) { end(); return; }
+      const adapter = (await this.ports.host()).adapter("prologue");
+      if (ended) return;
+      const off = adapter.observe({ session_id: work.session_id, run_id: work.thread_round.run_id }, view => {
+        if (ended || !isTerminalAgentPhase(view.phase)) return;
+        end();
+        if (!this.ports.alive()) return;
+        const check = this.tick(workId).catch(failed).finally(() => { if (this.ticking.get(workId) === check) this.ticking.delete(workId); });
+        this.ticking.set(workId, check);
+      });
+      // The current view may have answered while subscribing.
+      if (ended) off(); else stop = off;
+    })().catch(error => { end(); failed(error); });
   }
   private async tick(workId: string): Promise<void> {
     const work = this.store.get(this.ports.actorId, workId);
@@ -199,7 +229,7 @@ export class AssistantThreads {
       const body = run.turns.filter(turn => turn.kind === "assistant" && turn.text.trim()).at(-1)?.text.trim();
       if (!body) throw assistantErrors.empty_reply("这一轮没有可投递的回复，请查看运行结果");
       await this.authorize(work);
-      const caller = await this.ports.caller(work.project_ref!);
+      const caller = await this.ports.caller(work.project_ref);
       const retained = this.guards.get(work.work_id);
       if (!retained) throw assistantErrors.authority("宿主没有提供后台回复的授权检查");
       const assertCurrent = (reference?: ActionReference, permissions?: readonly string[]) => {
@@ -214,7 +244,7 @@ export class AssistantThreads {
         await caller.validate_authority?.(ref);
         assertCurrent(ref);
       };
-      await this.ports.client(work.project_ref!).invoke({ ...caller, signal: control.signal, validate_authority: guard, assert_authority_current: assertCurrent,
+      await this.ports.client(work.project_ref).invoke({ ...caller, signal: control.signal, validate_authority: guard, assert_authority_current: assertCurrent,
         assistant_reply: { target: work.reply_target!, message_id: work.thread_round!.message_id, request_id: work.thread_round!.request_id,
           work_id: work.work_id, run_id: run.ref.run_id, body } }, work.thread_round!.writer,
       { subject_id: work.reply_target!.subject_id, thread_id: work.reply_target!.thread_id });
@@ -231,13 +261,29 @@ export class AssistantThreads {
   private async run(work: StoredWork): Promise<AgentRunView | null> {
     return work.session_id && work.thread_round?.run_id ? (await this.ports.host()).adapter("prologue").read({ session_id: work.session_id, run_id: work.thread_round.run_id }) : null;
   }
+  private async activeRun(work: StoredWork): Promise<AgentRunView | null> {
+    const known = await this.run(work);
+    if (known) return known;
+    if (!work.session_id) return null;
+    const session = await (await this.ports.host()).adapter("prologue").readSession({ runtime_id: "prologue", session_id: work.session_id }).catch(() => null);
+    return session?.latest_run ?? null;
+  }
+  private async stopActiveRun(work: StoredWork): Promise<void> {
+    const active = await this.activeRun(work);
+    if (!active || isTerminalAgentPhase(active.phase)) return;
+    try {
+      await this.service.control(work.work_id, { kind: "stop" });
+    } catch (error) {
+      if (!(error instanceof ActionError && error.code === "assistant.state")) throw error;
+    }
+  }
   private owned(workId: string, projectId: string): StoredWork {
     const work = this.store.get(this.ports.actorId, workId);
-    if (!work.reply_target || !work.thread_round || work.project_ref?.project_id !== projectId) throw assistantErrors.scope("这项回复不属于当前项目的评论");
+    if (!work.reply_target || !work.thread_round || workPartition(work) !== projectId) throw assistantErrors.scope("这项回复不属于当前项目的评论");
     return work;
   }
   private assertRoundCurrent(work: StoredWork, restarting = false): StoredWork {
-    const current = this.owned(work.work_id, work.project_ref!.project_id);
+    const current = this.owned(work.work_id, work.project_ref.project_id);
     if (current.archived || !restarting && current.thread_round?.state === "stopped" || current.thread_round?.attempt_id !== work.thread_round?.attempt_id) throw new ActionError("actions.cancelled", "这次评论回复已停止或被替换");
     return current;
   }
@@ -246,8 +292,8 @@ export class AssistantThreads {
   }
   private context(value: unknown): AssistantThreadContext {
     const context = value as Partial<AssistantThreadContext> | null;
-    if (!context || typeof context.title !== "string" || typeof context.revision !== "string" || typeof context.text !== "string" || context.text.length > 100000
-      || typeof context.truncated !== "boolean" || typeof context.message?.body !== "string" || typeof context.message.message_id !== "string" || typeof context.message.request_id !== "string") throw new ActionError("actions.output_invalid", "评论提供方返回了无效的上下文");
+    if (!context || typeof context.title !== "string" || typeof context.revision !== "string" || typeof context.text !== "string"
+      || typeof context.message?.body !== "string" || typeof context.message.message_id !== "string" || typeof context.message.request_id !== "string") throw new ActionError("actions.output_invalid", "评论提供方返回了无效的上下文");
     return context as AssistantThreadContext;
   }
 }

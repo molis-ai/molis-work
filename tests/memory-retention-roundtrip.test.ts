@@ -6,10 +6,12 @@ import { StatementSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { MemoryService, defaultPrefs, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
-import { acquireStorageOwner, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-storage";
+import { MemoryService, defaultPrefs, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, type MemoryCaller,
+  initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { prologueMemoryBackend, memoryRuntimePolicy, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const DAY = 86_400_000, START = Date.parse("2026-10-23T08:00:00Z");
 const caller = (operation_id: string, extra: Partial<MemoryCaller> = {}): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID,
@@ -29,7 +31,7 @@ async function fixture(t: TestContext) {
     owners: project => ledger.owners(project), candidateOwners: project => ledger.candidateOwners(project),
     projectExists: async id => { await beforeProject?.(); return id === "project-a"; }, deletingProject: () => undefined };
   let calls = 0;
-  const open = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, memory: { ...memoryRuntimePolicy(() => owner),
+  const open = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, memory: { ...memoryRuntimePolicy(() => owner),
       promotion: { policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION, decide: (caller, request) => service.promotion.decide(caller, request) } },
     modelConfiguration: async () => { calls++; throw new Error("No model in retention tests"); } });
   let adapter = await open();
@@ -107,7 +109,7 @@ test("expiry while current authority waits produces no new formal write", async 
   f.beforeProject(async () => { enter(); await gate; });
   const accept = f.service.accept(caller("accept"), pending.candidate_id, { expected_version: pending.version });
   await entered; t.mock.timers.setTime(START + 15 * DAY); release();
-  await assert.rejects(accept); f.beforeProject();
+  await assert.rejects(accept, { code: "MEMORY_CANDIDATE_EXPIRED" }); f.beforeProject();
   assert.deepEqual(await f.raw().list("project", "project-a"), []);
 });
 
@@ -175,7 +177,7 @@ test("QEA-52 · upkeep repairs an expired canonical candidate after ledger failu
   const pending = await f.service.propose(caller("proposal"), proposal("过期后不再提醒的安排"));
   t.mock.timers.setTime(START + 15 * DAY);
   const save = f.ledger.saveCandidate.bind(f.ledger);
-  const broken = t.mock.method(f.ledger, "saveCandidate", note => {
+  const broken = t.mock.method(f.ledger, "saveCandidate", (note: Parameters<typeof save>[0]) => {
     if (note.candidate_id === pending.candidate_id && note.state === "expired") throw new Error("fixture candidate projection failure");
     return save(note);
   });
@@ -204,7 +206,7 @@ test("QEA-52 · a new upkeep pass closes the suggestion after an interrupted SDK
       && ++recordWrites === 1) throw new Error("fixture SDK write interrupted");
     return run.apply(this, values);
   });
-  await assert.rejects(f.service.upkeep(caller("first-upkeep"), { projects: ["project-a"] }));
+  await assert.rejects(f.service.upkeep(caller("first-upkeep"), { projects: ["project-a"] }), { code: "STORAGE_UNAVAILABLE" });
   broken.mock.restore();
   assert.equal(recordWrites, 1);
   const stillPending = await f.raw().candidates.list("project", "project-a");
@@ -320,7 +322,7 @@ test("a session-bound v2 entry retains its original Session and requires that tr
   const pack = await f.service.exportScope(who, "personal");
   assert.deepEqual(pack.entries[0]!.session_ref, session_ref);
   await f.reopen();
-  await assert.rejects(f.service.importScope(caller("wrong-session"), "project", pack));
+  await assert.rejects(f.service.importScope(caller("wrong-session"), "project", pack), { code: "memory.conflict" });
   assert.deepEqual(await f.raw().list("project", "project-a"), []);
   assert.deepEqual(await f.service.importScope({ ...who, operation_id: "right-session" }, "project", pack), { written: 1, skipped: 0, refused: 0 });
   await f.reopen();

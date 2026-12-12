@@ -6,9 +6,10 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@mol
 import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { AUTOMATION_ADOPTION_PROVIDER_ID, automationAdoptionActions, type AutomationOfferResult } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
-import { newPublisher } from "./fixtures/code-package.js";
+import { packageAuthor } from "./fixtures/code-package.js";
 import { attachAutomationWorkspace } from "./fixtures/automation-workspace.js";
-import { signedContentPackage } from "./fixtures/content-package.js";
+import { automationFitModel } from "./fixtures/automation-fit-model.js";
+import { contentBundle } from "./fixtures/content-package.js";
 import { homeConnectorDirectory } from "@molis-ai/molis-work-app-local-host";
 import { openTestHome, type TestProject } from "./fixtures/test-home.js";
 
@@ -23,6 +24,7 @@ const undoRef = { ...automationAdoptionActions.undo, provider_id: AUTOMATION_ADO
 
 test("S-automation-adoption SCAF-01: only the person's current Host card can turn suggestions on in its project", { timeout: 120_000 }, async t => {
   const fixture = await openTestHome(t);
+  await automationFitModel(t, fixture);
   const project = await fixture.createProject("Adoption boundary");
   const other = await fixture.createProject("Other project");
   const folder = join(fixture.home, "boundary-folder");
@@ -30,7 +32,7 @@ test("S-automation-adoption SCAF-01: only the person's current Host card can tur
   await writeFile(join(folder, "package.json"), JSON.stringify({ scripts: { test: "fixture" }, devDependencies: { vitest: "*" } }));
   await attachAutomationWorkspace(fixture, project, folder);
   await homeConnectorDirectory(fixture.home);
-  const bundle = signedContentPackage(newPublisher(), { skills: [{ id: "review-tests" }, { id: "coverage-tests" }] });
+  const bundle = contentBundle(packageAuthor(), { skills: [{ id: "review-tests" }, { id: "coverage-tests" }] });
   const preview = await fixture.web.post<{ preview_id: string }>(base(project) + "/api/plugin-trust/install/preview", { bundle });
   await fixture.web.post(base(project) + "/api/plugin-trust/install/confirm", { preview_id: preview.preview_id, consent: true });
 
@@ -56,7 +58,7 @@ test("S-automation-adoption SCAF-01: only the person's current Host card can tur
 
   // Not offered to Agents: an Agent round can neither see nor call it.
   const agent: ActionCallContext = { ...person, audience: "agent", permissions: [] };
-  assert.ok(!(await client.discover(agent)).some(view => view.action.capability_id === adoptRef.capability_id), "no Agent discovers the adoption");
+  assert.ok(!(await client.discover(agent)).some(view => view.capability_id === adoptRef.capability_id), "no Agent discovers the adoption");
   await assert.rejects(client.invoke(agent, adoptRef, input), { code: "actions.forbidden" }, "an Agent cannot call it");
   assert.deepEqual(await skills(), ["off", "off"]);
   // A plugin acting for the person or a delegated call (refused before the provider when the Host did not vouch for it), another actor: refused.
@@ -65,7 +67,7 @@ test("S-automation-adoption SCAF-01: only the person's current Host card can tur
   await refused({ ...person, actor_id: "someone-else" }, input, "actions.forbidden", "another actor");
   await refused(person, input, "actions.forbidden", "a person action without the original card decision");
   await assert.rejects(run(other, input), /请在建议所属的项目里本人确认操作/u);
-  await assert.rejects(run(project, { ...input, adopt: ["f".repeat(64)] }));
+  await assert.rejects(run(project, { ...input, adopt: ["f".repeat(64)] }), { code: "assistant.invalid" });
   assert.deepEqual(await skills(), ["off", "off"]);
   // Undo only for this project's own adoptions.
   await assert.rejects(client.invoke(person, undoRef, { adoption_id: "00000000-0000-4000-8000-000000000000" }),

@@ -14,10 +14,10 @@ import { shippedPack } from "./fixtures/shipped-language-file.js";
  */
 
 const CALLER: ActionExecutionContext = { actor_id: "person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "p1", permissions: [], beforeEffect: async () => {} };
-const view = (definition: Pick<ActionView, "capability_id" | "version" | "operation" | "action">, provider: string, available = true): ActionView => ({ ...definition, provider: { provider_id: provider, title: provider, kind: "plugin" },
+const view = (definition: Pick<ActionView, "capability_id" | "operation" | "action">, provider: string, available = true): ActionView => ({ ...definition, provider: { provider_id: provider, title: provider, kind: "plugin" },
   availability: available ? { available: true } : { available: false, code: "actions.plugin_disabled", reason: "这个插件没有开启" } });
-const overview = (provider: string, scope: "project" | "home" = "project") => view(defineRunsOverviewAction(`${provider}.runs.overview`, 1, "运行概况", [`${provider}:read`], scope), provider);
-const decision = (provider: string) => view(defineRunDecisionAction(`${provider}.runs.decide`, 2, "处理错过的", [`${provider}:write`], "project"), provider);
+const overview = (provider: string, scope: "project" | "home" = "project") => view(defineRunsOverviewAction(`${provider}.runs.overview`, "运行概况", [`${provider}:read`], scope), provider);
+const decision = (provider: string) => view(defineRunDecisionAction(`${provider}.runs.decide`, "处理错过的", [`${provider}:write`], "project"), provider);
 const run = (id: string, extra: Record<string, unknown> = {}) => ({ run_id: id, title: `每天 ${id}`, due_at: "2026-11-14T01:00:00.000Z", missed_at: "2026-11-14T01:00:00.000Z", project_id: "p1", open: { surface: "schedule", id }, needs: [], ...extra });
 type Call = [capability: string, input: unknown, queryOnly: boolean];
 function clientOf(views: ActionView[], answer: (capability: string, input: unknown) => unknown): { client: ActionClient; calls: Call[] } {
@@ -52,8 +52,8 @@ test("WLN-39 what runs on its own and was missed is a task that waits on the per
     assert.ok("action" in answer, "the answer comes from the missed run's owner");
     return [answer.role, answer.action, answer.input];
   })]), [["missed", [
-    ["approve", { capability_id: "schedule.runs.decide", version: 2, provider_id: "schedule" }, { run_id: "r1", decision: "run_now" }],
-    ["reject", { capability_id: "schedule.runs.decide", version: 2, provider_id: "schedule" }, { run_id: "r1", decision: "skip" }]]]]);
+    ["approve", { capability_id: "schedule.runs.decide", provider_id: "schedule" }, { run_id: "r1", decision: "run_now" }],
+    ["reject", { capability_id: "schedule.runs.decide", provider_id: "schedule" }, { run_id: "r1", decision: "skip" }]]]]);
   assert.deepEqual(pull!.decisions, [], "an owner with no decision action of its own offers nothing to press; another provider's is not borrowed");
 
   // An owner that fails or sends something else is an issue by its code, and the others are still listed.
@@ -66,7 +66,7 @@ test("WLN-39, WLN-10 answering a missed run asks its owner again and runs the ow
   withText(t);
   let missed: unknown[] = [run("r1")];
   const { client, calls } = clientOf([overview("schedule"), decision("schedule")], capability => capability === "schedule.runs.overview" ? { source: { surface: "schedule", title: "定时任务" }, upcoming: [], missed } : { state: "started" });
-  const source = { capability_id: "schedule.runs.overview", version: 1, provider_id: "schedule" }, subject = { kind: "scheduled_run", id: "r1" };
+  const source = { capability_id: "schedule.runs.overview", provider_id: "schedule" }, subject = { kind: "scheduled_run", id: "r1" };
   assert.deepEqual(await decideBackgroundTask(CALLER, client, { source, subject, decision: "missed", role: "approve" }), { role: "approve", output: { state: "started" } });
   assert.deepEqual(calls.at(-1), ["schedule.runs.decide", { run_id: "r1", decision: "run_now" }, false]);
   await decideBackgroundTask(CALLER, client, { source, subject, decision: "missed", role: "reject" });
@@ -95,7 +95,7 @@ test("WLN-39 another plugin's long task: an image still generating is a row in t
   assert.deepEqual([read.issues, read.tasks.map(row => [row.subject.kind, row.subject.id, row.state, row.waiting, row.title])], [[], [["image_job", "j1", "generating", false, "一张图 j1"]]], "only what is still running is a task");
   assert.deepEqual(asked, ["p1"], "the caller's project");
   const row = read.tasks[0]!;
-  assert.deepEqual(row.commands.map(command => [command.role, command.action, command.input]), [["stop", { capability_id: imagesActions.cancel.capability_id, version: imagesActions.cancel.version, provider_id: "9be7b865-e8f0-45b5-9a69-56d79237ad94" }, { id: "j1" }]]);
+  assert.deepEqual(row.commands.map(command => [command.role, command.action, command.input]), [["stop", { capability_id: imagesActions.cancel.capability_id, provider_id: "9be7b865-e8f0-45b5-9a69-56d79237ad94" }, { id: "j1" }]]);
   assert.deepEqual([row.open?.kind, row.open?.surface, row.executor.kind], ["surface", "images", "plugin"]);
 
   assert.deepEqual(await runBackgroundTaskCommand(CALLER, client, { source: row.source, subject: row.subject, command: row.commands[0]! }), { role: "stop", output: { job: job("j1", "cancelled") } });

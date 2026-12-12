@@ -1,12 +1,11 @@
+import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { ActionError, defineErrorCodes, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isInstructedPrompt, type InstructedPrompt, type InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { pluginErrors, type PluginManifest, type PluginModelClient, type PluginModelAvailability, type PluginModelRequest, type PluginModelResult, type PluginModelSelection, type PluginModelImage, type PluginModelChoice, type PluginModelFailure } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { pluginErrors, type PluginManifest, type PluginModelClient, type PluginModelAvailability, type PluginModelRequest, type PluginModelResult, type PluginModelSchemaOutput, type PluginModelSelection, type PluginModelImage, type PluginModelChoice, type PluginModelFailure } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { currentPluginAction, holdPluginResult, inPluginInstance, type PluginInstance } from "./action-scope.js";
 
 /** Sending a request to the model: the action declares it, the installation holds it. */
 const MODEL_INVOKE = "model:invoke";
-/** The longest a JavaScript timer waits (signed 32-bit milliseconds): a longer timeout waits this long. */
-const LONGEST_TIMER_MS = 2_147_483_647;
 /** Reading the list of models and whether one can be reached, and nothing more: no request goes out under it. */
 const MODEL_READ = "model:read";
 
@@ -20,12 +19,10 @@ export const pluginModelErrors = defineErrorCodes("plugin", {
   model_action_not_concurrent: "forbidden",
   /** The prompt or system is not an instruction this plugin registered. */
   model_instruction_refused: "invalid",
-  /** A malformed request: an output kind other than text or JSON, a timeout or token count that is not a positive integer, an image without bytes. */
+  /** A malformed request: an output kind other than text or a schema object, a timeout or token count that is not a positive integer, an image without bytes. */
   model_request_invalid: "invalid",
   /** An explicit selection must name both an existing provider and a model, never a partial default. */
   model_selection_invalid: "invalid",
-  /** The model answered, but not with JSON, though JSON was asked for. */
-  model_output_invalid: "upstream",
   model_failed: "upstream",
 });
 
@@ -34,6 +31,7 @@ export interface PluginModelDispatch {
   /** The admitted action's caller and the installation spending model usage, as resolved by the Runtime. */
   readonly origin: ActionCallContext;
   readonly images?: readonly PluginModelImage[];
+  readonly text_materials?: PluginModelRequest["text_materials"];
   /** Copied before the first wait; the caller cannot change this request's target while authority is checked. */
   readonly selection?: PluginModelSelection;
   /** The running action's signal joined with the call's own; it always exists. */
@@ -43,6 +41,8 @@ export interface PluginModelDispatch {
   /** Only text deltas; the Runtime checks the original call's current authority before handing each one to the plugin. */
   readonly onText?: (delta: string) => void;
   readonly system?: InstructionPrompt;
+  /** The plugin's own schema, copied before the first wait: the Host asks the model for it and checks the answer against it. */
+  readonly structured?: PluginModelSchemaOutput;
   /** As the plugin gave it (at most the 32-bit timer clamp); absent, the call has no clock of its own and `signal` ends it. */
   readonly timeout_ms?: number;
   /** As the plugin gave it; absent, the Host sizes the reply from the selected model's context window. */
@@ -54,9 +54,8 @@ export interface PluginModelPort {
   choices(): readonly PluginModelChoice[];
   availability(selection?: PluginModelSelection): PluginModelAvailability;
   /** `owner` is the plugin whose instructions are being sent; the port resolves them to the person's version. */
-  complete(owner: string, prompt: InstructedPrompt, dispatch: PluginModelDispatch): Promise<Pick<PluginModelResult, "text" | "usage" | "execution" | "validateResult">>;
-  /** The Host's JSON decoder, so the plugin and every other caller of the model read an answer the same way. */
-  decodeJson(text: string): { ok: true; value: unknown } | { ok: false };
+  /** With `dispatch.structured`, the answer carries `value` when it fits the schema and `json_invalid` when it does not. */
+  complete(owner: string, prompt: InstructedPrompt, dispatch: PluginModelDispatch): Promise<Pick<PluginModelResult, "text" | "usage" | "execution" | "validateResult" | "stop_reason" | "truncated" | "value" | "json_invalid">>;
 }
 
 /** What the executor says of the running instance: whether it is still the one that runs, and what it holds. */
@@ -68,15 +67,17 @@ export interface PluginModelGate extends PluginInstance {
 }
 
 /**
- * `services.model` for one installation. The executor builds it only for a Manifest that declares `model:read` or `model:invoke`,
- * a definition the Host runs itself, and a platform that reaches a Home.
+ * `services.model` for one installation. The executor builds it for every enabled plugin of a platform that reaches a Home, and a
+ * definition the Host runs itself; whether a call goes through is the permission service's answer, asked on every call (batch 113 P3).
  *
- * `choices()` and `availability()` need either of the two, declared and held now: a plugin that only lists and picks models
- * declares the read-only `model:read`, not the permission that sends requests. `complete()` needs `model:invoke` alone, and every
+ * `choices()` and `availability()` need either of `model:read` or `model:invoke`, allowed now: listing and picking models is a read, sending
+ * a request is an ordinary local write, both on the space's default unless the person refused it. `complete()` needs `model:invoke` alone, and every
  * call passes these gates before the port is asked: the code is inside an action of this installation, that action declares
  * `model:invoke` and is concurrent, the instance is running with the grant, the call's `beforeEffect()` agrees, the prompt is
  * the plugin's own instruction, the limits hold. After the model answered the same authority is asked again, and only then is
- * the answer handed over.
+ * the answer handed over. Who called the action is not asked for `model:invoke` here (batch 113 P3, row 13): the action declares it,
+ * so the gateway shows the cost and asks a person, Agent or client for it, and another plugin of the space reaches it on the
+ * space's default like any action.
  */
 export function createPluginModelClient(manifest: PluginManifest, port: PluginModelPort, gate: PluginModelGate): PluginModelClient {
   const authority = async (caller: { beforeEffect(): Promise<void> }) => {
@@ -84,12 +85,10 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
     await caller.beforeEffect();
     gate.assertActive(); gate.requireGrant(MODEL_INVOKE);
   };
-  const declared = new Set(manifest.permissions.map(item => item.permission));
-  /** Either permission that lets the plugin read the list, if the Manifest declares it and the installation holds it now. */
+  /** Either permission that lets the plugin read the list, if the permission service lets the installation use it now. */
   const requireRead = () => {
     let refusal: unknown;
     for (const permission of [MODEL_READ, MODEL_INVOKE]) {
-      if (!declared.has(permission)) continue;
       try { gate.requireGrant(permission); return; } catch (error) { refusal = error; }
     }
     throw refusal ?? pluginErrors.grant_denied(`Plugin 没有 ${MODEL_READ} 或 ${MODEL_INVOKE} grant`);
@@ -113,17 +112,16 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
       const { definition, caller } = scope;
       if (!definition.action.permissions.includes(MODEL_INVOKE)) throw pluginModelErrors.model_permission_undeclared(`动作 ${definition.capability_id} 没有声明 ${MODEL_INVOKE}`);
       if (definition.action.scheduling !== "concurrent") throw pluginModelErrors.model_action_not_concurrent(`动作 ${definition.capability_id} 要等模型，必须声明 scheduling: "concurrent"`);
-      if (!caller.permissions.includes(MODEL_INVOKE)) throw new ActionError("actions.forbidden", "这次调用没有模型调用权限");
       const selection = selectedModel(request.selection);
       const images = copiedImages(request.images);
       const checked = checkRequest(manifest.plugin_uuid, prompt, request);
-      // The call's own signal (C-09): its caller's and its activation's, so stopping or revoking the plugin aborts a request already sent.
+      // The running action's own signal: its caller's and its activation's, so a revocation of the plugin (C-09, the person turning model use
+      // off included) ends the model call under way at once instead of letting it run to its answer (统筹 12-05 security review).
       const signal = AbortSignal.any([scope.signal ?? caller.signal, request.signal].filter(item => item !== undefined)), onText = request.onText;
       const validateAuthority = (activeCaller = caller) => {
         if (activeCaller === caller) signal.throwIfAborted();
         else { activeCaller.signal?.throwIfAborted(); request.signal?.throwIfAborted(); }
         gate.assertActive(); gate.requireGrant(MODEL_INVOKE);
-        if (!activeCaller.permissions.includes(MODEL_INVOKE)) throw new ActionError("actions.forbidden", "这次调用没有模型调用权限");
         requireSynchronous(activeCaller.assert_authority_current?.(), "最终模型授权检查必须同步完成");
       };
       const validateCall = () => {
@@ -144,6 +142,7 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
       let receiving = true;
       const dispatch: PluginModelDispatch = { origin: { ...caller, plugin_install_id: gate.install_id }, signal,
         ...(images ? { images } : {}), ...(selection ? { selection } : {}),
+        ...(checked.text_materials?.length ? { text_materials: checked.text_materials } : {}),
         beforeDispatch: () => authority(caller),
         ...(checked.timeout_ms === undefined ? {} : { timeout_ms: checked.timeout_ms }),
         ...(checked.max_output_tokens === undefined ? {} : { max_output_tokens: checked.max_output_tokens }),
@@ -154,7 +153,8 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
           requireSynchronous(caller.assert_authority_current?.(), "模型进度授权检查必须同步完成");
           onText(delta);
         } } : {}),
-        ...(request.system ? { system: request.system } : {}) };
+        ...(request.system ? { system: request.system } : {}),
+        ...(typeof checked.output === "object" ? { structured: checked.output } : {}) };
       let answer: Awaited<ReturnType<PluginModelPort["complete"]>>;
       try { answer = await port.complete(manifest.plugin_uuid, prompt, dispatch); }
       catch (error) {
@@ -178,12 +178,12 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
       validateResult();
       hold(answer.validateResult);
       const result = { text: answer.text, ...(answer.usage ? { usage: answer.usage } : {}),
+        ...(answer.stop_reason ? { stop_reason: answer.stop_reason } : {}),
+        ...(answer.truncated ? { truncated: true as const } : {}),
         ...(answer.execution ? { execution: structuredClone(answer.execution) } : {}), validateResult };
       if (checked.output === "text") return result;
-      const decoded = port.decodeJson(answer.text);
-      if (!decoded.ok) throw Object.assign(pluginModelErrors.model_output_invalid("模型没有返回有效的 JSON，结果未交给插件"),
-        { ...(result.execution ? { execution: result.execution } : {}), validateResult });
-      return { ...result, value: decoded.value };
+      // The Host checked the answer against the plugin's schema; an answer it did not hand over as fitting is the plugin's all the same.
+      return answer.json_invalid || !("value" in answer) ? { ...result, json_invalid: true as const } : { ...result, value: answer.value };
     },
   });
 }
@@ -205,14 +205,39 @@ function checkRequest(pluginId: string, prompt: InstructedPrompt, request: Plugi
   const own = (instruction: InstructionPrompt) => instruction.owner_id === pluginId;
   if (!own(prompt.instruction)) throw pluginModelErrors.model_instruction_refused(`指令 ${prompt.instruction.prompt_id} 不属于本插件，只能发送自己登记的指令`);
   if (request.system !== undefined && !own(request.system)) throw pluginModelErrors.model_instruction_refused(`system 指令 ${request.system.prompt_id} 不属于本插件，只能发送自己登记的指令`);
-  const output = request.output ?? "text";
-  if (output !== "text" && output !== "json") throw pluginModelErrors.model_request_invalid(`output 只能是 "text" 或 "json"`);
+  const output = schemaOutput(request.output ?? "text");
+  const text_materials = copyTextMaterials(request.text_materials);
   const positive = (value: number | undefined) => value === undefined || Number.isSafeInteger(value) && value > 0;
   if (!positive(request.timeout_ms)) throw pluginModelErrors.model_request_invalid("timeout_ms 要是正整数");
   if (!positive(request.max_output_tokens)) throw pluginModelErrors.model_request_invalid("max_output_tokens 要是正整数");
   // The one bound left is physical: a JavaScript timer waits at most 2^31-1 ms.
-  const timeout_ms = request.timeout_ms === undefined ? undefined : Math.min(request.timeout_ms, LONGEST_TIMER_MS);
-  return { output, timeout_ms, max_output_tokens: request.max_output_tokens } as const;
+  const timeout_ms = request.timeout_ms === undefined ? undefined : Math.min(request.timeout_ms, MAX_TIMER_MS);
+  return { output, text_materials, timeout_ms, max_output_tokens: request.max_output_tokens } as const;
+}
+
+function copyTextMaterials(materials: PluginModelRequest["text_materials"]): PluginModelRequest["text_materials"] {
+  if (materials === undefined) return undefined;
+  if (!Array.isArray(materials)) throw pluginModelErrors.model_request_invalid("按需材料须是列表");
+  const ids = new Set<string>();
+  return materials.map(item => {
+    if (!item || item.delivery !== "on-demand" || typeof item.material_id !== "string" || !item.material_id.trim()
+      || ids.has(item.material_id) || typeof item.title !== "string" || typeof item.text !== "string") {
+      throw pluginModelErrors.model_request_invalid("按需材料需要唯一的标识、标题和完整正文");
+    }
+    ids.add(item.material_id);
+    return { material_id: item.material_id, title: item.title, text: item.text, delivery: "on-demand" };
+  });
+}
+
+/** The plugin's schema is copied as data before any authority wait. */
+function schemaOutput(output: PluginModelRequest["output"]): "text" | PluginModelSchemaOutput {
+  if (output === "text") return output;
+  const invalid = () => pluginModelErrors.model_request_invalid(`output 只能是 "text" 或 { schema, name? }`);
+  const plain = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+  if (!plain(output) || !plain(output.schema) || (output.name !== undefined && (typeof output.name !== "string" || !output.name.trim()))) throw invalid();
+  let schema: PluginModelSchemaOutput["schema"];
+  try { schema = structuredClone(output.schema); } catch { throw invalid(); }
+  return { schema, ...(output.name === undefined ? {} : { name: output.name }) };
 }
 
 /** Freeze the original input before any authority wait; labels never become paths. */

@@ -5,7 +5,7 @@ import type { MemoryCaller } from "./service.js";
 import { MemoryOperations } from "./operations.js";
 import { MemoryScopeCommands, type Located } from "./scope-commands.js";
 import { assertManagedMemorySession, completeRevisionSnapshot, correctedMemoryMeta } from "./classification.js";
-import { MAX_TEXT, changeView, memoryActor } from "./shapes.js";
+import { changeView, memoryActor } from "./shapes.js";
 import { fromEntryMeta, toEntryMeta } from "./facts.js";
 import { disableEarlierContentUndo } from "./places.js";
 import { memoryErrors } from "./errors.js";
@@ -25,18 +25,19 @@ export class MemoryEdits {
     const original = editing ? this.ports.operations.find(caller, `change:${located.entry.memory_id}`) : undefined;
     if (editing && (!original || !Number.isSafeInteger(original.expected_version) || original.expected_version! < 1))
       throw memoryErrors.conflict("原编辑缺少确认版本，不能采用后来版本继续");
+    const baseVersion = original?.expected_version ?? located.entry.version;
     switch (request.action) {
       case "renew": return this.renew(caller, located, request, at);
       case "reclassify": return this.reclassify(caller, located, request, at);
       case "update": {
         let entry = located.entry;
         const text = typeof request.text === "string" ? request.text.trim() : null;
-        if (text !== null && (!text || text.length > MAX_TEXT)) throw memoryErrors.invalid(`记忆内容要在 1–${MAX_TEXT} 字之间`);
+        if (text !== null && !text) throw memoryErrors.invalid("记忆内容不能为空");
         if (request.kind && !MEMORY_FORMAL_KINDS.includes(request.kind)) throw memoryErrors.invalid("记忆类别只能是偏好、约定、背景事实或经验");
         const meta: MemoryMetaRecord = { ...located.meta, ...(request.kind ? { kind: request.kind } : {}), ...(request.applies ? { applies: request.applies } : {}),
           ...(request.expires_at !== undefined ? { expires_at: request.expires_at } : {}), updated_at: at };
         entry = await this.ports.backend.withCaller(caller).update({ scope, owner, memory_id: entry.memory_id,
-          ...this.ports.operations.formal(caller, located, "update", original!.expected_version!), change: { text: text ?? entry.text, meta: toEntryMeta(meta, entry.meta) } });
+          ...this.ports.operations.formal(caller, located, "update", baseVersion), change: { text: text ?? entry.text, meta: toEntryMeta(meta, entry.meta) } });
         const mark = this.ports.operations.find(caller, `update:${entry.memory_id}`)!;
         await this.ports.beforeEffect?.(); caller.signal?.throwIfAborted(); this.ports.assertCurrent?.();
         const change = this.ports.ledger.transaction(() => {
@@ -44,7 +45,7 @@ export class MemoryEdits {
           this.ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: "edited", by, at });
           if (!undoing) disableEarlierContentUndo(this.ports.ledger, entry.memory_id, entry.version);
           return this.ports.record(caller, { kind: "edited", scope, owner, project_id: project ?? null, memory_id: entry.memory_id, text: entry.text, by, rule: null, reason: null, applied_version: entry.version,
-            undo: undoing ? null : { action: "restore", version: original!.expected_version! } });
+            undo: undoing ? null : { action: "restore", version: baseVersion } });
         });
         return { memory: this.ports.scopes.item({ scope, owner, project, entry, meta: fromEntryMeta({ ...entry, scope, owner })! }), change: changeView(change) };
       }
@@ -65,7 +66,7 @@ export class MemoryEdits {
         if (undoing === "classification") assertManagedMemorySession(caller, retained);
         const restored = caller.memory_session && undoing !== "classification" ? { ...retained, classification: located.entry.meta.classification,
           session_ref: located.entry.meta.session_ref, expires_at_ms: located.entry.meta.expires_at_ms } : retained;
-        const condition = this.ports.operations.formal(caller, located, "restore", original!.expected_version!);
+        const condition = this.ports.operations.formal(caller, located, "restore", baseVersion);
         const entry = isDeepStrictEqual(restored, retained)
           ? await this.ports.backend.withCaller(caller).restore({ scope, owner, memory_id: located.entry.memory_id,
             ...condition, version: revision.version })
@@ -78,7 +79,7 @@ export class MemoryEdits {
           this.ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: "restored", by, at });
           if (!undoing) disableEarlierContentUndo(this.ports.ledger, entry.memory_id, entry.version);
           return this.ports.record(caller, { kind: "restored", scope, owner, project_id: project ?? null, memory_id: entry.memory_id, text: entry.text, by, rule: null, reason: `回到第 ${revision.version} 版`, applied_version: entry.version,
-            undo: undoing ? null : { action: "restore", version: original!.expected_version! } });
+            undo: undoing ? null : { action: "restore", version: baseVersion } });
         });
         return { memory: this.ports.scopes.item({ scope, owner, project, entry, meta: fromEntryMeta({ ...entry, scope, owner })! }), change: changeView(change) };
       }
@@ -86,17 +87,17 @@ export class MemoryEdits {
     }
   }
 
-  private async renew(caller: MemoryCaller, located: Located, request: MemoryChangeRequest, at: string): Promise<MemoryChangeResult> {
+  private async renew(caller: MemoryCaller, located: Located, _request: MemoryChangeRequest, at: string): Promise<MemoryChangeResult> {
     if (!caller.memory_session && (located.entry.meta.session_ref || located.entry.meta.classification?.lifecycle === "session"))
       throw memoryErrors.invalid("会话记忆需要可信会话管理入口，本次没有续期");
     const expiry = this.ports.operations.find(caller, "change-request")!.formal_expires_at!;
     if (Date.parse(expiry) <= this.ports.now().getTime()) throw memoryErrors.invalid("续期截止时间必须晚于现在");
+    const existingRenew = this.ports.operations.find(caller, `renew:${located.entry.memory_id}`);
+    const baseVersion = existingRenew?.expected_version ?? located.entry.version;
     const where = { scope: located.scope, owner: located.owner, memory_id: located.entry.memory_id,
       ...this.ports.operations.condition(caller, `renew:${located.entry.memory_id}`, { kind: "renew", scope: located.scope, owner: located.owner,
-        memory_id: located.entry.memory_id, expected_version: request.expected_version!, formal_expires_at: expiry }) };
+        memory_id: located.entry.memory_id, expected_version: baseVersion, formal_expires_at: expiry }) };
     const entry = await this.ports.backend.withCaller(caller).renew({ ...where, expires_at_ms: Date.parse(expiry) });
-    if (entry.memory_id !== located.entry.memory_id || entry.version !== where.expected_version + 1)
-      throw memoryErrors.conflict("原续期结果不可确认，不能用后来版本补历史");
     const facts = fromEntryMeta({ ...entry, scope: located.scope, owner: located.owner })!;
     const mark = this.ports.operations.find(caller, `renew:${entry.memory_id}`)!;
     await this.ports.beforeEffect?.(); caller.signal?.throwIfAborted(); this.ports.assertCurrent?.();
@@ -115,12 +116,12 @@ export class MemoryEdits {
     const priorRequest = this.ports.operations.find(caller, "change-request"), classification = this.ports.operations.find(caller, `reclassify:${request.memory_id}`);
     const recoverClassification = caller.person && caller.memory_session && request.action === "reclassify" && request.classification?.lifecycle !== "session"
       && priorRequest?.kind === "reclassify" && classification?.kind === "reclassify" && classification.phase !== "closed" && priorRequest.phase !== "closed"
-      && priorRequest.memory_id === request.memory_id && classification.memory_id === request.memory_id && priorRequest.expected_version === request.expected_version
-      && classification.expected_version === request.expected_version && priorRequest.scope === classification.scope && priorRequest.owner === classification.owner;
+      && priorRequest.memory_id === request.memory_id && classification.memory_id === request.memory_id && Number.isSafeInteger(classification.expected_version)
+      && priorRequest.expected_version === classification.expected_version && priorRequest.scope === classification.scope && priorRequest.owner === classification.owner;
     if (recoverClassification
       && this.ports.scopes.scopesFor(caller, undefined, true).some(one => one.scope === classification!.scope && one.owner === classification!.owner)) {
       const recovered = (await this.ports.scopes.located(caller, classification!.scope, classification!.owner, true)).find(one => one.entry.memory_id === request.memory_id
-        && one.entry.version === request.expected_version! + 1 && !one.entry.meta.session_ref && one.entry.meta.classification?.lifecycle !== "session");
+        && one.entry.version === classification!.expected_version! + 1 && !one.entry.meta.session_ref && one.entry.meta.classification?.lifecycle !== "session");
       if (recovered) {
         const sdkHistory = await this.ports.backend.withCaller(caller).history({
           scope: classification!.scope,
@@ -128,7 +129,7 @@ export class MemoryEdits {
           memory_id: request.memory_id,
           ...(caller.signal ? { signal: caller.signal } : {}),
         }).catch(() => undefined);
-        const priorMeta = sdkHistory?.revisions.find(one => one.version === request.expected_version)?.meta;
+        const priorMeta = sdkHistory?.revisions.find(one => one.version === classification!.expected_version)?.meta;
         if (priorMeta?.classification?.lifecycle === "session" && priorMeta.session_ref?.id === caller.memory_session!.session.session_id
           && priorMeta.session_ref.revision === 1) return recovered; // The original SDK operation still verifies the complete command.
       }
@@ -137,18 +138,15 @@ export class MemoryEdits {
   }
 
   private async reclassify(caller: MemoryCaller, located: Located, request: MemoryChangeRequest, at: string): Promise<MemoryChangeResult> {
-    if (!Number.isSafeInteger(request.expected_version) || request.expected_version! < 1)
-      throw memoryErrors.invalid("分类纠正需要页面所见的版本");
     if (request.to !== undefined || request.version !== undefined) throw memoryErrors.invalid("分类纠正不能同时改变范围或历史版本");
-    // A successor version is not proof of success. It only lets the original SDK operation verify
-    // its complete input without treating elapsed wall time as a fresh retention decision.
-    const replay = located.entry.version === request.expected_version! + 1
-      && this.ports.operations.find(caller, `reclassify:${located.entry.memory_id}`) !== undefined;
+    const existingReclassify = this.ports.operations.find(caller, `reclassify:${located.entry.memory_id}`);
+    const baseVersion = existingReclassify?.expected_version ?? located.entry.version;
+    const replay = existingReclassify !== undefined && located.entry.version === baseVersion + 1;
     let meta = correctedMemoryMeta(located.entry.meta, request, replay ? new Date(at) : this.ports.now(), caller);
     let text = located.entry.text;
     if (request.text !== undefined) {
-      if (typeof request.text !== "string" || !request.text.trim() || request.text.trim().length > MAX_TEXT)
-        throw memoryErrors.invalid(`记忆内容要在 1–${MAX_TEXT} 字之间`);
+      if (typeof request.text !== "string" || !request.text.trim())
+        throw memoryErrors.invalid("记忆内容不能为空");
       text = request.text.trim();
     }
     if (request.applies !== undefined) {
@@ -158,12 +156,10 @@ export class MemoryEdits {
     }
     const where = { scope: located.scope, owner: located.owner, memory_id: located.entry.memory_id,
       ...this.ports.operations.condition(caller, `reclassify:${located.entry.memory_id}`, { kind: "reclassify", scope: located.scope, owner: located.owner,
-        memory_id: located.entry.memory_id, expected_version: request.expected_version! }) };
+        memory_id: located.entry.memory_id, expected_version: baseVersion }) };
     const backend = this.ports.backend.withCaller(caller);
     const entry = request.text === undefined && request.applies === undefined ? await backend.setMeta({ ...where, meta })
       : await backend.update({ ...where, change: { text, meta } });
-    if (entry.memory_id !== located.entry.memory_id || entry.version !== where.expected_version + 1)
-      throw memoryErrors.conflict("原分类纠正结果不可确认，不能用后来版本补历史");
     const facts = fromEntryMeta({ ...entry, scope: located.scope, owner: located.owner })!;
     const mark = this.ports.operations.find(caller, `reclassify:${entry.memory_id}`)!;
     await this.ports.beforeEffect?.(); caller.signal?.throwIfAborted(); this.ports.assertCurrent?.();

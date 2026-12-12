@@ -80,10 +80,8 @@ export class GoalTreeDecisionNormalizer {
       if (!["confirm", "reject", "revise"].includes(decision.decision)) {
         throw treeErrors["goals.goal_tree_proposal.decision_invalid"](`第 ${index + 1} 个条目的决定必须是 confirm、reject 或 revise`);
       }
+      // A reason is optional on each item decision (BP goals proposal decision reason optional).
       const reasonText = (decision.reason || fallbackReason || "").trim();
-      if (!reasonText) {
-        throw treeErrors["goals.goal_tree_proposal.decision_reason_required"](`第 ${index + 1} 个条目的用户决定需要说明理由或修改意见`);
-      }
       const revisedItem = decision.revised_item
         ? this.items
           .normalizeGoalTreeProposalItems([decision.revised_item])[0] ?? null

@@ -1,4 +1,5 @@
-import { PROJECT_DATABASE_BASELINE, homeStores } from "@molis-ai/molis-work-app-local-host";
+import { PROJECT_DATABASE_BASELINE } from "@molis-ai/molis-work-app-local-host";
+import { PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL } from "@molis-ai/molis-work-plugin-runtime";
 import { applySqliteBaseline, type SqliteBaseline } from "@molis-ai/molis-work-storage";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 
@@ -19,11 +20,9 @@ export function openPluginTestDatabase(path: string) {
 }
 
 /**
- * The Home's one install store (`plugin-runtime.db`, batch 109-3): installation records, stored releases, private storage and trust,
- * made from the store's own registered baseline. A project library has no install table.
+ * The Home's one install store (`home/home.db`, `SLIM-05`): installation records with inline `manifest_json` and private storage.
+ * A project library has no install table.
  */
 export function openInstallTestDatabase(path: string) {
-  const baseline = homeStores().get("plugin-runtime")?.library?.baseline;
-  if (!baseline) throw new Error("the Home registers no plugin-runtime store");
-  return openWithBaseline(path, baseline);
+  return openWithBaseline(path, { version: 1, schema: `${PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL}\n${PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL}` });
 }

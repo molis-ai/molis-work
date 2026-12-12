@@ -33,6 +33,7 @@ test("T2-03 effective team grants decide each operation and an unavailable statu
   const unbind = bindTeamCatalogAuthority(home, { assertCurrent() {}, readStatus: async () => status });
   t.after(unbind);
   const access = await readCatalogAccess(home);
+  access.requireWritable();
   access.require("deleteProject");
   access.require("restoreProject");
   access.require("purgeProject");
@@ -43,7 +44,9 @@ test("T2-03 effective team grants decide each operation and an unavailable statu
   const unavailable = await readCatalogAccess(home);
   assert.equal(unavailable.allows("deleteProject"), false);
   assert.throws(() => unavailable.require("deleteProject"), policyDenied);
+  assert.throws(() => unavailable.requireWritable(), policyDenied);
   assert.throws(() => access.require("deleteProject"), policyDenied, "a previous lease cannot commit after replacement");
+  assert.throws(() => access.requireWritable(), policyDenied, "a previous writable lease cannot commit after replacement");
 });
 
 test("T2-04 personal catalog behavior is independent of team policy", async t => {
@@ -51,6 +54,7 @@ test("T2-04 personal catalog behavior is independent of team policy", async t =>
   t.after(() => rmSync(home, { recursive: true, force: true }));
   ensureStorageSpace(home, personalStorageSpace("https://auth.example.test", "work", "member"));
   const access = await readCatalogAccess(home);
+  access.requireWritable();
   access.require("deleteProject");
   access.require("restoreProject", { plugins: true });
   access.require("manageProjectPlugins");

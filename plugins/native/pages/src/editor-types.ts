@@ -60,7 +60,7 @@ export interface PagesEditorMountOptions {
   pages?: () => readonly PagesListItem[];
   onOpenPage?: (id: string) => void;
   onComment?: (markId: string) => void;
-  runAi?: (input: { command: string; text: string; style?: string }) => Promise<{ text: string }>;
+  runAi?: (input: { command: string; text: string; style?: string }, signal: AbortSignal) => Promise<{ text: string; not_shorter?: boolean }>;
   /** One accepted candidate keeps its request identity through an uncertain save; current gates navigation after the write. */
   onCreateFromAi?: (input: { title: string; text: string; request_id: string }, current: () => boolean) => Promise<void>;
   /** What the person has in hand, whenever it changes (specs/archive/contextual-interaction §4.1); `null` is the page as a whole. */

@@ -7,7 +7,7 @@ import { observationErrors } from "./errors.js";
 import { collectUnreferenced, resolveEvidence } from "./evidence.js";
 import type { ObservationKeys } from "./keys.js";
 import { OBSERVATION_HOME_TABLES, purgePluginRows, type PluginPurge } from "./lifecycle.js";
-import { sweepExpiredRecords } from "./cleanup.js";
+import { enforceDiskCap, measureStoredBytes, sweepExpiredRecords } from "./cleanup.js";
 import { readStoredSettings } from "./management-state.js";
 import type { CoverageKey, ObservationEnvironment, PendingRecord } from "./records.js";
 
@@ -22,11 +22,13 @@ export interface ObservationWriterOptions {
   readonly batchRows?: number;
   /** Records waiting beyond this are dropped and counted as lost: the queue never grows without bound. */
   readonly maxQueued?: number;
+  /** Total stored disk rolling cap across `records` and `evidence_blobs` (L5-15; defaults to `OBSERVATION_LIMITS.max_disk_bytes`, 64 MiB). */
+  readonly maxDiskBytes?: number;
 }
 
 interface Gap { key: CoverageKey; state: ObservationCoverageState; reason: string; started: string; ended: string; count: number }
 interface Tally { key: CoverageKey; truncated: number; redacted: number; by_rule: number }
-interface Quota { day: string; facts: number; bytes: number; dirty: boolean }
+interface Quota { day: string; bytes: number; dirty: boolean }
 
 const COALESCE_MS = 60_000;
 /** Gaps of the same kind this close together are one stretch, so a flood of refusals is one row, not thousands. */
@@ -58,6 +60,11 @@ export class ObservationWriter {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private paused: boolean | undefined;
   private openBackoffUntil = 0;
+  private lastRetentionSweepDay: string | undefined;
+  /** Expired records were left by the last sweep batch: the next flush takes another batch, without waiting for a report. */
+  private sweepPending = false;
+  /** Conservative upper bound of stored `records` + `evidence_blobs` bytes so normal batches skip full-table scans until near `maxDiskBytes`. */
+  private approxStoredBytes: number | undefined;
   private closed = false;
 
   constructor(private readonly options: ObservationWriterOptions) {}
@@ -76,6 +83,14 @@ export class ObservationWriter {
   /** Drop cached read-coalescing targets after records are removed outside the writer queue. */
   clearFolds(): void {
     this.folds.clear();
+    this.approxStoredBytes = undefined;
+  }
+
+  /** A sweep outside the queue left expired records: the next flushes take them, one batch each, without waiting for a report. */
+  continueRetentionSweep(): void {
+    if (this.closed) return;
+    this.sweepPending = true;
+    this.schedule();
   }
 
   enqueue(record: PendingRecord): void {
@@ -116,22 +131,22 @@ export class ObservationWriter {
   }
 
   /**
-   * Whether `reporter` may have `facts` more facts and `bytes` more content today (contract-design §4). Counted per UTC day in the library, so
-   * a restart does not reset it. Past either limit the report is turned down and one `lost` stretch is kept for the reporter alone.
+   * Whether `reporter` may have `bytes` more content today (contract-design §4, L5-15). Counted per UTC day in the library, so
+   * a restart does not reset it. Past the daily content-byte allowance, the report is turned down and one `lost` stretch is kept for the reporter alone.
    */
   admit(reporter: string, key: CoverageKey, facts: number, bytes: number): boolean {
     const day = this.options.env.now().toISOString().slice(0, 10);
     let quota = this.quotas.get(reporter);
     if (!quota || quota.day !== day) {
-      const row = this.borrow(db => db.prepare("SELECT facts, bytes FROM report_quota WHERE reporter = ? AND day = ?").get(reporter, day) as { facts: number; bytes: number } | undefined)?.value;
-      quota = { day, facts: row?.facts ?? 0, bytes: row?.bytes ?? 0, dirty: false };
+      const row = this.borrow(db => db.prepare("SELECT bytes FROM report_quota WHERE reporter = ? AND day = ?").get(reporter, day) as { bytes: number } | undefined)?.value;
+      quota = { day, bytes: row?.bytes ?? 0, dirty: false };
       this.quotas.set(reporter, quota);
     }
-    if (quota.facts + facts > OBSERVATION_LIMITS.facts_per_reporter_day || quota.bytes + bytes > OBSERVATION_LIMITS.content_bytes_per_reporter_day) {
+    if (quota.bytes + bytes > OBSERVATION_LIMITS.content_bytes_per_reporter_day) {
       this.gap(key, "lost", "report_quota", facts);
       return false;
     }
-    quota.facts += facts; quota.bytes += bytes; quota.dirty = true;
+    quota.bytes += bytes; quota.dirty = true;
     return true;
   }
 
@@ -140,39 +155,70 @@ export class ObservationWriter {
     if (this.timer) { clearTimeout(this.timer); this.timer = undefined; }
     const batch = this.queue; this.queue = [];
     const quotas = [...this.quotas].filter(([, quota]) => quota.dirty);
-    const hasWork = batch.length > 0 || this.gaps.length > 0 || quotas.length > 0;
+    const hasWork = batch.length > 0 || this.gaps.length > 0 || quotas.length > 0 || this.sweepPending;
     if (!hasWork && this.started) return;
     if (!hasWork && !this.hasDatabase()) return;
     const wrote = this.borrow(db => {
       const effectiveBatch = this.paused === true ? [] : batch;
-      const now = this.options.env.now().toISOString(), gaps = this.gaps.splice(0);
-      if (effectiveBatch.length === 0 && gaps.length === 0 && quotas.length === 0) return;
+      const nowDate = this.options.env.now();
+      const now = nowDate.toISOString(), today = now.slice(0, 10), gaps = this.gaps.splice(0);
+      const needsRetentionSweep = this.sweepPending || this.lastRetentionSweepDay !== today;
+      if (effectiveBatch.length === 0 && gaps.length === 0 && quotas.length === 0 && !needsRetentionSweep) return;
       // Gaps raised while the batch is written (a key that cannot be had) are written with it; if the transaction fails, every
       // one of them goes back, not only those already waiting before it.
       let pendingGaps: Gap[] = gaps;
+      let clearedFolds = false;
+      let nextStoredBytes = this.approxStoredBytes;
+      let sweepMore = false;
+      const maxDiskBytes = this.options.maxDiskBytes ?? OBSERVATION_LIMITS.max_disk_bytes;
       try {
         homeTransaction(db, () => {
+          if (needsRetentionSweep) {
+            // One batch per flush, so opening the Home or a day's first write never waits on the whole backlog (M11-05).
+            // It runs before this batch is written: it ages out what was kept before, never what this flush brings.
+            const swept = sweepExpiredRecords(db, nowDate, { batches: 1 });
+            sweepMore = swept?.more ?? false;
+            if ((swept?.result.deleted_records ?? 0) > 0) {
+              clearedFolds = true;
+              nextStoredBytes = undefined;
+            }
+          }
           const tallies = new Map<string, Tally>();
-          for (const record of effectiveBatch) this.write(db, record, now, tallies);
+          let batchBytes = 0;
+          for (const record of effectiveBatch) batchBytes += this.write(db, record, now, tallies);
           for (const tally of tallies.values()) this.cover(db, tally, now);
           pendingGaps = [...gaps, ...this.gaps.splice(0)];
           for (const gap of pendingGaps) this.writeGap(db, gap);
-          for (const [reporter, quota] of quotas) this.run(db, "INSERT INTO report_quota (reporter, day, facts, bytes) VALUES (?, ?, ?, ?) ON CONFLICT (reporter, day) DO UPDATE SET facts = excluded.facts, bytes = excluded.bytes",
-            reporter, quota.day, quota.facts, quota.bytes);
+          for (const [reporter, quota] of quotas) this.run(db, "INSERT INTO report_quota (reporter, day, bytes) VALUES (?, ?, ?) ON CONFLICT (reporter, day) DO UPDATE SET bytes = excluded.bytes",
+            reporter, quota.day, quota.bytes);
+          if (effectiveBatch.length > 0) {
+            nextStoredBytes = nextStoredBytes === undefined ? measureStoredBytes(db) : nextStoredBytes + batchBytes;
+            if (nextStoredBytes > maxDiskBytes) {
+              const capped = enforceDiskCap(db, maxDiskBytes, nowDate);
+              nextStoredBytes = capped.stored_bytes;
+              if ((capped.result?.deleted_records ?? 0) > 0) clearedFolds = true;
+            }
+          }
           this.run(db, "INSERT INTO writer_state (key, value) VALUES ('last_write_at', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", now);
         }, OBSERVATION_HOME_TABLES.owner);
+        if (needsRetentionSweep && !sweepMore) this.lastRetentionSweepDay = today;
+        this.sweepPending = sweepMore;
+        this.approxStoredBytes = nextStoredBytes;
+        if (clearedFolds) this.folds.clear();
         for (const [, quota] of quotas) quota.dirty = false;
       } catch {
         // What was folded into a record of this batch would point at nothing; the stretches the failed transaction carried wait for the next write.
         this.folds.clear();
+        this.approxStoredBytes = undefined;
         this.gaps.unshift(...pendingGaps);
         this.lose(effectiveBatch, "write_failed");
       }
     });
     if (wrote === undefined) this.lose(batch, "store_unavailable");
+    else if (this.sweepPending) this.schedule();
   }
 
-  private write(db: DatabaseSync, record: PendingRecord, now: string, tallies: Map<string, Tally>): void {
+  private write(db: DatabaseSync, record: PendingRecord, now: string, tallies: Map<string, Tally>): number {
     const keys = this.keys!;
     const resolved = resolveEvidence(db, keys, record.evidence, now);
     const tally = tallies.get(keyId(record.coverage)) ?? { key: record.coverage, truncated: 0, redacted: 0, by_rule: 0 };
@@ -185,16 +231,27 @@ export class ObservationWriter {
       const at = Date.parse(record.row.occurred_at), held = this.folds.get(fold);
       if (held && at - held.at <= COALESCE_MS) {
         const updated = this.run(db, "UPDATE records SET coalesced_count = COALESCE(coalesced_count, 1) + 1, coalesced_last_at = ? WHERE record_id = ?", record.row.occurred_at, held.record_id);
-        if (Number(updated.changes) > 0) return;
+        if (Number(updated.changes) > 0) return resolved.stored_blob_bytes;
         this.folds.delete(fold);
       }
       this.folds.set(fold, { record_id: record.row.record_id, at });
       if (this.folds.size > 4096) for (const [key, value] of this.folds) if (at - value.at > COALESCE_MS) this.folds.delete(key);
     }
-    const row = { ...record.row, evidence: JSON.stringify(resolved.evidence) };
+    const evidenceJson = JSON.stringify(resolved.evidence);
+    const row = { ...record.row, evidence: evidenceJson };
     const columns = Object.keys(row);
     const inserted = this.run(db, `INSERT INTO records (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`, ...Object.values(row));
     for (const digest of resolved.kept) this.run(db, "INSERT OR IGNORE INTO record_evidence (seq, digest) VALUES (?, ?)", inserted.lastInsertRowid, digest);
+    return (
+      64
+      + Buffer.byteLength(row.record_id, "utf8")
+      + Buffer.byteLength(row.fact, "utf8")
+      + Buffer.byteLength(row.subjects, "utf8")
+      + Buffer.byteLength(row.conditions, "utf8")
+      + Buffer.byteLength(row.detail, "utf8")
+      + Buffer.byteLength(evidenceJson, "utf8")
+      + resolved.stored_blob_bytes
+    );
   }
 
   private cover(db: DatabaseSync, tally: Tally, now: string): void {
@@ -262,7 +319,13 @@ export class ObservationWriter {
       return this.borrowed.prepare("SELECT 1 FROM evidence_blobs LIMIT 1").get() !== undefined;
     });
     this.paused = readStoredSettings(db).paused;
-    try { sweepExpiredRecords(db, this.options.env.now()); } catch { /* retention sweep retries on next open */ }
+    const nowDate = this.options.env.now();
+    // The retention sweep is not run while opening: a flush right after takes it in batches, in the background.
+    this.sweepPending = true;
+    this.schedule();
+    try {
+      this.approxStoredBytes = enforceDiskCap(db, this.options.maxDiskBytes ?? OBSERVATION_LIMITS.max_disk_bytes, nowDate).stored_bytes;
+    } catch { /* disk cap enforcement retries on next flush */ }
     this.started = true;
   }
 
@@ -292,6 +355,7 @@ export class ObservationWriter {
     this.queue = this.queue.filter(record => record.row.project_id !== projectId);
     this.gaps = this.gaps.filter(gap => gap.key.project_id !== projectId);
     for (const [fold] of this.folds) this.folds.delete(fold);
+    this.approxStoredBytes = undefined;
     this.flush();
     const forgetting = OBSERVATION_HOME_TABLES.forgetProject!;
     if (!this.borrow(db => homeTransaction(db, () => forgetting.forget(db, projectId), OBSERVATION_HOME_TABLES.owner), true)) throw new Error("observation store unavailable");
@@ -301,6 +365,7 @@ export class ObservationWriter {
   purgePlugin(purge: PluginPurge): void {
     // What waits is written first, so the clean-up below sees it: its calls keep their rows, their content goes like the rest.
     this.folds.clear();
+    this.approxStoredBytes = undefined;
     this.flush();
     const now = this.options.env.now().toISOString();
     const done = this.borrow(db => homeTransaction(db, () => {

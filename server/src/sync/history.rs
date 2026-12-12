@@ -1,5 +1,6 @@
 use super::policy_store;
 use super::protocol::{body, event};
+use super::{team::Team, team_assets};
 use crate::error::{ApiResult, Failure, require};
 use crate::validation::{fields, integer, string};
 use serde_json::{Value, json};
@@ -9,11 +10,10 @@ use worker::{D1Database, Method, Request, Response};
 fn query(req: &Request, allowed: &[&str]) -> ApiResult<Value> {
     let mut values = serde_json::Map::new();
     for (key, value) in req.url()?.query_pairs() {
-        require(
-            allowed.contains(&key.as_ref()) && !values.contains_key(key.as_ref()),
-            400,
-            "INVALID_FIELDS",
-        )?;
+        if !allowed.contains(&key.as_ref()) {
+            continue;
+        }
+        require(!values.contains_key(key.as_ref()), 400, "INVALID_FIELDS")?;
         values.insert(key.into_owned(), Value::String(value.into_owned()));
     }
     Ok(Value::Object(values))
@@ -79,7 +79,7 @@ async fn keys(req: &Request, db: &D1Database, space: &str) -> ApiResult<Value> {
         string(&value, "after", 500)?
     };
     policy_store::require_selection(db, space, namespace, None).await?;
-    let rows=db.prepare("SELECT p.key,h.revision AS currentRevision,CASE WHEN h.deleted_at IS NULL THEN h.revision ELSE MAX(CASE WHEN content.value<>'null' THEN p.revision END) END AS titleRevision,COUNT(DISTINCT p.revision) AS versions,MAX(p.retained_at) AS retainedAt FROM (SELECT space,namespace,key,revision,retained_at FROM sync_history_pins UNION SELECT r.space,r.namespace,r.key,r.revision,MAX(e.created_at,r.retained_until-2592000000) AS retained_at FROM sync_version_retention r JOIN sync_events e ON e.space=r.space AND e.namespace=r.namespace AND e.key=r.key AND e.revision=r.revision WHERE r.retained_until>unixepoch()*1000) p JOIN sync_heads h ON h.space=p.space AND h.namespace=p.namespace AND h.key=p.key LEFT JOIN sync_events content ON content.revision=p.revision AND content.space=p.space AND content.namespace=p.namespace AND content.key=p.key WHERE p.space=? AND p.namespace=? AND p.key>? AND h.purged_at IS NULL AND (h.deleted_at IS NULL OR h.deleted_at>unixepoch()*1000-2592000000) GROUP BY p.key ORDER BY p.key LIMIT 21")
+    let rows=db.prepare("SELECT p.key,h.revision AS currentRevision,COUNT(DISTINCT p.revision) AS versions,MAX(p.retained_at) AS retainedAt FROM (SELECT space,namespace,key,revision,retained_at FROM sync_history_pins UNION SELECT r.space,r.namespace,r.key,r.revision,MAX(e.created_at,r.retained_until-2592000000) AS retained_at FROM sync_version_retention r JOIN sync_events e ON e.space=r.space AND e.namespace=r.namespace AND e.key=r.key AND e.revision=r.revision WHERE r.retained_until>unixepoch()*1000) p JOIN sync_heads h ON h.space=p.space AND h.namespace=p.namespace AND h.key=p.key WHERE p.space=? AND p.namespace=? AND p.key>? AND h.purged_at IS NULL AND (h.deleted_at IS NULL OR h.deleted_at>unixepoch()*1000-2592000000) GROUP BY p.key ORDER BY p.key LIMIT 21")
         .bind(&[space.into(),namespace.into(),after.into()])?.all().await?.results::<Value>()?;
     Ok(
         json!({"items":rows.iter().take(20).collect::<Vec<_>>(),"more":rows.len()>20,"next":rows.get(19).map(|row|row["key"].clone())}),
@@ -105,16 +105,16 @@ async fn archive(
     db: &D1Database,
     space: &str,
     limit: i64,
-    team: Option<&super::team::Team>,
+    team: Option<&Team>,
 ) -> ApiResult<Value> {
     let value = body(req).await?;
-    if let Some(team) = team {
-        super::team_assets::validate_write(team, db, space, &value).await?;
-    }
     string(&value, "namespace", 2500)?;
     string(&value["mutation"], "key", 500)?;
     let base = integer(&value["mutation"], "base")?;
     require(base > 0, 400, "INVALID_NUMBER")?;
+    if let Some(team) = team {
+        team_assets::validate_write(team, db, space, &value).await?;
+    }
     let mutation = super::mutation::Mutation::parse(&value, "archive", None).await?;
     if let Some(revision) = mutation.replay(db, space).await? {
         return Ok(json!({"accepted":true,"revision":revision}));
@@ -134,7 +134,7 @@ async fn pin(
     req: &mut Request,
     db: &D1Database,
     space: &str,
-    team: Option<&super::team::Team>,
+    team: Option<&Team>,
 ) -> ApiResult<Value> {
     let value = body(req).await?;
     fields(&value, &["namespace", "key", "revision", "policyRevision"])?;
@@ -143,7 +143,7 @@ async fn pin(
         string(&value, "key", 500)?,
     );
     if team.is_some() {
-        super::team_assets::collection(namespace)?;
+        team_assets::collection(namespace)?;
     }
     let (revision, policy) = (
         integer(&value, "revision")?,
@@ -167,7 +167,7 @@ async fn restore(
     db: &D1Database,
     space: &str,
     limit: i64,
-    team: Option<&super::team::Team>,
+    team: Option<&Team>,
 ) -> ApiResult<Value> {
     let value = body(req).await?;
     fields(
@@ -187,7 +187,7 @@ async fn restore(
         string(&value, "operationId", 150)?,
     );
     if team.is_some() {
-        super::team_assets::collection(namespace)?;
+        team_assets::collection(namespace)?;
     }
     let (source, base) = (
         integer(&value, "sourceRevision")?,
@@ -220,14 +220,14 @@ async fn restore(
     )?;
     require(source != base, 409, "SYNC_HISTORY_CURRENT")?;
     let row = version(db, space, namespace, key, source).await?;
-    super::mutation::restore(db, space, limit, &value, &row, Some(source), team).await
+    super::mutation::restore(db, space, &value, &row, Some(source), limit, team).await
 }
 
 async fn purge(
     req: &mut Request,
     db: &D1Database,
     space: &str,
-    team: Option<&super::team::Team>,
+    team: Option<&Team>,
 ) -> ApiResult<Value> {
     let value = body(req).await?;
     fields(
@@ -239,8 +239,8 @@ async fn purge(
         string(&value, "namespace", 2500)?,
         string(&value, "key", 500)?,
     );
-    if team.is_some() {
-        super::team_assets::collection(namespace)?;
+    if let Some(team) = team {
+        team_assets::validate_purge(team, namespace)?;
     }
     let (source, base) = (
         integer(&value, "sourceRevision")?,
@@ -267,7 +267,7 @@ pub(crate) async fn handle(
     space: &str,
     permanent_cleanup: bool,
     limit: i64,
-    team: Option<&super::team::Team>,
+    team: Option<&Team>,
 ) -> ApiResult<Response> {
     let url = req.url()?;
     let mut value = match (req.method(), url.path()) {

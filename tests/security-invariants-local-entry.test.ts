@@ -41,9 +41,10 @@ import { BROWSER_SOCKET_PATH } from "@molis-ai/molis-work-contracts/services/bro
 import { COMPUTER_SOCKET_PATH } from "@molis-ai/molis-work-contracts/services/computer";
 import { PLUGIN_STATEMENT_SQLITE_VERSION } from "@molis-ai/molis-work-plugin-runtime";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { createSingleHomeTestWebServer } from "./fixtures/local-web-core.js";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { NOTES_CLIENT, newPublisher, PACKAGE_PLUGIN_ID, signedPackage, withStage } from "./fixtures/code-package.js";
+import { NOTES_CLIENT, packageAuthor, PACKAGE_PLUGIN_ID, codeBundle, withStage } from "./fixtures/code-package.js";
 import { createMolisWorkWebServer, resolveWebControlToken, WEB_CONTROL_TOKEN_RELATIVE_PATH } from "../apps/desktop/launchers/web/server.js";
 
 const TOKEN = "security-invariants-control-token-0123456789abcdef";
@@ -273,7 +274,7 @@ test("S-03 a refused mutation does not use up its key; a replayed one and a seco
 
   // In flight: the first request announces a body and never finishes it, so its handler waits; the same key is refused meanwhile.
   const inFlightKey = randomUUID();
-  const holder = http.request({ host: "127.0.0.1", port: host.port, method: "POST", path: GATEWAY, headers: { host: `127.0.0.1:${host.port}`, ...good(host, { "x-molis-work-idempotency-key": inFlightKey }), "content-length": "100" } });
+  const holder = http.request({ host: "127.0.0.1", port: host.port, method: "POST", path: GATEWAY, headers: { host: `127.0.0.1:${host.port}`, ...good(host, { "x-molis-work-idempotency-key": inFlightKey }), "x-molis-work-operation": "discover", "content-length": "100" } });
   holder.on("error", () => undefined);
   holder.write("{");
   t.after(() => holder.destroy());
@@ -538,10 +539,10 @@ test("S-21 no answer of the host can be shown in another origin's frame: every r
   assert.ok(pages >= 3, `the sweep looked at pages with a policy (${pages})`);
 });
 
-test("S-21 F-hc-03 installed plugin hosting page route serves strict Content-Security-Policy", { skip: process.platform !== "darwin", timeout: 60_000 }, async t => {
+test("S-21 F-hc-03 installed plugin hosting page route serves strict Content-Security-Policy", { timeout: 60_000 }, async t => {
   const f = await serveHomeRuntime(t);
   const project = await f.project("Installed Plugin CSP");
-  const publisher = newPublisher();
+  const publisher = packageAuthor();
   const person: ActionCallContext = {
     actor_id: LOCAL_PERSON_ACTOR_ID,
     audience: "user", principal: { kind: "human", entry: "workbench" },
@@ -550,7 +551,7 @@ test("S-21 F-hc-03 installed plugin hosting page route serves strict Content-Sec
     user_action: { source: "management", conversation_ref: "cli:csp", message_ref: "install" },
   };
   const client = f.host.actionClient(project.reference);
-  const preview = await client.invoke(person, pluginInstallActions.preview, { bundle: signedPackage(publisher, (files, manifest) => {
+  const preview = await client.invoke(person, pluginInstallActions.preview, { bundle: codeBundle(publisher, (files, manifest) => {
     withStage(files, manifest); files[PLUGIN_PACKAGE_FILES.client] = NOTES_CLIENT;
   }) }) as { preview_id: string };
   await client.invoke(person, pluginInstallActions.confirm, { preview_id: preview.preview_id, consent: true });
@@ -617,7 +618,8 @@ test("P0-04 F-wb-01 inline script JSON in Home plugin pages and side views escap
       viewId: "side",
       projectId: xssProjectId,
       routePrefix: `/projects/${xssProjectId}`,
-      enabled: ["lingguang"],
+      // A5 keys the enabled set by UUID while the side-view URL keeps its route key.
+      enabled: [builtinPluginUuid("lingguang")],
       controlToken: TOKEN,
     }),
   }));

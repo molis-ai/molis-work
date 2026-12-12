@@ -33,7 +33,7 @@ export default {
 /** An action definition of the plugin's, as the Runtime holds it when it runs one of its handlers. */
 export function serviceAction(id: string, options: { operation?: "query" | "command"; permissions?: string[]; scheduling?: "concurrent" | "serial" } = {}): ActionDefinition {
   const operation = options.operation ?? "command";
-  return { capability_id: id, version: 1, operation, action: { title: id, description: "probe", scope: "project", kind: operation === "query" ? "query" : "operation",
+  return { capability_id: id, operation, action: { title: id, description: "probe", scope: "project", kind: operation === "query" ? "query" : "operation",
     effect: operation === "query" ? "read" : "local_write", subject_kinds: [], audiences: ["user", "agent", "workflow", "mcp", "plugin"],
     permissions: options.permissions ?? [], scheduling: options.scheduling ?? "concurrent", input_schema: { type: "object" } } } as ActionDefinition;
 }
@@ -53,12 +53,16 @@ export interface StartedPackage {
   unload(): void;
 }
 
+export async function packageExtensionHost(home: string): Promise<ExtensionHost> {
+  const roots = assertCodeRoots(extensionHostCodeRoots(home), { home, allowedInHome: [join(home, "plugin-packages")] });
+  const launch = process.platform === "darwin" ? await extensionHostLaunch(roots) : { command: process.execPath, args: confinedNodeArgs(roots), cwd: EXTENSION_HOST_DIRECTORY };
+  return new ExtensionHost({ launch, silenceMs: 10_000 });
+}
+
 export async function codePackageServices(t: TestContext) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "code-package-services-")));
   await mkdir(join(home, "plugin-packages"));
-  const roots = assertCodeRoots(extensionHostCodeRoots(home), { home, allowedInHome: [join(home, "plugin-packages")] });
-  const launch = process.platform === "darwin" ? await extensionHostLaunch(roots) : { command: process.execPath, args: confinedNodeArgs(roots), cwd: EXTENSION_HOST_DIRECTORY };
-  const host = new ExtensionHost({ launch, silenceMs: 10_000 });
+  const host = await packageExtensionHost(home);
   t.after(async () => { await host.stop(); await rm(home, { recursive: true, force: true }); });
   let serial = 0;
   return {
@@ -70,7 +74,7 @@ export async function codePackageServices(t: TestContext) {
       await mkdir(directory, { recursive: true });
       await writeFile(join(directory, "index.mjs"), code);
       const loaded = await host.load(key, join(directory, "index.mjs"), { plugin_uuid: plugin_id, name: "Services probe" });
-      const context: PluginStartContext = { install_id, installation_generation, provider_id: plugin_id, plugin_id, version: "1.0.0", deployment: "local", grants: [],
+      const context: PluginStartContext = { install_id, installation_generation, provider_id: plugin_id, plugin_id, deployment: "local", grants: [],
         ...(identity.project_id ? { project_id: identity.project_id } : {}), services: { ui: NO_UI, ...services }, requireGrant: () => {} };
       const contribution = await loaded.start(context) as PluginContribution;
       const handlers = new Map((contribution.actions ?? []).map(action => [action.capability_id, action.handle]));

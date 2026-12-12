@@ -20,9 +20,18 @@ export const MODEL_SETTINGS_CLIENT_SCRIPT = readFileSync(new URL("../../dist/mod
       const find = (selector) => root.querySelector(selector);
       let busy = false;
       let dirty = false;
-      const status = (text, failed) => {
+      const status = (text, failed, undo) => {
         const line = find('[data-model-status]');
-        line.textContent = text; line.toggleAttribute('data-failed', Boolean(failed)); line.setAttribute('aria-live', failed ? 'assertive' : 'polite');
+        line.replaceChildren();
+        line.append(document.createTextNode(text));
+        if (undo) {
+          const btn = document.createElement('button');
+          btn.type = 'button'; btn.className = 'mw-btn mw-btn--ghost mw-btn--sm'; btn.dataset.modelUndoRemove = '';
+          btn.textContent = globalThis.t.text("common.control.undo");
+          btn.addEventListener('click', () => { void undo(); });
+          line.append(document.createTextNode(' '), btn);
+        }
+        line.toggleAttribute('data-failed', Boolean(failed)); line.setAttribute('aria-live', failed ? 'assertive' : 'polite');
         if (failed) line.scrollIntoView({ block: 'nearest' });
       };
       // A refused key is said under its own field (§13.1), and goes once the person changes it.
@@ -54,8 +63,15 @@ export const MODEL_SETTINGS_CLIENT_SCRIPT = readFileSync(new URL("../../dist/mod
         event.preventDefault();
         if (event.key === 'Enter') pick(first.dataset.modelPick); else first.focus();
       });
+      // Thinking within a budget is sent as the budget itself (BLIND-19); the words are sent as they are.
+      const thinking = () => {
+        const mode = find('[data-model-thinking]')?.value;
+        return mode === 'budget' ? { type: 'enabled', budget_tokens: Number(find('[data-model-thinking-budget]')?.value) } : mode;
+      };
       // The key the form would save with: a typed one, else the chosen connection (the saved one when neither).
+      const noKey = () => Boolean(find('[data-model-no-key]')?.checked);
       const credential = () => {
+        if (noKey()) return {};
         const field = find('[data-model-key-field]'), key = field && !field.hidden ? find('[data-model-api-key]')?.value.trim() : '';
         return { connection_id: find('[data-model-connection]')?.value || '', ...(key ? { api_key: key } : {}) };
       };
@@ -83,10 +99,11 @@ export const MODEL_SETTINGS_CLIENT_SCRIPT = readFileSync(new URL("../../dist/mod
         const unsaved = kept ? globalThis.t.text("workbench.settings-models.nothing-was-saved-current-setup-keeps-working") : globalThis.t.text("workbench.settings-models.not-saved-yet-what-typed-still-here");
         if (error?.code === 'model_provider.key_rejected') {
           progress(0, 'failed');
-          // A saved provider is replacing its key only when a new one was typed or another connection chosen; otherwise the key
-          // refused is the one it uses now, and "the old one keeps working" would be untrue.
+          // A saved provider is replacing its key only when a new one was typed or another saved connection chosen; otherwise the
+          // key refused is the one it uses now, and "the old one keeps working" would be untrue. "Use a new key" with the field left
+          // empty chooses no connection (an empty value), so it sends nothing new.
           const select = find('[data-model-connection]'), typed = find('[data-model-key-field]:not([hidden]) [data-model-api-key]')?.value.trim();
-          const replacing = !kept || Boolean(typed) || Boolean(select && select.value !== (select.querySelector('option[selected]') ?? select.options[0])?.value);
+          const replacing = !kept || Boolean(typed) || Boolean(select?.value && select.value !== (select.querySelector('option[selected]') ?? select.options[0])?.value);
           const control = keyControl(), note = document.createElement('p');
           note.className = 'mw-field__error'; note.setAttribute('role', 'alert'); note.dataset.modelKeyError = '';
           note.textContent = !kept ? globalThis.t.text("workbench.settings-models.name-refused-key-may-have-expired-been-copied", { name })
@@ -134,7 +151,7 @@ export const MODEL_SETTINGS_CLIENT_SCRIPT = readFileSync(new URL("../../dist/mod
           if (button.matches('[data-model-fetch]')) {
             begin(); status(globalThis.t.text("workbench.settings-models.asking-service-its-models"));
             const { models = [] } = await mutate(encodeURIComponent(provider) + '/models', {
-              base_url: find('[data-model-base-url]').value, api_format: find('[data-model-api-format]').value, ...credential(),
+              base_url: find('[data-model-base-url]').value, api_format: find('[data-model-api-format]').value, auth_mode: noKey() ? 'none' : 'key', ...credential(),
             });
             const picker = find('[data-model-picker]'), input = picker.querySelector('input');
             picker.querySelector('[role=listbox]').replaceChildren(...models.map((model) => {
@@ -148,31 +165,59 @@ export const MODEL_SETTINGS_CLIENT_SCRIPT = readFileSync(new URL("../../dist/mod
             if (models.length) setTimeout(() => input.focus());
             return;
           }
+          // 1M, 256K, 1,050,000 or 200000: whole tokens, undefined when left empty, NaN when it is none of these.
+          const windowOf = (row) => {
+            const typed = row.querySelector('[data-model-window]').value.replace(/[\\s,，]/g, '');
+            if (!typed) return undefined;
+            const [, digits, unit] = /^(\\d+(?:\\.\\d+)?)([km]?)$/i.exec(typed) ?? [];
+            const tokens = Math.round(Number(digits) * { '': 1, k: 1e3, m: 1e6 }[(unit ?? '').toLowerCase()]);
+            return tokens > 0 ? tokens : NaN;
+          };
+          const snapshotProvider = () => ({
+            check_connection: false,
+            display_name: find('[data-model-name]').value,
+            base_url: find('[data-model-base-url]').value,
+            api_format: find('[data-model-api-format]').value,
+            enabled: find('[data-model-provider-enabled]').checked,
+            prompt_cache: find('[data-model-prompt-cache]').value,
+            thinking: thinking(),
+            auth_mode: noKey() ? 'none' : 'key',
+            models: [...root.querySelectorAll('[data-model-rows] [data-model-row]')].map((row) => ({
+              ...JSON.parse(row.dataset.modelRecord || '{}'), model_id: row.querySelector('[data-model-id]').value.trim(),
+              enabled: row.querySelector('[data-model-enabled]').checked, reasoning_effort: Boolean(row.querySelector('[data-model-effort]')?.checked),
+              vision: { true: true, false: false }[row.querySelector('[data-model-vision]').value],
+              context_tokens: windowOf(row), compact_at_percent: row.querySelector('[data-model-compact]').value ? row.querySelector('[data-model-compact]').valueAsNumber : undefined,
+            })),
+            ...credential(),
+          });
           if (button.matches('[data-model-provider-remove]')) {
-            const confirm = find('[data-model-delete-confirm]');
-            confirm.hidden = false; confirm.querySelector('[data-model-delete]').focus(); return;
-          }
-          if (button.matches('[data-model-delete-cancel]')) { find('[data-model-delete-confirm]').hidden = true; return; }
-          if (button.matches('[data-model-save], [data-model-recheck], [data-model-save-only]')) {
-            // The check is offered, never forced: 「先保存，不检查」 keeps what was typed for a service that is offline or slow right now.
-            const checking = !button.matches('[data-model-save-only]');
+            const removedId = provider;
+            const restore = snapshotProvider();
+            begin();
+            const result = await mutate(encodeURIComponent(removedId), undefined, 'DELETE');
+            if (result.released_key?.connection_id) restore.connection_id = result.released_key.connection_id;
+            await refresh();
+            status(globalThis.t.text("workbench.settings-models.provider-removed"), false, async () => {
+              begin();
+              try {
+                await mutate(encodeURIComponent(removedId), restore);
+                await refresh('?provider=' + encodeURIComponent(removedId));
+                status(globalThis.t.text("workbench.settings-models.saved-next-run-test-model-verify-its-response"));
+              } catch (error) {
+                status(molisWorkRequest.text(error, globalThis.t.text("workbench.settings-models.operation-failed-input-preserved")), true);
+              } finally { busy = false; root.removeAttribute('aria-busy'); locked.forEach((control) => { if (control.isConnected) control.disabled = false; }); }
+            });
+            released(result.released_key);
+          } else if (button.matches('[data-model-save], [data-model-recheck], [data-model-save-check]')) {
+            // Direct save is the primary path (D-16); explicit check-and-save verifies the connection before writing.
+            const checking = button.matches('[data-model-save-check], [data-model-recheck]');
+            const rows = [...root.querySelectorAll('[data-model-rows] [data-model-row]')];
+            const wrong = rows.map((row) => Number.isNaN(windowOf(row)) ? [row.querySelector('[data-model-window]'), "workbench.settings-models.max-window-invalid"]
+              : row.querySelector('[data-model-compact]').checkValidity() ? undefined : [row.querySelector('[data-model-compact]'), "workbench.settings-models.compaction-rate-invalid"]).find(Boolean);
+            if (wrong) { status(globalThis.t.text(wrong[1]), true); wrong[0].focus(); return; }
             clearTimeout(recheck); clearRefusal(); find('[data-model-limited]').hidden = true;
             begin(); status(globalThis.t.text(checking ? "workbench.settings-models.checking-connection-then-saving" : "workbench.settings-models.saving")); if (checking) progress(1, 'running');
-            const saved = await mutate(encodeURIComponent(provider), {
-              check_connection: checking,
-              display_name: find('[data-model-name]').value,
-              base_url: find('[data-model-base-url]').value,
-              api_format: find('[data-model-api-format]').value,
-              enabled: find('[data-model-provider-enabled]').checked,
-              prompt_cache: find('[data-model-prompt-cache]').value,
-              thinking: find('[data-model-thinking]')?.value,
-              models: [...root.querySelectorAll('[data-model-rows] [data-model-row]')].map((row) => ({
-                ...JSON.parse(row.dataset.modelRecord || '{}'), model_id: row.querySelector('[data-model-id]').value.trim(),
-                enabled: row.querySelector('[data-model-enabled]').checked, reasoning_effort: Boolean(row.querySelector('[data-model-effort]')?.checked),
-                vision: { true: true, false: false }[row.querySelector('[data-model-vision]').value],
-              })),
-              ...credential(),
-            });
+            const saved = await mutate(encodeURIComponent(provider), { ...snapshotProvider(), check_connection: checking });
             dirty = false;
             await refresh(query); status(globalThis.t.text(saved.checked ? "workbench.settings-models.connection-check-passed-saved-applies-next-run" : "workbench.settings-models.saved-next-run-test-model-verify-its-response"));
             released(saved.released_key);
@@ -184,10 +229,7 @@ export const MODEL_SETTINGS_CLIENT_SCRIPT = readFileSync(new URL("../../dist/mod
             const result = await mutate(encodeURIComponent(provider) + '/test', {
               model_id: button.closest('[data-model-row]').querySelector('[data-model-id]').value,
             });
-            status(result.model_id + '：' + result.message);
-          } else if (button.matches('[data-model-delete]')) {
-            begin();
-            const result = await mutate(encodeURIComponent(provider), undefined, 'DELETE'); await refresh(); status(globalThis.t.text("workbench.settings-models.provider-removed")); released(result.released_key);
+            status(globalThis.t.text("workbench.settings-models.test-result", { model: result.model_id, message: result.message }));
           } else if (button.matches('[data-model-released-keep]')) {
             find('[data-model-released]').hidden = true; status(globalThis.t.text("workbench.settings-models.old-key-kept-can-remove-connectors"));
           } else if (button.matches('[data-model-released-remove]')) {
@@ -211,7 +253,7 @@ export const MODEL_SETTINGS_CLIENT_SCRIPT = readFileSync(new URL("../../dist/mod
             if (button.dataset.modelTemplate) find('[data-model-api-key]')?.focus();
           }
         } catch (error) {
-          if (button.matches('[data-model-save], [data-model-recheck], [data-model-save-only]')) refused(error);
+          if (button.matches('[data-model-save], [data-model-recheck], [data-model-save-check]')) refused(error);
           else status(molisWorkRequest.text(error, globalThis.t.text("workbench.settings-models.operation-failed-input-preserved")), true);
         } finally { busy = false; root.removeAttribute('aria-busy'); locked.forEach((control) => { if (control.isConnected) control.disabled = false; }); }
       });
@@ -223,6 +265,8 @@ export const MODEL_SETTINGS_CLIENT_SCRIPT = readFileSync(new URL("../../dist/mod
       syncKeyField();
       root.addEventListener('change', (event) => {
         if (event.target.matches('[data-model-connection]')) syncKeyField();
+        if (event.target.matches('[data-model-thinking]')) { const field = find('[data-model-thinking-budget-field]'); if (field) field.hidden = event.target.value !== 'budget'; }
+        if (event.target.matches('[data-model-no-key]')) { const area = find('[data-model-key-area]'); if (area) area.hidden = event.target.checked; clearRefusal(); }
         if (!event.target.matches('[data-model-api-format]')) return;
         const required = find('[data-model-prompt-cache] option[value=required]');
         if (required) required.disabled = event.target.value !== 'anthropic-messages';

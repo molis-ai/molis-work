@@ -8,11 +8,15 @@ import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { backgroundPlugin } from "./fixtures/home-background-plugin.js";
 import { startProjectPlugins } from "./fixtures/plugin-callers.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { pageText } from "./fixtures/page-text.js";
+import { assistantReviewDisplay, projectAssistantReview } from "../apps/local-host/dist/assistant/assistant-review-words.js";
+import { renderTaskDecision } from "../apps/workbench/dist/work-line-parts.js";
 
 installHostUiText();
 const test = (name: string, run: () => void | Promise<void>) => nodeTest(name, () => runWithLocale("zh", run));
 
 import {
+  assistantReviewHtml,
   isDecidable,
   leakedMarkup,
   renderAgentReviewSurface,
@@ -53,6 +57,29 @@ function row(overrides: Partial<AgentReviewRow> = {}): AgentReviewRow {
     ...overrides,
   };
 }
+
+test("C6: the assistant review and its task card carry every page, including a long single line and its original ending", () => {
+  const edit = row();
+  const first = "quotation ".repeat(720) + "first-end";
+  const last = "last quotation <final>";
+  const additions = [first, ...Array.from({ length: 915 }, (_, i) => "quote " + i), last];
+  edit.request.document = { kind: "text-edit", target_path: "quotes.txt", exists: false, before_text: null,
+    after_text: additions.join("\r\n") };
+  const pending = projectAssistantReview(edit.request, () => null, edit.decisions);
+  const pages = pending.fields.filter(field => field.format === "diff");
+  assert.ok(pages.length > 1);
+  const lines = pages.flatMap(page => page.value.split("\n"));
+  assert.deepEqual(lines.filter(line => line.startsWith("+ ")).map(line => line.slice(2)), additions);
+  assert.ok(lines.includes("\\ CRLF"));
+  assert.ok(lines.at(-1)?.includes(pageText("zh")("workbench.agent-review.no-newline")));
+  const assistant = assistantReviewHtml(pending, pageText("zh"), assistantReviewDisplay(pending));
+  const task = renderTaskDecision({ task: "quotes", id: pending.review_id, ask: pending.summary, changes: pending.fields,
+    answers: ["approve", "reject"], lead: true, revising: false, busy: false });
+  for (const card of [assistant, task]) {
+    const full = card.slice(card.indexOf('data-review-detail="full-change"'));
+    for (const page of pages) assert.ok(full.includes(p.escape(page.value)));
+  }
+});
 
 nodeTest("SUP-09 the task card shows the full target of a pending edit", { timeout: 60_000 }, async t => {
   const target = "project-files/".repeat(80) + "original.md";
@@ -179,7 +206,10 @@ test("W5-01-CODING-48 a round's proposal from any plugin offers the feedback fie
     for (const document of documents) {
       const proposal = row();
       proposal.request = { ...proposal.request, plugin_id, kind: document.kind, document };
-      assert.match(renderAgentReviewSurface({ rows: [proposal], primitives: p }), feedback, `${plugin_id} ${document.kind}`);
+      const offered = renderAgentReviewSurface({ rows: [proposal], primitives: p });
+      assert.match(offered, feedback, `${plugin_id} ${document.kind}`);
+      // 决定 91: the person's comment is never cut short by the field; a long paste stays whole.
+      assert.doesNotMatch(offered, /data-agent-review-feedback[^>]*maxlength/, "the feedback field has no length cap");
       const settled = row({ receipt: receipt({ status: "rejected" }) });
       settled.request = proposal.request;
       assert.doesNotMatch(renderAgentReviewSurface({ rows: [settled], primitives: p }), feedback, "a decided one offers nothing");
@@ -290,16 +320,17 @@ test('a plugin operation with an unknown result shows a separate recovery entry,
   item.request.document = { kind: 'file-changes', title_text: { literal: 'Staged changes' }, action_text: { literal: 'Stage these' }, files: [{ path: 'note', before_text: 'before', after_text: 'after', before_mode: '100644', after_mode: '100644' }] };
   // Without a declared reconcile action there is nothing to check against: no entry is offered.
   assert.doesNotMatch(renderAgentReviewSurface({ rows: [item], primitives: p }), /data-agent-review-inspect/);
-  item.request.operation = { ...operation, reconcile_action: { capability_id: 'git.reconcile', version: 1 } };
+  item.request.operation = { ...operation, reconcile_action: { capability_id: 'git.reconcile' } };
   const html = renderAgentReviewSurface({ rows: [item], primitives: p });
   assert.match(html, /data-agent-review-inspect/); assert.doesNotMatch(html, /data-agent-review-approve/);
   // S-review-decision-provenance: the card names the plugin it is from, by the name the platform recorded, escaped as data.
   assert.match(html, /data-agent-review-origin="[^"]*">[^<]*&lt;Git&gt;/); assert.doesNotMatch(html, /<Git>/);
   const recovery = renderAgentReviewRecovery({ review_id: 'r1', receipt: item.receipt!, observation: { revision: 'v1', observed_at: 'now', matches_before: false, matches_after: true }, can_confirm_not_happened: false, message: '<img src=x>' }, p.escape);
-  assert.match(recovery, /data-review-confirm-not disabled/); assert.match(recovery, /&lt;img src=x&gt;/); assert.doesNotMatch(recovery, /<img src=x>/);
+  assert.match(recovery, /data-review-confirm-not disabled/); assert.doesNotMatch(recovery, /data-review-recovery-confirm/); assert.match(recovery, /&lt;img src=x&gt;/); assert.doesNotMatch(recovery, /<img src=x>/);
+  assert.doesNotMatch(recovery, /maxlength/i, "决定 91: the person's reason is never cut short by the field");
   item.receipt = receipt({ effect_error: '原操作未发生', reconciliation: { actor_id: 'user', at: '2026-09-22', reason: '<evidence>' } });
   const settled = renderAgentReviewSurface({ rows: [item], primitives: p });
-  assert.match(settled, /已核对：原操作未发生/); assert.match(settled, /&lt;evidence&gt;/); assert.doesNotMatch(settled, /data-agent-review-inspect|已完成/);
+  assert.match(settled, /已核对：原操作未发生/); assert.match(settled, /&lt;evidence&gt;/); assert.match(settled, /data-review-undo-not/); assert.doesNotMatch(settled, /data-agent-review-inspect|已完成/);
 });
 
 test("a text edit reads as a unified diff with context and counts; a command reads as one shell line", () => {
@@ -333,7 +364,7 @@ test("only an in-boundary command offers 'allow for this session', and a rule's 
   const ruled = row({ receipt: receipt({ status: "approved", effect_settled: true, decided_by: "alice", standing_rule: { set_by: "alice", set_at: "2026-09-24T00:00:00.000Z" } }) });
   ruled.request.kind = "command";
   ruled.request.document = inside.request.document;
-  assert.match(renderAgentReviewSurface({ rows: [ruled], primitives: p }), /按本会话规则批准 · alice 设定于/);
+  assert.match(renderAgentReviewSurface({ rows: [ruled], primitives: p }), /按长期允许规则批准 · alice 设定于/);
 });
 
 test("a command that names extra paths or the network shows exactly what it asks for and offers no session rule", () => {

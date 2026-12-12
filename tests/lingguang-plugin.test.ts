@@ -1,7 +1,6 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 import {
@@ -22,6 +21,7 @@ import type { LingguangSpark, LingguangSparkSummary } from "@molis-ai/molis-work
 import type { LingguangConversationState } from "@molis-ai/molis-work-plugin-lingguang";
 import { BUILTIN_PLUGIN_IDS, builtinMarketDirectory } from "@molis-ai/molis-work-app-local-host";
 import { withHostPluginFacts } from "./fixtures/host-plugin-facts.js";
+const hostFacts = (view: MolisWorkWebView): MolisWorkWebView => withHostPluginFacts(view as never) as unknown as MolisWorkWebView;
 const PROJECT = "project-lingguang";
 
 test("PRR-10 material.read reports each extraction progress once", { timeout: 120_000 }, async t => {
@@ -47,17 +47,6 @@ test("PRR-11 each Lingguang route has its own body limit", () => {
   }
 });
 
-/** 灵光's page code is TypeScript in `src/browser/`; what it does is read in the sources, not in the minified bundle. */
-const browserSource = (file: string) => readFileSync(fileURLToPath(new URL(`../plugins/native/lingguang/src/browser/${file}`, import.meta.url)), "utf8");
-
-function saveFunctionSource(): string {
-  const source = browserSource("editor.ts");
-  const start = source.indexOf("page.save = async");
-  const end = source.indexOf("page.queueSave", start);
-  assert.ok(start >= 0 && end > start, "找不到 save()");
-  return source.slice(start, end);
-}
-
 function emptyView(): MolisWorkWebView {
   return {
     snapshot: {
@@ -77,7 +66,7 @@ function emptyView(): MolisWorkWebView {
     project: { project_id: PROJECT, display_name: "灵光" },
     projects: [{ project_id: PROJECT, display_name: "灵光" }],
     route_prefix: `/projects/${PROJECT}`,
-    enabled_plugins: ["lingguang"],
+    enabled_plugins: [builtinPluginUuid("lingguang")],
     demo: false,
     active_goal_id: null,
     goals: [],
@@ -98,14 +87,14 @@ function emptyView(): MolisWorkWebView {
 }
 
 test("灵光由项目按分区启用（第 107 批做法 A），岛上叫灵光、图标用 idea", () => {
-  assert.equal(BUILTIN_PLUGIN_IDS.includes("lingguang"), true);
-  const enabled = ["goals", LINGGUANG_PROJECT_PLUGIN_ID, "files"] as const;
-  assert.equal(railEntries([...enabled]).some((item) => item.id === "lingguang"), false);
-  const entry = islandEntries([...enabled]).find((item) => item.id === "lingguang");
+  assert.equal(BUILTIN_PLUGIN_IDS.includes(builtinPluginUuid("lingguang")), true);
+  const enabled = [builtinPluginUuid("goals"), lingguangManifest.plugin_uuid, "files"] as const;
+  assert.equal(railEntries([...enabled]).some((item) => item.id === lingguangManifest.plugin_uuid), false);
+  const entry = islandEntries([...enabled]).find((item) => item.id === lingguangManifest.plugin_uuid);
   assert.equal(entry?.label, "灵光");
   assert.equal(entry?.glyph, "idea");
-  const market = pluginMarketCards(builtinMarketDirectory()).find((card) => card.id === "lingguang");
-  assert.equal(market?.runtime_id, lingguangManifest.plugin_uuid);
+  const market = pluginMarketCards(builtinMarketDirectory()).find((card) => card.surface === "lingguang");
+  assert.equal(market?.id, lingguangManifest.plugin_uuid);
   assert.equal(market?.copy, "先记下想法，再决定留下或丢掉。");
   parsePluginManifest(lingguangManifest);
   assert.ok(lingguangManifest.ui.views?.some(view => view.slot === "stage" && view.view_id === "workbench"));
@@ -115,26 +104,26 @@ test("PRR-12 the Manifest fallback only renders stages no host path already rend
   // A stage the host lists as already rendered (here Lingguang's own, standing in for the host's Coding panels) is kept once.
   const view = {
     ...emptyView(),
-    enabled_plugins: ["goals", "lingguang", "issues"],
+    enabled_plugins: ["goals", "lingguang", "issues"].map(builtinPluginUuid),
     plugin_stage_surfaces: [{ contribution_id: LINGGUANG_UI_CONTRIBUTION_ID, surface: "workbench" }],
     plugin_stages: ['<section data-work-surface="lingguang" data-stage="host"></section>'],
   } as MolisWorkWebView;
-  const owner = renderMolisWorkWeb(withHostPluginFacts(view));
+  const owner = renderMolisWorkWeb(hostFacts(view));
   const html = owner + pluginDocuments(owner).join("\n");
   assert.equal((html.match(/data-stage="host"/g) ?? []).length, 1, "the host's stage is kept once");
   assert.doesNotMatch(html, /data-lingguang="directory"/, "the fallback did not render a second Lingguang stage");
   assert.match(html, /data-issue-root/, "Issues, which needs no model, still comes from the Manifest stage");
-  assert.match(pluginDocuments(renderMolisWorkWeb(withHostPluginFacts({ ...view, plugin_stage_surfaces: [], plugin_stages: [] } as MolisWorkWebView))).join("\n"), /data-lingguang="directory"/,
+  assert.match(pluginDocuments(renderMolisWorkWeb(hostFacts({ ...view, plugin_stage_surfaces: [], plugin_stages: [] } as MolisWorkWebView))).join("\n"), /data-lingguang="directory"/,
     "without the host's stage, Lingguang comes from its Manifest stage");
 
-  const hiddenIssues = { ...view, enabled_plugins: ["goals", "lingguang"] } as MolisWorkWebView;
-  assert.doesNotMatch(pluginDocuments(renderMolisWorkWeb(withHostPluginFacts(hiddenIssues))).join("\n"), /data-issue-root/, "a plugin the project does not show gets no fallback stage");
+  const hiddenIssues = { ...view, enabled_plugins: ["goals", "lingguang"].map(builtinPluginUuid) } as MolisWorkWebView;
+  assert.doesNotMatch(pluginDocuments(renderMolisWorkWeb(hostFacts(hiddenIssues))).join("\n"), /data-issue-root/, "a plugin the project does not show gets no fallback stage");
 });
 
 test("PRR-12 工作台挂上灵光空态、确认框和快记区，工作面由 Manifest 的 stage view 渲染", () => {
-  const owner = renderMolisWorkWeb(withHostPluginFacts(emptyView()));
+  const owner = renderMolisWorkWeb(hostFacts(emptyView()));
   const html = owner + pluginDocuments(owner).join("\n");
-  assert.match(html, /data-plugin-id="lingguang"/);
+  assert.match(html, /data-work-surface-open="lingguang"/);
   // Top strip (WLN-16, 第 32 批): the start page behind ＋ lists every entry of the project, then the person's own tray and
   // the project button; the Assistant sits in the work line at the foot. 灵光 is a tab of the side panel, right after
   // Shelf, the platform part, and still opens as a full stage from the start page.
@@ -151,7 +140,7 @@ test("PRR-12 工作台挂上灵光空态、确认框和快记区，工作面由 
   const strip = html.slice(tabsAt, html.indexOf("</div></div>", tabsAt));
   const tabs = [...strip.matchAll(/data-side-tab="([^"]+)"/g)].map(match => match[1]);
   assert.deepEqual(tabs.slice(0, 6), ["plugin:shelf/side", "plugin:lingguang/side", "files", "browser", "computer", "discussion"], "侧栏的格按 order 排：Shelf（平台部件）、灵光、文件、浏览器、电脑、讨论，没写 order 的插件格排在后面");
-  assert.match(stack.slice(stripAt, sideAt), /data-plugin-id="lingguang"/, "插件切换列表是项目的全部入口，灵光也在其中");
+  assert.match(stack.slice(stripAt, sideAt), /data-work-surface-open="lingguang"/, "插件切换列表是项目的全部入口，灵光也在其中");
   assert.match(stack, /data-assistant-island/);
   assert.doesNotMatch(stack, /data-assistant-toggle/, "助手是 Dock 里的一个容器，不再是浮窗开关");
   assert.match(stack, /data-assistant-composer/);
@@ -183,16 +172,13 @@ test("PRR-12 工作台挂上灵光空态、确认框和快记区，工作面由 
   assert.doesNotMatch(lingguang, /lingguang-field/);
 });
 
-test("工作台客户端脚本挂上灵光后仍能解析，保存不重绘编辑器，确认不用 window.confirm", () => {
+test("工作台客户端脚本挂上灵光后仍能解析，确认不用 window.confirm", () => {
   const script = renderMolisWorkWorkbenchClientScript();
   assert.doesNotThrow(() => new Function(script));
   assert.match(script, /data-assistant-composer/);
-  assert.doesNotMatch(saveFunctionSource(), /fillEditor/, "保存不重绘编辑器");
   assert.match(LINGGUANG_CLIENT_FACTORY_SCRIPT, /mw-stage-entry directory-list-row/);
   assert.doesNotMatch(LINGGUANG_CLIENT_FACTORY_SCRIPT, /window\.confirm/);
   assert.doesNotMatch(LINGGUANG_CLIENT_FACTORY_SCRIPT, /openai|anthropic|api\.openai/i);
-  assert.match(browserSource("page.ts"), /showNote\(text: string/, "failures are said in the page's note");
-  assert.match(browserSource("page.ts"), /dialog\.showModal\(\)/, "the confirmation is the page's own dialog, not a browser one");
 });
 
 test("RAC-31 RAC-32 快记、重开还在；项目隔离；丢掉后离开列表", async t => {

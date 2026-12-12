@@ -36,9 +36,9 @@ export const OVERFLOW_FADE_CLIENT_SCRIPT = readFileSync(new URL("../dist/overflo
 export const COPY_FEEDBACK_CLIENT_SCRIPT = readFileSync(new URL("../dist/copy-feedback-client.js", import.meta.url), "utf8").trim();
 /** A menu anchored under its button, in the top layer (`browser/anchored-menu.ts`): the AI kit state block's menu. */
 export const ANCHORED_MENU_CLIENT_SCRIPT = readFileSync(new URL("../dist/anchored-menu-client.js", import.meta.url), "utf8").trim();
-/** The component board's demo behaviour (`browser/catalog.ts`): overlay specimens, motion and craft demos, composition menus. */
-export const CATALOG_CLIENT_SCRIPT = readFileSync(new URL("../dist/catalog-client.js", import.meta.url), "utf8").trim();
-/** `window.molisWorkLookFade`, shared with the component board's appearance specimen. */
+/** The craft layer's presentation (`browser/craft-finish.ts`): arrival, landing washes, the completion moment and `window.molisCraft`. */
+export const CRAFT_FINISH_CLIENT_SCRIPT = readFileSync(new URL("../dist/craft-finish-client.js", import.meta.url), "utf8").trim();
+/** `window.molisWorkLookFade`, the fade when a look is put to use. */
 export const LOOK_FADE_CLIENT_SCRIPT = readFileSync(new URL("../dist/look-fade-client.js", import.meta.url), "utf8").trim();
 /** The unified input's program (`browser/composer.ts`, specs/unified-input-voice §3.1, K2): one shared file, `/assets/molis-work-composer.js`. */
 export const COMPOSER_CLIENT_SCRIPT = readFileSync(new URL("../dist/composer-client.js", import.meta.url), "utf8").trim();

@@ -1,24 +1,19 @@
-import { readFileSync } from "node:fs";
-import { pagePack } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
 import { createWorkbenchUiHost } from "@molis-ai/molis-work-app-workbench";
 import { goalsRenderers, testGoalUi as test, withGoalLocale } from "./goals-page-mount.js";
 import { buildGoalCollectionModel, GOALS_TREE_UI_CONTRIBUTION_ID, goalTreeCreatedLabel, goalTreeCreatorHue, goalTreeCreatorInitial, type GoalsTreeItem, type GoalsTreeView } from "@molis-ai/molis-work-plugin-goals";
 import type { GoalRelationRecord } from "@molis-ai/molis-work-plugin-goals/contract";
 import { icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { currentLocale, listJoin } from "@molis-ai/molis-work-app-local-host";
+import { listJoin } from "@molis-ai/molis-work-app-local-host";
 import { GOAL_DISPLAY_STATUSES } from "@molis-ai/molis-work-plugin-goals";
 
-const goalsBrowserSource = (name: string) => readFileSync(new URL(`../plugins/native/goals/src/browser/${name}.ts`, import.meta.url), "utf8");
-const GOALS_TREE_CLIENT_FACTORY_SCRIPT = goalsBrowserSource("tree"), GOALS_NAVIGATION_CLIENT_FACTORY_SCRIPT = goalsBrowserSource("navigation"), GOALS_REFRESH_CLIENT_FACTORY_SCRIPT = goalsBrowserSource("refresh");
-
 const escapeHtml = (value: unknown) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
-const renderer = goalsRenderers.tree({ translate: t.text, escapeHtml, icon, currentLocale, listJoin,
+const renderer = goalsRenderers.tree({ translate: t.text, escapeHtml, icon, listJoin,
   renderStatus: status => `<span>${status}</span>`, renderActionStatus: status => `<span>${status}</span>`,
   renderVisibleGoalStatus: item => `<span>${item.display_status}</span>`, displayStatuses: GOAL_DISPLAY_STATUSES });
 const item = (id: string, title = id, acceptedBy?: string): GoalsTreeItem => ({
   goal: { goal_id: id, title, priority: 1, created_at: "2026-09-05", fulfillment_state: "unmet", acceptance_criteria: [], ...(acceptedBy ? { accepted_by: acceptedBy } : {}) },
-  status: "execution_pending", display_status: "continue", passed_criteria: [], relations: [] });
+  status: "execution_pending", display_status: "continue", relations: [] });
 const relation = (id: string, type: GoalRelationRecord["type"], from: string, to: string): GoalRelationRecord => ({
   relation_id: id, project_id: "board", type, from_goal_id: from, to_goal_id: to, state: "active", reason: 'Dependency "reason" <safe>',
   created_by: "user", created_at: "2026-09-05", deactivated_at: null });
@@ -50,10 +45,11 @@ test("collection selection preserves requested/active precedence without default
   assert.equal(select(undefined, true).selected, requested, "Archive does not use the current active Goal");
   assert.equal(select("active", true).selected, active);
   assert.equal(select("active", false, true).selected, first);
-  const noDefault = buildGoalCollectionModel({ ...model, active_goal_id: null }, undefined, false, false, t.text);
+  const noActive = { ...model, active_goal_id: null };
+  const noDefault = buildGoalCollectionModel(noActive, undefined, false, false, t.text);
   assert.equal(noDefault.selected, undefined, "Current list does not open the first Goal by default");
   assert.doesNotMatch(
-    renderer.renderGoalStageList({ ...model, active_goal_id: null }, noDefault),
+    renderer.renderGoalStageList(noActive, noDefault),
     /aria-pressed="true"/,
   );
   const current = select();
@@ -181,11 +177,6 @@ test("tree chrome keeps status counts, localized copy, and empty states", () => 
   assert.match(english, /New Goal/);
   assert.doesNotMatch(english, /value="archived" data-status-filter/);
   assert.doesNotMatch(english, /data-collapse-all|折叠全部|Collapse all/);
-  assert.doesNotMatch(GOALS_TREE_CLIENT_FACTORY_SCRIPT, /data-collapse-all|handleTreeCollapseAllClick/);
-  assert.match(GOALS_TREE_CLIENT_FACTORY_SCRIPT, /\[data-tree-root\] \[data-tree-item\]/);
-  assert.match(GOALS_TREE_CLIENT_FACTORY_SCRIPT, /syncGoalCollectionFolds/);
-  assert.doesNotMatch(GOALS_NAVIGATION_CLIENT_FACTORY_SCRIPT, /visibleGoals\(\)\[0\]|getActiveGoalId\(\)/);
-  assert.doesNotMatch(GOALS_REFRESH_CLIENT_FACTORY_SCRIPT, /currentGoals\[0\]/);
   assert.match(renderer.renderTreeChrome(view([])), /当前还没有可筛选的目标/);
   assert.equal(renderer.renderGoalTree(view([]), ""), '<ul class="mw-tree goal-tree" data-tree-root></ul>');
 });

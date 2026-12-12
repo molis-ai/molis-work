@@ -1,11 +1,11 @@
 import { isRecord, type SettingsWriteReceipt } from "@molis-ai/molis-work-plugin-sdk";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { shelfPreferenceKey, type ShelfPreferenceKey } from "./preference-keys.js";
 import type { ShelfClipboardRecord, ShelfDeviceSettings, ShelfItemRecord, ShelfJobRecord } from './contract.js';
 import { defaultShelfDeviceSettings, isCurrentShelfSettings } from './settings.js';
 import { shelfErrors } from './errors.js';
 
 export const CATALOG_VERSION = 1;
-export const CATALOG_UPGRADES: readonly { readonly from: number; readonly transform: (value: unknown) => unknown }[] = [];
 
 export interface StoredItem extends Omit<ShelfItemRecord, 'hidden' | 'size_bytes' | 'preview_text' | 'relative_path'> {
   hidden: boolean;
@@ -33,7 +33,8 @@ function validReceipt(receipt: unknown) {
   const { key, layer, request_id, expected_revision, change } = receipt.request;
   const values = receipt.result.values;
   if (typeof key !== "string" || !shelfPreferenceKey(key) || layer !== "personal" || typeof request_id !== "string" || !request_id
-    || typeof expected_revision !== "string" || !expected_revision || !isRecord(change) || Object.keys(change).length !== 1
+    || (expected_revision !== undefined && (typeof expected_revision !== "string" || !expected_revision))
+    || !isRecord(change) || Object.keys(change).length !== 1
     || !(Object.hasOwn(change, "set") || change.inherit === true) || !Array.isArray(values) || values.length !== 1) return false;
   const saved = values[0];
   return isRecord(saved) && saved.key === key && saved.state === "ok" && typeof saved.revision === "string"
@@ -54,12 +55,15 @@ export function readCurrentCatalog(value: unknown): CatalogFile {
     || raw.items.some(item => !item || !Array.isArray(item.source_item_ids) || !Array.isArray(item.children)
       || !['done', 'failed'].includes(item.status) || !(item.failure_reason === null || typeof item.failure_reason === 'string')
       || typeof item.relative_path!=='string' || typeof item.copy_hash!=='string' || !/^(?:[a-f0-9]{64})?$/.test(item.copy_hash)
-      || !(item.origin_realpath===null||typeof item.origin_realpath==='string'))
+      || !(item.origin_realpath===null||typeof item.origin_realpath==='string')
+      || !(item.sensitive === undefined || typeof item.sensitive === 'boolean')
+      || (item.artifact_source !== undefined && !isUuid(item.artifact_source?.reference?.version_uuid))
+      || !(item.reference_only === undefined || typeof item.reference_only === 'boolean'))
     || new Set(raw.items.map(item=>item.item_id)).size!==raw.items.length
     || raw.jobs.some(job => !job || !Array.isArray(job.item_ids) || !(job.option_id === null || typeof job.option_id === 'string') || typeof job.runtime !== 'string')
     || new Set(raw.jobs.map(job=>job.job_id)).size!==raw.jobs.length
     || raw.clipboard.some(clip => !clip || typeof clip.clip_id !== 'string' || !['url', 'text'].includes(clip.kind)
-      || typeof clip.body !== 'string' || typeof clip.title !== 'string' || typeof clip.created_at !== 'string' || typeof clip.fingerprint !== 'string')) {
+      || typeof clip.body !== 'string' || typeof clip.created_at !== 'string' || typeof clip.fingerprint !== 'string')) {
     throw shelfErrors.invalid_file(`Shelf 目录格式不符；期望版本 ${CATALOG_VERSION} 的现行格式。原文件已保留，请恢复当前格式的目录。`);
   }
   return raw as CatalogFile;

@@ -1,3 +1,4 @@
+import { catalogWebSearchDrivers } from "./web-search-read.js";
 import type {
   IntegrationProviderPort,
   PluginDefinition,
@@ -16,9 +17,10 @@ import { getCatalogSpec } from "./catalog.js";
 import { catalogOAuthMethod } from "./oauth-methods.js";
 import { catalogMcpMethod } from "./mcp-methods.js";
 import { catalogAccountPresentation } from "./provider.js";
-import { officialMethodsFor, type OfficialConnectorMethod } from "./methods.js";
+import { officialMethodsFor } from "./methods.js";
 import { catalogPluginUuid } from "./plugin-uuids.js";
 import { providerLocale } from "./provider-locale.js";
+import { CATALOG_SERVICE_REQUEST_PROFILES, CATALOG_SOURCE_READ_METHODS } from "./request-profiles.js";
 
 /** The version of the two types every catalog connector provides. */
 const CONNECTOR_DRIVER_VERSION = 1;
@@ -62,12 +64,14 @@ function catalogConnectionService(connectorId: string): PluginConnectionServiceD
   const feed = spec.source_available !== false;
   const oauth = catalogOAuthMethod(connectorId);
   const mcp = catalogMcpMethod(connectorId);
+  const profile = CATALOG_SERVICE_REQUEST_PROFILES[connectorId];
   return {
     service_id: connectorId,
     title: connectorId === "wechat" || connectorId === "feishu" ? { key: connectorId + ".connection.title" } : spec.title,
     group_id: spec.group_id,
     summary: spec.summary,
-    auth_kind: connectorId === "loom" ? "none" : connectorId === "notion" ? "oauth" : connectorId === "feishu" ? "feishu" : "token",
+    guides: officialMethodsFor(connectorId),
+    auth_kind: connectorId === "loom" ? "none" : connectorId === "notion" ? "oauth" : "token",
     // A connector with no token to paste (Loom) is reached through MCP only. A service that connects by OAuth declares its flow as data.
     auth: { methods: [...spec.token_label ? [{ kind: "token" as const, label: spec.token_label, placeholder: spec.token_placeholder }] : [],
       ...oauth ? [oauth] : [], ...mcp ? [mcp] : !spec.token_label || connectorId === "feishu" || connectorId === "lark" ? [{ kind: "mcp" as const }] : []] },
@@ -78,6 +82,7 @@ function catalogConnectionService(connectorId: string): PluginConnectionServiceD
     ],
     outbound_note: { key: "common.connector.account-available-actions" },
     setup_links: spec.setup_links,
+    ...(profile ?? {}),
     ...(spec.categories?.length ? { categories: spec.categories } : {}),
     ...(spec.project_hints ? { project_hints: spec.project_hints } : {}),
     ...(CONNECTION_CARDS[connectorId] ? { card: CONNECTION_CARDS[connectorId] } : {}),
@@ -87,8 +92,12 @@ function catalogConnectionService(connectorId: string): PluginConnectionServiceD
 /** What the connector does with its service: pull a Feed source if it has one, and import the documents it can read. */
 function catalogIntegrations(connectorId: string): PluginIntegrationDeclaration[] {
   const integrations: PluginIntegrationDeclaration[] = [];
-  if (getCatalogSpec(connectorId).source_available !== false) integrations.push({ integration_id: connectorId, kind: "source", service_id: connectorId });
-  if (getCatalogSpec(connectorId).web_search) integrations.push({ integration_id: `${connectorId}-web`, kind: "web_search", service_id: connectorId });
+  if (getCatalogSpec(connectorId).source_available !== false) {
+    const readMethods = CATALOG_SOURCE_READ_METHODS[connectorId];
+    integrations.push({ integration_id: connectorId, kind: "source", service_id: connectorId, ...(readMethods ? { read_methods: readMethods } : {}) });
+  }
+  const search = getCatalogSpec(connectorId).web_search;
+  if (search) integrations.push({ integration_id: `${connectorId}-web`, kind: "web_search", service_id: connectorId, read_methods: [search.read_method] });
   for (const [source, { service, methods, title }] of Object.entries(DOCUMENT_SOURCES)) {
     if (service === connectorId) integrations.push({ integration_id: source === connectorId ? `${source}-documents` : source, kind: "document_import",
       service_id: connectorId, document_source: source, ...(title ? { title } : {}), connection_methods: methods });
@@ -101,15 +110,10 @@ export function catalogIntegrationManifest(connectorId: string): PluginManifest 
   const integrations = catalogIntegrations(connectorId);
   return {
     plugin_uuid: catalogPluginUuid(connectorId),
-    // 1.1.0: the account check moved to the connector action `connectors.account.read`.
-    // 1.2.0: declares its connection service and what it does with it (`connection_services`, `integrations`, and for a document
-    // import the ways of connecting it reads with).
-    // 1.3.0: a service that connects by OAuth declares its flow as data (W5-11).
-    version: "1.4.0",
     name: spec.title,
     ...(connectorId === "feishu" ? { name_text: { key: "feishu.connection.title" } } : connectorId === "wechat" ? { name_text: { key: "wechat.directory.name" } } : {}),
     kind: "integration",
-    publisher: { publisher_id: "io.adeptify", signature: "adeptify-official-signature-v1" },
+    publisher: { publisher_id: "io.adeptify" },
     entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
     permissions: [
       ...[spec.permission_host, ...(spec.additional_permission_hosts ?? [])].map(host => ({
@@ -122,10 +126,13 @@ export function catalogIntegrationManifest(connectorId: string): PluginManifest 
         reason: `使用已安全保存的 ${spec.title} 连接凭据`,
         reason_text: { key: `${connectorId}.permission.secret.reason` },
       },
+      ...(spec.source_available !== false || spec.web_search ? [{
+        permission: "connections:use",
+        reason: `通过本人选好的 ${spec.title} 账号读取来源动态`,
+      }] : []),
     ],
     capabilities: {
       provides: [`connector.driver.${connectorId}.v${CONNECTOR_DRIVER_VERSION}`, `signal.adapter.${connectorId}.v${SIGNAL_ADAPTER_VERSION}`],
-      consumes: ["connector.host.v1", "listener.host.v1", "signals.command.v1"],
     },
     artifacts: { produces: [], consumes: [] },
     ui: { contributions: [`settings.integration.${connectorId}`], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: connectorId } },
@@ -139,10 +146,11 @@ export function createCatalogIntegrationPlugin(input: {
   /** The provider for one source's binding; the Host decides where the credential comes from. */
   providerFor(binding: IntegrationBinding): IntegrationProviderPort;
   now?: () => Date;
-}): PluginDefinition & { connectionText: { readLocale(path: string): string | null; guides: Readonly<Record<string, readonly OfficialConnectorMethod[]>> } } {
+}): PluginDefinition & { connectionText: { readLocale(path: string): string | null } } {
   const spec = getCatalogSpec(input.connectorId);
   const definition: PluginDefinition = definePollingIntegrationPlugin({
     manifest: catalogIntegrationManifest(input.connectorId),
+    web_search: catalogWebSearchDrivers(input.connectorId),
     createProvider(context, binding) {
       for (const host of [spec.permission_host, ...(spec.additional_permission_hosts ?? [])]) context.requireGrant(`network:${host}`);
       context.requireGrant(`secret:${input.connectorId}`);
@@ -151,7 +159,7 @@ export function createCatalogIntegrationPlugin(input: {
     presentAccount: (cursor, label) => catalogAccountPresentation(cursor, label),
     now: input.now,
   });
-  const connectionText = { readLocale: (path: string) => providerLocale(spec.id, path), guides: { [spec.id]: officialMethodsFor(spec.id) } };
+  const connectionText = { readLocale: (path: string) => providerLocale(spec.id, path) };
   return { ...definition, connectionText };
 }
 
@@ -163,7 +171,6 @@ export { catalogWhoami, createCatalogProvider, type CatalogWhoamiResult } from "
 export { CatalogLiveError } from "./http.js";
 export type { CatalogFetch } from "./types.js";
 export { readExternalDocument, externalDocumentErrors } from "./document-import.js";
-export { searchCatalogWeb } from "./web-search-read.js";
 export type { CatalogWebResult } from "./types.js";
 export type { ExternalDocument, ExternalDocumentSource, ExternalDocumentImportErrorCode } from "./document-import.js";
 export { CATALOG_LOCAL_MCP_SERVERS } from "./mcp-methods.js";

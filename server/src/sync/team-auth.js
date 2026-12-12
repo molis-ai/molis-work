@@ -26,10 +26,9 @@ function membership(data, tenant) {
   return data;
 }
 
-async function revalidate(cache, key, member, load, decode, live = false) {
+async function revalidate(key, member, load, decode) {
   const now = Date.now();
   const old = cache.get(key);
-  if (!member && !live && old?.expires > now) return old.result;
   const previous = old?.expires > now || !member ? old : undefined;
   try {
     const response = await load(previous?.etag);
@@ -79,9 +78,9 @@ async function confirmedAbsence(origin, bearer, tenant) {
   }
 }
 
-export async function teamAuthDocument(env, origin, app, tenant, bearer, tokenHash, livePolicy = false) {
+export async function teamAuthDocument(env, origin, app, tenant, bearer, tokenHash) {
   if (tenant) {
-    const result = await revalidate(cache, JSON.stringify([origin, app, tenant, tokenHash]), true,
+    const result = await revalidate(JSON.stringify([origin, app, tenant, tokenHash]), true,
       etag => fetch(origin + '/api/v1/tenants/' + encodeURIComponent(tenant), {
         redirect: 'manual', headers: {Authorization: bearer, ...(etag && {'If-None-Match': etag})},
       }), data => membership(data, tenant));
@@ -90,8 +89,8 @@ export async function teamAuthDocument(env, origin, app, tenant, bearer, tokenHa
     return JSON.stringify(result);
   }
   if (!env.AuthInternal || !env.AUTH_INTERNAL_SECRET) throw new Error('Internal Auth binding unavailable');
-  return JSON.stringify(await revalidate(cache, JSON.stringify([origin, app]), false,
+  return JSON.stringify(await revalidate(JSON.stringify([origin, app]), false,
     etag => env.AuthInternal.fetch(new Request(origin + '/internal/v1/role-policies/molis-work', {
       redirect: 'manual', headers: {'X-Molis-Internal-Secret': env.AUTH_INTERNAL_SECRET, ...(etag && {'If-None-Match': etag})},
-    })), policy, livePolicy));
+    })), policy));
 }

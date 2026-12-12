@@ -3,7 +3,6 @@ import { createHash, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import {
   EXTERNAL_SESSION_NATIVE_ID_PATTERN,
   EXTERNAL_TOOLS,
@@ -14,7 +13,6 @@ import {
 import { fencedMaterials, instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { ExternalSessionConnectionChoice } from "@molis-ai/molis-work-contracts/services/sessions";
 import {
-  EXTERNAL_SESSION_SUGGESTION_REASON_MAX_CHARS,
   externalSessionConnectionRoute,
   sessionsErrors,
 } from "@molis-ai/molis-work-contracts/services/sessions";
@@ -32,16 +30,18 @@ import {
   type SessionServiceRequest,
   type SessionServiceResponse,
   type SessionSuggestDraft,
+  type SessionSuggestDraftItem,
   type SessionSuggestInput,
   type SessionsPorts,
 } from "@molis-ai/molis-work-service-sessions";
 import { SESSIONS_SUGGEST } from "./agent-definitions/system-prompts.js";
 import { resolveModelPrompt } from "./agent-definitions/instructions.js";
-import { CONNECTOR_CLIS } from "./connector-cli.js";
-import { withConnectorConnections } from "./connector-connection-store.js";
-import { withConnectorProtocols, type ConnectorProtocolConfiguration } from "./connector-protocol-store.js";
-import { refreshRefused } from "./connector-refresh-refusals.js";
+import { CONNECTOR_CLIS, connectorCli } from "./connectors/cli.js";
+import { withConnectorConnections } from "./connectors/store.js";
+import { withConnectorProtocols, type ConnectorProtocolConfiguration } from "./connectors/store.js";
+import { refreshRefused } from "./connectors/store.js";
 import { hostTextGeneration, type HostTextGeneration } from "./host-complete-text.js";
+import { homePermissionServiceFor, onHomePermissionRevoked } from "./permission-host.js";
 import { createHostCodexProtocolsPort } from "./sessions-codex-rpc.js";
 import { createHostSessionFilesPort } from "./sessions-file-roots.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
@@ -312,7 +312,7 @@ function createHostConnectionsPort(
       if (!config || config.protocol !== "cli") {
         throw sessionSourceFailure("login_expired", "请重新连接官方 CLI", false);
       }
-      const cliSpec = CONNECTOR_CLIS[connection.service_id];
+      const cliSpec = connectorCli(connection.service_id);
       if (!cliSpec || cliSpec.binary !== config.binary) {
         throw sessionSourceFailure("login_expired", "官方 CLI 连接配置无效", false);
       }
@@ -348,13 +348,16 @@ function createHostConnectionsPort(
   };
 }
 
+/**
+ * What the suggestion is asked to look like. It names no count or length: how many items, alternatives and evidence lines, and how long a
+ * reason is, are the model's to say and the store's to show (decision 70, D-30). The indexes are bounded by the material it was given.
+ */
 function buildSuggestionOutputSchema(groupCount: number, projectCount: number) {
   return {
     type: "object",
     properties: {
       items: {
         type: "array",
-        maxItems: Math.max(1, groupCount),
         items: {
           type: "object",
           properties: {
@@ -367,18 +370,16 @@ function buildSuggestionOutputSchema(groupCount: number, projectCount: number) {
             },
             alternatives: {
               type: "array",
-              maxItems: 3,
               items: { type: "integer", minimum: 0, maximum: Math.max(0, projectCount - 1) },
             },
-            reason: { type: "string", maxLength: EXTERNAL_SESSION_SUGGESTION_REASON_MAX_CHARS },
+            reason: { type: "string" },
             evidence: {
               type: "array",
-              maxItems: 3,
               items: {
                 type: "object",
                 properties: {
                   kind: { type: "string", enum: ["directory", "title", "message"] },
-                  text: { type: "string", maxLength: 200 },
+                  text: { type: "string" },
                 },
                 required: ["kind", "text"],
               },
@@ -392,6 +393,20 @@ function buildSuggestionOutputSchema(groupCount: number, projectCount: number) {
   } satisfies NonNullable<PrologueStructuredRequest["schema"]>;
 }
 
+/**
+ * The suggestion as the model gave it, kept although it may not be all it was asked to be (decision 70): each item of an answer that fits
+ * the schema is handed on; what an item's fields hold is checked where it is stored (`horizontal/sessions`). An answer that does not fit
+ * names no group: it is kept whole as every group's reason, with no project chosen, so the person still reads what the model said and
+ * decides. Nothing is dug out of its text (decision Q7).
+ */
+function keptSuggestionDraft(result: { structured?: unknown; value: string }, groupCount: number): SessionSuggestDraft {
+  const value = result.structured;
+  const items: unknown[] | undefined = value && typeof value === "object" && Array.isArray((value as { items?: unknown }).items) ? (value as { items: unknown[] }).items : undefined;
+  if (items) return { items: items.filter((item): item is SessionSuggestDraftItem => Boolean(item) && typeof item === "object" && !Array.isArray(item)) };
+  const reason = result.value.trim();
+  return { items: Array.from({ length: groupCount }, (_, group) => ({ group, project: null, alternatives: [], reason, evidence: [] })) };
+}
+
 export function createHostSessionsSuggester(
   homeDirectory: string,
   generation: () => HostTextGeneration | undefined = () => hostTextGeneration({ homeDirectory }),
@@ -402,20 +417,21 @@ export function createHostSessionsSuggester(
     return {
       promptVersion: () => SESSIONS_SUGGEST.version,
       async suggest(input: SessionSuggestInput, signal: AbortSignal, beforeDispatch?: () => void | Promise<void>): Promise<SessionSuggestDraft> {
-        if (input.groups.length === 0 || input.projects.length === 0) return { items: [] };
-        const outputSchema = buildSuggestionOutputSchema(input.groups.length, input.projects.length);
-        const wrapped = instructed(SESSIONS_SUGGEST, fencedMaterials(input, `MATERIALS_${randomUUID()}`));
+        const projectCount = input.project_catalog?.count ?? input.projects.length;
+        if (input.groups.length === 0 || projectCount === 0) return { items: [] };
+        const outputSchema = buildSuggestionOutputSchema(input.groups.length, projectCount);
+        const wrapped = instructed(SESSIONS_SUGGEST, fencedMaterials({ groups: input.groups, projects: input.project_catalog ?? input.projects }, `MATERIALS_${randomUUID()}`));
         const prompt = resolveModelPrompt(homeDirectory, wrapped, SESSIONS_SUGGEST.prompt_id);
+        // Waits until cancelled by the caller's signal (Decision 88 / D8); the reply is sized by the model's window (D-30).
         const result = await generate(prompt, {
-          structured: { mode: "local", name: "session_attribution_suggestions", schema: outputSchema },
-          signal, timeoutMs: 30_000, maxOutputTokens: 1200, beforeDispatch,
+          structured: { name: "session_attribution_suggestions", schema: outputSchema },
+          signal, maxOutputTokens: "model-window", beforeDispatch,
+          ...(input.text_materials ? { text_materials: input.text_materials } : {}),
         });
+        // A withdrawn model or connection, or the person's cancel, still drops the answer (C-09).
         result.validateResult();
         signal.throwIfAborted();
-        if (!compileActionSchema(outputSchema)(result.structured)) {
-          throw new Error("模型未返回合格式的外部会话归属建议");
-        }
-        return result.structured as SessionSuggestDraft;
+        return keptSuggestionDraft(result, input.groups.length);
       },
     };
   };
@@ -484,6 +500,11 @@ export function createHostSessionsPorts(
     },
     suggester: createHostSessionsSuggester(homeDirectory, options.textGeneration),
     searchChanged: onSearchChanged,
+    permissions: {
+      listGrantsSync: query => homePermissionServiceFor(homeDirectory).listGrantsSync(query),
+      applySync: (caller, ops) => homePermissionServiceFor(homeDirectory).applySync(caller, ops),
+      onRevoked: listener => onHomePermissionRevoked(homeDirectory, listener),
+    },
     ...(options.clock ? { clock: options.clock } : {}),
   };
 

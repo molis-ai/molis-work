@@ -42,6 +42,7 @@ export function createNextHandlers(ports: BriefPorts): ActionHandlerBinding[] {
   return [
     bindActionHandler(workBriefActions.runNext, async ({ brief_id, option_id }, caller) => {
       const { found, mark } = option(brief_id, option_id);
+      if (found.act.kind === "unavailable") throw workBriefErrors.option_stale("这条下一步的动作在保存时就不可用，没有可直接执行的", { option_id });
       if (found.act.kind !== "card") throw workBriefErrors.invalid("这条下一步是交给助理的，没有可直接执行的动作", { option_id });
       if (mark && mark.state !== "later" && mark.state !== "failed") throw refuseDealt(option_id, mark.state);
       const start = mark?.card ?? found.act.card, directory = ports.directory(), key = flight(brief_id, option_id);
@@ -58,7 +59,7 @@ export function createNextHandlers(ports: BriefPorts): ActionHandlerBinding[] {
         const views = await directory.discover();
         card = await runActionCard(start, { revision: start.revision, values: {} }, { store: memoryCards(), now: () => new Date(ports.now()),
           authority: async () => ({ discover: async () => views, invoke: (reference, input) => directory.invoke(reference, input),
-            check: (view, input) => directory.check({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, input) }),
+            check: (view, input) => directory.check({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, input) }),
           readSubject: async subject => { const now = (await readBriefSubjects(directory, views, [subject])).get(briefSubjectKey(subject)); return now?.state === "ok" ? now.context : now?.state === "gone" ? "missing" : null; },
           refuse: (reason, message) => reason === "conflict" ? workBriefErrors.conflict(message) : workBriefErrors.option_stale(message, { option_id, reason }) });
       } catch (error) {

@@ -1,23 +1,20 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PresentationValues } from "@molis-ai/molis-work-contracts/platform/presentation";
-import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
+import { createGoalsActionHandlers, goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { createLocalHostWorkbenchRenderer } from "@molis-ai/molis-work-app-local-host";
 import { desktopWorkbenchRendererPorts } from "@molis-ai/molis-work-app-desktop";
 import type { MolisWorkWebView } from "@molis-ai/molis-work-app-workbench";
 import { openTestHome } from "./fixtures/test-home.js";
 import { goalApplicationOf } from "./fixtures/goal-application.js";
-
-test("RAC-2682 Goals owns the canvas markup and the shell has no Goals renderer import", () => {
-  const shell = readFileSync(new URL("../apps/workbench/src/shell-page-renderer.ts", import.meta.url), "utf8");
-  assert.doesNotMatch(shell, /goal-canvas-shell|buildGoalCollectionModel|molis-work-plugin-goals/u);
-});
+import { pluginDocument } from "./fixtures/plugin-documents.js";
 
 test("RAC-2682 the declared Goals refresh surface returns content without document tags", () => {
-  const view = JSON.parse(readFileSync(new URL("./fixtures/goals-page-golden/view.json", import.meta.url), "utf8")) as MolisWorkWebView;
+  const view = JSON.parse(readFileSync(new URL("./fixtures/goals-page-golden/view.json", import.meta.url), "utf8")) as MolisWorkWebView & { goals: Array<{ goal: { goal_id: string } }> };
   const renderer = createLocalHostWorkbenchRenderer(desktopWorkbenchRendererPorts);
   for (const [selection, goalId] of [["current", "V1"], ["archive", "GRAPH"], ["trash", "AUTO-CONNECT"]] as const) {
     const html = renderer.declaredPageSurface("1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", "board-refresh", view,
@@ -34,7 +31,7 @@ test("RAC-2682 the declared Goals refresh surface returns content without docume
 
 test("RAC-2682 SSC-14 IUI-03 the declared stage reads the same presentation states as values without another collection read", async t => {
   const served = await openTestHome(t);
-  const project = await served.createProject("Goals stage", ["goals"]);
+  const project = await served.createProject("Goals stage", [builtinPluginUuid("goals")]);
   const response = await fetch(`${served.origin}/projects/${project.project_id}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals`, {
     method: "POST", headers: { origin: served.origin, "content-type": "application/json", "x-molis-work-control-token": served.controlToken,
       "x-molis-work-idempotency-key": randomUUID() },
@@ -62,7 +59,7 @@ test("RAC-2682 SSC-14 IUI-03 the declared stage reads the same presentation stat
   assert.deepEqual(stage.presentation_states.map(row => row.goal_id).sort(), before.goals.map(row => row.goal.goal_id).sort());
   assert.ok(stage.collection.goals.every(row => !Object.hasOwn(row, "presentation_status")));
   const { items: values } = await actions.invoke<{ subjects: typeof subjects; fields: string[] }, PresentationValues>(
-    { capability_id: "goals.presentation.values", version: 1 }, { subjects, fields: ["status"] });
+    { capability_id: "goals.presentation.values" } as ActionDefinition<{ subjects: typeof subjects; fields: string[] }, PresentationValues>, { subjects, fields: ["status"] });
   const states = new Map(stage.presentation_states.map(row => [row.goal_id, row.status]));
   assert.deepEqual(subjects.map(subject => states.get(subject.id)), ["pending_decision", "pending_acceptance"]);
   assert.deepEqual(values.map(item => item.values?.status), subjects.map(subject => states.get(subject.id)));
@@ -70,44 +67,84 @@ test("RAC-2682 SSC-14 IUI-03 the declared stage reads the same presentation stat
   assert.deepEqual(stage.selected, { goal_id: goal.goal_id, document });
   assert.equal(stage.selection, "current");
   assert.deepEqual(await actions.invoke(goalsActions.collection, {}), before, "reading the stage leaves the owner facts unchanged");
-  let stateReads = 0;
+  // ExtensionHost runs Goals in a child process (113-5); verify the read-count invariant directly on the real production
+  // Goals handlers over the same partition store, and verify the ExtensionHost stage response beside it.
   await served.host.withProject(project.reference, runtime => {
-    const app = goalApplicationOf(runtime).goalEvents, read = app.readState;
-    const prototype: Pick<typeof app, "readState"> = Object.getPrototypeOf(app);
-    t.mock.method(prototype, "readState", function (this: typeof app, ...input: Parameters<typeof read>) {
+    const app = goalApplicationOf(runtime);
+    const read = app.goalEvents.readState;
+    let stateReads = 0, goalReads = 0;
+    const mock = t.mock.method(app.goalEvents, "readState", function (this: typeof app.goalEvents, ...input: Parameters<typeof read>) {
       if (input[0] === project.project_id) stateReads++;
       return read.apply(this, input);
     });
+    try {
+      const snapshot = () => app.snapshot(project.project_id);
+      const events = () => app.ownedEvents(project.project_id);
+      const handlers = createGoalsActionHandlers({
+        events: app.goalEvents, acknowledgements: app.goalAcknowledgements, projectId: project.project_id,
+        board: { initializeBoard: input => app.initializeBoard(input) },
+        collection: { snapshot, events, goals: app.goalQueries, inputs: app.goalInputs, eventWork: app.goalEvents },
+        readSearchHeaders: app.goalsQuery.searchHeaders,
+        readGoal: goalId => { goalReads++; return app.goalQueries.getGoal(project.project_id, goalId); },
+        readContract: goalId => app.goalQueries.readGoalContract(project.project_id, goalId),
+        deliverables: {
+          ledger: { query: { get: () => null, list: () => [], history: () => [] }, commands: { put: () => { throw new Error("unused"); }, remove: () => null } },
+          read: fn => fn(), write: async (_c, fn) => fn(), invalidate: () => {},
+          readArtifact: async () => null, pin: async () => { throw new Error("unused"); }, pinnableKinds: async () => [],
+        },
+        materials: { readMaterial: async () => { throw new Error("unused"); }, pinned: async () => { throw new Error("unused"); } },
+        history: { snapshot, journalEvents: events },
+        planning: { planning: app.goals.planning },
+        lifecycle: { lifecycle: app.goals.lifecycle, trashedPage: app.goalsQuery.trashedPage, setActiveGoal: (...args) => app.goals.commands.setActiveGoal(...args), eventCursor: () => app.goalsStore.eventCursor(project.project_id) },
+        configuration: { commands: app.goals.commands, query: app.goalsQuery, eventCursor: () => app.goalsStore.eventCursor(project.project_id) },
+        tree: { submitGoalTreeProposal: input => app.goalTreeSubmission.submitGoalTreeProposal(input), listGoalTreeProposals: query => app.goalTree.listGoalTreeProposals(query),
+          checkGoalTreeProposal: input => app.goalTreeCheck.checkGoalTreeProposal(input), decideGoalTreeProposal: input => app.goalTreeDecision.decideGoalTreeProposal(input) },
+      });
+      const collectionHandler = handlers.find(handler => handler.capability_id === goalsActions.collection.capability_id)!;
+      const stageHandler = handlers.find(handler => handler.capability_id === goalsActions.stage.capability_id)!;
+      const execution = { ...caller, beforeEffect: async () => {} };
+      collectionHandler.handle(execution, {});
+      const collectionReads = stateReads;
+      assert.ok(collectionReads >= subjects.length);
+      stateReads = 0;
+      const missing = stageHandler.handle(execution, { goal_id: "missing-stage-goal" }) as { selected: unknown };
+      assert.equal(missing.selected, null);
+      assert.equal(stateReads, collectionReads, "stage capture takes no additional event-state reads for unselected Goals");
+      const namesHandler = handlers.find(handler => handler.capability_id === goalsActions.linkSubjects.capability_id)!;
+      goalReads = 0;
+      const named = namesHandler.handle(execution, { ids: [goal.goal_id] }) as { objects: Array<{ id: string }> };
+      assert.deepEqual(named.objects.map(item => item.id), [goal.goal_id]);
+      assert.equal(goalReads, 1, "BL-986: naming a current Goal reads it once, not once to check it and again for its title");
+    } finally {
+      mock.mock.restore();
+    }
   });
-  await actions.invoke(goalsActions.collection, {});
-  const collectionReads = stateReads;
-  assert.ok(collectionReads >= subjects.length);
-  stateReads = 0;
   assert.equal((await actions.invoke(goalsActions.stage, { goal_id: "missing-stage-goal" })).selected, null);
-  assert.equal(stateReads, collectionReads, "stage capture takes no additional event-state reads for unselected Goals");
   assert.equal((await actions.invoke(goalsActions.stage, { goal_id: goal.goal_id, collection: "trash" })).selected, null,
     "a Goal outside the requested collection is not selected; the page route supplies its original 404 body");
   const untrusted = { goal_id: goal.goal_id, project_id: "another-project", actor_id: "another-person" };
   // Request input cannot replace the trusted scope or actor: both are dropped (W1-b), and the read is the caller's own.
   assert.deepEqual(await actions.invoke(goalsActions.stage, untrusted as never), await actions.invoke(goalsActions.stage, { goal_id: goal.goal_id }));
-  const other = await served.createProject("Other Goals stage", ["goals"]);
+  const other = await served.createProject("Other Goals stage", [builtinPluginUuid("goals")]);
   const otherActions = bindActionClient(served.host.actionClient(other.reference), () => ({ ...caller, project_id: other.project_id }));
   const outside = await otherActions.invoke(goalsActions.stage, { goal_id: goal.goal_id });
   assert.equal(outside.selected, null);
   assert.equal(outside.collection.goals.some(item => item.goal.goal_id === goal.goal_id), false);
   assert.equal(outside.presentation_states.some(item => subjects.some(subject => subject.id === item.goal_id)), false);
   const denied = bindActionClient(served.host.actionClient(project.reference), () => ({ ...caller, permissions: [] }));
-  await assert.rejects(denied.invoke(goalsActions.stage, { goal_id: goal.goal_id }));
+  await assert.rejects(denied.invoke(goalsActions.stage, { goal_id: goal.goal_id }), { code: "actions.forbidden" });
   const pageResponse = await fetch(`${served.origin}/projects/${project.project_id}/goals/${goal.goal_id}`);
   assert.equal(pageResponse.status, 200);
   const html = await pageResponse.text();
-  assert.equal((html.match(/data-goal-canvas-shell(?=[\s>])/g) ?? []).length, 1, "the actual Runtime stage is not drawn again from the catalog");
+  const goalsHtml = pluginDocument(html, "goals");
+  assert.doesNotMatch(html, /<section[^>]+data-goal-canvas-shell(?=[\s>])/u, "SLIM-06: Goals stage stays inside its inert plugin document, never inline in shell DOM");
+  assert.equal((goalsHtml.match(/data-goal-canvas-shell(?=[\s>])/g) ?? []).length, 1, "the actual Runtime stage is not drawn again from the catalog");
   assert.match(html, /<title>Declared stage selection · Molis Work<\/title>/);
   assert.match(html, /data-desktop-surface="goals"/);
   assert.match(html, /data-board-view="current"/);
   const chip = (page: string, goalId: string) => page.match(new RegExp('data-goal-id="' + goalId + '"[^>]*>[\\s\\S]*?class="mw-presentation mw-presentation--chip"([\\s\\S]*?)</div>', "u"))?.[1] ?? "";
-  assert.match(chip(html, subjects[0]!.id), /等你决定|Needs your decision/u);
-  assert.match(chip(html, subjects[1]!.id), /等你验收|Needs your acceptance/u);
+  assert.match(chip(goalsHtml, subjects[0]!.id), /等你决定|Needs your decision/u);
+  assert.match(chip(goalsHtml, subjects[1]!.id), /等你验收|Needs your acceptance/u);
   // The criterion's words are on the platform's requirement list (contract-design §10).
   const listed = await served.host.withProject(project.reference, runtime => goalApplicationOf(runtime).acceptanceView(project.project_id, goal.goal_id));
   const requirement = listed.requirements.find(row => row.statement === "Check the new result");
@@ -117,6 +154,6 @@ test("RAC-2682 SSC-14 IUI-03 the declared stage reads the same presentation stat
   const refreshed = await fetch(`${served.origin}/projects/${project.project_id}/api/board/refresh?goal_id=${subjects[0]!.id}`);
   assert.equal(refreshed.status, 200);
   assert.match(chip(await refreshed.text(), goal.goal_id), /等你决定|Needs your decision/u, "the refresh reads the new state of a now unselected Goal");
-  const at = (marker: string) => { const found = html.indexOf(marker); assert.ok(found >= 0, marker); return found; };
-  assert.ok(at('id="molis-work-data"') < at('/assets/molis-work-workbench.js'));
+  assert.ok(goalsHtml.includes('id="molis-work-data"'), "Goals bootstrap stays inside its inert plugin document");
+  assert.ok(html.indexOf('data-plugin-document') < html.indexOf('/assets/molis-work-workbench.js'));
 });

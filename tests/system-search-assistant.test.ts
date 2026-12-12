@@ -1,3 +1,4 @@
+import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -12,10 +13,11 @@ import { formActions } from "@molis-ai/molis-work-plugin-form";
 import { SEARCH_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/search";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host";
-import { assistantAuthority } from "@molis-ai/molis-work-app-local-host";
+import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 async function until<T>(read: () => T | Promise<T>, what = "state"): Promise<NonNullable<T>> {
   for (let i = 0; i < 600; i++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 25)); }
@@ -49,12 +51,12 @@ test("an Assistant round on the real Host finds the capability, searches unopene
     () => reply({ name: "find-capabilities", input: { query: "搜索 内容" } }),
     body => {
       assert.ok(JSON.stringify(body.messages).includes("search.query"), "search is found in the Assistant's directory");
-      return reply({ name: "read-capability", input: { capability_id: "search.query", version: 1, provider_id: SEARCH_PROVIDER_ID, input: { query: "营业执照" } } });
+      return reply({ name: "read-capability", input: { capability_id: "search.query", provider_id: SEARCH_PROVIDER_ID, input: { query: "营业执照" } } });
     },
     body => {
       const text = JSON.stringify(body.messages);
       assert.ok(text.includes("供应商准入问卷"), "the search result reaches the model");
-      return reply({ name: "read-capability", input: { capability_id: "form.subject.read", version: 1, provider_id: "320281a5-951e-4d88-8059-982a0578e75e", input: { subject_id: form.id } } });
+      return reply({ name: "read-capability", input: { capability_id: "form.subject.read", provider_id: "320281a5-951e-4d88-8059-982a0578e75e", input: { subject_id: form.id } } });
     },
     body => {
       assert.ok(JSON.stringify(body.messages).includes("银行账户"), "the owner's current text reaches the model");
@@ -67,14 +69,14 @@ test("an Assistant round on the real Host finds the capability, searches unopene
     requests.push(body);
     return (script[turn++] ?? (() => reply()))(body);
   }));
-  const queue = new AgentReviewQueue(), agentHost = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "c42cc842-680b-4a87-873e-67e96d998eb2", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), agentHost = new AgentHost({ reviews: queue });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "c42cc842-680b-4a87-873e-67e96d998eb2", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only" });
   agentHost.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => agentHost,
-    authority: async work => assistantAuthority(local, work, () => store.disabledActions("web-user")),
+  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => agentHost,
+    authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user")),
     projectTitle: async () => project.display_name, timeZone: "Asia/Shanghai" }, "web-user");
   try {
     const sent = await service.send({ text: "帮我找一下哪里提到了营业执照", request_id: "req-search-0001" }, { project_ref: reference });

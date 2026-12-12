@@ -1,4 +1,3 @@
-import { inlineSyncBytes } from './fixtures/inline-sync-blob.js';
 import {ActionService} from '@molis-ai/molis-work-kernel';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -9,14 +8,15 @@ import { PersonalSync } from '@molis-ai/molis-work-module-sync-replication';
 import { personalSyncFixture } from './fixtures/personal-sync-coordinator.js';
 import { syncRoundResponse } from './fixtures/sync-round.js';
 import { createHash } from 'node:crypto';
-import { PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, bindRuntimeSyncCollection, PluginRuntime, PluginSupervisor, SqlitePluginPrivateStorage, assertContributionMatchesManifest } from '@molis-ai/molis-work-plugin-runtime';
+import { PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, PluginRuntime, PluginSupervisor, SqlitePluginPrivateStorage, assertContributionMatchesManifest } from '@molis-ai/molis-work-plugin-runtime';
+import { bindRuntimeSyncCollection } from '@molis-ai/molis-work-module-sync-replication';
 import type { PluginAppContribution, PluginExecutor } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { createPersonalNotesSample } from '../examples/personal-sync-plugin/plugin.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ensureStorageSpace, personalStorageSpace } from '@molis-ai/molis-work-storage';
-import { MolisWorkLocalHost, molisWorkHostProjectReference, runningPluginPlatform, personalRuntimeSyncAuthority, runtimeSyncRegistration } from '@molis-ai/molis-work-app-local-host';
+import { declaredActivationSync, MolisWorkLocalHost, molisWorkHostProjectReference, runningPluginPlatform, personalRuntimeSyncAuthority, runtimeSyncRegistration } from '@molis-ai/molis-work-app-local-host';
 import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import { PERSONAL_SPACE_PROJECT_ID } from '@molis-ai/molis-work-contracts/platform/actions';
 import { homeProbe } from './fixtures/home-runtime.js';
@@ -31,8 +31,9 @@ async function fixture(t: import('node:test').TestContext,maintain?:()=>void,spa
     async start(definition, context) {
       starts++;
       const hosted = { ...context, sync: { spaceId, assertActive() { if (!account) throw new Error('ACCOUNT_REVOKED'); context.requireGrant('storage:private'); } },
-        services: { storage: storage.forPlugin(context, definition.manifest), ui: { register() { throw new Error('UI_NOT_DECLARED'); }, unregister() {} } } };
-      const contribution=await definition.start(hosted);
+        services: { storage: storage.forPlugin(context, definition.manifest), ui: { register() { throw new Error('UI_NOT_DECLARED'); }, unregister() {}, invalidate() {} } } };
+      const started = await definition.start(hosted);
+      const contribution = started.kind === 'app' ? declaredActivationSync(definition, hosted, started) : started;
       if(contribution.kind==='app')ownerContent=contribution.sync?.[0]?.content;
       return { contribution:maintain&&contribution.kind==='app'?{...contribution,sync:contribution.sync?.map(binding=>({...binding,replica:{...binding.replica,maintain}}))}:contribution };
     },
@@ -40,7 +41,7 @@ async function fixture(t: import('node:test').TestContext,maintain?:()=>void,spa
   };
   const runtime = new PluginRuntime(undefined, executor,{owners: ISOLATED_OWNERS,actions:{registry:new ActionService()}}), supervisor = new PluginSupervisor(runtime);
   await supervisor.start([{ definition: sample.definition, grants: ['storage:private'] }]);
-  assert.equal(runtime.list()[0]!.publisher_trust, 'unsigned');
+  assert.equal(runtime.list()[0]!.plugin_id, manifest.plugin_uuid);
   t.after(async () => { for (const installed of runtime.list()) if (installed.state === 'running') await runtime.stop(installed.install_id); });
   const authority = { authorize() { if (!account) throw new Error('ACCOUNT_REVOKED'); }, record: (id: string) => runtime.get(id) };
   const bind = () => bindRuntimeSyncCollection(supervisor, manifest.plugin_uuid, 'notes', authority);
@@ -49,13 +50,13 @@ async function fixture(t: import('node:test').TestContext,maintain?:()=>void,spa
 
 test('S-136 PCSYNC-25 independent SDK owner binds current identity, sends exact attachment bytes and never echoes remote content', async t => {
   const a = await fixture(t), b = await fixture(t), binding = (await a.bind())!, target = (await b.bind())!;
-  assert.equal(binding.publisher_signature, a.manifest.publisher.signature); assert.equal(binding.collection.id, 'notes');
+  assert.equal(binding.plugin_uuid, a.manifest.plugin_uuid); assert.equal(binding.collection.id, 'notes');
   assert.equal(binding.available(), true);
   const bytes = Buffer.from([0, 255, 128, 13, 10]); a.sample.edit('note-1', { text: '完整正文', attachment: bytes.toString('base64') });
   const mutation = binding.replica.next()!, encoded = binding.content!.encode(mutation.key, mutation.value);
   assert.ok(encoded.blobs.some(blob => blob.digest === createHash('sha256').update(bytes).digest('hex')));
   const decoded = await target.content!.decode(mutation.key, encoded.value, async reference => {
-    const blob = encoded.blobs.find(row => row.digest === reference.digest); assert.ok(blob); return inlineSyncBytes(blob);
+    const blob = encoded.blobs.find(row => row.digest === reference.digest); assert.ok(blob); return blob.bytes;
   });
   target.replica.receive({ ...mutation, value: decoded, revision: 1 });
   assert.deepEqual(b.sample.read().notes['note-1'], { text: '完整正文', attachment: bytes.toString('base64') }); assert.equal(target.replica.next(), null);
@@ -78,8 +79,7 @@ test('S-136 PCSYNC-25 the independent owner can delete an own key that also name
 test('S-136 PCSYNC-25 upgrade and retained-data reinstall cannot revive a previous activation binding', async t => {
   const f = await fixture(t), old = (await f.bind())!, install = f.runtime.list()[0]!;
   f.sample.edit('keep', { text: 'saved before upgrade', attachment: null });
-  const next = createPersonalNotesSample('2.0.0'), definition = { ...next.definition, manifest: { ...next.definition.manifest,
-    upgrade_compatibility: { compatible_from_versions: ['1.0.0'], migratable_from_versions: [] } } };
+  const next = createPersonalNotesSample(), definition = { ...next.definition, manifest: { ...next.definition.manifest, name: '个人同步笔记样例（替换内容）' } };
   const upgraded = await f.supervisor.upgrade(f.manifest.plugin_uuid, definition); assert.equal(upgraded.status, 'running');
   assert.equal(old.available(), false); assert.throws(() => old.replica.next(), { code: 'actions.forbidden' });
   const current = (await f.bind())!; assert.equal(current.available(), true); assert.equal(next.read().notes.keep!.text, 'saved before upgrade');
@@ -98,7 +98,7 @@ test('S-136 PCSYNC-06/25 late attachment reads refuse after account cancellation
   f.sample.edit('note', { text: 'only source', attachment: Buffer.from('raw content').toString('base64') });
   const operation = binding.replica.next()!, encoded = binding.content!.encode(operation.key, operation.value);
   let resume!: () => void; const waiting = new Promise<void>(resolve => { resume = resolve; });
-  const decode = binding.content!.decode(operation.key, encoded.value, async ref => { await waiting; return inlineSyncBytes(encoded.blobs.find(blob => blob.digest === ref.digest)); });
+  const decode = binding.content!.decode(operation.key, encoded.value, async ref => { await waiting; return encoded.blobs.find(blob => blob.digest === ref.digest)!.bytes; });
   f.revoke(); resume(); await assert.rejects(decode, /ACCOUNT_REVOKED/);
   assert.throws(() => binding.replica.receive({ ...operation, revision: 1 }), /ACCOUNT_REVOKED/);
 });
@@ -143,7 +143,7 @@ test('Runtime maintenance retains the same activation and account fences as repl
  let calls=0;const f=await fixture(t,()=>{calls++;}),binding=(await f.bind())!;assert.ok(binding.replica.maintain);binding.replica.maintain();assert.equal(calls,1);f.supervisor.revoke(f.manifest.plugin_uuid);assert.throws(()=>binding.replica.maintain!(),{code:'actions.forbidden'});assert.equal(calls,1);
 });
 
-for (const scenario of ['upload','policy-revoked','instance-stopped','account-changed','aborted'] as const) {
+for (const scenario of ['upload','policy-widened','policy-revoked','instance-stopped','account-changed','aborted'] as const) {
   test('T5 plugin upload through host and Runtime guards · '+scenario, async t => {
     const {space,homes}=personalSyncFixture(t);
     const home=homes[0]!;
@@ -212,7 +212,8 @@ for (const scenario of ['upload','policy-revoked','instance-stopped','account-ch
         ownerCompletions++;
         return result;
       }
-      if(scenario==='policy-revoked')policy.revision++;
+      if(scenario==='policy-widened'){policy.selections=[...policy.selections,{...registration.selection,collection_id:'other-added-collection'}];policy.revision++;}
+      if(scenario==='policy-revoked'){policy.selections=[];policy.revision++;}
       if(scenario==='account-changed')user='bob';
       if(scenario==='aborted')lease.abort(new Error('LEASE_ABORTED'));
       const result=await pending;
@@ -221,14 +222,14 @@ for (const scenario of ['upload','policy-revoked','instance-stopped','account-ch
       return result;
     }, {}); // The mock overload for optional methods takes explicit options.
     await client.run();
-    assert.equal(asyncCall.mock.callCount(),1,asyncCall.mock.callCount()===0?client.status().error??'encoder was not reached':undefined);
+    assert.equal(asyncCall.mock.callCount(),1,asyncCall.mock.callCount()===0?JSON.stringify(client.status().error ?? 'encoder was not reached'):undefined);
     assert.equal(ownerCompletions,1);
-    if(scenario==='upload'){
-      assert.ok(replies>=2,'separate event-loop turns must answer plugin availability during compression');
+    if(scenario==='upload'||scenario==='policy-widened'){
+      if(scenario==='upload')assert.ok(replies>=2,'separate event-loop turns must answer plugin availability during compression');
       assert.equal(client.status().error,null);
       assert.deepEqual(published,legacy.value);
       assert.ok(legacy.blobs.length>0);
-      assert.deepEqual(chunks,new Map(legacy.blobs.map(blob=>[blob.digest,Buffer.from(inlineSyncBytes(blob))])));
+      assert.deepEqual(chunks,new Map(legacy.blobs.map(blob=>[blob.digest,Buffer.from(blob.bytes)])));
       assert.equal(binding.replica.counts().pending,0);
     }else{
       assert.deepEqual(writes,[],'no blob reservation, chunk, completion or mutation may leave the host');

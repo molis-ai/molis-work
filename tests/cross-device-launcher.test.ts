@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { writeHostEndpoint } from '@molis-ai/molis-work-app-local-host';
+import { openTestHome } from './fixtures/test-home.js';
 import { spawn } from 'node:child_process';
 import { mkdtemp, writeFile, readFile, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -7,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { PAGES_SUBJECT_KIND, pagesManifest } from '@molis-ai/molis-work-plugin-pages';
 import { PAGES_ARTIFACT_TYPE_ID } from '@molis-ai/molis-work-plugin-pages/contract';
-import { openServerDatabase, Identity, ServerEvents, ContinuityService } from '@molis-ai/molis-work-module-local-collab';
+import { openServerDatabase, Identity, ServerEvents, ContinuityService, memberClientId } from '@molis-ai/molis-work-module-local-collab';
 
 const launcher=new URL('../dist/cli/main.js',import.meta.url).pathname;
 function launch(args:string[],entry=launcher,nodeArgs:string[]=[]){
@@ -32,22 +34,35 @@ async function listening(server:ReturnType<typeof launch>){
     server.exited.then(code=>{clearTimeout(timer);reject(Error('standalone exited before listen: '+code+' '+server.errors()));});
   });
 }
-test('compiled standalone launcher starts headless, restores a real Catalog project and exits with resources closed',{timeout:120000},async()=>{
+test('compiled standalone launcher starts headless, restores a real Catalog project and exits with resources closed',{timeout:120000},async t=>{
   const directory=await mkdtemp(join(tmpdir(),'continuity-launcher-'));
   let server:ReturnType<typeof launch>|undefined;
   try {
-    const config=join(directory,'projects.json'),scope={id:'removed-project',title:'Shared',item_ids:[],artifacts:[]};
-    const startArgs=['serve','--state',join(directory,'server'),'--config',config,'--host-home',join(directory,'original-home'),'--port','0'];
-    await writeFile(config,JSON.stringify({projects:[scope]}));
+    const host=await openTestHome(t);
+    // The single-Home test server omits the resident launcher's presence lifecycle.
+    writeHostEndpoint(host.home, Number(new URL(host.origin).port));
+    const project=await host.createProject('Shared');
+    const config=join(directory,'projects.json'),scope={id:project.project_id,title:'Shared',item_ids:[],artifacts:[]};
+    const startArgs=['serve','--state',join(directory,'server'),'--config',config,'--host-home',host.home];
+    await writeFile(config,JSON.stringify({port:0,projects:[scope]}));
     server=launch(startArgs);let origin=await listening(server);
-    assert.match(await (await fetch(origin+'/continuity')).text(),/把工作接过来/);
+    const page = (language: string) => fetch(origin + '/continuity', { headers: { 'accept-language': language } }).then(response => response.text());
+    const ja = await page('ja-JP'), en = await page('en');
+    assert.match(ja, /<html lang="ja">/u);
+    assert.notEqual(ja.match(/<title>(.*?)<\/title>/u)?.[1], en.match(/<title>(.*?)<\/title>/u)?.[1]);
     assert.equal((await (await fetch(origin+'/continuity/api/session')).json()).member,null);
-    assert.equal((await fetch(origin+'/im')).status,200);
+    assert.equal((await fetch(origin+'/im/api/session')).status,200);
     const post=(path:string,body:unknown,cookie='')=>fetch(origin+'/continuity/api'+path,{method:'POST',headers:{origin,cookie,'content-type':'application/json'},body:JSON.stringify(body)});
     const bootstrap=JSON.parse(await readFile(join(directory,'server','connect.json'),'utf8'));
     const connected=await post('/connect',{code:bootstrap.code,display_name:'Owner',device_label:'Owner device'});
     assert.equal(connected.status,200);const ownerCookie=connected.headers.get('set-cookie')!.split(';')[0]!;
     const ownerId=(await connected.json()).member.id;
+    // The standalone CLI must discover actions on this Home's actual listener.
+    await host.grant(memberClientId(ownerId), project.project_id, []);
+    const view = await fetch(origin+'/continuity/api/projects/'+scope.id,{headers:{cookie:ownerCookie}});
+    const body = await view.json();
+    assert.equal(view.status,200,body.code);
+    assert.deepEqual(body.artifacts, []);
     const storage=openServerDatabase(join(directory,'server')),identity=new Identity(storage.db);
     let joinCode:string,unusedCode:string;
     try {joinCode=identity.code('invite',ownerId,{projectId:scope.id,role:'editor'}).code;unusedCode=identity.code('invite',ownerId,{projectId:scope.id,role:'editor'}).code;}
@@ -55,7 +70,9 @@ test('compiled standalone launcher starts headless, restores a real Catalog proj
     const joined=await post('/connect',{code:joinCode,display_name:'Member',device_label:'Member device'});
     assert.equal(joined.status,200);const memberCookie=joined.headers.get('set-cookie')!.split(';')[0]!;
     server.child.kill('SIGTERM');assert.equal(await server.exited,0,server.errors());server=undefined;
-    await writeFile(config,JSON.stringify({projects:[]}));server=launch(startArgs);origin=await listening(server);
+    const configuredPort=Number(new URL(origin).port);
+    await writeFile(config,JSON.stringify({port:configuredPort,projects:[]}));server=launch(startArgs);origin=await listening(server);
+    assert.equal(Number(new URL(origin).port),configuredPort);
     for(const cookie of [ownerCookie,memberCookie]){
       assert.deepEqual((await (await fetch(origin+'/continuity/api/session',{headers:{cookie}})).json()).projects,[]);
       for(const suffix of ['', '/assets','/events'])assert.equal((await fetch(origin+'/continuity/api/projects/'+scope.id+suffix,{headers:{cookie}})).status,403);
@@ -63,14 +80,14 @@ test('compiled standalone launcher starts headless, restores a real Catalog proj
     }
     assert.equal((await post('/connect',{code:unusedCode,display_name:'Old invitation',device_label:'Denied'})).status,401);
     server.child.kill('SIGTERM');assert.equal(await server.exited,0,server.errors());server=undefined;
-    await writeFile(config,JSON.stringify({projects:[scope]}));server=launch(startArgs);origin=await listening(server);
+    await writeFile(config,JSON.stringify({port:0,projects:[scope]}));server=launch(startArgs);origin=await listening(server);
     assert.equal((await (await fetch(origin+'/continuity/api/session',{headers:{cookie:ownerCookie}})).json()).projects.length,1);
     assert.deepEqual((await (await fetch(origin+'/continuity/api/session',{headers:{cookie:memberCookie}})).json()).projects,[]);
     server.child.kill('SIGTERM');assert.equal(await server.exited,0,server.errors());server=undefined;
     const bundle={format:'molis-work-assets',version:1,source_project_id:'headless-source',title:'Headless import',sections:[],notes:[],dependencies:[],artifacts:[{
-      artifact_id:'headless-artifact',version:1,artifact_type_id:'io.test.document',schema_version:1,owner_actor_id:'source-owner',
-      producer:{plugin_id:'3fcbfd13-5353-4ea8-8119-111e4bff3529',plugin_version:'1.0.0',binding_signature:'original'},content:{kind:'inline',payload:{content:'CLI restored body'}},metadata:{title:'CLI artifact'},scope:'team_project',availability:'available',lifecycle_state:'active',
-      origin:{kind:'pinned',subject:{kind:'document',id:'headless-artifact'},revision:'1'},title:'CLI artifact',media_type:'application/json',supersedes_version:null,source_supersedes_version:null,
+      version_uuid:randomUUID(),artifact_id:'headless-artifact',version:1,artifact_type_id:'io.test.document',schema_version:1,owner_actor_id:'source-owner',
+      producer:{plugin_id:'3fcbfd13-5353-4ea8-8119-111e4bff3529',binding_signature:'original'},content:{kind:'inline',payload:{content:'CLI restored body'}},metadata:{title:'CLI artifact'},scope:'team_project',availability:'available',lifecycle_state:'active',
+      origin:{kind:'pinned',subject:{kind:'document',id:'headless-artifact'},revision:'1'},title:'CLI artifact',media_type:'application/json',supersedes_version:null,
     }]};
     const bundleFile=join(directory,'bundle.json');await writeFile(bundleFile,JSON.stringify(bundle));
     // D0002-05: the compiled CLI must not turn a bundle's team scope into sharing authority either.
@@ -82,16 +99,16 @@ test('compiled standalone launcher starts headless, restores a real Catalog proj
     const personalBundle={...bundle,artifacts:bundle.artifacts.map(asset=>({...asset,scope:'personal'}))};
     await writeFile(bundleFile,JSON.stringify(personalBundle));
     const destination=join(directory,'new-home');
-    const restored=await command(['restore','--bundle',bundleFile,'--destination',destination]);assert.equal(restored.restored,1);assert.match(restored.project_id,/^project-onboarding-/);assert.ok(restored.warnings.some((warning:string)=>warning.includes('3fcbfd13-5353-4ea8-8119-111e4bff3529@1.0.0')));
+    const restored=await command(['restore','--bundle',bundleFile,'--destination',destination]);assert.equal(restored.restored,1);assert.match(restored.project_id,/^project-onboarding-/);assert.ok(restored.warnings.some((warning:string)=>warning.includes('3fcbfd13-5353-4ea8-8119-111e4bff3529')));
     const read=await command(['read-assets','--destination',destination,'--project','headless-source']);
-    assert.equal(read.artifacts[0].project_id,restored.project_id);assert.equal(read.artifacts[0].payload.content,'CLI restored body');
+    assert.equal(read.artifacts[0].version_uuid,bundle.artifacts[0]!.version_uuid);assert.equal(read.artifacts[0].project_id,restored.project_id);assert.equal(read.artifacts[0].payload.content,'CLI restored body');
   } finally {
     if(server){server.child.kill('SIGKILL');await server.exited;}
     await rm(directory,{recursive:true,force:true});
   }
 });
 
-test('W2-18-CONTINUITY-QA-01 BL-1032: the documented QA command starts, restores its owner and reconciles a lost real receipt',{timeout:120000},async()=>{
+test('W2-18-CONTINUITY-QA-01 BL-1032: the documented QA command starts, restores its owner and serves pinned artifacts across restarts',{timeout:120000},async()=>{
   const directory=await mkdtemp(join(tmpdir(),'continuity-demo-'));
   const entry=new URL('../modules/local-collab/tooling/continuity-demo.mts',import.meta.url).pathname;
   let server:ReturnType<typeof launch>|undefined;
@@ -104,34 +121,27 @@ test('W2-18-CONTINUITY-QA-01 BL-1032: the documented QA command starts, restores
     const cookie=connected.headers.get('set-cookie')!.split(';')[0]!;
     const get=async(suffix="")=>{const response=await fetch(origin+'/continuity/api/projects/continuity-qa'+suffix,{headers:{cookie}});assert.equal(response.status,200);return response.json();};
     const before=await get();
-    assert.equal(before.items[0].item_id,'mobile-handoff');
+    assert.deepEqual(before.items,[]);
     assert.equal(before.artifacts.length,1);assert.equal(before.artifacts[0].version,2);
     assert.match(before.artifacts[0].content,/跨设备接续操作说明/);
     const bundle = await get("/assets");
     assert.equal(bundle.artifacts.length, 1);
     const [document] = bundle.artifacts;
+    assert.equal(document.version_uuid,before.artifacts[0].version_uuid);
     const declaration = pagesManifest.artifacts.produces.find(type => type.artifact_type_id === PAGES_ARTIFACT_TYPE_ID);
     assert.ok(declaration);
     assert.equal(document.artifact_type_id, declaration.artifact_type_id);
     assert.equal(document.schema_version, declaration.schema_version);
     assert.deepEqual(document.producer, {
       plugin_id: pagesManifest.plugin_uuid,
-      plugin_version: pagesManifest.version,
-      binding_signature: pagesManifest.publisher.signature,
+      binding_signature: pagesManifest.plugin_uuid,
     });
     assert.equal(document.origin.subject.kind, PAGES_SUBJECT_KIND);
-    const command={command_id:randomUUID(),project_id:'continuity-qa',item_id:'mobile-handoff',cursor:before.items[0].cursor,summary:'QA confirmed',next_step:'continue on desktop',next_actor:'QA owner'};
-    const post=()=>fetch(origin+'/continuity/api/projects/continuity-qa/progress',{method:'POST',headers:{origin,cookie,'content-type':'application/json'},body:JSON.stringify(command)});
-    await writeFile(join(directory,'lose-next-response'),'');
-    assert.equal((await post()).status,503,'the QA hook loses the response after the owner has committed');
-    const committed=await get();assert.equal(committed.items[0].summary,command.summary);
-    const replay=await post();assert.equal(replay.status,200);assert.equal((await replay.json()).replayed,true);
-    assert.equal((await get()).items[0].cursor,committed.items[0].cursor,'reconciliation adds no second progress fact');
     server.child.kill('SIGTERM');assert.equal(await server.exited,0,server.errors());server=undefined;
     server=launch([directory,'--port','0'],entry,['--import','tsx']);origin=await listening(server);
-    const restarted=await get();assert.equal(restarted.items[0].cursor,committed.items[0].cursor);
+    const restarted=await get();
     assert.equal(restarted.artifacts.length,1,'QA restart reuses the fixed version');
-    assert.equal((await post()).status,200,'the original member/session and receipt survive QA restart');
+    assert.match(restarted.artifacts[0].content,/跨设备接续操作说明/);
     server.child.kill('SIGTERM');assert.equal(await server.exited,0,server.errors());server=undefined;
   } finally {
     if(server){server.child.kill('SIGKILL');await server.exited;}

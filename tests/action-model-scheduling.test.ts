@@ -25,7 +25,7 @@ test("every action that waits on a model runs beside the serial queue unless it 
         for (const view of await host.inspectActions({ actor_id: "web-user", project_id: project, audience, principal: simulatedPrincipal(audience, "web-user"), permissions: [] }, reference)) {
           if ((view.action.execution?.cost === "metered" || view.capability_id === "feed.sources.sync" || view.action.permissions.some(permission => permission === "model:invoke" || permission === "functions:invoke")) && !configurationOnly(view.capability_id)) {
             assert.equal(view.action.execution?.cost, "metered", `${view.capability_id} must disclose its model use`);
-            found.set(`${view.capability_id}@${view.version}`, view.action.scheduling);
+            found.set(`${view.capability_id}`, view.action.scheduling);
           }
         }
       }
@@ -34,7 +34,7 @@ test("every action that waits on a model runs beside the serial queue unless it 
   assert.ok(found.size >= 10, "the directory must actually contain the model actions");
   const serial = [...found].filter(([, scheduling]) => scheduling !== "concurrent").map(([id]) => id).sort();
   assert.deepEqual(serial, Object.keys(SERIAL_BY_DESIGN).sort());
-  assert.equal(found.get("images.jobs.start@1"), "concurrent", "Runtime background acceptance uses a concurrent model-authorized action");
+  assert.equal(found.get("images.jobs.start"), "concurrent", "Runtime background acceptance uses a concurrent model-authorized action");
 });
 
 test("real Native AI declarations reach the plugin capability catalog as metered", async () => {

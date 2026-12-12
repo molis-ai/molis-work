@@ -34,7 +34,7 @@ export const REPORT_CLICKS: readonly ClickRule[] = [
   ["[data-coding-artifact-refresh]", page => loadArtifacts(page)],
   ["[data-coding-artifact]", (page, target, event) => {
     event.preventDefault();
-    page.host.openItem("coding", target.dataset.codingArtifact || "", target.querySelector("strong")?.textContent || "");
+    page.host.openItem("coding", "/artifacts/versions/" + target.dataset.codingArtifact, target.querySelector("strong")?.textContent || "");
   }],
   ["[data-coding-report-open]", async (page, target) => {
     const { s } = page;
@@ -48,7 +48,7 @@ export const REPORT_CLICKS: readonly ClickRule[] = [
     const { host, s } = page, fromArtifact = s.reportItem;
     s.reportItem = "";
     closeReport(page, true);
-    if (fromArtifact) host.openItem("coding", s.current, sessionTitle(s.state.sessions.find(item => item.session_id === s.current)?.title));
+    if (fromArtifact) host.openItem("coding", s.current, sessionTitle(s.state.sessions.find(item => item.session_id === s.current)));
   }],
   ["[data-coding-report-progress],[data-coding-progress-refresh]", page => openProgress(page)],
   ["[data-coding-progress-close]", page => closeProgress(page)],

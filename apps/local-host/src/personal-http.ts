@@ -3,6 +3,7 @@ import { WEB_PAGE_SESSION_HEADER, webPageToken, type WebSessionConnection } from
 import { createPersonalAccountProtocol } from './personal-account-protocol.js';
 import { createPersonalPageHttp } from './personal-page-http.js';
 import { AccountRefreshPages } from './account-refresh-pages.js';
+import { TeamAccessRevoked } from './team-spaces.js';
 import { describeAccountConfigState } from './active-release-profile.js';
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { randomUUID, randomBytes } from "node:crypto";
@@ -12,8 +13,8 @@ import { readErrorWord, type CommonErrorKey } from "./ui-error-words.js";
 import { PersonalWebSessions, type AccountNavigation, type WebAccountSession, WEB_ACCOUNT_COOKIE } from './personal-web-sessions.js';
 
 /** Only real local work surfaces can be resumed; never redirect to a caller's origin. */
-export function personalReturnPath(raw:string|null, desktop=false):string {
-  const fallback=desktop?'/?desktop=1':'/';
+export function personalReturnPath(raw:string|null):string {
+  const fallback='/';
   if(!raw || raw.length>4096 || !raw.startsWith('/') || raw.startsWith('//') || /[\\\r\n]/.test(raw))return fallback;
   const path = raw.split(/[?#]/u, 1)[0];
   try {
@@ -22,7 +23,6 @@ export function personalReturnPath(raw:string|null, desktop=false):string {
   } catch { return fallback; }
   const url=new URL(raw,'http://local.invalid');
   if(url.origin!=='http://local.invalid' || !(/^\/$|^\/projects(?:\/|$)|^\/settings(?:\/|$)|^\/onboarding$/.test(url.pathname)))return fallback;
-  if(desktop)url.searchParams.set('desktop','1');
   return url.pathname+url.search+url.hash;
 }
 
@@ -99,10 +99,10 @@ function respondAnonymousPersonalStatus(response: ServerResponse, cookie: string
 
 interface PersonalAccountEnvironment {
   ready(retry?:boolean):Promise<void>;
-  refreshTeam?(lease: ReturnType<PersonalAuth['accountLease']>): Promise<void>;
-  selectSpace?(lease: ReturnType<PersonalAuth['accountLease']>, teamId: string|null, assertPrepared:()=>void): Promise<void>;
   loginDelivered?():void;
-  status():{ready:boolean;switching:boolean;teamSpace?:boolean;error?:string;viewScope?:string};
+  status():{ready:boolean;switching:boolean;error?:string;viewScope?:string;teamSpace?:boolean};
+  refreshTeam?(lease: ReturnType<PersonalAuth['accountLease']>): Promise<void>;
+  selectSpace?(lease: ReturnType<PersonalAuth['accountLease']>, teamId: string | null, assertPrepared: () => void): Promise<void>;
 }
 
 async function respondPersonalStatus({desktop,session,response,service,setupErrorKey,url,refreshPages,environment,nativeAttachment,navigation}:{
@@ -223,21 +223,14 @@ export function createPersonalAccountHttp(isNativeRequest: (request:IncomingMess
   });
   async function handle(request:IncomingMessage,response:ServerResponse,url:URL,origin:string,_controlToken:string,_desktopScript:string):Promise<boolean> {
     const desktop=isNativeRequest(request);
-    const home=personalReturnPath(url.searchParams.get('returnTo'),desktop || url.searchParams.get('desktop')==='1');
+    const home=personalReturnPath(url.searchParams.get('returnTo'));
     if(request.method==='GET' && url.pathname==='/')return false;
-    // Compatibility only: old bookmarks must not bring back an extra account page.
-    if(request.method==='GET' && ['/welcome','/account'].includes(url.pathname)){
-      response.writeHead(303,{Location:home,'Cache-Control':'no-store'});response.end();return true;
-    }
     // The personal route owns only these names; the installation callback is handled by the account protocol.
-    const personalRoutes=['/welcome','/account','/api/personal/status','/api/personal/local','/api/personal/login','/api/personal/switch','/api/personal/logout','/api/personal/space','/api/personal/native-attach','/api/personal/login-cancel','/api/personal/prepare','/api/personal/events'];
+    const personalRoutes=['/api/personal/status','/api/personal/login','/api/personal/switch','/api/personal/logout','/api/personal/space','/api/personal/native-attach','/api/personal/login-cancel','/api/personal/prepare','/api/personal/events'];
     if(!personalRoutes.includes(url.pathname))return false;
     response.setHeader('Cache-Control','no-store');response.setHeader('Referrer-Policy','no-referrer');
     response.setHeader('X-Content-Type-Options','nosniff');response.setHeader('X-Frame-Options','DENY');
     if(nativeAttachment.handle(request,response,url,origin,auth))return true;
-    if(request.method==='POST' && url.pathname==='/api/personal/local'){
-      sendLocalWebJson(response,400,{error:readErrorWord('common.error.account-local-only-disabled')});return true;
-    }
     let session=desktop?null:webSessions.get(request.headers.cookie);
     if(request.method==='GET' && url.pathname==='/api/personal/status' && !desktop && !session){
       respondAnonymousPersonalStatus(response, request.headers.cookie, auth?.accountGeneration());return true;
@@ -280,19 +273,28 @@ export function createPersonalAccountHttp(isNativeRequest: (request:IncomingMess
       if(pageHttp(request,response,url,service,desktop||!!session?.authenticated))return true;
       if(request.method==='POST' && url.pathname==='/api/personal/space') {
         const kind=url.searchParams.get('kind');
-        if(kind!=='personal' && kind!=='team'){sendLocalWebJson(response,400,{error:readErrorWord('common.error.account-local-only-disabled')});return true;}
+        if(kind!=='personal'&&kind!=='team'){sendLocalWebJson(response,400,{error:readErrorWord('common.error.account-local-only-disabled')});return true;}
         if(!service.identity()||!desktop&&!session?.authenticated){sendLocalWebJson(response,401,{error:readErrorWord('common.error.account-session-expired')});return true;}
-        if(kind==='team' || url.searchParams.has('preparation')) {
-          const page=url.searchParams.get('page')??'', prep=url.searchParams.get('preparation')??'', lease=service.accountLease();
-          const teamId=url.searchParams.get('teamId');
-          if(!environment?.selectSpace || kind==='team' && !teamId){sendLocalWebJson(response,400,{error:readErrorWord('common.error.invalid')});return true;}
-          refreshPages.requirePrepared(page,lease,prep,'switch');
-          try { await environment.selectSpace(lease,kind==='team'?teamId:null,()=>{
-            lease.assertCurrent();
-            if(refreshPages.snapshot(lease)?.id!==prep)throw new Error('SPACE_SWITCH_CANCELLED');
-          }); }
-          catch (error) { refreshPages.cancel(page,lease,prep); throw error; }
-          refreshPages.revokeSpace();
+        if(kind==='team'||environment?.status().teamSpace||url.searchParams.has('preparation')){
+          const teamIds=url.searchParams.getAll('teamId'),teamId=teamIds[0];
+          if(!environment?.selectSpace||kind==='team'&&(teamIds.length!==1||!/^[a-z0-9][a-z0-9._:-]{0,159}$/iu.test(teamId!))){
+            sendLocalWebJson(response,400,{error:readErrorWord('common.error.invalid')});return true;
+          }
+          const page=url.searchParams.get('page')??'',preparation=url.searchParams.get('preparation')??'',lease=service.accountLease();
+          refreshPages.requirePrepared(page,lease,preparation,'switch');
+          try {
+            await environment.selectSpace(lease,kind==='team'?teamId!:null,()=>{
+              lease.assertCurrent();
+              if(refreshPages.snapshot(lease)?.id!==preparation)throw new Error('SPACE_SWITCH_CANCELLED');
+            });
+          } catch (error) {
+            if(!lease.signal.aborted&&refreshPages.snapshot(lease)?.id===preparation)refreshPages.cancel(page,lease,preparation);
+            if(error instanceof TeamAccessRevoked){
+              sendLocalWebJson(response,403,{code:error.code,error:readErrorWord('common.error.account-changed')});return true;
+            }
+            throw error;
+          }
+          refreshPages.revokeSpace(lease);
         } else await environment?.ready(true);
         const current=desktop?nativeAttachment.session(service):session!;current.space='account';
         sendLocalWebJson(response,200,{redirectTo:'/'});return true;
@@ -358,12 +360,12 @@ export function createPersonalAccountHttp(isNativeRequest: (request:IncomingMess
   }
   return Object.assign(handle, {
     protocol,
-    revokeSpacePages:()=>refreshPages.revokeSpace(),
     cachedCapabilities:()=>auth?.cachedCapabilities(),
     // A desktop reload without a WebView cookie must recover the saved owner before showing any Home.
     hasStoredOwner(){return !!getAuth()?.sessions.localOwner();},
     async drained(){await auth?.drained();},
     async restore(){await getAuth()?.currentIdentity();},
+    revokeSpacePages:(lease: ReturnType<PersonalAuth['accountLease']>)=>refreshPages.revokeSpace(lease),
     preparing(){const service=getAuth();return !!service?.identity()&&!!refreshPages.snapshot(service.accountLease());},
     current(){const service=getAuth();return service?.identity()?nativeAttachment.session(service):null;},
     /** The page's own request that the common HTTP guard let through is use of its account session (S-account-refresh). */

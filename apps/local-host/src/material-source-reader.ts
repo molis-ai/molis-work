@@ -2,8 +2,9 @@ import { lookup } from "node:dns/promises";
 import { request as httpsRequest } from "node:https";
 import { request as httpRequest } from "node:http";
 import { isIP } from "node:net";
-import { materialSourceErrors } from "./material-source-errors.js";
-import { isLoopbackHostname, isPersonalNetworkAddress } from "@molis-ai/molis-work-contracts/platform/loopback";
+import type { MaterialSiteResponse } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
+import { materialSourceErrors } from "@molis-ai/molis-work-contracts/services/materials";
+import { isLocalOnlyHostname, isLoopbackHostname, isPersonalNetworkAddress } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { resolveSystemAddressRecords } from "@molis-ai/molis-work-service-agent-host";
 import { isHostEndpointPort } from "./host-endpoints.js";
 import { pinnedHttpOptions } from "./pinned-http.js";
@@ -15,6 +16,9 @@ import { readEncodedBody } from "./public-https.js";
 export function isMaterialPublicAddress(address: string): boolean {
   return isPublicAddress(address);
 }
+// R8 L5-16: a public document response is buffered before parsing.
+export const DEFAULT_SOURCE_BYTES = 4_000_000;
+
 export interface MaterialPublicFetchOptions {
   maxBytes?: number; headers?: Record<string, string>; signal?: AbortSignal; beforeDispatch?(): void | Promise<void>;
   /** Exact host names (lowercase) the reader may contact: the first request and every redirect, before any lookup. Without it, every public host is allowed. */
@@ -22,12 +26,14 @@ export interface MaterialPublicFetchOptions {
   /** Exact URL offered by the trusted Host entry, never a plugin option. */
   pastedLink?: string;
 }
-export interface MaterialPublicResponse { data: Buffer; type: string; final_url: string; status: number }
+export interface MaterialPublicResponse extends MaterialSiteResponse { data: Buffer }
 export function validateMaterialPublicURL(value: string, pasted = false): URL {
   let url: URL; try { url = new URL(value); } catch { throw materialSourceErrors.invalid_url("来源网址无效"); }
   if (!["https:", "http:"].includes(url.protocol) || url.username || url.password || (!pasted && url.port && !["80", "443"].includes(url.port))) throw materialSourceErrors.invalid_url("只支持没有登录凭证的公开网页来源");
   const host = url.hostname.replace(/^\[|\]$/gu, "");
-  if (host.endsWith(".localhost") || (!pasted && (isLoopbackHostname(host) || host.endsWith(".local"))) || (isIP(host) && !isMaterialPublicAddress(host) && !(pasted && isPersonalNetworkAddress(host)))) throw materialSourceErrors.private_address("不能读取本机或内网地址");
+  // A pasted link may name the person's network (`nas.local`) or this machine by its exact loopback name; never another name for this machine.
+  const localName = pasted ? isLocalOnlyHostname(host, { machineOnly: true }) && !isLoopbackHostname(host) : isLocalOnlyHostname(host);
+  if (localName || (isIP(host) && !isMaterialPublicAddress(host) && !(pasted && isPersonalNetworkAddress(host)))) throw materialSourceErrors.private_address("不能读取本机或内网地址");
   return url;
 }
 /** Refuses a host outside the list the caller allowed, before anything is looked up or sent. */
@@ -88,7 +94,7 @@ export async function fetchMaterialPublicBytes(value: string, options: MaterialP
   if (depth > 4) throw materialSourceErrors.redirect_limit("来源重定向过多");
   if (options.signal?.aborted) throw materialSourceErrors.cancelled("来源读取已取消");
   const pasted = options.pastedLink === value;
-  const url = validateMaterialPublicURL(value, pasted); const maxBytes = options.maxBytes ?? 4_000_000;
+  const url = validateMaterialPublicURL(value, pasted); const maxBytes = options.maxBytes ?? DEFAULT_SOURCE_BYTES;
   assertMaterialHostAllowed(url, options.allowedHosts);
   if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0 || maxBytes > 25 * 1024 * 1024) throw materialSourceErrors.invalid_limit("来源读取上限无效");
   const addresses = await resolveMaterialPublicAddresses(url.hostname.replace(/^\[|\]$/gu, ""), options.signal, {}, options.beforeDispatch, options.allowedHosts !== undefined, pasted);
@@ -119,8 +125,8 @@ export async function fetchMaterialPublicBytes(value: string, options: MaterialP
       if (Number.isFinite(declared) && declared > maxBytes) { response.destroy(); reject(materialSourceErrors.too_large(`来源超过 ${Math.round(maxBytes / 1024 / 1024)} MB 读取限制`)); return; }
       void readMaterialPublicBody(response, response.headers["content-encoding"] ?? "", maxBytes).then(data => resolve({ data, type: response.headers["content-type"] ?? "", final_url: url.href, status }), reject);
     });
-    const timer = setTimeout(() => req.destroy(materialSourceErrors.timeout("读取来源超时，请稍后重试")), 20_000);
-    req.on("close", () => clearTimeout(timer)); req.on("error", (error: NodeJS.ErrnoException) => {
+    // No wall clock (decision 88 D8): a remote that never answers is stopped by the caller's signal, which also ends the body read.
+    req.on("error", (error: NodeJS.ErrnoException) => {
       if (options.signal?.aborted) reject(materialSourceErrors.cancelled("来源读取已取消"));
       else if (error.code === "ERR_PROXY_TUNNEL") reject(materialSourceErrors.unavailable("系统代理未能连接来源网站"));
       else reject(error);

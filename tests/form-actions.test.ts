@@ -1,19 +1,26 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // QEA-26: Form public actions and owner collection/write constraints after migration to the shared binder.
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionAudience, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionAudience, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { typedActionClient } from "./fixtures/typed-actions.js";
+import { deferred } from "./fixtures/home-runtime.js";
 import type { FormRecord } from "@molis-ai/molis-work-plugin-form/contract";
 import { formActions as actions, formContentActions, FORM_ACTION_PERMISSIONS, FORM_ANSWER_FORMAT, FORM_PLUGIN_ID } from "@molis-ai/molis-work-plugin-form";
 import { openFormStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
-import type { HostCompleteText, MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
+import { pluginPagesFor, type HostCompleteText, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
 import { callerPlugin, projectPluginCaller, type CallerPlugin } from "./fixtures/plugin-callers.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
+import { createFormContentHandlers } from "../plugins/native/form/dist/content-actions.js";
+import { ownFormStores } from "../plugins/native/form/dist/store.js";
 async function fixture(t: test.TestContext, completeText: HostCompleteText | null = null, plugin?: CallerPlugin) {
   const { home, host, createProject } = await openTestHome(t, { host: { completeText, ...(plugin ? { pluginFixtures: { project: [plugin.definition] } } : {}) }, catalogPolicy: !plugin });
-  const { reference: ref } = await createProject("Form actions", ["form"]);
+  const { reference: ref } = await createProject("Form actions", [builtinPluginUuid("form")]);
   const caller: ActionCallContext = { actor_id: "owner", project_id: ref.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: FORM_ACTION_PERMISSIONS };
   const client = host.actionClient(ref), bound = bindActionClient(client, () => caller);
   const invoke = (key: keyof typeof actions, args: object = {}): Promise<any> => bound.invoke(actions[key] as never, args as never);
@@ -21,7 +28,7 @@ async function fixture(t: test.TestContext, completeText: HostCompleteText | nul
 }
 /** A plugin that holds every Form permission; its call carries the caller the Host issued its session (S-15). */
 async function withFormPlugin(t: test.TestContext) {
-  const plugin = callerPlugin("formcaller", "project", Object.fromEntries(FORM_ACTION_PERMISSIONS.map(permission => [permission, true])));
+  const plugin = callerPlugin("formcaller", Object.fromEntries(FORM_ACTION_PERMISSIONS.map(permission => [permission, true])));
   const f = await fixture(t, null, plugin);
   return { ...f, plugin: await projectPluginCaller(f.host, f.ref, plugin, FORM_ACTION_PERMISSIONS) };
 }
@@ -43,7 +50,7 @@ test("Form actions share original data, six question types and snapshot-backed s
   const catalog = await f.bound.discover();
   for (const action of Object.values(actions)) assert.ok(catalog.some(item => item.capability_id === action.capability_id));
   let { form } = await invoke("create", { title: "原问卷" }); const id = form.id;
-  assert.equal((await invoke("list")).forms[0].id, id);
+  assert.equal((await invoke("list")).items[0].id, id);
   await assert.rejects(f.client.invoke({ ...f.caller, project_id: "b" }, actions.list, {}), { code: "actions.scope_mismatch" });
   await assert.rejects(f.client.invoke({ ...f.caller, permissions: ["form:read"] }, actions.create, {}), { code: "actions.forbidden" });
   // A project named in the input is dropped before the handler: the form is made in the caller's own project.
@@ -65,14 +72,14 @@ test("Form actions share original data, six question types and snapshot-backed s
   // Answers to questions the form no longer has are not stored against the new questions (the answers are checked, not the version).
   await assert.rejects(f.bound.invoke(actions.submit, { ...input, request_id: "stale-preview" }), { code: "form.invalid" });
   assert.deepEqual((await invoke("submit", input)).submission, first, "a completed request can recover even after the form changes");
-  assert.equal((await invoke("results", { id })).submissions[0].questions[0].title, "原问题");
+  assert.equal((await invoke("results", { id })).items[0].questions[0].title, "原问题");
   const published = (await invoke("publish", { id })).form;
   assert.equal(published.status, "published"); assert.ok(published.share_id);
   assert.equal((await invoke("publish", { id })).form.share_id, published.share_id);
   assert.equal((await invoke("generate", { id, prompt: "本地追加" })).form.questions.at(-1).title, "本地追加");
   const promoted = await invoke("promote", { id });
   await f.host.withProject(f.ref, runtime => {
-    const artifact = runtime.artifacts.query.getArtifactVersion(f.ref.project_id, promoted.artifact)!;
+    const artifact = runtime.artifacts.query.getArtifactVersion(f.ref.project_id, { version_uuid: promoted.artifact.version_uuid })!;
     // A pinned form belongs to the Home's person; the actor who pinned it is its producer.
     assert.equal(artifact.owner_actor_id, LOCAL_PERSON_ACTOR_ID); assert.equal(artifact.created_by, "owner"); assert.equal((artifact.payload as any).questions.length, 2);
     assert.equal((artifact.payload as any).answers, undefined);
@@ -80,12 +87,12 @@ test("Form actions share original data, six question types and snapshot-backed s
   const store = openFormStore(f.home, f.ref.project_id!), elsewhere = openFormStore(f.home, "b");
   let foreign: string;
   try { foreign = elsewhere.create({}).id; assert.equal(store.listSubmissions(id).length, 1); } finally { store.close(); elsewhere.close(); }
-  for (const definition of [actions.get, actions.results, actions.delete]) await assert.rejects(f.bound.invoke(definition, { id: foreign }), { code: "form.not_found" });
+  for (const definition of [actions.get, actions.results, actions.delete] as const) await assert.rejects(f.bound.invoke(definition as never, { id: foreign }), { code: "form.not_found" });
   await f.host.closeProject(f.ref);
-  assert.deepEqual((await invoke("results", { id })).submissions[0], first);
+  assert.deepEqual((await invoke("results", { id })).items[0], first);
   assert.equal((await invoke("get", { id })).form.share_id, published.share_id);
-  await invoke("delete", { id }); assert.deepEqual((await invoke("list")).forms, []);
-  const another = await fixture(t); assert.deepEqual((await another.bound.invoke(actions.list, {})).forms, []);
+  await invoke("delete", { id }); assert.deepEqual((await invoke("list")).items, []);
+  const another = await fixture(t); assert.deepEqual((await another.bound.invoke(actions.list, {})).items, []);
 });
 
 test("a question list saved with the version it read keeps what another writer added or changed meanwhile (decision 70)", async t => {
@@ -107,7 +114,7 @@ test("a question list saved with the version it read keeps what another writer a
   assert.deepEqual((await invoke("update", { id, questions: [{ id: "a", title: "只留这一题" }] })).form.questions.map((q: { title: string }) => q.title), ["只留这一题"]);
   // A pinned version holds the questions without the store's stamps, and compares the same as the form it came from.
   const pinned = await invoke("promote", { id });
-  const artifact = await f.host.withProject(f.ref, (runtime: MolisWorkProjectRuntime) => runtime.artifacts.query.getArtifactVersion(f.ref.project_id, pinned.artifact)!);
+  const artifact = await f.host.withProject(f.ref, (runtime: MolisWorkProjectRuntime) => runtime.artifacts.query.getArtifactVersion(f.ref.project_id, { version_uuid: pinned.artifact.version_uuid })!);
   assert.deepEqual(Object.keys((artifact.payload as { questions: object[] }).questions[0]!).sort(), ["id", "order", "required", "title", "type"]);
   assert.equal((await invoke("artifactCompare", { artifact })).state, "same");
 });
@@ -119,9 +126,12 @@ test("Form deletion rolls back earlier rows when an undeclared trigger refuses t
   try {
     form = (await f.bound.invoke(actions.update, { id: form.id, questions })).form;
     await f.bound.invoke(actions.submit, { id: form.id, answers, request_id: "kept-submission" });
+    const notices = t.mock.method(pluginPagesFor(f.home).events, "invalidate");
     db.exec("CREATE TRIGGER fail_form_delete BEFORE DELETE ON forms BEGIN SELECT RAISE(ABORT, 'fixture delete failure'); END");
     await assert.rejects(f.bound.invoke(actions.delete, { id: form.id }), /not authorized/);
-    assert.equal((await f.bound.invoke(actions.results, { id: form.id })).submissions.length, 1);
+    assert.equal((await f.bound.invoke(actions.results, { id: form.id })).items.length, 1);
+    assert.equal(notices.mock.calls.some(({ arguments: [owner, target] }) => owner.plugin_uuid === FORM_PLUGIN_ID &&
+      (target as InvalidateTarget | undefined)?.topics?.length !== 0), false, "a rolled-back delete emits no form invalidation");
     db.exec("DROP TRIGGER fail_form_delete");
     await f.bound.invoke(actions.delete, { id: form.id });
     assert.equal((db.prepare("SELECT COUNT(*) AS n FROM submissions").get() as {n:number}).n, 0);
@@ -148,13 +158,13 @@ test("BSH-03 Form refuses the joined row write and the next pin uses the edited 
   assert.equal(pinned.artifact.version, 1);
   assert.equal(pinned.form.title, "Later edit");
   assert.equal(pinned.form.publication_pending, undefined);
-  const first = await host.withProject(ref, ({ artifacts }) => artifacts.query.getArtifactVersion(ref.project_id, pinned.artifact));
+  const first = await host.withProject(ref, ({ artifacts }) => artifacts.query.getArtifactVersion(ref.project_id, { version_uuid: pinned.artifact.version_uuid }));
   assert.equal(first?.title, "Later edit");
   assert.equal((await bound.invoke(actions.promote, { id })).artifact.version, 2);
 });
 
 for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "success"] as const) test(`Form explicit AI ${mode} preserves data and checks grants`, async t => {
-  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); let calls = 0;
+  const entered = deferred(), release = deferred(); let calls = 0;
   const f = await fixture(t, mode === "missing" ? null : async prompt => {
     calls++; assert.match(prompt, /最常用的工具/);
     if (mode === "failure") throw new Error("Fixture model failure");
@@ -169,7 +179,8 @@ for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "
   const promise = f.client.invoke({ ...f.caller, signal: controller.signal }, actions.draft, { id: form.id, prompt: "最常用的工具" });
   if (mode === "success") { assert.equal((await promise as { form: { questions: unknown[] } }).form.questions.length, 2); return; }
   // B-F1: the drafted questions are paid for, so an edit made while the model answered keeps both: the edit, and the questions added on top.
-  const rejected = mode === "edit" ? promise : assert.rejects(promise);
+  const refusal = { missing: { code: "actions.connection_required" }, failure: { code: "plugin.model_failed" }, empty: { code: "form.invalid" }, cancel: { name: "AbortError" }, delete: { code: "form.not_found" } } as const;
+  const rejected = mode === "edit" ? promise : assert.rejects(promise, refusal[mode]);
   if (["cancel", "edit", "delete"].includes(mode)) {
     await entered.promise;
     try {
@@ -183,7 +194,7 @@ for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "
     const kept = (outcome as { form: { title: string; questions: unknown[] } }).form;
     assert.deepEqual([kept.title, kept.questions.length], ["Concurrent edit", 2]); return;
   }
-  const forms = (await f.bound.invoke(actions.list, {})).forms;
+  const forms = (await f.bound.invoke(actions.list, {})).items;
   assert.equal(forms.length, mode === "delete" ? 0 : 1);
   if (forms.length) assert.equal(forms[0]!.questions.length, 1);
 });
@@ -195,7 +206,7 @@ test("a form that is not collecting takes no answer from an agent, MCP, a workfl
   let { form } = await f.bound.invoke(actions.create, { title: "收集中才收" });
   const id = form.id;
   form = (await f.bound.invoke(actions.update, { id, questions: [{ id: "q", type: "text", title: "Q?" }] })).form;
-  const stored = async () => (await f.bound.invoke(actions.results, { id })).submissions.map(submission => `${submission.source}:${submission.answers.q}`).sort();
+  const stored = async () => (await f.bound.invoke(actions.results, { id })).items.map(submission => `${submission.source}:${submission.answers.q}`).sort();
   // Refused whatever source the input claims: the call's audience decides, the refusal says why and what to do, and nothing is written.
   const refuse = async (reason: RegExp, remedy: RegExp) => {
     for (const audience of outside) for (const claimed of [undefined, "preview", "fill"] as const) {
@@ -267,7 +278,7 @@ test("answer files go into a form that is not collecting only when the person im
   let { form } = await f.bound.invoke(actions.create, { title: "答卷文件" });
   const id = form.id;
   form = (await f.bound.invoke(actions.update, { id, questions: [{ id: "q", type: "text", title: "Q?" }] })).form;
-  const stored = async () => (await f.bound.invoke(actions.results, { id })).submissions.map(submission => `${submission.source}:${submission.answers.q}`).sort();
+  const stored = async () => (await f.bound.invoke(actions.results, { id })).items.map(submission => `${submission.source}:${submission.answers.q}`).sort();
   const imports = (audience: ActionAudience, phase: string, label: string) => as(audience).invoke(actions.importAnswers, { id, files: [answerFile(form, `${phase}-${audience}-0001`, label)] });
   // Refused before any file is read, whatever the file holds: the call's audience decides, the refusal says why and what to do,
   // and nothing is written.
@@ -333,20 +344,107 @@ test("the store itself refuses an answer-file import from anyone but the person 
   assert.ok(rows.every(row => row.source === "file"), "imported answers are answer files whoever imports them");
 });
 
-test("B-F2: a title and question list a workflow hands over are kept whole, however long", async t => {
-  // B2 F2 (decision 70): a form has no title, question-count or question-length bound; only the route's body size bounds a request.
+test("B-F2: a workflow submits structured questions and retains the full source across retry", async t => {
   const wide = (count: number) => "🟢".repeat(count);
-  const f = await fixture(t);
+  const lines = Array.from({ length: 60 }, (_, index) => `第 ${index + 1} 题？`);
+  lines.splice(2, 0, wide(201));
+  const body = "# 发起调查\r\n\r\n" + lines.map(line => "- " + line).join("\r\n");
+  let calls = 0;
+  const f = await fixture(t, async (prompt, options) => {
+    calls++;
+    assert.equal(options?.structured?.name, "form_handoff");
+    assert.deepEqual(options?.structured?.schema.required, ["description", "questions"]);
+    assert.ok(prompt.includes(JSON.stringify(body)));
+    return JSON.stringify({ description: "", questions: lines });
+  });
   const workflow = bindActionClient(f.client, (): ActionCallContext => ({ ...f.caller, audience: "workflow" }));
-  const lines = Array.from({ length: 60 }, (_, index) => `- 第 ${index + 1} 题？`);
-  lines.splice(2, 0, "- " + wide(201));
-  const received = await workflow.invoke(formContentActions.receive, { title: "  a" + wide(100) + "  ", body: lines.join("\n"), request_id: "workflow:run-1:1" });
-  assert.deepEqual(received.subject.kind, "form");
+  const input = { title: "  a" + wide(100) + "  ", body, request_id: "workflow:run-1:1" };
+  const [received, duplicate] = await Promise.all([workflow.invoke(formContentActions.receive, input), workflow.invoke(formContentActions.receive, input)]);
+  assert.deepEqual(duplicate, received);
+  assert.equal(received.subject.kind, "form");
   const { form } = await f.bound.invoke(actions.get, { id: received.subject.id });
-  assert.equal(form.title, "a" + wide(100), "the title is kept whole");
-  assert.equal(form.questions.length, 61, "every line becomes a question");
-  assert.equal(form.questions[2]!.title, wide(201), "a long line is a question too");
-  assert.ok(form.questions.every(question => question.type === "text" && !question.required), "every question is an optional fill-in");
+  assert.equal(form.title, "a" + wide(100));
+  assert.equal(form.source_text, body);
+  assert.deepEqual(form.questions.map(question => question.title), lines);
+  assert.ok(form.questions.every(question => question.type === "text" && !question.required));
+  assert.deepEqual(await workflow.invoke(formContentActions.receive, input), received);
+  assert.equal(calls, 1);
+});
+
+test("a cancelled Form handoff lets a live waiter retry and save the original with zero questions", async t => {
+  const home = await mkdtemp(join(tmpdir(), "form-handoff-retry-"));
+  const store = openFormStore(home, "p");
+  t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
+  const started = deferred(), release = deferred();
+  const first = new AbortController(), waiter = new AbortController(), retry = new AbortController();
+  const reached = new Map([waiter, retry].map(controller => [controller.signal, deferred()]));
+  let calls = 0;
+  const action = formContentActions.receive;
+  const handler = createFormContentHandlers(ownFormStores(run => run(store)), { async complete(_prompt, { signal } = {}) {
+    if (++calls === 1) {
+      assert.equal(signal, first.signal);
+      started.resolve();
+      await release.promise;
+    } else {
+      assert.equal(signal, retry.signal);
+    }
+    return { text: "", value: { description: "No questions in the source", questions: [] }, validateResult() {} };
+  } }).find(binding => binding.capability_id === action.capability_id)!;
+  const harness = createIsolatedPluginHarness({ plugins: [{ id: FORM_PLUGIN_ID,
+    actions: [{ ...action, provider: { kind: "plugin", plugin_id: FORM_PLUGIN_ID, provider_id: FORM_PLUGIN_ID, project_id: "p" }, availability: { available: true } } as ActionView],
+    invoke: (_reference, input, caller) => handler.handle({ ...caller, async beforeEffect() {
+      caller.signal?.throwIfAborted();
+      if (caller.signal) reached.get(caller.signal)?.resolve();
+    } }, input),
+  }] });
+  const input = { title: "Source handoff", body: "Background only.\r\n\r\nKeep  the  spacing.", request_id: "workflow:empty:1" };
+  const receive = (signal?: AbortSignal) => typedActionClient(harness.actions).invoke({ actor_id: "owner", project_id: "p", audience: "workflow",
+    principal: { kind: "human", entry: "workbench" }, permissions: FORM_ACTION_PERMISSIONS, signal }, action, input);
+  const initial = assert.rejects(receive(first.signal), { name: "AbortError" });
+  try {
+    await started.promise;
+    const cancelled = assert.rejects(receive(waiter.signal), { name: "AbortError" });
+    const live = receive(retry.signal);
+    await Promise.all([...reached.values()].map(mark => mark.promise));
+    await new Promise<void>(resolve => setImmediate(resolve));
+    waiter.abort();
+    await cancelled;
+    assert.equal(calls, 1, "cancelling a waiter leaves the initiating call waiting");
+    first.abort();
+    await initial;
+    const received = await live;
+    assert.equal(calls, 2);
+    assert.deepEqual(store.get(received.subject.id).questions, []);
+    assert.equal(store.get(received.subject.id).source_text, input.body);
+    assert.deepEqual(await receive(), received);
+    assert.equal(store.list().length, 1);
+  } finally { release.resolve(); }
+});
+
+test("decision 91: Form keeps the handoff separate from its generated questions and preserves CSV answer line breaks", async t => {
+  const long = "长🟢".repeat(9000);
+  const body = ["# 调查", "2024. 回顾", "- 你的 snake_case_name 是？", "", long].join("\r\n");
+  const titles = ["2024. 回顾", "Q?", long];
+  const f = await fixture(t, async (prompt, options) => {
+    assert.equal(options?.structured?.name, "form_handoff");
+    assert.deepEqual(options?.structured?.schema.required, ["description", "questions"]);
+    assert.ok(!prompt.includes(long));
+    assert.ok(options?.text_materials?.[0]?.text.includes(JSON.stringify(body)));
+    return JSON.stringify({ description: "基本信息", questions: titles });
+  });
+  const workflow = bindActionClient(f.client, (): ActionCallContext => ({ ...f.caller, audience: "workflow" }));
+  const received = await workflow.invoke(formContentActions.receive, { title: "调查", body, request_id: "workflow:run-90:1" });
+  let { form } = await f.bound.invoke(actions.get, { id: received.subject.id });
+  assert.deepEqual(form.questions.map(question => question.title), titles);
+  assert.equal(form.source_text, body);
+  assert.equal(form.description, "基本信息");
+  form = (await f.bound.invoke(actions.update, { id: form.id, questions: [{ id: "q", type: "text", title: "多行" }] })).form;
+  assert.equal(form.source_text, body);
+  await f.bound.invoke(actions.publish, { id: form.id });
+  const answer = "第一行\n第二行 🟢\r\n" + "很长".repeat(5000);
+  await f.bound.invoke(actions.submit, { id: form.id, answers: { q: answer }, source: "fill", request_id: "multi-line" });
+  const { content } = await f.bound.invoke(actions.csv, { id: form.id });
+  assert.ok(content.includes('"' + answer + '"'), "a multi-line answer is one quoted cell with its line breaks (RFC 4180)");
 });
 
 test("B-F2: a form takes any number of questions, long titles and long answers, and an answer file of any size imports", async t => {
@@ -370,4 +468,151 @@ test("B-F2: a form takes any number of questions, long titles and long answers, 
   assert.deepEqual(imported.rejected, [
     { name, reason: "文件内容无法读取" }, { name: "foreign.json", reason: "不是 Molis 问卷答卷文件" }, { name: "elsewhere.json", reason: "这份答卷属于另一份问卷" },
   ], "an unreadable, foreign or misplaced file is listed under its whole name with why, and the others still import");
+});
+
+test("113-6 Form publishes the committed form or its answers, once per real change", async t => {
+  const f = await fixture(t);
+  const { bound } = f;
+  await bound.invoke(actions.list, {});
+  const db = openPartitionLibraryDatabase(f.home, f.ref.project_id, FORM_PLUGIN_ID);
+  t.after(() => db.close());
+  const events = pluginPagesFor(f.home).events, publish = events.invalidate.bind(events);
+  const notices: unknown[] = [];
+  t.mock.method(events, "invalidate", (...args: Parameters<typeof publish>) => {
+    const [owner, input] = args;
+    const target = input as InvalidateTarget | undefined;
+    if (owner.plugin_uuid === FORM_PLUGIN_ID && target?.topics?.length !== 0) {
+      const id = target?.subjects?.[0]?.id;
+      const record = id ? db.prepare<[string], { version: number }>("SELECT version FROM forms WHERE id = ?").get(id) : undefined;
+      const count = id ? db.prepare<[string], { n: number }>("SELECT COUNT(*) AS n FROM submissions WHERE form_id = ?").get(id) : undefined;
+      notices.push([target, record?.version ?? null, count?.n ?? null]);
+    }
+    publish(...args);
+  });
+  const { form } = await bound.invoke(actions.create, { title: "Feedback" });
+  const { id } = form;
+  const change = (topics: string[], version: number | null, count: number) => [{ topics, subjects: [{ kind: "form", id }] }, version, count];
+  const indexed = ["self", "search"];
+  const updated = (await bound.invoke(actions.update, { id, questions: [{ id: "q", title: "Q" }] })).form;
+  await bound.invoke(actions.update, { id, title: form.title });
+  const opened = (await bound.invoke(actions.publish, { id })).form;
+  await bound.invoke(actions.publish, { id });
+  assert.deepEqual(notices.splice(0), [change(indexed, form.version, 0), change(indexed, updated.version, 0), change(indexed, opened.version, 0)]);
+
+  const input = { id, answers: { q: "one" }, request_id: "answer-once" };
+  await assert.rejects(f.client.invoke({ ...f.caller, signal: AbortSignal.abort() }, actions.submit, input), { name: "AbortError" });
+  assert.equal((await bound.invoke(actions.results, { id })).analysis.submission_count, 0);
+  await bound.invoke(actions.submit, input);
+  await bound.invoke(actions.submit, input);
+  await assert.rejects(bound.invoke(actions.submit, { ...input, answers: { q: "different" } }), { code: "form.request_conflict" });
+  const file = answerFile(opened, "file-answer-0001", "two");
+  await bound.invoke(actions.importAnswers, { id, files: [file, { name: "bad", content: "?" }] });
+  await bound.invoke(actions.importAnswers, { id, files: [file] });
+  assert.deepEqual(notices.splice(0), [change(["self"], opened.version, 1), change(["self"], opened.version, 2)]);
+
+  const closed = (await bound.invoke(actions.close, { id })).form;
+  await bound.invoke(actions.close, { id });
+  assert.deepEqual(notices.splice(0), [change(indexed, closed.version, 2)]);
+});
+
+test("113-6 Form lists and responses continue past a deleted anchor and count answers on later pages", async t => {
+  const f = await fixture(t);
+  const store = openFormStore(f.home, f.ref.project_id);
+  const db = openPartitionLibraryDatabase(f.home, f.ref.project_id, FORM_PLUGIN_ID);
+  t.after(() => { db.close(); store.close(); });
+  const ids = Array.from({ length: 57 }, (_, i) => store.create({ title: String(i) }).id).sort().reverse();
+  const stamp = "2026-11-12T01:00:00.000Z";
+  db.prepare("UPDATE forms SET updated_at = ?").run(stamp);
+  const first = await f.bound.invoke(actions.list, {});
+  assert.ok(first.next_cursor && first.items.length < ids.length);
+  assert.deepEqual(first.items.map(row => row.id), ids.slice(0, first.items.length));
+  store.delete(first.items.at(-1)!.id);
+  const rest = await f.bound.invoke(actions.list, { cursor: first.next_cursor, page_size: 57 });
+  assert.deepEqual(rest.items.map(row => row.id), ids.slice(first.items.length));
+  assert.equal(rest.next_cursor, null);
+  await assert.rejects(f.bound.invoke(actions.list, { cursor: "broken" }), { code: "form.invalid" });
+
+  const id = ids[0]!;
+  store.update(id, { questions: [{ id: "q", type: "rating", title: "Score" }] });
+  const responses = Array.from({ length: 57 }, (_, i) => store.submit(id, { q: i % 2 ? "1" : "5" }).id).sort().reverse();
+  db.prepare("UPDATE submissions SET submitted_at = ? WHERE form_id = ?").run(stamp, id);
+  const answers = await f.bound.invoke(actions.results, { id });
+  assert.ok(answers.next_cursor && answers.items.length < responses.length);
+  assert.deepEqual(answers.items.map(row => row.id), responses.slice(0, answers.items.length));
+  assert.equal(answers.analysis.submission_count, 57);
+  assert.deepEqual(answers.analysis.statistics?.answers.map(row => [row.value, row.count]).sort(), [["1", 28], ["5", 29]]);
+  db.prepare("DELETE FROM submissions WHERE id = ?").run(answers.items.at(-1)!.id);
+  const remaining = await f.bound.invoke(actions.results, { id, cursor: answers.next_cursor, page_size: 57 });
+  assert.deepEqual(remaining.items.map(row => row.id), responses.slice(answers.items.length));
+  assert.equal(remaining.next_cursor, null);
+  assert.equal(remaining.analysis.submission_count, 56);
+});
+
+test("P1-07 draft choice questions with 0 or 1 option save cleanly; publish enforces >= 2 options", async t => {
+  const f = await fixture(t);
+  const { invoke } = f;
+  const { form: created } = await invoke("create", { title: "未完成草稿" });
+
+  // Saving choice/dropdown questions with 0 or 1 option succeeds cleanly as a draft.
+  const withZero = (await invoke("update", {
+    id: created.id,
+    questions: [
+      { id: "q0", type: "singleChoice", title: "还没写选项", options: [] },
+      { id: "q1", type: "multiChoice", title: "只有一个选项", options: [{ id: "o1", label: "选项甲" }] },
+      { id: "q2", type: "dropdown", title: "下拉空选项", options: [] },
+    ],
+  })).form as FormRecord;
+  assert.deepEqual(withZero.questions.map(q => [q.type, q.options?.length]), [
+    ["singleChoice", 0],
+    ["multiChoice", 1],
+    ["dropdown", 0],
+  ]);
+
+  // Completeness validation lives strictly on publish.
+  await assert.rejects(f.bound.invoke(actions.publish, { id: created.id }), { code: "form.invalid" });
+  assert.equal((await invoke("get", { id: created.id })).form.status, "draft");
+
+  // Completing the options allows publish to succeed.
+  await invoke("update", {
+    id: created.id,
+    questions: [
+      { id: "q0", type: "singleChoice", title: "已补齐", options: [{ id: "a", label: "甲" }, { id: "b", label: "乙" }] },
+      { id: "q1", type: "multiChoice", title: "已补齐", options: [{ id: "o1", label: "选项甲" }, { id: "o2", label: "选项乙" }] },
+      { id: "q2", type: "dropdown", title: "已补齐", options: [{ id: "d1", label: "一" }, { id: "d2", label: "二" }] },
+    ],
+  });
+  const published = (await invoke("publish", { id: created.id })).form as FormRecord;
+  assert.equal(published.status, "published");
+});
+
+test("a malformed paid reply is editable, stays incomplete, and is not charged again on handoff replay", async t => {
+  const home = await mkdtemp(join(tmpdir(), "form-handoff-retry-"));
+  const store = openFormStore(home, "p");
+  t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
+  let calls = 0;
+  const action = formContentActions.receive;
+  const handler = createFormContentHandlers(ownFormStores(run => run(store)), { async complete() {
+    calls++;
+    return { text: "First line\n\n  Second line", json_invalid: true, validateResult() {} };
+  } }).find(binding => binding.capability_id === action.capability_id)!;
+  const harness = createIsolatedPluginHarness({ plugins: [{ id: FORM_PLUGIN_ID,
+    actions: [{ ...action, provider: { kind: "plugin", plugin_id: FORM_PLUGIN_ID, provider_id: FORM_PLUGIN_ID, project_id: "p" }, availability: { available: true } } as ActionView],
+    invoke: (_reference, input, caller) => handler.handle({ ...caller, async beforeEffect() {} }, input),
+  }] });
+  const input = { title: "Source handoff", body: "Background only.\r\n\r\nKeep  the  spacing.", request_id: "workflow:empty:1" };
+  const receive = (signal?: AbortSignal) => harness.actions.invoke({ actor_id: "owner", project_id: "p", audience: "workflow",
+    principal: { kind: "human", entry: "workbench" }, permissions: FORM_ACTION_PERMISSIONS, signal }, action, input);
+  await assert.rejects(receive(), { code: "form.invalid" });
+  await assert.rejects(receive(), { code: "form.invalid" });
+  assert.equal(store.received(input.request_id), null);
+  assert.equal(store.list().length, 1);
+  const draft = store.list()[0]!;
+  assert.equal(draft.description, "First line\n\n  Second line");
+  assert.equal(draft.source_text, input.body);
+  store.update(draft.id, { questions: [{ title: "Reviewed question", type: "text" }] });
+  assert.equal((await receive()).subject.id, draft.id);
+  assert.equal(store.received(input.request_id)?.id, draft.id);
+  store.update(draft.id, { questions: [] });
+  assert.equal((await receive()).subject.id, draft.id);
+  assert.equal(calls, 1);
 });

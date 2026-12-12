@@ -1,3 +1,4 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -51,7 +52,7 @@ test("B35-R5 the same Home reopens its Assistant work with the picture and the o
   assert.equal(uploaded.status, 200);
   const { material: document }: { material: AssistantMaterial } = await uploaded.json();
   assert.ok(document.file_attachment);
-  const sent = await request("/api/assistant/send", { text: "图里有什么？", request_id: "image-restart-send-1", scope: { kind: "personal" },
+  const sent = await request("/api/assistant/send", { text: "图里有什么？", request_id: "image-restart-send-1", scope: PERSONAL_SPACE_PROJECT_ID,
     materials: [material, { ...document, text: "WRONG_CLIENT_TEXT" }] });
   assert.equal(sent.status, 200);
   const started: AssistantSendResult = await sent.json();
@@ -70,7 +71,7 @@ test("B35-R5 the same Home reopens its Assistant work with the picture and the o
   const image = await request(imagePath);
   assert.equal(image.status, 200); assert.deepEqual(await image.json(), { image: { media_type: "image/png", data } });
   assert.ok(server && host); await server.close(); await host.close();
-  const database = new DatabaseSync(join(home, "assistant", "assistant.db"), { readOnly: true });
+  const database = new DatabaseSync(join(home, "home", "home.db"), { readOnly: true });
   try {
     assert.equal(database.prepare("PRAGMA user_version").get()?.user_version, 1);
     const row = database.prepare("SELECT body FROM assistant_rounds WHERE work_id=?").get(started.work.work_id) as { body: string };
@@ -86,7 +87,7 @@ test("B35-R5 the same Home reopens its Assistant work with the picture and the o
   assert.equal(reopened.work.work_id, before.work.work_id);
   assert.equal(reopened.rounds[0]?.run_id, before.rounds[0]?.run_id);
   assert.equal(reopened.rounds[0]?.materials[0]?.material_id, material.material_id);
-  assert.equal(reopened.rounds[0]?.materials[0]?.expired, undefined, "the persisted material is not marked as gone");
+  assert.equal((reopened.rounds[0]?.materials[0] as { expired?: unknown } | undefined)?.expired, undefined, "the persisted material is not marked as gone");
   assert.equal(reopened.rounds[0]?.materials[1]?.material_id, document.material_id);
   const doc = `${path}/materials/${document.material_id}`;
   const preview = await (await request(doc)).json();

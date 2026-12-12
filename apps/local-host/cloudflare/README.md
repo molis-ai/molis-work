@@ -12,6 +12,8 @@ Use Worker Secrets, never committed files, for:
 - `OAUTH_APPS`: JSON object keyed by service ID. Each entry contains `clientId`, `clientSecret` where required, and optional provider `settings`. Example shape: `{ "asana": { "clientId": "...", "clientSecret": "..." } }`. Include only configured/approved apps. Google services may use the same Molis app registration but have separate entries and scopes.
 - `OAUTH_APP_<SERVICE_ID>`: preferred for adding/updating a single service without replacing the existing map (uppercase, hyphens replaced with underscores; for example `OAUTH_APP_GITHUB`). Value is one complete JSON app entry, `{ "clientId": "...", "clientSecret": "..." }`. This overrides that service in `OAUTH_APPS`, including when invalid; fields are never merged with old credentials. Leave existing Google entries and `ENVELOPE_KEY` untouched when adding other providers.
 
+The release profile is a nonsecret `vars` entry in `wrangler.jsonc` (`MOLIS_WORK_RELEASE_PROFILE`, here `release`); it selects which app Secrets the Worker reads (`apps/local-host/src/release-profiles.json`). A Worker without a known profile answers every request, `/health` included, with `503 not_configured`; there is no fallback to the developer profile.
+
 Register `https://auth.molis.ai/callback` as the allowed redirect URL with each provider. Complete the provider's brand/domain/scope/distribution review; having a client ID alone does not establish approval. Do not use placeholder privacy-policy URLs.
 
 From the repository root:

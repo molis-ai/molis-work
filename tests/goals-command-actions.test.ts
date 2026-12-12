@@ -35,8 +35,8 @@ test("Goals work actions keep atomic reports, original receipts, user authority,
     ? { available: false, code: "actions.plugin_disabled", reason: "操作停用" } : { available: true } });
   const actor_id = "runtime:commands:session", actor_kind = "runtime" as const, project_id = project.project_id, goal_id = "COMMAND-GOAL";
   const actions = bindActionClient(host.actionClient(ref), () => ({ actor_id: "runtime:commands", audit_actor_id: actor_id,
-    actor_kind, audience: "agent", principal: { kind: "assistant" }, project_id: project.project_id, permissions: ["goals:read", "goals:write"] }));
-  const typed = host.client(ref), management = managementGoals(host.actionClient(ref), project_id);
+    audience: "agent", principal: { kind: "assistant" }, project_id: project.project_id, permissions: ["goals:read", "goals:write"] }));
+  const management = managementGoals(host.actionClient(ref), project_id);
   const state = () => actions.invoke(goalsActions.state, { goal_id });
   try {
     await actions.invoke(goalsActions.create, { goal_id, title: "实际工作闭环", outcome: "保留用户验收", idempotency_key: "create",
@@ -57,7 +57,7 @@ test("Goals work actions keep atomic reports, original receipts, user authority,
       fields: { body: "旧回执和原文保留" } }] };
     const before = (await state()).goal_event_cursor;
     await assert.rejects(actions.invoke(goalsActions.report, { ...report, idempotency_key: "bad-batch",
-      events: [...report.events, { ...report.events[0]!, type_id: "missing" }] }));
+      events: [...report.events, { ...report.events[0]!, type_id: "missing" }] }), { code: "goals.event_type.version_not_found" });
     assert.equal((await state()).goal_event_cursor, before, "an invalid batch must not partially save its first fact");
     const recorded = await management.invoke(goalsActions.report, report);
     assert.equal(recorded.events.length, 1); assert.equal(recorded.events[0]?.actor_id, LOCAL_PERSON_ACTOR_ID);
@@ -92,7 +92,9 @@ test("Goals work actions keep atomic reports, original receipts, user authority,
     assert.equal(await otherCaller.invoke(goalsActions.progressReceipt, { ...receiptQuery, actor_id } as never), null);
     await actions.invoke(goalsActions.create, { goal_id: "OTHER-GOAL", title: "另一个目标", idempotency_key: "other-goal" });
     assert.equal(await actions.invoke(goalsActions.progressReceipt, { ...receiptQuery, goal_id: "OTHER-GOAL" }), null);
-    await assert.rejects(actions.invoke(goalsActions.progress, { ...progress, idempotency_key: "stale-progress", expected_goal_cursor: before }));
+    // D6 / P1-06 (#2829): a progress summary written against an older Goal cursor is not refused; the latest write is recorded.
+    const staleProgress = await actions.invoke(goalsActions.progress, { ...progress, idempotency_key: "stale-progress", expected_goal_cursor: before });
+    assert.equal(staleProgress.progress_summary.actor_id, actor_id);
     const opened = await actions.invoke(goalsActions.concern, { goal_id, idempotency_key: "open", action: "open", title: "补齐说明",
       statement: "交付还需复查", blocks_closure: true, scope: { requirement_ids: ["human"] } });
     const asked = await actions.invoke(goalsActions.requestDecision, { goal_id, idempotency_key: "ask", purpose: "action",
@@ -109,7 +111,7 @@ test("Goals work actions keep atomic reports, original receipts, user authority,
     assert.equal(namedUser.replayed, true);
     assert.deepEqual(namedUser.events.map(event => [event.actor_id, event.actor_kind]), runtimeRecorded.events.map(event => [event.actor_id, event.actor_kind]));
     assert.notEqual(namedUser.events[0]?.actor_kind, "user");
-    await assert.rejects(actions.invoke(goalsActions.citeDecision, { goal_id, decision_id: "fabricated", idempotency_key: "fake" }));
+    await assert.rejects(actions.invoke(goalsActions.citeDecision, { goal_id, decision_id: "fabricated", idempotency_key: "fake" }), { code: "goals.event_decision.not_found" });
     const incomplete = await actions.invoke(goalsActions.close, { goal_id, kind: "complete", reason: "申请收尾", idempotency_key: "blocked", ...versions });
     assert.equal(incomplete.completion_applied, false); assert.ok(incomplete.unmet_reasons.length > 0);
     const decision = await host.withProject(ref, runtime => goalApplicationOf(runtime).goalEvents.recordTrustedDecision({ project_id, goal_id,
@@ -151,7 +153,7 @@ test("Goals work actions keep atomic reports, original receipts, user authority,
       const replay = await managementGoals(restarted.actionClient(ref), project_id).invoke(goalsActions.report, report);
       assert.equal(replay.replayed, true); assert.equal(replay.events[0]?.event_id, recorded.events[0]?.event_id);
       assert.equal(replay.goal_event_cursor, beforeDenied, "retry after restart must not append another report");
-      assert.deepEqual(await bindActionClient(restarted.actionClient(ref), () => ({ actor_id: "runtime:commands", audit_actor_id: actor_id, actor_kind, audience: "agent", principal: { kind: "assistant" }, project_id, permissions: ["goals:read"] })).invoke(goalPluginActions.receipt, receiptQuery), receipt);
+      assert.deepEqual(await bindActionClient(restarted.actionClient(ref), () => ({ actor_id: "runtime:commands", audit_actor_id: actor_id, audience: "agent", principal: { kind: "assistant" }, project_id, permissions: ["goals:read"] })).invoke(goalPluginActions.receipt, receiptQuery), receipt);
     } finally { await restarted.close(); }
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });

@@ -4,7 +4,7 @@
 
 让 Module、Host、Plugin 和 App 通过一致的输入输出协作。这里提供真实的公共类型、schema 和解析规则，而不是功能实现。
 
-包名：`@molis-ai/molis-work-contracts`。工作区内部包，通过仓库构建和 Host 装配使用。
+包名：`@molis-ai/molis-work-contracts`。面向插件作者与平台共用的公开合同包（当前导出的 [package.json](package.json) `exports` 共 100 个 key / 99 个子路径，零工作区依赖）。
 
 
 Home 插件的 `PluginDatabaseDeclaration` / `PluginDatabase` 从 `platform/plugin` 导出，`PluginStartContext.provider_id` 区分公共提供方与安装身份；`services.artifacts` 可缺省，Home 没有项目成果服务。`BoundActionClient.invoke` 支持仅限可信 Host 的控制参数，保留父子取消和 beforeEffect 授权链，页面来源通过 `page_context` 单独传递。详见 [作者合同](../../docs/platform/PLUGIN-DEVELOPMENT.md#插件安装表分区运行与插件-sqlite)。
@@ -36,9 +36,10 @@ Home 插件的 `PluginDatabaseDeclaration` / `PluginDatabase` 从 `platform/plug
 | [src/platform/plugin-manifest.ts](src/platform/plugin-manifest.ts) | Plugin Manifest 与各项声明 |
 | [src/platform/plugin-host-services.ts](src/platform/plugin-host-services.ts) | 插件拿到的平台服务（`PluginHostServices`） |
 | [src/platform/plugin-routes.ts](src/platform/plugin-routes.ts) | 插件路由的请求、回应与执行控制 |
-| [src/platform/plugin-package.ts](src/platform/plugin-package.ts) | 签名包与包内文件：代码包 `PLUGIN_PACKAGE_FILES`、内容包 `CONTENT_PACKAGE_FILES` |
+| [src/platform/plugin-package.ts](src/platform/plugin-package.ts) | 插件包与包内文件：代码包 `PLUGIN_PACKAGE_FILES`、内容包 `CONTENT_PACKAGE_FILES`（无插件版本号、无运行期签名） |
 | [src/platform/json.ts](src/platform/json.ts) | `JsonValue` 与 `JsonSchema`；`platform/json` 子路径的入口 |
 | [src/platform/app-host.ts](src/platform/app-host.ts) | Host Client 与 capability 契约 |
+| [src/platform/loopback.ts](src/platform/loopback.ts) | 本机地址的唯一一份（S-09）：判定（`isLoopbackHostname`、`isLoopbackHttpUrl`、`isLoopbackHttpOrigin`、`loopbackHost`、`isPersonalNetworkAddress`；公网 DNS 不答的本机与局域网名字 `isLocalOnlyHostname`，C-04 按名字先拒时唯一的一份后缀清单）与构造（`LOOPBACK_BIND_HOST`、`LOOPBACK_HOSTNAMES`、`DEFAULT_HOST_PORT`、`loopbackOrigin(port, { hostname?, scheme? })`）；无依赖、无副作用 |
 | [src/platform/local-process.ts](src/platform/local-process.ts) | C-06 的环境变量名单（`launch`、`redirect` 两组，`startupCodeGroup`、`isStartupCodeVariable`）与本机程序继承的环境（`hostChildEnvironment`、`inheritableEnvironment`、`absoluteSearchPath`）；无依赖、无副作用，Host 与 Agent 宿主共用一份 |
 | [package.json](package.json) | 完整公共 exports |
 
@@ -46,7 +47,7 @@ Home 插件的 `PluginDatabaseDeclaration` / `PluginDatabase` 从 `platform/plug
 
 ## 接入与边界
 
-公共子路径以 `package.json` 的 `exports` 为准。其中部分表达未来能力。合同包无数据库或网络依赖，业务类型按领域子路径导出。
+公共子路径以 [package.json](package.json) 的 `exports`（100 个 exports key / 99 个子路径）为准。合同包无数据库或网络依赖，业务类型按领域子路径导出。
 
 工作区依赖：无。其他运行依赖见 [package.json](package.json)。
 
@@ -69,25 +70,23 @@ node scripts/run-tests.mjs tests/plugin-authoring.test.ts
 
 ## 开发要求
 
-A plugin’s optional `supersedes` field names one predecessor UUID for the protected installation confirmation. The field alone confers no permission.
+总览读取与到期登记列表共用 `platform/refresh` 的 `PageRequest`、`Page<T>`。调用方传每页条数，末页返回 `next_cursor: null`。 列表停在中途必须说出来：`next_cursor` 接着读；主人省掉、哪一页也读不到的条数记在 `omitted`。对象正文 `ActionSubjectContext` 同样用 `truncated` 加可选 `omitted`（按码点）。
 
 对象状态协议使用现 `molis.subject-reference.v1` 输入及独立 `molis.subject-state.v1` 输出，严格单条 `{subject_id}` 返回 `{subject,state}`。`deleted` 仅指当前已获授权主人确认无此记录，不是永久墓碑；状态协议不回正文、不授读取权限，也不证明历史安装代。正文协议原 strict shape 保持。
 
-`memory.learning.enqueue/run/form@1` 是 plugin-only、concurrent、metered commands，只交换 Session/Run/task refs。permissions=[] 不授予通用记忆写权限：仍经过 issued caller、原 registration、当前 grant、受保护原件及冻结 Run 配方与当前策略。`assert_memory_sources_current` 只收紧来源，绑定客户端对旧、新同步 checker 求交；不进 JSON 或持久数据。
+`memory.learning.enqueue/run/form` 是 plugin-only、concurrent、metered commands，只交换 Session/Run/task refs。permissions=[] 不授予通用记忆写权限：仍经过 issued caller、原 registration、当前 grant、受保护原件及冻结 Run 配方与当前策略。`assert_memory_sources_current` 只收紧来源，绑定客户端对旧、新同步 checker 求交；不进 JSON 或持久数据。
 
 `AgentMemoryRecallFact.retrievals` 可选携带 SDK 已脱敏的 `attempts` 与 `cost`，按 App 的 snake_case 公开；尝试顺序、主算法失败/备用来源和原成本保持，不含正文或路径。未提供的用量保持缺省，物理读取的 `unknown` 与 `complete: false` 不转为零或成功。检索 `ready` 只表示备妥，实际派发仍由原 `contexts` 的 call/receipt 与状态证明；此合同不提供 fallback 配置或执行能力。
 
-插件同步集合/快照合同从 `/platform/plugin` 导出；spaceId 级配置格式从 `/modules/sync-replication` 导出。校验不负责授权、持久化或传输，详见[同步接入规范](../../skills/molis-plugin-dev/sync.md)。
+插件同步集合/快照合同从 `/platform/plugin` 导出；spaceId 级配置格式从 `/modules/sync-replication` 导出。校验不负责授权、持久化或传输，详见。
 
-`/platform/settings` 提供设置条目、读写输入及共用返回的合同。动作输入只携带设置键和修改内容，主人和项目从可信上下文获得。写入用读到的 revision 与 `request_id`，返回同一事务内回读的有效值。接入见 [SDK 的设置说明](../plugin-sdk/README.md#设置)。
+`/platform/settings` 提供设置条目、读写输入及共用返回的合同。动作输入只携带设置键和修改内容，主人和项目从可信上下文获得。写入动作携带 `request_id` 并在同一事务内回读生效值，同时返回被覆盖层的原值 `previous` 供一键撤销；可选 `expected_revision` 仅作为观察/三方合并基线，不以单人 CAS 阻断单机保存或丢弃已生成的付费 AI 成果；取消与撤权止写由 `beforeEffect()` 统一守卫（`C-09`）。按决定 88（裁定 28 D6）的封闭白名单评审规则，本机 `expected_revision` / `expected_version` 冲突拒写**仅允许**用于 `grant`（权限授予）、`acceptance`（本人验收决定，`S-acceptance-person-decides`）以及 `C-12` 多端云同步真并发冲突。接入见 [SDK 的设置说明](../plugin-sdk/README.md#设置)。
 
-`/platform/blueprints` 提供场景包正文的 `Blueprint`、`BlueprintPart`、`BlueprintProposal` 和 `BLUEPRINT_LIMITS`。正文的校验由 SDK 共用，场景身份由外层调用方给出。见 [SDK 的场景包正文说明](../plugin-sdk/README.md#场景包正文)。
+`/platform/blueprints` 提供场景包正文的 `Blueprint`、`BlueprintPart` 和 `BlueprintProposal`。正文的校验由 SDK 共用，场景身份由外层调用方给出。见 [SDK 的场景包正文说明](../plugin-sdk/README.md#场景包正文)。
 
 `/modules/characters` 的 `characterRoleActions` 定义角色模板采用和同主人批读。新建交模板，复用交固定的个人版本或项目成员的两项观察值；来源只是记录。声明尚未绑定角色层次服务，项目和调用者由实际主人从可信上下文取得。
 
 `/services/blueprints` 的 `blueprintActions` 定义草稿、预览、应用、回读、撤销、移除和另存，供场景服务登记。通用内容采用从 `/platform/blueprints` 取来源、选择、批读和撤销合同，正文 schema 由声明的主人给出。按操作和请求键回读的是原回执，当前状态独立返回。
-
-`/services/home` 的 `homePageActions` 定义生成首页的版本、文件、试用、采用与恢复。草稿采用用固定通用回执，`subject.id` 和数字 `revision` 给出页面与保存时的固定版本。保存不批准动作或切换首页；`home.read` 的批准回读用 `by: "approval_request"` 与草稿采用回读区分，可在同一批中并列。真实首页主人会接入权限、版本核对和文件送达。
 
 同步声明解析与依赖展开实现在 plugin-sdk；空间策略解析实现在 sync-replication。这里不定义同步 Error 子类，失败统一使用各 owner 声明的 ActionError。
 
@@ -97,13 +96,14 @@ A plugin’s optional `supersedes` field names one predecessor UUID for the prot
 
 `ProjectReplicaDefinition.beforeClear` 在目标事务内、删除任何 owner 行之前校验刚读取的本机事实，替换与墓碑都须经过；不授予执行权限。`ProjectReplicaTable.journalColumns` 可把 UPDATE 日志限定在已声明的内容列，INSERT/DELETE 仍保留。owner 的 `restore` 只能消费同事务捕获一次的本机状态，不能从网络恢复运行绑定。
 
-- 负责：Module、Service、Platform 的公开合同子路径：类型、schema 与负载解析规则（Manifest 的解析与版本比较、动作、Agent、方法的声明检查、逐行文本比较、动作的两个绑定函数 `bindPluginActionRoute` 与 `bindOwnerPluginAction` 都在 plugin-sdk，不在这里；比较结果与行的类型 `TextDiff`、`TextDiffRow` 等留在这里）。动作输入的类型工具也在这里：`platform/action-input.ts`，经 `platform/actions` 转出，有 `InferActionInput`、`FlatUnion`、`bindActionHandler`、`inputSchemaFor`。
+- 负责：Module、Service、Platform 的公开合同子路径（100 个 exports key / 99 个子路径）：类型、schema 与负载解析规则（Manifest 的解析、动作、Agent、方法的声明检查、逐行文本比较、动作的两个绑定函数 `bindPluginActionRoute` 与 `bindOwnerPluginAction` 都在 plugin-sdk，不在这里；比较结果与行的类型 `TextDiff`、`TextDiffRow` 等留在这里）。动作输入的类型工具也在这里：`platform/action-input.ts`，经 `platform/actions` 转出，有 `InferActionInput`、`FlatUnion`、`bindActionHandler`、`inputSchemaFor`。
 - 不负责：业务实现、数据库、网络客户端、App 或插件实现。
-- 公开入口：`@molis-ai/molis-work-contracts`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/platform/package`。
+- 公开入口：`@molis-ai/molis-work-contracts`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入），各子路径见 `package.json` 的 `exports`。
 - 依赖：不依赖任何工作区包，也不依赖 App、业务实现、数据库或网络客户端（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 2 节）；所有包都依赖它。
 - 不变量：
+  - `expected_*` 冲突拒写封闭白名单（决定 88 / 裁定 28 D6 / `P1-06`；规则只写在这里，代码里没有对应常量）：仅允许 **权限授予（`grant`）**、**受保护本人验收决定（`S-acceptance-person-decides`）** 与 **C-12 云端多端同步真并发冲突** 保留因过时 `expected_version` / `expected_revision` / `expected_content_hash` 拒写的语义；其余一切单机写动作均将 `expected_*` 视为可选观察/合并基线（单人保存不因过时版本阻断，权限收窄/撤权与停止核销尤不得被过时版本挡回，取消/撤权止写统一由 `beforeEffect()` 守卫 `C-09`）。
   - 公开状态表在 `/platform/state-vocabulary`，消费者的状态类型从它派生。家族由 `/platform/ui` 提供。 回归见 [security-invariants-state-machine-declarations.test.ts](../../tests/security-invariants-state-machine-declarations.test.ts)。
-  - `PluginConsentRecord` 只有常开以外的三种声明同意（默认连线、默认输入组、本机目录）；签名包按空间安装与运行，没有跨空间的项目同意（第 109-3 批）。
+  - `PluginConsentRecord` 只有常开以外的三种声明同意（默认连线、默认输入组、本机目录）；插件包按空间安装与运行，没有跨空间的项目同意。
   - 不依赖任何其他工作区包；按显式子路径导出，不做根 barrel。
   - 结果合同读写都只认现行取值：开发前阶段直接改 v1 基线与所有消费者，不做旧数据迁移，schema 里不留历史取值。
   - 动作的 `effect` 必填，五类之一（`EFFECT_CLASSES`）；不按 id 推断。「不能撤回」只看 `isIrreversible(effect)`（`external_send` 或 `destructive`）；`external` 是另一个字段。
@@ -113,16 +113,16 @@ A plugin’s optional `supersedes` field names one predecessor UUID for the prot
   - 动作输入的类型工具只有类型和两个小函数，不加第三方依赖：外部作者只装 contracts 和 plugin-sdk（`specs/action-input-contracts/spec.md` §4.1）。
   - 公开合同的动作（`services/*`、`modules/*` 和共享帮手）要留手写接口，schema 包 `inputSchemaFor`；包内部的动作要从 schema 推。共享帮手已经包上（N22-02），`services/*`、`modules/*` 的定义还没有（N22-03）；帮手里没包的是 `artifact` 三个（§4.4）和 `run.control`（等 S0）。帮手自己的 schema 用 `platform/object-schema.ts` 的 `objectSchema` 保留字面量，它不进公开子路径。两种写法的取舍和过不了的名单在 §4.4。`inputSchemaFor` 没有关掉的参数，过不了就改接口或 schema，或者带理由进名单。
   - 导出的 schema 常量和帮手的类型是公开 API，加 `as const` 或改 `const` 泛型都要在 PR 里写对调用方的影响（API 快照已随 `113-2` 退役）。
-  - Projects 的 `renameProject` 第四参为必填的原始名称观察值；Host HTTP、Workbench 表单和进程内调用同步更新。缺失或过期值按 `catalog.project_name_conflict` 拒绝，不提供旧签名别名或用新读取替换旧观察。
+  - Projects 的 `renameProject` 第四参 `expectedDisplayName` 是编辑方观察到的原始名称（可选，仅作观测基线；单人本机保存不因过期而拒绝）；Host HTTP、Workbench 表单和进程内调用同步传入。
   - 项目目录的七个动作（`projectDirectoryActions`）和最近资料的两个动作（`materialRecentActions`）现在只声明，还没有提供方登记，调用得到 `actions.missing`。`ProjectDirectories.source_links` 只有 id 没有路径；目录的 `state` 只有 `ok`、`missing`；撤权按调用方的授权算，不是目录的状态；`projects.directory_revoked` 回答冻结轮次用到已经移除的目录。`MaterialOrigin` 的 `unmapped` 只用于 `source: "directory"`，这时不带 `directory`。规则见 [公共来源与呈现合同](../../specs/shared-sources-and-surfaces/spec.md)。
-  - `services/skills` 的 Skill 目录四个动作（`skillCatalogActions`，提供方 `system.skills`）与导入两个动作（`skillImportActions`，由 `plugin-install` 提供方登记，导入就是安装）已由宿主登记（第 08 批 #1984）。范围、操作者、调用方的安装从调用上下文来，输入 schema 都不收；`skills.body.read@1` 一次收 1～`SKILL_BODY_READ_MAX_REFS` 个 `SkillRef`，逐项回答正文或 `SkillReadRefusal`，不换成别的版本；目录项不带正文。规则见 [技能包合同稿](../../specs/skill-packs/contract-design.md) 第 6～8 节。
-  - 能力包：上报协议在 `platform/kit-report`（两个合同类型、`defineKitReportAction`、条目类型与封闭 schema、`KIT_TOOL_ORIGINS`），它单独一个子路径、不经 `platform/actions` 转出，因为它用技能目录的条目，而 `services/skills` 引 `platform/actions`；汇总的 `kit.catalog.list@1`（`services/kit`，提供方 `system.kit`）只声明，还没有提供方登记。包不存、不登记，状态从内容读出；条目 schema 没有放正文、凭据、端点或路径的字段。点名名单是宿主写的调用上下文字段（`ActionCallContext.named_skills` 绑定安装与动作，`skill_round` 只在宿主对 `system.skills` 的调用上），动作输入里的 `SkillRef`（如工作执行方 `run.start` 的 `skills`）不算点名；`SkillRef` 的封闭 schema 在不公开的 `services/skill-ref-schema.ts`，`services/skills` 以 `SKILL_REF_SCHEMA` 公开。改动后跑 `node scripts/run-tests.mjs tests/capability-pack-contract.test.ts`。规则见 [能力包合同稿](../../specs/capability-pack/contract-design.md) 第 2、4 节。
-  - 智能呈现的声明在 `platform/presentation`（Manifest 的 `presentation` 字段引用它），组合服务的合同在 `services/surface-composition`（C-2、C-3）。`surfaces.compose@1`、`surfaces.correct@1` 由 `system.surfaces` 登记；SDK 的 `parsePluginManifest` 用 `validatePresentationDeclaration` 查 `presentation`。values 与概况动作的 schema 只用 `JsonSchema` 有的写法，字段组合（`stale` 必有 `read_at`、概况的 `start` 是声明的子集）由 SDK `/presentation` 的共用校验查。描述里给人看的字是 `OwnedTextRef`；`excluded` 的件数和插件 id 只给 user 受众，这是服务的规矩，schema 两种都收。挂载位不另起声明：`UiSlotDescriptor`（`platform/ui`）上可选的 `accepts_forms`、`max`、`refuse_kinds` 说平台按形态往这个 slot 放别人的什么，没有 `accepts_forms` 的 slot 平台什么都不放；组合服务的位置叫 `plugin-slot`，带 `plugin_id` 和 `slot_id`。平台的关系类型只有 `modules/context-ledger` 的 `CONTEXT_RELATION_TYPES`，placement 的两种边从它取名。状态环的取值（`STATE_RING_FAMILIES`）在 `platform/ui-state-rings.ts`，经 `platform/ui` 转出，画法留在 SDK 的 `/ui`。规则见 [公共来源与呈现合同](../../specs/shared-sources-and-surfaces/spec.md) 第 5～7 节。
+  - `services/skills` 的 Skill 目录四个动作（`skillCatalogActions`，提供方 `system.skills`）与导入两个动作（`skillImportActions`，由 `plugin-install` 提供方登记，导入就是安装）已由宿主登记（第 08 批 #1984）。范围、操作者、调用方的安装从调用上下文来，输入 schema 都不收；`skills.body.read` 接收调用方选定的非空 `SkillSelection` 列表，逐项回答正文或 `SkillReadRefusal`，不换成别的技能；目录项不带正文。规则见 [技能包合同稿](../../specs/skill-packs/contract-design.md) 第 6～8 节。
+  - 能力包：上报协议在 `platform/kit-report`（两个合同类型、`defineKitReportAction`、条目类型与封闭 schema、`KIT_TOOL_ORIGINS`），它单独一个子路径、不经 `platform/actions` 转出，因为它用技能目录的条目，而 `services/skills` 引 `platform/actions`；汇总的 `kit.catalog.list`（`services/kit`，提供方 `system.kit`）只声明，还没有提供方登记。包不存、不登记，状态从内容读出；条目 schema 没有放正文、凭据、端点或路径的字段。点名名单是宿主写的调用上下文字段（`ActionCallContext.named_skills` 绑定安装与动作，`skill_round` 只在宿主对 `system.skills` 的调用上），动作输入里的 `SkillSelection`（如工作执行方 `run.start` 的 `skills`）不算点名；`SkillRef` 和 `SKILL_REF_SCHEMA` 仅标识插件 UUID 与技能 ID。目录给出的 `SkillSelection` 只多一个安装 ID（技能只留最新一版，决定 70），读技能和委派沿用这份选择，依 `SKILL_SELECTION_SCHEMA` 核对。改动后跑 `node scripts/run-tests.mjs tests/capability-pack-contract.test.ts`。规则见 [能力包合同稿](../../specs/capability-pack/contract-design.md) 第 2、4 节。
+  - 智能呈现的声明在 `platform/presentation`（Manifest 的 `presentation` 字段引用它），组合服务的合同在 `services/surface-composition`（C-2、C-3）。`surfaces.compose`、`surfaces.correct` 由 `system.surfaces` 登记；SDK 的 `parsePluginManifest` 用 `validatePresentationDeclaration` 查 `presentation`。values 与概况动作的 schema 只用 `JsonSchema` 有的写法，字段组合（`stale` 必有 `read_at`、概况的 `start` 是声明的子集）由 SDK `/presentation` 的共用校验查。描述里给人看的字是 `OwnedTextRef`；`excluded` 的件数和插件 id 只给 user 受众，这是服务的规矩，schema 两种都收。挂载位不另起声明：`UiSlotDescriptor`（`platform/ui`）上可选的 `accepts_forms`、`max`、`refuse_kinds` 说平台按形态往这个 slot 放别人的什么，没有 `accepts_forms` 的 slot 平台什么都不放；组合服务的位置叫 `plugin-slot`，带 `plugin_id` 和 `slot_id`。平台的关系类型只有 `modules/context-ledger` 的 `CONTEXT_RELATION_TYPES`，placement 的两种边从它取名。状态环的取值（`STATE_RING_FAMILIES`）在 `platform/ui-state-rings.ts`，经 `platform/ui` 转出，画法留在 SDK 的 `/ui`。规则见 [公共来源与呈现合同](../../specs/shared-sources-and-surfaces/spec.md) 第 5～7 节。
 
-  - 首页请求可给去重且有界的 `home_order`，范围只及可见插件卡。仅插件组的 `plugin_card` 可带本轮概况、说明的 `OwnedTextRef`，以及绑定确切安装的开始、打开和启用入口。开始分为直接动作和打开同 Manifest 视图的表单，项目成员恢复保留原观察的 `expected_revision`。实际路由和权限由宿主在点击时复核。
+  - 仅插件组的 `plugin_card` 可带本轮概况、说明的 `OwnedTextRef`，以及绑定确切安装的开始、打开和启用入口。开始分为直接动作和打开同 Manifest 视图的表单，项目成员恢复保留原观察的 `expected_revision`。实际路由和权限由宿主在点击时复核。首页块排法（含 `custom_page` 块与 `row_overrides`）收口于 `home_layouts`。
   - 插件的合同（动作、记录、错误码）归插件自己：写在插件包的 `src/contract.ts`、由包的 `./contract` 子路径公开（Shelf 在 `modules/shelf` 的 `./contract`），不放进 contracts，contracts 也不留转发；`tests/plugin-contract-ownership.test.ts` 钉住。`./modules/*` 里留下的是平台的事实（成果库、项目、Characters、情境、系统能力 `functions`、模型提供方、工作区服务等）。跨插件的使用方不 import 提供方的合同，在 Manifest 里按动作 id 消费，源码里自备只写发问所需（id、版本、权限、输入形状）的视图经 `services.actions.invoke` 调，执行时宿主按提供方的定义校验输入、输出与权限。
   - `ActionCallContext.assert_authority_current` 只来自可信宿主和原 dispatcher，必须同步；可选目标与必要权限由当前消费场景/启用声明给出。`bindActionClient` 的 control 尾检只保留真实父调用自己的来源/权限/生命周期，子动作的目标和消费权限仍由绑定 caller 核对；同 caller 的 `retainActionAuthority` 保留来源和目标。`PluginExecutionControl` 不抹除父尾检。无目标尾检仍核原配置权限，不能授予目标权限或复活已结束的调用，不从业务 input、MCP `_meta` 或 run state 读取。
-  - 文字引用（`platform/ui-text.ts`，经 `platform/ui` 转出）分两个形状：声明位置的 `TextRef` 没有 `owner`，写了就被 `TEXT_REF_SCHEMA` 拒绝；`OwnedTextRef` 是平台从可信目录绑好主人之后的。`OWNED_TEXT_REF_SCHEMA` 由前者加 `owner` 得来，不复制属性；数字上限只写在 `TEXT_REF_LIMITS`。`JsonSchema` 写不出联合，字段组合不归 schema 管。改动后跑 `node scripts/run-tests.mjs tests/ui-text-ref-contract.test.ts`。
+  - 文字引用（`platform/ui-text.ts`，经 `platform/ui` 转出）分两个形状：声明位置的 `TextRef` 没有 `owner`，写了就被 `TEXT_REF_SCHEMA` 拒绝；`OwnedTextRef` 是平台从可信目录绑好主人之后的。`OWNED_TEXT_REF_SCHEMA` 由前者加 `owner` 得来，不复制属性。`JsonSchema` 写不出联合，字段组合不归 schema 管。改动后跑 `node scripts/run-tests.mjs tests/ui-text-ref-contract.test.ts`。
   - 外观与语言文件的类型（`platform/ui-files.ts`）和展示快照（`platform/ui-environment.ts`）只有类型和现行格式常量；解析和每一条拒绝在插件 SDK 的 `/ui`。每种文件的版本数字只写在 `UI_FORMAT_VERSIONS`，接口的 `format_version` 从它取；快照只有身份和问题，不带令牌值和译文。文字工具（`t`、`say`、`format`）的类型在 `ui-text.ts`，实现同样在 SDK。改动后跑 `node scripts/run-tests.mjs tests/ui-text-files-contract.test.ts`。
   - 统一输入的来源（`platform/composer.ts`，第 10 批 K0）：`composer_source` 动作的输入输出 schema 由平台定死，声明者照抄，SDK 逐字比对；挂载页给的实例选项只是类型，在插件 SDK 的 `/page-globals`。改动后跑 `node scripts/run-tests.mjs tests/security-invariants-composer.test.ts`（`S-composer-source-call`）。
 - 改了公开导出或动作的形状、声明：PR 里写对调用方的影响，仓库内调用方同 PR 改完（公开 API 快照与 `pnpm api:update` 已随 `113-2` 退役）（见 [CONTRACT-CHANGES](../../docs/system/CONTRACT-CHANGES.md)）。
@@ -144,19 +144,19 @@ A plugin’s optional `supersedes` field names one predecessor UUID for the prot
 `PluginModelClient` 的 `images` 只收字节与可选名称，在首次等待前复制；`execution` 保留同次真实推理回执，注入文字替身不伪造。成功结果与可记账失败的 `validateResult()` 必须在原 `beforeEffect()` 之后、同步提交之前调用；它绑定原动作及模型配置，不能跨动作持有。`choices()` 只返回现行模型名称和能力，不给地址或凭据。
 
 
-Agent 子任务列表 `agent.subagents.list.v1@3` 保留 raw `task` 供查看，`continuation_task` 单独报告 `{status:"available",text}` 或 `{status:"unavailable"}`；复用模型材料不得从 raw 字段兜底。严格输出 schema 与版本同步维护。`AgentStartExecution.beforeDispatch` 的可选返回值只承载原调用的一次同步收紧闭包，不是插件 DTO 或新的授权来源。
+Agent 子任务列表 `agent.subagents.list.v1` 保留 raw `task` 供查看，`continuation_task` 单独报告 `{status:"available",text}` 或 `{status:"unavailable"}`；复用模型材料不得从 raw 字段兜底。输出合同与调用方同步维护。`AgentStartExecution.beforeDispatch` 的可选返回值只承载原调用的一次同步收紧闭包，不是插件 DTO 或新的授权来源。
 
 会话生命周期新增三个独立 plugin-only Action：`agent.session.lifecycle.read.v1`、`agent.session.archive.v1`、`agent.session.unarchive.v1`，均只接严格 `[AgentSessionRef]`，只回 `{ session, state: "active" | "archived" }`。owner 留在 Host 鉴权，不从 JSON 接收。原 session/status DTO 和执行 recovery 合同不变。
 
 
 ## 选中资料的派发边界
 
-Host-only `subject_state_capture` / `provideSubjectState` 只交接原注册授权和当前 owner 的同步只读函数；`coding.subject.state@1` 的 JSON 输入输出不变。`disposeDispatch` 只在进程内交给实际 Run，不写入请求、冻结记录或历史。
+Host-only `subject_state_capture` / `provideSubjectState` 只交接原注册授权和当前 owner 的同步只读函数；`coding.subject.state` 的 JSON 输入输出不变。`disposeDispatch` 只在进程内交给实际 Run，不写入请求、冻结记录或历史。
 
-Replica inspectCurrent optionally reads the current authorized portable value without preparing a push. Owner isConcurrentSingleton labels independent creation for display only.
+## Shared collection reads
 
-The shared shell frame sync.status carries only sequence and a null partition. Consumers re-read their authorized projection and ignore unrelated frames.
+Use `PageRequest` and `Page<T>` from `platform/refresh` for candidate and preview collections. The final page has a null cursor. Resume progress also reports collection-wide totals. A complete object context carries its entire content by default. A request with an offset or page size selects a Unicode character range and retains the same object revision. A workspace file read may supply `max_bytes` for that caller’s single read. The side reader uses this to switch to a signed file window.
 
-Project copy owners report original byte lengths and stable digests. Section owners may define a portable fork. The optional discardUnsubmitted port targets one frozen operation with evidence that no server write succeeded. It preserves newer local changes.
+Workflow content stations follow the same page contract. Providers that list existing items receive the page request and the caller’s authority.
 
-A project action may opt into `task_authority` for one scheduled task or workflow. A direct user create derives its object ID from `result_subject`. A run takes its ID from the declared field or calls `bindTaskSubject` with the persisted parent before any effect. Recheck the live signal before commits. Execution grants belong to the project and plugin UUID. They convey no directory, tool or cross-space access. Never issue them for replica import.
+The caller of `knowledge.locate` can set `max_data_chars` for this request. The default includes every authorized outline. The response counts sections omitted under an explicit budget.

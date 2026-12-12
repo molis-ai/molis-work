@@ -10,8 +10,9 @@ import { createPrologueNodeAdapter, PrologueAgentAdapter, type PrologueRuntimePo
 import type { AgentRunRef, AgentSessionRef, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { startModelStandIn } from "./fixtures/model-stand-in.ts";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
-const owner = { project_id: "recovery-board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "recovery-install" };
+const owner = { project_id: "recovery-board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "recovery-install", actor_id: "user" };
 const model = { protocol: "anthropic-compatible", endpoint: "https://127.0.0.1:1/v1/messages", model: "offline-fixture", credential_ref: "fixture" };
 
 test("BL-100: packed SDK crash prefix closes the original pending call, not the later tool-call, after cold restart", { timeout: 60_000 }, async t => {
@@ -34,8 +35,10 @@ test("BL-100: packed SDK crash prefix closes the original pending call, not the 
   const app = { appId: "3ed1a78e-79f1-4c35-b1ae-43938385ec3a", appVersion: "1.0.0" };
   const child = spawn(process.execPath, ["--input-type=module", "--eval", `
     import { AgentReviewQueue, createPrologueNodeAdapter } from '@molis-ai/molis-work-service-agent-host';
+    import { createPermissionService, memoryPermissionDatabase } from '@molis-ai/molis-work-service-permissions';
     const root = ${JSON.stringify(root)};
-    const adapter = await createPrologueNodeAdapter({ app: ${JSON.stringify(app)}, storageRoot: root + '/runtime', reviewQueue: new AgentReviewQueue(),
+    const permissions = createPermissionService(memoryPermissionDatabase());
+    const adapter = await createPrologueNodeAdapter({ permissions, app: ${JSON.stringify(app)}, storageRoot: root + '/runtime', reviewQueue: new AgentReviewQueue({ permissions }),
       modelConfiguration: async () => ({ protocol: 'openai-compatible', endpoint: ${JSON.stringify(endpoint)}, model: 'stand-in', credential_ref: 'fixture' }), resolveCredential: () => 'stand-in-key' });
     const owner = ${JSON.stringify(owner)}, directory = { canonical_path: root, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: 'Pending prefix' });
@@ -78,19 +81,19 @@ test("BL-100: packed SDK crash prefix closes the original pending call, not the 
   const sdk = await createRuntime({ app, host: createNodeHost({ storageRoot: answeredRoot }), preset: "local-agent" });
   try {
     const pending = (await sdk.effects.pendings.readByOrigin({ session: saved.session.session_id, run: saved.ref.run_id }))
-      .find(item => item.kind === "effect-approval" && item.state === "open");
+      .find((item: { kind: string; state: string }) => item.kind === "effect-approval" && item.state === "open");
     assert.ok(pending?.effectRef); assert.equal(pending.origin?.toolCall, "approval-edit");
     assert.notEqual(pending.effectRef.id, "approval-edit", "the effect id is not the tool call id");
     await sdk.effects.pendings.answer(pending.ref, { kind: "effect-approval", answer: "allow" }, await sdk.readClock());
     assert.equal(sdk.effects.get(pending.effectRef)?.state, "authorized");
   } finally { await sdk.shutdown(); }
-  adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app, storageRoot: answeredRoot,
+  adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app, storageRoot: answeredRoot,
     modelConfiguration: async () => { throw new Error("answered history must not request a model"); } });
   const answered = (await adapter.readSession(saved.session)).latest_run!;
   assert.deepEqual(answered.activity.map(item => [item.call_id, item.state]), [["read-source", "completed"], ["approval-edit", "unknown"], ["later-read", "unknown"]]);
   assert.ok(answered.activity.every(item => !item.summary.includes("没有执行")));
   await adapter.close(); adapter = undefined;
-  const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app, storageRoot: join(root, "runtime"),
+  const make = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app, storageRoot: join(root, "runtime"),
     modelConfiguration: async () => { throw new Error("recovery must not request a model"); } });
   for (let read = 0; read < 2; read += 1) {
     adapter = await make();
@@ -135,7 +138,7 @@ for (const result of ["saved", "failed"] as const) {
 
 test("packed SDK: failed terminal ledger and frozen ownership survive restart without provider calls", { timeout: 30_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "molis-sdk-recovery-"));
-  const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "35cf2875-ab8b-4cf1-8deb-c8a1bdf10a68", appVersion: "0.1.0" },
+  const make = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "35cf2875-ab8b-4cf1-8deb-c8a1bdf10a68", appVersion: "0.1.0" },
     storageRoot: join(root, "runtime"), modelConfiguration: async () => model,
     // Private endpoints are rejected by SDK network policy before dispatch.
     resolveCredential: () => "fixture-not-a-real-provider-key" });
@@ -187,7 +190,7 @@ test("packed SDK: failed terminal ledger and frozen ownership survive restart wi
 
 test("RC-08: the recovery report lists the supplements waiting in the session for its next round, from the runtime's own record", { timeout: 30_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "molis-sdk-inputs-"));
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "35cf2875-ab8b-4cf1-8deb-c8a1bdf10a68", appVersion: "0.1.0" },
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "35cf2875-ab8b-4cf1-8deb-c8a1bdf10a68", appVersion: "0.1.0" },
     storageRoot: join(root, "runtime"), modelConfiguration: async () => model, resolveCredential: () => "fixture-not-a-real-provider-key" });
   try {
     const directory = { canonical_path: root, realpath_verified: true };
@@ -222,7 +225,7 @@ test("RC-08: the recovery report lists the supplements waiting in the session fo
 test("RC-09: the next round takes what waits in the session, shows it with its receipt, and takes it once", { timeout: 60_000 }, async () => {
   const provider = await startModelStandIn("stand-in-key", "好的");
   const root = await mkdtemp(join(tmpdir(), "molis-sdk-carry-"));
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "35cf2875-ab8b-4cf1-8deb-c8a1bdf10a68", appVersion: "0.1.0" }, storageRoot: join(root, "runtime"),
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "35cf2875-ab8b-4cf1-8deb-c8a1bdf10a68", appVersion: "0.1.0" }, storageRoot: join(root, "runtime"),
     modelConfiguration: async () => ({ protocol: "openai-compatible", endpoint: provider.baseUrl + "/chat/completions", model: "stand-in", credential_ref: "fixture" }),
     resolveCredential: () => "stand-in-key" });
   const ended = (ref: Parameters<typeof adapter.observe>[0]) => new Promise<Awaited<ReturnType<typeof adapter.read>>>((resolve, reject) => {
@@ -268,7 +271,7 @@ test("incomplete SDK recovery remains readable but refuses a blind restart or st
       recovery: { required: true, reason: "结果未知，需要核对" }, runs: [{ ref, task: "原始要求", started_at: "2026-09-20T00:00:00Z",
         frozen: { role_id: "builder", execution: "workspace-write", model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null,
           directory: { canonical_path: "/tmp/original", realpath_verified: true } } }] }),
-      queued: async () => [{ input_id: "input-1", text: "顺便看注册接口", source: "user" }] },
+      queued: async () => [{ input_id: "input-1", text: "顺便看注册接口", source: "person" }] },
     startAgentRun: async () => { starts++; throw new Error("must not start"); }, shutdown: async () => {},
   };
   const adapter = new PrologueAgentAdapter({ runtime, modelConfiguration: async () => model });
@@ -320,7 +323,7 @@ test("durable interrupted prefix retains content, settled tools and one closed q
       assert.equal(view?.activity.find(activity => activity.call_id === "ask-1")?.state, "unknown");
       assert.equal(view?.awaiting_input.length, 1);
       assert.equal(view?.awaiting_input[0]?.answerable, false);
-      assert.match(view!.usage.unavailable_reason!, /未完整/);
+      assert.equal(view!.usage.unavailable_reason, "interrupted");
       if (closed) assert.match(view!.turns.at(-1)!.text, /已保存的正文/);
       await assert.rejects(adapter.control(ref, { kind: "resume" }), /历史执行没有活动控制句柄/);
     } finally { await adapter.close(); }
@@ -365,7 +368,7 @@ test("a replayed round keeps the step list it last had", async () => {
 
 test("packed SDK: a late stop on an ended live handle preserves later attempts across restart", { timeout: 30_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "molis-sdk-late-stop-"));
-  const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "99bf029c-9a80-4993-a08e-9b1f270a9d01", appVersion: "0.1.0" }, storageRoot: join(root, "runtime"), modelConfiguration: async () => model, resolveCredential: () => "fixture-not-a-real-provider-key" });
+  const make = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "99bf029c-9a80-4993-a08e-9b1f270a9d01", appVersion: "0.1.0" }, storageRoot: join(root, "runtime"), modelConfiguration: async () => model, resolveCredential: () => "fixture-not-a-real-provider-key" });
   let adapter = await make();
   try {
     const directory = { canonical_path: root, realpath_verified: true };
@@ -579,7 +582,7 @@ test("R38-RECOVERY-LIVE-03: closing an inspected interruption refreshes the same
     assert.equal(view.latest_run?.turns[0]?.text, "原要求");
     assert.match(view.latest_run!.turns[1]!.text, /已执行：修改 cart.mjs/);
     assert.equal(view.latest_run!.turns[1]!.kind, "notice");
-    assert.match(view.latest_run!.usage.unavailable_reason!, /中断/);
+    assert.equal(view.latest_run!.usage.unavailable_reason, "interrupted");
     assert.equal(view.latest_run?.ended_at, null, "恢复时刻不能冒充原执行结束时刻");
     assert.equal((await adapter.read(ref)).awaiting_input[0]?.prompt, "是否执行测试？");
     assert.equal(calls, 1);
@@ -609,7 +612,7 @@ for (const restorable of [true, false]) {
           entered.resolve(); await release.promise; titles.set(id, "saved start intent"); throw failure;
         }
         return { run: { ref: { id: `${id}-run-${count}` }, subscribe: () => () => { unsubscribed.push(id + ":events"); }, cancel: async () => {} },
-          control: { state: "running", stop() {}, pause() {}, resume() {}, steer() {}, subscribe: () => () => { unsubscribed.push(id + ":control"); } } };
+          control: { state: "running", stop() {}, pause() {}, resume() {}, steer: async () => ({ steerId: "steer-1", replayed: false }), subscribe: () => () => { unsubscribed.push(id + ":control"); } } };
       }, shutdown: async () => { shutdown++; },
     };
     const adapter = new PrologueAgentAdapter({ runtime, modelConfiguration: async () => model });
@@ -709,3 +712,38 @@ for (const operation of ["recovery", "checkpoint"] as const) {
     } finally { release.resolve(); await pending.catch(() => undefined); await adapter.close(); }
   });
 }
+
+test("restoring material reads and a denial uses exact frozen ids, completed calls and the SDK error code", async () => {
+  const ref = { run_id: "material-run", session_id: "material-session" };
+  const subject = { kind: "page", id: "owner-page" };
+  const materialRef = { subject, pin: { mode: "current" as const, read_revision: "r2" } };
+  const gateway = { provider_id: "system.materials", capability_id: "materials.read", input: { ref: materialRef, mode: "text" } };
+  const read = (id: string, name: string, input: Record<string, unknown>, outcome: "returned" | "failed", text: string) => [
+    { type: "tool-call" as const, call: { id, name, input } },
+    { type: "tool-result" as const, callId: id, name, outcome, text },
+  ];
+  const runtime: PrologueRuntimePort = {
+    sessions: { create: async () => { throw new Error("unused"); }, restore: async () => ({ title: "Sources", owner, runs: [{
+      ref, task: "Read the second document", started_at: "2026-09-20T00:00:00Z",
+      frozen: { role_id: "reader", execution: "read-only", model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: [],
+        text_materials: [{ material_id: "first", title: "同名", material_ref: materialRef, read_revision: "r2" },
+          { material_id: "second", title: "同名" }], budget: null,
+        directory: { canonical_path: "/tmp/original", realpath_verified: true } },
+      events: [
+        ...read("old", "read-capability", gateway, "returned", JSON.stringify({ ref: materialRef, read_revision: "r1", state: "ok", text: "old" })),
+        ...read("fresh", "read-capability", gateway, "returned", JSON.stringify({ ref: materialRef, read_revision: "r2", state: "ok", text: "current" })),
+        ...read("other", "search", { id: "first" }, "returned", JSON.stringify({ text: "同名 first second" })),
+        ...read("failed", "read-round-text", { id: "first", offset: 0 }, "failed", "同名"),
+        ...read("read", "read-round-text", { id: "second", offset: 0 }, "returned", JSON.stringify({ text: "first", next: null })),
+        { type: "failed", error: { code: "EFFECT_NOT_AUTHORIZED", safeMessage: "許可されていません" } },
+      ],
+    }] }) },
+    startAgentRun: async () => { throw new Error("restore must not execute"); }, shutdown: async () => {},
+  };
+  const adapter = new PrologueAgentAdapter({ runtime, modelConfiguration: async () => model });
+  try {
+    const { latest_run } = await adapter.readSession({ session_id: ref.session_id, runtime_id: "prologue" });
+    assert.deepEqual(latest_run?.activity.map(activity => activity.read_material_id), [undefined, "first", undefined, undefined, "second"]);
+    assert.equal(latest_run?.error_code, "EFFECT_NOT_AUTHORIZED");
+  } finally { await adapter.close(); }
+});

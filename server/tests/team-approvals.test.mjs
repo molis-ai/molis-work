@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { discussionAuthority } from '../../apps/sync-worker/fixtures/team-im.mjs';
 import { openWorker } from '../../scripts/bench-personal-sync/worker.mjs';
@@ -10,7 +9,7 @@ test('T6 independent human votes require current Auth policy and stay pinned to 
   state.roles.set('admin', 'ADMIN');
   const actor = token => token === 'alice-second-device' ? 'alice' : token;
   state.roles.set('alice-second-device', 'OWNER');
-  const worker = await openWorker((url, init) => {
+  const worker = await openWorker(async (url, init) => {
     const request = new Request(url, init);
     if (new URL(request.url).pathname !== '/api/v1/users/me') return teamAuth.member(request, Response);
     const token = request.headers.get('Authorization').slice(7);
@@ -23,7 +22,6 @@ test('T6 independent human votes require current Auth policy and stay pinned to 
     return Response.json({ data });
   }, origin, 'work', { teamAuth });
   t.after(worker.close);
-  worker.sql.exec(readFileSync('server/migrations/0004_team_approvals.sql', 'utf8'));
   const tenant = 'team1', project = 'shared', space = 'space_' + createHash('sha256').update(JSON.stringify([origin, 'work', 'TENANT', tenant])).digest('hex');
   const call = (path, input, user = 'alice', method = 'POST') => worker.request('https://sync.test' + path, {
     method, headers: { Authorization: 'Bearer ' + user, 'X-Molis-Team-Id': tenant },
@@ -31,7 +29,7 @@ test('T6 independent human votes require current Auth policy and stay pinned to 
   });
   const ok = async (promise) => { const response = await promise, body = await response.json(); assert.equal(response.status, 200, JSON.stringify(body)); return body; };
   const refuses = async (promise, code) => { const response = await promise; assert.ok(!response.ok); assert.deepEqual(await response.json(), { error: code }); };
-  const selection = { plugin_id: 'io.molis.work.module.projects.v1', publisher_id: 'molis', publisher_signature: 'official-project-catalog-binding', collection_id: 'projects', schema_version: 1 };
+  const selection = { plugin_uuid: 'io.molis.work.module.projects.v1', collection_id: 'projects' };
   await ok(call('/v1/policy', { spaceId: space, revision: 0, selections: [selection] }, 'alice', 'PUT'));
   const policy = await ok(call('/v1/policy', null, 'bob', 'GET'));
   const denied = await call('/v1/policy', { spaceId: space, revision: 1, selections: [] }, 'bob', 'PUT');
@@ -39,7 +37,7 @@ test('T6 independent human votes require current Auth policy and stay pinned to 
   assert.deepEqual(await denied.json(), { error: 'TEAM_POLICY_DENIED' });
   assert.deepEqual(await ok(call('/v1/policy', null, 'bob', 'GET')), policy);
   assert.equal((await ok(call('/v1/policy', policy, 'admin', 'PUT'))).revision, 2);
-  await ok(call('/v1/changes', { namespace: JSON.stringify(Object.values(selection)), policyRevision: 2, mutation: {
+  await ok(call('/v1/changes', { namespace: JSON.stringify([selection.plugin_uuid, selection.collection_id]), policyRevision: 2, mutation: {
     key: project, operationId: 'create', base: 0, value: { format: 1, spaceId: space, project: { id: project, title: project, created_at: 'now', updated_at: 'now' }, plugins: [] },
   }, attachments: [] }));
   const first = { projectId: project, reviewId: 'review-1', version: 'a'.repeat(64), choice: 'accept' };
@@ -55,8 +53,10 @@ test('T6 independent human votes require current Auth policy and stay pinned to 
   }
   state.grants['work.approval.decide'].MEMBER = 'NONE';
   await refuses(vote('bob'), 'TEAM_POLICY_DENIED');
+  assert.deepEqual(await ok(vote('admin')), { userId: 'admin', votes: 2 });
+  await refuses(vote('admin', { choice: 'return' }), 'TEAM_VOTE_CONFLICT');
   state.grants['work.approval.decide'].MEMBER = 'ALL';
-  assert.deepEqual(await ok(vote('bob')), { userId: 'bob', votes: 2 });
+  assert.deepEqual(await ok(vote('bob')), { userId: 'bob', votes: 3 });
   assert.equal((await ok(vote('bob', { version: 'b'.repeat(64) }))).votes, 1);
   await refuses(vote('bob', { projectId: 'unknown' }), 'TEAM_PROJECT_DENIED');
   state.seat = false;

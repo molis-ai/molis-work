@@ -8,8 +8,8 @@ export const EXECUTOR_MODES = [{ id: "discuss", title: "讨论" }, { id: "plan",
 
 /** The six role declarations under `<prefix>.<role>` (a prefix is also the provider id of `roleViews`), for subject kind `kind`. */
 export function roleDefinitions(prefix: string, kind: string, permissions: readonly string[] = []): ActionDefinition[] {
-  const options = (role: WorkExecutorRole) => ({ capability_id: `${prefix}.${role}`, version: 1, title: role, description: `${prefix} ${role}`, permissions, subject_kinds: [kind] });
-  const defined = defineWorkExecutorActions(Object.fromEntries(WORK_EXECUTOR_ROLES.map(role => [role, options(role)])) as Parameters<typeof defineWorkExecutorActions>[0]);
+  const options = (role: WorkExecutorRole) => ({ capability_id: `${prefix}.${role}`, title: role, description: `${prefix} ${role}`, permissions, subject_kinds: [kind] });
+  const defined = defineWorkExecutorActions(Object.fromEntries(WORK_EXECUTOR_ROLES.map(role => [role, options(role)])) as unknown as Parameters<typeof defineWorkExecutorActions>[0]);
   return WORK_EXECUTOR_ROLES.map(role => defined[role] as ActionDefinition);
 }
 
@@ -19,6 +19,6 @@ export const roleOfCapability = (prefix: string, capabilityId: string): WorkExec
 /** The directory rows a provider of the six roles leaves, as the person's client discovers them; `skip` leaves one role out. */
 export function roleViews(pluginId: string, title: string, kind: string, skip?: WorkExecutorRole): ActionView[] {
   return roleDefinitions(pluginId, kind).filter(definition => roleOfCapability(pluginId, definition.capability_id) !== skip)
-    .map((definition): ActionView => ({ capability_id: definition.capability_id, version: definition.version, operation: definition.operation, action: definition.action,
+    .map((definition): ActionView => ({ capability_id: definition.capability_id, operation: definition.operation, action: definition.action,
       provider: { provider_id: pluginId, kind: "plugin", title, plugin_id: pluginId }, availability: { available: true } }));
 }

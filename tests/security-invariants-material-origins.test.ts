@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { fakeActionClient } from "@molis-ai/molis-work-test-kit";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -20,6 +21,7 @@ import { simulatedPrincipal } from "./fixtures/principals.js";
 // specs/shared-sources-and-surfaces §2, §2.1 (SSC-02, SSC-12, SSC-25, SSC-28, SSC-30): where a reference comes from is read now, under the
 // caller's own authority. A plugin cannot use it to learn about what it may not read; nothing is opened before the caller may read it.
 
+const keptUuid = crypto.randomUUID(), importedUuid = crypto.randomUUID();
 const OWN_DEFAULT = "workspace-output-own000000000000000000000";
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 
@@ -29,22 +31,22 @@ function fixture() {
   mkdirSync(docs);
   for (let n = 1; n <= 7; n += 1) writeFileSync(path.join(docs, `${n}.md`), `file ${n}`);
   const directories: ProjectDirectories = { project_id: "p", revision: "r1", source_links: [], instructions: { off: false, trusted: false },
-    directories: [{ workspace_id: "ws1", canonical_path: docs, realpath_verified: true, display_name: "docs", roles: ["input"], state: "ok" }] };
+    directories: [{ workspace_id: "ws1", canonical_path: docs, realpath_verified: true, display_name: "docs", access: "read", default: false, state: "ok" }] };
   return { root, directories, cleanup: () => rmSync(root, { recursive: true, force: true }) };
 }
 const fileRef = (n: number, revision = sha(`file ${n}`)): MaterialRef => ({ subject: { kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId("ws1", [`${n}.md`]) }, pin: { mode: "current", read_revision: revision } });
 const caller = (audience: "user" | "plugin"): ActionCallContext => ({ actor_id: audience === "user" ? "local-person" : "plugin:goals", project_id: "p", audience, principal: simulatedPrincipal(audience), permissions: [],
-  ...(audience === "plugin" ? { calling_plugin_uuid: "goals" } : {}) });
+  ...(audience === "plugin" ? { calling_plugin_uuid: builtinPluginUuid("goals") } : {}) });
 
 const view = (capability_id: string, provider: ActionView["provider"], options: { kinds?: string[]; available?: boolean; reader?: boolean } = {}): ActionView => ({
-  capability_id, version: 1, operation: "query", provider,
+  capability_id, operation: "query", provider,
   availability: options.available === false ? { available: false, code: "actions.plugin_permission", reason: "没有授权" } : { available: true },
   action: { title: capability_id, description: "", kind: "query", effect: "read", audiences: ["user", "plugin"], permissions: [], subject_kinds: options.kinds ?? ["project"],
     input_schema: {}, output_schema: {}, ...(options.reader ? { input_type: SUBJECT_REFERENCE_TYPE, output_type: SUBJECT_CONTEXT_TYPE } : {}) },
-}) as ActionView;
-const goals = { provider_id: "goals", title: "目标", kind: "plugin", plugin_id: "goals" } as const;
+}) as unknown as ActionView;
+const goals = { provider_id: builtinPluginUuid("goals"), title: "目标", kind: "plugin", plugin_id: builtinPluginUuid("goals") } as const;
 const library = { provider_id: "artifacts-install-1", title: "成果库", kind: "plugin", plugin_id: "system.artifacts" } as const;
-const pages = { provider_id: "pages-install-1", title: "Pages", kind: "plugin", plugin_id: "pages" } as const;
+const pages = { provider_id: "pages-install-1", title: "Pages", kind: "plugin", plugin_id: builtinPluginUuid("pages") } as const;
 
 /** The catalog a caller discovers: the folder reads, and object readers of a few kinds as the tests need them. */
 function catalog(options: { files?: boolean; pagesAvailable?: boolean; libraryAvailable?: boolean } = {}) {
@@ -76,10 +78,10 @@ function catalog(options: { files?: boolean; pagesAvailable?: boolean; libraryAv
 function ports(directories: ProjectDirectories, client: ActionClient, extra: Partial<MaterialOriginPorts> = {}) {
   const opened: string[] = [];
   const value: MaterialOriginPorts = {
-    client, origin: { capability_id: materialOriginActions.read.capability_id, version: 1, provider_id: PROJECT_WORKSPACE_PROVIDER_ID }, projectId: "p",
+    client, origin: { capability_id: materialOriginActions.read.capability_id, provider_id: PROJECT_WORKSPACE_PROVIDER_ID }, projectId: "p",
     folders: async () => ({ directories, default_output_id: OWN_DEFAULT }),
     check: async (query, workspaces, hash) => { opened.push(`${query.path.join("/")}${hash ? "#" : ""}`); return checkWorkspaceFile(query, workspaces, hash); },
-    versionKept: pin => pin.version.artifact_id === "kept", imported: reference => reference.artifact_id === "imported-one", ...extra,
+    versionKept: pin => pin.version.version_uuid === keptUuid, imported: reference => reference.version_uuid === importedUuid, ...extra,
   };
   return { ports: value, opened };
 }
@@ -95,7 +97,7 @@ test("SSC-30: a plugin's reference to another plugin's object and one to a delet
     // The person is told which: no access now (owner still named, the reader not called), or gone.
     const person = await readMaterialOrigins(caller("user"), asked, { compare: true }, ports(directories, client).ports);
     assert.deepEqual(person.map(item => [item.origin?.state, item.origin?.owner]), [
-      ["forbidden", { kind: "plugin", id: "pages", title: "Pages" }], ["missing", { kind: "plugin", id: "goals", title: "目标" }]]);
+      ["forbidden", { kind: "plugin", id: builtinPluginUuid("pages"), title: "Pages" }], ["missing", { kind: "plugin", id: builtinPluginUuid("goals"), title: "目标" }]]);
     assert.ok(root);
   } finally { cleanup(); }
 });
@@ -161,8 +163,8 @@ test("SSC-02, SSC-30: an object's origin is its one reader's answer now; no one 
     const asked: MaterialOriginQuery[] = [goal("g1"), goal("g1", "v1"), goal("hidden"), { subject: { kind: "goal", id: "g1" } },
       { ref: { subject: { kind: "twice", id: "x" }, pin: { mode: "current", read_revision: "v" } } }, { ref: { subject: { kind: "gone", id: "x" }, pin: { mode: "current", read_revision: "v" } } },
       { ref: { subject: { kind: "remote", id: "x" }, pin: { mode: "current", read_revision: "v" } } },
-      { ref: { subject: { kind: "goal", id: "g1" }, pin: { mode: "fixed", version: { artifact_id: "kept", version: 1 } } } },
-      { ref: { subject: { kind: "goal", id: "g1" }, pin: { mode: "snapshot", version: { artifact_id: "dropped", version: 1 } } } }];
+      { ref: { subject: { kind: "goal", id: "g1" }, pin: { mode: "fixed", version: { version_uuid: keptUuid } } } },
+      { ref: { subject: { kind: "goal", id: "g1" }, pin: { mode: "snapshot", version: { version_uuid: crypto.randomUUID() } } } }];
     const person = await readMaterialOrigins(caller("user"), asked, { compare: true }, ports(directories, client).ports);
     assert.deepEqual(person.map(item => item.origin && [item.origin.source, item.origin.state, item.origin.note ?? null]), [
       ["object", "ok", null], ["object", "changed", null], ["object", "forbidden", null], ["object", "ok", MATERIAL_ORIGIN_NOTES.unchecked],
@@ -177,8 +179,8 @@ test("SSC-30: a 成果 is an import only when its record says it was imported; o
   const { directories, cleanup } = fixture();
   try {
     const { client } = catalog();
-    const kept = (artifact_id: string): MaterialOriginQuery => ({ ref: { subject: { kind: "artifact", id: artifactSubjectId({ artifact_id, version: 1 }) }, pin: { mode: "current", read_revision: "v2" } } });
-    const answers = await readMaterialOrigins(caller("user"), [kept("imported-one"), kept("pinned-one")], { compare: true }, ports(directories, client).ports);
+    const kept = (version_uuid: string): MaterialOriginQuery => ({ ref: { subject: { kind: "artifact", id: artifactSubjectId({ version_uuid }) }, pin: { mode: "current", read_revision: "v2" } } });
+    const answers = await readMaterialOrigins(caller("user"), [kept(importedUuid), kept(crypto.randomUUID())], { compare: true }, ports(directories, client).ports);
     assert.deepEqual(answers.map(item => [item.origin?.source, item.origin?.state]), [["import", "ok"], ["object", "ok"]]);
   } finally { cleanup(); }
 });
@@ -188,8 +190,8 @@ test("SSC-30: whether a 成果 was imported is read only once the caller may rea
   try {
     const { client } = catalog({ libraryAvailable: false });
     const looked: string[] = [];
-    const given = ports(directories, client, { imported: reference => { looked.push(reference.artifact_id); return true; } }).ports;
-    const asked: MaterialOriginQuery[] = [{ ref: { subject: { kind: "artifact", id: artifactSubjectId({ artifact_id: "imported-one", version: 1 }) }, pin: { mode: "current", read_revision: "v2" } } }];
+    const given = ports(directories, client, { imported: reference => { looked.push(reference.version_uuid); return true; } }).ports;
+    const asked: MaterialOriginQuery[] = [{ ref: { subject: { kind: "artifact", id: artifactSubjectId({ version_uuid: importedUuid }) }, pin: { mode: "current", read_revision: "v2" } } }];
     assert.deepEqual((await readMaterialOrigins(caller("plugin"), asked, { compare: true }, given)).map(item => item.origin), [null]);
     assert.deepEqual((await readMaterialOrigins(caller("user"), asked, { compare: true }, given)).map(item => [item.origin?.source, item.origin?.state]), [["object", "forbidden"]]);
     assert.deepEqual(looked, [], "the library's record was not read for a caller who may not read the object");
@@ -287,14 +289,14 @@ test("SSC-12: “最近用过” keeps only what the caller can read now, says n
     const elsewhere: MaterialRef = { subject: { kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId("ws-other", ["a.md"]) }, pin: { mode: "current", read_revision: "size:1" } };
     const answer = await handler(materialRecentActions.record.capability_id).handle(call("plugin"), { refs: [fileRef(1), page, deleted, elsewhere, fileRef(2)] });
     assert.deepEqual(answer, {}, "no count, no reason");
-    const recent = new MaterialRecentUses(db);
-    assert.deepEqual(recent.list({ kind: "plugin", id: "goals" }), [fileRef(2), fileRef(1)]);
+    const recent = new MaterialRecentUses(db, "test-project");
+    assert.deepEqual(recent.page({ kind: "plugin", id: builtinPluginUuid("goals") }).items, [fileRef(2), fileRef(1)]);
     // The person's list is their own; one recorded under a revoked call is not kept.
     refuse = true;
-    await assert.rejects(handler(materialRecentActions.record.capability_id).handle(call("user"), { refs: [fileRef(3)] }) as Promise<unknown>);
-    assert.deepEqual(recent.list({ kind: "user", id: "local-person" }), []);
+    await assert.rejects(handler(materialRecentActions.record.capability_id).handle(call("user"), { refs: [fileRef(3)] }) as Promise<unknown>, { code: "actions.forbidden" });
+    assert.deepEqual(recent.page({ kind: "user", id: "local-person" }).items, []);
     refuse = false;
-    recent.record({ kind: "plugin", id: "goals" }, [page, deleted], "2026-11-08T00:01:00.000Z");
+    recent.record({ kind: "plugin", id: builtinPluginUuid("goals") }, [page, deleted], "2026-11-08T00:01:00.000Z");
     recent.record({ kind: "user", id: "local-person" }, [page, { subject: { kind: "twice", id: "x" }, pin: { mode: "current", read_revision: "v" } }], "2026-11-08T00:01:00.000Z");
     const read = handler(materialRecentActions.read.capability_id);
     const plugin = await read.handle(call("plugin"), {}) as { items: { ref: MaterialRef }[] };

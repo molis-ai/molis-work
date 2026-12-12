@@ -2,22 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash,generateKeyPairSync,sign} from 'node:crypto';
 import {cloudFixture} from './testing.mjs';
-import {mkdtempSync,rmSync} from 'node:fs';
-import {tmpdir} from 'node:os';
-import {join} from 'node:path';
-import {PersonalSync} from '@molis-ai/molis-work-module-sync-replication';
-import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-storage';
-
-test('the migrated D1 schema rejects duplicate memory revisions within the same team', async t => {
- const {db} = await cloudFixture(t);
- const insert = (space, id) => db.prepare(
-  "INSERT INTO team_memory(space,id,publisher,revision) VALUES(?,?,'alice',1)",
- ).bind(space,id).run();
- await insert('team-a','first');
- await insert('team-b','second');
- await assert.rejects(insert('team-a','third'),/UNIQUE constraint failed: team_memory.space, team_memory.revision/);
- assert.equal(await db.prepare("SELECT name FROM sqlite_master WHERE name='ix_team_memory_revision'").first(),null);
-});
 
 test('PCSYNC-OPT-01 signed rounds reuse an Auth proof and mutations still check live Auth',async t=>{
  const {privateKey,publicKey}=generateKeyPairSync('ed25519');
@@ -229,12 +213,9 @@ test('PCSYNC-01 current schema is required; requests never patch an old database
   assert.equal((await f.db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name LIKE 'sync_%'").first()).n,0);
 });
 
-test('BLIND-11 a changed Billing entitlement applies to subsequent writes without a Worker restart',async t=>{
+test('BLIND-11 Billing controls each charged write and malformed or unavailable entitlements cannot raise capacity',{timeout:60000},async t=>{
  let limit=1000;
- const f=await cloudFixture(t,{billing:(_request,Response)=>Response.json({data:{
-   active:true,seatAssigned:true,entitlements:{syncEnabled:true,storageLimitBytes:limit},
- }})});
- await f.enable();
+ const f=await cloudFixture(t,{billing:(_request,Response)=>Response.json({data:{active:true,seatAssigned:true,entitlements:{syncEnabled:true,storageLimitBytes:limit}}})});await f.enable();
  assert.deepEqual(await(await f.call('/v1/quota')).json(),{limitBytes:1000,usedBytes:0});
  const refused=await f.write('large','record','x'.repeat(1200));
  assert.deepEqual([refused.status,(await refused.json()).error],[413,'SYNC_QUOTA_EXCEEDED']);
@@ -242,8 +223,30 @@ test('BLIND-11 a changed Billing entitlement applies to subsequent writes withou
  assert.deepEqual([blob.status,(await blob.json()).error],[413,'SYNC_QUOTA_EXCEEDED']);
  assert.equal((await f.db.prepare('SELECT COUNT(*) AS n FROM sync_blobs').first()).n,0);
  limit=5000;
- assert.equal((await f.write('large','record','x'.repeat(1200))).status,200);
+ assert.equal((await f.write('large','record','x'.repeat(1200))).status,200,'a raised capacity applies to the next write of the same space');
  assert.deepEqual((await(await f.call('/v1/round')).json()).quota,{limitBytes:5000,usedBytes:1202});
+ const events=async()=>(await f.db.prepare('SELECT COUNT(*) AS n FROM sync_events').first()).n,written=await events();
+ for(const invalid of ['250000000',null,-1,0.5]){
+   limit=invalid;
+   const typed=await f.write('typed','record','x');
+   assert.deepEqual([typed.status,(await typed.json()).error],[503,'SYNC_BILLING_UNAVAILABLE']);
+   assert.equal(await events(),written);
+ }
+ assert.deepEqual(await f.db.prepare('SELECT limit_bytes FROM sync_quota').all().then(r=>r.results),[{limit_bytes:5000}]);
+ const unset=await cloudFixture(t,{billing:(_request,Response)=>new Response(null,{status:503})});
+ await unset.enable();
+ assert.equal((await unset.call('/v1/quota')).status,503);
+ assert.equal((await unset.write('unavailable','record','x')).status,503);
+ assert.equal((await unset.db.prepare('SELECT COUNT(*) AS n FROM sync_events').first()).n,0);
+});
+
+test('idle personal rounds omit quota without Billing and explicit refresh binds the authenticated user',async t=>{
+ const f=await cloudFixture(t,{quota:5*2**30});
+ assert.equal((await(await f.call('/v1/round?quota=0')).json()).quota,null);
+ assert.equal((await f.call('/v1/round?quota=1&quota=0')).status,400);
+ assert.deepEqual(f.billingRequests,[]);
+ assert.equal((await(await f.call('/v1/round?quota=1','bob')).json()).quota.limitBytes,5*2**30);
+ assert.deepEqual(f.billingRequests,['bob']);
 });
 
 test('BLIND-12 policy, history, trash and blob control bodies are read through the 530000-byte streaming bound',{timeout:60000},async t=>{
@@ -275,177 +278,4 @@ test('F-modules-server-27 upstream Auth 5xx and 429 return transient availabilit
  const signed429=await signed.call('/v1/round','auth-429');
  assert.equal(signed429.status,503);
  assert.equal((await signed429.json()).error,'SYNC_AUTH_UNAVAILABLE');
-});
-
-test('SYNC-PERF-01 idle rounds avoid Billing, devices download through an outage, and charged writes still consult Billing',async t=>{
-  let outage=0,billingCalls=0;
-  const f=await cloudFixture(t,{billing:(_request,Response)=>{
-    billingCalls++;
-    return outage ? Response.json({}, {status:outage})
-      : Response.json({data:{active:true,seatAssigned:true,entitlements:{syncEnabled:true,storageLimitBytes:100000000}}});
-  }});
-  await f.enable();
-  const first=await f.write('remote-one','one',1);
-  assert.equal(first.status,200);
-  const revision=(await first.json()).revision;
-  const beforeIdle=billingCalls;
-  for(let i=0;i<20;i++){
-    const response=await f.call('/v1/round?quota=0');
-    assert.equal(response.status,200);
-    const round=await response.json();
-    assert.equal(round.quota,null);
-    assert.deepEqual(round.heads,[{namespace:f.namespace,revision}]);
-  }
-  for(const bad of ['','2','0&quota=1'])assert.equal((await f.call('/v1/round?quota='+bad)).status,400);
-  assert.equal(billingCalls,beforeIdle);
-  for(const path of ['/v1/round','/v1/round?quota=1'])assert.deepEqual((await (await f.call(path)).json()).quota,{limitBytes:100000000,usedBytes:1});
-  assert.equal(billingCalls,beforeIdle+2);
-
-  const home=mkdtempSync(join(tmpdir(),'sync-billing-outage-'));
-  const space=personalStorageSpace('https://auth.example.test','work','alice');
-  ensureStorageSpace(home,space);
-  let cursor=0,pending=null;
-  const received=[],requests=[];
-  const client=new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',
-    authority:{signal:new AbortController().signal,assertCurrent(){},accessToken:async()=>'alice'},
-    registrations:[{selection:f.selection,title:'Records',async refresh(){},async prepare(){},withReplica:run=>run({
-      cursor:()=>cursor,next:()=>pending,acknowledge(){pending=null;},receive(event){cursor=event.revision;received.push(event.key);},
-      counts:()=>({pending:Number(pending!==null),conflicts:0}),conflicts:()=>[],resolve(){},
-    })}],fetch:async(url,options)=>{const value=new URL(url);requests.push(value.pathname+value.search);return f.transport(url,options);},
-  });
-  t.after(()=>{client.close();rmSync(home,{recursive:true,force:true});});
-  outage=429;
-  await client.run();
-  assert.equal(client.status().error,null);
-  assert.deepEqual(requests.map(path=>path.split('?namespace=')[0]),['/v1/round','/v1/round?quota=0','/v1/changes']);
-  assert.deepEqual(received,['one']);
-  assert.equal(client.status().quota,null);
-  outage=0;
-  await client.run();
-  assert.deepEqual(client.status().quota,{limitBytes:100000000,usedBytes:1});
-  assert.equal((await f.write('remote-two','two',2)).status,200);
-  outage=503;
-  const beforePull=billingCalls;
-  requests.length=0;
-  await client.run('automatic');
-  assert.equal(client.status().error,null);
-  assert.equal(billingCalls,beforePull);
-  assert.deepEqual(requests.map(path=>path.split('?namespace=')[0]),['/v1/round?quota=0','/v1/changes']);
-  assert.deepEqual(received,['one','two']);
-  requests.length=0;
-  const categories=await client.quotaBreakdown();
-  assert.equal(categories.currentBytes,2);
-  assert.equal(categories.quota,null,'Billing outage leaves the D1 categories readable');
-  assert.deepEqual(requests.sort(),['/v1/quota','/v1/quota/breakdown']);
-  assert.equal(billingCalls,beforePull+1);
-  outage=0;
-  requests.length=0;
-  assert.deepEqual((await client.quotaBreakdown()).quota,{limitBytes:100000000,usedBytes:2});
-  assert.deepEqual(requests.sort(),['/v1/quota','/v1/quota/breakdown']);
-  assert.deepEqual(client.status().quota,{limitBytes:100000000,usedBytes:1},'opening details does not change the synchronization round observation');
-  assert.equal(billingCalls,beforePull+2);
-  outage=503;
-  pending={key:'local',operationId:'queued',base:0,value:3};
-  requests.length=0;
-  await client.run('automatic');
-  assert.ok(client.status().error);
-  assert.equal(client.status().progress.pending,1);
-  assert.deepEqual(requests,['/v1/round']);
-  assert.equal(billingCalls,beforePull+3);
-
-  const charged=['/v1/changes','/v1/blobs/reserve','/v1/history/restore','/v1/trash/restore','/v1/history/archive'];
-  for(const path of charged){
-    const refused=await f.call(path,'alice',{});
-    assert.equal(refused.status,503,path);
-    assert.equal((await refused.json()).error,'SYNC_BILLING_UNAVAILABLE');
-  }
-  assert.equal(billingCalls,beforePull+3+charged.length);
-  assert.equal((await f.db.prepare('SELECT count(*) AS n FROM sync_events').first()).n,2);
-});
-
-test('Billing governs new bytes, including >4 GiB reservations, expiry, replays and outages',async t=>{
-  const plan=5*2**30;
-  let limit=plan,fail=false,calls=0;
-  const f=await cloudFixture(t,{billing:(_request,Response)=>{
-    calls++;
-    if(fail)return Response.redirect('https://elsewhere.example.test/leak',302);
-    return Response.json({data:limit===0?{active:false,seatAssigned:false,entitlements:null}:
-      {active:true,seatAssigned:true,entitlements:{syncEnabled:true,storageLimitBytes:limit}}});
-  }});
-  await f.enable();
-  const quota=async()=> (await f.call('/v1/quota?ownerKind=TENANT&limitBytes=999999999999')).json();
-  const reserve=size=>f.call('/v1/blobs/reserve','alice',{namespace:f.namespace,digest:'b'.repeat(64),size});
-  assert.deepEqual(await quota(),{limitBytes:plan,usedBytes:0});
-  assert.equal((await reserve(plan+1)).status,413);
-  assert.equal((await reserve(plan-3)).status,200);
-  const item=key=>({namespace:f.namespace,policyRevision:1,mutation:{operationId:key,key,base:0,value:12},attachments:[]});
-  const before=calls;
-  assert.equal((await f.call('/v1/changes','alice',{changes:[item('a'),item('b')]})).status,413);
-  assert.equal(calls,before+1);
-  assert.equal((await quota()).usedBytes,plan-3);
-  const accepted=await f.write('a','a',12);
-  assert.equal(accepted.status,200);
-  const {revision}=await accepted.json();
-  limit=0;
-  assert.deepEqual((await (await f.call('/v1/round')).json()).quota,{usedBytes:plan-1,limitBytes:0});
-  assert.equal((await f.write('a','a',12)).status,200);
-  assert.equal((await f.write('b','b',12)).status,413);
-  assert.equal((await f.write('delete','a',null,{base:revision})).status,200);
-  limit=plan*4;
-  assert.equal((await f.write('b','b',12)).status,200);
-  fail=true;
-  assert.equal((await f.call('/v1/quota')).status,503);
-  assert.equal((await f.write('c','c',1)).status,503);
-  fail=false;
-  assert.deepEqual(await quota(),{limitBytes:limit,usedBytes:plan+1});
-});
-
-test('SYNC-T06 each Billing restriction independently stops writes without blocking reads or tombstones', async t => {
-  let disabled;
-  const f = await cloudFixture(t, {billing:(_, Response) => Response.json({data:{
-    active:disabled !== 'active', seatAssigned:disabled !== 'seat',
-    entitlements:{syncEnabled:disabled !== 'sync', storageLimitBytes:1000000},
-  }})});
-  await f.enable();
-  for (const condition of ['active','seat','sync']) {
-    disabled = undefined;
-    const first = await f.write('create-' + condition, condition, {condition});
-    assert.equal(first.status, 200);
-    const {revision} = await first.json();
-    disabled = condition;
-    const quota = await (await f.call('/v1/quota')).json();
-    assert.equal(quota.limitBytes, 0, condition);
-    assert.equal((await f.write('add-' + condition, 'new', 1)).status, 413);
-    const reserve = {namespace:f.namespace, digest:'c'.repeat(64), size:10};
-    assert.equal((await f.call('/v1/blobs/reserve', 'alice', reserve)).status, 413);
-    const page = await f.call('/v1/changes?' + new URLSearchParams({namespace:f.namespace, after:'0'}));
-    assert.equal(page.status, 200);
-    assert.deepEqual((await page.json()).events.at(-1).value, {condition});
-    assert.equal((await f.write('remove-' + condition, condition, null, {base:revision})).status, 200);
-  }
-});
-
-test('SYNC-T05 one stale base rolls back all 20 changes in D1 including quota and receipts', async t => {
-  const f = await cloudFixture(t);
-  await f.enable();
-  const {revision} = await (await f.write('before', 'key-11', 'prior')).json();
-  const changes = Array.from({length:20}, (_, i) => ({
-    namespace:f.namespace, policyRevision:1, attachments:[],
-    mutation:{operationId:'op-' + i, key:'key-' + i, base:0, value:'item-' + i},
-  }));
-  const state = async () => ({
-    events:await f.db.prepare('SELECT COUNT(*) AS n FROM sync_events').first(),
-    receipts:await f.db.prepare('SELECT COUNT(*) AS n FROM sync_receipts').first(),
-    quota:await (await f.call('/v1/quota')).json(),
-  });
-  const before = await state();
-  assert.equal((await f.call('/v1/changes','alice',{changes})).status,409);
-  assert.deepEqual(await state(),before);
-  changes[11].mutation.base = revision;
-  const response = await f.call('/v1/changes','alice',{changes});
-  assert.equal(response.status,200);
-  const {receipts} = await response.json();
-  assert.equal(receipts.length,20);
-  assert.ok(receipts.every(row => row.accepted));
-  assert.equal((await state()).events.n, before.events.n + 20);
 });

@@ -10,7 +10,7 @@ import { agentErrors } from "../errors.js";
 const invalid = () => agentErrors.capability_unavailable("原始输入身份或正文不一致，不能重建本人来源");
 function validate(input: AgentOriginalInputDraft): void {
   if (!input || !/^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$/.test(input.input_id) || typeof input.text !== "string"
-    || !input.text.trim() || input.text.length > 100_000 || !["person", "host"].includes(input.written_by)
+    || !input.text.trim() || !["person", "host"].includes(input.written_by)
     || typeof input.occurred_at !== "string" || !Number.isFinite(Date.parse(input.occurred_at))) throw invalid();
 }
 
@@ -134,7 +134,7 @@ export async function originalInputIdByKey(index: SessionIndex, session: Session
 export function sessionNotifier(runtime: Runtime, index: SessionIndexStore, effects: PrologueEffects): NonNullable<AgentInputsPort["notify"]> {
   return (submitted, control) => {
     const input = structuredClone(submitted), owner = { actor_id: control.actor_id, plugin_id: control.plugin_id, install_id: control.install_id, project_id: control.project_id };
-    if (!new RegExp(AGENT_INPUT_KEY_PATTERN).test(input.key) || !input.text?.trim() || input.text.length > 24_000) throw agentErrors.input_not_origin("会话通知的键或正文无效");
+    if (!new RegExp(AGENT_INPUT_KEY_PATTERN).test(input.key) || !input.text?.trim()) throw agentErrors.input_not_origin("会话通知的键或正文无效");
     return effects.call(control, async () => {
       await effects.beforeEffect(); effects.assertCurrent();
       const [from, to] = await Promise.all([index.read(input.from_session_id), index.read(input.to_session_id)]);

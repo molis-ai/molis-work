@@ -1,7 +1,10 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { AssistantNotice, AssistantScope, AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import type { AssistantNotice, AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const chrome = sharedGoalChrome();
 import { recordingTextModel, type ModelWire } from "./fixtures/recording-text-model.js";
 import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
 import { holdSubtaskDraft } from "./fixtures/subtask-draft-barrier.js";
@@ -14,7 +17,7 @@ const userTexts = (body: ModelWire) => body.messages.filter(message => message.r
 for (const place of ["project", "home"] as const) for (const source of ["work", "sdk"] as const) test(`Assistant ${place} ${source} child opens in the shared float, continues its own context, and leaves main input untouched`, { timeout: 120_000 }, async t => {
   let parentCalls = 0, childCalls = 0; const bodies: ModelWire[] = [];
   const followUp = Promise.withResolvers<void>(); t.after(() => followUp.resolve());
-  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { prepareHome: async home => {
+  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome, prepareHome: async home => {
     await recordingTextModel(t, home, async body => {
       bodies.push(body);
       const words = userTexts(body).join("\n");
@@ -36,7 +39,7 @@ for (const place of ["project", "home"] as const) for (const source of ["work", 
   await browser.navigate(() => browser.command("Page.navigate", { url: place === "project" ? `${browser.origin}/projects/${browser.projectId}/` : `${browser.origin}/` }, browser.sessionId));
   await browser.waitFor("document.querySelector('[data-assistant-composer] .mw-composer__input')", 20_000);
   const base = place === "project" ? `/projects/${browser.projectId}/api/assistant` : "/api/assistant";
-  const scope: AssistantScope = place === "project" ? { kind: "project", project_id: browser.projectId } : { kind: "personal" };
+  const scope = place === "project" ? browser.projectId! : PERSONAL_SPACE_PROJECT_ID;
   assert.equal(await browser.evaluate("!!document.querySelector('script[data-assistant-subtasks]')"), false, "subtask program is not fetched before first opening");
   const sent = await browser.evaluate<AssistantSendResult>(`fetch(${JSON.stringify(base + "/send")}, {method:'POST',headers:molisWorkControlHeaders(),body:JSON.stringify({text:${JSON.stringify(`PARENT_${source}_59`)},scope:${JSON.stringify(scope)},request_id:crypto.randomUUID()})}).then(r=>r.json())`);
   assert.ok(sent.work, JSON.stringify(sent));
@@ -65,15 +68,12 @@ for (const place of ["project", "home"] as const) for (const source of ["work", 
   await browser.evaluate(OPEN_DETAILS);
   await browser.evaluate(`(() => { const input=document.querySelector('[data-assistant-composer] .mw-composer__input');input.value='main draft stays';input.dispatchEvent(new Event('input',{bubbles:true})); })()`);
   if (place === "home" && source === "sdk") {
-    // B59-FIX-03: an unchanged Assistant wait does not project the original question and review widgets again.
+    // P1-11 / localhost-02: retired SDK subtask /wait long-polling endpoint returns 404; live updates arrive over `/api/events` SSE.
     const sdkTasks = current?.sdk_subtasks;
     assert.ok(sdkTasks && "children" in sdkTasks && sdkTasks.children[0]?.state === "completed");
     const child = sdkTasks.children[0]!;
     const waitPath = base + "/works/" + sent.work.work_id + "/sdk-subtasks/" + child.parent_run.run_id + "/" + child.subagent_id + "/wait?timeout=0";
-    const wait = (suffix = "") => browser.evaluate<{ version: string; conversation?: unknown }>(`fetch(${JSON.stringify(waitPath + suffix)}).then(r=>r.json())`);
-    const first = await wait();
-    assert.ok(first.version && first.conversation);
-    assert.deepEqual(await wait("&since=" + encodeURIComponent(first.version)), { version: first.version });
+    assert.equal(await browser.evaluate<number>(`fetch(${JSON.stringify(waitPath)}).then(r=>r.status)`), 404);
 
     // SAI-04/11: the first load is still pending when its parent is closed; a late error cannot reopen it.
     const held = Promise.withResolvers<{ requestId: string; session: string | undefined }>();

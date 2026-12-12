@@ -10,7 +10,7 @@ const uiText = globalThis.t;
  * the call's outcome (the same `actions.*` codes the SDK's action cards treat as unknown, W2-18-CARD-UNKNOWN-01).
  */
 const SCHEDULE_MAY_HAVE_LANDED: ReadonlySet<string> = new Set(["ui_host.outcome_unknown", "ui_host.invalid_response",
-  "actions.outcome_unknown", "actions.output_invalid_after_effect", "actions.delivery_unknown", "actions.host_replaced"]);
+  "actions.outcome_unknown", "actions.delivery_unknown", "actions.host_replaced"]);
 
 interface SourceAnswer { source: { source_id: string } }
 interface SyncAnswer { created?: number; deduped?: number; run?: FeedSourceRunRecord }
@@ -170,6 +170,7 @@ export function feedSources(page: FeedPage) {
   const { loadChoice, added } = sourceAccounts(page, status, () => changed());
   const show = (view: string, kind = "") => {
     const dialog = showSourcePanel(page, view, kind);
+    if (view === "messages") page.flushMessages();
     if (view !== "settings" || !dialog) return;
     const region = q(OPEN_CONFIG + " [data-plugin-record-slot]", dialog);
     if (region) void loadChoice(region).catch(error => page.error(error, q("[data-feed-connection-status]", region)));
@@ -187,7 +188,12 @@ export function feedSources(page: FeedPage) {
     const sync = q<HTMLButtonElement>("[data-feed-current-sync]"); if (sync) { sync.hidden = id === "all" || id === "other"; sync.dataset.feedSourceSync = id; sync.disabled = chosen?.dataset.feedSourceCanSync !== "true" || chosen.dataset.feedSourceState === "syncing"; }
     const workbench = q("[data-feed-workbench]") || host.root;
     workbench.dataset.selectedSource = id;
-    if (intent !== "restore" || changed) { workbench.dataset.railOpen = "false"; const menu = q<HTMLDetailsElement>("[data-feed-source-menu]"); if (menu) menu.open = false; q("[data-feed-rail-toggle]")?.setAttribute("aria-expanded", "false"); }
+    if (intent !== "restore" || changed) {
+      workbench.dataset.railOpen = "false";
+      const menu = q<HTMLDetailsElement>("[data-feed-source-menu]"); if (menu) menu.open = false;
+      q("[data-feed-rail-toggle]")?.setAttribute("aria-expanded", "false");
+      if (changed) all<HTMLDetailsElement>("[data-source-detail] .source-runtime-actions details[open]").forEach(node => node.open = false);
+    }
     if (changed && page.panel === "messages") show("messages");
   };
   page.listen("toggle", event => { const menu = event.target instanceof HTMLDetailsElement && event.target.matches("[data-feed-source-menu]") ? event.target : null; if (!menu) return; (q("[data-feed-workbench]") || host.root).dataset.railOpen = String(menu.open); q("[data-feed-rail-toggle]", menu)?.setAttribute("aria-expanded", String(menu.open)); });
@@ -204,10 +210,36 @@ export function feedSources(page: FeedPage) {
     catch (error) { try { check(); if (!status(area, error)) page.error(error); } catch { /* The source or mount changed. */ } }
     finally { try { check(); release(); } catch { /* No old-finally DOM writes. */ } }
   };
-  const changed = async () => { host.invalidate?.(); await page.refresh(); };
+  const changed = (id?: string) => id ? page.refreshSubject("source", id) : page.refresh();
+  /**
+   * A source's earlier pulls: the page read again with that source's runs continuing where the shown ones end, and added under them;
+   * the button moves on, or goes after the last.
+   */
+  const moreRuns = async (button: HTMLButtonElement) => {
+    const id = button.dataset.feedRunSource!, ledger = button.previousElementSibling;
+    const html = await host.view.readDocument({ input: { ...page.input(), runs: JSON.stringify({ source_id: id, cursor: button.dataset.feedRunPage! }) }, signal: page.signal() });
+    const earlier = new DOMParser().parseFromString(html, "text/html").querySelector(`[data-feed-run-ledger="${CSS.escape(id)}"]`);
+    if (!ledger?.isConnected) return;
+    ledger.append(...earlier?.children ?? []);
+    const next = earlier?.nextElementSibling;
+    if (next instanceof HTMLElement && next.dataset.feedRunPage) button.dataset.feedRunPage = next.dataset.feedRunPage;
+    else button.remove();
+  };
+  let activeSourceRow: HTMLElement | null = null;
+  const restoreDirectoryFocus = () => {
+    if (host.mount?.surface === "source-directory" && document.hasFocus() && document.activeElement === document.body && activeSourceRow?.isConnected) {
+      activeSourceRow.focus({ preventScroll: true });
+    }
+  };
+  if (host.mount?.surface === "source-directory") {
+    window.addEventListener("focus", restoreDirectoryFocus);
+    host.scope.own(() => window.removeEventListener("focus", restoreDirectoryFocus));
+  }
   const openSource = (source: HTMLElement) => {
     const id = source.dataset.sourceEntryId!;
+    activeSourceRow = source;
     page.select(id, "open"); host.openView({ surface: "source-workbench", id, intent: "select" });
+    if (host.mount?.surface === "source-directory") host.scope.frame(restoreDirectoryFocus);
   };
   page.listen("keydown", event => {
     if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -232,7 +264,7 @@ export function feedSources(page: FeedPage) {
     const service = event.target instanceof HTMLSelectElement && event.target.matches("[data-feed-account-service]") ? event.target : null; if (!service) return;
     const card = service.closest("[data-feed-setup-kind]"), option = service.selectedOptions[0], name = card && q<HTMLInputElement>("[data-feed-account-name]", card), link = card && q<HTMLAnchorElement>("[data-feed-account-settings]", card);
     if (name && !name.dataset.edited) name.value = option?.dataset.feedAccountTitle || service.value;
-    if (link) { const url = new URL(link.href, location.href); url.searchParams.set("connector", service.value); link.href = url.pathname + url.search; }
+    if (link && option?.dataset.serviceId) { const url = new URL(link.href, location.href); url.searchParams.set("connector", option.dataset.serviceId); link.href = url.pathname + url.search; }
   });
   page.listen("submit", event => {
     const form = event.target instanceof HTMLFormElement ? event.target : null; if (!form?.matches("[data-feed-add-account],[data-feed-add-form]")) return;
@@ -241,9 +273,10 @@ export function feedSources(page: FeedPage) {
     void run(button, async () => {
       if (!form.reportValidity()) return;
       const check = page.guard();
-      const account = form.matches("[data-feed-add-account]") ? form.dataset.feedAddAccount || field(form, "[data-feed-account-service]") : "", kind = button.dataset.feedSourceRegister || "";
+      const option = form.querySelector<HTMLSelectElement>("[data-feed-account-service]")?.selectedOptions[0];
+      const account = form.dataset.feedAddAccount || option?.dataset.serviceId, kind = button.dataset.feedSourceRegister || "";
       const sourceValue = kind === "rss" ? field(form, "[data-feed-rss-definition]") : field(form, '[data-feed-source-value="' + CSS.escape(kind) + '"]');
-      const body = account ? { service: account, name: field(form, "[data-feed-account-name]") } : { kind, name: field(form, "[data-feed-add-name]").trim(), ...(kind === "rss" ? { definition_id: sourceValue } : kind === "research_library" ? { repository: sourceValue, research_source: field(form, "[data-feed-research-source]") } : kind === "web_query" ? { query: sourceValue } : kind === "youtube_channel" ? { channel_id: sourceValue } : { feed_url: sourceValue }) };
+      const body = account ? { service: account, ...(option ? { integration_id: option.value } : {}), name: field(form, "[data-feed-account-name]") } : { kind, name: field(form, "[data-feed-add-name]").trim(), ...(kind === "rss" ? { definition_id: sourceValue } : kind === "research_library" ? { repository: sourceValue, research_source: field(form, "[data-feed-research-source]") } : kind === "web_query" ? { query: sourceValue } : kind === "youtube_channel" ? { channel_id: sourceValue } : { feed_url: sourceValue }) };
       let id = form.dataset.createdSourceId;
       if (!id) { const result = await page.api<SourceAnswer>(account ? "/sources/accounts" : "/sources", "POST", body); id = result.source.source_id; form.dataset.createdSourceId = id; if (account) added(id); else show("setup", kind); }
       const minutes = Number(field(form, "[data-feed-create-frequency]"));
@@ -252,17 +285,20 @@ export function feedSources(page: FeedPage) {
         check();
         const code = String(error && typeof error === "object" && "code" in error ? error.code : "");
         const uncertain = SCHEDULE_MAY_HAVE_LANDED.has(code);
+        await changed(id); check();
         status(form, error)?.prepend(uiText.text(uncertain ? "feed.sources.source-added" : "feed.sources.source-added-pull-schedule-wasn-t-saved"), " ");
         return;
       }
-      host.invalidate?.(); await page.refresh(); page.select(id, "open", account ? "settings" : "messages");
+      await changed(id); page.select(id, "open", account ? "settings" : "messages");
       host.openView({ surface: "workbench", id, panel: account ? "settings" : "messages", intent: "open" });
       form.reset(); delete form.dataset.createdSourceId;
     });
   });
   const click = async (target: Element, event: MouseEvent): Promise<boolean> => {
     const pick = target.closest<HTMLButtonElement>("[data-feed-account-picker]");
-    if (pick) { const region = pick.closest<HTMLElement>("[data-plugin-record-slot]"); if (!region) return true; await run(pick, async () => { const check = page.guard(), id = page.selection; const slot = JSON.parse(region.dataset.pluginRecordSlot!) as { slot_id: string; record_key: string }; const choice = await host.connectionSlot({ ...slot, mode: "choose", anchor: pick, signal: page.signal() }); check(); if (id !== page.selection || !choice) return; await changed(); page.select(id, "restore", "settings"); host.showToast(uiText.text(region.hasAttribute("data-feed-source-disconnected") ? "feed.sources.account-saved-source-disconnected-choose-resume-source-before" : "feed.sources.account-saved")); }); return true; }
+    // The account lives with the trusted Host, not in the page document: after a choice its slot is read again, also when the
+    // document reads back unchanged and is not redrawn.
+    if (pick) { const region = pick.closest<HTMLElement>("[data-plugin-record-slot]"); if (!region) return true; await run(pick, async () => { const check = page.guard(), id = page.selection; const slot = JSON.parse(region.dataset.pluginRecordSlot!) as { slot_id: string; record_key: string }; region.dataset.feedConnectionActive = "true"; let choice: UiConnectionSlotChoice | null; try { choice = await host.connectionSlot({ ...slot, mode: "choose", anchor: pick, signal: page.signal() }); } finally { delete region.dataset.feedConnectionActive; } check(); if (id !== page.selection || !choice) return; delete region.dataset.feedChoiceLoaded; await changed(id); page.select(id, "restore", "settings"); host.showToast(uiText.text(region.hasAttribute("data-feed-source-disconnected") ? "feed.sources.account-saved-source-disconnected-choose-resume-source-before" : "feed.sources.account-saved")); }); return true; }
     const task = target.closest<HTMLElement>("[data-feed-task],[data-feed-task-toggle],[data-open-source-record]");
     if (task) { const id = task.dataset.feedTask || task.dataset.feedTaskToggle || task.dataset.openSourceRecord || "all"; page.select(id, "open"); host.openView({ surface: "workbench", id, intent: "open" }); return true; }
     const source = target.closest<HTMLElement>(SOURCE_ROW); if (source) { openSource(source); return true; }
@@ -277,17 +313,19 @@ export function feedSources(page: FeedPage) {
     const register = target.closest<HTMLButtonElement>(REGISTER); if (register) { event.preventDefault(); const form = q<HTMLFormElement>(ADD_FORM); form?.requestSubmit(); return true; }
     const reset = target.closest("[data-source-schedule-reset]");
     if (reset) { const area = reset.closest("[data-feed-plan-region]"); if (area) resetSourceControls(area); return true; }
+    const runPager = target.closest<HTMLButtonElement>("[data-feed-run-page]");
+    if (runPager) { await run(runPager, () => moreRuns(runPager)); return true; }
     const configSave = target.closest<HTMLButtonElement>("[data-source-config-save]");
-    if (configSave) { await run(configSave, async () => { const area = configSave.closest("[data-source-detail]") || q(OPEN_CONFIG); if (!area) return; const read = (name: string) => field(area, '[data-source-config-field="' + name + '"]'); if (all<HTMLInputElement>("[data-source-config-field]", area).some(input => !input.reportValidity())) return; await page.api("/sources/" + encodeURIComponent(configSave.dataset.sourceId!), "PATCH", { name: read("name") === q<HTMLInputElement>('[data-source-config-field="name"]', area)?.defaultValue ? undefined : read("name"), description: read("description"), scope: read("scope") || undefined, feed_url: read("feed_url") || undefined }); await changed(); host.showToast(uiText.text("feed.sources.source-details-saved")); }); return true; }
+    if (configSave) { await run(configSave, async () => { const area = configSave.closest("[data-source-detail]") || q(OPEN_CONFIG); if (!area) return; const read = (name: string) => field(area, '[data-source-config-field="' + name + '"]'); if (all<HTMLInputElement>("[data-source-config-field]", area).some(input => !input.reportValidity())) return; await page.api("/sources/" + encodeURIComponent(configSave.dataset.sourceId!), "PATCH", { name: read("name") === q<HTMLInputElement>('[data-source-config-field="name"]', area)?.defaultValue ? undefined : read("name"), description: read("description"), scope: read("scope") || undefined, feed_url: read("feed_url") || undefined }); await changed(configSave.dataset.sourceId); host.showToast(uiText.text("feed.sources.source-details-saved")); }); return true; }
     const schedule = target.closest<HTMLButtonElement>("[data-source-schedule-save]");
-    if (schedule) { await run(schedule, async () => { const area = schedule.closest("[data-source-detail]") || q(OPEN_CONFIG); if (!area) return; const mode = field(area, "[data-source-schedule-mode]") || "manual"; await page.api("/sources/" + encodeURIComponent(schedule.dataset.sourceId!) + "/schedule", "PUT", mode === "manual" ? { mode } : { mode, enabled: Boolean(q<HTMLInputElement>("[data-source-schedule-enabled]", area)?.checked), interval_minutes: Number(field(area, "[data-source-schedule-interval]")) || 60 }); await changed(); }); return true; }
+    if (schedule) { await run(schedule, async () => { const area = schedule.closest("[data-source-detail]") || q(OPEN_CONFIG); if (!area) return; const mode = field(area, "[data-source-schedule-mode]") || "manual"; await page.api("/sources/" + encodeURIComponent(schedule.dataset.sourceId!) + "/schedule", "PUT", mode === "manual" ? { mode } : { mode, enabled: Boolean(q<HTMLInputElement>("[data-source-schedule-enabled]", area)?.checked), interval_minutes: Number(field(area, "[data-source-schedule-interval]")) || 60 }); await changed(schedule.dataset.sourceId); }); return true; }
     const runtime = target.closest<HTMLButtonElement>("[data-source-runtime-action],[data-feed-source-toggle],[data-feed-source-sync]");
     if (runtime) {
       await run(runtime, async () => {
         const action = runtime.dataset.sourceRuntimeAction || (runtime.dataset.feedSourceSync ? "sync" : runtime.dataset.feedSourceEnabled === "true" ? "pause" : "resume");
         const id = runtime.dataset.sourceId || runtime.dataset.feedSourceSync || runtime.dataset.feedSourceToggle!;
         const result = await page.api<SyncAnswer>("/sources/" + encodeURIComponent(id) + "/" + action, "POST", action === "sync" ? { idempotency_key: crypto.randomUUID() } : {});
-        await changed();
+        await changed(action === "sync" ? undefined : id);
         if (action === "sync") showSyncResult(host, result);
         else host.showToast(uiText.text(action === "pause" ? "feed.sources.source-paused-messages-history-retained" : action === "resume" ? "feed.sources.source-resumed" : "feed.sources.account-disconnected-no-further-pulls-will-run"));
       });
@@ -297,9 +335,10 @@ export function feedSources(page: FeedPage) {
       // Deleting the local history is real deletion and is confirmed once (C-08); keeping it is undone by adding the same source again, so it
       // happens at once and says so (spec slimming §5.4: no extra confirmation for what can be undone).
       const local = remove.dataset.sourceDelete === "delete_local_history";
-      if (local) { const check = page.guard(); const yes = await host.confirm(uiText.text("feed.sources.delete-source-together-its-local-messages-materials-inbox")); check(); if (!yes) return; }
+      if (local) { const check = page.guard(); const yes = await host.confirm({ title: uiText.text("feed.sources.delete-source-together-its-local-messages-materials-inbox"),
+        confirmLabel: uiText.text("feed.ui.delete-local-history-too"), tone: "danger" }); check(); if (!yes) return; }
       await page.api("/sources/" + encodeURIComponent(remove.dataset.sourceId!), "DELETE", { history_decision: remove.dataset.sourceDelete });
-      await changed(); show("messages");
+      await changed(remove.dataset.sourceId); show("messages");
       if (!local) host.showToast(uiText.text("feed.sources.source-deleted-history-kept"));
     }); return true; }
     return false;

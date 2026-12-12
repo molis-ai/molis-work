@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { isIrreversible, ActionError, bindActionClient, type ActionReference, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isIrreversible, ActionError, READ_ONLY_EFFECTS, bindActionClient, narrowAllowedEffects, type ActionReference, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PresentationValues, PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { SurfaceConsequence } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { subjectOfferChoices } from "@molis-ai/molis-work-kernel";
@@ -39,7 +39,7 @@ export function surfaceOfferOperation({ client, caller, transport }: SurfaceProj
     signal: transport.signal, locale: transport.locale, assert_authority_current: current,
     async beforeEffect() { await transport.beforeEffect(); current(); },
   };
-  const readonly = bindActionClient(client, () => ({ ...caller, query_only: true, read_only_effects: true }));
+  const readonly = bindActionClient(client, () => ({ ...caller, query_only: true, allowed_effects: narrowAllowedEffects(caller.allowed_effects, READ_ONLY_EFFECTS) }));
   const read = (view: ActionView, input: unknown) => readonly.invoke({ ...view, ...reference(view) }, input, control);
   const directory = (source: ActionView, targets: readonly ActionView[]) => ({
     discover() { current(); return [source, ...new Set(targets)]; },

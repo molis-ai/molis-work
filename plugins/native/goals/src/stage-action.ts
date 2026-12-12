@@ -4,7 +4,8 @@ import { goalsCollectionAction } from "./collection-action.js";
 import { goalDocumentAction, type GoalAcceptanceViews } from "./document-action.js";
 import { emptyGoalsDocumentCollection, type GoalsDocumentCollectionView, type GoalsMembership } from "./document-collection.js";
 import type { GoalEventDocumentView } from "./event-document-model.js";
-import { identifier, object, nullable, array, enumeration } from "./contract/goal-actions.js";
+import { arraySchema as array, nullableSchema as nullable } from "@molis-ai/molis-work-plugin-sdk";
+import { identifier, object, enumeration } from "./contract/goal-actions.js";
 import { GOAL_NOT_FOUND, resolveGoalsPageCollection, type GoalDocumentCollection } from "./document-routes.js";
 import { goalAcceptanceStatus, goalPresentationStates, type CaptureGoalPresentationStatus, type GoalPresentationStatus } from "./presentation.js";
 
@@ -19,7 +20,7 @@ export interface GoalsStageArtifactContext {
   readonly subject_id: string;
   readonly html?: string;
   readonly outputs?: number;
-  readonly inputs?: Array<{ artifact_id: string; version: number; title: string; state: "available" | "unavailable" | "archived" | "missing"; reason: string | null }>;
+  readonly inputs?: Array<{ version_uuid: string; version: number | null; title: string; state: "available" | "unavailable" | "archived" | "missing"; reason: string | null }>;
 }
 export interface GoalsStageData {
   collection: GoalsDocumentCollectionView;
@@ -32,7 +33,7 @@ export interface GoalsStageData {
   artifact_context?: GoalsStageArtifactContext;
 }
 
-const stageRead = goalAction<GoalsStageInput, GoalsStageData>("goals.stage.read", 1, "读取目标舞台",
+const stageRead = goalAction<GoalsStageInput, GoalsStageData>("goals.stage.read", "读取目标舞台",
   "读取当前项目的目标集合及所选目标正文、关系和规则；不启动工作或改变目标", "query",
   object({
     goal_id: { type: "string" },

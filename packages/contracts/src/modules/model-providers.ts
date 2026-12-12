@@ -1,12 +1,3 @@
-import type { ContractDescriptor } from "../platform/package.js";
-
-export const modulesModelProvidersContract = {
-  contractId: "io.molis.work.module.model-providers.v1",
-  kind: "module",
-  schemaVersion: 1,
-  maturity: "partial",
-  ssot: "docs/SSOT-MATRIX.md",
-} as const satisfies ContractDescriptor;
 
 /**
  * Model providers the user configured, and the shape each one speaks.
@@ -16,15 +7,55 @@ export const modulesModelProvidersContract = {
  * be read, rendered and logged without ever touching the credential.
  */
 
-/** The two request shapes the product speaks. Both are verified against a real provider. */
-export type ModelApiFormat = "anthropic-messages" | "openai-chat-completions";
+/** The request shapes the product speaks (SLIM-11 unifies text, image, and TypeSafe providers under ModelProviderRecord). */
+// R8: protocol catalog. These identifiers are shared by settings, plugins, persisted records and inference.
+export const IMAGE_MODEL_API_FORMATS = ["openai-images", "gemini-images"] as const;
+export type ImageModelApiFormat = (typeof IMAGE_MODEL_API_FORMATS)[number];
+export function isImageModelApiFormat(value: unknown): value is ImageModelApiFormat {
+  return IMAGE_MODEL_API_FORMATS.some(format => value === format);
+}
+
+const textFormats = ["anthropic-messages", "openai-chat-completions"] as const;
+export type ModelApiFormat = (typeof textFormats)[number] | ImageModelApiFormat | "typesafe";
+export const TEXT_MODEL_API_FORMATS: readonly ModelApiFormat[] = textFormats;
+export const ALL_MODEL_API_FORMATS: readonly ModelApiFormat[] = [...textFormats, ...IMAGE_MODEL_API_FORMATS, "typesafe"];
+
+/** Public choices from the model-provider templates. A custom service specifies its own model and sizes. */
+export interface ImageModelTemplate {
+  readonly template_id: string;
+  readonly display_name: string;
+  readonly api_format: ImageModelApiFormat;
+  readonly base_url: string;
+  readonly model: string;
+  readonly sizes: readonly string[];
+}
+
+// R8 (A2#35): the person can adjust this provider-stream idle guard independently of any round budget.
+export const DEFAULT_MODEL_IDLE_MINUTES = 10;
+export const MODEL_IDLE_SETTING = "assistant.model_idle_minutes";
+export const MILLISECONDS_PER_MINUTE = 60_000;
+// A duration must still be exactly representable in milliseconds at the SDK boundary.
+export const MODEL_IDLE_MINUTES_SCHEMA = { type: "integer", minimum: 1, maximum: Math.floor(Number.MAX_SAFE_INTEGER / MILLISECONDS_PER_MINUTE) } as const;
+export function isModelIdleMinutes(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= MODEL_IDLE_MINUTES_SCHEMA.minimum && value <= MODEL_IDLE_MINUTES_SCHEMA.maximum;
+}
+
+/** The window the runtime assumes for a model that states none (`DEFAULT_CONTEXT_WINDOW_TOKENS` of the SDK), said in the settings. */
+export const ASSUMED_MODEL_WINDOW_TOKENS = 120_000;
+/** The person's compaction rate for a model. The top leaves the reply some room; the runtime reserves the rest (`prologue-frozen.ts`). */
+export const COMPACT_AT_PERCENT = { minimum: 1, maximum: 95 } as const;
+export function isCompactAtPercent(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= COMPACT_AT_PERCENT.minimum && value <= COMPACT_AT_PERCENT.maximum;
+}
 
 export interface ModelRecord {
   /** Exactly what the provider expects in the request. Not a display name. */
   model_id: string;
   display_name?: string;
-  /** Context window, used for the badge. Absent means unknown — never guessed. */
+  /** The largest context window the model takes, in tokens, as the person filled it in. Absent means unknown — never guessed. */
   context_tokens?: number;
+  /** At what percentage of that window a conversation is compacted. Absent: each Agent's own line applies. */
+  compact_at_percent?: number;
   vision?: boolean;
   /**
    * The person marked that this model takes a reasoning effort (low, medium, high) in its request. Absent: not marked,
@@ -43,11 +74,45 @@ export interface ModelRecord {
  */
 export type ModelPromptCacheMode = "off" | "best-effort" | "required";
 
+/** The cache mode a provider that names none gets (D-53): ask for a cached prefix where the protocol has one, never fail for want of it. */
+export const DEFAULT_PROMPT_CACHE_MODE: ModelPromptCacheMode = "best-effort";
+
 /**
- * Whether the model thinks before answering. `adaptive` lets the model decide how much; it costs more tokens and time,
- * so it is the user's choice per provider and is off unless they turn it on.
+ * How a provider is reached. `key`: with the API key its connection holds. `none`: with no key at all, as a model served on this
+ * machine (Ollama, LM Studio) is (D-30); the runtime sends no key to it, and reaches only a loopback address that way.
  */
-export type ModelThinkingMode = "off" | "adaptive";
+export type ModelAuthMode = "key" | "none";
+
+/**
+ * A fixed thinking budget (BLIND-19): the model may spend up to `budget_tokens` thinking before it answers. This is the shape
+ * Claude 3.7 / 4 and most Anthropic-compatible gateways accept; the protocol's own floor and the room left for the answer are
+ * reconciled by the model runtime, not refused here.
+ */
+export interface ModelThinkingBudget { type: "enabled"; budget_tokens: number }
+
+/** Thinking on: `adaptive` lets the model decide how much, a budget caps it. */
+export type ModelThinking = "adaptive" | ModelThinkingBudget;
+
+/**
+ * Whether the model thinks before answering. It costs more tokens and time, so it is the user's choice per provider and is off
+ * unless they turn it on.
+ */
+export type ModelThinkingMode = "off" | ModelThinking;
+
+/** A thinking choice as stored and compared: the word, or the budget object. Anything else is not one. */
+export function isModelThinkingMode(value: unknown): value is ModelThinkingMode {
+  if (value === "off" || value === "adaptive") return true;
+  if (typeof value !== "object" || value === null) return false;
+  const budget = value as Record<string, unknown>;
+  return Object.keys(budget).length === 2 && budget.type === "enabled"
+    && typeof budget.budget_tokens === "number" && Number.isSafeInteger(budget.budget_tokens) && budget.budget_tokens > 0;
+}
+
+/** Whether two thinking choices are the same (a budget compares by its size). */
+export function sameThinkingMode(a: ModelThinkingMode | undefined, b: ModelThinkingMode | undefined): boolean {
+  const left = a ?? "off", right = b ?? "off";
+  return typeof left === "object" && typeof right === "object" ? left.budget_tokens === right.budget_tokens : left === right;
+}
 
 export interface ModelProviderRecord {
   provider_id: string;
@@ -55,12 +120,14 @@ export interface ModelProviderRecord {
   /** Base URL as the user typed it, without a trailing slash. */
   base_url: string;
   api_format: ModelApiFormat;
-  /** Opaque handle into the secret store. Never the key itself. */
+  /** Opaque handle into the secret store. Never the key itself. Empty while no key was given, and always for `auth_mode: "none"`. */
   credential_ref: string;
+  /** Absent means `key`. */
+  auth_mode?: ModelAuthMode;
   enabled: boolean;
-  /** Absent means `off`, which behaves exactly as if caching did not exist. */
+  /** Absent means `DEFAULT_PROMPT_CACHE_MODE` (`best-effort`). `off` behaves exactly as if caching did not exist. */
   prompt_cache?: ModelPromptCacheMode;
-  /** Absent means `off`: no thinking field is sent at all. */
+  /** Absent means `off`: no thinking field is sent at all. `adaptive` or a budget (`{ type: "enabled", budget_tokens }`) turns it on. */
   thinking?: ModelThinkingMode;
   models: ModelRecord[];
   created_at: string;
@@ -90,14 +157,14 @@ export function promptCacheIsClientControlled(format: ModelApiFormat): boolean {
 export function inspectPromptCacheChoice(
   provider: Pick<ModelProviderRecord, "api_format" | "prompt_cache">,
 ): string | null {
-  if ((provider.prompt_cache ?? "off") !== "required") return null;
+  if ((provider.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE) !== "required") return null;
   if (promptCacheIsClientControlled(provider.api_format)) return null;
   return "这个 API 格式没有可以由我们打开的缓存断点，选不了「要求缓存支持」";
 }
 
-/** Why this provider cannot think, or null when it can. Only the Anthropic request shape carries a thinking field. */
+/** Why this provider cannot think, or null when it can. Text model formats (Anthropic thinking and OpenAI-compatible reasoning_effort) support it. */
 export function inspectThinkingChoice(provider: Pick<ModelProviderRecord, "api_format" | "thinking">): string | null {
-  if ((provider.thinking ?? "off") === "off" || provider.api_format === "anthropic-messages") return null;
+  if ((provider.thinking ?? "off") === "off" || TEXT_MODEL_API_FORMATS.includes(provider.api_format)) return null;
   return "这个 API 格式没有思考档可以打开，选不了「思考」";
 }
 
@@ -151,10 +218,10 @@ export function providerHealth(
   if (!provider.enabled) {
     return { provider_id: provider.provider_id, status: "disabled", detail: "已关闭" };
   }
-  if (!hasCredential) {
+  if (!hasCredential && provider.auth_mode !== "none") {
     return { provider_id: provider.provider_id, status: "needs-credential", detail: "还没有填 API Key" };
   }
-  if (!provider.models.some((model) => model.enabled)) {
+  if (provider.api_format !== "typesafe" && !provider.models.some((model) => model.enabled)) {
     return { provider_id: provider.provider_id, status: "no-models", detail: "没有启用任何模型" };
   }
   return { provider_id: provider.provider_id, status: "ready", detail: "" };
@@ -188,16 +255,44 @@ function anthropicMessagesUrl(base: string): string {
   return /\/v1$/u.test(base) ? `${base}/messages` : `${base}/v1/messages`;
 }
 
+// R8: third-party wire format. Both model listing and inference negotiate this Anthropic API revision.
+export function anthropicHeaders(apiKey: string): Record<string, string> {
+  return { "anthropic-version": "2023-06-01", ...(apiKey ? { "x-api-key": apiKey } : {}) };
+}
+
 export function modelRequestShape(
   provider: Pick<ModelProviderRecord, "base_url" | "api_format">,
   apiKey: string,
+  model?: string,
 ): ModelRequestShape {
   const base = provider.base_url.trim().replace(TRAILING_SLASHES, "");
   if (provider.api_format === "anthropic-messages") {
     return {
       url: anthropicMessagesUrl(base),
-      headers: { "content-type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
+      headers: { "content-type": "application/json", ...anthropicHeaders(apiKey) },
       reply_path: "content[].text",
+    };
+  }
+  // R8: third-party wire formats for image generation endpoints, credentials and reply fields.
+  if (provider.api_format === "openai-images") {
+    return {
+      url: /\/images\/generations$/iu.test(base) ? base : `${base}/images/generations`,
+      headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
+      reply_path: "data[].b64_json",
+    };
+  }
+  if (provider.api_format === "gemini-images") {
+    return {
+      url: model ? `${base}/models/${encodeURIComponent(model)}:generateContent` : base,
+      headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
+      reply_path: "candidates[].content.parts[]",
+    };
+  }
+  if (provider.api_format === "typesafe") {
+    return {
+      url: base,
+      headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
+      reply_path: "results[]",
     };
   }
   return {
@@ -205,13 +300,4 @@ export function modelRequestShape(
     headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
     reply_path: "choices[0].message.content",
   };
-}
-
-export interface ModelProviderRegistryApi {
-  list(): ModelProviderRecord[];
-  get(providerId: string): ModelProviderRecord | null;
-  upsert(record: Omit<ModelProviderRecord, "created_at" | "updated_at">): ModelProviderRecord;
-  remove(providerId: string): boolean;
-  /** Health for every provider, asking the secret store which keys really exist. */
-  health(): ModelProviderHealth[];
 }

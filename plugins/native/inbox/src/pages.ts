@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto";
 import { inboxErrors } from "./errors.js";
 import { ActionError, type ActionCallContext, type ActionExecutionContext, type ActionReference, type SubjectOffersInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import type { InboxPagesDocument, InboxPagesGeneration, InboxPagesInputSnapshot } from "./pages-shapes.js";
 import type { InboxPagesInput } from "./actions.js";
 
 interface InboxPagesPorts {
+  resultsChanged(entryKeys: readonly string[]): void;
   generation(requestId: string, caller: ActionCallContext): Promise<InboxPagesGeneration | null>;
   generations(caller: ActionCallContext): Promise<InboxPagesGeneration[]>;
   readDocument(id: string, caller: ActionCallContext): Promise<InboxPagesDocument>;
@@ -39,7 +41,7 @@ export function createInboxPagesHandlers(ports: InboxPagesPorts) {
       try { material = await ports.readMaterial(input.subject.id, caller); }
       catch (error) { caller.signal?.throwIfAborted(); if (error instanceof ActionError) return null; throw error; }
       return { request_id: `inbox-pages:${createHash("sha256").update(JSON.stringify([input.request_id, input.subject.id])).digest("hex")}`,
-        entry_keys: [material.entry_id], title: "材料整理",
+        entry_keys: [material.entry_id], title: "",
         instructions: "围绕所选材料整理一份简洁的综合工作稿，区分事实、作者自述、推断和待核查。每个主要结论标明材料编号，不把多条材料的差异抹平成共识。正文不重复标题。" };
     },
     pagesResults: async (caller: ActionCallContext) => (await ports.generations(caller))
@@ -47,7 +49,7 @@ export function createInboxPagesHandlers(ports: InboxPagesPorts) {
     generatePages: async (input: InboxPagesInput, caller: ActionExecutionContext) => {
       const entryKeys = [...new Set(input.entry_keys)].sort();
       const instructions = input.instructions.trim(), title = input.title.trim();
-      if (!instructions || !title) throw inboxErrors.invalid("请填写标题和处理要求");
+      if (!instructions) throw inboxErrors.invalid("请填写处理要求");
       const request_hash = inboxPagesRequestHash(input);
       const existing = await ports.generation(input.request_id, caller);
       if (existing && existing.request_hash !== request_hash) throw inboxErrors.invalid("材料或要求已改变，请重新生成");
@@ -65,7 +67,23 @@ export function createInboxPagesHandlers(ports: InboxPagesPorts) {
         await caller.beforeEffect();
       } };
       if (ports.generateReference) await guarded.validate_authority!(await ports.generateReference(caller));
-      const result = await ports.generate({ request_id: input.request_id, request_hash, inputs, instructions, title }, guarded);
+      let result: Awaited<ReturnType<InboxPagesPorts["generate"]>>;
+      try { result = await ports.generate({ request_id: input.request_id, request_hash, inputs, instructions, title }, guarded); }
+      catch (error) {
+        // A provider can commit a recoverable failure. A refusal, or a failure before any new receipt, changes no Inbox view.
+        const kind = actionErrorKind(error);
+        if (kind !== "cancelled" && kind !== "forbidden" && !caller.signal?.aborted) {
+          try {
+            await caller.beforeEffect();
+            const receipt = await ports.generation(input.request_id, caller);
+            await caller.beforeEffect();
+            if (receipt?.status === "failed" && receipt.request_hash === request_hash
+              && (existing?.status !== "failed" || receipt.updated_at !== existing.updated_at || receipt.error !== existing.error)) ports.resultsChanged(entryKeys);
+          } catch { /* Preserve the generation's original error if the receipt cannot be verified. */ }
+        }
+        throw error;
+      }
+      if (!result.replayed) ports.resultsChanged(entryKeys);
       return { ...result, request_id: input.request_id, entry_keys: entryKeys };
     },
   };

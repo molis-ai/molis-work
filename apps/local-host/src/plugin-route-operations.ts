@@ -5,10 +5,12 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginExecutionControl, PluginRouteResponse } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginPlatform } from "./plugin-platform.js";
+import type { PluginRouteRouter } from "@molis-ai/molis-work-plugin-runtime";
+import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { offerRoutedMaterialLink, offerRoutedNamedSkills, offerRoutedOriginalFile, offerRoutedOriginalInput } from "./plugin-actions-client.js";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
-import { SKILL_BODY_READ_MAX_REFS, SKILL_REF_SCHEMA } from "@molis-ai/molis-work-contracts/services/skills";
-import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import { SKILL_SELECTION_SCHEMA } from "@molis-ai/molis-work-contracts/services/skills";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { offeredOriginalFile } from "./material-original-entry.js";
 import { withPluginInteraction } from "./plugin-interaction-answer.js";
 import { answerPluginRouteStream } from "./plugin-route-stream.js";
@@ -55,7 +57,7 @@ function takeOriginalInput(body: unknown, installId: string | null | undefined, 
   if (!installId || !control || !offered || typeof offered !== "object" || Array.isArray(offered)) throw new ActionError("actions.input_invalid", "原始输入信封无效");
   const value = offered as Record<string, unknown>;
   if (Object.keys(value).some(key => key !== "input_id" && key !== "text" && key !== "use") || typeof value.input_id !== "string"
-    || value.use !== undefined && value.use !== "supplement" || !/^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$/.test(value.input_id) || typeof value.text !== "string" || !value.text.trim() || value.text.length > 100_000) {
+    || value.use !== undefined && value.use !== "supplement" || !/^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$/.test(value.input_id) || typeof value.text !== "string" || !value.text.trim()) {
     throw new ActionError("actions.input_invalid", "原始输入信封无效");
   }
   offerRoutedOriginalInput(control, { ...(value.use === "supplement" ? { use: "supplement" as const } : {}), install_id: installId, input_id: value.input_id, text: value.text, written_by: "person", occurred_at: new Date().toISOString() });
@@ -72,8 +74,8 @@ function takeNamedSkills(body: unknown, installId: string | null | undefined, co
   const { named_skills: offered, ...input } = body as Record<string, unknown>;
   if (!installId || !control) throw new ActionError("actions.input_invalid", "点名信封无效");
   // A field a ref does not declare is dropped here, as on the action chain (batch 113 W1-b): only the declared ref reaches the named list.
-  let refs: SkillRef[];
-  try { refs = assertActionInput({ type: "array", maxItems: SKILL_BODY_READ_MAX_REFS, items: SKILL_REF_SCHEMA }, offered) as SkillRef[]; }
+  let refs: SkillSelection[];
+  try { refs = assertActionInput({ type: "array", items: SKILL_SELECTION_SCHEMA }, offered) as SkillSelection[]; }
   catch { throw new ActionError("actions.input_invalid", "点名信封无效"); }
   const own = refs.filter(ref => ref.install_id === installId);
   if (own.length) offerRoutedNamedSkills(control, own);
@@ -140,31 +142,55 @@ export async function dispatchRuntimePluginRoute(
       sendLocalWebJson(response, 409, { error: state?.message ?? "插件升级失败", code: state?.code ?? "plugin_upgrade_failed" });
       return true;
     }
-    sendLocalWebJson(response, 200, {
-      state,
-      version: state.install_id ? platform.runtime.get(state.install_id).version : null,
-    });
+    sendLocalWebJson(response, 200, { state });
     return true;
   }
-  const router = platform.router();
   if (active.status !== "running") { sendLocalWebJson(response, 503, { error: active.message ?? "插件未能启动" }); return true; }
+  const installId = active.install_id;
+  return answerPluginRoute({ ...(installId ? { install_id: installId } : {}), router: platform.router(),
+    // A route's own permission is the installation's, asked of the permission service now, whoever calls and whatever else they hold:
+    // built in or not, the person switching it off for this plugin closes its routes. What the caller may do through the route is the
+    // action layer's to check.
+    holds: permission => !!installId && platform.runtime.holds(installId, permission),
+    // The plugin whose route this is refuses in its own words: the reader is this installation's running activation, found from the route
+    // the Host called, never from what the answer says (`withPluginRefusalWords`).
+    words: () => runningPluginText(platform, { plugin_id: pluginId, ...(installId ? { install_id: installId } : {}) })?.reader },
+  pluginId, request, response, url, actorId, hooks, controls);
+}
+
+/** The installation whose declared route the Host answers: its router, its id, what it holds now and its own words. */
+export interface RoutedInstallation {
+  readonly install_id?: string;
+  readonly router: Pick<PluginRouteRouter, "match" | "dispatch">;
+  /** Whether the installation holds a permission, asked of the permission service as the route is dispatched. */
+  holds(permission: string): boolean;
+  words(): PluginTextReader | null | undefined;
+}
+
+/**
+ * One declared route of a running installation, answered: the body read within the route's limit, the Host's own envelopes taken off,
+ * the plugin's answer sent as JSON, bytes or a stream of lines. Returns false for a path the installation did not declare.
+ */
+export async function answerPluginRoute(target: RoutedInstallation, pluginId: string, request: IncomingMessage, response: ServerResponse,
+  url: URL, actorId: string, hooks: RuntimePluginRouteHooks = {}, controls: RuntimePluginRouteControls = {}): Promise<boolean> {
+  const { router } = target, installId = target.install_id;
   // Bad percent-encoding in the path is answered by `matchPluginRoute`: 400 for this plugin's declared shape, otherwise not its route.
   const match = matchPluginRoute((method, pathname) => router.match(method, pathname), pluginId, request.method ?? "GET", url.pathname);
   if (!match) return false;
   // The Host's own entry may have put the person's chosen file on this request (material-original-entry.ts); only this request's
   // Host-made control carries it, and only to this installation's actions.
-  if (active.install_id && controls.execution) offerRoutedOriginalFile(controls.execution, offeredOriginalFile(request, active.install_id));
+  if (installId && controls.execution) offerRoutedOriginalFile(controls.execution, offeredOriginalFile(request, installId));
   let body: unknown;
   if (!["GET", "HEAD"].includes(request.method ?? "GET")) {
     try {
       body = await (controls.readBody ?? ((request, maxBytes) => readLocalWebJson(request, maxBytes)))(request, match.max_body_bytes ?? PLUGIN_ROUTE_DEFAULT_BODY_BYTES);
       // The isolated frame bridge strips this header. Only the workbench can attach it after its own paste field was submitted.
       const field = request.headers[MATERIAL_PASTED_FIELD_HEADER];
-      if (request.method === "POST" && typeof field === "string" && active.install_id && controls.execution && body && typeof body === "object" && Object.hasOwn(body, field)) {
+      if (request.method === "POST" && typeof field === "string" && installId && controls.execution && body && typeof body === "object" && Object.hasOwn(body, field)) {
         const text = (body as Record<string, unknown>)[field];
-        if (typeof text === "string") offerRoutedMaterialLink(controls.execution, active.install_id, text.trim());
+        if (typeof text === "string") offerRoutedMaterialLink(controls.execution, installId, text.trim());
       }
-      body = takeNamedSkills(takeOriginalInput(body, active.install_id, controls.execution), active.install_id, controls.execution);
+      body = takeNamedSkills(takeOriginalInput(body, installId, controls.execution), installId, controls.execution);
     }
     catch (error) {
       if (!(error instanceof ActionError)) throw error;
@@ -173,15 +199,10 @@ export async function dispatchRuntimePluginRoute(
       return true;
     }
   }
-  // A route's own permission is the installation's, read now, whoever calls and whatever else they hold: built in or not, a grant
-  // revoked from this installation closes its routes. What the caller may do through the route is the action layer's to check.
-  const granted = active.install_id ? platform.runtime.get(active.install_id).grants : [];
   const input = { method: request.method ?? "GET", pathname: url.pathname, actor_id: actorId,
-    query: Object.fromEntries(url.searchParams), body, granted, execution: controls.execution };
+    query: Object.fromEntries(url.searchParams), body, holds: (permission: string) => target.holds(permission), execution: controls.execution };
   const stop = () => controls.stop?.();
-  // The plugin whose route this is refuses in its own words: the reader is this installation's running activation, found from the route
-  // the Host called, never from what the answer says (`withPluginRefusalWords`).
-  const words = () => runningPluginText(platform, { plugin_id: pluginId, ...(active.install_id ? { install_id: active.install_id } : {}) })?.reader;
+  const words = () => target.words();
   if (match.stream) return answerPluginRouteStream(response, async emit => {
     const result = await router.dispatch({ ...input, emit, stopped: stop });
     controls.execution?.assert_authority_current?.();

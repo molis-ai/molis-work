@@ -11,7 +11,7 @@ import type {
   ObservationSpaceView,
 } from "@molis-ai/molis-work-contracts/services/observation";
 import { renderKindMark, type MwKindMarkHue } from "@molis-ai/molis-work-design-system/work-records";
-import { escapeHtml, icon, renderBadge, renderButton, renderSettingRow, renderSettingsSection, type AttrValue, type MwTone, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { addLocalDays, escapeHtml, icon, localDate, renderBadge, renderButton, renderSettingRow, renderSettingsSection, type AttrValue, type MwTone, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const page = globalThis as typeof globalThis & { molisWorkRequest: UiRequest };
 
@@ -36,7 +36,6 @@ export interface WorkRecordsState {
   space: ObservationSpaceView | null;
   coverage: ObservationCoverageGetOutput | null;
   busy: boolean;
-  draftPeriod: ObservationRetentionMode | null;
   editingRem: boolean;
   remDraftGb: number;
   cleanupDone: ObservationCleanupResult | null;
@@ -50,6 +49,7 @@ export interface WorkRecordsState {
   dlgProject: string;
   dlgKinds: Record<ObservationRecordKind, boolean>;
   preview: ObservationCleanupPreview | null;
+  previewScope?: import("@molis-ai/molis-work-contracts/services/observation").ObservationCleanupScopeInput;
   previewSeq: number;
 }
 
@@ -62,7 +62,8 @@ export interface KindMeta {
   readonly not: string;
 }
 
-export const todayStr = (offsetDays = 0): string => new Date(Date.now() - offsetDays * 86400000).toISOString().slice(0, 10);
+/** The date `offsetDays` days before today, on this computer's calendar (not the UTC day). */
+export const todayStr = (offsetDays = 0): string => addLocalDays(localDate(), -offsetDays);
 
 export const fmtDate = (iso: string | null | undefined, style: "month-day" | "datetime" = "month-day"): string => {
   if (!iso) return "";

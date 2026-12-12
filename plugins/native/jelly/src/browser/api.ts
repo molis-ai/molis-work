@@ -2,31 +2,31 @@ import type { Failure, JellyHost } from "./types.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 
 const uiText = globalThis.t;
-/** The page's own actions and the versions it was written for. */
-const VERSIONS = {
-  "jelly.calendar.list": 1,
-  "jelly.item.get": 1,
-  "jelly.note.days": 1,
-  "jelly.note.list": 1,
-  "jelly.note.get": 1,
-  "jelly.item.create": 1,
-  "jelly.item.update": 1,
-  "jelly.item.delete": 1,
-  "jelly.series.create": 1,
-  "jelly.series.update": 1,
-  "jelly.series.delete": 1,
-  "jelly.category.save": 1,
-  "jelly.category.delete": 1,
-  "jelly.note.save": 1,
-  "jelly.note.delete": 1,
-  "jelly.restore": 1,
-} as const;
-export type JellyAction = keyof typeof VERSIONS;
+/** The page's own actions. */
+const JELLY_ACTIONS = [
+  "jelly.calendar.list",
+  "jelly.item.get",
+  "jelly.note.days",
+  "jelly.note.list",
+  "jelly.note.get",
+  "jelly.item.create",
+  "jelly.item.update",
+  "jelly.item.delete",
+  "jelly.series.create",
+  "jelly.series.update",
+  "jelly.series.delete",
+  "jelly.category.save",
+  "jelly.category.delete",
+  "jelly.note.save",
+  "jelly.note.delete",
+  "jelly.restore",
+] as const;
+export type JellyAction = typeof JELLY_ACTIONS[number];
 
 /** One action call. A refusal for who-may-read reasons is said as the platform says it; a conflict keeps which row and its revision. */
 export async function call<O>(host: JellyHost, capability: JellyAction, input: unknown): Promise<O> {
   try {
-    return await host.invokeAction<O>({ capability_id: capability, version: VERSIONS[capability] }, input);
+    return await host.invokeAction<O>({ capability_id: capability }, input);
   } catch (error) {
     const failure = (
       error instanceof Error ? error : new Error(uiText.text("jelly.error.action-failed"))

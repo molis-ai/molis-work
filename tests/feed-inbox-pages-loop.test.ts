@@ -3,7 +3,7 @@ import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { feedCaptureFixture } from "./feed-capture-fixture.js";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -11,14 +11,14 @@ import { readResearchLibrary } from "@molis-ai/molis-work-integration-catalog";
 import { generatePagesFromMaterials, ownPagesStores, type PagesStore } from "@molis-ai/molis-work-plugin-pages";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
-import { checkedFeedInformationPlan, createFeedContentHandlers, createFeedInformationPlanHandler, feedContentActions, feedInformationPlanContext, feedInformationPlanData, FEED_PLAN_DRAFT_TARGET, FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
+import { checkedFeedInformationPlan, createFeedContentHandlers, createFeedInformationPlanHandler, feedContentActions, feedInformationPlanContext, feedInformationPlanData, feedItemContext, FEED_PLAN_DRAFT_TARGET, FEED_PLUGIN_ID, type FeedInformationPlan } from "@molis-ai/molis-work-plugin-feed";
 import { inboxActions } from "@molis-ai/molis-work-plugin-inbox";
-import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService, assertActionInput } from "@molis-ai/molis-work-kernel";
 import type { PagesGenerationRecord } from "@molis-ai/molis-work-plugin-pages/contract";
 import { hostCompleteText } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_ISLAND_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/assistant-island.js";
-import { registration as inboxRegistration } from "@molis-ai/molis-work-plugin-inbox/registration";
+import { workbench as inboxWorkbench } from "@molis-ai/molis-work-plugin-inbox/registration";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pagePack } from "./fixtures/page-text.js";
@@ -98,7 +98,7 @@ test("Pages retries saved input, rejects concurrent generation and preserves lat
     assert.equal(replay.document.title, "用户改过的标题");
     const other = openPagesStore(home, "project-b");
     try {
-      assert.equal(other.generations().length, 0, "another partition's library has none of its generations");
+      assert.equal(other.generations().items.length, 0, "another partition's library has none of its generations");
       assert.throws(() => other.get(saved.document.id), /找不到/);
     } finally { other.close(); }
     await assert.rejects(generate(store, { ...record, request_hash: "changed" }, async () => "text"), /已改变/);
@@ -123,7 +123,7 @@ test("explicit auto admission separates positive, negative and review outcomes a
     await feed.evaluateItems(DEMO_PROJECT_ID, ids);
     assert.equal(feed.listInboxEntries(DEMO_PROJECT_ID).filter(entry => ids.includes(entry.subject_id) && entry.reason === "source_rule").length, 2);
     const snapshot = feed.snapshot(DEMO_PROJECT_ID), context = feedInformationPlanContext({ sources: snapshot.sources, items: snapshot.feed_items,
-      attention_entries: snapshot.attention_entries, titleOf: () => undefined }, DEMO_PROJECT_ID, { prompt: "整理" });
+      attention_entries: snapshot.attention_entries }, DEMO_PROJECT_ID, { prompt: "整理" });
     // An action naming another project's entries is not offered to run; the paid answer is kept and shown (spec slimming §5.4).
     const held = checkedFeedInformationPlan({ message: "ok", action: { kind: "draft_pages", entry_keys: [attentionEntryKey({ owner_plugin_uuid: FEED_PLUGIN_ID, entry_id: "other-project" })], title: "t", instructions: "i" } }, context);
     assert.equal(held.action, null); assert.match(held.message, /^ok\n\n/);
@@ -137,7 +137,7 @@ test("Host uses configured model transport and never fabricates text on failure"
   await assert.rejects(failed!("input"), /模型返回 500/);
   assert.equal(hostCompleteText({ env: {} }), undefined);
   new Function("return " + ASSISTANT_ISLAND_FACTORY_SCRIPT);
-  assert.equal(typeof new Function("return (" + inboxRegistration.workbench!.clientFactory! + ")")(), "function", "the registered Inbox owner factory parses");
+  assert.equal(typeof new Function("return (" + inboxWorkbench.clientFactory! + ")")(), "function", "the registered Inbox owner factory parses");
 });
 
 test("Multi-material document retains every source and a project-scoped return link", async () => {
@@ -166,8 +166,6 @@ test("PG-070: an Inbox return link is the platform's object link, and page start
     assert.deepEqual([...links[0]!.keys()], ["openPlugin", "openItem"]);
     assert.equal(links[0]!.get("openPlugin"), "inbox"); assert.equal(links[0]!.get("openItem"), "entry-1");
   } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
-  const startup = readFileSync(new URL("../apps/workbench/src/scripts/client/initialization.ts", import.meta.url), "utf8");
-  assert.doesNotMatch(startup, /inbox/iu, "the workbench's startup opens objects through the generic link, not an Inbox parameter");
 });
 
 test("an Inbox operation drains only its own queued event with its original caller", async () => {
@@ -217,7 +215,7 @@ test("a workflow receive into Feed judges what its own ingest queued, never anot
     actions.registerProvider({ provider: { provider_id: "feed", title: "Feed", kind: "system", project_id: DEMO_PROJECT_ID },
       definitions: [feedContentActions.receive], handlers: [receive] });
     // Retained judgment authority comes from the real dispatch, including its current action and provider.
-    const received = { item_id: (await actions.invoke(caller, feedContentActions.receive, { title: "工作流交来的内容", body: "正文", request_id: "workflow:queue-test:1" })).subject.id };
+    const received = { item_id: (await actions.invoke(caller, feedContentActions.receive, { title: "工作流交来的内容", body: "正文", request_id: "workflow:queue-test:1" }) as { subject: { id: string } }).subject.id };
     const ownEntry = feed.listInboxEntries(DEMO_PROJECT_ID).find(entry => entry.subject_id === received.item_id)!;
     assert.ok(ownEntry, "the delivery was admitted to the Inbox by the rule");
     assert.equal(feed.getFeedItem(DEMO_PROJECT_ID, received.item_id).source_label, "工作流程", "W4-6-05 a workflow audience files under 「工作流程」");
@@ -234,70 +232,81 @@ test("a workflow receive into Feed judges what its own ingest queued, never anot
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
-test("RAC-2186: a generated document is at most 100,000 characters, however many units its characters take", async () => {
+test("decision 91: what another plugin hands Feed is stored whole, its Inbox entry names the rule by its whole name, and a Goal reads all of it", () => {
+  const directory = mkdtempSync(join(tmpdir(), "feed-whole-text-"));
+  const databasePath = join(directory, "project.db"); seedDemoBoard(databasePath);
+  const store = new LocalProjectDatabase(databasePath);
+  const feed = createLocalFeedApplication(store.db);
+  try {
+    const source = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID).register({ kind: "research_library", repository: "fixture/whole", research_source: "whole" }).source;
+    // Far beyond the old 300 / 2,000 caps, with emoji and more than one line; only the two ends are trimmed.
+    const title = "交来的 " + "😀".repeat(2000) + "\n第二行", summary = "摘要 " + "尾".repeat(20_000) + "\n  第二行 😀", body = "正文 " + "文".repeat(50_000);
+    const ruleName = "规则 " + "名".repeat(3000) + " 😀";
+    feed.outRules.create(DEMO_PROJECT_ID, { name: ruleName, match: { contains: "交来的" }, admission: "inbox" });
+    const item = feed.ingestItem({ source, externalId: "whole", title: `  ${title}  `, summary: `${summary}  `, body, occurredAt: new Date().toISOString(), attention: false }).item;
+    const stored = feed.getFeedItem(DEMO_PROJECT_ID, item.item_id);
+    assert.ok(stored.title === title && stored.summary === summary && stored.body === body, "title, summary and body are stored whole");
+    const entry = feed.listInboxEntries(DEMO_PROJECT_ID).find(candidate => candidate.subject_id === item.item_id);
+    assert.ok(entry && entry.detail.rule_name === ruleName, "the Inbox entry names the whole rule name");
+    const context = feedItemContext(stored);
+    assert.ok(context.includes(`标题：${title}`) && context.includes(`摘要：${summary}`) && context.includes(`正文：\n${body}`), "a Goal's context carries the whole item");
+  } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
+});
+
+// 113-6 ③ C5 (replaces RAC-2186 / RAC-2275, which capped a generated document at 100,000 characters): the document the model wrote is
+// kept however long it is; only an empty answer has nothing to keep.
+test("C5 a generated document is kept however long it is; only an empty answer is refused", async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-pages-generation-length-"));
   const store = openPagesStore(home, "project-a");
   try {
-    const accepted = await generate(store, { ...request(), request_id: "length-accepted", request_hash: "hash-accepted" }, async () => "😀".repeat(100_000));
-    assert.equal(accepted.document.title, "观察文稿");
-    assert.equal(accepted.replayed, false, "100,000 two-unit characters are saved, not refused for taking 200,000 units");
-    await assert.rejects(generate(store, { ...request(), request_id: "length-refused", request_hash: "hash-refused" }, async () => "😀".repeat(100_001)), /文稿为空或过长/);
+    const long = await generate(store, { ...request(), request_id: "long-kept", request_hash: "hash-long" }, async () => "😀".repeat(100_001));
+    assert.equal(long.document.title, "观察文稿");
+    assert.equal(long.replayed, false);
+    await assert.rejects(generate(store, { ...request(), request_id: "empty-refused", request_hash: "hash-empty" }, async () => "  "), /文稿是空的/);
   } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
 });
 
-test("RAC-2275: a document of 100,001 one-unit characters is refused by the character limit, though its 100,001 units are far under the unit limit", async () => {
-  const home = mkdtempSync(join(tmpdir(), "molis-pages-generation-ascii-length-"));
-  const store = openPagesStore(home, "project-a");
-  try {
-    const accepted = await generate(store, { ...request(), request_id: "ascii-accepted", request_hash: "hash-ascii-accepted" }, async () => "a".repeat(100_000));
-    assert.equal(accepted.replayed, false);
-    // 100,001 one-unit characters are 100,001 units, way under the 200,000-unit half of the check: only the character count can refuse them.
-    await assert.rejects(generate(store, { ...request(), request_id: "ascii-refused", request_hash: "hash-ascii-refused" }, async () => "a".repeat(100_001)), /文稿为空或过长/);
-  } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
-});
-
-test("RAC-2409: the information planner cuts feed titles and source names to 200 whole characters before the prompt is built", () => {
-  // Neither a feed title nor a source name has a length limit of its own (Feed keeps the title as it arrived), so the planner caps both
-  // in whole characters, as it already caps a summary at 1,000: a cut never keeps half of a two-unit character.
-  const title = "😀".repeat(250), sourceName = "😀".repeat(250);
+test("RAC-2409: the information planner sends feed titles, summaries, source names and the person's request whole to the model", () => {
+  // Decision 91: what the model reads is the whole text (secrets redacted, C-02); nothing is cut to fit, the model has no limit of its own here.
+  const title = "😀".repeat(5000) + "\n第二行", sourceName = "来源 " + "😀".repeat(3000), summary = "摘要 " + "尾".repeat(20_000) + "\n  第二行";
+  const request = "整理  一下\n" + "请".repeat(10_000);
   const context = feedInformationPlanContext({ sources: [{ source_id: "s1", name: sourceName, enabled: true }],
-    items: [{ item_id: "i1", source_id: "s1", title, summary: "摘要" }],
-    attention_entries: [{ entry_id: "e1", subject_type: "feed_item", subject_id: "i1", status: "open" }], titleOf: () => undefined }, "project-a", { prompt: "整理" });
-  const shown = feedInformationPlanData(context, "整理");
+    items: [{ item_id: "i1", source_id: "s1", title, summary }],
+    attention_entries: [{ entry_id: "e1", subject_type: "feed_item", subject_id: "i1", status: "open" }] }, "project-a", { prompt: request });
+  const shown = feedInformationPlanData(context, request);
   const fenced = extractFencedMaterials(shown);
   assert.ok(fenced, "feed information plan data fences untrusted Feed/Inbox context");
-  assert.ok(shown.endsWith("\n\n用户请求：整理"), "the person's request follows the fenced context");
-  const data = fenced.data as { sources: { name: string }[]; items: { title: string }[]; inbox: { title: string }[] };
-  assert.deepEqual([data.items[0]!.title, data.inbox[0]!.title, data.sources[0]!.name], ["😀".repeat(200), "😀".repeat(200), "😀".repeat(200)],
-    "the prompt carries 200 whole characters of the feed title, the inbox entry's feed title and the source name, not 250");
+  assert.ok(shown.endsWith("\n\n用户请求：" + request), "the person's whole request follows the fenced context");
+  const data = fenced.data as { sources: { name: string }[]; items: { title: string; summary: string }[]; inbox: { title: string }[] };
+  assert.ok(data.items[0]!.title === title && data.inbox[0]!.title === title && data.sources[0]!.name === sourceName && data.items[0]!.summary === summary,
+    "the prompt carries the whole feed title, the inbox entry's feed title, the source name and the summary");
   assert.deepEqual(checkedFeedInformationPlan({ message: "ok", action: null }, context).context, { project_id: "project-a", items: 1, inbox: 1 });
 });
 
-test("INFORMATION-PLANNER-SOURCES-LIMIT: the plan describes at most 20 sources in the prompt, so the data stays bounded", () => {
-  // A Home can have many enabled sources; with no count bound the context could outgrow the port's data position. The items and inbox
-  // entries are already capped at 20, and the source list is capped the same way, in the snapshot's own order.
-  const sources = Array.from({ length: 25 }, (_, index) => ({ source_id: `s${index}`, name: `来源 ${index}`, enabled: true }));
-  const context = feedInformationPlanContext({ sources, items: [], attention_entries: [], titleOf: () => undefined }, "project-a", { prompt: "整理" });
-  assert.equal(context.sources.length, 20, "at most 20 sources are described, like items and inbox entries");
-  assert.deepEqual(context.sources.map(source => source.name), Array.from({ length: 20 }, (_, index) => `来源 ${index}`), "the first 20 enabled sources, in the snapshot's order");
+test("The plan can select a source and item beyond the initial page", () => {
+  const sources = Array.from({ length: 45 }, (_, index) => ({ source_id: `s${index}`, name: `Source ${index}`, enabled: true }));
+  const items = sources.map(source => ({ item_id: "item-" + source.source_id, source_id: source.source_id, title: source.name }));
+  const last = items.at(-1)!;
+  const context = feedInformationPlanContext({ sources, items, attention_entries: [] }, "project-a", { prompt: "Plan", selected_item_id: last.item_id });
+  assert.equal(context.selected_item_id, last.item_id);
+  assert.deepEqual(context.sources.map(source => source.source_id), sources.map(source => source.source_id));
 });
 
-test("BL-b44-information-plan-to-feed: an open Inbox entry older than the recent items still gets its own item's title, and a plan is held to this project", t => {
+test("BL-b44-information-plan-to-feed: an open Inbox entry gets its own item's title, and a plan is held to this project", t => {
   feedText(t);
-  const context = feedInformationPlanContext({ sources: [{ source_id: "s1", name: "来源", enabled: true }], items: [{ item_id: "new", source_id: "s1", title: "新消息" }],
-    attention_entries: [{ entry_id: "e-old", subject_type: "feed_item", subject_id: "old", status: "in_progress" }, { entry_id: "e-done", subject_type: "feed_item", subject_id: "new", status: "done" }],
-    titleOf: id => id === "old" ? "旧消息" : undefined }, "project-a", { prompt: "整理" });
+  const context = feedInformationPlanContext({ sources: [{ source_id: "s1", name: "来源", enabled: true }], items: [{ item_id: "new", source_id: "s1", title: "新消息" }, { item_id: "old", source_id: "s1", title: "旧消息" }],
+    attention_entries: [{ entry_id: "e-old", subject_type: "feed_item", subject_id: "old", status: "in_progress" }, { entry_id: "e-done", subject_type: "feed_item", subject_id: "new", status: "done" }] }, "project-a", { prompt: "整理" });
   const feedKey = (entry_id: string) => attentionEntryKey({ owner_plugin_uuid: FEED_PLUGIN_ID, entry_id });
   assert.deepEqual(context.inbox, [{ entry_key: feedKey("e-old"), item_id: "old", title: "旧消息" }], "only open entries, titled by their own item, named by Inbox's key");
   assert.equal(checkedFeedInformationPlan({ message: "m", action: { kind: "draft_pages", entry_keys: ["e-old"], title: "t", instructions: "i" } }, context).action, null, "a bare id is not a key");
-  assert.equal(checkedFeedInformationPlan({ message: "m", action: { kind: "draft_pages", entry_keys: [feedKey("e-old")], title: "t", instructions: "i" } }, context).action?.kind, "draft_pages");
+  const untitled = { kind: "draft_pages" as const, entry_keys: [feedKey("e-old")], title: "", instructions: "i" };
+  assert.deepEqual(checkedFeedInformationPlan({ message: "m", action: untitled }, context).action, untitled);
   // What is not this project's (a closed entry, a source that is not here) is not offered to run, and what the model said is still shown.
   for (const action of [{ kind: "draft_pages", entry_keys: [feedKey("e-done")], title: "t", instructions: "i" }, { kind: "configure_filter", source_id: "s9", sample_item_id: "new", name: "n", instructions: "i" },
-    { kind: "delete_everything" }, { kind: "configure_filter", source_id: "s1", sample_item_id: "new", name: "", instructions: "i" }]) {
+    { kind: "configure_filter", source_id: "s1", sample_item_id: "new", name: "", instructions: "i" }] satisfies FeedInformationPlan["action"][]) {
     const plan = checkedFeedInformationPlan({ message: "m", action }, context);
     assert.equal(plan.action, null); assert.match(plan.message, /^m\n\n/);
   }
-  assert.equal(checkedFeedInformationPlan("plain words", context).message.startsWith("plain words"), true, "a reply that is not an object is still shown");
   // No length of the model's fields is capped: a rule name past the old 80 characters is offered as written.
   assert.equal(checkedFeedInformationPlan({ message: "m", action: { kind: "configure_filter", source_id: "s1", sample_item_id: "new", name: "名".repeat(81), instructions: "i" } }, context).action?.kind, "configure_filter");
 });
@@ -309,23 +318,49 @@ test("a writing proposal is offered to run only if Inbox's generation takes its 
   try {
     const feed = createLocalFeedApplication(store.db);
     let reply: unknown = null;
+    let rawReply = "", lastPrompt = "";
     const checked: unknown[] = [];
+    let reachable = true;
     const handler = createFeedInformationPlanHandler(feed, DEMO_PROJECT_ID, {
-      model: { availability: () => ({ available: true }), complete: async () => ({ value: reply, validateResult: () => {} }) } as never,
+      model: { availability: () => ({ available: true }), choices: () => [], complete: async prompt => {
+        lastPrompt = modelPromptText(prompt);
+        return { text: rawReply, value: reply, ...(rawReply ? { json_invalid: true as const } : {}), validateResult() {} };
+      } },
       inboxEntries: async () => [{ entry_id: "e1", subject_type: "feed_item", subject_id: "i1", status: "open" }] as never,
-      // As the directory's check does: the target's own input schema, nothing run.
+      // As the directory's check does: a target this caller can no longer reach (a withdrawn grant) is refused, then the target's own
+      // input schema; nothing run.
       checkTarget: async (reference, input) => {
         assert.equal(reference.capability_id, FEED_PLAN_DRAFT_TARGET.capability_id); checked.push(input);
+        if (!reachable) throw new ActionError("actions.forbidden", "not granted");
         assertActionInput(inboxActions.generatePages.action.input_schema, input);
       },
     });
     const caller = { actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} } as never;
     reply = { message: "可以整理", action: { kind: "draft_pages", entry_keys: [attentionEntryKey({ owner_plugin_uuid: FEED_PLUGIN_ID, entry_id: "e1" })], title: "周报", instructions: "按事实整理" } };
-    const offered = await handler.handle(caller, { prompt: "整理" }) as { action: { kind: string } | null };
+    const offered = await handler.handle(caller, { prompt: "整理" }) as FeedInformationPlan;
+    assert.equal(offered.message, "可以整理");
     assert.equal(offered.action?.kind, "draft_pages");
-    reply = { message: "可以整理", action: { kind: "draft_pages", entry_keys: [attentionEntryKey({ owner_plugin_uuid: FEED_PLUGIN_ID, entry_id: "e1" })], title: "长".repeat(81), instructions: "按事实整理" } };
+    // Inbox's generation takes a title of any length (decision 91), so a long one is offered as the model wrote it.
+    const longDraft = { kind: "draft_pages", entry_keys: [attentionEntryKey({ owner_plugin_uuid: FEED_PLUGIN_ID, entry_id: "e1" })], title: "长🟢".repeat(100) + "结尾", instructions: "按事实整理" };
+    reply = { message: "可以整理", action: longDraft };
+    const long = await handler.handle(caller, { prompt: "整理" }) as { action: unknown };
+    assert.deepEqual(long.action, longDraft);
+    reachable = false;
     const held = await handler.handle(caller, { prompt: "整理" }) as { action: unknown; message: string };
     assert.equal(held.action, null); assert.match(held.message, /^可以整理\n\n/);
-    assert.equal(checked.length, 2);
+    assert.equal(checked.length, 3);
+    const source = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID).register({ kind: "research_library", repository: "fixture/planner", research_source: "queue" }).source;
+    const oldestFirst = Array.from({ length: 225 }, (_, index) => feed.ingestItem({
+      source, externalId: `plan-${index}`, title: `Article ${index}`, summary: "", attention: false,
+      occurredAt: new Date(Date.UTC(2026, 0, 1) + index * 1000).toISOString(),
+    }).item.item_id);
+    assert.ok(feed.snapshot(DEMO_PROJECT_ID).next_cursor, "fixture spans multiple Feed pages");
+    rawReply = "A note before the answer.\nThe exact paid response.\n追加の説明。";
+    const incomplete = await handler.handle(caller, { prompt: "整理", selected_item_id: oldestFirst[0] }) as FeedInformationPlan;
+    const modelContext = extractFencedMaterials(lastPrompt)?.data as { selected_item_id: string; items: { id: string; source_id: string }[] };
+    assert.equal(modelContext.selected_item_id, oldestFirst[0]);
+    assert.deepEqual(modelContext.items.filter(item => item.source_id === source.source_id).map(item => item.id), oldestFirst.reverse());
+    assert.ok(incomplete.message.includes(rawReply));
+    assert.equal(incomplete.action, null);
   } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
 });

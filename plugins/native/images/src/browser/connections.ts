@@ -1,31 +1,23 @@
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { button, text } from "./dom.js";
-import { checkLimits } from "./limits.js";
 import { IMAGES_DIRECTORY_TOPIC } from "../refresh.js";
-import type { ImageConnection, ImagesPage } from "./types.js";
+import type { ImageModelTemplate } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { renderChoice } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { ImageApiFormat, ImageConnection, ImagesPage } from "./types.js";
 
 const uiText = globalThis.t;
 const paintedConnections = new WeakMap<ImagesPage, string>();
 
-/**
- * The services a person picks by name (PF-A05): each gives the model it uses and the sizes (or aspect ratios) that model takes, so
- * choosing a service is all the default path asks; the protocol, address and model name are its 高级. Anything else is 自定义.
- */
-const PRESETS = {
-  openai: { name: "OpenAI", url: "https://api.openai.com/v1", model: "gpt-image-1.5", sizes: ["1024x1024", "1536x1024", "1024x1536", "auto"] },
-  gemini: { name: "Gemini", url: "https://generativelanguage.googleapis.com/v1beta", model: "gemini-3.1-flash-image", sizes: ["1:1", "3:2", "2:3", "4:3", "3:4", "16:9", "9:16", "21:9"] },
-} as const;
-type Preset = (typeof PRESETS)[keyof typeof PRESETS];
-
-/** The preset a saved or edited service is: the same address and model; anything else is a custom one. */
-function presetOf(url: string, model: string): Preset | undefined {
-  return Object.values(PRESETS).find((preset) => preset.url === url.trim().replace(/\/+$/u, "") && preset.model === model.trim());
+/** Matches a catalog choice to the saved destination, protocol and model. */
+function presetOf(page: ImagesPage, url: string, model: string, format: ImageApiFormat) {
+  return page.s.templates?.find(preset => preset.api_format === format
+    && preset.base_url === url.trim().replace(/\/+$/u, "") && preset.model === model.trim());
 }
 
 /** The sizes the picked service's model takes, offered under its size (or ratio) field; a custom service's are its own to know. */
 function syncSizes(page: ImagesPage, connection: ImageConnection | undefined): void {
-  const preset = connection && presetOf(connection.base_url, connection.model);
-  const gemini = connection?.api_format === "gemini";
+  const preset = connection && presetOf(page, connection.base_url, connection.model, connection.api_format);
+  const gemini = connection?.api_format === "gemini-images";
   page.field(gemini ? "ratio-options" : "size-options").replaceChildren(...(preset?.sizes ?? []).map((size) => new Option(size)));
   page.field(gemini ? "ratio-help" : "size-help").textContent = preset
     ? uiText.text("images.compose.sizes-known", { model: preset.model, sizes: preset.sizes.join(" · ") }) : uiText.text("images.compose.size-help");
@@ -48,7 +40,7 @@ export function syncParameters(page: ImagesPage): void {
   unavailable.hidden = !s.cid || Boolean(connection && connection.available !== false);
   unavailable.textContent = connection?.unavailable_reason || uiText.text("images.service.unavailable");
   page.field("size-field").hidden = !connection || connection.api_format !== "openai-images";
-  page.field("ratio-field").hidden = !connection || connection.api_format !== "gemini";
+  page.field("ratio-field").hidden = !connection || connection.api_format !== "gemini-images";
   syncSizes(page, connection);
   page.field("service-options").querySelectorAll<HTMLElement>("[data-images-use-connection]")
     .forEach((node) => node.setAttribute("aria-pressed", String(node.dataset.imagesUseConnection === s.cid)));
@@ -80,8 +72,8 @@ export function paintConn(page: ImagesPage): void {
   const { s, root, el } = page;
   root.querySelectorAll<HTMLElement>("[data-images-format]").forEach((node) => node.setAttribute("aria-pressed", String(node.dataset.imagesFormat === s.editingFormat)));
   // The service is the choice; what it gives is said under it. A custom one has no answer here, so its 高级 is where it is filled in.
-  const preset = presetOf(el.connectionUrl.value, el.connectionModel.value);
-  const picked = preset ? (Object.keys(PRESETS) as (keyof typeof PRESETS)[]).find((key) => PRESETS[key] === preset) ?? "custom" : "custom";
+  const preset = presetOf(page, el.connectionUrl.value, el.connectionModel.value, s.editingFormat);
+  const picked = preset?.template_id ?? "custom";
   root.querySelectorAll<HTMLElement>("[data-images-preset]").forEach((node) => node.setAttribute("aria-pressed", String(node.dataset.imagesPreset === picked)));
   page.field("offer").textContent = preset ? uiText.text("images.service.offer", { model: preset.model, sizes: preset.sizes.join(" · ") }) : uiText.text("images.service.offer-custom");
   if (!preset) page.field<HTMLDetailsElement>("advanced").open = true;
@@ -95,10 +87,10 @@ export function paintConn(page: ImagesPage): void {
 
 export function usePreset(page: ImagesPage, preset: string): void {
   const { s, el } = page;
-  const known = preset === "gemini" || preset === "openai" ? PRESETS[preset] : null;
-  s.editingFormat = preset === "gemini" ? "gemini" : "openai-images";
-  el.connectionName.value = known?.name ?? "";
-  el.connectionUrl.value = known?.url ?? "";
+  const known = s.templates?.find(choice => choice.template_id === preset);
+  s.editingFormat = known?.api_format ?? "openai-images";
+  el.connectionName.value = known?.display_name ?? "";
+  el.connectionUrl.value = known?.base_url ?? "";
   el.connectionModel.value = known?.model ?? "";
   page.field<HTMLDetailsElement>("advanced").open = !known;
   paintConn(page);
@@ -114,22 +106,29 @@ export function editConnection(page: ImagesPage, id: string): void {
     el.connectionName.value = connection.name;
     el.connectionUrl.value = connection.base_url;
     el.connectionModel.value = connection.model;
-    page.field<HTMLDetailsElement>("advanced").open = !presetOf(connection.base_url, connection.model);
+    page.field<HTMLDetailsElement>("advanced").open = !presetOf(page, connection.base_url, connection.model, connection.api_format);
     paintConn(page);
-  } else usePreset(page, "openai");
+  } else usePreset(page, s.templates?.[0]?.template_id ?? "custom");
   page.say("", false, "[data-images-connection-note]");
 }
 
 export async function loadConnections(page: ImagesPage, signal = page.life.signal): Promise<void> {
-  const { s } = page;
+  const { s, root } = page;
   const context = page.projectId();
   const seq = ++s.loadSeq;
   const connections: ImageConnection[] = [];
   let cursor: string | null = null;
   do {
     const path: string = cursor === null ? "/connections" : `/connections?${new URLSearchParams({ cursor })}`;
-    const batch: { connections: ImageConnection[]; next_cursor: string | null } = await page.request("GET", path, undefined, signal);
-    if (signal.aborted || !page.life.alive || seq !== s.loadSeq || !page.root.isConnected || context !== page.projectId()) return;
+    const batch: { connections: ImageConnection[]; next_cursor: string | null; templates?: readonly ImageModelTemplate[] } = await page.request("GET", path, undefined, signal);
+    if (signal.aborted || !page.life.alive || !page.root.isConnected || context !== page.projectId()) return;
+    if (cursor === null && !s.templates && batch.templates) {
+      const custom = root.querySelector<HTMLElement>('[data-images-preset="custom"]')!;
+      custom.insertAdjacentHTML("beforebegin", batch.templates.map(choice =>
+        renderChoice({ label: choice.display_name, attrs: { "data-images-preset": choice.template_id } })).join(""));
+      s.templates = batch.templates;
+    }
+    if (seq !== s.loadSeq) return;
     for (const connection of batch.connections) connections.push(connection);
     cursor = batch.next_cursor;
   } while (cursor);
@@ -139,12 +138,18 @@ export async function loadConnections(page: ImagesPage, signal = page.life.signa
   paintConn(page);
 }
 
-export function openConnections(page: ImagesPage): void {
+export async function openConnections(page: ImagesPage): Promise<void> {
   const { s, el } = page;
+  const alreadyLoaded = !!s.templates;
+  if (!alreadyLoaded) {
+    await loadConnections(page);
+    if (!s.templates || !page.life.alive) return;
+  }
   if (s.resumeConnection !== s.cid) editConnection(page, s.cid);
   s.resumeConnection = null;
   if (!el.dialog.open) el.dialog.showModal();
   page.root.querySelector<HTMLElement>('[data-images-preset][aria-pressed="true"]')?.focus();
+  if (!alreadyLoaded) return;
   const seq = s.loadSeq + 1, signal = page.life.signal;
   void loadConnections(page, signal).catch((error: unknown) => {
     if (seq === s.loadSeq && !signal?.aborted && el.dialog.open) page.say(messageOf(error) || uiText.text("images.error.request"), true, "[data-images-connection-note]");
@@ -162,8 +167,7 @@ export function syncSaving(page: ImagesPage): void {
 
 async function saveConnection(page: ImagesPage): Promise<void> {
   const { s, el } = page;
-  checkLimits(page);
-  // A field left empty or too long may sit in the folded 高级: open it first, so the browser can point at the field.
+  // A field left empty may sit in the folded 高级: open it first, so the browser can point at the field.
   if (!s.saving && !el.connectionForm.checkValidity()) page.field<HTMLDetailsElement>("advanced").open = true;
   if (s.saving || !el.connectionForm.reportValidity()) return;
   const input = {

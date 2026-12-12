@@ -1,4 +1,5 @@
 import type { PluginRouteDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { SHELF_WRITE_BODY_BYTES } from "../contract.js";
 
 type ShelfPluginHttpMethod = "GET" | "POST";
 
@@ -27,9 +28,9 @@ export type ShelfPluginRouteHandler = (
   context: ShelfPluginRouteContext,
 ) => ShelfPluginRouteResponse | Promise<ShelfPluginRouteResponse>;
 
-// 32 MB of folder bytes is about 42.7 MB once base64-encoded, under 45,000,000 bytes with the entries' names.
+// R8: Shelf owns the buffered upload envelope. 32 MB of folder bytes is about 42.7 MB once base64-encoded, under 45,000,000 bytes with the entries' names.
 const UPLOAD_BYTES = 45_000_000;
-const WRITE_BYTES = 3_000_000;
+const WRITE_BYTES = SHELF_WRITE_BODY_BYTES;
 
 /**
  * Shelf's routes, all answered by its Home half: on a project page the request chain hands them past the project half to the Home,
@@ -50,6 +51,7 @@ export const SHELF_HOME_ROUTES = [
   { route_id: "shelf.material.save", method: "POST", path: "/items/:item_id/project-material", max_body_bytes: WRITE_BYTES },
   { route_id: "shelf.edit", method: "POST", path: "/items/:item_id/edit", max_body_bytes: WRITE_BYTES },
   { route_id: "shelf.job", method: "POST", path: "/jobs", max_body_bytes: WRITE_BYTES },
+  { route_id: "shelf.job.read", method: "GET", path: "/jobs/:job_id" },
   { route_id: "shelf.job.cancel", method: "POST", path: "/jobs/:job_id/cancel", max_body_bytes: WRITE_BYTES },
   { route_id: "shelf.clipboard", method: "POST", path: "/clipboard", max_body_bytes: WRITE_BYTES },
   { route_id: "shelf.clipboard.delete", method: "POST", path: "/clipboard/:clip_id/delete", max_body_bytes: WRITE_BYTES },

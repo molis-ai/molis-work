@@ -4,8 +4,8 @@ import type { RiskPage, RiskRecord, RiskReview } from "./types.js";
 
 /**
  * The review on a risk's record (specs/risk-plugin/implementation.md §4.5): a one-off Schedule task about this risk. The page shows what
- * Schedule says (when, on or paused, the last round's result or why it did not finish, what the task may read) and asks Schedule, through
- * the risk's review actions, to schedule, pause, resume or cancel it. Granting the task its reads is the person's, on Schedule's own page.
+ * Schedule says (when, on or paused, the last round's result or why it did not finish) and asks Schedule, through
+ * the risk's review actions, to schedule, pause, resume or cancel it.
  */
 
 const REVIEW_MARK: Record<RiskReview["state"], { tone: "progress" | "hold" | "done"; state: "running" | "paused" | "done" }> = {
@@ -40,17 +40,6 @@ function picker(review: RiskReview | null): string {
     <div class="rk-actions"><input class="mw-input mw-input--sm" type="datetime-local" name="at" aria-label="${esc(text("review.custom"))}">${
       renderButton({ label: text("review.schedule"), variant: "primary", size: "sm", type: "submit", attrs: { name: "days", value: "custom" } })}</div>
   </form>` });
-}
-
-/** What the task may read: no grant means the round reads no risk, and the person grants it on Schedule's page. */
-function reads(review: RiskReview): string {
-  const grants = review.reads;
-  const go = [{ label: text("review.grant"), icon: "key" as const, attrs: { "data-rk-act": "review-grants", "data-rk-value": review.task_id } }];
-  if (!grants) return `<p class="rk-muted">${esc(text("review.reads-unknown"))}</p>`;
-  // The task's other categories do not read the risk: only this plugin's own group does.
-  if (grants.risk === "none" || grants.risk === "removed") return renderAlert({ tone: "warning", title: text("review.no-reads"), body: text("review.no-reads-body"), actions: go });
-  if (grants.risk === "needs_confirmation" || grants.risk === "unavailable") return renderAlert({ tone: "warning", title: text("review.reads-attention"), body: text("review.reads-attention-body"), actions: go });
-  return `<p class="rk-muted">${esc(text("review.reads-ok"))}</p>`;
 }
 
 function outcome(review: RiskReview): string {
@@ -90,7 +79,7 @@ function reviewBody(page: RiskPage, risk: RiskRecord): string {
   const mark = renderStatusMark({ label: text(`review.${review.state}`), ...REVIEW_MARK[review.state] });
   const at = review.at ? `<span class="rk-review-at">${esc(when(review.at))}</span>` : "";
   const focus = review.focus.trim() ? `<p class="rk-review-focus"><span class="rk-label">${esc(text("review.focus"))}</span>${esc(review.focus)}</p>` : "";
-  return `<div class="rk-review"><div class="rk-review__line">${mark}${at}</div>${focus}${outcome(review)}${reads(review)}
+  return `<div class="rk-review"><div class="rk-review__line">${mark}${at}</div>${focus}${outcome(review)}
     <div class="rk-actions">${controls(page, review, risk)}</div></div>`;
 }
 

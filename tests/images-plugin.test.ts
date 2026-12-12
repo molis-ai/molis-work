@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { existsSync } from "node:fs";
@@ -10,6 +11,7 @@ import { shelfActions } from "@molis-ai/molis-work-module-shelf/surface";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { IMAGE_PNG, imageReply, pinImageAccountByCard } from "./fixtures/images-runtime.js";
 import { httpsImageProvider } from "./fixtures/https-image-provider.js";
+import type { ImageModelTemplate } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import type { ImageJob } from "@molis-ai/molis-work-plugin-images/contract";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { builtinMarketDirectory, installHostUiText, runWithLocale, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
@@ -22,8 +24,8 @@ test("图片插件通过Manifest进入导航和市场（分区插件），客户
   assert.deepEqual(imagesManifest.ui?.views?.find(view => view.view_id === "directory")?.refresh, { revalidate_on_visible: true }, "SLIM-20: job changes arrive by push");
   installHostUiText();
   runWithLocale("zh", () => {
-    assert.equal(pluginMarketCards(builtinMarketDirectory()).find(card => card.id === "images")?.runtime_id, imagesManifest.plugin_uuid);
-    assert.equal(railEntries(["images"]).find(entry => entry.id === "images")?.label, "图片");
+    assert.equal(pluginMarketCards(builtinMarketDirectory()).find(card => card.surface === "images")?.id, imagesManifest.plugin_uuid);
+    assert.equal(railEntries([builtinPluginUuid("images")]).find(entry => entry.surface === "images")?.label, "图片");
   });
   assert.equal(imagesUiContribution.descriptor.navigation_id, "images");
   assert.doesNotThrow(() => new Function(`return (${IMAGES_CLIENT_FACTORY_SCRIPT});`));
@@ -31,16 +33,26 @@ test("图片插件通过Manifest进入导航和市场（分区插件），客户
 
 
 test("W5-01-IMGPORT-02 HTTP Runtime binds project identity, reads bytes and saves the same image to Shelf", async t => {
-  const f = await serveHomeRuntime(t), one = await f.project("Images one", ["images"]), two = await f.project("Images two", ["images"]);
+  const f = await serveHomeRuntime(t), one = await f.project("Images one", [builtinPluginUuid("images")]), two = await f.project("Images two", [builtinPluginUuid("images")]);
   const server = await httpsImageProvider(t, async (request, response) => { for await (const _chunk of request) { /* drain input */ } imageReply(response); });
   const root = "/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94", first = `/projects/${one.project_id}${root}`, second = `/projects/${two.project_id}${root}`;
   const post = (path: string, body: object) => f.request(path, { method: "POST", body });
+  const choices: { templates: ImageModelTemplate[] } = await (await f.request(first + "/connections")).json();
+  assert.ok(choices.templates.length);
+  for (const choice of choices.templates) {
+    const reply = await post(first + "/connections", { name: choice.display_name, model: choice.model, base_url: choice.base_url, api_format: choice.api_format });
+    assert.equal(reply.status, 200);
+    const { connection } = await reply.json();
+    assert.equal(connection.model, choice.model);
+    assert.equal(connection.api_format, choice.api_format);
+    assert.ok(choice.sizes.length);
+  }
   // The services follow the person (batch 108): saved from either project, both see them.
   const saved = await post(first + "/connections", { name: "Runtime HTTP", api_format: "openai-images", base_url: `${server.origin}/v1`, model: "fixture" });
   assert.equal(saved.status, 200, await saved.clone().text());
   const { connection } = await saved.json();
   // Images uses only keyed services (decision 98): the person picks an account for it on the connection card.
-  pinImageAccountByCard(f.home, connection, withConnectorConnections(f.home, store => store.createToken({ serviceId: "image-api", displayName: "fixture", token: "fixture-image-key" })).connection_id);
+  pinImageAccountByCard(f.home, connection, withConnectorConnections(f.home, store => store.createToken({ serviceId: "model-api", displayName: "fixture", token: "fixture-image-key" })).connection_id);
   // W1-b: a project in the body is dropped; the job belongs to the project in the route, and the other project never sees it.
   const forged = await post(first + "/jobs", { request_id: "forged", connection_id: connection.id, prompt: "forged", project_id: two.project_id });
   assert.equal(forged.status, 202, await forged.clone().text());

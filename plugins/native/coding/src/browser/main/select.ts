@@ -1,8 +1,9 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sessionTitle } from "../session-title.js";
 import { renderArtifacts } from "./artifacts.js";
-import { refreshState } from "./configuration.js";
+import { noteCreatedSession, refreshState } from "./configuration.js";
 import { controls } from "./controls.js";
+import { renderDirectory } from "./directory.js";
 import { renderGoalFace } from "./goals.js";
 import { resetWindow, showReviews } from "./helpers.js";
 import type { Page } from "./page.js";
@@ -11,7 +12,7 @@ import { closeReport, showReport } from "./report.js";
 import { api, sessionPath, status } from "./request.js";
 import { errorMessage } from "../dom.js";
 import { DEFAULT_SESSION_TITLE } from "../../session-title.js";
-import type { SessionData, SessionRecord } from "./shapes.js";
+import type { ArtifactRow, SessionData, SessionRecord } from "./shapes.js";
 
 /** Forgets what the last session on show was holding, so the next one is read from nothing. */
 export function leaveSession(page: Page, flush = true) {
@@ -33,6 +34,12 @@ export function leaveSession(page: Page, flush = true) {
   s.recoveryKey = "";
   q("[data-coding-recovery-list]").replaceChildren();
   q("[data-coding-recovery]").hidden = true;
+  // Tear down the outgoing session's interactive question cards immediately so switching sessions never leaves the previous
+  // session's card visible or clickable while the next session's first read is still in flight (AC-05).
+  for (const form of turns.querySelectorAll<HTMLElement & { ix?: { destroy(): void } }>("[data-coding-question]")) {
+    form.ix?.destroy();
+    form.remove();
+  }
   resetWindow(page);
   cooperationUi.reset();
 }
@@ -69,6 +76,7 @@ export async function select(page: Page, id: string) {
   q("[data-coding-checkpoints-status]").textContent = uiText.text("coding.checkpoints.loading");
   q("[data-coding-commands]").querySelectorAll(":scope > .coding-command").forEach(node => node.remove());
   q("[data-coding-commands]").hidden = true;
+  renderDirectory(page);
   controls(page);
   s.selectionTask = readCurrent(page, true);
   await s.selectionTask;
@@ -79,8 +87,8 @@ export async function openCodingItem(page: Page, itemId: string) {
   const { s } = page, { changeReview } = page.refs, ticket = ++s.itemTicket;
   s.reportItem = "";
   s.changeItem = "";
-  const prefix = itemId.startsWith("coding-changeset:") ? "coding-changeset:" : itemId.startsWith("coding-report:") ? "coding-report:" : "";
-  if (!prefix) {
+  const prefix = "/artifacts/versions/";
+  if (!itemId.startsWith(prefix)) {
     await select(page, itemId);
     if (ticket === s.itemTicket) {
       closeReport(page);
@@ -89,16 +97,19 @@ export async function openCodingItem(page: Page, itemId: string) {
     }
     return;
   }
-  const parts = itemId.slice(prefix.length).split(":");
-  if (parts.length !== 2) throw new Error(uiText.text("coding.error.artifact-reference"));
-  const id = decodeURIComponent(parts[0]!), runId = decodeURIComponent(parts[1]!);
+  const uuid = itemId.slice(prefix.length);
+  const item = s.artifactRows.find(row => row.reference.version_uuid === uuid)
+    ?? (await api<{ artifacts: ArtifactRow[] }>(page, "/artifacts?version_uuid=" + encodeURIComponent(uuid))).artifacts.find(row => row.reference.version_uuid === uuid);
+  if (ticket !== s.itemTicket) return;
+  if (!item) throw new Error(uiText.text("coding.error.artifact-reference"));
+  const { session_id: id, run_id: runId } = item;
   await select(page, id);
   if (ticket !== s.itemTicket || s.current !== id) return;
-  if (prefix === "coding-changeset:") {
-    s.changeItem = itemId;
-    await changeReview.openFixed(runId);
+  if (item.kind === "changeset") {
+    s.changeItem = uuid;
+    await changeReview.openFixed(runId, uuid);
   } else {
-    s.reportItem = itemId;
+    s.reportItem = uuid;
     await showReport(page, runId);
   }
   if (ticket === s.itemTicket) renderArtifacts(page);
@@ -124,13 +135,18 @@ async function untouched(page: Page): Promise<SessionRecord | null> {
 
 /** Starts a session, or reuses an untouched one, and puts the page on it. */
 export async function create(page: Page) {
-  const { host } = page, reuse = await untouched(page);
+  const { host, s } = page, reuse = await untouched(page);
   // No title: the session keeps the server's own untitled marker (`DEFAULT_SESSION_TITLE`, the same original value the first round
   // replaces), so nothing translated is ever stored and the title can be read in whichever language comes next.
   const session = reuse || (await api<{ session: SessionRecord }>(page, "/sessions", "POST")).session;
-  if (!reuse) await refreshState(page);
-  host.openItem("coding", session.session_id, sessionTitle(session.title));
-  await select(page, session.session_id);
+  if (!reuse) {
+    noteCreatedSession(page, session);
+    if (s.stateLoaded && !s.state.sessions.some(item => item.session_id === session.session_id)) {
+      s.state = { ...s.state, sessions: [session, ...s.state.sessions] };
+    }
+  }
+  host.openItem("coding", session.session_id, sessionTitle(session));
+  await Promise.all([reuse ? Promise.resolve() : refreshState(page), select(page, session.session_id)]);
 }
 
 /** Tells the bottom Assistant this session changed here (its mode, a new round), so a work it shows reads it again. */

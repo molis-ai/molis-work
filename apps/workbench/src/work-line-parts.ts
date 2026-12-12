@@ -1,3 +1,4 @@
+import { renderFullChange } from "./agent-review-diff.js";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { escapeHtml, icon, renderButton, renderMenu, renderMenuItem, renderStateRing, say as sayOwned, t as uiText, type PluginIconName, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -283,7 +284,7 @@ export interface TaskDecisionView {
   readonly reviewHtml?: string;
   /** The asking task's name, where the card is not that task's own. */
   readonly from?: string;
-  readonly changes: readonly { readonly label: string; readonly value: string }[];
+  readonly changes: readonly { readonly label: string; readonly value: string; readonly format?: "diff" }[];
   /** The answers the owner offers; none: the person decides where the task opens. */
   readonly answers: readonly ("approve" | "revise" | "reject")[];
   /** The first decision a card lists carries its one primary button. */
@@ -301,12 +302,13 @@ export function renderTaskDecision(view: TaskDecisionView): string {
   const say = (key: string, values?: Record<string, string | number>) => uiText.text(`workbench.work-line.${key}`, values);
   const button = (role: string, variant: "primary" | "secondary", attrs: Record<string, string>) => renderButton({ variant, size: "sm", label: say(`decision-${role}`), attrs: { ...attrs, ...(view.busy ? { disabled: "" } : {}) } });
   const why = [view.from ? say("decision-from", { task: view.from }) : "", view.why ? say("decision-why", { why: view.why }) : ""].filter(Boolean).join(" · ");
-  const changes = view.changes.map(line => {
+  const pages = view.changes.filter(line => line.format === "diff");
+  const changes = view.changes.filter(line => line.format !== "diff").map(line => {
     const words = [line.label, line.value].filter(Boolean).join(" ");
     return `<li title="${escapeHtml(words)}">${icon("edit")}<span><b>${escapeHtml(line.label)}</b> ${escapeHtml(line.value)}</span></li>`;
   }).join("");
   const answers = view.revising
-    ? `<textarea class="work-decision-note" data-decision-note rows="2" maxlength="2000" aria-label="${escapeHtml(say("decision-how"))}" placeholder="${escapeHtml(say("decision-how"))}"${view.busy ? " disabled" : ""}></textarea>`
+    ? `<textarea class="work-decision-note" data-decision-note rows="2" aria-label="${escapeHtml(say("decision-how"))}" placeholder="${escapeHtml(say("decision-how"))}"${view.busy ? " disabled" : ""}></textarea>`
       + `<div class="work-card-actions">${button("send", "primary", { "data-decision-send": "" })}${button("cancel", "secondary", { "data-decision-cancel": "" })}</div>`
     : `<div class="work-card-actions">${view.answers.length
       ? view.answers.map(role => button(role, role === "approve" && view.lead ? "primary" : "secondary", { "data-decision-answer": role })).join("")
@@ -314,6 +316,7 @@ export function renderTaskDecision(view: TaskDecisionView): string {
   return `<section class="work-decision" data-task-decision="${escapeHtml(view.id)}" data-task="${escapeHtml(view.task)}"${view.reference ? ` data-review-reference="${escapeHtml(view.reference.id)}" data-review-version="${escapeHtml(view.reference.version)}"` : ""}${view.reviewHtml ? " data-task-held-review" : ""} aria-label="${escapeHtml(view.ask)}"${view.busy ? ' aria-busy="true"' : ""}>`
     + (view.reviewHtml ? "" : `<p class="work-decision-ask" title="${escapeHtml(plainLine(view.ask))}">${escapeHtml(plainLine(view.ask))}</p>`)
     + (changes ? `<ul class="work-decision-changes" aria-label="${escapeHtml(say("decision-changes"))}">${changes}</ul>` : "")
+    + (pages.length ? renderFullChange(pages, "full-change", escapeHtml) : "")
     + (view.reviewHtml ? `<div class="work-decision-changes">${view.reviewHtml}</div>` : "")
     + (why ? `<small class="work-decision-why" title="${escapeHtml(why)}">${escapeHtml(why)}</small>` : "") + answers + `</section>`;
 }

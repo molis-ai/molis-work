@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -62,13 +62,14 @@ interface JourneyStateView {
     reused: number;
     } | null;
   takers?: Array<{ plugin_id: string; name: string }>;
+  late_ignored?: { at: string; model: string | null } | null;
 }
 
 async function setupOnboardingHttp(
   t: TestContext,
-  answer: (bodyText: string) => string | Promise<string> = () => "# 项目概览\n核心结论引用 [S1]。",
+  answer: (bodyText: string) => string | Promise<string>,
 ) {
-  const dir = await mkdtemp(join(tmpdir(), "molis-onb-b33-"));
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "molis-onb-b33-")));
   const model = await recordingTextModel(t, dir, (wire) => answer(JSON.stringify(wire.messages)));
   const host = new MolisWorkLocalHost({ homeDirectory: dir });
   const served = await serveTestHost(null, { home: dir, host });
@@ -97,7 +98,8 @@ async function setupOnboardingHttp(
 }
 
 test("ONB-35, ONB-36, ONB-37, ONB-38, C1, C3, C5, C6: mixed code/extensionless materials, duplicate content dedup, 5-stage tracking, and upload digest retention", { timeout: 45_000 }, async t => {
-  const { dir, served, stageUpload } = await setupOnboardingHttp(t, () => "# 仓库整理\n基于主脚本 [S1] 与配置构建，其余文件仅存档备查。");
+  const proposal = { title: "仓库整理", body: "基于主脚本与配置构建，其余文件仅存档备查（文件名含 [S2]）。", cited: ["S1"] };
+  const { dir, served, stageUpload } = await setupOnboardingHttp(t, () => JSON.stringify(proposal));
   const codeDir = join(dir, "sample-repo");
   await mkdir(join(codeDir, "src"), { recursive: true });
   await mkdir(join(codeDir, "node_modules", "pkg"), { recursive: true });
@@ -152,13 +154,39 @@ test("ONB-35, ONB-36, ONB-37, ONB-38, C1, C3, C5, C6: mixed code/extensionless m
 
   // C3 & ONB-38: S1 is marked used_in_summary=true while uncited read materials are marked used_in_summary=false.
   const allRefs = ready.sources.flatMap(s => s.references ?? []);
-  assert.equal(allRefs.some(r => r.used_in_summary === true), true);
-  assert.equal(allRefs.some(r => r.used_in_summary === false), true);
+  assert.equal(ready.summary?.title, proposal.title);
+  assert.equal(ready.summary?.body, proposal.body);
+  assert.deepEqual(ready.summary?.references.filter(r => r.used_in_summary).map(r => r.label), proposal.cited);
+  assert.deepEqual(allRefs.filter(r => r.used_in_summary).map(r => r.label), proposal.cited);
 
   // ONB-35: identical content across overlapping sources under a different filename is detected via duplicate_of and not double-counted in summary.references.
   const dupRef = ready.sources.find(s => s.kind === "files")?.references?.[0];
   assert.equal(dupRef?.duplicate_of, "Dockerfile");
   assert.equal(ready.summary?.references.length, 3, "duplicate content across overlapping sources is not double-counted");
+});
+
+test("a paid proposal outside the schema stays whole in review with an editable empty title and no citations", async t => {
+  const proposal = { title: "Launch plan", body: "Decide on the launch date.", cited: ["S1"] };
+  const wrapped = "  # A heading [S1]\n" + JSON.stringify(proposal) + "\nMy closing remarks.  ";
+  let reply = "";
+  const { dir, served } = await setupOnboardingHttp(t, () => reply);
+  for (const raw of [JSON.stringify({ ...proposal, body: "" }), wrapped]) {
+    reply = raw;
+    const id = randomUUID(), path = `/api/onboarding/context/${id}`;
+    await served.web.post("/api/onboarding/context", { id });
+    await served.web.post(path + "/selection", { sources: [{ kind: "browser", selected: true, text: "Work facts" }] });
+    await served.web.post(path + "/start", {});
+    const ready = await waitContextJourney(dir, id);
+    assert.equal(ready.phase, "review", ready.error ?? "");
+    assert.equal(ready.summary!.title, "");
+    assert.equal(ready.summary!.body, raw);
+    assert.deepEqual(ready.summary!.references.map(ref => ref.used_in_summary), [false]);
+    assert.deepEqual(ready.sources.flatMap(source => source.references ?? []).map(ref => ref.used_in_summary), [false]);
+    await served.web.post(path + "/draft", { title: "My launch plan", body: raw });
+    const edited = await served.web.get<JourneyStateView>(path);
+    assert.equal(edited.summary?.title, "My launch plan");
+    assert.equal(edited.summary?.body, raw);
+  }
 });
 
 test("ONB-40, ONB-42, C7, C8, C11: incremental scope delta reuses unchanged files, allows mid-run reopen, and drops late superseded responses", { timeout: 45_000 }, async t => {
@@ -168,9 +196,9 @@ test("ONB-40, ONB-42, C7, C8, C11: incremental scope delta reuses unchanged file
   const started = new Promise<void>(resolve => { firstPassStarted = resolve; });
   const held = new Promise<void>(resolve => { releaseSlowPass = resolve; });
   const { dir, model, served, stageUpload } = await setupOnboardingHttp(t, async (bodyText) => {
-    if (bodyText.includes("新增补充材料")) return "# 扩充后概览\n包含新增材料 [S1] [S2]。";
+    if (bodyText.includes("新增补充材料")) return JSON.stringify({ title: "扩充后概览", body: "包含新增材料。", cited: ["S1", "S2"] });
     if (slowFirstPass) { firstPassStarted(); await held; }
-    return "# 初次概览\n初次整理结果 [S1]。";
+    return JSON.stringify({ title: "初次概览", body: "初次整理结果。", cited: ["S1"] });
   });
 
   const id = randomUUID();
@@ -231,7 +259,7 @@ test("ONB-40, ONB-42, C7, C8, C11: incremental scope delta reuses unchanged file
 });
 
 test("ONB-41, C9: model failure classification distinguishes auth, rate_limit, and invalid_output while preserving read materials", { timeout: 45_000 }, async t => {
-  const dir = await mkdtemp(join(tmpdir(), "molis-onb-failkind-"));
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "molis-onb-failkind-")));
   const prior = process.env.MOLIS_WORK_SECRET_BACKEND;
   process.env.MOLIS_WORK_SECRET_BACKEND = "file";
   let statusMode: 401 | 429 | 200 = 401;
@@ -305,7 +333,7 @@ test("ONB-41, C9: model failure classification distinguishes auth, rate_limit, a
 });
 
 test("ONB-43, ONB-44, ONB-45, ONB-46, C10: end-to-end code folder adoption, Coding taker handoff, and idempotent replay without duplicates", { timeout: 60_000 }, async t => {
-  const { dir, served, stageUpload } = await setupOnboardingHttp(t, () => "# 代码项目上手\n已识别核心入口 [S1]。");
+  const { dir, served, stageUpload } = await setupOnboardingHttp(t, () => JSON.stringify({ title: "代码项目上手", body: "已识别核心入口。", cited: ["S1"] }));
   const codeRootDir = join(dir, "my-product-repo");
   await mkdir(join(codeRootDir, "src"), { recursive: true });
   await writeFile(join(codeRootDir, "package.json"), "{\"name\":\"my-product-repo\",\"version\":\"1.0.0\"}\n", "utf8");
@@ -370,9 +398,25 @@ test("ONB-43, ONB-44, ONB-45, ONB-46, C10: end-to-end code folder adoption, Codi
 test("ONB-41, C9: the model-failure classifier covers all six recoverable classes and unknown", () => {
   assert.equal(classifyContextModelFailure({ status: 401 }), "auth");
   assert.equal(classifyContextModelFailure({ status: 429 }), "rate_limit");
+  assert.equal(classifyContextModelFailure(Object.assign(new Error("host-worded"), { status: 401 })), "auth");
+  assert.equal(classifyContextModelFailure(Object.assign(new Error("host-worded"), { code: "actions.timeout" })), "timeout");
   assert.equal(classifyContextModelFailure(Object.assign(new Error("empty"), { code: "agent.inference.empty" })), "invalid_output");
   assert.equal(classifyContextModelFailure({ name: "TimeoutError" }), "timeout");
   assert.equal(classifyContextModelFailure(new Error("fetch failed")), "connection");
   assert.equal(classifyContextModelFailure(new Error("maximum context length exceeded")), "context_limit");
+  assert.equal(classifyContextModelFailure(Object.assign(new Error("x"), { code: "onboarding.context.notes_not_shorter" })), "context_limit");
   assert.equal(classifyContextModelFailure(new Error("something else")), "unknown");
+});
+
+test("decision 90: the onboarding classifier uses structured failures before provider wording", () => {
+  assert.equal(classifyContextModelFailure({ status: 429, message: "This API key has sent too many requests" }), "rate_limit");
+  assert.equal(classifyContextModelFailure({ statusCode: 402, message: "Authentication is required to check billing" }), "rate_limit");
+  assert.equal(classifyContextModelFailure({ code: "agent.inference.empty", get message() { return assert.fail("a code is already available"); } }), "invalid_output");
+  assert.equal(classifyContextModelFailure({ code: "ECONNRESET", message: "The last request said invalid API key" }), "connection");
+  assert.equal(classifyContextModelFailure({ code: "MODEL_TIMEOUT" }), "timeout");
+  assert.equal(classifyContextModelFailure({ code: "MODEL_HOST_NOT_FOUND" }), "connection");
+  assert.equal(classifyContextModelFailure({ code: "MODEL_CONNECTION_REFUSED" }), "connection");
+  assert.equal(classifyContextModelFailure({ name: "AbortError", message: "Quota lookup interrupted" }), "timeout");
+  assert.equal(classifyContextModelFailure({ status: 503, message: "The last request said invalid API key" }), "unknown");
+  assert.equal(classifyContextModelFailure(new Error("The server replied: invalid API key")), "auth");
 });

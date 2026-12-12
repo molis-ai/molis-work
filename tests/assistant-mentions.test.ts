@@ -1,3 +1,4 @@
+import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import test from "node:test";
@@ -13,10 +14,11 @@ import { formActions } from "@molis-ai/molis-work-plugin-form";
 import { searchActions, type SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host";
-import { assistantAuthority } from "@molis-ai/molis-work-app-local-host";
+import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 async function until<T>(read: () => T | Promise<T>, what = "state"): Promise<NonNullable<T>> {
   for (let i = 0; i < 600; i++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 25)); }
@@ -50,14 +52,14 @@ test("an object picked with “@” is checked with its owner and read by it bef
     requests.push(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     return reply();
   }));
-  const queue = new AgentReviewQueue(), agentHost = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-mentions-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), agentHost = new AgentHost({ reviews: queue });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-mentions-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only" });
   agentHost.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => agentHost,
-    authority: async work => assistantAuthority(local, work, () => store.disabledActions("web-user")),
+  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => agentHost,
+    authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user")),
     // The person's own authority in the work's scope, as the web Host gives it.
     scopeActions: async work => {
       const ref = work.project_ref;
@@ -114,34 +116,43 @@ test("an object picked with “@” is checked with its owner and read by it bef
     await until(async () => requests.length > afterPiece && (await service.read(sent.work.work_id)).work.state === "completed", "pinned round");
     assert.ok(requests.at(-1)!.includes("逾期不补齐的暂停合作"));
     const resolved = (await service.read(sent.work.work_id)).rounds.at(-1)!.materials[0]!;
-    assert.equal(resolved.reference, undefined, "input-only MaterialRef does not create another persisted format");
+    assert.equal((resolved as Record<string, unknown>).reference, undefined, "input-only MaterialRef does not create another persisted format");
     assert.equal(String(resolved.object?.version), found.revision);
+    // Decision 70: a single-user "current" pin reads the latest revision cleanly instead of failing with a CAS conflict.
+    const beforeLatest = requests.length;
+    await service.send({ text: "带上最新正文", request_id: "mention-pinned-2", work_id: sent.work.work_id,
+      materials: [{ ...pinned, reference: { material: { ...pinned.reference.material, pin: { mode: "current", read_revision: "old" } } } }] }, {});
+    await until(async () => requests.length > beforeLatest && (await service.read(sent.work.work_id)).work.state === "completed", "current pin reads latest revision");
+    const latestResolved = (await service.read(sent.work.work_id)).rounds.at(-1)!.materials[0]!;
+    assert.equal(String(latestResolved.object?.version), found.revision);
+    // Missing/unreadable material still stops before any work write or model call.
     const beforeRefusal = store.get("web-user", sent.work.work_id);
-    await assert.rejects(service.send({ text: "不要保存这次失败输入", request_id: "mention-pinned-2", work_id: sent.work.work_id,
-      materials: [{ ...pinned, reference: { material: { ...pinned.reference.material, pin: { mode: "current", read_revision: "old" } } } }] }, {}),
+    await assert.rejects(service.send({ text: "不要保存这次失败输入", request_id: "mention-pinned-missing", work_id: sent.work.work_id,
+      materials: [{ ...pinned, reference: { material: { subject: { kind: found.subject.kind, id: "missing-form" }, pin: { mode: "current", read_revision: found.revision } } } }] }, {}),
       (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid" && Boolean(error.details?.unreadable));
     assert.deepEqual(store.get("web-user", sent.work.work_id), beforeRefusal, "refusal leaves the existing work, draft and continuation unchanged");
 
     // Files retirement S5: a quote of a project-folder file (the side panel's 「加入任务」) is read back through the platform's
-    // materials service before the round; the model is told where it came from, and a file changed since is refused before any call.
+    // materials service before the round; a current pin reads the latest file content without single-user CAS refusal.
     const quote = { material_id: "mat-1", kind: "object" as const, title: "plan.md · 第 2 行", explicit: true,
-      reference: { material: { subject: { kind: "workspace_file", id: "ws-1:plan.md" }, pin: { mode: "snapshot" as const, version: { artifact_id: "system.materials:capture:1", version: 1 } } } },
+      reference: { material: { subject: { kind: "workspace_file", id: "ws-1:plan.md" }, pin: { mode: "snapshot" as const, version: { version_uuid: crypto.randomUUID() } } } },
       object: { kind: "workspace_file", id: "ws-1:plan.md", title: "plan.md · 第 2 行" } };
     const beforeQuote = requests.length;
     await service.send({ text: "按这段改", request_id: "mention-quote-1", work_id: sent.work.work_id, materials: [quote] }, {});
     await until(async () => requests.length > beforeQuote && (await service.read(sent.work.work_id)).work.state === "completed", "round with a quote");
     assert.ok(requests.at(-1)!.includes("已向平台资料服务读取（固定的版本，是其中一段选区）") && requests.at(-1)!.includes("要引用的那一段"), "the fixed quote, read back");
     const quoted = (await service.read(sent.work.work_id)).rounds.at(-1)!.materials[0]!;
-    assert.deepEqual([quoted.title, quoted.object?.id, String(quoted.object?.version), quoted.reference], ["plan.md · 第 2 行", "ws-1:plan.md", "b".repeat(64), undefined]);
+    assert.deepEqual([quoted.title, quoted.object?.id, String(quoted.object?.version), (quoted as Record<string, unknown>).reference], ["plan.md · 第 2 行", "ws-1:plan.md", "b".repeat(64), undefined]);
     const afterQuote = requests.length;
-    await assert.rejects(service.send({ text: "再看整份", request_id: "mention-quote-2", work_id: sent.work.work_id,
-      materials: [{ ...quote, reference: { material: { subject: quote.reference.material.subject, pin: { mode: "current" as const, read_revision: "c".repeat(64) } } } }] }, {}),
-      (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid" && Boolean(error.details?.unreadable));
-    assert.equal(requests.length, afterQuote, "a file changed since it was shown stops the send before any model call");
+    await service.send({ text: "再看整份", request_id: "mention-quote-2", work_id: sent.work.work_id,
+      materials: [{ ...quote, reference: { material: { subject: quote.reference.material.subject, pin: { mode: "current" as const, read_revision: "c".repeat(64) } } } }] }, {});
+    await until(async () => requests.length > afterQuote && (await service.read(sent.work.work_id)).work.state === "completed", "current file pin reads latest content");
+    const updatedFile = (await service.read(sent.work.work_id)).rounds.at(-1)!.materials[0]!;
+    assert.equal(String(updatedFile.object?.version), "a".repeat(64), "current pin resolves to the latest file revision");
 
     // Which kind an open tab is, from what plugins declare for their searchable objects.
     // M8: the kind of a surface's tab item and the kind's icon both come from what the plugin declares, never a list in the shell.
-    const { kinds, glyphs } = await service.reads.surfaceKinds({ project_ref: reference });
+    const { kinds, glyphs } = await service.reads.surfaceKinds(reference);
     assert.equal(kinds.lingguang, "lingguang_spark");
     assert.equal(glyphs.lingguang_spark, "idea");
     assert.equal(kinds[found.open?.surface ?? ""], found.subject.kind);

@@ -1,7 +1,7 @@
 import type { KitEntry, KitKind } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import type { KitPack } from "@molis-ai/molis-work-contracts/services/kit";
 import { renderCells, renderDetailTrail, renderIconCounts, renderItemGroup, renderNowBlock } from "@molis-ai/molis-work-design-system/capability-pack";
-import { dateArg, icon, renderAlert, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { icon, renderAlert, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { act, button, countOf, entriesOf, esc, goTo, isReference, itemsOf, joined, KIND_GLYPH, KINDS, readText, mcpRows, note, section, statusLine, type Kit } from "./common.js";
 import { entryDetail, entryRow, mcpSub, promptSub, skillOuter } from "./details.js";
 import type { Asking } from "./authoring.js";
@@ -29,7 +29,6 @@ export interface View {
   workshop?: Workshop;
 }
 
-const TRUST: Record<string, string> = { host: "workbench.settings-skills.included-with-the-app", pinned: "workbench.settings-skills.trusted-publisher", home_local: "workbench.kit.this-computer" };
 const KIND_COUNT: Record<KitKind, [string, string]> = {
   role: ["workbench.kit.one-role", "workbench.kit.role-count"], prompt: ["workbench.kit.one-prompt", "workbench.kit.prompt-count"], skill: ["workbench.kit.one-skill", "workbench.kit.skill-count"], mcp: ["workbench.kit.one-mcp", "workbench.kit.mcp-count"], tool: ["workbench.kit.one-tool", "workbench.kit.tool-count"],
 };
@@ -54,7 +53,7 @@ export function packViews(kit: Kit, view: View, pluginsHref: string) {
     const kinds = KINDS.filter(kind => (view.kind === "all" || view.kind === kind) && countOf(kit, pack, kind) > 0);
     return renderIconCounts(kinds.map(kind => { const n = countOf(kit, pack, kind); return { glyph: KIND_GLYPH[kind], value: String(n), name: countName(kind, n) }; }));
   }
-  const sourceLine = (pack: KitPack) => [pack.version?.label, pack.source?.publisher_label, pack.source ? readText(TRUST[pack.source.trust] || "workbench.settings-skills.trusted-publisher") : readText(pack.kind === "builtin" ? "workbench.kit.builtin" : "workbench.kit.authored-roles")]
+  const sourceLine = (pack: KitPack) => [pack.source?.publisher_label, pack.kind === "plugin" ? undefined : readText(pack.kind === "builtin" ? "workbench.kit.builtin" : "workbench.kit.authored-roles")]
     .filter(Boolean).join(" · ");
 
   function packRow(pack: KitPack): string {
@@ -89,13 +88,11 @@ export function packViews(kit: Kit, view: View, pluginsHref: string) {
     const list = (entries: KitEntry[], sub: (entry: KitEntry) => string, none: string) => entries.length ? `<ul class="mw-items">${entries.map(entry => entryRow(entry, sub(entry), entry.key === view.item)).join("")}</ul>` : `<p class="kit-inline-empty">${esc(readText(none))}</p>`;
     const cells = tools.length ? renderCells(tools.map(tool => ({ name: tool.name, code: tool.kind === "tool" && tool.ref.tool !== tool.name ? tool.ref.tool : undefined, tag: entryMark(tool), current: tool.key === view.item, attrs: act("item", tool.key) })))
       + note(readText(pack.kind === "builtin" ? "workbench.kit.builtin-tools" : "workbench.kit.tools-shared")) : `<p class="kit-inline-empty">${esc(readText("workbench.kit.no-tools"))}</p>`;
-    const upgraded = pack.upgraded && view.kind === "all" ? section(readText("workbench.kit.last-upgrade"), `<p class="kit-line">${icon("history")}<span>${esc(readText("workbench.kit.upgrade-history", { from: pack.upgraded.from, to: pack.upgraded.to, at: dateArg(pack.upgraded.at, "date") }))}</span></p>`) : "";
     return [
       shows("role") ? section(`${readText("workbench.kit.roles-and-prompts")} ${rows.length}`, rows.length ? `<ul class="mw-item-groups">${groups}</ul>` : `<p class="kit-inline-empty">${esc(readText("workbench.kit.no-own-roles"))}</p>`) : "",
       shows("skill") ? section(`${readText("workbench.settings-skills.skills")} ${skills.length}`, list(skills, entry => entry.description, "workbench.kit.no-skills")) : "",
       shows("mcp") ? section(`MCP ${mcp.length}`, list(mcp, entry => entry.kind === "mcp" ? mcpSub(kit, pack, entry) : "", "workbench.kit.no-mcp")) : "",
       shows("tool") ? section(`${readText("workbench.context-toolbar.tools")} ${tools.length}`, cells) : "",
-      upgraded,
     ].join("");
   }
 

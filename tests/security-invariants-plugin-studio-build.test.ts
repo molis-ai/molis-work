@@ -192,7 +192,7 @@ test("C-03: the build output may not sit inside the draft", async () => {
 test("C-03: a link at drafts/ or builds/ inside the Studio's owner folder is refused, and nothing outside is written or deleted", async () => {
   for (const which of ["drafts", "builds"]) {
     const home = mkdtempSync(join(tmpdir(), "molis-work-studio-home-"));
-    const partition = join(realpathSync(home), "personal-space"), outside = join(realpathSync(home), "outside");
+    const partition = join(realpathSync(home), "projects", "personal"), outside = join(realpathSync(home), "outside");
     try {
       const drafts = new StudioDrafts(home, () => partition);
       const { build_uuid } = await drafts.create("Counter");
@@ -211,7 +211,7 @@ test("C-03: a link at drafts/ or builds/ inside the Studio's owner folder is ref
 
 test("C-03: a draft id that is not the Host's UUID never becomes a path", async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-work-studio-home-"));
-  const partition = join(realpathSync(home), "personal-space");
+  const partition = join(realpathSync(home), "projects", "personal");
   mkdirSync(join(partition, "plugin-files", "plugin-studio", "keep"), { recursive: true });
   try {
     const drafts = new StudioDrafts(home, () => partition);
@@ -241,6 +241,21 @@ test("C-03: a link in the draft to a directory outside it is refused", async () 
       error.code === "plugin_builder.build_path_escape" && error.details?.path === "src/lib");
     assert.equal(existsSync(join(d.out, "index.mjs")), false);
   } finally { d.done(); }
+});
+
+test("C-03 X-3: a linked prompts/ or locales/ folder that leads outside the draft is refused, and nothing under it reaches the package", async () => {
+  for (const folder of ["prompts", "locales"]) {
+    const d = draft({ "manifest.json": MINIMAL["manifest.json"], "src/index.ts": MINIMAL["src/index.ts"] });
+    mkdirSync(join(d.base, "outside-dir"));
+    writeFileSync(join(d.base, "outside-dir/secret.md"), "SECRET\n");
+    writeFileSync(join(d.base, "outside-dir/secret.json"), "{\"SECRET\": true}\n");
+    symlinkSync(join(d.base, "outside-dir"), join(d.root, folder));
+    try {
+      await assert.rejects(buildDraft({ root: d.root, out: d.out }), (error: { code?: string; details?: { path?: string } }) =>
+        error.code === "plugin_builder.build_path_escape" && error.details?.path === folder, folder);
+      for (const name of ["secret.md", "secret.json"]) assert.equal(existsSync(join(d.out, folder, name)), false, `${folder}/${name}`);
+    } finally { d.done(); }
+  }
 });
 
 test("C-03: a link that climbs out through another link and .. never reaches the outside file", async () => {

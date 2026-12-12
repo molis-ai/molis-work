@@ -1,3 +1,5 @@
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -5,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { BUILTIN_PLUGIN_REGISTRY, runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
+import { BUILTIN_PLUGIN_REGISTRY, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import {
   PROJECT_WORKSPACE_PROVIDER_ID,
   partitionPluginActions,
@@ -15,18 +17,24 @@ import {
   type VersionedProjectPluginMembership,
 } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError, bindActionHandler, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability, permissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { createProjectsSchema, projectReplicationOwner, ProjectsModule } from "@molis-ai/molis-work-module-projects";
+import { createProjectsSchema, partitionEnablementKey, partitionEnablementOwner, ProjectsModule } from "@molis-ai/molis-work-module-projects";
+import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
 import { SCHEDULE_PLUGIN_ID } from "@molis-ai/molis-work-plugin-schedule";
 import { openSqliteConnection, sqliteErrorName, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { person as hostPerson, serveHomeRuntime } from "./fixtures/home-runtime.js";
+
+/** The person reading the permission list (only the person reads it, C-11). */
+const PERSON_READER = { actor_id: "local-person", project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
 
 const projectId = "project-a";
 const otherProjectId = "project-b";
 const actorId = "user-1";
 const registry: ProjectPluginRegistry = {
-  has: id => ["goals", "feed", "inbox", "pages", "personal"].includes(id),
-  companions: id => id === "feed" ? ["inbox"] : [],
+  has: id => [builtinPluginUuid("goals"), builtinPluginUuid("feed"), builtinPluginUuid("inbox"), builtinPluginUuid("pages")].includes(id),
+  companions: id => id === builtinPluginUuid("feed") ? [builtinPluginUuid("inbox")] : [],
 };
 
 function fixture(t: TestContext) {
@@ -69,8 +77,8 @@ function fixture(t: TestContext) {
     WHERE type IN ('project.plugin_added', 'project.plugin_removed')
     ORDER BY rowid
   `).all();
-  const portable = projectReplicationOwner(first.db, { spaceId: "personal:test", authorize: () => {}, excludedProjectIds: [] });
-  return { ...first, open, events, portable, directory, setTime: (time: string) => { now = time; } };
+  const enablement = partitionEnablementOwner(first.db, { spaceId: "personal:test", authorize: () => {}, actorId });
+  return { ...first, open, events, enablement, directory, setTime: (time: string) => { now = time; } };
 }
 
 test("SPC-C08 the declared actions validate caller and input, then read and write the same owner state", async t => {
@@ -93,7 +101,7 @@ test("SPC-C08 the declared actions validate caller and input, then read and writ
   const person: ActionCallContext = { project_id: projectId, actor_id: actorId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["projects:settings"] };
   const before = await service.invoke(person, get, {}) as VersionedProjectPluginMembership;
   const other = f.get(otherProjectId);
-  const change = { plugin_id: "pages", enabled: true, expected_revision: before.revision };
+  const change = { plugin_id: builtinPluginUuid("pages"), enabled: true, expected_revision: before.revision };
   for (const audience of ["plugin", "agent"] as const) {
     assert.deepEqual(await service.invoke({ ...person, audience }, get, {}), before);
   }
@@ -102,24 +110,25 @@ test("SPC-C08 the declared actions validate caller and input, then read and writ
   }
   // An identity or another project named in the input is dropped before the owner: the read is the caller's own.
   for (const extra of [{ actor_id: "forged" }, { project_id: otherProjectId }]) assert.deepEqual(await service.invoke(person, get, extra), before);
-  await assert.rejects(service.invoke(person, set, { plugin_id: "pages", enabled: true }), { code: "actions.input_invalid" });
+  await assert.rejects(service.invoke(person, set, { plugin_id: "", enabled: true }), { code: "actions.input_invalid" });
   assert.deepEqual(f.events(), []);
   assert.deepEqual(f.get(), before);
 
   // The same holds for the change: it is the caller's own, on this project (the events name the caller; the other project is untouched).
   const saved = await service.invoke(person, set, { ...change, actor_id: "forged", project_id: otherProjectId }) as VersionedProjectPluginMembership;
-  assert.deepEqual(saved.plugins, ["pages"]);
+  assert.deepEqual(saved.plugins, [builtinPluginUuid("pages")]);
   assert.notEqual(saved.revision, before.revision);
   assert.deepEqual(await service.invoke(person, get, {}), saved);
   assert.deepEqual(f.get(otherProjectId), other);
-  const events = [{ project_id: projectId, actor_id: actorId, type: "project.plugin_added", plugin_id: "pages" }];
+  const events = [{ project_id: projectId, actor_id: actorId, type: "project.plugin_added", plugin_id: builtinPluginUuid("pages") }];
   assert.deepEqual(f.events(), events);
 
-  await assert.rejects(service.invoke(person, set, change), { code: "actions.conflict" });
-  await assert.rejects(service.invoke(person, set, { ...change, enabled: false }), { code: "actions.conflict" });
+  // Single-user local membership edits accept stale or omitted expected_revision (Decision 70); already-applied targets stay idempotent.
+  assert.deepEqual(await service.invoke(person, set, change), saved);
+  assert.deepEqual(await service.invoke(person, set, { plugin_id: builtinPluginUuid("pages"), enabled: true }), saved);
   assert.deepEqual(await service.invoke(person, set, { ...change, expected_revision: saved.revision }), saved);
   assert.deepEqual(f.get(), saved);
-  assert.deepEqual(f.portable.read(projectId)?.plugins, ["pages"]);
+  assert.equal(f.enablement.read(partitionEnablementKey(projectId, builtinPluginUuid("pages")))?.entry.enabled, true);
   assert.deepEqual(f.events(), events);
 });
 
@@ -128,41 +137,43 @@ test("SPC-C08 set follows companion rules", t => {
   const before = f.get();
   assert.deepEqual(before.plugins, [], "a new project has no member nobody chose (44B: nothing is 常开)");
   assert.deepEqual(f.projects.query.storedProjectPluginMembership(projectId), { plugins: [] });
-  assert.deepEqual(f.portable.read(projectId)?.plugins, []);
+  assert.equal(f.enablement.read(partitionEnablementKey(projectId, builtinPluginUuid("pages"))), null);
   assert.deepEqual(f.events(), []);
 
-  const withFeed = f.set("feed", true, before.revision);
-  assert.deepEqual(withFeed.plugins, ["feed", "inbox"]);
-  const withoutFeed = f.set("inbox", false, withFeed.revision);
+  const withFeed = f.set(builtinPluginUuid("feed"), true, before.revision);
+  assert.deepEqual(withFeed.plugins, ["feed", "inbox"].map(builtinPluginUuid).sort());
+  const withoutFeed = f.set(builtinPluginUuid("inbox"), false, withFeed.revision);
   assert.deepEqual(withoutFeed.plugins, []);
   assert.notEqual(withoutFeed.revision, before.revision);
-  assert.throws(() => f.set("goals", true, before.revision), { code: "actions.conflict" });
+  const withGoals = f.set(builtinPluginUuid("goals"), true, before.revision);
+  assert.deepEqual(withGoals.plugins, [builtinPluginUuid("goals")]);
 
-  assert.deepEqual(f.get(), withoutFeed);
+  assert.deepEqual(f.get(), withGoals);
   assert.deepEqual(f.events().map(event => [event.type, event.plugin_id]), [
-    ["project.plugin_added", "feed"], ["project.plugin_added", "inbox"],
-    ["project.plugin_removed", "inbox"], ["project.plugin_removed", "feed"],
+    ["project.plugin_added", builtinPluginUuid("feed")], ["project.plugin_added", builtinPluginUuid("inbox")],
+    ["project.plugin_removed", builtinPluginUuid("inbox")], ["project.plugin_removed", builtinPluginUuid("feed")],
+    ["project.plugin_added", builtinPluginUuid("goals")],
   ]);
 });
 
 test("SPC-C08 V10 a companion the member works without is enabled with it and removed alone; one it needs takes it along", t => {
   // As the build declares it: Coding turns Git on with it but works without it (optional), Feed cannot work without Inbox.
-  assert.deepEqual([BUILTIN_PLUGIN_REGISTRY.companions("coding"), BUILTIN_PLUGIN_REGISTRY.requires?.("coding")], [["git"], []]);
-  assert.deepEqual(BUILTIN_PLUGIN_REGISTRY.requires?.("feed"), ["inbox"]);
+  assert.deepEqual([BUILTIN_PLUGIN_REGISTRY.companions(builtinPluginUuid("coding")), BUILTIN_PLUGIN_REGISTRY.requires?.(builtinPluginUuid("coding"))], [[builtinPluginUuid("git")], []]);
+  assert.deepEqual(BUILTIN_PLUGIN_REGISTRY.requires?.(builtinPluginUuid("feed")), [builtinPluginUuid("inbox")]);
   const f = fixture(t);
-  const projects = f.open({ has: id => ["coding", "git", "feed", "inbox"].includes(id), companions: id => BUILTIN_PLUGIN_REGISTRY.companions(id),
+  const projects = f.open({ has: id => ["coding", "git", "feed", "inbox"].map(builtinPluginUuid).includes(id), companions: id => BUILTIN_PLUGIN_REGISTRY.companions(id),
     requires: id => BUILTIN_PLUGIN_REGISTRY.requires?.(id) ?? [] });
-  const withCoding = projects.set("coding", true, projects.get().revision);
-  assert.deepEqual(withCoding.plugins, ["coding", "git"]);
-  assert.deepEqual(projects.set("git", false, withCoding.revision).plugins, ["coding"], "removing Git leaves Coding enabled");
-  const withFeed = projects.set("feed", true, projects.get().revision);
-  assert.deepEqual(projects.set("inbox", false, withFeed.revision).plugins, ["coding"], "removing Inbox takes Feed along");
+  const withCoding = projects.set(builtinPluginUuid("coding"), true, projects.get().revision);
+  assert.deepEqual(withCoding.plugins, ["coding", "git"].map(builtinPluginUuid).sort());
+  assert.deepEqual(projects.set(builtinPluginUuid("git"), false, withCoding.revision).plugins, [builtinPluginUuid("coding")], "removing Git leaves Coding enabled");
+  const withFeed = projects.set(builtinPluginUuid("feed"), true, projects.get().revision);
+  assert.deepEqual(projects.set(builtinPluginUuid("inbox"), false, withFeed.revision).plugins, [builtinPluginUuid("coding")], "removing Inbox takes Feed along");
 });
 
 test("SPC-C08 earlier clocks and decreasing event ids cannot hide a membership ABA after reopening", t => {
   const f = fixture(t);
-  const before = f.set("pages", true, f.get().revision);
-  const input = { project_id: projectId, plugin_id: "pages", actor_id: actorId };
+  const before = f.set(builtinPluginUuid("pages"), true, f.get().revision);
+  const input = { project_id: projectId, plugin_id: builtinPluginUuid("pages"), actor_id: actorId };
   f.setTime("2026-11-07T01:00:00.000Z");
   f.projects.commands.removeProjectPlugin(input);
   f.setTime("2026-11-06T01:00:00.000Z");
@@ -175,7 +186,7 @@ test("SPC-C08 earlier clocks and decreasing event ids cannot hide a membership A
   const after = reopened.get();
   assert.deepEqual(after.plugins, before.plugins);
   assert.notEqual(after.revision, before.revision);
-  assert.throws(() => reopened.set("pages", true, before.revision), { code: "actions.conflict" });
+  assert.deepEqual(reopened.set(builtinPluginUuid("pages"), true, before.revision), after);
   assert.deepEqual(reopened.get(), after);
   assert.deepEqual(f.events(reopened.db), events);
 });
@@ -190,32 +201,34 @@ test("SPC-C08 a second connection cannot commit a competing change from the same
       overlapped = true;
       // At this point the first writer has checked the revision, but has inserted no members yet.
       assert.deepEqual(f.get(), observed);
-      assert.throws(() => f.set("pages", true, observed.revision), error => sqliteErrorName(error) === "SQLITE_BUSY");
+      assert.throws(() => f.set(builtinPluginUuid("pages"), true, observed.revision), error => sqliteErrorName(error) === "SQLITE_BUSY");
       return registry.companions(pluginId);
     },
   });
-  const committed = writer.set("feed", true, observed.revision);
+  const committed = writer.set(builtinPluginUuid("feed"), true, observed.revision);
   assert.equal(overlapped, true);
-  assert.deepEqual(committed.plugins, ["feed", "inbox"]);
-  assert.throws(() => f.set("pages", true, observed.revision), { code: "actions.conflict" });
-  assert.deepEqual(f.get(), committed);
-  assert.deepEqual(f.events().map(event => event.plugin_id), ["feed", "inbox"]);
+  assert.deepEqual(committed.plugins, ["feed", "inbox"].map(builtinPluginUuid).sort());
+  const merged = f.set(builtinPluginUuid("pages"), true, observed.revision);
+  assert.deepEqual(merged.plugins, ["feed", "inbox", "pages"].map(builtinPluginUuid).sort());
+  assert.deepEqual(f.get(), merged);
+  assert.deepEqual(f.events().map(event => event.plugin_id), ["feed", "inbox", "pages"].map(builtinPluginUuid).sort());
 });
 
-test("SPC-C08 missing facts are refused, and passive sync records only portable intent", t => {
+test("SPC-C08 missing facts are refused, and a synced enablement record changes membership without writing project events", t => {
   const f = fixture(t);
   const before = f.get();
   assert.throws(() => f.get("missing"), { code: "catalog.project_not_found" });
   assert.throws(() => f.projects.commands.setProjectPlugin("missing", actorId, {
-    plugin_id: "pages", enabled: true, expected_revision: before.revision,
+    plugin_id: builtinPluginUuid("pages"), enabled: true, expected_revision: before.revision,
   }), { code: "catalog.project_not_found" });
   assert.throws(() => f.set("missing", true, before.revision), { code: "catalog.plugin_not_found" });
   assert.throws(() => f.set("missing", false, before.revision), { code: "catalog.plugin_not_found" });
-  const portable = f.portable.read(projectId)!;
-  f.projects.lifecycle.transaction(() => f.portable.apply(projectId, { ...portable, plugins: ["pages"] }));
-  assert.deepEqual(f.portable.read(projectId)?.plugins, ["pages"]);
-  assert.deepEqual(f.get(), before);
-  assert.deepEqual(f.events(), []);
+  const key = partitionEnablementKey(projectId, builtinPluginUuid("pages"));
+  const record = { format: 1, spaceId: "personal:test", entry: { partition_id: projectId, plugin_uuid: builtinPluginUuid("pages"), enabled: true, changed_at: "2026-11-08T02:00:00.000Z" } };
+  f.projects.lifecycle.transaction(() => f.enablement.apply(key, record));
+  assert.equal(f.enablement.read(key)?.entry.enabled, true);
+  assert.ok(f.projects.query.listProjectPlugins(projectId).includes(builtinPluginUuid("pages")));
+  assert.deepEqual(f.events(), [], "a synced choice is not a local edit: no project event");
 });
 
 /** The SQL each `prepare` on this connection was handed, so a test can count the owner's reads. */
@@ -233,7 +246,7 @@ function countingStatements(db: SqliteDatabase) {
 
 test("BL-project-membership-revision-read one versioned read is one statement, with no extra event lookup", t => {
   const f = fixture(t);
-  f.set("pages", true, f.get().revision);
+  f.set(builtinPluginUuid("pages"), true, f.get().revision);
   const { counted, statements } = countingStatements(f.db);
   const projects = new ProjectsModule({ db: counted, plugins: registry, projects_directory: f.directory, outputs_directory: join(f.directory, "outputs") });
   const read = (operation: () => unknown) => {
@@ -266,35 +279,32 @@ test("BL-project-membership-revision-read the member list matches the unversione
   };
   check(projectId, "fresh project");
   check(otherProjectId, "untouched second project");
-  set("feed", true, get().revision);
+  set(builtinPluginUuid("feed"), true, get().revision);
   check(projectId, "stored members with a companion");
-  // Rows a sync can leave: ids whose byte order differs from a case-insensitive one.
+  // Replicated members are ordered by their UUIDs.
   const at = "2026-11-08T02:00:00.000Z";
-  f.db.prepare("INSERT INTO partition_plugins (partition_id, plugin_id, enabled_at, enabled_by) VALUES (?, 'goals', ?, ?), (?, 'Zeta', ?, ?)").run(projectId, at, actorId, projectId, at, actorId);
+  f.db.prepare("INSERT INTO partition_plugins (partition_id, plugin_id, enabled_at, enabled_by) VALUES (?, ?, ?, ?), (?, ?, ?, ?)").run(projectId, builtinPluginUuid("goals"), at, actorId, projectId, builtinPluginUuid("pages"), at, actorId);
   check(projectId, "stored members in byte order");
-  assert.deepEqual(get().plugins, ["Zeta", "feed", "goals", "inbox"]);
+  assert.deepEqual(get().plugins, ["pages", "feed", "goals", "inbox"].map(builtinPluginUuid).sort());
 
   const recycle = f.projects.recycle;
   recycle.change({
-    project_id: otherProjectId, actor_id: actorId, operation_id: "recycle-1",
-    expected_state: recycle.inspect(otherProjectId).state, recycled: true, confirmed: true,
+    project_id: otherProjectId, actor_id: actorId, operation_id: "recycle-1", recycled: true,
   }, () => {});
   assert.throws(() => projects.query.projectPluginMembership(otherProjectId), { code: "catalog.project_not_found" });
   assert.throws(() => get(otherProjectId), { code: "catalog.project_not_found" });
   assert.throws(() => get(" "), { code: "catalog.project_not_found" });
 });
 
-test("BL-project-membership-revision-read adding a plugin and removing it again leaves the first observation stale", t => {
+test("BL-project-membership-revision-read adding a plugin and removing it again advances the revision", t => {
   const f = fixture(t);
   const before = f.get();
-  const added = f.set("pages", true, before.revision);
-  const back = f.set("pages", false, added.revision);
+  const added = f.set(builtinPluginUuid("pages"), true, before.revision);
+  const back = f.set(builtinPluginUuid("pages"), false, added.revision);
   assert.deepEqual(back.plugins, before.plugins);
   assert.notEqual(back.revision, before.revision);
   const events = f.events();
-  for (const enabled of [true, false]) {
-    assert.throws(() => f.set("pages", enabled, before.revision), { code: "actions.conflict" });
-  }
+  assert.deepEqual(f.set(builtinPluginUuid("pages"), false, before.revision), back);
   assert.deepEqual(f.events(), events);
   assert.deepEqual(f.get(), back);
 });
@@ -322,39 +332,44 @@ test("UPP-21 partitions.plugins.set@1 changes several members of one partition a
   assert.equal(before.partition_id, "personal");
   const project = f.get();
   for (const audience of ["plugin", "agent", "workflow", "mcp"] as const) {
-    await assert.rejects(service.invoke({ ...person, audience }, set, { changes: [{ plugin_id: "pages", enabled: true }], expected_revision: before.revision }), { code: "actions.forbidden" });
+    await assert.rejects(service.invoke({ ...person, audience }, set, { changes: [{ plugin_id: builtinPluginUuid("pages"), enabled: true }], expected_revision: before.revision }), { code: "actions.forbidden" });
   }
-  for (const changes of [[], [{ plugin_id: "pages", enabled: true }, { plugin_id: "pages", enabled: false }],
-    Array.from({ length: 33 }, (_, index) => ({ plugin_id: `plugin-${index}`, enabled: true }))]) {
-    await assert.rejects(service.invoke(person, set, { changes, expected_revision: before.revision }), { code: "actions.input_invalid" }, "empty, repeated or over-long lists are refused");
+  for (const changes of [[], [{ plugin_id: builtinPluginUuid("pages"), enabled: true }, { plugin_id: builtinPluginUuid("pages"), enabled: false }]]) {
+    await assert.rejects(service.invoke(person, set, { changes, expected_revision: before.revision }), { code: "actions.input_invalid" }, "empty or repeated lists are refused");
   }
+  // SLIM-20-L1n: all 33 references are accepted by the batch contract and reach the owner.
+  const notInstalled = Array.from({ length: 33 }, (_, i) => ({ plugin_id: testPluginUuid(`plugin-${i}`), enabled: true }));
+  await assert.rejects(service.invoke(person, set, { changes: notInstalled, expected_revision: before.revision }), { code: "catalog.plugin_not_found" });
   assert.deepEqual(f.events(), [], "no refused call wrote anything");
 
-  const saved = await service.invoke(person, set, { changes: [{ plugin_id: "pages", enabled: true }, { plugin_id: "goals", enabled: true }], expected_revision: before.revision }) as VersionedPartitionPluginMembership;
-  assert.deepEqual([...saved.plugins].sort(), ["goals", "pages"]);
+  const saved = await service.invoke(person, set, { changes: [{ plugin_id: builtinPluginUuid("pages"), enabled: true }, { plugin_id: builtinPluginUuid("goals"), enabled: true }], expected_revision: before.revision }) as VersionedPartitionPluginMembership;
+  assert.deepEqual([...saved.plugins].sort(), ["goals", "pages"].map(builtinPluginUuid).sort());
   assert.equal(saved.partition_id, "personal");
   assert.deepEqual(await service.invoke(person, get, {}), saved);
   assert.deepEqual(f.get(), project, "another partition is untouched");
   const stored = f.db.prepare("SELECT plugin_id, enabled_by FROM partition_plugins WHERE partition_id = 'personal' ORDER BY plugin_id").all();
-  assert.deepEqual(JSON.parse(JSON.stringify(stored)), [{ plugin_id: "goals", enabled_by: actorId }, { plugin_id: "pages", enabled_by: actorId }], "who enabled each is recorded");
+  assert.deepEqual(JSON.parse(JSON.stringify(stored)), [{ plugin_id: builtinPluginUuid("goals"), enabled_by: actorId }, { plugin_id: builtinPluginUuid("pages"), enabled_by: actorId }], "who enabled each is recorded");
 
-  await assert.rejects(service.invoke(person, set, { changes: [{ plugin_id: "pages", enabled: false }], expected_revision: before.revision }), { code: "actions.conflict" },
-    "a stale revision changes nothing");
-  await assert.rejects(service.invoke(person, set, { changes: [{ plugin_id: "goals", enabled: false }, { plugin_id: "unknown", enabled: true }], expected_revision: saved.revision }),
+  assert.deepEqual(
+    await service.invoke(person, set, { changes: [{ plugin_id: builtinPluginUuid("pages"), enabled: true }], expected_revision: before.revision }),
+    saved,
+    "a stale revision on an already-applied local batch is accepted idempotently (Decision 70)",
+  );
+  await assert.rejects(service.invoke(person, set, { changes: [{ plugin_id: builtinPluginUuid("goals"), enabled: false }, { plugin_id: testPluginUuid("unknown"), enabled: true }], expected_revision: saved.revision }),
     { code: "catalog.plugin_not_found" });
   assert.deepEqual(await service.invoke(person, get, {}), saved, "one bad change leaves the whole batch unapplied");
-  const after = await service.invoke(person, set, { changes: [{ plugin_id: "goals", enabled: false }, { plugin_id: "feed", enabled: true }], expected_revision: saved.revision }) as VersionedPartitionPluginMembership;
-  assert.deepEqual([...after.plugins].sort(), ["feed", "inbox", "pages"], "a companion comes with its plugin");
+  const after = await service.invoke(person, set, { changes: [{ plugin_id: builtinPluginUuid("goals"), enabled: false }, { plugin_id: builtinPluginUuid("feed"), enabled: true }], expected_revision: saved.revision }) as VersionedPartitionPluginMembership;
+  assert.deepEqual([...after.plugins].sort(), ["feed", "inbox", "pages"].map(builtinPluginUuid).sort(), "a companion comes with its plugin");
 
-  // P2 #4: duplicates differing only by surrounding whitespace are refused before writing, and single trimmed ids succeed.
+  // Only canonical UUIDs are accepted at the action boundary.
   await assert.rejects(
-    service.invoke(person, set, { changes: [{ plugin_id: "goals", enabled: true }, { plugin_id: " goals ", enabled: false }], expected_revision: after.revision }),
+    service.invoke(person, set, { changes: [{ plugin_id: builtinPluginUuid("goals"), enabled: true }, { plugin_id: ` ${builtinPluginUuid("goals")} `, enabled: false }], expected_revision: after.revision }),
     { code: "actions.input_invalid" },
     "trimmed duplicate plugin ids are refused",
   );
   assert.deepEqual(await service.invoke(person, get, {}), after, "trimmed duplicate refusal writes nothing");
-  const trimmed = await service.invoke(person, set, { changes: [{ plugin_id: " goals ", enabled: true }], expected_revision: after.revision }) as VersionedPartitionPluginMembership;
-  assert.deepEqual([...trimmed.plugins].sort(), ["feed", "goals", "inbox", "pages"]);
+  await assert.rejects(service.invoke(person, set, { changes: [{ plugin_id: ` ${builtinPluginUuid("goals")} `, enabled: true }], expected_revision: after.revision }), { code: "actions.input_invalid" });
+  assert.deepEqual(await service.invoke(person, get, {}), after);
 });
 
 test("UPP-21 P1-12 P2-4 host projectPluginMembershipActionProvider partitions.plugins.set@1 honors beforeEffect cancellation/revocation and preserves partition_id on refresh failure", async t => {
@@ -367,16 +382,16 @@ test("UPP-21 P1-12 P2-4 host projectPluginMembershipActionProvider partitions.pl
 
   let initial = await client.invoke(caller, getPart, {}) as VersionedPartitionPluginMembership;
   assert.equal(initial.partition_id, project.project_id);
-  if (!initial.plugins.includes("schedule")) {
-    initial = await client.invoke(caller, setPart, { changes: [{ plugin_id: "schedule", enabled: true }], expected_revision: initial.revision }) as VersionedPartitionPluginMembership;
+  if (!initial.plugins.includes(builtinPluginUuid("schedule"))) {
+    initial = await client.invoke(caller, setPart, { changes: [{ plugin_id: builtinPluginUuid("schedule"), enabled: true }], expected_revision: initial.revision }) as VersionedPartitionPluginMembership;
   }
-  assert.ok(initial.plugins.includes("schedule"));
+  assert.ok(initial.plugins.includes(builtinPluginUuid("schedule")));
 
   // Cancelled signal aborts beforeEffect() before any catalog write.
   const aborted = new AbortController();
   aborted.abort();
   await assert.rejects(
-    client.invoke({ ...caller, signal: aborted.signal }, setPart, { changes: [{ plugin_id: "schedule", enabled: false }], expected_revision: initial.revision }),
+    client.invoke({ ...caller, signal: aborted.signal }, setPart, { changes: [{ plugin_id: builtinPluginUuid("schedule"), enabled: false }], expected_revision: initial.revision }),
     (error: unknown) => error instanceof Error,
     "aborted caller is refused before writing",
   );
@@ -392,7 +407,7 @@ test("UPP-21 P1-12 P2-4 host projectPluginMembershipActionProvider partitions.pl
   }));
   revoked = true;
   await assert.rejects(
-    client.invoke(caller, setPart, { changes: [{ plugin_id: "schedule", enabled: false }], expected_revision: initial.revision }),
+    client.invoke(caller, setPart, { changes: [{ plugin_id: builtinPluginUuid("schedule"), enabled: false }], expected_revision: initial.revision }),
     { code: "actions.forbidden" },
   );
   revoked = false;
@@ -400,7 +415,7 @@ test("UPP-21 P1-12 P2-4 host projectPluginMembershipActionProvider partitions.pl
 
   // Open the project runtime and force runtime refresh failure after commit: error observation must preserve partition_id.
   assert.equal((await f.request(`/projects/${project.project_id}/`)).status, 200);
-  const platform = await f.host.withProject(project.reference, async runtime => runningProjectPlatform(runtime.store, project.project_id));
+  const platform = await f.host.withProject(project.reference, async runtime => runningPluginPlatform(runtime.store, project.project_id, SCHEDULE_PLUGIN_ID));
   assert.ok(platform);
   // Taking a member out of a partition stops its instance there; the stop is kept in the running instance, not in a table (batch 109-3), so the
   // failure is injected at the partition instance's own stop.
@@ -413,7 +428,7 @@ test("UPP-21 P1-12 P2-4 host projectPluginMembershipActionProvider partitions.pl
   try {
     let caught: ActionError | undefined;
     try {
-      await client.invoke(caller, setPart, { changes: [{ plugin_id: "schedule", enabled: false }], expected_revision: initial.revision });
+      await client.invoke(caller, setPart, { changes: [{ plugin_id: builtinPluginUuid("schedule"), enabled: false }], expected_revision: initial.revision });
     } catch (error) {
       caught = error as ActionError;
     }
@@ -422,8 +437,50 @@ test("UPP-21 P1-12 P2-4 host projectPluginMembershipActionProvider partitions.pl
     const details = caught.details as { committed?: boolean; membership?: VersionedPartitionPluginMembership } | undefined;
     assert.equal(details?.committed, true);
     assert.equal(details?.membership?.partition_id, project.project_id, "refresh failure re-read preserves partition_id (P2 #4)");
-    assert.equal(details?.membership?.plugins.includes("schedule"), false);
+    assert.equal(details?.membership?.plugins.includes(builtinPluginUuid("schedule")), false);
   } finally {
     delete (runtime as { stop?: unknown }).stop;
   }
+});
+
+test("113 P3 C-09 enabling a plugin in a space is the person's agreement to the held services its Manifest declares: kept there as a lasting allow, and a service the person turned off stays off when it is enabled again", async t => {
+  const f = await serveHomeRuntime(t);
+  const project = await f.project("启用即同意");
+  const client = f.host.actionClient(project.reference, false);
+  const getPart = { ...partitionPluginActions.get, provider_id: PROJECT_WORKSPACE_PROVIDER_ID };
+  const setPart = { ...partitionPluginActions.set, provider_id: PROJECT_WORKSPACE_PROVIDER_ID };
+  const caller = hostPerson(["projects:settings"], project.project_id);
+  const service = f.host.permissions!.service;
+  const me = { principal: { kind: "human", entry: "workbench" }, project_id: project.project_id } as const;
+  const scope = { kind: "partition", partitionId: project.project_id } as const;
+  const pull = capability.service("sources:pull_public_feed");
+  const held = async () => (await service.listGrants(PERSON_READER, { scopeKey: permissionScopeKey(scope), subjectKey: pluginSubjectKey(FEED_PLUGIN_ID), capabilityPrefix: pull }, { page_size: 10 })).items
+    .map(row => ({ effect: row.effect, source: row.source }));
+  const toggle = async (enabled: boolean) => {
+    const now = await client.invoke(caller, getPart, {}) as VersionedPartitionPluginMembership;
+    if (now.plugins.includes(builtinPluginUuid("feed")) === enabled) return;
+    await client.invoke(caller, setPart, { changes: [{ plugin_id: builtinPluginUuid("feed"), enabled }], expected_revision: now.revision });
+  };
+  await toggle(false);
+  for (const row of (await service.listGrants(PERSON_READER, { scopeKey: permissionScopeKey(scope), subjectKey: pluginSubjectKey(FEED_PLUGIN_ID) }, { page_size: 100 })).items) {
+    await service.revoke(me, row.grantId);
+  }
+  assert.deepEqual(await held(), [], "nothing held before it is enabled here");
+  await toggle(true);
+  assert.deepEqual(await held(), [{ effect: "allow", source: "install_consent" }], "enabling recorded the agreement in this space");
+  await service.patchToggle(me, { scope, subjectKey: pluginSubjectKey(FEED_PLUGIN_ID), capability: pull, enabled: false });
+  await toggle(false);
+  await toggle(true);
+  assert.equal((await held()).every(row => row.effect === "deny"), true, "the person's off stays off when enabled again");
+  // 113 P3 review C-05: only the person's own press is the agreement. A call a scene runs still saves the membership and goes on to switch
+  // the plugin on, recording nothing (before, it saved and then threw at the agreement, skipping the refresh).
+  await toggle(false);
+  for (const row of (await service.listGrants(PERSON_READER, { scopeKey: permissionScopeKey(scope), subjectKey: pluginSubjectKey(FEED_PLUGIN_ID) }, { page_size: 100 })).items) {
+    await service.revoke(me, row.grantId);
+  }
+  const scene = { ...caller, scene_binding: { scene_id: "scene-1", binding_id: "binding-1" } };
+  const before = await client.invoke(caller, getPart, {}) as VersionedPartitionPluginMembership;
+  const saved = await client.invoke(scene, setPart, { changes: [{ plugin_id: builtinPluginUuid("feed"), enabled: true }], expected_revision: before.revision }) as VersionedPartitionPluginMembership;
+  assert.ok(saved.plugins.includes(builtinPluginUuid("feed")), "the scene's change is saved and returned");
+  assert.deepEqual(await held(), [], "a call a scene runs records no agreement");
 });

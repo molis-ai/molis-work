@@ -19,12 +19,6 @@ export function firstCharacters(value: string, limit: number): string {
   return value.slice(0, end);
 }
 
-/** The first `limit` UTF-16 units of `value`, without leaving half a character at the end (a cut ending on a high surrogate drops it). */
-export function cutUnits(value: string, limit: number): string {
-  const cut = value.slice(0, limit), last = cut.charCodeAt(cut.length - 1);
-  return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
-}
-
 /** The node a page the server drew must have. */
 export const required = requiredQuery(selector => `Pages page is missing ${selector}`);
 
@@ -41,10 +35,4 @@ export function docText(node: unknown): string {
   if (!node || typeof node !== "object") return "";
   const { type, text, content } = node as { type?: string; text?: unknown; content?: unknown };
   return typeof text === "string" ? text : Array.isArray(content) ? content.map(docText).join(type === "doc" ? "\n" : "") : "";
-}
-
-/** True for a document node with nothing but empty paragraphs (and no text beyond blanks). */
-export function blank(node: unknown): boolean {
-  const { type, text, content } = node as { type?: string; text?: string; content?: unknown[] };
-  return type === "text" ? !(text ?? "").trim() : ["doc", "paragraph"].includes(String(type)) && (content ?? []).every(blank);
 }

@@ -14,7 +14,7 @@ Host 注入各 Module 的公开端口，Goals 用 `createGoalsApplication` 在�
 
 ## 从哪里读代码
 
-`goals.stage.read@1` 的 `projection: "collection"` 只读取目录和创建选项。Goals 页面经 `host.onRefresh` 接收刷新。目录失效时重读集合，指定 Goal 的交付物或成果输入发生变化时只重读显示该 Goal 的正文。完整刷新保留选中目标和未提交的表单，取消的读取会在更新画面前退出。舞台和导航接收变更推送，并在重新可见时刷新，首页、搜索和主线在可见时重读本插件提供的本地数据。页面暂时用不上的变更（正文不可见、菜单或表单正在使用、读取失败）会记下，等关闭菜单、离开表单、窗格或窗口重新显示时补读一次，不靠定时器。
+`goals.stage.read` 的 `projection: "collection"` 只读取目录和创建选项。Goals 页面经 `host.onRefresh` 接收刷新。目录失效时重读集合，指定 Goal 的交付物或成果输入发生变化时只重读显示该 Goal 的正文。完整刷新保留选中目标和未提交的表单，取消的读取会在更新画面前退出。舞台和导航接收变更推送，并在重新可见时刷新，首页、搜索和主线在可见时重读本插件提供的本地数据。页面暂时用不上的变更（正文不可见、菜单或表单正在使用、读取失败）会记下，等关闭菜单、离开表单、窗格或窗口重新显示时补读一次，不靠定时器。
 
 `goals.relations.list`、`goals.trash.list`、`goals.inputs.list`、`goals.deliverables.list`、`goals.deliverables.candidates` 和 `goals.artifact_inputs.list` 接受 `cursor`、`page_size`，返回 `items` 和 `next_cursor`。省略游标从第一页读起，返回 null 表示读完。关系和回收站还返回当前记录游标 `observed_event_cursor`。收尾表单分别读完交付物和可固定的资料，固定资料的来源按读取者当前权限还原。
 
@@ -39,10 +39,10 @@ Host 注入各 Module 的公开端口，Goals 用 `createGoalsApplication` 在�
 
 - 本地管理：`goals.board.initialize`（输入只有 `idempotency_key`，项目的名字是项目目录的，Goals 的看板不再记它，S8），只接受可信 management 用户上下文。第 44B 批起没有管理入口调它（插件不再声明管理动作，CLI 与管理 MCP 只有平台的审阅操作）；看板在项目首次打开时由 Goals 自己建。原初始化回执与禁止覆盖保持。V3 导入已删（2026-10-04，用户决定不留旧数据入口）。
 - 目录、创建、便笺：`goals.list`、`goals.create`、`goals.note`。
-- 对象上下文、搜索与片段：`goals.subject.read`（目标上下文，供调用者明确引用）、`goals.search.entries`（系统搜索条目）、`goals.fragment.offers`（按选中的片段准备本插件真实动作的参数，不执行）。这三项与 `goals.list`、`goals.note` 同样向已安装插件开放。
+- 对象上下文、搜索与片段：`goals.subject.read`（目标上下文，供调用者明确引用）、`goals.search.entries`（系统搜索条目）、`goals.fragment.offers`（按选中的片段准备本插件真实动作的参数，不执行）。选区上的「记录进展」和「拆成步骤」共用这次只读查询。运行拆分卡片时，`goals.fragment.split` 才调用一次模型；步骤先进入结构提案，本人确认后才创建目标。若模型回答不符合 schema，卡片显示完整原文，不创建提案。这三项与 `goals.list`、`goals.note` 同样向已安装插件开放。
 - 资料与成果输入：`goals.inputs.bind`、`goals.inputs.release`、`goals.inputs.list` 把文档、演示稿、问卷、数据表、Shelf 材料等记为目标的绑定资料，不复制、不移动原对象；`goals.inputs.confirm` 由拥有来源的插件（目前是 Feed 的「升格为 Goal」）调用，让 Goals 记下：这条来源按确认时内容的摘要，是这个目标的输入（重复确认返回原记录，写的是 Goals 自己的回执，记在调用者的身份下）。它是普通的 Goals 命令（权限 `goals:write`，受众 user、agent、workflow、mcp，声明 `authorship: "session"`），可单独授权、被 MCP 与内置 Agent 直接调用；只有用户（本人）调用时记为已确认，助理、Agent、工作流和外部工具调用只记为待确认（`proposed`）。本人直接调用 Feed 的升格、Feed 经动作目录转来的调用（S-43）也算本人：Goals 只看 Host 在委托调用上设的 `delegated_by`、`delegated_audience`，不看输入；场景运行、两跳委托和 Feed 自己的定时调用不算（`personAsked`，`goals.create` 的创建渠道同样只许本人指定），与成果库的条目一样；待确认的输入由本人在 Goals 里认可（`goals.inputs.accept`，受众只有 user，`proposed` 记为 `confirmed`）或用 `goals.inputs.release` 移除（它也能停用来源材料的输入；已确认的来源输入只有用户能移除，其他调用者只能撤回待确认的提议），Goal 的输入列表写「待确认／已确认」并给「认可这条输入」「移除」两个按钮（页面经 `POST /api/plugins/<plugin_uuid>/goals/{id}/inputs`）；本人对一条还在待确认的来源再调 `goals.inputs.confirm` 会被拒绝（`goals.input_proposed`），要先认可；Goals 不核对来源是否存在，也不核对摘要真伪，只收严格形状的输入：摘要必须是 `sha256:` 加 64 位小写十六进制，理由 1–300 字，名称与来源标识各 1–200 字，来源种类目前只有 `feed_item`；`goals.deliverables.add`、`.remove`、`.list`、`.pin`、`.candidates` 与 `goals.artifact_inputs.add`、`.remove`、`.list`、`.pin` 把成果库里的一版记为目标的交付物或输入，或把资料当前内容固定成新的一版再记入。助理、Coding、工作流或 MCP 调用时只记为提议（附理由），等用户确认；移除已确认的条目只有用户能做。
 - 结构提案使用 `goals.tree.submit`、`goals.tree.read`、`goals.tree.check`、`goals.tree.review` 和 `goals.tree.decide`。提交只保存提案，检查保存检查结果并回滚预检变更。平台先读取提案当前是否可审批，再将本人确认的选择交给 Goals 执行。已决定的提案保持可读。
-- 目标生命周期：`goals.active.set`、`goals.archive.set`、`goals.trash.set`、`goals.trash.list`。当前目标不启动工作；归档须已完成；回收站操作须明确确认，保留阻塞、完整历史及关系恢复结果。
+- 目标生命周期：`goals.active.set`、`goals.archive.set`、`goals.trash.set`、`goals.trash.list`。当前目标不启动工作；任何状态的目标都可归档；移入或恢复回收站可附原因（选填）；回收站操作须明确确认，保留阻塞、完整历史及关系恢复结果。
 - MCP 可按授权调用 `goals.relations.list` 和 `goals.policy.resolve` 查询关系列表和生效规则。本人可用 `goals.relations.add` 和 `goals.relations.deactivate` 建立或解除关系，模型走结构提案。
 - 项目长期说明不归 Goals：第 44 批移到平台（`projects.guidance.*`，`modules/projects`），没装 Goals 的项目照常有。
 - 工作记录与状态写入：`goals.events.configure`、`goals.events.report`、`goals.progress.record`、`goals.concerns.apply`、`goals.decisions.request`、`goals.decisions.cite`、`goals.agreement.set`、`goals.closure.submit`、`goals.work.resume`。
@@ -59,7 +59,7 @@ Host 注入各 Module 的公开端口，Goals 用 `createGoalsApplication` 在�
 
 查询需要 `goals:read`，普通工作写入需要 `goals:write`；MCP 客户端须显式授权精确动作。输入不接受 project、actor 或权限，Host 从项目与调用上下文绑定。有幂等合同的写入沿用原事务及 idempotency key，各入口读写同一记录；记录便笺不代表完成目标或作出用户决定。输出合同包含完整类型定义、报告原文和历史状态字段。
 
-对应 typed Capability、Coding 目标目录/状态/进展、项目恢复目录与焦点查询、Web 创建/便笺/工作操作/状态/事件/历史已经转调统一动作（桌面胶囊与 `goals.capsule.menu.read@1` 已于第 44 批删除）。MCP 只经动作工具（`molis_work_v1_action_goals.<动作>__v1`）调用 Goals，逐客户端授权、由常驻 Host 执行；旧的 30 个兼容名称已删除（#269），不再有通过名称指定数据库或自填作者的入口。Runtime 的写入保留可信 Runtime Session 作者及原幂等域，其他调用保留客户端作者；权限始终按客户端与项目判断。可信调用者未记录 actor kind 时保持未知分类，不补写成用户身份。
+对应 typed Capability、Coding 目标目录/状态/进展、项目恢复目录与焦点查询、Web 创建/便笺/工作操作/状态/事件/历史已经转调统一动作（桌面胶囊与 `goals.capsule.menu.read` 已于第 44 批删除）。MCP 只经动作工具（`molis_work_v1_action_goals.<动作>`）调用 Goals，逐客户端授权、由常驻 Host 执行；旧的 30 个兼容名称已删除（#269），不再有通过名称指定数据库或自填作者的入口。Runtime 的写入保留可信 Runtime Session 作者及原幂等域，其他调用保留客户端作者；权限始终按客户端与项目判断。可信调用者未记录 actor kind 时保持未知分类，不补写成用户身份。
 
 Coding 的进展回执查询也转入统一动作，保留原保存回执和重启恢复行为。进展附带的成果来源是提交者的引用，不表示系统已验证成果内容，也不构成用户授权。
 
@@ -87,13 +87,13 @@ Goals 的原动作处理目标树的提交、查询、检查和决定，保留�
 
 动作提交的 submitted_session_id 从可信 ActionCallContext.runtime_session_id 注入，经常驻网关保持，插件 Agent 的一轮取宿主在启动时核过归属的那条会话（审计作者 `agent:<runtime_id>:<会话>`，幂等按会话分开）；管理入口背后没有 Runtime 会话，提案记 `submitted_session_id: null`。业务输入不能覆盖它。原始用户身份和整组提示由 user_action 提供，审计 Runtime 身份不能替代用户。
 
-项目规则的创建、撤回和历史查询由统一授权管理页调用 `project.approvals.rules.read@1` 和 `project.approvals.rules.change@1`。Goals 的详情读取适用规则，显示生效结论和授权管理页入口。
+项目规则的创建、撤回和历史查询由统一授权管理页调用 `project.approvals.rules.read` 和 `project.approvals.rules.change`。Goals 的详情读取适用规则，显示生效结论和授权管理页入口。
 
 第 41 批（2026-11-14）起 Goals 没有方法库，也没有 Home 那一半：方法目录、读取、保存、个人方法和事件配置里的「采用」都已删除，`planning` 只剩关系图检查（`goals.planning.graph.check`）与影响分析（`goals.planning.impact`）。Goals 私有库保持现行 Clean v1 基线（不含 `planning_method_packs` 表与 `adopted_planning_json` 列），不再有 Home 库 `goals/goals.db`。
 
 ## 开发要求
 
-看板可见性修复沿用 [界面体验规范](../../../specs/visual-ui-experience/spec.md)：隐藏时刷新不把零宽度当成手机布局，宽板显示前展开所有列；窄板由人折叠的列在隐藏刷新和再次显示后保持折叠。布局仍取看板所在容器的宽度，不改断点、滚轮方向或 Goal 事实。范围为 `src/browser/momentum.ts` 与 `tests/goals-kanban-visibility.e2e.test.ts`；真实浏览器验证隐藏刷新后宽板卡片可见、窄板折叠保持，并原样回归 `tests/attention-journey.e2e.test.ts` 的列内滚动。
+看板可见性修复沿用 [界面体验规范](../../../specs/visual-ui-experience/spec.md)：隐藏时刷新不把零宽度当成手机布局，宽板显示前展开所有列；窄板由人折叠的列在隐藏刷新和再次显示后保持折叠。布局仍取看板所在容器的宽度，不改断点、滚轮方向或 Goal 事实。范围为 `src/browser/momentum.ts`；真实浏览器验证原样回归 `tests/attention-journey.e2e.test.ts` 的列内滚动。
 
 固定输入和交付物的动作等待 owner，因此声明并发调度；委托保留原调用的授权、取消和生命周期，owner 返回后再次检查原 beforeEffect、同步授权和 Goal 是否归档/移入回收站，再写 Ledger 关联。owner 已提交的成果保留。收尾表单遇到固定回执未知时先核对清单，同一意图不自动再次固定；已有版本可沿 reference 关联，新明确固定意图仍增版。
 
@@ -101,15 +101,15 @@ Goals 的原动作处理目标树的提交、查询、检查和决定，保留�
 
 问题的解决/推翻提交后续事件 `supporting_event_ids` 或已有可信用户决定，拒绝时保留输入。Goal 规则只展示现行项目默认和事件记录中的完成要求。要求修改沿事件表单，项目默认沿统一授权管理页。
 
-页面客户端（[页面客户端生命周期](../../../specs/page-client-lifecycle/spec.md)）写在 `src/browser/`：带类型的 TypeScript，`tsconfig.browser.json` 检查类型，构建用 esbuild 把 `src/browser/page.ts` 打成 `dist/goals-page-client.js`，`src/page-client.ts` 读它交给登记的 `workbench.pageClient`。只有单元测试单独挂载的部分由 `scripts/build-test-pieces.mjs` 另打成 `dist/*-bundle.js`。请求只经页面的 `molisWorkRequest`，界面文字只用稳定键，不写成模板字符串里的页面脚本（`tests/goals-client-bundle.test.ts`）。
+页面客户端（运行于标准不透明 `srcdoc` 帧，零外壳 DOM 权限）写在 `src/browser/`：带类型的 TypeScript，`tsconfig.browser.json` 检查类型，构建用 esbuild 把 `src/browser/factory.ts` 打成 `dist/goals-client.js`，`src/client.ts` 读它交给登记的 `workbench.clientFactory`（`clientMounts: "surfaces"`，Manifest `ui.style_features: ["artifact-embed", "document-dialogs", "focus-sections", "tree-document"]`）；旧外壳 `workbench.pageClient` 已彻底删除。单元测试单独挂载的部分由本包 [scripts/build-test-pieces.mjs](scripts/build-test-pieces.mjs)（`plugins/native/goals/scripts/build-test-pieces.mjs`）打成 `dist/*-bundle.js`。请求只经帧内 `molisWorkRequest` 与标准 `UiPluginClientHost` 端口，界面文字只用稳定键，不写成模板字符串里的页面脚本（`tests/plugin-client-bundles.test.ts`）。
 
-- 负责：Goals 的导航、界面、按需样式（`goals.css`）、命令与组合，以及 Goals 与 Governance 的项目私有表声明（Manifest 的 `databases.project`、`src/project-database.ts`，S8、PG-020）。`src/module/` 拥有 Goal 约定、工作事件历史、关注项、关系图、规则生效计算、生命周期、关系图检查与影响分析。`src/governance/` 拥有 Goal Tree 结构提案和物化结果。
-- 不负责：平台拥有项目指导（`modules/projects`）、审批规则与可信决定记录（`horizontal/permissions`）、要求与认可（`modules/acceptance`）。Goals 不带终端：推进一个 Goal 的说明在 `goals.subject.read` 的正文里（决定 77）。拆解与规划方法归自带技能包（`packages/system-skills/planning-methods`），由助理选用。Goals 支持跨模块来源引用。Artifact、Project 与 Session 的事实归各自主人。Goals 的项目表读写登记见 `tooling/gates/table-owners.json`。
+- 负责：Goals 的导航、界面、按需样式（`goals.css`）、命令与组合，以及 Goals 与 Governance 的分区独立库表声明（Manifest 的 `databases.partition`、`src/project-database.ts`）。`src/module/` 拥有 Goal 约定、工作事件历史、关注项、关系图、规则生效计算、生命周期、关系图检查与影响分析。`src/governance/` 拥有 Goal Tree 结构提案和物化结果。
+- 不负责：平台拥有项目指导（`modules/projects`）、审批规则与可信决定记录（`horizontal/permissions`）、要求与认可（`modules/acceptance`）。Goals 不带终端：推进一个 Goal 的说明在 `goals.subject.read` 的正文里（决定 77）。拆解与规划方法归自带技能包（`plugins/content/planning-methods`），由助理选用。Goals 支持跨模块来源引用。Artifact、Project 与 Session 的事实归各自主人。Goals 的项目表读写登记见 `tooling/gates/table-owners.json`。
 - 公开入口：`@molis-ai/molis-work-plugin-goals`。Goal、事件、状态、动作和治理协作的类型与 schema 在 `@molis-ai/molis-work-plugin-goals/contract`，平台合同在 `@molis-ai/molis-work-contracts/platform/plugin`。CLI、MCP、Coding、Feed 按动作 id 与版本调用，按需就地声明字段。宿主与工作台沿现有依赖边界取类型。
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`。方向：只依赖合同、SDK 与声明过的 Service/UI 包；不导入 Module 实现包，也不导入另一个插件的实现（[包边界规则](../../../docs/system/PACKAGE-BOUNDARIES.md)第 1、2 节）。
 - 不变量：
   - 状态变化只经 `src/module/` 的公开入口，页面不另算完成。
-  - 要求与认可归平台（第 44 批，用户 2026-11-18 定，`specs/plugin-equal-standing/contract-design.md` §10）：Goal 的要求挂在平台的认可上（`acceptance.requirements.set@1`，对象 `{ provider_id: "<Goals 的 plugin_uuid>", subject: { kind: "goal", id } }`），交付、核对报告与逐项认可都在平台的要求栏里做；可信层级只由平台核对得出（安全不变量 S-acceptance-evidence-tier、S-acceptance-person-decides）。Goals 只记它挂了哪几条、出处和绑定的事件类型（`goal_requirement_links`），`goals.events.report` 不再带判断。建 Goal 时挂的要求在写入提交之后才送平台（`src/plugin-acceptance.ts`），失败时页面列出「要求未挂上」；命令在写窗口之前以 Goals 自己的授权读平台的认可，读到的交给处理器作第三个参数，依据要求的命令没读到就拒绝（`goals.event_requirement.unread`）。完成要所有要求都满足，收尾记下它依据的交付轮次（`acceptance_round`）；之后要求有变不自动重开，页面显示「完成之后要求有变」。
+  - 要求与认可归平台：Goal 的要求挂在平台的认可上（`acceptance.requirements.set`，对象 `{ provider_id: "<Goals 的 plugin_uuid>", subject: { kind: "goal", id } }`），交付、核对报告与逐项认可都在平台的要求栏里做；验收证据不分档，平台如实记录并展示报告方、执行检查与客观结果，由本人经受保护入口决定（`S-acceptance-person-decides`）。Goals 只记它挂了哪几条、出处和绑定的事件类型（`goal_requirement_links`），`goals.events.report` 不再带判断。建 Goal 时挂的要求在写入提交之后才送平台（`src/plugin-acceptance.ts`），失败时页面列出「要求未挂上」；命令在写窗口之前以 Goals 自己的授权读平台的认可，读到的交给处理器作第三个参数，依据要求的命令没读到就拒绝（`goals.event_requirement.unread`）。完成要所有要求都满足，收尾记下它依据的交付轮次（`acceptance_round`）；之后要求有变不自动重开，页面显示「完成之后要求有变」。
   - CLI 与管理 MCP 使用同一 owner 动作；有幂等合同的写入沿用原事务与幂等键。
   - 回收站操作要用户明确确认；`goals.trash.set` 可恢复，因此声明为写而不是不可撤销，并且不进生成插件。
   - MCP 只经动作工具（逐客户端授权、常驻 Host）调用 Goals，不能指定数据库或自填作者、创建渠道。
@@ -121,6 +121,7 @@ Goals 的原动作处理目标树的提交、查询、检查和决定，保留�
     - 从回收站恢复沿同一关系图校验，在原事务内逐边恢复；冲突或事件写入失败整体回滚。另一端仍在回收站的关系保持 pending，改正图后原请求可重试。定向回归：`tests/goals-lifecycle-actions.test.ts`。
     - 实质承诺变化须引用对具体变化的有效授权，不能靠改类型绑定或自填操作者绕过；版本缺失或过期在副作用前拒绝。
     - 完成只经显式收尾：普通支持不自动完成，无关笔记不重开已完成的 Goal。
+    - 本人从可信入口（`audience` 为 user 的本人调用）点「完成」即生效：未满足的项目随完成作为提示记在收尾回执和历史里，只有两类仍不成立——本人此前对这次完成的明确拒绝（当前有效决定拒绝 `complete`），和下一条的项目规则「完成前必须你点头」。Agent 和其他自动调用方的完成照旧：有任何未满足项都只记「完成报告但未生效」。收尾、继续与处理 Concern 的理由选填；收尾的两个版本号可省，省略时以当前版本为准（后写为准），给了而过期仍拒绝。建立、解除关系与结构提案的逐项决定理由也选填（BP goals）。
     - 项目规则「完成前必须你点头」进入完成检查：打开时，完成前要有这一轮、这份约定的可信用户结论（点头）；点「完成」的人是用户，本身不算，管理入口把收尾记成本机这个人也不算。点头有两种：某条要求上已接受且仍然成立的结论，和针对 `complete` 的最近一条决定（要是授权）。两种按同一个办法判断，看写下结论的那份决定：它是在这一轮工作里做出的（Goal 被继续或重新打开之后，更早的授权和接受都不再放行），并且它记下的整份约定的承诺（授权 `complete` 和接受要求的决定都记整份：结果说明、每条要求的原文、是否需要用户验收、绑定的事件类型）和现在的约定逐字相同（有一处变了就不放行，不论谁改；改了又改回，逐字相同就又放行）。要求上的结论是否还在，仍是要求自己的规则：要求被改写、退休、结果说明被改写（每条要求的结论都过期）、结论之后被拒绝，结论就没了，改回原文也不恢复。授权按决定的效果判断，不按范围里写的动作：范围里写了 `complete`、效果只有接受要求的决定是接受，不是授权。被别的原因挡住的收尾和成立的收尾都不会用掉点头，同一轮同一份约定里可以再收尾。带「需要用户验收」的要求本身不受影响（结论还成立就算已验收），项目规则另外要点头，授权不能代替那条要求自己的验收。`tests/goal-events-state.test.ts` 守着这条，管理入口那一面在 `tests/goal-management-identity.test.ts`（`specs/archive/goal-closure-identity`）。
     - 关系图合法性、授权与事务在正式入口检查，页面和 MCP 只呈现结果。
     - 结果合同只认现行取值；开发前阶段直接改 v1 基线与所有消费者，不做旧数据迁移、读取不兜底历史取值。
@@ -138,5 +139,8 @@ Goals 的原动作处理目标树的提交、查询、检查和决定，保留�
 
 共享的五个 Goals 插件动作合同与schema在 `plugins/native/goals/src/contract/goal-actions.ts`，由 Goals 自己的动作注册引用（`src/actions.ts`、`src/event-command-actions.ts`）；Coding、CLI、MCP 不 import 它，按动作 id 与版本调用、用到的字段就地声明（Coding 在 `plugins/native/coding/src/goals-actions.ts`；MCP 的描述与字段从宿主自带的 Goals 定义读，与登记进动作目录的是同一份，提供方按 BL-501 固定，不查运行时目录）。contract/state/progress/receipt的plugin受众要求Host实际登记且仍有效的内置caller，项目、操作者与安装都须一致；输入不提供资格。list与note保留原plugin边界。四个Goals context/progress typed协议已移除，Host与SDK均答不可用，不通过伪造描述符恢复。
 
-规划检查/影响与树检查/决定的输出携带现行 goals.planning.* issue，四个动作版本为1；其他动作版本保持。review_action指向goals.planning.impact@1，固定旧版本的调用方需重新发现/授予当前动作。当前错误码按goals.<原前缀>.<原因>，缺Goal为goals.not_found；业务事件goal.trashed/goal.archived等保持。
+规划检查/影响与树检查/决定的输出携带现行 goals.planning.* issue，四个动作版本为1；其他动作版本保持。review_action指向goals.planning.impact，固定旧版本的调用方需重新发现/授予当前动作。当前错误码按goals.<原前缀>.<原因>，缺Goal为goals.not_found；业务事件goal.trashed/goal.archived等保持。
 
+## Attachment and resume reads
+
+Attachment candidates include every live, unarchived goal. Already attached goals sort first with stable IDs within each group. Resume progress pages the directory by goal ID. The focus and counts describe the complete directory on each read.

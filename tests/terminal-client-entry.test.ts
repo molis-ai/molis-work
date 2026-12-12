@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { buildSync } from "esbuild";
-import { HOST_FRAMED_SURFACES } from "@molis-ai/molis-work-app-workbench";
+import { pluginSurfaceClients } from "@molis-ai/molis-work-app-workbench";
 
 const root = new URL("../", import.meta.url);
 const at = (path: string) => fileURLToPath(new URL(path, root));
@@ -23,9 +23,9 @@ test("RAC-715 the platform's terminal entry takes in no plugin package, and Shel
 });
 
 test("RAC-716 Shelf mounts no terminal: its bundle has no terminal well and its frame preloads no terminal renderer", () => {
-  const shelf = HOST_FRAMED_SURFACES.find(entry => entry.project_plugin_id === "shelf");
-  assert.ok(shelf?.workbench);
-  assert.ok(!(shelf.workbench.clientAssets ?? []).includes("/desktop/pty-client.js"));
+  const shelf = pluginSurfaceClients().find(entry => entry.id === "shelf");
+  assert.ok(shelf);
+  assert.ok(!shelf.assets.includes("/desktop/pty-client.js"));
   const own = bundle("modules/shelf/src/surface/browser/factory.ts").outputFiles[0]!.text;
   assert.doesNotMatch(own, /data-shelf-tty|molisWorkShelfTui|molisWorkPty/);
 });

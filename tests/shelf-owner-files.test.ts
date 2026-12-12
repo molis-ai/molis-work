@@ -84,15 +84,11 @@ test("PG-026-S2-1 RAC-327 the Home instance lays the sample down once, in its ow
       const catalog = JSON.parse(readFileSync(join(root, "catalog.json"), "utf8")) as { items: Array<{ relative_path: string }> };
       assert.equal(existsSync(join(root, catalog.items[0]!.relative_path)), true, "the sample copy was written under files/ by the start-up writer");
       await as(host).invoke(shelfActions.delete, { item_id: first.materials[0]!.item_id });
-      const platform = await host.homePlugins!.ready(), install = host.homePlugins!.installation(SHELF_PLUGIN_ID)!;
-      await platform.runtime.stop(install.install_id);
-      platform.runtime.grant(install.install_id, []);
-      platform.runtime.grant(install.install_id, install.grants);
-      await platform.runtime.start(install.install_id);
-      assert.deepEqual(await names(host), [], "a new grant starts the instance again without the sample");
+      await host.shelf!.close();
       await host.close();
       host = new MolisWorkLocalHost({ homeDirectory: home });
-      assert.deepEqual(await names(host), [], "a restarted Host does not bring it back either");
+      await host.shelf!.ready();
+      assert.deepEqual(await names(host), [], "a restarted Host starts Shelf again without the sample");
       assert.equal((JSON.parse(readFileSync(join(root, "catalog.json"), "utf8")) as { seeded_sample: boolean }).seeded_sample, true);
     } finally { await host.close(); }
   });

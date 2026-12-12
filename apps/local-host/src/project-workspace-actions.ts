@@ -1,9 +1,13 @@
+import { realpathSync } from "node:fs";
+import { pageCaller, pageSize } from "@molis-ai/molis-work-plugin-sdk";
 import type { MolisWorkProjectRuntime } from "./project-host.js";
 import { attentionChanged } from "./attention-changes.js";
+import { writeDirectoryAccess } from "./directory-access.js";
 import { announceWorkspaceSettingsChange } from "./workspace-settings-events.js";
 import { ActionError, bindActionHandler, requireSynchronous, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
-import { materialOriginActions, materialRecentActions, PROJECT_WORKSPACE_PROVIDER_ID, partitionPluginActions, projectDirectoryActions as a, projectPluginActions, type VersionedProjectPluginMembership, type DirectoryChange, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
+import { materialOriginActions, materialRecentActions, PROJECT_WORKSPACE_PROVIDER_ID, partitionPluginActions, projectDirectoryActions as a, projectPluginActions, type VersionedProjectPluginMembership, type DirectoryAccess, type DirectoryChange, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { MaterialOriginQuery, MaterialPin, MaterialRef, RecentMaterial } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { MaterialRecentUses, type MaterialRecentCaller } from "@molis-ai/molis-work-module-projects";
 import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation";
@@ -12,9 +16,9 @@ import { readMaterialOrigins } from "./material-origins.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { checkWorkspaceFile } from "./workspace-files.js";
+import { workspacePathAuthorizer, type WorkspacePathCheck } from "./project-capabilities.js";
 import { changedProjectPluginEnablement, type ProjectPluginRefreshResult } from "./project-plugin-enablement.js";
 import { readCatalogAccess, type CatalogAccess } from "./team-catalog-access.js";
-import { builtinPluginByManifestId, builtinPluginByProjectKey } from "./plugin-registry.js";
 import { partitionPluginMembershipChanged } from "./partition-plugin-host.js";
 import { endPluginTerminalsInProject } from "./plugin-terminal-service.js";
 import { hostErrors } from "./host-errors.js";
@@ -49,9 +53,9 @@ export interface ProjectMaterialPorts {
   now(): Date;
 }
 
-/** The folders a change concerns, so each one's readers look again: what was added or went, and every folder whose role changed. */
+/** The folders a change concerns, so each one's readers look again: what was added or went, and every folder whose access or default changed. */
 function touched(before: ProjectDirectories, after: ProjectDirectories): string[] {
-  const roles = (directories: ProjectDirectories) => new Map(directories.directories.map(item => [item.workspace_id, `${item.roles.join(",")}:${item.canonical_path}`]));
+  const roles = (directories: ProjectDirectories) => new Map(directories.directories.map(item => [item.workspace_id, `${item.access}:${item.default}:${item.canonical_path}`]));
   const links = (directories: ProjectDirectories) => new Map(directories.source_links.map(link => [link.source_workspace_id, link.workspace_id]));
   const old = roles(before), now = roles(after), ids = new Set<string>();
   for (const [id, value] of now) if (old.get(id) !== value) ids.add(id);
@@ -62,45 +66,63 @@ function touched(before: ProjectDirectories, after: ProjectDirectories): string[
   return [...ids];
 }
 
+/**
+ * The switch a committed change leaves to store: `set_access` always, and `add` when it asked for an access the new folder does not have yet
+ * (a folder the person links is read-write by default, so adding it read-only stores that). Nothing for any other change.
+ */
+function accessToStore(change: DirectoryChange, before: ProjectDirectories, after: ProjectDirectories): { workspace_id: string; access: DirectoryAccess } | undefined {
+  if (change.kind === "set_access") return { workspace_id: change.workspace_id, access: change.access };
+  if (change.kind !== "add" || !change.access) return undefined;
+  const had = new Set(before.directories.map(item => item.workspace_id));
+  let resolved = change.workspace_path.trim();
+  try { resolved = realpathSync.native(resolved); } catch { /* the catalog already refused a path it could not verify */ }
+  const linked = after.directories.find(item => !had.has(item.workspace_id)) ?? after.directories.find(item => item.canonical_path === resolved);
+  return linked && linked.access !== change.access ? { workspace_id: linked.workspace_id, access: change.access } : undefined;
+}
+
 /** What this project platform provider registers, reserved from the Host's start (`platformActions()`). */
 export const PROJECT_WORKSPACE_DEFINITIONS: readonly ActionDefinition[] = [...Object.values(a), ...Object.values(materialRecentActions), ...Object.values(materialOriginActions)];
 
 /**
- * A project's inputs and output (specs/shared-sources-and-surfaces §3): `projects.directories.get@1` and its six changes. These are project
- * settings, not a Plugin's: they stay whichever Plugins the project enables, and change only the catalog's rows, never a folder. Each change
- * is committed from the revision the person read, after the call's authority is checked again (`beforeEffect`, inside the catalog commit).
+ * A project's folders (batch 113 D-10): `projects.directories.get@1` and its changes. These are project settings, not a Plugin's: they stay
+ * whichever Plugins the project enables, and change only the catalog's rows and the folder's 「只读 / 可读写」 switch, never a folder. Each
+ * change is committed after the call's authority is checked again (`beforeEffect`, inside the catalog commit; optional `expected_revision` is
+ * informational and single-user local writes do not block on stale revision); a switch is then stored in the Home's unified permission service
+ * (`writeDirectoryAccess`), the only place it is kept.
  */
 export function projectWorkspaceActionProvider(projectId: string, catalogOwner: ProjectCatalogOwner, announce: WorkspaceSettingsAnnouncer,
   materials: ProjectMaterialPorts,
-  readOnly?: (projectId: string) => ProjectDirectories | Promise<ProjectDirectories>): ActionProviderRegistration {
+  readOnly?: (projectId: string) => ProjectDirectories | Promise<ProjectDirectories>,
+  checkWorkspacePath?: WorkspacePathCheck): ActionProviderRegistration {
   // A Host bound to no catalog (no Home, or one composed for a single project) may be handed the folders to read; it changes none of them.
   const needsCatalog = () => catalogOwner() ? { available: true } as const : catalogUnavailable;
   const withCatalog = <Result>(caller: ActionCallContext, operation: (value: MolisWorkProjectCatalog) => Result | Promise<Result>) => {
     if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "调用不属于当前项目");
     return withProjectCatalog(catalogOwner, operation);
   };
-  /** One change: offered to the local user alone, the audience that stands for the person's confirmation. */
+  /**
+   * One change: offered to the local user alone, the audience that stands for the person's confirmation. A change that sets a folder's
+   * access stores it once the catalog committed, and answers the folders read again.
+   */
   const change = (definition: ActionDefinition<unknown, ProjectDirectories>, read: (input: Record<string, unknown>) => DirectoryChange): ActionHandlerBinding => ({
-    capability_id: definition.capability_id, version: definition.version, availability: needsCatalog,
+    capability_id: definition.capability_id, availability: needsCatalog,
     handle: async (caller, value) => {
-      const { expected_revision: expectedRevision, ...rest } = value as Record<string, unknown> & { expected_revision: string };
+      const { expected_revision: expectedRevision, ...rest } = value as Record<string, unknown> & { expected_revision?: string };
+      const asked = read(rest);
       await caller.beforeEffect();
-      const { before, after } = await withCatalog(caller, catalog => catalog.commit(() => {
+      const committed = await withCatalog(caller, catalog => catalog.commit(() => {
         const current = catalog.projectDirectories(projectId);
-        return { before: current, after: catalog.changeDirectories({ project_id: projectId, actor_id: caller.actor_id, change: read(rest), expected_revision: expectedRevision }) };
+        return { before: current, after: catalog.changeDirectories({ project_id: projectId, actor_id: caller.actor_id, change: asked, expected_revision: expectedRevision }) };
       }, () => caller.beforeEffect()));
-      const previous = before.directories.find(item => item.roles.includes("output"))?.workspace_id;
-      const next = after.directories.find(item => item.roles.includes("output"))?.workspace_id;
-      if (next && previous !== next) {
-        await caller.beforeEffect();
-        await withCatalog(caller, catalog => {
-          caller.assert_authority_current?.();
-          if (catalog.projectDirectories(projectId).directories.some(row => row.workspace_id === next && row.roles.includes("output"))) {
-            return catalog.chooseOutput(caller, projectId, next, previous);
-          }
-        });
+      let after = committed.after;
+      const access = accessToStore(asked, committed.before, committed.after);
+      if (access) {
+        const home = catalogOwner()?.home;
+        if (!home) throw new ActionError(catalogUnavailable.code, catalogUnavailable.reason);
+        await writeDirectoryAccess(home, caller, projectId, access.workspace_id, access.access);
+        after = await withCatalog(caller, catalog => catalog.projectDirectories(projectId));
       }
-      for (const workspaceId of touched(before, after)) await announce(workspaceId);
+      for (const workspaceId of touched(committed.before, after)) await announce(workspaceId);
       return after;
     },
   });
@@ -109,9 +131,12 @@ export function projectWorkspaceActionProvider(projectId: string, catalogOwner: 
   const handlers: ActionHandlerBinding[] = [
     { ...a.get, handle: caller => !catalogOwner() && readOnly && caller.project_id === projectId ? readOnly(projectId)
       : withCatalog(caller, catalog => catalog.projectDirectories(projectId)) },
-    change(a.addInput as ActionDefinition<unknown, ProjectDirectories>, input => ({ kind: "add_input", workspace_path: String(input.workspace_path) })),
-    change(a.removeInput as ActionDefinition<unknown, ProjectDirectories>, input => ({ kind: "remove_input", workspace_id: String(input.workspace_id) })),
-    change(a.setOutput as ActionDefinition<unknown, ProjectDirectories>, input => ({ kind: "set_output", target: target(input) })),
+    change(a.add as ActionDefinition<unknown, ProjectDirectories>, input => ({ kind: "add", workspace_path: String(input.workspace_path),
+      ...(input.access === "read" || input.access === "read_write" ? { access: input.access } : {}) })),
+    change(a.remove as ActionDefinition<unknown, ProjectDirectories>, input => ({ kind: "remove", workspace_id: String(input.workspace_id) })),
+    change(a.setAccess as ActionDefinition<unknown, ProjectDirectories>, input => ({ kind: "set_access", workspace_id: String(input.workspace_id),
+      access: input.access === "read" ? "read" : "read_write" })),
+    change(a.setDefault as ActionDefinition<unknown, ProjectDirectories>, input => ({ kind: "set_default", target: target(input) })),
     change(a.repair as ActionDefinition<unknown, ProjectDirectories>, input => ({ kind: "repair", workspace_id: String(input.workspace_id), workspace_path: String(input.workspace_path) })),
     change(a.mapSource as ActionDefinition<unknown, ProjectDirectories>, input => {
       const { source_workspace_id: source, ...rest } = input;
@@ -119,7 +144,7 @@ export function projectWorkspaceActionProvider(projectId: string, catalogOwner: 
     }),
     change(a.unmapSource as ActionDefinition<unknown, ProjectDirectories>, input => ({ kind: "unmap_source", source_workspace_id: String(input.source_workspace_id) })),
     change(a.setInstructions as ActionDefinition<unknown, ProjectDirectories>, input => ({ kind: "set_instructions", off: input.off === true })),
-    ...materialHandlers(projectId, materials, withCatalog).map(handler => ({ ...handler, availability: needsCatalog })),
+    ...materialHandlers(projectId, materials, withCatalog, checkWorkspacePath).map(handler => ({ ...handler, availability: needsCatalog })),
   ];
   return { provider: { ...workspaceProvider, project_id: projectId },
     definitions: PROJECT_WORKSPACE_DEFINITIONS, handlers,
@@ -127,34 +152,29 @@ export function projectWorkspaceActionProvider(projectId: string, catalogOwner: 
 }
 
 /**
- * What follows a partition's members changing, wherever the write was made (the membership actions, a signed package installed with its
+ * What follows a partition's members changing, wherever the write was made (the membership actions, a package installed with its
  * `enable_with` companions): a member taken out ends the terminals it opened in this project (a Home instance keeps running, so nothing else
  * ends them), and each member that moved tells the partition assembly.
- * Answers which kinds moved: built-in plugins, which the open project's plugin platform re-reads, and signed packages (members that are no
- * built-in plugin), which only its installed plugins re-read.
  */
-export function partitionMembersMoved(home: string, projectId: string, before: readonly string[], after: readonly string[]): { builtins: boolean; packages: boolean } {
-  const previous = new Set(before), current = new Set(after);
-  let builtins = false, packages = false;
-  for (const key of new Set([...previous, ...current])) {
-    const enabled = current.has(key);
-    if (previous.has(key) === enabled) continue;
-    const entry = builtinPluginByProjectKey(key) ?? builtinPluginByManifestId(key);
-    if (entry) builtins = true; else packages = true;
-    const pluginId = entry?.manifest.plugin_uuid ?? key;
+export function partitionMembersMoved(home: string, projectId: string, before: readonly string[], after: readonly string[]) {
+  const changes = changedProjectPluginEnablement(before, after);
+  for (const [pluginId, enabled] of changes) {
     if (!enabled) endPluginTerminalsInProject(home, pluginId, projectId);
     partitionPluginMembershipChanged(home, pluginId, projectId, enabled);
   }
-  // The chooser's background tasks come from the committed membership, including resting projects.
-  if (builtins || packages) attentionChanged(projectId);
-  return { builtins, packages };
+  if (changes.size) attentionChanged(projectId);
+  return changes;
 }
 
 /** The Catalog owns membership even when the project's runtime has never been opened. */
 export function projectPluginMembershipActionProvider(catalogOwner: ProjectCatalogOwner,
   refreshOpenProjectPlugins: (projectId: string) => Promise<ProjectPluginRefreshResult | null>,
-  /** The open project's signed packages re-read its members: one taken out stops there and its actions, methods and roles go with it. */
-  refreshOpenInstalledPlugins: (projectId: string) => Promise<void>): ActionProviderRegistration {
+  /** The open project's packages re-read its members: one taken out stops there and its actions, methods and roles go with it. */
+  refreshOpenInstalledPlugins: (projectId: string) => Promise<void>,
+  /**
+   * Q3: enabling a confirmed installation records the person's agreement in this space, before its plugins start.
+   */
+  recordConsent: (caller: ActionExecutionContext, enabled: readonly string[]) => void): ActionProviderRegistration {
   /** One membership write, one change (`projects.plugins.set@1`) or several in any partition (`partitions.plugins.set@1`), and what follows it. */
   const writeMembership = async <Saved extends VersionedProjectPluginMembership>(caller: ActionExecutionContext,
     write: (catalog: MolisWorkProjectCatalog, projectId: string) => Saved,
@@ -173,14 +193,22 @@ export function projectPluginMembershipActionProvider(catalogOwner: ProjectCatal
         access = await readCatalogAccess(catalog.homeDirectory);
         access.require("manageProjectPlugins");
       }));
+      // Only the person's own press is their agreement (C-05): a call a plugin handed in or a scene runs enables the plugins without it, and
+      // never leaves the membership saved with the refresh below skipped.
+      const enabled = isDirectHuman(caller) ? saved.plugins.filter(key => !before.plugins.includes(key)) : [];
+      if (enabled.length) {
+        requireSynchronous(caller.assert_authority_current?.());
+        caller.signal?.throwIfAborted();
+        recordConsent(caller, enabled);
+      }
       const home = catalogOwner()?.home;
-      const moved = home ? partitionMembersMoved(home, projectId, before.plugins, saved.plugins) : { packages: false };
-      if (moved.packages) {
+      const changed = home ? partitionMembersMoved(home, projectId, before.plugins, saved.plugins)
+        : changedProjectPluginEnablement(before.plugins, saved.plugins);
+      if (!changed.size) return saved;
+      if (home) {
         try { await refreshOpenInstalledPlugins(projectId); }
         catch (error) { hostLog.warn("projects", "project_plugins_refresh_failed", error, { project_id: projectId }); }
       }
-      const changed = changedProjectPluginEnablement(before, saved);
-      if (changed.size === 0) return saved;
       try {
         const unfinished = await refreshOpenProjectPlugins(projectId);
         if (!unfinished?.some(item => changed.get(item.plugin_id) === item.desired_enabled)) return saved;
@@ -222,13 +250,16 @@ const readable = (origin: RecentMaterial["origin"]) => origin !== null && origin
  * `readMaterialOrigins`: nothing about an origin is stored, and a plugin learns nothing of what it cannot read.
  */
 function materialHandlers(projectId: string, materials: ProjectMaterialPorts,
-  withCatalog: WithCatalog): ActionHandlerBinding[] {
-  const recent = new MaterialRecentUses(materials.db);
-  const origins = (caller: ActionCallContext, definition: { capability_id: string; version: number }, queries: readonly MaterialOriginQuery[], compare: boolean) =>
+  withCatalog: WithCatalog, checkWorkspacePath?: WorkspacePathCheck): ActionHandlerBinding[] {
+  const recent = new MaterialRecentUses(materials.db, projectId);
+  const origins = (caller: ActionCallContext, definition: { capability_id: string }, queries: readonly MaterialOriginQuery[], compare: boolean) =>
     readMaterialOrigins(caller, queries, { compare }, {
-      client: materials.client, origin: { capability_id: definition.capability_id, version: definition.version, provider_id: PROJECT_WORKSPACE_PROVIDER_ID }, projectId,
+      client: materials.client, origin: { capability_id: definition.capability_id, provider_id: PROJECT_WORKSPACE_PROVIDER_ID }, projectId,
       folders: () => withCatalog(caller, catalog => ({ directories: catalog.projectDirectories(projectId), default_output_id: catalog.defaultOutputDirectoryId(projectId) })),
-      check: checkWorkspaceFile, versionKept: materials.versionKept, imported: materials.imported,
+      check: (query, workspaces, hash) => checkWorkspaceFile(query, workspaces, hash, {
+        authorizePath: workspacePathAuthorizer(checkWorkspacePath, projectId, workspaces, caller),
+      }),
+      versionKept: materials.versionKept, imported: materials.imported,
     });
   const refs = (value: unknown): MaterialRef[] => {
     const list = (value as { refs?: unknown } | null)?.refs;
@@ -237,13 +268,40 @@ function materialHandlers(projectId: string, materials: ProjectMaterialPorts,
     return list as MaterialRef[];
   };
   return [
-    { ...materialRecentActions.read, handle: async caller => {
-      const kept = recent.list(recentCaller(caller));
-      const answers = await origins(caller, materialRecentActions.read, kept.map(ref => ({ ref })), true);
-      const items: RecentMaterial[] = kept.map((ref, index) => ({ ref, origin: answers[index]!.origin }));
+    bindActionHandler(materialRecentActions.read, async (request, caller) => {
+      const targetSize = pageSize(request.page_size, 50);
+      const who = recentCaller(caller);
+      const reader = pageCaller(caller);
+      if (caller.audience !== "plugin") {
+        const { items: kept, next_cursor } = recent.page(who, request, reader);
+        const answers = await origins(caller, materialRecentActions.read, kept.map(ref => ({ ref })), true);
+        return { items: kept.map((ref, index) => ({ ref, origin: answers[index]!.origin })), next_cursor };
+      }
       // To a plugin, only what it can read now: what it cannot is not named and not counted (SSC-12).
-      return { items: caller.audience === "plugin" ? items.filter(item => readable(item.origin)) : items };
-    } },
+      // Advance across underlying pages so post-filtering never emits a phantom empty page while later readable items exist.
+      const items: RecentMaterial[] = [];
+      let cursor = request.cursor;
+      let next_cursor: string | null = null;
+      for (;;) {
+        const need = targetSize - items.length;
+        const page = recent.page(who, { ...(cursor ? { cursor } : {}), page_size: need }, reader);
+        if (!page.items.length) {
+          next_cursor = null;
+          break;
+        }
+        const answers = await origins(caller, materialRecentActions.read, page.items.map(ref => ({ ref })), true);
+        for (let index = 0; index < page.items.length; index += 1) {
+          const origin = answers[index]!.origin;
+          if (readable(origin)) items.push({ ref: page.items[index]!, origin });
+        }
+        if (items.length >= targetSize || page.next_cursor === null) {
+          next_cursor = page.next_cursor;
+          break;
+        }
+        cursor = page.next_cursor;
+      }
+      return { items, next_cursor };
+    }),
     { ...materialRecentActions.record, handle: async (caller, input) => {
       const given = refs(input), who = recentCaller(caller);
       // Read without comparing: what the caller cannot read now is dropped without saying so, so a call here cannot probe for an object.
@@ -265,12 +323,13 @@ function materialHandlers(projectId: string, materials: ProjectMaterialPorts,
 
 /** The project settings page uses the catalog for directories and each material owner for its own version. */
 export function openProjectWorkspaceProvider(runtime: MolisWorkProjectRuntime, catalogOwner: ProjectCatalogOwner,
-  client: ActionClient, clock: () => Date, readOnly: Parameters<typeof projectWorkspaceActionProvider>[4]) {
+  client: ActionClient, clock: () => Date, readOnly: Parameters<typeof projectWorkspaceActionProvider>[4],
+  checkWorkspacePath?: WorkspacePathCheck) {
   return projectWorkspaceActionProvider(runtime.project_id, catalogOwner,
     workspaceId => announceWorkspaceSettingsChange(runtime.store, runtime.project_id, workspaceId), {
       client, db: runtime.store.db, now: clock,
       versionKept: pin => (pin.mode === "fixed" ? runtime.artifacts.query : runtime.processItems.query)
         .getArtifactVersion(runtime.project_id, pin.version)?.availability === "available",
       imported: version => runtime.artifacts.query.getArtifactVersion(runtime.project_id, version)?.origin.kind === "imported",
-    }, readOnly);
+    }, readOnly, checkWorkspacePath);
 }

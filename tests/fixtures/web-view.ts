@@ -1,13 +1,11 @@
-import { listTestFeedSourceCatalog } from "./feed-library.js";
-import { scheduleServiceFor, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { createScheduleActionPorts } from "@molis-ai/molis-work-plugin-schedule";
-import { feedQueryActions } from "@molis-ai/molis-work-plugin-feed";
-import { inboxActions } from "@molis-ai/molis-work-plugin-inbox";
-import { buildMolisWorkWebView as composeWebView, cachedMolisWorkWebView as readCachedWebView, type LocalProjectDatabase, type WebViewOptions, type MolisWorkWebViewCache } from "@molis-ai/molis-work-app-local-host";
-import { buildGoalsDocumentCollection } from "@molis-ai/molis-work-plugin-goals";
-import type { BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { builtinPluginUuid } from "./builtin-plugin-uuids.js";
+import { listTestFeedSourceCatalog, createLocalFeedApplication } from "./feed-library.js";
+import { feedDatabaseOf } from "./feed-assembly.js";
+import { withConnectorConnections, buildMolisWorkWebView as composeWebView, cachedMolisWorkWebView as readCachedWebView, type LocalProjectDatabase, type WebViewOptions, type MolisWorkWebViewCache } from "@molis-ai/molis-work-app-local-host";
+import { createOwnScheduleJobs, createScheduleActionPorts, SCHEDULE_DATABASE } from "@molis-ai/molis-work-plugin-schedule";
+import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
+import { buildGoalsDocumentCollection, GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { GoalProjectApplication, boardSnapshot } from "./goal-application.js";
-import { createLocalFeedApplication } from "./feed-library.js";
 
 /** Whether this Home has a GitHub or Gmail connection that is not disconnected, read from metadata. */
 const feedConnectorAuthStatus = (home: string | undefined) => !home ? { github: { bound: false }, gmail: { bound: false } }
@@ -18,24 +16,36 @@ export function readTestGoalCollection(store: LocalProjectDatabase, app: GoalPro
   return buildGoalsDocumentCollection({ snapshot: id => boardSnapshot(store, id), events: id => app.ownedEvents(id),
     goals: app.goalQueries, inputs: app.goalInputs, eventWork: app.goalEvents }, projectId);
 }
-/** What the Inbox plugin lists (`inbox.list`) of the shared-library owners: every entry of the project, whoever owns it. */
-function ownedInboxEntries(store: LocalProjectDatabase, projectId: string) {
-  return (store.db.prepare("SELECT * FROM attention_entries WHERE project_id = ? ORDER BY updated_at DESC, entry_id").all(projectId) as Array<Record<string, unknown>>)
-    .map(({ detail_json, ...row }) => ({ ...row, detail: JSON.parse(String(detail_json)) as Record<string, unknown> }));
+
+/** What the Inbox plugin lists (`inbox.list`) of Feed's and Goals' own partition libraries. */
+function ownedInboxEntries(store: LocalProjectDatabase, projectId: string, app?: GoalProjectApplication) {
+  const readOwned = (db: LocalProjectDatabase["db"], ownerUuid: string) => {
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'molis_attention_entries'").get()) return [];
+    return (db.prepare("SELECT * FROM molis_attention_entries ORDER BY updated_at DESC, entry_id").all() as Array<Record<string, unknown>>)
+      .map(({ detail_json, ...row }) => ({ ...row, project_id: projectId, owner_plugin_uuid: ownerUuid, detail: JSON.parse(String(detail_json)) as Record<string, unknown> }));
+  };
+  const feedDb = feedDatabaseOf(store.db, projectId);
+  const feedEntries = readOwned(feedDb, FEED_PLUGIN_ID);
+  const goalEntries = app && app.goalsStore.db !== feedDb ? readOwned(app.goalsStore.db, GOALS_PLUGIN_ID) : [];
+  return [...feedEntries, ...goalEntries];
 }
+
 export function buildMolisWorkWebView(store: LocalProjectDatabase, app: GoalProjectApplication,
   options: Omit<WebViewOptions, "databasePath"> & { databasePath?: string }) {
-  const snapshot = createLocalFeedApplication(store.db).snapshot(options.projectId);
-  const schedule = createScheduleActionPorts({ db: store.db, schedule: scheduleServiceFor(store.db) });
+  const snapshot = createLocalFeedApplication(store.db, undefined, options.projectId).snapshot(options.projectId);
+  if (!store.db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schedule_jobs'").get()) {
+    store.db.exec(SCHEDULE_DATABASE.schema.replace(/CREATE (TABLE|INDEX) (?!IF NOT EXISTS)/g, "CREATE $1 IF NOT EXISTS "));
+  }
+  const schedule = createScheduleActionPorts({ db: store.db, schedule: createOwnScheduleJobs(store.db) });
   const goals = readTestGoalCollection(store, app, options.projectId);
-  const feed = { ...snapshot, attention_entries: ownedInboxEntries(store, options.projectId) as never, feed_items: snapshot.feed_items.map(item => ({ ...item, body: null, materials: item.materials.map(material => ({ ...material, content: undefined })) })) };
+  const feed = { ...snapshot, attention_entries: ownedInboxEntries(store, options.projectId, app) as never, feed_items: snapshot.feed_items.map(item => ({ ...item, body: null, materials: item.materials.map(material => ({ ...material, content: undefined })) })) };
   const feed_source_catalog = listTestFeedSourceCatalog();
   const feed_connector_auth = feedConnectorAuthStatus(options.homeDirectory);
   return {
     ...composeWebView({ databasePath: ":memory:", ...options }, {
       stage_data: {
-        goals: { selection: "current", collection: goals, selected: null, presentation_states: [] },
-        schedule: { jobs: schedule.listJobs(), tasks: schedule.listTasks(), operations: [] },
+        [builtinPluginUuid("goals")]: { selection: "current", collection: goals, selected: null, presentation_states: [] },
+        [builtinPluginUuid("schedule")]: { jobs: schedule.listJobs(), tasks: schedule.listTasks(), operations: [] },
       },
     }),
     ...goals,

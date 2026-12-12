@@ -4,7 +4,7 @@ import type { AssistantMemory, AssistantMemoryCandidate, AssistantMemoryPrefs, A
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
 import { assistantCandidate, assistantMemoryTools } from "./assistant-memory-tools.js";
-import { assistantActionContext } from "./assistant-authority.js";
+import { assistantActionContext } from "./assistant-round-actions.js";
 import type { MemoryChange, MemoryItem } from "@molis-ai/molis-work-contracts/services/memory";
 import type { MemoryCaller, MemoryService } from "@molis-ai/molis-work-service-memory";
 import { memoryInputSnapshots } from "../memory/memory-source-identity.js";
@@ -12,9 +12,8 @@ import { assistantMemoryTrail } from "./assistant-memory-trail.js";
 import { repeatingFailure } from "../host-log.js";
 import { hasExternalSessionContext } from "./assistant-external-sessions.js";
 import type { AssistantContinuations } from "./assistant-continuations.js";
-import type { AssistantServicePorts } from "./assistant-service-shared.js";
+import { workPartition, type AssistantServicePorts } from "./assistant-service-shared.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 export type AssistantMemoryBridgeLinks = Pick<AssistantWorkReads, "assistantPart"> & { continuations: Pick<AssistantContinuations, "currentInput"> };
 
@@ -36,7 +35,7 @@ export class AssistantMemoryBridge {
 
   /** The Assistant acting for the person in one work (or the person themselves, for the settings and the panel). */
   private memoryCaller(work: StoredWork | null, projectId: string | null, person = false): MemoryCaller {
-    return { actor_id: this.actorId, project_id: work ? work.project_ref?.project_id ?? null : projectId, consumer: "assistant",
+    return { actor_id: this.actorId, project_id: work ? workPartition(work) : projectId, consumer: "assistant",
       ...(work ? { work: { work_id: work.work_id, title: work.title } } : {}), ...(person ? { person: true } : {}),
       // The Character carrying this work: its own memories come along, and only in its work.
       ...(work?.character ? { character: { id: work.character.character_id, title: work.character.title } } : {}) };
@@ -79,7 +78,7 @@ export class AssistantMemoryBridge {
   memoryTools(work: StoredWork, hostStarted = false): AgentMemoryTools | undefined {
     const memory = this.ports.memory?.();
     if (!memory) return undefined;
-    const projectId = work.project_ref?.project_id ?? null, recipe = this.chosenMemory.get(work.work_id);
+    const projectId = workPartition(work), recipe = this.chosenMemory.get(work.work_id);
     if (!recipe) return undefined;
     return assistantMemoryTools({ memory, controlled: (control, bindChangeTarget, checked) => checked
       ? this.ports.memory?.(control, bindChangeTarget, assistantActionContext(work)) : this.ports.memory?.(control, bindChangeTarget), sources: this.ports.memorySources, currentWork: () => this.store.get(this.actorId, work.work_id), currentInput: this.link.continuations.currentInput(work.work_id), actorId: this.actorId, work, projectId, hostStarted, caller: { ...this.memoryCaller(work, projectId),
@@ -105,22 +104,28 @@ export class AssistantMemoryBridge {
     // Where the person is (plugin, object kind, associated object) decides which limited memories apply; the page's claim only narrows.
     // The object's plugin is the one that reads its kind in the work's directory (batch 44 C3), else the page's own plugin.
     const external = !context || hasExternalSessionContext(context);
-    const owner = !external && context.object ? await this.objectOwner(work, context.object.kind) ?? context.source.plugin_id : undefined;
+    const owner = !external && context.object ? await this.objectOwner(work, context.object.kind, context.source.plugin_id) ?? context.source.plugin_id : undefined;
     const situation = context && !external ? { ...(context.source.plugin_id ? { plugin_id: context.source.plugin_id } : {}), ...(context.object ? { object_kind: context.object.kind } : {}),
       ...(context.object && owner ? { objects: [{ plugin_id: owner, kind: context.object.kind, id: context.object.id }] } : {}) } : {};
-    const chosen = await memory.forRun(this.memoryCaller(work, null), { query: cutHead(`${task} ${work.title}`, 2000), limit: 16, budget_chars: 3000,
+    const chosen = await memory.forRun(this.memoryCaller(work, null), { query: `${task} ${work.title}`,
       ...(Object.keys(situation).length ? { situation } : {}) }).catch(() => null);
     if (chosen) this.recalled.set(work.work_id, chosen.receipt_id);
     this.chosenMemory.set(work.work_id, chosen);
     return chosen && structuredClone(chosen);
   }
 
-  /** The plugin whose reader reads `kind` in the work's scope, when exactly one does; null when it cannot be told. */
-  private async objectOwner(work: StoredWork, kind: string): Promise<string | null> {
+  /** The plugin whose reader reads `kind` in the work's scope, preferring the page's own plugin when multiple plugins declare `kind`. */
+  private async objectOwner(work: StoredWork, kind: string, preferredPluginId?: string): Promise<string | null> {
     try {
       const actions = await this.ports.scopeActions?.(work);
-      const reader = actions ? findSubjectReader(await actions.discover(), kind) : null;
-      return reader?.found === "one" ? reader.view.provider.plugin_id ?? null : null;
+      if (!actions) return null;
+      const views = await actions.discover();
+      if (preferredPluginId) {
+        const own = findSubjectReader(views, kind, { plugin_id: preferredPluginId });
+        if (own.found === "one") return own.view.provider.plugin_id ?? null;
+      }
+      const reader = findSubjectReader(views, kind);
+      return reader.found === "one" ? reader.view.provider.plugin_id ?? null : null;
     } catch { return null; }
   }
 
@@ -129,7 +134,7 @@ export class AssistantMemoryBridge {
     facts: ReadonlyMap<string, import("@molis-ai/molis-work-contracts/services/agent-host").AgentMemoryRecallFact>): Promise<{ changes: MemoryChange[] }> {
     const memory = this.ports.memory?.();
     if (!memory) return { changes: [] };
-    const caller = this.memoryCaller(null, work.project_ref?.project_id ?? null, true);
+    const caller = this.memoryCaller(null, workPartition(work), true);
     const receipts = new Map(stored.filter(round => round.memory_receipt).map(round => [round.run_id, round.memory_receipt!]));
     if (receipts.size || facts.size) {
       const items = new Map((await memory.list(caller, { scope: "all" }).catch(() => ({ items: [] as MemoryItem[] }))).items.map(item => [item.memory_id, item]));

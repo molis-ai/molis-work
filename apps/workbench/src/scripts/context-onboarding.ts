@@ -1,5 +1,8 @@
+import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codeRootFile, contextFileSkip, contextSkipRuleName } from "@molis-ai/molis-work-contracts/services/materials"; import { objectLinkAt } from "@molis-ai/molis-work-contracts/platform/object-link";
+import { accountCachePrefix, pageSessionScope } from "../account-cache-key.js";
 import { CONTEXT_ONBOARDING_BLANK_NAME_PART } from "./context-onboarding-blank-name.js"; import { CONTEXT_ONBOARDING_RECOVERY_PART } from "./context-onboarding-recovery.js"; import { CONTEXT_ONBOARDING_TAKE_PART } from "./context-onboarding-take.js"; import { CONTEXT_ONBOARDING_SESSIONS_PART } from "./context-onboarding-sessions.js"; import { CONTEXT_ONBOARDING_WELCOME_PART } from "./context-onboarding-welcome.js";
+import { isSkippedFolder, materialFileRules } from "@molis-ai/molis-work-contracts/services/materials";
 // The arrival frame draws the existing Home journey: sources, scope, reading and naming.
 // Providers own authorization; the Host owns the ids and phases under /api/onboarding/context.
 export const CONTEXT_ONBOARDING_CLIENT = String.raw`
@@ -7,13 +10,14 @@ export const CONTEXT_ONBOARDING_CLIENT = String.raw`
   const arrival = window.molisArrival;
   const frame = document.querySelector('.arrival'), app = document.getElementById('cx-app'), dialog = document.getElementById('cx-dialog'), bar = document.querySelector('.arrival-bar');
   if (!frame || !app || !dialog || !bar || !arrival) return;
-  const readText = globalThis.t.text, esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const readText = globalThis.t.text, esc = ${escapeHtml};
   const glyph = name => '<svg aria-hidden="true"><use href="#icon-' + name + '"></use></svg>';
-  const desktop = document.body.dataset.nativeDesktop === 'true';
+  const desktop = document.documentElement.dataset.nativeDesktop === 'true';
   const native = Boolean(globalThis.__TAURI__?.core?.invoke);
   const firstRun = document.body.dataset.onboardingMode === 'first_run';
   const directories = ['downloads','documents','desktop','custom'];
-  const contextFileSkip = ${contextFileSkip.toString()}, contextSkipRuleName = ${contextSkipRuleName.toString()}, codeRootFile = ${codeRootFile.toString()}, objectLinkAt = ${objectLinkAt.toString()};
+  const materialFileRules = ${JSON.stringify(materialFileRules)};
+  const isSkippedFolder = ${isSkippedFolder.toString()}, contextFileSkip = ${contextFileSkip.toString()}, contextSkipRuleName = ${contextSkipRuleName.toString()}, codeRootFile = ${codeRootFile.toString()}, objectLinkAt = ${objectLinkAt.toString()}, accountCachePrefix = ${accountCachePrefix.toString()}, pageSessionScope = ${pageSessionScope.toString()};
   const kinds = [...(native?directories:['directory']),'files','browser','mail','chat','sessions'];
   const names = {downloads:"workbench.context-onboarding.downloads",documents:"workbench.context-onboarding.documents",desktop:"workbench.context-onboarding.desktop",custom:"workbench.context-onboarding.another-folder",files:"workbench.context-onboarding.pick-files",directory:"workbench.context-onboarding.folder-materials",sessions:"workbench.context-onboarding.sessions",browser:"workbench.context-onboarding.browser-content",mail:"workbench.context-onboarding.work-email",chat:"workbench.context-onboarding.chat-history"};
   const sourceIcons = {downloads:'folder',documents:'folder',desktop:'folder',custom:'folder',files:'file',directory:'folder',browser:'globe',mail:'mail',chat:'message',sessions:'history'};
@@ -26,7 +30,6 @@ export const CONTEXT_ONBOARDING_CLIENT = String.raw`
   // How long the rest of a phase may take, from the calls it has made: said once one has finished, never guessed before.
   const remaining = (left, timing) => { if (!timing?.calls) return globalThis.t.text("workbench.context-onboarding.estimating-time-left"); const minutes = Math.ceil(left * timing.ms / timing.calls / 60000); return minutes <= 1 ? globalThis.t.text("workbench.context-onboarding.under-minute-left") : minutes < 60 ? globalThis.t.text("workbench.context-onboarding.about-n-min-left", {n:minutes}) : globalThis.t.text("workbench.context-onboarding.about-h-h-m-min-left", {h:Math.floor(minutes / 60), m:minutes % 60}); };
   const included = s => (s.metadata?.files||[]).filter(f=>!(s.excluded||[]).some(p=>f.path===p||f.path.startsWith(p+'/')));
-  const route = path => desktop && !/[?&]desktop=1(&|$)/.test(path) ? path + (path.includes('?') ? '&' : '?') + 'desktop=1' : path;
   let config = {}, journey = null, expanded = null, busy = false, error = '', blank = false, materialsOnly = false, editing = false, timer = 0, inputTimer = 0, authTimer = 0, pollGen = 0, authGen = 0, opener = null, takeNotice = '';
   const stopPolling = () => { pollGen += 1; authGen += 1; clearTimeout(timer); clearTimeout(authTimer); timer = 0; authTimer = 0; };
   let saveQueue = Promise.resolve();
@@ -143,7 +146,7 @@ ${CONTEXT_ONBOARDING_WELCOME_PART}
       return '<div class="ob-cfg-block"><p class="ob-label">' + globalThis.t.text("workbench.context-onboarding.location") + '</p><div class="ob-picks" role="group" aria-label="' + globalThis.t.text("workbench.context-onboarding.location") + '">' + directories.map(place).join('') + '</div></div>'
         + '<div class="ob-cfg-block"><p class="ob-label">' + globalThis.t.text("workbench.context-onboarding.time-range") + '</p>' + toggles(globalThis.t.text("workbench.context-onboarding.time-range"), RANGES.map(d => ({label:rangeLabel(d), current:days === d, attrs:{'data-range-pick':String(d)}}))) + '</div>';
     }
-    if (row.id === 'browser') { const s = source('browser'); return '<div class="ob-cfg-block"><label class="ob-label" for="cx-browser-text">' + globalThis.t.text("workbench.context-onboarding.page-text") + '</label><textarea class="mw-textarea" id="cx-browser-text" rows="4" maxlength="100000" data-kind="browser" data-field="text" placeholder="' + esc(globalThis.t.text("workbench.context-onboarding.copy-content-need-page-paste-here")) + '">' + esc(s.text || '') + '</textarea></div><div class="ob-cfg-block"><label class="ob-label" for="cx-url">' + globalThis.t.text("workbench.context-onboarding.page-address-optional") + '</label><input type="url" class="mw-input" id="cx-url" data-kind="browser" data-field="url" placeholder="https://" value="' + esc(s.url || '') + '"></div>' + note(globalThis.t.text("workbench.context-onboarding.only-pasted-text-used-other-tabs-history-never"), 'shield'); }
+    if (row.id === 'browser') { const s = source('browser'); return '<div class="ob-cfg-block"><label class="ob-label" for="cx-browser-text">' + globalThis.t.text("workbench.context-onboarding.page-text") + '</label><textarea class="mw-textarea" id="cx-browser-text" rows="4" data-kind="browser" data-field="text" placeholder="' + esc(globalThis.t.text("workbench.context-onboarding.copy-content-need-page-paste-here")) + '">' + esc(s.text || '') + '</textarea></div><div class="ob-cfg-block"><label class="ob-label" for="cx-url">' + globalThis.t.text("workbench.context-onboarding.page-address-optional") + '</label><input type="url" class="mw-input" id="cx-url" data-kind="browser" data-field="url" placeholder="https://" value="' + esc(s.url || '') + '"></div>' + note(globalThis.t.text("workbench.context-onboarding.only-pasted-text-used-other-tabs-history-never"), 'shield'); }
     if (row.id === 'mail') {
       const s = source('mail'), list = mailboxes(), conns = mailConnections(s), provider = mailAccountTitle(s);
       const activeService = mailProvider(s)?.service_id || '';
@@ -175,7 +178,7 @@ ${CONTEXT_ONBOARDING_WELCOME_PART}
       const open = expanded === row.id && !pickerOf(row.id), has = rowCount(row) > 0, own = !pickerOf(row.id) && !unavailable;
       const caption = row.id === 'mail' ? mailCaption() : row.caption;
       return '<div class="ob-source' + (open ? ' is-open' : '') + (has ? ' has-items' : '') + '" role="listitem" data-src="' + row.id + '">' + dirRow({title:row.name, caption:caption, icon:row.icon, end:rowAct(row), selected:open, cls:unavailable ? 'is-unavailable' : '', attrs:{'data-open':row.id, disabled:unavailable, 'aria-expanded':own ? String(open) : null, 'aria-controls':own ? 'cfgp-' + row.id : null}}) + (open ? '<div class="ob-source__cfg" id="cfgp-' + row.id + '">' + rowConfig(row) + '</div>' : '') + '</div>';
-    }).join('') + '</div>' + (native ? '' : picker('directory')) + picker('files') + picker('chat');
+    }).join('') + '</div><p class="ob-quiet">' + esc(readText("workbench.context-onboarding.drop-files-here")) + '</p>' + (native ? '' : picker('directory')) + picker('files') + picker('chat');
   }
   const fileCount = s => included(s).length || s.files?.length || 0;
   function groupFor(s) {
@@ -202,7 +205,7 @@ ${CONTEXT_ONBOARDING_WELCOME_PART}
   const docState = s => s.error ? 'failed' : s.references?.length ? 'done' : ready(s) ? 'ready' : 'pending';
 ${CONTEXT_ONBOARDING_RECOVERY_PART}
   function sourcesView() {
-    const sceneHref = route((existing() ? '/projects/' + encodeURIComponent(journey.project_id) : '') + '/onboarding?scene');
+    const sceneHref = (existing() ? '/projects/' + encodeURIComponent(journey.project_id) : '') + '/onboarding?scene';
     const total = selectionTotal(), any = picked().filter(ready), pausedDir = pausedNativeDir();
     const countUi = counting && !counting.saving
       ? note(globalThis.t.text("workbench.context-onboarding.counting-chosen-files-they-appear-right-when-count"), 'clock') + (counting.nativeDir ? note(globalThis.t.text("workbench.context-onboarding.counting-folder-progress", {done:counting.done, kept:counting.kept, size:size(counting.bytes)}), 'folder') : meter(counting.done, counting.total, globalThis.t.text("workbench.context-onboarding.count"), globalThis.t.text("workbench.context-onboarding.seen-done-total-keeping-kept-size", {done:counting.done, total:counting.total, kept:counting.kept, size:size(counting.bytes)}))) + '<div class="ob-cfg-actions">' + btn({variant:'secondary', size:'sm', label:readText("workbench.context-onboarding.stop-counting"), attrs:{'data-action':'stop-scan'}}) + '</div>'
@@ -275,7 +278,7 @@ ${CONTEXT_ONBOARDING_RECOVERY_PART}
     const materialsReady = journey.phase==='failed' && journey.needs_model && picked().some(s=>s.references?.length||s.held_secrets?.length);
     if (materialsReady) {
       return {kind:'onboard', view:'materials', step:'reading',
-        left:question(globalThis.t.text("workbench.context-onboarding.materials-ready"), globalThis.t.text("workbench.context-onboarding.give-project-name-start-reading-writing-summary-can")) + errorLine(error) + scopeDeltaCard() + lateNotice() + note(config.model ? globalThis.t.text("workbench.context-onboarding.text-model-connected-can-carry-get-summary-todos") : globalThis.t.text("workbench.context-onboarding.connect-text-model-come-back-get-summary-todos"), config.model ? 'check' : 'info') + '<p class="ob-quiet">' + (config.model ? '' : btn({variant:'link', size:'sm', label:globalThis.t.text("workbench.context-onboarding.connect-text-model"), attrs:{'data-action':'model'}}) + ' ') + btn({variant:config.model ? 'secondary' : 'ghost', size:'sm', label:globalThis.t.text(config.model ? "workbench.context-onboarding.continue-2" : "workbench.context-onboarding.continue-after-connecting"), attrs:{'data-action':'retry'}}) + '</p>',
+        left:question(globalThis.t.text("workbench.context-onboarding.materials-ready"), globalThis.t.text("workbench.context-onboarding.give-project-name-start-reading-writing-summary-can")) + errorLine(error) + scopeDeltaCard() + lateNotice() + note(config.model ? globalThis.t.text("workbench.context-onboarding.model-ready-for-summary") : globalThis.t.text("workbench.context-onboarding.connect-model-for-summary"), config.model ? 'check' : 'info') + '<p class="ob-quiet">' + (config.model ? '' : btn({variant:'link', size:'sm', label:globalThis.t.text("workbench.context-onboarding.connect-text-model"), attrs:{'data-action':'model'}}) + ' ') + btn({variant:config.model ? 'secondary' : 'ghost', size:'sm', label:globalThis.t.text(config.model ? "workbench.context-onboarding.continue-2" : "workbench.context-onboarding.continue-after-connecting"), attrs:{'data-action':'retry'}}) + '</p>',
         right:stageHead(globalThis.t.text("workbench.context-onboarding.materials-read"), '') + receipts() + verificationPanel() + staleSummaryCard(),
         bar:{start:exitButton() + stepsBar('reading'), center:barStatus({glyph:'check', title:globalThis.t.text("workbench.context-onboarding.materials-ready"), caption:globalThis.t.text("workbench.context-onboarding.originals-kept-device")}), end:secondary("workbench.context-onboarding.adjust-sources",'restart') + primary("workbench.context-onboarding.save-materials-start",'materials-only')}};
     }
@@ -288,7 +291,7 @@ ${CONTEXT_ONBOARDING_RECOVERY_PART}
     const summing = done >= picked().length && reading, calls = synthesis?.batches;
     const phases = [[readText("workbench.context-onboarding.reading-materials-2"), (files.total ? globalThis.t.text("workbench.context-onboarding.done-total-total", {done:files.done, total:files.total}) : globalThis.t.text("workbench.context-onboarding.done-total-total", {done, total:picked().length})) + (bytes ? ' · ' + amount(Math.min(bytes.done, bytes.total)) + ' / ' + amount(bytes.total) : ''), done >= picked().length ? 'done' : 'progress', null],
       [readText("workbench.context-onboarding.sorting-materials"), (synthesis && synthesis.total > 1 ? globalThis.t.text("workbench.context-onboarding.batch-k-n", {n:synthesis.total, k:Math.min(synthesis.completed + 1, synthesis.total)}) : globalThis.t.text("workbench.context-onboarding.background-progress-timeline")) + (summing && calls?.all ? ' · ' + remaining(calls.all - calls.done, synthesis.timing) : ''), summing ? 'progress' : 'idle', calls?.all > 1 ? [calls.done, calls.all, globalThis.t.text("workbench.context-onboarding.summary-progress")] : null],
-      ...(todo && todo.total > 1 ? [[readText("workbench.context-onboarding.todo-drafts"), (todo.status === 'pending' ? globalThis.t.text("workbench.context-onboarding.finding-todos-batch-k-n", {n:todo.total, k:Math.min(todo.batches.length + 1, todo.total)}) : globalThis.t.text("workbench.context-onboarding.done-total-total-2", {done:todo.batches.length, total:todo.total})) + (todo.status === 'pending' && reading ? ' · ' + remaining(todo.total - todo.batches.length, todo.timing) : ''), todo.status === 'ready' ? 'done' : todo.status === 'pending' && reading ? 'progress' : 'idle', [todo.batches.length, todo.total, globalThis.t.text("workbench.context-onboarding.do-draft-progress")]]] : [])];
+      ...(todo && todo.total > 1 ? [[readText("workbench.context-onboarding.drafts-heading"), (todo.status === 'pending' ? globalThis.t.text("workbench.context-onboarding.drafting-batch", {n:todo.total, k:Math.min(todo.batches.length + 1, todo.total)}) : globalThis.t.text("workbench.context-onboarding.done-total-total-2", {done:todo.batches.length, total:todo.total})) + (todo.status === 'pending' && reading ? ' · ' + remaining(todo.total - todo.batches.length, todo.timing) : ''), todo.status === 'ready' ? 'done' : todo.status === 'pending' && reading ? 'progress' : 'idle', [todo.batches.length, todo.total, globalThis.t.text("workbench.context-onboarding.draft-progress")]]] : [])];
     const queuedHint = reading && (files.total > 1 || (synthesis && synthesis.total > 1)) ? note(globalThis.t.text(files.done < files.total ? "workbench.context-onboarding.that-s-lot-material-read-one-file-time" : "workbench.context-onboarding.can-leave-page-pick-up-where-left-off"), 'clock') : '';
     const left = question(heading, globalThis.t.text(reading ? "workbench.context-onboarding.can-leave-pick-up-organizing-later" : "workbench.context-onboarding.after-fixing-connection-model-settings-can-finish"))
       + '<ol class="ob-phases" role="list">' + phases.map(([name, sub, tone, bar]) => '<li class="ob-phase is-' + tone + '"><span class="ob-phase__mark" data-mw-state="' + (tone === 'done' ? 'done' : tone === 'progress' ? (reading ? 'running' : failed ? 'failed' : 'doing') : 'idle') + '"></span><span class="ob-phase__text"><strong>' + name + '</strong><small>' + esc(sub) + '</small>' + (bar ? progressBar(bar[0], bar[1], bar[2]) : '') + '</span></li>').join('') + '</ol>'
@@ -308,10 +311,10 @@ ${CONTEXT_ONBOARDING_RECOVERY_PART}
     for(const line of esc(text).split('\n')){const heading=/^#{1,3} (.+)$/.exec(line);if(heading){flush();out.push('<h3>'+heading[1]+'</h3>');}else if(!line.trim())flush();else paragraph.push(line);}
     flush();return out.join('').replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>').replace(/\[S(\d+)\]/g,'<button class="cx-citation" data-cite="S$1" aria-label="'+globalThis.t.text("workbench.context-onboarding.view-source")+' S$1">[S$1]</button>');
   }
-  // Drafts from the same materials, by the plugin that drafts them (contract-design §2.5): the person keeps what they want; the rest waits there.
+  // Drafts from the same materials, by the plugin that drafts them (contract-design §2.5): the person keeps what they want; only the selected items are submitted.
   let draftPicked=null, draftWordsFor='';
 ${CONTEXT_ONBOARDING_TAKE_PART}
-  // The platform's state word of a draft, drawn as the page drew Todo's four kinds.
+  // Each draft state uses the platform's status tone.
   const TONE={answer:['attention','status-needs-you'],running:['progress','status-progress'],waiting:['hold','status-waiting'],idle:['quiet','status-todo']};
   /** The drafting plugin's words for these drafts, read once for each set of batches (a grant from the journey's answer, never on every poll). */
   async function installDraftWords(){
@@ -326,38 +329,38 @@ ${CONTEXT_ONBOARDING_TAKE_PART}
     // One list to confirm, however many batches the drafts were organized in; a batch not read back yet shows nothing of its own.
     const batches=(d.batches||[]).map(b=>b.snapshot).filter(Boolean), candidates=batches.flatMap(b=>b.candidates), referenceOnly=batches.reduce((n,b)=>n+b.reference_only,0);
     const say=ref=>globalThis.say({owner:d.plugin_id,...ref});
-    if(d.status==='pending')return '<p class="mw-brief__quiet" role="status">'+(d.total>1?globalThis.t.text("workbench.context-onboarding.finding-todos-batch-k-n",{n:d.total,k:Math.min(d.batches.length+1,d.total)}):globalThis.t.text("workbench.context-onboarding.finding-what-needs-materials"))+'</p>';
-    if(d.status==='failed'||!batches.length)return '<p class="mw-brief__quiet">'+(d.error?globalThis.t.text("workbench.context-onboarding.couldn-t-draft-todos-reason-once-project-exists",{reason:esc(d.error)}):globalThis.t.text("workbench.context-onboarding.couldn-t-draft-todos-once-project-exists-assistant"))+'</p>';
+    if(d.status==='pending')return '<p class="mw-brief__quiet" role="status">'+(d.total>1?globalThis.t.text("workbench.context-onboarding.drafting-batch",{n:d.total,k:Math.min(d.batches.length+1,d.total)}):globalThis.t.text("workbench.context-onboarding.finding-what-needs-materials"))+'</p>';
+    if(d.status==='failed'||!batches.length)return '<p class="mw-brief__quiet">'+(d.error?globalThis.t.text("workbench.context-onboarding.drafts-unavailable-reason",{reason:esc(d.error)}):globalThis.t.text("workbench.context-onboarding.drafts-unavailable"))+'</p>';
     const open=candidates.filter(c=>!c.decision);
     if(!draftPicked)draftPicked=new Set(open.filter(c=>c.selected).map(c=>c.candidate_id));
     const notes=batches.flatMap(b=>b.notes).map(n=>'<p class="mw-brief__hint">'+say(n)+'</p>').join('');
     if(!open.length)return '<p class="mw-brief__quiet">'+globalThis.t.text("workbench.context-onboarding.nothing-materials-needs-move")+'</p>'+notes;
-    return '<p class="mw-brief__hint">'+globalThis.t.text("workbench.context-onboarding.ticked-ones-become-todos-new-project-rest-wait")+' <b>'+globalThis.t.text("workbench.context-onboarding.n-total-selected",{n:draftPicked.size,total:open.length})+'</b></p><ul class="mw-file-list cx-drafts">'+open.map(c=>{
+    return '<p class="mw-brief__hint">'+globalThis.t.text("workbench.context-onboarding.selected-drafts")+' <b>'+globalThis.t.text("workbench.context-onboarding.n-total-selected",{n:draftPicked.size,total:open.length})+'</b></p><ul class="mw-file-list cx-drafts">'+open.map(c=>{
       const k=TONE[c.label.state]||TONE.idle, meta=c.meta.map(say).filter(Boolean).join(' · ');
       return '<li class="mw-file-row is-todo cx-draft"><label class="mw-file-row__label"><input type="checkbox" class="mw-check" id="cx-t-'+esc(c.candidate_id)+'" data-draft="'+esc(c.candidate_id)+'" '+(draftPicked.has(c.candidate_id)?'checked':'')+'><span class="cx-draft-copy"><span class="mw-file-row__name">'+esc(c.title)+'</span>'+(meta?'<small class="cx-draft-meta">'+meta+'</small>':'')+(c.evidence?'<small class="cx-draft-evidence">“'+esc(c.evidence)+'”</small>':'')+'</span></label>'+status(globalThis.say.text({owner:d.plugin_id,...c.label.text}),k[0],k[1])+'</li>';
-    }).join('')+'</ul>'+notes+(referenceOnly?'<p class="mw-brief__hint">'+globalThis.t.text("workbench.context-onboarding.n-more-reference-only-not-listed-todos",{n:referenceOnly})+'</p>':'');
+    }).join('')+'</ul>'+notes+(referenceOnly?'<p class="mw-brief__hint">'+globalThis.t.text("workbench.context-onboarding.reference-only-count",{n:referenceOnly})+'</p>':'');
   }
   /** The new project as it will look in the chooser: the same brief, drawn from what is being decided. */
   function briefPreview(name, summary, nextHtml, kicker) {
     // The same sentence the chooser will show once the project exists: the first paragraph that says something (a heading is a title), as plain words.
     const first = String(summary || '').split(/\n\s*\n/).map(p => p.split('\n').filter(line => !/^\s*#{1,6}\s/.test(line)).join(' ').replace(/\*\*([^*]+)\*\*/g,'$1').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/\s*\[S\d+\]/g,'').replace(/\x60([^\x60]+)\x60/g,'$1').replace(/\s+/g,' ').trim()).find(Boolean) || '';
     return '<div class="ob-preview" aria-label="' + esc(globalThis.t.text("workbench.context-onboarding.how-new-project-will-look")) + '"><article class="mw-brief" data-slot="brief"><p class="mw-brief__kicker"><span>' + esc(kicker) + '</span></p><h1 class="mw-brief__title ob-project-name">' + esc(name) + '</h1>'
-      + (first ? '<p class="mw-brief__desc">' + esc(first.length > 240 ? first.slice(0, 239) + '…' : first) + '</p>' : '<p class="mw-brief__desc is-missing">' + glyph('info') + '<span>' + globalThis.t.text("workbench.context-onboarding.no-description-yet-open-project-add-line-its") + '</span></p>')
-      + '<section class="mw-brief__focus is-empty"><div><h2>' + globalThis.t.text("workbench.context-onboarding.no-goals-yet") + '</h2><p>' + globalThis.t.text("workbench.context-onboarding.write-first-goal-once-open-project-ask-assistant") + '</p></div></section>'
-      + '<div class="mw-brief__cols"><section class="mw-brief__sec"><h2>' + nextHtml.title + '</h2>' + nextHtml.body + '</section></div></article></div>';
+      + (first ? '<p class="mw-brief__desc">' + esc(first) + '</p>' : '<p class="mw-brief__desc is-missing">' + glyph('info') + '<span>' + globalThis.t.text("workbench.context-onboarding.no-description-yet-open-project-add-line-its") + '</span></p>')
+      + (nextHtml ? '<div class="mw-brief__cols"><section class="mw-brief__sec"><h2>' + nextHtml.title + '</h2>' + nextHtml.body + '</section></div>' : '') + '</article></div>';
   }
   function review() {
     const s=journey.summary, draftsHtml = drafts(), picks = draftPicked ? draftPicked.size : 0;
     const left = (existing() ? question(readText("workbench.context-onboarding.name-summary-existing"), globalThis.t.text("workbench.context-onboarding.summary-goes-into-project", {project:journey.project_title || ''})) : question(globalThis.t.text("workbench.context-onboarding.name-new-project"), globalThis.t.text("workbench.context-onboarding.project-suggestion-was-drawn-materials-name-summary-can"))) + errorLine(error||journey.error) + lateNotice()
       + '<div class="ob-name"><label class="ob-label" for="cx-project-title">' + globalThis.t.text(existing() ? "workbench.context-onboarding.summary-title" : "workbench.context-onboarding.project-name") + '</label><input id="cx-project-title" class="mw-input ob-name__input" data-plain-field value="' + esc(s.title) + '"></div>'
       + '<div class="ob-name"><div class="cx-actions"><span class="ob-label">' + globalThis.t.text("workbench.context-onboarding.work-summary") + '</span>' + btn({variant:'ghost', size:'sm', label:globalThis.t.text(editing ? "workbench.context-onboarding.done-editing" : "workbench.context-onboarding.edit-summary"), attrs:{'data-action':'edit'}}) + '</div>'
-      + (editing ? '<textarea id="cx-summary-editor" class="mw-textarea cx-summary-editor" rows="10" maxlength="100000" aria-label="' + globalThis.t.text("workbench.context-onboarding.edit-summary") + '">' + esc(s.body) + '</textarea>' : '<div class="cx-summary">' + markdown(s.body) + '</div>') + '</div>'
+      + (s.truncated ? note(readText("workbench.context-onboarding.summary-truncated"), 'circle-alert', 'warning') : '')
+      + (editing ? '<textarea id="cx-summary-editor" class="mw-textarea cx-summary-editor" rows="10" aria-label="' + globalThis.t.text("workbench.context-onboarding.edit-summary") + '">' + esc(s.body) + '</textarea>' : '<div class="cx-summary">' + markdown(s.body) + '</div>') + '</div>'
       + note(readText("workbench.context-onboarding.sources-sources-materials-n", {sources:picked().length, n:s.references.length}), 'note')
       + (s.references.length ? collapsible(globalThis.t.text("workbench.context-onboarding.based-these-materials-n", {n:s.references.length}), '<div class="cx-sources">' + s.references.map(r=>'<button type="button" class="cx-reference" data-cite="'+r.label+'"><span>'+globalThis.t.text("workbench.context-onboarding.label-version-version",{label:r.label,version:r.version})+'</span>'+esc(r.title)+'</button>').join('') + picked().filter(x=>x.error).map(x=>'<p class="cx-source-meta">'+globalThis.t.text(names[x.kind])+': '+esc(x.error)+'</p>').join('') + picked().map(issues).join('') + '</div>') : '')
       + verificationPanel() + (existing() ? '' : takeChoice()) + documentsChoice() + '<div>' + btn({variant:'ghost', size:'md', icon:'undo', label:globalThis.t.text("workbench.context-onboarding.adjust-sources-redo"), attrs:{'data-action':'restart'}}) + '</div>';
-    const right = briefPreview(s.title, s.body, {title:readText("workbench.context-onboarding.next-todo-drafts"), body:draftsHtml || '<p class="mw-brief__quiet">' + globalThis.t.text("workbench.context-onboarding.no-todo-drafts") + '</p>'}, globalThis.t.text("workbench.context-onboarding.just-now-n-n", {n:s.references.length}));
+    const right = briefPreview(s.title, s.body, draftsHtml ? {title:readText("workbench.context-onboarding.drafts-heading"), body:draftsHtml} : null, globalThis.t.text("workbench.context-onboarding.just-now-n-n", {n:s.references.length}));
     return {kind:'onboard', view:'review', step:'start', left, right,
-      bar:{start:exitButton() + stepsBar('start'), center:barStatus({glyph:'check', title:draftPicked ? globalThis.t.text("workbench.context-onboarding.project-suggestion-ready-n-n", {n:picks}) : globalThis.t.text("workbench.context-onboarding.project-suggestion-ready"), caption:globalThis.t.text(draftPicked&&draftPicked.size?"workbench.context-onboarding.summary-source-snapshot-todos-checked-saved-together-project":"workbench.context-onboarding.summary-snapshot-its-sources-saved-project")}),
+      bar:{start:exitButton() + stepsBar('start'), center:barStatus({glyph:'check', title:draftPicked ? globalThis.t.text("workbench.context-onboarding.project-suggestion-ready-n-n", {n:picks}) : globalThis.t.text("workbench.context-onboarding.project-suggestion-ready"), caption:globalThis.t.text(draftPicked&&draftPicked.size?"workbench.context-onboarding.summary-sources-and-selected-drafts":"workbench.context-onboarding.summary-snapshot-its-sources-saved-project")}),
         end:secondary("workbench.context-onboarding.adjust-sources",'restart') + primaryText(busy ? readText("workbench.context-onboarding.saving")
           : picks ? globalThis.t.text("workbench.context-onboarding.use-count-count", {count:picks}) : readText("workbench.context-onboarding.use-start"),'adopt',{disabled:busy})}};
   }
@@ -381,7 +384,7 @@ ${CONTEXT_ONBOARDING_BLANK_NAME_PART}
     if (introStep === 'language') return language();
     if (introStep === 'appearance') return appearance();
     if (!journey && !loadError) return {kind:'onboard', view:'loading', step:'', html:'<div class="stage-single"><div class="stage-sheet" data-ob-view="loading"><div class="ob-error-page"><h1 id="ob-title" tabindex="-1">' + globalThis.t.text("workbench.context-onboarding.start-what-re-working") + '</h1><p role="status">' + globalThis.t.text("workbench.context-onboarding.checking-available-sources") + '</p></div></div></div>', bar:{start:exitButton(), center:'', end:''}};
-    if (!journey) return {kind:'onboard', view:'error', step:'', html:'<div class="stage-single"><div class="stage-sheet" data-ob-view="error"><div class="ob-error-page">' + empty({icon:'circle-alert', title:globalThis.t.text("workbench.context-onboarding.onboarding-can-t-open-right-now"), body:failureText(loadError), action:btn({variant:'secondary', size:'md', label:globalThis.t.text("workbench.context-onboarding.reload"), attrs:{'data-action':'reload'}})}) + '</div></div></div>', bar:{start:exitButton(), center:'', end:''}};
+    if (!journey) return {kind:'onboard', view:'error', step:'', html:'<div class="stage-single"><div class="stage-sheet" data-ob-view="error"><div class="ob-error-page">' + empty({icon:'circle-alert', title:globalThis.t.text("workbench.context-onboarding.onboarding-can-t-open-right-now"), body:failureText(loadError), action:btn({variant:'secondary', size:'md', label:globalThis.t.text("common.control.retry"), attrs:{'data-action':'load-again'}})}) + '</div></div></div>', bar:{start:exitButton(), center:'', end:''}};
     if (takeNotice) return takeNotTaken();
     if (journey.requires_reselection) return {kind:'onboard', view:'reselect', step:'sources', left:question(globalThis.t.text("workbench.context-onboarding.continue-work"), journey.error) + (error ? errorLine(error) : ''), right:'<div class="ob-preview">' + empty({icon:'folder', title:globalThis.t.text("workbench.context-onboarding.materials-need-be-chosen-again"), body:globalThis.t.text("workbench.context-onboarding.last-time-s-materials-can-t-be-reused")}) + '</div>', bar:{start:exitButton() + stepsBar('sources'), center:'', end:primary("workbench.context-onboarding.choose-materials-again",'new-journey')}};
     if (journey.adoption) return savingProject();
@@ -522,12 +525,12 @@ ${CONTEXT_ONBOARDING_BLANK_NAME_PART}
   }
   function projectLocation() {
     const take = journey.adoption && journey.adoption.take, opened = journey.take_result && journey.take_result.open, home = '/projects/'+encodeURIComponent(journey.project_id); // a folder handed to a plugin: go on there, in what it opened.
-    if (take) return route(objectLinkAt(home, opened ? { surface: take.project_plugin_id, id: opened.item_id, title: opened.title } : { surface: take.project_plugin_id }));
+    if (take) return objectLinkAt(home, opened ? { surface: take.surface, id: opened.item_id, title: opened.title } : { surface: take.surface });
     // Drafts kept: the drafting plugin's page. Otherwise the summary, where the plugin that kept the documents opens it (contract-design §2.5).
-    if (journey.drafts && journey.drafts.surface && journey.drafts.added && journey.drafts.added.length) return route(objectLinkAt(home, { surface: journey.drafts.surface }));
-    if (journey.adoption?.blank) return route(home);
+    if (journey.drafts && journey.drafts.surface && journey.drafts.added && journey.drafts.added.length) return objectLinkAt(home, { surface: journey.drafts.surface });
+    if (journey.adoption?.blank) return home;
     const summary = journey.summary_open;
-    return route(summary ? objectLinkAt(home, { surface: summary.surface, id: summary.id, title: (journey.adoption?.title || journey.summary?.title || globalThis.t.text("workbench.context-onboarding.project"))+' · '+globalThis.t.text("workbench.context-onboarding.work-summary") }) : home);
+    return summary ? objectLinkAt(home, { surface: summary.surface, id: summary.id, title: (journey.adoption?.title || journey.summary?.title || globalThis.t.text("workbench.context-onboarding.project"))+' · '+globalThis.t.text("workbench.context-onboarding.work-summary") }) : home;
   }
   const schedulePoll = (ms) => { clearTimeout(timer); const gen = ++pollGen; timer = setTimeout(() => { if (gen === pollGen) void poll(gen); }, ms); };
   const scheduleAuth = (ms) => { clearTimeout(authTimer); const gen = ++authGen; authTimer = setTimeout(() => { if (gen === authGen) void pollAuthorization(gen); }, ms); };
@@ -554,7 +557,7 @@ ${CONTEXT_ONBOARDING_BLANK_NAME_PART}
     mail.service_id = provider.service_id;
     journey.auto_start = auto;
     await save();
-    const result = await api('/api/settings/connectors/methods/oauth/start', { service_id: provider.service_id, display_name: provider.title, onboarding_id: journey.id, desktop });
+    const result = await api('/api/settings/connectors/methods/oauth/start', { service_id: provider.service_id, display_name: provider.title, onboarding_id: journey.id });
     if (globalThis.molisWorkOpenExternalUrl) {
       await globalThis.molisWorkOpenExternalUrl(result.authorization_url); journey.oauth_status='pending'; render(); scheduleAuth(1500);
     } else location.assign(result.authorization_url);
@@ -604,7 +607,7 @@ ${CONTEXT_ONBOARDING_BLANK_NAME_PART}
       for(const s of picked()) {
         if(s.references?.length)continue;
         if(directory(s)){const chosen=included(s);if(chosen.length)lists.push([s,chosen]);}
-        else{const raw=uploads.get(s.kind)||[];const chosen=included(s).map(m=>{const d=s.staged_digests?.[m.path]||s.files?.find(f=>f.path===m.path)?.staged;return d?{path:m.path,size:0,alreadyStaged:d}:raw.find(file=>(file.webkitRelativePath||file.name)===m.path);}).filter(Boolean);if(chosen.length)lists.push([s,chosen]);}
+        else{const raw=uploads.get(s.kind)||[], byPath=new Map(uploadPaths(raw).map((path,i)=>[path,raw[i]]));const chosen=included(s).map(m=>{const d=s.staged_digests?.[m.path]||s.files?.find(f=>f.path===m.path)?.staged;return d?{path:m.path,size:0,alreadyStaged:d}:byPath.has(m.path)?{path:m.path,size:m.size,file:byPath.get(m.path)}:null;}).filter(Boolean);if(chosen.length)lists.push([s,chosen]);}
       }
       // Bytes say how far the upload has come, across every source; the page is drawn again at most four times a second.
       const files=lists.reduce((n,[s,chosen])=>n+chosen.filter(f=>!f.alreadyStaged&&!s.staged_digests?.[f.path]).length,0),total=lists.reduce((n,[s,chosen])=>n+chosen.reduce((m,f)=>m+(f.alreadyStaged||s.staged_digests?.[f.path]?0:(f.size||0)),0),0);
@@ -617,7 +620,7 @@ ${CONTEXT_ONBOARDING_BLANK_NAME_PART}
           uploading={k:++k,n:files,done:sent,total};if(Date.now()-drawn>=250){drawn=Date.now();render();}
           // A folder's file goes from the desktop shell straight to the Host, in pieces; the page only gets its digest back.
           if(directory(s)){const file=await invoke('context_directory_stage',{id:s.kind,journey:journey.id,file:item});if(file.staged)(s.staged_digests||={})[file.path]=file.staged;s.files.push(file.staged?{path:file.path,staged:file.staged}:{path:file.path,reason:file.reason||globalThis.t.text("workbench.context-onboarding.couldn-t-read-file")});}
-          else{const staged=await molisWorkRequest(endpoint('files')+'?path='+encodeURIComponent(item.webkitRelativePath||item.name),{file:item,fallback:globalThis.t.text("workbench.context-onboarding.upload-failed-try-again")});(s.staged_digests||={})[staged.path]=staged.staged;s.files.push({path:staged.path,staged:staged.staged});}
+          else{const staged=await molisWorkRequest(endpoint('files')+'?path='+encodeURIComponent(item.path),{file:item.file,fallback:globalThis.t.text("workbench.context-onboarding.upload-failed-try-again")});(s.staged_digests||={})[staged.path]=staged.staged;s.files.push({path:staged.path,staged:staged.staged});}
           sent+=item.size||0;
         }
       }}finally{uploading=null;readingLocal='';}
@@ -651,7 +654,7 @@ ${CONTEXT_ONBOARDING_BLANK_NAME_PART}
     journey=await api(endpoint('adopt'),{title:name,body:accepted?.body ?? (isBlank?'':journey.summary.body),blank:isBlank&&!materialsOnly,materials_only:materialsOnly,keep:!isBlank&&draftPicked?[...draftPicked]:[],...(!accepted&&documentsPicked?{documents_taker:documentsPicked}:{}),...(!isBlank&&!accepted&&takePicked&&codeFolder()?{take:takePicked}:{})});
     blank=false;
     if(journey.phase==='complete'){await clearJourneyUploads(journey.id);if(takeHeld()){render();}
-      else if(sessionsNext())location.assign(route('/onboarding?project='+encodeURIComponent(journey.project_id)+'&sessions=1'));
+      else if(sessionsNext())location.assign('/onboarding?project='+encodeURIComponent(journey.project_id)+'&sessions=1');
       else location.assign(projectLocation());}else{error=journey.error||globalThis.t.text("workbench.context-onboarding.saving-didn-t-finish-try-again");render();}
   }
   /** A source taken out of the list: nothing about it stays selected, read or remembered. */
@@ -663,8 +666,6 @@ ${CONTEXT_ONBOARDING_BLANK_NAME_PART}
   /* ───────── What the person does ───────── */
   const root = frame;
   root.addEventListener('input',e=>{
-    // 项目名称封顶 120 个字（码点）：maxlength 按 UTF-16 单元数，含两单元字的名称只能写到 60 个字。
-    if(e.target.id==='cx-project-title'||e.target.id==='cx-blank-name'){const chars=[...e.target.value];if(chars.length>120)e.target.value=chars.slice(0,120).join('');}
     if(e.target.id==='cx-project-title'||e.target.id==='cx-summary-editor'){preserveEdits();const preview=app.querySelector('.ob-project-name');if(preview&&e.target.id==='cx-project-title')preview.textContent=e.target.value.trim()||globalThis.t.text("workbench.context-onboarding.new-project");return;}
     if(e.target.id==='cx-blank-name'){updateBlankName(e.target);return;}
     if(e.target.dataset.field&&e.target.tagName!=='SELECT'){
@@ -695,6 +696,43 @@ ${CONTEXT_ONBOARDING_BLANK_NAME_PART}
       if(changed)await save();
     }catch(e){error=keepFailure(e);failed=true;}finally{busy=false;counting=null;if(changed||failed)render(el.id);}
   });
+  // Files and folders dragged onto the sources are taken like the ones picked (BLIND-16): files join 「选择文件」; a folder, in the web
+  // page, is the folder source with its paths kept (the desktop app reads folders where they are, so there its files join the files).
+  const dropped = async items => {
+    const files = [], folder = [];
+    const read = entry => new Promise((resolve, reject) => entry.file(resolve, reject));
+    const walk = async (entry, into) => {
+      if (entry.isFile) { const file = await read(entry); Object.defineProperty(file, 'webkitRelativePath', { value: entry.fullPath.replace(/^\//, '') }); into.push(file); return; }
+      const reader = entry.createReader();
+      for (let batch = await new Promise((resolve, reject) => reader.readEntries(resolve, reject)); batch.length; batch = await new Promise((resolve, reject) => reader.readEntries(resolve, reject))) {
+        for (const child of batch) await walk(child, into);
+      }
+    };
+    // An item with no entry (a browser that gives none) is still its file.
+    for (const { entry, file } of items) {
+      if (entry?.isDirectory) await walk(entry, native ? files : folder);
+      else if (entry) files.push(await read(entry));
+      else if (file) files.push(file);
+    }
+    if (folder.length) await acceptUpload({ dataset: { upload: 'directory' }, files: folder });
+    if (files.length) await acceptUpload({ dataset: { upload: 'files' }, files });
+    return folder.length + files.length > 0;
+  };
+  window.molisDropZone?.('.ob-sources', on => document.querySelector('.ob-sources')?.toggleAttribute('data-dropping', on));
+  root.addEventListener('dragover', e => {
+    if (!e.target.closest?.('.ob-sources') || busy || !e.dataTransfer?.types?.includes('Files')) return;
+    e.preventDefault(); e.dataTransfer.dropEffect = 'copy';
+  });
+  root.addEventListener('drop', async e => {
+    if (!e.target.closest?.('.ob-sources') || busy || !e.dataTransfer?.types?.includes('Files')) return;
+    e.preventDefault();
+    // The items are read now: the drop's list is gone once this handler waits.
+    const items = [...e.dataTransfer.items].filter(item => item.kind === 'file').map(item => ({ entry: item.webkitGetAsEntry?.() || null, file: item.getAsFile() }));
+    let changed = false;
+    try { busy = true; render(); changed = await dropped(items); if (changed) await save(); }
+    catch (failure) { error = keepFailure(failure); }
+    finally { busy = false; counting = null; render(); }
+  });
   root.addEventListener('invalid',showMissingBlankName,true);
   root.addEventListener('submit',submitBlankName);
   root.addEventListener('click',async e=>{
@@ -711,7 +749,7 @@ ${CONTEXT_ONBOARDING_BLANK_NAME_PART}
     if(b.dataset.mrFilter){mrFilter=b.dataset.mrFilter;render();return;}
     if(b.dataset.secretKey){busy=true;error='';render();try{stopPolling();journey=await api(endpoint('secret'),{key:b.dataset.secretKey,decision:b.dataset.secretDecision});if(journey.phase==='reading')schedulePoll(800);}catch(err){error=keepFailure(err);}finally{busy=false;render();}return;}
     if(b.dataset.fold){if(folded.has(b.dataset.fold))folded.delete(b.dataset.fold);else folded.add(b.dataset.fold);render();return;}
-    if(b.id==='cx-exit'){try{await saveQueue;if(firstRun)await api('/api/onboarding/dismiss',{kind:'first_run',user_confirmed:true});try{sessionStorage.removeItem(introKey);}catch{/* Ignore sessionStorage cleanup failure on exit. */}location.assign(route('/'));}catch(err){error=keepFailure(err);render();}return;}
+    if(b.id==='cx-exit'){try{await saveQueue;if(firstRun)await api('/api/onboarding/dismiss',{kind:'first_run'});try{sessionStorage.removeItem(introKey);}catch{/* Ignore sessionStorage cleanup failure on exit. */}location.assign('/');}catch(err){error=keepFailure(err);render();}return;}
     if(b.id==='cx-theme'){const theme=document.documentElement.dataset.resolvedTheme==='dark'?'light':'dark';document.documentElement.dataset.theme=theme;document.documentElement.dataset.resolvedTheme=theme;try{localStorage.setItem('molis-work:theme',theme);}catch{/* Ignore localStorage failure while toggling onboarding theme. */}render();return;}
     if(b.dataset.open&&pickerOf(b.dataset.open)){document.getElementById('cx-upload-'+pickerOf(b.dataset.open))?.click();return;}
     if(b.dataset.open){expanded=expanded===b.dataset.open?null:b.dataset.open;render();const cfg=app.querySelector('.ob-source__cfg');arrival.arrive(cfg,[{opacity:0,transform:'translateY(-4px)'},{opacity:1,transform:'none'}],{duration:250});app.querySelector('#cx-browser-text')?.focus({preventScroll:true});return;}
@@ -774,9 +812,9 @@ ${CONTEXT_ONBOARDING_BLANK_NAME_PART}
     if(action==='edit'){preserveEdits();if(editing){try{await saveDraft();}catch(err){error=keepFailure(err);render('cx-summary-editor');return;}}editing=!editing;render(editing?'cx-summary-editor':'cx-project-title');return;}
     if(action==='blank'||action==='materials-only'){materialsOnly=action==='materials-only';blank=true;error='';render('cx-blank-name');return;}
     if(action==='back'){blank=false;materialsOnly=false;error='';render();return;}
-    if(action==='personal'){busy=true;render();try{await saveQueue;const result=await api('/api/onboarding/personal',{});location.assign(route(result.path));}catch(err){error=keepFailure(err);busy=false;render();}return;}
-    if(action==='reload'){location.reload();return;}
-    if(action==='model'||action==='model-back'||action==='model-save'){await globalThis.molisWorkOnboardingModel?.act(action);return;}
+    if(action==='personal'){busy=true;render();try{await saveQueue;const result=await api('/api/onboarding/personal',{});location.assign(result.path);}catch(err){error=keepFailure(err);busy=false;render();}return;}
+    if(action==='load-again'){journey=null;loadError='';error='';render();await load();return;}
+    if(action==='model'||action==='model-back'||action==='model-save'||action==='model-test'){await globalThis.molisWorkOnboardingModel?.act(action);return;}
     if(action==='take-continue'){location.assign(projectLocation());return;}
     busy=true;error='';b.disabled=true;
     try{if(action==='new-journey')await restart();else if(action==='resume'){await save();const url=new URL(location.href);url.searchParams.set('journey',config.resume.id);url.searchParams.delete('oauth');location.assign(url);}else if(action==='skip-auth'){authGen+=1;clearTimeout(authTimer);authTimer=0;source('mail').selected=false;journey.auto_start=false;journey.oauth_status=undefined;await save();if(picked().length)await prepare();}else if(action==='sources'){journey.previewed=false;await save();}else if(action==='prepare')await prepare();else if(action==='connect')await connect(journey.previewed===true);else if(action==='start'||action==='retry')await start();else if(action==='restart')await reopen();else if(action==='adopt')await adopt();}
@@ -804,11 +842,8 @@ ${CONTEXT_ONBOARDING_BLANK_NAME_PART}
     readConfig().then(latest => { config = latest; if (lastView === 'preview' || lastView === 'materials' || lastView === 'model') render(); }).catch(() => undefined);
   };
   /* ───────── Start ───────── */
-  (async()=>{try{
-    arrival.mountCaption(document.querySelector('.arrival-titlebar > [data-caption]'));
-    const cold = (() => { try { if (sessionStorage.getItem('molis-work:arrived')) return false; sessionStorage.setItem('molis-work:arrived', '1'); return true; } catch { return true; } })();
-    const mark = document.querySelector('.arrival-titlebar [data-wordmark]');
-    if (introStep !== 'opening') { if (cold) arrival.typeWordmark(mark, {pace:'quick', delay:250}); else arrival.settleWordmark(mark); }
+  // The journey is read here, and again in place when the person asks after it could not be read (the error page's 「重试」).
+  const load = async () => {try{
     config=await readConfig();await refreshGrants();
     const id=params.get('journey');
     if(id)journey=await api(contextPath+'/'+encodeURIComponent(id)+projectQuery);else await restart();
@@ -818,6 +853,12 @@ ${CONTEXT_ONBOARDING_BLANK_NAME_PART}
     if(params.get('start')==='blank'||params.get('name')){blank=true;blankName=(params.get('name')||'').trim();}
     const oauth=params.get('oauth');if(oauth==='failed'||oauth==='cancelled'||journey.oauth_status==='failed'){error=journey.error||globalThis.t.text("workbench.context-onboarding.mail-not-connected-yet", { provider: mailAccountTitle(source('mail')) });expanded='mail';}
     render();if(desktop&&oauth&&!globalThis.molisWorkOpenExternalUrl){frame.dataset.screen='onboard';app.innerHTML='<div class="stage-single"><div class="stage-sheet"><div class="ob-error-page">'+empty({icon:oauth==='connected'?'check':'circle-alert',title:oauth==='connected'?globalThis.t.text("common.presentation.state.connected"):globalThis.t.text("workbench.context-onboarding.mail-not-connected-yet", { provider: mailAccountTitle(source('mail')) }),body:globalThis.t.text("workbench.context-onboarding.return-molis-work-import-picks-up-where-was")})+'</div></div></div>';return;}if(journey.oauth_status==='pending'&&globalThis.molisWorkOpenExternalUrl)scheduleAuth(1000);if(journey.phase==='complete'){if(takeHeld()){render();}else location.assign(projectLocation());}else if(!journey.requires_reselection&&(journey.phase==='reading'||journey.phase==='adopting'))await poll();else if(oauth==='connected'&&journey.auto_start)await prepare();
-  }catch(e){loadError=e;error=keepFailure(e);render();}})();
+  }catch(e){loadError=e;error=keepFailure(e);render();}};
+  (async()=>{try{
+    arrival.mountCaption(document.querySelector('.arrival-titlebar > [data-caption]'));
+    const cold = (() => { try { if (sessionStorage.getItem('molis-work:arrived')) return false; sessionStorage.setItem('molis-work:arrived', '1'); return true; } catch { return true; } })();
+    const mark = document.querySelector('.arrival-titlebar [data-wordmark]');
+    if (introStep !== 'opening') { if (cold) arrival.typeWordmark(mark, {pace:'quick', delay:250}); else arrival.settleWordmark(mark); }
+  }catch(e){loadError=e;error=keepFailure(e);render();return;}await load();})();
 })();
 `;

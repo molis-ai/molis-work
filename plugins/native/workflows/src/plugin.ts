@@ -1,4 +1,4 @@
-import { syncBindings } from './sync-binding.js';
+import { workflowsCollection } from "./replication.js";
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionAvailability, type ActionDefinition, type ActionExecutionContext, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionDirectory, PluginDefinition, PluginExecutionControl, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -12,14 +12,16 @@ import { observationActions } from "@molis-ai/molis-work-contracts/services/obse
 import type { WorkflowStepReport } from "./observation.js";
 
 /**
- * Workflows as a Plugin Runtime plugin, one instance per project (docs/system/RUNTIME-MIGRATION.md 5.3). Its library is the
+ * Workflows as a Plugin Runtime plugin, one instance per project. Its library is the
  * `workflows` store its Host entry declares; the text model comes from the Runtime's model service. Every station, action step and
  * judgment rule is reached through the action directory (`actions:delegate`) as the person or client that started the call, so the
  * authority of each nested call is theirs, never the plugin's own.
  */
 export function createWorkflowsPlugin(): PluginDefinition {
-  return { manifest: workflowsManifest, instructions: WORKFLOWS_INSTRUCTIONS, async start(context) {
-    for (const permission of workflowsManifest.permissions) context.requireGrant(permission.permission);
+  return { manifest: workflowsManifest,
+    syncProjection: (_id, scope) => ({ records: workflowsCollection(scope.projectId) }),
+    instructions: WORKFLOWS_INSTRUCTIONS, async start(context) {
+    // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const projectId = context.project_id;
     if (!projectId) throw new ActionError("actions.scope_mismatch", "工作流程只属于一个项目");
     const database = context.services?.database, directory = context.services?.actions?.directory;
@@ -38,8 +40,8 @@ export function createWorkflowsPlugin(): PluginDefinition {
       textModel: (): ActionAvailability => model?.availability() ?? { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型" },
       ...(ui ? { invalidate: target => ui.invalidate(target) } : {}),
       ...(context.services?.actions ? { report: stepReport(context.services.actions) } : {}),
-      ...(model ? { complete: async (prompt, options) => { await options.beforeDispatch(); return model.complete(prompt, { signal: options.signal }); } } : {}) };
-    return { kind: "app", sync: syncBindings(context), views: [workflowsUiContribution], actions: createWorkflowsActionHandlers(projectId, ports), routes: workflowsRoutes(context) };
+      ...(model ? { complete: async (prompt, options) => { await options.beforeDispatch(); return model.complete(prompt, options); } } : {}) };
+    return { kind: "app", views: [workflowsUiContribution], actions: createWorkflowsActionHandlers(projectId, ports), routes: workflowsRoutes(context) };
   } };
 }
 
@@ -53,11 +55,11 @@ function controlOf(caller: ActionExecutionContext): PluginExecutionControl {
 }
 
 /**
- * Reports a step as this installation (`observation.report@1`, consumed in the Manifest), with the plugin version the step ran under.
+ * Reports a step as this installation (`observation.report@1`), naming the plugin the step ran under.
  * Awaited so it rides the running call's authority, but never decides the step: a refused, full or failed report leaves it as it was.
  */
 function stepReport(actions: BoundActionClient): WorkflowStepReport {
-  const plugin = { id: workflowsManifest.plugin_uuid, version: workflowsManifest.version };
+  const plugin = { id: workflowsManifest.plugin_uuid };
   return async fact => {
     try { await actions.invoke(observationActions.report, { facts: [{ ...fact, conditions: { ...fact.conditions, plugin } }] }); }
     catch { /* the work record is only lost here; the step it describes has already been written or refused on its own */ }
@@ -85,9 +87,9 @@ function workflowsRoutes(context: PluginStartContext) {
     route(workflowsActions.list, "workflows.list", request => page(request)),
     route(workflowsActions.create, "workflows.create", (_, body) => ({ ...(text(body.title) !== undefined ? { title: text(body.title) } : {}),
       ...(body.chain !== undefined ? { chain: body.chain } : {}) })),
-    route(workflowsActions.judgments, "workflows.judgments", () => ({})),
-    route(workflowsActions.actionSteps, "workflows.step_actions", () => ({})),
-    route(workflowsActions.stationItems, "workflows.station_items", request => ({ plugin: request.params.plugin ?? "" })),
+    route(workflowsActions.judgments, "workflows.judgments", request => page(request)),
+    route(workflowsActions.actionSteps, "workflows.step_actions", request => page(request)),
+    route(workflowsActions.stationItems, "workflows.station_items", request => ({ plugin: request.params.plugin ?? "", ...page(request) })),
     route(workflowsActions.instance, "workflows.instance_get", request => ({ id: id(request) })),
     route(workflowsActions.preview, "workflows.instance_preview", (request, body) => ({ id: id(request),
       ...(integer(body.from) !== undefined ? { from: integer(body.from) } : {}) })),
@@ -98,10 +100,13 @@ function workflowsRoutes(context: PluginStartContext) {
       ...(text(body.body) !== undefined ? { body: text(body.body) } : {}),
       ...(body.retry_action === true ? { retry_action: true } : {}) })),
     route(workflowsActions.stop, "workflows.instance_stop", request => ({ id: id(request) })),
+    route(workflowsActions.retry, "workflows.instance_retry", (request, body) => ({ id: id(request),
+      ...(text(body.updated_at) !== undefined ? { updated_at: text(body.updated_at) } : {}) })),
     route(workflowsActions.undoStep, "workflows.instance_undo_step", (request, body) => ({ id: id(request), step: Number(body.step), ...(body.retry === true ? { retry: true } : {}) })),
     route(workflowsActions.get, "workflows.get", request => ({ id: id(request) })),
     route(workflowsActions.instances, "workflows.instances", request => ({ id: id(request), ...page(request) })),
-    route(workflowsActions.update, "workflows.update", (request, body) => ({ id: id(request), revision: Number(body.revision),
+    route(workflowsActions.update, "workflows.update", (request, body) => ({ id: id(request),
+      ...(body.revision !== undefined ? { revision: Number(body.revision) } : {}),
       ...(text(body.title) !== undefined ? { title: text(body.title) } : {}),
       ...(body.chain !== undefined ? { chain: body.chain } : {}) })),
     route(workflowsActions.delete, "workflows.delete", request => ({ id: id(request) })),

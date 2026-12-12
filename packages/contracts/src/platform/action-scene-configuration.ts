@@ -4,7 +4,7 @@ import type { ActionDefinition, ActionReference, ActionSceneDefinition, ActionSc
 
 export type SceneConfigurationInput = { binding_id: string; expected_revision?: string | null; judgment: ActionReference & { provider_id: string } };
 const id = { type: "string", minLength: 1 } as const;
-const pinnedReference = { ...ACTION_REFERENCE_SCHEMA, required: ["capability_id", "version", "provider_id"] } as const;
+const pinnedReference = { ...ACTION_REFERENCE_SCHEMA, required: ["capability_id", "provider_id"] } as const;
 const availability = { type: "object", properties: { available: { type: "boolean" }, code: id, reason: { type: "string" } }, required: ["available"] };
 export const ACTION_SCENE_TARGETS_SCHEMA = { type: "object", properties: { targets: { type: "array", items: {
   type: "object", properties: { binding_id: id, title: { type: "string" }, href: { type: "string" }, revision: { type: ["string", "null"] },
@@ -16,7 +16,7 @@ export const ACTION_SCENE_TARGETS_SCHEMA = { type: "object", properties: { targe
 /** Canonical callable adapters, derived from the scene's own declaration; no separate capability/grant catalog. */
 export function sceneConfigurationActions(scene: ActionSceneDefinition) {
   const define = <I, O>(name: string, title: string, permissions: readonly string[], input_schema: Record<string, unknown>, output_schema: Record<string, unknown>, write = false): ActionDefinition<I, O> => ({
-    capability_id: `scenes.${name}:${scene.scene_id}`, version: scene.version, operation: write ? "command" : "query", action: {
+    capability_id: `scenes.${name}:${scene.scene_id}`, operation: write ? "command" : "query", action: {
       title: `${title} · ${scene.title}`, description: `${scene.description}；使用原消费场景的配置与修订号。`,
       kind: write ? "operation" : "query", effect: write ? "local_write" : "read", scope: scene.scope, audiences: ["user", "mcp", "agent", "workflow", "plugin"],
       permissions: [...new Set(permissions)], subject_kinds: [], input_schema, output_schema,

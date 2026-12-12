@@ -61,6 +61,8 @@ export interface SurfaceFocus {
   readonly granularity: SurfaceGranularity;
   readonly object: { readonly kind: string; readonly id: string; readonly version?: string | number; readonly title?: string };
   readonly targets: readonly SurfaceFocusTarget[];
+  /** A continuous DOM selection as written, including the whitespace between its targets. */
+  readonly selection_text?: string;
   /** Bounded neighbourhood: the heading path, and at most 300 characters on each side. */
   readonly surroundings?: { readonly heading_path: readonly string[]; readonly before?: string; readonly after?: string };
   readonly unsaved?: boolean;
@@ -136,19 +138,6 @@ export interface SurfaceLanding {
   readonly screen?: SurfaceScreenAnchor;
 }
 
-/** The context as it was when the person clicked; every preview and execution uses this, never the live selection. */
-export interface FrozenFocus {
-  readonly focus: SurfaceFocus;
-  /** Where it was going to be put, frozen with it: the preview and the write both use this one. */
-  readonly landing?: SurfaceLanding;
-  /** Page-side handle to map the frozen anchors through later edits. */
-  readonly token: string;
-  readonly frozen_at: string;
-}
-
-/** Limits on what a plugin publishes as tools (`ContextTools`); anything beyond them is dropped. */
-export const CONTEXT_TOOL_LIMITS = { groups: 6, items: 24, label: 24 } as const;
-
 /** Letters a tool may show as its face, besides an icon name from the design system. */
 export type ContextToolGlyph = "B" | "I" | "U" | "S" | "H1" | "H2" | "H3" | "A";
 
@@ -198,8 +187,8 @@ export interface ContextualCandidate {
   readonly intent: FragmentIntent;
   readonly apply: FragmentApply;
   readonly hint: string;
-  readonly source: { readonly capability_id: string; readonly version: number; readonly provider_id: string };
-  readonly action: { readonly capability_id: string; readonly version: number; readonly provider_id: string };
+  readonly source: { readonly capability_id: string; readonly provider_id: string };
+  readonly action: { readonly capability_id: string; readonly provider_id: string };
   readonly provider_title: string;
   readonly available: boolean;
   readonly reason?: string;
@@ -292,9 +281,6 @@ export interface ContextualJudgeResponse {
   };
 }
 
-/** The most a person's own sentence can add to a draft, and the most of a passage a draft keeps. */
-export const CONTEXTUAL_DRAFT_LIMITS = { said: 600, kept: 10_000 } as const;
-
 /**
  * A creation entry's input, drafted for the thing in hand or for a sentence the person wrote (context-program §6,
  * quick-create §5). Drafting writes nothing: this is the complete input of the entry's own action as far as it could be
@@ -311,7 +297,10 @@ export interface ContextualDraft {
   readonly input: Readonly<Record<string, unknown>>;
   /** `prepared`: the provider computed it without a model. `model`: a model filled it. `rules`: only what needs no model. */
   readonly basis: "prepared" | "model" | "rules";
-  /** Required fields the draft did not fill: marked on the card, never asked back. */
+  /**
+   * What the person still gives or fixes before it is created: required fields the draft did not fill, and fields a model filled with
+   * a value the action does not take as it is (kept in `input`, decision 70). Marked on the card, never asked back.
+   */
   readonly missing: readonly string[];
   /** The fields the person may change before it is created. */
   readonly editable: readonly string[];

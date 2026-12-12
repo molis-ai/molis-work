@@ -39,7 +39,7 @@ async function withPages(run: (context: { read: (path: string, locale?: "zh" | "
     };
     const record = (id: string, capability: string, title: string, outcome: Record<string, unknown>, over: Record<string, unknown> = {}, call: Record<string, unknown> = {}) =>
       host.callLog!.record({ actor_id: "web-user", project_id: created.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], call_id: id, ...over } as never,
-        { capability_id: capability, version: 1, provider_id: "system.fixture", operation: "command", title, provider_title: "测试服务", ...call } as never, outcome as never);
+        { capability_id: capability, provider_id: "system.fixture", operation: "command", title, provider_title: "测试服务", ...call } as never, outcome as never);
     await run({ read, base, host, projectId: created.project_id, record });
   } finally {
     if (server.listening) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
@@ -160,14 +160,16 @@ test("an empty log says there is nothing to look into", { timeout: 60_000 }, asy
   });
 });
 
-test("what is typed into the lookup is escaped and cut, and a call of a deleted project has no link to its history", { timeout: 60_000 }, async () => {
+test("what is typed into the lookup is escaped and shown back whole, and a call of a deleted project has no link to its history", { timeout: 60_000 }, async () => {
   await withPages(async context => {
     seed(context);
     const { read, record } = context;
     const hostile = await read(`/settings/diagnostics?call=${encodeURIComponent('"><script>alert(1)</script>')}`);
     assert.doesNotMatch(hostile, /<script>alert\(1\)<\/script>/);
     assert.match(hostile, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
-    assert.doesNotMatch(await read(`/settings/diagnostics?call=${"x".repeat(500)}`), /x{65}/, "an address pasted whole is not echoed back whole");
+    // Decision 91: what the person pasted is theirs, shown back as it is (as long as an address the HTTP server takes).
+    const pasted = `${"x".repeat(5_000)}🙂${"y".repeat(5_000)}`;
+    assert.ok((await read(`/settings/diagnostics?call=${encodeURIComponent(pasted)}`)).includes(pasted), "a long paste is echoed back whole");
     record(GONE, "test.fixture.gone", "已删项目的操作", { ok: false, code: "test.broken", message: "x" }, { project_id: "removed-project" });
     const gone = rowsOf(await read("/settings/diagnostics?call=f4000004"))[0]!;
     assert.match(gone, /已不存在的项目/);
@@ -175,18 +177,18 @@ test("what is typed into the lookup is escaped and cut, and a call of a deleted 
   });
 });
 
-test("the lookup keeps the settings context and the desktop shell, and the installation API is not given the call rows", { timeout: 60_000 }, async () => {
+test("the lookup keeps the settings context, and the installation API is not given the call rows", { timeout: 60_000 }, async () => {
   await withPages(async context => {
     seed(context);
     const { read, base, projectId } = context;
-    const page = await read(`/settings/diagnostics?project=${projectId}&desktop=1`);
+    const page = await read(`/settings/diagnostics?project=${projectId}`);
     const form = page.match(/<form[^>]*data-call-lookup[^>]*>/)?.[0] ?? "";
     assert.match(form, /action="\/settings\/diagnostics"/);
     assert.match(form, /method="get"/);
     assert.match(page, new RegExp(`<input type="hidden" name="project" value="${projectId}">`));
-    assert.match(page, /<input type="hidden" name="desktop" value="1">/);
-    const found = await read(`/settings/diagnostics?call=d4e5f607&desktop=1`);
-    assert.match(rowsOf(found)[0]!, /href="\/settings\/history\?desktop=1"/, "the link to a call history keeps the desktop shell");
+    assert.doesNotMatch(page, /name="desktop"/, "D6-01: no desktop flag rides in the form");
+    const found = await read(`/settings/diagnostics?call=d4e5f607`);
+    assert.match(rowsOf(found)[0]!, /href="\/settings\/history"/, "the link to a call history");
     const api = await (await fetch(base + "/api/settings/diagnostics")).json() as Record<string, unknown>;
     assert.deepEqual(Object.keys(api).sort(), ["home_directory", "installation_state", "launchers", "project_count", "release_directory", "version"],
       "the page's call rows are not part of the installation diagnostics, which other readers compare field by field");
@@ -240,14 +242,14 @@ test("B27-UI-05/06 · F-01/F-02: both call views show local time and keep techni
         assert.match(main!, locale === "en" ? /<strong>新建目标<\/strong>.*Not run.*Goals · MCP client/ : /<strong>新建目标<\/strong>.*未执行.*Goals · MCP 客户端/);
         assert.doesNotMatch(main!, /fixture-client|test\.fixture\.write|test\.disconnected|失败原因|Reason for failure/);
         assert.match(details!, locale === "en" ? /<summary>Technical details<\/summary>/ : /<summary>技术详情<\/summary>/);
-        assert.match(details!, /test\.fixture\.write@1.*fixture-client/);
+        assert.match(details!, /test\.fixture\.write.*fixture-client/);
         assert.match(details!, /test\.disconnected/);
         assert.doesNotMatch(byId(A), /此原因不会被记录/);
 
         const [unknown, reference] = byId(B).split('<details class="capability-contract">');
         assert.match(unknown!, locale === "en" ? /<strong>Unrecognized action<\/strong>/ : /<strong>未识别的操作<\/strong>/);
         assert.doesNotMatch(unknown!, /missing\.action/);
-        assert.match(reference!, /<code>missing\.action@1<\/code>/);
+        assert.match(reference!, /<code>missing\.action<\/code>/);
 
         const [folded, foldedDetails] = byId(E2).split('<details class="capability-contract">');
         const time = folded!.match(/<time datetime="([^"]+)">([^<]+)<\/time>/);

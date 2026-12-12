@@ -7,14 +7,12 @@ CREATE TABLE im_rooms (
   created_by TEXT NOT NULL,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
+  catalog_space TEXT,
+  archived_at INTEGER,
   last_sequence INTEGER NOT NULL DEFAULT 0 CHECK (last_sequence >= 0),
   UNIQUE (tenant_id, project_id)
 );
 CREATE INDEX ix_im_rooms_tenant_updated ON im_rooms(tenant_id, updated_at DESC, id DESC);
-
-CREATE TABLE im_archived_rooms (
-  room_id TEXT PRIMARY KEY REFERENCES im_rooms(id) ON DELETE CASCADE
-);
 
 CREATE TABLE im_threads (
   id TEXT PRIMARY KEY,
@@ -62,6 +60,16 @@ CREATE TABLE im_project_shares (
   owner_id TEXT NOT NULL,
   title TEXT NOT NULL,
   PRIMARY KEY (tenant_id,project_id)
+);
+
+-- How many times Auth has refused an account's writes to a team, counted by every request that asked. A write reads
+-- the count before its own membership check and commits only while it is unchanged, so a refusal seen by any request
+-- after that check began stops the write inside its own transaction (S-team-discussion).
+CREATE TABLE im_member_denials (
+  tenant_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  denials INTEGER NOT NULL CHECK (denials > 0),
+  PRIMARY KEY (tenant_id,user_id)
 );
 
 -- Failed predicates abort the D1 batch; successful requests insert zero rows.

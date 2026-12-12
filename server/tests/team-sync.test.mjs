@@ -1,17 +1,212 @@
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import test from 'node:test';
 import {openWorker} from '../../scripts/bench-personal-sync/worker.mjs';
-import {teamSyncContract} from '../../apps/sync-worker/team-sync-contract.mjs';
 
-test('tenant replication contract against compiled WASM and isolated SQLite', t => teamSyncContract(t, async (t,{teamAuth}) => {
-  const origin = 'https://auth.example.test';
-  const worker = await openWorker((input,init) => {
-    const req = new Request(input,init);
-    if (new URL(req.url).pathname === '/api/v1/users/me') {
-      const userId = req.headers.get('Authorization').slice(7);
-      return Response.json({data:{user:{userId,issuer:origin},session:{applicationId:'work'}}});
+const origin = 'https://auth.example.test';
+const teamId = 'team-a';
+const hash = tuple => createHash('sha256').update(JSON.stringify(tuple)).digest('hex');
+const teamSpace = id => 'space_' + hash([origin, 'work', 'TENANT', id]);
+const catalog = {plugin_uuid: 'io.molis.work.module.projects.v1', collection_id: 'projects', cascade_children: true};
+const guidance = {plugin_uuid: 'system.project-guidance', collection_id: 'guidance'};
+const namespace = selection => JSON.stringify([selection.plugin_uuid, selection.collection_id]);
+
+test('tenant catalog and guidance use the personal two-field transport with live tenant isolation', async t => {
+  let member = true, active = true, mySeatAssigned = true, version = 0;
+  let balanceReads = 0, membershipReads = 0, billingReads = 0;
+  const role = bearer => bearer.slice('Bearer '.length).toUpperCase();
+  const grants = Object.fromEntries([
+    'project.create', 'project.delete', 'plugin.manage', 'approval.decide', 'memory.manage',
+    'im.read', 'im.post', 'im.share.manage', 'sync.use', 'sync.restore', 'sync.purge', 'ai.invoke', 'ai.policy',
+  ].map(capability => ['work.' + capability, {OWNER: 'ALL', ADMIN: 'ALL', MEMBER: 'ALL', SELF: 'NONE'}]));
+  grants['work.project.delete'].MEMBER = 'SELF';
+  grants['work.plugin.manage'].MEMBER = 'NONE';
+  grants['work.sync.restore'].MEMBER = 'NONE';
+  grants['work.plugin.manage'].ADMIN = 'NONE';
+  const cloud = await openWorker(async (input, init) => {
+    const req = new Request(input, init);
+    const path = new URL(req.url).pathname;
+    const bearer = req.headers.get('Authorization');
+    assert.match(bearer, /^Bearer (owner|admin|member)$/);
+    if (path === '/api/v1/users/me') return Response.json({
+      data: {user: {userId: role(bearer), issuer: origin}, session: {applicationId: 'work'}},
+    });
+    if (path === '/api/v1/tenants') {
+      assert.equal(member, false);
+      return Response.json({data: {items: [], nextCursor: null}});
     }
-    return teamAuth.member(req,Response);
-  },origin,'work',{teamAuth});
-  t.after(worker.close);
-  return {transport:worker.request};
-}));
+    membershipReads++;
+    if (!member) return Response.json({error: {code: 'FORBIDDEN'}}, {status: 403});
+    const tenantId = path.split('/').at(-1);
+    const etag = `"${tenantId}:${role(bearer)}"`;
+    if (req.headers.get('If-None-Match') === etag) return new Response(null, {status: 304, headers: {ETag: etag}});
+    return Response.json({
+      data: {tenantId, status: 'ACTIVE', myRole: role(bearer), membershipVersion: 1, version: 1, membershipId: 'membership'},
+    }, {headers: {ETag: etag}});
+  }, origin, 'work', {signed: true, teamAuth: {
+    policy(req) {
+      assert.equal(new URL(req.url).pathname, '/internal/v1/role-policies/molis-work');
+      assert.equal(req.headers.get('Authorization'), null);
+      assert.equal(req.headers.get('X-Molis-Internal-Secret'), 'fixture-secret');
+      const etag = `"${version}"`;
+      if (req.headers.get('If-None-Match') === etag) return new Response(null, {status: 304, headers: {ETag: etag}});
+      return Response.json({data: {scopeId: 'molis-work', policyVersion: version, grants}}, {headers: {ETag: etag}});
+    },
+    billing(req) {
+      const url = new URL(req.url);
+      assert.equal(url.origin, 'https://billing.example.test');
+      assert.equal(url.searchParams.get('ownerKind'), 'TENANT');
+      assert.equal(url.searchParams.get('product'), 'WORK');
+      const ownerId = url.searchParams.get('ownerId');
+      assert.ok([teamId, 'team-b'].includes(ownerId));
+      assert.match(req.headers.get('Authorization'), /^Bearer (owner|admin|member)$/);
+      const owner = {ownerKind: 'TENANT', ownerId, product: 'WORK'};
+      if (url.pathname === '/api/v1/credits/balance') {
+        balanceReads++;
+        assert.equal(req.method, 'GET');
+        return Response.json({data: {...owner, available: 7}});
+      }
+      billingReads++;
+      assert.equal(url.pathname, '/api/v1/entitlements/check');
+      assert.equal(req.method, 'POST');
+      const seatAssigned = active && mySeatAssigned;
+      return Response.json({data: {...owner, active, seatAssigned, mySeatAssigned,
+        planId: 'test-team', entitlements: seatAssigned ? {syncEnabled: true, storageLimitBytes: 100_000} : null}});
+    },
+  }});
+  t.after(cloud.close);
+  const call = (path, body, {user = 'owner', tenant = teamId, method = body === undefined ? 'GET' : 'POST'} = {}) => cloud.request(
+    'https://sync.example.test' + path, {method, body: body === undefined ? undefined : JSON.stringify(body),
+      headers: {Authorization: 'Bearer ' + user, ...(tenant ? {'X-Molis-Team-Id': tenant} : {})}},
+  );
+  async function ok(response) {
+    const result = await response;
+    const data = await result.json();
+    assert.equal(result.status, 200, JSON.stringify(data));
+    return data;
+  }
+  async function deny(response, status, code) {
+    const result = await response;
+    assert.deepEqual([result.status, (await result.json()).error], [status, code]);
+  }
+
+  const spaceId = teamSpace(teamId);
+  const policy = {spaceId, revision: 0, selections: [catalog, guidance]};
+  const value = {format: 1, spaceId, project: {id: 'p', title: 'Project', created_at: '2026-12-10T12:00:00.000Z', updated_at: '2026-12-10T12:00:00.000Z'}};
+  const legacy = {plugin_id: catalog.plugin_uuid, publisher_id: 'molis', publisher_signature: 'official-project-catalog-binding',
+    collection_id: catalog.collection_id, schema_version: 1};
+  const legacyNamespace = JSON.stringify(Object.values(legacy));
+  const read = ns => '/v1/changes?' + new URLSearchParams({namespace: ns, after: '0'});
+  const current = (key, ns = namespace(catalog)) => '/v1/changes?' + new URLSearchParams({namespace: ns, key});
+  const check = '/v1/changes/check';
+  const create = {namespace: namespace(catalog), policyRevision: 1, mutation: {key: 'p', base: 0, value, operationId: 'create'}, attachments: []};
+  const guidanceChange = {namespace: namespace(guidance), policyRevision: 1, attachments: [],
+    mutation: {key: '["p","project_guidance","p"]', base: 0, operationId: 'guidance', value: {space_id: spaceId, project_id: 'p', entries: [], revisions: []}}};
+
+  await deny(call('/v1/policy', policy, {method: 'PUT', user: 'member'}), 403, 'TEAM_POLICY_DENIED');
+  await deny(call('/v1/policy', {...policy, selections: [legacy]}, {method: 'PUT'}), 400, 'INVALID_FIELD');
+  await deny(call('/v1/policy', {...policy, selections: [{...guidance, cascade_children: true}]}, {method: 'PUT'}), 403, 'TEAM_PERSONAL_ASSET');
+  assert.equal((await ok(call('/v1/policy', policy, {method: 'PUT'}))).revision, 1);
+  for (const collection_id of ['team_copy', 'team_copy_parts', 'partition-enablement']) {
+    const selection = {...catalog, collection_id};
+    await deny(call('/v1/policy', {...policy, revision: 1, selections: [selection]}, {method: 'PUT'}), 403, 'TEAM_PERSONAL_ASSET');
+    await deny(call(read(namespace(selection))), 403, 'TEAM_PERSONAL_ASSET');
+  }
+  await deny(call(read(legacyNamespace)), 403, 'TEAM_PERSONAL_ASSET');
+  await deny(call(current('p', legacyNamespace)), 403, 'TEAM_PERSONAL_ASSET');
+  await deny(call(current('')), 400, 'INVALID_KEY');
+  await deny(call(current('personal')), 403, 'TEAM_PERSONAL_ASSET');
+  await deny(call(current(guidanceChange.mutation.key, namespace(guidance))), 403, 'TEAM_PERSONAL_ASSET');
+  await deny(call('/v1/changes', {changes: [create, {...guidanceChange, namespace: legacyNamespace}]}), 403, 'TEAM_PERSONAL_ASSET');
+  assert.equal((await ok(call('/v1/quota'))).usedBytes, 0);
+  await deny(call('/v1/changes', {...create, mutation: {...create.mutation, value: {...value, directory: '/private'}}}), 403, 'TEAM_PERSONAL_ASSET');
+  await deny(call('/v1/blobs/reserve', {namespace: namespace(catalog)}), 403, 'TEAM_PERSONAL_ASSET');
+  const batch = await ok(call('/v1/changes', {changes: [create, guidanceChange]}));
+  const revision = batch.receipts[0].revision;
+  assert.equal((await ok(call(read(namespace(catalog)), undefined, {user: 'member'}))).events[0].key, 'p');
+  assert.deepEqual(await ok(call(current('p'), undefined, {user: 'member'})), {
+    spaceId, namespace: namespace(catalog), key: 'p', event: {...create.mutation, revision, attachments: []},
+  });
+  assert.deepEqual(await ok(call(current('missing'))), {spaceId, namespace: namespace(catalog), key: 'missing', event: null});
+  await deny(call(current('p'), undefined, {tenant: 'team-b'}), 403, 'COLLECTION_DISABLED');
+  assert.equal((await ok(call(read(namespace(guidance)), undefined, {user: 'member'}))).events[0].key, guidanceChange.mutation.key);
+  assert.deepEqual((await ok(call('/v1/round'))).heads.map(head => head.namespace).sort(), [namespace(catalog), namespace(guidance)].sort());
+  assert.equal((await ok(call('/v1/quota', undefined, {tenant: 'team-b'}))).usedBytes, 0);
+  assert.deepEqual((await ok(call('/v1/policy', undefined, {tenant: null}))).selections, []);
+  assert.equal(balanceReads, 0);
+
+  const pages = '94020ba8-1177-4976-a21a-f2ee58b702e2';
+  const otherPlugin = '11111111-1111-4111-8111-111111111111';
+  const plugins = {...create, mutation: {...create.mutation, base: revision, operationId: 'plugins', value: {...value, plugins: [pages]}}};
+  for (const invalid of [['pages'], [pages.toUpperCase()], [pages, pages], [pages, otherPlugin]]) {
+    const bad = {...plugins, mutation: {...plugins.mutation, value: {...value, plugins: invalid}}};
+    await deny(call('/v1/changes', bad), 403, 'TEAM_PERSONAL_ASSET');
+  }
+  await deny(call('/v1/changes', plugins, {user: 'member'}), 403, 'TEAM_POLICY_DENIED');
+  await deny(call(check, plugins, {user: 'admin'}), 403, 'TEAM_POLICY_DENIED');
+  const pluginRevision = (await ok(call('/v1/changes', plugins))).revision;
+  await deny(call('/v1/changes', {...create, mutation: {...create.mutation, base: pluginRevision, operationId: 'remove-plugins'}}, {user: 'member'}), 403, 'TEAM_POLICY_DENIED');
+  await deny(call('/v1/history/restore', {namespace: namespace(catalog), key: 'p', revision: pluginRevision, sourceRevision: revision,
+    operationId: 'restore-plugin-list', policyRevision: 1}, {user: 'admin'}), 403, 'TEAM_POLICY_DENIED');
+
+  const removal = {...create, mutation: {...create.mutation, base: pluginRevision, operationId: 'delete', value: null}};
+  await deny(call('/v1/changes', removal, {user: 'member'}), 403, 'TEAM_POLICY_DENIED');
+  await deny(call(check, removal, {user: 'member'}), 403, 'TEAM_POLICY_DENIED');
+  await deny(call(check, removal, {tenant: null}), 400, 'TEAM_ID_REQUIRED');
+  await deny(call(check, {...removal, namespace: legacyNamespace}), 403, 'TEAM_PERSONAL_ASSET');
+  await deny(call(check, guidanceChange), 403, 'TEAM_PERSONAL_ASSET');
+  await deny(call(check, {...removal, policyRevision: 0}), 409, 'SYNC_POLICY_CONFLICT');
+  const usage = await ok(call('/v1/quota'));
+  const receiptCount = () => cloud.sql.prepare('SELECT count(*) AS total FROM sync_receipts WHERE space=?').get(spaceId).total;
+  const receiptsBefore = receiptCount();
+  assert.deepEqual(await ok(call(check, removal)), {allowed: true});
+  assert.equal(receiptCount(), receiptsBefore);
+  assert.deepEqual(await ok(call('/v1/quota')), usage);
+  assert.equal((await ok(call(current('p')))).event.revision, pluginRevision);
+
+  grants['work.project.delete'].OWNER = 'NONE';
+  version++;
+  await deny(call(check, removal), 403, 'TEAM_POLICY_DENIED');
+  assert.equal((await ok(call('/v1/team/status'))).abilities.deleteProject, false);
+  await deny(call('/v1/changes', removal), 403, 'TEAM_POLICY_DENIED');
+  grants['work.project.delete'].OWNER = 'ALL';
+  version++;
+  const deletion = await ok(call('/v1/changes', removal));
+  const purge = {namespace: namespace(catalog), key: 'p', revision: deletion.revision, confirm: true};
+  const paid = await ok(call('/v1/team/status'));
+  assert.equal(paid.creditBalance, 7);
+  assert.equal(paid.readOnly, false);
+  assert.deepEqual(paid.abilities, {deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: true});
+  assert.deepEqual((await ok(call('/v1/team/status', undefined, {user: 'admin'}))).abilities,
+    {deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: false});
+  assert.deepEqual((await ok(call('/v1/team/status', undefined, {user: 'member'}))).abilities,
+    {deleteProject: false, restoreProject: false, purgeProject: false, manageProjectPlugins: false});
+  grants['work.project.create'].OWNER = 'NONE';
+  grants['work.sync.purge'].OWNER = 'NONE';
+  version++;
+  assert.deepEqual((await ok(call('/v1/team/status'))).abilities,
+    {deleteProject: true, restoreProject: false, purgeProject: false, manageProjectPlugins: true});
+  grants['work.project.create'].OWNER = 'ALL';
+  grants['work.sync.purge'].OWNER = 'ALL';
+  version++;
+  active = false;
+  assert.equal((await ok(call('/v1/team/status'))).readOnly, true);
+  assert.equal((await ok(call('/v1/round'))).readOnly, true);
+  assert.ok((await ok(call(read(namespace(catalog))))).events.length);
+  await deny(call('/v1/changes', removal), 409, 'TEAM_SYNC_READ_ONLY');
+  await deny(call(check, removal), 409, 'TEAM_SYNC_READ_ONLY');
+  await deny(call('/v1/trash/purge', purge, {user: 'member'}), 403, 'TEAM_POLICY_DENIED');
+  await ok(call('/v1/trash/purge', purge));
+  assert.deepEqual((await ok(call(current('p')))).event, {...removal.mutation, revision: deletion.revision, attachments: []});
+  mySeatAssigned = undefined;
+  await deny(call(read(namespace(catalog))), 503, 'TEAM_SEAT_UNCONFIRMED');
+  mySeatAssigned = false;
+  await deny(call(read(namespace(catalog))), 403, 'TEAM_SEAT_REVOKED');
+  await deny(call(current('p')), 403, 'TEAM_SEAT_REVOKED');
+  await deny(call(check, removal), 403, 'TEAM_SEAT_REVOKED');
+  const before = billingReads;
+  member = false;
+  await deny(call(read(namespace(catalog))), 403, 'TEAM_MEMBERSHIP_REVOKED');
+  assert.equal(billingReads, before);
+  assert.ok(membershipReads > 10, 'cached membership is revalidated for each request');
+});

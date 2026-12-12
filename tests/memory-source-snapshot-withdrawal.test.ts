@@ -3,12 +3,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { MolisWorkLocalHost, assistantServiceFor, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
-import { MemoryService } from "@molis-ai/molis-work-service-memory";
-import { openMemoryLedger } from "@molis-ai/molis-work-storage";
+import { MemoryService, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentMemoryTools } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { openTestHome } from "./fixtures/test-home.js";
+import { testProjectReference, openTestHome } from "./fixtures/test-home.js";
 import { connectorAssistantModel, untilSetup } from "./fixtures/connector-assistant-model.js";
 
 // MEM-03/20/31: Real protected HTTP -> Assistant memory tools -> Node SDK/SQLite. Hooks only hold
@@ -19,7 +18,7 @@ test(`source snapshot withdrawal: ${scenario}`, { timeout: 60_000 }, async t => 
   t.after(() => { gate.resolve(); modelGate.resolve(); });
   const home = await openTestHome(t), text = "回答用要点列表";
   const system = ensureSystemAgentService(home.host, home.home); await system.ready;
-  const current = assistantServiceFor({ localHost: home.host, homeDirectory: home.home, agentHost: system.agentHost,
+  const current = assistantServiceFor({ localHost: home.host, homeDirectory: home.home, projectReference: testProjectReference(home.host, home.home), agentHost: system.agentHost,
     agentReady: () => system.ready, projectTitle: async () => null, pages: async () => ["home"] });
   const adapter = system.agentHost.adapter("prologue"), capability = adapter.memory!;
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "ui" as const, person: true,

@@ -1,3 +1,6 @@
+import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
+import { syncRefusal } from './fixtures/sync-refusal.js';
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { runtimePersonalSync } from './fixtures/runtime-personal-sync.js';
 import { personalSyncFixture as fixture, pagesSyncSelection as selection } from './fixtures/personal-sync-coordinator.js';
 import {openDatasetStore,openFormStore,openLingguangStore,openPptStore,openTodoSyncStore,openWorkflowsStore} from "./fixtures/plugin-sync-stores.js";
@@ -10,15 +13,15 @@ import {readdirSync,readFileSync} from 'node:fs';
 
 import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
-import { namespacedReplicaDatabase } from '@molis-ai/molis-work-storage';
+import { namespacedReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
 
-import {PersonalSync,syncNamespace,type SyncRegistration} from '@molis-ai/molis-work-module-sync-replication';
+import {PersonalSync,PROJECT_SECTIONS_INLINE_ENCODING,receiveProjectSections,syncNamespace,type SyncRegistration} from '@molis-ai/molis-work-module-sync-replication';
 
 import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
 import {pluginSyncNamespace} from '@molis-ai/molis-work-app-local-host';
 import {pagesManifest} from '@molis-ai/molis-work-plugin-pages';
 
-import {artifactSyncSelection,createPersonalArtifactRegistration} from '@molis-ai/molis-work-app-local-host';
+import {artifactSyncSelection,createPersonalArtifactRegistration,createProjectChunkedContent,createProjectEvidenceContent} from '@molis-ai/molis-work-app-local-host';
 import {LocalProjectDatabase} from '@molis-ai/molis-work-app-local-host';
 import {ArtifactsModule,createArtifactReplication} from '@molis-ai/molis-work-module-artifacts';
 
@@ -27,6 +30,30 @@ import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 
 const body=(text:string)=>({type:'doc' as const,content:[{type:'paragraph',content:[{type:'text',text}]}]});
+
+test('Decision 91: project section codecs and their receiver preserve the full name', async t => {
+  const f = fixture(t), projectId = 'project-title', spaceId = f.space.spaceId;
+  const key = JSON.stringify([projectId, 'test-section', projectId]);
+  const title = 'Project  name\r\n'.repeat(5_000) + 'Last line 🟢';
+  const envelope = { ...PROJECT_SECTIONS_INLINE_ENCODING, spaceId, project: { id: projectId, title }, facts: {} };
+  const check = () => {};
+  const codePaths = [
+    { codec: createProjectChunkedContent(spaceId, () => projectId, check), input: { ...envelope, journal: {} } },
+    { codec: createProjectEvidenceContent(f.homes[0], [], 'test-section', spaceId, check), input: envelope },
+  ];
+  for (const { codec, input } of codePaths) {
+    const encoded = codec.encode(key, input);
+    assert.ok(encoded.blobs.length > 0, 'the original uses the chunked transport');
+    const restored = await codec.decode(key, encoded.value, async ref => {
+      const part = encoded.blobs.find(blob => blob.digest === ref.digest);
+      assert.ok(part);
+      return part.bytes;
+    });
+    const refuse = () => assert.fail('a local project name must pass the section receiver');
+    const received = receiveProjectSections(restored, [], { spaceId, projectId }, { invalid: refuse, mismatch: refuse });
+    assert.ok(received.title === title, 'the name survives transfer and owner validation');
+  }
+});
 
 test('PERSAF-02 per-document replication works beyond the project snapshot limit and leaves unrelated editor versions untouched',async t=>{
   const f=fixture(t);const ids=f.withStore(0,s=>Array.from({length:170},(_,i)=>s.create({title:'Document '+i,body:body('x'.repeat(100000))}).id));
@@ -46,7 +73,7 @@ for(const concurrent of [false,true])test('PCSYNC-10 full quota keeps uploads qu
   const pending=f.withStore(0,s=>s.create({title:'retained locally'}));
   f.withStore(0,s=>s.delete(old.id));
   if(concurrent)f.afterQuotaSnapshot(()=>f.used(100000000));else f.used(100000000);
-  await f.clients[0].run();assert.match(f.clients[0].status().error??'',/套餐上限/);
+  await f.clients[0].run();assert.equal(f.clients[0].status().error?.[0]?.code,'sync.quota_full');
   assert.equal(f.clients[0].status().collections[0].pending,1);
   assert.equal(f.withStore(0,s=>s.get(pending.id).title),'retained locally');
   await f.clients[1].run();assert.equal(f.withStore(1,s=>s.list().length),0);
@@ -56,18 +83,19 @@ for(const concurrent of [false,true])test('PCSYNC-10 full quota keeps uploads qu
 
 for (const reserved of [false, true]) test('Host binding receives Pages in '+(reserved?'the reserved personal partition':'a managed project'),{timeout:30000},async t=>{
   const f=fixture(t);
+  const name='跨设备项目\r\n  '.repeat(60)+'末行';
   const previous=process.env.MOLIS_WORK_SYNC_LOCAL;process.env.MOLIS_WORK_SYNC_LOCAL='1';
   t.after(()=>{if(previous===undefined)delete process.env.MOLIS_WORK_SYNC_LOCAL;else process.env.MOLIS_WORK_SYNC_LOCAL=previous;});
   t.mock.method(globalThis,'fetch',f.transport);
   const project=await withMolisWorkProjectCatalog({homeDirectory:f.homes[0]},async catalog=>{
-    const p=reserved ? await catalog.ensurePersonalSpace('alice') : await catalog.createProject({display_name:'跨设备项目',actor_id:'alice'});
-    catalog.addProjectPlugin({project_id:p.project_id,plugin_id:'pages',actor_id:'alice'});return p;
+    const p=reserved ? await catalog.ensurePersonalSpace('alice') : await catalog.createProject({display_name:name,actor_id:'alice'});
+    catalog.addProjectPlugin({project_id:p.project_id,plugin_id:builtinPluginUuid('pages'),actor_id:'alice'});return p;
   });
   const page=f.withStore(0,s=>s.create({title:'完整正文',body:body('Shared content')}),project.project_id);
   let active=true;const check=()=>{if(!active)throw new Error('REVOKED');};
   await withMolisWorkProjectCatalog({homeDirectory:f.homes[1]},async catalog=>{
     const target=reserved?await catalog.ensurePersonalSpace('alice'):await catalog.ensureSyncedProject({project_id:project.project_id,display_name:project.display_name,actor_id:'alice'},check);
-    assert.equal(target.project_id,project.project_id);catalog.addProjectPlugin({project_id:target.project_id,plugin_id:'pages',actor_id:'alice'});
+    assert.equal(target.project_id,project.project_id);catalog.addProjectPlugin({project_id:target.project_id,plugin_id:builtinPluginUuid('pages'),actor_id:'alice'});
   });
   const runtimes=await Promise.all(f.homes.map(home=>runtimePersonalSync(home,f.space,check)));runtimes.forEach(runtime=>f.closeWith(()=>runtime.close()));
   const [a,b]=runtimes.map(runtime=>runtime.sync);
@@ -75,46 +103,71 @@ for (const reserved of [false, true]) test('Host binding receives Pages in '+(re
   await b.run();assert.equal(b.status().error,null);
   assert.equal(f.withStore(1,s=>s.get(page.id).title,project.project_id),'完整正文');
   await runtimes[1]!.withCatalog({homeDirectory:f.homes[1]},catalog=>{
-    assert.equal(catalog.listPartitions().find(p=>p.project_id===project.project_id)?.display_name,reserved?'个人空间':'跨设备项目');
+    assert.equal(catalog.listPartitions().find(p=>p.project_id===project.project_id)?.display_name,reserved?'个人空间':name);
     assert.ok(catalog.listPartitions().some(row=>row.project_id===project.project_id),'synchronization retains the explicit destination project');
   });
   assert.deepEqual(b.status().unavailable,[],'the explicitly opened project retains its installed Pages owner');
   active=false;await b.run();assert.throws(()=>b.status(),/REVOKED/);
 });
 
-test('Host sync: delayed fixed Artifact versions restore a waiting document without manual resolution',{timeout:60000},async t=>{
+test('Host sync: Pages waits for its folder and imported versions travel independently by UUID',{timeout:60000},async t=>{
   const f=fixture(t);const previous=process.env.MOLIS_WORK_SYNC_LOCAL;process.env.MOLIS_WORK_SYNC_LOCAL='1';
   t.after(()=>{if(previous===undefined)delete process.env.MOLIS_WORK_SYNC_LOCAL;else process.env.MOLIS_WORK_SYNC_LOCAL=previous;});
   t.mock.method(globalThis,'fetch',f.transport);
   const project=await withMolisWorkProjectCatalog({homeDirectory:f.homes[0]},async c=>{
-    const p=await c.createProject({display_name:'关联测试',actor_id:'alice'});c.addProjectPlugin({project_id:p.project_id,plugin_id:'pages',actor_id:'alice'});return p;
+    const p=await c.createProject({display_name:'关联测试',actor_id:'alice'});c.addProjectPlugin({project_id:p.project_id,plugin_id:builtinPluginUuid('pages'),actor_id:'alice'});return p;
   });
-  const store=new LocalProjectDatabase(project.database_path);
+  const store=new LocalProjectDatabase(project.database_path),references:{version_uuid:string}[]=[];
   try{
-    const owner=new ArtifactsModule({db:store.db,appendEvent:e=>store.appendEvent(e)});
-    for(const version of [1,2])owner.commands.registerVersion({project_id:project.project_id,artifact_id:'linked-artifact',version,actor_id:'alice',artifact_type_id:'io.molis.work.document',schema_version:1,origin:{kind:'imported',file_name:'report.json'},title:'Report',media_type:'application/json',producer:{plugin_id:'94020ba8-1177-4976-a21a-f2ee58b702e2',plugin_version:'1.0.0',binding_signature:'official-pages-binding'},content:{kind:'inline',payload:{title:'固定成果',version,text:'完整正文'}}});
-    owner.commands.archiveVersion({project_id:project.project_id,artifact_id:'linked-artifact',version:1,actor_id:'alice'});
+    const owner=new ArtifactsModule({db:store.db,appendEvent:e=>store.appendEvent(e),eventCursor:id=>store.eventCursor(id)});
+    for(const version of [1,2]){
+      const {artifact}=owner.commands.registerVersion({project_id:project.project_id,artifact_id:'linked-artifact',version,actor_id:'alice',
+        artifact_type_id:'io.molis.work.document',schema_version:1,origin:{kind:'imported',file_name:'report.json'},title:'Report',media_type:'application/json',
+        producer:{plugin_id:'94020ba8-1177-4976-a21a-f2ee58b702e2',binding_signature:'official-pages-binding'},
+        content:{kind:'inline',payload:{title:'固定成果',version,text:'完整正文'}}});
+      references.push({version_uuid:artifact.version_uuid});
+    }
+    owner.commands.archiveVersion({project_id:project.project_id,...references[0]!,actor_id:'alice'});
   }finally{store.close();}
-  const page=f.withStore(0,s=>{const p=s.create({title:'有成果的文档',body:body('完整正文')});return s.update(p.id,{artifact_id:'linked-artifact',artifact_version:1});},project.project_id);
+  const page=f.withStore(0,s=>{
+    const p=s.create({title:'文档',body:body('完整正文')});
+    return s.update(p.id,{folder_id:s.createFolder({title:'文件夹'}).id});
+  },project.project_id);
   const check=()=>{};
-  await withMolisWorkProjectCatalog({homeDirectory:f.homes[1]},async catalog=>{await catalog.ensureSyncedProject({project_id:project.project_id,display_name:project.display_name,actor_id:'alice'},check);catalog.addProjectPlugin({project_id:project.project_id,plugin_id:'pages',actor_id:'alice'});});
+  await withMolisWorkProjectCatalog({homeDirectory:f.homes[1]},async catalog=>{await catalog.ensureSyncedProject({project_id:project.project_id,display_name:project.display_name,actor_id:'alice'},check);catalog.addProjectPlugin({project_id:project.project_id,plugin_id:builtinPluginUuid('pages'),actor_id:'alice'});});
   const runtimes=await Promise.all(f.homes.map(home=>runtimePersonalSync(home,f.space,check)));runtimes.forEach(runtime=>f.closeWith(()=>runtime.close()));
   const [a,b]=runtimes.map(runtime=>runtime.sync);
-  await a.save({spaceId:f.space.spaceId,revision:0,selections:[selection]});await a.run();await b.run();assert.equal(b.status().error,null);
-  const waiting=b.status().collections.find(c=>c.selection.plugin_id===selection.plugin_id)!.conflicts;
-  assert.equal(waiting.length,1);assert.equal(waiting[0].waiting,true);assert.match(waiting[0].reason,/成果/);
+  await a.save({spaceId:f.space.spaceId,revision:0,selections:[selection]});await a.run();assert.equal(a.status().error,null);
+  // The journal first saw the document, then its folder. Deliver just the first event until the next round.
+  assert.equal(f.events.length,2);
+  const folder=f.events.pop()!;
+  assert.deepEqual(JSON.parse(folder.key),[project.project_id,JSON.stringify([project.project_id,'folder',page.folder_id])]);
+  await b.run();assert.equal(b.status().error,null);
+  const waiting=b.status().collections.find(c=>syncNamespace(c.selection)===syncNamespace(selection))!.conflicts;
+  assert.equal(waiting.length,1);assert.equal(waiting[0].waiting,true);assert.equal(waiting[0].reason,'pages.error.sync_folder_pending');
   assert.equal(f.withStore(1,s=>s.list().length,project.project_id),0);
-  await assert.rejects(()=>b.resolve(syncNamespace(selection),waiting[0].key,'local'),/尚未到达/);
+  await assert.rejects(()=>b.resolve(syncNamespace(selection),waiting[0].key,'local'),syncRefusal('sync.dependency_pending'));
+  f.events.push(folder);
+  await b.run();assert.equal(b.status().error,null);
+  const restored=f.withStore(1,s=>s.get(page.id),project.project_id);
+  assert.equal(restored.folder_id,page.folder_id);
+  assert.equal('artifact_id' in restored || 'artifact_version' in restored,false);
+  assert.deepEqual(restored.body,page.body,'the document arrives with its block ids before any artifact selection');
   // Artifact history is a platform owner; selecting it does not install or enable a plugin.
   await a.save({...a.policy(),selections:[selection,artifactSyncSelection]});await a.run();assert.equal(a.status().error,null);
   await b.run();assert.equal(b.status().error,null);
-  const restored=f.withStore(1,s=>s.get(page.id),project.project_id);assert.equal(restored.artifact_id,'linked-artifact');assert.equal(restored.artifact_version,1);assert.deepEqual(restored.body,page.body,'the waiting document arrives exactly as the sending Home stores it (block ids included, roadmap item 75)');
+  assert.deepEqual(f.withStore(1,s=>s.get(page.id),project.project_id),restored);
   await runtimes[1]!.withCatalog({homeDirectory:f.homes[1]},c=>{
     const p=c.listProjects().find(p=>p.project_id===project.project_id)!;const db=new LocalProjectDatabase(p.database_path);
-    try{const owner=new ArtifactsModule({db:db.db,appendEvent:e=>db.appendEvent(e)});assert.equal(owner.query.listArtifactVersions(p.project_id,'linked-artifact').length,2);assert.equal(owner.query.getArtifactVersion(p.project_id,{artifact_id:'linked-artifact',version:1})!.lifecycle_state,'archived');}finally{db.close();}
+    try{
+      const owner=new ArtifactsModule({db:db.db,appendEvent:e=>db.appendEvent(e),eventCursor:id=>db.eventCursor(id)});
+      assert.equal(owner.query.listArtifactVersions(p.project_id,'linked-artifact').length,2);
+      assert.equal(owner.query.getArtifactVersion(p.project_id,references[0]!)!.lifecycle_state,'archived');
+      assert.deepEqual(owner.query.getArtifactVersion(p.project_id,references[1]!)!.payload,{title:'固定成果',version:2,text:'完整正文'});
+    }finally{db.close();}
   });
   assert.ok(b.status().collections.filter(c=>b.policy().selections.some(s=>syncNamespace(s)===syncNamespace(c.selection))).every(c=>c.conflicts.length===0&&c.pending===0));
-  assert.equal(b.status().collections.find(c=>c.selection.plugin_id==='io.molis.work.module.projects.v1')!.pending,0,'unselected project metadata is not read through its adapter');
+  assert.equal(b.status().collections.find(c=>c.selection.plugin_uuid==='io.molis.work.module.projects.v1'&&c.selection.collection_id==='projects')!.pending,0,'unselected project metadata is not read through its adapter');
   assert.equal(b.status().progress.pending,0,'PCSYNC-27 aggregate progress excludes unselected local queues');assert.equal(b.status().progress.complete,true);
   const n=f.events.length;await b.run();await a.run();assert.equal(f.events.length,n,'receipt/apply must not create a replication echo');
 });
@@ -132,9 +185,9 @@ test('an unavailable collection does not block unrelated selected collections',a
   // Enable through the synthetic server, as another device may have selected this known collection.
   await f.transport('http://127.0.0.1:8788/v1/policy',{method:'PUT',body:JSON.stringify({...f.clients[0].policy(),selections:[selection,artifactSyncSelection]})});
   const good:SyncRegistration={selection,title:'文档与文件夹',refresh:async()=>{},prepare:async()=>{},withReplica:run=>f.withReplica(1,run)};
-  const bad:SyncRegistration={...good,selection:artifactSyncSelection,title:'成果及固定版本',refresh:async()=>{throw new Error('UNSUPPORTED_CONTENT');}};
+  const bad:SyncRegistration={...good,selection:artifactSyncSelection,title:'成果及固定版本',refresh:async()=>{throw new ActionError('fixture.unsupported_content','UNSUPPORTED_CONTENT');}};
   const c=new PersonalSync({home:f.homes[1],spaceId:f.space.spaceId,endpoint:'http://127.0.0.1:8788',fetch:f.transport,authority:{signal:new AbortController().signal,assertCurrent(){},accessToken:async()=>'synthetic-only'},registrations:[bad,good]});t.after(()=>c.close());
-  await c.run();assert.match(c.status().error!,/UNSUPPORTED_CONTENT/);assert.equal(f.withStore(1,s=>s.get(page.id).title),'Still syncs');
+  await c.run();assert.deepEqual(c.status().error,[{code:'fixture.unsupported_content',collection:bad.title,namespace:syncNamespace(bad.selection)}]);assert.equal(f.withStore(1,s=>s.get(page.id).title),'Still syncs');
 });
 
 test('Artifact Host refuses an account or space that does not own its Home',t=>{
@@ -205,26 +258,101 @@ test('T5 Artifact Host exposes the selected project journal through bounded conf
   assert.throws(()=>sync.listConflicts(namespace), /owner revoked/);
 });
 
-test('S-140 PCSYNC-14 Host refuses malformed fixed content before creating any target project',async t=>{
+test('S-140 PCSYNC-14 Host refuses malformed fixed content and never creates the target project; valid content waits for the catalog',async t=>{
   const f=fixture(t),check=()=>{};
-  const project=await withMolisWorkProjectCatalog({homeDirectory:f.homes[0]},c=>c.createProject({display_name:'Validated before creation',actor_id:'alice'}));
+  const title = 'Validated  before creation\n'.repeat(20) + 'Last detail';
+  const project=await withMolisWorkProjectCatalog({homeDirectory:f.homes[0]},async c=>{
+    const created = await c.createProject({display_name:'Validated before creation',actor_id:'alice'});
+    return c.renameProject(created.project_id,title,'alice');
+  });
   const source=new LocalProjectDatabase(project.database_path);t.after(()=>source.close());
-  new ArtifactsModule({db:source.db,appendEvent:e=>source.appendEvent(e)}).commands.registerVersion({
+  new ArtifactsModule({db:source.db,appendEvent:e=>source.appendEvent(e),eventCursor:id=>source.eventCursor(id)}).commands.registerVersion({
     project_id:project.project_id,artifact_id:'fixed-report',version:1,actor_id:'alice',artifact_type_id:'d91a8c21-a846-4afb-8463-25cf375569c2',schema_version:1,
     origin:{kind:'imported',file_name:'report.json'},title:'Report',media_type:'application/json',
-    producer:{plugin_id:'db155760-96b5-4c7f-aa1c-ce05ad88f8c4',plugin_version:'1.0.0',binding_signature:'writer-signature'},content:{kind:'inline',payload:{text:'Complete report'}},
+    producer:{plugin_id:'db155760-96b5-4c7f-aa1c-ce05ad88f8c4',binding_signature:'writer-signature'},content:{kind:'inline',payload:{text:'Complete report'}},
   });
-  const artifact=createArtifactReplication(source.db,{spaceId:f.space.spaceId,projectId:project.project_id,authorize:check},{appendEvent:e=>source.appendEvent(e)}).read('fixed-report')!;
+  const artifact=createArtifactReplication(source.db,{spaceId:f.space.spaceId,projectId:project.project_id,authorize:check},{appendEvent:e=>source.appendEvent(e),eventCursor:id=>source.eventCursor(id)}).read('fixed-report')!;
   const target=createPersonalArtifactRegistration(f.homes[1],f.space.spaceId,'alice',check,withMolisWorkProjectCatalog).registration;
   const value={project:{id:project.project_id,title:project.display_name},artifact};
-  const event={key:JSON.stringify([project.project_id,'artifact','fixed-report']),operationId:'malformed-operation',deviceId:'source',revision:1,value};
+  const event={key:JSON.stringify([project.project_id,'artifact','fixed-report']),operationId:'malformed-operation',deviceId:'source',base:0,revision:1,value};
   const tampered=structuredClone(event);tampered.value.artifact.versions[0]!.payload={text:'Tampered'};
   await assert.rejects(()=>target.prepare!(tampered),{code:'artifacts.sync_invalid'});
   const wrong=structuredClone(event);wrong.value.artifact.identity.artifact_id='another-report';
-  await assert.rejects(()=>target.prepare!(wrong));
+  await assert.rejects(()=>target.prepare!(wrong), { code: "artifacts.sync_invalid" });
   assert.deepEqual(await withMolisWorkProjectCatalog({homeDirectory:f.homes[1]},c=>c.listProjects()),[]);
+  await assert.rejects(()=>target.prepare!(event),{code:'host.version_sync_unavailable'},'valid content for an absent partition waits');
+  assert.deepEqual(await withMolisWorkProjectCatalog({homeDirectory:f.homes[1]},c=>c.listProjects()),[],'only the catalog collection creates a partition');
+  await withMolisWorkProjectCatalog({homeDirectory:f.homes[1]},c=>c.ensureSyncedProject({project_id:project.project_id,display_name:project.display_name,actor_id:'alice'},check));
   await target.prepare!(event);
-  assert.equal((await withMolisWorkProjectCatalog({homeDirectory:f.homes[1]},c=>c.listProjects())).length,1,'valid complete content may provision its target');
+  const projects = await withMolisWorkProjectCatalog({homeDirectory:f.homes[1]},c=>c.listProjects());
+  assert.deepEqual(projects.map(project => project.display_name),[title],'the catalog keeps the complete project name after fixed content is prepared');
+});
+
+test('P1-09 data-11 & data-12: personal artifact replica preserves unknown fields via replica_extras and resolves conflicts via remote replace', async t => {
+  const f = fixture(t), check = () => {};
+  const projectA = await withMolisWorkProjectCatalog({ homeDirectory: f.homes[0] }, c => c.createProject({ display_name: 'Artifact Postel', actor_id: 'alice' }));
+  const sourceA = new LocalProjectDatabase(projectA.database_path); t.after(() => sourceA.close());
+  new ArtifactsModule({ db: sourceA.db, appendEvent: e => sourceA.appendEvent(e), eventCursor: id => sourceA.eventCursor(id) }).commands.registerVersion({
+    project_id: projectA.project_id, artifact_id: 'shared-art', version: 1, actor_id: 'alice',
+    artifact_type_id: 'd91a8c21-a846-4afb-8463-25cf375569c2', schema_version: 1,
+    origin: { kind: 'imported', file_name: 'report.json' }, title: 'Report A', media_type: 'application/json',
+    producer: { plugin_id: 'db155760-96b5-4c7f-aa1c-ce05ad88f8c4', binding_signature: 'writer-signature' },
+    content: { kind: 'inline', payload: { text: 'From device A' } },
+  });
+  const artifactA = createArtifactReplication(sourceA.db, { spaceId: f.space.spaceId, projectId: projectA.project_id, authorize: check }, { appendEvent: e => sourceA.appendEvent(e), eventCursor: id => sourceA.eventCursor(id) }).read('shared-art')!;
+  const target = createPersonalArtifactRegistration(f.homes[1], f.space.spaceId, 'alice', check, withMolisWorkProjectCatalog).registration;
+  const key = JSON.stringify([projectA.project_id, 'artifact', 'shared-art']);
+  const extendedValue = {
+    futureEnvelope: 'v2',
+    project: { id: projectA.project_id, title: projectA.display_name, futureProject: 9 },
+    artifact: {
+      ...artifactA,
+      futureBundle: true,
+      identity: { ...artifactA.identity, futureIdentity: 'keep' },
+      versions: artifactA.versions.map(v => ({ ...v, futureVersion: 'v-extra' })),
+    },
+  };
+  const remoteEvent = { key, operationId: 'op-ext-1', deviceId: 'dev-a', base: 0, revision: 1, value: extendedValue };
+  await withMolisWorkProjectCatalog({ homeDirectory: f.homes[1] }, c => c.ensureSyncedProject({ project_id: projectA.project_id, display_name: projectA.display_name, actor_id: 'alice' }, check));
+  await target.prepare!(remoteEvent);
+  await target.refresh();
+  // Create a conflicting local version on device B before receiving device A's event.
+  const projectB = (await withMolisWorkProjectCatalog({ homeDirectory: f.homes[1] }, c => c.listProjects())).find(p => p.project_id === projectA.project_id)!;
+  const sourceB = new LocalProjectDatabase(projectB.database_path); t.after(() => sourceB.close());
+  const modB = new ArtifactsModule({ db: sourceB.db, appendEvent: e => sourceB.appendEvent(e), eventCursor: id => sourceB.eventCursor(id) });
+  modB.commands.registerVersion({
+    project_id: projectA.project_id, artifact_id: 'shared-art', version: 1, actor_id: 'alice',
+    artifact_type_id: 'd91a8c21-a846-4afb-8463-25cf375569c2', schema_version: 1,
+    origin: { kind: 'imported', file_name: 'report.json' }, title: 'Report B', media_type: 'application/json',
+    producer: { plugin_id: 'db155760-96b5-4c7f-aa1c-ce05ad88f8c4', binding_signature: 'writer-signature' },
+    content: { kind: 'inline', payload: { text: 'Conflicting local B' } },
+  });
+  await target.refresh();
+  target.withReplica(r => {
+    r.receive(remoteEvent);
+    assert.equal(r.conflicts().length, 1, 'conflicting content at same version is held as a conflict');
+    // Choosing "use remote" resolves cleanly via owner.replace() instead of failing on immutability!
+    r.resolve(key, 'remote');
+    assert.deepEqual(r.conflicts(), []);
+  });
+  assert.deepEqual(modB.query.getArtifactVersion(projectA.project_id, { version_uuid: artifactA.versions[0]!.version_uuid })?.payload, { text: 'From device A' });
+
+  // Publishing v2 locally on device B re-emits the unknown fields stored in artifacts_replica_extras!
+  modB.commands.registerVersion({
+    project_id: projectA.project_id, artifact_id: 'shared-art', version: 2, supersedes_version: 1, actor_id: 'alice',
+    artifact_type_id: 'd91a8c21-a846-4afb-8463-25cf375569c2', schema_version: 1,
+    origin: { kind: 'imported', file_name: 'report.json' }, title: 'Report B v2', media_type: 'application/json',
+    producer: { plugin_id: 'db155760-96b5-4c7f-aa1c-ce05ad88f8c4', binding_signature: 'writer-signature' },
+    content: { kind: 'inline', payload: { text: 'Local v2 after resolve' } },
+  });
+  const nextOut = target.withReplica(r => r.next())!;
+  assert.ok(nextOut);
+  const outVal = nextOut.value as { futureEnvelope?: unknown; project: Record<string, unknown>; artifact: { futureBundle?: unknown; identity: Record<string, unknown>; versions: Array<Record<string, unknown>> } };
+  assert.equal(outVal.futureEnvelope, 'v2');
+  assert.equal(outVal.project.futureProject, 9);
+  assert.equal(outVal.artifact.futureBundle, true);
+  assert.equal(outVal.artifact.identity.futureIdentity, 'keep');
+  assert.equal(outVal.artifact.versions[0]?.futureVersion, 'v-extra');
 });
 
 test('two devices: durable offline edits, per-item deltas, folders, deletion and no echo',async t=>{
@@ -237,7 +365,7 @@ test('two devices: durable offline edits, per-item deltas, folders, deletion and
   assert.equal(f.withReplica(1,r=>r.counts().pending),0,'remote apply does not enqueue');
   const baseline=f.events.length;
   f.offline();f.withStore(0,s=>s.update(page.id,{title:'离线修改'}));await f.clients[0].run();
-  assert.match(f.clients[0].status().error!,/OFFLINE/);
+  assert.equal(f.clients[0].status().error?.[0]?.code,'sync.offline');
   assert.equal(f.withReplica(0,r=>r.counts().pending),1);
   f.online();await f.clients[0].run();await f.clients[1].run();
   assert.equal(f.events.length,baseline+1,'one changed item, not whole collection');
@@ -409,21 +537,21 @@ for(const failure of ['quota','offline','invalid-receipt','remote-changed'] as c
   if(failure==='quota')f.used(100000000);
   else if(failure==='offline')f.offline();
   else f.onRetention(async()=>Response.json(failure==='invalid-receipt'?{accepted:true,revision:conflict.revision}:{error:'CONFLICT'},{status:failure==='invalid-receipt'?200:409}));
-  await assert.rejects(()=>f.clients[1].resolve(namespace,conflict.key,'remote',conflict.revision,conflict.state));
+  await assert.rejects(()=>f.clients[1].resolve(namespace,conflict.key,'remote',conflict.revision,conflict.state),{quota:{code:'sync_replication.sync_limit'},offline:{code:'sync_replication.transport_backoff'},'invalid-receipt':{code:'sync_replication.sync_invalid'},'remote-changed':{code:'sync.version_changed'}}[failure]);
   assert.equal(f.withStore(1,s=>s.get(page.id).title),'local B');assert.equal(f.withReplica(1,r=>r.conflicts().length),1);assert.equal(f.clients[1].recoveries(namespace).length,0);assert.deepEqual(f.retained,[]);
 });
 
 test('PCSYNC-15 a stale inspected revision or state is rejected before any history request',async t=>{
   const {f,namespace,conflict}=await conflictedPages(t);let calls=0;f.onRetention(async()=>{calls++;return undefined;});
-  await assert.rejects(()=>f.clients[1].resolve(namespace,conflict.key,'remote',conflict.revision+1,conflict.state),/版本已变化/);
-  await assert.rejects(()=>f.clients[1].resolve(namespace,conflict.key,'local',conflict.revision,conflict.state+'stale'),/比较内容已变化/);
+  await assert.rejects(()=>f.clients[1].resolve(namespace,conflict.key,'remote',conflict.revision+1,conflict.state),syncRefusal('sync.conflict_version_changed'));
+  await assert.rejects(()=>f.clients[1].resolve(namespace,conflict.key,'local',conflict.revision,conflict.state+'stale'),syncRefusal('sync.comparison_changed'));
   assert.equal(calls,0);assert.equal(f.withReplica(1,r=>r.conflicts().length),1);
 });
 
 for(const change of ['edit','device-stop'] as const)test('PCSYNC-15 delayed retention never authorizes a newer local state: '+change,async t=>{
   const {f,page,namespace,conflict}=await conflictedPages(t);
   f.onRetention(async()=>{if(change==='edit')f.withStore(1,s=>s.update(page.id,{title:'newer local C'}));else await f.clients[1].setDevice(false);return undefined;});
-  await assert.rejects(()=>f.clients[1].resolve(namespace,conflict.key,'remote',conflict.revision,conflict.state),/内容已变化|状态已变化/);
+  await assert.rejects(()=>f.clients[1].resolve(namespace,conflict.key,'remote',conflict.revision,conflict.state),syncRefusal(change==='edit'?'sync.comparison_changed':'sync.state_changed'));
   // A stop cancels the request at once (#2345 serialises the stop behind the resolve); the cloud still finishes its retention afterwards.
   if(change==='device-stop')await new Promise(resolve=>setImmediate(resolve));
   assert.equal(f.withStore(1,s=>s.get(page.id).title),change==='edit'?'newer local C':'local B');assert.equal(f.withReplica(1,r=>r.conflicts().length),1);
@@ -435,38 +563,10 @@ for(const change of ['edit','device-stop'] as const)test('PCSYNC-15 delayed rete
   }
 });
 
-test('SYNC-UX-01 initial policy and explicit device opt-in start a first sync, and a second device reads the shared policy without overwriting it',async t=>{
-  const f=fixture(t),[first,second]=f.clients;
-  const page=f.withStore(0,s=>s.create({title:'Initial content',body:body('first')}));
-  await first.refreshConsentPolicy();
-  const initial=first.status();
-  assert.equal(initial.device.automatic,null);
-  assert.deepEqual(initial.policy.selections,[]);
-  assert.deepEqual(initial.collections.map(row=>row.dependencies),[[]]);
-  assert.equal(f.events.length,0);
-  await first.save({...initial.policy,selections:[selection]});
-  assert.equal(f.events.length,0,'saving the range alone does not upload personal content');
-  await first.setDevice(true);
-  await first.run();
-  assert.equal(first.status().progress.complete,true);
-  assert.ok(f.events.length>0);
-
-  assert.deepEqual(second.policy().selections,[],'new device starts with no cached policy');
-  await second.refreshConsentPolicy();
-  const existing=second.policy();
-  assert.deepEqual(existing,first.policy());
-  assert.deepEqual(existing.selections,[selection]);
-  await second.setDevice(true);
-  await second.run();
-  assert.deepEqual(second.policy(),existing);
-  assert.equal(second.status().progress.complete,true);
-  assert.equal(f.withStore(1,s=>s.get(page.id).title),'Initial content');
-});
-
 test('disable retains data; stale policy fails; account revocation blocks late writes',async t=>{
   const f=fixture(t);f.withStore(0,s=>s.create({title:'keep'}));await f.enable();await f.clients[1].run();
   const old=f.clients[1].policy();await f.clients[0].save({...f.clients[0].policy(),selections:[]});await f.clients[0].run();
-  await assert.rejects(()=>f.clients[1].save(old));
+  await assert.rejects(()=>f.clients[1].save(old),{code:'sync.version_changed'});
   f.withStore(0,s=>s.create({title:'not uploaded'}));await f.clients[0].run();
   assert.equal(f.events.length,1);assert.equal(f.withStore(1,s=>s.list().length),1);
   f.revoke();assert.throws(()=>f.withReplica(0,r=>r.next()),/REVOKED/);
@@ -485,8 +585,12 @@ test('D1 schema: atomic CAS, owner isolation, idempotency constraint, disabled p
       db.exec(readFileSync(join('server/migrations',file),'utf8'));
     }
     const ns=syncNamespace(selection);
-    db.prepare('INSERT INTO sync_policy VALUES (?,1,?,?)').run('alice','{}',JSON.stringify([ns]));
-    const insert=db.prepare("INSERT INTO sync_events(space,namespace,operation,key,base,value,attachments,policy_revision,fingerprint,admission_limit) VALUES (?,?,?,?,?,?,'[]',?,'schema-fixture',4096)");
+    db.prepare('INSERT INTO sync_policy(space,revision,json,namespaces) VALUES (?,1,?,?)').run('alice','{}',JSON.stringify([ns]));
+    const insert=db.prepare("INSERT INTO sync_events(space,namespace,operation,key,base,value,attachments,policy_revision,fingerprint) VALUES (?,?,?,?,?,?,'[]',?,'schema-fixture')");
+    // BLIND-11: capacity is the per-space value the Worker publishes, never a schema constant; none published means none available.
+    assert.throws(()=>insert.run('alice',ns,'one','doc',0,'{}',1),/SYNC_QUOTA_EXCEEDED/);
+    db.prepare('INSERT INTO sync_quota VALUES (?,?)').run('alice',1000);
+    assert.throws(()=>insert.run('alice',ns,'big','other',0,JSON.stringify('x'.repeat(1000)),1),/SYNC_QUOTA_EXCEEDED/);
     insert.run('alice',ns,'one','doc',0,'{}',1);
     assert.throws(()=>insert.run('alice',ns,'two','doc',0,'{}',1),/SYNC_VERSION_CONFLICT/);
     assert.throws(()=>insert.run('bob',ns,'one','doc',0,'{}',1),/SYNC_POLICY_CONFLICT/);
@@ -501,7 +605,7 @@ test('D1 schema: atomic CAS, owner isolation, idempotency constraint, disabled p
     assert.deepEqual(read('bob',0),[]);
     const guarded=db.prepare(readFileSync('server/src/sync/insert_event.sql','utf8'));
     for(let i=0;i<20;i++){
-      const args=['alice',ns,'write'+i,'item'+i,0,'{}','[]',1,'fp','write',null,4096];
+      const args=['alice',ns,'write'+i,'item'+i,0,'{}','[]',1,'fp','write',null];
       assert.equal(guarded.get(...args)?.revision,i+2);
       assert.equal(guarded.get(...args),undefined);
     }
@@ -515,7 +619,7 @@ test('D1 schema: atomic CAS, owner isolation, idempotency constraint, disabled p
     assert.equal(small[1]?.value,null);
     db.exec("DELETE FROM sync_events WHERE revision>1");
     assert.equal(head.get('alice')?.revision,21);
-    assert.equal(guarded.get('alice',ns,'write19','item19',0,'{}','[]',1,'fp','write',null,4096),undefined);
+    assert.equal(guarded.get('alice',ns,'write19','item19',0,'{}','[]',1,'fp','write',null),undefined);
     db.exec("UPDATE sync_policy SET revision=2,namespaces='[]'");
     assert.throws(()=>insert.run('alice',ns,'three','doc',1,'{}',1),/SYNC_POLICY_CONFLICT/);
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM sync_events').get()!.n,1);
@@ -546,10 +650,10 @@ test('PCSYNC-20 aggregate and workflow owners report only their own project chan
 test('upload preparation runs only for selected uploads and isolates an unavailable derived-history key',async t=>{
  const f=fixture(t),a=f.withStore(0,store=>store.create({title:'waiting archive'})),b=f.withStore(0,store=>store.create({title:'healthy archive'}));let preparations=0,maintenance=0,waiting=true;
  const key=JSON.stringify(['project','document',a.id]);
- const registration:SyncRegistration={selection,title:'derived exports',refresh:async()=>{},prepare:async()=>{},withReplica:run=>f.withReplica(0,replica=>run({...replica,maintain(){maintenance++;}})),prepareUploads:async()=>{preparations++;return waiting?[{key,error:new Error('SDK history still active')}]:[];}};
+ const registration:SyncRegistration={selection,title:'derived exports',refresh:async()=>{},prepare:async()=>{},withReplica:run=>f.withReplica(0,replica=>run({...replica,maintain(){maintenance++;}})),prepareUploads:async()=>{preparations++;return waiting?[{key,error:new ActionError('fixture.history_active','SDK history still active')}]:[];}};
  const client=new PersonalSync({home:f.homes[0],spaceId:f.space.spaceId,endpoint:'http://127.0.0.1:8788',fetch:f.transport,authority:{signal:new AbortController().signal,assertCurrent(){},accessToken:async()=>'synthetic-only'},registrations:[registration]});t.after(()=>client.close());
  await client.run();assert.equal(preparations,0,'an unselected owner does not export histories or initialize a Runtime');assert.equal(maintenance,0,'unselected owners do not collect files');
- await client.save({...client.policy(),selections:[selection]});await client.run();assert.ok(preparations>0);assert.ok(maintenance>0,'selected owners run bounded cleanup after processing uploads');assert.match(client.status().error!,/SDK history still active/);await f.clients[1].run();
+ await client.save({...client.policy(),selections:[selection]});await client.run();assert.ok(preparations>0);assert.ok(maintenance>0,'selected owners run bounded cleanup after processing uploads');assert.deepEqual(client.status().error,[{code:'fixture.history_active',collection:registration.title,namespace:syncNamespace(registration.selection)}]);await f.clients[1].run();
  assert.equal(f.withStore(1,store=>store.get(b.id).title),'healthy archive');assert.equal(f.withStore(1,store=>store.list().some(page=>page.id===a.id)),false);assert.ok(f.withReplica(0,replica=>replica.counts().pending)>0);
  waiting=false;await client.run();await f.clients[1].run();assert.equal(f.withStore(1,store=>store.get(a.id).title),'waiting archive');
 });

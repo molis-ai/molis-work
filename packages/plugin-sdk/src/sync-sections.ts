@@ -8,7 +8,7 @@ export function syncSection(definition: ProjectReplicaDefinition): SyncSectionDe
     let parent: SyncSectionTable['parent'];
     if (table.where) {
       const match = /^([a-z_]+) IN \(SELECT ([a-z_]+) FROM ([a-z_]+) WHERE project_id=\?\)$/u.exec(table.where);
-      if (!match) throw syncError('invalid', '同步分区必须声明结构化归属');
+      if (!match) throw syncError('invalid', 'sync.section_ownership_missing');
       parent = { column: match[1]!, key: match[2]!, table: match[3]! };
     }
     return { name: table.name, columns: [...table.columns], keys: [...table.keys], ...(table.keepRoot ? {keepRoot:true} : {}),
@@ -26,13 +26,15 @@ export function syncSectionsTracking(definition: SyncSectionsDeclaration): reado
     const column = table.parent?.projectColumn ?? table.projectColumn ?? 'project_id';
     // A table without a partition column holds only its library's partition (U3); the platform binds it.
     const partition: SyncKeyPart = table.parent || table.columns.includes(column) ? {column} : {scope:'projectId'};
+    const ownProject = table.projectColumn ?? 'project_id';
     return {table:table.name, key:[partition,{literal:definition.kind},partition],
-      ...(table.parent ? { lookup: {table:table.parent.table, match:[{column:table.parent.key,rowColumn:table.parent.column}]} } : {})};
+      ...(table.parent ? { lookup: {table:table.parent.table, match:[{column:table.parent.key,rowColumn:table.parent.column},
+        ...(table.columns.includes(ownProject) ? [{column, rowColumn:ownProject}] : [])]} } : {})};
   }));
 }
 
 export function parseSyncSections(input: unknown): SyncSectionsDeclaration {
-  function fail(): never { throw syncError('invalid','同步分区声明不合法'); }
+  function fail(): never { throw syncError('invalid','sync.section_declaration_invalid'); }
   const object=(value:unknown,keys:readonly string[]):Record<string,unknown>=>{if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!keys.includes(k)))fail();return value as Record<string,unknown>;};
   const list=(value:unknown):unknown[]=>{if(!Array.isArray(value)||value.length>100)fail();return value;};
   const names=(value:unknown)=>{for(const name of list(value))if(typeof name!=='string'||!name||name.length>200)fail();};

@@ -85,7 +85,11 @@ test("Git reads distinguish HEAD/index/worktree, preserve exact text and never r
     assert.equal((await readWorkspaceGit({ workspace_id: "nested", kind: "status" }, [{ ...workspaces[0]!, workspace_id: "nested", canonical_path: path.join(root, "nested") }])).outcome, "not-a-repository");
     assert.equal((await readWorkspaceGit({ workspace_id: "w", kind: "status" }, [])).outcome, "denied");
     await writeFile(path.join(root, "binary"), Buffer.from([0, 255])); assert.equal((await diff("binary", "worktree")).outcome, "binary");
-    await writeFile(path.join(root, "large"), "x".repeat(256 * 1024 + 1)); assert.equal((await diff("large", "worktree")).outcome, "too-large");
+    const longText = "x".repeat(256 * 1024) + "尾";
+    await writeFile(path.join(root, "large"), longText);
+    const largeDiff = await diff("large", "worktree");
+    assert.equal(largeDiff.outcome, "diff");
+    assert.equal(largeDiff.after, longText);
     await symlink("/etc/hosts", path.join(root, "link")); assert.equal((await diff("link", "worktree")).outcome, "denied");
     assert.equal((await diff("missing", "index")).outcome, "missing");
     // A path climbing out of the folder is a malformed request, refused with the path contract's own code (batch 109-2: the plugin reads
@@ -107,7 +111,7 @@ test("Git reads support unborn/detached heads and report merge conflicts without
     await git("commit", "-m", "base"); await git("checkout", "-b", "other");
     await writeFile(path.join(root, "note"), "other\n"); await git("commit", "-am", "other"); await git("checkout", "main");
     await writeFile(path.join(root, "note"), "main\n"); await git("commit", "-am", "main");
-    await assert.rejects(git("merge", "other")); assert.equal((await read("worktree")).outcome, "conflict");
+    await assert.rejects(git("merge", "other"), { code: 1 }); assert.equal((await read("worktree")).outcome, "conflict");
     await git("merge", "--abort"); await git("checkout", "--detach");
     const detached = await readWorkspaceGit({ workspace_id: "w", kind: "status" }, workspaces);
     assert.equal(detached.outcome, "status"); if (detached.outcome === "status") { assert.match(detached.porcelain, /HEAD \(no branch\)/); assert.ok(detached.head_commit); }

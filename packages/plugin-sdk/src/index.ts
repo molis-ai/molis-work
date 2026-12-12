@@ -8,26 +8,28 @@ declare global {
 }
 
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createHash } from "node:crypto";
 export { createExecutionLifetime, type ExecutionLifetime, type ExecutionLifetimeOptions } from "./execution-lifetime.js";
 import { parsePluginManifest } from "./manifest.js";
 
 export { parseConnectionSlots } from "./connection-declarations.js";
 export { assertJson, assertJsonSchema, assertJsonMatches, type JsonSchemaFailure } from "./json-schema.js";
-export { parsePluginManifest, comparePluginVersions } from "./manifest.js";
+export { parsePluginManifest } from "./manifest.js";
 export { manifestAdvisories, type ManifestAdvisory } from "./manifest-advisories.js";
+export { bindPresentationOverviewHandler, collectPages, collectPagesSync, encodeTupleCursor, finishCursorPage, pageByKey, pageSize, PAGE_REQUEST_PROPERTIES, parseTupleCursor, readPages, readPresentationOverview, workflowListCursor, workflowStartPage } from "./pagination.js";
+export { PARTITION_SCHEMA_LIMITS, partitionSchemaProblems } from "./database-declarations.js";
+export { pageCaller, pageCursor } from "./page-cursor.js";
+export { addLocalDays, firstDayOfWeek, localDate } from "./local-date.js";
 export type { InvalidateTarget, InvalidateTopic, Page, PageRequest, PluginRefreshInput, PluginRefreshOutput, PluginRefreshPolicy, RefreshEvent, RefreshTrigger } from "@molis-ai/molis-work-contracts/platform/refresh";
 export { inspectContentPlugin } from "./content-plugin.js";
 export { completeContentPackagePayload, parseContentPackage, type ContentPackage } from "./content-package.js";
 export { readPackagedSkills, type PackagedSkillBody, type PackagedSkills } from "./skill-files.js";
+export { agentPromptPath, readPackagedPrompts, type PackagedPrompts } from "./agent-prompt-files.js";
 export { skillTranslationPath } from "./skill-declarations.js";
 /** The one refusal of a declaration or package check (`plugin.declaration_invalid`): outside paths quoted and cut short, at most 30 problems listed. */
 export { refuseDeclarations } from "./declaration-problems.js";
 export { inspectCharacterTemplateAdoption, inspectRoleTemplate, type RoleTemplateInspectionOptions } from "./role-template.js";
 export { inspectBlueprint, inspectBlueprintLocales } from "./blueprints.js";
-export { validateAdoptsDeclaration } from "./adopts-declaration.js";
-export { inspectHomePageDraft } from "./home-page.js";
 export { defineSettingsActions, validateSettingsDeclaration, type SettingsActions, type SettingsActionsOptions, type SettingsWriteEffect } from "./settings-declaration.js";
 export { bindSettingsHandlers, resolveEffectiveSetting, type SettingSnapshot, type SettingsOwner, type SettingsFileOwner, type SettingsOwnerScope,
   type SettingsRequestIdentity, type SettingsTransaction, type SettingsWriteReceipt } from "./settings.js";
@@ -35,8 +37,10 @@ export { skillDeclarationFromFrontmatter, type SkillFrontmatterOptions } from ".
 export { contentPackageDraft, contentPackagePayload, skillFromFolder, type ContentPackageInput, type FolderSkill } from "./skill-folder.js";
 export { parsePluginSyncDeclaration, expandPluginSyncSelection } from "./plugin-sync.js";
 export { createSyncJsonContent, type SyncJsonContentOptions } from './sync-content.js';
-export { transferSyncParts, guardSyncBlobReader } from './sync-parts.js';
+export { transferSyncParts } from './sync-parts.js';
+export { definePluginSyncErrors, syncFailureCode, syncReasonTextKey } from "./sync-errors.js";
 export { parseSyncDocumentValue } from "./sync-document-state.js";
+export { openPrivateSyncDocument } from './private-sync-document.js';
 export { SYNC_DOCUMENT_MAX_BYTES, createSyncDocument, type SyncDocument, type SyncDocumentOwner, type SyncDocumentStorage } from './sync-document.js';
 export { syncTupleLocation } from './sync-location.js';
 export { createSyncConflictState } from './sync-conflict.js';
@@ -47,6 +51,7 @@ export { inspectActionDeclarations, isProjectReadQuery } from "./action-declarat
 export { extractActionDelegation } from "./action-delegation.js";
 export { inspectActionCrossReferences } from "./action-cross-references.js";
 /** Bounded line comparison. Its result and row types are in the contracts (modules/workspace-artifacts). */
+export { reviewTextChange, type ReviewTextChange } from "./review-text-change.js";
 export { DIFF_STEP_BUDGET, splitLines, joinLines, reconstructSides, compareTexts, textDiffRow, alignSplitRows } from "./text-diff.js";
 /** A message's `{name}` values filled in, with `{count|one|other}` for a word that agrees with a number. */
 export { fillMessage } from "./message-text.js";
@@ -54,28 +59,29 @@ export { fillMessage } from "./message-text.js";
  * Copied credentials masked in external text before it goes to a model or back on screen. Code colouring and rich text are
  * subpaths (`/highlight`, `/rich-text`), so an entry that does not use them loads neither the tokenizer nor the Markdown parser.
  */
-export { redactSecrets } from "./redact-secrets.js";
+export { redactSecrets, SECRET_TOKEN_PATTERNS, type SecretTokenPattern } from "./redact-secrets.js";
 export { questionAnswer } from "./question-answers.js";
 export { QUESTION_REASK, questionDraftMaterial } from "./question-drafts.js";
 /** A whole-page save of a list (questions, slides, columns, rows) that keeps what the page had not seen, instead of refusing or overwriting it. */
 export { mergeUnseenItems, stampItems, type BothChanged, type ItemMergeInput, type ItemMergeResult, type StampedItem } from "./item-merge.js";
 export { mergeLines, mergeLine, liveMarks, type LineMergeInput, type LineMergeResult, type OtherEditMark } from "./line-merge.js";
 export { actionCardView, actionCardStatus, actionCardRunInFlight, trackActionCardRun, cardSubject, draftActionCard, runActionCard, dismissActionCard, sweepActionCard, type ActionCard, type ActionCardStatus, type ActionCardPorts, type ActionCardRefusal, type CardStore, type CardAuthority } from "./action-cards.js";
-export { cardInputValues, instantIn, isTimeZone, wallClockIn, zonedParts } from "./card-values.js";
+export { cardInputValues, instantIn, isTimeZone, wallClockIn, OFFSET_TIMESTAMP_FORMAT, zonedTimestamp, zonedParts } from "./card-values.js";
 /** The rules of a question set and its answer, for a plugin that asks without an Agent run; the same verdicts as the Agent runtime's. */
-export { QUESTION_LIMITS, questionProblems, questionSetFlaw } from "./question-rules.js";
+export { questionProblems, questionSetFlaw } from "./question-rules.js";
 export { sceneConfigurationActions } from "@molis-ai/molis-work-contracts/platform/actions";
 export { localizeManifestActions, localizeManifestPermissions } from "./manifest-text.js";
 export { createActionDefinition, defineAction, hostBoundSession, type ActionShape } from "./actions.js";
 export { bindActionHandler, inputSchemaFor, type FlatUnion, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 /** The two binders: an HTTP route over an action, and an action over the local owner's personal state. A route answers a failure by its kind. */
-export { PLUGIN_ROUTE_STREAM_LIMITS, bindPluginActionRoute, bindOwnerPluginAction, projectRouteFields } from "./routes.js";
+export { bindPluginActionRoute, bindOwnerPluginAction, projectRouteFields } from "./routes.js";
 export { subjectContextAction, subjectContextInput, subjectContextProblems, subjectContextText } from "./subject-context.js";
 export { PAGE_ROUTE_LIMITS, matchDeclaredPageRoute, matchPageRoute, pageRouteProblems, stageRequestParams, type DeclaredPageRouteMatch, type PageRouteMatch } from "./page-routes.js";
 /** One error model: raise `ActionError`s whose codes your plugin declares once with `defineErrorCodes`; the Host's edge answers them by kind. */
-export { ActionError, defineErrorCodes, type ActionErrorKind, type ActionErrorOptions } from "@molis-ai/molis-work-contracts/platform/actions";
+export { ActionError, actionErrorFromAvailability, defineErrorCodes, type ActionErrorKind, type ActionErrorOptions } from "@molis-ai/molis-work-contracts/platform/actions";
 export { actionErrorKind, actionHttpStatus, actionErrorBody, actionErrorResponse, actionErrorFromResponse, isCodedFailure, type ActionErrorBody, type ActionErrorBodyOptions } from "./errors.js";
-export { defineSubjectContextAction, subjectContext, resolveActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+export { resolveActionSubject, readSubjectContext, subjectContextPage } from "./subject-pages.js";
+export { defineSubjectContextAction, subjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
 // A kind that can become a work item on the mainline names up to three of its own actions in its presentation declaration (`item`).
 export { defineItemCreateAction, defineItemNextAction, defineItemRelatedAction, type WorkItemCreateInput, type WorkItemCreateResult, type WorkItemNextInput,
   type WorkItemNextResult, type WorkItemNextStep, type WorkItemRelatedInput, type WorkItemRelatedResult } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -92,11 +98,11 @@ export type { ActionIntake, PersonIntake, DeliveredIntake, IntakeStart, ItemMate
 export { defineWorkEventsAction, withinWorkEventWindow, assertWorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 /** A project's background tasks: a read-only project query its panel and line ask; the Home reads `background_task` overview rows instead (V17). */
 export { defineBackgroundTasksAction, defineTaskServesAction, TASK_SERVES_RELATION } from "@molis-ai/molis-work-contracts/platform/actions";
-export { definePlacementRelationAction, PLACEMENT_RELATION_LIMITS, type PlacementRelationCandidates, type PlacementRelationCreateInput, type PlacementRelationOptions,
+export { definePlacementRelationAction, type PlacementRelationCandidates, type PlacementRelationCreateInput, type PlacementRelationOptions,
   type PlacementRelationResult, type PlacementRelationSubjectInput, type PlacementRelationTargetInput } from "@molis-ai/molis-work-contracts/platform/actions";
 /** System search: list what your plugin can find (by version) and read it through your subject reader. */
-export { defineSearchEntriesAction, bindSearchEntriesHandler, searchEntriesPage, searchText, searchRevisionOf, SEARCH_SOURCE_AUDIENCES } from "@molis-ai/molis-work-contracts/platform/actions";
-export { defineFileEntriesAction, defineFileContentAction, bindFileEntriesHandler, fileEntriesPage, fileContentOf, FILE_SOURCE_AUDIENCES, FILE_CONTENT_MAX_BYTES } from "@molis-ai/molis-work-contracts/platform/actions";
+export { defineSearchEntriesAction, searchText, searchRevisionOf, SEARCH_SOURCE_AUDIENCES } from "@molis-ai/molis-work-contracts/platform/actions";
+export { defineFileEntriesAction, defineFileContentAction, fileContentOf, FILE_SOURCE_AUDIENCES } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { FileEntry, FileContent, FileSourceKind } from "@molis-ai/molis-work-contracts/platform/actions";
 /** Taking on work the Assistant hands over: publish all six roles at once; the Assistant calls them as the person at this computer. */
 export { defineWorkExecutorAction, defineWorkExecutorActions, WORK_EXECUTOR_ROLES } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -104,7 +110,7 @@ export type { WorkExecutorRole, WorkExecutorActionOptions, WorkExecutorCalls, Wo
 export type { SearchEntry, SearchEntriesInput, SearchEntriesPage, SearchOpenTarget, SearchSourceKind } from "@molis-ai/molis-work-contracts/platform/actions";
 /** Intelligent surfaces: the owner's values for the fields its presentation declaration shows, and the plugin's overview (`/presentation` has the checks). */
 export { definePresentationValuesAction, bindPresentationValuesHandler, isPresentationValuesAction, definePresentationOverviewAction, PRESENTATION_VALUES_AUDIENCES } from "@molis-ai/molis-work-contracts/platform/presentation";
-export type { PresentationValuesInput, PresentationValues, PresentationValueItem, PresentationOverview } from "@molis-ai/molis-work-contracts/platform/presentation";
+export type { PresentationValuesInput, PresentationValues, PresentationValueItem, PresentationOverview, PresentationOverviewPage } from "@molis-ai/molis-work-contracts/platform/presentation";
 export type { WorkEventWindow, WorkEvent, WorkEventCollection, OpenTarget, ObjectLinkPlace } from "@molis-ai/molis-work-contracts/platform/actions";
 export { objectLink, objectLinkAt, objectLinkTemplate } from "@molis-ai/molis-work-contracts/platform/object-link";
 export type { BackgroundTask, BackgroundTaskCollection, BackgroundTaskCommand, BackgroundTaskExecutor, BackgroundTaskPhrase, TaskServesBindInput, TaskServesInput, TaskServesResult, TaskServesRole } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -112,19 +118,18 @@ export type { ActionSubject, ActionSubjectContext } from "@molis-ai/molis-work-c
 export type { ActionExecutionContext, ActionExecutionPolicy, ActionResultView, ActionResultPresentation, ActionDefinition, ActionCallContext, ActionHandlerBinding, ActionSceneDefinition, ActionSceneHandlerBinding,
   ActionSceneReference, ActionSceneBinding, ActionSceneTargetDefinition, ActionSceneTarget, ActionSceneConfigureOptions, ActionSceneClient } from "@molis-ai/molis-work-contracts/platform/actions";
 export type {
-  PluginManifest, PluginDefinition, PluginStartContext, PluginArtifactClient, PluginArtifactPublishInput, PluginConsumableFilter, PluginConsumableVersion, PluginPrivateStorage,
+  PluginManifest, PluginLimitsDeclaration, PluginFileHandlerDeclaration, PluginDefinition, PluginStartContext, PluginArtifactClient, PluginArtifactPublishInput, PluginConsumableFilter, PluginConsumableVersion, PluginPrivateStorage,
   PluginUiClient, PluginHostServices, PluginActionClient, PluginActionDirectory,
   PluginDatabase, PluginDatabaseReader, PluginDatabaseTransaction, PluginDatabaseDeclaration, PluginSqlValue, PluginSqlRow,
-  PluginProjectDatabase, PluginProjectDatabaseTransaction, PluginJournalReader, PluginJournalWriter, PluginJournalEvent, PluginJournalAppend,
+  PluginJournalReader, PluginJournalWriter, PluginJournalEvent, PluginJournalAppend,
   PluginIdempotencyRecord, PluginIdempotencyPut,
-  PluginScheduleClient, PluginScheduleWriter, PluginScheduleJob, PluginScheduleRegisterInput, PluginWakeupDeclaration,
-  PluginModelClient, PluginModelRequest, PluginModelResult,
+  PluginModelClient, PluginModelRequest, PluginModelResult, PluginModelSchemaOutput,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 /** The Host's text model for a plugin it runs itself: `context.services.model`, with the instructions the plugin registers (`PluginDefinition.instructions`). */
 export { defineInstructionPrompt, instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 export type { InstructionPrompt, InstructedPrompt, PromptPlaceArg, PromptPlaceText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 export type { ArtifactReference, ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
-export type { OpenRecordRequest, UiPluginClientHost, UiClientScope, UiClientTranslate, UiRequest, UiContribution, UiContributionDeclaration, UiContributionDescriptor, UiRenderRequest, UiPageActions, UiPageView, UiPageWorkspaces, UiPageReviewQuery, UiPageReviewOutcome, UiPageReviews, UiPageDrafts, UiPageDialogs, UiPageMessage, UiPageMessages, UiPageFiles, UiTerminalCommand, UiTerminalEvent, UiTerminalView, UiTerminalMountOptions, UiPageTerminal, UiPageTaskGrants, UiTaskGrantsAreaState, UiConnectionNeedTarget, UiConnectionNeedOutcome, UiReturnNeed, UiReturnCarry, UiReturnOutcome, UiPageReturns } from "@molis-ai/molis-work-contracts/platform/ui";
+export type { OpenRecordRequest, ToolbarActionEvent, UiIconDeclaration, UiViewToolbarActionDeclaration, UiPluginClientHost, UiClientScope, UiClientTranslate, UiRequest, UiContribution, UiContributionDeclaration, UiContributionDescriptor, UiRenderRequest, UiPageActions, UiPageView, UiPageWorkspaces, UiPageReviewQuery, UiPageReviewOutcome, UiPageReviews, UiPageDrafts, UiPageDialogs, UiPageMessage, UiPageMessages, UiPageFiles, UiTerminalCommand, UiTerminalEvent, UiTerminalView, UiTerminalMountOptions, UiPageTerminal, UiConnectionNeedTarget, UiConnectionNeedOutcome, UiReturnNeed, UiReturnCarry, UiReturnOutcome, UiPageReturns } from "@molis-ai/molis-work-contracts/platform/ui";
 
 import type {
   IntegrationProviderPort,
@@ -150,6 +155,7 @@ export function definePlugin(definition: PluginDefinition): PluginDefinition {
 export function definePollingIntegrationPlugin(input: {
   manifest: PluginManifest;
   createProvider(context: PluginStartContext, binding: IntegrationBinding): IntegrationProviderPort;
+  web_search?: import("@molis-ai/molis-work-contracts/platform/plugin").PluginIntegrationContribution["web_search"];
   /** How a source's account reads after a pull (the cursor it left); `null` keeps the source's label and configuration as they are. */
   presentAccount?(cursor: unknown, currentAccountLabel: string | null, binding: IntegrationBinding): IntegrationAccountPresentation | null;
   presentSource?(id: string, input: SourcePresentationInput): SourcePresentation | Promise<SourcePresentation>;
@@ -163,6 +169,7 @@ export function definePollingIntegrationPlugin(input: {
     async start(context) {
       return {
         kind: "integration",
+        ...(input.web_search ? { web_search: input.web_search } : {}),
         ...(input.presentSource ? { presentSource: input.presentSource } : {}),
         bind(binding) {
           const provider = input.createProvider(context, binding);
@@ -235,7 +242,6 @@ export function pollingIntegrationBinding({ manifest, provider, presentAccount, 
     signal_adapter: {
       adapter: {
         plugin_id: manifest.plugin_uuid,
-        version: manifest.version,
       },
       toSignalDraft(event, source) {
         const payload = structuredClone(event.payload);
@@ -250,7 +256,6 @@ export function pollingIntegrationBinding({ manifest, provider, presentAccount, 
           content_refs: [],
           provenance: {
             provider_plugin_id: manifest.plugin_uuid,
-            provider_plugin_version: manifest.version,
             project_id: source.project_id,
             source_id: source.source_id,
           },
@@ -262,14 +267,7 @@ export function pollingIntegrationBinding({ manifest, provider, presentAccount, 
 }
 
 export function assertManifest(manifest: PluginManifest): void {
-  try {
-    parsePluginManifest(manifest);
-  } catch (error) {
-    if (error instanceof ActionError && Object.hasOwn(manifestFailures, error.code)) {
-      throw manifestFailures[error.code as keyof typeof manifestFailures](error.message);
-    }
-    throw error;
-  }
+  parsePluginManifest(manifest);
 }
 
 function digest(value: string): string {
@@ -281,8 +279,9 @@ function normalizeDate(value: string | undefined, fallback: string): string {
 }
 
 export { defineWorkflowContentActions, bindWorkflowContentHandlers } from "@molis-ai/molis-work-contracts/platform/actions";
+export { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 export {
-  defineObjectMoveAction, defineObjectCopyAction, bindObjectMoveHandler, bindHomeObjectMoveHandler, bindObjectCopyHandler, PERSONAL_SPACE_PROJECT_ID, type PlacementResult,
+  defineObjectMoveAction, defineObjectCopyAction, bindObjectMoveHandler, bindObjectCopyHandler, type PlacementResult,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 /** 「挂到…」 for any plugin's objects, and the summary MCP reads when a project resumes (contract-design §2.2, §5): what Goals declares, any author may. */
 export { defineResumeSummaryAction } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -293,8 +292,8 @@ export { defineResumeSummaryAction } from "@molis-ai/molis-work-contracts/platfo
  */
 export { defineDueRemindersAction, assertDueReminderWindow, withinDueReminderWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { DueReminderWindow, DueReminder, DueReminderCollection } from "@molis-ai/molis-work-contracts/platform/actions";
-export { defineRunsOverviewAction, defineRunDecisionAction, assertRunsWindow, withinRunsWindow, runIsMissed, runHasExpired, runsExpiryBounds, runExpiredUntold, RUN_MISSED_GRACE_MS, RUN_MISSED_KEPT_MS } from "@molis-ai/molis-work-contracts/platform/actions";
-export type { RunsWindow, RunsExpiryBounds, ScheduledRun, MissedRun, RunsOverview, RunDecision, RunDecided, RunDecisionChoice, RunNeed, RunsOwnerScope } from "@molis-ai/molis-work-contracts/platform/actions";
+export { defineRunsOverviewAction, defineRunDecisionAction, assertRunsWindow, withinRunsWindow, runIsMissed, RUN_MISSED_GRACE_MS } from "@molis-ai/molis-work-contracts/platform/actions";
+export type { RunsWindow, ScheduledRun, MissedRun, RunsOverview, RunDecision, RunDecided, RunDecisionChoice, RunNeed, RunsOwnerScope } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /**
  * Fragment offers: what your plugin can do with a selected word, range or blocks. Declare the finite choices statically and
@@ -307,7 +306,7 @@ export type { FragmentOffersInput, FragmentActionOffer, FragmentOfferChoice, Fra
  * 成果库 helpers for a type your plugin produces (declared in the manifest's `artifacts.produces`): preview a version as a file,
  * pin the current object as a new version (`nextPinnedVersion` numbers it), compare a version with its object, start new work
  * from a version, list your objects that link to one, and name your objects behind the link kinds you declare (`artifacts.links`,
- * at most `ARTIFACT_LINK_SUBJECTS_BATCH` ids per call).
+ * the caller chooses how many ids to send per call).
  */
 export {
   defineArtifactPreviewAction, bindArtifactPreview,
@@ -315,7 +314,7 @@ export {
   defineArtifactCompareAction, bindArtifactCompare, sameArtifactFields, objectOrMissing,
   defineArtifactContinueAction, bindArtifactContinue,
   defineArtifactReferrersAction, linkedArtifactVersion, linksToArtifactVersion,
-  defineArtifactLinkSubjectsAction, ARTIFACT_LINK_SUBJECTS_BATCH,
+  defineArtifactLinkSubjectsAction,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 export type {
   ArtifactPreviewInput, ArtifactPinInput, ArtifactPinResult, ArtifactLineHead, ArtifactCompareInput, ArtifactCompareResult, ArtifactCompareState,
@@ -332,14 +331,7 @@ export type { PlacementExportInput, PlacementExport, PlacementPutInput, Placemen
 
 /** Say what an action really does where its id would be misread (a `delete_preview` deletes nothing); `plugin: false` keeps it from generated plugins. */
 
-const manifestFailures = {
-  "plugin.manifest_invalid": pluginErrors.manifest_invalid,
-  "plugin.entrypoint_missing": pluginErrors.entrypoint_missing,
-  "plugin.permission_invalid": pluginErrors.permission_invalid,
-  "plugin.declaration_invalid": pluginErrors.declaration_invalid,
-} as const;
-
-export { decodeMaterialUpload, supportsMaterialExtension, MATERIAL_EXTENSIONS, MATERIAL_UPLOAD_MAX_BYTES } from "./material-upload.js";
+export { decodeMaterialUpload } from "./material-upload.js";
 export type { PluginMaterialsClient, PluginMaterialRequest, PluginMaterialSourceRequest, PluginLocalPageRequest, PluginOriginalRequest, PluginOriginalContent, PluginOriginalRangeRequest, PluginOriginalRangeContent, MaterialSourceContent } from "@molis-ai/molis-work-contracts/platform/plugin";
 export type { MaterialSource, MaterialUpload, MaterialExtraction } from "@molis-ai/molis-work-contracts/services/materials";
 export { type SyncMutation, type SyncEvent, type SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";
@@ -356,6 +348,7 @@ export { canonicalJsonText, canonicalJsonValue, compareCodeUnits, isRecord, pars
 export { portableCell, readFields, readRow, splitFields } from "./portable-fields.js";
 
 export { controlledConnectorFetch } from "./connector-call.js";
+export { parseRetryAfter } from "./retry-after.js";
 
 export type { PluginSyncClient, SyncAggregateDefinition, SyncAggregateRecords, SyncPortableRow } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 
@@ -368,3 +361,8 @@ export { readLocalizedMarkdown } from "./localized-markdown.js";
 export { assertAttentionEntryInput, attentionEntries, checkAttentionEntry, type AttentionEntriesWriter, type AttentionEntryCheck } from "./attention-entries.js";
 export { checkOverviewRow, overviewRows, overviewEventWindowEnd, overviewColumns, type OverviewRowCheck, type OverviewRowsWriter } from "./overview-rows.js";
 export { partitionDeclarationProblems, type PartitionDeclarationFields } from "./partition-declarations.js";
+export { bindSearchEntriesHandler, bindFileEntriesHandler, searchEntriesPage, fileEntriesPage } from "./source-pages.js";
+export { fileHandlerDeclarationProblems, isValidFileHandlerExtension, isValidFileHandlerMimeType } from "./file-handler-declarations.js";
+export { manifestSvgIconPaths, uiIconDeclarationProblems } from "./view-placement-declarations.js";
+export { isSafePackagedSvgPath, sanitizeSvgIcon, svgIconToDataUri, sanitizeSvgDataUri, renderPluginIconImg } from "./ui/svg-sanitize.js";
+export { chunkedJsonRoute, dispatchChunkedJsonRoute } from "./chunked-json-route.js";

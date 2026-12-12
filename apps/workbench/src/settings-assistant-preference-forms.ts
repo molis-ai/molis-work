@@ -1,6 +1,8 @@
+import { assistantBudgetFields, budgetMinimum } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
+import { MODEL_IDLE_MINUTES_SCHEMA } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { renderButton, renderSettingRow, renderSettingsSection, renderSwitch, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-function savePreference(kind: "lookback" | "report"): string {
+function savePreference(kind: "lookback" | "report" | "model-idle" | "budgets"): string {
   const reset = renderButton({ label: t.text("workbench.settings-assistant.use-default"), variant: "ghost", size: "sm", attrs: { "data-inherit": true, hidden: true } });
   const save = renderButton({ label: t.text("common.control.save"), variant: "secondary", size: "sm", type: "submit", disabled: true });
   return `${renderSettingRow({ name: "", nameAttrs: { [`data-${kind}-source`]: true }, control: `${reset}${save}` })}
@@ -30,5 +32,22 @@ export function renderAssistantPreferenceForms(): string {
       ${renderSettingRow({ name: text("workbench.settings-assistant.report-timezone"), label: true, control: '<input class="mw-input" name="time_zone" list="assistant-report-zones" required><datalist id="assistant-report-zones"></datalist>' })}
       ${savePreference("report")}</form>`,
   });
-  return lookback + report;
+  const idle = renderSettingsSection({
+    title: text("workbench.settings-assistant.model-idle"), id: "assistant-model-idle-title",
+    body: `<form data-assistant-model-idle>
+      ${renderSettingRow({ name: text("workbench.settings-assistant.model-idle-minutes"), label: true,
+        control: `<input class="mw-input" type="number" name="minutes" min="${MODEL_IDLE_MINUTES_SCHEMA.minimum}" max="${MODEL_IDLE_MINUTES_SCHEMA.maximum}" step="1" required>` })}
+      ${savePreference("model-idle")}</form>`,
+  });
+  const budgets = renderSettingsSection({
+    title: text("workbench.settings-assistant.budgets"), id: "assistant-budgets-title",
+    body: `<form data-assistant-budgets>
+      ${assistantBudgetFields.map(field => renderSettingRow({
+        name: text("workbench.settings-assistant.budget-" + field.replace(/[A-Z]/gu, letter => "-" + letter.toLowerCase())), label: true,
+        control: `<input class="mw-input" type="number" name="${field}" min="${budgetMinimum(field)}" step="1" required>`,
+      })).join("")}
+      <p class="mw-settings-section__note">${t("workbench.settings-assistant.budgets-effect")}</p>
+      ${savePreference("budgets")}</form>`,
+  });
+  return lookback + report + idle + budgets;
 }

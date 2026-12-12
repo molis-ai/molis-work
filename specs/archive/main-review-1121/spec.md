@@ -17,7 +17,7 @@
 | MR21-01 | 定时任务的一轮只发起各项目的 tick、不等它们结束：一个项目长时间的唤醒不挡别的项目下一轮；tick 还在跑的项目不被放去休眠，等它最后一个 tick 结束再问（第 103 批休眠）；停止时仍等所有在跑的 tick | `tests/project-scheduler-retry.test.ts`「MR21-01」 |
 | MR21-02 | 待核对插件事件的确认可以不写理由；工作台不再把界面译文当理由存进记录；写了理由才存（去空白，最多 2000 字） | `tests/plugin-event-recovery.test.ts`「MR21-02」 |
 | MR21-03 | 个人同步云端清理后的本机最终清理接上生产调用方 | 未做，[BL-mr21-personal-purge-finalize](../../backlog/BL-mr21-personal-purge-finalize.md)；`PCSYNC-OPT-16` 改为「部分」 |
-| MR21-04 | 一次放置同时改归属与事项时，先在主线核对事项（可见、权限、上限），核不过就整次拒绝，主人那边什么都不写 | `tests/mainline-items.test.ts` B36F-06 里的 MR21-04 断言 |
+| MR21-04 | 一次放置同时改归属与事项时，先在主线核对事项（目标归属、可见性、排列权限），核不过就整次拒绝，主人那边什么都不写 | `tests/mainline-items.test.ts` B36F-06 里的 MR21-04 断言 |
 | MR21-05 | 页面资源预算只许收紧：已有路由不能少计任何资源，新路由只能列确切资源（不能用前缀、后缀兜住一片） | `tests/page-assets-budget.test.ts` 的 MR21-05 段 |
 | MR21-06 | 资料的阅读位置只读调用者自己的；删除项目不再接管没有回执的暂存目录，原样保留 | `tests/system-materials-actions.test.ts`「MR21-06」、`tests/project-deletion-processes.test.ts`「ARF-1/MR21-06」；[ARF-1](../../architecture-review-fixes/spec.md) 同步改 |
 | MR21-07 | 外壳与画框里 Feed/Inbox 的名字分支彻底泛化，不写死 `/api/stage/feed/objects/` | 外壳一侧随 #2219（H4）搬走；`frame-assets.ts` 与 Goals 画框（`frame-stage.ts`/`frame-blocks.ts`/`frame-container.ts`）于 2026-11-22 改走通用 `data-frame-reading-surface`/`data-frame-reading-object` 与动态 `pluginTitle`（`tests/goals-host-private-paths.test.ts`「MR21-07」、`tests/workbench-frame-container.e2e.test.ts`） |

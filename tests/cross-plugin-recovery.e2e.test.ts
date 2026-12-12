@@ -6,19 +6,21 @@ import { CHARACTER_PLUGIN_ID } from '@molis-ai/molis-work-contracts/modules/char
 import type { PluginInstanceRecord } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { SqlitePluginRuntimeRepository } from '@molis-ai/molis-work-plugin-runtime';
 import { openHomePluginStore } from '@molis-ai/molis-work-app-local-host';
-import { openGoalBrowser } from './fixtures/goal-browser.js';
+import { openGoalBrowser, sharedGoalChrome } from './fixtures/goal-browser.js';
+
+const chrome = sharedGoalChrome();
 import { openTestShelfStore } from './shelf-direct-actions.js';
 
 test('Characters still lists the person\'s drafts in a Home that keeps the removed Characters plugin\'s install record', { timeout: 120_000 }, async t => {
-  const b = await openGoalBrowser(t, true); if (!b) return;
+  const b = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!b) return;
   const personal = openCharacters(b.homeDirectory, 'web-user');
   t.after(() => personal.close());
   const draft = personal.service.create({ title: '升级前的角色草稿', instructions: '保留原有做事方式', host_tools: null });
   // RAC-74: what an install of the Characters plugin left before Characters moved into the Host (CHR-1). Nothing starts or rewrites it;
   // it stays until the maintenance in docs/releases/CHECKLIST.md removes it.
   const left: PluginInstanceRecord = { install_id: 'plugin-install-characters-left', installation_generation: 'generation-1', plugin_id: CHARACTER_PLUGIN_ID,
-    version: '1.6.0', publisher_id: 'io.molis.work', publisher_signature: 'builtin', manifest_digest: 'sha256:left-behind', deployment: 'local',
-    selected_entrypoint: 'builtin', grants: ['artifact:read', 'artifact:write'], execution: 'host', publisher_trust: 'host', state: 'running', recovery_count: 0, last_error_code: null,
+    publisher_id: 'io.molis.work', manifest_digest: 'sha256:left-behind', deployment: 'local',
+    selected_entrypoint: 'builtin', grants: ['artifact:read', 'artifact:write'], execution: 'host', state: 'running', recovery_count: 0, last_error_code: null,
     installed_at: '2026-10-01T00:00:00.000Z', updated_at: '2026-10-01T00:00:00.000Z', uninstalled_at: null, retain_private_data: true };
   // Installations are the Home's one install table (batch 109-3), so that is where such a record is left; a project's library keeps none.
   const installs = openHomePluginStore(b.homeDirectory);
@@ -36,8 +38,8 @@ test('Characters still lists the person\'s drafts in a Home that keeps the remov
 });
 
 test('Shelf saves the last keystroke before returning and keeps a failed draft available to retry', { timeout: 60_000 }, async t => {
-  const b = await openGoalBrowser(t, true); if (!b) return;
-  const { navigate, command, sessionId, origin, projectId, click, evaluate, waitFor } = b;
+  const b = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!b) return;
+  const { navigate, command, sessionId, origin, projectId, evaluate } = b;
   const child = await pluginFrameBrowser(t,b,'shelf');
   const shelf = openTestShelfStore(b.homeDirectory);
   const a = await shelf.admit({ filename: '最后输入.md', bytes: Buffer.from('# A\n原文 A'), mime: 'text/markdown' });
@@ -97,7 +99,7 @@ test('Shelf saves the last keystroke before returning and keeps a failed draft a
 });
 
 test('Schedule keeps the submitting draft stable, retries failures, and opens the created task once', { timeout: 60_000 }, async t => {
-  const b = await openGoalBrowser(t, true); if (!b) return;
+  const b = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!b) return;
   const { navigate, command, sessionId, origin, projectId, click, evaluate, waitFor } = b;
   const child=await pluginFrameBrowser(t,b,'schedule');
   await command('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }, sessionId);
@@ -115,7 +117,7 @@ test('Schedule keeps the submitting draft stable, retries failures, and opens th
     };
 })()`},sessionId);
   await navigate(() => command('Page.navigate', { url: `${origin}/projects/${projectId}/` }, sessionId));
-  await click('[data-plugin-strip] [data-plugin-id=schedule]');
+  await click('[data-plugin-strip] [data-work-surface-open=schedule]');
   await child.click('[data-schedule-new]');
   await child.evaluate(`{ const form = document.querySelector('[data-schedule-create-form]');
     form.elements.title.value = '第二轮交互检查'; form.elements.instructions.value = '仅用于隔离测试'; form.elements.time.value = '23:59';

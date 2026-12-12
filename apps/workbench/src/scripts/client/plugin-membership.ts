@@ -1,3 +1,5 @@
+import { subscribeShellEvents } from "../../browser/shell-event-stream.js";
+
 /**
  * Adding a plugin to the project, or taking it away, without bringing the page back (specs/archive/plugin-picker-dock).
  *
@@ -8,9 +10,13 @@
  * holds (open panes, focus, scroll) is lost. A plugin whose pages fill when the project has it (Feed's) is told what the server
  * renders (molis-work:plugins-changed carries the page) and fills them itself.
  *
- * What cannot be brought in line in place ends the old way, once: a plugin whose page parts cannot be changed after the page
- * loads (RELOAD_ON_MEMBERSHIP_IDS — none today), the page-owner bootstrap appearing or leaving, another part this does not know changed, or a result that does not
- * match what the server renders. The page's state is saved and the page is loaded again.
+ * A page that cannot be read (the Host did not answer) leaves the switcher showing what was saved and says why; nothing is reloaded.
+ * Tiles, stage pages, directory sections, settings rows, non-context side tabs, and dialog choices are all reconciled in place, so
+ * plugin membership changes never reload the shell.
+ *
+ * `restored(stage)`: a project plugin that did not run was started again (restart, release from quarantine) from its stage. The stage
+ * becomes the one the server draws now, in place (the same element, so the pane holding it keeps it), with the directory sections and
+ * settings rows it brings; its view loads as every deferred page does.
  */
 export const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = `(host) => {
   const { route, translate: readText, projectId, saveUiState, showToast } = host;
@@ -20,9 +26,7 @@ export const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = `(host) => {
   const owned = (root = document) => new Set(tiles(root).filter((tile) => !tile.classList.contains('is-available')).map((tile) => tile.dataset.pluginTile));
   let rendered = owned(), revision = document.body.dataset.projectPluginRevision;
   const nameOf = (id) => tileOf(id)?.querySelector('.plugin-rail-item > span')?.textContent || id;
-  const reload = () => { try { saveUiState?.(); } catch { /* Best-effort UI snapshot before reload. */ } location.reload(); };
   const RETAINED_KEY = projectId ? 'molis-work:plugin-retained:' + projectId : '';
-  const TOAST_KEY = projectId ? 'molis-work:plugin-toast:' + projectId : '';
   const readRetained = () => {
     if (!RETAINED_KEY) return new Set();
     try { const raw = JSON.parse(sessionStorage.getItem(RETAINED_KEY) || '[]'); return new Set(Array.isArray(raw) ? raw.filter((id) => typeof id === 'string') : []); } catch { /* best-effort storage */ return new Set(); }
@@ -57,25 +61,13 @@ export const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = `(host) => {
       showToast?.(readText(k === 'ar' ? "workbench.plugin-membership.also-removed-list" : "workbench.plugin-membership.also-added-list", { list }));
     }
   };
-  const keys = (nodes, key) => [...nodes].map(key).join(',');
   // The settings lists (global, and the project's) and their rows: what is loaded into the pages beside them is not theirs.
   const LISTS = ['settings', 'project-settings'];
   const rowsOf = (root, list) => [...root.querySelectorAll('[data-directory-panel="' + list + '"] [data-settings-section]')];
-
-  /* The parts of the page that depend on the project's plugins, as the page shows them: once brought in line they are the server's; if they differ, load again.
-     A removed plugin's side tab, kept and marked by the page itself, is not one of them. */
-  const unfollowed = (root) => [
-    keys(tiles(root), (tile) => tile.dataset.pluginTile),
-    keys(root.querySelectorAll('.directory-content-scroll > *'), (node) => node.dataset.pluginSection || node.dataset.directoryPanel || node.className),
-    keys(LISTS.flatMap((list) => rowsOf(root, list)), (node) => node.dataset.settingsSection),
-    keys(root.querySelectorAll('[data-side-tab]:not([data-side-removed])'), (node) => node.dataset.sideTab),
-  ].join('|');
   // A plugin's stage page. The workbench moves the pages it shows out of the pool, so "there" means anywhere on the page.
   // A stage is a surface not inside another one, on both sides: one a plugin's stage hosts sits in that stage, not directly in the pool.
   const topLevel = (node) => !node.parentElement?.closest('[data-work-surface]');
   const poolOf = (root) => [...root.querySelectorAll('[data-surface-pool] [data-work-surface]')].filter(topLevel);
-  const stageOf = (root, id) => poolOf(root).find((node) => node.dataset.workSurface === id) || null;
-  const livePage = (id) => [...document.querySelectorAll('[data-work-surface="' + CSS.escape(id) + '"]')].filter(topLevel);
 
   const attrs = (live, next, keep = []) => {
     for (const attr of [...live.attributes]) if (!keep.includes(attr.name) && !next.hasAttribute(attr.name)) live.removeAttribute(attr.name);
@@ -99,11 +91,52 @@ export const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = `(host) => {
       if (words && wordsNext) words.textContent = wordsNext.textContent;
     });
   };
+  const patchTiles = (next) => {
+    const container = rail();
+    if (!container) return;
+    const theirs = tiles(next);
+    const keep = new Set(theirs.map((tile) => tile.dataset.pluginTile));
+    for (const tile of tiles()) if (!keep.has(tile.dataset.pluginTile)) tile.remove();
+    theirs.forEach((mate, index) => {
+      const id = mate.dataset.pluginTile;
+      const live = tileOf(id);
+      if (live) { patchTile(live, mate); return; }
+      const later = theirs.slice(index + 1).map((other) => tileOf(other.dataset.pluginTile)).find(Boolean);
+      container.insertBefore(document.importNode(mate, true), later || null);
+    });
+  };
+  // Plugin-contributed side tabs (non-context-owner; context-owner tabs are reconciled by side-panel-context.ts).
+  const patchSideTabs = (next) => {
+    const strip = document.querySelector('[data-side-tabs]'), panel = document.querySelector('[data-side-panel]');
+    if (!strip || !panel) return;
+    const allNext = [...next.querySelectorAll('[data-side-tabs] [data-side-tab]')];
+    const nextPluginTabs = allNext.filter((tab) => tab.hasAttribute('data-side-plugin') && !tab.hasAttribute('data-side-context-owner'));
+    const nextIds = new Set(nextPluginTabs.map((tab) => tab.dataset.sideTab));
+    const itemOf = (tab) => tab.closest('.tab-item') || tab;
+    const bodyOf = (root, id) => [...root.querySelectorAll('[data-side-body]')].find((node) => node.dataset.sideBody === id && !node.hasAttribute('data-side-removed-body'));
+    for (const live of [...strip.querySelectorAll('[data-side-tab][data-side-plugin]:not([data-side-context-owner]):not([data-side-removed]):not([data-side-pane])')]) {
+      const id = live.dataset.sideTab;
+      if (nextIds.has(id)) continue;
+      bodyOf(panel, id)?.remove();
+      itemOf(live).remove();
+    }
+    const liveTabs = () => [...strip.querySelectorAll('[data-side-tab]:not([data-side-removed])')];
+    for (const tab of nextPluginTabs) {
+      const id = tab.dataset.sideTab;
+      if (liveTabs().some((live) => live.dataset.sideTab === id)) continue;
+      const following = allNext.slice(allNext.indexOf(tab) + 1)
+        .map((node) => liveTabs().find((live) => live.dataset.sideTab === node.dataset.sideTab))
+        .find(Boolean);
+      strip.insertBefore(document.importNode(itemOf(tab), true), following ? itemOf(following) : null);
+      const view = bodyOf(next, id);
+      if (view && !bodyOf(panel, id)) panel.append(document.importNode(view, true));
+    }
+  };
   // The stage pages that came with a plugin are put in the pool (they load their client when first shown, as every deferred
   // page does); the ones that went with a plugin are taken out. Pages the page already has are never replaced.
   const stageKey = node => node.dataset.pluginOwner && node.dataset.pluginContribution && node.dataset.pluginSurface
     ? [node.dataset.pluginOwner, node.dataset.pluginContribution, node.dataset.pluginSurface].join(":") : node.dataset.workSurface;
-  const ownerStages = (root, id) => [...root.querySelectorAll('[data-work-surface]')].filter(node => node.dataset.pluginSlot === "workbench.main" ? node.dataset.pluginClient === id : topLevel(node) && node.dataset.workSurface === id);
+  const ownerStages = (root, id) => [...root.querySelectorAll('[data-work-surface]')].filter(node => node.dataset.pluginSlot === "workbench.main" ? node.dataset.pluginOwner === id : topLevel(node) && (node.dataset.pluginOwner === id || node.dataset.installedPlugin === id));
   const patchStages = (next, came, gone) => {
     const livePool = document.querySelector('[data-surface-pool]'); if (!livePool) return;
     for (const id of gone) {
@@ -159,30 +192,13 @@ export const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = `(host) => {
       if (mine.length === theirs.length) mine.forEach((option, at) => { if (option.value === theirs[at].value) attrs(option, theirs[at], ['selected']); });
     });
   };
-  // Shell-drawn plugin styles live in their own link tags so a plugin arriving or leaving brings or takes its sheet in place.
-  const patchShellStyles = async (next) => {
-    const wanted = new Map([...next.querySelectorAll('link[data-plugin-shell-style]')].map((link) => [link.dataset.pluginShellStyle, link]));
-    document.querySelectorAll('link[data-plugin-shell-style]').forEach((link) => {
-      if (!wanted.has(link.dataset.pluginShellStyle)) link.remove();
-    });
-    const pending = [];
-    for (const [id, link] of wanted) {
-      if (document.querySelector('link[data-plugin-shell-style="' + CSS.escape(id) + '"]')) continue;
-      const node = document.importNode(link, true);
-      pending.push(new Promise((done) => { node.addEventListener('load', done, { once: true }); node.addEventListener('error', done, { once: true }); }));
-      document.head.append(node);
-    }
-    if (pending.length) await Promise.all(pending);
-  };
   const fetchPage = async () => {
-    const html=await molisWorkRequest(route('/')+(document.body.dataset.desktopShell==='true'?'?desktop=1':''),{as:'text',headers:{accept:'text/html'}});
+    const html=await molisWorkRequest(route('/'),{as:'text',headers:{accept:'text/html'}});
     return new DOMParser().parseFromString(html,'text/html');
   };
 
   const follow = async (pluginId, adding, quiet) => {
-    let next;
-    try { next = await fetchPage(); } catch { reload(); return; }
-    const ownerBoundaryChanged = Boolean(document.getElementById('molis-work-data')) !== Boolean(next.getElementById('molis-work-data'));
+    const next = await fetchPage();
     const after = owned(next);
     const came = [...after].filter((id) => !rendered.has(id)), gone = [...rendered].filter((id) => !after.has(id));
     const name = nameOf(pluginId);
@@ -196,32 +212,29 @@ export const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = `(host) => {
       : adding ? (wasRetained ? 'readded' : also.length ? 'aa' : '')
       : (gone.includes(pluginId) ? 'removed' : also.length ? 'ar' : '');
     const receipt = kind ? { kind, id: pluginId, name, also } : null;
-    const reloadAfter = () => {
-      if (receipt && TOAST_KEY) try { sessionStorage.setItem(TOAST_KEY, JSON.stringify(receipt)); } catch { /* best-effort storage */ }
-      reload();
-    };
-    const wired = (rail()?.dataset.reloadPlugins || '').split(' ').filter(Boolean);
-    if ([...came, ...gone].some((id) => wired.includes(id))) { reloadAfter(); return; }
     // What leaves is left first: a pane showing it goes back to where it was.
-    gone.forEach((id) => host.leavePlugin?.(id));
-    if (ownerBoundaryChanged) { reloadAfter(); return; }
-    await patchShellStyles(next);
-    const nextTiles = tiles(next);
-    tiles().forEach((tile) => { const mate = nextTiles.find((other) => other.dataset.pluginTile === tile.dataset.pluginTile); if (mate) patchTile(tile, mate); });
+    gone.forEach(id => {
+      const surface = tileOf(id)?.querySelector("[data-work-surface-open]")?.dataset.workSurfaceOpen;
+      if (surface) host.leavePlugin?.(surface);
+    });
+    for (const selector of ['script[data-plugin-directory]', '#workbench-plugin-titles']) {
+      const live = document.querySelector(selector), updated = next.querySelector(selector);
+      if (live && updated) live.textContent = updated.textContent;
+    }
+    patchTiles(next);
     paintRetained();
-    patchStages(next, came, gone); patchSections(next); patchRows(next); patchChoices(next);
+    patchStages(next, came, gone); patchSections(next); patchRows(next); patchSideTabs(next); patchChoices(next);
     host.directoryChanged?.();
-    // The plugins whose pages fill when the project has them fill them now (they are given the page the server renders, and
-    // say so if they could not).
+    // The plugins whose pages fill when the project has them fill them now (they are given the page the server renders).
     const detail = { came, gone, next, failed: false };
     document.dispatchEvent(new CustomEvent('molis-work:plugins-changed', { detail }));
-    if (detail.failed) { reloadAfter(); return; }
-    const same = (a, b) => [...a].sort().join() === [...b].sort().join();
-    // What the page has must now be what the server renders; if it is not, no half-way: load it again.
-    if (!same(owned(), after) || unfollowed(document) !== unfollowed(next) || [...came, ...gone].some((id) => Boolean(stageOf(next, id)) !== (livePage(id).length > 0))) { reloadAfter(); return; }
-    rendered = after; revision = next.body.dataset.projectPluginRevision;
-    try { saveUiState?.(); } catch { /* Best-effort UI snapshot before membership refresh. */ }
-    showReceipt(receipt);
+    rendered = owned(); revision = next.body.dataset.projectPluginRevision;
+    try { saveUiState?.(); } catch { /* Best-effort UI snapshot after membership refresh. */ }
+    if (detail.failed) {
+      if (!quiet) showToast?.(readText("workbench.plugin-membership.refresh-the-project-s-plugins-before-making-another"), true);
+      return;
+    }
+    if (pluginId) showReceipt(receipt);
   };
 
   const save = async (target, pluginId, adding, expectedRevision) => {
@@ -269,7 +282,7 @@ export const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = `(host) => {
         if (outcome.error) showSaved(outcome.result);
         else {
           try { await follow(pluginId, adding, quiet); }
-          catch { reload(); }
+          catch (error) { if (Array.isArray(outcome.result?.plugins)) showSaved(outcome.result); if (!quiet) showToast?.(error, true); }
         }
       } else {
         tile?.classList.toggle('is-available', available);
@@ -286,12 +299,34 @@ export const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = `(host) => {
     chain = operation.catch(() => undefined);
     return operation;
   };
-  paintRetained();
-  if (TOAST_KEY) {
-    try {
-      const pending = sessionStorage.getItem(TOAST_KEY);
-      if (pending) { sessionStorage.removeItem(TOAST_KEY); const parsed = JSON.parse(pending); queueMicrotask(() => showReceipt(parsed)); }
-    } catch { /* best-effort storage */ }
+  // The same queue handles an installation in another window and a membership edit made here.
+  let scheduled = false;
+  const refresh = () => {
+    if (scheduled) return;
+    scheduled = true;
+    chain = chain.then(async () => {
+      scheduled = false;
+      await follow(null, false, true);
+    }).catch(error => showToast?.(error, true));
+  };
+  if (projectId && document.querySelector('meta[name="molis-work-event-cursor"]')) {
+    (${subscribeShellEvents.toString()})({ frame(event) {
+      if (event.kind === 'reset' || (event.kind === 'directory' && (event.partition_id === null || event.partition_id === projectId))) refresh();
+    } }, true);
   }
-  return { change, save };
+  const restored = async (stage) => {
+    const next = await fetchPage();
+    const mate = poolOf(next).find((node) => node.dataset.workSurface === stage.dataset.workSurface);
+    if (mate) {
+      // What the workspace set on the stage where it shows it stays; what the server draws now is added, the placeholder's mark goes.
+      stage.removeAttribute('data-project-plugin-unavailable');
+      for (const attr of [...mate.attributes]) if (attr.name !== 'hidden' && attr.name !== 'class' && stage.getAttribute(attr.name) !== attr.value) stage.setAttribute(attr.name, attr.value);
+      stage.classList.add(...mate.classList);
+      stage.replaceChildren(...[...mate.childNodes].map((node) => document.importNode(node, true)));
+    }
+    patchSections(next); patchRows(next);
+    host.directoryChanged?.();
+  };
+  paintRetained();
+  return { change, save, restored };
 }`;

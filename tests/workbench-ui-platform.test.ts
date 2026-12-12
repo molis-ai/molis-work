@@ -1,7 +1,6 @@
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import type { OwnedUiContribution, StagePagePublisher, UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -11,15 +10,14 @@ import {
   VISUAL_FOUNDATION_STYLES,
 } from "@molis-ai/molis-work-design-system";
 import {
-  BUILTIN_PLUGIN_CATALOG,
   WORKBENCH_UI_SLOTS,
   createWorkbenchUiHost,
   mountContributionsOf,
-  renderMolisWorkPrimitiveCatalog,
   renderWorkbenchDocument,
   renderWorkbenchRefreshDocument,
   renderStagePage,
 } from "@molis-ai/molis-work-app-workbench";
+import { renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench/board";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { surfaceRenderer, surfaceRenderers, type SurfaceCallModel } from "@molis-ai/molis-work-plugin-goals/page";
@@ -177,24 +175,17 @@ test("W5-06 UI Host mounts a surface in the slot its contribution declares, and 
 });
 
 /**
- * Where a surface may mount: a slot the Workbench host offers, or a slot another contribution opens (`descriptor.slots`) when the plugin
- * that contribution belongs to lists the surface's plugin in its Manifest `ui.embedded_plugins`. Anything else is a problem.
+ * Where a surface may mount (`C-10`): strictly a slot the Workbench host offers; plugins never splice HTML into another plugin's slots.
  */
 function surfaceSlotProblems(
   descriptors: readonly { contribution_id: string; plugin_id: string; surfaces?: readonly { surface_id: string; target_slot_id: string }[]; slots: readonly { slot_id: string }[] }[],
-  embeddedBy: ReadonlyMap<string, readonly string[]>,
 ): string[] {
   const offered = new Set(Object.values(WORKBENCH_UI_SLOTS).map((slot) => slot.slot_id));
   const problems: string[] = [];
   for (const descriptor of descriptors) {
     for (const surface of descriptor.surfaces ?? []) {
-      if (offered.has(surface.target_slot_id)) continue;
-      const openers = descriptors.filter((other) => other.slots.some((slot) => slot.slot_id === surface.target_slot_id));
-      if (openers.length === 0) {
-        problems.push(`${descriptor.contribution_id} ${surface.surface_id} declares ${surface.target_slot_id}, which neither the Workbench host offers nor a contribution opens`);
-      } else if (!openers.some((opener) => embeddedBy.get(opener.plugin_id)?.includes(descriptor.plugin_id))) {
-        problems.push(`${descriptor.contribution_id} ${surface.surface_id} declares ${surface.target_slot_id}, opened by ${openers.map((opener) => opener.plugin_id).join(", ")}, whose Manifest ui.embedded_plugins does not list ${descriptor.plugin_id}`);
-      }
+      if ((offered as Set<string>).has(surface.target_slot_id)) continue;
+      problems.push(`${descriptor.contribution_id} ${surface.surface_id} declares ${surface.target_slot_id}, which the Workbench host does not offer`);
     }
   }
   return problems;
@@ -241,32 +232,22 @@ test("RAC-2682 page parts are a synchronous snapshot and overlays belong to the 
   assert.equal(rendered.page?.parts.title, "Original");
   assert.deepEqual(rendered.page?.parts.bootstrap?.value, { text: "original" });
   assert.throws(() => renderStagePage({ ...contribution, render({ model }) {
-    model.page?.publish({ overlays: { before_global_search: "foreign-dialog" } }); return "main";
+    (model as { page?: { publish(v: unknown): void } }).page?.publish({ overlays: { before_global_search: "foreign-dialog" } }); return "main";
   } }, {}, "probe", true), /Page overlay is not declared/);
 });
 
-test("W5-06 every surface a Workbench contribution declares names a slot the Workbench host offers, or one a plugin that embeds it opens", () => {
-  const embeddedBy = new Map(BUILTIN_PLUGIN_CATALOG.map((entry) => [entry.manifest.plugin_uuid, entry.manifest.ui.embedded_plugins ?? []]));
+test("W5-06 C-10 every surface a Workbench contribution declares names a slot the Workbench host offers (no cross-plugin HTML slots)", () => {
   const descriptors = createWorkbenchUiHost().list();
-  assert.deepEqual(surfaceSlotProblems(descriptors, embeddedBy), []);
-  // The Coding page's slots are filled by the browsers it embeds, so the check above is not vacuous for them.
-  assert.ok(descriptors.some((descriptor) => descriptor.surfaces?.some((surface) => surface.target_slot_id === "coding.companion-directory")));
+  assert.deepEqual(surfaceSlotProblems(descriptors), []);
+  assert.equal(descriptors.some((descriptor) => descriptor.surfaces?.some((surface) => surface.target_slot_id === "coding.companion-directory")), false);
 
-  const opens = { contribution_id: "x.opener.ui.v1", plugin_id: "522e9f90-5641-451c-9706-e1141a46031a", slots: [{ slot_id: "x.opener.inner" }] };
-  const embedded = { contribution_id: "x.embedded.ui.v1", plugin_id: "a01abdca-0e66-4322-94ca-a351c770a9e8", slots: [], surfaces: [{ surface_id: "s", target_slot_id: "x.opener.inner" }] };
-  assert.deepEqual(surfaceSlotProblems([opens, embedded], new Map([["522e9f90-5641-451c-9706-e1141a46031a", ["a01abdca-0e66-4322-94ca-a351c770a9e8"]]])), []);
-  // A slot nobody opens stays refused.
-  assert.equal(surfaceSlotProblems([opens, { ...embedded, surfaces: [{ surface_id: "s", target_slot_id: "x.opener.nowhere" }] }], new Map([["522e9f90-5641-451c-9706-e1141a46031a", ["a01abdca-0e66-4322-94ca-a351c770a9e8"]]])).length, 1);
-  // A slot a plugin opens is not open to a plugin its Manifest does not list.
-  assert.equal(surfaceSlotProblems([opens, embedded], new Map([["522e9f90-5641-451c-9706-e1141a46031a", ["x.other"]]])).length, 1);
-  assert.equal(surfaceSlotProblems([opens, embedded], new Map()).length, 1);
+  const foreign = { contribution_id: "x.embedded.ui.v1", plugin_id: "a01abdca-0e66-4322-94ca-a351c770a9e8", slots: [], surfaces: [{ surface_id: "s", target_slot_id: "x.opener.inner" }] };
+  assert.equal(surfaceSlotProblems([foreign]).length, 1);
 });
 
 test("Workbench registers Native Plugin surfaces against stable slots", () => {
   const descriptors = createWorkbenchUiHost().list();
-  for (const id of ["io.molis.work.native.goals.proposal", "io.molis.work.native.goals.decision-results"]) {
-    assert.ok(descriptors.some(item => item.contribution_id === id), `${id} must be registered`);
-  }
+  assert.ok(descriptors.some(item => item.contribution_id === "io.molis.work.native.goals.proposal"), "the Goals proposal surface must be registered");
   const feed = descriptors.find((item) => item.contribution_id === "io.molis.work.native.feed.ui.v1");
   assert.ok(feed);
   assert.deepEqual(
@@ -299,17 +280,7 @@ test("primitive catalog page is a local document with theme controls", () => {
   assert.match(html, /data-primitive="button"/);
 });
 
-test("Design System and Workbench responsibilities have left legacy huge files", () => {
-  const i18nRuntime = readFileSync("apps/workbench/src/i18n.ts", "utf8");
-  const renderer = readFileSync("apps/workbench/src/renderer.ts", "utf8");
-
-  assert.ok(i18nRuntime.split(/\r?\n/u).length < 200);
-  assert.match(renderer, /from "@molis-ai\/molis-work-design-system"/);
-  assert.match(renderer, /renderWorkbenchDocument/);
-  assert.doesNotMatch(renderer, /const CLIENT_SCRIPT =/);
-  assert.doesNotMatch(renderer, /const VISUAL_FOUNDATION_STYLES =/);
-  assert.doesNotMatch(renderer, /SqliteMolisWorkStore|MolisWorkCoordinator/);
-
+test("Design System owns the theme bootstrap, theme client and foundation styles", () => {
   assert.match(THEME_BOOTSTRAP_SCRIPT, /molis-work:theme/);
   assert.match(VISUAL_FOUNDATION_CLIENT_SCRIPT, /data-theme-option/);
   assert.match(VISUAL_FOUNDATION_STYLES, /@media \(prefers-reduced-motion: reduce\)/);

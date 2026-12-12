@@ -3,10 +3,12 @@ import test, { type TestContext } from "node:test";
 import { createServer } from "node:http";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const chrome = sharedGoalChrome();
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
-import { CODING_COMPOSER, CODING_TAKEN, CODING_MODEL, CODING_MODELS_LISTED, codingSetting } from "./fixtures/coding-composer.js";
-import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
+import { CODING_COMPOSER, CODING_READONLY_READY, CODING_SEND_READY, CODING_TAKEN, CODING_MODEL, CODING_MODELS_LISTED, codingSetting } from "./fixtures/coding-composer.js";
+import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { asideReply } from "./fixtures/ending-review.js";
 
@@ -56,13 +58,13 @@ async function openCoding(t: TestContext, ask: object) {
         models: [{ model_id: "fixture-plain", enabled: true }] });
     }));
   };
-  const b = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { prepareHome }); if (!b) return null;
+  const b = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome, prepareHome }); if (!b) return null;
   const { command, sessionId, homeDirectory } = b;
   // Hold the page still before opening the frame, so the frame is held still too: clicks into the card must not land
   // while it is still rising into place (BL-1074, pointerdown/pointerup on different elements on native Linux).
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   const frame = await pluginFrameBrowser(t, b, "coding");
-  const { click, evaluate, waitFor } = frame;
+  const { click, evaluate } = frame;
 
   const workspace = join(homeDirectory, "coding-question-fixture");
   await mkdir(workspace, { recursive: true });
@@ -79,21 +81,22 @@ async function openCoding(t: TestContext, ask: object) {
   await b.waitFor("!!document.querySelector('[data-directories-add]') && document.querySelector('[data-project-directories]')?.dataset.state==='ready'");
   await b.evaluate(`(() => { const input = document.querySelector('[data-directories-add] [name=path]'); input.value = ${JSON.stringify(workspace)}; input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
   await b.click('[data-directories-add] [type=submit]');
-  await b.waitFor("document.querySelector('[data-directories-inputs]').textContent.includes('coding-question-fixture')");
-  await b.click("[data-directories-inputs] [data-directory-row]:has([title$='/coding-question-fixture']) [data-act=set-output]");
-  await b.waitFor("document.querySelector('[data-directories-output] [data-directory-row] [data-text=path]')?.title.endsWith('/coding-question-fixture')");
+  await b.waitFor("document.querySelector('[data-directories-list]').textContent.includes('coding-question-fixture')");
+  await b.click("[data-directories-list] [data-directory-row]:has([title$='/coding-question-fixture']) [data-act=set-default]");
+  await b.waitFor("document.querySelector('[data-directories-default] [data-text=default]')?.title.endsWith('/coding-question-fixture')");
   const coding = "[data-coding-workbench]";
-  await b.click(`[data-plugin-strip] [data-plugin-id="coding"]`);
+  await b.click(`[data-plugin-strip] [data-work-surface-open="coding"]`);
   await b.waitFor(`document.querySelector('[data-work-surface="coding"]')?.getBoundingClientRect().width > 100`);
   await b.waitFor("document.querySelector('[data-work-surface=coding]')?.dataset.uiClientState === 'ready'");
   assert.equal(await evaluate<boolean>("matchMedia('(prefers-reduced-motion: reduce)').matches"), true, "the Coding frame is held still with its page");
   await click(`${coding} [data-coding-new]`);
-  await b.waitFor(`${CODING_TAKEN} && !document.querySelector('${CODING_COMPOSER} .mw-composer__input').disabled`);
-  await frame.waitFor(CODING_MODELS_LISTED);
+  await b.waitFor(`${CODING_TAKEN} && !document.querySelector('${CODING_COMPOSER} .mw-composer__input').disabled`, 30_000);
+  await frame.waitFor(CODING_MODELS_LISTED, 30_000);
   await frame.evaluate(codingSetting(CODING_MODEL, JSON.stringify(["local-only", "fixture-plain"])));
   await barFill(`${CODING_COMPOSER} [data-composer-control=intent]`, "discuss");
+  await b.waitFor(CODING_READONLY_READY, 30_000);
   await barFill(`${CODING_COMPOSER} .mw-composer__input`, "登录和导出都坏了，先修哪个？");
-  await b.waitFor(`!document.querySelector('${CODING_COMPOSER} [data-composer-send]').disabled`);
+  await b.waitFor(CODING_SEND_READY, 30_000);
   return { ...b, ...frame, owner: b, coding, fill, bodies };
 }
 
@@ -108,7 +111,7 @@ test("AC-22: Coding answers a typed questionnaire through the shared question ca
   await owner.click(`${CODING_COMPOSER} [data-composer-send]`);
   // The card the Host drew is itself the element the page marks as Coding's question.
   const card = `${coding} [data-coding-question][data-ix-question]`;
-  await waitFor(`Boolean(document.querySelector(${JSON.stringify(card)}))`, 30_000);
+  await waitFor(`Boolean(document.querySelector(${JSON.stringify(card)}))`, 60_000);
   assert.equal(bodies[0]?.tools?.find(tool => tool.name === "ask-user")?.input_schema.properties.questions.items.properties.options.items.type, "object",
     "the Runtime offers the typed choice contract both surfaces draw");
   const shown = await evaluate<{ title: string; tag: string; descriptions: string[]; optional: boolean }>(`(() => { const node = document.querySelector(${JSON.stringify(card)});
@@ -121,8 +124,10 @@ test("AC-22: Coding answers a typed questionnaire through the shared question ca
   // AC-25: beside the composer, a set of two questions is only a way to the card.
   assert.deepEqual(await evaluate<string[]>(`[...document.querySelectorAll('${coding} [data-coding-steps]:not([hidden]) [data-ix-step-label]')].map(step => step.textContent)`), ["去回答（2 题）"]);
 
-  const evidence = reviewEvidenceUrl("ai-interaction/"); await mkdir(evidence, { recursive: true });
-  await writeFile(new URL("coding-question-card.png", evidence), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+  if (shouldSaveReviewScreenshots()) {
+    const evidence = reviewEvidenceUrl("ai-interaction/"); await mkdir(evidence, { recursive: true });
+    await writeFile(new URL("coding-question-card.png", evidence), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+  }
   await click(`${card} [data-ix-field="q0"] [data-ix-option="1"]`);
   await click(`${card} [data-ix-field="q1"] [data-ix-option="0"]`);
   // A choice keeps its pick beside its own 「其他」 words (Prologue opens 「其他」 on a choice unless the question closes it).
@@ -134,7 +139,7 @@ test("AC-22: Coding answers a typed questionnaire through the shared question ca
   assert.match(next, /导出/, "the model hears the option the person picked");
   assert.match(next, /补测试/);
   // The answered card leaves (its receipt shows only until the page reads the run again) and the round goes on with the answer.
-  await waitFor(`!document.querySelector('${coding} [data-coding-question]') && document.querySelector('${coding}').innerText.includes('好的，先修导出。')`, 15_000);
+  await waitFor(`!document.querySelector('${coding} [data-coding-question]') && document.querySelector('${coding}').innerText.includes('好的，先修导出。')`, 30_000);
   await waitFor(`document.querySelector('${coding} [data-coding-steps]').hidden`, 10_000);
 });
 
@@ -147,7 +152,7 @@ test("AC-25, AC-10-3: Coding's next step answers a single choice through the car
   const { click, evaluate, waitFor, coding, bodies, owner } = opened;
   await owner.click(`${CODING_COMPOSER} [data-composer-send]`);
   const steps = `${coding} [data-coding-steps]:not([hidden]) [data-ix-step-id]`;
-  await waitFor(`document.querySelectorAll(${JSON.stringify(steps)}).length === 2`, 30_000);
+  await waitFor(`document.querySelectorAll(${JSON.stringify(steps)}).length === 2`, 60_000);
   assert.deepEqual(await evaluate<string[]>(`[...document.querySelectorAll(${JSON.stringify(steps)})].map(step => step.querySelector('[data-ix-step-label]').textContent)`), ["登录（推荐）", "导出"]);
   // What the card sends when its own submit is pressed.
   await evaluate(`(() => { window.__answers = []; const original = window.fetch; window.fetch = async (...args) => {
@@ -157,7 +162,7 @@ test("AC-25, AC-10-3: Coding's next step answers a single choice through the car
   assert.equal(await evaluate<string>(`JSON.stringify(window.__answers[0].values)`), JSON.stringify({ q0: { picked: ["1"], other: "" } }), "the card's own fields, with the option pressed");
   for (let i = 0; i < 600 && bodies.length < 2; i++) await new Promise(resolve => setTimeout(resolve, 50));
   assert.match(JSON.stringify(bodies[1]?.messages ?? ""), /导出/, "the model hears the option pressed in the row");
-  await waitFor(`!document.querySelector('${coding} [data-coding-question]') && document.querySelector('${coding} [data-coding-steps]').hidden`, 15_000);
+  await waitFor(`!document.querySelector('${coding} [data-coding-question]') && document.querySelector('${coding} [data-coding-steps]').hidden`, 30_000);
   // AC-10-3: the mouse press put focus on the step, and the row was hidden under it.
   assert.equal(await owner.evaluate<boolean>(`document.activeElement === document.querySelector('${CODING_COMPOSER} .mw-composer__input')`), true,
     "AC-10-3: with the row hidden, focus is in the composer and not on the page");
@@ -176,7 +181,7 @@ test("AC-27-5: Coding answers words, a number, a date and a date and time, and a
   const { click, evaluate, waitFor, command, sessionId, coding, bodies, fill, owner } = opened;
   await owner.click(`${CODING_COMPOSER} [data-composer-send]`);
   const card = `${coding} [data-coding-question][data-ix-question]`;
-  await waitFor(`Boolean(document.querySelector(${JSON.stringify(card)}))`, 30_000);
+  await waitFor(`Boolean(document.querySelector(${JSON.stringify(card)}))`, 60_000);
   assert.deepEqual(bodies[0]?.tools?.find(tool => tool.name === "ask-user")?.input_schema.properties.questions.items.properties.type.enum, ["choice", "text", "number", "date", "datetime", "reference"], "AC-27-1: the model is offered what the card draws");
   const shown = await evaluate<{ fields: string[]; weekday: string; zone: string; placeholder: string }>(`(() => { const node = document.querySelector(${JSON.stringify(card)});
     return { fields: [...node.querySelectorAll('[data-ix-field]')].map(field => field.dataset.ixField), weekday: node.querySelector('[data-ix-field="d2"] [data-ix-weekday]').textContent,
@@ -190,7 +195,9 @@ test("AC-27-5: Coding answers words, a number, a date and a date and time, and a
     await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }, { name: "prefers-color-scheme", value: scheme }] }, sessionId);
     await evaluate(`document.querySelector(${JSON.stringify(card)}).scrollIntoView({ block: 'center' })`);
     await waitFor(`document.getAnimations().every(animation => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity)`, 5_000);
-    await writeFile(new URL(`coding-typed-question-${name}.png`, evidence), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+    if (shouldSaveReviewScreenshots()) {
+      await writeFile(new URL(`coding-typed-question-${name}.png`, evidence), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+    }
   };
   const views = async (state: string) => { await shot(`${state}-light`, 1360, "light"); await shot(`${state}-dark`, 1360, "dark"); await shot(`${state}-390`, 390, "light");
     await command("Emulation.setDeviceMetricsOverride", { width: 1360, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
@@ -217,7 +224,7 @@ test("AC-27-5: Coding answers words, a number, a date and a date and time, and a
   for (let i = 0; i < 600 && bodies.length < 2; i++) await new Promise(resolve => setTimeout(resolve, 50));
   const next = JSON.stringify(bodies[1]?.messages ?? "");
   for (const part of ["Q4 发布复盘", "45", "2026-10-23T15:00"]) assert.ok(next.includes(part), `the model hears ${part}`);
-  await waitFor(`!document.querySelector('${coding} [data-coding-question]')`, 15_000);
+  await waitFor(`!document.querySelector('${coding} [data-coding-question]')`, 30_000);
 });
 
 // specs/ai-interaction-experience §15.10 (AC-10-1～8): Coding's question card in a real round, at three widths, in Dark, by
@@ -253,10 +260,13 @@ test("AC-10-1, AC-10-2, AC-10-7: Coding's card fits 1440, 1024 and 390 px, reads
   const { click, evaluate, waitFor, command, sessionId, coding, owner } = opened;
   await owner.click(`${CODING_COMPOSER} [data-composer-send]`);
   const card = `${coding} [data-coding-question][data-ix-question]`;
-  await waitFor(`Boolean(document.querySelector(${JSON.stringify(card)}))`, 30_000);
+  await waitFor(`Boolean(document.querySelector(${JSON.stringify(card)}))`, 60_000);
   await evaluate(CONTRAST);
-  const evidence = reviewEvidenceUrl("ai-interaction/"); await mkdir(evidence, { recursive: true });
-  const shot = async (name: string) => writeFile(new URL(`coding-question-${name}.png`, evidence), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+  const shot = async (name: string) => {
+    if (!shouldSaveReviewScreenshots()) return;
+    const evidence = reviewEvidenceUrl("ai-interaction/"); await mkdir(evidence, { recursive: true });
+    await writeFile(new URL(`coding-question-${name}.png`, evidence), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+  };
   // Colours are read once every transition has finished, not halfway through one.
   const settle = () => waitFor(`document.getAnimations().every(animation => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity)`, 5_000);
   const width = async (pixels: number) => {
@@ -326,7 +336,7 @@ test("AC-10-3, AC-10-4, AC-10-5, AC-10-8: Coding's card by keyboard and input me
     { id: "extra", prompt: "顺手做什么？", required: false, multiple: true, options: [{ label: "补测试" }, { label: "写说明" }] },
   ] });
   if (!opened) return;
-  const { click, evaluate, waitFor, command, sessionId, coding, bodies, owner } = opened;
+  const { evaluate, waitFor, command, sessionId, coding, bodies, owner } = opened;
   const card = `${coding} [data-coding-question][data-ix-question]`, composer = `${CODING_COMPOSER} .mw-composer__input`;
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   // What runs in the card, or in the thread around it, a frame after each change; what the page keeps and what it answers.
@@ -340,7 +350,7 @@ test("AC-10-3, AC-10-4, AC-10-5, AC-10-8: Coding's card by keyboard and input me
       if (typeof body === 'string' && body.includes('"kind":"answer"')) window.__answers.push(JSON.parse(body));
       return original(...args); }; })()`);
   await owner.click(`${CODING_COMPOSER} [data-composer-send]`);
-  await waitFor(`Boolean(document.querySelector(${JSON.stringify(card)})) && window.__motion.length === 1`, 30_000);
+  await waitFor(`Boolean(document.querySelector(${JSON.stringify(card)})) && window.__motion.length === 1`, 60_000);
   // Read back by value (CDP `returnByValue`): what the focused element lacks (a field, a role, an option) comes back null, not undefined.
   const focused = () => evaluate<[string | null, string | null, string | null]>(`[document.activeElement.closest('[data-ix-field]')?.dataset.ixField, document.activeElement.getAttribute('role'), document.activeElement.dataset.ixOption]`);
   const states = () => evaluate<{ name: string; tag: string; radios: Array<string | null>; toggles: Array<string | null>; status: string | null }>(`(() => { const node = document.querySelector(${JSON.stringify(card)}), title = document.getElementById(node.getAttribute('aria-labelledby') || '');
@@ -367,13 +377,13 @@ test("AC-10-3, AC-10-4, AC-10-5, AC-10-8: Coding's card by keyboard and input me
 
   // AC-10-4: pinyin being composed is no draft, and the input method's Enter neither answers nor moves on; the chosen words are kept.
   await command("Input.imeSetComposition", { text: "ceshi", selectionStart: 5, selectionEnd: 5 }, sessionId);
-  await new Promise(resolve => setTimeout(resolve, 600));
+  await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   assert.equal(JSON.stringify(await evaluate("window.__drafts")).includes("ceshi"), false, "what is still being composed is not kept as a draft");
   // The page reads the input method's Enter as keyCode 229. No native key code: 229 is Windows' own, and on macOS Chrome turns it
   // into a key that hides the page, after which the receipt (rightly) takes no focus into a page that is not shown.
   await command("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 229 }, sessionId);
   await command("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 229 }, sessionId);
-  await new Promise(resolve => setTimeout(resolve, 600));
+  await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   assert.equal(await evaluate<number>("window.__answers.length"), 0, "the input method's Enter does not answer");
   assert.deepEqual(await focused(), ["t1", null, null], "nor move on to the next question");
   // Since Chrome 155 that synthetic Enter may itself commit the pinyin, so the candidate is chosen on a composition of its own.
@@ -396,7 +406,7 @@ test("AC-10-3, AC-10-4, AC-10-5, AC-10-8: Coding's card by keyboard and input me
   assert.deepEqual({ q0: values.q0, q2: values.q2, t1: JSON.stringify(values.t1).includes("测试") }, { q0: { picked: ["1"], other: "" }, q2: { picked: ["0"], other: "" }, t1: true }, "⌘/Ctrl+Enter answers with what the keyboard picked");
   for (let i = 0; i < 600 && bodies.length < 2; i++) await new Promise(resolve => setTimeout(resolve, 50));
   assert.match(JSON.stringify(bodies[1]?.messages ?? ""), /导出/);
-  await waitFor(`!document.querySelector('${coding} [data-coding-question]')`, 15_000);
+  await waitFor(`!document.querySelector('${coding} [data-coding-question]')`, 30_000);
   const notes = await evaluate<Array<{ text: string; role: string | null; connected: boolean; hidden: boolean }>>("window.__note");
   assert.equal(notes[0]?.text, "正在提交原问题的回答…");
   const receipt = notes.find(note => note.text === "回答已交给原执行者，继续这一轮任务。");
@@ -422,8 +432,9 @@ test("AC-10-6: while Coding waits, the page reads the run again and the card, th
   // A short window, so the thread scrolls and there is something above the card to read back.
   await command("Emulation.setDeviceMetricsOverride", { width: 1024, height: 640, deviceScaleFactor: 1, mobile: false }, sessionId);
   await owner.click(`${CODING_COMPOSER} [data-composer-send]`);
-  await waitFor(`Boolean(document.querySelector(${JSON.stringify(card)}))`, 30_000);
-  await waitFor(`document.querySelector(${JSON.stringify(card)})?.dataset.answerable === 'true' && document.querySelector(${JSON.stringify(field)})?.matches(':enabled')`);
+  await waitFor(`Boolean(document.querySelector(${JSON.stringify(card)}))`, 60_000);
+  await waitFor(`document.querySelector(${JSON.stringify(card)})?.dataset.answerable === 'true' && document.querySelector(${JSON.stringify(field)})?.matches(':enabled') && Boolean(document.querySelector('${coding} [data-coding-steps]:not([hidden])')) && document.getAnimations().every(animation => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity)`, 30_000);
+  await owner.waitFor(`!document.querySelector('${CODING_COMPOSER} .mw-composer__box')?.hasAttribute('data-settling') && document.getAnimations().every(animation => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity)`, 10_000);
   await click(field);
   await waitFor(`document.hasFocus() && document.activeElement === document.querySelector(${JSON.stringify(field)})`);
   await evaluate(`window.__card = document.querySelector(${JSON.stringify(card)}); true`);

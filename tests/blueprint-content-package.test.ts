@@ -2,16 +2,16 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
-import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { Blueprint } from "@molis-ai/molis-work-contracts/platform/blueprints";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type Blueprint } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import type { PluginDeclarationProblem, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { HOME_PAGE_CONTENT_TYPE, HOME_PAGE_DRAFT_SCHEMA, homePageActions } from "@molis-ai/molis-work-contracts/services/home";
 import { PluginPackageStore, homeAgentDefinitions, pluginInstallActions, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
 
-import { parseContentPackage, parsePluginManifest, parsePluginPackageManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { CONTENT_PLUGIN_ID, contentPackageParts, contentPayload, signedContentPackage } from "./fixtures/content-package.js";
-import { newPublisher } from "./fixtures/code-package.js";
-import { installedPackageHost } from "./fixtures/signed-package-host.js";
+const SAMPLE_CONTENT_TYPE = "molis.sample-content.v1";
+import { parseContentPackage, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { CONTENT_PLUGIN_ID, contentPackageParts, contentPayload, contentBundle } from "./fixtures/content-package.js";
+import { packageAuthor } from "./fixtures/code-package.js";
+import { installedPackageHost } from "./fixtures/installed-package-host.js";
 
 const titleKey = "meeting-skills.pack.title", alternateKey = "meeting-skills.pack.alternate";
 const title = { key: titleKey };
@@ -22,9 +22,9 @@ function blueprint(language: "zh" | "en" = "zh"): Blueprint {
     title: translated ? { key: alternateKey } : title,
     purpose: { audience: title, work: title, inputs: title, outputs: title, first_result: title },
     parts: [
-      { part_id: "home", required: true, layer: "project", proposal: { kind: "content", type: HOME_PAGE_CONTENT_TYPE, body: translated ? "Outline" : "提纲" } },
+      { part_id: "home", required: true, layer: "project", proposal: { kind: "content", type: SAMPLE_CONTENT_TYPE, body: translated ? "Outline" : "提纲" } },
       { part_id: "policy", required: true, layer: "project", proposal: { kind: "setting", key: "unknown.settings", value: false } },
-      { part_id: "provider", required: false, layer: "project", proposal: { kind: "capability", requires: { capability_id: "future.calendar.read", version: 1, optional: true, reason: "查询空闲" } } },
+      { part_id: "provider", required: false, layer: "project", proposal: { kind: "capability", requires: { capability_id: "future.calendar.read", optional: true, reason: "查询空闲" } } },
       { part_id: "writer", required: true, layer: "project", proposal: { kind: "role", template: {
         title, instructions: translated ? "Write an outline." : "起草提纲。", action_tools: null,
       } } },
@@ -93,7 +93,7 @@ test("SPC-C04: content Manifest limits Blueprint locales to non-default declared
   for (const [prefix, change] of variants) {
     assert.ok(readProblems(() => parsePluginManifest({ ...manifest, ...change })).some(problem => problem.path?.startsWith(prefix)), prefix);
   }
-  for (const field of ["agent", "actions", "settings_entries", "adopts", "databases"]) {
+  for (const field of ["agent", "actions", "settings_entries", "databases"]) {
     assert.match(readProblems(() => parsePluginManifest({ ...manifest, [field]: [] }))[0]!.reason, new RegExp(field));
   }
   assert.match(readProblems(() => parsePluginManifest({ ...manifest, permissions: [{ permission: "store:write", reason: "x" }] }))[0]!.reason, /permissions/);
@@ -117,10 +117,10 @@ test("SPC-C04/SPC-C05: missing and extra files, UTF-8, translation drift and loc
   for (const [field, change] of [
     ["steps[0].title", (value: Blueprint) => { value.steps[0]!.title = { literal: "raw text" }; }],
     ["steps[1].step_id", (value: Blueprint) => { value.steps[1]!.step_id = "other"; }],
-    ["parts[2].proposal.requires.version", (value: Blueprint) => {
+    ["parts[2].proposal.requires.capability_id", (value: Blueprint) => {
       const proposal = value.parts[2]!.proposal;
       assert.equal(proposal.kind, "capability");
-      proposal.requires.version = 2;
+      proposal.requires.capability_id = "other.capability";
     }],
     ["parts[1].proposal.value", (value: Blueprint) => {
       const proposal = value.parts[1]!.proposal;
@@ -145,49 +145,30 @@ test("SPC-C04/SPC-C05: missing and extra files, UTF-8, translation drift and loc
   assert.equal(readProblems(wrongOwner.parse)[0]?.path, "locales/en.json");
 });
 
-test("SPC-C07: public Manifest parsing validates the content adopter's exact local action schemas", () => {
-  const { manifest } = contentPackageParts("example-publisher");
-  manifest.kind = "app";
-  delete manifest.methods;
-  manifest.entrypoints = [{ deployment: "local", entrypoint: "app.js" }];
-  const { saveDraft, read } = homePageActions;
-  const ref = ({ capability_id, version }: ActionDefinition) => ({ capability_id, version });
-  manifest.actions = [saveDraft, read];
-  manifest.permissions = ["home:read", "home:write"].map(permission => ({ permission, reason: "首页内容" }));
-  manifest.adopts = [{ type: HOME_PAGE_CONTENT_TYPE, title: { key: "common.home" }, schema: HOME_PAGE_DRAFT_SCHEMA, adopt: ref(saveDraft), read: ref(read) }];
-  assert.equal(parsePluginManifest(manifest), manifest);
-  assert.equal(readProblems(() => parsePluginPackageManifest(manifest))[0]?.path, "adopts");
-  const [adopter] = manifest.adopts;
-  const wrongAction = { ...manifest, adopts: [{ ...adopter!, adopt: { ...adopter!.adopt, version: 2 } }] };
-  assert.ok(readProblems(() => parsePluginManifest(wrongAction)).some(problem => problem.path === "adopts[0].adopt"));
-  const missingCas = { ...saveDraft, action: { ...saveDraft.action, input_schema: { type: "object" } } };
-  assert.ok(readProblems(() => parsePluginManifest({ ...manifest, actions: [missingCas, read] })).some(problem => problem.path === "adopts[0].adopt"));
-});
-
 test("SPC-C04/SPC-C05: a real signed Blueprint-only package installs with unavailable proposals, while a signed bad translation writes nothing", { timeout: 90_000 }, async t => {
   const h = await installedPackageHost();
   t.after(() => h.close());
-  const publisher = newPublisher();
+  const publisher = packageAuthor();
   const options = { skills: [] };
-  const bad = signedContentPackage(publisher, options, (files, manifest) => {
+  const bad = contentBundle(publisher, options, (files, manifest) => {
     fillPack(files, manifest);
     files["blueprint.en.json"] = JSON.stringify({ ...blueprint("en"), steps: [] });
   });
   const invokePreview = (bundle: typeof bad) => h.client.invoke(h.person, ref(pluginInstallActions.preview), { bundle });
   const records = () => h.host.withProject(h.reference, runtime => pluginInstallRecords(runtime.store.db).list().filter(record => record.plugin_id === CONTENT_PLUGIN_ID));
-  function ref({ capability_id, version }: ActionDefinition) { return { capability_id, version }; }
+  function ref({ capability_id }: ActionDefinition) { return { capability_id }; }
   await assert.rejects(invokePreview(bad), { code: "plugin.declaration_invalid" });
   assert.equal(existsSync(join(h.home, "plugin-packages")), false);
   assert.deepEqual(await records(), []);
 
-  const good = signedContentPackage(publisher, options, (files, manifest) => { delete manifest.methods; fillPack(files, manifest); });
+  const good = contentBundle(publisher, options, (files, manifest) => { delete manifest.methods; fillPack(files, manifest); });
   const preview = await invokePreview(good) as { preview_id: string; skills?: unknown; requires?: unknown };
   assert.equal(preview.skills, undefined);
   assert.equal(preview.requires, undefined, "proposal dependencies are not package requirements");
   await h.client.invoke(h.person, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
   const [installed] = await records();
-  assert.deepEqual([installed?.state, installed?.selected_entrypoint, installed?.execution, installed?.publisher_signature, installed?.grants], ["running", "", "sandbox", publisher.identity, []]);
+  assert.deepEqual([installed?.state, installed?.selected_entrypoint, installed?.execution, installed?.plugin_id, installed?.grants], ["running", "", "sandbox", CONTENT_PLUGIN_ID, []]);
   assert.deepEqual(homeAgentDefinitions(h.home).methods().filter(method => method.owner_id === CONTENT_PLUGIN_ID), []);
-  const { packaged } = new PluginPackageStore(h.home).load(CONTENT_PLUGIN_ID, publisher.identity, "1.0.0");
+  const { packaged } = new PluginPackageStore(h.home).load(CONTENT_PLUGIN_ID);
   assert.deepEqual(packaged?.blueprint, { default: blueprint(), others: [{ locale: "en", blueprint: blueprint("en") }] });
 });

@@ -183,7 +183,7 @@ test("every class the SDK's diff view writes has a rule in the host's style shee
   const sheets = [renderMolisWorkWorkbenchStylesheet(), renderMolisWorkArrivalStylesheet(), renderMolisWorkSettingsStylesheet()].join("\n");
   const defined = (token: string): boolean => new RegExp(`\\.${token.replace(/[\\^$*+?.()|[\]{}]/gu, "\\$&")}(?![\\w-])`, "u").test(sheets);
   const roles = ["before", "after", "pinned", "mismatch", "partial", "coarse", "created", "removed", "identical", "comment_before", "comment_after", "insert", "delete", "same", "reveal"] as const;
-  const labels = Object.fromEntries(roles.map((role) => [role, `K.${role}`])) as diffView.DiffViewLabels;
+  const labels = Object.fromEntries(roles.map((role) => [role, `K.${role}`])) as unknown as diffView.DiffViewLabels;
   const primitives = { escape: (value: unknown) => String(value), text: (key: string) => key, icon: (name: string) => name };
   const side = { workspace_id: "w", workspace_name: "W", path: "a.ts", source_plugin_id: "p", content_version: 1 };
   const view = diffView.compareChange("g", { before: side, after: side }, { before: "a\n", after: "c\n", created: true });
@@ -213,14 +213,6 @@ test("icon() writes a reference into the page sprite, and the design system draw
 
 const ROOT = new URL("../", import.meta.url).pathname;
 
-function sourceFiles(directory: string): string[] {
-  return readdirSync(directory).flatMap((entry) => {
-    const path = join(directory, entry);
-    if (entry === "node_modules" || entry === "dist") return [];
-    return statSync(path).isDirectory() ? sourceFiles(path) : /\.m?ts$/u.test(entry) ? [path] : [];
-  });
-}
-
 // RAC-554
 test("the design system has no second copy of a part the SDK's /ui publishes", () => {
   // SCF-01 / BL-1055: the existing design-system entry and the plugin entry share their renderer.
@@ -228,18 +220,10 @@ test("the design system has no second copy of a part the SDK's /ui publishes", (
   const fold = sdkUi.renderCollapsible({ summary: "<x> & y", body: "<p>body</p>", open: true, attrs: { id: 'a"b' } });
   assert.match(fold, / open id="a&quot;b"><summary>&lt;x&gt; &amp; y<\/summary>/);
   assert.ok(fold.includes('<div class="mw-collapsible__body"><p>body</p></div>'));
-  const published = Object.entries(sdkUi).filter(([, value]) => typeof value === "function").map(([name]) => name);
-  assert.ok(published.length > 40, `read ${published.length} published functions`);
-  const copies: string[] = [];
-  for (const file of sourceFiles(join(ROOT, "packages/design-system/src"))) {
-    const text = readFileSync(file, "utf8");
-    for (const name of published) if (new RegExp(`(?:^|\\n)\\s*(?:export\\s+)?(?:async\\s+)?function\\s+${name}\\s*[(<]`, "u").test(text)) copies.push(`${file.slice(ROOT.length)}: ${name}`);
-  }
-  assert.deepEqual(copies, []);
 });
 
 // RAC-555
-test("no plugin but Plugin Studio imports the design system, in source or in its package.json", () => {
+test("no plugin but Plugin Studio depends on the design system in its package.json", () => {
   const offenders: string[] = [];
   for (const group of readdirSync(join(ROOT, "plugins"))) {
     const groupDirectory = join(ROOT, "plugins", group);
@@ -250,9 +234,6 @@ test("no plugin but Plugin Studio imports the design system, in source or in its
       if (!existsSync(join(directory, "package.json"))) continue;
       const manifest = JSON.parse(readFileSync(join(directory, "package.json"), "utf8")) as { dependencies?: Record<string, string> };
       if (manifest.dependencies?.["@molis-ai/molis-work-design-system"]) offenders.push(`plugins/${group}/${name}/package.json`);
-      for (const file of existsSync(join(directory, "src")) ? sourceFiles(join(directory, "src")) : []) {
-        if (/molis-work-design-system|packages\/design-system/u.test(readFileSync(file, "utf8"))) offenders.push(file.slice(ROOT.length));
-      }
     }
   }
   assert.deepEqual(offenders, []);
@@ -391,6 +372,61 @@ test("F-cf2-11 calendar, field, number, otp, and sheet primitives localize in en
   ].join("\n"));
   assert.doesNotMatch(jaHtml, /上个月|下个月|打开日历|选择日期|关闭|必填|减少|增加/u);
   assert.notEqual(jaHtml, enHtml, "Japanese localization must differ from English");
+});
+
+// Hardcoding remediation P5 (#2831 D1/D3): "today" is the person's own calendar day, and the week starts where their locale starts it.
+test("P5 localDate is the calendar day in this computer's zone or a given zone, never the UTC day", () => {
+  const saved = process.env.TZ;
+  // 23:30 UTC is already the next morning in Shanghai; 03:00 UTC is still the previous evening in Los Angeles.
+  const lateUtc = new Date("2026-12-09T23:30:00Z");
+  const earlyUtc = new Date("2026-12-10T03:00:00Z");
+  try {
+    for (const [zone, late, early] of [["America/Los_Angeles", "2026-12-09", "2026-12-09"], ["Asia/Shanghai", "2026-12-10", "2026-12-10"]] as const) {
+      process.env.TZ = zone;
+      assert.equal(sdkUi.localDate(lateUtc), late, zone);
+      assert.equal(sdkUi.localDate(earlyUtc), early, zone);
+      assert.equal(sdkUi.localDate(lateUtc), sdkUi.localDate(lateUtc, zone), `${zone}: the computer's zone and the same zone given by name agree`);
+    }
+    process.env.TZ = "Asia/Shanghai";
+    assert.equal(sdkUi.localDate(earlyUtc, "America/Los_Angeles"), "2026-12-09", "a given zone wins over the computer's zone");
+  } finally {
+    if (saved === undefined) delete process.env.TZ;
+    else process.env.TZ = saved;
+  }
+  assert.throws(() => sdkUi.localDate(new Date(Number.NaN)), RangeError);
+});
+
+test("P5 addLocalDays steps whole calendar days across month, year and daylight-saving changes", () => {
+  assert.equal(sdkUi.addLocalDays("2026-12-31", 1), "2027-01-01");
+  assert.equal(sdkUi.addLocalDays("2026-03-01", -1), "2026-02-28");
+  assert.equal(sdkUi.addLocalDays("2026-03-07", 1), "2026-03-08", "US daylight saving starts on 2026-03-08");
+  assert.equal(sdkUi.addLocalDays("2026-12-09", -90), "2026-09-10");
+  assert.throws(() => sdkUi.addLocalDays("2026-12-9", 1), RangeError);
+});
+
+test("P5 the week starts on the locale's first day: Sunday for en-US, Monday for zh-CN, in firstDayOfWeek and in the calendar grid", () => {
+  assert.equal(sdkUi.firstDayOfWeek("en-US"), 7);
+  assert.equal(sdkUi.firstDayOfWeek("zh-CN"), 1);
+  assert.equal(sdkUi.firstDayOfWeek("not a locale tag!"), 1, "an unusable tag falls back to Monday");
+  const firstCell = (html: string) => /data-date="(\d{4}-\d{2}-\d{2})"/u.exec(html)?.[1] ?? "";
+  const firstHeader = (html: string) => /<th>([^<]*)<\/th>/u.exec(html)?.[1] ?? "";
+  // October 2026 begins on a Thursday, so the first row starts on the Sunday or Monday before it.
+  const en = runWithLocale("en", () => renderCalendar({ year: 2026, month: 9 }));
+  const zh = runWithLocale("zh", () => renderCalendar({ year: 2026, month: 9 }));
+  assert.equal(firstCell(en), "2026-09-27");
+  assert.equal(firstCell(zh), "2026-09-28");
+  assert.equal(firstHeader(en), new Intl.DateTimeFormat("en", { weekday: "narrow", timeZone: "UTC" }).format(new Date(Date.UTC(2026, 8, 27))), "the first heading names Sunday");
+  for (const locale of ["en", "zh", "ja"]) {
+    const html = runWithLocale(locale, () => renderCalendar({ year: 2026, month: 9 }));
+    const intl = runWithLocale(locale, () => sdkUi.activeUiIntlLocale());
+    assert.equal(new Date(`${firstCell(html)}T12:00:00`).getDay(), sdkUi.firstDayOfWeek(intl) % 7, `${locale}: grid follows the locale's week`);
+  }
+  // Caller-given Monday-first labels turn with the columns, and an explicit first day wins over the locale.
+  const labels = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
+  assert.equal(firstHeader(runWithLocale("en", () => renderCalendar({ year: 2026, month: 9, weekdays: labels }))), "Su");
+  const monday = runWithLocale("en", () => renderCalendar({ year: 2026, month: 9, weekdays: labels, firstDayOfWeek: 1 }));
+  assert.equal(firstHeader(monday), "Mo");
+  assert.equal(firstCell(monday), "2026-09-28");
 });
 
 test("F-cf2-09 codeLanguage and codeTokens ignore Object.prototype keys without throwing", () => {

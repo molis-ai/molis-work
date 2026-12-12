@@ -1,4 +1,4 @@
-import { ActionError, actionReachesAudience, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProvider, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionReachesAudience, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProvider, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { CapabilityRegistry } from "./capability-registry.js";
 import { callerSees } from "./action-execution-context.js";
@@ -20,25 +20,14 @@ export interface RetainedActionDirectory {
  * Every check is made on the registry's own frozen descriptors before anything is returned; the rows share those declarations
  * (`action`, `provider`), which stay frozen. `also` narrows further, as the directory's visibility does.
  */
-function homePageAllows(d: Readonly<HostCapabilityDescriptor>, context: ActionCallContext): boolean {
-  const homePage = context.home_page;
-  if (!homePage) return true;
-  if (context.project_id !== homePage.project_id) return false;
-  if (d.action_provider?.project_id && d.action_provider.project_id !== homePage.project_id) return false;
-  if (!d.action?.audiences.includes("plugin")) return false;
-  if (homePage.kind === "home-page-preview" && d.operation !== "query") return false;
-  return true;
-}
-
 export function registeredActionMetadata(registry: Pick<CapabilityRegistry<ActionCallContext>, "descriptors">, context: ActionCallContext,
-  also?: (definition: ActionDefinition, provider: ActionProvider) => boolean): RegisteredActionMetadata[] {
+  also?: (definition: ActionDefinition, provider: ActionProvider) => boolean, registrations: "offered" | "refused" = "offered"): RegisteredActionMetadata[] {
   const listed = (d: Readonly<HostCapabilityDescriptor>) => {
     const provider = d.action_provider;
     return !!d.action && !!provider && !!context.actor_id && (!provider.project_id || provider.project_id === context.project_id)
-      && homePageAllows(d, context)
       && actionReachesAudience(d.action, context.audience) && (!also || also(d as ActionDefinition, provider));
   };
-  return registry.descriptors(listed).map(definition => ({ capability_id: definition.capability_id, version: definition.version,
+  return registry.descriptors(listed, registrations, context.project_id).map(definition => ({ capability_id: definition.capability_id,
     operation: definition.operation as ActionView["operation"], action: definition.action!, provider: definition.action_provider! }));
 }
 
@@ -49,12 +38,11 @@ export function registeredOneActionMetadata(
   reference: ActionReference,
   also?: (definition: ActionDefinition, provider: ActionProvider) => boolean,
 ): RegisteredActionMetadata | undefined {
-  const descriptor = registry.descriptor(reference, context.project_id, callerSees(context)), provider = descriptor?.action_provider;
+  const descriptor = registry.descriptor(reference, context.project_id, callerSees(context), "offered"), provider = descriptor?.action_provider;
   if (!descriptor?.action || !provider || !context.actor_id || (provider.project_id && provider.project_id !== context.project_id)
-    || !homePageAllows(descriptor, context)
     || !actionReachesAudience(descriptor.action, context.audience)
     || (also && !also(descriptor as ActionDefinition, provider))) return undefined;
-  return { capability_id: descriptor.capability_id, version: descriptor.version,
+  return { capability_id: descriptor.capability_id, 
     operation: descriptor.operation as ActionView["operation"], action: descriptor.action, provider };
 }
 
@@ -77,6 +65,51 @@ export function discoveredActionViews(registry: CapabilityRegistry<ActionCallCon
   });
 }
 
+/** Non-blocking counterpart to `discoveredActionViews`: binds tokens upfront, then evaluates plugin availability stubs concurrently without `Atomics.wait`. */
+export async function discoveredActionViewsAsync(
+  registry: CapabilityRegistry<ActionCallContext>,
+  caller: ActionCallContext,
+  metadata: readonly RegisteredActionMetadata[],
+  observe?: ObserveActionRegistration,
+): Promise<ActionView[]> {
+  const tokens = observe && metadata.map(row => registry.registrationToken({ ...row, action_provider: row.provider }));
+  const pending: Array<ActionView | Promise<ActionView>> = [];
+  try {
+    for (let index = 0; index < metadata.length; index++) {
+      const row = metadata[index]!;
+      const ref = { ...row, action_provider: row.provider };
+      const availability = registry.availabilityAsync(caller, ref);
+      const finalize = (state: ActionAvailability): ActionView => {
+        const view = { ...row, availability: state };
+        if (observe) {
+          const token = tokens?.[index];
+          observe(view, () => {
+            if (!token || registry.registrationToken(ref) !== token) {
+              throw new ActionError("actions.provider_changed", "原目录的能力已停用或重新加载");
+            }
+          });
+        }
+        return view;
+      };
+      pending.push(
+        typeof (availability as PromiseLike<ActionAvailability>).then === "function"
+          ? (availability as Promise<ActionAvailability>).then(finalize)
+          : finalize(availability as ActionAvailability),
+      );
+    }
+  } catch (error) {
+    await Promise.allSettled(pending);
+    throw error;
+  }
+  const settled = await Promise.allSettled(pending);
+  const views: ActionView[] = [];
+  for (const entry of settled) {
+    if (entry.status === "rejected") throw entry.reason;
+    views.push(entry.value);
+  }
+  return views;
+}
+
 /** The directory producer invokes the observer synchronously as it constructs its original rows. */
 export function sampleRetainedActionDirectory(discover: (observe: ObserveActionRegistration) => ActionView[],
   retain: NonNullable<ActionExecutionContext["retainAuthority"]>): RetainedActionDirectory {
@@ -85,7 +118,7 @@ export function sampleRetainedActionDirectory(discover: (observe: ObserveActionR
   const active = new Set<Check>();
   const views = discover((view, assertRegistration) => {
     if (!view.availability.available) return;
-    const exact = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+    const exact = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
     try {
       assertRegistration();
       const authority = retain([exact]);
@@ -99,6 +132,45 @@ export function sampleRetainedActionDirectory(discover: (observe: ObserveActionR
   const assertCurrent = (checks: Iterable<Check>) => {
     for (const check of checks) check.assertAuthority();
     // Availability and authority callbacks can replace a row already checked above.
+    for (const check of checks) check.assertRegistration();
+  };
+  const select = (selected: readonly ActionView[]) => selected.map(view => {
+    const guard = guards.get(view);
+    if (!guard) throw new ActionError("actions.forbidden", "只能保留本次目录可用的能力");
+    return guard;
+  });
+  const assertActive = () => assertCurrent(active);
+  return { views, retain: selected => {
+    for (const check of select(selected)) active.add(check);
+    return assertActive;
+  }, pin: selected => {
+    const checks = select(selected);
+    return () => assertCurrent(checks);
+  } };
+}
+
+/** Non-blocking counterpart to `sampleRetainedActionDirectory` for async discovery passes. */
+export async function sampleRetainedActionDirectoryAsync(
+  discover: (observe: ObserveActionRegistration) => Promise<ActionView[]>,
+  retain: NonNullable<ActionExecutionContext["retainAuthority"]>,
+): Promise<RetainedActionDirectory> {
+  type Check = { assertAuthority(): void; assertRegistration(): void };
+  const guards = new Map<ActionView, Check>();
+  const active = new Set<Check>();
+  const views = await discover((view, assertRegistration) => {
+    if (!view.availability.available) return;
+    const exact = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
+    try {
+      assertRegistration();
+      const authority = retain([exact]);
+      assertRegistration();
+      guards.set(view, { assertAuthority: authority.assertCurrent, assertRegistration });
+    } catch (error) {
+      guards.set(view, { assertAuthority: () => { throw error; }, assertRegistration });
+    }
+  });
+  const assertCurrent = (checks: Iterable<Check>) => {
+    for (const check of checks) check.assertAuthority();
     for (const check of checks) check.assertRegistration();
   };
   const select = (selected: readonly ActionView[]) => selected.map(view => {

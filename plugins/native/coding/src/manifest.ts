@@ -1,19 +1,21 @@
 import { memoryLearningActions } from "@molis-ai/molis-work-contracts/services/memory";
-import { ACCEPTANCE_READ_PERMISSION, acceptanceActions } from "@molis-ai/molis-work-contracts/modules/acceptance";
-import { searchActions, SEARCH_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/search";
-import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
-import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { CHUNKED_JSON_POST_BYTES } from "@molis-ai/molis-work-plugin-sdk/chunked-json";
+import { ACCEPTANCE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/modules/acceptance";
+import { SEARCH_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/search";
+
+
 import { HOST_AGENT_CONTINUATION_READY_EVENT, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { agentHostCapabilities, agentOfferActions } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { agentCollaborationActions } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { agentInputActions } from "@molis-ai/molis-work-contracts/services/agent-inputs";
-import { projectDirectoryActions, projectSettingsCapabilities } from "@molis-ai/molis-work-contracts/modules/projects";
-import { GOALS_ACTIONS } from "./goals-actions.js";
-import { GIT_ACTIONS, GIT_PLUGIN_ID } from "./git-actions.js";
-import { KNOWLEDGE_READ_PERMISSION, knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
-import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { SKILLS_READ_PERMISSION, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
-import { PROMPT_COMMANDS_READ_PERMISSION, personalPromptCommandsCapability, projectPromptCommandsCapability } from "@molis-ai/molis-work-contracts/services/prompt-commands";
+
+
+
+
+
+import { GIT_PLUGIN_ID } from "./git-actions.js";
+import { KNOWLEDGE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/knowledge";
+
+import { SKILLS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/skills";
+import { PROMPT_COMMANDS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/prompt-commands";
+import { PLUGIN_VCS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import { CODING_GOAL_CONTEXT_TYPE, CODING_PLAN_TYPE } from "./artifacts.js";
 import {
   CODING_CHANGESET_TYPE,
@@ -21,7 +23,6 @@ import {
   CODING_REPORT_TYPE,
 } from "./artifacts.js";
 import { CODING_RUN_UPDATED_EVENT, CODING_FILE_CHANGED_EVENT, CODING_PREFERENCE_EVENT, CODING_WORKSPACE_INVALIDATED_EVENT } from "./events.js";
-import { CODING_PUBLISHER_BINDING } from "./identity.js";
 import { codingAgentManifest } from "./roles.js";
 import { CODING_SETTINGS_UI_CONTRIBUTION_ID, CODING_UI_CONTRIBUTION_ID } from "./ui.js";
 import { CODING_ACTIONS, codingOnboardingTake } from "./route-actions.js";
@@ -55,13 +56,12 @@ export const CODING_PROJECT_PLUGIN_ID = "coding";
  */
 export const codingManifest: PluginManifest = {
   plugin_uuid: CODING_PLUGIN_ID,
-  version: "0.1.0",
   name: "Coding",
   sync: codingSync,
   summary: "与 Agent 协作编写代码，完整记录每一轮。", summary_text: { key: "coding.directory.summary" },
   kind: "app",
   memory_scene: "coding",
-  publisher: { publisher_id: "molis", signature: CODING_PUBLISHER_BINDING },
+  publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   // Parallel writers' worktrees and their integration are Git's (batch 109-2): enabling Coding enables Git with it, and without Git a
   // round writes in the main workspace one step after another.
@@ -77,6 +77,9 @@ export const codingManifest: PluginManifest = {
     { permission: PROMPT_COMMANDS_READ_PERMISSION, reason: "可选：列出你自己在家目录 .molis/commands 与 .claude/commands 里写的命令；命令只是一段提示文字，不带任何权限", reason_text: { key: "coding.permission.prompt-commands-read.reason" } },
     { permission: SKILLS_READ_PERMISSION, reason: "列出能力库里供 Coding 使用的技能，并按本轮选择读取正文", reason_text: { key: "coding.permission.skills-read.reason" } },
     { permission: "storage:private", reason: "保存编码会话的未发送草稿与会话设置", reason_text: { key: "coding.permission.storage-private.reason" } },
+    // Coding drives Git's actions that run git or gh, so it holds vcs:run itself; with no `vcs` it has no git service of its own (batch 113
+    // #2627, coordinator ruling 12-05, not the user's words).
+    { permission: PLUGIN_VCS_PERMISSION, reason: "让 Git 替你看项目仓库、建独立工作树并整合结果；git 由 Git 插件在你的电脑上运行", reason_text: { key: "coding.permission.vcs-run.reason" } },
     {
       permission: "artifact:write",
       reason: "把变更集、报告与图发布为带来源和版本的项目成果",
@@ -85,46 +88,16 @@ export const codingManifest: PluginManifest = {
     { permission: "workspace:read", reason: "读取已关联项目目录里的目录与文本，用于任务中 @ 提到的文件与目录", reason_text: { key: "coding.permission.workspace-read.reason" } },
     { permission: "materials:read", reason: "把你贴进来的图片存成这次对话的附件，随本轮发给模型", reason_text: { key: "coding.permission.materials-read.reason" } },
     { permission: "model:read", reason: "读取全局模型设置里可用的模型，供每一轮选用；不发起模型请求", reason_text: { key: "coding.permission.model-read.reason" } },
-    // The round's model call is the Agent runtime's; `model:invoke` covers only Coding's two explicit drafts (`agent.draft-text`):
-    // the commit message and the digest of earlier rounds. Turned off, only those two stop (PG-035).
-    { permission: "model:invoke", reason: "可选：起草提交说明与历史摘要（仅在你显式触发时调用）", reason_text: { key: "coding.permission.model-invoke.reason" } },
+    // The round's model call is the Agent runtime's; `model:invoke` covers only Coding's three drafts (`agent.draft-text`): the
+    // commit message, the digest of earlier rounds and the title of an untitled session. Turned off, only those three stop (PG-035).
+    { permission: "model:invoke", reason: "可选：起草提交说明与历史摘要，并给未命名的会话起标题", reason_text: { key: "coding.permission.model-invoke.reason" } },
   ],
   capabilities: {
     provides: [],
-    consumes: [
-      memoryLearningActions.enqueue.capability_id, memoryLearningActions.form.capability_id,
-      searchActions.references.capability_id, "goals.subject.read", "goals.search.entries", acceptanceActions.read.capability_id,
-      // The embedded Git shows a file's changes through Diff, under this page.
-      "diff.state",
-      "git.state", "git.select-diff", "git.prepare-index", "git.results", "git.summary", "git.pr-support", "git.conflict", "git.operations", "git.prepare-operation", "git.save-result",
-      ...Object.values(agentHostCapabilities).map((entry) => entry.capability_id),
-      ...Object.values(agentCollaborationActions).map((entry) => entry.capability_id),
-      ...Object.values(agentInputActions).map((entry) => entry.capability_id),
-      ...Object.values(agentOfferActions).map((entry) => entry.capability_id),
-      ...Object.values(GOALS_ACTIONS).map(entry => entry.capability_id),
-      // The person's roles (one catalog read) and the role a session with no choice of its own gets (role-service-design §5).
-      characterRoleActions.list.capability_id,
-      characterRoleActions.resolve.capability_id,
-      knowledgeActions.read.capability_id,
-      knowledgeActions.list.capability_id,
-      // A folder file, a quote or a snapshot chosen as a round's material is read through the platform's materials service.
-      materialsActions.read.capability_id,
-      // The files face opens a folder file as the platform's 「打开资料」, then shows it in the side panel's reader.
-      materialsActions.open.capability_id,
-      skillCatalogActions.list.capability_id,
-      skillCatalogActions.readBodies.capability_id,
-      projectDirectoryActions.get.capability_id,
-      personalPromptCommandsCapability.capability_id,
-      projectPromptCommandsCapability.capability_id,
-      workspaceReadActions.file.capability_id,
-      projectSettingsCapabilities.runtime.capability_id,
-      // Git's repository read and its parallel writers (batch 109-2): each call first asks whether Git answers (`git-actions.ts`).
-      ...Object.values(GIT_ACTIONS).map(entry => entry.capability_id),
-    ],
   },
   // The run report is the version people keep; plans, goal context, change sets and diagrams are exchange data.
   artifacts: {
-    produces: [{ artifact_type_id: CODING_REPORT_TYPE, schema_version: 1, title: "Coding 执行报告", title_text: { key: "coding.artifacts.type-title" }, searchable_fields: ["task", "model_answer", "body_markdown"], preview: { capability_id: "coding.artifacts.preview", version: 1 }, copy_out: true }],
+    produces: [{ artifact_type_id: CODING_REPORT_TYPE, schema_version: 1, title: "Coding 执行报告", title_text: { key: "coding.artifacts.type-title" }, searchable_fields: ["task", "model_answer", "body_markdown"], preview: { capability_id: "coding.artifacts.preview" }, copy_out: true }],
     consumes: [CODING_REPORT_TYPE].map(artifact_type_id => ({ artifact_type_id, schema_version: CODING_ARTIFACT_SCHEMA_VERSIONS[artifact_type_id]! })),
   },
   // A change set is text a person may copy out of the project (Shelf takes it); the rest stays exchange data.
@@ -178,11 +151,12 @@ export const codingManifest: PluginManifest = {
     { route_id: "coding.command-subtask", method: "POST", path: "/sessions/:sessionId/runs/:runId/subagents/:childId/conversation" },
     { route_id: "coding.evaluate-step", method: "POST", path: "/sessions/:sessionId/runs/:runId/steps/:stepId" },
     { route_id: "coding.writer-directories", method: "GET", path: "/workspaces/:workspaceId/writers" },
+    { route_id: "coding.remove-writer-directory", method: "POST", path: "/workspaces/:workspaceId/writers/:worktreeId/remove" },
     { route_id: "coding.prepare-writer-directory", method: "POST", path: "/workspaces/:workspaceId/writers" },
     { route_id: "coding.read-integration", method: "GET", path: "/sessions/:sessionId/runs/:runId/subagents/:childId/integration" },
-    { route_id: "coding.prepare-integration", method: "POST", path: "/sessions/:sessionId/runs/:runId/subagents/:childId/integration" },
+    { route_id: "coding.prepare-integration", method: "POST", path: "/sessions/:sessionId/runs/:runId/subagents/:childId/integration", max_body_bytes: CHUNKED_JSON_POST_BYTES },
     { route_id: "coding.read-worktree-integration", method: "GET", path: "/sessions/:sessionId/worktrees/:worktreeId/integration" },
-    { route_id: "coding.prepare-worktree-integration", method: "POST", path: "/sessions/:sessionId/worktrees/:worktreeId/integration" },
+    { route_id: "coding.prepare-worktree-integration", method: "POST", path: "/sessions/:sessionId/worktrees/:worktreeId/integration", max_body_bytes: CHUNKED_JSON_POST_BYTES },
     { route_id: "coding.control-subagent", method: "POST", path: "/sessions/:sessionId/runs/:runId/subagents/:childId" },
     { route_id: "coding.read-plan", method: "GET", path: "/sessions/:sessionId/plan" },
     { route_id: "coding.save-plan", method: "POST", path: "/sessions/:sessionId/plan" },
@@ -265,7 +239,7 @@ export const codingManifest: PluginManifest = {
         ],
       }],
     },
-    embedded_plugins: ["920e5488-c8d1-41dc-a336-5bcfd3581a69", "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb"],
+    style_features: ["composer", "command-and-review", "companion-panels", "settings-document", "input-receipts", "interaction"],
     contributions: [CODING_UI_CONTRIBUTION_ID, CODING_SETTINGS_UI_CONTRIBUTION_ID],
     views: [
       // Session changes arrive as notices (the store tells them, plugin.ts). The page reads again itself each time it is shown; on focus

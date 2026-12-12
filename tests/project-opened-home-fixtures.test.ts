@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
@@ -65,7 +66,7 @@ async function changeDirectories(f: Home, projectId: string, change: string, inp
   const { revision } = await directories(f, projectId);
   return f.web.post<ProjectDirectories>(`/projects/${projectId}/api/project-settings/directories`, { change, input: { ...input, expected_revision: revision } });
 }
-const outputOf = (folders: ProjectDirectories) => folders.directories.find(row => row.roles.includes("output"))!;
+const outputOf = (folders: ProjectDirectories) => folders.directories.find(row => row.default)!;
 
 function pagesCount(f: Home, projectId: string) {
   const store = openPagesStore(f.home, projectId);
@@ -76,18 +77,19 @@ for (const fixture of ["serveHomeRuntime", "openTestHome"] as const) {
   test(`RAC-463-FIXTURE-01 ${fixture}: cold invalid bodies read the real Catalog, leave no diagnostic and announce each project's own output`, async t => {
     const { opened, openingIds, logs } = observe(t), f = await open(t, fixture), outputs: string[] = [];
     // A different project for each refusal keeps both requests cold; no warm-up can hide a missing opening dependency.
-    for (const [raw, status, error, code] of [
-      [" ".repeat(1_000_001), 413, "请求内容过大", "actions.input_too_large"],
-      ["{not json", 400, "请求不是有效 JSON", "actions.input_invalid"],
+    for (const [raw, status, code, details] of [
+      [" ".repeat(1_000_001), 413, "actions.input_too_large", { max_bytes: 1_000_000 }],
+      ["{not json", 400, "actions.input_invalid", undefined],
     ] as const) {
-      const project = await f.project(`cold ${status}`, ["pages"]), before = openingIds.length;
+      const project = await f.project(`cold ${status}`, [builtinPluginUuid("pages")]), before = openingIds.length;
       outputs.push(outputOf(await directories(f, project.project_id)).workspace_id);
       const response = await post(f, pagesPath(project.project_id), raw);
-      assert.deepEqual([response.status, await response.json()], [status, { error, code }]);
+      const refused = await response.json() as { code: string; details?: unknown };
+      assert.deepEqual([response.status, refused.code, refused.details], [status, code, details]);
       assert.equal(response.headers.get("x-molis-work-call-id"), null);
       assert.equal(openingIds.length, before + 1);
       const id = openingIds.at(-1); assert.ok(id, "observe the request's existing operation id without creating a scope");
-      assert.deepEqual(f.host.callLog.find(id), [], "this request left no call row; scheduled Feed calls have their own operation ids");
+      assert.deepEqual(f.host.callLog!.find(id), [], "this request left no call row; scheduled Feed calls have their own operation ids");
       assert.equal(pagesCount(f, project.project_id), 0, "neither refusal reached the Pages command");
     }
     // A project with no folder chosen still has its one output, the default location (specs/shared-sources-and-surfaces §3).
@@ -97,8 +99,8 @@ for (const fixture of ["serveHomeRuntime", "openTestHome"] as const) {
 
   test(`RAC-463-FIXTURE-01 ${fixture}: a folder made the output over HTTP is read and announced once`, async t => {
     const { opened, openingIds, logs } = observe(t), workspace = await folder(t, "catalog-note"), f = await open(t, fixture);
-    const project = await f.project("linked Catalog", ["pages"]);
-    const added = { workspace: outputOf(await changeDirectories(f, project.project_id, "set_output", { workspace_path: workspace.canonical_path })) };
+    const project = await f.project("linked Catalog", [builtinPluginUuid("pages")]);
+    const added = { workspace: outputOf(await changeDirectories(f, project.project_id, "set_default", { workspace_path: workspace.canonical_path })) };
     assert.equal(added.workspace.canonical_path, workspace.canonical_path);
     assert.deepEqual(opened, [], "settings are not a plugin route opening");
     const response = await get(f, pagesPath(project.project_id));
@@ -106,7 +108,7 @@ for (const fixture of ["serveHomeRuntime", "openTestHome"] as const) {
     assert.deepEqual(opened, [added.workspace.workspace_id]);
     assert.equal(response.headers.get("x-molis-work-call-id"), null);
     const id = openingIds[0]; assert.ok(id);
-    assert.deepEqual(f.host.callLog.find(id), [], "opening the output adds no fault row to this request");
+    assert.deepEqual(f.host.callLog!.find(id), [], "opening the output adds no fault row to this request");
     const selected = outputOf(await f.host.actionClient(project.reference).invoke(hostOwnCall(project.reference), projectDirectoryActions.get, {}) as ProjectDirectories);
     assert.equal(selected.canonical_path, workspace.canonical_path);
     const read = await f.host.actionClient(project.reference).invoke(person(["workspace:read"], project.project_id), workspaceReadActions.file,
@@ -125,9 +127,9 @@ for (const fixture of ["serveHomeRuntime", "openTestHome"] as const) {
       if (failed) return Promise.reject(new ActionError("actions.connection_required", "single folder unavailable"));
       return Promise.resolve(current);
     } });
-    const project = await f.project("single folder", ["pages"]);
+    const project = await f.project("single folder", [builtinPluginUuid("pages")]);
     // The catalog's folders are the project's setting; which folders the Host's reads reach is the supplied port's.
-    const linked = (await changeDirectories(f, project.project_id, "add_input", { workspace_path: catalog.canonical_path })).directories.find(row => row.canonical_path === catalog.canonical_path)!;
+    const linked = (await changeDirectories(f, project.project_id, "add", { workspace_path: catalog.canonical_path })).directories.find(row => row.canonical_path === catalog.canonical_path)!;
     const actions = f.host.actionClient(project.reference), caller = person(["workspace:read"], project.project_id);
     const fileOf = (workspace_id: string) => actions.invoke(caller, workspaceReadActions.file, { workspace_id, path: ["note.txt"], kind: "text" }) as Promise<{ outcome: string; text?: string }>;
     const read = await fileOf(supplied.workspace_id);
@@ -144,7 +146,7 @@ for (const fixture of ["serveHomeRuntime", "openTestHome"] as const) {
     observe(t);
     const supplied = await folder(t, "multi-port");
     const f = await open(t, fixture, { workspacesFor: () => [supplied], workspaceFor: () => { throw new Error("the single-folder port must not replace the explicit list"); } });
-    const project = await f.project("multi folder", ["pages"]);
+    const project = await f.project("multi folder", [builtinPluginUuid("pages")]);
     const read = await f.host.actionClient(project.reference).invoke(person(["workspace:read"], project.project_id), workspaceReadActions.file,
       { workspace_id: supplied.workspace_id, path: ["note.txt"], kind: "text" }) as { outcome: string; text: string };
     assert.deepEqual([read.outcome, read.text], ["text", "multi-port"], "the explicit list answers the read; the single-folder port is never asked");
@@ -158,7 +160,7 @@ for (const fixture of ["serveHomeRuntime", "openTestHome"] as const) {
     test(`RAC-463-FIXTURE-03 ${fixture}: an intentionally ${fault} opening dependency remains traceable in the actual request log`, async t => {
       const { opened } = observe(t);
       const f = await open(t, fixture);
-      const project = await f.project("opening diagnostic", ["pages"]), base = pagesPath(project.project_id);
+      const project = await f.project("opening diagnostic", [builtinPluginUuid("pages")]), base = pagesPath(project.project_id);
       const code = "actions.connection_required", original = MolisWorkProjectCatalog.prototype.projectDirectories;
       t.mock.method(MolisWorkProjectCatalog.prototype, "projectDirectories", function (this: MolisWorkProjectCatalog, projectId: string) {
         if (projectId === project.project_id) throw new ActionError(code, "directory unavailable");
@@ -167,9 +169,10 @@ for (const fixture of ["serveHomeRuntime", "openTestHome"] as const) {
       const response = await post(f, base, " ".repeat(1_000_001));
       const id = response.headers.get("x-molis-work-call-id");
       assert.ok(id, "an opening failure actually wrote a diagnostic in this request");
-      assert.deepEqual([response.status, await response.json()], [413, { error: "请求内容过大", code: "actions.input_too_large", call_id: id }]);
+      const refused = await response.json() as { code: string; details: unknown; call_id: string };
+      assert.deepEqual([response.status, refused.code, refused.details, refused.call_id], [413, "actions.input_too_large", { max_bytes: 1_000_000 }, id]);
       assert.equal(pagesCount(f, project.project_id), 0);
-      const rows = f.host.callLog.find(id);
+      const rows = f.host.callLog!.find(id);
       assert.equal(rows.length, 1);
       assert.deepEqual([rows[0]!.project_id, rows[0]!.capability_id, rows[0]!.code, rows[0]!.ok],
         [project.project_id, projectDirectoryActions.get.capability_id, code, false]);
@@ -180,7 +183,7 @@ for (const fixture of ["serveHomeRuntime", "openTestHome"] as const) {
       assert.equal(created.status, 200, await created.clone().text());
       const commandId = created.headers.get("x-molis-work-call-id");
       assert.ok(commandId); assert.notEqual(commandId, id);
-      const operation = f.host.callLog.find(commandId);
+      const operation = f.host.callLog!.find(commandId);
       assert.ok(operation.some(row => row.capability_id === projectDirectoryActions.get.capability_id && row.code === code));
       assert.ok(operation.some(row => row.capability_id === pagesActions.create.capability_id && row.ok && row.call_id === commandId),
         "the actual Pages command and its preparation are traceable under this request's one id");
@@ -190,7 +193,7 @@ for (const fixture of ["serveHomeRuntime", "openTestHome"] as const) {
       assert.equal(next.status, 200, await next.clone().text());
       const nextId = next.headers.get("x-molis-work-call-id");
       assert.ok(nextId); assert.notEqual(nextId, commandId); assert.notEqual(nextId, id);
-      assert.ok(f.host.callLog.find(nextId).some(row => row.capability_id === pagesActions.create.capability_id && row.ok && row.call_id === nextId));
+      assert.ok(f.host.callLog!.find(nextId).some(row => row.capability_id === pagesActions.create.capability_id && row.ok && row.call_id === nextId));
       assert.equal(pagesCount(f, project.project_id), 2);
     });
   }

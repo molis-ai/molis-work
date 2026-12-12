@@ -2,7 +2,7 @@ import type { SyncEvent, SyncReplicaAdapter } from '@molis-ai/molis-work-contrac
 import type { DocumentAccess } from './sync-document.js';
 import { canonicalDocumentValue, documentEvent, documentHead, documentSetHead, type DocumentState } from './sync-document-state.js';
 import { documentRecovery } from './sync-document-recovery.js';
-import { syncError } from './sync-errors.js';
+import { syncError, syncRefusalReason } from './sync-errors.js';
 import { createSyncConflictIndex } from './sync-conflict-index.js';
 import { authorizeDocumentKey, documentKeyVisible, documentRead } from './sync-document-authority.js';
 
@@ -21,16 +21,15 @@ export function documentReplica<T>(access: DocumentAccess<T>): SyncReplicaAdapte
     statusRevision, conflictWindow: query => window(query, visible),
     ...documentRecovery(access),
     authorizeKey:(key,value)=>inspect(state=>authorizeDocumentKey(access,state,key,value)),
-    inspectCurrent: key => inspect(state => documentRead(access,state,key)),
     cursor: () => inspect(state => state.cursor),
     ...(owner.locate?{locate:(key:string)=>inspect(state=>{authorizeDocumentKey(access,state,key);return owner.locate!(state.data,key);})}:{}),
     hasProjectChanges: projectId => inspect(state => {
-      if(typeof projectId!=='string'||!projectId||projectId.length>500)throw syncError('invalid','项目同步范围无效');
-      if(!owner.belongsToProject)throw syncError('unsupported','此文档尚未声明项目归属，原件已保留');
+      if(typeof projectId!=='string'||!projectId||projectId.length>500)throw syncError('invalid','sync.project_scope_invalid');
+      if(!owner.belongsToProject)throw syncError('unsupported','sync.document_project_undeclared');
       const keys=new Set([...state.changes.map(row=>row.key),...state.outbox.map(row=>row.operation.key),...state.conflicts.map(row=>row.event.key)]);
       return [...keys].some(key=>{
         const retained=[...state.outbox.filter(row=>row.operation.key===key).map(row=>row.operation),...state.conflicts.filter(row=>row.event.key===key).map(row=>row.event)];
-        const result=owner.belongsToProject!(state.data,key,projectId,retained);if(typeof result!=='boolean')throw syncError('invalid','文档项目归属无效');return result;
+        const result=owner.belongsToProject!(state.data,key,projectId,retained);if(typeof result!=='boolean')throw syncError('invalid','sync.project_check_invalid');return result;
       });
     }),
     counts: () => inspect(state => ({ pending: new Set([...state.changes.map(row => row.key),...state.outbox.map(row=>row.operation.key)]).size, conflicts: state.conflicts.length })),
@@ -51,11 +50,11 @@ export function documentReplica<T>(access: DocumentAccess<T>): SyncReplicaAdapte
     }),
     acknowledge: (key, operationId, revision) => transaction(state => {
       authorizeDocumentKey(access,state,key);
-      if (!Number.isSafeInteger(revision) || revision < 1) throw syncError('invalid', '同步回执修订无效');
+      if (!Number.isSafeInteger(revision) || revision < 1) throw syncError('invalid', 'sync.receipt_revision_invalid');
       const out = state.outbox.find(row => row.operation.key === key);
-      if (!out) { if (documentHead(state, key) >= revision) return; throw syncError('conflict', '没有匹配的冻结上传'); }
+      if (!out) { if (documentHead(state, key) >= revision) return; throw syncError('conflict', 'sync.frozen_upload_missing'); }
       authorizeDocumentKey(access,state,key,out.operation.value);
-      if (out.operation.operationId !== operationId || revision <= out.operation.base) throw syncError('invalid', '同步回执与冻结上传不一致');
+      if (out.operation.operationId !== operationId || revision <= out.operation.base) throw syncError('invalid', 'sync.receipt_mismatch');
       settle(state, key, out.through, revision);
     }),
     receive: (input, options) => transaction(state => {
@@ -67,7 +66,7 @@ export function documentReplica<T>(access: DocumentAccess<T>): SyncReplicaAdapte
         const out = state.outbox.find(row => row.operation.key === event.key);
         if (out?.operation.operationId === event.operationId) {
           const { revision, ...mutation } = event;
-          if (canonicalDocumentValue(out.operation) !== canonicalDocumentValue(mutation)) throw syncError('invalid', '同步回执内容与冻结上传不一致');
+          if (canonicalDocumentValue(out.operation) !== canonicalDocumentValue(mutation)) throw syncError('invalid', 'sync.receipt_content_mismatch');
           settle(state, event.key, out.through, revision);
         } else applyIncoming(access, state, event);
       }
@@ -88,7 +87,7 @@ function applyIncoming<T>(access: DocumentAccess<T>, state: DocumentState<T>, ev
   authorizeDocumentKey(access,state,event.key,event.value);
   const prior = state.conflicts.find(row => row.event.key === event.key);
   if (state.changes.some(row => row.key === event.key) || (prior && !prior.waiting)) {
-    conflict(access, state, event, '两台设备修改了同一项，双方内容均已保留', false); return;
+    conflict(access, state, event, 'sync.concurrent_edits', false); return;
   }
   const data = structuredClone(state.data);
   try {
@@ -98,7 +97,7 @@ function applyIncoming<T>(access: DocumentAccess<T>, state: DocumentState<T>, ev
   } catch (error) {
     access.owner.authorize();
     const waiting = !!error && typeof error === 'object' && 'details' in error && !!error.details && typeof error.details === 'object' && 'sync_waiting' in error.details && error.details.sync_waiting === true;
-    conflict(access, state, event, waiting ? '关联资产尚未就绪，原内容已保留' : '同步内容未能通过所有者校验，原内容已保留', waiting);
+    conflict(access, state, event, syncRefusalReason(error) ?? (waiting ? 'sync.dependency_pending' : 'sync.owner_validation_failed'), waiting);
   }
 }
 function conflict<T>(access: DocumentAccess<T>, state: DocumentState<T>, event: SyncEvent, reason: string, waiting: boolean): void {

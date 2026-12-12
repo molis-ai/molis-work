@@ -1,19 +1,20 @@
-import { defaultPrefs } from '@molis-ai/molis-work-service-memory';
+import { defaultPrefs, initializeMemoryForgetting, openMemoryLedger } from '@molis-ai/molis-work-service-memory';
 import { LOCAL_PERSON_ACTOR_ID } from '@molis-ai/molis-work-contracts/platform/actions';
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import { mkdtempSync,rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { acquireStorageOwner,ensureStorageSpace,initializeMemoryForgetting,personalStorageSpace,openMemoryLedger } from '@molis-ai/molis-work-storage';
+import { acquireStorageOwner, ensureStorageSpace, personalStorageSpace } from '@molis-ai/molis-work-storage';
 import { PersonalSync,syncNamespace,type SyncRegistration } from '@molis-ai/molis-work-module-sync-replication';
-import type { SyncEvent,SyncMutation } from '@molis-ai/molis-work-contracts/platform/sync-transport';
+import type { SyncBlobReference,SyncEvent,SyncMutation } from '@molis-ai/molis-work-contracts/platform/sync-transport';
+import { withBlobTransport } from './sync-blobs.js';
 import { createSyncConflictState } from '@molis-ai/molis-work-plugin-sdk';
 import { pagesManifest } from '@molis-ai/molis-work-plugin-pages';
 import { openPagesStore } from './plugin-sync-stores.js';
 import { syncRoundResponse } from './sync-round.js';
 const collection=pagesManifest.sync!.collections.find(row=>row.id==='documents')!;
-export const pagesSyncSelection={plugin_id:pagesManifest.plugin_uuid,publisher_id:pagesManifest.publisher.publisher_id,publisher_signature:pagesManifest.publisher.signature,collection_id:collection.id,schema_version:collection.schema_version};
+export const pagesSyncSelection={plugin_uuid:pagesManifest.plugin_uuid,collection_id:collection.id};
 const selection=pagesSyncSelection;
 export function personalSyncFixture(t:TestContext){
   const root=mkdtempSync(join(tmpdir(),'personal-sync-'));
@@ -32,8 +33,7 @@ export function personalSyncFixture(t:TestContext){
   let beforeDownload:()=>void=()=>{};
   let afterQuotaSnapshot:()=>void=()=>{};
   let policy={spaceId:space.spaceId,revision:0,selections:[] as typeof selection[]};
-  const transport:typeof fetch=async(input,init)=>{
-    if(!online)throw new Error('OFFLINE');
+  const serve=withBlobTransport(async(input,init)=>{
     const url=new URL(String(input));const payload=init?.body?JSON.parse(String(init.body)):null;
     if(url.pathname==='/v1/round'){const snapshot=syncRoundResponse(policy,s=>events.filter(event=>namespaces.get(event)===syncNamespace(s)).at(-1)?.revision??0,usedBytes);afterQuotaSnapshot();return snapshot;}
     if(url.pathname==='/v1/quota')return Response.json({limitBytes:100000000,usedBytes});
@@ -59,11 +59,10 @@ export function personalSyncFixture(t:TestContext){
       const batch=Array.isArray(payload.changes);
       if(batch){
         assert.ok(payload.changes.length>0&&payload.changes.length<=20);
-        const after=new Headers(init.headers).get('x-molis-sync-after');
-        if(after!==null)assert.match(after,/^\d+$/);
+        assert.equal(new Headers(init.headers).has('x-molis-sync-after'),false);
       }
       const added:SyncEvent[]=[],receipts:{accepted:true;revision:number}[]=[];
-      for(const {namespace,mutation:m} of (batch?payload.changes:[payload]) as {namespace:string;mutation:SyncMutation}[]){
+      for(const {namespace,mutation:m,attachments} of (batch?payload.changes:[payload]) as {namespace:string;mutation:SyncMutation;attachments?:SyncBlobReference[]}[]){
         if(m.value!==null&&usedBytes>=100000000)return Response.json({error:'SYNC_QUOTA_EXCEEDED'},{status:413});
         assert.ok(policy.selections.some(s=>syncNamespace(s)===namespace));
         const stream=[...events,...added].filter(e=>namespaces.get(e)===namespace);
@@ -71,7 +70,7 @@ export function personalSyncFixture(t:TestContext){
         if(!event){
           const head=stream.filter(e=>e.key===m.key).at(-1)?.revision??0;
           if(head!==m.base)return Response.json({error:'CONFLICT'},{status:409});
-          event={...m,revision:revision+added.length+1};
+          event={...m,revision:revision+added.length+1,...(attachments?.length?{attachments}:{})};
           added.push(event);
           namespaces.set(event,namespace);
         }
@@ -85,6 +84,10 @@ export function personalSyncFixture(t:TestContext){
     const rows=events.filter(e=>namespaces.get(e)===url.searchParams.get('namespace')&&e.revision>Number(url.searchParams.get('after')));
     beforeDownload();
     return Response.json({events:rows.slice(0,2),more:rows.length>2});
+  });
+  const transport:typeof fetch=async(input,init)=>{
+    if(!online)throw new Error('OFFLINE');
+    return serve(input,init);
   };
   const controller=new AbortController();
   const clients=homes.map((home,i)=>new PersonalSync({home,spaceId:space.spaceId,endpoint:'http://127.0.0.1:8788',authority:{signal:controller.signal,assertCurrent:authorize,accessToken:async()=>{authorize();return 'synthetic-only';}},registrations:[registrations[i]],fetch:transport}));

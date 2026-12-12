@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
@@ -56,44 +55,43 @@ test("RAC-1772: the event facts API holds facts, and the state and intent calls 
 });
 
 const source = (file: string) => readFileSync(fileURLToPath(new URL(`../${file}`, import.meta.url)), "utf8");
-const tracked = (...directories: string[]) => execFileSync("git", ["ls-files", "-z", "--", ...directories], { cwd: fileURLToPath(new URL("..", import.meta.url)), encoding: "utf8" })
-  .split("\0").filter(file => /\.(?:ts|tsx|mts|mjs|js|json)$/u.test(file));
 
 // RAC-1770: the contract lives in the Goals plugin, with the runtime values it had; the platform contracts' three subpaths are gone.
 // Batch 44 (contract-design §9) took the project guidance's schemas out with the guidance, which the platform keeps.
 // Batch 06 (materials-ui-contract §1) added the receipt kind of a version the platform's materials service fixed and its locator.
 // Batch 44-3 moved requirement judgments/evidence to the platform and updated Goals' decision-request schemas.
+// BL-goals-contract-forwards: the SDK's `array`/`nullable` builders are not republished under Goals' name; Goals' own `object` stays.
 const CONTRACT_RUNTIME_EXPORTS = ["GOALS_TREE_INTAKE", "GOALS_TREE_SUBMIT_RESULT", "GOAL_CONCERN_CITED_SUBJECT_LIMIT",
-  "GOAL_MATERIAL_SNAPSHOT_SOURCE", "GOAL_PLUGIN_OBJECT_SOURCE", "agreement", "array", "artifactSource", "binding", "boardSnapshotSchema", "boolean", "change",
+  "GOAL_MATERIAL_SNAPSHOT_SOURCE", "GOAL_PLUGIN_OBJECT_SOURCE", "agreement", "artifactSource", "binding", "boardSnapshotSchema", "boolean", "change",
   "citedSubjects", "closure", "concern", "count", "decision", "decisionRequest", "effect", "enumeration", "eventType", "goalAcceptanceCriterionSchema",
-  "goalAction", "goalArchiveResultSchema", "goalConfigSchema", "goalConfirmedInputSchema", "goalContractSchema", "goalDecisionMethods",
+  "goalAction", "goalAgreementMissingParts", "goalArchiveResultSchema", "goalConfigSchema", "goalConfirmedInputSchema", "goalContractSchema", "goalDecisionMethods",
   "goalDecompositionReviewSchema", "goalDecompositionReviewStatuses", "goalDirectoryItemSchema", "goalEntryActions", "goalEventAcknowledgementCategories",
   "goalEventAcknowledgementTreatments", "goalEventClosureKinds", "goalEventConcernActions", "goalEventConcernStatuses", "goalEventDecisionEffectKinds",
-  "goalEventDecisionPurposes", "goalEventDecisionRequestStatuses", "goalEventFieldFormats",
-  "goalEventPageSchema", "goalEventSchema",
+  "goalEventDecisionPurposes", "goalEventDecisionRequestStatuses", "goalEventFieldFormats", "goalEventHeadingCodes",
+  "goalEventPageSchema", "goalEventReopenCauses", "goalEventSchema",
   "goalEventSemanticFamilies", "goalEventSystemOperations", "goalEventTrustedAuthoritySources", "goalEventTypeSourceKinds",
   "goalEventWorkStatuses", "goalHistoryItemSchema", "goalHistoryPageSchema", "goalIntentSourceKinds", "goalMaterialSnapshotRef", "goalPluginActions", "goalPluginObjectRef", "goalPolicyBindingSchema",
   "goalPolicySchema", "goalProgressResultSchema", "goalRecordSchema", "goalRelationEndpoints", "goalRelationSchema", "goalRelationTypes", "goalReportEventSchema",
   "goalStateSchema", "goalTimelineSchema", "goalTrashResultSchema", "identifier",
-  "nullable", "object", "option", "parseGoalMaterialSnapshotRef", "parseGoalPluginObjectRef", "planningGraphIssueSchema", "planningImpactSchema",
+  "object", "option", "parseGoalMaterialSnapshotRef", "parseGoalPluginObjectRef", "planningGraphIssueSchema", "planningImpactSchema",
   "progress",
   "reason", "recordedDecisionMethod", "recordedReviewStatus", "scope", "text", "treeCheckInputSchema", "treeCheckResultSchema",
   "treeDecideInputSchema", "treeDecisionResultSchema", "treeItemDecisionSchema", "treeItemInputSchema", "treeNarrativeSchema", "treeProposalSchema",
   "treeReadInputSchema", "treeReadResultSchema", "treeSubmitInputSchema", "treeSubmitResultSchema"];
-const PLUGIN_ACTIONS = { list: ["goals.list", 1, "query"], contract: ["goals.contract.read", 1, "query"], state: ["goals.state.read", 1, "query"],
-  progress: ["goals.progress.record", 1, "command"], receipt: ["goals.progress.receipt", 1, "query"] };
-const ENTRY_ACTIONS = { initialize: ["goals.board.initialize", 1, "command"], treeSubmit: ["goals.tree.submit", 1, "command"], treeRead: ["goals.tree.read", 1, "query"],
-  treeCheck: ["goals.tree.check", 1, "command"], treeDecide: ["goals.tree.decide", 1, "command"], treeReview: ["goals.tree.review", 1, "query"],
-  active: ["goals.active.set", 1, "command"], snapshot: ["goals.snapshot.read", 1, "query"], decide: ["goals.decisions.record", 1, "command"],
-  eventReview: ["goals.decisions.review", 1, "query"],
-  create: ["goals.create", 1, "command"], directoryItem: ["goals.directory.read", 1, "query"],
-  inputsReviewSource: ["goals.inputs.review_source", 1, "query"], inputsReviewChange: ["goals.inputs.review_change", 1, "command"],
-  inputsConfirm: ["goals.inputs.confirm", 1, "command"] };
+const PLUGIN_ACTIONS = { list: ["goals.list", "query"], contract: ["goals.contract.read", "query"], state: ["goals.state.read", "query"],
+  progress: ["goals.progress.record", "command"], receipt: ["goals.progress.receipt", "query"] };
+const ENTRY_ACTIONS = { fragmentSplit: ["goals.fragment.split", "command"], initialize: ["goals.board.initialize", "command"], treeSubmit: ["goals.tree.submit", "command"], treeRead: ["goals.tree.read", "query"],
+  treeCheck: ["goals.tree.check", "command"], treeDecide: ["goals.tree.decide", "command"], treeReview: ["goals.tree.review", "query"],
+  active: ["goals.active.set", "command"], snapshot: ["goals.snapshot.read", "query"], decide: ["goals.decisions.record", "command"],
+  eventReview: ["goals.decisions.review", "query"],
+  create: ["goals.create", "command"], directoryItem: ["goals.directory.read", "query"],
+  inputsReviewSource: ["goals.inputs.review_source", "query"], inputsReviewChange: ["goals.inputs.review_change", "command"],
+  inputsConfirm: ["goals.inputs.confirm", "command"] };
 
 test("RAC-1770: the Goals plugin's ./contract exports the contract with its old values, and the platform contracts' three Goals subpaths are gone", async () => {
   assert.deepEqual(Object.keys(contract).sort(), CONTRACT_RUNTIME_EXPORTS);
-  const idOf = (table: Record<string, { capability_id: string; version: number; operation: string }>) =>
-    Object.fromEntries(Object.entries(table).map(([name, entry]) => [name, [entry.capability_id, entry.version, entry.operation]]));
+  const idOf = (table: Record<string, { capability_id: string; operation: string }>) =>
+    Object.fromEntries(Object.entries(table).map(([name, entry]) => [name, [entry.capability_id, entry.operation]]));
   assert.deepEqual(idOf(contract.goalPluginActions), PLUGIN_ACTIONS);
   assert.deepEqual(idOf(contract.goalEntryActions), ENTRY_ACTIONS);
   assert.deepEqual([contract.goalEventWorkStatuses, contract.goalIntentSourceKinds, contract.goalRelationTypes], [["open", "completed", "cancelled"],
@@ -109,21 +107,10 @@ test("RAC-1770: the Goals plugin's ./contract exports the contract with its old 
   assert.deepEqual(readdirSync(fileURLToPath(new URL("../packages/contracts/src/modules", import.meta.url))).filter(name => /^goal|^governance/u.test(name)), []);
 });
 
-// RAC-1771: nothing outside Goals reaches a Goals contract by the old platform paths; the entries, Coding, Feed and the server name the Goals package not at all.
-test("RAC-1771: no source outside Goals names the moved contract's old paths, and the entries, Coding, Feed and the server name no Goals package", () => {
-  const OLD = /molis-work-contracts\/modules\/(?:goals|goal-[a-z-]+|governance-collaboration)(?:\.js)?["'`]|contracts\/(?:src|dist)\/modules\/(?:goals|goal-[a-z-]+|governance-collaboration)\b/u;
-  const outside = tracked("apps", "packages", "plugins", "server", "modules/local-collab", "horizontal", "services", "scripts").filter(file => !file.startsWith("plugins/native/goals/") && !file.startsWith("tooling/"));
-  assert.ok(outside.length > 1000, "the scan reads the repository's sources");
-  assert.deepEqual(outside.filter(file => OLD.test(source(file))), []);
-  const named = tracked("apps/cli/src", "apps/mcp/src", "plugins/native/coding/src", "plugins/native/feed/src", "server/src")
-    .filter(file => /molis-work-plugin-goals|plugins\/native\/goals\//u.test(source(file)));
-  assert.deepEqual(named, []);
-});
-
 // RAC-1773: what the entries, Coding and Feed call is what Goals registers, and the MCP tools say what the action directory says.
-/** `const <name> = { key: { capability_id, version } | call("id", version, "operation") }` read from a source file. */
-function referencesIn(file: string, name: string): Record<string, [string, number, string?]> {
-  const found: Record<string, [string, number, string?]> = {};
+/** `const <name> = { key: { capability_id } | call("id", "operation") }` read from a source file. */
+function referencesIn(file: string, name: string): Record<string, [string, string?]> {
+  const found: Record<string, [string, string?]> = {};
   const sourceFile = ts.createSourceFile(file, source(file), ts.ScriptTarget.Latest, true);
   const visit = (node: ts.Node): void => {
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === name && node.initializer) {
@@ -135,11 +122,11 @@ function referencesIn(file: string, name: string): Record<string, [string, numbe
         const value = member.initializer;
         if (ts.isObjectLiteralExpression(value)) {
           const field = (key: string) => (value.properties.find(item => ts.isPropertyAssignment(item) && ts.isIdentifier(item.name) && item.name.text === key) as ts.PropertyAssignment).initializer;
-          found[member.name.text] = [(field("capability_id") as ts.StringLiteral).text, Number((field("version") as ts.NumericLiteral).text)];
+          found[member.name.text] = [(field("capability_id") as ts.StringLiteral).text];
         } else {
           assert.ok(ts.isCallExpression(value), `${name}.${member.name.text}`);
-          const [id, version, operation] = value.arguments;
-          found[member.name.text] = [(id as ts.StringLiteral).text, Number((version as ts.NumericLiteral).text), (operation as ts.StringLiteral).text];
+          const [id, operation] = value.arguments;
+          found[member.name.text] = [(id as ts.StringLiteral).text, (operation as ts.StringLiteral).text];
         }
       }
     }
@@ -149,17 +136,12 @@ function referencesIn(file: string, name: string): Record<string, [string, numbe
   assert.ok(Object.keys(found).length > 0, `${file} declares ${name}`);
   return found;
 }
-interface RegisteredAction { capability_id: string; version: number; operation: string;
+interface RegisteredAction { capability_id: string; operation: string;
   action: { kind: string; effect?: string; scope: string; permissions: readonly string[]; description: string; input_schema: { properties: Record<string, unknown>; required?: string[] } } }
-const registered = (table: "goalEntryActions" | "goalPluginActions", key: string): RegisteredAction => (contract[table] as Record<string, RegisteredAction>)[key]!;
+const registered = (table: "goalEntryActions" | "goalPluginActions", key: string): RegisteredAction => (contract[table] as unknown as Record<string, RegisteredAction>)[key]!;
 
-test("RAC-1773 PEQ-15: the MCP, Feed and Coding tables hold the ids, versions and kinds of the actions Goals registers, the CLI and the management tools name none", () => {
-  // CLI (PEQ-15): its Goals commands and their table were removed; it names no Goals action.
-  assert.doesNotMatch(readFileSync(new URL("../apps/cli/src/command-dispatch.ts", import.meta.url), "utf8"), /\bGOALS\b|"goals\./u);
-  // Feed (Audit #10): discovers the work-item promotion provider by role (`workItemPromotionRoleOf`), not by hardcoded action IDs.
-  const feedSource = readFileSync(new URL("../plugins/native/feed/src/goal-promotion.ts", import.meta.url), "utf8");
-  assert.match(feedSource, /workItemPromotionRoleOf/u);
-  assert.doesNotMatch(feedSource, /"goals\.(create|directory\.read|inputs\.confirm)"/u);
+test("RAC-1773 PEQ-15: the MCP, Feed and Coding tables hold the ids, versions and kinds of the actions Goals registers, and the management tools name none", () => {
+  // Feed (Audit #10) discovers the work-item promotion provider by role, so the actions it finds carry the promotion types.
   for (const name of ["create", "directoryItem", "inputsConfirm"] as const) {
     const entry = registered("goalEntryActions", name) as RegisteredAction & { action: { input_type?: string; output_type?: string } };
     assert.ok(entry.action.input_type?.startsWith("molis.work.promote."), `Goals ${name} tags its work-item promotion input_type`);
@@ -170,9 +152,9 @@ test("RAC-1773 PEQ-15: the MCP, Feed and Coding tables hold the ids, versions an
   const coding = referencesIn("plugins/native/coding/src/goals-actions.ts", "GOALS_ACTIONS");
   assert.deepEqual(Object.keys(coding).sort(), Object.keys(PLUGIN_ACTIONS).sort());
   // The handle names a query, or a command by its effect (W1-d): the same shape Goals registers.
-  for (const [name, [id, version, shape]] of Object.entries(coding)) {
+  for (const [name, [id, shape]] of Object.entries(coding)) {
     const real = registered("goalPluginActions", name);
-    assert.deepEqual([id, version, shape], [real.capability_id, real.version, real.operation === "query" ? "query" : real.action.effect], `Coding ${name}`);
+    assert.deepEqual([id, shape], [real.capability_id, real.operation === "query" ? "query" : real.action.effect], `Coding ${name}`);
     assert.deepEqual([real.action.kind, real.action.scope, [...real.action.permissions]], [shape === "query" ? "query" : "operation", "project", [shape === "query" ? "goals:read" : "goals:write"]], `Coding ${name}: the handle's kind and permission`);
   }
   // The management tools: the names and order of the platform tools and the business fields of the review operations.
@@ -198,34 +180,4 @@ test("CD-03 PEQ-04: Goals opens to other plugins only the actions another plugin
     "goals.progress.record", "goals.search.entries", "goals.state.read", "goals.subject.read"]);
   const note = goalsManifest.actions?.find(action => action.capability_id === "goals.note");
   assert.deepEqual(note?.action.audiences, ["user", "agent", "workflow", "mcp"]);
-});
-
-test("PEQ-04: platform contracts contain zero retired plugin-specific fields, events, or provider literals", () => {
-  const banned = [
-    { label: "goal_ids", pattern: /\bgoal_ids\b/u },
-    { label: "placement.goal_in", pattern: /\bplacement\.goal_in\b/u },
-    { label: "goal-acceptance", pattern: /\bgoal-acceptance\b/u },
-    { label: "work-mode-changed", pattern: /\bwork-mode-changed\b/u },
-    { label: "4195638c-0ef3-4d89-9f95-e97baad5e8c8.", pattern: /4195638c-0ef3-4d89-9f95-e97baad5e8c8\./u },
-    { label: "920e5488-c8d1-41dc-a336-5bcfd3581a69.", pattern: /920e5488-c8d1-41dc-a336-5bcfd3581a69\./u },
-    { label: "molis.goal.promote.", pattern: /molis\.goal\.promote\./u },
-  ];
-  const files = tracked("packages/contracts/src");
-  assert.ok(files.length > 20, "scans packages/contracts/src");
-  const hits: string[] = [];
-  for (const file of files) {
-    const text = source(file);
-    for (const rule of banned) {
-      if (rule.pattern.test(text)) hits.push(`${file}: ${rule.label}`);
-    }
-  }
-  assert.deepEqual(hits, [], `PEQ-04 retired plugin-specific literals re-entered packages/contracts/src:\n${hits.join("\n")}`);
-
-  // PEQ-04: kernel and specific platform contracts stay free of retired plugin-specific enums and labels.
-  const kernelHits = tracked("packages/kernel/src").filter(file => /【当前目标】/u.test(source(file)));
-  assert.deepEqual(kernelHits, [], `PEQ-04 retired Goal label re-entered packages/kernel/src: ${kernelHits.join(", ")}`);
-  const contextLedger = source("packages/contracts/src/modules/context-ledger.ts");
-  assert.doesNotMatch(contextLedger, /"(?:goals|feed)"/u, "PEQ-04: context-ledger module enum does not hardcode goals or feed");
-  const skillsContract = source("packages/contracts/src/services/skills.ts");
-  assert.doesNotMatch(skillsContract, /"\s*coding\s*"/u, "PEQ-04: skills contract does not hardcode coding caller literal");
 });

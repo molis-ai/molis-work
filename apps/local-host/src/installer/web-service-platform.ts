@@ -2,6 +2,9 @@ import { readTextOrNull } from "../file-reads.js";
 import { unboundConfirmation, type ConfirmationAuthority } from "./confirmation-authority.js";
 import { installerErrors } from "./errors.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
+import { DEFAULT_HOST_PORT, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promises as fs } from "node:fs";
@@ -10,7 +13,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { SERVICE_LABEL, type MolisWorkWebServiceManagerOptions, type MolisWorkWebServiceState, type MolisWorkWebServiceDetection, type WebServiceReceipt } from "./web-service-contract.js";
 import { actionGatewayHomeId } from "../action-gateway.js";
-import { DEFAULT_HOST_PORT, readHostEndpoint, selectAvailableHostPort } from "../host-endpoint.js";
+import { readHostEndpoint, selectAvailableHostPort } from "../host-endpoint.js";
 import { resolveConfiguredHome } from "../product-home.js";
 import { WEB_CONTROL_TOKEN_RELATIVE_PATH, webHealthProof } from "../web-control-token.js";
 const execFileAsync = promisify(execFile);
@@ -27,7 +30,6 @@ export class WebServiceEnvironment {
   readonly nodeExecutablePath: string;
   readonly runCommand: NonNullable<MolisWorkWebServiceManagerOptions["runCommand"]>;
   readonly healthCheck: NonNullable<MolisWorkWebServiceManagerOptions["healthCheck"]>;
-  readonly upgradeCheck: NonNullable<MolisWorkWebServiceManagerOptions["upgradeCheck"]>;
   readonly portCheck: NonNullable<MolisWorkWebServiceManagerOptions["portCheck"]>;
   readonly transitionDelayMilliseconds: number;
   constructor(options: MolisWorkWebServiceManagerOptions = {}) {
@@ -45,7 +47,6 @@ export class WebServiceEnvironment {
     this.stderrLog = path.join(this.homeDirectory, "logs", "web-service.error.log");
     this.runCommand = options.runCommand ?? runCommand;
     this.healthCheck = options.healthCheck ?? (expectedProcessId => molisWorkWebHealthCheck(this.homeDirectory, expectedProcessId));
-    this.upgradeCheck = options.upgradeCheck ?? (options.healthCheck ? async () => false : expectedProcessId => molisWorkWebUpgrading(this.homeDirectory, expectedProcessId));
     this.portCheck = options.portCheck ?? molisWorkWebPortCheck;
     this.transitionDelayMilliseconds = Math.max(0, options.transitionDelayMilliseconds ?? 250);
   }
@@ -54,7 +55,7 @@ export class WebServiceEnvironment {
   }
 
   plistSource(): string {
-    const args = this.command().map((value) => `      <string>${escapeXml(value)}</string>`).join("\n");
+    const args = this.command().map((value) => `      <string>${escapeHtml(value)}</string>`).join("\n");
     const servicePath = [
       path.dirname(this.nodeExecutablePath),
       path.join(this.userHomeDirectory, ".local", "bin"),
@@ -79,10 +80,10 @@ ${args}
   <key>ThrottleInterval</key><integer>5</integer>
   <key>EnvironmentVariables</key>
   <dict>
-    <key>PATH</key><string>${escapeXml(servicePath)}</string>
+    <key>PATH</key><string>${escapeHtml(servicePath)}</string>
   </dict>
-  <key>StandardOutPath</key><string>${escapeXml(this.stdoutLog)}</string>
-  <key>StandardErrorPath</key><string>${escapeXml(this.stderrLog)}</string>
+  <key>StandardOutPath</key><string>${escapeHtml(this.stdoutLog)}</string>
+  <key>StandardErrorPath</key><string>${escapeHtml(this.stderrLog)}</string>
 </dict>
 </plist>
 `;
@@ -122,7 +123,7 @@ ${args}
 
 async function runCommand(file: string, args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
   try {
-    const result = await execFileAsync(file, args, { encoding: "utf8" });
+    const result = await execFileAsync(file, args, { encoding: "utf8", env: hostChildEnvironment(process.env), shell: false });
     return { code: 0, stdout: result.stdout, stderr: result.stderr };
   } catch (error) {
     const failure = error as Error & { code?: number | string; stdout?: string; stderr?: string };
@@ -130,23 +131,18 @@ async function runCommand(file: string, args: string[]): Promise<{ code: number;
   }
 }
 
-async function verifiedWebHealthBody(
-  homeDirectory: string,
-  expectedStatus: number,
-  expectedHealth: "ok" | "upgrading",
-  expectedProcessId?: number,
-): Promise<boolean> {
+async function molisWorkWebHealthCheck(homeDirectory: string, expectedProcessId?: number): Promise<boolean> {
   try {
     const token = (await fs.readFile(path.join(homeDirectory, WEB_CONTROL_TOKEN_RELATIVE_PATH), "utf8")).trim();
     if (token.length < 32 || token.length > 512 || /[\r\n\0]/.test(token)) return false;
     const port = readHostEndpoint(homeDirectory)?.port ?? DEFAULT_HOST_PORT;
     const challenge = randomBytes(32).toString("base64url");
-    const response = await fetch(`http://127.0.0.1:${port}/health?challenge=${challenge}`, {
+    const response = await fetch(`${loopbackOrigin(port)}/health?challenge=${challenge}`, {
       headers: { accept: "application/json", "x-molis-work-home-id": actionGatewayHomeId(homeDirectory) },
       redirect: "error",
       signal: AbortSignal.timeout(1_000),
     });
-    if (response.status !== expectedStatus) return false;
+    if (response.status !== 200) return false;
     const proof = response.headers.get("x-molis-work-proof");
     if (!proof || !/^[A-Za-z0-9_-]{43}$/.test(proof)) return false;
     const raw = Buffer.from(await response.arrayBuffer());
@@ -159,21 +155,12 @@ async function verifiedWebHealthBody(
       process_id?: unknown;
       service_process_id?: unknown;
     };
-    return body.status === expectedHealth
+    return body.status === "ok"
       && (expectedProcessId == null
         || (body.service_process_id ?? body.process_id) === expectedProcessId);
   } catch {
     return false;
   }
-}
-
-async function molisWorkWebHealthCheck(homeDirectory: string, expectedProcessId?: number): Promise<boolean> {
-  return verifiedWebHealthBody(homeDirectory, 200, "ok", expectedProcessId);
-}
-
-/** The process is there and still upgrading its data, which is not it failing to come up (upgrade-chain-design §4.3). */
-async function molisWorkWebUpgrading(homeDirectory: string, expectedProcessId?: number): Promise<boolean> {
-  return verifiedWebHealthBody(homeDirectory, 503, "upgrading", expectedProcessId);
 }
 
 /** Returns true (conflict) only when every candidate port in 4173–4199 is already occupied. */
@@ -224,6 +211,3 @@ export async function writeAtomic(filePath: string, content: string, authority: 
 }
 
 export function digest(value: string): string { return createHash("sha256").update(value).digest("hex"); }
-function escapeXml(value: string): string {
-  return value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[character]!);
-}

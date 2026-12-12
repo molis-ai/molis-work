@@ -4,7 +4,7 @@ import type { AttentionSurfaceEntry } from "@molis-ai/molis-work-contracts/modul
 import { CONTEXT_RELATION_TYPES } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { ActionError, defineSubjectContextAction, type ActionAvailability, type ActionDefinition, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { definePresentationOverviewAction, definePresentationValuesAction, type PresentationObject, type PresentationOverview, type PresentationOverviewDeclaration, type PresentationValueItem, type PresentationValues, type PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
-import { SURFACE_HOME_ORDER_LIMIT, type SurfaceDescription, type SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { type SurfaceDescription, type SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { readSurfaceValues, startSurfaceRead, SurfaceCompositionService, type SurfaceComposePorts, type SurfaceHomePlugin, type SurfaceHomePorts, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
@@ -14,11 +14,10 @@ const project = "project-a";
 const person = { actor_id: "local-person", project_id: project, audience: "user", principal: { kind: "human", entry: "workbench" } } as const;
 const request = { slot: { kind: "home" } } satisfies SurfaceRequest;
 const available = { available: true } as const;
-const denied = { available: false, code: "actions.forbidden", reason: "no permission" } as const;
 const emptyInput = { type: "object", properties: {} } as const;
 const at = "2026-11-08T08:00:00Z";
 const subject = (kind: string, id: string): ActionSubject => ({ kind, id });
-const target = ({ capability_id, version }: ActionDefinition) => ({ capability_id, version });
+const target = ({ capability_id }: ActionDefinition) => ({ capability_id });
 const exact = (view: ActionView) => ({ ...target(view), provider_id: view.provider.provider_id });
 const ownerId = (name: string) => testPluginUuid("io.molis.work." + name);
 const card = (result: SurfaceDescription, owner: SurfacePlugin) => result.groups.find(group => group.owner_plugin_id === owner.plugin_id)!;
@@ -26,7 +25,7 @@ const card = (result: SurfaceDescription, owner: SurfacePlugin) => result.groups
 function installation(name: string, order: number, options: Partial<SurfacePlugin> = {}): SurfacePlugin & { home: SurfaceHomePlugin } {
   const scope = options.scope ?? "project";
   return { plugin_id: ownerId(name), text_owner: pluginTextOwner({ plugin_uuid: ownerId(name), ui: { locales: { text_prefix: name } } }), install_id: name + "-" + scope, state: "running", slots: [], revision: "release-r1", ...options,
-    scope, home: options.home ?? { order, installation_generation: "generation-1", version: "1.0.0", manifest_digest: "digest-" + name, stage_view_id: "stage" } };
+    scope, home: options.home ?? { order, installation_generation: "generation-1", manifest_digest: "digest-" + name, stage_view_id: "stage" } };
 }
 
 function ownedView(plugin: SurfacePlugin, definition: ActionDefinition, availability: ActionAvailability = available, providerId = plugin.install_id): ActionView {
@@ -35,7 +34,7 @@ function ownedView(plugin: SurfacePlugin, definition: ActionDefinition, availabi
 }
 
 function command(id: string, schema: ActionDefinition["action"]["input_schema"] = emptyInput, effect: ActionDefinition["action"]["effect"] = "local_write"): ActionDefinition {
-  return { capability_id: id, version: 1, operation: "command", action: { kind: "operation", effect, title: id, description: id,
+  return { capability_id: id, operation: "command", action: { kind: "operation", effect, title: id, description: id,
     scope: "project", audiences: ["user"], permissions: [], subject_kinds: [], input_schema: schema } };
 }
 
@@ -44,8 +43,8 @@ function systemView(id: string, providerId: string): ActionView {
 }
 
 const readers = (plugin: SurfacePlugin, kind: string) => [
-  ownedView(plugin, defineSubjectContextAction(kind + ".read", 1, kind, "Read", [], plugin.scope)),
-  ownedView(plugin, definePresentationValuesAction(kind + ".values", 1, [kind], "Values", [], plugin.scope)),
+  ownedView(plugin, defineSubjectContextAction(kind + ".read", kind, "Read", [], plugin.scope)),
+  ownedView(plugin, definePresentationValuesAction(kind + ".values", [kind], "Values", [], plugin.scope)),
 ];
 function object(kind: string, actions?: PresentationObject["actions"]): PresentationObject {
   return { kind, fields: [{ key: "title", role: "title" }, { key: "stage", role: "status" }, { key: "edge", role: "relation" }],
@@ -54,7 +53,7 @@ function object(kind: string, actions?: PresentationObject["actions"]): Presenta
 }
 
 function overview(name: string, plugin: SurfacePlugin, objects: PresentationObject[] = [], options: Omit<PresentationOverviewDeclaration, "capability_id" | "version"> = {}) {
-  const definition = definePresentationOverviewAction(name + ".overview", 1, "Overview", [], plugin.scope);
+  const definition = definePresentationOverviewAction(name + ".overview", "Overview", [], plugin.scope);
   plugin.presentation = { objects, overview: { ...target(definition), ...options } };
   return ownedView(plugin, definition);
 }
@@ -95,7 +94,7 @@ function harness(plugins: SurfacePlugin[], views: ActionView[], changes: Partial
   return { counts, calls, compose: (input: SurfaceRequest = request) => service.compose(input, ports) };
 }
 
-test("SCS-07 SCS-08 home is personal before reads and a supplied order only ranks visible current catalog entries", async () => {
+test("SCS-07 SCS-08 home is personal before reads and ranks visible current catalog entries deterministically", async () => {
   const a = installation("alpha", 0), b = installation("beta", 1);
   const hidden: SurfacePlugin = { ...installation("hidden", 0), home: undefined };
   const uninstalled = installation("removed", 0, { state: "uninstalled" });
@@ -108,20 +107,13 @@ test("SCS-07 SCS-08 home is personal before reads and a supplied order only rank
   const h = harness([a, b, hidden, uninstalled], []);
   const defaultOrder = await h.compose();
   assert.deepEqual(defaultOrder.groups.slice(1).map(group => group.owner_plugin_id), [a.plugin_id, b.plugin_id]);
-  const pinned = await h.compose({ ...request, home_order: [hidden.plugin_id, uninstalled.plugin_id, b.plugin_id] });
-  assert.deepEqual(pinned.groups.slice(1).map(group => group.owner_plugin_id), [b.plugin_id, a.plugin_id]);
-  assert.notEqual(pinned.revision, defaultOrder.revision);
-  await assert.rejects(h.compose({ ...request, home_order: [b.plugin_id, b.plugin_id] }), { code: "actions.input_invalid" });
-  await assert.rejects(h.compose({ ...request, home_order: Array.from({ length: SURFACE_HOME_ORDER_LIMIT + 1 }, (_, index) => ownerId("x" + index)) }),
-    { code: "actions.input_invalid" });
-  await assert.rejects(h.compose({ slot: { kind: "discussion" }, home_order: [b.plugin_id] }), { code: "actions.input_invalid" });
-  assert.deepEqual(h.counts, { admission: 2, catalog: 2, directory: 2, corrections: 2, attention: 2, relations: 0 });
+  assert.deepEqual(h.counts, { admission: 1, catalog: 1, directory: 1, corrections: 1, attention: 1, relations: 0 });
 });
 
 test("SCS-08: a dual owner's identical provider and action refs cannot mix Home and project field reads", async () => {
   const personal = installation("shared", 0, { scope: "home" }), local = installation("shared", 0);
   const owner = personal.plugin_id;
-  const view = (plugin: SurfacePlugin) => ownedView(plugin, definePresentationValuesAction("shared.values", 1, ["note"], "Values", [], plugin.scope), available, owner);
+  const view = (plugin: SurfacePlugin) => ownedView(plugin, definePresentationValuesAction("shared.values", ["note"], "Values", [], plugin.scope), available, owner);
   const home = view(personal), project = view(local);
   const batch = [
     { action: home, subject: subject("note", "personal-note"), fields: ["title"] },
@@ -181,22 +173,22 @@ test("SCS-08 SCS-11 SCS-12 SSC-18 cards preserve exact starts and restore routes
   assert.deepEqual(readCalls, [ready.install_id, duoProject.install_id]);
   assert.equal(result.groups.filter(group => group.kind === "plugin").length, 8);
   assert.equal(result.groups.some(group => group.kind === "continue"), false);
-  const readyRelease = { scope: "project", install_id: "notes-project", installation_generation: "generation-1", version: "1.0.0", manifest_digest: "digest-notes" };
+  const readyRelease = { scope: "project", install_id: "notes-project", installation_generation: "generation-1", manifest_digest: "digest-notes" };
   assert.equal(card(result, ready).state, "ok");
   assert.deepEqual(card(result, ready).items, []);
   assert.deepEqual(card(result, ready).plugin_card, {
     open: { kind: "stage", installation: readyRelease, view_id: "stage" },
     summary: { owner: ready.plugin_id, key: "notes.home.empty" }, note: { owner: ready.plugin_id, key: "notes.home.note" },
     start: [
-      { kind: "form", ...startForm, installation: readyRelease, action: { ref: "notes.create@1", provider_id: ready.install_id, primary: true } },
-      { kind: "invoke", installation: readyRelease, action: { ref: "notes.remove@1", provider_id: ready.install_id, primary: false, consequence: ["external", "irreversible"] } },
+      { kind: "form", ...startForm, installation: readyRelease, action: { ref: "notes.create", provider_id: ready.install_id, primary: true } },
+      { kind: "invoke", installation: readyRelease, action: { ref: "notes.remove", provider_id: ready.install_id, primary: false, consequence: ["external", "irreversible"] } },
     ],
   });
   assert.deepEqual([card(result, plain).state, Object.keys(card(result, plain).plugin_card!)], ["undeclared", ["open"]]);
   assert.deepEqual([card(result, failed).state, card(result, failed).plugin_card], ["unreadable", {}]);
   assert.equal(card(result, nativeOff).state, "disabled");
   assert.deepEqual(card(result, nativeOff).plugin_card?.enable, {
-    kind: "project_membership", expected_revision: "members-r7", action: { ref: "projects.plugins.set@1", provider_id: "system.projects", primary: true },
+    kind: "project_membership", expected_revision: "members-r7", action: { ref: "projects.plugins.set", provider_id: "system.projects", primary: true },
     installation: { ...readyRelease, install_id: "native-off-project", manifest_digest: "digest-native-off" },
   });
   assert.equal(card(result, signedOff).plugin_card?.enable?.kind, "project_installation");
@@ -219,7 +211,7 @@ test("SCS-07 SCS-09 SCS-11 SCS-17 one authorised object pass deduplicates Attent
   const a = subject("note", "decision"), b = subject("note", "denied"), c = subject("note", "deleted"), d = subject("note", "current"), e = subject("note", "stale");
   const source = subject("entry", "origin"), sync = subject("entry", "sync-only"), spoof = subject("note", "someone-elses");
   const edit = ownedView(notes, command("notes.edit"));
-  const noteOverview = overview("notes", notes, [object("note", [{ ref: "notes.edit@1", primary: true }])]);
+  const noteOverview = overview("notes", notes, [object("note", [{ ref: "notes.edit", primary: true }])]);
   const feedOverview = overview("feed", feed, [object("entry")]);
   const values: Array<{ view: string; input: PresentationValuesInput }> = [];
   const relations: ActionSubject[][] = [];
@@ -246,7 +238,7 @@ test("SCS-07 SCS-09 SCS-11 SCS-17 one authorised object pass deduplicates Attent
   }, { overview: async view => view === noteOverview
     ? { summary: { key: "notes.home.summary" }, subjects: [a, b, c, d, e], start: [] }
     : { summary: { key: "feed.home.summary" }, subjects: [source, { ...source }, sync, spoof], start: [] } });
-  const result = await h.compose({ ...request, subjects: [spoof], home_order: [feed.plugin_id] });
+  const result = await h.compose({ ...request, subjects: [spoof] });
   assert.deepEqual(h.counts, { admission: 1, catalog: 1, directory: 1, corrections: 1, attention: 1, relations: 1 });
   assert.deepEqual(values, [
     { view: "note.values", input: { subjects: [a, b, e, c, d], fields: ["edge", "stage"] } },
@@ -364,7 +356,7 @@ test("SCS-09 shared home batches split at 50 subjects or the union of 32 rule fi
   const fields = (prefix: string) => Array.from({ length: 17 }, (_, index) => ({ key: prefix + index, role: "relation" as const }));
   const declaration = (kind: string): PresentationObject => ({ kind, fields: [{ key: "title", role: "title" }, ...fields(kind)], forms: { row: { fields: ["title"] } } });
   const summary = overview("notes", notes, [declaration("note"), declaration("ticket")]);
-  const shared = ownedView(notes, definePresentationValuesAction("notes.values", 1, ["note", "ticket"], "Values", []));
+  const shared = ownedView(notes, definePresentationValuesAction("notes.values", ["note", "ticket"], "Values", []));
   const h = harness([notes], [summary, readers(notes, "note")[0]!, readers(notes, "ticket")[0]!, shared], {
     attention: () => [...a.map(item => entry(notes, item)), entry(notes, b)],
   }, { overview: async () => ({ summary: { key: "notes.home.summary" }, subjects: [a[0]!, a[50]!, b], start: [] }) });
@@ -518,7 +510,7 @@ test("SCS-08 SCS-09 SCS-17 failed first row reads mark only their overview card 
     assert.deepEqual(group.items, []);
     assert.equal(group.hidden_above, undefined);
     assert.deepEqual(group.plugin_card?.summary, { owner: notes.plugin_id, key: "notes.home.summary" });
-    assert.deepEqual(group.plugin_card?.start?.map(({ kind, action }) => [kind, action.ref]), [["invoke", "notes.start@1"]]);
+    assert.deepEqual(group.plugin_card?.start?.map(({ kind, action }) => [kind, action.ref]), [["invoke", "notes.start"]]);
     assert.equal(card(result, empty).state, "ok");
     assert.equal(valuesReads, mode === "deadline" ? 0 : 1);
     if (mode === "deadline") {
@@ -526,33 +518,5 @@ test("SCS-08 SCS-09 SCS-17 failed first row reads mark only their overview card 
       assert.equal(card(result, waiting).state, "unreadable");
       assert.equal(card(result, waiting).plugin_card?.summary, undefined);
     }
-  }
-});
-
-test("SPC-11: a live page only composes individually approved public project overviews", async () => {
-  const visible = installation("public", 0), privateOwner = installation("private", 1), unapproved = installation("unapproved", 2);
-  const opened = (name: string, plugin: SurfacePlugin): ActionView => {
-    const view = overview(name, plugin);
-    return { ...view, action: { ...view.action, audiences: ["plugin"] } };
-  };
-  const publicView = opened("public", visible), privateView = overview("private", privateOwner), other = opened("unapproved", unapproved);
-  const caller = { ...person, audience: "plugin" as const, home_page: { kind: "home-page" as const, project_id: project, page_id: "page", version: 1 },
-    allowed_actions: [exact(publicView), exact(privateView), { ...exact(other), provider_id: "old-installation" }] };
-  const reads: string[] = [];
-  const options = { overview: async (view: ActionView) => {
-    reads.push(view.capability_id);
-    return { summary: { key: "public.home.summary" }, subjects: [], start: [] };
-  } };
-  const page = harness([visible, privateOwner, unapproved], [publicView, privateView, other], { caller }, options);
-  const report = await page.compose();
-  assert.deepEqual(reads, [publicView.capability_id]);
-  assert.deepEqual(report.groups, [{ kind: "plugin", owner_plugin_id: visible.plugin_id, state: "ok", items: [],
-    plugin_card: { summary: { owner: visible.plugin_id, key: "public.home.summary" } } }]);
-  assert.equal(page.counts.attention, 0);
-  assert.equal(page.counts.corrections, 0);
-  for (const home_page of [{ ...caller.home_page, kind: "home-page-preview" as const }, { ...caller.home_page, project_id: "another-project" }]) {
-    const denied = harness([visible], [publicView], { caller: { ...caller, home_page } }, options);
-    await assert.rejects(denied.compose(), { code: "actions.forbidden" });
-    assert.equal(denied.counts.catalog, 0);
   }
 });

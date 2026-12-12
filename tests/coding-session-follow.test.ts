@@ -7,12 +7,13 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
-import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores, readPartitionPrivateValues } from "@molis-ai/molis-work-app-local-host";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentCollaborationActions as collaboration, type AgentCollaborationWait, type AgentContinuationView } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { SqlitePluginPrivateStorage, outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
+import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
+import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { ensureProjectPlugins, projectPluginPlatform } from "../apps/local-host/dist/project-plugins.js";
 import { codingSubtaskFollow, SUBTASK_FOLLOWERS } from "@molis-ai/molis-work-plugin-coding";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
@@ -27,6 +28,11 @@ for (const mode of ["normal", "reconcile-required", "stop", "cancel-receipt", "r
   const root = mkdtempSync(join(tmpdir(), "coding-follow-")), dbPath = join(root, "board.db");
   await seedConfiguredModels(root); seedDemoBoard(dbPath); const store = new LocalProjectDatabase(dbPath);
   const sessions = codingSessions(root, DEMO_PROJECT_ID);
+  // Starting a run now requires an authoritative answer that no other wait is active.
+  const stopWaits = pluginActions(store, DEMO_PROJECT_ID).registry.registerProvider({
+    provider: { provider_id: "fe35184e-25e4-431f-b521-881725439ead", title: "Collaboration", kind: "system" },
+    definitions: [collaboration.read], handlers: [{ ...collaboration.read, handle: () => ({ sessions: [] }) }],
+  });
   let learningAdmissions = 0;
   const stopLearning = pluginActions(store, DEMO_PROJECT_ID).registry.registerProvider({ provider: { provider_id: "system.memory", title: "Memory admission fixture", kind: "system" },
     definitions: [memoryLearningActions.enqueue], handlers: [{ ...memoryLearningActions.enqueue, handle: () => { learningAdmissions++; return { outcome: "skipped", task_key: null }; } }] });
@@ -38,12 +44,12 @@ for (const mode of ["normal", "reconcile-required", "stop", "cancel-receipt", "r
   const seenStates: string[] = [];
   let waits = 0;
   let waitSignal: AbortSignal | undefined, releaseWait: (() => void) | undefined;
-  // Coding's own observation job reads every session's standing 5 s after it starts and, as this fake leaves that read unanswered,
-  // records the session as unreadable under its own authority. On a slow machine that tick can land inside the refused call below.
-  // For the refused callers the job's status read is held until the case ends, so the states checked are the caller's and the
-  // follower's and nothing else; it is answered as before (unanswered) once released.
+  // Coding's own observation job reads every session's standing 5 s after it starts and, as this fake cannot answer that read,
+  // records the session as reconcile-required under its own authority (an unreadable ledger). On a slow machine that tick can land
+  // inside the refused call or between two of the follower's waits (seen on CI as running → reconcile-required → waiting-approval).
+  // In every case the job's status read is held until the case ends, so the states checked are the caller's and the follower's and
+  // nothing else; it is answered as before (unanswered) once released.
   const observationHeld = Promise.withResolvers<void>();
-  if (!interruptedReceipt) observationHeld.resolve();
   const view = (phase: string) => ({ ref: { session_id: "sdk", run_id: "r1" }, phase, frozen: { role_id: "builder", text_materials: [] }, turns: [], activity: [], awaiting_input: [] });
   const agentHost = { async invoke<Input, Output>(definition: { capability_id: string }, args: Input, options?: { signal?: AbortSignal }): Promise<Output> {
     if (definition.capability_id === projectDirectoryActions.get.capability_id) return [{ workspace_id: "work", canonical_path: root, display_name: "work" }] as Output;
@@ -92,14 +98,20 @@ for (const mode of ["normal", "reconcile-required", "stop", "cancel-receipt", "r
     const beforeGit = await count("920e5488-c8d1-41dc-a336-5bcfd3581a69");
     const body = { task: "改一个文件", intent: "execute", workspace_id: "work", provider_id: "p", model_id: "m" };
     if (interruptedReceipt) {
-      // R-CODING-RECEIPT-02: reject the original receipt at each post-start fence, while its accepted Run stays followed.
-      const privateStorage = new SqlitePluginPrivateStorage(store.db), install = platform.supervisor.state("4195638c-0ef3-4d89-9f95-e97baad5e8c8")!.install_id!;
-      const before = privateStorage.snapshotInstallationData(install);
+      // User 2026-12-08 A2 ruling (S-52 / C-09): cancelling or revoking the originating call refuses its receipt and stops the kept follower with zero writes.
+      const install = platform.supervisor.state("4195638c-0ef3-4d89-9f95-e97baad5e8c8")!.install_id!;
+      const before = readPartitionPrivateValues(partitionRoot(root, DEMO_PROJECT_ID), install, root);
       const result = await platform.router().dispatch({ method: "POST", pathname: "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/s/runs", actor_id: "web-user", body,
         execution: { signal: controller.signal, beforeEffect: async () => { assertCurrent(); }, assert_authority_current: assertCurrent } });
       assert.ok(result && result.status >= 400, "the original caller is refused");
-      assert.deepEqual(privateStorage.snapshotInstallationData(install), before, "no caller draft or last-start receipt was saved");
-      assert.equal(sessions.get(DEMO_PROJECT_ID, "s").state, "idle", "the refused caller did not save a running state");
+      await new Promise(resolve => setTimeout(resolve, 250));
+      assert.deepEqual(readPartitionPrivateValues(partitionRoot(root, DEMO_PROJECT_ID), install, root), before, "no caller draft or last-start receipt was saved");
+      assert.equal(sessions.get(DEMO_PROJECT_ID, "s").state, "idle", "A2 C-09: cancelled or revoked originating call leaves zero follower state writes");
+      await platform.events.drain(); await git.events.drain();
+      assert.equal(await count("920e5488-c8d1-41dc-a336-5bcfd3581a69"), beforeGit, "A2 C-09: no Git refresh triggered by aborted follower");
+      assert.equal(platform.events.log(DEMO_PROJECT_ID).filter(event => event.event_type_id === "4195638c-0ef3-4d89-9f95-e97baad5e8c8.run-updated").length, 0);
+      assert.equal(learningAdmissions, 0, "A2 C-09: no learning admission from aborted follower");
+      return;
     } else {
       const result = await fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/s/runs`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       assert.equal(result.status, 200, await result.text());
@@ -131,7 +143,7 @@ for (const mode of ["normal", "reconcile-required", "stop", "cancel-receipt", "r
     assert.equal(events.length, 1);
     assert.deepEqual(events[0]!.payload, { workspace_id: "work", session_id: "sdk", run_id: "r1", phase: finalPhase });
     assert.equal(learningAdmissions, interruptedReceipt || mode === "reconcile-required" ? 0 : 1, "MEM-V0-C2 only a receipted, completed round admits learning");
-  } finally { observationHeld.resolve(); stopLearning(); await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); }
+  } finally { observationHeld.resolve(); stopWaits(); stopLearning(); await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); }
 });
 
 /**
@@ -179,7 +191,7 @@ async function codingJobs() {
     if (id === agent.waitRun.capability_id) return { version: "v1", view: { ref: input[1], phase: "completed", frozen: { role_id: "builder", text_materials: [] }, turns: [], activity: [], awaiting_input: [] } } as Output;
     throw new Error(`Unexpected capability ${id}`);
   } };
-  const host = () => withFakeAgentHost({ store, homeDirectory: root, projectId: DEMO_PROJECT_ID, actions, actorId: "web-user",
+  const host = () => withFakeAgentHost({ store, ...openProjectVersionStores(store), homeDirectory: root, projectId: DEMO_PROJECT_ID, actions, actorId: "web-user",
     escapeHtml: (value: unknown) => String(value), translate: (value: string) => value, observeContinuations: events.observeContinuations, agentHost,
   });
   const platform = projectPluginPlatform(await ensureProjectPlugins(host()), "4195638c-0ef3-4d89-9f95-e97baad5e8c8")!, install = platform.supervisor.state("4195638c-0ef3-4d89-9f95-e97baad5e8c8")!.install_id!;
@@ -193,29 +205,30 @@ async function codingJobs() {
   const close = async () => { await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); };
   // What the runtime's start request does once the step may go on: the Host tells Coding (host.agent.continuation.ready@1).
   const tell = async () => { assert.ok(await events.tell(held!), "Coding heard the continuation"); };
-  return { store, sessions, platform, install, calls, on, fire, tell, held: () => held!, send, accepted, until, close };
+  return { root, store, sessions, platform, install, calls, on, fire, tell, held: () => held!, send, accepted, until, close };
 }
 
-for (const refused of [false, true]) test(`a caller ${refused ? "refused after its Run was accepted has that Run's result recorded and nothing set off in its name" : "whose round ends waiting has the wake job take the next round up"} (W5-01-CODING-82)`, { timeout: 30_000 }, async () => {
+for (const refused of [false, true]) test(`a caller ${refused ? "refused after its Run was accepted aborts its follower with zero writes and starts nothing in its name (A2 C-09)" : "whose round ends waiting has the wake job take the next round up"} (W5-01-CODING-82)`, { timeout: 30_000 }, async () => {
   const jobs = await codingJobs();
   try {
     let valid = true;
     const assertCurrent = () => { if (!valid) throw new ActionError("actions.forbidden", "original call revoked"); };
-    // Refused at the receipt, once the Run was accepted (the second fence after the start, as in R-CODING-RECEIPT-02).
+    // Refused at the receipt, once the Run was accepted (User 2026-12-08 A2 ruling: strict C-09 zero-write).
     if (refused) jobs.on.readMessages = () => { valid = false; };
     const result = await jobs.send(refused ? { signal: new AbortController().signal, beforeEffect: async () => assertCurrent(), assert_authority_current: assertCurrent } : jobs.accepted());
-    if (refused) assert.ok(result && result.status >= 400, "the original caller is refused");
-    else assert.equal(result?.status, 200, JSON.stringify(result?.body));
-    await jobs.until("the follower records that the round ended waiting", () => jobs.sessions.get(DEMO_PROJECT_ID, "s").state === "queued");
-    jobs.fire();
-    if (!refused) {
-      await jobs.tell();
-      await jobs.until("the wake job takes the continuation up", () => jobs.calls.startRun === 2);
-      assert.ok(jobs.calls.reads > 0);
+    if (refused) {
+      assert.ok(result && result.status >= 400, "the original caller is refused");
+      await new Promise(resolve => setTimeout(resolve, 300));
+      assert.equal(jobs.sessions.get(DEMO_PROJECT_ID, "s").state, "idle", "A2 C-09: refused call's follower writes no queued state");
+      assert.deepEqual(jobs.calls, { createSession: 1, startRun: 1, reads: 0 }, "the follower asked for no loop, and no round was started on the refused call's account");
       return;
     }
-    await new Promise(resolve => setTimeout(resolve, 600));
-    assert.deepEqual(jobs.calls, { createSession: 1, startRun: 1, reads: 0 }, "the follower asked for no loop, and no round was started on the refused call's account");
+    assert.equal(result?.status, 200, JSON.stringify(result?.body));
+    await jobs.until("the follower records that the round ended waiting", () => jobs.sessions.get(DEMO_PROJECT_ID, "s").state === "queued");
+    jobs.fire();
+    await jobs.tell();
+    await jobs.until("the wake job takes the continuation up", () => jobs.calls.startRun === 2);
+    assert.ok(jobs.calls.reads > 0);
   } finally { await jobs.close(); }
 });
 
@@ -239,10 +252,9 @@ test("the wake job's back-off ends when the plugin stops: no Agent call after, n
 test("revoked as a continuation is handed over: the wake job starts no Run, opens no session and keeps no note (W5-01-CODING-84)", { timeout: 30_000 }, async () => {
   const jobs = await codingJobs();
   try {
-    const privateStorage = new SqlitePluginPrivateStorage(jobs.store.db);
     assert.equal((await jobs.send(jobs.accepted()))?.status, 200);
     await jobs.until("the round waits and the loop asks", () => jobs.sessions.get(DEMO_PROJECT_ID, "s").state === "queued" && jobs.calls.reads > 0);
-    const before = privateStorage.snapshotInstallationData(jobs.install), asked = jobs.calls.reads;
+    const before = readPartitionPrivateValues(partitionRoot(jobs.root, DEMO_PROJECT_ID), jobs.install, jobs.root), asked = jobs.calls.reads;
     // The installation is withdrawn just as the continuation is handed over. The activation has not stopped yet: only the job's own
     // check before each write stands between the ready continuation and a new round.
     jobs.on.read = async () => { jobs.platform.supervisor.revoke("4195638c-0ef3-4d89-9f95-e97baad5e8c8"); jobs.fire(); return [structuredClone(jobs.held())]; };
@@ -250,7 +262,7 @@ test("revoked as a continuation is handed over: the wake job starts no Run, open
     await jobs.until("the continuation is handed over", () => jobs.calls.reads > asked);
     await new Promise(resolve => setTimeout(resolve, 500));
     assert.deepEqual([jobs.calls.startRun, jobs.calls.createSession], [1, 1], "no new Run and no new session");
-    assert.deepEqual(privateStorage.snapshotInstallationData(jobs.install), before, "no note was kept for the person, nothing queued was dropped");
+    assert.deepEqual(readPartitionPrivateValues(partitionRoot(jobs.root, DEMO_PROJECT_ID), jobs.install, jobs.root), before, "no note was kept for the person, nothing queued was dropped");
     assert.equal(jobs.sessions.get(DEMO_PROJECT_ID, "s").state, "queued");
   } finally { await jobs.close(); }
 });

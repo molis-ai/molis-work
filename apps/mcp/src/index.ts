@@ -13,8 +13,8 @@ export {
   isPlatformMcpTool,
   isRuntimeContextMcpTool,
 } from "./tool-catalog.js";
-export type { McpProtocolPorts, McpToolCallContext, McpToolDefinition, McpToolResult } from "./protocol.js";
-export { createActionMcpPorts, actionMcpToolName, actionMcpToolNames, actionMcpToolDefinition, molisWorkActionToolName, MOLIS_WORK_ACTION_TOOL_PREFIX, type ActionMcpToolName } from "./action-tools.js";
+export type { McpProtocolPorts, McpToolCallContext, McpToolDefinition, McpToolList, McpToolResult } from "./protocol.js";
+export { createActionMcpPorts, actionMcpToolName, actionMcpToolNames, actionMcpToolDefinition, matchesMcpActionTool, molisWorkActionToolName, MOLIS_WORK_ACTION_TOOL_PREFIX, type ActionMcpToolName } from "./action-tools.js";
 export { serveMcpStdio } from "./stdio.js";
 
 export { validateMolisWorkMcpLauncher } from "./launcher-validation.js";

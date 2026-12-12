@@ -1,14 +1,14 @@
+import { LOCAL_JSON_CONTROL_BYTES } from "./native-plugin-http.js";
 import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { LOCAL_WEB_BODY_BYTES } from "./web-http.js";
 import { AggregateSlices } from "./aggregate-slices.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { InvalidateTarget, InvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { isInvalidateTopic, mergeInvalidateTargets, type ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
+import { isInvalidateTopic, mergeInvalidateTargets, type PlatformShellTopic, type ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 
 type Invalidation = Extract<ShellEventFrame, { kind: "invalidate" }>;
 type Change = Omit<Invalidation, "seq">;
-type Word = Change | { kind: "sync.status"; partition_id: null } | { kind: "attention" | "directory"; partition_id: string | null };
+type Word = Change | Omit<Extract<ShellEventFrame, { kind: "home_recent" }>, "seq"> | { kind: "attention" | "directory"; partition_id: string | null } | { kind: "platform"; partition_id: null; topic: PlatformShellTopic };
 type PendingChange = { target: InvalidateTarget; origin?: string; onlyIfChanged: boolean };
 /** A change as its owner raised it, before batching and the subject proof: for in-process caches, which disclose nothing. */
 export type RaisedChange = { readonly owner: RefreshOwner; readonly topics: readonly InvalidateTopic[]; readonly revision?: string };
@@ -75,7 +75,7 @@ export function invalidationTarget(input: unknown): InvalidateTarget {
     if ((topics === undefined || Array.isArray(topics) && topics.every(isInvalidateTopic))
       && (subjects === undefined || Array.isArray(subjects) && subjects.every(s => s && typeof s.kind === "string" && typeof s.id === "string"))
       && (revision === undefined || typeof revision === "string") && (reason === undefined || typeof reason === "string")) {
-      if (reason !== undefined && (reason.length > LOCAL_WEB_BODY_BYTES || jsonBytes({ reason }) > LOCAL_WEB_BODY_BYTES))
+      if (reason !== undefined && (reason.length > LOCAL_JSON_CONTROL_BYTES || jsonBytes({ reason }) > LOCAL_JSON_CONTROL_BYTES))
         throw new ActionError("actions.input_too_large", "请求内容过大", { kind: "too_large" });
       const unique = new Set<InvalidateTopic>();
       let whole = false;
@@ -101,24 +101,42 @@ export class ShellEvents {
   private readonly listeners = new Set<(entry: RetainedFrame) => void>();
   private readonly pending = new Map<RefreshOwner, Map<string, PendingChange>>();
   private readonly revisions = new WeakMap<RefreshOwner, Map<InvalidateTopic, string>>();
+  private readonly inFlight = new Set<{ readonly partition_id: string | null; readonly done: Promise<void> }>();
   private seq = 0;
-  private scheduled = false;
+  private flushTimer?: ReturnType<typeof setImmediate>;
   private readonly lifetime = new AbortController();
 
   close(): void {
+    if (this.flushTimer !== undefined) { clearImmediate(this.flushTimer); this.flushTimer = undefined; }
     this.lifetime.abort();
-    this.pending.clear(); this.history.length = 0;
+    this.pending.clear(); this.inFlight.clear(); this.history.length = 0;
     this.listeners.clear(); this.raisedListeners.clear();
   }
 
   bindSubjectReader(read: CheckSubjects): () => void {
+    if (this.flushTimer !== undefined) { clearImmediate(this.flushTimer); this.flushTimer = undefined; }
     this.startup = randomUUID();
-    this.seq = 0; this.pending.clear(); this.history.length = 0;
+    this.seq = 0; this.pending.clear(); this.inFlight.clear(); this.history.length = 0;
     const lifetime = new AbortController();
     // The proof belongs to this Home's person, independently of the request or page which published the change.
     const bound = AsyncLocalStorage.bind((frame: Change, signal: AbortSignal) => read(frame, AbortSignal.any([signal, lifetime.signal])));
     this.subjectReader = bound;
     return () => { lifetime.abort(); if (this.subjectReader === bound) this.subjectReader = undefined; };
+  }
+
+  /**
+   * Flush queued invalidations and wait for already-started subject proofs in `partitionId` (plus Home-wide ones)
+   * before capturing a server-rendered document's cursor. Because SSR reads live state after this settles, changes
+   * already committed before the request cannot allocate a sequence after SSR and spuriously replay on open, while
+   * any mutation that arrives afterward still allocates a higher sequence and replays normally.
+   */
+  async settledCursor(partitionId?: string | null): Promise<string> {
+    if (this.flushTimer !== undefined) this.flush();
+    const pending = [...this.inFlight]
+      .filter(entry => partitionId === undefined || entry.partition_id === null || entry.partition_id === partitionId)
+      .map(entry => entry.done);
+    if (pending.length) await Promise.allSettled(pending);
+    return this.cursor;
   }
   /**
    * Hears each change when its owner raises it, synchronously and before the shell's batching and subject proof, so an
@@ -149,8 +167,9 @@ export class ShellEvents {
     return () => { this.listeners.delete(receive); if (end) this.lifetime.signal.removeEventListener("abort", end); };
   }
   directory(partition_id: string | null): void { this.publish({ kind: "directory", partition_id }); }
-  syncStatus(): void { this.publish({ kind: "sync.status", partition_id: null }); }
   attention(partition_id: string | null): void { this.publish({ kind: "attention", partition_id }); }
+  /** Home-wide platform state changed (appearance, sync status, a connection authorization): every page of this Home rereads its own. */
+  platform(topic: PlatformShellTopic): void { this.publish({ kind: "platform", partition_id: null, topic }); }
 
   invalidate(owner: RefreshOwner, input?: unknown, origin?: string, onlyIfChanged = false): void {
     let target = invalidationTarget(input);
@@ -175,6 +194,10 @@ export class ShellEvents {
       reader_partition_id: partition, ...invalidationTarget({ topics: [topic], revision }) }, owner, reader);
   }
 
+  lateSystemRecent(provider: string, partition: string, session: AbortSignal, reader: string): void {
+    this.publish({ kind: "home_recent", recent_reader: reader, provider_id: provider, partition_id: partition }, undefined, session);
+  }
+
   private raise(owner: RefreshOwner, topics: readonly InvalidateTopic[], revision?: string): void {
     const change: RaisedChange = { owner, topics, ...(revision === undefined ? {} : { revision }) };
     for (const listener of this.raisedListeners) {
@@ -193,14 +216,13 @@ export class ShellEvents {
     }
     byPage.set(key, { target, origin, onlyIfChanged: onlyIfChanged && (previous?.onlyIfChanged ?? true) });
     this.pending.set(owner, byPage);
-    if (!this.scheduled) {
-      this.scheduled = true;
-      setImmediate(() => this.flush());
+    if (this.flushTimer === undefined) {
+      this.flushTimer = setImmediate(() => this.flush());
     }
   }
 
   private flush(): void {
-    this.scheduled = false;
+    if (this.flushTimer !== undefined) { clearImmediate(this.flushTimer); this.flushTimer = undefined; }
     const pending = [...this.pending];
     this.pending.clear();
     for (const [owner, changes] of pending) {
@@ -238,7 +260,7 @@ export class ShellEvents {
     const { subjects, ...wholeTopic } = word;
     const read = this.subjectReader;
     if (!read || !owner) { commit(wholeTopic); return; }
-    const signal = owner.lifetime?.signal ?? new AbortController().signal;
+    const signal = owner.lifetime ? AbortSignal.any([this.lifetime.signal, owner.lifetime.signal]) : this.lifetime.signal;
     // Allocate each sequence only after the proof settles so independent ready frames can still pass it.
     const publishChecked = async () => {
       let readable: NonNullable<InvalidateTarget["subjects"]>;
@@ -248,7 +270,9 @@ export class ShellEvents {
       if (!readable.length) commit(wholeTopic);
       else commit({ ...wholeTopic, subjects: readable }, readable.length < subjects.length ? wholeTopic : undefined);
     };
-    void publishChecked();
+    const entry = { partition_id: word.partition_id, done: Promise.resolve() };
+    entry.done = publishChecked().finally(() => { this.inFlight.delete(entry); });
+    this.inFlight.add(entry);
   }
 
   private deliver(frame: ShellEventFrame, owner?: RefreshOwner, reader?: AbortSignal): void {

@@ -38,7 +38,7 @@ test('PCSYNC-OPT-12 storage breakdown bills shared blobs once and stays in the c
  assert.equal((await(await f.call('/v1/quota/breakdown','bob')).json()).usedBytes,0);
 });
 
-test('SYNC-T07 PCSYNC-OPT-12 permanent trash removes only the confirmed revision and releases text capacity atomically',async t=>{
+test('PCSYNC-OPT-12 permanent trash removes only the confirmed revision and releases text capacity atomically',async t=>{
  const disabled=await cloudFixture(t,{permanentCleanup:false});await disabled.enable();
  const blocked=await deleted(disabled);
  assert.equal((await purge(disabled,blocked)).status,409);
@@ -54,7 +54,7 @@ test('SYNC-T07 PCSYNC-OPT-12 permanent trash removes only the confirmed revision
  assert.equal((await restore(f,revision)).status,404,'the permanently removed text is no longer recoverable');
 });
 
-test('SYNC-T07 PCSYNC-OPT-11 maintenance reclaims 20 generations and tombstone histories per pass',async t=>{
+test('PCSYNC-OPT-11 maintenance reclaims 20 generations and tombstone histories per pass',async t=>{
  const f=await cloudFixture(t);await f.enable();
  const keep=await file(f,'shared live attachment');
  assert.equal((await f.write('live','live','kept',{attachments:[keep]})).status,200);
@@ -119,7 +119,7 @@ test('PCSYNC-19/26 active transport compaction preserves head, fixed owner conte
  // Controlled server-clock fixture: seed the original timestamp on INSERT, with every production trigger intact.
  const seedOld=async(user,operation,key,value,attachments=[])=>{
   const fingerprint=createHash('sha256').update(JSON.stringify([key,0,value,attachments,'write'])).digest('hex');
-  await f.db.prepare("INSERT INTO sync_events(admission_limit,space,namespace,operation,key,base,value,attachments,policy_revision,fingerprint,action,created_at) VALUES (5368709120,?,?,?,?,0,?,?,1,?,'write',unixepoch()*1000-2678400000)").bind(f.space(user),f.namespace,operation,key,JSON.stringify(value),JSON.stringify(attachments),fingerprint).run();
+  await f.db.prepare("INSERT INTO sync_events(space,namespace,operation,key,base,value,attachments,policy_revision,fingerprint,action,created_at) VALUES (?,?,?,?,0,?,?,1,?,'write',unixepoch()*1000-2678400000)").bind(f.space(user),f.namespace,operation,key,JSON.stringify(value),JSON.stringify(attachments),fingerprint).run();
   return f.db.prepare('SELECT revision FROM sync_heads WHERE space=? AND namespace=? AND key=?').bind(f.space(user),f.namespace,key).first();
  };
  const original=await seedOld('alice','old','asset',{saved:'old'},[ref]);assert.ok(original.revision>0);
@@ -138,7 +138,7 @@ test('PCSYNC-19/26 active transport compaction preserves head, fixed owner conte
  const used=(await(await f.call('/v1/quota')).json()).usedBytes;assert.ok(used<before);await f.call('/v1/maintenance','alice',{});assert.equal((await(await f.call('/v1/quota')).json()).usedBytes,used);
 });
 
-test('SYNC-T07 PCSYNC-17/18 restore within 30 server days is idempotent and competes atomically with confirmed purge',async t=>{
+test('PCSYNC-17/18 restore within 30 server days is idempotent and competes atomically with confirmed purge',async t=>{
  const f=await cloudFixture(t);await f.enable();const ref=await file(f),revision=await deleted(f,'asset',ref);await age(f,29);await oldBlobs(f);
  const trash=await(await f.call('/v1/trash')).json();assert.equal(trash.items.length,1);assert.equal(trash.items[0].expiresAt-trash.items[0].deletedAt,30*86400000);
  assert.equal((await f.call('/v1/trash','bob')).status,200);assert.equal((await(await f.call('/v1/trash','bob')).json()).items.length,0);
@@ -206,7 +206,7 @@ test('PCSYNC-17/18 nested removal retains the complete old graph and file from r
  const f=await cloudFixture(t);await f.enable();await f.enable('bob');const ref=await file(f,'nested child original bytes');
  const original={parent:{id:'parent',title:'完整父项'},children:[{id:'child',parent:'parent',text:'完整子项',file:ref.digest}],history:[{reason:'original'}]};
  const fingerprint=createHash('sha256').update(JSON.stringify(['graph',0,original,[ref],'write'])).digest('hex');
- await f.db.prepare("INSERT INTO sync_events(admission_limit,space,namespace,operation,key,base,value,attachments,policy_revision,fingerprint,created_at) VALUES (5368709120,?,?,?,'graph',0,?,?,1,?,unixepoch()*1000-2678400000)").bind(f.space('alice'),f.namespace,'old-graph',JSON.stringify(original),JSON.stringify([ref]),fingerprint).run();
+ await f.db.prepare("INSERT INTO sync_events(space,namespace,operation,key,base,value,attachments,policy_revision,fingerprint,created_at) VALUES (?,?,?,'graph',0,?,?,1,?,unixepoch()*1000-2678400000)").bind(f.space('alice'),f.namespace,'old-graph',JSON.stringify(original),JSON.stringify([ref]),fingerprint).run();
  const previous=(await f.db.prepare("SELECT revision FROM sync_heads WHERE space=? AND key='graph'").bind(f.space('alice')).first()).revision;
  const current=await(await f.write('remove-nested','graph',{parent:original.parent,children:[],history:original.history},{base:previous})).json();await oldBlobs(f);
  await f.call('/v1/maintenance','alice',{});assert.equal((await f.bucket.list()).objects.length,1);
@@ -272,18 +272,18 @@ test('PCSYNC-OPT-10 body compression and continuous-edit folding cut quota growt
  // Zip-bomb / tampered compressed payload rejection
  const sample=codec.encode('doc-opt10',{x:'a'.repeat(10_000)});
  assert.equal(sample.value.encoding,'deflate-raw');
- await assert.rejects(()=>codec.decode('doc-opt10',{...sample.value,size:100},async()=>{throw new Error('unexpected');}),/同步内容/);
+ await assert.rejects(()=>codec.decode('doc-opt10',{...sample.value,size:100},async()=>{throw new Error('unexpected');}),error=>(error.details?.reason??error.code)==='sync.decompression_failed');
  // Oversized compressed chunk ref (> PART + 1024) and dead compressed_digest envelope must be rejected before reading.
  const largeDoc={id:'doc-amp',body:'alpha-beta-gamma-'.repeat(8000)};
  const encodedLarge=codec.encode('doc-amp',largeDoc);
  assert.equal(encodedLarge.value.encoding,'deflate-raw-chunks');
  await assert.rejects(
   ()=>codec.decode('doc-amp',{...encodedLarge.value,parts:[{digest:'a'.repeat(64),size:2*1024*1024}]},async()=>{throw new Error('must not download oversized compressed part');}),
-  /同步分块长度无效/,
+  error=>(error.details?.reason??error.code)==='sync.chunk_size_invalid',
  );
  await assert.rejects(
   ()=>codec.decode('doc-amp',{sync_content:1,encoding:'deflate-raw',spaceId:f.space('alice'),key:'doc-amp',size:100000,digest:'a'.repeat(64),compressed_size:100,compressed_digest:'b'.repeat(64),parts:[{digest:'c'.repeat(64),size:100}]},async()=>{throw new Error('dead envelope must not read');}),
-  /同步内容与空间或资产不匹配/,
+  error=>(error.details?.reason??error.code)==='sync.content_binding_mismatch',
  );
 });
 
@@ -292,7 +292,7 @@ test('PCSYNC-OPT-10 cross-day independent milestone version keeps full 30-day re
  const now=Date.now();
  const seedAt=async(operation,base,value,createdAt)=>{
   const fingerprint=createHash('sha256').update(JSON.stringify(['milestone-doc',base,value,[],'write'])).digest('hex');
-  await f.db.prepare("INSERT INTO sync_events(admission_limit,space,namespace,operation,key,base,value,attachments,policy_revision,fingerprint,action,created_at) VALUES (5368709120,?,?,?,?,?,?,?,1,?,'write',?)")
+  await f.db.prepare("INSERT INTO sync_events(space,namespace,operation,key,base,value,attachments,policy_revision,fingerprint,action,created_at) VALUES (?,?,?,?,?,?,?,1,?,'write',?)")
    .bind(f.space('alice'),f.namespace,operation,'milestone-doc',base,JSON.stringify(value),'[]',fingerprint,createdAt).run();
   return (await f.db.prepare("SELECT revision FROM sync_heads WHERE space=? AND namespace=? AND key='milestone-doc'").bind(f.space('alice'),f.namespace).first()).revision;
  };

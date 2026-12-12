@@ -1,9 +1,4 @@
-function attr(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("<", "&lt;");
-}
+import { escapeHtml } from "./html.js";
 
 /**
  * Host-owned plugin stage chrome. Plugins fill the list and workspace; they
@@ -17,5 +12,5 @@ export function renderPluginStageShell(input: {
   body: string;
 }): string {
   const extra = input.extraAttrs ? ` ${input.extraAttrs}` : "";
-  return `<section class="desktop-work-surface plugin-stage-shell" data-work-surface="${attr(input.surface)}" data-work-surface-label="${attr(input.label)}" hidden data-${attr(input.dataset)}="workbench" data-${attr(input.dataset)}-stage-shell data-expanded="false"${extra}>${input.body}</section>`;
+  return `<section class="desktop-work-surface plugin-stage-shell" data-work-surface="${escapeHtml(input.surface)}" data-work-surface-label="${escapeHtml(input.label)}" hidden data-${escapeHtml(input.dataset)}="workbench" data-${escapeHtml(input.dataset)}-stage-shell data-expanded="false"${extra}>${input.body}</section>`;
 }

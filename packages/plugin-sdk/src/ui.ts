@@ -6,6 +6,7 @@
  */
 export * from "./ui/html.js";
 export * from "./ui/icon.js";
+export * from "./ui/svg-sanitize.js";
 export * from "./ui/state-ring-states.js";
 export * from "./ui/state-ring-geometry.js";
 export * from "./ui/state-ring.js";
@@ -22,6 +23,7 @@ export * from "./ui/field.js";
 export * from "./ui/settings-rows.js";
 export * from "./ui/first-page.js";
 export * from "./ui/calendar.js";
+export { addLocalDays, firstDayOfWeek, localDate } from "./local-date.js";
 export * from "./ui/directory.js";
 export * from "./ui/layout.js";
 export * from "./ui/list-stage.js";
@@ -49,7 +51,7 @@ export * from "./ui/environment.js";
 export * from "./ui/composer.js";
 export * from "./ui/composer-strip.js";
 export * from "./ui/recovery-parts.js";
-export * from "./ui/coding-basics.js";
+export * from "./ui/code-basics.js";
 
 export { renderSubtaskConversation, type MwSubtaskContent, type MwSubtaskLink, type MwSubtaskAction, type MwSubtaskMessage, type MwSubtaskDetail, type MwSubtaskConversationView, type MwSubtaskConversationLabels } from "./ui/subtask-conversation.js";
 export * from "./ui/on-demand-help.js";

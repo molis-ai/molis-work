@@ -1,17 +1,31 @@
-use super::team::Team;
+use super::{policy::PolicyUpdate, team::Team};
 use crate::error::{ApiResult, Failure, require};
-use crate::validation::fields;
+
 use serde_json::Value;
 use wasm_bindgen::JsValue;
 use worker::D1Database;
 
 const DENIED: Failure = Failure(403, "TEAM_PERSONAL_ASSET");
-pub(crate) const CATALOG: &str = r#"["io.molis.work.module.projects.v1","molis","official-project-catalog-binding","projects",1]"#;
-const GUIDANCE: &str =
-    r#"["system.project-guidance","molis","official-project-guidance-binding","guidance",1]"#;
+pub(crate) const CATALOG: &str = r#"["io.molis.work.module.projects.v1","projects"]"#;
+const GUIDANCE: &str = r#"["system.project-guidance","guidance"]"#;
 
 pub(super) fn collection(namespace: &str) -> ApiResult<()> {
     require(matches!(namespace, CATALOG | GUIDANCE), DENIED.0, DENIED.1)
+}
+
+pub(super) fn catalog_key(namespace: &str, key: &str) -> ApiResult<()> {
+    require(namespace == CATALOG && project(key), DENIED.0, DENIED.1)
+}
+
+pub(super) fn validate_policy(update: &PolicyUpdate) -> ApiResult<()> {
+    for namespace in &update.namespaces {
+        collection(namespace)?;
+    }
+    require(
+        update.cascades.iter().all(|namespace| namespace == CATALOG),
+        DENIED.0,
+        DENIED.1,
+    )
 }
 
 fn identifier(id: &str) -> bool {
@@ -26,19 +40,50 @@ pub(super) fn project(id: &str) -> bool {
     id != "personal" && identifier(id)
 }
 
+// Match the platform's lowercase UUID spelling and reject aliases in a team catalog.
+fn plugin_uuid(id: &str) -> bool {
+    id.len() == 36
+        && id.bytes().enumerate().all(|(index, byte)| match index {
+            8 | 13 | 18 | 23 => byte == b'-',
+            14 => matches!(byte, b'1'..=b'8'),
+            19 => matches!(byte, b'8' | b'9' | b'a' | b'b'),
+            _ => matches!(byte, b'0'..=b'9' | b'a'..=b'f'),
+        })
+}
+
+// Team DTOs are an explicit privacy boundary. The opaque personal transport is tolerant
+// of extra fields, but arbitrary trailing data in an inspectable team DTO stays private.
+fn exact_fields(value: &Value, keys: &[&str]) -> bool {
+    value.as_object().is_some_and(|fields| {
+        fields.len() == keys.len() && keys.iter().all(|key| fields.contains_key(*key))
+    })
+}
+
 fn catalog_value(space: &str, key: &str, value: &Value) -> bool {
     let metadata = &value["project"];
-    fields(value, &["format", "spaceId", "project", "plugins"]).is_ok()
-        && fields(metadata, &["id", "title", "created_at", "updated_at"]).is_ok()
+    let shape = if let Some(plugins) = value.get("plugins") {
+        exact_fields(value, &["format", "spaceId", "project", "plugins"])
+            && plugins.as_array().is_some_and(|ids| {
+                ids.iter().all(|id| id.as_str().is_some_and(plugin_uuid))
+                    && ids
+                        .windows(2)
+                        .all(|pair| pair[0].as_str() < pair[1].as_str())
+            })
+    } else {
+        exact_fields(value, &["format", "spaceId", "project"])
+    };
+    shape
+        && exact_fields(metadata, &["id", "title", "created_at", "updated_at"])
         && value["spaceId"] == space
         && value["format"] == 1
         && metadata["id"] == key
         && ["title", "created_at", "updated_at"]
             .iter()
             .all(|k| metadata[k].is_string())
-        && value["plugins"]
-            .as_array()
-            .is_some_and(|v| v.iter().all(|id| id.as_str().is_some_and(identifier)))
+}
+
+fn plugins(value: &Value) -> &[Value] {
+    value["plugins"].as_array().map_or(&[], Vec::as_slice)
 }
 
 const ENTRY_FIELDS: &[&str] = &[
@@ -76,7 +121,7 @@ const REVISION_FIELDS: &[&str] = &[
 ];
 
 fn guidance_value(space: &str, project: &str, value: &Value) -> bool {
-    fields(value, &["space_id", "project_id", "entries", "revisions"]).is_ok()
+    exact_fields(value, &["space_id", "project_id", "entries", "revisions"])
         && value["space_id"] == space
         && value["project_id"] == project
         && [("entries", ENTRY_FIELDS), ("revisions", REVISION_FIELDS)]
@@ -84,7 +129,7 @@ fn guidance_value(space: &str, project: &str, value: &Value) -> bool {
             .all(|(kind, columns)| {
                 value[kind].as_array().is_some_and(|rows| {
                     rows.iter().all(|row| {
-                        fields(row, columns).is_ok()
+                        exact_fields(row, columns)
                             && row["project_id"] == project
                             && columns.iter().all(|field| {
                                 row[field].is_string()
@@ -101,15 +146,16 @@ fn write_capability(space: &str, input: &Value) -> ApiResult<Option<&'static str
     collection(namespace)?;
     let mutation = &input["mutation"];
     let key = mutation["key"].as_str().ok_or(DENIED)?;
-    let value = &mutation["value"];
+    let value = mutation.get("value").ok_or(DENIED)?;
     require(
         input["attachments"].as_array().is_some_and(Vec::is_empty),
         DENIED.0,
         DENIED.1,
     )?;
     if namespace == CATALOG {
+        catalog_key(namespace, key)?;
         require(
-            project(key) && (value.is_null() || catalog_value(space, key, value)),
+            value.is_null() || catalog_value(space, key, value),
             DENIED.0,
             DENIED.1,
         )?;
@@ -156,9 +202,8 @@ pub(super) async fn validate_write(
         // Query the exact immutable base consumed by the CAS trigger. An unrelated write or
         // guessed base can never authorize a change to a different project's plugin set.
         let base = crate::validation::integer(mutation, "base")?;
-        let plugins = &value["plugins"];
         if base == 0 {
-            if plugins.as_array().is_some_and(|p| !p.is_empty()) {
+            if !plugins(value).is_empty() {
                 team.grant("work.plugin.manage")?;
             }
         } else {
@@ -172,9 +217,7 @@ pub(super) async fn validate_write(
                 team.grant("work.sync.restore")?;
                 team.grant("work.project.create")?;
             }
-            if prior["plugins"] != *plugins
-                && (!prior.is_null() || plugins.as_array().is_some_and(|p| !p.is_empty()))
-            {
+            if plugins(&prior) != plugins(value) {
                 team.grant("work.plugin.manage")?;
             }
         }
@@ -189,14 +232,7 @@ mod tests {
     #[test]
     fn retired_project_copy_collections_cannot_accept_team_writes() {
         for collection_id in ["team_copy", "team_copy_parts"] {
-            let namespace = json!([
-                "system.team-project-copy",
-                "molis",
-                "official-team-project-copy-binding",
-                collection_id,
-                1
-            ])
-            .to_string();
+            let namespace = json!(["system.team-project-copy", collection_id]).to_string();
             let change = json!({
                 "namespace": namespace,
                 "attachments": [],
@@ -214,6 +250,12 @@ mod tests {
             write_capability("s", &change),
             Ok(Some("work.project.create"))
         );
+        assert_eq!(
+            collection(
+                r#"["io.molis.work.module.projects.v1","molis","official-project-catalog-binding","projects",1]"#
+            ),
+            Err(DENIED)
+        );
         for key in [
             "appearance",
             "prompt_overrides",
@@ -227,7 +269,7 @@ mod tests {
             "sessions",
         ] {
             assert_eq!(
-                collection(&format!(r#"["system.{key}","molis","official","{key}",1]"#)),
+                collection(&format!(r#"["system.{key}","{key}"]"#)),
                 Err(DENIED)
             );
         }

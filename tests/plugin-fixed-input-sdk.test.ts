@@ -7,15 +7,17 @@ import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/a
 import { CODING_CHANGESET_TYPE, DIFF_CHANGESET_TYPE, FILE_SNAPSHOT_TYPE } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { PluginDefinition, PluginInputsClient, PluginManifest, PluginOutputsClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
-import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, registerHostCode, servicePermission } from "@molis-ai/molis-work-app-local-host";
 import { createDiffPlugin, DIFF_PLUGIN_ID, diffActions, type DiffView } from "@molis-ai/molis-work-plugin-diff";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { chinesePagePacks } from "./fixtures/page-text-packs.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
-test.beforeEach(t => { t.after(installTextForTest({ locale: "zh", packs: chinesePagePacks("diff") })); });
+test.beforeEach(t => { if ("after" in t) t.after(installTextForTest({ locale: "zh", packs: chinesePagePacks("diff") })); });
 
 const PROBE = "a9a66c53-2179-4011-b804-a26de7548455", PROCESS_ONLY = "1d827147-ba29-4abf-9260-084fa330c11d";
 const SOURCE = "90d1a7d6-9096-4d23-adac-7efabb4822ae";
@@ -25,17 +27,20 @@ const type = { artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: 1 };
 
 function portPlugin(pluginId: string, outputs: boolean, library = true): PluginManifest {
   return {
-    plugin_uuid: pluginId, version: "1.0.0", name: pluginId, kind: "app",
-    publisher: { publisher_id: "molis", signature: `${pluginId}-binding` },
+    plugin_uuid: pluginId, name: pluginId, kind: "app",
+    publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: outputs ? "artifact:write" : "artifact:read", reason: "Exchange exact inputs" }],
-    capabilities: { provides: [], consumes: [] },
+    capabilities: { provides: [] },
     artifacts: { produces: [], consumes: !outputs && library ? [type] : [] },
     process_items: { produces: outputs ? [type] : [], consumes: outputs ? [] : [type] },
     ui: { contributions: [], views: [] },
     ports: { inputs: outputs ? [] : ["before", "after"].map(port => ({ port, ...type })), outputs: outputs ? [{ port: "after", ...type }] : [] },
   };
 }
+
+/** The Home's permission service the project's plugins answer to, kept across a project's reopening as the Home keeps it (perm-11b). */
+const permissions = testPermissionService();
 
 function openProject(databasePath: string) {
   const store = new LocalProjectDatabase(databasePath);
@@ -44,7 +49,7 @@ function openProject(databasePath: string) {
   const artifacts = new ArtifactsModule(options), processItems = new ProcessItemsModule(options);
   const actions = pluginActions(store, DEMO_PROJECT_ID);
   const platform = createPluginPlatform({ actions, db: store.db, project_id: DEMO_PROJECT_ID, actor_id: ACTOR,
-    artifacts, processItems, ui: new UiHost(), home: null,
+    artifacts, processItems, ui: new UiHost(), home: null, servicePermits: servicePermission(() => permissions, DEMO_PROJECT_ID),
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
   return { store, artifacts, processItems, platform, actions };
 }
@@ -79,9 +84,9 @@ async function startPlugins(project: ReturnType<typeof openProject>) {
 function pinSnapshot(project: ReturnType<typeof openProject>, artifactId: string, version: number, text: string) {
   const artifact = project.artifacts.commands.registerVersion({ ...pinnedArtifact(artifactId, { kind: "file", id: artifactId }, String(version)),
     project_id: DEMO_PROJECT_ID, actor_id: ACTOR, artifact_id: artifactId, version, ...type,
-    producer: { plugin_id: "4d58cf59-d69d-4fb8-8bfe-246a66520f93", plugin_version: "1.0.0", binding_signature: "official-files-binding" },
+    producer: { plugin_id: "4d58cf59-d69d-4fb8-8bfe-246a66520f93", binding_signature: "official-files-binding" },
     content: { kind: "inline", payload: snapshot(text) } }).artifact;
-  return { artifact_id: artifact.artifact_id, version: artifact.version };
+  return { version_uuid: artifact.version_uuid };
 }
 
 async function readDiff(project: ReturnType<typeof openProject>) {
@@ -92,16 +97,16 @@ async function readDiff(project: ReturnType<typeof openProject>) {
 
 function bind(project: ReturnType<typeof openProject>, pluginId: string, port: string, reference: ArtifactReference) {
   project.platform.wiring.bindArtifact({ target_plugin_id: pluginId, target_port: port, actor_id: ACTOR,
-    artifact_id: reference.artifact_id, version: reference.version });
+    version_uuid: reference.version_uuid });
 }
 
 function assertRead(clients: Map<string, PluginInputsClient>, reference: ArtifactReference, text: string) {
   for (const pluginId of [PROBE, DIFF_PLUGIN_ID]) {
     const inputs = clients.get(pluginId)!;
     assert.deepEqual(inputs.status(), { status: "ready", ports: ["before", "after"] });
-    assert.deepEqual(inputs.reference("after"), { artifact_id: reference.artifact_id, version: reference.version });
+    assert.deepEqual(inputs.reference("after"), { version_uuid: reference.version_uuid });
     const record = inputs.read("after");
-    assert.equal(record?.artifact_id, reference.artifact_id); assert.equal(record?.version, reference.version);
+    assert.equal(record?.version_uuid, reference.version_uuid);
     assert.deepEqual(record?.payload, snapshot(text));
   }
 }
@@ -113,7 +118,7 @@ function assertRows(view: DiffView, after: string) {
   ]);
 }
 
-test("W2-18-FIXED-INPUT-01, W2-18-FIXED-INPUT-02: real library bindings reach SDK and Diff, stay exact, recover and reopen", async t => {
+test("W2-18-FIXED-INPUT-01, W2-18-FIXED-INPUT-02: real library bindings reach SDK and Diff, stay exact, recover and reopen", async _t => {
   const directory = mkdtempSync(join(tmpdir(), "plugin-fixed-input-sdk-")), databasePath = join(directory, "project.db");
   seedDemoBoard(databasePath);
   let project: ReturnType<typeof openProject> | undefined = openProject(databasePath);
@@ -151,10 +156,9 @@ test("W2-18-FIXED-INPUT-01, W2-18-FIXED-INPUT-02: real library bindings reach SD
     pinSnapshot(project, "after", 3, "latest\n");
     assertRead(started.clients, first, "fixed\n"); assertRows(await readDiff(project), "fixed");
 
-    const installId = project.platform.supervisor.state(PROBE)!.install_id!;
     const oldProbe = started.clients.get(PROBE)!;
-    await project.platform.runtime.stop(installId);
-    project.platform.runtime.grant(installId, []);
+    // The person switches the probe's artifact:read off in the permission service, and the probe is started again.
+    await setServiceSwitch(permissions, PROBE, DEMO_PROJECT_ID, "artifact:read", false);
     assert.equal((await project.platform.supervisor.restart(PROBE)).status, "running");
     const denied = started.clients.get(PROBE)!;
     assert.notEqual(denied, oldProbe, "the denied client belongs to a fresh activation without a read grant");
@@ -165,8 +169,7 @@ test("W2-18-FIXED-INPUT-01, W2-18-FIXED-INPUT-02: real library bindings reach SD
     assert.equal(oldProbe.status(), undefined);
     assert.equal(oldProbe.reference("after"), undefined);
     assert.equal(oldProbe.read("after"), undefined);
-    await project.platform.runtime.stop(installId);
-    project.platform.runtime.grant(installId, ["artifact:read"]);
+    await setServiceSwitch(permissions, PROBE, DEMO_PROJECT_ID, "artifact:read", true);
     assert.equal((await project.platform.supervisor.restart(PROBE)).status, "running");
     assertRead(started.clients, first, "fixed\n");
 
@@ -176,7 +179,7 @@ test("W2-18-FIXED-INPUT-01, W2-18-FIXED-INPUT-02: real library bindings reach SD
     assertRead(started.clients, first, "fixed\n"); assertRows(await readDiff(project), "fixed");
     // BL-411: the closed project's clients are refused and, outside every call, throw nothing: no reference, not even null.
     for (const inputs of oldClients.values()) assert.equal(inputs.reference("after"), undefined);
-    assert.equal(project.platform.wiring.view().plugins.find(plugin => plugin.plugin_id === DIFF_PLUGIN_ID)!.ports.find(port => port.port === "after")!.artifact?.version, 1);
+    assert.equal(project.platform.wiring.view().plugins.find(plugin => plugin.plugin_id === DIFF_PLUGIN_ID)!.ports.find(port => port.port === "after")!.artifact?.version_uuid, first.version_uuid);
     project.artifacts.commands.markUnavailable({ project_id: DEMO_PROJECT_ID, actor_id: ACTOR, ...first, reason: "fixture content lost" });
     const diff = started.clients.get(DIFF_PLUGIN_ID)!;
     assert.equal(diff.status().status, "missing"); assert.equal(diff.reference("after"), null); assert.equal(diff.read("after"), null);
@@ -190,7 +193,7 @@ test("W2-18-FIXED-INPUT-01, W2-18-FIXED-INPUT-02: real library bindings reach SD
 for (const selected of [
   { group: "change-set", port: "changeset", artifactType: CODING_CHANGESET_TYPE,
     payload: { scope: "run-frozen", run_id: "run", applied: true, coverage: "text-reviews", origin: { session_id: "s", runtime_session_id: "r", workspace_id: "w", workspace_name: "w" }, files: [
-      { path: "a.ts", kind: "modified", diff: "", added_lines: 1, removed_lines: 1,
+      { path: "a.ts", kind: "modified", added_lines: 1, removed_lines: 1,
         review: { review_id: "review", before_text: "original\n", after_text: "saved\n", decision: "approved", execution: "applied" } },
     ] } },
   { group: "git-change-set", port: "git-changeset", artifactType: DIFF_CHANGESET_TYPE,
@@ -203,11 +206,11 @@ for (const selected of [
     const project = openProject(databasePath);
     try {
       const { clients } = await startPlugins(project);
-      const reference = { artifact_id: "saved-change", version: 1 };
-      project.artifacts.commands.registerVersion({ ...pinnedArtifact("Saved change"), project_id: DEMO_PROJECT_ID, actor_id: ACTOR,
-        ...reference, artifact_type_id: selected.artifactType, schema_version: 1,
-        producer: { plugin_id: "62058baf-5b47-4503-b447-b6c20ce9cb6a", plugin_version: "1.0.0", binding_signature: "saved-change-binding" },
+      const { artifact } = project.artifacts.commands.registerVersion({ ...pinnedArtifact("Saved change"), project_id: DEMO_PROJECT_ID, actor_id: ACTOR,
+        artifact_id: "saved-change", version: 1, artifact_type_id: selected.artifactType, schema_version: 1,
+        producer: { plugin_id: "62058baf-5b47-4503-b447-b6c20ce9cb6a", binding_signature: "saved-change-binding" },
         content: { kind: "inline", payload: selected.payload } });
+      const reference = { version_uuid: artifact.version_uuid };
       project.platform.wiring.selectInputGroup(DIFF_PLUGIN_ID, selected.group);
       bind(project, DIFF_PLUGIN_ID, selected.port, reference);
       const inputs = clients.get(DIFF_PLUGIN_ID)!;

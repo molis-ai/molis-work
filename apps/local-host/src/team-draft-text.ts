@@ -14,5 +14,22 @@ export function insertedText(next: string, previous: string): string {
   while (end > first && oldEnd > first && current[end - 1] === original[oldEnd - 1]) { end--; oldEnd--; }
   const middle = current.slice(first, end);
   if (oldEnd === first) return middle.join("");
-  return diff(middle, original.slice(first, oldEnd)).filter(([operation]) => operation === 1).map(([, char]) => char).join("");
+  // Which characters of the changed span this member added: the rest is the team's and stays behind.
+  const added = new Array<boolean>(middle.length).fill(false);
+  let index = 0;
+  for (const [operation] of diff(middle, original.slice(first, oldEnd))) {
+    if (operation === -1) continue;
+    if (operation === 1) added[index] = true;
+    index++;
+  }
+  // A word they typed comes back whole (decision 91): a character diff can match a few of its letters to the word it replaced
+  // ("Tuesday" against "Monday" left "Tues"). A word with nothing of theirs in it is still left out.
+  let kept = "", position = 0;
+  for (const { segment, isWordLike } of new Intl.Segmenter(undefined, { granularity: "word" }).segment(middle.join(""))) {
+    const length = Array.from(segment).length, mine = added.slice(position, position + length);
+    if (isWordLike && mine.some(Boolean)) kept += segment;
+    else kept += Array.from(segment).filter((_, index) => mine[index]).join("");
+    position += length;
+  }
+  return kept;
 }

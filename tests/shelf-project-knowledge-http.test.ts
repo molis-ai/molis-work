@@ -38,7 +38,7 @@ test("Shelf saves the confirmed full text into project knowledge, a new version 
   const shelf = "/api/platform/shelf", at = (each: { project_id: string }) => `/projects/${encodeURIComponent(each.project_id)}${shelf}`;
   const documents = () => openProjectVersionStores(store).artifacts.query;
 
-  const original = "﻿旧版🌲\r\n" + "完整原文。".repeat(700) + "\n末尾不能被预览截断";
+  const original = "﻿旧版🌲\r\n" + "完整原文。".repeat(4_500) + "\n末尾不能被预览截断";
   const admitted = await request(shelf + "/items", { filename: "notes.md", bytes_base64: Buffer.from(original).toString("base64") });
   assert.equal(admitted.status, 200, JSON.stringify(admitted.body));
   const id = admitted.body.item.item_id, material = `/items/${id}/project-material`, path = at(project) + material;
@@ -49,36 +49,47 @@ test("Shelf saves the confirmed full text into project knowledge, a new version 
 
   // What is saved is the confirmed text, not words the request sends along; the same text again keeps its version.
   const save = await request(path, { expected_fingerprint: preview.body.fingerprint, text: "伪造正文" });
-  assert.equal(save.status, 200, JSON.stringify(save.body)); assert.equal(save.body.reference.version, 1);
+  assert.equal(save.status, 200, JSON.stringify(save.body)); assert.equal(save.body.version, 1);
   const first = documents().getArtifactVersion(project.project_id, save.body.reference)!;
   assert.equal(first.artifact_type_id, IMPORTED_DOCUMENT_TYPE);
+  assert.deepEqual(save.body.reference, { version_uuid: first.version_uuid });
   assert.ok(JSON.stringify(first.payload).includes("末尾不能被预览截断") && !JSON.stringify(first.payload).includes("伪造正文"));
   assert.deepEqual((await request(path, { expected_fingerprint: preview.body.fingerprint })).body.reference, save.body.reference);
 
   // Another project gets its own document.
   const other = await request(at(otherProject) + material, { expected_fingerprint: preview.body.fingerprint });
-  assert.equal(other.status, 200, JSON.stringify(other.body)); assert.notEqual(other.body.reference.artifact_id, save.body.reference.artifact_id);
+  assert.equal(other.status, 200, JSON.stringify(other.body)); assert.notEqual(other.body.reference.version_uuid, save.body.reference.version_uuid);
+  const otherStore = new LocalProjectDatabase(otherProject.database_path);
+  try {
+    const otherDocuments = openProjectVersionStores(otherStore).artifacts.query;
+    assert.notEqual(otherDocuments.getArtifactVersion(otherProject.project_id, other.body.reference)!.artifact_id, first.artifact_id);
+    assert.equal(otherDocuments.getArtifactVersion(otherProject.project_id, save.body.reference), null);
+    assert.equal(documents().getArtifactVersion(project.project_id, other.body.reference), null);
+  } finally { otherStore.close(); }
 
   // An edit after the preview is a conflict; confirmed again, it is the next version of the same document, the first kept as it was.
-  const changed = "新版🙂\n现在只允许核对文档，不做修改。";
+  const changed = "新版🙂\r\n" + "  详细正文。\n".repeat(31_000) + "现在只允许核对文档，不做修改。";
+  assert.ok(Buffer.byteLength(changed) > 512 * 1024);
   assert.equal((await request(`${shelf}/items/${id}/edit`, { text: changed, expected_content_hash: (await fetch(`${origin}${shelf}/items/${id}/file`)).headers.get("etag")?.replaceAll('"', "") })).status, 200);
   assert.equal((await request(path, { expected_fingerprint: preview.body.fingerprint })).status, 409);
   const second = await request(path); assert.notEqual(second.body.fingerprint, preview.body.fingerprint);
   const saved2 = await request(path, { expected_fingerprint: second.body.fingerprint });
-  assert.deepEqual([saved2.status, saved2.body.reference.artifact_id, saved2.body.reference.version], [200, save.body.reference.artifact_id, 2]);
-  assert.ok(JSON.stringify(documents().getArtifactVersion(project.project_id, saved2.body.reference)!.payload).includes("现在只允许核对文档"));
+  assert.deepEqual([saved2.status, saved2.body.version], [200, 2]);
+  assert.notEqual(saved2.body.reference.version_uuid, first.version_uuid);
+  const afterEdit = documents().getArtifactVersion(project.project_id, saved2.body.reference)!.payload as { content: string };
+  assert.ok(afterEdit.content === changed, "the entire edit makes it to project knowledge");
   await new Promise<void>(resolve => server.close(() => resolve()));
   server = createMolisWorkWebServer({ homeDirectory: home, controlToken: token }); origin = await listen();
   assert.deepEqual(documents().getArtifactVersion(project.project_id, save.body.reference), first, "the first version survives the restart unchanged");
 
-  // A hidden copy, binary, NUL, oversized text and the sample are not saved.
+  // A hidden copy, binary, NUL and the sample are not saved.
   await request(`${shelf}/items/${id}/hide`, {});
   assert.equal((await request(path)).status, 400);
-  for (const [filename, bytes] of [["binary.txt", Buffer.from([0xff, 0xfe, 1])], ["null.txt", Buffer.from("a\0b")], ["large.txt", Buffer.from("长".repeat(20_001))]] as const) {
+  for (const [filename, bytes] of [["binary.txt", Buffer.from([0xff, 0xfe, 1])], ["null.txt", Buffer.from("a\0b")]] as const) {
     const item = (await request(shelf + "/items", { filename, bytes_base64: bytes.toString("base64") })).body.item;
     assert.equal((await request(`${at(project)}/items/${item.item_id}/project-material`)).status, 400, filename);
   }
   const sample = await openTestShelfStore(home).seedSample();
   assert.equal((await request(`${at(project)}/items/${sample.item_id}/project-material`)).status, 400);
-  assert.deepEqual([...new Set(documents().listArtifacts(project.project_id, { artifact_type_id: IMPORTED_DOCUMENT_TYPE }).map(row => row.artifact_id))], [save.body.reference.artifact_id]);
+  assert.deepEqual([...new Set(documents().listArtifacts(project.project_id, { artifact_type_id: IMPORTED_DOCUMENT_TYPE }).map(row => row.artifact_id))], [first.artifact_id]);
 });

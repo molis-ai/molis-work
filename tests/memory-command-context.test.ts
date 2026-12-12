@@ -27,7 +27,7 @@ test("Memory retries preserve their operation identity while HTTP calls and auth
   const firstCall = first.headers.get("x-molis-work-call-id"), secondCall = second.headers.get("x-molis-work-call-id");
   assert.ok(firstCall); assert.ok(secondCall); assert.notEqual(firstCall, secondCall);
   assert.notEqual(firstCall, operation_id); assert.notEqual(secondCall, operation_id);
-  const unprivileged = bindActionClient(env.host.homeActionClient(), () => ({ ...person(MEMORY_PERMISSIONS), audience: "agent", actor_kind: "runtime", call_id: "unprivileged-command" }));
+  const unprivileged = bindActionClient(env.host.homeActionClient(), () => ({ ...person(MEMORY_PERMISSIONS), audience: "agent", principal: { kind: "assistant" }, call_id: "unprivileged-command" }));
   // A runtime caller without its Run's memory snapshot is refused before the Service; it never reaches a write as a person.
   const reached = seen.length;
   await assert.rejects(unprivileged.invoke(memoryActions.write, { scope: "personal", text: "May not claim a person." }),
@@ -67,7 +67,7 @@ test("invalid HTTP Memory identities fail before dispatch and an aborted request
   const rejected = assert.rejects(request, /abort/i);
   const caller = await held; controller.abort(); await rejected;
   if (!caller.signal!.aborted) await new Promise<void>(resolve => caller.signal!.addEventListener("abort", () => resolve(), { once: true }));
-  assert.throws(() => caller.signal!.throwIfAborted());
+  assert.throws(() => caller.signal!.throwIfAborted(), { code: "actions.cancelled" });
   assert.ok(await finished, "the production writer must reject after cancellation before the persisted state is checked");
   const overview = await env.request("/api/memory/overview?scope=personal");
   const empty = await overview.json() as { items: unknown[] };

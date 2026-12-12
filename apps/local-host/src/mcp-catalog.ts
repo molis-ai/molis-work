@@ -25,8 +25,6 @@ interface AssembleMcpCatalogInput {
   /** Already filtered by the common service for this authenticated caller. */
   readonly actions?: readonly ActionView[];
   readonly actionToolName?: (reference: ActionReference) => string;
-  /** The caller's language, for the provider a same-named tool's description names. */
-  readonly locale?: string;
   /** Exact references already accepted by the authenticated client's grant resolver. */
   readonly authorized_actions?: readonly ActionReference[];
 }
@@ -43,7 +41,7 @@ export function findAssembledMcpTool(catalog: AssembledMcpCatalog, name: string)
 }
 
 const sameAction = (left: ActionReference, right: ActionReference) =>
-  left.capability_id === right.capability_id && left.version === right.version && left.provider_id === right.provider_id;
+  left.capability_id === right.capability_id && left.provider_id === right.provider_id;
 
 export function assembleMcpCatalog(input: AssembleMcpCatalogInput): AssembledMcpCatalog {
   const platformTools = input.audience === "management" ? MCP_TOOLS : RUNTIME_MCP_TOOLS;
@@ -52,9 +50,9 @@ export function assembleMcpCatalog(input: AssembleMcpCatalogInput): AssembledMcp
   // A name two providers' actions share (or a platform tool's) is given to neither: each carries its provider (W1-f), and listing goes on.
   const named = actionMcpToolNames(input.actions ?? [], input.actionToolName, new Set([...known, ...platformTools.map(tool => tool.name)]));
   for (const [name, { view: action, qualified }] of named) {
-    const definition = actionMcpToolDefinition(action, name, { qualified, ...(input.locale ? { locale: input.locale } : {}) });
+    const definition = actionMcpToolDefinition(action, name, { qualified });
     known.add(name);
-    const reference = { capability_id: action.capability_id, version: action.version, provider_id: action.provider.provider_id };
+    const reference = { capability_id: action.capability_id, provider_id: action.provider.provider_id };
     if (!(input.authorized_actions ?? []).some(granted => sameAction(granted, reference))) continue;
     entries.push({ definition, source: "action", scope: action.action.scope, action });
   }

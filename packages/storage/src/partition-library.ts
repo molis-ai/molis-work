@@ -1,12 +1,13 @@
-import { readdirSync, closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, realpathSync, statSync } from "node:fs";
+import { SQLITE_BUSY_TIMEOUT_MS } from "./sqlite-defaults.js";
+import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
+import { closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PLUGIN_LIBRARIES_DIRECTORY, isPluginUuid, pluginLibraryPath } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { isPluginUuid, pluginLibraryPath } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { isPathInsideRoot } from "./path-containment.js";
-import { readDatabaseSpace, bindDatabaseSpace, ensureStorageSpace } from "./space.js";
+import { bindDatabaseSpace, ensureStorageSpace } from "./space.js";
 
-const BUSY_TIMEOUT_MS = 5000;
 
 /**
  * `<root>/libraries/<plugin_uuid>.db`: the one place a plugin library's file is resolved, for a partition and for the Home alike. The name is
@@ -97,13 +98,15 @@ export function openLibraryFile(homeDirectory: string, root: string, file: strin
   let reader: DatabaseSync | undefined;
   try {
     (writer as DatabaseSync & { enableDefensive?: (active: boolean) => void }).enableDefensive?.(true);
-    writer.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}; PRAGMA foreign_keys = ON;`);
+    writer.exec(`PRAGMA busy_timeout = ${SQLITE_BUSY_TIMEOUT_MS}; PRAGMA foreign_keys = ON;`);
     // Bound before anything else is written: a file from another Home's space is refused before WAL or the caller's tables touch it.
     bindDatabaseSpace(writer, ensureStorageSpace(homeDirectory));
-    writer.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
+    const currentMode = String((writer.prepare("PRAGMA journal_mode").get() as { journal_mode: string }).journal_mode).toLowerCase();
+    if (currentMode !== "wal") writer.exec("PRAGMA journal_mode = WAL;");
+    writer.exec("PRAGMA synchronous = NORMAL;");
     initialize?.(writer);
     reader = new DatabaseSync(file, { readOnly: true });
-    reader.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS};`);
+    reader.exec(`PRAGMA busy_timeout = ${SQLITE_BUSY_TIMEOUT_MS};`);
   } catch (error) {
     try { reader?.close(); } catch { /* Already failing. */ }
     writer.close();
@@ -193,7 +196,7 @@ export function createLibraryPool<K extends string, C extends { close(): void }>
   const home = canonicalHome(options.homeDirectory);
   let disposed = false;
   // Node timers hold a signed 32-bit delay; a larger or non-finite value would fire at once, so it is clamped (a physical limit, not a policy).
-  const idleMs = Number.isFinite(options.idleMs) ? Math.min(Math.max(0, options.idleMs), 2_147_483_647) : 2_147_483_647;
+  const idleMs = Number.isFinite(options.idleMs) ? Math.min(Math.max(0, options.idleMs), MAX_TIMER_MS) : MAX_TIMER_MS;
 
   const closeEntry = (key: K, entry: Entry<C>): void => {
     if (entries.get(key) === entry) entries.delete(key);
@@ -278,31 +281,4 @@ export function createLibraryPool<K extends string, C extends { close(): void }>
   };
   homePools.set(home, (homePools.get(home) ?? new Set()).add(pool));
   return pool;
-}
-
-/** Deletion safety is independent of activation and upload selection. Read only the platform
- * journal flags, including a stopped/uninstalled plugin whose files are still in the partition. */
-export function partitionHasPendingPluginSync(home:string, mainFile:string, spaceId:string):boolean {
-  const root=dirname(mainFile);
-  const invalid=()=>new ActionError('actions.forbidden','无法核对项目同步队列，已保留原件');
-  if(!isPathInsideRoot(home,root)||realpathSync(root)!==root)throw invalid();
-  const pending=(file:string)=>{
-    for(const suffix of ['', '-wal','-shm','-journal'])assertNotLink(file+suffix);
-    if(!lstatSync(file).isFile())throw invalid();
-    const db=new DatabaseSync(file,{readOnly:true});
-    try{
-      if(readDatabaseSpace(db)?.spaceId!==spaceId)throw invalid();
-      for(const {name} of db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name GLOB 'sync_*_replica_*'").all()){
-        if(typeof name!=='string'||!/^sync_[a-f0-9]{28}_replica_(?:changes|outbox|conflicts)$/.test(name))continue;
-        if(db.prepare('SELECT 1 FROM "'+name+'" LIMIT 1').get())return true;
-      }
-      return false;
-    }finally{db.close();}
-  };
-  if(pending(mainFile))return true;
-  const libraries=join(root,PLUGIN_LIBRARIES_DIRECTORY);
-  const folder=lstatSync(libraries,{throwIfNoEntry:false});
-  if(!folder)return false;
-  if(!folder.isDirectory()||realpathSync(libraries)!==libraries)throw invalid();
-  return readdirSync(libraries).some(name=>name.endsWith('.db')&&isPluginUuid(name.slice(0,-3))&&pending(pluginLibraryFile(root,name.slice(0,-3))));
 }

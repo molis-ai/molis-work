@@ -60,7 +60,7 @@ export class GoalEventIntent implements GoalEventIntentApi {
         origin: { kind: "create_input" }, created_in_config_version: 0, created_at: at,
       });
     }
-    this.state.insertSystem(goal, input.actor_id, this.actorKind(input.actor_kind), "保存原始意图", {
+    this.state.insertSystem(goal, input.actor_id, this.actorKind(input.actor_kind), {
       operation: "intent_created",
       source_kind: input.source_kind ?? "web",
     });

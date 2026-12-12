@@ -4,7 +4,7 @@
 
 
 > [!IMPORTANT]
-> **2026-11-22 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)）**：按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：① `planning-methods` 在 `44B` 从 `plugins/content/` 迁入纯平台 `packages/system-skills/`；② 自写 Skill 保持双层——个人全局技能（Home 层，个人空间直接读写）+ 项目专属分区技能（R22）；③ 能力包与技能场景候选继续基于 `#2248` 实时读取当前分区有效插件场景。
+> **2026-11-22 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)）**：按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：① `planning-methods` 在 `44B` 从 `plugins/content/` 迁入纯平台 `packages/system-skills/`；② 自写 Skill 保持双层——个人全局技能（Home 层；用户 2026-12-11 裁定，推翻 R22 的设置规则，个人空间也有自己的启用设置）+ 项目专属分区技能（R22）；③ 能力包与技能场景候选继续基于 `#2248` 实时读取当前分区有效插件场景。
 
 ## 1. 问题
 
@@ -150,11 +150,11 @@
 | Coding 设置页自己声明的 `McpServer` | **已改**：改用合同的 `AgentMcpServerView`（`plugins/native/coding/src/browser/settings/mcp.ts`） |
 | 设置里的重复视图：「提示词」「角色」「技能」、Coding 的方法页与 MCP 页、助理 `/` 菜单各列一份 | **已改**（#2015，9-11 按定样）：导航「技能」换成「能力包」、去掉全局「提示词」，技能页并进能力包，Coding 方法页删；角色、能力库、服务连接、对外接入、调用记录、AI 与执行工具、Coding MCP 页保留，从详情链过去 |
 | `UNREGISTERED_MODEL_CALLS`（已是空表，`/diagnostics` 还在传）、`AgentRoleSkillsDeclaration`（公开合同，SDK 还在校验）、`AgentSkillsCapability`（没有实现者）、`builtin-registrations.ts` 的转发 | **已删**（#2015；#2019 收尾核过）：公开合同随删、快照已刷，`/diagnostics` 不再传未登记模型调用；`builtin-registrations.ts` 只剩 `homeAgentDefinitions` 一个入口，`builtinRegistrations` 的转发已删 |
-| 两条「MCP 工具登记成动作」的流水线（`external-mcp-actions.ts`、`connector-mcp-actions.ts`）各写一遍 | **不在本批**：它们是 MCP 调用链，四份 JSON（`config/*-mcp-actions.json`、`*-mcp-tools.json`）存着动作版本，流程与对外授权按这些版本固定引用，合并要改带版本文件的结构。记 [BL-mcp-action-pipelines-merge](../backlog/BL-mcp-action-pipelines-merge.md)，主人连接器线，去处第 62 批第 1 项 |
+| 两条「MCP 工具登记成动作」的流水线（`external-mcp-actions.ts`、`connector-mcp-actions.ts`）各写一遍 | **不在本批**：它们是 MCP 调用链，四份 JSON（`config/*-mcp-actions.json`、`*-mcp-tools.json`）存着动作版本，流程与对外授权按这些版本固定引用，合并要改带版本文件的结构。记 [BL-mcp-action-pipelines-merge](../../docs/backlog-removed.md)，主人连接器线，去处第 62 批第 1 项 |
 | 提示词版本写法三种（`@version` 标记、创作台 `"designer/1"`、章节摘要） | **不在本批**：创作台是用户批过的构建期例外，随 BL-377 重做；章节摘要连着 `pnpm studio:replay`。记候选，主人创作台（写进 [BL-377](../backlog/BL-377.md)） |
 | Goals 的规划方法库（`plugins/native/goals/methods/`，37 个，自有启用与个人副本） | **不在本批**。已定：规划方法 41-2 起是能力包里的技能，不再是 Goals 的业务数据（见 BL-goals-methods-as-skills，第 41 批已做完并关闭：方法是随系统自带的技能包，Goals 不再有方法库，随第 41 批 41-2 做，走第 08 批的共同目录）（2026-11-13 按插件同等地位收口改，[决定 42](../post-anticorruption-roadmap/reference/decisions.md#decision-42)） |
 | 安装器 `runtime-config-adapters.ts` 手写的命令名与路径、Shelf 的 `SHELF_ENGINES` | **不在本批**：外部工具登记表的余项，归第 22 批（BL-955） |
-| 运行时登记的 MCP 动作不在动作快照里 | **不在本批**：记 [BL-runtime-mcp-actions-snapshot](../backlog/BL-runtime-mcp-actions-snapshot.md)，主人 C1（动作合同快照）；去处**第 62 批第 1 项**，与流水线合并一起做（合并后快照只量一条流水线），本批不改门禁 |
+| 运行时登记的 MCP 动作不在动作快照里 | **不在本批**：记 [BL-runtime-mcp-actions-snapshot](../../docs/backlog-removed.md)，主人 C1（动作合同快照）；去处**第 62 批第 1 项**，与流水线合并一起做（合并后快照只量一条流水线），本批不改门禁 |
 
 旧数据：一次清掉（用户 2026-11-09 定，现在没有用户）。Coding 的技能统一由能力包／共同目录管理：旧的发现、安装、存储（`molis-coding-method`）与旧形状全删；Coding 会话里存的 `methods:<会话>` 与助理历史材料里的旧方法形状，不管存量、不做读取兜底、不做迁移，也不做「请重新选择」提示。
 
@@ -224,7 +224,7 @@
 - **2026-11-09 用户定（Coding 已存的方法选择，原 D-2）**：现在没有用户，一次性清干净：Coding 的技能统一由能力包／共同目录管理，删掉旧的发现、安装、存储与旧形状；不管存量、不做读取兜底、不做迁移、不做「请重新选择」提示；助理历史材料里的旧方法形状同理（§8）。否掉的：不认不迁但给「请重新选择」提示（多一个错误码和页面提示，没有用户受益）；迁移（只能迁一部分，还要保留机制与金样）。
 - **2026-11-09 主会话按推荐定**：
   - 插件页面的点名信封只对本插件自己的技能算点名，跨插件点名只认宿主入口（助理输入框、技能设置页、宿主委派）。
-  - 提示词改写的导出、预览、逐条确认导回做成只给本人的动作，限制：一份文件至多 200 行、每条正文不超过提示词上限、预览显示登记表里的标题、预览绑定本人与项目且只能确认一次。
+  - 提示词改写的导出、预览、逐条确认导回做成只给本人的动作，限制：每条正文不超过提示词上限（行数不设上限，2026-12-09 按决定 88 D8 去掉）、预览显示登记表里的标题、预览绑定本人与项目且只能确认一次。
   - 错误主人表加 `kit`。
   - 没有「整包停用」开关：包的状态从内容与插件读出（R3「不另造第二套启用」）。
   - 英文界面名 **AI kits**；工具用量界面只显示「最近一次」，不出现「次数随第 62 批」这类内部说法。
@@ -233,7 +233,7 @@
 - **2026-11-08 复查后改（第 09 批规划，独立评审 + 本会话核对代码）**，都在用户诉求与边界之内，没有降低验收：
   - 提示词改写不进可安装的内容包，改成用户数据文件、逐条确认导回：装第三方签名包就能改别的插件的提示词，等于一条提示词注入路，也和 08「启用、导入只给本人」相悖。
   - 角色导出只带引用、内容包白名单不加键：装上的角色说明没有落点，键按 08 合同稿留给第 20 批，守住「08 内容不改」。
-  - 导出不给第三方技能换签名：换成本机身份再分发会把 `pinned` 变成 `home_local`。
+  - 内容包导出返回安装时留存的包。包头显示发布者名称；用户可导出什么由安装服务报告。
   - 工具全集的主人从「合同里一张表」改为 Agent Host：真正的全集在 vendored SDK，合同抄一份会在换包时漂移，Tool 策略也不许宿主另写工具目录。
   - 两条 MCP→动作流水线合并移出本批：它是 MCP 调用链（边界说不收），四份 JSON 存着动作版本，合并要改带版本文件的结构。
   - 提示词在能力包里只看不改：R3 原话「先只展示」；今天的改写是私有路由，不是动作。

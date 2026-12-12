@@ -20,12 +20,19 @@ function memorySecrets() {
   return { values, get: (key: string) => values.get(key) ?? null, createIfAbsent: (key: string, value: string) => { if (values.has(key)) return false; values.set(key, value); return true; } };
 }
 
-function fixture(t: test.TestContext, options: { demo?: string[]; now?: () => Date; batchRows?: number } = {}) {
+function fixture(t: test.TestContext, options: { demo?: string[]; now?: () => Date; batchRows?: number; maxDiskBytes?: number } = {}) {
   const home = mkdtempSync(join(tmpdir(), "observation-layer-"));
   const secrets = memorySecrets(), projects = new Set(["p1", "p2", ...(options.demo ?? [])]);
   const env: ObservationEnvironment = { platformVersion: "0.test", now: options.now ?? (() => new Date()),
-    projectClass: id => projects.has(id) ? (options.demo?.includes(id) ? "regenerable_demo" : "user") : undefined };
-  const open = () => new ObservationLayer({ home, env, keys: has => observationKeys(secrets, has), flushDelayMs: 5, batchRows: options.batchRows });
+    projectClass: id => projects.has(id) ? "user" : undefined };
+  const open = () => new ObservationLayer({
+    home,
+    env,
+    keys: has => observationKeys(secrets, has),
+    flushDelayMs: 5,
+    batchRows: options.batchRows,
+    ...(options.maxDiskBytes !== undefined ? { maxDiskBytes: options.maxDiskBytes } : {}),
+  });
   let layer = open();
   t.after(() => { layer.close(); rmSync(home, { recursive: true, force: true }); });
   const db = observationBlock(t, home, () => layer);
@@ -33,10 +40,10 @@ function fixture(t: test.TestContext, options: { demo?: string[]; now?: () => Da
     records: (filter?: Parameters<typeof readRecords>[1]) => { layer.flush(); return readRecords(db(), filter); } };
 }
 
-const person = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: "local-person", actor_kind: "user", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], call_id: "call-1", ...extra });
-const agent = (extra: Partial<ActionCallContext> = {}): ActionCallContext => person({ actor_id: "agent-1", actor_kind: "runtime", audience: "agent", principal: { kind: "assistant" }, runtime_session_id: "rs-1", ...extra });
+const person = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: "local-person", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], call_id: "call-1", ...extra });
+const agent = (extra: Partial<ActionCallContext> = {}): ActionCallContext => person({ actor_id: "agent-1", audience: "agent", principal: { kind: "assistant" }, runtime_session_id: "rs-1", ...extra });
 /** A plugin's Host-issued caller, as the platform gives it to a system action. */
-const pluginCaller = (plugin_id: string, install_id: string): ActionCallContext => person({ audience: "plugin", principal: { kind: "plugin", plugin_uuid: { plugin_id, install_id, actor_id: "x", project_id: "p1", declaration: { manifest: {} as never }, assertActive: () => {} }.plugin_id }, actor_kind: "runtime",
+const pluginCaller = (plugin_id: string, install_id: string): ActionCallContext => person({ audience: "plugin", principal: { kind: "plugin", plugin_uuid: { plugin_id, install_id, actor_id: "x", project_id: "p1", declaration: { manifest: {} as never }, assertActive: () => {} }.plugin_id },
   host_plugin: { plugin_id, install_id, actor_id: "x", project_id: "p1", declaration: { manifest: {} as never }, assertActive: () => {} } });
 /** Runs the report handler as the dispatcher would; it answers synchronously, from the queue. */
 const reporter = (layer: ObservationLayer, shellEntry: (caller: ActionCallContext) => void = () => {}) => {
@@ -47,8 +54,8 @@ const reporter = (layer: ObservationLayer, shellEntry: (caller: ActionCallContex
     return result;
   };
 };
-const read: ExitAction = { capability_id: "notes.list", version: 1, provider_id: "notes-install", operation: "query" };
-const write: ExitAction = { capability_id: "notes.create", version: 1, provider_id: "notes-install", operation: "command" };
+const read: ExitAction = { capability_id: "notes.list", provider_id: "notes-install", operation: "query" };
+const write: ExitAction = { capability_id: "notes.create", provider_id: "notes-install", operation: "command" };
 const done = (input: unknown, result: unknown, extra: Partial<ExitObservation> = {}): ExitObservation =>
   ({ invocation_id: `inv-${Math.random()}`, started_at: Date.now() - 5, ended_at: Date.now(), handler_started: true, input, result, outcome: { ok: true }, aborted: false, ...extra });
 
@@ -151,17 +158,20 @@ test("OCL-11: credential shapes are redacted before a snapshot is kept, and the 
   assert.ok(!JSON.stringify(f.records()).includes("abc.def"), "no credential shape is kept in detail");
 });
 
-test("OCL-09: a snapshot over the size limit keeps its digest and length, and counts as a truncation", t => {
-  const f = fixture(t);
-  f.layer.observed(agent(), write, done({ body: "x".repeat(OBSERVATION_LIMITS.snapshot_bytes + 10) }, { ok: true }));
+test("SLIM-20-L1n OCL-09 keeps the complete snapshot over 4 MiB", t => {
+  const f = fixture(t), body = "x".repeat(4 * 1024 * 1024) + "tail";
+  f.layer.observed(agent(), write, done({ body }, { ok: true }));
   const input = f.records()[0]!.evidence.find(item => item.role === "input")!.ref;
-  assert.ok(input.kind === "missing" && input.reason === "truncated" && input.bytes! > OBSERVATION_LIMITS.snapshot_bytes);
-  assert.equal(readCoverage(f.db())[0]!.truncated, 1);
+  assert.ok(input.kind === "snapshot");
+  assert.deepEqual(JSON.parse(snapshotText(f.db(), observed(f.layer, (_db, keys) => keys)!.value, input.digest)!), { body });
+  assert.equal(readCoverage(f.db())[0]!.truncated, 0);
 });
 
-test("OCL-13: a demonstration project's records are demo, a source scope classes its work, and the scope closes when its run ends", async t => {
+test("OCL-13: a source scope classes its work, and the scope closes when its run ends", async t => {
   const f = fixture(t, { demo: ["demo-1"] });
-  f.layer.observed(agent({ project_id: "demo-1" }), write, done({}, {}));
+  await withObservationSource("demo" as never, async () => {
+    f.layer.observed(agent({ project_id: "demo-1" }), write, done({}, {}));
+  });
   let later: (() => void) | undefined;
   await withObservationSource("first_read", async () => {
     f.layer.observed(agent({ call_id: "sync" }), write, done({ n: 1 }, {}));
@@ -192,28 +202,45 @@ test("OCL-11: only the shell through its door and plugins under their own prefix
   assert.deepEqual(owners, [{ kind: "shell" }, { kind: "plugin", id: "notes" }]);
 });
 
-test("OCL-15: a reporter's day quota holds across a restart, and the overflow is one stretch for the reporter, not per fact name", t => {
+test("OCL-15: no daily fact count cap blocks small facts; the 64 MiB byte quota holds across a restart as one stretch per reporter", t => {
   const f = fixture(t);
   const plugin = pluginCaller("spam", "spam-install");
   const facts = (n: number, offset = 0) => Array.from({ length: n }, (_, i) => ({ fact: `spam.f${i + offset}`, outcome: "succeeded" }));
   let call = reporter(f.layer);
-  for (let sent = 0; sent < OBSERVATION_LIMITS.facts_per_reporter_day; sent += OBSERVATION_LIMITS.facts_per_report) call(plugin, facts(OBSERVATION_LIMITS.facts_per_report, sent));
+  // Over 20,000 compact facts well under 64 MiB succeed without hitting any per-day count bucket (A4-1).
+  for (let sent = 0; sent < 20_500; sent += 500) {
+    assert.deepEqual(call(plugin, facts(500, sent)), { accepted: 500, rejected: [] });
+  }
   f.layer.flush();
+  const db = f.db();
+  const reporterId = "install:spam-install";
+  // Bring the reporter right up to the 64 MiB daily byte guard (`L5-15`) and reopen to verify persistence across restarts.
+  db.prepare("UPDATE report_quota SET bytes = ? WHERE reporter = ?").run(OBSERVATION_LIMITS.content_bytes_per_reporter_day, reporterId);
   call = reporter(f.reopen());
-  for (let i = 0; i < 3; i++) assert.throws(() => call(plugin, facts(2, i * 2)), /observation\.report_quota_exceeded|上限/u);
+  for (let i = 0; i < 3; i++) assert.throws(() => call(plugin, facts(2, 30_000 + i * 2)), /observation\.report_quota_exceeded|上限/u);
   f.layer.flush();
   const gaps = readCoverageGaps(f.db()).filter(gap => gap.reason === "report_quota");
   assert.equal(gaps.length, 1);
   assert.deepEqual([gaps[0]!.owner, gaps[0]!.fact, gaps[0]!.count], ["plugin:spam", "observation.report", 6]);
-  assert.ok(!readCoverage(f.db()).some(row => row.fact === "spam.f20000"));
+  assert.ok(!readCoverage(f.db()).some(row => row.fact === "spam.f30000"));
 });
 
-test("OCL-15: a report over 1 MiB of content is turned down whole", t => {
-  const f = fixture(t);
-  const plugin = pluginCaller("notes", "i");
-  const big = { fact: "notes.x", outcome: "succeeded", evidence: [{ role: "body", ref: { kind: "content", media_type: "text/plain", text: "y".repeat(OBSERVATION_LIMITS.report_content_bytes + 1) } }] };
-  assert.throws(() => reporter(f.layer)(plugin, [big]), /observation\.report_too_large|1 MiB/u);
-  assert.equal(f.records().length, 0);
+test("SLIM-20-L1n OCL-15 keeps every fact, subject, detail and evidence supplied by the reporting plugin", t => {
+  const f = fixture(t), plugin = pluginCaller("notes", "i"), body = "y".repeat(1024 * 1024) + "tail";
+  const subjects = Array.from({ length: 17 }, (_, i) => ({ kind: "note", id: `n${i}` }));
+  const detail = Object.fromEntries(Array.from({ length: 33 }, (_, i) => [`field${i}`, "word".repeat(130)]));
+  const evidence = subjects.map(({ id }) => ({ role: id, ref: { kind: "content", media_type: "text/plain", text: id === "n16" ? body : id } }));
+  const facts = Array.from({ length: 101 }, (_, i) => ({ fact: `notes.f${i}`, outcome: "succeeded", ...(i === 100 ? { subjects, detail, evidence } : {}) }));
+  assert.deepEqual(reporter(f.layer)(plugin, facts), { accepted: 101, rejected: [] });
+  const records = f.records();
+  assert.deepEqual(records.map(one => one.fact).sort(), facts.map(one => one.fact).sort());
+  const last = records.find(one => one.fact === "notes.f100")!;
+  assert.deepEqual(last.subjects, subjects);
+  assert.deepEqual(last.detail, detail);
+  assert.deepEqual(last.evidence.map(one => one.role), subjects.map(one => one.id));
+  const ref = last.evidence.at(-1)!.ref;
+  assert.ok(ref.kind === "snapshot");
+  assert.equal(snapshotText(f.db(), observed(f.layer, (_db, keys) => keys)!.value, ref.digest), body);
 });
 
 // The clean-up half of OCL-12. Retention, expiry, quotas and the manual clean-up are batch 29's (contract-design §1).
@@ -305,10 +332,10 @@ test("OCL-15: a run that ended without writing its queue shows the stretch since
 
 test("OCL-11: the exit never records the observation layer's own calls, known by the provider that answered, not by the name", t => {
   const f = fixture(t);
-  f.layer.observed(person(), { capability_id: "observation.report", version: 1, provider_id: "system.observation", operation: "command" }, done({}, {}));
+  f.layer.observed(person(), { capability_id: "observation.report", provider_id: "system.observation", operation: "command" }, done({}, {}));
   assert.equal(f.records().length, 0);
-  f.layer.observed(person(), { capability_id: "observation.lookalike", version: 1, provider_id: "847a42b1-7b1e-446f-b4cb-032d145f1208", operation: "command" }, done({}, {}));
-  assert.deepEqual(f.records().map(record => record.subjects[0]), [{ kind: "action", id: "observation.lookalike@1" }], "another provider's look-alike is recorded");
+  f.layer.observed(person(), { capability_id: "observation.lookalike", provider_id: "847a42b1-7b1e-446f-b4cb-032d145f1208", operation: "command" }, done({}, {}));
+  assert.deepEqual(f.records().map(record => record.subjects[0]), [{ kind: "action", id: "observation.lookalike" }], "another provider's look-alike is recorded");
 });
 
 test("OCL-01: an exit record names the runtime client that acted, from the Host's audit name and never from input", t => {
@@ -393,4 +420,81 @@ test("F-horiz-runtime-21: stale read fold target falls back to INSERT when its p
   f.layer.observed(agent(), read, done({ q: "fold-fallback" }, { items: ["v1"] }));
   f.layer.flush();
   assert.equal(readRecords(f.db()).length, 1, "stale fold UPDATE with 0 changes must fall back to INSERT");
+});
+
+test("SLIM-20-L1-resource SLIM-20-L1s report admission charges detail and subjects before queueing, including their UTF-8 and JSON escapes", t => {
+  const f = fixture(t), caller = pluginCaller("notes", "notes-test");
+  const fact = { fact: "notes.saved", outcome: "succeeded", detail: { note: '引號"🙂\n'.repeat(35) }, subjects: [{ kind: "note", id: "一".repeat(80) }] };
+  const size = Buffer.byteLength(JSON.stringify({ facts: [fact] }));
+  reporter(f.layer)(caller, [fact]);
+  f.layer.flush();
+  const db = f.db(), reporterId = "install:notes-test";
+  assert.equal(db.prepare("SELECT bytes FROM report_quota WHERE reporter = ?").get(reporterId)!.bytes, size);
+  db.prepare("UPDATE report_quota SET bytes = ? WHERE reporter = ?").run(OBSERVATION_LIMITS.content_bytes_per_reporter_day - size, reporterId);
+  const report = reporter(f.reopen());
+  assert.deepEqual(report(caller, [fact]), { accepted: 1, rejected: [] });
+  assert.throws(() => report(caller, [fact]), { code: "observation.report_quota_exceeded" });
+  assert.deepEqual(f.records().map(row => [row.detail.note, row.subjects]), [[fact.detail.note, fact.subjects], [fact.detail.note, fact.subjects]]);
+});
+
+test("L5-15 (P1-23 / A4-1): total disk rolling cap defaults to 64 MiB and rolls off oldest non-held records & unreferenced blobs when exceeded", t => {
+  assert.equal(OBSERVATION_LIMITS.max_disk_bytes, 64 * 1024 * 1024);
+  assert.equal(OBSERVATION_LIMITS.default_retention_days, 90);
+
+  const cap = 3_000;
+  let nowMs = Date.parse("2026-11-14T12:00:00.000Z");
+  const f = fixture(t, { now: () => new Date(nowMs), maxDiskBytes: cap });
+  const caller = pluginCaller("notes", "notes-disk-cap");
+  const report = reporter(f.layer);
+  const pseudoRandomBlob = (seed: number, len = 600) => {
+    let out = "";
+    let state = (seed + 1) * 2654435761 >>> 0;
+    for (let i = 0; i < len; i++) {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      out += String.fromCharCode(33 + (state % 90));
+    }
+    return out;
+  };
+  const storedBytes = () => {
+    const rec = f.db().prepare(`SELECT COALESCE(SUM(64 + LENGTH(CAST(record_id AS BLOB)) + LENGTH(CAST(fact AS BLOB)) + LENGTH(CAST(subjects AS BLOB)) + LENGTH(CAST(conditions AS BLOB)) + LENGTH(CAST(detail AS BLOB)) + LENGTH(CAST(evidence AS BLOB))), 0) AS bytes FROM records`).get() as { bytes: number };
+    const blob = f.db().prepare(`SELECT COALESCE(SUM(32 + LENGTH(CAST(digest AS BLOB)) + LENGTH(body)), 0) AS bytes FROM evidence_blobs`).get() as { bytes: number };
+    return Number(rec.bytes) + Number(blob.bytes);
+  };
+
+  // Write the first two records and place an active evaluation hold on the 2nd record so disk rolling skips it.
+  for (let i = 1; i <= 2; i++) {
+    nowMs += 1_000;
+    assert.deepEqual(report(caller, [{
+      fact: `notes.rec_${i}`,
+      outcome: "succeeded",
+      evidence: [{ role: "body", ref: { kind: "content", media_type: "text/plain", text: pseudoRandomBlob(i) } }],
+    }]), { accepted: 1, rejected: [] });
+  }
+  f.layer.flush();
+  const heldRec = readRecords(f.db()).find(r => r.fact === "notes.rec_2")!;
+  assert.ok(heldRec);
+  const heldRowSeq = (f.db().prepare("SELECT seq FROM records WHERE record_id = ?").get(heldRec.record_id) as { seq: number }).seq;
+  f.db().prepare("INSERT INTO evaluation_holds (hold_id, owner, sample_id, project_id, created_at, updated_at, expires_at, note) VALUES ('hold-cap', 'system.evaluation', 'sample-cap', 'p1', ?, ?, NULL, NULL)").run(new Date(nowMs).toISOString(), new Date(nowMs).toISOString());
+  f.db().prepare("INSERT INTO evaluation_hold_records (hold_id, record_id, seq) VALUES ('hold-cap', ?, ?)").run(heldRec.record_id, heldRowSeq);
+
+  // Push well past the 3,000-byte cap with newer records carrying distinct incompressible evidence.
+  for (let i = 3; i <= 8; i++) {
+    nowMs += 1_000;
+    assert.deepEqual(report(caller, [{
+      fact: `notes.rec_${i}`,
+      outcome: "succeeded",
+      evidence: [{ role: "body", ref: { kind: "content", media_type: "text/plain", text: pseudoRandomBlob(i) } }],
+    }]), { accepted: 1, rejected: [] });
+    f.layer.flush();
+  }
+
+  const totalAfter = storedBytes();
+  assert.ok(totalAfter <= cap, `stored bytes (${totalAfter}) must be rolled down to <= cap (${cap})`);
+  const remainingFacts = readRecords(f.db()).map(r => r.fact);
+  assert.equal(remainingFacts.includes("notes.rec_1"), false, "oldest unheld record was rolled off");
+  assert.equal(remainingFacts.includes("notes.rec_2"), true, "held record was preserved across disk cap eviction");
+  assert.equal(remainingFacts.includes("notes.rec_8"), true, "newest record remains after disk cap eviction");
+  const blobCount = (f.db().prepare("SELECT COUNT(*) AS n FROM evidence_blobs").get() as { n: number }).n;
+  assert.equal(blobCount, remainingFacts.length, "unreferenced evidence blobs from evicted records were reclaimed");
+  assert.ok(readCoverageGaps(f.db()).some(gap => gap.state === "expired" && gap.reason === "disk_cap"), "expired disk_cap coverage gap was recorded");
 });

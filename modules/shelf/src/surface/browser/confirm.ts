@@ -1,3 +1,4 @@
+import { activeUiIntlLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { escText, escapeAttr, setText } from "./dom.js";
 import { ai, aiLabel, batch, confirmRecipe, isLocalRecipe } from "./model.js";
 import type { ConfirmRecipe, ShelfPage } from "./types.js";
@@ -43,17 +44,35 @@ function movePlate(page: ShelfPage, seg: HTMLElement, instant: boolean): void {
 }
 
 function paintChoices(page: ShelfPage, recipe: ConfirmRecipe): void {
-  const { bench, pending, selected } = page;
+  const { bench, pending } = page;
   const wrap = bench.querySelector<HTMLElement>("[data-shelf-choice]");
   const seg = bench.querySelector<HTMLElement>("[data-shelf-seg]");
   if (!wrap || !seg) return;
-  const imageText = recipe.recipe === "extract_text" && selected?.kind === "image";
+  const imageText = recipe.recipe === "extract_text" && batch(page).some(item => item.kind === "image");
   const list = recipe.recipe === "extract_text" && !imageText ? [] : (recipe.choices || []);
   wrap.hidden = list.length === 0;
   if (!list.length) { seg.innerHTML = ""; return; }
   setText(bench, "[data-shelf-choice-label]", recipe.choice_label ?? "");
   setText(bench, "[data-shelf-choice-hint]", recipe.choice_hint ?? "");
   const current = pending ? pending.option : recipe.default_choice;
+  const languages = bench.querySelector<HTMLSelectElement>("[data-shelf-ocr-language]")!;
+  languages.hidden = !imageText;
+  seg.hidden = imageText;
+  if (imageText) {
+    const locale = activeUiIntlLocale();
+    const names = new Intl.DisplayNames(locale, { type: "language" });
+    const choices = list.filter(choice => choice.id !== recipe.default_choice)
+      .map(({ id }) => new Option(names.of(id) || id, id))
+      .sort((a, b) => a.text.localeCompare(b.text, locale));
+    languages.replaceChildren(new Option(uiText.text("shelf.recipe.extract-text.choice.auto"), recipe.default_choice), ...choices);
+    languages.value = current || recipe.default_choice || "";
+    languages.onchange = () => {
+      if (!page.pending) return;
+      page.pending.option = languages.value;
+      page.choices[recipe.recipe] = languages.value;
+    };
+    return;
+  }
   const rebuild = seg.dataset.shelfRecipe !== recipe.recipe;
   if (rebuild) {
     seg.dataset.shelfRecipe = recipe.recipe;
@@ -87,7 +106,7 @@ export function fillConfirm(page: ShelfPage): void {
   if (!recipe || !selected || !pending) return;
   const picked = batch(page);
   const title = confirmTitle(page, recipe);
-  const option = (recipe.choices || []).find((choice) => choice.id === pending.option);
+  const option = recipe.recipe === "extract_text" ? undefined : recipe.choices?.find(choice => choice.id === pending.option);
   setText(bench, "[data-shelf-confirm-title]", option ? title + " · " + option.title : title);
   setText(bench, "[data-shelf-confirm-count]", uiText.text("shelf.confirm.count", { count: String(picked.length) }));
   setText(bench, "[data-shelf-confirm-out]", uiText.text("shelf.confirm.creates-name-your-original-file", { name: outputName(page, recipe) }));

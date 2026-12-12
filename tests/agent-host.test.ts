@@ -2,13 +2,19 @@ import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type {
+  AgentMcpLibrary,
   AgentRunHandle,
   AgentRunView,
   AgentRuntimeAdapter,
   AgentRuntimeCapability,
+  AgentRuntimeDescriptor,
+  AgentSessionStatus,
   AgentSessionView,
   AgentStartInput,
   AgentStartRequest,
@@ -17,7 +23,8 @@ import type {
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { AgentHost, AgentReviewQueue, emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const BOARD = "board-agent";
 const PLUGIN = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
@@ -41,6 +48,7 @@ function adapterFor(input: {
   /** Deliberately report a wider authority than the Manifest froze. */
   liesAbout?: { role_id?: string; execution?: "read-only" | "workspace-write" };
   onCancel?: () => void;
+  mcpLibrary?: AgentMcpLibrary;
 }): AgentRuntimeAdapter {
   const capabilities = emptyCapabilityMatrix();
   for (const capability of input.supported ?? []) capabilities[capability] = "supported";
@@ -81,7 +89,7 @@ function adapterFor(input: {
           host_tools: [],
           text_materials: [],
           budget: null,
-          ...(request.workspace === "none" ? { workspace: "none" as const } : { directory: request.directory }),
+          ...(request.workspace === "none" ? { workspace: "none" as const } : request.workspace === "business" ? { workspace: "business" as const } : { directory: request.directory }),
         },
       };
     },
@@ -105,10 +113,11 @@ function adapterFor(input: {
       }
       return { ref, command: "node --version", exit_code: 0, stdout: "v24.14.0\n", stderr: "", truncated: false };
     },
+    ...(input.mcpLibrary ? { mcpLibrary: input.mcpLibrary } : {}),
   };
 }
 
-function startRequest(roleId: string, runtimeId = "prologue"): AgentStartRequest {
+function startRequest(roleId: string, runtimeId = "prologue") {
   return {
     session: { session_id: "session-1", runtime_id: runtimeId },
     project_id: BOARD,
@@ -118,7 +127,7 @@ function startRequest(roleId: string, runtimeId = "prologue"): AgentStartRequest
     task: "修一个 bug",
     role_id: roleId,
     directory: { canonical_path: DIRECTORY, realpath_verified: true },
-  };
+  } satisfies AgentStartRequest;
 }
 
 /** The same start as a plugin asks for it: who it is for is the plugin's caller, never the input. */
@@ -128,9 +137,9 @@ function startInput(roleId: string): AgentStartInput {
 }
 
 const authority = { manifest, authorizedDirectories: [DIRECTORY] };
-const pluginManifest: PluginManifest = { plugin_uuid: PLUGIN, version: "1.0.0", name: "Fixture", kind: "app",
-  publisher: { publisher_id: "example", signature: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
-  capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, agent: manifest };
+const pluginManifest: PluginManifest = { plugin_uuid: PLUGIN, name: "Fixture", kind: "app",
+  publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
+  capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, agent: manifest };
 
 function prologueRig() {
   const stops: string[] = [];
@@ -138,7 +147,7 @@ function prologueRig() {
   let listener: ((event: unknown) => void) | null = null;
   let state = "running";
   let closed = false;
-  let started: { mode: string; character: { instructions: string } } | undefined;
+  let started: { mode: string; character: { instructions: { body: string }[] } } | undefined;
   const controlListeners = new Set<() => void>();
   const control = {
     get state() {
@@ -183,7 +192,7 @@ function prologueRig() {
         create: async () => ({ ref: { id: "prologue-session-1" } }),
       },
       async startAgentRun(input: never) {
-        started = input as unknown as { mode: string; character: { instructions: string } };
+        started = input as unknown as { mode: string; character: { instructions: { body: string }[] } };
         return {
           run: {
             ref: { id: "prologue-run-1" },
@@ -205,7 +214,7 @@ function prologueRig() {
 }
 
 test("a Runtime reports what it really supports, and roles it cannot carry say so", () => {
-  const host = new AgentHost();
+  const host = new AgentHost({ permissions: testPermissionService() });
   host.register(adapterFor({ runtimeId: "prologue", supported: ["text-edit", "command"] }));
   host.register(adapterFor({ runtimeId: "fixture-read-only" }));
 
@@ -220,8 +229,20 @@ test("a Runtime reports what it really supports, and roles it cannot carry say s
   assert.match(degraded[1]?.reason ?? "", /不支持 text-edit、command/u);
 });
 
+test("BL-371 letters between sessions are reported from what the adapter wired, never wider than its own descriptor", () => {
+  const host = new AgentHost({ permissions: testPermissionService() });
+  const letters = { async sendForPeople() { throw new Error("not called"); }, async act() { throw new Error("not called"); } };
+  host.register({ ...adapterFor({ runtimeId: "wired", supported: ["session.message"] }), messages: letters as never });
+  host.register(adapterFor({ runtimeId: "claims-only", supported: ["session.message"] }));
+  host.register({ ...adapterFor({ runtimeId: "half-wired", supported: ["session.message"] }), messages: { sendForPeople: letters.sendForPeople } as never });
+  host.register({ ...adapterFor({ runtimeId: "declines" }), messages: letters as never });
+  const reported = Object.fromEntries(host.descriptors().map(entry => [entry.runtime_id, entry.capabilities["session.message"]]));
+  assert.deepEqual(reported, { "claims-only": "unsupported", declines: "unsupported", "half-wired": "unsupported", wired: "supported" });
+  assert.deepEqual(host.matrix(["claims-only", "wired"]).map(entry => entry.capabilities["session.message"]), ["unsupported", "supported"]);
+});
+
 test("a role the Plugin never declared cannot start", async () => {
-  const host = new AgentHost();
+  const host = new AgentHost({ permissions: testPermissionService() });
   host.register(adapterFor({ runtimeId: "prologue", supported: ["text-edit", "command"] }));
   await assert.rejects(
     () => host.start("prologue", startRequest("smuggled"), authority),
@@ -239,7 +260,7 @@ test("a role the Plugin never declared cannot start", async () => {
 });
 
 test("a writing role is refused on a Runtime that cannot write", async () => {
-  const host = new AgentHost();
+  const host = new AgentHost({ permissions: testPermissionService() });
   host.register(adapterFor({ runtimeId: "fixture-read-only" }));
   await assert.rejects(
     () => host.start("fixture-read-only", startRequest("builder", "fixture-read-only"), authority),
@@ -252,7 +273,7 @@ test("a writing role is refused on a Runtime that cannot write", async () => {
 });
 
 test("an unverified or unauthorized directory never reaches the Runtime", async () => {
-  const host = new AgentHost();
+  const host = new AgentHost({ permissions: testPermissionService() });
   host.register(adapterFor({ runtimeId: "prologue", supported: ["text-edit", "command"] }));
 
   await assert.rejects(
@@ -275,7 +296,7 @@ test("an unverified or unauthorized directory never reaches the Runtime", async 
 
 test("a Runtime that returns wider authority than the Manifest froze has its run cancelled", async () => {
   let cancelled = false;
-  const host = new AgentHost();
+  const host = new AgentHost({ permissions: testPermissionService() });
   host.register(adapterFor({
     runtimeId: "prologue",
     supported: ["text-edit", "command"],
@@ -312,7 +333,7 @@ function reviewRequest(reviewId: string): AgentReviewRequest {
 }
 
 test("an effect runs only after a recorded approval, and that approval is single use", async () => {
-  const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
   queue.observe(review => queue.registerDecisionHandler(review.review_id, async (_input, commit) => commit()));
   const seen: string[] = [];
   queue.observe((request) => seen.push(request.review_id));
@@ -351,7 +372,7 @@ test("an effect runs only after a recorded approval, and that approval is single
 });
 
 test("a rejected review can never be turned into permission", async () => {
-  const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
   queue.observe(review => queue.registerDecisionHandler(review.review_id, async (_input, commit) => commit()));
   queue.request(reviewRequest("review-2"));
   await queue.respond({ review_id: "review-2", version: "proposal-1", decision: "reject", actor_id: "tester", note: "先别改" });
@@ -372,7 +393,7 @@ test("a rejected review can never be turned into permission", async () => {
 
 test("APR-13: a review remains visible and unapproved until the reviewer acts", async () => {
   let now = Date.parse("2026-09-19T00:00:00.000Z");
-  const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store, now: () => new Date(now) });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store, now: () => new Date(now) });
   queue.observe(review => queue.registerDecisionHandler(review.review_id, async (_input, commit) => commit()));
   queue.request(reviewRequest("review-3"));
   assert.deepEqual(queue.list(BOARD, "pending").map((item) => item.review_id), ["review-3"]);
@@ -386,7 +407,7 @@ test("APR-13: a review remains visible and unapproved until the reviewer acts", 
 });
 
 test("stopping a run withdraws everything still pending for it", async () => {
-  const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
   queue.observe(review => queue.registerDecisionHandler(review.review_id, async (_input, commit) => commit()));
   queue.request(reviewRequest("review-4"));
   queue.request(reviewRequest("review-5"));
@@ -453,7 +474,7 @@ test("the Prologue adapter runs a read-only role and refuses a writing one", asy
 
   // The Host decides the mode from the frozen role, not the model.
   assert.equal(rig.started?.mode, "plan");
-  assert.equal(rig.started?.character.instructions, "你只读代码。");
+  assert.equal(rig.started?.character.instructions.map(part => part.body).join("\n\n"), "你只读代码。");
   assert.equal(handle.frozen.execution, "read-only");
   assert.equal(handle.frozen.model_id, "claude-opus-5");
 
@@ -548,7 +569,7 @@ test("the control surface owns the run state, not the event stream", async () =>
 test("an unconfigured model is reported as needing setup, not as a failure", async () => {
   const { PrologueAgentAdapter } = await import("@molis-ai/molis-work-service-agent-host");
   const adapter = new PrologueAgentAdapter({
-    runtime: { sessions: { create: async () => ({ ref: { id: "s" } }) }, shutdown: async () => ({}) },
+    runtime: { sessions: { create: async () => ({ ref: { id: "s" } }) }, startAgentRun: async () => { throw new Error("unused"); }, shutdown: async () => ({}) },
     modelConfiguration: async () => null,
   });
   const health = await adapter.health();
@@ -560,9 +581,9 @@ test("an unconfigured model is reported as needing setup, not as a failure", asy
 test("the Host offers read-only roles and refuses unsupported writing roles", async () => {
   const { AgentHost: Host, PrologueAgentAdapter } =
     await import("@molis-ai/molis-work-service-agent-host");
-  const host = new Host();
+  const host = new Host({ permissions: testPermissionService() });
   host.register(new PrologueAgentAdapter({
-    runtime: { sessions: { create: async () => ({ ref: { id: "s" } }) }, shutdown: async () => ({}) },
+    runtime: { sessions: { create: async () => ({ ref: { id: "s" } }) }, startAgentRun: async () => { throw new Error("unused"); }, shutdown: async () => ({}) },
     modelConfiguration: async () => null,
   }));
   // Reader needs nothing beyond reading, so it stays available; Builder does not.
@@ -576,7 +597,7 @@ test("Plugins reach the Agent Host only through registered Capabilities", async 
   const { registerAgentHostCapabilities } = await import("@molis-ai/molis-work-service-agent-host");
   const { agentHostCapabilities } = await import("@molis-ai/molis-work-contracts/services/agent-host");
 
-  const host = new AgentHost();
+  const host = new AgentHost({ permissions: testPermissionService() });
   host.register(adapterFor({ runtimeId: "prologue", supported: ["text-edit", "command"] }));
   host.register(adapterFor({ runtimeId: "fixture-read-only" }));
 
@@ -595,7 +616,7 @@ test("Plugins reach the Agent Host only through registered Capabilities", async 
   const context: Context = { project_id: BOARD };
 
   assert.deepEqual(
-    (await registry.invoke(context, agentHostCapabilities.listRuntimes, []))
+    (await registry.invoke(context, agentHostCapabilities.listRuntimes, []) as AgentRuntimeDescriptor[])
       .map((entry) => entry.runtime_id),
     ["fixture-read-only", "prologue"],
   );
@@ -619,9 +640,9 @@ test("Plugins reach the Agent Host only through registered Capabilities", async 
   // A directory's batch read answers session by session, and a session of another project is never read into it.
   assert.deepEqual(await registry.invoke(otherContext, agentHostCapabilities.readSessionStatuses, ["prologue", ["session-1"]]),
     [{ session_id: "session-1", error: "当前项目找不到这条会话" }]);
-  const [owned] = await registry.invoke(context, agentHostCapabilities.readSessionStatuses, ["prologue", ["session-1"]]);
+  const [owned] = await registry.invoke(context, agentHostCapabilities.readSessionStatuses, ["prologue", ["session-1"]]) as Array<AgentSessionStatus | { session_id: string; error: string }>;
   assert.ok(owned && !("error" in owned) && owned.session_id === "session-1" && owned.recovery === false, JSON.stringify(owned));
-  await assert.rejects(() => registry.invoke(context, agentHostCapabilities.readSessionStatuses, ["prologue", [""]]));
+  await assert.rejects(() => registry.invoke(context, agentHostCapabilities.readSessionStatuses, ["prologue", [""]]), { code: "agent.session_unknown" });
   await assert.rejects(() => registry.invoke(context, agentHostCapabilities.controlRun, [ownedSession,{run_id:"other-run",session_id:"other-session"},{kind:"stop"}]),
     (error:unknown) => (error as {code?:string}).code === "agent.run_unknown");
 
@@ -629,7 +650,7 @@ test("Plugins reach the Agent Host only through registered Capabilities", async 
   const handle = await registry.invoke(context, agentHostCapabilities.startRun, [
     "prologue",
     startInput("reader"),
-  ]);
+  ]) as AgentRunHandle;
   assert.equal(handle.frozen.execution, "read-only");
 
   await assert.rejects(
@@ -682,7 +703,7 @@ test("Plugins reach the Agent Host only through registered Capabilities", async 
 });
 
 test("review replay preserves consumed approval and refuses changed content under the same id", async () => {
-  const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
   queue.observe(review => queue.registerDecisionHandler(review.review_id, async (_input, commit) => commit()));
   const request = reviewRequest("stable-review");
   queue.request(request);
@@ -700,11 +721,11 @@ test("review replay preserves consumed approval and refuses changed content unde
   assert.equal(queue.get(request.review_id)?.project_id, request.project_id);
 });
 
-test("selected own Skills freeze only declared exact bodies and reject stale, duplicate, wider or ignored selections", async () => {
-  const host = new AgentHost();
+test("selected own Skills freeze only declared bodies and reject undeclared, duplicate, wider or ignored selections", async () => {
+  const host = new AgentHost({ permissions: testPermissionService() });
   const definition = { skill_id: "read-method", version: 1, name: "Read", summary: "Read evidence", tools: ["read-file"], body: "Use actual source evidence." };
-  const source = { source: { kind: "plugin" as const, plugin_id: PLUGIN, plugin_version: "1.0.0", publisher_signature: "fixture" }, install_id: "install-1", installation_generation: "g1" };
-  const own = { ...source, skill_id: definition.skill_id, version: 1 };
+  const source = { source: { kind: "plugin" as const, plugin_id: PLUGIN }, install_id: "install-1" };
+  const own = { ...source, skill_id: definition.skill_id };
   const granted = { ...authority, skill_source: source, manifest: { ...manifest, roles: [{role_id: "reader", name: "Reader", host_tools: ["read-file"]}], skills: [definition] }, skills: [definition] };
   let received: AgentStartRequest | undefined;
   let starts = 0;
@@ -719,8 +740,8 @@ test("selected own Skills freeze only declared exact bodies and reject stale, du
   assert.deepEqual(run.frozen.skills[0], { ref: own, origin: "own", name: "Read", tools: ["read-file"], named: false });
   definition.body = "changed after start";
   assert.equal(received?.role?.skills?.[0]?.body, "Use actual source evidence.");
-  // Version 2 is not this plugin's declared Skill, so it is no own Skill; with no catalog bound, nothing else can resolve it.
-  await assert.rejects(host.start("prologue", {...request,skills:[{...own,version:2}]},granted),{ code: "agent.capability_unavailable" });
+  // A Skill this plugin does not declare is no own Skill; with no catalog bound, nothing else can resolve it.
+  await assert.rejects(host.start("prologue", {...request,skills:[{...own,skill_id:"other-method"}]},granted),{ code: "agent.capability_unavailable" });
   await assert.rejects(host.start("prologue", {...request,skills:[...request.skills,...request.skills]},granted),/重复/);
   const wider = {...definition,tools:["run-command"]};
   await assert.rejects(host.start("prologue",request,{...granted,manifest:{...granted.manifest,skills:[wider]},skills:[wider]}),/未开放的工具/);
@@ -730,15 +751,14 @@ test("selected own Skills freeze only declared exact bodies and reject stale, du
 });
 
 test("MCP selections require declared authority, canonical provenance and exact runtime freezing", async () => {
-  const host=new AgentHost();let starts=0,cancels=0;
-  const adapter=adapterFor({runtimeId:'prologue',supported:['mcp','text-edit','command'],onCancel:()=>cancels++});
+  const host=new AgentHost({ permissions: testPermissionService() });let starts=0,cancels=0;
   const selected={server:'configured-server',tool:'write-note',version:'shape-1',configuration_version:3};
   const granted={...authority,manifest:{...manifest,mcp:true},mcp_owner:{project_id:BOARD,plugin_id:PLUGIN}};
-  adapter.mcpLibrary={
+  const adapter=adapterFor({runtimeId:'prologue',supported:['mcp','text-edit','command'],onCancel:()=>cancels++,mcpLibrary:{
     list:async()=>[],save:async()=>{throw new Error('unused');},control:async()=>{},
     validateSources:async(_owner,refs)=>[...refs],
     validate:async(owner,refs)=>{assert.deepEqual(owner,granted.mcp_owner);assert.deepEqual(refs,[{...selected,server_label:'forged label'}]);return [{...selected,server_label:'Canonical service'}];},
-  };
+  }});
   const original=adapter.start.bind(adapter);
   adapter.start=async request=>{starts++;assert.equal(request.mcp_tools?.[0]?.server_label,'Canonical service');const run=await original(request);run.frozen.mcp_tools=structuredClone(request.mcp_tools!);return run;};
   host.register(adapter);
@@ -753,7 +773,7 @@ test("MCP selections require declared authority, canonical provenance and exact 
 });
 
 test("Host resolves compaction separately from role prompts and rejects missing versions or false frozen policy", async () => {
-  const host = new AgentHost();
+  const host = new AgentHost({ permissions: testPermissionService() });
   const adapter = adapterFor({ runtimeId: "compact", supported: ["compaction"] });
   let observed: AgentStartRequest | undefined, lie = false;
   const start = adapter.start.bind(adapter);
@@ -773,4 +793,19 @@ test("Host resolves compaction separately from role prompts and rejects missing 
   assert.deepEqual(observed?.role?.prompts.map(p => p.body), ["Read only"]);
   await assert.rejects(host.start("compact", request, { ...granted, prompts: granted.prompts.map(p => ({ ...p, version: 1 })) }), /对应版本/);
   lie = true; await assert.rejects(host.start("compact", request, granted), /已取消/);
+});
+
+test("P1-05 ai-01: AgentReviewQueue, AgentHost and createPrologueNodeAdapter refuse construction without UnifiedPermissionService", async () => {
+  assert.throws(() => new (AgentReviewQueue as unknown as new () => AgentReviewQueue)(), { code: "agent.review_not_permitted" });
+  assert.throws(() => new (AgentHost as unknown as new () => AgentHost)(), { code: "agent.review_not_permitted" });
+  const unusedRoot = join(tmpdir(), `missing-ups-agent-runtime-${process.pid}-${Date.now()}`);
+  await assert.rejects(
+    Reflect.apply(createPrologueNodeAdapter, undefined, [{
+      app: { appId: "io.molis.work", appVersion: "0.0.0" },
+      storageRoot: unusedRoot,
+      modelConfiguration: async () => null,
+    }]),
+    { code: "agent.delegation_invalid" },
+  );
+  assert.equal(existsSync(unusedRoot), false, "refusal happens before touching storageRoot on disk");
 });

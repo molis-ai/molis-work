@@ -1,4 +1,4 @@
-import { replicaMarkSql, replicaSchemaSql } from "@molis-ai/molis-work-storage";
+import { replicaMarkSql, replicaSchemaSql } from "@molis-ai/molis-work-sync-journal";
 
 /** The sync journal of the platform's requirements and acceptance (contract-design §10.5): one key per subject. */
 export const ACCEPTANCE_JOURNAL = "acceptance";
@@ -71,9 +71,8 @@ export const ACCEPTANCE_SCHEMA_SQL = `
     requirement_id TEXT NOT NULL,
     requirement_version INTEGER NOT NULL,
     round INTEGER NOT NULL,
-    kind TEXT NOT NULL CHECK (kind IN ('engineering', 'hands_on')),
+    kind TEXT NOT NULL,
     verdict TEXT NOT NULL CHECK (verdict IN ('supports', 'contradicts')),
-    tier TEXT NOT NULL CHECK (tier IN ('self_reported', 'peer_reviewed', 'machine_checked')),
     gap TEXT CHECK (gap IS NULL OR gap IN ('evidence_missing', 'evidence_stale', 'wrong_object', 'evidence_unreadable', 'check_failed')),
     checked_version TEXT NOT NULL,
     method TEXT NOT NULL,
@@ -81,8 +80,7 @@ export const ACCEPTANCE_SCHEMA_SQL = `
     evidence_json TEXT NOT NULL CHECK (json_valid(evidence_json) AND json_type(evidence_json) = 'array'),
     reporter_session TEXT,
     actor_id TEXT NOT NULL,
-    reported_at TEXT NOT NULL,
-    CHECK (tier = 'self_reported' OR (gap IS NULL AND json_array_length(evidence_json) > 0 AND reporter_session IS NOT NULL AND length(trim(reporter_session)) > 0))
+    reported_at TEXT NOT NULL
   );
   CREATE INDEX acceptance_checks_by_subject ON acceptance_checks (subject_no, requirement_id, clock);
   CREATE TABLE acceptance_decisions (
@@ -106,6 +104,6 @@ export const ACCEPTANCE_SCHEMA_SQL = `
   CREATE TABLE acceptance_sync_resolving (marker INTEGER PRIMARY KEY CHECK (marker = 1));
 ${LOGS.map(appendOnly).join("\n")}
 ${replicaSchemaSql(ACCEPTANCE_JOURNAL)}
-INSERT INTO acceptance_replica_state(id,device) VALUES(1,lower(hex(randomblob(16))));
+INSERT OR IGNORE INTO acceptance_replica_state(id,device) VALUES(1,lower(hex(randomblob(16))));
 ${LOGS.flatMap(table => [`CREATE TRIGGER acceptance_${table}_mark AFTER INSERT ON acceptance_${table} BEGIN ${mark("NEW")} END;`]).join("\n")}
 `;

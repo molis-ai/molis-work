@@ -40,9 +40,9 @@ test("WAS-01 WAS-02 real workbench pages exclude Host credentials and require bo
   });
   const valid = { cookie: a.cookie, [HEADER]: a.proof };
   assert.equal((await fetch(f.origin + "/api/browser/assistant", { headers: { "sec-fetch-site": "same-origin" } })).status, 403, "browser API reads require a current session");
-  for (const headers of [{ [HEADER]: a.proof }, { cookie: a.cookie }, { cookie: b.cookie, [HEADER]: a.proof },
+  for (const headers of ([{ [HEADER]: a.proof }, { cookie: a.cookie }, { cookie: b.cookie, [HEADER]: a.proof },
     { ...valid, [HEADER]: f.token }, { ...valid, origin: "http://127.0.0.1:1" }, { ...valid, origin: "null" },
-    { cookie: a.cookie + "; " + a.cookie, [HEADER]: a.proof }, { cookie: a.cookie, "x-molis-work-control-token": f.token }]) {
+    { cookie: a.cookie + "; " + a.cookie, [HEADER]: a.proof }, { cookie: a.cookie, "x-molis-work-control-token": f.token }] as Array<Record<string, string>>)) {
     const response = await request(headers);
     assert.equal(response.status, 403, JSON.stringify(Object.keys(headers)) + ": " + await response.text());
     assert.deepEqual(await (await f.request("/api/browser/assistant")).json(), { enabled: false }, "refusal must precede the setting write");
@@ -136,7 +136,9 @@ test("WAS-05 a page session in use outlives its lifetime; idle for a lifetime it
   now += 10_000; assert.equal((await write(next)).status, 200); const effectsBefore = effects;
   now += 30_000;
   assert.equal((await write(next, {})).status, 403, "a write without Origin");
-  assert.equal((await write({ cookie: next.cookie, proof: "x" + next.proof.slice(1) })).status, 403, "another proof");
+  // The proof begins with a random character, so the other one must differ from whatever it is.
+  const other = (next.proof.startsWith("x") ? "y" : "x") + next.proof.slice(1);
+  assert.equal((await write({ cookie: next.cookie, proof: other })).status, 403, "another proof");
   assert.equal((await fetch(origin + "/api/test", { method: "POST", headers: { origin, cookie: next.cookie, [HEADER]: next.proof } })).status, 400, "no one-time key");
   assert.equal((await fetch(origin + "/api/account", { headers: { cookie: next.cookie, [HEADER]: next.proof } })).status, 403, "an account read with neither Origin nor Referer");
   // Nor does a read let through that another local port or another site sent with the cookie: it is not the page in use.

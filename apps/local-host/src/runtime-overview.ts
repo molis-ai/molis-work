@@ -1,8 +1,8 @@
 import { networkInterfaces } from "node:os";
-import { ActionError, RUN_DECISION_INPUT_TYPE, RUN_DECISION_OUTPUT_TYPE, RUNS_OVERVIEW_INPUT_TYPE, RUNS_OVERVIEW_OUTPUT_TYPE, runsExpiryBounds, type ActionReference, type RunsExpiryBounds, type ActionView,
+import { ActionError, RUN_DECISION_INPUT_TYPE, RUN_DECISION_OUTPUT_TYPE, RUNS_OVERVIEW_INPUT_TYPE, RUNS_OVERVIEW_OUTPUT_TYPE, type ActionReference, type ActionView,
   type MissedRun, type RunDecided, type RunDecision, type RunsOverview, type RunsWindow, type ScheduledRun } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
-import type { HomeRunsOwner, HomeScheduledRuns } from "./home-overview.js";
+import type { HomeScheduledRuns } from "./home-overview.js";
 import { expiredOwnerKey, type ExpiredSeen } from "./runs-expired-seen.js";
 import type { RuntimeGap } from "./host-presence.js";
 
@@ -41,10 +41,9 @@ export interface RuntimeOverview {
 export interface RunsClient { discover(): Promise<readonly ActionView[]>; invoke(reference: Required<ActionReference>, input: unknown): Promise<unknown> }
 export interface RuntimeOverviewPorts {
   /**
-   * The partitions' runs as their plugins wrote them into the overview (`homeScheduledRuns`), up to `until`, with each owner's expired runs
-   * counted from its `bounds`; null when no overview is read here.
+   * The partitions' runs as their plugins wrote them into the overview (`homeScheduledRuns`), up to `until`; null when no overview is read here.
    */
-  projectRuns(window: { readonly now: Date; readonly until: Date }, bounds: (owner: HomeRunsOwner) => RunsExpiryBounds): Promise<HomeScheduledRuns | null>;
+  projectRuns(window: { readonly now: Date; readonly until: Date }): Promise<HomeScheduledRuns | null>;
   readableProjects?(ids: readonly string[]): readonly string[];
   within<T>(projectId: string | null, work: (client: RunsClient) => Promise<T>): Promise<T | undefined>;
   now(): Date;
@@ -69,7 +68,7 @@ function runOf(value: unknown): ScheduledRun | null {
   if (!value || typeof value !== "object") return null;
   const run = value as Partial<Record<keyof ScheduledRun, unknown>>;
   const open = run.open === null ? null : run.open && typeof run.open === "object" ? run.open as { surface?: unknown; id?: unknown } : undefined;
-  if (!text(run.run_id, 300) || !text(run.title, 300) || !instant(run.due_at) || !(run.project_id === null || text(run.project_id, 120)) || open === undefined
+  if (!text(run.run_id, 300) || typeof run.title !== "string" || !run.title.trim() || !instant(run.due_at) || !(run.project_id === null || text(run.project_id, 120)) || open === undefined
     || (open && (!text(open.surface, 64) || !SURFACE.test(open.surface) || !text(open.id, 400))) || !Array.isArray(run.needs)) return null;
   const needs = run.needs.filter((need): need is ScheduledRun["needs"][number] => need === "network" || need === "model");
   return { run_id: run.run_id, title: run.title, due_at: run.due_at, project_id: run.project_id, open: open ? { surface: open.surface as string, id: open.id as string } : null, needs };
@@ -94,12 +93,12 @@ function rowsOf(output: unknown, scopeProjectId: string | null, providerId: stri
 
 const isOverview = (view: ActionView) => view.action.input_type === RUNS_OVERVIEW_INPUT_TYPE && view.action.output_type === RUNS_OVERVIEW_OUTPUT_TYPE;
 const isDecision = (view: ActionView) => view.action.input_type === RUN_DECISION_INPUT_TYPE && view.action.output_type === RUN_DECISION_OUTPUT_TYPE;
-const referenceOf = (view: ActionView): Required<ActionReference> => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
+const referenceOf = (view: ActionView): Required<ActionReference> => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 const codeOf = (error: unknown) => error instanceof ActionError ? error.code : "actions.execution_failed";
 
-/** One slow Home owner cannot keep the panel waiting. */
-async function beforeDeadline<T>(signal: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
-  const lifetime = createExecutionLifetime({ signal, timeout: { milliseconds: 2_000, reason: new ActionError("actions.timeout", "首页读取超时，请重试") } });
+/** Waits until the Home owner answers or the caller's signal cancels the read (Decision 88 / D8: no platform wall-clock cutoff). */
+async function untilCancelled<T>(signal: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const lifetime = createExecutionLifetime({ signal });
   try {
     lifetime.assertActive();
     return await lifetime.wait(work(lifetime.signal));
@@ -121,14 +120,13 @@ export async function runtimeOverview(ports: RuntimeOverviewPorts, signal?: Abor
     if (rows.expired) expired.set(rows.title, (expired.get(rows.title) ?? 0) + rows.expired);
   };
   // The partitions' runs from the overview, and the Home's own owners, at the same time.
-  const window_ = (projectId: string, pluginId: string) => window(projectId, pluginId);
   const [collected] = await Promise.all([
-    ports.projectRuns({ now, until: new Date(now.getTime() + UPCOMING_HOURS * 3_600_000) }, owner => runsExpiryBounds(window_(owner.project_id, owner.plugin_id))),
+    ports.projectRuns({ now, until: new Date(now.getTime() + UPCOMING_HOURS * 3_600_000) }),
     ports.within(null, async client => {
       const views = (await client.discover()).filter(view => isOverview(view) && view.action.scope === "home");
       await Promise.all(views.map(async view => {
         if (!view.availability.available) { unavailable.push({ project_id: null, provider_id: view.provider.provider_id, code: view.availability.code }); return; }
-        try { take(await beforeDeadline(signal, async () => client.invoke(referenceOf(view), window(null, view.provider.provider_id))), null, view.provider.provider_id); }
+        try { take(await untilCancelled(signal, async () => client.invoke(referenceOf(view), window(null, view.provider.provider_id))), null, view.provider.provider_id); }
         catch (error) { signal?.throwIfAborted(); unavailable.push({ project_id: null, provider_id: view.provider.provider_id, code: codeOf(error) }); }
       }));
     }).catch((error: unknown) => { signal?.throwIfAborted(); unavailable.push({ project_id: null, provider_id: null, code: codeOf(error) }); }),

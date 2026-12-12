@@ -7,6 +7,7 @@ import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SurfaceCorrectionInput, SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { createSurfaceCorrections } from "@molis-ai/molis-work-service-surfaces";
+import { positionCorrection } from "../apps/local-host/dist/surface-position-correction.js";
 
 const user = { actor_id: "first", audience: "user", principal: { kind: "human", entry: "workbench" } } as const;
 const slot = { kind: "plugin-slot", plugin_id: "owner:part", slot_id: "surface" } as const;
@@ -63,7 +64,7 @@ test("SCS-10 persists separate form, pin and remove choices, with one revision p
   } finally { reopened.close(); }
 });
 
-test("SCS-10 one overlapping command wins and stale, revoked or cancelled commands leave its correction intact", async t => {
+test("SCS-10 single-user corrections advance revision without CAS refusal while revoked or cancelled commands write nothing", async t => {
   const directory = mkdtempSync(join(tmpdir(), "surface-corrections-fence-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const database = new LocalProjectDatabase(join(directory, "project.db"));
@@ -73,22 +74,22 @@ test("SCS-10 one overlapping command wins and stale, revoked or cancelled comman
     const delayed = store.correct({ ...choose(slot), form: "card" }, { ...active, beforeEffect: () => waiting.promise }, now);
     await store.correct(choose(slot), active, now);
     waiting.resolve();
-    await assert.rejects(delayed, { code: "surfaces.correction_conflict", details: { corrections_revision: "1" } });
+    assert.deepEqual(await delayed, { corrections_revision: "2" });
 
     const abort = new AbortController();
-    const cancelled = store.correct(choose(slot, "1"), {
+    const cancelled = store.correct(choose(slot, "2"), {
       ...active, current: () => abort.signal.throwIfAborted(),
     }, now);
     abort.abort();
     await assert.rejects(cancelled, { name: "AbortError" });
 
     let authorized = true;
-    await assert.rejects(store.correct(choose(slot, "1"), {
+    await assert.rejects(store.correct(choose(slot, "2"), {
       ...active,
       current: () => { if (!authorized) throw new ActionError("actions.forbidden", "Authority was revoked"); },
     }, () => { authorized = false; return now(); }), { code: "actions.forbidden" });
     assert.deepEqual(store.read(slot), {
-      revision: "1", corrections: [{ correction: "form", form: "row", position: null }],
+      revision: "2", corrections: [{ correction: "form", form: "card", position: null }],
     });
   } finally { database.close(); }
 });
@@ -115,27 +116,39 @@ test("IUI-06 resets the current object's choices or the whole position without r
     const old = store.correct({ slot, expected_revision: "5", correction: "remove", subject }, { ...active, beforeEffect: () => paused.promise }, now);
     await next("5", { correction: "reset" });
     paused.resolve();
-    await assert.rejects(old, { code: "surfaces.correction_conflict", details: { corrections_revision: "6" } });
-    assert.deepEqual(store.read(slot), { revision: "6", corrections: [] });
+    assert.deepEqual(await old, { corrections_revision: "7" });
+    assert.deepEqual(store.read(slot), { revision: "7", corrections: [{ subject, correction: "remove", form: null, position: null }] });
     let valid = true;
     const fence = Promise.withResolvers<void>();
-    const refused = store.correct({ slot, expected_revision: "6", correction: "reset", subject }, { ...active, beforeEffect: () => fence.promise,
+    const refused = store.correct({ slot, expected_revision: "7", correction: "reset", subject }, { ...active, beforeEffect: () => fence.promise,
       current: () => { if (!valid) throw new ActionError("actions.forbidden", "Authority was revoked"); } }, now);
     valid = false; fence.resolve();
     await assert.rejects(refused, { code: "actions.forbidden" });
-    assert.deepEqual(store.read(slot), { revision: "6", corrections: [] });
-    await next("6", { correction: "form", form: "row" });
-    await next("7", { correction: "remove", subject }); // Updates an existing row; it is newer than both reset markers.
-    await next("8", { correction: "reset", subject });
-    await next("9", { correction: "pin", subject, position: 0 });
+    assert.deepEqual(store.read(slot), { revision: "7", corrections: [{ subject, correction: "remove", form: null, position: null }] });
+    await next("7", { correction: "form", form: "row" });
+    await next("8", { correction: "remove", subject }); // Updates an existing row; it is newer than both reset markers.
+    await next("9", { correction: "reset", subject });
+    await next("10", { correction: "pin", subject, position: 0 });
     assert.deepEqual(createSurfaceCorrections(database.db, { ...user, actor_id: "second" }).read(slot), empty);
     assert.deepEqual(store.read({ ...slot, slot_id: "neighbor" }), empty);
   } finally { database.close(); }
   const reopened = new LocalProjectDatabase(path);
   try {
-    assert.deepEqual(createSurfaceCorrections(reopened.db, user).read(slot), { revision: "10", corrections: [
+    assert.deepEqual(createSurfaceCorrections(reopened.db, user).read(slot), { revision: "11", corrections: [
       { correction: "pin", subject, form: null, position: 0 },
       { correction: "form", form: "row", position: null },
     ] });
   } finally { reopened.close(); }
+});
+
+test("Surfaces correction succeeds without or with stale expected_revision and positionCorrection allows omitting expected_revision", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "surface-corrections-cas-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const surfDb = new LocalProjectDatabase(join(dir, "surfaces.db"));
+  t.after(() => surfDb.close());
+  const surfStore = createSurfaceCorrections(surfDb.db, user);
+  const testSlot = { kind: "plugin-slot" as const, plugin_id: "p1", slot_id: "s1" };
+  assert.deepEqual(await surfStore.correct({ slot: testSlot, correction: "form", form: "row" }, active, () => "2026-12-08T00:00:00.000Z"), { corrections_revision: "1" });
+  assert.deepEqual(await surfStore.correct({ slot: testSlot, expected_revision: "0", correction: "form", form: "card" }, active, () => "2026-12-08T00:00:00.000Z"), { corrections_revision: "2" });
+  assert.deepEqual(positionCorrection({ correction: "reset" }), { correction: "reset" });
 });

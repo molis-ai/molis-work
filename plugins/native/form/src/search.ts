@@ -1,16 +1,20 @@
-import { bindSearchEntriesHandler, defineSearchEntriesAction, defineSubjectContextAction, searchText, subjectContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindSearchEntriesHandler, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { defineSearchEntriesAction, bindActionHandler, defineSubjectContextAction, searchText, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { FORM_PROJECT_PLUGIN_ID, type FormRecord } from "./contract.js";
 import type { FormStore } from "./store.js";
 import { formErrors } from "./error.js";
 
-const subjectReader = defineSubjectContextAction("form.subject.read", 1, "form", "问卷", ["form:read"]);
+const subjectReader = defineSubjectContextAction("form.subject.read", "form", "问卷", ["form:read"]);
+
+const entries = defineSearchEntriesAction("form.search.entries", [{ kind: "form", title: "问卷", surface: FORM_PROJECT_PLUGIN_ID, glyph: "note" }], "问卷", ["form:read"]);
 
 /**
  * Form's part in the system search: the questionnaire itself (title, description, questions and options).
  * Answers belong to the people who filled them in and stay in Form's results.
  */
 export const formSearchActions = {
-  entries: defineSearchEntriesAction("form.search.entries", 1, [{ kind: "form", title: "问卷", surface: FORM_PROJECT_PLUGIN_ID, glyph: "note" }], "问卷", ["form:read"]),
+  /** The search source's refresh policy sits on the source action itself: re-list when the person comes back to the page. */
+  entries: { ...entries, action: { ...entries.action, search_source: { ...entries.action.search_source!, refresh: { revalidate_on_visible: true } } } },
   subject: { ...subjectReader, action: { ...subjectReader.action, execution: { cost: "none" as const } } },
 };
 
@@ -24,15 +28,15 @@ export function createFormSearchHandlers(withStore: <T>(run: (store: FormStore) 
     bindSearchEntriesHandler(formSearchActions.entries, () => withStore(store => store.list().map(form => ({
       subject: { kind: "form", id: form.id }, revision: String(form.version), title: form.title, summary: searchText(form.description, 400),
       updated_at: form.updated_at, content: "context" as const, open: { surface: FORM_PROJECT_PLUGIN_ID, id: form.id } })))),
-    { ...formSearchActions.subject, handle: (_caller, input) => withStore(store => {
-      const id = (input as { subject_id: string }).subject_id;
+    bindActionHandler(formSearchActions.subject, (input, caller) => withStore(store => {
+      const id = input.subject_id;
       let form: FormRecord;
       try { form = store.get(id); }
       catch (error) {
         if (error && typeof error === "object" && (error as { code?: string }).code === "form.not_found") throw formErrors.not_found("问卷已删除");
         throw error;
       }
-      return subjectContext({ subject: { kind: "form", id: form.id }, revision: String(form.version), title: form.title, content: formSearchContent(form), open: { surface: FORM_PROJECT_PLUGIN_ID, id: form.id } });
-    }) },
+      return subjectContextPage({ subject: { kind: "form", id: form.id }, revision: String(form.version), title: form.title, content: formSearchContent(form), open: { surface: FORM_PROJECT_PLUGIN_ID, id: form.id } }, input, caller);
+    })),
   ];
 }

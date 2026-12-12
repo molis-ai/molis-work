@@ -5,6 +5,7 @@ import { captureHostLog, type HostCompleteText, type HostLogEntry, type HostText
 import { deferred, homeProbe, person } from "./fixtures/home-runtime.js";
 import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 import { PENDING, within } from "./fixtures/stopped-calls.js";
+import { switchServicesTo } from "./fixtures/runtime-grants.js";
 
 /**
  * The probes run in a project's partition (batch 109-3: no Home runtime runs an ordinary plugin), the first granted everything it declares;
@@ -50,7 +51,7 @@ for (const invalidation of ["cancel", "disable", "revoke"] as const) {
     const entered = deferred(), release = deferred(), over = deferred();
     let handed = false, rejected: unknown;
     const completeText: HostCompleteText = async () => { entered.resolve(); await release.promise; return "late result"; };
-    const { probe, client, as, platform, install } = await served(t, { completeText }), abort = new AbortController();
+    const { probe, client, as, platform, install, host, space } = await served(t, { completeText }), abort = new AbortController();
     probe.behavior.ask = async context => {
       try {
         const result = await context.services!.model!.complete(instructed(probe.instruction, "original input"));
@@ -59,13 +60,13 @@ for (const invalidation of ["cancel", "disable", "revoke"] as const) {
       finally { over.resolve(); }
     };
     const pending = client.invoke({ ...as(probe.permissions), signal: abort.signal }, probe.ask, {});
-    const refused = assert.rejects(pending);
+    const refused = assert.rejects(pending, { cancel: { name: "AbortError" }, disable: { code: "actions.plugin_unavailable" }, revoke: { code: "actions.plugin_unavailable" } }[invalidation]);
     try {
       await Promise.race([entered.promise, pending]);
       if (invalidation === "cancel") abort.abort();
       // A Host fixture has no person's switch in a project (that door is a signed package's): switched off as that door does it.
       else if (invalidation === "disable") { platform.supervisor.revoke(probe.id); await platform.runtime.stop(install.install_id); }
-      else { await platform.runtime.stop(install.install_id); platform.runtime.grant(install.install_id, ["storage:private"]); }
+      else { await platform.runtime.stop(install.install_id); await switchServicesTo(host.permissions!.service, probe.id, space.project_id, probe.permissions, ["storage:private"]); }
     } finally { release.resolve(); }
     await over.promise; await refused;
     assert.equal(handed, false); assert.ok(rejected instanceof Error);
@@ -85,7 +86,7 @@ async function stoppedWhileAnswering(t: TestContext, invalidation: "disable" | "
     await new Promise<void>(resolve => { if (signal.aborted) resolve(); else signal.addEventListener("abort", () => resolve(), { once: true }); });
     throw signal.reason;
   };
-  const { probe, client, as, platform, install } = await served(t, { completeText });
+  const { probe, client, as, platform, install, host, space } = await served(t, { completeText });
   probe.behavior.ask = async context => {
     try {
       const result = await context.services!.model!.complete(instructed(probe.instruction, "original input"));
@@ -93,10 +94,10 @@ async function stoppedWhileAnswering(t: TestContext, invalidation: "disable" | "
     } finally { over.resolve(); }
   };
   const pending = client.invoke(as(probe.permissions), probe.ask, {});
-  const refused = assert.rejects(pending);
+  const refused = assert.rejects(pending, { code: "actions.forbidden" });
   await Promise.race([entered.promise, pending]);
   if (invalidation === "disable") { platform.supervisor.revoke(probe.id); await platform.runtime.stop(install.install_id); }
-  else { await platform.runtime.stop(install.install_id); platform.runtime.grant(install.install_id, ["storage:private"]); }
+  else { await platform.runtime.stop(install.install_id); await switchServicesTo(host.permissions!.service, probe.id, space.project_id, probe.permissions, ["storage:private"]); }
   await over.promise; await refused;
   assert.equal(sent?.aborted, true, "the request already sent was aborted");
   assert.equal(handed, false);
@@ -155,7 +156,7 @@ test("W3-06-F-07 a disconnected real Home HTTP request cancels the model and can
     } finally { over.resolve(); }
   };
   const abort = new AbortController(), pending = request(`/api/plugins/${probe.id}/ask`, { method: "POST", body: {}, signal: abort.signal });
-  const refused = assert.rejects(pending);
+  const refused = assert.rejects(pending, { name: "AbortError" });
   try { await Promise.race([entered.promise, pending]); abort.abort(); await cancelled.promise; }
   finally { release.resolve(); }
   await refused; await over.promise;
@@ -169,19 +170,23 @@ test("W3-06-F-06 Home close revokes every installation before awaiting the first
   const entries: HostLogEntry[] = [];
   t.after(captureHostLog(entries));
   const { host, space, platform, grant } = await served(t, {}, probes);
-  await grant(probes[1]!);
-  // Installations stop in install_id order, and an install_id is a hash of the plugin id: `next` is whichever stops first, `first`
-  // the one whose cleanup the close then waits on.
-  const installOf = (probe: ReturnType<typeof homeProbe>) => platform.supervisor.state(probe.id)!.install_id!;
+  const second = await grant(probes[1]!);
+  const platforms = new Map([[probes[0]!.id, platform], [probes[1]!.id, second.platform]]);
+  // Each fixture runs in its own per-partition instance; closing the partition stops all of them concurrently so the other instance is revoked while `first` awaits cleanup.
+  const installOf = (probe: ReturnType<typeof homeProbe>) => platforms.get(probe.id)!.supervisor.state(probe.id)!.install_id!;
   const [next, first] = [...probes].sort((a, b) => installOf(a) < installOf(b) ? -1 : 1) as [ReturnType<typeof homeProbe>, ReturnType<typeof homeProbe>];
   const held = next.contexts.at(-1)!.services!, heldInstall = installOf(next);
   const activeModel = held.model!.availability();
   assert.notEqual(activeModel.available ? undefined : activeModel.code, "actions.provider_stopped");
+  const nextStopped = deferred();
+  next.behavior.stop = async () => { nextStopped.resolve(); };
   first.behavior.stop = async () => { entered.resolve(); await release.promise; };
   const closing = host.closeProject(space.reference);
   try {
-    await entered.promise;
-    // The other installation already stopped (installations stop in install_id order), so outside every call its handles are
+    await Promise.all([entered.promise, nextStopped.promise]);
+    // Let `next`'s stop completion finish settling while `first` remains blocked in its own stop hook.
+    await new Promise<void>(resolve => setImmediate(resolve));
+    // The other installation already stopped while `first` awaits cleanup, so outside every call its handles are
     // refused and do nothing (BL-411): no throw, no settlement; the Host logs each refusal below.
     assert.equal(held.storage!.set("late", "other installation"), undefined);
     assert.equal(await within(held.actions!.invoke(next.state, {})), PENDING);

@@ -1,4 +1,6 @@
-import type { PrologueWorkDelegation } from "./prologue-work-delegation.js";
+import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
+import { READ_ROLE_PROMPT, promptInstruction, rolePromptDelivery } from "./prologue-role-materials.js";
+import type { PrologueWorkDelegation } from "./prologue-delegations.js";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { ExactRef, Runtime, SubagentHandle } from "@prologue/sdk";
@@ -25,19 +27,23 @@ const WORKSPACE_PARENT_TOOLS: readonly string[] = WORKSPACE_PARENT_TOOL_NAMES.ma
   return entry.name;
 });
 
-async function registerChildRole(runtime: Runtime, id: string, role: ChildRole, tools: readonly string[]) {
+export function childPromptDelivery(role: ChildRole, windowTokens?: number, budgets = DEFAULT_ASSISTANT_BUDGETS) {
+  return rolePromptDelivery([...role.prompts.map(promptInstruction), TASKBOARD_PROMPT], windowTokens, [], false, budgets);
+}
+
+async function registerChildRole(runtime: Runtime, id: string, role: ChildRole, tools: readonly string[], delivery: ReturnType<typeof childPromptDelivery>, budgets = DEFAULT_ASSISTANT_BUDGETS) {
   // Every sub-task holds a step on the board, so it is told once how the board is used.
-  const instructionsRef = await stageInstructions(runtime, [...role.prompts.map(prompt => prompt.body), TASKBOARD_PROMPT.body].join("\n\n"));
+  const instructionsRef = await stageInstructions(runtime, delivery.instructions, budgets.instructionChars);
   // A child reads no memory: the Host chose the parent round's memories for that round alone. Said explicitly, since an
   // undeclared policy now follows the parent's.
   return runtime.characters.create({ id, name: role.name, role: role.role_id,
-    ...(instructionsRef ? { instructionsRef } : {}), tools, memoryPolicy: { recall: false, write: false } });
+    ...(instructionsRef ? { instructionsRef } : {}), tools: delivery.materials.length ? [...tools, READ_ROLE_PROMPT] : tools, memoryPolicy: { recall: false, write: false } });
 }
 
 /** The Host can re-register only the frozen role it originally registered for this exact child. */
-export function childRoleRestorer(runtime: Runtime) {
+export function childRoleRestorer(runtime: Runtime, budgets = DEFAULT_ASSISTANT_BUDGETS) {
   const preparing = new Map<string, Promise<void>>();
-  return async (ref: ExactRef<"character">, role: ChildRole, child: SubagentHandle, business: boolean): Promise<void> => {
+  return async (ref: ExactRef<"character">, role: ChildRole, child: SubagentHandle, business: boolean, delivery: ReturnType<typeof childPromptDelivery>): Promise<void> => {
     if (ref.revision !== 1 || !ref.id.startsWith("molis-child-")) throw agentErrors.role_not_declared("原子角色不可核验");
     try {
       const one = runtime.characters.resolve(ref);
@@ -49,7 +55,7 @@ export function childRoleRestorer(runtime: Runtime) {
     const existing = preparing.get(ref.id);
     if (existing) return existing;
     const tools = [...role.host_tools.map(prologueToolName), ...(business ? businessChildTools(child.tools ?? [], role.execution) : [])];
-    const publication = registerChildRole(runtime, ref.id, role, tools).then(one => {
+    const publication = registerChildRole(runtime, ref.id, role, tools, delivery, budgets).then(one => {
       if (!sameRef(one.ref, ref)) throw agentErrors.role_not_declared("原子角色引用不一致");
     });
     preparing.set(ref.id, publication);
@@ -64,24 +70,31 @@ export async function childSetup(deps: RunDeps, input: PrologueStartInput, actio
   if (input.subagent_workspaces?.length && input.character.tools.some(tool => !WORKSPACE_PARENT_TOOLS.includes(tool))) throw agentErrors.role_execution_exceeded("独立目录协调者只能读取和分派，不能持有其他执行工具");
   for (const grant of input.subagent_workspaces ?? []) {
     const overlaps = (a: string, b: string) => { const relative = path.relative(a, b); return !relative || !relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative); };
-    if ([input.root_path!, ...childRoots.map(root => root.path)].some(other => overlaps(other, grant.directory.canonical_path) || overlaps(grant.directory.canonical_path, other))) throw new Error("子任务目录必须与主目录及其他子目录互不包含");
+    // Allow isolated worktrees nested inside the main workspace (e.g. `.worktrees/`, `.claude/worktrees/`), while still
+    // forbidding a child root that equals or contains the main workspace or overlaps another sibling child root.
+    const sameOrContainsMain = grant.directory.canonical_path === input.root_path || overlaps(grant.directory.canonical_path, input.root_path!);
+    const overlapsSibling = childRoots.some(other => overlaps(other.path, grant.directory.canonical_path) || overlaps(grant.directory.canonical_path, other.path));
+    if (sameOrContainsMain || overlapsSibling) throw new Error("子任务目录必须与主目录及其他子目录互不包含");
     const authorized = await runtime.workspace.authorize({ path: grant.directory.canonical_path });
     childRoots.push({ id: grant.worktree_id, rootRef: authorized.ref, path: grant.directory.canonical_path });
   }
   const childRoles = new Map<string, ChildRole>();
+  const childMaterials = new Map<string, ReturnType<typeof childPromptDelivery>>();
   for (const role of input.subagents ?? []) {
     if (work && work.permission.mode !== "original" && (role.execution !== "read-only" || role.host_tools.some(tool => AGENT_TOOLS.some(entry => entry.name === tool && entry.writes)))) continue;
     assertChildRoleTools(role.execution, role.host_tools, childRoots.length > 0, input.character.tools, input.workspace === "business");
     const tools = [...role.host_tools.map(prologueToolName), ...(input.workspace === "business" ? businessChildTools(actionNames, role.execution) : [])];
-    const registered = await registerChildRole(runtime, `molis-child-${randomUUID()}`, role, tools);
+    const delivery = childPromptDelivery(role, input.provenance.frozen.model_context?.window_tokens, deps.options.budgets);
+    const registered = await registerChildRole(runtime, `molis-child-${randomUUID()}`, role, tools, delivery, deps.options.budgets);
+    if (delivery.materials.length) childMaterials.set(registered.ref.id, delivery);
     childRoles.set(exactCharacterKey(registered.ref), role);
   }
   const childScope = input.workspace === "business" ? "子任务没有目录，只能使用自己获准的业务能力。不能读取文件、运行命令、调用 MCP 或再次派发。业务改动仍经原确认入口。"
     : childRoots.length
     ? "每个子任务必须选择一个不同的 workspace 标识：" + JSON.stringify(childRoots.map(root => ({ id: root.id, path: root.path }))) + "。主任务只读，不能直接修改主工作区。子任务只在自己的目录里执行，修改仍经过宿主审查。"
       + "核对子任务成果时，可以给 read、list、search 加 workspace 参数（上面的标识）只读查看对应目录；不加就是主工作区。你的查看不代替子任务自己的先读后改，也不能在这些目录里写入或运行命令。"
-    : "本轮没有分配独立子目录，不得填写 workspace 参数；所有子任务沿用当前授权目录，都不能修改文件；开放了运行命令的子角色可以运行检查命令，每条都经用户审查。";
+    : "本轮没有分配独立子目录，不得填写 workspace 参数；所有子任务沿用当前授权目录，在父级已授权工具与边界内执行，每项写入与命令均按宿主权限与审查规则处理。";
   // Facts only: a named role brings the tools it declares, whatever `tools` says; runTools below always holds them all.
   const childInstructions = childRoles.size ? childScope + "可分派的固定子角色（character 用这里的引用，别的会被拒绝）：\n" + [...childRoles].map(([ref, role]) => `${ref}: ${role.name}; tools=${JSON.stringify(role.host_tools.map(prologueToolName))}`).join("\n") + "\n子任务不能再次分派。需要用户信息且子角色获准 ask-user 时使用原问卷；没有该能力时将缺少的信息作为阻塞回报父任务。普通消息不代替问题答案或审批。" : "";
-  return { childRoots, childRoles, childInstructions };
+  return { childRoots, childRoles, childInstructions, childMaterials };
 }

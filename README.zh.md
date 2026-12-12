@@ -1,9 +1,5 @@
 # Molis Work
 
-> **2026-11-28 决定 70 / 2026-11-30 决定 74 过渡口径声明**：全部新代码与评审遵循 [`AGENTS.md`](AGENTS.md)、[决定 70](specs/post-anticorruption-roadmap/reference/decisions.md#decision-70)、[瘦身总规范](specs/slimming-and-unified-permissions/spec.md)与[决定 74](specs/post-anticorruption-roadmap/reference/decisions.md#decision-74)。
-> 核心方向：只守 `C-01..C-12` 12 条硬安全底线与不干涉原则；插件彻底大一统（唯一 UUID、全员独立分区库 WAL、单扩展进程 `ExtensionHost`、按需懒加载 `srcdoc`、零运行期签名与插件版本）；全栈权限收口唯一长期 `UnifiedPermissionService`（含同域跨能力默认放行 `scope_default`）；Plugin Studio 重塑为特化 Coding Agent；模型侧提示词与系统技能统一为英文单份正文＋正文哈希（第 127 批 `horizontal/prompts`）。
-> 下文若残留旧库版本拒开、Home 级插件库、发布者签名、Seatbelt 沙箱或 `tooling/versions.json` 表述，仅为 `113-2`～`113-8`／`127` 随代码同步清理前的过渡记录。
-
 [English](README.md) | **简体中文**
 
 Molis Work 是本地优先的 **Agent OS**、**人机与团队协作工作台**及**多插件能力基座**：你、内置助理与外部 AI Runtime 在同一处围绕项目与主线推进目标、会话、信息流、代码、文档和日程，每项业务事实由其所属插件或模块保存（当前以单 Home 本机协作为主，团队共享项目与团队记忆在演进中）。
@@ -54,7 +50,7 @@ Molis Work 把这份记录放在本地。Codex、Claude Code、OpenCode 或其�
 
 ![Molis Work Web：Goal Tree（历史工作台界面）](docs/screenshots/showcase/web-workspace-zh-dark.jpg)
 
-以上截图展示的是工作台、Goal 列表、绑定终端和 macOS 状态栏。它们是历史产品界面，不是当前 Goal 事件正文。当前 Goal 以文档打开：标题、预期结果、当前状态说明、要求和时间线，事件在时间线里就地展开；终端在页头的开关里。
+以上截图展示的是工作台、Goal 列表、历史绑定终端和 macOS 状态栏。它们是历史产品界面，不是当前 Goal 事件正文。当前 Goal 以文档打开：标题、预期结果、当前状态说明、要求和时间线，事件在时间线里就地展开；历史截图中的 Goal 绑定终端已按决定 77 退役，当前工作终端为平台与助理能力（插件经 `services.terminal` 使用）。
 
 内置启动配方覆盖 Codex、Claude Code、OpenCode、Pi Agent、Grok Build。其他 Harness 可以通过 Molis Work 的 MCP 与已授权动作工具读写同一项目。
 
@@ -62,7 +58,7 @@ Molis Work 把这份记录放在本地。Codex、Claude Code、OpenCode 或其�
 
 <p align="center">
   <img src="docs/screenshots/soft-workbench/home-zh.jpg" width="49%" alt="项目首页：今天的工作、横向日期条、正在推进的 Goal 与当天事件，右边是随手记和手边的内容">
-  <img src="docs/screenshots/soft-workbench/goals-zh.jpg" width="49%" alt="目标：Goal 以文档打开，左边是 Goal 树，终端在一个开关之外">
+  <img src="docs/screenshots/soft-workbench/goals-zh.jpg" width="49%" alt="目标：Goal 以文档打开，左边是 Goal 树">
 </p>
 <p align="center">
   <img src="docs/screenshots/soft-workbench/feed-zh.jpg" width="49%" alt="信息流：左边一列文章卡片，右边是阅读页">
@@ -73,7 +69,7 @@ Molis Work 把这份记录放在本地。Codex、Claude Code、OpenCode 或其�
   <img src="docs/screenshots/soft-workbench/phone-zh.jpg" width="22%" alt="手机宽度下的项目首页与两行底栏">
 </p>
 <p align="center">
-  <sub>截图来自当前源码与演示数据。雾蓝桌面上是一张连续的工作面，全局导航和统一对话都在底栏。所有页面共用一套图标、一套字号阶梯、四档动效时长，深色模式分三层。视觉规范见 <a href="DESIGN.md">DESIGN.md</a>。</sub>
+  <sub>Soft Workbench 演示数据截图。当前工作台在顶部切换项目、打开插件，底部的事项线用于和助理对话、处理待办。详见<a href="docs/design/DESIGN.md">设计指南</a>。</sub>
 </p>
 
 ## 核心功能
@@ -147,14 +143,11 @@ pnpm install:local
 
 # macOS：安装常驻 Web 服务
 "$HOME/.molis-work/bin/molis-work" service install --home "$HOME/.molis-work" --confirm
-
-# 创建与用户数据分开的可重建示例
-"$HOME/.molis-work/bin/molis-work" demo create --confirm
 ```
 
-打开 `http://127.0.0.1:4173`，进入示例项目。然后在“设置 → AI 与执行工具”中预览并确认所需接入，再**新开一个 Runtime Session**：
+打开 `http://127.0.0.1:4173`，新建或打开一个项目（仓库开发可直接运行 `./Start.sh --env dev` 启动隔离 dev Home）。然后在“设置 → AI 与执行工具”中预览并确认所需接入，再**新开一个 Runtime Session**：
 
-> 使用 Molis Work 连接示例项目，打开一条 Goal，并告诉我当前判断、已经做成了什么、下一步和完成要求。
+> 使用 Molis Work 连接当前项目，打开一条 Goal，并告诉我当前判断、已经做成了什么、下一步和完成要求。
 
 Runtime 只在 Session 启动时读取 MCP 和 Skill，因此刚完成接入后需要新开 Session。
 

@@ -1,13 +1,11 @@
 import {bindSavedHistory} from './saved-history-host.js';
-import { readStorageSpace } from "@molis-ai/molis-work-storage";
 import { pluginStudioAgentPort, registerPluginStudioAgent } from "./plugin-studio-agent.js";
 import { pluginStudioSandboxFor } from "./plugin-studio-sandbox.js";
 import { projectOrNull } from "./catalog-lookup.js";
 import { prologueModelConfiguration } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { composeAgentHost, workspaceRefFor, type AgentHostComposition, type AgentHostCompositionOptions } from "./agent-host-composition.js";
-import { hostQuestionTypes, hostReferenceKinds } from "./agent-question-surfaces.js";
+import { QUESTION_CARD_TYPES, hostReferenceKinds } from "./agent-question-surfaces.js";
 import { referenceKindsPort } from "./agent-reference-kinds.js";
 import { createAgentConnectorPorts } from "./agent-connector-ports.js";
 import { openConfiguredModels } from "./configured-models.js";
@@ -42,7 +40,6 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
     try { return await operation(opened?.store); } finally { opened?.storage.close(); }
   };
   return localHost.ensureAgentService(storageHome, storageOwner => {
-    const team = readStorageSpace(storageHome)?.kind === "team";
     prepareMemoryHome(storageHome, storageOwner);
     const connectors = createAgentConnectorPorts(storageHome);
     const projectReference = async (projectId: string) => {
@@ -65,7 +62,7 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
       directoriesFor: projectId => owner.withCatalog
         ? owner.withCatalog({ homeDirectory: storageHome }, catalog => catalog.projectDirectories(projectId))
         : workspaces.directoriesFor?.(projectId),
-      // A default output directory is made the first time a round, a session or a stdio MCP server starts there (§3 「碰磁盘的调用方」).
+      // A default location is made the first time a round, a session or a stdio MCP server starts there (§3 「碰磁盘的调用方」).
       prepareDirectory: (projectId, workspaceId, mode) => owner.withCatalog
         ? owner.withCatalog({ homeDirectory: storageHome }, catalog => catalog.prepareWorkspaceDirectory(projectId, workspaceId, mode))
         : workspaces.prepareDirectory?.(projectId, workspaceId, mode) ?? { exists: true },
@@ -75,17 +72,17 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
           ? owner.withCatalog({ homeDirectory: storageHome }, catalog => projectOrNull(catalog, projectId)?.database_path) : undefined),
         memoryUsage: receipt => recordMemoryUsage(localHost, receipt),
         // Each round's work records, bound to its session's owner and the call that started it (observation-collection contract-design §4).
-        // The Assistant's personal work runs under its "home" owner, which is no project (as memory reads it).
+        // Every session is owned by a partition; the Assistant's personal work by the personal space.
         observeRun: ({ owner, call_id }) => localHost.observation?.sink("agent").bind({ kind: "background", entry: "agent", actor_id: owner.actor_id,
-          project_id: owner.plugin_id === ASSISTANT_PLUGIN_ID && owner.project_id === ASSISTANT_PERSONAL_OWNER ? null : owner.project_id,
+          project_id: owner.project_id,
           install_id: owner.install_id, ...(call_id ? { call_id } : {}) }),
         storageOwner,
         // The question types every surface that shows a run's questions can draw (specs/ai-interaction-experience D8).
-        questionTypes: hostQuestionTypes(),
+        questionTypes: QUESTION_CARD_TYPES,
         // The kinds a reference question may ask for, so the model names one the person can find (T2, AC-28-1).
         referenceKinds: hostReferenceKinds(),
         // Each round's own: the kinds of the plugins installed and shown in its project, external ones too (BL-152).
-        referenceKindsFor: referenceKindsPort(localHost, storageHome, () => owner.withCatalog),
+        referenceKindsFor: referenceKindsPort(localHost, storageHome),
         // A picked object goes on only while its owner still hands it to the local person, read through search, under its label now (S-26).
         readReferences: async (sessionOwner, picked, kinds) => sessionOwner.actor_id === LOCAL_PERSON_ACTOR_ID && localHost.search
           ? localHost.search.readReferences(sessionOwner.project_id, picked, kinds) : picked.map(() => null),
@@ -98,15 +95,22 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
         },
         resolveMcpConnection: connectors.resolveMcpConnection, saveMcpConnection: connectors.saveMcpConnection,
         subscribeMcpConnections: connectors.subscribeMcpConnections,
-        modelConfiguration: selection => team ? Promise.resolve(null) : models(store => prologueModelConfiguration(store?.resolveConfiguration(selection) ?? null)),
-        // Which conversation board a model may read or write is the Host's one permission service's answer (§3 P3).
+        modelIdleMinutes: () => localHost.assistantStore?.().preferences.modelIdleMinutes(LOCAL_PERSON_ACTOR_ID),
+        modelConfiguration: selection => models(store => prologueModelConfiguration(store?.resolveConfiguration(selection) ?? null)),
+        // Work delegations and board access both ask the Host's one unified permission service (batch 113 P3b / P1-05).
+        permissions: (() => {
+          const service = localHost.permissions?.service;
+          if (!service) throw new ActionError("actions.unavailable", "权限服务尚未装配，无法启动 Agent 服务");
+          return service;
+        })(),
         boardPermission: hostBoardPermission(localHost.permissions?.service),
-        resolveCredential: ref => models(store => {
-          if (team) return null;
-          const provider = store?.list().find(entry => entry.credential_ref === ref);
-          if (provider) return store!.resolveConfiguration({ provider_id: provider.provider_id })?.api_key ?? null;
-          return connectors.resolveMcpCredential(ref);
-        }),
+        resolveCredential: (ref, channel, control) => {
+          if (channel === "mcp") return connectors.resolveMcpCredential(ref, control);
+          return models(store => {
+            const provider = store?.list().find(entry => entry.credential_ref === ref);
+            return provider ? store?.resolveConfiguration({ provider_id: provider.provider_id })?.api_key ?? null : null;
+          });
+        },
       },
     });
     // Memory lives in this runtime: the platform memory is registered with it (specs/archive/memory-system §5.2).

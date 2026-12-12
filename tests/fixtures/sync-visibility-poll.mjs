@@ -4,7 +4,7 @@ import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { setTimeout as wait } from 'node:timers/promises';
+import { mock } from 'node:test';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 
@@ -16,9 +16,9 @@ const home = mkdtempSync(join(tmpdir(), 'sync-scope-poll-'));
 process.env.MOLIS_WORK_HOME = home;
 process.env.MOLIS_WORK_SYNC_LOCAL = '1';
 const { createPersonalSync, createWebCatalogAccess, MolisWorkProjectCatalog, serveSpaceSync, runtimeSyncRegistration } = await import('@molis-ai/molis-work-app-local-host');
-const { bindRuntimeSyncCollection } = await import('@molis-ai/molis-work-plugin-runtime');
-const { syncNamespace } = await import('@molis-ai/molis-work-module-sync-replication');
-const { personalStorageSpace, ensureStorageSpace, createSqliteReplica, replicaSchemaSql, initializeReplica } = await import('@molis-ai/molis-work-storage');
+const { bindRuntimeSyncCollection, syncNamespace } = await import('@molis-ai/molis-work-module-sync-replication');
+const { personalStorageSpace, ensureStorageSpace } = await import('@molis-ai/molis-work-storage');
+const { createSqliteReplica, replicaSchemaSql, initializeReplica } = await import('@molis-ai/molis-work-sync-journal');
 const { createPersonalNotesSample } = await import('../../examples/personal-sync-plugin/plugin.ts');
 const space = personalStorageSpace('http://127.0.0.1:8787', 'work', 'alice');
 ensureStorageSpace(home, space);
@@ -44,7 +44,7 @@ try {
   replica.conflicts = () => { scans++; return conflicts(); };
   const manifest = createPersonalNotesSample().definition.manifest, installed = {
     plugin_id: manifest.plugin_uuid, install_id: 'fixture', installation_generation: 1, version: manifest.version,
-    state: 'running', publisher_id: manifest.publisher.publisher_id, publisher_signature: manifest.publisher.signature, grants: ['storage:private'],
+    state: 'running', grants: ['storage:private'],
   };
   const instance = { install_id: installed.install_id, active: () => true, contribution: { sync: [{ collection_id: 'notes', replica }] } };
   const binding = await bindRuntimeSyncCollection({ manifest: () => manifest, enabledPluginIds: () => [manifest.plugin_uuid], activeInstance: () => instance },
@@ -60,7 +60,8 @@ try {
   service = await createPersonalSync(home, space, lease, catalog.withCatalog, lease.assertCurrent, async () => [registration], undefined, catalog.read);
   await service.refreshCatalog();
   const selections = service.status().collections.map(row => row.selection);
-  assert.equal(selections.length, 16);
+  // 110-2: partition enablement syncs as its own projects collection, so the platform rows plus notes are 18.
+  assert.equal(selections.length, 18);
   await service.save({ spaceId: space.spaceId, revision: 0, selections });
   const namespace = syncNamespace(registration.selection);
   if (process.env.MOLIS_TEST_SYNC_HTTP === '1') {
@@ -81,12 +82,15 @@ try {
     assert.equal(code, 200, JSON.stringify(data));
     return data;
   };
-  const info = async () => (await get('/api/sync')).collections.find(row => row.selection.plugin_id === manifest.plugin_uuid);
+  const info = async () => (await get('/api/sync')).collections.find(row => row.selection.plugin_uuid === manifest.plugin_uuid);
   const page = cursor => get('/api/sync/conflicts', { namespace, after: cursor.key, snapshot: cursor.snapshot, waiting: String(cursor.waiting) });
   const first = await info(), cursor = replica.cursor();
   const warmOpens = [], latencies = [];
+  // The settings page polls every five seconds: those seconds pass on the fake clock, so every timer the Host set that falls
+  // due within them (an idle handle's close, the page-bus throttle) fires between the polls as it would on the wall clock.
+  mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   for (let i = 0; i < 2; i++) {
-    await wait(5000);
+    mock.timers.tick(5000);
     opens = 0;
     const start = performance.now();
     assert.equal((await info()).decisionCount, 220);
@@ -105,6 +109,7 @@ try {
   assert.equal(replica.cursor(), cursor);
   process.stdout.write(JSON.stringify({ selected: selections.length, opens: warmOpens, warmMs: latencies, fullReadsOnWarmPages: warmScans, counts: [first.decisionCount, updated.decisionCount], pagesAfterRevocation: [100, 65] }) + '\n');
 } finally {
+  mock.timers.reset();
   if (server?.listening) await new Promise(resolve => server.close(resolve));
   service?.close(); db.close(); await catalog.close(); sqlite.DatabaseSync = Original; syncBuiltinESMExports();
   rmSync(home, { recursive: true, force: true });

@@ -1,4 +1,3 @@
-import { MEMORY_CONFIRMATION_SCRIPT } from "../../memory-confirmation.js";
 import { ASSISTANT_MAX_FACTORY, ASSISTANT_ELEMENT_SCRIPT, ASSISTANT_PLACER_SCRIPT } from "./assistant-stage.js";
 import { codeLanguage, codeTokens, growCodeTokens } from "@molis-ai/molis-work-plugin-sdk/highlight";
 import { say as uiSay } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -76,20 +75,21 @@ ${ASSISTANT_CHOOSERS_PART}
 ${ASSISTANT_BROWSER_HANDBACK_PART}
 
   const api=(path,method,body,route=host.route("/api/assistant"+path))=>molisWorkRequest(route,{method:method||"GET",body,fallback:readText("workbench.assistant-island.assistant-could-not-finish-right-now")});
-  loadExecutors();
   const el = ${ASSISTANT_ELEMENT_SCRIPT}, receipts = (${ASSISTANT_RECEIPTS_FACTORY_SCRIPT})({ readText, shared: host.receipts, chip: compose.querySelector("[data-assistant-answer]"), api, work: () => curId, reload: () => reload() });
-  const confirmMemoryRemoval = (${MEMORY_CONFIRMATION_SCRIPT})(document.body, el, readText, trigger => trigger?.focus());
+  const confirmMemoryRemoval = (title, body, confirmLabel) => globalThis.molisWorkPageConfirm({ title, body, confirmLabel, tone: "danger" });
   const stateLabel = (state) => STATE_LABELS[state] ? readText(STATE_LABELS[state]) : state || ""; const ringState = state => ({ "waiting-input": "answer", "waiting-review": "approval", "needs-check": "verify", unreadable: "unavailable", completed: "round-ended" })[state] || state;
   const SUB_RING = { completed: "round-ended", "reconcile-required": "verify", cancelled: "stopped", "awaiting-input": "answer", "awaiting-review": "approval", compacting: "running", pausing: "paused" }; // a sub-agent's states the ring has no name for, as the ring's (one that waits for the person, in amber)
-  const scopeLabel = (scope, title) => !scope ? "" : scope.kind === "personal" ? readText("workbench.assistant-island.personal")
+  const scopeLabel = (scope, title) => !scope ? "" : scope.project_id === personalSpaceId ? readText("workbench.assistant-island.personal")
     : title || (project && scope.project_id === project.id ? (project.title || readText("workbench.assistant-island.project")) : readText("workbench.assistant-island.another-project"));
   const getWork = () => works.find((work) => work.work_id === curId) || (view && view.work.work_id === curId ? view.work : null);
 ${ASSISTANT_PERMISSIONS_PART}
   const isLive = (state) => state === "running" || state === "waiting-input" || state === "waiting-review" || state === "paused";
-  let presentation, stepRow, seeOpenWork;
-  const setPanel = (open) => { if (!open) { closeSubtask(); presentation?.set(false); } if (panel && panel.hidden === open) { panel.hidden = !open; if (open) seeOpenWork?.(); } };
+  let presentation, stepRow, seeOpenWork, seeWorksAgain;
+  let discussionMode = false, discussionThreadId = "";
+  const setPanel = (open) => { if (!open) { closeSubtask(); presentation?.set(false); if (discussionMode) globalThis.molisWorkDiscussion?.leaveBottom?.(); } if (panel && panel.hidden === open) { panel.hidden = !open; if (open) { if (discussionMode) void globalThis.molisWorkDiscussion?.openInBottom?.(discussionThreadId); else { seeOpenWork?.(); seeWorksAgain?.(); } } } };
   /* ─── Where the next Send goes: the composer's receiver tag, its controls and the placeholder ─── */
   const paintAim = (sync = true) => {
+    if (discussionMode) { input.readOnly = false; input.placeholder = readText("workbench.discussion.write-placeholder"); if (sync) syncComposer(); return; }
     const work = getWork();
     if (island.dataset.receiver === "page") { if (sync) syncComposer(); return; }
     input.readOnly = !!work?.reply_target;
@@ -172,7 +172,7 @@ ${ASSISTANT_SIDE_PATH_PART}
     const unsettled = work && view.unsettled ? view.unsettled : [];
     const kept = work && view.memory_changes ? view.memory_changes : [];
     const signature = JSON.stringify([work && work.work_id, results.map((o) => [o.subject.id, o.state, o.title, o.current_revision]), undoable.map((u) => [u.undo_id, u.state, u.detail]),
-      jobs.map((j) => [j.job_id, j.state]), unsettled.map((u) => [u.change_id, u.state, u.detail]), kept.map((m) => [m.change_id, m.state, m.undoable, m.text])]);
+      jobs.map((j) => [j.node_id, j.state]), unsettled.map((u) => [u.change_id, u.state, u.detail]), kept.map((m) => [m.change_id, m.state, m.undoable, m.text])]);
     if (node.dataset.signature === signature) return;
     node.dataset.signature = signature;
     // A memory kept, replaced or undone in this work changes what the memory settings show: tell them to read again.
@@ -194,7 +194,11 @@ ${ASSISTANT_SIDE_PATH_PART}
         }, false, "secondary", "undo")] : [] }));
       const JOB = { running: "workbench.assistant-island.progress", completed: "workbench.assistant-island.done", failed: "workbench.assistant-island.not-finished", unknown: "workbench.assistant-island.no-longer-followed-check-where-runs" };
       const background = jobs.map((job) => card({ icon: spinner(job.state === "running" ? "running" : job.state === "completed" ? "round-ended" : job.state === "failed" ? "failed" : "verify"),
-        tone: job.state === "completed" ? "done" : job.state === "failed" ? "blocked" : "", title: job.title, sub: readText(JOB[job.state] || job.state) }));
+        tone: job.state === "completed" ? "done" : job.state === "failed" ? "blocked" : "", title: job.title, sub: readText(JOB[job.state] || job.state),
+        actions: job.state === "running" ? [sideAct(readText("workbench.assistant-job.stop-following"), job.title, async () => {
+          const next = await api("/works/" + encodeURIComponent(work.work_id) + "/control", "POST", { kind: "stop-following", node_id: job.node_id });
+          adoptView(work.work_id, next);
+        })] : [] }));
       /* A change still with its owner when the round stopped: what it finally did, never re-sent. */
       const SETTLED = { pending: "workbench.assistant-island.waiting-its-result-will-not-be-sent-again", completed: "workbench.assistant-island.finished-after-stop", failed: "workbench.assistant-island.failed-after-stop", "not-run": "workbench.assistant-island.had-not-started-nothing-done" };
       const stopped = unsettled.map((change) => card({ icon: spinner(({pending:"waiting",completed:"done",failed:"failed","not-run":"stopped"})[change.state] || "verify"), title: change.title, sub: change.detail ? readText("workbench.assistant-island.change-named", { label: readText(SETTLED[change.state] || change.state), detail: change.detail }) : readText(SETTLED[change.state] || change.state) }));
@@ -210,7 +214,7 @@ ${ASSISTANT_SIDE_PATH_PART}
         const actions = [];
         if (change.undoable && !undone) actions.push(sideAct(readText("workbench.assistant-island.undo"), change.text, async () => {
           if ((change.kind === "auto_kept" || change.kind === "kept") && !await confirmMemoryRemoval(readText("workbench.settings-memory.delete-memory"),
-            globalThis.t.text("workbench.settings-memory.nothing-will-use-text-anywhere-once-deleted-its", { text: change.text }), readText("workbench.settings-memory.delete"), document.activeElement)) return;
+            globalThis.t.text("workbench.settings-memory.nothing-will-use-text-anywhere-once-deleted-its", { text: change.text }), readText("workbench.settings-memory.delete"))) return;
           await molisWorkRequest(host.route("/api/memory/changes/"+encodeURIComponent(change.change_id)+"/undo"),{method:"POST",fallback:readText("workbench.assistant-island.could-not-undo")});
           await reload();
         }, false, "secondary", "undo"));
@@ -238,16 +242,6 @@ ${ASSISTANT_SIDE_PATH_PART}
     });
   };
 
-  /* What this work used (its sub-tasks with it) and the cap the person gave it; a sub-task shows its delegating work's. */
-  const renderUsage = (work) => usagePane.paint(work);
-  // Raising a work's cap is done in its usage box, among the work's details.
-  const openUsage = () => {
-    setDetails(true);
-    const details = usageBox?.querySelector("details");
-    if (details) details.open = true;
-    usageBox?.querySelector("input")?.focus();
-  };
-
 ${ASSISTANT_STRIP_PART}
   // 上下文, the last card of 信息: who the words go to, how it works, what the next words carry, where the work is kept.
   // Read from what the input is set to; a row with nothing to say is left out.
@@ -262,7 +256,7 @@ ${ASSISTANT_STRIP_PART}
     const who = work ? (work.executor.kind === "plugin" ? work.executor.title : work.character?.title || readText("workbench.common.assistant"))
       : nextExec !== "assistant" ? executorChoices().find((one) => one.id === nextExec)?.label || "" : nextChar?.title || readText("workbench.common.assistant");
     const carried = stripPending().map((one) => one.title || one.name || "").filter(Boolean);
-    const place = work ? scopeLabel(work.scope, work.scope_title) : nextExec === "assistant" && nextScope === "personal" ? readText("workbench.assistant-island.personal") : project ? project.title || readText("workbench.assistant-island.project") : readText("workbench.assistant-island.personal");
+    const place = work ? scopeLabel(work.scope, work.scope_title) : nextScope === "personal" ? readText("workbench.assistant-island.personal") : project ? project.title || readText("workbench.assistant-island.project") : readText("workbench.assistant-island.personal");
     const values = { who, way: mode ? mode.label : leave && !leave.hidden ? leave.textContent.trim() : "", carry: carried.length ? carried.join(readText("workbench.work-line.list-sep")) : readText("workbench.work-line.context-carry-none"), place };
     for (const row of contextCard.querySelectorAll("[data-context-row]")) {
       const value = values[row.dataset.contextRow] || "", cell = row.querySelector("[data-context-value]");
@@ -324,7 +318,7 @@ ${ASSISTANT_STRIP_PART}
           rows.push(...metaRow(readText("workbench.assistant-island.who-will-do"), characterPicker()));
         }
         // The same work can change hands between rounds: to a plugin in its project, and back to the Assistant.
-        const toPlugins = work.executor.kind === "assistant" && work.scope.kind === "project" ? executors.filter((one) => !one.problem) : [];
+        const toPlugins = work.executor.kind === "assistant" ? executors.filter((one) => !one.problem) : [];
         if (!isLive(work.state) && (toPlugins.length || work.executor.kind === "plugin")) {
           const handOver = (label, to) => {
             const hand = el("button", "assistant-side-action", label); hand.type = "button";
@@ -345,22 +339,21 @@ ${ASSISTANT_STRIP_PART}
           if (executorSession(nextExec)) rows.push(...metaRow(readText("workbench.assistant-island.mode"), document.createTextNode(readText("workbench.assistant-island.continues-session-that-open"))));
           else if (offer.modes.length) rows.push(...metaRow(readText("workbench.assistant-island.mode"), segmented(readText("workbench.assistant-island.mode-first-turn"), modeRows(offer), nextMode || offer.default_mode, (id) => void applyMode(id))));
         }
-        if (nextExec === "assistant" && project) {
+        if (project && project.id !== personalSpaceId) {
           rows.push(...metaRow(readText("workbench.assistant-island.put"), segmented(readText("workbench.assistant-island.new-work-goes"), [{ id: "project", label: project.title || readText("workbench.assistant-island.project") }, { id: "personal", label: readText("workbench.assistant-island.personal") }], nextScope,
-            (id) => { if (id !== nextScope) nextChar = undefined; nextScope = id; paintAim(); paintSum(); })));
+            (id) => { if (id === nextScope) return; nextChar = undefined; nextExec = "assistant"; nextMode = ""; nextScope = id; void ensureExecutors(); paintAim(); paintSum(); })));
         }
       }
       metaEl.replaceChildren(...rows);
     });
   }
-  // Something in the side pane wants a look (an object changed or gone, a sub-task waiting, a suggestion, a cap reached).
+  // Something in the side pane wants a look (an object changed or gone, a sub-task waiting, or a suggestion).
   const paintSideDot = (work) => {
     if (!sideDot) return;
     const objects = work && view.objects ? view.objects : [];
     const children = work && view.delegated ? view.delegated : [];
-    const usage = work && view.usage ? view.usage : null;
     const look = objects.some((o) => o.state !== "current") || children.some((child) => WAITING.has(child.state))
-      || Boolean(work && (view.memory_candidates === null || view.memory_candidates?.length)) || Boolean(usage && usage.budget_tokens !== null && usage.tokens >= usage.budget_tokens);
+      || Boolean(work && (view.memory_candidates === null || view.memory_candidates?.length));
     sideDot.hidden = !look;
   };
 
@@ -368,7 +361,7 @@ ${ASSISTANT_HEAD_PART}
   const objectSurface = el("div", "assistant-conversation-objects"); objectSurface.dataset.assistantObjectSurface = "";
   let surfaceWork = null, conversationObjects = null, conversationRevision = "";
   const conversationSurface = (work, rounds, put) => {
-    const id = host.positions && work?.scope.kind === "project" && work.scope.project_id === project?.id ? work.work_id : null;
+    const id = host.positions && work && work.scope.project_id === project?.id ? work.work_id : null;
     if (id !== surfaceWork) {
       conversationObjects?.destroy(); conversationObjects = null; surfaceWork = id; conversationRevision = "";
       if (id) {
@@ -404,11 +397,11 @@ ${ASSISTANT_HEAD_PART}
     const memoryButton = island.querySelector("[data-assistant-memory]");
     if (memoryButton) {
       memoryButton.hidden = !work;
-      if (work) memoryButton.href = (work.scope.kind === "project" ? "/projects/" + encodeURIComponent(work.scope.project_id) : "")
+      if (work) memoryButton.href = ("/projects/" + encodeURIComponent(work.scope.project_id))
         + "/settings/memory?memory_session_kind=assistant&memory_session_id=" + encodeURIComponent(work.work_id);
       else memoryButton.removeAttribute("href");
     }
-    renderAttention(work); renderPath(work); surroundings.paint(work); sideContext.paint(); renderResults(work); renderUsage(work);
+    renderAttention(work); renderPath(work); surroundings.paint(work); sideContext.paint(); renderResults(work); usagePane.paint(work);
     if (empty) { empty.hidden = Boolean(curId || curEvent); empty.textContent = readText("workbench.assistant-dock.empty-line", { name: project ? project.title || readText("workbench.assistant-island.project") : readText("workbench.assistant-island.personal") }); }
     paintEmpty(); receipts.paint(work && view.rounds[view.rounds.length - 1]);
     const rounds = work ? view.rounds : [];
@@ -417,6 +410,44 @@ ${ASSISTANT_HEAD_PART}
     const put = placer(thread);
     eventSurface();
     if (empty) put(empty);
+    let earlier = thread.querySelector("[data-earlier-rounds]");
+    if (work && view.earlier_rounds) {
+      if (!earlier) {
+        earlier = el("button", "mw-btn mw-btn--ghost", readText("workbench.assistant-island.earlier-rounds"));
+        earlier.type = "button"; earlier.dataset.earlierRounds = "";
+        earlier.onclick = async () => {
+          const id = curId, before = view.earlier_rounds;
+          earlier.disabled = true;
+          try {
+            const page = await api("/works/" + encodeURIComponent(id) + "/rounds?before=" + encodeURIComponent(before));
+            if (curId !== id || view?.earlier_rounds !== before) return;
+            view = { ...view, rounds: [...page.rounds, ...view.rounds].sort((a, b) => a.started_at.localeCompare(b.started_at)), earlier_rounds: page.earlier_rounds };
+            render();
+          } catch (error) { if (curId === id) showError(error); }
+          finally { earlier.disabled = false; }
+        };
+      }
+      put(earlier);
+    } else earlier?.remove();
+    let moreObjects = thread.querySelector("[data-more-objects]");
+    if (work && view.objects_next_cursor) {
+      if (!moreObjects) {
+        moreObjects = el("button", "mw-btn mw-btn--ghost", readText("workbench.assistant-island.more-objects"));
+        moreObjects.type = "button"; moreObjects.dataset.moreObjects = "";
+        moreObjects.onclick = async () => {
+          const id = curId, cursor = view.objects_next_cursor;
+          moreObjects.disabled = true;
+          try {
+            const page = await api("/works/" + encodeURIComponent(id) + "/objects?cursor=" + encodeURIComponent(cursor));
+            if (curId !== id || view?.objects_next_cursor !== cursor) return;
+            view = { ...view, objects: [...view.objects, ...page.items], objects_next_cursor: page.next_cursor };
+            render();
+          } catch (error) { if (curId === id) showError(error); }
+          finally { moreObjects.disabled = false; }
+        };
+      }
+      put(moreObjects);
+    } else moreObjects?.remove();
     // An event in front with nothing said about it yet: one quiet line says whose conversation this is.
     const unsaid = curEvent && !curId ? eventOf() : null;
     if (eventHint) { eventHint.hidden = !unsaid; if (unsaid) eventHint.textContent = readText("workbench.work-line.say-about-event", { name: unsaid.title }); put(eventHint); }
@@ -475,15 +506,6 @@ ${ASSISTANT_HEAD_PART}
       }
       if (shown.action_kind || shown.action) {
         if (shown.action_kind === "open_model_settings") { const link = el("a", "mw-btn mw-btn--secondary mw-btn--sm", readText("workbench.assistant-island.open-model-settings")); link.href = "/settings/models"; link.addEventListener("click", (event) => { if (!event.metaKey && !event.ctrlKey) setPanel(false); }); box.append(link); }
-        // A work's own cap is raised right here, in its usage box; the daily cap lives in the Assistant's settings.
-        else if (shown.action_kind === "raise_work_budget") {
-          if (usageBox) {
-            const raise = el("button", "mw-btn mw-btn--secondary mw-btn--sm", readText("workbench.assistant-island.raise-work-budget")); raise.type = "button";
-            raise.addEventListener("click", openUsage);
-            box.append(raise);
-          } else box.append(el("p", "assistant-muted", readText("workbench.assistant-island.raise-work-budget")));
-        }
-        else if (shown.action_kind === "open_assistant_settings") { const link = el("a", "mw-btn mw-btn--secondary mw-btn--sm", readText("workbench.assistant-island.open-assistant-settings")); link.href = "/settings/assistant"; link.addEventListener("click", (event) => { if (!event.metaKey && !event.ctrlKey) setPanel(false); }); box.append(link); }
         else if (shown.action) box.append(el("p", "assistant-muted", shown.action));
       }
       thread.append(box);
@@ -532,7 +554,7 @@ ${ASSISTANT_HEAD_PART}
     worksToggle?.setAttribute("aria-expanded", String(open));
     if (open) { paintList(); (workNav.querySelector("[aria-current]") || workNav.querySelector("button"))?.focus(); loadWorks(); }
   };
-  // Reads asked while one is in flight share it: the start, the panel opening, coming back to the page and the list's timer
+  // Reads asked while one is in flight share it: the start, the panel opening, coming back to the page and a change the Home said
   // ask for the same list. A caller after a change of its own (fresh) waits for one read that starts after it, shared by every such caller.
   // Shared only for the same address: on the chooser the route follows the selected project, and another project's list is another read.
   let worksRead = null, worksAt = "", worksAgain = null, worksGeneration = 0;
@@ -549,17 +571,28 @@ ${ASSISTANT_HEAD_PART}
   };
   const readWorks = async (at, generation) => {
     try {
-      const res = await api("/works", "GET", undefined, at);
+      const found = new Map();
+      let cursor = null;
+      do {
+        const page = await api("/works", "GET", undefined, cursor ? at + "?cursor=" + encodeURIComponent(cursor) : at);
+        if (generation !== worksGeneration || at !== worksAt || !island.isConnected) return;
+        for (const work of page.items) found.set(work.work_id, work);
+        cursor = page.next_cursor;
+      } while (cursor);
       if (generation !== worksGeneration || at !== worksAt || at !== host.route("/api/assistant/works") || !island.isConnected) return;
       const drafts = new Map(works.map((work) => [work.work_id, { draft: work.draft, draft_revision: work.draft_revision }]));
       const states = (list) => list.map((work) => work.work_id + ":" + work.state).join(" "), was = states(works);
-      works = (res.works || []).map((work) => ({ ...work, ...(work.work_id === curId ? drafts.get(work.work_id) : undefined) }));
+      works = [...found.values()].map((work) => ({ ...work, ...(work.work_id === curId ? drafts.get(work.work_id) : undefined) }));
       // A work began, ended or came to wait: the line and the task panel paint from the page's one attention read, asked again now.
       if (was && was !== states(works)) document.dispatchEvent(new CustomEvent("molis-work:attention-refresh"));
       if (curId && !works.some((work) => work.work_id === curId)) { curId = null; remember(); view = null; }
       // An event in front takes the conversation about it once there is one (said elsewhere), unless words are being written here.
       const about = !curId && curEvent && !String(input.value || "").trim() ? aboutEvent(eventOf().subject) : null;
       if (about) { curId = about.work_id; remember(); queueMicrotask(() => { if (curId === about.work_id && !view) reload().then(poll); }); }
+      const currentWork = curId ? works.find((work) => work.work_id === curId) : null;
+      if (currentWork && view && view.work.work_id === curId && (currentWork.revision !== view.work.revision || currentWork.state !== view.work.state || currentWork.updated_at !== view.work.updated_at)) {
+        queueMicrotask(() => { if (curId === currentWork.work_id) void reload().then(poll); });
+      }
       paintList(); paintAim(); paintSum(); drawHead();
     } catch { /* the list stays as it was; the next refresh retries */ }
   };
@@ -568,7 +601,7 @@ ${ASSISTANT_HEAD_PART}
   const reload = async () => {
     if (!curId) return;
     const id = curId;
-    try { const next = await api("/works/" + encodeURIComponent(id)); if (id === curId) { view = next; if (next?.work?.executor?.kind === "plugin") void ensureExecutors(); render(); } }
+    try { const next = await api("/works/" + encodeURIComponent(id)); if (id === curId) { view = next; void ensureExecutors(); render(); } }
     catch (error) {
       if (id !== curId) return;
       if (error.code === "assistant.not_found") { curId = null; remember(); view = null; render(); return; }
@@ -583,7 +616,15 @@ ${ASSISTANT_HEAD_PART}
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { reload().then(poll); loadWorks(); } });
   // Another window may have changed this work (a mode, a new round): coming back to this one reads it again.
   window.addEventListener("focus", () => { if (!document.hidden && curId) reload().then(poll); });
-  const listTimer = setInterval(() => { if (!document.hidden && panel && !panel.hidden) loadWorks(); }, 15000);
+  // The works change in the Assistant's store, which says so on the shell's one event stream (an attention frame of no one project);
+  // the list is read again then, while the panel shows, or once when it opens next. Nothing is polled.
+  let worksStale = false, worksLost = false;
+  const worksChanged = () => { if (!document.hidden && panel && !panel.hidden) loadWorks(true); else worksStale = true; };
+  const worksStream = globalThis.molisWorkSubscribeShellEvents?.({
+    frame: (frame) => { if (frame.kind === "reset" || (frame.kind === "attention" && frame.partition_id === null)) worksChanged(); },
+    status: (state) => { if (state === "lost") worksLost = true; else if (state === "open" && worksLost) { worksLost = false; worksChanged(); } },
+  });
+  seeWorksAgain = () => { if (worksStale) { worksStale = false; loadWorks(); } };
 
 ${ASSISTANT_NOTICES_PART}
 
@@ -690,6 +731,7 @@ ${ASSISTANT_PAGE_MESSAGES_PART}
   render(); paintLayout(); repaintMaterials();
   // A work's own draft is known once the list arrives (the composer puts it back only into an empty box).
   // Changes already done before this page loaded are not news; only ones completing from now on are announced.
+  void ensureExecutors();
   loadWorks().then(() => { worksArrived(); restIfStale(); if (curId) return reload().then(poll); }).finally(() => { worksArrived(); announcing = true; });
   return { isOpen: () => Boolean(panel && !panel.hidden),
     /** Words for the input, as if typed (the project list's prompts); nothing is sent. */
@@ -728,5 +770,5 @@ ${ASSISTANT_PAGE_MESSAGES_PART}
       void showWork(store.get(scoped("current")));
       if (panel && !panel.hidden) void ensureExecutors();
     },
-    dispose: () => { closeSubtask(); releaseSubtaskAccount?.(); executorRequest++; executorsFor = null; disposeWorkItemPill(); document.removeEventListener("molis-work:attention", placedMoved); follower.stop(); retries.stop(); clearInterval(listTimer); cancelAnimationFrame(materialsFrame); watchers.forEach((watcher) => watcher.disconnect()); composer?.destroy(); } };
+    dispose: () => { closeSubtask(); releaseSubtaskAccount?.(); executorRequest++; executorsFor = null; disposeWorkItemPill(); document.removeEventListener("molis-work:attention", placedMoved); follower.stop(); retries.stop(); worksStream?.close(); cancelAnimationFrame(materialsFrame); watchers.forEach((watcher) => watcher.disconnect()); composer?.destroy(); } };
 }`;

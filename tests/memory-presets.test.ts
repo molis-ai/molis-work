@@ -5,10 +5,10 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { memoryActions, MEMORY_PERMISSIONS } from "@molis-ai/molis-work-contracts/services/memory";
-import { MemoryService, characterOwner, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
-import { openMemoryLedger, type StorageOwner } from "@molis-ai/molis-work-storage";
+import { MemoryService, characterOwner, type MemoryCaller, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import type { StorageOwner } from "@molis-ai/molis-work-storage";
 import { MolisWorkLocalHost, ensureSystemAgentService, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
-import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { memoryServiceHome, observeMemoryBackend, originalMemorySources, scriptedMemoryExtraction } from "./fixtures/memory-service-home.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
@@ -61,7 +61,7 @@ test("four memory recipes preserve finer choices and persist the effective switc
   const prior = ledger.prefs(LOCAL_PERSON_ACTOR_ID, "personal");
   const reopened = await env.reopen();
   assert.deepEqual(reopened.ledger.prefs(LOCAL_PERSON_ACTOR_ID, "personal"), prior);
-  await assert.rejects(reopened.actions.invoke(memoryActions.savePrefs, { preset: "manual", prefs: {} } as never));
+  await assert.rejects(reopened.actions.invoke(memoryActions.savePrefs, { preset: "manual", prefs: {} } as never), { code: "actions.input_invalid" });
 });
 
 // MEM-24: all old write branches remain under off, while the person can still inspect and clear data.

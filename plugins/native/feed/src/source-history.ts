@@ -2,6 +2,7 @@ import type { SourceRecord } from "./contract/sources.js";
 import type { FeedApplicationPorts } from "./application-ports.js";
 import { FEED_CONTENT_LEDGER_BATCH, isFeedBodyRef, type FeedContentRelease } from "./content-ledger.js";
 import type { FeedSourceRecord, SourceHistoryDecision } from "./projection.js";
+import { journalReason } from "./journal-reason.js";
 
 /**
  * A source's local history is more than rows in the project database: every pull left article bodies in the Home's
@@ -104,7 +105,7 @@ function releaseSourceHistory(
     "feed_source",
     sourceId,
     "feed_source.history_released",
-    outcome.complete ? "来源的本地正文与检索记录已清理" : "来源的本地历史未能全部清理",
+    journalReason(outcome.complete ? "feed.journal.history-released" : "feed.journal.history-partly-released"),
     { ...outcome },
     new Date().toISOString(),
   );
@@ -134,7 +135,7 @@ export function retireFeedSource(
       // closed reference, like the retained items' own entries, instead of asking for a fix that cannot happen.
       for (const entry of ports.attention.query.findForSubject(projectId, "source_fault", sourceId)) {
         if (entry.status === "open" || entry.status === "in_progress") {
-          ports.attention.commands.setStatus(projectId, entry.entry_id, "dismissed", entry.revision);
+          ports.attention.commands.setStatus(projectId, entry.entry_id, "dismissed");
         }
       }
     }
@@ -144,7 +145,7 @@ export function retireFeedSource(
       "feed_source",
       sourceId,
       "feed_source.deleted",
-      historyDecision === "delete_local_history" ? "来源及本地历史已删除" : "来源已删除，本地历史保留",
+      journalReason(historyDecision === "delete_local_history" ? "feed.journal.deleted-with-history" : "feed.journal.deleted-history-kept"),
       { history_decision: historyDecision },
       now,
     );

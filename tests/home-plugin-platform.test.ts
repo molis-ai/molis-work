@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -50,10 +51,10 @@ test("W3-06-F-01 W3-06-F-02 concurrent discovery, scenes and HTTP share one star
 test("W3-06-F-02 a plugin consumes Host actions with its real identity in its own project; presented in another project that caller is refused", async t => {
   const probe = homeProbe("homeidentity", "1.0.0", "project");
   const identity: ActionDefinition<Record<string, never>, { plugin_id: string; install_id: string; actor_id: string; project_id: string | null }> = {
-    capability_id: "fixture.host.identity", version: 1, operation: "query", action: { title: "Host identity", description: "Reads the Host-bound caller",
+    capability_id: "fixture.host.identity", operation: "query", action: { title: "Host identity", description: "Reads the Host-bound caller",
       kind: "query", effect: "read", scope: "project", audiences: ["plugin"], permissions: [probe.permissions[1]!], subject_kinds: [], input_schema: { type: "object" } },
   };
-  probe.definition.manifest = { ...probe.definition.manifest, capabilities: { provides: [], consumes: [identity.capability_id] } };
+  probe.definition.manifest = { ...probe.definition.manifest, capabilities: { provides: [] } };
   const { host, project } = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } });
   const one = await project("Identity"), two = await project("Elsewhere");
   let captured: HostPluginCaller | undefined, calls = 0;
@@ -70,7 +71,7 @@ test("W3-06-F-02 a plugin consumes Host actions with its real identity in its ow
   assert.deepEqual(await actions.invoke(identity, {}), { plugin_id: probe.id, install_id: install.install_id, actor_id: LOCAL_PERSON_ACTOR_ID, project_id: one.project_id });
   const caller = captured; assert.ok(caller);
   const before = calls;
-  await assert.rejects(host.actionClient(two.reference).invoke({ actor_id: caller.actor_id, actor_kind: "user", project_id: two.project_id, audience: "plugin", principal: { kind: "plugin", plugin_uuid: caller.plugin_id }, permissions: [],
+  await assert.rejects(host.actionClient(two.reference).invoke({ actor_id: caller.actor_id, project_id: two.project_id, audience: "plugin", principal: { kind: "plugin", plugin_uuid: caller.plugin_id }, permissions: [],
     plugin_install_id: caller.install_id, host_plugin: caller }, identity, {}), { code: "host.plugin_caller_mismatch" });
   assert.equal(calls, before, "the other project's handler never ran");
 });
@@ -189,7 +190,7 @@ test("W3-06-F-07 a project instance's operations keep POST protection, revision 
 // Images ran in the Home and borrowed a project's permissions through the project's path; since batch 108 it runs in each project it is
 // added to, so the project's own instance answers and its grants are that installation's.
 test("W5-01-HPR-01 a partition route answers in the project its path names and loses revoked grants", async t => {
-  const f = await serveHomeRuntime(t), project = await f.project("Project-only route grants", ["images"]);
+  const f = await serveHomeRuntime(t), project = await f.project("Project-only route grants", [builtinPluginUuid("images")]);
   const plugin = "9be7b865-e8f0-45b5-9a69-56d79237ad94", root = `/api/plugins/${plugin}`;
   const scoped = `/projects/${project.project_id}${root}`;
   const missing = await f.request(scoped + "/jobs", { method: "POST", body: {} });
@@ -287,8 +288,7 @@ test("AVC-7 kept installation records are frozen, a closed connection refuses, a
   t.after(() => rm(home, { recursive: true, force: true }));
   const at = "2026-12-03T00:00:00.000Z";
   const record = (install_id: string, grants: string[]): PluginInstanceRecord => ({ install_id, installation_generation: "generation-1",
-    plugin_id: "5b0c8a3e-7f5e-4d8a-9c1e-2f3a4b5c6d7e", version: "1.0.0", publisher_id: "local", publisher_signature: "unsigned", publisher_trust: "host",
-    manifest_digest: "digest", deployment: "local", selected_entrypoint: "main", grants, execution: "host", state: "running", recovery_count: 0,
+    plugin_id: "5b0c8a3e-7f5e-4d8a-9c1e-2f3a4b5c6d7e", publisher_id: "local", manifest_digest: "digest", deployment: "local", selected_entrypoint: "main", grants, execution: "host", state: "running", recovery_count: 0,
     last_error_code: null, installed_at: at, updated_at: at, uninstalled_at: null, retain_private_data: true });
   const first = openHomePluginStore(home);
   pluginInstallRecords(first.db).save(record("install-a", ["notes:read"]));

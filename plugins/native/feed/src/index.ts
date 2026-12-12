@@ -37,7 +37,7 @@ export type * from "./source-ports.js";
 export { createFeedSourceSyncGuard, type FeedSourceSyncAuthority, type FeedSourceSyncGuard } from "./source-sync-guard.js";
 
 export { FeedConnectorSync } from "./connector-sync.js";
-export { integrationKeyOf } from "./integration-key.js";
+export { connectorSlotOf, integrationKeyOf } from "./integration-key.js";
 export { providerItemOf } from "./runtime-connector.js";
 export type { ConnectorSyncMode, FeedConnectorSyncPorts, FeedConnectorListener } from "./connector-sync-ports.js";
 
@@ -76,12 +76,11 @@ export { FEED_CONTENT_LEDGER_BATCH, type FeedContentRelease } from "./content-le
 export { feedHomeJudgmentTrigger, HOME_JUDGMENT_EVALUATE, type FeedHomeJudgmentOptions } from "./home-judgment.js";
 export { feedInboxActions, FEED_INBOX_ACTIONS, createFeedInboxHandlers, type FeedInboxActionPorts, type FeedAdmission, type FeedMaterial, type FeedContent, type FeedBriefs, type FeedAdmitted } from "./inbox-actions.js";
 
-export { FEED_PROJECT_DATABASE } from "./database.js";
+export { FEED_DATABASE } from "./database.js";
 export { feedOwnedAttention } from "./attention-owner.js";
 export { createFeedPlugin } from "./plugin.js";
 export { createFeedWriter, type FeedWriter } from "./runtime-writes.js";
 export type { FeedHydrate } from "./item-hydration.js";
 
-export { syncBindings as createFeedSyncBindings } from "./sync-binding.js";
 export { createFeedRunsHandlers, decideMissedPull, feedRunsActions, feedRunsOverview, missedPullRunId } from "./missed-pulls.js";
 export * from "./scene-options.js";

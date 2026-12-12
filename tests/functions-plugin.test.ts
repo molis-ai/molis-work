@@ -2,11 +2,12 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ActionError, bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { functionsActionProvider } from "@molis-ai/molis-work-module-judgment-rules";
-import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { functionsConnectionStatus, openFunctionsService } from "../apps/local-host/dist/judgment-rules-host.js";
+import { MolisWorkLocalHost, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 
 function registeredFunctionActions(service: import("@molis-ai/molis-work-module-judgment-rules").FunctionsService) {
   const actions = new ActionService();
-  actions.registerProvider(functionsActionProvider({ read: run => run(service), run: run => run(service), credentialAvailable: () => service.settingsStatus().has_credential, mayEdit: () => true }));
+  actions.registerProvider(functionsActionProvider({ read: run => run(service), run: run => run(service), credentialAvailable: () => true, mayEdit: () => true }));
   return bindActionClient(actions, () => ({ actor_id: "test", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["functions:invoke", "functions:manage"] }));
 }
 import assert from "node:assert/strict";
@@ -16,9 +17,9 @@ import { join } from "node:path";
 import test from "node:test";
 import { pageText } from "./fixtures/page-text.js";
 import { INTERACTION_TEXTURE_STYLES } from "@molis-ai/molis-work-design-system";
-import { createFileSecretStore, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
+import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
-import { renderMolisWorkSettings, renderMolisWorkWorkbenchClientScript } from "./workbench-renderer-fixture.js";
+import { renderMolisWorkSettings } from "./workbench-renderer-fixture.js";
 import { renderSettingsDirectorySection } from "../apps/workbench/dist/settings-directory.js";
 import { choiceCriteriaFollowContext, type JudgmentRuleAuthoringCatalog, type TypeSafeEvaluateResult } from "@molis-ai/molis-work-contracts/modules/functions";
 import { INBOX_DISMISS_OPTION_ID, INBOX_DONE_OPTION_ID, INBOX_NEXT_SCENE_ID } from "@molis-ai/molis-work-plugin-inbox";
@@ -242,7 +243,6 @@ test("preview without a key is a configured-state, not a TypeSafe call", async (
       error instanceof ActionError && error.code === "functions.provider_not_configured"
     ));
     assert.equal(calls.count, 0);
-    assert.deepEqual(service.settingsStatus(), { has_credential: false, source: "none" });
   });
 });
 
@@ -266,23 +266,41 @@ test("changing instructions invalidates the previous preview", async () => {
   });
 });
 
-test("TYPESAFE_API_KEY wins over the stored secret and settings JSON never includes the key", async () => {
-  await withHome(async (home) => {
-    const credential = () => "sk-stored";
-    const service = createFunctionsService({
-      home,
-      credential,
-      env: { TYPESAFE_API_KEY: "sk-env" },
-    });
-    const status = service.settingsStatus();
-    assert.deepEqual(status, { has_credential: true, source: "env" });
-    assert.equal("api_key" in status, false);
-    const html = renderFunctionsSettings({ settings: status, primitives });
-    assert.match(html, /data-functions-settings/);
-    assert.match(html, /data-functions-connection/);
-    assert.match(html, /管理 TypeSafe 连接/);
-    assert.doesNotMatch(html, /<input[^>]*api[_-]?key/i);
-    assert.doesNotMatch(html, /sk-env|sk-stored/);
+test("TypeSafe uses the saved binding for every profile and the environment only for an unconfigured development or test Home", async () => {
+  for (const profile of ["dev", "test", "release"]) await withHome(async home => {
+    const env = { MOLIS_WORK_RELEASE_PROFILE: profile, TYPESAFE_API_KEY: "fixture-env-key" };
+    const used: string[] = [];
+    const fixture = fixtureProvider();
+    const provider: TypeSafeProvider = { evaluate(key, ...args) { used.push(key); return fixture.evaluate(key, ...args); } };
+    const { service, close } = openFunctionsService(home, { env, provider });
+    try {
+      const rule = service.createChoice({ name: "Route" });
+      service.update(rule.id, { instructions: "Choose", criteria: [{ key: "yes", description: "Yes" }, { key: "no", description: "No" }] });
+      const preview = () => service.preview(rule.id, "input");
+      const status = () => functionsConnectionStatus(home, { env });
+      if (profile === "release") {
+        assert.deepEqual(status(), { has_credential: false, source: "none" });
+        await assert.rejects(preview, { code: "functions.provider_not_configured" });
+        assert.deepEqual(used, []);
+      } else {
+        assert.deepEqual(status(), { has_credential: true, source: "env" });
+        await preview();
+        assert.deepEqual(used, [env.TYPESAFE_API_KEY]);
+      }
+      const savedKey = "fixture-bound-key";
+      const connection = withConnectorConnections(home, store => {
+        const account = store.createToken({ serviceId: "model-api", displayName: "My judgments", token: savedKey });
+        store.bind({ scopeId: "home", pluginId: "functions", slotId: "typesafe", serviceId: "model-api", connectionId: account.connection_id });
+        return account;
+      });
+      used.length = 0;
+      assert.deepEqual(status(), { has_credential: true, source: "ui" });
+      await preview();
+      withConnectorConnections(home, store => store.setEnabled(connection.connection_id, false));
+      assert.deepEqual(status(), { has_credential: false, source: "none" });
+      await assert.rejects(preview, { code: "functions.provider_not_configured" });
+      assert.deepEqual(used, [savedKey]);
+    } finally { close(); }
   });
 });
 
@@ -459,7 +477,7 @@ test("system judgment editor and connection settings render without plugin contr
   assert.doesNotMatch(settings, /Gmail|Inbox|AI 与执行工具/);
   assert.doesNotMatch(INTERACTION_TEXTURE_STYLES, /data-settings-section="functions"/);
   const directory = renderSettingsDirectorySection({
-    L: (text) => text,
+    readText: (text) => text,
     escapeHtml: (value) => String(value ?? ""),
     icon: () => "",
     htmlLang: () => "zh-CN",
@@ -478,7 +496,7 @@ test("catalog HTTP saves a TypeSafe key without echoing it and keeps Functions o
   process.env.MOLIS_WORK_HOME = homeDirectory;
   process.env.MOLIS_WORK_SECRET_BACKEND = "file";
   process.env.MOLIS_WORK_ENCRYPTION_KEY = Buffer.alloc(32, 9).toString("base64");
-  delete process.env.TYPESAFE_API_KEY;
+  process.env.TYPESAFE_API_KEY = "fixture-env-key";
   resetSecretStoreCache();
   const token = "functions-http-token-0123456789012345";
   const server = createMolisWorkWebServer({ homeDirectory, controlToken: token });
@@ -501,8 +519,8 @@ test("catalog HTTP saves a TypeSafe key without echoing it and keeps Functions o
   });
   const page = await (await fetch(`${origin}/settings/functions`)).text();
   assert.match(page, /data-functions-settings/);
-  assert.match(page, /data-connector-detail="typesafe"[\s\S]*data-functions-settings/);
-  assert.doesNotMatch(page, /sk-live-secret|sk-test|TYPESAFE_API_KEY=sk/);
+  assert.match(page, /data-connector-detail="model-api"[\s\S]*data-functions-settings/);
+  assert.doesNotMatch(page, /sk-live-secret|sk-test|fixture-env-key/);
   const headers = () => ({
     origin,
     "content-type": "application/json",
@@ -517,7 +535,7 @@ test("catalog HTTP saves a TypeSafe key without echoing it and keeps Functions o
   assert.equal(direct.status, 400);
   const connectorCreated = await fetch(`${origin}/api/settings/connectors/connections`, {
     method: "POST", headers: headers(),
-    body: JSON.stringify({ service_id: "typesafe", display_name: "TypeSafe 测试账号", token: "sk-live-secret" }),
+    body: JSON.stringify({ service_id: "model-api", display_name: "TypeSafe 测试账号", token: "sk-live-secret" }),
   });
   assert.equal(connectorCreated.status, 201);
   const createdBody = await connectorCreated.json() as { connection: { connection_id: string } };
@@ -538,12 +556,12 @@ test("catalog HTTP saves a TypeSafe key without echoing it and keeps Functions o
   const catalog = await (await fetch(`${origin}/api/functions/catalog`)).json() as {
     catalog: {
       destinations: Array<{ destination_id: string; configure_at: string; kind: string; when?: string; option_ids?: string[]; availability?: { available: boolean; code?: string } }>;
-      options: Array<{ option_id: string; source: string; effect: string; action_ref?: { capability_id: string; version: number; provider_id: string } }>;
+      options: Array<{ option_id: string; source: string; effect: string; action_ref?: { capability_id: string; provider_id: string } }>;
     };
   };
   assert.deepEqual(catalog.catalog.destinations.map(row => row.destination_id), ["agent.mcp"], "global authoring lists actual registered scenes only");
   assert.ok(catalog.catalog.options.some(row => row.action_ref?.capability_id === "functions.invoke"));
-  assert.ok(catalog.catalog.options.every(row => row.action_ref?.provider_id && row.action_ref.version > 0));
+  assert.ok(catalog.catalog.options.every(row => row.action_ref?.provider_id && row.action_ref.capability_id));
   assert.equal(catalog.catalog.options.some(row => row.option_id === "molis_work_v1_form_create" || row.option_id === "feed.save"), false,
     "global authoring must not invent unavailable project actions or legacy MCP aliases");
   const created = await fetch(`${origin}/api/functions`, {

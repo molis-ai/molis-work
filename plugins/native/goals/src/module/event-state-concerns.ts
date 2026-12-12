@@ -66,7 +66,7 @@ export class GoalEventConcerns {
     }
     const citedSubjects = citedSubjectsOf(input.cited_subjects);
     const concernId = `gcon-${randomUUID()}`;
-    const event = this.core.insertSystem(goal, input.actor_id, actorKind, `提出 Concern：${title}`, {
+    const event = this.core.insertSystem(goal, input.actor_id, actorKind, {
       operation: "concern_opened",
       concern_id: concernId,
       title,
@@ -103,7 +103,8 @@ export class GoalEventConcerns {
     const concernId = requiredText(input.concern_id, "goals.event_concern.id_required", "处理 Concern 需要 concern_id");
     const concern = this.records.concerns.getConcern(goal.goal_id, concernId);
     if (!concern) throw goalErrors["goals.event_concern.not_found"]("Concern 不存在或不属于当前 Goal");
-    const reason = requiredText(input.reason, "goals.event_concern.reason_required", "处理 Concern 需要理由和来源");
+    // The reason is optional (BP goals concern reason optional); the cited sources below are still checked.
+    const reason = input.reason?.trim() ?? "";
     const status: GoalEventConcernStatus = input.action === "resolve"
       ? "resolved"
       : input.action === "accept"
@@ -111,9 +112,9 @@ export class GoalEventConcerns {
         : "overturned";
     const citedDecisionId = input.cited_decision_id?.trim() || null;
     const supporting = unique(input.supporting_event_ids ?? []);
-    this.assertCitedSources(goal, concern, status, supporting, citedDecisionId, input.acceptance);
+    this.assertCitedSources(goal, concern, status, supporting, citedDecisionId, input.acceptance, actorKind);
     const operation = status === "resolved" ? "concern_resolved" : status === "accepted" ? "concern_accepted" : "concern_overturned";
-    const event = this.core.insertSystem(goal, input.actor_id, actorKind, `Concern ${status}`, {
+    const event = this.core.insertSystem(goal, input.actor_id, actorKind, {
       operation,
       concern_id: concernId,
       status,
@@ -146,6 +147,7 @@ export class GoalEventConcerns {
     supporting: string[],
     citedDecisionId: string | null,
     reading: GoalAcceptanceReading | undefined,
+    actorKind: "user" | "runtime" | null,
   ): void {
     const cited = citedDecisionId
       ? this.records.decisions.getAppliedDecision(goal.goal_id, citedDecisionId)
@@ -184,7 +186,7 @@ export class GoalEventConcerns {
       if (opened && (!citedEvent || citedEvent.journal_seq <= opened.journal_seq)) {
         throw goalErrors["goals.event_concern.evidence_not_subsequent"]("解决或推翻 Concern 必须引用打开之后的用户决定");
       }
-    } else if (supporting.length === 0) {
+    } else if (supporting.length === 0 && actorKind !== "user") {
       throw goalErrors["goals.event_concern.evidence_required"]("处理 Concern 需要关联后续实际事件或已有用户决定");
     }
     for (const eventId of supporting) {

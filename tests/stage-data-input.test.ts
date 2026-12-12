@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // T-116 (PG-060, RAC-2681): the GET pages a plugin answers are declared in its Manifest as data (`ui.page_routes`) and matched by one
 // matcher the Host runs over every plugin's declarations; a plugin's stage is given of the request exactly the parameters it names in
 // `stage_data.input` (`StagePageModel.request`) and nothing else: not a parameter the route does not declare, not the raw path or query,
@@ -16,7 +17,7 @@ import { DECLARATION_PLUGIN_ID, declarationManifest, manifestProblems } from "./
 type Part = Record<string, unknown>;
 
 const routesOf = (page_routes: unknown): Record<string, unknown> => declarationManifest({ ui: { contributions: [], page_routes } });
-const readAction = () => ({ capability_id: "notes.snapshot", version: 1, operation: "query", action: {
+const readAction = () => ({ capability_id: "notes.snapshot", operation: "query", action: {
   title: "读取", description: "读取舞台的数据", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
   input_schema: { type: "object" }, output_schema: { type: "object" } } });
 const stageManifest = (input: unknown, page_routes: unknown = [{ route_id: "note", path: "/notes/:note_id", query: ["tab"] }]): Record<string, unknown> =>
@@ -130,20 +131,22 @@ function registrationNaming(input?: string[]) {
 test("RAC-2681 the Host gives a stage only the request parameters it names, from its own plugin's route", () => {
   const { registration, manifest } = registrationNaming(["task_id"]);
   assert.deepEqual(pageRouteProblems(manifest), []);
-  const ask = (path: string) => { const { pathname, searchParams } = url(path); return matchDeclaredPageRoute([manifest], pathname, searchParams); };
-  const requests = (path: string, shown: string[] = ["schedule"]) => declaredStageRequests(shown, ask(path), [registration]);
+  const ask = (path: string, owner = registration) => {
+    const { pathname, searchParams } = url(path);
+    const match = matchDeclaredPageRoute([owner.manifest], pathname, searchParams);
+    return match && { ...match, manifest: owner.manifest };
+  };
+  const requests = (path: string, shown: string[] = [builtinPluginUuid("schedule")]) => declaredStageRequests(shown, ask(path));
   // `tab` is a parameter the route declares and the request carries, but the stage does not name it; `secret` is declared by nothing.
-  assert.deepEqual(requests("/tasks/t1?tab=files&secret=x&control_token=k"), { schedule: { task_id: "t1" } });
-  assert.deepEqual(requests("/tasks/t1?tab=files"), { schedule: { task_id: "t1" } });
+  assert.deepEqual(requests("/tasks/t1?tab=files&secret=x&control_token=k"), { [builtinPluginUuid("schedule")]: { task_id: "t1" } });
+  assert.deepEqual(requests("/tasks/t1?tab=files"), { [builtinPluginUuid("schedule")]: { task_id: "t1" } });
   // Over-long declared parameter: the whole match is refused, so the stage is given nothing (and the plugin's page answers its rejection).
   assert.deepEqual(requests("/tasks/" + "t".repeat(UI_PAGE_ROUTE_PARAM_LIMIT + 1)), {});
   // A path no route declares, a plugin the page does not show and another plugin's route give nothing.
   assert.deepEqual(requests("/elsewhere"), {});
-  assert.deepEqual(requests("/tasks/t1", ["feed"]), {});
-  assert.deepEqual(declaredStageRequests(["schedule"], { plugin_id: "f64208a8-629a-4b23-84e8-8ac6d9331bfc", route_id: "task-page", params: { task_id: "t1" } }, [registration]), {});
-  assert.deepEqual(declaredStageRequests(["schedule"], null, [registration]), {});
+  assert.deepEqual(requests("/tasks/t1", [builtinPluginUuid("feed")]), {});
   // A stage that names no input is given nothing even when its plugin's route matched.
-  assert.deepEqual(declaredStageRequests(["schedule"], ask("/tasks/t1"), [registrationNaming().registration]), {});
+  assert.deepEqual(declaredStageRequests([builtinPluginUuid("schedule")], ask("/tasks/t1", registrationNaming().registration)), {});
 });
 
 test("RAC-2681 the Manifest refuses a stage input that names a parameter no route declares", () => {
@@ -155,14 +158,14 @@ const baseView = JSON.parse(readFileSync(new URL("fixtures/goals-page-golden/vie
 
 test("RAC-2681 the stage model carries `request` only when the view has one for that plugin, and leaves a stage that names none as it was", () => {
   const renderer = createLocalHostWorkbenchRenderer(desktopWorkbenchRendererPorts);
-  const view: MolisWorkWebView = { ...baseView, shown_plugins: ["schedule"], stage_data: { schedule: { tasks: [] } } };
-  const plain = renderer.declaredStageModel("schedule", view) as Part;
+  const view: MolisWorkWebView = { ...baseView, shown_plugins: [builtinPluginUuid("schedule")], stage_data: { [builtinPluginUuid("schedule")]: { tasks: [] } } };
+  const plain = renderer.declaredStageModel(builtinPluginUuid("schedule"), view) as unknown as Part;
   assert.equal("request" in plain, false, "no request without a declared input");
   assert.deepEqual(plain.data, { tasks: [] });
-  const asked = renderer.declaredStageModel("schedule", { ...view, stage_request: { schedule: { task_id: "t1" }, feed: { x: "y" } } }) as Part;
+  const asked = renderer.declaredStageModel(builtinPluginUuid("schedule"), { ...view, stage_request: { [builtinPluginUuid("schedule")]: { task_id: "t1" }, [builtinPluginUuid("feed")]: { x: "y" } } }) as unknown as Part;
   assert.deepEqual(asked.request, { task_id: "t1" }, "only this plugin's own request");
   assert.deepEqual(asked.data, { tasks: [] });
-  assert.equal("request" in (renderer.declaredStageModel("schedule", { ...view, stage_request: { feed: { x: "y" } } }) as Part), false);
+  assert.equal("request" in (renderer.declaredStageModel(builtinPluginUuid("schedule"), { ...view, stage_request: { [builtinPluginUuid("feed")]: { x: "y" } } }) as unknown as Part), false);
 });
 
 // RAC-2681: explicit declarations cannot turn identity or transport fields into page data.
@@ -193,7 +196,7 @@ for (const name of ["actor_id", "project_id", "install_id", "idempotency_key", "
     const match = matchDeclaredPageRoute([manifest], "/tasks/t1", new URLSearchParams({ [name]: "untrusted" }));
     assert.ok(match);
     assert.equal(match.params[name], "untrusted", "the final projection receives the explicitly declared field");
-    assert.throws(() => declaredStageRequests(["schedule"], match, [{ ...registration, manifest }]), refusal);
+    assert.throws(() => declaredStageRequests([builtinPluginUuid("schedule")], { ...match, manifest }), refusal);
   });
 }
 
@@ -201,11 +204,12 @@ test("RAC-2681 ordinary declared parameters reach the real stage model through t
   const { registration, manifest } = registrationNaming(["task_id", "tab"]);
   assert.equal(parsePluginManifest(manifest).plugin_uuid, manifest.plugin_uuid);
   const match = matchDeclaredPageRoute([manifest], "/tasks/t1", new URLSearchParams("tab=files&actor_id=untrusted"));
-  const stage_request = declaredStageRequests(["schedule"], match, [registration]);
-  assert.deepEqual(stage_request, { schedule: { task_id: "t1", tab: "files" } });
+  assert.ok(match);
+  const stage_request = declaredStageRequests([builtinPluginUuid("schedule")], { ...match, manifest });
+  assert.deepEqual(stage_request, { [builtinPluginUuid("schedule")]: { task_id: "t1", tab: "files" } });
   const renderer = createLocalHostWorkbenchRenderer(desktopWorkbenchRendererPorts);
-  const model = renderer.declaredStageModel("schedule", { ...baseView, shown_plugins: ["schedule"],
-    stage_data: { schedule: { tasks: [] } }, stage_request }) as Part;
+  const model = renderer.declaredStageModel(builtinPluginUuid("schedule"), { ...baseView, shown_plugins: [builtinPluginUuid("schedule")],
+    stage_data: { [builtinPluginUuid("schedule")]: { tasks: [] } }, stage_request }) as unknown as Part;
   assert.deepEqual(model.request, { task_id: "t1", tab: "files" });
   assert.deepEqual(model.data, { tasks: [] });
 });

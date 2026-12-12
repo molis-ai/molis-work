@@ -12,5 +12,3 @@ export type { DatasetSql, DatasetSqlValue, DatasetStores } from "./store.js";
 export { mergeDatasetDraftRows } from "./row-merge.js";
 export type { DatasetDraftRow } from "./row-merge.js";
 export { datasetErrors } from "./error.js";
-
-export { syncBindings as createDatasetSyncBindings } from "./sync-binding.js";

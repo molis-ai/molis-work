@@ -5,12 +5,12 @@ import { join } from "node:path";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
-import { callAttention, feedOwnedAttention } from "@molis-ai/molis-work-plugin-feed";
+import { callAttention } from "@molis-ai/molis-work-plugin-feed";
 
-import { AttentionModule } from "@molis-ai/molis-work-module-attention-resumption";
-import { fromProjectConnection, FeedModule, type FeedModuleOptions } from "@molis-ai/molis-work-plugin-feed/store";
+import { fromProjectConnection, FeedModule, type FeedAttentionPort, type FeedModuleOptions } from "@molis-ai/molis-work-plugin-feed/store";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import type { ContextAccess } from "@molis-ai/molis-work-contracts/modules/context-ledger";
+import { feedDatabaseOf, ownedFeedPartitionAttention } from "./fixtures/feed-assembly.js";
 
 import { DEMO_PROJECT_ID} from "@molis-ai/molis-work-app-local-host";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
@@ -28,15 +28,12 @@ function feedLedger(ledger: ReturnType<typeof createContextLedger>): FeedModuleO
 }
 
 function feedModules(store: LocalProjectDatabase): {
-  attention: AttentionModule;
+  attention: FeedAttentionPort;
   feed: FeedModule;
 } {
-  let feed!: FeedModule;
-  const attention = new AttentionModule(store.db, {
-    exists: (_projectId, subjectType, subjectId) =>
-      subjectType === "feed_item" && feed.query.exists(subjectId),
-  });
-  feed = new FeedModule(fromProjectConnection(store.db), feedOwnedAttention(attention), {
+  const feedDb = feedDatabaseOf(store.db);
+  const attention = ownedFeedPartitionAttention(feedDb);
+  const feed = new FeedModule(fromProjectConnection(feedDb), attention, {
     ledger: feedLedger(createContextLedger(store.db, { authorize: (access) => access.scope.kind === "personal" })),
   });
   return { attention, feed };

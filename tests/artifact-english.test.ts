@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -14,7 +15,7 @@ test("RAC-776 the 成果库 shows a type's name in its owner's English and its o
   const home = mkdtempSync(join(tmpdir(), "artifact-english-"));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   const project = await catalog.createProject({ display_name: "成果英文", actor_id: "web-user" });
-  for (const plugin_id of ["dataset"]) catalog.addProjectPlugin({ project_id: project.project_id, plugin_id, actor_id: "web-user" });
+  for (const plugin_id of [builtinPluginUuid("dataset")]) catalog.addProjectPlugin({ project_id: project.project_id, plugin_id, actor_id: "web-user" });
   catalog.close();
   const prefix = "/projects/" + project.project_id, token = "artifact-english-control-token-123456789";
   const store = new LocalProjectDatabase(project.database_path), app = openProjectVersionStores(store);
@@ -22,11 +23,11 @@ test("RAC-776 the 成果库 shows a type's name in its owner's English and its o
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string"); const origin = `http://127.0.0.1:${address.port}`;
   t.after(async () => { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, project.project_id); store.close(); rmSync(home, { recursive: true, force: true }); });
-  const reference = { artifact_id: "dataset-table:sales", version: 1 };
-  app.artifacts.commands.registerVersion({ ...pinnedArtifact("销售表"), project_id: project.project_id, actor_id: "web-user", ...reference,
-    artifact_type_id: "io.molis.work.dataset.table", schema_version: 1, producer: { plugin_id: "2c190cf4-acdf-4090-b805-ddfbc6327da3", plugin_version: "1.0.0", binding_signature: "official-dataset-binding" },
+  const line = { artifact_id: "dataset-table:sales", version: 1 };
+  const { artifact } = app.artifacts.commands.registerVersion({ ...pinnedArtifact("销售表"), project_id: project.project_id, actor_id: "web-user", ...line,
+    artifact_type_id: "io.molis.work.dataset.table", schema_version: 1, producer: { plugin_id: "2c190cf4-acdf-4090-b805-ddfbc6327da3", binding_signature: "2c190cf4-acdf-4090-b805-ddfbc6327da3" },
     content: { kind: "inline", payload: { title: "销售表" } } });
-  const detail = async (locale: "en" | "zh") => (await fetch(origin + prefix + `/artifacts/${encodeURIComponent(reference.artifact_id)}/versions/1`,
+  const detail = async (locale: "en" | "zh") => (await fetch(origin + prefix + `/artifacts/versions/${artifact.version_uuid}`,
     { headers: { "x-molis-work-fragment": "detail", cookie: `molis_work_locale=${locale}` } })).text();
   const typeRow = (html: string) => html.match(/<dt>[^<]*<\/dt><dd>[\s\S]*?<\/dd>/gu)?.find(row => row.includes("io.molis.work.dataset.table")) ?? "";
 

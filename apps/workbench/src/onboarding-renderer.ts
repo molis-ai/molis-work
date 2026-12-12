@@ -18,7 +18,6 @@ export interface OnboardingRenderPrimitives {
   escapeHtml(value: unknown): string;
   htmlLang(): string;
   controlTokenMeta(token: string): string;
-  withDesktopQuery(target: string): string;
   nativeDesktopBootstrapScript: string;
   icon(name: OnboardingIcon): string;
   renderIconSprite(): string;
@@ -29,7 +28,6 @@ export interface MolisWorkOnboardingRenderOptions {
   projectId?: string;
   currentVersion: string | null;
   controlToken?: string;
-  desktopShell?: boolean;
   cliAvailability?: Record<string, boolean>;
 }
 
@@ -40,15 +38,13 @@ function miniWorkbench(icon: (name: OnboardingIcon) => string): string {
 }
 
 export function createWorkbenchOnboardingRenderer(primitives: OnboardingRenderPrimitives) {
-  const { escapeHtml, withDesktopQuery } = primitives;
+  const { escapeHtml } = primitives;
   const shell = createArrivalShell({ ...primitives, themeBootstrapScript: `${primitives.nativeDesktopBootstrapScript}${THEME_BOOTSTRAP_SCRIPT}`, visualFoundationClientScript: VISUAL_FOUNDATION_CLIENT_SCRIPT });
   return function renderMolisWorkOnboarding(options: MolisWorkOnboardingRenderOptions): string {
-  const desktopShell = Boolean(options.desktopShell);
-  const href = (target: string) => desktopShell ? withDesktopQuery(target) : target;
   if (options.mode === "scene") {
     const { start, ...content } = renderSceneOnboardingContent(options, primitives);
-    return shell.document({ ...content, screen: "onboard", desktopShell, controlToken: options.controlToken ?? "",
-      titlebar: shell.titlebar(desktopShell, {}), bar: shell.bar({ kind: "onboard", start }) });
+    return shell.document({ ...content, screen: "onboard", controlToken: options.controlToken ?? "",
+      titlebar: {}, bar: shell.bar({ kind: "onboard", start }) });
   }
   if (options.mode === "update") {
     // After an update: what is new, in the arrival frame, with one way on.
@@ -60,12 +56,12 @@ export function createWorkbenchOnboardingRenderer(primitives: OnboardingRenderPr
       <aside class="welcome-scene" aria-hidden="true">${miniWorkbench(primitives.icon)}</aside></div></div></main>`;
     const bar = shell.bar({
       kind: "update",
-      start: `<a class="mw-btn mw-btn--ghost mw-btn--lg arrival-back" data-slot="button" aria-label="${uiText("workbench.onboarding-renderer.view-project-settings")}" href="${href("/settings/projects")}">${primitives.icon("settings")}<span data-slot="button-label">${uiText("workbench.onboarding-renderer.view-project-settings")}</span></a>`,
+      start: `<a class="mw-btn mw-btn--ghost mw-btn--lg arrival-back" data-slot="button" aria-label="${uiText("workbench.onboarding-renderer.view-project-settings")}" href="/settings/projects">${primitives.icon("settings")}<span data-slot="button-label">${uiText("workbench.onboarding-renderer.view-project-settings")}</span></a>`,
       end: `<button class="mw-btn mw-btn--primary mw-btn--lg" data-slot="button" type="button" data-onboarding-dismiss="update" aria-keyshortcuts="Enter"><span data-slot="button-label">${uiText("workbench.onboarding-renderer.continue-molis-work")}</span><kbd class="mw-btn__key" aria-hidden="true">↵</kbd></button>`,
     });
     return shell.document({
-      title: uiText.text("workbench.onboarding-renderer.molis-work-has-been-updated"), screen: "update", desktopShell, controlToken: options.controlToken ?? "",
-      bodyAttrs: ` data-onboarding-mode="update"`, titlebar: shell.titlebar(desktopShell, { tools: false }), stage, bar,
+      title: uiText.text("workbench.onboarding-renderer.molis-work-has-been-updated"), screen: "update", controlToken: options.controlToken ?? "",
+      bodyAttrs: ` data-onboarding-mode="update"`, titlebar: { tools: false }, stage, bar,
       scripts: `${UI_REQUEST_CLIENT_SCRIPT}${VISUAL_FOUNDATION_CLIENT_SCRIPT}${ARRIVAL_MOTION_CLIENT_SCRIPT}${ONBOARDING_DISMISS_CLIENT_SCRIPT}
 (() => { const mark = document.querySelector('.arrival-titlebar [data-wordmark]'); window.molisArrival?.settleWordmark(mark); })();`,
     });

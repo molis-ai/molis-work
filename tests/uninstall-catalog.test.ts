@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { openTestSqlite, type SqliteDatabase } from "@molis-ai/molis-work-test-kit/sqlite";
 import { assertCurrentCatalog, initializeCatalog, MolisWorkWebServiceManager, RuntimeIntegrationService } from "@molis-ai/molis-work-app-local-host";
-import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
+import { createContextLedgerSchema } from "@molis-ai/molis-work-module-context-ledger";
 import { LocalSqliteStorage } from "@molis-ai/molis-work-storage";
 import { createDesktopUninstallService as createLocalUninstallService } from "@molis-ai/molis-work-app-desktop";
 
@@ -42,7 +42,6 @@ for (const owned of [true, false]) {
       const plan = await service.prepare();
       assert.equal(plan.status, owned ? "no_change" : "conflict");
       assert.equal(plan.user_project_count, owned ? 2 : 0);
-      assert.equal(plan.demo_project_count, 0);
       if (!owned) assert.match(plan.conflicts.join("\n"), /catalog 不属于 Molis Work/);
       assert.deepEqual(await readFile(databasePath), before);
       const after = openTestSqlite(databasePath, { readonly: true });
@@ -90,7 +89,6 @@ test("uninstall preview refuses a catalog.db that has no catalog_meta table: it 
   });
   assert.equal(plan.status, "conflict");
   assert.equal(plan.user_project_count, 0);
-  assert.equal(plan.demo_project_count, 0);
   assert.match(plan.conflicts.join("\n"), /项目 catalog 不属于 Molis Work/);
   assert.doesNotMatch(plan.conflicts.join("\n"), /无法安全读取项目 catalog/);
   assert.equal(untouched, true);
@@ -123,7 +121,7 @@ test("AC-T5-01 and AC-T5-02: the current catalog requires its tables and the che
     await mkdir(projects);
     const catalog = new LocalSqliteStorage(path);
     try {
-      createContextLedger(catalog.db, { initializeSchema: true, authorize: () => false });
+      createContextLedgerSchema(catalog.db);
       initializeCatalog(catalog);
       assert.doesNotThrow(() => assertCurrentCatalog(catalog, path));
       catalog.db.exec("DROP TABLE projects");

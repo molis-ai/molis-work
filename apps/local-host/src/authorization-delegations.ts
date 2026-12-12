@@ -1,6 +1,7 @@
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentDelegationActionChoice, AgentDelegationScope, AgentDelegationState, AuthorizationChange, AuthorizationDetail, AuthorizationEntry } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { workDelegationKey, type WorkDelegationStore } from "@molis-ai/molis-work-service-agent-host";
 import type { MolisWorkLocalHost } from "./project-host.js";
@@ -16,7 +17,7 @@ const version = (state: AgentDelegationState) => JSON.stringify([state.storage_v
 type ActionNames = ReadonlyMap<string, { title: string; provider: string }>;
 const scopeName = (scope: AgentDelegationScope, actions?: ActionNames) => scope.kind === "command-exact" ? scope.workspace_path
   : scope.kind === "mcp-exact" ? scope.tool
-  : actions?.get(JSON.stringify([scope.action.capability_id, scope.action.version, scope.action.provider_id]))?.title ?? scope.action.capability_id;
+  : actions?.get(JSON.stringify([scope.action.capability_id, scope.action.provider_id]))?.title ?? scope.action.capability_id;
 
 function entry(store: WorkDelegationStore, state: AgentDelegationState, uses: ReadonlyMap<string, string>, work?: StoredWork,
   owners?: ReadonlyMap<string, string>, actions?: ActionNames): AuthorizationEntry | undefined {
@@ -24,7 +25,7 @@ function entry(store: WorkDelegationStore, state: AgentDelegationState, uses: Re
   if (!row) return undefined;
   const subject = state.subject, canChange = state.lifecycle === "open" && row.revoked_at === null;
   const status = store.cancellationPending(subject) || state.lifecycle === "ending" ? "settling" : state.lifecycle === "ended" ? "ended"
-    : row.revoked_at ? "revoked" : row.expires_at && Date.parse(row.expires_at) <= store.now() ? "expired" : row.mode === "automatic" ? "active" : "restricted";
+    : row.revoked_at ? "revoked" : row.mode === "automatic" ? "active" : "restricted";
   const executor = subject.executor.plugin_id;
   return { owner: "work-delegation", id: workDelegationKey(subject), expected: version(state), project_id: subject.project_id,
     title: work?.title ?? (subject.kind === "ongoing" ? t.text("workbench.authorization.ongoing-delegation")
@@ -92,7 +93,7 @@ export async function readWorkAuthorization(store: WorkDelegationStore, host: Mo
   const summaries = (candidates: ReadonlyMap<number, Awaited<ReturnType<typeof resolveAssistantDelegationChoices>>["candidates"][number]> = new Map()) =>
     row!.scopes.map((scope, scope_index) => ({
       ...(candidates.get(scope_index) ?? { title: scopeName(scope, resolvedNames?.actions), state: "unavailable" as const,
-        ...(scope.kind !== "action-objects" ? { exact_parameters: scope.input_json } : {}) }),
+        ...(scope.kind !== "action-objects" && redactSecrets(scope.input_json) === scope.input_json ? { exact_parameters: scope.input_json } : {}) }),
       scope_index,
     }));
   if (!context || !choices.length) return { ...view, candidates: summaries(), availability: "unknown" };

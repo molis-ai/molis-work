@@ -6,7 +6,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { fileURLToPath } from "node:url";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { manifestAdvisories, parseJson, type ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
+import { manifestAdvisories, manifestSvgIconPaths, parseJson, type ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
 import { build, type Message, type Plugin } from "esbuild";
 import { studioErrors } from "./errors.js";
 
@@ -350,8 +350,52 @@ async function bundle(root: string, out: string, platforms: readonly { name: str
       result.warnings.push(...built.warnings.map(message));
     }
   }
-  for (const file of ["manifest.json", ...(await readdir(join(root, "locales")).catch(() => [] as string[])).filter(name => name.endsWith(".json")).map(name => "locales/" + name)]) {
-    if (!(await lstat(join(root, file)).catch(() => null))) {
+  // The Manifest, its words and its Agent prompt bodies (`prompts/<id>.md`) go into the package as written; a link is not a file and is not
+  // copied. Nor is a linked `locales/` or `prompts/` folder read (C-03): the folder itself must be a real folder whose real path stays in the draft.
+  const realRoot = await realpath(root);
+  const listed = async (folder: string, suffix: string) => {
+    if (!(await lstat(join(root, folder)).catch(() => null))?.isDirectory()) return [];
+    const real = await realpath(join(root, folder)).catch(() => null);
+    if (real === null || real === realRoot || !inside(realRoot, real)) return [];
+    return (await readdir(join(root, folder)).catch(() => [] as string[])).filter(name => name.endsWith(suffix)).map(name => folder + "/" + name);
+  };
+  const listedTree = async (folder: string): Promise<string[]> => {
+    const start = join(root, folder);
+    if (!(await lstat(start).catch(() => null))?.isDirectory()) return [];
+    const realStart = await realpath(start).catch(() => null);
+    if (realStart === null || realStart === realRoot || !inside(realRoot, realStart)) return [];
+    const collected: string[] = [];
+    const walk = async (relDir: string): Promise<void> => {
+      const entries = (await readdir(join(root, relDir)).catch(() => [] as string[])).sort();
+      for (const name of entries) {
+        const relPath = `${relDir}/${name}`;
+        const fullPath = join(root, relPath);
+        const info = await lstat(fullPath).catch(() => null);
+        if (!info || info.isSymbolicLink()) continue;
+        const realPath = await realpath(fullPath).catch(() => null);
+        if (realPath === null || !inside(realStart, realPath)) continue;
+        if (info.isDirectory()) await walk(relPath);
+        else if (info.isFile()) collected.push(relPath);
+      }
+    };
+    await walk(folder);
+    return collected;
+  };
+  const manifestRaw = await readFile(join(root, "manifest.json"), "utf8").catch(() => null);
+  const parsedManifest = manifestRaw ? parseJson<{ ui?: Parameters<typeof manifestSvgIconPaths>[0]["ui"] } | null>(manifestRaw, null) : null;
+  const declaredSvgIcons: string[] = [];
+  if (parsedManifest && typeof parsedManifest === "object" && parsedManifest.ui && typeof parsedManifest.ui === "object") {
+    for (const svgPath of manifestSvgIconPaths(parsedManifest as Parameters<typeof manifestSvgIconPaths>[0])) {
+      const fullPath = join(root, svgPath);
+      const info = await lstat(fullPath).catch(() => null);
+      if (!info || info.isSymbolicLink() || !info.isFile()) continue;
+      const realPath = await realpath(fullPath).catch(() => null);
+      if (realPath === null || !inside(realRoot, realPath)) continue;
+      declaredSvgIcons.push(svgPath);
+    }
+  }
+  for (const file of new Set(["manifest.json", ...await listed("locales", ".json"), ...await listed("prompts", ".md"), ...await listedTree("skills"), ...declaredSvgIcons])) {
+    if (!(await lstat(join(root, file)).catch(() => null))?.isFile()) {
       if (file === "manifest.json") result.errors.push({ code: "manifest_missing", file, text: "缺少 manifest.json" });
       continue;
     }

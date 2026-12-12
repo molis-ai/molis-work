@@ -13,29 +13,6 @@ import type {
   GovernanceProvenanceApi,
 } from "./contract/governance-collaboration.js";
 
-const GOAL_TREE_ITEM_KEYS = new Set([
-  "item_id",
-  "kind",
-  "operation",
-  "payload",
-  "source_refs",
-  "reason",
-  "explanation",
-  "confidence",
-  "affected_objects",
-  "requires_user_confirmation",
-  "supersedes_item_id",
-]);
-const GOAL_TREE_GOAL_KEYS = new Set([
-  "title", "outcome", "why", "business_logic", "priority", "goal_id", "requirements",
-]);
-const GOAL_TREE_RELATION_CREATE_KEYS = new Set([
-  "from_goal_id", "to_goal_id", "type", "reason",
-]);
-const GOAL_TREE_RELATION_DEACTIVATE_KEYS = new Set([
-  "from_goal_id", "to_goal_id", "type", "reason", "relation_id",
-]);
-const GOAL_TREE_REQUIREMENT_KEYS = new Set(["requirement_id", "statement", "human_decision_required"]);
 const GOAL_TREE_WRITE_AFFECTED_OBJECT_TYPES = new Set<ProposalAffectedObject["object_type"]>([
   "goal",
   "relation",
@@ -150,18 +127,6 @@ export class GoalTreeProposalNormalizer {
     };
   }
   
-  private rejectUnknownKeys(
-    value: Record<string, unknown>,
-    allowed: Set<string>,
-    code: TreeErrorCode,
-    label: string,
-  ): void {
-    const unexpected = Object.keys(value).filter((key) => !allowed.has(key));
-    if (unexpected.length) {
-      throw treeErrors[code](`${label}不能使用未许可字段：${unexpected.join("、")}`);
-    }
-  }
-
   private parseGoalTreeWriteItem(item: unknown, itemIndex: number): {
     item_id?: string;
     kind: "goal" | "relation";
@@ -175,7 +140,6 @@ export class GoalTreeProposalNormalizer {
       throw treeErrors["goals.goal_tree_proposal.kind_invalid"](`第 ${itemIndex + 1} 个条目只能是 goal（create）或 relation（part_of/depends_on 的 create/deactivate）`);
     }
     const raw = item as Record<string, unknown>;
-    this.rejectUnknownKeys(raw, GOAL_TREE_ITEM_KEYS, "goals.goal_tree_proposal.payload_unknown", `第 ${itemIndex + 1} 个条目`);
     if (raw.kind !== "goal" && raw.kind !== "relation") {
       throw treeErrors["goals.goal_tree_proposal.kind_invalid"](`第 ${itemIndex + 1} 个条目只能是 goal（create）或 relation（part_of/depends_on 的 create/deactivate）`);
     }
@@ -241,7 +205,6 @@ export class GoalTreeProposalNormalizer {
   }
 
   private goalCreatePayload(payload: Record<string, unknown>, itemIndex: number): GoalTreeGoalCreatePayload {
-    this.rejectUnknownKeys(payload, GOAL_TREE_GOAL_KEYS, "goals.goal_tree_proposal.payload_unknown", `第 ${itemIndex + 1} 个 Goal 条目`);
     const location = `第 ${itemIndex + 1} 个 Goal 条目`;
     if (!Object.prototype.hasOwnProperty.call(payload, "title")) {
       throw treeErrors["goals.goal_tree_proposal.goal_title_required"](`${location}需要标题`);
@@ -285,7 +248,6 @@ export class GoalTreeProposalNormalizer {
         throw treeErrors["goals.goal_tree_proposal.payload_shape_invalid"](`${location}的要求必须是对象`);
       }
       const row = requirement as Record<string, unknown>;
-      this.rejectUnknownKeys(row, GOAL_TREE_REQUIREMENT_KEYS, "goals.goal_tree_proposal.payload_unknown", `第 ${itemIndex + 1} 个 Goal 要求`);
       if (typeof row.statement !== "string" || !row.statement.trim()) {
         throw treeErrors["goals.goal_tree_proposal.payload_shape_invalid"](`${location}的第 ${requirementIndex + 1} 条要求 statement 必须是非空字符串`);
       }
@@ -307,9 +269,11 @@ export class GoalTreeProposalNormalizer {
     return result;
   }
 
+  /** A relation's reason is optional (BP goals relation reason optional); given, it is text. */
   private relationReason(payload: Record<string, unknown>, location: string): string {
-    if (typeof payload.reason !== "string" || !payload.reason.trim()) {
-      throw treeErrors["goals.goal_tree_proposal.relation_required"](`${location}的 reason 必须是非空字符串`);
+    if (payload.reason == null) return "";
+    if (typeof payload.reason !== "string") {
+      throw treeErrors["goals.goal_tree_proposal.payload_shape_invalid"](`${location}的 reason 必须是字符串`);
     }
     return payload.reason;
   }
@@ -322,16 +286,14 @@ export class GoalTreeProposalNormalizer {
   }
 
   private relationCreatePayload(payload: Record<string, unknown>, itemIndex: number): GoalTreeRelationCreatePayload {
-    this.rejectUnknownKeys(payload, GOAL_TREE_RELATION_CREATE_KEYS, "goals.goal_tree_proposal.payload_unknown", `第 ${itemIndex + 1} 个关系条目`);
     const location = `第 ${itemIndex + 1} 个关系条目`;
     const missing = [
       ...(typeof payload.from_goal_id !== "string" || !payload.from_goal_id.trim() ? ["from_goal_id"] : []),
       ...(typeof payload.to_goal_id !== "string" || !payload.to_goal_id.trim() ? ["to_goal_id"] : []),
       ...(!Object.prototype.hasOwnProperty.call(payload, "type") ? ["type"] : []),
-      ...(typeof payload.reason !== "string" || !payload.reason.trim() ? ["reason"] : []),
     ];
     if (missing.length) {
-      throw treeErrors["goals.goal_tree_proposal.relation_required"](`${location}缺少字段：${missing.join("、")}。规范格式示例：{"from_goal_id":"child-goal","to_goal_id":"parent-goal","type":"part_of","reason":"组成父结果"}；part_of 方向是子 Goal → 父 Goal。`);
+      throw treeErrors["goals.goal_tree_proposal.relation_required"](`${location}缺少字段：${missing.join("、")}。规范格式示例：{"from_goal_id":"child-goal","to_goal_id":"parent-goal","type":"part_of","reason":"组成父结果（可省）"}；part_of 方向是子 Goal → 父 Goal。`);
     }
     if (typeof payload.from_goal_id !== "string" || typeof payload.to_goal_id !== "string") {
       throw treeErrors["goals.goal_tree_proposal.payload_shape_invalid"](`${location}的 from_goal_id 和 to_goal_id 必须是字符串`);
@@ -345,7 +307,6 @@ export class GoalTreeProposalNormalizer {
   }
 
   private relationDeactivatePayload(payload: Record<string, unknown>, itemIndex: number): GoalTreeRelationDeactivatePayload {
-    this.rejectUnknownKeys(payload, GOAL_TREE_RELATION_DEACTIVATE_KEYS, "goals.goal_tree_proposal.payload_unknown", `第 ${itemIndex + 1} 个关系条目`);
     const location = `第 ${itemIndex + 1} 个关系条目`;
     const reason = this.relationReason(payload, location);
     const hasRelationId = Object.prototype.hasOwnProperty.call(payload, "relation_id");
@@ -367,7 +328,7 @@ export class GoalTreeProposalNormalizer {
       ...(!hasType ? ["type"] : []),
     ];
     if (missing.length) {
-      throw treeErrors["goals.goal_tree_proposal.relation_required"](`${location}停用关系需要 relation_id 和 reason，或完整的 from_goal_id、to_goal_id、type 和 reason`);
+      throw treeErrors["goals.goal_tree_proposal.relation_required"](`${location}停用关系需要 relation_id，或完整的 from_goal_id、to_goal_id 和 type；reason 可省`);
     }
     if (typeof payload.from_goal_id !== "string" || typeof payload.to_goal_id !== "string") {
       throw treeErrors["goals.goal_tree_proposal.payload_shape_invalid"](`${location}的 from_goal_id 和 to_goal_id 必须是字符串`);

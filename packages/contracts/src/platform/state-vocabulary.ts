@@ -1,13 +1,4 @@
-import type { ContractDescriptor } from "./package.js";
 import type { StateRingFamily } from "./ui-state-rings.js";
-
-export const stateVocabularyContract = {
-  contractId: "io.molis.work.platform.state-vocabulary.v1",
-  kind: "platform",
-  schemaVersion: 1,
-  maturity: "partial",
-  ssot: "specs/state-machine-platform/spec.md",
-} as const satisfies ContractDescriptor;
 
 export interface PlatformStateVocabulary {
   readonly owner: string;
@@ -23,7 +14,7 @@ export const STATE_VOCABULARIES = {
     states: { installed: "idle", running: "running", disabled: "paused", crashed: "failed", quarantined: "blocked", uninstalled: "archived" },
   },
   connectorConnection: {
-    owner: "connector-host", public: true, consumer: "services/connector-host",
+    owner: "local-host", public: true, consumer: "services/connector-host",
     states: { connected: "connected", reauth_required: "answer", disconnected: "disconnected" },
   },
   agentRun: {

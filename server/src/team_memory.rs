@@ -106,6 +106,14 @@ async fn mutate(
         _ => return Err(Failure(404, "NOT_FOUND")),
     };
     fields(input, expected)?;
+    // This boundary only admits an explicitly chosen publication, never attached owner data.
+    require(
+        input
+            .as_object()
+            .is_some_and(|row| row.len() == expected.len()),
+        400,
+        "INVALID_FIELDS",
+    )?;
     require(
         input["teamId"].as_str() == Some(team.id.as_str()),
         409,
@@ -206,7 +214,11 @@ pub(crate) async fn handle(mut req: Request, env: Env, trace: &mut Trace) -> Api
         let mut page = changes(&db, &space, &url).await?;
         page["viewerUserId"] = json!(user.id);
         page["teamId"] = json!(team.id);
-        page["canManage"] = json!(!team.read_only() && team.grant("work.memory.manage").is_ok());
+        page["canManage"] = json!(
+            write_mode::writable(&env)?
+                && !team.read_only()
+                && team.grant("work.memory.manage").is_ok()
+        );
         page
     } else if method == Method::Post {
         let action = url

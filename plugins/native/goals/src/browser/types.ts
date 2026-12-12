@@ -1,14 +1,13 @@
 import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 
 /**
- * Types the Goals page client shares (specs/page-client-lifecycle). The page runs in the workbench the shell draws; what the
- * shell gives is `PageHost` (page.ts), and the globals below are the ones the workbench page installs before any client runs.
+ * Types the Goals browser client shares: runs inside the plugin's opaque `srcdoc` frame (`factory.ts`) with the
+ * standard `UiPluginClientHost` ports and the shared request helper installed by the frame runtime.
  */
 declare global {
   /** The page's one request helper (packages/ui-host). */
   var molisWorkRequest: UiRequest;
   /** Turns an address inside the project into the one the page navigates to (the desktop shell adds its own marks). */
-  var molisWorkNavigationUrl: (url: string) => string;
 }
 
 /** A Goal as the page's data lists it. */

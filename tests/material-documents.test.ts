@@ -6,6 +6,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { contextFileSkip } from "@molis-ai/molis-work-contracts/services/materials";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { createPagesActionHandlers, createPagesContentHandlers, ownPagesStores, pagesActions, pagesManifest, PAGES_ACTION_PERMISSIONS, preparePagesImport } from "@molis-ai/molis-work-plugin-pages";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
@@ -29,6 +30,20 @@ test("the shared document reader returns semantic content; Pages separately owns
   assert.deepEqual(prepared.documents.map(document => document.key), ["document-1", "document-2"]);
   assert.equal(prepared.documents[1]!.title, "标题"); assert.match(JSON.stringify(prepared.documents[0]!.body), /"type":"strong"/);
   assert.throws(() => preparePagesImport({ ...materials, documents: [{ ...materials.documents[0]!, coverage: { status: "partial", issues: [], truncated: true } }] }), /截断/);
+});
+
+test("SLIM-20-L1 reads each of 105 selected documents", async () => {
+  const input = Array.from({ length: 105 }, (_, i) => ({ file_name: `note-${i}.txt`, bytes: Buffer.from(`row ${i}`) }));
+  const result = await readMaterialDocuments(input);
+  assert.deepEqual(result.documents.map(item => [item.name, item.content]), input.map(item => [item.file_name, item.bytes.toString()]));
+});
+
+test("SLIM-20-L1o plain material uploads keep all bytes beyond both the old upload and expanded-archive budgets", async () => {
+  const prefix = "a".repeat(10 * 1024 * 1024);
+  const bodies = [prefix + "尾甲", prefix + "尾乙"];
+  const batch = await readMaterialUploads(bodies.map((body, i) => ({ file_name: `plain-${i}.txt`, data_base64: Buffer.from(body).toString("base64") })));
+  assert.deepEqual(batch.documents.map(item => item.content), bodies);
+  assert.deepEqual(batch.documents.map(item => item.coverage.truncated), [false, false]);
 });
 
 test("DOCX/ZIP parsing cancellation and timeout release the real worker and do not poison later imports", async () => {
@@ -106,4 +121,10 @@ test("decoded archive text also obeys the aggregate output bound without returni
   const bytes = zipSync({ "a.txt": text, "b.txt": text, "c.txt": text }, { level: 6 });
   assert.ok(bytes.length < 10 * 1024 * 1024);
   await assert.rejects(readMaterialDocuments([{ file_name: "expanded.zip", bytes }]), /正文合计不能超过 20 MiB/);
+});
+
+test("contextFileSkip allows OOXML .xlsx and .pptx files while marking legacy .xls unreadable", () => {
+  assert.equal(contextFileSkip("report.xlsx"), null);
+  assert.equal(contextFileSkip("slides.pptx"), null);
+  assert.equal(contextFileSkip("legacy.xls"), "unreadable");
 });

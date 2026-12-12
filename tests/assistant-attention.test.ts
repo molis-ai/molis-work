@@ -1,3 +1,4 @@
+import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -13,13 +14,14 @@ installHostUiText();
 import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-host";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService, holdingRule } from "../apps/local-host/dist/assistant/assistant-service.js";
-import { assistantAuthority } from "@molis-ai/molis-work-app-local-host";
+import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ASSISTANT_FOLLOW_UP_ACTIONS, ASSISTANT_RULE_ACTIONS, registerAssistantRuleActions } from "../apps/local-host/dist/assistant/assistant-rule-actions.js";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 
 const rule = (partial: Partial<AssistantRule>): AssistantRule => ({ rule_id: "r", kind: "quiet", surfaces: [], except: [], label: "规则", enabled: true, created_at: "2026-09-28T00:00:00.000Z", ...partial });
 
@@ -52,17 +54,17 @@ function reply(text = "好的。"): Response {
 
 test("a round that finishes while the person is elsewhere raises one notice; their rule holds it where it applies; nothing repeats", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-attention-"));
-  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const project = { project_id: "board", storage_key: "memory:project" };
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
   const modelEndpoint = await loopbackModel(t, async () => { await gate; return reply(); });
-  const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-attention-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-attention-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, authority: async work => assistantAuthority(local, work, () => new Set()), projectTitle: async () => "项目" }, "web-user");
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目" }, "web-user");
   try {
     service.followUps.saveRule({ kind: "quiet", surfaces: ["pages"], except: ["failed"], label: "写文档时不提醒，失败除外" });
     const sent = await service.send({ text: "整理一下", request_id: "req-attention-1" }, { project_ref: project });
@@ -73,35 +75,43 @@ test("a round that finishes while the person is elsewhere raises one notice; the
     const onPages = service.notices.notices("pages");
     assert.equal(onPages.length, 1);
     assert.equal(onPages[0]!.kind, "completed");
-    assert.deepEqual(onPages[0]!.held, { rule_id: service.followUps.rules()[0]!.rule_id, reason: "写文档时不提醒，失败除外" }, "on Pages the person's rule holds it");
+    assert.deepEqual(onPages[0]!.held, { rule_id: service.followUps.rules()[0]!.rule_id, kind: "quiet", label: "写文档时不提醒，失败除外" }, "on Pages the person's rule holds it");
     assert.equal(service.notices.notices("coding")[0]!.held, undefined, "elsewhere it comes through");
     await service.list(); await service.list();
     assert.equal(service.notices.notices("coding").length, 1, "seeing the same state again raises nothing more");
     // A temporary pause holds it everywhere; removing the pause leaves the long-term rule as it was.
     const [, pause] = service.followUps.saveRule({ kind: "pause", surfaces: [], except: ["failed"], until: new Date(Date.now() + 3600_000).toISOString(), label: "这次先别提醒" });
-    assert.equal(service.notices.notices("coding")[0]!.held?.reason, "这次先别提醒");
+    assert.equal(service.notices.notices("coding")[0]!.held?.label, "这次先别提醒");
     service.followUps.removeRule(pause!.rule_id);
     assert.equal(service.notices.notices("coding")[0]!.held, undefined);
-    assert.equal(service.notices.notices("pages")[0]!.held?.reason, "写文档时不提醒，失败除外");
+    assert.equal(service.notices.notices("pages")[0]!.held?.label, "写文档时不提醒，失败除外");
     assert.equal(service.notices.settleNotices({ work_id: sent.work.work_id }, "seen"), 1);
     assert.deepEqual(service.notices.notices("coding"), [], "seen is settled");
     assert.throws(() => service.followUps.saveRule({ kind: "pause", surfaces: [], except: [], label: "没有结束时间" }), /结束时间/);
-    assert.throws(() => service.followUps.saveRule({ kind: "quiet", surfaces: ["pages"], except: [], label: "" }), /说法/);
+    // The words are display only (CQ §8 R4): a rule without them is kept, told apart by its kind, and named from it.
+    const unnamed = service.followUps.saveRule({ kind: "quiet", surfaces: ["pages"], except: [], label: "  " }).at(-1)!;
+    assert.deepEqual([unnamed.kind, unnamed.label], ["quiet", undefined]);
+    service.followUps.removeRule(unnamed.rule_id);
+    // Decision 91: the person's words for a rule are kept as written, however long.
+    const said = `写文档时不提醒 🟢\n${"除非很急".repeat(200)}`;
+    const rule = service.followUps.saveRule({ kind: "quiet", surfaces: ["pages"], except: [], label: ` ${said} ` }).at(-1)!;
+    assert.equal(rule.label, said);
+    service.followUps.removeRule(rule.rule_id);
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });
 
 test("a new work whose round fails at once, before anything looked, still raises its failure; a quiet rule with the failure exception lets it through", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-attention-fail-"));
-  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const project = { project_id: "board", storage_key: "memory:project" };
   // The model cannot be reached: the round fails straight away (seen with an unreachable model address).
   const modelEndpoint = await loopbackModel(t, async () => { throw new TypeError("fetch failed"); });
-  const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-attention-fail-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-attention-fail-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, authority: async work => assistantAuthority(local, work, () => new Set()), projectTitle: async () => "项目" }, "web-user");
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目" }, "web-user");
   try {
     service.followUps.saveRule({ kind: "quiet", surfaces: ["pages"], except: ["failed"], label: "写文档时不提醒，失败除外" });
     const sent = await service.send({ text: "整理一下", request_id: "req-attention-fail" }, { project_ref: project });
@@ -120,9 +130,9 @@ test("the person's rules are the Assistant's own actions: found by agents, addin
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-rules-"));
   try {
     const actions = new ActionService();
-    const service = new AssistantService(new AssistantStore(new DatabaseSync(":memory:")), { pages: async () => ["home", "pages"], host: async () => { throw new Error("not used"); }, authority: async () => { throw new Error("not used"); } }, "web-user");
+    const service = new AssistantService(new AssistantStore(new DatabaseSync(":memory:")), { personalSpace, pages: async () => ["home", "pages"], host: async () => { throw new Error("not used"); }, authority: async () => { throw new Error("not used"); } }, "web-user");
     registerAssistantRuleActions(actions, () => service, home);
-    const caller = { actor_id: "web-user", actor_kind: "runtime" as const, project_id: null, audience: "agent" as const, principal: { kind: "assistant" as const }, permissions: [] };
+    const caller = { actor_id: "web-user", project_id: null, audience: "agent" as const, principal: { kind: "assistant" as const }, permissions: [] };
     const found = actions.discover(caller).filter(view => view.provider.provider_id === "system.assistant.rules" && view.capability_id.startsWith("assistant.rules."));
     assert.deepEqual(found.map(view => [view.capability_id, view.operation]).sort(), [["assistant.rules.add", "command"], ["assistant.rules.list", "query"], ["assistant.rules.remove", "command"]]);
     const added = await actions.invoke(caller, ASSISTANT_RULE_ACTIONS.add, { kind: "quiet", surfaces: ["pages"], except: ["failed"], label: "写文档时不要提醒，失败除外" }) as { rules: AssistantRule[] };
@@ -144,9 +154,9 @@ test("RAC-1602 RAC-1603: adding a timed round outside a work and removing anothe
   try {
     const actions = new ActionService();
     const store = new AssistantStore(new DatabaseSync(":memory:"));
-    const service = new AssistantService(store, { pages: async () => ["home", "pages"], host: async () => { throw new Error("not used"); }, authority: async () => { throw new Error("not used"); } }, "web-user");
+    const service = new AssistantService(store, { personalSpace, pages: async () => ["home", "pages"], host: async () => { throw new Error("not used"); }, authority: async () => { throw new Error("not used"); } }, "web-user");
     registerAssistantRuleActions(actions, () => service, home);
-    const person = { actor_id: "web-user", actor_kind: "runtime" as const, project_id: null, audience: "agent" as const, principal: { kind: "assistant" as const }, permissions: [] };
+    const person = { actor_id: "web-user", project_id: null, audience: "agent" as const, principal: { kind: "assistant" as const }, permissions: [] };
     // RAC-1602: a person, or an MCP client, calls "add a timed round" outside a work; the handler refuses before touching the service.
     const addError = await actions.invoke(person, ASSISTANT_FOLLOW_UP_ACTIONS.add, { text: "提醒我看一眼", at: new Date(Date.now() + 3_600_000).toISOString(), label: "一小时后" })
       .then(() => null, (error: unknown) => error);
@@ -173,4 +183,22 @@ test("RAC-1602 RAC-1603: adding a timed round outside a work and removing anothe
   } finally {
     await rm(home, { recursive: true, force: true });
   }
+});
+
+test("P1-10 / localhost-05 assistant attention rules persist past 50 without silently dropping rule #1", () => {
+  const store = new AssistantStore(new DatabaseSync(":memory:"));
+  const service = new AssistantService(store, {
+    personalSpace,
+    pages: async () => ["home", "pages"],
+    host: async () => new AgentHost({ reviews: new AgentReviewQueue() }),
+    authority: async () => { throw new Error("unused"); },
+    projectTitle: async () => "项目",
+  }, "web-user");
+  let rules: ReturnType<typeof service.followUps.saveRule> = [];
+  for (let i = 1; i <= 55; i += 1) {
+    rules = service.followUps.saveRule({ kind: "quiet", surfaces: ["pages"], except: [], label: `规则 ${i}` });
+  }
+  assert.equal(rules.length, 55, "51st-55th attention rules must not silently evict older rules");
+  assert.equal(rules[0]?.label, "规则 1");
+  assert.equal(rules[54]?.label, "规则 55");
 });

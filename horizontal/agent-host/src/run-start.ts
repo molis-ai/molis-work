@@ -1,10 +1,10 @@
 import { agentErrors } from "./errors.js";
-import { directoryInputOnly, type RunDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
+import { directoryReadOnly, type RunDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { assertChildRoleTools, childRoleToolsFit } from "./child-role-tools.js";
 import { isAgentTool } from "./tool-catalog.js";
 import type { UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
 import { requireSynchronous, type ActionReference, type ActionSkillRound, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import { skillRefKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
+import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { currentCharacterMatches } from "./character-import.js";
 import { characterMatchesSelection } from "@molis-ai/molis-work-contracts/modules/characters";
 import type {
@@ -13,7 +13,7 @@ import type {
   AgentRoleDeclaration,
   AgentRoleExecution,
 } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { BUSINESS_HOST_TOOLS, BUSINESS_SUBAGENT_HOST_TOOLS, orderPromptsByLayer } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { BUSINESS_HOST_TOOLS, BUSINESS_SUBAGENT_HOST_TOOLS, SUBMIT_RESULT_TOOL, orderPromptsByLayer } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type {
   AgentActionClient,
   AgentActionOffer,
@@ -32,6 +32,7 @@ import type {
   AgentSubagentWorkspace,
   AgentWorkingDirectory,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { effectiveCompactionAboveTokens } from "./adapters/prologue-frozen.js";
 import { SUGGEST_HOST_TOOL } from "./adapters/prologue-action-tools.js";
 import type { AgentStartAuthority } from "./index.js";
 
@@ -76,6 +77,9 @@ function declaredSidePrompt(authority: PromptAuthority, promptId: string | undef
  *
  * The reply language, when the Host gives one, comes after all of them: it is the
  * Host's word about this round, in no layer a package or a project can reorder.
+ * It is marked `round_tail`, so the runtime sends it at the end of the round's
+ * dynamic system part and the cached instructions stay the same whatever the
+ * language (decision 92 ⑤).
  *
  * The task is not here. It travels as its own argument, because it is what the
  * user typed this time and nothing in a package may stand in for it.
@@ -105,7 +109,7 @@ export function composeRolePrompts(
   const prompts: AgentFrozenRole["prompts"] = orderPromptsByLayer([...own, ...project]).map(prompt => ({
     ...prompt, position: prompt.layer === "project" || prompt.layer === "task" ? "after_character" : undefined,
   }));
-  if (authority.reply_language) prompts.push({ ...authority.reply_language.prompt, position: "after_character" });
+  if (authority.reply_language) prompts.push({ ...authority.reply_language.prompt, position: "round_tail" });
   return prompts;
 }
 
@@ -116,6 +120,10 @@ export function composeRolePrompts(
 export function assertKnownRoleTools(role: AgentRoleDeclaration, manifest: AgentManifest): void {
   const children = manifest.subagents?.parent_role_ids.includes(role.role_id)
     ? manifest.subagents.roles.filter(child => !child.parent_role_ids || child.parent_role_ids.includes(role.role_id)) : [];
+  if (Boolean(role.host_tools?.includes(SUBMIT_RESULT_TOOL)) !== (role.result_schema?.type === "object")
+    || children.some(child => child.host_tools?.includes(SUBMIT_RESULT_TOOL))) {
+    throw agentErrors.role_tool_unknown(`角色 ${role.role_id} 的结果工具须与本角色的提交契约一起声明`);
+  }
   const unknown = [role, ...children].flatMap(item => item.host_tools ?? []).find(tool => !isAgentTool(tool));
   if (unknown !== undefined) throw agentErrors.role_tool_unknown(`角色 ${role.role_id} 声明的工具 ${unknown} 不在 Agent 工具全集里`);
 }
@@ -165,15 +173,16 @@ function frozenActionClient(source: AgentActionClient, validateCharacter: (() =>
         assertCurrent: () => { validateCharacter?.(); held.assertCurrent(); } };
     } } : {}),
     invoke: async (ref, input, signal, memorySelection, review) => { validateCharacter?.(); return source.invoke(ref, input, signal, memorySelection, review); },
+    ...(source.budgetSkills ? { budgetSkills: source.budgetSkills.bind(source) } : {}),
   };
 }
 
-/** One of the Host's own worktrees of the output, as the Host verified it when a round or session asked for one. */
+/** One of the Host's own worktrees of the default directory, as the Host verified it when a round or session asked for one. */
 export interface AgentHostWorktree { worktree_id: string; canonical_path: string }
 
 /**
- * The Host's worktrees, read only when a request names a directory other than the output or hands children their own: reading them
- * runs Git, and most rounds work in the output.
+ * The Host's worktrees, read only when a request names a directory other than a read-write folder or hands children their own: reading
+ * them runs Git, and most rounds work in a folder of the project.
  */
 export async function worktreesFor(authority: AgentStartAuthority, directory: AgentWorkingDirectory | undefined, children = 0): Promise<readonly AgentHostWorktree[]> {
   const needed = children > 0 || directory !== undefined && !authority.authorizedDirectories.includes(directory.canonical_path);
@@ -181,16 +190,19 @@ export async function worktreesFor(authority: AgentStartAuthority, directory: Ag
 }
 
 /**
- * Where a round or a session may work (specs/shared-sources-and-surfaces §3, SSC-15): the project's output, or one of the Host's own
- * worktrees of it. A folder of the project that is only an input is read, never run in; any other directory was never authorized.
+ * Where a round or a session may work (batch 113 D-10, SSC-15): a read-write folder of the project, or one of the Host's own worktrees of
+ * its default directory. A folder the person set read-only is read, never run in; any other directory was never authorized.
  */
 export function placeOf(directory: AgentWorkingDirectory | undefined, authority: AgentStartAuthority, worktrees: readonly AgentHostWorktree[], refusal: string): RunDirectories["execution"] {
   if (directory?.realpath_verified) {
-    if (authority.authorizedDirectories.includes(directory.canonical_path)) return { kind: "output" };
+    if (authority.authorizedDirectories.includes(directory.canonical_path)) {
+      const folder = authority.directories?.folders.find(item => item.canonical_path === directory.canonical_path);
+      return { kind: "folder", workspace_id: folder?.workspace_id ?? authority.directories?.default.workspace_id ?? directory.canonical_path };
+    }
     const tree = worktrees.find(item => item.canonical_path === directory.canonical_path);
     if (tree) return { kind: "worktree", worktree_id: tree.worktree_id };
-    const input = authority.directories?.inputs.find(item => item.canonical_path === directory.canonical_path);
-    if (input) throw directoryInputOnly(input.workspace_id);
+    const readOnly = authority.directories?.folders.find(item => item.access === "read" && item.canonical_path === directory.canonical_path);
+    if (readOnly) throw directoryReadOnly(readOnly.workspace_id);
   }
   throw agentErrors.directory_unauthorized(refusal);
 }
@@ -198,7 +210,9 @@ export function placeOf(directory: AgentWorkingDirectory | undefined, authority:
 /** Where the round works, frozen into its record from the folders the Host read for it; none for a round without a directory. */
 export function runDirectoriesOf(authority: AgentStartAuthority, place: RunDirectories["execution"] | undefined): RunDirectories | undefined {
   const folders = authority.directories;
-  return place && folders ? { directories_revision: folders.revision, output: folders.output.workspace_id, inputs: folders.inputs.map(item => item.workspace_id), execution: place } : undefined;
+  return place && folders ? { directories_revision: folders.revision, default: folders.default.workspace_id,
+    read_write: folders.folders.filter(item => item.access === "read_write").map(item => item.workspace_id),
+    read: folders.folders.filter(item => item.access === "read").map(item => item.workspace_id), execution: place } : undefined;
 }
 
 /** The role is declared, the runtime carries what it needs, and the request's workspace is the one the role declares. */
@@ -272,9 +286,12 @@ export function selectStartCharacter(role: AgentRoleDeclaration, request: AgentS
   }
   if (character && request.character_skill_ids !== undefined) {
     const ids = request.character_skill_ids;
-    if (!Array.isArray(ids) || ids.length > 200 || new Set(ids).size !== ids.length || ids.some(id => typeof id !== "string" || !character!.import_snapshot?.skills.some(skill => skill.id === id))) throw new Error("本轮选择的 Skill 不在本轮角色中");
+    if (!Array.isArray(ids)) throw new Error("本轮选择的 Skill 不在本轮角色中");
+    const selected = new Set(ids), snapshot = character.import_snapshot;
+    const skills = snapshot?.skills.filter(skill => selected.has(skill.id)) ?? [];
+    if (selected.size !== ids.length || skills.length !== ids.length) throw new Error("本轮选择的 Skill 不在本轮角色中");
     // Keep only selected skill bodies in this Run's immutable record.
-    if (character.import_snapshot) character.import_snapshot.skills = character.import_snapshot.skills.filter(skill => ids.includes(skill.id));
+    if (snapshot) snapshot.skills = skills;
   }
   return { character, hostTools };
 }
@@ -316,12 +333,14 @@ interface ActionSource {
   skillRound: ActionSkillRound;
 }
 
-function assertActionsSupported(source: ActionSource): asserts source is ActionSource & { authority: Required<Pick<AgentStartAuthority, "actions">> } {
+type SupportedActionSource = ActionSource & { authority: Required<Pick<AgentStartAuthority, "actions">> };
+
+function assertActionsSupported(source: ActionSource): asserts source is SupportedActionSource {
   if (!source.adapter.descriptor.supports_action_tools || !source.authority.actions) throw agentErrors.capability_unavailable("当前执行引擎尚未接入动作服务");
 }
 
-async function grantedActions(source: ActionSource): Promise<AgentActionClient> {
-  assertActionsSupported(source);
+/** The Host's grant for a source its caller has already checked with `assertActionsSupported`. */
+async function grantedActions(source: SupportedActionSource): Promise<AgentActionClient> {
   return source.authority.actions(source.runtimeId, source.validateCharacter, source.session, source.skillRound, source.memory);
 }
 
@@ -330,15 +349,15 @@ export async function frozenActions(source: ActionSource, actionRefs: readonly E
   if (!actionRefs.length) return undefined;
   const { execution, validateCharacter } = source;
   assertActionsSupported(source);
-  const key = (ref: { capability_id: string; version: number; provider_id: string }) => JSON.stringify([ref.capability_id, ref.version, ref.provider_id]);
+  const key = (ref: { capability_id: string; provider_id: string }) => JSON.stringify([ref.capability_id, ref.provider_id]);
   if (character?.action_tools && actionRefs.some(ref => !character.action_tools!.some(allowed => key(allowed) === key(ref)))) {
     throw agentErrors.role_execution_exceeded("所选能力超出了这个 Character 的工具范围");
   }
   const client = frozenActionClient(await grantedActions(source), validateCharacter);
   const directory = await client.discover();
   const tools = actionRefs.map(ref => {
-    const view = directory.find(view => view.capability_id === ref.capability_id && view.version === ref.version && view.provider.provider_id === ref.provider_id);
-    if (!view || !view.action.audiences.includes("agent")) throw agentErrors.capability_unavailable("原能力、版本或提供方已不可用，或尚未授权给内置 Agent");
+    const view = directory.find(view => view.capability_id === ref.capability_id && view.provider.provider_id === ref.provider_id);
+    if (!view || !view.action.audiences.includes("agent")) throw agentErrors.capability_unavailable("原能力或提供方已不可用，或尚未授权给内置 Agent");
     if (!view.availability.available) throw agentErrors.capability_unavailable(view.availability.reason);
     if (execution !== "workspace-write" && execution !== "operate" && view.operation !== "query") throw agentErrors.role_execution_exceeded("当前执行方式只允许查询能力，请移除操作能力或更换执行方式");
     return structuredClone(view);
@@ -346,12 +365,17 @@ export async function frozenActions(source: ActionSource, actionRefs: readonly E
   return { tools, client };
 }
 
-/** The gateway replaces per-action tools for business roles: the directory is read at each call, never frozen here. */
+/** The gateway replaces per-action tools for business roles and read-only project roles (D-23): the directory is read at each call, never frozen here. */
 export async function frozenGateway(source: ActionSource, workspace: string): Promise<FrozenRole["action_gateway"]> {
-  if (workspace !== "business") throw agentErrors.capability_unavailable("能力网关只用于业务角色");
+  if (workspace !== "business" && source.execution !== "read-only") throw agentErrors.capability_unavailable("能力网关只用于业务角色或只读角色");
   const { validateCharacter } = source;
+  assertActionsSupported(source);
   const granted = await grantedActions(source);
-  return { operate: source.execution === "operate", client: {
+  if (granted.bindRoundReport && (source.execution !== "read-only" || workspace === "none")) {
+    throw agentErrors.role_execution_exceeded("只有可使用工具的只读角色能绑定报告动作");
+  }
+  return { operate: workspace === "business" && source.execution === "operate",
+    ...(granted.bindRoundReport ? { report: await granted.bindRoundReport() } : {}), client: {
     ...frozenActionClient(granted, validateCharacter),
     ...(granted.offer ? { offer: (offer: AgentActionOffer) => { validateCharacter?.(); return granted.offer!(offer); } } : {}),
     ...(granted.delegate ? { delegate: granted.delegate } : {}),
@@ -487,9 +511,7 @@ export interface StartFrozen {
  */
 export function widensFrozen(handle: AgentRunHandle, expected: StartFrozen): boolean {
   const { request, role, execution, workspace, actionRefs, gateway, character, characterSkillIds, childWorkspaces, hostTools, mcp, sources, compaction, skills, replyLocale } = expected;
-  const expectedAboveTokens = compaction && (compaction.window_ratio !== undefined && handle.frozen.model_context !== undefined && !handle.frozen.model_context.window_unknown
-    ? Math.max(1, Math.floor(handle.frozen.model_context.window_tokens * compaction.window_ratio))
-    : compaction.above_tokens);
+  const expectedAboveTokens = compaction && effectiveCompactionAboveTokens(compaction, handle.frozen.model_context, { thinking: handle.frozen.thinking, budget: request.budget });
   return (handle.frozen.workspace ?? "required") !== workspace
     || JSON.stringify(handle.frozen.directory) !== JSON.stringify(request.directory)
     || workspace === "none" && handle.frozen.host_tools.length !== 0
@@ -505,5 +527,5 @@ export function widensFrozen(handle: AgentRunHandle, expected: StartFrozen): boo
     || handle.frozen.role_id !== role.role_id
     || handle.frozen.execution !== execution
     || handle.frozen.reply_locale !== replyLocale
-    || JSON.stringify(handle.frozen.skills.map(skill => [skillRefKey(skill.ref), skill.origin, skill.named])) !== JSON.stringify(skills.map(skill => [skillRefKey(skill.ref), skill.origin, skill.named]));
+    || JSON.stringify(handle.frozen.skills.map(skill => [skillSelectionKey(skill.ref), skill.origin, skill.named])) !== JSON.stringify(skills.map(skill => [skillSelectionKey(skill.ref), skill.origin, skill.named]));
 }

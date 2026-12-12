@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { PagesRecord } from "@molis-ai/molis-work-plugin-pages/contract";
@@ -9,12 +10,12 @@ import { pagesIn } from "./fixtures/pages-runtime.js";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 
 type Deletion = { deletion: { cleanup_state: string; cleanup_error: string | null; replayed?: boolean; owner_steps: Array<{ owner_id: string; state: string }> }; replayed?: boolean };
-const stepOf = (result: Deletion) => result.deletion.owner_steps.find(step => step.owner_id === "pages");
+const stepOf = (result: Deletion) => result.deletion.owner_steps.find(step => step.owner_id === PAGES_PLUGIN_ID);
 
 /** Two projects of one Home, each with a document, a folder and a generation receipt written through Pages' own library. */
 async function twoProjects(t: Parameters<typeof serveHomeRuntime>[0]) {
   const home = await serveHomeRuntime(t);
-  const gone = pagesIn(home, await home.project("Pages 要删的项目", ["pages"])), kept = pagesIn(home, await home.project("Pages 留下的项目", ["pages"]));
+  const gone = pagesIn(home, await home.project("Pages 要删的项目", [builtinPluginUuid("pages")])), kept = pagesIn(home, await home.project("Pages 留下的项目", [builtinPluginUuid("pages")]));
   for (const pages of [gone, kept]) {
     const folder = await pages.http<{ folder: { id: string } }>("/folders", { title: "文件夹" });
     await pages.http<{ document: PagesRecord }>("", { title: `文稿 ${pages.project.project_id}`, folder_id: folder.folder.id });
@@ -29,14 +30,14 @@ async function twoProjects(t: Parameters<typeof serveHomeRuntime>[0]) {
   const held = (projectId: string) => {
     if (!existsSync(partitionLibraryFile(gone.home, projectId, PAGES_PLUGIN_ID))) return { documents: 0, folders: 0, receipts: 0 };
     const reader = openPagesStore(gone.home, projectId);
-    try { return { documents: reader.list().length, folders: reader.listFolders().length, receipts: reader.generations().length }; }
+    try { return { documents: reader.list().length, folders: reader.listFolders().length, receipts: reader.generations().items.length }; }
     finally { reader.close(); }
   };
   const remove = (projectId: string, key: string) => gone.rawRequest(`/api/settings/projects/${projectId}/delete`, { method: "POST", body: { delete_confirmed: true, idempotency_key: key } });
   return { gone, kept, held, remove };
 }
 
-// W5-01-PAGES-07 (RUNTIME-MIGRATION 6.10): the "project deleted" step still reaches Pages' library from its Manifest's declaration
+// W5-01-PAGES-07: the "project deleted" step still reaches Pages' library from its Manifest's declaration
 // (the partition's library, removed whole by the platform, U2),
 // whether or not the project's Pages instance is running, and a failed step is finished by the same deletion asked again.
 test("W5-01-PAGES-07 deleting a project clears its Pages from the library, leaves the other project's, and the Runtime instance is no part of it", async t => {
@@ -50,8 +51,8 @@ test("W5-01-PAGES-07 deleting a project clears its Pages from the library, leave
   assert.equal(stepOf(result)?.state, "complete", "Pages is recorded in the receipt as done");
   assert.deepEqual(f.held(goneId), { documents: 0, folders: 0, receipts: 0 });
   assert.deepEqual(f.held(keptId), { documents: 1, folders: 1, receipts: 1 }, "the other project's Pages are untouched");
-  const still = await f.kept.http<{ documents: PagesRecord[] }>("");
-  assert.deepEqual(still.documents.map(document => document.title), [`文稿 ${keptId}`], "and its Runtime instance still serves them");
+  const still = await f.kept.http<{ items: PagesRecord[] }>("");
+  assert.deepEqual(still.items.map(document => document.title), [`文稿 ${keptId}`], "and its Runtime instance still serves them");
 });
 
 // Batch 107: Pages' library is in the project's own folder, which the deletion moves aside before any owner step runs, so the step

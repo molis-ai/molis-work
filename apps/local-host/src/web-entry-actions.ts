@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionReference, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding,
@@ -7,7 +8,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import { entryUserAction, webEntryMessage } from "./entry-user-action.js";
 import { captureWebSessionAuthority } from "./web-sessions.js";
 import { pageLocale } from "./web-locale.js";
-import { issueWebEntryAction, revokeWebEntryAction } from "./plugin-consent-settings-entry.js";
+import { issueWebEntryAction, keepHostUserAction, releaseHostUserAction, revokeWebEntryAction } from "./plugin-consent-settings-entry.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 
 /**
@@ -31,11 +32,16 @@ export interface WebEntryDoor<Entry> {
   entryOf(caller: ActionCallContext): Entry;
   /** Calls one of this door's actions as the person, for the request being answered. */
   invoke<Input, Output>(call: WebEntryCall<Entry>, definition: ActionDefinition<Input, Output>, input: Input): Promise<Output>;
+  /**
+   * For a route that builds the person's caller itself and calls through the catalog (the settings pages, with the Host's permissions
+   * for the person): `run` gets that caller with one frozen `user_action` this door issued for the request, good for this door's
+   * `entryOf` with `caller`'s project only, and not after `run` ends.
+   */
+  enter<Result>(caller: ActionCallContext, entry: Entry, run: (caller: ActionCallContext) => Promise<Result>): Promise<Result>;
 }
 
 export interface WebEntryActionSpec<S extends ActionSchema> {
   readonly capability_id: string;
-  readonly version: number;
   readonly title: string;
   readonly description: string;
   readonly scope: "home" | "project";
@@ -83,7 +89,7 @@ export function webEntryDoor<Entry>(scope: string, refusal: () => string): WebEn
   };
   function define<const S extends ActionSchema, Output>(spec: WebEntryActionSpec<S>,
     handle: (entry: Entry, input: InferActionInput<S>, caller: ActionExecutionContext) => Output | Promise<Output>) {
-    const definition: ActionDefinition<InferActionInput<S>, Output> = { capability_id: spec.capability_id, version: spec.version, operation: "command",
+    const definition: ActionDefinition<InferActionInput<S>, Output> = { capability_id: spec.capability_id, operation: "command",
       action: { title: spec.title, description: spec.description, kind: "operation", scope: spec.scope, effect: spec.effect, scheduling: "concurrent",
         audiences: ["user"], permissions: [], subject_kinds: [], input_schema: spec.input_schema, output_schema: { type: "object" },
         execution: { cost: spec.metered ? "metered" : "none" }, ...(spec.draft ? { draft: true as const } : {}) } };
@@ -93,6 +99,17 @@ export function webEntryDoor<Entry>(scope: string, refusal: () => string): WebEn
     define,
     bind: (definition, handle) => defineAction(definition, (caller, input) => handle(entryOf(caller), input, caller)),
     entryOf,
+    enter: async (caller, entry, run) => {
+      const user_action: ActionUserAction = Object.freeze(entryUserAction("web", scope, { id: randomUUID() }));
+      issued.set(user_action, { entry, project_id: caller.project_id });
+      // Only the identity through the Host's queue: a settings credential is not a protected page action (`hasProtectedWebAction`).
+      keepHostUserAction(user_action);
+      try { return await run({ ...caller, user_action }); }
+      finally {
+        releaseHostUserAction(user_action);
+        issued.delete(user_action);
+      }
+    },
     invoke: async (call, definition, input) => {
       const user_action: ActionUserAction = Object.freeze(entryUserAction("web", scope, webEntryMessage(call.request)));
       issued.set(user_action, { entry: call.entry, project_id: call.reference?.project_id ?? null });
@@ -104,13 +121,13 @@ export function webEntryDoor<Entry>(scope: string, refusal: () => string): WebEn
         sessionCurrent();
         call.assertCurrent?.();
         call.signal?.throwIfAborted();
-        if (target && (target.capability_id !== definition.capability_id || target.version !== definition.version)) throw new ActionError("actions.forbidden", refusal());
+        if (target && (target.capability_id !== definition.capability_id)) throw new ActionError("actions.forbidden", refusal());
       };
       assertAuthority();
       // Called by the provider that registered it (batch 113 W1-f): a same-named action of anyone else is neither reached nor in the way.
       const provider_id = doorProviders.get(definition);
-      const target: ActionReference = { capability_id: definition.capability_id, version: definition.version, ...(provider_id ? { provider_id } : {}) };
-      const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", project_id: call.reference?.project_id ?? null, audience: "user", principal: { kind: "human", entry: "workbench" },
+      const target: ActionReference = { capability_id: definition.capability_id, ...(provider_id ? { provider_id } : {}) };
+      const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: call.reference?.project_id ?? null, audience: "user", principal: { kind: "human", entry: "workbench" },
         permissions: [], user_action, allowed_actions: [target],
         ...(locale ? { locale } : {}), ...(call.signal ? { signal: call.signal } : {}), ...(call.original_file ? { original_file: call.original_file } : {}),
         validate_authority: async target => { assertAuthority(target); }, assert_authority_current: target => { assertAuthority(target); } };

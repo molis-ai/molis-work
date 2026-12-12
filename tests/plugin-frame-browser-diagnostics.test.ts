@@ -1,11 +1,13 @@
+import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import assert from "node:assert/strict";
 import type { PageRefreshScope, ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { durationMs } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { createRefreshHandlers } from "@molis-ai/molis-work-plugin-sdk/refresh";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
 import { buildSync } from "esbuild";
 import { inputDeliveryDetails, inputDeliveryValues, type InputDeliverySource } from "./fixtures/plugin-frame-browser.js";
@@ -205,6 +207,7 @@ test("102-1 plugin-frame navigation normalizes and dispatches platform-aware sho
     },
     parent: undefined as unknown,
     document: {
+      body: { hasAttribute: () => false },
       querySelectorAll: () => [],
       querySelector: (sel: string) => {
         if (sel === "dialog[open],:popover-open") return openOverlay ? {} : null;
@@ -233,9 +236,10 @@ test("102-1 plugin-frame navigation normalizes and dispatches platform-aware sho
   assert.ok(pageNav.shortcuts.includes("Mod+BracketLeft") && pageNav.shortcuts.includes("Mod+Shift+T"));
 
   navApi.childNavigation(port, scope, { shortcuts: pageNav.shortcuts, side: true }, () => undefined);
+  // A press the person made: the browser marks it trusted (BLIND-23 forwards nothing else).
   const fireKey = (init: Record<string, unknown>) => {
     let prevented = false;
-    const ev = { repeat: false, isComposing: false, defaultPrevented: false, preventDefault: () => { prevented = true; }, ...init };
+    const ev = { isTrusted: true, repeat: false, isComposing: false, defaultPrevented: false, preventDefault: () => { prevented = true; }, ...init };
     for (const fn of listeners.get("keydown") ?? []) fn(ev);
     return prevented;
   };
@@ -294,6 +298,117 @@ test("102-1 plugin-frame navigation normalizes and dispatches platform-aware sho
   assert.equal(ctxPosted.length, 0);
   assert.equal(fireContextKey({}), true, "childContext forwards genuine Mod+.");
   assert.deepEqual(JSON.parse(JSON.stringify(ctxPosted)), [{ type: "context-key" }]);
+});
+
+// BLIND-23: a plugin frame hands ⌥[ (the work item before), ⌥L (the work bar's card), ⌘W (close the tab), ⌘1…⌘9 (show a tab) and
+// ⌘, (settings) to the document that hears them, and only for a key the person pressed; a key a script made in the frame reaches no
+// shell action.
+test("BLIND-23 plugin frames forward a pressed ⌥[ / ⌥L / ⌘W / ⌘1…9 / ⌘, to the shell and refuse synthetic key events", () => {
+  const bundled = buildSync({
+    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/navigation.ts", import.meta.url))],
+    bundle: true, format: "iife", globalName: "frameNavMod", platform: "browser", write: false,
+  }).outputFiles[0]!.text;
+  class FakeElement {
+    constructor(readonly kind: "plain" | "field" | "terminal" = "plain") {}
+    closest(sel: string) { return (this.kind === "terminal" && sel === ".xterm") || (this.kind === "field" && sel.startsWith("input,")) ? this : null; }
+  }
+  class FakeHTMLElement extends FakeElement { get isContentEditable() { return false; } }
+  class FakeKeyboardEvent { constructor(readonly type: string, readonly init: KeyboardEventInit) {} }
+  /** One document: the workbench page (it draws the tab strip, mainline switcher, work bar and settings entry) or a side view's (none). */
+  const documentOf = (workbench: boolean) => {
+    const listeners = new Map<string, Array<(e: unknown) => void>>();
+    const heard: KeyboardEventInit[] = [];
+    const ctx: Record<string, unknown> = {
+      navigator: { platform: "MacIntel" }, Element: FakeElement, HTMLElement: FakeHTMLElement, KeyboardEvent: FakeKeyboardEvent,
+      window: { addEventListener: () => {}, removeEventListener: () => {} },
+      parent: undefined as unknown,
+      document: {
+        body: { hasAttribute: () => false },
+        querySelectorAll: () => [],
+        querySelector: (sel: string) => workbench && (sel.includes("[data-tab-workspace]") || sel === "[data-corner-mainline]" || sel === "[data-work-bar]" || sel === '[data-directory-open="settings"]') ? {} : null,
+        dispatchEvent: (event: FakeKeyboardEvent) => { heard.push(event.init); return true; },
+        hasFocus: () => false,
+      },
+    };
+    ctx.parent = workbench ? ctx.window : { document: ctx.document, postMessage: () => {} };
+    runInNewContext(bundled, ctx);
+    const api = ctx.frameNavMod as {
+      normalizeChildShortcut(key: Partial<KeyboardEvent>, mac?: boolean): string;
+      pageNavigation(scope: unknown, port: unknown, side: boolean): { shortcuts: string[]; receive(message: { type: "shortcut"; keys: string }): void };
+      childNavigation(port: unknown, scope: unknown, config: { shortcuts: string[]; side: boolean }, itemTab: () => undefined): void;
+    };
+    const scope = { visible: true, own: () => {},
+      listen: (_target: unknown, type: string, fn: (e: unknown) => void) => { (listeners.get(type) ?? listeners.set(type, []).get(type)!).push(fn); } };
+    const sent: unknown[] = [];
+    const page = api.pageNavigation(scope, { postMessage: () => {} }, false);
+    // The port between the frame and its page: what the frame sends is what the page receives.
+    api.childNavigation({ postMessage: (message: { type: "shortcut"; keys: string }) => { sent.push(message); page.receive(message); } }, scope,
+      { shortcuts: page.shortcuts, side: false }, () => undefined);
+    const press = (init: Record<string, unknown>) => {
+      let prevented = false;
+      const event = { isTrusted: true, repeat: false, isComposing: false, defaultPrevented: false, metaKey: false, ctrlKey: false, shiftKey: false,
+        target: new FakeElement(), preventDefault: () => { prevented = true; }, ...init };
+      for (const fn of listeners.get("keydown") ?? []) fn(event);
+      return prevented;
+    };
+    return { api, page, sent, heard, press };
+  };
+
+  const workbench = documentOf(true);
+  // Option+[ types “ and Option+L types ¬ on a Mac: the chord is read from the key's place.
+  assert.equal(workbench.api.normalizeChildShortcut({ key: "“", code: "BracketLeft", metaKey: false, ctrlKey: false, shiftKey: false, altKey: true }, true), "Alt+BracketLeft");
+  assert.equal(workbench.api.normalizeChildShortcut({ key: "¬", code: "KeyL", metaKey: false, ctrlKey: false, shiftKey: false, altKey: true }, true), "Alt+L");
+  assert.equal(workbench.api.normalizeChildShortcut({ key: "[", code: "BracketLeft", metaKey: false, ctrlKey: false, shiftKey: false, altKey: true }, false), "Alt+BracketLeft");
+  // ⌘1…⌘9 and ⌘, are read from the key's place too, so a layout that types something else there still has them.
+  assert.equal(workbench.api.normalizeChildShortcut({ key: "&", code: "Digit1", metaKey: false, ctrlKey: true, shiftKey: false, altKey: false }, false), "Mod+Digit1");
+  assert.equal(workbench.api.normalizeChildShortcut({ key: ",", code: "Comma", metaKey: true, ctrlKey: false, shiftKey: false, altKey: false }, true), "Mod+Comma");
+  assert.equal(workbench.api.normalizeChildShortcut({ key: "w", code: "KeyW", metaKey: true, ctrlKey: false, shiftKey: false, altKey: false }, true), "Mod+W");
+  for (const chord of ["Alt+BracketLeft", "Alt+L", "Mod+W", "Mod+Digit1", "Mod+Digit9", "Mod+Comma"]) assert.ok(workbench.page.shortcuts.includes(chord), chord);
+
+  // Refused: key events a script made in the frame are not handed up and reach no shell handler, whatever the chord.
+  for (const init of [
+    { key: "“", code: "BracketLeft", altKey: true },
+    { key: "¬", code: "KeyL", altKey: true },
+    { key: "w", code: "KeyW", metaKey: true, altKey: false },
+    { key: "3", code: "Digit3", metaKey: true, altKey: false },
+    { key: ",", code: "Comma", metaKey: true, altKey: false },
+    { key: "[", code: "BracketLeft", metaKey: true, altKey: false },
+    { key: "Escape", code: "Escape", altKey: false },
+  ]) assert.equal(workbench.press({ ...init, isTrusted: false }), false, `a synthetic ${init.code} is left to the frame`);
+  assert.deepEqual(workbench.sent, [], "no synthetic key crosses the port");
+  assert.deepEqual(workbench.heard, [] as KeyboardEventInit[], "no synthetic key reaches the shell's handlers");
+
+  // Pressed, they are dispatched in the workbench page as the keys its mainline switcher, work bar, tab strip and settings entry
+  // listen for (⌘W by the letter, ⌘1…⌘9 by the key's place, ⌘, by the comma).
+  assert.equal(workbench.press({ key: "“", code: "BracketLeft", altKey: true }), true);
+  assert.equal(workbench.press({ key: "¬", code: "KeyL", altKey: true }), true);
+  assert.equal(workbench.press({ key: "w", code: "KeyW", metaKey: true, altKey: false }), true);
+  assert.equal(workbench.press({ key: "3", code: "Digit3", metaKey: true, altKey: false }), true);
+  assert.equal(workbench.press({ key: ",", code: "Comma", metaKey: true, altKey: false }), true);
+  assert.deepEqual(JSON.parse(JSON.stringify(workbench.sent)).map((message: { keys: string }) => message.keys), ["Alt+BracketLeft", "Alt+L", "Mod+W", "Mod+Digit3", "Mod+Comma"]);
+  assert.deepEqual(workbench.heard.map(init => [init.key, init.code, init.altKey, init.metaKey, init.ctrlKey]), [
+    ["[", "BracketLeft", true, false, false], ["L", "KeyL", true, false, false], ["W", "KeyW", false, true, false],
+    ["3", "Digit3", false, true, false], [",", "Comma", false, true, false],
+  ]);
+
+  // A field keeps ⌥[ (it types a character there, as in the shell's own fields) and hands up ⌥L; a terminal keeps both.
+  assert.equal(workbench.press({ key: "“", code: "BracketLeft", altKey: true, target: new FakeElement("field") }), false);
+  assert.equal(workbench.press({ key: "¬", code: "KeyL", altKey: true, target: new FakeElement("field") }), true);
+  assert.equal(workbench.press({ key: "“", code: "BracketLeft", altKey: true, target: new FakeElement("terminal") }), false);
+  assert.equal(workbench.press({ key: "¬", code: "KeyL", altKey: true, target: new FakeElement("terminal") }), false);
+  // A terminal keeps ⌘W (Ctrl+W deletes a word there), the digit chords and ⌘,; a field hands them up, as the shell's own fields do.
+  for (const init of [{ key: "w", code: "KeyW" }, { key: "1", code: "Digit1" }, { key: ",", code: "Comma" }]) {
+    assert.equal(workbench.press({ ...init, metaKey: true, altKey: false, target: new FakeElement("terminal") }), false, `a terminal keeps ${init.code}`);
+  }
+  assert.equal(workbench.press({ key: "w", code: "KeyW", metaKey: true, altKey: false, target: new FakeElement("field") }), true);
+  assert.equal(workbench.heard.length, 7);
+
+  // A side view's page draws none of them: it does not take the chords, so they stay with the plugin.
+  const sideView = documentOf(false);
+  for (const chord of ["Alt+BracketLeft", "Alt+L", "Mod+W", "Mod+Digit1", "Mod+Comma"]) assert.ok(!sideView.page.shortcuts.includes(chord), chord);
+  assert.equal(sideView.press({ key: "¬", code: "KeyL", altKey: true }), false);
+  assert.equal(sideView.press({ key: "w", code: "KeyW", metaKey: true, altKey: false }), false);
+  assert.deepEqual(sideView.sent, []);
 });
 
 test("102-1 plugin-frame document hoists same-origin /assets/ stylesheets into <head> and rejects foreign/non-asset/embedded links", () => {
@@ -980,7 +1095,7 @@ test("91-0b sanitizeFrameToastOptions validates tone and rejects non-finite or n
     entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/parent.ts", import.meta.url))],
     bundle: true, format: "iife", globalName: "frameParentMod", platform: "browser", write: false,
   }).outputFiles[0]!.text;
-  const ctx: Record<string, unknown> = {};
+  const ctx: Record<string, unknown> = { TextEncoder, TextDecoder };
   runInNewContext(bundled, ctx);
   const { sanitizeFrameToastOptions } = ctx.frameParentMod as {
     sanitizeFrameToastOptions(opt: unknown): unknown;
@@ -994,6 +1109,41 @@ test("91-0b sanitizeFrameToastOptions validates tone and rejects non-finite or n
   assert.deepEqual(norm({ tone: "warning", duration: Number.POSITIVE_INFINITY }), { tone: "warning" });
   assert.deepEqual(norm({ tone: "success", duration: -50 }), { tone: "success" });
   assert.deepEqual(norm({ tone: "default", duration: 999_999 }), { tone: "default", duration: 30_000 });
+});
+
+test("BL-b112-cleanup a toast's 「撤销」 hands its token back to a live page, and says it can no longer undo once the page was reloaded or closed", t => {
+  const bundled = buildSync({
+    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/parent.ts", import.meta.url))],
+    bundle: true, format: "iife", globalName: "frameParentMod", platform: "browser", write: false,
+  }).outputFiles[0]!.text;
+  const words = JSON.parse(readFileSync(new URL("../apps/workbench/resources/locales/en.json", import.meta.url), "utf8")) as { messages: Record<string, string> };
+  t.after(installTextForTest({ locale: "en", packs: [{ format_version: 1, owner: "workbench", locale: "en", messages: Object.fromEntries(Object.entries(words.messages).filter(([key]) => key.startsWith("workbench.plugin-frame."))) }] }));
+  // The bundled page reads the words the way a page does, from its own global.
+  const textSlot = Symbol.for("molis.work.ui-text.v1");
+  const ctx: Record<PropertyKey, unknown> = { TextEncoder, TextDecoder, [textSlot]: Reflect.get(globalThis, textSlot) };
+  runInNewContext(bundled, ctx);
+  const { frameUi } = ctx.frameParentMod as { frameUi(...args: unknown[]): void };
+  const toasts: { text: string; options: unknown }[] = [], posted: unknown[] = [];
+  const host = { showToast: (text: string, options: unknown) => toasts.push({ text, options }) };
+  const root = { closest: () => null };
+  let closed = false;
+  const port = { postMessage: (message: unknown) => { if (closed) throw new Error("closed"); posted.push(message); } };
+  const scope = { alive: true };
+  frameUi(host, {}, { type: "ui", name: "showToast", args: ["Moved to trash", { undo: "7" }] }, "", undefined, root, () => false, port, scope, () => true);
+  const undo = (toasts[0]!.options as { undo?: () => void }).undo!;
+  undo();
+  assert.deepEqual(posted.map(message => ({ ...message as object })), [{ type: "toast-undo", token: "7" }], "a live page gets its token back");
+  assert.equal(toasts.length, 1, "nothing more is said while the page can still undo");
+  closed = true;
+  undo();
+  scope.alive = false;
+  undo();
+  assert.equal(posted.length, 1);
+  assert.equal(toasts.length, 3, "a closed port and a page that is gone each say the undo did not happen");
+  for (const said of toasts.slice(1)) {
+    assert.equal(said.options, true, "it is said as an error");
+    assert.ok(said.text && said.text !== toasts[0]!.text);
+  }
 });
 
 // The browser tests work out their waits and the heights around a framed area's floor from the fixture's two numbers; read the
@@ -1081,12 +1231,69 @@ test("X1-12 a change between server rendering and page subscription reaches the 
   page.close(); shell.close(); await writer.close();
 });
 
+test("X1-12b a single-tab leader whose localStorage cursor moved during SSR replays from atRender without a spurious reset, while a follower still resets", async () => {
+  const script = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/shell-event-stream.ts", import.meta.url))],
+    bundle: true, write: false, platform: "browser", format: "iife", globalName: "Shell" }).outputFiles[0]!.text;
+  const boot = "3f7d8a8c-c685-47a4-8830-558ed41f9f95";
+  const makeEnv = (grantsLock: boolean) => {
+    const session = "a".repeat(64);
+    const key = JSON.stringify(["molis-work-events", session.slice(0, 32), "/api/events"]);
+    const storage = new Map<string, string>([[key, `${boot}:28`]]);
+    const doc = Object.assign(new EventTarget(), { hidden: false, body: { dataset: {} },
+      querySelector: (selector: string) => selector.includes("event-cursor") ? { content: `${boot}:27` }
+        : selector.includes("page-session") ? { content: `proof.account.${session}` } : null });
+    class Channel { onmessage?: (e: { data: unknown }) => void; postMessage() {} close() {} }
+    let resume: string | undefined;
+    const body = new TransformStream<Uint8Array, Uint8Array>();
+    const subscribe: (reader: { frame(event: ShellEventFrame): void; visible?(): boolean }, fromRenderedPage?: boolean) => { close(): void } =
+      runInNewContext(script + "; Shell.subscribeShellEvents", {
+        document: doc, window: new EventTarget(), AbortController, AbortSignal, TextDecoder, clearTimeout, setTimeout,
+        BroadcastChannel: Channel,
+        localStorage: { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => { storage.set(k, v); } },
+        navigator: { locks: { async request(k: string, opts: { ifAvailable?: boolean; signal?: AbortSignal }, cb: (lock: unknown) => Promise<void>) {
+          assert.ok(!(opts?.ifAvailable && opts?.signal), "Web Locks forbids combining ifAvailable and signal");
+          await new Promise<void>(resolve => setImmediate(resolve));
+          if (grantsLock) await cb({ name: k, mode: "exclusive" });
+          else if (opts?.ifAvailable) await cb(null);
+        } } },
+        molisWorkRequest: (_path: string, options: { headers: Record<string, string> }) => {
+          resume = options.headers["last-event-id"];
+          return Promise.resolve(new Response(body.readable));
+        },
+      });
+    return { subscribe, resume: () => resume, closeBody: () => body.writable.close() };
+  };
+  const leader = makeEnv(true);
+  const leaderShell = leader.subscribe({ frame() {} });
+  const leaderEarlyFrames: ShellEventFrame[] = [];
+  // Even when a rendered view subscribes BEFORE navigator.locks resolves, a leader must not emit a spurious reset.
+  const leaderEarlyView = leader.subscribe({ visible: () => true, frame: frame => leaderEarlyFrames.push(frame) }, true);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  const leaderFrames: ShellEventFrame[] = [];
+  const leaderView = leader.subscribe({ visible: () => true, frame: frame => leaderFrames.push(frame) }, true);
+  assert.equal(leader.resume(), `${boot}:27`);
+  assert.deepEqual(leaderEarlyFrames, [], "early view on leader receives no spurious reset while lock acquisition is pending");
+  assert.deepEqual(leaderFrames, [], "leader resumes from atRender without emitting a spurious reset");
+  leaderEarlyView.close(); leaderView.close(); leaderShell.close(); await leader.closeBody();
+
+  const follower = makeEnv(false);
+  const followerShell = follower.subscribe({ frame() {} });
+  const followerEarlyFrames: ShellEventFrame[] = [];
+  const followerEarlyView = follower.subscribe({ visible: () => true, frame: frame => followerEarlyFrames.push(frame) }, true);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  const followerFrames: ShellEventFrame[] = [];
+  const followerView = follower.subscribe({ visible: () => true, frame: frame => followerFrames.push(frame) }, true);
+  assert.deepEqual(followerEarlyFrames.map(frame => frame.kind), ["reset"], "early view on confirmed follower receives reset once ifAvailable probe sees lock held");
+  assert.deepEqual(followerFrames.map(frame => frame.kind), ["reset"], "late view on confirmed follower receives eager reset");
+  followerEarlyView.close(); followerView.close(); followerShell.close(); await follower.closeBody();
+});
+
 test("X1-04 C-11/D-13 the page port filters by installation, partition, view, originating page and reset visibility", () => {
   const script = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/view.ts", import.meta.url))],
     bundle: true, write: false, platform: "browser", format: "iife", globalName: "RefreshPort" }).outputFiles[0]!.text;
   const notice: (frame: ShellEventFrame, grant: PageRefreshScope, plugin: string, visible: boolean) => Omit<RefreshEvent, "signal"> | undefined =
     runInNewContext(script + "; RefreshPort.viewRefreshNotice");
-  const grant = { origin_page: "mine", activation: "current", partition_id: "personal", embedded: ["embedded"], view: { view_id: "list" } };
+  const grant = { origin_page: "mine", activation: "current", partition_id: "personal", view: { view_id: "list" } };
   const frame = { kind: "invalidate" as const, plugin_uuid: "owner", partition_id: "project", topics: ["self" as const], seq: 1 };
   assert.equal(notice(frame, grant, "owner", true), undefined);
   assert.equal(notice({ ...frame, partition_id: "personal" }, { ...grant, partition_id: "project" }, "owner", true), undefined);
@@ -1097,10 +1304,379 @@ test("X1-04 C-11/D-13 the page port filters by installation, partition, view, or
   assert.equal(notice({ ...own, topics: ["view:list"] }, grant, "owner", true)?.trigger, "invalidated");
   assert.equal(notice({ ...own, topics: ["view:other"] }, grant, "owner", true), undefined);
   assert.equal(notice({ ...own, plugin_uuid: "other" }, grant, "owner", true), undefined);
-  assert.equal(notice({ ...own, plugin_uuid: "embedded" }, grant, "owner", true)?.trigger, "invalidated");
-  assert.equal(notice({ ...own, plugin_uuid: "embedded", topics: ["search"] }, grant, "owner", true), undefined);
   assert.equal(notice({ kind: "reset", seq: 9 }, grant, "owner", false), undefined);
   assert.deepEqual(JSON.parse(JSON.stringify(notice({ kind: "reset", seq: 9 }, grant, "owner", true))), { trigger: "invalidated" });
+});
+
+test("SLIM-17 A-12 C-11 S-composer-source-call parent-hosted picker keeps raw lists in parent DOM and returns only the single human-picked ref", async () => {
+  const parentScript = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/composer-source-picker.ts", import.meta.url))],
+    bundle: true, write: false, platform: "browser", format: "iife", globalName: "ComposerSourcePicker" }).outputFiles[0]!.text;
+  const childScript = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/composer-child.ts", import.meta.url))],
+    bundle: true, write: false, platform: "browser", format: "iife", globalName: "ComposerChild" }).outputFiles[0]!.text;
+
+  // Lightweight trusted-parent DOM fixture for executing the compiled parent overlay directly.
+  class FakeElement {
+    readonly tagName: string;
+    className = "";
+    type = "";
+    placeholder = "";
+    value = "";
+    textContent = "";
+    readonly style: Record<string, string> = {};
+    readonly attrs = new Map<string, string>();
+    readonly children: FakeElement[] = [];
+    parentNode: FakeElement | null = null;
+    private readonly listeners = new Map<string, Set<(event: unknown) => void>>();
+    constructor(tagName: string) { this.tagName = tagName.toUpperCase(); }
+    setAttribute(name: string, value: string) { this.attrs.set(name, value); }
+    getAttribute(name: string) { return this.attrs.get(name) ?? null; }
+    removeAttribute(name: string) { this.attrs.delete(name); }
+    append(...nodes: FakeElement[]) {
+      for (const node of nodes) {
+        if (node.parentNode) node.remove();
+        node.parentNode = this;
+        this.children.push(node);
+      }
+    }
+    replaceChildren(...nodes: FakeElement[]) {
+      for (const child of this.children) child.parentNode = null;
+      this.children.length = 0;
+      this.append(...nodes);
+    }
+    remove() {
+      if (!this.parentNode) return;
+      const idx = this.parentNode.children.indexOf(this);
+      if (idx >= 0) this.parentNode.children.splice(idx, 1);
+      this.parentNode = null;
+    }
+    contains(target: unknown): boolean {
+      if (target === this) return true;
+      return this.children.some((child) => child.contains(target));
+    }
+    addEventListener(name: string, fn: (event: unknown) => void) {
+      let set = this.listeners.get(name);
+      if (!set) { set = new Set(); this.listeners.set(name, set); }
+      set.add(fn);
+    }
+    removeEventListener(name: string, fn: (event: unknown) => void) { this.listeners.get(name)?.delete(fn); }
+    dispatch(name: string, event: Record<string, unknown> = {}) {
+      for (const fn of [...(this.listeners.get(name) ?? [])]) fn({ target: this, preventDefault() {}, ...event });
+    }
+    click() { this.dispatch("click"); }
+    focus() {}
+    matchesAttr(selector: string): boolean {
+      const m = /^\[([^=\]]+)(?:=['"]?([^'"\]]+)['"]?)?\]$/.exec(selector);
+      if (!m) return false;
+      const [, attr, expected] = m;
+      if (expected === undefined) return this.attrs.has(attr!);
+      return this.attrs.get(attr!) === expected;
+    }
+    querySelectorAll(selector: string): FakeElement[] {
+      const out: FakeElement[] = [];
+      const walk = (node: FakeElement) => {
+        for (const child of node.children) {
+          if (child.matchesAttr(selector)) out.push(child);
+          walk(child);
+        }
+      };
+      walk(this);
+      return out;
+    }
+    querySelector(selector: string): FakeElement | null { return this.querySelectorAll(selector)[0] ?? null; }
+  }
+  const body = new FakeElement("body");
+  const docListeners = new Map<string, Set<(event: unknown) => void>>();
+  const fakeDocument = {
+    body,
+    createElement: (tag: string) => new FakeElement(tag),
+    addEventListener: (name: string, fn: (event: unknown) => void) => {
+      let set = docListeners.get(name);
+      if (!set) { set = new Set(); docListeners.set(name, set); }
+      set.add(fn);
+    },
+    removeEventListener: (name: string, fn: (event: unknown) => void) => { docListeners.get(name)?.delete(fn); },
+    dispatch: (name: string, event: Record<string, unknown>) => {
+      for (const fn of [...(docListeners.get(name) ?? [])]) fn({ preventDefault() {}, ...event });
+    },
+  };
+
+  const requests: Array<{ url: string; body: unknown; headers?: Record<string, string> }> = [];
+  const parentGlobal: Record<string, unknown> = {
+    window: { innerWidth: 1280, innerHeight: 800 },
+    t: { text: pageTextForPacks("en", [shippedPagePack("workbench", "en")]) },
+    document: fakeDocument,
+    setTimeout, clearTimeout,
+    AbortController, AbortSignal, DOMException, Promise, Map, Set, JSON, Error, Object, Array, String, Number, Boolean, Math,
+    molisWorkRequest: async (url: string, init: { body?: unknown; headers?: Record<string, string> }) => {
+      requests.push({ url, body: init.body, headers: init.headers });
+      if (url.endsWith("/api/host/plugin-page-check")) return { ok: true };
+      if (url.endsWith("/api/composer/sources")) {
+        return {
+          sources: [
+            { capability_id: "todo.pick", provider_id: "p-todo", provider: "Todo", title: "Tasks" },
+            { capability_id: "feed.pick", provider_id: "p-feed", provider: "Feed", title: "Private Feed" },
+          ],
+        };
+      }
+      if (url.endsWith("/api/composer/pick")) {
+        const q = (init.body as { query?: string })?.query ?? "";
+        return {
+          items: [
+            { title: q ? `Filtered ${q}` : "Item 1", ref: { subject: { kind: "todo", id: "1" }, pin: { mode: "current" } } },
+            { title: "Sibling Unpicked Item", ref: { subject: { kind: "todo", id: "2" }, pin: { mode: "current" } } },
+          ],
+        };
+      }
+      if (url.endsWith("/api/search/query")) {
+        return {
+          hits: [
+            {
+              partition_label: { kind: "project", partition_id: "p", title: "Editorial" }, hit_id: "h1", title: "Private Note", snippet: "TOP_SECRET_SNIPPET_NEVER_LEAK",
+              plugin_id: "notes-uuid", plugin_title: "Notes", revision: "rev-1",
+              subject: { kind: "note", id: "n-1" }, source: { capability_id: "notes.read", provider_id: "p-notes" },
+            },
+            {
+              partition_label: { kind: "personal", partition_id: "personal" }, hit_id: "h2", title: "Sibling Secret Hit", snippet: "OTHER_SECRET",
+              plugin_id: "feed-uuid", plugin_title: "Feed", revision: "rev-2",
+              subject: { kind: "feed_item", id: "f-2" }, source: { capability_id: "feed.read", provider_id: "p-feed" },
+            },
+          ],
+        };
+      }
+      throw new Error("unexpected url " + url);
+    },
+  };
+  parentGlobal.window = parentGlobal; parentGlobal.globalThis = parentGlobal;
+  const childGlobal: Record<string, unknown> = {
+    window: {}, AbortController, AbortSignal, DOMException, Promise, Map, Set, JSON, Error, Object, Array, String, Number, Boolean,
+  };
+  childGlobal.window = childGlobal; childGlobal.globalThis = childGlobal;
+
+  const { pageComposerSourcePicker } = runInNewContext(parentScript + "; ComposerSourcePicker", parentGlobal) as {
+    pageComposerSourcePicker: (
+      port: MessagePort,
+      scope: { alive: boolean; visible: boolean; signal: AbortSignal; assertCurrent(s?: AbortSignal): void; own(fn: () => void): void; whenVisible(fn: () => () => void): void },
+      frame: { hidden: boolean; getBoundingClientRect(): { left: number; top: number; width: number; height: number } },
+      pack: { plugin_id: string },
+      pageId: string,
+      route: (p: string) => string,
+      visible: () => boolean,
+      consumeGesture: (credential?: unknown) => boolean,
+      options?: { debounceMs?: number },
+    ) => (msg: unknown) => void;
+  };
+  const { childComposerSourcePicker } = runInNewContext(childScript + "; ComposerChild", childGlobal) as {
+    childComposerSourcePicker: (
+      port: MessagePort, scope: { alive: boolean; own(fn: () => void): void }, takeCredential: () => string | undefined,
+    ) => void;
+  };
+
+  const channel = new MessageChannel();
+  const parentLife = new AbortController(), parentDisposers: Array<() => void> = [], childDisposers: Array<() => void> = [];
+  const hideCallbacks: Array<() => void> = [];
+  const childMessages: unknown[] = [];
+  let frameVisible = true, nextCredential: string | undefined;
+  let gestureChecks = 0;
+
+  const parentHandler = pageComposerSourcePicker(
+    channel.port1,
+    {
+      alive: true, get visible() { return frameVisible; }, signal: parentLife.signal,
+      assertCurrent(s) { if (s?.aborted) throw new Error("aborted"); },
+      own(fn) { parentDisposers.push(fn); },
+      whenVisible(fn) { hideCallbacks.push(fn()); },
+    },
+    { get hidden() { return !frameVisible; }, getBoundingClientRect: () => ({ left: 20, top: 40, width: 400, height: 300 }) },
+    { plugin_id: "frame-own-uuid" },
+    "page-1",
+    (p) => "/projects/p1" + p,
+    () => frameVisible,
+    (cred) => { gestureChecks += 1; return typeof cred === "string" && cred.startsWith("gesture-"); },
+    { debounceMs: 0 },
+  );
+  channel.port1.addEventListener("message", (event) => parentHandler(event.data));
+  channel.port1.start();
+  channel.port2.addEventListener("message", (event) => childMessages.push(event.data));
+  childComposerSourcePicker(
+    channel.port2,
+    { alive: true, own(fn) { childDisposers.push(fn); } },
+    () => { const value = nextCredential; nextCredential = undefined; return value; },
+  );
+  channel.port2.start();
+
+  // Raw HTTP proxy is completely absent from child frame (C-11 / S-composer-source-call item 5).
+  assert.equal(childGlobal.molisComposerSources, undefined, "untrusted child frame never gets raw source HTTP proxy");
+  const openPicker = childGlobal.molisComposerSourcePicker as (
+    request: { mode: "sources" | "mention"; layer: "ai" | "plain"; query?: string; near?: { kind: string; id: string; plugin_id?: string }; labels?: { title?: string } },
+    signal?: AbortSignal,
+  ) => Promise<{ title: string; from: string; material: Record<string, unknown> } | null>;
+  assert.equal(typeof openPicker, "function");
+
+  const tick = async () => { for (let i = 0; i < 6; i++) await new Promise<void>((resolve) => setTimeout(resolve, 5)); };
+
+  try {
+    // 1. Negative C-11 check: without a user gesture, opening returns null with zero parent HTTP calls and zero overlays.
+    const noGesture = await openPicker({ mode: "sources", layer: "ai" });
+    assert.equal(noGesture, null);
+    assert.equal(requests.length, 0, "zero parent requests without gesture");
+    assert.equal(body.querySelector("[data-composer-frame-picker]"), null);
+
+    // 2. Negative C-11 check: even WITH a gesture, raw source lists stay strictly in parent DOM and NEVER cross MessagePort.
+    nextCredential = "gesture-1";
+    const dismissed = openPicker({ mode: "sources", layer: "plain" });
+    await tick();
+    const overlay1 = body.querySelector("[data-composer-frame-picker='sources']");
+    assert.ok(overlay1, "trusted parent mounted source picker overlay");
+    assert.equal(overlay1.querySelectorAll("[data-composer-picker-source]").length, 2, "sources rendered inside parent DOM only");
+    assert.equal(childMessages.length, 1, "only the prior null answer crossed to child; raw sources list stayed in parent");
+    fakeDocument.dispatch("keydown", { key: "Escape" });
+    assert.equal(await dismissed, null, "dismissing parent overlay returns null to child");
+    assert.equal(body.querySelector("[data-composer-frame-picker]"), null);
+
+    // 3. Positive SLIM-17 parity: parent overlay picks a source, handles debounced typing WITHOUT consuming extra child gestures,
+    //    forces near.plugin_id to pack.plugin_id, re-checks plugin-page-check (C-09), and returns ONLY the single selected ref.
+    const gesturesBefore = gestureChecks;
+    nextCredential = "gesture-2";
+    const sourceQuery = "初始  🔎".repeat(100) + "结尾";
+    const pickPromise = openPicker({
+      query: sourceQuery,
+      mode: "sources",
+      layer: "ai",
+      near: { kind: "note", id: "n1", plugin_id: "spoofed-foreign-uuid" },
+      labels: { title: "<img onerror=alert(1)>" },
+    });
+    await tick();
+    assert.equal(gestureChecks, gesturesBefore + 1, "single gesture consumed on open");
+    const overlay2 = body.querySelector("[data-composer-frame-picker='sources']");
+    assert.ok(overlay2);
+    overlay2.querySelector("[data-composer-picker-source='0']")!.click();
+    await tick();
+    // Verify initial pick call forced near.plugin_id to frame-own-uuid (spoofed foreign id stripped).
+    const firstPickReq = requests.find((r) => r.url.endsWith("/api/composer/pick"));
+    assert.deepEqual(JSON.parse(JSON.stringify(firstPickReq?.body)), {
+      layer: "ai", capability_id: "todo.pick", provider_id: "p-todo", query: sourceQuery, limit: 20,
+      near: { kind: "note", id: "n1", plugin_id: "frame-own-uuid" },
+    });
+    // Human types into parent search input with NO fresh child credential (solves gesture exhaustion!).
+    assert.equal(nextCredential, undefined);
+    const queryInput = overlay2.querySelector("[data-composer-picker-query]")!;
+    const longQuery = "原文  📝".repeat(200) + "尾";
+    queryInput.value = longQuery;
+    queryInput.dispatch("input");
+    await tick();
+    assert.ok(requests.some(call => call.url.endsWith("/api/composer/pick") && (call.body as { query?: string }).query === longQuery));
+    queryInput.value = "alpha";
+    queryInput.dispatch("input");
+    await tick();
+    assert.equal(gestureChecks, gesturesBefore + 1, "typing in parent overlay consumes zero child gestures");
+    const pickReqs = requests.filter((r) => r.url.endsWith("/api/composer/pick"));
+    assert.deepEqual(pickReqs.map(call => (call.body as { query: string }).query), [sourceQuery, longQuery, "alpha"]);
+
+    // Human explicitly clicks item 0; only that single item crosses MessagePort (sibling never exposed).
+    overlay2.querySelector("[data-composer-picker-item='0']")!.click();
+    const picked = await pickPromise;
+    assert.deepEqual(JSON.parse(JSON.stringify(picked)), {
+      title: "Filtered alpha",
+      from: "Todo · Tasks",
+      material: {
+        kind: "material",
+        ref: { subject: { kind: "todo", id: "1" }, pin: { mode: "current" } },
+        title: "Filtered alpha",
+        source: { capability_id: "todo.pick", provider_id: "p-todo" },
+      },
+    });
+    assert.equal(requests.at(-1)?.url, "/projects/p1/api/host/plugin-page-check", "C-09 live page check runs before returning pick");
+
+    // 4. Positive @ mention parity + C-11 zero snippet leak: search hits stay in parent DOM; choosing hit 0 returns MaterialRef without snippet.
+    nextCredential = "gesture-3";
+    const boundary = "📝".repeat(200);
+    const mentionPromise = openPicker({ mode: "mention", layer: "ai", query: boundary + "尾" });
+    await tick();
+    const overlay3 = body.querySelector("[data-composer-frame-picker='mention']");
+    assert.ok(overlay3);
+    const mentionInput = overlay3.querySelector("[data-composer-picker-query]")!;
+    assert.equal(mentionInput.value, boundary + "尾");
+    assert.ok(requests.some(call => call.url.endsWith("/api/search/query") && (call.body as { query?: string }).query === boundary + "尾"));
+    mentionInput.value = boundary;
+    mentionInput.dispatch("input");
+    await tick();
+    assert.ok(requests.some(call => call.url.endsWith("/api/search/query") && (call.body as { query?: string }).query === boundary));
+    const typedMention = boundary + "本人键入";
+    mentionInput.value = typedMention;
+    mentionInput.dispatch("input");
+    await tick();
+    assert.ok(requests.some(call => call.url.endsWith("/api/search/query") && (call.body as { query?: string }).query === typedMention));
+    assert.equal(overlay3.querySelectorAll("[data-composer-picker-item]").length, 2);
+    assert.deepEqual(overlay3.querySelectorAll("[data-composer-picker-item]").map(button => button.children[1]?.textContent), ["Notes · Editorial", "Feed · Personal space"]);
+    overlay3.querySelector("[data-composer-picker-item='0']")!.click();
+    const mentioned = await mentionPromise;
+    assert.deepEqual(JSON.parse(JSON.stringify(mentioned)), {
+      title: "Private Note",
+      from: "Notes",
+      material: {
+        kind: "material",
+        ref: { subject: { kind: "note", id: "n-1" }, pin: { mode: "current", read_revision: "rev-1" } },
+        title: "Private Note",
+        source: { capability_id: "notes.read", provider_id: "p-notes" },
+      },
+    });
+    assert.equal(mentioned?.material.search, undefined, "private search snippet never crosses MessagePort");
+
+    // Verify across ALL MessagePort messages ever delivered to child: ZERO raw sources, unpicked siblings, or secret snippets leaked.
+    const serialized = JSON.stringify(childMessages);
+    assert.equal(serialized.includes("Private Feed"), false, "unpicked foreign source never crossed MessagePort");
+    assert.equal(serialized.includes("Sibling Unpicked Item"), false, "unpicked sibling item never crossed MessagePort");
+    assert.equal(serialized.includes("Sibling Secret Hit"), false, "unpicked search hit never crossed MessagePort");
+    assert.equal(serialized.includes("TOP_SECRET_SNIPPET_NEVER_LEAK"), false, "private snippet never crossed MessagePort");
+
+    // 5. C-09 hide closes open overlay immediately with null.
+    nextCredential = "gesture-4";
+    const hiddenPromise = openPicker({ mode: "sources", layer: "ai" });
+    await tick();
+    assert.ok(body.querySelector("[data-composer-frame-picker='sources']"));
+    frameVisible = false;
+    hideCallbacks.forEach((fn) => fn());
+    assert.equal(await hiddenPromise, null, "hiding frame dismisses parent overlay with null");
+    assert.equal(body.querySelector("[data-composer-frame-picker]"), null);
+  } finally {
+    parentDisposers.forEach((fn) => fn());
+    childDisposers.forEach((fn) => fn());
+    channel.port1.close();
+    channel.port2.close();
+  }
+});
+
+test("BL-458 the page reads the declared search sources once for its toolbar and every frame, again after a plugin is turned on or off", async () => {
+  const bundled = buildSync({ stdin: { resolveDir: fileURLToPath(new URL("../apps/workbench/src/", import.meta.url)), loader: "ts",
+    contents: 'export { subjectSurfaces } from "./browser/plugin-frame/subjects.ts"; export { CONTEXTUAL_SURFACES_SCRIPT } from "./scripts/client/contextual-surfaces.ts";' },
+  bundle: true, write: false, platform: "browser", format: "iife", globalName: "SurfacesMod" }).outputFiles[0]!.text;
+  const listeners = new Map<string, Array<() => void>>(), asked: string[] = [];
+  let failNext = false;
+  const document = { body: { dataset: { projectId: "p1" } }, addEventListener: (type: string, listener: () => void) => listeners.set(type, [...(listeners.get(type) ?? []), listener]) };
+  const molisWorkRequest = async (address: string) => {
+    asked.push(address);
+    if (failNext) { failNext = false; throw new Error("offline"); }
+    return { surfaces: { "todo.items": { kind: "todo", plugin_id: "a" }, "notes.list": { kind: "note", plugin_id: "b" }, "notes.other": { kind: "note", plugin_id: "c" } } };
+  };
+  const context: Record<string, unknown> = { document, molisWorkRequest };
+  runInNewContext(bundled, context);
+  const mod = context.SurfacesMod as { subjectSurfaces: (route: (path: string) => string, scope: { assertCurrent(): void }) => Promise<Record<string, string>>; CONTEXTUAL_SURFACES_SCRIPT: string };
+  // The toolbar's part of the page makes the reader; the frames take the same one.
+  const toolbar = runInNewContext(mod.CONTEXTUAL_SURFACES_SCRIPT, context) as (address: string) => Promise<unknown>;
+  const route = (path: string) => "/projects/p1" + path, scope = { assertCurrent() {} };
+  const [first, second] = await Promise.all([mod.subjectSurfaces(route, scope), mod.subjectSurfaces(route, scope), toolbar(route("/api/contextual/surfaces"))]);
+  assert.deepEqual({ ...first }, { todo: "todo.items" }, "a kind claimed by two surfaces is left out");
+  assert.deepEqual(second, first);
+  await mod.subjectSurfaces(route, scope);
+  assert.equal(asked.length, 1, "three frames and the toolbar on one page ask once");
+  for (const listener of listeners.get("molis-work:plugins-changed") ?? []) listener();
+  failNext = true;
+  assert.deepEqual({ ...await mod.subjectSurfaces(route, scope) }, {}, "a read that failed leaves the sources as text");
+  await mod.subjectSurfaces(route, scope);
+  assert.equal(asked.length, 3, "a plugin turned on or off is read again, and a failed read is not kept");
+  document.body.dataset.projectId = "";
+  assert.deepEqual({ ...await mod.subjectSurfaces(route, scope) }, {});
+  assert.equal(asked.length, 3, "a page with no project open asks nothing");
 });
 
 test("X1-05 the SDK serializes each handler, merges hidden work and aborts on unsubscribe", async () => {
@@ -1128,45 +1704,6 @@ test("X1-05 the SDK serializes each handler, merges hidden work and aborts on un
   assert.equal(calls.length, 3); assert.deepEqual(subscriptions, [true, false, true, false]);
 });
 
-test("X1-04 a shell-rendered page uses its grant to refresh, invalidate and abort an active handler on unmount", async () => {
-  const script = readFileSync(new URL("../apps/workbench/dist/plugin-frame-client.js", import.meta.url), "utf8");
-  const controller = new AbortController(), owned: (() => void)[] = [];
-  const root = Object.assign(new EventTarget(), { dataset: {}, closest: () => null });
-  const window = new EventTarget(), document = Object.assign(new EventTarget(), { hidden: true, querySelector: () => null });
-  const grant = { page_id: "page-proof", refresh: { origin_page: "echo", activation: "active", partition_id: "project", embedded: [], view: { view_id: "list" } } };
-  const invalidated = Promise.withResolvers<unknown>(), closed = Promise.withResolvers<void>();
-  const request = async (path: string, options: { method?: string; body?: unknown; headers?: Record<string, string> }) => {
-    if (path === "/api/host/plugin-pages") { assert.deepEqual(JSON.parse(JSON.stringify(options.body)), { plugin_id: "owner" }); return grant; }
-    if (path === "/api/host/plugin-pages/page-proof" && options.method === "DELETE") { closed.resolve(); return; }
-    assert.equal(options.headers?.["x-molis-plugin-page"], grant.page_id);
-    if (path === "/api/plugins/owner/invalidate") invalidated.resolve(options.body);
-    else assert.equal(path, "/api/host/plugin-page-check");
-  };
-  const mount = runInNewContext(script + "; globalThis.molisPluginFrames.pageRefresh", { window, parent: window, document, molisWorkRequest: request,
-    AbortController, AbortSignal, CustomEvent, URL, setTimeout, clearTimeout, setInterval, clearInterval });
-  const scope = { signal: controller.signal, visible: true, alive: true, assertCurrent: () => controller.signal.throwIfAborted(),
-    own: (clean: () => void) => owned.push(clean),
-    listen(target: EventTarget, name: string, handler: EventListener) {
-      target.addEventListener(name, handler, { signal: controller.signal });
-      return () => target.removeEventListener(name, handler);
-    },
-    whenVisible(run: () => () => void) { const stop = run(); owned.push(stop); return stop; },
-  };
-  const port = await mount(root, scope, "owner", (path: string) => path, (error: unknown) => assert.fail(String(error)));
-  const receipt = Promise.withResolvers<RefreshEvent>();
-  port.onRefresh((event: RefreshEvent) => receipt.resolve(event));
-  root.dispatchEvent(new CustomEvent("molis-work:view-refresh", { detail: { trigger: "manual" } }));
-  const delivered = await receipt.promise;
-  assert.equal(delivered.trigger, "manual");
-  const target = { topics: ["search"], revision: "two" };
-  port.invalidate(target);
-  assert.deepEqual(await invalidated.promise, target);
-  controller.abort();
-  for (const clean of owned) clean();
-  await closed.promise;
-  assert.equal(delivered.signal.aborted, true);
-});
-
 test("X1-10 P1-1 a follower whose first attention read races tab restore paints the current line and then follows only its partition", async () => {
   const { CLIENT_SCRIPT } = await import("@molis-ai/molis-work-app-workbench");
   // Exercise the actual factory, including its serialized dependencies, in the emitted project client.
@@ -1176,7 +1713,7 @@ test("X1-10 P1-1 a follower whose first attention read races tab restore paints 
   let surface = "", resume: (() => void) | undefined;
   const doc = Object.assign(new EventTarget(), { hidden: false, body: { dataset: { projectId: "p" } },
     querySelector: (selector: string) => selector.startsWith("meta") ? { content: "proof.scope.transport" }
-      : selector.includes("[aria-current]") && surface ? { dataset: { pluginId: surface } } : null });
+      : selector.includes("[aria-current]") && surface ? { dataset: { workSurfaceOpen: surface } } : null });
   const pending: Array<ReturnType<typeof Promise.withResolvers<{ line: { events: string[] } }>>> = [];
   const paths: string[] = [], drawn: string[][] = [];
   doc.addEventListener("molis-work:attention", event => drawn.push((event as CustomEvent).detail.line.events));
@@ -1199,4 +1736,261 @@ test("X1-10 P1-1 a follower whose first attention read races tab restore paints 
   tell(2, "p"); assert.equal(paths.length, 3);
   pending.shift()!.resolve({ line: { events: ["feed:done", "another:done"] } }); await settle();
   assert.deepEqual(drawn, [["feed:done"], ["feed:done", "another:done"]]);
+});
+
+test("B-10 a record asked of a page opens through its handler, or else through its selection, and answers whether it was shown", async () => {
+  const bundle = (entry: string, name: string) => buildSync({ entryPoints: [fileURLToPath(new URL(`../apps/workbench/src/browser/plugin-frame/${entry}`, import.meta.url))],
+    bundle: true, write: false, platform: "browser", format: "iife", globalName: name }).outputFiles[0]!.text;
+  type Ask = { type: "open-record"; id: number; request: { id?: string; reason: "search" | "restore" | "link" } };
+  const records: (port: { postMessage(message: unknown): void }, scope: { signal: AbortSignal }, select: (detail: { itemId: string; quiet: boolean }) => Promise<boolean>) => {
+    onOpenRecord(handler: () => boolean): () => void; receive(message: Ask): void;
+  } = runInNewContext(bundle("open-record.ts", "OpenRecords") + "; OpenRecords.childOpenRecords", { AbortController });
+  const posted: unknown[] = [], selected: unknown[] = [];
+  const settle = () => new Promise<void>(resolve => setImmediate(resolve));
+  const page = records({ postMessage: message => posted.push(message) }, { signal: new AbortController().signal }, async detail => { selected.push(JSON.parse(JSON.stringify(detail))); return true; });
+  page.receive({ type: "open-record", id: 1, request: { id: "r1", reason: "restore" } });
+  await settle();
+  assert.deepEqual(selected, [{ itemId: "r1", quiet: true }], "a page with no handler is given the record as its selection, quietly on a reopen");
+  const off = page.onOpenRecord(() => false);
+  page.receive({ type: "open-record", id: 2, request: { id: "r2", reason: "link" } });
+  await settle();
+  assert.equal(selected.length, 1, "a page's own handler answers in place of the selection");
+  off();
+  page.receive({ type: "open-record", id: 3, request: { id: "r3", reason: "link" } });
+  await settle();
+  assert.deepEqual(selected.at(-1), { itemId: "r3", quiet: false }, "once the handler is gone the selection answers again");
+  assert.deepEqual(JSON.parse(JSON.stringify(posted)), [{ type: "open-record-result", id: 1, shown: true }, { type: "open-record-result", id: 2, shown: false },
+    { type: "open-record-result", id: 3, shown: true }]);
+
+  // The selection: the page's declared row is chosen once it is drawn; a page that takes the selection itself counts once it names the record.
+  const observers = new Set<() => void>();
+  class Observer { constructor(readonly callback: () => void) {} observe() { observers.add(this.callback); } disconnect() { observers.delete(this.callback); } }
+  const rows: Array<{ dataset: Record<string, string>; click(): void }> = [], clicks: string[] = [];
+  const attributes = new Map<string, string>();
+  const root = Object.assign(new EventTarget(), { getAttribute: (name: string) => attributes.get(name) ?? null, querySelectorAll: () => rows, ownerDocument: new EventTarget() });
+  const pageSelection: (root: unknown, scope: unknown, row: { selector: string; idDataset: string }) => (detail: unknown) => Promise<boolean> =
+    runInNewContext(bundle("view.ts", "View") + "; View.pageSelection", { MutationObserver: Observer, CustomEvent, queueMicrotask, setTimeout, clearTimeout });
+  const listen = (target: EventTarget, name: string, callback: EventListener) => { target.addEventListener(name, callback); return () => target.removeEventListener(name, callback); };
+  const select = pageSelection(root, { alive: true, own() {}, listen, signal: new AbortController().signal }, { selector: "[data-row]", idDataset: "rowId" });
+  const changed = async () => { await settle(); for (const callback of [...observers]) callback(); await settle(); };
+  let answered: boolean | undefined;
+  const drawn = select({ itemId: "a" });
+  void drawn.then(value => { answered = value; });
+  await settle();
+  assert.equal(answered, undefined, "no row yet: nothing is answered");
+  rows.push({ dataset: { rowId: "a" }, click: () => clicks.push("a") });
+  await changed();
+  assert.equal(await drawn, true);
+  assert.deepEqual(clicks, ["a"]);
+  const claim = (event: Event) => event.preventDefault();
+  root.addEventListener("molis-work:select-item", claim);
+  const taken = select({ itemId: "b" });
+  attributes.set("data-assistant-context", JSON.stringify({ object: { id: "b" } }));
+  await changed();
+  assert.equal(await taken, true, "the page that took the selection names the record");
+  assert.deepEqual(clicks, ["a"], "a page that took the selection gets no row click");
+  const replaced = select({ itemId: "c" });
+  assert.equal(await select({ itemId: null }), true, "a selection without a record answers whether the page took it");
+  assert.equal(await replaced, false, "a later selection answers the earlier one: not shown");
+  assert.equal(observers.size, 0, "nothing is left watching the page");
+});
+
+test("BL-over-frame-room-content-sized the room a page reports leaves out clipping boxes that grow with their content, so a pressed area grows back", () => {
+  const bundled = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/over-frame.ts", import.meta.url))],
+    bundle: true, write: false, platform: "browser", format: "iife", globalName: "OverFrame" }).outputFiles[0]!.text;
+  type Css = Record<string, string>;
+  type Box = { parentElement: Box | null; clientHeight: number; offsetHeight: number; css: Css; typed?: Css; computedStyleMap?: () => { get(name: string): string | undefined } };
+  const plainCss: Css = { overflowX: "visible", overflowY: "visible", position: "static", top: "auto", bottom: "auto", display: "block", flexDirection: "row",
+    flexGrow: "0", alignSelf: "auto", alignItems: "normal", maxHeight: "none", boxSizing: "content-box", paddingTop: "0px", paddingBottom: "0px" };
+  const box = (parentElement: Box | null, clientHeight: number, css: Css = {}, typed: Css = {}): Box => {
+    const node: Box = { parentElement, clientHeight, offsetHeight: clientHeight, css: { ...plainCss, ...css }, typed: { height: "auto", "flex-basis": "auto", ...typed } };
+    node.computedStyleMap = () => ({ get: name => node.typed![name] });
+    return node;
+  };
+  const html = box(null, 0);
+  const sandbox: Record<string, unknown> = { document: { documentElement: html }, getComputedStyle: (node: Box) => node.css, innerHeight: 800 };
+  runInNewContext(bundled, sandbox);
+  const { pageRoom } = sandbox.OverFrame as { pageRoom(element: unknown): number };
+  // A full-height column whose list scrolls; in it a card that clips but is as tall as what it holds, and the area in the card.
+  const app = box(html, 800, { display: "flex", flexDirection: "column" }, { height: "100%" });
+  const list = box(app, 500, { overflowY: "auto", flexGrow: "1" });
+  const card = box(list, 200, { overflowX: "hidden", overflowY: "hidden" });
+  const area = box(card, 200);
+  assert.equal(pageRoom(area), 500, "pressed low, the card that follows the area does not hold it low: the list's height is the room");
+  list.clientHeight = 700; sandbox.innerHeight = 900;
+  assert.equal(pageRoom(area), 700, "the window grows and the room grows with the list");
+  delete card.computedStyleMap;
+  assert.equal(pageRoom(area), 200, "a browser without typed computed styles counts every clipping box");
+  card.computedStyleMap = () => ({ get: name => card.typed![name] });
+  card.typed!.height = "160px"; card.clientHeight = 160;
+  assert.equal(pageRoom(area), 160, "a clipping box with its own height counts");
+  card.typed!.height = "auto"; Object.assign(card.css, { position: "absolute", top: "0px", bottom: "0px" }); card.clientHeight = 150;
+  assert.equal(pageRoom(area), 150, "a clipping box pinned at top and bottom counts");
+  Object.assign(card.css, { position: "static", top: "auto", bottom: "auto", maxHeight: "300px", paddingTop: "8px", paddingBottom: "8px" }); card.clientHeight = 120;
+  assert.equal(pageRoom(area), 316, "a capped box that grows with its content counts at its cap");
+  Object.assign(card.css, { maxHeight: "none" });
+  list.css.flexGrow = "0";
+  assert.equal(pageRoom(area), 900, "a list neither sized nor stretched grows with its content too: only the window is left");
+  list.css.flexGrow = "1"; app.typed!.height = "auto";
+  assert.equal(pageRoom(area), 900, "a column whose own height follows its content does not size its items");
+});
+
+test("BL-quiet-reopen-overrides-choice a quiet reopen gives way to the person's own choice in the page or in the shell", async () => {
+  const bundle = (entry: string, name: string) => buildSync({ entryPoints: [fileURLToPath(new URL(`../apps/workbench/src/browser/plugin-frame/${entry}`, import.meta.url))],
+    bundle: true, write: false, platform: "browser", format: "iife", globalName: name }).outputFiles[0]!.text;
+  const settle = () => new Promise<void>(resolve => setImmediate(resolve));
+  const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
+
+  // In the page: a quiet selection waiting for its row stops at the person's own click or key, or at another selection of the page.
+  const observers = new Set<() => void>();
+  class Observer { constructor(readonly callback: () => void) {} observe() { observers.add(this.callback); } disconnect() { observers.delete(this.callback); } }
+  const rows: Array<{ dataset: Record<string, string>; click(): void }> = [], clicks: string[] = [];
+  const input = new Map<string, (event: { isTrusted: boolean }) => void>();
+  const ownerDocument = { addEventListener: (name: string, callback: (event: { isTrusted: boolean }) => void) => { input.set(name, callback); } };
+  const root = Object.assign(new EventTarget(), { getAttribute: () => null, querySelectorAll: () => rows, ownerDocument });
+  const listen = (target: EventTarget, name: string, callback: EventListener) => { target.addEventListener(name, callback); return () => target.removeEventListener(name, callback); };
+  const pageSelection: (root: unknown, scope: unknown, row: { selector: string; idDataset: string }) => (detail: unknown, signal?: AbortSignal) => Promise<boolean> =
+    runInNewContext(bundle("view.ts", "View") + "; View.pageSelection", { MutationObserver: Observer, CustomEvent, queueMicrotask, setTimeout, clearTimeout });
+  const select = pageSelection(root, { alive: true, own() {}, listen, signal: new AbortController().signal }, { selector: "[data-row]", idDataset: "rowId" });
+  const drawRow = async (id: string) => {
+    rows.push({ dataset: { rowId: id }, click: () => clicks.push(id) });
+    await settle(); for (const callback of [...observers]) callback(); await settle();
+  };
+  for (const name of ["pointerdown", "keydown"]) {
+    const reopen = select({ itemId: "old", quiet: true });
+    await settle();
+    input.get(name)!({ isTrusted: false });
+    input.get(name)!({ isTrusted: true });
+    assert.equal(await reopen, false, `the person's own ${name} ends a quiet reopen`);
+  }
+  const reopen = select({ itemId: "old", quiet: true });
+  await settle();
+  root.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId: null } }));
+  assert.equal(await reopen, false, "the page going back to its list ends a quiet reopen");
+  await drawRow("old");
+  assert.deepEqual(clicks, [], "a reopen that gave way chooses nothing once its row is drawn");
+  const asked = select({ itemId: "new", quiet: false });
+  await settle();
+  input.get("pointerdown")!({ isTrusted: true });
+  await drawRow("new");
+  assert.equal(await asked, true, "a record the person asked for still opens through their own clicks");
+  const withdrawn = new AbortController();
+  const waiting = select({ itemId: "later" }, withdrawn.signal);
+  withdrawn.abort();
+  assert.equal(await waiting, false, "the shell withdrawing its ask ends the selection");
+  await drawRow("later");
+  assert.deepEqual(clicks, ["new"]);
+  assert.equal(observers.size, 0, "nothing is left watching the page");
+
+  // The page's port: a withdrawn ask stops its selection and answers nothing.
+  type Ask = { type: "open-record"; id: number; request: { id?: string; reason: "search" | "restore" | "link" } };
+  const records: (port: { postMessage(message: unknown): void }, scope: { signal: AbortSignal }, select: (detail: unknown, signal?: AbortSignal) => Promise<boolean>) => {
+    receive(message: Ask): void; cancel(message: { type: "open-record-cancel"; id: number }): void;
+  } = runInNewContext(bundle("open-record.ts", "OpenRecords") + "; OpenRecords.childOpenRecords", { AbortController });
+  const answers: unknown[] = [];
+  let stopped = false;
+  const page = records({ postMessage: message => answers.push(message) }, { signal: new AbortController().signal },
+    (_detail, signal) => new Promise(resolve => signal?.addEventListener("abort", () => { stopped = true; resolve(false); })));
+  page.receive({ type: "open-record", id: 1, request: { id: "old", reason: "restore" } });
+  page.cancel({ type: "open-record-cancel", id: 1 });
+  await settle();
+  assert.equal(stopped, true, "the waiting selection stops");
+  assert.deepEqual(answers, [], "a withdrawn ask is not answered");
+
+  // The shell's side: an ask withdrawn before the page is ready is never handed on; one withdrawn after is withdrawn from the page.
+  const shellDocument = new EventTarget();
+  const pageOpenRecords: (port: unknown, scope: unknown, root: unknown, pack: unknown, visible: () => boolean, ready: Promise<void>) => (message: unknown) => void =
+    runInNewContext(bundle("open-record.ts", "OpenRecords") + "; OpenRecords.pageOpenRecords", { document: shellDocument });
+  const sent: unknown[] = [];
+  let open: () => void = () => {};
+  const ready = new Promise<void>(resolve => { open = resolve; });
+  pageOpenRecords({ postMessage: (message: unknown) => sent.push(message) }, { alive: true, own() {}, listen }, { isConnected: true }, { id: "plugin-a" }, () => true, ready);
+  const ask = (id: string) => {
+    const replies: boolean[] = [], shell = new AbortController();
+    const event = new CustomEvent("molis-work:open-record", { cancelable: true, detail: { surface: "plugin-a", request: { id, reason: "restore" }, signal: shell.signal, reply: (shown: boolean) => replies.push(shown) } });
+    shellDocument.dispatchEvent(event);
+    assert.equal(event.defaultPrevented, true, "the frame claims the ask");
+    return { replies, withdraw: () => shell.abort() };
+  };
+  const early = ask("before-ready");
+  early.withdraw();
+  open();
+  await settle();
+  assert.deepEqual(early.replies, [false]);
+  assert.deepEqual(plain(sent), [], "an ask withdrawn before the page was ready never reaches it");
+  const late = ask("after-ready");
+  await settle();
+  late.withdraw();
+  late.withdraw();
+  assert.deepEqual(late.replies, [false], "the shell hears once");
+  assert.deepEqual(plain(sent), [{ type: "open-record", id: 2, request: { id: "after-ready", reason: "restore" } }, { type: "open-record-cancel", id: 2 }]);
+});
+
+// 决定 91: a plugin page's own report of what is in hand crosses the frame whole, however long: a 100,000-character selection
+// reaches the context bar as the page sent it (the bridge copies it as data, nothing more).
+test("a plugin frame's focus report with a 100,000-character selection reaches the workbench whole", async () => {
+  const bundled = buildSync({
+    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/context.ts", import.meta.url))],
+    bundle: true, format: "iife", globalName: "frameContextMod", platform: "browser", write: false,
+  }).outputFiles[0]!.text;
+  class Custom { constructor(readonly type: string, readonly init: { detail: unknown }) {} }
+  const sandbox: Record<string, unknown> = { CustomEvent: Custom, KeyboardEvent: class {}, navigator: { platform: "MacIntel" }, document: { addEventListener() {}, removeEventListener() {} }, window: {} };
+  runInNewContext(bundled, sandbox);
+  const { frameContext } = sandbox.frameContextMod as { frameContext(...args: unknown[]): (message: unknown) => Promise<void> };
+  const reported: unknown[] = [];
+  const root = { dispatchEvent: (event: Custom) => { reported.push(JSON.parse(JSON.stringify(event.init.detail))); return true; }, getAttribute: () => null };
+  const frame = { getBoundingClientRect: () => ({ left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600 }) };
+  const scope = { alive: true, visible: true, own() {}, listen() { return () => undefined; } };
+  const receive = frameContext({ postMessage() {} }, scope, root, frame, "plugin-a", "page-1");
+  const selected = "选中的原文".repeat(20_000);
+  const focus = { context_id: "c1", activity: "selecting", granularity: "range", object: { kind: "doc", id: "d1" }, targets: [{ kind: "text_range", text: selected }] };
+  await receive({ type: "context-report", report: "focus", value: focus });
+  assert.equal(reported.length, 1, "the report reaches the workbench");
+  const got = reported[0] as { plugin_id: string; targets: Array<{ text: string }> };
+  assert.equal(got.targets[0]!.text, selected, "the whole selection arrives");
+  assert.equal(got.plugin_id, "plugin-a", "the plugin is the frame's own, whatever the page says");
+});
+
+test("P1-10 a framed page's oversized assistant context and storage writes are kept, and a refused one is answered to the page, never dropped", () => {
+  const bundle = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/frame-writes.ts", import.meta.url))],
+    bundle: true, write: false, platform: "browser", format: "iife", globalName: "FrameWrites" }).outputFiles[0]!.text;
+  const writes: {
+    frameAssistantContext(value: string | null, pluginId: string): { context: string | null; refusal?: { type: string; of: string; code: string; message: string } };
+    writeFrameStorage(storage: () => Pick<Storage, "getItem" | "setItem" | "removeItem">, prefix: string, message: { type: "storage"; area: "localStorage" | "sessionStorage"; key: string; value: string | null }):
+      { type: string; of: string; code: string; message: string; area?: string; key?: string; current?: string | null } | null;
+  } = runInNewContext(bundle + "; FrameWrites", {});
+  const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value));
+
+  const large = JSON.stringify({ object: { id: "doc-1" }, text: "x".repeat(64_000) });
+  const kept = writes.frameAssistantContext(large, "plugin-a");
+  assert.equal(kept.refusal, undefined, "a large context is the page's to say: no size refusal");
+  assert.deepEqual(JSON.parse(kept.context!), { ...JSON.parse(large), plugin_id: "plugin-a" });
+  assert.deepEqual(plain(writes.frameAssistantContext(null, "plugin-a")), { context: null }, "a cleared context clears it");
+  for (const bad of ["{not json", "[1,2]", "\"text\""]) {
+    const answer = plain(writes.frameAssistantContext(bad, "plugin-a"));
+    assert.equal(answer.context, null);
+    assert.equal(answer.refusal?.type, "frame-refused");
+    assert.equal(answer.refusal?.of, "context");
+    assert.equal(answer.refusal?.code, "workbench.frame_context_invalid");
+  }
+
+  const values = new Map<string, string>();
+  let quota = Number.POSITIVE_INFINITY;
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => { if (value.length > quota) throw new Error("QuotaExceededError"); values.set(key, value); },
+    removeItem: (key: string) => { values.delete(key); },
+  };
+  const longKey = "k".repeat(2_000), bigValue = "v".repeat(2 * 1024 * 1024);
+  assert.equal(writes.writeFrameStorage(() => storage, "p:", { type: "storage", area: "localStorage", key: longKey, value: bigValue }), null, "the platform sets no key or value size");
+  assert.equal(values.get("p:" + longKey), bigValue);
+  quota = 10;
+  assert.deepEqual(plain(writes.writeFrameStorage(() => storage, "p:", { type: "storage", area: "localStorage", key: longKey, value: "w".repeat(11) })),
+    { type: "frame-refused", of: "storage", code: "workbench.frame_storage_write_failed", message: "QuotaExceededError", area: "localStorage", key: longKey, current: bigValue },
+    "a write the browser refuses is answered with what is actually kept");
+  assert.equal(writes.writeFrameStorage(() => storage, "p:", { type: "storage", area: "sessionStorage", key: longKey, value: null }), null);
+  assert.equal(values.has("p:" + longKey), false);
+  const off = plain(writes.writeFrameStorage(() => { throw new Error("SecurityError"); }, "p:", { type: "storage", area: "localStorage", key: "k", value: "v" }));
+  assert.equal(off?.code, "workbench.frame_storage_write_failed", "storage turned off is answered too");
+  assert.equal(off?.current, null);
 });

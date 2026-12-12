@@ -12,7 +12,7 @@ const START = Date.parse("2026-10-24T08:00:00Z"), DAY = 86_400_000;
 test("HTTP renewal keeps the original decision after a lost response, rejects injected authority and does not enable disabled memory", { timeout: 30_000 }, async t => {
   t.mock.timers.enable({ apis: ["Date"], now: START });
   const env = await serveHomeRuntime(t), client = bindActionClient(env.host.homeActionClient(), () => person(MEMORY_PERMISSIONS));
-  assert.equal(memoryActions.change.version, 1);
+  assert.equal(memoryActions.change.capability_id, "memory.change");
   const saved = (await client.invoke(memoryActions.write, { scope: "personal", text: "The original HTTP expiry decision", kind: "convention",
     expires_at: new Date(START + 1000).toISOString() })).memory!;
   const disabled = (await client.invoke(memoryActions.change, { memory_id: saved.memory_id, expected_version: saved.version, action: "disable" })).memory!;
@@ -23,12 +23,13 @@ test("HTTP renewal keeps the original decision after a lost response, rejects in
   assert.notEqual((await post(body, false)).status, 200);
   // Identity fields the body names are dropped before the Service (W1-b): checked below, where they replay the person's own renewal.
   const identities = [{ actor_id: "other-person" }, { owner: "other-person" }, { person: true }, { namespace: "foreign-plugin" }, { session_id: "untrusted-session" }];
-  for (const injected of [{ expires_at: null }, { expires_at: undefined }, { text: "Mixed edit" }, { expected_version: undefined }]) {
+  // D6 (decision 88): expected_version is optional on a local save, so leaving it out is not a refusal; a renewal without an expiry or mixed with an edit still is.
+  for (const injected of [{ expires_at: null }, { expires_at: undefined }, { text: "Mixed edit" }]) {
     const response = await post({ ...body, ...injected, operation_id: randomUUID() });
     assert.notEqual(response.status, 200, JSON.stringify(await response.json()));
   }
-  const agent = bindActionClient(env.host.homeActionClient(), () => ({ ...person(MEMORY_PERMISSIONS), audience: "agent", actor_kind: "runtime" }));
-  await assert.rejects(agent.invoke(memoryActions.change, { memory_id: body.memory_id, expected_version: body.expected_version, action: "renew", expires_at: body.expires_at }));
+  const agent = bindActionClient(env.host.homeActionClient(), () => ({ ...person(MEMORY_PERMISSIONS), audience: "agent", principal: { kind: "assistant" } }));
+  await assert.rejects(agent.invoke(memoryActions.change, { memory_id: body.memory_id, expected_version: body.expected_version, action: "renew", expires_at: body.expires_at }), { code: "actions.forbidden" });
   const change = MemoryService.prototype.change; let loseReply = true;
   t.mock.method(MemoryService.prototype, "change", async function(this: MemoryService, ...args: Parameters<MemoryService["change"]>) {
     const result = await change.apply(this, args);

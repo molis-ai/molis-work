@@ -101,7 +101,7 @@ const base = { scope: "home", audiences: ["user"], permissions: ["memory:configu
 
 /** The protected Host context supplies the binding; neither action accepts a raw execution ref. */
 export const memorySessionActions = {
-  sessionClear: { capability_id: "memory.session.clear", version: 1, operation: "command", action: { ...base,
+  sessionClear: { capability_id: "memory.session.clear", operation: "command", action: { ...base,
     title: "只清除本会话记忆", description: "继续原固定清理计划；保留对话和未选长期记忆，逐项报告确定结果。", kind: "operation", effect: "destructive",
     input_schema: { type: "object", properties: {} },
     output_schema: { type: "object", properties: { complete: { type: "boolean" }, items: { type: "array", items: item } },

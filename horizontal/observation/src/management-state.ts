@@ -31,10 +31,12 @@ export interface StoredObservationSettings {
   };
 }
 
+export const DEFAULT_RETENTION_MODE: ObservationRetentionMode = "90";
+
 const DEFAULT_STORED_SETTINGS: StoredObservationSettings = {
   paused: false,
   uses: { assistant: true, evaluation: true, export: false },
-  retention_mode: "keep",
+  retention_mode: DEFAULT_RETENTION_MODE,
   space_reminder_bytes: null,
 };
 
@@ -44,7 +46,7 @@ export function readStoredSettings(db: DatabaseSync): StoredObservationSettings 
   const parsed = JSON.parse(row.value) as Partial<StoredObservationSettings>;
   const mode = parsed.retention_mode && (OBSERVATION_RETENTION_MODES as readonly string[]).includes(parsed.retention_mode)
     ? parsed.retention_mode
-    : "keep";
+    : DEFAULT_RETENTION_MODE;
   return {
     paused: parsed.paused === true,
     ...(parsed.paused === true && typeof parsed.paused_at === "string" ? { paused_at: parsed.paused_at } : {}),

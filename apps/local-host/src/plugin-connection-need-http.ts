@@ -1,23 +1,23 @@
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ActionError, defineErrorCodes, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginImageTarget } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { isPluginConnectionRecordKey, PLUGIN_CONNECTIONS_PERMISSION, type PluginConnectionSlotDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
-import { UI_CONNECTION_NEED_REASON_MAX, type UiConnectionNeedTarget } from "@molis-ai/molis-work-contracts/platform/ui";
+import { isPluginConnectionRecordKey, PLUGIN_CONNECTIONS_PERMISSION, type MatchedPluginConnectionSlot } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
+import type { UiConnectionNeedTarget } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { activateConnectorConnection } from "./connector-activation.js";
-import { lastConnectorCheck, withConnectorConnections } from "./connector-connection-store.js";
-import { listConnectorSettingsCards } from "./connector-directory.js";
-import { connectorManagementActions } from "./connector-management-actions.js";
-import { connectorPluginSlotActions, connectorPluginSlotSwitch } from "./connector-plugin-slot-actions.js";
-import { pinnedToAnother } from "./connector-plugin-requests.js";
-import { shownState } from "./connector-refresh-refusals.js";
-import { connectorSetupAction } from "./connector-setup.js";
-import { checkCandidateKey, rememberCandidateCheck } from "./connector-candidate-check.js";
+import { activateConnectorConnection } from "./connectors/oauth.js";
+import { lastConnectorCheck, withConnectorConnections } from "./connectors/store.js";
+import { listConnectorSettingsCards } from "./connectors/directory.js";
+import { connectorManagementActions } from "./connectors/actions.js";
+import { connectorPluginSlotActions, connectorPluginSlotSwitch } from "./connectors/actions.js";
+import { shownState } from "./connectors/store.js";
+import { connectorSetupAction } from "./connectors/actions.js";
+import { checkCandidateKey, rememberCandidateCheck } from "./connectors/access.js";
 import { connectionChoice, pageOwnerClient, scopedContextPage } from "./plugin-connection-slots-http.js";
 import { imageBaseUrl, imageConnectionSnapshot, imageConnectionViews } from "./plugin-image-connections.js";
 import { createPluginImageGenerationPort, pluginImageNamespace } from "./plugin-image-generation-service.js";
 import { readWorkbenchText } from "./ui-error-words.js";
 import type { WebRequestContext } from "./web-route-table.js";
+import { homeConnectionSlot } from "./plugin-connections-service.js";
 
 // 原处的连接卡的宿主路由（specs/assistant-service-connections/spec.md §13.5 C2）. Only the trusted shell calls it, with the outer document's
 // `x-molis-context-page` (the transport guard refuses the child's `x-molis-plugin-page`). The body names one target of this page's
@@ -40,7 +40,7 @@ const invalid = (message: string) => new ActionError("actions.input_invalid", me
 
 type NeedRequest = { operation: string; target: UiConnectionNeedTarget; connection_id?: string; api_key?: string };
 type Resolved = { install_id: string; plugin_id: string } & (
-  | { kind: "slot"; slot: PluginConnectionSlotDeclaration; record_key?: string }
+  | { kind: "slot"; slot: MatchedPluginConnectionSlot; record_key?: string }
   | { kind: "image"; namespace: string; image: PluginImageTarget; origin: string });
 
 function needTarget(value: unknown): UiConnectionNeedTarget {
@@ -67,10 +67,10 @@ function needRequest(body: unknown): NeedRequest {
 }
 
 /** The target as this installation declares it and holds the grant for (S-57; the image write permission); anything else is no card. */
-function resolveTarget(page: ReturnType<typeof scopedContextPage>, target: UiConnectionNeedTarget): Resolved {
+async function resolveTarget(home: string, page: ReturnType<typeof scopedContextPage>, target: UiConnectionNeedTarget): Promise<Resolved> {
   const installation = page.connectionInstallation(), own = { install_id: installation.install_id, plugin_id: installation.plugin_id };
   if (target.kind === "slot") {
-    const slot = installation.manifest.connections?.slots?.find(item => item.slot_id === target.slot_id);
+    const slot = await homeConnectionSlot(home, installation.manifest.connections, target.slot_id);
     // A `per_record` slot names its record, an installation slot none (S-71).
     if (!slot || ((slot.binding ?? "installation") === "per_record") !== (target.record_key !== undefined)) throw connectionNeedErrors.target_undeclared("这个插件没有声明这个连接用途");
     if (!installation.granted(PLUGIN_CONNECTIONS_PERMISSION)) throw connectionNeedErrors.not_granted("这个插件还没有获准使用服务连接");
@@ -95,11 +95,11 @@ async function bound(home: string, client: BoundActionClient, target: Resolved):
     : await client.invoke(connectorPluginSlotActions.readRecord, { ...slot, record_key: target.record_key })).connection;
 }
 
-/** An account the person may put on a slot here: this service's, connected now, and not made for another installation's package (T-134). */
+/** An account the person may put on a slot here: this service's and connected now (user decision #70 allows human cross-plugin reuse; target_origin pin remains enforced on send). */
 function assertUsable(home: string, target: Resolved & { kind: "slot" }, connectionId: string): void {
   const usable = withConnectorConnections(home, store => {
     const connection = store.get(connectionId);
-    if (!connection || connection.service_id !== target.slot.service_id || pinnedToAnother(store, connectionId, target.install_id)
+    if (!connection || connection.service_id !== target.slot.service_id
       || shownState(home, connection, store.state(connection), lastConnectorCheck(store, connectionId)) !== "connected")
       return false;
     return true;
@@ -149,9 +149,9 @@ async function prepare(home: string, client: BoundActionClient, target: Resolved
  * by the first generation, as on the connections page.)
  */
 async function saveImageKey(home: string, target: Resolved & { kind: "image" }, key: string, assertCurrent: () => void, signal: AbortSignal): Promise<void> {
-  const token = key.trim(), checked = await checkCandidateKey(home, { serviceId: "image-api", token }, { signal });
+  const token = key.trim(), checked = await checkCandidateKey(home, { serviceId: "model-api", token }, { signal });
   signal.throwIfAborted(); assertCurrent();
-  const saved = activateConnectorConnection(home, { kind: "token", input: { serviceId: "image-api", displayName: `${readWorkbenchText("workbench.connection-service.image-api.title")} · ${new URL(target.origin).host}`, token, accountLabel: null } });
+  const saved = activateConnectorConnection(home, { kind: "token", input: { serviceId: "model-api", displayName: `${readWorkbenchText("workbench.connection-service.model-api.title")} · ${new URL(target.origin).host}`, token, accountLabel: null } });
   createPluginImageGenerationPort(home, target.namespace).bind(target.image, saved.connection_id);
   if (checked) rememberCandidateCheck(home, saved.connection_id, checked);
 }
@@ -161,10 +161,10 @@ async function saveImageKey(home: string, target: Resolved & { kind: "image" }, 
  * words, an image target's origin, and the account here with whether the person disabled it.
  */
 async function respond(home: string, client: BoundActionClient, target: Resolved, extra: Record<string, unknown> = {}) {
-  const connection = await bound(home, client, target), service_id = target.kind === "slot" ? target.slot.service_id : "image-api";
+  const connection = await bound(home, client, target), service_id = target.kind === "slot" ? target.slot.service_id : "model-api";
   const title = target.kind === "slot" ? (await listConnectorSettingsCards(home)).find(row => row.connector_id === service_id)?.title ?? service_id : readWorkbenchText("common.connection-need.image-model");
   const disabled = connection && withConnectorConnections(home, store => store.get(connection.connection_id)?.enabled === false, true);
-  return { service_id, service_title: title, ...(target.kind === "slot" && target.slot.reason ? { reason: [...target.slot.reason].slice(0, UI_CONNECTION_NEED_REASON_MAX).join("") } : {}),
+  return { service_id, service_title: title, ...(target.kind === "slot" && target.slot.reason ? { reason: target.slot.reason } : {}),
     ...(target.kind === "image" ? { origin: target.origin } : {}), connection: connectionChoice(connection), ...(disabled ? { disabled: true } : {}), ...extra };
 }
 
@@ -181,7 +181,7 @@ export async function pageConnectionNeed(context: WebRequestContext, reference: 
   const page = scopedContextPage(context, reference);
   const home = context.serverOptions.homeDirectory;
   if (!home) throw new ActionError("actions.unavailable", "连接卡需要 Home");
-  const request = needRequest(body), target = resolveTarget(page, request.target);
+  const request = needRequest(body), target = await resolveTarget(home, page, request.target);
   if (!reference && target.kind === "slot" && target.record_key !== undefined)
     throw connectionNeedErrors.target_undeclared("按记录连接需要当前项目");
   await page.beforeEffect();

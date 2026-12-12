@@ -1,12 +1,14 @@
 import type {
+  TextRef,
+  UiIconDeclaration,
   UiViewCreateEntry,
   UiViewDeclaration,
   UiViewGroup,
   UiViewRail,
   UiViewSlot,
-  UiViewStartEntry,
   UiViewIntakeEntries,
 } from "@molis-ai/molis-work-contracts/platform/ui";
+import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 
 /**
  * Where the shell should place one Plugin view. The Host owns the regions and
@@ -20,6 +22,7 @@ export interface UiPlacedView {
   title: string;
   contribution_id: string;
   icon: string | null;
+  icon_svg_data_uri?: string;
   accepts_objects: boolean;
   context_binding?: "focused-object";
   order: number;
@@ -29,7 +32,6 @@ export interface UiPlacedView {
   rail?: UiViewRail;
   pinned_default?: true;
   creates?: UiViewCreateEntry;
-  start?: UiViewStartEntry;
 }
 
 /** What the registry reads of a Manifest: who it is and where its views are placed. */
@@ -37,7 +39,16 @@ export interface UiViewRegistryManifest {
   readonly plugin_id: string;
   readonly name: string;
   /** A Manifest's own views; the directory's also carry what the Host placed on them from the plugin's intakes. */
-  readonly ui: { readonly views?: readonly (UiViewDeclaration & UiViewIntakeEntries)[] };
+  readonly ui: {
+    readonly icon?: UiIconDeclaration;
+    readonly icon_svg_data_uri?: string;
+    readonly views?: readonly (Omit<UiViewDeclaration, "title_text" | "icon" | "toolbar_actions"> & {
+      readonly title_text?: TextRef;
+      readonly icon?: UiIconDeclaration;
+      readonly icon_svg_data_uri?: string;
+      readonly toolbar_actions?: readonly unknown[];
+    } & UiViewIntakeEntries)[];
+  };
 }
 
 export interface UiViewRegistryInput<Manifest extends UiViewRegistryManifest = UiViewRegistryManifest> {
@@ -71,6 +82,10 @@ export class UiViewRegistry<Manifest extends UiViewRegistryManifest = UiViewRegi
       if (!entry.enabled) continue;
       const manifest = entry.manifest;
       for (const view of manifest.ui.views ?? []) {
+        const viewIcon = typeof view.icon === "string" ? view.icon : null;
+        const viewSvg = view.icon_svg_data_uri;
+        const icon = viewIcon ?? (viewSvg ? null : typeof manifest.ui.icon === "string" ? manifest.ui.icon : null);
+        const iconSvgDataUri = viewIcon ? undefined : (viewSvg ?? manifest.ui.icon_svg_data_uri);
         views.push({
           manifest,
           plugin_id: manifest.plugin_id,
@@ -79,7 +94,8 @@ export class UiViewRegistry<Manifest extends UiViewRegistryManifest = UiViewRegi
           slot: view.slot,
           title: view.title,
           contribution_id: view.contribution_id ?? defaultContributionId(manifest, view.view_id),
-          icon: view.icon ?? null,
+          icon,
+          ...(iconSvgDataUri ? { icon_svg_data_uri: iconSvgDataUri } : {}),
           accepts_objects: view.accepts_objects === true,
           ...(view.context_binding ? { context_binding: view.context_binding } : {}),
           order: view.order ?? 100,
@@ -87,7 +103,6 @@ export class UiViewRegistry<Manifest extends UiViewRegistryManifest = UiViewRegi
           ...(view.rail ? { rail: view.rail } : {}),
           ...(view.pinned_default === true ? { pinned_default: true as const } : {}),
           ...(view.creates ? { creates: { ...view.creates } } : {}),
-          ...(view.start ? { start: { ...view.start } } : {}),
         });
       }
     }
@@ -96,11 +111,11 @@ export class UiViewRegistry<Manifest extends UiViewRegistryManifest = UiViewRegi
     // which says nothing a person reads, so it only settles two plugins alike in every one of those.
     this.#views = views.sort((left, right) =>
       left.order - right.order
-      || (left.plugin_id === right.plugin_id ? compareText(left.view_id, right.view_id)
-        : compareText(left.title, right.title)
-          || compareText(left.plugin_title, right.plugin_title)
-          || compareText(left.view_id, right.view_id)
-          || compareText(left.plugin_id, right.plugin_id)));
+      || (left.plugin_id === right.plugin_id ? compareCodeUnits(left.view_id, right.view_id)
+        : compareCodeUnits(left.title, right.title)
+          || compareCodeUnits(left.plugin_title, right.plugin_title)
+          || compareCodeUnits(left.view_id, right.view_id)
+          || compareCodeUnits(left.plugin_id, right.plugin_id)));
   }
 
   /** Views for one region, already in the order the shell should render them. */
@@ -121,9 +136,4 @@ export class UiViewRegistry<Manifest extends UiViewRegistryManifest = UiViewRegi
     const found = this.#views.find((item) => item.plugin_id === pluginId && item.view_id === viewId);
     return found ? detachedView(found) : null;
   }
-}
-
-/** The same order on every machine: by UTF-16 code units, never by the runtime's locale. */
-function compareText(left: string, right: string): number {
-  return left < right ? -1 : left > right ? 1 : 0;
 }

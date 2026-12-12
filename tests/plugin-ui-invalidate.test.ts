@@ -17,14 +17,14 @@ import { testPluginUuid } from "./fixtures/plugin-uuids.js";
  */
 function viewProbe(name: string, views = true, options: { readonly tells?: boolean; readonly invalidates?: readonly import("@molis-ai/molis-work-contracts/platform/refresh").InvalidateTopic[] } = {}) {
   const id = testPluginUuid(`com.example.${name}`), write = `${name}:write`, contexts: PluginStartContext[] = [], atStart: unknown[] = [];
-  const touch: ActionDefinition<Record<string, never>, string> = { capability_id: `${name}.touch`, version: 1, operation: "command",
+  const touch: ActionDefinition<Record<string, never>, string> = { capability_id: `${name}.touch`, operation: "command",
     action: { ...(options.invalidates ? { invalidates: options.invalidates } : {}), title: "改动", description: "改了以后让自己的页面重新读取", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: [write],
       subject_kinds: [], input_schema: { type: "object" } } };
   const view = { contribution_id: `${id}.list`, kind: "embedded" as const, label: "列表", slots: [] };
-  const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name, kind: "app",
-    publisher: { publisher_id: "example", signature: `views-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, kind: "app",
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: write, reason: "改动自己的内容" }],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
     ui: views ? { contributions: [view.contribution_id], views: [{ view_id: "list", slot: "navigator", title: "列表" }] } : { contributions: [] },
     actions: [touch], routes: [{ route_id: "touch", method: "POST", path: "/touch", permission: write }] },
   async start(context) {
@@ -224,7 +224,7 @@ test("X1-04 a direct page command skips its sender and a separate command during
     if (origins.size === 2) both.resolve();
   }));
   const action = direct.definition.manifest.actions![0]!;
-  const result = await post("plugin-page-actions", { reference: { capability_id: action.capability_id, version: action.version }, input: {} }, page_id);
+  const result = await post("plugin-page-actions", { reference: { capability_id: action.capability_id }, input: {} }, page_id);
   assert.equal(result.status, 200, await result.clone().text());
   await both.promise;
   assert.equal(origins.get(direct.id), refresh.origin_page);
@@ -234,7 +234,7 @@ test("X1-04 a direct page command skips its sender and a separate command during
 test("X1-06 a declared refresh query publishes only changed output, using its revision and returned topics", async t => {
   const probe = viewProbe("readrefresh"), original = probe.definition.start;
   const action: ActionDefinition<{ topics: string[]; trigger: string }, { changed: boolean; revision: string; refreshed_at: string; invalidated_topics: string[] }> = {
-    capability_id: "readrefresh.reload", version: 1, operation: "query",
+    capability_id: "readrefresh.reload", operation: "query",
     action: { title: "Reload", description: "Read the fixture revision", kind: "query", effect: "read", scope: "project", audiences: ["user"],
       permissions: [], subject_kinds: [], input_schema: { type: "object" } },
   };
@@ -260,4 +260,35 @@ test("X1-06 a declared refresh query publishes only changed output, using its re
   assert.deepEqual(results, [[["home"], "one"]]);
   changed = false; revision = "two"; await invoke(); assert.equal(results.length, 1);
   changed = true; await invoke(); assert.deepEqual(results, [[["home"], "one"], [["home"], "two"]]);
+});
+
+test("X1-12c settledCursor flushes queued invalidations and waits for in-flight subject proofs in the target partition without blocking on unrelated partitions", async t => {
+  const s = await openTestHome(t, { catalogPolicy: false });
+  const events = pluginPagesFor(s.home).events;
+  const gateA = Promise.withResolvers<void>(), gateB = Promise.withResolvers<void>();
+  const startedA = Promise.withResolvers<void>(), startedB = Promise.withResolvers<void>();
+  t.after(events.bindSubjectReader(async frame => {
+    if (frame.partition_id === "p-a") { startedA.resolve(); await gateA.promise; }
+    else if (frame.partition_id === "p-b") { startedB.resolve(); await gateB.promise; }
+    return frame.subjects ?? [];
+  }));
+  const owner = (partition_id: string, plugin_uuid: string) => ({ partition_id, plugin_uuid, provider_id: plugin_uuid, current: () => true });
+  events.invalidate(owner("p-b", "plugin-b"), { topics: ["self"], subjects: [{ kind: "note", id: "b1" }] });
+  await startedB.promise;
+  // Queue a subject-bearing invalidation for p-a without waiting for setImmediate; settledCursor("p-a") must flush it and await p-a's proof without waiting on p-b.
+  const before = events.cursor;
+  events.invalidate(owner("p-a", "plugin-a"), { topics: ["self"], subjects: [{ kind: "note", id: "a1" }] });
+  let resolvedA = false;
+  const cursorA = events.settledCursor("p-a").then(value => { resolvedA = true; return value; });
+  await startedA.promise;
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(resolvedA, false, "settledCursor waits until the partition's in-flight subject proof allocates its sequence");
+  gateA.resolve();
+  const afterA = await cursorA;
+  assert.notEqual(afterA, before, "settledCursor includes the flushed and proved invalidation");
+  const replayed: unknown[] = [];
+  t.after(events.subscribe(afterA, frame => replayed.push(frame)));
+  assert.deepEqual(replayed, [], "reconnecting from settledCursor replays nothing already proved");
+  gateB.resolve();
+  await events.settledCursor("p-b");
 });

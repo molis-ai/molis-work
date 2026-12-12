@@ -3,9 +3,9 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import type { PluginSyncCollection, PluginSyncIdentity } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import type { ProjectReplicaRows } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
-import { approvalOutcomeCollection, approvalOutcomesFromFacts, assertApprovalOutcomeHistory, decisionOwnerMatches, projectReviewDecisions,
+import { approvalOutcomeCollection, approvalOutcomesFromFacts, assertApprovalOutcomeHistory, decisionOwnerMatches,
   readApprovalOutcome, readProjectReviewDecision } from "@molis-ai/molis-work-service-permissions";
-import type { ReplicaDatabase, SqliteDatabase } from "@molis-ai/molis-work-storage";
+import type { ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
 
 const errors = defineErrorCodes("host", { approval_dependency_missing: "conflict" });
 const incompatible = () => new ActionError("actions.conflict", "同步的插件结果与原平台决定不一致");
@@ -17,23 +17,24 @@ export function hasApprovalOutcomes(collection: PluginSyncCollection): boolean {
 }
 
 /**
- * The platform reads the decision's result where the owner's Manifest declares it, in the still-open original transaction, and freezes its
- * digest on the decision record (44B: no plugin code runs). An owner that declares no results has none to freeze.
+ * Reads and verifies the decision's declared outcome digest inside the owner's still-open WAL transaction (44B: no plugin code runs),
+ * returning the record with `outcome_digest` attached (or unchanged if the manifest declares no approval outcomes).
  */
-export function freezePluginApprovalOutcome(db: SqliteDatabase, manifest: PluginManifest, record: ProjectTrustedDecision): void {
+export function readPluginApprovalOutcomeRecord(db: { prepare(sql: string): { all(...params: string[]): unknown[] } },
+  manifest: PluginManifest, record: ProjectTrustedDecision): ProjectTrustedDecision {
   const collection = approvalOutcomeCollection(manifest.sync?.collections);
-  if (!collection) return;
+  if (!collection) return record;
   const project = record.reference.owner.project_id;
   const outcome = readApprovalOutcome(db, collection, project, record.decision_id, record.review.target.subject);
   if (!outcome) throw incompatible();
-  projectReviewDecisions(db, project).freezeOutcome(record, outcome.digest);
+  return { ...record, outcome_digest: outcome.digest };
 }
 
 /** Synced results match the platform's frozen decision records: the same owner, subject and digest, and no decision dropped while its subject stays. */
 export function verifyPluginApprovalLinks(db: ReplicaDatabase, project: string, owner: PluginSyncIdentity, collection: PluginSyncCollection,
   facts: Readonly<Record<string, ProjectReplicaRows>>, previous?: Readonly<Record<string, ProjectReplicaRows>>): void {
   if (!hasApprovalOutcomes(collection)) throw incompatible();
-  const originalOwner = { kind: "plugin", plugin_id: owner.plugin_id, publisher_signature: owner.publisher_signature } as const;
+  const originalOwner = { kind: "plugin", plugin_id: owner.plugin_uuid } as const;
   const outcomes = approvalOutcomesFromFacts(collection, facts);
   if (previous) assertApprovalOutcomeHistory(collection, approvalOutcomesFromFacts(collection, previous), outcomes, facts);
   for (const [id, outcome] of outcomes) {

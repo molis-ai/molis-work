@@ -356,6 +356,24 @@ test("C-04 S-10 A-54 sendPublicHttps asks for the encodings it decodes, whatever
   await assert.rejects(send("/endless", {}), (error: unknown) => error instanceof Refused && error.reason === "too_large" && /解压后太大（超过 1MB）/u.test(error.message));
 });
 
+test("S-57 buffered HTTPS can finish after the former deadline", async t => {
+  const { testServer } = await redirectingSite(t);
+  const resolving = Promise.withResolvers<Parameters<PublicLookup>[1]>();
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.method(AbortSignal, "timeout", (ms: number) => {
+    const limit = new AbortController();
+    setTimeout(() => limit.abort(), ms);
+    return limit.signal;
+  });
+  const pending = sendPublicHttps({ url: new URL("https://a.example/"), method: "GET", headers: {}, signal: t.signal,
+    lookup: (_host, callback) => resolving.resolve(callback), allowAddress: LOCAL_ONLY, testServer,
+    current: () => undefined, redirect: "manual", failure });
+  const answerDns = await resolving.promise;
+  t.mock.timers.tick(16_000);
+  answerDns(null, [...LOOPBACK]);
+  assert.equal((await pending).body, "landed");
+});
+
 test("C-04 C-09 S-10 a name that never resolves ends at the time limit or with the caller's cancel, on either door, and nothing is connected", async t => {
   const { port, connections } = await site(t);
   const stuck: PublicLookup = () => undefined;

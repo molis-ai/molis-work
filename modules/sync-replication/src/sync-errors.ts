@@ -1,19 +1,29 @@
+import { syncFailureCode } from '@molis-ai/molis-work-sync-journal';
 import { defineErrorCodes, ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { SyncFailureReason } from '@molis-ai/molis-work-contracts/platform/plugin';
 const errors=defineErrorCodes('sync_replication', {
  sync_invalid:'invalid',sync_unsupported:'invalid',sync_scope:'forbidden',sync_conflict:'conflict',
  sync_dependencies:'conflict',sync_busy:'conflict',sync_limit:'too_large',sync_unavailable:'unavailable',
 });
-export function syncError(reason:SyncFailureReason,message:string,details?:Readonly<Record<string,unknown>>):ActionError {
- return errors[`sync_${reason}`](message,{...details,sync_waiting:reason==='dependencies'});
+export function syncError(reason:SyncFailureReason,code:string,details?:Readonly<Record<string,unknown>>):ActionError {
+ return errors[`sync_${reason}`](code,{...details,reason:code,sync_waiting:reason==='dependencies'});
 }
 
-
-/** The Worker applies this bound to the encoded mutation value, irrespective of the HTTP batch size. */
-export const SYNC_ITEM_LIMIT_BYTES=512*1024;
-export function syncItemTooLarge(sizeBytes?:number):ActionError {
- return syncError('limit','Sync item exceeds the 512 KiB limit',{sync_item_too_large:true,sizeBytes});
+/** A cycle may fail for several independent collections. Only presentation data travels with a status. */
+export interface SyncProblem {
+  code: string;
+  collection?: string;
+  namespace?: string;
+  details?: { count?: number; collection_id?: string; reasons?: string[]; status?: number; server_code?: string };
 }
-export function isSyncItemTooLarge(error:unknown):error is ActionError {
- return error instanceof ActionError&&error.code==='sync_replication.sync_limit'&&error.details?.sync_item_too_large===true;
+
+export function syncProblem(error: unknown, fallback: string, collection?: string, namespace?: string): SyncProblem {
+  const code = syncFailureCode(error, fallback);
+  const data = error instanceof ActionError ? error.details : undefined;
+  const details = {
+    ...(typeof data?.collection_id === 'string' ? {collection_id:data.collection_id} : {}),
+    ...(typeof data?.status === 'number' ? {status:data.status} : {}),
+    ...(typeof data?.server_code === 'string' ? {server_code:data.server_code} : {}),
+  };
+  return {code, collection, ...(namespace ? {namespace} : {}), ...(Object.keys(details).length ? {details} : {})};
 }

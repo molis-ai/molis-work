@@ -9,7 +9,7 @@ const RECORDS_SCHEMA_SQL = `
     stage TEXT,
     outcome TEXT NOT NULL,
     actor_id TEXT NOT NULL,
-    actor_kind TEXT,
+    principal_kind TEXT,
     audience TEXT NOT NULL,
     delegated_by TEXT,
     entry TEXT NOT NULL,
@@ -82,7 +82,6 @@ const RECORDS_SCHEMA_SQL = `
   CREATE TABLE IF NOT EXISTS report_quota (
     reporter TEXT NOT NULL,
     day TEXT NOT NULL,
-    facts INTEGER NOT NULL,
     bytes INTEGER NOT NULL,
     PRIMARY KEY (reporter, day)
   );

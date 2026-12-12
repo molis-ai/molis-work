@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { memoryErrors, type MemoryBackendPort, type MemoryCaller, type MemoryLearned, type MemoryService } from "@molis-ai/molis-work-service-memory";
 import type { AgentSessionWriteObservation, AgentMemoryExecutionControl, AgentMemorySourceRef, AgentMemoryFormationResult, AgentMemorySourceSnapshot, AgentRuntimeAdapter, AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { assistantMemorySources, assistantMemorySourceWork } from "../assistant/assistant-memory-sources.js";
-import { ASSISTANT_PLUGIN_ID, ASSISTANT_PERSONAL_OWNER } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { MemoryLearningOwnedSource } from "@molis-ai/molis-work-contracts/services/memory";
 import { readMemoryInputSource } from "./memory-source-identity.js";
 import { controlledMemoryService } from "./memory-effect.js";
@@ -105,7 +105,7 @@ export function formationSourceBinding(home: string, adapter: AgentRuntimeAdapte
       const session = await adapter.readSessionStatus?.({ session_id: identity.session_id, runtime_id: adapter.descriptor.runtime_id });
       if (!session || !isDeepStrictEqual(session.owner, canonical.owner) || session.owner.actor_id !== caller.actor_id || session.status.recovery) throw memoryErrors.forbidden("实际形成来源的主人不可核验");
       if (session.owner.plugin_id === ASSISTANT_PLUGIN_ID) nextAssistant.push({ session_id: identity.session_id,
-        project_id: session.owner.project_id === ASSISTANT_PERSONAL_OWNER ? null : session.owner.project_id });
+        project_id: session.owner.project_id });
       else if (session.owner.plugin_id && session.owner.plugin_id === caller.plugin_id && session.owner.project_id === caller.project_id)
         nextOwned.push(Object.freeze({ ...ref, session_id: identity.session_id }));
       else throw memoryErrors.forbidden("实际形成来源不属于当前来源主人");

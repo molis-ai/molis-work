@@ -1,31 +1,38 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
-import { completeApiOAuth, connectorProtocolSecrets, createPluginPlatform, homeIntegrationRegistry, startApiOAuth, withConnectorConnections, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { completeApiOAuth, connectorProtocolSecrets, createPluginPlatform, homeIntegrationRegistry, recordInstallConsent, servicePermission, startApiOAuth, withConnectorConnections, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ConnectorPullReceipt } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
-import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
+import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { resolveMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { openTestHome } from "./fixtures/test-home.js";
-import { oauthNetwork } from "./fixtures/oauth-network.js";
-import { setInstallGrant } from "./fixtures/runtime-grants.js";
+import { oauthNetwork, type OAuthNetworkAnswer } from "./fixtures/oauth-network.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
+import { runsOutsideSupervisors } from "./fixtures/outside-supervisors.js";
 
 // FI-C-01/02, S-97: actual Runtime -> sourcePull -> default registry -> SDK -> production Gmail -> controlled HTTP.
 // Only HTTP responses wait here. No port, provider, token resolver or owner is replaced.
 function barrier() {
   let entered!: () => void, release!: () => void;
   const reached = new Promise<void>(done => { entered = done; }), wait = new Promise<void>(done => { release = done; });
-  return { reached, release, async hold() { entered(); await wait; } };
+  return {
+    reachedDuring(pull: Promise<unknown>) {
+      return Promise.race([reached, pull.then(() => assert.fail("the pull ended before sending its request"))]);
+    },
+    release, async hold() { entered(); await wait; },
+  };
 }
 const PERMISSIONS = ["connections:use", "sources:pull_connector"];
 const refused = /cancel|abort|withdrawn|ended|stopped|forbidden|取消|已结束|授权|撤权|撤销|停止|当前|调用|失效|改变/iu;
 const profile = () => Response.json({ historyId: "1001", emailAddress: "account@example.test", messagesTotal: 0, threadsTotal: 0 });
 const emptyList = () => Response.json({ messages: [], resultSizeEstimate: 0 });
 
-async function gmailRuntime(t: TestContext, transport: typeof fetch) {
+async function gmailRuntime(t: TestContext, transport: OAuthNetworkAnswer) {
   let stop = async () => {};
   t.after(() => stop());
   const home = resolveMolisWorkHome(), fixture = await openTestHome(t);
@@ -41,12 +48,8 @@ async function gmailRuntime(t: TestContext, transport: typeof fetch) {
     };
     return bound;
   });
-  const project = await fixture.createProject("Controlled Gmail", ["feed"]), reference = project.reference;
-  const localFetch = globalThis.fetch;
-  t.mock.method(globalThis, "fetch", (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
-    const url = new URL(input instanceof Request ? input.url : String(input));
-    return url.hostname === "gmail.googleapis.com" || url.hostname === "oauth2.googleapis.com" ? transport(input, init) : localFetch(input, init);
-  });
+  const project = await fixture.createProject("Controlled Gmail", [builtinPluginUuid("feed")]), reference = project.reference;
+  oauthNetwork(t, (url, init) => transport(url, init));
   const projectRuntime = await fixture.host.withProject(reference, value => value);
   const registry = fixture.host.actionRegistry(reference);
   const client = { ...fixture.host.actionClient(reference), ...fixture.host.syncActionClient(reference) };
@@ -54,15 +57,18 @@ async function gmailRuntime(t: TestContext, transport: typeof fetch) {
     eventCursor: (id: string) => projectRuntime.store.eventCursor(id) };
   const platform = createPluginPlatform({ db: projectRuntime.store.db, journal: projectRuntime.store, project_id: reference.project_id, actor_id: "fixture-person",
     actions: { registry, client, project_id: reference.project_id }, home: null, artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports),
-    ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set() {}, delete: () => false }), sourcePullIntegrations: () => homeIntegrationRegistry(home) });
+    ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set() {}, delete: () => false }), sourcePullIntegrations: () => homeIntegrationRegistry(home),
+    // What the plugin may use is the Host's permission service's answer, as the product's Runtime asks it (perm-11b).
+    servicePermits: servicePermission(() => fixture.host.permissions?.service, reference.project_id) });
+  t.after(runsOutsideSupervisors(fixture.host, reference.project_id, platform.runtime));
   const id = "f86632fe-6a47-4673-ab24-88cc64e06eb6";
-  const action: ActionDefinition<{ record_key: string }, ConnectorPullReceipt> = { capability_id: "controlled.gmail.pull", version: 1, operation: "command",
+  const action: ActionDefinition<{ record_key: string }, ConnectorPullReceipt> = { capability_id: "controlled.gmail.pull", operation: "command",
     action: { title: "Pull Gmail", description: "Exercise the current account source", scope: "project", kind: "operation", effect: "local_write", subject_kinds: [], audiences: ["user"],
       permissions: PERMISSIONS, scheduling: "concurrent", input_schema: { type: "object", properties: { record_key: { type: "string" } }, required: ["record_key"] }, output_schema: {} } };
   let delivered = 0;
-  const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name: "Controlled Gmail", kind: "app",
-    publisher: { publisher_id: "example", signature: "controlled-gmail-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: PERMISSIONS.map(permission => ({ permission, reason: "Pull a bound source" })), capabilities: { provides: [], consumes: [] },
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name: "Controlled Gmail", kind: "app",
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    permissions: PERMISSIONS.map(permission => ({ permission, reason: "Pull a bound source" })), capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action],
     connections: { slots: [{ slot_id: "gmail", service_id: "gmail", binding: "per_record", reason: "Source account" }] } },
     async start(context) { return { kind: "app", actions: [{ ...action, handle: async (_caller, input) => {
@@ -70,15 +76,21 @@ async function gmailRuntime(t: TestContext, transport: typeof fetch) {
       delivered += 1;
       return receipt;
     } }] }; } };
+  // The person's agreement on the install sheet to the held services it declares (sending out), kept in the permission service.
+  await recordInstallConsent(fixture.host.permissions!.service, definition.manifest, reference.project_id, { principal: { kind: "human", entry: "workbench" }, project_id: reference.project_id });
   const started = await platform.start([{ definition: registerHostCode(definition), grants: PERMISSIONS }]);
   assert.deepEqual(started.failed, []);
+  await fixture.withCatalog({ homeDirectory: fixture.home }, catalog =>
+    catalog.addProjectPlugin({ project_id: reference.project_id, plugin_id: id, actor_id: "fixture-person" }));
   const install = platform.runtime.list().find(row => row.plugin_id === id)!;
   stop = async () => { await platform.closeCoordination(); if (platform.runtime.get(install.install_id)?.state === "running") await platform.runtime.stop(install.install_id); };
   const bind = (connectionId: string, record_key = "source-a", expectedConnectionId?: string) => withConnectorConnections(home, store => store.bind({
     scopeId: pluginBindingScope({ install_id: install.install_id, project_id: reference.project_id, record_key }), pluginId: id, slotId: "gmail", serviceId: "gmail", connectionId, expectedConnectionId }));
   const connect = () => withConnectorConnections(home, store => store.createToken({ serviceId: "gmail", displayName: "Fixture account", token: `fixture-${randomUUID()}` }));
   const pull = (record_key = "source-a", signal?: AbortSignal) => client.invoke({ actor_id: "owner", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PERMISSIONS, signal } satisfies ActionCallContext, action, { record_key }) as Promise<ConnectorPullReceipt>;
-  return { home, platform, install, bind, connect, pull, settled: () => Promise.all(polls), delivered: () => delivered };
+  /** The person switching one of its services off or back on in the permission service (C-09: what is under way on it ends). */
+  const setService = (permission: string, enabled: boolean) => setServiceSwitch(fixture.host.permissions!.service, id, reference.project_id, permission, enabled);
+  return { home, platform, install, bind, connect, pull, setService, settled: () => Promise.all(polls), delivered: () => delivered };
 }
 
 test("S-97 FI-C-02: cancellation and grant withdrawal stop Gmail after its real profile request", { timeout: 60_000 }, async t => {
@@ -91,13 +103,13 @@ test("S-97 FI-C-02: cancellation and grant withdrawal stop Gmail after its real 
       return emptyList();
     });
     const account = f.connect(), abort = new AbortController(); f.bind(account.connection_id);
-    const old = f.pull("source-a", abort.signal), rejection = assert.rejects(old, refused);
+    const old = f.pull("source-a", abort.signal);
     try {
-      await gate.reached;
+      await gate.reachedDuring(old);
       if (fault === "cancel") abort.abort(new Error("call withdrawn"));
-      else await setInstallGrant(f.platform.runtime, f.install.install_id, "sources:pull_connector", false);
+      else await f.setService("sources:pull_connector", false);
     } finally { gate.release(); }
-    await rejection;
+    await assert.rejects(old, refused);
     await f.settled();
     assert.deepEqual(calls, ["/gmail/v1/users/me/profile"], "no list/history/detail request after authority ended");
     assert.equal(signals[0]!.aborted, true);
@@ -118,15 +130,15 @@ test("S-97 FI-C-01/02: a Gmail binding ABA stops the old HTTP continuation and l
     return emptyList();
   });
   const a = f.connect(), b = f.connect(); f.bind(a.connection_id); f.bind(a.connection_id, "source-b");
-  const old = f.pull(), rejection = assert.rejects(old, refused);
-  await first.reached;
+  const old = f.pull();
+  await first.reachedDuring(old);
   const kept = f.pull("source-b");
   try {
-    await other.reached;
+    await other.reachedDuring(kept);
     f.bind(b.connection_id, "source-a", a.connection_id);
     f.bind(a.connection_id, "source-a", b.connection_id);
   } finally { first.release(); other.release(); }
-  await rejection;
+  await assert.rejects(old, refused);
   await f.settled();
   assert.equal((await kept).result.ok, true, "the already-running other slot was not invalidated");
   assert.equal(f.delivered(), 1);
@@ -154,9 +166,9 @@ test("S-97 FI-C-02: a withdrawn connection-scoped Gmail refresh cannot persist a
     await gate.hold();
     return Response.json({ access_token: "returned-access", refresh_token: "returned-refresh", expires_in: 3600 });
   });
-  const abort = new AbortController(), old = f.pull("source-a", abort.signal), rejection = assert.rejects(old, refused);
-  try { await gate.reached; abort.abort(new Error("call withdrawn")); } finally { gate.release(); }
-  await rejection;
+  const abort = new AbortController(), old = f.pull("source-a", abort.signal);
+  try { await gate.reachedDuring(old); abort.abort(new Error("call withdrawn")); } finally { gate.release(); }
+  await assert.rejects(old, refused);
   await f.settled();
   assert.deepEqual(Object.fromEntries(keys.map(key => [key, secrets.get(key)])), values);
   assert.deepEqual(requests, ["oauth2.googleapis.com/token"]);

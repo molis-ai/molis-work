@@ -8,9 +8,9 @@ Attention 保存需要用户关注的对象引用、原因和处置状态。状�
 
 读只有一条路：Local Host 的 `attentionReader`（`apps/local-host/src/attention-reader.ts`）逐个主人读它的库，再按 SDK `checkAttentionEntry` 重新核对每一行（未声明的种类或原因、指向别的插件对象的行一律丢弃，丢弃只在本机诊断日志里留一行不含内容的记录），然后按修订叠上人的处置：处置记下时看到的修订不小于主人当前修订就以人为准；修订相同而内容变了仍以人为准并记诊断；主人写出更高修订（重新提出）才回到主人的状态。时间（`updated_at`）不参与判断。插件的 `services.attention`、Inbox 和项目概览的「等你处理」都调它。停用、卸载、未授 `attention:write`、本分区被关掉的插件，它的条目不出现；只停下（stopped）的插件条目照旧可读。自有库的主人必须有已归档的发行物，否则不读。读按游标分页，平台不设业务条数上限。
 
-旧路：Manifest 写 `databases.project` 的主人（目前是 Feed 与 Goals）照旧把条目写在项目库的 `attention_entries`/`attention_events`，经旧的 `join` 事务写入；同一读函数里单独一段读它，注释写明由 Goals 搬家的 PR 删除，届时删掉这两张表与旧 `join` 路。
+全部声明关注项的主人（含 Feed、Goals 等内置插件与已安装外部包）均已统一使用各自独立 WAL 分区库（`databases.partition`）中的 `molis_attention_entries` 表；原共享项目库中的 `attention_entries` / `attention_events` 与旧 `join` 事务路径已彻底删除。
 
-同步：自有库的主人在 `sync.collections` 原样列 `ATTENTION_SYNC_COLLECTION`，不写同步代码；Local Host 把这个集合的绑定（`apps/local-host/src/attention-sync.ts`）加进主人自己的分区同步，条目随主人的库同步，收到的修订不回退（内容不同则越过本机修订，内容相同保持本机修订）。人的处置随平台身份 `system.attention` 的 `attention_replica_*` 流水同步（项目库基线）；旧共享库主人的两张表也仍走这条流水，直到上面的删除。
+同步：自有分区库的主人在 `sync.collections` 原样列 `ATTENTION_SYNC_COLLECTION`（`molis_attention_entries`），不写同步代码；Local Host 从集合声明选择平台定义的条目投影（`apps/local-host/src/attention-sync.ts`），经同一适配器读写主人的分区库，条目随主人的库同步，收到的修订不回退（内容不同则越过本机修订，内容相同保持本机修订）。人的处置（`attention_dispositions`）随平台身份 `system.attention` 的 `attention_replica_*` 流水同步（项目库基线）。
 
 完整 snooze、系统通知和定时唤醒仍未实现。真实 Session 恢复属于 Private Work Context／Runtime Host；completed/cancelled Goal 的明确继续属于 Goals `resumeWork`，必须有原因。切换关注对象不会自动改绑终端或发送消息。
 

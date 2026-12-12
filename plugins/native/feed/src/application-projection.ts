@@ -17,6 +17,7 @@ export function feedItemRecord(item: ModuleFeedItemRecord): FeedItemRecord {
     body: item.body,
     source_kind: item.source_kind,
     source_label: item.source_label,
+    provider: item.provider,
     external_id: item.external_id,
     url: item.url,
     origin_status: item.origin_status,

@@ -1,7 +1,6 @@
 import type { ExactRef, Runtime } from "@prologue/sdk";
 import type { AgentConversationBoardPort } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentErrors } from "../errors.js";
-import { APP_WAIT_MS } from "./prologue-waits.js";
 
 const ENDED: readonly string[] = ["succeeded", "failed", "cancelled"];
 const boardRef = (id: string) => ({ kind: "task-board", id, revision: 1 }) as ExactRef<"task-board">;
@@ -47,9 +46,9 @@ export function createWorkWaits(runtime: Runtime, root: string, isWorkGraph: (gr
     const on = unfinished(graph).filter(node => !only || only.includes(node)).map(node => ({ kind: "node" as const, board: graph, node }));
     if (!on.length) return;
     const at = await now();
-    await runtime.waits.arm({ session: step.session, reason: reason.slice(0, 200), by: "app", arrangement: {
+    await runtime.waits.arm({ session: step.session, reason, by: "app", arrangement: {
       scope: { board: graph, node: root, generation: step.generation }, on, mode: "all", until: "settled", onFailure: "continue",
-      onEarlyContinue: "keep", deadlineMs: at + APP_WAIT_MS, autoContinue: true } }, at)
+      onEarlyContinue: "keep", autoContinue: true } }, at)
       .catch(error => { throw codeOf(error) === "TASKBOARD_CONTINUATION_CONFLICT" ? agentErrors.collaboration_conflict(TAKING_UP) : error; });
   };
   const partsOf = (wait: { on: readonly { kind: string; node?: string }[] }) => wait.on.flatMap(condition => condition.kind === "node" && condition.node ? [condition.node] : []);
@@ -121,13 +120,13 @@ export function createWorkWaits(runtime: Runtime, root: string, isWorkGraph: (gr
       await end();
     }),
     hold: (input => serially(input.taskboard_id, async () => {
-      await cancelOwn(input.taskboard_id, input.note.slice(0, 200));
+      await cancelOwn(input.taskboard_id, input.note);
       // Over already: taken from the work's next round (the SDK's board offers the Host no hold for a continuation; handing the
       // root over to its own holder cancels it), if the Host armed it. The person's next round goes on without it.
       const step = rootOf(input.taskboard_id), continuation = step?.continuation;
       if (step && continuation?.state === "eligible" && runtime.waits.get(continuation.wait.ref.id)?.by === "app")
         await runtime.boards.handOver({ ref: boardRef(input.taskboard_id), nodeId: root, from: step.assignee, to: step.assignee, scope: { node: root, generation: step.generation },
-          note: input.note.slice(0, 200), atMs: await now() });
+          note: input.note, atMs: await now() });
     })) satisfies AgentConversationBoardPort["hold"],
     onReady: (listener => {
       const look = (graph: string) => void isWorkGraph(graph).then(work => {

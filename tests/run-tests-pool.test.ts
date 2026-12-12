@@ -24,7 +24,7 @@ test("plan: the longest expected file starts first; a file with no recorded dura
     { file: "tests/e.test.ts", browser: false },
     { file: "tests/d.test.ts", browser: false },
   ];
-  const order = plan(entries, { "tests/a.test.ts": 3, "tests/c.test.ts": 120 }).map((entry) => entry.file);
+  const order = plan(entries, { "tests/a.test.ts": 3, "tests/c.test.ts": 120 }).map((entry: { file: string }) => entry.file);
   assert.deepEqual(order, ["tests/c.test.ts", "tests/b.e2e.test.ts", "tests/e.test.ts", "tests/d.test.ts", "tests/a.test.ts"]);
   assert.deepEqual(Object.keys(plan(entries, {})[0]).sort(), ["browser", "expected", "file"]);
 });
@@ -32,8 +32,8 @@ test("plan: the longest expected file starts first; a file with no recorded dura
 test("CIP-07 a new shard starts known long files first before it has a private duration cache", () => {
   const entries = [{ file: "quick", browser: false }, { file: "slow", browser: true }, { file: "medium", browser: true }];
   const weights = { quick: 10, slow: 600, medium: 120 };
-  assert.deepEqual(plan(entries, {}, weights).map(entry => entry.file), ["slow", "medium", "quick"]);
-  assert.deepEqual(plan(entries, { medium: 800 }, weights).map(entry => entry.file), ["medium", "slow", "quick"], "a runner can refine its own start order without changing shard ownership");
+  assert.deepEqual(plan(entries, {}, weights).map((entry: { file: string }) => entry.file), ["slow", "medium", "quick"]);
+  assert.deepEqual(plan(entries, { medium: 800 }, weights).map((entry: { file: string }) => entry.file), ["medium", "slow", "quick"], "a runner can refine its own start order without changing shard ownership");
 });
 
 test("runQueue: never more than `jobs` files at once nor more than `browserJobs` browser files, and every file runs once", async () => {
@@ -44,7 +44,7 @@ test("runQueue: never more than `jobs` files at once nor more than `browserJobs`
   let running = 0, browsers = 0, most = 0, mostBrowsers = 0;
   const started: string[] = [];
   const results = await runQueue(queue, {
-    jobs: 3, browserJobs: 1,
+    jobs: 3, browserJobs: 1, onStart: undefined, onDone: undefined,
     runFile: async (entry: { file: string; browser: boolean }) => {
       started.push(entry.file);
       running += 1; if (entry.browser) browsers += 1;
@@ -63,7 +63,7 @@ test("runQueue: never more than `jobs` files at once nor more than `browserJobs`
 });
 
 test("runQueue: an empty queue resolves at once", async () => {
-  assert.deepEqual(await runQueue([], { jobs: 2, browserJobs: 1, runFile: async () => assert.fail("nothing to run") }), []);
+  assert.deepEqual(await runQueue([], { jobs: 2, browserJobs: 1, onStart: undefined, onDone: undefined, runFile: async () => assert.fail("nothing to run") }), []);
 });
 
 test("durations: a missing or unreadable file reads as no durations, and a written one reads back", () => {
@@ -276,6 +276,15 @@ test("--retries: retry in the same slot, keep going, and report recovered and pe
   assert.match(again, /\[retry 1\] FAIL\s+\S*broken\.test\.mjs/);
   assert.match(again, /1 of 2 files passed in/);
   assert.match(again, /failed \(1\):\n\s+fail\s+\S*broken\.test\.mjs/);
+
+  // Decision 88 / D15 ③: security-invariants-* files never auto-retry even when --retries 1 is passed (e.g. full-suite shards).
+  const secMarker = path.join(made, "sec-tried");
+  const secFlaky = write("security-invariants-no-retry.test.mjs", `if (!existsSync(${JSON.stringify(secMarker)})) { writeFileSync(${JSON.stringify(secMarker)}, ""); throw new Error("first security try fails"); }`);
+  const secRun = spawnSync(process.execPath, [runner, "--retries", "1", "--jobs", "1", secFlaky, steady], { encoding: "utf8", timeout: 120_000 });
+  const secOut = `${secRun.stdout}${secRun.stderr}`;
+  assert.equal(secRun.status, 1, secOut);
+  assert.doesNotMatch(secOut, /\[retry 1\].*security-invariants-no-retry\.test\.mjs/, "security-invariants-* must never auto-retry");
+  assert.match(secOut, /failed \(1\):\n\s+fail\s+\S*security-invariants-no-retry\.test\.mjs/);
 });
 
 test("--bail: a file that still fails after its retry stops the run, so the files after it never start; a flaky one does not", () => {
@@ -432,7 +441,7 @@ test("strata: VISUAL_AUDIT_TESTS exist on disk, isGateMetaTest excludes only gat
     const covered = ciWorkflow.includes(name) || gateRules.includes(file);
     assert.equal(covered, true, `${file} excluded by --exclude-gate-meta must be covered by .github/workflows/ci.yml`);
   }
-  for (const file of ["tests/security-invariants-home-snapshot-entries.test.ts", "tests/todo.e2e.test.ts", "tests/goals-refresh.e2e.test.ts", "tests/plugin-manifest.test.ts", "tests/package-boundary-must-contain.test.mjs"]) {
+  for (const file of ["tests/security-invariants-home-snapshot-entries.test.ts", "tests/todo.e2e.test.ts", "tests/project-arrival.e2e.test.ts", "tests/plugin-manifest.test.ts", "tests/package-boundary-must-contain.test.mjs"]) {
     assert.equal(isGateMetaTest(file), false, `${file} is a product/security test`);
     assert.equal(isVisualAuditTest(file), false, `${file} stays in PR full-suite`);
   }
@@ -442,4 +451,38 @@ test("strata: VISUAL_AUDIT_TESTS exist on disk, isGateMetaTest excludes only gat
   assert.match(output, /left out 1 gate-meta files of 2/);
   assert.match(output, /left out 1 visual-audit files of 1/);
   assert.match(output, /shard 1\/1 of 0 files has no file/);
+});
+
+test("P0-04 A4-2 --fail-on-all-skipped fails when every case in a file skips and passes when at least one case executes", () => {
+  const made = directory();
+  const allSkipped = path.join(made, "all-skipped.test.mjs");
+  const mixed = path.join(made, "mixed.test.mjs");
+  writeFileSync(allSkipped, 'import test from "node:test";\ntest("skipped case", { skip: true }, () => {});\n');
+  writeFileSync(mixed, 'import test from "node:test";\ntest("runs", () => {});\ntest("skipped case", { skip: true }, () => {});\n');
+
+  const defaultRun = spawnSync(process.execPath, [runner, "--jobs", "1", allSkipped], { encoding: "utf8", timeout: 60_000 });
+  assert.equal(defaultRun.status, 0, `${defaultRun.stdout}${defaultRun.stderr}`);
+
+  const strictFail = spawnSync(process.execPath, [runner, "--jobs", "1", "--fail-on-all-skipped", allSkipped], { encoding: "utf8", timeout: 60_000 });
+  assert.equal(strictFail.status, 1, `${strictFail.stdout}${strictFail.stderr}`);
+  assert.match(`${strictFail.stdout}${strictFail.stderr}`, /failed \(1\):/);
+  assert.match(`${strictFail.stdout}${strictFail.stderr}`, /all-skipped\.test\.mjs/);
+
+  const strictMixed = spawnSync(process.execPath, [runner, "--jobs", "1", "--fail-on-all-skipped", mixed], { encoding: "utf8", timeout: 60_000 });
+  assert.equal(strictMixed.status, 0, `${strictMixed.stdout}${strictMixed.stderr}`);
+});
+
+test("a local run expected to take more than 30 minutes is refused before it queues for a slot and names --allow-long; a shard is not refused", () => {
+  // Files with no recorded duration are guessed at 10 s each: 200 of them at one at a time is about 33 minutes.
+  const made = directory();
+  const files = Array.from({ length: 200 }, (_, index) => path.join(made, `never-run-${index}.test.mjs`));
+  const environment = { ...process.env, CI: "", MOLIS_WORK_TEST_JOBS: "", MOLIS_WORK_SLOT: "on", MOLIS_WORK_SLOT_HELD: "", MOLIS_WORK_SLOT_DIR: directory(), MOLIS_WORK_SLOTS: "1" };
+  delete environment.MOLIS_WORK_TEST_JOBS;
+  const refused = spawnSync(process.execPath, [runner, ...files], { encoding: "utf8", env: environment, timeout: 15_000 });
+  assert.equal(refused.status, 2, refused.stderr);
+  assert.match(refused.stderr, /200 files would take about 33 min at 1 at a time/);
+  assert.match(refused.stderr, /--allow-long/);
+  assert.equal(readdirSync(environment.MOLIS_WORK_SLOT_DIR).length, 0, "refused before taking a ticket or a slot");
+  const shard = spawnSync(process.execPath, [runner, "--shard", "1/400", ...files], { encoding: "utf8", env: environment, timeout: 15_000 });
+  assert.doesNotMatch(shard.stderr, /would take about/, "a shard is not refused");
 });

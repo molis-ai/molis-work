@@ -14,7 +14,7 @@ import type {
 } from "../contract/signals.js";
 
 type Row = Record<string, unknown>;
-const signalErrors = defineErrorCodes("signals", { not_found: "invalid", invalid_draft: "invalid" });
+const signalErrors = defineErrorCodes("signals", { not_found: "invalid" });
 
 /** The signal tables, as one current schema; the host composes them into the project database baseline. */
 export const SIGNALS_SCHEMA_SQL = `
@@ -29,7 +29,6 @@ export const SIGNALS_SCHEMA_SQL = `
       content_refs_json TEXT NOT NULL DEFAULT '[]',
       raw_event_id TEXT NOT NULL,
       adapter_plugin_id TEXT NOT NULL,
-      adapter_version TEXT NOT NULL,
       provenance_json TEXT NOT NULL,
       revision INTEGER NOT NULL,
       content_hash TEXT NOT NULL,
@@ -109,7 +108,7 @@ export class SignalsModule implements SignalsApi {
 
   private submitDraft(draft: SignalDraft): SignalReceipt {
     assertDraft(draft);
-    const normalized = structuredClone(draft);
+    const normalized: SignalDraft = { ...structuredClone(draft), adapter: { plugin_id: draft.adapter.plugin_id } };
     const contentHash = signalContentHash(normalized);
     return this.db.transaction(() => {
       const existingRow = this.db.get(`
@@ -127,10 +126,10 @@ export class SignalsModule implements SignalsApi {
           UPDATE signals SET
             kind = ?, occurred_at = ?, observed_at = ?, payload_json = ?,
             content_refs_json = ?, raw_event_id = ?, adapter_plugin_id = ?,
-            adapter_version = ?, provenance_json = ?, revision = ?,
+            provenance_json = ?, revision = ?,
             content_hash = ?, updated_at = ?
           WHERE signal_id = ?
-        `, normalized.kind, normalized.occurred_at, normalized.observed_at, JSON.stringify(normalized.payload), JSON.stringify(normalized.content_refs ?? []), normalized.raw_event_id, normalized.adapter.plugin_id, normalized.adapter.version, JSON.stringify(normalized.provenance), revision, contentHash, acceptedAt, existing.signal_id);
+        `, normalized.kind, normalized.occurred_at, normalized.observed_at, JSON.stringify(normalized.payload), JSON.stringify(normalized.content_refs ?? []), normalized.raw_event_id, normalized.adapter.plugin_id, JSON.stringify(normalized.provenance), revision, contentHash, acceptedAt, existing.signal_id);
         this.insertRevision(existing.signal_id, revision, contentHash, normalized, acceptedAt);
         this.insertEvent(existing.signal_id, normalized.source_id, revision, "signal.changed", acceptedAt);
         return {
@@ -146,11 +145,11 @@ export class SignalsModule implements SignalsApi {
         INSERT INTO signals (
           signal_id, source_id, provider_dedupe_id, kind,
           occurred_at, observed_at, payload_json, content_refs_json,
-          raw_event_id, adapter_plugin_id, adapter_version, provenance_json,
+          raw_event_id, adapter_plugin_id, provenance_json,
           revision, content_hash, validation, superseded_by, withdrawn_at,
           created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 'accepted', NULL, NULL, ?, ?)
-      `, signalId, normalized.source_id, normalized.provider_dedupe_id, normalized.kind, normalized.occurred_at, normalized.observed_at, JSON.stringify(normalized.payload), JSON.stringify(normalized.content_refs ?? []), normalized.raw_event_id, normalized.adapter.plugin_id, normalized.adapter.version, JSON.stringify(normalized.provenance), contentHash, acceptedAt, acceptedAt);
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 'accepted', NULL, NULL, ?, ?)
+      `, signalId, normalized.source_id, normalized.provider_dedupe_id, normalized.kind, normalized.occurred_at, normalized.observed_at, JSON.stringify(normalized.payload), JSON.stringify(normalized.content_refs ?? []), normalized.raw_event_id, normalized.adapter.plugin_id, JSON.stringify(normalized.provenance), contentHash, acceptedAt, acceptedAt);
       this.insertRevision(signalId, 1, contentHash, normalized, acceptedAt);
       this.insertEvent(signalId, normalized.source_id, 1, "signal.accepted", acceptedAt);
       return {
@@ -220,7 +219,6 @@ function mapSignal(row: Row, projectId: string): SignalRecord {
     raw_event_id: text(row.raw_event_id),
     adapter: {
       plugin_id: text(row.adapter_plugin_id),
-      version: text(row.adapter_version),
     },
     provenance: parseJson<Record<string, unknown>>(row.provenance_json, {}),
     revision: Number(row.revision),

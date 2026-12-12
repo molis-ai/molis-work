@@ -106,11 +106,11 @@ export class ProjectDeletionService {
         if (catalog.terminalPanels.listIds(project.project_id).some(panelId => this.ports.isPanelAlive(panelId))) {
           throw catalogErrors.project_terminal_live(uiText.text("workbench.project-deletion-service.close-running-terminals-project-before-deleting"));
         }
-        // Deleting the files of the default output directory waits for every running or queued task: one still writing there would leave
+        // Deleting the files of the default location waits for every running or queued task: one still writing there would leave
         // files behind. Without a way to ask, nothing is deleted (absence is never taken for idle).
         if (deleteOutput) {
-          if (!this.ports.isProjectBusy) throw catalogErrors.project_storage_invalid("项目运行状态尚未接入，默认输出目录里的文件没有删，项目也没有删");
-          if (this.ports.isProjectBusy(project.database_path)) throw catalogErrors.project_task_live("项目仍有运行或排队的任务，请结束后再删除项目和它默认输出目录里的文件");
+          if (!this.ports.isProjectBusy) throw catalogErrors.project_storage_invalid("项目运行状态尚未接入，默认位置里的文件没有删，项目也没有删");
+          if (this.ports.isProjectBusy(project.database_path)) throw catalogErrors.project_task_live("项目仍有运行或排队的任务，请结束后再删除项目和它默认位置里的文件");
         }
       };
       assertReady();
@@ -154,7 +154,7 @@ export class ProjectDeletionService {
       const existing = catalog.findProjectDeletion(input.actor_id, input.idempotency_key);
       if (existing) {
         if (existing.project_id !== input.project_id.trim()) {
-          throw catalogErrors.deletion_idempotency_conflict('同一个项目删除请求键不能用于不同的项目、删除确认或对默认输出目录里文件的选择');
+          throw catalogErrors.deletion_idempotency_conflict('同一个项目删除请求键不能用于不同的项目、删除确认或对默认位置里文件的选择');
         }
         return catalog.deleteProject({
           project_id: input.project_id,
@@ -204,7 +204,6 @@ export class ProjectDeletionService {
  */
 export function webProjectDeletionPorts(web: {
   isPanelAlive(panelId: string): boolean;
-  projectSchedules: Map<string, unknown>;
   webViewCache: Map<string, unknown>;
   localHost: Pick<MolisWorkLocalHost, "closeProject" | "synchronization">;
 }): ProjectDeletionPorts {
@@ -212,7 +211,6 @@ export function webProjectDeletionPorts(web: {
     isPanelAlive: panelId => web.isPanelAlive(panelId),
     isProjectBusy: databasePath => web.localHost.synchronization.isProjectBusy(databasePath),
     async releaseProject(databasePath) {
-      web.projectSchedules.delete(databasePath);
       web.webViewCache.delete(databasePath);
       await web.localHost.closeProject(databasePath);
     },

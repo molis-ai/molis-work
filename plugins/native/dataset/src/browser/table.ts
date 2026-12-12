@@ -29,13 +29,13 @@ function headCell(_L: Translate, column: Column): HTMLTableCellElement {
   const th = document.createElement("th");
   th.dataset.datasetColumn = "true";
   th.dataset.columnId = column.id;
-  th.innerHTML = '<div class="dataset-col-head"><input class="mw-input" data-column-name autocomplete="off">'
+  th.innerHTML = '<div class="dataset-col-head"><textarea class="mw-input" rows="1" data-column-name autocomplete="off"></textarea>'
     + '<select class="mw-select dataset-col-type" data-column-type>'
     + '<option value="text">' + uiText.text("dataset.column.type-text") + '</option>'
     + '<option value="number">' + uiText.text("dataset.column.type-number") + '</option>'
     + '<option value="date">' + uiText.text("dataset.column.type-date") + '</option>'
     + '</select><button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-column-remove aria-label="' + uiText.text("dataset.column.remove") + '"><svg aria-hidden="true"><use href="#icon-x"></use></svg></button></div>';
-  required<HTMLInputElement>(th, "[data-column-name]").value = column.name || "";
+  required<HTMLTextAreaElement>(th, "[data-column-name]").value = column.name || "";
   required<HTMLSelectElement>(th, "[data-column-type]").value = column.type || "text";
   return th;
 }
@@ -130,9 +130,10 @@ export function installTable(page: DatasetPage): void {
     } else if (!query) tbody.append(addRowLine(readText, columns));
   };
 
+  const unchangedLines = (before: string | undefined, value: string) => before?.replace(/\r\n?/g, "\n") === value ? before : value;
   page.columnsFromDom = () => [...el.tableEl.querySelectorAll<HTMLElement>("[data-dataset-column]")].map((cell, index) => ({
     id: cell.dataset.columnId ?? "",
-    name: required<HTMLInputElement>(cell, "[data-column-name]").value.trim() || uiText.text("dataset.column.default-name", { n: index + 1 }),
+    name: unchangedLines(s.selected?.columns.find(column => column.id === cell.dataset.columnId)?.name, required<HTMLTextAreaElement>(cell, "[data-column-name]").value).trim() || uiText.text("dataset.column.default-name", { n: index + 1 }),
     type: required<HTMLSelectElement>(cell, "[data-column-type]").value as Column["type"],
     order: index + 1,
   }));
@@ -158,7 +159,7 @@ export function installTable(page: DatasetPage): void {
   page.readDraft = () => {
     const columns = page.columnsFromDom();
     const rows = mergeDatasetDraftRows(s.selected?.rows || [], page.rowsFromDom(), s.renderedRowIds);
-    return { title: el.titleInput.value, description: el.descInput.value, columns, rows };
+    return { title: unchangedLines(s.selected?.title, el.titleInput.value), description: unchangedLines(s.selected?.description, el.descInput.value), columns, rows };
   };
 
   const noColumns = () => {

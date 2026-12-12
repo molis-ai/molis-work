@@ -1,5 +1,6 @@
 import type { KnowledgeCard, KnowledgeCardsResponse, KnowledgeGlobResponse, KnowledgeSearchResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { button, el, request } from "./common.js";
 
 const uiText = globalThis.t;
@@ -18,19 +19,12 @@ declare global {
   var molisWorkMaterials: { materialsReader(options: Record<string, unknown>): MaterialsReader } | undefined;
 }
 
-const MAX_PICKS = 30;
 const GLOB_CHARS = /[*?{}[\]]/u;
 const FILE = "workspace_file";
 const keyOf = (ref: MaterialRef) => JSON.stringify([ref.subject.kind, ref.subject.id, ref.pin, ref.range ?? null]);
-const fixedOf = (id: string): { artifact_id: string; version: number } | null => {
-  try {
-    const value: unknown = JSON.parse(id);
-    return Array.isArray(value) && typeof value[0] === "string" && Number.isSafeInteger(value[1]) && value[1] > 0 ? { artifact_id: value[0], version: value[1] } : null;
-  } catch { return null; }
-};
 /** A 成果 is its fixed version; any other piece is as its owner indexed it; a folder file is read when taken, for its exact revision. */
 const rowOf = (card: Pick<KnowledgeCard, "subject" | "title" | "plugin_title" | "revision">, note: string): Row => {
-  const fixed = card.subject.kind === "artifact" ? fixedOf(card.subject.id) : null;
+  const fixed = card.subject.kind === "artifact" ? (isUuid(card.subject.id) ? { version_uuid: card.subject.id } : null) : null;
   const base = { title: card.title, plugin_title: card.plugin_title, note };
   if (card.subject.kind === FILE) return { ...base, file: card.subject.id };
   return { ...base, ref: fixed ? { subject: card.subject, pin: { mode: "fixed", version: fixed } } : { subject: card.subject, pin: { mode: "current", read_revision: card.revision } } };
@@ -181,8 +175,8 @@ export function bindKnowledgePicker(): void {
   let rows: Row[] = [];
   const $ = <T extends HTMLElement>(name: string) => dialog!.querySelector<T>(`[data-knowledge-picker-${name}]`)!;
   const choose = (item: Picked): boolean => {
-    const max = asked?.max ?? MAX_PICKS, key = keyOf(item.ref);
-    if (!chosen.has(key) && chosen.size >= max) { $("status").textContent = uiText.text("workbench.picker.up-count-count-time", { count: max }); return false; }
+    const max = asked?.max, key = keyOf(item.ref);
+    if (!chosen.has(key) && max !== undefined && chosen.size >= max) { $("status").textContent = uiText.text("workbench.picker.up-count-count-time", { count: max }); return false; }
     chosen.set(key, item); paintChosen(); return true;
   };
   const isChosen = (row: Row) => row.ref ? chosen.has(keyOf(row.ref)) : chosen.has(fileRefs.get(row.file!) ?? "");
@@ -253,7 +247,7 @@ export function bindKnowledgePicker(): void {
       chosen.delete(key); for (const [file, ref] of fileRefs) if (ref === key) fileRefs.delete(file); draw(rows);
     })));
     $("count").textContent = chosen.size ? uiText.text("workbench.picker.count-selected", { count: chosen.size }) : "";
-    $<HTMLButtonElement>("confirm").disabled = !chosen.size && !asked?.selected?.length;
+    $<HTMLButtonElement>("confirm").disabled = (!chosen.size && !asked?.selected?.length) || (asked?.max !== undefined && chosen.size > asked.max);
   }
 
   document.addEventListener("molis-work:knowledge-pick", event => {
@@ -271,6 +265,7 @@ export function bindKnowledgePicker(): void {
     }
     $<HTMLInputElement>("query").value = "";
     $<HTMLSelectElement>("kind").value = "pieces";
+    paintChosen();
     detail.signal?.addEventListener("abort", () => { if (asked === detail && dialog?.open) dialog.close(); }, { once: true });
     if (!dialog.open) dialog.showModal();
     $<HTMLInputElement>("query").focus();

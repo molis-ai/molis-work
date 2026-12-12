@@ -1,13 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import vm from "node:vm";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { actionResultSubject, bindActionClient, type ActionCallContext, type ActionReference, type SearchEntriesPage } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { JELLY_PLUGIN_ID, JELLY_ACTION_PERMISSIONS, JELLY_ACTIONS, createJellyActionHandlers, jellyActions as a, jellyContentActions, jellyManifest, jellySearchActions } from "@molis-ai/molis-work-plugin-jelly";
+import { JELLY_PLUGIN_ID, JELLY_ACTION_PERMISSIONS, JELLY_ACTIONS, JELLY_CLIENT_FACTORY_SCRIPT, createJellyActionHandlers, jellyActions as a, jellyContentActions, jellyManifest, jellySearchActions } from "@molis-ai/molis-work-plugin-jelly";
+import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { openJellyStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
+import { simulatedPrincipal } from "./fixtures/principals.js";
+import { pageTextScript } from "./fixtures/page-text.js";
 
 const zone = "Asia/Shanghai";
 function fixture(t: { after(fn: () => Promise<void>): void }) {
@@ -23,7 +27,9 @@ function fixture(t: { after(fn: () => Promise<void>): void }) {
   // The partition's overview rows Jelly keeps beside its entries, as the platform reads them.
   const events = () => {
     const db = openPartitionLibraryDatabase(home, "a", JELLY_PLUGIN_ID);
-    try { return db.prepare("SELECT row_id, title, starts_at, ends_at, all_day, time_zone, remind_at FROM molis_overview_rows WHERE kind = 'event' ORDER BY row_id").all() as Array<{ row_id: string; starts_at: string }>; }
+    try { return db.prepare("SELECT row_id, title, starts_at, ends_at, all_day, time_zone, remind_at FROM molis_overview_rows WHERE kind = 'event' ORDER BY row_id").all() as Array<{
+      row_id: string; title: string; starts_at: string; ends_at: string; all_day: number; time_zone: string | null; remind_at: string | null;
+    }>; }
     finally { db.close(); }
   };
   return { home, host, caller, service, bound, month, events };
@@ -34,7 +40,7 @@ test("UPP-15 Jelly is a partition plugin with seventeen typed actions and no mod
   assert.equal(Object.keys(a).length, 17);
   assert.equal(jellyManifest.runtime, undefined, "no Home runtime: one instance per partition it is enabled in");
   assert.equal(typeof jellyManifest.databases?.partition?.schema, "string");
-  assert.deepEqual(jellyManifest.overview_projection, { kinds: ["event"], rolling_window: true, refresh: { revalidate_on_visible: true } });
+  assert.deepEqual(jellyManifest.overview_projection, { kinds: ["event"], rolling_window: true, event_window_days: 90, refresh: { revalidate_on_visible: true } });
   assert.equal(jellyManifest.routes, undefined); assert.equal(jellyManifest.settings_entries, undefined);
   assert.ok(!JELLY_ACTION_PERMISSIONS.includes("model:invoke"));
   const directory = await f.bound.discover();
@@ -55,16 +61,26 @@ test("a single entry is created, moved as a whole, completed, changed on what it
   const created = await f.bound.invoke(a.createItem, input), { item } = created;
   assert.equal(item.title, "交稿"); assert.equal(item.revision, 1); assert.equal(item.kind, "task"); assert.equal(item.category_id, "uncategorized");
   assert.deepEqual(actionResultSubject(a.createItem.action, input, created), { subject: { kind: "jelly_item", id: item.id }, revision: "1" });
-  // Undoing a creation takes back only an entry no one has changed since; a changed one stays and says why.
-  assert.deepEqual(a.createItem.action.undo, { capability_id: "jelly.item.discard", version: 1, input: { id: "item.id", expected_revision: "item.revision" } });
-  const fresh = (await f.bound.invoke(a.createItem, { item: { title: "刚建", start_date: "2026-09-12" } })).item;
+  // Undoing a creation takes back only an entry no one has changed since, using the one-time creation_token (Decision 88 / Ruling 28 D1, C-08).
+  assert.deepEqual(a.createItem.action.undo, { capability_id: "jelly.item.discard", input: { id: "item.id", creation_token: "creation_token" } });
+  assert.deepEqual(inspectActionDeclarations([a.createItem, a.discardItem], undefined), []);
+  assert.equal(a.discardItem.action.effect, "local_write", "Decision 88 / Ruling 28 D1: taking back an unchanged new entry with its one-time creation token is one-step local_write");
+  assert.equal(typeof created.creation_token, "string");
+  assert.ok(created.creation_token.length >= 32, "creation token carries cryptographic entropy");
+  const readBack = await f.bound.invoke(a.item, { id: item.id });
+  assert.equal(JSON.stringify(readBack).includes(created.creation_token), false, "jelly.item.get never leaks creation_token");
+  const freshCreated = await f.bound.invoke(a.createItem, { item: { title: "刚建", start_date: "2026-09-12" } });
+  const fresh = freshCreated.item;
   await f.bound.invoke(a.updateItem, { id: fresh.id, patch: { title: "刚建又改" } });
-  await assert.rejects(f.bound.invoke(a.discardItem, { id: fresh.id, expected_revision: fresh.revision }), { code: "jelly.conflict" });
+  await assert.rejects(f.bound.invoke(a.discardItem, { id: fresh.id, creation_token: freshCreated.creation_token }), { code: "jelly.conflict" });
   assert.equal((await f.bound.invoke(a.item, { id: fresh.id })).item?.title, "刚建又改");
   await f.bound.invoke(a.deleteItem, { id: fresh.id });
-  const untouched = (await f.bound.invoke(a.createItem, { item: { title: "撤回", start_date: "2026-09-12" } })).item;
-  assert.deepEqual(await f.bound.invoke(a.discardItem, { id: untouched.id, expected_revision: untouched.revision }), { ok: true });
+  const untouchedCreated = await f.bound.invoke(a.createItem, { item: { title: "撤回", start_date: "2026-09-12" } });
+  const untouched = untouchedCreated.item;
+  assert.ok(untouchedCreated.creation_token !== freshCreated.creation_token, "each creation issues a distinct token");
+  assert.deepEqual(await f.bound.invoke(a.discardItem, { id: untouched.id, creation_token: untouchedCreated.creation_token }), { ok: true });
   await assert.rejects(f.bound.invoke(a.item, { id: untouched.id }), { code: "jelly.not_found" });
+  await assert.rejects(f.bound.invoke(a.discardItem, { id: untouched.id, creation_token: untouchedCreated.creation_token }), { code: "jelly.not_found" });
   // UPP-35: an open entry is an `event` row of the partition's overview, its times read in its own zone, with no reminder.
   assert.deepEqual(f.events(), [{ row_id: item.id, title: "交稿", starts_at: "2026-09-10T01:00:00.000Z", ends_at: "2026-09-11T02:00:00.000Z", all_day: 0, time_zone: zone, remind_at: null }]);
   const moved = (await f.bound.invoke(a.updateItem, { id: item.id, patch: { start_date: "2026-09-15" } })).item;
@@ -91,6 +107,48 @@ test("a single entry is created, moved as a whole, completed, changed on what it
   const stale = await f.bound.invoke(a.restore, { rows: restore });
   assert.deepEqual([stale.skipped, stale.rows.items], [[item.id], []]);
   assert.equal((await f.month()).items[0]?.title, "改过");
+});
+
+test("C-08 jelly.item.discard refuses non-creators, cross-item tokens, and replayed tokens with zero rows deleted", async t => {
+  const f = fixture(t);
+  const victim = await f.bound.invoke(a.createItem, { item: { title: "重要日程", start_date: "2026-09-14" } });
+  const decoy = await f.bound.invoke(a.createItem, { item: { title: "对照日程", start_date: "2026-09-15" } });
+  assert.equal(JSON.stringify(await f.month()).includes(victim.creation_token), false, "calendar.list never leaks creation_token");
+
+  // Non-creator agent, workflow, and MCP callers that only know (id, revision) cannot discard an existing entry.
+  const attackers: readonly ActionCallContext[] = [
+    { ...f.caller, actor_id: "assistant", audience: "agent", principal: simulatedPrincipal("agent", "assistant") },
+    { ...f.caller, actor_id: "mcp-ext", audience: "mcp", principal: simulatedPrincipal("mcp", "mcp-ext") },
+    { ...f.caller, actor_id: "wf-1", audience: "workflow", principal: simulatedPrincipal("workflow", "wf-1") },
+  ];
+  for (const attacker of attackers) {
+    await assert.rejects(
+      f.service.invoke(attacker, a.discardItem, { id: victim.item.id, expected_revision: victim.item.revision } as never),
+      { code: "actions.input_invalid" },
+    );
+    await assert.rejects(
+      f.service.invoke(attacker, a.discardItem, { id: victim.item.id, creation_token: "forged-token", expected_revision: victim.item.revision } as never),
+      { code: "jelly.not_found" },
+    );
+    await assert.rejects(
+      f.service.invoke(attacker, a.discardItem, { id: victim.item.id, creation_token: decoy.creation_token }),
+      { code: "jelly.not_found" },
+    );
+  }
+  await assert.rejects(f.bound.invoke(a.discardItem, { id: victim.item.id, creation_token: victim.item.id }), { code: "jelly.not_found" });
+  await assert.rejects(f.bound.invoke(a.discardItem, { id: victim.item.id, creation_token: "   " }), { code: "actions.input_invalid" });
+  assert.deepEqual((await f.month()).items.map(entry => entry.id).sort(), [decoy.item.id, victim.item.id].sort(), "0 rows deleted on every refused discard");
+
+  // Deleting an entry via jelly.item.delete invalidates its creation token even if another entry reuses its id.
+  await f.bound.invoke(a.deleteItem, { id: decoy.item.id });
+  await f.bound.invoke(a.createItem, { item: { id: decoy.item.id, title: "重建同 ID", start_date: "2026-09-15" } });
+  await assert.rejects(f.bound.invoke(a.discardItem, { id: decoy.item.id, creation_token: decoy.creation_token }), { code: "jelly.not_found" });
+  assert.equal((await f.bound.invoke(a.item, { id: decoy.item.id })).item?.title, "重建同 ID");
+
+  // Only the genuine token deletes the untouched victim once, clearing its overview row too.
+  assert.deepEqual(await f.bound.invoke(a.discardItem, { id: victim.item.id, creation_token: victim.creation_token }), { ok: true });
+  assert.equal(f.events().some(row => row.row_id === victim.item.id), false, "overview row removed alongside discarded entry");
+  await assert.rejects(f.bound.invoke(a.discardItem, { id: victim.item.id, creation_token: victim.creation_token }), { code: "jelly.not_found" });
 });
 
 test("a weekly series answers each scope at one occurrence, and its occurrences come back with the series id", async t => {
@@ -199,8 +257,14 @@ test("SLIM-20 search and workflow callers can reach older records in a large Jel
     cursor = page.next_cursor;
   } while (cursor !== null && remaining.size);
   assert.deepEqual([...remaining], []);
-  const choices = await bound.invoke(jellyContentActions.list, {});
-  assert.ok(choices.some(row => row.item_id === "note-0" && row.title === "Diary 0"));
+  let reached = false;
+  cursor = null;
+  do {
+    const page: { items: readonly { item_id: string; title: string }[]; next_cursor: string | null } = await bound.invoke(jellyContentActions.list, { cursor });
+    reached ||= page.items.some(row => row.item_id === "note-0" && row.title === "Diary 0");
+    cursor = page.next_cursor;
+  } while (cursor !== null && !reached);
+  assert.ok(reached);
 });
 
 test("SLIM-20 Jelly invalidates only committed changes on redelivery, undo and a series split", async t => {
@@ -213,7 +277,7 @@ test("SLIM-20 Jelly invalidates only committed changes on redelivery, undo and a
       write: async (context, run) => { await context.beforeEffect(); return db.write(run); },
     }, { invalidate(target) { assert.ok(target); notices.push(target); } });
     const run = (action: ActionReference, input: unknown) => {
-      const handler = handlers.find(entry => entry.capability_id === action.capability_id && entry.version === action.version);
+      const handler = handlers.find(entry => entry.capability_id === action.capability_id);
       assert.ok(handler);
       return handler.handle({ ...caller, beforeEffect: async () => {} }, input);
     };
@@ -357,30 +421,49 @@ test("notes keep plain text or Markdown, pin to a day, list by day or words, mer
   assert.equal((await f.bound.invoke(a.note, { id: note.id })).note.body, "改过");
 });
 
-test("B2R-04 a calendar full of past one-offs still projects the next reminder", { timeout: 90_000 }, async t => {
+test("decision 91: a note handed in or saved keeps its title and body whole, and an untitled note is named by its whole first line", async t => {
+  const { home, caller, bound } = fixture(t);
+  const db = openJellyStore(home, "a");
+  try {
+    const handlers = createJellyActionHandlers({ read: db.read, write: async (context, run) => { await context.beforeEffect(); return db.write(run); } }, { invalidate() {} });
+    const run = (action: ActionReference, input: unknown) => handlers.find(entry => entry.capability_id === action.capability_id)!.handle({ ...caller, beforeEffect: async () => {} }, input);
+    // Far past the old 500 / 200000 cuts, in emoji (two UTF-16 units each) and over several lines.
+    const title = "交接标题 " + "😀".repeat(1_000), body = "第一行\n" + "😀".repeat(210_000) + "\n尾";
+    await run(jellyContentActions.receive, { request_id: "long-delivery", title, body });
+    const [received] = db.read(store => store.notes());
+    assert.ok(received);
+    assert.equal(received.title, title, "the handed title is stored whole");
+    assert.equal(received.body, body, "the handed body is stored whole");
+    const saved = (await bound.invoke(a.saveNote, { title, body })).note;
+    assert.deepEqual([saved.title === title, saved.body === body], [true, true], "a save keeps both whole");
+    const firstLine = "# 标题 " + "长".repeat(300);
+    const untitled = (await bound.invoke(a.saveNote, { title: "", body: firstLine + "\n正文" })).note;
+    assert.equal((await run(jellyContentActions.read, { item_id: untitled.id }) as { title: string }).title, firstLine, "the whole first line, as written");
+  } finally { db.close(); }
+});
+
+test("SLIM-20 the calendar keeps past one-offs when a new reminder is added", { timeout: 90_000 }, async t => {
   const f = fixture(t);
   const past = { start_date: "2000-01-01", end_date: "2000-01-01", time_zone: "UTC" };
-  for (let i = 0; i < 500; i++)
-    await f.bound.invoke(a.createItem, { item: { ...past, title: "Past " + i } });
-  assert.equal(f.events().length, 500);
+  const pastTitles = Array.from({ length: 500 }, (_, i) => "Past " + i);
+  for (const title of pastTitles) await f.bound.invoke(a.createItem, { item: { ...past, title } });
   const day = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
   const result = await f.bound.invoke(a.createItem, { item: { title: "Tomorrow", start_date: day, end_date: day,
     start_time: 600, end_time: 660, time_zone: "UTC", reminder_minutes: 5 } });
-  assert.equal(f.events().length, 500);
+  assert.deepEqual(new Set(f.events().map(row => row.title)), new Set([...pastTitles, "Tomorrow"]));
   assert.deepEqual(f.events().find(row => row.row_id === result.item.id), { row_id: result.item.id, title: "Tomorrow",
     starts_at: day + "T10:00:00.000Z", ends_at: day + "T11:00:00.000Z", time_zone: "UTC", all_day: 0, remind_at: day + "T09:55:00.000Z" });
 });
 
-test("B2R-04 completing a projected one-off immediately registers the omitted 501st reminder", { timeout: 90_000 }, async t => {
+test("SLIM-20 B2R-04 every one-off reminder is visible before and after a different item completes", { timeout: 90_000 }, async t => {
   const f = fixture(t), day = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
   const entry = { start_date: day, end_date: day, start_time: 600, end_time: 660, time_zone: "UTC", reminder_minutes: 5 };
   const first = (await f.bound.invoke(a.createItem, { item: { ...entry, title: "First" } })).item;
   for (let i = 1; i < 500; i++) await f.bound.invoke(a.createItem, { item: { ...entry, title: "Busy " + i } });
   const last = (await f.bound.invoke(a.createItem, { item: { ...entry, start_time: 601, title: "Next reminder" } })).item;
-  assert.equal(f.events().length, 500);
-  assert.ok(!f.events().some(row => row.row_id === last.id));
+  assert.ok(f.events().some(row => row.row_id === last.id && row.remind_at === day + "T09:56:00.000Z"));
   await f.bound.invoke(a.updateItem, { id: first.id, patch: { completed: true } });
-  assert.equal(f.events().length, 500);
+  assert.ok(!f.events().some(row => row.row_id === first.id));
   assert.deepEqual(f.events().find(row => row.row_id === last.id), { row_id: last.id, title: "Next reminder", starts_at: day + "T10:01:00.000Z",
     ends_at: day + "T11:00:00.000Z", time_zone: "UTC", all_day: 0, remind_at: day + "T09:56:00.000Z" });
 });
@@ -405,4 +488,155 @@ test("deleting a category matches exact category_id without LIKE wildcard or exc
   const list = (await f.month()).items;
   assert.equal(list.find(entry => entry.series_id === unrelated.id)?.revision, withNotes.revision, "unrelated series revision stays unchanged");
   assert.equal(list.find(entry => entry.series_id === matching.id)?.category_id, "uncategorized", "matching exception category_id is reassigned");
+});
+
+test("B112-01 editing a recurring series from an exception only propagates fields changed in the form", async t => {
+  const f = fixture(t);
+  const now = new Date();
+  const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const dates = ["01", "08", "15", "22"].map(day => `${month}-${day}`);
+  const [first, exception, completed, last] = dates as [string, string, string, string];
+  const { series } = await f.bound.invoke(a.createSeries, {
+    series: {
+      title: "周会",
+      notes: "系列备注",
+      start_date: first,
+      until: last,
+      weekdays: [new Date(`${first}T12:00:00Z`).getUTCDay() || 7],
+    },
+  });
+  await f.bound.invoke(a.updateSeries, { id: series.id, scope: "onlyThis", original_date: exception, patch: { notes: "仅此日" } });
+  await f.bound.invoke(a.updateSeries, { id: series.id, scope: "onlyThis", original_date: completed, patch: { completed: true } });
+
+  // Drive the real Jelly client factory in a lightweight DOM harness backed by the real Jelly actions.
+  const actionById = new Map(JELLY_ACTIONS.map(def => [def.capability_id, def]));
+  const updatesSent: Array<Record<string, unknown>> = [];
+  const decodeAttr = (raw: string) => raw.replaceAll("&quot;", "\"").replaceAll("&#39;", "'").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
+  const fields = new Map<string, { value: string }>();
+  const formNode = {
+    matches: (selector: string) => selector === "[data-jelly-form]",
+    elements: { namedItem: (name: string) => fields.get(name) ?? null },
+  };
+  let html = "";
+  const parseFormFields = (markup: string) => {
+    fields.clear();
+    const formMatch = /<form\b[^>]*data-jelly-form[^>]*>([\s\S]*?)<\/form>/u.exec(markup);
+    if (!formMatch) return;
+    const body = formMatch[1]!;
+    for (const m of body.matchAll(/<input\b([^>]*)>/gu)) {
+      const attrs = m[1]!;
+      const name = /\bname="([^"]+)"/u.exec(attrs)?.[1];
+      const type = /\btype="([^"]+)"/u.exec(attrs)?.[1] ?? "text";
+      if (!name || type === "radio" || type === "checkbox") continue;
+      const value = /\bvalue="([^"]*)"/u.exec(attrs)?.[1] ?? "";
+      fields.set(name, { value: decodeAttr(value) });
+    }
+    for (const m of body.matchAll(/<textarea\b([^>]*)>([\s\S]*?)<\/textarea>/gu)) {
+      const name = /\bname="([^"]+)"/u.exec(m[1]!)?.[1];
+      if (name) fields.set(name, { value: decodeAttr(m[2]!) });
+    }
+  };
+  const listeners = new Map<string, Array<(event: unknown) => void>>();
+  const view = {
+    get innerHTML() { return html; },
+    set innerHTML(next: string) { html = next; parseFormFields(next); },
+    addEventListener(type: string, fn: (event: unknown) => void) { (listeners.get(type) ?? listeners.set(type, []).get(type)!).push(fn); },
+    contains: () => false,
+    querySelector: (selector: string) => {
+      if (selector === "[data-jelly-form]") return fields.size ? formNode : null;
+      if (selector === "[data-jelly-panel] input[name=title]") return { focus() {} };
+      return null;
+    },
+    querySelectorAll: () => [],
+  };
+  const root = {
+    dataset: {} as Record<string, string>,
+    attributes: new Map<string, string>(),
+    querySelector: (selector: string) => selector === "[data-jelly-page]" ? view : null,
+    getAttribute(name: string) { return this.attributes.get(name) ?? null; },
+    setAttribute(name: string, value: string) { this.attributes.set(name, value); },
+    removeAttribute(name: string) { this.attributes.delete(name); },
+    addEventListener() {},
+    dispatchEvent() { return true; },
+  };
+  const win = new EventTarget();
+  let pending = 0;
+  let idleResolve: (() => void) | null = null;
+  const waitIdle = async () => {
+    for (let i = 0; i < 40; i++) {
+      await new Promise<void>(resolve => setImmediate(resolve));
+      if (pending === 0) return;
+      await new Promise<void>(resolve => { idleResolve = resolve; });
+    }
+  };
+  const host = {
+    invokeAction: async (ref: { capability_id: string }, input: unknown) => {
+      pending++;
+      try {
+        if (ref.capability_id === "jelly.series.update") updatesSent.push(structuredClone(input) as Record<string, unknown>);
+        const def = actionById.get(ref.capability_id);
+        assert.ok(def, `unknown action ${ref.capability_id}`);
+        return await f.bound.invoke(def as never, input as never);
+      } finally {
+        pending--;
+        if (pending === 0 && idleResolve) { const fn = idleResolve; idleResolve = null; fn(); }
+      }
+    },
+    onRefresh: () => () => {},
+    showToast: () => {},
+    readRefusal: () => null,
+  };
+  class FakeElement {}
+  class FakeInput extends FakeElement {}
+  class FakeTextarea extends FakeElement {}
+  const ctx = vm.createContext({
+    document: { documentElement: { lang: "zh" }, activeElement: null, querySelector: (selector: string) => selector === '[data-jelly="workbench"]' ? root : null },
+    window: win,
+    HTMLElement: FakeElement,
+    HTMLInputElement: FakeInput,
+    HTMLTextAreaElement: FakeTextarea,
+    CustomEvent,
+    Event,
+    AbortController,
+    Intl,
+    Date,
+    setTimeout,
+    clearTimeout,
+    console,
+  });
+  vm.runInContext(pageTextScript("zh", "jelly"), ctx);
+  (vm.runInContext(`(${JELLY_CLIENT_FACTORY_SCRIPT})`, ctx) as (h: typeof host) => void)(host);
+  await waitIdle();
+
+  const dispatch = (type: string, event: Record<string, unknown>) => {
+    for (const fn of listeners.get(type) ?? []) fn({ preventDefault() {}, ...event });
+  };
+  for (const scope of ["all", "thisAndFuture"] as const) {
+    const openId = `${series.id}@${exception}`;
+    assert.ok(html.includes(`data-jelly-open="${openId}"`), `calendar renders exception ${openId}`);
+    dispatch("click", {
+      target: {
+        closest: (selector: string) => selector === "[data-jelly-open]" ? { dataset: { jellyOpen: openId } } : null,
+      },
+    });
+    await waitIdle();
+    assert.equal(fields.get("notes")?.value, "仅此日", "opening the exception shows its exception notes in the form");
+    dispatch("change", {
+      target: {
+        value: scope,
+        matches: (selector: string) => selector === "[data-jelly-scope]",
+      },
+    });
+    fields.get("title")!.value = scope;
+    dispatch("submit", { target: formNode });
+    await waitIdle();
+    const sent = updatesSent.at(-1) as { scope: string; patch: Record<string, unknown> } | undefined;
+    assert.ok(sent);
+    assert.equal(sent.scope, scope);
+    assert.deepEqual(sent.patch, { title: scope }, "only the changed title is sent in the series patch, never untouched exception notes");
+    const { items } = await f.bound.invoke(a.calendar, { start: first, end: last });
+    assert.deepEqual(items.map(item => item.notes), ["系列备注", "仅此日", "系列备注", "系列备注"]);
+    assert.deepEqual(items.map(item => item.title), ["all", scope, scope, scope]);
+    assert.deepEqual(items.filter(item => item.completed_at).map(item => item.start_date), [completed]);
+  }
 });

@@ -29,14 +29,14 @@ test("SLIM-17 the Studio's Agent block is a valid Agent declaration", () => {
 });
 
 function studio(home: string) {
-  const partition = () => join(realpathSync(home), "personal-space");
+  const partition = () => join(realpathSync(home), "projects", "personal");
   const runtime = studioProbeRuntime();
   const service = new ActionService();
   service.registerProvider(pluginStudioActionProvider(home, partition, { agent: () => pluginStudioAgentPort({
     homeDirectory: home, agentHost: runtime.host, ready: async () => {}, homeActionClient: () => service, lifecycle: () => "running" }) }));
-  const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [], locale: "en" };
+  const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [], locale: "en" };
   const call = (capability: string, input: Record<string, unknown>, caller: ActionCallContext = person) =>
-    service.invoke(caller, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: capability, version: 1 }, input);
+    service.invoke(caller, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: capability }, input);
   return { ...runtime, partition, service, person, call, drafts: new StudioDrafts(home, partition) };
 }
 
@@ -63,7 +63,7 @@ test("SLIM-17 a Studio round starts on the Agent Host in the draft's folder, wit
     assert.ok(round.text_materials?.some(material => material.text.includes(draft.build_uuid)));
     const tools = round.role!.actions!;
     assert.ok(tools.tools.length > 0 && tools.tools.every(view => view.provider.provider_id === PLUGIN_STUDIO_PROVIDER_ID));
-    const built = await tools.client.invoke({ provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.build", version: 1 }, { build_uuid: draft.build_uuid }) as { ok: boolean };
+    const built = await tools.client.invoke({ provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.build" }, { build_uuid: draft.build_uuid }) as { ok: boolean };
     assert.equal(typeof built.ok, "boolean");
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
@@ -75,7 +75,7 @@ test("SLIM-17 a send cancelled before the round is handed over starts no round a
     const { draft } = await call("plugin_builder.drafts.create", { title: "Notes" }) as { draft: { build_uuid: string } };
     const controller = new AbortController();
     controller.abort();
-    await assert.rejects(call("plugin_builder.session.send", { build_uuid: draft.build_uuid, text: "Start" }, { ...person, signal: controller.signal }));
+    await assert.rejects(call("plugin_builder.session.send", { build_uuid: draft.build_uuid, text: "Start" }, { ...person, signal: controller.signal }), { name: "AbortError" });
     assert.equal(starts.length, 0);
     assert.equal(sessions.length, 0);
     assert.equal(drafts.session(draft.build_uuid), null);
@@ -90,7 +90,7 @@ test("SLIM-17 controlling a round: only the person answers its question; a workf
     const { run_id } = await call("plugin_builder.session.send", { build_uuid: draft.build_uuid, text: "Start" }) as { run_id: string };
     const answer = { build_uuid: draft.build_uuid, run_id, control: { kind: "answer", pending_id: "q-1", text: "Yes" } };
     for (const audience of ["workflow", "mcp"] as const) {
-      await assert.rejects(call("plugin_builder.session.control", answer, { ...person, actor_kind: "runtime", audience, principal: simulatedPrincipal(audience, "runtime:some-tool") }),
+      await assert.rejects(call("plugin_builder.session.control", answer, { ...person, audience, principal: simulatedPrincipal(audience, "runtime:some-tool") }),
         (error: { code?: string }) => error.code === "plugin_builder.answer_person_only", audience);
     }
     assert.equal(controls.length, 0, "a refused answer reaches no runtime");
@@ -99,7 +99,7 @@ test("SLIM-17 controlling a round: only the person answers its question; a workf
       (error: { code?: string }) => error.code === "actions.input_invalid");
     await call("plugin_builder.session.control", answer);
     await call("plugin_builder.session.control", { ...answer, control: { kind: "pause" } },
-      { ...person, actor_kind: "runtime", audience: "workflow", principal: simulatedPrincipal("workflow", "runtime:some-tool") });
+      { ...person, audience: "workflow", principal: simulatedPrincipal("workflow", "runtime:some-tool") });
     assert.deepEqual(controls.map(item => item.control.kind), ["answer", "pause"]);
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
@@ -120,12 +120,12 @@ test("SLIM-17 without the Home's Agent service the Studio says so instead of fai
   const home = mkdtempSync(join(tmpdir(), "molis-work-studio-agent-"));
   try {
     const service = new ActionService();
-    service.registerProvider(pluginStudioActionProvider(home, () => join(realpathSync(home), "personal-space")));
+    service.registerProvider(pluginStudioActionProvider(home, () => join(realpathSync(home), "projects", "personal")));
     const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [] };
-    const { draft } = await service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.drafts.create", version: 1 }, { title: "x" }) as { draft: { build_uuid: string } };
-    await assert.rejects(service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.session.send", version: 1 },
+    const { draft } = await service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.drafts.create" }, { title: "x" }) as { draft: { build_uuid: string } };
+    await assert.rejects(service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.session.send" },
       { build_uuid: draft.build_uuid, text: "hi" }), (error: { code?: string }) => error.code === "plugin_builder.agent_unavailable");
-    const read = await service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.session.get", version: 1 }, { build_uuid: draft.build_uuid });
+    const read = await service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.session.get" }, { build_uuid: draft.build_uuid });
     assert.deepEqual(read, { session: null });
   } finally { rmSync(home, { recursive: true, force: true }); }
 });

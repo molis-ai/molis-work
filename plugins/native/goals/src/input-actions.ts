@@ -3,16 +3,16 @@ import { ActionError, bindActionHandler, type ActionDefinition, type ActionExecu
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { finishPage, orderedCursor, pageFields, pageSchema, pageSize } from "./pagination.js";
-import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { isRecord, nullableSchema as nullable } from "@molis-ai/molis-work-plugin-sdk";
 import type { GoalEventApplication } from "./goal-event-application.js";
 import type { GoalSourceReviewOffer } from "./contract/goal-entry-actions.js";
 import { WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { MATERIALS_PINNED_MAX, MATERIAL_REF_SCHEMA, type MaterialRef, type MaterialsPinnedResult, type MaterialsReadResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import { MATERIAL_REF_SCHEMA, type MaterialRef, type MaterialsPinnedResult, type MaterialsReadResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { GOAL_MATERIAL_SNAPSHOT_SOURCE, GOAL_PLUGIN_OBJECT_SOURCE, goalMaterialSnapshotRef, goalPluginObjectRef, parseGoalMaterialSnapshotRef, parseGoalPluginObjectRef,
   type GoalAcceptanceReading, type GoalInputBindingRecord, type GoalInputBindingsApi } from "./contract/goals.js";
 import { CONTEXT_LEDGER_WRITE_PERMISSION, goalAction, goalActor, personAsked, usingServices } from "./action-contract.js";
-import { text, identifier, boolean, object, nullable, enumeration, goalConfirmedInputSchema, goalEntryActions, type GoalConfirmedInput } from "./contract/goal-actions.js";
+import { text, identifier, boolean, object, enumeration, goalConfirmedInputSchema, goalEntryActions, type GoalConfirmedInput } from "./contract/goal-actions.js";
 export type { GoalConfirmedInput } from "./contract/goal-actions.js";
 
 /**
@@ -38,8 +38,8 @@ const bound = object({ binding_id: text, goal_id: text, subject, title: text, st
 /** Bind a live object (with what was read of it, when known), or a version the platform's materials service fixed, by its exact reference. */
 type GoalBindInput = { goal_id: string; subject: { kind: string; id: string }; title: string; read_revision?: string } | { goal_id: string; ref: MaterialRef; title?: string };
 const bindInput = { oneOf: [
-  object({ goal_id: identifier, subject, title: { ...identifier, maxLength: 200 }, read_revision: { ...identifier, maxLength: 200 } }, ["goal_id", "subject", "title"]),
-  object({ goal_id: identifier, ref: MATERIAL_REF_SCHEMA, title: { ...identifier, maxLength: 200 } }, ["goal_id", "ref"]),
+  object({ goal_id: identifier, subject, title: identifier, read_revision: { ...identifier, maxLength: 200 } }, ["goal_id", "subject", "title"]),
+  object({ goal_id: identifier, ref: MATERIAL_REF_SCHEMA, title: identifier }, ["goal_id", "ref"]),
 ] };
 /** What was read of a live object, kept as a digest only when it is the sha256 of its content; a size or nothing is not a check. */
 const digestOf = (revision: string | undefined) => revision && /^[0-9a-f]{64}$/u.test(revision) ? `sha256:${revision}` : null;
@@ -67,18 +67,14 @@ const confirmedView = (record: GoalInputBindingRecord, source: GoalConfirmedInpu
  * subject; it neither copies nor moves the object, and releasing keeps the receipt as history (specs/archive/work-placement §3.2).
  */
 export const goalsInputActions = {
-  bind: usingServices(goalAction<GoalBindInput, { binding: GoalBoundObject; replayed: boolean }>("goals.inputs.bind", 1,
-    "把资料关联到目标", "把一份资料（文档、演示稿、问卷、数据表、Shelf 材料等）记为目标的绑定资料；不复制、不移动原对象，重复关联返回原记录。也可以给平台资料固定下来的快照或选区的精确引用：目标先向资料服务核对这一版，只记它的 id 与版本", "local_write",
+  bind: usingServices(goalAction<GoalBindInput, { binding: GoalBoundObject; replayed: boolean }>("goals.inputs.bind", "把资料关联到目标", "把一份资料（文档、演示稿、问卷、数据表、Shelf 材料等）记为目标的绑定资料；不复制、不移动原对象，重复关联返回原记录。也可以给平台资料固定下来的快照或选区的精确引用：目标先向资料服务核对这一版，只记它的 id 与版本", "local_write",
     bindInput, object({ binding: bound, replayed: boolean })), []),
   confirm: usingServices(goalEntryActions.inputsConfirm, [CONTEXT_LEDGER_WRITE_PERMISSION]),
-  accept: userOnly(goalAction<{ goal_id: string; binding_id: string }, { binding: GoalConfirmedInput; replayed: boolean }>("goals.inputs.accept", 1,
-    "认可待确认的输入", "用户本人认可一条由助理、Agent、工作流或外部工具提议的输入，把「待确认」记为「已确认」，摘要和理由不变；只有用户本人能调用；已确认的返回原记录，已移除的不能再认可", "local_write",
+  accept: userOnly(goalAction<{ goal_id: string; binding_id: string }, { binding: GoalConfirmedInput; replayed: boolean }>("goals.inputs.accept", "认可待确认的输入", "用户本人认可一条由助理、Agent、工作流或外部工具提议的输入，把「待确认」记为「已确认」，摘要和理由不变；只有用户本人能调用；已确认的返回原记录，已移除的不能再认可", "local_write",
     object({ goal_id: identifier, binding_id: identifier }), object({ binding: confirmed, replayed: boolean }))),
-  release: goalAction<{ goal_id: string; binding_id: string }, { released: boolean }>("goals.inputs.release", 1,
-    "移除目标的输入", "结束一条输入（绑定的资料，或来源材料的输入）；原对象和原材料不受影响，记录保留为历史；已确认的来源输入只能由用户移除，其他调用者只能撤回待确认的提议", "local_write",
+  release: goalAction<{ goal_id: string; binding_id: string }, { released: boolean }>("goals.inputs.release", "移除目标的输入", "结束一条输入（绑定的资料，或来源材料的输入）；原对象和原材料不受影响，记录保留为历史；已确认的来源输入只能由用户移除，其他调用者只能撤回待确认的提议", "local_write",
     object({ goal_id: identifier, binding_id: identifier }), object({ released: boolean })),
-  list: usingServices(goalAction<PageRequest & { goal_id?: string | null; subject?: { kind: string; id: string } | null }, Page<GoalBoundObject>>("goals.inputs.list", 1,
-    "目标的绑定资料", "列出目标绑定的插件资料，或某份资料绑定到了哪些目标；只含仍然有效的绑定。固定的平台资料按读取的人此刻的授权读回出处，读不了的只给版本", "query",
+  list: usingServices(goalAction<PageRequest & { goal_id?: string | null; subject?: { kind: string; id: string } | null }, Page<GoalBoundObject>>("goals.inputs.list", "目标的绑定资料", "列出目标绑定的插件资料，或某份资料绑定到了哪些目标；只含仍然有效的绑定。固定的平台资料按读取的人此刻的授权读回出处，读不了的只给版本", "query",
     object({ goal_id: nullable(identifier), subject: nullable(subject), ...pageFields }, []), pageSchema(bound)), []),
 } as const;
 
@@ -161,7 +157,7 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
       const existing = active().find(item => item.goal_id === value.goal_id && item.subject.kind === GOAL_MATERIAL_SNAPSHOT_SOURCE && item.subject.id === locator);
       const shown = (item: GoalBoundObject) => ({ ...item, subject: { kind: value.ref.subject.kind, id: value.ref.subject.id }, ref: read.ref, readable: true });
       if (existing) return { binding: shown(existing), replayed: true };
-      const record: GoalInputBindingRecord = { binding_id: crypto.randomUUID(), project_id: projectId, goal_id: value.goal_id, input_name: [...(value.title || read.title)].slice(0, 200).join(""),
+      const record: GoalInputBindingRecord = { binding_id: crypto.randomUUID(), project_id: projectId, goal_id: value.goal_id, input_name: value.title || read.title,
         source_type: GOAL_MATERIAL_SNAPSHOT_SOURCE, source_ref: locator, snapshot_digest: read.read_revision, state: "confirmed",
         reason: "用户关联的固定资料", created_by: goalActor(caller).actor_id, created_at: new Date().toISOString() };
       inputs.register(record);
@@ -177,7 +173,7 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
         requireGoal(value.goal_id);
         const existing = active().find(item => item.goal_id === value.goal_id && item.subject.kind === value.subject.kind && item.subject.id === value.subject.id);
         if (existing) return { binding: existing, replayed: true };
-        const record: GoalInputBindingRecord = { binding_id: crypto.randomUUID(), project_id: projectId, goal_id: value.goal_id, input_name: [...value.title].slice(0, 200).join(""),
+        const record: GoalInputBindingRecord = { binding_id: crypto.randomUUID(), project_id: projectId, goal_id: value.goal_id, input_name: value.title,
           source_type: GOAL_PLUGIN_OBJECT_SOURCE, source_ref: goalPluginObjectRef(value.subject), snapshot_digest: digestOf(value.read_revision), state: "confirmed",
           reason: "用户关联的资料", created_by: goalActor(caller).actor_id, created_at: new Date().toISOString() };
         inputs.register(record);
@@ -185,7 +181,7 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
       });
     } },
     { ...goalsInputActions.confirm, handle: (caller, input) => {
-      const value = input as { goal_id: string; source: { kind: "feed_item"; id: string }; name: string; snapshot_digest: string; reason: string };
+      const value = input as { goal_id: string; source: { kind: "feed_item"; id: string }; name: string; snapshot_digest: string; reason?: string };
       if (!goalExists(value.goal_id)) throw new ActionError("goals.not_found", "找不到这个目标");
       const kept = CONFIRMED_SOURCES[value.source.kind];
       const locator = `${kept.locator}${value.source.id}`;
@@ -198,9 +194,9 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
       if (existing) return { binding: view(existing), replayed: true };
       // The person decides what a Goal took as input, also through the source owner's action they called (`personAsked`); everyone else proposes.
       const record: GoalInputBindingRecord = { binding_id: `${kept.receipt}${crypto.randomUUID()}`, project_id: projectId, goal_id: value.goal_id,
-        input_name: [...value.name].slice(0, 200).join(""), source_type: kept.source_type, source_ref: locator, snapshot_digest: value.snapshot_digest,
+        input_name: value.name, source_type: kept.source_type, source_ref: locator, snapshot_digest: value.snapshot_digest,
         state: person ? "confirmed" : "proposed",
-        reason: value.reason, created_by: goalActor(caller).actor_id, created_at: new Date().toISOString() };
+        reason: value.reason?.trim() ?? "", created_by: goalActor(caller).actor_id, created_at: new Date().toISOString() };
       inputs.register(record);
       return { binding: view(record), replayed: false };
     } },
@@ -236,7 +232,7 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
         const batch = rows.map(view).filter((item): item is GoalBoundObject => item !== null && item.state !== "inactive");
         const visible = await restored(caller, batch);
         return visible.filter(item => !request.subject || (item.subject.kind === request.subject.kind && item.subject.id === request.subject.id));
-      }, caller.signal, MATERIALS_PINNED_MAX)),
+      }, caller.signal)),
   ];
 }
 

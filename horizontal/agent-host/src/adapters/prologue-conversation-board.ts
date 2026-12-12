@@ -37,7 +37,6 @@ export interface ConversationScopeStore {
   save(project: string, scopes: Record<string, ConversationScope>): Promise<void>;
 }
 
-const MAX_PATHS = 40;
 const FILE = /(?:^|[\s`'"(（「【：:，,；;@])((?:[\w.@-]+\/)*[\w@-][\w.@-]*\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|json|md|mdx|css|scss|html|vue|svelte|py|rs|go|java|kt|swift|rb|php|c|cc|cpp|h|hpp|yml|yaml|toml|sh|sql|txt|csv))(?=$|[\s`'")）」】：:，,。；;!?！？]|#)/g;
 const FOLDER = /(?:^|[\s`'"(（「【：:，,；;@])((?:[\w.@-]+\/)+)(?=$|[\s`'")）」】：:，,。；;])/g;
 
@@ -51,7 +50,7 @@ export function workPaths(text: string): string[] {
       found.add(path);
     }
   }
-  return [...found].slice(0, MAX_PATHS);
+  return [...found];
 }
 
 /** Two paths overlap when they are the same file, or one is a folder holding the other. */
@@ -159,6 +158,10 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
   };
 
   const project = {
+    /** The title supplied by the conversation's round for this project. */
+    async title(projectId: string, session: string): Promise<string | undefined> {
+      return (await scopesOf(projectId))[session]?.title;
+    },
     /**
      * The project board's cell for this conversation: there while the conversation has something in hand — a main round
      * running, or unfinished cells on its board — and gone when it has neither. Its id is the conversation board's id, so an
@@ -167,13 +170,13 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
     async sync(projectId: string, session: string): Promise<void> {
       const saved = await indexOf(session), mine = await conversation(session), board = runtime.boards.get(mine);
       const ref = await projectBoard(projectId), cell = runtime.boards.get(ref).nodes.find(node => node.id === mine.id);
-      const title = (await scopesOf(projectId))[session]?.title ?? saved.title;
+      const title = await project.title(projectId, session) ?? saved.title;
       if (!closing.has(session) && (live(session) || unfinished(board))) {
         if (cell && !ENDED_CELL.includes(cell.state)) return;
         for (let tries = 0; ; tries++) {
           try {
             await runtime.boards.add({ ref, expectedVersion: runtime.boards.get(ref).version, nodes: [{ id: mine.id,
-              title: title.slice(0, 120) || "对话", dependsOn: [], onFailure: "block-for-human", assignee: saved.ref }] });
+              title: title || "对话", dependsOn: [], onFailure: "block-for-human", assignee: saved.ref }] });
             return;
           } catch (error) { if (codeOf(error) !== "TASKBOARD_CONFLICT" || tries >= 2) throw error; }
         }
@@ -216,7 +219,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
         const held = await scopesOf(projectId), before = held[session];
         stillCurrent();
         const title = round.title ?? before?.title;
-        held[session] = { run_id: round.run_id, ...(title ? { title } : {}), task: round.task.slice(0, 200), directory: round.directory, paths: round.paths.slice(0, MAX_PATHS),
+        held[session] = { run_id: round.run_id, ...(title ? { title } : {}), task: round.task, directory: round.directory, paths: [...round.paths],
           touched: before?.directory === round.directory ? before.touched : [] };
         await persist(projectId, held);
       });
@@ -232,7 +235,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
       await serial(projectId, async () => {
         const held = await scopesOf(projectId), scope = held[session];
         if (!scope || scope.touched.includes(path) || scope.paths.includes(path)) return;
-        scope.touched = [...scope.touched, path].slice(-MAX_PATHS);
+        scope.touched = [...scope.touched, path];
         await persist(projectId, held);
       });
     },
@@ -248,12 +251,12 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
       if (!target || ENDED_CELL.includes(target.state)) throw agentErrors.collaboration_conflict("要等待的那段对话手上的事已经办完，可以直接开始");
       const ref = await conversation(session), cell = `queue-${randomUUID().slice(0, 12)}`;
       await runtime.boards.add({ ref, expectedVersion: runtime.boards.get(ref).version, nodes: [{ id: cell,
-        title: `等「${target.title.slice(0, 40)}」办完后再开始：${input.task.split("\n")[0]!.slice(0, 70)}`, dependsOn: [], onFailure: "block-for-human", assignee: saved.ref }] });
+        title: `等「${target.title}」办完后再开始`, dependsOn: [], onFailure: "block-for-human", assignee: saved.ref }] });
       await runtime.boards.report({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId: cell, by: undefined, human: { kind: "human", id: input.person }, override: true,
-        note: `你决定等「${target.title.slice(0, 40)}」办完后再开始`, atMs: Date.now() });
+        note: `你决定等「${target.title}」办完后再开始`, atMs: Date.now() });
       await serial(projectId, async () => {
         const held = await scopesOf(projectId);
-        held[session] = { task: input.task.slice(0, 200), directory: input.directory, paths: input.paths.slice(0, MAX_PATHS), touched: held[session]?.touched ?? [],
+        held[session] = { task: input.task, directory: input.directory, paths: [...input.paths], touched: held[session]?.touched ?? [],
           queue: { cell, after: input.after } };
         await persist(projectId, held);
       });
@@ -284,7 +287,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
       if (!session || !cell) return;
       const ref = await conversation(session), node = runtime.boards.get(ref).nodes.find(one => one.id === cell);
       if (node && !ENDED_CELL.includes(node.state)) await runtime.boards.report({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId: cell, by: undefined,
-        human: { kind: "human", id: person }, override: true, note: note.slice(0, 480), atMs: Date.now(), to: "cancelled" });
+        human: { kind: "human", id: person }, override: true, note, atMs: Date.now(), to: "cancelled" });
       await serial(projectId, async () => {
         const now = await scopesOf(projectId), scope = now[session];
         if (scope?.queue?.cell !== cell) return;
@@ -345,9 +348,19 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
       closing.add(session);
       try {
         await stopRound();
-        const saved = await indexOf(session), ref = await conversation(session), before = runtime.boards.get(ref);
-        const open = before.nodes.filter(node => !ENDED_CELL.includes(node.state));
-        if (open.length) await runtime.boards.cancelBoard({ ref, expectedVersion: before.version });
+        const saved = await indexOf(session), ref = await conversation(session);
+        let open: Node[] = [];
+        for (let tries = 0;; tries++) {
+          const before = runtime.boards.get(ref);
+          open = before.nodes.filter(node => !ENDED_CELL.includes(node.state));
+          if (!open.length) break;
+          try {
+            await runtime.boards.cancelBoard({ ref, expectedVersion: before.version });
+            break;
+          } catch (error) {
+            if (codeOf(error) !== "TASKBOARD_CONFLICT" || tries >= 2) throw error;
+          }
+        }
         await project.sync(saved.owner.project_id, session);
         return { cancelled: open.map(node => ({ cell: node.id, title: node.title })) };
       } finally { closing.delete(session); }
@@ -395,7 +408,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
         owners.set(ref.id, { kind: "conversation", session, project: saved.owner.project_id });
         opening.set(key, Promise.resolve(ref));
         try { await project.sync(saved.owner.project_id, session); }
-        catch (error) { failures.push({ board: ref.id, error: (error instanceof Error ? error.message : String(error)).slice(0, 300) }); }
+        catch (error) { failures.push({ board: ref.id, error: error instanceof Error ? error.message : String(error) }); }
       }
       return failures;
     },

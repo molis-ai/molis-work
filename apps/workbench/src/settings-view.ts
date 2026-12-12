@@ -1,5 +1,5 @@
 import type { ModelSettingsModel } from "./settings-models.js";
-import type { ConnectorAuthKind, ConnectorConnectionView, ConnectorDirectoryAvailability, ConnectorDirectoryGroupId, ConnectorMethodOption, ConnectorSetupLink } from "@molis-ai/molis-work-contracts/services/connector-host";
+import type { ConnectorAuthKind, ConnectorConnectionView, ConnectorDirectoryAvailability, ConnectorDirectoryGroupId, ConnectorDirectoryEntry, ConnectorMethodOption, ConnectorSetupLink } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { ConnectorCardView, ConnectorConnectionStatus, ConnectorUse } from "@molis-ai/molis-work-contracts/services/connector-host";
 
 export type ConnectorSettingsConnection = ConnectorConnectionView & { status?: ConnectorConnectionStatus; project_id?: string; revision?: string; reauth_note?: string };
@@ -15,7 +15,7 @@ export type AgentDisplayModel = Record<string, { source: AgentDefinitionSource;
 export interface WebSettingsProject extends WebProjectNavigation {
   database_path: string;
   source: "created";
-  data_class: "user" | "regenerable_demo";
+  data_class: "user";
   created_at: string;
 }
 
@@ -44,12 +44,14 @@ export interface WebPeriodicTask {
   readonly last_error: string | null;
 }
 
-/** Settings section discovered dynamically from a running plugin's Manifest `settings_entries` (PEQ-05/P1-1). */
+/** Settings section discovered dynamically from a running plugin's runtime Manifest (`ui.views[slot="settings"]` or `settings_entries`). */
 export interface DynamicPluginSettingsNavItem {
   readonly section_id: string;
   readonly plugin_id: string;
   readonly label: string;
   readonly icon?: import("@molis-ai/molis-work-plugin-sdk/ui").PluginIconName;
+  readonly order?: number;
+  readonly address?: { readonly query: string; readonly hash: string };
 }
 
 export interface MolisWorkSettingsView {
@@ -85,7 +87,6 @@ export interface MolisWorkSettingsView {
   web_service: MolisWorkWebServiceDetection;
   diagnostics: WebInstallationDiagnostics;
   /** 设置 › 更新: whether there is a version to go back to, and the hold after going back (U3 §5). */
-  update?: import("./settings-update.js").SettingsUpdateView;
   /** 设置 › 诊断: what this server does on a timer, from its one registry of periodic tasks. */
   periodic_tasks?: readonly WebPeriodicTask[];
   /** 设置 › 诊断: what was typed into the lookup by 诊断编号, the fewest characters it takes, and the rows it found (none when the text is too short to look for). */
@@ -94,7 +95,7 @@ export interface MolisWorkSettingsView {
   recent_calls?: readonly CallRowView[];
 }
 
-export interface ConnectorSettingsCardView {
+export interface ConnectorSettingsCardView extends Pick<ConnectorDirectoryEntry, "ui_kind" | "category"> {
   source_available?: boolean;
   connector_id: string;
   title: string;

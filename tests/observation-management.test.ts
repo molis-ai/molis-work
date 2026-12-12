@@ -1,3 +1,7 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { CLEANUP_BATCH_ROWS, enforceDiskCap, measureStoredBytes } from "../horizontal/observation/dist/cleanup.js";
+import { readStoredSettings } from "../horizontal/observation/dist/management-state.js";
+import { RECORD_ROW_BYTES_SQL } from "../horizontal/observation/dist/queries.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -20,6 +24,8 @@ import {
 } from "@molis-ai/molis-work-service-observation";
 import { openTestHome } from "./fixtures/test-home.js";
 import { observationBlock } from "./fixtures/observation-block.js";
+import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 function memorySecrets() {
   const values = new Map<string, string>();
@@ -47,16 +53,17 @@ function createFixture(
   const env: ObservationEnvironment = {
     get platformVersion() { return currentVersion; },
     now: () => currentNow(),
-    projectClass: id => (demoProjects.has(id) ? "regenerable_demo" : projects.has(id) ? "user" : undefined),
+    projectClass: id => (demoProjects.has(id) || projects.has(id) ? "user" : undefined),
     readableProjects: options.readableProjects ?? (async () => [...projects, ...demoProjects]),
   } as ObservationEnvironment;
 
   let layer: ObservationLayer | undefined;
-  let service = new ActionService(undefined, { observed: (caller, action, value) => layer?.observed(caller, action, value) });
+  // the Host's permission service as it answers inside one space (113 P 0a PW-6)
+  let service = typedActionClient(new ActionService(undefined, { pluginPermits: permitsInOneSpace, observed: (caller, action, value) => layer?.observed(caller, action, value) }));
   const mount = () => {
     layer = new ObservationLayer({ home, env, keys: has => observationKeys(secrets, has), flushDelayMs: options.flushDelayMs ?? 5 });
     const bound = layer.actions(() => {});
-    service = new ActionService(undefined, { observed: (caller, action, value) => layer?.observed(caller, action, value) });
+    service = typedActionClient(new ActionService(undefined, { pluginPermits: permitsInOneSpace, observed: (caller, action, value) => layer?.observed(caller, action, value) }));
     service.registerProvider({
       provider: { provider_id: "system.observation", title: "工作记录", kind: "system" },
       definitions: bound.definitions,
@@ -96,7 +103,6 @@ function createFixture(
 
 const person = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({
   actor_id: LOCAL_PERSON_ACTOR_ID,
-  actor_kind: "user",
   audience: "user", principal: { kind: "human", entry: "workbench" },
   project_id: "p1",
   permissions: [],
@@ -105,22 +111,20 @@ const person = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({
 
 const agent = (extra: Partial<ActionCallContext> = {}): ActionCallContext => person({
   actor_id: "agent:worker",
-  actor_kind: "runtime",
   audience: "agent", principal: { kind: "assistant" },
   ...extra,
 });
 
 const pluginCaller = (plugin_id: string, install_id: string, extra: Partial<ActionCallContext> = {}): ActionCallContext => person({
   actor_id: `plugin:${plugin_id}`,
-  actor_kind: "runtime",
   audience: "plugin", principal: { kind: "plugin", plugin_uuid: { plugin_id, install_id, actor_id: `plugin:${plugin_id}`, project_id: "p1", declaration: { manifest: {} as never }, assertActive: () => {} }.plugin_id },
   host_plugin: { plugin_id, install_id, actor_id: `plugin:${plugin_id}`, project_id: "p1", declaration: { manifest: {} as never }, assertActive: () => {} },
   ...extra,
 });
 
-const writeAction: ExitAction = { capability_id: "notes.save", version: 1, provider_id: "notes-install", operation: "command" };
-const systemWriteAction: ExitAction = { capability_id: "mcp.grant", version: 1, provider_id: "system.mcp", operation: "command" };
-const readAction: ExitAction = { capability_id: "notes.list", version: 1, provider_id: "notes-install", operation: "query" };
+const writeAction: ExitAction = { capability_id: "notes.save", provider_id: "notes-install", operation: "command" };
+const systemWriteAction: ExitAction = { capability_id: "mcp.grant", provider_id: "system.mcp", operation: "command" };
+const readAction: ExitAction = { capability_id: "notes.list", provider_id: "notes-install", operation: "query" };
 const exitDone = (startedAt: number, endedAt: number, input: unknown, result: unknown, extra: Partial<ExitObservation> = {}): ExitObservation => ({
   invocation_id: `inv-${Math.random().toString(36).slice(2)}`,
   started_at: startedAt,
@@ -174,7 +178,7 @@ test("ONB-22/30 OCL-12: adopting retention commits cleanup and receipt together,
   f.layer.flush();
   const write = { key: RETENTION_KEY, layer: "personal" as const, expected_revision: initial.revision, request_id: "scene-retention", change: { set: "30" } };
   f.db().exec("CREATE TRIGGER refuse_retention_receipt BEFORE INSERT ON writer_state WHEN NEW.key LIKE 'settings.receipt:%' BEGIN SELECT RAISE(ABORT,'simulated storage failure'); END");
-  await assert.rejects(user().invoke(retentionActions.write, write));
+  await assert.rejects(user().invoke(retentionActions.write, write), { code: "ERR_SQLITE_ERROR", errcode: 1811 });
   assert.deepEqual(await read(), initial);
   assert.ok(readRecords(f.db()).some(r => r.fact === "notes.older"), "cleanup rolled back with the unsuccessful receipt");
   f.db().exec("DROP TRIGGER refuse_retention_receipt");
@@ -184,7 +188,7 @@ test("ONB-22/30 OCL-12: adopting retention commits cleanup and receipt together,
   assert.deepEqual(await f.service.invoke(person({ project_id: null }), retentionActions.write, write), saved);
   const restored = (await user().invoke(retentionActions.write, { ...write, request_id: "undo-retention",
     expected_revision: saved.values[0]!.revision, change: { inherit: true } })).values[0]!;
-  assert.ok(restored.state === "ok" && restored.source === "provider_default" && restored.value === "keep");
+  assert.ok(restored.state === "ok" && restored.source === "provider_default" && restored.value === "90");
   assert.equal(readRecords(f.db()).some(r => r.fact === "notes.older"), false);
 });
 
@@ -197,8 +201,10 @@ test("ONB-22/30 OCL-15: adopting a space reminder preserves records and an inter
   assert.ok(before.state === "ok" && before.source === "provider_default");
   await f.changePreference("observation.retention", "manual");
   assert.deepEqual(await read(), before, "retention has its own revision");
-  const request = { key, layer: "personal" as const, expected_revision: before.revision, request_id: "warn-now", change: { set: { bytes: 0 } } };
+  const request = { key, layer: "personal" as const, expected_revision: before.revision, request_id: "warn-now",
+    change: { set: { bytes: 0 } }, recovery: { previous: { inherit: true as const } } };
   const saved = await user().invoke(retentionActions.write, request);
+  assert.deepEqual(saved.previous, { inherit: true });
   assert.equal((await user().invoke(observationActions.spaceGet, {})).reminder_status, "exceeded");
   await f.service.invoke(pluginCaller("notes", "notes-install"), observationActions.report, {
     facts: [{ fact: "notes.kept", outcome: "succeeded" }],
@@ -207,13 +213,17 @@ test("ONB-22/30 OCL-15: adopting a space reminder preserves records and an inter
   await f.changePreference("observation.space_reminder", 9999);
   f.reopen();
   assert.deepEqual(await user().invoke(retentionActions.write, request), saved);
+  // Explicit adoption undo (`recovery.undo_of`) still refuses to overwrite an intervening manual choice.
   await assert.rejects(user().invoke(retentionActions.write, { ...request, request_id: "undo-space",
-    expected_revision: saved.values[0]!.revision, change: { inherit: true } }), { kind: "conflict" });
+    expected_revision: saved.values[0]!.revision, change: { inherit: true }, recovery: { undo_of: "warn-now" } }), { kind: "conflict" });
   const manual = await read();
   assert.ok(manual.state === "ok" && manual.source === "personal");
   assert.deepEqual(manual.value, { bytes: 9999 });
   assert.ok(readRecords(f.db()).some(r => r.fact === "notes.kept"));
-  await user().invoke(retentionActions.write, { ...request, request_id: "clear-space", expected_revision: manual.revision, change: { inherit: true } });
+  // A direct user save (without recovery) commits last-write-wins even with a stale expected_revision and returns previous for undo.
+  const cleared = await user().invoke(retentionActions.write, { key, layer: "personal" as const, request_id: "clear-space",
+    expected_revision: saved.values[0]!.revision, change: { inherit: true } });
+  assert.deepEqual(cleared.previous, { set: { bytes: 9999 } });
   assert.equal((await user().invoke(observationActions.spaceGet, {})).reminder_status, "none");
 });
 
@@ -309,11 +319,10 @@ test("OCL-01 OCL-02 OCL-04 OCL-06 OCL-14: records.query filters by work, subject
 
 test("OCL-05: real Host resolves live, rewritten and deleted subjects on records.query and owner refs on evidence.get without copying plugin tables", { timeout: 120_000 }, async t => {
   const served = await openTestHome(t, { catalogPolicy: false });
-  const project = await served.createProject("Subject resolution", ["todo"]);
-  const client = served.host.actionClient(project.reference);
+  const project = await served.createProject("Subject resolution", [builtinPluginUuid("todo")]);
+  const client = typedActionClient(served.host.actionClient(project.reference));
   const personCaller: ActionCallContext = {
     actor_id: LOCAL_PERSON_ACTOR_ID,
-    actor_kind: "user",
     audience: "user", principal: { kind: "human", entry: "workbench" },
     project_id: project.project_id,
     permissions: ["todo:read", "todo:write"],
@@ -343,7 +352,6 @@ test("OCL-05: real Host resolves live, rewritten and deleted subjects on records
   // An Agent caller without `todo:read` permission gets `unverified` (never fabricated `resolved` or `missing`).
   const unprivilegedAgent: ActionCallContext = {
     actor_id: "agent:no-todo-read",
-    actor_kind: "runtime",
     audience: "agent", principal: { kind: "assistant" },
     project_id: project.project_id,
     permissions: [],
@@ -365,7 +373,7 @@ test("OCL-05: real Host resolves live, rewritten and deleted subjects on records
 
   // Rewrite the Todo item: the recorded version is no longer the current revision. The owner reader cannot read the old version,
   // so neither call may report the current object as `"resolved"`; it must say it cannot verify it.
-  const updated = await client.invoke(personCaller, todoActions.update, { id: todoId, expected_revision: created.item.revision, title: "改写后的标题" });
+  const updated = await client.invoke(personCaller, todoActions.update, { id: todoId, expected_revision: created.item.revision, title: "改写后的标题" }) as { item: { revision: number } };
   assert.ok(updated.item.revision > created.item.revision, "the business object was rewritten");
   const resolvedAfterRewrite = await client.invoke(personCaller, observationActions.recordsQuery, {
     use: "lookback",
@@ -409,7 +417,7 @@ test("OCL-13: simulated, demo and replay records are excluded by default from as
     await withObservationSource(sourceClass, () => f.layer.observed(agent({ call_id: `call-${sourceClass}` }), writeAction, exitDone(at - 5, at, { body: sourceClass }, { ok: true })));
   }
   f.layer.observed(agent({ call_id: "call-real" }), writeAction, exitDone(at - 5, at, { body: "real" }, { ok: true }));
-  f.layer.observed(agent({ call_id: "call-demo", project_id: "demo-p1" }), writeAction, exitDone(at - 5, at, { body: "demo" }, { ok: true }));
+  await withObservationSource("demo" as never, () => f.layer.observed(agent({ call_id: "call-demo", project_id: "demo-p1" }), writeAction, exitDone(at - 5, at, { body: "demo" }, { ok: true })));
   f.layer.flush();
   await f.service.invoke(person(), observationActions.settingsSet, { uses: { export: true } });
 
@@ -503,7 +511,7 @@ test("OCL-09: pausing flushes prior records, drops new records without consuming
   const duringPauseQuery = await f.service.invoke(person(), observationActions.recordsQuery, { use: "lookback" });
   assert.equal(duringPauseQuery.recording.state, "paused");
   assert.equal(duringPauseQuery.recording.paused_at, "2026-11-14T12:00:00.000Z");
-  assert.ok(duringPauseQuery.records.some(r => r.fact === "action.call" && r.detail.action === "notes.save@1"));
+  assert.ok(duringPauseQuery.records.some(r => r.fact === "action.call" && r.detail.action === "notes.save"));
   const duringPauseCov = await f.service.invoke(person(), observationActions.coverageGet, { use: "lookback" });
   assert.equal(duringPauseCov.recording.paused_at, "2026-11-14T12:00:00.000Z");
 
@@ -520,7 +528,7 @@ test("OCL-09: pausing flushes prior records, drops new records without consuming
 
   const quotaRows = f.db().prepare("SELECT COUNT(*) AS n FROM report_quota WHERE reporter = ?").get("install:notes-install") as { n: number };
   assert.equal(quotaRows.n, 0, "short-circuited before admit(): report_quota untouched while paused");
-  assert.ok(!readRecords(f.db(), { include_synthetic: true }).some(r => r.fact === "notes.while_paused" || r.fact === "agent.run"));
+  assert.ok(!readRecords(f.db(), { include_synthetic: true } as never).some(r => r.fact === "notes.while_paused" || r.fact === "agent.run"));
   assert.ok(!readCoverageGaps(f.db()).some(gap => gap.state === "lost"), "paused period never counts as lost");
 
   // Resume 30 minutes later: writes a single `by_rule` (`recording_paused`) gap and re-opens recording.
@@ -547,12 +555,12 @@ test("OCL-12 PWA-111 PWA-112: retention shortfalls are reported without silent e
   const f = createFixture(t, { now: () => new Date(clockMs) });
 
   const initial = await f.service.invoke(person(), observationActions.settingsGet, {});
-  assert.equal(initial.retention.mode, "keep");
-  assert.equal(initial.retention.shortfall, false);
+  assert.equal(initial.retention.mode, "90");
+  assert.equal(initial.retention.shortfall, true);
   assert.deepEqual(initial.retention.requirements.map(r => [r.consumer, r.need_days, r.kept]), [
     ["weekly_report", 7, true],
     ["cross_period_compare", 60, true],
-    ["evaluation_samples", 120, true],
+    ["evaluation_samples", 120, false],
   ]);
 
   // Setting 30 days reports shortfalls (`kept: false`) for 60d and 120d without silently extending retention!
@@ -571,7 +579,14 @@ test("OCL-12 PWA-111 PWA-112: retention shortfalls are reported without silent e
     ["cross_period_compare", true],
     ["evaluation_samples", false],
   ]);
-  await f.changePreference("observation.retention", "keep");
+  const setKeep = await f.changePreference("observation.retention", "keep");
+  assert.equal(setKeep.retention.mode, "keep");
+  assert.equal(setKeep.retention.shortfall, false);
+  assert.deepEqual(setKeep.retention.requirements.map(r => [r.consumer, r.kept]), [
+    ["weekly_report", true],
+    ["cross_period_compare", true],
+    ["evaluation_samples", true],
+  ]);
 
   // Seed old (45 days ago) and recent (2 days ago) records, sharing one common snapshot and holding one old-only snapshot.
   const oldIso = "2026-09-30T12:00:00.000Z";
@@ -634,10 +649,10 @@ test("OCL-12 PWA-111 PWA-112: retention shortfalls are reported without silent e
 
   // Real Host verification: cleaning up all work records in a project leaves the Todo business item intact!
   const served = await openTestHome(t, { catalogPolicy: false });
-  const project = await served.createProject("Cleanup keeps business", ["todo"]);
-  const client = served.host.actionClient(project.reference);
+  const project = await served.createProject("Cleanup keeps business", [builtinPluginUuid("todo")]);
+  const client = typedActionClient(served.host.actionClient(project.reference));
   const caller: ActionCallContext = {
-    actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" },
+    actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" },
     project_id: project.project_id, permissions: ["todo:read", "todo:write"],
   };
   const todo = await client.invoke(caller, todoActions.create, { title: "不能被清掉的业务待办" });
@@ -653,13 +668,14 @@ test("OCL-12 PWA-111 PWA-112: retention shortfalls are reported without silent e
 });
 
 test("OCL-12 OCL-15: space.get breaks down 5 record kinds, files and projects, and space_reminder_bytes warns without blocking writes", async t => {
-  const f = createFixture(t);
+  const clock = Date.parse("2026-11-14T12:00:00.000Z");
+  const f = createFixture(t, { now: () => new Date(clock) });
 
   // Seed records across all 5 display kinds + snapshots across p1 and p2:
   // 1) `user`: system command (`system.mcp`)
-  f.layer.observed(person({ project_id: "p1" }), systemWriteAction, exitDone(90, 95, { grant: "mcp-1" }, { ok: true }));
+  f.layer.observed(person({ project_id: "p1" }), systemWriteAction, exitDone(clock - 20, clock - 15, { grant: "mcp-1" }, { ok: true }));
   // 2) `content`: plugin write command (`notes.save`) + plugin fact (`pages.saved`)
-  f.layer.observed(person({ project_id: "p1" }), writeAction, exitDone(100, 110, { text: "content-write-payload" }, { ok: true }));
+  f.layer.observed(person({ project_id: "p1" }), writeAction, exitDone(clock - 10, clock - 5, { text: "content-write-payload" }, { ok: true }));
   await f.service.invoke(pluginCaller("pages", "pages-install", { project_id: "p1" }), observationActions.report, {
     facts: [{ fact: "pages.saved", outcome: "succeeded" }],
   });
@@ -697,7 +713,7 @@ test("OCL-12 OCL-15: space.get breaks down 5 record kinds, files and projects, a
   assert.equal(spaceExceeded.reminder_status, "exceeded");
 
   // Even when `exceeded`, new records continue to write without deletion or refusal!
-  f.layer.observed(person({ project_id: "p1" }), systemWriteAction, exitDone(200, 210, { text: "still-writes-past-reminder" }, { ok: true }));
+  f.layer.observed(person({ project_id: "p1" }), systemWriteAction, exitDone(clock + 10, clock + 20, { text: "still-writes-past-reminder" }, { ok: true }));
   const afterExceeded = await f.service.invoke(person({ project_id: "p1" }), observationActions.recordsQuery, { use: "lookback" });
   assert.ok(afterExceeded.records.length >= 6, "space reminder never deletes records or blocks new writes");
 });
@@ -794,3 +810,191 @@ test("F-horiz-runtime-22: cleanup.apply re-checks beforeEffect and cancellation 
     assert.equal(readRecords(f.db()).length, 1, `records must remain intact after ${mode} during readableProjects`);
   }
 });
+
+test("L5-15 (P1-23 / A4-1): default 90-day rolling retention automatically sweeps >90-day unheld records on day rollover while preserving recent and held records", async t => {
+  const dayMs = 86_400_000;
+  let nowMs = Date.parse("2026-08-01T12:00:00.000Z");
+  const f = createFixture(t, { now: () => new Date(nowMs) });
+
+  const initial = await f.service.invoke(person(), observationActions.settingsGet, {});
+  assert.equal(initial.retention.mode, "90", "fresh observation store defaults to 90-day rolling retention");
+  const pref = (await bindActionClient(f.service, person).invoke(retentionActions.read, { keys: [RETENTION_KEY] })).values[0]!;
+  assert.ok(pref.state === "ok" && pref.source === "provider_default" && pref.value === "90");
+
+  // Seed two records at day 0 with unique evidence blobs: one unheld, one protected by an active evaluation hold.
+  await f.service.invoke(pluginCaller("notes", "notes-install"), observationActions.report, {
+    facts: [
+      {
+        fact: "notes.day0_unheld",
+        outcome: "succeeded",
+        evidence: [{ role: "body", ref: { kind: "content", media_type: "text/plain", text: "UNHELD_DAY0_PAYLOAD" } }],
+      },
+      {
+        fact: "notes.day0_held",
+        outcome: "succeeded",
+        evidence: [{ role: "body", ref: { kind: "content", media_type: "text/plain", text: "HELD_DAY0_PAYLOAD" } }],
+      },
+    ],
+  });
+  f.layer.flush();
+  const heldRecord = readRecords(f.db()).find(r => r.fact === "notes.day0_held")!;
+  assert.ok(heldRecord);
+  await f.service.invoke(person(), observationActions.holdsPut, {
+    hold_id: "hold-l5-15",
+    sample_id: "sample-l5-15",
+    project_id: "p1",
+    record_ids: [heldRecord.record_id],
+    expires_at: null,
+  });
+
+  // Day 50: write a mid-window record (will be 45 days old at day 95, well inside 90d).
+  nowMs += 50 * dayMs;
+  await f.service.invoke(pluginCaller("notes", "notes-install"), observationActions.report, {
+    facts: [{ fact: "notes.day50", outcome: "succeeded" }],
+  });
+  f.layer.flush();
+  assert.equal((f.db().prepare("SELECT COUNT(*) AS n FROM evidence_blobs").get() as { n: number }).n, 2);
+
+  // Day 95: flushing a new record on a new UTC day automatically runs the 90-day rolling sweep without needing a restart or manual trigger.
+  nowMs += 45 * dayMs;
+  await f.service.invoke(pluginCaller("notes", "notes-install"), observationActions.report, {
+    facts: [{ fact: "notes.day95", outcome: "succeeded" }],
+  });
+  f.layer.flush();
+
+  const factsAfter = readRecords(f.db()).map(r => r.fact);
+  assert.equal(factsAfter.includes("notes.day0_unheld"), false, ">90-day unheld record is automatically swept");
+  assert.equal(factsAfter.includes("notes.day0_held"), true, "active evaluation hold exempts held record from 90-day sweep");
+  assert.equal(factsAfter.includes("notes.day50"), true, "record within 90 days stays intact");
+  assert.equal(factsAfter.includes("notes.day95"), true, "freshly written record stays intact");
+  assert.equal((f.db().prepare("SELECT COUNT(*) AS n FROM evidence_blobs").get() as { n: number }).n, 1, "unreferenced blob from expired record is reclaimed");
+  assert.ok(readCoverageGaps(f.db()).some(gap => gap.state === "expired" && gap.reason === "retention_expired"));
+});
+
+test("Japanese UI date filters preview and delete the same local civil day across the DST change", async t => {
+  const previous = process.env.TZ;
+  process.env.TZ = "America/Los_Angeles";
+  t.after(() => { if (previous === undefined) delete process.env.TZ; else process.env.TZ = previous; });
+  const f = createFixture(t, { now: () => new Date("2026-11-04T12:00:00Z") });
+  const records = [
+    ["prior", "2026-11-01T06:59:59.999Z"],
+    ["first", "2026-11-01T07:00:00.000Z"],
+    ["last", "2026-11-02T07:59:59.999Z"],
+    ["next", "2026-11-02T08:00:00.000Z"],
+  ] as const;
+  await f.service.invoke(pluginCaller("notes", "notes-install"), observationActions.report, {
+    facts: records.map(([name, occurred_at]) => ({ fact: "notes." + name, outcome: "succeeded", occurred_at })),
+  });
+  f.layer.flush();
+  const caller = person({ locale: "ja", project_id: null });
+  const range = { time_range: "custom" as const, since: "2026-11-01", until: "2026-11-01" };
+  const preview = await f.service.invoke(caller, observationActions.cleanupPreview, range);
+  assert.equal(preview.matching_records, 2);
+  const applied = await f.service.invoke(caller, observationActions.cleanupApply, range);
+  assert.equal(applied.deleted_records, preview.matching_records);
+  assert.deepEqual(readRecords(f.db()).map(row => row.fact).filter(fact => fact.startsWith("notes.")).sort(), ["notes.next", "notes.prior"]);
+});
+
+test("M11-05: the rolling retention sweep takes a long backlog in bounded batches, one per flush, each with its own stretch", async t => {
+  const dayMs = 86_400_000;
+  let nowMs = Date.parse("2026-08-01T12:00:00.000Z");
+  const f = createFixture(t, { now: () => new Date(nowMs) });
+  await f.service.invoke(pluginCaller("notes", "notes-install"), observationActions.report, { facts: [{ fact: "notes.old", outcome: "succeeded" }] });
+  f.layer.flush();
+  // 1,201 day-0 records: far more than one batch.
+  const db = f.db();
+  const columns = (db.prepare("PRAGMA table_info(records)").all() as { name: string }[]).map(column => column.name).filter(name => name !== "seq");
+  const copied = columns.map(name => name === "record_id" ? "record_id || '-' || n" : name).join(", ");
+  db.exec(`WITH RECURSIVE k(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM k WHERE n < 1200)
+    INSERT INTO records (${columns.join(", ")}) SELECT ${copied} FROM records, k`);
+  const old = () => (f.db().prepare("SELECT COUNT(*) AS n FROM records WHERE fact = 'notes.old'").get() as { n: number }).n;
+  assert.equal(old(), 1201);
+
+  nowMs += 95 * dayMs;
+  await f.service.invoke(pluginCaller("notes", "notes-install"), observationActions.report, { facts: [{ fact: "notes.fresh", outcome: "succeeded" }] });
+  f.layer.flush();
+  const afterOne = old();
+  assert.ok(afterOne > 0 && afterOne < 1201, `one flush takes one batch, not the whole backlog (left ${afterOne})`);
+  for (let flushes = 0; flushes < 5 && old() > 0; flushes += 1) f.layer.flush();
+  assert.equal(old(), 0, "later flushes finish the backlog without another report");
+  assert.ok(readRecords(f.db()).some(record => record.fact === "notes.fresh"), "the record this flush brought stays");
+  const stretches = readCoverageGaps(f.db()).filter(gap => gap.state === "expired" && gap.reason === "retention_expired");
+  assert.ok(stretches.length >= 3, `each batch records its own expired stretch (${stretches.length})`);
+});
+
+test("M11-05: changing the period sweeps after the setting commits, one batch at a time, and the preview only reads", async t => {
+  const dayMs = 86_400_000;
+  let nowMs = Date.parse("2026-08-01T12:00:00.000Z");
+  const f = createFixture(t, { now: () => new Date(nowMs) });
+  await f.changePreference("observation.retention", "keep");
+  await f.service.invoke(pluginCaller("notes", "notes-install"), observationActions.report, { facts: [{ fact: "notes.old", outcome: "succeeded" }] });
+  f.layer.flush();
+  const db = f.db();
+  const columns = (db.prepare("PRAGMA table_info(records)").all() as { name: string }[]).map(column => column.name).filter(name => name !== "seq");
+  const copied = columns.map(name => name === "record_id" ? "record_id || '-' || n" : name).join(", ");
+  db.exec(`WITH RECURSIVE k(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM k WHERE n < 1200)
+    INSERT INTO records (${columns.join(", ")}) SELECT ${copied} FROM records, k`);
+  const old = () => (f.db().prepare("SELECT COUNT(*) AS n FROM records WHERE fact = 'notes.old'").get() as { n: number }).n;
+  nowMs += 95 * dayMs;
+  f.layer.flush();
+  assert.equal(old(), 1201, "keep sweeps nothing");
+
+  // Another connection holds the write lock: a preview that only reads still answers at once.
+  db.exec("BEGIN IMMEDIATE");
+  const started = Date.now();
+  const preview = await f.service.invoke(person({ project_id: null }), observationActions.cleanupPreview, { time_range: "before_30d" });
+  db.exec("COMMIT");
+  assert.ok(Date.now() - started < 2_000, "the preview never waits for the write lock");
+  assert.equal(preview.matching_records, 1201);
+  let byKind = 0;
+  for (const kind of ["user", "ai", "content", "flow", "present"] as const) {
+    byKind += (await f.service.invoke(person({ project_id: null }), observationActions.cleanupPreview, { time_range: "before_30d", kinds: [kind] })).matching_records;
+  }
+  assert.equal(byKind, 1201, "a kind subset is classified on the same read-only path, each record in one kind");
+
+  await f.changePreference("observation.retention", "30");
+  const left = old();
+  assert.ok(left > 0 && left < 1201, `the setting takes one batch after it commits, not the whole backlog in its transaction (left ${left})`);
+  for (let flushes = 0; flushes < 5 && old() > 0; flushes += 1) f.layer.flush();
+  assert.equal(old(), 0, "the writer's flushes finish the backlog");
+  const stretches = readCoverageGaps(f.db()).filter(gap => gap.state === "expired" && gap.reason === "retention_expired");
+  assert.ok(stretches.length >= 3, `each batch commits with its own expired stretch (${stretches.length})`);
+});
+
+for (const reason of ["manual_cleanup", "disk_cap"] as const) {
+  test(`M11-05 ${reason} crosses a full batch, keeps held data and charges shared evidence once`, async t => {
+    const f = createFixture(t);
+    await f.service.invoke(pluginCaller("notes", "notes-install"), observationActions.report, { facts: [{
+      fact: "notes.old_entry", outcome: "succeeded", evidence: [{ role: "body", ref: { kind: "content", media_type: "text/plain", text: "Shared across both batches" } }],
+    }] });
+    f.layer.flush();
+    const db = f.db();
+    const seed = db.prepare("SELECT seq, record_id FROM records WHERE fact = 'notes.old_entry'").get()!;
+    const columns = db.prepare("PRAGMA table_info(records)").all().map(row => String(row.name)).filter(name => name !== "seq");
+    const copy = columns.map(name => name === "record_id" ? "record_id || '-' || n" : name).join(", ");
+    const count = CLEANUP_BATCH_ROWS + 3;
+    db.prepare(`WITH RECURSIVE k(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM k WHERE n < ?)
+      INSERT INTO records (${columns.join(", ")}) SELECT ${copy} FROM records, k WHERE seq = ? ORDER BY n`).run(count, seed.seq!);
+    const id = (n: number) => seed.record_id + "-" + n;
+    const seqOf = (n: number) => db.prepare("SELECT seq FROM records WHERE record_id = ?").get(id(n))!.seq!;
+    db.prepare("INSERT INTO record_evidence SELECT ?, digest FROM record_evidence WHERE seq = ?").run(seqOf(count - 1), seed.seq!);
+    db.exec("INSERT INTO evaluation_holds (hold_id, owner, sample_id, project_id, created_at, updated_at) VALUES ('h','evaluation','sample','p1','now','now')");
+    db.prepare("INSERT INTO evaluation_hold_records (hold_id, record_id, seq) VALUES ('h', ?, ?)").run(id(1), seqOf(1));
+    // The last row is a different kind. Keep it in the manual filter and just inside the disk budget.
+    db.prepare("UPDATE records SET fact = 'present.latest' WHERE seq = ?").run(seqOf(count));
+    const before = measureStoredBytes(db);
+    const now = new Date("2026-11-15T00:00:00Z");
+    const cap = Number(db.prepare(`SELECT sum(${RECORD_ROW_BYTES_SQL}) AS bytes FROM records WHERE seq IN (?, ?)`).get(seqOf(1), seqOf(count))!.bytes);
+    const result = reason === "disk_cap" ? enforceDiskCap(db, cap, now).result
+      : await f.service.invoke(person(), observationActions.cleanupApply, { time_range: "custom", before: now.toISOString(), kinds: ["content"] });
+    assert.ok(result);
+    assert.equal(result.deleted_records, count - 1);
+    assert.equal(result.deleted_snapshots, 1);
+    assert.equal(result.freed_bytes, before - measureStoredBytes(db));
+    assert.equal(measureStoredBytes(db), cap);
+    assert.deepEqual(db.prepare("SELECT record_id FROM records ORDER BY seq").all().map(row => row.record_id), [id(1), id(count)]);
+    assert.deepEqual(db.prepare("SELECT count FROM coverage_gaps WHERE reason = ? ORDER BY rowid").all(reason).map(row => row.count),
+      [CLEANUP_BATCH_ROWS, count - 1 - CLEANUP_BATCH_ROWS]);
+    assert.equal(readStoredSettings(db).last_cleanup?.deleted_records, result.deleted_records);
+  });
+}

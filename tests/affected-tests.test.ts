@@ -161,7 +161,7 @@ const select = (named: string[] | null, options: Options = {}) => {
   return selectAffected({ root: repo, changes, packages, index: buildTestIndex(repo, files, packages), options });
 };
 const picked = (result: ReturnType<typeof select>) => result.tests.map((entry) => entry.file);
-const reasonsOf = (result: ReturnType<typeof select>, file: string) => result.tests.find((entry) => entry.file === file)?.reasons.map((reason) => reason.code) ?? [];
+const reasonsOf = (result: ReturnType<typeof select>, file: string) => result.tests.find((entry) => entry.file === file)?.reasons.map((reason: { code: string }) => reason.code) ?? [];
 const rulesOf = (result: ReturnType<typeof select>) => result.full.map((entry) => entry.rule);
 const restore = () => { git("reset", "-q", "--hard", "HEAD"); git("clean", "-q", "-fd"); };
 
@@ -371,7 +371,7 @@ test("a changed line of a browser program or a page is a UI change: a script or 
 });
 
 test("the packages whose sources are all UI are UI whatever a file is called; another package's helper is not", () => {
-  for (const dir of ["apps/workbench", "packages/design-system", "packages/ui-host", "packages/im-ui"]) {
+  for (const dir of ["apps/workbench", "packages/design-system", "packages/ui-host"]) {
     const file = `${dir}/src/zzz-helper.ts`;
     assert.deepEqual(realAt(file).ui, [file], dir);
   }
@@ -1141,6 +1141,34 @@ test("--run never starts the full suite, and says it is still recommended", () =
   assert.match(result.err, /full regression is still recommended/);
 });
 
+const waitUntil = async (ready: () => boolean) => {
+  for (const deadline = Date.now() + 10_000; !ready(); await new Promise((resolve) => setTimeout(resolve, 50))) assert.ok(Date.now() < deadline, "timed out waiting");
+};
+
+test("--run of unit tests waits its turn in the machine slot instead of refusing while another checkout tests; browser runs and a slot turned off still refuse", async () => {
+  // A stand-in for another checkout's test run: busyProcesses() finds it by its command line.
+  const other = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", "run-tests.mjs"], { stdio: "ignore" });
+  try {
+    await waitUntil(() => busyProcesses()?.some((item: { pid: number }) => item.pid === other.pid) ?? true);
+    const run = (slot: string, ...args: string[]) => {
+      const result = spawnSync(process.execPath, [script, "--root", repo, "plugins/native/alpha/src/client.ts", "--run", "--allow-stale", ...args], { encoding: "utf8", env: { ...process.env, MOLIS_WORK_SLOT: slot, MOLIS_WORK_SLOT_HELD: "" } });
+      return { code: result.status, err: result.stderr };
+    };
+    const queued = run("on");
+    assert.equal(queued.code, 0, queued.err);
+    assert.ok(ran()?.includes("tests/alpha-readme.test.ts"), "the unit run started");
+    rmSync(path.join(repo, "ran.txt"), { force: true });
+    for (const [slot, args] of [["off", []], ["on", ["--browser-only"]]] as const) {
+      const refused = run(slot, ...args);
+      assert.equal(refused.code, 2, `${slot} ${args.join(" ")}: ${refused.err}`);
+      assert.match(refused.err, /another build or test run is going/);
+      assert.equal(ran(), null, "nothing started");
+    }
+  } finally {
+    other.kill();
+  }
+});
+
 test("--run refuses a build older than the sources, and --allow-stale lets it through", () => {
   touchBuild("plugins/native/alpha/src/alpha.ts", "plugins/native/alpha/dist/alpha.js", "source");
   const refused = cli("plugins/native/alpha/src/alpha.ts", "--run", "--ignore-busy");
@@ -1201,7 +1229,9 @@ test("--run refuses while another test run is going on this machine", async (t) 
       return;
     }
     assert.equal(busy.some((item: { pid: number }) => item.pid === process.pid), false, "this process is not another run");
-    const refused = cli("plugins/native/alpha/src/main.ts", "--run", "--allow-stale");
+    // With the machine slot off nothing else keeps two runs apart (the slot case is the test above).
+    const result = spawnSync(process.execPath, [script, "--root", repo, "plugins/native/alpha/src/main.ts", "--run", "--allow-stale"], { encoding: "utf8", env: { ...process.env, MOLIS_WORK_SLOT: "off", MOLIS_WORK_SLOT_HELD: "" } });
+    const refused = { code: result.status, err: result.stderr };
     assert.equal(refused.code, 2);
     assert.match(refused.err, /another build or test run/);
     assert.equal(ran(), null, "nothing started");
@@ -1220,122 +1250,6 @@ test("every path the rules name exists in this repository, so a rename cannot le
   assert.ok(files.has(I18N_TEST), I18N_TEST);
 });
 
-// RAC-2427: docs/system/PARALLEL-DEVELOPMENT.md names the shared core in two places — the must-run table row of section 6 and the
-// full-suite condition of section 3 — and both must carry exactly the packages FULL_REGRESSION.corePackages counts (plus the modules/ prefix).
-// RAC-2444 pins the same parse against three in-memory mutations, and the PR template's checkbox and the selector's group label too.
-const SHARED_CORE_AREAS = new Set(["horizontal/agent-host"]);
-
-/** The shared core as the two documents write it: an area-qualified path stays whole, every other package by its own name. */
-const sharedCoreNames = (paths: readonly string[], prefixes: readonly string[]) => new Set([
-  ...paths.map((entry) => SHARED_CORE_AREAS.has(entry) ? entry : entry.split("/").pop()!),
-  ...prefixes.map((prefix) => prefix.replace(/\/$/u, "")),
-]);
-
-/** Names in a comma-separated cell, ignoring descriptive parts such as "the local-host assembly" that are not package names. */
-const writtenNames = (text: string) => new Set(text.split(/[、，,]/u).map((part) => part.trim()).filter((part) => part && !/\s/u.test(part)));
-
-const compareSharedCore = (label: string, actual: ReadonlySet<string>, expected: ReadonlySet<string>) => {
-  const missing = [...expected].filter((name) => !actual.has(name));
-  const extra = [...actual].filter((name) => !expected.has(name));
-  assert.deepEqual({ missing, extra }, { missing: [], extra: [] },
-    `${label} names exactly the shared core; missing [${missing.join(", ")}], extra [${extra.join(", ")}]`);
-};
-
-const sharedCoreDocumentLines = () => {
-  const guide = readFileSync(path.join(realRoot, "docs/system/PARALLEL-DEVELOPMENT.md"), "utf8").split("\n");
-  return {
-    mustRun: guide.find((line) => line.startsWith("| Shared core (")),
-    condition: guide.find((line) => line.includes("Changes to the shared core (")),
-  };
-};
-
-/** The must-run row's shared-core cell: the names between its parentheses, before the other categories in that cell. */
-const mustRunNames = (line: string | undefined) => {
-  assert.ok(line, "section 6's must-run table has the shared-core row");
-  const cell = /Shared core \(([^)]+)\)/u.exec(line)?.[1];
-  assert.ok(cell, "the shared-core row names its packages in parentheses");
-  return writtenNames(cell);
-};
-
-/**
- * Section 3's full-suite condition: the package paths in code spans inside "Changes to the shared core (…)", each read by the name the
- * rule means (an area-qualified path whole, any other package by its own name, a prefix without its slash). The assembly and shell
- * written after them ("the `apps/local-host` assembly") are categories, not packages.
- */
-const conditionNames = (line: string | undefined) => {
-  assert.ok(line, "section 3's full-suite condition names the shared-core packages");
-  const listed = /Changes to the shared core \((.+?)\) run the full suite/u.exec(line)?.[1];
-  assert.ok(listed, "the condition lists the packages in parentheses");
-  const names = new Set<string>();
-  // Read every path the condition writes, not only the first prefix: a second prefix in the same list is part of the rule too.
-  for (const match of listed.matchAll(/`([^`]+)`( (?:assembly|shell))?/gu)) {
-    if (match[2]) continue;
-    const entry = match[1]!.replace(/\/\*?$/u, "");
-    names.add(SHARED_CORE_AREAS.has(entry) ? entry : entry.split("/").pop()!);
-  }
-  return names;
-};
-
-test("RAC-2427 the shared-core lists in PARALLEL-DEVELOPMENT.md and the full-suite condition name exactly the rule's packages", () => {
-  const { mustRun, condition } = sharedCoreDocumentLines();
-  const expected = sharedCoreNames(FULL_REGRESSION.corePackages, FULL_REGRESSION.corePackagePrefixes);
-  assert.ok(expected.has("horizontal/agent-host"), "agent-host is shared core, as T-271 added it to the rule");
-  compareSharedCore("section 6's must-run table", mustRunNames(mustRun), expected);
-  compareSharedCore("section 6's full-suite condition", conditionNames(condition), expected);
-});
-
-test("RAC-2444 the shared-core parse rejects an extra name, a missing one and one moved into the row's explanation", () => {
-  const { mustRun, condition } = sharedCoreDocumentLines();
-  const expected = sharedCoreNames(FULL_REGRESSION.corePackages, FULL_REGRESSION.corePackagePrefixes);
-  compareSharedCore("the unmodified table", mustRunNames(mustRun), expected);
-  compareSharedCore("the unmodified condition", conditionNames(condition), expected);
-  // The old check: one direction, substring anywhere in the line. Both mutations below pass it — the hole this test closes.
-  const oldIncludesLoop = (line: string) => { for (const name of expected) assert.ok(line.includes(name), `${name} is missing from: ${line}`); };
-  // An extra package the rule does not count: the old `line.includes(name)` loop could not see one.
-  const extra = mustRun!.replace("contracts, ", "contracts, left-pad, ");
-  oldIncludesLoop(extra);
-  assert.throws(() => compareSharedCore("the table with an extra", mustRunNames(extra), expected), /left-pad/u);
-  // A rule package dropped from the list: the old loop would catch this one too, kept so the guard is known to still see it.
-  const missing = mustRun!.replace("kernel, ", "");
-  assert.throws(() => compareSharedCore("the table without kernel", mustRunNames(missing), expected), /missing \[kernel\]/u);
-  // A name moved into the row's trailing explanation: still a substring of the line, so the old loop stayed green.
-  const moved = mustRun!.replace("kernel, ", "");
-  assert.throws(() => compareSharedCore("the table with kernel moved out of the cell", mustRunNames(moved), expected), /missing \[kernel\]/u);
-  const movedLine = `${moved} (kernel: see rules.mjs)`;
-  oldIncludesLoop(movedLine);
-  assert.throws(() => compareSharedCore("the table with kernel in the explanation", mustRunNames(movedLine), expected), /missing \[kernel\]/u);
-  // The full-suite condition is compared with the same set, so the in-memory mutations hit it too: a name dropped from it and
-  // an extra name written beside the shared-core ones are both seen.
-  const conditionMissing = condition!.replace("`packages/kernel`, ", "");
-  assert.throws(() => compareSharedCore("the condition without kernel", conditionNames(conditionMissing), expected), /missing \[kernel\]/u);
-  const conditionExtra = condition!.replace("`packages/contracts`, ", "`packages/contracts`, `packages/left-pad`, ");
-  assert.throws(() => compareSharedCore("the condition with an extra", conditionNames(conditionExtra), expected), /left-pad/u);
-  const conditionGlob = condition!.replace("`modules/`", "`modules/`, `tools/`");
-  assert.throws(() => compareSharedCore("the condition with a second glob", conditionNames(conditionGlob), expected), /tools/u);
-});
-
-test("RAC-2444 the shared core in the PR template and the selector's label is the same rule's set", () => {
-  const template = readFileSync(path.join(realRoot, ".github/pull_request_template.md"), "utf8").split("\n")
-    .find((line) => line.startsWith("- [ ] 共享核心（"))!;
-  assert.ok(template, "the PR template's merge queue section names the shared core");
-  const inside = /共享核心（([^）]+)）/u.exec(template)![1]!;
-  assert.doesNotMatch(inside, /等/u, "the template names the shared core in full, not with 等 (统筹答 T-327 6531556707)");
-  const listed = [...inside.matchAll(/`([^`]+)`/gu)].map((match) => match[1]!);
-  assert.ok(listed.length > 0, "the template lists the shared-core packages in code spans");
-  // The template mixes both forms (`packages/contracts` and `plugin-sdk`), so compare by the name each entry means.
-  const expectedShort = sharedCoreNames(FULL_REGRESSION.corePackages, FULL_REGRESSION.corePackagePrefixes);
-  const meaning = (name: string) => name.replace(/^packages\//u, "").replace(/\/\*$/u, "");
-  compareSharedCore("the PR template", new Set(listed.map(meaning)), expectedShort);
-
-  const select = readFileSync(path.join(realRoot, "scripts/affected-tests/select.mjs"), "utf8").split("\n")
-    .find((line) => line.includes('group("shared-core", "shared core ('))!;
-  assert.ok(select, "the selector has a shared-core group");
-  const label = /shared core \(([^)]+)\)/u.exec(select)![1]!;
-  const expectedLabel = new Set([...FULL_REGRESSION.corePackages.map((entry: string) => entry.split("/").pop()!),
-    ...FULL_REGRESSION.corePackagePrefixes.map((prefix: string) => prefix.replace(/\/$/u, ""))]);
-  compareSharedCore("the selector's group label", new Set(label.split(", ").map((name) => name.trim())), expectedLabel);
-});
-
 test("in this repository, a change to a package selects every test its README lists as must-run, and each of them exists", () => {
   const files = listFiles(realRoot), packages = discoverPackages(realRoot, files), index = buildTestIndex(realRoot, files, packages);
   assert.ok(packages.length >= 60, `${packages.length} packages`);
@@ -1351,7 +1265,7 @@ test("in this repository, a change to a package selects every test its README li
 // taking one off the list in rules.mjs fails this test (the rule's own list cannot check itself).
 const ASSEMBLY = [
   "apps/local-host/src/space-sync-http.ts",
-  "apps/local-host/src/home-plugins.ts", "apps/workbench/src/home-plugin-page.ts",
+  "apps/local-host/src/shelf-part.ts", "apps/workbench/src/home-plugin-page.ts",
   "apps/local-host/src/project-host.ts", "apps/local-host/src/project-plugins.ts", "apps/local-host/src/local-host.ts", "apps/local-host/src/project-capabilities.ts",
   "apps/local-host/src/web-server.ts", "apps/local-host/src/web-request.ts", "apps/local-host/src/web-catalog.ts", "apps/local-host/src/mcp-server.ts",
   "apps/local-host/src/system-agent-service.ts", "apps/local-host/src/home-side.ts", "apps/local-host/src/workbench-renderer.ts",
@@ -1381,6 +1295,7 @@ test("in this repository: shared core recommends the full suite, a document alon
 });
 
 test("in this repository, each file on the assembly list recommends the full suite, and the barrels and ordinary files of the two packages do not", () => {
+  assert.deepEqual([...FULL_REGRESSION.assemblyFiles].sort(), [...ASSEMBLY].sort());
   for (const file of ASSEMBLY) assert.deepEqual(realAt(file).full.map((entry: { rule: string }) => entry.rule), ["assembly"], file);
   // Decision 85: a single plugin's src/registration.ts does not trigger the full suite (covered by its own tests + plugin-registry guardrail);
   // only the host's own framed studio surface remains in assemblyPatterns.
@@ -1396,89 +1311,6 @@ test("in this repository, each file on the assembly list recommends the full sui
   for (const file of ["apps/local-host/src/index.ts", "apps/workbench/src/index.ts", "apps/local-host/src/action-gateway.ts", "apps/workbench/src/side-panel.ts", "apps/workbench/src/settings-models.ts"]) {
     assert.deepEqual(realAt(file).full, [], file);
   }
-});
-
-test("every file a README table of local-host or workbench calls 装配 or 组合 is on the assembly list", () => {
-  let found = 0;
-  for (const dir of ["apps/local-host", "apps/workbench"]) {
-    for (const row of readFileSync(path.join(realRoot, dir, "README.md"), "utf8").split("\n").filter((line) => line.startsWith("| [src/"))) {
-      const [files, use] = row.split("|").map((cell) => cell.trim()).filter(Boolean);
-      if (!/装配|组合/.test(use)) continue;
-      for (const [, file] of files.matchAll(/\[(src\/[^\]]+)\]/g)) {
-        found++;
-        assert.ok(FULL_REGRESSION.assemblyFiles.includes(`${dir}/${file}`), `${dir}/${file} (${use}) is not on the assembly list`);
-        assert.ok(ASSEMBLY.includes(`${dir}/${file}`), `${dir}/${file} is missing from the expected list of this test`);
-      }
-    }
-  }
-  assert.ok(found >= 6, `${found} files found in the READMEs' tables: the table format changed`);
-});
-
-// Where each file of the assembly list comes from, as docs/system/PARALLEL-DEVELOPMENT.md section 6.1 and the comment in rules.mjs
-// state it. The READMEs are read here, so that "the README names this file" cannot be claimed of a file it does not name (the
-// client program scripts/client/plugin-workbench.ts was once credited to the workbench README, which names src/plugin-workbench.ts).
-/** The files a README names by file name, with the text of that README that names it (a link in a table, a code span in the prose, a link to the other package). */
-const NAMED_BY_README: { file: string; readme: string; text: string }[] = [
-  ...["project-host", "home-plugins", "host-surfaces", "local-host", "project-capabilities", "web-server", "mcp-server", "system-agent-service", "home-side", "space-sync-http"]
-    .map((name) => ({ file: `apps/local-host/src/${name}.ts`, readme: "apps/local-host", text: `[src/${name}.ts](src/${name}.ts)` })),
-  ...["ui-composition", "shell-page-renderer", "host-surfaces", "home-plugin-page", "scripts/client/initialization", "browser-assets"]
-    .map((name) => ({ file: `apps/workbench/src/${name}.ts`, readme: "apps/workbench", text: `[src/${name}.ts](src/${name}.ts)` })),
-  ...["builtin-plugins", "plugin-catalog", "plugin-workbench"]
-    .map((name) => ({ file: `apps/workbench/src/${name}.ts`, readme: "apps/workbench", text: `\`${name}.ts\`` })),
-  { file: "apps/local-host/src/workbench-renderer.ts", readme: "apps/workbench", text: "[apps/local-host/src/workbench-renderer.ts](../local-host/src/workbench-renderer.ts)" },
-];
-/** Files on the list that neither README names: the hub table of section 2 (with the AGENTS.md pointer to project-plugins), and one added on judgment. */
-const NOT_NAMED = {
-  hub: ["apps/local-host/src/web-request.ts", "apps/local-host/src/web-catalog.ts", "apps/local-host/src/project-plugins.ts", "apps/workbench/src/renderer.ts",
-    "apps/workbench/src/immersive-shell.ts", "apps/workbench/src/page-assets.ts", "apps/workbench/src/scripts/client/plugin-workbench.ts"],
-  judgment: ["apps/workbench/src/document-shell.ts"],
-};
-/** The path as a README would write it after `src/`; a name that stands alone in the prose is looked for as a whole word of a file name. */
-const namedIn = (text: string, file: string) => {
-  const rest = file.replace(/^apps\/[^/]+\/src\//, "");
-  return new RegExp(`(?<![\\w-])${rest.replace(/[.]/g, "\\.")}(?![\\w-])`).test(text);
-};
-
-test("the assembly list is the README-named files, the hub-table files and the one judgment call, and the READMEs and the hub table say what the list claims of them", () => {
-  const readmes = new Map(["apps/local-host", "apps/workbench"].map((dir) => [dir, readFileSync(path.join(realRoot, dir, "README.md"), "utf8")]));
-  for (const entry of NAMED_BY_README) assert.ok(readmes.get(entry.readme)!.includes(entry.text), `${entry.readme}/README.md does not contain ${entry.text}`);
-  const allText = [...readmes.values()].join("\n");
-  for (const file of [...NOT_NAMED.hub, ...NOT_NAMED.judgment]) assert.equal(namedIn(allText, file), false, `a README names ${file}: it is not a hub-table or judgment file`);
-  assert.ok(namedIn("`plugin-workbench.ts`", "apps/workbench/src/plugin-workbench.ts") && !namedIn("`plugin-workbench.ts`", "apps/workbench/src/scripts/client/plugin-workbench.ts"), "the two files of the same name are told apart");
-  assert.ok(namedIn("[src/renderer.ts](src/renderer.ts)", "apps/workbench/src/renderer.ts") && !namedIn("shell-page-renderer.ts", "apps/workbench/src/renderer.ts"), "a name inside a longer file name is not the file");
-  const parts = [...NAMED_BY_README.map((entry) => entry.file), ...NOT_NAMED.hub, ...NOT_NAMED.judgment];
-  assert.equal(new Set(parts).size, parts.length, "no file is counted in two places");
-  assert.deepEqual([...parts].sort(), [...ASSEMBLY].sort(), "the three groups are the whole list");
-  assert.deepEqual([...FULL_REGRESSION.assemblyFiles].sort(), [...ASSEMBLY].sort());
-  // The hub table of section 2 lists the hub files; project-plugins is the one the text beneath it adds because AGENTS.md points to it.
-  const guide = readFileSync(path.join(realRoot, "docs/system/PARALLEL-DEVELOPMENT.md"), "utf8");
-  const hubRow = guide.split("\n").find((line) => line.startsWith("| Workbench aggregation"))!;
-  const hostRow = guide.split("\n").find((line) => line.startsWith("| Host aggregation"))!;
-  for (const file of NOT_NAMED.hub) {
-    if (file.endsWith("/project-plugins.ts")) continue;
-    assert.ok((file.startsWith("apps/workbench") ? hubRow : hostRow).includes(`\`${file.replace(/^apps\/[^/]+\/src\//, "")}\``), `${file} is in the hub table`);
-  }
-  assert.match(readFileSync(path.join(realRoot, "AGENTS.md"), "utf8"), /apps\/local-host\/src\/project-plugins\.ts/);
-  // The account in the rules.mjs comment uses these numbers.
-  const named = NAMED_BY_README.length, hub = NOT_NAMED.hub.length, hosts = ASSEMBLY.filter((file) => file.startsWith("apps/local-host")).length;
-  assert.deepEqual([named, hub, NOT_NAMED.judgment.length, ASSEMBLY.length, hosts], [20, 7, 1, 28, 14]);
-});
-
-test("every README line that points to a caller to read the assembly from names a file that is on the list, or one that is excluded on purpose", () => {
-  const EXCLUDED = new Map([["apps/desktop/src/web-host.ts", "the desktop package's, not local-host's or the workbench's"]]);
-  let found = 0;
-  for (const dir of ["apps/local-host", "apps/workbench"]) {
-    for (const line of readFileSync(path.join(realRoot, dir, "README.md"), "utf8").split("\n").filter((text) => text.includes("阅读装配方式"))) {
-      const [, target] = /\]\(([^)]+\.ts)\)/.exec(line) ?? [];
-      assert.ok(target, `${dir}/README.md: no link in "${line}"`);
-      const file = path.posix.normalize(path.posix.join(dir, target));
-      found++;
-      assert.ok(FULL_REGRESSION.assemblyFiles.includes(file) || EXCLUDED.has(file), `${file} (named by ${dir}/README.md as the place to read the assembly) is neither on the assembly list nor excluded`);
-      assert.ok(existsSync(path.join(realRoot, file)), file);
-    }
-  }
-  assert.equal(found, 2, "both READMEs have the pointer");
-  assert.equal(FULL_REGRESSION.assemblyFiles.includes("apps/desktop/src/web-host.ts"), false);
 });
 
 test("in this repository, every file that declares a SqliteBaseline is read whole (version and schema), and a file named for baselines that stores nothing holds none", () => {

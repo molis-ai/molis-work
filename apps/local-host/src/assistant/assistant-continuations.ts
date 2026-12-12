@@ -1,18 +1,19 @@
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
+import { workPartition } from "./assistant-service-shared.js";
 import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentCollaborationSessionView, AgentCollaborationWaitState, AgentContinuationStartAnswer, AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { ASSISTANT_PERSONAL_OWNER, type AssistantWorkState, assistantStateResumes } from "@molis-ai/molis-work-contracts/services/assistant";
+import { type AssistantWorkState, assistantStateResumes } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { whenThere } from "./assistant-errors.js";
 import { inAssistantWorkEffect } from "./assistant-work-permissions.js";
 import { agentContinuationStarts } from "../agent-continuation-starts.js";
-import { DELEGATION_LIMITS, roundsOnItsOwn } from "./assistant-delegation.js";
+import { roundsOnItsOwn } from "./assistant-delegation.js";
 import { assistantWords } from "./assistant-saved-text.js";
 import { repeatingFailure } from "../host-log.js";
 import { AssistantStepGate } from "./assistant-step-gate.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
-const owner = (work: StoredWork) => work.project_ref?.project_id ?? ASSISTANT_PERSONAL_OWNER;
+const owner = (work: StoredWork) => workPartition(work);
 const RUNTIME = "prologue";
 /** A wait the runtime may continue past: one still waiting, cancelled or awaiting reconciliation starts nothing. */
 const SETTLED: readonly AgentCollaborationWaitState[] = ["satisfied", "failed", "expired"];
@@ -20,9 +21,10 @@ type Ports = {
   store: AssistantStore; actorId: string; host(): Promise<AgentHost>;
   start(work: StoredWork, text: string, current: () => boolean, continuedFrom?: AgentRunRef): Promise<{ run_id?: string } | unknown>;
   changed(work: StoredWork, current: () => boolean): Promise<void>;
+  /** A live run, subagent, or board changed: signal the Home's `/api/events` SSE stream. */
+  onProgress?(): void;
   /** A notice for the person (the work stopped going on by itself), raised once per key. */
   notify?(work: StoredWork, text: { label: ReturnType<typeof assistantWords>; original: string }, key: string): void;
-  holdSetups?(sessionId: string, revision: string): void;
 };
 
 /**
@@ -93,7 +95,6 @@ export class AssistantContinuations {
     try {
       const before = work.continuation_hold;
       const updated = this.ports.store.update(this.ports.actorId, work.work_id, null, { ...(writeDraft ? { draft: text } : {}), continuation_hold: "input", step_gate: undefined }, false);
-      if (updated.session_id) this.ports.holdSetups?.(updated.session_id, String(updated.revision));
       const settle = (to: StoredWork["continuation_hold"]) => {
         if (current() && this.ports.store.get(this.ports.actorId, work.work_id).continuation_hold === "input")
           this.ports.store.update(this.ports.actorId, work.work_id, null, { continuation_hold: to }, false);
@@ -124,13 +125,60 @@ export class AssistantContinuations {
     return true;
   }
   watch(work: StoredWork, run: AgentRunRef): void {
-    void this.ports.host().then(host => {
+    void this.ports.host().then(async host => {
       if (this.stopped.signal.aborted) return;
-      let off: (() => void) | undefined, ended = false;
-      const finish = () => { if (ended) return; ended = true; queueMicrotask(() => { off?.(); if (off) this.observers.delete(off); });
-        if (!this.stopped.signal.aborted) void this.ports.changed(work, () => !this.stopped.signal.aborted).catch(() => undefined); };
-      off = host.adapter(RUNTIME).observe(run, view => { if (isTerminalAgentPhase(view.phase)) finish(); });
-      if (ended) off(); else this.observers.add(off);
+      const adapter = host.adapter(RUNTIME);
+      const stops: Array<() => void> = [];
+      let ended = false, replaying = true;
+      const cleanup = () => { for (const stop of stops.splice(0)) { try { stop(); } catch { /* ignore */ } } this.observers.delete(cleanup); };
+      const finish = () => {
+        if (ended) return;
+        ended = true;
+        this.ports.onProgress?.();
+        queueMicrotask(cleanup);
+        if (!this.stopped.signal.aborted) void this.ports.changed(work, () => !this.stopped.signal.aborted).catch(() => undefined);
+      };
+      const progress = () => { if (!replaying && !ended) this.ports.onProgress?.(); };
+      const offRun = adapter.observe(run, view => {
+        if (isTerminalAgentPhase(view.phase)) finish();
+        else progress();
+      });
+      stops.push(offRun);
+      replaying = false;
+      if (ended) { cleanup(); return; }
+      this.observers.add(cleanup);
+      const graph = work.delegated_by?.taskboard_id ?? work.taskboard_id;
+      if (graph) {
+        try { const offBoard = adapter.collaboration?.boards?.watch(graph, progress); if (offBoard) stops.push(offBoard); }
+        catch { /* no graph to hear */ }
+      }
+      if (adapter.subagents?.subscribe) {
+        try {
+          const offSub = await adapter.subagents.subscribe(run, progress);
+          if (ended || this.stopped.signal.aborted) offSub(); else stops.push(offSub);
+        } catch { /* subagent subscription optional */ }
+      }
+    }).catch(() => undefined);
+  }
+  /** Observe a resumed SDK subagent conversation on `/api/events` SSE until its child run settles or the service closes. */
+  watchSubagent(parentRun: AgentRunRef, childId: string): void {
+    void this.ports.host().then(async host => {
+      if (this.stopped.signal.aborted) return;
+      const port = host.adapter(RUNTIME).subagents;
+      if (!port?.subscribe) return;
+      let off: (() => void) | undefined, done = false;
+      const cleanup = () => { if (done) return; done = true; off?.(); this.observers.delete(cleanup); };
+      const checkDone = async () => {
+        if (done || this.stopped.signal.aborted) return;
+        this.ports.onProgress?.();
+        if (!port.conversation) return;
+        const view = await port.conversation(parentRun, childId).catch(() => null);
+        if (view && isTerminalAgentPhase(view.phase)) cleanup();
+      };
+      off = await port.subscribe(parentRun, () => { void checkDone(); });
+      if (done || this.stopped.signal.aborted) { off(); return; }
+      this.observers.add(cleanup);
+      this.ports.onProgress?.();
     }).catch(() => undefined);
   }
   /** What may go on now among this person's works, taken up once each (the runtime asks again only after a round). */
@@ -196,9 +244,10 @@ export class AssistantContinuations {
     if (session.recovery || session.latest_run && !isTerminalAgentPhase(session.latest_run.phase)) return later("agent.session_busy");
     // So many rounds in a row that no person wrote: the work stops here and says so; the person's next word starts the count again.
     const auto = roundsOnItsOwn(this.ports.store.rounds(work.work_id));
-    if (auto >= DELEGATION_LIMITS.autoRounds) {
+    const { autoRounds } = this.ports.store.preferences.budgets(this.ports.actorId);
+    if (auto >= autoRounds) {
       this.ports.notify?.(work, { label: assistantWords("workbench.assistant-notice.handoff-blocked", { title: work.title }),
-        original: `已经连续自己接着做了 ${DELEGATION_LIMITS.autoRounds} 轮，先停下来等你看一眼；你再说一句，它就接着做` }, `auto-cap-${request.request_key}`.slice(0, 80));
+        original: `已经连续自己接着做了 ${autoRounds} 轮，先停下来等你看一眼；你再说一句，它就接着做` }, `auto-cap-${request.request_key}`.slice(0, 80));
       return { refused: { code: "assistant.auto_round_cap", note: "连续自己接着做的轮数到了上限，等用户看一眼" } };
     }
     if (!this.stepGate.pass(work, "continuation", request.request_key, session.latest_run?.ref.run_id ?? null)) {

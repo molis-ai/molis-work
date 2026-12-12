@@ -1,7 +1,6 @@
 import type { TextRef } from "./ui-text.js";
-import type { PluginRefreshPolicy } from "./refresh.js";
+import type { Page, PageRequest, PluginRefreshPolicy } from "./refresh.js";
 import type { StateRingState } from "./ui-state-rings.js";
-import type { PluginDatabaseTransaction } from "./plugin-database.js";
 
 /**
  * The platform's overview table (specs/unified-partition-plugins §6.1, U4/V11, batch 106): a table of a format the platform fixes, which a
@@ -15,16 +14,6 @@ export type OverviewKind = (typeof OVERVIEW_KINDS)[number];
 
 /** The table's name in a partition library; one table holds every kind the plugin declares. */
 export const OVERVIEW_TABLE = "molis_overview_rows";
-/**
- * The platform's own table in each partition's main database (`molis-work.db`), for the plugins that keep their data there (U3; V17, batch
- * 108): the same columns plus the writing installation, which the platform stamps from the instance's trusted identity
- * (`services.overview.join`). A plugin never names it and reaches only its own rows.
- */
-export const OVERVIEW_MAIN_TABLE = "plugin_overview_rows";
-/** How far ahead a recurring event is laid out as occurrences; the plugin rolls the window forward before it ends. */
-export const OVERVIEW_EVENT_WINDOW_DAYS = 90;
-/** The longest title, summary and source, in UTF-16 code units. */
-export const OVERVIEW_TEXT_LIMITS = Object.freeze({ title: 500, summary: 2_000, source: 200, row_id: 200, tag: 64, tags: 16 });
 
 export const OVERVIEW_TASK_STATUSES = ["open", "done", "cancelled"] as const;
 export type OverviewTaskStatus = (typeof OVERVIEW_TASK_STATUSES)[number];
@@ -35,8 +24,8 @@ export const OVERVIEW_RUN_NEEDS = ["network", "model"] as const;
 export type OverviewRunNeed = (typeof OVERVIEW_RUN_NEEDS)[number];
 
 const OVERVIEW_COLUMNS_SQL = `kind TEXT NOT NULL CHECK (kind IN ('task', 'event', 'notification', 'brief', 'background_task', 'scheduled_run')),
-  row_id TEXT NOT NULL CHECK (length(row_id) BETWEEN 1 AND ${OVERVIEW_TEXT_LIMITS.row_id}),
-  title TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND ${OVERVIEW_TEXT_LIMITS.title}),
+  row_id TEXT NOT NULL CHECK (length(row_id) > 0),
+  title TEXT NOT NULL CHECK (length(title) > 0),
   status TEXT CHECK (status IS NULL OR status IN ('open', 'done', 'cancelled')),
   due_at TEXT,
   remind_at TEXT,
@@ -69,14 +58,6 @@ export const OVERVIEW_TABLE_SQL = `CREATE TABLE ${OVERVIEW_TABLE} (
   PRIMARY KEY (kind, row_id)
 );
 CREATE INDEX ${OVERVIEW_TABLE}_remind ON ${OVERVIEW_TABLE}(remind_at) WHERE remind_at IS NOT NULL;`;
-
-/** The platform's table in each partition's main database: the same columns, kept apart by the writing installation the platform stamps. */
-export const OVERVIEW_MAIN_TABLE_SQL = `CREATE TABLE ${OVERVIEW_MAIN_TABLE} (
-  install_id TEXT NOT NULL CHECK (length(install_id) BETWEEN 1 AND 200),
-  ${OVERVIEW_COLUMNS_SQL},
-  PRIMARY KEY (install_id, kind, row_id)
-);
-CREATE INDEX ${OVERVIEW_MAIN_TABLE}_remind ON ${OVERVIEW_MAIN_TABLE}(remind_at) WHERE remind_at IS NOT NULL;`;
 
 interface OverviewRowBase {
   /** The plugin's own id for the row, stable across writes: the object's id, or the object's id and the occurrence for an event. */
@@ -146,6 +127,8 @@ export interface PluginOverviewProjectionDeclaration {
   readonly refresh?: PluginRefreshPolicy;
   /** A retained partition library needs its owner to roll the window after enablement. Receives OVERVIEW_REFRESH_ENTRY_KEY through onDue. */
   readonly rolling_window?: true;
+  /** How many days of recurring events the owner projects ahead. Omit for no platform-defined horizon. */
+  readonly event_window_days?: number;
   /** Optional static one-line label shown in the overview (checked with the same TextRef rules as other Manifest directory titles). */
   readonly title_text?: TextRef;
 }
@@ -173,54 +156,44 @@ export interface PluginOverviewRows {
   removePrefix(kind: OverviewKind, prefix: string): void;
 }
 
-/**
- * `services.overview` (V17, batch 108): the overview rows of a plugin that keeps its data in the partition's main database (`databases.project`).
- * Given to a plugin whose Manifest declares `overview_projection`; the rows join the plugin's own transaction there, so they change with the
- * business write they sum up or not at all. The platform stamps the installation; a plugin reaches only its own rows and only its declared kinds.
- * A plugin with a library in each partition writes its own `molis_overview_rows` with `overviewRows` instead.
- */
-export interface PluginOverviewClient {
-  join<T>(transaction: PluginDatabaseTransaction, write: (rows: PluginOverviewRows) => T): T;
-}
-
 /** The platform's provider of the overview read (`overview.read@1`): the Host's own, not a plugin's. */
 export const OVERVIEW_PROVIDER_ID = "system.overview";
-/** The most rows one overview read hands over. */
-export const OVERVIEW_READ_LIMIT = 2_000;
+export interface OverviewReadRequest extends PageRequest { readonly kinds?: readonly OverviewKind[] }
 
 /** What `overview.read@1` answers: the rows the caller may see now, each with only the fields it may see. */
-export interface OverviewReadResult {
+export interface OverviewReadResult extends Page<OverviewIndexRow> {
   /** Some authorized sources could not be refreshed. Stale rows from those sources are omitted. */
   readonly incomplete?: boolean;
   /** Granted sources are still being refreshed. Only current rows are included. */
   readonly updating?: boolean;
-  readonly rows: readonly OverviewIndexRow[];
 }
 
 /**
- * `overview.read@1` (specs/unified-partition-plugins §6.1, `overview-readers`, batch 108): the partitions' overview index, read as its caller
- * may read it now. The person on this machine reads every partition; the personal assistant only the projects selected in personal space settings,
- * with the live authorization checked before the read and again before the answer is handed over. A project
- * Agent, an MCP client, a workflow, a plugin or a delegated call is refused. Reading it opens no dormant partition and runs no plugin.
+ * `overview.read@1` (specs/unified-partition-plugins §6.1, `overview-readers`, batch 108/113): the partitions' overview index, read as its caller
+ * may read it now. The person on this machine reads every partition; the personal assistant only the spaces enabled under Personal Space's
+ * "Space Settings" cross-space switch (`space:cross` + `space:use:<id|all>` in `UnifiedPermissionService`, permanent by default, immediate `C-09`
+ * revocation), checked before the read and again before the answer is handed over. A project Agent, an MCP client, a workflow, a plugin or a
+ * delegated call is refused. Reading it opens no dormant partition and runs no plugin.
  */
 export const overviewReadAction = {
-  capability_id: "overview.read", version: 1, operation: "query",
+  capability_id: "overview.read", operation: "query",
   action: {
     kind: "query", effect: "read", scope: "home", audiences: ["user", "agent"], permissions: [], subject_kinds: [],
     title: "读取跨项目总览",
-    description: "读取各项目与个人空间的总览摘要：待办、日程、通知、简报、后台任务与定时运行。本人可读全部；个人助理只读本人授予的项目与字段。只给摘要，不给原文与附件。",
+    description: "读取各项目与个人空间的总览摘要：待办、日程、通知、简报、后台任务与定时运行。本人可读全部；个人助理只读本人在个人空间「空间配置」中开启并勾选的空间。只给摘要，不给原文与附件。",
     input_schema: {
       type: "object",
       properties: {
-        kinds: { type: "array", maxItems: OVERVIEW_KINDS.length, uniqueItems: true, items: { type: "string", enum: [...OVERVIEW_KINDS] } },
-        limit: { type: "integer", minimum: 1, maximum: OVERVIEW_READ_LIMIT },
+        kinds: { type: "array", uniqueItems: true, items: { type: "string", enum: [...OVERVIEW_KINDS] } },
+        cursor: { type: ["string", "null"] }, page_size: { type: "integer", minimum: 1 },
       },
     },
     output_schema: {
-      type: "object", required: ["rows"],
+      type: "object", required: ["items", "next_cursor"],
       properties: {
         updating: { type: "boolean" }, incomplete: { type: "boolean" },
-        rows: { type: "array", maxItems: OVERVIEW_READ_LIMIT, items: {
+        next_cursor: { type: ["string", "null"] },
+        items: { type: "array", items: {
           type: "object", required: ["partition_id", "install_id", "plugin_id", "kind", "row_id", "fields"],
           properties: {
             partition_id: { type: "string" }, install_id: { type: "string" }, plugin_id: { type: "string" },
@@ -230,4 +203,4 @@ export const overviewReadAction = {
       },
     },
   },
-} as import("./actions.js").ActionDefinition<{ kinds?: OverviewKind[]; limit?: number }, OverviewReadResult>;
+} as import("./actions.js").ActionDefinition<OverviewReadRequest, OverviewReadResult>;

@@ -1,10 +1,6 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  isProjectSettingsWorkbenchPath,
-  projectSettingsPageFromPath,
-  projectSettingsPath,
-} from "../apps/workbench/dist/project-settings-stage.js";
 import { SETTINGS_DIRECTORY_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/settings-directory.js";
 import { PROJECT_SETTINGS_PAGE_STYLES } from "../apps/workbench/dist/styles/project-settings-page.js";
 import {
@@ -15,21 +11,6 @@ import {
   renderMolisWorkWorkbenchStylesheet,
   type MolisWorkWebView,
 } from "./workbench-renderer-fixture.js";
-
-test("project settings workbench paths include workspace settings and existing category pages", () => {
-  assert.equal(projectSettingsPageFromPath("/settings"), "general");
-  assert.equal(projectSettingsPageFromPath("/settings/general"), "general");
-  assert.equal(projectSettingsPageFromPath("/settings/workspaces"), "workspaces");
-  assert.equal(projectSettingsPageFromPath("/settings/guidance"), "guidance");
-  assert.equal(projectSettingsPageFromPath("/settings/rules"), "rules");
-  assert.equal(projectSettingsPageFromPath("/settings/planning"), null);
-  assert.equal(projectSettingsPageFromPath("/settings/appearance"), null);
-  assert.equal(isProjectSettingsWorkbenchPath("/settings/rules"), true);
-  assert.equal(isProjectSettingsWorkbenchPath("/settings/planning"), false);
-  assert.equal(projectSettingsPath("general"), "/settings");
-  assert.equal(projectSettingsPath("rules"), "/settings/rules");
-});
-
 
 const webService = {
   provider: "macos-launchagent" as const,
@@ -74,8 +55,8 @@ test("user settings left nav is grouped single-line categories", () => {
   assert.doesNotMatch(navigation, /Gmail|Inbox|规划方法/);
   const withGoals = renderMolisWorkSettings({
     section: "appearance",
-    enabled_plugins: ["goals"],
-    shown_plugins: ["goals"],
+    enabled_plugins: [builtinPluginUuid("goals")],
+    shown_plugins: [builtinPluginUuid("goals")],
     runtimes: [],
     projects: [],
     web_service: webService,
@@ -262,7 +243,7 @@ test("project guidance keeps runtime notes on the title hint instead of the page
       runs: [],
       out_rules: [],
     },
-  } as MolisWorkWebView, { entries: [], inactive_entries: [], revisions: [], virtual_document: "", runtime_prompt_prefix: "" });
+  } as MolisWorkWebView, { entries: [], inactive_entries: [], proposals: [], revisions: [], virtual_document: "", runtime_prompt_prefix: "" });
   assert.match(html, /id="guidance-title">项目说明/);
   assert.match(html, /settings-heading-title[\s\S]*id="guidance-title"/);
   assert.match(html, /class="mw-hint"/);
@@ -280,7 +261,7 @@ test("91-0b settings navigation ships scope switch, project settings filter, mol
     diagnostics,
   });
   assert.match(globalWithProject, /class="mw-toggle-group settings-scope-switch"/);
-  assert.match(globalWithProject, /href="\/projects\/project-1\/settings"[^>]*>本项目</);
+  assert.match(globalWithProject, /href="\/projects\/project-1\/settings"[^>]*>本空间</);
   assert.match(globalWithProject, /data-settings-nav-filter/);
 
   const projectHtml = renderMolisWorkProjectGuidanceSettings({
@@ -310,7 +291,7 @@ test("91-0b settings navigation ships scope switch, project settings filter, mol
     policy_bindings: [],
     events: [],
     feed: { sources: [], feed_items: [], attention_entries: [], runs: [], out_rules: [] },
-  } as MolisWorkWebView, { entries: [], inactive_entries: [], revisions: [], virtual_document: "", runtime_prompt_prefix: "" });
+  } as MolisWorkWebView, { entries: [], inactive_entries: [], proposals: [], revisions: [], virtual_document: "", runtime_prompt_prefix: "" });
   assert.match(projectHtml, /class="mw-toggle-group settings-scope-switch"/);
   assert.match(projectHtml, /href="\/settings\/appearance\?project=project-1"[^>]*>全局</);
   assert.match(projectHtml, /data-settings-nav-filter/);

@@ -26,28 +26,24 @@ export class GoalTreeMaterializationConflicts {
       }
       return null;
     }
-    const payload = this.inputs.goalTreePayloadRecord(item.payload, "关系条目");
-    const relations = Array.isArray(payload.relations) ? payload.relations : [payload];
-    for (const raw of relations) {
-      const relation = this.inputs.goalTreePayloadRecord(raw, "关系");
-      const fromId = String(relation.from_goal_id ?? "").trim();
-      const toId = String(relation.to_goal_id ?? "").trim();
-      for (const goalId of [fromId, toId].filter(Boolean)) {
-        const existing = onBoard(goalId);
-        if (existing?.trashed_at) {
-          return { code: "goals.goal_tree_proposal.goal_trashed", message: `不能关联回收站 Goal: ${goalId}`, objects: [{ object_type: "goal", object_id: goalId }] };
-        }
-        if (existing?.archived_at) {
-          return { code: "goals.goal_tree_proposal.goal_archived", message: `不能关联已归档 Goal: ${goalId}`, objects: [{ object_type: "goal", object_id: goalId }] };
-        }
-        if (!existing && this.goals.query.hasGoalIdentity(goalId)) {
-          return { code: "goals.goal_tree_proposal.cross_board", message: `不能引用其他项目的 Goal: ${goalId}`, objects: [{ object_type: "goal", object_id: goalId }] };
-        }
+    const relation = this.inputs.goalTreePayloadRecord(item.payload, "关系条目");
+    const fromId = String(relation.from_goal_id ?? "").trim();
+    const toId = String(relation.to_goal_id ?? "").trim();
+    for (const goalId of [fromId, toId].filter(Boolean)) {
+      const existing = onBoard(goalId);
+      if (existing?.trashed_at) {
+        return { code: "goals.goal_tree_proposal.goal_trashed", message: `不能关联回收站 Goal: ${goalId}`, objects: [{ object_type: "goal", object_id: goalId }] };
       }
-      const type = String(relation.type ?? "").trim();
-      if (item.operation !== "deactivate" && type === "part_of" && fromId && toId && this.goals.planning.wouldCreatePartOfCycle(projectId, fromId, toId)) {
-        return { code: "goals.goal_tree_proposal.part_of_cycle", message: "父子关系会形成循环", goal_ids: [fromId, toId] };
+      if (existing?.archived_at) {
+        return { code: "goals.goal_tree_proposal.goal_archived", message: `不能关联已归档 Goal: ${goalId}`, objects: [{ object_type: "goal", object_id: goalId }] };
       }
+      if (!existing && this.goals.query.hasGoalIdentity(goalId)) {
+        return { code: "goals.goal_tree_proposal.cross_board", message: `不能引用其他项目的 Goal: ${goalId}`, objects: [{ object_type: "goal", object_id: goalId }] };
+      }
+    }
+    const type = String(relation.type ?? "").trim();
+    if (item.operation !== "deactivate" && type === "part_of" && fromId && toId && this.goals.planning.wouldCreatePartOfCycle(projectId, fromId, toId)) {
+      return { code: "goals.goal_tree_proposal.part_of_cycle", message: "父子关系会形成循环", goal_ids: [fromId, toId] };
     }
     return null;
   }

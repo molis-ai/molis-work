@@ -97,6 +97,8 @@ test("a round told to wait for another session's work waits on it, starts on its
     return { status: result.status, body: await result.json() };
   };
   const started = () => calls.filter(([id]) => id === agent.startRun.capability_id).map(([, args]) => (args as any[])[1]);
+  // The wake loop's reads of the project's waits (no session named); a page's reads name their session.
+  const loopReads = () => calls.filter(([id, input]) => id === collaboration.read.capability_id && (input as { session_id?: string }).session_id === undefined).length;
   const until = async (what: string, check: () => boolean, ms = 10_000) => {
     for (const deadline = Date.now() + ms; !check();) { if (Date.now() > deadline) throw new Error(`timed out: ${what}`); await new Promise(resolve => setTimeout(resolve, 20)); }
   };
@@ -144,7 +146,7 @@ test("a round told to wait for another session's work waits on it, starts on its
     assert.match((await call("/sessions/b")).body.session.queued.note, /「改标签格式」那一步没有完成/);
     assert.equal(started().length, 1);
     // Given up: the item is released; the wait is over already (it failed), and its step, held for the person, is given back.
-    const cancelled = await call("/sessions/b/queued", { action: "cancel" });
+    const cancelled = await call("/sessions/b/queued", { action: "cancel", wait_id: "w-b1" });
     assert.equal(cancelled.status, 200, JSON.stringify(cancelled.body));
     assert.ok(calls.some(([id, args]) => id === agent.releaseProjectRound.capability_id && (args as any[])[1] === "w-b1"));
     assert.deepEqual(calls.filter(([id]) => id === collaboration.control.capability_id).map(([, args]) => { const { kind, wait_id } = args as { kind: string; wait_id: string }; return [kind, wait_id]; }), [["cancel-wait", "w-b1"]]);
@@ -158,7 +160,12 @@ test("a round told to wait for another session's work waits on it, starts on its
       const tried = started().length;
       fire(waitId, "done");
       await until(`${waitId}: the start was asked for`, () => started().length === tried + 1);
-      await new Promise(resolve => setTimeout(resolve, 800));
+      // The loop's passes run one after another: the Host's word, told twice more, wakes two more reads, and the second begins
+      // only once the pass after the refused start is over. An activation that asked again would have asked by then.
+      for (let more = 1, base = loopReads(); more <= 2; more++) {
+        await events.tell(waits.find(one => one.wait.wait_id === waitId)!);
+        await until(`${waitId}: the loop read again (${more})`, () => loopReads() >= base + more);
+      }
       assert.equal(started().length, tried + 1, "not asked again by this activation");
       // The session's own state first: reading the session projects it from the fixture's rounds.
       const state = sessions.get(DEMO_PROJECT_ID, "b").state, queuedView = (await call("/sessions/b")).body.session.queued;
@@ -168,7 +175,10 @@ test("a round told to wait for another session's work waits on it, starts on its
     };
     await refusedLeavesNothing("w-b2", Object.assign(new Error("插件的权限已撤回"), { code: "actions.plugin_permission" }));
     // The send was kept: the person starts it now, and that round takes the continuation up.
-    const now = await call("/sessions/b/queued", { action: "start" });
+    const stale = await call("/sessions/b/queued", { action: "cancel", wait_id: "w-b1" });
+    assert.notEqual(stale.status, 200);
+    assert.equal((await call("/sessions/b")).body.session.queued.wait_id, "w-b2");
+    const now = await call("/sessions/b/queued", { action: "start", wait_id: "w-b2" });
     assert.equal(now.status, 200, JSON.stringify(now.body));
     assert.deepEqual([started().at(-1).queued_wait_id, started().at(-1).task], ["w-b2", "给 src/label.ts 加前缀"]);
     assert.equal(waits.find(one => one.wait.wait_id === "w-b2")!.continuation.state, "started");

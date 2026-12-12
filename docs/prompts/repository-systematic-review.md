@@ -4,17 +4,13 @@
 
 You are reviewing the Molis Work repository, or a pull request in it, for architecture, function, implementation and experience. Find the real problems, fix what you are authorized to fix, verify, and leave the development guidance better than you found it. A list of suggestions alone is not a finished review.
 
-Your highest authority is [`AGENTS.md`](../../AGENTS.md), then [decision 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) and the [slimming and unified permissions spec](../../specs/slimming-and-unified-permissions/spec.md), [decision 74](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-74) for prompts and developer docs, and [decisions 85](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-85) & [86](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-86) ([parallel development](../system/PARALLEL-DEVELOPMENT.md) and [batch & lane runbook](../../specs/post-anticorruption-roadmap/reference/batch-runbook.md)) for Step-0 pre-batch slicing, per-plugin/per-feature small PRs, PR review cadence, parallel execution, and tiered testing. Where an older spec, handbook or test disagrees with them, they win; report the stale text.
+Your highest authority is [`AGENTS.md`](../../AGENTS.md), then [CODE-QUALITY-AND-ANTICORRUPTION.md](../system/CODE-QUALITY-AND-ANTICORRUPTION.md), [decision 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70), [decision 74](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-74) for prompts and developer docs, [decisions 85](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-85) & [86](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-86) ([parallel development](../system/PARALLEL-DEVELOPMENT.md) and [batch & lane runbook](../../specs/post-anticorruption-roadmap/reference/batch-runbook.md)), and [decision 87](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-87). Where an older spec, handbook or test disagrees with them, they win; report the stale text.
 
 Do not assume the current architecture is right. Judge whether it is reasonable, whether features are complete, whether development contracts are honoured, whether tests still express the expected behaviour, and whether a real user can get through the product smoothly. Cover the whole repository (or the whole pull request) in your inventory; go deep where the risk is. Do not rewrite without evidence, and do not mistake tidier folders, more abstraction or a green test run for a finished job.
 
-### Pull request single-pass focused review (Decisions 85 & 86)
+### Pull request single-pass focused review (Decisions 85–88)
 
-When reviewing a pull request (as opposed to a repository-wide pass), review only the finalized PR head (after T1 verification and green CI) in **one focused pass**. Under Decision 86, every PR must follow Step-0 pre-batch evaluation and stay scoped to **1 plugin or 1 independent feature** (strictly forbidding mega multi-plugin / multi-feature PRs), organized as **clean step-by-step commits** (for example, data/contract → logic → UI → isolated tests — never one 2,000-line unstructured blob), and reviewers inspect **commit-by-commit** against the three hard blockers below. Sections 3–12 are your diagnostic reference surface ([development workflow §10.1](../../specs/post-anticorruption-roadmap/reference/development-workflow.md#review-quality)), and **only three hard criteria may block a PR**:
-
-1. **`C-01..C-12` hard security floors**: secret isolation, path/SSRF/XSS/command-injection boundaries, single write side-effect chain, zero business writes after cancel/revoke/disable, and partition/cross-scope isolation.
-2. **Hub-file and frozen-contract compliance**: parallel plugin or business lanes must not casually edit locked hub files ([parallel development §2](../system/PARALLEL-DEVELOPMENT.md)), break Wave 0 frozen contracts (which evolve mid-wave only via additive optional fields, never casual renames or deletions), or introduce cross-package deep imports.
-3. **Functional closure, zero dead code, and brittle-test anti-slippage**: the lane's declared behavior and T0/T1 core assertions are genuinely implemented and verified (including explicit consumer tests at T1 whenever changes touch dynamic imports, string-built routes, or runtime reflection), retired code/switches/error codes/copy/obsolete tests are deleted in the same PR, and **every modified or deleted brittle test listed in the PR body has a valid rationale** (strictly limited to white-box brittle checks: hardcoded copy, exact counts, private DOM, or pointless 20-plugin full-host boot — weakening or removing any `C-01..C-12` refusal or public contract assertion is a hard blocker).
+When reviewing a pull request (as opposed to a repository-wide pass), review only the finalized PR head (after T1 verification and green CI) in **one focused pass**. Under Decision 86, every PR must follow Step-0 pre-batch evaluation and stay scoped to **1 plugin or 1 independent feature** (strictly forbidding mega multi-plugin / multi-feature PRs), organized as **clean step-by-step commits** (for example, data/contract → logic → UI → isolated tests — never one 2,000-line unstructured blob). Sections 3–12 are your diagnostic reference surface ([development workflow §10.1](../../specs/post-anticorruption-roadmap/reference/development-workflow.md#review-quality)), and **only the canonical seven hard blocking criteria defined in [batch-runbook.md §6](../../specs/post-anticorruption-roadmap/reference/batch-runbook.md#六单轮聚焦评审与合入1-次定生死) may block a PR** (`C-01..C-12` floors & user-ruling authority, three-question runtime restriction gate, single-chain UPS permissions, non-interference & zero platform special-casing, hub-file / frozen-contract / zero transitional scaffolding, functional closure & Zero Dead Code checklist, and test hygiene & CI anti-false-green).
 
 **Non-blocking discipline**:
 
@@ -24,11 +20,11 @@ When reviewing a pull request (as opposed to a repository-wide pass), review onl
 
 ## 1. Establish the situation, your authority and who owns what
 
-- Read the rules (`AGENTS.md`, [CODE-QUALITY-AND-ANTICORRUPTION.md](../system/CODE-QUALITY-AND-ANTICORRUPTION.md)), architecture docs, protocols, the relevant specs and the three development Skills ([plugin](../../skills/molis-plugin-dev/SKILL.md), [design and UI](../../skills/molis-design-ui/SKILL.md), [Prologue AI](../../skills/molis-prologue-ai/SKILL.md)). Check branches, worktrees, uncommitted changes and work in progress by other sessions ([parallel development](../system/PARALLEL-DEVELOPMENT.md)).
+- Read the rules (`AGENTS.md`, [CODE-QUALITY-AND-ANTICORRUPTION.md](../system/CODE-QUALITY-AND-ANTICORRUPTION.md)), architecture docs, protocols, the relevant specs and [DESIGN.md](../design/DESIGN.md), the development Skills ([design](../../skills/molis-design-ui/SKILL.md), [plugin](../../skills/molis-plugin-dev/SKILL.md), [Prologue AI](../../skills/molis-prologue-ai/SKILL.md)). Check branches, worktrees, uncommitted changes and work in progress by other sessions ([parallel development](../system/PARALLEL-DEVELOPMENT.md)).
 - Where another task owns an area, hand over the concrete problem, evidence and acceptance to its owner instead of changing it yourself. A handover is not a fix; record the real state and the owner.
 - Protect other people's work: never reset a worktree, overwrite unrelated changes or commit a mixed change set. Create pre-warmed worktrees with `pnpm worktree:new <lane>` (`--from <ref>` for stacked branches), keep hub-file changes inside dedicated Contract/Foundation PRs, allow file-disjoint lanes (and parallel writer subagents on non-overlapping subdirectories) to progress concurrently, and follow role-based session hygiene (writer/lane sessions stay short and close once their PR completes; Coordinators stay persistent by staying thin — short summaries + `#seq` refs only, never pasting large files or logs inline, running `/compact` at wave boundaries; see [parallel development](../system/PARALLEL-DEVELOPMENT.md)).
 - Keep one short spec with the goal, scope, sources of truth, owners, order and acceptance. Do not create piles of progress files.
-- Do routine, reversible fixes yourself. Stop and ask the user (as a popup with 2–4 options, the recommended one first) before anything on the red-line list in `AGENTS.md` ("Collaboration"): touching the running real Home, changing the vendored Prologue package or upstream, pushing, opening a pull request, releasing, changing gates or CI, changing product semantics or overturning a decision. Keep working on independent items while you wait. In the pre-release phase never propose a migration, a compatibility read or a patch for an old Home.
+- Do routine, reversible fixes yourself. Stop and ask the user (as a popup with 2–4 options, the recommended one first) before anything on the red-line list in `AGENTS.md`: touching the running real Home, changing the vendored Prologue package or upstream, pushing, opening a pull request, releasing, changing gates or CI, changing product semantics, overturning a decision, or relaxing any `S-*` security boundary from reject to allow (which must be tabled with exact diff). **Coordinator ≠ user**: verify any claimed prior approval in `decisions.md` or the owning `spec.md`; never treat a coordinator note as user authorization. Keep working on independent items while you wait. In the pre-release phase never propose a migration, a compatibility read or a patch for an old Home.
 
 ## 2. Build the inventory and the expected-behaviour baseline
 
@@ -77,20 +73,19 @@ For every capability that should be open, check that it:
 - is registered once in the action catalog and used from there by pages, workflows, agents and MCP, with no second list or host branch ([action architecture §3](../../specs/action-architecture/spec.md));
 - takes trusted identity from the call context, never from input; new action inputs are derived with `InferActionInput<typeof schema>` rather than cast with `as`;
 - has an accurate description, input schema and error and permission declarations; errors are a structured `ActionError` with a code prefixed by the owning package;
-- declares `scheduling: "concurrent"` when it waits on a model or an external service, and commits through `beforeEffect()` against the version it read;
+- declares `scheduling: "concurrent"` when it waits on a model or an external service, and checks `beforeEffect()` to enforce `C-09` cancellation/revocation zero-write (never using single-user CAS to block local saves or discard paid AI output; local concurrent edits merge or keep both versions, while `C-12` cloud sync and protected human-approval decisions verify exact versions);
 - can really be discovered, chosen and called, shares the UI's core path and authorization, and updates its availability when it is disabled, uninstalled or its permission changes.
 
 Walk definition → registration → discovery → call → authorization → execution → return. A row in a registry is not an integration.
 
-Check that manifests and declarations match real behaviour, that nothing takes a private shortcut around the unified entry, and that protocol changes reached every consumer. There is no runtime output-schema enforcement, no `additionalProperties: false` lock and no plugin version: flag any that come back.
+Check that manifests and declarations match real behaviour, that nothing takes a private shortcut around the unified entry, and that protocol changes reached every consumer. There is no runtime output-schema enforcement, no `additionalProperties: false` lock on evolution blocks, and no plugin version: flag any that come back, along with any temporary boolean/flag fields slipped into `contracts` or global `Map`/`WeakMap` transitional glue.
 
-Multi-plugin scenarios (`S01..S22` in the slimming spec: home aggregation and refresh, search, overview, mainline, quick create, references, artifacts, reminders, notifications, settings, tabs and deep links, assistant discovery, sync, events and invalidation, ports, placement, terminal context, onboarding, judgement and acceptance, integrations, help and observation) work only through a manifest block that a plugin opts into. Undeclared means no participation, no wake-up, no side effect. The platform must not name a specific plugin, add a compile-time private hook for a few built-in plugins, keep an SSR whitelist, or impose a refresh period or a business size limit.
+Multi-plugin scenarios (`S01..S22` in `AGENTS.md` and `skills/molis-plugin-dev/elements.md`: home aggregation and refresh, search, overview, mainline, quick create, references, artifacts/file handlers, reminders, notifications/badges, settings, tabs/deep links/icons/toolbar actions, assistant discovery, sync, optional `supersedes`, events/invalidation, ports, placement, terminal context, onboarding, judgement and acceptance, integrations, help and observation) work only through a manifest block that a plugin opts into. Undeclared means no participation, no wake-up, no side effect. The platform must not name a specific plugin, add a compile-time private hook for a few built-in plugins, keep an SSR whitelist, or impose a refresh period or a business size limit.
 
-For shell delivery, verify live delivery and replay against the receiver's current session, account and partition grants, and the source activation. Complete a delayed projection under two sessions and check that only its original reader and partition receive the notice.
-
-For live refresh delivery, hold one subject reader pending while a second installation publishes. Check that the second frame arrives, that each source is checked once, and that a revoked session receives nothing on completion or replay. Delete one of two named objects. Check that the stream sends the readable ID and that replay from that frame delivers a whole-topic hint in the same partition with no object IDs. Exercise an oversized object list and a cursor from a previous host start.
-
-For refresh declarations, trace an unknown topic through author checks, the effective manifest and the packaged JSON. The author should see the exact location, other recognized topics should still work, and the original package should remain installable with the advisory. [Author checks](../../skills/molis-plugin-dev/authoring.md#check-refresh-declarations-during-development)
+When reviewing paged endpoints, live refresh delivery, and refresh declarations:
+- For paged lists, follow a real second page with tied sort values, verifying that opaque cursors bind caller/selection, enforce revocation on continuation, retain owner/partition/field grants, and reach visible items even past an empty filtered page.
+- For live refresh and replay over `/api/events`, verify delivery against the receiver's current session, account, source activation, and partition grants; check that a pending subject reader never blocks another installation, a deleted item degrades cleanly to a partition-scoped whole-topic hint on replay without leaking IDs, and a revoked session or stale host restart UUID gets nothing or a content-free reset.
+- For refresh declarations, trace an unknown topic through author checks, effective manifest, and packaged JSON so authors get an exact diagnostic while valid topics keep working and the package stays installable ([Author checks](../../skills/molis-plugin-dev/authoring.md)).
 
 Expose what the project says must be exposed (for example through MCP); do not expose internal helpers or every class method mechanically.
 
@@ -110,14 +105,13 @@ Discoverable, callable and sensibly chosen are separate acceptance points. Autom
 
 ## 6. Each plugin: completeness and combined use
 
-All plugins (official, self-made, generated in Plugin Studio, externally installed) run the same logic: one SDK, an independent partition database (`WAL`, `synchronous=NORMAL`, opened lazily), the single extension process, a lazily loaded `srcdoc` iframe. Only the presentation layer may carry an optional official label. Flag any runtime branch on source or official status, any plugin signature, publisher trust tier or plugin version number.
+All plugins (official, self-made, generated in Plugin Studio, externally installed) run the same logic: one SDK, an independent partition database (`WAL`, `synchronous=NORMAL`, opened lazily), the single extension process, a lazily loaded `srcdoc` iframe. Only the presentation layer may carry an optional official label. Flag any runtime branch on source or official status, any plugin signature, publisher trust tier or plugin version number. Verify plugin identity by UUID and package digest: changed content goes through human replacement confirmation showing old/new author labels, inherited data/grants/connections, and an uninstall-first option; Skills are identified by UUID with edits governed by `UnifiedPermissionService` (`asset:edit:skill:<id>`).
 
 For each plugin check:
 
 - the user task forms a complete loop; no placeholders, half implementations, unreachable or broken features;
 - registration, protocols, events and external entries are in place; inputs, outputs, persistence and artifacts agree;
 - it does not cross a domain owner or import another plugin's implementation; it does not duplicate a platform capability or miss one it should share;
-- Verify an optional `supersedes` permission copy uses a verified predecessor in the current partition, explicit selection in a protected install review, and the current permission ledger. Existing denies must prevent copying an allow.
 - install, first run, configuration change, disable and uninstall behave correctly; an upgrade is a new plugin (an optional `supersedes` migration only when the new plugin declares it); uninstalling and reinstalling keeps granted permissions;
 - permission revocation, failure, cancellation, concurrency and recovery are complete; empty data, first use, missing dependencies and no configured model have a reasonable path;
 - tests cover real behaviour.
@@ -130,23 +124,20 @@ Give every business fact exactly one owner. Each asset has one UUID and its fact
 
 Check:
 
-- state machines and legal transitions; public platform states come from the [state vocabulary](../platform/STATE-VOCABULARY.md); plugin `state_machines` are voluntary and the runtime only rejects unauthorized or illegal transitions;
+- state machines and legal transitions; public platform states come from the [state vocabulary](../../packages/contracts/src/platform/state-vocabulary.ts); plugin `state_machines` are voluntary and the runtime only rejects unauthorized or illegal transitions;
 - identity passed for user, account, project, workspace, session and plugin; consistency across windows, processes and concurrent tasks;
 - transactions, idempotency, duplicate requests and partial success;
-- races between cancel and completion, delete and execution, revocation and side effects: after cancel, revoke or disable, no business write happens (`C-09`) apart from the three user-approved exceptions listed in `AGENTS.md`;
-- retries, restarts and recovery do not repeat or lose work; deletion and uninstall leave no orphaned data, files, credentials or tasks; cache invalidation and historical references hold.
+- races between cancel and completion, delete and execution, revocation and side effects: after cancel, revoke or disable, no business write happens (`C-09`) apart from the three user-approved exceptions listed in `AGENTS.md` and `SECURITY-INVARIANTS.md`; any **in-flight request deduplication / coalescing** MUST synchronously verify the second caller's permissions, scope, revocation, and `AbortSignal` before sharing an in-flight Promise, using reference-counted cancellation so one caller's cancel never kills another (`C-09`/`C-11`);
+- retries, restarts and recovery do not repeat or lose work; deletion and uninstall leave no orphaned data, files, credentials or tasks; cache invalidation and historical references hold;
+- personal memory and Character edits pass accurate asset IDs and declared effects (`asset:edit:<kind>:<id>`) to `UnifiedPermissionService`, verifying complete target sets and trusted callers on batch/undo operations.
 
 Events: who emits which change, whether it is a fact, progress or diagnostics, whether names, payloads and identifiers are consistent, whether publication happens after commit, and whether consumers really react. Refresh is plugin-owned: data changes are announced with a scoped `invalidate(target)` over the one shared SSE stream and pages react through `onRefresh`. Flag shell-side polling, blind global broadcasts, `location.reload()` and guessed staleness TTLs. Verify operation → state → event → consumer result; asserting that `emit` was called is not enough.
 
 Assign creation, ownership, release and recovery of subscriptions, timers, connections, processes, background tasks and caches, and verify repeated start, exit and restart.
 
-For personal memory and Character edits, verify the asset ID and declared effect sent to the permission service. For memory batches and undo, check the complete target set and compare the stored executors with the trusted callers.
-
 ## 8. AI capabilities and Prologue
 
-- Trace a Character edit through two rounds. The running round keeps the instructions and tools admitted at startup. The next round resolves the same ID against the current original and project member. At the last write boundary, cancellation or revocation must also leave dependent sync and project effects untouched.
-
-List every production AI entry: chat, one-shot text, structured output, images, OCR, audio, tool calls and agent runs. Check the real production call chain, not the imports: every model call goes through `horizontal/agent-host`, and one Home has one executing process. Compare with the Prologue version actually vendored and its public API, and sort findings into: supported by the SDK but misused; module-internal cleanup; shared within the product; business-independent with a stable contract, worth pushing down to Prologue; product identity, domain semantics, permission policy or experience decisions that stay in the product.
+List every production AI entry: chat, one-shot text, structured output, images, OCR, audio, tool calls and agent runs. Check the real production call chain, not the imports: every model call goes through `horizontal/agent-host`, and one Home has one executing process. Trace Character edits across two rounds to verify the running round keeps its startup snapshot while the next round resolves current definitions and enforces cancellation/revocation at the final write boundary. Compare with the Prologue version actually vendored and its public API, and sort findings into: supported by the SDK but misused; module-internal cleanup; shared within the product; business-independent with a stable contract, worth pushing down to Prologue; product identity, domain semantics, permission policy or experience decisions that stay in the product.
 
 Check model and credentials, context, tools, identity, permission, side-effect checks, budget, usage, events, timeouts, cancellation, persistence, recovery and artifact publication. Look for direct provider calls, old executors and fallbacks that bypass constraints, and for side effects after the run ended, a permission was revoked or configuration changed. Repeated calls and consecutive failures are not aborted automatically; the facts go to the model and the user is told.
 
@@ -168,18 +159,16 @@ For each shared or pushed-down capability, state its consumers, contract, depend
 
 ## 9. Front-end quality, interaction and user flow
 
-Read [DESIGN.md](../../DESIGN.md), the [design and UI Skill](../../skills/molis-design-ui/SKILL.md) and use the component catalog (`/__ui/catalog`). Judge real pages and real operations; "it opens and clicks" is not done.
+Use the [design guide](../design/DESIGN.md) to evaluate the task and its [interaction states](../design/DESIGN.md#interaction). Check the rendered product path and use `/__ui/catalog` to compare component behavior. Separate product requirements and reproducible regressions from taste, catalog readings and planned work.
 
-Check hierarchy, layout, type, spacing, colour, icons and motion; simplicity without hiding needed information; density; primary, secondary and destructive actions; duplicated cards, excess borders, dead whitespace and needless layers; consistency of pages, components, terms and interactions; dialogs, drawers, tabs and pages used sensibly; narrow widths, long text, scrolling, focus, keyboard and basic accessibility; loading, empty, failure, partial success, no permission and offline states; flicker, layout shift, lost input and duplicate submission.
-
-Text, language and appearance ([text and appearance](../../skills/molis-plugin-dev/text-and-appearance.md)):
+Check [localization](../../skills/molis-plugin-dev/text-and-appearance.md) in the actual UI.
 
 - the product supports Chinese, English and Japanese in parallel and must extend to more languages: flag any new binary language branch (`=== "en"`, `startsWith("zh")`) and any hard-coded locale format (`Intl.DateTimeFormat("zh-CN")`, `.toLocaleString("en-US")`, `<html lang="zh-CN">`, `.join("、")`);
 - UI text uses `t("<owner>.<place>.<element>", params)`; dates and numbers use the SDK `format` helpers; stored text is kept as `OwnedTextRef` / `TextRef`, never as a translation; logic never depends on a translated string; half sentences are not concatenated; the user's own content is not translated;
 - errors reach the UI as structured `ActionError` translated at the exit, never raw codes, paths or text in another language;
 - colours and fonts come only from semantic variables;
 - switching language reloads the page with drafts restored and no leftovers of the old language; check all three languages and three widths, light and dark;
-- copy follows the five measures (gentle, restrained, precise, neutral, discreet about internals) and the [glossary](../system/GLOSSARY.md), with no architecture or AI-engineering jargon.
+- copy follows the [writing guidance](../design/DESIGN.md#copy) and [glossary](../system/GLOSSARY.md).
 
 Walk the user path: find the feature → understand it → meet prerequisites → act → confirm the result → continue. Check first-run guidance, examples, defaults and empty-state actions, and that finishing a setup or grant returns to the original task with its context. Check that project, account, selection and drafts survive across pages and plugins, and that back, cancel, close, undo and re-entry behave as expected. Experienced users need shortcuts. Plugins only provide content in workbench slots; they do not open whole pages or hijack the window (exceptions in [shell page exceptions](../../specs/shell-page-exceptions/spec.md)).
 
@@ -200,8 +189,7 @@ Configuration and security:
 - defaults, sources and override order are unified; configuration changes affect current and later runs predictably;
 - all permission, grant and trust decisions go through `UnifiedPermissionService`: grants are long-lived by default (only "this time only" or a manual revoke ends them), natural user actions are the grant, there are no hand-made TTLs, environment-hash expiry, private `*-authority.ts` / `*-policy.ts` / `*-grants.ts` tables or second allow-lists;
 - credential rotation, revocation, deletion and account switching are consistent; secrets never reach logs, events, errors, model context or artifacts, and code only holds references;
-- external input, paths, URLs, redirects, process arguments and file access are validated at the real boundary;
-- for material fetching, check the authorization of direct pastes, plugin-initiated fetches and redirects separately. Assert with refusal tests that an ordinary host name resolving to loopback or cloud metadata sends no request, and that a request needing the proxy shows the matching fix-it hint ([C-04](../system/SECURITY-INVARIANTS.md)).
+- external input, paths, URLs, redirects, process arguments and file access are validated at the real boundary; for material fetching, verify direct-paste vs plugin-initiated authorization and redirects separately, asserting with refusal tests that hostnames resolving to loopback or cloud metadata send no request ([C-04](../system/SECURITY-INVARIANTS.md)).
 
 Every changed security boundary has a test that asserts the refusal itself.
 
@@ -237,13 +225,19 @@ Real security tests assert the actual refusal of a `C-01..C-12` floor. Under Dec
 
 Before handling a failure, classify it: product regression, intended change, brittle white-box test, test defect, environment or timing. **Strict anti-slippage rule**: only genuine white-box brittle tests (hardcoded copy, exact counts, private DOM internals, or booting unrelated built-in plugins) may be modified or deleted when a clean domain change exposes them — **never** weaken, skip, or delete `C-01..C-12` refusal or public contract assertions, and always list modified/deleted brittle tests with rationale in the PR description for reviewer verification. Never get green by skipping, swallowing errors, stretching timeouts without evidence or deleting key assertions; intermittent failures go into `tests/quarantine.json` with an owner and an expiry date. Review `skip`, `todo`, quarantine entries and CI exclusions: is the reason still valid? Restore important regressions that can run reliably. Spec acceptance IDs appear in the name or comment of the test that proves them.
 
+### Plugin result, pagination and resource coverage
+
+When reviewing pagination, large payloads, or shared resource budgets:
+- Trace results beyond former business limits through action schema, owner storage, consumer, and synced copies, verifying the last item/character, opaque SDK cursor continuation under the original caller (and rejection for a different caller/object or revoked grant), terminal cursor, and distinction between caller cancellation and provider disposal.
+- For large notifications, subject readers, and shared buffers, verify optional extensions, complete default text, Unicode ranges, event-loop yielding, and that any remaining bound protects a genuine `L5` physical/DoS floor (see [CODE-QUALITY-AND-ANTICORRUPTION.md §4.2](../system/CODE-QUALITY-AND-ANTICORRUPTION.md)) rather than an arbitrary business cap.
+
 ## 13. Handbooks and the three development Skills
 
 Docs, handbooks, package READMEs, review prompts (`docs/prompts/`) and the three development Skills change in the same pull request as the platform architecture, permission model, plugin protocol, UI rules, gates or SDK contracts they describe. Final rewritten Skills and handbooks are a single English copy (decision 74); no overturned rule may remain.
 
 - [`skills/molis-plugin-dev/`](../../skills/molis-plugin-dev/SKILL.md) covers owners, protocols, registration, discovery, external entries, permissions, events, data, lifecycle, front-end experience, testing, docs and release assets, and every new multi-plugin scenario's opt-in manifest block. Plugin Studio uses the same guidance as Advanced Settings in the builder prompt, so a change there changes how plugins are generated: verify it in the Isolated Test Sandbox.
 - [`skills/molis-prologue-ai/`](../../skills/molis-prologue-ai/SKILL.md) and the [Prologue AI handbook](../platform/PROLOGUE-AI.md) cover product, host, plugin, domain module and Prologue responsibilities; the call chain from user trigger to artifact; a minimal complete example with real file locations; model, credentials, context, tools, permission, budget and usage; registration and events; streaming, structured output, errors, cancellation, timeouts and recovery; common mistakes, testing and acceptance.
-- [`skills/molis-design-ui/`](../../skills/molis-design-ui/SKILL.md) and `DESIGN.md` cover UI, design, motion, type, settings pages and appearance.
+- [The design skill](../../skills/molis-design-ui/SKILL.md) routes interface tasks to [the shared design guide](../design/DESIGN.md). Check the relevant decisions, component choices and interaction paths there.
 
 The handbook explains architecture and examples; the Skill guides execution; they link to each other instead of copying. Examples must match the real API; unsupported capabilities are not written as implemented. Check paths, links and trigger descriptions by walking representative development scenarios. Quality standards that are not `C-01..C-12` belong here, as soft guidance, not as runtime blocks.
 
@@ -287,14 +281,6 @@ Separate "confirmed, inferred, unverified" and "done, in progress, awaiting deci
 
 Finished means: module responsibilities are reasonable, code ownership is clear, development contracts hold, capabilities are discovered and used correctly, behaviour is consistent across features, user flows are smooth, failures recover, tests match the valid expectations, docs match code, and later development has guidance it can follow.
 
-Check that personal sync preserves existing remote selections, distinguishes continuation from failure and binds each bulk choice to an inspected revision and state. Never expose unselected owner content.
+### Team collaboration
 
-Verify idle sync does not poll the local UI or Billing. Resume must honor the current lease, device consent and server backoff. Check authenticated byte ranges and digest verification before publication.
-
-For personal sync, test expiry after tombstone consumption, stale selections, dormant journals, late revocation and no delete echo. Confirm that local copies preserve verified attachment bytes and remap owner references without transferring authorization or implying cloud backup. Test oversized item recovery after a lost receipt.
-
-Verify a trusted local grant, one denied sibling, cancellation during an outstanding effect, and absence of remote grant creation. A project action may opt into `task_authority` for one scheduled task or workflow. A direct user create derives its object ID from `result_subject`. A run takes its ID from the declared field or calls `bindTaskSubject` with the persisted parent before any effect. Recheck the live signal before commits. Execution grants belong to the project and plugin UUID. They convey no directory, tool or cross-space access. Never issue them for replica import.
-
-### Realtime collaboration
-
-Check that page bundles import `connectRealtimeRoom` from the SDK’s `/realtime-room` entry and release it when the editor closes. Verify that `/browser` still bundles alone without runtime imports. Exercise access-token rotation with pending edits and ensure that recipient access is checked again after withdrawal. Check that history loading starts after Upgrade and compression preserves operation IDs and sequence positions.
+For a team feature, follow the current account, tenant, project and plugin through admission, live delivery, storage and revocation. Check that a late response cannot revive withdrawn content. Verify that unfinished local input moves to its author’s recovery space and that reauthorization creates a fresh live replica.

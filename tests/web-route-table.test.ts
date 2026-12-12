@@ -1,13 +1,14 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
 // specs/archive/repository-anti-corruption W5-07: handleMolisWorkWebRequest became an ordered route table. What the table must keep is which
@@ -70,7 +71,6 @@ const HOME_PROBES: Probe[] = [
 /** Addresses inside one project, in roughly the order the table tries them. */
 const PROJECT_PROBES: Probe[] = [
   { method: "GET", path: "/", html: true },
-  { method: "GET", path: "/?desktop=1", html: true },
   { method: "GET", path: "/settings", html: true },
   { method: "GET", path: "/settings/connectors", html: true },
   { method: "GET", path: "/plugins/todo", html: true },
@@ -206,28 +206,31 @@ async function fingerprint(response: Response, scrub: (text: string) => string):
 }
 
 test("W5-07: every address reaches the same handler, in the same order, and the rest falls through to the same 404s", async t => {
-  const home = mkdtempSync(join(tmpdir(), "web-route-table-"));
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "web-route-table-")));
   const token = "web-route-table-control-token-0123456789";
   const host = new MolisWorkLocalHost({ homeDirectory: home });
   const access = host.ensureWebCatalog(home, openMolisWorkProjectCatalog);
   const catalog = await host.configurePersonalPlanning(home, access.withCatalog)({ homeDirectory: home }, current => current);
   const created = await catalog.createProject({ display_name: "路由表", actor_id: "test" });
-  catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "pages", actor_id: "test" });
-  catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "ppt", actor_id: "test" });
-  catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "dataset", actor_id: "test" });
-  catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "lingguang", actor_id: "test" });
-  catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "workflows", actor_id: "test" });
+  catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: "test" });
+  catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("ppt"), actor_id: "test" });
+  catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("dataset"), actor_id: "test" });
+  catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("lingguang"), actor_id: "test" });
+  catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("workflows"), actor_id: "test" });
   // Inbox and Goals are plugins of the project's Runtime: the pages and routes under test are the project's only when it has them.
-  for (const plugin_id of ["goals", "inbox"]) catalog.addProjectPlugin({ project_id: created.project_id, plugin_id, actor_id: "test" });
+  for (const plugin_id of ["goals", "inbox"].map(builtinPluginUuid)) catalog.addProjectPlugin({ project_id: created.project_id, plugin_id, actor_id: "test" });
   // Images, Todo, Cognia and Jelly are partition plugins since batch 108: their routes are a project's (or the personal space's) once added there.
-  for (const plugin_id of ["images", "todo", "cognia", "jelly"]) catalog.addProjectPlugin({ project_id: created.project_id, plugin_id, actor_id: "test" });
-  catalog.addProjectPlugin({ project_id: "personal", plugin_id: "todo", actor_id: "test" });
+  for (const plugin_id of ["images", "todo", "cognia", "jelly"].map(builtinPluginUuid)) catalog.addProjectPlugin({ project_id: created.project_id, plugin_id, actor_id: "test" });
+  catalog.addProjectPlugin({ project_id: "personal", plugin_id: builtinPluginUuid("todo"), actor_id: "test" });
   const missing = await catalog.createProject({ display_name: "没有库", actor_id: "test" });
-  catalog.addProjectPlugin({ project_id: missing.project_id, plugin_id: "pages", actor_id: "test" });
-  catalog.addProjectPlugin({ project_id: missing.project_id, plugin_id: "ppt", actor_id: "test" });
-  catalog.addProjectPlugin({ project_id: missing.project_id, plugin_id: "dataset", actor_id: "test" });
-  catalog.addProjectPlugin({ project_id: missing.project_id, plugin_id: "lingguang", actor_id: "test" });
-  catalog.addProjectPlugin({ project_id: missing.project_id, plugin_id: "workflows", actor_id: "test" });
+  catalog.addProjectPlugin({ project_id: missing.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: "test" });
+  for (const partitionId of [created.project_id, "personal", missing.project_id]) {
+    await recordProjectEnabledConsentAtHome(home, partitionId, catalog.listProjectPlugins(partitionId));
+  }
+  catalog.addProjectPlugin({ project_id: missing.project_id, plugin_id: builtinPluginUuid("ppt"), actor_id: "test" });
+  catalog.addProjectPlugin({ project_id: missing.project_id, plugin_id: builtinPluginUuid("dataset"), actor_id: "test" });
+  catalog.addProjectPlugin({ project_id: missing.project_id, plugin_id: builtinPluginUuid("lingguang"), actor_id: "test" });
+  catalog.addProjectPlugin({ project_id: missing.project_id, plugin_id: builtinPluginUuid("workflows"), actor_id: "test" });
   const web = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: token });
   t.after(async () => {
     await new Promise<void>(resolve => web.close(() => resolve()));

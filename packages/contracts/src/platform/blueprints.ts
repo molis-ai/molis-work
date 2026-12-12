@@ -9,7 +9,6 @@ import type { TextRef } from "./ui-text.js";
 
 export { BLUEPRINT_PART_ORIGIN_SCHEMA, BLUEPRINT_SOURCE_SCHEMA, type BlueprintPartOrigin, type BlueprintSource } from "./blueprint-source.js";
 
-export const BLUEPRINT_LIMITS = { parts: 128, steps: 128 } as const;
 
 /** The reusable content of a scene package or draft. Its identity comes from the caller. */
 export interface Blueprint {
@@ -36,7 +35,7 @@ export type BlueprintProposal =
   | { kind: "connection"; category: string; purpose: TextRef }
   | { kind: "content"; type: string; body: JsonValue };
 
-type OwnerActionReference = Pick<ActionReference, "capability_id" | "version">;
+type OwnerActionReference = Pick<ActionReference, "capability_id">;
 
 /** One content type accepted by the owner of the referenced actions. The type name does not convey authority. */
 export interface AdoptsDeclaration {
@@ -109,7 +108,7 @@ const token = { type: "string", pattern: "\\S" } as const;
 const nullValue = { type: "null" } as const;
 const json = { type: ["null", "boolean", "number", "string", "array", "object"] } as const;
 const adoptionOperation = { enum: ["adopt", "revert"] } as const;
-const batch = <const S extends object>(items: S) => ({ type: "array", minItems: 1, maxItems: BLUEPRINT_LIMITS.parts, items } as const);
+const batch = <const S extends object>(items: S) => ({ type: "array", minItems: 1, items } as const);
 
 /** An owner token is echoed without converting a numeric version into a string. */
 export const ADOPTION_REVISION_SCHEMA = { oneOf: [token, { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER }] } as const;
@@ -153,7 +152,7 @@ const current = { oneOf: [
 export function contentAdoptionReadOutputSchema(extraResults: readonly ActionSchema[] = []): ActionSchema {
   const receipt = { kind: { const: "receipt" }, request_id: token, current } as const;
   return objectSchema({ results: batch({ oneOf: [
-    objectSchema({ kind: { const: "proposal" }, candidates: { type: "array", maxItems: BLUEPRINT_LIMITS.parts, items: objectSchema({ subject: ACTION_SUBJECT_SCHEMA, current }) } }),
+    objectSchema({ kind: { const: "proposal" }, candidates: { type: "array", items: objectSchema({ subject: ACTION_SUBJECT_SCHEMA, current }) } }),
     objectSchema({ kind: { const: "subject" }, current }),
     objectSchema({ ...receipt, operation: { const: "adopt" }, receipt: CONTENT_ADOPTION_RESULT_SCHEMA }),
     objectSchema({ ...receipt, operation: { const: "revert" }, receipt: CONTENT_ADOPTION_REVERT_RESULT_SCHEMA }),

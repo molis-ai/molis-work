@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import type { ServerResponse } from 'node:http';
 import { createWebSocketStream, WebSocket } from 'ws';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
+import type { TeamRevocationCode } from '@molis-ai/molis-work-contracts/platform/storage';
 import type { pluginPageRequest } from './plugin-page-authority.js';
 import { refreshTeamRealtimeSocket, TeamRealtimeRefusal, teamRealtimeSocket, type TeamRealtimeAccess } from './team-realtime-socket.js';
 
@@ -11,6 +12,10 @@ type Page = Pick<NonNullable<ReturnType<typeof pluginPageRequest>>,
 const refused = () => new ActionError('actions.forbidden', '协同房间不可用');
 type Stream = { socket: WebSocket; page: Page; signal: AbortSignal };
 
+function isRevocation(code: unknown): code is TeamRevocationCode {
+  return code === 'TEAM_MEMBERSHIP_REVOKED' || code === 'TEAM_SEAT_REVOKED';
+}
+
 export function roomNamespace(project: string, plugin: string, room: string) {
   return createHash('sha256').update(JSON.stringify([project, plugin, room])).digest('hex');
 }
@@ -18,9 +23,11 @@ export function roomNamespace(project: string, plugin: string, room: string) {
 /** This registry belongs to one live tenant surface. Each stream also belongs to one page grant. */
 export class PluginRealtimeRooms {
   private readonly streams = new Map<string, Stream>();
-  constructor(private access: () => TeamRealtimeAccess, private readOnly: () => boolean, private connect = teamRealtimeSocket) {}
+  constructor(private access: () => TeamRealtimeAccess, private readOnly: () => boolean, private connect = teamRealtimeSocket,
+    private onRevocation?: (code: TeamRevocationCode) => void) {}
 
-  async open(page: Page, id: string, room: string, after: number, response: ServerResponse) {
+  async open(page: Page, id: string, room: string, after: number, response: ServerResponse,
+    observeActivity?: (lifetime: AbortSignal) => AbortSignal) {
     if (!page.project_id || !room || !Number.isSafeInteger(after) || after < 0) throw refused();
     const key = JSON.stringify([page.origin_page, id]);
     await page.beforeEffect();
@@ -29,9 +36,10 @@ export class PluginRealtimeRooms {
     const disconnect = () => disconnected.abort();
     response.once('close', disconnect);
     if (response.destroyed) disconnect();
-    const signal = AbortSignal.any([page.signal, access.lease.signal, disconnected.signal]);
+    let signal = AbortSignal.any([page.signal, access.lease.signal, disconnected.signal]);
     let socket: WebSocket | undefined;
     try {
+      if (observeActivity) signal = observeActivity(signal);
       socket = await this.connect(access, { channel: 'room', room: roomNamespace(page.project_id, page.plugin_id, room), after }, signal);
       signal.throwIfAborted();
       page.assertCurrent();
@@ -46,6 +54,11 @@ export class PluginRealtimeRooms {
         await page.beforeEffect();
         signal.throwIfAborted();
         const frame = JSON.parse(String(message));
+        if (frame.type === 'error' && isRevocation(frame.code)) {
+          this.reportRevocation(response, frame.code);
+          disconnected.abort();
+          break;
+        }
         if (frame.type === 'error' && frame.code === 'UNAUTHORIZED') {
           try {
             await refreshTeamRealtimeSocket(access, socket, signal);
@@ -66,13 +79,21 @@ export class PluginRealtimeRooms {
       await page.beforeEffect();
       signal.throwIfAborted();
       response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
-      response.write('data: ' + JSON.stringify({ type: 'error', code: error.code }) + '\n\n');
+      if (isRevocation(error.code)) this.reportRevocation(response, error.code);
+      else response.write('data: ' + JSON.stringify({ type: 'error', code: error.code }) + '\n\n');
     } finally {
       response.removeListener('close', disconnect);
+      disconnected.abort();
       if (socket && this.streams.get(key)?.socket === socket) this.streams.delete(key);
       socket?.terminate();
       if (response.headersSent && !response.destroyed) response.end();
     }
+  }
+
+  private reportRevocation(response: ServerResponse, code: TeamRevocationCode) {
+    response.write('data: ' + JSON.stringify({ type: 'error', code }) + '\n\n');
+    // Only the owning surface verifies the notice and retires its account-scoped replica.
+    this.onRevocation?.(code);
   }
 
   refreshMode() {

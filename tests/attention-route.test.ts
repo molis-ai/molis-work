@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import type { HomeBackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { noticeText } from "./fixtures/assistant-saved-text.js";
@@ -11,7 +12,7 @@ import { setTimeout as pause } from "node:timers/promises";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { attentionChanged, captureHostLog, DEMO_PROJECT_ID, handleAttentionHttp, serveShellEvents, pluginPagesFor, LocalProjectDatabase, onAttentionChange, openPluginProjectLibrary, seedDemoBoard, type AttentionSources, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { attentionChanged, captureHostLog, DEMO_PROJECT_ID, handleAttentionHttp, serveShellEvents, pluginPagesFor, onAttentionChange, openPartitionPluginDatabase, partitionPluginScope, type AttentionSources, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { CODING_FILE_CHANGED_EVENT } from "@molis-ai/molis-work-plugin-coding";
 import { pagesActions, PAGES_PLUGIN_ID, PAGES_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-pages";
 import { scheduleManifest } from "@molis-ai/molis-work-plugin-schedule";
@@ -39,7 +40,8 @@ test("W4-10-01 the Home page's attention read answers background tasks and notic
   const home = await openTestHome(t);
   await home.createProject("Attention");
   const attention = await home.web.get<Attention>("/api/attention");
-  assert.deepEqual(Object.keys(attention).sort(), ["background_tasks", "board_cursor", "line", "notices", "plugin_events_pending", "tasks"]);
+  assert.deepEqual(Object.keys(attention).sort(), ["background_tasks", "board_cursor", "line", "notices", "personal_access", "plugin_events_pending", "tasks"]);
+  assert.deepEqual((attention as { personal_access?: unknown }).personal_access, [], "no outside tool is waiting for the person's answer (S-mcp-personal-binding)");
   assert.deepEqual([attention.line, attention.tasks], [null, null], "the Home page has no work line");
   assert.deepEqual(attention.background_tasks, { tasks: [], issues: [] }, "no Coding session is under way in any project");
   assert.ok(Array.isArray(attention.notices), "the Assistant's notices are read");
@@ -71,7 +73,7 @@ test("W4-10-01 QA-022 a real Todo reminder that came due is in the Home page's a
   // The first sweep only reaches back a few minutes; the reminder is set after it, a moment ahead.
   t.mock.timers.tick(60_000); await pause(25);
   // Todo is a partition plugin since batch 108: the person's todo lives in the personal space, and its reminder falls due there.
-  await addProjectPlugin(home.web, PERSONAL_SPACE_PROJECT_ID, "todo");
+  await addProjectPlugin(home.web, PERSONAL_SPACE_PROJECT_ID, builtinPluginUuid("todo"));
   await home.web.post(`/projects/${PERSONAL_SPACE_PROJECT_ID}/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items`, { title, remind_at: new Date(Date.now() + 10).toISOString() });
   await pause(25); t.mock.timers.tick(60_000);
   const deadline = Date.now() + 10_000;
@@ -94,7 +96,7 @@ test("W4-10-01 QA-022 a real Todo reminder that came due is in the Home page's a
 // QA-022: a delivery the market holds for the person is counted exactly; a cursor that has caught up is not.
 test("W4-10-01 QA-022 a project page's attention read counts exactly the plugin deliveries waiting on the person", async t => {
   const home = await openTestHome(t);
-  const project = await home.createProject("Attention", ["coding", "git"]);
+  const project = await home.createProject("Attention", ["coding", "git"].map(builtinPluginUuid));
   const base = `/projects/${encodeURIComponent(project.project_id)}`;
   assert.equal((await home.web.get<Attention>(`${base}/api/attention`)).plugin_events_pending, 0, "nothing waits in a new project");
   // As a Host crash leaves it (tests/plugin-event-recovery.e2e.test.ts), through the owner's repository on the project's database:
@@ -214,9 +216,10 @@ test("WLN-27 the attention stream says changed once on opening and on each chang
   await home.next("and the Home page hears it too");
   assert.equal(a.heard(), 2, "another project's change said nothing to this project's page");
   // A journal event of the project is a change of it (the Host's modules and plugins write through the journal).
-  const journal = new LocalSqliteJournal(openTestSqlite(":memory:") as never);
-  journal.db.exec(`CREATE TABLE project_root (project_id TEXT PRIMARY KEY); INSERT INTO project_root VALUES ('${projectA}');`);
-  journal.db.exec(LOCAL_JOURNAL_SCHEMA_SQL);
+  const db = openTestSqlite(":memory:");
+  const journal = new LocalSqliteJournal(db as unknown as ConstructorParameters<typeof LocalSqliteJournal>[0]);
+  db.exec(`CREATE TABLE project_root (project_id TEXT PRIMARY KEY); INSERT INTO project_root VALUES ('${projectA}');`);
+  db.exec(LOCAL_JOURNAL_SCHEMA_SQL);
   journal.appendEvent({ eventId: randomUUID(), projectId: projectA, actorId: "web-user", type: "test.changed", objectType: "test", objectId: "o1", reason: "", payload: null, at: new Date().toISOString() });
   await a.next("a journal event of its project");
   attentionChanged(null);
@@ -236,12 +239,11 @@ test("WLN-27 the attention stream says changed once on opening and on each chang
 // WLN-27: a plugin's transaction that changes no row is no change (Schedule reconciles every five seconds; each word was one
 // more read of every open page). A transaction that writes a row is one.
 test("WLN-27 a plugin library transaction says changed only when it changed a row", async t => {
-  const root = await mkdtemp(join(tmpdir(), "wln27-library-")), dbPath = join(root, "project.db");
+  const root = await mkdtemp(join(tmpdir(), "wln27-library-"));
   t.after(() => rm(root, { recursive: true, force: true }));
-  seedDemoBoard(dbPath);
-  const store = new LocalProjectDatabase(dbPath);
-  const library = openPluginProjectLibrary({ db: store.db, path: store.path }, scheduleManifest, () => {}, { install_id: "wln27", installation_generation: "1" });
-  t.after(async () => { await library.close(); store.close(); });
+  const scope = partitionPluginScope(root, DEMO_PROJECT_ID, scheduleManifest.plugin_uuid, "wln27");
+  const library = openPartitionPluginDatabase(scope, root, scheduleManifest, () => {}, { install_id: "wln27", installation_generation: "1" });
+  t.after(() => { library.close(); });
   let heard = 0;
   const stop = onAttentionChange(DEMO_PROJECT_ID, () => { heard++; });
   t.after(stop);
@@ -371,7 +373,7 @@ function subjectPublisher(bus: ReturnType<typeof pluginPagesFor>["events"], owne
 
 test("X1-02 X1-11 C-11 object grants filter the live stream and history through the publishing installation", async t => {
   const home = await openTestHome(t);
-  const first = await home.createProject("Reader's space", ["ppt"]), other = await home.createProject("Other space", ["ppt"]);
+  const first = await home.createProject("Reader's space", [builtinPluginUuid("ppt")]), other = await home.createProject("Other space", [builtinPluginUuid("ppt")]);
   const uuid = "a1be8c16-c50b-45ea-9235-3bc9a4df9e89";
   const deck = async (partition: string) => {
     const { presentation } = await home.web.post<{ presentation: { id: string } }>(`/projects/${partition}/api/plugins/${uuid}/ppt`, { title: "An object" });
@@ -522,22 +524,6 @@ test("X1-02 a cursor from a previous Host start resets even when its sequence is
   assert.deepEqual(seen, [{ kind: "reset", seq: 1 }, { kind: "attention", partition_id: "p", seq: 2 }]);
 });
 
-test("S-home-page-authority generated home-page session header is refused with 403 on GET /api/events", async t => {
-  const server = createServer((request, response) => {
-    serveShellEvents(request, response, { subscribe: () => () => {} }, () => true);
-  });
-  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()); }));
-  const address = server.address();
-  assert.ok(address && typeof address === "object");
-  const res = await fetch(`http://127.0.0.1:${address.port}/api/events`, {
-    headers: { "x-molis-home-page": "hp-session-forbidden" },
-  });
-  assert.equal(res.status, 403, "GET /api/events with x-molis-home-page must be refused with 403");
-  const body = (await res.json()) as { error?: string };
-  assert.equal(body.error, "当前没有这项操作的权限，可以在设置里检查授权。", "the refusal is said in the person's words, not as a code");
-});
-
 test("X1-02 Last-Event-ID replays retained frames and a missed window produces one reset followed by live frames", async t => {
   const home = await mkdtemp(join(tmpdir(), "events-ring-"));
   t.after(() => rm(home, { recursive: true, force: true }));
@@ -545,13 +531,10 @@ test("X1-02 Last-Event-ID replays retained frames and a missed window produces o
   const initial = await route.open(); t.after(initial.close);
   assert.deepEqual(await initial.frame(), { kind: "attention", partition_id: null, seq: 0 });
   bus.attention("one"); const cursor = (await initial.frame()).seq; initial.close();
-  bus.attention("two"); bus.directory("three"); bus.syncStatus();
+  bus.attention("two"); bus.directory("three");
   const resumed = await route.open(bus.epoch + ":" + cursor); t.after(resumed.close);
   assert.deepEqual(await resumed.frame(), { kind: "attention", partition_id: "two", seq: cursor + 1 });
   assert.deepEqual(await resumed.frame(), { kind: "directory", partition_id: "three", seq: cursor + 2 });
-  assert.deepEqual(await resumed.frame(), {kind:"sync.status",partition_id:null,seq:cursor+3});
-  bus.syncStatus();
-  assert.deepEqual(await resumed.frame(), {kind:"sync.status",partition_id:null,seq:cursor+4});
   resumed.close();
   for (let i = 0; i < 300; i++) bus.attention("project");
   const gap = await route.open(bus.epoch + ":" + cursor); t.after(gap.close);

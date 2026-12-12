@@ -11,6 +11,7 @@ const KEY_DESCRIPTOR: Record<string, { key: string; code: string }> = {
   BracketLeft: { key: "[", code: "BracketLeft" },
   BracketRight: { key: "]", code: "BracketRight" },
   Period: { key: ".", code: "Period" },
+  Comma: { key: ",", code: "Comma" },
   Enter: { key: "Enter", code: "Enter" },
   ArrowLeft: { key: "ArrowLeft", code: "ArrowLeft" },
   ArrowRight: { key: "ArrowRight", code: "ArrowRight" },
@@ -21,7 +22,8 @@ export function shortcutKeyboardEventInit(chord: string, mac = isMacPlatform()):
   const parts = chord.split("+");
   const token = parts.at(-1)!;
   const hasMod = parts.includes("Mod");
-  const descriptor = KEY_DESCRIPTOR[token] ?? { key: token, code: token.length === 1 ? "Key" + token : token };
+  const descriptor = KEY_DESCRIPTOR[token] ?? (/^Digit\d$/.test(token) ? { key: token.slice(5), code: token }
+    : { key: token, code: token.length === 1 ? "Key" + token : token });
   return {
     key: descriptor.key,
     code: descriptor.code,
@@ -56,7 +58,7 @@ export function normalizeChildShortcut(key: Pick<KeyboardEvent, "key" | "code" |
   return (mod ? "Mod+" : "") + (key.shiftKey ? "Shift+" : "") + (key.altKey ? "Alt+" : "") + named;
 }
 
-/** The trusted shell chooses which search, workspace navigation, and declared tool chords can cross this boundary. */
+/** The trusted shell chooses which search, workspace navigation, work line, and declared tool chords can cross this boundary. */
 export function pageNavigation(scope: FrameScope, port: MessagePort, side: boolean, frame?: HTMLIFrameElement, isReady: () => boolean = () => true) {
   let owner = document;
   if (parent !== window) {
@@ -71,7 +73,18 @@ export function pageNavigation(scope: FrameScope, port: MessagePort, side: boole
   // so standalone side-view frames do not intercept and silently drop them.
   const WORKSPACE_SHORTCUTS = ["Mod+BracketLeft", "Mod+BracketRight", "Alt+ArrowLeft", "Alt+ArrowRight", "Mod+Shift+T", "Mod+Shift+Enter"];
   const ownsWorkspace = Boolean(document.querySelector("[data-tab-workspace], .workspace-history"));
-  if (ownsWorkspace) shortcuts.push(...WORKSPACE_SHORTCUTS);
+  // BLIND-23: ⌥[ goes back to the work item before (the mainline switcher's), ⌥L puts the focus on the work bar's card, ⌘W closes the
+  // current tab, ⌘1…⌘9 show a tab of the strip and ⌘, opens settings. Like the workspace chords, each is offered only by the document
+  // that draws what hears it (an embedded pane page draws no strip, work bar or settings entry), and is answered there.
+  const embedded = document.body.hasAttribute("data-pane-embedded");
+  const local = [
+    ...(ownsWorkspace ? WORKSPACE_SHORTCUTS : []),
+    ...(ownsWorkspace && !embedded ? ["Mod+W", ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => "Mod+Digit" + n)] : []),
+    ...(document.querySelector("[data-corner-mainline]") ? ["Alt+BracketLeft"] : []),
+    ...(document.querySelector("[data-work-bar]") && !embedded ? ["Alt+L"] : []),
+    ...(document.querySelector('[data-directory-open="settings"]') && !embedded ? ["Mod+Comma"] : []),
+  ];
+  shortcuts.push(...local);
   // The channel keeps focus after the visibility message, including a previously hidden side view.
   // Hand DOM and WindowProxy focus into the opaque child iframe only after it reports ready so an
   // uncommitted OOPIF swap never drops focus while Chromium 158+ still allows its internal .focus() call.
@@ -139,11 +152,10 @@ export function pageNavigation(scope: FrameScope, port: MessagePort, side: boole
     if (message.type === "close-side") {
       if (side && parent !== window) parent.postMessage({ type: "molis:side-close" }, location.origin);
     } else if (shortcuts.includes(message.keys)) {
-      const localWorkspaceChord = ownsWorkspace && WORKSPACE_SHORTCUTS.includes(message.keys);
-      if (parent !== window && !localWorkspaceChord) parent.postMessage({ type: "molis:side-key", keys: message.keys }, location.origin);
+      if (parent !== window && !local.includes(message.keys)) parent.postMessage({ type: "molis:side-key", keys: message.keys }, location.origin);
       else {
         // Dispatch on `document` with `bubbles: true` so both `document` listeners (tab-workspace, plugin-tab-groups,
-        // context-bar) and `window` listeners (global-search, side-panel) receive the forwarded shortcut.
+        // context-bar, mainline switcher, work bar) and `window` listeners (global-search, side-panel) receive the forwarded shortcut.
         document.dispatchEvent(new KeyboardEvent("keydown", shortcutKeyboardEventInit(message.keys)));
       }
     }
@@ -158,7 +170,9 @@ export function childNavigation(port: MessagePort, scope: FrameScope, config: Fr
     if (!behind && !ordinary) return;
     const target = event.target instanceof Element ? event.target : null, rowSpec = config.recordRow ?? config.searchRow;
     if (!target || !rowSpec || target.closest("a[href]")) return;
-    const row = target.closest<HTMLElement>(rowSpec.selector), id = row?.dataset[rowSpec.idDataset];
+    let row: HTMLElement | null = null;
+    try { row = target.closest<HTMLElement>(rowSpec.selector); } catch { return; }
+    const id = row?.dataset[rowSpec.idDataset];
     if (!row || !id) return;
     if (ordinary) {
       const current = itemTab();
@@ -178,9 +192,11 @@ export function childNavigation(port: MessagePort, scope: FrameScope, config: Fr
     window.addEventListener(name, openBehind, true);
     scope.own(() => window.removeEventListener(name, openBehind, true));
   }
+  // Only a key the person pressed is handed up: one a script made (`isTrusted` false) stays in the frame. This holds back synthetic
+  // events in the frame; a plugin that posts on the port itself is not stopped here, only by what the shell checks on receipt.
   scope.listen(window, "keydown", event => {
     const key = event as KeyboardEvent;
-    if (key.repeat || key.isComposing || key.defaultPrevented) return;
+    if (!key.isTrusted || key.repeat || key.isComposing || key.defaultPrevented) return;
     if (document.querySelector("dialog[open],:popover-open")) return;
     const mac = isMacPlatform();
     const chord = normalizeChildShortcut(key, mac);
@@ -189,8 +205,11 @@ export function childNavigation(port: MessagePort, scope: FrameScope, config: Fr
     const inEditable = inTerminal
       || Boolean(target instanceof HTMLElement && target.isContentEditable)
       || Boolean(target?.closest('input,textarea,select,[contenteditable=""],[contenteditable="true"],[contenteditable="plaintext-only"]'));
-    if (inTerminal && ["Mod+K", "Mod+F", "Mod+BracketLeft", "Mod+BracketRight", "Mod+Shift+T", "Mod+Shift+Enter", "Alt+ArrowLeft", "Alt+ArrowRight"].includes(chord)) return;
-    if (inEditable && ["Mod+Shift+T", "Mod+Shift+Enter", "Alt+ArrowLeft", "Alt+ArrowRight"].includes(chord)) return;
+    if (inTerminal && ["Mod+K", "Mod+F", "Mod+BracketLeft", "Mod+BracketRight", "Mod+Shift+T", "Mod+Shift+Enter", "Alt+ArrowLeft", "Alt+ArrowRight", "Alt+BracketLeft", "Alt+L", "Mod+W", "Mod+Comma"].includes(chord)) return;
+    // A terminal keeps Ctrl+W (it deletes a word there) and the digit chords too, as it does in the shell.
+    if (inTerminal && /^Mod\+Digit[1-9]$/.test(chord)) return;
+    // ⌥[ types a character in a field, which keeps it as the shell's own fields do; ⌥L is the shell's everywhere but a terminal.
+    if (inEditable && ["Mod+Shift+T", "Mod+Shift+Enter", "Alt+ArrowLeft", "Alt+ArrowRight", "Alt+BracketLeft"].includes(chord)) return;
     if (!mac && (chord === "Mod+BracketLeft" || chord === "Mod+BracketRight")) return;
     if (mac && (chord === "Alt+ArrowLeft" || chord === "Alt+ArrowRight")) return;
     if (chord && config.shortcuts.includes(chord)) { key.preventDefault(); port.postMessage({ type: "shortcut", keys: chord } satisfies FrameUp); }

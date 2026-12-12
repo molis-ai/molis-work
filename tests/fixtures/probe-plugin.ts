@@ -22,14 +22,14 @@ type Share = Omit<PluginAppContribution, "kind">;
 export function probePlugin(name = "probe", writes = false) {
   const id = testPluginUuid(`com.example.${name}`), read = `${name}:read`, changed = `${id}.changed`, view = `${id}.stage`;
   const action = (suffix: string, audiences: Array<"user" | "mcp" | "workflow">, write = false): ProbeAction => ({ capability_id: `${name}.${suffix}`,
-    version: 1, operation: write ? "command" : "query", action: { title: `探针的 ${suffix}`, description: "分区探针", scope: "project", permissions: [read],
+    operation: write ? "command" : "query", action: { title: `探针的 ${suffix}`, description: "分区探针", scope: "project", permissions: [read],
       kind: write ? "operation" : "query", effect: write ? "local_write" : "read", audiences, subject_kinds: [], input_schema: { type: "object", properties: { call: { type: "string" } } } } });
   const actions = { project: action("project", ["user", "mcp", "workflow"], writes), reach: action("reach", ["user"]) };
   const own = Object.values(actions);
-  const manifest: PluginManifest = { plugin_uuid: id, version: "1.0.0", name, kind: "app",
-    publisher: { publisher_id: "example", signature: `probe-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  const manifest: PluginManifest = { plugin_uuid: id, name, kind: "app",
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", "artifact:read", read].map(permission => ({ permission, reason: "分区探针" })),
-    capabilities: { provides: [], consumes: [] },
+    capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [{ artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION }] },
     ui: { contributions: [view], views: [{ view_id: "stage", slot: "stage", title: "分区探针" }] },
     actions: own, events: { publishes: [{ event_type_id: changed, type_version: 1 }], subscribes: [] },

@@ -3,10 +3,17 @@ import type {
   ProcessItemRecord, ProcessItemResult,
 } from "../modules/artifacts.js";
 import type { ArtifactLineHead } from "./artifact-pins.js";
-import type { PluginDatabaseTransaction, PluginProjectRowTransaction } from "./plugin-database.js";
+
+/**
+ * One version of one of the plugin's own lines by its number: what a plugin that still numbers its own pins (`head`, `readOwn`) reads its
+ * earlier pin back by. Goes with them when every owner keeps its versions itself (batch 111).
+ */
+export interface ArtifactLineReference { artifact_id: string; version: number }
 
 /** What a Plugin writes for one version, in either store; identity, owner and producer come from the Host. */
-export interface PluginProcessItemInput extends ArtifactReference {
+export interface PluginProcessItemInput {
+  artifact_id: string;
+  version: number;
   artifact_type_id: string;
   schema_version: number;
   content: ArtifactContentInput;
@@ -24,10 +31,12 @@ export interface PluginArtifactPublishInput extends PluginProcessItemInput {
 }
 
 /** A process line has fixed versions without a pinned work object's source revision. */
-export interface PluginProcessItemHead { version: number }
+export interface PluginProcessItemHead { version_uuid: string; version: number }
 
 /** A consumable fixed version's summary, without content, owner or storage details. */
 export interface PluginConsumableVersion extends ArtifactReference {
+  artifact_id: string;
+  version: number;
   kind: "artifact" | "process_item";
   artifact_type_id: string;
   schema_version: number;
@@ -62,14 +71,9 @@ export interface PluginArtifactClient {
    * so it can recover or check its own pin; `read` answers only what the Plugin consumes and can still use. A version
    * another producer pinned is refused.
    */
-  readOwn(reference: ArtifactReference): ArtifactVersionRecord | null;
+  readOwn(reference: ArtifactReference | ArtifactLineReference): ArtifactVersionRecord | null;
   /** All consumable fixed versions, or those `filter` keeps: 成果 first, then process items, in each owner's listing order. */
   listConsumable(filter?: PluginConsumableFilter): PluginConsumableVersion[];
-  /**
-   * Runs `write` inside the plugin's current project transaction or its declared Home root row transaction. A version it pins is committed
-   * or rolled back with the plugin's own rows. A Home row needs one newly pinned version and one matching row update in the same transaction.
-   */
-  join?<T>(transaction: PluginDatabaseTransaction | PluginProjectRowTransaction, write: (writer: PluginArtifactWriter) => T): T;
 }
 
 /** The 成果库 inside one plugin transaction (`PluginArtifactClient.join`); every call asks the grants and the original caller again. */
@@ -93,5 +97,5 @@ export interface PluginProcessItemClient {
   /** Latest own process version, including archived/unavailable versions, or null. Checks producer signature and personal owner. */
   head(artifactId: string): PluginProcessItemHead | null;
   /** Recover an own process version without consumes; producer upgrades with the same signature keep access. */
-  readOwn(reference: ArtifactReference): ProcessItemRecord | null;
+  readOwn(reference: ArtifactReference | ArtifactLineReference): ProcessItemRecord | null;
 }

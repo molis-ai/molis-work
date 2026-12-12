@@ -57,11 +57,18 @@ try {
   assert.equal(installed.status, "installed");
   const repeat = JSON.parse((await install([])).stdout);
   assert.equal(repeat.status, "unchanged");
-  const demo = JSON.parse((await run(cli, ["demo", "create", "--confirm", "--home", home, "--json"])).stdout);
-  const databaseBefore = await readFile(demo.project.database_path);
+  const createdProject = JSON.parse((await run(process.execPath, ["--input-type=module", "-e", `
+    import { openMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
+    const catalog = await openMolisWorkProjectCatalog({ homeDirectory: ${JSON.stringify(home)} });
+    try {
+      const project = await catalog.createProject({ display_name: 'NPM Smoke Project', actor_id: 'npm-smoke' });
+      console.log(JSON.stringify({ project }));
+    } finally { catalog.close(); }
+  `], product)).stdout);
+  const databaseBefore = await readFile(createdProject.project.database_path);
   const upgraded = JSON.parse((await install(["--version", `${manifest.version}-npm-smoke`])).stdout);
   assert.equal(upgraded.status, "upgraded");
-  assert.deepEqual(await readFile(demo.project.database_path), databaseBefore);
+  assert.deepEqual(await readFile(createdProject.project.database_path), databaseBefore);
   await run(process.execPath, ["--input-type=module", "-e", `
     import assert from 'node:assert/strict';
     import { readFile } from 'node:fs/promises';
@@ -73,10 +80,10 @@ try {
     }), /release-test-failure/);
     assert.deepEqual(await readFile(launcher), before);
   `], product, 120_000);
-  assert.deepEqual(await readFile(demo.project.database_path), databaseBefore);
+  assert.deepEqual(await readFile(createdProject.project.database_path), databaseBefore);
   const restored = JSON.parse((await install(["--version", manifest.version])).stdout);
   assert.equal(restored.version, manifest.version);
-  assert.deepEqual(await readFile(demo.project.database_path), databaseBefore);
+  assert.deepEqual(await readFile(createdProject.project.database_path), databaseBefore);
   const moved = `${product}-temporarily-unavailable`;
   await rename(product, moved);
   try {
@@ -131,11 +138,11 @@ try {
   } finally { await rename(moved, product); }
   const preview = JSON.parse((await run(cli, ["uninstall", "--home", home, "--json"])).stdout);
   assert.equal(preview.status, 'ready');
-  assert.equal(preview.demo_project_count, 1);
-  assert.deepEqual(await readFile(demo.project.database_path), databaseBefore);
+  assert.equal(preview.user_project_count, 1);
+  assert.deepEqual(await readFile(createdProject.project.database_path), databaseBefore);
   const removed = JSON.parse((await run(cli, ["uninstall", "--home", home, "--confirm", "--json"])).stdout);
   assert.equal(removed.status, 'uninstalled');
   await assert.rejects(readFile(installed.launchers.cli), { code: 'ENOENT' });
-  await assert.rejects(readFile(demo.project.database_path), { code: 'ENOENT' });
+  assert.deepEqual(await readFile(createdProject.project.database_path), databaseBefore);
   console.log('PASS: npm CLI/native modules/planning, Home install/repeat/upgrade/failure rollback/version restore, source-independent MCP, uninstall preview and confirmation');
 } finally { await rm(temporary, { recursive: true, force: true }); }

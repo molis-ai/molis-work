@@ -48,7 +48,7 @@ Retrying the same input with the same idempotency key does not duplicate writes.
 
 ## Agreements and human acceptance
 
-`goals.agreement.set` maintains the current outcome and requirements. Requirements can be added, revised, or retired; retirement removes them from current evaluation without deleting historical requirements or reports. A current requirement can bind to a local type. Requirement verification and person acceptance are owned by the platform `modules/acceptance` (batch 44): a Runtime support report is the Runtime's own word and never meets a requirement by itself (PWA-144). `human_decision_required=true` marks a requirement that always needs the person; one marked `false` can be met either by platform-verified evidence (`machine_checked` / `peer_reviewed`) or by trusted user acceptance. Accepting requirements and approving completion are separate (user decision 2026-11-05): when the project requires a person to approve completion, the person must also approve completing in the current round (`authorize_action complete`); accepting a requirement is not that approval, the one who clicks complete is not it, and an approval from an earlier round does not count.
+`goals.agreement.set` maintains the current outcome and requirements. Requirements can be added, revised, or retired; retirement removes them from current evaluation without deleting historical requirements or reports. A current requirement can bind to a local type. Requirement verification and person acceptance are owned by the platform `modules/acceptance` (batch 44): **acceptance evidence is not tiered** — reports record and show truthfully who reported the evidence, what check ran, and the objective outcome, and a Runtime support report never meets a requirement by itself (PWA-144). `human_decision_required=true` marks a requirement that always needs the person's protected acceptance; one marked `false` can be met either by recorded verification evidence or by trusted user acceptance. Accepting requirements and approving completion are separate (user decision 2026-11-05): when the project requires a person to approve completion, the person must also approve completing in the current round (`authorize_action complete`); accepting a requirement is not that approval, the one who clicks complete is not it, and an approval from an earlier round does not count.
 
 Adding an initial outcome, taking notes, and working within existing authority do not create an extra approval step. Replacing a committed outcome, retiring or weakening requirements, or removing human acceptance requires a valid decision about that concrete change. An unrelated approval, a generic `authorize_action`, or a caller-supplied `user_confirmed` cannot approve a different change. An existing decision can be reused while its exact scope remains valid.
 
@@ -61,12 +61,12 @@ The two versions serve different purposes: the configuration version identifies 
 ```text
 goals.state.read → review current agreement, requirements, dependencies, and decisions
   → goals.closure.submit(kind=complete or cancel)
-  → to continue completed or cancelled work: goals.work.resume(reason=a concrete reason)
+  → to continue completed or cancelled work: goals.work.resume(reason=optional)
 ```
 
-Saving a record does not establish completion. Only `completion_applied=true` on a completion receipt means formal completion took effect. With current versions but unresolved acceptance gaps, a closure report may be saved without completing the Goal. Address the specific returned gaps. Invalid inputs such as missing or stale versions are rejected without saving that closure.
+Saving a record does not establish completion. Only `completion_applied=true` on a completion receipt means formal completion took effect. With current versions but unresolved acceptance gaps, a closure report may be saved without completing the Goal. Address the specific returned gaps. Versions may be left out (the later write wins); a stale version that is given is rejected without saving that closure.
 
-A substantive outcome change or valid counterevidence may remove the effect of an earlier completion while preserving its history and basis. An unrelated note or report does not automatically reopen a Goal. Both `completed` and `cancelled` use the same `goals.work.resume` entry with a required reason. A new resume request on open work is rejected, and retries do not create extra rounds.
+A substantive outcome change or valid counterevidence may remove the effect of an earlier completion while preserving its history and basis. An unrelated note or report does not automatically reopen a Goal. Both `completed` and `cancelled` use the same `goals.work.resume` entry; a reason is optional. A new resume request on open work is rejected, and retries do not create extra rounds.
 
 ## Change structure when needed
 
@@ -80,4 +80,4 @@ For `mcp.context_refresh_required`, resolve context read-only, then retry the un
 
 Changing Goals never automatically rebinds a terminal or sends it a message. Host Sessions, terminal processes, and panels retain their separate duties.
 
-Project databases accept only the current schema version and are never upgraded in place; V3 import is gone. The pre-event Claim, Run, Evidence and Review history was deleted (#268); events are the only work protocol.
+Project databases use the clean pre-1.0.0 v1 baseline (`CREATE TABLE IF NOT EXISTS`, no in-place pre-1.0.0 schema migrations); V3 import is gone. The pre-event Claim, Run, Evidence and Review history was deleted (#268); events are the only work protocol.

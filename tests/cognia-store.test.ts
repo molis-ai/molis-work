@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { test, type TestContext } from "node:test";
@@ -7,9 +8,11 @@ import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { cogniaActions, linksFor, scanCogniaDirectory, type CogniaStore, type ImportFile, COGNIA_PLUGIN_ID } from "@molis-ai/molis-work-plugin-cognia";
+import { validateKnowledgeGraph } from "../plugins/native/cognia/dist/sync-validation.js";
 import { openCogniaStore, partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import { directoryForHome } from "@molis-ai/molis-work-app-local-host";
 import { serveHomeRuntime, person } from "./fixtures/home-runtime.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 const text = (path: string, body: string): ImportFile => ({ path, data: Buffer.from(body).toString("base64") });
 function fixture(fn: (store: CogniaStore, home: string, t: TestContext) => void | Promise<void>) { return async (t: TestContext) => { const home = mkdtempSync(join(tmpdir(), "cognia-store-")); const store = openCogniaStore(home); try { await fn(store, home, t); } finally { store.close(); rmSync(home, { recursive: true, force: true }); } }; }
 const preview = (store: CogniaStore, files: ImportFile[], locator = "local:/vault") => store.preview({ name: "vault", kind: "obsidian", locator, files });
@@ -36,7 +39,7 @@ test("Obsidian metadata, URL encoded relative links, aliases, attachments and am
 test("import validation handles 8MB attachments, UTF-8 failures, unsupported files and traversal", fixture((store) => {
   const binary = Buffer.alloc(8_000_000, 65); const p = preview(store, [{ path: "large.pdf", data: binary.toString("base64") }, { path: "invalid.md", data: Buffer.from([0xff]).toString("base64") }, text("unsafe.html", "<script>1</script>"), text(".obsidian/config.md", "secret")]);
   assert.equal(p.entries[0]?.status, "new"); assert.equal(p.entries.filter(e => e.status === "skipped").length, 3); store.commit(p.id); assert.equal(store.download(store.materials()[0]!.id).bytes.length, 8_000_000);
-  for (const path of ["../outside.md", "/root.md", "a/../b.md", "C:/bad.md", "a\\b.md"]) assert.throws(() => preview(store, [text(path, "x")]));
+  for (const path of ["../outside.md", "/root.md", "a/../b.md", "C:/bad.md", "a\\b.md"]) assert.throws(() => preview(store, [text(path, "x")]), { code: "cognia.invalid" });
   assert.throws(() => preview(store, [text("a.md", "x"), text("a.md", "y")]), /重复路径/);
   assert.equal(preview(store, [{ path: "bad.md", data: "a===" }]).entries[0]?.status, "skipped");
 }));
@@ -50,6 +53,24 @@ test("separate store connections serialize identical preview commits without dup
   const p = preview(store, [text("x.md", "# X")]), other = openCogniaStore(home); try { const first = store.commit(p.id), second = other.commit(p.id); assert.deepEqual(first, second); assert.equal(other.materials().length, 1); assert.equal(other.materials()[0]!.revision, 1); } finally { other.close(); }
 }));
 
+test("BP cognia imported material editable: an edited import is marked edited here, and importing its source again keeps that version and says so", fixture((store) => {
+  const first = store.commit(preview(store, [text("a.md", "# A\n来源正文"), text("b.md", "# B\n另一篇")]).id), id = first.material_ids[0]!;
+  const edited = store.updateMaterial(id, { title: "本人标题", body: "本人改过的正文" });
+  assert.equal(edited.revision, 2); assert.equal(edited.edited, true); assert.equal(edited.source_id, first.source_id);
+  const again = preview(store, [text("a.md", "# A\n来源又改了"), text("b.md", "# B\n另一篇也改了")]);
+  assert.deepEqual(again.entries.map(entry => [entry.path, entry.status]), [["a.md", "kept"], ["b.md", "update"]]);
+  const receipt = store.commit(again.id);
+  assert.equal(receipt.kept, 1); assert.equal(receipt.updated, 1); assert.ok(receipt.material_ids.includes(id));
+  assert.equal(receipt.entries.find(entry => entry.path === "a.md")?.status, "kept");
+  assert.equal(store.read(id).body, "本人改过的正文", "the person's version is kept"); assert.equal(store.read(id).revision, 2);
+  // Edited after the preview: the commit keeps it too, instead of refusing the batch.
+  const late = preview(store, [text("b.md", "# B\n第三版")]), other = store.materials().find(m => m.path === "b.md")!;
+  store.updateMaterial(other.id, { title: "B", body: "本人后来改的" });
+  assert.equal(store.commit(late.id).kept, 1); assert.equal(store.read(other.id).body, "本人后来改的");
+  // A manual material is the person's own: editing it marks nothing.
+  const manual = store.createMaterial({ title: "手写", body: "正文" });
+  assert.equal(store.updateMaterial(manual.id, { title: "手写", body: "改过" }).edited, undefined);
+}));
 test("资料与来源移出当前列表后固定版本仍可读，领域与草稿可管理", fixture((store) => {
   const domain = store.createDomain("旧领域");
   assert.equal(store.renameDomain(domain.id, "新领域").name, "新领域");
@@ -83,7 +104,7 @@ test("资料与来源移出当前列表后固定版本仍可读，领域与草�
 }));
 
 test("RAC-40: Cognia Runtime 路由更新和删除资料后，固定版本仍可通过路由读取", async t => {
-  const f = await serveHomeRuntime(t), space = await f.personal(["cognia"]), root = `/projects/${space.project_id}/api/plugins/1057ecf4-58a6-4c70-9d49-8f55c16483f6/library`;
+  const f = await serveHomeRuntime(t), space = await f.personal([builtinPluginUuid("cognia")]), root = `/projects/${space.project_id}/api/plugins/1057ecf4-58a6-4c70-9d49-8f55c16483f6/library`;
   const post = (path: string, body: object = {}) => f.request(root + path, { method: "POST", body });
   const { material } = await (await post("/materials", { title: "旧标题", body: "旧正文" })).json();
   const previous=await (await f.request(root+`/materials/${material.id}`)).json();
@@ -161,7 +182,7 @@ test("a directory with more files than a batch holds is refused whole as too lar
       const scan = await scanDirectory(t, small);
       assert.deepEqual(scan.files.map(file => file.path).sort(), ["a.md", "link.md"]);
       const link = scan.files.find(file => file.path === "link.md")!;
-      assert.equal(link.reason, "暂不支持此文件类型");
+      assert.equal(link.reason, "unsupported");
       assert.equal(link.data, undefined, "the Host's other entry must not expose symlink target bytes");
       assert.equal(Buffer.from(scan.files.find(file => file.path === "a.md")!.data!, "base64").toString(), "# a");
     } finally { rmSync(small, { recursive: true, force: true }); }
@@ -169,49 +190,44 @@ test("a directory with more files than a batch holds is refused whole as too lar
 });
 
 async function scanDirectory(t: TestContext, vault: string) {
-  const f = await serveHomeRuntime(t), space = await f.personal(["cognia"]);
-  const caller = person(["cognia:read", "cognia:write", "directory:read"], space.project_id), client = f.host.actionClient(space.reference, false);
+  const f = await serveHomeRuntime(t), space = await f.personal([builtinPluginUuid("cognia")]);
+  const caller = person(["cognia:read", "cognia:write", "directory:read"], space.project_id), client = typedActionClient(f.host.actionClient(space.reference, false));
   assert.equal((await f.request(`/projects/${space.project_id}/api/plugins/1057ecf4-58a6-4c70-9d49-8f55c16483f6/library`)).status, 200); // the partition instance is running before the person picks a folder for it
   const grant = await directoryForHome(f.home).select({plugin_id: "1057ecf4-58a6-4c70-9d49-8f55c16483f6", project_id: space.project_id, actor_id: caller.actor_id}, async () => ({status: "picked", path: vault}));
   assert.ok(grant);
   return client.invoke(caller, cogniaActions.scan, {grant_id: grant.grant_id, path: "."});
 }
 
-test("RAC-1665 names and titles are counted in Unicode characters like the action schema: 120 for a domain, 200 for a source, 500 for a material title, and one more is refused", fixture(store => {
-  // The action schemas (src/actions.ts, src/action-schema.ts) count characters; one 🟢 is one character but two UTF-16 units.
+test("RAC-1665 decision 91: domain names, source names and material titles are taken whole, however long; only an empty one is refused", fixture(store => {
   const wide = (count: number) => "🟢".repeat(count);
   const refused = (message: string) => ({ code: "cognia.invalid", message });
   const domain = store.createDomain("旧领域");
-  assert.equal(store.renameDomain(domain.id, wide(120)).name, wide(120), "a 120-character domain name is taken on rename");
-  assert.equal(store.createDomain(wide(120)).id, domain.id, "and found again by the same name");
-  assert.throws(() => store.createDomain(wide(121)), refused("请输入领域名称"), "121 characters is still past the domain limit");
-  assert.throws(() => store.renameDomain(domain.id, wide(121)), refused("请输入领域名称"), "also on rename");
-  const pending = store.preview({ name: wide(200), kind: "markdown", locator: "local:/wide-name", files: [text("a.md", "# A")] });
-  assert.equal(pending.source.name, wide(200), "a new source takes a 200-character name");
-  assert.throws(() => store.preview({ name: wide(201), kind: "markdown", locator: "local:/wider-name", files: [text("a.md", "# A")] }),
-    refused("请输入来源名称"), "201 characters is still past the source limit");
+  assert.equal(store.renameDomain(domain.id, "  " + wide(1200) + "  ").name, wide(1200), "a long domain name is taken on rename, edges trimmed");
+  assert.equal(store.createDomain(wide(1200)).id, domain.id, "and found again by the same name");
+  assert.throws(() => store.createDomain("   "), refused("请输入领域名称"));
+  const pending = store.preview({ name: wide(2000), kind: "markdown", locator: "local:/wide-name", files: [text("a.md", "# A")] });
+  assert.equal(pending.source.name, wide(2000), "a new source takes a long name");
   const { source_id } = store.commit(pending.id);
-  assert.equal(store.renameSource(source_id, wide(200)).name, wide(200), "a source is renamed to 200 characters");
-  assert.throws(() => store.renameSource(source_id, wide(201)), refused("请输入来源名称"), "also on rename");
-  const material = store.createMaterial({ title: wide(500), body: "正文" });
-  assert.equal(material.title, wide(500), "a 500-character title is taken");
-  assert.equal(store.updateMaterial(material.id, { title: wide(500), body: "新正文" }).title, wide(500), "and kept on update");
-  assert.throws(() => store.createMaterial({ title: wide(501), body: "正文" }), refused("请输入标题"), "501 characters is still past the title limit");
-  assert.throws(() => store.updateMaterial(material.id, { title: wide(501), body: "新正文" }), refused("请输入标题"), "also on update");
+  assert.equal(store.renameSource(source_id, wide(2001)).name, wide(2001), "a source is renamed to a long name");
+  const title = "标题 a*b_c\n" + wide(5000);
+  const material = store.createMaterial({ title, body: "正文" });
+  assert.equal(material.title, title, "a long title is taken whole");
+  assert.equal(store.updateMaterial(material.id, { title: title + "!", body: "新正文" }).title, title + "!", "and kept on update");
+  assert.throws(() => store.updateMaterial(material.id, { title: " ", body: "新正文" }), refused("请输入标题"), "an empty title is refused");
   assert.equal(store.read(material.id).revision, 2, "the refused update wrote nothing");
-  assert.deepEqual(store.domains().map(d => d.name), [wide(120)], "the refused domain was not created");
 }));
 
-test("RAC-1666 an import path is counted in Unicode characters up to 1000 and the search words up to 500, like the action schema", fixture(store => {
-  // The import file path (src/action-schema.ts) and the search words (src/actions.ts) count characters; one 🟢 is one character but two UTF-16 units.
+test("RAC-1666 import paths retain their bound and long search terms match whole", fixture(store => {
+  // One 🟢 is one character and two UTF-16 units.
   const wide = (count: number) => "🟢".repeat(count);
   const path = wide(997) + ".md";
   const p = preview(store, [text(path, "# 很长的路径")]);
   assert.deepEqual(p.entries.map(entry => [entry.path, entry.status]), [[path, "new"]], "a 1000-character path is read");
   assert.throws(() => preview(store, [text(wide(998) + ".md", "# 多一个字")]), { code: "cognia.invalid", message: "资料路径无效" }, "1001 characters is still past the path limit");
-  const material = store.createMaterial({ title: "很长的正文", body: wide(500) });
+  const material = store.createMaterial({ title: "很长的正文", body: wide(1500) + "尾" });
   assert.deepEqual(store.materials(wide(500)).map(m => m.id), [material.id], "500 characters of search words find the material");
-  assert.throws(() => store.materials(wide(501)), { code: "cognia.invalid", message: "搜索词过长" }, "501 characters is still past the search limit");
+  assert.deepEqual(store.materials(wide(1500) + "尾").map(m => m.id), [material.id]);
+  assert.deepEqual(store.materials(wide(1500) + "别"), []);
 }));
 
 test("F-plugins-rest-07: batch_bytes check does not poison subsequent small files, maps too_large code, and enforces actual read bytes in scanner", fixture(async (store) => {
@@ -234,12 +250,48 @@ test("F-plugins-rest-07: batch_bytes check does not poison subsequent small file
   const scanned = await scanCogniaDirectory({
     async read(request) {
       if (request.kind === "directory") {
-        return { outcome: "directory", entries: Array.from({ length: 5 }, (_, i) => ({ kind: "file" as const, name: `f${i}.pdf`, path: [`f${i}.pdf`], size: 10 })), truncated: false };
+        return { outcome: "directory", items: Array.from({ length: 5 }, (_, i) => ({ kind: "file" as const, name: `f${i}.pdf`, path: [`f${i}.pdf`], size: 10 })), next_cursor: null };
       }
       return { outcome: "bytes", bytes: 8_000_000, data: "AA==" };
     },
   }, "grant-1", ".");
   assert.equal(scanned.files.filter(file => file.data).length, 4);
-  assert.equal(scanned.files[4]?.reason, "超过文件或批次大小限制");
+  assert.equal(scanned.files[4]?.reason, "too_large");
   assert.equal(scanned.files[4]?.data, undefined);
+}));
+
+test("Cognia updateMaterial succeeds without etag and validateKnowledgeGraph accepts >100K draft body", fixture(cognia => {
+  const mat = cognia.createMaterial({ title: "Note", body: "v1" });
+  const mat2 = cognia.updateMaterial(mat.id, { title: "Note 2", body: "v2" });
+  assert.equal(mat2.revision, 2);
+  const mat3 = cognia.updateMaterial(mat.id, { title: "Note 3", body: "v3" }, cognia.detail(mat.id).etag);
+  assert.equal(mat3.revision, 3);
+  const bigDraftGraph = validateKnowledgeGraph({
+    domains: [cognia.createDomain("领域 🟢".repeat(150))],
+    sources: [{ ...cognia.preview({ name: "来源 🟢".repeat(150), kind: "markdown", locator: "upload", files: [] }).source }],
+    materials: [], versions: [],
+    drafts: [{
+      archived: 0,
+      draft: {
+        id: "draft-1", title: "Long draft 🟢".repeat(80), body: "x".repeat(120_000), domain_id: null,
+        references: [], mode: "synthesize", saved_id: null, created_at: new Date().toISOString(),
+      },
+    }],
+  });
+  assert.equal(bigDraftGraph.drafts[0]?.draft.body.length, 120_000);
+  assert.equal(bigDraftGraph.drafts[0]?.draft.title, "Long draft 🟢".repeat(80));
+  assert.equal(bigDraftGraph.domains[0]?.name, "领域 🟢".repeat(150));
+  assert.equal(bigDraftGraph.sources[0]?.name, "来源 🟢".repeat(150));
+}));
+
+test("D6 P1-06 updateMaterial saves LWW with a stale etag (including after domain deletion) while retaining prior revisions for undo", fixture(store => {
+  const domain = store.createDomain("临时领域");
+  const created = store.createMaterial({ title: "Note", body: "v1", domain_id: domain.id });
+  const staleEtag = store.detail(created.id).etag;
+  store.deleteDomain(domain.id); // bumps revision to 2 and changes etag
+  const updated = store.updateMaterial(created.id, { title: "Note 3", body: "v3", domain_id: null }, staleEtag);
+  assert.equal(updated.revision, 3);
+  assert.equal(updated.body, "v3");
+  assert.equal(store.read(created.id, 1).body, "v1", "prior revision stays readable for undo");
+  assert.equal(store.read(created.id, 2).domain_id, null, "intermediate revision stays readable for undo");
 }));

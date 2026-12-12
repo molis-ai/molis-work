@@ -1,5 +1,6 @@
+import { SQLITE_BUSY_TIMEOUT_MS } from "./sqlite-defaults.js";
 import { rollbackPreservingError } from "./transaction-errors.js";
-import { backup as backupDatabase, constants, DatabaseSync, type SQLInputValue, type SQLOutputValue, type StatementSync } from "node:sqlite";
+import { backup as backupDatabase, DatabaseSync, type SQLInputValue, type SQLOutputValue, type StatementSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { readSqlStatementShape } from "./sqlite-statement-shape.js";
 
@@ -34,13 +35,6 @@ export interface SqliteDatabase {
  */
 export type SqliteAuthorizer = (action: number, first: string | null, second: string | null, database: string | null, origin: string | null) => number;
 
-const { SQLITE_OK: allow, SQLITE_DENY: deny, SQLITE_SELECT: select, SQLITE_READ: read, SQLITE_INSERT: insert, SQLITE_UPDATE: update, SQLITE_FUNCTION: call } =
-  constants as Readonly<Record<string, unknown>>;
-/** The native authorizer answers and operations used by the attached root-row transaction. Missing native support admits no statement. */
-export const sqliteRowAuthorizerCodes = typeof allow === "number" && typeof deny === "number" && typeof select === "number"
-  && typeof read === "number" && typeof insert === "number" && typeof update === "number" && typeof call === "number"
-  ? Object.freeze({ allow, deny, select, read, insert, update, call }) : undefined;
-
 export interface SqliteOpenOptions {
   readonly?: boolean;
   fileMustExist?: boolean;
@@ -74,7 +68,6 @@ export function sqliteErrorName(error: unknown): string | undefined {
  * A project connection's busy timeout and page cache; `node:sqlite`'s own defaults are 0 and 2 MB. A Host keeps every open project's connection
  * for as long as the project stays open, so each one's cache counts: 4 MB holds a project library's working set.
  */
-const DEFAULT_BUSY_TIMEOUT_MS = 5000;
 const CACHE_SIZE_KIB = 4000;
 const KNOWN_OPTIONS = new Set(["readonly", "fileMustExist", "timeout"]);
 
@@ -272,6 +265,6 @@ export function openSqliteConnection(path: string, options: SqliteOpenOptions = 
   // `node:sqlite` spells this one `readOnly` and ignores any other spelling, which leaves the connection writable.
   for (const option of Object.keys(options)) if (!KNOWN_OPTIONS.has(option)) throw new TypeError(`Unknown SQLite connection option: ${option}`);
   const readonly = options.readonly === true;
-  const database = new DatabaseSync(databaseLocation(path, options.fileMustExist === true && !readonly), { readOnly: readonly, timeout: options.timeout ?? DEFAULT_BUSY_TIMEOUT_MS });
+  const database = new DatabaseSync(databaseLocation(path, options.fileMustExist === true && !readonly), { readOnly: readonly, timeout: options.timeout ?? SQLITE_BUSY_TIMEOUT_MS });
   return new ProjectConnection(database, path, readonly);
 }

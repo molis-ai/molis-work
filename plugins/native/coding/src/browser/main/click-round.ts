@@ -1,5 +1,5 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { requestText } from "../../continuation.js";
+import { roundRequest, roundTask } from "../../rounds.js";
 import { sessionTitle } from "../session-title.js";
 import { showRoundDetails } from "../../timeline.js";
 import { directoryStatus, loadArchivedDirectory, renderDirectory } from "./directory.js";
@@ -7,7 +7,7 @@ import { errorMessage } from "../dom.js";
 import { commitRound } from "./click-commit.js";
 import type { ClickRule } from "./click-types.js";
 import { continueRound, currentSelection, recoverAndContinue, startRound } from "./composer.js";
-import { chooseIntent, refreshState } from "./configuration.js";
+import { refreshState } from "./configuration.js";
 import { shut } from "./composer-state.js";
 import { controls } from "./controls.js";
 import { renderGoalFace } from "./goals.js";
@@ -26,7 +26,7 @@ async function nudge(page: Page, target: HTMLButtonElement) {
   if (s.sending) return;
   const run = s.allRuns.find(item => item.ref.run_id === target.dataset.codingNudge);
   if (!run || run.light) return;
-  const said = [...run.turns].reverse().find(turn => turn.kind === "assistant")?.text.trim() || "", asked = requestText(run.turns.find(turn => turn.kind === "user")?.text || "");
+  const said = [...run.turns].reverse().find(turn => turn.kind === "assistant")?.text.trim() || "", asked = roundTask(run);
   const intent = INTENT_BY_ROLE[run.frozen.role_id] || s.intent, id = s.current, modelValue = page.refs.composerModels.value();
   s.sending = true;
   controls(page);
@@ -80,12 +80,21 @@ export async function openMcp(page: Page) {
   q<HTMLDialogElement>("[data-coding-mcp-dialog]").showModal();
 }
 
-/** Archives the session after the person agrees; the page goes back to the list. */
+/** Brings an archived session back into the active list. */
+async function restore(page: Page, id: string) {
+  directoryStatus(page, "");
+  try {
+    await api(page, sessionPath(id), "PATCH", { archive: false });
+    if (page.s.archivedDirectory) page.s.archivedDirectory.rows = page.s.archivedDirectory.rows.filter(row => row.session_id !== id);
+    await refreshState(page); directoryStatus(page, uiText.text("coding.session.restored")); status(page, uiText.text("coding.session.restored"));
+  } catch (error) { directoryStatus(page, errorMessage(error)); throw error; }
+}
+
+/** Archives the session right away; the page goes back to the list and the toast offers it back (BP coding archive without confirm). */
 async function archive(page: Page, target: HTMLButtonElement) {
   const { host, lifetime, root, s } = page, { changeReview, draft, taskboard } = page.refs;
   const id = s.current;
-  if (!id || !await host.confirm(uiText.text("coding.session.archive-confirm"))) return;
-  if (!lifetime.alive || s.current !== id) return;
+  if (!id) return;
   target.disabled = true;
   try {
     await api(page, sessionPath(id), "PATCH", { archive: true });
@@ -102,7 +111,7 @@ async function archive(page: Page, target: HTMLButtonElement) {
       renderGoalFace(page);
     }
     await refreshState(page);
-    if (lifetime.alive) status(page, uiText.text("coding.session.archived"));
+    if (lifetime.alive) host.showToast(uiText.text("coding.session.archived"), { undo: () => { if (lifetime.alive) void restore(page, id).catch(() => undefined); } });
   } finally {
     target.disabled = false;
   }
@@ -121,9 +130,9 @@ function rename(page: Page) {
   field.select();
   const save = async () => {
     const id = s.current, result = await api<{ session: { title: string } }>(page, sessionPath(id), "PATCH", { title: field.value });
-    title.textContent = sessionTitle(result.session.title);
+    title.textContent = sessionTitle(result.session);
     await refreshState(page);
-    host.openItem("coding", id, sessionTitle(result.session.title));
+    host.openItem("coding", id, sessionTitle(result.session));
     status(page, uiText.text("coding.session.name-saved"));
   };
   lifetime.listen(field, "keydown", event => {
@@ -132,7 +141,7 @@ function rename(page: Page) {
       event.preventDefault();
       void save().catch(error => status(page, errorMessage(error), true));
     }
-    if (key === "Escape") title.textContent = sessionTitle(s.state.sessions.find(item => item.session_id === s.current)?.title) || "";
+    if (key === "Escape") title.textContent = sessionTitle(s.state.sessions.find(item => item.session_id === s.current)) || "";
   });
   status(page, uiText.text("coding.session.rename-hint"));
 }
@@ -154,7 +163,7 @@ export function bindSkillRedo(page: Page) {
     const { s } = page, detail = (event as CustomEvent<{ reply?: string; named?: Array<{ ref: RoundSelection["skills"][number] }> }>).detail;
     const run = s.allRuns.find(item => "coding:" + item.ref.run_id === detail?.reply);
     if (!run || run.light || s.sending) return;
-    const task = requestText(run.turns.find(turn => turn.kind === "user")?.text || ""), id = s.current;
+    const task = roundRequest(run), id = s.current;
     if (!task) return;
     s.sending = true; controls(page);
     void startRound(page, id, task, INTENT_BY_ROLE[run.frozen.role_id] || s.intent, page.refs.composerModels.value(),
@@ -181,20 +190,7 @@ async function handleEnvAction(page: Page, target: HTMLButtonElement) {
   }
   if (kind === "open-workspace") {
     page.q<HTMLDialogElement>("[data-coding-workspace-dialog]").showModal();
-    return;
   }
-  if (shut(page)) return;
-  const wanted = page.s.intents.find(option => option.value === "execute" && !option.disabled);
-  if (wanted) chooseIntent(page, wanted.value);
-  const prompt = kind === "install-deps"
-    ? uiText.text("coding.env.action.install-deps-prompt", { manifest: target.dataset.manifest || "npm" })
-    : uiText.text("coding.env.action.run-baseline-prompt", { command: target.dataset.command || "npm test" });
-  const existing = page.input.value.trim();
-  page.input.value = existing ? existing + "\n" + prompt : prompt;
-  window.molisFit?.(page.input);
-  page.input.dispatchEvent(new Event("input", { bubbles: true }));
-  page.input.focus();
-  page.input.setSelectionRange(page.input.value.length, page.input.value.length);
 }
 
 export const ROUND_CLICKS: readonly ClickRule[] = [
@@ -232,12 +228,8 @@ export const ROUND_CLICKS: readonly ClickRule[] = [
   }],
   ["[data-coding-archived-more]", page => loadArchivedDirectory(page, "more")],
   ["[data-coding-restore]", async (page, target, event) => {
-    event.preventDefault(); target.disabled = true; directoryStatus(page, "");
-    try {
-      await api(page, sessionPath(target.dataset.codingRestore!), "PATCH", { archive: false });
-      if (page.s.archivedDirectory) page.s.archivedDirectory.rows = page.s.archivedDirectory.rows.filter(row => row.session_id !== target.dataset.codingRestore);
-      await refreshState(page); directoryStatus(page, uiText.text("coding.session.restored")); status(page, uiText.text("coding.session.restored"));
-    } catch (error) { directoryStatus(page, errorMessage(error)); throw error; }
+    event.preventDefault(); target.disabled = true;
+    try { await restore(page, target.dataset.codingRestore!); }
     finally { target.disabled = false; }
   }],
   ["[data-coding-archive]", archive],

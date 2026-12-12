@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdir, truncate, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { openProjectVersionStores, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const chrome = sharedGoalChrome();
 import { seedBoard } from "./fixtures/goal-application.js";
-import { REVIEW_EVIDENCE } from "./fixtures/review-evidence.js";
+import { REVIEW_EVIDENCE, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
 async function openImport(t: Parameters<typeof openGoalBrowser>[0], language: "zh" | "en" = "zh") {
-  const b = await openGoalBrowser(t, "user", seedBoard, null);
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { chrome });
   if (!b) return null;
   const target = `/projects/${b.projectId}/`;
   const entry = language === "en" ? `/locale?lang=en&next=${encodeURIComponent(target)}` : target;
@@ -28,31 +30,33 @@ async function openImport(t: Parameters<typeof openGoalBrowser>[0], language: "z
   });
 }
 
-test("QEA-05 importing a batch keeps the remaining selection and stores each file exactly once", { timeout: 360_000 }, async t => {
+test("SLIM-20-L1h QEA-05 importing a selection stores all 201 files exactly once", { timeout: 360_000 }, async t => {
   const b = await openImport(t, "en"); if (!b) return;
   const folder = join(b.homeDirectory, "chosen"); await mkdir(folder);
   const files = Array.from({ length: 201 }, (_, index) => join(folder, `document-${index}.txt`));
   await Promise.all(files.map((file, index) => writeFile(file, `Document ${index}: independently identifiable content.`)));
   await b.pick(files);
-  await b.waitFor("document.querySelectorAll('[data-knowledge-import-picked] li').length === 200");
+  await b.waitFor("document.querySelectorAll('[data-knowledge-import-picked] li').length === 201");
   await b.click("[data-knowledge-import-submit]"); await b.idle();
-  assert.equal(b.records().length, 200);
+  assert.equal(b.records().length, 201);
   await b.setViewport(390, 844);
   await b.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] }, b.sessionId);
   await b.waitFor("document.documentElement.dataset.resolvedTheme === 'light'");
-  assert.match(await b.evaluate<string>("document.querySelector('[data-knowledge-import-status]').textContent"), /1 file remains\. Select Import to continue\./);
+  assert.match(await b.evaluate<string>("document.querySelector('[data-knowledge-import-status]').textContent"), /201 imported/);
   assert.equal(await b.evaluate(`(() => {
     const dialog = document.querySelector('[data-knowledge-import-dialog]'), box = dialog.getBoundingClientRect();
     return box.left >= 0 && box.right <= innerWidth && dialog.scrollWidth <= dialog.clientWidth;
-  })()`), true, "the remaining-file result fits the narrow English dialog");
-  const evidence = `${REVIEW_EVIDENCE}/quality-experience-audit`;
-  await mkdir(evidence, { recursive: true });
-  const shot = await b.command<{ data: string }>("Page.captureScreenshot", { format: "png" }, b.sessionId);
-  await writeFile(`${evidence}/import-remaining-en-390-light.png`, Buffer.from(shot.data, "base64"));
+  })()`), true, "the import result fits the narrow English dialog");
+  if (shouldSaveReviewScreenshots()) {
+    const evidence = `${REVIEW_EVIDENCE}/quality-experience-audit`;
+    await mkdir(evidence, { recursive: true });
+    const shot = await b.command<{ data: string }>("Page.captureScreenshot", { format: "png" }, b.sessionId);
+    await writeFile(`${evidence}/import-complete-en-390-light.png`, Buffer.from(shot.data, "base64"));
+  }
   await b.setViewport(1440, 900);
-  assert.equal(await b.evaluate("document.querySelector('[data-knowledge-import-submit]').disabled"), false, "the 201st file is still selected");
-  await b.click("[data-knowledge-import-submit]"); await b.idle();
-  assert.deepEqual(await b.rows(), [{ name: "document-200.txt", failed: false, done: true }]);
+  const rows = await b.rows();
+  assert.equal(rows.length, 201);
+  assert.ok(rows.every(row => row.done && !row.failed));
   const records = b.records();
   assert.equal(records.length, 201);
   assert.deepEqual(records.map(row => row.title).sort(), Array.from({ length: 201 }, (_, index) => `document-${index}`).sort());
@@ -62,14 +66,13 @@ test("QEA-05 importing a batch keeps the remaining selection and stores each fil
   }
   assert.equal(new Set(records.map(row => row.artifact_id)).size, 201);
   assert.equal(await b.evaluate("document.querySelector('[data-knowledge-import-submit]').disabled"), true);
-  // A whole rejected batch must not keep the unattempted tail behind it forever. Sparse files exercise the real size refusal.
-  const rejected = Array.from({ length: 200 }, (_, index) => join(folder, `large-${index}.txt`));
-  await Promise.all(rejected.map(async file => { await writeFile(file, ""); await truncate(file, 6 * 1024 * 1024 + 1); }));
+  // A whole rejected batch must not keep the unattempted tail behind it forever.
+  const rejected = Array.from({ length: 200 }, (_, index) => join(folder, `invalid-${index}.txt`));
+  await Promise.all(rejected.map(file => writeFile(file, Buffer.from([0xff, 0xfe]))));
   const tail = join(folder, "after-rejected-batch.txt"); await writeFile(tail, "Still worth importing.");
   await b.pick([...rejected, tail]);
   await b.click("[data-knowledge-import-submit]"); await b.idle();
-  assert.equal(b.records().length, 201, "the rejected batch saved nothing");
-  await b.click("[data-knowledge-import-submit]"); await b.idle();
+  assert.equal((await b.rows()).filter(row => row.failed).length, 200);
   const tailRecord = b.records().find(row => row.title === "after-rejected-batch");
   assert.equal((tailRecord?.payload as Record<string, unknown> | undefined)?.content, "Still worth importing.", "failed files do not starve the unattempted tail");
   assert.equal(b.records().length, 202);
@@ -77,8 +80,9 @@ test("QEA-05 importing a batch keeps the remaining selection and stores each fil
 
 test("QEA-06 retry results follow the actual files and selecting during import does not lose work", { timeout: 120_000 }, async t => {
   const b = await openImport(t); if (!b) return;
-  const good = join(b.homeDirectory, "good.txt"), large = join(b.homeDirectory, "too-large.txt"), added = join(b.homeDirectory, "added.txt");
-  await Promise.all([writeFile(good, "First document."), writeFile(large, "x".repeat(6 * 1024 * 1024 + 1)), writeFile(added, "Added during the first import.")]);
+  const good = join(b.homeDirectory, "good.txt"), large = join(b.homeDirectory, "large.txt"), invalid = join(b.homeDirectory, "invalid.txt"), added = join(b.homeDirectory, "added.txt");
+  const whole = "x".repeat(6 * 1024 * 1024) + "\r\n  The final line.";
+  await Promise.all([writeFile(good, "First document."), writeFile(large, whole), writeFile(invalid, Buffer.from([0xff, 0xfe])), writeFile(added, "Added during the first import.")]);
   // Hold a real request before dispatch, then release it to the normal Host. Only timing is controlled; persistence is real.
   await b.evaluate(`(() => {
     const original = window.molisWorkRequest; let held = false;
@@ -90,7 +94,7 @@ test("QEA-06 retry results follow the actual files and selecting during import d
       return original(...args);
     }, original);
   })()`);
-  await b.pick([good, large]);
+  await b.pick([good, large, invalid]);
   await b.click("[data-knowledge-import-submit]");
   await b.waitFor("window.__importHeld === true");
   await b.pick([added]);
@@ -100,18 +104,20 @@ test("QEA-06 retry results follow the actual files and selecting during import d
   await b.click("[data-knowledge-import-open]");
   await b.evaluate("window.__releaseImport()"); await b.idle();
   assert.deepEqual(await b.rows(), [
-    { name: "good.txt", failed: false, done: true }, { name: "too-large.txt", failed: true, done: false },
+    { name: "good.txt", failed: false, done: true }, { name: "large.txt", failed: false, done: true }, { name: "invalid.txt", failed: true, done: false },
   ], "adding a file does not replace the running batch's result rows");
   await b.click("[data-knowledge-import-submit]"); await b.idle();
   assert.deepEqual(await b.rows(), [
-    { name: "added.txt", failed: false, done: true }, { name: "too-large.txt", failed: true, done: false },
-  ], "the retry marks the oversized file, and imports the new selection without repeating the successful file");
-  assert.deepEqual(b.records().map(row => [row.title, (row.payload as Record<string, unknown>).content]).sort(), [
+    { name: "added.txt", failed: false, done: true }, { name: "invalid.txt", failed: true, done: false },
+  ], "the retry marks the invalid file and imports the new selection without repeating successful files");
+  const records = b.records();
+  assert.ok((records.find(row => row.title === "large")?.payload as { content: string }).content === whole, "the browser uploads the complete large text");
+  assert.deepEqual(records.filter(row => row.title !== "large").map(row => [row.title, (row.payload as Record<string, unknown>).content]).sort(), [
     ["added", "Added during the first import."], ["good", "First document."],
   ]);
   await b.click("[data-knowledge-import-submit]"); await b.idle();
-  assert.deepEqual(await b.rows(), [{ name: "too-large.txt", failed: true, done: false }]);
-  assert.equal(b.records().length, 2);
+  assert.deepEqual(await b.rows(), [{ name: "invalid.txt", failed: true, done: false }]);
+  assert.equal(b.records().length, 3);
   assert.doesNotMatch(await b.evaluate<string>("document.querySelector('[data-knowledge-import-status]').textContent"), /点击.*继续/, "a rejected file is explained by its error, not presented as another untouched batch");
   const evidence = `${REVIEW_EVIDENCE}/quality-experience-audit`;
   await mkdir(evidence, { recursive: true });
@@ -124,9 +130,9 @@ test("QEA-06 retry results follow the actual files and selecting during import d
       await b.click("[data-knowledge-import-open]");
       const { root } = await b.command<{ root: { nodeId: number } }>("DOM.getDocument", {}, b.sessionId);
       const { nodeId } = await b.command<{ nodeId: number }>("DOM.querySelector", { nodeId: root.nodeId, selector: "[data-knowledge-import-pick]" }, b.sessionId);
-      await b.command("DOM.setFileInputFiles", { nodeId, files: [large] }, b.sessionId);
+      await b.command("DOM.setFileInputFiles", { nodeId, files: [invalid] }, b.sessionId);
       await b.click("[data-knowledge-import-submit]"); await b.idle();
-      assert.match(await b.evaluate<string>("document.querySelector('[data-knowledge-import-picked] li small').textContent"), /Over 6 MB/);
+      assert.match(await b.evaluate<string>("document.querySelector('[data-knowledge-import-picked] li small').textContent"), /UTF-8/);
       assert.equal(await b.evaluate<string>("document.querySelector('[data-knowledge-import-submit]').textContent"), "Import", "the available action is not labelled as an already completed import");
     }
     for (const width of [1440, 1024, 390]) for (const theme of ["light", "dark"]) {
@@ -137,8 +143,10 @@ test("QEA-06 retry results follow the actual files and selecting during import d
         const dialog = document.querySelector('[data-knowledge-import-dialog]'), r = dialog.getBoundingClientRect();
         return r.left >= 0 && r.right <= innerWidth && dialog.scrollWidth <= dialog.clientWidth;
       })()`), true, "the import result fits the viewport");
-      const shot = await b.command<{ data: string }>("Page.captureScreenshot", { format: "png" }, b.sessionId);
-      await writeFile(`${evidence}/import-retry-${language}-${width}-${theme}.png`, Buffer.from(shot.data, "base64"));
+      if (shouldSaveReviewScreenshots()) {
+        const shot = await b.command<{ data: string }>("Page.captureScreenshot", { format: "png" }, b.sessionId);
+        await writeFile(`${evidence}/import-retry-${language}-${width}-${theme}.png`, Buffer.from(shot.data, "base64"));
+      }
     }
   }
 });
@@ -152,9 +160,9 @@ test("QEA-07 dropping a folder keeps every eligible selection beyond 400 and ski
   const point = await b.evaluate<{ x: number; y: number }>("(() => { const r = document.querySelector('[data-knowledge-import-drop]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()");
   for (const type of ["dragEnter", "dragOver", "drop"]) await b.command("Input.dispatchDragEvent", { type, ...point, data: { items: [], files: [folder], dragOperationsMask: 1 } }, b.sessionId);
   await b.waitFor("document.querySelector('[data-knowledge-import-status]').textContent.includes('401')", 15_000);
-  assert.equal((await b.rows()).length, 200, "only the next batch is rendered");
+  assert.equal((await b.rows()).length, 401, "every chosen file is rendered");
   assert.equal((await b.rows()).some(row => row.name.includes("node_modules")), false);
-  // A deeply nested dropped tree (> 16 levels) stops recursion cleanly and shows the bounded status instead of freezing.
+  // A dropped directory stays reachable past the former 16-level boundary.
   await b.click("[data-knowledge-import-dialog] footer [data-knowledge-import-close]");
   await b.click("[data-knowledge-import-open]");
   await b.waitFor("document.querySelector('[data-knowledge-import-dialog]')?.open === true");
@@ -197,12 +205,10 @@ test("QEA-07 dropping a folder keeps every eligible selection beyond 400 and ski
     document.querySelector("[data-knowledge-import-drop]").dispatchEvent(event);
     return new Promise(resolve => setTimeout(() => resolve(maxDepth), 200));
   })()`);
-  assert.equal(deepDepthVisited, 16, "dropped directory recursion stops cleanly at depth 16");
-  await b.waitFor("document.querySelector('[data-knowledge-import-status]').textContent.includes(globalThis.t.text('workbench.import.folder-scan-truncated'))", 10_000);
-  const deepStatus = await b.evaluate<string>("document.querySelector('[data-knowledge-import-status]').textContent");
-  assert.match(deepStatus, /16/, "shows the actual scanned count when <= 200");
-  assert.doesNotMatch(deepStatus, /200/, "must not show the 200-per-batch limit message when <= 200 files were selected");
-  // Dropping > 200 files together with a deep truncated tree shows BOTH the 200-per-batch limit and the folder-scan-truncated notice.
+  assert.equal(deepDepthVisited, 25);
+  await b.waitFor("document.querySelectorAll('[data-knowledge-import-picked] li').length === 26", 10_000);
+  assert.ok((await b.rows()).some(row => row.name.endsWith("/note-25.txt")));
+  // Additional selections append to all the previously selected files.
   await b.evaluate(`(() => {
     const entries = Array.from({ length: 205 }, (_, i) => ({
       isFile: true,
@@ -229,13 +235,9 @@ test("QEA-07 dropping a folder keeps every eligible selection beyond 400 and ski
     });
     document.querySelector("[data-knowledge-import-drop]").dispatchEvent(event);
   })()`);
-  await b.waitFor("document.querySelector('[data-knowledge-import-status]').textContent.includes('200')", 10_000);
-  const bothStatus = await b.evaluate<string>("document.querySelector('[data-knowledge-import-status]').textContent");
-  assert.match(bothStatus, /200/, "shows the 200-per-batch limit once > 200 files are selected");
-  assert.ok(
-    bothStatus.includes(await b.evaluate<string>("globalThis.t.text('workbench.import.folder-scan-truncated')")),
-    "keeps the folder-scan-truncated explanation alongside the 200-per-batch limit",
-  );
+  await b.waitFor("document.querySelectorAll('[data-knowledge-import-picked] li').length === 231", 10_000);
+  assert.ok((await b.rows()).some(row => row.name.endsWith("/extra-204.txt")));
+
 });
 
 // QEA-06: a display path is not a file identity; the artifact service owns content deduplication.
@@ -264,7 +266,8 @@ for (const rejected of [false, true]) test(`QEA-23 stopping after the current ${
   const b = await openImport(t); if (!b) return;
   const names = ["saved", "current", "remaining", "added"];
   const files = names.map(name => join(b.homeDirectory, `${name}.txt`));
-  await Promise.all(files.map((file, index) => writeFile(file, rejected && index === 1 ? "x".repeat(3 * 1024 * 1024) : `Document ${names[index]}.`)));
+  // NUL survives the browser's UTF-8 decoder but makes the Host reject the text file as binary.
+  await Promise.all(files.map((file, index) => writeFile(file, rejected && index === 1 ? "\u0000binary" : `Document ${names[index]}.`)));
   // Hold the second actual success/refusal after the Host completes it. No fabricated result or store write.
   await b.evaluate(`(() => {
     const original = window.molisWorkRequest; window.__importCalls = 0;
@@ -313,8 +316,10 @@ async function captureStoppedImport(b: NonNullable<Awaited<ReturnType<typeof ope
     await b.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] }, b.sessionId);
     await b.waitFor(`document.documentElement.dataset.resolvedTheme === '${theme}'`);
     assert.equal(await b.evaluate(`(() => {const d=document.querySelector('[data-knowledge-import-dialog]'),r=d.getBoundingClientRect();return r.left>=0 && r.right<=innerWidth && d.scrollWidth<=d.clientWidth;})()`), true);
-    const shot = await b.command<{ data: string }>("Page.captureScreenshot", { format: "png" }, b.sessionId);
-    await writeFile(`${evidence}/import-stopped-${name}-${width}-${theme}.png`, Buffer.from(shot.data, "base64"));
+    if (shouldSaveReviewScreenshots()) {
+      const shot = await b.command<{ data: string }>("Page.captureScreenshot", { format: "png" }, b.sessionId);
+      await writeFile(`${evidence}/import-stopped-${name}-${width}-${theme}.png`, Buffer.from(shot.data, "base64"));
+    }
   }
   await b.setViewport(1440, 900);
 }

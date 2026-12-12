@@ -20,12 +20,15 @@ export function editorTurns(c: WritingContext) {
 
   async function ask(w: Workshop): Promise<void> {
     if (w.asking || w.saving || !w.ask.trim()) return;
-    w.asking = true; w.askFailure = undefined; w.changed = undefined; draw("sk-ask");
+    w.asking = true; w.askFailure = undefined; w.askAnswer = undefined; w.changed = undefined; draw("sk-ask");
     try {
       const next = await revise(project, w, w.ask);
       if (view.workshop !== w) return;
-      w.changed = changedFields(sentFields(w.fields), next);
-      w.fields = fieldsOf(next); w.placeholderBase = undefined; w.ask = "";
+      if (next.json_invalid) w.askAnswer = { text: next.answer ?? "", truncated: next.truncated };
+      else {
+        w.changed = changedFields(sentFields(w.fields), next);
+        w.fields = fieldsOf(next); w.fieldsTruncated = next.truncated; w.placeholderBase = undefined; w.ask = "";
+      }
     } catch (cause) { w.askFailure = messageOf(cause); }
     w.asking = false;
     if (view.workshop === w) draw("sk-ask");
@@ -54,7 +57,7 @@ export function editorTurns(c: WritingContext) {
     if (Object.keys(w.caseErrors).length) return draw("sk-case");
     const fields = caseFieldsOf(form);
     try {
-      const kept = w.skill_id ? await putCase(project, w.scope, w.skill_id, fields, form.case_id) : { ...fields, case_id: form.case_id ?? `local-${crypto.randomUUID()}`, local: true as const };
+      const kept = w.skill_id ? await putCase(project, w.scope, w.skill_id, fields, w.cases.some(item => item.local && item.case_id === form.case_id) ? undefined : form.case_id) : { ...fields, case_id: form.case_id ?? `local-${crypto.randomUUID()}`, local: true as const };
       if (view.workshop !== w || w.caseForm !== form) return;
       const at = w.cases.findIndex(item => item.case_id === kept.case_id);
       if (at >= 0) w.cases[at] = kept; else w.cases.push(kept);
@@ -83,28 +86,36 @@ export function editorTurns(c: WritingContext) {
   /** The known answers written before the Skill was saved, kept with it now; the first that cannot be kept is said. */
   async function keepCases(w: Workshop, skillId: string): Promise<string | undefined> {
     for (const known of w.cases.filter(item => item.local)) {
-      try { await putCase(project, w.scope, skillId, { title: known.title, task: known.task, expected: known.expected, ...(known.material ? { material: known.material } : {}) }); }
+      try {
+        const saved = await putCase(project, w.scope, skillId, { title: known.title, task: known.task, expected: known.expected, ...(known.material ? { material: known.material } : {}) });
+        w.cases = w.cases.map(item => item === known ? saved : item);
+      }
       catch (cause) { return messageOf(cause); }
     }
   }
   async function save(w: Workshop): Promise<void> {
     if (w.saving || w.asking) return;
-    const own = w.kind === "own" ? w.skill_id : undefined;
-    w.errors = check(w.fields, c.limits, new Set(c.ownSkills(w.scope).filter(entry => entry.skill.ref.skill_id !== own).map(entry => entry.skill.name.trim())));
+    w.errors = check(w.fields, c.limits);
     if (Object.keys(w.errors).length) { w.tab = "edit"; return draw("au-error"); }
     w.saving = true; w.saveFailure = undefined; draw();
     try {
       const result = await saveSkill(project, { scope: w.scope, ...(w.skill_id ? { skill_id: w.skill_id } : {}), fields: sentFields(w.fields),
         ...(w.source ? { lineage: { source: w.source, replacements: { ...w.replacements } } } : {}) });
-      const casesFailed = w.skill_id ? undefined : await keepCases(w, result.skill_id);
+      w.skill_id = result.skill_id;
+      const casesFailed = await keepCases(w, result.skill_id);
+      if (casesFailed) {
+        w.saveFailure = improve("saved-cases-failed", { n: w.fields.name.trim(), m: casesFailed });
+        w.saving = false;
+        if (view.workshop === w) draw("au-failure");
+        return;
+      }
       const turned = await turnOffSource(w);
       await c.reload();
       const current = view.workshop === w, name = w.fields.name.trim();
       if (current) view.workshop = undefined;
       if (current) c.showOwn(w.scope, result.skill_id);
       if (current) draw("detail");
-      if (casesFailed) say(improve("saved-cases-failed", { n: name, m: casesFailed }), "danger");
-      else if (w.kind === "own") say(improve("saved-own", { n: name }));
+      if (w.kind === "own") say(improve("saved-own", { n: name }));
       else if (turned.failure) say(improve("saved-copy-original-still-on", { n: name, m: turned.failure }), "danger");
       else say(improve(turned.off ? "saved-copy" : "saved-new", { n: name }), "success");
       return;

@@ -1,3 +1,4 @@
+import { syncRefusal } from './fixtures/sync-refusal.js';
 import {openPagesStore} from "./fixtures/plugin-sync-stores.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
@@ -6,8 +7,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { parsePluginManifest, parsePluginSyncDeclaration, expandPluginSyncSelection } from "@molis-ai/molis-work-plugin-sdk";
-import {parseSpaceSyncPolicy} from "@molis-ai/molis-work-module-sync-replication";
+import { manifestAdvisories, parsePluginManifest, parsePluginSyncDeclaration, expandPluginSyncSelection } from "@molis-ai/molis-work-plugin-sdk";
+import {parseSpaceSyncPolicy,parseSyncRound} from "@molis-ai/molis-work-module-sync-replication";
 import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import {pagesManifest, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
@@ -29,6 +30,10 @@ test("sync declarations are optional, validated, immutable and dependency-aware"
   const { sync: _, ...legacy } = pagesManifest;
   assert.equal(parsePluginManifest(legacy).sync, undefined);
   assert.equal(parsePluginManifest(pagesManifest).sync?.collections[0]?.id, "documents");
+  const documents = pagesManifest.sync!.collections[0]!;
+  assert.throws(() => parsePluginSyncDeclaration({ ...pagesManifest.sync, collections: [{
+    ...documents, adapter: { ...documents.adapter, conflict: "overwrite-local" },
+  }] }), hasCode("sync.invalid"));
   const declaration = { protocol_version: 1 as const, collections: [
     { id: "documents", title: "文档", schema_version: 1, requires: ["attachments"] },
     { id: "attachments", title: "附件", schema_version: 1, requires: [] },
@@ -38,12 +43,25 @@ test("sync declarations are optional, validated, immutable and dependency-aware"
   assert.deepEqual(expandPluginSyncSelection(declaration, []), []);
   assert.throws(() => expandPluginSyncSelection(declaration, ["unknown"]), hasCode("sync.invalid"));
   assert.ok(Object.isFrozen(parsePluginSyncDeclaration(declaration).collections));
-  for (const sync of [null, {}, { ...declaration, collections: [] }, { ...declaration, typo: true },
-    { ...declaration, collections: [declaration.collections[0]] },
-    { ...declaration, collections: [declaration.collections[1], declaration.collections[1]] },
-    { ...declaration, collections: [{ ...declaration.collections[0], requires: ["documents"] }] },
-    { ...declaration, collections: [{ ...declaration.collections[1], schema_version: 0 }] }]) {
-    assert.throws(() => parsePluginManifest({ ...legacy, sync }), /同步/);
+  // Rejected → allowed (decision 70: no strict-key lock, no install refusal on non-safety grounds). Unknown keys install,
+  // are left out of the parsed result, and are named by a build-time advisory instead; cascade_children is one of them.
+  const extended = { ...declaration, typo: true, collections: [{ ...declaration.collections[0], cascade_children: true }, ...declaration.collections.slice(1)] };
+  const installed = parsePluginManifest({ ...legacy, sync: extended }).sync!;
+  assert.deepEqual(installed, declaration);
+  assert.equal(Object.hasOwn(installed, "typo") || installed.collections.some(row => Object.hasOwn(row, "cascade_children")), false);
+  assert.deepEqual(manifestAdvisories({ ...legacy, sync: extended }).filter(note => note.code === "unknown-sync-field").map(note => note.path),
+    ["sync.typo", "sync.collections[0].cascade_children"]);
+  assert.deepEqual(manifestAdvisories({ ...legacy, sync: declaration }).filter(note => note.code === "unknown-sync-field"), []);
+  for (const [sync, reason] of [
+    [null, 'sync.declaration_object_required'],
+    [{}, 'sync.collection_count_invalid'],
+    [{ ...declaration, collections: [] }, 'sync.collection_count_invalid'],
+    [{ ...declaration, collections: [declaration.collections[0]] }, 'sync.collection_unknown'],
+    [{ ...declaration, collections: [declaration.collections[1], declaration.collections[1]] }, 'sync.collection_declaration_invalid'],
+    [{ ...declaration, collections: [{ ...declaration.collections[0], requires: ["documents"] }] }, 'sync.dependency_cycle'],
+    [{ ...declaration, collections: [{ ...declaration.collections[1], schema_version: 0 }] }, 'sync.collection_declaration_invalid'],
+  ] as const) {
+    assert.throws(() => parsePluginManifest({ ...legacy, sync }), syncRefusal(reason));
   }
 });
 
@@ -81,15 +99,33 @@ test("44B approval outcomes name declared section tables and columns, one subjec
   db.close();
 });
 
-test("policy wire format belongs to a space and retains exact unavailable selections for repair", () => {
-  const selection = { plugin_id: "760f271d-1119-4e07-ad4c-bf38070f77d8", publisher_id: "author", publisher_signature: "sig",
-    collection_id: "drafts", schema_version: 7 };
+test("BLIND-11 policy wire format belongs to a space, ignores unknown fields and retains exact unavailable selections for repair", () => {
+  const selection = { plugin_uuid: "760f271d-1119-4e07-ad4c-bf38070f77d8", collection_id: "drafts"};
   const policy = { spaceId: "space_a", revision: 2, selections: [selection] };
   assert.deepEqual(parseSpaceSyncPolicy(policy, "space_a"), policy);
   assert.throws(() => parseSpaceSyncPolicy(policy, "space_b"), hasCode("sync.scope"));
-  assert.throws(() => parseSpaceSyncPolicy({ ...policy, userId: "alice" }, "space_a"), hasCode("sync.invalid"));
+  // BLIND-11 (Postel): known fields are read and any other field is ignored, so it never names a different collection.
+  assert.deepEqual(parseSpaceSyncPolicy({ ...policy, userId: "alice", selections: [{ ...selection, schema_version: 8, future: {} }] }, "space_a"), policy);
   assert.throws(() => parseSpaceSyncPolicy({ ...policy, selections: [selection, { ...selection, schema_version: 8 }] }, "space_a"), hasCode("sync.invalid"));
+  // Zero compatibility: a selection without plugin_uuid is invalid, never read from an older field.
+  assert.throws(() => parseSpaceSyncPolicy({ ...policy, selections: [{ plugin_id: selection.plugin_uuid, collection_id: "drafts", schema_version: 1 }] }, "space_a"), hasCode("sync.invalid"));
+  assert.deepEqual(parseSpaceSyncPolicy({ ...policy, selections: [{ ...selection, cascade_children: true }] }, "space_a").selections, [{ ...selection, cascade_children: true }]);
+  assert.throws(() => parseSpaceSyncPolicy({ ...policy, selections: [{ ...selection, cascade_children: "yes" }] }, "space_a"), hasCode("sync.invalid"));
   assert.throws(() => parseSpaceSyncPolicy({ ...policy, revision: -1 }, "space_a"), hasCode("sync.invalid"));
+
+  // P1-09 (native-01 / data-11): parseSyncRound ignores unknown extra keys on top-level summary and each head entry.
+  const ns = JSON.stringify([selection.plugin_uuid, selection.collection_id]);
+  const round = parseSyncRound({
+    format: 2,
+    serverHint: "newer-worker",
+    policy: { ...policy, note: "future-policy-note", selections: [{ ...selection, future: { v: 1 } }] },
+    quota: { limitBytes: 1000, usedBytes: 10, plan: "pro" },
+    heads: [{ namespace: ns, revision: 7, etag: "w/7" }],
+  }, "space_a");
+  assert.equal(round.heads.get(ns), 7);
+  assert.equal((round.rawPolicy as Record<string, unknown>).note, "future-policy-note");
+  assert.deepEqual(((round.rawPolicy.selections as Array<Record<string, unknown>>)[0] as Record<string, unknown>).future, { v: 1 });
+  assert.throws(() => parseSyncRound({ format: 1, policy, quota: { limitBytes: 1000, usedBytes: 0 } }, "space_a"), hasCode("sync.invalid"));
 });
 
 // Each delivery goes through the real Host-owned incremental journal; business readers use independent connections.
@@ -110,7 +146,7 @@ test("remote edits move the replica past what an editor read, and concurrent loc
  const f=fixture(t),page=f.a.create({title:'v1'});deliver(f);const stale=f.b.get(page.id);
  f.a.update(page.id,{title:'remote v2'});deliver(f,2);assert.ok(f.b.get(page.id).version>stale.version);
  f.b.update(page.id,{title:'local edit'});f.a.update(page.id,{title:'remote v3'});const event=f.source.next()!;f.target.receive({...event,revision:3});assert.equal(f.target.conflicts().length,1);assert.equal(f.b.get(page.id).title,'local edit');
- assert.throws(()=>f.target.resolve(event.key,'remote',2));assert.equal(f.b.get(page.id).title,'local edit');f.target.resolve(event.key,'remote',3);assert.equal(f.b.get(page.id).title,'remote v3');
+ assert.throws(()=>f.target.resolve(event.key,'remote',2), { code: "sync_journal.sync_conflict" });assert.equal(f.b.get(page.id).title,'local edit');f.target.resolve(event.key,'remote',3);assert.equal(f.b.get(page.id).title,'remote v3');
 });
 test("deletion preserves editor high-water marks, recovery is explicit, and reopening keeps the journal",t=>{
  const f=fixture(t),page=f.a.create({title:'keep'});const [old]=deliver(f);const stale=f.b.get(page.id).version;
@@ -122,22 +158,38 @@ test("cross-project collisions and unbound local replicas are rejected without c
  const f=fixture(t),page=f.a.create({title:'source'}),event=f.source.next()!;
  const altered={...event,key:JSON.stringify(['other','document',page.id]),value:{...(event.value as object),project:{id:'other',title:'Other'}}};
  // The library is one partition's (batch 107): a key of another partition is refused before anything is written, so no collision can form.
- assert.throws(()=>f.target.receive({...altered,revision:1}),/不属于这个位置/);assert.equal(f.b.list().length,0);assert.deepEqual(f.target.conflicts(),[]);
+ assert.throws(()=>f.target.receive({...altered,revision:1}),syncRefusal('pages.error.sync_key_scope'));assert.equal(f.b.list().length,0);assert.deepEqual(f.target.conflicts(),[]);
  f.target.receive({...event,revision:2});assert.equal(f.target.conflicts().length,0);assert.equal(f.b.get(page.id).title,'source');
  const local=openPagesStore(join(f.root,'local'),'project');try{assert.throws(()=>local.replica(f.context),/空间不匹配/);}finally{local.close();}
 });
-test("references, unfinished publication and local-only links block without discarding content",t=>{
+test("missing references, active generation and local-only links block without discarding content",t=>{
  const f=fixture(t),page=f.a.create({goal_id:'goal-1',title:'linked'}),event=f.source.next()!;
  const waiting=f.b.replica({...f.context,hasReference:()=>false});waiting.receive({...event,revision:1});assert.equal(waiting.conflicts().length,1);assert.equal(f.b.list().length,0);
+ assert.equal(waiting.conflicts()[0]!.reason,'pages.error.sync_goal_pending');
+ assert.equal(waiting.conflicts()[0]!.waiting,true);
+ assert.deepEqual(Object.keys((event.value as {record:object}).record).sort(),
+   ['body','created_at','folder_id','goal_id','id','starred','title','updated_at']);
  f.source.acknowledge(event.key,event.operationId,1);
- const original = new DatabaseSync(partitionLibraryFile(f.aHome,'project', PAGES_PLUGIN_ID));
- try { original.prepare("UPDATE pages SET publication_pending_json=? WHERE id=?").run(JSON.stringify({ version: 1, source_version: page.version, goal_id: page.goal_id, actor_id: "actor" }), page.id); }
+ f.b.beginGeneration({request_id:'active',project_id:'project',request_hash:'hash',status:'running',document_id:null,
+   inputs:[],instructions:'Draft',title:'Draft',error:null,updated_at:new Date().toISOString()});
+ const next=f.a.create({title:'Wait for generation'}),incoming=f.source.next()!;
+ f.target.receive({...incoming,revision:2});
+ assert.equal(f.target.conflicts().find(row=>row.key===incoming.key)?.reason,'pages.error.sync_generation_busy');
+ assert.equal(f.b.list().length,0);
+ assert.equal(f.a.get(next.id).title,next.title);
+ f.source.acknowledge(incoming.key,incoming.operationId,2);
+ // A partial local write must not export a document with a dangling folder reference.
+ const original=new DatabaseSync(partitionLibraryFile(f.aHome,'project',PAGES_PLUGIN_ID));
+ try { original.prepare("UPDATE pages SET folder_id=? WHERE id=?").run('missing-folder',page.id); }
  finally { original.close(); }
- assert.throws(()=>f.source.next());f.a.delete(page.id);
- f.a.create({body:{type:'doc',content:[{type:'image',attrs:{src:'blob:local-image'}}]}});assert.throws(()=>{for(let i=0;i<4;i++){const next=f.source.next();if(!next)break;f.source.acknowledge(next.key,next.operationId,2+i);}});
+ assert.throws(()=>f.source.next(), { code:'sync_journal.sync_busy',
+   details:{reason:'pages.error.sync_folder_pending',sync_key:event.key,sync_waiting:false} });
+ assert.equal(f.a.get(page.id).title,page.title);
+ f.a.delete(page.id);
+ f.a.create({body:{type:'doc',content:[{type:'image',attrs:{src:'blob:local-image'}}]}});assert.throws(()=>{for(let i=0;i<4;i++){const next=f.source.next();if(!next)break;f.source.acknowledge(next.key,next.operationId,2+i);}}, { code: "sync_journal.sync_busy" });
 });
 test("malformed remote records remain conflicts and never overwrite an existing draft",t=>{
- const f=fixture(t),page=f.a.create({title:'a'}),event=f.source.next()!;f.b.create({title:'local'});
+ const f=fixture(t);f.a.create({title:'a'});const event=f.source.next()!;f.b.create({title:'local'});
  let revision=0;for(const patch of [{body:null},{secret:'must not transfer'},{starred:'true'},{created_at:'invalid'},{folder_id:'missing'}]){
   const value=event.value as {project:unknown;record:object};f.target.receive({...event,operationId:'bad:'+revision,revision:++revision,value:{...value,record:{...value.record,...patch}}});assert.equal(f.target.conflicts().length,1);assert.equal(f.b.list().length,1);assert.equal(f.b.list()[0]!.title,'local');
  }
@@ -152,7 +204,12 @@ test("business writes from another connection are tracked atomically and project
  db.prepare("UPDATE pages SET title='second connection',version=version+1 WHERE id=?").run(page.id);assert.ok(f.source.next());}finally{db.close();}
  deliver(f,2);f.a.delete(page.id);assert.equal(f.source.hasProjectChanges!('project'),true);assert.equal(f.source.hasProjectChanges!('other'),false);deliver(f,3);assert.equal(f.source.hasProjectChanges!('project'),false);
 });
-test("existing databases with missing technical tables are refused intact instead of repaired",t=>{
+test("SLIM-05: existing databases with missing technical tables recreate them idempotently while keeping existing rows",t=>{
  const f=fixture(t);f.a.create({title:'retained'});const db=new DatabaseSync(partitionLibraryFile(f.aHome,'project', PAGES_PLUGIN_ID));try{db.exec('DROP TABLE '+f.a.namespace+'_replica_resolutions');}finally{db.close();}
- assert.throws(()=>openPagesStore(f.aHome,'project'),{code:'storage.schema_structure_mismatch'});assert.equal(f.a.list()[0]!.title,'retained');
+ const reopened=openPagesStore(f.aHome,'project');
+ try{
+  assert.equal(reopened.list()[0]!.title,'retained');
+  const check=new DatabaseSync(partitionLibraryFile(f.aHome,'project', PAGES_PLUGIN_ID),{readOnly:true});
+  try{assert.ok(check.prepare(`SELECT 1 FROM sqlite_master WHERE type='table' AND name=?`).get(f.a.namespace+'_replica_resolutions'));}finally{check.close();}
+ }finally{reopened.close();}
 });

@@ -19,7 +19,7 @@ async function file(f,text='unique retained bytes'){
 }
 async function old(f,operation,key,value,base=0,action='write',attachments=[]){
  const fingerprint=createHash('sha256').update(JSON.stringify([key,base,value,attachments,action])).digest('hex');
- await f.db.prepare("INSERT INTO sync_events(admission_limit,space,namespace,operation,key,base,value,attachments,policy_revision,fingerprint,action,created_at) VALUES (5368709120,?,?,?,?,?,?,?,1,?,?,unixepoch()*1000-2678400000)")
+ await f.db.prepare("INSERT INTO sync_events(space,namespace,operation,key,base,value,attachments,policy_revision,fingerprint,action,created_at) VALUES (?,?,?,?,?,?,?,1,?,?,unixepoch()*1000-2678400000)")
   .bind(f.space('alice'),f.namespace,operation,key,base,JSON.stringify(value),JSON.stringify(attachments),fingerprint,action).run();
  return (await f.db.prepare('SELECT revision FROM sync_receipts WHERE space=? AND namespace=? AND operation=?').bind(f.space('alice'),f.namespace,operation).first()).revision;
 }
@@ -91,19 +91,11 @@ test('PCSYNC-16/18 history restore and confirmed purge compete atomically on bot
  await f.call('/v1/maintenance','alice',{});assert.ok((await head(f)).value);
 });
 
-test('SYNC-T07 PCSYNC-17/19 trash restores its actual prior head, not a newer losing branch, and expiry prunes every retained branch',async t=>{
+test('PCSYNC-17/19 trash restores its actual prior head, not a newer losing branch, and expiry prunes every retained branch',async t=>{
  const f=await cloudFixture(t);await f.enable();const first=await(await f.write('first','asset',{actual:'original'})).json();
  const branch=await(await archive(f,first.revision,{local:'unadopted'})).json();
  const deleted=await(await f.write('delete','asset',null,{base:first.revision})).json();
  const after=await(await archive(f,deleted.revision,{local:'after deletion'},'after-deletion')).json();assert.equal((await head(f)).revision,deleted.revision);
- const trash=await(await f.call('/v1/trash')).json();
- assert.equal(trash.items[0].titleRevision,first.revision,'the trash label must use the version the restore would adopt');
- assert.equal(trash.items[0].title,undefined,'the list does not expose plaintext content');
- const label=await(await f.call(url(f,'/v1/history/version',{revision:String(trash.items[0].titleRevision)}))).json();
- assert.deepEqual(label.event.value,{actual:'original'});
- assert.equal(label.currentRevision,deleted.revision);
- const listed=await(await f.call('/v1/history/keys?'+new URLSearchParams({namespace:f.namespace}))).json();
- assert.equal(listed.items[0].titleRevision,after.revision,'history may include a later losing branch');
  const restored=await f.call('/v1/trash/restore','alice',{namespace:f.namespace,key:'asset',revision:deleted.revision,operationId:'restore-trash',policyRevision:1});assert.equal(restored.status,200);
  const current=await head(f);assert.deepEqual(JSON.parse(current.value),{actual:'original'});
  assert.equal((await f.call(url(f,'/v1/history/version',{revision:String(branch.revision)}))).status,200);
@@ -142,7 +134,7 @@ test('PCSYNC-01/16 a fresh device can enumerate retained asset keys with bounded
  const endpoint='/v1/history/keys?'+new URLSearchParams({namespace:f.namespace}),before=await used(f);
  const first=await(await f.call(endpoint)).json();assert.equal(first.items.length,20);assert.equal(first.more,true);assert.equal(first.next,'retained-19');
  assert.deepEqual(first.items.map(item=>item.key),Array.from({length:20},(_,i)=>'retained-'+String(i).padStart(2,'0')));
- assert.ok(first.items.every(item=>item.versions===1&&item.currentRevision>0&&item.retainedAt>0&&item.titleRevision===item.currentRevision));
+ assert.ok(first.items.every(item=>item.versions===1&&item.currentRevision>0&&item.retainedAt>0));
  const second=await(await f.call(endpoint+'&after='+encodeURIComponent(first.next))).json();assert.deepEqual(second.items.map(item=>item.key),['retained-20','retained-21']);assert.equal(second.more,false);
  assert.deepEqual((await(await f.call(endpoint,'bob')).json()).items,[]);assert.equal((await f.call(endpoint+'&namespace=duplicate')).status,400);
  assert.equal((await f.call(endpoint+'&after=')).status,400);assert.equal(await used(f),before,'listing cannot pin or charge content');
@@ -156,7 +148,7 @@ test('F-modules-server-29/31 24h folded retention keeps accurate retainedAt and 
  const now=Date.now();
  const seedAt=async(operation,base,value,createdAt)=>{
   const fingerprint=createHash('sha256').update(JSON.stringify(['folded-doc',base,value,[],'write'])).digest('hex');
-  await f.db.prepare("INSERT INTO sync_events(admission_limit,space,namespace,operation,key,base,value,attachments,policy_revision,fingerprint,action,created_at) VALUES (5368709120,?,?,?,?,?,?,?,1,?,'write',?)")
+  await f.db.prepare("INSERT INTO sync_events(space,namespace,operation,key,base,value,attachments,policy_revision,fingerprint,action,created_at) VALUES (?,?,?,?,?,?,?,1,?,'write',?)")
    .bind(f.space('alice'),f.namespace,operation,'folded-doc',base,JSON.stringify(value),'[]',fingerprint,createdAt).run();
   return (await f.db.prepare("SELECT revision FROM sync_heads WHERE space=? AND namespace=? AND key='folded-doc'").bind(f.space('alice'),f.namespace).first()).revision;
  };

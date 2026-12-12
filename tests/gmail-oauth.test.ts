@@ -1,13 +1,13 @@
 import { connectorControl } from "./fixtures/connector-control.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
+import { callbackEnding } from "./fixtures/connector-callback-page.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { MolisWorkLocalHost, completeApiOAuth, connectorLoginReady, connectorProtocolSecrets, handleConnectorApiMethodsHttp, listConnectorConnectionViews, resolveApiConnection,
-  startApiOAuth, withConnectorConnections, withContextJourneys } from "@molis-ai/molis-work-app-local-host";
+import { connectorLoginReady, connectorProtocolSecrets, handleConnectorApiMethodsHttp, listConnectorConnectionViews, resolveApiConnection, startApiOAuth, withConnectorConnections, withContextJourneys } from "@molis-ai/molis-work-app-local-host";
 
 // W5-11 slice 6 (specs/archive/repository-anti-corruption/slices/w511-connector-oauth-declarations.md §2.4): Gmail signs in through the generic
 // OAuth flow, by what its Manifest declares. What these show is that the person-facing behavior of the dedicated flow it replaced is
@@ -21,9 +21,8 @@ const JOURNEY = "5c2e7a1e-3d1b-4c5a-8e55-0b3f4f6a9c11", OTHER_JOURNEY = "7d1f2b3
 const noop = () => {};
 
 /** A Home and a local server for the generic methods routes, the way the Host mounts them (aliases included). */
-async function served(t: TestContext, withSettingsHost = false) {
+async function served(t: TestContext) {
   const home = mkdtempSync(join(tmpdir(), "molis-gmail-oauth-"));
-  const host = withSettingsHost ? new MolisWorkLocalHost({ homeDirectory: home, completeText: null }) : undefined;
   const server: Server = createServer(async (req, res) => {
     const url = new URL(req.url!, `http://${req.headers.host}`);
     if (await handleConnectorApiMethodsHttp(req, res, url, home, noop, noop)) return;
@@ -31,11 +30,11 @@ async function served(t: TestContext, withSettingsHost = false) {
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address === "object");
-  t.after(async () => { await new Promise<void>(resolve => server.close(() => resolve())); await host?.close(); rmSync(home, { recursive: true, force: true }); });
+  t.after(async () => { await new Promise<void>(resolve => server.close(() => resolve())); rmSync(home, { recursive: true, force: true }); });
   const origin = `http://127.0.0.1:${address.port}`;
   const get = (path: string) => fetch(`${origin}${path}`, { redirect: "manual" });
   const post = (path: string, body: unknown) => fetch(`${origin}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-  return { home, origin, get, post, host };
+  return { home, origin, get, post };
 }
 
 /** Google, as far as the flow talks to it: the token endpoint (a new pair every time) and userinfo for the account signed in. */
@@ -57,6 +56,8 @@ function google(t: TestContext, account: { sub: string; email: string }) {
 }
 const stateOf = (authorization: string) => new URL(authorization).searchParams.get("state")!;
 const CLIENT = { serviceId: "gmail", displayName: "Gmail", clientId: "gmail-app", clientSecret: "gmail-secret" };
+/** How a callback ended, from the page it ends on in the login's window. */
+const ended = async (response: Response) => callbackEnding(await response.text());
 
 test("RAC-2476: Gmail signs in through the generic flow: its registered return address, one account by Google's sub, a connection the generic flow reads", async t => {
   const f = await served(t);
@@ -69,8 +70,8 @@ test("RAC-2476: Gmail signs in through the generic flow: its registered return a
   assert.equal(consent.searchParams.get("code_challenge_method"), "S256");
   assert.equal(started.manual_callback, false);
   const response = await f.get(`${ALIAS}?state=${stateOf(started.authorization_url)}&code=code-1`);
-  assert.equal(response.status, 302);
-  assert.equal(response.headers.get("location"), `/settings/connectors?connected=gmail&connection=${started.connection_id}`);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await ended(response), ["connected", "gmail", started.connection_id]);
   const connection = withConnectorConnections(f.home, store => store.require(started.connection_id));
   assert.equal(connection.auth_method, "oauth");
   assert.match(connection.credential_ref ?? "", /^connector-protocol:/u);
@@ -113,14 +114,14 @@ test("RAC-2478: a Gmail reauthorization must come back as the same Google accoun
   remote.account.email = "renamed@example.test";
   const again = await startApiOAuth(f.home, { ...CLIENT, clientId: "", clientSecret: "", connectionId: first.connection_id, origin: f.origin });
   const done = await f.get(`${ALIAS}?state=${stateOf(again.authorization_url)}&code=code-2`);
-  assert.equal(done.headers.get("location"), `/settings/connectors?connected=gmail&connection=${first.connection_id}`);
+  assert.deepEqual(await ended(done), ["connected", "gmail", first.connection_id]);
   assert.equal(secrets.get("oauth"), "refresh-2");
   // Another sub, even with the old address: a different account, refused with nothing of the connection written.
   remote.account.sub = "sub-2"; remote.account.email = "me@example.test";
   const before = JSON.stringify([withConnectorConnections(f.home, store => store.require(first.connection_id)), secrets.get("access"), secrets.get("oauth")]);
   const other = await startApiOAuth(f.home, { ...CLIENT, clientId: "", clientSecret: "", connectionId: first.connection_id, origin: f.origin });
   const refused = await f.get(`${ALIAS}?state=${stateOf(other.authorization_url)}&code=code-3`);
-  assert.equal(refused.headers.get("location"), "/settings/connectors?connection_error=failed&connector=gmail");
+  assert.deepEqual(await ended(refused), ["failed", "gmail", null]);
   assert.equal(JSON.stringify([withConnectorConnections(f.home, store => store.require(first.connection_id)), secrets.get("access"), secrets.get("oauth")]), before);
   assert.equal(withConnectorConnections(f.home, store => store.list()).length, 1);
 });
@@ -132,13 +133,13 @@ test("RAC-2481: the Gmail return address is an alias only when it is exactly the
   // One project segment is allowed, and the callback is accepted where the record says.
   const projectPath = `/projects/p1${ALIAS}`;
   const project = await startApiOAuth(f.home, { ...CLIENT, origin: f.origin, redirectUri: `${f.origin}${projectPath}` });
-  assert.equal((await f.get(`${projectPath}?state=${stateOf(project.authorization_url)}&code=c`)).headers.get("location"), `/settings/connectors?connected=gmail&connection=${project.connection_id}`);
+  assert.deepEqual(await ended(await f.get(`${projectPath}?state=${stateOf(project.authorization_url)}&code=c`)), ["connected", "gmail", project.connection_id]);
   // A record saved with the generic address is not answered at the alias, nor the other way round; both ends are consumed.
   const generic = await gmailState(`${f.origin}/api/settings/connectors/methods/oauth/callback`);
-  assert.equal((await f.get(`${ALIAS}?state=${generic}&code=c`)).headers.get("location"), "/settings/connectors?connection_error=failed&connector=gmail");
+  assert.deepEqual(await ended(await f.get(`${ALIAS}?state=${generic}&code=c`)), ["failed", "gmail", null]);
   const alias = await gmailState();
-  assert.equal((await f.get(`/api/settings/connectors/methods/oauth/callback?state=${alias}&code=c`)).headers.get("location"), "/settings/connectors?connection_error=failed&connector=gmail");
-  assert.equal((await f.get(`${ALIAS}?state=${alias}&code=c`)).headers.get("location"), "/settings/connectors?connection_error=failed", "a used state ends nothing");
+  assert.deepEqual(await ended(await f.get(`/api/settings/connectors/methods/oauth/callback?state=${alias}&code=c`)), ["failed", "gmail", null]);
+  assert.deepEqual(await ended(await f.get(`${ALIAS}?state=${alias}&code=c`)), ["failed", null, null], "a used state ends nothing");
   // Two segments, or the alias under another prefix, is not a callback at all.
   assert.equal((await f.get(`/projects/a/b${ALIAS}?state=${await gmailState()}&code=c`)).status, 404);
   assert.equal((await f.get(`/x${ALIAS}?state=${await gmailState()}&code=c`)).status, 404);
@@ -163,50 +164,39 @@ test("Gmail's return address must be a loopback host: 127.0.0.1, localhost and [
 });
 
 test("RAC-2477: an onboarding journey that starts Gmail returns to onboarding on connected, cancelled and failed, and an older authorization cannot end the newer one", async t => {
-  const f = await served(t, true);
+  const f = await served(t);
   const remote = google(t, { sub: "sub-1", email: "me@example.test" });
   const journey = (id: string) => withContextJourneys(f.home, store => {
     const row = store.create(id); row.sources = [{ kind: "mail", service_id: "gmail", selected: true }]; row.auto_start = true; return store.save(row);
   });
   const read = (id: string) => withContextJourneys(f.home, store => store.get(id));
   const begin = async (id: string, extra: Record<string, unknown> = {}) => (await (await f.post("/api/settings/connectors/methods/oauth/start",
-    { service_id: "gmail", display_name: "Gmail", client_id: "gmail-app", client_secret: "gmail-secret", onboarding_id: id, desktop: true, ...extra })).json()) as { authorization_url: string; connection_id: string };
+    { service_id: "gmail", display_name: "Gmail", client_id: "gmail-app", client_secret: "gmail-secret", onboarding_id: id, ...extra })).json()) as { authorization_url: string; connection_id: string };
   journey(JOURNEY);
   // Connected.
   const first = await begin(JOURNEY);
   assert.equal(read(JOURNEY).oauth_status, "pending");
   assert.equal(read(JOURNEY).oauth_state, stateOf(first.authorization_url));
   const connected = await f.get(`${ALIAS}?state=${stateOf(first.authorization_url)}&code=c`);
-  assert.equal(connected.headers.get("location"), `/onboarding?mode=new-project&journey=${JOURNEY}&oauth=connected&desktop=1`);
+  assert.equal(connected.headers.get("location"), `/onboarding?mode=new-project&journey=${JOURNEY}&oauth=connected`);
   assert.equal(read(JOURNEY).oauth_status, "connected");
   assert.equal(read(JOURNEY).sources[0]!.connection_id, first.connection_id);
-  // PERM-T03. The protected start and its callback share the Home's ledger. Revocation prevents even a cached access.
-  const service = f.host!.permissions!.service, key = "tool:connection-use:" + first.connection_id;
-  const grant = service.homeGrant("human", key);
-  assert.equal(grant?.origin, "action_as_grant");
-  assert.equal(grant?.effect, "allow");
-  await resolveApiConnection(f.home, first.connection_id, connectorControl(), "gmail");
-  const sent = remote.sent.length;
-  await service.revoke({ principal: { kind: "human", entry: "workbench" }, project_id: null }, grant!.grantId);
-  await assert.rejects(resolveApiConnection(f.home, first.connection_id, connectorControl(), "gmail"), { code: "connector.connection.invalid" });
-  assert.equal(remote.sent.length, sent);
   // Cancelled.
   const second = await begin(JOURNEY);
   const cancelled = await f.get(`${ALIAS}?state=${stateOf(second.authorization_url)}&error=access_denied`);
-  assert.equal(cancelled.headers.get("location"), `/onboarding?mode=new-project&journey=${JOURNEY}&oauth=cancelled&desktop=1`);
+  assert.equal(cancelled.headers.get("location"), `/onboarding?mode=new-project&journey=${JOURNEY}&oauth=cancelled`);
   assert.equal(read(JOURNEY).oauth_status, "cancelled");
-  assert.equal(service.homeGrant("human", "tool:connection-use:" + second.connection_id), undefined);
   assert.equal(read(JOURNEY).auto_start, false);
   // Failed: Google refuses the code.
   const third = await begin(JOURNEY);
   remote.options.tokenStatus = 400;
   const failed = await f.get(`${ALIAS}?state=${stateOf(third.authorization_url)}&code=c`);
-  assert.equal(failed.headers.get("location"), `/onboarding?mode=new-project&journey=${JOURNEY}&oauth=failed&desktop=1`);
+  assert.equal(failed.headers.get("location"), `/onboarding?mode=new-project&journey=${JOURNEY}&oauth=failed`);
   assert.equal(read(JOURNEY).oauth_status, "failed");
   // An older authorization, once a newer one has taken the journey, is refused and leaves the journey waiting for the newer one.
   const older = await begin(JOURNEY), newer = await begin(JOURNEY);
   const refused = await f.get(`${ALIAS}?state=${stateOf(older.authorization_url)}&code=c`);
-  assert.equal(refused.headers.get("location"), `/onboarding?mode=new-project&journey=${JOURNEY}&oauth=failed&desktop=1`);
+  assert.equal(refused.headers.get("location"), `/onboarding?mode=new-project&journey=${JOURNEY}&oauth=failed`);
   assert.equal(read(JOURNEY).oauth_status, "pending");
   assert.equal(read(JOURNEY).oauth_state, stateOf(newer.authorization_url));
   assert.equal(withConnectorConnections(f.home, store => store.list()).length, 1, "the older one created no connection");

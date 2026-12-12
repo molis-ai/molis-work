@@ -10,13 +10,17 @@
   },
   "sideEffects": false,
   "exports": {
+    "./platform/timer": {
+      "types": "./dist/platform/timer.d.ts",
+      "import": "./dist/platform/timer.js"
+    },
+    "./text-range": {
+      "types": "./dist/text-range.d.ts",
+      "import": "./dist/text-range.js"
+    },
     "./modules/sync-replication": {
       "types": "./dist/modules/sync-replication.d.ts",
       "import": "./dist/modules/sync-replication.js"
-    },
-    "./platform/realtime": {
-      "types": "./dist/platform/realtime.d.ts",
-      "import": "./dist/platform/realtime.js"
     },
     "./platform/sync-transport": {
       "types": "./dist/platform/sync-transport.d.ts",
@@ -90,6 +94,10 @@
       "types": "./dist/platform/plugin-identity.d.ts",
       "import": "./dist/platform/plugin-identity.js"
     },
+    "./platform/uuid": {
+      "types": "./dist/platform/uuid.d.ts",
+      "import": "./dist/platform/uuid.js"
+    },
     "./platform/permissions": {
       "types": "./dist/platform/permissions.d.ts",
       "import": "./dist/platform/permissions.js"
@@ -110,6 +118,10 @@
       "types": "./dist/platform/asset-ref.d.ts",
       "import": "./dist/platform/asset-ref.js"
     },
+    "./platform/plugin-fixed-versions": {
+      "types": "./dist/platform/plugin-fixed-versions.d.ts",
+      "import": "./dist/platform/plugin-fixed-versions.js"
+    },
     "./platform/loopback": {
       "types": "./dist/platform/loopback.d.ts",
       "import": "./dist/platform/loopback.js"
@@ -122,9 +134,13 @@
       "types": "./dist/platform/public-address.d.ts",
       "import": "./dist/platform/public-address.js"
     },
-    "./platform/package": {
-      "types": "./dist/platform/package.d.ts",
-      "import": "./dist/platform/package.js"
+    "./platform/partition-scope": {
+      "types": "./dist/platform/partition-scope.d.ts",
+      "import": "./dist/platform/partition-scope.js"
+    },
+    "./platform/push-publication": {
+      "types": "./dist/platform/push-publication.d.ts",
+      "import": "./dist/platform/push-publication.js"
     },
     "./platform/plugin": {
       "types": "./dist/platform/plugin.d.ts",
@@ -210,9 +226,9 @@
       "types": "./dist/services/prompt-commands.d.ts",
       "import": "./dist/services/prompt-commands.js"
     },
-    "./services/agent-task-grants": {
-      "types": "./dist/services/agent-task-grants.d.ts",
-      "import": "./dist/services/agent-task-grants.js"
+    "./services/assistant-budgets": {
+      "types": "./dist/services/assistant-budgets.d.ts",
+      "import": "./dist/services/assistant-budgets.js"
     },
     "./services/assistant": {
       "types": "./dist/services/assistant.d.ts",
@@ -221,10 +237,6 @@
     "./services/blueprints": {
       "types": "./dist/services/blueprints.d.ts",
       "import": "./dist/services/blueprints.js"
-    },
-    "./services/home": {
-      "types": "./dist/services/home.d.ts",
-      "import": "./dist/services/home.js"
     },
     "./services/contextual": {
       "types": "./dist/services/contextual.d.ts",
@@ -273,10 +285,6 @@
     "./services/scheduler": {
       "types": "./dist/services/scheduler.d.ts",
       "import": "./dist/services/scheduler.js"
-    },
-    "./services/evidence": {
-      "types": "./dist/services/evidence.d.ts",
-      "import": "./dist/services/evidence.js"
     },
     "./services/person-settings": {
       "types": "./dist/services/person-settings.d.ts",
@@ -413,6 +421,10 @@
     "./services/account": {
       "types": "./dist/services/account.d.ts",
       "import": "./dist/services/account.js"
+    },
+    "./platform/realtime": {
+      "types": "./dist/platform/realtime.d.ts",
+      "import": "./dist/platform/realtime.js"
     }
   },
   "files": [

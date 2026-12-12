@@ -1,11 +1,11 @@
-import type { PluginInstanceRecord, PluginLifecycleState, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginInstanceRecord, PluginLifecycleState, PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { STATE_VOCABULARIES } from "@molis-ai/molis-work-contracts/platform/state-vocabulary";
 import { defineStateMachine, stateMachineErrors } from "@molis-ai/molis-work-plugin-sdk/state-machine";
 
 /**
  * The lifecycle of one installation, declared with the same helper plugin authors use (specs/state-machine-platform SMP-20):
  * its states and families are the public vocabulary's, its transitions are the ones the Runtime performs. No state is terminal:
- * an uninstalled installation can be installed again.
+ * an uninstallation can be installed again.
  */
 export const PLUGIN_LIFECYCLE_MACHINE = defineStateMachine({
   machine_id: "platform.plugin-runtime.lifecycle",
@@ -44,13 +44,15 @@ export function assertLifecycleStep(from: PluginLifecycleState | undefined, to: 
 }
 
 /** The Runtime's own view of its repository: every record it saves is a declared lifecycle step from the record it replaces. */
-export function lifecycleGuarded(repository: PluginRuntimeRepository): PluginRuntimeRepository {
+export function lifecycleGuarded(repository: PluginRuntimeRepository, changed?: () => void): PluginRuntimeRepository {
   return {
     get: installId => repository.get(installId),
     list: () => repository.list(),
-    save(record: PluginInstanceRecord) {
-      assertLifecycleStep(repository.get(record.install_id)?.state, record.state);
-      repository.save(record);
+    save(record: PluginInstanceRecord, manifest?: PluginManifest) {
+      const previous = repository.get(record.install_id);
+      assertLifecycleStep(previous?.state, record.state);
+      repository.save(record, manifest);
+      if (previous?.state !== record.state || previous.manifest_digest !== record.manifest_digest) changed?.();
     },
   };
 }

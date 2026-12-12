@@ -3,7 +3,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, isSubjectReader, type ActionCallCon
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ReviewEvidence, ReviewRequest, ReviewRequirement, ReviewTarget } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
-  ACCEPTANCE_PROVIDER_ID, ACCEPTANCE_READ_MAX, acceptanceActions, acceptanceErrors, acceptanceRequestId, parseAcceptanceRequestId,
+  ACCEPTANCE_PROVIDER_ID, acceptanceActions, acceptanceErrors, acceptanceRequestId, parseAcceptanceRequestId,
   type AcceptanceCheck, type AcceptanceDecideRequest, type AcceptanceReviewRequest, type AcceptanceSubject, type AcceptanceView,
 } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import type { ProjectTrustedDecision, TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
@@ -18,7 +18,6 @@ import { withProjectAcceptance } from "./acceptance-library.js";
 
 export const ACCEPTANCE_DECIDE_ACTION = {
   capability_id: acceptanceActions.decide.capability_id,
-  version: acceptanceActions.decide.version,
   provider_id: ACCEPTANCE_PROVIDER_ID,
 } as const;
 
@@ -52,21 +51,27 @@ export async function assertAcceptanceObjectReadable(
   const discovered = await client.discover({ ...caller, query_only: true });
   const readable = declared.some(reader => discovered.some(view =>
     view.capability_id === reader.capability_id
-    && view.version === reader.version
     && view.provider.provider_id === subject.provider_id
     && view.availability.available));
   if (!readable) throw new ActionError("actions.forbidden", "没有读取原对象的权限");
 }
 
 function checkEvidence(requestId: string, itemId: string, check: AcceptanceCheck, owner: Extract<ReviewTarget["owner"], { kind: "system"; scope: "project" }>): ReviewEvidence {
-  const passed = check.verdict === "supports" && (check.tier === "machine_checked" || check.tier === "peer_reviewed") && check.gap === null;
+  const commandReceipts = check.evidence.flatMap(ref =>
+    ref.kind === "command_receipt" ? [{ run_id: ref.run_id, call_id: ref.call_id }] : [],
+  );
   return {
-    tier: passed ? check.tier : "self_reported",
+    kind: "check",
     target: {
       owner,
       subject: { kind: "acceptance_check", id: `${requestId}:${itemId}:${check.kind}` },
-      version: digest([check.requirement_version, check.checked_version, check.verdict, check.tier, check.gap, check.method, check.observed, check.evidence]),
+      version: digest([check.requirement_version, check.checked_version, check.verdict, check.gap, check.method, check.observed, check.evidence, check.reported_by]),
     },
+    reported_by: check.reported_by,
+    method: check.method,
+    verdict: check.verdict,
+    gap: check.gap,
+    ...(commandReceipts.length > 0 ? { command_receipts: commandReceipts } : {}),
   };
 }
 
@@ -109,7 +114,7 @@ export function buildAcceptanceReviewOffer(
       const committed = findCommitted(item.decision.decision_id);
       if (committed && committed.actor_id === actorId && committed.review.requirements.some(accepted =>
         accepted.disposition === "accepted" && accepted.id === item.id && accepted.version === String(item.version) && same(accepted.target, reqTarget))) {
-        evidence.push({ tier: "person_accepted", target: reqTarget, decision: { reference: committed.reference, decision_id: committed.decision_id } });
+        evidence.push({ kind: "person_decision", target: reqTarget, decision: { reference: committed.reference, decision_id: committed.decision_id } });
       }
     }
     return { id: item.id, version: String(item.version), target: reqTarget, statement: item.statement, requires_person: item.requires_person, evidence };
@@ -133,7 +138,7 @@ export function buildAcceptanceReviewOffer(
     },
     ...open.map(item => ({
       id: `accept:${item.id}`,
-      label: { literal: `认可「${(item.part ?? item.statement).slice(0, 40)}」` },
+      label: { literal: `认可「${item.part ?? item.statement}」` },
       accepts: [item.id],
       returns: [] as readonly string[],
       availability: { available: true as const },
@@ -220,16 +225,13 @@ export function assistantLineAcceptance(ports: {
       const openByWork = new Map<string, StoredWork>();
       const project = await ports.projectReference(projectId);
       await withProjectAcceptance(ports.localHost, project, service => {
-        for (let at = 0; at < subjects.length; at += ACCEPTANCE_READ_MAX) {
-          const part = subjects.slice(at, at + ACCEPTANCE_READ_MAX);
-          const { views } = service.read({ project_id: projectId, actor_id: LOCAL_PERSON_ACTOR_ID, person: true, session: null }, { subjects: part.map(item => item.subject) });
-          part.forEach((item, index) => {
-            const view = views[index]!;
-            if (view.version !== null && view.requirements.some(req => req.stands_on !== null && req.person === "pending" && req.recheck !== "returned")) {
-              openByWork.set(item.work.work_id, item.work);
-            }
-          });
-        }
+        const { views } = service.read({ project_id: projectId, actor_id: LOCAL_PERSON_ACTOR_ID, person: true, session: null }, { subjects: subjects.map(item => item.subject) });
+        subjects.forEach((item, index) => {
+          const view = views[index]!;
+          if (view.version !== null && view.requirements.some(req => req.stands_on !== null && req.person === "pending" && req.recheck !== "returned")) {
+            openByWork.set(item.work.work_id, item.work);
+          }
+        });
       });
       if (!openByWork.size) return new Map();
       const assertCurrent = () => {
@@ -248,7 +250,6 @@ export function assistantLineAcceptance(ports: {
       return out;
     },
     async decide(work, input, boundary, rawCaller) {
-      if (!work.project_ref) return false;
       const project = work.project_ref;
       const userAction = rawCaller?.user_action;
       if (!hasProtectedWebAction(userAction)) throw new ActionError("actions.forbidden", "这项操作需要在本人决定入口批准原请求");

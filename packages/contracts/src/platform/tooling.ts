@@ -1,5 +1,4 @@
 /** Generated as the F2 contract-only workspace boundary. */
-import type { ContractDescriptor } from "./package.js";
 import type { PluginInstanceRecord } from "./plugin.js";
 import type { ArtifactVersionRecord } from "../modules/artifacts.js";
 import type { ConnectorHealth, ConnectorPollResult } from "../services/connector-host.js";
@@ -8,8 +7,8 @@ import type { ConnectorHealth, ConnectorPollResult } from "../services/connector
 export interface PluginDevelopmentInput {
   directory: string;
   project_id: string;
-  grants: string[];
-  allow_unsigned_development: true;
+  /** Left out, every permission the Manifest declares (install means grant, user decision 2026-11-28). */
+  grants?: string[];
   /** The language this run renders in: left out, `ui.locales.default`; one outside `ui.locales.available` is refused. The run reads it from slice T8 (specs/font-and-skin-system/a-section-contract.md §8.3). */
   locale?: string;
 }
@@ -20,11 +19,3 @@ export interface PluginDevelopmentResult {
   artifacts: ArtifactVersionRecord[];
   rendered_ui: Array<{ contribution_id: string; surface: string; html: string }>;
 }
-
-export const platformToolingContract = {
-  contractId: "io.molis.work.platform.tooling.v1",
-  kind: "platform",
-  schemaVersion: 1,
-  maturity: "contract-only",
-  ssot: "docs/platform/CONTRACTS-AND-OPERATIONS.md",
-} as const satisfies ContractDescriptor;

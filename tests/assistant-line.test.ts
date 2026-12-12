@@ -20,16 +20,16 @@ function harness() {
     project_ref: { project_id: "p1", storage_key: "memory:p1" }, ...more });
   const delegated = (node: string) => ({ delegated_by: { taskboard_id: "g-chat", node_id: node, title: "起草通知", acceptance: "完成" } });
   const works: Works = [
-    // A question asked and answered: the conversation stays, and is not on the line.
+    // A question asked and answered: the completed conversation is a recent event while it falls within the window.
     { work: base("chat", "今天周几", 50), state: "completed" },
     // A reply into someone's comment thread: never an event or a task.
     { work: base("thread", "评论里的讨论", 51, { reply_target: { provider_id: "docs", subject_kind: "doc", subject_id: "d1", thread_id: "th1", title: "方案文档" } }), state: "running" },
     { work: base("report", "季度报告", 40), state: "completed" },
     { work: base("plan", "发布计划", 45), state: "waiting-input" },
-    { work: base("errand", "查一下汇率", 46, { ...delegated("p-1"), character: { artifact_id: "character:project:editor", version: 2, title: "严格的编辑" } }), state: "running" },
+    { work: base("errand", "查一下汇率", 46, { ...delegated("p-1"), character: { character_id: "editor", ref: { kind: "project", member_id: "editor" }, title: "严格的编辑" } }), state: "running" },
     { work: base("tracked", "整理访谈", 47, { ...delegated("p-2"), line_event: true }), state: "waiting-review",
-      reviews: [{ review_id: "r1", version: "v-r1", decisions: { approve: { available: true }, reject: { available: true } }, kind: "business", run_id: "run-1", summary: "把访谈整理成三段", fields: [{ label: "标题", value: "访谈纪要" }, { label: "正文", value: "三段" }], requested_at: at(47) },
-        { review_id: "r2", version: "v-r2", decisions: { approve: { available: true }, reject: { available: true } }, kind: "file", run_id: "run-1", summary: "改 notes.md", fields: [], requested_at: at(47) }] },
+      reviews: [{ review_id: "r1", version: "v-r1", decisions: { approve: { available: true }, reject: { available: true } }, kind: "operation", run_id: "run-1", summary: "把访谈整理成三段", fields: [{ label: "标题", value: "访谈纪要" }, { label: "正文", value: "三段" }], requested_at: at(47) },
+        { review_id: "r2", version: "v-r2", decisions: { approve: { available: true }, reject: { available: true } }, kind: "text-edit", run_id: "run-1", summary: "改 notes.md", fields: [], requested_at: at(47) }] },
     { work: base("for-plan", "补发布说明", 48, { ...delegated("p-3"), serves: [{ kind: ASSISTANT_WORK_KIND, id: "plan" }] }), state: "running" },
     { work: base("done-errand", "查了天气", 30, delegated("p-4")), state: "completed" },
     // Said by the person in a plugin event's tab (specs/work-line §4.4): a work done for that event, not an event of its own.
@@ -51,13 +51,13 @@ function harness() {
     stop: async workId => { stopped.push(workId); },
     decide: async (workId, input) => { decided.push({ work_id: workId, ...input }); },
     // The project's whole table as the person reads it: the Assistant's rows and another provider's, with what can be done to them.
-    table: async project => { tables.push(project); return { issues: [{ source: { capability_id: "broken.tasks", version: 1, provider_id: "broken" }, title: "坏掉的提供方", code: "broken.secret_detail" }], tasks: [
-      { id: "row-1", source: { capability_id: "coding.background.tasks", version: 1, provider_id: "coding" }, origin: { surface: "coding", title: "Coding", icon: "code" }, subject: { kind: "coding_session", id: "s1" }, title: "修登录",
+    table: async project => { tables.push(project); return { issues: [{ source: { capability_id: "broken.tasks", provider_id: "broken" }, title: "坏掉的提供方", code: "broken.secret_detail" }], tasks: [
+      { id: "row-1", source: { capability_id: "coding.background.tasks", provider_id: "coding" }, origin: { surface: "coding", title: "Coding", icon: "code" }, subject: { kind: "coding_session", id: "s1" }, title: "修登录",
         state: "running", step: { text: "跑了 3 项" }, details: [], waiting: false, updated_at: at(48), executor: { kind: "plugin", label: "Coding" }, serves: [{ kind: "coding_session", id: "s1" }], scope: "project",
-        commands: [{ role: "stop", action: { capability_id: "coding.background.stop", version: 1, provider_id: "coding" }, input: { session_id: "s1", task_id: "t1" }, summary: "停止 dev server" }], decisions: [], open: null },
-      { id: "row-2", source: { capability_id: "assistant.background.tasks", version: 1, provider_id: "system.assistant.rules" }, origin: { surface: "assistant", title: "助理", icon: "assistant" }, subject: subject("tracked"), title: "整理访谈",
+        commands: [{ role: "stop", action: { capability_id: "coding.background.stop", provider_id: "coding" }, input: { session_id: "s1", task_id: "t1" }, summary: "停止 dev server" }], decisions: [], open: null },
+      { id: "row-2", source: { capability_id: "assistant.background.tasks", provider_id: "system.assistant.rules" }, origin: { surface: "assistant", title: "助理", icon: "assistant" }, subject: subject("tracked"), title: "整理访谈",
         state: "approval", details: [], waiting: true, updated_at: at(47), executor: { kind: "assistant", label: "助理" }, serves: [subject("tracked")], scope: "project", commands: [],
-        decisions: [{ id: "r1", ask: "把访谈整理成三段", changes: [{ label: "标题", value: "访谈纪要" }], answers: [{ role: "approve", action: { capability_id: "assistant.background.decide", version: 1, provider_id: "system.assistant.rules" }, input: { work_id: "tracked", review_id: "r1", version: "v-r1", decision: "approve" }, summary: "同意" }] }], open: null }] }; },
+        decisions: [{ id: "r1", ask: "把访谈整理成三段", changes: [{ label: "标题", value: "访谈纪要" }], answers: [{ role: "approve", action: { capability_id: "assistant.background.decide", provider_id: "system.assistant.rules" }, input: { work_id: "tracked", review_id: "r1", version: "v-r1", decision: "approve" }, summary: "同意" }] }], open: null }] }; },
   };
   const registration = assistantLineRegistration(() => source);
   let effects = 0;
@@ -86,7 +86,7 @@ test("WLN-37 WLN-39: the Assistant's events and task rows are worded in the read
   assert.equal(step(en, "errand").commands[0]!.summary, "Stop “查一下汇率”", "the person's own words stay as written");
   const text = JSON.stringify(en);
   for (const own of ["查一下汇率", "整理访谈", "发布计划", "补发布说明", "先问预算", "把访谈整理成三段", "访谈纪要", "三段", "改 notes.md", "标题", "正文", "严格的编辑", "起草通知", "核对名单"]) assert.ok(text.includes(own) || !own, own);
-  assert.doesNotMatch(text.replace(/查一下汇率|整理访谈|季度报告|发布计划|补发布说明|先问预算|把访谈整理成三段|访谈纪要|三段|改 notes\.md|标题|正文|严格的编辑|查了天气|起草通知|核对名单/g, ""), /[\u4e00-\u9fff]/, "nothing the Host words is left in Chinese");
+  assert.doesNotMatch(text.replace(/今天周几|查一下汇率|整理访谈|季度报告|发布计划|补发布说明|先问预算|把访谈整理成三段|访谈纪要|三段|改 notes\.md|标题|正文|严格的编辑|查了天气|起草通知|核对名单/g, ""), /[\u4e00-\u9fff]/, "nothing the Host words is left in Chinese");
 });
 
 test("WLN-37: the Assistant registers its events and tasks by the same typed actions as any plugin, on its own provider", () => {
@@ -102,13 +102,14 @@ test("WLN-37: the Assistant registers its events and tasks by the same typed act
   assert.equal(harness().registration.definitions.length, Object.keys(A).length + 1, "and the reading copy of the task table for its own Agent");
 });
 
-test("WLN-37 WLN-38: a conversation is on the line while something in it is under way, waits on the person, or a part it handed out goes on; one that only chatted or has ended is not, nor is a passing errand", async () => {
+test("WLN-37 WLN-38: a conversation is on the line while something in it is under way, waits on the person, or a part it handed out goes on; completed conversations in the window are recent events, while passing errands stay off the line", async () => {
   const { invoke } = harness();
   const answer = await invoke<WorkEventCollection>("assistant.events", WINDOW);
   assert.equal(answer.source.surface, "assistant");
   assert.deepEqual(answer.events.map(event => [event.subject.id, event.placement, event.state, event.needs_attention]),
-    [["plan", "active", "answer", false], ["tracked", "active", "approval", false], ["drafting", "active", "done", false]]);
-  // Whatever the window, the same: the line is what goes on now, not what ended in it.
+    [["chat", "occurred", "done", false], ["report", "occurred", "done", false], ["plan", "active", "answer", false], ["tracked", "active", "approval", false], ["drafting", "active", "done", false]]);
+  assert.deepEqual(answer.events.filter(event => event.event_kind === "work-finished").map(event => event.subject.id), ["chat", "report", "drafting"]);
+  // Later windows keep ongoing work, but leave completed conversations behind.
   const later = await invoke<WorkEventCollection>("assistant.events", { from: "2026-11-15T00:00:00.000Z", to: "2026-11-16T00:00:00.000Z", now: "2026-11-15T09:00:00.000Z" });
   assert.deepEqual(later.events.map(event => event.subject.id), ["plan", "tracked", "drafting"]);
 });
@@ -210,7 +211,7 @@ test("S-49 WLN-39: the Assistant's own round reads its project's task table as a
   const { invoke, tables } = harness();
   const T = ASSISTANT_TASK_TABLE_ACTION;
   assert.deepEqual([T.action.audiences, T.action.kind, T.action.effect, T.action.scope], [["agent"], "query", "read", "project"], "offered to Agents only, a read, in a project");
-  const round = (more: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: "local-person", actor_kind: "runtime", project_id: "p1", audience: "agent", principal: { kind: "assistant" }, permissions: [], skill_round: { consumer: "assistant", named: [] }, ...more });
+  const round = (more: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: "local-person", project_id: "p1", audience: "agent", principal: { kind: "assistant" }, permissions: [], skill_round: { consumer: "assistant", named: [] }, ...more });
   const table = await invoke<{ tasks: Array<Record<string, unknown>>; unreadable: string[] }>(T.capability_id, {}, round());
   assert.deepEqual(table, { unreadable: ["坏掉的提供方"], tasks: [
     { subject: { kind: "coding_session", id: "s1" }, title: "修登录", state: "running", step: "跑了 3 项", waiting: false, who: "Coding", from: "Coding", serves: [{ kind: "coding_session", id: "s1" }], asks: [], updated_at: at(48) },

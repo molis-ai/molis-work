@@ -1,5 +1,5 @@
 import {
-  servicesEvaluationContract,
+  EVALUATION_RULES_REVISION,
   type EvaluationDeterministicRule,
   type EvaluationEvaluatorRule,
   type EvaluationEvidencePointer,
@@ -627,6 +627,11 @@ function evalEvaluatorRule(rule: EvaluationEvaluatorRule, stage: EvaluationExpec
       return { verdict: "failed", unknownReasons: [], rationale: `[${rule.evaluator_id}@${rule.evaluator_version}] 记录结局均不在可接受集合内`, pointers: pointersFor(ctx.records, ctx.evidenceByRecord) };
     }
   }
+  if (!textVerdict && !rule.required_facts?.length && !rule.forbidden_facts?.length && !rule.required_skill_ids?.length
+    && !rule.expected_posture && !rule.acceptable_outcomes?.length) {
+    return { verdict: "unknown", unknownReasons: ["awaiting_human_review"], pointers: pointersFor(ctx.records, ctx.evidenceByRecord),
+      rationale: "这条准则只有文字说明，需要人工核对" };
+  }
   const textRecordIds = new Set(textVerdict?.pointers.map(pointer => pointer.record_id));
   const variationNote = variations.length > 0 ? `（容许等价变化：${variations.join("、")}）` : "";
   return {
@@ -669,7 +674,7 @@ function applyRequiredEvidenceGuard(expectation: EvaluationExpectation, raw: Raw
 }
 
 export function evaluateExpectation(expectation: EvaluationExpectation, ctx: RuleEvaluationContext): EvaluationExpectationResult {
-  const schemaRevision = String(servicesEvaluationContract.schemaVersion);
+  const rulesRevision = String(EVALUATION_RULES_REVISION);
   if (expectation.source === "human_reference") {
     const pointers = pointersFor(ctx.records, ctx.evidenceByRecord);
     const reasons: readonly EvaluationUnknownReason[] = expectation.required_evidence && !hasResolvedEvidence(pointers)
@@ -680,7 +685,7 @@ export function evaluateExpectation(expectation: EvaluationExpectation, ctx: Rul
       stage: expectation.stage,
       source: "human_reference",
       rule_id: expectation.rule.reference_id,
-      rule_version: schemaRevision,
+      rule_version: rulesRevision,
       automated_verdict: "unknown",
       effective_verdict: "unknown",
       verdict_source: "automated",
@@ -711,7 +716,7 @@ export function evaluateExpectation(expectation: EvaluationExpectation, ctx: Rul
     stage: expectation.stage,
     source: "deterministic",
     rule_id: `deterministic.${expectation.rule.check}`,
-    rule_version: schemaRevision,
+    rule_version: rulesRevision,
     automated_verdict: raw.verdict,
     effective_verdict: raw.verdict,
     verdict_source: "automated",

@@ -1,3 +1,4 @@
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { ArtifactOrigin, ArtifactReference, ArtifactVersionRecord, RegisterArtifactVersionInput } from "@molis-ai/molis-work-contracts/modules/artifacts";
 
 import { normalizeArtifactMetadata } from "./content.js";
@@ -46,10 +47,10 @@ function originOf(value: unknown): ArtifactOrigin {
 function traceOf(value: unknown): ArtifactReference[] {
   if (value === undefined) return [];
   if (!Array.isArray(value)) throw artifactErrors["artifacts.artifact.input_invalid"]("trace 必须是过程项引用的列表", { path: "trace" });
-  return value.map((item: { artifact_id?: unknown; version?: unknown } | null, index) => ({
-    artifact_id: requiredText(item?.artifact_id, `trace[${index}].artifact_id`),
-    version: positiveInteger(item?.version, `trace[${index}].version`),
-  }));
+  return value.map((item: { version_uuid?: unknown } | null, index) => {
+    if (!isUuid(item?.version_uuid)) throw artifactErrors["artifacts.artifact.input_invalid"](`trace[${index}] 要写过程项的版本编号`, { path: `trace[${index}].version_uuid` });
+    return { version_uuid: item.version_uuid };
+  });
 }
 
 function boundedText(value: unknown, path: string, limit: number): string {

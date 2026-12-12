@@ -19,8 +19,8 @@ export const ASSISTANT_PROMPTS: AgentPromptText[] = [
   { prompt_id: "assistant-base", version: 7, layer: "base", ...promptBody("assistant-base") },
   { prompt_id: "assistant-work", version: 5, layer: "role", ...promptBody("assistant-work") },
   { prompt_id: "assistant-delegated", version: 2, layer: "role", ...promptBody("assistant-delegated") },
-  { prompt_id: "assistant-compaction", version: 2, ...promptBody("assistant-compaction") },
-  { prompt_id: "assistant-ending-review", version: 3, ...promptBody("assistant-ending-review") },
+  { prompt_id: "assistant-compaction", version: 3, ...promptBody("assistant-compaction") },
+  { prompt_id: "assistant-ending-review", version: 4, ...promptBody("assistant-ending-review") },
 ];
 
 /**
@@ -28,11 +28,12 @@ export const ASSISTANT_PROMPTS: AgentPromptText[] = [
  * work's scope, queries directly and commands under the effect policy.
  */
 export const ASSISTANT_AGENT: AgentManifest = {
-  prompts: [{ prompt_id: "assistant-thread", version: 2, layer: "base" }, { prompt_id: "assistant-base", version: 7, layer: "base" }, { prompt_id: "assistant-work", version: 5, layer: "role" }, { prompt_id: "assistant-delegated", version: 2, layer: "role" }, { prompt_id: "assistant-compaction", version: 2 }, { prompt_id: "assistant-ending-review", version: 3 }],
+  prompts: [{ prompt_id: "assistant-thread", version: 2, layer: "base" }, { prompt_id: "assistant-base", version: 7, layer: "base" }, { prompt_id: "assistant-work", version: 5, layer: "role" }, { prompt_id: "assistant-delegated", version: 2, layer: "role" }, { prompt_id: "assistant-compaction", version: 3 }, { prompt_id: "assistant-ending-review", version: 4 }],
   // A long work keeps what it needs when its history grows past the window: the runtime picks passages, it never rewrites them.
   // The runtime counts the whole context, this round's lookups and readings included: at 16,000 almost every first round
   // (25–33k with its capability lookups) paid for a compaction it did not need.
-  compaction: { prompt_id: "assistant-compaction", above_tokens: 48_000 },
+  // 48,000 is 40% of the runtime's default window; a model whose window is filled in is compacted at 40% of that.
+  compaction: { prompt_id: "assistant-compaction", above_tokens: 48_000, window_ratio: 0.4 },
   ending_review: { prompt_id: "assistant-ending-review" },
   roles: [{ role_id: "thread-reply", name: "评论中的个人助理", workspace: "business", execution: "read-only", prompts: ["assistant-thread"], host_tools: [] }, {
     role_id: ASSISTANT_ROLE_ID, name: "个人工作助理", workspace: "business", execution: "operate",

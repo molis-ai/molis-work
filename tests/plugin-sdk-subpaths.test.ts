@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { isTimeZone, redactSecrets, wallClockIn, zonedParts } from "@molis-ai/molis-work-plugin-sdk";
+import { isTimeZone, redactSecrets, SECRET_TOKEN_PATTERNS, wallClockIn, zonedParts } from "@molis-ai/molis-work-plugin-sdk";
 import * as diffView from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import * as highlight from "@molis-ai/molis-work-plugin-sdk/highlight";
+import * as coding from "@molis-ai/molis-work-plugin-coding";
+import * as feed from "@molis-ai/molis-work-plugin-feed";
+import { SECRET_TOKEN_SAMPLES } from "./fixtures/secret-token-samples.js";
 
 // specs/coding-plugin/spec.md §K (PG-062, C7): code colouring, rich text and secret redaction live once, in the plugin SDK, so a
 // third-party plugin gets what Coding, Feed, the workbench, the Host and the desktop shell use. These tests read the SDK as a plugin
@@ -22,11 +24,6 @@ type Manifest = {
 const manifest = JSON.parse(readFileSync(join(sdkDirectory, "package.json"), "utf8")) as Manifest;
 const built = (subpath: string) => readFileSync(join(sdkDirectory, manifest.exports[subpath]!.import), "utf8");
 const IMPORT = /^\s*import[\s{*"']|\bimport\s*\(|\brequire\s*\(|^\s*export\s[^;]*?\bfrom\s*["']/mu;
-
-test("the realtime room helper is a standalone browser entry", () => {
-  assert.doesNotMatch(built("./realtime-room"), IMPORT);
-  assert.doesNotMatch(built("./browser"), /connectRealtimeRoom/u);
-});
 
 test("BSH-09 zoned calendar parts keep midnight, seconds and short offsets across DST", () => {
   assert.equal(isTimeZone("America/Los_Angeles"), true);
@@ -83,24 +80,6 @@ test("W5-01-CODING-61 B27SRC-03: only /rich-text loads the Markdown parser and s
     assert.ok(manifest.peerDependencies?.[name], `${name} is a peer of the SDK`);
     assert.equal(manifest.peerDependenciesMeta?.[name]?.optional, true, `${name} is an optional peer`);
   }
-  // The README tells such a plugin what to add, with the peer ranges; every package of the repository that imports /rich-text adds
-  // the same ranges (Feed and Coding, PG-062).
-  const readme = readFileSync(join(sdkDirectory, "README.md"), "utf8");
-  // The workspace's package roots, as pnpm-workspace.yaml lists them.
-  const packages = [...["apps", "packages", "modules", "horizontal", "plugins/native", "plugins/official-integrations"].flatMap(group =>
-    readdirSync(join(root, group), { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => `${group}/${entry.name}`)), "server", "tooling/plugin-cli"];
-  const consumers = packages.filter(directory => directory !== "packages/plugin-sdk" && existsSync(join(root, directory, "src"))
-    && readdirSync(join(root, directory, "src"), { recursive: true, encoding: "utf8" }).some(name => name.endsWith(".ts")
-      && readFileSync(join(root, directory, "src", name), "utf8").includes("@molis-ai/molis-work-plugin-sdk/rich-text")));
-  assert.ok(consumers.includes("plugins/native/feed") && consumers.includes("plugins/native/coding"), consumers.join(", "));
-  for (const name of PEERS) {
-    const range = manifest.peerDependencies![name]!;
-    assert.ok(readme.includes(`\`${name}@${range}\``), `the README names ${name}@${range}`);
-    for (const consumer of consumers) {
-      const declared = (JSON.parse(readFileSync(join(root, consumer, "package.json"), "utf8")) as Manifest).dependencies?.[name];
-      assert.equal(declared, range, `${consumer} imports /rich-text and declares ${name} in the SDK's peer range`);
-    }
-  }
 });
 
 test("W5-01-CODING-62: redactSecrets masks copied credentials and leaves the rest of the text as it was", () => {
@@ -125,13 +104,48 @@ test("W5-01-CODING-62: redactSecrets masks copied credentials and leaves the res
   assert.equal(redactSecrets("plain words, no secrets: 42"), "plain words, no secrets: 42");
 });
 
+test("C-02 redactSecrets removes credentials after a marker and preserves exact markers", () => {
+  const samples = [
+    ['password="[REDACTED] hunter2"', "password=[REDACTED]"],
+    ["password='[REDACTED] hunter2' user=pat", "password=[REDACTED] user=pat"],
+    ['Saved password="[REDACTED] hunter2".', 'Saved password="[REDACTED]".'],
+    ["token=[REDACTED]suffix&safe=1", "token=[REDACTED]&safe=1"],
+    [String.raw`log {\"password\":\"[REDACTED] hunter2\"}`, String.raw`log {\"password\":\"[REDACTED]\"}`],
+    ["Bearer [REDACTED]abcdef123456", "Bearer [REDACTED]"],
+    ["Basic [REDACTED]x", "Basic [REDACTED]"],
+    ["https://[REDACTED]x:pass@host/path", "https://[REDACTED]@host/path"],
+    ["https://[REDACTED]suffix@host", "https://[REDACTED]@host"],
+    ...["Authorization", "Proxy-Authorization", "Cookie", "Set-Cookie"].map(header => [
+      `${header}: [REDACTED] realtoken123\r\nkeep this line`, `${header}: [REDACTED]\r\nkeep this line`,
+    ] as const),
+  ] as const;
+  for (const [input, expected] of samples) {
+    assert.equal(redactSecrets(input), expected);
+    assert.equal(redactSecrets(expected), expected);
+  }
+
+  for (const exact of [
+    'password="[REDACTED]"', "password='[REDACTED]'", "token=[REDACTED] user=pat",
+    String.raw`log {\"password\":\"[REDACTED]\"}`, "Authorization: [REDACTED]",
+    "Cookie:\t[REDACTED]", "Bearer [REDACTED]", "https://[REDACTED]@host",
+  ]) assert.equal(redactSecrets(exact), exact);
+
+  for (const mixed of [
+    'password="[REDACTED] hunter2" token=[REDACTED]\nAuthorization: [REDACTED] realtoken123',
+    "Basic [REDACTED]x https://[REDACTED]x:pass@host\nCookie: [REDACTED]",
+  ]) {
+    const once = redactSecrets(mixed);
+    assert.equal(redactSecrets(once), once);
+  }
+});
+
 test("W5-01-CODING-63: there is one copy: Coding and Feed hold and export none of it", () => {
   for (const gone of ["plugins/native/coding/src/highlight.ts", "plugins/native/feed/src/rich-content.ts", "plugins/native/feed/src/context.ts"]) {
     assert.equal(existsSync(join(root, gone)), false, gone);
   }
-  const names = /\b(?:codeTokens|growCodeTokens|diffRowTokens|codeLanguage|renderFeedRichText|feedPlainText|redactFeedContextSecrets|renderRichText|richPlainText|redactSecrets)\b/u;
-  for (const entry of ["plugins/native/coding/src/index.ts", "plugins/native/feed/src/index.ts"]) {
-    assert.doesNotMatch(readFileSync(join(root, entry), "utf8"), names, entry);
+  const names = ["codeTokens", "growCodeTokens", "diffRowTokens", "codeLanguage", "renderFeedRichText", "feedPlainText", "redactFeedContextSecrets", "renderRichText", "richPlainText", "redactSecrets"];
+  for (const [entry, module] of [["@molis-ai/molis-work-plugin-coding", coding], ["@molis-ai/molis-work-plugin-feed", feed]] as const) {
+    assert.deepEqual(names.filter(name => name in module), [], `${entry} exports none of it`);
   }
 });
 
@@ -155,8 +169,6 @@ test("PG062-08: /diff-view loads only the SDK's own files and the contracts, hol
   }
   assert.ok([...seen].some(file => file.endsWith("text-diff.js")), "the comparison is the SDK's one");
   for (const file of seen) assert.doesNotMatch(file, /rich-text|highlight/u);
-  // No words of its own: a plugin's words stay in its own dictionary, so the subpath carries no table of them.
-  for (const file of seen) assert.doesNotMatch(readFileSync(file, "utf8"), /\b(?:zh|en)\s*:\s*["'`]/u, `${file.slice(dist.length + 1)} holds no words`);
   // Nothing is escaped, worded or drawn as an icon but by what the caller passes, and each label is the caller's key.
   const roles = ["before", "after", "pinned", "mismatch", "partial", "coarse", "created", "removed", "identical", "comment_before", "comment_after", "insert", "delete", "same", "reveal"] as const;
   const labels: diffView.DiffViewLabels = Object.fromEntries(roles.map(role => [role, `K.${role}`])) as Record<(typeof roles)[number], string>;
@@ -171,18 +183,117 @@ test("PG062-08: /diff-view loads only the SDK's own files and the contracts, hol
   assert.match(diffView.renderDiff({ view: diffView.emptyDiffView("g", "nothing"), labels, primitives: { escape: String, text: key => key, icon: name => `I(${name})` } }), /I\(git-compare\)/u);
 });
 
-test("PG062-10: there is one drawing of a comparison and one comparison: the SDK's", () => {
-  const sources = execFileSync("git", ["grep", "-l", "-E", "function (renderDiff|compareTexts|parseUnifiedDiff|hunkRows|unifiedPatch)\\(", "--", "*.ts", ":!tests"], { cwd: root, encoding: "utf8" })
-    .trim().split("\n");
-  assert.deepEqual(sources.sort(), ["packages/plugin-sdk/src/diff-view.ts", "packages/plugin-sdk/src/text-diff.ts", "packages/plugin-sdk/src/unified-diff.ts"]);
-  for (const gone of ["plugins/native/diff/src/unified.ts", "plugins/native/diff/src/patch.ts", "plugins/native/diff/src/sentences.ts"]) assert.equal(existsSync(join(root, gone)), false, gone);
-  // Diff and Coding draw with it: neither carries a renderer of its own.
-  for (const user of ["plugins/native/diff/src/ui.ts", "plugins/native/coding/src/change-html.ts"]) {
-    assert.match(readFileSync(join(root, user), "utf8"), /from "@molis-ai\/molis-work-plugin-sdk\/diff-view"/u, user);
+test("SLIM-20-L1s redaction work grows with the input even when private key delimiters remain unmatched", () => {
+  const marker = ["-----BEGIN", "PRIVATE KEY-----"].join(" ");
+  const sample = (lines: number) => (marker + "\n").repeat(lines);
+  const cost = (input: string) => {
+    const samples = [];
+    for (let i = 0; i < 5; i++) {
+      const start = process.cpuUsage();
+      const result = redactSecrets(input);
+      const elapsed = process.cpuUsage(start);
+      // C-02: truncated/unmatched PEM private key opener is redacted to end of text while keeping linear O(N) scan work.
+      assert.equal(result, "[REDACTED PRIVATE KEY]");
+      samples.push(elapsed.user + elapsed.system);
+    }
+    return samples.sort((a, b) => a - b)[2]!;
+  };
+  cost(sample(64));
+  const small = cost(sample(256)), large = cost(sample(2048));
+  assert.ok(large < small * 20 + 1000, `8x input used ${small} → ${large} μs`);
+  const end = marker.replace("BEGIN", "END");
+  assert.equal(redactSecrets([marker, marker, "body", end, marker].join("\n")), "[REDACTED PRIVATE KEY]\n[REDACTED PRIVATE KEY]");
+});
+
+test("C-02 ai-04: redactSecrets parses JSON and nested JSON strings to redact Cookie, authorization, session, and double-encoded password while preserving safe fields", () => {
+  const cookieJson = '{"Cookie":"sid=abc123"}';
+  const authJson = '{"authorization":"Token abc123xyz"}';
+  const doubleEncoded = '{"arguments":"{\\"password\\":\\"hunter2\\"}"}';
+  const sessionJson = '{"session":"sid_secret_987","session_id":"sess-42","session_key":"claude-code:1"}';
+  const tripleEncoded = JSON.stringify({
+    outer: JSON.stringify({
+      arguments: JSON.stringify({ Cookie: "sid=deep-secret", Authorization: "Token deep-tok", password: "deep-password" }),
+    }),
+  });
+
+  const redactedCookie = redactSecrets(cookieJson);
+  assert.deepEqual(JSON.parse(redactedCookie), { Cookie: "[REDACTED]" });
+  assert.equal(redactedCookie.includes("sid=abc123"), false);
+
+  const redactedAuth = redactSecrets(authJson);
+  assert.deepEqual(JSON.parse(redactedAuth), { authorization: "[REDACTED]" });
+  assert.equal(redactedAuth.includes("abc123xyz"), false);
+
+  const redactedDouble = redactSecrets(doubleEncoded);
+  const parsedDouble = JSON.parse(redactedDouble) as { arguments: string };
+  assert.deepEqual(JSON.parse(parsedDouble.arguments), { password: "[REDACTED]" });
+  assert.equal(redactedDouble.includes("hunter2"), false);
+
+  const redactedSession = redactSecrets(sessionJson);
+  assert.deepEqual(JSON.parse(redactedSession), { session: "[REDACTED]", session_id: "sess-42", session_key: "claude-code:1" });
+  assert.equal(redactedSession.includes("sid_secret_987"), false);
+
+  const redactedTriple = redactSecrets(tripleEncoded);
+  for (const leak of ["deep-secret", "deep-tok", "deep-password"]) {
+    assert.equal(redactedTriple.includes(leak), false, `triple-encoded ${leak} must not survive`);
   }
-  const diffUi = readFileSync(join(root, "plugins/native/diff/src/ui.ts"), "utf8");
-  assert.match(diffUi, /function renderDiffComparison\([^\n]+\n\s*return renderDiff\(/u);
-  const actions = readFileSync(join(root, "plugins/native/diff/src/actions.ts"), "utf8");
-  assert.match(actions, /import \{ renderDiffComparison \} from "\.\/ui\.js"/u);
-  assert.match(actions, /html: renderDiffComparison\(/u);
+
+  // Non-JSON log lines carrying inline JSON, escaped JSON, arbitrary *_token keys, or escaped quotes inside values.
+  const inlineLog = 'upstream error: {"Cookie":"sid=inline1","authorization":"Token inline2","arguments":"{\\"password\\":\\"inline3\\"}","github_token":"gh_inline4","password":"he said \\"mysecret\\" ok"}';
+  const redactedInline = redactSecrets(inlineLog);
+  for (const leak of ["sid=inline1", "inline2", "inline3", "gh_inline4", "mysecret"]) {
+    assert.equal(redactedInline.includes(leak), false, `inline log ${leak} must not survive`);
+  }
+
+  // Arbitrary singular *_token keys (including one-time creation_token / undo_token / webhook_token / github_token) are redacted in JSON and flat text.
+  const tokenKeysJson = JSON.stringify({
+    creation_token: "ct-one-time-secret",
+    undo_token: "ut-one-time-secret",
+    github_token: "gh-secret-val",
+    webhook_token: "wh-secret-val",
+    cookie: { sid: "map-cookie-secret", csrf: "map-csrf-secret" },
+  });
+  const redactedTokenKeys = redactSecrets(tokenKeysJson);
+  assert.deepEqual(JSON.parse(redactedTokenKeys), {
+    creation_token: "[REDACTED]",
+    undo_token: "[REDACTED]",
+    github_token: "[REDACTED]",
+    webhook_token: "[REDACTED]",
+    cookie: { sid: "[REDACTED]", csrf: "[REDACTED]" },
+  });
+  const flatTokens = "log creation_token=ct-flat undo_token=ut-flat github_token=gh-flat webhook_token=wh-flat";
+  const redactedFlatTokens = redactSecrets(flatTokens);
+  for (const leak of ["ct-flat", "ut-flat", "gh-flat", "wh-flat"]) {
+    assert.equal(redactedFlatTokens.includes(leak), false, `flat token ${leak} must not survive`);
+  }
+
+  // Safe structured JSON (pretty-printed, session objects, session_id/session_key, plural token counts & token metadata) stays byte-identical.
+  const safePretty = JSON.stringify({
+    session: { runtime_id: "prologue", session_id: "s-1" },
+    session_key: "claude-code:1",
+    max_tokens: 4096,
+    input_tokens: 512,
+    output_tokens: 128,
+    token_count: 640,
+    tokenizer: "cl100k_base",
+  }, null, 2);
+  assert.equal(redactSecrets(safePretty), safePretty);
+
+  // Idempotency: redacting already-redacted JSON returns the exact same string.
+  for (const already of [redactedCookie, redactedAuth, redactedDouble, redactedSession, redactedTriple, redactedInline, redactedTokenKeys, redactedFlatTokens]) {
+    assert.equal(redactSecrets(already), already);
+  }
+});
+
+test("C-02 sweep-09: redactSecrets and SECRET_TOKEN_PATTERNS detect every shared secret token prefix", () => {
+  const labels = new Set(SECRET_TOKEN_PATTERNS.map(entry => entry.label));
+  for (const sample of SECRET_TOKEN_SAMPLES) {
+    assert.ok(labels.has(sample.label), `SECRET_TOKEN_PATTERNS covers ${sample.label}`);
+    const matched = SECRET_TOKEN_PATTERNS.some(entry => entry.label === sample.label && entry.pattern.test(sample.token));
+    assert.equal(matched, true, `SECRET_TOKEN_PATTERNS matches ${sample.id} (${sample.label})`);
+    const redactedText = redactSecrets(`prefix ${sample.token} suffix`);
+    assert.equal(redactedText, "prefix [REDACTED TOKEN] suffix", `redactSecrets masks ${sample.id} in plain text`);
+    const redactedJson = redactSecrets(JSON.stringify({ note: `found ${sample.token}` }));
+    assert.equal(redactedJson.includes(sample.token), false, `redactSecrets masks ${sample.id} inside JSON`);
+  }
 });

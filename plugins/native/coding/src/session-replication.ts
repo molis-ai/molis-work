@@ -1,3 +1,6 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { refreshCodingSavedHistory } from "./saved-history.js";
+import type { PluginSyncProjector } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { syncSection, syncSectionsDeclaration } from "@molis-ai/molis-work-plugin-sdk";
 import type { SyncSectionsDefinition, SyncTrackedTable } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { defineErrorCodes } from '@molis-ai/molis-work-contracts/platform/actions';
@@ -10,16 +13,17 @@ import {validateCodingInputs} from './inputs.js';
 
 export const CODING_CONTENT_REPLICA_ID='coding_content';
 const errors=defineErrorCodes('coding',{sync_invalid:'invalid',sync_active:'unavailable'});
-const sessionColumns=['session_id','title','state','archived','goal_id','runtime_id','runtime_session_id','created_at','updated_at','steps_json','background_json'];
+const sessionColumns=['session_id','title','delegated','state','archived','goal_id','runtime_id','runtime_session_id','created_at','updated_at','steps_json','background_json'];
 const privateColumns=['state','runtime_id','runtime_session_id','steps_json','background_json'] as const;
 const invalid=():never=>{throw errors.sync_invalid('编码会话同步内容或归属无效');};
-const text=(value:unknown,max=200):value is string=>typeof value==='string'&&!!value.trim()&&value.length<=max;
+const nonblank=(value:unknown):value is string=>typeof value==='string'&&!!value.trim();
+const text=(value:unknown,max=200):value is string=>nonblank(value)&&value.length<=max;
 const stamp=(value:unknown)=>typeof value==='string'&&Number.isFinite(Date.parse(value));
 function portablePlan(input:string):CodingPlanDraft{
   const value:unknown=JSON.parse(input);if(!value||typeof value!=='object'||Array.isArray(value))invalid();
   const draft=value as CodingPlanDraft;
   if(!Number.isSafeInteger(draft.revision)||draft.revision<0||!draft.source||typeof draft.source!=='object'
-    ||!text(draft.source.session_id)||!text(draft.source.run_id)||typeof draft.source.task!=='string'||draft.source.task.length>100000)invalid();
+    ||!text(draft.source.session_id)||!text(draft.source.run_id)||typeof draft.source.task!=='string')invalid();
   return {revision:0,content:parseCodingPlan(draft.content),source:{session_id:draft.source.session_id,run_id:draft.source.run_id,task:draft.source.task,workspace_path:''},confirmed:null};
 }
 function nextRevision(value:number):number{if(!Number.isSafeInteger(value)||value<0||!Number.isSafeInteger(value+1))invalid();return value+1;}
@@ -40,8 +44,8 @@ export function codingContentReplicationDefinition(validateHistory?:(json:string
     validate(rows){
       if(rows.coding_plan_versions!.length||rows.coding_input_versions!.length)invalid();const ids=new Set<string>();
       for(const row of rows.coding_sessions!){
-        if(!text(row.session_id)||!text(row.title,1000)||row.state!=='idle'||!text(row.runtime_id)
-          ||row.runtime_session_id!==null||row.steps_json!==null||row.background_json!==null||row.archived!==0&&row.archived!==1
+        if(!text(row.session_id)||!nonblank(row.title)||row.state!=='idle'||!text(row.runtime_id)
+          ||row.runtime_session_id!==null||row.steps_json!==null||row.background_json!==null||row.archived!==0&&row.archived!==1||row.delegated!==0&&row.delegated!==1
           ||row.goal_id!==null&&!text(row.goal_id)||!stamp(row.created_at)||!stamp(row.updated_at))invalid();ids.add(String(row.session_id));
       }
       for(const row of rows.coding_saved_history!){if(!ids.has(String(row.session_id))||typeof row.archive_json!=='string'||!text(row.source_id,500)||!validateHistory)invalid();if(validateHistory!(String(row.archive_json)).sessionId!==row.source_id)invalid();}
@@ -86,4 +90,29 @@ export const codingTracking:readonly SyncTrackedTable[] = ['coding_sessions','co
  table,key:[{scope:'projectId'},{literal:CODING_CONTENT_REPLICA_ID},{scope:'projectId'}],
  ...(table==='coding_sessions'?{updateAny:[{changed:['title','archived','goal_id']},{changed:['state'],where:[{column:'state',op:'in' as const,values:['done','failed','stopped','cancelled']},{column:'runtime_session_id',op:'not-null' as const}]}]}:{}),
 }));
-export const codingSync:PluginSyncDeclaration={protocol_version:1,collections:[{id:'sessions',title:'编码会话与草稿',schema_version: 1,requires:[],tracking:codingTracking,sections:syncSectionsDeclaration(codingSections())}]};
+export const codingSync: PluginSyncDeclaration = {
+  protocol_version: 1,
+  collections: [{
+    id: "sessions", title: "编码会话与草稿", schema_version: 1, requires: [],
+    // R8 owner catalog. These keys, projections and conflict rules describe this collection.
+    adapter: { projection: "owner", conflict: "keep-both", availability: "active" },
+    tracking: codingTracking,
+    sections: syncSectionsDeclaration(codingSections()),
+  }],
+};
+
+/** S-116. Saved histories can be checked and exported only by the running session owner. */
+export const codingSyncProjection: PluginSyncProjector = (_id, scope) => {
+  const { database, savedHistory } = scope.active ?? {};
+  if (!database || !savedHistory) throw new ActionError("actions.unredeemed", "Coding 同步服务或历史导出服务未提供");
+  return { sections: codingSections(json => savedHistory.validate(json)), async prepareUploads() {
+    const key = JSON.stringify([scope.projectId, CODING_CONTENT_REPLICA_ID, scope.projectId]);
+    try {
+      await refreshCodingSavedHistory(database, (runtime, id) => savedHistory.read(runtime, id), scope.authorize, json => savedHistory.validate(json));
+      return [];
+    } catch (error) {
+      scope.authorize();
+      return [{ key, error }];
+    }
+  } };
+};

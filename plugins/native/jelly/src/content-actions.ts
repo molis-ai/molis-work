@@ -1,5 +1,7 @@
+import { pageSize } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { workflowListCursor } from "@molis-ai/molis-work-plugin-sdk";
 import { createHash } from "node:crypto";
-import { bindWorkflowContentHandlers, defineWorkflowContentActions, type ActionHandlerBinding, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindWorkflowContentHandlers, defineWorkflowContentActions, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { jellyErrors } from "./error.js";
 import { jellyNoteTitle } from "./search.js";
@@ -13,20 +15,17 @@ export const jellyContentActions = { ...station, receive: { ...station.receive, 
 
 export function createJellyContentHandlers(stores: JellyStores, ui: JellyRefreshUi): ActionHandlerBinding[] {
   return bindWorkflowContentHandlers(jellyContentActions, {
-    list: () => stores.read(store => {
+    list: (request, caller) => stores.read(store => {
       const caption = tryUiText("jelly.content.caption") ?? "Jelly 随手记";
-      const choices: WorkflowStartItem[] = [];
-      let cursor: string | null = null;
-      do {
-        const page = store.notesPage({ cursor });
-        for (const note of page.items) choices.push({ item_id: note.id, title: jellyNoteTitle(note), caption, at: note.updated_at });
-        cursor = page.next_cursor;
-      } while (cursor !== null);
-      return choices;
+      const size = pageSize(request.page_size, 100);
+      const cursor = workflowListCursor(caller), after = cursor.decode(request.cursor);
+      const rows = store.notes({ after: after ? { at: after[0], item_id: after[1] } : undefined, limit: size + 1 });
+      const items = rows.slice(0, size).map(note => ({ item_id: note.id, title: jellyNoteTitle(note), caption, at: note.updated_at }));
+      return { items, next_cursor: rows.length > size ? cursor.encode(items[items.length - 1]!.at, items[items.length - 1]!.item_id) : null };
     }),
     read: ({ item_id }) => stores.read(store => {
       const note = store.get("note", item_id);
-      if (!note) throw jellyErrors.not_found("随手记已删除");
+      if (!note) throw jellyErrors.not_found("jelly.error.note-deleted", undefined, { key: "jelly.error.note-deleted" });
       return { title: jellyNoteTitle(note), body: note.body, source: "Jelly" };
     }),
     // One delivery is one note: a retried handoff finds the note it made the first time.
@@ -38,7 +37,7 @@ export function createJellyContentHandlers(stores: JellyStores, ui: JellyRefresh
       const sourceLine = url ? (tryUiText("jelly.content.source-url", { value: url }) ?? `来源：${url}`) : "";
       const fromLine = source ? (tryUiText("jelly.content.from-source", { value: source }) ?? `来自：${source}`) : "";
       const text = [body, sourceLine, fromLine].filter(part => part?.trim()).join("\n\n");
-      const note = store.insert("note", { id, title: [...title].slice(0, 500).join(""), body: [...text].slice(0, 200_000).join(""), day: null, revision: 1, created_at: now, updated_at: now, other_title: null, body_marks: [] });
+      const note = store.insert("note", { id, title, body: text, day: null, revision: 1, created_at: now, updated_at: now, other_title: null, body_marks: [] });
       return { note, created: true };
     }).then(({ note, created }) => {
       const subject = { kind: JELLY_NOTE_SUBJECT_KIND, id: note.id };

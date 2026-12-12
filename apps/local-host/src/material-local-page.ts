@@ -6,7 +6,7 @@ import type { MaterialExtraction } from "@molis-ai/molis-work-contracts/services
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
 import { isHostEndpointPort } from "./host-endpoints.js";
 import { MATERIAL_PAGE_LIMITS, assertReadablePageType, extractMaterialPage } from "./material-web.js";
-import { isMaterialSourceFailure } from "./material-source-errors.js";
+import { isMaterialSourceFailure } from "@molis-ai/molis-work-contracts/services/materials";
 import { readMaterialPublicBody } from "./material-source-reader.js";
 import { materialErrors } from "./material-text.js";
 
@@ -79,12 +79,13 @@ async function connectFirst(addresses: readonly LoopbackAddress[], url: URL, sig
 
 /**
  * Reads one page on this machine as text, for a plugin that declared and holds `materials:fetch_local`. It is the public reader's
- * twin with a different address rule: the same timeout, redirect count, body cap and content types, no cookies, no credentials.
+ * twin with a different address rule: the same redirect count, body bound and content types, no cookies, no credentials; it runs until
+ * the page ends or the caller's signal stops it.
  */
 export async function readMaterialLocalPage(input: string, options: MaterialLocalPageOptions = {}): Promise<MaterialExtraction> {
   options.signal?.throwIfAborted();
   const lookup = options.lookup ?? (hostname => dnsLookup(hostname, { all: true, verbatim: true }));
-  const lifetime = createExecutionLifetime({ signal: options.signal, timeout: { milliseconds: MATERIAL_PAGE_LIMITS.timeoutMs, reason: materialErrors.timeout("网页读取超过 12 秒") } });
+  const lifetime = createExecutionLifetime({ signal: options.signal });
   const { signal } = lifetime;
   let response: IncomingMessage | undefined;
   try {

@@ -1,3 +1,4 @@
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiPageView, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { WorkflowInstance, WorkflowStepSummary, WorkflowLink, WorkflowPayload, WorkflowPayloadField, WorkflowStation } from "../model.js";
@@ -10,9 +11,9 @@ export interface WorkflowsHost extends Pick<UiPluginClientHost<HTMLElement, HTML
 }
 
 /** One request to the Workflows routes; `path` follows `/workflows`. Without a `body` it reads; with one it writes. */
-export type WorkflowsRequest = <T>(path: string, body?: Record<string, unknown>) => Promise<T>;
+export type WorkflowsRequest = <T>(path: string, body?: Record<string, unknown>, signal?: AbortSignal) => Promise<T>;
 
-export type ActionRef = { readonly capability_id: string; readonly version: number; readonly provider_id: string };
+export type ActionRef = { readonly capability_id: string; readonly provider_id: string };
 
 /** A station as a described chain carries it: `availability` says whether its plugin can still be read and handed to. */
 export interface Station extends WorkflowStation {
@@ -115,5 +116,5 @@ export interface RunsAnswer { items: RunSummary[]; next_cursor: string | null; t
 export interface RunAnswer { instance: Run; workflow_title: string; ai_available: boolean }
 export interface InstanceAnswer { instance: Run }
 export interface SaveAnswer { workflow: Flow }
-export interface PicksAnswer { items: WorkflowStartItem[]; can_start_blank: boolean }
+export interface PicksAnswer extends Page<WorkflowStartItem> { can_start_blank: boolean }
 export interface PreviewAnswer { input: WorkflowPayload }

@@ -6,7 +6,7 @@
 
 ## 一次典型调用
 
-ArtifactsModule（成果库）与 ProcessItemsModule（过程项）通过 query/commands 发布和读取；身份与版本分开记录，引用使用 artifact_id + version。内容服务保存规范化的 opaque JSON 或经存储端口验证的外部内容引用。
+ArtifactsModule（成果库）与 ProcessItemsModule（过程项）通过 query/commands 发布和读取；每一版有自己的 `version_uuid`，成果库以外一律用它引用；`artifact_id`（成果线）和 `version`（第几版）只用于显示和分组。插件自己存的版本在这里只有索引行，从主人重建。内容服务保存规范化的 opaque JSON 或经存储端口验证的外部内容引用。
 
 ## 从哪里读代码
 
@@ -27,13 +27,13 @@ ArtifactsModule（成果库）与 ProcessItemsModule（过程项）通过 query/
 
 导入回执的 `text_available` 只由本次固定版本的正文推导。原件保存成功可以没有正文（音视频只保存原件，不转写正文）；消费者必须据此判断是否读到正文。失败后重试仍走同一导入、同正文版本复用（QEA-27/28）。
 
-`artifacts.import.file/external@1` 的 `warnings` 为绑定了 Workbench 词包的 `OwnedTextRef[]`，页面在显示时翻译。导入的固定成果现在写 schema 2，payload 只存键与参数。已有 schema 1 保留原 payload 和内容摘要，可继续预览、下载及交给声明支持的插件。本人重导旧来源会追加 schema 2，随后相同的当前格式可复用。验收见 [QEA-79/80](../../specs/quality-experience-audit/spec.md#第三十四批导入警告按显示语言呈现固定版本保留原文qf-15)。
+`artifacts.import.file/external` 的 `warnings` 为绑定了 Workbench 词包的 `OwnedTextRef[]`，页面在显示时翻译。导入的固定成果现在写 schema 2，payload 只存键与参数。已有 schema 1 保留原 payload 和内容摘要，可继续预览、下载及交给声明支持的插件。本人重导旧来源会追加 schema 2，随后相同的当前格式可复用。验收见 [QEA-79/80](../../specs/quality-experience-audit/spec.md#第三十四批导入警告按显示语言呈现固定版本保留原文qf-15)。
 
 平台不解释 Plugin 自定义 payload，也不凭旧字符串虚构 Artifact。个人范围是默认路径，Team 共享需要授权；缺少兼容消费者时仍可作为 opaque 数据读取。
 
-个人同步按身份打包全部固定 inline 版本。`createArtifactReplication` 与 `createProcessItemReplication` 复用同一个私有版本引擎，分别读写成果库和过程项的原 owner 表；过程项不因同步进入成果库。`validateArtifactReplication` / `validateProcessItemReplication` 为可信 Host 在创建目标项目之前校验完整内容，校验本身不写库。两集合各自选择、各有日志和游标，不使用生产者名单猜测覆盖。
+个人同步按身份打包全部固定 inline 版本。`createArtifactReplication` 与 `createProcessItemReplication` 复用同一个私有版本引擎，按 `visibility`（`'library'` / `'internal'`）读写合一的 `artifacts` / `artifact_versions` 表（D2-01）；过程项不因同步进入成果库。`validateArtifactReplication` / `validateProcessItemReplication` 为可信 Host 在创建目标项目之前校验完整内容，校验本身不写库。两集合各自选择、各有日志和游标，不使用生产者名单猜测覆盖。
 
-成果的 `createArtifactSyncContent` 把导入文件原始字节和较大正文投影为私有 R2 引用；内嵌原件沿用字节接口，原件库文件使用按项目及摘要寻址的分块读取。接收确认整个附件和固定版本后，原件库使用同目录临时文件逐块写入、复核摘要并原子发布，历史查看不发布文件。过程项经共同 JSON/R2 codec 携带完整正文，最终均交回本 owner 事务恢复。同版本正文、来源身份和历史时间不能覆盖，归档/不可用变更经过 owner 命令并记录事件。外部内容引用和设备 file/blob 链接仍拒绝；完整聚合按实际云端占用计入个人套餐额度，网络元信息仍受 512 KiB 限制。恢复不安装或启动生产者，不为固定计划补审批。数据库收发游标与队列仍归通用同步层；本 Module 不发网络请求，也不解释插件私有草稿。
+成果的 `createArtifactSyncContent` 把导入文件原始字节和较大正文投影为私有 R2 引用；过程项经共同 JSON/R2 codec 携带完整正文，最终均交回本 owner 事务恢复。同版本正文、来源身份和历史时间不能覆盖，归档/不可用变更经过 owner 命令并记录事件。外部内容引用和设备 file/blob 链接仍拒绝；完整聚合最多 100000000 字节，网络元信息仍受 512 KiB 限制。恢复不安装或启动生产者，不为固定计划补审批。数据库收发游标与队列仍归通用同步层；本 Module 不发网络请求，也不解释插件私有草稿。
 
 由 Local Host 装配数据库与协作端口；跨 Module 协作使用公开 Contract，不从另一 Module 深层导入实现。完整依赖见 [package.json](package.json)。
 
@@ -63,14 +63,14 @@ node scripts/run-tests.mjs tests/artifacts-module.test.ts
 - 不变量：
   - Repository 只由包内装配；成果与过程项的 Module、service/query/commands 不提供 `repository` 成员，调用方通过业务服务发布和读取固定版本。
   - 错误由本包声明并抛出共同 `ActionError`，Host 不注入错误工厂；现行码、消息、详情与响应分类随 owner 保持。
-  - 同一 `artifact_id + version` 的相同重放幂等，不同内容不能覆盖；不维护 canonical head。
+  - 同一成果线、同一版号的相同重放幂等，不同内容不能覆盖；不维护 canonical head。
   - 没有兼容消费者时仍能保存、同步和重放。
   - 版本的生产者（`actor_id`，记为 `created_by`）与归属（`owner_actor_id`，缺省为生产者）分开。装配时给了 `homeOwner` 的 Home 里，个人成果一律归这个人：已存的、归在某个行为者名下的身份读作这个人的，不迁移；给个人成果写别的 owner 报 `artifacts.artifact.owner_invalid`。`team_project` 与过程项不适用。
   - 只有用户在插件里明确共享，或 Team 插件已获授权，才能注册 `team_project` 版本。
   - 事件日志（`events` 表）是 storage 的：事件追加和读游标都经装配时传入的 `appendEvent`、`eventCursor`（宿主传 storage 的日志函数），包内不写 `events` 的 SQL，`pnpm health:check` 的 `table-owners` 门禁守着。
   - 写入一个成果或过程项版本后，本进程里看同一个库文件的观察者会被告知（`committed.ts` 的 `onVersionStoreWrite`，W4-09）；写在别人开的事务里时，等那个事务结束（提交或回滚）再告知，观察者自己读日志判断有没有新东西。别的进程写的不告知，由观察者的低频兜底读到。
   - 一个项目库只有一份成果服务：`projectVersionStores(options)` 按项目库缓存一对 `ArtifactsModule` 与 `ProcessItemsModule`，Host 里要成果服务的地方（项目 Runtime、已装插件的宿主、Feed）都取它，事件追加、`homeOwner`、已声明类型的检查只接一次，先到的调用方的端口为准，后来的只补它没给的。源码里 `new ArtifactsModule(` 只在这个工厂和恢复用的 `restoreVersionStores`（单独一对，不进共享缓存，其 `declared` 检查是唯一允许收下本项目没装的产出者的，S-81）里出现（`tests/project-version-stores.test.ts`）。
-  - 插件读自己的成果线（`head`、`readOwn`）与过程项同一条身份口径（`plugin-operations.ts` 的 `ownsRecord`）：记录的 `producer_plugin_id` 与 `producer_binding_signature` 必须同时等于调用方 Manifest 的插件 id 与发布者签名，同 id 不同签名的插件读不到对方的线，拒 `artifacts.plugin_denied`；过程项的个人版本另比 owner（记录它的行为人），成果的个人版本归 Home 的人，不比记录者。身份取自调用上下文，不取输入。
+  - 插件读自己的成果线（`head`、`readOwn`）与过程项同一条身份口径（`plugin-operations.ts` 的 `ownsRecord`）：记录的 `producer_plugin_id` 与 `producer_binding_signature` 必须同时等于调用方 Manifest 的插件 UUID（平台给每个版本盖的绑定就是生产者的 UUID，决定 70），绑定不是这个 UUID 的记录读不到，拒 `artifacts.plugin_denied`；成果库的类型名称同样只向绑定是生产者 UUID 的版本借（`apps/local-host/src/artifact-display-words.ts`）；过程项的个人版本另比 owner（记录它的行为人），成果的个人版本归 Home 的人，不比记录者。身份取自调用上下文，不取输入。
 - 改动后必跑：`node scripts/run-tests.mjs tests/artifacts-module.test.ts tests/artifacts-actions.test.ts tests/plugin-artifact-client.test.ts tests/personal-artifact-owner.test.ts tests/plugin-platform-composition.test.ts tests/security-invariants-process-items-sync.test.ts`
 - 相关手册：[docs/modules/artifacts.md](../../docs/modules/artifacts.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
 

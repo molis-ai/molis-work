@@ -10,14 +10,14 @@ const chinese = createTextReader({ locale: "zh", packs: [pagePack("workbench", "
 
 // specs/ai-interaction-experience D26: the action card rules live once, in the plugin SDK, behind two ports; any keeper of
 // cards (the Assistant now, Coding next) runs by them. These pin the rules with a keeper of nothing but memory.
-const reference = { capability_id: "todo.items.update", version: 1, provider_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" };
+const reference = { capability_id: "todo.items.update", provider_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" };
 const view = (extra: Partial<ActionView> = {}): ActionView => ({ ...reference, operation: "command", provider: { provider_id: reference.provider_id, title: "Todo" },
   action: { title: "改待办", description: "", effect: "local_write", subject_kinds: ["todo_item"], permissions: [], audiences: ["agent"],
     input_schema: { type: "object", properties: { todo_item_id: { type: "string" }, title: { type: "string" }, due: { type: "string", format: "date" }, priority: { type: "number" } } } },
   availability: { available: true }, ...extra }) as never;
 const refused = (reason: string) => (error: unknown) => (error as { reason?: string }).reason === reason;
 
-test("ASC-08 ASC-24 ASC-36: successful cards keep only the declared bounded result and trusted internal destination", async () => {
+test("ASC-08 ASC-24 ASC-36: successful cards keep the complete declared result and trusted internal destination", async () => {
   const k = keeper();
   const resultView = { summary: "接入方案已准备", title_pointer: "/name", text_pointer: "/description", link: { label: "继续接入", href_template: "/projects/{project_id}/connections?setup={/id}" } };
   k.view = view({ action: { ...view().action, result_view: resultView } });
@@ -27,8 +27,7 @@ test("ASC-08 ASC-24 ASC-36: successful cards keep only the declared bounded resu
   assert.equal(done.status, "done");
   assert.deepEqual(done.outcome, { literal: "接入方案已准备" }, "the declared summary is the owner's words");
   assert.equal(done.presentation?.title, "本次连接");
-  assert.equal(done.presentation?.text?.length, 4000);
-  assert.equal(done.presentation?.text_truncated, true);
+  assert.equal(done.presentation?.text, "a".repeat(4100));
   assert.equal(done.presentation?.link?.href, "/projects/trusted-project/connections?setup=request%2Fone%3Fnext%3D%2F%2Foutside.example");
   assert.doesNotMatch(JSON.stringify(done), /PRIVATE-FIXTURE|untrusted-project/);
   k.view = view();
@@ -76,6 +75,16 @@ function keeper(now = "2026-10-15T09:00:00Z", subjects: Record<string, string | 
   };
   return { cards, invoked, ports, draft, set view(next: ActionView) { current = next; }, set reply(next: () => Promise<unknown>) { reply = next; } };
 }
+
+test("SLIM-20-L1p an editable card keeps the provider's ninth choice field and thirteenth option", async () => {
+  const k = keeper();
+  const keys = Array.from({ length: 9 }, (_, i) => `field_${i}`);
+  const values = Array.from({ length: 13 }, (_, i) => ({ value: `v${i}${"x".repeat(200)}`, label: `choice ${i}`, description: "详".repeat(301) }));
+  k.view = view({ action: { ...view().action, input_schema: { type: "object", properties: { title: { type: "string" }, ...Object.fromEntries(keys.map(key => [key, { type: "string" }])) } } } });
+  const choices = Object.fromEntries(keys.map(key => [key, values]));
+  const card = await k.draft({ title: "choices", ...Object.fromEntries(keys.map(key => [key, values[12]!.value])) }, { editable: keys, choices });
+  assert.deepEqual(card.choices, choices);
+});
 
 test("D26: a suggestion becomes a card only for an action offered now, with a valid input, and remembers the object as it read", async () => {
   const k = keeper();
@@ -141,7 +150,6 @@ test("D27: a card whose object moved on, whose moment passed, or whose action is
 test("D26: how a run that threw reads — by its code and kind, never its wording: unknown is never a plain retry, data that moved on is stale, the rest failed", async () => {
   const cases = [
     [new ActionError("actions.outcome_unknown", "送达未确认"), "unknown"],
-    [new ActionError("actions.output_invalid_after_effect", "结果格式不对"), "unknown"],
     [new ActionError("actions.delivery_unknown", "连接中断"), "unknown"],
     [new ActionError("actions.host_replaced", "系统服务已更换，不会重发原调用"), "unknown", "a conflict-kind code that may have landed is still unknown"],
     [new ActionError("todo.conflict", "版本已变化", { kind: "conflict" }), "stale"],

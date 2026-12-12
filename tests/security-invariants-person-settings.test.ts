@@ -10,7 +10,7 @@ import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-w
 import type { PluginPersonSettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { personSettingsInstallations } from "@molis-ai/molis-work-app-local-host";
 import { partitionDeclarationProblems, type PartitionDeclarationFields } from "@molis-ai/molis-work-plugin-sdk";
-import { assertPersonSettingsCaller, openPersonSettings, personSettingsConfigReplica } from "@molis-ai/molis-work-service-person-settings";
+import { assertPersonSettingsCaller, openPersonSettings, personSettingsConfigReplica } from "@molis-ai/molis-work-app-local-host";
 
 import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 const INSTALL = "images-install", PLUGIN = "9be7b865-e8f0-45b5-9a69-56d79237ad94";
@@ -28,31 +28,31 @@ async function withSettings(run: (settings: ReturnType<typeof openPersonSettings
   try { await run(settings, home); } finally { settings.close(); await rm(home, { recursive: true, force: true }); }
 }
 
-const caller = (fields: Partial<ActionCallContext>) => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, actor_kind: "user", permissions: [], project_id: null, ...fields }) as ActionCallContext;
+const caller = (fields: Partial<ActionCallContext>) => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], project_id: null, ...fields }) as ActionCallContext;
 const person = caller({});
 const forbidden = { code: "actions.forbidden" };
 
 test("UPP-15 S-person-settings-private only the person on this machine and the plugin's own background reach its person settings", async () => {
   const hostPlugin = { plugin_id: PLUGIN, install_id: INSTALL, actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null };
   assert.doesNotThrow(() => assertPersonSettingsCaller(person, INSTALL), "the person on this machine");
-  assert.doesNotThrow(() => assertPersonSettingsCaller(caller({ audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, actor_kind: "runtime", plugin_install_id: INSTALL }), INSTALL), "its own background (runtime)");
+  assert.doesNotThrow(() => assertPersonSettingsCaller(caller({ audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, plugin_install_id: INSTALL }), INSTALL), "its own background (plugin principal)");
   assert.doesNotThrow(() => assertPersonSettingsCaller({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, plugin_install_id: INSTALL, permissions: [], project_id: null } as ActionCallContext, INSTALL),
-    "its own activation job (no actor_kind, no host_plugin)");
+    "its own activation job (plugin principal, no host_plugin)");
   const denied: ReadonlyArray<readonly [string, Partial<ActionCallContext>]> = [
-    ["a project Agent", { actor_id: "agent:runtime-1", audience: "agent", principal: { kind: "assistant" }, actor_kind: "runtime", project_id: "project-a" }],
-    ["the personal assistant", { audience: "agent", principal: { kind: "assistant" }, actor_kind: "runtime", audit_actor_id: "assistant:work-1" }],
-    ["an MCP client", { audience: "mcp", principal: { kind: "mcp_client", client_id: "test-client" }, actor_kind: "runtime" }],
-    ["a workflow", { audience: "workflow", principal: { kind: "workflow", workflow_id: "test-workflow" }, actor_kind: "runtime" }],
-    ["another plugin", { audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, actor_kind: "runtime", plugin_install_id: "other-install" }],
+    ["a project Agent", { actor_id: "agent:runtime-1", audience: "agent", principal: { kind: "assistant" }, project_id: "project-a" }],
+    ["the personal assistant", { audience: "agent", principal: { kind: "assistant" }, audit_actor_id: "assistant:work-1" }],
+    ["an MCP client", { audience: "mcp", principal: { kind: "mcp_client", client_id: "test-client" } }],
+    ["a workflow", { audience: "workflow", principal: { kind: "workflow", workflow_id: "test-workflow" } }],
+    ["another plugin", { audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, plugin_install_id: "other-install" }],
     ["another member (non-local person)", { actor_id: "member:teammate-1" }],
-    ["another member's plugin background", { actor_id: "member:teammate-1", audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, actor_kind: "runtime", plugin_install_id: INSTALL }],
+    ["another member's plugin background", { actor_id: "member:teammate-1", audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, plugin_install_id: INSTALL }],
     ["a person call carrying calling_plugin_uuid", { calling_plugin_uuid: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" }],
-    ["a plugin dependency action call (actor_kind user + host_plugin)", { audience: "plugin", principal: { kind: "plugin", plugin_uuid: hostPlugin.plugin_id }, actor_kind: "user", host_plugin: hostPlugin as never, plugin_install_id: INSTALL }],
-    ["a plugin call carrying host_plugin", { audience: "plugin", principal: { kind: "plugin", plugin_uuid: hostPlugin.plugin_id }, actor_kind: "runtime", host_plugin: hostPlugin as never, plugin_install_id: INSTALL }],
-    ["a plugin call carrying calling_plugin_uuid", { audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, actor_kind: "runtime", calling_plugin_uuid: PLUGIN, plugin_install_id: INSTALL }],
+    ["a plugin dependency action call (host_plugin)", { audience: "plugin", principal: { kind: "plugin", plugin_uuid: hostPlugin.plugin_id }, host_plugin: hostPlugin as never, plugin_install_id: INSTALL }],
+    ["a plugin call carrying human principal", { audience: "plugin", principal: { kind: "human", entry: "workbench" }, plugin_install_id: INSTALL }],
+    ["a plugin call carrying calling_plugin_uuid", { audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, calling_plugin_uuid: PLUGIN, plugin_install_id: INSTALL }],
     ["the person's call handed on by a plugin", { delegated_by: "other-install" }],
-    ["its own background handed another plugin's call", { audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, actor_kind: "runtime", plugin_install_id: INSTALL, delegated_by: "other-install" }],
-    ["a runtime under the person's name", { actor_kind: "runtime" }],
+    ["its own background handed another plugin's call", { audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, plugin_install_id: INSTALL, delegated_by: "other-install" }],
+    ["a runtime under the person's name", { principal: { kind: "assistant" } }],
   ];
   for (const [label, fields] of denied) assert.throws(() => assertPersonSettingsCaller(caller(fields), INSTALL), forbidden, label);
   await withSettings(settings => {
@@ -64,7 +64,7 @@ test("UPP-15 S-person-settings-private only the person on this machine and the p
       assert.throws(() => settings.set(ctx, owner, declarations, "default_service", { provider: "x" }), forbidden, `set: ${label}`);
       assert.throws(() => settings.remove(ctx, INSTALL, declarations, "default_service"), forbidden, `remove: ${label}`);
     }
-    const ownBg = caller({ audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, actor_kind: "runtime", plugin_install_id: INSTALL });
+    const ownBg = caller({ audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, plugin_install_id: INSTALL });
     assert.deepEqual(settings.get(ownBg, INSTALL, declarations, "default_service")?.value, { provider: "fal" });
   });
 });
@@ -86,13 +86,13 @@ test("UPP-15 S-person-settings-private the SDK refuses a secret, a connection or
   });
 });
 
-test("UPP-15 person settings are kept per installation and key, with a revision that refuses a stale write", async () => withSettings(settings => {
+test("UPP-15 person settings are kept per installation and key, incrementing revision without single-user CAS refusal", async () => withSettings(settings => {
   assert.equal(settings.get(person, INSTALL, declarations, "default_service"), null);
   const first = settings.set(person, owner, declarations, "default_service", { provider: "fal" });
   assert.equal(first.revision, 1);
   assert.equal(first.portable, true);
-  assert.throws(() => settings.set(person, owner, declarations, "default_service", { provider: "other" }, { expected_revision: 0 }), { code: "actions.conflict" });
-  assert.equal(settings.set(person, owner, declarations, "default_service", { provider: "other" }, { expected_revision: 1 }).revision, 2);
+  assert.equal(settings.set(person, owner, declarations, "default_service", { provider: "stale-ok" }, { expected_revision: 0 }).revision, 2);
+  assert.equal(settings.set(person, owner, declarations, "default_service", { provider: "other" }).revision, 3);
   assert.throws(() => settings.set(person, owner, declarations, "undeclared", 1), { code: "actions.input_invalid" }, "only a declared key");
   assert.throws(() => settings.set(person, owner, declarations, "default_service", { folder: "/Users/someone/Pictures" }), { code: "actions.input_invalid" },
     "a portable value that names a path on this machine is refused before it is kept");
@@ -144,15 +144,18 @@ test("UPP-15 S-person-settings-private sync carries only the portable preference
   assert.doesNotThrow(() => replica.authorizeKey!(`${PLUGIN}/default_service`));
 }));
 
-test("UPP-15 SLIM-08 S-person-settings-private an incoming portable preference too large, naming a path or looking like a credential is refused and nothing is kept; a field it does not know is ignored", async () => withSettings(settings => {
-  settings.set(person, owner, declarations, "default_service", { provider: "fal" });
+test("UPP-15 SLIM-08 SLIM-20-L1-resource S-person-settings-private large preferences round-trip; paths and credentials are refused without writes and unknown fields are ignored", async () => withSettings(settings => {
+  const local = { provider: "a".repeat(64 * 1024) };
+  settings.set(person, owner, declarations, "default_service", local);
+  assert.deepEqual(settings.get(person, INSTALL, declarations, "default_service")?.value, local);
   const installed = (pluginId: string) => pluginId === PLUGIN ? { install_id: INSTALL, declarations } : null;
   const replica = personSettingsConfigReplica(settings.db, "space-1", () => {}, installed);
   const mutation = replica.next();
   assert.ok(mutation?.value);
+  assert.deepEqual((mutation.value as { data: { value: unknown } }).data.value, local);
   const before = JSON.stringify(settings.list(person, INSTALL));
   const cases: Array<[string, (value: Record<string, unknown>) => void]> = [
-    ["a value past its limit", value => { (value.data as { value: unknown }).value = { provider: "x".repeat(1024 * 1024) }; }],
+    ["a secret after a long preference", value => { (value.data as { value: unknown }).value = { provider: "x".repeat(1024 * 1024), api_key: "hidden" }; }],
     ["a path on this machine", value => { (value.data as { value: unknown }).value = { provider: "/private/tmp/only-on-source" }; }],
     ["a value that looks like a credential", value => { (value.data as { value: unknown }).value = { provider: ["token", "dummy-payload-value"].join("=") }; }],
   ];
@@ -166,12 +169,13 @@ test("UPP-15 SLIM-08 S-person-settings-private an incoming portable preference t
   // The same event with a plain preference is taken: the refusals above are about the value, not the event. A field this
   // version does not know is ignored (D-03), not a reason to refuse.
   const plain = structuredClone(mutation.value) as Record<string, unknown>;
+  const remote = { provider: "b".repeat(1024 * 1024) };
   plain.foreign = "unrecognized";
-  (plain.data as { value: unknown }).value = { provider: "replicate" };
+  (plain.data as { value: unknown }).value = remote;
   replica.receive({ ...mutation, value: plain, revision: cases.length + 2, operationId: "plain" });
   assert.equal(replica.counts().conflicts, 1, "a plain preference meeting this device's unsent change is held as a conflict to choose");
   replica.resolve(replica.conflicts()[0]!.key, "remote");
-  assert.deepEqual(settings.get(person, INSTALL, declarations, "default_service")?.value, { provider: "replicate" });
+  assert.deepEqual(settings.get(person, INSTALL, declarations, "default_service")?.value, remote);
   assert.doesNotMatch(JSON.stringify(settings.list(person, INSTALL)), /foreign|unrecognized/u, "the unknown field is not kept");
 }));
 
@@ -199,3 +203,17 @@ test("F-horiz-runtime-36 sync apply upgrades an existing non-portable row to por
     assert.equal(settingsA.get(person, INSTALL, portableDecl, "mode"), null);
   });
 }));
+
+test("PersonSettings set succeeds without expected_revision and with stale expected_revision", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "person-settings-local-cas-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const personSettings = openPersonSettings(dir);
+  t.after(() => personSettings.close());
+  const psCaller: ActionCallContext = {
+    actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], project_id: null,
+  };
+  const psDecl: PluginPersonSettingsDeclaration = { keys: [{ key: "theme", kind: "preference", portable: true }] };
+  const psOwner = { install_id: "inst-1", plugin_id: "plugin-1" };
+  assert.equal(personSettings.set(psCaller, psOwner, psDecl, "theme", "light").revision, 1);
+  assert.equal(personSettings.set(psCaller, psOwner, psDecl, "theme", "dark", { expected_revision: 0 }).revision, 2);
+});

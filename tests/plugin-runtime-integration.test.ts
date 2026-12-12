@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { openPluginTestDatabase } from "./fixtures/plugin-test-database.js";
 import { driverConnector } from "./fixtures/connector-control.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
@@ -33,6 +34,7 @@ import { DEMO_PROJECT_ID, seedDemoBoard } from "@molis-ai/molis-work-app-local-h
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { installRecordsOf } from "./fixtures/plugin-installations.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { feedDatabaseOf } from "./fixtures/feed-library.js";
 
 const SOURCE_ID = "source-fd3-github";
 const CONNECTION_ID = "connection-fd3-github";
@@ -52,8 +54,8 @@ test("PCSYNC-20 passive installation inspection works query-only and never repai
   } finally { db.close(); }
 });
 
-function saveSource(store: LocalProjectDatabase): void {
-  new SourcesModule(fromProjectConnection(store.db)).commands.save({
+function saveSource(db: SqliteDatabase): void {
+  new SourcesModule(fromProjectConnection(db)).commands.save({
     project_id: DEMO_PROJECT_ID,
     source_id: SOURCE_ID,
     kind: "github",
@@ -85,7 +87,8 @@ test("official GitHub Plugin installs, grants, produces Signal, recovers, and un
     seedDemoBoard(databasePath);
     const store = new LocalProjectDatabase(databasePath);
     try {
-      saveSource(store);
+      const feedDb = feedDatabaseOf(store.db, DEMO_PROJECT_ID);
+      saveSource(feedDb);
       let polls = 0;
       const provider: IntegrationProviderPort = {
         type: "github",
@@ -127,8 +130,10 @@ test("official GitHub Plugin installs, grants, produces Signal, recovers, and un
 
       // Install means grant (batch 109): the install holds every permission its Manifest declares, so no separate grant precedes its start.
       assert.deepEqual([...runtime.get(installId).grants].sort(), githubIntegrationManifest.permissions.map(permission => permission.permission).sort());
+      // Nothing beyond what the Manifest declares is ever held: the Runtime holds no undeclared permission and refuses to record one.
+      assert.equal(runtime.holds(installId, "filesystem:all"), false);
       assert.throws(
-        () => runtime.grant(installId, ["filesystem:all"]),
+        () => runtime.install({ definition, deployment: "local", grants: ["filesystem:all"] }),
         (error: unknown) => (error instanceof ActionError && error.kind === "invalid")
           && error.code === "plugin.grant_denied",
       );
@@ -139,9 +144,9 @@ test("official GitHub Plugin installs, grants, produces Signal, recovers, and un
       if (!firstContribution || firstContribution.kind !== "integration") return;
       const binding = { source_id: SOURCE_ID, connection_id: CONNECTION_ID, credential_ref: null, has_account: true, config: {} };
       const firstBound = firstContribution.bind(binding);
-      const signals = new SignalsModule(fromProjectConnection(store.db));
+      const signals = new SignalsModule(fromProjectConnection(feedDb));
       const firstListener = new ListenerHost(
-        fromProjectConnection(store.db),
+        fromProjectConnection(feedDb),
         connectorFor(firstBound.connector_driver),
         signals.commands,
       );
@@ -155,22 +160,23 @@ test("official GitHub Plugin installs, grants, produces Signal, recovers, and un
       assert.equal(first.created_count, 1);
       const initialSignal = signals.query.list(DEMO_PROJECT_ID, SOURCE_ID)[0]!;
       assert.equal(initialSignal.adapter.plugin_id, githubIntegrationManifest.plugin_uuid);
-      assert.equal(initialSignal.adapter.version, githubIntegrationManifest.version);
       assert.equal(initialSignal.provenance.provider_plugin_id, githubIntegrationManifest.plugin_uuid);
 
-      await runtime.reportCrash(installId, "provider_process_crashed");
-      assert.equal(runtime.get(installId).state, "crashed");
-      assert.equal(runtime.get(installId).last_error_code, "plugin.process_crashed", "J1A-02: a non-owner crash marker uses the Runtime fallback");
-      assert.equal(runtime.contribution(installId), null);
-      await runtime.recover(installId);
-      assert.equal(runtime.get(installId).state, "running");
-      assert.equal(runtime.get(installId).recovery_count, 1);
+      for (let restart = 0; restart < 5; restart++) {
+        await runtime.reportCrash(installId, "provider_process_crashed");
+        assert.equal(runtime.get(installId).state, "crashed");
+        assert.equal(runtime.get(installId).last_error_code, "plugin.process_crashed", "J1A-02: a non-owner crash marker uses the Runtime fallback");
+        assert.equal(runtime.contribution(installId), null);
+        await runtime.recover(installId);
+        assert.equal(runtime.get(installId).state, "running");
+        assert.equal(runtime.get(installId).recovery_count, 0);
+      }
 
       const recoveredContribution = runtime.contribution(installId);
       assert.equal(recoveredContribution?.kind, "integration");
       if (!recoveredContribution || recoveredContribution.kind !== "integration") return;
       const recoveredListener = new ListenerHost(
-        fromProjectConnection(store.db),
+        fromProjectConnection(feedDb),
         connectorFor(recoveredContribution.bind(binding).connector_driver),
         signals.commands,
       );
@@ -198,39 +204,29 @@ test("official GitHub Plugin installs, grants, produces Signal, recovers, and un
   }
 });
 
-test("Plugin identity is signature-bound while references retain plugin id and version", () => {
+test("A native definition keeps a single installation under its UUID", () => {
   const provider: IntegrationProviderPort = {
     type: "fixture",
     async health() { return { ok: true, status: "connected", message: "ready" }; },
     async sync() { return { ok: true, mode: "live", items: [], cursor: {} }; },
   };
-  const changedManifest: PluginManifest = {
-    ...githubIntegrationManifest,
-    publisher: {
-      ...githubIntegrationManifest.publisher,
-      signature: "different-reviewed-signature-v1",
-    },
-  };
   const original = createGithubIntegrationPlugin({ providerFor: () => provider });
-  const changed = { ...original, manifest: changedManifest };
   const repository = new MemoryPluginRuntimeRepository();
   const runtime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS });
   const first = runtime.install({ definition: original, deployment: "local" });
-  const second = runtime.install({ definition: changed, deployment: "local" });
-
-  assert.notEqual(first.install.install_id, second.install.install_id);
-  assert.equal(first.install.plugin_id, second.install.plugin_id);
-  assert.equal(first.install.version, second.install.version);
-  assert.notEqual(first.install.publisher_signature, second.install.publisher_signature);
+  const second = runtime.install({ definition: original, deployment: "local" });
+  assert.equal(first.install.install_id, original.manifest.plugin_uuid);
+  assert.equal(second.install.install_id, first.install.install_id);
+  assert.equal(repository.list().length, 1);
 
   const silentlyChanged = {
     ...original,
-    manifest: { ...githubIntegrationManifest, name: "Changed without a version bump" },
+    manifest: { ...githubIntegrationManifest, name: "Changed content under the same UUID" },
   };
+  // Decision 70: other content under the same UUID is a replacement the person confirms, never a silent install.
   assert.throws(
     () => new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS }).install({ definition: silentlyChanged, deployment: "local" }),
-    (error: unknown) => (error instanceof ActionError && error.kind === "invalid")
-      && error.code === "plugin.definition_conflict",
+    (error: unknown) => error instanceof ActionError && error.code === "plugin.upgrade_required",
   );
 });
 
@@ -281,13 +277,12 @@ function probeView(pluginId: string): UiContribution {
 function probeManifest(pluginId: string, extra: Partial<PluginManifest> = {}): PluginManifest {
   return {
     plugin_uuid: pluginId,
-    version: "1.0.0",
     name: pluginId,
     kind: "app",
-    publisher: { publisher_id: "molis", signature: `${pluginId}-binding` },
+    publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: PROBE_PERMISSION, reason: "探针" }],
-    capabilities: { provides: [], consumes: [] },
+    capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] },
     ui: {
       contributions: [`${pluginId}.main`],
@@ -312,7 +307,6 @@ test("J1A-01/02: a current owner crash code persists, revokes the live instance 
   const definition: PluginDefinition = { manifest: probeManifest(pluginId),
     async start(context) { live = context; return probeContribution(pluginId); }, async stop() {} };
   const id = runtime.install({ definition, deployment: "local" }).install.install_id;
-  runtime.grant(id, [PROBE_PERMISSION]);
   await runtime.start(id);
   const previous = live!;
   await runtime.reportCrash(id, "plugin.executor_failed");
@@ -687,7 +681,7 @@ test("revoke withdraws enablement until enable, including delivery, routes, and 
     lifecycle: supervisor,
     repository: new MemoryPluginWiringRepository(),
     artifacts: {
-      read: (reference: ArtifactReference) => artifacts.get(`${reference.artifact_id}@${reference.version}`) ?? null,
+      read: (reference: ArtifactReference) => artifacts.get(reference.version_uuid) ?? null,
     },
   });
   const bus = new PluginEventBus({
@@ -706,14 +700,13 @@ test("revoke withdraws enablement until enable, including delivery, routes, and 
     actor_id: "actor",
   });
   const publishArtifact = (version: number) => {
-    const reference = { artifact_id: "artifact-project", version };
-    artifacts.set(`${reference.artifact_id}@${reference.version}`, {
-      ...reference,
+    const reference = { version_uuid: randomUUID() };
+    artifacts.set(reference.version_uuid, {
+      ...reference, artifact_id: "artifact-project", version,
       project_id: projectId,
       artifact_type_id: "audit.project",
       schema_version: 1,
       producer_plugin_id: producerId,
-      producer_plugin_version: "1.0.0",
       producer_binding_signature: "sig",
       owner_actor_id: "actor",
       content_kind: "inline",
@@ -722,6 +715,10 @@ test("revoke withdraws enablement until enable, including delivery, routes, and 
       content_digest: "digest",
       size_bytes: 1,
       metadata: {},
+      origin: { kind: "imported", file_name: "project.json" },
+      title: "Project",
+      media_type: "application/json",
+      trace: [],
       scope: "personal",
       availability: "available",
       unavailable_reason: null,

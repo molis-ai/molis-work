@@ -5,13 +5,16 @@ import { syncNamespace, type SyncRegistration, type SyncSelection } from "@molis
 import { ACCEPTANCE_JOURNAL, acceptanceReplica } from "@molis-ai/molis-work-module-acceptance";
 import { PROJECT_GUIDANCE_JOURNAL, projectGuidanceReplica } from "@molis-ai/molis-work-module-projects";
 import { PROJECT_APPROVALS_JOURNAL, projectApprovalReplica } from "@molis-ai/molis-work-service-permissions";
-import type { ReplicaDatabase, SqliteReplica } from "@molis-ai/molis-work-storage";
+import type { ReplicaDatabase, SqliteReplica } from "@molis-ai/molis-work-sync-journal";
 import { createSyncJsonContent } from "@molis-ai/molis-work-plugin-sdk";
-import { forwardConflictPages, stableScopeConflictPages, readDatabaseSpace } from "@molis-ai/molis-work-storage";
+import { readDatabaseSpace, readStorageSpace } from "@molis-ai/molis-work-storage";
+import type { StorageSpace } from "@molis-ai/molis-work-contracts/platform/storage";
+import { forwardConflictPages, stableScopeConflictPages } from "@molis-ai/molis-work-sync-journal";
 import { LocalProjectDatabase } from "./project-database.js";
 import { PLATFORM_SYNC_COLLECTIONS, projectApprovalSyncSelection, type PlatformSyncCollection } from "./platform-sync-catalog.js";
 import type { SyncCatalogReader } from "./personal-runtime-sync-authority.js";
 import { projectSyncMap, teamProjectSyncMap } from "./project-sync-catalog.js";
+import { PERSONAL_SPACE_PROJECT_ID } from './personal-space.js';
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
 type Selected = () => { revision: number; selections: readonly SyncSelection[] };
@@ -26,7 +29,12 @@ export function createProjectApprovalSyncRegistration(home: string, spaceId: str
 
 /** A project's guidance (contract-design §9) has its own opt-in selection, whichever plugins the project enables. */
 export function createProjectGuidanceSyncRegistration(home: string, spaceId: string, check: () => void, withCatalog: LocalWebCatalogRunner,
-  readCatalog: SyncCatalogReader | undefined, selected: Selected, team = false): SyncRegistration {
+  readCatalog: SyncCatalogReader | undefined, selected: Selected, teamSpaceId?:string): SyncRegistration {
+  check();
+  const homeSpace=readStorageSpace(home);
+  const team=homeSpace?.kind==='team'?homeSpace:undefined;
+  if(team&&team.spaceId!==spaceId||teamSpaceId!==undefined&&team?.spaceId!==teamSpaceId)
+    throw new ActionError('actions.forbidden','项目长期说明与当前团队空间不一致');
   return projectPlatformSyncRegistration({ owner: "project-guidance", journal: PROJECT_GUIDANCE_JOURNAL, replica: projectGuidanceReplica,
     denied: "项目长期说明同步授权或原项目已变化", locate: project => "/projects/" + encodeURIComponent(project) + "/settings/guidance" },
   home, spaceId, check, withCatalog, readCatalog, selected, team);
@@ -53,7 +61,7 @@ export function projectPlatformSyncRegistration(owner: {
   readonly onMutated?: (projectId: string) => void;
   replica(db: ReplicaDatabase, projectId: string, spaceId: string, authorize: () => void, title: string): SqliteReplica;
 }, home: string, spaceId: string, check: () => void, withCatalog: LocalWebCatalogRunner, readCatalog: SyncCatalogReader | undefined,
-  selected: Selected, team = false): SyncRegistration {
+  selected: Selected, team?:StorageSpace): SyncRegistration {
   const denied = () => new ActionError("actions.forbidden", owner.denied);
   const { selection, title } = PLATFORM_SYNC_COLLECTIONS.find(row => row.owner === owner.owner)!;
   const namespace = syncNamespace(selection);
@@ -62,33 +70,36 @@ export function projectPlatformSyncRegistration(owner: {
   const catalog = () => {
     check();
     if (!readCatalog) throw denied();
-    return readCatalog(team ? teamProjectSyncMap : projectSyncMap);
+    return readCatalog(team?teamProjectSyncMap:projectSyncMap);
   };
   const keyProject = (key: string) => {
     let found: unknown;
     try { found = JSON.parse(key); } catch { throw denied(); }
-    if (!Array.isArray(found) || typeof found[0] !== "string" || found[1] !== owner.journal) throw denied();
+    if (!Array.isArray(found) || typeof found[0] !== "string" || found[1] !== owner.journal
+      || team&&found[0]===PERSONAL_SPACE_PROJECT_ID) throw denied();
     if (owner.keyLength === undefined ? found.length !== 3 || found[0] !== found[2] : found.length !== owner.keyLength || !found.slice(2).every(part => typeof part === "string" && part)) throw denied();
     return found[0];
   };
-  const requireSelected = (revision: number) => {
+  const requireSelected = () => {
     check();
     const current = selected();
-    if (current.revision !== revision || !current.selections.some(row => syncNamespace(row) === namespace)) throw denied();
+    if (!current.selections.some(row => syncNamespace(row) === namespace)) throw denied();
   };
   const project = (id: string, passive = false) => {
     const row = catalog().get(id);
-    if (!row || !passive && row.recycled) throw denied();
+    if (!row || !passive && row.recycled) {
+      if(team&&!passive)throw new ActionError('actions.service_unavailable','项目目录尚未接收此项目的可用版本');
+      throw denied();
+    }
     return row;
   };
   return {
     selection, title, ...(owner.dependencies ? { dependencies: owner.dependencies } : {}),
-    content: createSyncJsonContent({ spaceId, authorize: () => requireSelected(selected().revision) }),
+    ...(team?{}:{content:createSyncJsonContent({ spaceId, authorize: requireSelected })}),
     locate: key => owner.locate(keyProject(key)),
     async refresh() { check(); await withCatalog({ homeDirectory: home }, () => undefined); check(); },
     withReplica(run) {
       check();
-      const revision = selected().revision;
       return run(pagedPartitionedReplica({
         home, namespace, authorize: check, partition: keyProject, projectPartition: id => id,
         projectPartitions: () => [...catalog().keys()], projectAbsent: id => !catalog().has(id),
@@ -98,7 +109,7 @@ export function projectPlatformSyncRegistration(owner: {
           const before = project(id, passive);
           const authorize = () => {
             check();
-            if (!passive) requireSelected(revision);
+            if (!passive) requireSelected();
             if (project(id, passive).database_path !== before.database_path) throw denied();
           };
           authorize();
@@ -106,7 +117,9 @@ export function projectPlatformSyncRegistration(owner: {
           let mutated = false;
           let result: ReturnType<typeof operation>;
           try {
-            if (readDatabaseSpace(store.db)?.spaceId !== spaceId) throw denied();
+            const bound=readDatabaseSpace(store.db);
+            if(bound?.spaceId!==spaceId||team&&(bound.kind!==team.kind||bound.teamId!==team.teamId||bound.issuer!==team.issuer
+              ||bound.applicationId!==team.applicationId||bound.ownerUserId!==team.ownerUserId))throw denied();
             const base = owner.replica(store.replicationDatabase, id, spaceId, authorize, before.display_name);
             validateJournal(id, base);
             const tracked: SqliteReplica = owner.onMutated ? forwardConflictPages(base, {
@@ -134,10 +147,9 @@ export function projectPlatformSyncRegistration(owner: {
       }));
     },
     async prepare(event) {
-      const revision = selected().revision;
-      requireSelected(revision);
+      requireSelected();
       project(keyProject(event.key));
-      requireSelected(revision);
+      requireSelected();
     },
   };
 }

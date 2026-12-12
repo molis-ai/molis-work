@@ -1,7 +1,7 @@
 import { t as uiText, textRefProblems } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { EFFECT_CLASSES, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInteractionClient, PluginInteractionNextSteps, PluginInteractionStep } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { AGENT_QUESTION_TYPES, type AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import { AGENT_QUESTION_UNAVAILABLE_CODES, AGENT_QUESTION_TYPES, type AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { AssistantCard } from "@molis-ai/molis-work-contracts/services/assistant";
 import { renderInteractionNextSteps } from "@molis-ai/molis-work-design-system";
 import { currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
@@ -28,7 +28,7 @@ const cardFieldOf = (value: unknown) => { const item = fieldsOf(value); return !
   && (item.raw === undefined || text(item.raw)) && (item.options === undefined || Array.isArray(item.options) && item.options.every(choice)) && (item.input === undefined || CARD_INPUTS.has(item.input)); };
 const missingOf = (value: unknown) => { const item = fieldsOf(value); return !!item && text(item.field) && text(item.question); };
 const presentationOf = (value: unknown) => { const item = fieldsOf(value); if (!item || !text(item.summary)) return false;
-  if (item.title !== undefined && !text(item.title) || item.text !== undefined && !text(item.text) || item.text_truncated !== undefined && item.text_truncated !== true) return false;
+  if (item.title !== undefined && !text(item.title) || item.text !== undefined && !text(item.text)) return false;
   if (item.link === undefined) return true; const link = fieldsOf(item.link); return !!link && text(link.label) && text(link.href); };
 const originOf = (value: unknown) => { if (value === undefined) return true; const item = fieldsOf(value); return !!item && text(item.surface) && (item.title === undefined || text(item.title)); };
 const sourceObjectOf = (value: unknown) => { if (value === undefined) return true; const item = fieldsOf(value); return !!item && text(item.kind) && text(item.id)
@@ -44,7 +44,7 @@ const agentOptionOf = (value: unknown) => { const item = fieldsOf(value); return
   && (item.description === undefined || text(item.description)) && (item.recommended === undefined || typeof item.recommended === "boolean"); };
 const agentQuestionOf = (value: unknown) => { const item = fieldsOf(value); return !!item && number(item.index) && text(item.prompt) && QUESTION_TYPES.has(item.type)
   && typeof item.required === "boolean" && Array.isArray(item.options) && item.options.every(agentOptionOf) && typeof item.multiple === "boolean" && typeof item.allow_other === "boolean"
-  && optionalText(item, ["id", "help", "unit"]) && optionalBoolean(item, ["multiline", "integer"]) && optionalNumber(item, ["max_length", "max_count"])
+  && optionalText(item, ["id", "help", "unit"]) && optionalBoolean(item, ["multiline", "integer"]) && optionalNumber(item, ["max_count"])
   && questionDefaultOf(item.default) && (item.min === undefined || text(item.min) || number(item.min)) && (item.max === undefined || text(item.max) || number(item.max))
   && (item.ref_kinds === undefined || Array.isArray(item.ref_kinds) && item.ref_kinds.every(text)); };
 
@@ -59,6 +59,7 @@ function question(value: unknown): AgentPendingQuestion {
   if (!given || !text(given.pending_id) || !text(given.kind) || !text(given.prompt) || !Array.isArray(given.options) || !given.options.every(choice)
     || typeof given.allows_free_text !== "boolean" || !optionalNumber(given, ["pending_revision", "sequence"]) || !optionalBoolean(given, ["answerable"])
     || (given.parked !== undefined && given.parked !== true) || !optionalText(given, ["unavailable_reason"])
+    || (given.unavailable_code !== undefined && !AGENT_QUESTION_UNAVAILABLE_CODES.some(code => code === given.unavailable_code))
     || (given.questions !== undefined && !(Array.isArray(given.questions) && given.questions.every(agentQuestionOf))))
     throw interactionErrors.plugin_interaction_invalid("问题卡需要 pending_id、kind、prompt、options 与 allows_free_text，questions 的每一项要是一个完整的问题");
   return value as AgentPendingQuestion;

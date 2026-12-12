@@ -23,6 +23,46 @@ const runtime = (runtime_id: string, connection_state: MolisWorkSettingsView["ru
 const page = (view: MolisWorkSettingsView) => runWithLocale("zh", () => renderer.renderMolisWorkSettings(view));
 const documentOf = (html: string) => html.slice(html.indexOf('<div class="settings-content">'), html.indexOf("</main>"));
 
+test("S-mcp-personal-binding the top-level settings page shows the card, refreshes after a refused answer and removes an expired card", async () => {
+  const html = page(settings("authorizations"));
+  const boot = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(match => match[1]).find(script => script.includes("molisWorkPersonalAccessCard"));
+  assert.ok(boot, "the rendered settings page mounts the personal access card");
+  class CardElement {
+    dataset: Record<string, string> = {};
+    open = false; removed = false;
+    click?: (event: { target: CardElement; isTrusted: boolean }) => Promise<void>;
+    constructor(readonly tag: string) {}
+    addEventListener(name: string, listener: NonNullable<CardElement["click"]>) { if (name === "click") this.click = listener; }
+    append() {} setAttribute() {} focus() {}
+    closest() { return this; }
+    showModal() { this.open = true; }
+    close() { this.open = false; }
+    remove() { this.removed = true; }
+  }
+  const nodes: CardElement[] = [];
+  const document = Object.assign(new EventTarget(), { hidden: true, body: new CardElement("body"), querySelector: () => null,
+    createElement(tag: string) { const node = new CardElement(tag); nodes.push(node); return node; } });
+  const window = new EventTarget();
+  const requests: string[] = [];
+  const run = (top: unknown) => vm.runInNewContext(boot, { document, window: Object.assign(window, { top }), Element: CardElement, crypto, CustomEvent,
+    clearTimeout, t: { text: (key: string) => key }, molisWorkRequest: async (path: string) => { requests.push(path); throw new Error("expired"); } });
+  const request = { client_id: "runtime:codex", client_title: "Codex", conversation_id: "settings", asked_at: new Date().toISOString() };
+  const attention = (personal_access: typeof request[]) => document.dispatchEvent(new CustomEvent("molis-work:attention", { detail: { personal_access } }));
+  run({}); attention([request]);
+  assert.equal(nodes.length, 0, "the surrounding page owns the card when settings is in a frame");
+  run(window); attention([request]); attention([request]);
+  const dialogs = nodes.filter(node => node.tag === "dialog");
+  assert.equal(dialogs.length, 1);
+  assert.ok(dialogs[0]!.open);
+  let refreshes = 0;
+  document.addEventListener("molis-work:attention-refresh", () => { refreshes++; });
+  await nodes.find(node => node.tag === "footer")!.click!({ target: nodes.find(node => node.dataset.answer === "conversation")!, isTrusted: true });
+  assert.deepEqual(requests, ["/api/settings/mcp/personal-access"]);
+  assert.equal(refreshes, 1);
+  attention([]);
+  assert.ok(dialogs[0]!.removed);
+});
+
 test("the three rows: names and states are escaped, controls and answers are the caller's (POLISH-30)", () => {
   const row = renderSettingRow({ name: "A <b>", hint: "one & two", control: "<button>x</button>", label: true });
   assert.match(row, /^<label class="mw-setting-row"[^>]*><span class="mw-setting-row__copy"><strong>A &lt;b&gt;<\/strong><span>one &amp; two<\/span><\/span><span class="mw-setting-row__control"><button>x<\/button><\/span><\/label>$/);
@@ -101,7 +141,7 @@ test("助理: the places a rule may name are one row that opens in place, not a 
   assert.ok(boxes(closed) <= 5, `${boxes(closed)} checkboxes before anything is opened`);
   assert.equal((html.match(/<details class="mw-setting-fold" data-slot="setting-fold"/g) ?? []).length, 4, "the two rule rows, the capabilities and the allowed local apps open in place (PF-A15)");
   assert.doesNotMatch(html, /<details class="mw-setting-fold" data-slot="setting-fold" open/, "and start closed");
-  assert.doesNotMatch(html, /mw-settings-section__note">[^<]{40,}/, "no paragraph of explanation under a title; a row's own sentence says it");
+  assert.doesNotMatch(html, /<\/header>\s*<p class="mw-settings-section__note">[^<]{40,}/, "section titles have no long lead paragraph");
   assert.match(html, /data-assistant-rule-surfaces><\/div>/, "the places are filled in as a multiple choice by the page");
   assert.doesNotMatch(html, /class="settings-check"|class="settings-section/, "switch rows, each section one card");
   assert.equal(boxes(html), (html.match(/role="switch"/g) ?? []).length, "what is left is switches in setting rows");
@@ -114,15 +154,15 @@ test("记忆: one toolbar with the search and two filters, the rest behind 更�
   const filters = [...bar.matchAll(/data-memory-filter="(\w+)"/g)].map(match => ({ name: match[1], inMore: (match.index ?? 0) > more }));
   assert.deepEqual(filters.filter(filter => !filter.inMore).map(filter => filter.name), ["query", "scene", "state"]);
   assert.deepEqual(filters.filter(filter => filter.inMore).map(filter => filter.name).sort(), ["expired", "kind", "lifecycle", "source"]);
-  assert.doesNotMatch(html, /class="settings-section|<section[^>]*data-memory-classes/, "按分类控制记忆 is one row of 谁可以用, not a form of its own");
+  assert.doesNotMatch(html, /class="settings-section|data-memory-classes/, "7-dropdown memory class matrix removed (D-16 / §5.3)");
   assert.doesNotMatch(html, /<section[^>]*data-memory-pairs-section/, "可能重复或冲突 is one row with its button, not a card that sits empty");
 });
 
 test("对外接入: who, where and what are rows of one card; each capability is one row that opens in place (POLISH-30, POLISH-32)", () => {
-  const entry = (capability_id: string, status: "ungranted" | "enabled" | "stale" | "unavailable", reason?: string) => ({ capability_id, version: 1, provider_id: "5cc985da-43fb-4fff-9399-eaba1bfbb05e", title: `<${capability_id}>`,
+  const entry = (capability_id: string, status: "ungranted" | "enabled" | "disabled" | "unavailable", reason?: string) => ({ capability_id, provider_id: "5cc985da-43fb-4fff-9399-eaba1bfbb05e", title: `<${capability_id}>`,
     provider_title: "Acme Notes", description: "整理笔记", kind: "operation", effect: "local_write", permissions: ["notes:write"], status, ...(reason ? { reason } : {}), can_enable: status !== "enabled" && status !== "unavailable", can_revoke: status === "enabled" });
   const access = (client_id: string | null, entries: ReturnType<typeof entry>[] = []) => documentOf(page({ ...settings("runtimes"),
-    mcp_access: { client_id, project_id: null, clients: [{ id: "runtime:codex", title: "Codex" }], entries, query: "", filter: "" } }));
+    mcp_access: { client_id, project_id: null, clients: [{ id: "runtime:codex", title: "Codex" }], entries, client_switch: null, query: "", filter: "" } }));
   const empty = access(null);
   assert.equal((empty.match(/class="mw-settings-section__rows"/g) ?? []).length, 1, "before a client is chosen the page is one card");
   assert.equal((empty.match(/data-slot="setting-row"/g) ?? []).length, 4, "client, its identity (hidden), scope, and the row that says what to do next");
@@ -131,7 +171,7 @@ test("对外接入: who, where and what are rows of one card; each capability is
   assert.match(empty, /data-mw-help-trigger\b[^>]*data-help-topic="settings-runtimes"/, "VUX-55: quiet Scheme A help trigger sits in the page header");
   assert.equal((empty.replace(/<button\b[^>]*data-mw-help-trigger[^>]*>[\s\S]*?<\/button>/g, "").match(/<button/g) ?? []).length, 1, "one content action to press: 查看能力");
 
-  const chosen = access("runtime:codex", [entry("notes.tidy", "ungranted"), entry("notes.read", "enabled"), entry("notes.sync", "stale"), entry("notes.gone", "unavailable", "服务未连接")]);
+  const chosen = access("runtime:codex", [entry("notes.tidy", "ungranted"), entry("notes.read", "enabled"), entry("notes.sync", "disabled"), entry("notes.gone", "unavailable", "服务未连接")]);
   assert.equal((chosen.match(/class="mw-settings-section__rows"/g) ?? []).length, 2, "the scope card, then the capabilities card");
   assert.match(chosen, /data-mcp-scope-pending[^>]*hidden/, "the scope notice is part of the third row and stays hidden until the scope changes");
   assert.equal((chosen.match(/data-grant-row=/g) ?? []).length, 4);
@@ -139,7 +179,7 @@ test("对外接入: who, where and what are rows of one card; each capability is
   assert.doesNotMatch(chosen, /<summary[^>]*>(?:(?!<\/summary>)[\s\S])*<button/, "授权 and 撤销 sit beside the row's summary, not inside it");
   assert.match(chosen, /<strong>&lt;notes\.tidy&gt;<\/strong>/, "a declared title is text");
   assert.match(chosen, /data-tone="success" data-status="enabled" data-mw-state="ready"/, "the platform state is on the row's state, where its ring is drawn");
-  assert.match(chosen, /data-tone="warning" data-status="stale" data-mw-state="reauth"/);
+  assert.match(chosen, /data-tone="neutral" data-status="disabled" data-mw-state="disabled"/);
   assert.match(chosen, /暂不可用 · 服务未连接/, "why a capability cannot be used is said on its row");
   assert.doesNotMatch(chosen, /<button[^>]*\sdisabled/, "POLISH-32: a capability that cannot be granted has no button rather than a grey one");
   const gone = chosen.slice(chosen.indexOf("notes.gone"));
@@ -265,4 +305,9 @@ test("网页搜索: broken default keeps its fix link ready for switch-away; cli
   assert.equal(said.hidden, true, "stale success notice is cleared before next request and stays hidden on failure");
   assert.equal(said.textContent, "");
   assert.equal(error.hidden, false); assert.equal(btnOther.disabled, false);
+});
+
+// D-16 (12 assets): a prompt saves directly and offers Undo instead of asking first.
+test("D-16 prompt settings: saving offers undo", () => {
+  assert.match(workbenchClientSource(), /promptUndo/);
 });

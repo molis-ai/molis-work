@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { UI_FILE_LIMITS, UI_FORMAT_VERSIONS, TEXT_REF_LIMITS, type UiFileResult, type UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
+import { UI_FORMAT_VERSIONS, type UiFileResult, type UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import { WORKBENCH_TEXT_OWNER, inspectLocaleSet, matchLocale, parseLocalePack as parsePack, parseStrictJson, platformTextOwner, pluginTextOwner, type LocalePackOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 // `parseLocalePack` and `inspectLocaleSet`: FSS-46 for the language file, FSS-47's refusal of the old plural, FSS-51 and FSS-70 (specs/font-and-skin-system/spec.md §11).
@@ -28,19 +28,17 @@ test("FSS-46: a language file reads, with its optional fields", () => {
   assert.deepEqual(result.value.messages["notes.main.saved"], { plural_arg: "count", forms: { one: "{count} note", other: "{count} notes" } });
 });
 
-test("FSS-46: unknown fields, a wrong format_version, a bad tag and an oversized file are refused, with the file, the path and the next step", () => {
+test("FSS-46: a bad tag, wrong types and missing fields are refused while unknown fields, format_version and large packs are accepted (decision 70)", () => {
   const options = { file: "locales/en.json" };
-  const unknown = refused(parseLocalePack(file({ css: "body {}" }), options), "ui.file_unknown_field", "$.css");
-  assert.equal(unknown?.file, "locales/en.json");
-  assert.equal(unknown?.line, 1);
-  refused(parseLocalePack(file({ format_version: 2 })), "ui.file_format_version", "$.format_version");
+  assert.ok(parseLocalePack(file({ css: "body {}" }), options).ok);
+  assert.ok(parseLocalePack(file({ format_version: 2 })).ok);
   for (const locale of ["EN", "zh_CN", "../en", ""]) refused(parseLocalePack(file({ locale })), "ui.locale_tag", "$.locale");
   refused(parseLocalePack(file({ direction: "up" })), "ui.locale_direction");
   refused(parseLocalePack(file({ revision: 0 })), "ui.locale_revision");
   refused(parseLocalePack(file({ messages: [] })), "ui.file_wrong_type", "$.messages");
   refused(parseLocalePack(JSON.stringify({ format_version: 1, owner: OWNER, locale: "en" })), "ui.file_missing_field");
   refused(parseLocalePack("[]"), "ui.file_wrong_type", "$");
-  refused(parseLocalePack(`${file()}${" ".repeat(UI_FILE_LIMITS.locale)}`), "ui.file_too_large");
+  assert.ok(parseLocalePack(`${file()}${" ".repeat(1_200_000)}`).ok);
   assert.ok(parseLocalePack(file()).ok);
 });
 
@@ -58,14 +56,14 @@ test("FSS-47: {n|a|b} is refused by the language file, and so is a placeholder t
   refused(parseLocalePack(file({}, { "notes.a": { plural_arg: "count", forms: { other: "{n|a|b}" } } })), "ui.locale_old_plural");
   refused(parseLocalePack(file({}, { "notes.a": { plural_arg: "数", forms: { other: "x" } } })), "ui.locale_placeholder");
   refused(parseLocalePack(file({}, { "notes.a": { plural_arg: "n", forms: { one: "x" } } })), "ui.file_missing_field");
-  refused(parseLocalePack(file({}, { "notes.a": { plural_arg: "n", forms: { other: "x", some: "y" } } })), "ui.file_unknown_field");
-  refused(parseLocalePack(file({}, { "notes.a": { plural_arg: "n", forms: { other: "x" }, extra: 1 } })), "ui.file_unknown_field");
+  assert.ok(parseLocalePack(file({}, { "notes.a": { plural_arg: "n", forms: { other: "x", some: "y" } } })).ok);
+  assert.ok(parseLocalePack(file({}, { "notes.a": { plural_arg: "n", forms: { other: "x" }, extra: 1 } })).ok);
 });
 
 test("W1-c2: whose file it is comes from the caller: another owner's file, and a file naming its own prefix, are refused", () => {
   refused(parseLocalePack(file({ owner: "6b36f1b1-6cc8-42da-9e60-9e8b02029dd6" })), "ui.locale_owner", "$.owner");
-  // The prefix is the Manifest's alone (`ui.locales.text_prefix`): a language file that repeats one is not in the format.
-  refused(parseLocalePack(file({ text_prefix: "notes" })), "ui.file_unknown_field", "$.text_prefix");
+  // The prefix is the Manifest's alone (`ui.locales.text_prefix`): an extra text_prefix key is ignored and cannot authorize foreign keys.
+  assert.ok(parseLocalePack(file({ text_prefix: "notes" })).ok);
   refused(parseLocalePack(file({ text_prefix: "todo" }, { "todo.a": "x" })), "ui.locale_key_owner");
   // A caller without type checks (plain JS) that leaves the owner out is told what to pass, not handed a property of undefined.
   const missing = /parseLocalePack options\.owner needs a TextOwner[\s\S]*pluginTextOwner\(manifest\)/u;
@@ -74,46 +72,41 @@ test("W1-c2: whose file it is comes from the caller: another owner's file, and a
   }
 });
 
-test("FSS-43: a pack's keys start with its owner's name; common is the platform's; a last segment of common or one too long is refused clearly", () => {
+test("FSS-43: a pack's keys start with its owner's name; common is the platform's; common reserves its namespace and long keys are supported", () => {
   assert.ok(parseLocalePack(file({ owner: "workbench" }, { "common.save": "Save", "workbench.a": "A" }), { owner: WORKBENCH_TEXT_OWNER }).ok);
   refused(parseLocalePack(file({}, { "todo.a": "x" })), "ui.locale_key_owner");
   refused(parseLocalePack(file({}, { "common.save": "Save" })), "ui.locale_key_owner");
   refused(parseLocalePack(file({}, { notes: "x" })), "ui.locale_key");
-  refused(parseLocalePack(file({}, { [`notes.${"a".repeat(TEXT_REF_LIMITS.key)}`]: "x" })), "ui.locale_key");
+  assert.ok(parseLocalePack(file({}, { [`notes.${"a".repeat(121)}`]: "x" })).ok);
   const platform = (owner: string) => parseLocalePack(file({ owner }, {}), { owner: platformTextOwner(owner) });
   refused(platform("system.common"), "ui.locale_owner", "$.owner");
-  const long = "a".repeat(TEXT_REF_LIMITS.key - 1);
-  const problem = refused(platform(`system.${long}`), "ui.locale_owner", "$.owner");
-  assert.match(problem?.reason ?? "", /键前缀长 119/);
-  assert.ok(platform(`system.${long.slice(1)}`).ok, "118 leaves room for one key");
-  refused(parseLocalePack(file({ owner: "o".repeat(TEXT_REF_LIMITS.owner + 1) }, {})), "ui.locale_owner", "$.owner");
+  assert.ok(platform("system." + "a".repeat(201)).ok);
 });
 
-test("FSS-46: an empty word and one past the limit are refused", () => {
+test("FSS-46: empty or non-text words are refused and a long translation is preserved", () => {
   refused(parseLocalePack(file({}, { "notes.a": "" })), "ui.locale_text");
   refused(parseLocalePack(file({}, { "notes.a": 1 })), "ui.locale_text");
-  refused(parseLocalePack(file({}, { "notes.a": "x".repeat(TEXT_REF_LIMITS.literal + 1) })), "ui.locale_text");
+  assert.ok(parseLocalePack(file({}, { "notes.a": "x".repeat(2001) })).ok);
 });
 
-test("FSS-70: <, >, &, \" and ' in a word are refused and replacements are offered, by default for every pack", () => {
-  for (const mark of ["<", ">", "&", '"', "'"]) {
-    const problem = refused(parseLocalePack(file({}, { "notes.a": `a${mark}b` })), "ui.locale_markup", '$.messages["notes.a"]');
-    assert.match(problem?.fix ?? "", /’/);
-    assert.match(problem?.fix ?? "", /“ ”/);
-    assert.match(problem?.fix ?? "", /and/);
-    assert.match(problem?.fix ?? "", /›/);
-    refused(parseLocalePack(file({}, { "notes.a": { plural_arg: "n", forms: { other: `{n} ${mark}` } } })), "ui.locale_markup");
+test("FSS-70 punctuation is text and raw tag openers are refused by default for every pack", () => {
+  for (const text of ["R&D", "don't", 'A "quote"', "1 < 2 > 0", "x<y"]) {
+    assert.ok(parseLocalePack(file({}, { "notes.a": text })).ok);
+  }
+  for (const tag of ["<b>", "</i>", "<!--", "<IMG src", "<?xml"]) {
+    refused(parseLocalePack(file({}, { "notes.a": tag })), "ui.locale_markup");
+    refused(parseLocalePack(file({}, { "notes.a": { plural_arg: "n", forms: { other: `{n} ${tag}` } } })), "ui.locale_markup");
   }
 });
 
-test("FSS-70: only a content pack may hold them: don't, <file> and R&D are ordinary in a Skill's frontmatter", () => {
+test("FSS-70: a content pack can include a literal <file> example among its ordinary words", () => {
   const source = file({}, { "notes.a": "don't", "notes.b": "<file>", "notes.c": "R&D", "notes.d": 'a "b"' });
   assert.ok(parseLocalePack(source, { contentPack: true }).ok);
   refused(parseLocalePack(source, { contentPack: false }), "ui.locale_markup");
   refused(parseLocalePack(source), "ui.locale_markup");
   // What else the file is held to does not change for it.
   refused(parseLocalePack(file({}, { "notes.a": "{n|a|b}" }), { contentPack: true }), "ui.locale_old_plural");
-  refused(parseLocalePack(file({ css: "x" }), { contentPack: true }), "ui.file_unknown_field");
+  assert.ok(parseLocalePack(file({ css: "x" }), { contentPack: true }).ok);
 });
 
 const pack = (locale: string, messages: UiLocalePack["messages"], owner = OWNER): UiLocalePack => ({ format_version: UI_FORMAT_VERSIONS.locale, owner, locale, messages });
@@ -158,8 +151,9 @@ test("FSS-51: a plural form that hides its number is hidden_number", () => {
   assert.ok(found[0]!.fix.length > 0);
 });
 
-test("FSS-51 and FSS-70: markup characters block, unless it is a content pack", () => {
-  const packs = [pack("en", { "notes.a": "R&D" })];
+test("FSS-51 and FSS-70: raw HTML tags block a code package; punctuation is accepted", () => {
+  assert.deepEqual(codes([pack("en", { "notes.a": "R&D" })]), []);
+  const packs = [pack("en", { "notes.a": "<b>" })];
   assert.deepEqual(codes(packs), [{ code: "ui.locale_markup", locale: "en", key: "notes.a", blocking: true }]);
   assert.deepEqual(inspectLocaleSet(packs, { default: "en", contentPack: true }), []);
 });
@@ -177,4 +171,8 @@ test("matchLocale takes the tag, then its base, then the fallback", () => {
   assert.equal(matchLocale("fr", ["en", "zh"], "en"), "en");
   assert.equal(matchLocale("zh", ["zh-CN"], "en"), "en", "a base does not answer for one of its regions");
   assert.equal(matchLocale(null, ["zh"], "en"), "en");
+  assert.equal(matchLocale("zh-cn", ["en", "zh"], "en"), "zh", "tags compare without case");
+  assert.equal(matchLocale("ZH-CN", ["en", "zh"], "en"), "zh");
+  assert.equal(matchLocale("zh-cn", ["en", "zh-CN"], "en"), "zh-CN", "the answer is spelled as the available list spells it");
+  assert.equal(matchLocale("ja-jp", ["en", "ja"], "en"), "ja");
 });

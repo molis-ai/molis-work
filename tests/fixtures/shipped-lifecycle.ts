@@ -10,11 +10,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, projectActionAvailability, runningPluginPlatform, runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, pluginInstallRecords, projectActionAvailability, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { sceneConfigurationActions } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
-import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { SqlitePluginRuntimeRepository, pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { isLocalHostHttpError, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { serveTestHost, type TestHostServer, type TestProject } from "./test-home.js";
@@ -36,26 +37,19 @@ export interface Shipped {
    */
   readonly stops_when_removed?: true;
   /** Another plugin's key whose removal takes this one out of the project (it needs that one, or that one embeds it); adding this back brings it too. */
-  readonly removed_by?: string;
-  /** The required permission the walk takes back; `storage:private` unless the plugin keeps nothing of its own. */
+  /**
+   * A held service the plugin's `write` uses (running a command or a tool, sending out): the walk turns it off in the permission service
+   * and sees the plugin still start, that write refused and nothing written. Without one the walk turns nothing off (batch 113 P3).
+   */
   readonly revoke?: string;
   /** What `titles` answers after `write("first")`; `["first"]` unless the plugin names what it keeps otherwise. */
   readonly kept?: readonly string[];
-  /**
-   * What reading it answers while a permission it needs is taken back: a route answers that the plugin is unavailable; a plugin read
-   * through its actions (`Call`) has none in the catalog then, so they are missing.
-   */
-  readonly revoked_answer?: string;
   write(web: Web, routes: string, title: string, call: Call): Promise<unknown>;
   titles(web: Web, routes: string, call: Call): Promise<string[]>;
 }
 
-/**
- * A plugin that keeps a library in each partition (`databases.partition`) runs as its own instance in each partition (batch 107): its
- * installation is the Home's, and its running state is that instance's. Taken out of a project, the instance there stops and the
- * installation stays as it was installed.
- */
-export const partitioned = (pluginId: string) => !!BUILTIN_PLUGIN_CATALOG.find(item => item.manifest.plugin_uuid === pluginId)?.manifest.databases?.partition;
+/** Every project plugin runs as its own (plugin, partition) instance (113-4): taken out of a project, the instance there stops and the Home installation stays `installed`. */
+export const partitioned = (_pluginId: string) => true;
 
 /** What the person's own list shows of a thing: its title. */
 export const titlesOf = (items: ReadonlyArray<{ title: string }>) => items.map(item => item.title);
@@ -87,21 +81,18 @@ export async function answer(request: Promise<unknown>): Promise<number | string
 export function declared(pluginId: string): string[] {
   const entry = BUILTIN_PLUGIN_CATALOG.find(item => item.manifest.plugin_uuid === pluginId);
   assert.ok(entry, pluginId);
-  const actions = (entry.manifest.actions ?? []).filter(action => action.action.audiences.includes("user")).map(action => `${action.capability_id}@${action.version}`);
-  const scenes = (entry.manifest.action_scenes ?? []).flatMap(scene => Object.values(sceneConfigurationActions(scene)).map(action => `${action.capability_id}@${action.version}`));
+  const actions = (entry.manifest.actions ?? []).filter(action => action.action.audiences.includes("user")).map(action => `${action.capability_id}`);
+  const scenes = (entry.manifest.action_scenes ?? []).flatMap(scene => Object.values(sceneConfigurationActions(scene)).map(action => `${action.capability_id}`));
   return [...actions, ...scenes].sort();
 }
 
 /** Where the plugin is, for one Host: its routes in the project, the person's directory, and its installation. */
 export function viewOf(served: Served, project: TestProject, plugin: Pick<Shipped, "key" | "plugin_id" | "scope">) {
   const routes = `/projects/${encodeURIComponent(project.project_id)}/api/plugins/${plugin.plugin_id}`;
-  const platform = async () => plugin.scope === "home" ? await served.host.homePlugins!.ready()
-    : await served.host.withProject(project.reference, runtime => runningProjectPlatform(runtime.store, project.project_id));
-  /** The platform the plugin runs on in the project: its own instance there when it is partitioned, else the one above. */
-  const own = async () => partitioned(plugin.plugin_id)
-    ? await served.host.withProject(project.reference, (runtime: { store: Parameters<typeof runningPluginPlatform>[0] }) => runningPluginPlatform(runtime.store, project.project_id, plugin.plugin_id)) : await platform();
-  const call: Call = async <Output,>(capability_id: string, version: number, input: unknown) =>
-    await served.host.actionClient(project.reference).invoke(await served.host.localPersonContext(project.reference), { capability_id, version }, input) as Output;
+  /** The platform the plugin runs on in the project: its own (plugin, partition) instance there. */
+  const own = async () => await served.host.withProject(project.reference, runtime => runningPluginPlatform(runtime.store, project.project_id, plugin.plugin_id));
+  const call: Call = async <Output,>(capability_id: string, _version: number, input: unknown) =>
+    await served.host.actionClient(project.reference).invoke(await served.host.localPersonContext(project.reference), { capability_id }, input) as Output;
   return {
     routes,
     call,
@@ -110,14 +101,14 @@ export function viewOf(served: Served, project: TestProject, plugin: Pick<Shippe
     async callable(scope?: "home" | "project") {
       const views = await served.host.actionClient(project.reference).discover(await served.host.localPersonContext(project.reference));
       return views.filter(view => view.provider.plugin_id === plugin.plugin_id && view.availability.available && (scope === undefined || view.action.scope === scope))
-        .map(view => `${view.capability_id}@${view.version}`).sort();
+        .map(view => `${view.capability_id}`).sort();
     },
     async installation() {
-      // The running state is the instance's in the partition (batch 109-3, its main-library group instance or its own); while none runs
-      // there (taken out of the project), the installation is what the Home's one install table records.
+      // The running state is the instance's in the partition; while none runs there (taken out of the project),
+      // the installation is what the Home's one install table records.
       const record = (await own())?.runtime.list().find(item => item.plugin_id === plugin.plugin_id)
-        ?? (await platform())?.runtime.list().find(item => item.plugin_id === plugin.plugin_id);
-      return record ? { install_id: record.install_id, state: record.state, version: record.version, trust: record.publisher_trust, grants: [...record.grants] } : null;
+        ?? await served.host.withProject(project.reference, runtime => pluginInstallRecords(runtime.store.db).list().find(item => item.plugin_id === plugin.plugin_id));
+      return record ? { install_id: record.install_id, state: record.state, manifest_digest: record.manifest_digest, execution: record.execution, grants: [...record.grants] } : null;
     },
   };
 }
@@ -125,12 +116,12 @@ export function viewOf(served: Served, project: TestProject, plugin: Pick<Shippe
 /** The walk of one shipped plugin from a new project to its uninstall and a restart after it. */
 export async function walk(plugin: Shipped, host: Partial<HostOptions> = {}) {
   const home = await mkdtemp(join(tmpdir(), `shipped-lifecycle-${plugin.key}-`));
-  const build = BUILTIN_PLUGIN_CATALOG.find(item => item.manifest.plugin_uuid === plugin.plugin_id)!.manifest.version;
-  const revoked = plugin.revoke ?? "storage:private", kept = plugin.kept ?? ["first"];
+  const build = pluginManifestDigest(BUILTIN_PLUGIN_CATALOG.find(item => item.manifest.plugin_uuid === plugin.plugin_id)!.manifest);
+  const kept = plugin.kept ?? ["first"];
   let served = await serve(home, host);
   let walkFailure: { error: unknown } | undefined;
   try {
-    const project = await served.createProject("Lifecycle", plugin.joins ? [plugin.key] : []);
+    const project = await served.createProject("Lifecycle", plugin.joins ? [plugin.plugin_id] : []);
     const settings = `/api/settings/projects/${encodeURIComponent(project.project_id)}/plugins`;
     let at = viewOf(served, project, plugin);
 
@@ -142,46 +133,48 @@ export async function walk(plugin: Shipped, host: Partial<HostOptions> = {}) {
     assert.deepEqual(await plugin.titles(served.web, at.routes, at.call), kept);
     const first = await at.installation();
     assert.ok(first);
-    assert.deepEqual({ state: first.state, version: first.version, trust: first.trust }, { state: "running", version: build, trust: "host" });
+    assert.deepEqual({ state: first.state, manifest_digest: first.manifest_digest, execution: first.execution }, { state: "running", manifest_digest: build, execution: "sandbox" });
 
     // Taken out of the project: its routes and actions there are refused; a personal plugin's installation keeps running, a project plugin's stops.
-    assert.equal(await answer(served.web.delete(settings, { plugin_id: plugin.removed_by ?? plugin.key, expected_revision: await projectPluginRevision(served.web, project.project_id) })), 200);
+    assert.equal(await answer(served.web.delete(settings, { plugin_id: plugin.plugin_id, expected_revision: await projectPluginRevision(served.web, project.project_id) })), 200);
     assert.equal(await answer(plugin.titles(served.web, at.routes, at.call)), "403 actions.plugin_disabled", `${plugin.key}: removed from the project`);
     assert.deepEqual(await at.callable(), [], `${plugin.key}: nothing of it to call in the project`);
     assert.equal((await at.installation())?.state, partitioned(plugin.plugin_id) ? "installed" : plugin.stops_when_removed ? "disabled" : "running", `${plugin.key}: its installation after removal`);
     // Added back: what was written is there, in the same installation.
-    assert.equal(await answer(served.web.post(settings, { plugin_id: plugin.key, expected_revision: await projectPluginRevision(served.web, project.project_id) })), 200);
+    assert.equal(await answer(served.web.post(settings, { plugin_id: plugin.plugin_id, expected_revision: await projectPluginRevision(served.web, project.project_id) })), 200);
     assert.deepEqual(await plugin.titles(served.web, at.routes, at.call), kept, `${plugin.key}: added back, with its data`);
     assert.deepEqual(await at.callable(), callable);
     assert.deepEqual(await at.installation(), first, `${plugin.key}: the same installation, running`);
 
-    // A permission it needs taken back: it does not start, and nothing of it is called; given back, it runs with its data. Install means
-    // grant (batch 109): nothing checks the grants before the start any more, so only the Runtime's own grant() narrows them, and the
-    // plugin's start is refused where it reaches the service it lacks; a failed start is the system's stop (`crashed`), recovered later.
-    const running = await at.platform();
-    await running.runtime.stop(first.install_id);
-    running.runtime.grant(first.install_id, first.grants.filter(permission => permission !== revoked));
-    await assert.rejects(running.runtime.start(first.install_id), { code: "plugin.grant_denied" });
-    assert.equal(await answer(plugin.titles(served.web, at.routes, at.call)), plugin.revoked_answer ?? "503 actions.plugin_unavailable", `${plugin.key}: revoked`);
-    assert.deepEqual(await at.callable(), []);
-    assert.equal((await at.installation())?.state, "crashed");
-    running.runtime.grant(first.install_id, first.grants);
-    await running.runtime.recover(first.install_id);
+    // A permission taken back. A held service the person turns off in the permission service (batch 113 P3): nothing is checked at the
+    // start any more, so the plugin still starts and answers with its data; the call that would use the service is refused where it is used
+    // and writes nothing (统筹 12-05 approved, under the user's 12-05 「改测仍存在的拒绝」). A plugin without a held service has no switch
+    // the walk turns (perm-11b: the installation record is never narrowed).
+    if (plugin.revoke) {
+      const service = served.host.permissions!.service;
+      const toggle = (enabled: boolean) => service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: project.project_id },
+        { scope: { kind: "partition", partitionId: project.project_id }, subjectKey: `plugin:${plugin.plugin_id}`, capability: capability.service(plugin.revoke!), enabled });
+      await toggle(false);
+      assert.deepEqual(await plugin.titles(served.web, at.routes, at.call), kept, `${plugin.key}: with ${plugin.revoke} off it still starts, with its data`);
+      assert.equal(await answer(plugin.write(served.web, at.routes, "refused", at.call)), "400 plugin.grant_denied", `${plugin.key}: using ${plugin.revoke} is refused`);
+      assert.deepEqual(await plugin.titles(served.web, at.routes, at.call), kept, `${plugin.key}: the refused call wrote nothing`);
+      await toggle(true);
+    }
     assert.deepEqual(await plugin.titles(served.web, at.routes, at.call), kept, `${plugin.key}: the permission given back`);
 
     // Upgrade: the Home last ran an older build of the plugin. The next start moves the same installation onto this build.
     await served.shut();
-    // One install table, the Home's (batch 109-3): no project library keeps installations.
-    const db = new DatabaseSync(homeSqlitePath(home, "plugin-runtime"));
+    // One install table, the Home's unified home.db (`SLIM-05`): no project library keeps installations.
+    const db = new DatabaseSync(homeSqlitePath(home, "home"));
     try {
       const records = new SqlitePluginRuntimeRepository(db), stored = records.get(first.install_id);
       assert.ok(stored);
-      records.save({ ...stored, version: "0.2.0", manifest_digest: "sha256:an-older-build" });
+      records.save({ ...stored, manifest_digest: "sha256:an-older-build" });
     } finally { db.close(); }
     served = await serve(home, host);
     at = viewOf(served, project, plugin);
     assert.deepEqual(await plugin.titles(served.web, at.routes, at.call), kept, `${plugin.key}: the upgrade keeps its data`);
-    assert.deepEqual(await at.installation(), { ...first, state: "running", version: build }, `${plugin.key}: the same installation, at this build`);
+    assert.deepEqual(await at.installation(), { ...first, state: "running", manifest_digest: build }, `${plugin.key}: the same installation, at this build`);
     assert.deepEqual(await at.callable(), callable);
 
     // Uninstalled: no route, no action, the record says so.

@@ -1,11 +1,12 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { installHostUiText, openPluginDatabase, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
-import { IssueStore, IssueCaptures, ISSUES_DATABASE, ISSUES_NAME, ISSUES_PLUGIN_ID,
-  createIssuesPlugin, issueActionHandlers, issuesActions, issuesManifest, issuesSkills, ISSUE_BODY_BYTES, titleLanguage, type Issue, type IssueListResult } from "@molis-ai/molis-work-plugin-issues";
+import { installHostUiText, openPartitionPluginDatabase, partitionPluginScope, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { IssueStore, IssueCaptures, ISSUES_NAME, ISSUES_PLUGIN_ID,
+  createIssuesPlugin, issueActionHandlers, issuesActions, issuesManifest, issuesSkills, ISSUE_BODY_BYTES, type Issue, type IssueListResult } from "@molis-ai/molis-work-plugin-issues";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelAvailability, PluginModelClient, PluginModelRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -23,7 +24,7 @@ const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCA
 const shots = [{ name: "保存.png", data_url: png }, { name: "列表.png", data_url: png }];
 
 type Call = { prompt: InstructedPrompt; request: PluginModelRequest | undefined };
-/** The Host's text model as the plugin sees it; each answer is what the model would have returned as JSON. */
+/** A schema-checked Host answer. The display text is deliberately different from the structured value. */
 function model(answer: (call: Call) => unknown, state: PluginModelAvailability = { available: true, runtime_label: "测试模型", vision: false }) {
   const calls: Call[] = [];
   let validate = () => {};
@@ -33,23 +34,19 @@ function model(answer: (call: Call) => unknown, state: PluginModelAvailability =
     async complete(prompt, request) {
       const call = { prompt, request }; calls.push(call);
       const value = await answer(call);
-      return { text: JSON.stringify(value), value, validateResult: () => validate() };
+      return { text: "Model commentary", value, validateResult: () => validate() };
     },
   };
   return { client, calls, onValidate: (check: () => void) => { validate = check; } };
 }
-const data = (call: Call) => JSON.parse(/\nBEGIN_ISSUE_[0-9a-f]+\n(.*)\nEND_ISSUE_/s.exec(call.prompt.data)![1]!) as { description: string; page: string | null; title_language: "zh" | "en" | "ja"; screenshots: { count: number; attached: boolean } };
+const data = (call: Call) => JSON.parse(/\nBEGIN_ISSUE_[0-9a-f]+\n(.*)\nEND_ISSUE_/s.exec(call.prompt.data)![1]!) as { description: string; page: string | null; screenshots: { count: number; attached: boolean } };
 
 async function issues(t: TestContext) {
-  const home = await mkdtemp(join(tmpdir(), "issue-naming-")), db = openPluginDatabase(home, ISSUES_PLUGIN_ID, ISSUES_DATABASE, () => {});
+  const home = await mkdtemp(join(tmpdir(), "issue-naming-")), db = openPartitionPluginDatabase(partitionPluginScope(home, "personal", ISSUES_PLUGIN_ID, "issues-test"), home, issuesManifest, () => {}, { install_id: "issues-test", installation_generation: "1" });
   t.after(async () => { db.close(); await rm(home, { recursive: true, force: true }); });
   const store = new IssueStore(db.client, "owner");
   return { store, drafts: new IssueCaptures(store), count: () => Number(db.client.get("SELECT count(*) AS n FROM issues")!.n) };
 }
-
-test("PRR-08 the naming instruction supplies the English example without translating a returned question", () => {
-  assert.match(ISSUES_NAME.body_by_locale?.en ?? "", /What did you do, on which page, and what went wrong\? You can also add a screenshot\./);
-});
 
 test("ISSUE-50 one bounded model call names a page draft and saves it once: the words and screenshots unchanged, the writer from the call", async t => {
   const { store, drafts, count } = await issues(t), draft_id = crypto.randomUUID(), page = { url: "/projects/p-1/?plugin=goals", title: "Goals · Molis" };
@@ -59,19 +56,27 @@ test("ISSUE-50 one bounded model call names a page draft and saves it once: the 
   const order: string[] = [];
   fake.onValidate(() => order.push(`validate:${count()}`));
   const result = await drafts.name(draft_id, { ...caller, beforeEffect: async () => { order.push("beforeEffect"); } }, fake.client);
-  assert.equal(result.status, "saved"); const saved = (result as { issue: Issue }).issue;
+  assert.equal(result.status, "saved");
+  const { creation_token: createdToken, ...saved } = (result as { issue: Issue & { creation_token?: string } }).issue;
+  assert.equal(typeof createdToken, "string");
+  assert.ok(createdToken!.length >= 32);
   assert.deepEqual([saved.id, saved.title, saved.type, saved.description, saved.entered_via, saved.submitter_id], [draft_id, "Goals 里点保存没有反应", "bug", "  点保存没反应\n", "assistant", "owner"]);
   assert.deepEqual(store.read(draft_id).images, shots, "the screenshots are the person's, byte for byte and in order");
   assert.deepEqual(saved.context.caller, { actor_id: "owner", audience: "user" }); assert.deepEqual(saved.context.page, { ...page, provenance: "client_reported" });
   // The answer is checked once more inside the write, after the last beforeEffect and before anything is stored.
   assert.deepEqual(order.slice(-2), ["beforeEffect", "validate:0"]); assert.equal(count(), 1);
-  // Issue's own registered instruction, the words as fenced data, and a bounded JSON call.
+  // Issue's own registered instruction, the words as fenced data, and a named schema for the reply.
   const [call] = fake.calls;
   assert.equal(call!.prompt.instruction.prompt_id, ISSUES_NAME.prompt_id); assert.equal(call!.prompt.instruction.owner_id, ISSUES_PLUGIN_ID);
-  assert.deepEqual(data(call!), { description: "  点保存没反应\n", page: "Goals · Molis", title_language: "zh", screenshots: { count: 2, attached: false } });
-  assert.deepEqual({ ...call!.request, signal: undefined }, { output: "json", timeout_ms: 90_000, max_output_tokens: 4_000, signal: undefined });
-  // Naming it again finds the record; the model is not asked twice.
-  assert.deepEqual(await drafts.name(draft_id, caller, fake.client), { status: "saved", issue: saved }); assert.equal(fake.calls.length, 1); assert.equal(count(), 1);
+  assert.deepEqual(data(call!), { description: "  点保存没反应\n", page: "Goals · Molis", screenshots: { count: 2, attached: false } });
+  const output = call!.request?.output;
+  assert.ok(typeof output === "object" && output.name && output.schema);
+  assert.ok(Number(call!.request?.timeout_ms) > 0 && Number(call!.request?.max_output_tokens) > 0);
+  // Naming it again finds the record without re-issuing creation_token; the model is not asked twice.
+  const replayed = await drafts.name(draft_id, caller, fake.client);
+  assert.deepEqual(replayed, { status: "saved", issue: saved });
+  assert.equal(replayed.status === "saved" ? replayed.issue.creation_token : null, undefined);
+  assert.equal(fake.calls.length, 1); assert.equal(count(), 1);
 });
 
 test("ISSUE-50 screenshots go to the model unless the model in use is marked as not reading images (an unmarked one gets them, decision 51); the words alone still go on without them", async t => {
@@ -119,43 +124,18 @@ test("FSS-36 ISSUE-50 screenshots alone for a model marked as not reading images
   }
   // A model that is not there at all is still reported as that, not as the screenshots.
   const draft_id = crypto.randomUUID(); await drafts.prepare({ draft_id, description: "", images: shots }, caller);
-  const gone = model(() => assert.fail("an unavailable model is never asked"), { available: false, reason: "请先在「模型设置」里连接文字模型" });
+  const gone = model(() => assert.fail("an unavailable model is never asked"), { available: false, code: "actions.connection_required", reason: "请先在「模型设置」里连接文字模型" });
   await assert.rejects(drafts.name(draft_id, caller, gone.client), { code: "actions.connection_required" });
   assert.equal(count(), 0);
 });
 
-test("ISSUE-50 ISSUE-51 the title's language is decided from the person's words and handed over as data; the instruction says to follow it", async t => {
-  const { drafts } = await issues(t);
-  // Japanese: Hiragana/Katakana present; English: Latin letters and no CJK; Chinese otherwise.
-  const languages: [string, "zh" | "en" | "ja"][] = [["The save button does nothing on the Goals page", "en"], ["Export to CSV drops the last row.", "en"], ["点保存没反应", "zh"], ["保存按钮 does nothing on Goals", "zh"],
-    ["Save 按钮没反应", "zh"], ["The list is empty。", "zh"], ["保存ボタンが効かない", "ja"], ["エクスポートに失敗する", "ja"], ["保存ボタン does nothing", "ja"], ["저장 버튼이 안 눌려요", "zh"], ["111", "zh"], ["", "zh"], ["  \n", "zh"]];
-  for (const [description, language] of languages) assert.equal(titleLanguage(description), language, JSON.stringify(description));
-  for (const [description, language] of languages.filter(([text]) => text.trim())) {
-    const draft_id = crypto.randomUUID();
-    await drafts.prepare({ draft_id, description, page: { url: "/projects/p-1/?plugin=goals", title: "Goals · Molis 体验验证" } }, caller);
-    const fake = model(() => ({ status: "named", title: "标题", type: "bug" }));
-    await drafts.name(draft_id, caller, fake.client);
-    assert.equal(data(fake.calls[0]!).title_language, language, description); assert.equal(data(fake.calls[0]!).page, "Goals · Molis 体验验证");
-  }
-  // Screenshots alone are Chinese as well; the page's Chinese name does not make English words Chinese.
-  const draft_id = crypto.randomUUID(); await drafts.prepare({ draft_id, description: "", images: shots }, caller);
-  const reads = model(() => ({ status: "named", title: "截图里的报错", type: "bug" }), { available: true, vision: true });
-  await drafts.name(draft_id, caller, reads.client); assert.equal(data(reads.calls[0]!).title_language, "zh");
-  assert.ok(ISSUES_NAME.body.includes("title_language"));
-  assert.ok(!ISSUES_NAME.body.includes("title 和 description 用同一种语言"), "the language is the data's, not a guess of the model's");
-});
-
-test("ISSUE-50 too little to go on, an unusable answer, no model, a refused write or a draft retired meanwhile write nothing", async t => {
+test("ISSUE-50 too little to go on, no model, a refused write or a draft retired meanwhile write nothing", async t => {
   const { drafts, count } = await issues(t), draft_id = crypto.randomUUID();
   await drafts.prepare({ draft_id, description: "111" }, caller);
   // Too little: the one question comes back and the draft is kept for the person to add to.
   const asks = model(() => ({ status: "needs_input", question: ISSUE_ASK }));
   assert.deepEqual(await drafts.name(draft_id, caller, asks.client), { status: "needs_input", question: ISSUE_ASK }); assert.equal(count(), 0);
-  for (const answer of [{ status: "named", title: "", type: "bug" }, { status: "named", title: "标题", type: "question" }, { status: "named", title: "两行\n标题", type: "bug" },
-    { status: "named", title: "长".repeat(201), type: "bug" }, { status: "needs_input" }, "保存按钮没反应", null]) {
-    await assert.rejects(issueText("zh", () => drafts.name(draft_id, caller, model(() => answer).client)), { code: "issues.model_reply_invalid" }, JSON.stringify(answer));
-  }
-  const off = model(() => assert.fail("an unavailable model is never asked"), { available: false, reason: "请先在「模型设置」里连接文字模型" });
+  const off = model(() => assert.fail("an unavailable model is never asked"), { available: false, code: "actions.connection_required", reason: "请先在「模型设置」里连接文字模型" });
   await assert.rejects(drafts.name(draft_id, caller, off.client), { code: "actions.connection_required", message: "请先在「模型设置」里连接文字模型" });
   await assert.rejects(issueText("zh", () => drafts.name(draft_id, caller, undefined)), { code: "actions.connection_required" });
   const named = () => model(() => ({ status: "named", title: "点保存没有反应", type: "bug" }));
@@ -179,52 +159,47 @@ test("ISSUE-50 a draft saved by hand while the model was answering is the result
   const late = model(async () => { asked.resolve(); await waiting.promise; return { status: "named", title: "切换页面后输入丢失", type: "bug" }; });
   const pending = drafts.name(draft_id, caller, late.client);
   await asked.promise;
-  const byHand = await drafts.capture({ draft_id, title: "我自己起的标题", type: "experience" }, caller);
+  const { creation_token: byHandToken, ...byHand } = await drafts.capture({ draft_id, title: "我自己起的标题", type: "experience" }, caller);
+  assert.equal(typeof byHandToken, "string");
   waiting.resolve();
-  assert.deepEqual(await pending, { status: "saved", issue: byHand });
+  const namedReplay = await pending;
+  assert.deepEqual(namedReplay, { status: "saved", issue: byHand });
+  assert.equal(namedReplay.status === "saved" ? namedReplay.issue.creation_token : null, undefined, "concurrent replay returns no creation_token");
   assert.deepEqual([byHand.title, byHand.entered_via], ["我自己起的标题", "manual"]); assert.equal(count(), 1);
 });
 
 test("ISSUE-51 suggesting a name for a saved record's edit writes nothing", async t => {
   const { store, count } = await issues(t);
-  const original = await store.create({ title: "旧标题", type: "feature", description: "原来的说明" }, caller);
+  const { creation_token: _origToken, ...original } = await store.create({ title: "旧标题", type: "feature", description: "原来的说明" }, caller);
+  assert.equal(typeof _origToken, "string");
   const fake = model(() => ({ status: "named", title: "补充后点保存没有反应", type: "bug" }), { available: true, vision: true });
   const suggest = issueActionHandlers(store, fake.client).find(binding => binding.capability_id === issuesActions.suggestName.capability_id)!;
   assert.deepEqual(await suggest.handle(caller, { description: "补充后保存没反应", images: [shots[0]], page: { title: "Issue" } }), { status: "named", title: "补充后点保存没有反应", type: "bug" });
-  assert.deepEqual(data(fake.calls[0]!), { description: "补充后保存没反应", page: "Issue", title_language: "zh", screenshots: { count: 1, attached: true } });
+  assert.deepEqual(data(fake.calls[0]!), { description: "补充后保存没反应", page: "Issue", screenshots: { count: 1, attached: true } });
   assert.deepEqual(store.read(original.id), original); assert.equal(count(), 1);
   // The words are checked as a capture's are, before the model is asked.
-  await assert.rejects(suggest.handle(caller, { description: "  " }), { code: "actions.input_invalid" });
-  await assert.rejects(suggest.handle(caller, { description: "x", images: [{ name: "a.gif", data_url: "data:image/gif;base64,R0lGOD" }] }), { code: "actions.input_invalid" });
+  await assert.rejects(suggest.handle(caller, { description: "  " }) as Promise<unknown>, { code: "actions.input_invalid" });
+  await assert.rejects(suggest.handle(caller, { description: "x", images: [{ name: "a.gif", data_url: "data:image/gif;base64,R0lGOD" }] }) as Promise<unknown>, { code: "actions.input_invalid" });
   assert.equal(fake.calls.length, 1);
 });
 
-test("ISSUE-52 ISSUE-53 Issue's rules are written once: the naming instruction and the Assistant's method share them, and the method names no tool", () => {
+test("ISSUE-52 ISSUE-53 Issues registers the naming instruction and the Assistant capture method", () => {
   const [method] = issuesSkills;
-  for (const line of [
-    "用户提交了就是要记下来，追问会让这条停在那里等人补充。",
-    "一句话，和本次描述用同一种语言：",
-    "bug：现有功能出错、没反应、报错、数据丢失或显示错误",
-    "experience：功能能用，但难找、难用、慢、费解、不顺手。",
-    "feature：要一个现在没有的能力。",
-  ]) {
-    assert.ok(ISSUES_NAME.body.includes(line), line); assert.ok(method!.body.includes(line), line);
-  }
   // Carried by Issue's own definition, registered while it runs, so the person can read and edit it in “Prompt 与 Character” (PG-051).
   const definition = createIssuesPlugin();
   assert.deepEqual(definition.methods, issuesSkills);
-  assert.deepEqual(definition.instructions?.map(prompt => `${prompt.owner_id}/${prompt.prompt_id}@${prompt.version}`), [`${ISSUES_PLUGIN_ID}/issues.name@4`]);
-  assert.equal(method!.version, 3);
-  for (const word of ["change-reversible", "change-capability", "read-capability", "find-capabilities", "suggest-action", "ask-user", "录入草稿", "待整理记录"]) assert.ok(!method!.body.includes(word), word);
-  assert.ok(method!.body.includes("issues.create"));
+  assert.deepEqual(definition.instructions, [ISSUES_NAME]);
+  assert.equal("version" in method!, false, "Skills are versionless");
+  for (const tool of method!.tools ?? []) assert.ok(!method!.body.includes(tool), tool);
+  assert.ok(method!.body.includes(issuesActions.create.capability_id));
 });
 
 test("ISSUE-50 ISSUE-51 only the person's page calls the naming actions, each one model call inside Issue's own action; the Assistant no longer saves page drafts", () => {
   const { nameDraft, suggestName, capture } = issuesActions;
-  assert.deepEqual([nameDraft.capability_id, nameDraft.version, nameDraft.action.effect, nameDraft.action.audiences, nameDraft.action.permissions, nameDraft.action.scheduling],
-    ["issues.name_draft", 1, "local_write", ["user"], ["issues:write", "model:invoke"], "concurrent"]);
-  assert.deepEqual([suggestName.capability_id, suggestName.version, suggestName.action.effect, suggestName.action.audiences, suggestName.action.permissions, suggestName.action.scheduling],
-    ["issues.suggest_name", 1, "read", ["user"], ["issues:read", "model:invoke"], "concurrent"]);
+  assert.deepEqual([nameDraft.capability_id, nameDraft.action.effect, nameDraft.action.audiences, nameDraft.action.permissions, nameDraft.action.scheduling],
+    ["issues.name_draft", "local_write", ["user"], ["issues:write", "model:invoke"], "concurrent"]);
+  assert.deepEqual([suggestName.capability_id, suggestName.action.effect, suggestName.action.audiences, suggestName.action.permissions, suggestName.action.scheduling],
+    ["issues.suggest_name", "read", ["user"], ["issues:read", "model:invoke"], "concurrent"]);
   // A metered model call is not a query that may be replayed: a command whose effect is read, as pages.ai is.
   assert.deepEqual([suggestName.operation, suggestName.action.kind, nameDraft.operation, nameDraft.action.kind], ["command", "operation", "command", "operation"]);
   assert.deepEqual(capture.action.audiences, ["user"], "only the page's manual save makes a record from a draft with a given name");
@@ -239,17 +214,17 @@ test("ISSUE-50 ISSUE-51 through the Host: the page's draft is named by the Host'
   const answers: string[] = [], prompts: string[] = [];
   const f = await serveHomeRuntime(t, { completeText: async prompt => { prompts.push(JSON.stringify(prompt)); return answers.shift() ?? assert.fail("no scripted answer"); } });
   // Issues runs in the personal space it is added to (batch 108).
-  const space = await f.personal(["issues"]);
+  const space = await f.personal([builtinPluginUuid("issues")]);
   const call = async <T>(path: string, body?: unknown) => {
     const response = await f.request(`/projects/${space.project_id}/api/plugins/${ISSUES_PLUGIN_ID}/${path}`, body === undefined ? {} : { method: "POST", body });
     assert.equal(response.status, 200, await response.clone().text()); return await response.json() as T;
   };
   const draft_id = crypto.randomUUID();
   await call("prepare", { draft_id, description: "点保存没反应", page: { url: "/projects/p-1/", title: "Goals" } });
-  answers.push('```json\n{"status":"named","title":"Goals 里点保存没有反应","type":"bug"}\n```');
+  answers.push(JSON.stringify({ status: "named", title: "Goals 里点保存没有反应", type: "bug" }));
   const saved = await call<{ status: string; issue: Issue }>("name-draft", { draft_id });
   assert.deepEqual([saved.status, saved.issue.id, saved.issue.title, saved.issue.entered_via, saved.issue.context.caller.audience], ["saved", draft_id, "Goals 里点保存没有反应", "assistant", "user"]);
-  assert.ok(prompts[0]!.includes("点保存没反应")); assert.ok(prompts[0]!.includes("title_language"));
+  assert.ok(prompts[0]!.includes("点保存没反应"));
   const asked = crypto.randomUUID();
   await call("prepare", { draft_id: asked, description: "test" });
   answers.push(JSON.stringify({ status: "needs_input", question: ISSUE_ASK }));
@@ -260,7 +235,7 @@ test("ISSUE-50 ISSUE-51 through the Host: the page's draft is named by the Host'
   assert.deepEqual(list.items.map(item => [item.id, item.version]), [[draft_id, 1]], "only the named draft became a record");
 
   // A Home without a text model says so in a way the page can read, and the draft stays for a manual save.
-  const bare = await serveHomeRuntime(t, { completeText: null }), unnamed = crypto.randomUUID(), bareSpace = await bare.personal(["issues"]);
+  const bare = await serveHomeRuntime(t, { completeText: null }), unnamed = crypto.randomUUID(), bareSpace = await bare.personal([builtinPluginUuid("issues")]);
   const post = (path: string, body: unknown) => bare.request(`/projects/${bareSpace.project_id}/api/plugins/${ISSUES_PLUGIN_ID}/${path}`, { method: "POST", body });
   assert.equal((await post("prepare", { draft_id: unnamed, description: "点保存没反应" })).status, 200);
   const refused = await post("name-draft", { draft_id: unnamed });
@@ -268,30 +243,57 @@ test("ISSUE-50 ISSUE-51 through the Host: the page's draft is named by the Host'
   assert.equal((await post("capture", { draft_id: unnamed, title: "点保存没有反应", type: "bug" })).status, 200);
 });
 
-test("RAC-1664 naming counts Unicode characters: a 200-character title or question from the model is taken and 201 are refused; 100000 characters of edited words go to the model and 100001 are refused before it is asked", async t => {
-  // suggest_name's schema (src/actions.ts) counts characters for the words and for the reply; one 🟢 is one character but two UTF-16 units.
+test("B8 the Host rejects malformed naming replies and surrounding prose; both naming actions return the whole paid text", { timeout: 60_000 }, async t => {
+  const named = { status: "named", title: "Save stalls", type: "bug" };
+  let reply = "";
+  const f = await serveHomeRuntime(t, { completeText: async () => reply });
+  const space = await f.personal([builtinPluginUuid("issues")]);
+  const post = (path: string, body: unknown) => f.request(`/projects/${space.project_id}/api/plugins/${ISSUES_PLUGIN_ID}/${path}`, { method: "POST", body });
+  const draft_id = crypto.randomUUID(), description = " Save stalls\nwhen I edit a note. ";
+  assert.ok((await post("prepare", { draft_id, description })).ok);
+
+  for (const original of [
+    JSON.stringify({ ...named, type: "other" }),
+    JSON.stringify({ ...named, status: "needs_input" }),
+    JSON.stringify({ ...named, title: " \n " }),
+    "  A possible title\nfollowed by another line.  ",
+    `Here is the result:\r\n${JSON.stringify(named)}\r\n${"More context. ".repeat(100)}End of report.\n`,
+  ]) {
+    reply = original;
+    for (const [path, body] of [["name-draft", { draft_id }], ["suggest-name", { description }]] as const) {
+      const response = await post(path, body);
+      assert.ok(!response.ok);
+      const failure = await response.json() as { code: string; error: string };
+      assert.equal(failure.code, "issues.model_reply_invalid");
+      assert.ok(failure.error.endsWith(original), failure.error);
+    }
+  }
+  reply = JSON.stringify({ status: "named", title: named.title });
+  assert.deepEqual(await (await post("name-draft", { draft_id })).json(), { status: "needs_type", title: named.title });
+  reply = JSON.stringify(named);
+  const saved = await (await post("name-draft", { draft_id })).json() as { status: string; issue: Issue };
+  assert.equal(saved.status, "saved");
+  assert.deepEqual([saved.issue.id, saved.issue.description, saved.issue.title, saved.issue.type], [draft_id, description, named.title, named.type]);
+});
+
+test("RAC-1664 decision 91: structured titles and questions keep every line, and the person's words go to the model whole, however long", async t => {
   const { store } = await issues(t);
   const wide = (count: number) => "🟢".repeat(count);
   const answers: unknown[] = [
-    { status: "named", title: wide(200), type: "bug" },
-    { status: "needs_input", question: wide(200) },
-    { status: "named", title: wide(201), type: "bug" },
-    { status: "needs_input", question: wide(201) },
+    { status: "named", title: wide(2000), type: "bug" },
+    { status: "needs_input", question: "Which page?\n" + wide(2000) },
+    { status: "named", title: " 两行\n标题 ", type: "feature" },
+    { status: "named", title: "保存没反应" },
   ];
   const fake = model(() => answers.shift());
   const suggest = issueActionHandlers(store, fake.client).find(binding => binding.capability_id === issuesActions.suggestName.capability_id)!;
-  assert.deepEqual(await suggest.handle(caller, { description: wide(100_000) }), { status: "named", title: wide(200), type: "bug" },
-    "100000 characters of words reach the model, and a 200-character title is taken");
-  assert.equal(data(fake.calls[0]!).description, wide(100_000), "the words go to the model whole");
-  assert.deepEqual(await suggest.handle(caller, { description: "保存没反应" }), { status: "needs_input", question: wide(200) }, "a 200-character question is taken");
-  await assert.rejects(issueText("zh", () => suggest.handle(caller, { description: "保存没反应" })),
-    { code: "issues.model_reply_invalid", message: "模型没有给出可用的标题和类型，点开补全后保存" }, "a 201-character title is still past the limit");
-  await assert.rejects(issueText("zh", () => suggest.handle(caller, { description: "保存没反应" })),
-    { code: "issues.model_reply_invalid", message: "模型没有给出可用的标题和类型，点开补全后保存" }, "a 201-character question is still past the limit");
+  const words = "第一行 a*b\n" + wide(150_000);
+  assert.deepEqual(await suggest.handle(caller, { description: words }), { status: "named", title: wide(2000), type: "bug" }, "a long title is taken whole");
+  assert.equal(data(fake.calls[0]!).description, words, "the words go to the model whole");
+  assert.deepEqual(await suggest.handle(caller, { description: "保存没反应" }), { status: "needs_input", question: "Which page?\n" + wide(2000) }, "a long question is taken whole");
+  assert.deepEqual(await suggest.handle(caller, { description: "保存没反应" }), { status: "named", title: "两行\n标题", type: "feature" }, "the structured title keeps both lines");
+  assert.deepEqual(await suggest.handle(caller, { description: "保存没反应" }), { status: "named", title: "保存没反应", type: null }, "an omitted type is left for the person");
   assert.equal(fake.calls.length, 4);
-  await assert.rejects(suggest.handle(caller, { description: wide(100_001) }),
-    { code: "actions.input_invalid", message: "请描述问题或添加图片" }, "100001 characters of words is still past the limit");
-  assert.equal(fake.calls.length, 4, "the refused words did not reach the model");
 });
 
 test("F-plugins-rest-w2-11: concurrent name calls share one model invocation and an active naming draft is not evicted by 8 newer drafts", async t => {

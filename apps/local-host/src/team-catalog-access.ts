@@ -26,12 +26,13 @@ type TeamCatalogAbility = keyof TeamCatalogAbilities;
 export interface CatalogAccess {
   allows(ability: TeamCatalogAbility, options?: { plugins?: boolean }): boolean;
   require(ability: TeamCatalogAbility, options?: { plugins?: boolean }): void;
+  requireWritable(): void;
 }
 
 /** Read policy through the exact signed-in Home lease. Bind each decision to that lease until commit. */
 export async function readCatalogAccess(home: string): Promise<CatalogAccess> {
   const space = readStorageSpace(home);
-  if (space?.kind !== "team") return { allows: () => true, require: () => undefined };
+  if (space?.kind !== "team") return { allows: () => true, require: () => undefined, requireWritable: () => undefined };
   const authority = authorities.get(home);
   const current = () => {
     if (!authority || authorities.get(home) !== authority) throw denied();
@@ -56,6 +57,13 @@ export async function readCatalogAccess(home: string): Promise<CatalogAccess> {
     require(ability, options) {
       if (!allows(ability, options)) throw denied();
       try { current(); } catch { throw denied(); }
+    },
+    requireWritable() {
+      if (!status || status.teamId !== space.teamId) throw denied();
+      try { current(); } catch { throw denied(); }
+      if (status.readOnly) throw new ActionError("host.team_sync_read_only", "This team space is read-only.", {
+        kind: "conflict", text_key: "common.error.sync-read-only",
+      });
     },
   };
 }

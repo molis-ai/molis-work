@@ -1,11 +1,12 @@
 import { PLATFORM_ID_PREFIX } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { HOSTED_SURFACES } from "./host-surface-list.js";
+import { SHELF_SURFACE } from "./host-surface-list.js";
 
-const HOSTED_NAMES = new Set(HOSTED_SURFACES.map(surface => surface.manifest.plugin_uuid.slice(PLATFORM_ID_PREFIX.length)));
+/** The platform parts the Host mounts itself and serves under `/api/platform/<name>/…`: Shelf (`ShelfPart`). */
+const HOSTED_NAMES = new Set([SHELF_SURFACE.manifest.plugin_uuid.slice(PLATFORM_ID_PREFIX.length)]);
 
 /**
- * A platform part the runtime hosts (Shelf, 第 44B 批) is addressed as `/api/platform/<name>/…`, under a project's path too; inside, the
- * runtime routes it as its own id (`/api/plugins/system.<name>/…`). The inner spelling is not an address: from outside it is refused
+ * A platform part the Host mounts (Shelf, 第 44B 批, 113-4) is addressed as `/api/platform/<name>/…`, under a project's path too; inside, the
+ * Host routes it as its own id (`/api/plugins/system.<name>/…`). The inner spelling is not an address: from outside it is refused
  * (`null`), so a part is reached one way only. Every other path is returned unchanged.
  */
 export function platformPartUrl(url: URL): URL | null {

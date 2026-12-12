@@ -7,10 +7,10 @@ import { AUTOMATION_ADOPTION_PROVIDER_ID, automationAdoptionActions as actions, 
   type AutomationUndoResult } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { CONNECTOR_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { SKILLS_PROVIDER_ID, skillCatalogActions, type SkillCatalogEntry, type SkillSettingsSetRequest } from "@molis-ai/molis-work-contracts/services/skills";
-import { changeOfferRecord, hideAutomationSuggestions, readOfferRecord, type AdoptedSkill, type OfferedItem } from "@molis-ai/molis-work-service-automation-recommender";
-import { connectorSetupAction } from "./connector-setup.js";
-import { connectorManagementActions } from "./connector-management-actions.js";
-import { listConnectorSettingsCards } from "./connector-directory.js";
+import { changeOfferRecord, hideAutomationSuggestions, readOfferRecord, type AdoptedSkill, type OfferedItem } from "./automation-recommender/index.js";
+import { connectorSetupAction } from "./connectors/actions.js";
+import { connectorManagementActions } from "./connectors/actions.js";
+import { listConnectorSettingsCards } from "./connectors/directory.js";
 import { takeAutomationCardDecision } from "./automation-adoption-authority.js";
 import { withSkillSettingReceipt } from "./agent-definitions/skill-setting-receipt.js";
 
@@ -28,10 +28,10 @@ export interface AutomationAdoptionPorts {
   incarnation(caller: ActionCallContext): Promise<string>;
 }
 
-const skillsRef = { capability_id: skillCatalogActions.list.capability_id, version: skillCatalogActions.list.version, provider_id: SKILLS_PROVIDER_ID };
-const setStateRef = { capability_id: skillCatalogActions.setState.capability_id, version: skillCatalogActions.setState.version, provider_id: SKILLS_PROVIDER_ID };
-const setupRef = { capability_id: connectorSetupAction.capability_id, version: connectorSetupAction.version, provider_id: CONNECTOR_PROVIDER_ID };
-const cancelSetupRef = { capability_id: connectorManagementActions.cancel.capability_id, version: connectorManagementActions.cancel.version, provider_id: CONNECTOR_PROVIDER_ID };
+const skillsRef = { capability_id: skillCatalogActions.list.capability_id, provider_id: SKILLS_PROVIDER_ID };
+const setStateRef = { capability_id: skillCatalogActions.setState.capability_id, provider_id: SKILLS_PROVIDER_ID };
+const setupRef = { capability_id: connectorSetupAction.capability_id, provider_id: CONNECTOR_PROVIDER_ID };
+const cancelSetupRef = { capability_id: connectorManagementActions.cancel.capability_id, provider_id: CONNECTOR_PROVIDER_ID };
 
 /** Only the person, acting for themselves in a project: never a delegated call, a plugin's or one without a project. */
 function person(caller: ActionCallContext): string {
@@ -63,7 +63,7 @@ function recordSkillDecision(home: string, caller: ActionExecutionContext, workI
 }
 
 async function adopt(ports: AutomationAdoptionPorts, input: AutomationAdoptInput, caller: ActionExecutionContext): Promise<AutomationAdoptResult> {
-  const decision = takeAutomationCardDecision(caller, { capability_id: actions.adopt.capability_id, version: actions.adopt.version, provider_id: AUTOMATION_ADOPTION_PROVIDER_ID }, input);
+  const decision = takeAutomationCardDecision(caller, { capability_id: actions.adopt.capability_id, provider_id: AUTOMATION_ADOPTION_PROVIDER_ID }, input);
   const subject = await subjectOf(ports, caller);
   const record = readOfferRecord(ports.home, subject);
   const offered = new Map(record.offered.map(item => [item.id, item]));
@@ -85,7 +85,7 @@ async function adopt(ports: AutomationAdoptionPorts, input: AutomationAdoptInput
   if (skills.length) catalog = (await client.invoke(caller, skillsRef, {}) as { skills: SkillCatalogEntry[] }).skills;
   const current = skills.map(item => {
     const row = catalog.find(entry => sameSkill(entry, item));
-    if (!row || row.ref.installation_generation !== item.installation_generation) throw new ActionError("actions.conflict", `「${item.title}」已经变化，请让助理重新看看`);
+    if (!row) throw new ActionError("actions.conflict", `「${item.title}」已经变化，请让助理重新看看`);
     if (!row.availability.available) throw new ActionError("actions.conflict", `「${item.title}」现在用不了，没有开启`);
     return { item, row };
   });
@@ -105,10 +105,10 @@ async function adopt(ports: AutomationAdoptionPorts, input: AutomationAdoptInput
     for (const { item, row } of current) {
       if (row.state !== "off") continue; // Already on (the person did it meanwhile): nothing of ours to undo.
       const update: SkillSettingsSetRequest = { scope: "project", install_id: item.install_id, skill_id: item.skill_id,
-        state: input.skill_state, expected_revision: row.settings_revision };
+        state: input.skill_state };
       // Record the exact revision in the successful local write, before the next await can observe cancellation or revocation.
-      await withSkillSettingReceipt({ actor_id: caller.actor_id, project_id: caller.project_id, input: update, record: after => {
-        const skill = { install_id: item.install_id, skill_id: item.skill_id, title: item.title, revision: after.settings_revision };
+      await withSkillSettingReceipt({ actor_id: caller.actor_id, project_id: caller.project_id, input: update, record: (after, previous) => {
+        const skill: AdoptedSkill = { install_id: item.install_id, skill_id: item.skill_id, title: item.title, revision: after.settings_revision, restore: previous ?? "inherit" };
         saveReceipt([...adopted, skill]);
         try { decision.receipt?.record(adoptionId); }
         catch (error) { saveReceipt(adopted); throw error; }
@@ -131,10 +131,10 @@ async function adopt(ports: AutomationAdoptionPorts, input: AutomationAdoptInput
       for (const skill of [...adopted].reverse()) {
         try {
           await client.invoke(caller, setStateRef, { scope: "project", install_id: skill.install_id, skill_id: skill.skill_id,
-            state: "off", expected_revision: skill.revision });
+            state: skill.restore });
           retained.delete(skill);
         } catch (restoreError) {
-          if (!(restoreError instanceof ActionError) || !["skills.settings_conflict", "skills.not_found"].includes(restoreError.code)) throw restoreError;
+          if (!(restoreError instanceof ActionError) || restoreError.code !== "skills.not_found") throw restoreError;
         }
       }
       await caller.beforeEffect();
@@ -166,7 +166,7 @@ async function adopt(ports: AutomationAdoptionPorts, input: AutomationAdoptInput
 }
 
 async function undo(ports: AutomationAdoptionPorts, input: { adoption_id: string }, caller: ActionExecutionContext): Promise<AutomationUndoResult> {
-  const decision = takeAutomationCardDecision(caller, { capability_id: actions.undo.capability_id, version: actions.undo.version, provider_id: AUTOMATION_ADOPTION_PROVIDER_ID }, input);
+  const decision = takeAutomationCardDecision(caller, { capability_id: actions.undo.capability_id, provider_id: AUTOMATION_ADOPTION_PROVIDER_ID }, input);
   const subject = await subjectOf(ports, caller);
   const adoption = readOfferRecord(ports.home, subject).adoptions.find(row => row.adoption_id === input.adoption_id);
   if (!adoption) throw new ActionError("actions.missing", "找不到这次开启");
@@ -177,16 +177,17 @@ async function undo(ports: AutomationAdoptionPorts, input: { adoption_id: string
   const restored: string[] = [], kept: { title: string; reason: string }[] = [];
   for (const skill of adoption.skills) {
     const live = skills.find(row => sameSkill(row, skill));
+    if (!live) { kept.push({ title: skill.title, reason: uiText.text("workbench.automation-adoption.skill-removed") }); continue; }
     // The person may have already turned it off, or a previous undo may have got this far.
-    if (live?.state === "off") { kept.push({ title: skill.title, reason: uiText.text("workbench.automation-adoption.already-off") }); continue; }
+    if (live.state === "off") { kept.push({ title: skill.title, reason: uiText.text("workbench.automation-adoption.already-off") }); continue; }
+    if (live.settings_revision !== skill.revision) { kept.push({ title: skill.title, reason: uiText.text("workbench.automation-adoption.changed-since") }); continue; }
     try {
-      await client.invoke(caller, setStateRef, { scope: "project", install_id: skill.install_id, skill_id: skill.skill_id, state: "off", expected_revision: skill.revision });
+      await client.invoke(caller, setStateRef, { scope: "project", install_id: skill.install_id, skill_id: skill.skill_id, state: skill.restore });
       restored.push(skill.title);
       recordSkillDecision(ports.home, caller, decision.work_id, adoption.adoption_id, skill, "undone");
     } catch (error) {
       if (!(error instanceof ActionError)) throw error;
-      if (error.code === "skills.settings_conflict") kept.push({ title: skill.title, reason: uiText.text("workbench.automation-adoption.changed-since") });
-      else if (error.code === "skills.not_found") kept.push({ title: skill.title, reason: uiText.text("workbench.automation-adoption.skill-removed") });
+      if (error.code === "skills.not_found") kept.push({ title: skill.title, reason: uiText.text("workbench.automation-adoption.skill-removed") });
       else throw error;
     }
   }

@@ -128,7 +128,7 @@ interface ComposerSourceDeclaration {
 export const COMPOSER_PICK_INPUT_TYPE = "molis.composer.pick.query.v1";
 export const COMPOSER_PICK_OUTPUT_TYPE = "molis.composer.pick.items.v1";
 // 平台定死的 schema，声明者的 input_schema／output_schema 必须与之一字不差（同沙箱集成包的 SANDBOX_INTEGRATION_CONTRACT）
-export const COMPOSER_PICK_INPUT_SCHEMA: ActionSchema;   // query 0～200 字，limit 1～50，near 可选
+export const COMPOSER_PICK_INPUT_SCHEMA: ActionSchema;   // query 保留本人输入的全文，limit 1～50，near 可选
 export const COMPOSER_PICK_OUTPUT_SCHEMA: ActionSchema;  // items 至多 50 项
 interface ComposerPickInput { query: string; limit: number; near?: ActionSubject }   // near：挂载页明确交出的当前对象，只交给自己 subject_kinds 含它种类的来源，否则没有
 interface ComposerPickItem { ref: MaterialRef; title: string; hint?: string }        // title 1～1000 字、hint 至多 300 字； 插件对象给 pin: { mode: "current", read_revision }

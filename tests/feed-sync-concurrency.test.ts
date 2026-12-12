@@ -39,7 +39,8 @@ for (const change of ["paused", "edited", "revoked", "cancelled"] as const) test
     const source = (await actions.invoke(feedSourceActions.register, { kind: "web_query", query: "fixture" })).source;
     const id = source.source_id;
     const pending = actions.invoke(feedSourceActions.sync, { source_id: id, idempotency_key: "guard-request-1" });
-    const rejected = assert.rejects(pending, change === "paused" ? { code: "feed.source_paused" } : change === "edited" ? { code: "feed.source_changed" } : change === "revoked" ? { code: "fixture.revoked" } : undefined);
+    const expectedError = change === "paused" ? { code: "feed.source_paused" } : change === "edited" ? { code: "feed.source_changed" } : change === "revoked" ? { code: "fixture.revoked" } : undefined;
+    const rejected = expectedError ? assert.rejects(pending, expectedError) : assert.rejects(pending, { name: "AbortError" });
     await entered.promise;
     // Another factory and another connection to the same file must share the lease.
     const other = new LocalProjectDatabase(path);

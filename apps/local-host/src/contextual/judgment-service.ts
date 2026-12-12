@@ -116,11 +116,11 @@ export function createContextualJudgmentService<Caller>(ports: ContextualJudgmen
         activity: focus.activity,
         granularity: focus.granularity,
         object: [focus.object.kind, focus.object.id, focus.object.version ?? null, focus.object.title ?? null],
+        selection_text: focus.selection_text,
         targets: focus.targets.map(target => [
           target.kind,
           target.role ?? null,
           target.text,
-          Boolean(target.truncated),
           target.anchor ?? null,
           target.head ?? null,
           target.ref ?? null,
@@ -152,7 +152,6 @@ export function createContextualJudgmentService<Caller>(ports: ContextualJudgmen
               target.kind,
               target.role ?? null,
               target.text,
-              Boolean(target.truncated),
               target.anchor ?? null,
               target.head ?? null,
             ]) ?? null,
@@ -207,12 +206,11 @@ export function createContextualJudgmentService<Caller>(ports: ContextualJudgmen
         if (controller.signal.aborted) return respond(request, candidates, null, { digest: null, screened, fallback: "aborted" });
 
         const state = judgmentState(request.focus, { recent: request.recent, memory, landing: request.landing, personal, ...(locale ? { locale } : {}) });
-        screened.push(...state.clipped.map(label => `截断：${label}`));
         const cleaned = ports.screen ? ports.screen(state.text) : { text: state.text, notes: [] };
         screened.push(...cleaned.notes);
         const digest = contextualDigest(cleaned.text);
         const started = now();
-        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(ports.timeoutMs ?? 30_000)]);
+        const signal = ports.timeoutMs === undefined ? controller.signal : AbortSignal.any([controller.signal, AbortSignal.timeout(ports.timeoutMs)]);
         let evaluation: ContextualEvaluation;
         try {
           evaluation = await ports.evaluate({ state: cleaned.text, questions: judgmentQuestions(candidates, request.focus, ports.wording?.text(), locale), signal });

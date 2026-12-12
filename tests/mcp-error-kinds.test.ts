@@ -16,7 +16,7 @@ import type { RuntimeWorkContext } from "@molis-ai/molis-work-contracts/modules/
 const DECLARED: Readonly<Record<McpErrorReason, string>> = {
   action_revoked: "forbidden", permission_revoked: "forbidden", authority_denied: "forbidden", tool_unknown: "not_found",
   unexpected_field: "invalid", startup_entry_missing: "unavailable", startup_failed: "unavailable",
-  grant_invalid: "invalid", grant_scope: "invalid", grant_missing: "invalid", grant_requires: "invalid",
+  grant_invalid: "invalid",
   context_host_missing: "invalid", runtime_identity_missing: "invalid",
   context_changed: "invalid", context_refresh_required: "conflict", tool_disabled: "unavailable", connection_incomplete: "unavailable",
   not_found: "not_found", path_required: "invalid", url_invalid: "invalid", runtime_decide_unsupported: "invalid",
@@ -92,7 +92,7 @@ test("RAC-2761 RAC-2762 runtime is denied a platform management tool without a c
 
 test("RAC-2713 the statuses the HTTP edges derive from these kinds are the ones they answered before", () => {
   // Codes whose throw sites answer HTTP: context gateway identity checks and the settings grant errors keep 400.
-  for (const code of ["mcp.context_host_missing", "mcp.runtime_identity_missing", "mcp.grant_invalid", "mcp.grant_scope", "mcp.grant_missing", "mcp.grant_requires"]) {
+  for (const code of ["mcp.context_host_missing", "mcp.runtime_identity_missing", "mcp.grant_invalid"]) {
     assert.equal(actionHttpStatus(createPresentationError(code, "message")), 400, code);
   }
   assert.equal(actionHttpStatus(kindOfError(() => requireMcpRuntimeContextHost({ runtimeContextHost: null }))), 400);
@@ -130,15 +130,15 @@ test("RAC-2713 four changed kinds and one unchanged kind in this group are carri
     assert.deepEqual(Object.keys(wire).sort(), ["code", "error"], `${reason}: the MCP wire carries code and message, not kind`);
   }
   const controller = new AbortController();
-  controller.abort(mcpErrors.context_changed("MCP 调用主体已变化"));
+  controller.abort(mcpErrors.context_changed("The MCP caller changed"));
   assert.equal(kindOf(() => controller.signal.throwIfAborted()), "invalid", "the abort reason keeps its declared kind");
   // Real throw sites for two more of the five: a known method the project turned off, and a runtime call with no project connection.
   const turnedOff = kindOfError(() => assertMcpToolAllowed(RUNTIME_STATE as never, "test.turned.off", CALL_CONTEXT,
     { entries: [], known_names: new Set(["test.turned.off"]), home_scoped_names: new Set() } as never));
-  assert.deepEqual([turnedOff.code, (turnedOff as { kind?: string }).kind], ["mcp.tool_disabled", "unavailable"]);
+  assert.deepEqual([(turnedOff as { code?: string }).code, (turnedOff as { kind?: string }).kind], ["mcp.tool_disabled", "unavailable"]);
   const notConnected = kindOfError(() => assertMcpToolAllowed({ ...RUNTIME_STATE, connectionState: new RuntimeProjectConnection({} as never) } as never,
     "test.runtime.action", CALL_CONTEXT, { entries: [{ definition: { name: "test.runtime.action" } }], known_names: new Set(), home_scoped_names: new Set() } as never));
-  assert.deepEqual([notConnected.code, (notConnected as { kind?: string }).kind], ["mcp.connection_incomplete", "unavailable"]);
+  assert.deepEqual([(notConnected as { code?: string }).code, (notConnected as { kind?: string }).kind], ["mcp.connection_incomplete", "unavailable"]);
 });
 
 test("RAC-2713 the session-refresh refusal keeps its details flat on the wire, so the recovery fields are read where callers look", () => {
@@ -146,8 +146,8 @@ test("RAC-2713 the session-refresh refusal keeps its details flat on the wire, s
   // details directly, so a `{ details: … }` wrapper would nest them under wire `details.details` and break the documented recovery
   // shape (`next_action`, `requires_bind`, …). Check the actual throw and the production formatting.
   const connection = new RuntimeProjectConnection();
-  const contextA: RuntimeWorkContext = { runtime_id: "runtime-1", stable_work_context_id: "session-1" };
-  const contextB: RuntimeWorkContext = { runtime_id: "runtime-1", stable_work_context_id: "session-2" };
+  const contextA: RuntimeWorkContext = { runtime_id: "runtime-1", stable_work_context_id: "session-1", host_declares_stable: true };
+  const contextB: RuntimeWorkContext = { runtime_id: "runtime-1", stable_work_context_id: "session-2", host_declares_stable: true };
   connection.accept({} as never, contextA);
   connection.observe(contextB);
   const state = { audience: "runtime", connectionState: connection, runtimeConnection: null, runtimeContextHost: { runtimeContext: contextB } };

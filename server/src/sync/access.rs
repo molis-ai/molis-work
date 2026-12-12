@@ -1,4 +1,5 @@
 use super::{identity, maintenance, round, schema, team::Team};
+use crate::auth::{Credentials, space_id};
 use crate::error::{ApiResult, require};
 use crate::http::Trace;
 use crate::{admission, write_mode};
@@ -7,10 +8,11 @@ use worker::{D1Database, Env, Method, Request, Url};
 pub(super) struct Access {
     pub db: D1Database,
     pub space: String,
-    pub limit: i64,
-    pub team: Option<Team>,
     pub cleanup: bool,
+    pub quota: i64,
     pub include_round_quota: bool,
+    pub team: Option<Team>,
+    pub writable: bool,
 }
 
 pub(super) async fn authorize(
@@ -22,27 +24,30 @@ pub(super) async fn authorize(
     trace.enter("ip");
     admission::ip(req, env, "unknown").await?;
     trace.enter("schema");
+    let tenant = req.headers().get("X-Molis-Team-Id")?;
     let db = env.d1("DB")?;
     schema::check(&db).await?;
     trace.enter("auth");
-    let credentials = crate::auth::Credentials::from_request(req, env)?;
-    let subject = identity::identity(req, env, &credentials).await?;
-    let user_space =
-        crate::auth::space_id(&credentials.origin, &credentials.application, &subject)?;
-    trace.enter("account");
-    admission::account(env, &user_space).await?;
-    let team = match req.headers().get("X-Molis-Team-Id")? {
-        Some(id) => {
-            trace.enter("team");
-            let team = Team::load(env, &credentials, id, req.method(), url.path()).await?;
-            team.authorize(req.method(), url.path())?;
-            Some(team)
-        }
-        None => None,
+    let credentials = Credentials::from_request(req, env)?;
+    // Team membership always requires live Auth, even for a signed read.
+    let subject = if tenant.is_some() {
+        credentials
+            .user("/api/v1/users/me", "TEAM_AUTH_UNAVAILABLE")
+            .await?
+            .id
+    } else {
+        identity::identity(req, env, &credentials).await?
     };
-    let space = match &team {
-        Some(team) => team.space_id(&credentials)?,
-        None => user_space,
+    let personal_space = space_id(&credentials.origin, &credentials.application, &subject)?;
+    trace.enter("account");
+    admission::account(env, &personal_space).await?;
+    let (space, team) = if let Some(id) = tenant {
+        trace.enter("team");
+        let team = Team::load(env, &credentials, id, req.method(), url.path()).await?;
+        team.authorize(req.method(), url.path())?;
+        (team.space_id(&credentials)?, Some(team))
+    } else {
+        (personal_space, None)
     };
     trace.enter("write_mode");
     let writable = write_mode::writable(env)?;
@@ -76,7 +81,7 @@ pub(super) async fn authorize(
                         | "/v1/blobs/reserve",
                 )
         );
-    let limit = if let Some(team) = &team {
+    let quota = if let Some(team) = &team {
         team.entitlement.limit
     } else if needs_limit {
         trace.enter("billing");
@@ -85,11 +90,12 @@ pub(super) async fn authorize(
         0
     };
     Ok(Access {
-        limit,
+        include_round_quota,
         db,
-        team,
         space,
         cleanup: writable && permanent_cleanup,
-        include_round_quota,
+        quota,
+        team,
+        writable,
     })
 }

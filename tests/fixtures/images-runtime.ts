@@ -9,11 +9,13 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext, PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { installHostUiText, pluginImageNamespace, registeredBuiltinText, withConnectorConnections, LocalProjectDatabase, MolisWorkLocalHost, openHomePluginStore, openProjectVersionStores, partitionPluginScope, startPartitionPluginInstance,
-  type PartitionPluginInstance, type PartitionPluginScope, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+  type PartitionPluginInstance, type PartitionPluginScope, recordInstallConsent, registerHostCode, servicePermission } from "@molis-ai/molis-work-app-local-host";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginActions } from "./plugin-actions.js";
 import { httpsImageProvider } from "./https-image-provider.js";
+import { runsOutsideSupervisors } from "./outside-supervisors.js";
+import { setServiceSwitch } from "./runtime-grants.js";
 import { createImagesPlugin, imagesManifest, IMAGES_ACTION_PERMISSIONS,
   imagesActions, type ImageJob } from "@molis-ai/molis-work-plugin-images";
 
@@ -47,6 +49,8 @@ export async function imageRuntimeFixture(t: TestContext, options: {
     return options.definition?.(definition) ?? definition;
   };
   const running = new Map<string, Promise<{ store: LocalProjectDatabase; registry: ActionService; instance: PartitionPluginInstance; scope: PartitionPluginScope }>>();
+  /** Each partition's instance counted enabled in the Host's permission service, as its supervisors would (`runsOutsideSupervisors`). */
+  const beside: Array<() => void> = [];
   const partition = (id: string) => {
     let started = running.get(id);
     if (!started) {
@@ -54,9 +58,16 @@ export async function imageRuntimeFixture(t: TestContext, options: {
         mkdirSync(partitionRoot(home, id), { recursive: true });
         const store = new LocalProjectDatabase(join(partitionRoot(home, id), "molis-work.db")), definition = definitionFor();
         const actions = pluginActions(store, id);
-        const ports = { store, ...openProjectVersionStores(store), projectId: id, actorId: LOCAL_PERSON_ACTOR_ID, homeDirectory: home, actions };
+        // What Images may use is the Host's permission service's answer, as the product's per-partition Runtime asks it (perm-11b); without a
+        // resident Host (the test binds its own inference) the Runtime answers from its installation.
+        const ports = { store, ...openProjectVersionStores(store), projectId: id, actorId: LOCAL_PERSON_ACTOR_ID, homeDirectory: home, actions,
+          ...(inferenceOwner ? { servicePermits: servicePermission(() => inferenceOwner.permissions?.service, id) } : {}) };
         const scope = partitionPluginScope(home, id, imagesManifest.plugin_uuid, installIdentity(definition.manifest));
+        // The person's agreement on the install sheet to the held services Images declares (sending out), kept in the permission service.
+        const permissions = inferenceOwner?.permissions?.service;
+        if (permissions) await recordInstallConsent(permissions, imagesManifest, id, { principal: { kind: "human", entry: "workbench" }, project_id: id });
         const instance = await startPartitionPluginInstance(ports, scope, [{ definition: registerHostCode(definition), localePacks: () => registeredBuiltinText(imagesManifest) }], installs.db);
+        if (inferenceOwner) beside.push(runsOutsideSupervisors(inferenceOwner, id, instance.platform.runtime));
         return { store, registry: actions.registry, instance, scope };
       })();
       running.set(id, started);
@@ -68,7 +79,7 @@ export async function imageRuntimeFixture(t: TestContext, options: {
     running.clear();
   };
   t.after(async () => {
-    try { await stopAll(); installs.db.close(); } finally {
+    try { await stopAll(); for (const release of beside.splice(0)) release(); installs.db.close(); } finally {
       try { await inferenceOwner?.close(); } finally { await rm(home, { recursive: true, force: true }); }
     }
   });
@@ -103,6 +114,11 @@ export async function imageRuntimeFixture(t: TestContext, options: {
   const input = { name: "受控生图服务", api_format: "openai-images" as const, base_url: `${provider.origin}/v1`, model: "fixture-image" };
   const scopeOf = (projectId: string) => partitionPluginScope(home, projectId, imagesManifest.plugin_uuid, first.scope.install_id);
   return { home, contexts, calls, provider, supervisor, platform, registry: first.registry, caller, client, input,
+    /** The person switching one of Images' permissions off or back on in a partition, in the Host's permission service (`setServiceSwitch`). */
+    setService: (permission: string, enabled: boolean, projectId = "project-a") => {
+      assert.ok(inferenceOwner?.permissions, "the switch is the resident Host's permission service");
+      return setServiceSwitch(inferenceOwner.permissions.service, imagesManifest.plugin_uuid, projectId, permission, enabled);
+    },
     /** Starts (or returns) the partition's instance, as the Host does when the partition is opened. */
     start: partition,
     /** The partition's Images library file. */
@@ -120,7 +136,7 @@ export async function imageRuntimeFixture(t: TestContext, options: {
     /** Saves the service and has the person pin a keyed account to it through the connection card, as a usable service is made. */
     connection: async (token = "fixture-image-key", overrides: Partial<typeof input> = {}) => {
       const saved = await client(null).invoke(imagesActions.saveConnection, { ...input, ...overrides });
-      const account = withConnectorConnections(home, store => store.createToken({ serviceId: "image-api", displayName: "图片测试账号", token }));
+      const account = withConnectorConnections(home, store => store.createToken({ serviceId: "model-api", displayName: "图片测试账号", token }));
       pinImageAccountByCard(home, saved.connection, account.connection_id);
       return { ...saved, account: account.connection_id };
     },
@@ -136,8 +152,8 @@ export function pinImageAccountByCard(home: string, service: { id: string; base_
     // The card changes no account that still works here (`switch` is not offered for an image target).
     const current = store.binding("home", pluginImageNamespace(pluginUuid), service.id)?.connection_id, held = current ? store.get(current) : null;
     if (held && current !== connectionId && store.state(held) === "connected") throw new Error("the connection card keeps an account that still works");
-    store.assertTarget(connectionId, "image-api", service.base_url);
-    store.bind({ scopeId: "home", pluginId: pluginImageNamespace(pluginUuid), slotId: service.id, serviceId: "image-api", connectionId });
+    store.assertTarget(connectionId, "model-api", service.base_url);
+    store.bind({ scopeId: "home", pluginId: pluginImageNamespace(pluginUuid), slotId: service.id, serviceId: "model-api", connectionId });
   });
 }
 
@@ -161,17 +177,16 @@ export async function imageUntil(check: () => boolean | Promise<boolean>): Promi
 /** Bind the actual Runtime library and owner-file service, retaining the caller's current lease. */
 /** The sync binding of one partition's Images instance (each partition syncs its own library). */
 export async function imageSyncFixture(runtime:Awaited<ReturnType<typeof imageRuntimeFixture>>,projectId='project') {
- await runtime.start(projectId);const context=runtime.contexts.findLast(item=>item.project_id===projectId)!;assert.ok(context);let closed=false;
- const binding=createImagesSyncBindings(context)[0]!;
+ const {instance}=await runtime.start(projectId);const context=runtime.contexts.findLast(item=>item.project_id===projectId)!;assert.ok(context);let closed=false;
+ const binding=instance.platform.supervisor.activeInstance(imagesManifest.plugin_uuid)!.contribution.sync![0]!;
  const check=()=>{if(closed)throw new Error('同步接口已关闭');context.sync?.assertActive();};
  return {binding,close(){closed=true;},replica(scope:AggregateReplicaContext){
   check();if(!context.sync||scope.spaceId!==context.sync.spaceId)throw new Error('同步空间不匹配');
   return new Proxy(binding.replica,{get(target,key){const method=Reflect.get(target,key);return typeof method==='function'? (...args:unknown[])=>{
-   check();return withPluginSyncAuthority({home:runtime.home,context:scope,assertCollection(identity){check();const declared=imagesManifest.sync!.collections[0]!;assert.equal(identity.plugin_id,imagesManifest.plugin_uuid);assert.equal(identity.schema_version,declared.schema_version);assert.equal(identity.collection_id,declared.id);}},()=>Reflect.apply(method,target,args));
+   check();return withPluginSyncAuthority({home:runtime.home,context:scope,assertCollection(identity){check();const declared=imagesManifest.sync!.collections[0]!;assert.equal(identity.plugin_uuid,imagesManifest.plugin_uuid);assert.equal(identity.collection_id,declared.id);}},()=>Reflect.apply(method,target,args));
   }:method;}});
  },async prepare(key:string,value:unknown){check();await binding.content?.prepare?.(key,value);check();}};
 }
-import {createImagesSyncBindings} from '@molis-ai/molis-work-plugin-images';
 import {withPluginSyncAuthority,openRuntimeProjectCopyDirectory} from '@molis-ai/molis-work-app-local-host';
 import type {AggregateReplicaContext,AggregateCopyContext} from '@molis-ai/molis-work-contracts/platform/plugin-registration';
 /** The copy owner of one partition's Images instance: the source project's partition, or the copy's own. */

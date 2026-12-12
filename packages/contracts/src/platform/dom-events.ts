@@ -1,12 +1,3 @@
-import type { ContractDescriptor } from "./package.js";
-
-export const platformDomEventsContract = {
-  contractId: "io.molis.work.platform.dom-events.v1",
-  kind: "platform",
-  schemaVersion: 1,
-  maturity: "partial",
-  ssot: "docs/platform/UI-PLATFORM.md",
-} as const satisfies ContractDescriptor;
 
 /**
  * The page-level event vocabulary of the Workbench: every `CustomEvent` that crosses a module boundary inside one page,
@@ -35,7 +26,7 @@ export const platformDomEventsContract = {
  * packages, must be split. The longest complete owner prefix wins. Every plugin gets the same treatment and this table
  * names none of them (ac-artifacts A4, PG-096). Platform owners use only the prefixes below.
  */
-// A signed component command can also declare a local ui_event. Only its installation's stage receives
+// A packaged component command can also declare a local ui_event. Only its installation's stage receives
 // plugin:<plugin_id>/<ui_event> after the Host accepts the submit. The event carries no payload and does not bubble.
 export const DOM_EVENT_PREFIXES = ["molis-work:", "molis:"] as const;
 
@@ -91,11 +82,11 @@ export const PAGE_STATE_OWNERS = {
     state: "Where the objects on the page live (project, personal, Home) and the shared dialogs that use, move, copy or convert them.",
   },
   "tab-workspace": {
-    files: ["apps/workbench/src/scripts/client/tab-workspace.ts", "apps/workbench/src/scripts/client/tab-workspace-panes.ts", "apps/workbench/src/scripts/client/tab-workspace-places.ts", "apps/workbench/src/scripts/client/tab-workspace-plugins.ts", "apps/workbench/src/scripts/client/system-tabs.ts", "apps/workbench/src/side-view-document.ts", "apps/workbench/src/plugin-document-shell.ts", "apps/workbench/src/browser/plugin-frame/view.ts"],
+    files: ["apps/workbench/src/scripts/client/tab-workspace.ts", "apps/workbench/src/scripts/client/tab-workspace-panes.ts", "apps/workbench/src/scripts/client/tab-workspace-places.ts", "apps/workbench/src/scripts/client/tab-workspace-plugins.ts", "apps/workbench/src/scripts/client/system-tabs.ts", "apps/workbench/src/side-view-document.ts", "apps/workbench/src/plugin-document-shell.ts", "apps/workbench/src/browser/plugin-frame/view.ts", "apps/workbench/src/browser/plugin-frame/open-record.ts", "apps/workbench/src/browser/plugin-frame/toolbar-actions.ts"],
     state: "The open tabs and panes of the work area and of the right side (whether it is open, its tabs, the current one and its width: `side`, per project), the current place, and which item each plugin surface has been asked to show (a plugin's side tab is its own document, which asks its one surface the same way).",
   },
   "settings-directory": {
-    files: ["apps/workbench/src/scripts/client/settings-directory.ts", "apps/workbench/src/scripts/home-model-settings.ts", "apps/workbench/src/settings-authorizations.ts", "apps/workbench/src/browser/plugin-frame/child.ts", "apps/workbench/src/browser/plugin-frame/review-permission.ts"],
+    files: ["apps/workbench/src/scripts/client/settings-directory.ts", "apps/workbench/src/scripts/settings-reread.ts", "apps/workbench/src/scripts/home-model-settings.ts", "apps/workbench/src/settings-authorizations.ts", "apps/workbench/src/browser/plugin-frame/child.ts", "apps/workbench/src/browser/plugin-frame/review-permission.ts"],
     state: "The settings area: which global or project settings page is open, and the embedded settings pages inside it, including the standalone Home settings host.",
   },
   "automation-recommendations": {
@@ -161,6 +152,10 @@ export const PAGE_STATE_OWNERS = {
   "skill-picks": {
     files: ["apps/workbench/src/browser/skill-picks.ts", "apps/workbench/src/browser/plugin-frame/skill-picks.ts"],
     state: "The one 「依据」 panel of a round's Skills (specs/prologue-strategies/skill.md §10): which round's line asked, the catalog as read when it opened, and the person's choice until they make it; for a plugin frame, the page's own mark for the round it asked about.",
+  },
+  discussion: {
+    files: ["apps/workbench/src/discussion-unified.ts"],
+    state: "The project discussion: its room, topics and unread counts, which topic is open, and whether it is shown in the bottom bar or docked on the right side.",
   },
   "mainline-switcher": {
     files: [
@@ -273,6 +268,11 @@ export const DOM_EVENTS = [
     summary: "Is a return trip's place still in the layout: the pane is there and has a view or a tab of this surface (not a frame's key). Sent by the settings-return owner when a trip settles with no page claiming it; an embedded pane document does not answer, and with no answer the sender does not judge.",
   },
   {
+    name: "molis-work:locate-text", kind: "request", owner: "tab-workspace", on: "document", cancelable: true,
+    detail: "{ surface, text, reply(found: boolean) }",
+    summary: "Highlight and scroll to plain text inside one plugin surface after the search palette opened it (BLIND-21). Cancelable: the visible frame of that surface calls preventDefault to claim it, passes only the text through its port and calls reply with whether the page found it; the shell never reads the page's document.",
+  },
+  {
     name: "molis-work:memory-changed", kind: "announcement", owner: "assistant", on: "document",
     detail: "{ work_id }",
     summary: "A memory kept, replaced or undone in an Assistant work changed what the memory settings show; an open memory settings page reads its list again once it is idle.",
@@ -281,6 +281,11 @@ export const DOM_EVENTS = [
     name: "molis-work:model-ready", kind: "announcement", owner: "settings-directory", on: "document",
     detail: "none",
     summary: "The model settings page saved the first provider that can run. Sent on the document and into every pane frame; each page that showed \"no model\" reads its model state again (listeners: `node scripts/gates/dom-events.mjs --report`). When a return trip is open on these settings (a page of this tab sent the person there: an ordinary link, a pane's relay or a page's host.returns.go; not the gear, a menu or an address), the trip is settled first (settings-return): read back, the cover closed over that page and a toast, and only then is the event sent, so a page that reacts finds itself as the person sees it; with the settings opened any other way the settings stay open, and a page beneath them is still hidden when it hears the event. The model settings script also posts it on a BroadcastChannel of the same name to the other tabs of the origin, which is how an onboarding page open in another tab learns that a model was set up there (also on the standalone settings page of a person with no project, where the settings directory is not loaded); that channel is not a DOM event and has no entry of its own, and a desktop shell that hands a tab to the system browser cannot reach it.",
+  },
+  {
+    name: "molis-work:open-file", kind: "request", owner: "tab-workspace", on: "document",
+    detail: "{ file: FileHandlerTarget, mode?: 'any' | 'preview' | 'import' | 'export', surfaceId?: string, onResult?(outcome), onError?(error) }",
+    summary: "Ask the workbench to match a file against enabled plugins' declared Manifest file_handlers (S07) and dispatch preview_view, import_action, or export_action.",
   },
   {
     name: "molis-work:open-settings-path", kind: "request", owner: "settings-directory", on: "document", cancelable: true,
@@ -338,6 +343,11 @@ export const DOM_EVENTS = [
     summary: "A return trip settled or ended; the frame host waiting on it claims it inside the dispatch. It hands nothing over itself. After a start the owner sends it once more for each settled trip still waiting. Only on the outer document.",
   },
   {
+    name: "molis-work:open-record", kind: "request", owner: "tab-workspace", on: "document",
+    detail: "{ surface, view?, request: OpenRecordRequest, signal?: AbortSignal, reply(shown: boolean) }",
+    summary: "Hand a record to the plugin view that opens its kind in place (the view's `record_kinds`): the shell's `open-record`. Sent by the search palette after it opened that view, on the workbench's own documents (the page and its side panes), and by the tab workspace when it opens or reopens a record on a plugin's own page (reason link or restore). Cancelable: the visible frame of that surface (and view) calls preventDefault to claim it, waits for its page to be ready, passes only kind, id, plain matched text and reason through its port, and calls reply with the page's answer from host.onOpenRecord (false when the page did not show it or goes away); a page with no handler is given the id as its selection (its own select-item handler or its declared row) and answers whether that showed it. When `signal` aborts (the person chose something else first) the frame no longer hands the ask on, or withdraws it, and a selection still waiting stops; a quiet restore also stops at the person's own click or key in the page. A framed surface not mounted yet is claimed by the deferred loader, which mounts it and sends the ask again to its frame (false when the mount fails). The search palette sends an ask nobody claimed again until the view is drawn; the tab workspace gives it to a surface it draws itself as select-item. The shell never reads the page's document (BLIND-21).",
+  },
+  {
     name: "molis-work:select-item", kind: "announcement", owner: "tab-workspace", on: "element",
     detail: "{ itemId?, quiet?, view?, panel?, intent?, invalidate? }",
     summary: "The workbench projects its current item or finite view selection onto one plugin surface; invalidate asks it to reread its own document without a business payload. quiet: a reopen the person did not ask for (a reload, Back), so an item that is gone is forgotten without a word. Dispatched on the surface root, not bubbling. A frame dispatch is cancelable: a plugin that handles the complete selection synchronously calls preventDefault to take responsibility for its reads, saves and navigation, so the frame does not also find and click a row. Claiming the request does not report success or cancel a business operation.",
@@ -346,6 +356,11 @@ export const DOM_EVENTS = [
     name: "molis-work:settings-embed", kind: "announcement", owner: "settings-directory", on: "document",
     detail: "{ root }",
     summary: "A settings page was placed into the settings area; page scripts bind to root.",
+  },
+  {
+    name: "molis-work:settings-reread", kind: "request", owner: "settings-directory", on: "element", bubbles: true, cancelable: true,
+    detail: "{ read? }; the settings area sets read to a promise that settles when the page has been read again",
+    summary: "A settings page that changed something (a rename, a confirmed runtime or service change, a lifted update hold, a saved guidance entry, a demo project) asks to be read again. Raised by `molisWorkRereadSettings` from an element inside the page; the settings area calls preventDefault() and fetches and swaps that one page where it stands (its address and scroll kept, nothing else on the page touched). Not taken, the document is the settings page itself (a Home with no project yet) and its settings content is read again from the same address. It never reloads the page.",
   },
   {
     name: "molis-work:system-view-changed", kind: "announcement", owner: "tab-workspace", on: "document",
@@ -488,7 +503,17 @@ export const DOM_EVENTS = [
   {
     name: "molis:context-tools", kind: "request", owner: "context-toolbar", on: "element", bubbles: true,
     detail: "ContextTools (services/contextual)",
-    summary: "A plugin offers its tools for the context it names, as data (limits in CONTEXT_TOOL_LIMITS). The toolbar draws them at the left of the bar and ignores ones for another context.",
+    summary: "A plugin offers its tools for the context it names, as ordered data. The toolbar draws them at the left of the bar and ignores ones for another context.",
+  },
+  {
+    name: "molis:discussion-return-bottom", kind: "announcement", owner: "discussion", on: "document",
+    detail: "{ threadId }: the topic that was open on the right side, or an empty string",
+    summary: "The person moved the discussion from the right side back to the bottom bar; the bottom input enters discussion mode on that topic.",
+  },
+  {
+    name: "molis:discussion-state", kind: "announcement", owner: "discussion", on: "document",
+    detail: "{ room, threads, unread, unreadCount, showUnreadDot, target: { threadId }, dockedRight, bottomActive }",
+    summary: "The discussion's room, topics, unread counts, open topic or placement changed; the bottom input follows the open topic and shows the unread dot.",
   },
   {
     name: "molis:help-retry", kind: "announcement", owner: "on-demand-help", on: "document",
@@ -562,8 +587,8 @@ export const DOM_EVENTS = [
   },
   {
     name: "molis:skill-redo", kind: "announcement", owner: "skill-picks", on: "document",
-    detail: "{ reply, named: Array<{ ref: SkillRef, name }> }",
-    summary: "The person asked for the round marked reply to run again with exactly these Skills and no automatic ones (an empty list: without Skills). The page that asked starts the round; nothing was changed in the Skill settings by this.",
+    detail: "{ reply, named: Array<{ ref: SkillSelection, name }> }",
+    summary: "The person asked for the round marked reply to run again with these Skills (plugin UUID and Skill ID) and no automatic ones (an empty list: without Skills). The page that asked starts the round; nothing was changed in the Skill settings by this.",
   },
   {
     name: "molis:surface-focus", kind: "request", owner: "context-actions", on: "element", bubbles: true,
@@ -584,6 +609,9 @@ export const DOM_EVENTS = [
     detail: "none",
     summary: "The context row asks the page that reported the landing to show it once: a way to put the thing in hand there was hovered or focused on the bar or in its menu. Dispatched on the element that raised molis:surface-landing, only while it is connected; a split pane's landing is asked of that pane's frame (pane message workbench-surface-landing-flash, top document to pane only), which raises it on its own landing element. The page shows it without covering text, not again while it shows, and not at all under reduced motion.",
   },
+  {
+    name: "molis:toolbar-action", kind: "announcement", owner: "tab-workspace", on: "window",
+    detail: "ToolbarActionEvent ({ id, event?, action_id? }) (platform/ui)",
+    summary: "A shell-rendered plugin view header toolbar button declared in Manifest ui.views[].toolbar_actions (S11) was clicked; bridged over MessagePort into the isolated plugin frame alongside host.onToolbarAction.",
+  },
 ] as const satisfies readonly DomEventDeclaration[];
-
-export type DomEventName = (typeof DOM_EVENTS)[number]["name"];

@@ -136,7 +136,8 @@ const entry = () => ({ path: "scripts/memory-evaluation/paired-latency.mts", sha
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
 const load = async (root: string, file: string) => import(pathToFileURL(join(root, "scripts/memory-evaluation", file)).href);
 /** The machine's own calendar day and zone at the start, so "same day" is the local day the slots began on. */
-const localStart = () => ({ startedAt: new Date().toISOString(), localDate: new Date().toLocaleDateString("sv-SE"), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+const localIsoDate = (now = new Date()) => `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+const localStart = () => ({ startedAt: new Date().toISOString(), localDate: localIsoDate(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
 
 async function measureArm(root: string, arm: Arm, slot: number) {
   const clock = localStart();

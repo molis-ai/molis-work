@@ -1,7 +1,7 @@
 import { isRecord, parseSyncDocumentValue, SYNC_DOCUMENT_MAX_BYTES } from "@molis-ai/molis-work-plugin-sdk";
 import type {PluginOwnerFilesClient,PluginOwnerFilesReader,PluginOwnerFilesWriter} from '@molis-ai/molis-work-contracts/platform/plugin';
 import {createShelfCatalog,type ShelfSyncOptions} from './sync-catalog.js';
-import {CATALOG_UPGRADES,CATALOG_VERSION,emptyShelfCatalog,readCurrentCatalog,type CatalogFile} from './catalog-shape.js';
+import {CATALOG_VERSION,emptyShelfCatalog,readCurrentCatalog,type CatalogFile} from './catalog-shape.js';
 import {shelfErrors} from './errors.js';
 
 /** A local catalog uses the same envelope on its first opening and every later read. */
@@ -26,13 +26,13 @@ function parseUpgradeCatalog(value: unknown): CatalogFile {
    throw shelfErrors.invalid_file("Shelf 同步目录格式不符，原文件已保留");
  return parseSyncDocumentValue({ ...replication, data }, replication.spaceId, readCurrentCatalog).data;
 }
-export const SHELF_CATALOG_FILE = { version: CATALOG_VERSION, field: "version" as const, upgrades: CATALOG_UPGRADES,
+export const SHELF_CATALOG_FILE = { version: CATALOG_VERSION, field: "version" as const,
  // The physical envelope adds the replication field around the SDK's size-bounded logical document.
  maximumBytes: SYNC_DOCUMENT_MAX_BYTES + 1024, parse: parseUpgradeCatalog };
 
 /** File authority and the sync CAS protect the same catalog; the expected document is never refreshed for an old edit. */
-export function createShelfFilesCatalog(files:PluginOwnerFilesClient,sync?:ShelfSyncOptions,idle?:(catalog:CatalogFile,key:string)=>void){
- const document=sync?createShelfCatalog(sync,idle):undefined;
+export function createShelfFilesCatalog(files:PluginOwnerFilesClient,sync?:ShelfSyncOptions,idle?:(catalog:CatalogFile,key:string)=>void,root?:string){
+ const document=sync?createShelfCatalog(sync,idle,root):undefined;
  const observed=new WeakMap<CatalogFile,string>();
  return {
   replica:document?.replica,collect:document?.collect,

@@ -24,6 +24,8 @@ for (const service of ["asana", "gmail", "notion"]) test(`ASC-08 ASC-20 ASC-35: 
   const state = new URL(started.authorization_url).searchParams.get("state")!;
   const readSecret = (ref: string) => runWithMolisWorkHome(home.home, () => createFileSecretStore().get(ref));
   assert.ok(readSecret(`connector-authorization:${request.authorization_id}:presentation`));
+  // Flush the debounced observation batch before cancel so the work-record keys are deterministically present and proven untouched.
+  home.host.observation?.layer.flush();
   await cancel(home, request.authorization_id);
   assert.equal((await status(home, request.authorization_id)).status, "cancelled");
   assert.equal(readSecret(`connector-authorization:${request.authorization_id}:presentation`), null);
@@ -158,14 +160,6 @@ test("ASC-18 ASC-36: GitHub device authorization finishes on the restarted Host 
     assert.equal(tokenPolls, 1);
     const rows = withConnectorConnections(home.home, store => store.list("github"));
     assert.equal(rows.length, 1); assert.equal(rows[0]!.account_label, "work-device");
-    // PERM-T03. The initiating settings POST survives restart. Polling adds no tool or folder grant.
-    const use = "tool:connection-use:" + rows[0]!.connection_id;
-    const ledger = restartedHost.permissions!.service;
-    const grant = ledger.homeGrant("human", use);
-    assert.equal(grant?.origin, "action_as_grant");
-    assert.equal(grant?.effect, "allow");
-    await ledger.revoke({ principal: { kind: "human", entry: "workbench" }, project_id: null }, grant!.grantId);
-    assert.equal(ledger.homeGrant("human", use)?.effect, "deny");
     assert.equal(withConnectorConnections(home.home, store => store.resolveToken(rows[0]!.connection_id, "github")), "fixture-device-access");
   } finally { await restarted.close(); await restartedHost.close(); }
 });

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
@@ -5,14 +6,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MolisWorkServer, withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LocalMcpServer, MolisWorkLocalHost, createMolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { GOALS_PLUGIN_ID, goalsActions, renderWorkEventBody } from "@molis-ai/molis-work-plugin-goals";
+import { goalsActions, renderWorkEventBody } from "@molis-ai/molis-work-plugin-goals";
 import { withGoalLocale } from "./goals-page-mount.js";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionAvailability, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { GoalWorkEventRecord } from "@molis-ai/molis-work-plugin-goals/contract";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { managementCaller, managementGoals, mcpRuntimeCaller } from "./goal-management-caller.js";
+import { managementGoals, mcpRuntimeCaller } from "./goal-management-caller.js";
 import { grantGoalsMcp } from "./fixtures/goals-mcp-grants.js";
 import { mcpGoalReviews } from "./fixtures/project-review-entry.js";
 import { serveTestHost } from "./fixtures/test-home.js";
@@ -27,33 +28,32 @@ import { closeAfter, closeInOrder } from "./fixtures/ordered-cleanup.js";
 const TOOL = (id: string) => {
   const definition = Object.values(goalsActions).find(action => action.capability_id === id);
   assert.ok(definition, `Goals declares ${id}`);
-  return `molis_work_v1_action_${id}__v${definition.version}`;
+  return `molis_work_v1_action_${id}`;
 };
-const ACK = TOOL("goals.events.acknowledge");
 const NOTE = "先别动登录页，接口先做完";
 const SAID = "先做接口，登录页放到下一步";
 const ack = goalsActions.acknowledge.capability_id;
 const operationOf = (event: GoalWorkEventRecord) => (event.payload as { operation?: string }).operation;
 
 /** A probe offered to plugins only: it keeps the caller each plugin's call reached it with, which only the Host issues. */
-const PROBE: ActionDefinition<Record<string, never>, null> = { capability_id: "goals-ack.probe.peek", version: 1, operation: "query",
+const PROBE: ActionDefinition<Record<string, never>, null> = { capability_id: "goals-ack.probe.peek", operation: "query",
   action: { title: "读取探针", description: "记下调用它的插件", kind: "query", effect: "read", scope: "project", audiences: ["plugin"], permissions: [], subject_kinds: [],
     input_schema: { type: "object" } } };
 
 /** A plugin that holds Goals' read and write permissions and declares the acknowledge action, started by the Host like any other. */
 function goalsPlugin() {
   const contexts: PluginStartContext[] = [];
-  const definition: PluginDefinition = { manifest: { plugin_uuid: "aa5b6bc8-9e04-4d5d-8b08-c0a5fffabbc2", version: "1.0.0",
-    name: "Goals ack", kind: "app", publisher: { publisher_id: "example", signature: "goals-ack" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  const definition: PluginDefinition = { manifest: { plugin_uuid: "aa5b6bc8-9e04-4d5d-8b08-c0a5fffabbc2", 
+    name: "Goals ack", kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["goals:read", "goals:write"].map(permission => ({ permission, reason: "读写目标" })),
-    capabilities: { provides: [], consumes: [PROBE.capability_id, ack] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
     async start(context) { contexts.push(context); return { kind: "app" }; } };
   return { definition, contexts };
 }
 
 async function hostRig(label: string, plugin?: ReturnType<typeof goalsPlugin>) {
   const home = await mkdtemp(join(tmpdir(), `goals-ack-${label}-`));
-  const project = await withCatalog({ homeDirectory: home }, async c => { const created = await c.createProject({ display_name: "Ack", actor_id: "user" }); c.addProjectPlugin({ project_id: created.project_id, plugin_id: "goals", actor_id: "user" }); return created; });
+  const project = await withCatalog({ homeDirectory: home }, async c => { const created = await c.createProject({ display_name: "Ack", actor_id: "user" }); c.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("goals"), actor_id: "user" }); return created; });
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const gate: { availability: ActionAvailability } = { availability: { available: true } };
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, actionAvailability: (_caller, view) =>
@@ -83,7 +83,7 @@ async function hostRig(label: string, plugin?: ReturnType<typeof goalsPlugin>) {
     const issued = seen.at(-1);
     assert.ok(issued, "the probe saw the plugin's call");
     assert.equal(issued.plugin_id, plugin.definition.manifest.plugin_uuid, "the caller is the one the Host issued that plugin");
-    return { actor_id: issued.actor_id, actor_kind: "user", project_id, audience: "plugin", principal: { kind: "plugin", plugin_uuid: issued.plugin_id }, permissions, plugin_install_id: issued.install_id, host_plugin: issued };
+    return { actor_id: issued.actor_id, project_id, audience: "plugin", principal: { kind: "plugin", plugin_uuid: issued.plugin_id }, permissions, plugin_install_id: issued.install_id, host_plugin: issued };
   };
   const withHostCatalog = host.configurePersonalPlanning(home, withCatalog);
   return { home, project_id, database_path: project.database_path, ref, host, actions, person, gate, events, acknowledged, cursor, newGoal, input, pluginCaller, withCatalog: withHostCatalog,
@@ -100,7 +100,7 @@ async function mcpRig(runtimeId: string, stable: string | null) {
     ["Local Host", () => host?.close()], ["temporary directory", () => rm(directory, { recursive: true, force: true })]], first);
   try {
     // T405-OWNER-CI-01: finish the offline seed before the real Host takes the Home owner.
-    const project = await withCatalog({ homeDirectory }, async catalog => { const created = await catalog.createProject({ display_name: "Ack MCP", actor_id: "user" }); catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "goals", actor_id: "user" }); return created; });
+    const project = await withCatalog({ homeDirectory }, async catalog => { const created = await catalog.createProject({ display_name: "Ack MCP", actor_id: "user" }); catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("goals"), actor_id: "user" }); return created; });
     host = createMolisWorkLocalHost({ homeDirectory });
     // The rig's Host is the Home's: the grants go through the access settings it serves.
     served = await serveTestHost(null, { home: homeDirectory, host });
@@ -110,7 +110,7 @@ async function mcpRig(runtimeId: string, stable: string | null) {
     const running = new MolisWorkServer("runtime", { databasePath: project.database_path, projectId: project_id, webBaseUrl: "http://127.0.0.1:4173" },
       { homeDirectory, runtimeContext: { runtime_id: runtimeId, stable_work_context_id: stable, host_declares_stable: stable !== null } }, host);
     mcp = running;
-    const call = async (id: string, input: object) => JSON.parse(await running.callTool(TOOL(id), input));
+    const call = async (id: string, input: Record<string, unknown>) => JSON.parse(await running.callTool(TOOL(id), input));
     return { mcp: running, call, host, served, directory, actions, person, project_id, close };
   } catch (error) { await close({ error }); throw error; }
 }
@@ -125,7 +125,7 @@ test("RCPT-376: a stable-session MCP caller says how it will treat the person's 
     const catalog = await r.mcp.handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) as { result: { tools: Array<{ name: string }> } };
     const names = catalog.result.tools.map(tool => tool.name);
     for (const id of ["goals.events.list", "goals.events.latest", "goals.events.read"]) {
-      assert.ok(names.includes(`molis_work_v1_action_${id}__v1`));
+      assert.ok(names.includes(`molis_work_v1_action_${id}`));
       assert.ok(!names.includes(`molis_work_v1_action_${id}__v2`));
       await assert.rejects(r.mcp.callTool(`molis_work_v1_action_${id}__v2`, { goal_id, event_id: note.event_id }), { code: "mcp.tool_unknown" });
     }
@@ -214,7 +214,7 @@ test("RCPT-377/378: only a note, a requirement or the person's decision is answe
     for (const [index, event_id] of wrongKind.entries()) await refusal("goals.event_acknowledgement.reference_kind", () => say(goal_id, event_id, cursor, `kind-${index}`), `kind ${index}`);
     await refusal("goals.event_acknowledgement.reference_missing", () => say(goal_id, "gevt-no-such-record", cursor, "missing"), "an unknown record");
     await refusal("goals.event_acknowledgement.reference_missing", () => say(goal_id, foreign.event_id, cursor, "foreign-goal"), "a record of another Goal");
-    const project2 = await r.withCatalog({ homeDirectory: r.home }, async c => { const created = await c.createProject({ display_name: "Other", actor_id: "user" }); c.addProjectPlugin({ project_id: created.project_id, plugin_id: "goals", actor_id: "user" }); return created; });
+    const project2 = await r.withCatalog({ homeDirectory: r.home }, async c => { const created = await c.createProject({ display_name: "Other", actor_id: "user" }); c.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("goals"), actor_id: "user" }); return created; });
     const ref2 = molisWorkHostProjectReference({ projectId: project2.project_id, databasePath: project2.database_path });
     const otherPerson = managementGoals(r.host.actionClient(ref2), project2.project_id);
     await otherPerson.invoke(goalsActions.create, { goal_id, title: "另一个项目里同名的目标", outcome: "x", idempotency_key: "create-2" });
@@ -251,9 +251,9 @@ test("RCPT-379: who is speaking comes from the call alone; a Runtime with no sta
     }
 
     // The channel and the session are read from the context: the assistant's session, a Coding Agent with none, an MCP client by its Runtime.
-    const assistant: ActionCallContext = { actor_id: "assistant", audit_actor_id: "assistant:work-7", runtime_session_id: "asst-session-0001", actor_kind: "runtime", audience: "agent", principal: { kind: "assistant" },
+    const assistant: ActionCallContext = { actor_id: "assistant", audit_actor_id: "assistant:work-7", runtime_session_id: "asst-session-0001", audience: "agent", principal: { kind: "assistant" },
       project_id: r.project_id, permissions: ["goals:read", "goals:write"] };
-    const coding: ActionCallContext = { actor_id: "agent:codex", actor_kind: "runtime", audience: "agent", principal: { kind: "assistant" }, project_id: r.project_id, permissions: ["goals:read", "goals:write"] };
+    const coding: ActionCallContext = { actor_id: "agent:codex", audience: "agent", principal: { kind: "assistant" }, project_id: r.project_id, permissions: ["goals:read", "goals:write"] };
     const unnamed = { ...mcp, actor_id: "client-without-runtime", audit_actor_id: "client-without-runtime:s1" };
     const writers: Array<[string, ActionCallContext, object]> = [
       ["assistant", assistant, { channel: "assistant", runtime_id: null, session_id: "asst-session-0001" }],
@@ -364,8 +364,8 @@ test("RCPT-382: the timeline says which session read what, how it will be handle
     assert.ok(/Claude Code session ack-sess read/.test(html), html);
     assert.ok(html.includes("How it will be handled:") && html.includes("Locate the record it answers") && html.includes(english("goals.event-acknowledgement-body.what-ai-says-itself-molis-has-not-checked")), html);
     assert.notEqual(english("goals.event-acknowledgement-body.what-ai-says-itself-molis-has-not-checked"), "AI 自己说的，Molis 没有核对");
-    // The meta line's type word comes from SYSTEM_TYPE_LABELS, which every system record shows in Chinese; this slice keeps that, so it is left out here.
-    const body = html.replace(/<p class="event-meta">.*?<\/p>/, "").replaceAll(reference.title, "").replaceAll(SAID, "");
+    // The meta line's type word is in the reader's language too (plugins-10), so the whole card is checked.
+    const body = html.replaceAll(reference.title, "").replaceAll(SAID, "");
     assert.doesNotMatch(body, /\p{Script=Han}/u, "no Chinese is left around the person's words");
   });
 });
@@ -410,28 +410,28 @@ test("BL-1017: the test's own error stays first when cleanup also fails, and eve
   assert.equal(await closeAfter(async () => {}, async () => "kept"), "kept", "a passing body keeps its result");
 });
 
-// The heading of a record is the first 80 characters of what was said, as whole characters (an emoji is one): never half of one, never short of 80.
+// Decision 91: the heading of a record is the whole of what was said, never a cut of it (an acknowledgement's note stays within its schema).
 const HEADINGS = [
-  { name: "the 80th character is a two-unit one", said: "a".repeat(79) + "😀" + "尾".repeat(10), heading: "a".repeat(79) + "😀" },
-  { name: "100 two-unit characters", said: "😀".repeat(100), heading: "😀".repeat(80) },
-  { name: "exactly 80 two-unit characters", said: "😀".repeat(80), heading: "😀".repeat(80) },
-  { name: "short", said: "接口先做完", heading: "接口先做完" },
+  { name: "the 80th character is a two-unit one", said: "a".repeat(79) + "😀" + "尾".repeat(10), note: true, ack: true },
+  { name: "300 two-unit characters", said: "😀".repeat(300), note: true, ack: true },
+  { name: "short", said: "接口先做完", note: true, ack: true },
+  { name: "multi-line, far beyond the old 80", said: `第一行 😀\n第二行\n${"长".repeat(5000)}`, note: true, ack: false },
 ];
 
-test("RAC-1889 the heading of a note and of an acknowledgement is its first 80 whole characters", { timeout: 120_000 }, async t => {
+test("RAC-1889 the heading of a note and of an acknowledgement is the whole of what was said", { timeout: 120_000 }, async t => {
   const r = await hostRig("heading");
   const mcp = mcpRuntimeCaller(r.project_id, "runtime:claude-code", "heading-session-1");
   await closeAfter(r.close, async () => {
     const goal_id = "ACK-HEADING", first = await r.newGoal(goal_id);
     const headingOf = async (event_id: string) => (await r.events(goal_id)).find(event => event.event_id === event_id)?.title;
     for (const [index, c] of HEADINGS.entries()) {
-      await t.test(`note: ${c.name}`, async () => {
+      if (c.note) await t.test(`note: ${c.name}`, async () => {
         const noted = await r.person.invoke(goalsActions.note, { goal_id, body: c.said, idempotency_key: `note-${index}` });
-        assert.equal(await headingOf(noted.event_id), c.heading);
+        assert.equal(await headingOf(noted.event_id), c.said);
       });
-      await t.test(`acknowledgement: ${c.name}`, async () => {
+      if (c.ack) await t.test(`acknowledgement: ${c.name}`, async () => {
         const said = await r.actions.invoke(mcp, goalsActions.acknowledge, { ...r.input(goal_id, first.event_id, await r.cursor(goal_id), `ack-${index}`), note: c.said }) as { event_id: string };
-        assert.equal(await headingOf(said.event_id), c.heading);
+        assert.equal(await headingOf(said.event_id), c.said);
       });
     }
   });
@@ -446,6 +446,7 @@ test("F-goals-09: agent-channel acknowledgement renders localized actor without 
     kind: "system",
     type: null,
     title: "Agent note ack",
+    heading: null,
     actor_id: "agent:codex",
     actor_kind: "runtime",
     received_at: "2026-11-26T00:00:00.000Z",

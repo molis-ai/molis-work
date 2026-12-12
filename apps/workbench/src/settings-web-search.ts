@@ -43,12 +43,18 @@ function sourceRow(source: WebSearchSourceView, usable: boolean): string {
 function lastUse(view: WebSearchSettingsView): string {
   const use = view.last_use;
   if (!use) return uiText("workbench.settings-web-search.never");
-  const who = use.audience === "user" ? "workbench.settings-web-search.by-you" : use.audience === "mcp" ? "workbench.settings-web-search.by-client" : "workbench.settings-web-search.by-agent";
+  const who = use.audience === "user" ? "workbench.settings-web-search.by-you" : use.audience === "mcp" ? "workbench.settings-web-search.by-client"
+    : use.audience === "plugin" ? "workbench.settings-web-search.by-plugin" : "workbench.settings-web-search.by-agent";
   return `${escapeHtml(sourceName(use))} · ${format.date(use.used_at, "relative")} · ${uiText(who)}`;
 }
 
 export function renderWebSearchSection(view: WebSearchSettingsView | undefined): string {
-  const heading = `<header><div><h2 id="web-search-title">${uiText("workbench.settings-web-search.title")}</h2><p>${uiText("workbench.settings-web-search.lead")}</p></div></header>`;
+  const browserSearch = renderSettingsSection({ body: renderSettingRow({
+    name: uiText.text("workbench.side-panel-browser.search-engine"),
+    control: `<select class="mw-input" data-browser-search-engine disabled aria-label="${uiText("workbench.side-panel-browser.search-engine")}"><option value="" disabled>${uiText("workbench.side-panel-browser.choose-engine")}</option></select>
+      <span role="alert" data-search-engine-error hidden></span>`,
+  }) });
+  const heading = `<header><div><h2 id="web-search-title">${uiText("workbench.settings-web-search.title")}</h2><p>${uiText("workbench.settings-web-search.lead")}</p></div></header>${browserSearch}`;
   if (!view) return `<section class="settings-connection-section web-search-settings" aria-labelledby="web-search-title" data-web-search-settings>${heading}${renderSettingsSection({ body: `<p class="mw-settings-section__note">${uiText("workbench.settings-web-search.unavailable")}</p>` })}</section>`;
   const current = view.sources.find(source => source.source_id === view.default_source);
   const builtinOnly = view.sources.every(source => source.kind === "builtin");
@@ -99,6 +105,25 @@ globalThis.molisWorkBindWebSearchSettings = (container = document) => {
   if (!root || root.dataset.webSearchBound) return;
   root.dataset.webSearchBound = "1";
   const said = root.querySelector("[data-web-search-said]"), error = root.querySelector("[data-web-search-error]");
+  const select = root.querySelector("[data-browser-search-engine]");
+  const engineError = root.querySelector("[data-search-engine-error]");
+  let savedEngine = "";
+  const engineFailed = failure => { engineError.hidden = false; molisWorkRequest.show(engineError, failure); };
+  if (select) {
+    molisWorkRequest("/api/browser/search-engine").then(view => {
+      for (const engine of view.engines) select.add(new Option(engine.name, engine.id));
+      savedEngine = view.selected || "";
+      select.value = savedEngine; select.disabled = false;
+    }).catch(engineFailed);
+    select.addEventListener("change", async () => {
+      select.disabled = true; engineError.hidden = true;
+      try {
+        const view = await molisWorkRequest("/api/browser/search-engine", { method: "POST", body: { engine: select.value } });
+        savedEngine = view.selected;
+      } catch (failure) { engineFailed(failure); }
+      finally { select.value = savedEngine; select.disabled = false; }
+    });
+  }
   let seq = 0;
   const setBusy = (on) => { root.querySelectorAll("[data-web-search-use]").forEach(btn => { btn.disabled = on; if (!on) btn.removeAttribute("aria-busy"); }); };
   root.addEventListener("click", async (event) => {

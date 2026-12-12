@@ -5,6 +5,7 @@ import { PrologueAgentAdapter, type PrologueRuntimePort, type PrologueStartInput
 import type { AgentStartRequest, AgentFrozenCharacter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { importedCharacterInstructions } from "../horizontal/agent-host/dist/character-import.js";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const owner = { project_id: "board", plugin_id: "unknown.inference", install_id: "installation", actor_id: "user" };
 const directory = { canonical_path: "/authorized", realpath_verified: true };
@@ -25,9 +26,9 @@ function fixture(workspaceNone = true, selectModel?: () => Promise<void>) {
     stored.get(input.session_id)!.runs.push({ ref, frozen: input.provenance.frozen, started_at: input.provenance.started_at, task: input.task,
       events: [{ type: "text-delta", text: "A grounded finding" }, { type: "completed" }] });
     return { run: { ref: { id: ref.run_id }, subscribe(fn) { fn({ type: "text-delta", text: "A grounded finding" }); fn({ type: "completed" }); return () => {}; }, async cancel() {} },
-      control: { state: "completed", stop() {}, pause() {}, resume() {}, steer() {}, subscribe() { return () => {}; } } };
+      control: { state: "completed", stop() {}, pause() {}, resume() {}, async steer() { return { steerId: "s", replayed: false }; }, subscribe() { return () => {}; } } };
   }, async shutdown() {} };
-  const make = () => { const adapter = new PrologueAgentAdapter({ runtime, async modelConfiguration() { await selectModel?.(); return { protocol: "anthropic-compatible", endpoint: "https://model.example/messages", model: "fixture", credential_ref: "fixture" }; } }); const host = new AgentHost(); host.register(adapter); return { host, adapter }; };
+  const make = () => { const adapter = new PrologueAgentAdapter({ runtime, async modelConfiguration() { await selectModel?.(); return { protocol: "anthropic-compatible", endpoint: "https://model.example/messages", model: "fixture", credential_ref: "fixture" }; } }); const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter); return { host, adapter }; };
   return { ...make(), make, starts, stored };
 }
 
@@ -35,7 +36,7 @@ test("an explicitly declared inference role runs and restores its original sessi
   const f = fixture();
   const session = await f.host.createSession("prologue", { ...owner, workspace: "none", role_id: "analyst", title: "Analysis" }, authority);
   const request: AgentStartRequest = { ...owner, workspace: "none", session, role_id: "analyst", task: "Find the change",
-    text_materials: [{ material_id: "material", title: "Evidence", text: "A verified update", source_artifact_id: "original", source_version: 1 }] };
+    text_materials: [{ material_id: "material", title: "Evidence", text: "A verified update", source_version_uuid: "e560a65c-956d-4321-b7e7-3b31fb123a47" }] };
   const run = await f.host.start("prologue", request, authority);
   assert.equal(run.frozen.workspace, "none"); assert.equal(run.frozen.directory, undefined);
   assert.equal(f.starts[0]!.root_path, undefined); assert.deepEqual(f.starts[0]!.character.tools, []);
@@ -47,18 +48,20 @@ test("an explicitly declared inference role runs and restores its original sessi
   await restarted.host.start("prologue", request, authority); assert.equal(f.starts.length, 2);
 });
 
-test("A2-ROLE Character instructions use the marked slot when reply and role prompts move", async () => {
+test("A2-ROLE Character instructions use the marked slot when role prompts move; the reply language goes to the round's tail", async () => {
   const f = fixture();
   const session = await f.host.createSession("prologue", { ...owner, workspace: "none", role_id: "analyst", title: "Analysis" }, authority);
   const prompt = (body: string) => ({ prompt_id: body, version: 1, body });
   const role: NonNullable<AgentStartRequest["role"]> = { role_id: "analyst", workspace: "none", execution: "read-only",
-    host_tools: [], reply_locale: "en", prompts: [{ ...prompt("Reply"), position: "after_character" }, prompt("Base"),
+    host_tools: [], reply_locale: "en", prompts: [{ ...prompt("Reply"), position: "round_tail" }, prompt("Base"),
       { ...prompt("Project"), position: "after_character" }, prompt("Role")] };
   const request: AgentStartRequest = { ...owner, workspace: "none", session, role_id: "analyst", task: "Analyze" };
   await f.adapter.start({ ...request, role: { ...role, character_instructions: "Character" } });
-  assert.equal(f.starts[0]!.character.instructions, ["Base", "Role", "Character", "Reply", "Project"].join("\n\n"));
+  assert.equal(f.starts[0]!.character.instructions.map(part => part.body).join("\n\n"), ["Base", "Role", "Character", "Project"].join("\n\n"));
+  assert.deepEqual(f.starts[0]!.round_tail, ["Reply"]);
   await f.adapter.start({ ...request, role });
-  assert.equal(f.starts[1]!.character.instructions, ["Reply", "Base", "Project", "Role"].join("\n\n"));
+  assert.equal(f.starts[1]!.character.instructions.map(part => part.body).join("\n\n"), ["Base", "Project", "Role"].join("\n\n"));
+  assert.deepEqual(f.starts[1]!.round_tail, ["Reply"]);
 });
 
 function deferred() { let resolve = () => {}; const promise = new Promise<void>(done => { resolve = done; }); return { promise, resolve }; }
@@ -123,7 +126,7 @@ test("no workspace is an immutable declared role and session contract, never a c
   await assert.rejects(f.host.createSession("prologue", { ...owner, workspace: "none", role_id: "analyst", directory, title: "Bad" } as never, authority), /不能携带目录/);
   const session = await f.host.createSession("prologue", { ...owner, workspace: "none", role_id: "analyst", title: "Analysis" }, authority);
   const request: AgentStartRequest = { ...owner, workspace: "none", session, role_id: "analyst", task: "Analyze" };
-  for (const extra of [{ directory }, { action_tools: [{ capability_id: "a", version: 1, provider_id: "p" }] }, { mcp_sources: [{}] }, { skills: [{}] }, { subagent_workspaces: [{}] }]) {
+  for (const extra of [{ directory }, { action_tools: [{ capability_id: "a", provider_id: "p" }] }, { mcp_sources: [{}] }, { skills: [{}] }, { subagent_workspaces: [{}] }]) {
     await assert.rejects(f.host.start("prologue", { ...request, ...extra } as never, authority), /不能选择/);
   }
   for (const field of ["project_id", "plugin_id", "install_id", "actor_id"] as const) await assert.rejects(f.host.start("prologue", { ...request, [field]: "foreign" }, authority), /原会话/);

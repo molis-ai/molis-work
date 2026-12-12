@@ -1,3 +1,4 @@
+import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { createRefreshHandlers } from "@molis-ai/molis-work-plugin-sdk/refresh";
 import type { InvalidateTarget, PluginRefreshOutput, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PageRefreshScope, ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
@@ -10,31 +11,62 @@ import type { UiPageView } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { FrameDown, FramePack, FrameScope, FrameUp } from "./types.js";
 import { renderedFrameText } from "./document.js";
 
-/** Existing row-based clients and clients that open directly by id share the shell's selection intent. */
+/**
+ * Existing row-based clients and clients that open directly by id share the shell's selection intent. The answer says whether the
+ * record asked for (`itemId`) was shown: the page names it as its current object, or its declared row was chosen. A page that takes
+ * the selection itself (preventDefault) answers once it names the record; a later selection, the page closing or ten seconds without
+ * it answer `false`. A selection without a record answers whether the page took it.
+ *
+ * A quiet selection (the shell reopening what was open before a reload) gives way to the person: their own click or key in this
+ * page, another selection of the page, or `signal` (the shell no longer asking) ends it with `false`, before it chooses anything.
+ */
 export function pageSelection(root: HTMLElement, scope: FrameScope, row: FramePack["searchRow"]) {
   let stop = () => {};
+  let quietStop: (() => void) | undefined;
   scope.own(() => stop());
-  return (detail: unknown) => {
+  const personActed = (event: Event) => { if (event.isTrusted) quietStop?.(); };
+  for (const name of ["pointerdown", "keydown"]) root.ownerDocument.addEventListener(name, personActed, { capture: true, signal: scope.signal });
+  let asking: CustomEvent | undefined;
+  scope.listen(root, "molis-work:select-item", event => { if (event !== asking) quietStop?.(); });
+  return (detail: unknown, signal?: AbortSignal) => new Promise<boolean>(resolve => {
     const selection = detail && typeof detail === "object" ? detail : null;
     const itemId = selection && "itemId" in selection ? selection.itemId : undefined;
+    const quiet = Boolean(selection && "quiet" in selection && selection.quiet === true);
     stop();
-    const request = new CustomEvent("molis-work:select-item", { detail, cancelable: true });
-    root.dispatchEvent(request);
-    if (request.defaultPrevented) return;
-    if (!row || typeof itemId !== "string" || !itemId) return;
-    const observer = new MutationObserver(check), deadline = setTimeout(() => stop(), 10000);
-    stop = () => { observer.disconnect(); clearTimeout(deadline); };
+    if (signal?.aborted) { resolve(false); return; }
+    const request = asking = new CustomEvent("molis-work:select-item", { detail, cancelable: true });
+    try { root.dispatchEvent(request); } finally { asking = undefined; }
+    const claimed = request.defaultPrevented;
+    if (typeof itemId !== "string" || !itemId) { resolve(claimed); return; }
+    if (!claimed && !row) { resolve(false); return; }
+    const observer = new MutationObserver(check), deadline = setTimeout(() => halt(), 10000);
+    let answered = false;
+    const answer = (shown: boolean) => { if (!answered) { answered = true; resolve(shown); } };
+    const halt = () => {
+      observer.disconnect(); clearTimeout(deadline); signal?.removeEventListener("abort", halt);
+      if (quietStop === halt) quietStop = undefined;
+      if (stop === halt) stop = () => {};
+      answer(false);
+    };
+    stop = halt;
+    if (quiet) quietStop = halt;
+    signal?.addEventListener("abort", halt, { once: true });
     function check() {
-      if (!scope.alive) { stop(); return; }
+      if (answered) return;
+      if (!scope.alive) { halt(); return; }
       try {
-        if (JSON.parse(root.getAttribute("data-assistant-context") || "{}").object?.id === itemId) { stop(); return; }
+        if (JSON.parse(root.getAttribute("data-assistant-context") || "{}").object?.id === itemId) { answer(true); halt(); return; }
       } catch { /* Only a valid object identity marks the requested record open. */ }
-      const element = [...root.querySelectorAll<HTMLElement>(row!.selector)].find(element => element.dataset[row!.idDataset] === itemId);
-      if (element) { stop(); element.click(); }
+      if (claimed) return;
+      let element: HTMLElement | undefined;
+      try {
+        element = [...root.querySelectorAll<HTMLElement>(row!.selector)].find(candidate => candidate.dataset[row!.idDataset] === itemId);
+      } catch { return; }
+      if (element) { answer(true); halt(); element.click(); }
     }
     observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-assistant-context"] });
     queueMicrotask(check);
-  };
+  });
 }
 
 /** The shell's return-to-list intent applies inside the isolated document as it does to Host surfaces. */
@@ -68,7 +100,7 @@ export function childView(port: MessagePort, scope: FrameScope, task?: Readonly<
     entry.finish(event.data.html ?? "", event.data.error ? new Error(event.data.error) : undefined);
   });
   return { ...childTaskView(port, scope, task), onClosing(action) { if (scope.alive) port.postMessage({ type: "on-closing", action } satisfies FrameUp); },
-    embed: childEmbeds(port, scope), surfaceSlot: childSurfaceSlots(port, scope), refreshShell() { if (scope.alive) port.postMessage({ type: "refresh-shell" } satisfies FrameUp); }, readDocument: query => new Promise<string>((resolve, reject) => {
+    embed: childEmbeds(port, scope), surfaceSlot: childSurfaceSlots(port, scope), readDocument: query => new Promise<string>((resolve, reject) => {
     if (!scope.alive) { reject(new Error("View closed")); return; }
     query?.signal?.throwIfAborted();
     const id = ++sequence;
@@ -118,7 +150,7 @@ async function readStageDocument(path: string, language: string, current: () => 
   throw new Error("View unavailable");
 }
 
-/** A parameterized page remains bound to the same owner and language before and after the read. */
+/** A parameterized page checks its grant before reading the stage fragment and re-verifies owner & language once after. */
 export async function readInputPageDocument(root: HTMLElement, route: (path: string) => string, pageId: string,
   input: Readonly<Record<string, string>>, scope?: FrameScope, signal?: AbortSignal): Promise<string> {
   if (!root.dataset.pluginProducer || !root.dataset.pluginClient || !validStageInput(input)) throw new Error("View unavailable");
@@ -127,7 +159,7 @@ export async function readInputPageDocument(root: HTMLElement, route: (path: str
     scope?.assertCurrent(signal);
     if (!root.isConnected || signal?.aborted) throw new Error("View unavailable");
   };
-  await readOwnPageDocument(root, route, pageId, scope, signal);
+  await molisWorkRequest(route("/api/host/plugin-page-check"), { body: {}, scope, signal, headers: { "x-molis-plugin-page": pageId } });
   current();
   const path = route("/api/stage/" + encodeURIComponent(root.dataset.pluginClient)) + "?" + new URLSearchParams(input);
   const html = await readStageDocument(path, language, current, scope, signal);
@@ -176,9 +208,8 @@ type Notice = Omit<RefreshEvent, "signal">;
 export function viewRefreshNotice(frame: ShellEventFrame, grant: PageRefreshScope, plugin: string, visible: boolean): Notice | undefined {
   if (frame.kind === "reset") return visible ? { trigger: "invalidated" } : undefined;
   if (frame.kind !== "invalidate" || frame.partition_id !== grant.partition_id || frame.origin_page === grant.origin_page) return;
-  const own = frame.plugin_uuid === plugin;
-  if (!own && !grant.embedded.includes(frame.plugin_uuid)) return;
-  const topics = frame.topics.filter(topic => topic === "self" || (own ? grant.view !== undefined && topic === "view:" + grant.view.view_id : topic.startsWith("view:")));
+  if (frame.plugin_uuid !== plugin) return;
+  const topics = frame.topics.filter(topic => topic === "self" || grant.view !== undefined && topic === "view:" + grant.view.view_id);
   if (!topics.length) return;
   const { subjects, revision } = frame;
   return { trigger: "invalidated", target: { topics, ...(subjects ? { subjects } : {}), ...(revision !== undefined ? { revision } : {}) } };
@@ -188,6 +219,7 @@ export function pageRefreshTransport(root: HTMLElement, scope: FrameScope, plugi
   grant: NonNullable<FramePack["authorization"]>, route: (path: string) => string, visible: () => boolean,
   post: (event: Notice) => void, revoke: () => void, failed: (error: unknown) => void) {
   let stop: (() => void) | undefined;
+  let syncVisible: ((shown: boolean) => void) | undefined;
   const permissions = grant.refresh;
   const view = permissions?.view;
   const headers = { "x-molis-plugin-page": grant.page_id };
@@ -198,7 +230,9 @@ export function pageRefreshTransport(root: HTMLElement, scope: FrameScope, plugi
     const lifetime = new AbortController();
     const signal = AbortSignal.any([scope.signal, lifetime.signal]);
     const handlers = createRefreshHandlers(signal, () => {}, failed);
-    handlers.setVisible(visible());
+    let shown = visible();
+    let timer: ReturnType<typeof setInterval> | undefined;
+    handlers.setVisible(shown);
     const verify = (source?: string) => molisWorkRequest(route("/api/host/plugin-page-check"), {
       scope, signal, headers, body: { refresh_activation: permissions.activation, ...(source ? { refresh_source: source } : {}) },
     });
@@ -247,18 +281,37 @@ export function pageRefreshTransport(root: HTMLElement, scope: FrameScope, plugi
     const focus = () => { if (visible() && view?.refresh?.revalidate_on_focus) dispatch({ trigger: "focus" }); };
     const blur = scope.listen(window, "focus", focus);
     let first = true;
+    const armInterval = () => {
+      clearInterval(timer);
+      const ms = view?.refresh?.interval_ms;
+      timer = typeof ms === "number" && Number.isFinite(ms) && ms > 0
+        ? setInterval(() => { if (visible()) dispatch({ trigger: "interval" }); }, Math.min(ms, MAX_TIMER_MS))
+        : undefined;
+    };
+    const setShown = (next: boolean) => {
+      if (next === shown) return;
+      shown = next;
+      clearInterval(timer);
+      timer = undefined;
+      handlers.setVisible(shown);
+      if (shown) {
+        if (!first && view?.refresh?.revalidate_on_visible) dispatch({ trigger: "visible" });
+        first = false;
+        armInterval();
+      }
+    };
+    if (shown) { first = false; armInterval(); }
+    syncVisible = setShown;
     const visibility = scope.whenVisible(() => {
-      handlers.setVisible(true);
-      if (!first && view?.refresh?.revalidate_on_visible) dispatch({ trigger: "visible" });
-      first = false;
-      const timer = view?.refresh?.interval_ms === undefined ? undefined : setInterval(() => { if (visible()) dispatch({ trigger: "interval" }); }, Math.min(view.refresh.interval_ms, 2 ** 31 - 1));
-      return () => { clearInterval(timer); handlers.setVisible(false); };
+      setShown(visible());
+      return () => setShown(false);
     });
-    stop = () => { lifetime.abort(); unbind(); stream.close(); blur(); visibility(); stop = undefined; };
+    stop = () => { clearInterval(timer); timer = undefined; syncVisible = undefined; lifetime.abort(); unbind(); stream.close(); blur(); visibility(); stop = undefined; };
   };
   scope.own(() => stop?.());
   return {
     subscribe(active: boolean) { if (active) listen(); else stop?.(); },
+    setVisible(shown: boolean) { syncVisible?.(shown); },
     invalidate(target?: InvalidateTarget) {
       void molisWorkRequest(route(pluginRouteBase(plugin) + "/invalidate"), { scope, headers, body: target ?? {} }).catch(failed);
     },

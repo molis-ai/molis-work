@@ -21,10 +21,14 @@ import * as ppt from "@molis-ai/molis-work-plugin-ppt/contract";
 import * as todo from "@molis-ai/molis-work-plugin-todo/contract";
 
 test("RAC-620: Images exposes its own public contract", () => {
-  assert.deepEqual({ ...images }, {
+  const { IMAGE_JOB_FAILURES, imageJobFailure, ...ids } = images;
+  assert.deepEqual(ids, {
     IMAGES_PLUGIN_ID: "9be7b865-e8f0-45b5-9a69-56d79237ad94",
     IMAGES_PROJECT_PLUGIN_ID: "images",
   });
+  // A failed job's reason is a code from the contract's own list, never words; anything else reads as no reason.
+  for (const reason of IMAGE_JOB_FAILURES) assert.equal(imageJobFailure(reason), reason);
+  assert.equal(imageJobFailure("生成失败"), "");
 });
 
 test("RAC-621: Jelly exposes its own public contract", () => {
@@ -87,12 +91,15 @@ test("RAC-821: the platform no longer exports the Form, Lingguang, PPT or Datase
 });
 
 test("RAC-823: Todo and Pages each expose their own public contract (PG-111)", () => {
-  assert.deepEqual({ ...todo }, {
+  const { todoSourceRef, ...todoConstants } = todo;
+  assert.deepEqual(todoConstants, {
     TODO_PLUGIN_ID: "e09bb1cc-e709-492a-a1f8-b27ed89514c8",
     TODO_PROJECT_PLUGIN_ID: "todo",
-    TODO_ORGANIZE_MATERIAL_CHARS: 60_000,
     TODO_SUBJECT_KIND: "todo_item",
     TODO_STATUSES: ["open", "doing", "waiting", "done", "cancelled"],
+  });
+  assert.deepEqual(todoSourceRef("todo.source.manual"), {
+    plugin_id: todo.TODO_PLUGIN_ID, label_ref: { owner: todo.TODO_PLUGIN_ID, key: "todo.source.manual" },
   });
   assert.deepEqual({ ...pages }, {
     PAGES_PLUGIN_ID: "94020ba8-1177-4976-a21a-f2ee58b702e2",
@@ -126,14 +133,14 @@ test("RAC-825: the onboarding journey, Inbox and the continuity demo call Todo a
 });
 
 test("RAC-870: Coding exposes its result-document action from its own public contract", () => {
-  assert.deepEqual([coding.codingResultDocument.capability_id, coding.codingResultDocument.version, coding.codingResultDocument.operation],
-    ["coding.results.document", 1, "query"]);
+  assert.deepEqual([coding.codingResultDocument.capability_id, coding.codingResultDocument.operation],
+    ["coding.results.document", "query"]);
   assert.ok(codingManifest.actions?.some(row => Object.is(row, coding.codingResultDocument)));
 });
 
 test("RAC-871: the Shelf module exposes its contract from its own public entry", () => {
-  assert.deepEqual([shelf.SHELF_ADMIT_ACTION.capability_id, shelf.SHELF_ADMIT_ACTION.version, shelf.SHELF_ADMIT_ACTION.operation],
-    ["shelf.items.admit", 1, "command"]);
+  assert.deepEqual([shelf.SHELF_ADMIT_ACTION.capability_id, shelf.SHELF_ADMIT_ACTION.operation],
+    ["shelf.items.admit", "command"]);
 });
 
 test("RAC-872: the platform no longer exports the Coding or Shelf contracts", async () => {
@@ -143,8 +150,6 @@ test("RAC-872: the platform no longer exports the Coding or Shelf contracts", as
 });
 
 test("RAC-873 Audit #10: Shelf and Images discover providers by role and import neither provider", () => {
-  assert.deepEqual(shelfManifest.capabilities.consumes, []);
-  assert.deepEqual(imagesManifest.capabilities.consumes, []);
   assert.ok(shelfManifest.permissions.some(item => item.permission === "actions:invoke"), "Shelf discovers document/preview role via actions.dependencies");
   assert.ok(imagesManifest.permissions.some(item => item.permission === "actions:delegate"), "Images discovers file-copy intake role via actions:delegate");
   const sources = (root: string): string[] => readdirSync(root, { withFileTypes: true }).flatMap(entry =>
@@ -165,7 +170,7 @@ test("RAC-1750: Feed exposes its own public contract, and its root and store ent
   const contract = await import("@molis-ai/molis-work-plugin-feed/contract");
   const root = await import("@molis-ai/molis-work-plugin-feed");
   const store = await import("@molis-ai/molis-work-plugin-feed/store");
-  assert.deepEqual(Object.keys(contract).sort(), ["FEED_CONTENT_REPLICA_ID", "SIGNAL_CONTENT_REPLICA_ID", "SOURCE_CONTENT_REPLICA_ID", "feedErrors", "isAccountConnectorSyncKind", "sourceDeletedAt"], "the runtime values of Feed's contract, and nothing of the store");
+  assert.deepEqual(Object.keys(contract).sort(), ["FEED_CONTENT_REPLICA_ID", "FEED_ITEM_PROVIDERS", "SIGNAL_CONTENT_REPLICA_ID", "SOURCE_CONTENT_REPLICA_ID", "feedErrors", "isAccountConnectorSyncKind", "sourceDeletedAt"], "the runtime values of Feed's contract, and nothing of the store");
   assert.deepEqual([contract.FEED_CONTENT_REPLICA_ID, contract.SIGNAL_CONTENT_REPLICA_ID, contract.SOURCE_CONTENT_REPLICA_ID], ["feed_content", "signals_content", "sources_content"]);
   assert.equal(root.feedErrors, contract.feedErrors, "the Feed root gives the contract's own declaration");
   assert.deepEqual([contract.isAccountConnectorSyncKind("github"), contract.isAccountConnectorSyncKind("connector"), contract.isAccountConnectorSyncKind("public_source")], [true, true, false]);
@@ -214,17 +219,17 @@ test("RAC-1752: an integration's adapter and the platform's pull receipt are the
     type Receipt = { readonly status: number; readonly not_modified: boolean; readonly etag?: string; readonly last_modified?: string; readonly final_url: string; readonly feed_title?: string; readonly home_url?: string };
     export const draft: Exact<ConnectorSignalDraft, Draft> = true;
     export const adapted: Exact<ReturnType<RawEventAdapter["toSignalDraft"]>, Draft> = true;
-    export const identity: Exact<RawEventAdapter["adapter"], { plugin_id: string; version: string }> = true;
+    export const identity: Exact<RawEventAdapter["adapter"], { plugin_id: string }> = true;
     export const bound: Exact<ReturnType<PluginIntegrationContribution["bind"]>["signal_adapter"], RawEventAdapter> = true;
     export const receipt: Exact<RssFetchReceipt, Receipt> = true;
   `), []);
   // The SDK's own adapter fills exactly those fields (the receive chain's tests use an adapter written by hand).
-  const manifest = { plugin_uuid: "3a8ac5b5-fb2c-4c8b-b3ca-e6249182eb2e", version: "1.0.0" } as Parameters<typeof pollingIntegrationBinding>[0]["manifest"];
+  const manifest = { plugin_uuid: "3a8ac5b5-fb2c-4c8b-b3ca-e6249182eb2e" } as Parameters<typeof pollingIntegrationBinding>[0]["manifest"];
   const binding = pollingIntegrationBinding({ manifest, provider: {} as Parameters<typeof pollingIntegrationBinding>[0]["provider"] });
   const draft = binding.signal_adapter.toSignalDraft({ provider_dedupe_id: "e1", occurred_at: "2026-10-29T00:00:00.000Z", observed_at: "2026-10-29T00:00:01.000Z",
-    payload: { kind: "mail", title: "t" } } as Parameters<typeof binding.signal_adapter.toSignalDraft>[0], { project_id: "p", source_id: "s" });
+    payload: { kind: "mail", title: "t" } } as unknown as Parameters<typeof binding.signal_adapter.toSignalDraft>[0], { project_id: "p", source_id: "s" });
   assert.deepEqual(Object.keys(draft).sort(), ["content_refs", "kind", "observed_at", "occurred_at", "payload", "provenance"]);
-  assert.deepEqual(binding.signal_adapter.adapter, { plugin_id: "3a8ac5b5-fb2c-4c8b-b3ca-e6249182eb2e", version: "1.0.0" });
+  assert.deepEqual(binding.signal_adapter.adapter, { plugin_id: "3a8ac5b5-fb2c-4c8b-b3ca-e6249182eb2e" });
 });
 
 test("RAC-1753: what the RSS integration refuses, YouTube channels included (folded in by 44B), is refused in its own names, 400, through the real normalizers", async () => {
@@ -233,7 +238,10 @@ test("RAC-1753: what the RSS integration refuses, YouTube channels included (fol
     try { run(); } catch (error) { assert.ok(error instanceof ActionError, "an ActionError"); const { status, body } = actionErrorResponse(error); return [body.code, status]; }
     return assert.fail("expected a refusal");
   };
+  assert.deepEqual(refusal(() => rss.normalizeCustomRssFeedUrl("https://Feeds.Corp./rss")), ["rss.custom_url_invalid", 400]);
+  assert.equal(rss.normalizeCustomRssFeedUrl("https://feeds.corp.example/rss"), "https://feeds.corp.example/rss");
   assert.deepEqual(refusal(() => rss.normalizeCustomRssFeedUrl("http://127.0.0.1/feed.xml")), ["rss.custom_url_invalid", 400]);
+  assert.deepEqual(refusal(() => rss.normalizeCustomRssFeedUrl(`https://example.com/${"a".repeat(rss.CUSTOM_RSS_MAX_URL_LENGTH)}`)), ["rss.custom_url_invalid", 400]);
   assert.deepEqual(refusal(() => rss.normalizeCustomRssFeedUrl("https://www.youtube.com/feeds/videos.xml?channel_id=UCabcdefghijklmnopqrstuv")), ["rss.use_youtube_channel", 400]);
   assert.deepEqual(refusal(() => rss.normalizeCustomRssFeedUrl("https://www.reddit.com/r/news/.rss")), ["rss.use_official_reddit", 400]);
   assert.deepEqual(refusal(() => rss.normalizeYouTubeChannelId("not a channel")), ["youtube.channel_invalid", 400]);

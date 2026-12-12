@@ -88,16 +88,19 @@ test("FSS-69 a nested runWithLocale and a runBackgroundWork end their language t
   assert.deepEqual(answers, ["保存", "Save", "保存", "Save", "保存", "Save", "保存", "Save"]);
 });
 
-test("FSS-60 t checks the in-process prefix, while say reads only the exact bound owner", () => {
+test("FSS-60 A-22: non-platform plugins may share a text prefix while platform prefixes stay protected and say reads exact bound owner", () => {
   const a = "1a6a9aa2-dd86-4bf8-84d9-1a7e5c10cd98.notes", b = "6b36f1b1-6cc8-42da-9e60-9e8b02029dd6.notes";
   const scope = (id: string) => ({ install_id: id, installation_generation: "copied" });
   const sourceA = scope(a), sourceB = scope(b);
   const words = (id: string, title: string) => reader(id, [pack(id, "en", { "notes.main.title": title })]);
   const first = registerPluginText(words(a, "A notes"), { t: true, activation: sourceA });
+  const second = registerPluginText(words(b, "B notes"), { t: true, activation: sourceB });
   try {
-    assert.throws(() => registerPluginText(words(b, "B notes"), { t: true, activation: sourceB }), { code: "ui.text_owner_conflict" });
-    assert.equal(pluginTextReader(sourceB), null, "the refused owner left nothing behind");
-  } finally { first(); }
+    assert.ok(pluginTextReader(sourceA));
+    assert.ok(pluginTextReader(sourceB));
+    const squatter = scope("6b36f1b1-6cc8-42da-9e60-9e8b02029dd6.workbench");
+    assert.throws(() => registerPluginText(reader("6b36f1b1-6cc8-42da-9e60-9e8b02029dd6.workbench", [pack("6b36f1b1-6cc8-42da-9e60-9e8b02029dd6.workbench", "en", { "workbench.title": "Fake" })]), { t: true, activation: squatter }), { code: "ui.text_owner_conflict" });
+  } finally { second(); first(); }
   const withdrawA = registerPluginText(words(a, "A notes"), { t: false, activation: sourceA });
   const withdrawB = registerPluginText(words(b, "B notes"), { t: false, activation: sourceB });
   const read = (owner: string) => say.text({ owner, key: "notes.main.title", fallback: "No active source" });
@@ -123,11 +126,11 @@ function viewsProbe(title = "My own words", zhTitle = "我自己的词", oldWord
   const view: UiContribution = { descriptor: { contribution_id, kind: "embedded", label: "Probe", slots: [], surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }] },
     render: () => `<main data-work-surface="views-probe">${t("views-probe.main.title")}</main>` };
   const read = createActionDefinition(`${id}.read`, "query", { title: "Read", description: "Read the installation’s title", audiences: ["user"], permissions: [], subject_kinds: [],
-    input_schema: { type: "object", properties: {} }, output_schema: { type: "string" } }, 1);
+    input_schema: { type: "object", properties: {} }, output_schema: { type: "string" } });
   const waiting = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>(), tail = Promise.withResolvers<string>();
-  const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name: "Views probe", kind: "app",
-    publisher: { publisher_id: "example", signature: "views-probe" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }], permissions: [],
-    capabilities: { provides: [read.capability_id], consumes: [] }, actions: [read], routes: [{ route_id: "words", method: "GET", path: "/words" }], artifacts: { produces: [], consumes: [] },
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name: "Views probe", kind: "app",
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }], permissions: [],
+    capabilities: { provides: [read.capability_id] }, actions: [read], routes: [{ route_id: "words", method: "GET", path: "/words" }], artifacts: { produces: [], consumes: [] },
     ui: { contributions: [contribution_id], views: [{ view_id: "main", slot: "stage", title: "Probe", contribution_id }], locales: { default: "en", available: ["en", "zh"], text_prefix: "views-probe" } } },
   async start() {
     return { kind: "app", views: [view], actions: [{ ...read, handle: () => later(() => t.text("views-probe.main.title")) }],
@@ -176,7 +179,7 @@ test("FSS-60 FSS-63 a plugin with stage views draws its own words through render
   await runtime.start(installId);
   const stage = runtime.contribution(installId);
   assert.ok(stage?.kind === "app");
-  const draw = (locale: "zh" | "en") => runWithLocale(locale, () => renderStagePage(stage.views[0]!, {}, "views-probe", false).html);
+  const draw = (locale: "zh" | "en") => runWithLocale(locale, () => renderStagePage(stage.views![0]!, {}, "views-probe", false).html);
   assert.match(draw("en"), /My own words/);
   assert.match(draw("zh"), /我自己的词/);
   assert.deepEqual(probe.reads, ["locales/en.json", "locales/zh.json"], "each language's file once");
@@ -232,7 +235,7 @@ test("FSS-60 FSS-69 the same copied installation identifiers cannot mix readers;
   assert.deepEqual(await Promise.all([first.actions.client.invoke(caller, a.read, {}), second.actions.client.invoke(caller, b.read, {})]), ["First title", "Second title"]);
   const one = first.runtime.contribution(installId), two = second.runtime.contribution(installId);
   assert.ok(one?.kind === "app" && two?.kind === "app");
-  const english = { method: "GET" as const, pathname: "/words", params: {}, query: {}, actor_id: "user",
+  const english = { method: "GET" as const, pathname: "/words", params: {}, query: {}, body: undefined, actor_id: "user",
     execution: { locale: "en" as const, beforeEffect: async () => undefined } };
   assert.equal((await one.routes![0]!.handle(english)).body, "First version only");
   assert.equal((await two.routes![0]!.handle(english)).body, "Second title", "missing key cannot fall back to the other Home");
@@ -254,9 +257,9 @@ test("FSS-60 FSS-69 the same copied installation identifiers cannot mix readers;
 test("FSS-69 nested SDK actions inherit the verified language and a settled child cannot borrow its living parent", async t => {
   const probe = viewsProbe("Default title", "本轮语言");
   const outer = createActionDefinition(`${probe.definition.manifest.plugin_uuid}.outer`, "query", { ...probe.read.action,
-    output_schema: { type: "array", items: { type: "string" } } }, 1);
+    output_schema: { type: "array", items: { type: "string" } } });
   const definition: PluginDefinition = { ...probe.definition,
-    manifest: { ...probe.definition.manifest, actions: [probe.read, outer], capabilities: { provides: [probe.read.capability_id, outer.capability_id], consumes: [] } },
+    manifest: { ...probe.definition.manifest, actions: [probe.read, outer], capabilities: { provides: [probe.read.capability_id, outer.capability_id] } },
     async start(context) {
       const contribution = await probe.definition.start(context);
       assert.equal(contribution.kind, "app");

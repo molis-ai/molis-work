@@ -1,5 +1,6 @@
 import {
   bindActionClient,
+  LOCAL_PERSON_ACTOR_ID,
   type ActionCallContext,
   type ActionClient,
   type ActionReference,
@@ -69,14 +70,16 @@ export class IsolatedHostBoundaryError extends Error {
   }
 }
 
-const baseKey = (ref: Pick<ActionReference, "capability_id" | "version">) => `${ref.capability_id}@${ref.version}`;
+const baseKey = (ref: Pick<ActionReference, "capability_id">) => `${ref.capability_id}`;
 const exactKey = (ref: ActionReference) => (ref.provider_id ? `${ref.provider_id}:${baseKey(ref)}` : baseKey(ref));
 
 const DEFAULT_CALLER: ActionCallContext = {
-  actor: { kind: "user", id: "isolated-test-user" },
-  scope: { kind: "project", project_id: "isolated-test-project" },
-  request_id: "isolated-test-request",
-} as unknown as ActionCallContext;
+  actor_id: LOCAL_PERSON_ACTOR_ID,
+  principal: { kind: "human", entry: "workbench" },
+  project_id: "isolated-test-project",
+  audience: "user",
+  permissions: [],
+};
 
 /**
  * Decision 85 zero-builtin-plugin in-memory host harness for fast, physically isolated plugin & module unit tests.

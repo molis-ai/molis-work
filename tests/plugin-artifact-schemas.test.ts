@@ -1,3 +1,7 @@
+import { compileActionSchema } from "@molis-ai/molis-work-kernel";
+import { formActions } from "@molis-ai/molis-work-plugin-form";
+import { pptActions } from "@molis-ai/molis-work-plugin-ppt";
+import { datasetActions } from "@molis-ai/molis-work-plugin-dataset";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -38,8 +42,19 @@ test("RAC-2341 resolved registrations cannot take the platform key or replace it
   const first = BUILTIN_PLUGIN_CATALOG[0]!;
   assert.match(catalogProblems([{ ...first, project_plugin_id: alias }]).join("\n"), /project key belongs to the platform/u);
   const host = createWorkbenchUiHost([]), before = host.list();
-  assert.throws(() => host.register({ ...artifactBrowserUiContribution, descriptor: { ...artifactBrowserUiContribution.descriptor, plugin_id: "ea99aaa1-4179-4f08-861a-8ad6299c344d" } }));
+  assert.throws(() => host.register({ ...artifactBrowserUiContribution, descriptor: { ...artifactBrowserUiContribution.descriptor, plugin_id: "ea99aaa1-4179-4f08-861a-8ad6299c344d" } }), { code: "ui_host.contribution_conflict" });
   assert.deepEqual(host.list(), before);
+});
+
+test("a published form, presentation or dataset carries its version UUID alongside the display fields", () => {
+  const display = { artifact_id: "example", version: 1 };
+  for (const { promote } of [formActions, pptActions, datasetActions]) {
+    const { artifact } = promote.action.output_schema!.properties as Record<string, Record<string, unknown>>;
+    const valid = compileActionSchema(artifact!);
+    assert.equal(valid({ ...display, version_uuid: "18102f22-c91e-49df-8a7b-597bd5125478" }), true, promote.capability_id);
+    assert.equal(valid(display), false, promote.capability_id);
+    assert.equal(valid({ ...display, version_uuid: "example" }), false, promote.capability_id);
+  }
 });
 
 // A registered store is in every whole-Home snapshot unless the backup keeps it on the device (tests/security-invariants-home-backup.test.ts).
@@ -64,13 +79,20 @@ test("RAC-2342: the Module keeps all 17 actions and the platform provider and pr
   // RAC-1047 (PG-077): the id the actions are called by and the identity a version carries are two constants with one value each, pinned.
   assert.equal(module.ARTIFACTS_PROVIDER_ID, "system.artifacts");
   assert.equal(module.ARTIFACTS_PROVIDER_TITLE, "成果");
-  assert.deepEqual({ ...module.ARTIFACT_PRODUCER }, { plugin_id: "system.artifacts", plugin_version: JSON.parse(read("package.json")).version, binding_signature: "official-artifacts-binding" });
+  assert.deepEqual({ ...module.ARTIFACT_PRODUCER }, { plugin_id: "system.artifacts", binding_signature: "official-artifacts-binding" });
   assert.equal(module.ARTIFACTS_PLUGIN_ID, "system.artifacts");
   assert.equal(module.ARTIFACTS_PROJECT_PLUGIN_ID, "artifacts");
   assert.deepEqual(module.ARTIFACTS_HOME_STORE, { path: "artifacts" });
-  assert.equal(module.artifactVersionPath({ artifact_id: "a b", version: 3 }), "/artifacts/a%20b/versions/3");
-  const sources = read("modules/artifacts/src/artifact-actions.ts");
-  for (const source of module.EXTERNAL_DOCUMENT_SOURCES) assert.ok(sources.includes(`"${source}"`), `${source} is in the module's source list`);
+  const version_uuid = "1de46e12-502c-4534-a71a-4e200aab62dc";
+  const url = module.artifactVersionPath({ version_uuid });
+  assert.equal(url, "/artifacts/versions/1de46e12-502c-4534-a71a-4e200aab62dc");
+  const result = { artifact_id: "a b", version: 3, url, title: "Report", reused: false, warnings: [], text_available: true };
+  for (const action of [module.artifactsActions.importFile, module.artifactsActions.importExternal]) {
+    const valid = compileActionSchema(action.action.output_schema!);
+    assert.equal(valid({ ...result, version_uuid }), true);
+    assert.equal(valid(result), false, action.capability_id);
+    assert.equal(valid({ ...result, version_uuid: "a b" }), false);
+  }
 });
 
 test("RAC-2344 RAC-414: the module's project deletion removes the originals it wrote and preserves another project's originals", async () => {
@@ -100,7 +122,7 @@ test("RAC-2344 RAC-414: the module's project deletion removes the originals it w
 });
 
 test("RAC-2342: the Host and generated registry import no retired 成果库 Plugin code", () => {
-  const importers = readdirSync(new URL("../apps/local-host/src/", import.meta.url), { recursive: true }).filter(file => file.endsWith(".ts")
+  const importers = readdirSync(new URL("../apps/local-host/src/", import.meta.url), { recursive: true, encoding: "utf8" }).filter(file => file.endsWith(".ts")
     && read(`apps/local-host/src/${file}`).includes("@molis-ai/molis-work-plugin-artifacts"));
   assert.deepEqual(importers, [], "the generated registry no longer declares the retired Plugin either");
   const specifiers = [...read("apps/local-host/src/plugin-registry.generated.ts").matchAll(/["'](@molis-ai\/molis-work-plugin-artifacts[^"']*)["']/g)].map(match => match[1]);

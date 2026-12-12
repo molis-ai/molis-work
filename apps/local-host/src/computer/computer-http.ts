@@ -92,6 +92,7 @@ export async function handleComputerHttp(request: IncomingMessage, response: Ser
     switch (body.action) {
       case "pause": ports.desk.pause(); break;
       case "takeover": ports.desk.takeOver(); break;
+      case "panic": ports.desk.panicStop(); break;
       case "handback": ports.desk.handBack(); break;
       default: json(400, { error: "不认识这个操作" }); return true;
     }
@@ -140,7 +141,7 @@ export async function handleComputerHttp(request: IncomingMessage, response: Ser
     }
     return true;
   }
-  const shotMatch = /^\/api\/computer\/records\/([a-z0-9-]{8,80})\/(\d{3}\.png)$/u.exec(url.pathname);
+  const shotMatch = /^\/api\/computer\/records\/([a-z0-9-]{8,80})\/(\d+\.png)$/u.exec(url.pathname);
   if (shotMatch && request.method === "GET") {
     const bytes = ports.records.shot(shotMatch[1]!, shotMatch[2]!);
     if (!bytes) { json(404, { error: "这张截图不在了" }); return true; }

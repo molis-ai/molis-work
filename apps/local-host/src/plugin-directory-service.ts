@@ -1,16 +1,59 @@
+import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
 import { lstat, realpath } from "node:fs/promises";
+import { realpathSync } from "node:fs";
 import { basename, isAbsolute, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import {
+  capability, permissionScopeKey, type PermissionCaller, type PermissionGrantRecord, type PermissionScope,
+} from "@molis-ai/molis-work-contracts/platform/permissions";
+import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import type { DirectoryReadOrigin, PluginDirectoryGrant, PluginDirectoryReadResult, PluginDirectoryService } from "@molis-ai/molis-work-contracts/platform/plugin-directory";
 import { assertCapturedPluginActionCurrent, currentPluginInvocation, inPluginInstance } from "@molis-ai/molis-work-plugin-runtime";
+import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import { projectDeletedHooksFor } from "./project-deleted-hooks.js";
 import { pickLocalDirectory } from "./directory-picker.js";
 import { readGrantedDirectory } from "./plugin-directory-read.js";
 import { tellDirectoryRead } from "./plugin-directory-notices.js";
 import { recordGrantChanges, type GrantChangedBy } from "./observation-grants.js";
-import { directoryGrant, forgetInstallationDirectoryGrants, forgetProjectDirectoryGrants, listDirectoryGrants, matchingDirectoryGrant, recordDirectoryRead,
-  revokeDirectoryGrant, revokePluginDirectoryGrants, saveDirectoryGrant, type RemovedDirectoryGrant, type StoredDirectoryGrant } from "./plugin-directory-store.js";
+import { hasHomePermissionStore, homePermissionServiceFor } from "./permission-host.js";
+
+const PLUGIN_DIR_CAPABILITY_PREFIX = capability.pluginDir("");
+/** The most recent reads kept for one grant; the count and the last time cover the rest. */
+const KEPT_READS = 200;
+
+export interface DirectoryReadRecord {
+  readonly at: string;
+  readonly origin: DirectoryReadOrigin;
+  readonly caller: string;
+  readonly outcome: string;
+}
+
+export interface StoredDirectoryGrant {
+  readonly grant_id: string;
+  readonly plugin_id: string;
+  readonly plugin_name: string;
+  /** null for a Home-level or per-partition person-level activation. */
+  readonly project_id: string | null;
+  readonly actor_id: string;
+  readonly root: string;
+  readonly granted_at: string;
+  readonly last_read_at: string | null;
+  readonly read_count: number;
+}
+
+type RemovedDirectoryGrant = Pick<StoredDirectoryGrant, "grant_id" | "plugin_id" | "project_id">;
+
+interface DirectoryGrantCoverage {
+  readonly plugin_id?: unknown;
+  readonly plugin_name?: unknown;
+  readonly project_id?: unknown;
+  readonly actor_id?: unknown;
+  readonly root?: unknown;
+  readonly last_read_at?: unknown;
+  readonly read_count?: unknown;
+  readonly reads?: unknown;
+}
 
 type Selection = { plugin_id: string; project_id: string | null; actor_id: string };
 /**
@@ -20,7 +63,7 @@ type Selection = { plugin_id: string; project_id: string | null; actor_id: strin
  */
 type Binding = Selection & { install_id: string; installation_generation: string; name: string; person_level?: boolean; assertCurrent(): void };
 export type DirectorySelection = typeof pickLocalDirectory;
-export type DirectoryGrantListing = (ReturnType<typeof listDirectoryGrants>[number] & { directory_status: "current" | "changed" })[];
+export type DirectoryGrantListing = (StoredDirectoryGrant & { reads: DirectoryReadRecord[]; directory_status: "current" | "changed" })[];
 
 export interface DirectoryGrantService {
   /** Host executor only: each activation gets a separate identity and revocable client. */
@@ -31,14 +74,56 @@ export interface DirectoryGrantService {
   list(): Promise<DirectoryGrantListing>;
   /** The person takes back one grant, or all of one plugin's; a read under way fails at its next check and delivers nothing. `by` is their call. */
   revoke(target: { grant_id: string } | { plugin_id: string }, by: ActionCallContext): number;
-  /** An uninstall takes its grants: a project's installation those of that project, a Home-level one (or a per-partition plugin's last place) all of its own. */
-  forgetInstallation(install_id: string, project_id: string | null): void;
 }
 
 const byHome = new Map<string, DirectoryGrantService>();
 /** A kept background job is one call for as long as it runs: its reads are told again in each such window, so the person sees it still reads. */
 const JOB_NOTICE_WINDOW_MS = 60 * 60_000;
 const denied = () => new ActionError("actions.forbidden", "目录授权已撤回、已失效，或不属于这次插件调用");
+const hostHumanCaller = (projectId: string | null): PermissionCaller => ({ principal: { kind: "human", entry: "workbench" }, project_id: projectId });
+
+function scopeFor(projectId: string | null): PermissionScope {
+  return projectId === null ? { kind: "home" } : { kind: "partition", partitionId: projectId };
+}
+
+function parseReads(raw: unknown): DirectoryReadRecord[] {
+  if (!Array.isArray(raw)) return [];
+  const reads: DirectoryReadRecord[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const row = item as Record<string, unknown>;
+    if (typeof row.at === "string" && typeof row.origin === "string" && typeof row.caller === "string" && typeof row.outcome === "string") {
+      reads.push({ at: row.at, origin: row.origin as DirectoryReadOrigin, caller: row.caller, outcome: row.outcome });
+    }
+  }
+  return reads;
+}
+
+function grantFromRecord(row: PermissionGrantRecord, readsLimit = 20): (StoredDirectoryGrant & { reads: DirectoryReadRecord[] }) | null {
+  if (!row.capability.startsWith(PLUGIN_DIR_CAPABILITY_PREFIX) || !row.subjectKey.startsWith("plugin:")) return null;
+  const coverage = (row.coverage ?? {}) as DirectoryGrantCoverage;
+  const plugin_id = typeof coverage.plugin_id === "string" ? coverage.plugin_id : row.subjectKey.slice("plugin:".length);
+  const root = typeof coverage.root === "string" ? coverage.root : row.capability.slice(PLUGIN_DIR_CAPABILITY_PREFIX.length);
+  const plugin_name = typeof coverage.plugin_name === "string"
+    ? coverage.plugin_name
+    : row.subjectLabel && "literal" in row.subjectLabel ? row.subjectLabel.literal : plugin_id;
+  const project_id = row.scope.kind === "partition" ? row.scope.partitionId : null;
+  const actor_id = typeof coverage.actor_id === "string" ? coverage.actor_id : "";
+  const last_read_at = typeof coverage.last_read_at === "string" ? coverage.last_read_at : null;
+  const read_count = typeof coverage.read_count === "number" && Number.isFinite(coverage.read_count) ? coverage.read_count : 0;
+  return {
+    grant_id: row.grantId,
+    plugin_id,
+    plugin_name,
+    project_id,
+    actor_id,
+    root,
+    granted_at: row.createdAt,
+    last_read_at,
+    read_count,
+    reads: parseReads(coverage.reads).slice(0, readsLimit),
+  };
+}
 
 /**
  * Who started the call, from the trusted invocation (never the plugin's input): a background job, else the call's audience. Only the
@@ -54,44 +139,112 @@ function originOf(invocation: NonNullable<ReturnType<typeof currentPluginInvocat
 }
 
 /**
- * The grant serves its installation (upgrades included) in its project; a per-partition plugin's, in every partition (it holds none of
- * one project). Background callers acting for the person (an Agent, a workflow, an MCP client, a scheduled job) may read with it
- * (user 2026-10-25, B); another person may not.
+ * The grant serves its plugin UUID in its scope (permanent across restarts, upgrades and same-UUID reinstalls, Decision 70); a
+ * per-partition plugin's serves it in every partition. Background callers acting for the person (an Agent, a workflow, an MCP client,
+ * a scheduled job) may read with it; another person may not.
  */
 function holds(grant: StoredDirectoryGrant, binding: Binding, caller: ActionCallContext): boolean {
   const place = binding.person_level ? grant.project_id === null
     : grant.project_id === caller.project_id && (binding.project_id === null || binding.project_id === grant.project_id);
-  return grant.plugin_id === binding.plugin_id && grant.install_id === binding.install_id && place && (caller.actor_id === grant.actor_id || caller.audience !== "user");
+  return grant.plugin_id === binding.plugin_id && place && (caller.actor_id === grant.actor_id || caller.audience !== "user");
 }
 
-/** The folder is still the one chosen: same real path, same device and inode, not a link. */
+/** The folder still exists at its canonical path and is a real directory, not a symlink (C-03; no device/inode invalidation per Decision 70). */
 async function sameDirectory(grant: StoredDirectoryGrant): Promise<boolean> {
   try {
     const info = await lstat(grant.root);
-    return info.isDirectory() && !info.isSymbolicLink() && String(info.dev) === grant.device && String(info.ino) === grant.inode && await realpath(grant.root) === grant.root;
+    return info.isDirectory() && !info.isSymbolicLink() && await realpath(grant.root) === grant.root;
   } catch { return false; }
 }
 
-/** One grant owner per Home; neither pages nor plugin implementations can supply trusted invocation identities. */
+function canonicalHomeKey(homeDirectory: string): string {
+  const resolved = resolve(homeDirectory);
+  try { return realpathSync(resolved); } catch { return resolved; }
+}
+
+/**
+ * One grant owner per Home, backed solely by `UnifiedPermissionService` (`permission_grants` in `home.db`, keyed by
+ * `plugin:<uuid>` + scope + canonical path — no separate store, no `install_id`, no `dev+ino`, never cleared on uninstall).
+ */
 export function directoryForHome(homeDirectory: string): DirectoryGrantService {
-  const key = resolve(homeDirectory), existing = byHome.get(key);
+  const key = canonicalHomeKey(homeDirectory), existing = byHome.get(key);
   if (existing) return existing;
   const bindings = new Set<Binding>(), deleted = new Map<string, number>(), told = new WeakMap<object, Set<string>>();
-  // Every way a grant goes away in this process moves this on; a read under way asks the store again only when it moved.
+  // Every way a grant goes away in this process (including direct UPS revocations) moves this on; a read under way rechecks immediately (C-09).
   let revision = 0;
+  let subscribedTo: LocalPermissionService | undefined;
+  let unsubscribe: (() => void) | undefined;
+
+  const permissions = (): LocalPermissionService => {
+    const current = homePermissionServiceFor(key);
+    if (subscribedTo !== current) {
+      unsubscribe?.();
+      subscribedTo = current;
+      unsubscribe = current.onRevoked(event => {
+        if (event.capability.startsWith(PLUGIN_DIR_CAPABILITY_PREFIX)) revision++;
+      });
+    }
+    return current;
+  };
+
+  const listAll = (readsLimit = 20): (StoredDirectoryGrant & { reads: DirectoryReadRecord[] })[] => {
+    if (!hasHomePermissionStore(key)) return [];
+    const rows = permissions().listGrantsSync({ capabilityPrefix: PLUGIN_DIR_CAPABILITY_PREFIX, effect: "allow" });
+    return rows
+      .map(row => grantFromRecord(row, readsLimit))
+      .filter((item): item is StoredDirectoryGrant & { reads: DirectoryReadRecord[] } => item !== null)
+      .sort((a, b) => a.plugin_name.localeCompare(b.plugin_name) || b.granted_at.localeCompare(a.granted_at));
+  };
+
+  const findGrant = (grantId: string): StoredDirectoryGrant | null => {
+    if (!hasHomePermissionStore(key)) return null;
+    const row = permissions().listGrantsSync({ capabilityPrefix: PLUGIN_DIR_CAPABILITY_PREFIX, effect: "allow" })
+      .find(item => item.grantId === grantId);
+    return row ? grantFromRecord(row, 0) : null;
+  };
+
+  const matchingGrant = (match: { plugin_id: string; project_id: string | null; actor_id: string; root: string }): StoredDirectoryGrant | null => {
+    if (!hasHomePermissionStore(key)) return null;
+    const scopeKey = permissionScopeKey(scopeFor(match.project_id));
+    const subjectKey = pluginSubjectKey(match.plugin_id);
+    const cap = capability.pluginDir(match.root);
+    const row = permissions().listGrantsSync({ scopeKey, subjectKey, capabilityPrefix: cap, effect: "allow" })
+      .find(item => item.capability === cap);
+    if (!row) return null;
+    const parsed = grantFromRecord(row, 0);
+    return parsed && parsed.actor_id === match.actor_id ? parsed : null;
+  };
+
+  const revokeRows = (rows: readonly PermissionGrantRecord[], caller: PermissionCaller): RemovedDirectoryGrant[] => {
+    if (!rows.length) return [];
+    const gone: RemovedDirectoryGrant[] = rows
+      .map(row => grantFromRecord(row, 0))
+      .filter((item): item is StoredDirectoryGrant & { reads: DirectoryReadRecord[] } => item !== null)
+      .map(({ grant_id, plugin_id, project_id }) => ({ grant_id, plugin_id, project_id }));
+    permissions().applySync(caller, rows.map(row => ({ kind: "revoke" as const, grantId: row.grantId })));
+    return gone;
+  };
+
   // Each grant that went is a work record: its row is deleted, so when it was taken back and whose it was are kept nowhere else.
   const removed = (gone: readonly RemovedDirectoryGrant[], by: GrantChangedBy) => {
     if (!gone.length) return 0;
     revision++;
     recordGrantChanges(key, by, gone.map(grant => ({ fact: "grants.directory", change: "revoked", project_id: grant.project_id,
-      subjects: [{ kind: "directory_grant", id: grant.grant_id }, { kind: "plugin", id: grant.plugin_id }], detail: { install_id: grant.install_id } })));
+      subjects: [{ kind: "directory_grant", id: grant.grant_id }, { kind: "plugin", id: grant.plugin_id }], detail: {} })));
     return gone.length;
   };
-  // A deleted project's grants go unrecorded: its work records go with it.
+
+  // A deleted project's project-scoped grants go unrecorded: its work records go with it (person-level Home grants stay).
   projectDeletedHooksFor(key).register({ id: "directory-grants", label: null, survivesRebuild: true, clear: projectId => {
     deleted.set(projectId, (deleted.get(projectId) ?? 0) + 1);
-    forgetProjectDirectoryGrants(key, projectId); revision++;
+    if (projectId && hasHomePermissionStore(key)) {
+      const scopeKey = permissionScopeKey({ kind: "partition", partitionId: projectId });
+      const rows = permissions().listGrantsSync({ scopeKey, capabilityPrefix: PLUGIN_DIR_CAPABILITY_PREFIX, effect: "allow" });
+      if (rows.length) revokeRows(rows, hostHumanCaller(projectId));
+    }
+    revision++;
   } });
+
   const service: DirectoryGrantService = {
     connect(identity) {
       const binding = { ...identity }; bindings.add(binding);
@@ -100,21 +253,65 @@ export function directoryForHome(homeDirectory: string): DirectoryGrantService {
       return { dispose: () => { bindings.delete(binding); }, client: { read: async (request, signal) => {
         const invocation = currentPluginInvocation();
         if (!invocation || !inPluginInstance(invocation, binding) || typeof request?.grant_id !== "string") return { outcome: "denied" };
-        const origin = originOf(invocation, binding), grant = origin ? directoryGrant(key, request.grant_id) : null;
+        const origin = originOf(invocation, binding), grant = origin ? findGrant(request.grant_id) : null;
         if (!origin || !grant || !holds(grant, binding, invocation.caller)) return { outcome: "denied" };
+        const checkUps = (resourcePath?: string): boolean => permissions().check({
+          scope: scopeFor(invocation.caller.project_id ?? grant.project_id),
+          subject: { kind: "plugin", pluginUuid: binding.plugin_id },
+          caller: {
+            principal: { kind: "plugin", plugin_uuid: binding.plugin_id },
+            project_id: invocation.caller.project_id,
+            ...(invocation.caller.call_id ? { call_id: invocation.caller.call_id } : {}),
+          },
+          capability: capability.pluginDir(grant.root),
+          effect: "read",
+          ...(resourcePath !== undefined ? { resourcePath } : {}),
+        }).verdict === "allow";
+        // Respect explicit UPS `deny` and disabled plugins (`C-09`, `P2-02`) before touching the filesystem.
+        if (!checkUps()) return { outcome: "denied" };
         let seen = revision;
         const check = () => {
           signal?.throwIfAborted(); assertCurrent();
           assertCapturedPluginActionCurrent(invocation, binding);
-          if (seen !== revision) { if (!directoryGrant(key, grant.grant_id)) throw denied(); seen = revision; }
+          if (seen !== revision) { if (!findGrant(grant.grant_id) || !checkUps()) throw denied(); seen = revision; }
         };
         check();
-        if (!(await sameDirectory(grant))) { check(); removed(revokeDirectoryGrant(key, grant.grant_id), { host_reason: "folder_changed" }); return { outcome: "changed" }; }
+        if (!(await sameDirectory(grant))) {
+          check();
+          // Transient ENOENT or symlink substitution refuses this read as `changed` (`C-03`) without forging a human caller or deleting the person's permanent grant (Decision 70, `P2-02`).
+          return { outcome: "changed" };
+        }
+        const segments = Array.isArray(request.path) ? request.path : [];
+        if (segments.some(seg => typeof seg !== "string")) return { outcome: "denied" };
+        const candidatePath = segments.length === 0 ? grant.root : resolve(grant.root, ...segments);
+        // Enforce `C-03` `pathFloor` (`isPlainRealPath`, credential paths, `isPathWithin(grant.root, candidatePath)`) through UPS (`P0-01`).
+        // A path refused by `pathFloor` performs zero filesystem I/O while still recording the denied attempt and notifying the person (`S-83 RAC-663`).
+        const pathAllowed = checkUps(candidatePath);
         check();
-        const result: PluginDirectoryReadResult = await readGrantedDirectory(grant.root, request, check); check();
+        const result: PluginDirectoryReadResult = pathAllowed
+          ? await readGrantedDirectory(grant.root, request, check, JSON.stringify([grant.grant_id, pageCaller(invocation.caller)]))
+          : { outcome: "denied" };
+        check();
         // What is delivered is recorded and told first: a read that cannot be recorded is not delivered.
-        const now = Date.now();
-        recordDirectoryRead(key, grant.grant_id, { at: new Date(now).toISOString(), origin, caller: invocation.caller.actor_id, outcome: result.outcome });
+        const now = Date.now(), at = new Date(now).toISOString();
+        const readEntry: DirectoryReadRecord = { at, origin, caller: invocation.caller.actor_id, outcome: result.outcome };
+        const recorded = permissions().updateGrantCoverageSync(grant.grant_id, current => {
+          const prev = (current ?? {}) as DirectoryGrantCoverage;
+          const prevCount = typeof prev.read_count === "number" && Number.isFinite(prev.read_count) ? prev.read_count : 0;
+          const nextReads = [readEntry, ...parseReads(prev.reads)].slice(0, KEPT_READS);
+          return {
+            ...prev,
+            plugin_id: grant.plugin_id,
+            plugin_name: grant.plugin_name,
+            project_id: grant.project_id,
+            actor_id: grant.actor_id,
+            root: grant.root,
+            last_read_at: at,
+            read_count: prevCount + 1,
+            reads: nextReads,
+          };
+        });
+        if (!recorded) throw denied();
         // One notice for each call that read; a kept job, one for each window it reads in.
         const shown = told.get(invocation) ?? new Set<string>(), notice = "job" in invocation ? `${grant.grant_id}:${Math.floor(now / JOB_NOTICE_WINDOW_MS)}` : grant.grant_id;
         if (!shown.has(notice)) {
@@ -143,27 +340,54 @@ export function directoryForHome(homeDirectory: string): DirectoryGrantService {
       const info = await lstat(picked.path); check();
       if (!info.isDirectory() || info.isSymbolicLink()) throw new ActionError("actions.input_invalid", "请选择一个实际目录，不能是文件或符号链接");
       const root = await realpath(picked.path); check();
-      const actual = await lstat(root); check();
-      const identity = { plugin_id: binding.plugin_id, install_id: binding.install_id, project_id: binding.person_level ? null : owner.project_id, actor_id: owner.actor_id,
-        device: String(actual.dev), inode: String(actual.ino) };
-      const earlier = matchingDirectoryGrant(key, identity);
-      if (earlier && earlier.root === root) return { grant_id: earlier.grant_id, root, granted_at: earlier.granted_at };
-      // The person's choice at the chooser: a folder chosen again in place of the one held replaces it.
+      const project_id = binding.person_level ? null : owner.project_id;
+      const earlier = matchingGrant({ plugin_id: binding.plugin_id, project_id, actor_id: owner.actor_id, root });
+      if (earlier) return { grant_id: earlier.grant_id, root, granted_at: earlier.granted_at };
       const person: ActionCallContext = { actor_id: owner.actor_id, project_id: owner.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
-      if (earlier) removed(revokeDirectoryGrant(key, earlier.grant_id), person);
-      const grant = { ...identity, grant_id: randomUUID(), plugin_name: binding.name, root, granted_at: new Date().toISOString() };
-      saveDirectoryGrant(key, grant);
-      recordGrantChanges(key, person, [{ fact: "grants.directory", change: "granted", project_id: grant.project_id,
-        subjects: [{ kind: "directory_grant", id: grant.grant_id }, { kind: "plugin", id: grant.plugin_id }], detail: { install_id: grant.install_id },
+      const grantId = randomUUID();
+      const cap = capability.pluginDir(root);
+      permissions().applySync(person, [{
+        kind: "store",
+        grantId,
+        effect: "allow",
+        liftsDeny: true,
+        input: {
+          scope: scopeFor(project_id),
+          subjectKey: pluginSubjectKey(binding.plugin_id),
+          capability: cap,
+          origin: "action_as_grant",
+          source: "os_picker",
+          subjectLabel: { literal: binding.name },
+          coverage: {
+            plugin_id: binding.plugin_id,
+            plugin_name: binding.name,
+            project_id,
+            actor_id: owner.actor_id,
+            root,
+            last_read_at: null,
+            read_count: 0,
+            reads: [],
+          },
+        },
+      }]);
+      const stored = findGrant(grantId);
+      const grantedAt = stored?.granted_at ?? new Date().toISOString();
+      recordGrantChanges(key, person, [{ fact: "grants.directory", change: "granted", project_id,
+        subjects: [{ kind: "directory_grant", id: grantId }, { kind: "plugin", id: binding.plugin_id }], detail: {},
         evidence: [{ role: "folder", ref: { kind: "content", media_type: "text/plain", text: root } }] }]);
-      return { grant_id: grant.grant_id, root, granted_at: grant.granted_at };
+      return { grant_id: grantId, root, granted_at: grantedAt };
     },
-    // Settings observes the same identity check as a read, without reading contents or changing the grant/history.
-    list: async () => Promise.all(listDirectoryGrants(key).map(async (grant): Promise<DirectoryGrantListing[number]> => ({
+    // Settings observes the same C-03 path/symlink check as a read, without reading contents or changing the grant/history.
+    list: async () => Promise.all(listAll().map(async (grant): Promise<DirectoryGrantListing[number]> => ({
       ...grant, directory_status: await sameDirectory(grant) ? "current" : "changed",
     }))),
-    revoke: (target, by) => removed("grant_id" in target ? revokeDirectoryGrant(key, target.grant_id) : revokePluginDirectoryGrants(key, target.plugin_id), by),
-    forgetInstallation(installId, projectId) { removed(forgetInstallationDirectoryGrants(key, installId, projectId), { host_reason: "uninstalled" }); },
+    revoke: (target, by) => {
+      if (!hasHomePermissionStore(key)) return 0;
+      const rows = "grant_id" in target
+        ? permissions().listGrantsSync({ capabilityPrefix: PLUGIN_DIR_CAPABILITY_PREFIX, effect: "allow" }).filter(row => row.grantId === target.grant_id)
+        : permissions().listGrantsSync({ subjectKey: pluginSubjectKey(target.plugin_id), capabilityPrefix: PLUGIN_DIR_CAPABILITY_PREFIX, effect: "allow" });
+      return removed(revokeRows(rows, by), by);
+    },
   };
   byHome.set(key, service); return service;
 }

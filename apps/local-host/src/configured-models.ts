@@ -1,15 +1,16 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { LocalSqliteStorage, createFileSecretStore, peekSealedEntry, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { inspectPromptCacheChoice, type ModelProviderRecord, type ModelRecord } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { TEXT_MODEL_API_FORMATS, inspectPromptCacheChoice, type ModelProviderRecord, type ModelRecord } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import type { ConnectorConnectionRecord } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { ModelProviderStore, type ModelSecretPort, type ModelSecretTarget } from "./model-provider-store.js";
 import { assertOwnedCatalog, assertCurrentCatalog } from "./catalog-schema.js";
-import { withConnectorConnections, type ConnectorConnectionStore } from "./connector-connection-store.js";
+import { withConnectorConnections, type ConnectorConnectionStore } from "./connectors/store.js";
 import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 
 export interface TextModelSelection { provider_id: string; model_id: string }
-export interface ConfiguredTextModel { provider: ModelProviderRecord; model: ModelRecord; connection_revision: string | null }
+/** `connection_id`: the `model-api` connection whose credential the provider uses; its revocations are counted by `connectorChangeMark`. */
+export interface ConfiguredTextModel { provider: ModelProviderRecord; model: ModelRecord; connection_id: string | null }
 
 /**
  * Shared secret port for `ModelProviderStore`: requires an active, unremoved `model-api` connection
@@ -77,7 +78,7 @@ export function validateTextModelUrl(address: string): string {
 type CredentialProvider = ModelSecretTarget;
 
 function supportsTextModels(provider: ModelProviderRecord): boolean {
-  if (!provider.enabled || !["anthropic-messages", "openai-chat-completions"].includes(provider.api_format) || inspectPromptCacheChoice(provider)) return false;
+  if (!provider.enabled || !TEXT_MODEL_API_FORMATS.includes(provider.api_format) || inspectPromptCacheChoice(provider)) return false;
   try { validateTextModelUrl(provider.base_url); return true; } catch { return false; }
 }
 
@@ -100,12 +101,12 @@ function currentModelConnection(store: ConnectorConnectionStore, connection: Con
 }
 
 /** Metadata inspection never decrypts a credential or probes a provider. */
-export function modelCredentialMetadata(home: string, provider: CredentialProvider): { available: boolean; revision: string | null } {
-  const absent = { available: false, revision: null };
+export function modelCredentialMetadata(home: string, provider: CredentialProvider): { available: boolean; connection_id: string | null } {
+  const absent = { available: false, connection_id: null };
   if (!hasSealedCredential(home, provider)) return absent;
   return withConnectorConnections(home, store => {
     const connection = store.list("model-api").find(row => row.credential_ref === provider.credential_ref);
-    return connection && currentModelConnection(store, connection, provider) ? { available: true, revision: connection.updated_at } : absent;
+    return connection && currentModelConnection(store, connection, provider) ? { available: true, connection_id: connection.connection_id } : absent;
   }, true) ?? absent;
 }
 
@@ -115,17 +116,38 @@ export function selectConfiguredTextModel(home: string, store: ModelProviderStor
     if ((selection && provider.provider_id !== selection.provider_id) || !supportsTextModels(provider)) continue;
     const model = provider.models.find(row => row.enabled && (!selection || row.model_id === selection.model_id));
     if (!model) continue;
+    // Reached without a key (D-30): there is no key to find, and none is sent.
+    if (provider.auth_mode === "none") return { provider, model, connection_id: null };
     const credential = modelCredentialMetadata(home, provider);
-    if (credential.available) return { provider, model, connection_revision: credential.revision };
+    if (credential.available) return { provider, model, connection_id: credential.connection_id };
   }
   return undefined;
 }
 
-/** Trusted Host snapshot for dispatch and final commit guards; never returned to a plugin or UI. */
-export function configuredTextModelSnapshot(home: string, selection: TextModelSelection) {
-  const catalog = openConfiguredModels(home);
+/**
+ * Trusted Host snapshot for dispatch and final commit guards; never returned to a plugin or UI. Read through a catalog the caller holds
+ * open (`store`, none when the catalog is gone), so one model call reads its current settings as often as it checks them yet opens
+ * the catalog once.
+ */
+export function configuredTextModelSnapshot(home: string, store: ModelProviderStore | undefined, selection: TextModelSelection) {
+  const selected = store && selectConfiguredTextModel(home, store, selection);
+  return selected && { ...selected, credential_snapshot: selected.provider.auth_mode === "none" ? null
+    : runWithMolisWorkHome(home, () => peekSealedEntry(selected.provider.credential_ref)) };
+}
+
+/** Metadata only. An unusable saved TypeSafe provider still counts as a choice for the environment fallback. */
+export function configuredTypeSafeProvider(home: string) {
+  const opened = openConfiguredModels(home);
+  if (!opened) return null;
   try {
-    const selected = catalog && selectConfiguredTextModel(home, catalog.store, selection);
-    return selected && { ...selected, credential_snapshot: runWithMolisWorkHome(home, () => peekSealedEntry(selected.provider.credential_ref)) };
-  } finally { catalog?.storage.close(); }
+    const providers = opened.store.list().filter(entry => entry.api_format === "typesafe");
+    for (const provider of providers) {
+      if (!provider.enabled || (provider.models.length && !provider.models.some(model => model.enabled))) continue;
+      if (provider.auth_mode === "none") return { provider, connection_id: null, available: true, sealed: null };
+      const credential = modelCredentialMetadata(home, provider);
+      if (credential.available) return { provider, ...credential, sealed: runWithMolisWorkHome(home, () => peekSealedEntry(provider.credential_ref)) };
+    }
+    const provider = providers[0];
+    return provider ? { provider, connection_id: null, available: false, sealed: null } : null;
+  } finally { opened.storage.close(); }
 }

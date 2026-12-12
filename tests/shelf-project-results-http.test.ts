@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -5,7 +6,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LocalProjectDatabase, openProjectVersionStores, releaseProjectPlugins } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, openProjectVersionStores, recordProjectEnabledConsentAtHome, releaseProjectPlugins } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
@@ -16,9 +17,12 @@ test("SCC-03: Shelf lists and receives a genuine fixed Coding report, preserves 
   const home = mkdtempSync(join(tmpdir(), "shelf-results-"));
   const catalogStore=await openMolisWorkProjectCatalog({homeDirectory:home});
   const project=await catalogStore.createProject({display_name:'成果回流验证',actor_id:'web-user'});
-  catalogStore.addProjectPlugin({project_id:project.project_id,plugin_id:'coding',actor_id:'web-user'});
+  catalogStore.addProjectPlugin({project_id:project.project_id,plugin_id:builtinPluginUuid('coding'),actor_id:'web-user'});
   assert.throws(()=>catalogStore.addProjectPlugin({project_id:project.project_id,plugin_id:'artifacts',actor_id:'web-user'}),
     (error:unknown)=>error instanceof Error && 'code' in error && error.code==='catalog.plugin_not_found');catalogStore.close();
+  // The person turned Coding on (batch 113 P3): its vcs:run is agreed as that enable records it, which writing the catalog directly does
+  // not, or Coding does not start.
+  await recordProjectEnabledConsentAtHome(home, project.project_id, [builtinPluginUuid("coding")]);
   const databasePath=project.database_path,projectId=project.project_id,prefix='/projects/'+project.project_id;
   const store = new LocalProjectDatabase(databasePath), app = new GoalProjectApplication(store), library = openProjectVersionStores(store);
   await codingSessions(home, projectId).create(noEffect, { project_id: projectId, session_id: "app", title: "下一轮", runtime_id: "prologue", at: new Date().toISOString() });
@@ -30,14 +34,15 @@ test("SCC-03: Shelf lists and receives a genuine fixed Coding report, preserves 
   const request=async(path:string,body?:unknown,authorized=true)=>{const response=await fetch(origin+prefix+path,{method:body===undefined?'GET':'POST',headers:body===undefined?{}:{origin,'content-type':'application/json','x-molis-work-idempotency-key':randomUUID(),...(authorized?{'x-molis-work-control-token':token}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});return {status:response.status,body:await response.json()};};
   // A request the artifact and output services refuse is the caller's mistake: 400, and the body names the owner's code (the route answers by kind, not by message).
   const refused=(response:{status:number;body:{code?:string}},code:string)=>assert.deepEqual([response.status,response.body.code],[400,code],JSON.stringify(response.body));
-  const reference={artifact_id:'coding-report:session-original:run-original',version:1};
-  const input={...pinnedArtifact('已固定的原报告'),project_id:projectId,actor_id:'web-user',...reference,artifact_type_id:'coding.report.v1',schema_version:1,
-    producer:{plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',plugin_version:'1.20.0',binding_signature:'official-coding-binding'},
+  const line={artifact_id:'coding-report:session-original:run-original',version:1};
+  const input={...pinnedArtifact('已固定的原报告'),project_id:projectId,actor_id:'web-user',...line,artifact_type_id:'coding.report.v1',schema_version:1,
+    producer:{plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',plugin_version:'1.20.0',binding_signature:'4195638c-0ef3-4d89-9f95-e97baad5e8c8'},
     content:{kind:'inline' as const,payload:{title:'已固定的原报告',run_id:'run-original',source:{session_id:'session-original'},body_markdown:'## 完整原文\r\n含 ``` 与 <script>，不重新请求模型。\n最后一行🌲'}}};
   const original=library.artifacts.commands.registerVersion(input).artifact;
+  const reference={version_uuid:original.version_uuid};
   const shelf=openTestShelfStore(home);
   const base='/api/platform/shelf',path=base+'/project-result';
-  const read=()=>request(path+'?artifact_id='+encodeURIComponent(reference.artifact_id)+'&version=1');
+  const read=()=>request(path+'?version_uuid='+reference.version_uuid);
   const catalog=await request(base+'/project-results'); assert.equal(catalog.status,200,JSON.stringify(catalog.body)); assert.equal(catalog.body.results.length,1);
   // The first plugin request starts the Home instance, which places the first-run sample (D6): count the shelf after that.
   const before=(await shelf.snapshot()).materials.length;
@@ -45,7 +50,7 @@ test("SCC-03: Shelf lists and receives a genuine fixed Coding report, preserves 
   // 113 BM-59..67: the copy is the producer's document as handed over; Shelf writes no heading or disclaimer of its own into it.
   assert.doesNotMatch(preview.body.text,/Shelf/u);
   assert.equal((await shelf.snapshot()).materials.length,before,'reading candidates does not admit copies');
-  const confirmation={reference,expected_fingerprint:preview.body.fingerprint,text:'forged body',source:{artifact_id:'forged'}};
+  const confirmation={reference,expected_fingerprint:preview.body.fingerprint,text:'forged body',source:{version_uuid:randomUUID()}};
   assert.equal((await request(path,confirmation,false)).status,403);
   // W3-02-F-INTEGRATION: the owner's stale fingerprint is conflict (409), while other invalid requests remain 400.
   const stale = await request(path,{...confirmation,expected_fingerprint:'stale'});
@@ -59,9 +64,10 @@ test("SCC-03: Shelf lists and receives a genuine fixed Coding report, preserves 
   const originalBytes=Buffer.from(await originalCopy.arrayBuffer());assert.equal(originalBytes.toString('utf8'),preview.body.text);
   const etag=originalCopy.headers.get('etag');assert.equal(etag,'"'+createHash('sha256').update(originalBytes).digest('hex')+'"');
   const contentHash=etag.slice(1,-1);
-  const edit=await request(itemPath+'/edit',{text:'只改 Shelf 副本，来源保持。',expected_content_hash:contentHash});assert.equal(edit.status,200,JSON.stringify(edit.body));
-  const staleEdit=await request(itemPath+'/edit',{text:'过时修改',expected_content_hash:contentHash});
-  assert.deepEqual([staleEdit.status,staleEdit.body.code],[409,'shelf.conflict']);
+  const edit=await request(itemPath+'/edit',{text:'第一次修改副本',expected_content_hash:contentHash});assert.equal(edit.status,200,JSON.stringify(edit.body));
+  // P1-06: single-user local edit succeeds with a stale or omitted expected_content_hash.
+  const staleEdit=await request(itemPath+'/edit',{text:'只改 Shelf 副本，来源保持。',expected_content_hash:contentHash});
+  assert.equal(staleEdit.status,200,JSON.stringify(staleEdit.body));
   assert.equal((await request(path,confirmation)).body.item.item_id,item.item_id);
   assert.equal(shelf.readFile(item.item_id).bytes.toString('utf8'),'只改 Shelf 副本，来源保持。');
   const materialPath=itemPath+'/project-material';
@@ -81,30 +87,30 @@ test("SCC-03: Shelf lists and receives a genuine fixed Coding report, preserves 
   assert.equal(retried.body.item.item_id,item.item_id,'host restart does not duplicate the import');
   assert.equal(shelf.readFile(item.item_id).bytes.toString('utf8'),'只改 Shelf 副本，来源保持。');
   assert.deepEqual(library.artifacts.query.getArtifactVersion(projectId,reference),original);
-  library.artifacts.commands.registerVersion({...input,artifact_id:'coding-report:forged:run-original'});
-  library.artifacts.commands.registerVersion({...input,version:2});
+  const forged=library.artifacts.commands.registerVersion({...input,artifact_id:'coding-report:forged:run-original'}).artifact;
+  const second=library.artifacts.commands.registerVersion({...input,version:2}).artifact;
   // The list opens no body: every consumable version of a producer that declares a document role is offered, and one that will not read is refused when it is previewed.
-  assert.deepEqual((await request(base+'/project-results')).body.results.map((row:{reference:{artifact_id:string;version:number}})=>`${row.reference.artifact_id}@${row.reference.version}`).sort(),
-    [`${reference.artifact_id}@1`,`${reference.artifact_id}@2`,'coding-report:forged:run-original@1'].sort());
-  refused(await request(path+'?artifact_id='+encodeURIComponent(reference.artifact_id)+'&version=2'),'coding.shelf_material_invalid');
-  refused(await request(path+'?artifact_id=unknown&version=1'),'shelf.unavailable');
+  assert.deepEqual((await request(base+'/project-results')).body.results.map((row:{reference:{version_uuid:string}})=>row.reference.version_uuid).sort(),
+    [original.version_uuid,second.version_uuid,forged.version_uuid].sort());
+  refused(await request(path+'?version_uuid='+second.version_uuid),'coding.shelf_material_invalid');
+  refused(await request(path+'?version_uuid='+randomUUID()),'shelf.unavailable');
   app.initializeBoard({project_id:'foreign',actor_id:'web-user',idempotency_key:'other'});
   const foreign={...input,project_id:'foreign',artifact_id:'coding-report:foreign:run-original',content:{kind:'inline' as const,payload:{...input.content.payload,source:{session_id:'foreign'}}}};
-  library.artifacts.commands.registerVersion(foreign);
-  refused(await request(path+'?artifact_id='+encodeURIComponent(foreign.artifact_id)+'&version=1'),'shelf.unavailable');
+  const foreignVersion=library.artifacts.commands.registerVersion(foreign).artifact;
+  refused(await request(path+'?version_uuid='+foreignVersion.version_uuid),'shelf.unavailable');
   const unavailable={...input,artifact_id:'coding-report:unavailable:run-original',content:{kind:'inline' as const,payload:{...input.content.payload,source:{session_id:'unavailable'}}}};
-  library.artifacts.commands.registerVersion(unavailable);
-  const priorUnavailable=await request(path+'?artifact_id='+encodeURIComponent(unavailable.artifact_id)+'&version=1');assert.equal(priorUnavailable.status,200);
-  library.artifacts.commands.markUnavailable({project_id:projectId,actor_id:'web-user',artifact_id:unavailable.artifact_id,version:1,reason:'原正文失效'});
+  const unavailableVersion=library.artifacts.commands.registerVersion(unavailable).artifact;
+  const priorUnavailable=await request(path+'?version_uuid='+unavailableVersion.version_uuid);assert.equal(priorUnavailable.status,200);
+  library.artifacts.commands.markUnavailable({project_id:projectId,actor_id:'web-user',version_uuid:unavailableVersion.version_uuid,reason:'原正文失效'});
   // The artifact owner refuses an unavailable version with its own code (W3-02-I25), and Shelf passes it on as the owner's.
-  const unavailableRefusal=await request(path,{reference:{artifact_id:unavailable.artifact_id,version:1},expected_fingerprint:priorUnavailable.body.fingerprint});
+  const unavailableRefusal=await request(path,{reference:{version_uuid:unavailableVersion.version_uuid},expected_fingerprint:priorUnavailable.body.fingerprint});
   refused(unavailableRefusal,'artifacts.plugin_incompatible');
   assert.match(String(unavailableRefusal.body.error),/已失效/,'the person is told in words, not the reason token');
   assert.equal((await shelf.snapshot()).materials.length,before+1);
   library.artifacts.commands.archiveVersion({project_id:projectId,actor_id:'web-user',...reference});
   refused(await read(),'artifacts.plugin_incompatible'); refused(await request(path,confirmation),'artifacts.plugin_incompatible');
   // Archiving version 1 takes only that row off the list; the other consumable rows stay offered.
-  assert.deepEqual((await request(base+'/project-results')).body.results.map((row:{reference:{artifact_id:string;version:number}})=>`${row.reference.artifact_id}@${row.reference.version}`).sort(),
-    [`${reference.artifact_id}@2`,'coding-report:forged:run-original@1'].sort());
+  assert.deepEqual((await request(base+'/project-results')).body.results.map((row:{reference:{version_uuid:string}})=>row.reference.version_uuid).sort(),
+    [second.version_uuid,forged.version_uuid].sort());
   assert.equal(shelf.readFile(item.item_id).bytes.toString('utf8'),'只改 Shelf 副本，来源保持。','source archival does not rewrite the independent copy');
 });

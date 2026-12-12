@@ -5,7 +5,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createSyncDocument, createSyncConflictState } from '@molis-ai/molis-work-plugin-sdk';
-import { createAtomicFileDocument, createSqliteReplica, initializeReplica, namespacedReplicaDatabase, readReplicaConflictPage, replicaSchemaSql, type ReplicaConflictCursor, type ReplicaDatabase } from '@molis-ai/molis-work-storage';
+import { createAtomicFileDocument } from '@molis-ai/molis-work-storage';
+import { createSqliteReplica, initializeReplica, namespacedReplicaDatabase, readReplicaConflictPage, replicaSchemaSql, type ReplicaConflictCursor, type ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
 import {PersonalSync, syncNamespace, partitionedReplica, type SyncRegistration} from '@molis-ai/molis-work-module-sync-replication';
 import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-storage';
 
@@ -15,7 +16,7 @@ test('sync status lists unselected collections without reading their business ad
   const space=personalStorageSpace('https://auth.example','test','alice');
   ensureStorageSpace(home,space);
   let reads=0;
-  const registration:SyncRegistration={selection:{plugin_id:'6af539f5-69ea-4d94-bdf4-599498ac1785',publisher_id:'example',publisher_signature:'sig',collection_id:'items',schema_version:1},title:'Items',async refresh(){},async prepare(){},withReplica(){reads++;throw new Error('unselected');}};
+  const registration:SyncRegistration={selection:{plugin_uuid:'6af539f5-69ea-4d94-bdf4-599498ac1785',collection_id:'items'},title:'Items',async refresh(){},async prepare(){},withReplica(){reads++;throw new Error('unselected');}};
   const sync=new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example',registrations:[registration],authority:{signal:new AbortController().signal,assertCurrent(){},async accessToken(){throw new Error('no network');}}});
   t.after(()=>sync.close());
   const status=sync.status();
@@ -29,7 +30,7 @@ test('QRF-03: one decision after 100 waiting items stays visible through each ad
   t.after(() => rmSync(home, {recursive:true, force:true}));
   const space = personalStorageSpace('https://auth.example','test','alice');
   ensureStorageSpace(home, space);
-  const selection = {plugin_id:'6af539f5-69ea-4d94-bdf4-599498ac1785',publisher_id:'example',publisher_signature:'sig',collection_id:'items',schema_version:1};
+  const selection = {plugin_uuid:'6af539f5-69ea-4d94-bdf4-599498ac1785',collection_id:'items'};
   const namespace = syncNamespace(selection);
   const policy = {spaceId:space.spaceId,revision:1,selections:[selection]};
   for (const mode of ['document', 'sqlite', 'partitioned']) {
@@ -90,7 +91,7 @@ test('T5 SQLite conflict pages bound owner reads and restart on a committed chan
   t.after(() => { database.close(); rmSync(home, {recursive:true,force:true}); });
   const space = personalStorageSpace('https://auth.example','test','alice');
   ensureStorageSpace(home, space);
-  const selection = {plugin_id:'6af539f5-69ea-4d94-bdf4-599498ac1785',publisher_id:'example',publisher_signature:'sig',collection_id:'items',schema_version:1};
+  const selection = {plugin_uuid:'6af539f5-69ea-4d94-bdf4-599498ac1785',collection_id:'items'};
   const namespace = syncNamespace(selection);
   for (const name of ['owned', 'other']) {
     database.exec(replicaSchemaSql(name));
@@ -200,13 +201,13 @@ test('T6 merges interleaved journals with exact totals, stable cursors and parti
   const filtered = withConflictPartition('even',()=>page(first.nextConflict!));
   assert.ok(filtered.restarted);
   assert.deepEqual([filtered.decisionCount,filtered.waitingCount,filtered.conflicts[0].key],[51,50,'000']);
-  assert.throws(()=>withConflictPartition('foreign',()=>page()));
+  assert.throws(()=>withConflictPartition('foreign',()=>page()), { code: "actions.forbidden" });
   databases[1].prepare('UPDATE replica_conflicts SET waiting=0 WHERE key=?').run('200');
   assert.equal(page(first.nextConflict!).restarted,true);
   owners.delete('odd');
   assert.equal(page(first.nextConflict!).decisionCount,52);
   active=false;
-  assert.throws(()=>page());
+  assert.throws(()=>page(), { code: "ERR_ASSERTION" });
 });
 
 test('T6 a failed or aborted cycle closes all borrowed owner connections and rejects late uses', async () => {
@@ -221,7 +222,7 @@ test('T6 a failed or aborted cycle closes all borrowed owner connections and rej
     assert.equal(borrow('project',open).db,db);
     control.abort(); await Promise.resolve();
     assert.equal(db.isOpen,false);
-    assert.throws(()=>borrow('project',open));
+    assert.throws(()=>borrow('project',open), { message: "SYNC_CYCLE_CLOSED" });
     throw new Error('cycle failed');
   }), /cycle failed/);
   const separate = borrow('project',open);
@@ -243,29 +244,39 @@ test('T6 warm GET /api/sync polls open zero SQLite handles with the project owne
   }
 });
 
-test('T6 settings joins simultaneous catalog refreshes and invalidates on a local mutation', async t => {
-  const { LocalPersonalSync } = await import('@molis-ai/molis-work-app-local-host');
+test('T6 B-09 settings joins simultaneous catalog refreshes, invalidates on a local mutation and says so on the page bus', async t => {
+  const { LocalPersonalSync, onPlatformChange } = await import('@molis-ai/molis-work-app-local-host');
   const home=mkdtempSync(join(tmpdir(),'sync-directory-'));
   t.after(()=>rmSync(home,{recursive:true,force:true}));
   const space=personalStorageSpace('https://auth.example','fixture','alice');
   ensureStorageSpace(home,space);
-  let calls=0,notices=0,active=true,title='Before';
+  // The page bus is told at most once a second: that second is the fake clock's, ticked below.
+  t.mock.timers.enable({apis:['setTimeout']});
+  let calls=0,active=true,title='Before';
   const check=()=>assert.ok(active);
-  const registration:SyncRegistration={selection:{plugin_id:'6af539f5-69ea-4d94-bdf4-599498ac1785',publisher_id:'example',publisher_signature:'sig',collection_id:'items',schema_version:1},
+  const registration:SyncRegistration={selection:{plugin_uuid:'6af539f5-69ea-4d94-bdf4-599498ac1785',collection_id:'items'},
     title,async refresh(){},async prepare(){},withReplica(){throw new Error('unselected');}};
   const client=new LocalPersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example',registrations:[],
     authority:{signal:new AbortController().signal,assertCurrent:check,async accessToken(){throw new Error('offline');}},
     discover:async()=>{calls++;await Promise.resolve();return [{...registration,title}];}},
-    {home,check,changed:()=>{notices++;},available:()=>'',projectJournals:new Set()});
+    {home,check,available:()=>'',projectJournals:new Set()});
   t.after(()=>client.close());
+  const heard:string[]=[];
+  t.after(onPlatformChange(home,topic=>heard.push(topic)));
   await Promise.all([client.settingsStatus(),client.settingsStatus()]);
   assert.equal((await client.settingsStatus()).collections[0].title,'Before');
   assert.equal(calls,1);
-  title='After';client.notifyLocalChange();client.notifyLocalChange();
+  title='After';client.notifyLocalChange();
+  assert.deepEqual(heard,['sync'],'a change is said to the pages at once');
   assert.equal((await client.settingsStatus()).collections[0].title,'After');
   assert.equal(calls,2);
-  assert.equal(notices,1,'SYNC-PERF-02 coalesces local change signals');
-  client.notifyLocalChange();active=false;await Promise.resolve();
-  assert.equal(notices,1,'retired leases cannot publish buffered notifications');
-  await assert.rejects(client.settingsStatus());
+  // A burst (a transfer reports every chunk) is said at most once a second, the last change always said.
+  client.notifyLocalChange();client.notifyLocalChange();
+  assert.deepEqual(heard,['sync']);
+  t.mock.timers.tick(1000);
+  assert.deepEqual(heard,['sync','sync']);
+  t.mock.timers.tick(1000);
+  assert.deepEqual(heard,['sync','sync'],'quiet once the changes stop');
+  active=false;
+  await assert.rejects(client.settingsStatus(), { code: "ERR_ASSERTION" });
 });

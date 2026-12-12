@@ -1,5 +1,5 @@
 import { lstatOrNull } from "../file-reads.js";
-import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { isLocalOnlyHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { parseAccountEnvironment } from "@molis-ai/molis-work-service-account";
 import { installerErrors } from "./errors.js";
 import { createHash } from "node:crypto";
@@ -17,8 +17,9 @@ export interface MolisWorkRuntimePayloadOptions {
   destinationDirectory: string;
   /** Desktop tooling verifies download integrity and architecture before calling. */
   nodeExecutablePath: string;
-  /** Build outputs only. The signer and its private key never enter the payload. */
-  desktopDistribution?: { readonly profile: string; readonly signedPackages?: string; readonly account?: unknown; readonly syncOrigin?: string };
+  /** Build outputs only. The signer and its private key never enter the payload. Every payload names its release profile, so a packaged
+   *  Host never falls back to the developer profile (`active-release-profile.ts`). */
+  desktopDistribution: { readonly profile: string; readonly bundledPackages?: string; readonly account?: unknown; readonly syncOrigin?: string };
 }
 
 function validateDistributionSyncOrigin(syncOrigin: string | undefined, expected: string, authOrigin: string): string | undefined {
@@ -37,8 +38,7 @@ function validateDistributionSyncOrigin(syncOrigin: string | undefined, expected
     parsed.origin !== syncOrigin
     || parsed.protocol !== "https:"
     || parsed.origin === authOrigin
-    || isLoopbackHostname(parsed.hostname)
-    || parsed.hostname.endsWith(".localhost")
+    || isLocalOnlyHostname(parsed.hostname)
     || testDomain !== (expected === "test")
   ) {
     throw new Error("Release sync origin does not match its profile");
@@ -53,54 +53,50 @@ export async function createMolisWorkRuntimePayload(options: MolisWorkRuntimePay
   const nodeExecutable = path.resolve(options.nodeExecutablePath);
   if (!(await lstatOrNull(nodeExecutable))?.isFile()) throw installerErrors["installer.source.invalid"](`Runtime Node 不是文件: ${nodeExecutable}`);
   const distribution = options.desktopDistribution;
+  // JavaScript build tooling calls this too, so the missing profile is named here rather than left to the type.
+  if (typeof distribution?.profile !== "string" || !distribution.profile) {
+    throw installerErrors["installer.source.invalid"]("Runtime payload 缺少发布档位: desktopDistribution.profile");
+  }
   let account: ReturnType<typeof parseAccountEnvironment> | undefined;
   let syncOrigin: string | undefined;
-  if (distribution) {
-    const expected = releaseProfile(distribution.profile).accountEnvironment;
-    if (expected) {
-      account = parseAccountEnvironment(distribution.account);
-      const kind = expected === 'prod' ? 'PRODUCTION' : 'TEST';
-      if (account.environmentKind !== kind || account.deliveryMode !== 'LIVE' || account.providerMode !== 'LIVE')
-        throw new Error("Release account configuration does not match its profile");
-      syncOrigin = validateDistributionSyncOrigin(distribution.syncOrigin, expected, account.authOrigin);
-    } else if (distribution.account !== undefined || (distribution.syncOrigin !== undefined && distribution.syncOrigin !== "")) {
-      throw new Error("This release profile has no packaged account configuration");
-    }
+  const expected = releaseProfile(distribution.profile).accountEnvironment;
+  if (expected) {
+    account = parseAccountEnvironment(distribution.account);
+    const kind = expected === 'prod' ? 'PRODUCTION' : 'TEST';
+    if (account.environmentKind !== kind || account.deliveryMode !== 'LIVE' || account.providerMode !== 'LIVE')
+      throw new Error("Release account configuration does not match its profile");
+    syncOrigin = validateDistributionSyncOrigin(distribution.syncOrigin, expected, account.authOrigin);
+  } else if (distribution.account !== undefined || (distribution.syncOrigin !== undefined && distribution.syncOrigin !== "")) {
+    throw new Error("This release profile has no packaged account configuration");
   }
   const source = await inspectSource(path.resolve(options.sourceDirectory), undefined);
   source.bundledNodePath = nodeExecutable;
   source.contentDigest = createHash("sha256").update(JSON.stringify({
     source: source.contentDigest,
     node: await digestPaths(path.dirname(nodeExecutable), [path.basename(nodeExecutable)]),
-    ...(distribution && {
-      profile: distribution.profile,
-      account,
-      syncOrigin,
-      signedPackages: distribution.signedPackages
-        ? await digestPaths(path.dirname(distribution.signedPackages), [path.basename(distribution.signedPackages)])
-        : null,
-    }),
+    profile: distribution.profile,
+    account,
+    syncOrigin,
+    bundledPackages: distribution.bundledPackages
+      ? await digestPaths(path.dirname(distribution.bundledPackages), [path.basename(distribution.bundledPackages)])
+      : null,
   })).digest("hex");
   await fs.mkdir(path.dirname(destination), { recursive: true });
   const temporary = await fs.mkdtemp(path.join(path.dirname(destination), ".molis-work-payload-"));
   try {
     const staged = path.join(temporary, "payload");
     await createRelease(staged, source, source.version);
-    if (distribution) {
-      const host = path.join(staged, "node_modules", "@molis-ai", "molis-work-app-local-host", "dist");
-      await fs.writeFile(path.join(host, "selected-release-profile"), distribution.profile + "\n", { flag: "wx" });
-      if (account) {
-        await fs.writeFile(path.join(host, "selected-account-config.json"), JSON.stringify({ account, syncOrigin }), { flag: "wx" });
-      }
-      if (distribution.signedPackages) {
-        // The build already put the unsigned drafts (`<plugin_id>.draft.json`, batch 41) in this folder: each signed package goes in beside
-        // them, and still never over a file that is there. The Host refuses a draft whose package also lies here signed.
-        const bundled = path.join(host, "bundled-plugins");
-        await fs.mkdir(bundled, { recursive: true });
-        for (const name of (await fs.readdir(distribution.signedPackages)).sort()) {
-          await fs.cp(path.join(distribution.signedPackages, name), path.join(bundled, name), { recursive: true, force: false, errorOnExist: true });
-        }
-      }
+    const host = path.join(staged, "node_modules", "@molis-ai", "molis-work-app-local-host", "dist");
+    await fs.mkdir(host, { recursive: true });
+    await fs.writeFile(path.join(host, "selected-release-profile"), distribution.profile + "\n", { flag: "wx" });
+    if (account) {
+      await fs.writeFile(path.join(host, "selected-account-config.json"), JSON.stringify({ account, syncOrigin }), { flag: "wx" });
+    }
+    if (distribution.bundledPackages) {
+      const bundled = path.join(host, "bundled-plugins");
+      // The staged app always ships exactly the packages assembled from this release's source.
+      await fs.rm(bundled, { recursive: true, force: true });
+      await fs.cp(distribution.bundledPackages, bundled, { recursive: true });
     }
     await fs.rename(staged, destination);
     return { directory: destination, version: source.version };

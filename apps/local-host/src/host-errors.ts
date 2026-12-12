@@ -13,8 +13,6 @@ export const hostErrors = defineErrorCodes("host", {
   project_invalid: "invalid",
   /** The process that runs the Agent runtime finds no way in it to remove a deleted project's conversations: the step stays pending. */
   project_conversations_unremovable: "unavailable",
-  /** Closing the home page's notice that an interrupted upgrade finished needs the round it is about (upgrade-continuity U3 §3). */
-  upgrade_notice_invalid: "invalid",
   project_identity_conflict: "invalid",
   project_closing: "invalid",
   /**
@@ -37,8 +35,6 @@ export const hostErrors = defineErrorCodes("host", {
   plugin_caller_mismatch: "forbidden",
   catalog_unavailable: "invalid",
   workspace_unavailable: "invalid",
-  /** The project has no linked folder with this id: unlinked already, or never this project's. */
-  workspace_not_found: "not_found",
   /** A part of a request path that is not valid percent-encoding: the caller's mistake, never a Host fault. */
   request_path_invalid: "invalid",
   /** A service this composition starts on first use was not supplied: the caller learns which piece is missing (BL-221). */

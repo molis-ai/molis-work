@@ -29,9 +29,30 @@ const ROLE: Record<ExternalSessionEntry["role"], string> = { you: "你", tool: "
 
 function entryText(entry: ExternalSessionEntry): string {
   const head = [ROLE[entry.role], entry.step ? `${entry.step.name}（${entry.step.status === "ok" ? "成功" : entry.step.status === "failed" ? "失败" : "结果未知"}）` : "", entry.at ?? "时间未知"].filter(Boolean).join(" · ");
-  const characters = [...entry.text];
-  const body = characters.length > ONBOARDING_SESSIONS_LIMITS.entry_chars ? characters.slice(0, ONBOARDING_SESSIONS_LIMITS.entry_chars).join("") + "…" : entry.text;
-  return `### ${head}\n\n${body}${entry.truncated || characters.length > ONBOARDING_SESSIONS_LIMITS.entry_chars ? "\n\n（这一条只读到一部分）" : ""}`;
+  // What the person said goes in whole (decision 91); a tool's reply or receipt is the tool's, kept to its first part.
+  const cut = entry.role !== "you" && [...entry.text].length > ONBOARDING_SESSIONS_LIMITS.entry_chars;
+  const body = cut ? [...entry.text].slice(0, ONBOARDING_SESSIONS_LIMITS.entry_chars).join("") + "…" : entry.text;
+  return `### ${head}\n\n${body}${entry.truncated || cut ? "\n\n（这一条只读到一部分）" : ""}`;
+}
+
+/**
+ * The round reads as the project's AI, so a long entry comes in parts (`part`); the file keeps it as the one entry it is, the parts
+ * joined in order. One whose first or last parts were not read is marked as read only in part.
+ */
+function joinParts(entries: readonly ExternalSessionEntry[]): ExternalSessionEntry[] {
+  const joined: Array<{ entry: ExternalSessionEntry; part?: NonNullable<ExternalSessionEntry["part"]> }> = [];
+  for (const { part, ...entry } of entries) {
+    const last = joined.at(-1);
+    if (part && last?.part && last.part.of === part.of && last.part.index + 1 === part.index) {
+      last.entry = { ...last.entry, text: last.entry.text + entry.text, truncated: last.entry.truncated || entry.truncated };
+      last.part = part;
+    } else if (part) {
+      joined.push({ entry: { ...entry, position: part.of, truncated: entry.truncated || part.index !== 0 }, part });
+    } else {
+      joined.push({ entry });
+    }
+  }
+  return joined.map(({ entry, part }) => (part && part.index !== part.count - 1 ? { ...entry, truncated: true } : entry));
 }
 
 /** What the material is called: the tool's own title (untrusted, and redacted for the AI), else the tool's name. */
@@ -98,7 +119,7 @@ export async function readOnboardingSessions(client: BoundActionClient, signal?:
       partial = true;
       if (!entries.length) files.push({ path, reason: notice ?? (error instanceof Error ? `读不了：${error.message}` : "读不了这个会话") });
     }
-    if (entries.length) files.push({ path, bytes: Buffer.from(sessionMarkdown(row, entries.slice(-ONBOARDING_SESSIONS_LIMITS.entries), partial, Boolean(before))) });
+    if (entries.length) files.push({ path, bytes: Buffer.from(sessionMarkdown(row, joinParts(entries).slice(-ONBOARDING_SESSIONS_LIMITS.entries), partial, Boolean(before))) });
     else if (!partial) files.push({ path, reason: "这个会话没有读到内容" });
     if (notice) break;
   }

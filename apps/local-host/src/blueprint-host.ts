@@ -9,9 +9,6 @@ import { resolveEffectiveSetting } from "@molis-ai/molis-work-plugin-sdk";
 import { blueprintProvider, type AdoptionProgress, type DiscoveredSetting, type SettingBinding, type SettingsAccess } from "@molis-ai/molis-work-service-blueprints";
 import { projectRuntimeSettingOwner, runtimeSettingSnapshot } from "./project-runtime-setting-actions.js";
 import { restrictLocalCallerToHome } from "./local-web-actions.js";
-import { homePageOwner } from "./home-actions.js";
-import type { ContentAdoptionResult } from "@molis-ai/molis-work-contracts/platform/blueprints";
-import { homePageActions, type HomePageReadResult } from "@molis-ai/molis-work-contracts/services/home";
 import { systemSettingOwners } from "./system-setting-owners.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
@@ -55,7 +52,7 @@ export function hostBlueprints(home: string, host: MolisWorkLocalHost, catalog: 
     const state = reference && await host.projectActionInstallations(reference);
     const installation = (candidate: SettingBinding) => {
       const id = candidate.install_id;
-      return id ? candidate.project_scoped ? state?.get(id) : host.homePlugins?.installation(id) : undefined;
+      return id ? candidate.project_scoped ? state?.get(id) : host.shelf?.installation(id) : undefined;
     };
     const assertOwner = (candidate: SettingBinding) => {
       validateCaller(caller);
@@ -80,11 +77,11 @@ export function hostBlueprints(home: string, host: MolisWorkLocalHost, catalog: 
         if (declaration) owner = binding(id, Boolean(provider.project_id), declaration);
       } else if (provider.kind === "plugin" && provider.plugin_install_id && provider.plugin_id) {
         const projectScoped = !!provider.project_id;
-        const install = projectScoped ? state?.get(provider.plugin_install_id) : host.homePlugins?.installation(provider.plugin_install_id);
-        const manifest = projectScoped ? state?.manifest(provider.plugin_install_id) : host.homePlugins?.manifest(provider.plugin_id);
+        const install = projectScoped ? state?.get(provider.plugin_install_id) : host.shelf?.installation(provider.plugin_install_id);
+        const manifest = projectScoped ? state?.manifest(provider.plugin_install_id) : host.shelf?.manifestOf(provider.plugin_id);
         declaration = manifest?.settings_entries;
         const declaredRead = declaration?.read;
-        const readScope = declaredRead && manifest?.actions?.find(action => action.capability_id === declaredRead.capability_id && action.version === declaredRead.version)?.action.scope;
+        const readScope = declaredRead && manifest?.actions?.find(action => action.capability_id === declaredRead.capability_id)?.action.scope;
         if (declaration && readScope !== (projectScoped ? "project" : "home")) continue;
         if (install?.state === "running" && install.plugin_id === provider.plugin_id && declaration)
           owner = binding(id, projectScoped, declaration, install);
@@ -92,7 +89,7 @@ export function hostBlueprints(home: string, host: MolisWorkLocalHost, catalog: 
       if (!declaration || !owner) continue;
       const unavailable = (action: ExactActionReference) => {
         const view = directory.find(v => v.provider.provider_id === id && v.provider.project_id === provider.project_id
-          && v.capability_id === action.capability_id && v.version === action.version);
+          && v.capability_id === action.capability_id);
         if (!view) return "当前调用无法使用这项设置";
         return view.availability.available ? undefined : view.availability.reason;
       };
@@ -103,18 +100,20 @@ export function hostBlueprints(home: string, host: MolisWorkLocalHost, catalog: 
       const inactive = (records: ReturnType<NonNullable<typeof state>["list"]>, projectScoped: boolean) => {
         for (const install of records) {
           if (install.state === "uninstalled" || install.state === "running") continue;
-          const manifest = projectScoped ? state?.manifest(install.install_id) : host.homePlugins?.manifest(install.plugin_id);
+          const manifest = projectScoped ? state?.manifest(install.install_id) : host.shelf?.manifestOf(install.plugin_id);
           const declaration = manifest?.settings_entries;
           if (!declaration) continue;
-          const { capability_id, version } = declaration.read;
-          const read = manifest?.actions?.find(action => action.capability_id === capability_id && action.version === version);
+          const { capability_id } = declaration.read;
+          const read = manifest?.actions?.find(action => action.capability_id === capability_id);
           if (read?.action.scope !== (projectScoped ? "project" : "home")) continue;
           const provider = resolveActionProviderId(install);
           const reason = "owner_disabled";
           add(binding(provider, projectScoped, declaration, install), declaration, install.plugin_id, reason, reason);
         }
       };
-      inactive(host.homePlugins?.installations() ?? [], false);
+      if (host.shelf && !host.shelf.records().length) {
+        inactive([{ ...host.shelf.record, state: "disabled" }], false);
+      }
       if (state) inactive(state.list(), true);
     }
     const defaults = preview?.kind === "new_project" ? await runtimes() : null;
@@ -128,35 +127,7 @@ export function hostBlueprints(home: string, host: MolisWorkLocalHost, catalog: 
       assertOwner(candidate);
       return result;
     };
-    const owner = homePageOwner.provider_id;
-    // A new project's preview can name the system owner before the project exists. Execution always discovers it in that project.
-    const registered = directory.find(view => view.provider.kind === "system" && view.provider.provider_id === owner
-      && view.provider.project_id === project && view.provider.adopts?.some(entry => entry.type === homePageOwner.adopts.type));
-    const declaration = registered?.provider.adopts?.find(entry => entry.type === homePageOwner.adopts.type) ?? homePageOwner.adopts;
-    const readPage = { ...declaration.read, provider_id: owner };
-    const savePage = { ...declaration.adopt, provider_id: owner };
-    const declared = [readPage, savePage].every(action => directory.some(v => v.provider.kind === "system"
-      && v.provider.provider_id === owner && v.capability_id === action.capability_id && v.version === action.version && v.availability.available));
     return {
-      ...(registered && declared && project || preview?.kind === "new_project" ? { homePage: {
-        declaration, owner,
-        save: async input => await client.invoke(nested, savePage, input) as ContentAdoptionResult,
-        saved: async request_id => {
-          const result = await client.invoke(nested, readPage, { queries: [{ by: "request", operation: "adopt", request_id }] }) as HomePageReadResult;
-          const row = "results" in result && result.results[0];
-          if (!row || row.kind !== "receipt" || !("outcome" in row.receipt)) return undefined;
-          const { outcome, subject, revision } = row.receipt;
-          return outcome === "created" || outcome === "reused" || outcome === "modified" ? { outcome, subject, revision } : undefined;
-        },
-        approved: async (request_id, page, version) => {
-          const result = await client.invoke(nested, readPage, { queries: [{ by: "approval_request", operation: "adopt", request_id }] }) as HomePageReadResult;
-          const row = "results" in result && result.results[0];
-          if (!row || row.kind !== "receipt" || !("operation" in row.receipt) || row.receipt.operation !== "adopt"
-            || row.receipt.selection.page_id !== page || row.receipt.selection.version !== version || !("current" in row) || !row.current) return undefined;
-          return { revision: row.receipt.revision, current: typeof row.current === "object" && "revision" in row.current ? String(row.current.revision) : "",
-            action: { capability_id: homePageActions.adopt.capability_id, version: homePageActions.adopt.version, provider_id: owner } };
-        },
-      } } : {}),
       discover: async () => discovered,
       read: async (owner, keys) => defaults && owner.provider_id === projectRuntimeSettingOwner.provider_id
         ? keys.map(key => resolveEffectiveSetting(runtimeSettingSnapshot(key, undefined, defaults))) : (await invoke(owner, owner.read, { keys })).values,

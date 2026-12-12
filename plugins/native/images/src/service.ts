@@ -1,3 +1,4 @@
+import { isImageModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { portableImageBytes } from "./portable-record.js";
 import { createHash, randomUUID } from "node:crypto";
@@ -7,12 +8,12 @@ import type { GeneratedImage, ImageConnection, ImageConnectionInput, ImageGenera
 import { imagesErrors } from "./error.js";
 import { normalizeImageBaseUrl } from "./providers.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { cutCharacters, exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { ImagesStore, INTERRUPTED, pageCursor, pagePosition } from "./store.js";
 import type { ImagesConnectionChanges, ImagesConnections, StoredConnection } from "./connections.js";
 import { runImageJob } from "./service-job.js";
 import { IMAGES_ASSETS } from "./owner-files.js";
-import { IMAGES_INPUT_LIMITS, IMAGES_PAGE_SIZE } from "./limits.js";
+import { IMAGES_PAGE_SIZE } from "./limits.js";
 import { IMAGE_JOB_TOPICS } from "./refresh.js";
 
 export type ImagesControl = Omit<PluginExecutionControl, "project_id">;
@@ -105,8 +106,10 @@ export class ImagesService {
   /**
    * The service's protocol, address and model. The account is not Images' to choose: the person connects one on the platform's connection
    * card, which pins it to this service's address (`host.connectionNeed`); a service saved without one is unavailable until then.
+   * Creating a new paid image-generation service endpoint or changing a saved service's address is the person's own act only (user decision 108 / A2 U-03):
+   * without `changesAddress` it is refused before anything is written. The services are the person's settings, so another caller is already refused at their first read (S-person-settings-private).
    */
-  async saveConnection(input: ImageConnectionInput, control: ImagesControl): Promise<ImageConnection> {
+  async saveConnection(input: ImageConnectionInput, control: ImagesControl, may: { readonly changesAddress: boolean } = { changesAddress: false }): Promise<ImageConnection> {
     this.assertOpen();
     if (input.id && input.create_id) throw imagesErrors.invalid("请选择新建或编辑服务");
     const id = textField(input.id ?? input.create_id ?? randomUUID(), "服务 ID", 128);
@@ -114,15 +117,18 @@ export class ImagesService {
       const previous = this.options.connections.get(id, true);
       if (input.id !== undefined && !previous) throw imagesErrors.not_found("找不到要修改的生图服务。");
       if (previous?.deleting) throw imagesErrors.connection_pending(uiText.text("images.service.delete-pending"));
-      if (input.api_format !== "openai-images" && input.api_format !== "gemini") throw imagesErrors.invalid("请选择受支持的图片 API 协议。");
+      if (!isImageModelApiFormat(input.api_format)) throw imagesErrors.invalid("请选择受支持的图片 API 协议。");
       const now = new Date().toISOString();
-      const connection: StoredConnection = { id, name: textField(input.name, "服务名称", IMAGES_INPUT_LIMITS.connection_name), api_format: input.api_format,
-        base_url: normalizeImageBaseUrl(textField(input.base_url, "API 基址", 2048)), model: textField(input.model, "模型名称", IMAGES_INPUT_LIMITS.model),
+      const connection: StoredConnection = { id, name: textField(input.name, "服务名称"), api_format: input.api_format,
+        base_url: normalizeImageBaseUrl(textField(input.base_url, "API 基址", 2048)), model: textField(input.model, "模型名称"),
         created_at: previous?.created_at ?? now, updated_at: now };
       if (input.create_id && previous) {
         if (previous.name !== connection.name || previous.model !== connection.model || previous.base_url !== connection.base_url
           || previous.api_format !== connection.api_format) throw imagesErrors.request_conflict("同一个新建请求已用于其他服务设置。");
         return this.publicConnection(previous);
+      }
+      if (!may.changesAddress && (!previous || previous.base_url !== connection.base_url)) {
+        throw imagesErrors.address_person_only(previous ? "只有本人能在设置页修改生图服务的地址。" : "只有本人能在设置页新建生图服务。");
       }
       await this.settle(control, connections => connections.save(connection));
       return this.publicConnection(connection);
@@ -198,8 +204,8 @@ export class ImagesService {
   async start(projectId: string, input: ImageGenerateInput, control: ImagesControl): Promise<ImageJob> {
     this.assertOpen();
     const projectIdValue = this.partition(projectId), requestId = textField(input.request_id, "请求 ID", 128);
-    const normalized = { connection_id: textField(input.connection_id, "生图服务", 128), prompt: textField(input.prompt, "图片描述", IMAGES_INPUT_LIMITS.prompt),
-      size: optionalText(input.size, "尺寸", IMAGES_INPUT_LIMITS.size), aspect_ratio: optionalText(input.aspect_ratio, "宽高比", IMAGES_INPUT_LIMITS.aspect_ratio) };
+    const normalized = { connection_id: textField(input.connection_id, "生图服务", 128), prompt: textField(input.prompt, "图片描述"),
+      size: optionalText(input.size, "尺寸"), aspect_ratio: optionalText(input.aspect_ratio, "宽高比") };
     const inputHash = createHash("sha256").update(JSON.stringify(normalized)).digest("hex");
     const existing = this.store.findRequest(requestId, inputHash);
     if (existing) return this.executionState(existing);
@@ -207,7 +213,7 @@ export class ImagesService {
     const connection = this.options.connections.tryList().find(item => item.id === normalized.connection_id);
     if (!connection) throw imagesErrors.not_found("找不到所选生图服务，请重新选择。");
     if (connection.deleting) throw imagesErrors.connection_pending(uiText.text("images.service.delete-pending"));
-    if (connection.api_format === "gemini" && normalized.size || connection.api_format === "openai-images" && normalized.aspect_ratio) {
+    if (connection.api_format === "gemini-images" && normalized.size || connection.api_format === "openai-images" && normalized.aspect_ratio) {
       throw imagesErrors.invalid("尺寸参数与当前 API 协议不匹配，请重新选择尺寸或宽高比。");
     }
     const state = this.options.imageGeneration.inspect({ slot_id: connection.id, base_url: connection.base_url });
@@ -259,7 +265,7 @@ export class ImagesService {
   async cancel(projectId: string, id: string, control: ImagesControl): Promise<ImageJob> {
     const job = this.getJob(projectId, id);
     if (job.status === "running") {
-      await this.write(control, store => store.finish(job.id, "cancelled", [], "已停止本机等待；厂商可能仍在生成或计费。"));
+      await this.write(control, store => store.finish(job.id, "cancelled", [], ""));
       this.active.get(job.id)?.abort();
     }
     return this.getJob(job.project_id, job.id);
@@ -286,7 +292,7 @@ export class ImagesService {
       return {};
     }
     if (row.status === "running") await this.write(control, store => store.finish(id, "interrupted", [], INTERRUPTED));
-    return { reminder: { title: cutCharacters(row.prompt, 120), interrupted: true, open: { surface: "images", id } } };
+    return { reminder: { title: row.prompt, interrupted: true, open: { surface: "images", id } } };
   }
 
   close(): void { this.closed = true; for (const controller of this.active.values()) controller.abort(); this.active.clear(); }
@@ -349,10 +355,12 @@ export class ImagesService {
   private assertOpen(): void { if (this.closed) throw imagesErrors.closed("图片服务已停止。"); }
 }
 
-function textField(value: unknown, name: string, maximum: number): string {
+/** A text field, edge whitespace trimmed. Only ids and the address carry a `maximum`; what the person writes (prompt, size, names) is taken whole. */
+function textField(value: unknown, name: string, maximum?: number): string {
   const text = typeof value === "string" ? value.trim() : "";
-  if (!text || exceedsCharacters(text, maximum)) throw imagesErrors.invalid(`${name}不能为空，且最多 ${maximum} 个字符。`);
+  if (!text) throw imagesErrors.invalid(`${name}不能为空。`);
+  if (maximum !== undefined && exceedsCharacters(text, maximum)) throw imagesErrors.invalid(`${name}最多 ${maximum} 个字符。`);
   return text;
 }
-function optionalText(value: unknown, name: string, maximum: number): string { return value === undefined || value === "" ? "" : textField(value, name, maximum); }
+function optionalText(value: unknown, name: string): string { return value === undefined || value === "" ? "" : textField(value, name); }
 function project(value: unknown): string { return textField(value, "当前项目", 256); }

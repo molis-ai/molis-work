@@ -24,11 +24,11 @@ const item = (): GoalsDocumentItem => ({
     fulfillment_state: "unmet", definition_state: "accepted", outcome: 'Result "<safe>', why: "Why", business_logic: "Behavior",
     in_scope: ["Scope"], out_of_scope: [], constraints: [], required_inputs: [], promised_outputs: [],
     accepted_by: "user-confirmed-via:codex", archived_at: null, trashed_at: null, trashed_by: null,
-    acceptance_criteria: Array.from({ length: 6 }, (_, index) => ({ criterion_id: "c" + index, statement: "Requirement " + index,
+    acceptance_criteria: Array.from({ length: 6 }, (_, index) => ({ goal_id: "goal-a", criterion_id: "c" + index, statement: "Requirement " + index,
       pass_condition: "Result " + index, decision_method: "inspection", target: null, required_evidence: [] })) },
-  status: "execution_pending", display_status: "continue", passed_criteria: ["c1", "c1", "unknown"], relations: [],
+  status: "execution_pending", display_status: "continue", relations: [],
   main_action_label: 'Continue "<safe>', action_summary: "Next action",
-  evidence: [], events: [],
+  events: [],
 });
 const render = (value: GoalsDocumentItem, overrides: Partial<GoalsDocumentContext> = {}) => renderer.renderGoalDocument(value, { ...context, ...overrides }, true);
 
@@ -103,9 +103,9 @@ test("accepted Goal description keeps original constraints, inputs and outputs w
 test("accepted Goal requirements keep original criterion details expandable without becoming current completion", () => {
   const value = item();
   value.goal.acceptance_criteria = [
-    { criterion_id: "legacy-read-criterion", statement: "能够查看原字段", decision_method: "inspection",
+    { goal_id: "goal-a", criterion_id: "legacy-read-criterion", statement: "能够查看原字段", decision_method: "inspection",
       pass_condition: "原约束、输入和输出逐项显示", target: { value: 90, unit: "分" }, required_evidence: ["inspection", "original-report"] },
-    { criterion_id: "c-object", statement: "Object target", decision_method: "measurement", pass_condition: "Verified",
+    { goal_id: "goal-a", criterion_id: "c-object", statement: "Object target", decision_method: "measurement", pass_condition: "Verified",
       target: { min: 1, max: 3 }, required_evidence: [] },
   ];
   const html = render(value, { artifactHtml: "<h3>关联结果</h3><article>Artifact owner</article>" });
@@ -157,6 +157,7 @@ test("F-goals-08: history timeline and bodies localize all types, effects, conce
       event_id: `ev-${op}`,
       kind: "system" as const,
       title: `Title ${op}`,
+      heading: null,
       actor_id: "actor-1",
       actor_kind: "runtime" as const,
       received_at: `2026-11-26T00:${String(index).padStart(2, "0")}:00.000Z`,
@@ -168,17 +169,17 @@ test("F-goals-08: history timeline and bodies localize all types, effects, conce
       lane: "other" as const,
     })),
     {
-      event_id: "ev-report", kind: "report", title: "Title report", actor_id: "actor-1", actor_kind: "runtime",
+      event_id: "ev-report", kind: "report", title: "Title report", heading: null, actor_id: "actor-1", actor_kind: "runtime",
       received_at: "2026-11-26T00:20:00.000Z", journal_seq: 20, system_operation: null,
       type_id: "t1", type_name: null, semantic_family: "delivery", lane: "result",
     },
     {
-      event_id: "ev-config", kind: "configuration", title: "Title config", actor_id: "actor-1", actor_kind: "runtime",
+      event_id: "ev-config", kind: "configuration", title: "Title config", heading: null, actor_id: "actor-1", actor_kind: "runtime",
       received_at: "2026-11-26T00:21:00.000Z", journal_seq: 21, system_operation: null,
       type_id: null, type_name: null, semantic_family: null, lane: "other",
     },
     {
-      event_id: "ev-system-other", kind: "system", title: "Title sys", actor_id: "actor-1", actor_kind: "runtime",
+      event_id: "ev-system-other", kind: "system", title: "Title sys", heading: null, actor_id: "actor-1", actor_kind: "runtime",
       received_at: "2026-11-26T00:22:00.000Z", journal_seq: 22, system_operation: "unknown_op",
       type_id: null, type_name: null, semantic_family: null, lane: "other",
     },
@@ -228,7 +229,7 @@ test("F-goals-08: history timeline and bodies localize all types, effects, conce
   // user_decision body: authorize_agreement_change, concern_ids label, and single HTML escaping of '&'.
   const decisionEvent: GoalWorkEventRecord = {
     event_id: "ev-dec", project_id: "p1", goal_id: "goal-a", kind: "system", type: null,
-    title: "Decision", actor_id: "web-user", actor_kind: "user", received_at: "2026-11-26T00:10:00.000Z", journal_seq: 10, config_version: 1,
+    title: "Decision", heading: null, actor_id: "web-user", actor_kind: "user", received_at: "2026-11-26T00:10:00.000Z", journal_seq: 10, config_version: 1,
     payload: {
       operation: "user_decision",
       decision_id: "d-1", governance_decision_id: "gd-1", request_id: null, selected_option_id: null,

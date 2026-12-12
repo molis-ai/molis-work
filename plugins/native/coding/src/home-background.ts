@@ -1,10 +1,13 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { OVERVIEW_TEXT_LIMITS, type OverviewBackgroundTaskRow, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { type OverviewBackgroundTaskRow, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bindOwnerPluginAction, defineBackgroundTasksAction, type ActionHandlerBinding, type BackgroundTask, type BackgroundTaskCollection, type BackgroundTaskPhrase } from "@molis-ai/molis-work-plugin-sdk";
 import type { StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { agentHostCapabilities, PENDING_REVIEW_SESSIONS_PER_QUERY } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostCapabilities } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { CodingBackgroundSession, CodingSessionStore } from "./store.js";
 import { sessionTitleFor } from "./session-title.js";
+
+const PENDING_REVIEW_SESSIONS_PER_QUERY = 500;
 
 /**
  * Coding's part of the table of background tasks (PG-043, S-49, specs/work-line §6): the Host asks this query in every open
@@ -12,7 +15,7 @@ import { sessionTitleFor } from "./session-title.js";
  * current while a round runs, so nothing here opens a runtime, calls a model or writes. A session is the event its rounds are
  * done for, so each row serves its own session.
  */
-const rawCodingBackgroundTasks = defineBackgroundTasksAction("coding.background.tasks", 1, ["coding_session"], "Coding 后台任务", ["artifact:read"]);
+const rawCodingBackgroundTasks = defineBackgroundTasksAction("coding.background.tasks", ["coding_session"], "Coding 后台任务", ["artifact:read"]);
 export const codingBackgroundTasks = { ...rawCodingBackgroundTasks, action: { ...rawCodingBackgroundTasks.action, title_text: { key: "coding.action.background-tasks.title" }, description_text: { key: "coding.action.background-tasks.description" } } };
 
 /** The standing of a session whose round is under way or waiting, in the words the page has translations for. */
@@ -30,7 +33,7 @@ export const CODING_RING: Readonly<Record<string, StateRingState>> = { running: 
  */
 export function codingOverviewRow(session: CodingBackgroundSession): OverviewBackgroundTaskRow {
   const mine = session.steps?.mine ?? 0;
-  const title = [...(session.title.trim() || session.session_id)].slice(0, OVERVIEW_TEXT_LIMITS.title).join("");
+  const title = session.title.trim() || session.session_id;
   return { row_id: session.session_id, title, state: mine && session.state !== "running" ? "answer" : CODING_RING[session.state] ?? "round-ended",
     waiting: WAITING.has(session.state) || mine > 0, updated_at: session.updated_at,
     ...(/^[A-Za-z0-9._:-]{1,200}$/.test(session.session_id) ? { open: { surface: "coding", id: session.session_id } } : {}) };
@@ -55,13 +58,13 @@ function codingBackgroundTasksOf(sessions: readonly CodingBackgroundSession[], s
     const subject = { kind: "coding_session", id: session.session_id };
     const agentSession = shown === "waiting-approval" ? session.runtime_session_id : undefined;
     const ids = agentSession ? reviewIds.get(agentSession) : undefined;
-    const title = sessionTitleFor(session.title);
+    const title = sessionTitleFor(session);
     return { subject, title, state: mine && shown !== "running" ? "answer" : CODING_RING[shown] ?? "round-ended", updated_at: session.updated_at,
       waiting: !beforeRestart && (WAITING.has(session.state) || mine > 0),
       step: { text: beforeRestart ? uiText.text("coding.home-background.this-did-not-finish-before-the-service") : CODING_STANDING[session.state] ? uiText.text(CODING_STANDING[session.state]!) : ended }, details: holders,
       executor: { kind: "plugin", label: "Coding" }, serves: [subject], scope: "project",
       // Stopping one is the same reviewed stop the session's own panel offers, as Coding's own action.
-      commands: (session.commands ?? []).map(command => ({ role: "stop", action: { capability_id: "coding.background.stop", version: 1 },
+      commands: (session.commands ?? []).map(command => ({ role: "stop", action: { capability_id: "coding.background.stop" },
         input: { session_id: session.session_id, task_id: command.task_id }, summary: command.summary })),
       decisions: [],
       ...(agentSession && ids?.length ? { held_reviews: { session_id: agentSession, ids } } : {}),
@@ -84,8 +87,9 @@ export function codingBackgroundTasksHandler(context: PluginStartContext, sessio
     const rows = sessions.backgroundSessions();
     const waiting = rows.flatMap(row => row.state === "waiting-approval" && row.updated_at >= startedAt && row.runtime_session_id ? [row.runtime_session_id] : []);
     const actions = context.services?.actions;
+    if (waiting.length && !actions) throw new ActionError("actions.unredeemed", uiText.text("coding.server.no-actions"));
     const reviews = actions
-      ? await pendingReviewsBySession(waiting, batch => actions.invoke(agentHostCapabilities.listPendingReviewIds, [batch]).catch(() => []))
+      ? await pendingReviewsBySession(waiting, batch => actions.invoke(agentHostCapabilities.listPendingReviewIds, [batch]))
       : new Map<string, string[]>();
     return { source: { surface: "coding", title: "Coding", icon: "code" },
       tasks: codingBackgroundTasksOf(rows, startedAt, reviews) };

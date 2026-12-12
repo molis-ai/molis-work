@@ -12,12 +12,15 @@ import { BrowserHost, type BrowserListener, type BrowserPage } from "../apps/loc
 import { createBrowserSurfaceDriver } from "../apps/local-host/dist/browser/surface-driver.js";
 import { locateBrowser } from "../apps/local-host/dist/browser/locate.js";
 import { BROWSER_SOCKET_PATH, type BrowserClientMessage, type BrowserPageState, type BrowserServerMessage } from "@molis-ai/molis-work-contracts/services/browser";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const sharedUiChrome = sharedGoalChrome();
 import { locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
 import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 /*
  * The side panel's browser on a real local Chrome (specs/archive/side-panel P2, P5): what the person sees and drives, and what
@@ -61,7 +64,7 @@ const centre = async (page: BrowserPage, selector: string) => {
 };
 
 test("RAC-115: a real input protocol refusal reaches the existing socket, stays private and permits the next explicit input", { timeout: 120_000 }, async t => {
-  const ui = await openGoalBrowser(t, true, undefined, null); if (!ui) return;
+  const ui = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome: sharedUiChrome }); if (!ui) return;
   const chrome = locateTestChrome(); assert.ok(chrome); assert.ok(ui.projectId);
   const home = await mkdtemp(join(tmpdir(), "browser-input-owner-"));
   const site = await serve("<!doctype html><title>RAC115 input</title><input id='probe' autofocus>");
@@ -159,7 +162,7 @@ test("RAC-115: a real input protocol refusal reaches the existing socket, stays 
 // arrived meanwhile used to find no page and be dropped (07-S1 full run 42266539848). A refused scheme answers without starting a
 // browser, so the answer shows the navigate reached the page.
 test("PFG-22: a navigate sent in the same tick as the watch that binds the page reaches that page", { timeout: 60_000 }, async t => {
-  const ui = await openGoalBrowser(t, true, undefined, null); if (!ui) return;
+  const ui = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome: sharedUiChrome }); if (!ui) return;
   assert.ok(ui.projectId);
   const messages: BrowserServerMessage[] = [];
   const socket = new WebSocket(ui.origin.replace(/^http/u, "ws") + BROWSER_SOCKET_PATH, { headers: { Origin: ui.origin } });
@@ -178,7 +181,7 @@ test("PFG-22: a navigate sent in the same tick as the watch that binds the page 
 });
 
 test("R5B-01/03: real page and browser process crashes retain their distinct recovery controls", { timeout: 120_000 }, async t => {
-  const ui = await openGoalBrowser(t, true, undefined, null); if (!ui) return;
+  const ui = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome: sharedUiChrome }); if (!ui) return;
   await ui.command("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
     const Native=window.WebSocket;window.browserRecoveryMessages=[];
     window.WebSocket=class extends Native {constructor(...args){super(...args);if(String(args[0]).endsWith('/browser'))window.browserRecoverySocket=this;}
@@ -257,7 +260,7 @@ test("T405-S4-02 T405-S4-03 browser node tokens keep the real object through mov
   const observeNode = async () => {
     const expected = await surfaceTarget(driver, context);
     const outline = new TextDecoder().decode(await driver.observe("accessibility-tree", context, expected));
-    const node = /^node=(\S+) button「移动目标」/mu.exec(outline)?.[1];
+    const node = /^node=(\S+)/u.exec(outline.split("\n").find(line => line.includes("移动目标")) ?? "")?.[1];
     assert.ok(node, outline);
     assert.match(node, /^node_[a-f0-9]{32}$/u, "the token is opaque, not the current element's index");
     targets.set(node, { expected, control: context });
@@ -423,7 +426,7 @@ test("the side panel browser shows and drives a real page, and the Assistant's d
     const blank = createBrowserSurfaceDriver(page, () => false);
     const context = surfaceContext("s1");
     assert.equal(await blank.scope(context), "about:blank");
-    assert.match(new TextDecoder().decode(await observeSurface(blank, "accessibility-tree", context)), /空白页[\s\S]*navigate/u);
+    assert.match(new TextDecoder().decode(await observeSurface(blank, "accessibility-tree", context)), /blank page[\s\S]*navigate/u);
     await blank.close();
 
     await page.navigate(`${site.origin}/`);
@@ -458,7 +461,7 @@ test("the side panel browser shows and drives a real page, and the Assistant's d
     assert.equal(await driver.scope(context), site.origin);
     const expected = await surfaceTarget(driver, context);
     const outline = new TextDecoder().decode(await driver.observe("accessibility-tree", context, expected));
-    assert.match(outline, /button「提交」 @\(100,220\)/u, outline);
+    assert.match(outline.split("\n").find(line => line.includes("提交") && line.startsWith("node=")) ?? "", /@\(100,220\)/u, outline);
     assert.doesNotMatch(outline, /secret-value/u, "a password's value never enters the outline");
     assert.equal(state!.control.mode, "assistant", "looking shows in the panel");
     await driver.perform({ what: "pointer", x: 100, y: 220, button: "left", clicks: 1 }, context, expected);
@@ -512,7 +515,7 @@ test("the side panel browser shows and drives a real page, and the Assistant's d
     const alertButton = await centre(page, "#alert");
     await page.input({ type: "mouse", event: "down", x: alertButton.x, y: alertButton.y, button: "left", buttons: 1, click_count: 1, modifiers: 0 });
     void page.input({ type: "mouse", event: "up", x: alertButton.x, y: alertButton.y, button: "left", buttons: 0, click_count: 1, modifiers: 0 });
-    const dialog = (await until(() => state, value => !!value?.dialog, "the dialog")).dialog!;
+    const dialog = (await until(() => state, value => !!value?.dialog, "the dialog"))!.dialog!;
     assert.equal(dialog.message, "确认一下");
     await page.answerDialog(dialog.id, true);
     await until(() => state, value => !value?.dialog, "the dialog to close");
@@ -631,9 +634,8 @@ const BL101_PAGES: Record<string, string> = {
   // A framework swaps the box right after it gains focus and focuses the new node.
   "rerender-on-focus": `${BL101_FIELDS}<script>let swapped = false; document.addEventListener('focusin', e => { if (swapped || e.target.id !== 'q') return; swapped = true;
     setTimeout(() => { const next = e.target.cloneNode(); next.dataset.gen = '2'; e.target.replaceWith(next); next.focus(); }, 50); });</script>`,
-  // A late script replaces the box while the card waits and does not restore focus.
-  "late-rerender": `${BL101_FIELDS}<script>document.addEventListener('focusin', e => { if (e.target.id !== 'q' || e.target.dataset.gen) return;
-    setTimeout(() => { const next = e.target.cloneNode(); next.dataset.gen = '2'; e.target.replaceWith(next); }, 1500); });</script>`,
+  // A late script replaces the box while the card waits and does not restore focus (triggered deterministically once the card opens).
+  "late-rerender": `${BL101_FIELDS}<script>window.__replaceLateField = () => { const el = document.getElementById('q'); if (!el || el.dataset.gen) return; const next = el.cloneNode(); next.dataset.gen = '2'; el.replaceWith(next); };</script>`,
   // The visible box is a cover that keeps the click from focusing anything.
   "no-focus": `${BL101_FIELDS}<div style="position:absolute;left:40px;top:40px;width:300px;height:30px;background:#eee" onmousedown="event.preventDefault()"></div>`,
 };
@@ -673,8 +675,8 @@ test("BL-101: delayed text approval types into the approved field or refuses; it
     const observation = /observation ([A-Za-z0-9_-]+)/u.exec(lastResult(body))?.[1];
     return cogniaScriptedResponse({ name: "surface-act", input: { observation, ...actions[(current - 2) / 2] } });
   });
-  const queue = new AgentReviewQueue();
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,
     app: { appId: "770ba3b6-4fc4-4132-8571-fad48e56c3a1", appVersion: "1.0.0" }, storageRoot: root, reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only", surfaces: { driverFor: () => surface, siteDecisions: () => [] },
@@ -701,12 +703,19 @@ test("BL-101: delayed text approval types into the approved field or refuses; it
       if (/Molis Work|输入文字/u.test(JSON.stringify(review.document))) {
         row.focusAtCard = await focused();
         row.card = JSON.stringify(review.document);
+        if (name === "rerender-on-focus") {
+          await until(focused, value => value === "q#2", "rerendered field to gain focus");
+          row.focusAtCard = await focused();
+        }
+        if (name === "late-rerender") {
+          await page.evaluate("window.__replaceLateField()");
+        }
         if (personSwitches) {
           // The person clicks the other field in the side panel while the card waits.
           await page.input({ type: "mouse", event: "down", x: 190, y: 135, button: "left", buttons: 1, click_count: 1, modifiers: 0 });
           await page.input({ type: "mouse", event: "up", x: 190, y: 135, button: "left", buttons: 0, click_count: 1, modifiers: 0 });
         }
-        await new Promise(resolve => setTimeout(resolve, delay));
+        if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
       }
       try { row.decision = (await queue.respond({ ...decision, decision: "approve" })).status; }
       catch (error) { row.decision = (error as Error).message; await queue.respond({ ...decision, decision: "reject" }); }
@@ -715,21 +724,21 @@ test("BL-101: delayed text approval types into the approved field or refuses; it
     return { ...row, fields: await fields() };
   };
 
-  for (const delay of [0, 3_000]) {
+  for (const delay of [0, 150]) {
     const plain = await scenario("plain", delay);
     assert.equal(plain.focusAtCard, "q"); assert.match(plain.card, /在「搜索」里输入/u);
     assert.equal(plain.decision, "approved"); assert.deepEqual(plain.fields, { q: "Molis Work", other: "" }, `delay ${delay}`);
   }
-  const moved = await scenario("plain", 3_000, true);
+  const moved = await scenario("plain", 0, true);
   assert.match(moved.card, /在「搜索」里输入/u);
   assert.match(moved.decision, /输入焦点已变化/u, "a focus the person moved refuses the approval before any input");
   assert.deepEqual(moved.fields, { q: "", other: "" });
 
-  const swapped = await scenario("rerender-on-focus", 3_000);
+  const swapped = await scenario("rerender-on-focus", 0);
   assert.equal(swapped.focusAtCard, "q#2"); assert.match(swapped.card, /在「搜索」里输入/u);
   assert.equal(swapped.decision, "approved"); assert.deepEqual(swapped.fields, { "q#2": "Molis Work", other: "" });
 
-  const replaced = await scenario("late-rerender", 3_000);
+  const replaced = await scenario("late-rerender", 0);
   assert.match(replaced.card, /在「搜索」里输入/u);
   assert.match(replaced.decision, /无法核对原输入框/u, "a field replaced during the wait refuses instead of typing into nothing");
   assert.deepEqual(replaced.fields, { "q#2": "", other: "" });

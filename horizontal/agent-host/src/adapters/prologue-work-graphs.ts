@@ -43,7 +43,7 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
           await runtime.boards.add({
             ref,
             expectedVersion: board.version,
-            nodes: [{ id: node.id, title: node.title.slice(0, 120) || "工作", dependsOn: [], ...(node.parent ? { parent: node.parent } : {}), onFailure: "block-for-human", assignee: session }],
+            nodes: [{ id: node.id, title: node.title || "工作", dependsOn: [], ...(node.parent ? { parent: node.parent } : {}), onFailure: "block-for-human", assignee: session }],
           });
         } catch (error) {
           if (codeOf(error) !== "TASKBOARD_CONFLICT" || tries >= 2) {
@@ -74,13 +74,22 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
    * the round's attempt on the same step at the same moment, so a conflict is read again: only a step that ended or
    * moved on meanwhile is left alone.
    */
-  const endAs = async (graph: string, nodeId: string, generation: number, type: TerminalRunState, note: string) => {
+  const endAs = async (graph: string, nodeId: string, generation: number, type: TerminalRunState, note: string, assertCurrent?: () => void) => {
     const ref = boardRef(graph);
+    const withdrawn = () => {
+      if (!assertCurrent) return false;
+      try { assertCurrent(); return false; } catch { return true; }
+    };
     for (let tries = 0; ; tries++) {
+      if (withdrawn()) return;
       const node = runtime.boards.get(ref).nodes.find(one => one.id === nodeId);
       if (!node || ENDED.includes(node.state) || node.generation !== generation || node.assignee?.kind !== "session") return;
       // A step handed back to the work's session by a restart is ready again: under way first, then ended.
-      if (node.state === "ready") await runtime.boards.transition({ ref, nodeId, to: "running", scope: { node: nodeId, generation } });
+      if (node.state === "ready") {
+        if (withdrawn()) return;
+        await runtime.boards.transition({ ref, nodeId, to: "running", scope: { node: nodeId, generation } });
+      }
+      if (withdrawn()) return;
       try {
         await runtime.boards.report({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId, by: undefined, session: node.assignee, atMs: Date.now(),
           note, to: type === "completed" ? "succeeded" : type === "failed" ? "failed" : "cancelled", scope: { node: nodeId, generation } });
@@ -92,7 +101,7 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
   const failures: Array<{ kind: string; code: string | null; detail: string | null }> = [];
   const failed = (error: unknown, graph: string, node: string) => {
     failures.push({ kind: "work-graph-step-end-failed", code: typeof codeOf(error) === "string" ? codeOf(error) as string : null,
-      detail: `step "${node}" of work graph ${graph}: ${(error instanceof Error ? error.message : String(error)).slice(0, 300)}` });
+      detail: `step "${node}" of work graph ${graph}: ${(error instanceof Error ? error.message : String(error))}` });
     failures.splice(0, Math.max(0, failures.length - 50));
   };
   /** How a round of `session` ended, read back from its session after a restart; unknown while it has not ended. */
@@ -138,7 +147,7 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
     if (!node) throw agentErrors.collaboration_unknown("工作的任务图上没有这一步");
     if (ENDED.includes(node.state) || (input.if_ready && node.state !== "ready")) return;
     const holder = node.assignee?.kind === "session" ? node.assignee : undefined;
-    await runtime.boards.report({ ref, expectedVersion: board.version, nodeId: node.id, by: undefined, note: input.note.slice(0, 480), atMs: Date.now(), to: "cancelled",
+    await runtime.boards.report({ ref, expectedVersion: board.version, nodeId: node.id, by: undefined, note: input.note, atMs: Date.now(), to: "cancelled",
       ...(input.actor_id ? { human: { kind: "human", id: input.actor_id }, override: true } : holder ? { session: holder } : {}) });
   }
 
@@ -164,11 +173,11 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
       else if (step.state === "needs-reconciliation") await runtime.boards.transition({ ref, nodeId: ROOT, to: "ready" });
       return { board: at.board, node: ROOT };
     },
-    /** A round on a work's graph ended: a part's step ends the same way; the work's root stays open. */
-    ended(run: ExactRef<"run">, type: TerminalRunState): void {
+    /** A round on a work's graph ended: a part's step ends the same way; the work's root stays open. Rechecks `assertCurrent` before writing (`C-09`). */
+    ended(run: ExactRef<"run">, type: TerminalRunState, assertCurrent?: () => void): void {
       const at = runtime.boards.attemptOf(run);
       if (!at || at.node === ROOT) return;
-      void isWorkGraph(at.board.id).then(work => work ? endAs(at.board.id, at.node, at.generation, type, `这一轮结束：${type}`) : undefined)
+      void isWorkGraph(at.board.id).then(work => work ? endAs(at.board.id, at.node, at.generation, type, `这一轮结束：${type}`, assertCurrent) : undefined)
         .catch(error => { if (!NOT_OURS.includes(codeOf(error))) failed(error, at.board.id, at.node); });
     },
     /**

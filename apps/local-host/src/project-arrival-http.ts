@@ -1,3 +1,5 @@
+import { homeEventWindow, type HomeEventView } from "./home-event-actions.js";
+import { collectPages } from "@molis-ai/molis-work-plugin-sdk";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import os from "node:os";
@@ -5,14 +7,14 @@ import { projectOrNull } from "./catalog-lookup.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { lookingForArea } from "./web-view.js";
 import { composeProjectBrief, summarizeProjectBrief, type BriefEvent, type BriefProgressItem, type ProjectBriefInput, type ProjectBriefModel, type ProjectBriefSummary } from "@molis-ai/molis-work-app-workbench";
-import { isResumeSummaryAction, type ActionDefinition, type ResumeSummary, type WorkEventView, type WorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, isResumeSummaryAction, type ActionDefinition, type ResumeSummary, type ResumeSummaryInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { homeActions } from "./home-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
 import { isPersonalSpace, PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
 import { descriptionFromSummary, readProjectArrival } from "./project-arrival.js";
-import { sendLocalWebJson as sendJson } from "./web-http.js";
+import { requestAbortSignal, sendLocalWebJson as sendJson } from "./web-http.js";
 import { currentLocale } from "./web-locale.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { pinnedProjectGuidanceRead } from "./project-guidance-actions.js";
@@ -34,7 +36,6 @@ interface ProjectArrivalHttpPorts {
 const READ_TIMEOUT_MS = 8_000;
 /** Looking from project to project and back asks the same questions; one answer is good for a few seconds. */
 const BRIEF_TTL_MS = 5_000;
-const EVENT_WINDOW = { before_days: 14, after_days: 7 } as const;
 /** Reading a project opens it, which is not free: however quickly the person moves down the list, only this many are read at once. */
 const MAX_CONCURRENT_READS = 2;
 
@@ -66,15 +67,10 @@ async function settle<T>(read: Promise<T>): Promise<{ ok: true; value: T } | { o
   }
 }
 
-function eventWindow(now: Date): WorkEventWindow {
-  const day = 24 * 60 * 60 * 1000;
-  return { from: new Date(now.getTime() - EVENT_WINDOW.before_days * day).toISOString(), to: new Date(now.getTime() + EVENT_WINDOW.after_days * day).toISOString(), now: now.toISOString() };
-}
-
-function briefEvent(event: WorkEventView): BriefEvent {
+function briefEvent(event: HomeEventView): BriefEvent {
   const open = event.open;
   return {
-    event_id: event.event_id, title: event.title, summary: event.summary, occurred_at: event.occurred_at, placement: event.placement, needs_attention: event.needs_attention,
+    event_id: event.event_id, recent: event.recent, title: event.title, summary: event.summary, occurred_at: event.occurred_at, placement: event.placement, needs_attention: event.needs_attention,
     open: open ? { surface: open.surface, id: open.kind === "surface" ? null : open.id, title: open.title } : null,
     source_title: event.origin.title,
   };
@@ -94,10 +90,11 @@ function tildePath(value: string): string {
 
 export function createProjectArrivalHttp(ports: ProjectArrivalHttpPorts) {
   const cache = new Map<string, { at: number; value: ProjectBriefResponse }>();
-  const inflight = new Map<string, Promise<ProjectBriefResponse | null>>();
+  const inflight = new Map<string, { result: Promise<ProjectBriefResponse | null>; stop: AbortController; readers: number }>();
   const limited = createReadLimiter(MAX_CONCURRENT_READS);
 
-  async function readBrief(homeDirectory: string | undefined, projectId: string): Promise<ProjectBriefResponse | null> {
+  async function readBrief(homeDirectory: string | undefined, projectId: string, connection: AbortSignal): Promise<ProjectBriefResponse | null> {
+    connection.throwIfAborted();
     const found = await ports.withCatalog({ homeDirectory }, catalog => {
       const project = projectOrNull(catalog, projectId);
       if (!project) return null;
@@ -114,7 +111,8 @@ export function createProjectArrivalHttp(ports: ProjectArrivalHttpPorts) {
     const personal = isPersonalSpace(project);
     const now = new Date();
     const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
-    const actions = bindLocalWebActions(ports.localHost, reference, LOCAL_OWNER_PERMISSIONS);
+    const signal = AbortSignal.any([connection, AbortSignal.timeout(READ_TIMEOUT_MS)]);
+    const actions = bindLocalWebActions(ports.localHost, reference, LOCAL_OWNER_PERMISSIONS, { signal });
     const arrival = readProjectArrival(homeDirectory);
     const remembered = arrival.projects[project.project_id];
     // The brief's track comes from the plugins that publish progress in their resume summary (`progress`); a summary without it names
@@ -124,23 +122,29 @@ export function createProjectArrivalHttp(ports: ProjectArrivalHttpPorts) {
       const views = (await lookingForArea(() => actions.declaredMatching(definition => isResumeSummaryAction(definition.action))))
         .slice().sort((left, right) => left.provider.provider_id.localeCompare(right.provider.provider_id));
       if (!views.length) return null;
-      const settled = await Promise.all(views.map(view => settle(lookingForArea(() => actions.invoke(
-        { capability_id: view.capability_id, version: view.version, operation: view.operation, provider_id: view.provider.provider_id, action: view.action } as ActionDefinition<Record<string, never>, ResumeSummary>,
-        {},
-      )))));
-      const withProgress = settled.flatMap(entry => entry.ok ? [entry.value] : []).find(summary => summary.progress !== undefined);
-      if (!withProgress?.progress) return null;
+      const sources = await Promise.all(views.map(view => {
+        const action = { ...view, provider_id: view.provider.provider_id } as ActionDefinition<ResumeSummaryInput, ResumeSummary>;
+        const read = (page: ResumeSummaryInput) => lookingForArea(() => actions.invoke(action, page));
+        return settle(read({}).then(summary => ({ summary, read })));
+      }));
+      const source = sources.flatMap(entry => entry.ok ? [entry.value] : []).find(entry => entry.summary.progress);
+      if (!source?.summary.progress) return null;
+      const progress = await collectPages(async page => {
+        const next = page.cursor == null ? source.summary : await source.read(page);
+        if (!next.progress) throw new ActionError("actions.output_invalid", "progress");
+        return next.progress;
+      }, signal);
       return {
-        items: withProgress.progress.items.map(item => ({
+        items: progress.map(item => ({
           item_id: item.id, title: item.title, work_status: item.status,
           next_hint: item.next_hint, pending_decision_count: item.pending_decision_count, updated_at: item.updated_at,
         })),
-        detail: withProgress.focus?.detail ?? null,
+        detail: source.summary.focus?.detail ?? null,
       };
     };
     const [resume, events, guidance] = await Promise.all([
       personal ? Promise.resolve({ ok: true as const, value: { items: [] as BriefProgressItem[], detail: null } }) : settle(readResume()),
-      settle(actions.invoke(homeActions.events, eventWindow(now))),
+      settle(actions.invoke(homeActions.events, homeEventWindow(now))),
       // The introduction the person accepted at creation is kept here; a project made another way may carry long-term notes instead.
       remembered?.description || personal ? Promise.resolve({ ok: false as const }) : settle(actions.invoke(pinnedProjectGuidanceRead, {})),
     ]);
@@ -152,7 +156,7 @@ export function createProjectArrivalHttp(ports: ProjectArrivalHttpPorts) {
       project_id: project.project_id,
       name: project.display_name,
       personal,
-      demo: project.data_class === "regenerable_demo",
+      demo: false,
       opened_at: remembered?.last_opened_at ?? null,
       description: remembered?.description ?? (context ? descriptionFromSummary(context.content) : null),
       progress: progressList,
@@ -174,19 +178,33 @@ export function createProjectArrivalHttp(ports: ProjectArrivalHttpPorts) {
     const key = `${currentLocale()}\n${homeDirectory ?? ""}\n${projectId}`;
     const fresh = cache.get(key);
     if (fresh && Date.now() - fresh.at < BRIEF_TTL_MS) { sendJson(response, 200, fresh.value); return true; }
+    const connection = requestAbortSignal(request, response);
+    let shared = inflight.get(key);
+    if (!shared || shared.stop.signal.aborted) {
+      const stop = new AbortController();
+      const result = limited(() => readBrief(homeDirectory, projectId, stop.signal)).finally(() => {
+        if (inflight.get(key)?.stop === stop) inflight.delete(key);
+      });
+      shared = { result, stop, readers: 0 };
+      inflight.set(key, shared);
+    }
+    shared.readers++;
+    const release = () => { if (--shared.readers === 0) shared.stop.abort(); };
+    connection.signal.addEventListener("abort", release, { once: true });
+    if (connection.signal.aborted) release();
     try {
-      let pending = inflight.get(key);
-      if (!pending) {
-        pending = limited(() => readBrief(homeDirectory, projectId)).finally(() => inflight.delete(key));
-        inflight.set(key, pending);
-      }
-      const brief = await pending;
+      const brief = await shared.result;
+      if (connection.signal.aborted) return true;
       if (!brief) { sendJson(response, 404, { error: uiText.text("workbench.project-arrival-http.that-molis-work-project-was-not-found") }); return true; }
       cache.set(key, { at: Date.now(), value: brief });
       if (cache.size > 64) cache.delete(cache.keys().next().value!);
       sendJson(response, 200, brief);
     } catch {
-      sendJson(response, 500, { error: uiText.text("workbench.project-arrival-http.can-t-read-project-summary-right-now") });
+      if (!connection.signal.aborted) sendJson(response, 500, { error: uiText.text("workbench.project-arrival-http.can-t-read-project-summary-right-now") });
+    } finally {
+      connection.signal.removeEventListener("abort", release);
+      if (!connection.signal.aborted) release();
+      connection.dispose();
     }
     return true;
   };

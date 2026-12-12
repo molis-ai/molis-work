@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "node:http";
 import { transformSync } from "esbuild";
-import { ACCOUNT_CLIENT_SCRIPT } from "@molis-ai/molis-work-app-workbench";
 import { createLocalWebAssets } from "@molis-ai/molis-work-app-local-host";
 
 // What the workbench script says to people is sent as written. The asset is UTF-8, so an escape would only double the bytes.
@@ -42,17 +41,6 @@ function served(pathname: string, source = script): Promise<{ text: string; byte
 }
 
 const program = (source: string) => transformSync(source, { loader: "js", minify: true }).code;
-
-test("the account entry is served as a separate intact script", async () => {
-  const asset = await served("/assets/molis-work-account.js");
-  assert.match(asset.type ?? "", /javascript.*charset=utf-8/u);
-  // Compare the exact bytes after one serving pass. A second esbuild pass
-  // can rename identifiers again, even for the same program.
-  const compact = transformSync(ACCOUNT_CLIENT_SCRIPT, { loader: "js", minify: true, legalComments: "none", charset: "utf8" }).code;
-  const expected = Buffer.byteLength(compact) < Buffer.byteLength(ACCOUNT_CLIENT_SCRIPT) ? compact : ACCOUNT_CLIENT_SCRIPT;
-  assert.equal(asset.text, expected);
-  assert.equal(asset.bytes, Buffer.byteLength(expected));
-});
 
 test("the served workbench script keeps Chinese text as UTF-8, not \\u escapes, and is the same program", async () => {
   const sent = await served("/assets/molis-work-workbench.js");

@@ -18,9 +18,9 @@ import {
   registerEvaluationReplayScenario,
   type LocalWebCatalogRunner,
 } from "@molis-ai/molis-work-app-local-host";
-import { PAGES_SUBJECT_KIND, pagesActions } from "@molis-ai/molis-work-plugin-pages";
-import { todoActions } from "@molis-ai/molis-work-plugin-todo";
-import { servicesEvaluationContract } from "@molis-ai/molis-work-contracts/services/evaluation";
+import { PAGES_SUBJECT_KIND, pagesActions, pagesManifest } from "@molis-ai/molis-work-plugin-pages";
+import { todoActions, todoManifest } from "@molis-ai/molis-work-plugin-todo";
+import { EVALUATION_RULES_REVISION } from "@molis-ai/molis-work-contracts/services/evaluation";
 import {
   STAND_IN_DUMMY_TOKEN,
   configureIsolatedModelProvider,
@@ -29,7 +29,7 @@ import {
 } from "./stand-in-server.mjs";
 import type { SuiteContextIds } from "./suite.mjs";
 
-const REV = servicesEvaluationContract.schemaVersion;
+const REV = EVALUATION_RULES_REVISION;
 
 export interface WorkloadModelConfig {
   readonly mode: "stand-in" | "live";
@@ -77,10 +77,10 @@ async function createCatalogProjects(withCatalog: LocalWebCatalogRunner, home: s
     const main = await catalog.createProject({ display_name: "评测主项目", actor_id: LOCAL_PERSON_ACTOR_ID });
     const hold = await catalog.createProject({ display_name: "留存豁免对比项目", actor_id: LOCAL_PERSON_ACTOR_ID });
     const replay = await catalog.createProject({ display_name: "隔离回放项目", actor_id: LOCAL_PERSON_ACTOR_ID });
-    for (const pluginId of ["pages", "todo"] as const) {
+    for (const pluginId of [pagesManifest.plugin_uuid, todoManifest.plugin_uuid]) {
       catalog.addProjectPlugin({ project_id: main.project_id, plugin_id: pluginId, actor_id: LOCAL_PERSON_ACTOR_ID });
     }
-    catalog.addProjectPlugin({ project_id: replay.project_id, plugin_id: "todo", actor_id: LOCAL_PERSON_ACTOR_ID });
+    catalog.addProjectPlugin({ project_id: replay.project_id, plugin_id: todoManifest.plugin_uuid, actor_id: LOCAL_PERSON_ACTOR_ID });
     return {
       mainRef: molisWorkHostProjectReference({ projectId: main.project_id, databasePath: main.database_path }),
       holdRef: molisWorkHostProjectReference({ projectId: hold.project_id, databasePath: hold.database_path }),
@@ -195,7 +195,7 @@ async function seedMainProjectCases(
       permissions: [],
       call_id: selfCertCallId,
     },
-    { capability_id: "todo.create", version: REV, provider_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", operation: "command" },
+    { capability_id: "todo.create", provider_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", operation: "command" },
     {
       invocation_id: "inv-eval-fail",
       started_at: 100,
@@ -292,7 +292,6 @@ function seedHoldAndReplayCases(
 
   const externalConnectorRef: ActionReference = {
     capability_id: "connectors.cli.connect",
-    version: REV,
     provider_id: "system.connectors",
   };
   const replayScenarioV1 = "scenario-ec18-baseline";
@@ -354,6 +353,7 @@ export async function bootAndSeedEvaluationWorkload(
     let withCatalog!: LocalWebCatalogRunner;
     host = new MolisWorkLocalHost({
       homeDirectory: home,
+      evaluation: true,
       workspacesFor: (projectId) => withCatalog({ homeDirectory: home }, (catalog) => catalog.listWorkspaceDirectory(projectId)),
       actionAvailability: projectActionAvailability((settings, operation) => withCatalog(settings, operation), home),
     });

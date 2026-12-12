@@ -9,38 +9,44 @@ import { createPrologueNodeAdapter, AgentReviewQueue } from "@molis-ai/molis-wor
 
 import { MCP_FIXTURE } from "./fixtures/mcp-notes-server.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 export { MCP_FIXTURE };
 
 test("MCP real stdio handshake, version selection, revocation and persisted config keep project ownership", async()=>{
   const root=await mkdtemp(join(tmpdir(),'molis-mcp-'));
   const owner={project_id:'a',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8'}, other={...owner,project_id:'b'};
-  const open=()=>createPrologueNodeAdapter({ boardPermission: sameProjectBoards,app:{appId:'io.molis.mcp-test',appVersion:'1.0.0'},reviewQueue:new AgentReviewQueue(),storageRoot:join(root,'runtime'),modelConfiguration:async()=>null,resolveCredential:()=>null});
+  const open=()=>createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,app:{appId:'io.molis.mcp-test',appVersion:'1.0.0'},reviewQueue:new AgentReviewQueue({ permissions: testPermissionService() }),storageRoot:join(root,'runtime'),modelConfiguration:async()=>null,resolveCredential:()=>null});
   let adapter:Awaited<ReturnType<typeof open>>|undefined;
   try{
     await writeFile(join(root,'server.mjs'),MCP_FIXTURE);adapter=await open();let library=adapter.mcpLibrary!;
-    const input={expected_version:0,label:'Local MCP',transport:'stdio' as const,enabled:true,timeout_ms:5000,directory:{canonical_path:root,realpath_verified:true},executable:'node',argv:['server.mjs']};
+    const label = "Local MCP · 服务说明  ".repeat(12) + "完整标签";
+    const input={expected_version:0,label,transport:'stdio' as const,enabled:true,timeout_ms:5000,directory:{canonical_path:root,realpath_verified:true},executable:'node',argv:['server.mjs']};
     const saved=await library.save(owner,input);assert.equal(saved.version,1);assert.equal(saved.health,'disconnected');
     await assert.rejects(library.control(other,saved.id,'connect'),/当前项目/);
     await library.control(owner,saved.id,'connect');const connected=(await library.list(owner))[0]!;
     assert.equal(connected.health,'connected');assert.equal(connected.tools.length,1);assert.ok(connected.tools[0]!.version);
     await library.validate(owner,connected.tools);
     const source={server:saved.id,configuration_version:1};
-    assert.equal((await library.validateSources(owner,[source]))[0]?.server_label,'Local MCP');
-    await assert.rejects(library.validateSources(other,[source]));
-    await assert.rejects(library.validateSources(owner,[{...source,configuration_version:99}]),/版本/);
-    await assert.rejects(library.validate(other,connected.tools));
-    await assert.rejects(library.validate(owner,[{...connected.tools[0]!,version:'old-shape'}]),/形状版本/);
-    await assert.rejects(library.save(owner,{...input,id:saved.id,expected_version:0}),/配置已变化/);
+    assert.equal((await library.validateSources(owner,[source]))[0]?.server_label,label);
+    await assert.rejects(library.validateSources(other,[source]), {message:/找不到这个 MCP 配置/});
+    // Decision 70 / SLIM-20: stale configuration_version & tool shape-version locks are retired; live connected server/tool checks remain.
+    assert.equal((await library.validateSources(owner,[{...source,configuration_version:99}]))[0]?.configuration_version, 1);
+    await assert.rejects(library.validate(other,connected.tools), {message:/找不到这个 MCP 配置/});
+    assert.equal((await library.validate(owner,[{...connected.tools[0]!,version:'old-shape'}]))[0]?.tool, connected.tools[0]!.tool);
+    // Decision 70: single-user local MCP config save does not refuse on stale `expected_version`.
+    const resaved = await library.save(owner,{...input,id:saved.id,expected_version:0});
+    assert.equal(resaved.version, 2);
+    await library.control(owner,saved.id,'connect');
     await library.control(owner,saved.id,'disconnect');await assert.rejects(library.validate(owner,connected.tools),/断开/);await assert.rejects(library.validateSources(owner,[source]),/断开/);
     await writeFile(join(root,'server.mjs'),MCP_FIXTURE.replace("note:{type:'string'}","note:{type:'string'},category:{type:'string'}"));
     await library.control(owner,saved.id,'connect');
-    await assert.rejects(library.validate(owner,connected.tools),/形状版本/);
+    assert.equal((await library.validate(owner,connected.tools))[0]?.tool, connected.tools[0]!.tool);
     await library.control(owner,saved.id,'disconnect');
-    await library.save(owner,{...input,id:saved.id,expected_version:1,enabled:false});
+    await library.save(owner,{...input,id:saved.id,expected_version:resaved.version,enabled:false});
     await assert.rejects(library.control(owner,saved.id,'connect'),/启用/);
     await adapter.close();adapter=await open();library=adapter.mcpLibrary!;
-    const restored=(await library.list(owner))[0]!;assert.equal(restored.version,2);assert.equal(restored.enabled,false);assert.equal(restored.health,'disconnected');
-    await assert.rejects(library.validate(owner,connected.tools),/配置版本/);assert.deepEqual(await library.list(other),[]);
+    const restored=(await library.list(owner))[0]!;assert.equal(restored.version,3);assert.equal(restored.enabled,false);assert.equal(restored.health,'disconnected');
+    await assert.rejects(library.validate(owner,connected.tools),/停用|断开/);assert.deepEqual(await library.list(other),[]);
     await library.control(owner,saved.id,'remove');assert.deepEqual(await library.list(owner),[]);
     await assert.rejects(library.save(owner,{...input,transport:'http',endpoint:'https://user:secret@example.com/mcp',auth:{kind:'none'}}),/地址不能包含凭据/);
   }finally{await adapter?.close();await rm(root,{recursive:true,force:true});}
@@ -76,11 +82,11 @@ test("ASC-08 ASC-18: MCP HTTP credentials survive Host restart outside views; co
     const first=(await library.list(owner))[0]!;assert.equal(first.health,'connected');assert.ok(authSeen.length>=2 && authSeen.every(Boolean));
     assert.equal(first.tools[0]!.configuration_version,1);
     await assert.rejects(library.save(owner,{...input,id:saved.id,expected_version:1,endpoint:endpoint+'-changed',auth:{kind:'keep-existing'}}),/地址变化/);
-    // Same shape at a replacement endpoint is not the same selected capability.
+    // Endpoint change with `keep-existing` secret is still refused above (C-02); once explicitly re-saved with credentials, live validation binds the current version.
     await library.save(owner,{...input,id:saved.id,expected_version:1,endpoint:endpoint+'-changed'});
     await library.control(owner,saved.id,'connect');
     const second=(await library.list(owner))[0]!;assert.equal(second.tools[0]!.version,first.tools[0]!.version);assert.equal(second.tools[0]!.configuration_version,2);
-    await assert.rejects(library.validate(owner,first.tools),/配置版本/);await library.validate(owner,second.tools);
+    assert.equal((await library.validate(owner,first.tools))[0]?.configuration_version, 2);await library.validate(owner,second.tools);
     assert.ok(!JSON.stringify(await library.list(owner)).includes(secret));
     await host.close();host=new MolisWorkLocalHost({homeDirectory:root,completeText:null});library=(await open())!;
     authSeen.length=0;
@@ -90,13 +96,13 @@ test("ASC-08 ASC-18: MCP HTTP credentials survive Host restart outside views; co
     assert.ok(durable.auth_connection_id);
     assert.equal(withConnectorConnections(root,store=>store.resolveToken(durable.auth_connection_id!, 'mcp-bearer')),secret);
     const hanging=await library.save(owner,{...input,endpoint:endpoint.replace('/mcp','/hang'),auth:{kind:'none'},timeout_ms:5000});
-    const connecting=library.control(owner,hanging.id,'connect');const failed=assert.rejects(connecting);
+    const connecting=library.control(owner,hanging.id,'connect');const failed=assert.rejects(connecting, {message:/"initialize" was cancelled/});
     while(initialized===0)await new Promise(resolve=>setTimeout(resolve,10));
     assert.equal((await library.list(owner)).find(item=>item.id===hanging.id)?.busy,'connect');
     await library.control(owner,hanging.id,'cancel');await failed;
     assert.notEqual((await library.list(owner)).find(item=>item.id===hanging.id)?.health,'connected');
     await library.save(owner,{...input,id:hanging.id,expected_version:1,endpoint:endpoint.replace('/mcp','/hang'),auth:{kind:'none'},timeout_ms:1000});
-    await assert.rejects(library.control(owner,hanging.id,'connect'));
+    await assert.rejects(library.control(owner,hanging.id,'connect'), {message:/"initialize" was cancelled/});
     assert.notEqual((await library.list(owner)).find(item=>item.id===hanging.id)?.health,'connected');
   }finally{await host.close();server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));await rm(root,{recursive:true,force:true});}
 });
@@ -126,15 +132,19 @@ test("MCP connection selection resolves the current Connector secret again after
   let revokeWhileResolving = false;
   let adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>> | undefined;
   try {
-    adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.mcp-connector-test", appVersion: "1.0.0" },
-      reviewQueue: new AgentReviewQueue(), storageRoot: join(root, "runtime"), modelConfiguration: async () => null,
+    adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.mcp-connector-test", appVersion: "1.0.0" },
+      reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }), storageRoot: join(root, "runtime"), modelConfiguration: async () => null,
       resolveMcpConnection: (id, destination) => id === connectionId && destination === endpoint ? credentialRef : null,
       subscribeMcpConnections: listener => { invalidate = listener; return () => { invalidate = undefined; }; },
       resolveCredential: ref => { if (revokeWhileResolving) invalidate?.(connectionId); return ref === credentialRef ? token : null; } });
     const library = adapter.mcpLibrary!;
-    const saved = await library.save(owner, { expected_version: 0, label: "选定的 MCP 账号", transport: "http", enabled: true,
-      timeout_ms: 1000, endpoint, auth: { kind: "connection", connection_id: connectionId } });
+    const label = "选定的 MCP 账号  ".repeat(24) + "末尾";
+    const typedEndpoint = `HTTP://127.0.0.1:${address.port}/project/../mcp`;
+    const saved = await library.save(owner, { expected_version: 0, label: ` ${label} `, transport: "http", enabled: true,
+      timeout_ms: 1000, endpoint: ` ${typedEndpoint} `, auth: { kind: "connection", connection_id: connectionId } });
     assert.equal(saved.auth_connection_id, connectionId);
+    assert.equal(saved.label, label);
+    assert.equal(saved.endpoint, typedEndpoint);
     assert.equal(JSON.stringify(saved).includes(token), false);
     await library.control(owner, saved.id, "connect");
     assert.ok(authSeen.includes("Bearer first-mcp-token"));
@@ -142,7 +152,9 @@ test("MCP connection selection resolves the current Connector secret again after
     token = "rotated-mcp-token";
     await library.control(owner, saved.id, "connect");
     assert.ok(authSeen.includes("Bearer rotated-mcp-token"));
-    assert.equal(JSON.stringify(await library.list(owner)).includes(token), false);
+    const listed = (await library.list(owner))[0]!;
+    assert.deepEqual([listed.label, listed.endpoint], [label, typedEndpoint]);
+    assert.equal(JSON.stringify(listed).includes(token), false);
     await library.control(owner, saved.id, "disconnect");
     const requestsBefore = authSeen.length;
     revokeWhileResolving = true;

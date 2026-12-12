@@ -1,4 +1,5 @@
 import { setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { clipLabel } from "../../clip-label.js";
 import { escText, escapeAttr } from "./dom.js";
 import { renderBar } from "./bar.js";
 import { cap, childUrl, comparisonSources, fileUrl, hasFile, isEditable, itemById, stageBusy } from "./model.js";
@@ -34,7 +35,7 @@ export async function readFullText(page: ShelfPage, item: Item, beginEdit = fals
   if (beginEdit) {
     const hash = (response.headers.get("etag") ?? "").replace(/^"|"$/g, "");
     if (!/^[a-f0-9]{64}$/.test(hash)) throw new Error(fallback);
-    page.editBase = { id: item.item_id, hash };
+    page.editBase = { id: item.item_id, hash, text };
   }
   page.textCache.set(item.item_id, text);
   return text;
@@ -109,7 +110,7 @@ function syncChrome(page: ShelfPage): void {
   const title = bench.querySelector("[data-shelf-chrome-title]");
   const tag = bench.querySelector("[data-shelf-chrome-tag]");
   if (chrome) chrome.hidden = !(selected || selClip) && bench.dataset.expanded !== "true";
-  if (title) title.textContent = selClip ? selClip.title : (selected ? selected.name : "");
+  if (title) title.textContent = selClip ? clipLabel(selClip) : (selected ? selected.name : "");
   if (!tag) return;
   const group = selected?.group === "result" ? uiText.text("shelf.preview.result") : uiText.text("shelf.preview.material");
   tag.textContent = selClip ? uiText.text("shelf.preview.clipboard") : (selected ? group + " · " + cap(selected.kind) : "");
@@ -134,8 +135,6 @@ function syncButtons(page: ShelfPage): void {
     materialBtn.hidden = !projectPrefix || !selected || Boolean(selClip) || !hasFile(selected);
     (materialBtn as HTMLButtonElement).disabled = busy;
   }
-  const useInProject = on("[data-shelf-use-in-project]");
-  if (useInProject) useInProject.hidden = !projectPrefix || document.body.dataset.projectId === "personal" || !selected || Boolean(selClip);
   const original = on("[data-shelf-original-artifact]"), gone = on("[data-shelf-origin-gone]");
   const source = selected?.artifact_source;
   // The copy stays when its project is deleted (BL-680); there is nowhere to go, so the link gives way to a note that says so.
@@ -143,7 +142,7 @@ function syncButtons(page: ShelfPage): void {
   const basePath = source ? (source.project_path || (source.project_id ? "/projects/" + encodeURIComponent(source.project_id) : "")) : "";
   if (original) {
     original.hidden = !source || !basePath || deleted || Boolean(selClip);
-    if (source && basePath) (original as HTMLAnchorElement).href = basePath + "/artifacts/" + encodeURIComponent(source.reference.artifact_id) + "/versions/" + source.reference.version;
+    if (source && basePath) (original as HTMLAnchorElement).href = basePath + "/artifacts/versions/" + encodeURIComponent(source.reference.version_uuid);
   }
   if (gone) gone.hidden = !source || !deleted || Boolean(selClip);
   const editBtn = on("[data-shelf-edit]");
@@ -201,7 +200,7 @@ export function paintPreview(page: ShelfPage): void {
   syncStage(page);
   if (page.compare && selected?.group === "result") { paintComparison(page, selected); return; }
   if (selClip) {
-    preview.innerHTML = docHtml(uiText.text("shelf.preview.selecting-only-previews"), selClip.title, selClip.body) + '<p class="shelf-clip-foot">' + escText(uiText.text("shelf.preview.previewing-a-saved-clip-add")) + "</p>";
+    preview.innerHTML = docHtml(uiText.text("shelf.preview.selecting-only-previews"), clipLabel(selClip), selClip.body) + '<p class="shelf-clip-foot">' + escText(uiText.text("shelf.preview.previewing-a-saved-clip-add")) + "</p>";
     renderBar(page, "clipboard");
     return;
   }

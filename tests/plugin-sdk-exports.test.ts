@@ -3,13 +3,21 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import {
+  assertJsonMatches,
+  collectPagesSync,
+  finishCursorPage,
+  manifestAdvisories,
+  pageByKey,
+  parsePluginManifest,
+} from "@molis-ai/molis-work-plugin-sdk";
 
 // specs/archive/repository-anti-corruption W2-03 (§4.10): a plugin author builds with the helpers the contracts define (`define…Action`,
 // `bind…Handler`, `with…`), and gets them from the plugin SDK. The reminders, fragment offers and 成果库 helpers were
 // once defined and used by built-in plugins while the SDK did not export them, so generated and third-party plugins could not reach
-// them and the API snapshot only showed what the SDK did export. This test names every such helper the contracts define and fails
-// when one is neither exported by the SDK nor listed below with the reason it is not.
-const platform = fileURLToPath(new URL("../packages/contracts/src/platform", import.meta.url));
+// them and the API snapshot only showed what the SDK did export. This test names every such helper the contracts' built platform
+// modules export and fails when one is neither exported by the SDK nor listed below with the reason it is not.
+const platform = fileURLToPath(new URL("../packages/contracts/dist/platform", import.meta.url));
 
 // The SDK is loaded through the entry its package.json declares (the built file), as a plugin would get it, not from its source.
 const sdkDirectory = fileURLToPath(new URL("../packages/plugin-sdk/", import.meta.url));
@@ -17,8 +25,8 @@ const sdkEntry = (JSON.parse(readFileSync(join(sdkDirectory, "package.json"), "u
 type Declaration = { capability_id: string; operation: string; action: { scope: string; audiences: string[]; effect?: string; plugin?: false } };
 interface Sdk {
   [name: string]: unknown;
-  defineDueRemindersAction(id: string, version: number, kinds: string[], title: string, permissions: string[]): Declaration;
-  defineArtifactCompareAction(id: string, version: number, title: string, permissions: string[]): Declaration;
+  defineDueRemindersAction(id: string, kinds: string[], title: string, permissions: string[]): Declaration;
+  defineArtifactCompareAction(id: string, title: string, permissions: string[]): Declaration;
   FRAGMENT_ANY_OBJECT: string;
   FRAGMENT_INTENTS: readonly unknown[];
   FRAGMENT_GRANULARITIES: readonly unknown[];
@@ -32,22 +40,30 @@ const NOT_FOR_PLUGINS: Readonly<Record<string, string>> = {
   withControlChecks: "Host side: joins a control into the checks of a client that forwards it; a plugin's control reaches them through `context.services.actions`",
 };
 
-const HELPER = /^export (?:async )?function ((?:define|bind|with)[A-Z]\w*)/gmu;
+const HELPER = /^(?:define|bind|with)[A-Z]\w*$/u;
+
+/** The helpers each built platform module exports, as the running module answers them: name to the module that exports it. */
+function contractHelpers(modules: Readonly<Record<string, Record<string, unknown>>>): Map<string, string> {
+  const defined = new Map<string, string>();
+  for (const [file, module] of Object.entries(modules)) {
+    for (const [name, value] of Object.entries(module)) if (typeof value === "function" && HELPER.test(name) && !defined.has(name)) defined.set(name, file);
+  }
+  return defined;
+}
 
 /** The contracts' helpers the SDK does not export (and has no reason to hold back), and exceptions that no longer hold. */
-function sdkExportGaps(sources: Readonly<Record<string, string>>, exported: ReadonlySet<string>, exempt: Readonly<Record<string, string>>) {
-  const defined = new Map<string, string>();
-  for (const [file, text] of Object.entries(sources)) for (const match of text.matchAll(HELPER)) defined.set(match[1]!, file);
+function sdkExportGaps(defined: ReadonlyMap<string, string>, exported: ReadonlySet<string>, exempt: Readonly<Record<string, string>>) {
   return {
     missing: [...defined].filter(([name]) => !exported.has(name) && !(name in exempt)).map(([name, file]) => `${name} (${file})`).sort(),
     stale: Object.keys(exempt).filter(name => !defined.has(name) || exported.has(name)).sort(),
   };
 }
 
-test("every helper the platform contracts define for plugin authors is exported by the plugin SDK", () => {
-  const sources = Object.fromEntries(readdirSync(platform).filter(name => name.endsWith(".ts")).map(name => [name, readFileSync(join(platform, name), "utf8")]));
+test("every helper the platform contracts define for plugin authors is exported by the plugin SDK", async () => {
+  const modules = Object.fromEntries(await Promise.all(readdirSync(platform).filter(name => name.endsWith(".js"))
+    .map(async name => [name, await import(pathToFileURL(join(platform, name)).href) as Record<string, unknown>] as const)));
   const exported = new Set(Object.keys(sdk));
-  const { missing, stale } = sdkExportGaps(sources, exported, NOT_FOR_PLUGINS);
+  const { missing, stale } = sdkExportGaps(contractHelpers(modules), exported, NOT_FOR_PLUGINS);
   assert.deepEqual(missing, [], "export these from packages/plugin-sdk/src/index.ts, or list them in NOT_FOR_PLUGINS with the reason");
   assert.deepEqual(stale, [], "these NOT_FOR_PLUGINS entries are exported now or not defined any more: remove them");
 });
@@ -64,23 +80,25 @@ test("the SDK exports are working functions, among them the ones W2-03 added", (
     "defineInstructionPrompt", "instructed",
   ]) assert.equal(typeof sdk[name], "function", name);
   assert.equal(sdk.FRAGMENT_ANY_OBJECT, "molis.any-object");
-  assert.equal(sdk.ARTIFACT_LINK_SUBJECTS_BATCH, 200);
   assert.ok(sdk.FRAGMENT_INTENTS.length > 0 && sdk.FRAGMENT_GRANULARITIES.length > 0 && sdk.FRAGMENT_ROLES.length > 0);
   assert.equal("defineSearchQueryAction" in sdk, false, "decision 19 removed the on-demand search source");
 
   // What an author gets from the helpers is the same declaration the Host registers.
-  const reminders = sdk.defineDueRemindersAction("notes.reminders.window", 1, ["note"], "到期提醒", ["notes:read"]);
+  const reminders = sdk.defineDueRemindersAction("notes.reminders.window", ["note"], "到期提醒", ["notes:read"]);
   assert.deepEqual([reminders.operation, reminders.action.scope, reminders.action.audiences], ["query", "home", ["user"]]);
-  assert.equal(sdk.defineArtifactCompareAction("notes.artifacts.compare", 1, "笔记", ["notes:read"]).action.effect, "read", "a helper writes the effect it declares");
+  assert.equal(sdk.defineArtifactCompareAction("notes.artifacts.compare", "笔记", ["notes:read"]).action.effect, "read", "a helper writes the effect it declares");
 });
 
-// The rule is checked on source it can be shown wrong on: a new helper without an export fails, an exception that outlived its reason fails.
+// The rule is checked on modules it can be shown wrong on: a new helper without an export fails, an exception that outlived its reason fails.
 test("the export check flags a new helper, a stale exception and nothing else", () => {
-  const sources = { "a.ts": "export function defineNewThingAction(id: string) {}\nexport async function bindNewThingHandler() {}\nexport function withNewEffect() {}\nexport function notAHelper() {}\nfunction defineLocalOnly() {}\n" };
+  const sources = contractHelpers({ "a.js": {
+    defineNewThingAction: (_id: string) => undefined, bindNewThingHandler: async () => undefined, withNewEffect: () => undefined,
+    notAHelper: () => undefined, defineConstant: "not a function", definelower: () => undefined,
+  } });
   const clean = sdkExportGaps(sources, new Set(["defineNewThingAction", "bindNewThingHandler", "withNewEffect"]), {});
   assert.deepEqual(clean, { missing: [], stale: [] });
   const gaps = sdkExportGaps(sources, new Set(["defineNewThingAction"]), {});
-  assert.deepEqual(gaps.missing, ["bindNewThingHandler (a.ts)", "withNewEffect (a.ts)"]);
+  assert.deepEqual(gaps.missing, ["bindNewThingHandler (a.js)", "withNewEffect (a.js)"]);
   assert.deepEqual(sdkExportGaps(sources, new Set(["defineNewThingAction", "withNewEffect"]), { bindNewThingHandler: "Host side" }), { missing: [], stale: [] });
   const stale = sdkExportGaps(sources, new Set(["defineNewThingAction", "bindNewThingHandler", "withNewEffect"]), { bindNewThingHandler: "now exported", gone: "removed" });
   assert.deepEqual(stale.stale, ["bindNewThingHandler", "gone"]);
@@ -97,8 +115,8 @@ test("R2-01/02/03: an author builds a closed action input and keeps its scope an
   const input = objectSchema(properties, ["title"]);
   const meta = { title: "Read", description: "Read notes", audiences: ["user"] as const, permissions: ["notes:read"],
     subject_kinds: ["note"], input_schema: input };
-  const action = createActionDefinition("notes.read", "query", meta, 1);
-  assert.deepEqual(action, { capability_id: "notes.read", version: 1, operation: "query", action: { ...meta, kind: "query", effect: "read", scope: "project" } });
+  const action = createActionDefinition("notes.read", "query", meta);
+  assert.deepEqual(action, { capability_id: "notes.read", operation: "query", action: { ...meta, kind: "query", effect: "read", scope: "project" } });
   assertActionInput(input, { title: "a" });
   assertActionInput(input, { title: "a", tags: ["x", null] });
   // An undeclared field is dropped, not refused (W1-b).
@@ -107,7 +125,7 @@ test("R2-01/02/03: an author builds a closed action input and keeps its scope an
     assert.throws(() => assertActionInput(input, value), { code: "actions.input_invalid" });
   }
   assert.throws(() => assertActionInput(objectSchema(properties), { title: "a" }), { code: "actions.input_invalid" });
-  const command = createActionDefinition("notes.home", "local_write", { ...meta, scope: "home", scheduling: "concurrent" }, 1);
+  const command = createActionDefinition("notes.home", "local_write", { ...meta, scope: "home", scheduling: "concurrent" });
   assert.equal(command.action.scope, "home");
   assert.equal(command.action.kind, "operation");
   assert.equal(command.action.scheduling, "concurrent");
@@ -131,6 +149,9 @@ test("R2-04: shared HTML escaping preserves text, attributes and existing entiti
   assert.equal(escapeHtml(undefined), "");
   assert.equal(escapeHtml(0), "0");
   assert.equal(escapeHtml({ toString: () => "<custom>" }), "&lt;custom&gt;");
+  // A page script written as a string carries the escaper as `${escapeHtml}`: the copy it gets answers the same.
+  const carried = new Function(`return (${escapeHtml});`)() as typeof escapeHtml;
+  assert.equal(carried(`<a title='x' href="y">&</a>`), escapeHtml(`<a title='x' href="y">&</a>`));
 });
 
 test("SDK parseJson reads stored JSON text and answers the fallback for anything else", async () => {
@@ -146,22 +167,57 @@ test("SDK parseJson reads stored JSON text and answers the fallback for anything
   assert.equal(parseJson("0", 7), 0, "a falsy parsed value is the answer, not the fallback");
 });
 
-test("SDK escapeAttribute escapes what an attribute value from a page can carry", async () => {
-  const { escapeAttribute } = await import("@molis-ai/molis-work-plugin-sdk/ui");
-  assert.equal(escapeAttribute('a&b"c<d>e'), "a&amp;b&quot;c&lt;d&gt;e");
-  assert.equal(escapeAttribute(3), "3");
-  assert.equal(escapeAttribute(undefined), "");
-  assert.equal(escapeAttribute("plain"), "plain", "nothing to escape changes nothing");
-});
+test("SLIM-01 non-interference and Opt-In Manifest decoupling: Postel schema, refresh bounds, evolution advisories, and cursor pagination primitives", () => {
+  const openSchema = { type: "object" as const, required: ["id"], properties: { id: { type: "string" as const } } };
+  const closedSchema = { ...openSchema, additionalProperties: false as const };
+  const failSchema = (_kind: "invalid_json" | "invalid_schema" | "schema_mismatch", reason: string): never => { throw new Error(reason); };
+  assert.doesNotThrow(() => assertJsonMatches(openSchema, { id: "1", future_field: 42 }, failSchema));
+  assert.throws(() => assertJsonMatches(closedSchema, { id: "1", future_field: 42 }, failSchema), /unexpected property future_field/);
 
-test("the design system icon sprite imports the SDK's attribute escaper instead of keeping its own copy", () => {
-  const source = readFileSync(new URL("../packages/design-system/src/icons.ts", import.meta.url), "utf8");
-  assert.match(source, /import \{ escapeAttribute, type PluginIconName \} from "@molis-ai\/molis-work-plugin-sdk\/ui";/);
-  assert.doesNotMatch(source, /function escapeAttribute/, "the sprite must not copy the escaper again");
-});
+  const baseManifest = {
+    plugin_uuid: "33333333-3333-4333-8333-333333333333",
+    name: "Opt-In Decoupled Plugin",
+    kind: "app",
+    publisher: { publisher_id: "local" },
+    entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+    permissions: [],
+    capabilities: { provides: [] },
+    artifacts: { produces: [], consumes: [] },
+    ui: { contributions: [] },
+  };
+  const minimal = parsePluginManifest(baseManifest);
+  assert.equal(minimal.home, undefined, "plugin without S01..S22 opt-in participates in zero home/overview slots");
+  assert.equal("version" in minimal, false, "unified manifests remain versionless");
 
-test("workbench i18n imports the SDK's escapeHtml instead of keeping a local escapeAttr copy", () => {
-  const source = readFileSync(new URL("../apps/workbench/src/i18n.ts", import.meta.url), "utf8");
-  assert.match(source, /import \{[^}]*\bescapeHtml\b[^}]*\} from "@molis-ai\/molis-work-plugin-sdk\/ui";/);
-  assert.doesNotMatch(source, /function escapeAttr/, "i18n.ts must not duplicate HTML escaping");
+  for (const badInterval of [0, -100, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+    const parsed = parsePluginManifest({
+      ...baseManifest,
+      home: { refresh: { interval_ms: badInterval } },
+    });
+    assert.equal(parsed.home?.refresh?.interval_ms, undefined);
+  }
+  const clamped = parsePluginManifest({ ...baseManifest, home: { refresh: { interval_ms: 9_999_999_999 } } });
+  assert.equal(clamped.home?.refresh?.interval_ms, 2 ** 31 - 1);
+
+  const evoNotes = manifestAdvisories({
+    ...baseManifest,
+    ui: { contributions: [], locales: { default: "en", available: ["en"], future_flag: true } },
+  });
+  const evo = evoNotes.find(note => note.code === "unknown-evolution-field" && note.path === "ui.locales.future_flag");
+  assert.ok(evo, "unknown evolution field advisory emitted without blocking parse");
+  assert.equal(evo.message.key, "common.plugin-manifest.unknown-field");
+
+  const all = [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }];
+  const p1 = pageByKey(all, { page_size: 2 }, 20, item => item.id, "reader", ["demo"]);
+  assert.deepEqual(p1.items.map(item => item.id), ["a", "b"]);
+  assert.ok(p1.next_cursor);
+  const remaining = all.filter(item => item.id !== "b");
+  const p2 = pageByKey(remaining, { page_size: 2, cursor: p1.next_cursor! }, 20, item => item.id, "reader", ["demo"]);
+  assert.deepEqual(p2.items.map(item => item.id), ["c", "d"]);
+  assert.equal(p2.next_cursor, null);
+  assert.throws(() => pageByKey(all, { page_size: 0 }, 20, item => item.id, "reader", ["demo"]), { code: "actions.input_invalid" });
+
+  assert.equal(finishCursorPage([1, 2, 3], 2, x => String(x)).items.length, 2);
+  assert.equal(finishCursorPage([1, 2], 2, x => String(x)).next_cursor, null);
+  assert.throws(() => collectPagesSync(cursor => ({ items: [1], next_cursor: cursor ?? "same" })), /cursor|loop|repeat|循环/i);
 });

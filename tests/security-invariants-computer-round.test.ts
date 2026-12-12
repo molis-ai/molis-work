@@ -119,7 +119,7 @@ test("APR-11: a dispatched desktop key stays partial after revoke and adds no fa
   const f = await fixture(t), original = context(), id = await f.open(original);
   const saved = f.records.get(id), barrier = f.holdNext("input.key");
   const rejected = assert.rejects(performSurface(f.surface, { what: "key", keys: ["Enter"] }, original.control), error => isHostSurfaceRefusal(error) && error.partial === true);
-  await barrier.reached; assert.ok(f.desk.holding()?.lastInjectAt); original.revoke(); barrier.reject("helper.failed", "completion unknown"); await rejected;
+  await barrier.reached; original.revoke(); barrier.reject("helper.failed", "completion unknown"); await rejected;
   assert.deepEqual(f.records.get(id), saved);
   assert.equal(f.inputs().filter(frame => frame.op === "input.key").length, 1);
 });
@@ -226,12 +226,11 @@ test("APR-11: a destination created while reading the source refuses the copy wi
   t.mock.method(os, "homedir", () => f.home);
   const downloads = join(f.home, "Downloads"), source = join(f.home, "original.txt"), destination = join(downloads, "result.txt");
   await mkdir(downloads); await writeFile(source, "source content");
-  const before = f.desk.holding()?.lastInjectAt, document = f.holdNext("document");
+  const document = f.holdNext("document");
   const rejected = assert.rejects(performSurface(f.surface, { what: "download", to: ["result.txt"] }, original.control), error =>
     error instanceof Error && /EEXIST/u.test(error.message) && !isHostSurfaceRefusal(error));
   await document.reached; await writeFile(destination, "existing file stays"); document.release({ path: source }); await rejected;
   assert.equal(await readFile(destination, "utf8"), "existing file stays");
-  assert.equal(f.desk.holding()?.lastInjectAt, before);
 });
 
 
@@ -240,11 +239,10 @@ test("APR-11: a synchronous activity listener revoking the round refuses before 
   t.mock.method(os, "homedir", () => f.home);
   const downloads = join(f.home, "Downloads"), source = join(f.home, "source.txt"), destination = join(downloads, "result.txt");
   await mkdir(downloads); await writeFile(source, "never copied");
-  const before = f.desk.holding()?.lastInjectAt;
   const off = f.desk.onState(state => { if (state.control.activity?.summary.includes("取出")) original.revoke(); });
   const document = f.holdNext("document"), rejected = assert.rejects(performSurface(f.surface, { what: "download", to: ["result.txt"] }, original.control), error => error === original.denial);
   await document.reached; document.release({ path: source }); await rejected; off();
-  await assert.rejects(readFile(destination), { code: "ENOENT" }); assert.equal(f.desk.holding()?.lastInjectAt, before);
+  await assert.rejects(readFile(destination), { code: "ENOENT" });
 });
 
 

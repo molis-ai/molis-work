@@ -4,7 +4,7 @@ use super::{
     policy::PolicyUpdate,
     policy_store,
     protocol::body,
-    quota, retention, round,
+    quota, retention, round, team_assets,
 };
 use crate::error::{ApiResult, Failure, require};
 use crate::http::{Trace, query};
@@ -40,23 +40,20 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
         db,
         space,
         cleanup,
-        limit,
+        quota: limit,
         include_round_quota,
         team,
+        writable,
     } = access::authorize(&req, &url, &env, trace).await?;
+    let team = team.as_ref();
     if team.is_some()
         && req.method() == Method::Get
         && matches!(
             url.path(),
-            "/v1/changes"
-                | "/v1/history"
-                | "/v1/history/keys"
-                | "/v1/history/version"
-                | "/v1/trash/heads"
+            "/v1/changes" | "/v1/history" | "/v1/history/keys" | "/v1/history/version"
         )
-        && let Some((_, namespace)) = url.query_pairs().find(|(key, _)| key == "namespace")
     {
-        super::team_assets::collection(&namespace)?;
+        team_assets::collection(&query(&url, "namespace"))?;
     }
     if url.path().starts_with("/v1/blobs/") {
         trace.enter("blobs");
@@ -64,12 +61,12 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
     }
     if url.path().starts_with("/v1/history") {
         trace.enter("history");
-        return history::handle(&mut req, &db, &space, cleanup, limit, team.as_ref()).await;
+        return history::handle(&mut req, &db, &space, cleanup, limit, team).await;
     }
     trace.enter("dispatch");
     let value = match (req.method(), url.path()) {
         (Method::Get, "/v1/team/status") => {
-            let team = team.as_ref().ok_or(Failure(400, "TEAM_ID_REQUIRED"))?;
+            let team = team.ok_or(Failure(400, "TEAM_ID_REQUIRED"))?;
             let bearer = req
                 .headers()
                 .get("Authorization")?
@@ -80,13 +77,14 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
                 env.var("AUTH_ORIGIN")?.to_string(),
                 env.var("BILLING_ORIGIN")?.to_string(),
                 credits,
+                writable,
             ))
         }
         (Method::Get, "/v1/round") => {
             let mut snapshot =
                 round::read(&db, &space, include_round_quota.then_some(limit), trace).await?;
-            if let Some(team) = &team {
-                snapshot["readOnly"] = json!(team.entitlement.read_only());
+            if let Some(team) = team {
+                snapshot["readOnly"] = json!(!writable || team.read_only());
             }
             Ok(snapshot)
         }
@@ -102,10 +100,6 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
             trace.enter("quota.breakdown");
             quota::breakdown(&db, &space).await
         }
-        (Method::Get, "/v1/trash/heads") => {
-            trace.enter("trash.heads");
-            retention::purged_heads(&req, &db, &space, crate::write_mode::writable(&env)?).await
-        }
         (Method::Get, "/v1/trash") => {
             trace.enter("trash.list");
             let mut list = retention::list(&req, &db, &space).await?;
@@ -116,11 +110,11 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
         }
         (Method::Post, "/v1/trash/restore") => {
             trace.enter("trash.restore");
-            retention::restore(&mut req, &db, &space, limit, team.as_ref()).await
+            retention::restore(&mut req, &db, &space, limit, team).await
         }
         (Method::Post, "/v1/trash/purge") => {
             trace.enter("trash.purge");
-            retention::purge(&mut req, &db, &space, team.as_ref()).await
+            retention::purge(&mut req, &db, &space, team).await
         }
         (Method::Post, "/v1/maintenance") => {
             let value = body(&mut req).await?;
@@ -132,9 +126,7 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
             trace.enter("policy.validate");
             let update = PolicyUpdate::parse(body(&mut req).await?, &space)?;
             if team.is_some() {
-                for namespace in &update.namespaces {
-                    super::team_assets::collection(namespace)?;
-                }
+                team_assets::validate_policy(&update)?;
             }
             trace.enter("policy.save");
             policy_store::save(&db, &space, update).await
@@ -143,15 +135,11 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
             let namespace = query(&url, "namespace");
             trace.enter("changes.selection");
             policy_store::validate_namespace(&namespace)?;
-            if let Some((_, key)) = url.query_pairs().find(|(name, _)| name == "key") {
+            if team.is_some()
+                && let Some((_, key)) = url.query_pairs().find(|(name, _)| name == "key")
+            {
                 require(!key.is_empty() && key.len() <= 500, 400, "INVALID_KEY")?;
-                if team.is_some() && namespace == super::team_assets::CATALOG {
-                    require(
-                        super::team_assets::project(&key),
-                        403,
-                        "TEAM_PERSONAL_ASSET",
-                    )?;
-                }
+                team_assets::catalog_key(&namespace, &key)?;
                 trace.enter("changes.current");
                 return Ok(Response::from_json(
                     &changes::current(&db, &space, &namespace, &key).await?,
@@ -166,10 +154,11 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
             changes::page(&db, &space, &namespace, after).await
         }
         (Method::Post, "/v1/changes/check") => {
-            let team = team.as_ref().ok_or(Failure(400, "TEAM_ID_REQUIRED"))?;
+            let team = team.ok_or(Failure(400, "TEAM_ID_REQUIRED"))?;
             trace.enter("changes.check_policy");
-            let input = super::protocol::changes_body(&mut req).await?;
+            let input = body(&mut req).await?;
             let mutation = mutation::Mutation::parse(&input, "write", None).await?;
+            team_assets::catalog_key(mutation.namespace, mutation.key)?;
             policy_store::require_selection(
                 &db,
                 &space,
@@ -177,58 +166,50 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
                 Some(mutation.policy_revision),
             )
             .await?;
-            super::team_assets::validate_write(team, &db, &space, &input).await?;
+            team_assets::validate_write(team, &db, &space, &input).await?;
             Ok(json!({"allowed":true}))
         }
         (Method::Post, "/v1/changes") => {
             trace.enter("changes.body");
             let input = super::protocol::changes_body(&mut req).await?;
             trace.enter("changes.validate");
+            if let Some(items) = batch_items(&input)? {
+                require(
+                    req.headers().get("x-molis-sync-after")?.is_none(),
+                    400,
+                    "INVALID_CURSOR",
+                )?;
+                let mut mutations = Vec::with_capacity(items.len());
+                for item in items {
+                    if let Some(team) = team {
+                        team_assets::validate_write(team, &db, &space, item).await?;
+                    }
+                    mutations.push(mutation::Mutation::parse(item, "write", None).await?);
+                }
+                trace.enter("changes.commit_batch");
+                return Ok(Response::from_json(
+                    &mutation::commit_batch(&db, &space, &mutations, limit).await?,
+                )?);
+            }
+            if let Some(team) = team {
+                team_assets::validate_write(team, &db, &space, &input).await?;
+            }
+            let mutation = mutation::Mutation::parse(&input, "write", None).await?;
             let cursor = req
                 .headers()
                 .get("x-molis-sync-after")?
                 .map(|s| {
                     s.parse::<i64>()
                         .ok()
-                        .filter(|n| (0..=9_007_199_254_740_991).contains(n))
+                        .filter(|n| *n >= 0)
                         .ok_or(Failure(400, "INVALID_CURSOR"))
                 })
                 .transpose()?;
-            let (mut receipt, namespace) = if let Some(items) = batch_items(&input)? {
-                let mut mutations = Vec::with_capacity(items.len());
-                for item in items {
-                    if let Some(team) = &team {
-                        super::team_assets::validate_write(team, &db, &space, item).await?;
-                    }
-                    mutations.push(mutation::Mutation::parse(item, "write", None).await?);
-                }
-                let namespace = mutations[0].namespace;
-                if cursor.is_some() {
-                    require(
-                        mutations.iter().all(|entry| entry.namespace == namespace),
-                        400,
-                        "INVALID_CURSOR",
-                    )?;
-                }
-                trace.enter("changes.commit_batch");
-                (
-                    mutation::commit_batch(&db, &space, &mutations, limit).await?,
-                    namespace,
-                )
-            } else {
-                if let Some(team) = &team {
-                    super::team_assets::validate_write(team, &db, &space, &input).await?;
-                }
-                let mutation = mutation::Mutation::parse(&input, "write", None).await?;
-                trace.enter("changes.commit");
-                (
-                    mutation.commit(&db, &space, limit).await?,
-                    mutation.namespace,
-                )
-            };
+            trace.enter("changes.commit");
+            let mut receipt = mutation.commit(&db, &space, limit).await?;
             if let Some(after) = cursor {
                 trace.enter("changes.followup");
-                match changes::followup(limit, &db, &space, namespace, after).await {
+                match changes::followup(&db, &space, mutation.namespace, after, limit).await {
                     Ok(snapshot) => receipt["followup"] = snapshot,
                     // An old receipt can still be replayed after deselection. It
                     // confers no access to the now-disabled stream.
@@ -248,7 +229,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn batch_envelope_bounds_and_account_fields() {
+    fn batch_envelope_bounds_and_postel_extra_fields() {
         assert_eq!(batch_items(&json!({"mutation": {}})).unwrap(), None);
         for count in [1, 20] {
             assert_eq!(
@@ -271,9 +252,14 @@ mod tests {
             batch_items(&json!({"changes": vec![1; 21]})),
             Err(Failure(413, "CHANGE_BATCH_TOO_LARGE"))
         );
+        // Postel tolerant read (P1-09 / native-01): unknown extra fields on batch envelopes are ignored
+        // (`space` is always derived from authenticated Access, never request body).
         assert_eq!(
-            batch_items(&json!({"changes": [1], "space": "other"})),
-            Err(Failure(400, "INVALID_FIELDS"))
+            batch_items(&json!({"changes": [1], "futureField": "v2", "space": "other"}))
+                .unwrap()
+                .unwrap()
+                .len(),
+            1
         );
     }
 }

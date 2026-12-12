@@ -1,28 +1,33 @@
+import { randomUUID } from "node:crypto";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentDelegationActions, type AgentActionReviewControl, type AgentDelegationActionChoice, type AgentDelegationGrantInput, type AgentDelegationProposal } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
+import { entryUserAction } from "../entry-user-action.js";
 import type { NativePluginJsonResult } from "../native-plugin-http.js";
 import type { AssistantHttpPorts } from "./assistant-http.js";
 import { assistantErrors } from "./assistant-errors.js";
 import { ownerOf } from "./assistant-round-start.js";
-import { assertHumanReview } from "../computer/computer-policy.js";
-import { computerHolderFor } from "../computer/computer-surfaces.js";
+import { workReference, workPartition } from "./assistant-service-shared.js";
 import type { AssistantStore } from "./assistant-store.js";
 
 /** This settings entry uses the original work and live review. The browser never sends business parameters back as authority. */
 export async function workPermissionHttp(workId: string, method: "GET" | "POST", source: URLSearchParams | Record<string, unknown>,
-  ports: AssistantHttpPorts & { projectRef?: LocalHostProjectReference }, owner: AssistantStore, control: AgentActionReviewControl): Promise<NativePluginJsonResult> {
+  ports: AssistantHttpPorts & { projectRef: LocalHostProjectReference }, owner: AssistantStore, control: AgentActionReviewControl): Promise<NativePluginJsonResult> {
   control.assertCurrent();
   const fields = source instanceof URLSearchParams ? Object.fromEntries(source) : source;
   const { lifetime = "work", review_id, version, mode, expected_version, candidate_digest, selected } = fields;
   if ((lifetime !== "work" && lifetime !== "ongoing") || (review_id !== undefined || version !== undefined)
     && (typeof review_id !== "string" || !review_id || typeof version !== "string" || !version)) throw assistantErrors.invalid("工作权限请求无效");
-  if (Object.keys(fields).some(key => !(method === "GET" ? ["lifetime", "review_id", "version", "selected"]
-    : ["lifetime", "review_id", "version", "mode", "expected_version", "candidate_digest", "selected"]).includes(key))) {
+  const subsetPreview = method === "POST" && fields.kind === "preview";
+  const keys = ["lifetime", "review_id", "version"];
+  if (subsetPreview) keys.push("kind", "selected");
+  else if (method === "POST") keys.push("mode", "expected_version", "candidate_digest", "selected");
+  if (Object.keys(fields).some(key => !keys.includes(key))) {
     throw assistantErrors.invalid("工作权限请求包含不支持的字段");
   }
   const work = owner.get(LOCAL_PERSON_ACTOR_ID, workId);
-  if ((ports.projectRef?.project_id ?? null) !== (work.project_ref?.project_id ?? null)) throw assistantErrors.scope("请从这项工作所在的项目管理权限");
+  // From the work's own partition; a Home page speaks for the person, so it may manage personal work (which runs in the personal space).
+  if (ports.projectRef.project_id !== workPartition(work)) throw assistantErrors.scope("请从这项工作所在的项目管理权限");
   await ports.agentReady(); control.assertCurrent();
   const reviewChoice = () => {
     if (typeof review_id !== "string" || typeof version !== "string") return undefined;
@@ -32,23 +37,23 @@ export async function workPermissionHttp(workId: string, method: "GET" | "POST",
     }
     return ports.agentHost.reviews.delegationChoice(review_id, version);
   };
-  const needsReview = method === "GET" || mode === "automatic", original = needsReview ? reviewChoice() : undefined;
+  const needsReview = method === "GET" || subsetPreview || mode === "automatic", original = needsReview ? reviewChoice() : undefined;
   const wanted = original?.choice;
   const assertCurrent = () => {
     control.assertCurrent(); original?.assertPending();
-    if (method === "POST") assertHumanReview(computerHolderFor(ports.localHost)?.(), work.session_id ?? undefined);
   };
-  const project = ports.projectRef;
-  const request: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project?.project_id ?? null,
+  const project = workReference(work);
+  const request: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id,
+    user_action: entryUserAction("web", project.project_id, { id: randomUUID() }),
     permissions: [], validate_authority: control.beforeEffect, assert_authority_current: assertCurrent };
-  const client = bindActionClient(project ? ports.localHost.actionClient(project, false) : ports.localHost.homeActionClient(), () => request);
+  const client = bindActionClient(ports.localHost.actionClient(project, false), () => request);
   const proposal = { work_id: work.work_id, lifetime } satisfies Omit<AgentDelegationProposal, "choices">;
+  if (subsetPreview) {
+    const preview = await client.invoke(agentDelegationActions.prepare, { ...proposal, choices: selectWorkPermission(wanted, "automatic", selected) });
+    assertCurrent();
+    return { status: 200, body: { preview } };
+  }
   if (method === "GET") {
-    if (typeof selected === "string") {
-      const preview = await client.invoke(agentDelegationActions.prepare, { ...proposal, choices: selectWorkPermission(wanted, "automatic", selected.split(",")) });
-      assertCurrent();
-      return { status: 200, body: { preview } };
-    }
     const current = await client.invoke(agentDelegationActions.prepare, { ...proposal, choices: [] });
     const automatic = wanted ? await client.invoke(agentDelegationActions.prepare, { ...proposal, choices: [wanted] }) : null;
     if (automatic && current.storage_version !== automatic.storage_version) throw new ActionError("actions.conflict", "工作权限已变化，请重新查看");

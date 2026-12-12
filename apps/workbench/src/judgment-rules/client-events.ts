@@ -9,24 +9,31 @@ export const FUNCTIONS_CLIENT_EVENTS_PART = `  const getRule = async (id) => (aw
     criteria: rec.criteria, scene_id: rec.scene_id ?? null, scene_version: rec.scene_version ?? null, scene_provider_id: rec.scene_provider_id ?? null,
     subject_kinds: rec.subject_kinds || [], scene_map: rec.scene_map || {}, action_map: rec.action_map || {},
   }, samples: (rec.samples || []).map((sample) => ({ id: sample.id, label: sample.label, input: sample.input })) });
-  const offerUndo = (deleted) => {
+  const offerUndoAction = (title, message, revert) => {
     const alert = bench.querySelector("template[data-functions-undo-alert]").content.firstElementChild.cloneNode(true);
+    const strong = alert.querySelector("strong");
+    if (strong && title) strong.textContent = title;
     const body = alert.querySelector("p");
-    if (body) body.textContent = globalThis.t.text("workbench.client-events.rule-deleted-name", { name: deleted.name });
+    if (body) body.textContent = message;
     const undo = alert.querySelector("[data-functions-undo-act]");
     undo.addEventListener("click", async () => {
       undo.disabled = true;
       try {
-        const payload = await write("POST", "/api/functions", recreateBody(deleted));
+        await revert();
         undoEl.replaceChildren();
-        await loadList();
-        remember(payload.function);
       } catch (error) {
         undo.disabled = false;
         showNote(error, true);
       }
     });
     undoEl.replaceChildren(alert);
+  };
+  const offerUndo = (deleted) => {
+    offerUndoAction(null, globalThis.t.text("workbench.client-events.rule-deleted-name", { name: deleted.name }), async () => {
+      const payload = await write("POST", "/api/functions", recreateBody(deleted));
+      await loadList();
+      remember(payload.function);
+    });
   };
   bench.addEventListener("molis-work:select-item", (event) => {
     const id = event.detail?.itemId;
@@ -248,11 +255,18 @@ export const FUNCTIONS_CLIENT_EVENTS_PART = `  const getRule = async (id) => (aw
     if (load && sample) sampleText.value = sample.input || "";
     if (remove) {
       const origin = { id: sel.id, revision: editRevision };
+      const removedSample = sample ? { input: sample.input || "", ...(sample.label ? { label: sample.label } : {}) } : null;
       try {
         await saveDraft();
         if (sel?.id !== origin.id) return;
         const payload = await write("POST", "/api/functions/" + encodeURIComponent(origin.id) + "/samples/delete", { sample_id: row.dataset.sampleId });
         remember(payload.function, origin);
+        if (removedSample) {
+          offerUndoAction(globalThis.t.text("common.control.undo"), removedSample.label || removedSample.input, async () => {
+            const restored = await write("POST", "/api/functions/" + encodeURIComponent(origin.id) + "/samples", removedSample);
+            remember(restored.function, { id: origin.id, revision: editRevision });
+          });
+        }
       } catch (error) { if (sel?.id === origin.id) showNote(error, true); }
     }
   });
@@ -289,9 +303,9 @@ export const FUNCTIONS_CLIENT_EVENTS_PART = `  const getRule = async (id) => (aw
         if (error.code === "functions.provider_not_configured" || error.code === "actions.connection_required") {
           const link = document.createElement("a");
           const connection = new URL("/settings/connections", location.origin);
-          connection.searchParams.set("connector", "typesafe");
+          connection.searchParams.set("connector", "model-api");
           const current = page.address();
-          for (const key of ["project", "desktop"]) if (current.searchParams.has(key)) connection.searchParams.set(key, current.searchParams.get(key));
+          if (current.searchParams.has("project")) connection.searchParams.set("project", current.searchParams.get("project"));
           link.href = connection.pathname + connection.search;
           link.textContent = globalThis.t.text("workbench.client-events.connect-judgment-service");
           note.append(document.createTextNode(" "), link);

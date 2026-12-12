@@ -1,3 +1,4 @@
+import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ActionError, bindActionHandler, requireSynchronous, LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AGENT_DELEGATIONS_PROVIDER_ID, agentDelegationActions, type AgentDelegationGrantInput, type AgentDelegationModeInput,
   type AgentDelegationNarrowInput, type AgentDelegationProjection, type AgentDelegationProposal, type AgentDelegationScope,
@@ -27,8 +28,9 @@ function projection(store: WorkDelegationStore, subject: AgentDelegationSubject,
 }
 
 function workAccess(ports: Ports, input: AgentDelegationWorkChoice, caller: ActionExecutionContext, prepare = false) {
-  const user = caller.audience === "user" && caller.actor_kind === "user";
-  const agent = prepare && input.lifetime === "work" && caller.audience === "agent" && caller.actor_kind === "runtime"
+  // The person through a Host entry that names their act (the settings page's work-permission entry), never a bare page call.
+  const user = caller.audience === "user" && isDirectHuman(caller) && caller.user_action !== undefined;
+  const agent = prepare && input.lifetime === "work" && caller.audience === "agent" && caller.principal.kind === "assistant"
     && caller.audit_actor_id === "assistant:" + input.work_id && !!caller.runtime_session_id;
   if (caller.actor_id !== LOCAL_PERSON_ACTOR_ID || caller.delegated_by || !(user || agent)) throw assistantErrors.scope("当前调用不能读取或改变这项工作权限");
   const owner = ports.works(), work = owner.get(caller.actor_id, input.work_id);
@@ -118,11 +120,13 @@ export function keptScopes(current: readonly AgentDelegationScope[], selection: 
 async function change(ports: Ports, offered: AgentDelegationUpdateInput | AgentDelegationModeInput | AgentDelegationNarrowInput, caller: ActionExecutionContext, operation: "change" | "settle" = "change") {
   const input = structuredClone(offered), held = workAccess(ports, input, caller), store = await originalPermissions(ports);
   const state = await store.read(held.subject), row = currentSelection(state);
-  const token = { expected_version: input.expected_version, id: input.id, revision: input.revision };
   const control = changeControl(caller, () => { held.assertCurrent(); held.owner.permissionTransitions.assertWorkPermissionTransitionFree(input.work_id); });
-  if (!state || state.storage_version !== token.expected_version || !row || row.id !== token.id || row.revision !== token.revision) {
+  // Only `grant` retains strict `storage_version` CAS (Decision 88 / P1-06). Narrowing, revoking, tightening mode, and settling
+  // apply against the active selection's live state (still enforcing `row.id` match and strict scope-subset / mode-rank rules).
+  if (!state || !row || row.id !== input.id) {
     throw new ActionError("actions.conflict", "工作权限已变化，请按当前权限重新决定", { details: { current: projection(store, held.subject, state) } });
   }
+  const token = { expected_version: state.storage_version, id: row.id, revision: row.revision };
   if (operation === "settle") return projection(store, held.subject, await store.settle(held.subject, { token, control }));
   if (!("mode" in input)) return projection(store, held.subject, await store.revoke(held.subject, token, control));
   const { scopes, expires_at } = "keep" in input ? { scopes: keptScopes(row.scopes, input.keep), expires_at: input.expires_at }

@@ -1,7 +1,8 @@
+import { reusableInput } from "./prologue-exact-permission.js";
 import type { Effect, EffectOrigin, PolicySnapshot } from "@prologue/sdk";
 import { ActionError, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionClient, AgentActionReviewControl, AgentDelegationActionChoice, ReviewDecisionSource } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { canonicalJsonText, extractActionDelegation, isRecord, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
+import { extractActionDelegation, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { agentErrors } from "../errors.js";
 import { reviewProposalVersion } from "../review-decisions.js";
 import type { WorkDelegationPermission } from "../delegation-permissions.js";
@@ -31,13 +32,12 @@ interface HeldActionReview {
 }
 
 function choiceFor(view: ActionView, input: unknown): AgentDelegationActionChoice | undefined {
-  const action = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+  const action = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
   const result = extractActionDelegation(view.action, input);
   if (result.state === "resolved") return { kind: "objects", action, operations: result.operations.map(row => ({ key: row.key,
     targets: Object.entries(row.targets).map(([key, id]) => ({ key, ids: [id] })) })) };
   if (result.reason !== "undeclared" || !isRecord(input)) return undefined;
-  const exact = canonicalJsonText(input);
-  if (!exact || exact.length > 12_000 || redactSecrets(exact) !== exact) return undefined;
+  if (!reusableInput(input)) return undefined;
   return { kind: "exact", action, input: structuredClone(input) };
 }
 
@@ -106,9 +106,9 @@ export class PrologueActionReviews {
     const work = this.delegation;
     if (work?.permission.mode !== "automatic" || !work.permission.automatic || !original.resolveDelegation) return undefined;
     const facts = await original.resolveDelegation();
-    if (!(facts.provider_installation_generation || facts.mcp_scope) || facts.confirmationRequired()) return undefined;
+    if ((view.provider.kind === "mcp" && !facts.mcp_scope) || facts.confirmationRequired()) return undefined;
     const decided = await work.store.actionDecision(work.permission.subject, {
-      work_epoch: work.permission.work_epoch, view, input, provider_installation_generation: facts.provider_installation_generation,
+      work_epoch: work.permission.work_epoch, view, input,
       mcp_scope: facts.mcp_scope, confirmation_required: false, target_owners: facts.target_owners,
     }, control, work.permission);
     if (decided.decision.state !== "delegation") return undefined;

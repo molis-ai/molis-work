@@ -4,13 +4,13 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test, { type TestContext } from "node:test";
+import test, { after, type TestContext } from "node:test";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
-import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
+import { ChromeHarness, locateTestChrome, type ChromeContext } from "@molis-ai/molis-work-test-kit/browser";
 import { ShelfStore } from "../modules/shelf/dist/store.js";
 import { hashBytes } from "@molis-ai/molis-work-module-shelf";
 import { SHELF_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-module-shelf/surface";
-import { createShelfRouteHandlers } from "@molis-ai/molis-work-module-shelf/surface";
+import { createShelfRouteHandlers, shelfStorePorts } from "@molis-ai/molis-work-module-shelf/surface";
 import { SHELF_STYLES } from "@molis-ai/molis-work-module-shelf/surface";
 import { renderShelfWorkbench } from "@molis-ai/molis-work-module-shelf/surface";
 import { pageText, pageTextScript, withPageText } from "./fixtures/page-text.js";
@@ -18,13 +18,28 @@ import { directShelfActions, ShelfPluginRouteTable, openTestShelfFiles } from ".
 
 // Storage and HTTP handlers are real.
 
+let sharedChromePromise: Promise<{ dir: string; harness: ChromeHarness }> | undefined;
+async function getSharedChrome(executable: string): Promise<ChromeHarness> {
+  sharedChromePromise ??= (async () => {
+    const dir = await mkdtemp(join(tmpdir(), "molis-shelf-chrome-"));
+    const harness = await ChromeHarness.start(dir, { executable, startTimeoutMs: 20_000 });
+    return { dir, harness };
+  })();
+  return (await sharedChromePromise).harness;
+}
+after(async () => {
+  const launched = await sharedChromePromise?.catch(() => undefined);
+  if (!launched) return;
+  try { await launched.harness.close(); } finally { await rm(launched.dir, { recursive: true, force: true }); }
+});
+
 async function openShelfBrowser(t: TestContext) {
   const chrome = locateTestChrome();
   if (!chrome) { t.skip("Chrome is required for Shelf boundary E2E"); return null; }
   const home = await mkdtemp(join(tmpdir(), "shelf-client-boundaries-"));
   const shelf = new ShelfStore(join(home, "plugin-files", "system.shelf"), openTestShelfFiles(home));
   await shelf.admit({ filename: "目录材料.md", bytes: Buffer.from("# Shelf 专用测试页\n"), mime: "text/markdown" });
-  const routes = new ShelfPluginRouteTable(createShelfRouteHandlers({ actions: directShelfActions(shelf) }));
+  const routes = new ShelfPluginRouteTable(createShelfRouteHandlers({ actions: directShelfActions(shelfStorePorts(() => shelf, () => ({ available: false, code: "actions.connection_required", reason: "请先配置 AI 模型" }))) }));
   const requests: string[] = [];
   let delayNextRead: (() => Promise<void>) | undefined;
   let delayNextFile: (() => Promise<void>) | undefined;
@@ -54,7 +69,7 @@ async function openShelfBrowser(t: TestContext) {
     ${pageTextScript("zh", "shelf")}
     ${UI_REQUEST_CLIENT_SCRIPT}
     window.mountShelf=(${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})();
-    window.bootShelf=()=>(${SHELF_CLIENT_FACTORY_SCRIPT})({mountPluginClient:mountShelf,pluginId:'system.shelf',pluginRoute:path=>'/api/platform/shelf'+path,loadMedia:async()=>null,copyText:text=>navigator.clipboard.writeText(text),translate:globalThis.t.text});bootShelf();`;
+    window.bootShelf=()=>(${SHELF_CLIENT_FACTORY_SCRIPT})({root:document.body,mountPluginClient:mountShelf,pluginId:'system.shelf',pluginRoute:path=>'/api/platform/shelf'+path,loadMedia:async()=>null,copyText:text=>navigator.clipboard.writeText(text),translate:globalThis.t.text});bootShelf();`;
   const server = createServer(async (request, response) => {
     const url = new URL(request.url || "/", "http://localhost");
     requests.push(`${request.method} ${url.pathname}`);
@@ -78,9 +93,9 @@ async function openShelfBrowser(t: TestContext) {
       response.writeHead(failure.status, { "content-type": "application/json" }); response.end(JSON.stringify(failure.body));
     }
   });
-  let harness: ChromeHarness | undefined;
+  let context: ChromeContext | undefined;
   t.after(async () => {
-    await harness?.close();
+    await context?.close();
     server.closeAllConnections();
     if (server.listening) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     await rm(home, { recursive: true, force: true });
@@ -88,11 +103,11 @@ async function openShelfBrowser(t: TestContext) {
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address === "object");
   const origin = `http://127.0.0.1:${address.port}`;
-  const browser = await ChromeHarness.start(home, { executable: chrome, startTimeoutMs: 20_000 });
-  harness = browser;
+  const browser = await getSharedChrome(chrome);
+  context = await browser.context();
   const command = <T = unknown>(method: string, params: Record<string, unknown> = {}, sessionId?: string) => browser.command<T>(method, params, sessionId);
-  const target = await command<{ targetId: string }>("Target.createTarget", { url: "about:blank" });
-  const { sessionId } = await command<{ sessionId: string }>("Target.attachToTarget", { targetId: target.targetId, flatten: true });
+  const targetId = await context.createTarget("about:blank");
+  const { sessionId } = await command<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true });
   await command("Page.enable", {}, sessionId);
   const evaluate = async <T = unknown>(expression: string): Promise<T> => {
     const result = await command<{ result: { value: T }; exceptionDetails?: unknown }>("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, sessionId);
@@ -164,6 +179,21 @@ test("Shelf isolated client boundaries use production UI and real file HTTP", { 
   });
 });
 
+test("Decision 91: Shelf pastes a plain-text note that starts with File:", { timeout: 35_000 }, async t => {
+  const browser = await openShelfBrowser(t); if (!browser) return;
+  const { shelf, evaluate, waitFor } = browser;
+  const note = "File: review notes\n\n  Keep this indentation and the ending.";
+  await evaluate(`(() => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', ${JSON.stringify(note)});
+    document.querySelector('[data-shelf=workbench]').dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  })()`);
+  await waitFor("document.querySelector('[data-shelf-preview]').textContent.includes('Keep this indentation and the ending.')");
+  const snapshot = await shelf.snapshot();
+  assert.equal(snapshot.clipboard[0]?.body, note);
+  assert.equal(shelf.readFile(snapshot.materials[0]!.item_id).bytes.toString("utf8"), note);
+});
+
 test("W2-18-SHELF-OPEN-01: a selected clipboard ID opens its body on the mounted page and after remount", { timeout: 35_000 }, async t => {
   const browser = await openShelfBrowser(t); if (!browser) return;
   const { shelf, evaluate, waitFor } = browser;
@@ -202,7 +232,7 @@ test("W2-18-SHELF-CACHE-01: owner edits invalidate same-ID text and an earlier f
   await waitFor("document.querySelector('[data-shelf-preview]').textContent.includes('RETURN_END')");
 });
 
-test("PCSYNC-15: Shelf stale browser draft is retained and cannot overwrite the new full bytes", { timeout: 35_000 }, async t => {
+test("PCSYNC-15: Shelf browser draft typed over a newer owner write is kept in the editor and saved last-write-wins", { timeout: 35_000 }, async t => {
   const browser = await openShelfBrowser(t); if (!browser) return;
   const { shelf, evaluate, waitFor } = browser;
   const original = "# Same prefix\n" + "a".repeat(25_000) + "OLD_TAIL";
@@ -214,13 +244,25 @@ test("PCSYNC-15: Shelf stale browser draft is retained and cannot overwrite the 
   const changed = original.replace("OLD_TAIL", "NEW_TAIL");
   await shelf.writeCopy(item.item_id, changed, hashBytes(shelf.readFile(item.item_id).bytes));
   await evaluate("window.shelfDraft=document.querySelector('[data-shelf-editor]');shelfDraft.value='UNSAVED_BROWSER_DRAFT';shelfDraft.dispatchEvent(new Event('input',{bubbles:true}))");
-  await waitFor("!document.querySelector('[data-shelf-edit-status]').hidden");
-  assert.equal(shelf.readFile(item.item_id).bytes.toString("utf8"), changed);
-  assert.equal(await evaluate("shelfDraft.value"), "UNSAVED_BROWSER_DRAFT");
-  // Finishing/retrying does not silently fetch a new token for the old text.
+  assert.equal(await evaluate("shelfDraft.value"), "UNSAVED_BROWSER_DRAFT", "the owner's write does not replace what the person is typing");
+  // D6 (decision 88): a local save is last-write-wins, so finishing the edit saves the person's draft over the owner's newer bytes.
   await evaluate("document.querySelector('[data-shelf-edit]').click()");
-  await waitFor("!document.querySelector('[data-shelf-edit-status]').hidden");
-  assert.equal(shelf.readFile(item.item_id).bytes.toString("utf8"), changed);
+  await waitFor("!document.querySelector('[data-shelf-editor]') && document.querySelector('[data-shelf-preview]').textContent.includes('UNSAVED_BROWSER_DRAFT')");
+  assert.equal(shelf.readFile(item.item_id).bytes.toString("utf8"), "UNSAVED_BROWSER_DRAFT");
+});
+
+test("Shelf leaves an uneditable copy readable and explains the JSON capacity before opening the editor", { timeout: 35_000 }, async t => {
+  const browser = await openShelfBrowser(t); if (!browser) return;
+  const { shelf, requests, evaluate, waitFor } = browser;
+  const text = "Edit buffer example\n" + "\t".repeat(1_500_000);
+  const item = await shelf.admit({ filename: "large-edit.txt", bytes: Buffer.from(text), mime: "text/plain" });
+  await evaluate(`window.dispatchEvent(new CustomEvent('molis:shelf-refresh',{detail:{item_ids:[${JSON.stringify(item.item_id)}]}}))`);
+  await waitFor("document.querySelector('[data-shelf-preview]').textContent.includes('Edit buffer example')");
+  await evaluate("document.querySelector('[data-shelf-edit]').click()");
+  await waitFor("document.querySelector('[data-shelf-bar-hint]').textContent.includes('JSON')");
+  assert.equal(await evaluate("Boolean(document.querySelector('[data-shelf-editor]'))"), false);
+  assert.ok(!requests.some(request => request === `POST /api/platform/shelf/items/${item.item_id}/edit`));
+  assert.ok(shelf.readFile(item.item_id).bytes.toString("utf8") === text);
 });
 
 // W2'-2 moved admission out of the page (Images calls `shelf.items.admit`), so the window event this guarded is gone; the

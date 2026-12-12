@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { CHART_STYLES, COMPOSITION_BUDGET, COMPOSITION_STYLES, CRAFT_FINISH_CLIENT_SCRIPT, CRAFT_FINISH_STYLES, renderPrimitiveCatalog } from "@molis-ai/molis-work-design-system";
+import { CHART_STYLES, COMPOSITION_STYLES, CRAFT_FINISH_CLIENT_SCRIPT, CRAFT_FINISH_STYLES } from "@molis-ai/molis-work-design-system";
+import { COMPOSITION_BUDGET, renderPrimitiveCatalog } from "@molis-ai/molis-work-design-board";
 import { presentationOwnerHue, renderColumnChart, renderRails, renderShareBar, renderSparkline } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { withPageText } from "./fixtures/page-text.js";
+// The board's words (`resources/locales/catalog/`) are registered by the board's own entry, as when the Host loads it in developer mode.
+import "@molis-ai/molis-work-app-workbench/board";
 
 // The design language the board opens with (specs/workbench-experience-upgrade/spec.md「第一轮：全局设计语言」; DESIGN「Colors → Pairing」,
 // 「Layout → Zones」,「Motion」): what each colour means, which change gets which motion, and a board whose index is read by chapter.
@@ -99,7 +102,7 @@ test("CBC-05 a stage carries the budget it is read against, and the budget is th
   for (const read of limits) assert.deepEqual(read, COMPOSITION_BUDGET);
   assert.deepEqual(COMPOSITION_BUDGET, { boxes: 4, shadows: 10, buttons: 12, chars: 420, colors: 5, sizes: 4 }, "DESIGN「Composition → Budget」");
   for (const limit of Object.values(COMPOSITION_BUDGET)) assert.ok(budget.includes(`<td>≤ ${limit}</td>`), `the table shows ${limit}`);
-  assert.match(source("packages/design-system/src/browser/catalog-budget.ts"), /data-over/u, "a count over its limit is marked");
+  assert.match(source("tooling/design-board/src/browser/catalog-budget.ts"), /data-over/u, "a count over its limit is marked");
 });
 
 test("CBC-06 charts and composed parts are flat and in one ink: no gradient, no glow, no colour of their own", () => {
@@ -167,11 +170,12 @@ test("UXUP-03 one change, one motion: turn, ask and carry are written once, on t
   assert.match(styles, /prefers-reduced-motion: reduce\) \{ \[data-craft-turn\], \[data-craft-ask\] \{ animation: none; \} \}/u);
   for (const name of ["craft-turn", "craft-ask"]) assert.equal(styles.split(`@keyframes ${name} {`).length - 1, 1, `${name} is written once`);
 
-  const script = CRAFT_FINISH_CLIENT_SCRIPT;
-  assert.match(script, /globalThis\.molisCraft = Object\.freeze\(\{ celebrate, land, turn, ask, carry \}\)/u);
-  for (const body of [/const turn = \(node, back\) => \{\s*if \(!node \|\| reduced\(\)\) return;/u, /const ask = \(node\) => \{\s*if \(!node \|\| reduced\(\)\) return;/u]) assert.match(script, body);
-  assert.match(script, /if \(!from \|\| reduced\(\) \|\| typeof document\.startViewTransition !== "function"\) return change\(\);/u,
+  const script = source("packages/design-system/src/browser/craft-finish.ts");
+  assert.match(script, /const craft: MolisCraft = \{ celebrate, land, turn, ask, carry \};\s*window\.molisCraft = Object\.freeze\(craft\);/u);
+  for (const body of [/const turn = \(node: Element \| null, back\?: boolean\) => \{\s*if \(!node \|\| reduced\(\)\) return;/u, /const ask = \(node: Element \| null\) => \{\s*if \(!node \|\| reduced\(\)\) return;/u]) assert.match(script, body);
+  assert.match(script, /if \(!\(from instanceof HTMLElement\) \|\| reduced\(\) \|\| typeof document\.startViewTransition !== "function"\) return change\(\);/u,
     "without view transitions, or with reduced motion, the change simply happens");
+  assert.ok(CRAFT_FINISH_CLIENT_SCRIPT.includes("molisCraft"), "the bundled program publishes window.molisCraft");
 });
 
 test("UXUP-01 UXUP-02 POLISH-79 Home is headed by the project's name, and only the first next step carries the ink-blue button", () => {

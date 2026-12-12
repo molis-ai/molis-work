@@ -27,11 +27,10 @@ export const CODING_STYLES = `
 .coding-directory-back { display:none; }
 .coding-directory { height:100%; min-height:0; }
 .coding-directory .mw-dir__body { min-height:0; }
-[data-coding-workbench]:not([data-coding-detail=true],[data-companion-open=true]) :is(.coding-dialogue,.coding-tools) { display:none; }
-:is([data-coding-detail=true],[data-companion-open=true]) .coding-start { display:none; }
+[data-coding-workbench]:not([data-coding-detail=true]) :is(.coding-dialogue,.coding-tools) { display:none; }
+[data-coding-detail=true] .coding-start { display:none; }
 /* Each face owns the directory column: the session list and its search only show on the sessions face. */
 .coding-directory:not([data-coding-current-face=sessions]) :is(.coding-query,[data-coding-sessions],[data-coding-new],[data-coding-search-toggle]) { display:none; }
-[data-companion-open=true] [data-coding-tools]>:not([data-git-results]):not(.coding-tool-tabs) { display:none; }
 .coding-face-panel { display:flex; flex-direction:column; gap:8px; min-height:0; padding:0 4px; }
 .coding-face-panel[hidden] { display:none; }
 .coding-face-meta, .coding-face-note { margin:0; padding:0 4px; font-size:11px; line-height:16px; }
@@ -223,20 +222,6 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
 .coding-palette-detail { color:var(--muted); font-size:12px; }
 .coding-palette-empty { padding:16px; color:var(--muted); font-size:13px; }
 .coding-palette-foot { margin:0; padding:8px 16px; border-top:1px solid var(--line); color:var(--faint); font-size:11px; }
-/* Syntax colours, from the theme's own tokens so light and dark stay legible without a second palette. */
-.tok-comment { color:var(--faint); font-style:italic; }
-.tok-string { color:var(--green); }
-.tok-number { color:var(--amber); }
-.tok-keyword { color:var(--blue-dark,var(--blue)); font-weight:500; }
-.tok-type { color:color-mix(in srgb,var(--green) 55%,var(--blue)); }
-.tok-function { color:var(--blue); }
-.tok-property { color:color-mix(in srgb,var(--blue) 70%,var(--ink)); }
-.tok-operator { color:var(--muted); }
-.tok-tag { color:var(--blue-dark,var(--blue)); }
-.tok-attribute { color:var(--amber); }
-.tok-inserted { color:var(--green); }
-.tok-deleted { color:var(--red,#c0392b); }
-.tok-meta { color:var(--muted); }
 /* Sessions working together: the receiving session's banner, and the asking session's cards in the results panel. */
 .coding-delegation-banner { display:grid; gap:8px; margin:0 auto 4px; width:min(100%,var(--coding-reading)); padding:12px 16px; border:1px solid color-mix(in srgb,var(--accent,var(--ink)) 25%,var(--line)); border-radius:12px; background:color-mix(in srgb,var(--accent,var(--ink)) 4%,var(--paper)); font-size:13px; }
 .coding-coop-head { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; }
@@ -550,9 +535,9 @@ ${CODING_FOOTNOTE_STYLES}
 [data-coding-change-reader] .mw-diff .mw-diff-before,[data-coding-change-reader] .mw-diff .mw-diff-after { color:var(--faint); }
 [data-coding-change-reader] .mw-diff [data-kind=insert] .mw-diff-sign { color:var(--green); }
 [data-coding-change-reader] .mw-diff [data-kind=delete] .mw-diff-sign { color:var(--red); }
-[data-coding-change-reader] [data-coding-line] { all:unset; box-sizing:border-box; display:block; width:100%; padding-right:4px; border-radius:4px; text-align:right; cursor:pointer; }
-[data-coding-change-reader] [data-coding-line]:hover { background:color-mix(in srgb,var(--blue) 14%,transparent); color:var(--blue); }
-[data-coding-change-reader] [data-coding-line]:focus-visible { outline:var(--focus-stroke); outline-offset:-2px; color:var(--blue); }
+[data-coding-change-reader] [data-line] { all:unset; box-sizing:border-box; display:block; width:100%; padding-right:4px; border-radius:4px; text-align:right; cursor:pointer; }
+[data-coding-change-reader] [data-line]:hover { background:color-mix(in srgb,var(--blue) 14%,transparent); color:var(--blue); }
+[data-coding-change-reader] [data-line]:focus-visible { outline:var(--focus-stroke); outline-offset:-2px; color:var(--blue); }
 [data-coding-change-reader] li[data-coding-commented] { box-shadow:inset 3px 0 0 var(--blue); }
 .coding-change-feedback { position:sticky; bottom:0; z-index:1; display:grid; gap:8px; margin-top:auto; padding:12px 12px 16px 24px; border-top:1px solid var(--line); background:var(--paper); }
 .coding-change-feedback > header { display:flex; align-items:baseline; gap:8px; }
@@ -575,7 +560,7 @@ ${CODING_FOOTNOTE_STYLES}
   .coding-change-head { padding:12px 8px 12px 16px; }
   .coding-change-actions .mw-btn,.coding-change-write { min-height:44px; }
   .coding-change-actions .coding-change-close { width:44px; }
-  [data-coding-change-reader] [data-coding-line] { min-height:32px; line-height:32px; }
+  [data-coding-change-reader] [data-line] { min-height:32px; line-height:32px; }
   .coding-change-feedback-foot { flex-direction:column; align-items:stretch; }
 }
 @media (prefers-reduced-motion:no-preference) {
@@ -697,6 +682,10 @@ dialog.mw-dialog--form[data-coding-integration-dialog] > .mw-form { max-height:m
   dialog.mw-dialog--form[data-coding-integration-dialog] > .mw-form { max-height:calc(100dvh - 32px); }
 }
 dialog[data-coding-integration-dialog] .mw-form__body { grid-template-columns:minmax(0,1fr); }
+/* Long repository paths and translated controls must fit the worktree dialog at phone widths. */
+dialog[data-coding-writer-directories-dialog] :is(.mw-dialog__shell,.mw-form__body) { min-width:0; grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere; }
+dialog[data-coding-writer-directories-dialog] .mw-form__body > * { min-width:0; }
+dialog[data-coding-writer-directories-dialog] .mw-form__footer { flex-wrap:wrap; }
 [data-coding-integration-files] > .coding-material > * { min-width:0; max-width:100%; }
 .coding-integration-diff { margin-top:8px; }
 .coding-integration-diff > summary { cursor:pointer; font-size:12px; color:var(--muted); }

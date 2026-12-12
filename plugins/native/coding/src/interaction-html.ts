@@ -6,12 +6,12 @@ import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/servic
 import { actionCardView, type ActionCard } from "@molis-ai/molis-work-plugin-sdk";
 import { codingFollowUps, type CodingFollowUpRun } from "./next-steps.js";
 import { codingText } from "./words.js";
-import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillPick } from "@molis-ai/molis-work-contracts/services/skills";
-import { skillRefKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
+import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { renderSkillLine } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-type SkillFacts = { ref?: { run_id?: string }; frozen?: { skills?: Array<{ ref: SkillRef; name: string; origin: string; named: boolean }> }; skill_reads?: Array<{ ref: SkillRef; name: string }> };
+type SkillFacts = { ref?: { run_id?: string }; frozen?: { skills?: Array<{ ref: SkillSelection; name: string; origin: string; named: boolean }> }; skill_reads?: Array<{ ref: SkillSelection; name: string }> };
 
 /**
  * The Skills one round used (SKL-11): the catalog Skills it was started with (the person's choice for it), then those it read of its
@@ -19,8 +19,8 @@ type SkillFacts = { ref?: { run_id?: string }; frozen?: { skills?: Array<{ ref: 
  */
 export function roundSkillPicks(run: SkillFacts): SkillPick[] {
   const named = (run.frozen?.skills ?? []).filter(skill => skill.origin === "catalog").map(skill => ({ ref: skill.ref, name: skill.name, picked: "named" as const }));
-  const keys = new Set(named.map(pick => skillRefKey(pick.ref)));
-  return [...named, ...(run.skill_reads ?? []).filter(read => !keys.has(skillRefKey(read.ref))).map(read => ({ ref: read.ref, name: read.name, picked: "auto" as const }))];
+  const keys = new Set(named.map(pick => skillSelectionKey(pick.ref)));
+  return [...named, ...(run.skill_reads ?? []).filter(read => !keys.has(skillSelectionKey(read.ref))).map(read => ({ ref: read.ref, name: read.name, picked: "auto" as const }))];
 }
 
 type RoundsBody = { runs?: Array<CodingFollowUpRun & SkillFacts & { turns?: unknown; awaiting_input?: AgentPendingQuestion[]; cards?: Array<ActionCard & { run_id?: string }> }> };

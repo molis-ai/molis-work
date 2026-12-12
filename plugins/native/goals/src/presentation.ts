@@ -1,7 +1,8 @@
+import { bindPresentationOverviewHandler } from "@molis-ai/molis-work-plugin-sdk";
 import { affectsGoalSlices } from "./contract/goal-action-definition.js";
 import { bindActionHandler, defineItemCreateAction, defineItemNextAction, type ActionHandlerBinding, type WorkItemNextStep } from "@molis-ai/molis-work-contracts/platform/actions";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction, PRESENTATION_LIMITS,
+import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction,
   type PresentationDeclaration, type PresentationOutline, type PresentationOutlineNode, type PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { goalEntryActions } from "./contract/goal-actions.js";
 import type { CreateGoalIntentResult } from "./contract/goals.js";
@@ -9,20 +10,21 @@ import type { GoalRecord, GoalsQueryApi } from "./contract/goals.js";
 import type { GoalEventApplication } from "./goal-event-application.js";
 import type { GoalEventStateView } from "./contract/goal-events.js";
 import { goalEventWorkStatuses } from "./contract/goal-event-state.js";
+import type { GoalsPresentationBatchReader } from "./module/presentation-read.js";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 
-const values = definePresentationValuesAction("goals.presentation.values", 1, ["goal"], "目标显示字段", ["goals:read"]);
-const overview = definePresentationOverviewAction("goals.presentation.overview", 1, "目标首页概况", ["goals:read"]);
-const { capability_id, version } = goalEntryActions.create;
-const start = { capability_id, version };
+const values = definePresentationValuesAction("goals.presentation.values", ["goal"], "目标显示字段", ["goals:read"]);
+const overview = definePresentationOverviewAction("goals.presentation.overview", "目标首页概况", ["goals:read"]);
+const { capability_id } = goalEntryActions.create;
+const start = { capability_id };
 /**
  * A Goal can become a work item on the mainline (specs/work-mainline/contract-design.md §4): 「建成目标」 makes one through Goals' own
  * create, keyed by the mainline's request id so a retry makes one; the next step is the Goal's own answer, read in one call for many.
  */
-const itemCreate = affectsGoalSlices(defineItemCreateAction("goals.items.create", 1, { kind: "goal", title: "建成目标",
+const itemCreate = affectsGoalSlices(defineItemCreateAction("goals.items.create", { kind: "goal", title: "建成目标",
   description: "按给出的名字新建一个目标，供主线把它设为事项；同一请求 id 只建一个。", permissions: ["goals:write"] }), "home", "search", "mainline");
-const itemNext = defineItemNextAction("goals.items.next", 1, { kind: "goal", title: "目标的下一步",
+const itemNext = defineItemNextAction("goals.items.next", { kind: "goal", title: "目标的下一步",
   description: "一次读出多个目标各自的下一步：等你定的事或进展里写的下一步（要求在平台的要求栏里）；已完成或已取消的没有下一步。只读。", permissions: ["goals:read"] });
 export const goalsPresentationActions = [values, overview, itemCreate, itemNext];
 
@@ -36,9 +38,9 @@ export const goalsPresentation = {
     forms: { chip: { fields: ["title"] }, row: { fields: ["title", "status", "updated_at"] },
       card: { fields: ["title", "status", "updated_at", "summary"] }, peek: { fields: ["title", "status", "updated_at", "summary"] } },
     text: { lines: ["title", "status", "updated_at", "summary"] },
-    item: { create: `${itemCreate.capability_id}@${itemCreate.version}`, next: `${itemNext.capability_id}@${itemNext.version}` },
+    item: { create: `${itemCreate.capability_id}`, next: `${itemNext.capability_id}` },
   }],
-  overview: { capability_id: overview.capability_id, version: overview.version, start: [start] },
+  overview: { capability_id: overview.capability_id, start: [start] },
 } as const satisfies PresentationDeclaration;
 
 const currentGoal = (goal: GoalRecord | null | undefined): goal is GoalRecord => !!goal && !goal.trashed_at && !goal.archived_at;
@@ -77,39 +79,58 @@ function goalsOutline(projectId: string, query: Pick<GoalsQueryApi, "listRelatio
   const tops = goals.filter(goal => !child.has(goal.goal_id)).sort((a, b) => Number(open(b)) - Number(open(a)) || recent(a, b));
   const nodes: PresentationOutlineNode[] = [];
   for (const top of tops) {
-    if (nodes.length >= PRESENTATION_LIMITS.outline_nodes) break;
+    if (nodes.length >= 12) break;
     const own = (parts.get(top.goal_id) ?? []).sort((a, b) => a.created_at.localeCompare(b.created_at) || a.goal_id.localeCompare(b.goal_id));
     const counted = own.filter(goal => status.get(goal.goal_id) !== "cancelled");
     nodes.push({ subject: { kind: "goal", id: top.goal_id }, depth: 0,
       ...(counted.length ? { progress: { done: counted.filter(goal => status.get(goal.goal_id) === "completed").length, total: counted.length } } : {}) });
-    for (const part of own.slice(0, PRESENTATION_LIMITS.outline_nodes - nodes.length)) nodes.push({ subject: { kind: "goal", id: part.goal_id }, depth: 1 });
+    for (const part of own.slice(0, 12 - nodes.length)) nodes.push({ subject: { kind: "goal", id: part.goal_id }, depth: 1 });
   }
   return { title: { key: "goals.presentation.outline-title" }, nodes };
 }
 
 export function createGoalsPresentationHandlers(projectId: string, query: Pick<GoalsQueryApi, "getGoal" | "listGoals" | "listRelations">,
-  events: Pick<GoalEventApplication, "readState" | "readWorkStatus">, read: <T>(body: () => T) => T, ready: Promise<void>, acceptance: ReadGoalAcceptance) {
+  events: Pick<GoalEventApplication, "readState" | "readWorkStatus">, read: <T>(body: () => T) => T, ready: Promise<void>, acceptance: ReadGoalAcceptance,
+  batch?: GoalsPresentationBatchReader) {
   return [
     bindPresentationValuesHandler(values, async (input, caller) => {
       await ready;
       caller.signal?.throwIfAborted();
-      const views = await acceptance(caller, input.subjects.filter(subject => subject.kind === "goal").map(subject => subject.id));
-      return read(() => ({ items: input.subjects.filter(subject => subject.kind === "goal").map((subject): PresentationValueItem => {
-        const goal = query.getGoal(projectId, subject.id);
-        if (!currentGoal(goal)) return { subject, revision: "0", state: "deleted" };
-        const state = events.readState(projectId, goal.goal_id);
-        return { subject, revision: `${goal.updated_at}:${state.goal_event_cursor}`, state: "ok",
-          values: { title: goal.title, status: goalAcceptanceStatus(goalPresentationStatus(state), views?.get(goal.goal_id)), updated_at: goal.updated_at, summary: state.progress_summary?.summary || goal.outcome } };
-      }) }));
+      const goalSubjects = input.subjects.filter(subject => subject.kind === "goal");
+      const wantsStatus = input.fields.includes("status");
+      const wantsSummary = input.fields.includes("summary");
+      const views = wantsStatus && goalSubjects.length ? await acceptance(caller, goalSubjects.map(subject => subject.id)) : undefined;
+      return read(() => {
+        if (batch) {
+          const rows = batch.readValues(projectId, goalSubjects.map(subject => subject.id), wantsSummary);
+          return { items: goalSubjects.map((subject): PresentationValueItem => {
+            const row = rows.get(subject.id);
+            if (!row) return { subject, revision: "0", state: "deleted" };
+            const status: GoalPresentationStatus = row.has_pending_decision ? "pending_decision" : row.work_status;
+            return { subject, revision: `${row.updated_at}:${row.goal_event_cursor}`, state: "ok",
+              values: { title: row.title, status: goalAcceptanceStatus(status, views?.get(row.goal_id)), updated_at: row.updated_at, summary: row.progress_summary || row.outcome } };
+          }) };
+        }
+        return { items: goalSubjects.map((subject): PresentationValueItem => {
+          const goal = query.getGoal(projectId, subject.id);
+          if (!currentGoal(goal)) return { subject, revision: "0", state: "deleted" };
+          const state = events.readState(projectId, goal.goal_id);
+          return { subject, revision: `${goal.updated_at}:${state.goal_event_cursor}`, state: "ok",
+            values: { title: goal.title, status: goalAcceptanceStatus(goalPresentationStatus(state), views?.get(goal.goal_id)), updated_at: goal.updated_at, summary: state.progress_summary?.summary || goal.outcome } };
+        }) };
+      });
     }),
-    bindActionHandler(overview, async (_input, caller) => {
+    bindPresentationOverviewHandler(overview, 50, async (_input, caller) => {
       await ready;
       caller.signal?.throwIfAborted();
       return read(() => {
         // The Goals and each one's state are read once; the count, the recent few and the tree are all made of that one reading.
         const all = query.listGoals(projectId).filter(currentGoal);
-        const status = new Map(all.map(goal => [goal.goal_id, events.readWorkStatus(projectId, goal.goal_id)]));
-        const recent = [...all].sort((a, b) => b.updated_at.localeCompare(a.updated_at) || a.goal_id.localeCompare(b.goal_id)).slice(0, PRESENTATION_LIMITS.overview_subjects);
+        const batchStatus = batch ? batch.readWorkStatuses(projectId) : null;
+        const status = batchStatus
+          ? new Map(all.map(goal => [goal.goal_id, batchStatus.get(goal.goal_id) ?? "open"]))
+          : new Map(all.map(goal => [goal.goal_id, events.readWorkStatus(projectId, goal.goal_id)]));
+        const recent = [...all].sort((a, b) => b.updated_at.localeCompare(a.updated_at) || a.goal_id.localeCompare(b.goal_id)).slice(0, 5);
         const outline = goalsOutline(projectId, query, all, status);
         const number = (name: string, value: number) => ({ name, kind: "number" as const, number: value });
         const open = all.filter(goal => status.get(goal.goal_id) === "open").length;
@@ -123,16 +144,16 @@ export function createGoalsPresentationHandlers(projectId: string, query: Pick<G
 /** The next step of a Goal: what it waits on the person to decide, else what its progress says comes next. Its requirements are the platform's. */
 export function goalNextStep(state: Pick<GoalEventStateView, "work_status" | "pending_decisions" | "progress_summary">): WorkItemNextStep | null {
   if (state.work_status === "completed" || state.work_status === "cancelled") return null;
-  const clip = (value: string) => value.trim().slice(0, 200);
   const asked = state.pending_decisions[0];
-  if (asked) return { text: clip(asked.question), waiting_on: uiText.text("goals.items.waiting-decision") };
-  const next = state.progress_summary?.next_step?.trim();
-  return next ? { text: clip(next), ...(state.progress_summary?.next_actor?.trim() ? { waiting_on: clip(state.progress_summary.next_actor) } : {}) } : null;
+  if (asked) return { text: asked.question.trim(), waiting_on: uiText.text("goals.items.waiting-decision") };
+  const next = state.progress_summary?.next_step?.trim(), actor = state.progress_summary?.next_actor?.trim();
+  return next ? { text: next, ...(actor ? { waiting_on: actor } : {}) } : null;
 }
 
 /** The two item parts: 「建成目标」 through the create handler Goals already has, and the next step of many Goals in one read. */
 export function createGoalItemHandlers(projectId: string, create: ActionHandlerBinding, query: Pick<GoalsQueryApi, "getGoal">,
-  events: Pick<GoalEventApplication, "readState">, read: <T>(body: () => T) => T, ready: Promise<void>): ActionHandlerBinding[] {
+  events: Pick<GoalEventApplication, "readState">, read: <T>(body: () => T) => T, ready: Promise<void>,
+  batch?: GoalsPresentationBatchReader): ActionHandlerBinding[] {
   return [
     bindActionHandler(itemCreate, async (input, caller) => {
       const result = await create.handle(caller, { title: input.name, idempotency_key: input.request_id }) as CreateGoalIntentResult;
@@ -141,10 +162,26 @@ export function createGoalItemHandlers(projectId: string, create: ActionHandlerB
     bindActionHandler(itemNext, async (input, caller) => {
       await ready;
       caller.signal?.throwIfAborted();
-      return read(() => ({ items: input.subjects.filter(subject => subject.kind === "goal").map(subject => {
-        const goal = query.getGoal(projectId, subject.id);
-        return { subject, next: currentGoal(goal) ? goalNextStep(events.readState(projectId, goal.goal_id)) : null };
-      }) }));
+      return read(() => {
+        const subjects = input.subjects.filter(subject => subject.kind === "goal");
+        if (batch) {
+          const states = batch.readCollectionStates(projectId, subjects.map(subject => subject.id));
+          return { items: subjects.map(subject => {
+            const goal = query.getGoal(projectId, subject.id);
+            const row = currentGoal(goal) ? states.get(goal.goal_id) : undefined;
+            if (!row || row.work_status === "completed" || row.work_status === "cancelled") return { subject, next: null };
+            if (row.pending_decision_question !== null) {
+              return { subject, next: { text: row.pending_decision_question.trim(), waiting_on: uiText.text("goals.items.waiting-decision") } };
+            }
+            const next = row.progress_next_step?.trim(), actor = row.progress_next_actor?.trim();
+            return { subject, next: next ? { text: next, ...(actor ? { waiting_on: actor } : {}) } : null };
+          }) };
+        }
+        return { items: subjects.map(subject => {
+          const goal = query.getGoal(projectId, subject.id);
+          return { subject, next: currentGoal(goal) ? goalNextStep(events.readState(projectId, goal.goal_id)) : null };
+        }) };
+      });
     }),
   ];
 }

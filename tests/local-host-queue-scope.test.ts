@@ -9,7 +9,7 @@ import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-c
  * parent would deadlock. A concurrent action runs beside the line and does not hold it: whatever serial action it calls
  * waits its turn like any other, instead of overtaking the operation that does hold the line.
  */
-const definition = (id: string, scope: "project" | "home", concurrent = false): ActionDefinition => ({ capability_id: id, version: 1, operation: "command",
+const definition = (id: string, scope: "project" | "home", concurrent = false): ActionDefinition => ({ capability_id: id, operation: "command",
   action: { title: id, description: id, kind: "operation", effect: "local_write", scope, ...(concurrent ? { scheduling: "concurrent" as const } : {}),
     audiences: ["user"], permissions: [], subject_kinds: [], input_schema: { type: "object" } } });
 const settle = (milliseconds = 40) => new Promise(resolve => setTimeout(resolve, milliseconds));
@@ -26,10 +26,10 @@ test("a serial action a concurrent action calls waits behind the operation that 
   host.actionRegistry(reference).registerProvider({ provider: { provider_id: "fixture", title: "Fixture", kind: "system" }, definitions: [edit, save, draft],
     handlers: [
       // A serial read-modify-write that awaits between its read and its write, relying on the project line for exclusivity.
-      { capability_id: edit.capability_id, version: 1, handle: async context => { const read = value; log.push(`edit read ${read}`); editEntered.resolve(); await gate.promise; await context.beforeEffect(); value = read + 1; log.push(`edit wrote ${value}`); return {}; } },
-      { capability_id: save.capability_id, version: 1, handle: async context => { const read = value; log.push(`save read ${read}`); await context.beforeEffect(); value = read + 10; log.push(`save wrote ${value}`); return {}; } },
+      { capability_id: edit.capability_id, handle: async context => { const read = value; log.push(`edit read ${read}`); editEntered.resolve(); await gate.promise; await context.beforeEffect(); value = read + 1; log.push(`edit wrote ${value}`); return {}; } },
+      { capability_id: save.capability_id, handle: async context => { const read = value; log.push(`save read ${read}`); await context.beforeEffect(); value = read + 10; log.push(`save wrote ${value}`); return {}; } },
       // A concurrent action (it waits for a model) that then saves through the same project client.
-      { capability_id: draft.capability_id, version: 1, handle: async () => { await editEntered.promise; log.push("draft returned from the model");
+      { capability_id: draft.capability_id, handle: async () => { await editEntered.promise; log.push("draft returned from the model");
         await client.invoke(caller, save, {}); log.push("draft saved"); return {}; } },
     ] });
   try {
@@ -51,7 +51,7 @@ test("a serial action a concurrent action calls waits behind the operation that 
 test("B103-04 a pure read does not wait behind a command that holds the project line; a query that writes, and every command, still do", async () => {
   const host = new LocalHost<{}>({ runtimeFactory: { open: () => ({}), close: () => {} } });
   const reference = { project_id: "p1", storage_key: "memory:p1" };
-  const query = (id: string, effect?: "local_write"): ActionDefinition => ({ capability_id: id, version: 1, operation: "query",
+  const query = (id: string, effect?: "local_write"): ActionDefinition => ({ capability_id: id, operation: "query",
     action: { title: id, description: id, kind: "query", effect: "read", scope: "project", ...(effect ? { effect } : {}), audiences: ["user"], permissions: [], subject_kinds: [], input_schema: { type: "object" } } });
   const edit = definition("fixture.edit", "project"), read = query("fixture.read"), marks = query("fixture.marks", "local_write"), touch = definition("fixture.touch", "project");
   const gate = Promise.withResolvers<void>(), editEntered = Promise.withResolvers<void>();
@@ -61,11 +61,11 @@ test("B103-04 a pure read does not wait behind a command that holds the project 
   const caller: ActionCallContext = { actor_id: "u", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
   host.actionRegistry(reference).registerProvider({ provider: { provider_id: "fixture", title: "Fixture", kind: "system" }, definitions: [edit, read, marks, touch],
     handlers: [
-      { capability_id: edit.capability_id, version: 1, handle: async context => { log.push("edit entered"); editEntered.resolve(); await gate.promise; await context.beforeEffect();
+      { capability_id: edit.capability_id, handle: async context => { log.push("edit entered"); editEntered.resolve(); await gate.promise; await context.beforeEffect();
         value = 1; const nested = await client.invoke(caller, read, {}); log.push(`edit read ${JSON.stringify(nested)} on its line`); return {}; } },
-      { capability_id: read.capability_id, version: 1, handle: () => { log.push(`read ${value}`); return { value }; } },
-      { capability_id: marks.capability_id, version: 1, handle: () => { log.push("marks"); return {}; } },
-      { capability_id: touch.capability_id, version: 1, handle: () => { log.push("touch"); return {}; } },
+      { capability_id: read.capability_id, handle: () => { log.push(`read ${value}`); return { value }; } },
+      { capability_id: marks.capability_id, handle: () => { log.push("marks"); return {}; } },
+      { capability_id: touch.capability_id, handle: () => { log.push("touch"); return {}; } },
     ] });
   try {
     const editing = client.invoke(caller, edit, {});
@@ -91,9 +91,9 @@ test("nested calls under an operation that holds the line still run on it: seria
   const log: string[] = [];
   host.actionRegistry(reference).registerProvider({ provider: { provider_id: "fixture", title: "Fixture", kind: "system" }, definitions: [outer, middle, inner],
     handlers: [
-      { capability_id: outer.capability_id, version: 1, handle: async () => { log.push("outer"); await client.invoke(caller, middle, {}); log.push("outer done"); return {}; } },
-      { capability_id: middle.capability_id, version: 1, handle: async () => { log.push("middle"); await client.invoke(caller, inner, {}); return {}; } },
-      { capability_id: inner.capability_id, version: 1, handle: () => { log.push("inner"); return {}; } },
+      { capability_id: outer.capability_id, handle: async () => { log.push("outer"); await client.invoke(caller, middle, {}); log.push("outer done"); return {}; } },
+      { capability_id: middle.capability_id, handle: async () => { log.push("middle"); await client.invoke(caller, inner, {}); return {}; } },
+      { capability_id: inner.capability_id, handle: () => { log.push("inner"); return {}; } },
     ] });
   try {
     await Promise.race([client.invoke(caller, outer, {}), settle(2_000).then(() => { throw new Error("queued behind itself"); })]);
@@ -113,9 +113,9 @@ test("the Home line is held the same way: a concurrent Home action cannot overta
   const caller: ActionCallContext = { actor_id: "u", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
   host.actionRegistry().registerProvider({ provider: { provider_id: "20d3bb94-22c5-41ab-9d67-4b3bae9811b0", title: "Fixture", kind: "system" }, definitions: [edit, save, draft],
     handlers: [
-      { capability_id: edit.capability_id, version: 1, handle: async () => { log.push("edit"); editEntered.resolve(); await gate.promise; log.push("edit done"); return {}; } },
-      { capability_id: save.capability_id, version: 1, handle: () => { log.push("save"); return {}; } },
-      { capability_id: draft.capability_id, version: 1, handle: async () => { await editEntered.promise; await home.invoke(caller, save, {}); return {}; } },
+      { capability_id: edit.capability_id, handle: async () => { log.push("edit"); editEntered.resolve(); await gate.promise; log.push("edit done"); return {}; } },
+      { capability_id: save.capability_id, handle: () => { log.push("save"); return {}; } },
+      { capability_id: draft.capability_id, handle: async () => { await editEntered.promise; await home.invoke(caller, save, {}); return {}; } },
     ] });
   try {
     const editing = home.invoke(caller, edit, {});
@@ -132,7 +132,7 @@ test("the Home line is held the same way: a concurrent Home action cannot overta
 test("HomeLine and project-catalog pure reads run beside a held Home command; write queries, commands, and forged references still wait", async () => {
   const host = new LocalHost<{}>({ runtimeFactory: { open: () => ({}), close: () => {} } });
   const reference = { project_id: "p1", storage_key: "memory:p1" };
-  const query = (id: string, scope: "home" | "project", effect?: "local_write"): ActionDefinition => ({ capability_id: id, version: 1, operation: "query",
+  const query = (id: string, scope: "home" | "project", effect?: "local_write"): ActionDefinition => ({ capability_id: id, operation: "query",
     action: { title: id, description: id, kind: "query", effect: "read", scope, ...(effect ? { effect } : {}), audiences: ["user"], permissions: [], subject_kinds: [], input_schema: { type: "object" } } });
   const edit = definition("fixture.home.edit", "home"), read = query("fixture.home.read", "home"), marks = query("fixture.home.marks", "home", "local_write"), touch = definition("fixture.home.touch", "home");
   const slowRead = query("fixture.home.slow_read", "home");
@@ -148,32 +148,32 @@ test("HomeLine and project-catalog pure reads run beside a held Home command; wr
   const projectCaller: ActionCallContext = { actor_id: "u", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
   host.actionRegistry().registerProvider({ provider: { provider_id: "20d3bb94-22c5-41ab-9d67-4b3bae9811b0", title: "Fixture", kind: "system" }, definitions: [edit, read, marks, touch, slowRead],
     handlers: [
-      { capability_id: edit.capability_id, version: 1, handle: async () => {
+      { capability_id: edit.capability_id, handle: async () => {
         log.push("edit entered"); editEntered.resolve(); await gate.promise;
         value = 1;
         const nested = await home.invoke(homeCaller, read, {});
         log.push(`edit nested ${JSON.stringify(nested)}`);
         return {};
       } },
-      { capability_id: read.capability_id, version: 1, handle: () => { log.push(`read ${value}`); return { value }; } },
-      { capability_id: marks.capability_id, version: 1, handle: () => { log.push("marks"); return {}; } },
-      { capability_id: touch.capability_id, version: 1, handle: () => { log.push("touch"); return {}; } },
-      { capability_id: slowRead.capability_id, version: 1, handle: async () => { slowEntered.resolve(); await slowGate.promise; slowFinished = true; return { done: true }; } },
+      { capability_id: read.capability_id, handle: () => { log.push(`read ${value}`); return { value }; } },
+      { capability_id: marks.capability_id, handle: () => { log.push("marks"); return {}; } },
+      { capability_id: touch.capability_id, handle: () => { log.push("touch"); return {}; } },
+      { capability_id: slowRead.capability_id, handle: async () => { slowEntered.resolve(); await slowGate.promise; slowFinished = true; return { done: true }; } },
     ] });
   host.actionRegistry(undefined, "project-catalog").registerProvider({ provider: { provider_id: "535e286e-5095-4c32-9efc-58ff7fd48378", title: "Catalog", kind: "system" }, definitions: [catalogRead, catalogWrite],
     handlers: [
-      { capability_id: catalogRead.capability_id, version: 1, handle: () => { log.push(`catalog.read ${value}`); return { value }; } },
-      { capability_id: catalogWrite.capability_id, version: 1, handle: () => { log.push("catalog.write"); return {}; } },
+      { capability_id: catalogRead.capability_id, handle: () => { log.push(`catalog.read ${value}`); return { value }; } },
+      { capability_id: catalogWrite.capability_id, handle: () => { log.push("catalog.write"); return {}; } },
     ] });
   try {
     const editing = home.invoke(homeCaller, edit, {});
     await editEntered.promise;
     const marking = home.invoke(homeCaller, marks, {});
     // Forging `operation: "query"` on a registered command reference must never bypass serial HomeLine ordering.
-    const forgedTouch = home.invoke(homeCaller, { capability_id: touch.capability_id, version: 1, operation: "query" } as never, {});
-    const catalogWriting = catalog.invoke(projectCaller, { capability_id: catalogWrite.capability_id, version: 1, provider_id: "535e286e-5095-4c32-9efc-58ff7fd48378" }, {});
+    const forgedTouch = home.invoke(homeCaller, { capability_id: touch.capability_id, operation: "query" } as never, {});
+    const catalogWriting = catalog.invoke(projectCaller, { capability_id: catalogWrite.capability_id, provider_id: "535e286e-5095-4c32-9efc-58ff7fd48378" }, {});
     assert.deepEqual(await home.invoke(homeCaller, read, {}), { value: 0 }, "Home pure read answers beside the held Home command");
-    assert.deepEqual(await catalog.invoke(projectCaller, { capability_id: catalogRead.capability_id, version: 1, provider_id: "535e286e-5095-4c32-9efc-58ff7fd48378" }, {}), { value: 0 }, "project-catalog pure read answers beside the held Home command");
+    assert.deepEqual(await catalog.invoke(projectCaller, { capability_id: catalogRead.capability_id, provider_id: "535e286e-5095-4c32-9efc-58ff7fd48378" }, {}), { value: 0 }, "project-catalog pure read answers beside the held Home command");
     await settle();
     assert.deepEqual(log, ["edit entered", "read 0", "catalog.read 0"], "write-effect queries and commands still wait behind the held Home command");
     gate.resolve();
@@ -213,9 +213,9 @@ for (const [place, judgeIsConcurrent] of [["project", true], ["home", true], ["p
     const client = place === "project" ? host.actionClient(reference) : host.homeActionClient();
     registry.registerProvider({ provider: { provider_id: "fixture", title: "Fixture", kind: "plugin" }, definitions: [judge, ping, trigger],
       handlers: [
-        { capability_id: judge.capability_id, version: 1, handle: async () => { asked.resolve(); await gate.promise; return 3; } },
-        { capability_id: ping.capability_id, version: 1, handle: () => ({ pong: true }) },
-        { capability_id: trigger.capability_id, version: 1, handle: async () => { await scenes.runScene(caller, scene, "binding", {}); return {}; } },
+        { capability_id: judge.capability_id, handle: async () => { asked.resolve(); await gate.promise; return 3; } },
+        { capability_id: ping.capability_id, handle: () => ({ pong: true }) },
+        { capability_id: trigger.capability_id, handle: async () => { await scenes.runScene(caller, scene, "binding", {}); return {}; } },
       ],
       scenes: [scene as never], scene_handlers: [{ ...scene, bindings: () => saved ? [saved as never] : [], bind: (_caller: unknown, binding: unknown) => { saved = binding; },
         consume: () => { consumed++; return "applied"; } } as never] });

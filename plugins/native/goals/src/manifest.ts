@@ -1,9 +1,8 @@
 import { goalApprovalOutcomes, goalSectionsDeclaration, goalSectionsTracking } from "./sync-sections.js";
-import { PLUGIN_ATTENTION_READ_PERMISSION, PLUGIN_ATTENTION_WRITE_PERMISSION, PLUGIN_CONTEXT_LEDGER_READ_PERMISSION, PLUGIN_CONTEXT_LEDGER_WRITE_PERMISSION, PROJECT_JOURNAL_PERMISSION, type PluginManifest, type PluginRouteDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { ATTENTION_SYNC_COLLECTION, PLUGIN_ATTENTION_READ_PERMISSION, PLUGIN_ATTENTION_WRITE_PERMISSION, PLUGIN_CONTEXT_LEDGER_READ_PERMISSION, PLUGIN_CONTEXT_LEDGER_WRITE_PERMISSION, PROJECT_JOURNAL_PERMISSION, type PluginManifest, type PluginRouteDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { GOALS_TREE_UI_CONTRIBUTION_ID } from "./tree-ui.js";
 import { GOALS_ACTIONS } from "./actions.js";
-import { goalsDemoSeedAction } from "./demo-seed.js";
-import { GOALS_PROJECT_DATABASE } from "./project-database.js";
+import { GOALS_DATABASE } from "./project-database.js";
 import { goalsPresentation, goalsPresentationActions } from "./presentation.js";
 import { GOALS_PAGE_ROUTES } from "./page-routes.js";
 import { GOALS_STAGE_CONTRIBUTION_ID, GOALS_UI_HELP } from "./page/workbench-stage.js";
@@ -11,7 +10,7 @@ import { GOALS_STAGE_CONTRIBUTION_ID, GOALS_UI_HELP } from "./page/workbench-sta
 import { GOALS_PLUGIN_ID, GOALS_TEXT_PREFIX } from "./identity.js";
 import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT } from "./manifest-action-text.js";
-import { ACCEPTANCE_READ_PERMISSION, ACCEPTANCE_REPORT_PERMISSION, acceptanceActions } from "@molis-ai/molis-work-contracts/modules/acceptance";
+import { ACCEPTANCE_READ_PERMISSION, ACCEPTANCE_REPORT_PERMISSION } from "@molis-ai/molis-work-contracts/modules/acceptance";
 export { GOALS_PLUGIN_ID };
 /** What the project database stores for this Plugin. */
 export const GOALS_PROJECT_PLUGIN_ID = "goals";
@@ -48,15 +47,14 @@ const GOALS_ROUTES: PluginRouteDeclaration[] = [
 ];
 
 /**
- * Declarative placement for the built-in Goals plugin (`project_runtime` via Plugin Runtime).
+ * Declarative placement for the built-in Goals plugin (started by the Plugin Runtime from `registration` in src/registration.ts; its pages are the `workbench` export beside it).
  */
 export const goalsManifest: PluginManifest = {
   plugin_uuid: GOALS_PLUGIN_ID,
-  version: "0.1.0",
   name: "Goals",
   summary: "确定目标，推进工作，留下结果。", summary_text: { key: "goals.directory.summary" },
   kind: "native",
-  publisher: { publisher_id: "molis", signature: "official-goals-binding" },
+  publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   // Every permission is required and written out here. The first four are what its actions ask of the caller
   // (`actionPermissionDeclarations` over `GOALS_ACTIONS`, which `tests/goals-project-database.test.ts` holds
@@ -67,6 +65,8 @@ export const goalsManifest: PluginManifest = {
     { permission: "goals:write", reason: "新建、更新和推进项目里的目标", reason_text: { key: "goals.permission.goals-write.reason" } },
     { permission: "artifacts:read", reason: "读取与目标关联的成果版本", reason_text: { key: "goals.permission.artifacts-read.reason" } },
     { permission: "goals:decide", reason: "记录你对目标事项或结构提案的决定", reason_text: { key: "goals.permission.goals-decide.reason" } },
+    { permission: "model:invoke", reason: "在你选择拆分时，从选中的内容拟定目标步骤", reason_text: { key: "goals.permission.model-invoke.reason" } },
+    { permission: "search:read", reason: "查找可引用的对象", reason_text: { key: "goals.permission.search-read.reason" } },
     { permission: "storage:private", reason: "在项目库里保存目标、关系、进展与提案记录", reason_text: { key: "goals.permission.storage-private.reason" } },
     { permission: PROJECT_JOURNAL_PERMISSION, reason: "把目标的关键事件和操作记录写进项目历史", reason_text: { key: "goals.permission.journal-project.reason" } },
     { permission: PLUGIN_ATTENTION_READ_PERMISSION, reason: "读取等待你决定的目标提醒", reason_text: { key: "goals.permission.attention-read.reason" } },
@@ -79,9 +79,8 @@ export const goalsManifest: PluginManifest = {
     { permission: ACCEPTANCE_REPORT_PERMISSION, reason: "同步目标的要求与验证汇报", reason_text: { key: "goals.permission.acceptance-report.reason" } },
   ],
   // A Goal's requirements are the platform's (contract-design §10.3): Goals reads them, and hangs a new Goal's, as the subject's provider.
-  capabilities: { provides: [], consumes: [acceptanceActions.read.capability_id, acceptanceActions.set.capability_id] },
-  demo_seed: { capability_id: goalsDemoSeedAction.capability_id, version: goalsDemoSeedAction.version },
-  actions: localizeManifestActions([...GOALS_ACTIONS, goalsDemoSeedAction, ...goalsPresentationActions], ACTION_TEXT),
+  capabilities: { provides: [] },
+  actions: localizeManifestActions([...GOALS_ACTIONS, ...goalsPresentationActions], ACTION_TEXT),
   presentation: goalsPresentation,
   home: { refresh: { revalidate_on_visible: true } },
   mainline: { refresh: { revalidate_on_visible: true } },
@@ -98,16 +97,22 @@ export const goalsManifest: PluginManifest = {
     { kind: "goal.output", role: "output" }, { kind: "goal.output.proposal", role: "output", proposal: true },
   ] },
   attention: { subjects: [{ type: "goal_decision", object_kind: "goal", reasons: [{ id: "goal_decision", attention: "needs_decision" }] }], waiting: ["goal_decision"] },
-  databases: { project: GOALS_PROJECT_DATABASE },
+  databases: { partition: GOALS_DATABASE },
   background: { jobs: [{ job_id: GOALS_CATCH_UP_JOB, reason: "项目打开时补开目标板，补齐待决定的提醒", permissions: ["storage:private", "attention:read", "attention:write", "journal:project"] }] },
   routes: GOALS_ROUTES,
-  sync: { protocol_version: 1, collections: [{ id: 'project_goals', database: 'project', title: '目标、关系与工作记录', schema_version: 1, requires: [], sections: goalSectionsDeclaration, tracking: goalSectionsTracking, approval_outcomes: goalApprovalOutcomes }] },
+  // R8 owner catalog. The collection declares its keys, conflict rule and supported activation here.
+  sync: { protocol_version: 1, collections: [{ id: 'project_goals',
+      adapter: { projection: "owner", conflict: "keep-both" },
+      title: '目标、关系与工作记录', schema_version: 1, requires: [], sections: goalSectionsDeclaration, tracking: goalSectionsTracking, approval_outcomes: goalApprovalOutcomes }, ATTENTION_SYNC_COLLECTION] },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: GOALS_TEXT_PREFIX },
     help: GOALS_UI_HELP,
     contributions: [GOALS_TREE_UI_CONTRIBUTION_ID, GOALS_STAGE_CONTRIBUTION_ID],
+    style_features: ["artifact-embed", "document-dialogs", "focus-sections", "tree-document"],
+    record_row: { selector: "[data-tree-item][data-goal-id]", id_dataset: "goalId" },
     page_routes: GOALS_PAGE_ROUTES,
     views: [
       { view_id: "stage", refresh: { revalidate_on_visible: true }, slot: "stage", title: "Goals", contribution_id: GOALS_STAGE_CONTRIBUTION_ID,
+        record_kinds: ["goal"],
         stage_data: { action: "goals.stage.read", input: ["collection", "view", "goal_id", "projection", "route_kind"] } },
       { view_id: "tree", refresh: { revalidate_on_visible: true }, slot: "navigator", title: "Goals", contribution_id: GOALS_TREE_UI_CONTRIBUTION_ID, icon: "target", hue: "blue", order: 10, rail: "core", pinned_default: true, accepts_objects: true },
     ],

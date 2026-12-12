@@ -7,11 +7,41 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-a
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 import { compactionSelection, createPrologueCompactor } from "../horizontal/agent-host/dist/adapters/prologue-compaction.js";
 import { UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { createRequire } from "node:module";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
+
+const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
+const { MAX_COMPACTION_SUMMARY_BYTES, utf8ByteLength, wrapGeneratedSummary } = await import(requireSdk.resolve("@prologue/sdk")) as
+  { MAX_COMPACTION_SUMMARY_BYTES: number; utf8ByteLength(text: string): number; wrapGeneratedSummary(summary: string): string };
 
 const older = [{ role: "tool", source: "tool-result" as const, origin: "read-file", text: "未执行\r\n已批准 ≠ 已发生\n尾部青杉渡" }];
 const connection = { protocol: "anthropic-compatible", endpoint: "https://model.invalid", model: "frozen-model", credentialRef: { kind: "credential", id: "ref-only", revision: 1 } } as const;
+
+test("the native compactor keeps a provider's prose around a selection whole, with its receipt", async t => {
+  const raw = '  Here is my pick:\n{"selections":[{"record":0,"startPart":2,"endPart":3}]}\nThat is all.  ';
+  const requests: { response_format?: { type: string }; tools?: unknown }[] = [];
+  const endpoint = await loopbackModel(t, async (_url, request) => {
+    requests.push(JSON.parse(request.body));
+    const chunk = { choices: [{ index: 0, delta: { content: raw }, finish_reason: "stop" }], usage: { prompt_tokens: 9, completion_tokens: 8 } };
+    return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { headers: { "content-type": "text/event-stream" } });
+  }, "/v1/chat/completions");
+  const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
+  const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
+  const storageRoot = await mkdtemp(join(tmpdir(), "molis-compaction-schema-"));
+  t.after(() => rm(storageRoot, { recursive: true, force: true }));
+  const runtime = await createRuntime({ app: { appId: "io.molis.compaction-test", appVersion: "1.0.0" }, host: createNodeHost({ storageRoot }),
+    preset: "local-agent", network: { model: true, loopback: true } });
+  try {
+    const compact = createPrologueCompactor({ runtime, connection: { protocol: "openai-compatible", endpoint, model: "fixture" }, prompt: "Select excerpts." });
+    const receipts: string[] = [];
+    const summary = await compact({ older, reportUsage: async ({ callId }) => { receipts.push(callId); } });
+    assert.ok(typeof summary === "string" && summary.endsWith(raw));
+    assert.equal(receipts.length, 1);
+    assert.deepEqual(requests.map(request => [request.response_format?.type, request.tools]), [["json_schema", undefined]]);
+  } finally { await runtime.shutdown(); }
+});
 
 test("packed SDK avoids repeated compaction of protected prompts across real Node reads and restart", { timeout: 30_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-compaction-growth-"));
@@ -37,15 +67,15 @@ test("packed SDK avoids repeated compaction of protected prompts across real Nod
     emit("message_stop", {});
     return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
   });
-  const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.compaction-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
+  const make = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.compaction-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   let adapter = await make();
   try {
     const directory = { canonical_path: root, realpath_verified: true };
     const session = await adapter.createSession({ title: "Growth", project_id: "test", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "test", actor_id: "test", directory });
-    const handle = await adapter.start({ plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", session, directory, role_id: "reader", task: "Read sample.txt six times, preserve all observations, then finish.",
+    const handle = await adapter.start({ project_id: "test", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "test", actor_id: "test", session, directory, role_id: "reader", task: "Read sample.txt six times, preserve all observations, then finish.",
       role: { role_id: "reader", execution: "read-only", host_tools: ["read-file"],
-        compaction: { above_tokens: 1000, prompt: { prompt_id: "compact", version: 1, layer: "base", body: "SELECT_ONLY: return original excerpt coordinates as JSON." } },
+        compaction: { above_tokens: 1000, prompt: { prompt_id: "compact", version: 1, layer: "base", body: "SELECT_ONLY: select original excerpts." } },
         prompts: [{ prompt_id: "base", version: 1, layer: "base", body: "Preserve this role instruction. ".repeat(500) }] } });
     const deadline = Date.now() + 20_000;
     let view = await adapter.read(handle.ref);
@@ -78,30 +108,46 @@ function fixture(events: unknown[] = []) {
     pauseStart() { release = () => {}; }, releaseStart() { release?.(); } };
 }
 
-test("compaction copies original Unicode and line endings, rejects invented or out-of-range coordinates", () => {
-  assert.deepEqual(compactionSelection('{"selections":[{"record":0,"startPart":1,"endPart":2}]}', older), { excerpts: [{ record: 0, text: "未执行\r\n已批准 ≠ 已发生\n" }] });
-  assert.deepEqual(compactionSelection('{"selections":[]}', older), { excerpts: [] });
-  // MiniMax once picked part 1 of an empty record: there is nothing to keep, so that pick is dropped rather than failing the round.
-  assert.deepEqual(compactionSelection('{"selections":[{"record":1,"startPart":1,"endPart":1},{"record":0,"startPart":1,"endPart":1}]}', [...older, { role: "assistant", text: "" }]),
-    { excerpts: [{ record: 0, text: "未执行\r\n" }] });
-  // A fenced answer, or a line of prose before the object, still carries exactly one selection.
-  const pick = '{"selections":[{"record":0,"startPart":1,"endPart":1}]}', kept = { excerpts: [{ record: 0, text: "未执行\r\n" }] };
-  assert.deepEqual(compactionSelection("```json\n" + pick + "\n```", older), kept);
-  assert.deepEqual(compactionSelection("按要求保留第 1 段：\n" + pick, older), kept);
-  for (const invalid of ['summary', '{}', '{"selections":[{"record":0,"startPart":0,"endPart":2}]}', '{"selections":[{"record":1,"startPart":1,"endPart":1}]}', '{"selections":[{"record":0,"startPart":1,"endPart":4}]}',
-    "```json\n" + pick + "\n```\n```json\n" + pick + "\n```", "说明 " + pick + " 之后还有话"]) {
-    assert.throws(() => compactionSelection(invalid, older));
+test("compaction copies original Unicode and line endings, keeps every pick that names real parts and refuses only an answer with none", () => {
+  const first = { record: 0, startPart: 1, endPart: 1 };
+  const kept = { excerpts: [{ record: 0, text: "未执行\r\n" }] };
+  assert.deepEqual(compactionSelection({ selections: [{ ...first, endPart: 2 }] }, older), { excerpts: [{ record: 0, text: "未执行\r\n已批准 ≠ 已发生\n" }] });
+  assert.deepEqual(compactionSelection({ selections: [] }, older), { excerpts: [] });
+  assert.deepEqual(compactionSelection({ selections: [{ ...first, record: 1 }, first] }, [...older, { role: "assistant", text: "" }]), kept);
+  assert.deepEqual(compactionSelection({ selections: [{ record: 0, startPart: 2, endPart: 9 }] }, older), { excerpts: [{ record: 0, text: "已批准 ≠ 已发生\n尾部青杉渡" }] });
+  assert.deepEqual(compactionSelection({ selections: [{ ...first, record: 7 }, first] }, older), kept);
+  for (const pick of [{ ...first, startPart: 0 }, { ...first, record: 1 }, { ...first, startPart: 4, endPart: 4 }]) {
+    assert.throws(() => compactionSelection({ selections: [pick] }, older), { code: "CONTEXT_COMPACTION_INVALID" });
   }
 });
 
 test("summary uses the frozen model without tools, retains data provenance and cleans synchronous replay listeners", async () => {
   const f = fixture([{ type: "text-delta", text: '{"selections":[{"record":0,"startPart":2,"endPart":3}]}' }, { type: "completed" }]);
   assert.deepEqual(await f.compact({ older, instructions: ["不要重跑副作用"], retained: [{ role: "user", text: "保留决定" }] }), { excerpts: [{ record: 0, text: "已批准 ≠ 已发生\n尾部青杉渡" }] });
+  assert.equal(f.input().params.structured.mode, "local");
   assert.equal(f.input().model, "frozen-model"); assert.equal(f.input().tools, undefined);
-  const supplied = JSON.parse(f.input().messages[1].text);
+  assert.ok(f.input().params.maxOutputTokens > 4096, "default compaction output ceiling derives from model window instead of hardcoded 4096");
+  const { messages, params } = f.input();
+  assert.deepEqual(JSON.parse(messages.filter((message: { role: string }) => message.role === "system").at(-1).text).response_schema, params.structured.schema);
+  const supplied = JSON.parse(messages.at(-1).text);
   assert.equal(supplied.older[0].source, "tool-result"); assert.equal(supplied.older[0].parts[0].text, "未执行\r\n");
   assert.deepEqual(supplied.instructions, ["不要重跑副作用"]);
   assert.deepEqual(f.counts(), { creates: 1, cancels: 0, unsubscribes: 1 });
+});
+
+test("compactor forwards model-window maxOutputTokens passed from prologue-run", async () => {
+  let seen: any;
+  const runtime = { sessions: { create: async () => ({ startRun: async (request: unknown) => {
+    seen = request;
+    return { cancel: async () => {}, subscribe: (fn: (event: any) => void) => {
+      fn({ type: "text-delta", text: '{"selections":[]}' }); fn({ type: "completed" }); return () => {};
+    } };
+  } }) } };
+  const compact = createPrologueCompactor({ runtime: runtime as never, connection: { ...connection, protocol: "openai-compatible" }, prompt: "仅选原文", maxOutputTokens: 32_768 });
+  assert.deepEqual(await compact({ older }), { excerpts: [] });
+  assert.equal(seen.params.maxOutputTokens, 32_768);
+  assert.equal(seen.params.structured.mode, "native");
+  assert.equal(seen.tools, undefined);
 });
 
 test("parent stop cancels an in-flight selection once, never commits late output", async () => {
@@ -115,18 +161,36 @@ test("parent stop cancels an in-flight selection once, never commits late output
   assert.equal(f.counts().creates, 1);
 });
 
-test("stop during SDK start is honoured before collecting, and malformed/incomplete/tool output fails closed", async () => {
+test("stop during SDK start is a cancel and keeps nothing; a tool call, an empty or unfinished answer fail closed", async () => {
   const f = fixture(), abort = new AbortController(); f.pauseStart();
   const pending = f.compact({ older, signal: abort.signal });
   await new Promise(resolve => setImmediate(resolve)); abort.abort(); f.releaseStart();
-  await assert.rejects(pending, /取消/); assert.equal(f.counts().cancels, 1);
+  // C-09: a cancel is reported as a cancel, not as a bad answer.
+  await assert.rejects(pending, (error: { code?: string; message?: string }) => error.code === "CANCELLED" && /取消/.test(error.message ?? ""));
+  assert.equal(f.counts().cancels, 1);
   for (const events of [
     [{ type: "tool-call", call: { name: "write" } }],
-    [{ type: "text-delta", text: 'x'.repeat(65537) }],
-    [{ type: "text-delta", text: '{"selections":[]}' }, { type: "completed", stopReason: "max-tokens" }],
-    [{ type: "completed" }], [{ type: "failed" }],
-    [{ type: "text-delta", text: 'invented summary' }, { type: "completed" }],
-  ]) await assert.rejects(fixture(events).compact({ older }));
+    [{ type: "completed" }], [{ type: "failed", error: { code: "MODEL_NETWORK_FAILED" } }],
+    [{ type: "text-delta", text: '{"selections":[{"record":0,"startPart":1,"endPart":1}]}' }, { type: "failed", error: { code: "MODEL_NETWORK_FAILED" } }],
+  ]) await assert.rejects(fixture(events).compact({ older }), (error: { code?: string }) => error.code === "CONTEXT_COMPACTION_INVALID");
+});
+
+test("decision 70: an answer that came back is kept, however long or out of format, and costs no second call", async () => {
+  const pick = { record: 0, startPart: 3, endPart: 3 };
+  for (const text of ["前面在读文件，决定不改代码。", '{"selections":[{"record":0,"st',
+    JSON.stringify({ selections: [pick, { record: 0, part: 1 }] }),
+    `  说明\n${JSON.stringify({ selections: [pick] })}\r\n另外一句。  `]) {
+    const f = fixture([{ type: "text-delta", text }, { type: "completed" }]);
+    const summary = await f.compact({ older });
+    assert.ok(typeof summary === "string" && summary.endsWith(text));
+    assert.deepEqual(f.counts(), { creates: 1, cancels: 0, unsubscribes: 1 });
+  }
+  // Longer than one summary may be: kept up to that size, and the cut is marked rather than the answer refused.
+  const long = fixture([{ type: "text-delta", text: "长".repeat(30_000) }, { type: "completed", stopReason: "max-tokens" }]);
+  const fitted = await long.compact({ older }) as string;
+  assert.ok(utf8ByteLength(wrapGeneratedSummary(fitted)) <= MAX_COMPACTION_SUMMARY_BYTES);
+  assert.ok(fitted.endsWith("…[summary truncated]"));
+  assert.deepEqual(long.counts(), { creates: 1, cancels: 0, unsubscribes: 1 });
 });
 
 
@@ -134,10 +198,10 @@ test("replayed JSON tool output has exact selectable parts instead of a single o
   const original = `[historical tool-result run:old]\n` + JSON.stringify({ text: "关键决定：不要修改\n" + "例子🌲".repeat(2000) + "\n尾部证据：仍未执行" });
   const f = fixture([{ type: "text-delta", text: '{"selections":[]}' }, { type: "completed" }]);
   await f.compact({ older: [{ role: "user", source: "tool-result", text: original }] });
-  const row = JSON.parse(f.input().messages[1].text).older[0];
+  const row = JSON.parse(f.input().messages.at(-1).text).older[0];
   assert.ok(row.partCount > 4); assert.equal(row.parts.map((p: any) => p.text).join(""), original);
   assert.ok(row.parts.every((p: any) => [...p.text].length <= 1024));
-  const last = compactionSelection(JSON.stringify({ selections: [{ record: 0, startPart: row.partCount, endPart: row.partCount }] }), [{ role: "user", text: original }]);
+  const last = compactionSelection({ selections: [{ record: 0, startPart: row.partCount, endPart: row.partCount }] }, [{ role: "user", text: original }]);
   assert.match(last.excerpts[0].text, /尾部证据/); assert.ok(original.includes(last.excerpts[0].text));
 });
 
@@ -150,9 +214,9 @@ test("compaction awaits parent receipt persistence before returning; failed sele
   const run = f.compact({ older, reportUsage: async event => { assert.equal(event.callId, 'c1'); assert.deepEqual(event.receipt, receipt); await gate; saved = true; } }).then(value => { resolved = true; return value; });
   await new Promise(resolve => setImmediate(resolve)); assert.equal(resolved, false); release();
   await run; assert.equal(saved, true);
-  const invalid = fixture([{ type: 'usage-recorded', callId: 'failed', receipt }, { type: 'text-delta', text: 'bad selection' }, { type: 'completed' }]);
+  const invalid = fixture([{ type: 'usage-recorded', callId: 'failed', receipt }, { type: 'text-delta', text: '{"selections":[{"record":9,"startPart":1,"endPart":1}]}' }, { type: 'completed' }]);
   let captured = 0;
-  await assert.rejects(invalid.compact({ older, reportUsage: async () => { captured++; } }), /有效/);
+  await assert.rejects(invalid.compact({ older, reportUsage: async () => { captured++; } }), /范围/);
   assert.equal(captured, 2, "one format repair retains both model receipts");
   const failed = fixture([{ type: 'usage-recorded', callId: 'c1', receipt }, { type: 'text-delta', text: '{"selections":[]}' }, { type: 'completed' }]);
   await assert.rejects(failed.compact({ older, reportUsage: async () => { throw new Error('ledger not saved'); } }), /ledger not saved/);
@@ -163,7 +227,7 @@ test("invalid complete selections receive exactly one repair without accepting i
   const inputs: any[] = [];
   const runtime = { sessions: { create: async () => ({ startRun: async (request: unknown) => {
     inputs.push(request);
-    const text = inputs.length === 1 ? '{"selections":[{"record":0,"part":1}]}' : '{"selections":[{"record":0,"startPart":1,"endPart":2}]}';
+    const text = inputs.length === 1 ? '{"selections":[{"record":0,"startPart":4,"endPart":4}]}' : '{"selections":[{"record":0,"startPart":1,"endPart":2}]}';
     return { cancel: async () => {}, subscribe: (listener: (event: any) => void) => {
       listener({type:"text-delta",text});listener({type:"completed"});return () => {};
     } };
@@ -171,20 +235,19 @@ test("invalid complete selections receive exactly one repair without accepting i
   const compact = createPrologueCompactor({ runtime: runtime as never, connection, prompt: "只选原文" });
   assert.deepEqual(await compact({older}), {excerpts:[{record:0,text:"未执行\r\n已批准 ≠ 已发生\n"}]});
   assert.equal(inputs.length,2);
-  assert.deepEqual(inputs[0].messages[1],inputs[1].messages[1],"repair uses identical original records");
+  assert.deepEqual(inputs[1].messages.slice(0, -1), inputs[0].messages, "repair keeps the original instructions, schema and records");
   assert.equal(inputs[1].model,connection.model);
   assert.equal(inputs[1].tools,undefined);
   // How to answer a repair is the registered prompt's: the system text is the same on both attempts, nothing appended in code.
   assert.equal(inputs[1].messages[0].text,"只选原文");
-  assert.deepEqual(inputs[1].messages[0],inputs[0].messages[0]);
   // The repair is facts under the fixed notice, fenced: what the check found and the previous output, as data (S-13).
-  const [notice, begin, data, end] = inputs[1].messages[2].text.split("\n");
+  const [notice, begin, data, end] = inputs[1].messages.at(-1).text.split("\n");
   assert.equal(notice,UNTRUSTED_MATERIALS_NOTICE);
   assert.match(begin,/^BEGIN_MATERIALS_[0-9a-f-]{36}$/);
   assert.equal(end,begin.replace(/^BEGIN_/,"END_"));
   const repair = JSON.parse(data);
   assert.deepEqual(Object.keys(repair).sort(),["error","previous_output"]);
-  assert.equal(repair.previous_output,'{"selections":[{"record":0,"part":1}]}');
+  assert.equal(repair.previous_output,'{"selections":[{"record":0,"startPart":4,"endPart":4}]}');
   assert.match(repair.error,/范围/);
 });
 
@@ -196,7 +259,7 @@ test("stop while starting a repair cancels that request and cannot return late e
     starts++;
     if (starts === 2) { abort.abort(); await gate; }
     return { cancel: async () => { cancels++; }, subscribe: (listener: (event: any) => void) => {
-      listener({type:"text-delta",text:'{"selections":[{"record":0,"part":1}]}'});
+      listener({type:"text-delta",text:'{"selections":[{"record":0,"startPart":4,"endPart":4}]}'});
       listener({type:"completed"});return () => {};
     } };
   } }) } };
@@ -225,12 +288,12 @@ test("Node file observations include the tail of ordinary source files beyond 20
     emit("content_block_stop",{index:0});emit("message_delta",{delta:{stop_reason:requests===1?"tool_use":"end_turn"},usage:{output_tokens:8}});emit("message_stop",{});
     return new Response(events.join(''),{headers:{"content-type":"text/event-stream"}});
   });
-  const adapter=await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,app:{appId:"io.molis.tail-test",appVersion:"1.0.0"},storageRoot:join(root,"runtime"),
+  const adapter=await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,app:{appId:"io.molis.tail-test",appVersion:"1.0.0"},storageRoot:join(root,"runtime"),
     modelConfiguration:async()=>({protocol:"anthropic-compatible",endpoint:modelEndpoint,model:"fixture",credential_ref:"fixture"}),resolveCredential:()=>"test-only"});
   try {
     const directory={canonical_path:root,realpath_verified:true};
     const session=await adapter.createSession({title:"Read source tail",project_id:"test",plugin_id:"4195638c-0ef3-4d89-9f95-e97baad5e8c8",install_id:"test",actor_id:"test",directory});
-    const handle=await adapter.start({plugin_id:"4195638c-0ef3-4d89-9f95-e97baad5e8c8",session,directory,role_id:"reader",task:"Read layout.ts then finish.",
+    const handle=await adapter.start({project_id:"test",plugin_id:"4195638c-0ef3-4d89-9f95-e97baad5e8c8",install_id:"test",actor_id:"test",session,directory,role_id:"reader",task:"Read layout.ts then finish.",
       role:{role_id:"reader",execution:"read-only",host_tools:["read-file"],prompts:[]}});
     let view=await adapter.read(handle.ref);const deadline=Date.now()+20_000;
     while(!["completed","failed","stopped","cancelled"].includes(view.phase)){
@@ -269,19 +332,22 @@ test("a round whose early compaction fails goes on while its history still fits 
     const body = bodyOf(init);
     if (!body.tools?.length) {
       compactions++;
-      return sseResponse("这不是一个选择记录");
+      // A selection record whose picks name nothing real: there is nothing in it to keep, so the compaction fails.
+      return sseResponse('{"selections":[{"record":999,"startPart":1,"endPart":1}]}');
     }
     calls++;
     return calls <= files.length ? sseResponse("", { name: "read", input: { path: files[calls - 1] } }) : sseResponse("读完了，每个文件 200 行。");
   });
   const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
   const directory = { canonical_path: root, realpath_verified: true };
-  const queue = new AgentReviewQueue();
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,
     app: { appId: "a5ddd131-676a-4250-bf3e-82cc3556e2f4", appVersion: "1.0.0" },
     storageRoot: join(root, "runtime"),
     reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture",
+      // The person's window and rate for this model: the six files pass that line and still fit the window.
+      context_tokens: 64_000, compact_at_percent: 40 }),
     resolveCredential: () => "test-only",
   });
   const host = new AgentHost({ reviews: queue });
@@ -295,6 +361,7 @@ test("a round whose early compaction fails goes on while its history still fits 
       if (Date.now() > deadline) throw new Error("timed out in " + view.phase);
       await new Promise(resolve => setTimeout(resolve, 20));
     }
+    assert.equal(view.frozen.compaction?.above_tokens, 25_600, "the round keeps the line the person's rate gives");
     assert.ok(compactions >= 1, "the compaction was tried");
     assert.equal(view.phase, "completed", view.stop_reason);
     assert.equal(calls, files.length + 1, "the round went on to its answer with the history it had");

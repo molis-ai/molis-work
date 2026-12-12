@@ -1,6 +1,7 @@
 import type { RuntimeProjectCatalogProvider, RuntimeProjectConnectionState, MolisWorkRuntimeContextHost } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { MolisWorkRuntimeContextResolution } from "@molis-ai/molis-work-contracts/modules/private-work-context";
 import type { ProjectDeletionResult } from "@molis-ai/molis-work-contracts/modules/projects";
+import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { McpPresentationErrorFactory } from "./goal-presentation.js";
 import type { McpToolCallContext } from "./protocol.js";
 
@@ -18,9 +19,10 @@ export interface McpRuntimeContextPorts {
   requireHost(context: McpToolCallContext): MolisWorkRuntimeContextHost;
   /** Who these tools act as: the MCP client and the Runtime Session of this call, taken from the host and never from the arguments. */
   actorFor(host: MolisWorkRuntimeContextHost, context: McpToolCallContext): string;
+  authorizeBinding(projectId: string, host: MolisWorkRuntimeContextHost, context: McpToolCallContext): void;
   /** Deleting a project is the Host's one deletion service; it records `actorFor` as the actor. */
   deleteProject(request: McpProjectDeletionRequest, host: MolisWorkRuntimeContextHost, context: McpToolCallContext): Promise<ProjectDeletionResult>;
-  presentResolution(resolution: MolisWorkRuntimeContextResolution, host: MolisWorkRuntimeContextHost): Promise<string>;
+  presentResolution(resolution: MolisWorkRuntimeContextResolution, host: MolisWorkRuntimeContextHost, context: McpToolCallContext): Promise<string>;
 }
 
 const IDENTITY_FIELDS = ["actor_id", "actor_kind", "audit_actor_id", "runtime_actor_id"];
@@ -31,8 +33,8 @@ async function resolveRuntimeContext(ports: McpRuntimeContextPorts, callContext:
   ports.connection.clear(false);
   return ports.catalogs.withCatalog(host.homeDirectory, (catalog) => {
     return ports.presentResolution(
-      catalog.resolveRuntimeContext(host.runtimeContext, host.projectSuggestionClues),
-      host,
+      catalog.resolveRuntimeContext(host.runtimeContext),
+      host, callContext,
     );
   });
 }
@@ -40,7 +42,7 @@ async function resolveRuntimeContext(ports: McpRuntimeContextPorts, callContext:
 async function listRuntimeProjects(ports: McpRuntimeContextPorts, callContext: McpToolCallContext): Promise<string> {
   const host = ports.requireHost(callContext);
   return ports.catalogs.withCatalog(host.homeDirectory, (catalog) => {
-    const current = catalog.resolveRuntimeContext(host.runtimeContext, host.projectSuggestionClues);
+    const current = catalog.resolveRuntimeContext(host.runtimeContext);
     if (current.status !== "bound") {
       ports.connection.clear();
     }
@@ -52,12 +54,16 @@ async function listRuntimeProjects(ports: McpRuntimeContextPorts, callContext: M
         next_action: current.next_action,
         current_project: current.project,
         suggested_projects: current.suggested_projects,
-        // The person's projects only: binding an external tool to the personal space comes with S-mcp-personal-binding (batch 110).
         projects: catalog.listProjects().map((project) => ({
           project_id: project.project_id,
           display_name: project.display_name,
           source: project.source,
         })),
+        // The personal space is never a default (S-mcp-personal-binding): it binds for this session only, after the person allows it on their screen.
+        personal_space: {
+          project_id: PERSONAL_SPACE_PROJECT_ID,
+          binding: "Bind with binding_scope \"session\" only, and only when the person asks for their personal space; Molis Work asks them to confirm first.",
+        },
       },
       null,
       2,
@@ -69,7 +75,7 @@ async function listRuntimeProjects(ports: McpRuntimeContextPorts, callContext: M
 function refuseIdentity(ports: McpRuntimeContextPorts, arguments_: Record<string, unknown>): void {
   const named = IDENTITY_FIELDS.filter(field => Object.hasOwn(arguments_, field));
   if (named.length) {
-    throw ports.createError("mcp.unexpected_field", `不能使用未许可字段：${named.join("、")}。操作者由宿主从 MCP 客户端与当前 Session 取得，参数里不要带身份`, { fields: named });
+    throw ports.createError("mcp.unexpected_field", `Fields not allowed: ${named.join(", ")}. The host takes the operator from the MCP client and the current Session; do not pass identity in the arguments.`, { fields: named });
   }
 }
 
@@ -87,8 +93,6 @@ export function createMcpRuntimeContextHandlers(ports: McpRuntimeContextPorts) {
         context: host.runtimeContext,
         project_id: typeof arguments_.project_id === "string" ? arguments_.project_id : "",
         actor_id: actorId,
-        user_confirmed: arguments_.user_confirmed === true,
-        suggestion_clues: host.projectSuggestionClues ?? [],
       });
       // A rejection only applies while unbound. Do not let an earlier process
       // connection survive a new suggestion-first routing decision.
@@ -104,18 +108,18 @@ export function createMcpRuntimeContextHandlers(ports: McpRuntimeContextPorts) {
     refuseIdentity(ports, arguments_);
     const host = ports.requireHost(callContext);
     const actorId = ports.actorFor(host, callContext);
+    const projectId = arguments_.project_id;
+    if (typeof projectId !== "string" || !projectId || projectId !== projectId.trim()) throw new ActionError("actions.input_invalid", "Invalid project ID");
     return ports.catalogs.withCatalog(host.homeDirectory, (catalog) => {
       const resolution = catalog.bindRuntimeContext({
         context: host.runtimeContext,
-        project_id: typeof arguments_.project_id === "string" ? arguments_.project_id : "",
+        project_id: projectId,
         actor_id: actorId,
-        user_confirmed: arguments_.user_confirmed === true,
-        rebind_confirmed: arguments_.rebind_confirmed === true,
         binding_scope: arguments_.binding_scope === "workspace_default" || arguments_.binding_scope === "session"
           ? arguments_.binding_scope
           : undefined,
-      });
-      return ports.presentResolution(resolution, host);
+      }, id => ports.authorizeBinding(id, host, callContext));
+      return ports.presentResolution(resolution, host, callContext);
     });
   }
 
@@ -130,7 +134,6 @@ export function createMcpRuntimeContextHandlers(ports: McpRuntimeContextPorts) {
       const result = catalog.unbindRuntimeContext({
         context: host.runtimeContext,
         actor_id: actorId,
-        user_confirmed: arguments_.user_confirmed === true,
         binding_scope: arguments_.binding_scope === "workspace" ? "workspace" : "session",
         project_id: typeof arguments_.project_id === "string" ? arguments_.project_id : undefined,
       });
@@ -151,14 +154,12 @@ export function createMcpRuntimeContextHandlers(ports: McpRuntimeContextPorts) {
         context: host.runtimeContext,
         display_name: typeof arguments_.display_name === "string" ? arguments_.display_name : "",
         actor_id: actorId,
-        user_confirmed: arguments_.user_confirmed === true,
-        rebind_confirmed: arguments_.rebind_confirmed === true,
         binding_scope: arguments_.binding_scope === "workspace_default" || arguments_.binding_scope === "session"
           ? arguments_.binding_scope
           : undefined,
         idempotency_key: typeof arguments_.idempotency_key === "string" ? arguments_.idempotency_key : "",
       });
-      return ports.presentResolution(resolution, host);
+      return ports.presentResolution(resolution, host, callContext);
     });
   }
 
@@ -174,7 +175,7 @@ export function createMcpRuntimeContextHandlers(ports: McpRuntimeContextPorts) {
       idempotency_key: typeof arguments_.idempotency_key === "string" ? arguments_.idempotency_key : "",
     }, host, callContext);
     await ports.catalogs.withCatalog(host.homeDirectory, (catalog) => {
-      if (catalog.resolveRuntimeContext(host.runtimeContext, host.projectSuggestionClues).status !== "bound") {
+      if (catalog.resolveRuntimeContext(host.runtimeContext).status !== "bound") {
         ports.connection.clear();
       }
     });

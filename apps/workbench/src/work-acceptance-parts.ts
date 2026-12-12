@@ -20,18 +20,18 @@ function standing(item: AcceptanceRequirementState): { ring: StateRingState; bad
   if (item.stands_on === null) return { ring: "queued", badge: badge(say("not-delivered"), "neutral"), why: "" };
   if (item.gap) return { ring: "approval", badge: badge(say(`gap-${item.gap}`), "warning"), why: say(`gap-${item.gap}-why`, { version: item.check?.checked_version ?? on }) };
   if (item.person === "pending") return { ring: "approval", badge: badge(say(item.carried ? "rechecked-needs-you" : "needs-you", { version: on }), "warning"), why: "" };
-  return { ring: "done", badge: badge(say(item.carried ? "carried" : "machine-checked", { version: on }), "success"), why: item.carried ? say("carried-why") : "" };
+  return { ring: "done", badge: badge(say(item.carried ? "carried" : "checked", { version: on }), "success"), why: item.carried ? say("carried-why") : "" };
 }
 
-const checkLine = (check: AcceptanceCheck) => `<p class="work-req-note">${escapeHtml(say("check-line", { kind: say(check.kind === "hands_on" ? "hands-on" : "engineering"), method: check.method }))}<span class="work-req-observed">${escapeHtml(check.observed)}</span></p>`;
+const checkLine = (check: AcceptanceCheck) => `<p class="work-req-note">${escapeHtml(say("check-line", { reporter: check.reported_by, kind: say(check.kind === "hands_on" ? "hands-on" : "engineering"), method: check.method }))}<span class="work-req-observed">${escapeHtml(check.observed)}</span></p>`;
 const evidence = (check: AcceptanceCheck | null) => !check?.evidence.length ? "" : `<div class="work-req-evidence">${check.evidence.map(reference =>
-  `<span class="work-req-chip">${icon(reference.kind === "artifact_version" ? "file" : "terminal")}${escapeHtml(reference.kind === "artifact_version" ? say("evidence-artifact", { version: reference.version }) : say("evidence-command"))}</span>`).join("")}</div>`;
+  `<span class="work-req-chip">${icon(reference.kind === "artifact_version" ? "file" : "terminal")}${escapeHtml(reference.kind === "artifact_version" ? say("evidence-artifact") : say("evidence-command"))}</span>`).join("")}</div>`;
 
 // The first requirement entry of an item is what was asked; the later ones are its changes (the history is in time order).
 function historyLine(entry: AcceptanceHistoryEntry, _index: number, all: AcceptanceHistoryEntry[]): string {
   const words = entry.type === "requirement" ? say(all.find(one => one.type === "requirement") === entry ? "history-asked" : entry.by_person ? "history-changed-by-you" : "history-changed", { text: entry.statement })
     : entry.type === "delivery" ? say(entry.touched ? "history-delivered" : "history-delivered-untouched", { version: entry.version })
-    : entry.type === "check" ? `${entry.checked_version} · ${say(entry.gap ? `gap-${entry.gap}` : entry.verdict === "contradicts" ? "gap-contradicted" : entry.tier === "machine_checked" ? "history-machine" : "gap-self_only")}`
+    : entry.type === "check" ? `${entry.checked_version} · ${entry.reported_by} · ${entry.method} · ${entry.observed} · ${say(entry.gap ? `gap-${entry.gap}` : entry.verdict === "contradicts" ? "gap-contradicted" : "history-checked")}`
     : `${entry.version} · ${(entry.decision === "accepted" ? say("history-accepted") : entry.note ? say("history-returned", { note: entry.note }) : say("history-returned-plain"))}`;
   return `<li>${escapeHtml(words)}</li>`;
 }
@@ -42,7 +42,7 @@ function card(item: AcceptanceRequirementState, lead: boolean, ui: RequirementCo
   const at = standing(item), id = escapeHtml(item.id), disabled = ui.busy ? { disabled: "" } : {};
   const open = item.stands_on !== null && item.person !== "accepted" && item.person !== "not_needed" && item.recheck !== "returned";
   const button = (key: string, variant: "primary" | "secondary", attrs: Record<string, string>) => renderButton({ variant, size: "sm", label: say(key), attrs: { ...attrs, ...disabled } });
-  const form = (key: string, name: string, value: string) => `<textarea class="work-decision-note" data-acceptance-${name} rows="2" maxlength="${name === "note" ? 2000 : 1000}" aria-label="${escapeHtml(say(key))}" placeholder="${escapeHtml(say(key))}"${ui.busy ? " disabled" : ""}>${escapeHtml(value)}</textarea>`
+  const form = (key: string, name: string, value: string) => `<textarea class="work-decision-note" data-acceptance-${name} rows="2" aria-label="${escapeHtml(say(key))}" placeholder="${escapeHtml(say(key))}"${ui.busy ? " disabled" : ""}>${escapeHtml(value)}</textarea>`
     + `<div class="work-card-actions">${button(name === "note" ? "send-back" : "save", "primary", { [`data-acceptance-${name}-send`]: "" })}${button("cancel", "secondary", { "data-acceptance-cancel": "" })}</div>`;
   const actions = ui.returning === item.id ? form("return-why", "note", "") : ui.editing === item.id ? form("edit-requirement", "text", item.statement)
     : open ? `<div class="work-card-actions">${button("accept", lead ? "primary" : "secondary", { "data-acceptance-accept": "" })}${button("return", "secondary", { "data-acceptance-return": "" })}</div>` : "";
@@ -77,7 +77,7 @@ function adding(ui: RequirementColumnUi): string {
   const disabled = ui.busy ? { disabled: "" } : {};
   if (ui.returning || ui.editing) return "";
   return ui.adding
-    ? `<div class="work-req" data-acceptance-adding><textarea class="work-decision-note" data-acceptance-new rows="2" maxlength="1000" aria-label="${escapeHtml(say("new-requirement"))}" placeholder="${escapeHtml(say("new-requirement"))}"${ui.busy ? " disabled" : ""}></textarea>`
+    ? `<div class="work-req" data-acceptance-adding><textarea class="work-decision-note" data-acceptance-new rows="2" aria-label="${escapeHtml(say("new-requirement"))}" placeholder="${escapeHtml(say("new-requirement"))}"${ui.busy ? " disabled" : ""}></textarea>`
       + `<div class="work-card-actions">${renderButton({ variant: "primary", size: "sm", label: say("save"), attrs: { "data-acceptance-new-send": "", ...disabled } })}${renderButton({ variant: "secondary", size: "sm", label: say("cancel"), attrs: { "data-acceptance-cancel": "", ...disabled } })}</div></div>`
     : `<div class="work-card-actions">${renderButton({ variant: "secondary", size: "sm", icon: "plus", label: say("add-requirement"), attrs: { "data-acceptance-add": "", ...disabled } })}</div>`;
 }

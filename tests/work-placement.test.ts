@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,18 +9,18 @@ import { inflateRawSync } from "node:zlib";
 
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import {
-  ActionError, bindActionHandler, bindHomeObjectMoveHandler, bindObjectCopyHandler, bindObjectMoveHandler, bindWorkflowContentHandlers, defineObjectCopyAction, defineObjectMoveAction,
-  defineSubjectContextAction, defineWorkflowContentActions, subjectContext, type ActionCallContext, type ActionReference,
+  ActionError, bindActionHandler, bindObjectCopyHandler, bindObjectMoveHandler, bindWorkflowContentHandlers, defineObjectCopyAction, defineObjectMoveAction,
+  defineSubjectContextAction, defineWorkflowContentActions, subjectContext, type ActionCallContext,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
+import { bindSearchEntriesHandler, workflowStartPage, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { CONTEXT_RELATION_TYPES } from "@molis-ai/molis-work-contracts/modules/context-ledger";
-import { createContextLedger, type ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
+import { createContextLedger, createContextLedgerSchema, type ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
 import type { PlacedObject } from "@molis-ai/molis-work-contracts/services/placement";
 import { PlacementService, PLACEMENT_LEDGER_ACCESS, placementRelationsFor } from "@molis-ai/molis-work-service-placement";
 import { pagesManifest } from "@molis-ai/molis-work-plugin-pages";
 import { pptManifest, buildPptx, slidesFromMarkdown } from "@molis-ai/molis-work-plugin-ppt";
 import { openPagesStore, openPptStore } from "./fixtures/plugin-home-stores.js";
-import { formManifest, formFillPageHtml, formResultsCsv, FORM_ANSWER_FORMAT, questionsFromText } from "@molis-ai/molis-work-plugin-form";
+import { formManifest, formFillPageHtml, formResultsCsv, FORM_ANSWER_FORMAT } from "@molis-ai/molis-work-plugin-form";
 import { openFormStore } from "./fixtures/plugin-home-stores.js";
 import { createDatasetContentHandlers, datasetContentActions, datasetManifest, DATASET_ACTION_PERMISSIONS, ownDatasetStores, parseCsv } from "@molis-ai/molis-work-plugin-dataset";
 import { openDatasetStore } from "./fixtures/plugin-home-stores.js";
@@ -34,12 +35,12 @@ import { createGoalsAttachActionHandlers, goalsActions } from "@molis-ai/molis-w
  */
 const goalsAttachActions = [goalsActions.attachList, goalsActions.attachBind, goalsActions.attachRelease, goalsActions.attachCandidates, goalsActions.attachCreate];
 function goalsAttachHandlers(inputs: ReturnType<typeof createGoalsInputActionHandlers>) {
-  return [...inputs, ...createGoalsAttachActionHandlers(inputs)];
+  return [...inputs, ...createGoalsAttachActionHandlers(inputs, () => [])];
 }
-import { SearchService } from "@molis-ai/molis-work-service-search";
-import { openTextSearchIndex } from "@molis-ai/molis-work-storage";
-import { bindSearchEntriesHandler, defineSearchEntriesAction, isObjectCopier, isObjectExporter, isObjectMover, isObjectPutter, isObjectRemover, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
+import { SearchService, openTextSearchIndex } from "@molis-ai/molis-work-service-search";
+import { defineSearchEntriesAction, isObjectCopier, isObjectExporter, isObjectMover, isObjectPutter, isObjectRemover, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import { chinesePagePacks, pageTextForPacks } from "./fixtures/page-text-packs.js";
+import { withPageText } from "./fixtures/page-text.js";
 
 const placementText = pageTextForPacks("zh", chinesePagePacks());
 
@@ -65,11 +66,13 @@ const strFromU8 = (value: Buffer) => value.toString("utf8");
 
 /* ---------- A small plugin whose notes live in project partitions, like Pages or PPT ---------- */
 interface Note { id: string; project: string; title: string; body: string; version: number; /** The audience of the call that made it by receive. */ by?: string }
-const reader = defineSubjectContextAction("notes.subject.read", 1, "note", "笔记", ["notes:read"]);
-const mover = defineObjectMoveAction("notes.placement.move", 1, ["note"], "笔记", ["notes:write"]);
-const copier = defineObjectCopyAction("notes.placement.copy", 1, ["note"], "笔记", ["notes:write"]);
+const reader = defineSubjectContextAction("notes.subject.read", "note", "笔记", ["notes:read"]);
+const mover = defineObjectMoveAction("notes.placement.move", ["note"], "笔记", ["notes:write"]);
+const copier = defineObjectCopyAction("notes.placement.copy", ["note"], "笔记", ["notes:write"]);
 const station = defineWorkflowContentActions({ id: "notes", title: "笔记", icon: "note", create: true, subject_kind: "note", read_permissions: ["notes:read"], write_permissions: ["notes:write"] });
-const homeReader = defineSubjectContextAction("clips.subject.read", 1, "clip", "剪藏", ["notes:read"], "home");
+/** Clips live in the personal space only and have no mover, like content a plugin keeps for the person alone. */
+const clipReader = defineSubjectContextAction("clips.subject.read", "clip", "剪藏", ["notes:read"]);
+const CLIP = { kind: "clip", id: "clip-1", project_id: "personal" };
 
 function notesPlugin(actions: ActionService, notes: Map<string, Note>, projects: readonly string[]) {
   const copies = new Map<string, string>();
@@ -94,7 +97,7 @@ function notesPlugin(actions: ActionService, notes: Map<string, Note>, projects:
           return { subject: { kind: "note", id }, project_id: input.to_project_id, revision: "1" };
         }),
         ...bindWorkflowContentHandlers(station, {
-          list: caller => [...notes.values()].filter(note => note.project === caller.project_id).map(note => ({ item_id: note.id, title: note.title, caption: "", at: null })),
+          list: (request, caller) => workflowStartPage([...notes.values()].filter(note => note.project === caller.project_id).map(note => ({ item_id: note.id, title: note.title, caption: "", at: null })), request, 100, caller),
           read: ({ item_id }, caller) => { const note = get(item_id, caller.project_id); return { title: note.title, body: note.body }; },
           receive: ({ title, body, request_id }, caller) => { const id = "received-" + request_id; if (!notes.has(id)) notes.set(id, { id, project: caller.project_id!, title, body, version: 1, by: caller.audience });
             return { subject: { kind: "note", id }, title }; },
@@ -121,20 +124,20 @@ function fixture(projects = ["personal", "q4", "interview"], hooks?: {
   failPut?: number;
   /** Throw from the nth action invoke (1-based). */
   failInvoke?: number;
-  /** Home actions are listed only at Home, as the Host's home client does. A project catalog does not see them. */
-  homeCatalog?: boolean;
   /** Once the lease throws, opening a partition throws too, as the Host's call ports do. Undo uses `revert`, which does not. */
   deadLease?: boolean;
   surfaceSource?: PlacedObject;
+  beforeRead?: () => Promise<void>;
 }) {
   const actions = new ActionService();
   const notes = new Map<string, Note>();
   notesPlugin(actions, notes, projects);
   let clips = new Map<string, string>([["clip-1", "竞品定价表"]]);
-  actions.registerProvider({ provider: { provider_id: "clips", plugin_id: "clips", title: "剪藏", kind: "plugin" }, definitions: [homeReader],
-    handlers: [{ ...homeReader, handle: (_caller, input) => { const id = (input as { subject_id: string }).subject_id; const title = clips.get(id);
+  actions.registerProvider({ provider: { provider_id: "clips", plugin_id: "clips", title: "剪藏", kind: "plugin", project_id: "personal" }, definitions: [clipReader],
+    handlers: [{ ...clipReader, handle: (_caller, input) => { const id = (input as { subject_id: string }).subject_id; const title = clips.get(id);
       if (!title) throw new ActionError("clips.not_found", "已删除"); return subjectContext({ subject: { kind: "clip", id }, revision: "1", title, content: title, open: { surface: "clips", id } }); } }] });
   const db = new DatabaseSync(":memory:");
+  createContextLedgerSchema(ledgerDatabase(db));
   const ledger = createContextLedger(ledgerDatabase(db), { authorize: access => access.actor_id === PLACEMENT_LEDGER_ACCESS.actor_id });
   if (hooks?.failPut) {
     const put = ledger.commands.put.bind(ledger.commands);
@@ -157,16 +160,10 @@ function fixture(projects = ["personal", "q4", "interview"], hooks?: {
   const titles = new Map<string, string>();
   const removed = new Set<string>();
   let dead = false;
-  const open = async (projectId: string | null) => {
-    if (projectId && removed.has(projectId)) throw new ActionError("placement.project_missing", "找不到这个项目");
-    const caller = owner(projectId);
-    // The Host keeps Home actions on the home client. A project catalog must not be able to undo a todo move.
-    const client = hooks?.homeCatalog && projectId !== null
-      ? { discover: (context: ActionCallContext) => Promise.resolve(actions.discover(context)).then(views => views.filter(view => view.action.scope !== "home")),
-        discoverOne: async (context: ActionCallContext, reference: ActionReference) => { const view = await actions.discoverOne(context, reference); return view?.action.scope !== "home" ? view : undefined; },
-        invoke: actions.invoke.bind(actions) }
-      : actions;
-    return { client, caller };
+  const open = async (projectId: string) => {
+    await hooks?.beforeRead?.();
+    if (removed.has(projectId)) throw new ActionError("placement.project_missing", "找不到这个项目");
+    return { client: actions, caller: owner(projectId) };
   };
   const service = new PlacementService({
     ledger, surfaceSource: hooks?.surfaceSource,
@@ -174,10 +171,10 @@ function fixture(projects = ["personal", "q4", "interview"], hooks?: {
     beforeEffect: async () => { try { await hooks?.beforeEffect?.(); } catch (error) { dead = true; throw error; } },
     spaces: async () => projects.filter(id => !removed.has(id)).map(id => ({ project_id: id, title: id === "personal" ? "个人空间" : id === "q4" ? "Q4 新版发布" : "客户访谈计划", kind: id === "personal" ? "personal" as const : "project" as const })),
     scope: async projectId => { if (hooks?.deadLease && dead) throw new Error("这一轮被取消"); return open(projectId); },
-    ...(hooks?.deadLease ? { revert: (projectId: string | null) => open(projectId) } : {}),
+    ...(hooks?.deadLease ? { revert: (projectId: string) => open(projectId) } : {}),
     titles: { get: (kind, id) => titles.get(kind + ":" + id) ?? null, set: (kind, id, title) => { titles.set(kind + ":" + id, title); } },
   });
-  return { actions, notes, service, ledger, titles, removeProject: (id: string) => removed.add(id), deleteClip: (id: string) => { clips = new Map([...clips].filter(([key]) => key !== id)); } };
+  return { actions, notes, service, ledger, db, titles, removeProject: (id: string) => removed.add(id), deleteClip: (id: string) => { clips = new Map([...clips].filter(([key]) => key !== id)); } };
 }
 
 test("placement protocol: shipped plugins declare their carry parts (export, put, remove) for the person only", () => {
@@ -190,20 +187,18 @@ test("placement protocol: shipped plugins declare their carry parts (export, put
   }
   // Letting an agent move things would change who can read them without the person deciding.
   assert.match(inspectActionDeclarations([{ ...mover, action: { ...mover.action, audiences: ["user", "agent"] } }], undefined).join(), /放置协议/);
-  // Copies stay in partitions; only a mover may be Home-scoped (for plugins that keep their objects at Home).
+  // Placed objects live in partitions only, so neither carry part may be Home-scoped.
   assert.match(inspectActionDeclarations([{ ...copier, action: { ...copier.action, scope: "home" } }], undefined).join(), /放置协议/);
+  assert.match(inspectActionDeclarations([{ ...mover, action: { ...mover.action, scope: "home" } }], undefined).join(), /放置协议/);
 });
 
-test("IUI-08: preparing a Home object for placement records neither its title nor its belonging", async () => {
-  const clip = { kind: "clip", id: "clip-1", project_id: null };
-  const protectedRead = fixture(undefined, { surfaceSource: clip });
-  assert.equal((await protectedRead.service.describe(clip)).state, "ok");
+test("IUI-08: preparing a surface's own object for placement does not record its title", async () => {
+  const protectedRead = fixture(undefined, { surfaceSource: CLIP });
+  assert.equal((await protectedRead.service.describe(CLIP)).state, "ok");
   assert.equal(protectedRead.titles.size, 0);
-  assert.equal(protectedRead.ledger.query.get(PLACEMENT_LEDGER_ACCESS, JSON.stringify(["belongs_to", clip.kind, clip.id])), null);
   const normal = fixture();
-  assert.equal((await normal.service.describe(clip)).state, "ok");
+  assert.equal((await normal.service.describe(CLIP)).state, "ok");
   assert.equal(normal.titles.get("clip:clip-1"), "竞品定价表");
-  assert.ok(normal.ledger.query.get(PLACEMENT_LEDGER_ACCESS, JSON.stringify(["belongs_to", clip.kind, clip.id])));
 });
 
 test("describe says where an object is and who can see it; deleted and unreadable stay different", async () => {
@@ -214,10 +209,9 @@ test("describe says where an object is and who can see it; deleted and unreadabl
   assert.deepEqual([personal.location?.title, personal.location?.access], ["个人空间", "private"]);
   assert.deepEqual(personal.can, { move: true, copy: true, use_in_project: true });
   assert.deepEqual(personal.open, { project_id: "personal", surface: "notes", id: "n1" });
-  const home = await f.service.describe({ kind: "clip", id: "clip-1", project_id: null });
-  // Home-level plugins answer any project granted them, so their content is not “only you”.
-  assert.deepEqual([home.location?.title, home.location?.access, home.location?.access_label], ["个人空间", "home", "只有你和获授权的助理"]);
-  assert.equal(home.can.move, false, "Home-level content is always personal");
+  const clip = await f.service.describe(CLIP);
+  assert.deepEqual([clip.location?.title, clip.location?.access], ["个人空间", "private"]);
+  assert.equal(clip.can.move, false, "a kind without a mover stays where it is");
   f.notes.delete("n1");
   const gone = await f.service.describe({ kind: "note", id: "n1", project_id: "personal" });
   assert.deepEqual([gone.state, gone.reason, gone.title], ["missing", "原对象已删除", "上线前检查清单"]);
@@ -229,7 +223,7 @@ test("describe says where an object is and who can see it; deleted and unreadabl
 
 test("using a personal object in two projects is a relation, not a copy; removing one relation and deleting the original are both honest", async () => {
   const f = fixture();
-  const clip = { kind: "clip", id: "clip-1", project_id: null };
+  const clip = CLIP;
   const a = await f.service.link(clip, "q4");
   await f.service.link(clip, "interview");
   await f.service.link(clip, "q4"); // repeating records nothing new
@@ -262,7 +256,7 @@ test("moving keeps the identity: old references find the new place, relations st
   assert.deepEqual(f.service.locate(old), { object: { kind: "note", id: "n1", project_id: "q4" }, moved: true });
   assert.deepEqual((await f.service.related("interview")).map(item => item.location?.title), ["项目「Q4 新版发布」"]);
   await assert.rejects(f.service.move(old, "q4"), /已经在这个位置/);
-  await assert.rejects(f.service.move({ kind: "clip", id: "clip-1", project_id: null }, "q4"), /只放在个人空间/);
+  await assert.rejects(f.service.move(CLIP, "q4"), { code: "placement.not_movable" });
 });
 
 test("LOGIC-06 a cancelled move puts the note back and leaves no location edge", async () => {
@@ -272,27 +266,6 @@ test("LOGIC-06 a cancelled move puts the note back and leaves no location edge",
   await assert.rejects(f.service.move(old, "q4"), /这一轮被取消/);
   assert.equal(f.notes.get("n1")!.project, "personal");
   assert.deepEqual(f.service.locate(old), { object: old, moved: false });
-});
-
-test("LOGIC-06 a cancelled move of a Home-kept object is undone by the Home mover, which a project catalog does not list", async () => {
-  // The first lease writes the title while reading. The next one is the move itself, after the plugin has changed where the todo belongs.
-  let leased = 0;
-  const f = fixture(undefined, { beforeEffect: () => { leased += 1; if (leased > 1) throw new Error("这一轮被取消"); }, homeCatalog: true, deadLease: true });
-  const homeMover = defineObjectMoveAction("todos.placement.move", 1, ["todo_item"], "待办", ["notes:write"], "home");
-  const todoReader = defineSubjectContextAction("todos.subject.read", 1, "todo_item", "待办", ["notes:read"], "home");
-  const todos = new Map([["t1", { belongs: "personal" }]]);
-  f.actions.registerProvider({ provider: { provider_id: "todos", plugin_id: "todos", title: "待办", kind: "plugin" }, definitions: [todoReader, homeMover],
-    handlers: [{ ...todoReader, handle: (_caller, input) => { const id = (input as { subject_id: string }).subject_id; const todo = todos.get(id);
-      if (!todo) throw new ActionError("todos.not_found", "待办不存在");
-      return subjectContext({ subject: { kind: "todo_item", id }, revision: todo.belongs, title: "回访", content: "", open: { surface: "todo", id },
-        project_id: todo.belongs === "personal" ? null : todo.belongs }); } },
-      // The person's own Home call can move a todo wherever it belongs, as Todo's handler does.
-      bindHomeObjectMoveHandler(homeMover, input => { const found = todos.get(input.subject.id)!; found.belongs = input.to_project_id;
-        return { subject: input.subject, project_id: input.to_project_id, revision: input.to_project_id }; })] });
-  const todo = { kind: "todo_item", id: "t1", project_id: null };
-  await assert.rejects(f.service.move(todo, "q4"), /这一轮被取消/);
-  assert.equal(todos.get("t1")!.belongs, "personal");
-  assert.deepEqual(f.service.locate(todo), { object: todo, moved: false });
 });
 
 test("LOGIC-06 when the note cannot move back, a later lookup finds the place the plugin kept", async () => {
@@ -348,7 +321,7 @@ test("S-placement-conversion-source: caller URLs cannot bind a conversion to ano
   const home = await mkdtemp(join(tmpdir(), "placement-form-source-"));
   const datasets = openDatasetStore(home, "q4");
   t.after(async () => { datasets.close(); await rm(home, { recursive: true, force: true }); });
-  const formRead = defineSubjectContextAction("form.subject.read", 1, "form", "问卷", ["form:read"]);
+  const formRead = defineSubjectContextAction("form.subject.read", "form", "问卷", ["form:read"]);
   f.actions.registerProvider({
     provider: { provider_id: formManifest.plugin_uuid, plugin_id: formManifest.plugin_uuid, title: formManifest.name, kind: "plugin", project_id: "q4" },
     definitions: [formRead],
@@ -375,7 +348,7 @@ test("S-placement-conversion-source: caller URLs cannot bind a conversion to ano
   assert.equal((await convert(source, "next-form")).object.id, first.object.id);
   assert.equal(datasets.receiveCsv("verified-form-A", "问卷 A", "request_id,姓名\nanswer-A,甲",
     "molis-source://form/form-A%2F%E9%97%AE%E5%8D%B7").id, first.object.id);
-  const other = await convert({ kind: "clip", id: "clip-1", project_id: null }, "unrelated-source", "  " + formBUrl);
+  const other = await convert(CLIP, "unrelated-source", "  " + formBUrl);
   assert.notEqual(other.object.id, formB.id);
   assert.deepEqual(datasets.get(formB.id), formB);
 });
@@ -398,16 +371,16 @@ test("Goals keeps a Goal's materials: bind once, list both ways, release keeps h
   assert.equal(records.length, 1, "the receipt stays as history");
 });
 
-test("an object keeps showing the Goals it serves after it moves out of their project, and a Home item shows its Goal too", async () => {
+test("an object keeps showing the Goals it serves after it moves out of their project, and a personal item shows a project Goal too", async () => {
   const f = fixture();
-  const goalReader = defineSubjectContextAction("goals.subject.read", 1, "goal", "目标", ["goals:read"]);
+  const goalReader = defineSubjectContextAction("goals.subject.read", "goal", "目标", ["goals:read"]);
   const records = new Map<string, import("@molis-ai/molis-work-plugin-goals/contract").GoalInputBindingRecord[]>();
   for (const project of ["personal", "q4"]) {
     const rows: import("@molis-ai/molis-work-plugin-goals/contract").GoalInputBindingRecord[] = [];
     records.set(project, rows);
     const inputs = { list: () => rows, register: (record: typeof rows[number]) => { rows.push(record); },
       deactivate: (id: string) => { const row = rows.find(item => item.binding_id === id); if (!row || row.state === "inactive") return false; (row as { state: string }).state = "inactive"; return true; } };
-    f.actions.registerProvider({ provider: { provider_id: "goals", plugin_id: "goals", title: "Goals", kind: "plugin", project_id: project },
+    f.actions.registerProvider({ provider: { provider_id: "goals", plugin_id: builtinPluginUuid("goals"), title: "Goals", kind: "plugin", project_id: project },
       definitions: [...Object.values(goalsInputActions), ...goalsAttachActions, goalReader],
       handlers: [...goalsAttachHandlers(createGoalsInputActionHandlers(project, inputs, id => id === project + "-goal", windows)),
         { ...goalReader, handle: (_caller, input) => { const id = (input as { subject_id: string }).subject_id;
@@ -422,9 +395,9 @@ test("an object keeps showing the Goals it serves after it moves out of their pr
   const goals = moved.associations.filter(item => item.type === "attached");
   assert.deepEqual(goals.map(item => item.label).sort(), ["Goal「Q4 发布评审」 · 项目「Q4 新版发布」", "Goal「整理访谈」"]);
   assert.ok(goals.every(item => item.removable));
-  // A Home item (like a Shelf file) is never in a project, yet the Goal it serves is still shown on it.
-  await f.service.attach({ kind: "clip", id: "clip-1", project_id: null }, "q4", { kind: "goal", id: "q4-goal" });
-  const clip = await f.service.describe({ kind: "clip", id: "clip-1", project_id: null });
+  // A personal item serving a project's Goal shows that Goal and its use in the project.
+  await f.service.attach(CLIP, "q4", { kind: "goal", id: "q4-goal" });
+  const clip = await f.service.describe(CLIP);
   assert.deepEqual(clip.associations.map(item => item.type).sort(), ["attached", "used_in"]);
   // Releasing from the object side releases in the Goal's own project.
   const q4 = goals.find(item => item.label.includes("Q4"))!;
@@ -434,26 +407,6 @@ test("an object keeps showing the Goals it serves after it moves out of their pr
   // A Goal is not a Goal's material of itself.
   const goal = await f.service.describe({ kind: "goal", id: "q4-goal", project_id: "q4" });
   assert.deepEqual([goal.state, goal.associations.filter(item => item.type === "attached").length, goal.open?.surface], ["ok", 0, "goals"]);
-});
-
-test("the Goals page reads fresh input bindings via declaredStageData without stale WebView caching", async () => {
-  const { cachedMolisWorkWebView, declaredStageData } = await import("@molis-ai/molis-work-app-local-host");
-  const binding = { binding_id: "b1", goal_id: "g1", input_name: "发布说明", source_type: "plugin_object", source_ref: '["pages_document","d1"]',
-    snapshot_digest: null, state: "confirmed", reason: "", created_by: "web-user", created_at: "2026-09-28T00:00:00.000Z" };
-  let bindings: typeof binding[] = [];
-  const stage = () => ({ collection: { snapshot: { cursor: 7, board: { project_id: "b", title: "B", active_goal_id: null } }, active_goal_id: null, goals: [], archived_goals: [], trashed_goals: [],
-    counts: {}, input_bindings: bindings, policy_bindings: [], events: [] } });
-  const actions = { discover: async () => [], invoke: async (definition: { capability_id: string }) => {
-    if (definition.capability_id === "goals.stage.read") return stage();
-    throw new ActionError("actions.missing", "not here");
-  } } as never;
-  const cache = new Map();
-  const options = { databasePath: "/tmp/placement-cache.db", projectId: "b" } as never;
-  assert.equal("input_bindings" in cachedMolisWorkWebView(cache as never, options), false);
-  assert.equal(((await declaredStageData(["goals"], () => actions)).goals as { collection: { input_bindings: unknown[] } }).collection.input_bindings.length, 0);
-  bindings = [binding];
-  // Same journal cursor: binding a material writes no Goal event, and declaredStageData reads it directly.
-  assert.equal(((await declaredStageData(["goals"], () => actions)).goals as { collection: { input_bindings: unknown[] } }).collection.input_bindings.length, 1);
 });
 
 // Each plugin's library is its partition's own (U2): a move is the platform carrying the export into the target library under the same id,
@@ -519,52 +472,11 @@ test("plugin stores move with the same id, copy independently and receive handed
   sparks.close(); sparksPersonal.close();
 });
 
-test("a plugin that keeps its objects at Home moves them through its own Home-scoped mover", async () => {
-  // A home mover is allowed; a home copier is not (copies stay in partitions).
-  const homeMover = defineObjectMoveAction("todos.placement.move", 1, ["todo_item"], "待办", ["notes:write"], "home");
-  assert.deepEqual(inspectActionDeclarations([homeMover], undefined), []);
-  assert.match(inspectActionDeclarations([{ ...copier, action: { ...copier.action, scope: "home" } }], undefined).join(), /放置协议/);
-  const f = fixture();
-  const todoReader = defineSubjectContextAction("todos.subject.read", 1, "todo_item", "待办", ["notes:read"], "home");
-  const todos = new Map([["t1", { title: "发布后回访五位用户", belongs: "personal" }]]);
-  const calls: string[] = [];
-  f.actions.registerProvider({ provider: { provider_id: "todos", plugin_id: "todos", title: "待办", kind: "plugin" }, definitions: [todoReader, homeMover],
-    // Like Todo: a project's todos are not visible from outside that project.
-    handlers: [{ ...todoReader, handle: (caller, input) => { const id = (input as { subject_id: string }).subject_id; const todo = todos.get(id);
-      if (!todo || todo.belongs !== "personal" && caller.project_id !== todo.belongs) throw new ActionError("todos.not_found", "待办不存在");
-      return subjectContext({ subject: { kind: "todo_item", id }, revision: todo.belongs, title: todo.title, content: "", open: { surface: "todo", id },
-        project_id: todo.belongs === "personal" ? null : todo.belongs }); } },
-      bindHomeObjectMoveHandler(homeMover, (input, caller) => { const found = todos.get(input.subject.id)!;
-        if (found.belongs !== "personal" && caller.project_id !== found.belongs) throw new ActionError("todos.not_found", "待办不存在");
-        calls.push(input.to_project_id); found.belongs = input.to_project_id;
-        return { subject: input.subject, project_id: input.to_project_id, revision: input.to_project_id }; })] });
-  const todo = { kind: "todo_item", id: "t1", project_id: null };
-  const before = await f.service.describe(todo);
-  assert.deepEqual([before.location?.title, before.can.move, before.can.copy], ["个人空间", true, false]);
-  await f.service.link(todo, "q4");
-  const moved = await f.service.move(todo, "q4");
-  assert.deepEqual(calls, ["q4"], "the plugin changes where it belongs; the object stays at Home");
-  assert.deepEqual([moved.object.project_id, moved.location.title, moved.location.access], [null, "项目「Q4 新版发布」", "home"]);
-  const after = await f.service.describe(todo);
-  assert.deepEqual(after.associations.filter(item => item.type === "used_in"), [], "used in the project it now belongs to says nothing more");
-  // Its reader says where it belongs now; where it was is remembered.
-  assert.deepEqual([after.location?.title, after.location?.access, after.moved_from?.title], ["项目「Q4 新版发布」", "home", "个人空间"]);
-  assert.deepEqual(moved.open, { project_id: "q4", surface: "todo", id: "t1" }, "opened in the project it now belongs to");
-  await assert.rejects(f.service.move(todo, "q4"), { code: "placement.same_location" });
-  await assert.rejects(f.service.link(todo, "q4"), { code: "placement.already_here" });
-  // Read and moved again from where it belongs now, although the plugin hides it outside that project.
-  assert.equal(after.state, "ok");
-  const back = await f.service.move(todo, "personal");
-  assert.deepEqual([calls.at(-1), back.location.title, (await f.service.describe(todo)).moved_from?.title], ["personal", "个人空间", "项目「Q4 新版发布」"]);
-  // Home content without a mover (a clip) still cannot be moved.
-  await assert.rejects(f.service.move({ kind: "clip", id: "clip-1", project_id: null }, "q4"), { code: "placement.not_movable" });
-});
-
 test("the person finds what is in their personal space from any project; a project's agents do not", async t => {
   const home = await mkdtemp(join(tmpdir(), "placement-search-"));
   const index = openTextSearchIndex({ homeDirectory: home });
   const actions = new ActionService();
-  const entries = defineSearchEntriesAction("notes.search.entries", 1, [{ kind: "note", title: "笔记", surface: "notes" }], "笔记", ["notes:read"]);
+  const entries = defineSearchEntriesAction("notes.search.entries", [{ kind: "note", title: "笔记", surface: "notes" }], "笔记", ["notes:read"]);
   const notes = new Map([["n-personal", { project: "personal", title: "上线前检查清单", body: "回滚预案与值班表" }], ["n-q4", { project: "q4", title: "发布说明", body: "新版亮点" }]]);
   for (const project of ["personal", "q4"]) {
     actions.registerProvider({ provider: { provider_id: "notes", plugin_id: "notes", title: "笔记", kind: "plugin", project_id: project }, definitions: [entries, reader],
@@ -617,11 +529,8 @@ test("a form collects on this computer and through answer files, honestly", asyn
   t.after(() => rm(home, { recursive: true, force: true }));
   const forms = openFormStore(home, "personal"), formsQ4 = openFormStore(home, "q4");
   let form = forms.create({ title: "Beta </script> 满意度" });
-  form = forms.update(form.id, { questions: questionsFromText("1. 最常用的功能\n- 最希望改进的地方"), read_version: form.version });
+  form = forms.update(form.id, { questions: ["最常用的功能", "最希望改进的地方"].map(title => ({ title })), read_version: form.version });
   assert.deepEqual(form.questions.map(question => question.title), ["最常用的功能", "最希望改进的地方"]);
-  const handed = Array.from({ length: 500 }, (_, index) => `- 第 ${index + 1} 题${index === 499 ? "长".repeat(250) : ""}`).join("\n");
-  assert.deepEqual(questionsFromText(handed).map(question => question.title), Array.from({ length: 500 }, (_, index) => `第 ${index + 1} 题${index === 499 ? "长".repeat(250) : ""}`),
-    "B2: a handed-over list of 500 items, one of them past 200 characters, becomes 500 questions, every one whole");
   const [q1, q2] = form.questions;
   assert.throws(() => forms.submit(form.id, { [q1!.id]: "团队空间" }, { source: "fill" }), /还没有开始收集/);
   form = forms.publish(form.id);
@@ -642,7 +551,7 @@ test("a form collects on this computer and through answer files, honestly", asyn
   const csv = formResultsCsv(form, submissions);
   assert.ok(csv.startsWith("﻿request_id,提交时间,来源,最常用的功能,最希望改进的地方"));
   assert.match(csv, /答卷文件,移动端/);
-  const page = formFillPageHtml(form);
+  const page = withPageText("zh", ["form"], () => formFillPageHtml(form));
   assert.ok(!page.includes("Beta </script> 满意度\","), "the title cannot end the data script");
   assert.match(page, /\\u003c\/script>/u);
   assert.match(page, /这个页面不会上传任何内容/);
@@ -662,10 +571,9 @@ test("F-hc2-17: closing MolisWorkLocalHost while placement carry settling is in 
   const initHost = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   await initHost.close();
 
-  const db = new DatabaseSync(join(home, "placement", "placement.db"));
+  const db = new DatabaseSync(join(home, "home", "home.db"));
   try {
     const ledger = createContextLedger(ledgerDatabase(db), {
-      initializeSchema: false,
       authorize: access => access.actor_id === PLACEMENT_LEDGER_ACCESS.actor_id,
     });
     ledger.commands.put(PLACEMENT_LEDGER_ACCESS, {
@@ -709,4 +617,62 @@ test("F-hc2-17: closing MolisWorkLocalHost while placement carry settling is in 
     process.off("unhandledRejection", onUnhandled);
     await host.close();
   }
+});
+
+test("related limits outstanding reads and preserves code-unit time order and ledger order for equal times", async t => {
+  let pause = false;
+  const gates: Array<() => void> = [];
+  const f = fixture(undefined, { beforeRead: async () => {
+    if (pause) await new Promise<void>(release => { gates.push(release); });
+  } });
+  t.after(() => f.db.close());
+  const ids = ["a", "b", "c", "d", "e", "f"];
+  for (const id of ids) {
+    f.notes.set(id, { id, project: "personal", title: id, body: "", version: 1 });
+    await f.service.link({ kind: "note", id, project_id: "personal" }, "q4");
+  }
+  // Lowercase t sorts after uppercase T by code unit. The remaining five have precisely equal times.
+  f.db.prepare("UPDATE context_edges SET recorded_at = CASE json_extract(source_json,'$.id') WHEN 'f' THEN ? ELSE ? END WHERE relation_type = 'placement.used_in'")
+    .run("2026-09-01t00:00:00Z", "2026-09-01T00:00:00Z");
+  pause = true;
+  const turn = () => new Promise<void>(resolve => setImmediate(resolve));
+  const result = f.service.related("q4");
+  await turn();
+  assert.equal(gates.length, 4, "four reads start while every one is held");
+  gates[3]!(); await turn();
+  assert.equal(gates.length, 5, "one completed read admits one more");
+  gates[4]!(); await turn();
+  assert.equal(gates.length, 6);
+  for (const index of [5, 2, 1, 0]) gates[index]!();
+  assert.deepEqual((await result).map(item => item.object.id), ["f", "a", "b", "c", "d", "e"]);
+});
+
+test("move refuses to erase a new answer, saved version or conversation added after transfer", async t => {
+  const home = await mkdtemp(join(tmpdir(), "placement-late-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const check = <T>(from: CarriedStore<T>, to: CarriedStore<T>, id: string, append: () => string) => {
+    const out = from.exportRecord(id);
+    to.putRecord(out.record, "move-late", id);
+    assert.equal(to.exportRecord(id).revision, out.revision, "unchanged target can be compensated");
+    const child = append();
+    assert.throws(() => from.removeCarried(id, out.revision), error => error instanceof ActionError && error.code.endsWith(".conflict"));
+    assert.ok(JSON.stringify(from.exportRecord(id).record).includes(child));
+    return child;
+  };
+  const forms = openFormStore(home, "one"), otherForms = openFormStore(home, "two");
+  const datasets = openDatasetStore(home, "one"), otherDatasets = openDatasetStore(home, "two");
+  const sparks = openLingguangStore(home, "one"), otherSparks = openLingguangStore(home, "two");
+  const form = forms.publish(forms.receive("new", "Survey", [{ type: "text", title: "Question", required: false }]).id);
+  const table = datasets.create({ title: "Table" }), spark = sparks.create({ title: "Idea", body: "text" });
+  const conversation = sparks.openConversation([spark.id]).conversation.id;
+  const answer = check(forms, otherForms, form.id, () => forms.submit(form.id, { [form.questions[0]!.id]: "late" }, { source: "fill", requestId: "late" }).id);
+  const version = check(datasets, otherDatasets, table.id, () => datasets.saveVersion(table.id, "late").id);
+  const message = check(sparks, otherSparks, spark.id, () => sparks.addReply(conversation, "late", "reply").messages.at(-1)!.id);
+  for (const store of [forms, otherForms, datasets, otherDatasets, sparks, otherSparks]) store.close();
+  const reopened = [openFormStore(home, "one"), openDatasetStore(home, "one"), openLingguangStore(home, "one")];
+  try {
+    for (const [i, [id, child]] of [[form.id, answer], [table.id, version], [spark.id, message]].entries()) {
+      assert.ok(JSON.stringify(reopened[i]!.exportRecord(id!).record).includes(child!));
+    }
+  } finally { for (const store of reopened) store.close(); }
 });

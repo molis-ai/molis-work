@@ -1,7 +1,8 @@
+import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { isInvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { sanitizePluginFrameStyleFeatures, sanitizeUiRecordRow } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isRecord } from "./json-value.js";
 
-const MAX_TIMER_MS = 2 ** 31 - 1;
 
 type Reader = (value: unknown) => unknown;
 const string = (value: unknown) => typeof value === "string" ? value : undefined;
@@ -40,7 +41,7 @@ const strings = (value: unknown) => list(value, string);
 
 function refresh(value: unknown) {
   return fields(value, {
-    interval_ms: interval => typeof interval === "number" && !Number.isNaN(interval) ? Math.min(interval, MAX_TIMER_MS) : undefined,
+    interval_ms: interval => typeof interval === "number" && Number.isFinite(interval) && interval > 0 ? Math.min(interval, MAX_TIMER_MS) : undefined,
     revalidate_on_visible: boolean,
     revalidate_on_focus: boolean,
     triggers: strings,
@@ -66,7 +67,12 @@ function searchSource(value: unknown) {
 /** Existing view/action/overview requirements have already been checked by parsePluginManifest. */
 export function readManifestRefreshFields(manifest: Record<string, unknown>): unknown {
   return fields(manifest, {
-    ui: ui => fields(ui, { views: views => list(views, view) }),
+    ui: ui => fields(ui, {
+      views: views => list(views, view),
+      search_row: sanitizeUiRecordRow,
+      record_row: sanitizeUiRecordRow,
+      style_features: sanitizePluginFrameStyleFeatures,
+    }),
     home: home => fields(home, { refresh }),
     overview_projection: overview => fields(overview, { refresh }),
     mainline: mainline => fields(mainline, { refresh }),

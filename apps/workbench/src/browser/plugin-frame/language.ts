@@ -11,7 +11,7 @@ export interface FrameLanguage {
 interface BatchResult {
   readonly language: UiFrameLanguage;
   readonly shared: readonly UiLocalePack[];
-  readonly owners: readonly { owner: string; pages: readonly string[]; embedded: readonly string[]; packs: readonly UiLocalePack[] }[];
+  readonly owners: readonly { owner: string; pages: readonly string[]; packs: readonly UiLocalePack[] }[];
 }
 interface Mounted { readonly id: string; readonly owner: string }
 export interface FrameStageWords { readonly title: string; readonly description: string }
@@ -34,7 +34,7 @@ export function frameStageWords(root: HTMLElement, fallback = root.dataset.workS
   return { title: JSON.stringify(title), description: JSON.stringify(root.dataset.workSurfaceDescription ?? "") };
 }
 
-function displayedLanguage(): UiFrameLanguage {
+export function displayedLanguage(): UiFrameLanguage {
   const language = globalThis.molisWorkLanguageCatalog?.().languages.find(row => row.tag === pageLanguage());
   if (!language) throw new Error("The workbench language is not ready");
   return frameUiLanguage(language);
@@ -50,9 +50,7 @@ async function batchFrameLanguages(route: string, language: UiFrameLanguage, mou
   return new Map(mounts.map(mount => {
     const source = result.owners.filter(candidate => candidate.pages.includes(mount.id));
     if (source.length !== 1 || source[0]?.owner !== mount.owner || source[0].packs.some(pack => pack.owner !== mount.owner)) throw new Error("Invalid frame language owner");
-    const embedded = result.owners.filter(candidate => candidate.embedded.includes(mount.id));
-    if (embedded.some(item => item.owner === mount.owner || item.packs.some(pack => pack.owner !== item.owner))) throw new Error("Invalid embedded frame language owner");
-    return [mount.id, { language, owner: mount.owner, packs: [...result.shared, ...source[0].packs, ...embedded.flatMap(item => item.packs)] }];
+    return [mount.id, { language, owner: mount.owner, packs: [...result.shared, ...source[0].packs] }];
   }));
 }
 

@@ -1,12 +1,13 @@
-// S-20 / CCR-08: independent records retain every test reference and refusal check.
+// S-20 / CCR-08 / SLIM-02 / SLIM-16: independent records retain every Bucket C refusal check, PR-blocking CI coverage, and slimmed health guardrails.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { SECURITY_DOC, SECURITY_RECORDS, securityInvariantProblems } from "../scripts/gates/security-invariants.mjs";
+import { SECURITY_DOC, SECURITY_RECORDS, extractMacosCiCoverage, extractMacosCiTokens, securityInvariantProblems } from "../scripts/gates/security-invariants.mjs";
+import { runParallel } from "../scripts/run-tests/pool.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const records = readdirSync(`${root}${SECURITY_RECORDS}`).filter(name => /^S-.*\.md$/.test(name)).map(name => SECURITY_RECORDS + name);
@@ -18,10 +19,16 @@ const read = (file: string): string | null => {
   return sourceCache.get(file)!;
 };
 const real = { files: FILES, read };
-const altered = (changes: Record<string, string | null>, extraFiles: string[] = []) => ({
-  files: [...FILES.filter(file => changes[file] !== null), ...extraFiles],
-  read: (file: string) => file in changes ? changes[file]! : read(file),
-});
+const altered = (changes: Record<string, string | null>, extraFiles: string[] = []) => {
+  const hasDeletions = Object.values(changes).some(value => value === null);
+  const files = !hasDeletions && extraFiles.length === 0
+    ? FILES
+    : [...(hasDeletions ? FILES.filter(file => changes[file] !== null) : FILES), ...extraFiles];
+  return {
+    files,
+    read: (file: string) => file in changes ? changes[file]! : read(file),
+  };
+};
 const packageJson = JSON.parse(read("package.json")!) as { scripts: Record<string, string> };
 const extra = `${SECURITY_RECORDS}S-extra.md`;
 const row = (cells: string) => altered({ [extra]: `| S-extra | ${cells} |\n` }, [extra]);
@@ -64,6 +71,52 @@ test("S-20 the table is checked: each way it can stop being true is caught", () 
   assert.deepEqual(securityInvariantProblems(independent), [], "semantic IDs need no shared sequence");
 });
 
+test("S-20 both runners keep the first failure of a file cited in either test column", async (t) => {
+  const repo = mkdtempSync(path.join(tmpdir(), "molis-invariant-retries-"));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  mkdirSync(path.join(repo, SECURITY_RECORDS), { recursive: true });
+  mkdirSync(path.join(repo, "tests"));
+  mkdirSync(path.join(repo, "node_modules"));
+  symlinkSync(path.join(root, "node_modules/tsx"), path.join(repo, "node_modules/tsx"));
+
+  const ci = "tests/authority.test.mjs", local = "tests/local.test.mjs", other = "tests/i18n.test.ts";
+  const files = [ci, local, other];
+  writeFileSync(path.join(repo, SECURITY_RECORDS, "S-fixture.md"),
+    `| S-fixture | refusal | \`${other}\` | \`${ci}\`「refusal」 | \`${local}\`「refusal」 |\n`);
+  for (const file of files) {
+    // A cited file would pass on its first retry. The ordinary file needs both requested retries.
+    writeFileSync(path.join(repo, file), `import test from "node:test";
+import { appendFileSync, readFileSync } from "node:fs";
+test("refusal", () => {
+  const counter = ${JSON.stringify(file + ".attempts")};
+  appendFileSync(counter, "x");
+  if (readFileSync(counter, "utf8").length <= ${file === other ? 2 : 1}) throw new Error("first attempts fail");
+});`);
+  }
+  const counter = (file: string) => path.join(repo, file + ".attempts");
+  const attempts = () => files.map(file => readFileSync(counter(file), "utf8").length);
+  const exitCode = await runParallel(repo, files.map(file => path.join(repo, file)),
+    { jobs: 1, browserJobs: 1, timeoutSeconds: 30, retries: 2, testArgs: [] });
+  assert.equal(exitCode, 1);
+  assert.deepEqual(attempts(), [1, 1, 3]);
+
+  for (const file of files) rmSync(counter(file));
+  const smokes = ["a", "b", "c"].map(name => `tests/${name}.e2e.test.mjs`);
+  for (const file of smokes) writeFileSync(path.join(repo, file), "");
+  writeFileSync(path.join(repo, "tests/ci-product-subset.txt"), [...files, ...smokes].join("\n"));
+  writeFileSync(path.join(repo, "tests/quarantine.json"), JSON.stringify({ entries: [] }));
+  const out = path.join(repo, "out");
+  const subset = spawnSync(process.execPath, [path.join(root, "scripts/ci-product-subset.mjs"),
+    "--root", repo, "--out", out, "--only", "authority|local|i18n", "--retries", "2"],
+    { encoding: "utf8", env: { ...process.env, GITHUB_STEP_SUMMARY: "" } });
+  assert.equal(subset.status, 1, subset.stdout + subset.stderr);
+  assert.deepEqual(attempts(), [1, 1, 3]);
+  const report = JSON.parse(readFileSync(path.join(out, "report.json"), "utf8"));
+  assert.equal(report.totals.failing, 2);
+  assert.deepEqual(report.files.map(({ file, status }: { file: string; status: string }) => [file, status]),
+    [[ci, "fail"], [local, "fail"], [other, "flaky"]]);
+});
+
 const unnamed = `${namedEntry}; \`tests/memory-service.test.ts\``;
 for (const [label, column, ci, local] of [
   ["a missing CI title", "CI", unnamed, ""],
@@ -81,8 +134,56 @@ for (const [label, column, ci, local] of [
 test("NSEC-03 each title fragment in one reference must be present", () => {
   assert.deepEqual(securityInvariantProblems(row(`new boundary | code | | ${namedEntry}「a refused mutation does not use up its key」`)), []);
   assert.deepEqual(securityInvariantProblems(row(`new boundary | code | | ${namedEntry}「${nobodyWrote}」`)), [
-    `${extra}:1: S-extra names 「${nobodyWrote}」 in tests/security-invariants-local-entry.test.ts, which says nothing of the sort`,
+    `${extra}:1: S-extra names 「${nobodyWrote}」 in tests/security-invariants-local-entry.test.ts, which has no matching test title`,
   ]);
+});
+
+test("A10 DOC-06 tests-09 rejects comment-only/non-title test fragments and missing code-column symbols", () => {
+  const commentFile = "tests/security-invariants-comment-fixture.test.ts";
+  const realTitle = "a real refusal test title";
+  const commentOnly = "COMMENT_ONLY_FRAGMENT_NOT_A_TITLE";
+  const nonTitleString = "NON_TITLE_BODY_LITERAL";
+  const source = [
+    `// ${commentOnly}`,
+    `import test from "node:test";`,
+    `test("${realTitle}", () => { const msg = "${nonTitleString}"; void msg; });`,
+  ].join("\n") + "\n";
+
+  // Real test title passes; comment-only fragment and body-only literal both fail.
+  assert.deepEqual(securityInvariantProblems(altered({
+    [commentFile]: source,
+    [extra]: `| S-extra | x | code | | \`${commentFile}\`「${realTitle}」 |\n`,
+  }, [commentFile, extra])), []);
+  for (const bogus of [commentOnly, nonTitleString]) {
+    const problems = securityInvariantProblems(altered({
+      [commentFile]: source,
+      [extra]: `| S-extra | x | code | | \`${commentFile}\`「${bogus}」 |\n`,
+    }, [commentFile, extra]));
+    assert.ok(
+      problems.some((problem: string) => problem.includes(`names 「${bogus}」 in ${commentFile}, which has no matching test title`)),
+      `${bogus}: ${JSON.stringify(problems)}`,
+    );
+  }
+
+  // Code-column symbol verification: real symbol passes, deleted/missing symbol fails.
+  const codeFile = "packages/contracts/src/services/materials.ts";
+  const missingSym = "deletedNonexistentSymbol";
+  const badSymbol = securityInvariantProblems(altered({
+    [commentFile]: source,
+    [extra]: `| S-extra | x | \`${codeFile}\` 的 \`${missingSym}\` | | \`${commentFile}\`「${realTitle}」 |\n`,
+  }, [commentFile, extra]));
+  assert.ok(
+    badSymbol.some((problem: string) => problem.includes(`names \`${missingSym}\` in \`${codeFile}\`, which does not appear in that file`)),
+    JSON.stringify(badSymbol),
+  );
+  const badParenSymbol = securityInvariantProblems(altered({
+    [commentFile]: source,
+    [extra]: `| S-extra | x | \`${codeFile}\`（\`${missingSym}\`） | | \`${commentFile}\`「${realTitle}」 |\n`,
+  }, [commentFile, extra]));
+  assert.ok(
+    badParenSymbol.some((problem: string) => problem.includes(`names \`${missingSym}\` in \`${codeFile}\`, which does not appear in that file`)),
+    JSON.stringify(badParenSymbol),
+  );
 });
 
 test("B27G-01 the code column names tracked files written from the root, whatever has the same name elsewhere", () => {
@@ -131,42 +232,73 @@ test("F-btd-w3-02 every invariant row must have strictly 5 columns (unescaped '|
   assert.ok(problems.some((problem: string) => problem.includes("row must have exactly 5 columns")), JSON.stringify(problems));
 });
 
-test("F-TEST-01 darwin-only tests in the CI column require a blocking macOS job in ci.yml", () => {
+test("F-TEST-01 darwin-only tests distinguish PR-blocking vs nightly macOS jobs by parsing ci.yml if: conditions", () => {
   const darwinHeaderFile = "tests/security-invariants-darwin-only-fixture.test.ts";
   const darwinHeaderTitle = "darwin header only refusal";
   const darwinSkipFile = "tests/security-invariants-darwin-skip-fixture.test.ts";
   const darwinSkipTitle = "darwin inline skip refusal";
   const darwinOnly = (snapshot: ReturnType<typeof altered>, file: string) =>
     securityInvariantProblems(snapshot).some((problem: string) => problem.includes(file) && problem.includes("darwin-only (skipped on Linux)"));
-  // The macOS step's `--with-macos-cases` runs every file with a macOS-only test (scripts/run-tests.mjs). Taken out, only the
-  // hand-kept test:security:macos list counts, and the three refusals below are the ones from before it.
   const ciYml = read(".github/workflows/ci.yml")!;
-  assert.match(ciYml, / --with-macos-cases /, "the blocking macOS step runs the files with macOS-only tests");
+  assert.match(ciYml, / --with-macos-cases /, "the macOS step runs the files with macOS-only tests");
+
+  // P0-04: security-invariants-macos is gated by `github.event_name != 'pull_request'`, so extractMacosCiTokens must NOT
+  // certify it as PR-blocking coverage (only PR-blocking macOS jobs like native-checks qualify), while extractMacosCiCoverage
+  // records security-invariants-macos separately as nightlyOnly.
+  const prMacosTokens = extractMacosCiTokens(ciYml, packageJson.scripts);
+  assert.ok(!prMacosTokens.includes("tests/security-invariants-computer-gesture.test.ts"), "a job gated off pull_request is not PR-blocking macOS coverage");
+  assert.ok(prMacosTokens.includes("tests/native-checks.test.mjs"), "PR-blocking macOS jobs (native-checks) still qualify");
+  const coverage = extractMacosCiCoverage(ciYml, packageJson.scripts);
+  assert.deepEqual(coverage.prBlocking, prMacosTokens);
+  assert.ok(coverage.nightlyOnly.includes("tests/security-invariants-computer-gesture.test.ts"), "the nightly macOS job is still tracked separately as nightlyOnly");
+
   const withoutCases = { ".github/workflows/ci.yml": ciYml.replaceAll(" --with-macos-cases", "") };
+  const prOnlyCiYml = ciYml.replace(/github\.event_name != 'pull_request' && /g, "");
+  assert.ok(!extractMacosCiTokens(prOnlyCiYml, packageJson.scripts).includes("tests/security-invariants-computer-gesture.test.ts"), "a job still gated off merge_group is not PR-blocking");
+  const prBlockingCiYml = prOnlyCiYml.replace(/github\.event_name != 'merge_group' && /g, "");
+  assert.ok(extractMacosCiTokens(prBlockingCiYml, packageJson.scripts).includes("tests/security-invariants-computer-gesture.test.ts"), "removing both pull_request and merge_group exclusions promotes the macOS job to PR-blocking");
+
   const header = {
     [extra]: `| S-extra | x | code | \`${darwinHeaderFile}\`「${darwinHeaderTitle}」 | |\n`,
     [darwinHeaderFile]: `// @requires-platform darwin\nimport test from "node:test";\ntest("${darwinHeaderTitle}", () => {});\n`,
+  };
+  const headerNightly = {
+    ...header,
+    [extra]: `| S-extra | x | code | \`${darwinHeaderFile}\`「${darwinHeaderTitle}」（仅夜间 macOS） | |\n`,
   };
   const skip = {
     [extra]: `| S-extra | x | code | \`${darwinSkipFile}\`「${darwinSkipTitle}」 | |\n`,
     [darwinSkipFile]: `import test from "node:test";\ntest("${darwinSkipTitle}", { skip: process.platform !== "darwin" }, () => {});\n`,
   };
-  // Matched by test:security glob (`tests/security-invariants-*.test.ts`), NOT in test:security:macos -> must fail!
-  assert.ok(darwinOnly(altered({ ...withoutCases, ...header }, [extra, darwinHeaderFile]), darwinHeaderFile), "header-marked darwin test fails without macOS CI coverage");
-  assert.ok(darwinOnly(altered({ ...withoutCases, ...skip }, [extra, darwinSkipFile]), darwinSkipFile), "darwin-skipped test fails without macOS CI coverage");
-  // Removing a darwin-only file from test:security:macos causes existing macOS CI invariants to fail.
+  const skipNightly = {
+    ...skip,
+    [extra]: `| S-extra | x | code | \`${darwinSkipFile}\`「${darwinSkipTitle}」（nightly macOS） | |\n`,
+  };
+
+  // Unmarked darwin-only tests in the CI column MUST fail under the nightly-only macOS job (no silent PR fake-green).
+  assert.ok(darwinOnly(altered(header, [extra, darwinHeaderFile]), darwinHeaderFile), "unmarked header darwin-only test cannot claim PR-blocking coverage from a non-PR macOS job");
+  assert.ok(darwinOnly(altered(skip, [extra, darwinSkipFile]), darwinSkipFile), "unmarked inline darwin-only test cannot claim PR-blocking coverage from a non-PR macOS job");
+
+  // Explicitly marked nightly macOS-only entries pass when covered by the nightly macOS job, and fail if removed from it.
+  assert.equal(darwinOnly(altered(headerNightly, [extra, darwinHeaderFile]), darwinHeaderFile), false, "explicitly marked nightly macOS header test is accepted");
+  assert.equal(darwinOnly(altered(skipNightly, [extra, darwinSkipFile]), darwinSkipFile), false, "explicitly marked nightly macOS inline-skip test is accepted");
+  assert.ok(darwinOnly(altered({ ...withoutCases, ...headerNightly }, [extra, darwinHeaderFile]), darwinHeaderFile), "nightly header test fails when no macOS job runs it");
+  assert.ok(darwinOnly(altered({ ...withoutCases, ...skipNightly }, [extra, darwinSkipFile]), darwinSkipFile), "nightly inline-skip test fails when no macOS job runs it");
+
+  // Removing a darwin-only file from test:security:macos without --with-macos-cases fails even if marked nightly macOS-only.
   const withoutMacos = { ...packageJson, scripts: { ...packageJson.scripts, "test:security:macos": packageJson.scripts["test:security:macos"]!.replace(" tests/security-invariants-computer-gesture.test.ts", "") } };
   assert.ok(
     darwinOnly(altered({ ...withoutCases, "package.json": JSON.stringify(withoutMacos) }), "tests/security-invariants-computer-gesture.test.ts"),
-    "dropping a darwin-only invariant from test:security:macos fails the gate",
+    "dropping a darwin-only invariant from test:security:macos fails the gate when --with-macos-cases is absent",
   );
-
-  // With it, the macOS job runs them: the same two files and the dropped entry are covered without a hand-kept line.
-  assert.equal(darwinOnly(altered(header, [extra, darwinHeaderFile]), darwinHeaderFile), false, "the macOS job runs a header-marked file");
-  assert.equal(darwinOnly(altered(skip, [extra, darwinSkipFile]), darwinSkipFile), false, "the macOS job runs a file with a darwin-skipped case");
   assert.equal(darwinOnly(altered({ "package.json": JSON.stringify(withoutMacos) }), "tests/security-invariants-computer-gesture.test.ts"), false,
-    "the macOS job runs a darwin-only file the hand-kept list no longer names");
-  // It reaches only files with a macOS-only test: a plain file no CI list names is refused as before, with the option or without it.
+    "with --with-macos-cases, an explicitly marked nightly macOS invariant stays covered");
+
+  // If the macOS job is made PR-blocking in ci.yml, even unmarked darwin-only entries are certified as PR-blocking.
+  assert.equal(darwinOnly(altered({ ".github/workflows/ci.yml": prBlockingCiYml, ...header }, [extra, darwinHeaderFile]), darwinHeaderFile), false);
+  assert.equal(darwinOnly(altered({ ".github/workflows/ci.yml": prBlockingCiYml, ...skip }, [extra, darwinSkipFile]), darwinSkipFile), false);
+
+  // A plain Linux file no CI list names is refused as before, with --with-macos-cases or without it.
   const plainFile = "tests/plain-linux-fixture.test.ts", plainTitle = "a plain refusal no CI list names";
   const plain = {
     [extra]: `| S-extra | x | code | \`${plainFile}\`「${plainTitle}」 | |\n`,
@@ -202,6 +334,13 @@ test("S-20 pnpm health:check runs this check: a scratch tree whose only fault is
     const passed = gate();
     assert.equal(passed.code, 0, passed.out);
     assert.match(passed.out, /Guardrails passed: security invariants,/);
+
+    // Non-blocking advisory when AGENTS.md exceeds 16,384 bytes (exits 0 with warning).
+    writeFileSync(path.join(repo, "AGENTS.md"), "a".repeat(17_000));
+    git("add", "AGENTS.md");
+    const warned = gate();
+    assert.equal(warned.code, 0, warned.out);
+    assert.match(warned.out, /Warning: AGENTS\.md is 17000 bytes \(recommended <= 16384 bytes; non-blocking advisory\)/);
   } finally {
     rmSync(repo, { recursive: true, force: true });
   }
@@ -222,7 +361,8 @@ test("S-20 a Rust test of the desktop crate is named by its #[test] fn, and in t
   const inCi = altered({ ...withoutCargo, [extra]: `| S-extra | x | code | \`${rust}\`「file_rule_matches_the_hosts」 | |\n` }, [extra]);
   assert.ok(securityInvariantProblems(inCi).some(problem => problem.includes("no blocking job in .github/workflows/ci.yml runs `node scripts/gates/native-checks.mjs rust`")));
   const local = altered({ ...withoutCargo, [extra]: `| S-extra | x | code | | \`${rust}\`「file_rule_matches_the_hosts」 |\n` }, [extra]);
-  assert.deepEqual(securityInvariantProblems(local), [], "the local column needs only the fn");
+  // Only the row made here: real records that list Rust tests in their CI column are refused too once no job runs cargo test.
+  assert.deepEqual(securityInvariantProblems(local).filter((problem: string) => problem.includes("S-extra")), [], "the local column needs only the fn");
   // A Rust file outside the crate cargo test runs is not a test reference at all.
   assert.ok(securityInvariantProblems(row("x | code | `server/src/sync/protocol.rs`「anything」 | ")).some(problem => problem.includes("S-extra names no test")));
 });

@@ -41,7 +41,7 @@ function candidatesFor(
         source_plugin_id: pluginId,
         source_port: output.port,
         title: `${name} · ${output.port}`,
-        availability: record === null || record.artifact_id === null
+        availability: record === null || record.version_uuid === null
           ? "waiting"
           : record.invalidated_reason !== null
             ? "unavailable"
@@ -80,7 +80,7 @@ export function buildWiringView(input: {
           return {
             port: port.port, artifact_type_id: port.artifact_type_id, schema_version: port.schema_version, optional,
             state: readable ? "selected" : "unavailable", origin: "user",
-            artifact: { artifact_id: fixed.artifact_id, version: fixed.version },
+            artifact: { version_uuid: fixed.version_uuid },
             ...(readable ? {} : { reason: "固定的那一版已不可读取" }), candidates,
           };
         }
@@ -90,7 +90,7 @@ export function buildWiringView(input: {
           : null;
         const state: PluginInputPortView["state"] = binding === null
           ? (candidates.length > 1 ? "ambiguous" : "missing")
-          : output === null || output.artifact_id === null
+          : output === null || output.version_uuid === null
             ? "missing"
             : output.invalidated_reason !== null || resolved.record === null
               ? "unavailable"

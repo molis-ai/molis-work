@@ -1,6 +1,19 @@
-import type { AccountDriver, CliDriver, DocumentDriver, IntegrationDriverDefinition, IntegrationDrivers, IntegrationHostPorts, LocalMcpServerDeclaration, MailboxDriver, OAuthCallbackAlias, RepositoryDriver,
-  WebSearchDriver } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
-import { INTEGRATION_DRIVERS } from "./plugin-registry.generated.js";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+import type {
+  AccountDriver,
+  CliDriver,
+  DocumentDriver,
+  IntegrationDriverDefinition,
+  IntegrationDrivers,
+  IntegrationHostPorts,
+  LocalMcpServerDeclaration,
+  MailboxDriver,
+  MaterialSiteDriver,
+  OAuthCallbackAlias,
+  RepositoryDriver,
+} from "@molis-ai/molis-work-contracts/platform/integration-drivers";
+import { BUILTIN_PLUGINS_DIRECTORY } from "./extension-host/launch.js";
 import type { PublicFeedDriver } from "./public-feed-driver.js";
 
 export type { CliApiBridge, CliDriver, RepositoryGit as ResearchGit } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
@@ -87,11 +100,12 @@ export function integrationDriverDirectory(declared: readonly IntegrationDrivers
       },
     };
   }
-  const accounts = merged<AccountDriver>(drivers => drivers.accounts, "account"), webSearch = merged<WebSearchDriver>(drivers => drivers.web_search, "web search");
+  const accounts = merged<AccountDriver>(drivers => drivers.accounts, "account");
   const marks = merged<string>(drivers => drivers.marks, "mark"), oauthCallbackAliases = callbackAliases();
   const localMcpServers = merged<LocalMcpServerDeclaration>(drivers => drivers.local_mcp_servers, "local MCP server");
   const cli = checkedCli(merged<CliDriver>(drivers => drivers.cli, "CLI")), publicFeed = single(drivers => drivers.public_feed, "public-feed driver");
   const documents = collectDocuments();
+  const materialSites = Object.values(merged<MaterialSiteDriver>(drivers => drivers.material_sites, "material site reader"));
   const mailboxes = (() => {
     const byService: Record<string, MailboxDriver> = {};
     const ordered: MailboxDriver[] = [];
@@ -115,10 +129,10 @@ export function integrationDriverDirectory(declared: readonly IntegrationDrivers
     /** How an account is read, by service. */
     accounts,
     documents: documents.single,
+    materialSiteFor: (url: URL) => materialSites.find(driver => driver.matches(url)),
     /** How an external document is read, by declared `document_source`. */
     documentDriver: (source: string): DocumentDriver | undefined => Object.hasOwn(documents.bySource, source) ? documents.bySource[source] : documents.fallback,
     documentsBySource: documents.bySource,
-    webSearch,
     /** The services' brand marks. */
     marks,
     /** The official CLI drivers, by service: the Host runs only their fixed commands. */
@@ -143,26 +157,50 @@ export function integrationDriverDirectory(declared: readonly IntegrationDrivers
   };
 }
 
+const requireFromHere = createRequire(import.meta.url);
+
 /**
- * The connector drivers the built-in integrations declare: each exports `drivers` from its `./drivers` entry and the generated registry
- * lists them. The Host reads them only here and names no service.
+ * Dynamically loads auxiliary host-side driver bundles emitted by `scripts/build-builtin-plugins.mjs` into
+ * `dist/builtin-plugins/integrations/host-drivers.cjs` (Wave B2: zero compile-time driver hook in `plugin-registry.generated.ts`,
+ * zero integration package imports anywhere in `apps/local-host/src/`).
  */
-const DIRECTORY = integrationDriverDirectory(INTEGRATION_DRIVERS);
-export const builtinIntegrationDrivers = DIRECTORY.integrations;
-export const builtinDocumentDriver = DIRECTORY.documents;
-export const builtinDocumentDriverFor = DIRECTORY.documentDriver;
-export const builtinCliDrivers = DIRECTORY.cli;
-export const builtinPublicFeedDriver = DIRECTORY.publicFeed;
-export const builtinOAuthCallbackAliases = DIRECTORY.oauthCallbackAliases;
-export const builtinLocalMcpServers = DIRECTORY.localMcpServers;
-export const builtinRepositoryReader = (): RepositoryDriver["read"] => DIRECTORY.repository().read;
-export const builtinConnectorMarks = DIRECTORY.marks;
-export const builtinMailboxDriver = DIRECTORY.mailbox;
-export const builtinMailboxDrivers = DIRECTORY.mailboxes;
-export const mailboxDriver = DIRECTORY.mailboxDriver;
+const loadDirectory = once(() => {
+  const bundlePath = join(BUILTIN_PLUGINS_DIRECTORY, "integrations", "host-drivers.cjs");
+  const loaded = requireFromHere(bundlePath) as { readonly drivers?: readonly IntegrationDrivers[] };
+  return integrationDriverDirectory(loaded.drivers ?? []);
+});
+
+export const materialSiteFor = (url: URL): MaterialSiteDriver | undefined => loadDirectory().materialSiteFor(url);
+export const builtinDocumentDriverFor = (source: string): DocumentDriver | undefined => loadDirectory().documentDriver(source);
+export const builtinCliDrivers = (): Readonly<Record<string, CliDriver>> => loadDirectory().cli();
+export const builtinPublicFeedDriver = (): PublicFeedDriver => loadDirectory().publicFeed();
+export const builtinOAuthCallbackAliases = (): readonly OAuthCallbackAlias[] => loadDirectory().oauthCallbackAliases();
+export const builtinLocalMcpServers = (): Readonly<Record<string, LocalMcpServerDeclaration>> => loadDirectory().localMcpServers();
+export const builtinRepositoryReader = (): RepositoryDriver["read"] => loadDirectory().repository().read;
+export const builtinMailboxDrivers = (): readonly MailboxDriver[] => loadDirectory().mailboxes();
+export const mailboxDriver = (service: string): MailboxDriver | undefined => loadDirectory().mailboxDriver(service);
+
+/** Lazily resolved read-only brand marks map (`Record<string, string>`), loaded on first property access. */
+export const builtinConnectorMarks: Readonly<Record<string, string>> = new Proxy<Record<string, string>>({}, {
+  get(_target, property) {
+    const marks = loadDirectory().marks;
+    return typeof property === "string" && Object.hasOwn(marks, property) ? marks[property] : undefined;
+  },
+  has(_target, property) {
+    return typeof property === "string" && Object.hasOwn(loadDirectory().marks, property);
+  },
+  ownKeys() {
+    return Reflect.ownKeys(loadDirectory().marks);
+  },
+  getOwnPropertyDescriptor(_target, property) {
+    const marks = loadDirectory().marks;
+    if (typeof property !== "string" || !Object.hasOwn(marks, property)) return undefined;
+    return { enumerable: true, configurable: true, writable: false, value: marks[property] };
+  },
+});
 
 const own = <T>(table: Readonly<Record<string, T>>, service: string): T | undefined => Object.hasOwn(table, service) ? table[service] : undefined;
 /** How a service's account is read, if an integration declares it. */
-export const accountDriver = (service: string): AccountDriver | undefined => own(DIRECTORY.accounts, service);
-/** The web search of a service, if an integration declares it. */
-export const webSearchDriver = (service: string): WebSearchDriver | undefined => own(DIRECTORY.webSearch, service);
+export const accountDriver = (service: string): AccountDriver | undefined => own(loadDirectory().accounts, service);
+/** Test-override factory: builds shipped integration definitions with a caller-supplied provider override (preserving `presentAccount` & `presentSource`). */
+export const builtinIntegrationDrivers = (ports: IntegrationHostPorts): IntegrationDriverDefinition[] => loadDirectory().integrations(ports);

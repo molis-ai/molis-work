@@ -4,15 +4,15 @@ import { realpath, stat } from "node:fs/promises";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
-  PluginDefinition, PluginManifest, PluginOwnerFilesClient, PluginStartContext, PluginTerminalClient, PluginTerminalDirectory, PluginTerminalPanel,
+  PluginManifest, PluginOwnerFilesClient, PluginStartContext, PluginTerminalClient, PluginTerminalDirectory, PluginTerminalPanel,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertCapturedPluginActionCurrent, currentPluginInvocation, inPluginInstance, pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
 import type { MolisWorkPtyHost } from "@molis-ai/molis-work-service-runtime-host";
 import { pluginCatalogFor } from "./home-side.js";
 import { TERMINAL_RUN_PERMISSION } from "./plugin-service-permissions.js";
-import { refuseTerminalDeclaration } from "./plugin-package.js";
 import type { PluginTerminalPanelRecord, TerminalOwner } from "./plugin-terminal-panels.js";
 import { hostLog } from "./host-log.js";
+import { whileStoredServiceAllowed, type StoredServiceAllowsOf } from "./plugin-service-allow.js";
 import { isTerminalCommand, isTerminalRuntime, isTerminalSessionId, terminalCommandPath, terminalRuntimeRecipe, terminalSearchPath, type TerminalRuntime } from "./plugin-terminal-runtimes.js";
 
 interface TerminalHostBinding { readonly host: MolisWorkPtyHost; readonly webUrl: () => string }
@@ -57,16 +57,21 @@ interface TerminalRequest {
  * owner files (a partition instance's own). Each terminal is recorded in the catalog under those four and its key, so the same key reopens
  * it (attached while it runs, started again with the same program when it does not) and nobody else lists or closes it.
  */
-export function pluginTerminalFor(options: { home: string | undefined; manifest: PluginManifest; execution: PluginDefinition["execution"]; context: PluginStartContext; ownerFiles: PluginOwnerFilesClient | undefined; assertActive: () => void }) {
-  const { home, manifest, context, ownerFiles, assertActive } = options;
+export function pluginTerminalFor(options: { home: string | undefined; storedAllows: StoredServiceAllowsOf;
+  /**
+   * The space this instance's Runtime asks the permission service in (`servicePermission`): its partition, or null for a Home instance. A
+   * running terminal is held on the allow there, so turning that allow off ends it (C-09).
+   */
+  allowSpace: string | null; manifest: PluginManifest; context: PluginStartContext;
+  ownerFiles: PluginOwnerFilesClient | undefined; assertActive: () => void }) {
+  const { home, storedAllows, allowSpace, manifest, context, ownerFiles, assertActive } = options;
   if (!manifest.permissions.some(item => item.permission === TERMINAL_RUN_PERMISSION)) return undefined;
-  // Code that runs in the ExtensionHost does not get a terminal yet (S-103): refused when its package is read, and again here, before its code
-  // starts, whether or not this platform reaches a Home.
-  if (options.execution === "sandbox") refuseTerminalDeclaration(manifest);
   if (home === undefined) return undefined;
-  const panels = new Map<string, { readonly host: MolisWorkPtyHost; readonly project_id: string | null }>();
+  /** Each terminal this instance opened or attached: its host, its project, and how to stop hearing its stored allow end. */
+  const panels = new Map<string, { readonly host: MolisWorkPtyHost; readonly project_id: string | null; readonly forget: () => void }>();
+  const forget = (panelId: string) => { const entry = panels.get(panelId); panels.delete(panelId); entry?.forget(); };
   const activation = { pluginId: manifest.plugin_uuid, endIn(projectId: string) {
-    for (const [id, panel] of panels) if (panel.project_id === projectId) { panels.delete(id); panel.host.kill(id); }
+    for (const [id, panel] of [...panels]) if (panel.project_id === projectId) { forget(id); panel.host.kill(id); }
   } };
   const homeKey = resolve(home);
   const live = activations.get(homeKey) ?? new Set();
@@ -78,7 +83,12 @@ export function pluginTerminalFor(options: { home: string | undefined; manifest:
       || !scope.definition.action.permissions.includes(TERMINAL_RUN_PERMISSION)
       || (change && (scope.definition.operation !== "command" || pluginInvocationReadOnly(scope))))
       throw new ActionError("actions.forbidden", "交互终端只能由当前页面的授权动作启动");
-    const check = () => { assertActive(); context.requireGrant(TERMINAL_RUN_PERMISSION); assertCapturedPluginActionCurrent(scope, context); };
+    // `terminal:run` is asked of the Host's one permission service at every check (`requireGrant`, batch 113 P3): it passes only on the person's
+    // stored allow, so turned off on the plugin's settings the next check refuses (C-09); never agreed to, no space lets it through (C-11).
+    const check = () => {
+      assertActive(); context.requireGrant(TERMINAL_RUN_PERMISSION);
+      assertCapturedPluginActionCurrent(scope, context);
+    };
     const owner: TerminalOwner = { install_id: context.install_id, project_id: scope.caller.project_id ?? null, actor_id: scope.caller.actor_id };
     return { scope, check, owner };
   };
@@ -87,42 +97,69 @@ export function pluginTerminalFor(options: { home: string | undefined; manifest:
       const { scope, check, owner } = invocation(true);
       const request = terminalRequest(input);
       check(); await scope.caller.beforeEffect(); check();
-      const { cwd, workspace } = await terminalDirectory(home, request.directory, owner.project_id, ownerFiles, request.directory.root === "workspace"
+      const cwd = await terminalDirectory(home, request.directory, owner.project_id, ownerFiles, request.directory.root === "workspace"
         ? () => { check(); context.requireGrant(WORKSPACE_READ_PERMISSION); } : check);
       const { host, webUrl } = terminalHost(home);
       const panelId = terminalPanelId(owner, request.key);
       const searchPath = await terminalSearchPath();
       check();
-      const started = await withTerminalCatalog(home, check, projects => projects.commit(() => {
-        // Everything below is one transaction: a call stopped here (revoked, cancelled, stopped) leaves no record and starts nothing.
-        check();
-        if (owner.project_id) { projects.getProject(owner.project_id); assertPassiveProjectAvailable(home, owner.project_id); }
-        if (workspace && owner.project_id) {
-          context.requireGrant(WORKSPACE_READ_PERMISSION);
-          const folder = projects.projectDirectories(owner.project_id).directories.find(row => row.workspace_id === workspace.id);
-          if (!folder || folder.canonical_path !== workspace.root ||
-            (request.directory.root === "workspace" && request.directory.workspace_id === undefined && !folder.roles.includes("output"))) {
-            throw new ActionError("actions.forbidden", "工作目录已更改");
-          }
-          projects.prepareWorkspaceDirectory(owner.project_id, workspace.id, "write");
-        }
-        const existing = projects.terminalPanels.get(panelId);
-        // A key stays with what it was opened for, running or not: another subject neither starts nor attaches it.
-        if (existing && existing.subject !== request.subject) throw new ActionError("actions.conflict", "这个终端属于另一个对象，请换一个 key");
-        // A running terminal is attached as it is; one started again keeps the program it was recorded with.
-        if (existing && host.alive(panelId)) return false;
-        if (existing && !sameProgram(existing, request.program)) throw new ActionError("actions.conflict", "这个终端记录的是另一个程序，请先关掉它");
-        const launch = terminalLaunch(request.program, existing, searchPath);
-        const record = existing ?? projects.terminalPanels.insert({
-          ...owner, panel_id: panelId, key: request.key, subject: request.subject, runtime: launch.runtime, launch_command: launch.stored,
-          launch_args: [...launch.storedArgs], title: request.title ?? launch.title, host_session_id: launch.session,
-        }, cwd);
-        check();
-        if (owner.project_id) { projects.getProject(owner.project_id); assertPassiveProjectAvailable(home, owner.project_id); }
-        host.spawn({ panelId, command: launch.path, args: [...launch.args], cwd, env: terminalEnvironment({ home, record, webUrl: webUrl() }) });
-        return true;
-      }));
-      panels.set(panelId, { host, project_id: owner.project_id });
+      /**
+       * The terminal is held on the person's stored allow from here on (C-09): the allow is asked and the hold registered in one synchronous
+       * step right before the spawn or the attach, so a revocation either refuses this open or ends the terminal, never neither. The hold is
+       * let go when the process is gone (exited on its own, closed, killed) or the instance is disposed.
+       */
+      let claimed = false, attached = false, spawned = false;
+      const hold = () => {
+        if (panels.has(panelId)) { check(); return; }
+        const forgetAllow = whileStoredServiceAllowed(storedAllows, manifest.plugin_uuid, allowSpace, TERMINAL_RUN_PERMISSION, "exec", () => {
+          forget(panelId);
+          host.kill(panelId);
+        });
+        panels.set(panelId, { host, project_id: owner.project_id, forget: forgetAllow });
+        claimed = true;
+      };
+      const watchGone = () => {
+        const entry = panels.get(panelId);
+        if (!claimed || !entry) return;
+        const stopWatching = host.whenGone(panelId, () => forget(panelId));
+        // Already gone (the listener ran at once): nothing is left to hold.
+        if (panels.get(panelId) === entry) panels.set(panelId, { host, project_id: owner.project_id, forget: () => { entry.forget(); stopWatching(); } });
+      };
+      let started: boolean;
+      try {
+        started = await withTerminalCatalog(home, check, projects => projects.commit(() => {
+          // Everything below is one transaction: a call stopped here (revoked, cancelled, stopped) leaves no record and starts nothing.
+          check();
+          if (owner.project_id) { projects.getProject(owner.project_id); assertPassiveProjectAvailable(home, owner.project_id); }
+          const existing = projects.terminalPanels.get(panelId);
+          // A key stays with what it was opened for, running or not: another subject neither starts nor attaches it.
+          if (existing && existing.subject !== request.subject) throw new ActionError("actions.conflict", "这个终端属于另一个对象，请换一个 key");
+          // A running terminal is attached as it is; one started again keeps the program it was recorded with.
+          if (existing && host.alive(panelId)) { hold(); attached = true; watchGone(); return false; }
+          if (existing && !sameProgram(existing, request.program)) throw new ActionError("actions.conflict", "这个终端记录的是另一个程序，请先关掉它");
+          const launch = terminalLaunch(request.program, existing, searchPath);
+          const record = existing ?? projects.terminalPanels.insert({
+            ...owner, panel_id: panelId, key: request.key, subject: request.subject, runtime: launch.runtime, launch_command: launch.stored,
+            launch_args: [...launch.storedArgs], title: request.title ?? launch.title, host_session_id: launch.session,
+          }, cwd);
+          check();
+          if (owner.project_id) { projects.getProject(owner.project_id); assertPassiveProjectAvailable(home, owner.project_id); }
+          const env = terminalEnvironment({ home, record, webUrl: webUrl() });
+          hold();
+          host.spawn({ panelId, command: launch.path, args: [...launch.args], cwd, env });
+          spawned = true;
+          // A revocation heard while the program was starting ended a hold with nothing yet to kill: asked again, it refuses this open.
+          check();
+          watchGone();
+          return true;
+        }));
+      } catch (error) {
+        // The open did not land: what this call held is let go, and what it started stops, so no terminal runs without its record (C-09).
+        // A terminal that was already running and only attached keeps its hold: it still runs on that allow.
+        if (claimed && !attached) forget(panelId);
+        if (spawned) host.kill(panelId);
+        throw error;
+      }
       return { panelId, started };
     },
     async list(input) {
@@ -151,15 +188,17 @@ export function pluginTerminalFor(options: { home: string | undefined; manifest:
         host.kill(panelId);
         projects.terminalPanels.remove(record);
       }));
-      panels.delete(panelId);
+      forget(panelId);
     },
   });
-  return { client, live: () => [...panels].some(([id, panel]) => panel.host.alive(id)), dispose() {
-    live.delete(activation);
-    if (!live.size && activations.get(homeKey) === live) activations.delete(homeKey);
-    for (const [id, panel] of panels) panel.host.kill(id);
-    panels.clear();
-  } };
+  return {
+    client, live: () => [...panels].some(([id, { host }]) => host.alive(id)),
+    dispose() {
+      live.delete(activation);
+      if (!live.size && activations.get(homeKey) === live) activations.delete(homeKey);
+      for (const [id, { host }] of [...panels]) { forget(id); host.kill(id); }
+    },
+  };
 }
 
 /** The panel id: derived from whose terminal it is and its key, so one plugin's key never names another's terminal. */
@@ -301,14 +340,13 @@ const plain = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype;
 
 /**
- * The folder, resolved: its root is the project's linked workspace named by the call, or its output directory (from the catalog, read now), or the plugin's owner
+ * The folder, resolved: its root is the project's linked workspace named by the call, or its default working directory (from the catalog, read now), or the plugin's owner
  * files; the real path must stay inside the root's real path and be a directory. Authority is checked again after every wait. A link
  * swapped into the path between this check and the spawn is not caught (S-103 does not cover it); the spawn uses the resolved `target`.
  */
 async function terminalDirectory(home: string, directory: PluginTerminalDirectory, projectId: string | null | undefined, ownerFiles: PluginOwnerFilesClient | undefined,
-  check: () => void) {
+  check: () => void): Promise<string> {
   let rootPath: string;
-  let workspace: { id: string; root: string } | undefined;
   if (directory.root === "owner_files") {
     if (!ownerFiles) throw new ActionError("actions.forbidden", "这个插件没有声明主人文件目录");
     rootPath = ownerFiles.rootPath();
@@ -316,18 +354,17 @@ async function terminalDirectory(home: string, directory: PluginTerminalDirector
     if (!projectId) throw new ActionError("actions.forbidden", "工作目录只在项目里的调用中可用");
     check();
     const named = directory.workspace_id;
-    // No folder named is the output (SSC-17); a folder that is only an input is read, never run in (user 2026-11-08). A default output
-    // directory not made yet is made here, after its checks, before the terminal opens in it (SSC-24).
+    // No folder named is the default directory (SSC-17); a folder the person set read-only is read, never run in (S-directory-read-only).
+    // A default location not made yet is made here, after its checks, before the terminal opens in it (SSC-24).
     const linked = await withTerminalCatalog(home, check, projects => {
       const directories = projects.projectDirectories(projectId).directories;
-      const folder = named === undefined ? directories.find(item => item.roles.includes("output")) : directories.find(item => item.workspace_id === named);
-      return folder ? { id: folder.workspace_id, root: projects.prepareWorkspaceDirectory(projectId, folder.workspace_id, "write").path } : undefined;
+      const folder = named === undefined ? directories.find(item => item.default) : directories.find(item => item.workspace_id === named);
+      return folder ? projects.prepareWorkspaceDirectory(projectId, folder.workspace_id, "write").path : undefined;
     });
     check();
-    if (!linked) throw named === undefined ? new ActionError("actions.unavailable", "这个项目还没有输出目录")
+    if (!linked) throw named === undefined ? new ActionError("actions.unavailable", "这个项目还没有默认工作目录")
       : new ActionError("actions.forbidden", "不是本项目已关联的工作目录");
-    workspace = linked;
-    rootPath = linked.root;
+    rootPath = linked;
   }
   const missing = (error: unknown) => {
     if (error instanceof ActionError) throw error;
@@ -341,5 +378,5 @@ async function terminalDirectory(home: string, directory: PluginTerminalDirector
   if (target !== target.trim()) throw new ActionError("actions.input_invalid", "终端工作目录的名字不能以空白开头或结尾");
   const folder = await stat(target).catch(missing); check();
   if (!folder.isDirectory()) throw new ActionError("actions.input_invalid", "终端工作目录不是目录");
-  return { cwd: target, workspace };
+  return target;
 }

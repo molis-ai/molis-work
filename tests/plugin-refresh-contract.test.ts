@@ -14,15 +14,17 @@ import { DECLARATION_PLUGIN_ID, declarationManifest } from "./fixtures/declarati
 // SLIM-20 / C-11. Adding either key to the public SDK type makes this constraint fail at compile time.
 type MustBeAbsent<Keys extends never> = Keys;
 export type InvalidationScopeComesFromTheCaller = MustBeAbsent<Extract<"plugin_uuid" | "partition_id", keyof InvalidateTarget>>;
+// Decision 88 / D10: `refreshShell` is removed from `UiPageView`; plugins refresh via `invalidate(target)` and `onRefresh`.
+export type RefreshShellRemovedFromUiPageView = MustBeAbsent<Extract<"refreshShell", keyof UiPluginClientHost["view"]>>;
 
 // SLIM-20: both the subscription and its handler are required on the public refresh port.
 type WithRefreshHandler<Args extends [handler: (event: RefreshEvent) => void | Promise<void>]> = Args;
 export type RequiredRefreshRegistration = WithRefreshHandler<Parameters<UiPluginClientHost["onRefresh"]>>;
 
 const kinds = [{ kind: "note", title: "Note", surface: "notes" }];
-const indexNotes = defineSearchEntriesAction("notes.index", 1, kinds, "Notes", []);
+const indexNotes = defineSearchEntriesAction("notes.index", kinds, "Notes", []);
 const saveNote = {
-  capability_id: "notes.save", version: 1, operation: "command",
+  capability_id: "notes.save", operation: "command",
   action: {
     kind: "operation", effect: "local_write", scope: "project", subject_kinds: ["note"], audiences: ["user"], permissions: [],
     title: "Save", description: "Save the note", input_schema: { type: "object" }, output_schema: { type: "object" },
@@ -50,7 +52,7 @@ test("SLIM-20 C1 parses refresh declarations on views and aggregate slices throu
   assert.deepEqual(parsePluginManifest(input), input);
 });
 
-test("SLIM-20 C1 clamps only overflowing intervals and preserves the authored manifest and adjacent sources", () => {
+test("SLIM-20 C1 clamps overflowing intervals, drops non-positive/non-finite intervals, and preserves the authored manifest and adjacent sources", () => {
   const ceiling = 2 ** 31 - 1;
   const oversized = Object.freeze({ interval_ms: ceiling + 123, action: "notes.refresh" });
   const capped = { interval_ms: ceiling, action: "notes.refresh" };
@@ -62,10 +64,15 @@ test("SLIM-20 C1 clamps only overflowing intervals and preserves the authored ma
   assert.deepEqual(parsed.ui.views?.[0]?.refresh, capped);
   assert.deepEqual(parsed.ui.views?.[0]?.deep_link_aliases, ["recent-notes"]);
   assert.deepEqual(parsed.home?.refresh, capped);
-  assert.equal(parsed.mainline?.refresh?.interval_ms, 0);
+  // Non-positive intervals (0, negative, -Infinity, NaN) are dropped so browser setInterval never tight-loops (P1-19).
+  assert.equal(parsed.mainline?.refresh?.interval_ms, undefined);
   assert.equal(parsed.badges?.refresh?.interval_ms, 1);
   assert.deepEqual(parsed.actions?.[0]?.action.search_source, { kinds, refresh: capped });
   assert.equal(oversized.interval_ms, ceiling + 123);
+  for (const bad of [-1, Number.NEGATIVE_INFINITY, Number.POSITIVE_INFINITY, Number.NaN]) {
+    const check = parsePluginManifest(declarationManifest({ mainline: { refresh: { interval_ms: bad } } }));
+    assert.equal(check.mainline?.refresh?.interval_ms, undefined);
+  }
 });
 
 test("SLIM-20 C1 preserves omitted command invalidation and an explicit empty list as distinct declarations", () => {
@@ -131,7 +138,7 @@ test("SLIM-20 K1 checks the policy where each view or aggregate declares it", ()
   const bad = { action: "external.refresh", triggers: [subscribed, "host.review.settled", "notes.unheard"], interval_ms: 999 };
   const good = { action: saveNote.capability_id, triggers: [subscribed, "host.review.settled"], interval_ms: 1000 };
   const parts = (refresh: PluginRefreshPolicy) => ({
-    capabilities: { provides: [], consumes: ["external.refresh"] },
+    capabilities: { provides: [] },
     events: { publishes: [], subscribes: [{ event_type_id: subscribed, type_version: 1, from_plugin_ids: [external] }] },
     permissions: ["notes:read", "notes:write"].map(permission => ({ permission, reason: "Store notes" })),
     databases: { partition: { version: 1, schema: OVERVIEW_TABLE_SQL, read_permission: "notes:read", write_permission: "notes:write" } },
@@ -209,9 +216,10 @@ test("SLIM-20 C3 one list of contribution points drives the topics and every sur
 });
 
 test("SLIM-20 C3 taking part is declared on an action: the removed block pointers are no longer read", () => {
+  assert.throws(() => parsePluginManifest(declarationManifest({ search: { sources: [{ kinds, list_action: indexNotes.capability_id }] }, actions: [indexNotes] })),
+    { code: "plugin.manifest_invalid", details: { reason: "unknown_field", field: "search" } }, "a removed block is refused by name");
   const parsed = parsePluginManifest(declarationManifest({
-    mainline: { events_action: "notes.events", tasks_action: "notes.tasks" }, badges: { query_action: "notes.unread" },
-    search: { sources: [{ kinds, list_action: indexNotes.capability_id }] }, actions: [indexNotes],
+    mainline: { events_action: "notes.events", tasks_action: "notes.tasks" }, badges: { query_action: "notes.unread" }, actions: [indexNotes],
   }));
   assert.deepEqual(contributionPolicies(parsed).map(policy => policy.point), ["search", "mainline", "badges"]);
   assert.deepEqual(parsed.actions?.[0]?.action.search_source, indexNotes.action.search_source);

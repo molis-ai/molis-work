@@ -1,3 +1,4 @@
+import { materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PagesBody } from "./contract.js";
 import { Parser } from "htmlparser2";
@@ -43,26 +44,24 @@ export function convertImportContent(input: { name: string; format: PagesImportF
     const root = parseHtml(html);
     const heading = find(root, (node) => node.tag === "h1" && htmlText(node).trim().length > 0);
     const htmlTitle = find(root, (node) => node.tag === "title" && htmlText(node).trim().length > 0);
+    // HTML whitespace as a reader sees it (one space per run), the same rule `inline` applies to the body's text.
     title = (heading ? htmlText(heading) : htmlTitle ? htmlText(htmlTitle) : title).replace(/\s+/gu, " ").trim();
     blocks = new HtmlConverter(warnings).blocks(root.children);
   } else {
     throw invalid("不支持这种文档格式");
   }
   if (!blocks.length || !blocks.some(hasContent)) throw invalid("文档没有可导入的正文");
-  // Titles are counted in whole characters, as Pages' actions count them.
-  const characters = [...title];
-  if (characters.length > 80) warnings.add("页面标题超过 80 字，已缩短；正文中的原标题已保留。");
   const first = blocks[0];
   const firstText = first.content?.map((node) => node.text ?? (node.type === "hard_break" ? " " : "")).join("");
   const firstHasLink = first.content?.some((node) => node.marks?.some((mark) => mark.type === "link"));
-  if (characters.length <= 80 && first.type === "heading" && first.attrs?.level === 1 && firstText === title && !firstHasLink) {
+  if (first.type === "heading" && first.attrs?.level === 1 && firstText === title && !firstHasLink) {
     blocks = blocks.length > 1 ? blocks.slice(1) : [paragraph([])];
   }
   const body = parsePagesBody({ type: "doc", content: blocks });
   try {
     const document = pagesSchema.nodeFromJSON(body);
     document.check();
-    return { title: characters.slice(0, 80).join("") || "导入的文档", body: parsePagesBody(pagesNodeJSON(document)), warnings: [...warnings] };
+    return { title, body: parsePagesBody(pagesNodeJSON(document)), warnings: [...warnings] };
   } catch (error) {
     if (error instanceof ActionError) throw error;
     throw invalid("文档结构无法转换为可编辑的 Pages 正文");
@@ -329,9 +328,11 @@ function csvTable(content: string, warnings: Set<string>): ImportNode {
 }
 
 function fileTitle(name: string): string {
-  let filename = String(name || "").split(/[\\/]/u).at(-1) || "导入的文档";
+  let filename = String(name || "").split(/[\\/]/u).at(-1) || "";
   try { filename = decodeURIComponent(filename); } catch { /* Preserve malformed percent escapes literally. */ }
-  return filename.replace(/\.(?:md|markdown|html?|txt|csv|docx)$/iu, "")
+  const format = materialFormatOf(filename)?.document;
+  if (format && format !== "archive") filename = filename.slice(0, filename.lastIndexOf("."));
+  return filename
     .replace(/[ _-]+(?:[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/iu, "").trim();
 }
 function invalid(message: string): ActionError { return pagesErrors.invalid(message); }

@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability, subjectKeyOf, type PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { HostSurfaceContext, HostSurfaceDriver, HostSurfaceRefusal, HostSurfaceRoundEnd } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import type { ComputerActivity, ComputerControlMode, ComputerState } from "@molis-ai/molis-work-contracts/services/computer";
-import { showsMolis, tierOf } from "./app-tiers.js";
+import { defaultSelfPids, isMolisApp, isSelfProcess } from "./app-tiers.js";
+import type { DesktopActionRiskAssessor } from "./computer-action-risk.js";
 import { refused } from "./computer-errors.js";
 import { ComputerDriver, type AppState, type DeskContext, type Target } from "./computer-driver.js";
 import type { ComputerRecords } from "./computer-records.js";
@@ -13,15 +15,18 @@ import { eachListener } from "../host-log.js";
 /** The helper methods the desk calls. A real connection satisfies this, and a test can stand in without starting one. */
 type ComputerHelper = Pick<HelperConnection, "on" | "ensure" | "call" | "status" | "unsupported" | "problem" | "ready" | "generation">;
 
-/** No input for this long while nothing is locked: the person is away, and the Assistant does not act. */
-const AWAY_SECONDS = 10 * 60;
-
 interface ComputerDeskOptions {
   readonly helper: ComputerHelper;
   readonly settings: ComputerSettings;
   readonly records: ComputerRecords;
   /** Whether a session's round is still running (a lease a finished round left behind is free again). */
   readonly live?: (sessionId: string) => boolean;
+  /** Additional real OS PIDs belonging to Molis Work itself (C-07). */
+  readonly selfPids?: () => readonly number[];
+  /** Subscribe to committed UPS revocations so revoking desktop control or the active target app triggers `panicStop()` immediately (`C-09`). */
+  readonly onRevoked?: (listener: (event: PermissionRevokedEvent) => void) => () => void;
+  /** AI risk assessor for desktop actions (C-08, Decision 88 / Ruling 28 D9). */
+  readonly assessActionRisk?: DesktopActionRiskAssessor;
 }
 
 /**
@@ -42,25 +47,57 @@ export class ComputerDesk implements DeskContext {
   private takeoverCount = 0;
   private lastPersonMove = 0;
   private readonly produced: string[] = [];
+  private readonly assessAborts = new Set<AbortController>();
   private readonly listeners = new Set<(state: ComputerState) => void>();
   private readonly frameListeners = new Set<(png: Buffer) => void>();
-  private allowedThisRound: { session_id: string; apps: Set<string> } | null = null;
   private readonly contexts = new WeakMap<HostSurfaceContext, { readonly run_id: string | null; readonly project_id: string | null; readonly goal: string }>();
-  /** When the last action reached the screen. Null until one does, so a confirm with nothing injected is the person's. */
-  private lastInjectAt: number | null = null;
   /** The window title last read this round, and files this round handed over, took out, or saw as the document. */
   private readonly unsubscribe: () => void;
+  private readonly unsubscribeRevoked: () => void;
   private readonly surfaceDriver: ComputerDriver;
 
   // DeskContext data access (fields and arrows, not methods: the look-and-act side reads the desk's state through these).
   readonly helper: ComputerHelper;
   readonly settings: ComputerSettings;
+  readonly assessActionRisk?: DesktopActionRiskAssessor;
 
   constructor(private readonly options: ComputerDeskOptions) {
     this.helper = options.helper;
     this.settings = options.settings;
+    this.assessActionRisk = options.assessActionRisk
+      ? async (input, request) => {
+        const controller = new AbortController();
+        this.assessAborts.add(controller);
+        const signal = request?.signal ? AbortSignal.any([request.signal, controller.signal]) : controller.signal;
+        try {
+          return await options.assessActionRisk!(input, {
+            signal,
+            ...(request?.beforeDispatch ? { beforeDispatch: request.beforeDispatch } : {}),
+          });
+        } finally {
+          this.assessAborts.delete(controller);
+        }
+      }
+      : undefined;
     this.unsubscribe = options.helper.on(event => this.heard(event));
+    this.unsubscribeRevoked = options.onRevoked?.(event => this.revoked(event)) ?? (() => {});
     this.surfaceDriver = new ComputerDriver(this);
+  }
+
+  private abortAssessments(reason: Error): void {
+    for (const controller of [...this.assessAborts]) controller.abort(reason);
+    this.assessAborts.clear();
+  }
+
+  private revoked(event: PermissionRevokedEvent): void {
+    if (this.closed) return;
+    if (event.capability === capability.operateComputer) {
+      this.panicStop();
+      return;
+    }
+    if (this.targetApp && event.subjectKey === subjectKeyOf({ kind: "desktop_app", bundleId: this.targetApp.bundle_id })) {
+      this.panicStop();
+    }
   }
 
   assertCurrent(control: HostSurfaceContext): void {
@@ -87,7 +124,6 @@ export class ComputerDesk implements DeskContext {
   masked = (bytes: Uint8Array): boolean => this.produced.includes(createHash("sha256").update(bytes).digest("hex"));
   pendingPersonMove = (): boolean => Date.now() - this.lastPersonMove < ComputerDriver.settleMs;
   recordStep = (step: Parameters<ComputerRecords["step"]>[1], png?: Uint8Array): void => { if (this.lease?.record_id) this.options.records.step(this.lease.record_id, step, png); };
-  noteInjected = (): void => { this.lastInjectAt = Date.now(); };
 
   mark = (summary: string, point: { x: number; y: number } | null): void => {
     if (this.mode !== "assistant") return;
@@ -95,7 +131,13 @@ export class ComputerDesk implements DeskContext {
     this.changed();
   };
 
-  pauseForPerson = (): void => { this.mode = "paused"; this.pausedReason = "person-input"; this.activityNow = null; this.changed(); };
+  noteRepeats = (count: number): void => {
+    if (this.mode !== "assistant" || !this.activityNow || (this.activityNow.unchanged_repeats ?? 0) === count) return;
+    this.activityNow = { ...this.activityNow, unchanged_repeats: count };
+    this.changed();
+  };
+
+  pauseForPerson = (): void => { this.mode = "paused"; this.pausedReason = "person-input"; this.activityNow = null; this.abortAssessments(refused("person-present", "用户动了鼠标或键盘，助理暂停")); this.changed(); };
 
   // ── state the person sees ────────────────────────────────────────────────
 
@@ -125,7 +167,7 @@ export class ComputerDesk implements DeskContext {
       presence: this.presence(status),
       control: { mode: this.mode, work_id: this.lease?.session_id ?? null, paused_reason: this.pausedReason, activity: this.activityNow },
       target: this.targetApp ? { bundle_id: this.targetApp.bundle_id, name: this.targetApp.name, tier: this.targetApp.verdict.tier, reason: this.targetApp.verdict.reason } : null,
-      allowed_this_round: this.allowedThisRound ? [...this.allowedThisRound.apps] : [],
+      allowed_apps: this.options.settings.allowedAppIds(),
       record_id: this.lease?.record_id ?? null,
     };
   }
@@ -137,7 +179,6 @@ export class ComputerDesk implements DeskContext {
     if (presence.screensaver) return { locked: true, away: false, reason: "屏幕保护程序在运行" };
     if (presence.displays_asleep) return { locked: true, away: false, reason: "显示器在睡眠" };
     if (!presence.on_console) return { locked: true, away: false, reason: "这台 Mac 现在是别的用户在用" };
-    if (presence.idle_seconds > AWAY_SECONDS) return { locked: false, away: true, reason: "用户已经十分钟没有动过鼠标键盘" };
     return { locked: false, away: false, reason: null };
   }
 
@@ -148,9 +189,25 @@ export class ComputerDesk implements DeskContext {
 
   // ── the person's controls ────────────────────────────────────────────────
 
+  selfPids = (): readonly number[] => [...new Set([...defaultSelfPids(), ...(this.options.selfPids?.() ?? [])])];
+
   /** The person pauses the Assistant's use of the computer; every look and action is refused until they hand it back. */
-  pause(): void { this.mode = "paused"; this.pausedReason = "person"; this.activityNow = null; this.changed(); }
-  takeOver(): void { this.mode = "taken-over"; this.pausedReason = "person"; this.takeoverCount += 1; this.activityNow = null; this.changed(); }
+  pause(): void { this.mode = "paused"; this.pausedReason = "person"; this.activityNow = null; this.abortAssessments(refused("person-present", "用户已暂停电脑控制")); this.changed(); }
+  takeOver(): void { this.mode = "taken-over"; this.pausedReason = "person"; this.takeoverCount += 1; this.activityNow = null; this.abortAssessments(refused("person-present", "用户已接手电脑")); this.changed(); }
+  /** C-07 panic stop: immediately interrupts desktop control, invalidates prior observations, and stops helper monitoring. */
+  panicStop(): void {
+    this.mode = "taken-over";
+    this.pausedReason = "person";
+    this.takeoverCount += 1;
+    this.activityNow = null;
+    this.abortAssessments(refused("person-present", "用户触发紧急停止"));
+    if (this.lease) this.lease.monitoredGeneration = undefined;
+    const generation = ++this.monitorGeneration;
+    void this.options.helper.call("monitor", { on: false }, undefined, () => {
+      if (this.monitorGeneration !== generation) throw refused("driver-unavailable", "原监视已结束");
+    }).catch(() => undefined);
+    this.changed();
+  }
 
   /** Back to the Assistant; what it saw before no longer counts, so it looks again first. */
   handBack(): void {
@@ -161,17 +218,11 @@ export class ComputerDesk implements DeskContext {
     this.changed();
   }
 
-  /** The person allowed the Assistant to act in this app for the rest of this round (D06); shown in the tab. */
-  allowForRound(sessionId: string, bundleId: string): void {
-    if (this.allowedThisRound?.session_id !== sessionId) this.allowedThisRound = { session_id: sessionId, apps: new Set() };
-    this.allowedThisRound.apps.add(bundleId);
-    this.changed();
-  }
-
   /** A round of this session ended or was stopped: the computer is free again and its record is finished. */
   release(control: HostSurfaceContext, ended?: HostSurfaceRoundEnd): void {
     this.contexts.delete(control);
     if (this.lease?.control !== control) return;
+    this.abortAssessments(refused("driver-unavailable", "原轮次的电脑已释放"));
     const record = this.lease.record_id ? this.options.records.get(this.lease.record_id) : null;
     if (record) {
       const unfinished = record.steps.filter(step => step.kind === "refused" || step.kind === "failed" || step.kind === "declined").map(step => step.summary);
@@ -180,10 +231,8 @@ export class ComputerDesk implements DeskContext {
       this.options.records.finish(record.id, { outcome: ended ?? "stopped", unfinished });
     }
     this.lease = null;
-    this.lastInjectAt = null;
     this.targetApp = null;
     this.activityNow = null;
-    this.allowedThisRound = null;
     this.produced.length = 0;
     if (this.mode === "assistant") this.mode = "idle";
     const generation = ++this.monitorGeneration;
@@ -200,10 +249,10 @@ export class ComputerDesk implements DeskContext {
   }
 
   /** The round holding the computer, including the project its record was started for. Null when the computer is free. */
-  holding(): { sessionId: string; projectId: string | null; lastInjectAt: number | null } | null {
+  holding(): { sessionId: string; projectId: string | null } | null {
     if (!this.lease) return null;
     const record = this.lease.record_id ? this.options.records.get(this.lease.record_id) : null;
-    return { sessionId: this.lease.session_id, projectId: record?.project_id ?? null, lastInjectAt: this.lastInjectAt };
+    return { sessionId: this.lease.session_id, projectId: record?.project_id ?? null };
   }
 
   /** The run id arrives after attach; fold it into the round's context so the record names it (until the lease is taken). */
@@ -247,7 +296,6 @@ export class ComputerDesk implements DeskContext {
       const metadata = this.contexts.get(control);
       const record = this.options.records.start({ session_id: control.session_id, run_id: metadata?.run_id ?? null, project_id: metadata?.project_id ?? null, goal: metadata?.goal ?? "" });
       this.lease = { control, session_id: control.session_id, record_id: record.id };
-      this.lastInjectAt = null;
       this.contexts.delete(control);
       this.targetApp = null;
       this.mode = "assistant";
@@ -295,9 +343,10 @@ export class ComputerDesk implements DeskContext {
   }
 
   private async isMolisFront(pid: number): Promise<boolean> {
+    if (isSelfProcess(pid, this.selfPids())) return true;
     try {
-      const state = await this.options.helper.call<AppState>("app.state", { pid });
-      return tierOf({ bundle_id: state.bundle_id, name: state.name }).reason.startsWith("Molis Work") || showsMolis(state.window?.title ?? "");
+      const state = await this.options.helper.call<AppState>("app.state", { pid, self_pids: this.selfPids() });
+      return isMolisApp({ bundle_id: state.bundle_id, name: state.name });
     } catch { return false; }
   }
 
@@ -305,7 +354,7 @@ export class ComputerDesk implements DeskContext {
     if (this.lease?.record_id) this.options.records.step(this.lease.record_id, { kind: "note", app: this.targetApp ? { bundle_id: this.targetApp.bundle_id, name: this.targetApp.name } : null, summary });
   }
 
-  close(): void { this.closed = true; this.monitorGeneration++; this.unsubscribe(); this.listeners.clear(); this.frameListeners.clear(); }
+  close(): void { this.closed = true; this.monitorGeneration++; this.abortAssessments(refused("driver-unavailable", "电脑服务已关闭")); this.unsubscribe(); this.unsubscribeRevoked(); this.listeners.clear(); this.frameListeners.clear(); }
 }
 
 function problemMessage(code: string): string {

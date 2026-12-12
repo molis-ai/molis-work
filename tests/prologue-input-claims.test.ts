@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 // Stage 3a of specs/ai-input-receipts (§3.4, §11): what the runtime's ledger says about each supplement beyond its state —
 // the questions asked about it — reaches the run view through the runtime's own projection (`projectInputReceipts`), never a
 // second one.
@@ -11,6 +12,7 @@ import { AgentReviewQueue, applyRunEvent, createPrologueNodeAdapter, emptyProlog
 import type { AgentRunView, AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 /** The runtime's own projection, resolved the way the Host resolves its SDK. */
 interface RuntimeReceipt { steerId: string; state: string; key?: string; questions?: Array<{ pending: string; state: string }> }
@@ -48,8 +50,8 @@ test("RCPT-302 a real round's questions about its supplements reach the run view
     if (round === 2) return sse({ tool: { name: "ask-user", input: { why: "日志要改成中文吗？", about: ids.logs } } }, round);
     return sse({ text: "完成。" }, round);
   });
-  const queue = new AgentReviewQueue();
-  const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "molis.input-claims.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const make = () => createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "molis.input-claims.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "test" }), resolveCredential: () => "test-only" });
   let adapter = await make();
   const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "user" }, directory = { canonical_path: project, realpath_verified: true };
@@ -64,7 +66,7 @@ test("RCPT-302 a real round's questions about its supplements reach the run view
   const asked = waiting.awaiting_input[0]!;
   assert.deepEqual(steers(waiting).get("日志也改成中文")?.questions, [{ pending_id: asked.pending_id, state: "open" }], "RCPT-302 the question points at the input it is about");
   await adapter.control(handle.ref, { kind: "answer", pending_id: asked.pending_id, pending_revision: asked.pending_revision!, text: "要" });
-  const done: AgentRunView = await until(async () => { const view = await adapter.read(handle.ref); return view.phase === "completed" && view; }, "the round's end");
+  const done: AgentRunView = await until(async () => { const view = await adapter.read(handle.ref); return view.phase === "completed" ? view : undefined; }, "the round's end");
   assert.equal(steers(done).get("不要改公开接口")?.state, "read");
   assert.equal(steers(done).get("不要改公开接口")?.questions, undefined, "no question is invented for an input nothing was asked about");
   assert.deepEqual(steers(done).get("日志也改成中文")?.questions, [{ pending_id: asked.pending_id, state: "settled" }]);
@@ -140,7 +142,7 @@ test("RCPT-303 the step board carries the inputs a report refers to", { timeout:
     round += 1; results.push(messages.slice(-400));
     if (round === 1) {
       const system = JSON.stringify(body.system);
-      place = { board: system.match(/本轮确认计划在本对话的任务板 (\S+) 上/)![1]!, prefix: system.match(/格 (plan-\d+)\./)![1]! };
+      place = { board: system.match(/Confirmed plan on conversation board (\S+):/)![1]!, prefix: system.match(/cells (plan-\d+)\./)![1]! };
       await held;
       return sse({ tool: { name: "board-read", input: { board: place.board } } }, round);
     }
@@ -149,18 +151,18 @@ test("RCPT-303 the step board carries the inputs a report refers to", { timeout:
     if (round === 3) return sse({ tool: { name: "board-report", input: { board: place.board, node: `${place.prefix}.step-1`, state: "running", note: "按补充先写文档", version, inputs: [input] } } }, round);
     return sse({ text: "记下了。" }, round);
   });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "molis.input-origins.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: new AgentReviewQueue(),
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "molis.input-origins.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "test" }), resolveCredential: () => "test-only" });
   const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
-  const plan = { source: { artifact_id: "plan-a", version: 1 }, title: "改 a.ts", steps: [{ id: "step-1", title: "改 a.ts", acceptance: "测试通过" }] };
+  const plan = { source: { version_uuid: randomUUID() }, title: "改 a.ts", steps: [{ id: "step-1", title: "改 a.ts", acceptance: "测试通过" }] };
   const session = await adapter.createSession({ ...owner, directory, title: "origins" });
   const handle = await adapter.start({ ...owner, directory, session, task: "改 a.ts", role_id: "builder", execution_plan: plan,
-    text_materials: [{ material_id: "plan", source_artifact_id: "plan-a", source_version: 1, title: plan.title, text: JSON.stringify(plan) }],
+    text_materials: [{ material_id: "plan", source_version_uuid: plan.source.version_uuid, title: plan.title, text: JSON.stringify(plan) }],
     role: { role_id: "builder", execution: "text-edit", prompts: [], host_tools: ["board-read", "board-open", "board-report"] } } as never);
   await until(() => round >= 1, "the first model request");
   input = (await adapter.inputs!.send(handle.ref, { text: "先补一份文档" })).input_id;
   release();
-  const done: AgentRunView = await until(async () => { const view = await adapter.read(handle.ref); if (view.phase === "failed") throw new Error(JSON.stringify([view.stop_reason, results])); return view.phase === "completed" && view; }, "the round's end");
+  const done: AgentRunView = await until(async () => { const view = await adapter.read(handle.ref); if (view.phase === "failed") throw new Error(JSON.stringify([view.stop_reason, results])); return view.phase === "completed" ? view : undefined; }, "the round's end");
   const ref = { session_id: session.session_id, input_id: input };
   const step = done.step_board?.nodes.find(node => node.id === "step-1");
   assert.deepEqual(step?.reports.find(report => report.note === "按补充先写文档")?.inputs, [ref], `the report refers to the input: ${JSON.stringify([done.step_board, results])}`);

@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { logPreviewFailure } from "./host-log.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import {
-  FILE_ENTRIES_PAGE_LIMIT, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, isArtifactPreviewAction, isFileContentSource, isFileEntriesSource,
+  SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, isArtifactPreviewAction, isFileContentSource, isFileEntriesSource,
   type ActionSubjectContext, type ActionView, type FileContent, type FileEntriesPage,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { writeNativePluginJsonResponse } from "./native-plugin-http.js";
@@ -11,7 +11,7 @@ import { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS } from "./local-ow
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { matchingActions } from "./local-host-types.js";
 import { projectArtifactDeclaration } from "./declared-types.js";
-import { builtinPluginByManifestId } from "./plugin-registry.js";
+import { hostSurfaceByManifestId } from "./host-surfaces.js";
 import { ARTIFACT_SUBJECT_KIND, parseArtifactSubjectId } from "@molis-ai/molis-work-contracts/modules/artifacts";
 
 /**
@@ -22,12 +22,12 @@ import { ARTIFACT_SUBJECT_KIND, parseArtifactSubjectId } from "@molis-ai/molis-w
 interface SideFilesPorts {
   readonly localHost: MolisWorkLocalHost;
   readonly reference: LocalHostProjectReference;
-  /** The built-in plugins this project shows (project ids): a hidden one's files are not listed, like its page. */
+  /** The plugins this project shows (project ids): a hidden one's files are not listed, like its page. */
   readonly shownPlugins?: () => Promise<ReadonlySet<string>>;
 }
 
-const referenceOf = (view: ActionView) => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
-const sourceId = (view: ActionView) => `${view.provider.provider_id}|${view.capability_id}|${view.version}`;
+const referenceOf = (view: ActionView) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
+const sourceId = (view: ActionView) => `${view.provider.provider_id}|${view.capability_id}`;
 const isReader = ({ action }: Pick<ActionView, "action">) => action.input_type === SUBJECT_REFERENCE_TYPE && action.output_type === SUBJECT_CONTEXT_TYPE;
 const RAW_TYPES = new Set(["application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp", "image/avif"]);
 const textual = (mediaType: string) => /^text\/|\/(json|xml|yaml|javascript|typescript|x-sh)$|\+(json|xml)$/u.test(mediaType);
@@ -40,16 +40,17 @@ async function ownerPreview(subjectId: string, views: readonly ActionView[], inv
     const artifact = runtime.artifacts.query.getArtifactVersion(runtime.project_id, reference);
     return { artifact, declaration: artifact && projectArtifactDeclaration(runtime.store.db, artifact) };
   });
-  // Only the declared owner previews its type, and only versions it produced.
+  // Only the declared owner previews its type, and only versions it produced. A Host-owned type (an imported file's `system.artifacts`)
+  // is declared by a system provider, which has no plugin id: its provider id is its owner.
   if (!artifact || artifact.availability !== "available" || !declaration?.preview || artifact.producer_plugin_id !== declaration.plugin_id) return null;
-  const view = views.find(item => item.capability_id === declaration.preview!.capability_id && item.version === declaration.preview!.version && (!declaration.provider_id || item.provider.provider_id === declaration.provider_id) && item.availability.available);
+  const view = views.find(item => (item.provider.plugin_id ?? item.provider.provider_id) === declaration.plugin_id && item.capability_id === declaration.preview!.capability_id && (!declaration.provider_id || item.provider.provider_id === declaration.provider_id) && item.availability.available);
   if (!view) return null;
   try { return await invoke(view, { artifact }) as FileContent; } catch (error) { logPreviewFailure(error, artifact.artifact_type_id); return null; }
 }
 
 const described = (view: ActionView) => ({ id: sourceId(view), plugin_id: view.provider.plugin_id ?? view.provider.provider_id, title: view.action.title,
   kinds: view.action.file_source!.kinds });
-const FIRST_PAGE = { cursor: null, limit: FILE_ENTRIES_PAGE_LIMIT };
+const FIRST_PAGE = { cursor: null, limit: 500 };
 
 /**
  * Every source this project shows, with its first page, in one answer (N52, specs/batch-06-shared-tools BSH-13): the side panel and a
@@ -82,15 +83,16 @@ export async function handleSideFilesHttp(request: IncomingMessage, response: Se
     const caller = await localWebActionContext(ports.localHost, ports.reference, [...LOCAL_OWNER_PERMISSIONS, ...MATERIALS_OWNER_PERMISSIONS]);
     const client = ports.localHost.actionClient(ports.reference);
     const preview = route === "content" || route === "raw";
-    const views = await matchingActions(client, caller, ({ action }) => isFileEntriesSource(action)
+    const discovered = await matchingActions(client, caller, ({ action }) => isFileEntriesSource(action)
       || preview && (isFileContentSource(action) || isReader({ action }) || kind === ARTIFACT_SUBJECT_KIND && isArtifactPreviewAction(action)));
     const shown = await ports.shownPlugins?.();
-    // A built-in plugin the project does not show lists nothing here; a plugin installed from outside the catalog follows its own state.
-    const hiddenHere = (view: ActionView) => {
-      const builtin = builtinPluginByManifestId(view.provider.plugin_id ?? view.provider.provider_id);
-      return !!shown && !!builtin && !shown.has(builtin.project_plugin_id);
+    const hiddenHere = ({ provider }: ActionView) => {
+      if (!shown || provider.kind !== "plugin") return false;
+      const id = provider.plugin_id;
+      return !id || (!hostSurfaceByManifestId(id) && !shown.has(id));
     };
-    const listed = views.filter(view => isFileEntriesSource(view.action) && view.action.file_source?.kinds.length && !hiddenHere(view));
+    const views = discovered.filter(view => !hiddenHere(view));
+    const listed = views.filter(view => isFileEntriesSource(view.action) && view.action.file_source?.kinds.length);
     const sources = listed.filter(view => view.availability.available);
     if (route === "sources") {
       if (url.searchParams.get("first_pages") === "1") { json(200, { sources: await firstPages(listed, view => client.invoke(caller, referenceOf(view), FIRST_PAGE)) }); return true; }
@@ -101,7 +103,7 @@ export async function handleSideFilesHttp(request: IncomingMessage, response: Se
     if (!source) return unknownSource();
     if (route === "entries") {
       const cursor = url.searchParams.get("cursor");
-      const page = await client.invoke(caller, referenceOf(source), { cursor: cursor || null, limit: FILE_ENTRIES_PAGE_LIMIT }) as FileEntriesPage;
+      const page = await client.invoke(caller, referenceOf(source), { cursor: cursor || null, limit: 500 }) as FileEntriesPage;
       json(200, { page });
       return true;
     }

@@ -30,6 +30,7 @@ interface FakeNode {
   focus(): void;
   select(): void;
   removeEventListener(): void;
+  addEventListener(type: string, fn: (event: unknown) => void): void;
   showModal(): void;
   close(): void;
   readonly lastElementChild: FakeNode;
@@ -60,12 +61,12 @@ function element(): FakeNode {
     focus() {},
     select() {},
     removeEventListener() {},
+    addEventListener(type: string, fn: (event: unknown) => void) { node.listeners[type] = fn; },
     showModal() {},
     close() {},
-    get lastElementChild() { return node.children.at(-1) ?? node; },
+    get lastElementChild(): FakeNode { return node.children.at(-1) ?? (node as unknown as FakeNode); },
   };
-  node.addEventListener = (type: string, fn: (event: unknown) => void) => { node.listeners[type] = fn; };
-  return node as FakeNode & { addEventListener(type: string, fn: (event: unknown) => void): void };
+  return node as unknown as FakeNode;
 }
 
 function click(targetSelector: string, dataset: Record<string, string>) {
@@ -87,10 +88,12 @@ async function flush() {
 
 test("Pages 切换文档会先保存离开的草稿，旧响应不能把新正文写进旧文档", async () => {
   const posts: Array<{ url: string; body: { title?: string; body?: string } }> = [];
-  const documents = new Map<string, { id: string; title: string; body: string; goal_id: string; artifact_version: number }>([
-    ["A", { id: "A", title: "A", body: "A stored", goal_id: "", artifact_version: 0 }],
-    ["B", { id: "B", title: "B", body: "B stored", goal_id: "", artifact_version: 0 }],
+  const documents = new Map<string, { id: string; title: string; body: string; goal_id: string; fixed_ordinal: number }>([
+    ["A", { id: "A", title: "A", body: "A stored", goal_id: "", fixed_ordinal: 0 }],
+    ["B", { id: "B", title: "B", body: "B stored", goal_id: "", fixed_ordinal: 0 }],
   ]);
+  const view = { setProps() {} };
+  const ended: string[] = [];
   let editorBody = "";
   let change: (() => void) | null = null;
   const timers = new Map<number, () => void>();
@@ -139,7 +142,7 @@ test("Pages 切换文档会先保存离开的草稿，旧响应不能把新正�
     const created = element();
     parts.set(selector, created);
     return created;
-  }) as FakeNode["querySelector"];
+  }) as unknown as FakeNode["querySelector"];
   workbench.querySelectorAll = (() => []) as FakeNode["querySelectorAll"];
   workbench.addEventListener = (type: string, fn: (event: unknown) => void) => { workbench.listeners[type] = fn; };
   const documentStub = {
@@ -156,8 +159,9 @@ test("Pages 切换文档会先保存离开的草稿，旧响应不能把新正�
       mount: (_host: unknown, options: { doc: string; onChange: () => void }) => {
         editorBody = options.doc;
         change = options.onChange;
-        return { id: "editor" };
+        return { id: "editor", view };
       },
+      endPagesTransients(current: unknown) { assert.equal(current, view); ended.push(editorBody); },
       setDoc: (_editor: unknown, doc: string) => { editorBody = doc; },
       getDoc: () => editorBody, editedBlocks: () => [],
     },
@@ -170,8 +174,9 @@ test("Pages 切换文档会先保存离开的草稿，旧响应不能把新正�
     const payload = init?.body ? JSON.parse(String(init.body)) as { title?: string; body?: string } : {};
     if (init?.method === "POST") posts.push({ url: parsed.pathname, body: payload });
     if (parsed.pathname === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages" && (!init?.method || init.method === "GET")) {
-      return json({ documents: [...documents.values()], folders: [] });
+      return json({ items: [...documents.values()], next_cursor: null });
     }
+    if (parsed.pathname.endsWith("/pages/folders")) return json({ items: [], next_cursor: null });
     if (parsed.pathname === "/api/board") return json({ goals: [] });
     const id = decodeURIComponent(parsed.pathname.split("/").pop() || "");
     if (parsed.pathname.endsWith("/promote")) return json({ error: "promote should not run" }, 500);
@@ -196,7 +201,7 @@ test("Pages 切换文档会先保存离开的草稿，旧响应不能把新正�
     assert.equal(editorBody, "A stored");
     editorBody = "A edited";
     titleInput.value = "A edited title";
-    change?.();
+    (change as (() => void) | null)?.();
     assert.equal(posts.length, 0);
     await workbench.listeners.click(click("button[data-page-id]", { pageId: "B" }));
     await flush();
@@ -205,6 +210,7 @@ test("Pages 切换文档会先保存离开的草稿，旧响应不能把新正�
     assert.equal(posts[0].url, "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/A");
     assert.equal(posts[0].body.body, "A edited");
     assert.equal(posts[0].body.title, "A edited title");
+    assert.deepEqual(ended, ["A edited"]);
     assert.equal(editorBody, "B stored");
     assert.equal(documents.get("A")?.body, "A edited");
     assert.equal(documents.get("B")?.body, "B stored");
@@ -212,7 +218,7 @@ test("Pages 切换文档会先保存离开的草稿，旧响应不能把新正�
     let releaseSave: () => void = () => {};
     const blocked = new Promise<void>((resolve) => { releaseSave = resolve; });
     editorBody = "B edited";
-    change?.();
+    (change as (() => void) | null)?.();
     const pending = [...timers.values()];
     assert.equal(pending.length, 1);
     globalThis.fetch = (async (url: string, init?: RequestInit) => {
@@ -231,6 +237,7 @@ test("Pages 切换文档会先保存离开的草稿，旧响应不能把新正�
     await flush();
     const switched = workbench.listeners.click(click("button[data-page-id]", { pageId: "A" }));
     await flush();
+    assert.deepEqual(ended, ["A edited"], "keep the current document active until its save completes");
     assert.equal(editorBody, "B edited", "在途保存完成前不能切走正在保存的文档");
     assert.equal(posts.at(-1)?.body.body, "B edited");
     releaseSave();
@@ -238,9 +245,10 @@ test("Pages 切换文档会先保存离开的草稿，旧响应不能把新正�
     await flush();
     assert.equal(documents.get("B")?.body, "B edited");
     assert.equal(posts.some((post) => post.url === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/A" && post.body.body === "B edited"), false);
+    assert.deepEqual(ended, ["A edited", "B edited"]);
     assert.equal(editorBody, "A edited");
     editorBody = "A again";
-    change?.();
+    (change as (() => void) | null)?.();
     for (const fn of timers.values()) fn();
     await flush();
     assert.equal(posts.at(-1)?.url, "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/A");
@@ -256,7 +264,7 @@ test("Pages 切换文档会先保存离开的草稿，旧响应不能把新正�
 
 test("Pages 保存失败时不发布、不关闭、不切走草稿", async () => {
   const calls: string[] = [];
-  const documents = [{ id: "A", title: "A", body: "stored", goal_id: "", artifact_version: 0, starred: false }];
+  const documents = [{ id: "A", title: "A", body: "stored", goal_id: "", fixed_ordinal: 0, starred: false }];
   let editorBody = "";
   let change: (() => void) | null = null;
   const timers = new Map<number, () => void>();
@@ -304,7 +312,7 @@ test("Pages 保存失败时不发布、不关闭、不切走草稿", async () =>
     const created = element();
     parts.set(selector, created);
     return created;
-  }) as FakeNode["querySelector"];
+  }) as unknown as FakeNode["querySelector"];
   workbench.querySelectorAll = (() => []) as FakeNode["querySelectorAll"];
   const documentStub = {
     querySelector: (selector: string) => selector === "[data-pages=workbench]" ? workbench : null,
@@ -324,6 +332,7 @@ test("Pages 保存失败时不发布、不关闭、不切走草稿", async () =>
           change = options.onChange;
           return { id: "editor" };
         },
+        endPagesTransients() {},
         setDoc: (_editor: unknown, doc: string) => { editorBody = doc; },
         getDoc: () => editorBody, editedBlocks: () => [],
       },
@@ -332,10 +341,11 @@ test("Pages 保存失败时不发布、不关闭、不切走草稿", async () =>
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
     const parsed = new URL(url, "http://pages.test");
     calls.push(`${init?.method || "GET"} ${parsed.pathname}`);
-    if (parsed.pathname === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages" && (!init?.method || init.method === "GET")) return json({ documents, folders: [] });
+    if (parsed.pathname === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages" && (!init?.method || init.method === "GET")) return json({ items: documents, next_cursor: null });
+    if (parsed.pathname.endsWith("/pages/folders")) return json({ items: [], next_cursor: null });
     if (parsed.pathname === "/api/board") return json({ goals: [] });
     if (init?.method === "POST" && parsed.pathname === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/A") return json({ error: "磁盘满了" }, 500);
-    if (parsed.pathname.endsWith("/promote")) return json({ document: documents[0], artifact: { artifact_id: "wrong", version: 1 } });
+    if (parsed.pathname.endsWith("/promote")) return json({ document: { ...documents[0], fixed_ordinal: 1 }, artifact: { version_uuid: crypto.randomUUID() }, ordinal: 1, recovered: false });
     return json({ document: documents[0] });
   }) as typeof fetch;
   const restoreText = installPageClientText("zh", chinesePagePacks("pages"));
@@ -346,7 +356,7 @@ test("Pages 保存失败时不发布、不关闭、不切走草稿", async () =>
     await workbench.listeners.click(click("button[data-page-id]", { pageId: "A" }));
     editorBody = "unsaved";
     titleInput.value = "unsaved title";
-    change?.();
+    (change as (() => void) | null)?.();
     await workbench.listeners.click(click("[data-pages-promote]", {}));
     await flush();
     assert.equal(editorBody, "unsaved");

@@ -5,15 +5,16 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
-import { ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ActionService } from "@molis-ai/molis-work-kernel";
+import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionService, currentCallId, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { assistantConnectionCheckers, AssistantStore, ASSISTANT_STORE_NAME, LocalHost, withConnectorConnections, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
-import { openTestHome } from "./fixtures/test-home.js";
+import { testProjectReference, openTestHome } from "./fixtures/test-home.js";
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 import { scriptedModelServer, takingUpSteps, untilSetup } from "./fixtures/connector-assistant-model.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 type Checker = NonNullable<NonNullable<PrologueNodeAdapterOptions["checks"]>["owned"]>[number];
 async function fixture(t: TestContext, read: Checker["read"], allowed: () => boolean = () => true) {
@@ -30,8 +31,8 @@ async function fixture(t: TestContext, read: Checker["read"], allowed: () => boo
       assert.deepEqual(scope, { ...owner, session_id: sessionId });
       if (!allowed()) throw new Error("fixture-private-authorization-detail");
     }, read };
-  const queue = new AgentReviewQueue();
-  const open = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.owned-checks", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const open = () => createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "io.molis.owned-checks", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: `${model.base}/v1/messages`, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-model", checks: { owned: [checker] } });
   let adapter = await open();
@@ -103,12 +104,12 @@ test("ASC-18: a transient owner read failure is unknown and retried without disc
 async function connectionFixture(t: TestContext) {
   const home = await openTestHome(t), db = openHomeSqliteDatabase(home.home, ASSISTANT_STORE_NAME), store = new AssistantStore(db);
   t.after(() => db.close());
-  const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "等待账号修复", scope: { kind: "personal" }, origin: null });
+  const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "等待账号修复", scope: PERSONAL_SPACE_PROJECT_ID, project_ref: await testProjectReference(home.host, home.home)(PERSONAL_SPACE_PROJECT_ID), origin: null });
   store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { session_id: "connection-wait" });
   const row = withConnectorConnections(home.home, connections => connections.createToken({ serviceId: "github", displayName: "Editable label is not identity", token: "fixture-connection-ready-secret" }));
-  const scope = { actor_id: LOCAL_PERSON_ACTOR_ID, plugin_id: ASSISTANT_PLUGIN_ID, project_id: ASSISTANT_PERSONAL_OWNER, install_id: "assistant", session_id: "connection-wait" };
+  const scope = { actor_id: LOCAL_PERSON_ACTOR_ID, plugin_id: ASSISTANT_PLUGIN_ID, project_id: PERSONAL_SPACE_PROJECT_ID, install_id: "assistant", session_id: "connection-wait" };
   const params = { connection_id: row.connection_id, expected_account: { login: "chosen-account", account_id: "42" },
-    required_actions: [{ capability_id: "connectors.records.read", version: 1, provider_id: "system.connectors" }] };
+    required_actions: [{ capability_id: "connectors.records.read", provider_id: "system.connectors" }] };
   const checker = assistantConnectionCheckers(home.home, home.host).find(value => value.id === "molis.connection-ready")!;
   return { home, store, work, row, scope, params, checker, read: () => checker.read(scope, params, new AbortController().signal) };
 }
@@ -149,7 +150,7 @@ test("S-27 ASC-10 ASC-33: settings repair satisfies only the selected identity a
   assert.equal(identities, 1);
   assert.equal((await f.read()).status, "satisfied"); assert.equal((await f.read()).status, "satisfied");
   assert.equal(identities, 1, "the waiting checker only reads persisted facts, never a remote API or business tool");
-  const key = JSON.stringify(["connectors.records.read", 1, "system.connectors"]);
+  const key = JSON.stringify(["connectors.records.read", "system.connectors"]);
   f.store.setActionEnabled(LOCAL_PERSON_ACTOR_ID, key, false);
   assert.equal((await f.read()).status, "pending");
   f.store.setActionEnabled(LOCAL_PERSON_ACTOR_ID, key, true);
@@ -185,7 +186,7 @@ test("S-27 ASC-25 ASC-33: connection waits reject foreign/stopped work, project 
     expected_version: 0, timeout_ms: 3000, label: "Project connection", enabled: false, transport: "http", endpoint: "https://example.com/mcp", auth: { kind: "none" },
   });
   await assert.rejects(f.checker.authorize(f.scope, { ...f.params, connection_id: server.id }), { code: "actions.forbidden" });
-  const management = JSON.stringify(["connectors.connections.read", 1, "system.connectors"]);
+  const management = JSON.stringify(["connectors.connections.read", "system.connectors"]);
   f.store.setActionEnabled(LOCAL_PERSON_ACTOR_ID, management, false);
   await assert.rejects(f.checker.authorize(f.scope, f.params), { code: "actions.forbidden" });
   f.store.setActionEnabled(LOCAL_PERSON_ACTOR_ID, management, true);
@@ -200,15 +201,17 @@ test("S-27 ASC-25 ASC-34: revoking a business grant or changing work during the 
     const network = t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) =>
       String(input) === "https://api.github.com/user" ? Response.json({ id: 42, login: "chosen-account" }) : originalFetch(input, init));
     await f.home.web.post(`/api/settings/connectors/connections/${f.row.connection_id}/verify`, {});
-    const original = f.home.host.homeActionClient.bind(f.home.host), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-    const delayed = t.mock.method(f.home.host, "homeActionClient", () => {
-      const client = original();
+    const original = f.home.host.actionClient.bind(f.home.host), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    const delayed = t.mock.method(f.home.host, "actionClient", (...args: Parameters<typeof original>) => {
+      const client = original(...args);
+      if (args[0].project_id !== f.scope.project_id) return client;
       return { ...client, invoke: async (...args: Parameters<typeof client.invoke>) => {
         const result = await client.invoke(...args); entered.resolve(); await release.promise; return result;
       } };
     });
-    const reading = f.read(); await entered.promise;
-    if (change === "grant") f.store.setActionEnabled(LOCAL_PERSON_ACTOR_ID, JSON.stringify(["connectors.records.read", 1, "system.connectors"]), false);
+    const reading = f.read();
+    await Promise.race([entered.promise, reading.then(() => assert.fail("the work must read its connection through its partition client"))]);
+    if (change === "grant") f.store.setActionEnabled(LOCAL_PERSON_ACTOR_ID, JSON.stringify(["connectors.records.read", "system.connectors"]), false);
     else f.store.update(LOCAL_PERSON_ACTOR_ID, f.work.work_id, null, { continuation_hold: "paused" });
     release.resolve();
     try { await assert.rejects(reading, { code: "actions.forbidden" }); }
@@ -222,28 +225,42 @@ test("S-27 assistantConnectionCheckers authorize and read use O(1) discoverOne w
     String(input) === "https://api.github.com/user" ? Response.json({ id: 42, login: "chosen-account" }) : originalFetch(input, init));
   await f.home.web.post(`/api/settings/connectors/connections/${f.row.connection_id}/verify`, {});
 
+  // #3017 puts personal work in a partition whose background material scan has its own call ID.
+  const checkerCall = newCallId();
   let discoverCalls = 0, inspectActionsCalls = 0;
+  const exact = t.mock.method(ActionService.prototype, "lookupOneAsync");
   const origDiscover = ActionService.prototype.discover;
+  const origDiscoverAsync = ActionService.prototype.discoverAsync;
   const origInspectActions = LocalHost.prototype.inspectActions;
   t.mock.method(ActionService.prototype, "discover", function (this: ActionService, ...args: Parameters<ActionService["discover"]>) {
-    discoverCalls++; return origDiscover.apply(this, args);
+    if (currentCallId() === checkerCall) discoverCalls++;
+    return origDiscover.apply(this, args);
+  });
+  t.mock.method(ActionService.prototype, "discoverAsync", function (this: ActionService, ...args: Parameters<ActionService["discoverAsync"]>) {
+    if (currentCallId() === checkerCall) discoverCalls++;
+    return origDiscoverAsync.apply(this, args);
   });
   t.mock.method(LocalHost.prototype, "inspectActions", function (this: LocalHost<unknown>, ...args: Parameters<LocalHost<unknown>["inspectActions"]>) {
-    inspectActionsCalls++; return origInspectActions.apply(this, args);
+    if (currentCallId() === checkerCall) inspectActionsCalls++;
+    return origInspectActions.apply(this, args);
   });
 
-  // `molis.connector-setup` authorize checks only `withConnectionActions` + `exactBoundActionView` via O(1) discoverOne.
-  const setupChecker = assistantConnectionCheckers(f.home.home, f.home.host).find(value => value.id === "molis.connector-setup")!;
-  await assert.rejects(setupChecker.authorize(f.scope, { authorization_id: "00000000-0000-4000-8000-000000000001" }), { code: "actions.forbidden" });
-  assert.equal(discoverCalls, 0, "connector-setup authority uses O(1) discoverOne instead of ActionService.discover");
-  assert.equal(inspectActionsCalls, 0, "connector-setup authority never calls LocalHost.inspectActions");
+  await withCallId(checkerCall, async () => {
+    const setupChecker = assistantConnectionCheckers(f.home.home, f.home.host).find(value => value.id === "molis.connector-setup")!;
+    await assert.rejects(setupChecker.authorize(f.scope, { authorization_id: "00000000-0000-4000-8000-000000000001" }), { code: "actions.forbidden" });
+    assert.equal(discoverCalls, 0, "connector-setup authority never calls ActionService.discover");
+    assert.equal(inspectActionsCalls, 0, "connector-setup authority never calls LocalHost.inspectActions");
 
-  await f.checker.authorize(f.scope, f.params);
-  assert.equal((await f.read()).status, "satisfied");
-  assert.equal(discoverCalls, 0, "connection-ready checker uses O(1) discoverOne instead of ActionService.discover");
+    await f.checker.authorize(f.scope, f.params);
+    assert.equal((await f.read()).status, "satisfied");
+    assert.ok(exact.mock.calls.some(({ arguments: [caller, ref] }) =>
+      caller.call_id === checkerCall && caller.runtime_session_id === f.scope.session_id &&
+      ref.capability_id === "connectors.connections.read" && ref.provider_id === "system.connectors"), "the owning session looks up its exact management capability");
+    assert.equal(discoverCalls, 0, "connection-ready checker uses O(1) discoverOne instead of ActionService.discover");
 
-  const key = JSON.stringify(["connectors.records.read", 1, "system.connectors"]);
-  f.store.setActionEnabled(LOCAL_PERSON_ACTOR_ID, key, false);
-  assert.equal((await f.read()).status, "pending", "revocation still takes effect immediately on the O(1) path");
-  assert.equal(discoverCalls, 0);
+    const key = JSON.stringify(["connectors.records.read", "system.connectors"]);
+    f.store.setActionEnabled(LOCAL_PERSON_ACTOR_ID, key, false);
+    assert.equal((await f.read()).status, "pending", "revocation still takes effect immediately on the O(1) path");
+    assert.equal(discoverCalls, 0);
+  });
 });

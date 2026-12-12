@@ -13,7 +13,14 @@ function packagedReleaseProfile(): string | undefined {
 const packaged = packagedReleaseProfile();
 
 export function activeReleaseProfile(env: NodeJS.ProcessEnv = process.env) {
+  // R8 (R7 exception, dev/test only): every packaged payload carries its profile (runtime-payload.ts), so only a source checkout reaches
+  // the environment variable or the developer default.
   return releaseProfile(packaged ?? env.MOLIS_WORK_RELEASE_PROFILE ?? "dev");
+}
+
+/** R8 (R7, H): a supplied provider environment may restrict access further, never enable keys in a release Host. */
+export function allowsEnvironmentModelCredentials(env: NodeJS.ProcessEnv): boolean {
+  return activeReleaseProfile().allowEnvironmentModelCredentials && activeReleaseProfile(env).allowEnvironmentModelCredentials;
 }
 
 let localAccount: Readonly<{ encoded: string; generation: string; name: "dev" | "test"; syncOrigin: string }> | undefined;

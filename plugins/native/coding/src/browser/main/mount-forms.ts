@@ -22,7 +22,7 @@ async function saveGoal(page: Page) {
   s.goalSaving = true;
   button.disabled = true;
   try {
-    await api(page, sessionPath(id) + "/goal", "PUT", { goal_id: choice?.snapshot.goal.goal_id ?? null, expected_artifact_id: choice?.reference.artifact_id });
+    await api(page, sessionPath(id) + "/goal", "PUT", { goal_id: choice?.snapshot.goal.goal_id ?? null, expected_digest: choice?.digest });
     if (ticket === s.goalTicket && s.current === id) {
       q<HTMLDialogElement>("[data-coding-goal-dialog]").close();
       await readCurrent(page);
@@ -195,11 +195,12 @@ async function saveWorkspace(page: Page, form: HTMLFormElement) {
     rememberConfiguration(page);
     mutated = true;
     await refs.draft.flush();
-    await refreshState(page);
     q("[data-coding-workspace-error]").textContent = "";
     q<HTMLInputElement>("[data-coding-workspace-path]").value = "";
     q<HTMLInputElement>("[data-coding-workspace-confirm]").checked = false;
     q<HTMLDialogElement>("[data-coding-workspace-dialog]").close();
+    controls(page);
+    void refreshState(page).catch(() => undefined);
   } catch (error) {
     if (!lifetime.alive) return;
     if (mutated) {

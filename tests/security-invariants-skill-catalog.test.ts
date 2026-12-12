@@ -6,22 +6,22 @@ import test from "node:test";
 import { SkillCatalog, homeAgentDefinitions, type CatalogSkill } from "@molis-ai/molis-work-app-local-host";
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillCatalogEntry, type SkillBodyReadResult } from "@molis-ai/molis-work-contracts/services/skills";
 import { type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { installedPackageHost } from "./fixtures/signed-package-host.js";
-import { newPublisher } from "./fixtures/code-package.js";
-import { CONTENT_PLUGIN_ID, signedContentPackage } from "./fixtures/content-package.js";
+import { installedPackageHost } from "./fixtures/installed-package-host.js";
+import { packageAuthor } from "./fixtures/code-package.js";
+import { CONTENT_PLUGIN_ID, contentBundle } from "./fixtures/content-package.js";
 
-const action = (value: { capability_id: string; version: number }) => ({ capability_id: value.capability_id, version: value.version });
+const action = (value: { capability_id: string }) => ({ capability_id: value.capability_id });
 
-test("SKC-06 SKC-09: missing grants and changed signed bytes refuse Skill reads", { timeout: 90_000 }, async () => {
+test("SKC-06 SKC-09: missing grants and changed declared resource bytes refuse Skill reads", { timeout: 90_000 }, async () => {
   const h = await installedPackageHost();
   try {
-    const publisher = newPublisher(); await h.install(signedContentPackage(publisher));
+    const publisher = packageAuthor(); await h.install(contentBundle(publisher));
     const person = { ...h.person, permissions: [...h.person.permissions, ...SKILLS_PERMISSIONS] };
     const list = async () => (await h.client.invoke(person, action(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] }).skills.find(row => row.pack.plugin_id === CONTENT_PLUGIN_ID)!;
     const skill = await list();
     const read = () => h.client.invoke(person, action(skillCatalogActions.readBodies), { refs: [skill.ref] }) as Promise<{ results: SkillBodyReadResult[] }>;
-    const set = () => h.client.invoke(person, action(skillCatalogActions.setState), { scope: "project", install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state: "auto", expected_revision: 0 });
-    await assert.rejects(h.client.invoke({ ...person, permissions: [] }, action(skillCatalogActions.readBodies), { refs: [skill.ref] }));
+    const set = () => h.client.invoke(person, action(skillCatalogActions.setState), { scope: "project", install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state: "auto" });
+    await assert.rejects(h.client.invoke({ ...person, permissions: [] }, action(skillCatalogActions.readBodies), { refs: [skill.ref] }), { code: "actions.forbidden" });
     await set();
     assert.equal((await read()).results[0]!.ok, true);
     // A field the action does not declare is dropped before the handler (batch 113 W1-b): naming more refs that way reads nothing more.
@@ -44,14 +44,14 @@ test("SKC-12: rejected, cancelled and stale acceptance receipts record no uses; 
   try {
     const definitions = homeAgentDefinitions(home), controller = new AbortController();
     let current = true;
-    const skill: CatalogSkill = { ref: { source: { kind: "plugin", plugin_id: "242f7cad-0dfb-433e-9cec-78141a7051e4", plugin_version: "1.0.0", publisher_signature: "signature" }, install_id: "install", installation_generation: "generation-1", skill_id: "review", version: 1 },
-      declaration: { skill_id: "review", version: 1, name: "Review v1", summary: "Review", description: "Review a document", applies_to: "both", tools: [] }, body: "Read it", pack: { plugin_id: "242f7cad-0dfb-433e-9cec-78141a7051e4", title: "Reviews", version: "1.0.0", publisher_label: "Example", trust: "pinned", scope: "project" }, availability: { available: true },
+    const skill: CatalogSkill = { ref: { source: { kind: "plugin", plugin_id: "242f7cad-0dfb-433e-9cec-78141a7051e4" }, install_id: "install", skill_id: "review" },
+      declaration: { skill_id: "review", name: "Review v1", summary: "Review", description: "Review a document", applies_to: "both", tools: [] }, body: "Read it", pack: { plugin_id: "242f7cad-0dfb-433e-9cec-78141a7051e4", title: "Reviews", publisher_label: "Example", scope: "project" }, availability: { available: true },
       assertCurrent: () => { if (!current) throw new Error("Installation changed"); } };
     const codingSkill: CatalogSkill = { ...skill, ref: { ...skill.ref, skill_id: "coding-review" },
       declaration: { ...skill.declaration, skill_id: "coding-review", name: "Coding Review", applies_to: "coding" }, body: "Coding body" };
     const catalog = new SkillCatalog({ definitions, withSkills: async (_caller, use) => use([skill, codingSkill]), resource: () => new Uint8Array() });
-    definitions.skills.set("project-a", "install", "review", "manual", 0, "person");
-    definitions.skills.set("project-a", "install", "coding-review", "manual", 0, "person");
+    definitions.skills.set("project-a", "install", "review", "manual", "person");
+    definitions.skills.set("project-a", "install", "coding-review", "manual", "person");
     const caller: ActionExecutionContext = { actor_id: "person", project_id: "project-a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SKILLS_PERMISSIONS,
       signal: controller.signal, beforeEffect: async () => { controller.signal.throwIfAborted(); } };
     // The round's owner records uses on the Host's own call, which carries the round (`skill_round`, specs/capability-pack §2.3).
@@ -74,9 +74,8 @@ test("SKC-12: rejected, cancelled and stale acceptance receipts record no uses; 
     assert.equal((await catalog.readBodies(caller, [skill.ref])).results[0]!.ok, false, "without the Host's named list a manual Skill stays closed");
     await catalog.recordAcceptedUses({ ...caller, skill_round: { named: [skill.ref] } }, { accepted: true, refs: [skill.ref], run_ref: "page" });
     assert.equal(definitions.skills.uses("install", "review").length, 2, "a page view without a round consumer records no use");
-    controller.abort(); await assert.rejects(accept()); assert.equal(definitions.skills.uses("install", "review").length, 2);
+    controller.abort(); await assert.rejects(accept(), { name: "AbortError" }); assert.equal(definitions.skills.uses("install", "review").length, 2);
     definitions.skills.forget("project-a", "install");
     assert.equal(definitions.skills.uses("install", "review")[0]?.name, "Review v1");
-    assert.equal(definitions.skills.uses("install", "review")[0]?.ref.version, 1);
   } finally { await rm(home, { recursive: true, force: true }); }
 });

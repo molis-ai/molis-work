@@ -4,7 +4,7 @@ import type { PersonActions } from "./assistant-executor.js";
 import { assistantErrors } from "./assistant-errors.js";
 
 /** One capability of Characters, named the way the person's directory names it. */
-const reference = ({ capability_id, version }: { capability_id: string; version: number }) => ({ capability_id, version, provider_id: CHARACTER_PLUGIN_ID });
+const reference = ({ capability_id }: { capability_id: string }) => ({ capability_id, provider_id: CHARACTER_PLUGIN_ID });
 
 /**
  * The person's roles where a work is (role-service-design §3, §5), read as the person through Characters' public action in one call:
@@ -64,7 +64,7 @@ export function catalogChoice(catalog: CharacterRoleCatalog, ref: AssistantChara
     ...entry.availability } : null;
 }
 
-/** The roles a round may hand a part to: those the person can choose here now (members in a project, originals in personal work). */
+/** The roles a round may hand a part to: those the person can choose here now (members available in the work's partition). */
 export function choosableRoles(catalog: CharacterRoleCatalog): AssistantCharacter[] {
   return catalog.in_project
     ? catalog.members.filter(item => item.availability.available).map(item => ({ ref: { kind: "project", member_id: item.role.current.member_id }, title: item.title, character_id: item.role.current.original.character_id }))

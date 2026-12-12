@@ -1,6 +1,7 @@
 use super::{
     blob_store as store, policy_store,
     protocol::{body, digest_field},
+    quota,
 };
 use crate::digest;
 use crate::error::{ApiResult, Failure, require};
@@ -40,11 +41,11 @@ impl BlobKey<'_> {
     async fn snapshot(
         &self,
         db: &D1Database,
-        write: Option<D1PreparedStatement>,
+        writes: Vec<D1PreparedStatement>,
         parts: Parts,
     ) -> ApiResult<Snapshot> {
         policy_store::validate_namespace(self.namespace)?;
-        let mut statements: Vec<_> = write.into_iter().collect();
+        let mut statements = writes;
         let offset = statements.len();
         statements.push(
             db.prepare(policy_store::SELECT_ENABLED)
@@ -89,7 +90,7 @@ async fn status(db: &D1Database, space: &str, digest: &str, namespace: &str) -> 
         digest,
         namespace,
     }
-    .snapshot(db, None, Parts::All)
+    .snapshot(db, Vec::new(), Parts::All)
     .await?;
     let row = state.visible()?;
     Ok(json!({"digest":digest,"size":row["size"],"ready":row["ready"]==1,"parts":state.parts}))
@@ -100,19 +101,28 @@ async fn reserve(
     space: &str,
     digest: &str,
     size: i64,
-    limit: i64,
     namespace: &str,
+    limit: i64,
 ) -> ApiResult<Value> {
-    require(size > 0, 400, "INVALID_BLOB_SIZE")?;
+    // `MAX_BYTES` is the physical per-object floor; the account quota trigger bounds the rest.
+    require(
+        (1..=store::MAX_BYTES).contains(&size),
+        400,
+        "INVALID_BLOB_SIZE",
+    )?;
     let selection = policy_store::SELECT_ENABLED;
-    let insert = db.prepare(format!("INSERT INTO sync_blobs(space,digest,size,admission_limit) SELECT ?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM sync_blobs WHERE space=? AND digest=?) AND EXISTS({selection})"))
-        .bind(&[space.into(), digest.into(), JsValue::from_f64(size as f64), JsValue::from_f64(limit as f64),space.into(), digest.into(), space.into(), namespace.into()])?;
+    let insert = db.prepare(format!("INSERT INTO sync_blobs(space,digest,size) SELECT ?,?,? WHERE NOT EXISTS(SELECT 1 FROM sync_blobs WHERE space=? AND digest=?) AND EXISTS({selection})"))
+        .bind(&[space.into(), digest.into(), JsValue::from_f64(size as f64), space.into(), digest.into(), space.into(), namespace.into()])?;
     let state = BlobKey {
         space,
         digest,
         namespace,
     }
-    .snapshot(db, Some(insert), Parts::All)
+    .snapshot(
+        db,
+        vec![quota::prepare_publish(db, space, limit)?, insert],
+        Parts::All,
+    )
     .await
     .map_err(|failure| {
         if failure == Failure(503, "SYNC_UNAVAILABLE") {
@@ -138,14 +148,14 @@ async fn complete(
         digest,
         namespace,
     };
-    let state = key.snapshot(db, None, Parts::All).await?;
+    let state = key.snapshot(db, Vec::new(), Parts::All).await?;
     let row = state.visible()?;
     if row["ready"] == 1 {
         return Ok(json!({"ready":true}));
     }
-    let size = integer(row, "size")? as u64;
+    let size = integer(row, "size")? as usize;
     let parts = &state.parts;
-    let expected_count = size.div_ceil(store::CHUNK as u64) as usize;
+    let expected_count = size.div_ceil(store::CHUNK);
     require(parts.len() == expected_count, 409, "SYNC_BLOB_INCOMPLETE")?;
     let generation = string(row, "generation", 32)?;
     let mut checksums = Vec::with_capacity(expected_count);
@@ -167,7 +177,7 @@ async fn complete(
         store::head_part(
             bucket,
             store::key(space, digest, generation, 0, checksums[0]),
-            size as usize,
+            size,
         )
         .await?;
     } else {
@@ -181,8 +191,7 @@ async fn complete(
         )?;
         let (stream, writer) = digest::hasher()?;
         for (index, checksum) in checksums.iter().enumerate() {
-            let expected_size =
-                (size - index as u64 * store::CHUNK as u64).min(store::CHUNK as u64) as usize;
+            let expected_size = (size - index * store::CHUNK).min(store::CHUNK);
             let bytes =
                 store::read(bucket, space, digest, generation, index as i64, checksum).await?;
             require(bytes.len() == expected_size, 409, "SYNC_BLOB_INCOMPLETE")?;
@@ -204,7 +213,7 @@ async fn complete(
     ];
     let update = db.prepare(format!("UPDATE sync_blobs SET ready=1 WHERE space=? AND digest=? AND generation=? AND deleting=0 AND EXISTS({selection})"))
         .bind(&args)?;
-    let tail = key.snapshot(db, Some(update), Parts::None).await?;
+    let tail = key.snapshot(db, vec![update], Parts::None).await?;
     let current = tail.visible()?;
     require(
         current["generation"] == row["generation"] && current["ready"] == 1,
@@ -227,16 +236,16 @@ async fn chunk(
         digest,
         namespace,
     };
-    let state = key.snapshot(db, None, Parts::One(part)).await?;
+    let state = key.snapshot(db, Vec::new(), Parts::One(part)).await?;
     let row = state.visible()?;
-    let size = integer(row, "size")? as u64;
+    let size = integer(row, "size")? as usize;
     require(
-        part >= 0 && (part as u64) < size.div_ceil(store::CHUNK as u64),
+        part >= 0 && (part as usize) < size.div_ceil(store::CHUNK),
         400,
         "INVALID_PART",
     )?;
     if req.method() == Method::Put {
-        let expected = (size - part as u64 * store::CHUNK as u64).min(store::CHUNK as u64) as usize;
+        let expected = (size - part as usize * store::CHUNK).min(store::CHUNK);
         let declared = req
             .headers()
             .get("Content-Length")?
@@ -269,7 +278,7 @@ async fn chunk(
         ];
         let insert = db.prepare(format!("INSERT OR IGNORE INTO sync_blob_parts SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM sync_blobs WHERE space=? AND digest=? AND generation=? AND deleting=0 AND ready=0) AND EXISTS({selection})"))
             .bind(&args)?;
-        let tail = key.snapshot(db, Some(insert), Parts::One(part)).await?;
+        let tail = key.snapshot(db, vec![insert], Parts::One(part)).await?;
         let recorded = tail
             .parts
             .first()
@@ -302,7 +311,7 @@ async fn chunk(
     )
     .await?;
     // Tail check: a seal, withdrawal, deselection or new generation during the R2 await drops the bytes.
-    let tail = key.snapshot(db, None, Parts::None).await?;
+    let tail = key.snapshot(db, Vec::new(), Parts::None).await?;
     require(
         tail.visible()?["generation"] == row["generation"],
         409,
@@ -353,8 +362,8 @@ pub(super) async fn handle(
                 space,
                 digest_field(&value, "digest")?,
                 integer(&value, "size")?,
-                limit,
                 namespace,
+                limit,
             )
             .await?
         }

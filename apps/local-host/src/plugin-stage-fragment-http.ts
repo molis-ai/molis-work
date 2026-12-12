@@ -4,6 +4,7 @@ import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import type { MolisWorkWebView, WorkbenchRenderer } from "@molis-ai/molis-work-app-workbench";
 import { stageObjectAction, stageDataAction, stageDataInput } from "@molis-ai/molis-work-app-workbench";
 import { readRuntimeStageOwner, type RuntimeStageOwner } from "./project-plugin-stages.js";
+import { pluginPageRequest } from "./plugin-page-authority.js";
 import { LOCAL_PAGE_CSP, requestAbortSignal, sendLocalWebJson } from "./web-http.js";
 import { htmlLang } from "./web-locale.js";
 
@@ -13,9 +14,11 @@ export interface PluginStageFragmentPorts {
   readonly shown: () => Promise<readonly string[]>;
   readonly renderer: Pick<WorkbenchRenderer, "stageFragmentModel">;
   readonly invalidateWebView: () => void;
-  readonly context: Pick<MolisWorkWebView, "route_prefix" | "project" | "demo">;
+  readonly context: Pick<MolisWorkWebView, "route_prefix" | "project" | "demo" | "plugin_directory">;
   readonly owner: (projectPluginId: string) => Promise<RuntimeStageOwner | undefined>;
   readonly bind: (action: ActionDefinition, owner: RuntimeStageOwner, signal: AbortSignal) => BoundActionClient;
+  /** Enforces UnifiedPermissionService / C-09 / C-11 authorization when a plugin iframe reads a stage `frame-block`. */
+  readonly allowPluginStageRead?: (callingPluginUuid: string, callingProjectId: string | null, owner: RuntimeStageOwner, action: ActionDefinition) => boolean;
 }
 
 function stageRequest(url: URL): { plugin: string; object?: { id: string; surface: string } } | undefined {
@@ -36,18 +39,31 @@ function stageRequest(url: URL): { plugin: string; object?: { id: string; surfac
 /** A stage or object is read and drawn by one actual running owner; a late reply never reaches another instance. */
 export async function handlePluginStageFragmentHttp(request: IncomingMessage, response: ServerResponse, url: URL, ports: PluginStageFragmentPorts): Promise<boolean> {
   if (request.method !== "GET" || !url.pathname.startsWith(PLUGIN_STAGE_PREFIX)) return false;
+  const page = pluginPageRequest(request);
   const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "页面读取已取消"));
+  const signal = page ? AbortSignal.any([disconnected.signal, page.signal]) : disconnected.signal;
   try {
+    page?.assertCurrent();
     const target = stageRequest(url);
     if (!target) return false;
+    if (page && target.object?.surface !== "frame-block") throw new ActionError("actions.forbidden", "插件页面无权读取此舞台表面");
     const showing = await ports.shown();
-    if (!showing.includes(target.plugin)) throw new ActionError("actions.plugin_disabled", "此项目未启用该插件");
-    const owner = await ports.owner(target.plugin);
-    if (!owner) throw new ActionError("actions.plugin_disabled", "插件舞台没有运行中的提供方");
+    const pluginId = ports.context.plugin_directory?.find(entry => entry.id === target.plugin)?.plugin_id;
+    if (!pluginId || !showing.includes(pluginId)) throw new ActionError("actions.plugin_disabled", "此项目未启用该插件");
+    const owner = await ports.owner(pluginId);
+    if (owner?.entry.manifest.plugin_uuid !== pluginId) throw new ActionError("actions.plugin_disabled", "插件舞台没有运行中的提供方");
     owner.assertCurrent();
     const surface = target.object?.surface ?? "workbench";
-    if (!target.object && !stageDataAction(owner.entry.manifest)) throw new ActionError("actions.missing", "插件没有声明舞台读取");
-    if (target.object && !stageObjectAction(owner.entry.manifest)) throw new ActionError("actions.missing", "插件没有声明对象读取");
+    const stageAction = target.object ? stageObjectAction(owner.entry.manifest) : stageDataAction(owner.entry.manifest);
+    if (!stageAction) throw new ActionError("actions.missing", target.object ? "插件没有声明对象读取" : "插件没有声明舞台读取");
+    const assertPluginReadAllowed = () => {
+      if (!page) return;
+      page.assertCurrent();
+      if (!ports.allowPluginStageRead?.(page.plugin_id, page.project_id, owner, stageAction)) {
+        throw new ActionError("actions.forbidden", "插件页面无权读取此插件的对象视图");
+      }
+    };
+    assertPluginReadAllowed();
     const declared = (owner.view.descriptor.surfaces ?? []).filter(item => item.surface_id === surface);
     if (declared.length !== 1 || declared[0]!.target_slot_id !== "workbench.main" || declared[0]!.format !== "declarative-html") {
       throw new ActionError("actions.input_invalid", "表面必须由同一舞台贡献声明，且属于主区");
@@ -59,14 +75,15 @@ export async function handlePluginStageFragmentHttp(request: IncomingMessage, re
       if (!allowed.has(key) || key === "object_id" || Object.hasOwn(input, key) || value.length > 2000) throw new ActionError("actions.input_invalid", "舞台参数未声明或无效");
       input[key] = value;
     }
-    disconnected.signal.throwIfAborted();
+    signal.throwIfAborted();
     ports.invalidateWebView();
-    const data = await readRuntimeStageOwner(owner, (action, bound) => ports.bind(action, bound, disconnected.signal), target.object ? { ...input, object_id: target.object.id } : input, Boolean(target.object));
-    if (!(await ports.shown()).includes(target.plugin)) throw new ActionError("actions.plugin_disabled", "此项目不再显示该插件");
-    disconnected.signal.throwIfAborted(); owner.assertCurrent();
-    const model = ports.renderer.stageFragmentModel(target.plugin, { ...ports.context, shown_plugins: showing }, data, target.object);
-    owner.assertCurrent();
+    const data = await readRuntimeStageOwner(owner, (action, bound) => ports.bind(action, bound, signal), target.object ? { ...input, object_id: target.object.id } : input, Boolean(target.object));
+    if (!(await ports.shown()).includes(pluginId)) throw new ActionError("actions.plugin_disabled", "此项目不再显示该插件");
+    signal.throwIfAborted(); owner.assertCurrent(); assertPluginReadAllowed();
+    const model = ports.renderer.stageFragmentModel(pluginId, { ...ports.context, shown_plugins: showing }, data, target.object, owner.entry.manifest.plugin_uuid);
+    owner.assertCurrent(); assertPluginReadAllowed();
     const html = owner.view.render({ contribution_id: owner.view.descriptor.contribution_id, surface, model });
+    assertPluginReadAllowed();
     response.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-language": htmlLang(), "cache-control": "no-store", "content-security-policy": LOCAL_PAGE_CSP, "x-content-type-options": "nosniff" });
     response.end(html);
   } catch (error) {

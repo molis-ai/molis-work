@@ -1,5 +1,5 @@
 export {
-  STATE_MACHINE_DECLARATION_LIMITS, STATE_MACHINES_PROVIDER_ID, stateMachineActions,
+  STATE_MACHINES_PROVIDER_ID, stateMachineActions,
   type StateMachineDeclaration, type StateMachineGetResult, type StateMachineListResult, type StateMachineRegistryEntry,
 } from "./plugin-state-machines.js";
 import type { StateMachineDeclaration } from "./plugin-state-machines.js";
@@ -8,15 +8,14 @@ export type { PluginBackgroundClient, PluginBackgroundExecution, PluginJobContro
 export type { PluginInteractionClient, PluginInteractionNextSteps, PluginInteractionStep } from "./plugin-interaction.js";
 import type { ConnectorDriver } from "../services/connector-host.js";
 import type { RawEventAdapter } from "./plugin-source-pull.js";
-import type { ContractDescriptor } from "./package.js";
 import type { UiContribution } from "./ui.js";
 import type { PluginEventRecord, PluginEventDeliveryContext, PluginEventType } from "./plugin-events.js";
 import type { PluginInputDeliveryContext, PluginUpstreamReadyInputs, PluginUpstreamUnavailableReason } from "./plugin-wiring.js";
 import type { AgentPromptText, AgentSkillDefinition, PluginMethodDefinition } from "./plugin-agent.js";
 import type { InstructionPrompt } from "./model-prompts.js";
 export type { PluginMaterialsClient, PluginMaterialRequest, PluginMaterialSourceRequest, PluginMaterialDocumentsRequest, PluginLocalPageRequest, PluginOriginalRequest, PluginOriginalContent, PluginOriginalRangeRequest, PluginOriginalRangeContent, MaterialSourceContent } from "./plugin-materials.js";
-export type { PluginArtifactClient, PluginArtifactPublishInput, PluginArtifactWriter, PluginProcessItemClient, PluginProcessItemInput, PluginProcessItemHead, PluginConsumableVersion, PluginConsumableFilter } from "./plugin-artifacts.js";
-export type { PluginPackageFile, PluginAgentBody, PluginPackagePayload, PluginPackageBundle, PluginPackageSigner } from "./plugin-package.js";
+export type { ArtifactLineReference, PluginArtifactClient, PluginArtifactPublishInput, PluginArtifactWriter, PluginProcessItemClient, PluginProcessItemInput, PluginProcessItemHead, PluginConsumableVersion, PluginConsumableFilter } from "./plugin-artifacts.js";
+export type { PluginPackageFile, PluginAgentBody, PluginPackagePayload, PluginPackageBundle, ContentPackageDraft } from "./plugin-package.js";
 export { CONTENT_PACKAGE_FILES, PLUGIN_PACKAGE_FILES } from "./plugin-package.js";
 export * from "./plugin-events.js";
 export * from "./plugin-wiring.js";
@@ -31,30 +30,21 @@ export * from "./plugin-due.js";
 export * from "./plugin-attention.js";
 export * from "./plugin-scenes.js";
 export * from "./plugin-judgments.js";
-export type { PluginScheduleClient, PluginScheduleWriter, PluginScheduleJob, PluginScheduleRegisterInput, PluginWakeupDeclaration } from "./plugin-scheduler.js";
 export type { PluginOwnerFileInfo, PluginOwnerFileEntry, PluginOwnerFilesReader, PluginOwnerFilesWriter, PluginOwnerFilesClient, PluginOwnerFilesDeclaration } from "./plugin-owner-files.js";
 export * from "./plugin-model.js";
 export type { PluginImageTarget, PluginImageConnectionState, PluginImageGenerationRequest, PluginImageGenerationClient, PluginImageGenerationDeclaration } from "./plugin-image-generation.js";
-export { PLUGIN_LOCAL_TOOLS_PERMISSION, PLUGIN_LOCAL_TOOLS_LIMITS } from "./plugin-local-tools.js";
+export { PLUGIN_LOCAL_TOOLS_PERMISSION } from "./plugin-local-tools.js";
 export type { PluginLocalToolsClient, PluginLocalToolsDeclaration } from "./plugin-local-tools.js";
 export { PLUGIN_PROJECTS_EXIST_PERMISSION, PLUGIN_PROJECTS_EXIST_LIMITS } from "./plugin-projects.js";
 export type { PluginProjectsClient } from "./plugin-projects.js";
 // The services, the Manifest and the route types are declared beside this file (W5-09); this subpath exports all of them.
-export type { PluginPrivateStorage, PluginUiClient, PluginActionDirectory, PluginActionClient, PluginHostServices, PluginTerminalClient, PluginTerminalDirectory, PluginTerminalPanel, PluginTerminalProgram } from "./plugin-host-services.js";
-import type { PluginPrivateStorage, PluginHostServices } from "./plugin-host-services.js";
-export type { ArtifactFileDeclaration, ArtifactLinkDeclaration, PluginDeployment, PluginKind, PluginLocalAccessDeclaration, PluginPermissionDeclaration, PluginEntrypointManifest, PluginRequirementDeclaration, PluginUpgradeCompatibilityDeclaration, PluginRouteMethod, PluginRouteDeclaration, PluginRuntimeDeclaration, PluginManifest, PluginLocalesDeclaration, SubjectContextAnswer, UiSubjectContextDeclaration, UiSubjectContextKind } from "./plugin-manifest.js";
-export { PLATFORM_ID_PREFIX, pluginRouteBase, stageOpeningView, contributionPolicies, type PluginContributionPolicy, PLUGIN_LOCALE_LIMITS, SUBJECT_CONTEXT_PATH, SURFACE_BROWSER_PERMISSION, UI_SUBJECT_CONTEXT_KIND_PATTERN, isUiSubjectContextKind, UI_SUBJECT_CONTEXT_LIMIT, UI_SUBJECT_CONTEXT_PLUGINS, browserSiteDeclarations } from "./plugin-manifest.js";
+export type { PluginPrivateStorage, PluginUiClient, PluginActionDirectory, PluginActionClient, PluginHostServices, PluginPredecessorClient, PluginTerminalClient, PluginTerminalDirectory, PluginTerminalPanel, PluginTerminalProgram } from "./plugin-host-services.js";
+import type { PluginHostServices } from "./plugin-host-services.js";
+export type { ArtifactFileDeclaration, ArtifactLinkDeclaration, PluginDeployment, PluginFileHandlerDeclaration, PluginKind, PluginLimitsDeclaration, PluginLocalAccessDeclaration, PluginPermissionDeclaration, PluginEntrypointManifest, PluginRequirementDeclaration, PluginRouteMethod, PluginRouteDeclaration, PluginRuntimeDeclaration, PluginManifest, PluginLocalesDeclaration, SubjectContextAnswer, UiSubjectContextDeclaration, UiSubjectContextKind } from "./plugin-manifest.js";
+export { PLATFORM_ID_PREFIX, pluginRouteBase, stageOpeningView, contributionPolicies, type PluginContributionPolicy, SUBJECT_CONTEXT_PATH, SURFACE_BROWSER_PERMISSION, UI_SUBJECT_CONTEXT_KIND_PATTERN, isUiSubjectContextKind, browserSiteDeclarations } from "./plugin-manifest.js";
 import type { PluginDeployment, PluginManifest } from "./plugin-manifest.js";
 export type { PluginRouteRequest, PluginRouteStreamLine, PluginExecutionControl, PluginRouteResponse, PluginRouteBinding } from "./plugin-routes.js";
 import type { PluginRouteBinding } from "./plugin-routes.js";
-
-export const platformPluginContract = {
-  contractId: "io.molis.work.platform.plugin.v1",
-  kind: "platform",
-  schemaVersion: 1,
-  maturity: "partial",
-  ssot: "docs/platform/PLUGIN-PLATFORM.md",
-} as const satisfies ContractDescriptor;
 
 /** The provider id the Host registers its plugin install service under (installing, and importing Skills as a package): one name, shared by the Host and the AI kit's reporter table (`services/kit`). */
 export const PLUGIN_INSTALL_PROVIDER_ID = "plugin-install";
@@ -66,17 +56,15 @@ export interface PluginInstanceRecord {
   /** Changes on confirmed reinstall, unlike the stable private-data namespace. */
   installation_generation: string;
   plugin_id: string;
-  version: string;
   publisher_id: string;
-  publisher_signature: string;
+  /** Digest of the approved package bytes, when installed from a package. */
+  package_digest?: string;
   manifest_digest: string;
   deployment: PluginDeployment;
   selected_entrypoint: string;
   grants: string[];
   /** Trusted host provenance, never read from a plugin Manifest. */
   execution: "host" | "sandbox";
-  /** Who vouched for this install (ac-trust): the Host's evidence at install time, never read from a plugin Manifest or a caller's input. */
-  publisher_trust: import("./plugin-trust.js").PluginTrustLevel;
   state: PluginLifecycleState;
   recovery_count: number;
   last_error_code: string | null;
@@ -85,17 +73,16 @@ export interface PluginInstanceRecord {
   uninstalled_at: string | null;
   retain_private_data: boolean;
   /**
-   * This installation is the owner of the folder named for its UUID (`plugin-files/<uuid>/`, in the Home and in each partition, S-64): set when a version it installs or
-   * upgrades to declares owner files, kept through versions that stop declaring them and through an uninstall that keeps the data, and
-   * cleared once an uninstall or discard that keeps nothing has removed it everywhere. At most one publisher's installation under a UUID holds
-   * it; only that one's cleanup removes the folder, and no other publisher's package may declare owner files while it is held. Kept by the
-   * Runtime, never read from a Manifest or a caller's input.
+   * The UUID's installation retains its declared file directory across package replacements and an uninstall that keeps data.
+   * Runtime clears this flag after an explicit data discard removes the directory from the Home and its partitions (S-64).
    */
   holds_owner_files?: boolean;
 }
 
 export interface PluginIntegrationContribution {
   kind: "integration";
+  /** Search implementations keyed by their Manifest integration_id. The Host owns the selected account. */
+  web_search?: Readonly<Record<string, import("./integration-drivers.js").WebSearchDriver>>;
   presentSource?(id: string, input: import("./plugin-integrations.js").SourcePresentationInput): import("./plugin-integrations.js").SourcePresentation | Promise<import("./plugin-integrations.js").SourcePresentation>;
   /**
    * The driver and the adapter for one source. The plugin is started once and serves every source of its integrations; what
@@ -123,8 +110,10 @@ export interface PluginIntegrationContribution {
  */
 export interface PluginAppContribution {
   kind: "app";
-  /** Optional implemented collections; a declared but undelivered collection stays unavailable. */
+  /** Resolved by the executor. Partition libraries always use the Host's declared adapter. */
   sync?: readonly import('./plugin-sync.js').PluginSyncBinding[];
+  /** Owner projections captured by this activation, including its current derived-data hooks. */
+  syncProjections?: Readonly<Record<string, import('./plugin-sync.js').PluginSyncProjection>>;
   actions?: readonly import("./actions.js").ActionHandlerBinding[];
   action_scenes?: readonly import("./actions.js").ActionSceneHandlerBinding[];
   /** The machines the code runs (`machine.describe()`); checked both ways against the Manifest's `state_machines`. */
@@ -163,8 +152,6 @@ export interface PluginStartContext {
   /** The provider this installation's actions are registered under, as the Runtime works it out from the install record. */
   readonly provider_id: string;
   plugin_id: string;
-  /** Executing implementation version; a compatible implementation may be newer than the persisted install. */
-  version: string;
   deployment: PluginDeployment;
   grants: readonly string[];
   /** Project scope this activation belongs to. Absent for project-less reference runs. */
@@ -184,28 +171,20 @@ export interface PluginStartContext {
   requireGrant(permission: string): void;
 }
 
-/** Restricted context for reading existing private data during upgrade preflight. */
-export type PluginUpgradeContext = Omit<PluginStartContext, "services"> & {
-  /** Preflight is deliberately read-only. Upgrade validation cannot mutate plugin data. */
-  readonly assertCurrent?: () => void;
-  readonly services?: Omit<Partial<PluginHostServices>, "storage" | "personSettings" | "due" | "database" | "project_database" | "files" | "ownerFiles" | "terminal" | "model" | "imageGeneration" | "localTools" | "materials" | "connections" | "directory" | "background" | "scheduler" | "agents" | "installations" | "projects" | "notifications" | "attention" | "contextLedger" | "interaction" | "savedHistory" | "sync"> & {
-    readonly storage?: Pick<PluginPrivateStorage, "get">;
-  };
-};
-
 /** Data ports for a declared partition collection. Sync never receives activation, actions, model or background execution. */
 export type PartitionSyncContext = Pick<PluginStartContext, "project_id" | "sync" | "copy"> & {
-  readonly services?: Pick<PluginHostServices, "sync" | "ownerFiles" | "due"> & {
+  readonly services?: Pick<PluginHostServices, "ownerFiles" | "due"> & {
     readonly database?: Pick<NonNullable<PluginHostServices["database"]>, "get">;
-    readonly project_database?: Pick<NonNullable<PluginHostServices["project_database"]>, "get">;
   };
 };
 
 export interface PluginDefinition {
-  partitionSync?(context: PartitionSyncContext): readonly import("./plugin-sync.js").PluginSyncBinding[];
+  syncProjection?: import("./plugin-sync.js").PluginSyncProjector;
   manifest: PluginManifest;
   /** Set only by the trusted loading adapter. Generated bytes must never be imported by a native loader. */
   execution?: "host" | "sandbox";
+  /** Set by the package loader from the parsed payload. */
+  readonly package_digest?: string;
   /** Validators for the event types this Plugin publishes. */
   event_types?: readonly PluginEventType[];
   /** Prompt bodies for the Agent block. */
@@ -222,36 +201,26 @@ export interface PluginDefinition {
    */
   instructions?: readonly InstructionPrompt[];
   /**
-   * Bodies of the Manifest's `methods`, matched by id and version, for a plugin the catalog registers nothing for. A signed
-   * sandbox package's are its own declarations with the bodies it ships, checked again at start: registered while it runs, as the catalog's are when the Host starts, and withdrawn when it stops (disabled,
-   * uninstalled, upgraded). A declared method without a body here is not registered; the developer diagnostics say so.
+   * Bodies of the Manifest's `methods`, matched by id and version, for a plugin the catalog registers nothing for. An installed
+   * package's are its own declarations with the bodies it ships, checked again at start: registered while it runs, as the catalog's are when the Host starts, and withdrawn when it stops (disabled,
+   * uninstalled, replaced). A declared method without a body here is not registered; the developer diagnostics say so.
    */
   methods?: readonly PluginMethodDefinition[];
   start(context: PluginStartContext): Promise<PluginContribution>;
   stop?(context: PluginStartContext): Promise<void>;
   health?(context: PluginStartContext): Promise<{ ok: boolean; message: string }>;
-  /** Read the existing private data before a declared non-compatible manual upgrade. Must not mutate it. */
-  validateUpgrade?(input: { from: PluginInstanceRecord; context: PluginUpgradeContext }): void | Promise<void>;
 }
 
 export interface PluginExecutorHandle {
   contribution: PluginContribution;
+  /** Host-trusted owner actor of this activation, used to evaluate `owner_only` action bindings in the Host. */
+  readonly actor_id?: string;
 }
 
-export interface PluginDatabaseVersionSwitch {
-  readonly previous: PluginManifest;
-  readonly current: PluginInstanceRecord;
-  readonly next: PluginInstanceRecord;
-  /** Re-checks the live install and initiating authority at the commit boundary. */
-  assertCurrent(): void;
-}
-
-/** What a cleanup of an uninstalled installation may take besides what the Host kept for that installation alone (S-64). */
+/** What a cleanup of an uninstallation may take besides what the Host kept for that installation alone (S-64). */
 export interface PluginInstallationCleanup {
   /**
-   * Whether the folder named for the plugin's UUID (`plugin-files/<plugin_uuid>/`, in the Home and in each partition) is this installation's to remove: it is the folder's
-   * owner (`PluginInstanceRecord.holds_owner_files`), whichever version it runs now. Another publisher's installation under the same UUID
-   * never owns that folder while this one does, and its cleanups never touch it. Decided by Plugin Runtime.
+   * Runtime grants cleanup of the UUID's file directories when the installation holds them and its data is being discarded.
    */
   readonly owner_files: boolean;
 }
@@ -259,19 +228,8 @@ export interface PluginInstallationCleanup {
 export interface PluginExecutor {
   start(definition: PluginDefinition, context: PluginStartContext): Promise<PluginExecutorHandle>;
   stop(definition: PluginDefinition, context: PluginStartContext): Promise<void>;
-  /** Supplies only the target Manifest's declared private storage for preflight. */
-  validateUpgrade?(definition: PluginDefinition, context: PluginUpgradeContext, from: PluginInstanceRecord): Promise<void>;
-  /** Saves the installed edition and adopted database structure together. No plugin code runs in the SQL worker. */
-  commitDatabaseUpgrade?(definition: PluginDefinition, change: PluginDatabaseVersionSwitch): Promise<void>;
-  /** Host snapshot hooks keep persisted private data intact if candidate startup fails. */
-  capturePrivateData?(installId: string): Promise<unknown> | unknown;
-  restorePrivateData?(installId: string, snapshot: unknown): Promise<void> | void;
   /** The installation is uninstalled and its row saved: remove what the Host kept for it (PG-051 Q1 b). Must be idempotent: uninstall retries call this again, including after a cleanup failure or a completed uninstall. */
   uninstalled?(record: PluginInstanceRecord, cleanup: PluginInstallationCleanup): Promise<void> | void;
-  /** Synchronous, idempotent revocation of an earlier uninstalled record's authorization before a reinstall registers code or saves its row, even when private data is kept. Hosts owning installation authorization supply this hook; it must not remove private data. A throw refuses the reinstall. */
-  prepareReinstall?(record: PluginInstanceRecord): void;
-  /** Synchronous, idempotent. Before an install that has no earlier row in this executor's scope registers code or saves its row: the Host drops what other places' earlier installations of the same `install_id` left in its own keeping and nothing still installed uses (BL-596). A throw refuses the install. */
-  prepareNewInstall?(installId: string): void;
   /** Synchronous, idempotent Host cleanup of the earlier uninstalled `record`. With `retain_private_data: false`, before a reinstall registers code or saves a new row: remove its owner files (only when `cleanup.owner_files`), then private KV; a throw refuses the reinstall. With retained data and explicit `discard_kept_data`, called after the replacement row is saved as before; the Host's existing kept-data handling remains responsible for private KV. */
   keptDataDiscarded?(record: PluginInstanceRecord, cleanup: PluginInstallationCleanup): void;
 }
@@ -279,12 +237,12 @@ export interface PluginExecutor {
 export interface PluginRuntimeRepository {
   get(installId: string): PluginInstanceRecord | null;
   list(): PluginInstanceRecord[];
-  save(record: PluginInstanceRecord): void;
+  save(record: PluginInstanceRecord, manifest?: PluginManifest): void;
 }
 
 export interface PluginLifecycleReceipt {
   receipt_id: string;
-  operation: "install" | "grant" | "start" | "upgrade" | "rollback" | "stop" | "crash" | "recover" | "uninstall";
+  operation: "install" | "start" | "upgrade" | "stop" | "crash" | "recover" | "uninstall";
   install: PluginInstanceRecord;
   at: string;
   replayed: boolean;
@@ -298,16 +256,14 @@ export interface PluginRuntimeApi {
     grants?: string[];
     retain_private_data?: boolean;
   }): PluginLifecycleReceipt;
-  /** Explicit, user-triggered replacement after version, grant and private-data preflight. */
-  upgrade(input: { install_id: string; definition: PluginDefinition; deployment?: PluginDeployment; grants?: string[]; assertCurrent?: () => void;
-    assertCommitted?: () => void; previousManifest?: PluginManifest }): Promise<PluginLifecycleReceipt>;
-  /** Generated plugins only: restore earlier code while retaining current private data. */
-  rollback(input: { install_id: string; definition: PluginDefinition }): Promise<PluginLifecycleReceipt>;
+  /** Explicit, user-triggered replacement of the same plugin UUID's content (decision 70: no version order), after the grant check. */
+  upgrade(input: { install_id: string; definition: PluginDefinition; deployment?: PluginDeployment; grants?: string[]; assertCurrent?: () => void }): Promise<PluginLifecycleReceipt>;
   /**
-   * Replaces what a stopped installation holds, within what its Manifest declares. Install means grant (user decision 2026-11-28): an
-   * install already holds every declared permission and the person has no switch after installing; this is the Runtime's own step.
+   * Whether the installation, installed and not stopped, holds `permission` now: the Host's one permission service answers (its
+   * `servicePermits`, the same answer every service the plugin uses reads), so the person's switch takes effect at once (perm-11b).
+   * A test's bare Runtime, given no permission service, answers from what the installation was installed with.
    */
-  grant(installId: string, permissions: string[]): PluginLifecycleReceipt;
+  holds(installId: string, permission: string): boolean;
   /** A controlled start rechecks the caller under the installation lock and after redemption before saving. */
   start(installId: string, control?: { beforeEffect?: () => Promise<void>; assertCurrent?: () => void }): Promise<PluginLifecycleReceipt>;
   /**
@@ -406,7 +362,6 @@ export { pluginErrors, type PluginDeclarationProblem } from "./plugin-errors.js"
 
 export type { PluginAgentClient, PluginAgentRunInput, PluginAgentRunResult } from "./plugin-agents.js";
 export type { PluginReadGroupDeclaration } from "./plugin-read-groups.js";
-export type { PluginTaskSubjectsDeclaration } from "./plugin-task-subjects.js";
 
 export type { PluginInstallationClient, PluginInstallationProjects, PluginInstallationView } from "./plugin-installations.js";
 

@@ -47,7 +47,7 @@ async function setup(t: TestContext) {
     snapshot: boardSnapshot(runtime.store, PROJECT), events: runtime.store.readEventsDescending(PROJECT),
     proposals: goalApplicationOf(runtime).goalTree.listGoalTreeProposals({ project_id: PROJECT }),
   }));
-  const args = (input: Record<string, unknown>) => ({ database_path: databasePath, project_id: PROJECT, ...input });
+  const args = (input: object): Record<string, unknown> => ({ database_path: databasePath, project_id: PROJECT, ...input });
   return { home, databasePath, reference, host, server, closed, facts, args };
 }
 
@@ -67,7 +67,7 @@ function oneAction(host: MolisWorkLocalHost, id: unknown, capability: string | r
   assert.equal(typeof id, "string"); assert.match(String(id), UUID); assert.notEqual(id, FORGED);
   const rows = host.callLog!.find(String(id)), capabilities = [capability].flat();
   assert.equal(rows.length, capabilities.length, "a tool message identifies its actual settlements and no typed one");
-  assert.deepEqual(rows.map(row => [row.path ?? "action", row.capability_id, row.actor_id, row.audience, row.ok]).sort(),
+  assert.deepEqual(rows.map(row => [(row as { path?: string }).path ?? "action", row.capability_id, row.actor_id, row.audience, row.ok]).sort(),
     capabilities.map(name => ["action", name, LOCAL_PERSON_ACTOR_ID, "user", ok]).sort());
   assert.equal(recordCount(host) - before, capabilities.length, "one settlement each, including when the log folds a repeated outcome");
   assert.deepEqual(host.callLog!.find(FORGED), [], "the client cannot choose a recorded operation number");
@@ -182,7 +182,7 @@ test("R-MCP-OWNER-01: MCP presentation and Runtime approval refusals keep their 
   assert.throws(() => mcpWebUrl("/projects/example", "invalid-base", createError), error => {
     assert.ok(error instanceof ActionError);
     assert.equal(error.code, "mcp.url_invalid");
-    assert.equal(error.message, "无效的 Molis Work Web 地址: invalid-base");
+    assert.equal(error.message, "Invalid Molis Work web address: invalid-base");
     assert.equal(actionHttpStatus(error), 400);
     return true;
   });
@@ -192,7 +192,7 @@ test("R-MCP-OWNER-01: MCP presentation and Runtime approval refusals keep their 
     "molis_work_v1_review_decide", { project_id: "example" }, { audience: "runtime", createError }), error => {
       assert.ok(error instanceof ActionError);
       assert.equal(error.code, "mcp.authority_denied");
-      assert.match(error.message, /受保护的管理入口或 Web/u);
+      assert.match(error.message, /protected management entry or the Web/u);
       assert.equal(actionHttpStatus(error), 400);
       return true;
     });

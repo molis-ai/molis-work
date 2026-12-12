@@ -1,6 +1,7 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
-import { createRequire } from "node:module";
+import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,16 +10,17 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { MolisWorkLocalHost, withConnectorConnections, DEMO_PROJECT_ID, LocalProjectDatabase, openProjectVersionStores, homeIntegrationRegistry, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { ARTIFACT_PRODUCER, ArtifactsModule, artifactsActions, artifactAnalysisContext, artifactOriginalPath, artifactVersionPath, DOCUMENT_ARTIFACT_TYPE, DOCUMENT_IMPORT_MAX_BYTES, importArtifactDocument, type ArtifactDocumentImportPorts, type ArtifactImportResult, type ImportedArtifactDocument } from "@molis-ai/molis-work-module-artifacts";
+import { ARTIFACT_PRODUCER, ArtifactsModule, artifactsActions, artifactAnalysisContext, artifactOriginalPath, artifactVersionPath, DOCUMENT_ARTIFACT_TYPE, importArtifactDocument, type ArtifactDocumentImportPorts, type ArtifactImportResult, type ImportedArtifactDocument } from "@molis-ai/molis-work-module-artifacts";
 import type { RegisterArtifactVersionInput } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { documentImportConnections, importLocalArtifactDocument } from "../apps/local-host/dist/artifact-document-import.js";
-import { blankPng, epub, odt, pptx, rtf, xlsx } from "./fixtures/office-files.js";
+import { blankPng, epub, odt, pptx, rtf, wordDocument, xlsx } from "./fixtures/office-files.js";
 import { GoalProjectApplication, boardSnapshot, seedBoard } from "./fixtures/goal-application.js";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { writeProjectRoot } from "@molis-ai/molis-work-module-projects";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 const controlToken = "artifact-import-test-control-token-0123456789";
 const markdown = "# 导入验收\n\n保留中文正文和 **Markdown**。\n\n<script>importAttack()</script>\n";
@@ -32,7 +34,7 @@ async function fixture(t: test.TestContext, { pages = false } = {}) {
     const catalog = await openMolisWorkProjectCatalog({ homeDirectory: directory });
     try {
       const created = await catalog.createProject({ display_name: "Import project", actor_id: "fixture-user" });
-      catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "pages", actor_id: "fixture-user" });
+      catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: "fixture-user" });
       ({ database_path: databasePath, project_id: projectId } = created);
     } finally { catalog.close(); }
   }
@@ -55,7 +57,7 @@ async function fixture(t: test.TestContext, { pages = false } = {}) {
   };
   t.after(async () => { await stop(); store.close(); await rm(directory, { recursive: true, force: true }); });
   await start();
-  const headers = (key = randomUUID()) => ({
+  const headers = (key: string = randomUUID()) => ({
     "content-type": "application/json", origin, "accept-language": "zh",
     "x-molis-work-control-token": controlToken, "x-molis-work-idempotency-key": key,
   });
@@ -63,7 +65,7 @@ async function fixture(t: test.TestContext, { pages = false } = {}) {
     method: "POST", headers: headers(key), body: JSON.stringify(body),
   });
   const rawPost = (body: string | Buffer, requestHeaders: Record<string, string>) => fetch(origin + "/api/artifacts/import", {
-    method: "POST", headers: requestHeaders, body,
+    method: "POST", headers: requestHeaders, body: body as BodyInit,
   });
   // The 成果 surface as the workbench reads it; a person's direct visit is redirected into the workbench (checked below).
   const get = (path: string, extraHeaders: Record<string, string> = {}) => fetch(origin + path, { headers: { "accept-language": "zh", "x-molis-work-fragment": "artifact-workbench", ...extraHeaders } });
@@ -130,7 +132,7 @@ test("document file HTTP import registers, previews, exports, reuses and survive
   assert.equal(importedAgain.status, 200);
   assert.deepEqual(await importedAgain.json(), { ...imported, reused: true });
   const after = boardSnapshot(store, DEMO_PROJECT_ID);
-  for (const field of ["goals", "evidence", "runs", "reviews"] as const) assert.deepEqual(after[field], before[field]);
+  for (const field of ["goals", "evidence", "runs", "reviews"] as const) assert.deepEqual((after as unknown as Record<string, unknown>)[field], (before as unknown as Record<string, unknown>)[field]);
 });
 
 test("SLIM-20 file imports keep the full title on text and original-file versions", async t => {
@@ -217,7 +219,7 @@ test("QEA-80: schema 1 imports stay exact through restart, download and continue
   assert.equal([...page.matchAll(/data-artifact-continue="94020ba8-1177-4976-a21a-f2ee58b702e2"/gu)].length, 1);
   assert.equal(await (await get(`/api${path}/file`)).text(), original);
   const continued = await fetch(origin + "/api/artifacts/continue", { method: "POST", headers: headers(),
-    body: JSON.stringify({ reference: { artifact_id: saved.artifact_id, version: saved.version }, plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" }) });
+    body: JSON.stringify({ reference: { version_uuid: saved.version_uuid }, plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" }) });
   assert.equal(continued.status, 201, await continued.clone().text());
   assert.equal((await continued.json()).open.surface, "pages");
 
@@ -271,8 +273,6 @@ test("invalid, empty, oversized and unauthorized imports leave Artifact records 
     { body: { source: "file", filename: "report.pdf", original_file: { filename: "report.pdf", mime: "application/pdf", data_base64: "not base64!" } }, status: 413, code: "artifacts.document.original_invalid" },
     { body: { source: "file", filename: "../report.md", content: "body" }, status: 400, code: "artifacts.document.filename_invalid" },
     { body: { source: "file", filename: "body.md", content: 42 }, status: 400, code: "artifacts.document.content_invalid" },
-    // This passes a character-count limit but exceeds the actual UTF-8 byte limit.
-    { body: { source: "file", filename: "large.md", content: "文".repeat(Math.floor(DOCUMENT_IMPORT_MAX_BYTES / 3) + 1) }, status: 413, code: "artifacts.document.too_large" },
   ];
   for (const example of cases) {
     const response = await post(example.body);
@@ -285,6 +285,11 @@ test("invalid, empty, oversized and unauthorized imports leave Artifact records 
     assert.equal(response.status, 400);
     assert.equal((await response.json() as { code: string }).code, "artifacts.document.request_invalid");
   }
+  const beyondBuffer = await post({ source: "file", filename: "large.md", content: "x".repeat(13 * 1024 * 1024) });
+  assert.equal(beyondBuffer.status, 413);
+  const refusal = await beyondBuffer.json() as { code: string; error: string };
+  assert.equal(refusal.code, "artifacts.document.too_large");
+  assert.match(refusal.error, /缓冲/);
   const file = { source: "file", filename: "valid.txt", content: "可以重试并导入" };
   const validBody = JSON.stringify(file);
   for (const missing of ["origin", "x-molis-work-control-token"] as const) {
@@ -326,6 +331,7 @@ test("external document snapshots preserve exact old versions and isolate the sa
   const observed: Array<{ source: string; url: string }> = [];
   const ports: ArtifactDocumentImportPorts = {
     projectId: DEMO_PROJECT_ID, actorId: "fixture-owner", ownerActorId: LOCAL_PERSON_ACTOR_ID, routePrefix: "/projects/current", artifacts: library.artifacts,
+    externalSources: [document.source],
     readExternal: async input => { observed.push(input); return { ...document, warnings: [...document.warnings] }; },
     readHtml: () => { throw new Error("external imports must not read HTML files"); },
     now: () => "2026-09-22T00:00:00.000Z",
@@ -344,7 +350,7 @@ test("external document snapshots preserve exact old versions and isolate the sa
   assert.deepEqual(alias, { ...first, reused: true }, "a different URL for the same source and content must reuse the saved snapshot");
   assert.equal(library.artifacts.query.listArtifacts(DEMO_PROJECT_ID).length, 1);
   assert.deepEqual(library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, first), original, "alias imports must preserve the original version and provenance");
-  const originalPath = `/artifacts/${encodeURIComponent(first.artifact_id)}/versions/${first.version}`;
+  const originalPath = `/artifacts/versions/${first.version_uuid}`;
   assert.match(await (await get(originalPath)).text(), /href="https:\/\/www\.notion\.so\/a1b2c3-source"[^>]*>打开来源文档<\/a>/);
   document = { ...document, content: "第二次读取的正文", title: "来源文档更新" };
   const second = await importArtifactDocument(input, ports);
@@ -362,7 +368,6 @@ test("external document snapshots preserve exact old versions and isolate the sa
   assert.ok(other.url.startsWith("/projects/other/artifacts/"));
   assert.equal(library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, other), null);
   assert.equal(library.artifacts.query.getArtifactVersion("other-project", first), null);
-  // Registry-declared dynamic document_source values outside the static 4-element tuple are accepted when supplied via ports.externalSources.
   const dynamic = await importArtifactDocument(
     { source: "custom-wiki", url: "https://wiki.example.com/page-1" },
     {
@@ -390,8 +395,8 @@ test("external document snapshots preserve exact old versions and isolate the sa
   for (const sourceUrl of ["javascript:alert('unsafe')", "data:text/html,<script>alert('unsafe')</script>", "file:///tmp/private.txt"]) {
     document = { ...document, source_id: sourceUrl, source_url: sourceUrl, content: "非 HTTP 来源仍可阅读正文" };
     const unsafe = await importArtifactDocument(input, ports);
-    const unsafePath = `/artifacts/${encodeURIComponent(unsafe.artifact_id)}/versions/${unsafe.version}`;
-    for (const extraHeaders of [{}, { "x-molis-work-fragment": "frame-block" }]) {
+    const unsafePath = `/artifacts/versions/${unsafe.version_uuid}`;
+    for (const extraHeaders of [{}, { "x-molis-work-fragment": "frame-block" }] as Array<Record<string, string>>) {
       const response = await get(unsafePath, extraHeaders);
       assert.equal(response.status, 200);
       const html = await response.text();
@@ -402,16 +407,33 @@ test("external document snapshots preserve exact old versions and isolate the sa
   }
 });
 
+test("a declared document source named file keeps its snapshot separate from an uploaded file", async t => {
+  const { library } = await fixture(t);
+  const source_id = "shared-id", source = "file", url = "https://example.org/doc";
+  const ports: ArtifactDocumentImportPorts = {
+    projectId: DEMO_PROJECT_ID, actorId: "fixture-owner", ownerActorId: LOCAL_PERSON_ACTOR_ID, routePrefix: "/projects/current",
+    artifacts: library.artifacts, externalSources: [source],
+    readHtml: () => { throw Error("no HTML in this fixture"); },
+    readExternal: async () => ({ source, source_id, source_url: url, title: "Catalog document", content: "Remote", format: "text", warnings: [] }),
+  };
+  const local = { source, source_id, filename: "note.txt", content: "Local" };
+  const uploaded = await importArtifactDocument(local, ports);
+  const remote = await importArtifactDocument({ source, url }, ports);
+  assert.notEqual(remote.artifact_id, uploaded.artifact_id);
+  assert.deepEqual(await importArtifactDocument(local, ports), { ...uploaded, reused: true });
+  assert.deepEqual(await importArtifactDocument({ source, url }, ports), { ...remote, reused: true });
+});
+
 test("different local files with the same filename never overwrite the earlier snapshot", async t => {
   const { library, post, get } = await fixture(t);
   const filename = "同名导出.md";
   const firstResponse = await post({ source: "file", filename, content: "第一个文件正文" });
   assert.equal(firstResponse.status, 201);
-  const first = await firstResponse.json() as { artifact_id: string; version: number; url: string };
+  const first = await firstResponse.json() as { version_uuid: string; artifact_id: string; version: number; url: string };
   const original = library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, first);
   const secondResponse = await post({ source: "file", filename, content: "第二个文件正文" });
   assert.equal(secondResponse.status, 201);
-  const second = await secondResponse.json() as { artifact_id: string; version: number; url: string };
+  const second = await secondResponse.json() as { version_uuid: string; artifact_id: string; version: number; url: string };
   assert.notEqual(first.artifact_id, second.artifact_id);
   assert.equal(first.version, 1);
   assert.equal(second.version, 1);
@@ -431,9 +453,9 @@ test("catalog project HTTP imports keep independent snapshots and all read paths
   });
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: directory });
   const alpha = await catalog.createProject({ display_name: "Alpha imports", actor_id: "fixture-user" });
-  catalog.addProjectPlugin({ project_id: alpha.project_id, plugin_id: "pages", actor_id: "fixture-user" });
+  catalog.addProjectPlugin({ project_id: alpha.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: "fixture-user" });
   const beta = await catalog.createProject({ display_name: "Beta imports", actor_id: "fixture-user" });
-  catalog.addProjectPlugin({ project_id: beta.project_id, plugin_id: "pages", actor_id: "fixture-user" });
+  catalog.addProjectPlugin({ project_id: beta.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: "fixture-user" });
   for (const project of [alpha, beta]) {
     assert.throws(() => catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "artifacts", actor_id: "fixture-user" }),
       (error: unknown) => error instanceof Error && "code" in error && error.code === "catalog.plugin_not_found");
@@ -443,7 +465,7 @@ test("catalog project HTTP imports keep independent snapshots and all read paths
   await mkdir(outputFolder, { recursive: true });
   await writeFile(join(outputFolder, "result.txt"), "Explicit configured workspace result");
   for (const project of [alpha, beta]) catalog.changeDirectories({ project_id: project.project_id, actor_id: "fixture-user",
-    change: { kind: "set_output", target: { workspace_path: outputFolder } }, expected_revision: catalog.projectDirectories(project.project_id).revision });
+    change: { kind: "set_default", target: { workspace_path: outputFolder } }, expected_revision: catalog.projectDirectories(project.project_id).revision });
   catalog.close();
   server = createMolisWorkWebServer({ homeDirectory: directory, projectRoot: directory, controlToken });
   await new Promise<void>(resolve => server!.listen(0, "127.0.0.1", resolve));
@@ -475,13 +497,13 @@ test("catalog project HTTP imports keep independent snapshots and all read paths
     const result = await response.json() as Omit<(typeof imported)[number], "prefix">;
     assert.equal(result.version, 1);
     assert.equal(result.reused, false);
-    assert.equal(result.url, `${prefix}/artifacts/${encodeURIComponent(result.artifact_id)}/versions/1`);
+    assert.equal(result.url, `${prefix}/artifacts/versions/${result.version_uuid}`);
     const detail = await fetch(origin + result.url, { headers: { "x-molis-work-fragment": "artifact-workbench" } });
     assert.equal(detail.status, 200);
     const html = await detail.text();
     assert.ok(html.includes(content));
-    assert.ok(html.includes(`href="${prefix}/api/artifacts/${result.artifact_id}/versions/1/export"`));
-    const exported = await fetch(`${origin}${prefix}/api/artifacts/${result.artifact_id}/versions/1/export`);
+    assert.ok(html.includes(`href="${prefix}/api/artifacts/versions/${result.version_uuid}/export"`));
+    const exported = await fetch(`${origin}${prefix}/api/artifacts/versions/${result.version_uuid}/export`);
     assert.equal(exported.status, 200);
     const artifact = await exported.json() as { project_id: string; artifact_id: string; payload: { content: string } };
     assert.equal(artifact.project_id, project.project_id);
@@ -491,7 +513,7 @@ test("catalog project HTTP imports keep independent snapshots and all read paths
   }
   assert.notEqual(imported[0]!.artifact_id, imported[1]!.artifact_id);
   for (const [own, other] of [[imported[0]!, imported[1]!], [imported[1]!, imported[0]!]]) {
-    const foreignPath = `/artifacts/${encodeURIComponent(other.artifact_id)}/versions/1`;
+    const foreignPath = `/artifacts/versions/${other.version_uuid}`;
     for (const path of [own.prefix + foreignPath, `${own.prefix}/api${foreignPath}/export`]) {
       const response = await fetch(origin + path, { headers: { "x-molis-work-fragment": "artifact-workbench" } });
       assert.equal(response.status, 404, path);
@@ -510,30 +532,30 @@ test("any file imports as a 成果 with its original bytes and real media type; 
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
   const imageResponse = await post({ source: "file", filename: "封面.png", original_file: { filename: "封面.png", mime: "image/png", data_base64: png.toString("base64") } });
   assert.equal(imageResponse.status, 201);
-  const image = await imageResponse.json() as { artifact_id: string; version: number };
+  const image = await imageResponse.json() as { version_uuid: string };
   const record = versions.artifacts.query.getArtifactVersion(projectId, image)!;
   assert.equal(record.media_type, "image/png");
   assert.equal(record.title, "封面");
   assert.deepEqual(record.origin, { kind: "imported", file_name: "封面.png" });
-  const file = await fetch(`${origin}/api/artifacts/${encodeURIComponent(image.artifact_id)}/versions/1/file`, { headers: { "accept-language": "zh" } });
+  const file = await fetch(`${origin}/api/artifacts/versions/${image.version_uuid}/file`, { headers: { "accept-language": "zh" } });
   assert.equal(file.status, 200);
   assert.equal(file.headers.get("content-type"), "image/png");
   assert.match(file.headers.get("content-disposition") ?? "", /^inline;/);
   assert.deepEqual(Buffer.from(await file.arrayBuffer()), png);
-  const detail = await (await get(`/artifacts/${encodeURIComponent(image.artifact_id)}/versions/1`)).text();
+  const detail = await (await get(`/artifacts/versions/${image.version_uuid}`)).text();
   assert.match(detail, /<img class="file-preview-image"[^>]*src="data:image\/png;base64,/);
   assert.match(detail, /下载原文件/);
   assert.doesNotMatch(detail, /data-artifact-continue/, "Pages cannot start a document from an image");
 
   const textResponse = await post({ source: "file", filename: "接着写.md", content: "# 接着写\n\n从这一版继续。" });
-  const text = await textResponse.json() as { artifact_id: string; version: number };
-  const textDetail = await (await get(`/artifacts/${encodeURIComponent(text.artifact_id)}/versions/1`)).text();
+  const text = await textResponse.json() as { version_uuid: string };
+  const textDetail = await (await get(`/artifacts/versions/${text.version_uuid}`)).text();
   assert.match(textDetail, /data-artifact-continue="94020ba8-1177-4976-a21a-f2ee58b702e2"[^>]*>在 Pages 继续</);
-  const download = await fetch(`${origin}/api/artifacts/${encodeURIComponent(text.artifact_id)}/versions/1/file`);
+  const download = await fetch(`${origin}/api/artifacts/versions/${text.version_uuid}/file`);
   assert.match(download.headers.get("content-disposition") ?? "", /^attachment;/);
   assert.equal(await download.text(), "# 接着写\n\n从这一版继续。");
   // 「从这一版继续」 (A4b): the plugin the person chose starts a new object; Pages reads the file the way it imports files.
-  const continued = await fetch(origin + "/api/artifacts/continue", { method: "POST", headers: headers(), body: JSON.stringify({ reference: text, plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" }) });
+  const continued = await fetch(origin + "/api/artifacts/continue", { method: "POST", headers: headers(), body: JSON.stringify({ reference: { version_uuid: text.version_uuid }, plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" }) });
   assert.equal(continued.status, 201, await continued.clone().text());
   const result = await continued.json() as { open: { surface: string; id: string; title: string } };
   assert.deepEqual([result.open.surface, result.open.title], ["pages", "接着写"]);
@@ -542,7 +564,7 @@ test("any file imports as a 成果 with its original bytes and real media type; 
   try {
     assert.deepEqual(library.prepare("SELECT id FROM pages WHERE title = ?").all("接着写").map(row => (row as { id: string }).id), [result.open.id], "exactly one document, the one that opens");
   } finally { library.close(); }
-  const refused = await fetch(origin + "/api/artifacts/continue", { method: "POST", headers: headers(), body: JSON.stringify({ reference: image, plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" }) });
+  const refused = await fetch(origin + "/api/artifacts/continue", { method: "POST", headers: headers(), body: JSON.stringify({ reference: { version_uuid: image.version_uuid }, plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" }) });
   assert.equal(refused.status, 400);
   await refused.text();
 });
@@ -581,11 +603,7 @@ test("PMAT-14 a PDF or Word file keeps its original, and the text read out of it
   assert.match(pdfContext.content, /beta pass code is MW-0042/u, "a reader gets the text");
   assert.doesNotMatch(pdfContext.content, /data_base64|JVBERi0/u, "never the original's bytes");
 
-  const { zipSync } = createRequire(new URL("../apps/local-host/package.json", import.meta.url))("fflate") as { zipSync(entries: Record<string, Uint8Array>): Uint8Array };
-  const docx = zipSync({
-    "[Content_Types].xml": Buffer.from('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>'),
-    "word/document.xml": Buffer.from('<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>保留事实：试点在三月开始</w:t></w:r></w:p></w:body></w:document>'),
-  });
+  const docx = wordDocument("保留事实：试点在三月开始");
   const fromWord = await saved(original("方案.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", docx));
   assert.match((fromWord.record.payload as { content: string }).content, /保留事实：试点在三月开始/u);
   assert.match(artifactAnalysisContext(fromWord.record).content, /试点在三月开始/u);
@@ -638,21 +656,21 @@ test("ONB-LIM-01 an original over 6 MB is kept in the 成果库's store by diges
   const raw = { ...headers(), "content-type": "application/octet-stream", "x-molis-work-filename": encodeURIComponent("大文件.bin") };
   const response = await fetch(origin + "/api/artifacts/import/original", { method: "POST", headers: raw, body: bytes });
   assert.equal(response.status, 201, await response.clone().text());
-  const imported = await response.json() as { artifact_id: string; version: number; reused: boolean };
+  const imported = await response.json() as { version_uuid: string; artifact_id: string; version: number; reused: boolean };
   const artifact = library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, imported);
   const original = (artifact!.payload as { original_file: Record<string, unknown> }).original_file;
   assert.equal(original.data_base64, undefined, "the bytes are not in the version's record");
   assert.equal(original.size_bytes, bytes.length);
   assert.match(String(original.sha256), /^[0-9a-f]{64}$/u);
   assert.deepEqual(await readFile(artifactOriginalPath(directory, DEMO_PROJECT_ID, String(original.sha256))), bytes);
-  const file = await fetch(`${origin}/api/artifacts/${encodeURIComponent(imported.artifact_id)}/versions/${imported.version}/file`, { headers: { "accept-language": "zh" } });
+  const file = await fetch(`${origin}/api/artifacts/versions/${imported.version_uuid}/file`, { headers: { "accept-language": "zh" } });
   assert.equal(file.status, 200);
   assert.deepEqual(Buffer.from(await file.arrayBuffer()), bytes);
   // The same bytes again reuse the version; a small one through the same route stays inline.
   const again = await fetch(origin + "/api/artifacts/import/original", { method: "POST", headers: { ...raw, "x-molis-work-idempotency-key": randomUUID() }, body: bytes });
   assert.equal(((await again.json()) as { reused: boolean }).reused, true);
   const small = await fetch(origin + "/api/artifacts/import/original", { method: "POST", headers: { ...headers(), "content-type": "application/octet-stream", "x-molis-work-filename": "small.bin" }, body: Buffer.from("tiny") });
-  const smallVersion = library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, await small.json() as { artifact_id: string; version: number });
+  const smallVersion = library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, await small.json() as { version_uuid: string });
   assert.equal((smallVersion!.payload as { original_file: { data_base64: string } }).original_file.data_base64, Buffer.from("tiny").toString("base64"));
   // No file offered: an original without its bytes is refused, whoever asks.
   const refused = await post({ source: "file", filename: "x.bin", original_file: { filename: "x.bin", mime: "application/octet-stream" } });
@@ -661,6 +679,26 @@ test("ONB-LIM-01 an original over 6 MB is kept in the 成果库's store by diges
   // A name with a path in it is refused before anything is read.
   const named = await fetch(origin + "/api/artifacts/import/original", { method: "POST", headers: { ...headers(), "content-type": "application/octet-stream", "x-molis-work-filename": encodeURIComponent("../x.bin") }, body: Buffer.from("x") });
   assert.equal(named.status, 400);
+});
+
+test("Decision 91: imported text goes to the version whole, inline and through the raw upload route", async t => {
+  const { library, post, origin, headers } = await fixture(t);
+  const line = "\r\n  一行正文，含缩进。";
+  const inline = "开头" + line.repeat(110_000) + "\n\n末尾 🟢";
+  assert.ok(Buffer.byteLength(inline) > 2 * 1024 * 1024);
+  const raw = inline.repeat(3);
+  assert.ok(Buffer.byteLength(raw) > 6 * 1024 * 1024);
+  const input = { source: "file", filename: "inline.md", content: inline };
+  const attached = { ...input, filename: "attached.md", original_file: { filename: "attached.md", mime: "text/markdown", data_base64: Buffer.from(inline).toString("base64") } };
+  for (const [upload, expected] of [[() => post(input), inline], [() => post(attached), inline],
+    [() => fetch(`${origin}/api/artifacts/import/original`, { method: "POST", headers: { ...headers(), "content-type": "text/plain", "x-molis-work-filename": "raw.txt" }, body: raw }), raw]] as const) {
+    const response = await upload();
+    assert.equal(response.status, 201, await response.clone().text());
+    const imported = await response.json() as ArtifactImportResult;
+    const record = library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, imported)!;
+    assert.ok((record.payload as { content: string }).content === expected, "saved content includes the exact line endings and final paragraph");
+    assert.deepEqual(imported.warnings, []);
+  }
 });
 
 test("ONB-LIM-01 a deleted offered original or a directory is refused with no saved Artifact", async t => {
@@ -729,6 +767,29 @@ test("ONB-LIM-08 an original over 2 GB is kept whole without its text, and the i
   }
 });
 
+test("document import preserves connected and extracted text beyond the former 2 MiB cap", async t => {
+  const { library } = await fixture(t);
+  const text = "保留原文 🟢\n".repeat(150_000) + "last line";
+  assert.ok(Buffer.byteLength(text) > 2 * 1024 * 1024);
+  const ports: ArtifactDocumentImportPorts = {
+    projectId: DEMO_PROJECT_ID, actorId: "fixture-owner", ownerActorId: LOCAL_PERSON_ACTOR_ID, routePrefix: "/projects/current", artifacts: library.artifacts,
+    externalSources: ["notion"],
+    readExternal: async ({ source, url }) => ({ source, source_id: "fixture", source_url: url, title: "Connected document", content: text, format: "markdown", warnings: [] }),
+    readHtml: () => assert.fail("no HTML file"),
+    readFileText: async () => ({ text, warnings: [] }),
+  };
+  for (const input of [
+    { source: "notion", url: "https://www.notion.so/fixture" },
+    { source: "file", filename: "original.pdf", original_file: { filename: "original.pdf", mime: "application/pdf", data_base64: Buffer.from("PDF original").toString("base64") } },
+  ]) {
+    const imported = await importArtifactDocument(input, ports);
+    assert.equal(imported.text_available, true);
+    assert.deepEqual(imported.warnings, []);
+    const record = library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, imported)!;
+    assert.ok((record.payload as { content: string }).content === text);
+  }
+});
+
 test("F-modules-server-07 R-05 large offered originals (>6 MiB) do not persist to disk before beforeSave or after abort", async t => {
   const { library } = await fixture(t);
   for (const mode of ["revoke", "abort"] as const) {
@@ -774,15 +835,13 @@ test("RAC-891 a document import takes only the ways of connecting its integratio
   const taken = new Set((await documentImportConnections(home)).map(row => row.connection_id));
   assert.deepEqual([made.feishuCli, made.notionToken, made.notionOauth, made.driveToken].filter(id => !taken.has(id)), [], "what the imports declare is taken");
   assert.deepEqual([made.notionCli, made.githubToken].filter(id => taken.has(id)), [], "a way no import declares, or a service no import reads, is not");
-  const host = await readFile(new URL("../apps/local-host/src/artifact-document-import.ts", import.meta.url), "utf8");
-  assert.doesNotMatch(host, /["'`]feishu["'`]/u, "the Host names no service for the CLI login");
 });
 
 // RAC-2426 (T-119 review): the document import's sources are the Home registry's declarations, not the Host build's snapshot. The
 // closed loop goes through the real `artifacts.import.sources` action in a project of the target Home, with a different default Home
 // standing in: a package attached in this Home that declares a document_import integration appears, its connection becomes a
 // candidate, and both leave when it is detached. The built-in sources stay either way.
-test("RAC-2426 the document import reads the Home registry's document_import integrations through the action, and a detached package leaves", async t => {
+test("RAC-2426 the document import reads the Home registry's document_import integrations through the action, and a detached package leaves", async _t => {
   const home = await mkdtemp(join(tmpdir(), "molis-work-document-registry-"));
   const otherHome = await mkdtemp(join(tmpdir(), "molis-work-document-registry-default-"));
   const before = process.env.MOLIS_WORK_HOME;
@@ -794,11 +853,11 @@ test("RAC-2426 the document import reads the Home registry's document_import int
     process.env.MOLIS_WORK_HOME = otherHome;
     const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
     const project = await catalog.createProject({ display_name: "Registry imports", actor_id: "fixture-user" });
-    catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "pages", actor_id: "fixture-user" });
+    catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: "fixture-user" });
     // PG-077: Artifacts is a platform provider; the project needs no plugin opt-in.
     catalog.close();
     host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
-    const client = host.actionClient(molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }));
+    const client = typedActionClient(host.actionClient(molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id })));
     const caller = { actor_id: "fixture-user", project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["artifacts:read"] };
     const sources = async () => client.invoke(caller, artifactsActions.importSources, {});
     const beforeAttach = await sources();
@@ -806,14 +865,14 @@ test("RAC-2426 the document import reads the Home registry's document_import int
       "the built-in document sources are listed by the action");
     assert.equal(Object.hasOwn(beforeAttach.sources, "docimport"), false, "no package declares it before it is attached");
     const registry = await homeIntegrationRegistry(home);
-    const service = { service_id: "docimport-service", title: "Doc import fixture", group_id: "work", summary: "A document source a package declares",
+    const service = { service_id: "docimport-service", title: "Doc import fixture", group_id: "work" as const, summary: "A document source a package declares",
       auth_kind: "token" as const, auth: { methods: [{ kind: "token" as const, label: "Doc import token" }] }, capabilities: [{ label: "文档导入", fulfillment: "live" as const }] };
-    const manifest = { plugin_uuid: "57250966-d199-42e1-a09f-b72ec28a0062", version: "1.0.0", name: "Doc import fixture",
-      kind: "integration" as const, publisher: { publisher_id: "io.example", signature: "example-signature-v1" },
+    const manifest = { plugin_uuid: "57250966-d199-42e1-a09f-b72ec28a0062", name: "Doc import fixture",
+      kind: "integration" as const, publisher: { publisher_id: "io.example" },
       entrypoints: [{ deployment: "local" as const, entrypoint: "./plugin.mjs" }],
-      permissions: [{ permission: "storage:private", reason: "保存这个插件自己的数据" }], capabilities: { provides: [], consumes: [] },
+      permissions: [{ permission: "storage:private", reason: "保存这个插件自己的数据" }], capabilities: { provides: [] },
       artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, runtime: { scope: "home" as const }, connection_services: [service],
-      integrations: [{ integration_id: "docimport", kind: "document_import" as const, service_id: "docimport-service", document_source: "docimport", connection_methods: ["token"] }] };
+      integrations: [{ integration_id: "docimport", kind: "document_import" as const, service_id: "docimport-service", document_source: "docimport", connection_methods: ["token" as const] }] };
     assert.equal(await registry.attach(manifest, "fixture-docimport-install", () => null, () => true), true);
     const attached = await sources();
     assert.equal(attached.sources.docimport, false, "the attached package's source is listed by the action, with no connection yet");
@@ -834,4 +893,22 @@ test("RAC-2426 the document import reads the Home registry's document_import int
     await rm(home, { recursive: true, force: true });
     await rm(otherHome, { recursive: true, force: true });
   }
+});
+
+test("HTML imports publish a complete document after the former parsing deadline", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "molis-html-worker-"));
+  const database = join(directory, "project.db");
+  seedBoard(database);
+  const store = new LocalProjectDatabase(database), library = openProjectVersionStores(store);
+  t.after(async () => { store.close(); await rm(directory, { recursive: true, force: true }); });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const started = once(process, "worker");
+  const pending = importLocalArtifactDocument({ source: "file", filename: "long.html", content: "<title>Read me</title><article>Last paragraph</article>" },
+    { projectId: DEMO_PROJECT_ID, actorId: LOCAL_PERSON_ACTOR_ID, ownerActorId: LOCAL_PERSON_ACTOR_ID, routePrefix: "/projects/current", artifacts: library.artifacts });
+  await started;
+  t.mock.timers.tick(60_000);
+  const imported = await pending;
+  const record = library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, imported)!;
+  assert.ok(record.payload && typeof record.payload === "object" && "content" in record.payload && typeof record.payload.content === "string");
+  assert.match(record.payload.content, /Last paragraph/);
 });

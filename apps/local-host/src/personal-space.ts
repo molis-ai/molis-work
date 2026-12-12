@@ -1,4 +1,7 @@
-import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
+import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { canReachPersonalSpaceAsset, type PersonalSpaceAssetMode } from "@molis-ai/molis-work-service-permissions";
 
 /**
  * The personal space (specs/archive/work-placement §3.1): where things go when they belong to no project. It is an ordinary
@@ -12,3 +15,17 @@ export function isPersonalSpace(project: { project_id: string }): boolean {
 }
 
 export { PERSONAL_SPACE_PROJECT_ID };
+
+/**
+ * Delegates to the single authoritative UPS personal-space asset policy (`canReachPersonalSpaceAsset` in `horizontal/permissions`,
+ * Decision 88 D4, user 2026-12-08): person and AI callers (assistant, workflow, external MCP) are exempt; only plugin callers are gated.
+ * Defaults to `"tick_shared"` (reverse direction of the personal-space switch: Home-wide Skills and connected services).
+ */
+export function pluginReachesPersonalSpace(
+  service: Pick<UnifiedPermissionService, "check"> | undefined,
+  caller: ActionCallContext,
+  capabilityId: string,
+  mode: PersonalSpaceAssetMode = "tick_shared",
+): boolean {
+  return canReachPersonalSpaceAsset(service, caller, capabilityId, mode);
+}

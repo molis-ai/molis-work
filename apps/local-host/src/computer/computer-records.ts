@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { assertVersionedFileWritable, readVersionedFile, type VersionedFile, type VersionedFileStep } from "@molis-ai/molis-work-storage";
+import { assertVersionedFileWritable, readVersionedFile, type VersionedFile } from "@molis-ai/molis-work-storage";
 import { hostLog } from "../host-log.js";
 
 /**
@@ -33,11 +33,10 @@ interface ComputerStep {
 }
 
 const COMPUTER_RECORD_VERSION = 1;
-const COMPUTER_RECORD_UPGRADES: readonly VersionedFileStep[] = [];
 export const COMPUTER_RECORD_ID = /^[a-z0-9-]{8,80}$/u;
 
 /** `computer/records/<id>/record.json`, one file per round. */
-export const COMPUTER_RECORD_FILE: VersionedFile<ComputerRecord> = { version: COMPUTER_RECORD_VERSION, field: "version", upgrades: COMPUTER_RECORD_UPGRADES, parse: value => {
+export const COMPUTER_RECORD_FILE: VersionedFile<ComputerRecord> = { version: COMPUTER_RECORD_VERSION, field: "version", parse: value => {
   // What `list` sorts by and `sweep` counts from: a record without them is not one, so it cannot stop the others being read or swept.
   const { id, steps, started_at, ended_at } = value as Partial<ComputerRecord>;
   if (typeof id !== "string" || !Array.isArray(steps) || typeof started_at !== "string" || (ended_at !== null && typeof ended_at !== "string")) throw new Error("not a record");
@@ -61,13 +60,12 @@ export interface ComputerRecord {
   readonly shots_removed_at: string | null;
 }
 
-const MAX_STEPS = 400;
-
 export class ComputerRecords {
   private readonly root: string;
 
   constructor(homeDirectory: string) {
-    this.root = path.join(homeDirectory, "computer", "records");
+    const resolved = fs.existsSync(homeDirectory) ? fs.realpathSync(homeDirectory) : homeDirectory;
+    this.root = path.join(resolved, "computer", "records");
   }
 
   private folder(id: string): string {
@@ -87,7 +85,7 @@ export class ComputerRecords {
 
   start(input: { readonly session_id: string; readonly run_id: string | null; readonly project_id: string | null; readonly goal: string }): ComputerRecord {
     return this.save({ version: COMPUTER_RECORD_VERSION, id: randomUUID(), session_id: input.session_id, run_id: input.run_id, project_id: input.project_id,
-      goal: input.goal.slice(0, 4_000), started_at: new Date().toISOString(), ended_at: null, outcome: null, unfinished: [],
+      goal: input.goal, started_at: new Date().toISOString(), ended_at: null, outcome: null, unfinished: [],
       steps: [], shots_removed_at: null });
   }
 
@@ -108,29 +106,29 @@ export class ComputerRecords {
       .sort((a, b) => b.started_at.localeCompare(a.started_at));
   }
 
-  /** Adds a step, with its redacted screenshot when there is one. Beyond the step limit only the words are kept. */
+  /** Adds a step, with its redacted screenshot when there is one. */
   step(id: string, step: Omit<ComputerStep, "at" | "shot">, png?: Uint8Array): ComputerRecord | null {
     const record = this.get(id);
     if (!record || record.ended_at) return record;
     let shot: string | undefined;
-    if (png && record.steps.length < MAX_STEPS) {
+    if (png) {
       shot = `${String(record.steps.length + 1).padStart(3, "0")}.png`;
       fs.writeFileSync(path.join(this.folder(id), shot), png, { mode: 0o600 });
     }
     const next: ComputerStep = { ...step, at: new Date().toISOString(), ...(shot ? { shot } : {}) };
-    return this.save({ ...record, steps: [...record.steps, next].slice(-MAX_STEPS) });
+    return this.save({ ...record, steps: [...record.steps, next] });
   }
 
   finish(id: string, input: { readonly outcome: "completed" | "failed" | "stopped"; readonly unfinished: readonly string[] }): ComputerRecord | null {
     const record = this.get(id);
     if (!record || record.ended_at) return record;
     return this.save({ ...record, ended_at: new Date().toISOString(), outcome: input.outcome,
-      unfinished: input.unfinished.slice(0, 50) });
+      unfinished: [...input.unfinished] });
   }
 
   /** The bytes of one screenshot of a record; null when it is gone (deleted, or past the retention period). */
   shot(id: string, name: string): Buffer | null {
-    if (!/^\d{3}\.png$/u.test(name)) return null;
+    if (!/^\d+\.png$/u.test(name)) return null;
     try { return fs.readFileSync(path.join(this.folder(id), name)); } catch { return null; }
   }
 

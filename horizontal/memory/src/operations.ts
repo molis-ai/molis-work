@@ -1,3 +1,4 @@
+import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
 import type { MemoryBatchRequest, MemoryChangeRequest, MemoryDisabledReason, MemoryOperationsQuery, MemoryOperationsPage, MemoryPendingOperation, MemoryCandidateRecord, MemoryForgettingSelection, MemoryForgettingDecision, MemoryLedgerPort, MemoryScope, MemorySource } from "@molis-ai/molis-work-contracts/services/memory";
 import { isDeepStrictEqual } from "node:util";
 import type { MemoryCaller } from "./service.js";
@@ -35,8 +36,6 @@ interface OperationMark extends OperationIdentity {
 }
 const PREFIX = "memory-operation:";
 function renewalDeadline(request: MemoryChangeRequest): string {
-  if (!Number.isSafeInteger(request.expected_version) || request.expected_version! < 1)
-    throw memoryErrors.invalid("续期需要页面所见的版本");
   if ([request.text, request.kind, request.classification, request.applies, request.to, request.version].some(value => value !== undefined))
     throw memoryErrors.invalid("续期只能修改截止时间，请单独提交其它修改");
   const value = request.expires_at, millis = typeof value === "string" ? Date.parse(value) : NaN;
@@ -56,7 +55,7 @@ export interface MemoryPurgeTarget {
 function globalRemovalContinuation(caller: MemoryCaller, request: MemoryChangeRequest, mark: OperationMark, decisions: readonly MemoryForgettingDecision[]): boolean {
   return caller.person === true && caller.consumer === "ui" && (caller.purpose === undefined || caller.purpose === "management")
     && caller.memory_session === undefined && mark.session_binding !== undefined && request.action === "remove" && mark.kind === "remove"
-    && request.expected_version === mark.expected_version && mark.operation_id === `${caller.operation_id}:change-request`
+    && mark.operation_id === `${caller.operation_id}:change-request`
     && decisions.some(one => one.selection_mode === "related" && one.actor_id === caller.actor_id && one.operation_id === caller.operation_id
       && one.scope === mark.scope && one.owner === mark.owner && one.memories.length === 1
       && one.memories[0]!.memory_id === mark.memory_id && one.memories[0]!.version === mark.expected_version);
@@ -103,15 +102,12 @@ export class MemoryOperations {
   list(caller: MemoryCaller, query: MemoryOperationsQuery, scopes: readonly { scope: MemoryScope; owner: string }[]): MemoryOperationsPage {
     const limit = query.limit ?? 40;
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw memoryErrors.invalid("操作列表大小超出限额");
-    const binding = JSON.stringify([caller.actor_id, caller.project_id, query.scope, scopes, caller.memory_session]);
-    let position: { binding: string; source: "batch" | "clear" | "session" | "facts"; after: string } = { binding, source: "batch", after: "" };
-    if (query.cursor) {
-      if (typeof query.cursor !== "string" || query.cursor.length > 70000) throw memoryErrors.invalid("操作列表游标无效");
-      try { position = JSON.parse(Buffer.from(query.cursor, "base64url").toString("utf8")) as typeof position; }
-      catch { throw memoryErrors.invalid("操作列表游标无效"); }
-      if (position?.binding !== binding || typeof position?.after !== "string" || !["batch", "clear", "session", "facts"].includes(position?.source))
-        throw memoryErrors.conflict("操作列表范围已改变，请重新读取");
-    }
+    const view = JSON.stringify([query.scope, scopes, caller.memory_session]);
+    const cursor = pageCursor(["text", "text", "text"], caller.actor_id, ["memory.operations", caller.project_id, caller.consumer,
+      caller.session_id, caller.plugin_id, caller.character?.id, caller.current_scene, caller.purpose]);
+    const saved = cursor.decode(query.cursor, () => memoryErrors.invalid("操作列表游标无效"));
+    if (saved && saved[0] !== view) throw memoryErrors.conflict("操作列表范围已改变，请重新读取");
+    let position = { source: saved?.[1] ?? "batch", after: saved?.[2] ?? "" };
     const decisions = this.ledger.forgetting.read().decisions;
     const allowed = (scope: MemoryScope, owner: string) => scopes.some(one => one.scope === scope && one.owner === owner);
     const visibleSessionPlan = (value: unknown): value is MemorySessionClearPlan => isMemorySessionClearPlan(value)
@@ -122,10 +118,10 @@ export class MemoryOperations {
       && isDeepStrictEqual(decision.memories, group.memories) && isDeepStrictEqual(decision.candidates, group.candidates) && !decision.source_event_ids.length;
     const items: MemoryPendingOperation[] = [];
     const next = (source: typeof position.source, after: string): MemoryOperationsPage => ({ items, exhausted: false,
-      cursor: Buffer.from(JSON.stringify({ binding, source, after })).toString("base64url") });
+      cursor: cursor.encode(view, source, after) });
     for (const source of ["batch", "clear", "session"] as const) {
       if (["batch", "clear", "session", "facts"].indexOf(source) < ["batch", "clear", "session", "facts"].indexOf(position.source)) continue;
-      if (caller.memory_session && source !== "session") { position = { binding, source: "session", after: "" }; continue; }
+      if (caller.memory_session && source !== "session") { position = { source: "session", after: "" }; continue; }
       const prefix = source === "batch" ? "memory-batch:" : source === "clear" ? "memory-clear:" : MEMORY_SESSION_CLEAR_PREFIX, remaining = limit - items.length;
       if (!remaining) return next(source, position.after);
       const rows = this.ledger.listMarkers(caller.actor_id, { prefix, after: position.after, limit: remaining + 1 });
@@ -157,7 +153,7 @@ export class MemoryOperations {
           forgetting: !valid ? "unknown" : accepted === groups?.length ? "accepted" : accepted ? "unknown" : "not-accepted", cleanup: valid ? "pending" : "needs-reconcile" });
       }
       if (rows.length > remaining) return next(source, rows[remaining - 1]!.key);
-      position = { binding, source: source === "batch" ? "clear" : source === "clear" ? "session" : "facts", after: "" };
+      position = { source: source === "batch" ? "clear" : source === "clear" ? "session" : "facts", after: "" };
     }
     const remaining = limit - items.length;
     if (!remaining) return next("facts", "");
@@ -227,10 +223,10 @@ export class MemoryOperations {
     if (existing) {
       const sameBinding = isDeepStrictEqual(existing.session_binding, session_binding);
       const globalRemoval = !sameBinding && globalRemovalContinuation(caller, request, existing, this.ledger.forgetting.read().decisions);
+      // `expected_version` is only the observed version (Decision 88 / D6), so it is not part of a retry's identity.
       if (existing.kind !== request.action || existing.memory_id !== request.memory_id || existing.formal_expires_at !== expiry || existing.restore_version !== restore_version || !sameBinding && !globalRemoval
-        || request.expected_version !== undefined && existing.expected_version !== request.expected_version
         || located && (existing.scope !== located.scope || existing.owner !== located.owner))
-        throw memoryErrors.conflict("同一记忆操作号不能改变目标、动作、确认版本");
+        throw memoryErrors.conflict("同一记忆操作号不能改变目标或动作");
       // Closed child operations still refuse writes; the original purge receipt may finish its deletion projection.
       return;
     }
@@ -238,7 +234,7 @@ export class MemoryOperations {
     const original = this.find(caller, `change:${request.memory_id}`);
     if (request.action === "restore" && original) throw memoryErrors.conflict("原恢复操作缺少所选历史版本，不能用本次选择继续");
     this.begin(caller, "change-request", { kind: request.action, scope: located.scope, owner: located.owner,
-      memory_id: request.memory_id, expected_version: request.expected_version ?? original?.expected_version ?? located.version,
+      memory_id: request.memory_id, expected_version: original?.expected_version ?? located.version,
       ...(session_binding ? { session_binding: structuredClone(session_binding) } : {}), ...(expiry === undefined ? {} : { formal_expires_at: expiry }),
       ...(restore_version === undefined ? {} : { restore_version }) });
   }

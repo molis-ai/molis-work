@@ -1,62 +1,48 @@
-import { nextPinnedVersion } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginArtifactClient, PluginDatabase } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import type { PluginFixedVersion, PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { PAGES_ARTIFACT_SCHEMA_VERSION, PAGES_ARTIFACT_TYPE_ID, type PagesRecord } from "./contract.js";
+import { pagesContentOf, type PagesFixedContent } from "./fixed-content.js";
 import { PAGES_SUBJECT_KIND } from "./actions.js";
-import { parsePagesBody } from "./document.js";
-import { fromPageRow, normalizeGoalId } from "./store.js";
-import { pagesManifest } from "./manifest.js";
-import { pagesErrors } from "./error.js";
+import { normalizeGoalId, type PagesStores } from "./store.js";
+import { pagesDisplayTitle } from "./presentation.js";
 
-/** An existing pin can have a new Artifact identity after the document is copied. */
-export function pagesArtifactLine(document:Pick<PagesRecord,'id'|'artifact_id'>):string {
-  return document.artifact_id || 'pages-' + document.id;
+export interface PagesPinResult {
+  readonly document: PagesRecord;
+  readonly artifact: ArtifactReference;
+  /** The version's number on the document, for display. */
+  readonly ordinal: number;
+  /** True when nothing had changed since the newest version, which is answered again instead of keeping the same content twice. */
+  readonly recovered: boolean;
 }
 
-export async function promotePagesDocument(database: PluginDatabase, artifacts: PluginArtifactClient, partition: string, id: string, goalId?: string):
-  Promise<{ document: PagesRecord; artifact: { artifact_id: string; version: number }; recovered: boolean }> {
-  if (!database.transactionProjectRow || !artifacts.join) throw pagesErrors.unavailable("当前环境不能发出成果");
-  const join = artifacts.join;
-  return database.transactionProjectRow(id, row => {
-    const source = row.read();
-    if (!source) throw pagesErrors.not_found("找不到这篇文档");
-    const current = fromPageRow(source, partition);
-    const artifactId = pagesArtifactLine(current);
-    return join(row, writer => {
-      const head = ownLine(() => writer.head(artifactId));
-      const written = Math.max(current.artifact_version, head?.version ?? 0);
-      if (written > 0) checkPreviousPin(ownLine(() => artifacts.readOwn({ artifact_id: artifactId, version: written })), id);
-      const version = nextPinnedVersion({ recorded: current.artifact_version, pending: null, head });
-      const { title, body } = current;
-      const changes = { updated_at: new Date().toISOString(), goal_id: normalizeGoalId(goalId ?? current.goal_id) };
-      const { artifact: pinned } = writer.publish({ artifact_id: artifactId, version,
-        artifact_type_id: PAGES_ARTIFACT_TYPE_ID, schema_version: PAGES_ARTIFACT_SCHEMA_VERSION,
-        content: { kind: "inline", payload: JSON.parse(JSON.stringify({ title, page_id: id, goal_id: changes.goal_id, body })) },
-        metadata: { page_id: id, goal_id: changes.goal_id, title }, origin: { kind: "pinned", subject: { kind: PAGES_SUBJECT_KIND, id }, revision: String(current.version) },
-        title, media_type: "application/json", supersedes_version: version > 1 ? version - 1 : null });
-      if (!row.compareAndSet(current.version, changes)) throw pagesErrors.conflict("固定成果时文稿已变化，请重新读取");
-      const artifact = { artifact_id: pinned.artifact_id, version: pinned.version };
-      return { document: { ...current, ...changes, artifact_id: artifact.artifact_id, artifact_version: artifact.version, version: current.version + 1 },
-        artifact, recovered: false };
-    });
-  });
+/**
+ * Fixes a document as it reads now (batch 111): Pages reads it, `services.fixedVersions` keeps the version (bytes first, its record second)
+ * and tells the 成果库. The document's own row is never written for the pin. Handing it to a Goal (`goalId`) is the document's own change and
+ * is saved first, as an ordinary edit.
+ */
+export async function promotePagesDocument(stores: PagesStores, fixed: PluginFixedVersionsClient, id: string, caller: ActionExecutionContext,
+  goalId?: string): Promise<PagesPinResult> {
+  const goal = goalId === undefined ? undefined : normalizeGoalId(goalId);
+  const current = goal !== undefined && stores.read(store => store.get(id)).goal_id !== goal
+    ? await stores.write(caller, store => store.update(id, { goal_id: goal }))
+    : stores.read(store => store.get(id));
+  // Where this device stands in a shared room is not what the document says: kept, the same text would pin again each time someone typed.
+  const { room_checkpoint: _room, ...body } = current.body;
+  const content: PagesFixedContent = { title: current.title, body };
+  const pinned = await fixed.fix({ object_kind: PAGES_SUBJECT_KIND, object_id: id, artifact_type_id: PAGES_ARTIFACT_TYPE_ID,
+    schema_version: PAGES_ARTIFACT_SCHEMA_VERSION, title: pagesDisplayTitle(current), content: { json: content }, source_revision: String(current.version) });
+  return { document: { ...current, fixed_ordinal: pinned.version.ordinal }, artifact: { version_uuid: pinned.version.version_uuid },
+    ordinal: pinned.version.ordinal, recovered: !pinned.created };
 }
 
-function ownLine<T>(read: () => T): T {
-  try { return read(); }
-  catch (error) {
-    if ((error as { code?: string }).code === "artifacts.plugin_denied") throw pagesErrors.publication_conflict("成果来源或类型不一致，原记录已保留");
-    throw error;
-  }
+/** A version Pages fixed, read back whole; null when it is not one of this document's or is no Pages content. */
+export async function readPagesFixedVersion(fixed: PluginFixedVersionsClient, id: string, ordinal: number): Promise<PagesFixedContent | null> {
+  const version = fixed.list(PAGES_SUBJECT_KIND, id).find(item => item.ordinal === ordinal && item.withdrawn_at === null);
+  return version ? pagesFixedContent(fixed, version) : null;
 }
 
-function checkPreviousPin(artifact: ReturnType<PluginArtifactClient["readOwn"]>, id: string): void {
-  if (!artifact) return;
-  if (artifact.artifact_type_id !== PAGES_ARTIFACT_TYPE_ID || artifact.schema_version !== PAGES_ARTIFACT_SCHEMA_VERSION
-    || artifact.producer_binding_signature !== pagesManifest.publisher.signature || artifact.content_kind !== "inline"
-    || artifact.origin.kind !== "pinned" || artifact.origin.subject.kind !== PAGES_SUBJECT_KIND || artifact.origin.subject.id !== id)
-    throw pagesErrors.publication_conflict("成果来源或类型不一致，原记录已保留");
-  const snapshot = artifact.payload as Record<string, unknown> | null;
-  if (!snapshot || snapshot.page_id !== id || typeof snapshot.title !== "string" || typeof snapshot.goal_id !== "string" || !snapshot.body)
-    throw pagesErrors.publication_conflict("成果文稿内容不完整，原记录已保留");
-  parsePagesBody(snapshot.body);
+export async function pagesFixedContent(fixed: PluginFixedVersionsClient, version: PluginFixedVersion): Promise<PagesFixedContent | null> {
+  if (version.artifact_type_id !== PAGES_ARTIFACT_TYPE_ID || version.schema_version !== PAGES_ARTIFACT_SCHEMA_VERSION) return null;
+  return pagesContentOf(await fixed.readJson(version.version_uuid));
 }

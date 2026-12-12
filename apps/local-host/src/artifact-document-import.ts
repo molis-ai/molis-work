@@ -1,3 +1,4 @@
+import { catalogLabel } from "./integration-declarations.js";
 import type { IncomingMessage } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { readOriginalText } from "./artifact-original-text.js";
@@ -5,15 +6,15 @@ import { readMaterialHtml } from "./material-extraction.js";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { builtinDocumentDriverFor } from "./builtin-drivers.js";
 import {
-  DOCUMENT_IMPORT_MAX_BYTES, documentErrors, importArtifactDocument, storeArtifactOriginal,
+  documentErrors, importArtifactDocument, storeArtifactOriginal,
   type ArtifactDocumentImportPorts, type ArtifactDocumentSourceOffer, type OfferedOriginal,
 } from "@molis-ai/molis-work-module-artifacts";
 import { resolveConfiguredHome } from "./product-home.js";
-import { listConnectorConnectionViews } from "./connector-connection-views.js";
-import { resolveApiConnection } from "./connector-access.js";
-import { withConnectorConnections } from "./connector-connection-store.js";
-import { withConnectorRequest } from "./connector-lifecycle.js";
-import { homeIntegrationRegistry } from "./builtin-integrations.js";
+import { listConnectorConnectionViews } from "./connectors/access.js";
+import { resolveApiConnection } from "./connectors/access.js";
+import { withConnectorConnections } from "./connectors/store.js";
+import { withConnectorRequest } from "./connectors/store.js";
+import { homeIntegrationRegistry } from "./integration-registry.js";
 
 /**
  * What the Host's side of the document import refuses: reading the request, the HTML file and the connected service. Every code is
@@ -46,7 +47,7 @@ export async function documentImportOffers(home = resolveConfiguredHome()): Prom
   const registry = await homeIntegrationRegistry(home), services = registry.connectionServices();
   return registry.listIntegrations("document_import").flatMap(({ declaration }) => {
     const service = services.find(item => item.declaration.service_id === declaration.service_id);
-    return service ? [{ source: declaration.document_source!, service_id: declaration.service_id, title: service.word(declaration.title ?? service.declaration.title) }] : [];
+    return service ? [{ source: declaration.document_source!, service_id: declaration.service_id, ...catalogLabel(service, declaration.title) }] : [];
   });
 }
 
@@ -92,7 +93,7 @@ export async function importLocalArtifactDocument(input: Record<string, unknown>
       assertConnection();
     },
     async readHtml(html) {
-      try { const parsed = await readMaterialHtml(html, { signal: ports.signal, timeoutMs: 12_000 }); return { title: parsed.title ?? "", content: parsed.text }; }
+      try { const parsed = await readMaterialHtml(html, { signal: ports.signal }); return { title: parsed.title ?? "", content: parsed.text }; }
       catch { ports.signal?.throwIfAborted(); throw artifactImportErrors.html_invalid("无法读取这个 HTML 文件，请改用 Markdown 或 TXT 导出"); }
     },
     readFileText: file => readOriginalText(file, ports.signal ? { signal: ports.signal } : {}),
@@ -141,9 +142,11 @@ async function offeredOriginal(home: string, projectId: string, path: string, si
   return { size_bytes: info.size, read: () => readFile(path, signal ? { signal } : {}), store: () => storeArtifactOriginal(home, projectId, path, signal) };
 }
 
-/** JSON escaping can expand a 2 MB text file six-fold; the decoded file is separately bounded. */
+// L5-16: bound the complete JSON request buffer. Larger files can use the raw upload route.
+const ARTIFACT_IMPORT_BODY_BYTES = 12 * 1024 * 1024 + 16_384;
+
 export async function readArtifactImportBody(request: IncomingMessage): Promise<Record<string, unknown>> {
-  const maxBytes = DOCUMENT_IMPORT_MAX_BYTES * 6 + 16_384;
+  const maxBytes = ARTIFACT_IMPORT_BODY_BYTES;
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
@@ -154,7 +157,7 @@ export async function readArtifactImportBody(request: IncomingMessage): Promise<
       if (size > maxBytes) {
         rejected = true;
         chunks.length = 0;
-        reject(documentErrors.too_large("导入请求过大，文件不能超过 2 MB"));
+        reject(documentErrors.too_large(`导入请求超过本机 ${maxBytes} 字节的 JSON 请求缓冲容量，请改用文件上传`, { max_bytes: maxBytes }));
       } else chunks.push(chunk);
     });
     request.on("end", () => {

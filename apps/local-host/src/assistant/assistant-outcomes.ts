@@ -16,7 +16,7 @@ import { AUTOMATION_ADOPTION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/
 import { exactRevision } from "./assistant-inputs.js";
 import { ownerOf } from "./assistant-round-start.js";
 import { afterParkedAnswer, answerablePhase, PARKED_ANSWER_TASK, roundAfterParkedAnswer } from "./assistant-parked-answer.js";
-import { RUNTIME, MAX_TEXT, sessionRef, type AssistantServicePorts, type AssistantCaller } from "./assistant-service-shared.js";
+import { workPartition, RUNTIME, sessionRef, type AssistantServicePorts, type AssistantCaller, type AssistantRoundControl } from "./assistant-service-shared.js";
 import { titleIn, type CapabilityTitles } from "./assistant-present.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantDispatch } from "./assistant-dispatch.js";
@@ -39,14 +39,15 @@ export class AssistantOutcomes {
   constructor(private readonly store: Pick<AssistantStore, "addCard" | "get" | "permissionTransitions" | "raiseNotice" | "relations" | "rounds" | "saveUndo" | "setSetting" | "setting" | "undos">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly titles: Map<string, CapabilityTitles>, private readonly link: AssistantOutcomesLinks) {}
 
   async answer(workId: string, input: { run_id: string; pending_id: string; pending_revision?: number; text?: string;
-    answers?: ReadonlyArray<import("@molis-ai/molis-work-contracts/services/agent-interaction").AgentQuestionAnswer> }, caller: AssistantCaller = {}, execution?: AssistantAnswerExecution): Promise<AssistantWorkView> {
+    answers?: ReadonlyArray<import("@molis-ai/molis-work-contracts/services/agent-interaction").AgentQuestionAnswer> }, caller: AssistantCaller | AssistantRoundControl = {}, execution?: AssistantAnswerExecution): Promise<AssistantWorkView> {
+    if (input.text !== undefined && typeof input.text !== "string") throw assistantErrors.invalid("回答须为文字");
     const work = this.store.get(this.actorId, workId);
     const entry = this.store.permissionTransitions.holdWorkInput(workId);
     try { return await this.answerOriginal(work, input, caller, entry.assertCurrent, execution); }
     finally { entry.release(); }
   }
 
-  private async answerOriginal(work: StoredWork, input: Parameters<AssistantOutcomes["answer"]>[1], caller: AssistantCaller, assertEntry: () => void, execution?: AssistantAnswerExecution): Promise<AssistantWorkView> {
+  private async answerOriginal(work: StoredWork, input: Parameters<AssistantOutcomes["answer"]>[1], caller: AssistantCaller | AssistantRoundControl, assertEntry: () => void, execution?: AssistantAnswerExecution): Promise<AssistantWorkView> {
     const workId = work.work_id;
     const host = await this.ports.host();
     const assertLifetime = await holdAssistantWorkLifetime(host, work);
@@ -77,10 +78,9 @@ export class AssistantOutcomes {
     const question = run.awaiting_input.find(item => item.pending_id === input.pending_id);
     // A late answer to a question that is already closed or replaced starts nothing; one parked at a restart ends its round.
     if (!question || run.phase !== answerablePhase(question)) throw assistantErrors.stale("这个问题已经结束或被替换，回答没有发送");
-    if (input.text !== undefined && (typeof input.text !== "string" || input.text.length > MAX_TEXT)) throw assistantErrors.invalid("回答过长");
     let commitChoice: (() => void) | undefined;
     if (question.questions?.some(item => isAccountQuestionId(item.id))) {
-      if (!caller.allowConnectionChoice || caller.project_ref?.project_id !== work.project_ref?.project_id)
+      if (!("allowConnectionChoice" in caller) || !caller.allowConnectionChoice || caller.project_ref.project_id !== workPartition(work))
         throw assistantErrors.scope("请在这项工作所在的项目里本人选择账号");
       if (!question.answerable || exactRevision(input.pending_revision, question.pending_revision) !== question.pending_revision)
         throw assistantErrors.stale("这张账号选择卡已更新，请刷新后再选");
@@ -112,7 +112,7 @@ export class AssistantOutcomes {
     if (!review || review.run?.session_id !== session || review.project_id !== ownerOf(work)
       || subtaskRun && (review.run.run_id !== subtaskRun.run_id || review.run.session_id !== subtaskRun.session_id)) throw assistantErrors.scope("这项确认不属于这项工作");
     if (!["approve", "reject"].includes(input.decision)) throw assistantErrors.invalid("请选择允许或拒绝");
-    const receipt = await host.reviews.respond({ review_id: review.review_id, version: input.version, decision: input.decision, actor_id: this.actorId, ...(input.note ? { note: cutHead(String(input.note), 2000) } : {}) }, {
+    const receipt = await host.reviews.respond({ review_id: review.review_id, version: input.version, decision: input.decision, actor_id: this.actorId, ...(input.note ? { note: String(input.note) } : {}) }, {
       beforeEffect: boundary?.beforeEffect,
       assertCurrent: request => {
         const current = this.store.get(this.actorId, workId);
@@ -129,7 +129,7 @@ export class AssistantOutcomes {
     if (!subtaskRun && input.decision === "reject" && work.executor.kind !== "plugin" && review.run) {
       const latest = await this.link.latestRun(host, work).catch(() => null);
       if (latest && latest.ref.run_id === review.run.run_id && !isTerminalAgentPhase(latest.phase)) {
-        const why = input.note ? `，理由：${cutHead(String(input.note), 500)}` : "";
+        const why = input.note ? `，理由：${String(input.note)}` : "";
         await host.adapter(RUNTIME).inputs?.send(latest.ref, { source: "host", text: `（Molis 转告）用户拒绝了这次修改「${describeReview(review.document).summary}」${why}。它没有执行。不要换别的能力做同一件事；需要时问用户想怎么做。` }).catch(() => undefined);
       }
     }
@@ -201,7 +201,7 @@ export class AssistantOutcomes {
   private spendUndos(work: StoredWork, view: ActionView, input: unknown): void {
     const given = input && typeof input === "object" && !Array.isArray(input) ? input as Record<string, unknown> : {};
     for (const undo of this.store.undos(this.actorId, work.work_id)) {
-      if (undo.state !== "available" || undo.reference.capability_id !== view.capability_id || undo.reference.version !== view.version
+      if (undo.state !== "available" || undo.reference.capability_id !== view.capability_id
         || undo.reference.provider_id !== view.provider.provider_id) continue;
       if (!Object.entries(undo.input).every(([field, value]) => isDeepStrictEqual(given[field], value))) continue;
       this.store.saveUndo(this.actorId, { ...undo, state: "undone", undone_at: this.now().toISOString() });
@@ -226,7 +226,7 @@ export class AssistantOutcomes {
     const work = this.store.get(this.actorId, workId);
     const record = this.store.undos(this.actorId, workId).find(item => item.undo_id === undoId);
     if (!record) throw assistantErrors.invalid("这项修改不能在这里撤销");
-    if (record.reference.provider_id === AUTOMATION_ADOPTION_PROVIDER_ID) assertPersonDecisionProject(work.project_ref?.project_id ?? null, decision);
+    if (record.reference.provider_id === AUTOMATION_ADOPTION_PROVIDER_ID) assertPersonDecisionProject(workPartition(work), decision);
     if (record.state === "undone") throw assistantErrors.state("这项修改已经撤销过了");
     // Claimed before anything is sent: a second request while the owner's undo runs (another tab, a retry) gets this one's outcome and sends nothing.
     const claimed = this.#undoing.get(undoId);

@@ -3,9 +3,8 @@ import test from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_PERMISSIONS, memoryActions, type MemoryPageResponse, type MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
-import { openMemoryLedger } from "@molis-ai/molis-work-storage";
 import type { AgentMemoryCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { MemoryService } from "@molis-ai/molis-work-service-memory";
+import { MemoryService, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 test("overview and filtered HTTP pages share the real bounded Action and never fetch a formal full list", { timeout: 30_000 }, async t => {
@@ -52,13 +51,13 @@ test("overview and filtered HTTP pages share the real bounded Action and never f
 test("page Action denies a non-person before the Service, drops an injected owner and rejects invalid cursor changes", { timeout: 20_000 }, async t => {
   const env = await serveHomeRuntime(t); let calls = 0; const page = MemoryService.prototype.page;
   t.mock.method(MemoryService.prototype, "page", function(this: MemoryService, ...args: Parameters<MemoryService["page"]>) { calls++; return page.apply(this, args); });
-  for (const input of [{ scope: "app" }, { limit: 101 }, { filter: { kinds: ["unknown"] } }]) {
+  for (const input of [{ scope: "app" }, { limit: 0 }, { filter: { kinds: ["unknown"] } }]) {
     const response = await env.request(`/api/memory/page?input=${encodeURIComponent(JSON.stringify(input))}`);
     assert.notEqual(response.status, 200);
   }
   assert.equal(calls, 0);
-  const agent = bindActionClient(env.host.homeActionClient(), () => ({ ...person(MEMORY_PERMISSIONS), audience: "agent", actor_kind: "runtime" }));
-  await assert.rejects(agent.invoke(memoryActions.page, { scope: "personal" })); assert.equal(calls, 0);
+  const agent = bindActionClient(env.host.homeActionClient(), () => ({ ...person(MEMORY_PERMISSIONS), audience: "agent", principal: { kind: "assistant" } }));
+  await assert.rejects(agent.invoke(memoryActions.page, { scope: "personal" }), { code: "actions.forbidden" }); assert.equal(calls, 0);
   const response = await env.request("/api/memory/page?input=%7B"); assert.notEqual(response.status, 200); assert.equal(calls, 0);
   const valid = await env.request("/api/memory/page?input=%7B%7D"), body = await valid.json() as MemoryPageResponse;
   assert.equal(valid.status, 200, JSON.stringify(body)); assert.deepEqual(body.total, { kind: "exact", value: 0 });
@@ -82,11 +81,6 @@ test("HTTP duplicate saves return the six-kind formal item and all superseded Ac
     assert.equal(duplicate.status, 200, JSON.stringify(result)); assert.equal(result.outcome, "duplicate");
     assert.equal(result.memory!.memory_id, saved.memory!.memory_id); assert.equal(result.memory!.kind, kind); assert.equal(result.memory!.version, corrected.memory.version);
   }
-  // Versions restarted at one (unified start); any version other than the current one is refused, never routed to it.
-  const other = [ [memoryActions.recall, {}], [memoryActions.list, {}], [memoryActions.write, { scope: "personal", text: "Another version must refuse" }],
-    [memoryActions.change, { memory_id: "any", expected_version: 1, action: "disable" }], [memoryActions.history, { memory_id: "any" }],
-    [memoryActions.accept, { candidate_id: "any", expected_version: 1 }] ] as const;
-  for (const [definition, input] of other) await assert.rejects(client.invoke({ ...definition, version: definition.version + 1 }, input));
   assert.equal((await (await env.request("/api/memory/overview?scope=personal")).json() as MemoryPageResponse).items.length, 2);
 });
 
@@ -103,6 +97,6 @@ test("B4 selected batch and discovery use the actual protected HTTP Actions and 
   assert.notEqual((await env.request("/api/memory/operations?scope=app")).status, 200);
   const operations = await env.request("/api/memory/operations?scope=personal");
   assert.equal(operations.status, 200); assert.equal(JSON.stringify(await operations.json()).includes(saved.text), false);
-  const agent = bindActionClient(env.host.homeActionClient(), () => ({ ...person(MEMORY_PERMISSIONS), audience: "agent", actor_kind: "runtime" }));
-  await assert.rejects(agent.invoke(memoryActions.operations, { scope: "personal" }));
+  const agent = bindActionClient(env.host.homeActionClient(), () => ({ ...person(MEMORY_PERMISSIONS), audience: "agent", principal: { kind: "assistant" } }));
+  await assert.rejects(agent.invoke(memoryActions.operations, { scope: "personal" }), { code: "actions.forbidden" });
 });

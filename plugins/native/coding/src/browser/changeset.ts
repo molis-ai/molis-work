@@ -1,3 +1,4 @@
+import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { dateArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { el, errorMessage } from "./dom.js";
@@ -21,8 +22,9 @@ interface Changeset {
   readonly view_mode: string;
   readonly net_groups?: readonly NetGroup[];
   readonly patch?: string;
-  readonly reference?: { readonly artifact_id: string; readonly version: number } | null;
-  readonly output?: { readonly artifact_id: string; readonly version: number } | null;
+  readonly version?: number;
+  readonly reference?: ArtifactReference | null;
+  readonly output?: ArtifactReference | null;
   readonly saved_at?: string | number;
 }
 
@@ -47,7 +49,7 @@ export interface ChangesetPorts extends Pick<PagePorts, "lifetime" | "translate"
 export interface ChangesetClient {
   close(): void;
   /** Opens the changes as they were fixed. */
-  openFixed(runId: string): Promise<void>;
+  openFixed(runId: string, versionUuid: string): Promise<void>;
   active(): boolean;
 }
 
@@ -63,7 +65,7 @@ interface Reader {
   index: number;
   value: Changeset | null;
   comments: Remark[];
-  fixed: boolean;
+  fixed: string | undefined;
   net: boolean;
   netIndices: readonly number[] | null;
   anchor: Place | null;
@@ -123,7 +125,7 @@ function close(r: Reader) {
   r.ticket++;
   r.runId = "";
   r.value = null;
-  r.fixed = false;
+  r.fixed = undefined;
   r.net = false;
   r.netIndices = null;
   r.reader.hidden = true;
@@ -141,7 +143,6 @@ function remarkRow(r: Reader, remark: Remark, n: number) {
   const input = el("textarea", "", "mw-textarea"), remove = el("button", "", "mw-btn mw-btn--ghost coding-feedback-remove");
   input.rows = 2;
   input.value = remark.comment;
-  input.maxLength = 5000;
   input.placeholder = uiText.text("coding.change.comment-placeholder");
   input.setAttribute("aria-label", uiText.text("coding.change.comment-label", { where: where.textContent ?? "" }));
   lifetime.listen(input, "input", () => {
@@ -172,8 +173,8 @@ function renderComments(r: Reader) {
   const indices = r.netIndices;
   const shown = (remark: Remark) => r.net && indices ? (remark.side === "after" ? remark.change_index === indices.at(-1) : remark.change_index === indices[0]) : remark.change_index === r.index;
   const commented = new Set(r.comments.filter(shown).map(remark => remark.side + ":" + remark.line));
-  r.reader.querySelectorAll<HTMLElement>("[data-coding-line]").forEach(button => {
-    button.closest("li")?.toggleAttribute("data-coding-commented", commented.has(button.dataset.codingLineSide + ":" + button.dataset.codingLine));
+  r.reader.querySelectorAll<HTMLElement>("[data-line]").forEach(button => {
+    button.closest("li")?.toggleAttribute("data-coding-commented", commented.has(button.dataset.lineSide + ":" + button.dataset.line));
   });
 }
 
@@ -293,14 +294,14 @@ function drawReference(r: Reader, result: Changeset, scrollToStart: boolean) {
   saveButton.disabled = Boolean(result.reference);
   if (result.reference) {
     const chip = fixedChip.lastElementChild;
-    if (chip) chip.textContent = uiText.text("coding.change.fixed", { version: result.reference.version });
+    if (chip) chip.textContent = uiText.text("coding.change.fixed", { version: result.version! });
     const stamp = new Date(result.saved_at ?? 0);
     fixedChip.title = uiText.text("coding.change.fixed-at", { time: Number.isFinite(stamp.valueOf()) ? dateArg(stamp.toISOString(), "datetime-with-seconds") : "" });
   }
   r.message.textContent = result.change.files.length ? "" : uiText.text("coding.change.no-reviewed");
   q("[data-coding-feedback-hint]").textContent = result.reference ? uiText.text("coding.change.comment-hint") : uiText.text("coding.feedback.hint");
   const output = q<HTMLButtonElement>("[data-coding-change-output]");
-  const selected = Boolean(result.reference) && result.output?.artifact_id === result.reference?.artifact_id && result.output?.version === result.reference?.version;
+  const selected = Boolean(result.reference) && result.output?.version_uuid === result.reference?.version_uuid;
   output.hidden = !result.reference;
   showLayout(r);
   if (scrollToStart) q("[data-coding-tools]").scrollTop = 0;
@@ -311,7 +312,7 @@ function drawReference(r: Reader, result: Changeset, scrollToStart: boolean) {
 }
 
 /** Reads (or, to fix them, saves) a round's changes and draws them. */
-async function open(r: Reader, nextRun: string, save = false, nextIndex = 0, requireFixed = false, mode = "auto", targetPath?: string) {
+async function open(r: Reader, nextRun: string, save = false, nextIndex = 0, versionUuid?: string, mode = "auto", targetPath?: string) {
   const { ports, message } = r, { q, api, lifetime } = ports;
   const id = ports.current(), token = ++r.ticket;
   if (targetPath && r.runId === nextRun && r.value) {
@@ -333,7 +334,7 @@ async function open(r: Reader, nextRun: string, save = false, nextIndex = 0, req
     } catch { /* nothing kept, or storage closed: start with no remarks */ }
   }
   r.index = nextIndex;
-  r.fixed = requireFixed;
+  r.fixed = versionUuid;
   r.value = null;
   r.reader.hidden = false;
   r.reader.parentElement?.setAttribute("data-coding-reading", "");
@@ -342,12 +343,12 @@ async function open(r: Reader, nextRun: string, save = false, nextIndex = 0, req
   q<HTMLButtonElement>("[data-coding-change-patch]").disabled = true;
   message.textContent = save ? uiText.text("coding.change.saving") : uiText.text("coding.change.reading");
   try {
-    const result = await api<Changeset>("/sessions/" + encodeURIComponent(id) + "/runs/" + encodeURIComponent(nextRun) + "/changeset?change_index=" + r.index + "&net=" + mode + "&layout=" + r.layout + (requireFixed ? "&fixed=1" : ""), save ? "POST" : "GET");
+    const result = await api<Changeset>("/sessions/" + encodeURIComponent(id) + "/runs/" + encodeURIComponent(nextRun) + "/changeset?change_index=" + r.index + "&net=" + mode + "&layout=" + r.layout + (versionUuid ? "&version_uuid=" + encodeURIComponent(versionUuid) : ""), save ? "POST" : "GET");
     if (r.ticket !== token || id !== ports.current()) return;
     if (targetPath && result.change.files[r.index]?.path !== targetPath) {
       const matched = result.change.files.findIndex(file => file.path === targetPath);
       if (matched >= 0 && matched !== r.index) {
-        await open(r, nextRun, false, matched, requireFixed, mode);
+        await open(r, nextRun, false, matched, versionUuid, mode);
         return;
       }
     }
@@ -399,9 +400,9 @@ function addRemark(r: Reader, target: HTMLElement) {
     r.message.textContent = uiText.text("coding.change.too-many");
     return;
   }
-  const side = target.dataset.codingLineSide ?? "after", indices = r.netIndices;
+  const side = target.dataset.lineSide ?? "after", indices = r.netIndices;
   const at = r.net && indices ? (side === "after" ? indices.at(-1) ?? r.index : indices[0] ?? r.index) : r.index;
-  r.comments.push({ change_index: at, side, line: Number(target.dataset.codingLine), comment: "" });
+  r.comments.push({ change_index: at, side, line: Number(target.dataset.line), comment: "" });
   remember(r);
   renderComments(r);
   q("[data-coding-feedback-list]").lastElementChild?.querySelector("textarea")?.focus();
@@ -458,7 +459,7 @@ async function onClick(r: Reader, event: Event) {
     await setLayout(r, button.dataset.codingChangeLayout);
   } else if (button.hasAttribute("data-coding-change-open")) {
     ports.onRunOpen();
-    await open(r, button.dataset.codingChangeOpen ?? "", false, 0, false, "auto", button.dataset.codingChangePath || undefined);
+    await open(r, button.dataset.codingChangeOpen ?? "", false, 0, undefined, "auto", button.dataset.codingChangePath || undefined);
   } else if (button.hasAttribute("data-coding-change-close")) {
     close(r);
     ports.returnToTask();
@@ -466,7 +467,7 @@ async function onClick(r: Reader, event: Event) {
     await open(r, r.runId, true, r.index, r.fixed, r.net ? "1" : "0");
   } else if (button.hasAttribute("data-coding-change-output") && r.value?.reference) {
     await setOutput(r, button);
-  } else if (button.hasAttribute("data-coding-line") && r.value?.reference) {
+  } else if (button.hasAttribute("data-line") && r.value?.reference) {
     addRemark(r, button);
   } else if (button.hasAttribute("data-coding-feedback-return") && r.value?.reference) {
     await returnRemarks(r, button);
@@ -479,12 +480,12 @@ export function changesetClient(ports: ChangesetPorts): ChangesetClient {
   // Unified or side by side is the reader's own choice, kept on this device; switching keeps the line being read in place.
   let layout: Layout = "unified";
   try { if (localStorage.getItem(LAYOUT_KEY) === "split") layout = "split"; } catch { /* storage refused: start unified */ }
-  const r: Reader = { ports, reader: q("[data-coding-change-reader]"), message: q("[data-coding-change-status]"), runId: "", ticket: 0, index: 0, value: null, comments: [], fixed: false, net: false, netIndices: null, anchor: null, opened: new Set(), layout };
+  const r: Reader = { ports, reader: q("[data-coding-change-reader]"), message: q("[data-coding-change-status]"), runId: "", ticket: 0, index: 0, value: null, comments: [], fixed: undefined, net: false, netIndices: null, anchor: null, opened: new Set(), layout };
   showLayout(r);
   lifetime.listen(ports.root, "click", event => onClick(r, event));
   return {
     close: () => close(r),
-    openFixed: run => open(r, run, false, 0, true),
+    openFixed: (run, versionUuid) => open(r, run, false, 0, versionUuid),
     active: () => Boolean(r.runId),
   };
 }

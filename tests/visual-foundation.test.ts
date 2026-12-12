@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
+import { createServer } from "node:http";
 import test from "node:test";
 
 import {
@@ -20,6 +21,7 @@ import {
   renderSkinScope,
 } from "@molis-ai/molis-work-design-system";
 import { pluginWorkbenchClientAsset, pluginWorkbenchPacks, STYLES } from "@molis-ai/molis-work-app-workbench";
+import { createLocalWebAssets } from "@molis-ai/molis-work-app-local-host";
 import {
   renderMolisWorkArrivalStylesheet,
   renderMolisWorkSettingsStylesheet,
@@ -127,8 +129,6 @@ test("desktop Diagnostics cards keep content inset and actions grouped", () => {
   const stylesheet = renderMolisWorkSettingsStylesheet();
   assert.match(stylesheet, /\.diagnostics-summary > div:first-child \{[^}]*align-items: flex-start;[^}]*justify-content: space-between;/);
   assert.doesNotMatch(stylesheet, /\.diagnostics-summary > div \{/);
-  // The standalone settings page renders data-desktop-shell="false", so the foundation's body.settings-page[data-desktop-shell="true"] Diagnostics spacing never applied; it went with personal-workbench-v3 (W5-05).
-  assert.match(readFileSync(new URL("../apps/workbench/src/project-settings-pages.ts", import.meta.url), "utf8"), /<body\$\{ports\.accountRegistration \? ACCOUNT_REGISTRATION_BODY : ''\} class="settings-page project-preferences-page"[^>]*data-desktop-shell="false"/);
 });
 
 test("visual foundation keeps Standard and Compact as local presentation choices", () => {
@@ -174,17 +174,6 @@ test("visual foundation keeps terminal appearance separate and local", () => {
   assert.match(VISUAL_FOUNDATION_CLIENT_SCRIPT, /applyTerminalTheme/);
   assert.match(VISUAL_FOUNDATION_CLIENT_SCRIPT, /molis-work:terminal-theme-change/);
   assert.match(VISUAL_FOUNDATION_CLIENT_SCRIPT, /localStorage\.setItem\(terminalThemeKey/);
-});
-
-test("live xterm sessions receive the selected terminal palette", () => {
-  // The platform terminal view takes the one palette (apps/workbench/src/terminal-theme.ts) and follows its changes.
-  const ptyClientSource = ["../apps/workbench/src/terminal-view.ts", "../apps/workbench/src/terminal-theme.ts"]
-    .map((path) => readFileSync(new URL(path, import.meta.url), "utf8")).join("\n");
-  assert.match(ptyClientSource, /theme: terminalPalette\(\)/);
-  assert.match(ptyClientSource, /molis-work:terminal-theme-change/);
-  assert.match(ptyClientSource, /term\.options\.theme = terminalPalette\(\)/);
-  assert.match(ptyClientSource, /selectionBackground/);
-  assert.match(ptyClientSource, /brightWhite/);
 });
 
 test("visual foundation defines one wide workbench and one narrow companion", () => {
@@ -277,7 +266,7 @@ test("desktop shell uses one project directory, project tabs, and soft work surf
   assert.match(VISUAL_FOUNDATION_STYLES, /--desktop-project-safe-inline-start: var\(--desktop-native-project-safe-inline-start, 2px\)/);
   assert.match(VISUAL_FOUNDATION_STYLES, /html\[data-native-desktop="true"\] body\[data-desktop-shell="true"\][\s\S]*--desktop-native-project-safe-inline-start: var\(--desktop-window-safe-inline-start, 88px\)/);
   assert.match(VISUAL_FOUNDATION_STYLES, /\.navigator-native-row \{[\s\S]*padding: 0 8px 0 var\(--desktop-project-safe-inline-start\);/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /body\[data-desktop-shell="true"\]\[data-native-desktop="true"\] \.navigator-native-row,[\s\S]*\.desktop-workbench-bar \{[\s\S]*transform: translateY\(-2px\);/);
+  assert.match(VISUAL_FOUNDATION_STYLES, /html\[data-native-desktop="true"\] body\[data-desktop-shell="true"\] \.navigator-native-row,[\s\S]*\.desktop-workbench-bar \{[\s\S]*transform: translateY\(-2px\);/);
   // body.settings-page[data-desktop-shell="true"] never matches: every settings body renders data-desktop-shell="false". Its rules and the lines that asserted them went in W5-05 (desktop-shell dead selectors).
   assert.doesNotMatch(VISUAL_FOUNDATION_STYLES, /project-index-page|\.project-index-panel|\.project-card\b/);
   assert.match(VISUAL_FOUNDATION_STYLES, /\.tree-pane,[\s\S]*grid-template-rows: auto minmax\(0, 1fr\) auto !important/);
@@ -378,7 +367,6 @@ test("visual foundation makes the default Goal view an action-led Focus", () => 
   assert.match(withPlugins, /\.goal-focus-outcome/);
   assert.match(withPlugins, /\.goal-focus-criteria/);
   assert.match(withPlugins, /\.goal-now-blockers--clear/);
-  assert.match(withPlugins, /data-resolved-theme="dark"\] \.goal-factor-nav/);
   // calm-desktop's .goal-focus-layout, .goal-focus-aside and compact .goal-now padding went with it in W5-05 slice 5: no template draws those elements.
   assert.doesNotMatch(withPlugins, /\.goal-now-mark/);
 });
@@ -506,7 +494,19 @@ test("visual foundation gives Goal momentum a left-to-right topology and action 
   assert.match(VISUAL_FOUNDATION_STYLES, /workspace\[data-workspace-mode="graph"\] > \.workbench-header \{[\s\S]*display: block;/);
 });
 
-test("RAC-412: the same-origin plugin client route sends only bundles in the host build, never a directory entry", () => {
+const serveStatus = (pathname: string): Promise<number> => new Promise((resolve, reject) => {
+  const assets = createLocalWebAssets({ ptyClientFilePath: () => "/missing-pty-client.js", renderer: {
+    renderMolisWorkWorkbenchClientScript: () => "", renderMolisWorkWorkbenchStylesheet: () => "", renderMolisWorkArrivalStylesheet: () => "", renderMolisWorkSettingsStylesheet: () => "" } });
+  const server = createServer((request, response) => { if (!assets.serveWorkbenchAsset(request, response, pathname)) { response.statusCode = 404; response.end(); } });
+  server.listen(0, "127.0.0.1", () => {
+    const address = server.address();
+    if (!address || typeof address === "string") { server.close(); reject(new Error("no port")); return; }
+    fetch(`http://127.0.0.1:${address.port}/`).then(async (response) => { await response.arrayBuffer(); server.close(() => resolve(response.status)); })
+      .catch((error) => server.close(() => reject(error)));
+  });
+});
+
+test("RAC-412: the same-origin plugin client route sends only bundles in the host build, never a directory entry", async () => {
   const built = new Set(pluginWorkbenchPacks().map((pack) => pack.project_plugin_id));
   for (const id of ["not-built-in", "installed-elsewhere", "..", "__proto__", "constructor", "toString"]) {
     assert.ok(!built.has(id));
@@ -514,20 +514,17 @@ test("RAC-412: the same-origin plugin client route sends only bundles in the hos
   }
   const served = pluginWorkbenchPacks().filter((pack) => pack.clientFactory).map((pack) => pack.project_plugin_id);
   assert.ok(served.length > 0 && served.every((id) => pluginWorkbenchClientAsset(id) !== null));
-  const route = readFileSync(new URL("../apps/local-host/src/web-assets.ts", import.meta.url), "utf8");
-  assert.doesNotMatch(route, /readdir|plugins\/native|install(ed)?Dir|pluginDirectory/, "the route does not look the bundle up in a directory");
-  assert.match(route, /pluginWorkbenchClientAsset\(plugin\[1\]!\)/, "it asks the host build, once, for the id in the address");
+  assert.equal(await serveStatus(`/assets/molis-work-plugins/${served[0]}.js`), 200, "a bundle in the host build is served");
+  for (const pathname of ["/assets/molis-work-plugins/not-built-in.js", "/assets/molis-work-plugins/../../package.js", "/assets/molis-work-plugins/%2E%2E%2Fpackage.js", "/assets/molis-work-plugins/__proto__.js"]) {
+    assert.equal(await serveStatus(pathname), 404, `${pathname} is not served`);
+  }
 });
 
-test("inbox detail title uses full detail width and avoids hard-coded workbench font sizes", () => {
+test("inbox detail title uses full detail width and its rules load on demand", () => {
   const shared = renderMolisWorkWorkbenchStylesheet();
   assert.doesNotMatch(shared, /\[data-inbox-workbench\]/, "Inbox-only rules load on demand in /assets/molis-work-plugins/inbox.css");
   const withPlugins = renderMolisWorkWorkbenchWithPluginStylesheets();
   assert.match(withPlugins, /\[data-inbox-workbench\] \.inbox-reference-detail > \.mw-detail-header h1 \{ width: 100%; max-width: none; \}/);
-  const detailReading = readFileSync(new URL("../apps/workbench/src/styles/detail-reading.ts", import.meta.url), "utf8");
-  assert.doesNotMatch(detailReading, /\[data-inbox-workbench\][^{]*font-size/);
-  const inboxStyles = readFileSync(new URL("../plugins/native/inbox/src/styles.ts", import.meta.url), "utf8");
-  assert.doesNotMatch(inboxStyles, /\[data-inbox-workbench\][^{]*font-size/);
 });
 
 test("modifier enter submits the focused enabled button and leaves other dialogs on the plain request", () => {

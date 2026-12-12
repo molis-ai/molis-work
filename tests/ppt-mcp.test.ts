@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
@@ -15,7 +16,7 @@ import { residentMcpGrants } from "./fixtures/resident-mcp-grants.js";
 // whole test at two files at once): the budget only stops a hang, it is not a speed check.
 test("PPT standard MCP shares exports, concurrent edits and fixed publication across processes",{timeout:120_000},async t=>{
   const resident=await openTestHome(t),home=resident.home,clients:Client[]=[];
-  const projects={a:await resident.createProject('PPT A',[PPT_PROJECT_PLUGIN_ID]),b:await resident.createProject('PPT B',[PPT_PROJECT_PLUGIN_ID])};
+  const projects={a:await resident.createProject('PPT A',[builtinPluginUuid(PPT_PROJECT_PLUGIN_ID)]),b:await resident.createProject('PPT B',[builtinPluginUuid(PPT_PROJECT_PLUGIN_ID)])};
   const grant=residentMcpGrants();
   const connect=async(project:string,access='write')=>{
     const ref=projects[project as keyof typeof projects],actor=`runtime:fixture-${access}`;
@@ -27,17 +28,22 @@ test("PPT standard MCP shares exports, concurrent edits and fixed publication ac
     try{await client.connect(transport);}catch(error){throw new Error(`${String(error)}\n${errors}`);}return client;
   };
   // W4-6-07 RAC-633-MIG-01 N26: the reset keeps every current tool at version 1.
-  const tool=(name:string)=>molisWorkActionToolName({capability_id:`ppt.${name}`,version:1});
+  const tool=(name:string)=>molisWorkActionToolName({capability_id:`ppt.${name}`});
   const call=async(client:Client,name:string,args:Record<string,unknown>={})=>{
     const result=await client.callTool({name:tool(name),arguments:args});assert.equal(result.isError,false,JSON.stringify(result));return result.structuredContent as any;
   };
   try{
     const writer=await connect('a'),reader=await connect('a','read'),other=await connect('b'),secondWriter=await connect('a');
+    // Batch 113 P3a: enabling an MCP client in a space allows reads and ordinary writes by space default; destructive actions still require
+    // explicit grants (C-08), and turning off a single write action (`ppt.update`) is an explicit refusal (C-09).
+    const readerUpdate=(await resident.inspect('runtime:fixture-read',projects.a.project_id)).filter(view=>view.capability_id==='ppt.update');
+    assert.equal(readerUpdate.length,1);
+    await resident.revoke('runtime:fixture-read',projects.a.project_id,readerUpdate);
     assert.deepEqual((await writer.listTools()).tools.map(t=>t.name).filter(n=>n.startsWith('molis_work_v1_action_ppt.')).sort(),['list','get','create','update','delete','export','pptx','promote','artifacts.pin','outline','outline_pages','search.entries','subject.read','content.list','content.read','content.receive','content.create'].map(tool).sort());
     // A project named in the arguments is dropped before the handler (W1-b): the deck is made in A, the connection's own project; B sees none.
     let {presentation}=await call(writer,'create',{title:'MCP 演示',project_id:'b'});const id=presentation.id;
-    assert.deepEqual((await call(other,'list')).presentations,[]);
-    for(const [client,name,args] of [[other,'get',{id}],[reader,'update',{id,title:'denied'}]] as const)assert.equal((await client.callTool({name:tool(name),arguments:args})).isError,true);
+    assert.deepEqual((await call(other,'list')).items,[]);
+    for(const [client,name,args] of [[other,'get',{id}],[reader,'update',{id,title:'denied'}],[reader,'delete',{id}]] as const)assert.equal((await client.callTool({name:tool(name),arguments:args})).isError,true);
     // Two writers that read the same version both land (decision 70): each save is one whole write, the later title stays.
     const edits=await Promise.all([writer,secondWriter].map((client,index)=>client.callTool({name:tool('update'),arguments:{id,title:`Writer ${index}`,read_version:presentation.version}})));
     assert.equal(edits.filter(result=>result.isError).length,0);
@@ -60,11 +66,12 @@ test("PPT standard MCP shares exports, concurrent edits and fixed publication ac
     const recovered=await call(restarted,'promote',{id});
     assert.equal(recovered.recovered,false);assert.equal(recovered.artifact.version,1);assert.equal(recovered.presentation.title,'Later edit');
     const project=new LocalProjectDatabase(projects.a.database_path);
-    try{const library=openProjectVersionStores(project);assert.equal((library.artifacts.query.getArtifactVersion(projects.a.project_id,recovered.artifact)!.payload as any).title,'Later edit');
-      assert.equal(library.artifacts.query.getArtifactVersion(projects.a.project_id,{...recovered.artifact,version:2}),null);
+    try{const library=openProjectVersionStores(project);const artifact = library.artifacts.query.getArtifactVersion(projects.a.project_id, { version_uuid: recovered.artifact.version_uuid })!;
+      assert.equal((artifact.payload as { title: string }).title, 'Later edit');
+      assert.deepEqual(library.artifacts.query.listArtifactVersions(projects.a.project_id, artifact.artifact_id), [artifact]);
     }finally{project.close();}
     const store=openPptStore(home, projects.a.project_id);try{assert.deepEqual(store.get(id),recovered.presentation);}finally{store.close();}
     const exported=await call(reader,'export',{id});assert.deepEqual(JSON.parse(exported.content),{...recovered.presentation,slides:recovered.presentation.slides.map(slideContent)});
-    await call(restarted,'delete',{id});assert.deepEqual((await call(reader,'list')).presentations,[]);
+    await call(restarted,'delete',{id});assert.deepEqual((await call(reader,'list')).items,[]);
   }finally{await Promise.all(clients.map(client=>client.close()));}
 });

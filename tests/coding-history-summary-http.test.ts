@@ -5,14 +5,16 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
-import { LocalHost, LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
-import { HISTORY_DIGEST_MARKER, digestTask } from "@molis-ai/molis-work-plugin-coding";
-import { agentHostCapabilities as agent, type AgentDraftTextRequest, type AgentRunView, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { draftText, LocalHost, LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
+import { HISTORY_DIGEST_MARKER } from "@molis-ai/molis-work-plugin-coding";
+import { agentHostCapabilities as agent, type AgentDraftTextRequest, type AgentDraftTextResult, type AgentRunView, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
+import { modelRuntimeFixture } from "./fixtures/plugin-model-runtime.js";
+import { hostPluginPermits } from "./fixtures/plugin-permits.js";
 
 const run = (index: number, task: string, over: Record<string, unknown> = {}) => ({
   ref: { session_id: "sdk", run_id: `r${index}` }, phase: "completed", started_at: "2026-09-26T00:00:00.000Z", ended_at: "2026-09-26T00:01:00.000Z",
@@ -32,15 +34,16 @@ test("整理前面的对话由模型写摘要：接着上次的摘要写，宿�
   const earlier: AgentRunView[] = [run(1, "给习惯加归档"), run(2, "周报跳过已归档的习惯")];
   const starts: AgentStartRequest[] = [], drafts: AgentDraftTextRequest[] = [];
   let draftFails = false;
-  // The draft is an action like every other the plugin consumes (PG-035): served here by a provider on the project's action service.
+  const summary = "\n```md\n给习惯加归档，让周报跳过已归档的习惯。\n```\n";
+  // The draft is an action like every other the plugin calls (PG-035): served here by a provider on the project's action service.
   const actions = pluginActions(store, DEMO_PROJECT_ID);
   actions.registry.registerProvider({ provider: { provider_id: "agent-fixture", title: "Agent", kind: "system" }, definitions: [agent.draftText],
     handlers: [{ ...agent.draftText, handle: (_caller, input) => {
       drafts.push(structuredClone(input as AgentDraftTextRequest));
       if (draftFails) throw new ActionError("actions.timeout", "模型两分钟内没有写完，已停止");
-      return { text: "```\n1. 目标与要求：给习惯加归档并让周报跳过已归档的习惯。\n```", usage: { input: 5000, output: 400 } };
+      return { text: summary, truncated: drafts.length === 1, usage: { input: 5000, output: 400 } };
     } }] });
-  const host = () => ({ store, ...openProjectVersionStores(store), homeDirectory: root, projectId: DEMO_PROJECT_ID, actions, actorId: "web-user",
+  const host = () => ({ store, ...openProjectVersionStores(store), homeDirectory: root, projectId: DEMO_PROJECT_ID, actions: actions as unknown as ReturnType<typeof pluginActions>, actorId: "web-user",
     escapeHtml: (value: unknown) => String(value), translate: (value: string) => value,
     agentHost: { async invoke<Input, Output>(definition: { capability_id: string }, args: Input): Promise<Output> {
       if (definition.capability_id === projectDirectoryActions.get.capability_id) return [{ workspace_id: "work", canonical_path: root }] as Output;
@@ -68,24 +71,25 @@ test("整理前面的对话由模型写摘要：接着上次的摘要写，宿�
     const first = await send("把 unarchiveHabit 也补上");
     assert.equal(first.status, 200, JSON.stringify(first.body));
     assert.equal(first.body.history, "digest");
-    assert.deepEqual(first.body.digest, { source: "model", usage: { input: 5000, output: 400 } });
+    assert.deepEqual(first.body.digest, { source: "model", truncated: true, usage: { input: 5000, output: 400 } });
     assert.equal(drafts.length, 1);
     assert.equal(drafts[0]!.prompt, "coding.history-summary");
-    assert.equal(drafts[0]!.instructions, undefined, "fixed instructions are resolved by the Host's register");
+    assert.equal((drafts[0]! as { instructions?: unknown }).instructions, undefined, "fixed instructions are resolved by the Host's register");
     assert.deepEqual(drafts[0]!.model_selection, { provider_id: "p", model_id: "m" }, "the summary is written by the model the person chose for this round");
     assert.match(drafts[0]!.material, /第 1 轮（已完成）\n- 要求：给习惯加归档/);
     assert.ok(!drafts[0]!.material.includes("工具原文不带入"), "tool output is never material for the summary");
     const task = starts[0]!.task;
     assert.equal(starts[0]!.history, "digest");
     assert.ok(task.startsWith(HISTORY_DIGEST_MARKER + "本会话前 2 轮的摘要由模型根据执行记录整理"), task.slice(0, 80));
-    assert.match(task, /\n\n1\. 目标与要求：给习惯加归档并让周报跳过已归档的习惯。\n\n宿主核实的事实：/, "the model's fence is dropped and the Host's facts follow the summary");
+    assert.ok(task.includes("\n\n" + summary + "\n\n"), "the model summary is carried verbatim");
     assert.match(task, /前 2 轮改动过的文件：src\/f1\.ts、src\/f2\.ts/);
-    assert.equal(digestTask(task), "把 unarchiveHabit 也补上", "the round's own request is recoverable exactly");
+    assert.ok(task.endsWith("把 unarchiveHabit 也补上"), "the round's own request comes last");
 
     // The next digest round builds on the summary that round carried instead of rereading every round.
     earlier.push(run(3, task, { frozen: { role_id: "builder", model_id: "m", text_materials: [], history: "digest", model_context: { window_tokens: 100_000, prompt_includes_cache: false } } }));
     const second = await send("再跑一遍测试");
     assert.equal(second.status, 200, JSON.stringify(second.body));
+    assert.equal(second.body.digest.truncated, false);
     assert.match(drafts[1]!.material, /^此前的摘要（概括第 1–2 轮）：\n本会话前 2 轮的摘要由模型根据执行记录整理/);
     assert.match(drafts[1]!.material, /第 3 轮（已完成）\n- 要求：把 unarchiveHabit 也补上/);
     assert.ok(!/第 1 轮（已完成）/.test(drafts[1]!.material), "rounds the earlier summary covers are not reread");
@@ -94,12 +98,13 @@ test("整理前面的对话由模型写摘要：接着上次的摘要写，宿�
     draftFails = true;
     const third = await send("收尾");
     assert.equal(third.status, 200, JSON.stringify(third.body));
-    assert.deepEqual(third.body.digest, { source: "records", problem: "模型两分钟内没有写完，已停止" });
+    assert.deepEqual(third.body.digest, { source: "records", truncated: false, problem: "模型两分钟内没有写完，已停止" });
     assert.ok(starts[2]!.task.startsWith(HISTORY_DIGEST_MARKER + "本会话前 3 轮的记录由宿主根据执行记录整理"));
 
     // What the summaries cost is the session's: two calls, counted in its usage beside the rounds.
     const read = await (await fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/long?window=20`)).json();
     // AC-24: both model-written digests contribute to this session, independently of its round count.
+    assert.equal(read.runs.find((item: AgentRunView) => item.ref.run_id === "r3").round.digest.truncated, true);
     assert.deepEqual(read.usage_total.digests, { calls: 2, tokens: { input: 10_000, output: 800 } });
     assert.deepEqual(read.usage_total.tokens, { input: 3 * 1000 + 10_000, output: 3 * 100 + 800 }, "the budget counts the summaries too");
     assert.equal(read.usage_total.rounds, 3, "a summary is not a round");
@@ -116,22 +121,24 @@ test("a round whose digest the model is still writing runs beside the project's 
   const starts: AgentStartRequest[] = [];
   let gate = Promise.withResolvers<void>(), asked = Promise.withResolvers<void>(), modelFails = false;
   // The project's own line, as the Host has it: the plugin's actions run through it like every other action.
-  const localHost = new LocalHost<object>({ runtimeFactory: { open: () => ({}), close: () => {} } });
+  // A Home-less Host's own permission chain (113 P 0a): Coding is enabled in its space, so its draft call reaches the Host (PW-6).
+  const permits = hostPluginPermits("4195638c-0ef3-4d89-9f95-e97baad5e8c8");
+  const localHost = new LocalHost<object>({ runtimeFactory: { open: () => ({}), close: () => {} }, pluginPermits: permits.pluginPermits });
   const reference = { project_id: DEMO_PROJECT_ID, storage_key: `memory:${DEMO_PROJECT_ID}` };
-  const ping = { capability_id: "fixture.queue.ping", version: 1, operation: "command" as const, action: { title: "ping", description: "a serial command of the same project", kind: "operation" as const, effect: "local_write" as const,
+  const ping = { capability_id: "fixture.queue.ping", operation: "command" as const, action: { title: "ping", description: "a serial command of the same project", kind: "operation" as const, effect: "local_write" as const,
     scope: "project" as const, audiences: ["user" as const], permissions: [], subject_kinds: [], input_schema: { type: "object" } } };
   localHost.actionRegistry(reference).registerProvider({ provider: { provider_id: "fixture", title: "Fixture", kind: "system" }, definitions: [ping], handlers: [{ ...ping, handle: () => ({}) }] });
   // The draft is the Host's action (PG-035), registered on its action seam like the composition root registers it.
   localHost.registerAction(agent.draftText, async () => {
     asked.resolve(); await gate.promise;
     if (modelFails) throw new ActionError("actions.timeout", "模型两分钟内没有写完，已停止");
-    return { text: "1. 目标与要求：给习惯加归档。", usage: { input: 5000, output: 400 } };
+    return { text: "1. 目标与要求：给习惯加归档。", truncated: false, usage: { input: 5000, output: 400 } };
   });
   // The page's own request can be cancelled: the signal reaches the action's call context.
   let cancel = new AbortController();
   const actions = { registry: localHost.actionRegistry(reference), project_id: DEMO_PROJECT_ID, client: { ...localHost.actionClient(reference),
     invoke: (caller: ActionCallContext, capability: ActionReference, input: unknown) => localHost.actionClient(reference).invoke({ ...caller, signal: cancel.signal }, capability, input) } };
-  const host = () => ({ store, ...openProjectVersionStores(store), homeDirectory: root, projectId: DEMO_PROJECT_ID, actions, actorId: "web-user",
+  const host = () => ({ store, ...openProjectVersionStores(store), homeDirectory: root, projectId: DEMO_PROJECT_ID, actions: actions as unknown as ReturnType<typeof pluginActions>, actorId: "web-user",
     escapeHtml: (value: unknown) => String(value), translate: (value: string) => value,
     agentHost: { async invoke<Input, Output>(definition: { capability_id: string }, args: Input): Promise<Output> {
       if (definition.capability_id === projectDirectoryActions.get.capability_id) return [{ workspace_id: "work", canonical_path: root }] as Output;
@@ -199,14 +206,20 @@ test("a round whose digest the model is still writing runs beside the project's 
     const carried = await standing;
     assert.equal(carried.status, 200, JSON.stringify(carried.body));
     assert.equal(carried.body.digest.source, "records"); assert.equal(starts.length, 2);
-  } finally { gate.resolve(); await new Promise<void>(resolve => server.close(() => resolve())); await localHost.close(); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); }
+  } finally { gate.resolve(); await new Promise<void>(resolve => server.close(() => resolve())); await localHost.close(); permits.close(); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); }
 });
 
 // Batch 109 (install means grant, user decision 2026-11-28): Coding's install holds model:invoke from the one consent at install, and a
 // start of the Host's build holds every permission it declares again (hostBuildGrants), so there is no product path that switches it
 // off. The case that switched it off in the install record and expected the two drafts refused has no such path any more; what stays is
 // that Coding, as installed, drafts both: the commit message and the digest of earlier rounds.
-test("PG035-07 Coding holds model:invoke as installed, so its two drafts run and the rest of Coding works", { timeout: 30_000 }, async () => {
+test("PG035-07 Coding holds model:invoke as installed, so its commit and history drafts run and the rest of Coding works", { timeout: 30_000 }, async t => {
+  const runtime = await modelRuntimeFixture(t);
+  const value = { title: "补上归档", bullets: ["保留原记录", "周报跳过归档项"] };
+  const json = JSON.stringify(value);
+  let modelText = json;
+  let hostReply: AgentDraftTextResult | undefined;
+  runtime.answer(async () => ({ text: modelText }));
   const root = mkdtempSync(join(tmpdir(), "coding-draft-grant-")), dbPath = join(root, "board.db");
   await seedConfiguredModels(root); seedDemoBoard(dbPath); const store = new LocalProjectDatabase(dbPath);
   const sessions = codingSessions(root, DEMO_PROJECT_ID);
@@ -216,12 +229,18 @@ test("PG035-07 Coding holds model:invoke as installed, so its two drafts run and
   const starts: AgentStartRequest[] = [], drafts: AgentDraftTextRequest[] = [];
   const actions = pluginActions(store, DEMO_PROJECT_ID);
   actions.registry.registerProvider({ provider: { provider_id: "agent-fixture", title: "Agent", kind: "system" }, definitions: [agent.draftText],
-    handlers: [{ ...agent.draftText, handle: (_caller, input) => { drafts.push(structuredClone(input as AgentDraftTextRequest)); return { text: "补上归档", usage: { input: 50, output: 5 } }; } }] });
+    handlers: [{ ...agent.draftText, handle: async (_caller, input) => {
+      const request = input as AgentDraftTextRequest;
+      drafts.push(structuredClone(request));
+      // The probe owns its instruction and provider. Coding supplies the output schema to the real Host draft action.
+      hostReply = await draftText({ homeDirectory: runtime.home }, { ...request, prompt: runtime.probe.instruction.prompt_id, model_selection: runtime.selection }, { pluginId: runtime.probe.id });
+      return hostReply;
+    } }] });
   // Each round wrote one file and the write was applied: what a commit message is drafted from.
   const applied = (view: AgentRunView) => [{ request: { reference: { owner: { kind: "agent-review" as const, project_id: DEMO_PROJECT_ID, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "install" }, id: `review-${view.ref.run_id}`, version: "proposal-1" }, review_id: `review-${view.ref.run_id}`, project_id: DEMO_PROJECT_ID, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", run: view.ref, kind: "text-edit",
     document: { kind: "text-edit", target_path: `src/f-${view.ref.run_id}.ts`, exists: true, before_text: "a\n", after_text: "b\n" }, requested_at: "2026-09-26T00:00:00.000Z" },
     receipt: { review_id: `review-${view.ref.run_id}`, status: "approved", decided_by: "web-user", decided_at: "2026-09-26T00:00:30.000Z", note: null, effect_settled: true, effect_error: null } }];
-  const host = () => ({ store, ...openProjectVersionStores(store), homeDirectory: root, projectId: DEMO_PROJECT_ID, actions, actorId: "web-user",
+  const host = () => ({ store, ...openProjectVersionStores(store), homeDirectory: root, projectId: DEMO_PROJECT_ID, actions: actions as unknown as ReturnType<typeof pluginActions>, actorId: "web-user",
     escapeHtml: (value: unknown) => String(value), translate: (value: string) => value,
     agentHost: { async invoke<Input, Output>(definition: { capability_id: string }, args: Input): Promise<Output> {
       if (definition.capability_id === projectDirectoryActions.get.capability_id) return [{ workspace_id: "work", canonical_path: root }] as Output;
@@ -253,11 +272,23 @@ test("PG035-07 Coding holds model:invoke as installed, so its two drafts run and
     assert.equal(granted.status, 200, JSON.stringify(granted.body));
     assert.equal(drafts.length, 1);
 
+    assert.equal(granted.body.message, "补上归档\n\n- 保留原记录\n- 周报跳过归档项");
+    assert.ok(typeof drafts[0]?.output === "object" && drafts[0].output.name);
+    modelText = "提交建议：\n" + json + "\n请审阅。";
+
     // Restarted, the Host's build still holds model:invoke: no start leaves it off.
     await releaseProjectPlugins(store, DEMO_PROJECT_ID);
     const again = await commitDraft();
     assert.equal(again.status, 200, JSON.stringify(again.body));
     assert.equal(drafts.length, 2);
+    assert.equal(hostReply?.json_invalid, true);
+    assert.equal(again.body.message, modelText);
+    assert.equal(again.body.truncated, false);
+    modelText = JSON.stringify({ title: "草稿", bullets: "要点" });
+    assert.equal((await commitDraft()).body.message, modelText, "a wrong field type also keeps the paid reply");
+    modelText = JSON.stringify({ title: "只有标题", bullets: [] });
+    assert.equal((await commitDraft()).body.message, "只有标题");
+    modelText = "接着上次的归档工作。";
     const coding = pluginInstallRecords(store.db).list().find(record => record.plugin_id === "4195638c-0ef3-4d89-9f95-e97baad5e8c8" && record.state !== "uninstalled");
     assert.ok(coding?.grants.includes("model:invoke"), "a start of the Host's build holds every permission it declares");
     // The digest of earlier rounds is drafted too; the round starts.

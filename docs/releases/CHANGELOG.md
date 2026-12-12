@@ -4,6 +4,28 @@
 
 ## [Unreleased]
 
+### MCP 客户端凭据进密钥库（2026-12-11，第 129 批 129-3）
+
+- **不再有明文凭据文件**：每个外部 Runtime（Codex、Claude Code 等）的 MCP 连接凭据改为本机密钥库 `security/secrets.json` 里的密封条目，`config/mcp-client-credentials/` 目录撤掉；1.0.0 前零存量，不读、不迁移旧文件，已接入的 Runtime 在设置里重新接入一次。
+- **快照恢复后凭据与接入记录一致**：凭据随密钥库进快照（主密钥不随行），恢复后快照里有的客户端能连，快照之后才接入的要重新接入；快照清单不再有 `client_credentials` 字段。
+
+### 第 113 / 113.1 批移除总述（1.0.0 前，零存量、零迁移、零兼容）
+
+- **版本与签名体系移除**：插件、Skill、Character 不再有版本号，运行期签名与信任分级、原地升级机一并撤掉；插件以唯一 `plugin_uuid` 加内容摘要识别，内容变化走替换确认单，升级是新 UUID（可选 `supersedes`）。Skill、Character 与判断规则只留最新版，保存即生效。
+- **调度改为到期登记**：旧 `services.scheduler` 与 Manifest `background.wakeups`、30 秒全项目轮询已删，改用 `services.due` 加 `PluginDefinition.onDue`；离线错过的项一律不补跑。
+- **回退移除**：Home 没有升级或回退引擎，设置 › 运行与更新不提供回到上一版（决定 70）。
+- **单机并发不再单人 CAS 拒绝**：本机保存走后写胜出或三方合并、两版都留；仅云端多端同步（`C-12`）与受保护的本人决定核精确版本。
+- **验收证据不分档**：如实展示谁报的、跑了什么、结果如何。
+
+下面更早日期的条目是当时的记录；其中提到的签名包、版本号、草稿与发布、升级链，以本节为准已撤。
+
+### 模型的最大窗口和压缩率可以自己设（2026-12-12）
+
+- **设置 › 模型设置**里每个模型多两个输入框：「最大窗口」（可写 1M、256K 或数字）和「压缩率」（1%～95%）。对话占用达到两者相乘的量时，较早的内容整理成摘要。
+- 留空时：窗口按 120K 算；压缩率由各个 Agent 自己决定（Coding 和助理 40%，创作台 75%）。DeepSeek、MiniMax 模板会预填文档写明的窗口。
+- 助理原来固定到 48,000 token 就压缩，现在也跟着模型的窗口走。
+- 合同：模型记录多可选 `compact_at_percent`，一轮的冻结信息 `model_context` 同名记录。
+
 ### 判断规则保存即生效（2026-12-04，第 113 批 A 线）
 
 - **判断规则只有一份，保存就生效**：去掉草稿与发布、版本号，后保存的为准；试跑可选，没试跑过保存时只轻声提醒。删除后可在原处撤销；用到已删规则的位置如实显示「这条规则已删除」。
@@ -32,7 +54,7 @@
 
 - 已有项目从「外部会话 → 开始整理」接续。Sessions 在派发和保存前核对读取许可与会话归属。已读原文可回看，重复采用同一整理复用已有页面和成果。
 - Coding 命令参数原样送达，已发图片按轮读取。审查卡只接受本次文件版本的诊断，显示批准后写入的格式化内容。
-- 助理轮次保存附件引用，重启后从平台附件服务回读图片和文件原件。见[复核修复](../../specs/batch-35-audit-fixes/spec.md)。
+- 助理轮次保存附件引用，重启后从平台附件服务回读图片和文件原件。见[复核修复](../../specs/archive/batch-35-audit-fixes/spec.md)。
 
 ### 角色设置、生效与恢复（第 36 批第 1 项）
 
@@ -81,7 +103,7 @@
 - **观测样本留存**：`observation/observation.db` 由 1 升到 2，新增 `evaluation_holds` 与 `evaluation_hold_records`；`system.observation` 新增 `observation.holds.{put,release,list}@1`。有效留存豁免手动/自动到期清理及其加密快照，过期后失去豁免，删项目/清插件数据仍优先彻底删除；手动与自动清理在缺口里如实记 `expired`。
 - **独立横向评测服务**：新包 `horizontal/evaluation`（`@molis-ai/molis-work-service-evaluation`，`<Home>/evaluation/evaluation.db` v1），`system.evaluation` 九个 `@1` 动作；样本按 `(sample_id, version)` 冻结预期，`tuning`/`validation` 分离，三种判定来源（确定性、带版本评测器、人工参考准则），人工复查只追加不改写 `run_json`，`unknown`/`failed` 分离，六阶段跨版本对比、队列与漏斗指标、`withObservationSource("replay")` 下阻断外部副作用的隔离回放。
 - **隔离 Home 可复现 CLI**：`pnpm eval:run`（`scripts/run-evaluation.mts`）严拒真实 `~/.molis-work` 及父子目录和真实 Home 内的 `--json`，默认一次性临时 Home，跑完自动删除；9 个内置样本（EC-01/02/06/08/09/16/18）、双独立 Home `--verify-reproducible` 摘要 `IDENTICAL`，`--mode live` 默认 Gemini 系列（`gemini-2.5-flash`、`openai-chat-completions`），密钥只进临时 Home 文件凭据库并脱敏。真实 Gemini 凭据运行未验证。
-- **未完成/待验收**：真实 Gemini 现场结果（需用户授权/凭据）；N+1 证据读取等后续限制见评测服务 README 与 [BL-evaluation-read-cost](../../specs/backlog/BL-evaluation-read-cost.md)；本批无产品 UI，本人验收不适用。
+- **未完成/待验收**：真实 Gemini 现场结果（需用户授权/凭据）；N+1 证据读取等后续限制见评测服务 README 与 BL-evaluation-read-cost（已在 #2934 关闭）；本批无产品 UI，本人验收不适用。
 
 ### Coding 与材料恢复闭环（2026-11-15，#2082）
 
@@ -165,7 +187,7 @@
 - 当前 `assistant.methods.read@1` 与 `plugins.install.preview@1` 均按第02批统一版本合同调用。下文历史切片中的 @2/@3/@4 是当时记录，不是现在可调用的版本；固定旧引用须重新选择现行合同，不保留旧工具别名。
 - Manifest 版本1使用 SDK 的完整声明检查（动作、交叉引用、权限、Agent、方法与成果等）；没有放宽旧规则的开关。SDK和Runtime共用同一解析；Runtime安装不再把SDK声明/权限错误二次包装成manifest_invalid，保留原owner码。错版统一为 `plugin.manifest_version_invalid`，含 found/expected 原因。
 - SDK 的 `PLUGIN_ID` 及 `/execution` 是公开面；平台路由、内核和插件作者复用同一实现。浏览器请求错误码由合同 `UI_HOST_CLIENT_CODES` 统一；外部业务错误仍保留自己的码。
-- subjectContext 的 offset/length 以 Unicode 码点计数，所有页边界保留完整码点。读取方须按码点推进游标；字素簇可以跨页。动作id与版本遵循当前开发期政策不变，公开快照随本批更新。
+- 对象正文页长按 Unicode 码点计数。读取方原样传回主人的不透明游标，每页检查调用身份、对象和修订。动作id与版本遵循当前开发期政策不变，公开快照随本批更新。
 
 - 隐藏胶囊新增只读`goals.capsule.menu.read@1`，由Goals统一注册并走同一动作目录；MCP/Agent目录可发现此查询，权限仍是goals:read。`goals.collection.read@1`和`goals.stage.read@1`的display_status新增cancelled，固定引用须处理该状态；本仓所有消费者已同步，按当前阶段一在原版本修改。
 - 平台内部createUiRequest工厂显式接收共享UI_HOST_CLIENT_CODES；序列化脚本与所有平台调用方已更新。外部插件仍使用现有SDK页面端口。
@@ -207,7 +229,7 @@
 
 - **永久删除项目时，默认输出目录里的文件删不删由人选（SSC-23、SSC-21）。** 只有设置页的删除确认框问：项目的默认输出目录里有文件时问一句删还是留；没问过的都留，包括 MCP 的 `project_delete`（请求里写了要删也不删）、CLI 和设置页删示例项目、卸载。留下的文件夹在 Home 的 `outputs/<project_id>/`，界面上再找不到，删除结果里的 `kept_output_directory` 写着它的绝对路径（不存库）；`uninstall --purge-user-data` 才清掉它。示例项目删除后再建，认回原来的文件夹；重置也不动它。选了删时，项目还有运行或排队的任务就拒绝（`catalog.project_task_live`）；删除收据多一步 `project-output`，`outputs` 或这个文件夹是符号链接时不删，这一步留着重试，里面的符号链接只删链接本身。调用方：`DeleteProjectInput` 多了可选的 `output_files`（`keep` 或 `delete`，缺省 `keep`；只有设置页的路由从请求里读，别的值答 400），同一个请求键换了选择按 `catalog.deletion_idempotency_conflict` 拒绝；设置页的 `delete-scope` 多了 `default_output`（`empty`、`has_files`、`unknown`）；删除结果的 `deleted_binding_count` 也数项目自己默认输出目录的那一条关联，比以前多 1。
 
-- **项目库换到 Node 自带的 SQLite（路线书 05 ③，`specs/sqlite-driver-switch/spec.md`）。** 库文件格式没变，已有的库照常打开。要做的是**服务必须用官方 Node 24.15.0 运行**（`.nvmrc`）：SQLite 现在跟着 Node 走，版本不是 3.51.3 时项目库里的插件语句全部被拒，启动时会提示，数据不受影响；Homebrew 的 Node 带的是系统另一版 SQLite，不能用来跑服务。改了 Node 之后，常驻服务要重装或重启才换得过来。插件作者：官方构建没有 `DELETE … LIMIT`、`UPDATE … LIMIT`（改成先 `SELECT` 出主键），`LIKE` 现在也会匹配 BLOB；写了这些的插件语句行为会变。
+- **项目库换到 Node 自带的 SQLite（路线书 05 ③，`specs/archive/sqlite-driver-switch/spec.md`）。** 库文件格式没变，已有的库照常打开。要做的是**服务必须用官方 Node 24.15.0 运行**（`.nvmrc`）：SQLite 现在跟着 Node 走，版本不是 3.51.3 时项目库里的插件语句全部被拒，启动时会提示，数据不受影响；Homebrew 的 Node 带的是系统另一版 SQLite，不能用来跑服务。改了 Node 之后，常驻服务要重装或重启才换得过来。插件作者：官方构建没有 `DELETE … LIMIT`、`UPDATE … LIMIT`（改成先 `SELECT` 出主键），`LIKE` 现在也会匹配 BLOB；写了这些的插件语句行为会变。
 
 - **第 02 批 Feed 证据和搜索回到统一起点。** 证据只读写 `feed/evidence/` 与一把现行密钥，搜索意图只用 `feed-intent-v1`；不再读取恢复副本或尝试旧环境口令盐。已有正文缺钥、错钥或损坏时拒绝，原文件不变。此变更须随约定维护窗口先验证完整备份可恢复，再干净重建真实 Home；不要把此构建直接用于旧 Home 的就地升级。实际现场完成另记。
 - **个人版合入主线存储调整**：保留合并后的完整结构和同步日志，重建前各库与本机持久化文件归一为 1；同步日志随 owner 的完整结构验证。各库版本见[发布清单](CHECKLIST.md)。旧 Work／Sessions 功能随主线移除，其他个人同步保留；旧库不就地升级。安装前按第 02 批已定维护窗口先验证完整备份可恢复，再搬开旧 Home 并干净重建。这次只合代码，不维护正在使用的数据。
@@ -292,7 +314,7 @@
 
 ### 变化
 
-- **插件的表可以随版本升级**（升级链 U1-f，路线书第 05 批，`specs/upgrade-continuity/upgrade-chain-design.md` §2.4）：Manifest 的 `databases.project`、`databases.home` 多一个可选的 `upgrades: [{ from, sql, reduces_rows? }]`（合同 `PluginDatabaseUpgradeStep`，`@molis-ai/molis-work-contracts/platform/plugin` 的快照已刷新；`HomeStoreDeclaration.library.baseline` 的类型提成具名的 `HomeStoreBaseline`，只多了可选的 `upgrades`）。新程序启动时，平台在升级过程里先升项目库自己，再按插件逐个、各一个事务跑它的段；段只能碰这个插件自己的表，跑完的表必须正好是新声明的样子，否则这个插件整轮回滚、只停它自己（`plugin.project_database.upgrade_out_of_scope`、`upgrade_nondeterministic`、`upgrade_failed`），升级记录里的种类多一个 `plugin_tables`。现在只有随宿主构建的插件能写段：装上的插件的 Manifest 写了 `upgrades`，安装与换版本都以新增的 `plugin.upgrade_steps_unsupported` 拒绝，直到 U4。内置插件的表都还是第 1 版，没有写段，现有的库不变；插件 SDK 的公开 API 没变。
+- **插件的表可以随版本升级**（升级链 U1-f，路线书第 05 批，`specs/archive/upgrade-continuity/upgrade-chain-design.md` §2.4）：Manifest 的 `databases.project`、`databases.home` 多一个可选的 `upgrades: [{ from, sql, reduces_rows? }]`（合同 `PluginDatabaseUpgradeStep`，`@molis-ai/molis-work-contracts/platform/plugin` 的快照已刷新；`HomeStoreDeclaration.library.baseline` 的类型提成具名的 `HomeStoreBaseline`，只多了可选的 `upgrades`）。新程序启动时，平台在升级过程里先升项目库自己，再按插件逐个、各一个事务跑它的段；段只能碰这个插件自己的表，跑完的表必须正好是新声明的样子，否则这个插件整轮回滚、只停它自己（`plugin.project_database.upgrade_out_of_scope`、`upgrade_nondeterministic`、`upgrade_failed`），升级记录里的种类多一个 `plugin_tables`。现在只有随宿主构建的插件能写段：装上的插件的 Manifest 写了 `upgrades`，安装与换版本都以新增的 `plugin.upgrade_steps_unsupported` 拒绝，直到 U4。内置插件的表都还是第 1 版，没有写段，现有的库不变；插件 SDK 的公开 API 没变。
 - **签名包装进来的插件可以升级、停用、启用、卸载**（`claude/ac-trust-bl623`，BL-623，S-84）：同一个插件、同一个发布者的更高版本的包，经原来的预览与确认就是升级（安装与数据保留，清单要声明能从当前版本升）；新增三个只给本人的动作 `plugins.installed.disable@1`、`plugins.installed.enable@1`、`plugins.installed.uninstall@1`，项目设置的「插件」页有对应的按钮。此前这类插件只能先卸载再装。回滚仍不支持。
 - **插件的可选权限能在项目设置里逐项开关**（PG-002，S-94）：新增动作 `plugins.permissions.set@1`（只给本人，非破坏性，已发布的动作都没有变形状）；同批新增的 `plugins.installed.list@1` 的每项权限带 `granted`。个人空间里自己运行的插件有同样的开关：新增 `plugins.home.permissions.set@1` 与 `plugins.home.installed.list@1`（范围 `home`，BL-700），项目设置的插件页把它们列在项目的插件下面。关掉一项会让运行中的插件重启一次，在途的调用在下一次写被拒；放宽 `actions:delegate`、`network:*`、`secret:*`、`model:invoke` 前页面先确认。
 - **外部集成插件的沙箱包（BL-530 第一部分，`claude/ac-registry-bl530`）**：沙箱包多一种集成包，只有 `manifest.json`、`contract.json`、`plugin.mjs`，清单是 Integration Plugin 的（`kind: "integration"`），合同只有平台定的 `integration.health`、`integration.poll` 与可选的 `integration.account`（contracts 的 `SANDBOX_INTEGRATION_OPERATIONS`、`SANDBOX_INTEGRATION_CONTRACT`）。拉取时用来源的账号经保留的槽 `source`，只在这一次调用里（S-95）。连接服务的声明多一个可选的 `origins`：只给签名沙箱包里平台请求表没有的服务写；宿主构建的插件写了会被登记拒绝。SDK 多导出 `pollingIntegrationBinding`（`definePollingIntegrationPlugin` 每个来源用的那一份读法，宿主的沙箱代理也用它）。都是新增，现有插件不用改。

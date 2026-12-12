@@ -7,7 +7,7 @@
  * closes; a dialog opened meanwhile closes the column. A part of the work bar's bundle.
  */
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ACCEPTANCE_READ_MAX, type AcceptanceReadResult, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
+import type { AcceptanceReadResult, AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { renderAcceptanceOverview, renderRequirementColumn, type RequirementColumnUi } from "../work-acceptance-parts.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -18,18 +18,23 @@ export interface AcceptanceOverview { update(): void; destroy(): void }
 export function installAcceptance(route: (path: string) => string, request: UiRequest, dialog: (open: boolean) => void): { overview(slot: HTMLElement, targets: () => AcceptanceTarget[]): AcceptanceOverview; refresh(): void } {
   const keyOf = (target: AcceptanceTarget) => `${target.provider_id}\u001f${target.subject.kind}\u001f${target.subject.id}`;
   const known = new Map<string, { target: AcceptanceTarget; view: AcceptanceView }>(), slots = new Set<() => void>();
+  let writeSeq = 0;
+  const paintSlots = () => { for (const paint of slots) paint(); };
   const post = (path: string, body: unknown) => request(route(`/api/acceptance/${path}`), { body }) as Promise<AcceptanceView>;
   // Every read asked for in the same turn (each card on the line, the open column) goes out as one request, each object once, so a
   // page of cards costs one call and one look at the store, not one per object.
   let queued = new Map<string, { target: AcceptanceTarget; reply: Promise<AcceptanceView>; done(view: AcceptanceView): void; failed(error: unknown): void }>();
   const flush = () => {
-    const batch = [...queued.values()]; queued = new Map();
-    for (let at = 0; at < batch.length; at += ACCEPTANCE_READ_MAX) {
-      const part = batch.slice(at, at + ACCEPTANCE_READ_MAX);
-      (request(route("/api/acceptance/read"), { body: { subjects: part.map(one => one.target) } }) as Promise<AcceptanceReadResult>).then(
-        ({ views }) => part.forEach((one, index) => { known.set(keyOf(one.target), { target: one.target, view: views[index]! }); one.done(views[index]!); }),
-        error => part.forEach(one => one.failed(error)));
-    }
+    const batch = [...queued.values()], started = writeSeq; queued = new Map();
+    (request(route("/api/acceptance/read"), { body: { subjects: batch.map(one => one.target) } }) as Promise<AcceptanceReadResult>).then(
+      ({ views }) => batch.forEach((one, index) => {
+        const key = keyOf(one.target), current = known.get(key);
+        if (started === writeSeq || !current) {
+          known.set(key, { target: one.target, view: views[index]! });
+          one.done(views[index]!);
+        } else one.done(current.view);
+      }),
+      error => batch.forEach(one => one.failed(error)));
   };
   const read = (target: AcceptanceTarget): Promise<AcceptanceView> => {
     const key = keyOf(target), waiting = queued.get(key);
@@ -119,7 +124,9 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
     if (!targetKey || !now || ui.busy) return;
     ui = { ...ui, busy: true, error: "" }; draw();
     try {
-      now.view = await work(now);
+      const updated = await work(now);
+      writeSeq++;
+      known.set(targetKey, { target: now.target, view: updated });
       if (open === targetKey && openSeq === session) ui = { returning: null, editing: null, adding: false, busy: false, error: "" };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -127,7 +134,7 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
       if (open === targetKey && openSeq === session) ui = { ...ui, busy: false, error: message };
     }
     if (open === targetKey && openSeq === session) draw();
-    for (const paint of slots) paint();
+    paintSlots();
   };
   /** A new requirement after the ones that stand, with an id of its own; nothing is sent without its words. */
   const add = (field: HTMLTextAreaElement) => {
@@ -201,7 +208,7 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
     // What stands may have moved (a report came in, rework was delivered): the open column is read again, unless the person is writing in it.
     refresh() {
       const now = open ? known.get(open) : undefined;
-      if (now && !ui.busy && !ui.returning && !ui.editing && !ui.adding) void read(now.target).then(draw, () => undefined);
+      if (now && !ui.busy && !ui.returning && !ui.editing && !ui.adding) void read(now.target).then(() => { draw(); paintSlots(); }, () => undefined);
     },
   };
 }

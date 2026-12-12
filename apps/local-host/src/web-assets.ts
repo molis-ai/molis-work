@@ -1,19 +1,16 @@
-import { ACCOUNT_CLIENT_SCRIPT, renderPluginFrameClientScript, pluginWorkbenchClientAsset, pluginFrameServedStylesheet, renderMolisWorkPluginBaseStylesheet as defaultPluginBaseStylesheet, renderMolisWorkCapabilitiesClientScript, platformSurfaceClientScript, renderMolisWorkInstalledPluginClientScript, renderMolisWorkInstalledPluginStylesheet, renderMolisWorkKnowledgeClientScript, renderMolisWorkMainlineClientScript, renderMolisWorkKitClientScript, renderMolisWorkWorkRecordsClientScript, renderMolisWorkAssistantSubtasksClientScript, renderMolisWorkChooserSearchClientScript } from "@molis-ai/molis-work-app-workbench";
+import { renderPluginFrameClientScript, pluginWorkbenchClientAsset, pluginFrameServedStylesheet, renderMolisWorkPluginBaseStylesheet as defaultPluginBaseStylesheet, renderMolisWorkCapabilitiesClientScript, platformSurfaceClientScript, renderMolisWorkInstalledPluginClientScript, renderMolisWorkInstalledPluginStylesheet, renderMolisWorkKnowledgeClientScript, renderMolisWorkMainlineClientScript, renderMolisWorkKitClientScript, renderMolisWorkWorkRecordsClientScript, renderMolisWorkAssistantSubtasksClientScript, renderMolisWorkChooserSearchClientScript } from "@molis-ai/molis-work-app-workbench";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
-import { createRequire } from "node:module";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { constants, gzipSync } from "node:zlib";
 import { workbenchLanguageResource, type WorkbenchRenderer } from "@molis-ai/molis-work-app-workbench";
 import type { PlatformSurfaceClientPath } from "@molis-ai/molis-work-ui-host";
-import { BASELINE_REGISTRY, baselinePackageFile, COMPOSER_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
+import { BASELINE_REGISTRY, baselinePackageFile, COMPOSER_CLIENT_SCRIPT, selectChevronSvg } from "@molis-ai/molis-work-design-system";
 import { appearanceSheet } from "./appearance-sheet.js";
-import { shippedParts } from "./plugin-registry.js";
 import { tightenServedJs, tightenServedCss } from "./served-page-text.js";
 import { sendLocalWebJson as sendJson } from "./web-http.js";
 import { currentLocale } from "./web-locale.js";
 
-const requireAsset = createRequire(import.meta.url);
 type LanguageAsset = NonNullable<ReturnType<typeof workbenchLanguageResource>>;
 const compressedLanguageAssets = new WeakMap<LanguageAsset, { body: Buffer; etag: string }>();
 
@@ -58,6 +55,12 @@ function bundledAppearanceFile(route: string): { body: string | Buffer; contentT
       const body = appearanceSheet();
       return body ? { body, contentType: "text/css; charset=utf-8" } : null;
     }
+    case "/assets/mw-chevron.svg":
+      return { body: selectChevronSvg("light"), contentType: "image/svg+xml" };
+    case "/assets/mw-chevron-dark.svg":
+      return { body: selectChevronSvg("dark"), contentType: "image/svg+xml" };
+    case "/assets/mw-chevron-mask.svg":
+      return { body: selectChevronSvg("mask"), contentType: "image/svg+xml" };
     case "/assets/inter-latin-variable.woff2":
     case "/assets/noto-sans-sc-400.woff2":
     case "/assets/noto-sans-sc-500-common.woff2":
@@ -155,8 +158,6 @@ export function createLocalWebAssets(ports: {
         ? { body: renderPluginFrameClientScript(), contentType: "text/javascript; charset=utf-8" }
       : pathname === "/assets/molis-work-workbench.js"
         ? { body: renderMolisWorkWorkbenchClientScript(), contentType: "text/javascript; charset=utf-8" }
-      : pathname === "/assets/molis-work-account.js"
-        ? { body: ACCOUNT_CLIENT_SCRIPT, contentType: "text/javascript; charset=utf-8" }
       : pathname === "/assets/molis-work-mainline.js"
         ? { body: renderMolisWorkMainlineClientScript(), contentType: "text/javascript; charset=utf-8" }
         // The unified input's program: one file for the Workbench and every plugin frame, fetched on a document's first composer.
@@ -180,7 +181,7 @@ export function createLocalWebAssets(ports: {
         // The platform's own pages' programs (角色, 外部会话), from their one registration (44C M15).
         : isSurfaceClientPath(pathname)
         ? { body: platformSurfaceClientScript(pathname), contentType: "text/javascript; charset=utf-8" }
-        // An installed signed package's page is the platform's: one program for every package, project or Home (47-1).
+        // An installed package's page is the platform's: one program for every package, project or Home (47-1).
         : pathname === "/assets/molis-work-plugins/installed-plugin.js"
         ? { body: renderMolisWorkInstalledPluginClientScript(), contentType: "text/javascript; charset=utf-8" }
         : pathname === "/assets/molis-work-plugins/installed-plugin.css"
@@ -189,7 +190,7 @@ export function createLocalWebAssets(ports: {
           ? { body: renderMolisWorkArrivalStylesheet(), contentType: "text/css; charset=utf-8" }
         : pathname === "/assets/molis-work-settings.css"
           ? { body: renderMolisWorkSettingsStylesheet(), contentType: "text/css; charset=utf-8" }
-          : declaredPluginClientAsset(pathname) ?? bundledAppearanceFile(pathname);
+          : bundledAppearanceFile(pathname);
       if (!loaded) return false;
       const compacting = (async (): Promise<Asset> => {
         const body = loaded.contentType.startsWith("text/javascript") ? await tightenServedJs(loaded.body.toString())
@@ -214,7 +215,8 @@ export function createLocalWebAssets(ports: {
     const { etag } = asset;
     const headers = {
       "content-type": asset.contentType,
-      ...(asset.contentType === "font/woff2" ? { "access-control-allow-origin": "*" } : {}),
+      // Fonts and the shared mask are read from opaque srcdoc frames.
+      ...(asset.contentType === "font/woff2" || asset.contentType === "image/svg+xml" ? { "access-control-allow-origin": "*" } : {}),
       "cache-control": "private, max-age=0, must-revalidate",
       etag,
       "x-content-type-options": "nosniff",
@@ -229,25 +231,4 @@ export function createLocalWebAssets(ports: {
     return true;
   }
   return { servePtyClient, serveWorkbenchAsset };
-}
-
-const DECLARED_CLIENT_ASSET_SPECIFIERS = new Map<string, string>();
-for (const entry of shippedParts()) {
-  const pkg = ("project_runtime" in entry ? entry.project_runtime?.package_name : undefined) ?? entry.runtime?.package_name;
-  if (!pkg || !entry.workbench.clientAssetSpecifiers) continue;
-  for (const [pathname, specifier] of Object.entries(entry.workbench.clientAssetSpecifiers)) {
-    if (specifier.startsWith(pkg + "/")) DECLARED_CLIENT_ASSET_SPECIFIERS.set(pathname, specifier);
-  }
-}
-
-function declaredPluginClientAsset(pathname: string): { body: Buffer; contentType: string } | null {
-  const specifier = DECLARED_CLIENT_ASSET_SPECIFIERS.get(pathname);
-  if (!specifier) return null;
-  try {
-    const filePath = requireAsset.resolve(specifier);
-    if (!fs.existsSync(filePath)) return null;
-    return { body: fs.readFileSync(filePath), contentType: "text/javascript; charset=utf-8" };
-  } catch {
-    return null;
-  }
 }

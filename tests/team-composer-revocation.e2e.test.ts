@@ -3,57 +3,125 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { markTeamRevoked, MolisWorkProjectCatalog, resumeTeamEvictions } from "@molis-ai/molis-work-app-local-host";
+import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { markTeamRevoked, resumeTeamEvictions } from "@molis-ai/molis-work-app-local-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ensureStorageSpace, homeSqlitePath, personalStorageSpace, teamStorageSpace } from "@molis-ai/molis-work-storage";
+import { PAGES_PLUGIN_ID, PAGES_PROJECT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
+import { ensureStorageSpace, homeSqlitePath, personalStorageSpace, readSqliteStore, teamStorageSpace } from "@molis-ai/molis-work-storage";
 import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
+import { bindTeamCatalogAuthority } from "../apps/local-host/dist/team-catalog-access.js";
+import { openPagesStore } from "./fixtures/plugin-home-stores.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { testShelfRoot } from "./shelf-direct-actions.js";
 
-test("T7: unsent project Home assistant text reaches personal Shelf after revocation", { timeout: 90_000 }, async t => {
+function savedDrafts(home: string): number {
+  const file = homeSqlitePath(home, "home");
+  return existsSync(file) ? readSqliteStore(file, db => db.prepare("SELECT 1 FROM sqlite_schema WHERE name='team_page_drafts'").get()
+    ? Number(db.prepare("SELECT count(*) AS drafts FROM team_page_drafts").get()?.drafts) : 0) : 0;
+}
+
+test("T7: unsent Pages and project Home assistant text reaches personal Shelf after revocation", { timeout: 90_000 }, async t => {
   const executable = locateTestChrome();
   if (!executable) { t.skip("Chrome is required for the project Home composer"); return; }
   const installation = realpathSync(mkdtempSync(join(tmpdir(), "team-composer-revocation-")));
   t.after(() => rmSync(installation, { recursive: true, force: true }));
-  const issuer = "https://auth.example.test", userId = "composer-author", app = "work";
-  const personal = personalStorageSpace(issuer, app, userId), team = teamStorageSpace(issuer, app, "composer-team");
+  const issuer = "https://auth.example.test", userId = "composer-author", app = "work", teamId = "composer-team";
+  const personal = personalStorageSpace(issuer, app, userId), team = teamStorageSpace(issuer, app, teamId);
   const personalHome = join(installation, "spaces", personal.spaceId);
   const teamHome = join(installation, "teams", personal.spaceId, team.spaceId);
   ensureStorageSpace(personalHome, personal);
-  (await MolisWorkProjectCatalog.open({ homeDirectory: personalHome })).close();
+  (await openMolisWorkProjectCatalog({ homeDirectory: personalHome })).close();
   ensureStorageSpace(teamHome, team);
-  const catalog = await MolisWorkProjectCatalog.open({ homeDirectory: teamHome });
+  let revoked = false;
+  const assertTeamCurrent = () => {
+    if (revoked) throw new ActionError("actions.forbidden", "Team access ended");
+  };
+  t.after(bindTeamCatalogAuthority(teamHome, {
+    assertCurrent: assertTeamCurrent,
+    async readStatus() {
+      return { teamId, role: "OWNER", active: true, seatAssigned: true, syncEnabled: true, readOnly: false,
+        limitBytes: 0, usedBytes: 0, planCode: null, creditBalance: null,
+        abilities: { deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: true } };
+    },
+  }));
+  const catalog = await openMolisWorkProjectCatalog({ homeDirectory: teamHome });
   let projectId: string, otherProjectId: string;
   try {
     projectId = (await catalog.createProject({ display_name: "Team project", actor_id: "teammate" })).project_id;
     otherProjectId = (await catalog.createProject({ display_name: "Other team project", actor_id: "teammate" })).project_id;
+    catalog.addProjectPlugin({ project_id: projectId, plugin_id: PAGES_PLUGIN_ID, actor_id: "teammate" });
   } finally {
     catalog.close();
   }
   const projectPath = "/projects/" + encodeURIComponent(projectId);
+  const pages = openPagesStore(teamHome, projectId);
+  const sharedNote = "Team note: ";
+  const document = pages.create({ title: "Shared page", body: {type:"doc",content:[{type:"paragraph", attrs:{note:sharedNote}, content:[{type:"text",text:"Shared paragraph"}]}]} });
+  pages.close();
   const key = "molis.assistant.new-draft:" + projectId;
-  let revoked = false;
-  const host = await serveTestHost(null, { home: teamHome, assertAccountCurrent() {
-    if (revoked) throw new ActionError("actions.forbidden", "Team access ended");
-  } });
+  const host = await serveTestHost(null, { home: teamHome, assertAccountCurrent: assertTeamCurrent });
   let browser: ChromeHarness | undefined;
   const input = { personalHome, teamHome, userId, assertCurrent() {} };
   const shared = "Words filled from a team page:";
   const draft = "  My unsent project Home text\nwith two lines";
+  const comment = "  My unsent Pages comment\nwith two lines";
+  const note = "My addition to the team note";
   try {
     await assert.rejects(host.web.post("/api/assistant/composer-draft", { key, value: "outside a project" }), { status: 400 });
-    assert.equal(existsSync(homeSqlitePath(teamHome, "team-page-drafts")), false);
+    assert.equal(savedDrafts(teamHome), 0);
     const personalHost = await serveTestHost(null, { home: personalHome });
     try {
       const project = await personalHost.createProject("Personal project");
       await assert.rejects(personalHost.web.post("/projects/" + encodeURIComponent(project.project_id) + "/api/assistant/composer-draft",
         { key, value: "outside a team Home" }), { code: "actions.forbidden" });
-      assert.equal(existsSync(homeSqlitePath(personalHome, "team-page-drafts")), false);
+      assert.equal(savedDrafts(personalHome), 0);
     } finally {
       await personalHost.close();
     }
     browser = await ChromeHarness.start(installation, { executable });
     const page = await browser.page();
+    const frames = {
+      command: browser.command.bind(browser),
+      on: browser.on.bind(browser),
+      evaluate: <T>(expression: string) => page.evaluate<T>(expression),
+      sessionId: page.sessionId,
+    };
+    const commentsTab = `plugin:${PAGES_PROJECT_PLUGIN_ID}/comments`;
+    const commentsOwner = `iframe[data-side-frame][src*="/side/${PAGES_PROJECT_PLUGIN_ID}/comments"]`;
+    const documentFrame = await pluginFrameBrowser(t, frames, PAGES_PROJECT_PLUGIN_ID);
+    const comments = await pluginFrameBrowser(t, frames, PAGES_PROJECT_PLUGIN_ID, commentsOwner);
+    const pagesUrl = `${host.origin}${projectPath}/?${new URLSearchParams({ openPlugin: PAGES_PROJECT_PLUGIN_ID, openItem: document.id })}`;
+    const openComments = async () => {
+      await page.command("Page.navigate", { url: pagesUrl });
+      await documentFrame.waitFor("document.querySelector('[data-pages-title]')?.value === 'Shared page'");
+      await page.wait(`document.querySelector('[data-side-tab="${commentsTab}"]:not([hidden])')`);
+      assert.equal(await page.evaluate(`document.dispatchEvent(new CustomEvent('molis:side-open',{ detail:{tab:${JSON.stringify(commentsTab)}}, cancelable:true }))`), false);
+      await comments.waitFor("document.querySelector('[data-comment-form]:not([hidden]) textarea:not([disabled])')").catch(async error => {
+        const state = await comments.evaluate('({text: document.body.innerText, comments: !!document.querySelector("[data-pages-comments]"), form: document.querySelector("[data-comment-form]")?.hidden, disabled: document.querySelector("[data-comment-draft]")?.disabled})');
+        throw new Error(JSON.stringify(state), {cause: error});
+      });
+    };
+    await openComments();
+    await comments.click("[data-comment-draft]");
+    await page.command("Input.insertText", { text: comment });
+    await comments.waitFor(`document.querySelector('[data-comment-draft][data-draft-kept]')?.value === ${JSON.stringify(comment)}`);
+    await comments.click('[data-comment-mode="notes"]');
+    const noteField = "[data-comment-notes] textarea";
+    const noteFieldRef = `document.querySelector(${JSON.stringify(noteField)})`;
+    await comments.waitFor(`${noteFieldRef}?.value === ${JSON.stringify(sharedNote)}`);
+    await comments.click(noteField);
+    await comments.evaluate(`${noteFieldRef}.setSelectionRange(${sharedNote.length}, ${sharedNote.length})`);
+    await page.command("Input.insertText", { text: note });
+    await comments.waitFor(`${noteFieldRef}?.hasAttribute('data-draft-kept') && ${noteFieldRef}.value === ${JSON.stringify(sharedNote + note)}`);
+    for (const deadline = Date.now() + 5_000; savedDrafts(teamHome) < 3;) {
+      assert.ok(Date.now() < deadline, "the side view stored its active thread and typed drafts in the team Home");
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    await openComments();
+    await comments.waitFor(`document.querySelector('[data-comment-draft]').value === ${JSON.stringify(comment)}`);
+    await comments.click('[data-comment-mode="notes"]');
+    await comments.waitFor(`${noteFieldRef}?.value === ${JSON.stringify(sharedNote + note)}`);
     const selector = "[data-assistant-composer] .mw-composer__input";
     const field = `document.querySelector(${JSON.stringify(selector)})`;
     await page.command("Page.navigate", { url: host.origin + projectPath + "/" });
@@ -103,9 +171,22 @@ test("T7: unsent project Home assistant text reaches personal Shelf after revoca
   const shelfRoot = testShelfRoot(personalHome);
   const contents = readdirSync(shelfRoot, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile() && entry.name.endsWith(".txt"))
     .map(entry => readFileSync(join(entry.parentPath, entry.name), "utf8"));
-  assert.equal(contents.length, 1);
-  const [source, body] = contents[0]!.split("\n\n");
-  assert.deepEqual(JSON.parse(source!), { teamId: team.teamId, spaceId: team.spaceId, userId, owner: "assistant",
+  assert.equal(contents.length, 3);
+  const recovered = contents.map(file => {
+    const separator = file.indexOf("\n\n");
+    return { source: JSON.parse(file.slice(0, separator)), body: file.slice(separator + 2) };
+  });
+  const assistant = recovered.find(file => file.source.owner === "assistant");
+  assert.ok(assistant);
+  assert.deepEqual(assistant.source, { teamId: team.teamId, spaceId: team.spaceId, userId, owner: "assistant",
     projectId, key: JSON.stringify(["system", key, null]), revision: 2 });
-  assert.equal(body, draft);
+  assert.equal(assistant.body, draft);
+  const pageDrafts = recovered.filter(file => file.source.owner === "94020ba8-1177-4976-a21a-f2ee58b702e2");
+  for (const pageDraft of pageDrafts) {
+    assert.equal(pageDraft.source.teamId, team.teamId);
+    assert.equal(pageDraft.source.spaceId, team.spaceId);
+    assert.equal(pageDraft.source.userId, userId);
+    assert.equal(pageDraft.source.projectId, projectId);
+  }
+  assert.deepEqual(pageDrafts.map(file => file.body).sort(), [comment, note].sort());
 });

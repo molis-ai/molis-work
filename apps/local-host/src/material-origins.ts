@@ -1,5 +1,6 @@
 import { ActionError, findSubjectReader, platformErrorKind, retainActionAuthority, type ActionCallContext, type ActionClient, type ActionReference, type ActionSubject,
   type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ARTIFACT_SUBJECT_KIND, parseArtifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { isProjectOutputWorkspaceId } from "@molis-ai/molis-work-module-projects";
 import { PROJECT_WORKSPACE_PROVIDER_ID, projectDirectoryActions, type ProjectDirectories, type ProjectDirectory } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -24,7 +25,7 @@ export interface MaterialOriginPorts {
   /** The action whose call this read serves, which the nested calls are made under. */
   origin: ActionReference & { provider_id: string };
   projectId: string;
-  /** The project's folders now, from their owner, and the id its own default output directory has whether or not it is the output now. */
+  /** The project's folders now, from their owner, and the id its own default location has whether or not it is the default now. */
   folders(): Promise<ProjectFolders>;
   /** A file's presence, size and (with `hash`) fingerprint, under the folder checks; only after the caller may read the folder. */
   check(query: { workspace_id: string; path: readonly string[] }, workspaces: readonly ProjectDirectory[], hash: boolean): Promise<WorkspaceFileCheck>;
@@ -87,7 +88,7 @@ async function originOf(reading: OriginReading, query: MaterialOriginQuery, hash
 /** The folders, read once a caller has been found to be allowed to read them; null when it may not. */
 function readableFolders(reading: OriginReading): Promise<ProjectFolders | null> {
   reading.folders ??= (async () => {
-    const allowed = (definition: ActionReference) => reading.views.some(view => view.capability_id === definition.capability_id && view.version === definition.version && view.availability.available);
+    const allowed = (definition: ActionReference) => reading.views.some(view => view.capability_id === definition.capability_id && view.availability.available);
     return allowed(workspaceReadActions.file) && allowed(projectDirectoryActions.get) ? reading.ports.folders() : null;
   })();
   return reading.folders;
@@ -107,22 +108,26 @@ async function fileOrigin(reading: OriginReading, subject: ActionSubject, pin: M
     return { ...base, state: "unmapped", ...(note ? { note } : {}) };
   }
   const folder = directories.directories.find(item => item.workspace_id === resolved.workspace_id)!;
-  const directory = { workspace_id: folder.workspace_id, display_name: folder.display_name, roles: [...folder.roles] };
+  const directory = { workspace_id: folder.workspace_id, display_name: folder.display_name, access: folder.access };
   if (folder.state !== "ok") return { ...base, directory, state: "missing" };
   if (pin && pin.mode !== "current") return { ...base, directory, state: reading.ports.versionKept(pin) ? "ok" : "missing" };
   const usable = directories.directories.filter(item => item.state === "ok" && item.realpath_verified);
   const revision = pin?.read_revision ?? "";
-  const checked = await withinDeadline(reading, () => inFlight(reading.ports.projectId, resolved, hash, () => reading.ports.check(resolved, usable, hash))
-    .catch((): WorkspaceFileCheck => ({ outcome: "denied" })));
+  const checked = await withinDeadline(reading, () => inFlight(reading.ports.projectId, resolved, hash, isDirectHuman(reading.caller), () => reading.ports.check(resolved, usable, hash))
+    .then(result => ({ kind: "checked" as const, result }), (error: unknown) =>
+      error instanceof ActionError && error.details?.floor === "C-03"
+        ? { kind: "forbidden" as const }
+        : { kind: "checked" as const, result: { outcome: "denied" as const } }));
   // Not looked at in time: neither there nor gone can be said.
   if (checked === "late") return { ...base, directory, state: "unreadable", note: MATERIAL_ORIGIN_NOTES.unchecked };
-  if (checked.outcome === "missing") return { ...base, directory, state: "missing" };
-  if (checked.outcome === "denied" || checked.outcome === "unsupported") return { ...base, directory, state: "unreadable" };
-  // A reference was written from a read under the limit, so a file past it now is not the same one.
-  if (checked.outcome === "too-large") return { ...base, directory, state: "changed" };
+  if (checked.kind === "forbidden") return { ...base, state: "forbidden" };
+  const result = checked.result;
+  if (result.outcome === "missing") return { ...base, directory, state: "missing" };
+  if (result.outcome === "denied" || result.outcome === "unsupported") return { ...base, directory, state: "unreadable" };
+  if (result.outcome === "changed") return { ...base, directory, state: "changed" };
   const size = SIZE_REVISION.exec(revision);
-  if (reading.compare && size) return { ...base, directory, state: Number(size[1]) === checked.size ? "ok" : "changed" };
-  if (hash && checked.fingerprint) return { ...base, directory, state: checked.fingerprint === revision ? "ok" : "changed" };
+  if (reading.compare && size) return { ...base, directory, state: Number(size[1]) === result.size ? "ok" : "changed" };
+  if (hash && result.fingerprint) return { ...base, directory, state: result.fingerprint === revision ? "ok" : "changed" };
   return { ...base, directory, state: "ok", note: MATERIAL_ORIGIN_NOTES.unchecked };
 }
 
@@ -137,7 +142,7 @@ async function objectOrigin(reading: OriginReading, subject: ActionSubject, pin:
   // A 成果库 version is an import only when it came in as a file; one a plugin pinned is that plugin's object.
   const kept = subject.kind === ARTIFACT_SUBJECT_KIND ? parseArtifactSubjectId(subject.id) : null;
   const base = { source: kept && reading.ports.imported(kept) ? "import" as const : "object" as const, owner };
-  const view = lookup.view, reader = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+  const view = lookup.view, reader = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
   const read = await withinDeadline(reading, () => reading.ports.client.invoke(reading.caller, reader, { subject_id: subject.id }).then(
     context => ({ context: context as ActionSubjectContext }), (error: unknown) => ({ error })));
   if (read === "late") return { ...base, state: "unreadable", note: MATERIAL_ORIGIN_NOTES.unchecked };
@@ -174,8 +179,8 @@ async function withinDeadline<T>(reading: OriginReading, start: () => Promise<T>
  * panel again would only pile more onto the thread pool (spec §2).
  */
 const running = new Map<string, Promise<WorkspaceFileCheck>>();
-function inFlight(projectId: string, file: { workspace_id: string; path: readonly string[] }, hash: boolean, start: () => Promise<WorkspaceFileCheck>): Promise<WorkspaceFileCheck> {
-  const key = JSON.stringify([projectId, file.workspace_id, file.path, hash]);
+function inFlight(projectId: string, file: { workspace_id: string; path: readonly string[] }, hash: boolean, directHuman: boolean, start: () => Promise<WorkspaceFileCheck>): Promise<WorkspaceFileCheck> {
+  const key = JSON.stringify([projectId, file.workspace_id, file.path, hash, directHuman]);
   const current = running.get(key);
   if (current) return current;
   const started = start().finally(() => running.delete(key));

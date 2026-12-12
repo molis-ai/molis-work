@@ -1,17 +1,19 @@
 import { createHash } from "node:crypto";
 import type { Runtime } from "@prologue/sdk";
+import { agentErrors } from "../errors.js";
 import { createConversationBoards, type ConversationBoards } from "./prologue-conversation-board.js";
 import { prepareInferenceCredential, type PrologueCredentialBridge } from "./prologue-credentials.js";
-import { createPrologueInference } from "./prologue-inference.js";
+import { createPrologueInference, type TrackTextRun } from "./prologue-inference.js";
 import { withDispatchControl } from "./prologue-dispatch.js";
 import { createSessionMessages } from "./prologue-messages.js";
-import { createPrologueTaskBoards } from "./prologue-taskboard.js";
-import { applyUnknownCommandOutcomes, mergeReconciledSteps, shape, type PlanPlace, type ReconciledStepMap } from "./prologue-plan-steps.js";
+import { applyUnknownCommandOutcomes, createConfirmedPlanBoards, mergeStepFacts, shape, type PlanPlace, type StepFactLog } from "./prologue-confirmed-plan.js";
 import { restorePrologueRun } from "./prologue-restored-session.js";
 import { readSdkRunEvents } from "./prologue-run-events.js";
 import { createPrologueWaits } from "./prologue-waits.js";
-import { readResource, unexecutedApprovalCallOf, type CommandEvent, type DispatchGuards, type NodeHost, type PrologueNodeAdapterOptions, type RoundState } from "./prologue-node-kit.js";
+import { unexecutedApprovalCallOf, type DispatchGuards, type NodeHost, type PrologueNodeAdapterOptions, type RoundState } from "./prologue-node-kit.js";
 import type { SessionIndexStore } from "./prologue-session-index.js";
+import { commandEndOf } from "./prologue-command-end.js";
+import { matchCommandReceipts, readCommandReceipt } from "./prologue-command-receipts.js";
 
 /**
  * The coordination parts of the Node composition (W4-06): the conversations' and projects' boards, messages between
@@ -72,35 +74,44 @@ export function createNodeCoordination(runtime: Runtime, index: SessionIndexStor
       return [...new Set(seen.overlaps.map(overlap => overlap.conversation.session_id))];
     },
     async load(sessionId) { await index.read(sessionId).catch(() => undefined); },
+    assertAuthority(runId) {
+      const active = state.activeRuns.get(runId);
+      if (active) active.assertAuthority();
+      else if (state.sessionRuns.has(runId)) throw new Error("原轮次已结束，不能继续发送会话消息");
+    },
   });
   /** The project's waits and continuations, and background commands (the SDK hands a wait that is over to a live round). */
   const waitsPort = createPrologueWaits(runtime, {
     project: async sessionId => (await index.read(sessionId).catch(() => undefined))?.owner.project_id,
     title: async sessionId => (await index.read(sessionId).catch(() => undefined))?.title ?? sessionId,
+    async projectTitle(boardId, sessionId) {
+      const owner = boards.owner(boardId);
+      return owner?.kind === "project" ? boards.project.title(owner.project, sessionId) : undefined;
+    },
   });
-  const stepBoards = createPrologueTaskBoards(runtime, boards, async run => {
+  const stepBoards = createConfirmedPlanBoards(runtime, boards, async run => {
     const saved = await index.read(run.session_id), attempt = saved?.attempts.find(item => item.run_id === run.run_id);
     if (!attempt || !saved) return undefined;
-    const mergedReconciled: ReconciledStepMap | undefined = attempt.plan_revision !== undefined
-      ? mergeReconciledSteps(saved.attempts.filter(item => item.plan_revision === attempt.plan_revision).map(item => item.reconciled_steps))
-      : attempt.reconciled_steps;
+    const mergedFacts: StepFactLog | undefined = attempt.plan_revision !== undefined
+      ? mergeStepFacts(saved.attempts.filter(item => item.plan_revision === attempt.plan_revision).map(item => item.step_facts))
+      : attempt.step_facts;
     return {
       ...attempt,
       session: saved.ref,
-      ...(mergedReconciled && Object.keys(mergedReconciled).length ? { reconciled_steps: mergedReconciled } : {}),
+      ...(mergedFacts && Object.keys(mergedFacts).length ? { step_facts: mergedFacts } : {}),
     };
-  }, async (run, text) => {
+  }, (run, entry) => index.update(run.session_id, saved => {
+    const attempt = saved.attempts.find(item => item.run_id === run.run_id);
+    if (!attempt) throw agentErrors.run_unknown("找不到这个计划轮次");
+    const { stepId, fact } = entry();
+    ((attempt.step_facts ??= {})[stepId] ??= []).push(fact);
+  }), async (run, text) => {
     // Only a round still running hears about changes; a settled one reads the graph when it next starts.
     const active = state.activeRuns.get(run.run_id);
     if (!active?.live()) return false;
     await active.steer(text);
     return true;
-  }, sessionId => state.liveSessions.has(sessionId), async (run, stepId, entry) => {
-    await index.update(run.session_id, saved => {
-      const attempt = saved.attempts.find(item => item.run_id === run.run_id);
-      if (attempt) (attempt.reconciled_steps ??= {})[stepId] = entry;
-    });
-  }, (place, sessionId) => readPlanUnknownStepIds(runtime, index, state, place, sessionId));
+  }, sessionId => state.liveSessions.has(sessionId), (place, sessionId) => readPlanUnknownStepIds(runtime, index, state, place, sessionId));
   return { messages, waitsPort, stepBoards };
 }
 
@@ -114,8 +125,8 @@ async function readPlanUnknownStepIds(
   const saved = await index.read(sessionId).catch(() => undefined);
   const attempts = saved?.attempts.filter(item => item.plan_revision === place.revision && item.run_id) ?? [];
   if (!saved || !attempts.length) return new Set();
-  const reconciled = mergeReconciledSteps(attempts.map(item => item.reconciled_steps));
-  let projected = shape(runtime, runtime.boards.get(place.ref), place, sessionId, id => state.liveSessions.has(id), reconciled);
+  const facts = mergeStepFacts(attempts.map(item => item.step_facts));
+  let projected = shape(runtime, runtime.boards.get(place.ref), place, sessionId, id => state.liveSessions.has(id), facts);
   const sdkSession = await runtime.sessions.open(saved.ref).catch(() => undefined);
   if (!sdkSession) return new Set(projected.nodes.filter(node => node.unknown_outcome).map(node => node.id));
   const terminal = (await sdkSession.terminalRuns().catch(() => undefined)) ?? [];
@@ -135,31 +146,23 @@ async function readPlanUnknownStepIds(
       ...(attempt.timing ? { timing: attempt.timing } : {}),
       ...(attempt.stop_intent ? { stop_intent: attempt.stop_intent } : {}),
       ...(attempt.stop_reason ? { stop_reason: attempt.stop_reason } : {}),
+      ...(attempt.stop_category ? { stop_category: attempt.stop_category } : {}),
     }, waiting => unexecutedApprovalCallOf(runtime, runRef, waiting));
-    const receipts = new Map<string, CommandEvent>();
-    for (const ev of events) if (ev.type === "command-receipt") receipts.set(ev.callId, ev);
-    for (const item of stream.activity) {
-      const ev = item.name === "start-command" && !/^exit \S+/.test(item.output ?? "") ? receipts.get(item.call_id) : undefined;
-      if (!ev) continue;
-      const rec = await readResource(runtime, ev.receiptRef).catch(() => undefined);
-      if (!rec) continue;
-      const r = rec.receipt;
-      const header = r?.exitCode !== undefined && Number.isInteger(r.exitCode)
-        ? `exit ${r.exitCode}`
-        : r?.timedOut || r?.stopReason === "timed-out"
-          ? "exit timed-out"
-          : r?.cancelled || r?.stopReason === "cancelled"
-            ? "exit cancelled"
-            : "exit none";
-      item.output = item.output ? `${header}\n${item.output}` : header;
+    const commands = stream.activity.filter(item => (item.name === "start-command" || item.name === "run-command") && item.state === "completed");
+    const receipts = await matchCommandReceipts({ runtime, index, state }, sessionId, attempt.run_id!, new Set(commands.map(item => item.call_id))).catch(() => undefined);
+    for (const item of commands) {
+      const match = receipts?.get(item.call_id);
+      if (!match) continue;
+      const receipt = await readCommandReceipt(runtime, attempt.run_id!, match).catch(() => undefined);
+      if (receipt) item.command_end = commandEndOf(receipt);
     }
-    projected = applyUnknownCommandOutcomes({ phase: stream.phase, activity: stream.activity }, projected, reconciled);
+    projected = applyUnknownCommandOutcomes({ phase: stream.phase, activity: stream.activity }, projected);
   }
   return new Set(projected.nodes.filter(node => node.unknown_outcome).map(node => node.id));
 }
 
 /** The inference client (closed with the runtime). */
-export function createNodeInference(runtime: Runtime, credentials: PrologueCredentialBridge, dispatchGuards: DispatchGuards) {
-  const inference = createPrologueInference(runtime, prepareInferenceCredential(credentials), (guard, operation) => withDispatchControl(dispatchGuards, guard, operation));
+export function createNodeInference(runtime: Runtime, credentials: PrologueCredentialBridge, dispatchGuards: DispatchGuards, trackTextRun: TrackTextRun) {
+  const inference = createPrologueInference(runtime, prepareInferenceCredential(credentials), (guard, operation) => withDispatchControl(dispatchGuards, guard, operation), trackTextRun);
   return { inference, close: () => inference.close() };
 }

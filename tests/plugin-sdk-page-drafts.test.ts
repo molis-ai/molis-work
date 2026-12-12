@@ -534,22 +534,42 @@ test("saveOnDraftFlush saves at once when the platform flushes, hands that save 
   assert.equal(saves, 4, "the page's lifetime ended: no more saves");
 });
 
-test('T2 team form drafts retain baselines only for changed text, including after a remount', async () => {
-  const storage = Object.assign(drafts(), {teamRecovery: true as const});
-  const first = noteForm();
-  first.fields[0]!.value = 'unchanged team title';
-  first.fields[1]!.value = 'shared';
-  const open = formDraft(new DraftStore(storage),'p',asForm(first));
-  first.type(first.fields[1]!, 'my shared text');
-  await settled();
-  const saved = () => JSON.parse(storage.saved.get('form-draft:p')!);
-  assert.deepEqual(saved().fields, {body: 'my shared text'});
-  assert.deepEqual(saved().original, {body:'shared'});
-  open.stop();
-  const again = noteForm();
-  again.fields[1]!.value = 'updated by teammate';
-  assert.equal(await formDraft(new DraftStore(storage),'p',asForm(again)).restore(),true);
-  again.type(again.fields[1]!, 'my shared text!');
-  await settled();
-  assert.deepEqual(saved().original,{body:'shared'});
+test("DraftStore.#put ABA race: a late failure of write #1 ('A') after write #2 ('B') and write #3 ('A') does not corrupt write #3's base", async () => {
+  let call = 0;
+  let releaseFirst!: () => void;
+  const firstPending = new Promise<void>((resolve) => { releaseFirst = resolve; });
+  const saved = new Map<string, string>();
+  const swapCalls: Array<{ expected: string | null; value: string | null }> = [];
+  const storage: UiPageDrafts = {
+    async read(key) { return saved.get(key) ?? null; },
+    async write(key, value) { if (value === null) saved.delete(key); else saved.set(key, value); },
+    async compareAndSwap(key, expected, value) {
+      swapCalls.push({ expected, value });
+      call += 1;
+      if (call === 1) {
+        // Write #1 ("A") stalls, then fails with a transient error AFTER writes #2 and #3 have been queued.
+        await firstPending;
+        throw new Error("transient write #1 failure");
+      }
+      // Writes #2, #3, #4 succeed cleanly on the storage backend.
+      if (value === null) saved.delete(key); else saved.set(key, value);
+      return true;
+    },
+  };
+
+  const store = new DraftStore(storage);
+  const w1 = store.write("k", "A");
+  const w2 = store.write("k", "B");
+  const w3 = store.write("k", "A");
+
+  // Wait for w2 and w3 to complete first while w1 is still pending, then let w1 fail late!
+  await Promise.all([w2, w3]);
+  releaseFirst();
+  await assert.rejects(w1, /transient write #1 failure/);
+
+  // Because w1 used token #1 while #latest holds token #3, w1's late failure MUST NOT roll `bases` back to `null`!
+  // Write #4 ("C") must therefore expect `"A"` (from w3), not `null`.
+  await store.write("k", "C");
+  assert.equal(swapCalls.at(-1)?.expected, JSON.stringify("A"), "bases was not rolled back by stale ABA write #1");
+  assert.equal(saved.get("k"), JSON.stringify("C"));
 });

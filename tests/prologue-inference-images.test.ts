@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { createPrologueNodeAdapter, isDispatchRefusal, type PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64");
 // The request body the fixture model received: Anthropic image blocks carry the base64 in source.data, OpenAI ones in a data URL.
@@ -35,7 +36,7 @@ async function fixture(run: (f: {
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.input-images.test", appVersion: "1.0.0" }, storageRoot: storage }).catch(async error => {
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.input-images.test", appVersion: "1.0.0" }, storageRoot: storage, modelConfiguration: async () => { throw new Error("unused"); } }).catch(async error => {
     server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); await rm(home, { recursive: true, force: true }); throw error;
   });
   const input = (extra: Partial<PrologueTextInput> = {}): PrologueTextInput => ({ protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/chat/completions`,
@@ -65,6 +66,22 @@ test("original images use both Prologue protocols, preserve source/order and rel
   }
 }));
 
+// Decision 70 / D-34: the clock ends only the wait for an answer. An answer that came back is kept though the clock runs out while the
+// last checks run; a cancellation at that same point still drops it (C-09).
+test("an answer that came back survives its clock running out during the last checks; a cancellation there still drops it", { timeout: 30_000 }, async () => fixture(async f => {
+  const late = (stop?: AbortController) => f.input({ timeout_ms: 1_500, beforeDispatch: async () => {
+    if (!f.requests.length) return;
+    stop?.abort(new Error("cancelled by the person"));
+    await new Promise(resolve => setTimeout(resolve, 2_000));
+  } });
+  const kept = await f.adapter.inference.completeTextResult(late());
+  assert.deepEqual([kept.state, kept.value], ["completed", "image result"]);
+  f.requests.length = 0;
+  const stop = new AbortController();
+  await assert.rejects(f.adapter.inference.completeTextResult({ ...late(stop), signal: stop.signal }), /cancelled by the person/);
+  assert.deepEqual(await f.staged(), []);
+}));
+
 // BL-355: the vendored Prologue's placeholders had no end, so "…-1" was the start of "…-10" and every call from the 11th image on was refused whole.
 test("50 original images from one folder are one call: each reaches the model exactly once, in order", { timeout: 60_000 }, async () => fixture(async f => {
   const pictures = Array.from({ length: 50 }, (_, index) => Buffer.concat([png, Buffer.from([index])]));
@@ -83,10 +100,10 @@ test("50 original images from one folder are one call: each reaches the model ex
   }
 }));
 
-test("invalid structured output retains the execution receipt and destroys image bytes", async () => fixture(async f => {
-  await assert.rejects(f.adapter.inference.completeTextResult(f.input({ structured: { mode: "local", schema: { type: "object" } } })), (error: any) => {
-    assert.equal(error.code, "MODEL_STRUCTURED_INVALID"); assert.equal(error.execution.state, "failed"); assert.equal(error.execution.usage[0]?.output.tokens, 2); return true;
-  });
+test("an answer that fails the requested structure is kept as the model gave it, with its usage, and image bytes are destroyed (decision 70)", async () => fixture(async f => {
+  const kept = await f.adapter.inference.completeTextResult(f.input({ structured: { schema: { type: "object" } } }));
+  assert.equal(kept.kept, "structure_invalid"); assert.equal("structured" in kept, false); assert.ok(kept.value.trim(), "the model's own text");
+  assert.equal(kept.usage[0]?.output.tokens, 2);
   assert.equal(f.requests.length, 1); assert.deepEqual(await f.staged(), []);
 }));
 
@@ -94,8 +111,8 @@ test("intake rejects false image types, path escapes, symlinks and the runtime's
   await writeFile(join(f.root, "fake.png"), "not an image"); await writeFile(join(f.home, "outside.png"), png);
   await symlink(join(f.home, "outside.png"), join(f.root, "escape.png"));
   const tooLarge = Buffer.alloc(32 * 1024 * 1024 + 1); png.copy(tooLarge); await writeFile(join(f.root, "large.png"), tooLarge);
-  for (const relative_path of ["fake.png", "../outside.png", "escape.png", "large.png"]) {
-    await assert.rejects(f.adapter.inference.completeTextResult(f.input({ images: [{ root_path: f.root, relative_path: "one.png" }, { root_path: f.root, relative_path }] })));
+  for (const [relative_path, code] of [["fake.png", "agent.inference.image_format"], ["../outside.png", "ROOT_PATH_DENIED"], ["escape.png", "ROOT_PATH_DENIED"], ["large.png", "agent.inference.image_limit"]]) {
+    await assert.rejects(f.adapter.inference.completeTextResult(f.input({ images: [{ root_path: f.root, relative_path: "one.png" }, { root_path: f.root, relative_path }] })), { code });
     assert.deepEqual(await f.staged(), []); assert.equal(f.requests.length, 0);
   }
   // No count of the Host's own: fifty-one pictures go out in one request.

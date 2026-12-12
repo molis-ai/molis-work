@@ -1,8 +1,8 @@
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
-import { ASSISTANT_INSTALL_ID, ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentMemorySourceRef, AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_STORE_NAME, AssistantStore, type MemorySourceOwner, memorySources } from "@molis-ai/molis-work-app-local-host";
 import type { MemoryCaller, MemoryService } from "@molis-ai/molis-work-service-memory";
@@ -14,7 +14,7 @@ export const evaluationPerson = (project_id: string | null, current_scene = "com
   actor_id: EVALUATION_ACTOR, project_id, consumer: "ui" as const, person: true, current_scene, purpose: "management" as const,
 });
 export function evaluationOwner(scene: "coding" | "assistant", project: string | null) {
-  return { actor_id: EVALUATION_ACTOR, project_id: project ?? ASSISTANT_PERSONAL_OWNER,
+  return { actor_id: EVALUATION_ACTOR, project_id: project ?? PERSONAL_SPACE_PROJECT_ID,
     plugin_id: scene === "coding" ? EVALUATION_CODING : ASSISTANT_PLUGIN_ID,
     install_id: scene === "coding" ? "evaluation-coding-install" : ASSISTANT_INSTALL_ID };
 }
@@ -59,8 +59,8 @@ export async function evaluationOriginals(home: string, ownerFor: () => MemorySo
         const session = await adapter.createSession({ ...owner, workspace: "none", role_id: "reader", title: "Evaluation source" });
         let workId: string | undefined;
         if (scene === "assistant") {
-          const work = store.create({ actor_id: owner.actor_id, title: "Evaluation source", scope: project ? { kind: "project", project_id: project } : { kind: "personal" },
-            ...(project ? { project_ref: { project_id: project, storage_key: `evaluation:${project}` } } : {}), origin: null });
+          const work = store.create({ actor_id: owner.actor_id, title: "Evaluation source", scope: owner.project_id,
+            project_ref: { project_id: owner.project_id, storage_key: `evaluation:${owner.project_id}` }, origin: null });
           store.update(owner.actor_id, work.work_id, null, { session_id: session.session_id }); workId = work.work_id;
         }
         const input_id = randomUUID(), occurred_at = now();

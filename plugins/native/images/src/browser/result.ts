@@ -23,6 +23,21 @@ const heading = (page: ImagesPage, job: ImageJob): HTMLElement => {
   return row;
 };
 
+// Each reason names its key in full so the page's words can be checked; a reason this page does not know reads as the general failure.
+const failureText = (reason: string): string => {
+  switch (reason) {
+    case "interrupted": return uiText.text("images.failure.interrupted");
+    case "timeout": return uiText.text("images.failure.timeout");
+    case "no_image": return uiText.text("images.failure.no_image");
+    case "invalid_image": return uiText.text("images.failure.invalid_image");
+    case "invalid_url": return uiText.text("images.failure.invalid_url");
+    case "connection_changed": return uiText.text("images.failure.connection_changed");
+    case "provider_failed": return uiText.text("images.failure.provider_failed");
+    case "runtime_unavailable": return uiText.text("images.failure.runtime_unavailable");
+    default: return uiText.text("images.failure.failed");
+  }
+};
+
 const statusPanel = (page: ImagesPage, job: ImageJob): HTMLElement => {
   const { s } = page;
   const panel = text("div", "", "images-status-panel");
@@ -30,7 +45,7 @@ const statusPanel = (page: ImagesPage, job: ImageJob): HTMLElement => {
   const message = job.status === "running" ? uiText.text("images.status.waiting")
     : job.status === "cancelled" ? uiText.text("images.status.cancelled-help")
     : job.status === "interrupted" ? uiText.text("images.status.interrupted-help")
-    : job.error || uiText.text("images.error.no-image");
+    : failureText(job.error);
   panel.append(text("p", message));
   if (job.status === "running") {
     panel.append(text("small", uiText.text("images.status.cancel-warning")));
@@ -51,14 +66,14 @@ const shelfButton = (page: ImagesPage, job: ImageJob, item: GeneratedImage): HTM
     try {
       const saved = await page.request<{ item: { item_id: string; name: string }; surface?: string; subject_kind?: string }>("POST",
         `/jobs/${encodeURIComponent(job.id)}/images/${encodeURIComponent(item.id)}/shelf`, { filename: fileNameOf(page, job, item) });
-      const { item: kept, surface, subject_kind } = saved;
-      // The card says where the copy went; its 打开 opens it at the receive provider's declared surface.
-      const received = { kind: subject_kind || "received_item", id: kept.item_id, project_id: null };
-      window.dispatchEvent(new CustomEvent("molis:placement-result", { detail: { verb: "received", title: kept.name, object: received,
-        ...(surface ? { open: { surface, id: kept.item_id, project_id: null } } : {}),
+      const { item: kept, surface } = saved;
+      // The card says where the copy went; its 打开 opens it at the receive provider's declared surface. A Shelf entry is Home-level
+      // content, not an object placed in a partition, so the card names no placed object.
+      window.dispatchEvent(new CustomEvent("molis:placement-result", { detail: { verb: "received", title: kept.name,
+        ...(surface ? { open: { surface, id: kept.item_id, project_id: page.projectId() } } : {}),
         note: `${uiText.text("images.result.from-source", { source: `${uiText.text("images.page.title")} · ${firstCharacters(job.prompt, 40)}` })} · ${uiText.text("images.result.you-can-use-it-in-a-project")}` } }));
     } catch (error) { page.say(messageOf(error) || uiText.text("images.error.shelf"), true); }
-    finally { page.life.timeout(() => { keep.disabled = false; }, 1200); }
+    finally { keep.disabled = false; }
   });
   return keep;
 };
@@ -101,6 +116,6 @@ export function paintResult(page: ImagesPage, job: ImageJob | undefined): void {
   for (const item of job.images || []) el.result.append(figureFor(page, job, item, signature));
   el.result.append(text("p", job.prompt, "images-result-prompt"));
   if (job.size || job.aspect_ratio) {
-    el.result.append(text("p", `${job.api_format === "gemini" ? uiText.text("images.result.ratio") : uiText.text("images.result.size")} · ${job.aspect_ratio || job.size}`, "images-result-meta"));
+    el.result.append(text("p", `${job.api_format === "gemini-images" ? uiText.text("images.result.ratio") : uiText.text("images.result.size")} · ${job.aspect_ratio || job.size}`, "images-result-meta"));
   }
 }

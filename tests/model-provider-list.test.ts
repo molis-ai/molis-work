@@ -6,7 +6,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { listProviderModels, modelListRequest, readModelList } from "@molis-ai/molis-work-service-agent-host";
+import { listProviderModels, modelListRequest, readModelListPage } from "@molis-ai/molis-work-service-agent-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
 // ASC-56: the settings page asks a model service for its models (spec assistant-service-connections §13.2, PF-A04).
@@ -18,7 +18,7 @@ const listen = async (server: Server) => {
   return `http://127.0.0.1:${address.port}`;
 };
 
-test("ASC-56 每种格式按自己的地址和头要列表，读出去重、排序、有上限的模型名", async () => {
+test("ASC-56 每种格式按自己的地址和头要列表，读出去重、排序的模型名", async () => {
   const anthropic = modelListRequest("https://api.anthropic.com/", "anthropic-messages", "k-anthropic");
   assert.equal(anthropic.url.href, "https://api.anthropic.com/v1/models?limit=1000");
   assert.equal(anthropic.headers["x-api-key"], "k-anthropic");
@@ -32,14 +32,16 @@ test("ASC-56 每种格式按自己的地址和头要列表，读出去重、排�
     assert.throws(() => modelListRequest(bad, "anthropic-messages", "k"), (error: { code?: string }) => error.code === "agent.model_list.invalid_url");
   }
   assert.equal(modelListRequest("http://127.0.0.1:11434/v1", "openai-chat-completions", "k").url.href, "http://127.0.0.1:11434/v1/models");
+  // BLIND-18 / D-30: a model served on this machine is asked without a key, and the request names none.
+  assert.deepEqual(modelListRequest("http://127.0.0.1:11434/v1", "openai-chat-completions", "").headers, { accept: "application/json" });
+  assert.equal("x-api-key" in modelListRequest("http://127.0.0.1:1234", "anthropic-messages", "").headers, false);
 
-  const listed = readModelList(JSON.stringify({ data: [
+  const listed = await listProviderModels({ base_url: "https://example.com", api_format: "openai-chat-completions", api_key: "k" }, { send: async () => ({ status: 200, body: JSON.stringify({ data: [
     { id: "b-model", display_name: "B" }, { id: "a-model" }, { id: "b-model" }, { id: "" }, { id: 7 }, null, { id: "c", display_name: "c" },
-  ] }));
+  ] }) }) });
   assert.deepEqual(listed, [{ model_id: "a-model" }, { model_id: "b-model", display_name: "B" }, { model_id: "c" }]);
-  assert.equal(readModelList(JSON.stringify({ data: Array.from({ length: 700 }, (_, index) => ({ id: `m-${String(index).padStart(3, "0")}` })) })).length, 500);
-  assert.throws(() => readModelList("<html>"), (error: { code?: string }) => error.code === "agent.model_list.response_invalid");
-  assert.throws(() => readModelList(JSON.stringify({ models: [] })), (error: { code?: string }) => error.code === "agent.model_list.response_invalid");
+  assert.throws(() => readModelListPage("<html>"), (error: { code?: string }) => error.code === "agent.model_list.response_invalid");
+  assert.throws(() => readModelListPage(JSON.stringify({ models: [] })), (error: { code?: string }) => error.code === "agent.model_list.response_invalid");
 
   const answers: Array<[number, string]> = [[401, "agent.model_list.key_rejected"], [403, "agent.model_list.key_rejected"], [404, "agent.model_list.unsupported"],
     [405, "agent.model_list.unsupported"], [429, "agent.model_list.rate_limited"], [500, "agent.model_list.provider_failed"], [302, "agent.model_list.provider_failed"]];
@@ -47,6 +49,74 @@ test("ASC-56 每种格式按自己的地址和头要列表，读出去重、排�
     await assert.rejects(listProviderModels({ base_url: "https://example.com", api_format: "anthropic-messages", api_key: "secret-key-value" },
       { send: async () => ({ status, body: "" }) }), (error: { code?: string; message: string }) => error.code === code && !error.message.includes("secret-key-value"));
   }
+});
+
+test("ASC-56 服务分页时取完每一页，不设条数上限；没说还有下一页就不再取；游标指回已取过的页就报错", async () => {
+  const ids = (from: number, count: number) => Array.from({ length: count }, (_, index) => ({ id: `m-${String(from + index).padStart(4, "0")}`, display_name: `${"名".repeat(300)}${from + index}` }));
+  const pages = [ids(0, 1000), ids(1000, 1000), ids(2000, 3)];
+  const asked: URL[] = [];
+  const listed = await listProviderModels({ base_url: "https://example.com", api_format: "anthropic-messages", api_key: "k" }, { send: async ({ url }) => {
+    asked.push(url);
+    const index = asked.length - 1, data = pages[index];
+    return { status: 200, body: JSON.stringify({ data, has_more: index < pages.length - 1, first_id: data[0].id, last_id: data.at(-1)?.id }) };
+  } });
+  assert.deepEqual(asked.map((url) => url.searchParams.get("after_id")), [null, pages[0].at(-1)?.id, pages[1].at(-1)?.id]);
+  assert.equal(listed.length, pages.flat().length, "every page's models come back, none dropped");
+  assert.equal(listed.at(-1)?.model_id, pages[2].at(-1)?.id);
+  assert.equal(listed[0].display_name, pages[0][0].display_name, "a provider's long display name comes back whole");
+
+  // An OpenAI-style list pages with `after`, falling back to the last entry when the page names no `last_id`.
+  const openaiAsked: URL[] = [];
+  const openai = await listProviderModels({ base_url: "https://example.com/v1", api_format: "openai-chat-completions", api_key: "k" }, { send: async ({ url }) => {
+    openaiAsked.push(url);
+    return { status: 200, body: JSON.stringify(openaiAsked.length === 1 ? { data: [{ id: "x-1" }, { id: "x-2" }], has_more: true } : { data: [{ id: "x-3" }], has_more: false }) };
+  } });
+  assert.deepEqual(openaiAsked.map((url) => url.searchParams.get("after")), [null, "x-2"]);
+  assert.deepEqual(openai.map((model) => model.model_id), ["x-1", "x-2", "x-3"]);
+
+  // Looks like paging but is not: a `last_id` without `has_more: true` ends the list after one request.
+  let sent = 0;
+  await listProviderModels({ base_url: "https://example.com", api_format: "anthropic-messages", api_key: "k" }, { send: async () => {
+    sent += 1;
+    return { status: 200, body: JSON.stringify({ data: [{ id: "only" }], has_more: "true", last_id: "only" }) };
+  } });
+  assert.equal(sent, 1);
+
+  // A cursor that points back at a page already asked for is a broken answer, not a reason to ask forever.
+  await assert.rejects(listProviderModels({ base_url: "https://example.com", api_format: "anthropic-messages", api_key: "k" }, {
+    send: async () => ({ status: 200, body: JSON.stringify({ data: [{ id: "loop" }], has_more: true, last_id: "loop" }) }),
+  }), (error: { code?: string; details?: { reason?: string } }) => error.code === "agent.model_list.response_invalid" && error.details?.reason === "paging");
+  // A later page refused by the service is refused like the first.
+  let call = 0;
+  await assert.rejects(listProviderModels({ base_url: "https://example.com", api_format: "anthropic-messages", api_key: "k" }, {
+    send: async () => (call += 1) === 1 ? { status: 200, body: JSON.stringify({ data: [{ id: "a" }], has_more: true, last_id: "a" }) } : { status: 429, body: "" },
+  }), (error: { code?: string }) => error.code === "agent.model_list.rate_limited");
+});
+
+test("a slow provider list arrives intact, and a separate caller can cancel its own read", async t => {
+  const elapsed = new AbortController(), person = new AbortController();
+  t.mock.method(AbortSignal, "timeout", () => elapsed.signal);
+  let arrived = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const server = createServer(async (_request, response) => {
+    arrived.resolve();
+    await release.promise;
+    response.end(JSON.stringify({ data: [{ id: "late-model" }] }));
+  });
+  const base_url = await listen(server);
+  t.after(() => { release.resolve(); server.closeAllConnections(); server.close(); });
+  const input = { base_url, api_format: "openai-chat-completions" as const, api_key: "" };
+  const late = listProviderModels(input);
+  await arrived.promise;
+  arrived = Promise.withResolvers<void>();
+  const cancelled = listProviderModels(input, { signal: person.signal });
+  await arrived.promise;
+  const refused = assert.rejects(cancelled, { name: "AbortError" });
+  person.abort();
+  await refused;
+  elapsed.abort();
+  release.resolve();
+  assert.deepEqual((await late).map(model => model.model_id), ["late-model"]);
 });
 
 test("ASC-56 设置页取模型：填的密钥、已存的连接都能取；已存密钥去它绑定的地址或本人在表单上改的地址，别处在用就拒；什么都不写", async () => {
@@ -78,7 +148,7 @@ test("ASC-56 设置页取模型：填的密钥、已存的连接都能取；已�
     assert.equal(seen.length, 0);
 
     // D0276: a list with no key or an unknown connection rejects without creating or changing the registry.
-    const registryPath = path.join(root, "home", "connectors", "connectors.db");
+    const registryPath = path.join(root, "home", "home", "home.db");
     const registrySnapshot = () => existsSync(registryPath) ? readFileSync(registryPath) : null;
     const registryBefore = registrySnapshot();
     for (const form of [{ base_url: serviceA, api_format: "anthropic-messages" },
@@ -176,4 +246,47 @@ test("ASC-56 设置页取模型：填的密钥、已存的连接都能取；已�
     for (const server of [first, second, web]) if (server.listening) await new Promise<void>((resolve) => server.close(() => resolve()));
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("discovery reads a streaming body past the old deadline and still stops on caller cancellation", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.method(AbortSignal, "timeout", (ms: number) => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), ms);
+    return controller.signal;
+  });
+  const opened = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  t.mock.method(globalThis, "fetch", async (_url: URL, init: RequestInit) => {
+    const signal = init.signal!;
+    return new Response(new ReadableStream<Uint8Array>({
+      async start(stream) {
+        stream.enqueue(Buffer.from('{"data":['));
+        opened.resolve();
+        await release.promise;
+        if (signal.aborted) { stream.error(signal.reason); return; }
+        stream.enqueue(Buffer.from('{"id":"last"}]}'));
+        stream.close();
+      },
+    }));
+  });
+  const ask = { base_url: "https://models.example", api_format: "openai-chat-completions", api_key: "" } as const;
+  const pending = listProviderModels(ask);
+  await opened.promise;
+  t.mock.timers.tick(60_000);
+  release.resolve();
+  assert.deepEqual(await pending, [{ model_id: "last" }]);
+
+  const reading = Promise.withResolvers<void>(), cancelled = new AbortController();
+  t.mock.method(globalThis, "fetch", async (_url: URL, init: RequestInit) => new Response(new ReadableStream({
+    pull(stream) {
+      reading.resolve();
+      return new Promise<void>(resolve => init.signal!.addEventListener("abort", () => { stream.error(init.signal!.reason); resolve(); }, { once: true }));
+    },
+  })));
+  const stopped = listProviderModels(ask, { signal: cancelled.signal });
+  await reading.promise;
+  const reason = new Error("closed settings");
+  cancelled.abort(reason);
+  await assert.rejects(stopped, error => error === reason);
 });

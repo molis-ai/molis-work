@@ -60,9 +60,8 @@ export interface FragmentTarget {
   readonly role?: FragmentRole;
   /** For `object` targets (several objects selected): which object this part is. */
   readonly ref?: { readonly kind: string; readonly id: string; readonly version?: string | number; readonly title?: string };
-  /** Bounded text of this part; `truncated` says it was cut. */
+  /** The text of this part, whole as the person selected it (decision 91). */
   readonly text: string;
-  readonly truncated?: boolean;
 }
 
 export interface FragmentOffersInput {
@@ -99,7 +98,7 @@ export interface FragmentOfferChoice {
   readonly apply: FragmentApply;
   /** One plain sentence a judgment reads to tell this choice from the others. */
   readonly hint: string;
-  readonly action: Pick<ActionReference, "capability_id" | "version">;
+  readonly action: Pick<ActionReference, "capability_id">;
   readonly granularities?: readonly FragmentGranularity[];
   readonly roles?: readonly FragmentRole[];
   /** Offered only when the object belongs to an object of one of these kinds (`belongs_to.kind`); omitted, whatever it belongs to. */
@@ -109,11 +108,11 @@ export interface FragmentOfferChoice {
 }
 
 const id = { type: "string", minLength: 1 } as const;
-const text = { type: "string", maxLength: 4000 } as const;
-const OBJECT_REF_SCHEMA = { type: "object", properties: { kind: id, id, version: { type: ["string", "integer"] }, title: { type: "string", maxLength: 200 } }, required: ["kind", "id"] } as const;
+const text = { type: "string" } as const;
+const OBJECT_REF_SCHEMA = { type: "object", properties: { kind: id, id, version: { type: ["string", "integer"] }, title: { type: "string" } }, required: ["kind", "id"] } as const;
 const TARGET_SCHEMA = {
   type: "object",
-  properties: { kind: { enum: ["text_range", "block", "object"] }, role: { enum: [...FRAGMENT_ROLES] }, text, truncated: { type: "boolean" },
+  properties: { kind: { enum: ["text_range", "block", "object"] }, role: { enum: [...FRAGMENT_ROLES] }, text,
     ref: OBJECT_REF_SCHEMA },
   required: ["kind", "text"],
 } as const;
@@ -125,14 +124,14 @@ export const FRAGMENT_OFFERS_INPUT_SCHEMA = {
       properties: {
         object: OBJECT_REF_SCHEMA,
         granularity: { enum: [...FRAGMENT_GRANULARITIES] },
-        targets: { type: "array", minItems: 1, maxItems: 8, items: TARGET_SCHEMA },
-        heading_path: { type: "array", maxItems: 6, items: { type: "string", maxLength: 200 } },
-        belongs_to: { type: "object", properties: { plugin_id: { ...id, maxLength: 120 }, kind: { ...id, maxLength: 120 }, id: { ...id, maxLength: 200 }, title: { type: "string", maxLength: 200 } },
+        targets: { type: "array", minItems: 1, items: TARGET_SCHEMA },
+        heading_path: { type: "array", items: { type: "string" } },
+        belongs_to: { type: "object", properties: { plugin_id: id, kind: id, id: id, title: { type: "string" } },
           required: ["plugin_id", "kind", "id", "title"] },
       },
       required: ["object", "granularity", "targets"],
     },
-    request_id: { ...id, maxLength: 200 },
+    request_id: id,
   },
   required: ["fragment", "request_id"],
 } as const;
@@ -144,12 +143,12 @@ export const FRAGMENT_OFFERS_OUTPUT_SCHEMA = {
       items: {
         type: "object",
         properties: {
-          offer_id: id, title: { ...id, maxLength: 120 },
+          offer_id: id, title: id,
           action: ACTION_REFERENCE_SCHEMA,
           input: {},
-          summary: { type: "string", maxLength: 600 },
-          editable: { type: "array", maxItems: 20, items: id },
-          missing: { type: "array", maxItems: 10, items: { type: "object", properties: { field: id, question: { type: "string", minLength: 1, maxLength: 200 } }, required: ["field", "question"] } },
+          summary: { type: "string" },
+          editable: { type: "array", items: id },
+          missing: { type: "array", items: { type: "object", properties: { field: id, question: { type: "string", minLength: 1 } }, required: ["field", "question"] } },
         },
         required: ["offer_id", "title", "action", "input"],
       },
@@ -158,9 +157,9 @@ export const FRAGMENT_OFFERS_OUTPUT_SCHEMA = {
   required: ["offers"],
 };
 
-export function defineFragmentOffersAction(capabilityId: string, version: number, kinds: string[], title: string, permissions: string[],
+export function defineFragmentOffersAction(capabilityId: string, kinds: string[], title: string, permissions: string[],
   choices: readonly FragmentOfferChoice[], scope: "project" | "home" = "project"): ActionDefinition<FragmentOffersInput, { offers: FragmentActionOffer[] }> {
-  return { capability_id: capabilityId, version: version, operation: "query", action: { title, description: "按选中的片段准备本插件真实动作的完整参数；不会执行这些动作。", kind: "query", effect: "read", scope, scheduling: "concurrent",
+  return { capability_id: capabilityId, operation: "query", action: { title, description: "按选中的片段准备本插件真实动作的完整参数；不会执行这些动作。", kind: "query", effect: "read", scope, scheduling: "concurrent",
     permissions, audiences: ["user", "agent", "workflow", "mcp", "plugin"], subject_kinds: kinds, fragment_offer_choices: choices,
     input_type: FRAGMENT_OFFERS_INPUT_TYPE, output_type: FRAGMENT_OFFERS_OUTPUT_TYPE, input_schema: inputSchemaFor<FragmentOffersInput>()(FRAGMENT_OFFERS_INPUT_SCHEMA), output_schema: FRAGMENT_OFFERS_OUTPUT_SCHEMA } };
 }

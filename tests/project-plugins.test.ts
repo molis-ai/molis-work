@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 import { MolisWorkLocalHost, projectActionAvailability, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
@@ -43,26 +44,26 @@ test("Project plugin HTTP persists only the selected project, rejects unauthoriz
     method: "POST", headers: { origin, "content-type": "application/json", "x-molis-work-control-token": authorized ? token : "invalid",
       "x-molis-work-idempotency-key": `add-plugin-${++sequence}` }, body: JSON.stringify({ plugin_id: plugin, expected_revision: await projectPluginRevisionAt(origin, projectId === "missing" ? second.project_id : projectId) }),
   });
-  assert.deepEqual(catalog.listProjectPlugins(first.project_id), ["schedule"]);
-  assert.equal((await add(second.project_id, "inbox", false)).status, 403);
-  assert.deepEqual(catalog.listProjectPlugins(second.project_id), ["schedule"]);
+  assert.deepEqual(catalog.listProjectPlugins(first.project_id), [builtinPluginUuid("schedule")]);
+  assert.equal((await add(second.project_id, builtinPluginUuid("inbox"), false)).status, 403);
+  assert.deepEqual(catalog.listProjectPlugins(second.project_id), [builtinPluginUuid("schedule")]);
   assert.equal((await add(second.project_id, "unknown")).status, 400);
-  assert.equal((await add("missing", "inbox")).status, 404);
+  assert.equal((await add("missing", builtinPluginUuid("inbox"))).status, 404);
   for (let attempt = 0; attempt < 2; attempt++) {
-    const response = await add(second.project_id, "inbox");
+    const response = await add(second.project_id, builtinPluginUuid("inbox"));
     assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { project_id: second.project_id, plugins: ["inbox", "schedule"], revision: await projectPluginRevisionAt(origin, second.project_id) });
+    assert.deepEqual(await response.json(), { project_id: second.project_id, plugins: ["inbox", "schedule"].map(builtinPluginUuid).sort(), revision: await projectPluginRevisionAt(origin, second.project_id) });
   }
-  assert.deepEqual(catalog.listProjectPlugins(first.project_id), ["schedule"]);
+  assert.deepEqual(catalog.listProjectPlugins(first.project_id), [builtinPluginUuid("schedule")]);
   await host.configurePersonalPlanning(homeDirectory, withMolisWorkProjectCatalog)({ homeDirectory }, reopened => {
-    assert.deepEqual(reopened.listProjectPlugins(second.project_id), ["inbox", "schedule"]);
+    assert.deepEqual(reopened.listProjectPlugins(second.project_id), ["inbox", "schedule"].map(builtinPluginUuid).sort());
   });
   const db = openTestSqlite(join(homeDirectory, "projects/catalog.db"), { readonly: true });
   try {
-    assert.equal(db.prepare("SELECT count(*) AS n FROM project_events WHERE project_id = ? AND type = 'project.plugin_added'").get(second.project_id).n, 1);
+    assert.equal((db.prepare("SELECT count(*) AS n FROM project_events WHERE project_id = ? AND type = 'project.plugin_added'").get(second.project_id) as { n: number }).n, 1);
   } finally { db.close(); }
   const index = await (await fetch(origin + "/api/settings/project-plugins")).json();
-    assert.deepEqual(index.projects.find((item: { project_id: string }) => item.project_id === second.project_id).plugins, ["inbox", "schedule"]);
+    assert.deepEqual(index.projects.find((item: { project_id: string }) => item.project_id === second.project_id).plugins, ["inbox", "schedule"].map(builtinPluginUuid).sort());
 });
 
 test("Adding Feed also enables Inbox, Inbox can be added alone, and repeats stay idempotent", async t => {
@@ -86,28 +87,28 @@ test("Adding Feed also enables Inbox, Inbox can be added alone, and repeats stay
       "x-molis-work-idempotency-key": `add-plugin-${++sequence}` }, body: JSON.stringify({ plugin_id: plugin, expected_revision: await projectPluginRevisionAt(origin, projectId) }),
   });
   for (let attempt = 0; attempt < 2; attempt++) {
-    const response = await add(project.project_id, "feed");
+    const response = await add(project.project_id, builtinPluginUuid("feed"));
     assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { project_id: project.project_id, plugins: ["feed", "inbox", "schedule"], revision: await projectPluginRevisionAt(origin, project.project_id) });
+    assert.deepEqual(await response.json(), { project_id: project.project_id, plugins: ["feed", "inbox", "schedule"].map(builtinPluginUuid).sort(), revision: await projectPluginRevisionAt(origin, project.project_id) });
   }
-  assert.deepEqual((await (await add(inboxOnly.project_id, "inbox")).json()).plugins, ["inbox", "schedule"]);
+  assert.deepEqual((await (await add(inboxOnly.project_id, builtinPluginUuid("inbox"))).json()).plugins, ["inbox", "schedule"].map(builtinPluginUuid).sort());
   const feedPage = await (await fetch(`${origin}/projects/${project.project_id}/`)).text();
-  assert.match(feedPage, /data-plugin-id="inbox"[^>]*data-work-surface-open="inbox"/);
+  assert.match(feedPage, /data-work-surface-open="inbox"/);
   assert.doesNotMatch(feedPage, /data-directory-open="inbox"/);
   assert.doesNotMatch(feedPage, /data-directory-panel="inbox"/);
   assert.match(feedPage, /data-work-surface="inbox" data-work-surface-label="Inbox"/);
   assert.doesNotMatch(feedPage, /data-feed-views|data-directory-open="sources"/);
   const inboxOnlyPage = await (await fetch(`${origin}/projects/${inboxOnly.project_id}/`)).text();
-  assert.match(inboxOnlyPage, /data-plugin-id="inbox"/);
-  assert.doesNotMatch(inboxOnlyPage, /data-plugin-id="feed"/);
+  assert.match(inboxOnlyPage, /data-work-surface-open="inbox"/);
+  assert.doesNotMatch(inboxOnlyPage, /data-work-surface-open="feed"/);
   const db = openTestSqlite(join(homeDirectory, "projects/catalog.db"), { readonly: true });
   try {
-    assert.equal(db.prepare("SELECT count(*) AS n FROM project_events WHERE project_id = ? AND type = 'project.plugin_added'").get(project.project_id).n, 2);
+    assert.equal((db.prepare("SELECT count(*) AS n FROM project_events WHERE project_id = ? AND type = 'project.plugin_added'").get(project.project_id) as { n: number }).n, 2);
     assert.deepEqual(
-      db.prepare("SELECT payload_json FROM project_events WHERE project_id = ? AND type = 'project.plugin_added'").all(project.project_id)
-        .map((row: { payload_json: string }) => JSON.parse(row.payload_json).plugin_id)
+      (db.prepare("SELECT payload_json FROM project_events WHERE project_id = ? AND type = 'project.plugin_added'").all(project.project_id) as Array<{ payload_json: string }>)
+        .map(row => JSON.parse(row.payload_json).plugin_id)
         .sort(),
-      ["feed", "inbox"],
+      ["feed", "inbox"].map(builtinPluginUuid).sort(),
     );
   } finally { db.close(); }
 });
@@ -132,46 +133,46 @@ test("Removing a project plugin leaves companions, removing a dependency takes d
     method, headers: { origin, "content-type": "application/json", "x-molis-work-control-token": authorized ? token : "invalid",
       "x-molis-work-idempotency-key": `change-plugin-${++sequence}` }, body: JSON.stringify({ plugin_id: plugin, expected_revision: await projectPluginRevisionAt(origin, projectId === "missing" ? project.project_id : projectId) }),
   });
-  assert.equal((await change("DELETE", project.project_id, "inbox", false)).status, 403);
+  assert.equal((await change("DELETE", project.project_id, builtinPluginUuid("inbox"), false)).status, 403);
   assert.equal((await change("DELETE", project.project_id, "unknown")).status, 400);
-  assert.equal((await change("DELETE", "missing", "inbox")).status, 404);
+  assert.equal((await change("DELETE", "missing", builtinPluginUuid("inbox"))).status, 404);
   // Shelf is a platform part (44B), not a plugin of the project: there is nothing of it to remove. Goals is added and removed like any other plugin.
   const platformPart = await change("DELETE", project.project_id, "shelf");
   assert.equal(platformPart.status, 400, "shelf");
-  assert.equal((await platformPart.json()).code, "catalog.plugin_not_found", "shelf");
-  assert.equal(catalog.listProjectPlugins(project.project_id).includes("goals"), false);
-  assert.equal((await change("POST", project.project_id, "goals")).status, 200);
-  assert.equal(catalog.listProjectPlugins(project.project_id).includes("goals"), true);
-  assert.equal((await change("DELETE", project.project_id, "goals")).status, 200);
-  assert.equal(catalog.listProjectPlugins(project.project_id).includes("goals"), false);
-  assert.equal((await change("POST", project.project_id, "feed")).status, 200);
-  const removedFeed = await change("DELETE", project.project_id, "feed");
+  assert.equal((await platformPart.json()).code, "actions.input_invalid", "shelf");
+  assert.equal(catalog.listProjectPlugins(project.project_id).includes(builtinPluginUuid("goals")), false);
+  assert.equal((await change("POST", project.project_id, builtinPluginUuid("goals"))).status, 200);
+  assert.equal(catalog.listProjectPlugins(project.project_id).includes(builtinPluginUuid("goals")), true);
+  assert.equal((await change("DELETE", project.project_id, builtinPluginUuid("goals"))).status, 200);
+  assert.equal(catalog.listProjectPlugins(project.project_id).includes(builtinPluginUuid("goals")), false);
+  assert.equal((await change("POST", project.project_id, builtinPluginUuid("feed"))).status, 200);
+  const removedFeed = await change("DELETE", project.project_id, builtinPluginUuid("feed"));
   assert.equal(removedFeed.status, 200);
-  assert.deepEqual(await removedFeed.json(), { project_id: project.project_id, plugins: ["inbox", "schedule"], revision: await projectPluginRevisionAt(origin, project.project_id) });
-  assert.equal((await change("POST", project.project_id, "feed")).status, 200);
-  const removedInbox = await change("DELETE", project.project_id, "inbox");
-  assert.deepEqual((await removedInbox.json()).plugins, ["schedule"]);
-  assert.equal((await change("DELETE", project.project_id, "inbox")).status, 200);
+  assert.deepEqual(await removedFeed.json(), { project_id: project.project_id, plugins: ["inbox", "schedule"].map(builtinPluginUuid).sort(), revision: await projectPluginRevisionAt(origin, project.project_id) });
+  assert.equal((await change("POST", project.project_id, builtinPluginUuid("feed"))).status, 200);
+  const removedInbox = await change("DELETE", project.project_id, builtinPluginUuid("inbox"));
+  assert.deepEqual((await removedInbox.json()).plugins, [builtinPluginUuid("schedule")]);
+  assert.equal((await change("DELETE", project.project_id, builtinPluginUuid("inbox"))).status, 200);
   // Batch 108: Todo is no personal plugin any more, hidden per project; it is enabled in a partition and taken out of it like any other.
-  const added = await change("POST", project.project_id, "todo");
+  const added = await change("POST", project.project_id, builtinPluginUuid("todo"));
   assert.equal(added.status, 200);
-  assert.deepEqual(await added.json(), { project_id: project.project_id, plugins: ["schedule", "todo"], revision: await projectPluginRevisionAt(origin, project.project_id) });
-  assert.match(await (await fetch(`${origin}/projects/${project.project_id}/`)).text(), /data-plugin-id="todo"/);
-  const removed = await change("DELETE", project.project_id, "todo");
-  assert.deepEqual(await removed.json(), { project_id: project.project_id, plugins: ["schedule"], revision: await projectPluginRevisionAt(origin, project.project_id) });
-  assert.equal((await change("DELETE", project.project_id, "todo")).status, 200);
-  assert.doesNotMatch(await (await fetch(`${origin}/projects/${project.project_id}/`)).text(), /data-plugin-id="todo"/);
+  assert.deepEqual(await added.json(), { project_id: project.project_id, plugins: ["schedule", "todo"].map(builtinPluginUuid).sort(), revision: await projectPluginRevisionAt(origin, project.project_id) });
+  assert.match(await (await fetch(`${origin}/projects/${project.project_id}/`)).text(), /data-work-surface-open="todo"/);
+  const removed = await change("DELETE", project.project_id, builtinPluginUuid("todo"));
+  assert.deepEqual(await removed.json(), { project_id: project.project_id, plugins: [builtinPluginUuid("schedule")], revision: await projectPluginRevisionAt(origin, project.project_id) });
+  assert.equal((await change("DELETE", project.project_id, builtinPluginUuid("todo"))).status, 200);
+  assert.doesNotMatch(await (await fetch(`${origin}/projects/${project.project_id}/`)).text(), /data-work-surface-open="todo"/);
   // RAC-73: Characters is no plugin since CHR-1: Settings › 角色 is the Host's own section, which no project hides.
   const characters = await change("DELETE", project.project_id, "characters");
   assert.equal(characters.status, 400);
-  assert.equal((await characters.json()).code, "catalog.plugin_not_found");
+  assert.equal((await characters.json()).code, "actions.input_invalid");
   assert.match(await (await fetch(`${origin}/projects/${project.project_id}/`)).text(), /data-settings-section="characters"/, "the section is still there after the refusal");
-  assert.deepEqual(catalog.listProjectPlugins(other.project_id), ["schedule"]);
+  assert.deepEqual(catalog.listProjectPlugins(other.project_id), [builtinPluginUuid("schedule")]);
   const db = openTestSqlite(join(homeDirectory, "projects/catalog.db"), { readonly: true });
   try {
-    assert.equal(db.prepare("SELECT count(*) AS n FROM project_events WHERE project_id = ? AND type = 'project.plugin_removed' AND payload_json LIKE '%todo%'").get(project.project_id).n, 1);
-    assert.equal(db.prepare("SELECT count(*) AS n FROM project_events WHERE project_id = ? AND type = 'project.plugin_added' AND payload_json LIKE '%todo%'").get(project.project_id).n, 1);
-    assert.equal(db.prepare("SELECT count(*) AS n FROM project_events WHERE project_id = ? AND payload_json LIKE '%shelf%'").get(project.project_id).n, 0);
-    assert.equal(db.prepare("SELECT count(*) AS n FROM project_events WHERE project_id = ? AND payload_json LIKE '%characters%'").get(project.project_id).n, 0);
+    const events = db.prepare("SELECT type FROM project_events WHERE project_id = ? AND json_extract(payload_json, '$.plugin_id') = ?");
+    assert.deepEqual(events.all(project.project_id, builtinPluginUuid("todo")).map(row => row.type).sort(), ["project.plugin_added", "project.plugin_removed"]);
+    assert.deepEqual(events.all(project.project_id, "shelf"), []);
+    assert.deepEqual(events.all(project.project_id, "characters"), []);
   } finally { db.close(); }
 });

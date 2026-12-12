@@ -11,7 +11,7 @@ import {
   type PluginEventSubscribeDeclaration, type PluginHostServices, type PluginManifest, type PluginPermissionDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
-  createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, observeReviewSettlements, reviewSettlementForwarder, seedDemoBoard, type AgentWritePlaces, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+  createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, observeReviewSettlements, reviewSettlementForwarder, seedDemoBoard, servicePermission, type AgentWritePlaces, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { currentPluginAction, PluginHostEvents, type PluginHostEventsLifecycle, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
@@ -19,6 +19,8 @@ import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { deferred } from "./fixtures/home-runtime.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 
 // S-54: a host event (X-6) goes only to the installation it is addressed to — for `host.review.settled@1`, the one that asked for
 // the review — or, for a broadcast such as `host.workspace.changed@1`, to each installation of the project that holds the type's
@@ -34,10 +36,10 @@ const OWNER: ActionCallContext = { actor_id: "owner", project_id: DEMO_PROJECT_I
 
 function manifestFor(pluginId: string, subscribes: PluginEventSubscribeDeclaration[], actions: ActionDefinition[] = [],
   permissions: PluginPermissionDeclaration[] = []): PluginManifest {
-  return { plugin_uuid: pluginId, version: "1.0.0", name: pluginId, kind: "app",
-    publisher: { publisher_id: "molis", signature: `probe-${pluginId.split(".").at(-1)}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions, capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
-    events: { publishes: [{ event_type_id: `${pluginId}.noted`, type_version: 1 }], subscribes }, actions, upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } };
+  return { plugin_uuid: pluginId, name: pluginId, kind: "app",
+    publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    permissions, capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    events: { publishes: [{ event_type_id: `${pluginId}.noted`, type_version: 1 }], subscribes }, actions };
 }
 
 /**
@@ -45,7 +47,7 @@ function manifestFor(pluginId: string, subscribes: PluginEventSubscribeDeclarati
  * activation asked with (PG-009), so an authority taken from it stops holding once it stops, is disabled or reinstalled.
  */
 function probe(pluginId: string, subscribes: PluginEventSubscribeDeclaration[], permissions: PluginPermissionDeclaration[] = []) {
-  const settleNow: ActionDefinition<{ review_id: string }, boolean> = { capability_id: `${pluginId}.settle-now`, version: 1, operation: "command",
+  const settleNow: ActionDefinition<{ review_id: string }, boolean> = { capability_id: `${pluginId}.settle-now`, operation: "command",
     action: { scope: "project", audiences: ["user"], permissions: [], subject_kinds: [], title: "结算一项审查", description: "结算一项审查",
       kind: "operation", effect: "local_write", input_schema: { type: "object", required: ["review_id"], properties: { review_id: { type: "string" } } },
       output_schema: { type: "boolean" } } };
@@ -84,12 +86,15 @@ async function platform(t: TestContext, extra: ReturnType<typeof probe>[] = [], 
   const home = mkdtempSync(join(tmpdir(), "host-events-")), file = join(home, "project.db");
   seedDemoBoard(file);
   const store = new LocalProjectDatabase(file), actions = pluginActions(store, DEMO_PROJECT_ID), privateStorage = new SqlitePluginPrivateStorage(store.db);
+  // What each plugin holds is the person's switch in the permission service, as the Host's Runtime asks it (perm-11b).
+  const permissions = testPermissionService();
   const ports = { db: store.db, appendEvent: (event: Parameters<LocalProjectDatabase["appendEvent"]>[0]) => store.appendEvent(event),
     eventCursor: (projectId: string) => store.eventCursor(projectId) };
   const running = createPluginPlatform({ actions, project_id: DEMO_PROJECT_ID, actor_id: "tester", db: store.db, journal: store,
     artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(),
-    privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest), home: null });
-  const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store }), forwarder = reviewSettlementForwarder(running.hostEvents);
+    privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest), home: null,
+    servicePermits: servicePermission(() => permissions, DEMO_PROJECT_ID) });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }), forwarder = reviewSettlementForwarder(running.hostEvents);
   queue.observe(review => queue.registerDecisionHandler(review.review_id, async (_input, commit) => commit()));
   forwarder.update(listener => observeReviewSettlements(queue, DEMO_PROJECT_ID, listener, places));
   const failures: PluginEventDeliveryFailure[] = [];
@@ -123,7 +128,9 @@ async function platform(t: TestContext, extra: ReturnType<typeof probe>[] = [], 
     return reviewId;
   };
   const settled = async () => { await running.hostEvents.drain(); };
-  return { running, queue, asker, bystander, deaf, request, ask, settled, failures, installOf, client: actions.client, db: store.db };
+  /** The person switching one permission of a plugin off or back on in the permission service. */
+  const setService = (pluginId: string, permission: string, enabled: boolean) => setServiceSwitch(permissions, pluginId, DEMO_PROJECT_ID, permission, enabled);
+  return { running, queue, asker, bystander, deaf, request, ask, settled, failures, installOf, setService, client: actions.client, db: store.db };
 }
 
 test("X6-01 S-54 a settled review goes only to the installation that asked for it, never to another subscriber or another project", async t => {
@@ -429,22 +436,19 @@ test("X6-05 S-54 a workspace change is not kept for a stopped, disabled or reins
 
 test("X6-08 S-54 a workspace change goes only to a subscriber that holds workspace:read, declared and granted", async t => {
   const watching = watcher(W), switchedOff = watcher(V);
-  const { running, queue, asker, ask, settled, installOf } = await platform(t, [watching, switchedOff]);
-  // An installation that no longer holds it (only the Runtime's own grant() takes a declared permission away now): still declared, not granted.
-  const off = installOf(V).install_id;
-  await running.runtime.stop(off);
-  running.runtime.grant(off, []);
-  await running.runtime.start(off);
-  assert.deepEqual(installOf(V).grants, []);
+  const { queue, asker, ask, settled, installOf, setService } = await platform(t, [watching, switchedOff]);
+  // An installation the person switched it off for in the permission service: still declared and installed with it, no longer held.
+  await setService(V, READ.permission, false);
+  assert.deepEqual(installOf(V).grants, [READ.permission]);
   queue.settle(await ask(asker), { ok: true });
   await settled();
   assert.deepEqual(watching.heard().map(record => record.event_type_id), [HOST_WORKSPACE_CHANGED_EVENT]);
-  assert.deepEqual(switchedOff.heard(), [], "declared but not granted");
+  assert.deepEqual(switchedOff.heard(), [], "declared but switched off");
 });
 
 test("X6-08 S-54 a workspace change queued while its subscriber held workspace:read is dropped at dispatch once the grant or the declaration is gone", async () => {
-  // A running installation whose grants and current Manifest the test changes between queueing and dispatch: a real one cannot
-  // change its grants while it runs (`state_invalid`), but the delivery must not rely on that.
+  // A running installation whose holding and current Manifest the test changes between queueing and dispatch, as the person's switch in
+  // the permission service changes what a running one holds (`installation().holds` asks it each time).
   const subscriber = { grants: [READ.permission], permissions: [READ], heard: [] as string[] };
   let hold: { entered: ReturnType<typeof deferred>; release: ReturnType<typeof deferred> } | undefined;
   const contribution: PluginAppContribution = { kind: "app", async onEvent(record) {
@@ -458,7 +462,8 @@ test("X6-08 S-54 a workspace change queued while its subscriber held workspace:r
     manifest: () => ({ ...manifest, permissions: subscriber.permissions }),
     contract: () => ({ plugin_id: W, publishes: new Map(), subscribes: [{ ...CHANGED, from_plugin_ids: new Set<string>() }] }),
     generation: () => 1,
-    installation: () => ({ install_id: "install-w", installation_generation: "generation-1", version: "1.0.0", running: true, grants: subscriber.grants }),
+    installation: () => ({ install_id: "install-w", installation_generation: "generation-1", manifest_digest: "digest-1", running: true,
+      holds: (permission: string) => subscriber.grants.includes(permission) }),
     enabledPluginIds: () => [W],
     ensureStarted: async () => undefined,
     contribution: () => contribution,

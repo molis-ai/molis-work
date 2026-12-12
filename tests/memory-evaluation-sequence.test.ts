@@ -164,7 +164,7 @@ test("MEM-36: partial SDK formation remains failed while preserving committed it
       const run = statement.run;
       t.mock.method(statement, "run", function(this: typeof statement, ...values: Parameters<typeof run>) {
         const result = run.apply(this, values);
-        if (values[0] === "io.molis.work~memories" && recordsFile
+        if ((values[0] as unknown) === "io.molis.work~memories" && recordsFile
           && prepare.call(database, "PRAGMA database_list").all().find(row => row.name === "main")?.file === recordsFile) candidateWrites.add(database);
         return result;
       });

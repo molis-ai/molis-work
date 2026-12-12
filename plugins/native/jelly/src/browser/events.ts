@@ -1,5 +1,6 @@
+import { addLocalDays, localDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { call } from "./api.js";
-import { addDays, blankNote, civil, TONE_COLORS, toneOf, type Tone } from "./util.js";
+import { blankNote, TONE_COLORS, toneOf, type Tone } from "./util.js";
 import { period } from "./views.js";
 import type { Draft, JellyHost, JellyOccurrence, JellyState, NoteEditor } from "./types.js";
 
@@ -86,8 +87,8 @@ export function bindPageEvents(page: JellyPage): void {
           if (state.mode === "month") {
             const first = new Date(`${state.anchor.slice(0, 7)}-01T12:00:00`);
             first.setMonth(first.getMonth() + direction);
-            state.anchor = civil(first);
-          } else state.anchor = addDays(state.anchor, direction * (state.mode === "week" ? 7 : 14));
+            state.anchor = localDate(first);
+          } else state.anchor = addLocalDays(state.anchor, direction * (state.mode === "week" ? 7 : 14));
           const { start, end } = period(state);
           if (state.selected < start || state.selected > end)
             state.selected = state.mode === "month" ? state.anchor : start;

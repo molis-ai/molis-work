@@ -74,7 +74,7 @@ async function flush() {
   for (let i = 0; i < 12; i += 1) await new Promise((resolve) => setImmediate(resolve));
 }
 
-const DOC = { id: "doc-a", title: "Q4 计划", version: 7, body: { type: "doc", content: [] }, goal_id: "", artifact_version: 0, starred: false };
+const DOC = { id: "doc-a", title: "Q4 计划", version: 7, body: { type: "doc", content: [] }, goal_id: "", fixed_ordinal: 0, starred: false };
 
 /** One workbench page: the Pages client and the context toolbar's script, with a hand-driven clock and held responses. */
 async function workbench(t: { after(fn: () => void): void }, routes: Record<string, unknown> = {}) {
@@ -112,7 +112,8 @@ async function workbench(t: { after(fn: () => void): void }, routes: Record<stri
     requested.push(path);
     const gate = held.get(path);
     if (gate) await gate.promise;
-    if (path === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages") return json({ documents: [DOC], folders: [] });
+    if (path === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages") return json({ items: [DOC], next_cursor: null });
+    if (path.endsWith("/pages/folders")) return json({ items: [], next_cursor: null });
     if (path === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/" + DOC.id) return json({ document: DOC });
     if (path === "/api/contextual/surfaces") return json({ surfaces: { pages: { kind: "pages_document", plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" } } });
     if (path === "/api/board") return json({ goals: [] });
@@ -123,7 +124,7 @@ async function workbench(t: { after(fn: () => void): void }, routes: Record<stri
     addEventListener() {}, dispatchEvent() { return true; },
     MolisWorkPagesEditor: { bindComments: () => async () => {}, mountPagesLanding: () => ({ report() {} }), emptyDoc: () => ({ type: "doc", content: [] }), canShow: () => true,
       mount: (_host: unknown, options: { doc: unknown; onChange(): void }) => { editorBody = options.doc; editorChanged = options.onChange; return {}; },
-      setDoc: (_editor: unknown, body: unknown) => { editorBody = body; }, getDoc: () => editorBody, editedBlocks: () => [] },
+      endPagesTransients() {}, setDoc: (_editor: unknown, body: unknown) => { editorBody = body; }, getDoc: () => editorBody, editedBlocks: () => [] },
   };
   windowStub.parent = windowStub;
   Object.assign(globalThis, {
@@ -195,52 +196,21 @@ async function workbench(t: { after(fn: () => void): void }, routes: Record<stri
 const ownNaming = { kind: "pages_document", id: DOC.id, version: DOC.version, title: DOC.title };
 const unsavedMetadata = { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", surface_title: "Pages", object: ownNaming, unsaved: true };
 
-test("PAGESCTX-01: the production client keeps fitting short and ordinary long context output unchanged", async t => {
-  const page = await workbench(t);page.selectItem(DOC.id);await flush();
-  for (const text of ['短稿："引号"、反斜杠\\和😀', "普通正文".repeat(6000)]) {
-    page.edit(text);
-    assert.equal(page.serializedContext(), JSON.stringify({ ...unsavedMetadata, draft_text: text.slice(0, 20000) }));
-  }
-});
-
-test("PAGESCTX-02 PAGESCTX-04: the real client budgets the complete escaped context and preserves draft identity", async t => {
-  const page = await workbench(t);page.selectItem(DOC.id);await flush();
-  for (const text of ['"'.repeat(44000), "\\".repeat(22000), "\0\n\t\r\b\f".repeat(4000)]) {
-    page.edit(text);
-    const serialized = page.serializedContext()!;
-    assert.ok(serialized.length < 32000, `actual production JSON length ${serialized.length} must pass the unchanged parent string-length gate`);
-    const { draft_text: excerpt, ...metadata } = JSON.parse(serialized) as Record<string, unknown>;
-    assert.deepEqual(metadata, unsavedMetadata);
-    assert.equal(typeof excerpt, "string");assert.ok((excerpt as string).length <= 20000);
-    assert.ok(text.startsWith(excerpt as string));
-    assert.ok(JSON.stringify({ ...unsavedMetadata, draft_text: text.slice(0, 20000) }).length >= 32000, "this same business input exceeded the old raw-slice path");
-  }
-});
-
-test("PAGESCTX-03: exact serialized threshold, intact emoji, empty/saved context and oversized metadata keep their semantics", async t => {
+test("Pages publishes the full unsaved draft even when escaped context exceeds the old bounds", async t => {
   const page = await workbench(t);
   assert.equal(page.context(), null);
-  page.selectItem(DOC.id);await flush();
-  assert.deepEqual(page.context(), { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", surface_title: "Pages", object: ownNaming });
-  const room = 31999 - JSON.stringify({ ...unsavedMetadata, draft_text: "" }).length;
-  const edge = '"'.repeat(Math.floor(room / 2)) + (room % 2 ? "x" : "");
-  page.edit(edge);assert.equal(page.serializedContext()!.length, 31999);assert.equal(page.context()!.draft_text, edge);
-  page.edit(edge + "x");assert.equal(page.serializedContext()!.length, 31999);assert.equal(page.context()!.draft_text, edge);
-  const beforeEmoji = '"'.repeat(Math.floor((room - 1) / 2)) + ((room - 1) % 2 ? "x" : "");
-  page.edit(beforeEmoji + "😀tail");assert.equal(page.context()!.draft_text, beforeEmoji, "a complete emoji cannot be cut to make the serialized budget fit");
-  page.edit("x".repeat(19999) + "😀tail");assert.equal(page.context()!.draft_text, "x".repeat(19999), "the original 20k excerpt cap also keeps surrogate pairs intact");
-  page.edit("");assert.deepEqual(page.context(), unsavedMetadata, "empty unsaved content has no invented draft text");
-  const bare = { ...unsavedMetadata, object: { ...ownNaming, title: "" } };
-  const nearTitle = "m".repeat(31999 - JSON.stringify(bare).length);
-  page.edit("正文", nearTitle);
-  assert.equal(page.serializedContext(), JSON.stringify({ ...bare, object: { ...ownNaming, title: nearTitle } }), "omit the optional empty excerpt when only metadata fits");
-  assert.equal(page.serializedContext()!.length, 31999);
-  page.edit("正文", nearTitle + "m");assert.equal(page.serializedContext()!.length, 32000, "metadata itself at the strict limit still remains refused");
-  assert.deepEqual(page.context()!.object, { ...ownNaming, title: nearTitle + "m" });assert.equal(page.context()!.unsaved, true);
-  const title = '"'.repeat(16000);page.edit("正文", title);
-  const context = page.context()!;
-  assert.deepEqual(context.object, { ...ownNaming, title });assert.equal(context.plugin_id, unsavedMetadata.plugin_id);assert.equal(context.unsaved, true);
-  assert.ok(page.serializedContext()!.length >= 32000, "oversized temporary metadata is still refused by the existing parent, never rewritten to manufacture a fit");
+  page.selectItem(DOC.id);
+  await flush();
+  assert.equal(page.context()!.unsaved, undefined);
+  for (const text of ['短稿："引号"、反斜杠\\和😀', "普通正文".repeat(6000), '"'.repeat(44000) + "😀尾", "\0\n\t\r\b\f".repeat(4000)]) {
+    page.edit(text);
+    assert.deepEqual(page.context(), { ...unsavedMetadata, draft_text: text });
+  }
+  page.edit("");
+  assert.deepEqual(page.context(), unsavedMetadata);
+  const title = '"'.repeat(20000) + "完整标题";
+  page.edit("正文", title);
+  assert.deepEqual(page.context(), { ...unsavedMetadata, object: { ...ownNaming, title }, draft_text: "正文" });
 });
 
 test("reloaded into an open document: Pages names it itself, even when it finishes while the workbench reads the surfaces", async (t) => {

@@ -1,3 +1,4 @@
+import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -8,7 +9,9 @@ import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-
 import type { AgentFrozenCharacter, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { reply } from "./fixtures/fixture-replies.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 function completionResponse(text = "Fixture complete."): Response {
   const events: string[] = [];
@@ -22,17 +25,71 @@ function completionResponse(text = "Fixture complete."): Response {
   return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
 }
 
+test("a long Character delivers its complete frozen instructions, rules, and Skill files through the role reader", { timeout: 30_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "molis-character-material-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const ownInstructions = "Give a verifiable result.\r\n\r\n".repeat(500) + "Final instruction.";
+  const savedRule = "Keep the local notes as evidence.\n".repeat(1_000) + "End of rule.";
+  const savedSkill = "Report each  finding.\n".repeat(1_000) + "End of Skill, 📚.";
+  const skillName = "Review the evidence in detail · ".repeat(10) + "📚";
+  const skillDescription = "Keep the original evidence and its  spacing.\n".repeat(220) + "End of description.";
+  const profile: AgentFrozenCharacter = { ref: { kind: "personal", character_id: "material-profile" }, character_id: "material-profile",
+    title: "Verifier", instructions: ownInstructions, host_tools: null, project_id: null, owner_actor_id: "u", saved_at: "2026-09-22T00:00:00Z",
+    import_snapshot: { runtime_id: "codex", config_root: root, captured_at: "2026-09-22T00:00:00Z",
+      rules: [{ path: join(root, "AGENTS.md"), scope: "global", content: savedRule }],
+      skills: [{ id: "review", name: skillName, description: skillDescription, path: join(root, "review"), compatibility: "portable",
+        files: [{ path: "SKILL.md", encoding: "utf8", content: savedSkill }] }] } };
+  type Block = { type: string; content?: string };
+  let received = "", next: number | null = 0, pages = 0;
+  const endpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
+    const body = JSON.parse(String(init.body)) as { system: unknown; tools: Array<{ name: string }>; messages: Array<{ content: string | Block[] }> };
+    const last = body.messages.flatMap(message => typeof message.content === "string" ? [] : message.content).filter(block => block.type === "tool_result").at(-1);
+    if (last) {
+      const page = JSON.parse(last.content!) as { text: string; next_offset: number | null };
+      received += page.text;
+      next = page.next_offset;
+      pages++;
+    } else {
+      assert.ok(body.tools.some(tool => tool.name === "read-role-prompt"));
+      assert.ok(!JSON.stringify(body.system).includes("End of Skill"));
+    }
+    return next === null ? reply() : reply({ name: "read-role-prompt", input: { prompt: `Character ${profile.character_id}`, offset: next, characters: 12_000 } });
+  });
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
+    app: { appId: "io.molis.character-material-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+  try {
+    const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
+    const owner = { project_id: "p", plugin_id: "caller", install_id: "i", actor_id: "u" }, directory = { canonical_path: root, realpath_verified: true };
+    const session = await adapter.createSession({ ...owner, directory, title: "Character materials" });
+    const authority: AgentStartAuthority = { manifest: { roles: [{ role_id: "reader", name: "Reader", prompts: ["base"], host_tools: ["read-file"] }],
+      prompts: [{ prompt_id: "base", version: 1 }], characters: { selection: "optional-role", scope: "owner", role_ids: ["reader"] } },
+      prompts: [{ prompt_id: "base", version: 1, body: "Review the evidence." }], authorizedDirectories: [root],
+      resolveCharacter: () => profile, readCharacter: () => profile };
+    const handle = await host.start("prologue", { ...owner, directory, session, role_id: "reader", character: profile.ref, task: "Use the frozen role.", budget: { max_turns: 20 } }, authority);
+    const view = await new Promise<AgentRunView>(resolve => {
+      const off = adapter.observe(handle.ref, value => {
+        if (["completed", "failed", "cancelled"].includes(value.phase)) { queueMicrotask(() => off()); resolve(value); }
+      });
+    });
+    assert.equal(view.phase, "completed", view.stop_reason);
+    assert.ok(pages > 1 && next === null);
+    for (const original of [savedRule, savedSkill, skillName, skillDescription, ownInstructions]) assert.ok(received.includes(original), "every original is readable verbatim");
+    assert.ok(view.frozen.text_materials.some(material => material.delivery === "on-demand"));
+  } finally { await adapter.close(); }
+});
+
 test("packed SDK consumes the Host-frozen Character instructions and narrowed tools, and restores the exact source after restart", { timeout: 30_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-character-sdk-")), requests: any[] = [];
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => completionResponse(text), async (_url: unknown, init: RequestInit) => {
     requests.push(JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)));
     return completionResponse();
   }));
-  const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "c1075047-a79e-4f3f-899c-71ca74f5b58f", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
+  const make = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "c1075047-a79e-4f3f-899c-71ca74f5b58f", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture-model", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   let adapter: Awaited<ReturnType<typeof make>> | undefined;
   try {
-    adapter = await make(); const host = new AgentHost(); host.register(adapter);
+    adapter = await make(); const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
     const owner = { project_id: "b", plugin_id: "caller", install_id: "i", actor_id: "u" }, directory = { canonical_path: root, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: "Character freeze" });
     const original: AgentFrozenCharacter = { ref: { kind: "personal", character_id: "profile" }, character_id: "profile", title: "Verifier",
@@ -45,7 +102,7 @@ test("packed SDK consumes the Host-frozen Character instructions and narrowed to
     const task = "Inspect the repository without changing files.";
     const starting = host.start("prologue", { ...owner, session, directory, task, role_id: "reader", character: { kind: "personal", character_id: "profile" } }, authority);
     await resolved.promise;
-    original.instructions = "LATER_UNPUBLISHED_EDIT"; original.host_tools.push("search");
+    original.instructions = "LATER_UNPUBLISHED_EDIT"; original.host_tools!.push("search");
     const handle = await starting;
     const view = await new Promise<AgentRunView>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error("fixture did not finish")), 10_000); let off = () => {};
@@ -78,8 +135,9 @@ test("packed SDK sends full Coding prompts and the current Character on consecut
     requests.push(request);
     return completionResponse();
   }));
-  const host = new AgentHost({ reviews: new AgentReviewQueue() });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "36150fc9-5642-4e92-aa07-590cd61cd052", appVersion: "1.0.0" },
+  const host = new AgentHost({ reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
+  const instructionChars = 58_000;
+  const adapter = await createPrologueNodeAdapter({ budgets: { ...DEFAULT_ASSISTANT_BUDGETS, instructionChars }, permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "36150fc9-5642-4e92-aa07-590cd61cd052", appVersion: "1.0.0" },
     storageRoot: join(root, "runtime"), reviewQueue: host.reviews,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture-model", credential_ref: "fixture", prompt_cache: "off" }),
     resolveCredential: () => "fixture-only" });
@@ -125,7 +183,7 @@ test("packed SDK sends full Coding prompts and the current Character on consecut
     const beforeRejected = requests.length;
     const runsBeforeRejected = await adapter.readSession(session);
     await assert.rejects(host.start("prologue", { ...owner, session, directory, task, role_id: "builder", character: choice(2) },
-      { ...authority, project_prompts: [{ prompt_id: "project-long", version: 1, body: "项目指令。".repeat(13_000) }] }), /合计超过 64000 字符，未启动执行/);
+      { ...authority, project_prompts: [{ prompt_id: "project-long", version: 1, body: "文".repeat(instructionChars) }] }), { code: "agent.capability_unavailable" });
     assert.equal(requests.length, beforeRejected, "oversize composition never reaches the model");
     assert.deepEqual(await adapter.readSession(session), runsBeforeRejected, "rejected instructions do not create an unfinished execution");
     assert.equal(host.reviews.list("b", "pending").length, 0);

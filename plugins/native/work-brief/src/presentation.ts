@@ -1,19 +1,19 @@
-import { bindActionHandler, defineSearchEntriesAction, defineSubjectContextAction, searchText, subjectContext,
+import { bindPresentationOverviewHandler, pageCaller, pageCursor, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { bindActionHandler, defineSearchEntriesAction, defineSubjectContextAction, searchText,
   type ActionHandlerBinding, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction, PRESENTATION_LIMITS,
+import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction,
   type PresentationDeclaration, type PresentationLede, type PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
-import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { WORK_BRIEF_READ } from "./actions.js";
 import { workBriefErrors } from "./error.js";
 import { BRIEF_KIND, WORK_BRIEF_PROJECT_PLUGIN_ID } from "./identity.js";
 import { briefSubjectKey, type BriefRecord, type BriefVersion } from "./model.js";
 import type { BriefStore } from "./store.js";
 
-const values = definePresentationValuesAction("work-brief.presentation.values", 1, [BRIEF_KIND], "简报显示字段", [...WORK_BRIEF_READ]);
-const overview = definePresentationOverviewAction("work-brief.presentation.overview", 1, "简报首页概况", [...WORK_BRIEF_READ]);
-const subjectReader = defineSubjectContextAction("work-brief.subject.read", 1, BRIEF_KIND, "简报", [...WORK_BRIEF_READ]);
+const values = definePresentationValuesAction("work-brief.presentation.values", [BRIEF_KIND], "简报显示字段", [...WORK_BRIEF_READ]);
+const overview = definePresentationOverviewAction("work-brief.presentation.overview", "简报首页概况", [...WORK_BRIEF_READ]);
+const subjectReader = defineSubjectContextAction("work-brief.subject.read", BRIEF_KIND, "简报", [...WORK_BRIEF_READ]);
 const searchKinds = [{ kind: BRIEF_KIND, title: "简报", surface: WORK_BRIEF_PROJECT_PLUGIN_ID }];
-const listed = defineSearchEntriesAction("work-brief.search.entries", 1, searchKinds, "简报", [...WORK_BRIEF_READ]);
+const listed = defineSearchEntriesAction("work-brief.search.entries", searchKinds, "简报", [...WORK_BRIEF_READ]);
 // The source announces its own changes (an empty policy), so the index trusts a listed revision until it is invalidated.
 const entries = { ...listed, action: { ...listed.action, search_source: { kinds: searchKinds, refresh: {} } } };
 export const WORK_BRIEF_SEARCH_ENTRIES = entries.capability_id;
@@ -30,7 +30,7 @@ export const workBriefPresentation = {
       peek: { fields: ["title", "state", "waiting", "updated_at"] } },
     text: { lines: ["title", "state", "waiting", "updated_at"] },
   }],
-  overview: { capability_id: overview.capability_id, version: overview.version },
+  overview: { capability_id: overview.capability_id },
 } as const satisfies PresentationDeclaration;
 
 const count = (name: string, number: number) => [{ name, kind: "number" as const, number }];
@@ -61,11 +61,11 @@ function ledeOf(version: BriefVersion | null, before: BriefVersion | null): Pres
   return { label: changedCount ? { key: "work-brief.presentation.lede-label-changed", args: [...count("version", version.version), ...count("count", changedCount)] }
       : { key: "work-brief.presentation.lede-label", args: count("version", version.version) },
     as_of: version.as_of,
-    sentences: version.claims.slice(0, PRESENTATION_LIMITS.lede_sentences).map(claim => {
-      const sources = [...new Set(claim.cites.map(cite => cite.owner_plugin_id))].slice(0, PRESENTATION_LIMITS.lede_sources);
+    sentences: version.claims.map(claim => {
+      const sources = [...new Set(claim.cites.map(cite => cite.owner_plugin_id).filter(Boolean))];
       const mark = claim.cites.some(cite => cite.gap === "gone" || cite.gap === "unreadable" || unread.has(cite.owner_plugin_id)) ? "gap" as const
         : claim.cites.some(cite => waiting.has(briefSubjectKey(cite.subject))) ? "yours" as const : changed(claim.claim_id, claim.text) ? "changed" as const : undefined;
-      return { text: cutCharacters(claim.text, PRESENTATION_LIMITS.lede_sentence), ...(sources.length ? { sources } : {}), ...(mark ? { mark } : {}) };
+      return { text: claim.text, ...(sources.length ? { sources } : {}), ...(mark ? { mark } : {}) };
     }) };
 }
 
@@ -79,8 +79,8 @@ export function createPresentationHandlers(read: <T>(run: (store: BriefStore) =>
       return { subject: item, revision: String(brief.revision), state: "ok", values: { title: titleOf(brief), state: !brief.current_version ? "empty" : waiting ? "waiting" : "settled",
         waiting: waiting ? { key: "work-brief.presentation.waiting", args: count("count", waiting) } : { key: "work-brief.presentation.nothing-waiting" }, updated_at: brief.updated_at } };
     }) }))),
-    bindActionHandler(overview, () => read(store => {
-      const { count: total, waiting, topics } = store.overviewSummary(PRESENTATION_LIMITS.overview_subjects);
+    bindPresentationOverviewHandler(overview, 50, () => read(store => {
+      const { count: total, waiting, topics } = store.overviewSummary();
       const home = store.home(), version = home && store.version(home);
       const before = home && version?.base_version ? store.version(home, version.base_version) : null;
       // The project's own brief is the head of the page, so it is not also listed among the page's objects.
@@ -88,17 +88,19 @@ export function createPresentationHandlers(read: <T>(run: (store: BriefStore) =>
         : { key: "work-brief.presentation.summary", args: count("count", total) },
         subjects: topics.map(id => ({ kind: BRIEF_KIND, id })), start: [] };
     })),
-    bindActionHandler(entries, input => read(store => {
-      const page = store.searchable({ cursor: input.cursor, page_size: input.limit });
+    // Keyset over the library by id; the caller sees only the SDK's sealed position.
+    bindActionHandler(entries, (input, caller) => read(store => {
+      const cursor = pageCursor(["text"], pageCaller(caller), ["work-brief.search.entries"]);
+      const page = store.searchable({ cursor: cursor.decode(input.cursor)?.[0] ?? null, page_size: input.limit });
       return { entries: page.items.map(brief => ({ subject: { kind: BRIEF_KIND, id: brief.brief_id }, revision: String(brief.revision), title: brief.title || "Work Brief",
         summary: searchText(store.version(brief)?.claims.map(claim => claim.text).join(" ") ?? "", 400), updated_at: brief.updated_at, content: "context" as const, open: open(brief) })),
-        next_cursor: page.next_cursor, collection_revision: store.searchRevision() };
+        next_cursor: page.next_cursor === null ? null : cursor.encode(page.next_cursor), collection_revision: store.searchRevision() };
     })),
-    bindActionHandler(subject, input => read(store => {
+    bindActionHandler(subject, (input, caller) => read(store => {
       const brief = store.find(input.subject_id);
       if (!brief) throw workBriefErrors.not_found("这份简报已不存在", { brief_id: input.subject_id });
-      return subjectContext({ subject: { kind: BRIEF_KIND, id: brief.brief_id }, revision: String(brief.revision), title: brief.title || "Work Brief",
-        content: contentOf(store.version(brief)), open: open(brief) }, input);
+      return subjectContextPage({ subject: { kind: BRIEF_KIND, id: brief.brief_id }, revision: String(brief.revision), title: brief.title || "Work Brief",
+        content: contentOf(store.version(brief)), open: open(brief) }, input, caller);
     })),
   ];
 }

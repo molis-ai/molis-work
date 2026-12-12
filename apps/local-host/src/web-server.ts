@@ -10,12 +10,8 @@ import { pluginPagesFor } from "./plugin-page-authority.js";
 import { bindAccountHost, handleAccountHttp } from "./account-host.js";
 import { projectOrNull } from "./catalog-lookup.js";
 import { projectActionAvailability } from "./project-action-availability.js";
-import { handleHomeMaintenanceHttp } from "./home-maintenance-gateway.js";
-import { handleManagementActionHttp } from "./management-action-gateway.js";
-import { handlePluginInstallHttp } from "./plugin-install-gateway.js";
 import { handleActionGatewayHttp } from "./action-gateway-http.js";
 import { webProjectDeletionPorts } from "./project-deletion-service.js";
-import { handleMcpContextHttp } from "./mcp-context-gateway.js";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import fs from "node:fs";
@@ -33,7 +29,6 @@ import { sendUnhandledWebError, authorizeLocalWebRequest, finalizeLocalMutation,
 import { readErrorWord } from "./ui-error-words.js";
 import { platformPartUrl } from "./platform-part-routes.js";
 import type { MolisWorkWebViewCache } from "./web-view.js";
-import { startDemoSeed } from "./demo-seed.js";
 import { activePtyCount, attachMolisWorkPtySocket } from "./pty-socket.js";
 import { bindPluginTerminalHost } from "./plugin-terminal-service.js";
 import { htmlLang, isWebLocale, localeSetCookie, resolveWebLocale, runWithLocale, safeNextPath } from "./web-locale.js";
@@ -50,6 +45,7 @@ import { attachWebAssistant } from "./web-assistant.js";
 import { trackHostListener } from "./host-endpoints.js";
 import { attachMolisWorkBrowserSocket } from "./browser/browser-socket.js";
 import { handleBrowserHttp } from "./browser/browser-http.js";
+import { handlePluginStudioSandboxPreviewHttp } from "./plugin-studio-sandbox-http.js";
 import { createWebStorageResources } from "./web-storage-resources.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import type { createWebCatalogAccess } from "./web-catalog-access.js";
@@ -61,11 +57,11 @@ import { installationDiagnostics } from "./web-project-presentation.js";
 import { awaitWebServerShutdown } from "./web-server-close.js";
 import { onHostWake } from "./host-presence.js";
 import { handleLanguagePreference, languagePreview, requestLanguage } from "./web-ui-preference.js";
+import { DEFAULT_HOST_PORT, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 
 function loopbackWebOrigin(server: http.Server): string {
   const address = server.address();
-  if (address && typeof address === "object") return `http://127.0.0.1:${address.port}`;
-  return "http://127.0.0.1:4173";
+  return loopbackOrigin(address && typeof address === "object" ? address.port : DEFAULT_HOST_PORT);
 }
 
 /** The native terminal, attached once the server exists; a Character launch made before that is refused. */
@@ -128,19 +124,20 @@ export function createLocalWebCoreFactory(platform: LocalWebPlatform) {
     const catalogAvailability = projectActionAvailability(withCatalog, storageHome);
     // Explicit single-database mode predates project installation records. Its
     // configured board is the authority; other project callers still use catalog policy.
-    const tenantRefusal = (action: object) => serverOptions.teamReadOnly?.() && !('operation' in action && action.operation==='query')
-      ? {available:false as const,kind:'conflict' as const,code:'TEAM_SYNC_READ_ONLY',reason:readErrorWord('common.error.sync-read-only')} : undefined;
+    const teamWriteRefusal = (action: object) => serverOptions.teamReadOnly?.() && !("operation" in action && action.operation === "query")
+      ? { available: false as const, kind: "conflict" as const, code: "TEAM_SYNC_READ_ONLY", reason: readErrorWord("common.error.sync-read-only") }
+      : undefined;
     const actionAvailability = Object.assign((...args: Parameters<typeof catalogAvailability>) => {
       const [caller, action] = args;
-      const refusal=tenantRefusal(action);
-      if(refusal)return refusal;
+      const refusal = teamWriteRefusal(action);
+      if (refusal) return refusal;
       return fixture && caller.project_id === fixture.projectId
         ? { available: true as const } : catalogAvailability(caller, action);
     }, {
       snapshotForDiscovery: async (caller: Parameters<typeof catalogAvailability>[0]) => {
-        const judge=fixture && caller.project_id===fixture.projectId
-          ? () => ({available:true as const}) : await catalogAvailability.snapshotForDiscovery(caller);
-        return (...args:Parameters<typeof catalogAvailability>) => tenantRefusal(args[1]) ?? judge(...args);
+        const judge = fixture && caller.project_id === fixture.projectId
+          ? () => ({ available: true as const }) : await catalogAvailability.snapshotForDiscovery(caller);
+        return (...args: Parameters<typeof catalogAvailability>) => teamWriteRefusal(args[1]) ?? judge(...args);
       },
     });
     const pty = nativeTerminal();
@@ -173,15 +170,15 @@ export function createLocalWebCoreFactory(platform: LocalWebPlatform) {
       serverOptions.installationDiagnostics, createWorkbenchAppearancePorts(appearance), serverOptions.localWorkbench);
     const { serveWorkbenchAsset } = composition;
     const controlToken = resolveWebControlToken(serverOptions);
-    const appearanceHttp = createAppearanceHttp(appearance, localHost, controlToken, serverOptions.assertAccountCurrent);
+    const appearanceHttp = createAppearanceHttp(appearance, localHost, controlToken, storageHome, serverOptions.assertAccountCurrent);
+    resources.push(["appearance-changes", () => appearanceHttp.close()]);
     const sessions = serverOptions.webSessions ?? new WebSessions(storageHome);
     const mutationKeys = new Map<string, LocalMutationState>();
     const webViewCache: MolisWorkWebViewCache = new Map();
-    const demoSeeding = startDemoSeed(fixture);
     const { periodicTasks: periodic } = composition;
     resources.push(["contextual-undos", () => composition.contextualUndoLifetime.abort()], ["periodic", () => periodic.stop()], ["host-wake", onHostWake(() => periodic.wake())]);
-    const { im, browserHost, sites, computer, projectExists, projectSchedules, activeScheduleCount } = createWebStorageResources({
-      home: storageHome, cloudImLease:serverOptions.cloudImLease, localHost, withCatalog, fixture, periodic, webViewCache, resources, server: () => server,
+    const { im, browserHost, sites, computer, projectExists, activeScheduleCount } = createWebStorageResources({
+      home: storageHome, cloudImLease:serverOptions.cloudImLease, teamReadOnly:serverOptions.teamReadOnly, localHost, withCatalog, fixture, periodic, webViewCache, resources, server: () => server,
     });
     const activeWorkCount = (): number => {
       let inFlight = 0;
@@ -201,7 +198,7 @@ export function createLocalWebCoreFactory(platform: LocalWebPlatform) {
       // A platform part's address (`/api/platform/shelf/…`) is routed as its id inside; the inner spelling from outside is no address (null).
       const routed = platformPartUrl(requested);
       const url = routed ?? requested;
-      try { await demoSeeding;
+      try {
         // Every route (locale switch included) answers only a request addressed to this machine by a loopback name, and none can be framed by another origin (S-02, S-21).
         if (refuseForeignRequest(request, response)) return;
         if (routed === null) {
@@ -218,7 +215,7 @@ export function createLocalWebCoreFactory(platform: LocalWebPlatform) {
         await runWithLocale(locale.tag, async () => {
           if (!authorizeLocalWebRequest(request, response, url, controlToken, mutationKeys)) return;
           if (localHost.lifecycle() !== "running") throw new Error("Local Host is closing");
-          await pluginPagesFor(storageHome).bind(request, url, response);
+          await pluginPagesFor(storageHome).bind(request, url, response, fixture?.projectId);
           if (await handleLanguagePreference(request, response, url, controlToken, appearance.locale.remember, serverOptions.assertAccountCurrent)) return;
           if (await appearanceHttp.handle(request, response, url)) return;
           if (await handleAccountHttp(request, response, url, account, serverOptions.isNativeAccountRequest)) return;
@@ -233,11 +230,12 @@ export function createLocalWebCoreFactory(platform: LocalWebPlatform) {
             return;
           }
           if (await handleBrowserHttp(request, response, url, { browsers: browserHost, projectExists, sites, decideSite: decision => agents.decideSurfaceSite(decision) })) return;
+          if (await handlePluginStudioSandboxPreviewHttp(request, response, url, storageHome, loopbackWebOrigin(server), webPageToken(request))) return;
           if (await computer.handleHttp(request, response, url)) return;
           if (await im.handle(request, response, url, loopbackWebOrigin(server), () => webRequestAuthenticated(request, controlToken))) return;
-          if (await handleMcpContextHttp(request, response, url, { home: storageHome, host: localHost, withCatalog,
-            deletion: webProjectDeletionPorts({ isPanelAlive: panelId => pty.host?.alive(panelId) ?? false, projectSchedules, webViewCache, localHost }) })) return;
-          if (await handleHomeMaintenanceHttp(request, response, url, storageHome, localHost) || await handleManagementActionHttp(request, response, url, storageHome, localHost, serverOptions.assertAccountCurrent) || await handlePluginInstallHttp(request, response, url, storageHome, localHost, withCatalog, serverOptions.assertAccountCurrent) || await handleActionGatewayHttp(request, response, url, storageHome, localHost, withCatalog, serverOptions.mcpCredentialHomeDirectory ?? storageHome)) return;
+          if (await handleActionGatewayHttp(request, response, url, { home: storageHome, host: localHost, withCatalog,
+            credentialHome: serverOptions.mcpCredentialHomeDirectory ?? storageHome, accountCurrent: serverOptions.assertAccountCurrent,
+            deletion: webProjectDeletionPorts({ isPanelAlive: panelId => pty.host?.alive(panelId) ?? false, webViewCache, localHost }) })) return;
           if (serveWorkbenchAsset(request, response, url.pathname)) return;
           if (!pty.host) throw new Error("终端宿主尚未就绪");
           await handleMolisWorkWebRequest(
@@ -249,7 +247,6 @@ export function createLocalWebCoreFactory(platform: LocalWebPlatform) {
             webService,
             webPageToken(request),
             webViewCache,
-            projectSchedules,
             pty.host,
             loopbackWebOrigin(server),
             localHost,
@@ -261,7 +258,7 @@ export function createLocalWebCoreFactory(platform: LocalWebPlatform) {
       } catch (error) {
         const documentNavigation = isTopLevelNavigation(request) && !/\/api(?:\/|$)/u.test(url.pathname) && !url.pathname.startsWith("/assets/");
         runWithLocale(resolveWebLocale(request.headers.cookie, request.headers["accept-language"]), () => sendUnhandledWebError(response, error, request, documentNavigation ? {
-          render: () => composition.workbenchRenderer.renderServiceUnavailablePage(platform.isDesktopShellRequest(request, url)),
+          render: () => composition.workbenchRenderer.renderServiceUnavailablePage(),
           csp: composition.PAGE_CSP,
         } : undefined));
       } finally {
@@ -270,7 +267,7 @@ export function createLocalWebCoreFactory(platform: LocalWebPlatform) {
     })))));
     // SSE is an active HTTP response, so stop its streams before close waits. The side panel's browser is asked to quit
     // at once, not when the last connection ends: a shutdown that is cut short still leaves its sign-ins written.
-    shutdown = awaitWebServerShutdown(server, () => { appearanceHttp.close(); im.stop(); sessions.revokeScope(controlToken); }, cleanup, async () => {
+    shutdown = awaitWebServerShutdown(server, () => { im.stop(); sessions.revokeScope(controlToken); }, cleanup, async () => {
       releaseTransport?.();
       if (ownsLocalHost) await localHost.close();
     });
@@ -283,9 +280,13 @@ export function createLocalWebCoreFactory(platform: LocalWebPlatform) {
     // running is reported, never replayed late.
     const assistant = () => assistantServiceFor({ localHost, homeDirectory: storageHome, agentHost: agents.agentHost, agentReady: () => agents.ready, projectReference: async projectId => withCatalog({ homeDirectory: storageHome }, catalog => { const project = catalog.getProject(projectId);return molisWorkHostProjectReference({ databasePath: project.database_path, projectId }); }),
       projectTitle: async projectId => withCatalog({ homeDirectory: storageHome }, catalog => projectOrNull(catalog, projectId)?.display_name ?? null), pages: installedPagesPort(withCatalog, storageHome) }).service;
-    attachWebAssistant(server, storageHome, assistant, agents, periodic, appearance.locale.lastUsed);
+    attachWebAssistant(server, storageHome, assistant, agents, appearance.locale.lastUsed);
     if (!fixture && catalogAccess) finishLeftOverDeletions(server, storageHome, catalogAccess, periodic, serverOptions.deletionSweepMs);
-    return Object.assign(runtimeSyncSurface(server, storageHome, localHost, withCatalog, operation=>{if(!catalogAccess)throw new Error('同步项目目录尚未就绪');return catalogAccess.read(operation);}), { storageOwner:()=>assertCurrentHomeStorageOwner(localHost,storageHome), matchesNativeAccountCallback: account.matchesNativeCallback, activeWorkCount, projectSyncLifecycle: new ProjectDeletionService(withCatalog, webProjectDeletionPorts({ isPanelAlive: panelId => pty.host?.alive(panelId) ?? false, projectSchedules, webViewCache, localHost })) });
+    return Object.assign(runtimeSyncSurface(server, storageHome, localHost, withCatalog, operation=>{if(!catalogAccess)throw new Error('同步项目目录尚未就绪');return catalogAccess.read(operation);}), {
+      matchesNativeAccountCallback: account.matchesNativeCallback, activeWorkCount,
+      storageOwner: () => assertCurrentHomeStorageOwner(localHost, storageHome),
+      projectSyncLifecycle: new ProjectDeletionService(withCatalog, webProjectDeletionPorts({ isPanelAlive: panelId => pty.host?.alive(panelId) ?? false, webViewCache, localHost })),
+    });
     } catch (error) {
       if (!ownsLocalHost && !releaseTransport) throw error;
       throw retainInitializationCleanup(error, () => ownsLocalHost ? localHost.close() : (async () => { await (shutdown ? shutdown() : cleanup()); releaseTransport?.(); })(), "web_initialization_cleanup_failed");
@@ -308,7 +309,7 @@ export function createLocalWebServerFactory(platform: LocalWebPlatform) {
     };
     return createSpaceWebServer(installation, createMolisWorkWebServer, platform.withCatalog,{
     renderSameOriginEntry:renderAccountSameOriginEntry,
-    render:(token,request,url,message,methods)=>runWithLocale(resolveWebLocale(request.headers.cookie,request.headers['accept-language']),()=>renderPersonalAccountEntry(token,platform.isDesktopShellRequest(request,url),message,{htmlLang},platform.nativeDesktopBootstrapScript,url.searchParams.has('accountLogin')||url.searchParams.get('accountEntry')==='1'||(url.pathname==='/'&&!platform.isDesktopShellRequest(request,url)),localEnvironmentName(),undefined,methods)),
+    render:(token,request,url,message,methods)=>runWithLocale(resolveWebLocale(request.headers.cookie,request.headers['accept-language']),()=>renderPersonalAccountEntry(token,message,{htmlLang},platform.nativeDesktopBootstrapScript,url.searchParams.has('accountLogin')||url.searchParams.get('accountEntry')==='1',localEnvironmentName(),undefined,methods)),
     asset:(request,response,url)=>runWithLocale(resolveWebLocale(request.headers.cookie,request.headers['accept-language']),()=>entryAssets.serveWorkbenchAsset(request,response,url.pathname)),
     });
   };

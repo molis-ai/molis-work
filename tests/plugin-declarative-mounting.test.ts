@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -42,16 +43,15 @@ function manifestFor(input: {
 }): PluginManifest {
   return {
     plugin_uuid: input.id,
-    version: "1.0.0",
     name: input.name,
     kind: "app",
-    publisher: { publisher_id: "molis", signature: `${input.id}-binding` },
+    publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: (input.permissions ?? []).map((permission) => ({
       permission,
       reason: "测试权限",
     })),
-    capabilities: { provides: [], consumes: [] },
+    capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] },
     ui: {
       contributions: input.views.map((item) => `${input.id}.${item.view_id}`),
@@ -158,7 +158,7 @@ test("declared routes are mounted under the Host prefix and undeclared paths fal
     method: "POST",
     pathname: `${PLUGIN_ROUTE_PREFIX}/${CODING}/sessions/abc/submit`,
     actor_id: "actor",
-    granted: ["agent:run"],
+    holds: permission => permission === "agent:run",
     body: { task: "修一个 bug" },
   });
   assert.equal(submitted?.status, 200);
@@ -188,7 +188,7 @@ test("a route refuses a caller without the permission it declared", async () => 
     method: "POST",
     pathname: `${PLUGIN_ROUTE_PREFIX}/${CODING}/sessions/abc/submit`,
     actor_id: "actor",
-    granted: [],
+    holds: () => false,
   });
   // W3-02-C: the router answers with the platform's codes and the sentences the action layer already uses for the same facts.
   assert.deepEqual(response, { status: 403, body: { error: "此能力的本地用户授权已失效，请检查插件权限和运行状态", code: "actions.forbidden" } });
@@ -223,7 +223,7 @@ test("a route on a Plugin that is not enabled answers 403 actions.plugin_disable
     { status: 403, body: { error: "此项目未启用该插件", code: "actions.plugin_disabled" } });
   const unbound = { install_id: "install", active: () => true, contribution: { kind: "app" as const, routes: [] } };
   assert.deepEqual(await router({ generation: () => 1, ensureStarted: async () => unbound }).dispatch(input),
-    { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed" } });
+    { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" } });
 });
 
 test("route parameters reach the handler as declared", async () => {
@@ -254,7 +254,7 @@ test("route parameters reach the handler as declared", async () => {
     method: "POST",
     pathname: `${PLUGIN_ROUTE_PREFIX}/${CODING}/sessions/session-42/submit`,
     actor_id: "actor",
-    granted: ["agent:run"],
+    holds: permission => permission === "agent:run",
   });
   assert.deepEqual(seen, { session_id: "session-42" });
 });
@@ -263,10 +263,9 @@ test("the bundled catalog reproduces the shell's navigation exactly", async () =
   const { railEntries, islandEntries, settingsEntries } = await import("@molis-ai/molis-work-app-workbench");
   const { BUILTIN_PLUGIN_IDS, BUILTIN_PLUGIN_REGISTRY } = await import("@molis-ai/molis-work-app-local-host");
 
-  // "functions" may still be saved on older projects; rule authoring moved to Capabilities, so it has no rail entry.
-  const everything = ["jelly", "goals", "todo", "inbox", "feed", "shelf", "lingguang", "functions", "pages", "form", "dataset", "ppt", "artifacts"];
+  const everything = ["jelly", "goals", "todo", "inbox", "feed", "lingguang", "pages", "form", "dataset", "ppt"].map(builtinPluginUuid);
   assert.deepEqual(
-    railEntries(everything).map((entry) => [entry.id, entry.label, entry.glyph]),
+    railEntries(everything).map((entry) => [entry.surface, entry.label, entry.glyph]),
     [
       ["goals", "Goals", "target"],
       ["todo", "待办", "list"],
@@ -283,13 +282,13 @@ test("the bundled catalog reproduces the shell's navigation exactly", async () =
     "侧栏轨只挂 Manifest 声明了 navigator 的插件；灵光在岛上，Shelf 是侧栏的格",
   );
   assert.deepEqual(
-    islandEntries(everything).map((entry) => [entry.id, entry.label, entry.glyph]),
+    islandEntries(everything).map((entry) => [entry.surface, entry.label, entry.glyph]),
     [["lingguang", "灵光", "idea"]],
     "岛槽从 Manifest 推导，不手写 id 特例",
   );
 
   assert.deepEqual(
-    railEntries(["goals", "pages"]).map((entry) => entry.id),
+    railEntries(["goals", "pages"].map(builtinPluginUuid)).map((entry) => entry.surface),
     ["goals", "pages", "artifacts", "sessions"],
     "平台成果与外部会话入口始终存在，插件保持已启用集合和声明顺序",
   );
@@ -312,24 +311,24 @@ test("the bundled catalog reproduces the shell's navigation exactly", async () =
     // Batch 107: the six partition-library plugins stopped being personal and are project plugins like the rest; batch 108 did the
     // same for Todo, Cognia, Issues, Images and Jelly.
     ["coding", "cognia", "dataset", "diff", "feed", "form", "git", "goals", "images", "inbox", "issues", "jelly", "lingguang", "pages", "ppt", "risk",
-      "schedule", "todo", "work-brief", "workflows"]);
+      "schedule", "todo", "work-brief", "workflows"].map(builtinPluginUuid).sort());
   assert.deepEqual(
-    railEntries(["coding"]).map((entry) => [entry.id, entry.label, entry.glyph]),
+    railEntries([builtinPluginUuid("coding")]).map((entry) => [entry.surface, entry.label, entry.glyph]),
     [["coding", "Coding", "code"], ["artifacts", "成果", "package"], ["sessions", "外部会话", "history"]],
     "新插件的导航同样只由它自己的 Manifest 推导",
   );
   assert.equal(BUILTIN_PLUGIN_REGISTRY.has("shelf"), false, "平台部件不是项目可启用项");
   assert.equal(BUILTIN_PLUGIN_REGISTRY.has("functions"), false, "已退役的入口不是项目可启用项");
   // Batch 107: the partition-library plugins are project plugins a project adds.
-  assert.equal(BUILTIN_PLUGIN_REGISTRY.has("pages"), true, "分区资料库插件是项目可启用项");
-  assert.equal(BUILTIN_PLUGIN_REGISTRY.has("form"), true, "分区资料库插件是项目可启用项");
-  assert.equal(BUILTIN_PLUGIN_REGISTRY.has("dataset"), true, "分区资料库插件是项目可启用项");
-  assert.equal(BUILTIN_PLUGIN_REGISTRY.has("ppt"), true, "分区资料库插件是项目可启用项");
-  assert.equal(BUILTIN_PLUGIN_REGISTRY.has("lingguang"), true, "分区资料库插件是项目可启用项");
-  assert.equal(BUILTIN_PLUGIN_REGISTRY.has("workflows"), true, "分区资料库插件是项目可启用项");
+  assert.equal(BUILTIN_PLUGIN_REGISTRY.has(builtinPluginUuid("pages")), true, "分区资料库插件是项目可启用项");
+  assert.equal(BUILTIN_PLUGIN_REGISTRY.has(builtinPluginUuid("form")), true, "分区资料库插件是项目可启用项");
+  assert.equal(BUILTIN_PLUGIN_REGISTRY.has(builtinPluginUuid("dataset")), true, "分区资料库插件是项目可启用项");
+  assert.equal(BUILTIN_PLUGIN_REGISTRY.has(builtinPluginUuid("ppt")), true, "分区资料库插件是项目可启用项");
+  assert.equal(BUILTIN_PLUGIN_REGISTRY.has(builtinPluginUuid("lingguang")), true, "分区资料库插件是项目可启用项");
+  assert.equal(BUILTIN_PLUGIN_REGISTRY.has(builtinPluginUuid("workflows")), true, "分区资料库插件是项目可启用项");
   // Batch 108: Todo, Cognia, Issues, Images and Jelly too.
-  for (const id of ["todo", "cognia", "issues", "images", "jelly"]) assert.equal(BUILTIN_PLUGIN_REGISTRY.has(id), true, `${id}：分区资料库插件是项目可启用项`);
-  assert.deepEqual(BUILTIN_PLUGIN_REGISTRY.companions("feed"), ["inbox"]);
+  for (const id of ["todo", "cognia", "issues", "images", "jelly"]) assert.equal(BUILTIN_PLUGIN_REGISTRY.has(builtinPluginUuid(id)), true, `${id}：分区资料库插件是项目可启用项`);
+  assert.deepEqual(BUILTIN_PLUGIN_REGISTRY.companions(builtinPluginUuid("feed")), [builtinPluginUuid("inbox")]);
 });
 
 test("Shelf is a platform part, not a project plugin: no project lists it and nobody adds it", async () => {

@@ -1,4 +1,4 @@
-use crate::native_language::tr;
+use crate::native_language::{text, words};
 use tauri::Url;
 
 /// One `mailto:` address: a local part of `[A-Za-z0-9._+-]`, `@`, and a host name.
@@ -53,20 +53,9 @@ fn rebuilt_mailto(url: &Url) -> Option<Url> {
 
 fn validated_external_url(value: &str) -> Result<Url, String> {
     if value.len() > 4096 {
-        return Err(tr(
-            "链接太长，无法打开。",
-            "This link is too long to open.",
-            "URL が長すぎるため開けません。",
-        )
-        .into());
+        return Err(text(words::LINKS_LINK_TOO_LONG_OPEN).into());
     }
-    let url = Url::parse(value).map_err(|_| {
-        tr(
-            "链接格式无效，无法打开。",
-            "This link isn’t valid.",
-            "無効な URL です。",
-        )
-    })?;
+    let url = Url::parse(value).map_err(|_| text(words::LINKS_LINK_ISNT_VALID))?;
     let web = matches!(url.scheme(), "http" | "https")
         && url.host_str().is_some()
         && url.username().is_empty()
@@ -74,14 +63,7 @@ fn validated_external_url(value: &str) -> Result<Url, String> {
     if web {
         return Ok(url);
     }
-    rebuilt_mailto(&url).ok_or_else(|| {
-        tr(
-            "只能打开不含账号密码的网页链接或邮件地址。",
-            "Only web links without embedded credentials, or email addresses, can be opened.",
-            "認証情報を含まない Web リンクまたはメールアドレスのみ開けます。",
-        )
-        .into()
-    })
+    rebuilt_mailto(&url).ok_or_else(|| text(words::LINKS_ONLY_WEB_LINKS_WITHOUT_EMBEDDED).into())
 }
 
 /// The system's own opener for a link or a folder, by absolute path and given its single argument
@@ -144,12 +126,7 @@ pub fn open_external_url(url: String) -> Result<(), String> {
     if open_with_system(url.as_str().into()) {
         Ok(())
     } else {
-        Err(tr(
-            "没能打开这个链接，请稍后再试。",
-            "Couldn’t open this link. Please try again.",
-            "このリンクを開けませんでした。もう一度お試しください。",
-        )
-        .into())
+        Err(text(words::LINKS_COULDNT_OPEN_LINK_PLEASE_TRY).into())
     }
 }
 

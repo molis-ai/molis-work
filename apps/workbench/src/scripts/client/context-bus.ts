@@ -147,7 +147,7 @@ export const CONTEXT_BUS_SCRIPT = String.raw`  const bus = {
     post("/api/contextual/create", { focus, ...landing.with(focus), ...(candidate.intake_id ? { intake_id: candidate.intake_id } : { key: candidate.key }), request_id: held.request_id }).then((out) => {
       if (!out.created) { made.delete(id); return suggestCard(focus, candidate, out.draft); }
       const place = globalThis.molisPlacement, title = out.draft.summary || "", actions = [];
-      if (out.subject) actions.push({ label: globalThis.t.text("common.control.open"), primary: true, run: () => place.describe({ ...out.subject, project_id: document.body.dataset.projectId || null }, true).then((view) => view.open && place.openObject(view.open)) });
+      if (out.subject) actions.push({ label: globalThis.t.text("common.control.open"), primary: true, run: () => place.describe({ ...out.subject, project_id: document.body.dataset.projectId }, true).then((view) => view.open && place.openObject(view.open)) });
       let undoToken = out.undo_token;
       if (undoToken) actions.push({ label: globalThis.t.text("workbench.context-bus.undo"), run: () => {
         const token = undoToken;
@@ -165,7 +165,9 @@ export const CONTEXT_BUS_SCRIPT = String.raw`  const bus = {
     const summary = offer.summary || candidate.hint;
     const source = { surface: focus.plugin_id, title: focus.object.title || "" };
     const card = { title: candidate.title, summary, reference: offer.action, input: offer.input,
-      ...(offer.editable ? { editable: offer.editable } : {}), ...(offer.missing ? { missing: offer.missing } : {}),
+      ...(offer.editable ? { editable: offer.editable } : {}), ...(offer.missing && offer.missing.length ? { missing: offer.missing.map((item) => typeof item === "string"
+        // A draft names the fields still to give (a prepared offer already asks its own question); the card asks for each by name.
+        ? { field: item, question: globalThis.t.text("workbench.context-bus.fill-field", { field: item }) } : item) } : {}),
       source_object: focus.object, materials: [material] };
     // Into the work the person is on when the Assistant says it holds this object (assistant-work-objects.ts); else a new work.
     const work_id = ${CARD_TARGET_ASK_SCRIPT}(focus.object);
@@ -196,7 +198,7 @@ export const CONTEXT_BUS_SCRIPT = String.raw`  const bus = {
       return { context_id: ("start:" + object.kind + ":" + object.id + ":" + (object.version === undefined ? "" : String(object.version))).slice(0, 240),
         plugin_id: String(context.plugin_id || ""), activity: "browsing", granularity: "object",
         object: { kind: object.kind, id: object.id, ...(object.version !== undefined ? { version: object.version } : {}), ...(object.title ? { title: String(object.title) } : {}) },
-        targets: [{ kind: "object", role: "object", text: cutWhole(String(text), 4000) }] };
+        targets: [{ kind: "object", role: "object", text: String(text) }] };
     },
     // Another plugin's action says whose it is, as on the row.
     items(plan, pluginId) {
@@ -244,7 +246,7 @@ export const CONTEXT_BUS_SCRIPT = String.raw`  const bus = {
     const detail = event.detail || {}, surface = event.target instanceof Element ? event.target.closest("[data-work-surface]") : null;
     const intake = typeof detail.intake_id === "string" ? detail.intake_id : "", id = typeof detail.id === "string" ? detail.id : "";
     if (!surface || !intake || !id) return;
-    const title = cutWhole(String(detail.title || "").trim(), 200), text = cutWhole(String(detail.text || ""), 4000);
+    const title = String(detail.title || "").trim(), text = String(detail.text || "");
     known().then((declared) => {
       const entry = declared[surface.getAttribute("data-work-surface")];
       if (!entry) throw new Error(globalThis.t.text("workbench.context-bus.page-has-not-declared-its-objects-so-cannot"));

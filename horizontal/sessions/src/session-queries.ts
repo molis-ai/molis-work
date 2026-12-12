@@ -1,14 +1,13 @@
 import { createHash } from "node:crypto";
 import {
   ActionError,
-  searchEntriesPage,
-  subjectContext,
   type ActionSubjectContext,
   type SearchEntriesInput,
   type SearchEntriesPage,
   type SearchEntry,
   type SubjectContextRequest,
 } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability, permissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
 import {
   EXTERNAL_SESSION_HISTORY_DEFAULT,
   EXTERNAL_SESSION_HISTORY_MAX,
@@ -29,9 +28,10 @@ import {
   type ExternalSessionToolSearchInput,
   type ExternalSessionToolSearchOutput,
 } from "@molis-ai/molis-work-contracts/services/sessions";
-import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
-import { getSessionAdapter } from "./adapters/index.js";
-import { sessionKeyForIdentity, toRowSummary } from "./attribution.js";
+import { pageCaller, pageCursor, searchEntriesPage, subjectContextPage, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
+import { getSessionAdapter, hasSessionAdapter } from "./adapters/index.js";
+import { readSessionPage } from "./session-list-store.js";
+import { isDirectoryInLinkedProjectsScope, sessionKeyForIdentity, toRowSummary } from "./attribution.js";
 import type { DiscoveryCoordinator } from "./discovery.js";
 import type { AdapterSourceContext, ExternalSessionSourceAdapter, SessionsPorts } from "./ports.js";
 import {
@@ -51,7 +51,7 @@ import {
   type RegisteredToolEntry,
   type SessionsCaller,
 } from "./runtime-view.js";
-import { decodeSessionCursor, encodeSessionCursor, type SessionsStore, type StoredExternalSessionRow } from "./store.js";
+import { sessionScopeCapability, type SessionsStore, type StoredExternalSessionRow } from "./store.js";
 
 function requireProjectAiRead(caller: SessionsCaller, store: SessionsStore) {
   if (!caller.project_id) throw sessionsErrors.project_required("需要当前项目上下文才能读取会话原文");
@@ -114,69 +114,45 @@ export async function runSessionList(
   }
 
   const limit = Math.min(Math.max(1, input.limit ?? EXTERNAL_SESSION_LIST_DEFAULT), EXTERNAL_SESSION_LIST_MAX);
-  const decodedCursor = input.cursor ? decodeSessionCursor(input.cursor) : null;
   const entryFilter = input.entry_ids && input.entry_ids.length > 0 ? new Set(input.entry_ids) : null;
 
   return ports.projects.read(snapshot => {
     if (!isPerson) requireProjectAiRead(caller, store);
 
+    const cursor = pageCursor(["text", "text"], pageCaller(caller), ["sessions.list", input.view, needle, entryFilter && [...entryFilter].sort()]);
+    const position = cursor.decode(input.cursor, () => sessionsErrors.cursor_invalid("分页游标无效，请重新从头列出"));
     const { dirMap, workspaces, projectMap } = resolveDerivedSnapshot(snapshot, store, ports);
     const scopes = store.decisions.readScopes();
-    const scopeMap = new Map(scopes.map(s => [`${s.entry_id}\0${s.location_key}`, s]));
     const sourceRows = store.sources();
     if (isPerson) maybeTriggerStaleDiscovery(scopes, sourceRows, discovery, ports);
     const freshSourceRows = isPerson ? store.sources() : sourceRows;
-
-    const decisionMap = store.decisions.allAttributionDecisions();
-    const suggestionMap = store.decisions.allSuggestions();
-    const duplicateLocal = store.duplicateLocalNativeKeys();
-
+    const allowed = scopes.flatMap(scope => {
+      const tool = findTopLevelTool(scope.entry_id);
+      if (!tool || !hasSessionAdapter(scope.entry_id) || !isSourceCurrentlyAllowed(scope, tool, ports)) return [];
+      return [{ entry: scope.entry_id, location: scope.location_key, allDirectories: scope.directories.mode === "all",
+        matchesTool: Boolean(needle && [tool.display_name, tool.display_name_en].some(name => name?.toLowerCase().includes(needle))) }];
+    });
+    const linkedDirectories = allowed.some(source => !source.allDirectories) ? [...dirMap.values()].filter(dir =>
+      dir.realpath_verified && isDirectoryInLinkedProjectsScope({
+        real_path: dir.path, repository_key: dir.repository_key, worktree_relative: dir.worktree_relative,
+      }, workspaces)).map(dir => dir.directory_key) : [];
+    const result = readSessionPage(store.db, snapshot, { sources: allowed, linkedDirectories, person: isPerson, project: caller.project_id,
+      view: input.view, entries: [...entryFilter ?? []], needle: needle ?? "", position, limit });
+    const decisions = { get: (key: string) => store.decisions.getAttributionDecision(key) ?? undefined };
+    const suggestions = { get: (key: string) => store.decisions.getSuggestion(key) };
+    const duplicates = store.duplicateLocalNativeKeys(result.sessions.map(session => session.native_id));
+    const page = result.sessions.map(session => materializeFullRow(session, dirMap, decisions, suggestions, snapshot.bindings, projectMap, duplicates).row);
+    const last = page.at(-1);
+    const nextCursor = result.more && last ? cursor.encode(last.last_activity_at, last.session_key) : null;
     const inScopeCountsBySource = new Map<string, number>();
     const projectCountsBySource = new Map<string, number>();
     let unfiledCount = 0;
-    const filteredRows: ExternalSessionRow[] = [];
-
-    for (const session of store.activeSessionsOrdered()) {
-      if (!isSessionInScopeWithMaps(session, scopeMap, dirMap, workspaces, ports)) continue;
-      const sourceKey = `${session.entry_id}\0${session.location_key}`;
-      inScopeCountsBySource.set(sourceKey, (inScopeCountsBySource.get(sourceKey) ?? 0) + 1);
-
-      const { row, resolved } = materializeFullRow(
-        session, dirMap, decisionMap, suggestionMap, snapshot.bindings, projectMap, duplicateLocal,
-      );
-      if (resolved.attribution.state === "unfiled") unfiledCount++;
-
-      if (!isPerson) {
-        if (resolved.effective_project_id !== caller.project_id) continue;
-        projectCountsBySource.set(sourceKey, (projectCountsBySource.get(sourceKey) ?? 0) + 1);
-      } else if (input.view === "project") {
-        if (resolved.effective_project_id !== caller.project_id && resolved.reported_project_id !== caller.project_id) continue;
-      } else if (input.view === "unfiled" && resolved.attribution.state !== "unfiled") {
-        continue;
-      }
-
-      if (entryFilter && !entryFilter.has(session.entry_id) && !session.seen_via.some(id => entryFilter.has(id))) {
-        continue;
-      }
-      if (needle && ![row.title, row.directory, row.tool.display_name, findTopLevelTool(session.entry_id)?.display_name_en]
-        .some(value => value?.toLowerCase().includes(needle))) continue;
-      filteredRows.push(row);
+    for (const count of result.counts) {
+      const key = `${count.entry_id}\0${count.location_key}`;
+      inScopeCountsBySource.set(key, count.total);
+      projectCountsBySource.set(key, count.own);
+      unfiledCount += count.unfiled;
     }
-
-    let startIdx = 0;
-    if (decodedCursor) {
-      startIdx = filteredRows.findIndex(
-        r => r.last_activity_at < decodedCursor.last_activity_at
-          || (r.last_activity_at === decodedCursor.last_activity_at && r.session_key > decodedCursor.session_key),
-      );
-      if (startIdx < 0) startIdx = filteredRows.length;
-    }
-
-    const page = filteredRows.slice(startIdx, startIdx + limit);
-    const lastInPage = page.at(-1);
-    const nextCursor = startIdx + page.length < filteredRows.length && lastInPage
-      ? encodeSessionCursor({ last_activity_at: lastInPage.last_activity_at, session_key: lastInPage.session_key })
-      : null;
     const personSources = buildPersonSources(scopes, freshSourceRows, inScopeCountsBySource, discovery, ports);
 
     if (isPerson) {
@@ -213,7 +189,9 @@ function precheckHistoryRead(
   root: string | null;
   connectionId: string | null;
   scopeRevision: number;
+  scopeRevocations: number;
   permitRevision: number | undefined;
+  permitRevocations: number;
   attributionRevision: number;
 }> {
   return ports.projects.read(snapshot => {
@@ -259,8 +237,16 @@ function precheckHistoryRead(
     if (!adapter.readHistory) throw sessionsErrors.source_unsupported("该外部工具暂未开放对话原文读取");
 
     const root = tool.surface === "cloud" ? null : resolveLocalToolRoot(tool, ports).root;
-    return { session, tool, adapter, root, connectionId: scope.connection_id, scopeRevision: scope.revision,
-      permitRevision: permit?.revision, attributionRevision: store.decisions.getAttributionDecision(session.session_key)?.revision ?? 0 };
+    const scopeCap = sessionScopeCapability(session.entry_id, session.location_key);
+    const permitScopeKey = caller.project_id ? permissionScopeKey({ kind: "partition", partitionId: caller.project_id }) : "";
+    return {
+      session, tool, adapter, root, connectionId: scope.connection_id,
+      scopeRevision: scope.revision,
+      scopeRevocations: store.decisions.revocationCount("home", scopeCap),
+      permitRevision: permit?.revision,
+      permitRevocations: permitScopeKey ? store.decisions.revocationCount(permitScopeKey, capability.sessionsRead) : 0,
+      attributionRevision: store.decisions.getAttributionDecision(session.session_key)?.revision ?? 0,
+    };
   });
 }
 
@@ -289,7 +275,7 @@ export async function runHistoryRead(
     readOut = await precheck.adapter.readHistory!(
       adapterContext,
       precheck.session.native_id,
-      { from: input.from, limit, query: input.query, redact: !isPerson },
+      { from: input.from, limit, query: input.query, reader: isPerson ? "person" : "other" },
       signal,
     );
   } catch (error) {
@@ -305,10 +291,12 @@ export async function runHistoryRead(
     if (!liveSession) throw sessionsErrors.scope_changed("会话在读取期间已移出当前范围");
     const { dirMap, workspaces, projectMap } = resolveDerivedSnapshot(postSnapshot, store, ports, { allowDiskIdentify: false });
     const currentScope = store.decisions.getReadScope(liveSession.entry_id, liveSession.location_key);
+    const currentScopeRevocations = store.decisions.revocationCount("home", sessionScopeCapability(liveSession.entry_id, liveSession.location_key));
     if (
       !currentScope
       || currentScope.connection_id !== precheck.connectionId
       || currentScope.revision !== precheck.scopeRevision
+      || currentScopeRevocations !== precheck.scopeRevocations
       || !isSessionInScopeWithMaps(
         liveSession, new Map([[`${currentScope.entry_id}\0${currentScope.location_key}`, currentScope]]), dirMap, workspaces, ports, false,
       )
@@ -322,7 +310,9 @@ export async function runHistoryRead(
     );
     if (!isPerson) {
       const permit = store.decisions.getProjectAiRead(caller.project_id!);
-      if (!permit?.allowed || permit.revision !== precheck.permitRevision) {
+      const permitScopeKey = permissionScopeKey({ kind: "partition", partitionId: caller.project_id! });
+      const currentPermitRevocations = store.decisions.revocationCount(permitScopeKey, capability.sessionsRead);
+      if (!permit?.allowed || permit.revision !== precheck.permitRevision || currentPermitRevocations !== precheck.permitRevocations) {
         throw sessionsErrors.scope_changed("当前项目的外部会话 AI 读取许可在读取期间已变化");
       }
       if (resolved.effective_project_id !== caller.project_id || row.attribution_revision !== precheck.attributionRevision) {
@@ -347,7 +337,7 @@ export async function runToolSearch(
 ): Promise<ExternalSessionToolSearchOutput> {
   assertPersonalCaller(caller);
   const query = typeof input.query === "string" ? input.query.trim() : "";
-  if (!query || query.length > 400 || query.startsWith("-")) {
+  if (!query || query.startsWith("-")) {
     throw new ActionError("actions.input_invalid", "搜索词不能为空且不能以连字符开头");
   }
   const limit = Math.min(Math.max(1, input.limit ?? EXTERNAL_SESSION_LIST_DEFAULT), EXTERNAL_SESSION_LIST_MAX);
@@ -444,7 +434,7 @@ export async function runSearchEntries(
       );
     }
 
-    const paged = searchEntriesPage(entries, input);
+    const paged = searchEntriesPage(entries, input, pageCaller(caller));
     return {
       ...paged,
       collection_revision: `${paged.collection_revision}-${store.scopeRevision()}-${dirDigest.slice(0, 12)}`,
@@ -481,7 +471,7 @@ export async function runSubjectRead(
       `最近活动：${session.last_activity_at}`,
     ].filter((line): line is string => line !== null);
 
-    return subjectContext(
+    return subjectContextPage(
       {
         subject: { kind: EXTERNAL_SESSION_SUBJECT_KIND, id: session.session_key },
         revision: searchRow.revision,
@@ -489,7 +479,7 @@ export async function runSubjectRead(
         content: contentLines.join("\n"),
         ...(searchRow.open ? { open: searchRow.open } : {}),
       },
-      request,
+      request, caller,
     );
   });
 }

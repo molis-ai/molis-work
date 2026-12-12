@@ -1,11 +1,10 @@
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, FRAGMENT_OFFERS_INPUT_TYPE, takesSelectedText, type ActionView, type FragmentActionOffer, type PersonIntake } from "@molis-ai/molis-work-contracts/platform/actions";
-import { CONTEXTUAL_DRAFT_LIMITS, type ContextualCandidate, type ContextualDraft, type SurfaceFocus, type SurfaceLanding } from "@molis-ai/molis-work-contracts/services/contextual";
+import type { ContextualCandidate, ContextualDraft, SurfaceFocus, SurfaceLanding } from "@molis-ai/molis-work-contracts/services/contextual";
 import type { DraftMaterial, DraftTarget } from "../drafting/draft-data.js";
 import { draftIntake, type DraftInput, type DraftPorts } from "../drafting/draft-service.js";
 import { chosenCandidate } from "./contextual-choice.js";
 import { contextualErrors, invalid, readEntry, readJudgeRequest, readString } from "./contextual-request.js";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { fragmentOffersInput, type ContextualDirectory } from "./contextual-service.js";
 
 /**
@@ -21,8 +20,8 @@ type Intake = PersonIntake;
  * takes the selected text is drafted (contract-design §2.1): one the platform delivers to, or a blank one, has no words to draft from, and a
  * page that names one by its id is refused (`actions.input_invalid`), not answered as if it were gone.
  */
-function entryView(views: readonly ActionView[], reference: { capability_id: string; version: number; provider_id?: string }, intakeId: string): (ActionView & { action: { intake: Intake } }) | undefined {
-  const view = views.find(item => item.capability_id === reference.capability_id && item.version === reference.version
+function entryView(views: readonly ActionView[], reference: { capability_id: string; provider_id?: string }, intakeId: string): (ActionView & { action: { intake: Intake } }) | undefined {
+  const view = views.find(item => item.capability_id === reference.capability_id
     && (!reference.provider_id || item.provider.provider_id === reference.provider_id) && item.action.intake?.intake_id === intakeId);
   if (view && !takesSelectedText(view.action.intake!)) throw new ActionError("actions.input_invalid", "这个创建入口不收文字，不能按它起草");
   return view as (ActionView & { action: { intake: Intake } }) | undefined;
@@ -35,7 +34,7 @@ function targetOf(view: ActionView & { action: { intake: Intake } }): DraftTarge
 }
 
 /** The words in hand: every selected part, in order, as the page reported them. */
-const passage = (focus: SurfaceFocus): string => cutHead(focus.targets.map(target => target.text.trim()).filter(Boolean).join("\n"), CONTEXTUAL_DRAFT_LIMITS.kept);
+const passage = (focus: SurfaceFocus): string => focus.selection_text ?? focus.targets.map(target => target.text.trim()).filter(Boolean).join("\n");
 
 function sourceOf(focus: SurfaceFocus): NonNullable<DraftMaterial["source"]> {
   const around = focus.surroundings;
@@ -48,12 +47,12 @@ function sourceOf(focus: SurfaceFocus): NonNullable<DraftMaterial["source"]> {
 async function preparedBy(view: ActionView & { action: { intake: Intake } }, views: readonly ActionView[], actions: ContextualDirectory, focus: SurfaceFocus, requestId: string): Promise<DraftInput["prepared"]> {
   const { intake } = view.action;
   const reference = intake.prepare;
-  const query = reference && views.find(item => item.provider.provider_id === view.provider.provider_id && item.capability_id === reference.capability_id && item.version === reference.version
+  const query = reference && views.find(item => item.provider.provider_id === view.provider.provider_id && item.capability_id === reference.capability_id
     && item.operation === "query" && item.action.input_type === FRAGMENT_OFFERS_INPUT_TYPE && item.availability.available);
   if (!query) return undefined;
-  const { offers } = await actions.invoke({ capability_id: query.capability_id, version: query.version, provider_id: query.provider.provider_id },
+  const { offers } = await actions.invoke({ capability_id: query.capability_id, provider_id: query.provider.provider_id },
     fragmentOffersInput(focus, requestId, focus.granularity === "object")) as { offers: readonly FragmentActionOffer[] };
-  const offer = offers.find(item => item.offer_id === intake.intake_id && item.action.capability_id === view.capability_id && item.action.version === view.version
+  const offer = offers.find(item => item.offer_id === intake.intake_id && item.action.capability_id === view.capability_id
     && (!item.action.provider_id || item.action.provider_id === view.provider.provider_id));
   return offer && isRecord(offer.input) ? { input: offer.input, ...(offer.summary ? { summary: offer.summary } : {}), ...(offer.editable?.length ? { editable: offer.editable } : {}) } : undefined;
 }
@@ -84,7 +83,7 @@ async function draftForSentence(entry: ReturnType<typeof readEntry>, said: strin
   if (!view.availability.available) throw contextualErrors.unavailable(view.availability.reason);
   const outcome = await draftIntake({ target: targetOf(view), material: { text: said }, request_id: requestId }, context.ports, context.signal);
   return { intake_id: view.action.intake.intake_id, title: view.action.intake.verb, provider_title: view.provider.title, ...outcome,
-    action: { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id } };
+    action: { capability_id: view.capability_id, provider_id: view.provider.provider_id } };
 }
 
 /**
@@ -93,14 +92,14 @@ async function draftForSentence(entry: ReturnType<typeof readEntry>, said: strin
  */
 export async function draftRequest(body: Record<string, unknown>, views: readonly ActionView[], context: DraftRequestContext,
   ownerOf?: (kind: string) => string | undefined): Promise<ContextualDraft> {
-  const requestId = readString(body.request_id, "request_id", 120);
-  const said = body.said === undefined ? undefined : readString(body.said, "said", CONTEXTUAL_DRAFT_LIMITS.said);
+  const requestId = readString(body.request_id, "request_id");
+  const said = body.said === undefined ? undefined : readString(body.said, "said");
   if (body.key === undefined) {
     if (said === undefined) throw invalid("said");
     return draftForSentence(readEntry(body), said, requestId, views, context);
   }
   const { focus, landing } = readJudgeRequest(body, ownerOf);
-  return draftChosen(views, focus, landing, readString(body.key, "key", 80), said, requestId, context);
+  return draftChosen(views, focus, landing, readString(body.key, "key"), said, requestId, context);
 }
 
 /** A destination the person chose in the bar. Only creation entries are drafted here; adding to an object is prepared elsewhere. */

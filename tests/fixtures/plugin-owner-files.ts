@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import type { ActionCallContext, ActionDefinition, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginDefinition, PluginOwnerFilesClient, PluginOwnerFilesDeclaration, PluginOwnerFilesWriter, PluginStartContext, PluginUpgradeContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDefinition, PluginOwnerFilesClient, PluginOwnerFilesDeclaration, PluginOwnerFilesWriter, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
@@ -11,14 +11,15 @@ import { pluginActions } from "./plugin-actions.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { grantPartitionFixture, person } from "./home-runtime.js";
 import { testPluginUuid } from "./plugin-uuids.js";
+import { testPluginPlatformHome } from "./plugin-home.js";
 
 /** Business callbacks run only behind the real Runtime action registration and original gateway caller. */
 export function ownerFilesProbe(name = "ownerprobe", scope: "home" | "project" = "home", version = "1.0.0") {
   const id = testPluginUuid(`com.example.${name}`), read = `${name}:read`, write = `${name}:write`;
-  const permissions = ["storage:private", read, write], contexts: PluginStartContext[] = [], preflight: PluginUpgradeContext[] = [];
+  const permissions = ["storage:private", read, write], contexts: PluginStartContext[] = [];
   const owner_files: PluginOwnerFilesDeclaration = { entries: [{ name: "catalog.json", kind: "file" }, { name: "documents", kind: "directory" }], read_permission: read, write_permission: write };
   const action = (suffix: string, operation: "query" | "command", required: string[]): ActionDefinition<Record<string, never>, unknown> => ({
-    capability_id: `${name}.${suffix}`, version: 1, operation,
+    capability_id: `${name}.${suffix}`, operation,
     action: { title: suffix, description: "Exercise the owner's files through the real action scope", kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", scope,
       audiences: ["user"], permissions: required, subject_kinds: [], scheduling: "concurrent", input_schema: { type: "object" } },
   });
@@ -30,11 +31,11 @@ export function ownerFilesProbe(name = "ownerprobe", scope: "home" | "project" =
     start(context: PluginStartContext): void | Promise<void>;
     stop(context: PluginStartContext): void | Promise<void>;
   } = { read: client => client.list("documents"), write: client => client.write(writer => writer.mkdir("documents")), start: () => {}, stop: () => {} };
-  const definition: PluginDefinition = { manifest: { plugin_uuid: id, version, name, kind: "app",
-    publisher: { publisher_id: "example", signature: `owner-files-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, summary: "Revision " + version, kind: "app",
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: permissions.map(permission => ({ permission, reason: "Own files" })),
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [readAction, writeAction, queryWrite, undeclared], owner_files,
-    upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [readAction, writeAction, queryWrite, undeclared], owner_files,
+},
     async start(context) {
       contexts.push(context); await behavior.start(context);
       const client = () => context.services?.ownerFiles ?? assert.fail("no owner files service");
@@ -42,9 +43,9 @@ export function ownerFilesProbe(name = "ownerprobe", scope: "home" | "project" =
         { ...readAction, handle: caller => behavior.read(client(), caller) },
         ...[writeAction, queryWrite, undeclared].map(entry => ({ ...entry, handle: (caller: ActionExecutionContext) => behavior.write(client(), caller) })),
       ] };
-    }, stop: context => behavior.stop(context), validateUpgrade: ({ context }) => { preflight.push(context); },
+    }, stop: async context => { await behavior.stop(context); },
   };
-  return { id, definition, owner_files, permissions, read, write, contexts, preflight, behavior, readAction, writeAction, queryWrite, undeclared,
+  return { id, definition, owner_files, permissions, read, write, contexts, behavior, readAction, writeAction, queryWrite, undeclared,
     entry: () => ({ definition }),
     /** Runs the probe as a sandboxed package; one installed in the Home declares the Home scope, as every sandboxed Home package must. */
     sandboxed() {
@@ -95,10 +96,10 @@ export function ownerFilesProject(home: string, options: { withoutHome?: boolean
     artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports),
     ui: new UiHost(), privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest),
     ...(options.withoutPrivateCleanup ? {} : { deleteInstallationData: (installId: string) => privateStorage.deleteInstallationData(installId) }),
-    home: options.withoutHome ? null : { directory: home, completeText: () => null } });
+    home: options.withoutHome ? null : testPluginPlatformHome(home, () => null) });
   return { platform, store, privateStorage, file, client: actions.client, projectId,
     async close() {
       try { await platform.closeCoordination(); for (const instance of platform.runtime.list()) if (instance.state === "running") await platform.runtime.stop(instance.install_id); }
-      finally { store.close(); }
+      finally { platform.closeOwnedStores(); store.close(); }
     } };
 }

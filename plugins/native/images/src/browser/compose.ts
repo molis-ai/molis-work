@@ -2,7 +2,6 @@ import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { statusOf } from "./dom.js";
 import { loadJobs, ensureContext, rememberJob } from "./jobs.js";
 import { askAccount } from "./connections.js";
-import { checkLimits } from "./limits.js";
 import type { ImageConnection, ImageJob, ImagesPage } from "./types.js";
 
 const uiText = globalThis.t;
@@ -31,12 +30,11 @@ async function submit(page: ImagesPage): Promise<void> {
   const { s, el } = page;
   ensureContext(page);
   const connection = page.pickedConn();
-  checkLimits(page);
   if (s.submitting || !s.context || !connection || !el.compose.reportValidity()) return;
   if (connection.available === false) { await needKey(page, connection); return; }
   const currentContext = s.context;
   const body: Record<string, unknown> = { connection_id: connection.id, prompt: el.prompt.value.trim() };
-  if (connection.api_format === "gemini" && el.ratio.value.trim()) body.aspect_ratio = el.ratio.value.trim();
+  if (connection.api_format === "gemini-images" && el.ratio.value.trim()) body.aspect_ratio = el.ratio.value.trim();
   if (connection.api_format === "openai-images" && el.size.value.trim()) body.size = el.size.value.trim();
   const fingerprint = JSON.stringify(body);
   if (!s.pending || s.pending.fingerprint !== fingerprint) s.pending = { request_id: crypto.randomUUID(), fingerprint };

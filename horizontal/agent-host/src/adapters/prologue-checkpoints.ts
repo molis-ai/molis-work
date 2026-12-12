@@ -1,12 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { WORKSPACE_REWIND_KIND, type Effect, type ExactRef, type Runtime } from "@prologue/sdk";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
-import type { AgentCheckpoint, AgentCheckpointsCapability, AgentReviewDecisionInput, AgentReviewReceipt, AgentReviewRequest, AgentRewindReviewDocument, AgentSessionOwner, AgentWorkingDirectory } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentCheckpoint, AgentCheckpointsCapability, AgentReviewDecisionInput, AgentReviewReceipt, AgentReviewRequest, AgentRewindReviewDocument, AgentWorkingDirectory } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentReviewQueue, ReviewDecisionCommit } from "../reviews.js";
 import type { ReviewDecisionStore } from "../review-decisions.js";
-import { agentErrors } from "../errors.js";
-import type { PrologueCheckPorts, PrologueWorkspaceEffect } from "./prologue-checkers.js";
-import type { NodeHost } from "./prologue-node-kit.js";
 import { prologueReviewReference } from "./prologue-review-decisions.js";
 import { inspectReviewEffect } from "./prologue-review-effects.js";
 
@@ -19,8 +16,8 @@ export interface PrologueRewindIntent {
   requested_at: string;
 }
 interface CheckpointIndex {
-  owner: AgentSessionOwner;
-  attempts: Array<{ frozen: { directory?: AgentWorkingDirectory; directories?: { output: string } }; run_id?: string }>;
+  owner: { project_id: string; plugin_id: string; install_id: string };
+  attempts: Array<{ frozen: { directory?: AgentWorkingDirectory }; run_id?: string }>;
   rewinds?: PrologueRewindIntent[];
   review_decisions?: Record<string, Pick<AgentReviewReceipt, "status" | "decided_by" | "decided_at" | "note">>;
 }
@@ -32,7 +29,6 @@ interface Ports {
   remember(id: string, intent: PrologueRewindIntent): Promise<void>;
   decision(id: string, pendingId: string, receipt: AgentReviewReceipt): Promise<void>;
   readResource(ref: ExactRef<"resource">): Promise<unknown>;
-  workspaceEffect?: PrologueCheckPorts["workspaceEffect"];
 }
 const sameRef = (a: unknown, b: ExactRef<"authorized-root">) => {
   const value = a as Partial<ExactRef<"authorized-root">> | undefined;
@@ -42,7 +38,7 @@ const safePath = (path: unknown): path is string => typeof path === "string" && 
   && !path.startsWith("/") && !path.includes("\\") && !path.split("/").some(part => part === ".." || part === "." || !part);
 
 /** The full preview a person approves a rewind on, read back from the SDK's review resource and checked against the intent. */
-async function rewindDocument(readResource: Ports["readResource"], effect: Effect, intent: PrologueRewindIntent, sessionId: string): Promise<{ document: AgentRewindReviewDocument; fingerprint: string }> {
+async function rewindDocument(readResource: Ports["readResource"], effect: Effect, intent: PrologueRewindIntent, sessionId: string): Promise<AgentRewindReviewDocument> {
   if (!effect.proposal.reviewRef || effect.proposal.origin?.session !== sessionId || effect.proposal.origin.run !== undefined) throw new Error("手动回退归属不一致");
   const value = await readResource(effect.proposal.reviewRef) as Record<string, unknown>;
   if (!value || value.kind !== WORKSPACE_REWIND_KIND || value.version !== 1 || value.operationKey !== intent.operation_id
@@ -55,7 +51,7 @@ async function rewindDocument(readResource: Ports["readResource"], effect: Effec
     return { path: file.path, change: !file.restored.exists ? "delete" as const : !file.current.exists ? "create" as const : "restore" as const,
       before_text: file.current.exists ? file.current.text : null, after_text: file.restored.exists ? file.restored.text : null };
   });
-  return { document: { kind: "rewind", checkpoint_id: intent.checkpoint_id, files }, fingerprint: value.previewFingerprint };
+  return { kind: "rewind", checkpoint_id: intent.checkpoint_id, files };
 }
 
 /** What the review queue says once the SDK's effect has an outcome; a session whose outcome cannot be proven is held uncertain. */
@@ -160,18 +156,14 @@ async function answerRewind(ports: Ports, decision: AgentReviewDecisionInput, re
   }
 }
 
-type RewindInput = Parameters<NodeHost["rewindToCheckpoint"]>[0];
-interface ActiveRewind { operationId: string; effect?: Effect; work?: Promise<void>; assertDispatch?(input: RewindInput): void }
-
 export function createPrologueCheckpoints(ports: Ports): AgentCheckpointsCapability & {
-  assertRewindDispatch(input: RewindInput): void;
   restore(sessionId: string): Promise<void>;
   close(): Promise<void>;
   context(sessionId: string): Promise<string>;
 } {
   const { runtime, queue } = ports;
   let closed = false;
-  const active = new Map<string, ActiveRewind>();
+  const active = new Map<string, { operationId: string; effect?: Effect; work?: Promise<void> }>();
   const restored = new Set<string>();
   const uncertain = new Set<string>();
   const checking = new Map<string, { effect: Effect; restored: boolean }>();
@@ -183,17 +175,15 @@ export function createPrologueCheckpoints(ports: Ports): AgentCheckpointsCapabil
     if (!index) throw new Error("检查点缺少原会话归属，不能回退");
     return index;
   };
-  const requestOf = async (index: CheckpointIndex, sessionId: string, effect: Effect, intent: PrologueRewindIntent) => {
+  const requestOf = async (sessionId: string, effect: Effect, intent: PrologueRewindIntent): Promise<AgentReviewRequest> => {
+    const index = await requireIndex(sessionId);
     if (!effect.pending) throw new Error("回退没有待审引用，不能批准");
     const reviewId = `prologue:${effect.pending.ref.id}`;
-    const { document, fingerprint } = await rewindDocument(ports.readResource, effect, intent, sessionId);
-    const request: AgentReviewRequest & { install_id: string } = { review_id: reviewId, reference: prologueReviewReference(index.owner, reviewId, effect, {
+    return { review_id: reviewId, reference: prologueReviewReference(index.owner, reviewId, effect, {
       session_id: sessionId, operation_id: intent.operation_id, checkpoint_id: intent.checkpoint_id, root_ref: intent.root_ref, directory: intent.directory.canonical_path,
     }), run: null,
       operation: { operation_id: intent.operation_id, session_id: sessionId, kind: "checkpoint-rewind" },
-      project_id: index.owner.project_id, plugin_id: index.owner.plugin_id, install_id: index.owner.install_id,
-      kind: "rewind", document, requested_at: intent.requested_at };
-    return { request, document, fingerprint };
+      ...index.owner, kind: "rewind", document: await rewindDocument(ports.readResource, effect, intent, sessionId), requested_at: intent.requested_at };
   };
   // Rewinds from before this process are brought back once per session; every later one is live here, so rereading
   // the whole execution ledger on each refresh and each round's start found nothing new and cost a disk read per record.
@@ -212,7 +202,7 @@ export function createPrologueCheckpoints(ports: Ports): AgentCheckpointsCapabil
         const resource = await ports.readResource(effect.proposal.reviewRef) as { operationKey?: string };
         const intent = index.rewinds.find(item => item.operation_id === resource.operationKey);
         if (!intent || restored.has(intent.operation_id) || active.get(sessionId)?.operationId === intent.operation_id) continue;
-        const request = queue.get(`prologue:${effect.pending.ref.id}`) ?? (await requestOf(index, sessionId, effect, intent)).request;
+        const request = queue.get(`prologue:${effect.pending.ref.id}`) ?? await requestOf(sessionId, effect, intent);
         let recorded;
         try { recorded = await ports.decisionStore.read(request.reference); }
         catch {
@@ -252,14 +242,7 @@ export function createPrologueCheckpoints(ports: Ports): AgentCheckpointsCapabil
     const pending = refresh(projectId).finally(() => refreshing.delete(projectId));
     refreshing.set(projectId, pending); return pending;
   });
-  const capability: AgentCheckpointsCapability & {
-    assertRewindDispatch(input: RewindInput): void; restore: typeof restore; close(): Promise<void>; context(sessionId: string): Promise<string>;
-  } = {
-    assertRewindDispatch(input) {
-      const check = input.sessionId === undefined ? undefined : active.get(input.sessionId)?.assertDispatch;
-      if (!check) throw agentErrors.directory_unauthorized("回退缺少当前会话的工作目录权限");
-      check(input);
-    },
+  const capability: AgentCheckpointsCapability & { restore: typeof restore; close(): Promise<void>; context(sessionId: string): Promise<string> } = {
     busy: session => active.has(session.session_id) || uncertain.has(session.session_id) || [...checking.values()].some(item => item.effect.proposal.origin?.session === session.session_id),
     restore,
     async context(sessionId) {
@@ -275,7 +258,7 @@ export function createPrologueCheckpoints(ports: Ports): AgentCheckpointsCapabil
       if (closed) throw new Error("执行引擎正在关闭");
       if (capability.busy!(session)) throw new Error("这个会话已有回退在准备或等待审查");
       const operationId = randomUUID();
-      const held: ActiveRewind = { operationId };
+      const held: { operationId: string; effect?: Effect; work?: Promise<void> } = { operationId };
       active.set(session.session_id, held);
       let resolve!: (value: AgentReviewRequest) => void, reject!: (error: unknown) => void;
       const ready = new Promise<AgentReviewRequest>((res, rej) => { resolve = res; reject = rej; });
@@ -285,11 +268,6 @@ export function createPrologueCheckpoints(ports: Ports): AgentCheckpointsCapabil
           const checkpoints = await capability.list(session);
           const item = checkpoints.find(entry => entry.checkpoint_id === checkpointId);
           if (!item?.directory) throw new Error("当前会话没有这个检查点");
-          const index = await requireIndex(session.session_id);
-          const directory = item.directory.canonical_path;
-          const origin = index.attempts.find(attempt => attempt.run_id === item.origin_run_id
-            && attempt.frozen.directory?.canonical_path === directory && attempt.frozen.directory.realpath_verified);
-          const workspace = { owner: index.owner, directory, output: origin?.frozen.directories?.output };
           const open = await runtime.listOpenWork();
           if (open.unavailable.length || open.items.some(work => work.origin.session === session.session_id)) throw new Error("会话有未结束或未知操作，核对后才能回退");
           const root = await runtime.workspace.authorize({ path: item.directory.canonical_path });
@@ -303,23 +281,7 @@ export function createPrologueCheckpoints(ports: Ports): AgentCheckpointsCapabil
               held.effect = effect;
               if (closed) { await runtime.effects.cancel(effect.ref); throw new Error("应用正在关闭，回退已撤回"); }
               if (!effect.pending || effect.state !== "awaiting-approval") throw new Error("回退没有活动审查等待");
-              const { request, document, fingerprint } = await requestOf(index, session.session_id, effect, intent);
-              const fileEffects = document.files.map((file): PrologueWorkspaceEffect => ({
-                kind: file.change === "delete" ? "destructive" : "write", path: file.path,
-              }));
-              const assertWorkspace = () => {
-                const check = ports.workspaceEffect;
-                if (!check) return;
-                if (!origin) throw agentErrors.directory_unauthorized("找不到检查点原工作目录权限");
-                for (const effect of fileEffects) check(workspace, effect);
-              };
-              held.assertDispatch = input => {
-                if (closed || !sameRef(input.rootRef, intent.root_ref) || input.checkpointId !== intent.checkpoint_id
-                  || input.expectPreview !== fingerprint || queue.receipt(request.review_id)?.status !== "approved") {
-                  throw agentErrors.directory_unauthorized("回退审批与当前工作目录不一致");
-                }
-                assertWorkspace();
-              };
+              const request = await requestOf(session.session_id, effect, intent);
               reviewId = request.review_id;
               queue.request(request);
               checking.set(reviewId, { effect, restored: false });
@@ -331,7 +293,7 @@ export function createPrologueCheckpoints(ports: Ports): AgentCheckpointsCapabil
               queue.registerDecisionHandler(reviewId, (decision, commit) => {
                 const answering = answerRewind(ports, decision, request, effect, currentPending, session.session_id, commit);
                 deciding.set(request.review_id, answering); return answering.finally(() => deciding.delete(request.review_id));
-              }, async () => () => Boolean(currentPending()), assertWorkspace);
+              }, async () => () => Boolean(currentPending()));
               resolve(request);
               return runtime.effects.whenSettled(effect.ref, at);
             },

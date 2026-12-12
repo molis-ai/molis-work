@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import type { PluginOwnerFilesClient, PluginOwnerFilesReader, PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type {
   ShelfItemRecord,
@@ -12,8 +12,13 @@ export type { StoredItem, CatalogFile } from './catalog-shape.js';
 import { emptyShelfCatalog as emptyCatalog, readCurrentCatalog, type StoredItem, type CatalogFile } from './catalog-shape.js';
 export { emptyCatalog, readCurrentCatalog };
 import { createShelfFilesCatalog } from './files-catalog.js';
+import { createLocalShelfCollector, type ShelfGarbageCollectionResult } from './file-gc.js';
 import type { ShelfSyncOptions } from './sync-catalog.js';
 const catalogWriters = new WeakMap<CatalogFile, (writer: PluginOwnerFilesWriter, catalog: CatalogFile) => void>();
+const localCollectors = new WeakMap<
+  PluginOwnerFilesClient,
+  { readonly synced: boolean; readonly collect: (writer: PluginOwnerFilesWriter, read: (writer: PluginOwnerFilesWriter) => CatalogFile) => ShelfGarbageCollectionResult }
+>();
 
 export function saveCatalog(writer: PluginOwnerFilesWriter, catalog: CatalogFile): void {
   const save = catalogWriters.get(catalog);
@@ -40,9 +45,6 @@ export function now(): string {
   return new Date().toISOString();
 }
 
-export function newId(prefix: string): string {
-  return `${prefix}_${Date.now().toString(36)}_${randomBytes(4).toString("hex")}`;
-}
 
 /**
  * The one reader and writer of the shelf's catalog. Shelf's own data is read and written only through `files`; `root` is the real
@@ -50,11 +52,28 @@ export function newId(prefix: string): string {
  */
 export class ShelfCatalogAccess {
   private readonly document: ReturnType<typeof createShelfFilesCatalog>;
+  readonly isSynced: boolean;
   constructor(readonly root: string, readonly files: PluginOwnerFilesClient, sync?: ShelfSyncOptions, idle?: (catalog: CatalogFile, key: string) => void) {
-    this.document = createShelfFilesCatalog(files, sync, idle);
+    this.isSynced = Boolean(sync);
+    this.document = createShelfFilesCatalog(files, sync, idle, root);
   }
   replica() { return this.document.replica; }
   collect() { return this.document.collect; }
+
+  /** Runs one bounded local-mode GC pass inside an already-open write lock (`files/` + `jobs/` in local mode; `jobs/` only in sync mode so 24h sync staging stays intact). */
+  collectLocal(writer: PluginOwnerFilesWriter): ShelfGarbageCollectionResult {
+    let entry = localCollectors.get(this.files);
+    if (!entry || entry.synced !== this.isSynced) {
+      entry = {
+        synced: this.isSynced,
+        collect: createLocalShelfCollector(this.root, {
+          directories: this.isSynced ? ["jobs"] : ["files", "jobs"],
+        }),
+      };
+      localCollectors.set(this.files, entry);
+    }
+    return entry.collect(writer, (activeWriter) => this.from(activeWriter));
+  }
 
   /** The catalog as the reader sees it now; a missing file is an empty shelf. */
   from(reader: PluginOwnerFilesReader): CatalogFile {

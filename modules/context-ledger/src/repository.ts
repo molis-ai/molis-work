@@ -30,9 +30,18 @@ export const CONTEXT_LEDGER_SCHEMA = `
   );
   CREATE INDEX context_edges_source_idx ON context_edges
     (scope_kind, scope_id, relation_type, json_extract(source_json, '$.module'), json_extract(source_json, '$.id'));
+  CREATE INDEX context_edges_target_idx ON context_edges
+    (scope_kind, scope_id, relation_type, json_extract(target_json, '$.module'), json_extract(target_json, '$.id'), edge_key);
 `;
 
-/** For databases that do not have a baseline yet (project databases): creates the ledger's tables when missing. */
+/** The context ledger's tables in the Home's `home` block (`SLIM-05`): shared by Assistant and Placement under distinct `scope_id`s. */
+export const CONTEXT_LEDGER_HOME_TABLES = {
+  block: "home" as const,
+  owner: "modules/context-ledger",
+  schema: CONTEXT_LEDGER_SCHEMA.replace(/CREATE (TABLE|INDEX) /g, "CREATE $1 IF NOT EXISTS "),
+};
+
+/** The owner of a database calls this when it creates its tables (`CREATE ... IF NOT EXISTS`, C-12); the ledger itself never creates them. */
 export function createContextLedgerSchema(db: ContextLedgerDatabase): void {
   db.exec(CONTEXT_LEDGER_SCHEMA.replace(/CREATE (TABLE|INDEX) /g, "CREATE $1 IF NOT EXISTS "));
 }
@@ -49,9 +58,9 @@ function edge(row: Row): ContextEdge {
 }
 
 export class ContextLedgerRepository {
-  constructor(private readonly db: ContextLedgerDatabase, initializeSchema = true) {
-    if (initializeSchema) createContextLedgerSchema(db);
-    else db.prepare('SELECT scope_kind,scope_id,edge_key,revision,relation_type,source_json,target_json,actor_id,cause,recorded_at,state FROM context_edges LIMIT 0').all();
+  /** The tables must already exist: the database's owner created them with its baseline or `createContextLedgerSchema`. */
+  constructor(private readonly db: ContextLedgerDatabase) {
+    db.prepare('SELECT scope_kind,scope_id,edge_key,revision,relation_type,source_json,target_json,actor_id,cause,recorded_at,state FROM context_edges LIMIT 0').all();
   }
 
   transaction<T>(operation: () => T): T { return this.db.transaction(operation).immediate(); }

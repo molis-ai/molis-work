@@ -6,14 +6,15 @@ import test from "node:test";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, seedDemoBoard, registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
-import { MemoryPluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, homelessInstallDatabase, seedDemoBoard, registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
+import { MemoryPluginRuntimeRepository, PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 
 // Install means grant (user decision 2026-11-28, docs/releases/POLICY.md section 7.8): a plugin holds every permission its Manifest
 // declares. A plugin that ships with the Host holds them at every start and every build it follows, whatever its record or its start
-// entry says; a fresh install of any other plugin holds them too, and the Runtime's own grant() is the only way to narrow one.
+// entry says; a fresh install of any other plugin holds them too. Nothing narrows a record after install: the person's switch is kept in
+// the permission service (perm-11b), so a narrower record below is one written straight into the install table.
 
 const PLUGIN_ID = "12e73bbe-3d48-453a-a618-0f63331bafd7";
 const CORE = { permission: "grants:core", reason: "插件没有它就不能运行" } as const;
@@ -22,23 +23,23 @@ const NEWER = { permission: "grants:newer", reason: "只有新构建声明的能
 const CALLER_PERMISSIONS = [CORE.permission, EXTRA.permission, NEWER.permission];
 
 const USE_EXTRA: ActionDefinition<Record<string, never>, string> = {
-  capability_id: "grants.use-extra", version: 1, operation: "query",
+  capability_id: "grants.use-extra", operation: "query",
   action: { title: "用那项权限", description: "安装持有那项权限才可用", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [EXTRA.permission],
     subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "string" } },
 };
 
 function build(version: string, permissions: PluginManifest["permissions"]): PluginDefinition {
   const manifest: PluginManifest = {
-    plugin_uuid: PLUGIN_ID, version, name: "Bundled grants fixture", kind: "app",
-    publisher: { publisher_id: "molis", signature: "bundled-grants-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions, capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [USE_EXTRA],
+    plugin_uuid: PLUGIN_ID, name: `Bundled grants fixture ${version}`, kind: "app",
+    publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    permissions, capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [USE_EXTRA],
   };
   return { manifest, async start() { return { kind: "app", views: [], actions: [{ ...USE_EXTRA, handle: () => "used" }] }; }, async stop() {} };
 }
 
 /** A start-list entry for a plugin that ships with the Host, with the release adapter every such entry has, so each start archives its build. */
 function bundled(definition: PluginDefinition, grants?: string[]) {
-  return { definition: registerHostCode(definition), ...grants ? { grants } : {}, releaseArtifact: { capture: () => `fixture-${definition.manifest.version}`, restore: () => definition } };
+  return { definition: registerHostCode(definition), ...grants ? { grants } : {} };
 }
 
 /** One Host process over the project database in `directory`: the platform the way a start builds it. */
@@ -88,11 +89,16 @@ test("a plugin is installed with every permission its Manifest declares, bundled
     } finally { other.store.close(); }
   }));
 
-/** Narrows the installation's grants through the Runtime's own grant(): the plugin is stopped while its grants change, then started again. */
+/**
+ * An installation record stored with fewer grants than its Manifest declares, which no Host path writes (install means grant): written
+ * straight into the install table while the plugin is stopped, then started again.
+ */
 async function narrowTo(host: ReturnType<typeof hostProcess>, grants: string[]) {
   const installId = host.installId();
   await host.platform.runtime.stop(installId);
-  host.platform.runtime.grant(installId, grants);
+  // A platform without a Home keeps its install table beside its library (`homelessInstallDatabase`).
+  const table = new SqlitePluginRuntimeRepository(homelessInstallDatabase(host.store.db));
+  table.save({ ...table.get(installId)!, grants });
   await host.platform.runtime.start(installId);
 }
 
@@ -205,10 +211,11 @@ test("PluginRuntime.install with host trust records every declared permission wh
 
 test("PluginRuntime.install with host trust gives a narrowed record every declared permission back, and following a build adds what the new build declares",
   () => {
-    const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
+    const repository = new MemoryPluginRuntimeRepository(), runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
     const definition = build("1.0.0", [CORE, EXTRA]);
     const installId = runtime.install({ definition: registerHostCode(definition), deployment: "local" }).install.install_id;
-    runtime.grant(installId, [CORE.permission]);
+    // A record stored narrower than its Manifest declares (no Host path writes one): written straight into the install table.
+    repository.save({ ...repository.get(installId)!, grants: [CORE.permission] });
     const again = runtime.install({ definition: registerHostCode(definition), deployment: "local" });
     assert.equal(again.install.install_id, installId);
     assert.deepEqual(again.install.grants, [CORE.permission, EXTRA.permission]);
@@ -218,14 +225,15 @@ test("PluginRuntime.install with host trust gives a narrowed record every declar
     assert.deepEqual(followed.install.grants, [CORE.permission, EXTRA.permission, NEWER.permission]);
   });
 
-// Every permission without asking is for code the Host ships. Sandboxed code is generated or installed from outside and runs in
-// isolation: what it may do is what the person consented to at install, never a grant of everything by ownership. A sandboxed definition the
-// Host registered as its own code (a mistake in the Host's own composition) is refused rather than honoured as a grant of everything.
-test("a sandboxed definition is never granted everything because the Host registered it as its own: the install is refused, with grants or without, and the supervisor records nothing",
+// Every permission without asking is for code the Host ships (whether in-process or in the confined ExtensionHost without a
+// `package_digest`). An installed package (carrying a `package_digest`) runs in isolation under what the person consented to at install,
+// never a grant of everything by ownership. A packaged definition the Host registered as its own code (a mistake in the Host's own
+// composition) is refused rather than honoured as a grant of everything.
+test("a packaged sandboxed definition is never granted everything because the Host registered it as its own: the install is refused, with grants or without, and the supervisor records nothing",
   withDirectory(async directory => {
-    const sandboxed = { ...build("1.0.0", [CORE, EXTRA]), execution: "sandbox" as const };
-    // Ownership is of the very object the Host registered: the registered one is a copy, so `sandboxed` itself stays unowned.
-    const registered = registerHostCode({ ...sandboxed });
+    const packaged = { ...build("1.0.0", [CORE, EXTRA]), execution: "sandbox" as const, package_digest: "a".repeat(64) };
+    // Ownership is of the very object the Host registered: the registered one is a copy, so `packaged` itself stays unowned.
+    const registered = registerHostCode({ ...packaged });
     const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
     for (const grants of [undefined, [], [CORE.permission], [CORE.permission, EXTRA.permission]]) {
       assert.throws(() => runtime.install({ definition: registered, deployment: "local", ...(grants ? { grants } : {}) }),
@@ -233,7 +241,7 @@ test("a sandboxed definition is never granted everything because the Host regist
     }
     assert.deepEqual(runtime.list(), []);
     // Not registered as the Host's, with the grants the person confirmed: unchanged, and it holds exactly those.
-    assert.deepEqual(runtime.install({ definition: sandboxed, deployment: "local", grants: [CORE.permission] }).install.grants, [CORE.permission]);
+    assert.deepEqual(runtime.install({ definition: packaged, deployment: "local", grants: [CORE.permission] }).install.grants, [CORE.permission]);
 
     const host = hostProcess(directory);
     try {
@@ -242,4 +250,24 @@ test("a sandboxed definition is never granted everything because the Host regist
       assert.deepEqual(report.failed.map(failure => failure.code), ["plugin.grant_denied"]);
       assert.deepEqual(host.platform.runtime.list(), [], "nothing was installed, so nothing holds a permission");
     } finally { host.store.close(); }
+  }));
+
+test("SLIM-03 defaultGrants preserves held grants across uninstall and reinstall of the same UUID instead of resetting them",
+  withDirectory(async directory => {
+    const first = hostProcess(directory);
+    const definition = build("1.0.0", [CORE, EXTRA]);
+    try {
+      const report = await first.platform.start([{ definition, grants: [CORE.permission] }]);
+      assert.deepEqual(report.running, [PLUGIN_ID]);
+      assert.deepEqual(first.grants(), [CORE.permission]);
+      await first.platform.runtime.uninstall(first.installId(), { retain_private_data: true });
+      assert.equal(first.platform.runtime.get(first.installId()).state, "uninstalled");
+    } finally { first.store.close(); }
+
+    const second = hostProcess(directory);
+    try {
+      const report = await second.platform.start([{ definition }]);
+      assert.deepEqual(report.running, [PLUGIN_ID]);
+      assert.deepEqual(second.grants(), [CORE.permission], "reinstalling via supervisor without explicit grants preserves the uninstalled UUID's held grants");
+    } finally { second.store.close(); }
   }));

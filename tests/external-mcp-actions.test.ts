@@ -1,5 +1,7 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,24 +9,24 @@ import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-c
 import { LocalHost } from "@molis-ai/molis-work-app-local-host";
 import { createPrologueNodeAdapter, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { WORKFLOWS_ACTION_PERMISSIONS, workflowsActions as w } from "@molis-ai/molis-work-plugin-workflows";
+import { workflowChoices } from "./fixtures/workflows-actions.js";
 import { MolisWorkLocalHost, type MolisWorkProjectRuntime } from "../apps/local-host/dist/project-host.js";
-import { NATIVE_CONTENT_PERMISSIONS } from "../apps/local-host/dist/native-content-permissions.js";
-import { createExternalMcpDirectory } from "../apps/local-host/dist/external-mcp-actions.js";
-import { EXTERNAL_MCP_PERMISSION, isMcpToolCapability, mcpInputContract } from "../apps/local-host/dist/mcp-tool-actions.js";
+import { createExternalMcpDirectory, EXTERNAL_MCP_PERMISSION, isMcpToolCapability, mcpInputContract } from "../apps/local-host/dist/connectors/outbound-mcp.js";
 import { MCP_FIXTURE } from "./fixtures/mcp-notes-server.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 test("ASC-01 ASC-02 ASC-32 S-irreversible-callers: a connected external MCP tool is one directory action: local user and granted MCP client run it through the runtime's gate, a workflow step stops with the plain reason", { timeout: 120_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "external-mcp-actions-"));
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   // The Home is served so that the project and the MCP client's grant are made the way a person makes them; this file keeps its own host (it needs `src` types of the directory).
   const served = await serveTestHost(t, { home, host });
-  const project = await served.createProject("外部 MCP", ["feed", "workflows"]);
+  const project = await served.createProject("外部 MCP", ["feed", "workflows"].map(builtinPluginUuid));
   await writeFile(join(home, "server.mjs"), MCP_FIXTURE);
   let directoryAllowed = true;
-  const openAdapter = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.external-mcp-test", appVersion: "1.0.0" }, reviewQueue: new AgentReviewQueue(),
+  const openAdapter = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.external-mcp-test", appVersion: "1.0.0" }, reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
     storageRoot: join(home, "runtime"), modelConfiguration: async () => null, resolveCredential: () => null,
     checks: { directoryAuthorized: async (id, directory) => directoryAllowed && id === project.project_id && directory === home } });
   let adapter = await openAdapter();
@@ -33,7 +35,7 @@ test("ASC-01 ASC-02 ASC-32 S-irreversible-callers: a connected external MCP tool
   const owner = { project_id: project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" };
   let library = adapter.mcpLibrary!;
   const runtime = await host.withProject(reference, project => project) as MolisWorkProjectRuntime;
-  const user: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...NATIVE_CONTENT_PERMISSIONS, EXTERNAL_MCP_PERMISSION] };
+  const user: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...(await host.localPersonContext(reference)).permissions, EXTERNAL_MCP_PERMISSION] };
   const client = host.actionClient(reference);
   const notes = async () => (await readFile(join(home, "mcp-notes.jsonl"), "utf8").catch(() => "")).trim().split("\n").filter(Boolean).map(line => JSON.parse(line).note);
   try {
@@ -50,21 +52,23 @@ test("ASC-01 ASC-02 ASC-32 S-irreversible-callers: a connected external MCP tool
     assert.equal(view.provider.kind, "mcp");
     assert.equal(view.availability.available, true);
     assert.deepEqual((view.action.input_schema as { required: string[] }).required, ["note"]);
-    const ref = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+    const ref = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
 
     // 1. The local user runs it directly.
     assert.deepEqual(await client.invoke(user, ref, { note: "直接调用" }), { text: "Saved one note: 直接调用", truncated: false });
+    assert.equal(existsSync(join(home, "config/external-mcp-tools.json")), false, "SLIM-09 legacy external-mcp-tools.json is retired");
+    assert.equal(existsSync(join(home, "config/external-mcp-actions.json")), false, "SLIM-09 legacy external-mcp-actions.json is retired");
     await assert.rejects(client.invoke(user, ref, { note: 1 }), { code: "actions.input_invalid" });
 
     // 2. A workflow does not use it as a step until 「执行前先问」 reaches workflows (P3b; user 2026-12-03 「先全部停用」). The Prologue
     // SDK's listing carries no annotations, so the tool says nothing about itself and counts as delete-class (S-irreversible-callers).
     assert.equal(view.action.effect, "destructive");
     const actions = bindActionClient(client, () => user);
-    assert.ok(!(await actions.invoke(w.actionSteps, {})).actions.some(row => row.ref.capability_id === ref.capability_id), "the step list does not offer it");
+    assert.ok(!(await workflowChoices(cursor => actions.invoke(w.actionSteps, { cursor }))).some(row => row.ref.capability_id === ref.capability_id), "the step list does not offer it");
     const stops = "这一步是删除类操作，现在不能在流程里自动执行。请把这一步从流程里去掉，需要时自己动手删除。";
     await assert.rejects(actions.invoke(w.create, { title: "消息记成外部笔记", chain: { stations: [{ plugin: "feed" },
       { plugin: "action", action: { ref, title: view.action.title, group: view.provider.title, mapping: { note: { from: "title" } } } }],
-      links: [{ kind: "function", title_template: "", body_template: "{正文}", instructions: "" }] } }), { code: "workflows.unavailable", message: new RegExp(stops) });
+      links: [{ kind: "function", title_template: "", body_template: "{body}", instructions: "" }] } }), { code: "workflows.unavailable", message: new RegExp(stops) });
     const asWorkflow: ActionCallContext = { ...user, audience: "workflow", principal: simulatedPrincipal("workflow") };
     assert.deepEqual((await client.discover(asWorkflow)).find(row => row.capability_id === ref.capability_id)?.availability, { available: false, code: "actions.unavailable", reason: stops });
     await assert.rejects(client.invoke(asWorkflow, ref, { note: "工作流交来的标题" }), { code: "actions.unavailable", message: stops });
@@ -94,14 +98,14 @@ test("ASC-01 ASC-02 ASC-32 S-irreversible-callers: a connected external MCP tool
     await library.control(owner, saved.id, "disconnect");
     // Sync preserves the exact discovered tool version.
     await directory.sync(runtime, "prologue", library, owner);
-    const offline = (await client.discover(user)).find(row => row.capability_id === ref.capability_id && row.version === ref.version)!;
+    const offline = (await client.discover(user)).find(row => row.capability_id === ref.capability_id)!;
     assert.equal(offline.availability.available, true);
     assert.equal((await library.list(owner))[0]?.health, "disconnected");
     await assert.rejects(client.invoke({ ...user, audience: "agent", permissions: [] }, ref, { note: "无权限不能重连" }), { code: "actions.forbidden" });
     assert.equal((await library.list(owner))[0]?.health, "disconnected");
     await library.control(owner, saved.id, "connect");
     await directory.sync(runtime, "prologue", library, owner);
-    assert.ok((await client.discover(user)).some(row => row.capability_id === ref.capability_id && row.version === ref.version && row.availability.available));
+    assert.ok((await client.discover(user)).some(row => row.capability_id === ref.capability_id && row.availability.available));
     assert.equal((await notes()).length, 2);
 
     // After a restart the saved server's tool is back in the directory before anyone opens the MCP settings:
@@ -112,7 +116,7 @@ test("ASC-01 ASC-02 ASC-32 S-irreversible-callers: a connected external MCP tool
     directory = createExternalMcpDirectory({ localHost: host, homeDirectory: home });
     assert.ok(!(await client.discover(user)).some(row => row.capability_id === ref.capability_id), "nothing is registered by itself");
     await directory.restore(reference, async () => library);
-    const restored = (await client.discover(user)).find(row => row.capability_id === ref.capability_id && row.version === ref.version)!;
+    const restored = (await client.discover(user)).find(row => row.capability_id === ref.capability_id)!;
     assert.ok(restored, "the saved server's tool is back after the restart");
     assert.equal(restored.provider.title, "笔记服务");
     assert.equal(restored.availability.available, true);
@@ -120,7 +124,7 @@ test("ASC-01 ASC-02 ASC-32 S-irreversible-callers: a connected external MCP tool
     assert.deepEqual((await library.catalog!()).map(entry => entry.owner), [owner]);
     const assistant: ActionCallContext = { ...user, actor_id: "assistant:test-work", audience: "agent" };
     assert.ok((await client.discover(assistant)).some(row => row.capability_id === ref.capability_id));
-    await assert.rejects(client.invoke({ ...assistant, project_id: "another-project" }, ref, { note: "跨项目拒绝" }));
+    await assert.rejects(client.invoke({ ...assistant, project_id: "another-project" }, ref, { note: "跨项目拒绝" }), { code: "actions.scope_mismatch" });
     directoryAllowed = false;
     await assert.rejects(client.invoke(assistant, ref, { note: "撤销目录授权" }), /取消授权/);
     assert.equal((await library.list(owner))[0]?.health, "disconnected", "a revoked directory never starts a process");
@@ -167,7 +171,7 @@ test("listing the servers again while an external tool is being called replaces 
   const home = await mkdtemp(join(tmpdir(), "external-mcp-resync-"));
   const directory = createExternalMcpDirectory({ localHost: host as never, homeDirectory: home });
   const runtime = { project_id: "p1", store: { path: "memory:p1" } } as MolisWorkProjectRuntime;
-  const owner = { project_id: "p1", plugin_id: "coding" };
+  const owner = { project_id: "p1", plugin_id: builtinPluginUuid("coding") };
   const sync = () => directory.sync(runtime, "prologue", library as never, owner);
   const client = host.actionClient(place);
   const user: ActionCallContext = { actor_id: "web-user", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [EXTERNAL_MCP_PERMISSION] };
@@ -175,14 +179,14 @@ test("listing the servers again while an external tool is being called replaces 
   try {
     await sync();
     const echo = (await find("echo"))!;
-    const ref = { capability_id: echo.capability_id, version: echo.version, provider_id: echo.provider.provider_id };
+    const ref = { capability_id: echo.capability_id, provider_id: echo.provider.provider_id };
     // The same servers, listed again, and one more tool: the call to the unchanged tool goes through.
     resync = async () => { tools = [tool("echo"), tool("search")]; await sync(); };
     assert.deepEqual(await client.invoke(user, ref, { m: "x" }), { text: "ok", truncated: false });
     assert.equal(dispatched, 1);
     assert.ok(await find("search"), "the new tool joined the directory");
     const same = (await find("echo"))!;
-    assert.equal(same.version, echo.version, "the unchanged tool keeps its version");
+    assert.equal(same.capability_id, echo.capability_id, "the unchanged tool keeps its identity");
     // A tool whose description the server changed is replaced; its in-flight call is withdrawn before dispatch, the other is not.
     resync = async () => { tools = [tool("echo", "Echo, reworded"), tool("search")]; await sync(); };
     await assert.rejects(client.invoke(user, ref, { m: "x" }), { code: "actions.provider_changed" });
@@ -190,7 +194,7 @@ test("listing the servers again while an external tool is being called replaces 
     resync = undefined;
     assert.match((await find("echo"))!.action.description, /Echo, reworded/);
     const search = (await find("search"))!;
-    assert.deepEqual(await client.invoke(user, { capability_id: search.capability_id, version: search.version, provider_id: search.provider.provider_id }, { m: "y" }), { text: "ok", truncated: false });
+    assert.deepEqual(await client.invoke(user, { capability_id: search.capability_id, provider_id: search.provider.provider_id }, { m: "y" }), { text: "ok", truncated: false });
     // A tool the server stops offering leaves the directory.
     tools = [tool("search")];
     await sync();
@@ -216,5 +220,5 @@ test("BL-155: the MCP parameter annotation rule has one copy, the action contrac
     annotated({ type: "number", "x-mcp-header": "X-Note" }),
     { type: "object", properties: { a: { type: "string", "x-mcp-header": "X-Dup" }, b: { type: "string", "x-mcp-header": "x-dup" } } },
   ];
-  for (const schema of bad) assert.equal(mcpInputContract(schema).availability.code, "actions.schema_unsupported");
+  for (const schema of bad) { const avail = mcpInputContract(schema).availability; assert.equal(avail.available ? undefined : avail.code, "actions.schema_unsupported"); }
 });

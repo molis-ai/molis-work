@@ -6,12 +6,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { modelPromptText, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { PluginModelRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { checkPrologueLocalStructure } from "@molis-ai/molis-work-service-agent-host";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { TodoOrganizer, TODO_BATCH_SUBJECT_KIND, type TodoCandidateDecision, TODO_ACTION_PERMISSIONS, createTodoActionHandlers, organizeParts, passageFound, todoActions, todoManifest, todoOrganizeActions as organize, ownTodoStores } from "@molis-ai/molis-work-plugin-todo";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { chinesePagePacks } from "./fixtures/page-text-packs.js";
+
+/** Todo's words in Chinese for one test; the returned function puts the previous text context back. */
+const inChinese = () => installTextForTest({ locale: "zh", packs: chinesePagePacks("todo") });
 const TODAY = "2026-09-28";
 
 // W2-18-TODO-DATE-01: assertions below exercise extraction, protected-field adoption and owner readback.
@@ -23,6 +30,7 @@ type Model = (prompt: InstructedPrompt) => string;
 function fixture(t: { after(fn: () => void): void }, model: Model | null, invalidate?: (target?: InvalidateTarget) => void) {
   const home = mkdtempSync(join(tmpdir(), "todo-organize-"));
   const prompts: InstructedPrompt[] = [];
+  const deliveries: Array<PluginModelRequest["text_materials"]> = [];
   const partitions = new Map<string, { store: ReturnType<typeof openTodoStore>; service: ActionService }>();
   const open = (project_id: string) => {
     let partition = partitions.get(project_id);
@@ -30,7 +38,15 @@ function fixture(t: { after(fn: () => void): void }, model: Model | null, invali
       const store = openTodoStore(home, undefined, project_id), service = new ActionService();
       service.registerProvider({ provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
         definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)), today: () => TODAY, ...(invalidate ? { ui: { invalidate } } : {}),
-          ...(model ? { completeText: async (prompt: InstructedPrompt) => { prompts.push(prompt); return model(prompt); } } : {}) }) });
+          ...(model ? { complete: async (prompt, { output, text_materials }) => {
+            prompts.push(prompt); deliveries.push(text_materials);
+            assert.ok(output.name);
+            const raw = model(prompt);
+            try {
+              const { value } = checkPrologueLocalStructure(raw, output.schema);
+              return { value, text: "" };
+            } catch { return { text: raw, json_invalid: true as const }; }
+          } } : {}) }) });
       partitions.set(project_id, partition = { store, service });
     }
     return partition;
@@ -39,19 +55,19 @@ function fixture(t: { after(fn: () => void): void }, model: Model | null, invali
   const as = (project_id: string, audience: ActionCallContext["audience"] = "user") =>
     bindActionClient(open(project_id).service, () => ({ actor_id: audience === "user" ? "web-user" : "assistant", project_id, audience, principal: simulatedPrincipal(audience), permissions: [...TODO_ACTION_PERMISSIONS] }));
   return { home, store: open("personal").store, storeOf: (project_id: string) => open(project_id).store, me: as("personal"), agent: as("personal", "agent"),
-    inA: as("project-a"), agentA: as("project-a", "agent"), inB: as("project-b"), prompts };
+    inA: as("project-a"), agentA: as("project-a", "agent"), inB: as("project-b"), prompts, deliveries };
 }
 
 /** What a model would answer for the example in spec 6.6, plus one invented passage that must not survive. */
 const exampleAnswer = (existing?: { id: string; relation: string; changes?: Record<string, unknown> }) => JSON.stringify({
   candidates: [
     { ref: "c1", kind: "request", title: "发送新版方案", why: "张总要求周五前收到", owner: { who: "你", stated: true },
-      due: { date: "2026-10-02", time: null, phrase: "周五前" }, suggested_date: null, topic: "Q4 方案",
+      due: { date: "2026-10-02", time: null, phrase: "周五前", when: { kind: "weekday", weekday: 5, time: null } }, suggested_date: null, topic: "Q4 方案",
       evidence: [{ material: 1, excerpt: "请周五前发新版方案" }], uncertain: ["发给谁没写，推测是张总"], depends_on: ["c2"], existing: existing ?? null },
     { ref: "c2", kind: "waiting", title: "等待小李确认预算", why: "预算要小李确认", owner: { who: "小李", stated: true }, due: { date: null, time: null, phrase: null },
       waiting: { who: "小李", what: "确认预算" }, evidence: [{ material: 1, excerpt: "预算等小李确认" }], uncertain: [], depends_on: [] },
     { ref: "c3", kind: "suggestion", title: "今天催小李确认预算", why: "预算确认影响周五交付", owner: { who: "你", stated: false },
-      due: { date: "2026-09-28", time: null, phrase: "今天" }, evidence: [{ material: 1, excerpt: "预算等小李确认" }], uncertain: [], depends_on: [] },
+      due: { date: "2026-09-28", time: null, phrase: "今天", when: { kind: "days", offset: 0, time: null } }, evidence: [{ material: 1, excerpt: "预算等小李确认" }], uncertain: [], depends_on: [] },
     { ref: "c4", kind: "request", title: "准备季度汇报", why: "编的", owner: { who: "你", stated: true }, due: { date: null, time: null, phrase: null },
       evidence: [{ material: 1, excerpt: "请在月底前准备季度汇报材料" }], uncertain: [], depends_on: [] },
   ],
@@ -67,8 +83,8 @@ test("W2-18-TODO-DATE-01: new and existing todos use the same literal date and t
     })).item;
     if (mode === "protected" || mode === "accepted") await f.me.invoke(todoActions.update, { id: before!.id, due_date: "2026-10-06", due_time: "19:00" });
     const material = { title: "工程约定", text: "请在10月2日上午10点发送方案。", received_at: "2026-09-28T09:00:00+08:00" };
-    answer = JSON.stringify({ candidates: [{ ref: "literal", kind: "request", title: "发送方案", owner: { who: "你", stated: true },
-      due: { date: "2030-01-01", time: "22:00", phrase: "10月2日上午10点" }, evidence: [{ material: 1, excerpt: material.text }],
+    answer = JSON.stringify({ reference_only: [], candidates: [{ ref: "literal", kind: "request", title: "发送方案", owner: { who: "你", stated: true },
+      due: { date: "2030-01-01", time: "22:00", phrase: "10月2日上午10点", when: { kind: "date", year: null, month: 10, day: 2, time: "10:00" } }, evidence: [{ material: 1, excerpt: material.text }],
       existing: before ? { id: before.id, relation: "update", changes: { due_date: "2031-01-01", due_time: "23:00" } } : null }] });
     const { batch } = await f.me.invoke(organize.extract, { materials: [material] });
     const candidate = batch.candidates[0]!;
@@ -97,8 +113,8 @@ test("W2-18-TODO-DATE-01: a date-only phrase adds no invented clock time; unprot
     const f = fixture(t, () => answer);
     const existing = (await f.agent.invoke(todoActions.create, { title: "发送方案", due_date: "2026-10-05", due_time: "18:00" })).item;
     if (protect) await f.me.invoke(todoActions.update, { id: existing.id, due_time: "19:00" });
-    answer = JSON.stringify({ candidates: [{ ref: "date-only", kind: "request", title: "发送方案", owner: { who: "你", stated: true },
-      due: { date: "2030-01-01", time: "22:00", phrase: "10月2日" }, evidence: [{ material: 1, excerpt: "请10月2日发方案" }],
+    answer = JSON.stringify({ reference_only: [], candidates: [{ ref: "date-only", kind: "request", title: "发送方案", owner: { who: "你", stated: true },
+      due: { date: "2030-01-01", time: "22:00", phrase: "10月2日", when: { kind: "date", year: null, month: 10, day: 2, time: null } }, evidence: [{ material: 1, excerpt: "请10月2日发方案" }],
       existing: { id: existing.id, relation: "update", changes: { due_date: "2031-01-01", due_time: "23:00" } } }] });
     const { batch } = await f.me.invoke(organize.extract, { materials: [{ title: "日期约定", text: "请10月2日发方案", received_at: "2026-09-28T09:00:00+08:00" }] });
     const candidate = batch.candidates[0]!;
@@ -112,13 +128,14 @@ test("W2-18-TODO-DATE-01: a date-only phrase adds no invented clock time; unprot
 });
 
 test("W2-18-TODO-DATE-01: missing or ambiguous date evidence cannot overwrite an existing deadline", async t => {
+  t.after(inChinese()); // the notes on a candidate are Todo's words, read here in Chinese
   for (const phrase of ["周五前", "下次会前", "模型编造的日期"]) {
     let answer = "";
     const f = fixture(t, () => answer);
     const existing = (await f.agent.invoke(todoActions.create, { title: "发送方案", due_date: "2026-10-05", due_time: "18:00" })).item;
     const text = phrase === "模型编造的日期" ? "请发送方案" : `请${phrase}发送方案`;
-    answer = JSON.stringify({ candidates: [{ ref: "uncertain", kind: "request", title: "发送方案", owner: { who: "你", stated: true },
-      due: { date: "2030-01-01", time: "22:00", phrase }, evidence: [{ material: 1, excerpt: text }],
+    answer = JSON.stringify({ reference_only: [], candidates: [{ ref: "uncertain", kind: "request", title: "发送方案", owner: { who: "你", stated: true },
+      due: { date: "2030-01-01", time: "22:00", phrase, when: phrase === "周五前" ? { kind: "weekday", weekday: 5, time: null } : null }, evidence: [{ material: 1, excerpt: text }],
       existing: { id: existing.id, relation: "same", changes: { due_date: "2031-01-01", due_time: "23:00" } } }] });
     const { batch } = await f.me.invoke(organize.extract, { materials: [{ title: "待核对日期", text, received_at: null }] });
     const candidate = batch.candidates[0]!;
@@ -135,34 +152,39 @@ test("passages must really be in the material; small spacing and punctuation dif
   assert.equal(passageFound("请在月底前准备季度汇报材料", MAIL.text), false);
 });
 
-test("organizing the spec example: invented passages dropped, unstated dates only suggested, relation kept, suggestion unselected, reference listed", async t => {
+test("organizing the spec example: BP todo unverified candidates listed and unselected, unstated dates only suggested, relation kept, suggestion unselected, reference listed", async t => {
+  t.after(inChinese());
   const f = fixture(t, () => exampleAnswer());
   const { batch } = await f.agent.invoke(organize.extract, { materials: [MAIL], request: "帮我整理这些材料里需要我做的事" });
   assert.equal(f.prompts.length, 1);
   assert.match(modelPromptText(f.prompts[0]!), /请周五前发新版方案/u, "材料作为数据交给登记的整理方法");
   assert.equal(f.prompts[0]!.instruction.prompt_id, "todo.organize.basic");
   assert.equal(batch.origin, "assistant");
-  assert.deepEqual(batch.candidates.map(candidate => [candidate.kind, candidate.title, candidate.selected]), [
-    ["request", "发送新版方案", true], ["waiting", "等待小李确认预算", true], ["suggestion", "今天催小李确认预算", false]]);
-  const [send, wait, nudge] = batch.candidates;
+  assert.deepEqual(batch.candidates.map(candidate => [candidate.kind, candidate.title, candidate.selected, candidate.unverified ?? false]), [
+    ["request", "发送新版方案", true, false], ["waiting", "等待小李确认预算", true, false], ["suggestion", "今天催小李确认预算", false, false],
+    ["request", "准备季度汇报", false, true]], "a passage not found word for word keeps its candidate, marked unverified and not preselected");
+  const [send, wait, nudge, invented] = batch.candidates;
+  assert.deepEqual(invented!.evidence, [{ material: 1, excerpt: "请在月底前准备季度汇报材料" }], "what the model quoted is shown for the person to check");
   assert.deepEqual([send!.due_date, send!.due_phrase], ["2026-10-02", "周五前"]);
   assert.deepEqual(send!.depends_on, [wait!.candidate_id]);
   assert.equal(nudge!.due_date, null, "原文没写“今天催”，日期只作建议");
   assert.equal(nudge!.suggested_date, "2026-09-28");
   assert.ok(nudge!.uncertain.some(line => line.includes("推测")));
   assert.deepEqual(batch.reference_only, [{ summary: "下周团建改到周四（通知）", material: 1 }]);
-  assert.ok(batch.notes.includes("1 条在原文里找不到依据，已略去"));
+  assert.equal(batch.notes.some(note => note.includes("略去")), false, "nothing is left out for lack of a passage");
   assert.equal(batch.materials[0]!.subject?.id, "mail-1");
 });
 
 test("applying choices: added with sources and waiting state, linked by dependency, ignored remembered; the same mail again brings nothing back; undo removes it all", async t => {
   const f = fixture(t, () => exampleAnswer());
   const { batch } = await f.me.invoke(organize.extract, { materials: [MAIL] });
-  const [send, wait, nudge] = batch.candidates;
+  const [send, wait, nudge, unverified] = batch.candidates;
+  // BP todo unverified: the candidate whose passage was not found word for word is listed too, and decided like the others.
   const applied = await f.me.invoke(organize.apply, { id: batch.batch_id, decisions: [
     { candidate_id: send!.candidate_id, action: "add", edits: { planned_date: "2026-10-01" } },
     { candidate_id: wait!.candidate_id, action: "add" },
     { candidate_id: nudge!.candidate_id, action: "ignore", ignore_reason: "不需要" },
+    { candidate_id: unverified!.candidate_id, action: "ignore", ignore_reason: "原文没有" },
   ] });
   assert.equal(applied.batch.status, "done");
   const items = (await f.me.invoke(todoActions.list, { view: "all" })).items;
@@ -176,7 +198,7 @@ test("applying choices: added with sources and waiting state, linked by dependen
 
   const again = await f.me.invoke(organize.extract, { materials: [MAIL] });
   assert.deepEqual(again.batch.candidates, [], "处理过和忽略过的不再列出");
-  assert.ok(again.batch.notes.includes("你之前忽略过的 1 条没有再列出"));
+  assert.ok(again.batch.notes.includes("你之前忽略过的 2 条没有再列出"));
   assert.ok(again.batch.notes.includes("已经在待办里的 2 条没有再列出"));
 
   const undone = await f.me.invoke(todoActions.revert, { batch_id: applied.change_batch_id });
@@ -184,7 +206,7 @@ test("applying choices: added with sources and waiting state, linked by dependen
   assert.equal((await f.me.invoke(todoActions.list, { view: "all" })).items.length, 0);
   const reopened = (await f.me.invoke(organize.get, { id: batch.batch_id })).batch;
   assert.equal(reopened.status, "open", "撤销加入后，这两项回到待确认");
-  assert.deepEqual(reopened.candidates.map(candidate => candidate.decision?.action ?? null), [null, null, "ignored"]);
+  assert.deepEqual(reopened.candidates.map(candidate => candidate.decision?.action ?? null), [null, null, "ignored", "ignored"]);
 });
 
 test("an existing todo: the same thing merges sources, a hand-edited date stays the person's unless they take the new one, maybe-done completes only when chosen", async t => {
@@ -203,7 +225,7 @@ test("an existing todo: the same thing merges sources, a hand-edited date stays 
   assert.equal(item.due_date, "2026-10-06", "不选就保留你改过的日期");
   assert.equal(item.sources.length, 2, "补上这封邮件作为来源");
 
-  answer = JSON.stringify({ candidates: [{ ref: "c1", kind: "request", title: "发送新版方案", why: "张总确认收到", owner: { who: "你", stated: true },
+  answer = JSON.stringify({ reference_only: [], candidates: [{ ref: "c1", kind: "request", title: "发送新版方案", why: "张总确认收到", owner: { who: "你", stated: true },
     due: { date: null, phrase: null }, evidence: [{ material: 1, excerpt: "方案已收到，谢谢" }], existing: { id: existing.id, relation: "maybe_done", reason: "张总回信说收到了" } }] });
   const reply = { title: "张总：收到", text: "方案已收到，谢谢。", subject: { kind: "feed_item", id: "mail-2" } };
   const second = (await f.me.invoke(organize.extract, { materials: [reply] })).batch;
@@ -309,14 +331,22 @@ test("B2 T3 (Q4): when one part's replies stay unusable or its model call fails,
   let calls = 0;
   const f = fixture(t, () => ++calls === 1 ? JSON.stringify({ candidates: [], reference_only: [{ summary: "甲只是参考", material: 1 }] }) : "没有 JSON");
   const { batch } = await f.me.invoke(organize.extract, { materials });
-  assert.equal(f.prompts.length, 3, "the second part was asked once more, then marked");
+  assert.equal(f.prompts.length, 2, "C12: one call per part; the second part's unusable reply is kept and marked, not paid for again");
   assert.deepEqual(batch.materials.map(material => material.read), ["read", "failed"]);
   assert.deepEqual(batch.materials.map(material => [material.note, material.failure]), [["", null], ["", "other"]],
     "the unorganized material stores why as a code, no wording: the page says it, and that it can be organized again, in the person's language");
   assert.deepEqual(batch.reference_only.map(entry => entry.summary), ["甲只是参考"], "the part that worked is kept");
-  const none = fixture(t, () => "没有 JSON");
-  await assert.rejects(none.me.invoke(organize.extract, { materials }), { code: "todo.model_invalid" }, "nothing usable at all is still a failure, with no batch");
-  assert.equal((await none.me.invoke(organize.list, {})).items.length, 0);
+  // BP todo raw reply kept: the answer that could not be read is kept for the person to read, next to the mark.
+  assert.deepEqual(batch.raw_replies, [{ materials: [2], text: "没有 JSON" }]);
+  const wrongShape = JSON.stringify({ candidates: [{ title: "missing the kind" }], reference_only: [] });
+  const none = fixture(t, () => wrongShape);
+  const unread = (await none.me.invoke(organize.extract, { materials })).batch;
+  assert.deepEqual(unread.materials.map(material => material.read), ["failed", "failed"], "no part could be read: every material is marked");
+  assert.deepEqual(unread.raw_replies, [{ materials: [1], text: wrongShape }, { materials: [2], text: wrongShape }], "and every answer is still there to read");
+  assert.equal((await none.me.invoke(organize.list, {})).items.length, 1);
+  const empty = fixture(t, () => "  ");
+  const blank = (await empty.me.invoke(organize.extract, { materials })).batch;
+  assert.deepEqual(blank.raw_replies?.map(reply => reply.text), ["  ", "  "]);
   // A model call that fails on a later part (the provider errors or times out) marks that part the same way, without asking again.
   let tries = 0;
   const flaky = fixture(t, () => { if (++tries > 1) throw Object.assign(new Error("provider down"), { code: "actions.connection_required" }); return JSON.stringify({ candidates: [], reference_only: [{ summary: "甲只是参考", material: 1 }] }); });
@@ -337,25 +367,40 @@ test("B2 T3 (Q4): when one part's replies stay unusable or its model call fails,
   assert.equal((await down.me.invoke(organize.list, {})).items.length, 0);
 });
 
-test("a reply with fences, notes or reasoning around the JSON still yields the organizing result", async () => {
-  const { organizeJson } = await import("@molis-ai/molis-work-plugin-todo");
-  const body = '{"candidates":[{"ref":"c1","title":"含 } 括号的标题"}],"reference_only":[]}';
-  assert.equal((organizeJson("```json\n" + body + "\n```") as any).candidates[0].title, "含 } 括号的标题");
-  assert.equal((organizeJson("思考：先看 {材料} 再输出。\n" + body + "\n以上。") as any).candidates.length, 1);
-  assert.throws(() => organizeJson("没有 JSON"), /不是有效 JSON/);
+test("organizing keeps a prose-wrapped answer whole in the saved review batch", async t => {
+  const raw = `  Before the list.\n${exampleAnswer()}\nAfter the list.  `;
+  const f = fixture(t, () => raw);
+  const { batch } = await f.me.invoke(organize.extract, { materials: [MAIL] });
+  const saved = (await f.me.invoke(organize.get, { id: batch.batch_id })).batch;
+  assert.deepEqual(saved.candidates, []);
+  assert.deepEqual(saved.raw_replies, [{ materials: [1], text: raw }]);
+  assert.equal(saved.materials[0]?.read, "failed");
 });
 
-test("date phrases are read against when the material was written, not by the model's arithmetic; real ambiguity is kept as a suggestion", async () => {
-  const { readDatePhrase } = await import("@molis-ai/molis-work-plugin-todo");
+test("the model's reading of a date phrase is counted against when the material was written; its ambiguity note is kept as a suggestion", async () => {
+  const { readDueWhen, todoDateExpression } = await import("@molis-ai/molis-work-plugin-todo");
+  const when = (value: Record<string, unknown>) => todoDateExpression({ time: null, ambiguity: null, ...value })!;
   const monday = new Date(2026, 8, 28, 9, 12).toISOString(), sunday = new Date(2026, 8, 27, 16, 0).toISOString();
-  assert.deepEqual(readDatePhrase("周四上午10点", monday, "2026-09-28"), { date: "2026-10-01", time: "10:00", ambiguous: null });
-  assert.deepEqual(readDatePhrase("今天下班前", monday, "2026-09-28"), { date: "2026-09-28", time: null, ambiguous: null });
-  assert.equal(readDatePhrase("今天下班前", "2026-09-28T10:05:00+08:00", "2026-09-28")?.date, "2026-09-28", "按写信人的当地日期读，不换算到本机时区");
-  assert.equal(readDatePhrase("周一", monday, "2026-09-28")?.date, "2026-10-05", "周一说“周一”指下周一");
-  assert.match(readDatePhrase("下周一前", sunday, "2026-09-28")!.ambiguous!, /周日说的/u);
-  assert.match(readDatePhrase("周五前", null, "2026-09-28")!.ambiguous!, /材料没有写时间/u);
-  assert.deepEqual(readDatePhrase("10月2日", null, "2026-09-28"), { date: "2026-10-02", time: null, ambiguous: null });
-  assert.equal(readDatePhrase("下次会前", monday, "2026-09-28"), null);
+  assert.deepEqual(readDueWhen("周四上午10点", when({ kind: "weekday", weekday: 4, time: "10:00" }), monday, "2026-09-28"), { date: "2026-10-01", time: "10:00", ambiguous: null });
+  assert.deepEqual(readDueWhen("today before I leave", when({ kind: "days", offset: 0 }), monday, "2026-09-28"), { date: "2026-09-28", time: null, ambiguous: null });
+  assert.equal(readDueWhen("今天下班前", when({ kind: "days", offset: 0 }), "2026-09-28T10:05:00+08:00", "2026-09-28")?.date, "2026-09-28", "按写信人的当地日期读，不换算到本机时区");
+  // "下周一" said on a Sunday: the model says which day it described and what else it could be; that note decides, not a word list.
+  const nextMonday = readDueWhen("来週の月曜まで", when({ kind: "week", offset: 1, weekday: 1, ambiguity: "Could also mean 10/5." }), sunday, "2026-09-28")!;
+  assert.deepEqual([nextMonday.date, nextMonday.ambiguous], ["2026-09-28", "Could also mean 10/5."]);
+  assert.equal(readDueWhen("下周一前", when({ kind: "week", offset: 1, weekday: 1 }), sunday, "2026-09-28")!.ambiguous, null, "no note from the model, no ambiguity invented");
+  assert.ok(readDueWhen("周五前", when({ kind: "weekday", weekday: 5 }), null, "2026-09-28")!.ambiguous, "a relative day with no material time to count from is not a due date");
+  assert.deepEqual(readDueWhen("10月2日", when({ kind: "date", year: null, month: 10, day: 2 }), null, "2026-09-28"), { date: "2026-10-02", time: null, ambiguous: null });
+  assert.equal(readDueWhen("2月30日", when({ kind: "date", year: null, month: 2, day: 30 }), monday, "2026-09-28"), null);
+});
+
+test("a due phrase the model reads with two fair meanings becomes a suggestion with the model's note, in its own words", async t => {
+  const f = fixture(t, () => JSON.stringify({ reference_only: [], candidates: [{ ref: "c1", kind: "request", title: "Send the deck", owner: { who: "你", stated: true },
+    due: { date: "2026-09-28", phrase: "by next Monday", when: { kind: "week", offset: 1, weekday: 1, time: null }, ambiguity: "Written on a Sunday: may mean Sep 28 or Oct 5." },
+    evidence: [{ material: 1, excerpt: "Please send the deck by next Monday." }] }] }));
+  const { batch } = await f.me.invoke(organize.extract, { materials: [{ title: "Mail", text: "Please send the deck by next Monday.", received_at: "2026-09-27T16:00:00+08:00" }] });
+  const candidate = batch.candidates[0]!;
+  assert.deepEqual([candidate.due_date, candidate.suggested_date], [null, "2026-09-28"]);
+  assert.ok(candidate.uncertain.includes("Written on a Sunday: may mean Sep 28 or Oct 5."));
 });
 
 test("a stated due date that differs from an existing todo is an update, or a conflict when the person set that date, even if the model says same", async t => {
@@ -364,9 +409,9 @@ test("a stated due date that differs from an existing todo is an update, or a co
   const mine = (await f.me.invoke(todoActions.create, { title: "发送新版方案", due_date: "2026-10-05" })).item;
   await f.me.invoke(todoActions.update, { id: mine.id, due_date: "2026-10-06" });
   const theirs = (await f.agent.invoke(todoActions.create, { title: "等待小李确认预算", due_date: "2026-10-09" })).item;
-  answer = JSON.stringify({ candidates: [
-    { ref: "c1", kind: "request", title: "发送新版方案", owner: { who: "你", stated: true }, due: { date: "2026-10-02", phrase: "周五前" }, evidence: [{ material: 1, excerpt: "请周五前发新版方案" }], existing: { id: mine.id, relation: "same" } },
-    { ref: "c2", kind: "waiting", title: "等待小李确认预算", owner: { who: "小李", stated: true }, due: { date: "2026-10-02", phrase: "周五前" }, evidence: [{ material: 1, excerpt: "预算等小李确认" }], existing: { id: theirs.id, relation: "same" } },
+  answer = JSON.stringify({ reference_only: [], candidates: [
+    { ref: "c1", kind: "request", title: "发送新版方案", owner: { who: "你", stated: true }, due: { date: "2026-10-02", phrase: "周五前", when: { kind: "weekday", weekday: 5, time: null } }, evidence: [{ material: 1, excerpt: "请周五前发新版方案" }], existing: { id: mine.id, relation: "same" } },
+    { ref: "c2", kind: "waiting", title: "等待小李确认预算", owner: { who: "小李", stated: true }, due: { date: "2026-10-02", phrase: "周五前", when: { kind: "weekday", weekday: 5, time: null } }, evidence: [{ material: 1, excerpt: "预算等小李确认" }], existing: { id: theirs.id, relation: "same" } },
   ] });
   const { batch } = await f.me.invoke(organize.extract, { materials: [MAIL] });
   assert.deepEqual(batch.candidates.map(candidate => [candidate.existing?.relation, candidate.existing?.changes, candidate.existing?.protected]), [
@@ -379,9 +424,9 @@ test("two candidates about the same existing todo become one: the one that says 
   let answer = "";
   const f = fixture(t, () => answer);
   const mine = (await f.me.invoke(todoActions.create, { title: "发送新版方案", due_date: "2026-10-05" })).item;
-  answer = JSON.stringify({ candidates: [
+  answer = JSON.stringify({ reference_only: [], candidates: [
     { ref: "c1", kind: "suggestion", title: "把发送新版方案的截止日期改到周五", owner: { who: "你", stated: false }, due: { date: null, phrase: null }, evidence: [{ material: 1, excerpt: "请周五前发新版方案" }], existing: { id: mine.id, relation: "same" } },
-    { ref: "c2", kind: "request", title: "发送新版方案", owner: { who: "你", stated: true }, due: { date: "2026-10-02", phrase: "周五前" }, evidence: [{ material: 1, excerpt: "预算等小李确认" }], existing: { id: mine.id, relation: "update", changes: { due_date: "2026-10-02" } } },
+    { ref: "c2", kind: "request", title: "发送新版方案", owner: { who: "你", stated: true }, due: { date: "2026-10-02", phrase: "周五前", when: { kind: "weekday", weekday: 5, time: null } }, evidence: [{ material: 1, excerpt: "预算等小李确认" }], existing: { id: mine.id, relation: "update", changes: { due_date: "2026-10-02" } } },
     { ref: "c3", kind: "waiting", title: "等待小李确认预算", owner: { who: "小李", stated: true }, due: { date: null, phrase: null }, evidence: [{ material: 1, excerpt: "预算等小李确认" }], depends_on: ["c1"] },
   ] });
   const { batch } = await f.me.invoke(organize.extract, { materials: [MAIL] });
@@ -402,31 +447,38 @@ test("the time a phrase was written comes from the material itself: the chat lin
 });
 
 test("a phrase no rule can read (“这周”) never becomes a due date on the model's word", async t => {
-  const f = fixture(t, () => JSON.stringify({ candidates: [{ ref: "c1", kind: "waiting", title: "等阿杰给报价", owner: { who: "阿杰", stated: true },
+  t.after(inChinese());
+  const f = fixture(t, () => JSON.stringify({ reference_only: [], candidates: [{ ref: "c1", kind: "waiting", title: "等阿杰给报价", owner: { who: "阿杰", stated: true },
     due: { date: "2026-09-28", phrase: "这周" }, evidence: [{ material: 1, excerpt: "报价我这周搞定" }] }] }));
   const { batch } = await f.me.invoke(organize.extract, { materials: [{ title: "群聊", text: "[2026-09-28 09:41] 阿杰: 报价我这周搞定" }] });
   assert.deepEqual([batch.candidates[0]!.due_date, batch.candidates[0]!.suggested_date], [null, "2026-09-28"]);
   assert.ok(batch.candidates[0]!.uncertain.some(line => line.includes("只是估计")));
 });
 
-test("RAC-1677: organizing keeps the batch's name, a material's name and a candidate's title in whole characters, and tells titles apart by their first 120 whole characters", async t => {
-  // extract's schema counts characters: a 120-character batch name and 200-character material names; a candidate's title is cut to the
-  // 200 characters todo.items.create counts (RAC-1655). One 🟢 is one character but two UTF-16 units; U+20000 and U+20001 are letters,
-  // so matching keeps them, and they differ only in their second unit.
+test("RAC-1677: organizing preserves full AI candidate titles past 200 characters and tells titles apart by their first 120 whole characters", async t => {
+  // Decision 70: candidate titles are never silently truncated at 200 characters; adopting them (and linking dependent todos) keeps the full title.
   const wide = (count: number) => "🟢".repeat(count);
-  const name = "a" + wide(119), source = "a" + wide(199), twin = "b".repeat(119);
+  const name = "a" + wide(119), source = "a" + wide(199), twin = "b".repeat(119), longTitle = "a" + wide(250);
   const passage = [{ material: 1, excerpt: "请周五前发新版方案" }];
-  const f = fixture(t, () => JSON.stringify({ candidates: [
-    { ref: "long", kind: "request", title: "a" + wide(250), evidence: passage },
-    { ref: "one", kind: "request", title: twin + "\u{20000}", evidence: passage },
+  const f = fixture(t, () => JSON.stringify({ reference_only: [], candidates: [
+    { ref: "long", kind: "request", title: longTitle, evidence: passage },
+    { ref: "one", kind: "request", title: twin + "\u{20000}", evidence: passage, depends_on: ["long"] },
     { ref: "two", kind: "request", title: twin + "\u{20001}", evidence: passage },
   ] }));
   const { batch } = await f.me.invoke(organize.extract, { title: name, materials: [{ title: source, text: MAIL.text }] });
   assert.equal(batch.title, name, "the batch keeps its 120-character name whole");
   assert.equal(batch.materials[0]!.title, source, "a material keeps its 200-character name whole");
-  assert.equal(batch.candidates[0]!.title, "a" + wide(199), "a candidate's title past 200 characters is cut to 200 whole characters");
+  assert.equal(batch.candidates[0]!.title, longTitle, "a candidate's title past 200 characters is kept whole without truncation");
   assert.deepEqual(batch.candidates.slice(1).map(candidate => candidate.title), [twin + "\u{20000}", twin + "\u{20001}"],
     "two titles that differ in their 120th character stay two candidates");
+  const applied = await f.me.invoke(organize.apply, { id: batch.batch_id, decisions: [
+    { candidate_id: batch.candidates[0]!.candidate_id, action: "add" },
+    { candidate_id: batch.candidates[1]!.candidate_id, action: "add" },
+  ] });
+  const adopted = (await f.me.invoke(todoActions.get, { id: applied.results[0]!.item_id! })).item;
+  const dependent = (await f.me.invoke(todoActions.get, { id: applied.results[1]!.item_id! })).item;
+  assert.equal(adopted.title, longTitle, "adopted todo keeps the full >200-character title");
+  assert.equal(dependent.links[0]!.title, longTitle, "dependency link carries the full >200-character target title");
 });
 
 test("RAC-1678: adopting a candidate keeps its whole why as the source's reason, and ignoring one keeps the person's whole reason", async t => {
@@ -435,7 +487,7 @@ test("RAC-1678: adopting a candidate keeps its whole why as the source's reason,
   const wide = (count: number) => "🟢".repeat(count);
   const why = "a" + wide(499), reason = "a" + wide(99);
   const passage = [{ material: 1, excerpt: "请周五前发新版方案" }];
-  const f = fixture(t, () => JSON.stringify({ candidates: [
+  const f = fixture(t, () => JSON.stringify({ reference_only: [], candidates: [
     { ref: "add", kind: "request", title: "发送新版方案", why, evidence: passage },
     { ref: "skip", kind: "request", title: "准备季度汇报", why: "顺带一提", evidence: passage },
   ] }));
@@ -455,25 +507,31 @@ test("RAC-1678: adopting a candidate keeps its whole why as the source's reason,
  * same line; `other` is that text without its 🟢, which RAC-1698 alone checks). */
 const givenMaterials = (prompt: InstructedPrompt) => {
   const lines = prompt.data.split("\n");
-  const { materials } = JSON.parse(lines[lines.findIndex(line => line.startsWith("BEGIN_MATERIALS_")) + 1]!) as { materials: { material: number; text: string }[] };
+  const { materials } = JSON.parse(lines[lines.findIndex(line => line.startsWith("BEGIN_MATERIALS_")) + 1]!) as { materials: { material: number; text: string; piece?: string }[] };
   return materials.map(entry => ({ material: entry.material, characters: [...entry.text].length, units: entry.text.length,
-    other: [...entry.text].filter(character => character !== "🟢").join("") }));
+    other: [...entry.text].filter(character => character !== "🟢").join(""), text: entry.text, piece: entry.piece ?? null }));
 };
 
-test("RAC-1698: organizing reads a material's first 60000 whole characters: the model gets no half character, and only a material over 60000 characters is marked as partly read", async t => {
-  // One 🟢 is one character but two UTF-16 units. The first material is "a" and 60000 of them: 60001 characters, one more than organizing
-  // reads. Cut at 60000 units it would end with the first half of the 30000th 🟢; cut at 60000 characters it is "a" and 59999 of them.
-  // The second is 40000 of them: 40000 characters but 80000 units, so counting units would call it partly read and give the model 30000.
+test("RAC-1698: organizing reads every character of a long material: it goes in pieces, one call each, that join back into the material, with no half character (decision 91)", async t => {
+  // One 🟢 is one character but two UTF-16 units. The first material is "a" and 60000 of them, longer than one call; the second fits one call.
   const long = { title: "六万零一个字的材料", text: "a" + "🟢".repeat(60_000) }, whole = { title: "四万个字的材料", text: "🟢".repeat(40_000) };
   const f = fixture(t, () => JSON.stringify({ candidates: [], reference_only: [] }));
   const { batch } = await f.me.invoke(organize.extract, { materials: [long, whole] });
-  assert.equal(f.prompts.length, 2, "each of the two materials is a part of its own, as before");
-  assert.deepEqual(givenMaterials(f.prompts[0]!), [{ material: 1, characters: 60_000, units: 119_999, other: "a" }],
-    "the model gets the first 60000 whole characters of the long material, no half character");
-  assert.deepEqual(givenMaterials(f.prompts[1]!), [{ material: 2, characters: 40_000, units: 80_000, other: "" }],
-    "the model gets all 40000 characters of the shorter material");
-  assert.deepEqual(batch.materials.map(material => material.read), ["truncated", "read"], "only the material over 60000 characters is marked as partly read");
-  assert.deepEqual(batch.materials.map(material => [material.note, material.failure]), [["", null], ["", null]], "the mark is the code alone: the page words it in the person's language");
+  const calls = f.prompts.map(givenMaterials);
+  assert.deepEqual(calls.map(call => call.map(entry => [entry.material, entry.piece])), [[[1, "1/2"]], [[1, "2/2"]], [[2, null]]], "the long material is two pieces, the other goes whole");
+  assert.equal(calls[0]![0]!.text + calls[1]![0]!.text, long.text, "the pieces joined are the whole material");
+  assert.ok(calls.flat().every(entry => entry.units === [...entry.text].join("").length && !/[\uD800-\uDBFF]$/u.test(entry.text)), "no piece ends in half a character");
+  assert.equal(calls[2]![0]!.text, whole.text);
+  assert.deepEqual(batch.materials.map(material => material.read), ["read", "read"], "both were read whole");
+});
+
+test("a long material with line breaks is split after a line break, and nothing is lost", () => {
+  const lines = Array.from({ length: 3000 }, (_, index) => `第 ${index} 行：请周五前回复 🟢`);
+  const text = lines.join("\n");
+  const parts = organizeParts([ofText(text)]);
+  assert.ok(parts.length > 1, "it is longer than one call");
+  assert.equal(parts.map(part => part[0]!.text).join(""), text, "the pieces joined are the material");
+  assert.ok(parts.slice(0, -1).every(part => part[0]!.text.endsWith("\n")), "each piece but the last ends at a line break");
 });
 
 const ofText = (text: string, extra: { title?: string; read?: "failed" } = {}) => ({ title: extra.title ?? "材料", text, ...(extra.read ? { read: extra.read } : {}) });
@@ -482,32 +540,34 @@ const plain = (count: number, character = "x") => ofText(character.repeat(count)
 const family = (count: number) => ofText("\u{1F468}\u200D\u{1F469}\u200D\u{1F467}".repeat(count));
 const nothing = () => JSON.stringify({ candidates: [], reference_only: [] });
 
+const indexes = (parts: ReturnType<typeof organizeParts>) => parts.map(part => part.map(piece => piece.index));
+
 test("RAC-2155: materials share a model call by their length in whole characters: 40000 characters fit one call and 40001 do not, whatever their length in UTF-16 units", () => {
   // 20000 🟢 are 20000 characters and 40000 units. Counted in units two of them were 80000 and went one to a call; a call is given 40000 characters.
-  assert.deepEqual(organizeParts([emoji(20_000), emoji(20_000)]), [[0, 1]], "two of 20000 characters are 40000: one call");
-  assert.deepEqual(organizeParts([emoji(20_000), emoji(20_001)]), [[0], [1]], "one character more is 40001: two calls");
-  assert.deepEqual(organizeParts([emoji(13_000), emoji(13_000), emoji(13_000)]), [[0, 1, 2]], "three of 13000 characters are 39000: one call");
-  assert.deepEqual(organizeParts([emoji(15_000), emoji(15_000), emoji(15_000)]), [[0, 1], [2]], "three of 15000 characters are 45000: the third starts the next call");
+  assert.deepEqual(indexes(organizeParts([emoji(20_000), emoji(20_000)])), [[0, 1]], "two of 20000 characters are 40000: one call");
+  assert.deepEqual(indexes(organizeParts([emoji(20_000), emoji(20_001)])), [[0], [1]], "one character more is 40001: two calls");
+  assert.deepEqual(indexes(organizeParts([emoji(13_000), emoji(13_000), emoji(13_000)])), [[0, 1, 2]], "three of 13000 characters are 39000: one call");
+  assert.deepEqual(indexes(organizeParts([emoji(15_000), emoji(15_000), emoji(15_000)])), [[0, 1], [2]], "three of 15000 characters are 45000: the third starts the next call");
   // Plain text and 🟢 are added in characters, in either order; 30000 🟢 are 60000 units but 30000 characters.
-  assert.deepEqual(organizeParts([plain(30_000), emoji(10_000)]), [[0, 1]], "30000 plain characters and 10000 🟢 are 40000");
-  assert.deepEqual(organizeParts([emoji(30_000), plain(10_000)]), [[0, 1]], "30000 🟢 and 10000 plain characters are 40000");
-  assert.deepEqual(organizeParts([emoji(30_000), plain(10_001)]), [[0], [1]], "30000 🟢 and 10001 plain characters are 40001");
+  assert.deepEqual(indexes(organizeParts([plain(30_000), emoji(10_000)])), [[0, 1]], "30000 plain characters and 10000 🟢 are 40000");
+  assert.deepEqual(indexes(organizeParts([emoji(30_000), plain(10_000)])), [[0, 1]], "30000 🟢 and 10000 plain characters are 40000");
+  assert.deepEqual(indexes(organizeParts([emoji(30_000), plain(10_001)])), [[0], [1]], "30000 🟢 and 10001 plain characters are 40001");
   // A character is a code point, as in what organizing reads and in a schema's maxLength: one family is five.
-  assert.deepEqual(organizeParts([family(4_000), family(4_000)]), [[0, 1]], "two of 4000 families are 20000 characters each, 40000 in all");
-  assert.deepEqual(organizeParts([family(4_000), family(4_001)]), [[0], [1]], "one family more is five characters more, 40005");
+  assert.deepEqual(indexes(organizeParts([family(4_000), family(4_000)])), [[0, 1]], "two of 4000 families are 20000 characters each, 40000 in all");
+  assert.deepEqual(indexes(organizeParts([family(4_000), family(4_001)])), [[0], [1]], "one family more is five characters more, 40005");
 });
 
-test("RAC-2156: the rest of how organizing shares materials among calls is as it was: plain text counts one a character, a material of 40000 characters or more has a call of its own, and a failed or blank material is left out", () => {
-  assert.deepEqual(organizeParts([plain(20_000), plain(20_000)]), [[0, 1]], "plain text: 40000 characters fit one call");
-  assert.deepEqual(organizeParts([plain(20_000), plain(20_001)]), [[0], [1]], "plain text: 40001 do not");
-  assert.deepEqual(organizeParts([plain(40_000)]), [[0]], "a material of exactly 40000 characters is a call");
-  assert.deepEqual(organizeParts([plain(40_000), plain(1)]), [[0], [1]], "and nothing joins it");
-  assert.deepEqual(organizeParts([plain(100), emoji(45_000), plain(100)]), [[0], [1], [2]], "a longer one (45000 characters, 90000 units) has a call of its own, with nothing before or after it");
-  assert.deepEqual(organizeParts([emoji(60_000), plain(1)]), [[0], [1]], "so has one of exactly 60000 characters (120000 units)");
-  assert.deepEqual(organizeParts([emoji(100_000), emoji(1)]), [[0], [1]], "and one of 100000 characters (200000 units), of which organizing reads 60000");
-  assert.deepEqual(organizeParts([plain(1, "a"), ofText("b", { read: "failed" }), ofText("  \n"), plain(1, "c")]), [[0, 3]], "a failed material and a blank one are left out, and the others keep their numbers");
-  assert.deepEqual(organizeParts([]), [], "no materials, no calls");
-  assert.deepEqual(organizeParts([ofText(""), ofText("z", { read: "failed" })]), [], "only left-out materials, no calls");
+test("RAC-2156: plain text counts one a character, a material of 40000 characters is a call of its own, a longer one is read in pieces of a call each, and a failed or blank material is left out", () => {
+  assert.deepEqual(indexes(organizeParts([plain(20_000), plain(20_000)])), [[0, 1]], "plain text: 40000 characters fit one call");
+  assert.deepEqual(indexes(organizeParts([plain(20_000), plain(20_001)])), [[0], [1]], "plain text: 40001 do not");
+  assert.deepEqual(indexes(organizeParts([plain(40_000)])), [[0]], "a material of exactly 40000 characters is a call");
+  assert.deepEqual(indexes(organizeParts([plain(40_000), plain(1)])), [[0], [1]], "and nothing joins it");
+  assert.deepEqual(indexes(organizeParts([plain(100), emoji(45_000), plain(100)])), [[0], [1], [1], [2]], "a longer one (45000 characters, 90000 units) is two pieces, with nothing before or after them");
+  assert.deepEqual(indexes(organizeParts([emoji(60_000), plain(1)])), [[0], [0], [1]], "so is one of 60000 characters (120000 units)");
+  assert.deepEqual(indexes(organizeParts([emoji(100_000), emoji(1)])), [[0], [0], [0], [1]], "and one of 100000 characters (200000 units) is three, all of it read");
+  assert.deepEqual(indexes(organizeParts([plain(1, "a"), ofText("b", { read: "failed" }), ofText("  \n"), plain(1, "c")])), [[0, 3]], "a failed material and a blank one are left out, and the others keep their numbers");
+  assert.deepEqual(indexes(organizeParts([])), [], "no materials, no calls");
+  assert.deepEqual(indexes(organizeParts([ofText(""), ofText("z", { read: "failed" })])), [], "only left-out materials, no calls");
 });
 
 test("RAC-2157: organizing gives the model materials of 🟢 together as far as the budget in characters allows: three of 15000 characters are two calls, not three", async t => {
@@ -521,28 +581,24 @@ test("RAC-2157: organizing gives the model materials of 🟢 together as far as 
   assert.deepEqual(batch.materials.map(material => material.read), ["read", "read", "read"], "all three were read whole");
 });
 
-test("RAC-2158: a call carries at most 40000 characters of material, or one material of at most 60000: eight materials of plain text and 🟢, one over 60000 characters, are six calls that read each whole but the longest", async t => {
+test("RAC-2158: a call carries at most 40000 characters of material; a longer material is read in pieces: eight materials of plain text and 🟢 are eight calls that read every character", async t => {
   const f = fixture(t, nothing);
   const materials = [plain(25_000), emoji(12_000), plain(30_000, "y"), emoji(45_000), plain(5_000, "z"), emoji(70_000), plain(100, "w"), emoji(100)];
   const { batch } = await f.me.invoke(organize.extract, { materials });
   const calls = f.prompts.map(givenMaterials);
-  assert.deepEqual(calls.map(call => call.map(entry => entry.material)), [[1, 2], [3], [4], [5], [6], [7, 8]], "25000 and 12000 share a call (37000); each of 30000, 45000, 5000 and 70000 (counted as 60000) stands alone, for the next would take it past 40000; 100 and 100 share one");
-  assert.deepEqual(calls.flat().map(entry => [entry.characters, entry.units]),
-    [[25_000, 25_000], [12_000, 24_000], [30_000, 30_000], [45_000, 90_000], [5_000, 5_000], [60_000, 120_000], [100, 100], [100, 200]],
-    "each material is given whole, but the 70000-character one, which is given its first 60000 characters");
+  assert.deepEqual(calls.map(call => call.map(entry => entry.material)), [[1, 2], [3], [4], [4], [5], [6], [6], [7, 8]], "25000 and 12000 share a call; the 45000- and 70000-character ones are two pieces each");
   const carried = calls.map(call => call.reduce((all, entry) => all + entry.characters, 0));
-  assert.deepEqual(carried, [37_000, 30_000, 45_000, 5_000, 60_000, 200], "the characters each call carries");
-  calls.forEach((call, index) => assert.ok(carried[index]! <= (call.length > 1 ? 40_000 : 60_000), `call ${index + 1}: several materials carry at most 40000 characters, one at most 60000`));
-  assert.deepEqual(batch.materials.map(material => material.read), ["read", "read", "read", "read", "read", "truncated", "read", "read"], "only the 70000-character material is marked as partly read");
-  assert.ok(batch.materials.every(material => material.note === "" && material.failure === null), "the mark is the code alone, with no stored wording");
+  assert.deepEqual(carried, [37_000, 30_000, 40_000, 5_000, 5_000, 40_000, 30_000, 200], "the characters each call carries");
+  assert.ok(carried.every(count => count <= 40_000), "no call carries more than 40000 characters");
+  materials.forEach((material, index) => assert.equal(calls.flat().filter(entry => entry.material === index + 1).map(entry => entry.text).join(""), material.text, `material ${index + 1} is read whole`));
+  assert.deepEqual(batch.materials.map(material => material.read), ["read", "read", "read", "read", "read", "read", "read", "read"], "every material was read whole");
+  assert.ok(batch.materials.every(material => material.note === "" && material.failure === null), "nothing is marked");
 });
 
-test("RAC-2159: the most one call carries: 40000 characters of 🟢 shared by several materials (80000 UTF-16 units), or 60000 in one (120000), and the prompt stays far within the Host's limit", async t => {
-  // apps/local-host/src/host-complete-text.ts counts a prompt in characters and refuses one over 180000 + 20000 + 100 (PROMPT_MAX_CHARS).
-  const HOST_PROMPT_MAX_CHARS = 200_100;
+test("RAC-2159: the most one call carries: 40000 characters of 🟢, shared by several materials or in one (80000 UTF-16 units), within Todo’s chosen organizing budget", async t => {
   const cases = [
     { name: "two of 20000 characters", materials: [emoji(20_000), emoji(20_000)], numbers: [1, 2], characters: 40_000, units: 80_000 },
-    { name: "one of 60000 characters", materials: [emoji(60_000)], numbers: [1], characters: 60_000, units: 120_000 },
+    { name: "one of 40000 characters", materials: [emoji(40_000)], numbers: [1], characters: 40_000, units: 80_000 },
     { name: "fifty (the most a request takes) of 800 characters with names of 200", materials: Array.from({ length: 50 }, () => ofText("🟢".repeat(800), { title: "题".repeat(200) })),
       numbers: Array.from({ length: 50 }, (_, index) => index + 1), characters: 40_000, units: 80_000 },
   ];
@@ -554,80 +610,27 @@ test("RAC-2159: the most one call carries: 40000 characters of 🟢 shared by se
     assert.deepEqual(given.map(entry => entry.material), numbers, `${name}: every material is in it`);
     assert.equal(given.reduce((all, entry) => all + entry.characters, 0), characters, `${name}: the characters it carries`);
     assert.equal(given.reduce((all, entry) => all + entry.units, 0), units, `${name}: the UTF-16 units it carries`);
-    const prompt = [...modelPromptText(f.prompts[0]!)].length;
-    assert.ok(prompt <= HOST_PROMPT_MAX_CHARS, `${name}: the whole prompt is ${prompt} characters, within the ${HOST_PROMPT_MAX_CHARS} the Host allows`);
+    const data = [...f.prompts[0]!.data].length;
+    assert.ok(data <= 180_000, `${name}: Todo's organizing call carries ${data} data characters`);
   }
 });
 
-test("RAC-2413: one organizing call whose data is over the prompt's data slot is refused before dispatch, saying by how much", async t => {
-  // Materials are split into 40,000-character calls, so a big batch is not refused as a whole (RAC-2158 keeps that). The data of one call
-  // also carries every existing todo, and that count has no limit: here 700 todos of 200 characters push one call's data over the 180,000
-  // the Host leaves for data. The refusal comes before any model call or batch record and counts characters, saying how much over it is.
+test("RAC-2413/2414: organizing passes the whole over-budget request and evidence as a readable material", async t => {
   const f = fixture(t, nothing);
-  for (let index = 0; index < 700; index += 1) await f.me.invoke(todoActions.create, { title: `已有待办 ${"字".repeat(190)} ${index}` });
-  const refused = await f.me.invoke(organize.extract, { materials: [ofText("请周五前发新版方案。")] })
-    .then(() => null, (caught: unknown) => caught as { code?: string; message?: string });
-  assert.ok(refused, "the call is refused instead of being sent over the Host's limit");
-  assert.equal(refused.code, "todo.invalid");
-  assert.match(refused.message ?? "", /超过数据位 180000 字，多 \d+ 个字/, "the refusal counts characters and says how much over it is");
-  assert.equal(f.prompts.length, 0, "nothing is sent to the model");
-  assert.deepEqual((await f.me.invoke(organize.list, { status: "all" })).items, [], "no batch record is written");
-});
-
-test("RAC-2414: every shard is checked before the first model call, so a later shard over the data position refuses the whole call", async t => {
-  // The approved criterion (A): every organizing call's prompt.data is checked before the first model call and before a batch is written.
-  // About 150,000 characters of existing todos keep the first shard (the one small material) under the 180,000 data position; the second
-  // shard carries the 40,000-character material and is over it. The whole call is refused with nothing sent and no batch recorded.
-  const f = fixture(t, nothing);
-  for (let index = 0; index < 500; index += 1) await f.me.invoke(todoActions.create, { title: `已有待办 ${"字".repeat(190)} ${index}` });
-  const refused = await f.me.invoke(organize.extract, { materials: [ofText("先看这条。"), ofText("字".repeat(40_000))] })
-    .then(() => null, (caught: unknown) => caught as { code?: string; message?: string });
-  assert.ok(refused, "a later shard over the data position refuses the call");
-  assert.equal(refused.code, "todo.invalid");
-  assert.match(refused.message ?? "", /超过数据位 180000 字/, "the refusal names the data position it is over");
-  assert.equal(f.prompts.length, 0, "nothing is sent to the model: every shard is checked first");
-  assert.deepEqual((await f.me.invoke(organize.list, { status: "all" })).items, [], "no batch record is written");
-});
-
-test("TODO-ORGANIZE-DATA-LIMIT: the pre-check lets a part whose data is exactly the data position through and refuses one character more", async t => {
-  // The pre-check refuses a part whose prompt.data is over the port's data position (180,000 characters). The boundary is exact: exactly
-  // 180,000 passes and is dispatched; 180,001 is refused saying it is one character over. The answer is a plain one-candidate reply whose
-  // evidence is in the material, so a passing probe really runs the model and a batch is written.
-  let answer = "";
-  const f = fixture(t, () => answer);
-  for (let index = 0; index < 480; index += 1) await f.agent.invoke(todoActions.create, { title: `已有待办 ${"字".repeat(190)} ${index}` });
-  const answerCandidate = (title: string) => JSON.stringify({ candidates: [{ ref: "r1", kind: "request", title: "长材料", owner: { who: "你", stated: true },
-    due: { date: null, time: null, phrase: null }, evidence: [{ material: 1, excerpt: "xxx" }], uncertain: [], depends_on: [] }], reference_only: [] });
-  answer = answerCandidate("长材料");
-  /** Extract with a material of `length` ASCII characters and report either the refused over-count or the prompt data's character count. */
-  const probe = async (length: number): Promise<{ refused: number } | { dataChars: number }> => {
-    f.prompts.length = 0;
-    const outcome = await f.agent.invoke(organize.extract, { materials: [{ title: "长材料", text: "x".repeat(length) }] })
-      .then(value => ({ ok: true as const, value }), error => ({ ok: false as const, error: error as Error & { code?: string; message?: string } }));
-    if (!outcome.ok) {
-      assert.equal(outcome.error.code, "todo.invalid", "only the data position refuses at this point");
-      const over = /多 (\d+) 个字/u.exec(outcome.error.message ?? "");
-      assert.ok(over, `the refusal says how far over it is: ${outcome.error.message}`);
-      return { refused: Number(over[1]) };
-    }
-    const data = f.prompts.at(-1)?.data;
-    assert.ok(typeof data === "string", "a passing probe dispatched the model once");
-    return { dataChars: [...data].length };
-  };
-  // Find the material length whose data is exactly the data position by walking the reported over/under amounts (deterministic, no sleeps).
-  let length = 30_000, exact = 0;
-  for (let attempt = 0; attempt < 8; attempt += 1) {
-    const result = await probe(length);
-    if ("refused" in result && result.refused === 0) {
-      assert.fail("a part whose data is exactly at the data position is dispatched, not refused");
-    }
-    const dataChars = "dataChars" in result ? result.dataChars : 180_000 + result.refused;
-    if ("dataChars" in result && dataChars === 180_000) { exact = length; break; }
-    length += 180_000 - dataChars;
-  }
-  assert.ok(exact > 0, "a material length whose part data is exactly 180,000 characters was found");
-  const refused = await probe(exact + 1);
-  assert.deepEqual(refused, { refused: 1 }, "one character over the data position is refused, saying it is one character over");
+  const request = "围绕项目逐项整理。\r\n  原样的空格与换行 🟢".repeat(12_000) + "\n到这里为止";
+  const title = "这个已有事项也要交给模型";
+  const existing = (await f.me.invoke(todoActions.create, { title })).item;
+  const materials = [ofText("请周五前发新版方案。")];
+  const { batch } = await f.me.invoke(organize.extract, { materials, request });
+  assert.equal(f.prompts.length, 1);
+  const [material] = f.deliveries[0]!;
+  assert.equal(material!.delivery, "on-demand");
+  assert.ok(f.prompts[0]!.data.includes(material!.material_id));
+  assert.ok(!f.prompts[0]!.data.includes("到这里为止"));
+  assert.ok(material!.text.includes(JSON.stringify(request)));
+  assert.deepEqual(givenMaterials({ ...f.prompts[0]!, data: material!.text }).map(item => item.text), materials.map(item => item.text));
+  assert.ok(material!.text.includes(existing.id) && material!.text.includes(title));
+  assert.equal((await f.me.invoke(organize.get, { id: batch.batch_id })).batch.materials[0]!.read, "read");
 });
 
 test("split adoption records only newly enabled dependencies in the second undo batch", async t => {
@@ -668,7 +671,8 @@ test("55-3 T3-02 reopened decisions survive pagination and explicit close across
   assert.deepEqual(notices.flatMap(notice => notice.subjects ?? []).filter(subject => subject.kind === TODO_BATCH_SUBJECT_KIND),
     [{ kind: TODO_BATCH_SUBJECT_KIND, id: batch.batch_id }], "undo names the previously hidden batch that now needs review");
   const reopened = (await f.inA.invoke(organize.get, { id: batch.batch_id })).batch;
-  assert.deepEqual(reopened.candidates.map(c => c.decision?.action ?? null), [null, null, "ignored"]);
+  // BP todo unverified: the fourth, unverified candidate was added with the others and comes back undecided after undo.
+  assert.deepEqual(reopened.candidates.map(c => c.decision?.action ?? null), [null, null, "ignored", null]);
   const kept = (await f.inA.invoke(todoActions.create, { title: "已采用的待办" })).item;
   const history = { ...batch, candidates: batch.candidates.map(candidate => ({ ...candidate, decision: {
     action: "added", item_id: kept.id, reason: "", at: batch.created_at,
@@ -695,7 +699,7 @@ test("55-3 T3-02 reopened decisions survive pagination and explicit close across
     const owner = new TodoOrganizer(store), access = { actor: "user" as const, actorId: "web-user" };
     assert.deepEqual(owner.list(access).items, []);
     assert.equal(owner.get(batch.batch_id, access).status, "done");
-    assert.deepEqual(owner.get(batch.batch_id, access).candidates.map(c => c.decision?.action ?? null), [null, null, "ignored"]);
+    assert.deepEqual(owner.get(batch.batch_id, access).candidates.map(c => c.decision?.action ?? null), [null, null, "ignored", null]);
     assert.equal(owner.close(batch.batch_id, access).revision, closed.revision);
     const first = owner.list(access, "all");
     assert.deepEqual(first.items.map(batch => batch.batch_id), Array.from({ length: 50 }, (_, index) => `done-${index}`).sort().reverse());

@@ -1,9 +1,8 @@
 import { escapeHtml, icon, renderStatusMark } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { ExternalSessionSource } from "@molis-ai/molis-work-contracts/services/sessions";
+import { EXTERNAL_SESSION_FILE_MAX_BYTES, type ExternalSessionSource } from "@molis-ai/molis-work-contracts/services/sessions";
 import { copyPlainText } from "./api.js";
 
 const uiText = globalThis.t;
-const GH_SCOPE_CMD = "gh auth refresh -h github.com -s repo";
 
 const STATE_TONES = {
   complete: "done",
@@ -34,6 +33,7 @@ const REASON_NOTES = {
   tool_missing: "workbench.sessions.reason-tool-missing",
   timed_out: "workbench.sessions.reason-timed-out",
   read_error: "workbench.sessions.reason-read-error",
+  file_too_large: "workbench.sessions.file-too-large",
   adapter_pending: "workbench.sessions.reason-adapter-pending",
   tool_gap: "workbench.sessions.reason-tool-gap",
 } as const;
@@ -43,8 +43,8 @@ function renderSourceActions(source: ExternalSessionSource): string {
   if (source.state === "needs_login" && source.reason === "account_changed") {
     return `<div class="sessions-source-actions"><button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-source-retry="${id}">${icon("refresh")}<span>${uiText("workbench.sessions.account-switched-back")}</span></button><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-sessions-open-scope="tools">${uiText("workbench.sessions.switch-connection-in-scope")}</button></div>`;
   }
-  if (source.state === "needs_login" && source.reason === "login_expired" && source.entry_id === "copilot-coding-agent") {
-    return `<div class="sessions-source-code"><code>${GH_SCOPE_CMD}</code><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-source-copy-cmd="${escapeHtml(GH_SCOPE_CMD)}">${icon("copy")}<span>${uiText("workbench.sessions.copy-command")}</span></button></div><div class="sessions-source-actions"><button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-source-retry="${id}">${icon("refresh")}<span>${uiText("workbench.sessions.recheck-login")}</span></button></div>`;
+  if (source.state === "needs_login" && source.reason === "login_expired" && source.login_command) {
+    return `<div class="sessions-source-code"><code>${escapeHtml(source.login_command)}</code><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-source-copy-cmd="${escapeHtml(source.login_command)}">${icon("copy")}<span>${uiText("workbench.sessions.copy-command")}</span></button></div><div class="sessions-source-actions"><button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-source-retry="${id}">${icon("refresh")}<span>${uiText("workbench.sessions.recheck-login")}</span></button></div>`;
   }
   if (source.state === "needs_login") {
     return `<div class="sessions-source-actions"><button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-sessions-open-scope="tools">${uiText("workbench.sessions.open-scope-connections")}</button></div>`;
@@ -68,7 +68,8 @@ function renderSourceRow(source: ExternalSessionSource): string {
       ? uiText.text("workbench.sessions.reading-progress-total", { read: source.progress.read, total: source.progress.total })
       : uiText.text("workbench.sessions.reading-progress", { read: source.progress.read })
     : uiText.text("workbench.sessions.source-count", { count: source.session_count });
-  const note = source.reason ? `<p class="sessions-source-note">${uiText(REASON_NOTES[source.reason])}</p>` : "";
+  const note = source.reason ? `<p class="sessions-source-note">${uiText(REASON_NOTES[source.reason], source.reason === "file_too_large"
+    ? { limit: EXTERNAL_SESSION_FILE_MAX_BYTES / (1024 * 1024) } : undefined)}</p>` : "";
   return `<div class="sessions-source-item" data-source-entry="${escapeHtml(source.entry_id)}"><div class="sessions-source-top"><strong>${escapeHtml(source.display_name)}</strong>${mark}</div><p class="sessions-source-note">${escapeHtml(progress)}</p>${note}${renderSourceActions(source)}</div>`;
 }
 

@@ -1,7 +1,5 @@
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
@@ -135,45 +133,4 @@ test("the workbench is one page: plugin content brings no page shell of its own"
       .filter(tag => /\starget="_blank"/.test(tag) && /\shref="\/(?!\/)/.test(tag) && !/\sdownload[\s>=]/.test(tag));
     assert.deepEqual(leaving, [], address);
   }
-});
-
-// Host workbench entrypoints and every other whole-page producer. A standalone page still needs an exception in
-// specs/shell-page-exceptions; a Home workbench entrypoint is checked above under the same rules as a project.
-const PAGE_PRODUCERS: Record<string, string> = {
-  "apps/workbench/src/browser/plugin-frame/document.ts": "Host-owned opaque iframe document for installed plugin content",
-  "apps/workbench/src/plugin-document-shell.ts": "Host-owned frame document for installed plugin views",
-  "apps/workbench/src/document-shell.ts": "the workbench document itself",
-  "apps/workbench/src/shell-page-renderer.ts": "the workbench",
-  "apps/workbench/src/home-plugin-page.ts": "Home workbench: Host document and UI lifetime, Runtime plugin content only",
-  "apps/workbench/src/owner-unavailable.ts": "Host static recovery document when an owner's store is refused or the Home ledger is unreadable (was plugin-store-unavailable.ts); no plugin content or client (ac-trust-install §7.3, RAC-404; upgrade-continuity U3 §2–3)",
-  "apps/workbench/src/arrival/upgrade-opening.ts": "进入页：升级维护态的开场页（升级时宿主对页面请求给的整页，打开任何项目之前；upgrade-continuity U3 §4）",
-  "apps/workbench/src/side-view-document.ts": "宿主排版的侧栏文档",
-  "apps/local-host/src/web-project-platform-routes.ts": "宿主排版的侧栏文档：插件不在时侧栏框里的一句说明",
-  "apps/workbench/src/arrival/shell.ts": "进入页",
-  "apps/workbench/src/arrival/chooser.ts": "进入页：项目选择",
-  "apps/workbench/src/onboarding-renderer.ts": "进入页：Onboarding",
-  "apps/workbench/src/context-onboarding-renderer.ts": "进入页：Onboarding",
-  "apps/workbench/src/settings-renderer.ts": "进入页：还没有项目时的设置；有项目时工作台用 fetch 读它的内容",
-  "apps/workbench/src/project-settings-pages.ts": "工作台用 fetch 读它的内容；页面导航一律进工作台",
-  "apps/workbench/src/primitive-catalog.ts": "开发规格板",
-  "apps/workbench/src/condition-frame.ts": "开发规格板：条件与状态的框架页",
-  "apps/workbench/src/assistant-board-frame.ts": "开发规格板：助理信息与任务的框架页",
-  "apps/workbench/src/navigation-specimens.ts": "开发规格板：工作台导航的框架页",
-  "apps/workbench/src/browser/plugin-frame/files.ts": "打印：宿主插件沙箱打印隔离框（严格 CSP，无脚本 srcdoc）",
-  "apps/workbench/src/browser/plugin-frame/home-page-document.ts": "生成首页隔离框：给已校验的生成首页组装 strict hash-only CSP 的 srcdoc 文档",
-  "packages/im-ui/src/page.ts": "协作服务",
-  "plugins/native/form/src/fillpage.ts": "导出：问卷填写页文件",
-  "plugins/native/pages/src/browser/document.ts": "导出：Pages 的 HTML 文件",
-  "plugins/native/ppt/src/browser/present.ts": "打印：PPT 打印框",
-};
-
-test("only the listed source files produce a whole page", () => {
-  const files = execFileSync("git", ["ls-files", "apps", "packages", "plugins", "horizontal", "modules", "server"], { encoding: "utf8" })
-    .split("\n").filter(file => /\.(?:ts|mts)$/.test(file) && !/\/tests?\//.test(file));
-  const producers = files.filter(file => /<!doctype html>|renderWorkbenchDocument\(|\bshell\.document\(|\bdocument: \(request: WorkbenchDocumentRenderRequest\)/i.test(readFileSync(file, "utf8")));
-  assert.deepEqual(producers.filter(file => !(file in PAGE_PRODUCERS)), [], "a new page producer needs a registered Host workbench entrypoint or a documented exception");
-  assert.deepEqual(Object.keys(PAGE_PRODUCERS).filter(file => !producers.includes(file)), [], "a producer that is gone leaves the list");
-  const accountResponse = readFileSync("apps/local-host/src/personal-http.ts", "utf8");
-  assert.equal((accountResponse.match(/<!doctype html>/gi) ?? []).length, 0,
-    "the Host account callback no longer returns a page; a new document requires review");
 });

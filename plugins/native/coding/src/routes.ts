@@ -24,7 +24,7 @@ import { codingText } from "./words.js";
 import { startCodingObservation } from "./observation-job.js";
 
 export { planContinuesAfterTalk } from "./routes-timeline.js";
-export { codingSessionTitleFrom, DEFAULT_SESSION_TITLE } from "./session-title.js";
+export { DEFAULT_SESSION_TITLE } from "./session-title.js";
 
 export type { CodingModelChoice } from "./models.js";
 
@@ -47,7 +47,9 @@ export interface CodingExecution {
 const problemsOf = (error: unknown) => {
   const { problems, questions, details } = error as { problems?: unknown; questions?: unknown; details?: unknown };
   if (Array.isArray(problems)) return { details: { problems, ...(Array.isArray(questions) ? { questions } : {}) } };
-  if (details && typeof details === "object" && !Array.isArray(details)) return { details };
+  if (details && typeof details === "object" && !Array.isArray(details)) {
+    return { details: Array.isArray(questions) ? { ...details, questions } : details };
+  }
   return {};
 };
 

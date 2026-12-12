@@ -1,3 +1,4 @@
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type {ContextEdge,ContextHistoryReplication,ContextScope,ObjectRef} from '@molis-ai/molis-work-contracts/modules/context-ledger';
 import {ContextLedgerRepository,type ContextLedgerDatabase} from './repository.js';
 import {sameRef} from './service.js';
@@ -20,14 +21,14 @@ function reference(input:unknown,scope:ContextScope):ObjectRef {
   if(!['artifacts','private-work-context','projects','assistant','plugins'].includes(String(ref.module))||!text(ref.id)
     ||(ref.plugin_id!==undefined&&(ref.module!=='plugins'||!text(ref.plugin_id)))
     ||s.kind!==scope.kind||s.id!==scope.id||(ref.version!==null&&(!Number.isSafeInteger(ref.version)||Number(ref.version)<1))
-    ||(ref.module==='artifacts'&&ref.version===null)||(ref.revision!==undefined&&!text(ref.revision))
+    ||(ref.module==='artifacts'&&(ref.version!==null||!isUuid(ref.id)))||(ref.revision!==undefined&&!text(ref.revision))
     ||(ref.project_id!==undefined&&ref.project_id!==null&&!text(ref.project_id))||(ref.object_type!==undefined&&!text(ref.object_type)))throw ledgerErrors.invalid_reference('同步引用的归属或版本无效');
   return input as ObjectRef;
 }
 
 /** Sole Ledger writer for passive replicated histories. No normal command replay, no inferred references. */
 export function createContextHistoryReplication(db:ContextLedgerDatabase,options:ContextHistoryReplicationOptions):ContextHistoryReplication {
-  const repository=new ContextLedgerRepository(db,false),types=Object.keys(options.relations);
+  const repository=new ContextLedgerRepository(db),types=Object.keys(options.relations);
   if(!types.length||types.some(type=>!text(type)))throw ledgerErrors.invalid_reference('同步引用缺少可信关系声明');
   const source=(value:ObjectRef)=>{const ref=reference(value,options.scope);if(ref.module!==options.sourceModule)throw ledgerErrors.scope_mismatch('同步引用来源不匹配');return ref;};
   const read=(value:ObjectRef):ContextEdge[]=>{

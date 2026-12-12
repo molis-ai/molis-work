@@ -40,19 +40,19 @@ export interface SubjectOfferChoiceView extends SubjectOfferChoice {
 /** Fixed identity fits Jev's 64-character option key; titles and current object inputs are not identity. */
 export function subjectOfferChoiceKey(source: ActionReference, choice: SubjectOfferChoice): string {
   if (!source.provider_id) throw new ActionError("actions.offer_invalid", "推荐选项必须固定原提供方");
-  return "offer." + createHash("sha256").update(JSON.stringify([source.provider_id, source.capability_id, source.version,
-    choice.offer_id, choice.action.capability_id, choice.action.version])).digest("hex").slice(0, 58);
+  return "offer." + createHash("sha256").update(JSON.stringify([source.provider_id, source.capability_id,
+    choice.offer_id, choice.action.capability_id])).digest("hex").slice(0, 58);
 }
 
 /** Derive from one authorized directory snapshot. This does not invoke queries or prove object input is ready. */
 export function subjectOfferChoices(directory: readonly ActionView[], subjectKind?: string): SubjectOfferChoiceView[] {
-  const targets = new Map(directory.map(view => [JSON.stringify([view.provider.provider_id, view.capability_id, view.version]), view]));
+  const targets = new Map(directory.map(view => [JSON.stringify([view.provider.provider_id, view.capability_id]), view]));
   return directory.filter(view => view.action.input_type === SUBJECT_OFFERS_INPUT_TYPE && view.action.output_type === SUBJECT_OFFERS_OUTPUT_TYPE
     && (!subjectKind || view.action.subject_kinds.includes(subjectKind))).flatMap(view => {
-    const source = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+    const source = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
     return (view.action.subject_offer_choices ?? []).filter(choice => !subjectKind || (choice.subject_kinds ?? view.action.subject_kinds).includes(subjectKind)).map(choice => {
       const action = { ...choice.action, provider_id: source.provider_id };
-      const target = targets.get(JSON.stringify([source.provider_id, action.capability_id, action.version]));
+      const target = targets.get(JSON.stringify([source.provider_id, action.capability_id]));
       const kinds = choice.subject_kinds ?? view.action.subject_kinds;
       const availability: ActionAvailability = !view.availability.available ? view.availability : !target
         ? { available: false, code: "actions.missing", reason: "原执行能力尚未注册或当前授权不可访问" }

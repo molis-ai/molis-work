@@ -22,9 +22,8 @@ function sceneSettingText(packsFor: OnboardingRenderPrimitives["catalogTextPacks
 }
 
 export function renderSceneOnboardingContent(options: MolisWorkOnboardingRenderOptions, p: OnboardingRenderPrimitives) {
-  const title = t.text("workbench.scene.title"), desktop = Boolean(options.desktopShell);
+  const title = t.text("workbench.scene.title");
   const project = options.projectId, exit = project ? "/projects/" + encodeURIComponent(project) + "/settings" : "/onboarding";
-  const back = desktop ? p.withDesktopQuery(exit) : exit;
   const stage = `<main class="arrival-stage" data-scene-workspace data-project="${p.escapeHtml(project ?? "")}">
     <div class="stage-single"><div class="stage-sheet scene-sheet" data-scroll><div class="scene-columns">
     <header><p data-scene-context hidden></p><h1>${p.escapeHtml(title)}</h1><p data-scene-purpose hidden></p></header>
@@ -32,7 +31,7 @@ export function renderSceneOnboardingContent(options: MolisWorkOnboardingRenderO
     <section class="scene-review"><div data-scene-main></div>
     <p class="cx-error ob-error" data-scene-error role="alert" hidden></p>
     <aside data-scene-aside aria-label="${t("workbench.scene.all")}"></aside></section></div></div></div></main>`;
-  const start = `<a class="mw-btn mw-btn--ghost arrival-back" href="${p.escapeHtml(back)}">${p.icon("back")}${t("common.control.back")}</a>`;
+  const start = `<a class="mw-btn mw-btn--ghost arrival-back" href="${p.escapeHtml(exit)}">${p.icon("back")}${t("common.control.back")}</a>`;
   const statusText = { slot: "scene:workbench", producer: workbenchPlatformText.owner, packs: sceneOwnerStatusPacks };
   return { ownerText: [statusText, ...sceneSettingText(p.catalogTextPacks)], title: title + " · Molis Work", stage, start,
     scripts: CONTROL_CLIENT_SCRIPT + ";(" + sceneOnboarding.toString() + ")(globalThis.molisWorkRequest," + readEventStream.toString() +

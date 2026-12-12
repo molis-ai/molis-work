@@ -1,3 +1,4 @@
+import { syncRefusal } from './fixtures/sync-refusal.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
@@ -6,7 +7,9 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
 import type { SyncLocalProtection } from '@molis-ai/molis-work-contracts/platform/sync-transport';
-import { createSearchAead, createSqliteReplica, initializeReplica, queueReplicaChange, replicaSchemaSql, createLazyFileSecretStore, createLocalPayloadProtection } from '@molis-ai/molis-work-storage';
+import { createLazyFileSecretStore, createLocalPayloadProtection } from '@molis-ai/molis-work-storage';
+import { createSqliteReplica, initializeReplica, queueReplicaChange, replicaSchemaSql } from '@molis-ai/molis-work-sync-journal';
+import { createSearchAead } from '@molis-ai/molis-work-service-search';
 import { createSyncConflictState } from '@molis-ai/molis-work-plugin-sdk';
 
 // A real AEAD provider exercises the technical port. This fixture is not product key management.
@@ -85,12 +88,12 @@ test('S-109 PCSYNC-01 a protected owner refuses plaintext, wrong keys and cross-
   const key=randomBytes(32),owner={authorize(){},protection:protection(key),read:(id:string)=>'private-'+id,apply(){assert.fail('this test never applies content')}};
   const replica=createSqliteReplica(db,owner);queueReplicaChange(db,'first');const first=replica.next()!;
   const sealed=db.prepare('SELECT operation FROM replica_outbox WHERE key=?').get('first')!.operation;
-  assert.throws(()=>createSqliteReplica(db,{...owner,protection:protection(randomBytes(32))}).next());
+  assert.throws(()=>createSqliteReplica(db,{...owner,protection:protection(randomBytes(32))}).next(),{message:/unable to authenticate data/});
   replica.acknowledge('first',first.operationId,1);queueReplicaChange(db,'second');replica.next();
   db.prepare('UPDATE replica_outbox SET operation=? WHERE key=?').run(sealed,'second');
   assert.throws(()=>replica.next(),/Unsupported state or unable to authenticate data/u,'ciphertext is bound to the original asset');
   db.prepare('UPDATE replica_outbox SET operation=? WHERE key=?').run(JSON.stringify({operationId:'forged',key:'second',base:0,value:'plaintext'}),'second');
-  assert.throws(()=>replica.next(),/未使用当前本机保护/);
+  assert.throws(()=>replica.next(),syncRefusal('sync.body_unprotected'));
   assert.equal(replica.counts().pending,1);assert.equal(replica.cursor(),0);
 });
 

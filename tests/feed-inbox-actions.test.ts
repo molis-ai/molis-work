@@ -42,7 +42,7 @@ function ingest(feed: Feed, externalId: string, extra: Record<string, unknown> =
 
 const caller = (audience: string, signal?: AbortSignal) => ({
   audience, project_id: DEMO_PROJECT_ID, ...signal ? { signal } : {},
-  current_action: { capability_id: feedInboxActions.admit.capability_id, version: 1, provider_id: FEED_PLUGIN_ID },
+  current_action: { capability_id: feedInboxActions.admit.capability_id, provider_id: FEED_PLUGIN_ID },
 }) as never;
 
 function handlers(feed: Feed, ports: Partial<FeedInboxActionPorts> = {}) {
@@ -79,7 +79,7 @@ test("RAC-515: admitting opens the item's entry, reopens a closed one, records w
     const again = await admit(item.item_id);
     assert.deepEqual([again.entry_id, again.created], [first.entry_id, false]);
 
-    const closed = feed.setInboxEntryStatus(DEMO_PROJECT_ID, first.entry_id, "done", again.revision);
+    const closed = feed.setInboxEntryStatus(DEMO_PROJECT_ID, first.entry_id, "done");
     const reopened = await admit(item.item_id);
     assert.deepEqual([reopened.entry_id, reopened.status], [first.entry_id, "open"]);
     assert.ok(reopened.revision > closed.revision);
@@ -142,7 +142,7 @@ test("RAC-515: briefs give the names an entry is shown under, skip what is not t
     assert.equal(out.items[0]?.title, item.title);
     assert.equal(out.items[0]?.summary, "one line");
     assert.equal("body" in out.items[0]!, false);
-    assert.deepEqual(out.sources, [{ source_id: SOURCE_ID, name: "Reading list" }]);
+    assert.deepEqual(out.sources, [{ source_id: SOURCE_ID, name: "Reading list", category: "personal" }]);
     assert.deepEqual(await handlers(feed).briefs({}), { items: [], sources: [] });
   });
 });

@@ -56,8 +56,6 @@ export class GoalEventState implements GoalEventStateApi {
       insertSystem: this.insertSystem.bind(this),
       requireOwnedWritable: (projectId, goalId) => requireOwnedWritableGoal(this.writes, projectId, goalId),
       requireLocalScope: this.requireLocalScope.bind(this),
-      assertConfigVersion: this.assertConfigVersion.bind(this),
-      assertAgreementVersion: this.assertAgreementVersion.bind(this),
     };
     this.effects = new GoalEventStateEffects(context, records, host, core);
     this.concerns = new GoalEventConcerns(facts, records, core, (goal, cited, reading) => {
@@ -140,7 +138,7 @@ export class GoalEventState implements GoalEventStateApi {
     actorKind: "user" | "runtime" | null,
     input: { summary: string; based_on_cursor: number; next_step: string | null; next_actor: string | null; source?: GoalProgressArtifactSource },
   ): Omit<GoalEventProgressResult, "replayed"> {
-    const event = this.insertSystem(goal, actorId, actorKind, "记录当前进展和下一步", {
+    const event = this.insertSystem(goal, actorId, actorKind, {
       operation: "progress_summary",
       ...(input.source ? { source: input.source } : {}),
       summary: input.summary,
@@ -206,9 +204,6 @@ export class GoalEventState implements GoalEventStateApi {
         throw goalErrors["goals.event_progress.invalid_cursor"]("摘要必须依据当前 Goal 已存在的事件游标");
       }
       const maxCursor = this.facts.workEvents.maxGoalCursor(goal.goal_id);
-      if (input.expected_goal_cursor !== undefined && input.expected_goal_cursor !== maxCursor) {
-        throw goalErrors["goals.event_progress.stale_goal"]("原目标已变化，请重新查看目标和拟记录内容后再确认");
-      }
       if (input.source && !parseGoalProgressSource(input.source)) {
         throw goalErrors["goals.event_progress.invalid_source"]("成果必须引用一个明确的固定版本及其阅读入口");
       }
@@ -218,13 +213,16 @@ export class GoalEventState implements GoalEventStateApi {
       if (!this.facts.workEvents.hasGoalCursor(goal.goal_id, input.based_on_cursor)) {
         throw goalErrors["goals.event_progress.cursor_not_on_goal"]("摘要游标必须是当前 Goal 的事件，不能用其他 Goal 的更新");
       }
-      return this.writeProgress(goal, input.actor_id, actorKind, {
-        summary,
-        ...(input.source ? { source: structuredClone(input.source) } : {}),
-        based_on_cursor: input.based_on_cursor,
-        next_step: input.next_step?.trim() || null,
-        next_actor: input.next_actor?.trim() || null,
-      });
+      return {
+        ...this.writeProgress(goal, input.actor_id, actorKind, {
+          summary,
+          ...(input.source ? { source: structuredClone(input.source) } : {}),
+          based_on_cursor: input.based_on_cursor,
+          next_step: input.next_step?.trim() || null,
+          next_actor: input.next_actor?.trim() || null,
+        }),
+        previous_cursor: maxCursor,
+      };
     });
   }
 
@@ -267,8 +265,8 @@ export class GoalEventState implements GoalEventStateApi {
     });
     return mutateGoalEventState(this.writes, input, "record_goal_note", hash, (goal, actorKind) => {
       const body = requiredText(input.body, "goals.event_note.body_required", "补充需要原文");
-      // Whole characters, not UTF-16 units: unit 80 can fall inside a two-unit character. The first slice bounds what is spread (the body has no upper limit).
-      const event = this.insertSystem(goal, input.actor_id, actorKind, [...body.slice(0, 160)].slice(0, 80).join(""), {
+      // The heading is the whole note (decision 91); a list shortens it only in display.
+      const event = this.insertSystem(goal, input.actor_id, actorKind, {
         operation: "observation_note",
         body,
       });
@@ -303,27 +301,12 @@ export class GoalEventState implements GoalEventStateApi {
     return scope;
   }
 
-  private assertConfigVersion(goal: GoalRecord, expected: number): void {
-    const current = this.host.configVersion(goal.goal_id);
-    if (expected !== current) {
-      throw goalErrors["goals.event_closure.stale_version"](`正式版本已是 ${current}，不能用期望版本 ${expected} 覆盖新事实`, { current_version: current, expected_version: expected });
-    }
-  }
-
-  private assertAgreementVersion(goal: GoalRecord, expected: number, code: "goals.event_closure.stale_version" | "goals.event_agreement.stale_version"): void {
-    const current = this.records.owner.latestAgreement(goal.goal_id)?.version ?? 0;
-    if (expected !== current) {
-      throw goalErrors[code](`当前约定版本已是 ${current}，不能用期望版本 ${expected} 覆盖`, { current_version: current, expected_version: expected });
-    }
-  }
-
   insertSystem(
     goal: GoalRecord,
     actorId: string,
     actorKind: "user" | "runtime" | null,
-    title: string,
     payload: GoalEventSystemPayload,
   ): GoalSystemWorkEventRecord {
-    return insertGoalSystemEvent(this.context, this.facts, goal, actorId, actorKind, title, payload);
+    return insertGoalSystemEvent(this.context, this.facts, goal, actorId, actorKind, payload);
   }
 }

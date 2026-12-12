@@ -1,4 +1,4 @@
-import { syncBindings } from './sync-binding.js';
+import { lingguangAggregates } from "./replication.js";
 import { bindPluginActionRoute, decodeMaterialUpload, projectRouteFields } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionAvailability, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -11,8 +11,11 @@ import { LINGGUANG_INSTRUCTIONS } from "./prompts.js";
 
 /** One instance per partition, each with that partition's own library and the Runtime's model, material and action services. */
 export function createLingguangPlugin(): PluginDefinition {
-  return { manifest: lingguangManifest, partitionSync: syncBindings, instructions: LINGGUANG_INSTRUCTIONS, async start(context) {
-    for (const permission of lingguangManifest.permissions) context.requireGrant(permission.permission);
+  return { manifest: lingguangManifest,
+    syncProjection: () => ({ aggregates: lingguangAggregates }),
+    instructions: LINGGUANG_INSTRUCTIONS, async start(context) {
+    // No start-time check of every declared permission: each platform service asks the permission service when it is used (batch 113 P3),
+    // so a page fetch the person has not allowed (or turned off) is refused on its own and the rest of Lingguang runs.
     const database = context.services?.database, actions = context.services?.actions;
     if (!database) throw new ActionError("actions.unredeemed", "宿主未提供灵光库");
     if (!actions) throw new ActionError("actions.unredeemed", "宿主未提供动作服务");
@@ -35,7 +38,7 @@ export function createLingguangPlugin(): PluginDefinition {
       } } : {}),
       ...(materials?.readSource ? { readSource: (input, caller) => materials.readSource!(input.url, { signal: caller.signal }) } : {}),
     };
-    return { kind: "app", sync: syncBindings(context), views: [lingguangUiContribution],
+    return { kind: "app", views: [lingguangUiContribution],
       actions: [...createLingguangActionHandlers(ports), ...createLingguangContentHandlers(actions)], routes: lingguangRoutes(context) };
   } };
 }

@@ -4,9 +4,11 @@ import { readCodingExecutionReport } from "./report.js";
 import { type CodingActivation, selected } from "./route-activation.js";
 import { codingActionControl } from "./route-entry.js";
 import { bodyOf } from "./route-selections.js";
-import { text } from "./run-inputs.js";
+import { filled, text } from "./run-inputs.js";
 import { GOALS_ACTIONS } from "./goals-actions.js";
+import { CODING_PLUGIN_ID } from "./manifest.js";
 import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { nextUpdatedAt } from "./store.js";
 import { codingFailure, codingText } from "./words.js";
 
 /** Coding routes for a session's Goal: the directory, a Goal's context, the one chosen for the next round, and a report's progress recorded on it. */
@@ -19,14 +21,14 @@ const reportProgress = (a: CodingActivation, write: boolean) => a.route(write ? 
   const { report, reference } = saved;
   if (!report.goal || report.goal_source_error) throw codingFailure("coding.server.goal-original-missing");
   const goalId = report.goal.goal_id;
-  const idempotencyKey = `coding-report-progress:${reference.artifact_id}@${reference.version}`;
+  const idempotencyKey = `coding-report-progress:${reference.version_uuid}`;
   const actorId = request.actor_id;
   if (!actorId) throw codingFailure("coding.server.no-actor");
   if (!write) {
     const receipt = await a.context.services!.actions!.invoke(GOALS_ACTIONS.receipt, { goal_id: goalId, idempotency_key: idempotencyKey }, codingActionControl(beforeWrite));
-    if (receipt) return { report_goal: report.goal, reference, title: report.title, recorded: receipt, current: null };
+    if (receipt) return { report_goal: report.goal, reference, version: saved.version, title: report.title, recorded: receipt, current: null };
     const current = await readCurrentGoalSnapshot(a.context, goalId, codingActionControl(beforeWrite));
-    return { report_goal: report.goal, reference, title: report.title, recorded: null, current };
+    return { report_goal: report.goal, reference, version: saved.version, title: report.title, recorded: null, current };
   }
   const body = bodyOf(request);
   const cursor = body.expected_goal_cursor;
@@ -36,9 +38,9 @@ const reportProgress = (a: CodingActivation, write: boolean) => a.route(write ? 
   return a.context.services!.actions!.invoke(GOALS_ACTIONS.progress, {
     goal_id: goalId, idempotency_key: idempotencyKey,
     based_on_cursor: cursor, expected_goal_cursor: cursor,
-    summary: text(body.summary, "coding.field.progress", 10000),
-    ...(body.next_step ? { next_step: text(body.next_step, "coding.field.next", 10000) } : {}),
-    source: { ...reference, title: report.title, origin: { plugin_id: "coding", item_id: reference.artifact_id } },
+    summary: filled(body.summary, "coding.field.progress"),
+    ...(body.next_step ? { next_step: filled(body.next_step, "coding.field.next") } : {}),
+    source: { ...reference, title: report.title, origin: { plugin_id: CODING_PLUGIN_ID, item_id: `/artifacts/versions/${reference.version_uuid}` } },
   }, codingActionControl(beforeWrite));
 });
 
@@ -74,7 +76,7 @@ const ROUTES: RouteMaker[] = [
       const goalId = body.goal_id === null ? null : text(body.goal_id, "coding.field.goal");
       if (goalId) {
         const value = await currentGoalContext(context, goalId, codingActionControl(beforeWrite));
-        if (value.reference.artifact_id !== body.expected_artifact_id) throw codingFailure("coding.server.goal-changed");
+        if (value.digest !== body.expected_digest) throw codingFailure("coding.server.goal-changed");
         await beforeWrite(); beforeWrite.assert_current();
         notSubmitting();
         saveGoalContext(context, record.session_id, value);
@@ -82,7 +84,8 @@ const ROUTES: RouteMaker[] = [
         execution.goalTitles.remember(goalId, value.snapshot.goal.title);
       }
       // Checked again inside the write: a round started while the write waited on `beforeWrite` is still refused.
-      const session = await execution.sessions.setGoal(beforeWrite, projectId, record.session_id, goalId, new Date().toISOString(), notSubmitting);
+      const latest = execution.sessions.get(projectId, record.session_id);
+      const session = await execution.sessions.setGoal(beforeWrite, projectId, record.session_id, goalId, nextUpdatedAt(latest.updated_at), notSubmitting);
       if (!goalId) context.services!.storage!.delete(`goal-context:${record.session_id}`);
       return { session, selected: goalId ? savedGoalContext(context, record.session_id) : null };
     });

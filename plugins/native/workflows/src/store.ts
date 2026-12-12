@@ -9,15 +9,14 @@ import {
   type WorkflowStep,
   advanceInstance,
   holdInstance,
-  carryUndoMarks,
+  carryStepMarks,
   nextUpdatedAt,
-  onlyUndoMarksMoved,
+  onlyStepMarksMoved,
   startInstanceSteps,
   stoppedOf,
 } from "./model.js";
 import { workflowsErrors } from "./error.js";
 import { WORKFLOWS_DATABASE } from "./database.js";
-import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { cursorKey, finishPage, pageSize } from "./pagination.js";
 export { WORKFLOWS_DATABASE };
@@ -116,7 +115,7 @@ export class WorkflowsStore {
     const workflow: Workflow = {
       workflow_id: crypto.randomUUID(),
       project_id: this.partition,
-      title: normalizeTitle(input.title),
+      title: input.title.trim(),
       stations: input.chain.stations,
       links: input.chain.links,
       revision: 1,
@@ -128,13 +127,13 @@ export class WorkflowsStore {
     return workflow;
   }
 
-  /** Every edit is saved at once; `revision` stops two windows from overwriting each other silently. */
-  update(workflowId: string, patch: { title?: string; chain?: WorkflowChain; revision: number }): Workflow {
+  /** Every edit is saved in a local transaction; an explicit `revision` guards C-12 sync / multi-window writes against stale overwrites. */
+  update(workflowId: string, patch: { title?: string; chain?: WorkflowChain; revision?: number }): Workflow {
     const current = this.get(workflowId);
-    if (patch.revision !== current.revision) throw workflowsErrors.conflict("这条流程在别处改过了，已载入最新的样子");
+    if (patch.revision !== undefined && patch.revision !== current.revision) throw workflowsErrors.conflict("这条流程在别处改过了，已载入最新的样子");
     const next: Workflow = {
       ...current,
-      title: patch.title === undefined ? current.title : normalizeTitle(patch.title),
+      title: patch.title === undefined ? current.title : patch.title.trim(),
       stations: patch.chain?.stations ?? current.stations,
       links: patch.chain?.links ?? current.links,
       revision: current.revision + 1,
@@ -179,7 +178,7 @@ export class WorkflowsStore {
       instance_id: crypto.randomUUID(),
       workflow_id: workflow.workflow_id,
       project_id: workflow.project_id,
-      title: normalizeTitle(first.title),
+      title: first.title.trim(),
       status: "active",
       current: 0,
       chain,
@@ -197,8 +196,9 @@ export class WorkflowsStore {
    * Writes only when the stored instance is still the one the change was computed from. `updated_at` is that
    * comparison, so every write leaves a later one than it started from (`nextUpdatedAt`), and what comes back is what a
    * reload gives: the stop reason is read from the held step, not taken from `next.stopped`.
-   * Undoing a step (`undo_sent_at`, `undo_error`, `undone_at`) is the one write that does not move the run: a write that started before it is made
-   * again over the stored run, keeping the undo marks it did not change itself, so a step running meanwhile keeps what it brought back.
+   * Marking a step does not move the run: its undo (`undo_sent_at`, `undo_error`, `undone_at`), or a model answer kept beside a handoff another
+   * call fixed first (`kept_handoffs`). A write that started before such a mark is made again over the stored run, keeping the marks it did not
+   * change itself, so a step running meanwhile keeps what it brought back.
    */
   saveInstance(previous: WorkflowInstance, next: WorkflowInstance): WorkflowInstance {
     this.assertExecutableInstance(previous.instance_id);
@@ -206,8 +206,8 @@ export class WorkflowsStore {
     let updatedAt = this.#writeInstance(base, next);
     if (!updatedAt) {
       const latest = this.instance(previous.instance_id);
-      if (latest.updated_at !== previous.updated_at && onlyUndoMarksMoved(previous, latest)) {
-        next = carryUndoMarks(previous, next, latest);
+      if (latest.updated_at !== previous.updated_at && onlyStepMarksMoved(previous, latest)) {
+        next = carryStepMarks(previous, next, latest);
         base = latest;
         updatedAt = this.#writeInstance(base, next);
       }
@@ -254,14 +254,8 @@ export function recordStoppedDelivery(store: WorkflowsStore, expected: WorkflowI
     ? { ...step, held: { at, reason: "流程已停止；这一项已经返回真实结果，内容保留，不会继续下一站。" } } : step) });
 }
 
-
 function chainJson(chain: WorkflowChain): string {
   return JSON.stringify({ stations: chain.stations, links: chain.links });
-}
-
-function normalizeTitle(value: string): string {
-  const title = cutCharacters(value.replace(/\s+/g, " ").trim(), 120);
-  return title || "未命名流程";
 }
 
 function fromWorkflowRow(row: WorkflowRow, partition: string): Workflow {

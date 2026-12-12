@@ -8,7 +8,8 @@ import { ISSUE_TYPES, type IssueType } from "./store.js";
 
 export const issueNamingErrors = defineErrorCodes("issues", { model_reply_invalid: "upstream" });
 
-export type IssueNaming = { status: "named"; title: string; type: IssueType } | { status: "needs_input"; question: string };
+/** `type: null`: the model named no type Issue knows, and the person chooses it. */
+export type IssueNaming = { status: "named"; title: string; type: IssueType | null } | { status: "needs_input"; question: string };
 export interface IssueNamingInput { description: string; images?: readonly IssueImage[]; page?: { title: string | null } | null }
 
 // Within the page's own wait, so the action answers before the page gives up on it.
@@ -19,21 +20,14 @@ const bytes = (image: IssueImage, index: number): PluginModelImage => {
   return { bytes: Uint8Array.from(binary, char => char.charCodeAt(0)), label: `截图 ${index + 1}` };
 };
 
-const KANA = /[\p{Script=Hiragana}\p{Script=Katakana}]/u;
-const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u303f\uff00-\uffef]/u;
-/** The language the title is written in, decided here from the person's words (never left for the model to guess): Japanese when Hiragana/Katakana is present, English for Latin letters without CJK, Chinese otherwise. */
-export const titleLanguage = (description: string): "zh" | "en" | "ja" =>
-  KANA.test(description) ? "ja" : !CJK.test(description) && /[A-Za-z]/.test(description) ? "en" : "zh";
-
-const line = (value: unknown, max: number): value is string => typeof value === "string" && value.trim().length > 0 && [...value.trim()].length <= max && !/[\r\n]/.test(value.trim());
-
-/** The model's answer as Issue accepts it; anything else is refused, never repaired into a record. */
-export function issueNaming(value: unknown): IssueNaming {
-  const reply = value && typeof value === "object" ? value as Record<string, unknown> : {};
-  if (reply.status === "named" && line(reply.title, 200) && ISSUE_TYPES.includes(reply.type as IssueType)) return { status: "named", title: reply.title.trim(), type: reply.type as IssueType };
-  if (reply.status === "needs_input" && line(reply.question, 200)) return { status: "needs_input", question: reply.question.trim() };
-  throw issueNamingErrors.model_reply_invalid(uiText.text("issues.naming.incomplete-answer"));
-}
+const nonblank = { type: "string", minLength: 1, pattern: "\\S" };
+const ISSUE_NAMING_REPLY_SCHEMA = { type: "object", anyOf: [
+  { type: "object", properties: { status: { enum: ["named"] }, title: nonblank, type: { enum: [...ISSUE_TYPES, null] } },
+    required: ["status", "title"] },
+  { type: "object", properties: { status: { enum: ["needs_input"] }, question: nonblank },
+    required: ["status", "question"] },
+] };
+type NamingReply = { status: "named"; title: string; type?: IssueType | null } | { status: "needs_input"; question: string };
 
 /**
  * One bounded call to the Host's text model for a title and a type (ISSUE-50, ISSUE-51). The words and screenshots go as
@@ -48,8 +42,17 @@ export async function nameIssue(model: PluginModelClient | undefined, input: Iss
   // Screenshots that cannot be handed over and no words to go by: the model is not asked, and the person is told why and what to do.
   if (state.vision === false && input.images?.length && !input.description.trim()) return { naming: { status: "needs_input", question: uiText.text("issues.naming.screenshots-unread") }, validate: () => {} };
   const images = state.vision !== false ? (input.images ?? []).map(bytes) : [];
-  const data = { description: input.description, page: input.page?.title ?? null, title_language: titleLanguage(input.description), screenshots: { count: input.images?.length ?? 0, attached: images.length > 0 } };
+  const data = { description: input.description, page: input.page?.title ?? null, screenshots: { count: input.images?.length ?? 0, attached: images.length > 0 } };
   const result = await model.complete(instructed(ISSUES_NAME, fencedMaterials(data, "ISSUE_" + crypto.randomUUID().replaceAll("-", ""))),
-    { output: "json", ...(images.length ? { images } : {}), ...(signal ? { signal } : {}), timeout_ms: TIMEOUT_MS, max_output_tokens: OUTPUT_TOKENS });
-  return { naming: issueNaming(result.value), validate: () => result.validateResult() };
+    { output: { schema: ISSUE_NAMING_REPLY_SCHEMA, name: "issue_naming" }, ...(images.length ? { images } : {}), ...(signal ? { signal } : {}), timeout_ms: TIMEOUT_MS, max_output_tokens: OUTPUT_TOKENS });
+  if (!result.json_invalid) {
+    const reply = result.value as NamingReply;
+    const words = (reply.status === "named" ? reply.title : reply.question).trim();
+    if (words) {
+      const naming: IssueNaming = reply.status === "named" ? { status: "named", title: words, type: reply.type ?? null }
+        : { status: "needs_input", question: words };
+      return { naming, validate: () => result.validateResult() };
+    }
+  }
+  throw issueNamingErrors.model_reply_invalid(`${uiText.text("issues.naming.incomplete-answer")}\n${result.text}`);
 }

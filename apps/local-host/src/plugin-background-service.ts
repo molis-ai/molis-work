@@ -2,6 +2,7 @@ import { ActionError, type ActionLocale } from "@molis-ai/molis-work-contracts/p
 import type { PluginDefinition, PluginInstanceRecord, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { createPluginBackgroundClient, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
+import { onHomePermissionRevoked } from "./permission-host.js";
 import { runBackgroundWorkIn } from "./ui-locale-memory.js";
 import { outlivesCall } from "./extension-host/handle-lifetimes.js";
 
@@ -30,10 +31,12 @@ export function pluginBackgroundFor(definition: PluginDefinition, context: Plugi
   const declarations = definition.manifest.background?.jobs ?? [];
   const home = jobs.home;
   const withLocale = home ? <T>(run: (locale: ActionLocale) => T) => runBackgroundWorkIn(home, run) : undefined;
+  const subscribeGrantChanges = home ? (check: () => void) => onHomePermissionRevoked(home, check) : undefined;
   const background = createPluginBackgroundClient({ install_id: context.install_id, installation_generation: context.installation_generation, assertActive, requireGrant: permission => context.requireGrant(permission),
-    installationPermissions: definition.manifest.permissions.map(row => row.permission), withLocale,
+    installationPermissions: definition.manifest.permissions.map(row => row.permission), withLocale, subscribeGrantChanges,
     ...(declarations.length ? { jobs: { declarations, activation: jobs.activation ?? context, actor_id: jobs.actor_id, plugin_uuid: definition.manifest.plugin_uuid, ...(jobs.project_id ? { project_id: jobs.project_id } : {}),
       assertInstallationCurrent: installationCheck(jobs.record),
+      subscribe: subscribeGrantChanges,
       // Each job is an operation of its own: the call records name it, never the call that kept it.
       operation: run => withCallId(newCallId(), () => withLocale ? withLocale(run) : run()) } } : {}) });
   // A run and a kept job are the activation's, not the call's that made them: a plugin in the ExtensionHost cancels them from a later call.
@@ -53,16 +56,15 @@ const GONE: ReadonlySet<PluginInstanceRecord["state"]> = new Set(["uninstalled",
 
 /**
  * A job's check of the installation's record, read again each time: the same installation and generation as when the activation
- * opened (read while it starts), not uninstalled or quarantined, granting the job's permissions. Without a reader nothing is trusted
+ * opened (read while it starts), not uninstalled or quarantined; its permissions are `requireGrant`'s. Without a reader nothing is trusted
  * and every check refuses.
  */
 function installationCheck(read: (() => PluginInstanceRecord | null) | undefined) {
   const generation = read?.()?.installation_generation;
-  return (permissions: readonly string[]) => {
+  return () => {
     const current = read?.();
     if (!current || generation === undefined || current.installation_generation !== generation || GONE.has(current.state)) {
       throw new ActionError("actions.forbidden", "插件安装已变化或已卸载，后台作业不能继续");
     }
-    if (permissions.some(permission => !current.grants.includes(permission))) throw new ActionError("actions.forbidden", "插件的授权已撤销，后台作业不能继续");
   };
 }

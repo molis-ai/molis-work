@@ -1,7 +1,8 @@
-import { BUSINESS_HOST_TOOLS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { BUSINESS_HOST_TOOLS, SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { KitToolOrigin } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { DELEGATION_TOOLS, DELIVERY_TOOLS, GATEWAY_TOOLS, MEMORY_TOOLS } from "./adapters/prologue-action-gateway.js";
-import { STEP_TOOLS } from "./execution-plan.js";
+import { STEP_PROGRESS_TOOL, STEP_TOOLS } from "./execution-plan.js";
+import { FIND_SYMBOL_TOOL } from "./code-intelligence/symbol-tools.js";
 
 // Every tool an Agent round can be given, in one place (specs/capability-pack/contract-design.md §5): the names roles' `host_tools`
 // use, where each comes from, and the runtime's own name for it. Groups already named elsewhere (the capability gateway, the step
@@ -15,7 +16,7 @@ export interface AgentToolEntry {
   runtime_name?: string;
   /** May change files, data or the outside world. */
   writes: boolean;
-  /** A runtime tool the Host lets run without asking the person each time (prologue-taskboard.ts says why). */
+  /** A runtime tool the Host lets run without asking the person each time (prologue-execution-rules.ts says why). */
   unasked?: true;
   /** Works on the task board (reads or reports a step, waits, hands work out): a round holding it is told how the board is used (`taskboard-prompt.ts`). */
   board?: true;
@@ -65,12 +66,14 @@ export const AGENT_TOOLS: readonly AgentToolEntry[] = [
   runtime("list-mcp-resources", false, "List the resources the round's MCP servers offer."),
   runtime("read-mcp-resource", false, "Read one resource of the round's MCP servers."),
   // 代码理解：官方编码包声明的工具，执行器由宿主按人配置的语言服务器提供（code-intelligence）。
-  runtime("find-symbol", false, "Find a symbol's definition and references, or list a file's top-level definitions.", { runtime_name: "coding.find-symbol" }),
+  runtime("find-symbol", false, "Find a symbol's definition and references, or list a file's top-level definitions.", { runtime_name: FIND_SYMBOL_TOOL }),
   ...Object.entries(BUSINESS).map(([name, { writes, description, ...more }]) => runtime(name, writes, description, { origin: "business", ...more })),
   ...Object.entries(SUBAGENT).map(([name, { writes, description, ...more }]) => runtime(name, writes, description, { origin: "subagent", ...more })),
   // board-open is already in the business set (any round may take up a cell); a plan round needs it too, so it is listed once.
   ...STEP_TOOLS.filter(name => !(name in BUSINESS)).map(name => runtime(name, name !== "board-read", name === "board-read" ? "Read the conversation's task board, or another board the round may read." : "Report progress on the cells the round holds.",
     { origin: "plan-step", board: true, ...(name === "board-read" ? {} : { unasked: true as const }) })),
+  host(STEP_PROGRESS_TOOL, "plan-step", true, "Record intermediate progress on the confirmed plan step this round holds.", { board: true }),
+  host(SUBMIT_RESULT_TOOL, "role-result", false, "Submit this round's result using its role's schema."),
   host(GATEWAY_TOOLS.find, "gateway", false, "Search the business capabilities in this work's scope."),
   host(GATEWAY_TOOLS.read, "gateway", false, "Run a capability that only reads."),
   host(GATEWAY_TOOLS.change, "gateway", true, "Run a capability that changes data; the person reviews it first."),

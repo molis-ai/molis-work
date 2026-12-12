@@ -61,7 +61,7 @@ export class RunMemoryBinding {
     return { ...client,
       invoke: async (reference, input, signal, memorySelection, review) => {
         const definition = reference.provider_id === MEMORY_PROVIDER_ID
-          ? [memoryActions.list, memoryActions.recall].find(one => one.capability_id === reference.capability_id && one.version === reference.version) : undefined;
+          ? [memoryActions.list, memoryActions.recall].find(one => one.capability_id === reference.capability_id) : undefined;
         if (!definition) return client.invoke(reference, input, signal, memorySelection, review);
         await this.#current(signal);
         const current = await exactBoundActionView(client, reference);
@@ -82,5 +82,5 @@ export class RunMemoryBinding {
   }
 }
 function sameIdentity(view: ActionView, reference: ExactActionReference): boolean {
-  return view.provider.provider_id === reference.provider_id && view.capability_id === reference.capability_id && view.version === reference.version;
+  return view.provider.provider_id === reference.provider_id && view.capability_id === reference.capability_id;
 }

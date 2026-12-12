@@ -74,7 +74,6 @@ export const NAVIGATION_OWNERSHIP_STYLES = `  /* Runtime pane: owner and tab bar
       padding: 0 0 0 var(--desktop-project-safe-inline-start);
       display: block !important;
     }
-    body[data-desktop-shell="true"][data-native-desktop="true"] .workspace.is-directory-collapsed .navigator-project,
     html[data-native-desktop="true"] body[data-desktop-shell="true"] .workspace.is-directory-collapsed .navigator-project {
       padding: 0 0 0 var(--desktop-project-safe-inline-start);
     }
@@ -117,7 +116,7 @@ export const NAVIGATION_OWNERSHIP_STYLES = `  /* Runtime pane: owner and tab bar
   @media (max-width: 760px) {
 
 
-    body[data-desktop-shell="true"]:not([data-native-desktop="true"]) .workspace { grid-row: 3; }
+    html:not([data-native-desktop="true"]) body[data-desktop-shell="true"] .workspace { grid-row: 3; }
   }
 
 `;

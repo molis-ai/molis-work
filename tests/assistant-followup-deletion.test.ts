@@ -1,3 +1,4 @@
+import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -9,12 +10,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { installHostUiText, AssistantService, AssistantStore, LocalHost, assistantAuthority } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, AssistantService, AssistantStore, LocalHost, assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { EXECUTOR_MODES, roleDefinitions, roleOfCapability } from "./fixtures/work-executor-fake.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 
 const PLUGIN = "6cf4632e-98e7-4733-8503-c8effcdc63f2", PREFIX = "fixture.agent";
 
@@ -39,13 +41,13 @@ async function until(read: () => boolean | Promise<boolean>): Promise<void> {
 for (const stage of ["state", "materials", "runtime", "enqueue"] as const) {
   test(`W2-18-FOLLOWUP-DELETE-01 deletion during ${stage} stops future dispatch and cannot resurrect the row`, { timeout: 60_000 }, async t => {
     const directory = await mkdtemp(join(tmpdir(), "molis-followup-delete-"));
-    const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+    const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
     const project = { project_id: "project", storage_key: "memory:followup-project" };
     let requests = 0;
     // Each round ends on "Done." having changed nothing, so its ending is reviewed; only the rounds are counted.
     const modelEndpoint = await loopbackModel(t, answeringEndingReviews(() => reply(), async () => { requests++; return reply(); }));
-    const reviews = new AgentReviewQueue(), host = new AgentHost({ reviews });
-    const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "2bfb56be-4f6f-4a3a-aad9-a503d96980cd", appVersion: "1.0.0" },
+    const reviews = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews });
+    const adapter = await createPrologueNodeAdapter({ permissions: reviews.permissions, boardPermission: sameProjectBoards, app: { appId: "2bfb56be-4f6f-4a3a-aad9-a503d96980cd", appVersion: "1.0.0" },
       storageRoot: join(directory, "sdk"), reviewQueue: reviews,
       modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
       resolveCredential: () => "fixture-only" });
@@ -55,8 +57,8 @@ for (const stage of ["state", "materials", "runtime", "enqueue"] as const) {
     let barrierUsed = false, key = "";
     const barrier = async () => { if (barrierUsed || !key || schedule.find(key)?.state !== "running") return;
       barrierUsed = true; entered.resolve(); await release.promise; };
-    const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
-      authority: async work => ({ ...assistantAuthority(local, work, () => new Set()), ...(stage === "runtime" ? { beforeStart: barrier } : {}) }),
+    const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
+      authority: async work => ({ ...assistantRoundActions(local, work, () => new Set()), ...(stage === "runtime" ? { beforeStart: barrier } : {}) }),
       projectTitle: async () => { if (stage === "materials") await barrier(); return "Project"; }, timeZone: "UTC" }, "web-user");
     t.after(async () => { release.resolve(); service.continuations.close(); await adapter.close(); await local.close(); db.close(); await rm(directory, { recursive: true, force: true }); });
     await service.notices.attachSchedule();
@@ -111,13 +113,13 @@ test("W2-18-FOLLOWUP-DELETE-02 the store refuses a stale callback after deletion
 for (const stage of ["session.read", "run.start"] as const) {
   test(`W2-18-FOLLOWUP-DELETE-03 after Assistant hands work to an executor plugin, deletion during ${stage} prevents the next round`, { timeout: 60_000 }, async t => {
     const directory = await mkdtemp(join(tmpdir(), "molis-followup-executor-"));
-    const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+    const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
     const project = { project_id: "project", storage_key: "memory:followup-executor" };
     const db = new DatabaseSync(":memory:"), executor = new DatabaseSync(":memory:");
     executor.exec("CREATE TABLE sessions (id TEXT PRIMARY KEY); CREATE TABLE runs (task TEXT)");
-    const reviews = new AgentReviewQueue(), host = new AgentHost({ reviews });
+    const reviews = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews });
     const modelEndpoint = await loopbackModel(t, async () => reply());
-    const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "1672db44-97e6-4048-8a07-1ff99e08daf7", appVersion: "1.0.0" },
+    const adapter = await createPrologueNodeAdapter({ permissions: reviews.permissions, boardPermission: sameProjectBoards, app: { appId: "1672db44-97e6-4048-8a07-1ff99e08daf7", appVersion: "1.0.0" },
       storageRoot: join(directory, "sdk"), reviewQueue: reviews,
       modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
       resolveCredential: () => "fixture-only" });
@@ -137,9 +139,9 @@ for (const stage of ["session.read", "run.start"] as const) {
         return { accepted: true };
       } })) });
     const client = local.actionClient(project), store = new AssistantStore(db);
-    const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, projectTitle: async () => "Project", timeZone: "UTC",
+    const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, projectTitle: async () => "Project", timeZone: "UTC",
       // The person's client bound as the Host binds it: the follow-up's control joins its checks at each call (bindActionClient).
-      authority: async work => assistantAuthority(local, work, () => new Set()), personActions: async () => bindActionClient(client,
+      authority: async work => assistantRoundActions(local, work, () => new Set()), personActions: async () => bindActionClient(client,
         () => ({ actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] })) }, "web-user");
     t.after(async () => { release.resolve(); service.continuations.close(); await adapter.close(); await local.close(); db.close(); executor.close(); await rm(directory, { recursive: true, force: true }); });
     await service.notices.attachSchedule();
@@ -162,16 +164,16 @@ for (const stage of ["session.read", "run.start"] as const) {
 // D0199 / D0188: a refused post-start check must not fabricate a round after authority was withdrawn.
 test("D0199 a second beforeStart refusal after Host acceptance adds no assistant round", { timeout: 60_000 }, async t => {
   const directory = await mkdtemp(join(tmpdir(), "molis-post-start-refusal-"));
-  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(() => reply(), async () => reply()));
-  const reviews = new AgentReviewQueue(), host = new AgentHost({ reviews });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "78b7805d-d296-47e4-bf1c-0a2554d0b010", appVersion: "1.0.0" },
+  const reviews = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews });
+  const adapter = await createPrologueNodeAdapter({ permissions: reviews.permissions, boardPermission: sameProjectBoards, app: { appId: "78b7805d-d296-47e4-bf1c-0a2554d0b010", appVersion: "1.0.0" },
     storageRoot: join(directory, "sdk"), reviewQueue: reviews,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
-    authority: async work => assistantAuthority(local, work, () => new Set()), projectTitle: async () => "Project" }, "web-user");
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
+    authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "Project" }, "web-user");
   t.after(async () => { service.continuations.close(); await adapter.close(); await local.close(); db.close(); await rm(directory, { recursive: true, force: true }); });
   let accepted = false, refused = 0;
   const start = host.start.bind(host);

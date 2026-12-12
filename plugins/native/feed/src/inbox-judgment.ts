@@ -3,7 +3,7 @@ import type { PluginActionDirectory } from "@molis-ai/molis-work-contracts/platf
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 
 /** The Inbox's own action that judges the next step of entries: the Inbox's, not Feed's. */
-export const INBOX_JUDGMENT_EVALUATE = { capability_id: "inbox.judgment.evaluate", version: 1 } as const satisfies ActionReference;
+export const INBOX_JUDGMENT_EVALUATE = { capability_id: "inbox.judgment.evaluate" } as const satisfies ActionReference;
 
 /** What says the entry or the rule moved while the judgment ran: nothing to record, and not a failure of the Inbox entry that was saved. */
 const TOLERATED_CODES: readonly string[] = ["actions.binding_changed", "actions.binding_missing", "actions.provider_changed", "actions.subject_changed", "actions.subject_unavailable"];
@@ -24,7 +24,7 @@ export function feedInboxJudgmentTrigger(options: FeedInboxJudgmentOptions) {
     if (entry.project_id !== options.projectId) throw new ActionError("actions.scope_mismatch", "入箱事件不属于当前项目");
     const directory = options.directory(caller);
     const available = async () => (await directory.discover()).some(view => view.capability_id === INBOX_JUDGMENT_EVALUATE.capability_id
-      && view.version === INBOX_JUDGMENT_EVALUATE.version && view.availability.available);
+      && view.availability.available);
     if (!await available()) return;
     try { await directory.invoke(INBOX_JUDGMENT_EVALUATE, { entry_keys: [attentionEntryKey(entry)] }); }
     catch (error) {

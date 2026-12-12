@@ -1,0 +1,359 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import {
+  capability as cap, permissionScopeKey, subjectKeyOf,
+  type EffectClass, type PermissionCaller, type PermissionRevokedEvent, type PermissionScope, type PermissionSubject,
+} from "@molis-ai/molis-work-contracts/platform/permissions";
+import { pluginSubjectKey, type PluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { createPermissionService, memoryPermissionDatabase, THIS_COMPUTER_SERVICES, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
+
+const PLUGIN_A = "11111111-1111-4111-8111-111111111111" as PluginUuid;
+const PLUGIN_B = "22222222-2222-4222-8222-222222222222" as PluginUuid;
+const PROJECT_A: PermissionScope = { kind: "partition", partitionId: "proj-a" };
+const PROJECT_B: PermissionScope = { kind: "partition", partitionId: "proj-b" };
+const PERSONAL: PermissionScope = { kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID };
+const HOME: PermissionScope = { kind: "home" };
+
+const HUMAN_A: PermissionCaller = { principal: { kind: "human", entry: "workbench" }, project_id: "proj-a" };
+const HUMAN_ACT_A: PermissionCaller = { ...HUMAN_A, user_action: { source: "management", conversation_ref: "conv-1", message_ref: "msg-1" } };
+const HUMAN_LIST: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "proj-a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
+const PLUGIN_CALLER_A: PermissionCaller = { principal: { kind: "plugin", plugin_uuid: PLUGIN_A }, project_id: "proj-a" };
+const ASSISTANT_PERSONAL: PermissionCaller = { principal: { kind: "assistant" }, project_id: PERSONAL_SPACE_PROJECT_ID };
+const ASSISTANT_A: PermissionCaller = { principal: { kind: "assistant" }, project_id: "proj-a" };
+const MCP_CLIENT_CALLER: PermissionCaller = { principal: { kind: "mcp_client", client_id: "client-1" }, project_id: "proj-a" };
+
+function rig(overrides: Partial<PermissionHost> = {}) {
+  let fireInvalidation: (() => void) | undefined;
+  let fireCallEnded: ((callId: string) => void) | undefined;
+  const host: PermissionHost = {
+    enabled: overrides.enabled ?? (() => true),
+    pathFloor: overrides.pathFloor ?? (() => undefined),
+    holdsPermission: overrides.holdsPermission ?? (() => false),
+  };
+  const { database, close } = memoryPermissionDatabase();
+  const service = createPermissionService({
+    database,
+    host,
+    invalidations: fn => { fireInvalidation = fn; return () => { fireInvalidation = undefined; }; },
+    callEnded: fn => { fireCallEnded = fn; return () => { fireCallEnded = undefined; }; },
+  });
+  return { service, database, close, invalidate: () => fireInvalidation?.(), endCall: (id: string) => fireCallEnded?.(id) };
+}
+
+test("matrix-01 Layer 0 floors: pathFloor blocks everyone including human; C-03 credential paths block AI/plugins even with allow grant", async () => {
+  const { service } = rig({ pathFloor: req => (req.resourcePath?.includes("..") ? "C-03" : undefined) });
+  const plugin: PermissionSubject = { kind: "plugin", pluginUuid: PLUGIN_A };
+  await service.recordGrant(HUMAN_A, { scope: PROJECT_A, subjectKey: subjectKeyOf(plugin), capability: cap.action("files.read"), origin: "explicit_grant", source: "approval_card" });
+
+  // Path escape floor refuses even direct human.
+  const humanEscape = service.check({ scope: PROJECT_A, subject: { kind: "human" }, caller: HUMAN_ACT_A, capability: cap.action("files.read"), effect: "read", resourcePath: "/repo/../etc/passwd" });
+  assert.deepEqual(humanEscape, { verdict: "deny", floorId: "C-03", reasonKey: "permissions.deny.floor" });
+
+  // C-03 credential path refuses plugin even with permanent allow grant, while direct human passes.
+  const pluginSecret = service.check({ scope: PROJECT_A, subject: plugin, caller: PLUGIN_CALLER_A, capability: cap.action("files.read"), effect: "read", resourcePath: "/Users/me/.ssh/id_rsa" });
+  assert.deepEqual(pluginSecret, { verdict: "deny", floorId: "C-03", reasonKey: "permissions.deny.floor" });
+  const humanSecret = service.check({ scope: PROJECT_A, subject: { kind: "human" }, caller: HUMAN_ACT_A, capability: cap.action("files.read"), effect: "read", resourcePath: "/Users/me/.ssh/id_rsa" });
+  assert.deepEqual(humanSecret, { verdict: "allow", via: "action_as_grant" });
+});
+
+test("matrix-02 cross-space C-11 isolation and personal space bidirectional cross-space switch", async () => {
+  const { service } = rig();
+  const plugin: PermissionSubject = { kind: "plugin", pluginUuid: PLUGIN_A };
+  const assistant: PermissionSubject = { kind: "assistant" };
+
+  // Ordinary project A -> project B denied for non-human, allowed for direct human.
+  assert.equal(service.check({ scope: PROJECT_B, subject: plugin, caller: PLUGIN_CALLER_A, capability: cap.action("notes.read"), effect: "read" }).verdict, "deny");
+  assert.equal(service.check({ scope: PROJECT_B, subject: { kind: "human" }, caller: HUMAN_A, capability: cap.action("notes.read"), effect: "read" }).verdict, "allow");
+
+  // Personal space is blind to proj-a by default (both directions).
+  assert.equal(service.check({ scope: PROJECT_A, subject: assistant, caller: ASSISTANT_PERSONAL, capability: cap.action("notes.read"), effect: "read" }).verdict, "deny");
+  assert.equal(service.check({ scope: PERSONAL, subject: assistant, caller: ASSISTANT_A, capability: cap.action("skills.read"), effect: "read" }).verdict, "deny");
+
+  // Enabling space:cross + space:use:proj-a opens bidirectional permanent access without per-call prompts.
+  const spaceKey = `space:${PERSONAL_SPACE_PROJECT_ID}`;
+  await service.patchToggle(HUMAN_A, { scope: PERSONAL, subjectKey: spaceKey, capability: cap.spaceCross, enabled: true });
+  await service.patchToggle(HUMAN_A, { scope: PERSONAL, subjectKey: spaceKey, capability: cap.spaceUse("proj-a"), enabled: true });
+  assert.equal(service.check({ scope: PROJECT_A, subject: assistant, caller: ASSISTANT_PERSONAL, capability: cap.action("notes.read"), effect: "read" }).verdict, "allow");
+  assert.equal(service.check({ scope: PERSONAL, subject: assistant, caller: ASSISTANT_A, capability: cap.action("skills.read"), effect: "read" }).verdict, "allow");
+  // Unselected proj-b remains isolated.
+  assert.equal(service.check({ scope: PROJECT_B, subject: assistant, caller: ASSISTANT_PERSONAL, capability: cap.action("notes.read"), effect: "read" }).verdict, "deny");
+
+  // Turning off space:cross immediately revokes access (C-09).
+  const revoked: PermissionRevokedEvent[] = [];
+  service.onRevoked(e => revoked.push(e));
+  await service.patchToggle(HUMAN_A, { scope: PERSONAL, subjectKey: spaceKey, capability: cap.spaceCross, enabled: false });
+  assert.equal(revoked.length, 1);
+  assert.equal(service.check({ scope: PROJECT_A, subject: assistant, caller: ASSISTANT_PERSONAL, capability: cap.action("notes.read"), effect: "read" }).verdict, "deny");
+});
+
+test("matrix-03 explicit deny and C-09 disabled subject override allow/scope_default; non-person sources cannot lift explicit deny", async () => {
+  let pluginEnabled = true;
+  const { service } = rig({ enabled: subj => subj.kind !== "plugin" || pluginEnabled });
+  const plugin: PermissionSubject = { kind: "plugin", pluginUuid: PLUGIN_A };
+  const subjectKey = subjectKeyOf(plugin);
+
+  await service.patchToggle(HUMAN_A, { scope: PROJECT_A, subjectKey, capability: cap.action("notes.write"), enabled: false });
+  assert.deepEqual(service.check({ scope: PROJECT_A, subject: plugin, caller: PLUGIN_CALLER_A, capability: cap.action("notes.write"), effect: "local_write" }),
+    { verdict: "deny", floorId: "explicit_deny", reasonKey: "permissions.deny.explicit" });
+
+  // Non-person source (install_consent) cannot lift an explicit deny.
+  await service.recordGrant(HUMAN_A, { scope: PROJECT_A, subjectKey, capability: cap.action("notes.write"), origin: "action_as_grant", source: "install_consent" });
+  assert.equal(service.check({ scope: PROJECT_A, subject: plugin, caller: PLUGIN_CALLER_A, capability: cap.action("notes.write"), effect: "local_write" }).verdict, "deny");
+
+  // Direct person ui_toggle lifts the explicit deny.
+  await service.patchToggle(HUMAN_A, { scope: PROJECT_A, subjectKey, capability: cap.action("notes.write"), enabled: true });
+  assert.equal(service.check({ scope: PROJECT_A, subject: plugin, caller: PLUGIN_CALLER_A, capability: cap.action("notes.write"), effect: "local_write" }).verdict, "allow");
+
+  // Disabling plugin refuses immediately with C-09 even when allow grant exists.
+  pluginEnabled = false;
+  assert.deepEqual(service.check({ scope: PROJECT_A, subject: plugin, caller: PLUGIN_CALLER_A, capability: cap.action("notes.write"), effect: "local_write" }),
+    { verdict: "deny", floorId: "C-09", reasonKey: "permissions.deny.disabled" });
+});
+
+test("matrix-04 direct human action_as_grant across all 5 EffectClasses (C-08 requires user_action for external_send and destructive)", () => {
+  const { service } = rig();
+  const human: PermissionSubject = { kind: "human" };
+  const effects: readonly EffectClass[] = ["read", "local_write", "exec", "external_send", "destructive"];
+  for (const effect of effects) {
+    const withoutAction = service.check({ scope: PROJECT_A, subject: human, caller: HUMAN_A, capability: cap.action(`op.${effect}`), effect });
+    const withAction = service.check({ scope: PROJECT_A, subject: human, caller: HUMAN_ACT_A, capability: cap.action(`op.${effect}`), effect });
+    assert.deepEqual(withAction, { verdict: "allow", via: "action_as_grant" }, `human with user_action allows ${effect}`);
+    if (effect === "external_send" || effect === "destructive") {
+      assert.equal(withoutAction.verdict, "prompt", `human without user_action prompts on ${effect}`);
+    } else {
+      assert.deepEqual(withoutAction, { verdict: "allow", via: "action_as_grant" }, `human allows ${effect} without user_action`);
+    }
+  }
+});
+
+test("matrix-05 in-scope cross-capability defaults across all 5 EffectClasses and workspace-auto exec trust tier", async () => {
+  const { service } = rig();
+  const plugin: PermissionSubject = { kind: "plugin", pluginUuid: PLUGIN_A };
+  assert.deepEqual(service.check({ scope: PROJECT_A, subject: plugin, caller: PLUGIN_CALLER_A, capability: cap.action("other.read"), effect: "read" }),
+    { verdict: "allow", via: "scope_default" });
+  assert.deepEqual(service.check({ scope: PROJECT_A, subject: plugin, caller: PLUGIN_CALLER_A, capability: cap.action("other.write"), effect: "local_write" }),
+    { verdict: "allow", via: "scope_default" });
+  assert.equal(service.check({ scope: PROJECT_A, subject: plugin, caller: PLUGIN_CALLER_A, capability: cap.action("other.send"), effect: "external_send" }).verdict, "prompt");
+  assert.equal(service.check({ scope: PROJECT_A, subject: plugin, caller: PLUGIN_CALLER_A, capability: cap.action("other.delete"), effect: "destructive" }).verdict, "prompt");
+
+  // Commands inside a project folder prompt under cautious tier and allow via tier_default under workspace-auto.
+  assert.equal(service.check({ scope: PROJECT_A, subject: plugin, caller: PLUGIN_CALLER_A, capability: cap.exec("git"), effect: "exec" }).verdict, "prompt");
+  await service.setProjectTrustTier(HUMAN_A, "proj-a", "workspace-auto");
+  assert.deepEqual(service.check({ scope: PROJECT_A, subject: plugin, caller: PLUGIN_CALLER_A, capability: cap.exec("git"), effect: "exec" }),
+    { verdict: "allow", via: "tier_default" });
+});
+
+test("matrix-06 directory two-tier model: read-only blocks everyone; read-write allows local_write while destructive still prompts (C-08)", async () => {
+  const { service } = rig();
+  const plugin: PermissionSubject = { kind: "plugin", pluginUuid: PLUGIN_A };
+  const dirCap = cap.dirWrite("ws-1");
+
+  // Unconfigured folder denies non-human write.
+  assert.deepEqual(service.check({ scope: PROJECT_A, subject: plugin, caller: PLUGIN_CALLER_A, capability: dirCap, effect: "local_write" }),
+    { verdict: "deny", floorId: "directory_read_only", reasonKey: "permissions.deny.read_only" });
+
+  // Read-only denies even direct human.
+  await service.setDirectoryAccess(HUMAN_A, "proj-a", "ws-1", "read-only");
+  assert.equal(service.directoryAccess("proj-a", "ws-1"), "read-only");
+  assert.equal(service.check({ scope: PROJECT_A, subject: { kind: "human" }, caller: HUMAN_ACT_A, capability: dirCap, effect: "local_write" }).verdict, "deny");
+
+  // Read-write allows plugin local_write, while destructive still prompts (C-08) and MCP server is still denied folder writes.
+  await service.setDirectoryAccess(HUMAN_A, "proj-a", "ws-1", "read-write");
+  assert.equal(service.directoryAccess("proj-a", "ws-1"), "read-write");
+  assert.equal(service.check({ scope: PROJECT_A, subject: plugin, caller: PLUGIN_CALLER_A, capability: dirCap, effect: "local_write" }).verdict, "allow");
+  assert.equal(service.check({ scope: PROJECT_A, subject: plugin, caller: PLUGIN_CALLER_A, capability: dirCap, effect: "destructive" }).verdict, "prompt");
+  assert.equal(service.check({ scope: PROJECT_A, subject: { kind: "mcp", serverId: "srv-1" }, caller: PLUGIN_CALLER_A, capability: dirCap, effect: "local_write" }).verdict, "deny");
+});
+
+test("matrix-07 permanent persistence across cache invalidation vs single-use call-bound once grants", async () => {
+  const { service, invalidate, endCall } = rig();
+  const plugin: PermissionSubject = { kind: "plugin", pluginUuid: PLUGIN_A };
+  const subjectKey = subjectKeyOf(plugin);
+  const sendCap = cap.action("mail.send");
+
+  // Once grant cannot be deny and requires call_id.
+  await assert.rejects(service.recordGrant(HUMAN_A, { scope: PROJECT_A, subjectKey, capability: sendCap, origin: "explicit_grant", effect: "deny", lifespan: "once", call_id: "c1" }), { code: "actions.input_invalid" });
+  await assert.rejects(service.recordGrant(HUMAN_A, { scope: PROJECT_A, subjectKey, capability: sendCap, origin: "explicit_grant", lifespan: "once" } as never), { code: "actions.input_invalid" });
+
+  // Once grant bound to call c1 cannot be spent by c2, succeeds once on c1, then is consumed.
+  const once = await service.recordGrant(HUMAN_A, { scope: PROJECT_A, subjectKey, capability: sendCap, origin: "explicit_grant", lifespan: "once", call_id: "c1" });
+  assert.equal(service.check({ scope: PROJECT_A, subject: plugin, caller: { ...PLUGIN_CALLER_A, call_id: "c2" }, capability: sendCap, effect: "external_send", once_grant_id: once.grantId }).verdict, "prompt");
+  assert.deepEqual(service.check({ scope: PROJECT_A, subject: plugin, caller: { ...PLUGIN_CALLER_A, call_id: "c1" }, capability: sendCap, effect: "external_send", once_grant_id: once.grantId }),
+    { verdict: "allow", grantId: once.grantId, via: "once" });
+  assert.equal(service.check({ scope: PROJECT_A, subject: plugin, caller: { ...PLUGIN_CALLER_A, call_id: "c1" }, capability: sendCap, effect: "external_send", once_grant_id: once.grantId }).verdict, "prompt");
+
+  // Unspent once grant is dropped when callEnded fires.
+  const unspent = await service.recordGrant(HUMAN_A, { scope: PROJECT_A, subjectKey, capability: sendCap, origin: "explicit_grant", lifespan: "once", call_id: "c3" });
+  endCall("c3");
+  assert.equal(service.check({ scope: PROJECT_A, subject: plugin, caller: { ...PLUGIN_CALLER_A, call_id: "c3" }, capability: sendCap, effect: "external_send", once_grant_id: unspent.grantId }).verdict, "prompt");
+
+  // Permanent grant survives cache invalidation (restart reload from DB).
+  const perm = await service.recordGrant(HUMAN_A, { scope: PROJECT_A, subjectKey, capability: sendCap, origin: "explicit_grant", source: "approval_card" });
+  invalidate();
+  assert.deepEqual(service.check({ scope: PROJECT_A, subject: plugin, caller: PLUGIN_CALLER_A, capability: sendCap, effect: "external_send" }),
+    { verdict: "allow", grantId: perm.grantId, via: "persistent_grant" });
+});
+
+test("matrix-08 C-09 immediate revocation emits onRevoked and aborts revocationSignal even if another listener throws", async () => {
+  const { service } = rig();
+  const plugin: PermissionSubject = { kind: "plugin", pluginUuid: PLUGIN_A };
+  const subjectKey = subjectKeyOf(plugin);
+  const sendCap = cap.action("mail.send");
+  const perm = await service.recordGrant(HUMAN_A, { scope: PROJECT_A, subjectKey, capability: sendCap, origin: "explicit_grant", source: "approval_card" });
+
+  const signal = service.revocationSignal({ scopeKey: permissionScopeKey(PROJECT_A), subjectKey, capability: sendCap });
+  const seen: string[] = [];
+  service.onRevoked(() => { throw new Error("boom"); });
+  service.onRevoked(event => { seen.push(event.grantId); });
+
+  await service.revoke(HUMAN_A, perm.grantId);
+  assert.equal(signal.aborted, true, "revocationSignal aborts synchronously on revoke");
+  assert.deepEqual(seen, [perm.grantId], "later listener still receives revocation despite earlier throwing listener");
+  assert.equal(service.check({ scope: PROJECT_A, subject: plugin, caller: PLUGIN_CALLER_A, capability: sendCap, effect: "external_send" }).verdict, "deny");
+});
+
+test("matrix-09 C-05 and C-11 caller guards: non-human cannot mutate or list grants; system subject cannot hold lasting allow", async () => {
+  const { service } = rig();
+  const pluginCaller: ActionCallContext = { actor_id: "p", project_id: "proj-a", audience: "plugin", principal: { kind: "plugin", plugin_uuid: PLUGIN_A }, permissions: [] };
+  const key = pluginSubjectKey(PLUGIN_A);
+
+  await assert.rejects(service.recordGrant(PLUGIN_CALLER_A, { scope: PROJECT_A, subjectKey: key, capability: cap.action("x"), origin: "explicit_grant" }), { code: "actions.forbidden" });
+  await assert.rejects(service.patchToggle(PLUGIN_CALLER_A, { scope: PROJECT_A, subjectKey: key, capability: cap.action("x"), enabled: true }), { code: "actions.forbidden" });
+  await assert.rejects(service.setDirectoryAccess(PLUGIN_CALLER_A, "proj-a", "ws-1", "read-write"), { code: "actions.forbidden" });
+  await assert.rejects(service.listGrants(pluginCaller, { subjectKey: key }), { code: "actions.forbidden" });
+  await assert.rejects(service.recordGrant(HUMAN_A, { scope: PROJECT_A, subjectKey: subjectKeyOf({ kind: "system" }), capability: cap.action("x"), origin: "explicit_grant" }), { code: "actions.forbidden" });
+
+  const listed = await service.listGrants(HUMAN_LIST, { subjectKey: key });
+  assert.deepEqual(listed.items, []);
+});
+
+test("matrix-10 asset:edit:* ownership: person, judgment-rule manage_permission, memory destructive assistant_on_request; others refused", () => {
+  const { service } = rig({
+    holdsPermission: (subj, _scope, perm) => subj.kind === "plugin" && subj.pluginUuid === PLUGIN_A && perm === "functions:manage",
+  });
+  const ruleCap = cap.assetEdit("judgment-rule", "r1");
+  const memoryCap = cap.assetEdit("memory", "m1");
+  const skillCap = cap.assetEdit("skill", "s1");
+
+  // Human owns every editable asset kind via action_as_grant.
+  assert.deepEqual(service.check({ scope: PROJECT_A, subject: { kind: "human" }, caller: HUMAN_A, capability: skillCap, effect: "local_write" }),
+    { verdict: "allow", via: "action_as_grant" });
+
+  // Enabled plugin holding ASSET_MANAGE_PERMISSIONS["judgment-rule"] ("functions:manage") edits judgment rules; others denied.
+  assert.deepEqual(service.check({ scope: PROJECT_A, subject: { kind: "plugin", pluginUuid: PLUGIN_A }, caller: PLUGIN_CALLER_A, capability: ruleCap, effect: "local_write" }),
+    { verdict: "allow", via: "manage_permission" });
+  assert.deepEqual(service.check({ scope: PROJECT_A, subject: { kind: "plugin", pluginUuid: PLUGIN_B }, caller: { principal: { kind: "plugin", plugin_uuid: PLUGIN_B }, project_id: "proj-a" }, capability: ruleCap, effect: "local_write" }),
+    { verdict: "deny", floorId: "explicit_deny", reasonKey: "permissions.deny.asset_edit" });
+  // Skill has no manage permission: plugin and assistant are denied without explicit grant.
+  assert.deepEqual(service.check({ scope: PROJECT_A, subject: { kind: "plugin", pluginUuid: PLUGIN_A }, caller: PLUGIN_CALLER_A, capability: skillCap, effect: "local_write" }),
+    { verdict: "deny", floorId: "explicit_deny", reasonKey: "permissions.deny.asset_edit" });
+  assert.deepEqual(service.check({ scope: PROJECT_A, subject: { kind: "assistant" }, caller: ASSISTANT_A, capability: skillCap, effect: "local_write" }),
+    { verdict: "deny", floorId: "explicit_deny", reasonKey: "permissions.deny.asset_edit" });
+
+  // ASSISTANT_ON_REQUEST allows assistant destructive memory erase in same space; non-destructive and plugin remain denied.
+  assert.deepEqual(service.check({ scope: PROJECT_A, subject: { kind: "assistant" }, caller: ASSISTANT_A, capability: memoryCap, effect: "destructive" }),
+    { verdict: "allow", via: "assistant_on_request" });
+  assert.deepEqual(service.check({ scope: PROJECT_A, subject: { kind: "assistant" }, caller: ASSISTANT_A, capability: memoryCap, effect: "local_write" }),
+    { verdict: "deny", floorId: "explicit_deny", reasonKey: "permissions.deny.asset_edit" });
+  assert.deepEqual(service.check({ scope: PROJECT_A, subject: { kind: "plugin", pluginUuid: PLUGIN_A }, caller: PLUGIN_CALLER_A, capability: memoryCap, effect: "destructive" }),
+    { verdict: "deny", floorId: "explicit_deny", reasonKey: "permissions.deny.asset_edit" });
+});
+
+test("matrix-11 local:* and THIS_COMPUTER_SERVICES home-vs-partition scoping and sticky deny on revoke", async () => {
+  const { service } = rig();
+  const plugin: PermissionSubject = { kind: "plugin", pluginUuid: PLUGIN_A };
+  const subjectKey = subjectKeyOf(plugin);
+
+  // local:files is denied by default (never scope_default), allows with grant, and revoke leaves explicit deny.
+  assert.equal(service.check({ scope: PROJECT_A, subject: plugin, caller: PLUGIN_CALLER_A, capability: cap.localFiles, effect: "read" }).verdict, "deny");
+  const localGrant = await service.recordGrant(HUMAN_A, { scope: PROJECT_A, subjectKey, capability: cap.localFiles, origin: "action_as_grant", source: "install_consent" });
+  assert.equal(service.check({ scope: PROJECT_A, subject: plugin, caller: PLUGIN_CALLER_A, capability: cap.localFiles, effect: "read" }).verdict, "allow");
+  await service.revoke(HUMAN_A, localGrant.grantId);
+  assert.equal(service.check({ scope: PROJECT_A, subject: plugin, caller: PLUGIN_CALLER_A, capability: cap.localFiles, effect: "read" }).verdict, "deny");
+
+  // THIS_COMPUTER_SERVICES allowed in Home applies in partitions unless partition denies.
+  const computerCap = cap.service(THIS_COMPUTER_SERVICES[0]!);
+  await service.recordGrant(HUMAN_A, { scope: HOME, subjectKey, capability: computerCap, origin: "action_as_grant", source: "install_consent" });
+  assert.equal(service.check({ scope: PROJECT_A, subject: plugin, caller: PLUGIN_CALLER_A, capability: computerCap, effect: "read" }).verdict, "allow");
+  await service.patchToggle(HUMAN_A, { scope: PROJECT_A, subjectKey, capability: computerCap, enabled: false });
+  assert.equal(service.check({ scope: PROJECT_A, subject: plugin, caller: PLUGIN_CALLER_A, capability: computerCap, effect: "read" }).verdict, "deny");
+
+  // Non-computer external_send service in Home does NOT leak into partition scope via evaluatePermission.
+  const netCap = cap.service("connections:use");
+  await service.recordGrant(HUMAN_A, { scope: HOME, subjectKey, capability: netCap, origin: "action_as_grant", source: "install_consent" });
+  assert.equal(service.check({ scope: PROJECT_A, subject: plugin, caller: PLUGIN_CALLER_A, capability: netCap, effect: "external_send" }).verdict, "deny");
+});
+
+test("matrix-12 external MCP client space switch, MCP server tool-prefix isolation, and browser/desktop_app non-defaulting", async () => {
+  const { service } = rig({ enabled: subj => subj.kind !== "mcp_client" });
+  const mcpClient: PermissionSubject = { kind: "mcp_client", clientId: "client-1" };
+  const clientKey = subjectKeyOf(mcpClient);
+
+  // External MCP client is disabled in proj-a until client:use switch is turned on there.
+  assert.deepEqual(service.check({ scope: PROJECT_A, subject: mcpClient, caller: MCP_CLIENT_CALLER, capability: cap.action("notes.read"), effect: "read" }),
+    { verdict: "deny", floorId: "C-09", reasonKey: "permissions.deny.disabled" });
+  await service.patchToggle(HUMAN_A, { scope: PROJECT_A, subjectKey: clientKey, capability: cap.clientUse, enabled: true });
+  assert.equal(service.check({ scope: PROJECT_A, subject: mcpClient, caller: MCP_CLIENT_CALLER, capability: cap.action("notes.read"), effect: "read" }).verdict, "allow");
+  assert.equal(service.check({ scope: PROJECT_A, subject: mcpClient, caller: MCP_CLIENT_CALLER, capability: cap.action("notes.delete"), effect: "destructive" }).verdict, "prompt");
+
+  // MCP server is in-scope ONLY for its own tool prefix, never another server or Work action.
+  const srv: PermissionSubject = { kind: "mcp", serverId: "srv-1" };
+  assert.equal(service.check({ scope: PROJECT_A, subject: srv, caller: PLUGIN_CALLER_A, capability: cap.mcpTool("srv-1", "query"), effect: "read" }).verdict, "allow");
+  assert.equal(service.check({ scope: PROJECT_A, subject: srv, caller: PLUGIN_CALLER_A, capability: cap.mcpTool("srv-2", "query"), effect: "read" }).verdict, "prompt");
+  assert.equal(service.check({ scope: PROJECT_A, subject: srv, caller: PLUGIN_CALLER_A, capability: cap.action("notes.read"), effect: "read" }).verdict, "prompt");
+
+  // Browser sites & desktop apps never receive scope_default (require persistent grant).
+  assert.equal(service.check({ scope: PROJECT_A, subject: { kind: "browser", origin: "https://example.com" }, caller: PLUGIN_CALLER_A, capability: cap.action("browser.read"), effect: "read" }).verdict, "prompt");
+  assert.equal(service.check({ scope: PROJECT_A, subject: { kind: "desktop_app", bundleId: "com.example.App" }, caller: PLUGIN_CALLER_A, capability: cap.action("desktop.read"), effect: "read" }).verdict, "prompt");
+});
+
+test("SLIM-18 same-scope enabled capabilities allow via scope_default while prompting C-08 and isolating ordinary projects", async () => {
+  const { service } = rig();
+  const pluginA: PermissionSubject = { kind: "plugin", pluginUuid: PLUGIN_A };
+  const assistant: PermissionSubject = { kind: "assistant" };
+  const mcpServer: PermissionSubject = { kind: "mcp", serverId: "docs-srv" };
+
+  // Same-scope enabled plugin and assistant read/local_write allow via scope_default with zero pre-recorded grants.
+  assert.deepEqual(
+    service.check({ scope: PROJECT_A, subject: pluginA, caller: PLUGIN_CALLER_A, capability: cap.action("peer.read"), effect: "read" }),
+    { verdict: "allow", via: "scope_default" },
+  );
+  assert.deepEqual(
+    service.check({ scope: PROJECT_A, subject: pluginA, caller: PLUGIN_CALLER_A, capability: cap.action("peer.write"), effect: "local_write" }),
+    { verdict: "allow", via: "scope_default" },
+  );
+  assert.deepEqual(
+    service.check({ scope: PROJECT_A, subject: assistant, caller: ASSISTANT_A, capability: cap.action("peer.write"), effect: "local_write" }),
+    { verdict: "allow", via: "scope_default" },
+  );
+  assert.deepEqual(
+    service.check({ scope: PROJECT_A, subject: mcpServer, caller: ASSISTANT_A, capability: cap.mcpTool("docs-srv", "search"), effect: "read" }),
+    { verdict: "allow", via: "scope_default" },
+  );
+
+  // C-08 irreversible external_send and destructive still prompt with permanent default lifespan.
+  const externalPrompt = service.check({ scope: PROJECT_A, subject: pluginA, caller: PLUGIN_CALLER_A, capability: cap.action("mail.send"), effect: "external_send" });
+  assert.equal(externalPrompt.verdict, "prompt");
+  assert.equal(externalPrompt.defaultLifespan, "permanent");
+  const destructivePrompt = service.check({ scope: PROJECT_A, subject: assistant, caller: ASSISTANT_A, capability: cap.action("repo.delete"), effect: "destructive" });
+  assert.equal(destructivePrompt.verdict, "prompt");
+  assert.equal(destructivePrompt.defaultLifespan, "permanent");
+
+  // Ordinary project spaces stay isolated (C-11) while personal space uses explicit cross-space switch + C-09 onRevoked.
+  const crossProject = service.check({ scope: PROJECT_B, subject: pluginA, caller: PLUGIN_CALLER_A, capability: cap.action("peer.read"), effect: "read" });
+  assert.equal(crossProject.verdict, "deny");
+  assert.equal(service.check({ scope: PROJECT_A, subject: assistant, caller: ASSISTANT_PERSONAL, capability: cap.action("peer.read"), effect: "read" }).verdict, "deny");
+
+  const spaceKey = `space:${PERSONAL_SPACE_PROJECT_ID}`;
+  await service.patchToggle(HUMAN_A, { scope: PERSONAL, subjectKey: spaceKey, capability: cap.spaceCross, enabled: true });
+  await service.patchToggle(HUMAN_A, { scope: PERSONAL, subjectKey: spaceKey, capability: cap.spaceUse("proj-a"), enabled: true });
+  assert.equal(service.check({ scope: PROJECT_A, subject: assistant, caller: ASSISTANT_PERSONAL, capability: cap.action("peer.read"), effect: "read" }).verdict, "allow");
+  assert.equal(service.check({ scope: PERSONAL, subject: assistant, caller: ASSISTANT_A, capability: cap.action("skills.read"), effect: "read" }).verdict, "allow");
+
+  const revoked: PermissionRevokedEvent[] = [];
+  service.onRevoked(ev => revoked.push(ev));
+  await service.patchToggle(HUMAN_A, { scope: PERSONAL, subjectKey: spaceKey, capability: cap.spaceCross, enabled: false });
+  assert.equal(revoked.length, 1);
+  assert.equal(service.check({ scope: PROJECT_A, subject: assistant, caller: ASSISTANT_PERSONAL, capability: cap.action("peer.read"), effect: "read" }).verdict, "deny");
+});

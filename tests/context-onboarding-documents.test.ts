@@ -5,8 +5,10 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { redactSecrets, SECRET_TOKEN_PATTERNS } from "@molis-ai/molis-work-plugin-sdk";
 import { detectMaterialSecret, prepareContextDocument, stripMaterialSecrets } from "../apps/local-host/src/context-onboarding-documents.js";
 import { contextSources, includedContextFiles, readContextSource } from "../apps/local-host/src/context-onboarding-sources.js";
+import { SECRET_TOKEN_SAMPLES } from "./fixtures/secret-token-samples.js";
 
 const { zipSync, strToU8 } = createRequire(new URL("../apps/local-host/package.json", import.meta.url))("fflate");
 function pdf(text: string) {
@@ -87,11 +89,18 @@ test("RAC-2147 a file whose reading throws something that is not an Error keeps 
   assert.equal((await issueOf("x".repeat(700))).reason, "无法读取文件");
 });
 
-for (const c of [{ name: "a short message", message: "No password given" }, { name: "the word comes after the 600th character", message: "x".repeat(700) + " password" }]) {
-  test(`RAC-2148 an encrypted PDF keeps its own text, not a cut of the error: ${c.name}`, async () => {
-    assert.equal((await issueOf(new Error(c.message))).reason, ENCRYPTED);
-  });
-}
+test("RAC-2148 a password-protected PDF is reported as encrypted when the reader opens it", async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-context-locked-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const bytes = await readFile(new URL("./fixtures/locked-onboarding.pdf", import.meta.url));
+  const read = await prepareContextDocument(home, randomUUID(), "files", { path: "locked.pdf", bytes });
+  assert.ok("issue" in read);
+  assert.equal(read.issue.reason, ENCRYPTED);
+});
+
+test("RAC-2148 an ordinary read error mentioning a password retains its own diagnostic", async () => {
+  assert.equal((await issueOf(new Error("No password given"))).reason, "No password given");
+});
 
 for (const c of UNREADABLE) test(`RAC-2149 a file the Host could not hold keeps the reason of its code, not a cut of the message: ${c.code}`, async () => {
   assert.equal((await issueOf(Object.assign(new Error("x".repeat(700)), { code: c.code }))).reason, c.reason);
@@ -131,4 +140,23 @@ test("S-onboarding-secret-hold: strip leaves every variable name and removes sho
   for (const value of ["abc123", "topsecret", "hunter2", '"abc"', "https://example.test"]) assert.equal(stripped.includes(value), false, value);
   for (const name of ["FOO", "DB_PASSWORD", "baz", "password", "TOKEN", "API_URL"]) assert.equal(stripped.includes(name), true, name);
   assert.match(stripped, /<REDACTED>/);
+});
+
+test("C-02 sweep-09: onboarding material detection and SDK redaction share the exact same SECRET_TOKEN_PATTERNS table", () => {
+  const patternLabels = new Set(SECRET_TOKEN_PATTERNS.map(entry => entry.label));
+  for (const sample of SECRET_TOKEN_SAMPLES) {
+    assert.ok(patternLabels.has(sample.label), `shared table exposes ${sample.label}`);
+    const body = `Notes referencing ${sample.token} in plain prose.\n`;
+    const held = detectMaterialSecret("notes/release.md", body);
+    assert.ok(held, `detectMaterialSecret must hold ${sample.id} (${sample.label})`);
+    assert.ok(held.previewNames.includes(sample.label), `previewNames includes ${sample.label} for ${sample.id}`);
+
+    const stripped = stripMaterialSecrets(body);
+    assert.equal(stripped.includes(sample.token), false, `stripMaterialSecrets must remove ${sample.id}`);
+    assert.match(stripped, /<REDACTED>/u);
+
+    const sdkRedacted = redactSecrets(body);
+    assert.equal(sdkRedacted.includes(sample.token), false, `redactSecrets must remove ${sample.id}`);
+    assert.match(sdkRedacted, /\[REDACTED TOKEN\]/u);
+  }
 });

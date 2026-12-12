@@ -17,7 +17,7 @@ export const FORM_STYLES = `
   [data-form=workbench] { --plugin-tint: var(--ink-soft); }
   [data-form-stage-workspace] > .plugin-stage-detail-bar { position: relative; min-width: 0; max-width: 100%; flex-wrap: wrap; }
   .form-workspace > * { flex-shrink: 0; }
-  [data-form-stage-workspace] > .form-note { flex-shrink: 0; }
+  [data-form-stage-workspace] > .form-status-note { flex-shrink: 0; }
   .form-tabs { display: flex; gap: 4px; margin-left: auto; }
   .form-tabs [data-form-tab=editor] { --tab-tone: var(--ink-soft); }
   .form-tabs [data-form-tab=preview] { --tab-tone: var(--tone-progress); }
@@ -110,11 +110,11 @@ export const FORM_STYLES = `
     gap: 12px; margin: 0; font-size: 13px;
   }
   .form-result p span:first-child { color: var(--muted); }
-  .form-result p span:last-child { color: var(--ink); overflow-wrap: anywhere; }
+  .form-result p span:last-child { color: var(--ink); overflow-wrap: anywhere; white-space: pre-wrap; }
   .form-export-panel { max-width: 36rem; }
   .form-export-panel summary { cursor: pointer; font-size: 12px; color: var(--muted); }
-  .form-note { margin: 0 24px 16px; max-width: 40rem; font-size: 12px; color: var(--muted); }
-  .form-note.is-error { color: var(--red); }
+  .form-status-note { margin: 0 24px 16px; max-width: 40rem; font-size: 12px; color: var(--muted); }
+  .form-status-note.is-error { color: var(--red); }
   .form-export { margin: 8px 0 0; padding: 12px; border-radius: 8px; background: var(--rail); white-space: pre-wrap; font-size: 12px; }
   .plugin-stage-detail-bar [data-form-editor-status].mw-status {
     flex: none; color: var(--status-tone, var(--muted)); font-size: 11px;
@@ -170,7 +170,7 @@ export const FORM_STYLES = `
   .form-stat-track { height: 8px; border-radius: 4px; background: var(--nav-hover); overflow: hidden; }
   .form-stat-track i { display: block; height: 100%; background: var(--blue); border-radius: 4px; }
   .form-stat-count { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .form-stat-texts { margin: 4px 0 0; padding-left: 1.1em; color: var(--ink-soft, var(--ink)); }
+  .form-stat-texts { margin: 4px 0 0; padding-left: 1.1em; color: var(--ink-soft, var(--ink)); white-space: pre-wrap; overflow-wrap: anywhere; }
   .form-result-details > summary { cursor: pointer; color: var(--muted); margin-bottom: 8px; }
   .form-fill-page { position: fixed; inset: 0; z-index: 90; overflow: auto; background: var(--page, var(--canvas)); padding: 40px 16px; }
   .form-fill-sheet { max-width: 640px; margin: 0 auto; padding: 28px; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; display: grid; gap: 14px; }

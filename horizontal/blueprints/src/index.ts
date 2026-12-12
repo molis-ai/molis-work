@@ -4,7 +4,7 @@ import { AdoptionExecution, assertCurrent, type AdoptionProgress } from "./adopt
 import { previewSettings, type SettingsAccess } from "./preview.js";
 import { AdoptionStore } from "./store.js";
 
-export { BLUEPRINTS_BASELINE, BLUEPRINTS_HOME_STORE, BLUEPRINTS_STORE } from "./schema.js";
+export { BLUEPRINTS_BASELINE, BLUEPRINTS_HOME_TABLES, BLUEPRINTS_STORE } from "./schema.js";
 export { blueprintConfigReplica } from './replication.js';
 export { AdoptionStore, type DiscoveredSetting, type SettingBinding } from "./store.js";
 export type { SettingsAccess } from "./preview.js";
@@ -20,7 +20,7 @@ export interface BlueprintHostPorts {
 }
 
 function assertAdopter(caller: ActionExecutionContext) {
-  if (caller.actor_id !== LOCAL_PERSON_ACTOR_ID || caller.audience !== "user" || caller.actor_kind === "runtime" || caller.delegated_by || caller.host_plugin)
+  if (caller.actor_id !== LOCAL_PERSON_ACTOR_ID || caller.audience !== "user" || caller.principal.kind !== "human" || caller.delegated_by || caller.host_plugin)
     throw new ActionError("actions.forbidden", "场景设置只能由本人采用");
   assertCurrent(caller);
 }
@@ -68,13 +68,9 @@ export function blueprintProvider(host: BlueprintHostPorts): ActionProviderRegis
       return store.saveDraft(caller, input, caller.locale ?? host.locale());
     }),
     bindActionHandler(a.draftRead, (input, caller) => { assertCurrent(caller); return { draft: store.draft(caller, input.draft_id) }; }),
-    bindActionHandler(a.draftDelete, async ({ draft_id }, caller) => {
-      assertAdopter(caller); await caller.beforeEffect(); assertAdopter(caller);
-      return store.deleteDraft(caller, draft_id);
-    }),
     bindActionHandler(a.preview, async (input, caller) => {
       assertAdopter(caller);
-      if (input.source.kind !== "draft") throw blueprintsErrors.part_unsupported("已签名场景包的采用尚未开放");
+      if (input.source.kind !== "draft") throw blueprintsErrors.part_unsupported("场景包的采用尚未开放");
       if (input.target.kind === "current_project" && !caller.project_id) throw new ActionError("actions.project_required", "请在项目中查看");
       const draft = store.draft(caller, input.source.draft_id);
       const access = await host.access(caller, input.target.kind === "current_project" ? caller.project_id : null, input.target);
@@ -87,5 +83,5 @@ export function blueprintProvider(host: BlueprintHostPorts): ActionProviderRegis
     bindActionHandler(a.remove, (input, caller) => undo("remove", caller, input)),
   ];
   return { provider: { provider_id: BLUEPRINTS_PROVIDER_ID, kind: "system", title: "场景采用", title_text: { owner: "workbench", key: "workbench.provider.blueprints" } },
-    definitions: [a.library, a.draftSave, a.draftRead, a.draftDelete, a.preview, a.apply, a.read, a.revert, a.remove], handlers };
+    definitions: [a.library, a.draftSave, a.draftRead, a.preview, a.apply, a.read, a.revert, a.remove], handlers };
 }

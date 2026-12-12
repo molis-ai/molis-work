@@ -7,14 +7,14 @@ import { randomBytes, createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join, resolve, isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import net from 'node:net';
+import {reserveLoopbackPort} from './account-test-port.mjs';
 import { createMolisWorkLocalHost } from '@molis-ai/molis-work-app-local-host';
 import { createDesktopWebCore } from '@molis-ai/molis-work-app-desktop';
 import { ChromeHarness } from '@molis-ai/molis-work-test-kit/browser';
 const source=process.env.MOLIS_AUTH_SOURCE;assert.ok(source&&isAbsolute(source));
 const {getRustProxy,initializeLocalRuntime}=await import(pathToFileURL(resolve(source,'worker/scripts/local-runtime.mjs')).href);
-const probe=net.createServer();await new Promise(r=>probe.listen(0,'127.0.0.1',r));const port=probe.address().port;await new Promise(r=>probe.close(r));
-const origin=`http://127.0.0.1:${port}`, authOrigin='http://127.0.0.1:8787';
+const reserved=await reserveLoopbackPort();
+const origin=reserved.origin, authOrigin='http://127.0.0.1:8787';
 const proxy=await getRustProxy({AUTH_ORIGIN:authOrigin,PROVIDER_STATE_KEY:randomBytes(32).toString('base64url'),UNIFIED_ACCOUNT_CONFIG:JSON.stringify({environmentId:'unified-local',kind:'LOCAL',authOrigin,deliveryMode:'MOCK',providerMode:'MOCK'})});
 const home=await mkdtemp(join(tmpdir(),'work03-auth-')),control=randomBytes(32).toString('hex');
 process.env.MOLIS_WORK_SECRET_BACKEND='file';process.env.MOLIS_WORK_ENCRYPTION_KEY='';
@@ -35,7 +35,7 @@ async function verify(tx,target) {const sent=await step(tx,{step:'REQUEST_CHALLE
 try {
  await initializeLocalRuntime(proxy,false);
  for(const sql of readFileSync(resolve(source,'worker/unified-account-local-seed.sql'),'utf8').replaceAll('http://127.0.0.1:4207',origin).replace(/--[^\n]*/g,'').split(';').map(v=>v.trim()).filter(Boolean))await proxy.env.DB.prepare(sql).run();
- host=createMolisWorkLocalHost({homeDirectory:home,completeText:null});server=createDesktopWebCore({ptyClientFilePath:()=>join(home,'unused.js')})({homeDirectory:home,localHost:host,controlToken:control,account:{environment:config,fetch:async(url,init)=>{const req=new Request(url,init);if(capabilityReply&&new URL(req.url).pathname==='/api/v1/auth/capabilities')return capabilityReply();const response=await proxy.fetch(req);if(exchangeGate&&new URL(req.url).pathname==='/api/v1/auth/token'){const gate=exchangeGate;exchangeGate=undefined;gate.enter();await gate.wait;}return response;}}});await new Promise(r=>server.listen(port,'127.0.0.1',r));
+ host=createMolisWorkLocalHost({homeDirectory:home,completeText:null});server=createDesktopWebCore({ptyClientFilePath:()=>join(home,'unused.js')})({homeDirectory:home,localHost:host,controlToken:control,account:{environment:config,fetch:async(url,init)=>{const req=new Request(url,init);if(capabilityReply&&new URL(req.url).pathname==='/api/v1/auth/capabilities')return capabilityReply();const response=await proxy.fetch(req);if(exchangeGate&&new URL(req.url).pathname==='/api/v1/auth/token'){const gate=exchangeGate;exchangeGate=undefined;gate.enter();await gate.wait;}return response;}}});await reserved.listen(server);
  assert.deepEqual((await api('/auth/capabilities')).methods,['ACCOUNT_PASSWORD','EMAIL_CODE','PHONE_OTP','GOOGLE','GITHUB']);
  const email='work03@example.test',password=randomBytes(20).toString('base64url');allSecrets.push(password);
  let tx=await create('EMAIL_SIGNUP','EMAIL_CODE');let verified=await verify(tx,email);assert.equal(verified.nextStep,'EMAIL_SIGNUP');
@@ -105,4 +105,4 @@ try {
  await page.fill('.account-form input[name=code]','000000');await page.click('.account-form button[type=submit]');await page.wait('Boolean(document.querySelector(".account-message").textContent)');assert.ok(await page.evaluate('Boolean(document.querySelector(".account-form input[name=code]"))'));
  await page.fill('.account-form input[name=code]',await code('+86'+uiPhone));await page.click('.account-form button[type=submit]');await page.wait("document.querySelector('.account-form')?.textContent.includes('退出登录')");assert.equal((await api('/session')).state,'AUTHENTICATED');
  process.stdout.write('PASS WORK-03 Chrome: real arrival entry, password login and verified email signup, responsive light/dark screenshots\n');
-} finally {await browser?.close();server?.closeAllConnections();if(server)await new Promise(r=>server.close(r));await host?.close();await proxy.dispose();await rm(home,{recursive:true,force:true});}
+} finally {await reserved.release();await browser?.close();server?.closeAllConnections();if(server)await new Promise(r=>server.close(r));await host?.close();await proxy.dispose();await rm(home,{recursive:true,force:true});}

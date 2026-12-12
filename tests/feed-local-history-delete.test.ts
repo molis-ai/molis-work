@@ -6,8 +6,9 @@ import test from "node:test";
 
 import { LocalProjectDatabase, createSourcePullRuntime, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import {
-  LOCAL_OPAQUE_BLOB_SCHEMA_SQL, LocalSqliteStorage, createEvidenceContentStore, createSearchOpaqueBlobStore, runWithMolisWorkHome, type SecretStore,
+  LOCAL_OPAQUE_BLOB_SCHEMA_SQL, LocalSqliteStorage, createEvidenceContentStore, runWithMolisWorkHome, type SecretStore,
 } from "@molis-ai/molis-work-storage";
+import { createSearchOpaqueBlobStore } from "@molis-ai/molis-work-service-search";
 
 // The stores a source's local history is given back through. Deleting the history itself was the Host's (a scan of every project of the
 // Home) until FI-6 deleted it; it is the Runtime Feed's now, through the platform's evidence ledger (batch 109), and proven there:
@@ -52,7 +53,7 @@ test("the evidence store deletes only the unreferenced bodies it is asked about"
     const result = store.collect({ candidates: [kept, gone, gone, "research:pkg", "not a reference"], isReferenced: (contentRef) => contentRef === kept });
     assert.deepEqual(result, { deleted: [gone], kept: [kept] });
     assert.equal(store.has(gone), false);
-    assert.throws(() => store.read(gone));
+    assert.throws(() => store.read(gone), { message: /content unavailable/ });
     assert.match(store.read(kept), /Another source/);
     assert.match(store.read(untouched), /Not a candidate/);
     assert.equal(store.delete(gone), false, "an absent body is not an error");
@@ -98,7 +99,8 @@ test("a Feed source runtime reports the bodies it wrote, whether or not the pull
       const again = runtime.content.write("# First\n\nWritten by the pull.").contentRef;
       const second = runtime.content.write("# Second\n\nWritten by the pull.").contentRef;
       assert.equal(again, first);
-      assert.deepEqual(runtime.writtenContentRefs?.().sort(), [first, second].sort());
+      const refs = runtime.writtenContentRefs?.();
+      assert.deepEqual(refs ? [...refs].sort() : refs, [first, second].sort());
       assert.equal(homeStore().has(first), true, "the wrapper writes through to the Home's store");
     } finally {
       await runtime.shutdown();

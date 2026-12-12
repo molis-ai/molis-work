@@ -1,4 +1,7 @@
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { readPages } from "./request.js";
 import type { WorkflowActionStep } from "../model.js";
+import { WORKFLOW_PAYLOAD_FIELDS, TOKEN_LABELS } from "../template-fields.js";
 import { ruleKey } from "./chain.js";
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
@@ -8,19 +11,15 @@ import { fitPop, markOpen, placePop } from "./popover.js";
 import { chainOf, saveFlow } from "./save.js";
 import { insertStn } from "./chain.js";
 import { toast } from "./toast.js";
-import type { ActionChoice, StepDraft, PayloadFieldName } from "./types.js";
+import type { ActionChoice, StepDraft } from "./types.js";
 
 const uiText = globalThis.t;
-
-const PAYLOAD_FIELDS: readonly PayloadFieldName[] = ["title", "body", "source", "url", "date"];
-const payloadField = (key: PayloadFieldName) =>
-  key === "title" ? uiText.text("workflows.field.title") : key === "body" ? uiText.text("workflows.field.body") : key === "source" ? uiText.text("workflows.field.source") : key === "url" ? uiText.text("workflows.field.link") : uiText.text("workflows.field.date");
 
 /** The actions a step may run, read once. */
 export async function loadActions(page: WorkflowsPage): Promise<ActionChoice[]> {
   const { ui } = page;
   if (ui.actionSteps) return ui.actionSteps;
-  try { ui.actionSteps = (await page.api<{ actions: ActionChoice[] }>("/steps/actions")).actions; } catch (error) { ui.actionSteps = []; toast(page, messageOf(error), "error"); }
+  try { ui.actionSteps = (await readPages("/steps/actions", path => page.api<Page<ActionChoice>>(path))).items; } catch (error) { ui.actionSteps = []; toast(page, messageOf(error), "error"); }
   return ui.actionSteps;
 }
 
@@ -51,7 +50,7 @@ function formHtml(draft: StepDraft, choice: ActionChoice | undefined) {
     const named = field.title || field.name;
     const mappable = field.type === "string" && !field.enum;
     const options = (field.required ? (current === "" ? `<option value="" selected disabled>${esc(uiText.text("workflows.step.pick-source"))}</option>` : "") : `<option value=""${current === "" ? " selected" : ""}>${esc(uiText.text("workflows.step.leave-empty"))}</option>`)
-      + (mappable ? PAYLOAD_FIELDS.map((key) => `<option value="from:${key}"${current === "from:" + key ? " selected" : ""}>${esc(uiText.text("workflows.step.from-handed", { field: payloadField(key) }))}</option>`).join("") : "")
+      + (mappable ? WORKFLOW_PAYLOAD_FIELDS.map((key) => `<option value="from:${key}"${current === "from:" + key ? " selected" : ""}>${esc(uiText.text("workflows.step.from-handed", { field: uiText.text(TOKEN_LABELS[key]) }))}</option>`).join("") : "")
       + `<option value="value"${current === "value" ? " selected" : ""}>${esc(uiText.text("workflows.step.fixed-value"))}</option>`;
     let valueEl = "";
     if (source && "value" in source) {

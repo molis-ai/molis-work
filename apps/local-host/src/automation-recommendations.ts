@@ -2,15 +2,15 @@ import { ActionError, bindActionClient, requireSynchronous, type ActionCallConte
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { AUTOMATION_PROVIDER_ID, automationRecommendationActions, type AutomationReportSaveResult } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { AutomationRecommender, AutomationScanPorts } from "@molis-ai/molis-work-service-automation-recommender";
+import type { AutomationRecommender, AutomationScanPorts } from "./automation-recommender/index.js";
 import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { bindLocalWebAction } from "./local-web-actions.js";
-import { HOST_PROVIDER_ID } from "./local-host.js";
+import { HOST_PROVIDER_ID } from "./local-provider-permissions.js";
 import { createHash } from "node:crypto";
 import type { OnboardingDocumentsInput, OnboardingDocumentsResult } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import type { OnboardingTaker } from "./onboarding-takers.js";
-import { offersQuiet, setOffersQuiet } from "@molis-ai/molis-work-service-automation-recommender";
+import { offersQuiet, setOffersQuiet } from "./automation-recommender/index.js";
 import { lookedRecently, offerProjectAutomation, type AutomationOfferHooks } from "./automation-proactive.js";
 
 export interface RecommendationEntry {
@@ -39,15 +39,15 @@ function control(entry: RecommendationEntry, caller: ActionExecutionContext) {
 }
 
 /** The project read as the person, only the files of its folders, nothing written (AUT-01). */
-function scanAs(entry: RecommendationEntry, caller: ActionExecutionContext) {
+function scanAs(entry: RecommendationEntry, caller: ActionExecutionContext, background = false) {
   const assertCurrent = () => { requireSynchronous(caller.assert_authority_current?.()); };
   const fileAction = { ...workspaceReadActions.file, provider_id: HOST_PROVIDER_ID };
   const files = bindActionClient(entry.files, () => ({
-    actor_id: caller.actor_id, actor_kind: "user", project_id: caller.project_id, audience: "user", principal: caller.principal, locale: caller.locale,
+    actor_id: caller.actor_id, project_id: caller.project_id, audience: "user", principal: caller.principal, locale: caller.locale,
     permissions: ["workspace:read"], signal: caller.signal, query_only: true, allowed_actions: [fileAction],
     assert_authority_current: assertCurrent,
   }));
-  return entry.service.scan(subject(entry, caller), { ...entry.source, locale: caller.locale, read: query => files.invoke(fileAction, query),
+  return entry.service.scan(subject(entry, caller), { ...entry.source, locale: caller.locale, signal: caller.signal, background, read: query => files.invoke(fileAction, query),
     candidates: () => entry.candidates(caller) }, { assertCurrent, beforeEffect: caller.beforeEffect });
 }
 
@@ -61,7 +61,7 @@ export const automationRecommendationProvider = () => webEntryProvider(AUTOMATIO
     if (offering.has(key) || lookedRecently(entry.home, who)) return { offered: false, reason: "recent" };
     offering.add(key);
     try {
-      const report = await scanAs(entry, caller), guard = control(entry, caller);
+      const report = await scanAs(entry, caller, true), guard = control(entry, caller);
       await guard.beforeEffect();
       if (offersQuiet(entry.home, caller.actor_id)) return { offered: false, reason: "off" };
       return await offerProjectAutomation(entry.home, who, report, entry.assistant, guard.assertCurrent);

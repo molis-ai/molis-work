@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { createConnectorAuthorizationMonitor } from "./connector-authorization-monitor.js";
 import { connectorSwitchLeft } from "./connector-replacement.js";
 import { isLoopbackHostname, isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
-import { PLATFORM_CONNECTION_SERVICE_IDS } from "../settings-connector-guide.js";
 
 /** The service-connection parts' own program (src/browser/connections-page.ts → `molisWorkConnectionItems`), bundled when the package builds. */
 const CONNECTION_PARTS_SCRIPT = readFileSync(new URL("../../dist/connections-page-client.js", import.meta.url), "utf8").trim();
@@ -68,7 +67,7 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
       const template = name => box.querySelector('[data-connector-template="' + name + '"]')?.content.firstElementChild?.cloneNode(true);
       const pageUrl = id => {
         const next = new URL('/settings/connections', location.origin);
-        for (const key of ['desktop', 'project']) { const value = page.address().searchParams.get(key); if (value) next.searchParams.set(key, value); }
+        const project = page.address().searchParams.get('project'); if (project) next.searchParams.set('project', project);
         if (id) next.searchParams.set('connector', id);
         if (box.dataset.setupId) next.searchParams.set('setup', box.dataset.setupId);
         return next.pathname + next.search;
@@ -151,7 +150,7 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
         page.replaced?.(box, next);
         box.replaceWith(next); bind(next, page);
       };
-      const completed = (result, service, message, replaces) => reload(service, result.awaiting_intent ? undefined : { id: result.connection?.connection_id || result.connectionId || result.connection_id, message, ...(replaces ? { replaces } : {}) });
+      const completed = (result, service, message, replaces) => reload(service, { id: result.connection?.connection_id || result.connectionId || result.connection_id, message, ...(replaces ? { replaces } : {}) });
       const resultFor = area => area.querySelector('[data-protocol-result]');
       const perform = async (button, result, run, undo) => { busy(button, true); try { await run(); } catch(error) { undo?.(); fail(result, error); } finally { busy(button, false); } };
       const action = (selector, scope, result, run) => click(selector, button => { const area = button.closest(scope); return perform(button, area.querySelector(result), () => run(area, button)); });
@@ -217,7 +216,7 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
         };
         const monitor = createAuthorizationMonitor({
           read: async () => {
-            try { const state = await api('authorizations/' + encodeURIComponent(authorizationId), undefined, 'GET'); if (state.commit_held) output(box.querySelector('[data-connector-feedback]'), globalThis.t.text("workbench.connectors-settings.latest-request-being-checked-before-connection-saved-continue")); return state.status; } catch (error) { if (error.status === 404) return 'expired'; throw error; }
+            try { const state = await api('authorizations/' + encodeURIComponent(authorizationId), undefined, 'GET'); return state.status; } catch (error) { if (error.status === 404) return 'expired'; throw error; }
           },
           connected: async () => { busy(start, false); step(area, 'login', 1, 'running'); await reload(service, notice); settled(); },
           ended: status => {
@@ -316,7 +315,6 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
         const parts = [...form.querySelectorAll('[data-credential-part]')].map(input => input.value.trim());
         return parts.length ? parts.join(form.dataset.credentialSeparator) : form.querySelector('[data-connector-token]').value.trim();
       };
-      const pluginKeys = new Set(${JSON.stringify(PLATFORM_CONNECTION_SERVICE_IDS)});
       // A key the host checks before it saves it (§13.1, §13.6 ④d): one the check did not pass is not saved and stays in its field. A
       // refused key is said under that field, with the old key still in use when it was a replacement; a rate limit is the service's,
       // and the same key is asked again by itself at the time the service gave, unless the person has typed since.
@@ -360,7 +358,7 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
         clearUnsaved(form); step(form, 'key', 1, 'running'); showState(item, 'running');
         return perform(form.querySelector('button[type=submit]'), result, async () => {
           const token = credentialValue(form);
-          output(result, globalThis.t.text(pluginKeys.has(service) ? "workbench.connectors-settings.saving-key" : "workbench.connectors-settings.checking-key-s-saved-only-once-passes"));
+          output(result, globalThis.t.text(form.hasAttribute('data-platform-key') ? "workbench.connectors-settings.saving-key" : "workbench.connectors-settings.checking-key-s-saved-only-once-passes"));
           const target = form.dataset.savedConnection || box.dataset.setupConnection;
           let saved;
           try {
@@ -372,11 +370,10 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
             restoreState(item); step(form, 'key', 1, error.code === 'connector.check.rate_limited' ? 'hold' : 'failed'); return;
           }
           form.querySelectorAll('input').forEach(input => { input.value = ''; });
-          if (saved.awaiting_intent) { await reload(service); return; }
           form.dataset.savedConnection = saved.connection.connection_id;
           step(form, 'key', 2, 'done');
           await reload(service, { id: saved.connection.connection_id, message: globalThis.t.text(saved.verification ? "workbench.connectors-settings.key-checked-saved"
-            : pluginKeys.has(service) ? "workbench.connectors-settings.key-saved-finish-setting-up-check-where-used" : "workbench.connectors-settings.key-saved-check-where-used") });
+            : form.hasAttribute('data-platform-key') ? "workbench.connectors-settings.key-saved-finish-setting-up-check-where-used" : "workbench.connectors-settings.key-saved-check-where-used") });
           settled();
         }, () => { restoreState(item); step(form, 'key', 0, 'failed'); });
       }));
@@ -444,16 +441,10 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
           node.addEventListener('click', () => run(node, () => step(node))); return node;
         };
         const keep = button(globalThis.t.text("workbench.connectors-settings.keep"), 'secondary', async () => { output(result, globalThis.t.text("workbench.connectors-settings.old-name-kept-both-connections-work-remove-its", { name })); result.focus(); });
-        const confirm = button(globalThis.t.text("workbench.connectors-settings.confirm-removal"), 'danger', async () => {
+        // One-step removal of the superseded old connection (D-16); the new replacement is already active.
+        const remove = button(globalThis.t.text("workbench.connectors-settings.remove-old-connection"), 'danger-outline', async () => {
           await api(connectionPath(oldId) + '/manage', { action: 'remove', expected_revision: old.dataset.connectionRevision });
           await reload(service, { message: globalThis.t.text("workbench.connectors-settings.removed-name", { name }) });
-        });
-        // Removing cuts off whatever still uses the old connection, and the page cannot see all of it, so it asks once first. Cancel puts back
-        // what was there (its words and tone), so a switch still to do is not lost.
-        const remove = button(globalThis.t.text("workbench.connectors-settings.remove-old-connection"), 'danger-outline', async () => {
-          const back = [...result.childNodes], before = shown, tone = result.dataset.tone;
-          const cancel = button(globalThis.t.text("common.control.cancel"), 'secondary', async () => { result.replaceChildren(...back); result.dataset.tone = tone; shown = before; result.focus(); });
-          show(glue(globalThis.t.text("workbench.connectors-settings.removing-old-name-disconnects-whatever-still-uses", { name }), left ? globalThis.t.text("workbench.connectors-settings.count-known-count-not-moved", { count: left }) : ''), [], [cancel, confirm]);
         });
         const intro = globalThis.t.text(mcp ? "workbench.connectors-settings.logged-again-place-name" : "workbench.connectors-settings.account-was-added-replace-name", { name });
         result.tabIndex = -1; result.dataset.connectionReplacement = oldId; shown = [remove, keep];
@@ -651,34 +642,27 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
       }));
       box.querySelectorAll('[data-connection-retry-at]').forEach(recheck);
       const params = page.address().searchParams;
-      const errorCode = params.get('connection_error');
-      const connected = params.get('connected');
-      const id = box.dataset.openConnector || params.get('connector') || connected || '';
+      const id = box.dataset.openConnector || params.get('connector') || '';
       const notice = recalled(noticeKey);
       const opened = id ? openService(id, !notice) : null;
       click('[data-setup-cancel]', button => perform(button, box.querySelector('[data-connector-feedback]'), async () => { await api('authorizations/' + box.dataset.setupId, undefined, 'DELETE'); await reload(id); }));
-      if (errorCode) {
-        output(box.querySelector('[data-connectors-error]'), globalThis.t.text(errorCode === 'cancelled' ? "workbench.connectors-settings.authorization-was-canceled-existing-connections-unaffected-choos" : "workbench.connectors-settings.authorization-didn-t-finish-check-app-s-callback"), true);
-      }
       if (notice && panelFor(notice.service)) {
         const panel = panelFor(notice.service), feedback = panel.querySelector('[data-connector-feedback]'), offered = notice.replaces && !box.dataset.setupId && offerReplacement(panel, notice.id, notice.replaces);
         openService(notice.service, false);
         output(feedback, box.dataset.setupId ? glue(feedback.textContent, notice.message) : glue(notice.message, offered ? globalThis.t.text("workbench.connectors-settings.below-can-move-what-used-old-connection-new") : '')); remember(noticeKey, null);
         if (!offered) requestAnimationFrame(() => { reveal(feedback); feedback.focus?.({ preventScroll: true }); });
       } else if (opened && box.dataset.openConnector) requestAnimationFrame(() => opened.querySelector('[data-connection-toggle]')?.focus({ preventScroll: true }));
-      if (connected && panelFor(connected)) output(panelFor(connected).querySelector('[data-connector-feedback]'), globalThis.t.text("workbench.connectors-settings.connected-carry-molis-work-window-can-close-page"));
       box.querySelectorAll('[data-connector-next-link]').forEach(link => {
         const project = params.get('project') || /^\\/projects\\/([^/]+)/.exec(location.pathname)?.[1];
         const plugin = link.dataset.connectorNextLink; const next = new URL(link.getAttribute('href'), location.origin);
         if (project && plugin) { next.pathname = '/projects/' + encodeURIComponent(project) + '/'; next.searchParams.set('openPlugin', plugin); if (link.dataset.connectorProjectLabel) link.textContent = link.dataset.connectorProjectLabel; }
         else if (project && next.pathname.startsWith('/settings/')) next.searchParams.set('project', project);
-        if (params.get('desktop')) next.searchParams.set('desktop', params.get('desktop'));
         link.href = next.pathname + next.search;
       });
       const preparedWait = box.querySelector('[data-pending-setup]');
       if (preparedWait) { watchConnection(preparedWait, undefined, null, Number(preparedWait.dataset.setupExpires), preparedWait.dataset.pendingSetup); return; }
       const pending = recalled(stateKey);
-      if (pending?.authorizationId && pending.expires > Date.now() && !connected && !errorCode) {
+      if (pending?.authorizationId && pending.expires > Date.now()) {
         const area = panelFor(pending.service)?.querySelector('[data-protocol="' + pending.method + '"]');
         if (area) { openService(pending.service, false); expand(area); if (typeof pending.replaces === 'string') area.dataset.replaces = pending.replaces; watchConnection(area, pending.id, pending.url || null, pending.expires, pending.authorizationId); }
       } else if (pending) remember(stateKey, null);

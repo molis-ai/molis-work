@@ -1,3 +1,5 @@
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 // RAC-2812: complete Artifact HTTP error-model regression after the platform route rename.
 import assert from "node:assert/strict";
@@ -17,7 +19,7 @@ import * as artifactsModule from "@molis-ai/molis-work-module-artifacts";
 import * as functionsModule from "@molis-ai/molis-work-module-judgment-rules";
 import * as integrationCatalog from "@molis-ai/molis-work-integration-catalog";
 import { OVERVIEW_PROVIDER_ID, overviewReadAction } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorResponse, actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { serveNativeHttp } from "./fixtures/native-http.js";
 
@@ -154,26 +156,21 @@ test("the catalog's failures are ActionErrors with a code and the kind each answ
   };
   expect(capture(() => catalog.getProject("no-such-project")), "catalog.project_not_found", 404);
   await assert.rejects(catalog.createProject({ display_name: "  ", actor_id: "user" }), (error: unknown) => { expect(error, "catalog.invalid_name", 400); return true; });
-  expect(capture(() => catalog.addProjectPlugin({ project_id: "no-such-project", plugin_id: "goals", actor_id: "user" })), "catalog.project_not_found", 404);
+  expect(capture(() => catalog.addProjectPlugin({ project_id: "no-such-project", plugin_id: builtinPluginUuid("goals"), actor_id: "user" })), "catalog.project_not_found", 404);
   const project = await catalog.createProject({ display_name: "目录项目", actor_id: "user" });
   expect(capture(() => catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "no-such-plugin", actor_id: "user" })), "catalog.plugin_not_found", 400);
   // The codes of the runtime-context entries the catalog serves are its callers' mistakes: 400, as the class answered them.
-  expect(capture(() => catalog.bindRuntimeContext({ context: { runtime_id: "codex", stable_work_context_id: "entry-1", host_declares_stable: true }, project_id: project.project_id, actor_id: "runtime", user_confirmed: false })),
-    "work.context.user_confirmation_required", 400);
+  expect(capture(() => catalog.bindRuntimeContext({ context: { runtime_id: "codex", stable_work_context_id: "entry-1", host_declares_stable: true }, project_id: project.project_id, actor_id: "runtime", binding_scope: "workspace_default" })),
+    "work.context.workspace_required", 400);
   // A live terminal is a conflict the person can resolve.
   const panel = await catalog.commit(() => catalog.terminalPanels.insert({ panel_id: "plugin-error-model-terminal", install_id: "fixture-install", project_id: project.project_id,
     actor_id: "user", key: "terminal", subject: "goal-1", runtime: "command", launch_command: "/bin/cat", launch_args: [], title: "cat" }, directory));
   const service = new hostModule.ProjectDeletionService(async (_options, operation) => operation(catalog), { isPanelAlive: id => id === panel.panel_id, releaseProject: async () => undefined });
   await assert.rejects(service.deleteProject(home, { project_id: project.project_id, actor_id: "user", delete_confirmed: true, idempotency_key: "delete-with-terminal" }),
     (error: unknown) => { expect(error, "catalog.project_terminal_live", 409); return true; });
-  const tooOld = hostModule.catalogSchemaCompatibilityError(9, 8);
-  assert.ok(tooOld instanceof ActionError);
-  assert.equal(tooOld.code, "storage.store_too_new");
-  assert.equal(actionHttpStatus(tooOld), 503);
-  assert.deepEqual(tooOld.details, { actual_schema_version: 9, supported_schema_min: 8, supported_schema_max: 8, recovery: "upgrade_then_context_resolve" });
 });
 
-test("W3-02-G2 MCP context_resolve preserves a future catalog's schema and recovery details without rewriting its facts", async t => {
+test("W3-02-G2 MCP context_resolve names a catalog at another version and its versions without rewriting its facts", async t => {
   const home = await mkdtemp(join(tmpdir(), "host-pages-error-model-mcp-catalog-"));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   const project = await catalog.createProject({ display_name: "保留目录项目", actor_id: "test" });
@@ -192,10 +189,11 @@ test("W3-02-G2 MCP context_resolve preserves a future catalog's schema and recov
     { result: { isError: boolean; content: Array<{ text: string }> } };
   assert.equal(reply.result.isError, true);
   const line = JSON.parse(reply.result.content[0]!.text) as Record<string, unknown>;
-  assert.deepEqual(line, { error: `Molis Work catalog schema=${supported + 1}，这个版本的 Molis Work 只认 ${supported}。目录库是更新的版本写的，没有损坏。请把 Molis Work 升级到能读它的版本；已经升级过的，运行中的 MCP 不会热刷新，请重启常驻服务并新开一个 Session。之后先确认当前任务焦点，只读调用 context_resolve，解析成功后再继续写入；不要回滚 catalog.db，也不要用 SQLite、CLI 或 Web 绕过。`, code: "storage.store_too_new",
-    details: { actual_schema_version: supported + 1, supported_schema_min: supported, supported_schema_max: supported,
-      // The catalog's place in its Home, relative, so a page can name the part it stops (upgrade-continuity U3 §2.2).
-      recovery: "upgrade_then_context_resolve", path: join("projects", "catalog.db") } });
+  const path = join("projects", "catalog.db");
+  // The catalog's place in its Home, relative, so a page can name the part it stops.
+  const { error, ...fields } = line;
+  assert.deepEqual(fields, { code: "storage.schema_version_mismatch", details: { path, found: supported + 1, expected: supported } });
+  assert.equal(typeof error === "string" && !error.includes(home), true, "the message names no absolute path");
   const preserved = openTestSqlite(databasePath, { readonly: true });
   try {
     assert.equal(preserved.prepare<unknown[], { value: unknown }>("SELECT value FROM catalog_meta WHERE key = 'schema_version'").get()?.value, String(supported + 1));
@@ -210,19 +208,19 @@ for (const leavesRow of [false, true]) {
     const ordinary = { actual_schema_version: 9, supported_schema_min: 1, supported_schema_max: 8, recovery: "new_or_fork_session_then_context_resolve" };
     const forgedId = "11111111-1111-1111-1111-111111111111";
     const details = { ...ordinary, code: "forged.code", call_id: forgedId };
-    const failure = new ActionError("storage.store_too_new", "目录读取器版本过旧", { details });
+    const failure = new ActionError("storage.schema_version_mismatch", "目录读取器版本过旧", { details });
     // The public catalog port fails inside the real MCP message scope. A failed Home read is a real Host settlement,
     // so the recorded case proves that its displayed number finds a row, without manufacturing a call-id marker.
     // Only the MCP's own catalog read fails. The server also gives this runner to the Home it shares, and a Home read may reach the catalog
     // through it: that nested read goes to the real catalog, or the failing read would call itself. (Todo was the Home read until batch 108
-    // moved it into the partitions, and Work Brief's Home half until 109-1; the platform's overview read refuses a limit out of its range,
+    // moved it into the partitions, and Work Brief's Home half until 109-1; the platform's overview read rejects a zero page size,
     // a refusal the Host records.)
     let entered = false;
     const mcp = new hostModule.LocalMcpServer(async (options, operation) => {
       if (entered) return withMolisWorkProjectCatalog(options, operation);
       entered = true;
-      if (leavesRow) await assert.rejects(host.homeActionClient().invoke({ actor_id: "web-user", actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" },
-        project_id: null, permissions: [] }, { ...overviewReadAction, provider_id: OVERVIEW_PROVIDER_ID }, { limit: 0 }), { code: "actions.input_invalid" });
+      if (leavesRow) await assert.rejects(host.homeActionClient().invoke({ actor_id: "web-user", audience: "user", principal: { kind: "human", entry: "workbench" },
+        project_id: null, permissions: [] }, { ...overviewReadAction, provider_id: OVERVIEW_PROVIDER_ID }, { page_size: 0 }), { code: "actions.input_invalid" });
       throw failure;
     }, "runtime", null, { homeDirectory: home, runtimeContext: { runtime_id: "details-reader", stable_work_context_id: null, host_declares_stable: false } }, host);
     t.after(async () => { await mcp.close(); await host.close(); await rm(home, { recursive: true, force: true }); });
@@ -231,7 +229,7 @@ for (const leavesRow of [false, true]) {
     assert.equal(reply.result.isError, true);
     const line = JSON.parse(reply.result.content[0]!.text) as Record<string, unknown>;
     const { call_id: id, ...fields } = line;
-    assert.deepEqual(fields, { error: "目录读取器版本过旧", code: "storage.store_too_new", details: ordinary }, "ordinary details survive, and the error owns its code");
+    assert.deepEqual(fields, { error: "目录读取器版本过旧", code: "storage.schema_version_mismatch", details: ordinary }, "ordinary details survive, and the error owns its code");
     if (leavesRow) {
       assert.equal(typeof id, "string");
       assert.notEqual(id, forgedId);
@@ -260,11 +258,11 @@ test("the plugin routes of the settings tell a missing project from every other 
       headers: { origin, "content-type": "application/json", "x-molis-work-control-token": token, "x-molis-work-idempotency-key": `host-pages-key-${++sequence}-${Date.now()}` } });
     return { status: response.status, body: await response.json() as Record<string, unknown> };
   };
-  const missing = await call("POST", "/api/settings/projects/no-such-project/plugins", { plugin_id: "goals", expected_revision: await projectPluginRevisionAt(origin, project.project_id) });
+  const missing = await call("POST", "/api/settings/projects/no-such-project/plugins", { plugin_id: builtinPluginUuid("goals"), expected_revision: await projectPluginRevisionAt(origin, project.project_id) });
   assert.deepEqual([missing.status, missing.body.code], [404, "catalog.project_not_found"]);
-  const unknown = await call("POST", `/api/settings/projects/${project.project_id}/plugins`, { plugin_id: "no-such-plugin", expected_revision: await projectPluginRevisionAt(origin, project.project_id) });
+  const unknown = await call("POST", `/api/settings/projects/${project.project_id}/plugins`, { plugin_id: testPluginUuid("no-such-plugin"), expected_revision: await projectPluginRevisionAt(origin, project.project_id) });
   assert.deepEqual([unknown.status, unknown.body.code], [400, "catalog.plugin_not_found"]);
-  const removed = await call("DELETE", "/api/settings/projects/no-such-project/plugins", { plugin_id: "goals", expected_revision: await projectPluginRevisionAt(origin, project.project_id) });
+  const removed = await call("DELETE", "/api/settings/projects/no-such-project/plugins", { plugin_id: builtinPluginUuid("goals"), expected_revision: await projectPluginRevisionAt(origin, project.project_id) });
   assert.deepEqual([removed.status, removed.body.code], [404, "catalog.project_not_found"]);
   // IUI-02: pre-runWithLocale 404 (inner platform-part route) responds in the request's resolved locale (en/ja), never leaking Chinese.
   for (const [acceptLanguage, match] of [["en-US", /not found|endpoint|doesn.?t exist/iu], ["ja-JP", /[\p{Script=Hiragana}\p{Script=Katakana}]/u]] as const) {
@@ -278,11 +276,13 @@ test("the plugin routes of the settings tell a missing project from every other 
 
 // ---- 3. The artifact edge --------------------------------------------------------------------------------------------
 
+const artifactPath = "/artifacts/versions/37cbb289-2c17-431c-969c-52ea29ef0354";
+
 async function artifactEdge(t: TestContext, failure: { current: unknown }, invoke: BoundActionClient["invoke"] = async () => { throw failure.current; }) {
-  const actions: BoundActionClient = { discoverOne: async () => undefined, discover: async () => [], invoke };
+  const actions = { discoverOne: async () => undefined, discover: async () => [], declaredMatching: async () => [], invoke };
   const handle = hostModule.createLocalArtifactHttp();
   return serve((request, response, url) => hostModule.runWithLocale(request.headers["accept-language"] === "en" ? "en" : "zh", () => handle(request, response, url.pathname, {
-    projectId: "p1", routePrefix: "/projects/p1", projectTitle: "项目", actions, controlToken: "token", desktopShell: false, pageCsp: "default-src 'none'",
+    projectId: "p1", routePrefix: "/projects/p1", projectTitle: "项目", actions, homeDirectory: "", offeredActions: () => actions, typeFor: () => undefined, readArtifactDisplay: async () => { throw new Error("unused"); }, controlToken: "token", pageCsp: "default-src 'none'",
   })), t);
 }
 
@@ -298,11 +298,11 @@ test("the artifact edge answers by kind: a plugin that is off is 403, and the co
   ];
   for (const [error, status] of cases) {
     failure.current = error;
-    const answer = await edge.send("GET", "/artifacts/a1/versions/1", { headers: { "x-molis-work-fragment": "artifact-workbench" } });
+    const answer = await edge.send("GET", artifactPath, { headers: { "x-molis-work-fragment": "artifact-workbench" } });
     assert.deepEqual([answer.status, answer.body], [status, { error: error.message, code: error.code }], error.code);
   }
   failure.current = new Error("读取失败");
-  const uncoded = await edge.send("GET", "/artifacts/a1/versions/1", { headers: { "x-molis-work-fragment": "artifact-workbench" } });
+  const uncoded = await edge.send("GET", artifactPath, { headers: { "x-molis-work-fragment": "artifact-workbench" } });
   assert.deepEqual([uncoded.status, uncoded.body], [500, { error: "读取失败", code: "actions.execution_failed" }]);
 });
 
@@ -310,8 +310,8 @@ test("the artifact edge answers by kind: a plugin that is off is 403, and the co
 test("the artifact edge keeps the original action refusal in its language and says it in the page's language otherwise", async t => {
   const failure: { current: unknown } = { current: new ActionError("actions.missing", "外部来源拒绝原文") };
   const edge = await artifactEdge(t, failure);
-  const english = await edge.send("GET", "/artifacts/a1/versions/1", { headers: { "x-molis-work-fragment": "artifact-workbench", "accept-language": "en" } });
-  const chinese = await edge.send("GET", "/artifacts/a1/versions/1", { headers: { "x-molis-work-fragment": "artifact-workbench" } });
+  const english = await edge.send("GET", artifactPath, { headers: { "x-molis-work-fragment": "artifact-workbench", "accept-language": "en" } });
+  const chinese = await edge.send("GET", artifactPath, { headers: { "x-molis-work-fragment": "artifact-workbench" } });
   assert.equal(chinese.body.error, "外部来源拒绝原文");
   assert.equal(english.body.error, "Couldn’t find this item. It may have been deleted or moved.");
   assert.equal(english.body.code, "actions.missing");
@@ -323,17 +323,17 @@ test("the artifact download's own missing-file message follows the request langu
     return { selected: null } as Output;
   });
   for (const [language, error] of [["zh", "这个版本没有可取回的文件"], ["en", "This version has no file to retrieve"]] as const) {
-    const answer = await edge.send("GET", "/api/artifacts/a1/versions/1/file", { headers: { "accept-language": language } });
+    const answer = await edge.send("GET", `/api${artifactPath}/file`, { headers: { "accept-language": language } });
     assert.deepEqual([answer.status, answer.body], [404, { code: "artifacts.file_missing", error }]);
   }
 });
 
 test("the 成果 browser's route failures carry a code and the status of their kind", async t => {
   const edge = await artifactEdge(t, { current: undefined });
-  const badVersion = await edge.send("GET", "/artifacts/a1/versions/0", { headers: { "x-molis-work-fragment": "artifact-workbench" } });
-  assert.deepEqual([badVersion.status, badVersion.body], [400, { error: "成果版本必须是正整数", code: "artifacts.reference_invalid" }]);
-  const badId = await edge.send("GET", "/artifacts/%E0%A4%A/versions/1", { headers: { "x-molis-work-fragment": "artifact-workbench" } });
-  assert.deepEqual([badId.status, badId.body], [400, { error: "成果 ID 编码无效", code: "artifacts.reference_invalid" }]);
+  const badVersion = await edge.send("GET", "/artifacts/versions/0", { headers: { "x-molis-work-fragment": "artifact-workbench" } });
+  assert.deepEqual([badVersion.status, badVersion.body], [400, { error: "成果版本编号无效", code: "artifacts.reference_invalid" }]);
+  const badId = await edge.send("GET", "/artifacts/versions/%E0%A4%A", { headers: { "x-molis-work-fragment": "artifact-workbench" } });
+  assert.deepEqual([badId.status, badId.body], [400, { error: "成果版本编号无效", code: "artifacts.reference_invalid" }]);
   const artifactsErrors = declared(artifactsModule, "artifactsErrors");
   assert.deepEqual(Object.keys(artifactsErrors).sort(), ["continue_unavailable", "file_missing", "reference_invalid", "version_not_found", "workspace_unconfirmed"]);
   const status = (reason: string) => actionHttpStatus(artifactsErrors[reason]!("x"));
@@ -484,6 +484,43 @@ test("the project-reference route answers by kind, and an escape that does not d
   assert.deepEqual([bad.status, bad.body.code], [400, "host.project_reference_invalid"]);
   failure.current = new Error("读取失败");
   assert.deepEqual([(await get("project%3A%2F%2Fa.md")).status], [500]);
+});
+
+// ---- 5b. The Host's error edge reads the generic and the input-mismatch sentences by their keys, never by their words --------------
+
+test("the Host edge tells the generic failure and a contract mismatch by the key they name, and an owner's sentence that reads the same is the owner's", async () => {
+  const kernel = await import("@molis-ai/molis-work-kernel");
+  const mismatch = (() => { try { kernel.assertActionInput({ type: "object" }, "not an object"); } catch (error) { return error; } assert.fail("refused"); })();
+  const cases: Record<string, (response: ServerResponse, request: IncomingMessage) => void> = {
+    // A plugin's body for a failure with nothing of its own to say, as it arrives from its process.
+    "/generic": (response) => { const { status, body } = actionErrorResponse("a thrown string"); hostModule.sendLocalWebJson(response, status, body); },
+    "/whole-input": (response, request) => hostModule.sendUnhandledWebError(response, mismatch, request),
+    "/owner-generic-words": (response) => hostModule.sendLocalWebJson(response, 500, { error: "能力执行失败", code: "actions.execution_failed" }),
+    "/owner-contract-words": (response) => hostModule.sendLocalWebJson(response, 400, { error: "输入不符合能力合同：标题还没写", code: "notes.invalid" }),
+  };
+  const server = await serveNativeHttp(async (request, response, url) => {
+    const handler = cases[url.pathname];
+    if (!handler) return false;
+    hostModule.runWithLocale((url.searchParams.get("locale") ?? "zh") as never, () => handler(response, request));
+    return true;
+  });
+  try {
+    const raw = (mismatch as Error).message;
+    for (const locale of ["zh", "en", "ja"] as const) {
+      const generic = await server.post(`/generic?locale=${locale}`, "{}");
+      assert.deepEqual([generic.status, generic.body.code, generic.body.text_key], [500, "actions.execution_failed", "common.error.internal"], locale);
+      assert.notEqual(generic.body.error, "能力执行失败", `${locale}: the generic sentence is read from its key`);
+      const whole = await server.post(`/whole-input?locale=${locale}`, "{}");
+      assert.deepEqual([whole.status, whole.body.code, whole.body.text_key], [400, "actions.input_invalid", "common.error.invalid"], locale);
+      assert.notEqual(whole.body.error, raw, `${locale}: the kernel's sentence is not shown, its key is`);
+    }
+    // The same words without the key: in Chinese they are the owner's sentence and are kept; in en/ja they are only the wrong language.
+    assert.equal((await server.post("/owner-generic-words?locale=zh", "{}")).body.error, "能力执行失败");
+    assert.equal((await server.post("/owner-contract-words?locale=zh", "{}")).body.error, "输入不符合能力合同：标题还没写");
+    assert.doesNotMatch(String((await server.post("/owner-contract-words?locale=en", "{}")).body.error), /\p{Script=Han}/u);
+  } finally {
+    await server.close();
+  }
 });
 
 // ---- 6. Nothing of the old shape is left -----------------------------------------------------------------------------

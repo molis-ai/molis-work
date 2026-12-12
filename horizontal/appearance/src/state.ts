@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS appearance_selection (id INTEGER PRIMARY KEY CHECK (i
 ` };
 
 function hasFields(value: unknown, required: readonly string[]): value is Record<string, unknown> {
-  return isRecord(value) && required.every(key => Object.hasOwn(value, key)) && Object.keys(value).every(key => required.includes(key));
+  return isRecord(value) && required.every(key => Object.hasOwn(value, key));
 }
 
 const positiveRevision = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value > 0;

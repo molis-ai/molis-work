@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {openWorker} from '../../scripts/bench-personal-sync/worker.mjs';
 import {discussionAuthority} from '../../apps/sync-worker/fixtures/team-im.mjs';
@@ -7,7 +6,7 @@ import {discussionAuthority} from '../../apps/sync-worker/fixtures/team-im.mjs';
 test('T6 team-memory requires an explicit publication, revalidates moderation, and sends body-free withdrawal to the other member', async t => {
   const origin = 'https://auth.example.test';
   const {state, teamAuth} = discussionAuthority();
-  const worker = await openWorker((input, init) => {
+  const worker = await openWorker(async (input, init) => {
     const req = new Request(input, init);
     if (new URL(req.url).pathname === '/api/v1/users/me') {
       return Response.json({data:{user:{userId:req.headers.get('Authorization').slice(7),issuer:origin},session:{applicationId:'work'}}});
@@ -15,9 +14,6 @@ test('T6 team-memory requires an explicit publication, revalidates moderation, a
     return teamAuth.member(req, Response);
   }, origin, 'work', {teamAuth});
   t.after(worker.close);
-  for (const migration of ['0003_team_memory.sql', '0005_team_memory_revision.sql']) {
-    worker.sql.exec(readFileSync(new URL('../migrations/' + migration, import.meta.url), 'utf8'));
-  }
   state.grants['work.memory.manage'].MEMBER = 'NONE';
   const call = async (member, route, data, tenant='team1') => {
     const result = await worker.request('https://sync.test/v1/team-memory' + route, {

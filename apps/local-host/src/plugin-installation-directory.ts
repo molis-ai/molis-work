@@ -1,7 +1,8 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstallationClient, PluginInstanceRecord, PluginManifest, PluginRuntimeRepository, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { assertCapturedPluginActionCurrent, currentPluginInvocation, SqlitePluginRuntimeReleaseArtifactRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { assertCapturedPluginActionCurrent, currentPluginInvocation, readInstalledManifest } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
+import { installedManifestMatches } from "./installed-stage-identity.js";
 import { installDatabaseOf, pluginInstallRecords } from "./plugin-install-records.js";
 import { pluginInstalledProjects } from "./plugin-installed-projects.js";
 import { PLUGINS_READ_PERMISSION } from "./plugin-service-permissions.js";
@@ -18,7 +19,7 @@ export function openPluginInstallationDirectory(db: PluginRuntimeDatabase, recor
   const view = (record: PluginInstanceRecord) => {
     const declared = declaredManifest(db, record);
     return { install_id: record.install_id, installation_generation: record.installation_generation, plugin_id: record.plugin_id,
-      version: record.version, publisher_id: record.publisher_id, name: declared?.name ?? record.plugin_id, state: record.state };
+      publisher_id: record.publisher_id, name: declared?.name ?? record.plugin_id, state: record.state };
   };
   const current = () => { if (!active) throw new ActionError("actions.forbidden", "插件安装目录已关闭"); };
   const client: InstallationDirectoryClient = Object.freeze({
@@ -28,12 +29,13 @@ export function openPluginInstallationDirectory(db: PluginRuntimeDatabase, recor
   return { client, dispose() { active = false; sources.delete(manifest); if (!sources.size) readers.delete(db); } };
 }
 
-/** The Manifest an installation was installed with: a running platform's, else its stored release. */
+/** The Manifest an installation was installed with: a running platform's, else its stored installation manifest. */
 function declaredManifest(given: PluginRuntimeDatabase, record: PluginInstanceRecord): PluginManifest | undefined {
-  // A partition keeps no installation of its own: its installations, and the builds they ran, are in the Home install table (batch 109).
+  // A partition keeps no installation of its own: its installations, and their manifests, are in the Home install table (batch 109).
   const db = installDatabaseOf(given) ?? given;
-  for (const read of readers.get(db) ?? []) { const candidate = read(record.plugin_id); if (candidate?.version === record.version) return candidate; }
-  return new SqlitePluginRuntimeReleaseArtifactRepository(db).get(record.plugin_id, record.publisher_signature, record.version, record.manifest_digest)?.manifest;
+  for (const read of readers.get(db) ?? []) { const candidate = read(record.plugin_id); if (installedManifestMatches(record, candidate)) return candidate; }
+  const stored = readInstalledManifest(db, record) ?? undefined;
+  return installedManifestMatches(record, stored) ? stored : undefined;
 }
 
 /** Every installation of a project that has not been uninstalled, each with the Manifest it was installed with (undefined when that cannot be read). */
@@ -50,18 +52,22 @@ export function installedPluginManifest(db: PluginRuntimeDatabase, install_id: s
   return record && manifest ? { record, manifest } : null;
 }
 
-/**
- * The Manifest of that plugin's installation in a project, else the Home's, for what its connection slots declare (S-71 provisional);
- * `null` when neither has it.
- */
+/** Read only the installation in the scope of this request. */
 export async function installedPluginManifestFor<Reference>(install_id: string, plugin_id: string,
-  home: { installation(id: string): PluginInstanceRecord | null; manifest(id: string): PluginManifest | undefined } | undefined,
-  inProject: (reference: Reference) => Promise<{ record: PluginInstanceRecord; manifest: PluginManifest } | null>, reference: Reference | undefined) {
-  const installed = reference === undefined ? null : await inProject(reference);
-  const homeRecord = installed ? null : home?.installation(install_id);
-  const manifest = installed ? installed.record.plugin_id === plugin_id ? installed.manifest : undefined
-    : homeRecord?.install_id === install_id && homeRecord.plugin_id === plugin_id ? home?.manifest(plugin_id) : undefined;
-  return manifest ?? null;
+  home: { installation(id: string): PluginInstanceRecord | null; manifestOf(id: string): PluginManifest | undefined } | undefined,
+  inProject: (reference: Reference) => Promise<{ record: PluginInstanceRecord; manifest: PluginManifest } | null>, reference: Reference | null | undefined) {
+  if (reference === null) return null;
+  let record: PluginInstanceRecord | null | undefined, manifest: PluginManifest | undefined;
+  if (reference === undefined) {
+    record = home?.installation(install_id);
+    if (record?.plugin_id === plugin_id) manifest = home?.manifestOf(plugin_id);
+  } else {
+    const installed = await inProject(reference);
+    record = installed?.record;
+    manifest = installed?.manifest;
+  }
+  return record?.install_id === install_id && record.plugin_id === plugin_id && record.state !== "uninstalled"
+    && installedManifestMatches(record, manifest) ? manifest : null;
 }
 
 /**
@@ -70,7 +76,7 @@ export async function installedPluginManifestFor<Reference>(install_id: string, 
  */
 export function pluginInstallationsFor(manifest: PluginManifest, context: PluginStartContext, projectId: string | null,
   source: InstallationDirectoryClient | undefined, assertActive: () => void, homeDirectory?: string): PluginInstallationClient | undefined {
-  if (!source || !manifest.permissions.some(item => item.permission === PLUGINS_READ_PERMISSION)) return undefined;
+  if (!source) return undefined;
   const check = () => {
     assertActive(); context.requireGrant(PLUGINS_READ_PERMISSION);
     const scope = currentPluginInvocation();

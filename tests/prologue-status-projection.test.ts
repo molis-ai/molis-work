@@ -1,19 +1,50 @@
+import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { PrologueAgentAdapter, type PrologueRuntimePort, type PrologueRestoredSession, type PrologueEvent } from "@molis-ai/molis-work-service-agent-host";
+import { applyUnknownCommandOutcomes, PrologueAgentAdapter, type PrologueRuntimePort, type PrologueEvent } from "@molis-ai/molis-work-service-agent-host";
+import type { AgentStepBoard } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 const owner = { project_id: "status-board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "status-install", actor_id: "person" };
 const frozen = { role_id: "reader", execution: "read-only" as const, model_id: "fixture", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null };
 const ref = { session_id: "status-session", runtime_id: "prologue" };
-type SavedRun = NonNullable<Awaited<ReturnType<NonNullable<PrologueRuntimePort["sessions"]["restore"]>>>>["runs"][number];
+type PrologueRestoredSession = NonNullable<Awaited<ReturnType<NonNullable<PrologueRuntimePort["sessions"]["restore"]>>>>;
+type SavedRun = PrologueRestoredSession["runs"][number];
 const savedFrozen: SavedRun["frozen"] = { ...frozen, workspace: "none" };
+
+test("command receipt fields survive restored reads and printed exit text cannot settle a plan", async () => {
+  const events: PrologueEvent[] = [];
+  for (const [id, name] of [["verified", "run-command"], ["background", "start-command"], ["lookalike", "run-command"]]) events.push(
+    { type: "tool-call", call: { id: id!, name: name! } },
+    { type: "command-receipt", callId: id! },
+    { type: "tool-result", callId: id!, name: name!, outcome: "returned", text: "exit 0\nprinted by the process" });
+  events.push({ type: "completed" });
+  const saved = { ref: { session_id: ref.session_id, run_id: "receipt-run" }, frozen: savedFrozen, task: "Check", started_at: "2026-12-10T00:00:00Z", terminal: true, events };
+  const adapter = new PrologueAgentAdapter({ modelConfiguration: async () => { throw new Error("passive read"); }, runtime: {
+    sessions: { create: async () => { throw new Error("unused"); }, restore: async () => ({ title: "Receipts", owner, runs: [saved] }) },
+    readCommandOutput: async (_session, command) => {
+      if (command.call_id === "lookalike") throw new Error("unreadable original receipt");
+      return { ref: command, command: "test", exit_code: command.call_id === "verified" ? 7 : null,
+        timed_out: command.call_id === "background", stdout: "exit 0", stderr: "", truncated: false };
+    }, startAgentRun: async () => { throw new Error("no dispatch"); }, shutdown: async () => {},
+  } });
+  try {
+    const run = await adapter.read(saved.ref);
+    assert.deepEqual(run.activity.map(item => item.command_end), [7, "timed-out", undefined]);
+    const board: AgentStepBoard = { taskboard_id: "receipt-board", plan: 1, version: 1, terminal: true,
+      nodes: [{ id: "checked", title: "Check", state: "succeeded", reports: [], story_points: 1, owner: { kind: "session", label: "This session" } }] };
+    const unknown = applyUnknownCommandOutcomes(run, board);
+    assert.equal(unknown.nodes[0]?.unknown_outcome, true);
+    const known = applyUnknownCommandOutcomes({ ...run, activity: run.activity.slice(0, 2) }, board);
+    assert.equal(known.nodes[0]?.unknown_outcome, undefined);
+  } finally { await adapter.close(); }
+});
 
 test("warm status reads the current phase after an asynchronous step board lookup", async () => {
   let emit: (event: PrologueEvent) => void = () => {};
   let enter!: () => void, release!: () => void;
   const entered = new Promise<void>(resolve => { enter = resolve; });
   const held = new Promise<void>(resolve => { release = resolve; });
-  const plan = { source: { artifact_id: "warm-plan", version: 1 }, title: "Plan", steps: [{ id: "step-1", title: "Read", acceptance: "Read the result" }] };
+  const plan = { source: { version_uuid: randomUUID() }, title: "Plan", steps: [{ id: "step-1", title: "Read", acceptance: "Read the result" }] };
   const adapter = new PrologueAgentAdapter({
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://fixture.invalid/messages", model: "fixture", credential_ref: "fixture" }),
     runtime: {
@@ -21,7 +52,7 @@ test("warm status reads the current phase after an asynchronous step board looku
       readStepBoard: async () => { enter(); await held; return undefined; },
       startAgentRun: async () => ({
         run: { ref: { id: "warm-run" }, subscribe: listener => { emit = listener; return () => {}; }, cancel: async () => {} },
-        control: { state: "running", stop: () => {}, pause: () => {}, resume: () => {}, steer: () => {}, subscribe: () => () => {} },
+        control: { state: "running", stop: () => {}, pause: () => {}, resume: () => {}, steer: async () => ({ steerId: "steer-1", replayed: false }), subscribe: () => () => {} },
       }),
       shutdown: async () => {},
     },
@@ -31,7 +62,7 @@ test("warm status reads the current phase after an asynchronous step board looku
     const session = await adapter.createSession({ ...owner, title: "Warm status", directory });
     await adapter.start({ ...owner, session, directory, task: "Read", role_id: "reader",
       role: { role_id: "reader", execution: "read-only", host_tools: ["board-read", "board-open", "board-report"], prompts: [] },
-      execution_plan: plan, text_materials: [{ material_id: "plan", title: plan.title, source_artifact_id: plan.source.artifact_id, source_version: 1, text: JSON.stringify(plan) }],
+      execution_plan: plan, text_materials: [{ material_id: "plan", title: plan.title, source_version_uuid: plan.source.version_uuid, text: JSON.stringify(plan) }],
     });
     const pending = adapter.readSessionStatus(session);
     await entered;
@@ -53,7 +84,7 @@ for (const scenario of [
 ] as const) {
   test(`cold status matches detail recovery: ${scenario.name}`, async () => {
     let restores = 0, starts = 0, modelReads = 0;
-    const run: PrologueRestoredSession["runs"][number] = { ref: { session_id: ref.session_id, run_id: "last" }, frozen, task: "saved task", started_at: "2026-09-30T00:00:00Z",
+    const run: PrologueRestoredSession["runs"][number] = { ref: { session_id: ref.session_id, run_id: "last" }, frozen: savedFrozen, task: "saved task", started_at: "2026-09-30T00:00:00Z",
       terminal: !("interrupted" in scenario), events: (scenario.events ?? []) as PrologueEvent[],
       ...("stop" in scenario ? { stop_intent: scenario.stop } : {}) };
     const saved: PrologueRestoredSession = { title: "原会话", owner, runs: scenario.events ? [run] : [],
@@ -80,7 +111,7 @@ for (const scenario of [
 
 test("status reads only the latest projection and keeps full history available on demand", async () => {
   let restores = 0;
-  const runs = Array.from({ length: 100 }, (_, i) => ({ ref: { session_id: ref.session_id, run_id: "run-" + i }, frozen,
+  const runs = Array.from({ length: 100 }, (_, i) => ({ ref: { session_id: ref.session_id, run_id: "run-" + i }, frozen: savedFrozen,
     task: "历史 " + i, started_at: "2026-09-30T00:00:00Z", terminal: true,
     events: [{ type: "text-delta", text: "保存的正文 " + i }, { type: "completed" }] as PrologueEvent[] }));
   const adapter = new PrologueAgentAdapter({ modelConfiguration: async () => { throw new Error("passive read"); }, runtime: {

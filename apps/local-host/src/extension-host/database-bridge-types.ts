@@ -17,6 +17,8 @@ export interface ExtensionHostDatabaseBridge {
 
 /** One open transaction, as the plugin's body is handed it. Every member is refused once it committed or rolled back. */
 export interface ExtensionHostTransaction {
+  /** Opaque Host-issued token identifying this live transaction handle for `joinPluginTransaction` (`contextLedger.join`, `sync.retain`). */
+  readonly token: string;
   readonly get: (sql: string, parameters?: readonly unknown[]) => Row | null;
   readonly all: (sql: string, parameters?: readonly unknown[]) => Row[];
   readonly run: (sql: string, parameters?: readonly unknown[]) => { changes: number | bigint };

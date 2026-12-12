@@ -15,7 +15,9 @@ import {
   createVcsInstall, createVcsReadClient, createVcsWriteClient, planVcsRun, pluginVcsFor, readKeptPackage, spawnVcsProcess,
   type VcsDirectoryPort, type VcsProcessPort, type VcsProcessRequest, type VcsReadCall, type VcsReviewBinding,
 } from "@molis-ai/molis-work-app-local-host";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
+import { runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginVcsClient, PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 
@@ -53,7 +55,7 @@ const review = (files: ReadonlyArray<{ path: string; before_text: string | null;
 });
 
 let shared: Promise<Fixture> | undefined;
-/** One set of repositories for the whole file: the output, an input, a parent repository, a pointer elsewhere, a link and a moved work tree. */
+/** One set of repositories for the whole file: a read-write folder, a read-only one, a parent repository, a pointer elsewhere, a link and a moved work tree. */
 function fixture(): Promise<Fixture> {
   shared ??= (async () => {
     const root = await realpath(await mkdtemp(path.join(tmpdir(), "vcs-scope-")));
@@ -72,16 +74,16 @@ function fixture(): Promise<Fixture> {
     // The person's own global and system configuration, named in their login environment (decision 96).
     await writeFile(path.join(root, "person.gitconfig"), "[user]\n\tname = Person\n\temail = person@example.invalid\n");
     await writeFile(path.join(root, "person-system.gitconfig"), "");
-    const folders: Record<string, { path: string; output: boolean }> = {
-      out: { path: out, output: true }, in: { path: input, output: false }, child: { path: path.join(parent, "child"), output: false },
-      ptr: { path: path.join(projects, "ptr"), output: false }, link: { path: path.join(projects, "link"), output: false }, moved: { path: moved, output: false },
+    const folders: Record<string, { path: string; writable: boolean }> = {
+      out: { path: out, writable: true }, in: { path: input, writable: false }, child: { path: path.join(parent, "child"), writable: false },
+      ptr: { path: path.join(projects, "ptr"), writable: false }, link: { path: path.join(projects, "link"), writable: false }, moved: { path: moved, writable: false },
     };
-    // The directory library as the Host's catalog answers it: an unknown folder is not the project's, an input is refused for writing.
+    // The directory library as the Host's catalog answers it: an unknown folder is not the project's, a read-only one is refused for writing.
     const directories: VcsDirectoryPort = {
       async workspace(projectId, workspaceId, mode) {
         const folder = projectId === "p1" ? folders[workspaceId] : undefined;
         if (!folder) throw new ActionError("projects.directory_revoked", "not this project's folder");
-        if (mode === "write" && !folder.output) throw new ActionError("projects.directory_input_only", "input only", { details: { workspace_id: workspaceId } });
+        if (mode === "write" && !folder.writable) throw new ActionError("projects.directory_read_only", "read-only", { details: { workspace_id: workspaceId } });
         return folder;
       },
     };
@@ -125,19 +127,40 @@ async function refused(f: Fixture, run: () => Promise<unknown>, code: string | R
 
 const status = { program: "git", args: ["status", "--porcelain=v1", "-z"], directory: { workspace_id: "out" } } as const;
 
-test("S-git-plugin-command-scope ① an installed package declaring vcs and a call without vcs:run are refused, and nothing starts", async () => {
+test("S-git-plugin-command-scope ① an installed package may declare vcs; a call without vcs:run, or once the person took the allow back, is refused, and nothing starts", async () => {
   const f = await fixture();
-  const manifest: PluginManifest = { plugin_uuid: "6a9860a3-0147-470a-b12d-2e70e7902a7a", version: "1.0.0", name: "probe", kind: "app",
-    publisher: { publisher_id: "example", signature: "probe" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+  const manifest: PluginManifest = { plugin_uuid: "6a9860a3-0147-470a-b12d-2e70e7902a7a", name: "probe", kind: "app",
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: [{ permission: "vcs:run", reason: "probe" }], vcs: { programs: ["git"] },
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } };
-  // A package, whoever made it: refused at the install preview, before anything of the install is written.
-  assert.throws(() => readKeptPackage({ manifest: manifest as never, files: [] }), (error: unknown) => (error as { code?: string }).code === "plugin.declaration_invalid" && /vcs/u.test((error as Error).message));
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } };
+  // Any package may use Git (user decision 130): the install preview reads it, and the person agrees to it there as its own line. Was: refused.
+  // (This bare package lacks its files, so the reader stops on those; what is checked is that Git is no reason to stop.)
+  try { readKeptPackage({ manifest: manifest as never, files: [] }); } catch (error) { assert.doesNotMatch(String((error as Error).message), /vcs|版本控制/u); }
   const context = { install_id: "i", plugin_id: manifest.plugin_uuid, installation_generation: "1", grants: ["vcs:run"], requireGrant: () => {} } as Partial<PluginStartContext> as PluginStartContext;
-  const host = { home: f.root, manifest, context, project_id: "p1", assertActive: () => {}, process: f.process };
+  // The person's lasting allow of vcs:run, as the Host's permission service keeps it; `allowed` false is the person taking it back.
+  const allow = { allowed: true };
+  const storedAllows = () => ({ whileAllowed: () => { if (!allow.allowed) throw new ActionError("plugin.grant_denied", "插件没有 vcs:run 授权"); return () => {}; }, end() {}, close() {} });
+  const host = { home: f.root, manifest, context, project_id: "p1", assertActive: () => {}, process: f.process, storedAllows };
   // No `vcs:run` and no `vcs`: no service at all; `vcs` without the permission is a declaration error.
   assert.equal(pluginVcsFor({ ...host, manifest: { ...manifest, permissions: [], vcs: undefined } as PluginManifest }), undefined);
   assert.throws(() => pluginVcsFor({ ...host, manifest: { ...manifest, permissions: [] } as PluginManifest }), (error: unknown) => (error as { code?: string }).code === "plugin.declaration_invalid");
+  // `vcs:run` alone (batch 113 #2627, coordinator ruling 12-05, not the user's words; was: a declaration error): the plugin drives actions
+  // that run git, such as Git's, on its holding, and gets no service of its own to run git or gh.
+  assert.equal(pluginVcsFor({ ...host, manifest: { ...manifest, vcs: undefined } as PluginManifest }), undefined);
+  // The running action names vcs:run itself (batch 113 #2627 security review, coordinator ruling 12-05, not the user's words): an action of
+  // the plugin that does not is refused with vcs.not_given before anything starts, so its callers cannot run git on the plugin's holding.
+  const own = pluginVcsFor(host)!;
+  try {
+    const running = (permissions: string[]) => runInPluginAction({ install_id: "i", installation_generation: "1", caller: { actor_id: "web-user", project_id: "p1", permissions, audience: "user",
+      principal: { kind: "human", entry: "workbench" }, signal: new AbortController().signal, beforeEffect: async () => {} } as ActionExecutionContext,
+      definition: createActionDefinition("probe.read", "query", { title: "read", description: "read", scope: "project", audiences: ["user"], permissions, subject_kinds: [],
+        input_schema: { type: "object" }, output_schema: { type: "object" } }) }, () => own.client.run(status));
+    await refused(f, async () => running(["workspace:read"]), "vcs.not_given", "an action that does not name vcs:run");
+    // The person took the allow back: the next run is refused before any process (user decision 130, C-09).
+    allow.allowed = false;
+    await refused(f, async () => running(["vcs:run"]), "vcs.not_given", "an action naming vcs:run, once the person took the allow back");
+    allow.allowed = true;
+  } finally { await own.dispose(); }
   // An owned installation whose grant was withdrawn: every call is refused before any process.
   f.state.granted = false;
   try { await refused(f, () => f.read.run(status), "vcs.not_given"); } finally { f.state.granted = true; }
@@ -206,8 +229,24 @@ test("S-git-plugin-command-scope ③ --output, -o, --show-token, -t, --body-file
 test("S-git-plugin-command-scope ③ a pull request's title and description attached with = are the person's words even when they start with -, and an option name still is not", () => {
   const plan = (...extra: string[]) => planVcsRun({ program: "gh", args: ["pr", "create", ...extra], hasScratchIndex: false }, "write", new Set(["gh"] as const));
   assert.deepEqual(plan("--title=- fix the parser", "--body=- first\n- second").argv, ["pr", "create", "--title=- fix the parser", "--body=- first\n- second"]);
+  const description = "- 原因  和细节\r\n".repeat(2_000) + "最后一行 🟢";
+  assert.equal(plan("--title=t", `--body=${description}`).argv.at(-1), `--body=${description}`);
+  assert.throws(() => plan("--title=t", `--body=${description.repeat(2)}`), { code: "vcs.args_too_large" });
+  assert.throws(() => plan(`--title=${description}`), { code: "vcs.args_too_large" });
+  assert.throws(() => plan("--title=t", `--body=${description}`, "--body=another"), { code: "vcs.option_not_allowed" });
   assert.throws(() => plan("--title=t", "--body", "-x"), (error: ActionError) => error.code.startsWith("vcs."), "a separate value is still read as an option");
   assert.throws(() => plan("--title="), (error: ActionError) => error.code.startsWith("vcs."), "a pull request needs a title");
+});
+
+test("S-git-plugin-command-scope ② decision 91: commit takes --cleanup=verbatim and no other cleanup mode or form", () => {
+  const plan = (...args: string[]) => planVcsRun({ program: "git", args: ["commit", ...args], stdin: "m", hasScratchIndex: false }, "write", new Set(["git"] as const));
+  assert.deepEqual(plan("-F", "-").argv, ["commit", "-F", "-"]);
+  assert.deepEqual(plan("--cleanup=verbatim", "-F", "-").argv, ["commit", "--cleanup=verbatim", "-F", "-"]);
+  assert.deepEqual(plan("-F", "-", "--cleanup=verbatim").argv, ["commit", "-F", "-", "--cleanup=verbatim"]);
+  for (const args of [["--cleanup=strip", "-F", "-"], ["--cleanup=scissors", "-F", "-"], ["--cleanup=whitespace", "-F", "-"], ["--cleanup=default", "-F", "-"],
+    ["--cleanup=", "-F", "-"], ["--cleanup", "verbatim", "-F", "-"], ["--cleanup=verbatim", "--cleanup=verbatim", "-F", "-"], ["--cleanup=verbatim"]]) {
+    assert.throws(() => plan(...args), (error: ActionError) => error.code.startsWith("vcs."), args.join(" "));
+  }
 });
 
 test("S-git-plugin-command-scope ④ directories outside what the call may use are refused: unknown, input for writing, outside the derived area, .., links", async () => {
@@ -215,7 +254,7 @@ test("S-git-plugin-command-scope ④ directories outside what the call may use a
   const w = f.writer();
   await refused(f, () => f.read.run({ ...status, directory: { workspace_id: "nope" } }), "projects.directory_revoked", "unknown folder");
   await refused(f, () => w.run({ program: "git", args: ["commit", "-F", "-"], directory: { workspace_id: "in" }, stdin: "m" }), "vcs.directory_denied", "write outside the review's folder");
-  await refused(f, () => f.writer({ workspace_id: "in" }).run({ program: "git", args: ["commit", "-F", "-"], directory: { workspace_id: "in" }, stdin: "m" }), "projects.directory_input_only", "input folder for writing");
+  await refused(f, () => f.writer({ workspace_id: "in" }).run({ program: "git", args: ["commit", "-F", "-"], directory: { workspace_id: "in" }, stdin: "m" }), "projects.directory_read_only", "read-only folder for writing");
   await refused(f, () => f.read.run({ ...status, directory: { workspace_id: "out", derived: "../x" } }), "vcs.directory_denied", "derived name with ..");
   await refused(f, () => f.read.run({ ...status, directory: { workspace_id: "out", derived: "never-made" } }), "vcs.directory_denied", "derived directory not allocated");
   await refused(f, () => f.read.run({ program: "git", args: ["ls-files", "--", "../b.txt"], directory: { workspace_id: "out" } }), "vcs.path_invalid", "path with ..");
@@ -232,7 +271,7 @@ test("S-git-plugin-command-scope ⑤ a parent repository and a .git pointer else
   await refused(f, () => f.read.run({ ...status, directory: { workspace_id: "child" } }), "vcs.not_a_repository", "a folder inside another repository");
   await refused(f, () => f.read.run({ ...status, directory: { workspace_id: "ptr" } }), "vcs.parent_repository", ".git pointing elsewhere");
   await refused(f, () => f.read.run({ ...status, directory: { workspace_id: "moved" } }), /^vcs\.(parent_repository|not_a_repository)$/u, "core.worktree moving the work tree");
-  // The control: an allocated derived work tree whose .git names the output's worktrees and is named back.
+  // The control: an allocated derived work tree whose .git names the read-write folder's worktrees and is named back.
   const w = f.writer();
   const derived = await w.allocate({ workspace_id: "out", name: "w1" });
   assert.deepEqual(derived, { workspace_id: "out", derived: "w1" });
@@ -244,7 +283,15 @@ test("S-git-plugin-command-scope ⑤ a parent repository and a .git pointer else
   assert.equal(inDerived.exit_code, 0, inDerived.stderr);
   assert.equal(f.runs(), before + 1);
   // A directory in the namespace whose .git names another repository is not a derived work tree.
-  const namespace = path.dirname((await realpath(f.requests.filter(request => request.purpose === "run").at(-1)!.cwd)));
+  const checkout = await realpath(f.requests.filter(request => request.purpose === "run").at(-1)!.cwd);
+  const sample = "予算\n".repeat(160_000), bytes = Buffer.byteLength(sample);
+  await writeFile(path.join(checkout, "long.txt"), sample);
+  const input = { directory: derived, path: "long.txt" };
+  assert.equal((await f.read.readFile({ ...input, max_bytes: bytes })).text, sample);
+  await assert.rejects(f.read.readFile({ ...input, max_bytes: bytes - 1 }), { code: "vcs.output_too_large" });
+  await writeFile(path.join(checkout, "other.bin"), Buffer.from([0]));
+  await assert.rejects(f.read.readFile({ directory: derived, path: "other.bin" }), { code: "vcs.file_invalid" });
+  const namespace = path.dirname(checkout);
   await mkdir(path.join(namespace, "w2"));
   await writeFile(path.join(namespace, "w2", ".git"), `gitdir: ${path.join(f.root, "projects", "in", ".git")}\n`);
   await refused(f, () => f.read.run({ ...status, directory: { workspace_id: "out", derived: "w2" } }), "vcs.parent_repository", "derived .git elsewhere");
@@ -354,6 +401,13 @@ test("S-git-plugin-command-scope ⑧ S-53 signature placeholders, a plugin's own
   assert.ok(!Object.values(f.requests.at(-1)!.env).includes(INHERITED_HOOKS), "a write does not inherit core.hooksPath either");
   const author = await f.read.run({ program: "git", args: ["log", "-1", "--format=%ae"], directory: dir });
   assert.equal(author.stdout.trim(), "person@example.invalid");
+  // Decision 91: with --cleanup=verbatim the commit keeps the person's message as written, its spaces and blank lines included.
+  await writeFile(path.join(f.out, "verbatim.txt"), "v\n");
+  await git(f.out, "add", "verbatim.txt");
+  const message = "keep the spaces  \n\n\n# and this line\nend  ";
+  const verbatim = await f.writer().run({ program: "git", args: ["commit", "--cleanup=verbatim", "-F", "-"], directory: dir, stdin: message });
+  assert.equal(verbatim.exit_code, 0, verbatim.stderr);
+  assert.ok((await f.read.run({ program: "git", args: ["log", "-1", "--format=%B"], directory: dir })).stdout.startsWith(message));
 });
 
 test("S-git-plugin-command-scope ⑨ S-11 writeReviewedFiles and publishIndex refuse what the review did not name, changed files, links, .git paths and a busy or moved index, leaving disk and index unchanged", async () => {
@@ -377,7 +431,7 @@ test("S-git-plugin-command-scope ⑨ S-11 writeReviewedFiles and publishIndex re
   await refused(f, () => w.writeReviewedFiles({ directory: dir, files: [file(), { path: "linkdir/x.txt", before_fingerprint: null, after_text: "x\n", after_mode: "100644" }] }), "vcs.link_refused", "link on the path");
   assert.equal(await lstat(path.join(f.root, "elsewhere", "x.txt")).catch(() => null), null);
   await rm(path.join(f.out, "linkdir"));
-  // A derived directory is not the output: reviewed writes go only to the review's own folder.
+  // A derived directory is not the folder itself: reviewed writes go only to the review's own folder.
   await refused(f, () => w.writeReviewedFiles({ directory: { workspace_id: "out", derived: "w1" }, files: [file()] }), /^vcs\.directory_denied$/u, "derived directory");
   assert.equal(await disk(), before, "the disk is unchanged");
 
@@ -508,7 +562,7 @@ async function vetFixture(t: { after(fn: () => Promise<void> | void): void }, op
     plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", install_id: "vet-1", project_id: "p1", programs: ["git"], tempRoot: temp, environment,
     directories: { async workspace(_project, id) {
       if (!folders[id]) throw new ActionError("projects.directory_revoked", "not this project's folder");
-      return { path: folders[id]!, output: true };
+      return { path: folders[id]!, writable: true };
     } },
     process: request => {
       requests.push(request);
@@ -571,7 +625,7 @@ test("S-53 S-git-plugin-command-scope ⑤ the two checks run once per call and p
   client = v.call();
   await client.run(v.diff);
   assert.equal(await v.cost(() => client.run({ ...v.diff, directory: { workspace_id: "other" } })), one, "another folder");
-  // A derived folder of the same output is a place of its own.
+  // A derived folder of the same read-write folder is a place of its own.
   const w = v.writer();
   const derived = await w.allocate({ workspace_id: "repo", name: "w1" });
   const head = (await git(v.repo, "rev-parse", "HEAD")).trim();
@@ -703,7 +757,7 @@ test("S-53 asking where Git keeps its configuration fails without a temporary di
   await mkdir(temp);
   const install = createVcsInstall({
     plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", install_id: "vet-2", project_id: "p1", programs: ["git"], tempRoot: temp, environment: { ...cleanEnv, HOME: v.home },
-    directories: { async workspace() { return { path: v.repo, output: true }; } }, process: spawnVcsProcess, assertInstall: () => {},
+    directories: { async workspace() { return { path: v.repo, writable: true }; } }, process: spawnVcsProcess, assertInstall: () => {},
   });
   t.after(() => install.dispose());
   const unhandled: unknown[] = [];
@@ -717,11 +771,57 @@ test("S-53 asking where Git keeps its configuration fails without a temporary di
   assert.equal(await client.available("git"), true);
   await rm(temp, { recursive: true });
   const before = (await readdir(v.root)).length;
-  await assert.rejects(() => client.run(v.diff));
+  await assert.rejects(() => client.run(v.diff), { code: "ENOENT" });
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(unhandled, [], "no rejection left unhandled");
   assert.equal((await readdir(v.root)).length, before, "nothing made in its place");
   await mkdir(temp);
   const again = await client.run(v.diff);
   assert.equal(again.exit_code, 0, again.stderr);
+});
+
+test("D8 VCS processes run without platform wall-clock timeouts and still terminate immediately on AbortSignal cancellation", async t => {
+  const v = await vetFixture(t);
+  const seen: VcsProcessRequest[] = [];
+  const install = createVcsInstall({
+    plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", install_id: "i-d8-vcs", project_id: "p1", programs: ["git"], environment: { ...cleanEnv, HOME: v.home },
+    directories: { async workspace() { return { path: v.repo, writable: true }; } },
+    process: request => { seen.push(request); return spawnVcsProcess(request); },
+    assertInstall: () => {},
+  });
+  t.after(() => install.dispose());
+  const bound: VcsReadCall = { project_id: "p1", origin: { kind: "background", entry: "background", actor_id: "plugin:920e5488-c8d1-41dc-a336-5bcfd3581a69", project_id: "p1" },
+    check: () => {}, beforeEffect: async () => {}, open: () => true };
+  const client = createVcsReadClient(install, () => bound);
+  const result = await client.run(v.diff);
+  assert.equal(result.exit_code, 0, result.stderr);
+  assert.ok(seen.length > 0 && seen.every(req => req.timeout_ms === undefined), "no platform 10s/120s timeout_ms is imposed on VCS probes or runs");
+
+  // Cooperative AbortSignal cancellation still terminates a long-running child process cleanly.
+  const cancel = new AbortController();
+  const pending = spawnVcsProcess({
+    program: process.execPath as never, argv: ["-e", "setInterval(() => {}, 1000)"], cwd: v.repo, env: {}, purpose: "run", signal: cancel.signal,
+  });
+  setTimeout(() => cancel.abort(new Error("user cancelled vcs")), 20);
+  await assert.rejects(pending, { code: "vcs.cancelled" });
+});
+
+test("BL removal executor binds target and data loss to the exact approved review", async () => {
+  const f = await fixture(), creator = f.writer(), directory = { workspace_id: "out" };
+  const head = (await git(f.out, "rev-parse", "HEAD")).trim();
+  for (const name of ["remove-approved", "remove-other"]) {
+    await creator.allocate({ workspace_id: "out", name });
+    const added = await creator.run({ program: "git", args: ["worktree", "add", "-b", name, name, head], directory, presets: ["no-hooks"] });
+    assert.equal(added.exit_code, 0, added.stderr);
+  }
+  const command = (name: string, force = true) => ({ program: "git" as const, args: ["worktree", "remove", ...(force ? ["--force"] : []), "--", name], directory });
+  await refused(f, () => f.writer().run(command("remove-approved")), "vcs.outside_review", "ordinary review cannot remove a tree");
+  const approved = f.writer({ remove_derived: { name: "remove-approved", discard_changes: true } });
+  await refused(f, () => approved.run(command("remove-other")), "vcs.outside_review", "another same-installation tree is not approved");
+  const cleanOnly = f.writer({ remove_derived: { name: "remove-approved", discard_changes: false } });
+  await refused(f, () => cleanOnly.run(command("remove-approved")), "vcs.outside_review", "clean removal is not approval to discard contents");
+  const result = await approved.run(command("remove-approved")); assert.equal(result.exit_code, 0, result.stderr);
+  const listed = await f.read.run({ program: "git", args: ["worktree", "list", "--porcelain"], directory });
+  assert.ok(listed.stdout.includes("remove-other")); assert.ok(!listed.stdout.includes("remove-approved"));
+  await Promise.all([creator.close(), approved.close(), cleanOnly.close()]);
 });

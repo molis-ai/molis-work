@@ -4,7 +4,7 @@ import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contra
 import { connectorRecordActions, CONNECTOR_RECORDS_READ, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { openTestHome } from "./fixtures/test-home.js";
 
-const caller: ActionCallContext = { actor_id: "assistant:records", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_RECORDS_READ] };
+const caller: ActionCallContext = { actor_id: "assistant:records", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_RECORDS_READ, "connections:use"] };
 const reply = (value: unknown) => new Response(JSON.stringify(value), { headers: { "content-type": "application/json", "x-oauth-scopes": "read:user, notifications" } });
 
 test("ASC-03 ASC-04 ASC-07: the assistant reads the selected account's real provider records, with a separate content grant", async t => {
@@ -61,7 +61,7 @@ test("ASC-16 ASC-25: stopping a connection aborts its pending record read even i
     });
   });
   const pending = home.host.homeActionClient().invoke(caller, connectorRecordActions.read, { connection_id: selected.connection_id });
-  const rejected = assert.rejects(pending);
+  const rejected = assert.rejects(pending, { code: "connector.request.changed" });
   await entered.promise;
   withConnectorConnections(home.home, store => { store.setEnabled(selected.connection_id, false); store.setEnabled(selected.connection_id, true); });
   await rejected;

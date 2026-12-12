@@ -1,5 +1,4 @@
-import { createSyncJsonContent, syncTupleLocation } from "@molis-ai/molis-work-plugin-sdk";
-import type { PartitionSyncContext, PluginSyncBinding, PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginSyncCollectionDefinition, SyncPortableRow } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { riskErrors } from "./error.js";
 import { RISK_EDIT_FIELDS, RISK_EVENT_KINDS, RISK_LEVELS, RISK_STATUSES } from "./model.js";
@@ -14,7 +13,10 @@ const tracking: PluginSyncCollectionDefinition["tracking"] = [{ table: "risk_ite
   revision: { table: "risk_editor_versions", key: [{ column: "risk_id", rowColumn: "risk_id" }], column: "revision", rowColumn: "revision" } }];
 
 export const riskSync: PluginSyncDeclaration = { protocol_version: 1, collections: [
-  { id: collection, title: "项目风险", schema_version: 1, requires: [], tracking },
+  // R8 owner catalog. The collection declares its keys, conflict rule and supported activation here.
+  { id: collection,
+    adapter: { projection: "owner", conflict: "keep-both", availability: "passive", location: { surface: "risk", project: true, record: 2 } },
+    title: "项目风险", schema_version: 1, requires: [], tracking },
 ] };
 
 function requireValue(value: unknown): asserts value {
@@ -140,15 +142,4 @@ export function riskCollection(projectId: string): PluginSyncCollectionDefinitio
       },
     };
   } };
-}
-
-/**
- * Risk's only sync path: the passive one (`partitionSync`), which opens the library per operation. Its `start()` returns no `sync`
- * on purpose, unlike Todo or Issues: Risk keeps no running replica of its own, so there is nothing for a live binding to add.
- */
-export function riskSyncBindings(context: PartitionSyncContext): PluginSyncBinding[] {
-  const scope = context.sync, service = context.services?.sync, projectId = context.project_id;
-  if (!scope || !service || !projectId) return [];
-  return [{ collection_id: collection, replica: service.collection(collection, riskCollection(projectId)),
-    content: createSyncJsonContent({ spaceId: scope.spaceId, authorize: scope.assertActive }), locate: syncTupleLocation("risk", true, 2) }];
 }

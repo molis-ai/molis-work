@@ -31,12 +31,9 @@ export interface GoalEventStateCore {
     goal: GoalRecord,
     actorId: string,
     actorKind: "user" | "runtime" | null,
-    title: string,
     payload: GoalEventSystemPayload,
   ): GoalSystemWorkEventRecord;
   requireOwnedWritable(projectId: string, goalId: string): GoalRecord;
   /** The scope as named, each event, concern and requirement checked to be this Goal's; a requirement by the platform's `reading`. */
   requireLocalScope(goal: GoalRecord, raw: Partial<GoalEventScope> | undefined, reading: GoalAcceptanceReading | undefined): GoalEventScope;
-  assertConfigVersion(goal: GoalRecord, expected: number): void;
-  assertAgreementVersion(goal: GoalRecord, expected: number, code: "goals.event_closure.stale_version" | "goals.event_agreement.stale_version"): void;
 }

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { characterActionClient } from "../apps/workbench/src/browser/characters/action-client.ts";
 import { installTextForTest, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -83,14 +84,14 @@ test("BCRC-02 current action controls keep the exact draft choice when the catal
   t.after(() => { restore(); Reflect.deleteProperty(globalThis, "t"); });
 
   const { q, inherit, field, list, status, refresh } = actionParts();
-  const chosen = { capability_id: "generated.82933d7e.notes.add", version: 1, provider_id: "plugin:x" };
+  const chosen = { capability_id: "generated.82933d7e.notes.add", provider_id: "plugin:x" };
   const entry = {
-    capability_id: chosen.capability_id, version: 1,
+    capability_id: chosen.capability_id, 
     action: { title: "添加笔记", description: "在当前项目添加笔记", audiences: ["agent"] },
     provider: { provider_id: "plugin:x", title: "校验笔记插件" },
     availability: { available: true, reason: "" },
   };
-  const alternatives = [{ ...entry, version: 2 }, { ...entry, provider: { provider_id: "plugin:y", title: "另一安装" } }];
+  const alternatives = [{ ...entry, capability_id: "generated.82933d7e.notes.other" }, { ...entry, provider: { provider_id: "plugin:y", title: "另一安装" } }];
   let actions = [...alternatives, entry];
   let readError: Error | undefined;
   const requests: string[][] = [];
@@ -113,7 +114,7 @@ test("BCRC-02 current action controls keep the exact draft choice when the catal
   await view.refresh();
   assert.deepEqual(view.value(), [chosen]);
   assert.deepEqual(list.querySelectorAll("input").map(input => input.checked), [false, false, true]);
-  assert.equal(view.describe([chosen]), "添加笔记 · v1 · 校验笔记插件");
+  assert.equal(view.describe([chosen]), "添加笔记 · 校验笔记插件");
 
   actions = alternatives;
   await view.refresh();
@@ -122,7 +123,7 @@ test("BCRC-02 current action controls keep the exact draft choice when the catal
   assert.equal(unavailable.checked, true);
   assert.equal(unavailable.dataset.available, "false");
   assert.match(list.children.at(-1)?.children[1]?.textContent ?? "", /原能力、版本或授权不可用/);
-  assert.equal(view.describe([chosen]), chosen.capability_id + " · v1 · plugin:x");
+  assert.equal(view.describe([chosen]), chosen.capability_id + " · plugin:x");
 
   view.controls(true);
   assert.equal(inherit.disabled, true);
@@ -138,4 +139,11 @@ test("BCRC-02 current action controls keep the exact draft choice when the catal
   assert.deepEqual(status.children.map(child => child.textContent), ["读取动作失败，已有选择保持。", "目录暂时不可用"], "the failure says the choice is kept, then the original reason");
   assert.equal(refresh.disabled, false);
   assert.deepEqual(requests, [["GET", "/actions"], ["GET", "/actions"], ["GET", "/actions"]]);
+});
+
+// D-16 (12 assets): stopping a character asks nothing first; a role change offers Undo.
+test("D-16 characters: the compiled client has no two-step stop question and offers undo", () => {
+  const charsBundle = readFileSync(new URL("../apps/workbench/dist/characters-client.js", import.meta.url), "utf8");
+  assert.doesNotMatch(charsBundle, /stop-ask|stopAsk|stopQuestion/);
+  assert.match(charsBundle, /rolesUndo/);
 });

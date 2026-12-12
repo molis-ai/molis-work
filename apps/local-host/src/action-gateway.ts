@@ -6,17 +6,11 @@ import { createMcpClientProof } from "./mcp-client-credentials.js";
 import { ActionError, type ActionClient, type ActionCallContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { currentCallId, markCallRecorded, newCallId } from "@molis-ai/molis-work-kernel";
 import { actionErrorFromResponse } from "@molis-ai/molis-work-plugin-sdk";
-import { postToResidentHost, residentHostOrigin, type ResidentHostAnswer } from "./resident-host-request.js";
+import { modelUncertainDelivery, postToResidentHost, residentHostOrigin, type ResidentHostAnswer } from "./resident-host-request.js";
 
+/** The resident Host's one internal loopback address; every forwarding process names what it asks for in `operation` (header and body). */
 export const ACTION_GATEWAY_PATH = "/api/internal/action-service";
-export { actionGatewayHomeId } from "./action-gateway-identity.js";
-
-const CALL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-/**
- * The one shape of an operation's number the gateway takes: a UUID as `newCallId` writes it. An invocation carries the number of the
- * forwarding process's operation (a tool call); a discovery is no operation and carries none. The number names no one and grants nothing.
- */
-export const isGatewayCallId = (value: unknown): value is string => typeof value === "string" && CALL_ID.test(value);
+export { ACTION_GATEWAY_OPERATION_HEADER, ACTION_GATEWAY_OPERATIONS, actionGatewayHomeId, type ActionGatewayOperation } from "./action-gateway-identity.js";
 
 /**
  * A transport, not an execution fallback. Invocation failures are never retried here. The request itself is the one POST
@@ -45,7 +39,7 @@ export class LocalActionGatewayClient implements ActionClient {
     const reply = await this.request({
       operation: "discoverOne",
       ...(expectedInstance ? { instance_id: expectedInstance } : {}),
-      capability: { capability_id: reference.capability_id, version: reference.version, ...(reference.provider_id ? { provider_id: reference.provider_id } : {}) },
+      capability: { capability_id: reference.capability_id, ...(reference.provider_id ? { provider_id: reference.provider_id } : {}) },
     }, caller);
     if (typeof reply.instance_id !== "string" || !(reply.action === null || (reply.action && typeof reply.action === "object" && !Array.isArray(reply.action)))) {
       throw new ActionError("actions.transport_invalid", "系统动作响应无效");
@@ -64,9 +58,18 @@ export class LocalActionGatewayClient implements ActionClient {
     caller.signal?.throwIfAborted();
     const callId = caller.call_id ?? currentCallId() ?? newCallId();
     const reply = await this.request({ operation: "invoke", instance_id: instance, call_id: callId,
-      capability: { capability_id: reference.capability_id, version: reference.version, ...(reference.provider_id ? { provider_id: reference.provider_id } : {}) }, input }, caller, callId);
+      capability: { capability_id: reference.capability_id, ...(reference.provider_id ? { provider_id: reference.provider_id } : {}) }, input }, caller, callId);
     if (reply.instance_id !== instance) throw new ActionError("actions.host_replaced", "系统服务已更换，请重新发现；不会重发原调用");
     return reply.result as Output;
+  }
+  /** Only a refusal may be returned for an unlisted tool. The resident Host checks the client's current grant. */
+  async refuseUnlistedTool(caller: ActionCallContext, name: string, pinned?: ActionReference): Promise<void> {
+    this.checkCaller(caller);
+    if (!this.instance) throw new ActionError("actions.discovery_required", "请先发现当前系统服务的能力");
+    const instance = this.instance, callId = caller.call_id ?? currentCallId() ?? newCallId();
+    const reply = await this.request({ operation: "invoke", instance_id: instance, call_id: callId, unlisted_tool: name,
+      ...(pinned ? { capability: pinned } : {}) }, caller, callId);
+    if (reply.instance_id !== instance) throw new ActionError("actions.host_replaced", "系统服务已更换，请重新发现");
   }
   private checkCaller(caller: ActionCallContext) {
     if (caller.actor_id !== this.options.clientId || caller.project_id !== this.options.projectId || caller.audience !== "mcp") {
@@ -85,7 +88,7 @@ export class LocalActionGatewayClient implements ActionClient {
       const boundInstance = invoking ? this.instance ?? null : typeof body.instance_id === "string" ? body.instance_id : null;
       answer = await postToResidentHost({ origin: this.origin, homeDirectory: this.options.homeDirectory, controlToken: token,
         clientProof: createMcpClientProof(this.options.credentialHomeDirectory ?? this.options.homeDirectory, this.options.clientId, this.options.homeDirectory, boundInstance),
-        path: ACTION_GATEWAY_PATH, homeId: actionGatewayHomeId(this.options.homeDirectory), signal: caller.signal, retryHint: "请核对原结果，不会自动重试",
+        path: ACTION_GATEWAY_PATH, homeId: actionGatewayHomeId(this.options.homeDirectory), signal: caller.signal, uncertain: modelUncertainDelivery("Check the original result; it is not retried automatically."),
         body: { ...body, home_id: actionGatewayHomeId(this.options.homeDirectory),
           project_id: this.options.projectId, ...(this.options.runtimeSessionId === undefined ? {} : { runtime_session_id: this.options.runtimeSessionId }) } });
     } catch (error) {

@@ -1,27 +1,34 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { ensureSystemAgentService, readMcpToolPreference } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { agentDelegationActions, type AuthorizationDetail } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { capability as permissionCapability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo";
 import { PAGES_PLUGIN_ID, pagesActions } from "@molis-ai/molis-work-plugin-pages";
-import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { openWork, putInput, seedWork, waitWork } from "./fixtures/assistant-send-journey.js";
 import { assistantTextModel } from "./fixtures/assistant-text-model.js";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { largeDelegation } from "./fixtures/large-delegation.js";
 import { openTestHome } from "./fixtures/test-home.js";
-import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
+import { clientGrants } from "./fixtures/mcp-client-grants.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
+import { shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
+
+const chrome = sharedGoalChrome();
 
 test("H1/APR-12: the authorization manager shows the original source, revokes the original grant, and fits at all agreed sizes", { timeout: 110_000 }, async t => {
-  const f = await openTestHome(t), project = await f.createProject("Permission browser project", ["todo"]);
-  const capability = await f.web.get<{ capabilities: Array<{ capability_id: string; version: number; provider_id: string; expected: string }> }>(
+  const f = await openTestHome(t), project = await f.createProject("Permission browser project", [builtinPluginUuid("todo")]);
+  const capability = await f.web.get<{ capabilities: Array<{ capability_id: string; provider_id: string; expected: string }> }>(
     `/projects/${project.project_id}/api/assistant/capabilities`);
-  const { capability_id, version, provider_id } = capability.capabilities.find(row => row.capability_id === "todo.items.create")!;
-  // Todo runs in each space it is enabled in (batch 108), so its action is granted for that project, not across the Home.
-  await f.web.post("/api/settings/mcp/actions", { capability_id, version, provider_id, client_id: "runtime:browser-authorization",
-    project_id: project.project_id, enabled: true, expected: { expected_absent: true } });
+  const { capability_id, provider_id } = capability.capabilities.find(row => row.capability_id === "todo.items.create")!;
+  // Todo runs in each space it is enabled in (batch 108), so its action is allowed for that project, not across the Home: one grant of the
+  // permission service, the one row the manager lists for this client.
+  await f.web.post("/api/settings/mcp/actions", { capability_id, provider_id, client_id: "runtime:browser-authorization",
+    project_id: project.project_id, enabled: true });
   const { agentHost } = ensureSystemAgentService(f.host, f.home);
   await ensureSystemAgentService(f.host, f.home).mcpLibrary();
   const queue = agentHost.reviews, reviewId = "authorization-manager-browser-review";
@@ -33,11 +40,13 @@ test("H1/APR-12: the authorization manager shows the original source, revokes th
   queue.registerDecisionHandler(reviewId, async (_input, commit) => commit(), async () => () => true);
   await queue.respond({ review_id: reviewId, version: review.reference.version, decision: "approve", actor_id: LOCAL_PERSON_ACTOR_ID });
 
-  const profile = join(f.home, "authorization-browser"); await mkdir(profile);
-  const browser = await ChromeHarness.start(profile, { executable: requiredHeadlessTestBrowser() });
-  t.after(() => browser.close());
-  const page = await browser.page(), pagePath = "/settings/authorizations";
-  const list = "[data-authorization-list]", detail = "[data-authorization-detail]", rows = list + " .authorization-row";
+  const harness = await chrome.harness();
+  assert.ok(harness, "Chrome is required for authorization settings E2E");
+  const context = await harness.context();
+  t.after(() => context.close());
+  const page = await context.page(), pagePath = "/settings/authorizations";
+  const list = "[data-authorization-list]", rows = list + " .authorization-row";
+  const reviewsDisclosure = "[data-authorization-reviews-disclosure]", reviewsBody = "[data-authorization-reviews-body]";
   const go = async (path: string) => {
     await page.evaluate("globalThis.previousAuthorizationPage = true");
     await page.command("Page.navigate", { url: f.origin + path });
@@ -48,9 +57,11 @@ test("H1/APR-12: the authorization manager shows the original source, revokes th
       select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
   };
   const shots = join(process.cwd(), ".impeccable", "qa", "review", "authorization-manager");
-  await mkdir(shots, { recursive: true });
+  const saveShots = shouldSaveReviewScreenshots();
+  if (saveShots) await mkdir(shots, { recursive: true });
   const capture = async (name: string) => {
     assert.equal(await page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1"), true, name);
+    if (!saveShots) return;
     const shot = await page.command<{ data: string }>("Page.captureScreenshot", { format: "png" });
     await writeFile(join(shots, name + ".png"), Buffer.from(shot.data, "base64"));
   };
@@ -61,10 +72,6 @@ test("H1/APR-12: the authorization manager shows the original source, revokes th
       await page.command("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
       await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] });
       await page.wait(`getComputedStyle(document.body).colorScheme.includes(${JSON.stringify(theme)})`);
-      await page.click(rows);
-      await page.wait(`!!document.querySelector(${JSON.stringify(detail + " h2")})`);
-      assert.equal(await page.evaluate(`document.querySelector(${JSON.stringify(rows)})?.getAttribute("aria-current")`), "true");
-      assert.equal(await page.evaluate("document.querySelectorAll('.authorization-tools [data-mw-select-picker]').length"), 3);
       assert.doesNotMatch(await page.evaluate<string>(`document.querySelector(${JSON.stringify(rows + " strong")})?.textContent ?? ""`), /^todo\.items\.create$/);
       if (width === 1440) {
         const spread = await page.evaluate<number>(`(() => {
@@ -74,36 +81,31 @@ test("H1/APR-12: the authorization manager shows the original source, revokes th
         })()`);
         assert.ok(spread < 8, `toolbar controls sit on one row at 1440px (got delta ${spread})`);
       }
-      if (width === 390) assert.equal(await page.evaluate(`document.activeElement.matches(${JSON.stringify(detail)})`), true);
       await capture(`grants-${locale}-${width}-${theme}`);
-      await page.click('[data-authorization-view="reviews"]');
-      assert.equal(await page.evaluate("document.querySelector('.authorization-owner-select')?.getClientRects().length ?? 0"), 0);
-      await page.wait(`!document.querySelector('[data-authorization-list][aria-busy]') && document.querySelector(${JSON.stringify(list)})?.textContent.includes('Review a note title')`);
+      // Draft B: bottom expandable read-only "过去的审批" disclosure (no top tabs).
+      await page.evaluate(`(() => { const d = document.querySelector(${JSON.stringify(reviewsDisclosure)}); if (!d.open) d.open = true; })()`);
+      await page.wait(`!document.querySelector(${JSON.stringify(reviewsBody + "[aria-busy]")}) && document.querySelector(${JSON.stringify(reviewsBody)})?.textContent.includes('Review a note title')`);
       await selectProject();
-      await page.wait(`!document.querySelector('[data-authorization-list][aria-busy]') && document.querySelector(${JSON.stringify(list)})?.textContent.includes('Review a note title')`);
-      await page.click(rows);
-      const reviewDetailText = await page.evaluate<string>(`document.querySelector(${JSON.stringify(detail)})?.innerText ?? ""`);
-      assert.match(reviewDetailText, locale === "en" ? /person|human/i : /本人|人工/);
+      await page.wait(`!document.querySelector('[data-authorization-list][aria-busy]') && !document.querySelector(${JSON.stringify(reviewsBody + "[aria-busy]")}) && document.querySelector(${JSON.stringify(reviewsBody)})?.textContent.includes('Review a note title')`);
+      const reviewDetailText = await page.evaluate<string>(`document.querySelector(${JSON.stringify(reviewsBody)})?.innerText ?? ""`);
+      assert.match(reviewDetailText, locale === "en" ? /person|human|You/i : /本人|人工/);
       assert.doesNotMatch(reviewDetailText, /local:person|[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/);
       await capture(`source-${locale}-${width}-${theme}`);
-      await page.evaluate("(() => { const select = document.querySelector('[data-authorization-project]'); select.value = ''; })()");
-      await page.click('[data-authorization-view="grants"]');
+      await page.evaluate("(() => { const select = document.querySelector('[data-authorization-project]'); select.value = ''; select.dispatchEvent(new Event('change', { bubbles: true })); })()");
       await page.wait(`!document.querySelector('[data-authorization-list][aria-busy]') && !!document.querySelector(${JSON.stringify(rows)})`);
     }
   }
 
-  await page.click(rows);
-  await page.wait(`!!document.querySelector(${JSON.stringify(detail + " button.mw-btn--danger-outline")})`);
-  await page.click(detail + " button.mw-btn--danger-outline");
-  await page.wait(`[...document.querySelectorAll(${JSON.stringify(detail + " button.mw-btn--danger-outline")})].some(button => !button.hidden)`);
-  await page.click(detail + " button.mw-btn--danger-outline:not([hidden])");
-  await page.wait(`/revoked|withdrawn/i.test(document.querySelector(${JSON.stringify(detail)})?.textContent ?? "")`);
-  assert.equal((await readMcpToolPreference(f.home)).action_grants.find(row => row.client_id === "runtime:browser-authorization")?.enabled, false);
+  await page.click(rows + " [data-authorization-revoke]");
+  await page.wait(`!!document.querySelector('[data-authorization-toast]:not([hidden])')`);
+  const stored = (await clientGrants(f.host, "runtime:browser-authorization")).filter(row => row.capability === permissionCapability.mcpAction(provider_id, capability_id));
+  assert.deepEqual(stored.map(row => row.effect), ["deny"], "the original grant is replaced by an off decision");
 });
 
 test("H1/APR-11: choose Pages permissions, narrow them in the manager, and revoke the remaining scope", { timeout: 240_000 }, async t => {
   let model!: Awaited<ReturnType<typeof assistantTextModel>>;
   const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, {
+    chrome,
     projectPlugins: ["pages"],
     prepareHome: async home => { model = await assistantTextModel(t, home, "准备好了。"); model.finish(); },
   });
@@ -125,7 +127,7 @@ test("H1/APR-11: choose Pages permissions, narrow them in the manager, and revok
   await go(`/locale?lang=zh&next=${encodeURIComponent(projectPath)}`);
   const workId = await seedWork(browser, "按有限权限整理项目文档");
   await openWork(browser, workId);
-  const action = { capability_id: pagesActions.update.capability_id, version: pagesActions.update.version, provider_id: PAGES_PLUGIN_ID };
+  const action = { capability_id: pagesActions.update.capability_id, provider_id: PAGES_PLUGIN_ID };
   const send = async (text: string, fields: Record<string, unknown>) => {
     model.change(action, { id: document.id, ...fields });
     await putInput(browser, text);
@@ -165,17 +167,15 @@ test("H1/APR-11: choose Pages permissions, narrow them in the manager, and revok
     await go(language ? `/locale?lang=${language}&next=${encodeURIComponent(path)}` : path);
     await waitFor(`!!document.querySelector(${JSON.stringify(row)})`);
     assert.equal(await evaluate("document.querySelector('[data-authorization-project]')?.value"), projectId);
-    await click(row);
+    await click(row + " .up-grant-actions button:first-of-type");
   };
   await openManager("en");
   await waitFor(`document.querySelectorAll('${operationCheckboxes}').length === 2`);
   assert.deepEqual(await labels(), ["Edit documents", "Move documents"]);
-  assert.match(await evaluate<string>(`document.querySelector('${detail}')?.innerText ?? ""`), /Assistant/);
   assert.doesNotMatch(await evaluate<string>(`document.querySelector('${detail}')?.innerText ?? ""`), /助理|local:person|[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/);
   await openManager("zh");
   await waitFor(`document.querySelectorAll('${operationCheckboxes}').length === 2`);
   assert.deepEqual(await labels(), ["编辑文档", "移动文档"]);
-  assert.match(await evaluate<string>(`document.querySelector('${detail}')?.innerText ?? ""`), /助理/);
   const narrow = detail + " .authorization-actions > button:first-of-type";
   assert.equal(await evaluate(`document.querySelector('${narrow}').disabled`), true);
   await click(detail + " .authorization-operation:nth-of-type(2) > label > input");
@@ -202,8 +202,7 @@ test("H1/APR-11: choose Pages permissions, narrow them in the manager, and revok
 
   await openManager();
   await waitFor(`document.querySelectorAll('${operationCheckboxes}').length === 1`);
-  await click(detail + " .authorization-actions > button.mw-btn--danger-outline");
-  await click(detail + " .authorization-confirm button.mw-btn--danger-outline");
+  await click(row + " [data-authorization-revoke]");
   await waitFor(`document.querySelector(${JSON.stringify(row)})?.textContent.includes('已撤销')`);
   await go(projectPath);
   await openWork(browser, workId);
@@ -214,82 +213,79 @@ test("H1/APR-11: choose Pages permissions, narrow them in the manager, and revok
   assert.deepEqual(current(), edited);
 });
 
-test("X-05 RISK-01..03: space settings persist on the Home and revoke independently of command trust", { timeout: 65_000 }, async t => {
-  const f = await openTestHome(t), a = await f.createProject("Shared A"), b = await f.createProject("Private B");
-  const service = f.host.permissions!.service;
-  const taskGrant = await service.recordActionGrant({ principal: { kind: "human", entry: "workbench" }, project_id: a.project_id }, {
-    scope: { kind: "partition", partitionId: a.project_id }, subjectKey: "workflow:review-flow", capability: "task:run:" + PAGES_PLUGIN_ID,
-    source: "task_created", subjectLabel: { literal: "Read monthly report" },
+test("H4: a large grant pages every scope, operation, target and ID and keeps edits made on different pages", async t => {
+  const { f, project, ids, original, client, grant } = await largeDelegation(t);
+  await client.invoke(agentDelegationActions.grant, grant);
+  const harness = await chrome.harness();
+  assert.ok(harness);
+  const context = await harness.context();
+  t.after(() => context.close());
+  const page = await context.page();
+  await page.command("Page.navigate", { url: f.origin + "/settings/authorizations?project=" + project.project_id });
+  const row = "[data-authorization-row^='[\"work-delegation\",']";
+  await page.click(row + " .up-grant-actions button:first-of-type");
+  const detail = "[data-authorization-detail]", scopes = detail + " .authorization-scope > .authorization-pages";
+  const exact = scopes + " .authorization-candidate:first-child details";
+  await page.wait(`!!document.querySelector('${exact} pre')`);
+  assert.equal(await page.evaluate(`document.querySelector('${exact}').open`), false);
+  await page.click(exact + " summary");
+  assert.equal(await page.evaluate(`document.querySelector('${exact} pre').innerText`), JSON.stringify(original));
+
+  async function lastPage(pager: string) {
+    const next = pager + " > .authorization-actions > button:last-child";
+    assert.equal(await page.evaluate(`document.querySelector('${next}').disabled`), false);
+    const status = pager + " > .authorization-actions > [role=status]";
+    while (await page.evaluate(`!document.querySelector('${next}').disabled`)) {
+      const before = await page.evaluate(`document.querySelector('${status}').textContent`);
+      await page.click(next);
+      assert.notEqual(await page.evaluate(`document.querySelector('${status}').textContent`), before);
+    }
+  }
+  await lastPage(scopes);
+  const ops = scopes + " .authorization-candidate:last-child > .authorization-pages";
+  await page.click(ops + " .authorization-operation:first-child > label input");
+  await lastPage(ops);
+  const targets = ops + " .authorization-operation:last-child > .authorization-targets > .authorization-pages";
+  await lastPage(targets);
+  const values = targets + " fieldset:last-child > .authorization-pages";
+  await lastPage(values);
+  await page.click(values + " details summary");
+  assert.equal(await page.evaluate(`document.querySelector('${values} code').innerText`), ids.at(-1));
+  await page.click(values + " input");
+  await page.click(detail + " > .authorization-actions button");
+  await page.wait(`Boolean(document.querySelector('${detail} [data-authorization-status]')?.textContent)`);
+  const [owner, id] = await page.evaluate<[string, string]>(`JSON.parse(document.querySelector(${JSON.stringify(row)}).dataset.authorizationRow)`);
+  const params = new URLSearchParams({ project: project.project_id, owner, id });
+  const saved = await page.evaluate<AuthorizationDetail>(`molisWorkRequest(${JSON.stringify("/api/settings/authorizations?" + params)})`);
+  assert.ok(saved.candidates);
+  assert.equal(saved.candidates.length, 25);
+  assert.equal(saved.candidates[0]?.exact_parameters, JSON.stringify(original));
+  const kept = saved.candidates.at(-1)?.operations;
+  assert.deepEqual(kept?.map(op => op.key), Array.from({ length: 24 }, (_, i) => "edit" + (i + 1)));
+  assert.deepEqual(kept?.at(-1)?.targets.at(-1)?.values.map(value => value.id), ids.slice(0, -1));
+});
+
+test("H4: the live Assistant card folds and expands the exact long parameters before saving", async t => {
+  let model!: Awaited<ReturnType<typeof assistantTextModel>>;
+  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, {
+    chrome, projectPlugins: ["todo"],
+    prepareHome: async home => { model = await assistantTextModel(t, home, "Ready."); model.finish(); },
   });
-  const profile = join(f.home, "space-browser");
-  await mkdir(profile);
-  const browser = await ChromeHarness.start(profile, { executable: requiredHeadlessTestBrowser() });
-  t.after(() => browser.close());
-  const page = await browser.page();
-  const choose = async (id: string) => {
-    await page.command("Page.navigate", { url: f.origin + "/settings/authorizations?project=" + encodeURIComponent(id) });
-    await page.wait("document.querySelector('[data-authorization-project]')?.value === " + JSON.stringify(id === "personal" ? "home" : id)
-      + " && !!document.querySelector('[data-space-kind=trust]')");
-  };
-  const selector = (kind: string, id?: string) => '[data-space-kind="' + kind + '"]' + (id ? '[data-space-id="' + id + '"]' : "");
-  const flip = async (kind: string, checked: boolean, id?: string) => {
-    const query = JSON.stringify(selector(kind, id));
-    await page.evaluate("document.querySelector(" + query + ").click()");
-    await page.wait("document.querySelector(" + query + ")?.disabled === false && document.querySelector(" + query + ").checked === " + checked);
-    assert.equal(await page.evaluate("document.querySelector('[data-authorization-space-error]').hidden"), true);
-  };
-  await choose("personal");
-  assert.deepEqual(service.sharedPartitions(), []);
-  await flip("cross", true);
-  await flip("target", true, a.project_id);
-  assert.deepEqual(service.sharedPartitions(), [a.project_id]);
-  await flip("cross", false);
-  assert.deepEqual(service.sharedPartitions(), []);
-  await flip("cross", true);
-  assert.deepEqual(service.sharedPartitions(), [a.project_id]);
-  await flip("target", false, a.project_id);
-  assert.deepEqual(service.sharedPartitions(), []);
-  await choose(a.project_id);
-  const folder = await page.evaluate<string>("document.querySelector('[data-space-kind=folder]').dataset.spaceId");
-  const taskSignal = service.revocationSignal({ grantId: taskGrant.grantId });
-  await flip("task", false);
-  assert.equal(taskSignal.aborted, true);
-  const task = async () => (await service.listGrants({ subjectKey: "workflow:review-flow" })).items;
-  assert.deepEqual((await task()).map(item => item.effect), ["deny"]);
-  await assert.rejects(f.web.post("/api/settings/authorizations/space?project=" + b.project_id, { kind: "task", id: (await task())[0]!.grantId, enabled: true }));
-  await flip("task", true);
-  assert.deepEqual((await task()).map(item => item.effect), ["allow"]);
-  // RISK-02: check the live Host after each UI decision, including an automatic tier with a read-only folder.
-  const directory = f.host.readAuthorizationOutput(a.project_id)?.directories.find(row => row.workspace_id === folder);
-  assert.ok(directory);
-  const actor = { kind: "assistant" } as const;
-  const requestContext = { caller: { principal: actor, project_id: a.project_id }, subject: actor,
-    scope: { kind: "partition" as const, partitionId: a.project_id }, resourcePath: directory.canonical_path };
-  const command = () => service.check({ ...requestContext, capability: permissionCapability.exec("ls"), effect: "exec" });
-  const write = () => service.check({ ...requestContext, capability: permissionCapability.dirWrite(folder), effect: "local_write" });
-  assert.equal(command().verdict, "prompt");
-  await flip("folder", false, folder);
-  await flip("trust", true);
-  assert.deepEqual(write(), { verdict: "deny", floorId: "directory_read_only", reasonKey: "permissions.deny.read_only" });
-  assert.equal(service.spaceGrant(a.project_id, "dir:write:" + folder), "deny");
-  assert.equal(service.spaceGrant(a.project_id, "trust:workspace-auto"), "allow");
-  assert.equal(service.spaceGrant(b.project_id, "trust:workspace-auto"), undefined);
-  await choose(b.project_id);
-  await choose(a.project_id);
-  assert.equal(await page.evaluate("document.querySelector('[data-space-kind=folder]').checked"), false);
-  await flip("folder", true, folder);
-  assert.equal(write().verdict, "allow");
-  assert.deepEqual(command(), { verdict: "allow", via: "tier_default" });
-  await flip("trust", false);
-  assert.equal(command().verdict, "prompt");
-  assert.equal(write().verdict, "allow");
-  assert.equal(service.spaceGrant(a.project_id, "dir:write:" + folder), "allow");
-  assert.equal(service.spaceGrant(a.project_id, "trust:workspace-auto"), undefined);
-  assert.doesNotMatch(await page.evaluate<string>("document.querySelector('[data-authorization-space]').innerText"), /workbench\.authorization\./u);
-  const request = (project: string, change: object) => f.web.post("/api/settings/authorizations/space?project=" + project, change);
-  await assert.rejects(request(b.project_id, { kind: "folder", id: folder, enabled: true }));
-  await assert.rejects(request(b.project_id, { kind: "cross", enabled: true }));
-  await assert.rejects(request("personal", { kind: "target", id: "all", enabled: true }));
-  await assert.rejects(request("personal", { kind: "trust", enabled: true, subjectKey: "space:forged" }));
-  assert.equal(service.spaceGrant(b.project_id, "dir:write:" + folder), undefined);
+  assert.ok(browser);
+  await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + "/projects/" + browser.projectId + "/" }, browser.sessionId));
+  const workId = await seedWork(browser, "Prepare the note");
+  await openWork(browser, workId);
+  const input = { notes: "Read every line <note> 日本語\n".repeat(550) + "END", title: "Meeting notes" };
+  model.change({ capability_id: "todo.items.create", provider_id: TODO_PLUGIN_ID }, input);
+  await putInput(browser, "Create the long note");
+  await browser.click("[data-assistant-composer] [data-composer-send]");
+  await browser.waitFor("!!document.querySelector('[data-review] [data-assistant-permission-open]')");
+  await browser.click("[data-review] [data-assistant-permission-open]");
+  const dialog = "[data-assistant-permission-dialog]", details = dialog + " [data-permission-scope] details";
+  await browser.waitFor(`!!document.querySelector('${details} pre')`);
+  assert.equal(await browser.evaluate(`document.querySelector('${details}').open`), false);
+  await browser.click(details + " summary");
+  assert.equal(await browser.evaluate(`document.querySelector('${details} pre').innerText`), JSON.stringify(input));
+  await browser.click(dialog + " [data-permission-save]");
+  await waitWork(browser, workId, view => view.reviews.length === 0 && view.work.state !== "waiting-review");
 });

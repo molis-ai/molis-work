@@ -1,6 +1,7 @@
 export const ACTION_TEXT = {
   "goals.subject.read": ["goals.actions.subject-read.title", "goals.actions.subject-read.description"],
   "goals.search.entries": ["goals.actions.search-entries.title", "goals.actions.search-entries.description"],
+  "goals.fragment.split": ["goals.actions.fragment-split.title", "goals.actions.fragment-split.description"],
   "goals.fragment.offers": ["goals.actions.fragment-offers.title", "goals.actions.fragment-offers.description"],
   "goals.artifacts.link_subjects": ["goals.actions.artifacts-link-subjects.title", "goals.actions.artifacts-link-subjects.description"],
   "goals.resume.summary": ["goals.actions.resume-summary.title", "goals.actions.resume-summary.description"],
@@ -71,7 +72,6 @@ export const ACTION_TEXT = {
   "goals.history.read": ["goals.actions.history-read.title", "goals.actions.history-read.description"],
   "goals.create": ["goals.actions.create.title", "goals.actions.create.description"],
   "goals.note": ["goals.actions.note.title", "goals.actions.note.description"],
-  "goals.demo.seed": ["goals.actions.demo-seed.title", "goals.actions.demo-seed.description"],
   "goals.presentation.values": ["goals.actions.presentation-values.title", "goals.actions.presentation-values.description"],
   "goals.presentation.overview": ["goals.actions.presentation-overview.title", "goals.actions.presentation-overview.description"],
   "goals.items.create": ["goals.actions.items-create.title", "goals.actions.items-create.description"],

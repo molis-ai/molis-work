@@ -1,7 +1,15 @@
-import { bindFileEntriesHandler, bindSearchEntriesHandler, defineFileContentAction, defineFileEntriesAction, defineSearchEntriesAction, defineSubjectContextAction, fileContentOf, FILE_CONTENT_MAX_BYTES, searchRevisionOf, searchText, subjectContext, type ActionDefinition, type ActionHandlerBinding, type ActionSubjectContext, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindFileEntriesHandler, bindSearchEntriesHandler, createActionDefinition, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import {
+  ActionError, bindActionHandler, defineFileContentAction, defineFileEntriesAction, defineSearchEntriesAction, defineSubjectContextAction,
+  fileContentOf, searchRevisionOf, searchText, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA,
+  type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type ActionSubjectContext, type SearchEntry, type SubjectContextRequest,
+} from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { materialFormatOf, type MaterialExtractor } from "@molis-ai/molis-work-contracts/services/materials";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { ShelfSnapshot } from "../contract.js";
-import { shelfErrors } from "../index.js";
+import type { ShelfItemRecord, ShelfSnapshot } from "../contract.js";
+import { clipLabel } from "../clip-label.js";
+import { isShelfFailure, shelfErrors } from "../index.js";
 
 const withActionText = <I, O>(definition: ActionDefinition<I, O>, slug: string): ActionDefinition<I, O> => ({
   ...definition,
@@ -14,77 +22,169 @@ const withActionText = <I, O>(definition: ActionDefinition<I, O>, slug: string):
 
 /**
  * Shelf's part in the system search. Original files stay on the shelf; only text the shelf already shows is indexed.
- * Materials reach as far as `shelf.items.read` does. Clipboard history stays with the local person, like every other
+ * Materials reach as far as `shelf.items.read` does (no plugins: the shelf is the person's Home-wide store, not a space's). Clipboard history stays with the local person, like every other
  * clipboard action, so it is its own source open to `user` only: no Agent, workflow or external client finds it.
  */
-export const shelfSearchEntriesAction = withActionText(defineSearchEntriesAction("shelf.search.entries", 1,
-  [{ kind: "shelf_item", title: "置物架材料", surface: "shelf" }], "置物架材料", ["shelf:read"], "home"), "search-entries");
-export const shelfClipboardSearchEntriesAction = withActionText(defineSearchEntriesAction("shelf.clipboard.search.entries", 1,
+const entries = defineSearchEntriesAction("shelf.search.entries", 
+  [{ kind: "shelf_item", title: "置物架材料", surface: "shelf" }], "置物架材料", ["shelf:read"], "home", ["user", "agent", "workflow", "mcp"]);
+export const shelfSearchEntriesAction = withActionText({ ...entries, action: { ...entries.action, space: "home" as const } }, "search-entries");
+export const shelfClipboardSearchEntriesAction = withActionText(defineSearchEntriesAction("shelf.clipboard.search.entries", 
   [{ kind: "shelf_clip", title: "剪贴板", surface: "shelf" }], "剪贴板", ["shelf:read"], "home", ["user"]), "clipboard-search-entries");
 
-/**
- * One Shelf material by the shared subject protocol: where it is, its name and the text the shelf already shows. It
- * reaches as far as `shelf.items.read` (no plugins); a copy deleted from the shelf answers `shelf.not_found`.
- */
-const reader = defineSubjectContextAction("shelf.subject.read", 1, "shelf_item", "置物架材料", ["shelf:read"], "home");
-export const shelfSubjectAction: ActionDefinition<{ subject_id: string }, ActionSubjectContext> = withActionText(
-  { ...reader, action: { ...reader.action, execution: { cost: "none" }, audiences: ["user", "workflow", "agent", "mcp"] } },
+const sharedRead = { execution: { cost: "none" }, audiences: ["user", "workflow", "agent", "mcp"], space: "home" } as const;
+const reader = defineSubjectContextAction("shelf.subject.read", "shelf_item", "置物架材料", ["shelf:read"], "home");
+export const shelfSubjectAction: ActionDefinition<SubjectContextRequest, ActionSubjectContext> = withActionText(
+  { ...reader, action: { ...reader.action, ...sharedRead } },
   "subject-read",
 );
 
-function shelfSubjectContext(snapshot: ShelfSnapshot, id: string): ActionSubjectContext {
-  const item = [...snapshot.materials, ...snapshot.results].find(entry => entry.item_id === id);
-  if (!item) throw shelfErrors.not_found("这份材料已不在 Shelf 中");
-  const content = [item.preview_text, item.failure_reason].filter(Boolean).join("\n");
-  return subjectContext({ subject: { kind: "shelf_item", id }, revision: searchRevisionOf([item.status, item.name, content]), title: item.name, content,
-    open: { surface: "shelf", id } });
+// Reuse the page schemas without registering a second default subject reader for shelf_item.
+export const shelfDocumentsReadAction = withActionText(createActionDefinition<SubjectContextRequest, ActionSubjectContext>("shelf.documents.read", "query", {
+  ...sharedRead, scope: "home", scheduling: "concurrent", subject_kinds: ["shelf_item"], permissions: ["shelf:read", "materials:read"],
+  title: "读取置物架文档正文", description: "从置物架中的 PDF、Office 等文档副本提取正文，支持分页。",
+  input_schema: SUBJECT_CONTEXT_INPUT_SCHEMA, output_schema: SUBJECT_CONTEXT_OUTPUT_SCHEMA,
+}), "documents-read");
+
+function isDirectShelfHuman(caller: ActionCallContext): boolean {
+  return caller.audience === "user"
+    && isDirectHuman(caller)
+    && !("parent_action" in caller && caller.parent_action)
+    && !("enclosing_plugins" in caller && Array.isArray(caller.enclosing_plugins) && caller.enclosing_plugins.length > 0);
 }
 
-function shelfSearchEntries(snapshot: ShelfSnapshot): SearchEntry[] {
-  return [...snapshot.materials, ...snapshot.results].filter(item => !item.hidden).map((item): SearchEntry => {
-    const summary = searchText([item.preview_text, item.failure_reason].filter(Boolean).join("\n"), 4000);
-    return { subject: { kind: "shelf_item", id: item.item_id }, revision: searchRevisionOf([item.status, item.name, summary]), title: item.name, summary,
-      updated_at: item.created_at, content: "summary", open: { surface: "shelf", id: item.item_id } };
-  });
+type ReadShelfFile = (itemId: string) => { item: ShelfItemRecord; bytes: Buffer };
+type DocumentRead = { extract?: MaterialExtractor; signal?: AbortSignal };
+
+// An uploaded MIME type can disagree with Shelf's classification, e.g. a PDF labeled text/plain.
+function textCopyMedia(kind: ShelfItemRecord["kind"]) {
+  if (kind === "markdown") return "text/markdown";
+  if (kind === "text" || kind === "url" || kind === "website") return "text/plain";
+  return undefined;
+}
+
+async function subjectText(item: ShelfItemRecord, readFile: ReadShelfFile, documents?: DocumentRead): Promise<{ text: string; truncated?: boolean }> {
+  const plain = textCopyMedia(item.kind) !== undefined;
+  const format = materialFormatOf(item.name);
+  const image = item.kind === "image" || shelfMedia(item).startsWith("image/") || (!plain && format?.extractor === "image");
+  if (item.reference_only || item.kind === "folder" || image) {
+    return { text: item.preview_text ?? "" };
+  }
+  if (!item.relative_path && item.failure_reason) return { text: "" };
+  if (!plain && item.kind !== "pdf" && !format?.extractor && !format?.office) {
+    return { text: tryUiText("shelf.subject.unsupported") ?? "无法读取文字：不支持这种文件格式。" };
+  }
+  if (!plain && !documents) {
+    return { text: tryUiText("shelf.subject.document") ?? "这是一份文档。请用 shelf.documents.read 读取正文。" };
+  }
+  let copy: ReturnType<ReadShelfFile> | undefined;
+  try {
+    if (item.relative_path) copy = readFile(item.item_id);
+  } catch (error) {
+    if (!isShelfFailure(error) || error.code !== "shelf.missing_output") throw error;
+  }
+  if (!copy) {
+    if (!plain) return { text: tryUiText("shelf.subject.document-missing") ?? "无法读取文字：置物架副本已丢失。" };
+    const missing = tryUiText("shelf.subject.copy-missing") ?? "副本文件已丢失，以下是保存的预览。";
+    return { text: [missing, item.preview_text].filter(Boolean).join("\n"), truncated: true };
+  }
+  if (copy.item.sensitive || copy.item.reference_only) return { text: "" };
+  if (plain) return { text: copy.bytes.toString("utf8") };
+  if (!documents?.extract) return { text: tryUiText("shelf.subject.unavailable") ?? "无法读取文字：提取服务不可用。" };
+  const { extract, signal } = documents;
+  // Shelf also recognizes PDFs by MIME. The Host dispatches by filename.
+  const file_name = item.kind === "pdf" && format?.extractor !== "pdf" ? "source.pdf" : item.name;
+  signal?.throwIfAborted();
+  try {
+    // The authorized copy already fits Shelf's byte buffer. Leave text and page budgets to the reader.
+    const { text, coverage } = await extract({ file_name, bytes: copy.bytes }, { signal, limits: { maxBytes: copy.bytes.byteLength } });
+    signal?.throwIfAborted();
+    const truncated = coverage.truncated === true || coverage.processed_pages < coverage.total_pages || coverage.status === "partial";
+    return { text: text.trim() ? text : tryUiText("shelf.subject.no-text") ?? "无法读取文字：文件中没有可提取的文字。", truncated };
+  } catch (error) {
+    signal?.throwIfAborted();
+    // S-39: cancellation and lost authority must escape the reader. Never expose raw parser diagnostics or paths.
+    if (error instanceof ActionError && (!error.code.startsWith("material.") || error.code === "material.cancelled")) throw error;
+    if (error instanceof ActionError && error.code === "material.locked_pdf") {
+      return { text: tryUiText("shelf.subject.locked-pdf") ?? "无法读取文字：PDF 已加密。" };
+    }
+    return { text: tryUiText("shelf.subject.extraction-failed") ?? "无法读取文字：提取器未能解析这份副本。" };
+  }
+}
+
+async function shelfSubjectContext(snapshot: ShelfSnapshot, request: SubjectContextRequest, caller: ActionCallContext, readFile: ReadShelfFile, documents?: DocumentRead): Promise<ActionSubjectContext> {
+  const id = request.subject_id;
+  const item = [...snapshot.materials, ...snapshot.results].find(entry => entry.item_id === id);
+  if (!item) throw shelfErrors.not_found("这份材料已不在 Shelf 中");
+  if (item.sensitive && !isDirectShelfHuman(caller)) {
+    throw shelfErrors.forbidden("敏感材料仅本人可见，AI 与插件不可读取内容", { floor: "C-03" });
+  }
+  const { text, truncated = false } = item.sensitive ? { text: "" } : await subjectText(item, readFile, documents);
+  const content = item.sensitive ? "" : [text, item.failure_reason].filter(Boolean).join("\n");
+  return subjectContextPage({ subject: { kind: "shelf_item", id }, revision: searchRevisionOf([item.status, item.name, content]), title: item.name, content, truncated,
+    open: { surface: "shelf", id } }, request, caller);
+}
+
+function shelfSearchEntries(snapshot: ShelfSnapshot, caller: ActionCallContext): SearchEntry[] {
+  const human = isDirectShelfHuman(caller);
+  return [...snapshot.materials, ...snapshot.results]
+    .filter(item => !item.hidden && (!item.sensitive || human))
+    .map((item): SearchEntry => {
+      const summary = item.sensitive ? "" : searchText([item.preview_text, item.failure_reason].filter(Boolean).join("\n"), 4000);
+      return { subject: { kind: "shelf_item", id: item.item_id }, revision: searchRevisionOf([item.status, item.name, summary]), title: item.name, summary,
+        updated_at: item.created_at, content: "summary", open: { surface: "shelf", id: item.item_id } };
+    });
 }
 
 function shelfClipboardSearchEntries(snapshot: ShelfSnapshot): SearchEntry[] {
   const untitled = tryUiText("shelf.search.clipboard") ?? "剪贴板";
   return snapshot.clipboard.map((clip): SearchEntry => ({ subject: { kind: "shelf_clip", id: clip.clip_id }, revision: clip.fingerprint,
-    title: clip.title || searchText(clip.body, 80) || untitled, summary: searchText(clip.body, 4000), updated_at: clip.created_at, content: "summary", open: { surface: "shelf", id: clip.clip_id } }));
+    title: clipLabel(clip) || untitled, summary: searchText(clip.body, 4000), updated_at: clip.created_at, content: "summary", open: { surface: "shelf", id: clip.clip_id } }));
 }
 
 /** The side panel's file tab (specs/archive/side-panel): what is on the shelf, originals previewed as themselves. Folders stay on the shelf. */
 const shelfFileKinds = [{ kind: "shelf_item", title: "置物架材料", surface: "shelf" }];
-export const shelfFileEntriesAction = withActionText(defineFileEntriesAction("shelf.files.entries", 1, shelfFileKinds, "置物架", ["shelf:read"], "home"), "files-entries");
-export const shelfFileContentAction = withActionText(defineFileContentAction("shelf.files.content", 1, shelfFileKinds, "置物架", ["shelf:read"], "home"), "files-content");
+export const shelfFileEntriesAction = withActionText(defineFileEntriesAction("shelf.files.entries", shelfFileKinds, "置物架", ["shelf:read"], "home"), "files-entries");
+export const shelfFileContentAction = withActionText(defineFileContentAction("shelf.files.content", shelfFileKinds, "置物架", ["shelf:read"], "home"), "files-content");
 
-const shelfMedia = (item: ShelfSnapshot["materials"][number]) => item.kind === "markdown" ? "text/markdown" : item.kind === "text" || item.kind === "url" || item.kind === "website" ? "text/plain"
-  : /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/u.test(item.mime) ? item.mime : "application/octet-stream";
+const shelfMedia = (item: ShelfItemRecord) => textCopyMedia(item.kind)
+  ?? (/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/u.test(item.mime) ? item.mime : "application/octet-stream");
 
-function shelfFileEntries(snapshot: ShelfSnapshot) {
+function shelfFileEntries(snapshot: ShelfSnapshot, caller: ActionCallContext) {
+  const human = isDirectShelfHuman(caller);
   const resultFolder = tryUiText("shelf.board-specimens.results") ?? "结果";
   const materialFolder = tryUiText("shelf.board-specimens.materials") ?? "材料";
-  return [...snapshot.materials, ...snapshot.results].filter(item => !item.hidden && item.kind !== "folder" && item.status !== "failed").map(item => ({
-    subject: { kind: "shelf_item", id: item.item_id }, revision: searchRevisionOf([item.status, item.name, item.origin_hash]), title: item.name,
-    folder: [item.group === "result" ? resultFolder : materialFolder], media_type: shelfMedia(item), size: item.size_bytes || null, updated_at: item.created_at,
-    open: { surface: "shelf", id: item.item_id } }));
+  return [...snapshot.materials, ...snapshot.results]
+    .filter(item => !item.hidden && !item.reference_only && (!item.sensitive || human) && item.kind !== "folder" && item.status !== "failed")
+    .map(item => ({
+      subject: { kind: "shelf_item", id: item.item_id }, revision: searchRevisionOf([item.status, item.name, item.origin_hash]), title: item.name,
+      folder: [item.group === "result" ? resultFolder : materialFolder], media_type: shelfMedia(item), size: item.size_bytes || null, updated_at: item.created_at,
+      open: { surface: "shelf", id: item.item_id } }));
 }
 
-export function createShelfSearchHandlers(snapshot: () => ShelfSnapshot | Promise<ShelfSnapshot>, readFile?: (itemId: string) => { item: ShelfSnapshot["materials"][number]; bytes: Buffer }): ActionHandlerBinding[] {
-  return [{ capability_id: shelfSubjectAction.capability_id, version: shelfSubjectAction.version, handle: async (_caller, input) => shelfSubjectContext(await snapshot(), (input as { subject_id: string }).subject_id) },
-    bindSearchEntriesHandler(shelfSearchEntriesAction, async () => shelfSearchEntries(await snapshot())),
+export function createShelfSearchHandlers(snapshot: () => ShelfSnapshot | Promise<ShelfSnapshot>, readFile: ReadShelfFile, extract?: MaterialExtractor): ActionHandlerBinding[] {
+  return [bindActionHandler(shelfSubjectAction, async (input, caller) => shelfSubjectContext(await snapshot(), input, caller, readFile)),
+    bindActionHandler(shelfDocumentsReadAction, async (input, caller) => shelfSubjectContext(await snapshot(), input, caller, readFile, { extract, signal: caller.signal })),
+    bindSearchEntriesHandler(shelfSearchEntriesAction, async caller => shelfSearchEntries(await snapshot(), caller)),
     bindSearchEntriesHandler(shelfClipboardSearchEntriesAction, async () => shelfClipboardSearchEntries(await snapshot())),
-    bindFileEntriesHandler(shelfFileEntriesAction, async () => shelfFileEntries(await snapshot())),
-    { capability_id: shelfFileContentAction.capability_id, version: shelfFileContentAction.version, handle: async (_caller, input) => {
+    bindFileEntriesHandler(shelfFileEntriesAction, async caller => shelfFileEntries(await snapshot(), caller)),
+    { capability_id: shelfFileContentAction.capability_id, handle: async (caller, input) => {
       const subject = (input as { subject: { kind: string; id: string } }).subject;
       const current = await snapshot();
       const item = [...current.materials, ...current.results].find(entry => entry.item_id === subject.id);
       if (!item) throw shelfErrors.not_found("这份材料已不在 Shelf 中");
+      if (item.sensitive && !isDirectShelfHuman(caller)) {
+        throw shelfErrors.forbidden("敏感材料仅本人可见，AI 与插件不可读取内容", { floor: "C-03" });
+      }
+      if (item.reference_only) {
+        throw shelfErrors.missing_output("此材料仅保存本机原件引用，无内置副本内容");
+      }
       const media = shelfMedia(item), revision = searchRevisionOf([item.status, item.name, item.origin_hash]);
       // Links and captured text show as text (a link in it opens in the side panel's browser); files as their bytes.
-      if (item.kind === "url" || item.kind === "website" || !readFile || item.size_bytes > FILE_CONTENT_MAX_BYTES && !media.startsWith("text/"))
-        return fileContentOf({ subject, revision, title: item.name, media_type: media.startsWith("text/") ? media : "text/plain", text: item.preview_text ?? "" });
+      if (item.kind === "url" || item.kind === "website") {
+        // The whole stored copy: the catalog's preview is display-only and may stop early.
+        const { bytes } = readFile(item.item_id);
+        return fileContentOf({ subject, revision, title: item.name, media_type: media.startsWith("text/") ? media : "text/plain", text: bytes.toString("utf8") });
+      }
       const { bytes } = readFile(item.item_id);
       return media.startsWith("text/") ? fileContentOf({ subject, revision, title: item.name, media_type: media, text: bytes.toString("utf8") })
         : fileContentOf({ subject, revision, title: item.name, media_type: media, bytes: new Uint8Array(bytes) });

@@ -9,7 +9,8 @@ import {
   HOST_CONNECTION_CHANGED_EVENT, HOST_CONNECTIONS_OBSERVE_PERMISSION, HOST_EVENT_SOURCE, HOST_EVENT_TYPES, HOST_WORKSPACE_CHANGED_EVENT,
   type PluginDefinition, type PluginEventRecord, type PluginEventSubscribeDeclaration, type PluginManifest, type PluginPermissionDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { announceConnectionChanged, connectorManagementActions, createPluginPlatform, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, DEMO_PROJECT_ID, ensureProjectPlugins, LocalProjectDatabase, MolisWorkLocalHost, openProjectVersionStores, releaseProjectPlugins, seedDemoBoard, withConnectorConnections, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { announceConnectionChanged, connectorManagementActions, createPluginPlatform, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, DEMO_PROJECT_ID, ensureProjectPlugins, LocalProjectDatabase, MolisWorkLocalHost, openProjectVersionStores, releaseProjectPlugins, seedDemoBoard, servicePermission, withConnectorConnections, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { PluginHostEvents, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
@@ -17,7 +18,10 @@ import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { partitionInstallation } from "./fixtures/home-runtime.js";
+import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 // FI-4 platform half, S-54: a connection of the Home changing is announced as `host.connection.changed@1` (broadcast, permission
 // `connections:observe`) to the installations of the projects whose platform runs now, with only the connection's id; what a subscriber
@@ -30,10 +34,10 @@ const OBSERVE: PluginPermissionDeclaration = { permission: HOST_CONNECTIONS_OBSE
 const PAYLOAD = { connection_id: "conn-1" };
 
 function manifestFor(pluginId: string, subscribes: PluginEventSubscribeDeclaration[], permissions: PluginPermissionDeclaration[]): PluginManifest {
-  return { plugin_uuid: pluginId, version: "1.0.0", name: pluginId, kind: "app",
-    publisher: { publisher_id: "molis", signature: `probe-${pluginId.split(".").at(-1)}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions, capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
-    events: { publishes: [], subscribes }, actions: [], upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } } as PluginManifest;
+  return { plugin_uuid: pluginId, name: pluginId, kind: "app",
+    publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    permissions, capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    events: { publishes: [], subscribes }, actions: [] } as PluginManifest;
 }
 
 /** A plugin that records what it hears. */
@@ -50,11 +54,14 @@ async function platform(t: TestContext) {
   const home = mkdtempSync(join(tmpdir(), "connection-changed-")), file = join(home, "project.db");
   seedDemoBoard(file);
   const store = new LocalProjectDatabase(file), actions = pluginActions(store, DEMO_PROJECT_ID), privateStorage = new SqlitePluginPrivateStorage(store.db);
+  // What each plugin holds is the person's switch in the permission service, as the Host's Runtime asks it (perm-11b).
+  const permissions = testPermissionService();
   const ports = { db: store.db, appendEvent: (event: Parameters<LocalProjectDatabase["appendEvent"]>[0]) => store.appendEvent(event),
     eventCursor: (projectId: string) => store.eventCursor(projectId) };
   const running = createPluginPlatform({ actions, project_id: DEMO_PROJECT_ID, actor_id: "tester", db: store.db, journal: store,
     artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(),
-    privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest), home: null });
+    privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest), home: null,
+    servicePermits: servicePermission(() => permissions, DEMO_PROJECT_ID) });
   t.after(async () => {
     try {
       await running.closeCoordination();
@@ -65,17 +72,16 @@ async function platform(t: TestContext) {
   const report = await running.start([watcher, switchedOff, deaf].map(item => ({ definition: registerHostCode(item.definition) })));
   assert.deepEqual(report.failed, [], JSON.stringify(report));
   const installOf = (pluginId: string) => running.runtime.list().find(install => install.plugin_id === pluginId)!;
-  return { running, watcher, switchedOff, deaf, installOf };
+  /** The person switching one permission of a plugin off in the permission service. */
+  const switchOff = (pluginId: string, permission: string) => setServiceSwitch(permissions, pluginId, DEMO_PROJECT_ID, permission, false);
+  return { running, watcher, switchedOff, deaf, installOf, switchOff };
 }
 
 test("RAC-493a S-54 a connection change goes only to a subscriber that holds connections:observe, declared and granted, and names only the connection", async t => {
-  const { running, watcher, switchedOff, deaf, installOf } = await platform(t);
-  // An installation that no longer holds it (only the Runtime's own grant() takes a declared permission away now): still declared, not granted.
-  const off = installOf(V).install_id;
-  await running.runtime.stop(off);
-  running.runtime.grant(off, []);
-  await running.runtime.start(off);
-  assert.deepEqual(installOf(V).grants, []);
+  const { running, watcher, switchedOff, deaf, installOf, switchOff } = await platform(t);
+  // An installation the person switched it off for in the permission service: still declared and installed with it, no longer held.
+  await switchOff(V, OBSERVE.permission);
+  assert.deepEqual(installOf(V).grants, [OBSERVE.permission]);
 
   assert.equal(running.hostEvents.broadcast({ event_type_id: HOST_CONNECTION_CHANGED_EVENT, type_version: 1, payload: PAYLOAD }), 1);
   await running.hostEvents.drain();
@@ -88,7 +94,7 @@ test("RAC-493a S-54 a connection change goes only to a subscriber that holds con
   assert.equal(record!.source_install_id, HOST_EVENT_SOURCE);
   assert.equal(record!.correlation_id, null);
   assert.equal(record!.sequence, 0, "not in the event log");
-  assert.deepEqual(switchedOff.heard, [], "declared but not granted");
+  assert.deepEqual(switchedOff.heard, [], "declared but switched off");
   assert.deepEqual(deaf.heard, [], "does not subscribe");
   assert.deepEqual(running.events.log(DEMO_PROJECT_ID).filter(item => item.event_type_id.startsWith("host.")), []);
 });
@@ -113,8 +119,8 @@ async function runningHome(t: TestContext) {
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   seedDemoBoard(join(home, "project.sqlite"));
   const store = new LocalProjectDatabase(join(home, "project.sqlite")), actions = pluginActions(store, DEMO_PROJECT_ID);
-  const ports = { store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, actorId: "web-user", homeDirectory: home, actions,
-    capabilities: { async invoke<I, O>(): Promise<O> { return { workspaces: [], selected: null } as O; } } };
+  const ports = { store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, actorId: "web-user", homeDirectory: home, membersWithoutCatalog: "every shipped plugin" as const, actions,
+    capabilities: { async invoke<_I, O>(): Promise<O> { return { workspaces: [], selected: null } as O; } } };
   const heard: { host: PluginHostEvents; project: string | null; event: string; payload: unknown }[] = [];
   const original = PluginHostEvents.prototype.broadcast;
   t.mock.method(PluginHostEvents.prototype, "broadcast", function (this: PluginHostEvents, input: Parameters<typeof original>[0]) {
@@ -168,13 +174,13 @@ test("RAC-493a S-54 the Host's own connection changes announce themselves: disab
 /** A plugin whose one action asks the Host whether a connection is usable, as the installation (plugin audience, its own grants). */
 function asker(name: string, permissions: string[]) {
   const id = testPluginUuid(`com.example.${name}`);
-  const action: ActionDefinition<{ connection_id: string }, unknown> = { capability_id: `${name}.ask`, version: 1, operation: "command", action: {
+  const action: ActionDefinition<{ connection_id: string }, unknown> = { capability_id: `${name}.ask`, operation: "command", action: {
     title: "Ask", description: "连接可用性探针", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: ["storage:private"],
     subject_kinds: [], input_schema: { type: "object", properties: { connection_id: { type: "string" } }, required: ["connection_id"] } } };
-  const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name, kind: "app",
-    publisher: { publisher_id: "example", signature: `ask-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, kind: "app",
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", "actions:invoke", ...permissions].map(permission => ({ permission, reason: "连接可用性探针" })),
-    capabilities: { provides: [], consumes: [connectorManagementActions.availability.capability_id] }, artifacts: { produces: [], consumes: [] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: [] }, actions: [action] },
   async start(context) {
     return { kind: "app", actions: [{ ...action, handle: async (_caller, raw) => context.services!.actions!.dependencies!.invoke(connectorManagementActions.availability, raw) }] };
@@ -182,24 +188,45 @@ function asker(name: string, permissions: string[]) {
   return { id, action, definition };
 }
 
-test("RAC-493a S-54 connectors.connection.availability answers a plugin that holds connections:observe yes or no and nothing else", async t => {
+test("RAC-493a PW-6 PW-4 S-54 connectors.connection.availability answers a plugin in the project yes or no and nothing else, only for a connection bound to that plugin's own installation, unless the person denies it", async t => {
   const holder = asker("connholder", [HOST_CONNECTIONS_OBSERVE_PERMISSION]), without = asker("connwithout", []);
   // Both run in a project's partition (batch 109-3), each granted everything it declares.
   const served = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [holder.definition, without.definition] } } });
   const project = await served.createProject("Connection availability"), client = served.host.actionClient(project.reference);
   const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["storage:private"] };
   await served.host.inspectActions(caller, project.reference);
-  for (const probe of [holder, without]) await (await partitionInstallation(served.host, project, probe.id)).regrant(probe.definition.manifest.permissions.map(row => row.permission));
+  const installs: string[] = [];
+  for (const probe of [holder, without]) {
+    const installation = await partitionInstallation(served.host, project, probe.id);
+    await installation.regrant(probe.definition.manifest.permissions.map(row => row.permission));
+    installs.push(installation.install.install_id);
+  }
   const ask = (probe: typeof holder, id: string) => client.invoke(caller, probe.action, { connection_id: id });
   const account = withConnectorConnections(served.home, store => store.createToken({ serviceId: "github", displayName: "Work account label", token: "fixture-private-token" }));
+  const bind = (scopeId: string, pluginId = holder.id) => withConnectorConnections(served.home, store => store.bind({ scopeId, pluginId, slotId: "account", serviceId: "github", connectionId: account.connection_id }));
+  // Batch 113 P3: the person's connections are Home-wide, not the space's. One bound to no slot of this plugin, or to a record of this
+  // installation in another project, is answered as an unknown one is.
+  assert.deepEqual(await ask(holder, account.connection_id), { connection_id: account.connection_id, available: false }, "a connection bound to no slot of the plugin");
+  bind(pluginBindingScope({ install_id: installs[0]!, project_id: "another-project", record_key: "source-1" }));
+  assert.deepEqual(await ask(holder, account.connection_id), { connection_id: account.connection_id, available: false }, "a connection bound in another project");
+  bind(pluginBindingScope({ install_id: installs[0]! }));
   const answer = await ask(holder, account.connection_id);
   assert.deepEqual(answer, { connection_id: account.connection_id, available: true });
   assert.doesNotMatch(JSON.stringify(answer), /fixture-private-token|Work account label|github|credential_ref/);
+  // PW-6: a plugin that never declared connections:observe is answered the same yes for the connection bound to it.
+  bind(pluginBindingScope({ install_id: installs[1]! }), without.id);
+  assert.deepEqual(await ask(without, account.connection_id), { connection_id: account.connection_id, available: true });
   withConnectorConnections(served.home, store => store.disconnect(account.connection_id));
   assert.deepEqual(await ask(holder, account.connection_id), { connection_id: account.connection_id, available: false });
   assert.deepEqual(await ask(holder, "no-such-connection"), { connection_id: "no-such-connection", available: false }, "an unknown connection is not told apart from an unusable one");
   await assert.rejects(ask(holder, "Bad Id!"), { code: "actions.input_invalid" });
-  await assert.rejects(ask(without, account.connection_id), { code: "actions.dependency_missing" }, "a plugin without connections:observe is not shown the action at all");
+  // 113 P 0a: the Host's permission service decides, not the permission the Manifest names. PW-6: in its own project a plugin that never
+  // declared connections:observe is answered the same yes or no; PW-4: once the person denies it the action, it is refused and the action does not run.
+  assert.deepEqual(await ask(without, account.connection_id), { connection_id: account.connection_id, available: false });
+  await served.host.permissions!.service.recordGrant({ principal: { kind: "human", entry: "workbench" }, project_id: project.project_id },
+    { scope: { kind: "partition", partitionId: project.project_id }, subjectKey: `plugin:${without.id}`, capability: capability.action(connectorManagementActions.availability.capability_id), origin: "explicit_grant", effect: "deny" });
+  await assert.rejects(ask(without, account.connection_id), { code: "actions.plugin_permission" }, "PW-4 a plugin the person denied is refused");
+  assert.deepEqual(await ask(holder, account.connection_id), { connection_id: account.connection_id, available: false }, "the other plugin is not");
   // Nobody but a plugin is an audience of the action, and a plugin's identity is the Host's to issue.
   const direct = (context: ActionCallContext) => client.invoke(context, connectorManagementActions.availability as ActionDefinition<{ connection_id: string }, unknown>, { connection_id: account.connection_id });
   for (const audience of ["user", "agent", "mcp", "workflow"] as const) {

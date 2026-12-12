@@ -1,4 +1,4 @@
-import type { ConversationAttachment, ConversationAttachmentContent, ConversationAttachmentRequest, ConversationAttachmentUploadRequest, MaterialDocumentBatch, MaterialDocumentOptions, MaterialExtraction, MaterialExtractionOptions, MaterialSource, MaterialSourceContent, MaterialUpload } from "../services/materials.js";
+import type { ConversationAttachment, ConversationAttachmentContent, ConversationAttachmentRequest, ConversationAttachmentUploadRequest, MaterialExtractorEntry, MaterialExtractorQuery, MaterialDocumentBatch, MaterialDocumentOptions, MaterialExtraction, MaterialExtractionOptions, MaterialSource, MaterialSourceContent, MaterialUpload } from "../services/materials.js";
 import type { MaterialRef } from "./project-materials.js";
 
 export type { MaterialSourceContent } from "../services/materials.js";
@@ -44,10 +44,12 @@ export interface PluginOriginalRangeContent {
 
 /**
  * The Host's existing material readers. Available only to Host-executed plugins, inside their own concurrent actions.
- * Each method appears only for its declared permission and rechecks the running action and grant before effects and return.
+ * Each call asks the permission service for its service (batch 113 P3) and rechecks the running action and that answer before effects and return.
  * The plugin must still call beforeEffect before saving a result against the version it read.
  */
 export interface PluginMaterialsClient {
+  /** Passive P7 discovery in this activation's partition, under the same grant as the other reader queries. */
+  extractors?(file?: MaterialExtractorQuery): readonly MaterialExtractorEntry[];
   /** Present for materials:read. Reads already-authorized bytes, never an arbitrary filesystem path. */
   extract?(source: MaterialSource, request?: PluginMaterialRequest): Promise<MaterialExtraction>;
   /**
@@ -60,6 +62,8 @@ export interface PluginMaterialsClient {
    * before it offers image import). It reads nothing and runs no action: the answer is a fact about the machine, not about a material.
    */
   imageTextAvailable?(): boolean;
+  /** Recognition language tags reported by the on-device OCR engine. */
+  ocrLanguages?(): Promise<readonly string[]>;
   /** Present for materials:fetch. The Host checks each HTTP(S) hop. A direct workbench paste can read its exact local document; calls made by a plugin or an agent require public destinations. */
   readSource?(url: string, request?: PluginMaterialSourceRequest): Promise<MaterialSourceContent>;
   /**

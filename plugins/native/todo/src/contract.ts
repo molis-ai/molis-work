@@ -1,8 +1,7 @@
+import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { OtherEditMark } from "@molis-ai/molis-work-plugin-sdk";
 export const TODO_PLUGIN_ID = "e09bb1cc-e709-492a-a1f8-b27ed89514c8";
 export const TODO_PROJECT_PLUGIN_ID = "todo";
-/** Todo's organizer reads at most this much of one material; a caller with longer text sends it in parts of this size. */
-export const TODO_ORGANIZE_MATERIAL_CHARS = 60_000;
 /** The subject kind other modules (search, the Assistant's work relations) use for one todo. */
 export const TODO_SUBJECT_KIND = "todo_item";
 
@@ -24,7 +23,9 @@ export interface TodoWaiting {
 /** Where a todo came from and why it is one. Materials are referenced, never copied in full. */
 export interface TodoSource {
   readonly source_id: string;
-  readonly kind: "manual" | "material" | "assistant" | "onboarding" | "inbox" | "lingguang";
+  readonly plugin_id: string;
+  readonly label_ref: OwnedTextRef;
+  readonly manually_entered: boolean;
   /** Where it was created or what it came from: "你在 Todo 创建", a mail subject, a file name. */
   readonly title: string;
   /** The passage the todo rests on, bounded. Empty for a manual todo. */
@@ -36,6 +37,11 @@ export interface TodoSource {
   readonly open: { readonly surface: string; readonly id: string } | null;
   readonly added_at: string;
 }
+
+export type TodoSourceInput = Omit<TodoSource, "source_id" | "added_at" | "manually_entered">;
+
+/** Provenance for a source that Todo itself created. External producers supply their own identity and label. */
+export const todoSourceRef = (key: string) => ({ plugin_id: TODO_PLUGIN_ID, label_ref: { owner: TODO_PLUGIN_ID, key } });
 
 export type TodoLinkKind = "goal" | "material" | "todo" | "outcome" | "work";
 /** How a linked todo relates to this one. */
@@ -163,8 +169,10 @@ export interface TodoCandidate {
   readonly suggested_date: string | null;
   readonly topic: string | null;
   readonly waiting: { readonly who: string; readonly what: string } | null;
-  /** Where it comes from: a material and a passage that was found in it. */
+  /** Where it comes from: a material and a passage that was found in it (or, when `unverified`, the passage the organizer quoted). */
   readonly evidence: readonly { readonly material: number; readonly excerpt: string }[];
+  /** True when no quoted passage was found word for word in the material: listed for the person to check, not preselected. */
+  readonly unverified?: boolean;
   readonly uncertain: readonly string[];
   /** Candidates in the same batch this one waits for. */
   readonly depends_on: readonly string[];
@@ -185,6 +193,12 @@ export interface TodoCandidate {
   readonly decision: null | { readonly action: "added" | "merged" | "updated" | "ignored"; readonly item_id: string | null; readonly reason: string; readonly at: string };
 }
 
+/** One part's model answer that could not be read as an organizing result, and the materials (1-based) that part covered. */
+export interface TodoRawReply {
+  readonly materials: readonly number[];
+  readonly text: string;
+}
+
 /** One organizing pass over some materials: its candidates wait here until the person decides. */
 export interface TodoBatch {
   readonly batch_id: string;
@@ -197,6 +211,8 @@ export interface TodoBatch {
   readonly reference_only: readonly { readonly summary: string; readonly material: number }[];
   /** Plain notes about the pass: what was skipped as already handled or ignored, what could not be checked. */
   readonly notes: readonly string[];
+  /** Model answers that could not be read as an organizing result, kept as they came (paid for) so the person can read them. Absent when none. */
+  readonly raw_replies?: readonly TodoRawReply[];
   readonly status: "open" | "done";
   readonly created_at: string;
   readonly updated_at: string;

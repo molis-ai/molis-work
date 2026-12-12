@@ -36,7 +36,7 @@ export async function projectActionLocaleReaders(
 export function resolveActionLibraryWords(
   actions: readonly ActionView[],
   options: {
-    readonly host?: Pick<MolisWorkLocalHost, "homePlugins">;
+    readonly host?: Pick<MolisWorkLocalHost, "shelf">;
     readonly projectReaders?: ReadonlyMap<string, PluginTextReader | null>;
     readonly locale?: string | null;
     readonly libraryKeyTitles?: boolean;
@@ -52,7 +52,7 @@ export function resolveActionLibraryWords(
   const readers = new Map<string, PluginTextReader | null>();
   const locale = options.locale ?? activeLocale() ?? currentLocale();
   const useLibraryKeyTitles = options.libraryKeyTitles !== false;
-  const readerForOwner = actionProviderReaders(owner => options.projectReaders?.get(owner), options.host?.homePlugins);
+  const readerForOwner = actionProviderReaders(owner => options.projectReaders?.get(owner), options.host?.shelf);
   for (const view of actions) {
     const { kind, provider_id, plugin_id } = view.provider;
     const identity = JSON.stringify([kind, provider_id, plugin_id]);
@@ -79,10 +79,10 @@ export function resolveActionLibraryWords(
       titles.set(view, resolveManifestText(owner, view.action.title, view.action.title_text, resolve));
     } else if (useLibraryKeyTitles && reader) {
       const scope = kind === "system" ? provider_id.replaceAll(".", "-") + "--" : "";
-      // The approved display entries are keyed to their exact capability versions.
-      const key = `${reader.textOwner.prefix}.capability-library.${scope}${view.capability_id.replaceAll(".", "-")}-v${view.version}.title`;
+      const baseKey = `${reader.textOwner.prefix}.capability-library.${scope}${view.capability_id.replaceAll(".", "-")}`;
       const selected = locale ? reader.pack(locale) : null;
-      const message = selected?.messages[key] ?? reader.pack(reader.default)?.messages[key];
+      const fallback = reader.pack(reader.default);
+      const message = selected?.messages[`${baseKey}.title`] ?? fallback?.messages[`${baseKey}.title`];
       if (typeof message === "string" && localeMessageArguments(message).length === 0) titles.set(view, message);
     }
     if (view.action.description_text !== undefined) {
@@ -98,7 +98,7 @@ export function resolveActionLibraryWords(
 /** Home event actions that name this capability as one of their declared offers. */
 function offeredIn(directory: readonly ActionView[], selected: ActionView, providers: ReadonlyMap<ActionView, string>): { provider: string; title: string }[] {
   return directory.flatMap(view => view.provider.provider_id !== selected.provider.provider_id ? [] : (view.action.subject_offer_choices ?? [])
-    .filter(choice => choice.action.capability_id === selected.capability_id && choice.action.version === selected.version)
+    .filter(choice => choice.action.capability_id === selected.capability_id)
     .map(choice => ({ provider: providers.get(view) ?? view.provider.title, title: choice.title })));
 }
 
@@ -118,11 +118,11 @@ export async function capabilitiesView(options: {
     const caller = await callerFor();
     const actions = await (reference ? host.actionClient(reference) : host.homeActionClient()).discover(caller);
     const selectedId = url.searchParams.get("action");
-    const selected = actions.find(item => item.capability_id === selectedId && item.version === Number(url.searchParams.get("version")));
+    const selected = actions.find(item => item.capability_id === selectedId);
     const scenes = host.sceneClient(reference);
     const client = reference ? host.actionClient(reference) : host.homeActionClient();
     // Where it is used comes from the owners of saved references, through the same query MCP and Agents use.
-    const reported = selected ? await client.invoke(caller, actionUsageActions.read, { action: { capability_id: selected.capability_id, version: selected.version, provider_id: selected.provider.provider_id } })
+    const reported = selected ? await client.invoke(caller, actionUsageActions.read, { action: { capability_id: selected.capability_id, provider_id: selected.provider.provider_id } })
       .catch((error: unknown) => ({ usages: [], issues: [localizeWebErrorMessage(error, "common.error.unavailable")] })) as ActionUsagesResult : undefined;
     const projectReaders = await projectActionLocaleReaders(host, reference);
     const words = resolveActionLibraryWords(actions, { host, projectReaders });

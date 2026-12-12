@@ -1,6 +1,7 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
+import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LocalMcpServer, composeAgentHost, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -37,8 +38,8 @@ async function rig(t: Parameters<typeof backgroundRig>[0]) {
   const served = await serveTestHost(t, { home: built.home, host: built.host });
   const a = built.project("A"), b = built.project("B"), client = built.host.actionClient(a);
   SUBJECT.provider_id = (await client.discover(agent(a.project_id))).find(view => view.capability_id === "homebg.task.read")!.provider.provider_id;
-  const call = <T = AcceptanceView>(caller: ActionCallContext, action: { capability_id: string; version: number }, input: unknown) =>
-    client.invoke(caller, { capability_id: action.capability_id, version: action.version, provider_id: ACCEPTANCE_PROVIDER_ID }, input) as Promise<T>;
+  const call = <T = AcceptanceView>(caller: ActionCallContext, action: { capability_id: string }, input: unknown) =>
+    client.invoke(caller, { capability_id: action.capability_id, provider_id: ACCEPTANCE_PROVIDER_ID }, input) as Promise<T>;
   const read = async () => (await call<AcceptanceReadResult>(person(a.project_id), acceptanceActions.read, { subjects: [SUBJECT] })).views[0]!;
   return { ...built, served, a, b, client, call, read };
 }
@@ -52,12 +53,16 @@ test("S-acceptance-person-decides APR-15: only the person's own page call accept
   for (const [name, caller] of Object.entries({
     agent: agent(a.project_id), "the Assistant's own round": agent(a.project_id, { skill_round: { consumer: "assistant" } as ActionCallContext["skill_round"] }),
     workflow: person(a.project_id, { audience: "workflow", principal: { kind: "workflow", workflow_id: "test-workflow" } }), mcp: person(a.project_id, { audience: "mcp", principal: { kind: "mcp_client", client_id: "test-client" } }), plugin: person(a.project_id, { audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN } }),
-    "handed on by a plugin": person(a.project_id, { delegated_by: "bcc39075-2153-4938-be45-33b3797f1114", delegated_audience: "agent" }),
+    // As the Host builds a call a plugin's action directory hands on from the person's direct entry (P0-B: it carries the entry's proof).
+    "handed on by a plugin": person(a.project_id, { delegated_by: "bcc39075-2153-4938-be45-33b3797f1114", delegated_audience: "user", delegated_from_person: true }),
     "a plugin's caller": person(a.project_id, { calling_plugin_uuid: "bcc39075-2153-4938-be45-33b3797f1114" }),
-    "person bypassing protected trusted-decision entry": person(a.project_id, { actor_kind: "user", user_action: { source: "web", conversation_ref: "forged", message_ref: "forged" } }),
+    "person bypassing protected trusted-decision entry": person(a.project_id, { user_action: { source: "web", conversation_ref: "forged", message_ref: "forged" } }),
   })) {
     await assert.rejects(call(caller, acceptanceActions.decide, selection), REFUSED, name);
   }
+  // Without the Host's proof of the person's direct entry, the plugin that handed it on answers for the target itself and is refused first.
+  await assert.rejects(call(person(a.project_id, { delegated_by: "bcc39075-2153-4938-be45-33b3797f1114", delegated_audience: "agent" }), acceptanceActions.decide, selection),
+    code("actions.plugin_permission"), "handed on by a plugin without the person's entry proof");
   await assert.rejects(call(person(a.project_id, { permissions: [ACCEPTANCE_READ_PERMISSION, ACCEPTANCE_REPORT_PERMISSION] }), acceptanceActions.decide, selection), code("actions.forbidden"), "the person without the permission");
   const untouched = await read();
   assert.deepEqual(untouched.requirements.map(one => [one.person, one.decision]), [["pending", null], ["pending", null]], "no refused call left a decision");
@@ -70,7 +75,7 @@ test("S-acceptance-person-decides APR-15: only the person's own page call accept
   const dbPath = catalog.find(row => row.project_id === a.project_id)!.database_path;
   const mcp = async <T>(name: string, input: object) => JSON.parse(await management.callTool(name, { database_path: dbPath, project_id: a.project_id, ...input })) as T;
   const prepared = await mcp<ReviewRequest>("molis_work_v1_review_request", {
-    action: { capability_id: acceptanceActions.decide.capability_id, version: 1, provider_id: ACCEPTANCE_PROVIDER_ID },
+    action: { capability_id: acceptanceActions.decide.capability_id, provider_id: ACCEPTANCE_PROVIDER_ID },
     request_id: acceptanceRequestId(SUBJECT),
     draft: { version: "v1", accepts: selection.accepts, returns: selection.returns },
   });
@@ -87,28 +92,35 @@ test("S-acceptance-person-decides APR-15: only the person's own page call accept
   // object's own side cannot, only the person (the module's own test, acceptance.requirements_fixed).
   await assert.rejects(call(agent(a.project_id), acceptanceActions.set, { subject: SUBJECT, requirements: [{ ...REQUIREMENTS[0]!, statement: "随便" }, REQUIREMENTS[1]!] }), code("acceptance.subject_unknown"));
   // The record is the project's: the same object read in another project has nothing, and a call outside a project is refused.
-  const elsewhere = (await host.actionClient(b).invoke(person(b.project_id), { capability_id: acceptanceActions.read.capability_id, version: 1, provider_id: ACCEPTANCE_PROVIDER_ID }, { subjects: [SUBJECT] }) as AcceptanceReadResult).views[0]!;
+  const elsewhere = (await host.actionClient(b).invoke(person(b.project_id), { capability_id: acceptanceActions.read.capability_id, provider_id: ACCEPTANCE_PROVIDER_ID }, { subjects: [SUBJECT] }) as AcceptanceReadResult).views[0]!;
   assert.deepEqual([elsewhere.requirements.length, elsewhere.version], [0, null]);
   await assert.rejects(call(person(a.project_id, { permissions: [] }), acceptanceActions.read, { subjects: [SUBJECT] }), code("actions.forbidden"));
 });
 
-test("S-acceptance-evidence-tier PWA-144: the tier of a check is the platform's own finding; a report cannot carry one, the person cannot report, and evidence the Agent Host does not confirm as the caller's own round stays the reporter's word and satisfies nothing", { timeout: 60_000 }, async t => {
+test("D-35 PWA-144: checks record truthful reporter/method/outcome without platform tiers; person cannot report, and cited unverified receipts still report factual gaps", { timeout: 60_000 }, async t => {
   const { a, call } = await rig(t);
   await call(person(a.project_id), acceptanceActions.set, { subject: SUBJECT, requirements: REQUIREMENTS });
   // A round the Agent Host does not know as this session's is not kept as where the version was made.
   await call(agent(a.project_id), acceptanceActions.deliver, { subject: SUBJECT, version: "v1", made_in: { run_id: "run-forged" } });
-  const report = { requirement_id: "r1", verdict: "supports", checked: { version: "v1" }, method: "跑了测试", observed: "全过", evidence: [{ kind: "command_receipt", run_id: "run-forged", call_id: "c1" }] };
-  await assert.rejects(call(person(a.project_id), acceptanceActions.report, { subject: SUBJECT, reports: [report] }), code("actions.forbidden", "actions.audience_denied", "actions.not_found"), "reporting is not the person's action");
+  const citedReport = { requirement_id: "r1", verdict: "supports", checked: { version: "v1" }, method: "跑了测试", observed: "全过", evidence: [{ kind: "command_receipt", run_id: "run-forged", call_id: "c1" }] };
+  await assert.rejects(call(person(a.project_id), acceptanceActions.report, { subject: SUBJECT, reports: [citedReport] }), code("actions.forbidden", "actions.audience_denied", "actions.not_found"), "reporting is not the person's action");
 
-  // A tier, a gap or a trusted flag the report states for itself is dropped before the handler (batch 113 W1-b); the tier stays the platform's finding.
+  // Extra forged tier/gap fields are dropped; a cited receipt that cannot be confirmed records a factual gap and no tier field exists.
   const view = await call(agent(a.project_id), acceptanceActions.report, { subject: SUBJECT, trusted: { tier: "machine_checked" },
-    reports: [{ ...report, tier: "machine_checked", gap: null, checked: { version: "v1", tier: "machine_checked" } }] });
+    reports: [{ ...citedReport, tier: "machine_checked", gap: null, checked: { version: "v1", tier: "machine_checked" } }] });
   const r1 = view.requirements[0]!;
-  assert.deepEqual([r1.check?.tier, r1.verified, r1.satisfied, r1.person], ["self_reported", false, false, "pending"]);
-  assert.ok(r1.gap && r1.gap !== "self_only", `a cited receipt that cannot be confirmed is a named gap (${r1.gap})`);
-  // An outside client naming its own session is no platform session: the same report through MCP-shaped delegation backs nothing either.
-  const outside = await call(agent(a.project_id, { audience: "workflow", principal: { kind: "workflow", workflow_id: "test-workflow" }, runtime_session_id: "session-1" }), acceptanceActions.report, { subject: SUBJECT, reports: [{ ...report, requirement_id: "r2" }] });
-  assert.deepEqual([outside.requirements[1]!.check?.tier, outside.requirements[1]!.gap, outside.complete], ["self_reported", "evidence_missing", false]);
+  assert.equal("tier" in (r1.check ?? {}), false, "no platform evidence tier field exists (D-35)");
+  assert.deepEqual([r1.check?.reported_by, r1.verified, r1.satisfied, r1.person], ["agent:fixture", false, false, "pending"]);
+  assert.equal(r1.gap, "wrong_object");
+
+  // Plain truthful report without extra evidence is accepted without self_only tier downgrading; requires_person still waits for the person.
+  const plain = await call(agent(a.project_id), acceptanceActions.report, { subject: SUBJECT, reports: [
+    { requirement_id: "r1", verdict: "supports", checked: { version: "v1" }, method: "逐项核对", observed: "三档并排正常" },
+    { requirement_id: "r2", verdict: "supports", checked: { version: "v1" }, method: "逐项核对", observed: "已准备预览" },
+  ] });
+  assert.deepEqual([plain.requirements[0]!.verified, plain.requirements[0]!.gap, plain.requirements[0]!.satisfied, plain.requirements[0]!.person], [true, null, true, "not_needed"]);
+  assert.deepEqual([plain.requirements[1]!.verified, plain.requirements[1]!.gap, plain.requirements[1]!.satisfied, plain.requirements[1]!.person], [true, null, false, "pending"]);
+  assert.equal(plain.complete, false, "requires_person requirement still waits for the person");
 });
 
 test("S-acceptance-person-decides APR-15 APR-16: same ReviewReference across Assistant task and acceptance card, carry-over vs invalidation on re-delivery, expired request refusal, missing read permission refusal, and settled history reopen without Goals", { timeout: 90_000 }, async t => {
@@ -120,24 +132,25 @@ test("S-acceptance-person-decides APR-15 APR-16: same ReviewReference across Ass
         : { available: true },
     },
   });
-  const project = await env.createProject("Acceptance APR-15/16", ["todo"]), pid = project.project_id, ref = project.reference;
-  await env.host.homePlugins?.ready();
-  await env.host.ensureWebCatalog(env.home).withCatalog({ homeDirectory: env.home },
+  const project = await env.createProject("Acceptance APR-15/16", [builtinPluginUuid("todo")]), pid = project.project_id, ref = project.reference;
+  await env.host.shelf?.ready();
+  await env.host.ensureWebCatalog(env.home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: env.home },
     (catalog: { removeProjectPlugin(input: { project_id: string; plugin_id: string; actor_id: string }): unknown }) =>
-      catalog.removeProjectPlugin({ project_id: pid, plugin_id: "goals", actor_id: LOCAL_PERSON_ACTOR_ID }));
+      catalog.removeProjectPlugin({ project_id: pid, plugin_id: builtinPluginUuid("goals"), actor_id: LOCAL_PERSON_ACTOR_ID }));
   const personCtx = await env.host.localPersonContext(ref);
-  const preparedMetadata = await env.host.inspectPreparedActionMetadata(personCtx, ref) as ReadonlyArray<{ provider: { plugin_id?: string; project_id?: string | null; provider_id: string } }>;
-  assert.equal(preparedMetadata.some(view => view.provider.plugin_id === "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" && view.provider.project_id === pid), false, "Goals is not active in this project");
+  const preparedMetadata = await env.host.inspectActions(personCtx, ref) as ReadonlyArray<{ provider: { plugin_id?: string; project_id?: string | null; provider_id: string }; availability: { available: boolean; code?: string } }>;
+  const goalsViews = preparedMetadata.filter(view => view.provider.plugin_id === "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" && view.provider.project_id === pid);
+  assert.equal(goalsViews.every(view => !view.availability.available && view.availability.code === "actions.plugin_disabled"), true, "Goals is not active in this project");
 
   const management = new LocalMcpServer(withCatalog, "management", null,
     { homeDirectory: env.home, runtimeContext: { runtime_id: "apr-16-mgmt", stable_work_context_id: "apr-16-ctx", host_declares_stable: true } },
     env.host, env.origin, async () => undefined);
   t.after(() => management.close());
   const mcp = async <T>(name: string, input: object) => JSON.parse(await management.callTool(name, { database_path: project.database_path, project_id: pid, ...input })) as T;
-  const decideAction = { capability_id: acceptanceActions.decide.capability_id, version: 1, provider_id: ACCEPTANCE_PROVIDER_ID };
+  const decideAction = { capability_id: acceptanceActions.decide.capability_id, provider_id: ACCEPTANCE_PROVIDER_ID };
   const agentCaller = agent(pid);
-  const invoke = <T = AcceptanceView>(caller: ActionCallContext, action: { capability_id: string; version: number }, input: unknown) =>
-    env.host.actionClient(ref).invoke(caller, { capability_id: action.capability_id, version: action.version, provider_id: ACCEPTANCE_PROVIDER_ID }, input) as Promise<T>;
+  const invoke = <T = AcceptanceView>(caller: ActionCallContext, action: { capability_id: string }, input: unknown) =>
+    env.host.actionClient(ref).invoke(caller, { capability_id: action.capability_id, provider_id: ACCEPTANCE_PROVIDER_ID }, input) as Promise<T>;
   const approvalsPrefix = `/projects/${encodeURIComponent(pid)}/api/project-approvals`;
   const acceptancePrefix = `/projects/${encodeURIComponent(pid)}/api/acceptance`;
   const mainlinePrefix = `/projects/${encodeURIComponent(pid)}/api/mainline`;
@@ -150,8 +163,8 @@ test("S-acceptance-person-decides APR-15 APR-16: same ReviewReference across Ass
   });
   const listedWorks = await fetch(`${env.origin}/projects/${encodeURIComponent(pid)}/api/assistant/works`, {
     headers: { connection: "close", "x-molis-work-control-token": env.controlToken },
-  }).then(res => res.json() as Promise<{ works: Array<{ work_id: string; title: string }> }>);
-  const workId = listedWorks.works.find(work => work.title === "整理定价对比表")!.work_id;
+  }).then(res => res.json() as Promise<{ items: Array<{ work_id: string; title: string }> }>);
+  const workId = listedWorks.items.find(work => work.title === "整理定价对比表")!.work_id;
   const workSubject = { provider_id: "system.assistant.rules", subject: { kind: "assistant_work", id: workId } };
   await invoke(person(pid), acceptanceActions.set, { subject: workSubject, requirements: [
     { id: "r1", statement: "包含三档月付与年付", requires_person: true },
@@ -179,8 +192,8 @@ test("S-acceptance-person-decides APR-15 APR-16: same ReviewReference across Ass
   // Forged direct call to `assistant.background.decide` with a synthesized `user_action` is refused.
   await assert.rejects(
     env.host.actionClient(ref).invoke(
-      { ...personCtx, actor_kind: "user", audience: "user", user_action: { source: "web", conversation_ref: "forged", message_ref: "forged" } },
-      { capability_id: "assistant.background.decide", version: 1, provider_id: "system.assistant.rules" },
+      { ...personCtx, audience: "user", user_action: { source: "web", conversation_ref: "forged", message_ref: "forged" } },
+      { capability_id: "assistant.background.decide", provider_id: "system.assistant.rules" },
       { work_id: workId, review_id: `acceptance:${workId}`, version: webReview.reference.version, decision: "approve" },
     ),
     code("actions.forbidden"),
@@ -214,27 +227,23 @@ test("S-acceptance-person-decides APR-15 APR-16: same ReviewReference across Ass
     reference: v1Gated.reference, choice_id: "accept_all", request_key: "gated-v1-accept-all",
   });
 
-  // Re-deliver v2 touching r2 only: r1 retains `person_accepted` pointing to v1's ReviewReference; r2's acceptance is invalidated.
+  // Re-deliver v2 touching r2 only: r1 retains `person_decision` pointing to v1's ReviewReference; r2's acceptance is invalidated.
   await invoke(todoPerson, acceptanceActions.deliver, { subject: gatedSubject, version: "v2", touches: ["r2"], summary: "重做 r2" });
   const v2Gated = await env.web.post<ReviewRequest>(`${approvalsPrefix}/request`, gatedLookup);
-  assert.deepEqual(v2Gated.requirements.find(req => req.id === "r1")?.evidence.find(ev => ev.tier === "person_accepted")?.decision, {
+  assert.deepEqual(v2Gated.requirements.find(req => req.id === "r1")?.evidence.find(ev => ev.kind === "person_decision")?.decision, {
     reference: v1Gated.reference,
     decision_id: v1Committed.record.decision_id,
   });
-  assert.equal(v2Gated.requirements.find(req => req.id === "r2")?.evidence.some(ev => ev.tier === "person_accepted"), false);
+  assert.equal(v2Gated.requirements.find(req => req.id === "r2")?.evidence.some(ev => ev.kind === "person_decision"), false);
   assert.deepEqual(v2Gated.choices.filter(choice => choice.availability.available).map(choice => choice.id), ["accept_all", "accept:r2"]);
 
-  // Expired decision request: disabled choices on read, refused with `actions.expired` on both Web and management MCP, zero writes.
-  const expired = await env.web.post<ReviewRequest>(`${approvalsPrefix}/request`, {
+  // Decision 70: past `expires_at` does not auto-expire or disable review choices on Web or management MCP.
+  const pastDeadline = await env.web.post<ReviewRequest>(`${approvalsPrefix}/request`, {
     ...gatedLookup,
     draft: { version: "v2", accepts: [{ id: "r2", version: 1 }], returns: [], expires_at: "2000-01-01T00:00:00.000Z" },
   });
-  assert.deepEqual(expired.choices.map(choice => choice.availability), [
-    { available: false, code: "actions.expired", reason: { literal: "原决定请求已过期" } },
-  ]);
-  assert.deepEqual(await mcp<ReviewRequest>("molis_work_v1_review_request", { reference: expired.reference }), expired);
-  await assert.rejects(env.web.post(`${approvalsPrefix}/decide`, { reference: expired.reference, choice_id: "apply", request_key: "expired-web" }), { code: "actions.expired" });
-  await assert.rejects(mcp("molis_work_v1_review_decide", { reference: expired.reference, choice_id: "apply", request_key: "expired-mcp" }), { code: "actions.expired" });
+  assert.deepEqual(pastDeadline.choices.map(choice => choice.availability), [{ available: true }]);
+  assert.deepEqual(await mcp<ReviewRequest>("molis_work_v1_review_request", { reference: pastDeadline.reference }), pastDeadline);
 
   // Caller without read permission on the underlying object or without `acceptance:read` is refused and gets zero requirement/evidence details.
   await assert.rejects(invoke(person(pid, { permissions: [] }), acceptanceActions.review, { request_id: gatedLookup.request_id }), code("actions.forbidden"));
@@ -280,7 +289,7 @@ test("S-acceptance-person-decides APR-15 APR-16: same ReviewReference across Ass
   });
   const commitRequest = { reference: v2Gated.reference, choice_id: "accept:r2", request_key: "qea-final-commit" };
   try {
-    await assert.rejects(env.web.post(`${approvalsPrefix}/decide`, commitRequest));
+    await assert.rejects(env.web.post(`${approvalsPrefix}/decide`, commitRequest), { code: "actions.execution_failed" });
   } finally {
     await env.host.withProject(ref, ({ store }) => { store.db.exec("DROP TRIGGER qea_acceptance_final_commit; DROP TABLE qea_acceptance_child; DROP TABLE qea_acceptance_parent;"); });
   }
@@ -293,9 +302,9 @@ test("S-acceptance-person-decides APR-15 APR-16: same ReviewReference across Ass
   const repeated = await env.web.post<{ record: ProjectTrustedDecision; replayed: boolean }>(`${approvalsPrefix}/decide`, commitRequest);
   assert.equal(repeated.replayed, true, "a same-key retry reads back the committed decision");
   await env.host.withProject(ref, ({ store }) => {
-    assert.equal(store.db.prepare("SELECT count(*) AS n FROM acceptance_decisions WHERE decision_id=? AND requirement_id='r2'").get(recovered.record.decision_id)?.n, 1,
+    assert.equal((store.db.prepare("SELECT count(*) AS n FROM acceptance_decisions WHERE decision_id=? AND requirement_id='r2'").get(recovered.record.decision_id) as { n: number } | undefined)?.n, 1,
       "the same-key replay does not append another item decision");
-    assert.equal(store.db.prepare("SELECT count(*) AS n FROM project_review_decisions WHERE decision_id=?").get(recovered.record.decision_id)?.n, 1);
+    assert.equal((store.db.prepare("SELECT count(*) AS n FROM project_review_decisions WHERE decision_id=?").get(recovered.record.decision_id) as { n: number } | undefined)?.n, 1);
   });
   assert.equal(repeated.record.decision_id, recovered.record.decision_id, "same-key retry retains the original decision");
   const afterCommitRetry = (await env.web.post<AcceptanceReadResult>(`${acceptancePrefix}/read`, { subjects: [gatedSubject] })).views[0]!;
@@ -318,20 +327,20 @@ test("S-acceptance-person-decides APR-15 APR-16: same ReviewReference across Ass
 
 test("S-acceptance-person-decides concurrent same-request_key decide commits one decision without ghost rows", { timeout: 60_000 }, async t => {
   const env = await openTestHome(t);
-  const project = await env.createProject("Concurrent Decide", ["todo"]), pid = project.project_id, ref = project.reference;
+  const project = await env.createProject("Concurrent Decide", [builtinPluginUuid("todo")]), pid = project.project_id, ref = project.reference;
   const todoPerson = person(pid, { permissions: [...ALL, "todo:read"] });
   const preparedMetadata = await env.host.inspectPreparedActionMetadata(todoPerson, ref) as ReadonlyArray<{ provider: { plugin_id?: string; provider_id: string } }>;
   const providerId = preparedMetadata.find(view => view.provider.plugin_id === "e09bb1cc-e709-492a-a1f8-b27ed89514c8")!.provider.provider_id;
   const subject = { provider_id: providerId, subject: { kind: "todo_item", id: "todo-concurrent-1" } };
-  const invoke = <T = AcceptanceView>(caller: ActionCallContext, action: { capability_id: string; version: number }, input: unknown) =>
-    env.host.actionClient(ref).invoke(caller, { capability_id: action.capability_id, version: action.version, provider_id: ACCEPTANCE_PROVIDER_ID }, input) as Promise<T>;
+  const invoke = <T = AcceptanceView>(caller: ActionCallContext, action: { capability_id: string }, input: unknown) =>
+    env.host.actionClient(ref).invoke(caller, { capability_id: action.capability_id, provider_id: ACCEPTANCE_PROVIDER_ID }, input) as Promise<T>;
   await invoke(todoPerson, acceptanceActions.set, { subject, requirements: [{ id: "r1", statement: "并发不写幽灵行", requires_person: true }] });
   await invoke(todoPerson, acceptanceActions.deliver, { subject, version: "v1" });
 
   const approvalsPrefix = `/projects/${encodeURIComponent(pid)}/api/project-approvals`;
   const acceptancePrefix = `/projects/${encodeURIComponent(pid)}/api/acceptance`;
   const prepared = await env.web.post<ReviewRequest>(`${approvalsPrefix}/request`, {
-    action: { capability_id: acceptanceActions.decide.capability_id, version: 1, provider_id: ACCEPTANCE_PROVIDER_ID },
+    action: { capability_id: acceptanceActions.decide.capability_id, provider_id: ACCEPTANCE_PROVIDER_ID },
     request_id: acceptanceRequestId(subject),
   });
   const payload = { reference: prepared.reference, choice_id: "accept:r1", request_key: "concurrent-same-key-race" };
@@ -351,7 +360,7 @@ test("S-acceptance-person-decides concurrent same-request_key decide commits one
   assert.deepEqual([after.requirements[0]!.person, after.requirements[0]!.awaiting_voucher, after.requirements[0]!.satisfied], ["accepted", false, true]);
 });
 
-test("S-acceptance-evidence-tier EVD-14 EVD-41 EVD-42: real AgentHost weighs machine_checked, peer_reviewed, and evidence_unreadable; mid-flight revoke and abort write nothing", { timeout: 60_000 }, async t => {
+test("D-35 EVD-14 EVD-41 EVD-42: real AgentHost checks cited command/artifact evidence truthfully without tiers; mid-flight revoke and abort write nothing", { timeout: 60_000 }, async t => {
   const { home, a, host, call, read } = await rig(t);
   const composition = host.ensureAgentService(home, () => composeAgentHost({ localHost: host, homeDirectory: home, workspaceFor: () => null }));
   let onCheckRun: (() => Promise<void> | void) | undefined;
@@ -373,27 +382,27 @@ test("S-acceptance-evidence-tier EVD-14 EVD-41 EVD-42: real AgentHost weighs mac
     readCommandOutput: async (_session: unknown, output: { call_id: string }) =>
       ({ ref: output, command: "node --test", exit_code: output.call_id === "c-pass" ? 0 : 1, stdout: "", stderr: "", truncated: false }) as never,
   } as AgentRuntimeAdapter);
-  await host.withProject(a, ({ store }) => {
-    openProjectVersionStores(store).artifacts.commands.registerVersion({
+  const evidenceVersion = await host.withProject(a, ({ store }) => {
+    return openProjectVersionStores(store).artifacts.commands.registerVersion({
       project_id: a.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, artifact_id: "art-evd", version: 1,
       artifact_type_id: "io.molis.work.pages.document", schema_version: 1,
-      producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", plugin_version: "1.0.0", binding_signature: "official-pages-binding" },
+      producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", binding_signature: "official-pages-binding" },
       content: { kind: "inline", payload: { title: "报告", body: { type: "doc", content: [] } } },
       ...pinnedArtifact("报告", { kind: "document", id: "art-evd" }),
-    });
+    }).artifact.version_uuid;
   });
 
   const worker = (extra: Partial<ActionCallContext> = {}) => agent(a.project_id, {
     permissions: [...ALL, "homebg:read", "artifacts:read", "agent:evidence:read"],
-    runtime_session_id: "s-worker", agent_runtime_id: "fixture-evidence", ...extra,
+    runtime_session_id: "s-worker", ...extra,
   });
   const reviewer = (extra: Partial<ActionCallContext> = {}) => agent(a.project_id, {
     permissions: [...ALL, "homebg:read", "artifacts:read", "agent:evidence:read"],
-    runtime_session_id: "s-reviewer", agent_runtime_id: "fixture-evidence", ...extra,
+    runtime_session_id: "s-reviewer", ...extra,
   });
   await call(person(a.project_id), acceptanceActions.set, { subject: SUBJECT, requirements: [
-    { id: "r-machine", statement: "机器核验通过", requires_person: false },
-    { id: "r-peer", statement: "同行复核通过", requires_person: false },
+    { id: "r-machine", statement: "命令核对通过", requires_person: false },
+    { id: "r-peer", statement: "成果核对通过", requires_person: false },
   ] });
   await call(worker(), acceptanceActions.deliver, { subject: SUBJECT, version: "v1", made_in: { run_id: "r-made" } });
 
@@ -416,33 +425,56 @@ test("S-acceptance-evidence-tier EVD-14 EVD-41 EVD-42: real AgentHost weighs mac
   }), code("actions.forbidden"));
   assert.equal((await read()).requirements[0]!.check, null, "mid-flight revoked report writes nothing");
 
-  // EVD-41: real AgentHost verifies command receipt -> machine_checked; failed command -> check_failed.
+  // EVD-41: real AgentHost verifies cited command receipt -> failed command records check_failed, passing command passes without tier.
   onCheckRun = undefined;
   const failedCmd = await call(worker(), acceptanceActions.report, {
     subject: SUBJECT,
     reports: [{ requirement_id: "r-machine", verdict: "supports", checked: { version: "v1" }, method: "test", observed: "fail", evidence: [{ kind: "command_receipt", run_id: "r-made", call_id: "c-fail" }] }],
   });
-  assert.deepEqual([failedCmd.requirements[0]!.check?.tier, failedCmd.requirements[0]!.check?.gap, failedCmd.requirements[0]!.verified], ["self_reported", "check_failed", false]);
+  assert.deepEqual([failedCmd.requirements[0]!.check?.gap, failedCmd.requirements[0]!.verified], ["check_failed", false]);
+  const failedReview = await call(person(a.project_id), acceptanceActions.review, { request_id: acceptanceRequestId(SUBJECT) }) as { request: ReviewRequest };
+  const failedEv = failedReview.request.requirements.find(req => req.id === "r-machine")?.evidence.find(ev => ev.kind === "check");
+  assert.ok(failedEv && !("tier" in failedEv));
+  assert.deepEqual(
+    { reported_by: failedEv.reported_by, method: failedEv.method, verdict: failedEv.verdict, gap: failedEv.gap, command_receipts: failedEv.command_receipts },
+    { reported_by: worker().actor_id, method: "test", verdict: "supports", gap: "check_failed", command_receipts: [{ run_id: "r-made", call_id: "c-fail" }] },
+  );
 
-  const machineOk = await call(worker(), acceptanceActions.report, {
+  const cmdOk = await call(worker(), acceptanceActions.report, {
     subject: SUBJECT,
     reports: [{ requirement_id: "r-machine", verdict: "supports", checked: { version: "v1" }, method: "test", observed: "pass", evidence: [{ kind: "command_receipt", run_id: "r-made", call_id: "c-pass" }] }],
   });
-  assert.deepEqual([machineOk.requirements[0]!.check?.tier, machineOk.requirements[0]!.check?.gap, machineOk.requirements[0]!.verified, machineOk.requirements[0]!.satisfied], ["machine_checked", null, true, true]);
+  assert.equal("tier" in (cmdOk.requirements[0]!.check ?? {}), false);
+  assert.deepEqual([cmdOk.requirements[0]!.check?.gap, cmdOk.requirements[0]!.verified, cmdOk.requirements[0]!.satisfied], [null, true, true]);
 
-  // EVD-42: unreadable artifact -> evidence_unreadable; another platform session with readable artifact -> peer_reviewed.
+  // EVD-42: unreadable artifact -> evidence_unreadable; readable artifact passes truthfully for any session.
   const unreadableArt = await call(reviewer(), acceptanceActions.report, {
     subject: SUBJECT,
-    reports: [{ requirement_id: "r-peer", verdict: "supports", checked: { version: "v1" }, method: "review", observed: "missing", evidence: [{ kind: "artifact_version", artifact_id: "art-nonexistent", version: 1 }] }],
+    reports: [{ requirement_id: "r-peer", verdict: "supports", checked: { version: "v1" }, method: "review", observed: "missing", evidence: [{ kind: "artifact_version", version_uuid: "c84b76d5-a434-41b0-84aa-619e5e33ed90" }] }],
   });
-  assert.deepEqual([unreadableArt.requirements[1]!.check?.tier, unreadableArt.requirements[1]!.check?.gap, unreadableArt.requirements[1]!.verified], ["self_reported", "evidence_unreadable", false]);
+  assert.deepEqual([unreadableArt.requirements[1]!.check?.gap, unreadableArt.requirements[1]!.verified], ["evidence_unreadable", false]);
 
-  const artCheck = await host.actionClient(a).invoke(reviewer(), { capability_id: "artifacts.read", version: 1 }, { reference: { artifact_id: "art-evd", version: 1 } }) as { selected: unknown };
+  const artCheck = await host.actionClient(a).invoke(reviewer(), { capability_id: "artifacts.read" }, { reference: { version_uuid: evidenceVersion } }) as { selected: unknown };
   assert.ok(artCheck.selected, "reviewer can read the registered artifact");
-  const peerOk = await call(reviewer(), acceptanceActions.report, {
+  const artOk = await call(reviewer(), acceptanceActions.report, {
     subject: SUBJECT,
-    reports: [{ requirement_id: "r-peer", verdict: "supports", checked: { version: "v1" }, method: "review", observed: "good", evidence: [{ kind: "artifact_version", artifact_id: "art-evd", version: 1 }] }],
+    reports: [{ requirement_id: "r-peer", verdict: "supports", checked: { version: "v1" }, method: "review", observed: "good", evidence: [{ kind: "artifact_version", version_uuid: evidenceVersion }] }],
   });
-  assert.deepEqual([peerOk.requirements[1]!.check?.tier, peerOk.requirements[1]!.check?.gap, peerOk.requirements[1]!.verified, peerOk.requirements[1]!.satisfied], ["peer_reviewed", null, true, true]);
+  assert.equal("tier" in (artOk.requirements[1]!.check ?? {}), false);
+  assert.deepEqual([artOk.requirements[1]!.check?.gap, artOk.requirements[1]!.verified, artOk.requirements[1]!.satisfied], [null, true, true]);
+
+  // P1-31 / data-09: ReviewEvidence reports truthful check facts and distinguishes platform command receipts without grading tiers.
+  const reviewAfter = await call(person(a.project_id), acceptanceActions.review, { request_id: acceptanceRequestId(SUBJECT) }) as { request: ReviewRequest };
+  const cmdEv = reviewAfter.request.requirements.find(req => req.id === "r-machine")?.evidence.find(ev => ev.kind === "check");
+  const artEv = reviewAfter.request.requirements.find(req => req.id === "r-peer")?.evidence.find(ev => ev.kind === "check");
+  assert.ok(cmdEv && artEv && !("tier" in cmdEv) && !("tier" in artEv));
+  assert.deepEqual(
+    { reported_by: cmdEv.reported_by, method: cmdEv.method, verdict: cmdEv.verdict, gap: cmdEv.gap, command_receipts: cmdEv.command_receipts },
+    { reported_by: worker().actor_id, method: "test", verdict: "supports", gap: null, command_receipts: [{ run_id: "r-made", call_id: "c-pass" }] },
+  );
+  assert.deepEqual(
+    { reported_by: artEv.reported_by, method: artEv.method, verdict: artEv.verdict, gap: artEv.gap, command_receipts: artEv.command_receipts },
+    { reported_by: reviewer().actor_id, method: "review", verdict: "supports", gap: null, command_receipts: undefined },
+  );
 });
 

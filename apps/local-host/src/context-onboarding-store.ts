@@ -1,5 +1,6 @@
 import { withHomeDatabase, type HomeDatabaseResult, type HomeStoreDeclaration, type HomeTables, type PartitionLibrary } from "@molis-ai/molis-work-storage";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { OnboardingDocumentsResult, OnboardingDraftBatch } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 
 /** Where one part of a material, or the summary, went: the `documents` taker's object and where it opens (contract-design §2.5). */
@@ -44,7 +45,7 @@ export interface ContextReference {
   parts?: ContextDocumentPart[];
   /** True when the file had no standard document suffix and was recognized as readable text by its content (ONB-37). */
   recognized_by_content?: boolean;
-  /** True when the summary cited this material's `[S<n>]` label (ONB-38, C3). */
+  /** True when the proposal included this material’s label in `cited` (ONB-38, C3). */
   used_in_summary?: boolean;
   /** True once adoption imported this material into the project (ONB-38). */
   adopted?: boolean;
@@ -90,7 +91,7 @@ export interface ContextScopeDelta {
 export interface ContextJourney {
   id: string; phase: "selecting" | "reading" | "review" | "failed" | "adopting" | "complete";
   sources: ContextSource[]; model: string | null; error: string | null;
-  summary: { title: string; body: string; references: ContextReference[] } | null;
+  summary: { title: string; body: string; truncated: boolean; references: ContextReference[] } | null;
   project_id: string; updated_at: string;
   /** Where the work summary opens once adoption kept it (the `documents` taker's answer); none before. */
   summary_open?: ContextDocumentPart["open"] | null;
@@ -107,7 +108,7 @@ export interface ContextJourney {
   /** Incremental work summary when scope or model changes ("这次只做这些", ONB-40, ONB-42). */
   scope_delta?: ContextScopeDelta | null;
   /** Previous summary kept dimmed as non-adoptable reference while re-organizing after a scope/model change (ONB-40, ONB-42). */
-  stale_summary?: { title: string; body: string; at: string; model: string | null } | null;
+  stale_summary?: { title: string; body: string; truncated: boolean; at: string; model: string | null } | null;
   /** Recorded when an outdated pass's model response arrived late and was discarded (ONB-45, C11). */
   late_ignored?: { at: string; model: string | null } | null;
   /**
@@ -119,8 +120,8 @@ export interface ContextJourney {
     /** The drafts the person kept. Kept as given once adoption starts, so a retry adds the same ones (a retry takes no new input). */
     keep?: string[];
     /** The plugin that keeps the materials and the summary as documents: installed in the new project. */
-    documents?: { plugin_id: string; project_plugin_id: string };
-    take?: { plugin_id: string; project_plugin_id: string; code_root: string; output_set?: true };
+    documents?: { plugin_id: string };
+    take?: { plugin_id: string; surface: string; code_root: string; default_set?: true };
   };
   /** What that plugin answered: where the person goes on, and how many of the round's materials went with the folder; `not_taken` when nothing was handed (the plugin gone, the output no longer the folder, or the plugin refused). */
   take_result?: { open: { item_id: string; title: string } | null; materials: number; of: number; not_taken?: "unavailable" | "moved" | "refused" };
@@ -133,6 +134,7 @@ export interface ContextJourney {
    */
   drafts?: {
     plugin_id: string | null; surface: string | null; status: "pending" | "ready" | "failed" | "none"; key: string;
+    install_id?: string | null; installation_generation?: string | null; manifest_digest?: string | null;
     batches: { batch_id: string; snapshot: OnboardingDraftBatch | null }[]; total: number; error: string | null; added?: string[]; timing: CallTiming;
   };
   auto_start?: boolean;
@@ -145,19 +147,17 @@ export interface ContextJourney {
   oauth_status?: "pending" | "connected" | "cancelled" | "failed";
   oauth_state?: string;
   oauth_expires_at?: number;
-  /** Whether the page that started the authorization is the desktop app's, so the return goes back to it. */
-  oauth_desktop?: boolean;
   /**
    * The summary's batches: the round, its batches done and in all; `notes` are the batches whose notes are staged (by digest).
    * `batches` counts every call of the summary, done and still to come (later rounds estimated from how much the notes shrink).
+   * `redo` are staged notes no shorter than their batch: kept, and asked for again on the next pass.
    */
-  synthesis?: { key: string; stage: number; completed: number; total: number; notes: string[]; batches: { done: number; all: number }; timing: CallTiming };
+  synthesis?: { key: string; stage: number; completed: number; total: number; notes: string[]; redo?: string[]; batches: { done: number; all: number }; timing: CallTiming };
   /** Bytes of the chosen materials read so far and in all; a source read at the start (mail, pasted text) adds its own when read. */
   reading_bytes?: { done: number; total: number };
 }
-const CONTEXT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 export function contextJourneyId(value: unknown): string {
-  if (typeof value !== "string" || !CONTEXT_ID.test(value)) throw new Error("整理标识无效，请重新开始");
+  if (!isUuid(value)) throw new Error("整理标识无效，请重新开始");
   return value;
 }
 /** The context onboarding journeys' table in `home.db` (113-4 ②): registered by the Host's list, opened only through `withHomeDatabase`. */

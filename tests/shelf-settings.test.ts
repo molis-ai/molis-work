@@ -7,7 +7,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { readMaterialWebsite } from "../apps/local-host/dist/material-web.js";
+import { readMaterialLocalPage } from "@molis-ai/molis-work-app-local-host";
 import {
   isShelfFailure,
   defaultPanelKeys,
@@ -47,6 +47,16 @@ test("the settings route refuses a half-written action and takes a good one", ()
   assert.equal(good.ok.shortcuts?.[0]?.name, "抽联系人");
   assert.deepEqual(good.ok.shortcuts?.[0]?.kinds, ["pdf"]);
   assert.ok(good.ok.shortcuts?.[0]?.id);
+});
+
+test("决定 91: a saved action keeps every action, its whole name and its whole instruction", () => {
+  const name = "抽联系人并按公司分组".repeat(10);
+  const prompt = `${"把材料里的每个联系人写成一行，列出姓名、公司、电话和邮箱。".repeat(200)}最后一句也在。`;
+  const many = Array.from({ length: 45 }, (_, index) => ({ name: `${name}${index}`, prompt }));
+  const parsed = parseSettingsWriteBody({ shortcuts: many });
+  assert.ok("ok" in parsed);
+  assert.equal(parsed.ok.shortcuts?.length, many.length, "no action is dropped from the list");
+  assert.deepEqual(parsed.ok.shortcuts?.map((action) => [action.name, action.prompt]), many.map((action) => [action.name, action.prompt]));
 });
 
 test("panel keys save one slot at a time and keep the rest", async () => {
@@ -191,7 +201,7 @@ test("a link is shelved as a captured page, and a dead link still lands with its
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const address = server.address() as AddressInfo;
-    const store = openTestShelfStore(home, { readWebsite: readMaterialWebsite });
+    const store = openTestShelfStore(home, { readWebsite: readMaterialLocalPage });
     try {
       const page = await store.admitText(`http://127.0.0.1:${address.port}/page`);
       assert.equal(page.kind, "website");
@@ -244,10 +254,20 @@ test("ONB-22/29 Shelf writes only the declared device group, restores inheritanc
       const fallback=await result(key);
       assert.ok(fallback.state==="ok");assert.equal(fallback.source,"provider_default",key);
       assert.deepEqual(fallback.value,initial.state==="ok" && initial.value,key);
-      assert.deepEqual(restored,{values:[fallback]});
-      assert.deepEqual(await write.handle(caller,request),{values:[current]});
+      assert.deepEqual(restored,{values:[fallback],previous:{set:value}});
+      assert.deepEqual(await write.handle(caller,request),{values:[current],previous:{inherit:true}});
       assert.deepEqual(await result(key),fallback);
     }
+    // P1-06 / D6: two sequential writes carrying the same stale expected_revision (or omitting it) both succeed and return previous for undo.
+    const staleRev = (await result("shelf.drop_wheel")).revision;
+    const firstWheel = await write.handle(caller, { key: "shelf.drop_wheel", layer: "personal", expected_revision: staleRev, request_id: "lww-1", change: { set: false } }) as import("@molis-ai/molis-work-contracts/platform/settings").SettingsValues;
+    assert.deepEqual(firstWheel.previous, { inherit: true });
+    const secondWheel = await write.handle(caller, { key: "shelf.drop_wheel", layer: "personal", expected_revision: staleRev, request_id: "lww-2", change: { set: true } }) as import("@molis-ai/molis-work-contracts/platform/settings").SettingsValues;
+    assert.deepEqual(secondWheel.previous, { set: false });
+    const undoneWheel = await write.handle(caller, { key: "shelf.drop_wheel", layer: "personal", request_id: "lww-undo", change: secondWheel.previous! }) as import("@molis-ai/molis-work-contracts/platform/settings").SettingsValues;
+    assert.deepEqual(undoneWheel.previous, { set: true });
+    assert.equal(undoneWheel.values[0]?.state === "ok" && undoneWheel.values[0].value, false);
+    await write.handle(caller, { key: "shelf.drop_wheel", layer: "personal", request_id: "lww-reset", change: { inherit: true } });
     const catalog=join(home,"plugin-files", "system.shelf","catalog.json"), before=readFileSync(catalog,"utf8");
     for(const [key,value] of [["shelf.model",{provider_id:"missing",model_id:"no-model"}],["shelf.action_bar",{hidden:[]}]] as const) {
       const current=await result(key);

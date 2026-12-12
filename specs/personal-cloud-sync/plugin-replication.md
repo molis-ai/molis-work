@@ -4,7 +4,7 @@
 
 状态：进行中（partial）。既有适配继续保留；2026-10-18 隔离工作树增加 Images/Cognia/Alchemist、Feed/Signal/来源/Inbox、Shelf、共用大对象传输及实际 Host 的独立 Runtime 发现，已有分项验证、尚未整合交付；Work/Coding/Plugin Builder、完整项目生命周期及生产验收未完成。
 
-2026-10-17 用户已确认下一阶段的[联网个人版同步总规格](spec.md)：D1/R2、设备自动与手动同步、完整插件范围、按 Billing 个人套餐核定账号配额、删除保留 30 天。本文继续记录本机适配范围和历史证据；新阶段的实施、依赖与验收以总规格为准，不把需求确认当作功能交付。
+2026-10-17 用户已确认下一阶段的[联网个人版同步总规格](spec.md)：D1/R2、设备自动与手动同步、完整插件范围、每账号 100 MB、删除保留 30 天。本文继续记录本机适配范围和历史证据；新阶段的实施、依赖与验收以总规格为准，不把需求确认当作功能交付。
 
 
 > [!IMPORTANT]
@@ -20,7 +20,7 @@ Portable business assets from every installed plugin can follow a personal accou
 - A business write and its change journal commit together, including child records and tombstones. First installation seeds existing data once.
 - Remote reconciliation is transactional; stable object/child IDs and ordering survive. Editor CAS versions are local and must advance on remote writes.
 - Pending publication/execution is never transported or erased. Referenced fixed Artifact versions must exist before applying the dependent record.
-- Cross-project ID collisions, missing fields, malformed domain data and oversized content fail without partial restoration. Fields the receiver does not know are ignored and never stored (D-03; SDK `readFields`/`readRow`). Current D1 metadata is capped at 512 KiB; connected owners slice larger portable content through private R2, within domain limits and the Billing plan budget.
+- Cross-project ID collisions, missing fields, malformed domain data and oversized content fail without partial restoration. Fields the receiver does not know are ignored and never stored (D-03; SDK `readFields`/`readRow`). Current D1 metadata is capped at 512 KiB; connected owners slice larger portable content through private R2, within domain limits and the 100 MB account budget.
 - Concurrent edits preserve both sides for explicit resolution. Restore never calls a model, external API, scheduler or plugin installer.
 - New plugin collections remain opt-in. Host exposes actual registered adapters, not manifest-only promises.
 - Explicit Host opt-in remains required. The approved cloud-sync phase adds trusted HTTPS or fixed localhost transport; no production deployment or real-account upload is part of implementation tests.
@@ -91,7 +91,7 @@ Use two isolated personal Homes and synthetic identities; test create/update/del
 | External provider plugins | Ingested records use their Sources, Feed, Signal, Inbox and fixed Artifact owners above | OAuth tokens, device cursors, connection leases and live subscriptions stay local; they are not missing replicated business assets |
 | Independent plugins | Actual Host discovers enabled Home/project Runtime owners. SDK-only sample includes a default PluginDefinition, declared CAS read/change actions, independent Node build and a minimal npm archive using only the two public packages | Clean offline build/pack, two-Home isolation, stale edits, foreign actors and stopped handles pass locally (261). No automatic install, re-enable or format opt-in. Updated sample also passed the actual Host/WASM/temporary D1/R2 binary round-trip (70) |
 
-Current D1 metadata limit is **512 KiB**. Connected owners project portable content into 1 MiB R2 blocks within domain and account constraints; original-file owners explicitly project raw bytes. An over-limit or unfinished-publication asset is retained locally and reported. Permanent malformed items are quarantined individually; temporary owner unavailability skips only that item for the current cycle. No truncation or blanket database fallback is permitted.
+Current D1 metadata limit is **512 KiB**. Connected owners project portable content into 1 MiB R2 blocks (up to 100000000 bytes before domain/account constraints); original-file owners explicitly project raw bytes. An over-limit or unfinished-publication asset is retained locally and reported. Permanent malformed items are quarantined individually; temporary owner unavailability skips only that item for the current cycle. No truncation or blanket database fallback is permitted.
 
 ## Verified delivery — 2026-09-30
 

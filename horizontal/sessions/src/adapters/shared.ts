@@ -1,5 +1,6 @@
 import {
   EXTERNAL_SESSION_ENTRY_MAX_BYTES,
+  EXTERNAL_SESSION_FILE_MAX_BYTES,
   EXTERNAL_SESSION_HISTORY_DEFAULT,
   EXTERNAL_SESSION_HISTORY_MAX,
   EXTERNAL_SESSION_PAGE_MAX_BYTES,
@@ -10,7 +11,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import { EXTERNAL_SESSION_NATIVE_ID_PATTERN, type ExternalToolEntry } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { isRecord, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
-import { cutCharacters, cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { readSessionSourceFailure, sessionSourceFailure, type AdapterHistoryInput, type AdapterReadOutput, type SessionDirectoryEntry, type SessionsPorts } from "../ports.js";
 
 const FILE_DISCOVERY_CURSOR = /^(0|[1-9]\d*):(0|[1-9]\d*)$/u;
@@ -96,11 +97,11 @@ export function normalizeIsoTimestamp(value: unknown, fallbackMs?: number): stri
   return null;
 }
 
+/** A session's title as the tool wrote it (often the person's first message): kept whole, only the outer blank trimmed (decision 91). */
 export function normalizeTitle(value: unknown): string | null {
   if (typeof value !== "string") return null;
-  const collapsed = value.replace(/\s+/gu, " ").trim();
-  if (!collapsed) return null;
-  return cutCharacters(collapsed, 200);
+  // C-02: secrets become placeholders in the index's copy; the original stays in the tool's own files.
+  return redactSecrets(value).trim() || null;
 }
 
 export function buildCliResumeTarget(tool: ExternalToolEntry, nativeId: string): { kind: "command"; label: string } | null {
@@ -132,7 +133,9 @@ export function makeEntry(input: {
   truncated?: boolean;
   step?: ExternalSessionEntry["step"];
 }): ExternalSessionEntry {
-  const cut = truncateEntryText(input.text);
+  // What the person said is theirs and kept whole (decision 91): the person reads it whole, anyone else in parts (`pageItems`).
+  // The tool's and model's text keeps the per-entry byte bound.
+  const cut = input.role === "you" ? { text: input.text, truncated: false } : truncateEntryText(input.text);
   return {
     position: input.position,
     role: input.role,
@@ -157,22 +160,91 @@ export function literalRanges(text: string, query: string): Array<[number, numbe
 }
 
 export interface ParsedTranscriptResult {
+  source_byte_limit_reached?: boolean;
   entries: ExternalSessionEntry[];
   activity: ExternalSessionActivity;
   partial_stop: { code: string; at: string | null; retryable: boolean } | null;
   entry_source_bytes?: number[];
 }
 
+export function sessionFileTooLarge() {
+  const limit = EXTERNAL_SESSION_FILE_MAX_BYTES / (1024 * 1024);
+  return sessionsErrors.file_too_large(`外部会话文件太大，超过单个文件的 ${limit} MiB 读取上限`, { max_bytes: EXTERNAL_SESSION_FILE_MAX_BYTES },
+    { key: "workbench.sessions.file-too-large", args: { limit } });
+}
+
+/**
+ * Splits `text` into consecutive parts of at most `maxBytes` UTF-8 bytes each, on code-point boundaries. Nothing is left out: the parts
+ * joined are `text` exactly, so this splits a long entry for reading in turns and never shortens it.
+ */
+export function splitByBytes(text: string, maxBytes: number): string[] {
+  const parts: string[] = [];
+  let start = 0;
+  let bytes = 0;
+  for (let index = 0; index < text.length;) {
+    const code = text.codePointAt(index)!;
+    // A lone surrogate is written as U+FFFD, three bytes, as `Buffer.byteLength` counts it.
+    const size = code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+    if (index > start && bytes + size > maxBytes) {
+      parts.push(text.slice(start, index));
+      start = index;
+      bytes = 0;
+    }
+    bytes += size;
+    index += code > 0xffff ? 2 : 1;
+  }
+  parts.push(text.slice(start));
+  return parts;
+}
+
+/** One entry as a page holds it: `source` is its whole entry's index, `start` where its text begins in that entry's text. */
+interface PageItem {
+  entry: ExternalSessionEntry;
+  source: number;
+  start: number;
+}
+
+/**
+ * The person reads every entry whole. Anyone else reads an entry over `EXTERNAL_SESSION_ENTRY_MAX_BYTES` in parts, each its own
+ * position and marked with `part`, so no single block they are handed is over that bound and the page cursors read on through it
+ * (S-sessions-untrusted-text, the person's ruling of 2026-12-10).
+ */
+function pageItems(entries: readonly ExternalSessionEntry[], whole: boolean): PageItem[] {
+  if (whole) return entries.map((entry, source) => ({ entry, source, start: 0 }));
+  const items: PageItem[] = [];
+  entries.forEach((entry, source) => {
+    if (Buffer.byteLength(entry.text, "utf8") <= EXTERNAL_SESSION_ENTRY_MAX_BYTES) {
+      items.push({ entry, source, start: 0 });
+      return;
+    }
+    const parts = splitByBytes(entry.text, EXTERNAL_SESSION_ENTRY_MAX_BYTES);
+    let start = 0;
+    parts.forEach((text, index) => {
+      items.push({
+        entry: { ...entry, position: `${entry.position}#${index}`, text, part: { of: entry.position, index, count: parts.length } },
+        source,
+        start,
+      });
+      start += text.length;
+    });
+  });
+  return items;
+}
+
 export function paginateAndSearchTranscript(
   parsed: ParsedTranscriptResult,
   input: AdapterHistoryInput,
 ): AdapterReadOutput {
-  const baseEntries = input.opening ? parsed.entries.filter(entry => entry.role === "you").slice(0, input.limit) : parsed.entries;
-  // Never mutate `parsed.entries` in place: `withFileTranscriptCache` caches unredacted entries for person reads.
-  const allEntries = input.redact
+  const limit = Math.min(Math.max(1, input.limit ?? EXTERNAL_SESSION_HISTORY_DEFAULT), EXTERNAL_SESSION_HISTORY_MAX);
+  const baseEntries = input.opening ? parsed.entries.filter(entry => entry.role === "you").slice(0, limit) : parsed.entries;
+  if (parsed.source_byte_limit_reached && (baseEntries.length === 0 || (input.opening && baseEntries.length < limit))) throw sessionFileTooLarge();
+  const forOthers = input.reader === "other";
+  // Never mutate `parsed.entries` in place: `withFileTranscriptCache` caches unredacted entries for person reads. Secrets are redacted
+  // on the whole entry before it is split, so none straddles two parts.
+  const wholeEntries = forOthers
     ? baseEntries.map(entry => ({ ...entry, text: redactSecrets(entry.text) }))
     : baseEntries;
-  if (allEntries.length === 0) {
+  if (wholeEntries.length === 0) {
     if (parsed.partial_stop) {
       if (parsed.partial_stop.code === "sessions.version_unreadable") {
         throw sessionsErrors.version_unreadable("当前版本的会话记录格式无法解析");
@@ -182,14 +254,29 @@ export function paginateAndSearchTranscript(
     throw sessionsErrors.read_failed("外部会话暂无可读记录");
   }
 
-  const limit = Math.min(Math.max(1, input.limit ?? EXTERNAL_SESSION_HISTORY_DEFAULT), EXTERNAL_SESSION_HISTORY_MAX);
+  const items = pageItems(wholeEntries, !forOthers);
+  const allEntries = items.map(item => item.entry);
   const indexByPosition = new Map<string, number>();
   allEntries.forEach((item, idx) => indexByPosition.set(item.position, idx));
+  /** Each whole entry's first and last item; a split entry's own position still names it, as `stopped.at` and a search hit do. */
+  const itemsOf = wholeEntries.map(() => ({ first: -1, last: -1 }));
+  items.forEach((item, idx) => {
+    const span = itemsOf[item.source]!;
+    if (span.first < 0) span.first = idx;
+    span.last = idx;
+  });
+  const splitByPosition = new Map<string, { first: number; last: number }>();
+  wholeEntries.forEach((entry, source) => {
+    const span = itemsOf[source]!;
+    if (span.first !== span.last) splitByPosition.set(entry.position, span);
+  });
 
-  const resolveIndex = (pos: string): number => {
+  const resolveIndex = (pos: string, edge: "first" | "last" = "first"): number => {
     const idx = indexByPosition.get(pos);
-    if (idx === undefined) throw sessionsErrors.cursor_invalid("会话位置无效或已不在记录中");
-    return idx;
+    if (idx !== undefined) return idx;
+    const span = splitByPosition.get(pos);
+    if (span) return span[edge];
+    throw sessionsErrors.cursor_invalid("会话位置无效或已不在记录中");
   };
 
   let startIndex = 0;
@@ -202,7 +289,8 @@ export function paginateAndSearchTranscript(
     let idx = allEntries.length - 1;
     while (idx >= 0 && count < limit) {
       const entryBytes = Buffer.byteLength(allEntries[idx]!.text, "utf8");
-      if (count > 0 && bytes + entryBytes > EXTERNAL_SESSION_PAGE_MAX_BYTES) break;
+      // The opening is already selected above. A history page's byte limit would omit whole person messages here.
+      if (!input.opening && count > 0 && bytes + entryBytes > EXTERNAL_SESSION_PAGE_MAX_BYTES) break;
       bytes += entryBytes;
       count++;
       idx--;
@@ -210,7 +298,7 @@ export function paginateAndSearchTranscript(
     startIndex = idx + 1;
     endIndexExclusive = allEntries.length;
   } else if ("before" in input.from) {
-    const target = resolveIndex(input.from.before);
+    const target = resolveIndex(input.from.before, "first");
     endIndexExclusive = target;
     let bytes = 0;
     let count = 0;
@@ -224,7 +312,7 @@ export function paginateAndSearchTranscript(
     }
     startIndex = Math.max(0, idx + 1);
   } else if ("after" in input.from) {
-    const target = resolveIndex(input.from.after);
+    const target = resolveIndex(input.from.after, "last");
     startIndex = target + 1;
     let bytes = 0;
     let count = 0;
@@ -238,7 +326,7 @@ export function paginateAndSearchTranscript(
     }
     endIndexExclusive = idx;
   } else if ("around" in input.from) {
-    const center = resolveIndex(input.from.around);
+    const center = resolveIndex(input.from.around, "first");
     const halfBefore = Math.floor((limit - 1) / 2);
     startIndex = Math.max(0, center - halfBefore);
     endIndexExclusive = Math.min(allEntries.length, startIndex + limit);
@@ -269,28 +357,49 @@ export function paginateAndSearchTranscript(
   let search: { scanned_all: boolean; next_cursor: string | null } | null = null;
 
   if (input.query !== undefined) {
+    // The search reads whole entries, so a hit across two parts is still found; each hit is then given in the parts it falls in.
     let scanStart = 0;
+    let readUpTo = 0;
     if (input.from && "after" in input.from) {
-      scanStart = resolveIndex(input.from.after) + 1;
+      const afterIdx = resolveIndex(input.from.after, "last");
+      const after = items[afterIdx]!;
+      const next = items[afterIdx + 1];
+      if (next && next.source === after.source) {
+        scanStart = after.source;
+        readUpTo = next.start;
+      } else {
+        scanStart = after.source + 1;
+      }
     }
     let scannedBytes = 0;
     let scannedAll = true;
     let nextSearchCursor: string | null = null;
-    for (let i = scanStart; i < allEntries.length; i++) {
-      const item = allEntries[i]!;
+    for (let i = scanStart; i < wholeEntries.length; i++) {
+      const item = wholeEntries[i]!;
       const rawBytes = parsed.entry_source_bytes?.[i] ?? Buffer.byteLength(item.text, "utf8");
       if (i > scanStart && scannedBytes + rawBytes > EXTERNAL_SESSION_SCAN_MAX_BYTES) {
         scannedAll = false;
-        nextSearchCursor = allEntries[i - 1]!.position;
+        nextSearchCursor = allEntries[itemsOf[i - 1]!.last]!.position;
         break;
       }
       scannedBytes += rawBytes;
-      const found = literalRanges(item.text, input.query);
-      if (found.length > 0) {
+      const found = literalRanges(item.text, input.query).filter(([from]) => i !== scanStart || from >= readUpTo);
+      if (found.length === 0) continue;
+      const span = itemsOf[i]!;
+      if (span.first === span.last) {
         matches.push({ position: item.position, ranges: found });
+        continue;
+      }
+      for (let idx = span.first; idx <= span.last; idx++) {
+        const part = items[idx]!;
+        const end = part.start + part.entry.text.length;
+        const ranges = found
+          .filter(([from, to]) => from < end && to > part.start)
+          .map(([from, to]): [number, number] => [Math.max(from, part.start) - part.start, Math.min(to, end) - part.start]);
+        if (ranges.length > 0) matches.push({ position: part.entry.position, ranges });
       }
     }
-    search = { scanned_all: scannedAll, next_cursor: nextSearchCursor };
+    search = { scanned_all: scannedAll && !parsed.source_byte_limit_reached, next_cursor: nextSearchCursor };
   }
 
   const stopped = parsed.partial_stop;
@@ -312,6 +421,8 @@ export interface JsonlLineRecord {
   line: string;
 }
 
+export interface JsonlReadStop { code: string; retryable: boolean; byte_limit?: true }
+
 /**
  * Streams a UTF-8 file up to `maxBytes`, yielding each line with its exact starting byte offset so `position` remains
  * invariant across future appends (SRB-10).
@@ -319,12 +430,12 @@ export interface JsonlLineRecord {
 export async function readJsonlLines(
   stream: ReadableStream<Uint8Array>,
   signal: AbortSignal,
-  maxBytes = EXTERNAL_SESSION_SCAN_MAX_BYTES * 2,
-): Promise<{ lines: JsonlLineRecord[]; stopped: { code: string; retryable: boolean } | null }> {
+  maxBytes = EXTERNAL_SESSION_FILE_MAX_BYTES,
+): Promise<{ lines: JsonlLineRecord[]; stopped: JsonlReadStop | null }> {
   const reader = stream.getReader();
   const chunks: Buffer[] = [];
   let totalBytes = 0;
-  let stopped: { code: string; retryable: boolean } | null = null;
+  let stopped: JsonlReadStop | null = null;
   try {
     while (true) {
       signal.throwIfAborted();
@@ -335,7 +446,7 @@ export async function readJsonlLines(
         const allowed = maxBytes - totalBytes;
         if (allowed > 0) chunks.push(Buffer.from(value.subarray(0, allowed)));
         totalBytes = maxBytes;
-        stopped = { code: "sessions.read_failed", retryable: false };
+        stopped = { code: "sessions.file_too_large", retryable: false, byte_limit: true };
         break;
       }
       chunks.push(Buffer.from(value));
@@ -360,7 +471,8 @@ export async function readJsonlLines(
       lineStart = i + 1;
     }
   }
-  if (lineStart < buffer.length) {
+  // A line crossing the byte limit is incomplete. Only complete entries may reach history.
+  if (lineStart < buffer.length && !stopped?.byte_limit) {
     const end = buffer[buffer.length - 1] === 0x0d ? buffer.length - 1 : buffer.length;
     const line = buffer.subarray(lineStart, end).toString("utf8");
     lines.push({ offset: lineStart, byteLength: buffer.length - lineStart, line });
@@ -371,7 +483,7 @@ export async function readJsonlLines(
 export async function readWholeTextBounded(
   stream: ReadableStream<Uint8Array>,
   signal: AbortSignal,
-  maxBytes = EXTERNAL_SESSION_SCAN_MAX_BYTES,
+  maxBytes = EXTERNAL_SESSION_FILE_MAX_BYTES,
 ): Promise<{ text: string; truncated: boolean }> {
   const reader = stream.getReader();
   const chunks: Buffer[] = [];
@@ -510,6 +622,51 @@ export async function locateJsonlSessionFile<TCheck extends { candidate: boolean
   return null;
 }
 
+/** Where each session's file was last found, by root and session id (B-11): read again only when the file is no longer there or no longer it. */
+const LOCATED_MAX = 256;
+const locatedFiles = new Map<string, string>();
+
+/**
+ * A session's JSONL file under `root`. The file found last time is checked first (one `stat`, then the same check a walk's candidates
+ * get); only when it is gone or no longer this session is the root walked again, `maxDepth` deep.
+ */
+export async function findJsonlSessionFile<TCheck extends { candidate: boolean; stem: string }>(
+  ports: SessionsPorts,
+  root: string,
+  nativeId: string,
+  classify: (relative: string, fileName: string) => TCheck,
+  signal: AbortSignal,
+  maxDepth: number,
+  options?: Parameters<typeof locateJsonlSessionFile<TCheck>>[6],
+): Promise<{ relative: string; check: TCheck } | null> {
+  const key = `${root}\0${nativeId}`;
+  const remembered = locatedFiles.get(key);
+  if (remembered !== undefined) {
+    locatedFiles.delete(key);
+    const stat = await ports.files.stat(root, remembered, signal);
+    if (stat) {
+      const name = remembered.slice(remembered.lastIndexOf("/") + 1);
+      const entry: SessionDirectoryEntry = { name, kind: "file", size: stat.size, mtime_ms: stat.mtime_ms };
+      const found = await locateJsonlSessionFile(ports, root, [{ relative: remembered, entry }], nativeId, classify, signal, options);
+      if (found) {
+        locatedFiles.set(key, found.relative);
+        return found;
+      }
+    }
+  }
+  const walked = await walkFilesUnderRoot(ports, root, signal, maxDepth);
+  const found = await locateJsonlSessionFile(ports, root, walked.files, nativeId, classify, signal, options);
+  if (found) {
+    locatedFiles.set(key, found.relative);
+    while (locatedFiles.size > LOCATED_MAX) {
+      const oldest = locatedFiles.keys().next().value;
+      if (oldest === undefined) break;
+      locatedFiles.delete(oldest);
+    }
+  }
+  return found;
+}
+
 type JsonlRecordKind =
   | "housekeeping"
   | "sidechain"
@@ -617,7 +774,7 @@ function appendMessageBlocks(
  * Shared parser for JSONL message-style local session logs (Claude Code, Qoder CN, Kimi Code, MiniMax Code).
  * Preserves append-stable byte offsets, omits `thinking` / reasoning / sidechain blocks, turns attachments into `note`, and pairs tool steps.
  */
-export function parseMessageJsonlLines(lines: readonly JsonlLineRecord[], initialStopped: { code: string; retryable: boolean } | null, subagent = false): ParsedTranscriptResult {
+export function parseMessageJsonlLines(lines: readonly JsonlLineRecord[], initialStopped: JsonlReadStop | null, subagent = false): ParsedTranscriptResult {
   const entries: ExternalSessionEntry[] = [];
   const sourceBytes: number[] = [];
   const toolUseIndex = new Map<string, number>();
@@ -711,6 +868,7 @@ export function parseMessageJsonlLines(lines: readonly JsonlLineRecord[], initia
 
   if (entries.length === 0 && nonEmptyLines > 0 && (parseErrors === nonEmptyLines || unsupportedRecords > 0)) {
     return {
+      source_byte_limit_reached: initialStopped?.byte_limit,
       entries: [],
       activity: "unknown",
       partial_stop: { code: "sessions.version_unreadable", at: null, retryable: false },
@@ -728,6 +886,7 @@ export function parseMessageJsonlLines(lines: readonly JsonlLineRecord[], initia
   return {
     entries,
     activity: "unknown",
+    source_byte_limit_reached: initialStopped?.byte_limit,
     partial_stop: partialStop,
     entry_source_bytes: sourceBytes,
   };

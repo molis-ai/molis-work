@@ -23,13 +23,14 @@ import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
 import { observed } from "./fixtures/observation-block.js";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
+import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 installHostUiText();
 
 const refused = (code: string) => (error: unknown) => error instanceof ActionError && error.code === code;
 
 const person = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({
   actor_id: LOCAL_PERSON_ACTOR_ID,
-  actor_kind: "user",
   audience: "user", principal: { kind: "human", entry: "workbench" },
   project_id: null,
   permissions: [],
@@ -39,7 +40,6 @@ const person = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({
 const pluginCaller = (pluginId: string): ActionCallContext =>
   person({
     actor_id: `plugin:${pluginId}`,
-    actor_kind: "runtime",
     audience: "plugin", principal: { kind: "plugin", plugin_uuid: {
       plugin_id: pluginId,
       install_id: `${pluginId}-install`,
@@ -89,7 +89,9 @@ function setupHarness(t: test.TestContext) {
   let cancelBeforeEffectCalls = 0;
   let beforeEffectAction: (() => void) | null = null;
   let beforeEffectHoldCounts: number[] = [];
-  const service = new ActionService(undefined, {
+  // the Host's permission service as it answers inside one space (113 P 0a PW-6)
+  const service = typedActionClient(new ActionService(undefined, {
+    pluginPermits: permitsInOneSpace,
     observed: (caller, action, value) => observation.observed(caller, action, value),
     beforeEffect: (_caller, reference) => {
       if (cancelBeforeEffectCapability !== null && reference.capability_id === cancelBeforeEffectCapability) {
@@ -105,7 +107,7 @@ function setupHarness(t: test.TestContext) {
         }
       }
     },
-  });
+  }));
   service.registerProvider(observation.provider);
   const evaluation = new EvaluationService({
     home: directory,
@@ -137,7 +139,7 @@ function setupHarness(t: test.TestContext) {
 test("S-evaluation-isolation 1: evaluation actions refuse non-person and delegated callers", async (t) => {
   const { service } = setupHarness(t);
   for (const audience of ["agent", "mcp", "workflow", "plugin"] as const) {
-    const caller = person({ audience, principal: simulatedPrincipal(audience), actor_kind: "runtime", actor_id: `rt:${audience}` });
+    const caller = person({ audience, principal: simulatedPrincipal(audience), actor_id: `rt:${audience}` });
     const visible = (await service.discover(caller)).filter((v) => v.provider.provider_id === EVALUATION_PROVIDER_ID);
     assert.deepEqual(visible, [], `${audience} must not discover evaluation actions`);
     await assert.rejects(
@@ -229,7 +231,6 @@ test("S-evaluation-isolation 3: isolated replay blocks external side-effect acti
 
   const externalSendDef: ActionDefinition<{ readonly to: string }, { readonly ok: boolean }> = {
     capability_id: "connectors.gmail.send",
-    version: 1,
     operation: "command",
     action: {
       title: "发送外部邮件",
@@ -246,7 +247,6 @@ test("S-evaluation-isolation 3: isolated replay blocks external side-effect acti
   };
   const localSaveDef: ActionDefinition<{ readonly text: string }, { readonly ok: boolean }> = {
     capability_id: "notes.local.save",
-    version: 1,
     operation: "command",
     action: {
       title: "保存本地笔记",
@@ -330,6 +330,10 @@ test("S-evaluation-isolation 3: isolated replay blocks external side-effect acti
       client.invoke(caller, declaredSendDef, { to: "outside@example.com" }),
       refused("evaluation.replay_external_effect_blocked"),
     );
+    await assert.rejects(
+      client.invoke(caller, { capability_id: "undeclared.mystery.write" }, {}),
+      refused("evaluation.replay_external_effect_blocked"),
+    );
     await client.invoke(caller, localSaveDef, { text: "仅在隔离回放中写入" });
   });
 
@@ -342,7 +346,7 @@ test("S-evaluation-isolation 3: isolated replay blocks external side-effect acti
   assert.equal(localSavedCount, 1);
   assert.equal(run.effective_verdict, "passed");
   assert.equal(run.replay?.source_class, "replay");
-  assert.deepEqual(run.replay?.blocked_external_effects.map(blocked => blocked.capability_id), ["connectors.gmail.send", "outbox.deliver"]);
+  assert.deepEqual(run.replay?.blocked_external_effects.map(blocked => blocked.capability_id), ["connectors.gmail.send", "outbox.deliver", "undeclared.mystery.write"]);
   assert.ok((run.replay?.replay_record_ids.length ?? 0) >= 1);
 
   observation.layer.flush();

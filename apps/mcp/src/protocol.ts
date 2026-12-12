@@ -6,6 +6,11 @@ export interface McpToolDefinition {
   outputSchema?: Record<string, unknown>;
 }
 
+export interface McpToolList {
+  readonly tools: readonly McpToolDefinition[];
+  readonly _meta?: Record<string, unknown>;
+}
+
 export interface McpToolResult {
   readonly content: readonly { readonly type: "text"; readonly text: string }[];
   readonly structuredContent?: Record<string, unknown>;
@@ -43,7 +48,9 @@ function toolCallContextFromParams(params: Record<string, unknown>): McpToolCall
 
 /** Wire protocol only. The caller provides audience-filtered tools and the authorized application. */
 export async function handleMcpMessage(
-  message: Record<string, unknown>, ports: McpProtocolPorts,
+  message: Record<string, unknown>, ports: McpProtocolPorts | (Omit<McpProtocolPorts, "tools"> & {
+    listTools(context: McpToolCallContext): Promise<McpToolList>;
+  }),
 ): Promise<Record<string, unknown> | null> {
   const method = message.method as string;
   const msgId = message.id;
@@ -67,8 +74,14 @@ export async function handleMcpMessage(
   if (method === "notifications/initialized") return null;
   if (method === "ping") return { jsonrpc: "2.0", id: msgId, result: {} };
   if (method === "tools/list") {
-    try { return { jsonrpc: "2.0", id: msgId, result: { tools: await ports.tools } }; }
-    catch { return { jsonrpc: "2.0", id: msgId, error: { code: -32603, message: "Tool discovery failed" } }; }
+    try {
+      const result = "listTools" in ports
+        ? await ports.listTools(toolCallContextFromParams((message.params ?? {}) as Record<string, unknown>))
+        : { tools: await ports.tools };
+      return { jsonrpc: "2.0", id: msgId, result };
+    } catch (error) {
+      return { jsonrpc: "2.0", id: msgId, error: { code: -32603, message: "listTools" in ports ? ports.formatToolError(error) : "Tool discovery failed" } };
+    }
   }
   if (method === "tools/call") {
     const params = message.params as { name: string; arguments?: Record<string, unknown>; _meta?: Record<string, unknown> };

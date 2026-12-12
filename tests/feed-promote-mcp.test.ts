@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // R-KERNEL-OWNER-01: this refusal comes from session authorship in the Kernel; missing Runtime identity remains an MCP refusal.
 import { managementGoals } from "./goal-management-caller.js";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
@@ -16,11 +17,11 @@ import { serveTestHost } from "./fixtures/test-home.js";
 import { goalApplicationOf } from "./fixtures/goal-application.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 
-const PROMOTE = "molis_work_v1_action_feed.items.promote__v1";
+const PROMOTE = "molis_work_v1_action_feed.items.promote";
 const CLIENT = "runtime:codex";
 
-const PREPARE = "molis_work_v1_action_home.actions.prepare__v1";
-const EXECUTE = "molis_work_v1_action_home.actions.execute__v1";
+const PREPARE = "molis_work_v1_action_home.actions.prepare";
+const EXECUTE = "molis_work_v1_action_home.actions.execute";
 const refusedWithoutSession = (error: unknown) => error instanceof ActionError && error.code === "kernel.runtime_identity_missing" && error.kind === "invalid" && /稳定 Session/.test(error.message);
 
 /** A project with one Feed item, every Goals action granted to the client, and the promotion and the Home's offers granted besides. */
@@ -30,7 +31,7 @@ async function fixture() {
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory });
   const project = await catalog.createProject({ display_name: "升格", actor_id: "user" });
   // Goals, Feed and its companion Inbox are plugins of the project's Runtime: the promotion is offered only where the project has them.
-  for (const plugin_id of ["goals", "feed", "inbox"]) if (!catalog.listProjectPlugins(project.project_id).includes(plugin_id)) catalog.addProjectPlugin({ project_id: project.project_id, plugin_id, actor_id: "user" });
+  for (const plugin_id of ["goals", "feed", "inbox"].map(builtinPluginUuid)) if (!catalog.listProjectPlugins(project.project_id).includes(plugin_id)) catalog.addProjectPlugin({ project_id: project.project_id, plugin_id, actor_id: "user" });
   catalog.close();
   const host = createMolisWorkLocalHost({ homeDirectory });
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
@@ -78,7 +79,7 @@ test("with a stable Session the promotion runs and the Goal and its input are th
   try {
     const promoted = JSON.parse(await mcp.callTool(PROMOTE, { item_id: f.item.item_id })) as { goal_id: string; created: boolean };
     assert.equal(promoted.created, true);
-    const state = JSON.parse(await mcp.callTool("molis_work_v1_action_goals.state.read__v1", { goal_id: promoted.goal_id })) as { intent: { source_kind: string } };
+    const state = JSON.parse(await mcp.callTool("molis_work_v1_action_goals.state.read", { goal_id: promoted.goal_id })) as { intent: { source_kind: string } };
     assert.equal(state.intent.source_kind, "runtime");
     const receipts = await f.host.withProject(f.reference, runtime => goalApplicationOf(runtime).goalInputs.list().filter(receipt => receipt.goal_id === promoted.goal_id));
     assert.deepEqual(receipts.map(receipt => [receipt.created_by, receipt.state]), [[`${CLIENT}:native-session`, "proposed"]], "an MCP client proposes the input; the person accepts it in Goals");

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -6,7 +7,7 @@ import { setTimeout } from "node:timers/promises";
 import test, { type TestContext } from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { MolisWorkLocalHost, runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { jobProbe } from "./fixtures/plugin-jobs.js";
@@ -46,13 +47,13 @@ async function partitionJobs(t: TestContext, probe: ReturnType<typeof jobProbe>,
     await f.host.inspectActions(person(probe.permissions, space(name).project_id), space(name).reference);
     return stored(key, name);
   };
-  const platformOf = async (name: string) => (await f.host.withProject(space(name).reference, runtime => runningProjectPlatform(runtime.store, space(name).project_id)))!;
+  const platformOf = async (name: string) => (await f.host.withProject(space(name).reference, runtime => runningPluginPlatform(runtime.store, space(name).project_id, probe.id)))!;
   return { f, home: f.home, host: f.host, actions, caller, space, stored, reopenedStored, remove, platform, platformOf, install_id: install.install_id };
 }
 
 /** Changes the installation's record over a connection of its own, as another process would. */
 function changeRecord(home: string, installId: string, change: (record: PluginInstanceRecord) => PluginInstanceRecord) {
-  const db = new DatabaseSync(join(home, "plugin-runtime", "plugin-runtime.db"));
+  const db = new DatabaseSync(join(home, "home", "home.db"));
   try { const records = new SqlitePluginRuntimeRepository(db); records.save(change(records.get(installId)!)); } finally { db.close(); }
 }
 
@@ -180,46 +181,62 @@ test("S-52 PG-038 stopping the plugin stops its jobs, and the platform refuses a
   const { actions, caller, platform, install_id } = await partitionJobs(t, probe);
   assert.equal(await actions.invoke(caller(), probe.keep, { id: "stopped" }), "kept");
   await entered.promise;
-  const stopped = assert.rejects(probe.kept[0]!.done);
+  const stopped = assert.rejects(probe.kept[0]!.done, { code: "actions.plugin_unavailable" });
   await platform.runtime.stop(install_id); await stopped;
   assert.equal(probe.controls[0]!.signal.aborted, true);
-  await assert.rejects(probe.controls[0]!.beforeEffect());
+  await assert.rejects(probe.controls[0]!.beforeEffect(), { code: "actions.expired" });
   release.resolve(); await wrote.promise;
   assert.ok(refusal instanceof Error && "code" in refusal, "the platform's storage refused the stopped job's write itself");
   await platform.supervisor.restart(probe.id);
   assert.equal(probe.stored("result.stopped"), null);
 });
 
-test("S-52 PG-038 a record that no longer grants the job's permissions stops it on the shared check, and its beforeEffect refuses", async t => {
+test("S-52 PG-038 the person turning the job's permission off stops it on the shared check, and its beforeEffect refuses", async t => {
   const probe = jobProbe("jobprobe", "project"), entered = deferred(), { release, finished } = held(probe, () => entered.resolve());
-  const { home, actions, caller, install_id } = await partitionJobs(t, probe);
+  const { host, actions, caller, space } = await partitionJobs(t, probe);
   await actions.invoke(caller(), probe.keep, { id: "revoked" }); await entered.promise;
-  const stopped = assert.rejects(probe.kept[0]!.done, { code: "actions.forbidden" }), since = Date.now();
-  changeRecord(home, install_id, record => ({ ...record, grants: record.grants.filter(item => item !== "storage:private") }));
+  // Batch 113 P3 (统筹 12-05): storage:private is the Host's one permission service's to answer, not the installation record's; the person's
+  // switch there is what stops the waiting job (C-09).
+  const partitionId = space().project_id, theirs = { principal: { kind: "human", entry: "workbench" }, project_id: partitionId } as const;
+  const toggle = (enabled: boolean) => host.permissions!.service.patchToggle(theirs,
+    { scope: { kind: "partition", partitionId }, subjectKey: `plugin:${probe.id}`, capability: capability.service("storage:private"), enabled });
+  const stopped = assert.rejects(probe.kept[0]!.done, { code: "plugin.grant_denied" }), since = Date.now();
+  await toggle(false);
   await stopped;
-  assert.ok(Date.now() - since < 2_000, "the activation's timer heard of it while the job was still waiting");
-  assert.throws(() => probe.controls[0]!.assert_authority_current());
-  changeRecord(home, install_id, record => ({ ...record, grants: [...record.grants, "storage:private"] }));
+  assert.ok(Date.now() - since < 2_000, "the job heard of it while it was still waiting");
+  assert.throws(() => probe.controls[0]!.assert_authority_current(), { code: "actions.expired" });
+  await toggle(true);
   release.resolve(); await finished.promise;
-  assert.equal(probe.stored("result.revoked"), null, "granting it again does not bring the stopped job back");
+  assert.equal(probe.stored("result.revoked"), null, "turning it on again does not bring the stopped job back");
 });
 
 test("S-52 PG-038 a job of another installation generation or an earlier activation writes nothing, and the next start() keeps its own", async t => {
   const probe = jobProbe("jobprobe", "project"), entered = deferred();
   let starts = 0;
   probe.behavior.onStart = (_context, keep) => { if (starts++) keep("resume", `resumed-${starts}`); };
-  const { release, finished } = held(probe, () => entered.resolve());
+  const release0 = deferred(), finished0 = deferred(), release1 = deferred(), finished1 = deferred();
+  probe.behavior.work = async (context, control, id) => {
+    const release = id === "replaced" ? release0 : release1;
+    const finished = id === "replaced" ? finished0 : finished1;
+    if (id === "replaced") entered.resolve();
+    try { await release.promise; await control.beforeEffect(); context.services!.storage!.set(`result.${id}`, control.job); } finally { finished.resolve(); }
+  };
+  t.after(() => { release0.resolve(); release1.resolve(); });
   const { home, actions, caller, platform, install_id } = await partitionJobs(t, probe);
   await actions.invoke(caller(), probe.keep, { id: "replaced" }); await entered.promise;
   const generation = platform.runtime.get(install_id)!.installation_generation;
   changeRecord(home, install_id, record => ({ ...record, installation_generation: `${generation}-other` }));
+  // P1-11: with 200ms polling removed, the stale generation is refused synchronously at `beforeEffect()` with zero writes.
+  release0.resolve();
   await assert.rejects(probe.kept[0]!.done, { code: "actions.forbidden" });
+  await finished0.promise;
   changeRecord(home, install_id, record => ({ ...record, installation_generation: generation }));
   await actions.invoke(caller(), probe.keep, { id: "earlier" });
   await platform.supervisor.restart(probe.id);
-  await assert.rejects(probe.kept[1]!.done);
-  await assert.rejects(probe.controls[0]!.beforeEffect()); await assert.rejects(probe.controls[1]!.beforeEffect());
-  release.resolve(); await finished.promise;
+  await assert.rejects(probe.kept[1]!.done, { code: "actions.plugin_unavailable" });
+  await assert.rejects(probe.controls[0]!.beforeEffect(), { code: "actions.expired" });
+  await assert.rejects(probe.controls[1]!.beforeEffect(), { code: "actions.expired" });
+  release1.resolve(); await finished1.promise;
   probe.behavior.work = async (context, control, id) => { await control.beforeEffect(); context.services!.storage!.set(`result.${id}`, control.job); };
   await probe.kept[2]!.done;
   assert.equal(probe.stored("result.resumed-2"), "resume", "the new activation's start() kept a job of its own");
@@ -347,29 +364,46 @@ test("S-52 PG-038 closing the Home stops every job, and none writes after", asyn
 });
 
 for (const mode of ["cancelled", "revoked"] as const) {
-  test(`S-52 PG-038 R-CODING-RECEIPT-02 a call ${mode} after its last authority check leaves its job to follow what it accepted to the end`, async t => {
-    const probe = jobProbe("jobprobe", "project"), controller = new AbortController(), { release, finished } = held(probe);
+  test(`S-52 PG-038 A2 C-09 a call ${mode} after its last authority check aborts its kept job with zero writes`, async t => {
+    const probe = jobProbe("jobprobe", "project"), controller = new AbortController(), entered = deferred(), { release, finished } = held(probe, () => entered.resolve());
+    t.after(() => release.resolve());
     let permitted = true;
-    probe.behavior.afterKeep = async () => { if (mode === "cancelled") controller.abort(); else permitted = false; };
     const { actions, caller } = await partitionJobs(t, probe);
-    await actions.invoke({ ...caller(), signal: controller.signal,
-      assert_authority_current: () => { if (!permitted) throw new ActionError("actions.forbidden", "caller revoked"); } }, probe.keep, { id: mode }).catch(() => undefined);
-    assert.equal(probe.controls[0]!.signal.aborted, false, "the call's end is not the job's");
-    release.resolve(); await finished.promise; await probe.kept[0]!.done;
-    assert.equal(probe.stored(`result.${mode}`), "follow");
+    assert.equal(await actions.invoke({ ...caller(), signal: controller.signal,
+      assert_authority_current: () => { if (!permitted) throw new ActionError("actions.forbidden", "caller revoked"); } }, probe.keep, { id: mode }), "kept");
+    await entered.promise;
+    if (mode === "cancelled") {
+      controller.abort(new ActionError("actions.cancelled", "caller cancelled"));
+      assert.equal(probe.controls[0]!.signal.aborted, true, "cancelling the originating call immediately aborts the kept job (C-09)");
+      await assert.rejects(probe.kept[0]!.done, { code: "actions.cancelled" });
+      release.resolve(); await finished.promise;
+    } else {
+      permitted = false;
+      release.resolve();
+      await assert.rejects(probe.kept[0]!.done, { code: "actions.forbidden" });
+      await finished.promise;
+    }
+    assert.equal(probe.stored(`result.${mode}`), null, "C-09 A2: cancelled or revoked originating call leaves zero job writes");
   });
 }
 
-test("S-52 PG-038 a job kept through MCP follows on after the grant is revoked, as the installation: no MCP-only action, no record of the client", { timeout: 30_000 }, async t => {
-  const probe = partitionStop(jobProbe("jobmcp", "project")), entered = deferred(), release = deferred(), finished = deferred();
+test("S-52 PG-038 A2 C-09 a job kept through MCP aborts immediately when the grant is revoked, while an unrevoked job runs as the installation", { timeout: 30_000 }, async t => {
+  const probe = partitionStop(jobProbe("jobmcp", "project"));
+  const entered = new Map<string, ReturnType<typeof deferred>>();
+  const releases = new Map<string, ReturnType<typeof deferred>>();
+  const finished = new Map<string, ReturnType<typeof deferred>>();
+  for (const id of ["mcp-revoked", "mcp-allowed"]) {
+    entered.set(id, deferred()); releases.set(id, deferred()); finished.set(id, deferred());
+  }
+  t.after(() => { for (const r of releases.values()) r.resolve(); });
   const outcomes: { note?: unknown; mcp?: unknown } = {};
   probe.behavior.work = async (context, control, id) => {
-    entered.resolve(); await release.promise;
+    entered.get(id)!.resolve(); await releases.get(id)!.promise;
     try {
       await control.beforeEffect(); context.services!.storage!.set(`result.${id}`, control.job);
       outcomes.note = await context.services!.actions!.invoke(probe.note, { id });
       outcomes.mcp = await context.services!.actions!.invoke(probe.mcpOnly, { id }).catch((error: unknown) => error);
-    } finally { finished.resolve(); }
+    } finally { finished.get(id)!.resolve(); }
   };
   const f = await openTestHome(t, { host: { pluginFixtures: { project: [probe.definition] } } });
   const project = await f.createProject("Jobs through MCP");
@@ -377,11 +411,14 @@ test("S-52 PG-038 a job kept through MCP follows on after the grant is revoked, 
   const actor = "runtime:job-client";
   await f.grant(actor, project.project_id, [probe.keep]);
   const { client, caller } = await f.mcp(actor, project.project_id);
-  assert.equal(await client.invoke(caller, probe.keep, { id: "mcp" }), "kept");
-  await entered.promise;
-  await f.revoke(actor, project.project_id, [probe.keep]);
-  release.resolve(); await finished.promise; await probe.kept[0]!.done;
-  assert.equal(probe.stored("result.mcp"), "follow", "the job still records what it followed");
+
+  // Unrevoked MCP-kept job runs as the installation: no MCP-only action, no audit record of the client.
+  assert.equal(await client.invoke(caller, probe.keep, { id: "mcp-allowed" }), "kept");
+  await entered.get("mcp-allowed")!.promise;
+  releases.get("mcp-allowed")!.resolve();
+  await finished.get("mcp-allowed")!.promise;
+  await probe.kept[0]!.done;
+  assert.equal(probe.stored("result.mcp-allowed"), "follow");
   assert.equal(outcomes.note, "noted");
   assert.ok(outcomes.mcp instanceof Error, "an action offered only to MCP is out of the installation's reach");
   assert.deepEqual(probe.noted.map(item => [item.actor_id, item.audience]), [[LOCAL_PERSON_ACTOR_ID, "plugin"]], "the installation called, not the MCP client");
@@ -391,6 +428,18 @@ test("S-52 PG-038 a job kept through MCP follows on after the grant is revoked, 
   for (const row of made) {
     assert.notEqual(row.actor_id, actor); assert.equal(row.audience, "plugin"); assert.notEqual(row.call_id, kept.call_id, "the job is an operation of its own");
   }
+
+  // C-09 A2: revoking the MCP grant immediately aborts the kept job via event-driven onRevoked (zero polling, zero writes).
+  assert.equal(await client.invoke(caller, probe.keep, { id: "mcp-revoked" }), "kept");
+  await entered.get("mcp-revoked")!.promise;
+  const aborted = assert.rejects(probe.kept[1]!.done, { code: "mcp.action_revoked" });
+  await f.revoke(actor, project.project_id, [probe.keep]);
+  await aborted;
+  assert.equal(probe.controls[1]!.signal.aborted, true, "MCP grant revocation immediately aborts kept job");
+  releases.get("mcp-revoked")!.resolve();
+  await finished.get("mcp-revoked")!.promise;
+  assert.equal(probe.stored("result.mcp-revoked"), null, "C-09 A2: revoked MCP job writes nothing");
+  assert.equal(probe.noted.length, 1, "C-09 A2: revoked MCP job triggers no follow-on action");
 });
 
 // B103-01: a project with a job a command kept in it is not put to sleep; its plugin platform says so per project, and no longer once it

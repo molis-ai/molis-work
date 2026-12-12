@@ -1,9 +1,11 @@
+import { ARTIFACT_REFERENCE_SCHEMA } from "../modules/artifact-reference.js";
 import { ActionError } from "./action-errors.js";
 import { retainActionAuthority } from "./action-client.js";
 import type { ActionCallContext, ActionClient, ActionDefinition, ActionExecutionContext, ActionHandlerBinding } from "./actions.js";
 import { bindActionHandler, inputSchemaFor } from "./action-input.js";
 import { ACTION_SUBJECT_SCHEMA, type ActionSubject } from "./action-subjects.js";
 import type { ArtifactOrigin, ArtifactReference, ArtifactVersionRecord } from "../modules/artifacts.js";
+import { isUuid } from "./uuid.js";
 import type { ArtifactFileDeclaration } from "./plugin-manifest.js";
 
 /**
@@ -20,11 +22,11 @@ export interface ArtifactPinResult { artifact: ArtifactReference; recovered: boo
 const id = { type: "string", minLength: 1 } as const;
 export const ARTIFACT_PIN_INPUT_SCHEMA = { type: "object", properties: { subject_id: id }, required: ["subject_id"] } as const;
 export const ARTIFACT_PIN_OUTPUT_SCHEMA = { type: "object", properties: {
-  artifact: { type: "object", properties: { artifact_id: id, version: { type: "integer", minimum: 1 } }, required: ["artifact_id", "version"] },
+  artifact: ARTIFACT_REFERENCE_SCHEMA,
   recovered: { type: "boolean" } }, required: ["artifact", "recovered"] };
 
-export function defineArtifactPinAction(capabilityId: string, version: number, subjectKind: string, typeTitle: string, permissions: readonly string[]): ActionDefinition<ArtifactPinInput, ArtifactPinResult> {
-  return { capability_id: capabilityId, version: version, operation: "command", action: {
+export function defineArtifactPinAction(capabilityId: string, subjectKind: string, typeTitle: string, permissions: readonly string[]): ActionDefinition<ArtifactPinInput, ArtifactPinResult> {
+  return { capability_id: capabilityId, operation: "command", action: {
     title: `固定${typeTitle}的当前版本`, description: `把这份${typeTitle}的当前内容存为成果库里的新一版并返回它；原对象之后仍可修改，已固定的版本不变。`,
     kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "agent", "workflow", "mcp"], permissions: [...permissions], subject_kinds: [subjectKind],
     input_type: ARTIFACT_PIN_INPUT_TYPE, output_type: ARTIFACT_PIN_OUTPUT_TYPE, input_schema: inputSchemaFor<ArtifactPinInput>()(ARTIFACT_PIN_INPUT_SCHEMA), output_schema: ARTIFACT_PIN_OUTPUT_SCHEMA } };
@@ -38,12 +40,12 @@ export function isArtifactPinAction(action: { input_type?: string; output_type?:
  * What a project's 成果库 holds of one work object's line of pinned versions: its newest version, and the revision of the
  * object that version pinned (null when the owner has no numeric source revision).
  */
-export interface ArtifactLineHead { version: number; source_revision: number | null }
+export interface ArtifactLineHead { version_uuid: string; version: number; source_revision: number | null }
 
 /** The head a line's newest version gives: a pinned origin whose revision is a number names the source revision. */
-export function artifactLineHeadOf(latest: { version: number; origin: ArtifactOrigin }): ArtifactLineHead {
+export function artifactLineHeadOf(latest: { version_uuid: string; version: number; origin: ArtifactOrigin }): ArtifactLineHead {
   const revision = latest.origin.kind === "pinned" && /^\d+$/u.test(latest.origin.revision) ? Number(latest.origin.revision) : null;
-  return { version: latest.version, source_revision: revision };
+  return { version_uuid: latest.version_uuid, version: latest.version, source_revision: revision };
 }
 
 /**
@@ -76,7 +78,7 @@ export async function pinActionSubject(client: ActionClient, caller: ActionExecu
     const state = matches[0]?.availability;
     throw new ActionError(state && !state.available ? state.code : "actions.subject_unavailable", state && !state.available ? state.reason : "没有插件能把这类对象固定为成果");
   }
-  const owner = { capability_id: selected.capability_id, version: selected.version, provider_id: selected.provider.provider_id };
+  const owner = { capability_id: selected.capability_id, provider_id: selected.provider.provider_id };
   return await client.invoke(retainActionAuthority(caller, owner, caller.beforeEffect), owner, { subject_id: subject.id }) as ArtifactPinResult;
 }
 
@@ -91,10 +93,10 @@ export type ArtifactCompareState = "same" | "changed" | "moved" | "missing";
 export interface ArtifactCompareInput { artifact: ArtifactVersionRecord }
 export interface ArtifactCompareResult { state: ArtifactCompareState }
 
-export function defineArtifactCompareAction(capabilityId: string, version: number, typeTitle: string, permissions: readonly string[]): ActionDefinition<ArtifactCompareInput, ArtifactCompareResult> {
-  return { capability_id: capabilityId, version: version, operation: "query", action: {
+export function defineArtifactCompareAction(capabilityId: string, typeTitle: string, permissions: readonly string[]): ActionDefinition<ArtifactCompareInput, ArtifactCompareResult> {
+  return { capability_id: capabilityId, operation: "query", action: {
     title: `比较${typeTitle}与原对象`, description: `判断固定下来的这一版${typeTitle}与原对象现在的内容是否相同；不修改数据。`,
-    kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user"], plugin: false, permissions: [...permissions], subject_kinds: [],
+    kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: [...permissions], subject_kinds: [],
     input_type: ARTIFACT_COMPARE_INPUT_TYPE, output_type: ARTIFACT_COMPARE_OUTPUT_TYPE,
     input_schema: { type: "object", properties: { artifact: { type: "object" } }, required: ["artifact"] },
     output_schema: { type: "object", properties: { state: { enum: ["same", "changed", "moved", "missing"] } }, required: ["state"] } } };
@@ -105,6 +107,21 @@ export function isArtifactCompareAction(action: { input_type?: string; output_ty
 }
 
 /**
+ * Reads a version the owner keeps itself (batch 111): its own fixed version by UUID, e.g. `services.fixedVersions.readJson`. The 成果库 only
+ * indexes such a version, so the record it hands over has no content of its own.
+ */
+export type KeptVersionReader = (versionUuid: string) => Promise<unknown>;
+
+/** A version's content: the 成果库's own copy, or for a version the owner keeps itself, the owner's read of it. */
+export async function artifactContentOf(artifact: Pick<ArtifactVersionRecord, "content_kind" | "content_ref" | "version_uuid" | "payload">, kept?: KeptVersionReader): Promise<unknown> {
+  if (artifact.content_kind === "reference" && artifact.content_ref === artifact.version_uuid) {
+    if (!kept) throw new ActionError("actions.unavailable", "这一版由插件自己保存，现在读不到");
+    return kept(artifact.version_uuid);
+  }
+  return artifact.payload;
+}
+
+/**
  * The owner's half: the work object a version was pinned from (origin `pinned`, this owner's type), read as it is now and
  * compared with the version's content. `current` reads it in the project holding the version and answers null when it is
  * not there; `elsewhere` then says whether the owner still has it outside that project (it was moved: only a delete is
@@ -112,7 +129,15 @@ export function isArtifactCompareAction(action: { input_type?: string; output_ty
  */
 export function bindArtifactCompare(definition: ActionDefinition<ArtifactCompareInput, ArtifactCompareResult>, artifactTypeId: string,
   current: (objectId: string, caller: ActionCallContext) => unknown | null, same: (payload: unknown, object: unknown) => boolean,
-  elsewhere?: (objectId: string, caller: ActionCallContext) => boolean): ActionHandlerBinding {
+  elsewhere?: (objectId: string, caller: ActionCallContext) => boolean, kept?: KeptVersionReader): ActionHandlerBinding {
+  if (kept) return bindActionHandler(definition, async (input, caller) => {
+    const artifact = input.artifact;
+    if (artifact?.artifact_type_id !== artifactTypeId || artifact.origin?.kind !== "pinned") throw new ActionError("actions.input_invalid", "这一版不是这个插件固定下来的");
+    const objectId = artifact.origin.subject.id;
+    const object = current(objectId, caller);
+    if (object == null) return { state: elsewhere?.(objectId, caller) ? "moved" : "missing" } satisfies ArtifactCompareResult;
+    return { state: same(await artifactContentOf(artifact, kept), object) ? "same" : "changed" } satisfies ArtifactCompareResult;
+  });
   return bindActionHandler(definition, (input, caller) => {
     const artifact = input.artifact;
     if (artifact?.artifact_type_id !== artifactTypeId || artifact.origin?.kind !== "pinned") throw new ActionError("actions.input_invalid", "这一版不是这个插件固定下来的");
@@ -162,10 +187,10 @@ export interface ArtifactContinueFrom {
   readonly file?: ArtifactFileDeclaration;
 }
 
-export function defineArtifactContinueAction(capabilityId: string, version: number, objectTitle: string, permissions: readonly string[], from: ArtifactContinueFrom): ActionDefinition<ArtifactContinueInput, ArtifactContinueResult> {
-  return { capability_id: capabilityId, version: version, operation: "command", action: {
+export function defineArtifactContinueAction(capabilityId: string, objectTitle: string, permissions: readonly string[], from: ArtifactContinueFrom): ActionDefinition<ArtifactContinueInput, ArtifactContinueResult> {
+  return { capability_id: capabilityId, operation: "command", action: {
     title: `从这一版新建${objectTitle}`, description: `用成果库里的一版新建一份${objectTitle}继续编辑；这一版本身不变。`,
-    kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], plugin: false, permissions: [...permissions], subject_kinds: [],
+    kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: [...permissions], subject_kinds: [],
     intake: { intake_id: "artifact.continue", item_kind: from.item_kind, title: objectTitle, verb: "从这一版继续", describe: `用成果库里的一版新建一份${objectTitle}继续编辑`,
       accepts: [{ kind: "artifact", artifact_types: from.artifact_types.map(type => ({ ...type })), ...(from.file ? { file: { ...from.file, extensions: [...from.file.extensions] } } : {}) }], examples: [] },
     input_type: ARTIFACT_CONTINUE_INPUT_TYPE, output_type: ARTIFACT_CONTINUE_OUTPUT_TYPE,
@@ -180,11 +205,12 @@ export function isArtifactContinueAction(action: { input_type?: string; output_t
 
 /** The plugin's half: a new object from the version, for the types it declared; a version it cannot read is refused. */
 export function bindArtifactContinue(definition: ActionDefinition<ArtifactContinueInput, ArtifactContinueResult>, artifactTypeIds: readonly string[],
-  start: (artifact: ArtifactVersionRecord, caller: ActionExecutionContext) => ArtifactContinueResult["open"] | Promise<ArtifactContinueResult["open"]>): ActionHandlerBinding {
+  start: (artifact: ArtifactVersionRecord, caller: ActionExecutionContext, content: unknown) => ArtifactContinueResult["open"] | Promise<ArtifactContinueResult["open"]>,
+  kept?: KeptVersionReader): ActionHandlerBinding {
   return bindActionHandler(definition, async (input, caller) => {
     const artifact = input.artifact;
     if (!artifact || !artifactTypeIds.includes(artifact.artifact_type_id) || artifact.availability !== "available") throw new ActionError("actions.input_invalid", "这一版不能在这个插件里继续");
-    return { open: await start(artifact, caller) } satisfies ArtifactContinueResult;
+    return { open: await start(artifact, caller, await artifactContentOf(artifact, kept)) } satisfies ArtifactContinueResult;
   });
 }
 
@@ -198,13 +224,12 @@ export interface ArtifactReferrersInput { reference: ArtifactReference }
 export interface ArtifactReferrer { subject: { kind: string; id: string }; title: string; open: { surface: string; id: string } }
 export interface ArtifactReferrersResult { referrers: ArtifactReferrer[] }
 
-export function defineArtifactReferrersAction(capabilityId: string, version: number, objectTitle: string, permissions: readonly string[]): ActionDefinition<ArtifactReferrersInput, ArtifactReferrersResult> {
-  return { capability_id: capabilityId, version: version, operation: "query", action: {
+export function defineArtifactReferrersAction(capabilityId: string, objectTitle: string, permissions: readonly string[]): ActionDefinition<ArtifactReferrersInput, ArtifactReferrersResult> {
+  return { capability_id: capabilityId, operation: "query", action: {
     title: `引用这一版的${objectTitle}`, description: `列出链接到成果库里这一版的${objectTitle}；不修改数据。`,
     kind: "query", effect: "read", scope: "project", audiences: ["user", "agent"], permissions: [...permissions], subject_kinds: [],
     input_type: ARTIFACT_REFERRERS_INPUT_TYPE, output_type: ARTIFACT_REFERRERS_OUTPUT_TYPE,
-    input_schema: inputSchemaFor<ArtifactReferrersInput>()({ type: "object", properties: { reference: { type: "object", properties: { artifact_id: id, version: { type: "integer", minimum: 1 } },
-      required: ["artifact_id", "version"] } }, required: ["reference"] }),
+    input_schema: inputSchemaFor<ArtifactReferrersInput>()({ type: "object", properties: { reference: ARTIFACT_REFERENCE_SCHEMA }, required: ["reference"] }),
     output_schema: { type: "object", properties: { referrers: { type: "array", items: { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, title: { type: "string" },
       open: { type: "object", properties: { surface: id, id }, required: ["surface", "id"] } }, required: ["subject", "title", "open"] } } },
       required: ["referrers"] } } };
@@ -220,19 +245,18 @@ export function isArtifactReferrersAction(action: { input_type?: string; output_
  * caller) is left out of the answer, and the 成果库 shows the id. It is asked as the caller of `artifacts.links`, so it reaches the
  * same audiences that action does; at most 200 ids per call, the 成果库 asks in batches.
  */
-export const ARTIFACT_LINK_SUBJECTS_BATCH = 200;
 export const ARTIFACT_LINK_SUBJECTS_INPUT_TYPE = "molis.artifacts.link_subjects.request.v1";
 export const ARTIFACT_LINK_SUBJECTS_OUTPUT_TYPE = "molis.artifacts.link_subjects.v1";
 export interface ArtifactLinkSubjectsInput { ids: string[] }
 export interface ArtifactLinkSubject { id: string; title: string; open: { surface: string; id: string } }
 export interface ArtifactLinkSubjectsResult { objects: ArtifactLinkSubject[] }
 
-export function defineArtifactLinkSubjectsAction(capabilityId: string, version: number, objectTitle: string, permissions: readonly string[]): ActionDefinition<ArtifactLinkSubjectsInput, ArtifactLinkSubjectsResult> {
-  return { capability_id: capabilityId, version: version, operation: "query", action: {
+export function defineArtifactLinkSubjectsAction(capabilityId: string, objectTitle: string, permissions: readonly string[]): ActionDefinition<ArtifactLinkSubjectsInput, ArtifactLinkSubjectsResult> {
+  return { capability_id: capabilityId, operation: "query", action: {
     title: `链接到成果的${objectTitle}`, description: `按 id 读出链接到成果库版本的${objectTitle}的名字和打开位置；读不到的不返回，不修改数据。`,
     kind: "query", effect: "read", scope: "project", audiences: ["user", "agent", "workflow", "mcp"], permissions: [...permissions], subject_kinds: [],
     input_type: ARTIFACT_LINK_SUBJECTS_INPUT_TYPE, output_type: ARTIFACT_LINK_SUBJECTS_OUTPUT_TYPE,
-    input_schema: inputSchemaFor<ArtifactLinkSubjectsInput>()({ type: "object", properties: { ids: { type: "array", items: id, minItems: 1, maxItems: ARTIFACT_LINK_SUBJECTS_BATCH } }, required: ["ids"] }),
+    input_schema: inputSchemaFor<ArtifactLinkSubjectsInput>()({ type: "object", properties: { ids: { type: "array", items: id, minItems: 1 } }, required: ["ids"] }),
     output_schema: { type: "object", properties: { objects: { type: "array", items: { type: "object", properties: { id, title: { type: "string" },
       open: { type: "object", properties: { surface: id, id }, required: ["surface", "id"] } }, required: ["id", "title", "open"] } } },
       required: ["objects"] } } };
@@ -242,13 +266,12 @@ export function isArtifactLinkSubjectsAction(action: { input_type?: string; outp
   return action.input_type === ARTIFACT_LINK_SUBJECTS_INPUT_TYPE && action.output_type === ARTIFACT_LINK_SUBJECTS_OUTPUT_TYPE;
 }
 
-/** The version a link points at, as the 成果库 gives it out (`…/artifacts/<id>/versions/<n>`, with or without a project). */
+/** The version a link points at, as the 成果库 gives it out (`…/artifacts/versions/<uuid>`, with or without a project). */
 export function linkedArtifactVersion(href: string): ArtifactReference | null {
   let path: string;
   try { path = new URL(href, "http://molis.invalid").pathname; } catch { return null; }
-  const match = /(?:^|\/)artifacts\/([^/]+)\/versions\/([1-9]\d*)\/?$/.exec(path);
-  if (!match) return null;
-  try { return { artifact_id: decodeURIComponent(match[1]!), version: Number(match[2]) }; } catch { return null; }
+  const match = /(?:^|\/)artifacts\/versions\/([0-9a-f-]{36})\/?$/u.exec(path);
+  return match && isUuid(match[1]) ? { version_uuid: match[1]! } : null;
 }
 
 /** Whether a structured document (any JSON of nodes, marks and attributes) links to one version anywhere in it. */
@@ -258,7 +281,7 @@ export function linksToArtifactVersion(value: unknown, reference: ArtifactRefere
   for (const [key, item] of Object.entries(value)) {
     if ((key === "href" || key === "url") && typeof item === "string") {
       const linked = linkedArtifactVersion(item);
-      if (linked && linked.artifact_id === reference.artifact_id && linked.version === reference.version) return true;
+      if (linked && linked.version_uuid === reference.version_uuid) return true;
     } else if (linksToArtifactVersion(item, reference)) return true;
   }
   return false;

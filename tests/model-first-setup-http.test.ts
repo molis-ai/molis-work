@@ -34,8 +34,9 @@ async function withHost(run: (host: {
   let server: Server | undefined;
   try {
     await prepareHome?.(path.join(root, "home"));
-    server = createMolisWorkWebServer({ homeDirectory: path.join(root, "home"), controlToken });
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const started = createMolisWorkWebServer({ homeDirectory: path.join(root, "home"), controlToken });
+    server = started;
+    await new Promise<void>((resolve) => started.listen(0, "127.0.0.1", resolve));
     const address = server.address();
     assert.ok(address && typeof address === "object");
     const origin = `http://127.0.0.1:${address.port}`;
@@ -76,14 +77,15 @@ test("没有模型时设置页给出一键模板；模板只预填地址、格�
     // 模板只写供应商现行文档列出的名字和地址：停用的名字在一键流程里要到保存时才被发现，太晚。
     const retired = new Set(["deepseek-chat", "deepseek-reasoner"]);
     for (const template of MODEL_PROVIDER_TEMPLATES) {
-      for (const id of template.model_ids) assert.ok(!retired.has(id), `${template.template_id}: ${id} 已被供应商停用`);
-      assert.match(template.base_url, /^(https:\/\/[^/]+(\/.*[^/])?)?$/, `${template.template_id}: https，末尾没有斜杠`);
+      for (const { model_id: id } of template.models) assert.ok(!retired.has(id), `${template.template_id}: ${id} 已被供应商停用`);
+      // A model served on this machine is the one plain-HTTP, keyless address (BLIND-18, D-30); every other is HTTPS.
+      assert.match(template.base_url, template.auth_mode === "none" ? /^http:\/\/127\.0\.0\.1:\d+\/v1$/ : /^(https:\/\/[^/]+(\/.*[^/])?)?$/, `${template.template_id}: https（本机免密钥为回环 http），末尾没有斜杠`);
     }
     assert.equal(modelProviderTemplate("minimax")?.base_url, "https://api.minimax.cn/anthropic", "MiniMax 国内端点按它自己现行文档写");
     // 预填的模型名只有供应商文档当作现行名字列出的才留（2026-10-09 核对）：通义千问的文档只把 qwen-plus 当示例和系列名，
     // 现行列表是带版本号的名字，所以那一行留空让人填。新增一个预填名要先对照文档，再改这张表。
-    assert.deepEqual(Object.fromEntries(MODEL_PROVIDER_TEMPLATES.filter((t) => t.model_ids.length > 0).map((t) => [t.template_id, [...t.model_ids]])),
-      { deepseek: ["deepseek-flash"], minimax: ["MiniMax-M3"] });
+    assert.deepEqual(Object.fromEntries(MODEL_PROVIDER_TEMPLATES.filter((t) => t.models.length > 0).map((t) => [t.template_id, t.models.map((m) => [m.model_id, m.context_tokens])])),
+      { deepseek: [["deepseek-flash", 1_000_000]], minimax: [["MiniMax-M3", 512_000]] });
 
     const deepseek = await html("?new=1&template=deepseek");
     assert.match(deepseek, /data-model-base-url="deepseek-[0-9a-f]{8}"/, "模板每次换一个新 id，选两次不会覆盖已有的供应商");
@@ -126,7 +128,7 @@ test("MiniMax 在设置页的模板和开发环境的默认是同一个国内地
     const resolveInference: Resolver = async () => ({ completeTextResult: async (input: { endpoint: string; model: string }) => {
       seen.push(input.endpoint);
       return { value: "ok", configuredModel: input.model, state: "completed", run_ref: { kind: "run", id: "fixture", revision: 1 }, reportedModels: [], usage: [] };
-    } }) as Awaited<ReturnType<Resolver>>;
+    } }) as unknown as Awaited<ReturnType<Resolver>>;
     const complete = hostCompleteText({ env: { MINIMAX_API_KEY: "dev-environment-fixture-key" }, resolveInference });
     assert.ok(complete, "MINIMAX_API_KEY alone configures MiniMax for development");
     assert.equal(await complete("prompt"), "ok");
@@ -149,10 +151,10 @@ test("每个模板都是一份存得下的供应商配置", async () => {
     for (const template of MODEL_PROVIDER_TEMPLATES) {
       assert.equal(modelProviderTemplate(template.template_id), template);
       assert.match(template.template_id, /^[a-z][a-z0-9-]*$/);
-      assert.ok(template.base_url === "" || template.base_url.startsWith("https://"), `${template.template_id}：只用 HTTPS 地址`);
+      assert.ok(template.base_url === "" || template.base_url.startsWith("https://") || template.auth_mode === "none", `${template.template_id}：只用 HTTPS 地址`);
       if (template.base_url === "") continue;
-      const saved = await save(`${template.template_id}-fixture`, form(template.base_url, template.model_ids.map((model_id) => ({ model_id, enabled: true })), {
-        api_format: template.api_format, api_key: "template-fixture-key-0123456789",
+      const saved = await save(`${template.template_id}-fixture`, form(template.base_url, template.models.map((model) => ({ ...model, enabled: true })), {
+        api_format: template.api_format, ...(template.auth_mode === "none" ? { auth_mode: "none" } : { api_key: "template-fixture-key-0123456789" }),
       }));
       assert.equal(saved.status, 200, `${template.template_id}：${saved.text}`);
     }
@@ -318,7 +320,7 @@ test("没有连接的供应商不能借检查把旧密钥发到新地址：改�
       await runWithMolisWorkHome(home, () => withMolisWorkProjectCatalog({ homeDirectory: home }, (catalog) => {
         createFileSecretStore().put("legacy-slot-key", goodKey);
         catalog.models.upsert({ credential_ref: "legacy-slot-key", provider_id: "legacy", display_name: "旧供应商", base_url: pinned.baseUrl,
-          api_format: "openai-chat-completions", models: [{ model_id: "m", enabled: true }] });
+          api_format: "openai-chat-completions", prompt_cache: "off", models: [{ model_id: "m", enabled: true }] });
       }));
     };
     await withHost(async ({ save, providers, connections, root }) => {
@@ -443,4 +445,33 @@ test("PF-A04 ASC-53 上次检查跟着供应商走：保存时的检查记下来
       assert.equal(JSON.stringify(listed).includes(wrongKey), false);
     });
   } finally { await standIn.close(); }
+});
+
+// BLIND-16 / BLIND-18 / D-30: a key is not needed to save, and a model served on this machine is checked, tested and saved without one.
+test("BLIND-16 BLIND-18 D-30 没有密钥也能保存；本机免密钥的模型不带密钥检查、测试与保存，也不建连接", async () => {
+  const local = await startModelStandIn("");
+  try {
+    await withHost(async ({ origin, save, providers, connections }) => {
+      const models = [{ model_id: "qwen3", enabled: true }];
+      const pending = await save("pending", form(local.baseUrl, models));
+      assert.equal(pending.status, 200, pending.text);
+      assert.equal((await providers()).health.find(entry => entry.provider_id === "pending")?.status, "needs-credential", "没有密钥也存下，页面说还差密钥");
+      assert.equal(local.requests.length, 0, "没要求检查就不联网");
+
+      const keyless = await save("ollama", form(local.baseUrl, models, { auth_mode: "none", check_connection: true }));
+      assert.equal(keyless.status, 200, keyless.text);
+      assert.equal(keyless.json.checked, true);
+      assert.equal(local.requests.length, 1, "检查是一次探测请求");
+      assert.equal(local.requests[0]!.offeredKey, "", "免密钥的请求不带密钥");
+      assert.equal((await providers()).health.find(entry => entry.provider_id === "ollama")?.status, "ready");
+      assert.deepEqual(await connections(), [], "免密钥不建连接");
+
+      const tested = await fetch(`${origin}/api/settings/models/ollama/test`, { method: "POST",
+        headers: { origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-control-token": controlToken },
+        body: JSON.stringify({ model_id: "qwen3" }) });
+      assert.equal(tested.status, 200, await tested.clone().text());
+      assert.equal(local.requests.length, 2);
+      assert.equal(local.requests[1]!.offeredKey, "");
+    });
+  } finally { await local.close(); }
 });

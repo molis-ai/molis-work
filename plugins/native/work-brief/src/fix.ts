@@ -1,4 +1,4 @@
-import { bindActionHandler, bindArtifactPreview, defineArtifactPreviewAction, nextPinnedVersion, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, bindArtifactPreview, defineArtifactPreviewAction, nextPinnedVersion, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginArtifactClient, PluginDatabase } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { WORK_BRIEF_READ, workBriefActions } from "./actions.js";
@@ -7,7 +7,7 @@ import { workBriefErrors } from "./error.js";
 import { BRIEF_ARTIFACT_SCHEMA_VERSION, BRIEF_ARTIFACT_TYPE_ID, BRIEF_KIND } from "./identity.js";
 import type { BriefFixed, BriefVersion } from "./model.js";
 
-export const briefArtifactPreview = defineArtifactPreviewAction("work-brief.artifacts.preview", 1, "简报", [...WORK_BRIEF_READ]);
+export const briefArtifactPreview = defineArtifactPreviewAction("work-brief.artifacts.preview", "简报", [...WORK_BRIEF_READ]);
 
 /** What a fixed version keeps: the words and what they stood on then. Everything is stored data; nothing is read again to show it. */
 interface FixedPayload { title: string; version: number; as_of: string; claims: Array<{ text: string; cites: Array<{ kind: string; id: string; title: string; revision: string }>; supplied_by?: "owner" }>;
@@ -43,9 +43,11 @@ export const briefArtifactPreviewHandler = bindArtifactPreview(briefArtifactPrev
   return { media_type: "text/markdown", text: markdownOf({ ...payload, sources: payload.sources ?? [], attention: payload.attention ?? [], next: payload.next ?? [] }) };
 });
 
+const publishedVersion = (mark: BriefFixed) => ({ version_uuid: mark.version_uuid, artifact_id: mark.artifact_id, version: mark.artifact_version });
+
 /**
- * Fixes a version: the brief's row and the artifact version commit in one transaction with the project's 成果库 (`pinned_rows`), so
- * neither exists without the other. Versions are append-only, so the version read before the transaction is the one fixed in it.
+ * Fixes a version: the artifact version is published through `services.artifacts` from inside the transaction that writes the brief's
+ * row. Versions are append-only, so the version read before the transaction is the one fixed in it.
  */
 export function createFixHandlers(ports: BriefPorts, database: PluginDatabase, artifacts: PluginArtifactClient | undefined, signature: string): ActionHandlerBinding[] {
   return [
@@ -54,40 +56,44 @@ export function createFixHandlers(ports: BriefPorts, database: PluginDatabase, a
       const { brief, shown } = ports.read(store => { const brief = store.get(brief_id); return { brief, shown: store.version(brief, version ?? brief.current_version) }; });
       if (!shown) throw workBriefErrors.not_found("这一版已不存在", { brief_id, version });
       const done = brief.fixed[String(shown.version)];
-      if (done) return { brief, version: shown, artifact: { artifact_id: done.artifact_id, version: done.artifact_version } };
-      const join = artifacts?.join;
-      if (!database.transactionProjectRow || !artifacts || !join) throw workBriefErrors.unavailable("当前环境不能发出成果");
-      await caller.beforeEffect();
+      if (done) return { brief, version: shown, artifact: publishedVersion(done) };
+      if (!artifacts) throw workBriefErrors.unavailable("当前环境不能发出成果");
       const artifactId = "work-brief-" + brief_id, at = ports.now();
-      const { fixed, created } = await database.transactionProjectRow(brief_id, row => {
-        const current = row.read();
+      const { fixed, created } = await database.transaction(() => caller.beforeEffect(), tx => {
+        const current = tx.get("SELECT * FROM briefs WHERE id = ?", [brief_id]);
         if (!current) throw workBriefErrors.not_found("简报已不存在", { brief_id });
+        if (current.publication_pending_json !== null) throw new ActionError("actions.conflict", "原发布仍待恢复，请从原入口完成后再固定");
         // Versions are append-only, so the one fixed is the same whatever was saved since; the row, its fixed marks and title are read
         // and written in this transaction, so a mark another call added meanwhile is kept and a version it already fixed is not fixed twice.
         const revision = Number(current.version), fixedNow = JSON.parse(String(current.fixed_json || "{}")) as Record<string, BriefFixed>;
         const already = fixedNow[String(shown.version)];
         if (already) return { fixed: already, created: false };
-        return join(row, writer => {
-          const head = writer.head(artifactId), written = Math.max(Number(current.artifact_version), head?.version ?? 0);
-          const previous = written > 0 ? artifacts.readOwn({ artifact_id: artifactId, version: written }) : null;
-          if (previous && (previous.artifact_type_id !== BRIEF_ARTIFACT_TYPE_ID || previous.producer_binding_signature !== signature || previous.origin.kind !== "pinned"
-            || previous.origin.subject.kind !== BRIEF_KIND || previous.origin.subject.id !== brief_id)) throw workBriefErrors.conflict("成果来源或类型不一致，原记录已保留");
-          const next = nextPinnedVersion({ recorded: Number(current.artifact_version), pending: null, head });
-          const title = String(current.title ?? "") || "Work Brief";
-          const { artifact } = writer.publish({ artifact_id: artifactId, version: next, artifact_type_id: BRIEF_ARTIFACT_TYPE_ID, schema_version: BRIEF_ARTIFACT_SCHEMA_VERSION,
-            content: { kind: "inline", payload: JSON.parse(JSON.stringify(payloadOf(title, shown))) }, metadata: { brief_id, brief_version: shown.version, title },
-            // The pin names the row revision it was made at (the platform ties the two); which version of the brief it holds is in the metadata.
-            origin: { kind: "pinned", subject: { kind: BRIEF_KIND, id: brief_id }, revision: String(revision) }, title, media_type: "application/json",
-            supersedes_version: next > 1 ? next - 1 : null });
-          const mark: BriefFixed = { artifact_id: artifact.artifact_id, artifact_version: artifact.version, at };
-          if (!row.compareAndSet(revision, { updated_at: at, fixed_json: JSON.stringify({ ...fixedNow, [String(shown.version)]: mark }) }))
-            throw workBriefErrors.conflict("固定时简报已变化，请重新读取", { brief_id });
-          return { fixed: mark, created: true };
-        });
+        const head = artifacts.head(artifactId), written = Math.max(Number(current.artifact_version), head?.version ?? 0);
+        const previous = written > 0 ? artifacts.readOwn({ artifact_id: artifactId, version: written }) : null;
+        if (previous && (previous.artifact_type_id !== BRIEF_ARTIFACT_TYPE_ID || previous.producer_binding_signature !== signature || previous.origin.kind !== "pinned"
+          || previous.origin.subject.kind !== BRIEF_KIND || previous.origin.subject.id !== brief_id)) throw workBriefErrors.conflict("成果来源或类型不一致，原记录已保留");
+        const next = nextPinnedVersion({ recorded: Number(current.artifact_version), pending: null, head });
+        const title = String(current.title ?? "") || "Work Brief";
+        // Reserve the number before publishing. The library supplies the UUID for the mark in this same transaction.
+        const updated = tx.run(
+          "UPDATE briefs SET artifact_id = ?, artifact_version = ?, updated_at = ?, version = version + 1 WHERE id = ? AND version = ? AND publication_pending_json IS NULL",
+          [artifactId, next, at, brief_id, revision],
+        );
+        if (Number(updated.changes) !== 1) throw workBriefErrors.conflict("固定时简报已变化，请重新读取", { brief_id });
+        const { artifact } = artifacts.publish({ artifact_id: artifactId, version: next, artifact_type_id: BRIEF_ARTIFACT_TYPE_ID, schema_version: BRIEF_ARTIFACT_SCHEMA_VERSION,
+          content: { kind: "inline", payload: JSON.parse(JSON.stringify(payloadOf(title, shown))) }, metadata: { brief_id, brief_version: shown.version, title },
+          // The pin names the row revision it was made at (the platform ties the two); which version of the brief it holds is in the metadata.
+          origin: { kind: "pinned", subject: { kind: BRIEF_KIND, id: brief_id }, revision: String(revision) }, title, media_type: "application/json",
+          supersedes_version: next > 1 ? next - 1 : null });
+        const mark: BriefFixed = { version_uuid: artifact.version_uuid, artifact_id: artifact.artifact_id, artifact_version: artifact.version, at };
+        const marked = tx.run("UPDATE briefs SET fixed_json = ? WHERE id = ? AND version = ?",
+          [JSON.stringify({ ...fixedNow, [String(shown.version)]: mark }), brief_id, revision + 1]);
+        if (Number(marked.changes) !== 1) throw workBriefErrors.conflict("固定时简报已变化，请重新读取", { brief_id });
+        return { fixed: mark, created: true };
       });
       const after = ports.read(store => store.get(brief_id));
       if (created) ports.invalidate(after, "pin");
-      return { brief: after, version: { ...shown, fixed }, artifact: { artifact_id: fixed.artifact_id, version: fixed.artifact_version } };
+      return { brief: after, version: { ...shown, fixed }, artifact: publishedVersion(fixed) };
     }),
   ];
 }

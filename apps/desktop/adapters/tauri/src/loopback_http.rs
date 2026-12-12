@@ -231,7 +231,7 @@ pub(crate) fn parse(raw: &[u8], max_body: Option<usize>) -> Result<Response, Fai
     Ok(Response { status, body })
 }
 
-/// A chunked HTTP body put back together; None when it is cut short or a chunk size cannot be read.
+/// A chunked HTTP body put back together; None when it is cut short, overflows, lacks an explicit terminal chunk, or a chunk size cannot be read.
 fn decode_chunked(body: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     let mut index = 0;
@@ -239,25 +239,30 @@ fn decode_chunked(body: &[u8]) -> Option<Vec<u8>> {
         let line_end = body[index..]
             .windows(2)
             .position(|window| window == b"\r\n")
-            .map(|offset| index + offset)?;
+            .and_then(|offset| index.checked_add(offset))?;
         let size_line = std::str::from_utf8(&body[index..line_end]).ok()?;
         let size =
             usize::from_str_radix(size_line.split(';').next().unwrap_or("").trim(), 16).ok()?;
-        index = line_end + 2;
+        index = line_end.checked_add(2)?;
         if size == 0 {
-            return Some(out);
-        }
-        if index + size > body.len() {
+            let rest = body.get(index..)?;
+            if rest.starts_with(b"\r\n") || rest.windows(4).any(|window| window == b"\r\n\r\n") {
+                return Some(out);
+            }
             return None;
         }
-        out.extend_from_slice(&body[index..index + size]);
-        index += size;
-        if body.get(index..index + 2) != Some(b"\r\n".as_ref()) {
+        let end = index.checked_add(size)?;
+        if end > body.len() {
             return None;
         }
-        index += 2;
+        out.extend_from_slice(&body[index..end]);
+        let after = end.checked_add(2)?;
+        if body.get(end..after) != Some(b"\r\n".as_ref()) {
+            return None;
+        }
+        index = after;
     }
-    Some(out)
+    None
 }
 
 #[cfg(test)]
@@ -300,6 +305,30 @@ mod tests {
         assert!(!parse(b"HTTP/1.1 503 Service Unavailable\r\n\r\n", None)
             .unwrap()
             .success());
+    }
+
+    #[test]
+    fn decode_chunked_rejects_overflow_and_premature_eof_without_terminal_chunk() {
+        assert_eq!(decode_chunked(b"ffffffffffffffff\r\nabc\r\n"), None);
+        assert_eq!(decode_chunked(b"4\r\nbody\r\n"), None);
+        assert_eq!(decode_chunked(b"4\r\nbody\r\n0\r\n"), None);
+        assert_eq!(decode_chunked(b""), None);
+        assert_eq!(
+            decode_chunked(b"4\r\nbody\r\n0\r\n\r\n"),
+            Some(b"body".to_vec())
+        );
+        assert_eq!(
+            decode_chunked(b"4\r\nbody\r\n0\r\nX-Trailer: ok\r\n\r\n"),
+            Some(b"body".to_vec())
+        );
+        assert_eq!(
+            parse(
+                b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nbody\r\n",
+                None
+            )
+            .unwrap_err(),
+            Failure::Incomplete
+        );
     }
 
     #[test]

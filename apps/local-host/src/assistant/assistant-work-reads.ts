@@ -1,8 +1,8 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AssistantMethodSelection } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillCatalogEntry, SkillPick } from "@molis-ai/molis-work-contracts/services/skills";
-import { namedSkillsRefused, skillRefKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
+import { namedSkillsRefused, skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { pickScopedRole, pluginTitleOf, type ScopedRole } from "../plugin-role-offers.js";
 import type { MethodHandoff, ReadRoleMaterial } from "./assistant-method-materials.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -17,6 +17,8 @@ import { roundModel, workView } from "./assistant-work-view.js";
 import { storedCharacter } from "./assistant-characters.js";
 import type { AssistantMethod, AssistantPendingReview, AssistantRound, AssistantWork, AssistantWorkState, AssistantWorkView, AssistantRelatedWork, AssistantWorkObject, AssistantDiagnostics, AssistantRoundDiagnostics } from "@molis-ai/molis-work-contracts/services/assistant";
 import { identity } from "./assistant-relations.js";
+import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
+import { finishCursorPage, pageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { repeatingFailure } from "../host-log.js";
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
@@ -24,7 +26,7 @@ import type { PersonActions } from "./assistant-executor.js";
 import { queuedInputs, readAssistantInputs } from "./assistant-inputs.js";
 import { ownerOf } from "./assistant-round-start.js";
 import { sessionProblem } from "./assistant-parked-answer.js";
-import { RUNTIME, sessionRef, belongsElsewhere, HANDOVER_MARK, whereNow, type AssistantServicePorts, type AssistantCaller } from "./assistant-service-shared.js";
+import { RUNTIME, sessionRef, workPartition, belongsElsewhere, whereNow, type AssistantServicePorts } from "./assistant-service-shared.js";
 import { stateOf, spokenTurns, roundDiagnostics, stopInWords, presentActivity, type CapabilityTitles } from "./assistant-present.js";
 import type { AssistantDispatch } from "./assistant-dispatch.js";
 import type { AssistantOutcomes } from "./assistant-outcomes.js";
@@ -36,6 +38,9 @@ const roleMethod = ({ role }: ScopedRole): Extract<AssistantMethod, { kind: "rol
   plugin_title: pluginTitleOf(role), name: role.name, summary: role.purpose });
 
 export type AssistantWorkReadsLinks = Pick<AssistantOutcomes, "capabilityTitles" | "rememberTitle" | "rememberedTitle"> & Pick<AssistantDispatch, "executorOf"> & Pick<AssistantMaterialAccess, "holdsImage"> & { continuations: Pick<AssistantContinuations, "state">; delegations: Pick<AssistantDelegations, "shown"> };
+
+/** R8, §7 C2: initial display size only. Earlier rounds and the remaining objects have continuation cursors. */
+const WORK_VIEW_PAGE = 30;
 
 /**
  * Reading a work: its rounds in the Assistant's session and the executor's, its state, the objects it relates to as
@@ -49,27 +54,35 @@ export class AssistantWorkReads {
 
   /** Works started before scope titles were kept still show their project's name. */
   async named(work: StoredWork): Promise<StoredWork> {
-    if (work.scope.kind !== "project" || work.scope_title) return work;
+    if (work.scope_title) return work;
     const title = await this.ports.projectTitle?.(work.scope.project_id).catch(() => null);
     return title ? { ...work, scope_title: title } : work;
   }
 
-  /** The rounds run in the Assistant's own session. */
-  async assistantPart(work: StoredWork): Promise<{ sourceViews: AgentRunView[]; rounds: AssistantRound[]; reviews: AssistantPendingReview[]; recovery: boolean; problem?: { message: string; action?: string };
+  /**
+   * The rounds run in the Assistant's own session, a page at a time (the latest page, or the one before the round `before` names):
+   * none is dropped, `earlier_rounds` says where the page before this one ends.
+   */
+  async assistantPart(work: StoredWork, before?: string): Promise<{ sourceViews: AgentRunView[]; rounds: AssistantRound[]; earlier_rounds?: string; reviews: AssistantPendingReview[]; recovery: boolean; problem?: { message: string; action?: string };
     memory: Map<string, import("@molis-ai/molis-work-contracts/services/agent-host").AgentMemoryRecallFact>;
     queued: Pick<AssistantWorkView, "queued_inputs"> }> {
     const host = await this.ports.host();
     const adapter = host.adapter(RUNTIME);
     const stored = this.store.rounds(work.work_id).filter(round => round.executor !== "plugin");
-    const { session, views } = await readAssistantInputs(adapter, sessionRef(work), stored.map(round => round.run_id));
+    const end = before === undefined ? stored.length : stored.findIndex(round => round.run_id === before);
+    if (end < 0) throw assistantErrors.not_found("这一轮不在这项工作里");
+    const start = Math.max(0, end - WORK_VIEW_PAGE);
+    const page = stored.slice(start, end);
+    const { session, views } = await readAssistantInputs(adapter, sessionRef(work), page.map(round => round.run_id));
     const recovery = session?.recovery;
     const titles = await this.link.capabilityTitles(work);
-    const rounds: AssistantRound[] = stored.slice(-30).map(round => ({ ...this.roundView(round, views.get(round.run_id), titles), executor: "assistant" as const }));
+    const rounds: AssistantRound[] = page.map(round => ({ ...this.roundView(round, views.get(round.run_id), titles), executor: "assistant" as const }));
+    const earlier = start > 0 ? { earlier_rounds: stored[start]!.run_id } : {};
     // Only a round that is really waiting on a decision shows one; a review left behind by an ended round is not offered.
     const waiting = new Set(rounds.filter(round => round.phase === "awaiting-review").map(round => round.run_id));
     // What each run really took from memory, from the runtime's own event.
     const memory = new Map([...views].filter(([, view]) => view.memory_recalled).map(([runId, view]) => [runId, view.memory_recalled!]));
-    return { rounds, sourceViews: [...views.values()], reviews: [...(await this.reviewsFor(host, work)).filter(review => review.run_id !== null && waiting.has(review.run_id)), ...stepReview(work)], recovery: Boolean(recovery), memory,
+    return { rounds, ...earlier, sourceViews: [...views.values()], reviews: [...(await this.reviewsFor(host, work)).filter(review => review.run_id !== null && waiting.has(review.run_id)), ...stepReview(work)], recovery: Boolean(recovery), memory,
       queued: queuedInputs(session),
       ...sessionProblem(recovery, rounds, session) };
   }
@@ -86,7 +99,8 @@ export class AssistantWorkReads {
       const first = run.turns.find(turn => turn.kind === "user")?.text ?? "";
       const view = this.roundView(own ?? { run_id: run.ref.run_id, text: first, materials: [], context: null, started_at: run.started_at }, run, undefined);
       // The handover note travels in the executor's task; the person's own message is what they read as theirs.
-      const turns = own ? view.turns.map(turn => turn.kind === "user" && turn.text?.startsWith(HANDOVER_MARK) ? { ...turn, text: own.text } : turn) : view.turns;
+      const initialUser = own?.handover ? view.turns.find(turn => turn.kind === "user" && !turn.steer)?.turn_id : undefined;
+      const turns = initialUser ? view.turns.map(turn => turn.turn_id === initialUser ? { ...turn, text: own!.text } : turn) : view.turns;
       return { ...view, turns, executor: "plugin" as const };
     });
     const host = await this.ports.host();
@@ -101,10 +115,23 @@ export class AssistantWorkReads {
    * and the work compares that with the revision it recorded — which is how an edit the person made by hand shows up.
    */
   async workObjects(work: StoredWork): Promise<AssistantWorkObject[]> {
+    const page = await this.workObjectPage(work);
+    return [...page.items];
+  }
+
+  async workObjectPage(work: StoredWork, request?: PageRequest): Promise<Page<AssistantWorkObject>> {
     const all = this.store.relations.forWork(identity(work));
     // The session that carries the work is shown once, as the session, even when the work also started from it.
-    const relations = all.filter(row => !(row.relation === "origin" && all.some(other => other.relation === "session" && other.object.kind === row.object.kind && other.object.id === row.object.id)));
-    if (!relations.length) return [];
+    const sessions = new Set(all.filter(row => row.relation === "session").map(row => JSON.stringify([row.object.kind, row.object.id])));
+    const relations = all.filter(row => row.relation !== "origin" || !sessions.has(JSON.stringify([row.object.kind, row.object.id])));
+    const cursor = pageCursor(["text", "text", "text"], this.actorId, ["assistant.objects", work.work_id]);
+    const after = cursor.decode(request?.cursor);
+    const start = after ? relations.findIndex(row => row.relation === after[0] && row.object.kind === after[1] && row.object.id === after[2]) + 1 : 0;
+    if (after && !start) throw new ActionError("actions.input_invalid", "cursor");
+    // C2: the view reads one screen at a time. Internal callers requesting all objects receive every relation.
+    const size = pageSize(request?.page_size, request ? WORK_VIEW_PAGE : Math.max(1, relations.length));
+    const page = finishCursorPage(relations.slice(start, start + size + 1), size, row => cursor.encode(row.relation, row.object.kind, row.object.id));
+    if (!page.items.length) return { items: [], next_cursor: null };
     // An object no reader can read keeps the name its page gave it when a round started there, not its identifier.
     const named = new Map<string, string>();
     for (const round of this.store.rounds(work.work_id)) {
@@ -120,14 +147,25 @@ export class AssistantWorkReads {
     } catch {
       actions = null;
     }
-    return Promise.all(relations.slice(-40).map(async relation => {
+    const items = await Promise.all(page.items.map(async (relation): Promise<AssistantWorkObject> => {
       const base = { relation: relation.relation, subject: { kind: relation.object.kind, id: relation.object.id }, recorded_revision: relation.object.revision, recorded_at: relation.recorded_at };
       const lookup = findSubjectReader(views, relation.object.kind);
-      if (!actions || lookup.found !== "one") return { ...base, title: nameOf(relation.object), current_revision: null, state: "unavailable" as const };
-      const reader = lookup.view;
-      try {
-        const context = await actions.invoke({ capability_id: reader.capability_id, version: reader.version, provider_id: reader.provider.provider_id }, { subject_id: relation.object.id }) as ActionSubjectContext;
-        if (belongsElsewhere(work, context)) {
+      if (!actions || (lookup.found !== "one" && lookup.found !== "ambiguous")) return { ...base, title: nameOf(relation.object), current_revision: null, state: "unavailable" as const };
+      const candidates = lookup.found === "one" ? [lookup.view] : lookup.views;
+      const matched: ActionSubjectContext[] = [];
+      let allMissing = true;
+      for (const reader of candidates) {
+        try {
+          const item = await actions.invoke({ capability_id: reader.capability_id, provider_id: reader.provider.provider_id }, { subject_id: relation.object.id }) as ActionSubjectContext;
+          if (item.subject.kind === relation.object.kind && item.subject.id === relation.object.id) matched.push(item);
+        } catch (error) {
+          const code = (error as { code?: string }).code ?? "";
+          if (!/not_found|missing|deleted/.test(code)) allMissing = false;
+        }
+      }
+      if (matched.length === 1) {
+        const context = matched[0]!;
+        if (belongsElsewhere(workPartition(work), context)) {
           const moved = await whereNow(work, actions, relation.object);
           return { ...base, title: moved?.title ?? context.title ?? nameOf(relation.object), current_revision: null, state: "moved" as const, ...(moved ? { moved_to: moved.to } : {}) };
         }
@@ -135,17 +173,16 @@ export class AssistantWorkReads {
         if (context.title) this.link.rememberTitle(relation.object, context.title);
         return { ...base, title: context.title || nameOf(relation.object), current_revision: context.revision, state: changed ? "changed" as const : "current" as const,
           ...(context.open ? { open: context.open } : {}) };
-      } catch (error) {
-        const code = (error as { code?: string }).code ?? "";
-        if (/not_found|missing|deleted/.test(code)) {
-          // Not here any more may mean moved: the placement service says where, and the work names it without reading it.
-          const moved = await whereNow(work, actions, relation.object);
-          if (moved) return { ...base, title: moved.title, current_revision: null, state: "moved" as const, moved_to: moved.to };
-          return { ...base, title: nameOf(relation.object), current_revision: null, state: "missing" as const };
-        }
-        return { ...base, title: nameOf(relation.object), current_revision: null, state: "unavailable" as const };
       }
+      if (matched.length === 0 && allMissing) {
+        // Not here any more may mean moved: the placement service says where, and the work names it without reading it.
+        const moved = await whereNow(work, actions, relation.object);
+        if (moved) return { ...base, title: moved.title, current_revision: null, state: "moved" as const, moved_to: moved.to };
+        return { ...base, title: nameOf(relation.object), current_revision: null, state: "missing" as const };
+      }
+      return { ...base, title: nameOf(relation.object), current_revision: null, state: "unavailable" as const };
     }));
+    return { items, next_cursor: page.next_cursor };
   }
 
   /**
@@ -154,8 +191,8 @@ export class AssistantWorkReads {
    * and one read of the install records, whatever the count (09 §3.4). Listed is not adopted: a round takes one when the person
    * chooses it or the round reads it, and only for that round.
    */
-  async methods(work: StoredWork | null, caller: AssistantCaller = {}): Promise<AssistantMethod[]> {
-    return (await this.offered(work?.project_ref ?? caller.project_ref)).methods;
+  async methods(project: LocalHostProjectReference): Promise<AssistantMethod[]> {
+    return (await this.offered(project)).methods;
   }
 
   /**
@@ -163,7 +200,7 @@ export class AssistantWorkReads {
    * declarations are registered before its roles are listed (after a Host restart too). A role id two Plugins share is two roles,
    * both listed for the person or the Assistant to choose.
    */
-  private async offered(project: LocalHostProjectReference | undefined): Promise<{ methods: AssistantMethod[]; roles: ScopedRole[] }> {
+  private async offered(project: LocalHostProjectReference): Promise<{ methods: AssistantMethod[]; roles: ScopedRole[] }> {
     const port = this.ports.methods;
     if (!port) return { methods: [], roles: [] };
     const skills = await port.skills(project).catch(() => [] as SkillCatalogEntry[]), roles = await port.roles(project);
@@ -175,10 +212,10 @@ export class AssistantWorkReads {
    * this read. The same Plugin's role found twice (the Plugin runs both in the project and in the Home) is one identity in two places
    * and refused; the person stops one of them.
    */
-  async readRole(work: StoredWork | null, selection: Extract<AssistantMethodSelection, { kind: "role" }>): Promise<ReadRoleMaterial> {
+  async readRole(work: Pick<StoredWork, "project_ref"> & Partial<Pick<StoredWork, "work_id">>, selection: Extract<AssistantMethodSelection, { kind: "role" }>): Promise<ReadRoleMaterial> {
     const port = this.ports.methods;
     if (!port) throw assistantErrors.invalid("这个角色已不再提供，请重新选择");
-    const { roles } = await this.offered(work?.project_ref);
+    const { roles } = await this.offered(work.project_ref);
     const scoped = pickScopedRole(roles, selection.plugin_id, selection.role_id, { gone: () => assistantErrors.invalid("这个角色已不再提供，请重新选择"),
       twice: () => assistantErrors.conflict("这个插件的同一角色出现了两份，请先停用其中一处安装") });
     scoped.assertCurrent();
@@ -190,22 +227,22 @@ export class AssistantWorkReads {
       if (current.user_revision !== material.user_revision || current.body !== material.body) throw assistantErrors.invalid("角色资料的用户修订已变化，请重新选择");
     };
     return { ...roleMethod(scoped), body: material.body, effective: material.effective, user_revision: material.user_revision,
-      handoff: { assertCurrent, accepted: () => port.recordRoleUse(material, `assistant:${work?.work_id ?? "read"}`) } };
+      handoff: { assertCurrent, accepted: () => port.recordRoleUse(material, `assistant:${work.work_id ?? "read"}`) } };
   }
 
   /**
    * The bodies of the Skills the person chose for one round, in one catalog read with them named (§2.3); a refused one refuses the
-   * round, never swapped for another version. Each is recorded as used once the round accepts it.
+   * round, never swapped for another Skill. Each is recorded as used once the round accepts it.
    */
-  async readSkills(work: StoredWork, refs: readonly SkillRef[], names: ReadonlyMap<string, string>, categories: Set<string>): Promise<{ skills: Array<{ ref: SkillRef; name: string; body: string }>; handoff: MethodHandoff }> {
+  async readSkills(work: StoredWork, refs: readonly SkillSelection[], names: ReadonlyMap<string, string>, categories: Set<string>): Promise<{ skills: Array<{ ref: SkillSelection; name: string; body: string }>; handoff: MethodHandoff }> {
     const port = this.ports.methods;
     if (!port) throw assistantErrors.invalid("技能目录未装配");
     const results = await port.readSkills(work, refs, categories);
     // SKL-16: every named Skill that cannot be read is said at once, with its own reason; the round does not start on the rest.
-    const refused = results.flatMap(result => result.ok ? [] : [{ name: names.get(skillRefKey(result.ref)) ?? result.ref.skill_id, reason: result.reason, ...(result.detail ? { detail: result.detail } : {}) }]);
+    const refused = results.flatMap(result => result.ok ? [] : [{ name: names.get(skillSelectionKey(result.ref)) ?? result.ref.skill_id, reason: result.reason, ...(result.detail ? { detail: result.detail } : {}) }]);
     if (refused.length) throw assistantErrors.invalid(namedSkillsRefused(refused));
     const skills = results.flatMap(result => result.ok ? [{ ref: result.ref, name: result.name, body: result.body }] : []);
-    const scope_ref = work.project_ref?.project_id ?? "home";
+    const scope_ref = workPartition(work);
     return { skills, handoff: { assertCurrent: () => {}, accepted: () => {
       const at = this.now().toISOString();
       for (const skill of skills) port.recordSkillUse({ ref: skill.ref, name: skill.name, scope_ref, caller: "assistant", at });
@@ -221,9 +258,9 @@ export class AssistantWorkReads {
    * Which object kind each surface's tab items are, and the icon each kind declares, as plugins declare their search sources (kind,
    * surface, glyph; M8). The shell names no kind or plugin of its own.
    */
-  async surfaceKinds(caller: AssistantCaller): Promise<{ kinds: Record<string, string>; glyphs: Record<string, string> }> {
+  async surfaceKinds(project_ref: LocalHostProjectReference): Promise<{ kinds: Record<string, string>; glyphs: Record<string, string> }> {
     let actions: PersonActions | null = null;
-    try { actions = await this.ports.scopeActions?.({ project_ref: caller.project_ref ?? undefined } as StoredWork) ?? null; } catch { return { kinds: {}, glyphs: {} }; }
+    try { actions = await this.ports.scopeActions?.({ project_ref }) ?? null; } catch { return { kinds: {}, glyphs: {} }; }
     if (!actions) return { kinds: {}, glyphs: {} };
     const seen = new Map<string, Set<string>>(), glyphs: Record<string, string> = {};
     for (const view of await actions.discover().catch(() => [] as ActionView[])) {
@@ -237,7 +274,7 @@ export class AssistantWorkReads {
   }
 
   /** The works that relate to an object in a project (or in the person's own scope), for that object's page. */
-  async related(projectId: string | null, subject: { kind: string; id: string }): Promise<AssistantRelatedWork[]> {
+  async related(projectId: string, subject: { kind: string; id: string }): Promise<AssistantRelatedWork[]> {
     const rows = this.store.relations.forObject(projectId, subject);
     const out: AssistantRelatedWork[] = [];
     for (const row of rows) {
@@ -330,16 +367,13 @@ export class AssistantWorkReads {
     const host = await this.ports.host();
     const adapter = host.adapter(RUNTIME);
     const since = new Date(this.now().getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
-    const recent = this.store.roundsSince(this.actorId, since).filter(({ round }) => round.executor !== "plugin").slice(0, Math.max(1, Math.min(limit, 50)));
-    const works = new Map<string, StoredWork | null>();
-    const workOf = (workId: string) => {
-      if (!works.has(workId)) works.set(workId, whenThere(() => this.store.get(this.actorId, workId)));
-      return works.get(workId) ?? null;
-    };
+    const recent = this.store.roundsSince(this.actorId, since).filter(({ round }) => round.executor !== "plugin").slice(0, limit);
+    const works = new Map<string, StoredWork>();
     const rounds = await Promise.all(recent.map(async ({ work_id, round }): Promise<AssistantRoundDiagnostics> => {
-      const work = workOf(work_id);
-      const view = work?.session_id ? await adapter.read({ session_id: work.session_id, run_id: round.run_id }).catch(() => null) : null;
-      return roundDiagnostics(work_id, work, round, view);
+      const work = works.get(work_id) ?? this.store.get(this.actorId, work_id);
+      works.set(work_id, work);
+      const view = work.session_id ? await adapter.read({ session_id: work.session_id, run_id: round.run_id }).catch(() => null) : null;
+      return roundDiagnostics(work, round, view);
     }));
     return { runtime: adapter.diagnostics?.() ?? null, rounds };
   }
@@ -349,7 +383,7 @@ export class AssistantWorkReads {
     return { run_id: round.run_id, text: round.text, context: round.context, started_at: round.started_at, ...(character ? { character } : {}), ...(round.written_by === "host" ? { written_by: "host" as const } : {}),
       materials: round.materials.map(({ text: _text, ...rest }) => rest.kind === "image" && rest.image && !this.link.holdsImage(rest.image) ? { ...rest, expired: true } : rest),
       phase: view?.phase ?? "unknown", turns: spokenTurns(view?.turns ?? []), activity: presentActivity(view?.activity ?? [], titles, view ? isTerminalAgentPhase(view.phase) : false), awaiting_input: view?.awaiting_input ?? [],
-      ...(view?.usage ? { usage: view.usage } : {}), ...roundModel(view), ...(view?.stop_reason ? { stop_reason: stopInWords(view.stop_reason, round.work_budget) } : {}),
+      ...(view?.usage ? { usage: view.usage } : {}), ...roundModel(view), ...(view?.stop_reason ? { stop_reason: stopInWords(view.stop_reason, view.stop_category, view.frozen?.budget?.max_turns) } : {}),
       ...(view?.stop_reason_code ? { stop_reason_code: view.stop_reason_code } : {}),
       ...(view?.todo?.length ? { steps: view.todo.map(({ id, text, state }) => ({ id, text, state })) } : {}), ...(view?.retry_wait ? { retry_wait: { ...view.retry_wait } } : {}), ended_at: view?.ended_at ?? null,
       ...(view && round.executor !== "plugin" ? { skills: roundSkillPicks(round, view) } : {}) };
@@ -366,6 +400,6 @@ export class AssistantWorkReads {
  */
 export function roundSkillPicks(round: Pick<StoredRound, "materials">, view: Pick<AgentRunView, "skill_reads">): SkillPick[] {
   const named = new Map(round.materials.flatMap(item => item.kind === "method" && item.method?.kind === "skill"
-    ? [[skillRefKey(item.method.ref), { ref: item.method.ref, name: (item.method as { name?: string }).name ?? item.title, picked: "named" as const }] as const] : []));
-  return [...named.values(), ...(view.skill_reads ?? []).filter(read => !named.has(skillRefKey(read.ref))).map(read => ({ ...read, picked: "auto" as const }))];
+    ? [[skillSelectionKey(item.method.ref), { ref: item.method.ref, name: (item.method as { name?: string }).name ?? item.title, picked: "named" as const }] as const] : []));
+  return [...named.values(), ...(view.skill_reads ?? []).filter(read => !named.has(skillSelectionKey(read.ref))).map(read => ({ ...read, picked: "auto" as const }))];
 }

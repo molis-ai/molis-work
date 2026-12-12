@@ -1,3 +1,4 @@
+import { syncRefusal } from './fixtures/sync-refusal.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {DatabaseSync} from 'node:sqlite';
@@ -5,14 +6,14 @@ import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {partitionedReplica} from '@molis-ai/molis-work-module-sync-replication';
-import {createSqliteReplica,replicaSchemaSql,initializeReplica,namespacedReplicaDatabase,replicaMarkSql,queueReplicaChange} from '@molis-ai/molis-work-storage';
+import { createSqliteReplica, replicaSchemaSql, initializeReplica, namespacedReplicaDatabase, replicaMarkSql, queueReplicaChange } from '@molis-ai/molis-work-sync-journal';
 
 test('missing dependencies persist, retry atomically, and never echo or overwrite a local edit',t=>{
   const db=new DatabaseSync(':memory:');t.after(()=>db.close());db.exec(replicaSchemaSql());initializeReplica(db);
   db.exec('CREATE TABLE content(key TEXT PRIMARY KEY,value TEXT);CREATE TRIGGER content_change AFTER INSERT ON content BEGIN '+replicaMarkSql('NEW.key')+' END;');
   let ready=false;
   const owner={authorize(){},read(key:string){return db.prepare('SELECT value FROM content WHERE key=?').get(key)?.value??null;},apply(key:string,value:unknown){
-    db.prepare('INSERT OR REPLACE INTO content VALUES (?,?)').run(key,value);
+    db.prepare('INSERT OR REPLACE INTO content VALUES (?,?)').run(key,value as string|null);
     if(!ready)throw Object.assign(new Error('关联成果版本尚未到达'),{code:'example.sync_dependencies',details:{sync_waiting:true}});
   }};
   let r=createSqliteReplica(db,owner);
@@ -38,6 +39,35 @@ test('namespaced current replicas keep independent receipts and cursors',t=>{
   assert.throws(()=>namespacedReplicaDatabase(db,'unsafe;DROP'),/INVALID/);
 });
 
+test('T2-03 a verified refusal preserves a newer edit and an unrelated stream event',t=>{
+  const db=new DatabaseSync(':memory:');t.after(()=>db.close());db.exec(replicaSchemaSql());initializeReplica(db);
+  const values=new Map<string,unknown>();
+  let deleteReceipts=0;
+  const replica=createSqliteReplica(db,{authorize(){},read:key=>values.get(key)??null,apply(key,value){values.set(key,value);},
+    onDeleteSettled(){deleteReceipts++;}});
+  const original={key:'project',operationId:'owner:1',base:0,revision:1,value:'Original'};
+  replica.receive(original);
+  values.set('project','refused');queueReplicaChange(db,'project');
+  const frozen=replica.next()!;
+  values.set('project','newer');queueReplicaChange(db,'project');
+  values.set('unrelated','pending');queueReplicaChange(db,'unrelated');
+  assert.equal(replica.reconcileRejectedUpload('project',frozen.operationId,original),false);
+  assert.equal(values.get('project'),'newer');
+  assert.equal(replica.counts().pending,2);
+  const newer=replica.next()!;
+  assert.notEqual(newer.operationId,frozen.operationId);
+  assert.equal(newer.value,'newer');
+  assert.equal(replica.reconcileRejectedUpload('project',frozen.operationId,original),false);
+
+  const archived={...original,operationId:'owner:3',base:1,revision:3,value:null};
+  assert.equal(replica.reconcileRejectedUpload('project',newer.operationId,archived),true);
+  assert.equal(replica.cursor(),1,'a point read does not consume revisions of other keys');
+  assert.equal(replica.next()?.value,'pending');
+  const [recovery]=replica.recoveries!();
+  assert.equal(replica.inspectRecovery!(recovery!.id)?.local,'newer');
+  assert.equal(deleteReceipts,0,'a rollback is not an acknowledged local deletion');
+});
+
 test('partition receipt survives a crash before shared cursor advancement without applying twice',t=>{
   const home=mkdtempSync(join(tmpdir(),'partition-sync-'));t.after(()=>rmSync(home,{recursive:true,force:true}));
   const db=new DatabaseSync(':memory:');t.after(()=>db.close());db.exec(replicaSchemaSql());initializeReplica(db);let applied=0,fail=false;
@@ -53,7 +83,7 @@ test('PERSAF-03 old journal shapes are refused untouched, never patched at runti
  const db=new DatabaseSync(':memory:');t.after(()=>db.close());
  db.exec("CREATE TABLE replica_conflicts(key TEXT PRIMARY KEY,event TEXT NOT NULL,reason TEXT NOT NULL); INSERT INTO replica_conflicts VALUES ('key','{}','preserve');");
  const before=db.prepare('SELECT sql FROM sqlite_master ORDER BY name').all();
- assert.throws(()=>initializeReplica(db));
+ assert.throws(()=>initializeReplica(db), { code: "ERR_SQLITE_ERROR", message: "no such column: waiting" });
  assert.deepEqual(db.prepare('SELECT sql FROM sqlite_master ORDER BY name').all(),before);
  assert.equal(db.prepare('SELECT reason FROM replica_conflicts').get()?.reason,'preserve');
 });
@@ -80,7 +110,7 @@ test('PCSYNC-20 receive inspection has no effects and cannot authorize a stale l
   let allowed=true,applied=0;
   const replica=createSqliteReplica(db,{authorize(){if(!allowed)throw new Error('REVOKED');},
     read:key=>db.prepare('SELECT value FROM content WHERE key=?').get(key)?.value??null,
-    apply(key,value){applied++;db.prepare('INSERT OR REPLACE INTO content VALUES (?,?)').run(key,value);}});
+    apply(key,value){applied++;db.prepare('INSERT OR REPLACE INTO content VALUES (?,?)').run(key,value as string|null);}});
   const snapshot=()=>['replica_state','replica_heads','replica_changes','replica_outbox','replica_conflicts','content'].map(table=>db.prepare('SELECT * FROM '+table).all());
   const deletion={key:'project',operationId:'remote:1',base:0,revision:1,value:null};
   const before=snapshot();assert.equal(replica.inspectReceive(deletion),'apply');assert.deepEqual(snapshot(),before);assert.equal(applied,0);
@@ -101,7 +131,7 @@ test('PCSYNC-20 receive inspection preserves frozen receipts and rechecks newer 
   queueReplicaChange(db,'project');const pending=replica.next()!;const event={...pending,revision:3};
   const before=db.prepare('SELECT * FROM replica_outbox').all();
   assert.equal(replica.inspectReceive(event),'acknowledge');assert.deepEqual(db.prepare('SELECT * FROM replica_outbox').all(),before);assert.equal(replica.cursor(),0);
-  assert.throws(()=>replica.inspectReceive({...event,value:{text:'forged'}}),/回执/);assert.deepEqual(db.prepare('SELECT * FROM replica_outbox').all(),before);
+  assert.throws(()=>replica.inspectReceive({...event,value:{text:'forged'}}),syncRefusal('sync.receipt_mismatch'));assert.deepEqual(db.prepare('SELECT * FROM replica_outbox').all(),before);
   replica.acknowledge(event.key,event.operationId,event.revision);
   assert.equal(replica.inspectReceive(event),'cursor');assert.equal(replica.cursor(),0);
   replica.receive(event);assert.equal(replica.cursor(),3);assert.equal(applied,0);
@@ -130,36 +160,7 @@ test('PCSYNC-20 project change inspection includes deleted keys, frozen uploads 
  assert.equal(replica.conflicts()[0].waiting,true);
  allowed=false;assert.throws(()=>replica.hasProjectChanges!('b'),/REVOKED/);
  const unknown=createSqliteReplica(db,{authorize(){},read:()=>null,apply(){}});
- assert.throws(()=>unknown.hasProjectChanges!('empty'),/尚未提供项目变更判断/,'unsupported scope is never treated as clean');
-});
-
-test('T2-03 refused upload reconciliation leaves a later edit queued, including on the same key',t=>{
- const db=new DatabaseSync(':memory:');t.after(()=>db.close());db.exec(replicaSchemaSql());initializeReplica(db);
- const values=new Map<string,unknown>();
- const replica=createSqliteReplica(db,{authorize(){},read:key=>values.get(key)??null,apply(key,value){values.set(key,value);}});
- const current={key:'project',base:0,operationId:'cloud:original',revision:1,value:'original'};
- replica.receive(current);
- values.set('project','refused');queueReplicaChange(db,'project');
- const frozen=replica.next()!;
- values.set('project','later');queueReplicaChange(db,'project');
- values.set('other','unrelated');queueReplicaChange(db,'other');
- assert.equal(replica.inspectRejectedUpload('project',frozen.operationId,current),false);
- assert.equal(replica.reconcileRejectedUpload('project',frozen.operationId,current),false);
- assert.equal(replica.inspectCurrent!('project'),'later');
- assert.equal(replica.counts().pending,2);
- const later=replica.next()!;
- assert.notEqual(later.operationId,frozen.operationId);
- assert.equal(later.value,'later');
- assert.equal(replica.reconcileRejectedUpload('project',frozen.operationId,current),false,'a repeat denial cannot settle a newer operation');
- assert.throws(()=>replica.reconcileRejectedUpload('project',later.operationId,null),{code:'storage.sync_conflict'});
- assert.equal(replica.inspectRejectedUpload('project',later.operationId,current),true);
- const latest={...current,operationId:'cloud:second',base:1,revision:3,value:'latest'};
- assert.equal(replica.reconcileRejectedUpload('project',later.operationId,latest),true);
- assert.equal(replica.inspectCurrent!('project'),'latest');
- assert.equal(replica.cursor(),1,'a point read never skips an unrelated event in the stream');
- assert.equal(replica.headRevision('project'),3);
- assert.equal(replica.next()?.value,'unrelated');
- assert.equal(replica.inspectRecovery!(replica.recoveries!()[0]!.id)?.local,'later');
+ assert.throws(()=>unknown.hasProjectChanges!('empty'),syncRefusal('sync.project_check_unsupported'),'unsupported scope is never treated as clean');
 });
 
 
@@ -176,8 +177,8 @@ test('PCSYNC-20 project partition inspection uses trusted mapping and refuses un
  assert.equal(scoped.hasProjectChanges!('a'),true,'frozen upload alone remains pending in its project partition');
  replica.acknowledge(mutation.key,mutation.operationId,1);
  assert.equal(scoped.hasProjectChanges!('a'),false);assert.deepEqual(opened,['trusted:a','trusted:a','trusted:a']);
- available=false;assert.throws(()=>scoped.hasProjectChanges!('a'),/暂不可用/);assert.equal(opened.length,3);
- assert.throws(()=>partitionedReplica({...options,projectPartition:undefined}).hasProjectChanges!('a'),/尚未提供项目分区判断/);
+ available=false;assert.throws(()=>scoped.hasProjectChanges!('a'),syncRefusal('sync.partition_unavailable'));assert.equal(opened.length,3);
+ assert.throws(()=>partitionedReplica({...options,projectPartition:undefined}).hasProjectChanges!('a'),syncRefusal('sync.partition_check_unsupported'));
 });
 
 test('PCSYNC-20 retained project inspection honors sealed bindings and revocation without changing receipts',t=>{
@@ -195,7 +196,7 @@ test('PCSYNC-20 retained project inspection honors sealed bindings and revocatio
  assert.equal(replica.hasProjectChanges!('old'),true);assert.equal(opens,1);
  revokeOnOpen=true;assert.throws(()=>replica.hasProjectChanges!('old'),/REVOKED/);assert.deepEqual(db.prepare('SELECT * FROM replica_outbox').all(),before);
  revoked=false;revokeOnOpen=false;db.prepare('UPDATE replica_outbox SET operation=?').run(JSON.stringify(frozen));
- assert.throws(()=>replica.hasProjectChanges!('old'),/未使用当前本机保护/,'protected inspection must refuse plaintext fallback');
+ assert.throws(()=>replica.hasProjectChanges!('old'),syncRefusal('sync.body_unprotected'),'protected inspection must refuse plaintext fallback');
 });
 
 test('PCSYNC-20 passive project inspection reads retained partitions without enabling upload or receive',t=>{
@@ -205,6 +206,5 @@ test('PCSYNC-20 passive project inspection reads retained partitions without ena
  const replica=partitionedReplica({home,namespace:'passive',authorize(){},partitions:()=>[],projectPartitions:()=>['archived'],partition:()=> 'archived',projectPartition:p=>p,
   withPartition(id,run,passive){calls.push({id,passive:!!passive});if(!passive)throw new Error('DISABLED');return run(local);}});
  assert.equal(replica.next(),null);assert.equal(replica.hasProjectChanges!('archived'),true);assert.deepEqual(calls,[{id:'archived',passive:true}]);
- assert.throws(()=>replica.inspectCurrent!('asset'),/DISABLED/,'SYNC-UX-03 local history previews must require an active partition');
  assert.throws(()=>replica.receive({key:'asset',operationId:'remote',base:0,revision:1,value:null}),/DISABLED/);
 });

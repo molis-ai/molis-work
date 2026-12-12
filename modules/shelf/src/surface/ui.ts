@@ -11,6 +11,7 @@ import type {
 } from "../contract.js";
 import { icon, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { SHELF_GLYPH, glyphForKind, toneForKind } from "./glyphs.js";
+import { clipLabel } from "../clip-label.js";
 
 export const SHELF_UI_CONTRIBUTION_ID = "io.molis.work.native.shelf.ui.v1";
 
@@ -95,8 +96,6 @@ export function renderShelfWorkbench(model: ShelfListModel): string {
         <button class="plugin-stage-back" type="button" data-shelf-collapse aria-label="${uiText("shelf.ui.back-to-material-list")}" title="${uiText("shelf.ui.back-to-material-list")}">${icon("chevron-right")}</button>
         <span class="shelf-chrome-title" data-shelf-chrome-title></span>
         <span class="shelf-chrome-tag" data-shelf-chrome-tag></span>
-        <span data-placement-slot data-placement-scope="home" data-placement-saved="off"></span>
-        ${renderButton({ label: uiText.text("shelf.ui.use-in-this-project"), variant: "ghost", attrs: { "data-shelf-use-in-project": "", hidden: true, title: uiText.text("shelf.ui.the-project-home-lists-it") } })}
         ${renderButton({ label: uiText.text("shelf.ui.save-to-project-knowledge"), variant: "ghost", attrs: { "data-shelf-project-material": "", hidden: true, title: uiText.text("shelf.ui.save-an-unchanging-copy-to") } })}
         <a class="mw-btn mw-btn--ghost" data-shelf-original-artifact hidden>${uiText("shelf.ui.view-original-saved-result")}</a>
         <span class="shelf-chrome-tag" data-shelf-origin-gone hidden>${uiText("shelf.preview.origin-project-deleted")}</span>
@@ -118,6 +117,7 @@ export function renderShelfWorkbench(model: ShelfListModel): string {
         <p class="shelf-confirm-out" data-shelf-confirm-out>${uiText("shelf.ui.creates-pdf-md-your-original")}</p>
         <div class="shelf-choice" data-shelf-choice hidden>
           <span class="shelf-choice-label" data-shelf-choice-label></span>
+          <select class="mw-input" data-shelf-ocr-language aria-label="${uiText("shelf.recipe.extract-text.choice-label")}" hidden></select>
           <span class="shelf-seg" role="radiogroup" data-shelf-seg><span class="shelf-seg-plate" data-shelf-seg-plate aria-hidden="true"></span></span>
           <span class="shelf-choice-hint" data-shelf-choice-hint></span>
         </div>
@@ -205,10 +205,10 @@ export function renderRow(item: ShelfItemRecord, selected: boolean, p: ShelfUiPr
 
 function renderClip(clip: ShelfClipboardRecord, current: boolean, selected: boolean, p: ShelfUiPrimitives): string {
   const kind: ShelfItemKind = clip.kind === "url" ? "url" : "text";
-  const tone = toneForKind(kind, "clipboard");
-  return `<li class="shelf-row${selected ? " is-on" : ""}" data-shelf-clip="${p.escape(clip.clip_id)}" data-shelf-kind="${kind}" data-shelf-group="clipboard" data-shelf-name="${p.escape(clip.title)}" role="option" aria-label="${p.escape(clip.title)}" aria-selected="${selected ? "true" : "false"}">
+  const tone = toneForKind(kind, "clipboard"), label = clipLabel(clip);
+  return `<li class="shelf-row${selected ? " is-on" : ""}" data-shelf-clip="${p.escape(clip.clip_id)}" data-shelf-kind="${kind}" data-shelf-group="clipboard" data-shelf-name="${p.escape(label)}" role="option" aria-label="${p.escape(label)}" aria-selected="${selected ? "true" : "false"}">
     <span class="shelf-glyph tone-${tone}">${glyphForKind(kind)}</span>
-    ${renderShelfName(clip.title, p.escape)}
+    ${renderShelfName(label, p.escape)}
     ${current ? `<span class="shelf-now" data-shelf-current>${uiText("shelf.rows.current")}</span>` : ""}
     <span class="shelf-ops">
       <span class="shelf-op" role="button" tabindex="0" data-shelf-row-action="copy" aria-label="${uiText("shelf.rows.copy")}">${SHELF_GLYPH.copy}</span>

@@ -2,6 +2,7 @@ import type {SyncDocumentStorage} from '@molis-ai/molis-work-plugin-sdk';
 import path from 'node:path';
 import { shelfErrors } from './errors.js';
 import { shelfFileDigest, shelfFolderDigest } from './file-hash.js';
+import { diskName } from './item-names.js';
 import { shelfSyncRelative, type ShelfPortableFile, type ShelfPortableItem, type ShelfPortableRecord } from './sync-shape.js';
 
 type Files = NonNullable<SyncDocumentStorage['files']>;
@@ -16,8 +17,12 @@ export function shelfPortableBytes(file: ShelfPortableFile): Buffer {
   if (bytes.byteLength !== file.size || shelfFileDigest(bytes) !== file.digest) throw shelfErrors.hash_changed('Shelf 文件字节摘要不匹配，原内容已保留');
   return bytes;
 }
-export function readShelfPortableFiles(port: Files, relative: string, record: ShelfPortableRecord): ShelfPortableFile[] {
-  if (!relative) { if (record.copy_hash !== '' || record.size_bytes !== 0) throw shelfErrors.invalid_file('Shelf 材料缺少原文件定位'); return []; }
+export function readShelfPortableFiles(port: Files, relative: string, record: ShelfPortableRecord & { reference_only?: boolean }): ShelfPortableFile[] {
+  if (!relative) {
+    if (record.reference_only === true && record.copy_hash === '') return [];
+    if (record.copy_hash !== '' || record.size_bytes !== 0) throw shelfErrors.invalid_file('Shelf 材料缺少原文件定位');
+    return [];
+  }
   const entries = record.kind === 'folder' ? record.children.map(child=>({ relative: child.relative, source: path.join(relative,child.relative), size: child.size_bytes }))
     : [{ relative: record.name, source: relative, size: record.size_bytes }];
   const files = entries.map(entry => {
@@ -43,7 +48,7 @@ export function stageShelfPortableFiles(port: Files, item: ShelfPortableItem, au
   // Verify every body before any destination path is created.
   const bodies=files.map(file=>({file,bytes:shelfPortableBytes(file)}));authorize();
   if(!files.length)return '';
-  const base=path.join('files',record.item_id,'versions',record.copy_hash,record.name);
+  const base=path.join('files',record.item_id,'versions',record.copy_hash,diskName(record.name));
   for(const {file,bytes}of bodies){authorize();immutable(port,record.kind==='folder'?path.join(base,file.relative):base,bytes);}
   authorize();return base;
 }

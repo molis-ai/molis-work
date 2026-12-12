@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { assembleMcpCatalog, changeMcpClientCredential, homeStores } from "@molis-ai/molis-work-app-local-host";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -16,7 +17,7 @@ import { serveTestHost } from "./fixtures/test-home.js";
 
 test("HTTP preview/commit roundtrip, concurrent retry, malformed JSON, downloads and missing model", async t => {
   // Cognia works in a partition (batch 108): the personal space's library, under its project path.
-  const f = await serveHomeRuntime(t), space = await f.personal(["cognia"]), path = `/projects/${space.project_id}/api/plugins/1057ecf4-58a6-4c70-9d49-8f55c16483f6/library`;
+  const f = await serveHomeRuntime(t), space = await f.personal([builtinPluginUuid("cognia")]), path = `/projects/${space.project_id}/api/plugins/1057ecf4-58a6-4c70-9d49-8f55c16483f6/library`;
   const url = f.origin + path;
   const post = (suffix: string, body: unknown) => f.request(path + suffix, { method: "POST", body });
   assert.equal((await f.request(path + "/import/preview", { method: "POST", authorized: false, body: { path: "/etc", kind: "markdown" } })).status, 403);
@@ -44,7 +45,7 @@ test("HTTP preview/commit roundtrip, concurrent retry, malformed JSON, downloads
 
 test("Cognia is a partition plugin: no personal mark, project-scoped read-only actions that read that partition's library", async t => {
   const entry = BUILTIN_PLUGIN_CATALOG.find(e => e.project_plugin_id === 'cognia');
-  assert.equal(Object.hasOwn(entry ?? {}, "personal"), false); assert.equal(entry?.manifest.plugin_uuid, COGNIA_PLUGIN_ID); assert.equal(entry?.manifest.databases?.home, undefined);
+  assert.equal(Object.hasOwn(entry ?? {}, "personal"), false); assert.equal(entry?.manifest.plugin_uuid, COGNIA_PLUGIN_ID); assert.ok(entry?.manifest.databases?.partition);
   assert.ok(BUILTIN_PLUGIN_WORKBENCH.some(e => e.project_plugin_id === 'cognia'));
   assert.ok(!homeStores().stores.some(store => store.path === 'cognia'), 'no Home library: each partition keeps its own');
   for (const action of [cogniaActions.search, cogniaActions.read]) { assert.equal(action.operation, 'query'); assert.equal(action.action.scope, 'project'); }
@@ -64,7 +65,7 @@ test("Cognia action tools run in the project the MCP connection is bound to and 
   const home = await mkdtemp(join(tmpdir(), "cognia-mcp-actions-"));
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   // W2-10: one served Host owns this Home; MCP uses that Host's production action gateway and persisted grants.
-  const served = await serveTestHost(t, { home, host }), project = await served.createProject("Knowledge", ["cognia"]);
+  const served = await serveTestHost(t, { home, host }), project = await served.createProject("Knowledge", [builtinPluginUuid("cognia")]);
   const owner = bindActionClient(host.actionClient(project.reference), () => ({ actor_id: "owner", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: COGNIA_ACTION_PERMISSIONS }));
   changeMcpClientCredential(home, "runtime:codex", "connect");
   const server = new MolisWorkServer("runtime", { databasePath: project.database_path, projectId: project.project_id, webBaseUrl: served.origin }, { homeDirectory: home, runtimeContext: { runtime_id: "codex", stable_work_context_id: "cognia-mcp-test", host_declares_stable: true }, webBaseUrl: served.origin }, host, served.origin);

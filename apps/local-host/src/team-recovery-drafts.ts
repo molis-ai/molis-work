@@ -2,30 +2,20 @@ import { insertedText } from "./team-draft-text.js";
 import { lstatSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { partitionRootsOnDisk, pendingTeamGuidanceRevisions } from "@molis-ai/molis-work-module-projects";
-import { assertSqliteLibraryReady, homeSqlitePath, openHomeSqliteFile, readDatabaseSpace, type SqliteDatabase } from "@molis-ai/molis-work-storage";
+import { partitionRootsOnDisk, pendingTeamGuidanceRevisions, pendingTeamProjectTitleRevisions, PERSONAL_SPACE_DIRECTORY, PROJECTS_DIRECTORY } from "@molis-ai/molis-work-module-projects";
+import { homeSqlitePath, PROJECT_DATABASE_FILENAME, readDatabaseSpace, readSqliteStore, readStorageSpace, type PartitionLibrary } from "@molis-ai/molis-work-storage";
 import { ASSISTANT_STORE_NAME } from "./assistant/assistant-store.js";
-import { TEAM_PAGE_DRAFT_STORE, recoverPageDrafts } from "./team-page-drafts.js";
+import { recoverPageDrafts } from "./team-page-drafts.js";
 
-type Reader = ReturnType<typeof openHomeSqliteFile>;
 export interface TeamDraft { owner: string; projectId: string | null; key: string; revision: number; text: string }
-
-export function recordTeamProjectTitle(db: SqliteDatabase, projectId: string, previous: string, next: string) {
-  const text = insertedText(next, previous);
-  if (!text) return;
-  db.exec(`CREATE TABLE IF NOT EXISTS team_catalog_drafts (
-    change_seq INTEGER PRIMARY KEY REFERENCES project_catalog_replica_changes(seq) ON DELETE CASCADE,
-    project_id TEXT NOT NULL, inserted_text TEXT NOT NULL)`);
-  const row = db.prepare("SELECT max(seq) AS seq FROM project_catalog_replica_changes WHERE key=?").get(projectId) as {seq: number|null};
-  if (!row.seq) throw new Error("TEAM_DRAFT_QUEUE_MISSING");
-  db.prepare("INSERT INTO team_catalog_drafts VALUES (?,?,?)").run(row.seq, projectId, text);
-}
+type Reader = PartitionLibrary["reader"];
 
 function catalogDrafts(db: Reader): TeamDraft[] {
-  if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='team_catalog_drafts'").get()) return [];
-  return db.prepare(`SELECT d.project_id, d.change_seq, d.inserted_text FROM team_catalog_drafts d
-    JOIN project_catalog_replica_changes c ON c.seq=d.change_seq AND c.key=d.project_id ORDER BY d.change_seq`)
-    .all().map(row => ({owner: "project-catalog", projectId: String(row.project_id), key: "title", revision: Number(row.change_seq), text: String(row.inserted_text)}));
+  return pendingTeamProjectTitleRevisions(db).flatMap(row => {
+    if (typeof row.previous !== "string" || typeof row.title !== "string" || typeof row.revision !== "number") throw new Error("TEAM_DRAFT_UNREADABLE");
+    const text = insertedText(row.title, row.previous);
+    return text ? [{owner: "project-catalog", projectId: String(row.project_id), key: "title", revision: row.revision, text}] : [];
+  });
 }
 
 function guidanceDrafts(db: Reader): TeamDraft[] {
@@ -43,6 +33,7 @@ function guidanceDrafts(db: Reader): TeamDraft[] {
 
 /** The device's composer starts empty. Sending clears its matching draft; questions retain the unanswered fields. */
 function assistantDrafts(db: Reader): TeamDraft[] {
+  if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='assistant_works'").get()) return [];
   const rows = db.prepare(`SELECT work_id, json_extract(body,'$.project_ref.project_id') AS project_id,
     json_extract(body,'$.draft') AS draft, json_extract(body,'$.draft_revision') AS revision,
     json_extract(body,'$.question_drafts') AS questions FROM assistant_works WHERE actor_id=?`).all(LOCAL_PERSON_ACTOR_ID);
@@ -59,22 +50,32 @@ function assistantDrafts(db: Reader): TeamDraft[] {
 }
 
 export function* pendingTeamDrafts(teamHome: string, spaceId: string): Generator<TeamDraft> {
+  if (realpathSync(teamHome) !== teamHome) throw new Error("SPACE_DIRECTORY_UNSAFE");
+  const team = readStorageSpace(teamHome);
+  if (team?.kind !== "team" || team.spaceId !== spaceId) throw new Error("SPACE_OWNERSHIP_MISMATCH");
+
   function read(file: string, extract: (db: Reader) => TeamDraft[]) {
-    assertSqliteLibraryReady(file);
-    if (!lstatSync(file, {throwIfNoEntry: false})) return [];
-    if (realpathSync(file) !== file) throw new Error("SPACE_DIRECTORY_UNSAFE");
-    const db = openHomeSqliteFile(file, {readOnly: true});
-    try {
-      if (readDatabaseSpace(db)?.spaceId !== spaceId) throw new Error("SPACE_OWNERSHIP_MISMATCH");
+    const stat = lstatSync(file, {throwIfNoEntry: false});
+    if (!stat) return [];
+    if (!stat.isFile() || realpathSync(file) !== file) throw new Error("SPACE_DIRECTORY_UNSAFE");
+    for (const suffix of ["-wal", "-shm", "-journal"]) {
+      const side = lstatSync(file + suffix, {throwIfNoEntry: false});
+      if (side && !side.isFile()) throw new Error("SPACE_DIRECTORY_UNSAFE");
+    }
+    return readSqliteStore(file, db => {
+      const owner = readDatabaseSpace(db);
+      if (owner?.kind !== "team" || owner.spaceId !== spaceId) throw new Error("SPACE_OWNERSHIP_MISMATCH");
       return extract(db);
-    } finally { db.close(); }
+    });
   }
-  yield* read(homeSqlitePath(teamHome, TEAM_PAGE_DRAFT_STORE), recoverPageDrafts);
-  yield* read(homeSqlitePath(teamHome, ASSISTANT_STORE_NAME), assistantDrafts);
-  yield* read(join(teamHome, "projects", "catalog.db"), catalogDrafts);
+  yield* read(homeSqlitePath(teamHome, ASSISTANT_STORE_NAME), db => [...recoverPageDrafts(db), ...assistantDrafts(db)]);
+  const projects = join(teamHome, PROJECTS_DIRECTORY);
+  const projectDirectory = lstatSync(projects, {throwIfNoEntry: false});
+  if (projectDirectory && !projectDirectory.isDirectory()) throw new Error("SPACE_DIRECTORY_UNSAFE");
+  yield* read(join(projects, "catalog.db"), catalogDrafts);
   for (const root of partitionRootsOnDisk(teamHome)) {
     if (lstatSync(root).isSymbolicLink()) throw new Error("SPACE_DIRECTORY_UNSAFE");
-    if (root === join(teamHome, "personal-space")) continue;
-    yield* read(join(root, "molis-work.db"), guidanceDrafts);
+    if (root === join(teamHome, PERSONAL_SPACE_DIRECTORY)) continue;
+    yield* read(join(root, PROJECT_DATABASE_FILENAME), guidanceDrafts);
   }
 }

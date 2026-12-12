@@ -1,21 +1,17 @@
 import type { ShelfClipboardRecord, ShelfExecutionControl, ShelfItemRecord } from "./contract.js";
 import type { ShelfAdmissions } from "./admissions.js";
-import { newId, now, type ShelfCatalogAccess } from "./catalog.js";
-import { clipFingerprint, clipTitleFor, isConcealedClipboard, isHttpUrl } from "./clipboard.js";
+import { now, type ShelfCatalogAccess } from "./catalog.js";
+import { newId } from "./ids.js";
+import { assertShelfTextBuffer, clipFingerprint, isConcealedClipboard, isHttpUrl } from "./clipboard.js";
 import { shelfErrors } from "./errors.js";
 
+// R8 product preset (#2866, CQ §4.5): bounded clipboard history, newest first.
 export const CLIPBOARD_LIMIT = 10;
-const MAX_CLIP_TEXT_BYTES = 256 * 1024;
-
-function clipText(body: string): string {
-  const trimmed = body.trim();
-  const bytes = Buffer.from(trimmed, "utf8");
-  if (bytes.byteLength <= MAX_CLIP_TEXT_BYTES) return trimmed;
-  return bytes.subarray(0, MAX_CLIP_TEXT_BYTES).toString("utf8");
-}
 
 function isFileUrl(text: string): boolean {
-  return /^file:/iu.test(text);
+  if (!/^file:\/\/\S+$/iu.test(text)) return false;
+  try { return new URL(text).protocol === "file:"; }
+  catch { return false; }
 }
 
 /** The clipboard history kept in the catalog, and the step that turns one entry into a material. */
@@ -32,16 +28,16 @@ export class ShelfClipboard {
       });
       return null;
     }
-    const text = clipText(body);
+    const text = body.trim();
     if (!text || isFileUrl(text)) {
       await this.access.update((catalog) => {
         catalog.current_clip_id = null;
       });
       return null;
     }
+    assertShelfTextBuffer(text);
     const kind = isHttpUrl(text) ? "url" : "text";
     const fingerprint = clipFingerprint(kind, text);
-    const title = clipTitleFor(kind, text);
     let recorded: ShelfClipboardRecord | null = null;
     await this.access.update((catalog) => {
       const existing = catalog.clipboard.find((entry) => entry.fingerprint === fingerprint);
@@ -49,7 +45,6 @@ export class ShelfClipboard {
         const moved: ShelfClipboardRecord = {
           ...existing,
           kind,
-          title,
           body: text,
           created_at: now(),
           fingerprint,
@@ -62,7 +57,6 @@ export class ShelfClipboard {
       const clip: ShelfClipboardRecord = {
         clip_id: newId("clip"),
         kind,
-        title,
         body: text,
         created_at: now(),
         fingerprint,
@@ -91,6 +85,6 @@ export class ShelfClipboard {
       const latest = this.access.read().clipboard.find(entry => entry.clip_id === clipId);
       if (!latest || latest.fingerprint !== clip.fingerprint) throw shelfErrors.item_not_found("这条剪贴板已删除或改变，未保存材料");
     };
-    return this.admissions.admitText(clip.body, clip.title, true, control, assertCurrent);
+    return this.admissions.admitText(clip.body, undefined, true, control, assertCurrent);
   }
 }

@@ -1,16 +1,18 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import { mcpActionReference } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ActionError, bindActionClient, retainActionAuthority, type ActionDefinition, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
 import { recordedCallId, withCallId } from "@molis-ai/molis-work-kernel";
-import { readMcpToolPreference } from "@molis-ai/molis-work-app-local-host";
 import { formActions } from "@molis-ai/molis-work-plugin-form";
-import { revokeMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { revokeMcpAction, setMcpClientSwitch } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { clientGrants } from "./fixtures/mcp-client-grants.js";
 import { openFormStore } from "./fixtures/plugin-home-stores.js";
 import type { FormRecord } from "@molis-ai/molis-work-plugin-form/contract";
 import { openTestHome } from "./fixtures/test-home.js";
 
-const peer: ActionDefinition = { capability_id: "fixture.form.peer", version: 1, operation: "query", action: {
+const peer: ActionDefinition = { capability_id: "fixture.form.peer", operation: "query", action: {
   title: "Granted peer", description: "An independently granted action with the same permissions", kind: "query", effect: "read", scope: "project",
   audiences: ["mcp"], permissions: ["form:read", "form:write", "model:invoke"], subject_kinds: [],
   input_schema: { type: "object" }, output_schema: { type: "boolean" },
@@ -26,9 +28,19 @@ function facts(home: string, projectId: string, formId: string) {
   finally { store.close(); }
 }
 
-for (const additional of [false, true]) test(`ACA005-03/07 accepted MCP background ${additional ? "permission source" : "action"} keeps its original grant generation`,
+/** The single actions a client holds an allow or a deny for, as the permission service stores them now. */
+const heldActions = async (host: Parameters<typeof clientGrants>[0], clientId: string) => new Map((await clientGrants(host, clientId))
+  .flatMap(row => {
+    const action = mcpActionReference(row.capability);
+    return action ? [[action.capability_id, row.effect] as const] : [];
+  }));
+
+// What a retained background task may still do is asked of the permission service at each check (batch 113 BLIND-14): the person turning
+// the action off (or, for the permissions it kept, the client's switch, since a permission is held through every action the client may
+// call) refuses it there, by its kind.
+for (const additional of [false, true]) test(`ACA005-03/07 accepted MCP background ${additional ? "permission source" : "action"} is refused once the person turns it off`,
   { timeout: 30_000 }, async t => {
-    const home = await openTestHome(t), project = await home.createProject("Retained MCP grant", ["form"]);
+    const home = await openTestHome(t), project = await home.createProject("Retained MCP grant", [builtinPluginUuid("form")]);
     const accept: ActionDefinition = { ...wrapper, capability_id: "fixture.form.retain", action: {
       ...wrapper.action, permissions: ["form:read"], output_schema: { type: "null" },
     } };
@@ -45,15 +57,16 @@ for (const additional of [false, true]) test(`ACA005-03/07 accepted MCP backgrou
     await mcp.client.invoke(mcp.caller, accept, {});
     assert.ok(retained); const original = retained;
     await original(); original.assertCurrent();
-    const target = additional ? peer : accept;
-    await home.revoke(clientId, project.project_id, [target]); await home.grant(clientId, project.project_id, [target]);
+    if (additional) await setMcpClientSwitch(home.web, { clientId, projectId: project.project_id, on: false });
+    else await home.revoke(clientId, project.project_id, [accept]);
     const code = additional ? "mcp.permission_revoked" : "mcp.action_revoked";
     // RAC-2670: either refusal is one by its kind, the withdrawn permission of a retained background task (mcp-background-authority.ts) included.
     assert.throws(() => original.assertCurrent(), { code, kind: "forbidden" }); await assert.rejects(original(), { code, kind: "forbidden" });
+    await assert.rejects(mcp.client.invoke(mcp.caller, accept, {}), { code: "mcp.action_revoked", kind: "forbidden" }, "a new call is refused too");
+    await home.grant(clientId, project.project_id, [accept, peer]);
     await mcp.client.invoke(mcp.caller, accept, {});
     assert.ok(retained); assert.notEqual(retained, original);
     await retained(); retained.assertCurrent();
-    assert.throws(() => original.assertCurrent(), { code, kind: "forbidden" }, "a fresh accepted task never revives the old one");
   });
 
 for (const nested of [false, true]) test(nested
@@ -78,7 +91,7 @@ for (const nested of [false, true]) test(nested
     },
   } });
   t.signal.addEventListener("abort", () => release.resolve(), { once: true });
-  const project = await home.createProject("Exact effect authority", ["form"]);
+  const project = await home.createProject("Exact effect authority", [builtinPluginUuid("form")]);
   const { form } = await home.web.post<{ form: FormRecord }>(`/projects/${project.project_id}/api/plugins/320281a5-951e-4d88-8059-982a0578e75e/forms`, { title: "Original facts" });
   const input = { id: form.id, prompt: "One question", expected_version: form.version };
   const dispose = home.host.actionRegistry(project.reference).registerProvider({
@@ -90,13 +103,11 @@ for (const nested of [false, true]) test(nested
   });
   try {
     const clientId = "runtime:effect-authority", target = nested ? wrapper : formActions.draft;
-    await home.grant(clientId, project.project_id, [...(nested ? [wrapper] : []), formActions.draft, peer]);
-    const beforeGrants = (await readMcpToolPreference(home.home)).action_grants.filter(grant => grant.client_id === clientId && grant.project_id === project.project_id);
-    const exact = beforeGrants.find(grant => grant.capability_id === target.capability_id);
-    const other = beforeGrants.find(grant => grant.capability_id === peer.capability_id);
+    const saved = await home.grant(clientId, project.project_id, [...(nested ? [wrapper] : []), formActions.draft, peer]);
+    const exact = saved.find(grant => grant.capability_id === target.capability_id);
+    const other = saved.find(grant => grant.capability_id === peer.capability_id);
     assert.ok(exact?.enabled); assert.ok(other?.enabled);
-    assert.deepEqual([...exact.permissions].sort(), ["form:read", "form:write", "model:invoke"].sort());
-    assert.deepEqual([...other.permissions].sort(), [...exact.permissions].sort());
+    assert.deepEqual([...target.action.permissions].sort(), [...peer.action.permissions].sort(), "the peer declares the same permissions as the action turned off");
     const mcp = await home.mcp(clientId, project.project_id), callId = randomUUID();
     const before = facts(home.home, project.project_id, form.id);
     const pending = withCallId(callId, async () => {
@@ -106,14 +117,12 @@ for (const nested of [false, true]) test(nested
     // A premature rejection/success cannot masquerade as entering the intended production interleaving.
     const settled = pending.then(() => { throw new Error("Operation settled before the later availability barrier"); });
     await Promise.race([entered.promise, settled]);
-    // The settings page already has the selected grant's generation when the person presses Revoke.
-    // Loading a new directory here would wait on the test's own held availability check.
-    await revokeMcpAction(home.web, { clientId, projectId: project.project_id, action: {
-      ...exact, expected: { expected_generation: exact.generation },
-    } });
-    const afterGrants = (await readMcpToolPreference(home.home)).action_grants.filter(grant => grant.client_id === clientId && grant.project_id === project.project_id);
-    assert.equal(afterGrants.find(grant => grant.capability_id === target.capability_id)?.enabled, false);
-    assert.equal(afterGrants.find(grant => grant.capability_id === peer.capability_id)?.enabled, true);
+    // The person turns the action off on the settings page they already have open: loading a new directory here would wait on the test's
+    // own held availability check, so what is stored is read from the permission service itself.
+    await revokeMcpAction(home.web, { clientId, projectId: project.project_id, action: exact });
+    const afterGrants = await heldActions(home.host, clientId);
+    assert.equal(afterGrants.get(target.capability_id), "deny");
+    assert.equal(afterGrants.get(peer.capability_id), "allow");
     assert.equal(await mcp.client.invoke(mcp.caller, peer, {}), true, "B remains genuinely usable but cannot authorize A");
     held = false; release.resolve(); const outcome = await pending;
     assert.deepEqual(facts(home.home, project.project_id, form.id), before, "all original Form facts, including failure bookkeeping, remain unchanged");
@@ -125,7 +134,7 @@ for (const nested of [false, true]) test(nested
     assert.deepEqual(rows.map(row => [row.capability_id, row.code, row.ok, row.refused] as const).sort(([a], [b]) => a.localeCompare(b)), nested
       ? [[wrapper.capability_id, "mcp.action_revoked", false, undefined], [formActions.draft.capability_id, "mcp.action_revoked", false, undefined]]
       : [[formActions.draft.capability_id, "mcp.action_revoked", false, undefined]]);
-    assert.ok(rows.every(row => row.call_id === callId && row.actor_id === clientId && row.project_id === project.project_id && (row.path ?? "action") === "action"));
+    assert.ok(rows.every(row => row.call_id === callId && row.actor_id === clientId && row.project_id === project.project_id && (Reflect.get(row, "path") ?? "action") === "action"));
     await home.grant(clientId, project.project_id, [target]);
     const recovered = await mcp.client.invoke(mcp.caller, target, nested ? {} : input);
     assert.ok(recovered && typeof recovered === "object" && "form" in recovered);

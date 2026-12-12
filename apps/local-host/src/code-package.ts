@@ -1,8 +1,8 @@
 /**
  * Reads a code package (the install format in `PLUGIN_PACKAGE_FILES`: the standard Manifest, the plugin's code as `index.mjs`, its page as
- * an optional `client.mjs`, its words under `locales/`, and the bodies its Manifest's methods name) into what the Host keeps and runs.
+ * an optional `client.mjs`, its words under `locales/`, the bodies its Manifest's methods name, and its Agent prompts under `prompts/`) into what the Host keeps and runs.
  * It is the format every plugin is built to (the plugin studio's build writes it), and an installed plugin runs it in the ExtensionHost
- * (`extension-host/`), as any plugin does. It writes nothing: it runs after the package's signature is verified and before the first
+ * (`extension-host/`), as any plugin does. It writes nothing: it runs after the package is checked and before the first
  * record of an install is written, and a package that does not fit stops here with `plugin.declaration_invalid`.
  *
  * What a code package asks for is what its Manifest declares, read by the install like any Manifest's (`declaredPermissions`); the
@@ -11,8 +11,8 @@
 import { Buffer } from 'node:buffer';
 import { isDeepStrictEqual } from 'node:util';
 import { PLUGIN_PACKAGE_FILES, pluginErrors, type PluginAgentBody, type PluginManifest, type PluginPackagePayload } from '@molis-ai/molis-work-contracts/platform/plugin';
-import { UI_FILE_LIMITS } from '@molis-ai/molis-work-contracts/platform/ui';
-import { parsePluginManifest, readPackagedSkills, refuseDeclarations, skillTranslationPath } from '@molis-ai/molis-work-plugin-sdk';
+import type { AgentPromptText } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
+import { manifestSvgIconPaths, parsePluginManifest, readPackagedPrompts, readPackagedSkills, refuseDeclarations, skillTranslationPath, svgIconToDataUri } from '@molis-ai/molis-work-plugin-sdk';
 import { assertPluginLocales, pluginLocaleFilePaths, pluginLocaleReader, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
 import { packagedMethodBodies } from './packaged-method-bodies.js';
 
@@ -21,10 +21,16 @@ export interface CodePackage {
   readonly localePacks: PluginLocaleReader | null;
   /** Each declared method with the body the package ships. */
   readonly agentBodies: PluginAgentBody[];
+  /** Each declared `agent.skills` entry with the body the package ships. */
+  readonly agentSkillBodies?: PluginAgentBody[];
+  /** The body of each Agent prompt and child role the Manifest's `agent` block declares, as the package ships it under `prompts/`. */
+  readonly agentPrompts: AgentPromptText[];
   /** The plugin's code (`index.mjs`), as the package ships it. */
   readonly code: Uint8Array;
   /** The plugin's page (`client.mjs`), when it has one. */
   readonly client?: Uint8Array;
+  /** Sanitized `data:image/svg+xml;charset=utf-8,...` URIs for declared packaged SVG icons (`C-05`), keyed by `svg_path`. */
+  readonly iconDataUris?: Readonly<Record<string, string>>;
 }
 
 const refuse = (detail: string): never => { throw pluginErrors.declaration_invalid('插件包：' + detail); };
@@ -39,13 +45,12 @@ function validated<T>(what: string, check: () => T): T {
 
 const utf8 = (bytes: Uint8Array): string => new TextDecoder('utf-8', { fatal: true }).decode(bytes);
 
-/** Words come from the signed payload, never the extracted package directory or a caller. The running reader parses a language on first use. */
+/** Words come from the installed payload, never the extracted package directory or a caller. The running reader parses a language on first use. */
 function signedLocalePacks(manifest: PluginManifest, files: ReadonlyMap<string, Uint8Array>): PluginLocaleReader | null {
   const sources = new Map<string, string>();
   for (const path of pluginLocaleFilePaths(manifest)) {
     const bytes = files.get(path);
     if (bytes === undefined) continue;
-    if (bytes.length > UI_FILE_LIMITS.locale) refuse(path + ' 太大');
     sources.set(path, validated(path, () => utf8(bytes)));
   }
   const read = (path: string) => sources.get(path) ?? null;
@@ -53,10 +58,13 @@ function signedLocalePacks(manifest: PluginManifest, files: ReadonlyMap<string, 
   return pluginLocaleReader(manifest, read);
 }
 
-/** Every file a method declaration names: its body, its translations and its resources. */
+/** Every file a method or `agent.skills` declaration names: its body, its translations and its resources. */
 function methodFilePaths(manifest: PluginManifest): string[] {
-  return (manifest.methods ?? []).flatMap(method => [...(method.body ? [method.body] : []),
-    ...(method.locales ?? []).map(locale => skillTranslationPath(method.skill_id, locale)), ...(method.resources ?? []).map(resource => resource.path)]);
+  return [...(manifest.methods ?? []), ...(manifest.agent?.skills ?? [])].flatMap(method => [
+    ...(method.body ? [method.body] : []),
+    ...(method.locales ?? []).map(locale => skillTranslationPath(method.skill_id, locale)),
+    ...(method.resources ?? []).map(resource => resource.path),
+  ]);
 }
 
 export function readCodePackage(payload: PluginPackagePayload): CodePackage {
@@ -64,8 +72,10 @@ export function readCodePackage(payload: PluginPackagePayload): CodePackage {
   if (manifest.kind === 'content') refuse('内容包不带代码');
   const files = new Map(payload.files.map(file => [file.path, Buffer.from(file.content_base64, 'base64')] as const));
   if (files.size !== payload.files.length) refuse('包内文件路径重复');
+  const prompts = readPackagedPrompts(manifest, files);
+  const iconPaths = manifestSvgIconPaths(manifest);
   const wanted = new Set<string>([PLUGIN_PACKAGE_FILES.manifest, PLUGIN_PACKAGE_FILES.entry, PLUGIN_PACKAGE_FILES.client,
-    ...pluginLocaleFilePaths(manifest), ...methodFilePaths(manifest)]);
+    ...pluginLocaleFilePaths(manifest), ...methodFilePaths(manifest), ...prompts.paths, ...iconPaths]);
   // A path is the publisher's text: each one is named, quoted and cut short, as every package refusal names a file.
   const outside = [...files.keys()].filter(path => !wanted.has(path));
   if (outside.length) refuseDeclarations(outside.map(path => ({ path, reason: '插件包的格式里没有这个文件' })));
@@ -78,8 +88,37 @@ export function readCodePackage(payload: PluginPackagePayload): CodePackage {
   const client = files.get(PLUGIN_PACKAGE_FILES.client);
   if (client && !client.length) refuse(PLUGIN_PACKAGE_FILES.client + ' 是空的');
 
+  const iconDataUris: Record<string, string> = {};
+  const iconProblems: Array<{ path: string; reason: string }> = [];
+  for (const svgPath of iconPaths) {
+    const bytes = files.get(svgPath);
+    if (!bytes?.length) {
+      iconProblems.push({ path: svgPath, reason: '声明的 SVG 图标文件缺失或为空' });
+      continue;
+    }
+    let rawSvg: string;
+    try { rawSvg = utf8(bytes); } catch {
+      iconProblems.push({ path: svgPath, reason: 'SVG 图标必须是有效的 UTF-8 文字' });
+      continue;
+    }
+    const sanitizedUri = svgIconToDataUri(rawSvg);
+    if (!sanitizedUri) {
+      iconProblems.push({ path: svgPath, reason: 'SVG 图标不合法或不包含安全的几何图形（C-05）' });
+      continue;
+    }
+    iconDataUris[svgPath] = sanitizedUri;
+  }
+  if (iconProblems.length) refuseDeclarations(iconProblems);
+
   const skills = readPackagedSkills(manifest.methods ?? [], files);
-  if (skills.problems.length) refuseDeclarations(skills.problems);
-  return { manifest, localePacks: signedLocalePacks(manifest, files), agentBodies: packagedMethodBodies(manifest.methods ?? [], skills.bodies), code,
-    ...(client ? { client } : {}) };
+  const declaredAgentSkills = (manifest.agent?.skills ?? []).filter(skill => Boolean(skill.body || skill.resources?.length));
+  const agentSkills = readPackagedSkills(declaredAgentSkills, files);
+  if (skills.problems.length || agentSkills.problems.length) refuseDeclarations([...skills.problems, ...agentSkills.problems]);
+  if (prompts.problems.length) refuseDeclarations(prompts.problems);
+  const agentSkillBodies = packagedMethodBodies(declaredAgentSkills.filter(skill => Boolean(skill.body)), agentSkills.bodies);
+  return { manifest, localePacks: signedLocalePacks(manifest, files), agentBodies: packagedMethodBodies(manifest.methods ?? [], skills.bodies),
+    ...(agentSkillBodies.length ? { agentSkillBodies } : {}),
+    agentPrompts: prompts.prompts, code,
+    ...(client ? { client } : {}),
+    ...(Object.keys(iconDataUris).length ? { iconDataUris } : {}) };
 }

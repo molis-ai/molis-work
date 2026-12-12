@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { AgentReviewQueue, createPrologueNodeAdapter, type PrologueModelConfiguration } from "@molis-ai/molis-work-service-agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 /**
  * The person's model controls on a round (specs/prologue-adoption §4.3): a reasoning effort goes out on every model call
@@ -29,7 +30,22 @@ const sse = (text: string, tool?: { name: string; input: object }) => {
   return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
 };
 
-type ModelRequestBody = { model?: string; output_config?: { effort?: string }; messages?: unknown };
+type ModelRequestBody = { model?: string; output_config?: { effort?: string }; reasoning_effort?: string; thinking?: unknown; messages?: unknown };
+
+const openaiSse = (text: string, tool?: { name: string; input: object }) => {
+  const chunks: string[] = [];
+  const push = (delta: object, finish: string | null = null) =>
+    chunks.push(`data: ${JSON.stringify({ id: "cmpl", object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
+  if (tool) {
+    push({ role: "assistant", tool_calls: [{ index: 0, id: "call-1", type: "function", function: { name: tool.name, arguments: JSON.stringify(tool.input) } }] });
+    push({}, "tool_calls");
+  } else {
+    push({ role: "assistant", content: text });
+    push({}, "stop");
+  }
+  chunks.push("data: [DONE]\n\n");
+  return new Response(chunks.join(""), { headers: { "content-type": "text/event-stream" } });
+};
 
 async function fixture(t: import("node:test").TestContext, models: Record<string, PrologueModelConfiguration>, reply: (body: ModelRequestBody, nth: number) => Promise<Response> | Response) {
   const root = await mkdtemp(join(tmpdir(), "molis-model-controls-"));
@@ -44,7 +60,7 @@ async function fixture(t: import("node:test").TestContext, models: Record<string
     return reply(body, requests.length);
   }, "/route/");
   const routed = (configuration: PrologueModelConfiguration | undefined) => configuration && { ...configuration, endpoint: loopback + configuration.endpoint.slice("https://".length) };
-  const open = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.model-controls-test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: new AgentReviewQueue(),
+  const open = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.model-controls-test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
     modelConfiguration: async selection => routed(models[selection?.model_id ?? "small"]) ?? null,
     resolveCredential: ref => `secret-of-${ref}` });
   const adapter = await open();
@@ -133,15 +149,22 @@ async function heldRound(t: import("node:test").TestContext, models: Record<stri
   return { ...f, handle, release: () => answered.resolve() };
 }
 
-test("PA-24: a switch the round cannot carry is refused and changes nothing — prompt cache across formats, an effort the target is not marked for, a model that is not available", { timeout: 30_000 }, async t => {
+test("PA-24: a switch the round cannot carry is refused and changes nothing — required prompt cache across formats, an effort the target is not marked for, a model that is not available; best-effort degrades across formats (D-53)", { timeout: 30_000 }, async t => {
   const chat = model("chat", { protocol: "openai-compatible", endpoint: "https://1.1.1.3/v1/chat/completions" });
-  const cached = await heldRound(t, { small: model("small", { prompt_cache: "best-effort" }), chat });
-  await assert.rejects(cached.adapter.control(cached.handle.ref, { kind: "switch-model", provider_id: "p", model_id: "chat" }), /开着提示缓存，只能换同一种接口格式/);
-  await assert.rejects(cached.adapter.control(cached.handle.ref, { kind: "switch-model", provider_id: "p", model_id: "missing" }), /所选模型不可用/);
-  assert.equal((await cached.adapter.read(cached.handle.ref)).model_switch, undefined);
-  cached.release();
-  assert.equal((await cached.settle(cached.handle.ref)).phase, "completed");
-  assert.equal(cached.requests.length, 1, "nothing went to another model");
+  const required = await heldRound(t, { small: model("small", { prompt_cache: "required" }), chat });
+  await assert.rejects(required.adapter.control(required.handle.ref, { kind: "switch-model", provider_id: "p", model_id: "chat" }), /开着提示缓存，只能换同一种接口格式/);
+  await assert.rejects(required.adapter.control(required.handle.ref, { kind: "switch-model", provider_id: "p", model_id: "missing" }), /所选模型不可用/);
+  assert.equal((await required.adapter.read(required.handle.ref)).model_switch, undefined);
+  required.release();
+  assert.equal((await required.settle(required.handle.ref)).phase, "completed");
+  assert.equal(required.requests.length, 1, "nothing went to another model");
+
+  const bestEffort = await heldRound(t, { small: model("small", { prompt_cache: "best-effort" }), chat });
+  await bestEffort.adapter.control(bestEffort.handle.ref, { kind: "switch-model", provider_id: "p", model_id: "chat" });
+  assert.deepEqual((await bestEffort.adapter.read(bestEffort.handle.ref)).model_switch, { requested: "chat" });
+  await bestEffort.adapter.control(bestEffort.handle.ref, { kind: "stop" });
+  bestEffort.release();
+  await bestEffort.settle(bestEffort.handle.ref);
 
   const effort = await heldRound(t, { small: model("small", { reasoning_effort: true }), plain: model("plain") }, { reasoning_effort: "medium" });
   await assert.rejects(effort.adapter.control(effort.handle.ref, { kind: "switch-model", provider_id: "p", model_id: "plain" }), /没有标注「plain」可调思考力度/);
@@ -239,4 +262,44 @@ test("PA-24 (§4.3): a round continued after a switched one resolves the model t
   await assert.rejects(f.startOn(reopened, { model_selection: { provider_id: "p", model_id: "large" } }), /还没有配置可用的模型/);
   assert.equal(f.requests.length, before, "nothing was sent to any model");
   assert.equal((await reopened.readSession(f.session)).runs.length, rounds, "and no round was started");
+});
+
+test("PA-24 / D-53: an OpenAI-compatible round with thinking degrades cleanly to reasoning_effort and switches mid-turn to OpenAI-compatible or Anthropic models", { timeout: 30_000 }, async t => {
+  const answered = Promise.withResolvers<void>();
+  const models: Record<string, PrologueModelConfiguration> = {
+    small: model("o3-mini", { protocol: "openai-compatible", endpoint: "https://1.1.1.3/v1/chat/completions", thinking: "adaptive", reasoning_effort: true }),
+    pro: model("o3-pro", { protocol: "openai-compatible", endpoint: "https://1.1.1.4/v1/chat/completions", thinking: "adaptive", reasoning_effort: true }),
+    claude: model("claude", { protocol: "anthropic-compatible", endpoint: "https://1.1.1.5/v1/messages", thinking: "adaptive", reasoning_effort: true }),
+  };
+  const f = await fixture(t, models, async (body, nth) => {
+    if (nth === 1) { await answered.promise; return openaiSse("", { name: "read", input: { path: "notes.md" } }); }
+    return body.model === "claude" ? sse("Switched to Claude.") : openaiSse("Switched to o3-pro.");
+  });
+  const handle = await f.start();
+  for (let i = 0; i < 200 && f.requests.length < 1; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(f.requests[0]!.body.reasoning_effort, "medium", "OpenAI-compatible thinking round sends reasoning_effort instead of Anthropic thinking");
+  assert.equal("thinking" in f.requests[0]!.body, false);
+  await f.adapter.control(handle.ref, { kind: "switch-model", provider_id: "p", model_id: "pro" });
+  answered.resolve();
+  const done = await f.settle(handle.ref);
+  assert.equal(done.phase, "completed");
+  assert.deepEqual(done.model_switch, { now: "o3-pro" });
+  assert.equal(f.requests[1]!.body.model, "o3-pro");
+  assert.equal(f.requests[1]!.body.reasoning_effort, "medium");
+
+  // Also verify switching an OpenAI-compatible thinking round across protocols to Anthropic-compatible.
+  const hold2 = Promise.withResolvers<void>();
+  const f2 = await fixture(t, models, async (body, nth) => {
+    if (nth === 1) { await hold2.promise; return openaiSse("", { name: "read", input: { path: "notes.md" } }); }
+    return body.model === "claude" ? sse("Switched to Claude.") : openaiSse("Fallback.");
+  });
+  const handle2 = await f2.start();
+  for (let i = 0; i < 200 && f2.requests.length < 1; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  await f2.adapter.control(handle2.ref, { kind: "switch-model", provider_id: "p", model_id: "claude" });
+  hold2.resolve();
+  const done2 = await f2.settle(handle2.ref);
+  assert.equal(done2.phase, "completed");
+  assert.deepEqual(done2.model_switch, { now: "claude" });
+  assert.equal(f2.requests[1]!.body.model, "claude");
+  assert.deepEqual(f2.requests[1]!.body.output_config, { effort: "medium" });
 });

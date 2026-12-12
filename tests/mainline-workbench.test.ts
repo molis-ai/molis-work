@@ -1,3 +1,5 @@
+import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -5,9 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { AssistantService, AssistantStore, LocalHost, assistantAuthority, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore, LocalHost, assistantRoundActions, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { HomePageDraft } from "@molis-ai/molis-work-contracts/services/home";
 import type { Mainline, MainlineItemResult, MainlineResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { notesPlugin } from "./fixtures/mainline-items-plugin.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -17,6 +18,7 @@ import { reply } from "./fixtures/fixture-replies.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 
 installHostUiText();
 
@@ -49,14 +51,14 @@ interface ContentsViewResponse {
 
 async function assistantFixture(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "molis-mainline-assistant-"));
-  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const requests: string[] = [];
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews((text) => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     requests.push(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     return reply(undefined, "收到，按当前事项推进。");
   }));
-  const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,
     app: { appId: "3d9973fc-56dd-49eb-bfa9-ef3500834fd5", appVersion: "1.0.0" },
     storageRoot: join(home, "sdk"),
     reviewQueue: queue,
@@ -68,12 +70,14 @@ async function assistantFixture(t: TestContext) {
   const items = new Map<string, { project_id: string; item_id: string; name: string; held: Array<{ kind: string; id: string; title: string }> }>([
     ["item-a", { project_id: "proj-1", item_id: "item-a", name: "首版发布清单", held: [{ kind: "note", id: "n1", title: "发布检查单" }] }],
     ["item-b", { project_id: "proj-1", item_id: "item-b", name: "客户方案定稿", held: [] }],
+    ["mine", { project_id: personalPartition.project_id, item_id: "mine", name: "个人草稿", held: [] }],
     ["item-other", { project_id: "proj-2", item_id: "item-other", name: "别的项目的事", held: [] }],
   ]);
   const service: AssistantService = new AssistantService(store, {
+    personalSpace,
     pages: async () => ["home"],
     host: async () => host,
-    authority: async (work) => assistantAuthority(local, work, () => new Set(), undefined, undefined, service.delegation(work)),
+    authority: async (work) => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)),
     projectTitle: async () => "主线项目",
     scopeActions: async (caller) => ({
       discover: async () => [],
@@ -105,7 +109,7 @@ async function assistantFixture(t: TestContext) {
           if (!entry || entry.project_id !== projectId) {
             throw new ActionError("mainline.not_found", "事项不存在");
           }
-          return { held: entry.held.map((h) => ({ kind: h.kind, id: h.id })), related: [], issues: [] };
+          return { held: entry.held.map((h) => ({ kind: h.kind, id: h.id })), next_cursor: null, related: [], issues: [] };
         }
         if (ref === "objects.open") {
           const subj = (input as { subject?: { kind: string; id: string } })?.subject;
@@ -132,7 +136,7 @@ async function assistantFixture(t: TestContext) {
   return { service, store, items, requests, done };
 }
 
-test("MLN-16: an Assistant conversation started in a work item belongs to it, gets its context, rejects invalid/forged/personal ids, and keeps its history after the item is removed", { timeout: 90_000 }, async (t) => {
+test("MLN-16: an Assistant conversation started in a work item belongs to it, gets its context, rejects missing and foreign items in every partition, and keeps its history after the item is removed", { timeout: 90_000 }, async (t) => {
   const { service, store, items, requests, done } = await assistantFixture(t);
   const projectRef = { project_id: "proj-1", storage_key: "memory:proj-1" };
 
@@ -169,11 +173,17 @@ test("MLN-16: an Assistant conversation started in a work item belongs to it, ge
     (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid",
   );
 
-  // Personal scope cannot attach a project work_item_id.
+  const mine = await service.send({ text: "继续写草稿", work_item_id: "mine", request_id: "req-mln16-mine" }, {});
+  assert.equal(mine.work.work_item_id, "mine");
+  assert.deepEqual(mine.work.scope, { kind: "project", project_id: personalPartition.project_id });
+  await done(mine.work.work_id, 1);
+  // A personal work cannot take an item from an ordinary project.
+  const beforeForeign = store.list("web-user").length;
   await assert.rejects(
-    service.send({ text: "个人空间发事项", scope: { kind: "personal" }, work_item_id: "item-a", request_id: "req-mln16-personal" }, {}),
-    (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid",
+    service.send({ text: "个人空间发事项", scope: personalPartition.project_id, work_item_id: "item-a", request_id: "req-mln16-personal" }, {}),
+    (error: unknown) => error instanceof ActionError && error.code === "assistant.not_found",
   );
+  assert.equal(store.list("web-user").length, beforeForeign);
 
   // Foreign project / nonexistent work_item_id is rejected and creates no work.
   const beforeCount = store.list("web-user").length;
@@ -337,7 +347,7 @@ test("MLN-11 MLN-12 MLN-13 MLN-14 MLN-21: Goals-present project exposes Goal sou
   assert.ok(pluginRev);
   assert.equal((await f.request(`/api/settings/projects/${project.project_id}/plugins`, {
     method: "POST",
-    body: { plugin_id: "goals", expected_revision: pluginRev },
+    body: { plugin_id: builtinPluginUuid("goals"), expected_revision: pluginRev },
   })).status, 200);
 
   // Mainline view now includes the Goal source dynamically.
@@ -429,33 +439,11 @@ test("S-work-line-person-doors MLN-22: all 18 mainline item/group/switch/hold/vi
   assert.ok(pluginRev);
   assert.equal((await f.request(`/api/settings/projects/${project.project_id}/plugins`, {
     method: "POST",
-    body: { plugin_id: "goals", expected_revision: pluginRev },
+    body: { plugin_id: builtinPluginUuid("goals"), expected_revision: pluginRev },
   })).status, 200);
   const pluginPageRes = await post("/api/host/plugin-pages", { plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" });
   assert.equal(pluginPageRes.status, 200);
   const { page_id: pluginPageId } = await pluginPageRes.json() as { page_id: string };
-
-  const draft: HomePageDraft = {
-    title: "测试生成首页",
-    entry: "index.html",
-    actions: [],
-    files: [
-      { path: "index.html", media_type: "text/html", text: "<main><h1>门禁测试</h1></main>" },
-      { path: "styles.css", media_type: "text/css", text: "main { padding: var(--s-4); }" },
-      { path: "app.js", media_type: "text/javascript", text: "document.querySelector('main')?.setAttribute('data-ok', '1');" },
-    ],
-  };
-  const savedPageRes = await post("/api/home-pages/drafts/save", { draft });
-  assert.equal(savedPageRes.status, 200, await savedPageRes.clone().text());
-  const savedPage = await savedPageRes.json() as { version: { page_id: string; version: number } };
-  const previewRes = await post("/api/home-pages/preview", {
-    page_id: savedPage.version.page_id,
-    version: savedPage.version.version,
-  });
-  assert.equal(previewRes.status, 200, await previewRes.clone().text());
-  const preview = await previewRes.json() as { page_session_id?: string };
-  const homePageId = preview.page_session_id;
-  assert.ok(homePageId, "generated home page session issued");
 
   const doors: Array<[string, unknown]> = [
     ["/api/mainline/items/read", {}],
@@ -481,7 +469,6 @@ test("S-work-line-person-doors MLN-22: all 18 mainline item/group/switch/hold/vi
   const badCallers: Array<{ label: string; headers: Record<string, string>; authorized: boolean }> = [
     { label: "x-molis-plugin-page", headers: { "x-molis-plugin-page": pluginPageId }, authorized: true },
     { label: "x-molis-context-page", headers: { "x-molis-context-page": pluginPageId }, authorized: true },
-    { label: "generated-home-page", headers: { "x-molis-home-page": homePageId }, authorized: true },
     { label: "anonymous", headers: {}, authorized: false },
   ];
 
@@ -497,15 +484,15 @@ test("S-work-line-person-doors MLN-22: all 18 mainline item/group/switch/hold/vi
     }
   }
 
-  // Generated home page also gets null line/tasks on ?item= attention read.
-  const homeAtt = await f.request(`${prefix}/api/attention?surface=home&item=${encodeURIComponent(itemId)}`, {
-    headers: { "x-molis-home-page": homePageId },
+  // Plugin page also gets null line/tasks on ?item= attention read.
+  const pluginAtt = await f.request(`${prefix}/api/attention?surface=home&item=${encodeURIComponent(itemId)}`, {
+    headers: { "x-molis-plugin-page": pluginPageId },
   });
-  if (homeAtt.status === 200) {
-    const body = await homeAtt.json() as { line: unknown; tasks: unknown };
-    assert.deepEqual([body.line, body.tasks], [null, null], "generated home page gets no mainline/tasks");
+  if (pluginAtt.status === 200) {
+    const body = await pluginAtt.json() as { line: unknown; tasks: unknown };
+    assert.deepEqual([body.line, body.tasks], [null, null], "plugin page gets no mainline/tasks");
   } else {
-    assert.ok(homeAtt.status >= 400);
+    assert.ok(pluginAtt.status >= 400);
   }
 
   // Verify zero mutations happened on the person's mainline.

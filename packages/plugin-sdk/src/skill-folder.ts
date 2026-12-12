@@ -1,14 +1,15 @@
 import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
 import { CONTENT_PACKAGE_FILES, type PluginDeclarationProblem, type PluginManifest, type PluginPackagePayload, type PluginLocalesDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { SKILL_LIMITS, SKILL_RESOURCE_FOLDERS, type PluginMethodDeclaration, type SkillAppliesTo, type SkillResourceDeclaration, type SkillResourceRole } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import type { LocalPackageSignInput } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import { SKILL_RESOURCE_FOLDERS, type PluginMethodDeclaration, type SkillAppliesTo, type SkillResourceDeclaration, type SkillResourceRole } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import type { ContentPackageDraft } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { completeContentPackagePayload } from "./content-package.js";
 import { refuseDeclarations } from "./declaration-problems.js";
 import { packagePathProblem, translatedBodyLocale } from "./skill-declarations.js";
 import { frontmatterWritesAppliesTo, skillDeclarationFromFrontmatter } from "./skill-frontmatter.js";
+import { compareCodeUnits } from "./json-value.js";
 
-// A Skills folder made into a content package (specs/skill-packs/contract-design.md §3, §4.1, §6): what CLI `pack-content` packs
+// A Skills folder made into a content package (specs/skill-packs/contract-design.md §3, §4.1, §6): what CLI `pack` packs for a Skill pack
 // from the author's folder and what the Host's Skills import packs from a local Agent's Skills folder, so both make the same package.
 // The caller reads the files (no link, nothing outside the folder); this module only turns bytes into a package and checks it.
 
@@ -48,7 +49,7 @@ export function skillFromFolder(files: ReadonlyMap<string, Uint8Array>, options:
   try { markdown = new TextDecoder("utf-8", { fatal: true }).decode(body); } catch { return refuseDeclarations([{ path: CONTENT_PACKAGE_FILES.body, reason: "不是 UTF-8 文字" }]); }
   const problems: PluginDeclarationProblem[] = [], resources: Array<{ path: string; role: SkillResourceRole; bytes: Uint8Array }> = [];
   const translations: Array<{ locale: string; path: string; bytes: Uint8Array }> = [];
-  for (const [path, bytes] of [...files].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) {
+  for (const [path, bytes] of [...files].sort(([a], [b]) => compareCodeUnits(a, b))) {
     if (path === CONTENT_PACKAGE_FILES.body) continue;
     const locale = path.includes("/") ? null : translatedBodyLocale(path);
     if (locale) { translations.push({ locale, path, bytes }); continue; }
@@ -72,7 +73,6 @@ export function skillFromFolder(files: ReadonlyMap<string, Uint8Array>, options:
 /** Who and what the package is; its Skills come from `skillFromFolder`. */
 export interface ContentPackageInput {
   plugin_uuid: string;
-  version: string;
   name: string;
   name_text?: PluginManifest["name_text"];
   summary?: string;
@@ -82,8 +82,6 @@ export interface ContentPackageInput {
   publisher: PluginManifest["publisher"];
   /** `home`: installed for the person, not in a project (`runtime: { scope: "home" }`). */
   scope?: "home" | "project";
-  /** The installed versions this one upgrades (`upgrade_compatibility`). */
-  compatible_from?: readonly string[];
   skills: readonly FolderSkill[];
 }
 
@@ -97,18 +95,13 @@ export function contentPackagePayload(input: ContentPackageInput): PluginPackage
 }
 
 /** The same Skill pack declaration and files, ready to hand to the Host's signing action. */
-export function contentPackageDraft(input: Omit<ContentPackageInput, "publisher">): LocalPackageSignInput {
-  if (input.skills.length > SKILL_LIMITS.skillsPerPackage) {
-    refuseDeclarations([{ reason: `一个包至多 ${SKILL_LIMITS.skillsPerPackage} 个技能，这里有 ${input.skills.length} 个：请分成几个包，或少选几个` }]);
-  }
-  const manifest = { plugin_uuid: input.plugin_uuid,
-    version: input.version, name: input.name, ...(input.name_text !== undefined ? { name_text: input.name_text } : {}), ...(input.summary ? { summary: input.summary } : {}),
+export function contentPackageDraft(input: Omit<ContentPackageInput, "publisher">): ContentPackageDraft {
+  const manifest = { plugin_uuid: input.plugin_uuid, name: input.name, ...(input.name_text !== undefined ? { name_text: input.name_text } : {}), ...(input.summary ? { summary: input.summary } : {}),
     ...(input.summary_text !== undefined ? { summary_text: input.summary_text } : {}),
     kind: "content", entrypoints: [], permissions: [],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: [], ...(input.locales !== undefined ? { locales: input.locales } : {}) },
     methods: input.skills.map(skill => skill.declaration),
-    ...(input.scope === "home" ? { runtime: { scope: "home" } } : {}),
-    ...(input.compatible_from?.length ? { upgrade_compatibility: { compatible_from_versions: [...input.compatible_from] } } : {}) } satisfies Omit<PluginManifest, "publisher">;
+    ...(input.scope === "home" ? { runtime: { scope: "home" } } : {}) } satisfies Omit<PluginPackagePayload["manifest"], "publisher">;
   return { manifest, files: input.skills.flatMap(skill => [...skill.files].map(([path, bytes]) => ({ path, content_base64: Buffer.from(bytes).toString("base64") }))) };
 }

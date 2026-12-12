@@ -34,8 +34,9 @@ export const ASSISTANT_STEP_ROW_FACTORY_SCRIPT = String.raw`(input) => {
       const option = cut > 0 && at(at(node, "ix-field", rest.slice(0, cut)), "ix-option", rest.slice(cut + 1));
       // As the person would: the option first (the card's client keeps the draft), then the card's own submit; otherwise
       // the record's own control, and only while it holds no edits the person has not sent.
+      if (node.ixBase !== JSON.stringify(node.ix?.read())) { input.jumpTo(node); return; }
       if (option && !option.disabled) { option.click(); press(node, node.querySelector("[type=submit]")); }
-      else press(node, node.ixBase === JSON.stringify(node.ix?.read()) && (card && rest === "run" ? at(node, "ix-action", "run") : at(node, "ix-press", rest)));
+      else press(node, card && rest === "run" ? at(node, "ix-action", "run") : at(node, "ix-press", rest));
       return;
     }
     input.other(id);
@@ -118,15 +119,15 @@ export const ASSISTANT_STEP_ROW_FACTORY_SCRIPT = String.raw`(input) => {
 
 /**
  * Fragment of the Assistant island's script (it shares that closure: api, loadWorks, switchTo, setPanel, showError). A plugin
- * page's suggestion that names a comment thread (`thread`, PG-057) keeps it, checked: a draft is kept whole within the Host's
- * limits or the thread is dropped, never cut. `replyToThread` runs only from the step's
+ * page's suggestion that names a comment thread (`thread`, PG-057) keeps it, checked: a draft is kept whole, never cut (decision 91).
+ * `replyToThread` runs only from the step's
  * press: the reply starts as the person (`/api/assistant/threads/start`, `assistant.threads.start@1`) for the plugin the shell
  * read from the frame (`source.plugin_id`), and the panel opens on the work that carries it, where it is followed, retried or stopped.
  */
 export const ASSISTANT_THREAD_REPLY_SCRIPT = String.raw`
   const tidyThread = (raw) => raw && typeof raw === "object" && typeof raw.thread_id === "string" && raw.thread_id && raw.thread_id.length <= 160
     && typeof raw.message_id === "string" && raw.message_id && raw.message_id.length <= 160
-    && (raw.draft === undefined || raw.draft && typeof raw.draft.text === "string" && raw.draft.text.length <= 100000
+    && (raw.draft === undefined || raw.draft && typeof raw.draft.text === "string"
       && typeof raw.draft.revision === "string" && raw.draft.revision && raw.draft.revision.length <= 160)
     ? { thread_id: raw.thread_id, message_id: raw.message_id, draft: raw.draft && { text: raw.draft.text, revision: raw.draft.revision } } : null;
   const replyToThread = async (message) => {

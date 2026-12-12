@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { constants as bufferConstants } from "node:buffer";
 import { constants } from "node:fs";
 import { lstat, mkdir, open, readFile, realpath, rename, unlink } from "node:fs/promises";
 import path from "node:path";
@@ -12,7 +13,6 @@ import { vcsErrors } from "./plugin-vcs-errors.js";
  */
 
 const POINTER_LIMIT = 4096;
-export const VCS_READ_FILE_LIMIT = 1024 * 1024;
 const WRITERS = ".molis-work-writers";
 
 export const vcsFingerprint = (content: Uint8Array | string) => createHash("sha256").update(content).digest("hex");
@@ -54,15 +54,15 @@ export interface VcsPlace {
   readonly root: string;
   /** The repository directory git uses for this work tree (`<root>/.git`, or `<main>/.git/worktrees/<name>`). */
   readonly gitdir: string;
-  /** The project's output directory this place belongs to, when it is the output or derived from it. */
+  /** The read-write folder of the project this place belongs to, when it is that folder or derived from it. */
   readonly output: string | null;
   readonly workspace_id: string | null;
   readonly derived: string | null;
 }
 
 /**
- * The `.git` of a directory, read as files: a directory for the output itself; for a derived work tree, a `gitdir:` file naming
- * `<output>/.git/worktrees/<n>` whose own `gitdir` file names this directory's `.git` back and whose `commondir` names the output's `.git`.
+ * The `.git` of a directory, read as files: a directory for the folder itself; for a derived work tree, a `gitdir:` file naming
+ * `<folder>/.git/worktrees/<n>` whose own `gitdir` file names this directory's `.git` back and whose `commondir` names the folder's `.git`.
  * Anything else, a link included, is another repository and refused. A directory without `.git` is not a repository.
  */
 export async function repositoryOf(root: string, expect: { readonly kind: VcsPlace["kind"]; readonly output: string | null }): Promise<{ gitdir: string; output: string | null }> {
@@ -84,7 +84,7 @@ export async function repositoryOf(root: string, expect: { readonly kind: VcsPla
     throw vcsErrors.parent_repository("这个目录的 .git 指向别处");
   }
   const main = path.dirname(path.dirname(path.dirname(gitdir)));
-  if (expect.kind === "derived" && main !== expect.output) throw vcsErrors.parent_repository("派生目录不属于这个输出目录的仓库");
+  if (expect.kind === "derived" && main !== expect.output) throw vcsErrors.parent_repository("派生目录不属于这个目录的仓库");
   // A run's frozen place reads either the Host's earlier writers' folder of that repository or an installation's derived area under it.
   if (expect.kind === "source_run" && !inside(path.join(path.dirname(main), WRITERS, shortHash(main)), root)) {
     throw vcsErrors.parent_repository("运行位置的 .git 指向别处");
@@ -167,22 +167,56 @@ async function walk(root: string, segments: readonly string[], create: boolean):
   return { target, entry };
 }
 
-/** A text file of a derived directory or a run's frozen place (`readFile`): a regular file, at most 1 MiB, UTF-8 without NUL. */
-export async function readPlaceFile(root: string, file: string): Promise<{ text: string; fingerprint: string; mode: "100644" | "100755" }> {
+/** Git's --force skips its populated-submodule check. Keep it for reviewed discards without opening the nested repository. */
+export async function assertNoPopulatedSubmodules(root: string, gitdir: string, staged: string): Promise<void> {
+  const refused = () => vcsErrors.directory_denied("worktrees containing submodules cannot be moved or removed");
+  if ((await walk(gitdir, ["modules"], false)).entry) throw refused();
+  for (const row of staged.split("\0")) {
+    // Git's index format: mode 160000 is a gitlink; the path follows the first tab.
+    if (!row.startsWith("160000 ")) continue;
+    const name = row.slice(row.indexOf("\t") + 1);
+    if (!validRepoPath(name) || name.includes("\uFFFD")) throw refused();
+    if ((await walk(root, [...name.split("/"), ".git"], false)).entry) throw refused();
+  }
+}
+
+/** A regular UTF-8 file of a derived directory or a run's frozen place, decoded in bounded reads within the caller's byte budget. */
+export async function readPlaceFile(root: string, file: string, maxBytes: number): Promise<{ text: string; fingerprint: string; mode: "100644" | "100755" }> {
   if (!validRepoPath(file)) throw vcsErrors.path_invalid("路径要在仓库里，不能是绝对路径、带 .. 或 .git");
   const { target, entry } = await walk(root, file.split("/"), false);
   if (!entry) throw vcsErrors.file_invalid("文件不存在");
-  if (!entry.isFile() || entry.size > VCS_READ_FILE_LIMIT) throw vcsErrors.file_invalid("不是可读的普通文本文件");
-  const handle = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW);
+  if (!entry.isFile()) throw vcsErrors.file_invalid("不是可读的普通文本文件");
+  const handle = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const opened = await handle.stat();
-    if (!opened.isFile() || opened.size > VCS_READ_FILE_LIMIT) throw vcsErrors.file_invalid("不是可读的普通文本文件");
-    const bytes = await handle.readFile();
-    if (bytes.includes(0)) throw vcsErrors.file_invalid("不是文本文件");
-    let text: string;
-    try { text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes); }
-    catch { throw vcsErrors.file_invalid("内容不是 UTF-8 文本"); }
-    return { text, fingerprint: vcsFingerprint(bytes), mode: opened.mode & 0o100 ? "100755" : "100644" };
+    if (!opened.isFile()) throw vcsErrors.file_invalid("不是可读的普通文本文件");
+    const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+    const hash = createHash("sha256"), parts: string[] = [];
+    const tooLarge = () => vcsErrors.output_too_large(`文件超过本次读取的 ${maxBytes} 字节预算`, { max_bytes: maxBytes });
+    if (opened.size > maxBytes) throw tooLarge();
+    let total = 0, units = 0;
+    const append = (bytes?: Buffer) => {
+      let text: string;
+      try { text = utf8.decode(bytes, { stream: bytes !== undefined }); }
+      catch { throw vcsErrors.file_invalid("内容不是 UTF-8 文本"); }
+      units += text.length;
+      if (units > bufferConstants.MAX_STRING_LENGTH) throw vcsErrors.output_too_large("文件超出本机可装入编辑器的字符串大小");
+      parts.push(text);
+    };
+    for await (const bytes of handle.createReadStream({ autoClose: false })) {
+      total += bytes.length;
+      if (total > maxBytes) throw tooLarge();
+      if (bytes.includes(0)) throw vcsErrors.file_invalid("不是文本文件");
+      hash.update(bytes);
+      append(bytes);
+    }
+    append();
+    const after = await handle.stat();
+    const named = (await walk(root, file.split("/"), false)).entry;
+    if (!named || after.ino !== named.ino || after.dev !== named.dev || opened.size !== after.size || opened.mtimeMs !== after.mtimeMs || opened.ctimeMs !== after.ctimeMs) {
+      throw vcsErrors.file_invalid("读取时文件发生变化，请重新打开");
+    }
+    return { text: parts.join(""), fingerprint: hash.digest("hex"), mode: after.mode & 0o100 ? "100755" : "100644" };
   } finally { await handle.close().catch(() => undefined); }
 }
 
@@ -214,7 +248,7 @@ export interface VcsReviewedWrite {
 }
 
 /**
- * Writes reviewed files into the output directory (S-git-plugin-command-scope ⑨, S-11): every path checked, every `before_fingerprint`
+ * Writes reviewed files into a read-write directory (S-git-plugin-command-scope ⑨, S-11): every path checked, every `before_fingerprint`
  * compared (deletions too), and only then written, each through a temporary file renamed over the old one; a deletion removes only a
  * regular file. A failure after the first write is `vcs.uncertain`. `assertCurrent` runs right before each write.
  */

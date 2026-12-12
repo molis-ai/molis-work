@@ -47,6 +47,7 @@ const concernPayload = (form: HTMLFormElement, text: (name: string) => string) =
   const action = text("action") || "open";
   const payload: Record<string, unknown> = { action, concern_id: text("concern_id") || undefined, title: text("title") || undefined, statement: text("statement") || undefined, reason: text("reason") || undefined, cited_decision_id: text("cited_decision_id") || undefined, blocks_closure: q<HTMLInputElement>(form, '[name="blocks_closure"]')?.checked === true };
   if (action === "open") {
+    payload.cited_subjects = [...form.querySelectorAll<HTMLElement>("[data-cited-selection]")].map(node => ({ kind: node.dataset.kind, id: node.dataset.id }));
     payload.scope = {
       requirement_ids: checkedValues(form, "requirement_ids"),
       event_ids: text("event_ids") ? words(text("event_ids")) : [],
@@ -105,9 +106,9 @@ export const buildPayload = (form: HTMLFormElement, kind: string, article: HTMLE
     };
   }
   if (kind === "closure") {
-    return { kind: text("kind"), result: text("result") || undefined, reason: text("reason"), expected_config_version: Number(data.get("expected_config_version")), expected_agreement_version: Number(data.get("expected_agreement_version")) };
+    return { kind: text("kind"), result: text("result") || undefined, reason: text("reason") || undefined, expected_config_version: Number(data.get("expected_config_version")), expected_agreement_version: Number(data.get("expected_agreement_version")) };
   }
-  if (kind === "resume") return { reason: text("reason") };
+  if (kind === "resume") return { reason: text("reason") || undefined };
   return {};
 };
 
@@ -125,15 +126,14 @@ export const syncConcernForm = (form: HTMLFormElement, changed: string) => {
   };
   require("title", !existing);
   require("statement", !existing);
-  require("reason", existing);
   const open = q<HTMLOptionElement>(action, 'option[value="open"]');
   if (open) open.hidden = existing;
   form.querySelectorAll<HTMLElement>("[data-concern-decision]").forEach(row => { row.hidden = !existing; });
   form.querySelectorAll<HTMLElement>("[data-concern-accept]").forEach(row => { row.hidden = action.value !== "accept"; });
-  const evidenceRequired = existing && (action.value === "resolve" || action.value === "overturn");
-  form.querySelectorAll<HTMLElement>("[data-concern-evidence]").forEach(row => { row.hidden = !evidenceRequired; });
+  const showEvidence = existing && (action.value === "resolve" || action.value === "overturn");
+  form.querySelectorAll<HTMLElement>("[data-concern-evidence]").forEach(row => { row.hidden = !showEvidence; });
   const evidence = q(form, '[name="supporting_event_ids"]');
-  if (evidence) evidence.required = evidenceRequired && !q(form, '[name="cited_decision_id"]')?.value;
+  if (evidence) evidence.required = false;
   const decision = q(form, '[name="cited_decision_id"]');
   if (decision) decision.required = action.value === "accept";
 };

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 // Stage 3d-5 of specs/ai-input-receipts (D2): a supplement taken back while a person's new step for it waits to be written
 // is not that step's source. The Host checks once the call is current; the runtime checks the round's own ledger again
 // right before the board takes the step. Either refusal is `agent.input_not_origin`, and the board stays as it was.
@@ -11,6 +12,7 @@ import { agentCollaborationActions } from "@molis-ai/molis-work-contracts/servic
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const until = async <T>(read: () => T | Promise<T>, what: string): Promise<NonNullable<T>> => {
   for (let i = 0; i < 400; i++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 25)); }
@@ -35,13 +37,13 @@ async function heldRound(t: TestContext) {
   let release = () => {}, started = false;
   const held = new Promise<void>(resolve => { release = resolve; });
   const modelEndpoint = await loopbackModel(t, async () => { started = true; await held; return answer(); });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "molis.origin-race.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: new AgentReviewQueue(),
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "molis.origin-race.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "test" }), resolveCredential: () => "test-only" });
   const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
-  const plan = { source: { artifact_id: "plan-a", version: 1 }, title: "改登录", steps: [{ id: "step-1", title: "改登录接口", acceptance: "测试通过" }] };
+  const plan = { source: { version_uuid: randomUUID() }, title: "改登录", steps: [{ id: "step-1", title: "改登录接口", acceptance: "测试通过" }] };
   const session = await adapter.createSession({ ...owner, directory, title: "origins" });
   const handle = await adapter.start({ ...owner, directory, session, task: "改登录", role_id: "builder", execution_plan: plan,
-    text_materials: [{ material_id: "plan", source_artifact_id: "plan-a", source_version: 1, title: plan.title, text: JSON.stringify(plan) }],
+    text_materials: [{ material_id: "plan", source_version_uuid: plan.source.version_uuid, title: plan.title, text: JSON.stringify(plan) }],
     role: { role_id: "builder", execution: "text-edit", prompts: [], host_tools: ["board-read", "board-open", "board-report"] } } as never);
   // In this order: the held model answers, the round ends, then the runtime closes and its files go.
   t.after(async () => {
@@ -68,7 +70,7 @@ function unchanged(after: AgentRunView, before: AgentRunView, input: string): vo
 
 test("RCPT-357 a supplement taken back while the person's step waits for the action to be current is refused, and the board is not written", { timeout: 60_000 }, async t => {
   const { adapter, owner, handle, input, before } = await heldRound(t);
-  const host = new AgentHost(), handlers = new Map<string, Function>();
+  const host = new AgentHost({ permissions: testPermissionService() }), handlers = new Map<string, Function>();
   host.register(adapter);
   registerAgentHostCapabilities({ register(definition, handler) { handlers.set(definition.capability_id, handler); return () => {}; } },
     { agentHost: () => host, projectId: () => owner.project_id, authority: () => ({ manifest: { roles: [], prompts: [] }, authorizedDirectories: [] }) });

@@ -1,9 +1,26 @@
-import { listBuiltInProtocols, type ExactRef, type ModelEvent, type StructuredRequest, type TerminalRunState, type UsageReceipt } from "@prologue/sdk";
+import type { ImageModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { TextRange } from "@molis-ai/molis-work-contracts/text-range";
+import { checkLocalStructure, listBuiltInProtocols, type ExactRef, type JsonSchema, type ModelEvent, type TerminalRunState, type UsageReceipt } from "@prologue/sdk";
 
-export { decodeJsonOutput as decodePrologueJsonOutput } from "@prologue/sdk";
+/** Keep the SDK's whole-answer decoder even when the Host supplies the validator for a richer JSON Schema. */
+export function checkPrologueLocalStructure(text: string, schema: JsonSchema, accepts?: (value: unknown) => boolean) {
+  const result = checkLocalStructure(text, accepts ? {} : schema);
+  if (accepts && !accepts(result.value)) throw new Error("Invalid structured answer");
+  return result;
+}
 
 export type PrologueUsageReceipt = UsageReceipt;
-export type PrologueStructuredRequest = StructuredRequest;
+/**
+ * A schema-shaped answer. How it is asked for is the Agent Host's, by what the protocol declares (decision Q7): native structured output,
+ * else one required "submit answer" tool, else the text checked after the fact. `name` is the protocol's label for the schema.
+ */
+export interface PrologueStructuredRequest {
+  readonly schema: JsonSchema;
+  readonly name?: string;
+  /** Host-only check. The provider always sees the original schema. */
+  readonly accepts?: (value: unknown) => boolean;
+}
 export type PrologueRunRef = ExactRef<"run">;
 export type PrologueTextProgress = { type: "started"; run_ref: PrologueRunRef }
   | Extract<ModelEvent, { type: "text-delta" | "model-reported" | "usage-recorded" }>;
@@ -12,6 +29,8 @@ export type PrologueTextProgress = { type: "started"; run_ref: PrologueRunRef }
 export interface PrologueCredentialInput {
   /** Host-only continuing authority check, immediately before each actual dispatch. */
   beforeDispatch?(): void | Promise<void>;
+  /** The same source's synchronous fence at the transport boundary, after any other awaited checks. */
+  assertDispatchCurrent?(): void;
   credential_ref: string;
   resolveCredential(ref: string): string | null | Promise<string | null>;
 }
@@ -19,13 +38,18 @@ export interface PrologueTextInput extends PrologueCredentialInput {
   protocol: string; endpoint: string; model: string; prompt: string;
   system?: string;
   structured?: PrologueStructuredRequest;
+  text_materials?: readonly AgentOnDemandTextMaterial[];
   /** Original images selected by the trusted Host; never roots supplied by a model or serialized action. */
   images?: readonly PrologueInputImage[];
+  /** A read-only capability for this ephemeral Run, bound by the Host to its own source. */
+  readText?(id: string, offset: number, length: number): Promise<TextRange>;
   onProgress?(event: PrologueTextProgress): void;
   /** Terminal Run metadata from Prologue, available independently of result delivery. */
   onReceipt?(receipt: PrologueExecutionReceipt): void;
   prompt_cache?: "off" | "best-effort" | "required";
-  signal?: AbortSignal; max_output_tokens: number; timeout_ms: number;
+  signal?: AbortSignal; max_output_tokens: number; timeout_ms?: number;
+  /** When true, cancelling mid-stream after text has arrived returns the paid partial text with `kept: "cancelled"` (unless authority/credential was revoked). */
+  keep_partial_on_cancel?: boolean;
 }
 export interface PrologueInputImage {
   root_path: string;
@@ -43,12 +67,22 @@ export interface PrologueExecutionReceipt {
 export interface PrologueTextResult extends PrologueExecutionReceipt {
   state: "completed";
   value: string;
-  /** Present only when a requested structure was checked by Prologue. */
+  /**
+   * The answer that fits the requested structure, present only then. With a structure requested, `value` is that answer as JSON text
+   * when it came as a tool call (the model's prose around the call is not the answer), and the model's text otherwise.
+   */
   structured?: unknown;
+  /**
+   * The answer came back but is not all it was asked to be, and is kept as the model gave it (decision 70: a paid answer is not thrown
+   * away; the caller decides what to do with it). `"structure_invalid"`: a structure was asked for and the answer does not fit it, so
+   * `structured` is absent and `value` is what the model gave: the submitted tool arguments as JSON text, or its text. `"truncated"`: the text outgrew what the requested output tokens (or one string) can hold; the run was stopped there.
+   * `"cancelled"`: the stream stopped or was cancelled after paid text had already arrived, so the received prefix is kept.
+   */
+  kept?: "structure_invalid" | "truncated" | "cancelled";
 }
 export interface PrologueImageInput extends PrologueCredentialInput {
-  protocol: "openai-images" | "gemini"; endpoint: string; model: string; prompt: string;
-  size?: string; aspect_ratio?: string; signal?: AbortSignal; timeout_ms: number;
+  protocol: ImageModelApiFormat; endpoint: string; model: string; prompt: string;
+  size?: string; aspect_ratio?: string; signal?: AbortSignal; timeout_ms?: number;
   /**
    * The caller's own cap on what is copied out of the provider's resources, checked on every resource's size before any byte is read or
    * allocated (`agent.inference.image_too_large`); every resource is revoked either way. Without it the adapter's own 20 MiB a picture holds.
@@ -56,15 +90,24 @@ export interface PrologueImageInput extends PrologueCredentialInput {
   output?: PrologueImageOutputLimits;
 }
 export interface PrologueImageOutputLimits { max_images: number; max_image_bytes: number; max_total_bytes: number }
+export interface PrologueProbeInput extends PrologueCredentialInput {
+  protocol: string; endpoint: string; model: string;
+  signal?: AbortSignal; timeout_ms?: number;
+}
 export interface PrologueTypeSafeInput extends PrologueCredentialInput {
   endpoint: string; model: string; state: string; questions: Record<string, unknown>;
-  signal?: AbortSignal; timeout_ms: number;
+  signal?: AbortSignal; timeout_ms?: number;
 }
 export interface PrologueInferenceClient {
   completeText(input: PrologueTextInput): Promise<string>;
   completeTextResult(input: PrologueTextInput): Promise<PrologueTextResult>;
   generateImages(input: PrologueImageInput): Promise<readonly { bytes: Uint8Array; mime?: string }[]>;
   evaluateTypeSafe(input: PrologueTypeSafeInput): Promise<unknown>;
+  /**
+   * Whether this exact model answers now: the runtime's own fixed, minimal request (`Runtime.probeModel`), with no Session, Run or
+   * storage of its own. Resolves when it answered; throws `agent.inference.unreachable` with the runtime's reason when it did not.
+   */
+  probeModel(input: PrologueProbeInput): Promise<void>;
 }
 export class PrologueInferenceError extends Error {
   constructor(readonly code: string, message: string, readonly status?: number, readonly execution?: PrologueExecutionReceipt) {

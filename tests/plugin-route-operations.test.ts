@@ -1,13 +1,12 @@
-import { registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { existingPartitionPluginHost, registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { openTestSqlite, type SqliteDatabase } from "@molis-ai/molis-work-test-kit/sqlite";
 import { createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
 import type { PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -21,12 +20,13 @@ import { installRecordsOf } from "./fixtures/plugin-installations.js";
  * Home-level instance (W3-06 F) answer them the same way. This pins their answers through the product's web server, with Coding
  * as the plugin, before and after the code moved out of the Coding surface into the project's entry (`project-plugin-http.ts`).
  */
-const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 
 /** A project with Coding enabled whose install failed to start, behind the product's web server. */
 async function withCrashedCoding(run: (api: {
   base: string;
+  projectId: string;
+  root: string;
   request: (url: string, method?: string, body?: unknown, authorized?: boolean) => Promise<Response>;
   repository: PluginRuntimeRepository;
   installId: string;
@@ -47,17 +47,18 @@ async function withCrashedCoding(run: (api: {
     const created = await request("/api/settings/projects", "POST", { display_name: "Route operations", user_confirmed: true });
     assert.equal(created.status, 201);
     const projectId = (await created.json()).project.project_id;
-    assert.equal((await request(`/api/settings/projects/${projectId}/plugins`, "POST", { plugin_id: "coding", expected_revision: await projectPluginRevisionAt(origin, projectId) })).status, 200);
+    assert.equal((await request(`/api/settings/projects/${projectId}/plugins`, "POST", { plugin_id: builtinPluginUuid("coding"), expected_revision: await projectPluginRevisionAt(origin, projectId) })).status, 200);
     db = openTestSqlite(path.join(root, "projects", projectId, "molis-work.db"));
     const repository = installRecordsOf(db);
     const current = createCodingPlugin();
     const failing = { ...current, async start(): Promise<never> { throw new Error("fixture startup failure"); },
-      manifest: { ...current.manifest, version: "1.30.0", upgrade_compatibility: undefined } };
+      manifest: { ...current.manifest, name: "Coding (failing build)" } };
     // The seeded older Coding declares a presentation; this bare runtime has no Host catalog to check it against, and the test is about recovery.
     const runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS, maxRecoveryAttempts: 1, assertPresentation: () => undefined });
     const installed = runtime.install({ definition: registerHostCode(failing), deployment: "local", grants: failing.manifest.permissions.map(p => p.permission) }).install;
     await assert.rejects(runtime.start(installed.install_id), /Plugin entrypoint 启动失败/);
-    await run({ base: `/projects/${projectId}`, request, repository, installId: installed.install_id });
+    repository.save({ ...repository.get(installed.install_id)!, execution: "sandbox" });
+    await run({ base: `/projects/${projectId}`, projectId, root, request, repository, installId: installed.install_id });
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));
     db?.close();
@@ -99,47 +100,18 @@ test("a plugin that is not running answers 503 with its own reason, a retry need
 });
 
 test("an upgrade that does not happen answers 409 with the supervisor's reason and code, and changes nothing (route operations)", async () => {
-  await withCrashedCoding(async ({ base, request, repository, installId }) => {
+  await withCrashedCoding(async ({ base, projectId, root, request, repository, installId }) => {
     await request(base);
     const upgrade = `${base}/api/plugins/${CODING}/upgrade`;
     assert.equal((await request(upgrade, "POST", {}, false)).status, 403, "the control token comes first");
+    const platform = existingPartitionPluginHost(root)!.platform(CODING, projectId)!;
+    const current = platform.installRecords.get(installId)!;
+    // A quarantined installation cannot be upgraded until explicitly released: the route answers 409 with the supervisor's code and leaves it unchanged.
+    platform.installRecords.save({ ...current, state: "quarantined" });
     const before = repository.get(installId)!;
-    // The Host's own build is the only target a bundled plugin has, and a bundled plugin follows it when it is restarted rather than
-    // when somebody asks for an upgrade, so this install's version is not below the build's: nothing to move up to.
     const refused = await request(upgrade, "POST", {});
     assert.equal(refused.status, 409);
-    assert.deepEqual(await refused.json(), { error: "升级目标必须高于当前安装版本", code: "plugin.upgrade_required" });
-    assert.equal(repository.get(installId)!.version, before.version);
+    assert.deepEqual(await refused.json(), { error: "Plugin 当前状态 quarantined 不允许升级", code: "plugin.state_invalid" });
     assert.equal(repository.get(installId)!.manifest_digest, before.manifest_digest);
   });
-});
-
-test("the shared route operations know no plugin: they are the only place that runs a restart or an upgrade (route operations)", async () => {
-  const shared = await readFile(path.join(repoRoot, "apps/local-host/src/plugin-route-operations.ts"), "utf8");
-  assert.match(shared, /export async function dispatchRuntimePluginRoute\(/);
-  // One implementation for the project's instance and the Home-level one: neither a plugin id nor a plugin package is written in it.
-  assert.doesNotMatch(shared, /[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/);
-  assert.doesNotMatch(shared, /@molis-ai\/molis-work-plugin-(?!(?:runtime|sdk)\b)/);
-  assert.doesNotMatch(shared, /@molis-ai\/molis-work-module-/);
-  const entry = await readFile(path.join(repoRoot, "apps/local-host/src/project-plugin-http.ts"), "utf8");
-  for (const operation of [/supervisor\.restart\(/, /platform\.upgrade\(/]) {
-    assert.doesNotMatch(entry, operation, "the project's entry hands these to the shared operations");
-    assert.match(shared, operation);
-  }
-});
-
-test("PG037-01: the project's plugin entry names no plugin and takes no step of any plugin from its caller (route operations)", async () => {
-  const entry = await readFile(path.join(repoRoot, "apps/local-host/src/project-plugin-http.ts"), "utf8");
-  assert.match(entry, /export async function handleProjectPluginHttp\(/);
-  assert.doesNotMatch(entry, /[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/, "no plugin id is written in the entry");
-  assert.doesNotMatch(entry, /@molis-ai\/molis-work-plugin-(?!(?:runtime|sdk)\b)/);
-  assert.doesNotMatch(entry, /@molis-ai\/molis-work-module-/);
-  assert.doesNotMatch(entry, /coding-surface|_PLUGIN_ID\b|hooks/, "no plugin-specific step is written in the entry or handed to it");
-  assert.equal(existsSync(path.join(repoRoot, "apps/local-host/src/coding-surface.ts")), false, "the Coding surface is gone (RAC-433)");
-  const routes = await readFile(path.join(repoRoot, "apps/local-host/src/web-project-platform-routes.ts"), "utf8");
-  assert.match(routes, /handleProjectPluginHttp\(request, response, url, pluginPorts\)/);
-  // Whether a plugin runs is read from the supervisor per plugin, not from one flag the Coding surface kept.
-  const plugins = await readFile(path.join(repoRoot, "apps/local-host/src/project-plugins.ts"), "utf8");
-  assert.doesNotMatch(plugins, /\brunning\??: boolean/);
-  assert.doesNotMatch(plugins, /Coding 启动失败/);
 });

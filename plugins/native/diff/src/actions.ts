@@ -1,3 +1,4 @@
+import { ARTIFACT_REFERENCE_SCHEMA, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { ActionCallContext, ActionDefinition, ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { DIFF_CHANGESET_SCHEMA_VERSION, DIFF_CHANGESET_TYPE, CODING_CHANGESET_TYPE, parseCodingChangeSet, type TextDiff } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
@@ -8,7 +9,6 @@ import { diffErrors } from "./errors.js";
 import { renderDiffComparison } from "./ui.js";
 
 const text = { type: "string" }, version = { type: "integer", minimum: 1 }, count = { type: "integer", minimum: 0 }, boolean = { type: "boolean" };
-const reference = object({ artifact_id: { type: "string", minLength: 1 }, version });
 const side = object({ workspace_id: text, workspace_name: text, path: text, source_plugin_id: text, content_version: version });
 const row = object({ kind: { enum: ["equal", "delete", "insert"] }, before_number: version, after_number: version, text, ending: text }, ["kind", "text", "ending"]);
 const view = object({ phase: { enum: ["waiting", "unavailable", "ready"] }, mode: { enum: ["unified", "split"] },
@@ -18,16 +18,16 @@ const view = object({ phase: { enum: ["waiting", "unavailable", "ready"] }, mode
   files: { type: "array", items: object({ path: text, kind: { enum: ["added", "modified", "deleted"] }, added_lines: count, removed_lines: count }) } },
   ["phase", "mode", "group", "message", "coarse", "identical", "empty", "created", "removed", "mismatch", "partial", "rows", "files"]);
 const base = { kind: "query" as const, effect: "read" as const, scope: "project" as const, audiences: ["user", "agent", "workflow", "mcp"] as const, subject_kinds: ["text", "artifact"] };
-interface DiffStateInput { reference?: { artifact_id: string; version: number }; change_index?: number }
+interface DiffStateInput { reference?: ArtifactReference; change_index?: number }
 /** `html` is the comparison drawn for a page, in the page's language; a model or a workflow reads `view` alone. */
 interface DiffState { view: DiffView; html?: string }
 export const diffActions = {
-  state: { capability_id: "diff.state", version: 1, operation: "query", action: { ...base, audiences: [...base.audiences, "plugin"],
+  state: { capability_id: "diff.state", operation: "query", action: { ...base, audiences: [...base.audiences, "plugin"],
     title: "读取固定差异", title_text: { key: "diff.cap.state.title" },
     description: "读取明确指定的固定成果或当前已选输入组，保留原版本、来源和失效状态，不读取当前磁盘", description_text: { key: "diff.cap.state.description" },
     permissions: ["artifact:read"],
-    input_schema: object({ reference, change_index: count }, []), output_schema: object({ view, html: text }, ["view"]) } } as ActionDefinition<DiffStateInput, DiffState>,
-  compare: { capability_id: "diff.compare", version: 1, operation: "query", action: { ...base,
+    input_schema: object({ reference: ARTIFACT_REFERENCE_SCHEMA, change_index: count }, []), output_schema: object({ view, html: text }, ["view"]) } } as ActionDefinition<DiffStateInput, DiffState>,
+  compare: { capability_id: "diff.compare", operation: "query", action: { ...base,
     title: "比较两段文本", title_text: { key: "diff.cap.compare.title" },
     description: "比较提供的两段文本，保留原行尾；超出计算预算时返回完整删除与新增，不改文件或保存成果", description_text: { key: "diff.cap.compare.description" },
     permissions: [],

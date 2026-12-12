@@ -7,7 +7,7 @@ import { createTabWorkspaceOps } from "../apps/workbench/src/tab-workspace-ops.j
 import { tabIdsAfterMove, TAB_REORDER_MS } from "../apps/workbench/src/tab-reorder.js";
 
 test("moveTab preview order matches the drop that will commit", () => {
-  const ops = createTabWorkspaceOps();
+  const ops = createTabWorkspaceOps(undefined, undefined);
   const state = ops.create();
   const first = ops.openItem(state, "pages", "P1", "Page one");
   const goal = ops.openItem(state, "goals", "CORE", "Core");
@@ -19,7 +19,7 @@ test("moveTab preview order matches the drop that will commit", () => {
 });
 
 test("copy preview inserts a new id and leaves the source in place", () => {
-  const ops = createTabWorkspaceOps();
+  const ops = createTabWorkspaceOps(undefined, undefined);
   const state = ops.create();
   const first = ops.openItem(state, "pages", "P1", "Page one");
   const goal = ops.openItem(state, "goals", "CORE", "Core");

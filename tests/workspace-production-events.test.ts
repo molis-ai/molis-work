@@ -6,11 +6,12 @@ import { join } from "node:path";
 import { watchSelfRefresh } from "./fixtures/home-runtime.js";
 import { AgentReviewQueue, createPrologueNodeAdapter, reviewProposalVersion } from "@molis-ai/molis-work-service-agent-host";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, pluginPagesFor, observeReviewSettlements, openProjectVersionStores, type ReviewSettlement } from "@molis-ai/molis-work-app-local-host";
-import { ensureProjectPlugins, releaseProjectPlugins } from "../apps/local-host/dist/project-plugins.js";
+import { ensureProjectPlugins, projectPluginPlatform, releaseProjectPlugins } from "../apps/local-host/dist/project-plugins.js";
 import { pluginActions, projectDirectories, withFakeAgentHost } from "./fixtures/plugin-actions.js";
 import { projectDirectoryActions, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import { gitAuthority, gitIntent } from "./fixtures/plugin-operation-intents.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const GIT = "920e5488-c8d1-41dc-a336-5bcfd3581a69", EVENT = `${GIT}.operation-updated`;
 // Another installation on the same project platform: Schedule, whose readiness read asks the Host for the project's folders. (Coding, which
@@ -32,9 +33,9 @@ test("committed SDK receipts notify real project consumers once; history, other 
   const root = await mkdtemp(join(tmpdir(), "workspace-notifications-")), file = join(root, "board.db");
   seedDemoBoard(file);
   const store = new LocalProjectDatabase(file);
-  let queue = new AgentReviewQueue();
+  let queue = new AgentReviewQueue({ permissions: testPermissionService() });
   queue.observeSettlement(() => { throw new Error("broken unrelated projection"); });
-  const makeAdapter = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "molis.events.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue,
+  const makeAdapter = () => createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "molis.events.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => { throw new Error("manual Effects must not request a model"); } });
   let adapter = await makeAdapter();
   const base = { homeDirectory: root, membersWithoutCatalog: "every shipped plugin" as const, store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, actions: projectOutput(pluginActions(store, DEMO_PROJECT_ID)), actorId: "web-user" };
@@ -43,14 +44,15 @@ test("committed SDK receipts notify real project consumers once; history, other 
   const revision = watchSelfRefresh(t, root, DEMO_PROJECT_ID);
   try {
     // Discovery may precede the web/Agent adapter. Late wiring must connect without restarting the plugin.
-    const platform = (await ensureProjectPlugins(base)).platform!;
+    const state = await ensureProjectPlugins(base);
+    const platform = projectPluginPlatform(state, GIT)!, otherPlatform = projectPluginPlatform(state, OTHER)!;
     await ensureProjectPlugins(ports);await platform.wiring.drain();
     const log = () => platform.events.log(DEMO_PROJECT_ID).filter(event => event.event_type_id === EVENT);
     const drain = async () => { await platform.hostEvents.drain(); await platform.events.drain(); };
     let gitRevision = await revision(GIT);
     // The installation that asked, as the Host records it when the review is requested: Git's own unless a test says otherwise, holding
     // the staging kind it declares (batch 109-2: a plugin's reviewed operation goes through the platform's plugin-operation port).
-    const asking = (plugin_id = GIT) => gitAuthority("git-index", platform.supervisor.state(plugin_id)!.install_id!, () => true, plugin_id);
+    const asking = (plugin_id = GIT) => gitAuthority("git-index", (plugin_id === GIT ? platform : otherPlatform).supervisor.state(plugin_id)!.install_id!, () => true, plugin_id);
     const prepare = async (id: string, outcome: "succeeded" | "failed" | "unknown", board = DEMO_PROJECT_ID, authority = asking()) => adapter.pluginOperations!.prepare(
       gitIntent({ project_id: board, workspace_id: id, operation_id: id, proposal_fingerprint: reviewProposalVersion({ root, id, path: "note", before: "before", after: "after" }), directory: root }),
       { authority, check: async () => {}, execute: async () => {
@@ -94,8 +96,8 @@ test("committed SDK receipts notify real project consumers once; history, other 
     assert.equal(log().length, 3, "a stopped activation has no publication authority");
     const oldOwner = pluginPagesFor(root).refreshOwner(GIT, DEMO_PROJECT_ID)?.owner;
     await releaseProjectPlugins(store, DEMO_PROJECT_ID);await adapter.close();
-    queue = new AgentReviewQueue();adapter = await makeAdapter();
-    const restored = (await ensureProjectPlugins(ports)).platform!;
+    queue = new AgentReviewQueue({ permissions: testPermissionService() });adapter = await makeAdapter();
+    const restored = projectPluginPlatform(await ensureProjectPlugins(ports), GIT)!;
     await queue.refresh(DEMO_PROJECT_ID);await restored.hostEvents.drain();await restored.events.drain();
     assert.equal(restored.events.log(DEMO_PROJECT_ID).filter(event => event.event_type_id === EVENT).length, 3, "SDK recovery restores receipts without producing new notifications");
     const currentOwner = pluginPagesFor(root).refreshOwner(GIT, DEMO_PROJECT_ID)?.owner;
@@ -109,7 +111,9 @@ test("a settled operation reaches Git even when another installation's action se
   const root = await mkdtemp(join(tmpdir(), "workspace-notifications-scope-")), file = join(root, "board.db");
   seedDemoBoard(file);
   const store = new LocalProjectDatabase(file);
-  let settle: ((settlement: ReviewSettlement) => void) | undefined, armed = false, gitInstall = "";
+  const listeners = new Set<(settlement: ReviewSettlement) => void>();
+  const settle = (event: ReviewSettlement) => { for (const hear of listeners) hear(event); };
+  let armed = false, gitInstall = "";
   const failures: unknown[] = [], update = { workspace_id: "inside", operation_id: "inside-other", outcome: "succeeded" } as const;
   // The agent Host's actions and the project's folders, answered by one table (Schedule's readiness reads the project's folders); the
   // folder read is the Host work another installation's action sets off.
@@ -118,22 +122,24 @@ test("a settled operation reaches Git even when another installation's action se
       // Host work another installation's action set off settles a Git operation while that action is still running.
       if (armed) {
         armed = false;
-        try { settle!({ recipient: { plugin_id: GIT, install_id: gitInstall }, payload: { review_id: "review-inside", kind: "git-operation", ...update }, changed: { workspace_id: update.workspace_id, cause: "plugin-operation" } }); } catch (error) { failures.push(error); }
+        try { settle({ recipient: { plugin_id: GIT, install_id: gitInstall }, payload: { review_id: "review-inside", kind: "git-operation", ...update }, changed: { workspace_id: update.workspace_id, cause: "plugin-operation" } }); } catch (error) { failures.push(error); }
       }
-      return [{ workspace_id: "one", display_name: "One", canonical_path: "/one", realpath_verified: true, roles: ["output"] }];
+      return [{ workspace_id: "one", display_name: "One", canonical_path: "/one", realpath_verified: true, access: "read_write", default: true }];
     }
     return [];
   } };
-  const ports = { ...withFakeAgentHost({ store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, actions: pluginActions(store, DEMO_PROJECT_ID), actorId: "web-user", agentHost }),
-    observeReviewSettlements: (listener: (settlement: ReviewSettlement) => void) => { settle = listener; return () => { settle = undefined; }; } };
+  const ports = { ...withFakeAgentHost({ homeDirectory: root, membersWithoutCatalog: "every shipped plugin" as const, store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, actions: pluginActions(store, DEMO_PROJECT_ID), actorId: "web-user", agentHost }),
+    observeReviewSettlements: (listener: (settlement: ReviewSettlement) => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; } };
   try {
-    const platform = (await ensureProjectPlugins(ports)).platform!;
+    const state = await ensureProjectPlugins(ports);
+    const platform = projectPluginPlatform(state, GIT)!, otherPlatform = projectPluginPlatform(state, OTHER)!;
     await platform.wiring.drain();
     gitInstall = platform.supervisor.state(GIT)!.install_id!;
     armed = true;
-    // The Host hands the router what the installation was granted (`plugin-route-operations.ts`); Schedule's readiness route asks for `schedule:read`.
-    const granted = platform.runtime.get(platform.supervisor.state(OTHER)!.install_id!).grants;
-    const read = await platform.router().dispatch({ method: "GET", pathname: `/api/plugins/${OTHER}/readiness`, actor_id: "web-user", query: {}, granted });
+    // The Host hands the router what the installation holds now (`plugin-route-operations.ts`); Schedule's readiness route asks for `schedule:read`.
+    const otherInstall = otherPlatform.supervisor.state(OTHER)!.install_id!;
+    const read = await otherPlatform.router().dispatch({ method: "GET", pathname: `/api/plugins/${OTHER}/readiness`, actor_id: "web-user", query: {},
+      holds: permission => otherPlatform.runtime.holds(otherInstall, permission) });
     assert.equal(read?.status, 200, JSON.stringify(read?.body));
     assert.equal(armed, false, "the other installation's action asked the Host for its workspace");
     await platform.hostEvents.drain(); await platform.events.drain();
@@ -153,13 +159,14 @@ test("BL-379 a settled workspace operation another installation asked for makes 
   const store = new LocalProjectDatabase(file);
   const listeners = new Set<(settlement: ReviewSettlement) => void>();
   const settle = (event: ReviewSettlement) => { for (const hear of listeners) hear(event); };
-  const ports = { homeDirectory: root, membersWithoutCatalog: "every shipped plugin" as const, store, projectId: DEMO_PROJECT_ID, actions: projectOutput(pluginActions(store, DEMO_PROJECT_ID)), actorId: "web-user",
+  const ports = { homeDirectory: root, membersWithoutCatalog: "every shipped plugin" as const, store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, actions: projectOutput(pluginActions(store, DEMO_PROJECT_ID)), actorId: "web-user",
     observeReviewSettlements: (listener: (settlement: ReviewSettlement) => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; } };
   try {
-    const platform = (await ensureProjectPlugins(ports)).platform!;
+    const state = await ensureProjectPlugins(ports);
+    const platform = projectPluginPlatform(state, GIT)!, otherPlatform = projectPluginPlatform(state, OTHER)!;
     await platform.wiring.drain();
     assert.ok(listeners.size, "the Host forwards this project's settlements");
-    const other = platform.supervisor.state(OTHER)?.install_id;
+    const other = otherPlatform.supervisor.state(OTHER)?.install_id;
     assert.ok(other, "another installation runs on the project platform");
     const count = watchSelfRefresh(t, root, DEMO_PROJECT_ID);
     const changed = { workspace_id: "one", cause: "plugin-operation" } as const;

@@ -96,8 +96,8 @@ struct WindowTarget: Equatable {
         return value
     }
 
-    func check(focus required: Bool = true, read: (pid_t) -> WindowTarget? = Observe.windowTarget) throws {
-        guard let live = read(pid) else { throw HelperError("window.changed", "原应用窗口已变化，请重新观察") }
+    func check(focus required: Bool = true, selfPids: Set<Int> = Input.selfPids(), read: ((pid_t) -> WindowTarget?)? = nil) throws {
+        guard let live = read?(pid) ?? Observe.windowTarget(pid, selfPids: selfPids) else { throw HelperError("window.changed", "原应用窗口已变化，请重新观察") }
         try check(live, focus: required)
     }
 
@@ -114,10 +114,10 @@ struct WindowTarget: Equatable {
         return app.bundleIdentifier == bundleId && app.launchDate?.timeIntervalSince1970 == launchTime
     }
 
-    func capture<T>(_ read: () throws -> T) throws -> T {
-        try check()
+    func capture<T>(selfPids: Set<Int> = Input.selfPids(), _ read: () throws -> T) throws -> T {
+        try check(selfPids: selfPids)
         let result = try read()
-        try check()
+        try check(selfPids: selfPids)
         return result
     }
 }
@@ -186,10 +186,10 @@ enum Observe {
     }
 
     /// Opens the app, or brings it to the front when it already runs; waits until it is the frontmost app.
-    static func openApp(_ bundleId: String) throws -> [String: Any] {
+    static func openApp(_ bundleId: String, params: [String: Any]? = nil) throws -> [String: Any] {
         if let app = running(bundleId) {
             try Input.shared.activate(app.processIdentifier)
-            return try appState(app.processIdentifier)
+            return try appState(app.processIdentifier, params: params)
         }
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId) else {
             throw HelperError("app.not_installed", "这台电脑上没有装这个应用（\(bundleId)）")
@@ -199,11 +199,11 @@ enum Observe {
         let app = try openWorkspace { NSWorkspace.shared.openApplication(at: url, configuration: configuration, completionHandler: $0) }
         for _ in 0..<40 where AX.window(of: AX.app(app.processIdentifier)) == nil { usleep(100_000) }
         try? Input.shared.activate(app.processIdentifier)
-        return try appState(app.processIdentifier)
+        return try appState(app.processIdentifier, params: params)
     }
 
     /// Who the app is now and which window is in front: what the driver's identity and scope are made of.
-    static func appState(_ pid: pid_t) throws -> [String: Any] {
+    static func appState(_ pid: pid_t, params: [String: Any]? = nil) throws -> [String: Any] {
         guard let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated else { throw HelperError("app.gone", "应用已经退出") }
         let element = AX.app(pid)
         var state = appInfo(app)
@@ -223,7 +223,7 @@ enum Observe {
                                "window_id": windowId(frame: frame, among: cgWindows) ?? 0,
                                "document": AX.string(focused, kAXDocumentAttribute) ?? ""]
         }
-        state["target"] = windowTarget(app: app, element: element, focused: focused, windows: cgWindows)?.wire
+        state["target"] = windowTarget(app: app, element: element, focused: focused, windows: cgWindows, selfPids: Input.selfPids(from: params))?.wire
         // Menus and popovers the app has open sit in windows of their own above the focused one.
         state["popups"] = cgWindows.filter { ($0["layer"] as? Int ?? 0) != 0 }.map { $0["frame"] as Any }
         return state
@@ -253,22 +253,21 @@ enum Observe {
         return id
     }
 
-    static func windowTarget(_ pid: pid_t) -> WindowTarget? {
+    static func windowTarget(_ pid: pid_t, selfPids: Set<Int> = Input.selfPids()) -> WindowTarget? {
         guard let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated else { return nil }
         let element = AX.app(pid)
-        return windowTarget(app: app, element: element, focused: AX.window(of: element), windows: onScreenWindows().filter { ($0["pid"] as? Int) == Int(pid) })
+        return windowTarget(app: app, element: element, focused: AX.window(of: element), windows: onScreenWindows().filter { ($0["pid"] as? Int) == Int(pid) }, selfPids: selfPids)
     }
 
-    private static func windowTarget(app: NSRunningApplication, element: AXUIElement, focused: AXUIElement?, windows: [[String: Any]]) -> WindowTarget? {
-        windowTarget(app: app, focused: focused, field: AX.element(element, kAXFocusedUIElementAttribute), windows: windows)
+    private static func windowTarget(app: NSRunningApplication, element: AXUIElement, focused: AXUIElement?, windows: [[String: Any]], selfPids: Set<Int> = Input.selfPids()) -> WindowTarget? {
+        windowTarget(app: app, focused: focused, field: AX.element(element, kAXFocusedUIElementAttribute), windows: windows, selfPids: selfPids)
     }
 
-    private static func windowTarget(app: NSRunningApplication, focused: AXUIElement?, field: AXUIElement?, windows: [[String: Any]]) -> WindowTarget? {
+    private static func windowTarget(app: NSRunningApplication, focused: AXUIElement?, field: AXUIElement?, windows: [[String: Any]], selfPids: Set<Int> = Input.selfPids()) -> WindowTarget? {
         guard let bundleId = app.bundleIdentifier, !bundleId.isEmpty, let launchTime = app.launchDate?.timeIntervalSince1970,
               let focused, let frame = AX.frame(focused), let windowId = windowId(frame: frame, among: windows) else { return nil }
         let title = AX.string(focused, kAXTitleAttribute) ?? ""
-        let owner = app.localizedName ?? ""
-        let forbidden = title.localizedCaseInsensitiveContains("Molis Work") || owner.localizedCaseInsensitiveContains("Molis Work")
+        let forbidden = Input.isMolisProcess(Int(app.processIdentifier), selfPids: selfPids)
         let points = rectArray(frame)
         let rounded = CGRect(x: points[0], y: points[1], width: points[2], height: points[3])
         return WindowTarget(bundleId: bundleId, pid: app.processIdentifier, launchTime: launchTime, windowId: windowId,
@@ -277,18 +276,18 @@ enum Observe {
     }
 
     /// Keep the exact AX objects used for the proof. A read must not fetch whichever window or field became current next.
-    static func readOriginal<T>(_ target: WindowTarget, _ read: (AXUIElement, AXUIElement, AXUIElement?) throws -> T) throws -> T {
+    static func readOriginal<T>(_ target: WindowTarget, selfPids: Set<Int> = Input.selfPids(), _ read: (AXUIElement, AXUIElement, AXUIElement?) throws -> T) throws -> T {
         guard let running = NSRunningApplication(processIdentifier: target.pid), !running.isTerminated else {
             throw HelperError("window.changed", "原应用已退出，请重新观察")
         }
         let app = AX.app(target.pid), windows = onScreenWindows().filter { ($0["pid"] as? Int) == Int(target.pid) }
         let window = AX.window(of: app), field = AX.element(app, kAXFocusedUIElementAttribute)
-        guard let window, let live = windowTarget(app: running, focused: window, field: field, windows: windows) else {
+        guard let window, let live = windowTarget(app: running, focused: window, field: field, windows: windows, selfPids: selfPids) else {
             throw HelperError("window.changed", "无法核对原应用窗口")
         }
         try target.check(live)
         let result = try read(app, window, field)
-        try target.check()
+        try target.check(selfPids: selfPids)
         return result
     }
 
@@ -297,9 +296,9 @@ enum Observe {
         "AXColorWell", "AXSearchField", "AXCell", "AXRow", "AXSwitch", "AXToggle", "AXDateField", "AXSegmentedControl", "AXStepper", "AXWebArea"]
 
     /// The focused window's accessibility tree, in reading order, bounded. Password values never leave the helper.
-    static func tree(_ target: WindowTarget, maxNodes: Int) throws -> [String: Any] {
+    static func tree(_ target: WindowTarget, maxNodes: Int, selfPids: Set<Int> = Input.selfPids()) throws -> [String: Any] {
         guard AXIsProcessTrusted() else { throw HelperError("permission.accessibility", "没有辅助功能权限") }
-        return try readOriginal(target) { app, window, _ in try tree(app: app, window: window, maxNodes: maxNodes) }
+        return try readOriginal(target, selfPids: selfPids) { app, window, _ in try tree(app: app, window: window, maxNodes: maxNodes) }
     }
 
     private static func tree(app: AXUIElement, window: AXUIElement, maxNodes: Int) throws -> [String: Any] {
@@ -454,7 +453,7 @@ enum Observe {
 
     /// Text on the target app's window, with window-relative points (specs/computer-use §9, CU-G10). The screenshot
     /// follows the same rule as any other: a password field in the crop refuses before any text leaves this process.
-    static func ocr(pid: pid_t, rect: CGRect, scale: Double, expected: WindowTarget) throws -> [String: Any] {
+    static func ocr(pid: pid_t, rect: CGRect, scale: Double, languages: [String], expected: WindowTarget) throws -> [String: Any] {
         let shot = try screenshot(pid: pid, rect: rect, scale: scale, expected: expected)
         guard let encoded = shot["png"] as? String, let data = Data(base64Encoded: encoded),
               let image = NSImage(data: data), let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
@@ -463,7 +462,10 @@ enum Observe {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = true
-        request.recognitionLanguages = ["zh-Hans", "en-US"]
+        // The person's interface language first, then the system's own languages (CQ §8 R6), as Vision can read them.
+        let wanted = recognitionLanguages(wanted: languages + Locale.preferredLanguages,
+                                          supported: (try? request.supportedRecognitionLanguages()) ?? [])
+        if !wanted.isEmpty { request.recognitionLanguages = wanted }
         try VNImageRequestHandler(cgImage: cgImage, options: [:]).perform([request])
         let box = (shot["rect"] as? [Double]) ?? []
         let width = box.count >= 4 ? box[2] : Double(cgImage.width)
@@ -488,6 +490,28 @@ enum Observe {
             return (left["x"] as? Double ?? 0) < (right["x"] as? Double ?? 0)
         }.prefix(120)
         return ["lines": Array(found), "rect": shot["rect"] ?? [Double](), "width": width, "height": height]
+    }
+
+    /// Each wanted BCP 47 tag as a language Vision recognizes, in order and once each: an exact match, else the first
+    /// supported tag of the same language and script ("zh-Hans-CN" reads as "zh-Hans", "ja" as "ja-JP"; a tag without a
+    /// script takes the language's first supported one).
+    static func recognitionLanguages(wanted: [String], supported: [String]) -> [String] {
+        func parts(_ tag: String) -> (language: String, script: String?) {
+            let pieces = tag.replacingOccurrences(of: "_", with: "-").split(separator: "-").map(String.init)
+            let script = pieces.dropFirst().first { $0.count == 4 }
+            return ((pieces.first ?? "").lowercased(), script?.capitalized)
+        }
+        var chosen: [String] = []
+        for tag in wanted {
+            let want = parts(tag)
+            let match = supported.first { $0.caseInsensitiveCompare(tag) == .orderedSame }
+                ?? supported.first { candidate in
+                    let have = parts(candidate)
+                    return have.language == want.language && (want.script == nil || have.script == nil || have.script == want.script)
+                }
+            if let match = match, !chosen.contains(match) { chosen.append(match) }
+        }
+        return chosen
     }
 
     /// What sits at a global point right now: the topmost window there, and the accessibility element there.
@@ -518,8 +542,8 @@ enum Observe {
         } ?? [:]
     }
 
-    static func focusedField(_ target: WindowTarget) throws -> [String: Any] {
-        try readOriginal(target) { _, _, field in
+    static func focusedField(_ target: WindowTarget, selfPids: Set<Int> = Input.selfPids()) throws -> [String: Any] {
+        try readOriginal(target, selfPids: selfPids) { _, _, field in
             guard let focused = field, target.focus != nil else { throw HelperError("field.none", "无法读取原应用的焦点，请重新选择输入位置") }
             var settable: DarwinBoolean = false
             AXUIElementIsAttributeSettable(focused, kAXSelectedTextAttribute as CFString, &settable)
@@ -535,8 +559,8 @@ enum Observe {
         return url.path
     }
 
-    static func document(_ target: WindowTarget) throws -> [String: Any] {
-        try readOriginal(target) { _, window, _ in
+    static func document(_ target: WindowTarget, selfPids: Set<Int> = Input.selfPids()) throws -> [String: Any] {
+        try readOriginal(target, selfPids: selfPids) { _, window, _ in
             guard let path = documentPath(window), digest(path) == target.documentHash else {
                 throw HelperError("window.changed", "原窗口的文件无法核对，请重新观察")
             }

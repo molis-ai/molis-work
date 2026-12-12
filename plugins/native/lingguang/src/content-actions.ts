@@ -1,4 +1,5 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { workflowStartPage } from "@molis-ai/molis-work-plugin-sdk";
 import type { LingguangSparkSummary } from "./contract.js";
 import { bindWorkflowContentHandlers, defineWorkflowContentActions, ActionError, type ActionDefinition, type ActionExecutionContext, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { lingguangActions } from "./actions.js";
@@ -25,7 +26,8 @@ export function createLingguangContentHandlers(actions: BoundActionClient) {
   };
   const ref = (spark: { id: string; title: string }) => ({ subject: { kind: "lingguang_spark", id: spark.id }, title: spark.title });
   return bindWorkflowContentHandlers(lingguangContentActions, {
-    list: async caller => {
+    // Read every kept spark through the business action, then page in the workflow station's own order and position.
+    list: async (request, caller) => {
       const items = [];
       let cursor: string | null = null;
       do {
@@ -33,7 +35,7 @@ export function createLingguangContentHandlers(actions: BoundActionClient) {
         for (const spark of page.items) items.push({ item_id: spark.id, title: spark.title, caption: "灵光", at: spark.updated_at });
         cursor = page.next_cursor;
       } while (cursor !== null);
-      return items;
+      return workflowStartPage(items, request, 100, caller);
     },
     read: async ({ item_id }, caller) => {
       const { spark } = await invoke(lingguangActions.get, { id: item_id }, caller);

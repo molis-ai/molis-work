@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,8 +13,7 @@ import {
 import { createContextLedgerSchema } from "@molis-ai/molis-work-module-context-ledger";
 import { HOST_CODE_OWNERS, HOST_PLUGIN_IDS, artifactActionProvider, liveHostJudgmentRuleAuthoringCatalog, localOwnerPermissionsOver } from "@molis-ai/molis-work-app-local-host";
 import { MemoryPluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
-import { SearchService } from "@molis-ai/molis-work-service-search";
-import { openTextSearchIndex } from "@molis-ai/molis-work-storage";
+import { SearchService, openTextSearchIndex } from "@molis-ai/molis-work-service-search";
 import { eventCursorOf, pinnedArtifact } from "./fixtures/artifacts.js";
 
 // PG-077 step 1 (specs/archive/repository-anti-corruption/slices/pg077-artifacts-provider.md): the 成果库 is the platform's own provider, under the
@@ -23,7 +21,7 @@ import { eventCursorOf, pinnedArtifact } from "./fixtures/artifacts.js";
 
 const projectId = "artifacts-platform-project";
 const person: ActionCallContext = { actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifacts:read", "search:read"] };
-const FINGERPRINT = `ed25519:sha256:${"c".repeat(64)}`;
+const OTHER_AUTHOR = `ed25519:sha256:${"c".repeat(64)}`;
 
 /** The registration the Host makes (`artifactActionProvider`), read off the real function with a runtime that has no database behind it. */
 function hostRegistration(artifacts: ArtifactsModule, db: SqliteDatabase): ActionProviderRegistration {
@@ -40,7 +38,7 @@ function openProject() {
   const artifacts = new ArtifactsModule({ db, now: () => "2026-10-26T00:00:00.000Z",
     appendEvent: event => Number(db.prepare("INSERT INTO events (project_id) VALUES (?)").run(event.projectId).lastInsertRowid), eventCursor: eventCursorOf(db) });
   artifacts.commands.registerVersion({ project_id: projectId, actor_id: person.actor_id, artifact_id: "plan", version: 1, artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1,
-    producer: { plugin_id: "6585578e-2fe1-4d62-923e-0d5a179a6f5a", plugin_version: "1.0.0", binding_signature: "binding" }, ...pinnedArtifact("季度计划"),
+    producer: { plugin_id: "6585578e-2fe1-4d62-923e-0d5a179a6f5a", binding_signature: "binding" }, ...pinnedArtifact("季度计划"),
     content: { kind: "inline", payload: { title: "季度计划", content: "平台提供方" } } });
   return { db, artifacts };
 }
@@ -65,7 +63,7 @@ test("RAC-1040 the Host registers the 成果库 as a platform provider under its
   const { actions } = await hitsOf(t, host => host);
   const rows = await actions.discover({ ...person, permissions: ARTIFACT_ACTION_PERMISSIONS });
   const own = rows.filter(row => row.provider.provider_id === ARTIFACTS_PROVIDER_ID);
-  assert.deepEqual(own.map(row => `${row.capability_id}@${row.version}`).sort(), ARTIFACT_ACTIONS.map(row => `${row.capability_id}@${row.version}`).sort());
+  assert.deepEqual(own.map(row => `${row.capability_id}`).sort(), ARTIFACT_ACTIONS.map(row => `${row.capability_id}`).sort());
   assert.equal(own.length, 17);
   for (const row of own) {
     assert.equal(row.provider.kind, "system"); assert.equal(row.provider.plugin_id, undefined); assert.equal(row.provider.plugin_install_id, undefined);
@@ -85,14 +83,14 @@ test("RAC-1043 the person at this computer holds the 成果库's permissions ove
   assert.ok(!localOwnerPermissionsOver("system.artifacts.x", ARTIFACT_ACTION_PERMISSIONS).length, "a nested id is not the provider's");
 });
 
-test("RAC-2343 RAC-1045 code the Host does not own cannot take the 成果库's id or nest under it, signed or not", async () => {
+test("RAC-2343 RAC-1045 code the Host does not own cannot take the 成果库's id or nest under it, under any displayed author", async () => {
   assert.ok(HOST_PLUGIN_IDS.has(ARTIFACTS_PROVIDER_ID), "the id stays reserved by the Host's build");
-  const manifest = (pluginId: string, signature: string): PluginManifest => ({ plugin_uuid: pluginId, version: "1.0.0", name: "Squatter",
-    kind: "app", publisher: { publisher_id: "squatter", signature }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } });
+  const manifest = (pluginId: string, author: string): PluginManifest => ({ plugin_uuid: pluginId, name: "Squatter",
+    kind: "app", publisher: { publisher_id: author }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } });
   const definition = (value: PluginManifest): PluginDefinition => ({ manifest: value, async start() { return { kind: "app", views: [] }; }, async stop() {} });
   for (const id of [ARTIFACTS_PROVIDER_ID, `${ARTIFACTS_PROVIDER_ID}.x`]) {
-    for (const signature of ["squatter-label", FINGERPRINT]) {
+    for (const signature of ["squatter-label", OTHER_AUTHOR]) {
       const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
       await assert.rejects(Promise.resolve().then(() => runtime.install({ definition: definition(manifest(id, signature)), deployment: "local", grants: [] })),
         (error: unknown) => error instanceof ActionError && error.code === "plugin.id_namespace_conflict", `${id} signed ${signature}`);
@@ -110,15 +108,15 @@ test("RAC-1046 the search index names the 成果库 by the same plugin id, and a
 });
 
 test("RAC-1048 the person's permissions over the 成果库 come from the module's actions, not from the built-in Manifest", () => {
-  const source = readFileSync(new URL("../apps/local-host/src/local-owner-permissions.ts", import.meta.url), "utf8");
-  assert.ok(source.includes("[ARTIFACTS_PROVIDER_ID, ARTIFACT_ACTION_PERMISSIONS]"), "an explicit row, so deleting the Manifest takes nothing with it");
+  assert.deepEqual([...localOwnerPermissionsOver(ARTIFACTS_PROVIDER_ID)].sort(), [...ARTIFACT_ACTION_PERMISSIONS].sort(),
+    "an explicit row, so deleting the Manifest takes nothing with it");
   assert.deepEqual([...new Set(ARTIFACT_ACTIONS.flatMap(row => row.action.permissions))].sort(), [...ARTIFACT_ACTION_PERMISSIONS].sort());
 });
 
 test("RAC-1049 the judgment rule authoring catalog lists the 成果库's actions as the platform's, not as a plugin's", async t => {
   const { actions } = await hitsOf(t, host => host);
   const directory = await actions.discover({ ...person, audience: "agent" });
-  const options = liveHostJudgmentRuleAuthoringCatalog(directory).options.filter(option => "action_ref" in option && option.action_ref.provider_id === ARTIFACTS_PROVIDER_ID);
+  const options = liveHostJudgmentRuleAuthoringCatalog(directory).options.filter(option => "action_ref" in option && option.action_ref?.provider_id === ARTIFACTS_PROVIDER_ID);
   assert.ok(options.length > 0, "the Agent can be offered 成果库 actions");
   for (const option of options) { assert.equal(option.source, "system"); assert.equal(option.plugin_id, ARTIFACTS_PROVIDER_ID); assert.equal(option.plugin_title, ARTIFACTS_PROVIDER_TITLE); }
 });

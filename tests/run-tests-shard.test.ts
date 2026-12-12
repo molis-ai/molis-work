@@ -5,8 +5,19 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-// @ts-expect-error the helper is a plain .mjs module
-import { pickShard, planShards, readTable, readWeights } from "../scripts/run-tests/shard.mjs";
+import { pickShard, planShards as rawPlanShards, readTable, readWeights } from "../scripts/run-tests/shard.mjs";
+
+const planShards = rawPlanShards as <T>(
+  items: readonly T[],
+  options: { count: number; jobs?: number; browserJobs?: number; separateBrowser?: boolean; aloneOf?: (item: T) => boolean },
+  weights?: Record<string, number>,
+  fileOf?: (item: T) => string,
+  browserOf?: (item: T) => boolean,
+) => {
+  shards: T[][];
+  executionOrder: T[][];
+  loads: Array<{ total: number; browser: number; alone: number; longestBrowser: number; longestOther: number; seconds: number; files: number }>;
+};
 
 const root = path.resolve(import.meta.dirname, "..");
 const files = Array.from({ length: 40 }, (_, index) => `tests/f-${String(index).padStart(2, "0")}.test.ts`);

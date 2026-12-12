@@ -8,8 +8,8 @@ import { tmpdir } from "node:os";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { memoryRuntimePolicy, memorySources, memoryExtractor, hostTextGeneration, prologueMemoryBackend, ensureSystemAgentService, withConnectorConnections, type MemorySourceOwner } from "@molis-ai/molis-work-app-local-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MemoryService, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
-import { acquireStorageOwner, initializeMemoryForgetting, openMemoryLedger, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { MemoryService, type MemoryCaller, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { acquireStorageOwner, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentMemoryCaller, AgentMemoryMeta, AgentMemorySourceRef, AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -19,6 +19,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 import { endingReviewAnswer } from "./fixtures/ending-review.js";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const actor = LOCAL_PERSON_ACTOR_ID, coding = "4195638c-0ef3-4d89-9f95-e97baad5e8c8", project = "source-project";
 const sourceRef = (session: string, input: string, kind = "original"): AgentMemorySourceRef => ({
@@ -81,7 +82,7 @@ async function sourceHome(t: test.TestContext, response: (turn: number) => Respo
     env: { MOLIS_WORK_TEXT_API_KEY: "fixture-loopback-only", MOLIS_WORK_TEXT_BASE_URL: model.base + "/formation/v1", MOLIS_WORK_TEXT_MODEL: "fixture" } });
   assert.ok(generate);
   const open = async () => {
-    adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
+    adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
       memory: { ...memoryRuntimePolicy(() => policy, memoryExtractor(home, () => generate)), sources: { ...sources, check: async (caller, request) => { const result = await sources.check(caller, request); await afterSourceCheck?.(); return result; }, resolve: async (caller, request) => { const result = await sources.resolve(caller, request); await afterSourceRead?.(); return result; } }, promotion: { policy: "memory.write-gate", version: 1,
         decide: (caller, request) => service.promotion.decide(caller, request)  } },
       modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: model.base + "/v1/messages", model: "fixture", credential_ref: "fixture",
@@ -99,7 +100,7 @@ async function sourceHome(t: test.TestContext, response: (turn: number) => Respo
   const start = async (text: string, extra: { continued_from?: AgentRunRef; original_input?: { input_id: string; text: string; written_by: "person" | "host"; occurred_at: string } } = {}) => {
     const memory = await service.forRun({ actor_id: actor, project_id: project, plugin_id: coding, consumer: "agent", current_scene: "coding" }, { query: text });
     const run = await adapter.start({ ...owner, directory, session, task: text, role_id: "reader", queued: "carry", ...extra,
-      role: { role_id: "reader", execution: "read-only", prompts: [], host_tools: ["read-file"], memory } });
+      role: { role_id: "reader", execution: "read-only", prompts: [], host_tools: ["read-file"], memory: memory ?? undefined } });
     caller = { ...caller, class_restrictions: (await adapter.read(run.ref)).class_restrictions };
     return run;
   };
@@ -313,7 +314,7 @@ test("MEM-35: a Run cancelled during source authorization cannot persist a candi
   const entered = Promise.withResolvers<void>(), released = Promise.withResolvers<void>(); t.after(() => released.resolve()); let lookups = 0;
   f.installation(async () => { if (++lookups === 2) { entered.resolve(); await released.promise; } return true; });
   const ref = sourceRef(f.session.session_id, id), pending = f.propose(ref, { ...f.caller, source_use: "explicit" });
-  const rejected = assert.rejects(pending);
+  const rejected = assert.rejects(pending, { code: "agent.memory_read_changed" });
   await entered.promise; await f.adapter.control(run.ref, { kind: "cancel" });
   await untilSetup(async () => (await f.adapter.read(run.ref)).phase === "cancelled" ? true : undefined, "source cancellation observed");
   released.resolve(); await rejected;
@@ -332,7 +333,7 @@ test("MEM-35: running originals are explicit-only; current grant loss and forgot
   const ref = sourceRef(f.session.session_id, id), explicit = { ...f.caller, source_use: "explicit" as const };
   assert.deepEqual(await f.sources.resolve(f.caller, f.request([ref])), []);
   assert.equal((await f.sources.resolve(explicit, f.request([ref]))).length, 1);
-  await assert.rejects(f.propose(ref));
+  await assert.rejects(f.propose(ref), { code: "MEMORY_NOT_ACCEPTED" });
   assert.ok((await f.propose(ref, explicit)).candidate_id);
   const checked = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); let checks = 0;
   f.installation(async () => { if (++checks === 2) { checked.resolve(); await release.promise; return false; } return true; });
@@ -344,7 +345,7 @@ test("MEM-35: running originals are explicit-only; current grant loss and forgot
   await f.service.change({ actor_id: actor, project_id: project, consumer: "ui", person: true, operation_id: "forget-original" }, { memory_id: saved.memory.memory_id, action: "remove", expected_version: saved.memory.version });
   assert.deepEqual(await f.sources.resolve(f.caller, f.request([ref])), [], "the existing no-body source suppression survives a new SDK command");
   assert.deepEqual(await f.sources.resolve(personDecision(f.caller), f.request([ref])), [], "a person cannot accept a source already forgotten");
-  await assert.rejects(f.propose(ref));
+  await assert.rejects(f.propose(ref), { code: "MEMORY_NOT_ACCEPTED" });
   await f.reopen(); assert.deepEqual(await f.sources.resolve(f.caller, f.request([ref])), []);
 });
 

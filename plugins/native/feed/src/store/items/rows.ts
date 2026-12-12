@@ -7,14 +7,6 @@ import { parseJson } from "@molis-ai/molis-work-plugin-sdk";
 
 export type Row = Record<string, unknown>;
 
-export function normalizeTitle(value: string): string {
-  return value.trim() || "未命名更新";
-}
-
-export function normalizeSummary(value: string): string {
-  return value.trim();
-}
-
 export function mapFeedMaterial(row: Row, projectId: string): FeedMaterialRecord {
   return {
     project_id: projectId,
@@ -50,6 +42,7 @@ export function mapFeedItem(row: Row, projectId: string, materials: FeedMaterial
     body: optionalText(row.body),
     source_kind: text(row.source_kind),
     source_label: text(row.source_label),
+    provider: row.provider as FeedItemRecord["provider"],
     external_id: optionalText(row.external_id),
     url: optionalText(row.url),
     origin_status: text(row.origin_status),

@@ -1,23 +1,24 @@
 import { ActionError, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { arraySchema, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
+import { pageSize as contractPageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { arraySchema, compareCodeUnits, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
 
 export const pageFields = { cursor: { type: ["string", "null"] }, page_size: { type: "integer", minimum: 1 } };
 export const pageSchema = (item: ActionSchema) => objectSchema({ items: arraySchema(item), next_cursor: pageFields.cursor });
-export const pageSize = (request: PageRequest) => Math.min(request.page_size ?? 50, Number.MAX_SAFE_INTEGER - 1);
+export const pageSize = (request: PageRequest) => Math.min(contractPageSize(request.page_size, 50), Number.MAX_SAFE_INTEGER - 1);
 
 /** A read fetches one extra row to distinguish a full last page from a page with a successor. */
 export function finishPage<T>(rows: readonly T[], size: number, key: (item: T) => string): Page<T> {
-  if (rows.length <= size) return { items: rows, next_cursor: null };
-  const items = rows.slice(0, size);
-  return { items, next_cursor: key(items[items.length - 1]!) };
+  const safeSize = Math.min(contractPageSize(size, 50), Number.MAX_SAFE_INTEGER - 1);
+  if (rows.length <= safeSize) return { items: rows, next_cursor: null };
+  const items = rows.slice(0, safeSize);
+  return { items, next_cursor: items.length > 0 ? key(items[items.length - 1]!) : null };
 }
 
 /** The ledger returns arrays. Page by stable edge keys before requesting version headers from their owner. */
 export function pageByKey<T>(rows: readonly T[], request: PageRequest, key: (item: T) => string): Page<T> {
   const keyed = rows.map(item => ({ item, key: key(item) }))
     .filter(row => request.cursor == null || row.key > request.cursor)
-    .sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+    .sort((a, b) => compareCodeUnits(a.key, b.key));
   const page = finishPage(keyed, pageSize(request), row => row.key);
   return { items: page.items.map(row => row.item), next_cursor: page.next_cursor };
 }

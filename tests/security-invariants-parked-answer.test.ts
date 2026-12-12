@@ -7,10 +7,11 @@ import { join } from "node:path";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, registerAgentHostCapabilities } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentHostCapabilities, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { hostQuestionTypes, hostReferenceKinds } from "@molis-ai/molis-work-app-local-host";
+import { QUESTION_CARD_TYPES, hostReferenceKinds } from "@molis-ai/molis-work-app-local-host";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 // S-33 (specs/ai-interaction-experience §15.9, BL-156): a round a normal shutdown parked on its question is answered under the
 // authority of the moment the answer is written, never the authority it had when it asked. Revoked, switched off, the wrong
@@ -49,14 +50,14 @@ async function parked(t: TestContext) {
     return bodies.length === 1 ? cogniaScriptedResponse({ name: "ask-user", input: ASKED }) : cogniaModelResponse("好的，45 分钟。");
   });
   const known = new Map([["goal g1", "发布清单"]]);
-  const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.parked-answer-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
-    questionTypes: hostQuestionTypes(), referenceKinds: hostReferenceKinds(), reviewQueue: new AgentReviewQueue(),
+  const make = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.parked-answer-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
+    questionTypes: QUESTION_CARD_TYPES, referenceKinds: hostReferenceKinds(), reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
     readReferences: async (_owner, picked) => picked.map(ref => known.has(`${ref.kind} ${ref.id}`) ? { label: known.get(`${ref.kind} ${ref.id}`)! } : null),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only" });
   let adapter = await make();
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
-  const session = await adapter.createSession({ ...owner, workspace: "business", title: "Parked" });
+  const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Parked" });
   const start = () => adapter.start({ ...owner, session, workspace: "business", role_id: "helper", role, task: "约一个复盘会" });
   const asked = await start();
   const question = await until(async () => (await adapter.read(asked.ref)).awaiting_input.find(item => item.answerable && item.kind === "questionnaire"), "the round did not reach its question");
@@ -101,10 +102,10 @@ test("S-33 a revocation that lands while the answer's own checks wait is refused
 
 test("S-33 a plugin switched off, or a caller in another project, is refused before the answer is read", { timeout: 60_000 }, async t => {
   const fixture = await parked(t);
-  const host = new AgentHost(), handlers = new Map<string, Function>();
+  const host = new AgentHost({ permissions: testPermissionService() }), handlers = new Map<string, Function>();
   host.register(fixture.adapter());
   registerAgentHostCapabilities({ register(definition, handler) { handlers.set(definition.capability_id, handler); return () => {}; } },
-    { agentHost: () => host, projectId: () => owner.project_id, authority: () => ({ manifest: { roles: [role], prompts: [] }, authorizedDirectories: [] }) });
+    { agentHost: () => host, projectId: () => owner.project_id, authority: () => ({ manifest: { roles: [{ ...role, name: "Helper" }], prompts: [] }, authorizedDirectories: [] }) });
   const control = handlers.get(agentHostCapabilities.controlRun.capability_id)!;
   const invocation = (plugin: typeof owner & { project_id: string | null }, active: () => void) => ({ consumer: "plugin" as const,
     plugin: { ...plugin, assertActive: active, declaration: { manifest: {} as never } }, assertAuthorityCurrent: active, async beforeEffect() {} });

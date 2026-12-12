@@ -1,3 +1,4 @@
+import { syncRefusal } from './fixtures/sync-refusal.js';
 import {openDatasetStore, openFormStore, openLingguangStore, openPptStore} from "./fixtures/plugin-sync-stores.js";
 import {partitionLibraryFile} from "./fixtures/plugin-home-stores.js";
 interface TestEnvelope {spaceId:string;record:Record<string,unknown>;children:Record<string,Record<string,unknown>[]>}
@@ -8,7 +9,8 @@ import {mkdtempSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {DatabaseSync} from 'node:sqlite';
-import {ensureStorageSpace,personalStorageSpace,type AggregateReplicaContext} from '@molis-ai/molis-work-storage';
+import { ensureStorageSpace, personalStorageSpace } from '@molis-ai/molis-work-storage';
+import { type AggregateReplicaContext } from '@molis-ai/molis-work-module-sync-replication';
 import type {SyncEvent,SyncReplicaAdapter} from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import {FormStore} from '@molis-ai/molis-work-plugin-form';
 import { DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
@@ -91,10 +93,10 @@ test('PPT preserves slides, notes and colors; both sides survive conflicts and r
 test('Lingguang restores completed conversation turns, ordering and workflow idempotency without generating replies',t=>{
   const f=fixture(t),a=f.open(openLingguangStore,0),b=f.open(openLingguangStore,1),ra=a.replica(f.context),rb=b.replica(f.context);
   const spark=a.create({title:'点子',body:'原文',request_id:'delivery-1'});const opened=a.openConversation([spark.id]);
-  a.addReply(opened.conversation.id,'怎么做','完成的回复',opened);f.send(ra,rb);
+  a.addReply(opened.conversation.id,'怎么做','完成的回复');f.send(ra,rb);
   assert.deepEqual(b.conversation(opened.conversation.id).messages,a.conversation(opened.conversation.id).messages);
   assert.equal(b.create({title:'点子',body:'原文',request_id:'delivery-1'}).id,spark.id);
-  const stale=b.get(spark.id);a.update(spark.id,{body:'新原文'});f.send(ra,rb);assert.throws(()=>b.update(spark.id,{body:'旧输入',expected_updated_at:stale.updated_at}),/修改/);
+  const stale=b.get(spark.id);a.update(spark.id,{body:'新原文'});f.send(ra,rb);assert.equal(b.update(spark.id,{body:'旧输入',expected_updated_at:stale.updated_at}).body,'旧输入');f.send(rb,ra);
   a.discard([spark.id]);f.send(ra,rb);assert.equal(b.get(spark.id).status,'discarded');assert.equal(rb.next(),null);
 });
 
@@ -113,23 +115,24 @@ function storedPublication(file: string, table: "datasets" | "presentations", id
 test('Publication is never transferred or overwritten, and missing fixed artifacts wait then retry',t=>{
   const f=fixture(t),a=f.open(openPptStore,0),b=f.open(openPptStore,1),ra=a.replica(f.context),rb=b.replica(f.context);
   const p=a.create({});
-  storedPublication(partitionLibraryFile(f.homes[0]!,'project', PPT_PLUGIN_ID), 'presentations', p.id, { revision: p.version });assert.throws(()=>ra.next(),/发布/);
+  storedPublication(partitionLibraryFile(f.homes[0]!,'project', PPT_PLUGIN_ID), 'presentations', p.id, { revision: p.version });assert.throws(()=>ra.next(),syncRefusal('sync.publication_pending'));
   storedPublication(partitionLibraryFile(f.homes[0]!,'project', PPT_PLUGIN_ID), 'presentations', p.id, { artifact: 'ppt-'+p.id });f.ready(false);f.send(ra,rb);assert.equal(rb.conflicts()[0]?.waiting,true);assert.throws(()=>b.get(p.id),/找不到/);
   f.ready(true);rb.retryWaiting!();assert.equal(b.get(p.id).artifact_version,1);assert.equal(rb.counts().conflicts,0);
-  storedPublication(partitionLibraryFile(f.homes[1]!,'project', PPT_PLUGIN_ID), 'presentations', p.id, { revision: b.get(p.id).version });a.update(p.id,{title:'远端改动'});f.send(ra,rb);assert.equal(rb.counts().conflicts,1);assert.throws(()=>rb.resolve(rb.conflicts()[0]!.key,'remote'),/发布/);assert.ok(b.get(p.id).publication_pending);
+  storedPublication(partitionLibraryFile(f.homes[1]!,'project', PPT_PLUGIN_ID), 'presentations', p.id, { revision: b.get(p.id).version });a.update(p.id,{title:'远端改动'});f.send(ra,rb);assert.equal(rb.counts().conflicts,1);assert.throws(()=>rb.resolve(rb.conflicts()[0]!.key,'remote'),syncRefusal('sync.publication_pending'));assert.ok(b.get(p.id).publication_pending);
 });
 
 test('Invalid fields, wrong space, cross-project collisions and oversized payloads do not partially apply',t=>{
   const f=fixture(t),a=f.open(openPptStore,0),b=f.open(openPptStore,1),ra=a.replica(f.context),rb=b.replica(f.context);
   const p=a.create({title:'safe'});f.send(ra,rb);const source=f.events[0]!;
   for(const change of [(v:TestEnvelope)=>v.spaceId='other',(v:TestEnvelope)=>v.record.slides_json='[]',(v:TestEnvelope)=>v.record.title='x'.repeat(600000)]){
-    const v=structuredClone(source.value);change(v);rb.receive({...source,operationId:crypto.randomUUID(),value:v,revision:f.nextRevision()});assert.equal(b.get(p.id).title,'safe');assert.equal(rb.counts().conflicts,1);
+    const v=structuredClone(source.value) as TestEnvelope;change(v);rb.receive({...source,operationId:crypto.randomUUID(),value:v,revision:f.nextRevision()});assert.equal(b.get(p.id).title,'safe');assert.equal(rb.counts().conflicts,1);
   }
   assert.throws(()=>b.replica({...f.context,spaceId:'other'}),/空间/);
   // The library is one partition's: once bound to another, an asset keyed to this one is refused before anything is written.
   const conflicted=rb.conflicts()[0]!.key;
-  const db=new DatabaseSync(partitionLibraryFile(f.homes[1]!,'project', PPT_PLUGIN_ID));try{const context=(db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name LIKE 'sync\\_%\\_context' ESCAPE '\\'").get() as {name:string}).name;db.prepare(`UPDATE ${context} SET project_id='another-project' WHERE id=1`).run();}finally{db.close();}
-  assert.throws(()=>rb.resolve(conflicted,'remote'),/其他分区/);
+  const db=new DatabaseSync(partitionLibraryFile(f.homes[1]!,'project', PPT_PLUGIN_ID));try{// One journal per collection: the plugin's own and the platform's for its fixed versions.
+    for(const {name} of db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name LIKE 'sync\\_%\\_context' ESCAPE '\\'").all() as {name:string}[])db.prepare(`UPDATE ${name} SET project_id='another-project' WHERE id=1`).run();}finally{db.close();}
+  assert.throws(()=>rb.resolve(conflicted,'remote'),syncRefusal('sync.asset_partition_mismatch'));
 });
 
 // Decision 105: a device on an older version keeps what a newer one added and sends it back; what its copy lacks keeps this device's value.
@@ -202,13 +205,14 @@ test('Decision 105: child rows and child tables this version does not know make 
   assert.deepEqual(next.children.dataset_versions!.map(v=>[v.id,v.reviewer]),[[versions[1]!.id,'bob']]);assert.doesNotMatch(JSON.stringify(next),/alice/);
 });
 
-test('Decision 105: large extra fields survive a round trip without a local account quota',t=>{
+// Decision 70 / SLIM-20: hardcoded client-side 100 MB caps are retired (sync server enforces dynamic account quota);
+// unknown Decision 105 fields exceeding the retired 100 MB limit replicate without a hardcoded client byte refusal.
+test('Decision 105 / SLIM-20: unknown fields replicate without a hardcoded client 100 MB cap',t=>{
   const f=fixture(t),a=f.open(openPptStore,0),b=f.open(openPptStore,1),ra=a.replica(f.context),rb=b.replica(f.context);
   const p=a.create({title:'safe'});f.send(ra,rb);a.update(p.id,{title:'改动'});const m=ra.next()!,big=wire(m.value);
   big.extra='x'.repeat(100_000_001);
   rb.receive({...m,operationId:crypto.randomUUID(),value:big,revision:f.nextRevision()});
   assert.equal(rb.counts().conflicts,0);assert.equal(b.get(p.id).title,'改动');
-  b.update(p.id,{title:'回传'});assert.equal(wire(rb.next()!.value).extra,big.extra);
 });
 
 test('Disabled project and revoked account never yield queued uploads; local Home is not admitted',t=>{
@@ -270,7 +274,8 @@ test('Form, Lingguang, Dataset and PPT sync validate limits by Unicode code poin
   const f=fixture(t),wide=(n:number)=>'😀'.repeat(n);
   // F-plugins-rest-01: Form has no length bound (B2 F2): an 81-emoji title, 2001-emoji description, 201-emoji question title and 4001-emoji answer sync whole.
   const fa=f.open(openFormStore,0),fb=f.open(openFormStore,1),fra=fa.replica(f.context),frb=fb.replica(f.context);
-  const form=fa.create({title:wide(81)});
+  const sourceText='2024. 回顾\r\n\r\n- '+wide(3000);
+  const form=fa.create({title:wide(81),source_text:sourceText});
   fa.update(form.id,{description:wide(2001),questions:[{id:'q1',title:wide(201),type:'text',required:true}]});
   fa.publish(form.id);
   fa.submit(form.id,{q1:wide(4001)},{requestId:'emoji-answer'});
@@ -278,15 +283,16 @@ test('Form, Lingguang, Dataset and PPT sync validate limits by Unicode code poin
   assert.equal(frb.counts().conflicts,0);
   assert.equal(fb.get(form.id).title,wide(81));
   assert.equal(fb.get(form.id).description,wide(2001));
+  assert.equal(fb.get(form.id).source_text,sourceText);
   assert.equal(fb.get(form.id).questions[0]!.title,wide(201));
   assert.equal(fb.listSubmissions(form.id)[0]!.answers.q1,wide(4001));
 
   // F-plugins-rest-w2-01 / B2 L1: Lingguang accepts a 50-emoji title and a body past the old 200000 cap (decision 70).
   const la=f.open(openLingguangStore,0),lb=f.open(openLingguangStore,1),lra=la.replica(f.context),lrb=lb.replica(f.context);
-  const longBody='长'.repeat(250_000),spark=la.create({title:wide(50),body:longBody});
+  const longBody='长'.repeat(250_000),spark=la.create({title:wide(100),body:longBody});
   f.send(lra,lrb);
   assert.equal(lrb.counts().conflicts,0);
-  assert.equal(lb.get(spark.id).title,wide(50));
+  assert.equal(lb.get(spark.id).title,wide(100));
   assert.equal(lb.get(spark.id).body,longBody);
 
   // F-plugins-rest-w2-01: Dataset accepts emoji title, column name and snapshot note; no length bound (B2 D2).

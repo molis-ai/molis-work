@@ -1,14 +1,63 @@
 import { accountCachePrefix } from '../account-cache-key.js';
 const PLUGIN_PAGE_PREFIX = 'molis-plugin-page:';
-/** Browser copies owned by the account UI; device preferences and unrelated origins' data are not account state. */
-const prefixes = [
-  'molis.assistant.', 'molis.characters.drafts:', PLUGIN_PAGE_PREFIX, 'molis-review-feedback:', 'molis-connectors-', 'molis.home-action:',
-  'molis.work-line.', 'molis.mainline.', 'molis.home.decision:', 'molis.surface-unsettled:',
-  'molis-work:plugin-retained:', 'molis-work:plugin-toast:', 'molis-work:brief:',
+export const ONBOARDING_UPLOADS_DB = 'molis-onboarding-uploads';
+
+export interface AccountStorageEntry {
+  readonly kind: 'draft' | 'state';
+  readonly match: (key: string) => boolean;
+}
+
+const prefixEntry = (kind: 'draft' | 'state', prefix: string): AccountStorageEntry => ({
+  kind,
+  match: key => key.startsWith(prefix),
+});
+const scopedNameEntry = (kind: 'draft' | 'state', base: string): AccountStorageEntry => ({
+  kind,
+  match: key => key === base || key.startsWith(base + ':'),
+});
+const exactStateKeys = new Set([
+  'molis-work:return-trips', 'molis-work:return-window', 'molis-work:return-window-handoff',
+  'molis-work-decision-receipt', 'molis-work:search-scope', 'molis-work:search-landing',
+  'molis-work:onboarding-intro', 'molis-work:arrived', 'molis-work:kit-package',
+]);
+
+/**
+ * Single registration table for account-owned browser Storage keys (ui-01, ui-02, C-11).
+ * Both partition ownership (`owned`) and pre-leave unsaved-draft detection (`hasDrafts`) derive from this
+ * table so every browser-only draft key is partitioned, warned about before leave, and deleted on clear.
+ */
+export const ACCOUNT_STORAGE_ENTRIES: readonly AccountStorageEntry[] = [
+  // Browser-only drafts: partitioned, cleared on account leave, and counted by hasDrafts().
+  prefixEntry('draft', 'molis-review-feedback:'),
+  prefixEntry('draft', 'molis.characters.drafts:'),
+  prefixEntry('draft', 'molis.discussion.draft:'),
+  prefixEntry('draft', 'molis-connectors-draft:'),
+  prefixEntry('draft', 'molis.work-line.parked:'),
+  scopedNameEntry('draft', 'molis.assistant.new-draft'),
+  prefixEntry('draft', 'molis.assistant.event-draft:'),
+  prefixEntry('draft', 'molis.assistant.talk-draft:'),
+  prefixEntry('draft', 'molis.assistant.unsent:'),
+  // Account state keys: partitioned and cleared on account leave (not unsaved user drafts).
+  prefixEntry('state', 'molis.assistant.'),
+  prefixEntry('state', PLUGIN_PAGE_PREFIX),
+  prefixEntry('state', 'molis-connectors-'),
+  prefixEntry('state', 'molis.home-action:'),
+  prefixEntry('state', 'molis.work-line.'),
+  prefixEntry('state', 'molis.mainline.'),
+  prefixEntry('state', 'molis.home.decision:'),
+  prefixEntry('state', 'molis.surface-unsettled:'),
+  prefixEntry('state', 'molis-work:plugin-retained:'),
+  prefixEntry('state', 'molis-work:brief:'),
+  // Shell SSE leader/follower cursor keys written by shell-event-stream.ts (ui-02, C-11).
+  prefixEntry('state', '["molis-work-events",'),
+  { kind: 'state', match: key => exactStateKeys.has(key) },
+  // Shell-rendered plugins and workbench views write molis-work-<namespace>:<key> directly into page storage.
+  { kind: 'state', match: key => /^molis-work-[^:]+:/u.test(key) },
 ];
-const keys = new Set(['molis-work:return-trips', 'molis-work:return-window', 'molis-work:return-window-handoff', 'molis-work-decision-receipt', 'molis-work:search-scope', 'molis-work:onboarding-intro', 'molis-work:arrived', 'molis-work:kit-package']);
-// Shell-rendered plugins and workbench views write molis-work-<namespace>:<key> directly into page storage.
-const owned = (key: string) => /^molis-work-[^:]+:/u.test(key) || keys.has(key) || prefixes.some(prefix => key.startsWith(prefix));
+
+export const isAccountStorageOwned = (key: string): boolean => ACCOUNT_STORAGE_ENTRIES.some(entry => entry.match(key));
+export const isAccountDraftKey = (key: string): boolean => ACCOUNT_STORAGE_ENTRIES.some(entry => entry.kind === 'draft' && entry.match(key));
+const owned = isAccountStorageOwned;
 
 /**
  * Scopes whose page left (`clear`) before every copy was deleted: written synchronously before any asynchronous delete, so a page that
@@ -48,19 +97,44 @@ export function installAccountCache(scope: string): {clear(): Promise<void>; has
     const start = accountCachePrefix(owner);
     for (const area of [localStorage, sessionStorage]) for (const key of Object.keys(area)) if (key.startsWith(start)) remove.call(area, key);
   };
+  const openDbs = new Set<IDBDatabase>();
+  const closeOpenDbs = () => {
+    for (const db of openDbs) { try { db.close(); } catch { /* ignore */ } }
+    openDbs.clear();
+  };
   const deleteCaches = async (owner: string) => {
     const start = accountCachePrefix(owner);
     if (globalThis.caches) for (const name of await caches.keys()) if (name.startsWith(start)) await caches.delete(name);
   };
+  const deleteIndexedDbs = async (owner: string) => {
+    const idb = globalThis.indexedDB;
+    if (!idb) return;
+    if (owner === scope) closeOpenDbs();
+    const start = accountCachePrefix(owner);
+    const names = new Set<string>([start + ONBOARDING_UPLOADS_DB]);
+    if (typeof idb.databases === 'function') {
+      try {
+        for (const info of await idb.databases()) {
+          if (info.name && info.name.startsWith(start)) names.add(info.name);
+        }
+      } catch { /* Fall back to deleting known account IndexedDB names. */ }
+    }
+    await Promise.allSettled([...names].map(name => new Promise<void>(resolve => {
+      try {
+        const req = idb.deleteDatabase(name);
+        req.onsuccess = req.onerror = req.onblocked = () => resolve();
+      } catch { resolve(); }
+    })));
+  };
   // A scope the tombstone lists left before its copies were all deleted: its Storage goes before this page's content runs, its Caches
-  // once deleted, then the entry. This page's own scope is listed when its token came back soon after it left (a personal space reuses
+  // and IndexedDB databases once deleted, then the entry. This page's own scope is listed when its token came back soon after it left (a personal space reuses
   // a retiring token): this page's draft cache opens only after that delete, so nothing it writes is taken. A delete that never
   // settles keeps the page's draft channel closed (open and writes do not settle, fields are not marked kept); the page still works.
   let reused = false, swept: Promise<void> = Promise.resolve();
   for (const owner of retired()) {
     clearStorage(owner);
     // This page leaving meanwhile listed its scope again; that clear takes the entry off once its own delete is done.
-    const deleted = deleteCaches(owner).then(() => { if (owner !== scope || !revoked) tryRetire(owner, false); }, () => {});
+    const deleted = Promise.all([deleteCaches(owner), deleteIndexedDbs(owner)]).then(() => { if (owner !== scope || !revoked) tryRetire(owner, false); }, () => {});
     // Only this page's own scope gates its draft cache; other scopes' deletes finish on their own.
     if (owner === scope) { reused = true; swept = deleted.then(() => { reused = false; }); }
   }
@@ -97,6 +171,30 @@ export function installAccountCache(scope: string): {clear(): Promise<void>; has
       return track(put.call(this, request, response));
     };
   }
+  if (globalThis.indexedDB && typeof globalThis.indexedDB.open === 'function') {
+    const idb = globalThis.indexedDB;
+    const openDb = idb.open.bind(idb);
+    const isAccountDb = (name: string) => name === ONBOARDING_UPLOADS_DB || name.startsWith(prefix);
+    const physicalDb = (name: string) => name === ONBOARDING_UPLOADS_DB ? prefix + name : name;
+    try {
+      idb.open = ((name: string, version?: number) => {
+        const dbName = String(name);
+        if (!isAccountDb(dbName)) return version === undefined ? openDb(dbName) : openDb(dbName, version);
+        if (revoked) throw new Error('Account page has expired');
+        const target = physicalDb(dbName);
+        const request = version === undefined ? openDb(target) : openDb(target, version);
+        request.addEventListener?.('success', () => {
+          const db = request.result;
+          if (!db) return;
+          if (revoked) { try { db.close(); } catch { /* ignore */ } return; }
+          openDbs.add(db);
+          db.addEventListener?.('close', () => openDbs.delete(db));
+          db.addEventListener?.('versionchange', () => { openDbs.delete(db); try { db.close(); } catch { /* ignore */ } });
+        });
+        return request;
+      }) as typeof idb.open;
+    } catch { /* Read-only indexedDB instance still uses explicit partitioned DB names and deleteIndexedDbs(). */ }
+  }
   const clear = () => {
     // Revoke first: nothing after this line may keep the write fence down or the Storage in place.
     const first = !revoked;
@@ -107,7 +205,7 @@ export function installAccountCache(scope: string): {clear(): Promise<void>; has
       // An already dispatched put can finish after revocation; drain it before deleting the cache. The page's leave does not wait past
       // the top deadline (account-transition.ts); what is left then is the tombstone's to delete on the next page.
       await Promise.allSettled([...pending]);
-      await deleteCaches(scope);
+      await Promise.all([deleteCaches(scope), deleteIndexedDbs(scope)]);
       tryRetire(scope, false);
     })();
   };
@@ -122,9 +220,7 @@ export function installAccountCache(scope: string): {clear(): Promise<void>; has
     for (const area of [localStorage, sessionStorage]) for (const physicalKey of Object.keys(area)) {
       if (!physicalKey.startsWith(prefix)) continue;
       const key = physicalKey.slice(prefix.length);
-      if ((key.startsWith('molis-review-feedback:') || key.startsWith('molis.characters.drafts:')
-        || key.startsWith('molis-connectors-draft:') || key.startsWith('molis.work-line.parked:'))
-        && nonempty(get.call(area, physicalKey))) return true;
+      if (isAccountDraftKey(key) && nonempty(get.call(area, physicalKey))) return true;
     }
     // Before the tombstone's delete settles, a cache under this scope is the earlier page's, not a draft of this one.
     if (globalThis.caches && !reused) for (const name of await caches.keys()) {

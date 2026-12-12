@@ -154,12 +154,12 @@ test("PA-30 「本会话不再询问」 lets the same file's check run again una
   const edit = async () => { const row = await round.pending("text-edit", seen); seen.add(row.review_id); await round.approve(row); };
   const commands = () => round.queue.list("board").filter(row => row.document.kind === "command");
   await edit();
-  await round.approve(await next(), "session");
+  await round.approve(await next(), "permanent");
   await edit();
   await round.until(() => round.result("w2"), "the second write's observation");
   assert.match(round.result("w2") ?? "", /command: node --check src\/a\.js\nexit 0/);
   assert.equal(commands().length, 2);
-  assert.match(round.queue.receipt(commands()[1]!.review_id)?.note ?? "", /按本会话规则批准/);
+  assert.match(round.queue.receipt(commands()[1]!.review_id)?.note ?? "", /按长期允许规则批准/);
   seen.add(commands()[1]!.review_id);
   await edit();
   const other = await next();
@@ -228,7 +228,7 @@ test("PA-33 the eleventh check of a round is not reviewed or run; the next round
   const edits = new Set<string>();
   const edit = async () => { const row = await round.pending("text-edit", edits); edits.add(row.review_id); await round.approve(row); };
   await edit();
-  await round.approve(await round.pending("command"), "session");
+  await round.approve(await round.pending("command"), "permanent");
   for (let i = 1; i <= 10; i++) await edit();
   await round.ended(handle.ref);
   const commands = () => round.queue.list("board").filter(row => row.document.kind === "command");
@@ -271,7 +271,7 @@ test("PA-36 a round stopped while its check waits for review runs nothing and ke
   // As for any command: the queue withdraws a review whose operation was ended, and an answer that comes late is refused.
   await round.queue.refresh("board");
   assert.equal(round.queue.receipt(card.review_id)?.status, "cancelled");
-  await assert.rejects(round.approve(card));
+  await assert.rejects(round.approve(card), { code: "agent.review_already_decided" });
   assert.equal(await exists(join(round.project, "ran.txt")), false);
   assert.ok(!(await round.adapter.read(handle.ref)).command_outputs?.some(output => output.call_id === "w1:diagnostics"));
   assert.equal(await readFile(join(round.project, "src/a.js"), "utf8"), "1;\n");

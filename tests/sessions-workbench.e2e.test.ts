@@ -3,13 +3,28 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import test, { type TestContext } from "node:test";
+import test, { after, type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
+import { ChromeHarness, locateTestChrome, type ChromeContext } from "@molis-ai/molis-work-test-kit/browser";
 import { sessionSourceFailure } from "@molis-ai/molis-work-service-sessions";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import type { SessionsPorts } from "@molis-ai/molis-work-service-sessions";
 import type { ExternalSessionListOutput, ExternalSessionScopeView } from "@molis-ai/molis-work-contracts/services/sessions";
+
+let sharedSessionsChrome: Promise<{ dir: string; harness: ChromeHarness }> | undefined;
+async function getSessionsChrome(executable: string): Promise<ChromeHarness> {
+  sharedSessionsChrome ??= (async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "molis-sessions-chrome-"));
+    const harness = await ChromeHarness.start(dir, { executable, commandTimeoutMs: 30_000 });
+    return { dir, harness };
+  })();
+  return (await sharedSessionsChrome).harness;
+}
+after(async () => {
+  const launched = await sharedSessionsChrome?.catch(() => undefined);
+  if (!launched) return;
+  try { await launched.harness.close(); } finally { await rm(launched.dir, { recursive: true, force: true }); }
+});
 
 // SRB-01..SRB-16: Real Chrome E2E verification of the Workbench Sessions surface, Read Scope Sheet (both tabs + overlay),
 // Unfiled view, Droid search bar, Project Settings tool-brought folder confirmation, and Assistant untrusted context strip.
@@ -46,9 +61,9 @@ async function setupSessionsBrowser(t: TestContext, options: { ports?: Partial<S
     ].join("\n") + "\n");
   }
 
-  // `node:test` executes `t.after` callbacks in registration (FIFO) order: close Chrome first, then Host/HTTP, then remove temp dir.
-  let harness: ChromeHarness | undefined;
-  t.after(async () => { await harness?.close(); });
+  // `node:test` executes `t.after` callbacks in registration (FIFO) order: close browser context first, then Host/HTTP, then remove temp dir.
+  let context: ChromeContext | undefined;
+  t.after(async () => { await context?.close(); });
   const home = await serveHomeRuntime(t, { sessions: { homeRoot: userHome, env: {}, ports: options.ports } });
   t.after(() => rm(rawRoot, { recursive: true, force: true }));
 
@@ -58,7 +73,7 @@ async function setupSessionsBrowser(t: TestContext, options: { ports?: Partial<S
   const initDirs = await (await home.request(`/projects/${alpha.project_id}/api/project-settings/directories`)).json() as { revision: string };
   await home.request(`/projects/${alpha.project_id}/api/project-settings/directories`, {
     method: "POST",
-    body: { change: "add_input", input: { workspace_path: alphaDir, expected_revision: initDirs.revision } },
+    body: { change: "add", input: { workspace_path: alphaDir, expected_revision: initDirs.revision } },
   });
   await home.host.ensureWebCatalog(home.home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: home.home }, (catalog) =>
     catalog.commit(() =>
@@ -66,13 +81,13 @@ async function setupSessionsBrowser(t: TestContext, options: { ports?: Partial<S
         context: { runtime_id: "claude-code", stable_work_context_id: "ctx-tool", host_declares_stable: true, workspace: { canonical_path: toolDir, realpath_verified: true } },
         project_id: alpha.project_id,
         actor_id: "runtime:claude-code",
-        user_confirmed: true,
       }),
     ),
   );
 
-  harness = await ChromeHarness.start(chromeDir, { executable: chrome, commandTimeoutMs: 30_000 });
-  const { targetId } = await harness.command<{ targetId: string }>("Target.createTarget", { url: "about:blank" });
+  const harness = await getSessionsChrome(chrome);
+  context = await harness.context();
+  const targetId = await context.createTarget("about:blank");
   const { sessionId } = await harness.command<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true });
   await harness.command("Page.enable", {}, sessionId);
   await harness.command("Network.enable", {}, sessionId);
@@ -127,9 +142,7 @@ for (const entry of ["paging", "list-search", "system-search"] as const) {
     const ctx = await setupSessionsBrowser(t, { olderSessions: 50 });
     if (!ctx) return;
     const { home, alpha, evaluate, waitFor, goto } = ctx;
-    const scope = await (await home.request("/api/sessions/scope")).json() as ExternalSessionScopeView;
-    const saved = await home.request("/api/sessions/scope", { method: "POST", body: { expected_revision: scope.scope_revision,
-      sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] } });
+    const saved = await home.request("/api/sessions/scope", { method: "POST", body: { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] } });
     assert.equal(saved.status, 200);
     await home.host.sessions!.service.waitForDiscoveryIdle();
     const first = await (await home.request(`/projects/${alpha.project_id}/api/sessions/list?view=project`)).json() as ExternalSessionListOutput;
@@ -203,9 +216,7 @@ for (const change of ["scope", "query"] as const) {
       stdout: JSON.stringify([{ id: "droid-private", title: "Droid withdrawn hit", updated_at: "2026-11-12T12:00:00Z" }]) }) } } });
     if (!ctx) return;
     const { home, alpha, evaluate, waitFor, goto } = ctx;
-    const scope = await (await home.request("/api/sessions/scope")).json() as ExternalSessionScopeView;
-    assert.equal((await home.request("/api/sessions/scope", { method: "POST", body: { expected_revision: scope.scope_revision,
-      sources: ["claude-code", "droid"].map(entry_id => ({ entry_id, allowed: true, directories: { mode: "all" } })) } })).status, 200);
+    assert.equal((await home.request("/api/sessions/scope", { method: "POST", body: { sources: ["claude-code", "droid"].map(entry_id => ({ entry_id, allowed: true, directories: { mode: "all" } })) } })).status, 200);
     await home.host.sessions!.service.waitForDiscoveryIdle();
     await goto(`/projects/${alpha.project_id}/?openPlugin=sessions`, 1440, 900, "en");
     await waitFor("document.querySelectorAll('[data-sessions-body] [data-session-key]').length === 1");
@@ -254,9 +265,7 @@ test("QEA-30: failed new-query read cannot reuse an older page cursor, and late 
   const ctx = await setupSessionsBrowser(t, { olderSessions: 101 });
   if (!ctx) return;
   const { home, alpha, evaluate, waitFor, goto } = ctx;
-  const scope = await (await home.request("/api/sessions/scope")).json() as ExternalSessionScopeView;
-  assert.equal((await home.request("/api/sessions/scope", { method: "POST", body: { expected_revision: scope.scope_revision,
-    sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] } })).status, 200);
+  assert.equal((await home.request("/api/sessions/scope", { method: "POST", body: { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] } })).status, 200);
   await home.host.sessions!.service.waitForDiscoveryIdle();
   await goto(`/projects/${alpha.project_id}/?openPlugin=sessions`, 1440, 900, "en");
   await waitFor("Boolean(document.querySelector('[data-sessions-page=next]:not(:disabled)'))");
@@ -367,9 +376,7 @@ for (const outcome of ["back", "failure"] as const) {
     const ctx = await setupSessionsBrowser(t);
     if (!ctx) return;
     const { home, alpha, evaluate, waitFor, goto } = ctx;
-    const scope = await (await home.request("/api/sessions/scope")).json() as ExternalSessionScopeView;
-    await home.request("/api/sessions/scope", { method: "POST", body: { expected_revision: scope.scope_revision,
-      sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] } });
+    await home.request("/api/sessions/scope", { method: "POST", body: { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] } });
     await home.host.sessions!.service.waitForDiscoveryIdle();
     await goto(`/projects/${alpha.project_id}/?openPlugin=sessions`, 390, 844, "en");
     await waitFor("document.querySelectorAll('[data-sessions-body] [data-session-key]').length === 1");
@@ -517,10 +524,9 @@ test("SRB-11 SRB-14 SRB-15 SRB-16: Unfiled filing, AI permit sheet + overlay ret
   if (!ctx) return;
   const { home, alpha, beta, evaluate, waitFor, goto } = ctx;
 
-  const s0 = await (await home.request("/api/sessions/scope")).json() as { scope_revision: number };
   await home.request("/api/sessions/scope", {
     method: "POST",
-    body: { expected_revision: s0.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] },
+    body: { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] },
   });
   await home.host.sessions!.service.waitForDiscoveryIdle();
 
@@ -561,7 +567,7 @@ test("SRB-11 SRB-14 SRB-15 SRB-16: Unfiled filing, AI permit sheet + overlay ret
   await evaluate("document.querySelector('[data-assistant-context-strip] .is-optional .assistant-strip-act').click()");
   await waitFor("(document.querySelector('[data-assistant-context-strip]')?.textContent || '').includes('不可信材料 · 仅本轮')");
 
-  // 4. Project Settings `输入与输出`: tool-brought folder displays `工具带入 · 待确认` and promotes on `确认连入`.
+  // 4. Project Settings `文件夹`: tool-brought folder displays `工具带入 · 待确认` and promotes on `确认连入`.
   await evaluate("document.querySelector('.navigator-project-settings').click()");
   await waitFor("Boolean(document.querySelector('[data-directory-panel=\"project-settings\"] [data-settings-section=\"workspaces\"]'))");
   await evaluate("document.querySelector('[data-directory-panel=\"project-settings\"] [data-settings-section=\"workspaces\"]').click()");

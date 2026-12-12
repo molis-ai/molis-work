@@ -1,0 +1,35 @@
+diff --git a/src/input.ts b/src/input.ts
+--- a/src/input.ts
++++ b/src/input.ts
+@@ -840,6 +840,8 @@
+     view.domObserver.start()
+     view.focused = true
+     setTimeout(() => {
++      // Apply a native selection made since focus before restoring the model selection.
++      if (view.docView && view.hasFocus()) view.domObserver.flush()
+       if (view.docView && view.hasFocus() && !view.domObserver.currentSelection.eq(view.domSelectionRange()))
+         selectionToDOM(view)
+     }, 20)
+diff --git a/dist/index.js b/dist/index.js
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -3910,6 +3910,8 @@
+         view.domObserver.start();
+         view.focused = true;
+         setTimeout(() => {
++            if (view.docView && view.hasFocus())
++                view.domObserver.flush();
+             if (view.docView && view.hasFocus() && !view.domObserver.currentSelection.eq(view.domSelectionRange()))
+                 selectionToDOM(view);
+         }, 20);
+diff --git a/dist/index.cjs b/dist/index.cjs
+--- a/dist/index.cjs
++++ b/dist/index.cjs
+@@ -3668,6 +3668,7 @@
+     view.domObserver.start();
+     view.focused = true;
+     setTimeout(function () {
++      if (view.docView && view.hasFocus()) view.domObserver.flush();
+       if (view.docView && view.hasFocus() && !view.domObserver.currentSelection.eq(view.domSelectionRange())) selectionToDOM(view);
+     }, 20);
+   }

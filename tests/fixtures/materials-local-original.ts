@@ -19,7 +19,7 @@ export function localOriginalProbe(name = "localoriginal", options: { permission
   const id = testPluginUuid(`com.example.${name}`), permissions = ["storage:private", ...(options.permissions ?? ["materials:fetch", "materials:fetch_local", "materials:original"])];
   const contexts: PluginStartContext[] = [];
   const action = (suffix: string, needed: string[]): ActionDefinition<Input, unknown> => ({
-    capability_id: `${name}.${suffix}`, version: 1, operation: "command", action: {
+    capability_id: `${name}.${suffix}`, operation: "command", action: {
       title: suffix, description: "本机页面与原始文件的真实探针动作", scope: "home", kind: "operation", effect: "local_write", subject_kinds: [],
       audiences: ["user", "agent", "workflow", "mcp", "plugin"], permissions: needed.filter(permission => permissions.includes(permission)),
       scheduling: "concurrent" as const,
@@ -41,12 +41,11 @@ export function localOriginalProbe(name = "localoriginal", options: { permission
   };
   const route = (route_id: string, method: "GET" | "POST") => ({ route_id, method, path: `/${route_id}`, permission: "storage:private" });
   const definition: PluginDefinition = { manifest: {
-    plugin_uuid: id, version: options.version ?? "1.0.0", name, kind: "app",
-    publisher: { publisher_id: "example", signature: `local-original-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    plugin_uuid: id, name, kind: "app",
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: permissions.map(permission => ({ permission, reason: "本机页面与原始文件测试声明" })),
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions,
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions,
     routes: [route("source", "POST"), route("claim", "POST"), route("claim-get", "GET"), route("forge", "POST")],
-    upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] },
   }, async start(context) {
     contexts.push(context);
     const key = (request: PluginRouteRequest) => ({ key: String((request.body as { key?: unknown } | undefined)?.key ?? request.query.key ?? "") });
@@ -65,7 +64,7 @@ export function localOriginalProbe(name = "localoriginal", options: { permission
           } catch (error) { return actionErrorResponse(error); }
         } },
       ] };
-  }, async validateUpgrade() { /* nothing to prepare */ } };
+  } };
   return { id, name, definition, permissions, contexts, local, source, claim, original, release, behavior };
 }
 

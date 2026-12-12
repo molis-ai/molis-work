@@ -1,14 +1,16 @@
+import { keptVersionsChanged } from "./plugin-refresh.js";
+import { pluginPagesFor } from "./plugin-page-authority.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ledgerDatabase } from "./context-ledger-database.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient, type ActionHandlerBinding, type ActionRegistryPort } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import {
-  PLACEMENT_PROVIDER_ID, placementActions, placementAttachActions, type PlacedObject, type PlacementConvertRequest, type PlacementCreateRequest, type PlacementSpaceView,
+  PLACEMENT_PROVIDER_ID, placementActions, placementAttachActions, type PlacedObject, type PlacementTargetPage, type PlacementConvertRequest, type PlacementCreateRequest, type PlacementSpaceView,
 } from "@molis-ai/molis-work-contracts/services/placement";
 import { CarrySettling, PlacementService, PLACEMENT_LEDGER_ACCESS, placementRelationsFor, type PlacementPorts } from "@molis-ai/molis-work-service-placement";
-import { CONTEXT_LEDGER_SCHEMA, createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
-import { applySqliteBaseline, homeSqlitePath, openHomeSqliteDatabase, type SqliteBaseline, type HomeStoreDeclaration } from "@molis-ai/molis-work-storage";
+import { CONTEXT_LEDGER_HOME_TABLES, createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
+import { openHomeBlockDatabase, registerHomeTables } from "@molis-ai/molis-work-storage";
 import { isPersonalSpace, PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { liveObservation } from "./observation-live.js";
 import { surfacePlacementCallPorts } from "./placement-surface-call.js";
@@ -25,7 +27,6 @@ interface PlacementHostPorts {
   /** Open (when needed) the runtime of one project and return its reference. */
   open(record: PlacementProjectRecord): Promise<LocalHostProjectReference>;
   projectClient(reference: LocalHostProjectReference): ActionClient;
-  homeClient(): ActionClient;
   /** The local person's own context over one scope, as the Web uses it. */
   ownerContext(reference: LocalHostProjectReference | undefined): Promise<ActionCallContext>;
 }
@@ -41,15 +42,15 @@ export interface PlacementHost {
  * every object is read back from its owner in its own partition with the local person's authority, and the service
  * reaches plugins only through the shared directory. Nothing about any plugin is known here.
  */
-/** The placement store's one current schema (repository-anti-corruption §4.1): the context ledger's tables and the titles last seen. */
-export const PLACEMENT_BASELINE: SqliteBaseline = { version: 1, schema: `${CONTEXT_LEDGER_SCHEMA}
-  CREATE TABLE placement_titles (kind TEXT NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, seen_at TEXT NOT NULL, PRIMARY KEY (kind, id));
-`, upgrades: [] };
+import { PLACEMENT_BASELINE, PLACEMENT_HOME_TABLES } from "./home-table-schemas.js";
+import { carryKeptVersions } from "./kept-version-carry.js";
+
+export { PLACEMENT_BASELINE, PLACEMENT_HOME_TABLES };
 
 export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
-  const db = openHomeSqliteDatabase(ports.homeDirectory, PLACEMENT_HOME_STORE.path);
-  try { applySqliteBaseline(db, homeSqlitePath(ports.homeDirectory, PLACEMENT_HOME_STORE.path), PLACEMENT_BASELINE); } catch (error) { db.close(); throw error; }
-  const ledger = createContextLedger(ledgerDatabase(db), { initializeSchema: false,
+  registerHomeTables(CONTEXT_LEDGER_HOME_TABLES);
+  const db = openHomeBlockDatabase(ports.homeDirectory, PLACEMENT_HOME_TABLES);
+  const ledger = createContextLedger(ledgerDatabase(db), {
     authorize: access => access.actor_id === PLACEMENT_LEDGER_ACCESS.actor_id && access.scope.kind === "personal" && access.scope.id === PLACEMENT_LEDGER_ACCESS.scope.id,
   });
   let closed = false;
@@ -76,11 +77,6 @@ export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
     },
     scope: async projectId => {
       assertOpen();
-      if (projectId === null) {
-        const caller = await ports.ownerContext(undefined);
-        assertOpen();
-        return { client: ports.homeClient(), caller };
-      }
       const reference = await ports.open(await record(projectId));
       assertOpen();
       const caller = await ports.ownerContext(reference);
@@ -95,10 +91,15 @@ export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
       set: (kind, id, title) => {
         assertOpen();
         db.prepare("INSERT INTO placement_titles (kind, id, title, seen_at) VALUES (?, ?, ?, ?) ON CONFLICT(kind, id) DO UPDATE SET title = excluded.title, seen_at = excluded.seen_at")
-          .run(kind, id, title.slice(0, 200), new Date().toISOString());
+          .run(kind, id, title, new Date().toISOString());
       },
     },
     text: (zh, vars) => uiText.text(zh, vars),
+    carryKeptVersions: async (object, ownerPluginId, from, to) => {
+      assertOpen();
+      if (!carryKeptVersions(ports.homeDirectory, object, ownerPluginId, from, to)) return;
+      for (const partitionId of [from, to]) keptVersionsChanged(pluginPagesFor(ports.homeDirectory), partitionId);
+    },
   };
   const service = new PlacementService(servicePorts);
   // A move the Host stopped in the middle of (between its put and its remove) is settled once the Host answers placement calls again, as
@@ -128,7 +129,7 @@ export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
     { ...placementActions.move, handle: (caller, input) => { const value = input as { object: PlacedObject; to_project_id: string }; return forCall(caller).move(value.object, value.to_project_id); } },
     { ...placementActions.copy, handle: (caller, input) => { const value = input as { object: PlacedObject; to_project_id: string; request_id: string }; return forCall(caller).copy(value.object, value.to_project_id, value.request_id); } },
     { ...placementActions.convert, handle: (caller, input) => forCall(caller).convert(input as PlacementConvertRequest) },
-    { ...placementAttachActions.targets, handle: async (caller, input) => { const value = input as { project_id: string; object: PlacedObject }; return { kinds: await forCall(caller).attachTargets(value.project_id, value.object) }; } },
+    { ...placementAttachActions.targets, handle: async (caller, input) => { const value = input as { project_id: string; object: PlacedObject } & PlacementTargetPage; return { kinds: await forCall(caller).attachTargets(value.project_id, value.object, value) }; } },
     { ...placementAttachActions.attach, handle: (caller, input) => { const value = input as { object: PlacedObject; project_id: string; target: { kind: string; id: string }; read_revision?: string; mode?: "live" | "fixed"; material_ref?: MaterialRef }; return forCall(caller).attach(value.object, value.project_id, value.target, value.read_revision, { ...(value.mode ? { mode: value.mode } : {}), ...(value.material_ref ? { material_ref: value.material_ref } : {}) }); } },
     { ...placementAttachActions.create, handle: (caller, input) => forCall(caller).create(input as PlacementCreateRequest) },
   ];
@@ -151,6 +152,3 @@ export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
     },
   };
 }
-
-/** This store in the Home's store registry (W4-11). */
-export const PLACEMENT_HOME_STORE: HomeStoreDeclaration = { path: "placement", library: { baseline: PLACEMENT_BASELINE } };

@@ -9,15 +9,15 @@ import { assertPersonCaller } from "./access.js";
 import { sweepExpiredRecords } from "./cleanup.js";
 import { observationErrors } from "./errors.js";
 import type { ManagementActionDeps } from "./management-actions.js";
-import { readStoredSettings, preferenceLayer, writeStoredSettings } from "./management-state.js";
+import { DEFAULT_RETENTION_MODE, readStoredSettings, preferenceLayer, writeStoredSettings } from "./management-state.js";
 
 export const RETENTION_KEY = "observation.retention";
 const SPACE_KEY = "observation.space_reminder";
 export const retentionActions = defineSettingsActions({
   scope: "home",
-  read: { capability_id: "observation.preferences.read", version: 1,
+  read: { capability_id: "observation.preferences.read", 
     title: "读取工作记录偏好", description: "读取清理期限、空间提醒及其来源与修订", permissions: [] },
-  write: { capability_id: "observation.preferences.write", version: 1, effect: "destructive",
+  write: { capability_id: "observation.preferences.write", effect: "destructive",
     title: "修改工作记录偏好", description: "本人按已查看的版本修改清理期限或空间提醒", permissions: [] },
 });
 const declaration: SettingsDeclaration = {
@@ -26,8 +26,8 @@ const declaration: SettingsDeclaration = {
     { key: SPACE_KEY, title: { key: "workbench.settings-work-records.rem-row-title" }, summary: { key: "workbench.settings-work-records.rem-note-on" },
       layers: ["personal"], schema: { type: "object", required: [],
         properties: { bytes: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER } } } }],
-  read: { capability_id: retentionActions.read.capability_id, version: retentionActions.read.version },
-  write: { capability_id: retentionActions.write.capability_id, version: retentionActions.write.version },
+  read: { capability_id: retentionActions.read.capability_id },
+  write: { capability_id: retentionActions.write.capability_id },
 };
 export const observationSettingOwner = { provider_id: OBSERVATION_PROVIDER_ID, settings_entries: declaration };
 
@@ -38,7 +38,7 @@ function snapshot(db: DatabaseSync, key: string): SettingSnapshot {
   const bytes = stored.space_reminder_bytes;
   const value: JsonValue = reminder ? (bytes === null ? {} : { bytes }) : stored.retention_mode;
   return { key, state: "ok", revision: String(layer.revision), layer_revisions: { personal: String(layer.revision) }, layers: {
-    provider_default: reminder ? {} : "keep", ...(layer.explicit && { personal: value }),
+    provider_default: reminder ? {} : DEFAULT_RETENTION_MODE, ...(layer.explicit && { personal: value }),
   } };
 }
 
@@ -51,7 +51,7 @@ export function retentionSettingHandlers(deps: ManagementActionDeps) {
     transaction<R>(scope: SettingsOwnerScope, run: (transaction: SettingsTransaction) => R): R {
       const receiptKey = ({ key, layer, request_id }: SettingsRequestIdentity) =>
         "settings.receipt:" + JSON.stringify([scope.actor_id, key, layer, request_id]);
-      let swept = false;
+      let retentionChanged = false;
       const result = deps.writer.withDatabaseForAction(db => homeTransaction(db, () => run({
         readCurrent: key => snapshot(db, key),
         readReceipt(identity) {
@@ -65,16 +65,22 @@ export function retentionSettingHandlers(deps: ManagementActionDeps) {
             writeStoredSettings(db, { ...readStoredSettings(db), space_reminder_bytes: bytes ?? null }, { "space-reminder": "set" in change });
             return;
           }
-          const value = "set" in change ? change.set : "keep";
+          const value = "set" in change ? change.set : DEFAULT_RETENTION_MODE;
           if (!OBSERVATION_RETENTION_MODES.includes(value as ObservationRetentionMode)) throw observationErrors.setting_invalid("清理期限无效");
           writeStoredSettings(db, { ...readStoredSettings(db), retention_mode: value as ObservationRetentionMode }, { retention: "set" in change });
-          if ((sweepExpiredRecords(db, deps.env.now())?.deleted_records ?? 0) > 0) swept = true;
+          retentionChanged = true;
         },
         saveReceipt(identity, receipt) {
           db.prepare("INSERT INTO writer_state(key,value) VALUES (?,?)").run(receiptKey(identity), JSON.stringify(receipt));
         },
       }) as HomeDatabaseResult<R>, "horizontal/observation") as HomeDatabaseResult<R>);
-      if (swept) deps.writer.clearFolds();
+      if (retentionChanged) {
+        // The new period applies after the setting commits, never inside its transaction: one batch now, each batch in a transaction
+        // of its own, and what that batch leaves the writer's flushes take one batch at a time (M11-05).
+        const swept = deps.writer.withDatabaseForAction(db => sweepExpiredRecords(db, deps.env.now(), { batches: 1 }), { flushPending: false });
+        if ((swept?.result.deleted_records ?? 0) > 0) deps.writer.clearFolds();
+        if (swept?.more) deps.writer.continueRetentionSweep();
+      }
       return result;
     },
   };

@@ -1,22 +1,16 @@
 # CLI 与开发
 
-> **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../AGENTS.md)、[决定 70](../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../specs/slimming-and-unified-permissions/spec.md) 为准。
-> 核心收口：登录仍为必需，已登录后断网或登录过期不锁本机数据（`BLIND-10`），`home snapshot`/`restore` 收敛为整个 Home 的轻量 SQLite 热备 + APFS `clonefile`（`D-57`，已落地），`service start/stop/restart` 移除冗余 `--confirm`（`BLIND-15`），`plugin-cli` 精简为 `create`/`dev`/`pack`/`install` 四命令并删除签名子命令（`BLIND-13`），废止 macOS Seatbelt 沙箱双轨改为统一单扩展进程 `ExtensionHost`（`A1`），门禁收口为 6 项真护栏与按需工具（`113-2`）。
-> 本文中涉及 Seatbelt 沙箱、签名 CLI 与旧门禁链路的条款仅为过渡期现役记录，将于 `113-2`～`113-8` 随代码同步删改。
-
 ## Home 备份与恢复
 
 `molis-work home snapshot --to /绝对路径/新目录 [--home /原Home] [--json]` 复制整个 Home；`--home` 省略时沿用产品的 Home 解析。`--to` 必填，目标尚不存在、父目录已存在，且目标与 Home 不能互相包含。参数重复、未知或缺值直接拒绝。成功时 stdout 是 JSON（不加 `--json` 时是路径和数量），失败只向 stderr 写错误并返回 1。
 
-Host 在运行时备份经 Host 在线完成（常驻宿主的 `POST /api/internal/home-maintenance`），不必先停服务；Host 未运行时命令取得 Home 写锁离线复制。SQLite 文件用 SQLite 在线备份复制（含已提交 WAL），其余文件用 APFS 克隆（写时复制）并算 SHA-256；复制途中变化的文件先重试，仍变化则拒绝（`host.home_snapshot.changed`）。不复制、恢复时留在原处的只有：不许进快照的凭据（密钥、MCP 客户端凭据、控制令牌、浏览器登录态等）、可再生或可重装的（日志、程序文件与安装记录）、设备同步状态与项目输出目录、恢复自己用的锁与日志；逐项见 [HOME-DATA 第 7 节](system/HOME-DATA.md#7-备份整个-home-的热备份与恢复)。锁、SQLite 侧车、缓存和 `node_modules` 直接跳过。Host 运行时若助理的运行记录正在写，快照会重拍，几次都拍不到停下的时刻就拒绝。因为密钥不在备份里，备份不是密钥备份，要自己另外保管。
+Host 在运行时备份经 Host 在线完成（常驻宿主内部网关 `POST /api/internal/action-service` 的 `home.snapshot`），不必先停服务；Host 未运行时命令取得 Home 写锁离线复制。SQLite 文件用 SQLite 在线备份复制（含已提交 WAL），其余文件用 APFS 克隆（写时复制）并算 SHA-256；复制途中变化的文件先重试，仍变化则拒绝（`host.home_snapshot.changed`）。不复制、恢复时留在原处的只有：不许进快照的凭据（密钥、MCP 客户端凭据、控制令牌、浏览器登录态等）、可再生或可重装的（日志、程序文件与安装记录）、设备同步状态与项目默认位置 `outputs/`、恢复自己用的锁与日志；逐项见 [HOME-DATA 第 7 节](system/HOME-DATA.md#7-备份整个-home-的热备份与恢复)。锁、SQLite 侧车、缓存和 `node_modules` 直接跳过。Host 运行时若助理的运行记录正在写，快照会重拍，几次都拍不到停下的时刻就拒绝。因为密钥不在备份里，备份不是密钥备份，要自己另外保管。
 
 输出目录里有 `manifest.json`（`home_directory`、`space_id`、`created_at`，每项 `{path, kind, mode, size, sha256, sqlite}`）和 `data/`。先在目标旁的 `.molis-home-snapshot-<uuid>` 暂存，全部完成后改名发布；目标已存在则拒绝，不覆盖。没有备份的保留期与自动清理，也没有 `snapshots.json`。
 
-`molis-work home restore --from /备份目录 [--home /原Home] [--json]` 只离线运行：必须取得 Home 写锁，Host 在运行时拒绝（先退出 App 并停止服务及其他写入进程）。恢复先核对清单的 `home_directory` 等于该 Home 的真实路径、`space_id` 一致；换机器或换路径不是恢复，是 113-6 的导入。还核对每个路径都是严格相对且不含链接、哈希与大小都对得上，快照里的库与现在这个版本的存储格式一致（旧版本做的备份不升级，`host.home_restore.version_mismatch`），任何一项不过都在改动 Home 之前拒绝。通过后把完整副本暂存在 Home 内，在 `agent-runtime/.molis-home-restore.json` 写持久日志，再逐单元交换（含保留项的目录逐个子项交换），被换下的原内容放进 `<Home>/restore-originals-<op>`，不自动删；`molis-work home originals` 列出每一份及大小，`molis-work home originals --remove <名字>` 清掉其中一份。
+`molis-work home restore --from /备份目录 [--home /原Home] [--json]` 只离线运行：必须取得 Home 写锁，Host 在运行时拒绝（先退出 App 并停止服务及其他写入进程）。恢复先核对清单的 `home_directory` 等于该 Home 的真实路径、`space_id` 一致（换机器或换路径属于导入，不是恢复），还核对每个路径都是严格相对且不含链接、哈希与大小都对得上，并用本 Home 当前密钥验证密文；任何一项不过都在改动 Home 之前拒绝。通过后在 Home 内临时暂存（`.molis-home-restore-stage-<id>`），再逐单元交换（含保留项的目录逐个子项交换），被换下的原内容放进 `<Home>/restore-originals-<op>`，不自动删；`molis-work home originals` 列出每一份及大小，`molis-work home originals --remove <名字>` 清掉其中一份。没有回滚命令；若恢复未完成可先检查 Home 状态后重新执行 `home restore`。
 
-恢复中途中断时，所有入口以 `recovery_required` 拒绝，直到运行 `molis-work home restore --recover`，它把恢复向前完成，不会回滚。没有回滚命令。
-
-恢复就是换回快照（用户 2026-12-01 裁定）：快照之后新增、修改、删除、撤销的一切（记忆的删除与停用、候选的清除、授权的撤销与新给、归档）都回到快照时的样子，删掉的记忆会回来，撤销的授权会回来，之后新给的授权与新加的内容会消失；跨设备与合并两边变化归以后的服务端同步。登录账号的 Home（`spaces/<id>/`）同样备份、同样换回。服务连接和其中保存的登录凭据（密文）也随快照回来，恢复前先用本 Home 现在的密钥认证。例外只有：输出文件夹和同步进度不受恢复影响；不许进快照的密钥与凭据、浏览器现在的登录状态、可再生的程序文件留在原处。命令开始前会把这些打出来。快照之后才接入的 Runtime，其凭据移进这次的原内容，要重新接入。浏览器登录态不在备份里，恢复后重新登录；系统不接受原书签时须重新选择目录。恢复不联网重装，也不创建替代安装或替代密钥。开发前阶段不保留旧开发 Home，不兼容时直接清空并干净重建。
+恢复就是换回快照（用户 2026-12-01 裁定）：快照之后新增、修改、删除、撤销的一切（记忆的删除与停用、候选的清除、授权的撤销与新给、归档）都回到快照时的样子，删掉的记忆会回来，撤销的授权会回来，之后新给的授权与新加的内容会消失；跨设备与合并两边变化归以后的服务端同步。登录账号的 Home（`spaces/<id>/`）同样备份、同样换回。服务连接和其中保存的登录凭据（密文）也随快照回来，恢复前先用本 Home 现在的密钥认证。例外只有：项目默认位置（`outputs/`）里的文件和同步进度不受恢复影响；不许进快照的密钥与凭据、浏览器现在的登录状态、可再生的程序文件留在原处。命令开始前会把这些打出来。快照之后才接入的 Runtime，其凭据移进这次的原内容，要重新接入。浏览器登录态不在备份里，恢复后重新登录；系统不接受原书签时须重新选择目录。恢复不联网重装，也不创建替代安装或替代密钥。开发前阶段不保留旧开发 Home，不兼容时直接清空并干净重建。
 
 ## 安装代码的开发边界
 
@@ -53,7 +47,7 @@ pnpm build
 
 ## CLI
 
-公开 CLI 顶层提供本体安装、常驻服务、demo、安全卸载、插件管理、`molis-work home snapshot` 备份、`molis-work home restore` 恢复与中断续接与 `molis-work v1 <operation>` 管理接口；下面列出 v1 操作：
+公开 CLI 顶层提供本体安装（`install`）、常驻服务（`service`）、安全卸载（`uninstall`）、插件管理（`plugin`）、Home 快照与恢复（`molis-work home snapshot`、`restore`、`originals`）以及 `molis-work v1 <operation>` 管理接口；下面列出 v1 操作：
 
 ```text
 review-request | review-decide
@@ -61,13 +55,11 @@ review-request | review-decide
 
 （原写死的 Goals 命令 `init`、`snapshot`、`active-goal`、`goal-tree-*` 已随第 44 批删除，PEQ-15，不留旧名；CLI 仅保留平台通用受保护审阅命令。）
 
-每条 v1 命令用 `--db PATH` 指明项目数据库，并在 JSON 中带当前项目的 `project_id`。复杂输入可以通过 `--json` 或 `--file payload.json` 传入。 `review-request` 以原动作 `action` 和 `request_id` 读取待审请求，也可传精确 `reference` 回看。本人确认当前选项后用 `review-decide` 提交同一引用、`choice_id`、稳定的 `request_key` 和可选备注。常驻 Host 给出本机本人身份和管理出处。日常笔记、报告、约定、收尾与继续用 MCP 或 Web。
+每条 v1 命令用 `--project <项目 ID 或名称>` 指明这个 Home 里的项目（从目录库找到它的库；先按 ID 找，同名的多个项目一律拒绝并列出各自的 ID），或用 `--db PATH` 指明项目数据库并在 JSON 中带当前项目的 `project_id`；没有默认路径。复杂输入可以通过 `--json` 或 `--file payload.json` 传入。 `review-request` 以原动作 `action` 和 `request_id` 读取待审请求，也可传精确 `reference` 回看。本人确认当前选项后用 `review-decide` 提交同一引用、`choice_id`、稳定的 `request_key` 和可选备注。常驻 Host 给出本机本人身份和管理出处。日常笔记、报告、约定、收尾与继续用 MCP 或 Web。
 
-插件作者的命令（`molis-work plugin create`、`validate`、`dev`、`pack`）见[插件开发手册](platform/PLUGIN-DEVELOPMENT.md#创建和运行)；`validate` 也查 Manifest `ui.locales` 声明的语言文件，挡得住的失败、只提示的放进 `locale_notes`，读法见手册的[界面文字与语言文件](platform/PLUGIN-DEVELOPMENT.md#界面文字与语言文件)。
+插件作者的四条命令（`molis-work plugin create`、`dev`、`pack`、`install`）见[插件开发手册](platform/PLUGIN-DEVELOPMENT.md#创建和运行)；`pack` 边查边打包，也查 Manifest `ui.locales` 声明的语言文件，挡得住的失败、只提示的放进 `locale_notes`，读法见手册的[界面文字与语言文件](platform/PLUGIN-DEVELOPMENT.md#界面文字与语言文件)。
 
-`molis-work demo remove --confirm` 先问这个 Home 的常驻服务：常驻服务应答时，由它的删除服务来删（项目里的终端还开着就拒绝，和设置页一样；删除记在本机这个人名下），地址按环境变量 `MOLIS_WORK_WEB_URL` > Home 的 `run/endpoint.json` > `http://127.0.0.1:4173` 找（与桌面、启动器同一套）。Home 里没有控制令牌、或那个地址没人应答，命令才在自己的进程里删；应答的是别的 Home 的服务、或终端还开着，命令报错退出，示例项目原样保留。`molis-work uninstall` 先停掉常驻服务，再在自己的进程里清示例项目。
-
-插件作者可以用 `molis-work plugin validate` 检查 Manifest、文件和声明。声明了 `state_machines` 时输出相应机器清单。检查只读包元数据。写法见[状态机 Skill](../skills/molis-plugin-dev/state-machine.md)。
+`molis-work plugin pack` 打包时检查 Manifest、文件和声明，声明了 `state_machines` 时输出相应机器清单；只读源码目录，不启动插件。写法见 [Manifest 声明 Skill](../skills/molis-plugin-dev/elements.md)。
 
 隔离 Home 最小真实评测命令用 `pnpm eval:run`（`tsx scripts/run-evaluation.mts`）：默认 `--mode stand-in` 在临时隔离 Home 启动真实宿主、插件、Prologue 运行时与 `system.observation`／`system.evaluation` 并自动清理临时目录；`--verify-reproducible` 在两个独立临时 Home 校验判定摘要一致；`--mode live` 默认按 Gemini 系列（`gemini-2.5-flash`、`https://generativelanguage.googleapis.com/v1beta/openai`）内联读取 `GEMINI_API_KEY`（或 `MOLIS_EVAL_API_KEY`），严拒读写 `~/.molis-work`。说明见 [Evaluation 服务文档](horizontal/evaluation.md)。
 
@@ -107,7 +99,6 @@ apps/local-host/tooling/     构建记录与 npm 发布包生成；调用 Local 
 apps/desktop/tooling/        macOS 构建、Runtime payload、安装与启动脚本
 apps/desktop/launchers/cli/main.ts              CLI 启动入口；命令归 apps/cli，装配归 Local Host
 apps/desktop/src-tauri/      macOS App 的 Cargo/Tauri 配置；Rust 入口在 apps/desktop/adapters/tauri
-examples/seed-demo.mts       调用产品 demo 生命周期的开发脚本
 docs/screenshots/            README 产品截图
 skills/molis-plugin-dev/     插件开发 Skill（随安装发布，不自动挂 Runtime）
 tests/goal-events-state.test.ts
@@ -128,7 +119,7 @@ tests/desktop-tui.test.ts    第三栏启动、面板与本机 PTY 回归
 tests/i18n.test.ts           界面语言回归
 tests/uninstall.test.ts      用户数据保留、强确认与恢复收据回归
 PRODUCT.md                   产品定义
-DESIGN.md                    shipped UI 设计系统
+docs/design/DESIGN.md        统一界面设计指南
 docs/SSOT-MATRIX.md          架构、包状态和迁移 owner 的权威索引
 docs/system/                 分层、依赖、迁移与巨大单元清单
 docs/modules/                事实 owner 与 API 边界；含未来目标及已迁入插件的概念文档，不与现存 Module 包一一对应，以 SSOT-MATRIX 为准
@@ -144,7 +135,7 @@ specs/molis-work-architecture-reorganization/spec.md
 - 新代码只能通过 public entrypoint 调用其他 owner；禁止 deep import、跨 Module Store 和 App 直写业务数据库。
 - 已建的 package 要有真实实现：不得注册假 Provider、假 Store、UI 入口或伪成功 API；还没建的目标只留在 SSOT 的 `absent` 行。
 - 每个迁移切片同时更新目标 package README 和对应 Module/Service 文档。
-- 巨大单元（超过阈值的文件、类、函数）的 owner、判定与计划见 [巨大单元清单与判定](system/HUGE-CLASS-MIGRATION.md)。
+- 文件、类与函数的长度只是评审建议，不设门禁，见 [代码质量与防腐开发规范 §1](system/CODE-QUALITY-AND-ANTICORRUPTION.md#1-单一职责与反过度抽象)「体量参考线」。
 
 ## 对外 MCP
 
@@ -157,7 +148,7 @@ molis-work-mcp
   apps/desktop/launchers/mcp/server.ts     进程入口
   apps/local-host/src/mcp-server.ts        装配、实时发现、按 catalog entry 分发
   apps/local-host/src/mcp-catalog.ts       平台工具 + 已授权且可用的动作
-  apps/local-host/src/mcp-settings-store.ts  {home}/config/mcp-tools.json（只存动作授权）
+  apps/local-host/src/mcp-client-calls.ts  每次问统一权限服务：客户端在这个空间的开关、单个动作的允许
   apps/local-host/src/mcp-authority.ts     list/call 同闸
   apps/local-host/src/action-gateway.ts    动作 → 常驻 Web Host
   apps/mcp                                 平台 schema、协议、连接工具、管理工具分发
@@ -176,23 +167,15 @@ molis-work-mcp
 ### 改哪里
 
 - **新增业务能力**：由插件声明动作合同和处理器，经过 SDK/Runtime 注册到同一目录；动作的 `audiences` 含 `mcp` 就会出现在授权列表里。无需 MCP 总表、按名称的分支或单独的 MCP 登记。账号和个人成果仍须遵守实际 owner 合同。
-- **授权与设置页**：精确的客户端动作授权在 `mcp-settings-store.ts`；管理入口在系统「能力 → 对外接入」。没有按工具名称的开关。
+- **授权与设置页**：每个外部客户端在每个空间一个开关，存在统一权限服务里；开关开着时读与普通写按空间默认放行，对外发送与删除要本人对这一个动作的允许。判断在 `mcp-client-calls.ts`，设置路由在 `web-mcp-action-settings.ts`；管理入口在系统「能力 → 对外接入」。没有按工具名称的开关。
 
 `agent.mcp` 是插件内 Agent 调外部 MCP，方向相反，不要复用。
 
 ## 前端与控件板
 
-改工作台、插件或共享控件时，**视觉、动效、图标与色彩都是本切片的工作**，不是以后再说。编译过、测试绿、能点，都不等于做完。工艺底线见 [ui-craft-floor](../specs/ui-craft-floor/spec.md)；视觉规范见 [DESIGN.md](../DESIGN.md)（Soft Workbench）。
+界面、交互和组件选择统一查[设计指南](design/DESIGN.md)。[设计 Skill](../skills/molis-design-ui/SKILL.md)按任务定位章节。[插件视图](../skills/molis-plugin-dev/ui.md)说明 SDK 与宿主接法。
 
-硬规则：
-
-- **不准把操作系统默认控件当成产品 UI。** 禁止系统下拉菜单、系统颜色选择器、系统日期/时间弹出、`alert` / `confirm` / `prompt`、未换肤的 `range`。选择打开后必须是 `mw-menu`，原生 `<select>` 只可隐藏当表单值。文件选择可隐藏原生 input，按钮必须是 `mw-btn`。原生 `<dialog>` 只留 Escape 和焦点圈，外观走 `mw-*`。详见 [mw-select-custom-menu](../specs/archive/mw-select-custom-menu/spec.md)。
-- **图标与色彩成套。** 动作图标从 Lucide 库取，色随表面（`--ink-soft`，当前 `--ink`）。插件没有身份色（画插件的地方 `--plugin-tint` 都是中性色）。墨蓝 `--action` 只给主操作和选中的选项；雾蓝 `--accent`（`--blue*` / `--focus` 的实际值）只给焦点、链接和进行中，不填按钮。状态走 status family。颜色、圆角、高度、时长只取共享 token（值只在 `packages/design-system/resources/` 的基线文件里），不写 hex，不用 `!important` 或按插件覆盖去压前面的层。不要第二套 emoji 图标。
-- **动效成套，而且要做。** 只用 `--dur-*`（按压 130、状态 250、到达 420）/ `--ease-quint` / `--ease-spring` 和已有位移（分段滑块、目录 yield、底栏菜单升起、`craft-rise` 到达）。状态变了要看得出走过去或到达，不要硬切。hover 是色阶，不是浮起；按下缩一点再回来，回弹曲线只给 32px 以内的小东西（POLISH-35）。`prefers-reduced-motion` 去掉位移。不为动而动。
-- **键盘焦点**只用 `--focus-stroke`（2px 雾蓝、偏移 1px）；字段是雾蓝边框加 3px 雾蓝光晕。不要自己写焦点色，不要去掉焦点。旧的「内侧 1px ink」规则（[neutral-focus-stroke](../specs/archive/neutral-focus-stroke/spec.md)）已被 Soft Workbench 取代。
-- **字与层次。** 系统字体栈，字重只有 400 / 500 / 600（`--weight-body` / `--weight-control` / `--weight-title`），不准全局强制字重。工作都在一张连续白色工作面上，插件不画自己的外框卡片；只有浮起的东西投影。
-
-改共享控件、状态或微动效，先打开 `/__ui/catalog` 对照标本再动手（本机用 `pnpm web` 起宿主，默认地址是 `http://127.0.0.1:4173/__ui/catalog`；真实底栏在 `/__ui/catalog/bar`，组合示例在「组合」一节）。一次性草稿可以先写在业务里，**进产品主链前换成 `mw-*`，不得带着系统控件进去**。已经达到产品美学要求的共享控件、状态变体或微动效，**要**补进 `packages/design-system` 的 Catalog。产品专属编排不必做成标本。用法见 [design-system README](../packages/design-system/README.md)；平台分工见 [UI Platform](platform/UI-PLATFORM.md)。
+在隔离的开发环境打开 `/__ui/catalog` 对照共享控件与变体。入口、示例和测试命令见[组件板](../tooling/design-board/README.md)。共用渲染与样式的归属见[设计系统](../packages/design-system/README.md)和 [UI Platform](platform/UI-PLATFORM.md)。修改用户可见行为后按[验证指引](design/DESIGN.md#verification)走真实页面。
 
 ## 开发验证
 
@@ -200,7 +183,7 @@ molis-work-mcp
 
 - **预热工作树**：`pnpm worktree:new <lane>`（支持 `--from <ref>` 栈式分支、`--filter <pkg>` 首轮预构建与离线依赖/安全构建缓存复用）。
 - **T0 · 编码循环（2–10 s，免全局 `machine-slot`）**：单包构建 `pnpm --filter <包> run build`（或 `tsc --noEmit`）+ 单文件单测 `node --test <文件>`（或 `node scripts/run-tests.mjs` 跑 1–3 个显式非浏览器单测文件）。新插件/模块单测默认使用 `@molis-ai/molis-work-test-kit` 的 `createIsolatedPluginHarness`（零无关内置插件）。
-- **T1 · 定稿提 PR 前（仅跑 1 次，2–3 min）**：`pnpm build` + `node scripts/affected-tests.mjs --run` + `pnpm health:check` + `pnpm boundary:check` + `pnpm secrets:check`。
+- **T1 · 定稿提 PR 前（仅跑 1 次，2–3 min）**：`pnpm t1`，依次跑 `pnpm build`、`node scripts/affected-tests.mjs --run`、`pnpm health:check`、`pnpm boundary:check`、`pnpm lint:ci`、`pnpm secrets:check`。
 - **效率自检（`pnpm dev:efficiency`）**：会话中段（每 ~30 分钟 / 25 次工具调用或连续 2 次失败后）跑 `--hours 4` 查 6 项红灯并即时纠偏；T1 交接跑 `--hours 24`；每周或阶段关口跑 `--hours 168` 保持非开发空转 `< 30%`。
 - **T2 · 全量 `full-suite`（仅 CI，日常 PR 不跑）**：仅在夜间 `main`、阶段关口（`57`/`76`/`90`）与核心引擎换包（`packages/storage`/`packages/kernel`/`@prologue/sdk`）于 CI 运行，**本机不跑全量**。
 
@@ -211,12 +194,8 @@ molis-work-mcp
 pnpm --filter @molis-ai/molis-work-plugin-goals run build
 node --test tests/goals-example.test.ts
 
-# T1 · 定稿交接（PR 前仅跑 1 次）
-pnpm build
-node scripts/affected-tests.mjs --run
-pnpm health:check
-pnpm boundary:check
-pnpm secrets:check
+# T1 · 定稿交接（PR 前仅跑 1 次）：build、affected-tests、health:check、boundary:check、lint:ci、secrets:check
+pnpm t1
 pnpm dev:efficiency --hours 24
 
 # 按需全量 workspace / 发布检查（非编码循环命令）
@@ -242,7 +221,7 @@ pnpm --filter @molis-ai/molis-work-integration-catalog typecheck
 
 按需工具，不卡 CI（`113-2`）。改过样式、客户端脚本、插件客户端包、`/desktop/pty-client.js` 或字体，想看体积时在 `pnpm build` 之后跑 `node scripts/gates/page-assets.mjs --base origin/main`（`pnpm page-assets:check` 默认同样对照 `origin/main`），结果写进 PR。第 100 批 `100-2`（决定 58）已将逐字节任务许可替换为统一的路由与总载荷预算表 [`tooling/gates/page-asset-budgets.json`](../tooling/gates/page-asset-budgets.json)（原 `tooling/gates/page-asset-allowances/*.json` 已退役）：
 
-- 按路由/平面总字节校验：`workbench`、`arrival`、`settings`、`pluginFrame`（含 `/assets/molis-work-plugin-frame.js`、`/assets/molis-work-composer.js`、`/desktop/pty-client.js`）、`pluginPacks`（全部 `/assets/molis-work-plugins/*` 与 `/assets/molis-work-pages-editor.js`）与 `fonts`。
+- 按路由/平面总字节校验：`workbench`、`arrival`、`settings`、`pluginFrame`（含 `/assets/molis-work-plugin-frame.js`、`/assets/molis-work-composer.js`、`/desktop/pty-client.js`）、`pluginPacks`（全部 `/assets/molis-work-plugins/*`）与 `fonts`。
 - 每个非字体资源受 `maxSingleAssetBytes` 约束，每个插件包受 `maxPluginAssetBytes` 约束；未在预算表中归类的资源路径会直接失败，确保无遗漏。
 - 路由预算内的正常开发改动无需提交任何逐字节许可文件；相对 `merge-base`，工具会报出比 `page-asset-budgets.json` 预算上限大的路由；调高上限在 PR 里写明原因、评审时看，不用先问用户。`--report [--json]` 只测量当前构建并显示逐文件字节和 gzip。
 

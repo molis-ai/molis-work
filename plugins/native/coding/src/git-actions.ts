@@ -13,15 +13,16 @@ export const GIT_PLUGIN_ID = "920e5488-c8d1-41dc-a336-5bcfd3581a69";
  * not Git's contract: the Host resolves the registered action from the id and version and runs that action's own schema, audience and
  * permission checks.
  */
-function consumed<Input, Output>(capability_id: string, version: number, operation: "query" | "operation", input_schema: ActionSchema): ActionDefinition<Input, Output> {
+function consumed<Input, Output>(capability_id: string, operation: "query" | "operation", input_schema: ActionSchema): ActionDefinition<Input, Output> {
   return createActionDefinition<Input, Output>(capability_id, operation === "query" ? "query" : "local_write", { title: capability_id, description: `Git action ${capability_id}, called by Coding`,
-    kind: operation, audiences: ["plugin"], subject_kinds: ["workspace"], input_schema, permissions: ["workspace:read"] }, version);
+    kind: operation, audiences: ["plugin"], subject_kinds: ["workspace"], input_schema, permissions: ["workspace:read"] });
 }
 
 // The fields Coding sends, as schemas its call types are read from (`InferActionInput`); Git's own registered schema is the one that is checked.
 const str = { type: "string" } as const;
 const workspaceInput = { type: "object", properties: { workspace_id: str }, required: ["workspace_id"] } as const;
 const summaryInput = { type: "object", properties: { workspace_id: str, kind: { const: "summary" } }, required: ["workspace_id", "kind"] } as const;
+const removeWriterInput = { type: "object", properties: { workspace_id: str, worktree_id: str, operation_id: str }, required: ["workspace_id", "worktree_id", "operation_id"] } as const;
 const writerInput = { type: "object", properties: { workspace_id: str, operation_id: str }, required: ["workspace_id", "operation_id"] } as const;
 const sourceProperties = { session_id: str, run_id: str, subagent_id: str } as const;
 const sourceInput = { type: "object", properties: sourceProperties, required: ["session_id", "run_id"] } as const;
@@ -31,20 +32,22 @@ const integrationInput = { type: "object", properties: { ...sourceProperties, op
 const resultsInput = { type: "object", properties: { workspace_id: str } } as const;
 
 export const GIT_ACTIONS = {
-  inspect: consumed<InferActionInput<typeof summaryInput>, GitSummaryRead>("git.inspect", 1, "query", summaryInput),
-  writersList: consumed<InferActionInput<typeof workspaceInput>, WriterDirectory[]>("git.writers.list", 1, "query", workspaceInput),
+  inspect: consumed<InferActionInput<typeof summaryInput>, GitSummaryRead>("git.inspect", "query", summaryInput),
+  writersList: consumed<InferActionInput<typeof workspaceInput>, WriterDirectory[]>("git.writers.list", "query", workspaceInput),
+  writersRemoved: consumed<InferActionInput<typeof workspaceInput>, string[]>("git.writers.removed", "query", workspaceInput),
+  writersRemove: consumed<InferActionInput<typeof removeWriterInput>, { review_id: string }>("git.writers.remove", "operation", removeWriterInput),
   writersPrepare: consumed<InferActionInput<typeof writerInput>, { review_id: string; directory: Omit<WriterDirectory, "canonical_path" | "problem"> }>(
-    "git.writers.prepare", 1, "operation", writerInput),
-  integrationRead: consumed<InferActionInput<typeof sourceInput>, unknown>("git.writers.integration.read", 1, "query", sourceInput),
+    "git.writers.prepare", "operation", writerInput),
+  integrationRead: consumed<InferActionInput<typeof sourceInput>, unknown>("git.writers.integration.read", "query", sourceInput),
   integrationPrepare: consumed<InferActionInput<typeof integrationInput>, { review_id: string }>(
-    "git.writers.integration.prepare", 1, "operation", integrationInput),
-  integrationResults: consumed<InferActionInput<typeof resultsInput>, readonly WriterIntegrationResult[]>("git.writers.integration.results", 1, "query", resultsInput),
+    "git.writers.integration.prepare", "operation", integrationInput),
+  integrationResults: consumed<InferActionInput<typeof resultsInput>, readonly WriterIntegrationResult[]>("git.writers.integration.results", "query", resultsInput),
 };
 
 /** Whether Git answers this call now (installed, enabled, running): asked before every call, so a project without Git degrades calmly. */
-export function gitAnswers(actions: Pick<PluginActionClient, "availability"> | undefined, action: { readonly capability_id: string; readonly version: number }): boolean {
+export function gitAnswers(actions: Pick<PluginActionClient, "availability"> | undefined, action: { readonly capability_id: string }): boolean {
   if (!actions) return false;
-  try { return actions.availability({ capability_id: action.capability_id, version: action.version }).available; } catch { return false; }
+  try { return actions.availability({ capability_id: action.capability_id }).available; } catch { return false; }
 }
 
 /** The repository summary as Coding reads it; any other answer (not a repository, no access) reads as no repository facts. */

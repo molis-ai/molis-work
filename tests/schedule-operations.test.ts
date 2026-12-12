@@ -8,14 +8,14 @@ import { once } from 'node:events';
 import type { PluginInstanceRecord } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { createScheduledOperationManagement, createScheduledOperations, getScheduledOperation, listScheduledOperations, listScheduledOperationOccurrences,
   prepareScheduledOperation, reconcileScheduledOperations, runScheduledOperation, setScheduledOperationEnabled,
-  createScheduleReminders, getScheduleReminder, SCHEDULE_REMINDER_WAKEUP, SCHEDULE_PROJECT_DATABASE,
+  createScheduleReminders, getScheduleReminder, SCHEDULE_REMINDER_WAKEUP, SCHEDULE_DATABASE,
   SCHEDULE_PLUGIN_ID, SCHEDULE_OPERATION_WAKEUP, type ScheduledOperation, type ScheduledOperationOutcome } from '@molis-ai/molis-work-plugin-schedule';
 import { LocalProjectDatabase, installHostUiText, pluginInstallRecords } from '@molis-ai/molis-work-app-local-host';
 import { seedDemoBoard } from '@molis-ai/molis-work-app-local-host';
 import type { ScheduleWakeupControl } from '@molis-ai/molis-work-contracts/services/scheduler';
 import { wakeupInstallation } from './fixtures/scheduler-owner.js';
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
-import { SCHEDULER_SCHEMA_SQL } from "@molis-ai/molis-work-service-scheduler";
+import { SCHEDULE_JOBS_SCHEMA_SQL as SCHEDULER_SCHEMA_SQL } from "@molis-ai/molis-work-plugin-schedule";
 
 // Scheduling a job puts the shared label separator into its stored title, through the platform's words: the process needs
 // the Host's text context installed, as a running Host has it (a direct store call has no page scope).
@@ -23,15 +23,16 @@ installHostUiText();
 const at = '2026-09-28T00:00:00.000Z', DAY = 86_400_000;
 const identity = { projectId: 'p', pluginId: 'ba42ea7e-04b9-4a39-bb1d-9b13052c9de8', installationId: 'installed' };
 const installation = (generation = 'first'): PluginInstanceRecord => ({ install_id: identity.installationId, plugin_id: identity.pluginId,
-  installation_generation: generation, version: '1.0.0', publisher_id: 'test', publisher_signature: 'test', manifest_digest: 'test', deployment: 'local',
-  selected_entrypoint: './plugin.mjs', grants: ['storage:private'], execution: 'sandbox', publisher_trust: 'unsigned', state: 'running', recovery_count: 0,
+  installation_generation: generation, publisher_id: 'test', manifest_digest: 'test', deployment: 'local',
+  selected_entrypoint: './plugin.mjs', grants: ['storage:private'], execution: 'sandbox', state: 'running', recovery_count: 0,
   last_error_code: null, installed_at: at, updated_at: at, uninstalled_at: null, retain_private_data: false });
-const descriptor = (generation = 'first') => ({ installationId: identity.installationId, generation, title: '定时笔记', version: '1.0.0', operations: [{ id: 'summarize', description: '汇总' }] });
+const descriptor = () => ({ installationId: identity.installationId, title: '定时笔记', operations: [{ id: 'summarize', description: '汇总' }] });
 
 /** Domain state-machine fixture: production stores/reconciliation/leases, an external executor and a transactional delivery sink. */
 async function harness(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), 'schedule-operations-')), path = join(home, 'project.db'); seedDemoBoard(path, identity.projectId);
   const store = new LocalProjectDatabase(path), clock = { now: new Date(at) }, wake = wakeupInstallation(SCHEDULE_PLUGIN_ID);
+  store.db.exec(SCHEDULE_DATABASE.schema);
   store.db.exec('CREATE TABLE schedule_test_deliveries(summary TEXT, url TEXT)');
   // A Home-less library's installation is kept in the install store beside it (batch 109), as its platform keeps it.
   const repository = pluginInstallRecords(store.db);
@@ -41,7 +42,7 @@ async function harness(t: TestContext) {
   // The action prepares its occurrence itself, as Schedule's own wakeup action does, then runs it.
   wake.action(SCHEDULE_OPERATION_WAKEUP, async (input, control) => { prepareScheduledOperation(store.db, input); return runScheduledOperation(store.db, input, control, {
     now: () => clock.now,
-    currentInstallation: run => { const record = repository.get(run.installationId!); return !!record && record.state !== 'uninstalled' && record.plugin_id === run.pluginId && record.installation_generation === run.installationGeneration; },
+    currentInstallation: run => repository.list().filter(record => record.plugin_id === run.pluginId && record.state === 'running').length === 1,
     executor: run => {
       const captured = executor;
       return captured ? { signal: captured.controller.signal, beforeEffect: () => captured.controller.signal.throwIfAborted(), invoke: current => captured.port.call(run, current) } : null;
@@ -51,7 +52,7 @@ async function harness(t: TestContext) {
   const base = wake.scheduler(store.db, { now: () => clock.now });
   const schedule = { ...base, async tick() { reconcileScheduledOperations(store.db, base); const result = await base.tick(); reconcileScheduledOperations(store.db, base); return result; } };
   t.after(async () => { executor?.controller.abort(); await base.close(); store.close(); await rm(home, { recursive: true, force: true }); });
-  const describe = () => descriptor(repository.get(identity.installationId)!.installation_generation);
+  const describe = () => descriptor();
   const options = { db: store.db, projectId: identity.projectId, schedule, describe, now: () => clock.now.getTime(), link: () => '/original-plugin' };
   const operations = createScheduledOperations(options);
   const get = (id: string) => getScheduledOperation(store.db, id)!;
@@ -102,10 +103,11 @@ test('an explicit failure is failed, and an unknown outcome stops future cadence
   await h.schedule.tick(); h.clock.now = new Date(Date.parse(at) + 2 * DAY); await h.schedule.tick();
   assert.equal(calls, 2); assert.equal(h.get(uncertain).state, 'needs_review'); assert.equal(h.occurrences(uncertain)[0]?.state, 'unknown');
   assert.equal(h.inbox().length, 1, 'unknown is not fabricated into an ordinary failure');
-  assert.throws(() => setScheduledOperationEnabled(h.store.db, h.schedule, h.get(uncertain).jobId, true), /结果未知/);
+  assert.deepEqual(h.get(uncertain).detail?.code, 'result_unknown', 'the run keeps why it waits as a code, not a sentence');
+  assert.throws(() => setScheduledOperationEnabled(h.store.db, h.schedule, h.get(uncertain).jobId, true), { text_key: 'schedule.error.operation-confirm-first' });
 });
 
-for (const revoke of ['pause', 'cancel', 'reinstall', 'replace-caller', 'lease-expired'] as const) test(`scheduled ${revoke} refuses a late result and any late Inbox effect`, async t => {
+for (const revoke of ['pause', 'cancel', 'disable', 'replace-caller', 'lease-expired'] as const) test(`scheduled ${revoke} refuses a late result and any late Inbox effect`, async t => {
   const h = await harness(t), released = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>();
   let calls = 0;
   const id = h.operations.add(identity, { at, operation: 'summarize', repeat: 'daily', inbox: true }).scheduleId, jobId = h.get(id).jobId;
@@ -116,7 +118,7 @@ for (const revoke of ['pause', 'cancel', 'reinstall', 'replace-caller', 'lease-e
   try {
     if (revoke === 'pause') setScheduledOperationEnabled(h.store.db, h.schedule, jobId, false);
     if (revoke === 'cancel') h.operations.cancel(identity, { scheduleId: id });
-    if (revoke === 'reinstall') h.repository.save(installation('replacement'));
+    if (revoke === 'disable') h.repository.save({ ...installation(), state: 'disabled' });
     if (revoke === 'lease-expired') h.clock.now = new Date(Date.parse(at) + 30_000);
     if (revoke === 'replace-caller') {
       t.after(h.bind({ describe: () => descriptor(), async call() { assert.fail('replacement must not replay'); } }));
@@ -130,22 +132,22 @@ for (const revoke of ['pause', 'cancel', 'reinstall', 'replace-caller', 'lease-e
   assert.equal(calls, 1, 'unknown external results must not be automatically replayed');
 });
 
-test('installation generation, Home isolation, quotas and real write failures guard the whole schedule transaction', async t => {
+test('Decision 70: same plugin UUID keeps ownership across reinstall; Home isolation, quotas and real write failures guard the whole schedule transaction', async t => {
   const h = await harness(t), other = await harness(t);
   h.store.db.exec("CREATE TRIGGER reject_plan BEFORE INSERT ON schedule_operations BEGIN SELECT RAISE(ABORT, 'plan-write-failed'); END");
   assert.throws(() => h.operations.add(identity, { at, operation: 'summarize' }), /plan-write-failed/);
   assert.equal(h.schedule.list().length, 0); h.store.db.exec('DROP TRIGGER reject_plan');
   const old = h.operations.add(identity, { at, operation: 'summarize' });
   assert.deepEqual(other.operations.cancel(identity, old), { cancelled: false });
+  // Reinstall generation change for the same plugin UUID keeps ownership without needs_confirmation.
   h.repository.save(installation('replacement'));
-  assert.deepEqual(h.operations.cancel(identity, old), { cancelled: false });
-  await h.schedule.tick(); assert.equal(h.get(old.scheduleId).state, 'needs_confirmation');
+  assert.deepEqual(h.operations.cancel(identity, old), { cancelled: true });
   const current = Array.from({ length: 20 }, () => h.operations.add(identity, { at, operation: 'summarize' }));
   assert.throws(() => h.operations.add(identity, { at, operation: 'summarize' }), /太多/);
   const broken = createScheduledOperations({ ...h.options, schedule: { ...h.schedule, cancel(id, owner) { h.schedule.cancel(id, owner); throw new Error('cancel-failed'); } } });
   assert.throws(() => broken.cancel(identity, current[0]!), /cancel-failed/);
   assert.ok(h.schedule.get(h.get(current[0]!.scheduleId).jobId));
-  assert.equal(h.operations.cancelInstallation(identity.pluginId, identity.installationId), 21);
+  assert.equal(h.operations.cancelInstallation(identity.pluginId, identity.installationId), 20);
   assert.equal(h.schedule.list().length, 0); assert.equal(listScheduledOperations(h.store.db).length, 0);
 });
 
@@ -201,41 +203,24 @@ for (const mode of ['before-dispatch', 'after-dispatch', 'after-commit'] as cons
   assert.equal(listScheduledOperationOccurrences(reopened.db, id)[0]?.state, mode === 'after-dispatch' ? 'unknown' : 'succeeded');
 });
 
-test('review rechecks installation and operation history, rolls back failed recovery and resumes the original queue with its receipt', async t => {
+test('Decision 70: disabled plugin waits as plugin_unavailable without locking into needs_confirmation; same-UUID reinstall runs seamlessly', async t => {
   const h = await harness(t), id = h.operations.add(identity, { at, operation: 'summarize', input: { text: 'original' }, inbox: true, repeat: 'daily' }).scheduleId;
   const job = h.schedule.get(h.get(id).jobId)!;
-  // The plugin is reinstalled before the first run: the operation waits for the person to hand it to the new installation.
-  h.repository.save(installation('second'));
+  let calls = 0;
+  t.after(h.bind({ describe: () => descriptor(), async call() { calls++; return { state: 'succeeded', value: 'restored' }; } }));
+  // C-09: disabled plugin must not run, and the operation remains enabled (no needs_confirmation lock).
+  h.repository.save({ ...installation('first'), state: 'disabled' });
   await h.schedule.tick();
-  assert.equal(h.get(id).state, 'needs_confirmation'); assert.equal(h.schedule.get(job.job_id)?.enabled, false);
-  const replacement = { ...descriptor('third'), installationId: 'replacement', publisher: 'test' };
-  let target: typeof replacement | null = { ...descriptor('second'), publisher: 'test' }, calls = 0;
-  const manage = createScheduledOperationManagement({ db: h.store.db, schedule: h.schedule, currentInstallation: () => target, now: () => h.clock.now });
-  const input = { operation_id: manage.list()[0]!.id, decision: 'resume' as const };
-  const row = () => h.store.db.prepare('SELECT * FROM schedule_operations WHERE id = ?').get(id);
-  const held = row(), paused = h.schedule.get(job.job_id); assert.ok(held);
-  target = null;
-  assert.throws(() => manage.recover(input), /安装并启用/);
-  assert.deepEqual(row(), held);
-  assert.deepEqual(h.schedule.get(job.job_id), paused);
+  assert.equal(calls, 0);
+  assert.equal(h.get(id).state, 'enabled');
+  assert.equal(h.schedule.get(job.job_id)?.last_wakeup?.status, 'plugin_unavailable');
+  // Reinstalled under a new generation with the same UUID: runs seamlessly without re-confirmation.
   h.repository.save({ ...installation('second'), state: 'uninstalled' });
-  h.repository.save({ ...installation('third'), install_id: replacement.installationId });
-  target = replacement;
-  const broken = createScheduledOperationManagement({ db: h.store.db, currentInstallation: () => target,
-    schedule: { ...h.schedule, register(value) { h.schedule.register(value); throw new Error('recovery-write-failed'); } } });
-  assert.throws(() => broken.recover(input), /recovery-write-failed/);
-  assert.equal(h.get(id).state, 'needs_confirmation'); assert.equal(h.schedule.get(job.job_id)?.enabled, false);
-  manage.recover(input);
-  assert.deepEqual([h.get(id).installationId, h.get(id).installationGeneration], [replacement.installationId, replacement.generation]); assert.equal(h.get(id).link, '/original-plugin');
-  assert.equal(h.schedule.get(job.job_id)?.next_due_at, at);
-  assert.equal(manage.recover(input).state, 'enabled', 'a duplicate submission changes nothing');
-  assert.equal(h.schedule.get(job.job_id)?.next_due_at, at);
-  t.after(h.bind({ describe: () => replacement, async call() { calls++; return { state: 'succeeded', value: 'restored' }; } }));
-  await h.schedule.tick(); assert.equal(calls, 1);
-  const receipt = h.schedule.get(job.job_id)?.last_wakeup;
-  setScheduledOperationEnabled(h.store.db, h.schedule, job.job_id, false);
-  assert.equal(manage.recover(input).state, 'paused', 'a late confirmation leaves the later pause');
-  assert.deepEqual(h.schedule.get(job.job_id)?.last_wakeup, receipt); assert.equal(h.schedule.get(job.job_id)?.enabled, false);
+  h.repository.save({ ...installation('third'), install_id: 'replacement', state: 'running' });
+  await h.schedule.tick();
+  assert.equal(calls, 1);
+  assert.equal(h.get(id).link, '/original-plugin');
+  assert.equal(h.inbox().length, 1);
 });
 
 for (const decision of ['retry', 'skip'] as const) test(`review ${decision} of an unknown call is explicit, preserves history, and never dispatches during confirmation`, async t => {
@@ -247,7 +232,6 @@ for (const decision of ['retry', 'skip'] as const) test(`review ${decision} of a
   await h.schedule.tick();
   const manage = h.manage();
   const input = { operation_id: id, decision };
-  assert.throws(() => manage.recover({ ...input, decision: 'resume' }), /明确选择/);
   // Another project's operations are in its own partition's file (batch 109-1); in this one an id it does not hold is refused.
   assert.throws(() => manage.recover({ ...input, operation_id: 'another-board-operation' }), /不存在/);
   manage.recover(input); assert.equal(calls, 1);
@@ -258,7 +242,7 @@ for (const decision of ['retry', 'skip'] as const) test(`review ${decision} of a
   assert.equal(calls, decision === 'retry' ? 2 : 1);
   assert.equal(h.get(id).state, 'completed');
   assert.equal(h.occurrences(id)[0]?.state, decision === 'retry' ? 'succeeded' : 'skipped');
-  assert.deepEqual(h.occurrences(id)[0]?.decisions, [{ decision, at, previousDetail: 'response lost' }]);
+  assert.deepEqual(h.occurrences(id)[0]?.decisions, [{ decision, at, previousDetail: { code: 'result', result: 'response lost' } }]);
   assert.equal(h.inbox().length, decision === 'retry' ? 1 : 0);
 });
 
@@ -271,7 +255,6 @@ test('skipping an unknown interval keeps its original anchor and advances beyond
   const input = { operation_id: manage.list()[0]!.id, decision: 'skip' as const };
   h.repository.save(installation('second'));
   manage.recover(input);
-  assert.equal(h.get(id).installationGeneration, 'second');
   assert.equal(h.schedule.get(h.get(id).jobId)?.next_due_at, '2026-10-02T00:00:00.000Z');
   await h.schedule.tick(); assert.equal(calls, 1);
 });
@@ -280,7 +263,7 @@ test('skipping an unknown interval keeps its original anchor and advances beyond
 function jobTitles(t: TestContext) {
   const db = openTestSqlite(':memory:'), now = Date.parse(at);
   db.exec(SCHEDULER_SCHEMA_SQL);
-  db.exec(SCHEDULE_PROJECT_DATABASE.schema);
+  db.exec(SCHEDULE_DATABASE.schema);
   const wake = wakeupInstallation(SCHEDULE_PLUGIN_ID);
   wake.action(SCHEDULE_REMINDER_WAKEUP, async () => {});
   wake.action(SCHEDULE_OPERATION_WAKEUP, async () => {});
@@ -288,7 +271,7 @@ function jobTitles(t: TestContext) {
   t.after(async () => { await schedule.close(); db.close(); });
   let plugin = { title: '定时笔记', description: '汇总' };
   const reminders = createScheduleReminders({ db, projectId: identity.projectId, schedule, now: () => now,
-    describe: () => ({ title: plugin.title, link: '/original-plugin', generation: 'first' }) });
+    describe: () => ({ title: plugin.title, link: '/original-plugin' }) });
   const operations = createScheduledOperations({ db, projectId: identity.projectId, schedule, now: () => now, link: () => '/original-plugin',
     describe: () => ({ ...descriptor(), title: plugin.title, operations: [{ id: 'summarize', description: plugin.description }] }) });
   return {
@@ -300,19 +283,15 @@ function jobTitles(t: TestContext) {
   };
 }
 
-test('a reminder names its job after at most 120 UTF-16 units of its text, never half a character (RAC-1675)', t => {
+test('a reminder names its job by its whole text, however long (decision 91, RAC-1675)', t => {
   const titles = jobTitles(t);
-  assert.equal(titles.reminder('提'.repeat(150)), '提'.repeat(120), 'a long text still names the job with 120 units');
-  // 'a' and 99 emoji are 199 units, which reminders take; unit 120 is the first half of the 60th emoji.
-  assert.equal(titles.reminder('a' + '😀'.repeat(99)), 'a' + '😀'.repeat(59), 'a cut inside an emoji leaves the whole emoji out');
+  const text = '提'.repeat(500) + '\n' + '😀'.repeat(300);
+  assert.equal(titles.reminder(text), text);
 });
 
-test('a timed operation names its job after at most 120 UTF-16 units of 「plugin：operation」, never half a character, so the Scheduler takes it (RAC-1676)', t => {
+test('a timed operation names its job by the whole 「plugin：operation」, however long (decision 91, RAC-1676)', t => {
   const titles = jobTitles(t);
-  assert.equal(titles.operation('提'.repeat(130), '汇总'), '提'.repeat(120), 'a long plugin name still names the job with 120 units');
-  // Neither the plugin name nor the operation's description has a limit: 150 emoji are 300 units, and 120 characters of
-  // them would be 240, past the 200 the Scheduler takes.
-  assert.equal(titles.operation('定时笔记', '😀'.repeat(150)), '定时笔记：' + '😀'.repeat(57), 'a cut inside an emoji leaves the whole emoji out');
+  assert.equal(titles.operation('提'.repeat(300), '😀'.repeat(300)), '提'.repeat(300) + '：' + '😀'.repeat(300));
 });
 
 test('a timed operation whose result has no text keeps the first 2000 characters of its JSON, never half a character (RAC-1804)', async t => {
@@ -322,6 +301,6 @@ test('a timed operation whose result has no text keeps the first 2000 characters
   t.after(h.bind({ describe: () => descriptor(), async call() { return { state: 'succeeded', value: { names: ['🟢'.repeat(2000)] } }; } }));
   await h.schedule.tick();
   const text = '{"names":["' + '🟢'.repeat(1989);
-  assert.equal(h.occurrences(id)[0]?.detail, text, 'the occurrence keeps the first 2000 characters of the JSON');
+  assert.deepEqual(h.occurrences(id)[0]?.detail, { code: 'result', result: text }, 'the occurrence keeps the first 2000 characters of the JSON');
   assert.deepEqual(h.inbox().map(item => item.summary), [text], 'the delivered text is the same');
 });

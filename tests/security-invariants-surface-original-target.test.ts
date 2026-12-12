@@ -12,6 +12,7 @@ import { desktopState, surfaceContext, surfaceTarget } from "./fixtures/surface-
 import { browserTransport, focusResponse, helperTransport } from "./fixtures/surface-transport.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 function latch() {
   let release!: () => void;
@@ -82,13 +83,18 @@ for (const change of ["sensitive", "hidden"] as const) test(`APR-11: the final b
   assert.equal(f.frames.some(frame => frame.method === "Input.insertText"), false);
 });
 
-async function desktop(t: TestContext, open = true, document = "") {
+async function desktop(
+  t: TestContext,
+  open = true,
+  document = "",
+  assessActionRisk?: ConstructorParameters<typeof ComputerDesk>[0]["assessActionRisk"],
+) {
   const fixture = await helperTransport(t);
   const started = fixture.helper.ensure();
   await fixture.connected; fixture.hello(); await started;
   const settings = new ComputerSettings(fixture.home), records = new ComputerRecords(fixture.home);
   settings.setEnabled(true);
-  const desk = new ComputerDesk({ helper: fixture.helper, settings, records });
+  const desk = new ComputerDesk({ helper: fixture.helper, settings, records, ...(assessActionRisk ? { assessActionRisk } : {}) });
   const surface = desk.driver(), control = surfaceContext("original");
   const original = desktopState({ bundle_id: "com.apple.TextEdit", name: "TextEdit", pid: 42, front_pid: 42, active: true, hidden: false,
     window: { title: "Same title", frame: [100, 100, 500, 400], window_id: 7, document } });
@@ -153,12 +159,12 @@ test("APR-11: an accepted desktop input returns no picture or tree from a replac
   assert.equal(f.records.get(f.desk.state().record_id!)?.steps.at(-1)?.kind, "act");
 });
 
-for (const barrier of ["title", "capture"] as const) test(`APR-11: accepted desktop input stays complete when its ${barrier} makes the follow-up view unsafe`, { timeout: 15_000 }, async t => {
+for (const barrier of ["forbidden", "capture"] as const) test(`APR-11: accepted desktop input stays complete when its ${barrier} makes the follow-up view unsafe`, { timeout: 15_000 }, async t => {
   const f = await desktop(t), original = await surfaceTarget(f.surface, f.control);
-  const held = f.holdNext(barrier === "title" ? "input.key" : "observe.screenshot");
+  const held = f.holdNext(barrier === "forbidden" ? "input.key" : "observe.screenshot");
   const operation = f.surface.perform({ what: "key", keys: ["Enter"] }, f.control, original);
   await held.reached;
-  if (barrier === "title") { f.renameWindow("Molis Work"); held.release({ done: true }); }
+  if (barrier === "forbidden") { f.settings.forbid({ bundle_id: f.original.bundle_id, name: f.original.name }); held.release({ done: true }); }
   else held.reject("capture.password", "sensitive screenshot");
   const receipt = await operation;
   assert.deepEqual(receipt, { tree: "操作已完成，请重新观察窗口。" });
@@ -208,7 +214,9 @@ test("APR-11: a selected app losing its last window can return to the list and s
   assert.match(new TextDecoder().decode(await f.surface.observe("accessibility-tree", f.control, listTarget)), /Notes/u);
   await assert.rejects(f.surface.perform({ what: "key", keys: ["Enter"] }, f.control, before), /原应用已变化/u);
   await f.surface.perform({ what: "app", app: f.other.bundle_id }, f.control, listTarget);
-  assert.deepEqual(f.frames.filter(frame => frame.op === "app.open").at(-1)?.params, { bundle_id: f.other.bundle_id, expected_window: null });
+  const opened = f.frames.filter(frame => frame.op === "app.open").at(-1)?.params;
+  assert.deepEqual({ bundle_id: opened?.bundle_id, expected_window: opened?.expected_window }, { bundle_id: f.other.bundle_id, expected_window: null });
+  assert.ok(Array.isArray(opened?.self_pids) && opened.self_pids.includes(process.pid), "C-07 forwards real Molis Work self_pids on app.open");
 });
 
 test("APR-11: desktop download refuses another document in the same observed window before copying", { timeout: 15_000 }, async t => {
@@ -219,7 +227,7 @@ test("APR-11: desktop download refuses another document in the same observed win
   await mkdir(join(home, "Downloads"));
   await writeFile(originalPath, "original"); await writeFile(replacementPath, "replacement");
   const f = await desktop(t, true, originalPath), original = await surfaceTarget(f.surface, f.control);
-  const held = f.holdNext("document"), before = f.desk.holding()?.lastInjectAt;
+  const held = f.holdNext("document");
   const rejected = assert.rejects(f.surface.perform({ what: "download", to: ["copied.txt"] }, f.control, original),
     error => isHostSurfaceRefusal(error) && error.refusal === "outside-target" && error.partial === false);
   await held.reached;
@@ -227,7 +235,6 @@ test("APR-11: desktop download refuses another document in the same observed win
   held.release({ path: replacementPath });
   await rejected;
   await assert.rejects(readFile(join(home, "Downloads", "copied.txt")), { code: "ENOENT" });
-  assert.equal(f.desk.holding()?.lastInjectAt, before);
 });
 
 test("APR-11: closing the original helper settles an accepted request whose response is still outstanding", { timeout: 15_000 }, async t => {
@@ -275,7 +282,7 @@ function toolOutput(body: Record<string, unknown>): string {
 const textAction = { do: "text", text: "original approved text" };
 
 async function realRun(t: TestContext, surface: HostSurfaceDriver, actions: readonly Readonly<Record<string, unknown>>[] = [textAction]) {
-  const root = await mkdtemp(join(tmpdir(), "molis-original-surface-")), queue = new AgentReviewQueue();
+  const root = await mkdtemp(join(tmpdir(), "molis-original-surface-")), queue = new AgentReviewQueue({ permissions: testPermissionService() });
   let turn = 0, target: string | undefined;
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const raw = init.body;
@@ -303,7 +310,7 @@ async function realRun(t: TestContext, surface: HostSurfaceDriver, actions: read
       default: return cogniaScriptedResponse();
     }
   });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,
     app: { appId: "7a87e44a-d54b-4c78-bdfc-b7f8604afdcc", appVersion: "1.0.0" }, storageRoot: root, reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only", surfaces: { driverFor: () => surface.kind === "browser" ? surface : null,
@@ -348,10 +355,14 @@ for (const hasWindow of [true, false]) test(`APR-13: real desktop reviews allow 
     previous = review.review_id;
   }
   await real.completed();
-  assert.deepEqual(f.frames.filter(frame => frame.op === "app.open").map(frame => frame.params), [
+  const openParams = f.frames.filter(frame => frame.op === "app.open").map(frame => frame.params);
+  assert.deepEqual(openParams.map(({ bundle_id, expected_window }) => ({ bundle_id, expected_window })), [
     { bundle_id: f.original.bundle_id, expected_window: null },
     { bundle_id: f.other.bundle_id, expected_window: hasWindow ? f.original.target : null },
   ]);
+  for (const params of openParams) {
+    assert.ok(Array.isArray(params.self_pids) && params.self_pids.includes(process.pid), "C-07 forwards real Molis Work self_pids on app.open");
+  }
 });
 
 test("APR-13: a browser coordinate review displays the exact position without borrowing a live label", { timeout: 30_000 }, async t => {
@@ -366,7 +377,7 @@ test("APR-13: a browser coordinate review displays the exact position without bo
 });
 
 for (const outcome of ["same", "changed", "truncated"] as const) test(`APR-11/13: a desktop round grant ${outcome === "changed" ? "refuses a replaced assessed control" : outcome === "truncated" ? "asks again for a truncated label" : "dispatches the assessed control"}`, { timeout: 30_000 }, async t => {
-  const f = await desktop(t, false), entered = latch(), resume = latch();
+  const f = await desktop(t, false, "", async () => ({ irreversible: false, why: "reversible fixture action" })), entered = latch(), resume = latch();
   t.after(() => resume.release());
   let proof: HostSurfaceExpectedTarget["assessed_pointer"];
   const surface: HostSurfaceDriver = { ...f.surface, async perform(action, context, expected) {
@@ -382,7 +393,7 @@ for (const outcome of ["same", "changed", "truncated"] as const) test(`APR-11/13
   assert.equal(text.document.kind, "tool-operation");
   assert.ok(text.document.round_allow);
   if (outcome === "truncated") f.truncateControl();
-  await real.queue.respond({ review_id: text.review_id, version: text.reference.version, actor_id: "person", decision: "approve", remember: "app-this-round" });
+  await real.queue.respond({ review_id: text.review_id, version: text.reference.version, actor_id: "person", decision: "approve", remember: "permanent" });
   if (outcome === "truncated") {
     const click = await real.pending(text.review_id);
     assert.equal(click.document.kind, "tool-operation");

@@ -1,19 +1,22 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import type { IncomingMessage } from "node:http";
 import test, { type TestContext } from "node:test";
-import { hostTextProblems, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
+import { hostTextProblems, pluginPagesFor, runningPluginDirectory, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createProject, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { ISSUES_PAGE, personalIssues } from "./fixtures/issue-browser.js";
 import { openBoardBrowser } from "./fixtures/board-browser.js";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const chrome = sharedGoalChrome();
 import { deferred } from "./fixtures/home-runtime.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
-import { PACKAGE_ACTIONS, newPublisher, signedPackage, withStage } from "./fixtures/code-package.js";
+import { PACKAGE_ACTIONS, packageAuthor, codeBundle, withStage } from "./fixtures/code-package.js";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 test("FSS-33 FSS-35 the first Settings HTML marks the actual language preference", { timeout: 90_000 }, async t => {
-  const b = await openGoalBrowser(t, "empty", undefined, null);
+  const b = await openGoalBrowser(t, "empty", undefined, null, undefined, undefined, { chrome });
   assert.ok(b);
   const standalone = "/settings/appearance";
   const options = "[data-ui-language-options]", documents = new Map<string, string>();
@@ -70,7 +73,7 @@ test("FSS-33 FSS-35 the first Settings HTML marks the actual language preference
   // A normal settings navigation opens inside a project once the Home has one.
   const { project_id } = await createProject(b.web, "Language preference first paint");
   const project = `/projects/${encodeURIComponent(project_id)}/`;
-  const projectAppearance = project + "?desktop=1&settings=appearance";
+  const projectAppearance = project + "?settings=appearance";
   await go(projectAppearance);
   await assertFirstPaint(project, "zh", "explicit", "zh");
   await b.navigate(() => b.click(`${options} a[data-ui-language=system]`));
@@ -154,74 +157,121 @@ function holdIssueOpening(t: TestContext, b: LanguageBrowser) {
 }
 
 test("S-ui-text-page FSS-08 stopping the real plugin during the opening locale batch denies frame config", { timeout: 120_000 }, async t => {
-  const b = await openGoalBrowser(t, "empty", undefined, null); if (!b) return;
+  const b = await openGoalBrowser(t, "empty", undefined, null, undefined, undefined, { chrome }); if (!b) return;
   await personalIssues(b);
   const { entered, finish } = holdIssueOpening(t, b);
   const child = await pluginFrameBrowser(t, b, "issues");
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + ISSUES_PAGE }, b.sessionId));
   await entered.promise;
   await child.waitFor("document.querySelector('meta[name=molis-work-frame-mount]') && typeof t === 'undefined'");
+  const opened = await b.evaluate<string>("document.querySelector('iframe[data-plugin-frame=issues]').parentElement.dataset.pluginPage");
+  assert.ok(opened);
   // The personal space's plugin supervisor withdraws the running instance (Issues is removed from the space) while the actual HTTP scope check
   // is waiting (batch 108: Issues is a partition plugin, no longer a Home one).
-  await b.web.delete(`/api/settings/projects/${PERSONAL_SPACE_PROJECT_ID}/plugins`, { plugin_id: "issues", expected_revision: await projectPluginRevision(b.web, PERSONAL_SPACE_PROJECT_ID) });
+  await b.web.delete(`/api/settings/projects/${PERSONAL_SPACE_PROJECT_ID}/plugins`, { plugin_id: builtinPluginUuid("issues"), expected_revision: await projectPluginRevision(b.web, PERSONAL_SPACE_PROJECT_ID) });
   finish.resolve();
   await b.waitFor("!document.querySelector('iframe[data-plugin-frame=issues]')", 15000);
-  assert.equal(await b.evaluate("document.querySelector('[data-work-surface=issues]').dataset.uiClientState"), "failed", "the frame is denied its config and says so");
+  const batch = `/projects/${PERSONAL_SPACE_PROJECT_ID}/api/ui/locales?locale=zh&page=${encodeURIComponent(opened)}`;
+  assert.equal(await b.evaluate(`molisWorkRequest(${JSON.stringify(batch)}, {control:true}).then(()=>200,error=>error.status)`), 403, "the withdrawn frame's original grant cannot read its config");
 });
 
-// Since batch 06 Coding embeds Git (and Diff) but not the retired Files: its files face is its own and reads through the platform,
-// so Files' words no longer reach its frame.
-test("S-ui-text-page FSS-37 Coding receives only the words of its actual embedded Git instance and its own files face", { timeout: 120_000 }, async t => {
-  const b = await openGoalBrowser(t, "seeded", undefined, null); if (!b) return;
+// C-10 frame isolation: Coding runs strictly in its own srcdoc frame without spliced Git HTML or Git's text pack.
+test("S-ui-text-page FSS-37 C-10 Coding receives only its own text pack and never another plugin's HTML or words", { timeout: 120_000 }, async t => {
+  const b = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome }); if (!b) return;
   const child = await pluginFrameBrowser(t, b, "coding");
   const route = "/projects/" + b.projectId + "/?openPlugin=coding";
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=zh&next=" + encodeURIComponent(route) }, b.sessionId));
   await child.waitFor("typeof t === 'function'", 25000);
-  assert.deepEqual(await child.evaluate("[!!document.querySelector('[data-coding-workbench]'), !!document.querySelector('[data-git-browser]'), !!document.querySelector('[data-coding-files-face]'), !document.querySelector('[data-files-browser]')]"), [true, true, true, true]);
+  assert.deepEqual(await child.evaluate("[!!document.querySelector('[data-coding-workbench]'), !document.querySelector('[data-git-browser]'), !!document.querySelector('[data-coding-files-face]'), !document.querySelector('[data-files-browser]')]"), [true, true, true, true]);
   const words = "[t.text('git.commit.plain'),t.text('coding.files.reading'),t.text('files.reader.copy'),t.text('issues.when.minutes-ago',{count:1})]";
-  assert.deepEqual(await child.evaluate(words), ["提交", "正在读取…", "这句话暂时显示不了", "这句话暂时显示不了"]);
+  assert.deepEqual(await child.evaluate(words), ["这句话暂时显示不了", "正在读取…", "这句话暂时显示不了", "这句话暂时显示不了"]);
   await chooseEnglishInSettings(t, b);
   // Rule 93: the frame loads again. Its new document is English as served, before its client has put the words (`t`) in place
   // and connected; on a slow machine that is a while, so the words are read once the client is there, as they were at first.
   await child.waitFor("document.documentElement.lang === 'en' && typeof t === 'function'", 25000);
   await child.clientReady(25000);
-  assert.deepEqual(await child.evaluate(words), ["Commit", "Reading…", "This text cannot be shown right now", "This text cannot be shown right now"]);
+  assert.deepEqual(await child.evaluate(words), ["This text cannot be shown right now", "Reading…", "This text cannot be shown right now", "This text cannot be shown right now"]);
   await child.evaluate("document.querySelector('[data-coding-face=files]').click()");
-  await child.waitFor("!document.querySelector('[data-git-browser]').hidden && !document.querySelector('[data-git-refresh]').disabled && !document.querySelector('[data-coding-files-face]').hidden");
+  await child.waitFor("!document.querySelector('[data-coding-files-face]').hidden");
   await b.evaluate(`(() => {
     const transport = window.molisWorkUiTransport;
     window.finishCompanionReads = [];
     window.molisWorkUiTransport = (url, init) => {
-      if (new URL(url).pathname.endsWith("/api/host/plugin-page-actions") && ["git.state", "projects.workspace.files.read"].includes(JSON.parse(init.body).reference?.capability_id)) {
+      if (new URL(url).pathname.endsWith("/api/host/plugin-page-actions") && JSON.parse(init.body).reference?.capability_id === "projects.workspace.files.read") {
         return new Promise(resolve => window.finishCompanionReads.push(() => resolve(transport(url, init))));
       }
       return transport(url, init);
     };
   })()`);
   try {
-    await child.evaluate("document.querySelector('[data-git-refresh]').click(); document.querySelector('[data-coding-files-refresh]').click()");
-    await b.waitFor("finishCompanionReads.length >= 2");
-    assert.deepEqual(await child.evaluate("[document.querySelector('[data-git-status]').textContent, document.querySelector('[data-coding-files-status]').textContent]"),
-      ["Reading Git…", "Reading…"], "the actual Git client and Coding's files face consume their own words");
+    await child.evaluate("document.querySelector('[data-coding-files-refresh]').click()");
+    await b.waitFor("finishCompanionReads.length >= 1");
+    assert.equal(await child.evaluate("document.querySelector('[data-coding-files-status]').textContent"),
+      "Reading…", "Coding's own files face consumes Coding's own words");
   } finally { await b.evaluate("finishCompanionReads.splice(0).forEach(finish => finish())"); }
 });
 
-test("FSS-20 FSS-37 the Workbench and its inline Goals load again together in the chosen language", { timeout: 120_000 }, async t => {
-  const b = await openGoalBrowser(t, "seeded", undefined, null); if (!b) return;
+test("language save holds editors until reload, recovers on failure and stays blocked during account changes", { timeout: 90_000 }, async t => {
+  const b = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome }); if (!b) return;
+  // Delay the first write below the request gate so the real session, settings and retry paths all run.
+  await b.command("Page.addScriptToEvaluateOnNewDocument", { source: `{
+    const send = window.fetch.bind(window);
+    window.localeCalls = [];
+    window.fetch = (url, options) => {
+      if (new URL(url, location.href).pathname === '/api/ui/locale') {
+        localeCalls.push(options.method);
+        if (options.method === 'POST' && !window.refuseLocale)
+          return new Promise(resolve => { window.refuseLocale = () => resolve(Response.json({}, {status: 503})); });
+      }
+      return send(url, options);
+    };
+  }` }, b.sessionId);
+  const path = "/projects/" + b.projectId + "/?settings=appearance";
+  await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=zh&next=" + encodeURIComponent(path) }, b.sessionId));
+  const control = "[data-ui-language-options] a[data-ui-language=en]";
+  await b.waitFor(`document.querySelector('${control}')?.checkVisibility()`);
+  await b.click(control);
+  await b.waitFor("typeof window.refuseLocale === 'function'");
+  const locked = `!!document.querySelector('${control}').closest('[inert]')`;
+  assert.equal(await b.evaluate(locked), true);
+  await b.evaluate("refuseLocale()");
+  await b.waitFor("document.querySelector('[data-ui-language-status] button')");
+  assert.equal(await b.evaluate(locked), false);
+  assert.deepEqual(await b.evaluate("localeCalls"), ["POST", "GET"]);
+  for (const purpose of ["switch", "logout"]) {
+    assert.equal(await b.evaluate(`(async () => {
+      await molisWorkAccountTransition.prepare('${purpose}');
+      try { await molisWorkRequest('/api/ui/locale', { body: { preference: 'en' } }); return false; }
+      catch { return true; }
+      finally { molisWorkAccountTransition.resume(); }
+    })()`), true);
+  }
+  assert.deepEqual(await b.evaluate("localeCalls"), ["POST", "GET"]);
+  await b.navigate(() => b.click("[data-ui-language-status] button"));
+  assert.equal(await b.evaluate("document.documentElement.lang"), "en");
+});
+
+test("FSS-20 FSS-37 the Workbench and its Goals frame load again together in the chosen language", { timeout: 120_000 }, async t => {
+  const b = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome }); if (!b) return;
   const problemsBefore = new Set(hostTextProblems());
   const route = "/projects/" + b.projectId + "/?openPlugin=goals";
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=zh&next=" + encodeURIComponent(route) }, b.sessionId));
-  await b.waitFor("typeof t === 'function' && document.querySelector('[data-open-create] span')");
+  await b.waitFor("typeof t === 'function'");
+  await b.goals.clientReady(25000);
+  await b.goals.waitFor("typeof t === 'function' && document.querySelector('[data-open-create] span')", 25000);
   const projection = await b.evaluate("JSON.parse(document.querySelector('script[data-ui-page-text]')?.textContent || '[]').map(row => [row.slot,row.packs.map(pack => pack.owner)])");
-  assert.deepEqual(projection, [["project:goals", ["1bb0edb2-133e-4ec8-a8aa-f6461b1ba891"]], ["mainline:receive", ["system.shelf"]]]);
+  assert.deepEqual(projection, [["mainline:receive", ["system.shelf"]]]);
   const stationKeys = await b.evaluate("JSON.parse(document.querySelector('script[data-ui-page-text]').textContent).find(row => row.slot === 'mainline:receive').packs.flatMap(pack => Object.keys(pack.messages))");
   assert.deepEqual(stationKeys, ["shelf.directory.name"], "the placement menu receives only the station title");
-  assert.equal(await b.evaluate("t.text('goals.tree-ui.new-goal')"), "新建目标");
+  assert.equal(await b.goals.evaluate("t.text('goals.tree-ui.new-goal')"), "新建目标");
+  assert.equal(await b.evaluate("t.text('goals.tree-ui.new-goal')"), "这句话暂时显示不了", "Goals' opaque client words do not enter the shell");
   assert.equal(await b.evaluate("t.text('git.commit.plain')"), "这句话暂时显示不了", "an opaque client's words do not enter the shell");
   await chooseEnglishInSettings(t, b);
-  await b.waitFor("document.documentElement.lang === 'en' && typeof t === 'function' && document.querySelector('[data-open-create] span')", 25000);
+  await b.waitFor("document.documentElement?.lang === 'en' && typeof t === 'function'", 25000);
+  await b.goals.waitFor("document.documentElement?.lang === 'en' && typeof t === 'function' && document.querySelector('[data-open-create] span')", 25000);
+  await b.goals.clientReady(25000);
   assert.equal(await b.evaluate<string>("document.body.dataset.desktopSurface"), "goals", "the Workbench loads again where it was");
-  assert.deepEqual(await b.evaluate("[t.text('goals.tree-ui.new-goal'), document.querySelector('[data-open-create] span').textContent.trim()]"), ["New Goal", "New Goal"]);
+  assert.deepEqual(await b.goals.evaluate("[t.text('goals.tree-ui.new-goal'), document.querySelector('[data-open-create] span').textContent.trim()]"), ["New Goal", "New Goal"]);
   assert.deepEqual([...new Set(hostTextProblems().filter(problem => !problemsBefore.has(problem)).map(problem => problem.key ?? problem.code))], [], "the real Host rendered every visible owner without missing text");
 });
 
@@ -273,8 +323,8 @@ const literalExcerpt = "  原文 {{reference}} <保留>  ";
  * `locales/<tag>.json` under its `text_prefix`, except the region's label and the heading's description, which keep a literal text. Its
  * list opens a record detail; a record carries the visibility the form chose.
  */
-function readingNotesPackage(publisher: ReturnType<typeof newPublisher>, pluginId: string) {
-  const P = "reading-notes", add = { capability_id: PACKAGE_ACTIONS.add, version: 1 }, list = { capability_id: PACKAGE_ACTIONS.list, version: 1 };
+function readingNotesPackage(publisher: ReturnType<typeof packageAuthor>, pluginId: string) {
+  const P = "reading-notes", add = { capability_id: PACKAGE_ACTIONS.add }, list = { capability_id: PACKAGE_ACTIONS.list };
   const client = `const P = ${JSON.stringify(P)}, ADD = ${JSON.stringify(add)}, LIST = ${JSON.stringify(list)}, LITERAL = ${JSON.stringify(literalExcerpt)};
 export default host => {
   const make = (tag, attributes = {}, ...children) => { const node = document.createElement(tag);
@@ -302,7 +352,7 @@ export default host => {
     en: { name: "Reading notes", title: "Reading notes", submit: "Save excerpt", "text-label": "Excerpt text", "text-hint": "Keep the quotation", "access-personal": "Personal",
       "access-team": "Team", "visibility-personal": "Visibility · Personal", "visibility-team": "Visibility · Team" },
   };
-  return signedPackage(publisher, (files, manifest) => {
+  return codeBundle(publisher, (files, manifest) => {
     withStage(files, manifest);
     files[PLUGIN_PACKAGE_FILES.client] = client;
     for (const [locale, messages] of Object.entries(words)) files[PLUGIN_PACKAGE_FILES.locales + "/" + locale + ".json"] = JSON.stringify({ format_version: 1, owner: pluginId, locale,
@@ -319,12 +369,12 @@ export default host => {
   }, { pluginId, name: words.zh.name });
 }
 
-test("FSS-20 FSS-38 FSS-74 an installed code package loads again in the chosen language and keeps its record data", { timeout: 120_000, skip: process.platform !== "darwin" }, async t => {
+test("FSS-20 FSS-38 FSS-74 an installed code package loads again in the chosen language and keeps its record data", { timeout: 120_000 }, async t => {
   const problemsBefore = new Set(hostTextProblems());
-  const plugin = (await import("node:crypto")).randomUUID(), bundle = readingNotesPackage(newPublisher(), plugin);
+  const plugin = (await import("node:crypto")).randomUUID(), bundle = readingNotesPackage(packageAuthor(), plugin);
   // The workbench opens an installed package's stage under its plugin UUID.
   const surface = plugin;
-  const b = await openGoalBrowser(t, "user", undefined, null); if (!b) return;
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome }); if (!b) return;
   const prefix = "/projects/" + b.projectId, source = prefix + "/plugins/" + plugin + "?frame=workbench";
   const child = await pluginFrameBrowser(t, b, surface);
   await b.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] }, b.sessionId);
@@ -335,6 +385,11 @@ test("FSS-20 FSS-38 FSS-74 an installed code package loads again in the chosen l
     const pending=await molisWorkRequest(${JSON.stringify(prefix + "/api/plugin-trust/install/preview")},{body:{bundle}});
     await molisWorkRequest(${JSON.stringify(prefix + "/api/plugin-trust/install/confirm")},{body:{preview_id:pending.preview_id,consent:true}});
   })()`);
+  // FSS-20 / A5: a listed package can lack a running page. The retained installation still owns its directory words.
+  const [beforeActivation] = runWithLocale("en", () => runningPluginDirectory({
+    enabledPluginIds: () => [plugin], state: () => ({ status: "installed" }), manifest: () => undefined,
+  }, b.homeDirectory));
+  assert.equal(beforeActivation?.name, "Reading notes");
   const noProof = await b.evaluate<number>(`fetch(${JSON.stringify(source)}, {headers:{accept:"application/json"}}).then(response=>response.status)`);
   assert.ok(noProof >= 400, "a credentialless projection cannot mint a page grant");
   await navigate(prefix + "/?openSurface=" + encodeURIComponent(surface));
@@ -355,7 +410,7 @@ test("FSS-20 FSS-38 FSS-74 an installed code package loads again in the chosen l
   assert.equal(await child.evaluate("document.querySelector('[data-field=text]').value"), "");
   const tab = `.tab-item[data-tab-kind=plugin][data-plugin=${JSON.stringify(surface)}]`;
   await b.waitFor(`document.querySelector(${JSON.stringify(tab)})?.querySelector('.tab-item-name')?.textContent === '读书摘记'`);
-  assert.equal(await b.evaluate("document.querySelector('[data-market-plugin=todo] h2').textContent"), "待办");
+  assert.equal(await b.evaluate(`document.querySelector('[data-market-plugin="${builtinPluginUuid("todo")}"] h2').textContent`), "待办");
   const address = await b.evaluate<string>("location.href");
   // The project home is composed when it is shown, so this window holds none of it; SCS-12 FSS-34 (surface-home-workbench) switches the shown home's owners' words.
   const selectLanguage = await chooseEnglishInSettings(t, b);
@@ -370,12 +425,16 @@ test("FSS-20 FSS-38 FSS-74 an installed code package loads again in the chosen l
   await child.click("[data-record-id] [data-select]");
   await child.waitFor("document.querySelector('[data-detail-open] .detail-meta span')?.textContent === 'Visibility · Personal'");
   assert.equal(await child.evaluate("document.querySelector('[data-detail-open] h2').textContent"), "保存摘记");
-  assert.deepEqual(await b.evaluate(`[document.querySelector('[data-market-plugin=todo] h2').textContent, document.querySelector('[data-market-plugin=todo] h2').nextElementSibling.textContent,
+  assert.deepEqual(await b.evaluate(`[document.querySelector('[data-market-plugin="${builtinPluginUuid("todo")}"] h2').textContent, document.querySelector('[data-market-plugin="${builtinPluginUuid("todo")}"] h2').nextElementSibling.textContent,
     JSON.parse(document.querySelector('#workbench-plugin-titles').textContent)[${JSON.stringify(surface)}]]`),
   ["Todo", "Write down what needs doing, what’s for today, and who you’re waiting on.", "Reading notes"]);
+  const deletionLabel = () => b.evaluate<string>(`molisWorkRequest(${JSON.stringify("/api/settings/projects/" + b.projectId + "/delete-scope")}, {control:true})
+    .then(scope => scope.owners.find(owner => owner.owner_id === ${JSON.stringify(plugin)})?.label)`);
+  assert.ok((await deletionLabel()).includes("Reading notes"), "the project's deletion list uses the installed release's words");
   // ja: this package declares only zh and en, so it uses its default (zh) while the shell is in ja.
   await selectLanguage("ja");
-  await b.waitFor("document.documentElement.lang === 'ja' && document.querySelector('[data-market-plugin=todo] h2')?.textContent === 'ToDo'", 25000);
+  await b.waitFor(`document.documentElement.lang === 'ja' && document.querySelector('[data-market-plugin="${builtinPluginUuid("todo")}"] h2')?.textContent === 'ToDo'`, 25000);
+  assert.ok((await deletionLabel()).includes("读书摘记"), "the deletion list uses the same fallback as the plugin");
   await child.waitFor("document.querySelector('h1')?.textContent === '读书摘记' && !!document.querySelector('[data-record-id]')", 25000);
   assert.deepEqual(await child.evaluate("[document.querySelector('[type=submit]').textContent, document.querySelector('[data-record-id]').innerText.includes('保存摘记')]"), ["保存摘记", true]);
   await selectLanguage("en");
@@ -422,94 +481,35 @@ async function applyDiscussionFolio(b: LanguageBrowser): Promise<void> {
 }
 
 test("FSS-07 the first visible discussion uses the already selected appearance", { timeout: 90_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null); if (!b?.projectId) return;
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome }); if (!b?.projectId) return;
   await b.setViewport(1440, 900);
-  const settings = "/projects/" + b.projectId + "/?desktop=1&settings=appearance";
+  const settings = "/projects/" + b.projectId + "/?settings=appearance";
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=zh&next=" + encodeURIComponent(settings) }, b.sessionId));
   await b.waitFor("document.querySelector('[data-look-card=folio] .mw-look-card__pick')?.checkVisibility()");
   await applyDiscussionFolio(b);
   await b.waitFor("document.documentElement.dataset.uiSkin === 'folio@1'");
-  const frame = "document.querySelector('[data-side-body=discussion] iframe')";
-  const loading = "document.querySelector('[data-discussion-loading]')";
-  assert.equal(await b.evaluate(`${frame}.getAttribute('src')`), null);
-
-  type FrameTree = { frame: { id: string; url: string }; childFrames?: FrameTree[] };
-  const frameTree = () => b.command<{ frameTree: FrameTree }>("Page.getFrameTree", {}, b.sessionId).then(result => result.frameTree);
-  const discussionUrl = b.origin + "/im?embedded=1&project=" + encodeURIComponent(b.projectId);
-  let held: { requestId: string; frameId: string } | undefined, cursors = 0, appearanceReads = 0;
-  const paused = deferred(), interceptErrors: unknown[] = [];
-  b.server.on("request", request => {
-    if (request.method === "POST" && /^\/im\/api\/rooms\/[^/]+\/read$/u.test(request.url ?? "")) cursors++;
-    if (request.method === "GET" && request.url === "/api/ui/appearance") appearanceReads++;
-  });
-  const stop = b.on("Fetch.requestPaused", (params, session) => {
-    if (session !== b.sessionId) return;
-    const { requestId, frameId } = params as { requestId: string; frameId: string };
-    void frameTree().then(tree => {
-      const discussion = tree.childFrames?.find(child => child.frame.url === discussionUrl)?.frame.id;
-      if (!held && frameId === discussion) { held = { requestId, frameId }; paused.resolve(); return; }
-      return b.command("Fetch.continueRequest", { requestId }, b.sessionId);
-    }).catch(error => interceptErrors.push(error));
-  });
-  t.after(stop);
-  // The language is chosen first: the page loads again in English, and the discussion opened afterwards starts in it.
-  const parentAppearance = `(() => {
-    const node = document.getElementById('ui-environment'), { uiSkin, uiFont, uiMono } = document.documentElement.dataset;
-    const { revision, locale } = JSON.parse(node.textContent);
-    return { revision, tag: locale.tag, scopes: [node.dataset.stylesheet, uiSkin, uiFont, uiMono] };
-  })()`;
-  type ProjectedLook = { revision: string; tag: string; scopes: string[] };
-  const prior = await b.evaluate<ProjectedLook>(parentAppearance);
-  assert.equal(prior.tag, "zh");
+  // BLIND-25: project discussion renders natively in the workbench document (no legacy /im?embedded=1 iframe),
+  // so it inherits the already selected skin, font, and language directly on first open.
+  assert.equal(await b.evaluate("!!document.querySelector('[data-side-body=discussion] iframe')"), false);
   await b.navigate(() => b.evaluate("[...document.querySelectorAll('a[data-ui-language=en]')].find(link => link.checkVisibility()).click()"));
-  await b.waitFor(`document.documentElement.dataset.uiLanguageTag === 'en' && ${frame}.getAttribute('src') === null`);
-  const beforeRead = appearanceReads;
-  await b.evaluate("document.dispatchEvent(new Event('visibilitychange'))");
-  await b.waitFor(`${parentAppearance}.tag === 'en'`);
-  const current = await b.evaluate<ProjectedLook>(parentAppearance);
-  assert.ok(appearanceReads > beforeRead, "returning to the page reread the parent appearance from the Host");
-  assert.notEqual(current.revision, prior.revision);
-  assert.deepEqual(current.scopes, prior.scopes, "only the appearance snapshot's language changed");
-  await b.command("Network.setCacheDisabled", { cacheDisabled: true }, b.sessionId);
-  await b.command("Fetch.enable", { patterns: [{ urlPattern: b.origin + "/assets/ui-skin/folio-1.css", resourceType: "Stylesheet" }] }, b.sessionId);
+  await b.waitFor("document.documentElement.dataset.uiLanguageTag === 'en'");
   await b.click("[data-side-tab=discussion]");
-  await b.waitFor(`${frame}.contentDocument?.URL.includes('/im?embedded=1&project=') && ${loading}?.checkVisibility() && ${frame}.hidden`);
-  await b.waitFor(`${frame}.contentDocument?.querySelector('link[href="/assets/ui-skin/folio-1.css"]')`);
-  await paused.promise;
-  assert.ok(held, "the current discussion's stylesheet is paused in the browser");
-  const pending = await b.evaluate<{ hidden: boolean; visible: boolean; display: string; loading: boolean }>(`(() => {
-    const frame = ${frame};
-    return { hidden: frame.hidden, visible: frame.checkVisibility(), display: getComputedStyle(frame).display, loading: ${loading}?.checkVisibility() };
-  })()`);
-  assert.deepEqual(pending, { hidden: true, visible: false, display: "none", loading: true });
-  assert.equal(cursors, 0);
-  await b.evaluate(`(() => {
-    const frame = ${frame};
-    const firstVisible = new MutationObserver(() => {
-      if (!frame.checkVisibility()) return;
-      const root = frame.contentDocument.documentElement;
-      window.firstDiscussionAppearance = [root.lang, root.dataset.uiSkin, root.dataset.uiFont];
-      firstVisible.disconnect();
-    });
-    firstVisible.observe(frame, { attributes: true, attributeFilter: ['hidden'] });
-  })()`);
-  await b.command("Fetch.continueRequest", { requestId: held.requestId }, b.sessionId);
-  await b.waitFor(`${frame}.checkVisibility() && !${loading} && ${frame}.contentDocument?.documentElement.dataset.uiSkin === 'folio@1'`);
-  assert.deepEqual(await b.evaluate("window.firstDiscussionAppearance"), ["en", "folio@1", "folio-rounded@1"]);
-  assert.match(await b.evaluate<string>(`${frame}.contentWindow.getComputedStyle(${frame}.contentDocument.body).fontFamily`), /Nunito Variable/u);
-  await b.command("Fetch.disable", {}, b.sessionId);
-  assert.deepEqual(interceptErrors, []);
+  await b.waitFor("document.querySelector('[data-discussion-dock]')?.checkVisibility()");
+  assert.deepEqual(await b.evaluate("[document.documentElement.lang, document.documentElement.dataset.uiSkin, document.documentElement.dataset.uiFont]"), ["en", "folio@1", "folio-rounded@1"]);
+  assert.match(await b.evaluate<string>("getComputedStyle(document.querySelector('[data-discussion-dock]')).fontFamily"), /Nunito Variable/u);
 });
 
 test("FSS-35 approved library titles and Assistant settings words preserve exact actions in both languages", { timeout: 120_000 }, async t => {
-  const b = await openGoalBrowser(t, "seeded", undefined, null); assert.ok(b?.projectId);
+  const b = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome }); assert.ok(b?.projectId);
   const go = (path: string) => b.navigate(() => b.command("Page.navigate", { url: b.origin + path }, b.sessionId));
   await go(`/projects/${b.projectId}/?settings=assistant`);
   // specs/screen-polish/p5-settings.md: the capabilities are one row; their list opens in place under it.
   const openCapabilities = async (word: string) => {
-    await b.waitFor("!!document.querySelector('[data-assistant-capabilities-fold] > summary')", 25000);
+    // A3 / Q3 fills in the installed actions asynchronously. Open the fold once its localized rows have arrived.
+    const rowsReady = `[...document.querySelectorAll('[data-assistant-capabilities] .assistant-capability-effect')].some(node => node.textContent === ${JSON.stringify(word)})`;
+    await b.waitFor(rowsReady, 25000);
     if (!await b.evaluate<boolean>("document.querySelector('[data-assistant-capabilities-fold]').open")) await b.click("[data-assistant-capabilities-fold] > summary");
-    await b.waitFor(`[...document.querySelectorAll('[data-assistant-capabilities] .assistant-capability-effect')].some(node => node.textContent === ${JSON.stringify(word)})`);
+    await b.waitFor("document.querySelector('[data-assistant-capabilities-fold]').open");
   };
   await openCapabilities("修改");
   const titles = await b.evaluate<string[]>(`['读取','修改'].map(word => [...document.querySelectorAll('[data-assistant-capabilities] .assistant-capability')]
@@ -521,7 +521,7 @@ test("FSS-35 approved library titles and Assistant settings words preserve exact
   const select = await chooseEnglishInSettings(t, b);
   for (const locale of ["en", "zh"] as const) {
     if (locale === "zh") await select("zh");
-    await b.waitFor(`document.documentElement.lang === '${locale === "en" ? "en" : "zh-CN"}'`, 25000);
+    await b.waitFor(`document.documentElement?.lang === '${locale === "en" ? "en" : "zh-CN"}'`, 25000);
     await openCapabilities(locale === "en" ? "Edit" : "修改");
     // B27-AC01: a switch's name is its row's action title and stays exactly as declared; the switch role carries whether it is on.
     assert.deepEqual(await b.evaluate(effects), before.map(([checked], i) => [checked, (locale === "en" ? ["Read", "Edit"] : ["读取", "修改"])[i], titles[i]]));
@@ -532,25 +532,25 @@ test("FSS-35 approved library titles and Assistant settings words preserve exact
     ["goals.list", "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", "目标目录", "List goals"],
     ["todo.reminders.due", "e09bb1cc-e709-492a-a1f8-b27ed89514c8", "到点提醒", "List due reminders"],
   ];
-  const ids = cases.map(([id, provider]) => `library-index-${provider}:${id}@1`);
-  const detail = `library-detail-${cases[1][1]}:dataset.create@1`;
+  const ids = cases.map(([id, provider]) => `library-index-${provider}:${id}`);
+  const detail = `library-detail-${cases[1][1]}:dataset.create`;
   const library = `/settings/library?project=${encodeURIComponent(b.projectId)}`;
-  await go(library + "&action=dataset.create&version=1");
+  await go(library + "&action=dataset.create");
   await b.waitFor(`!!document.getElementById(${JSON.stringify(detail)})`);
   const libraryTitles = `[...${JSON.stringify(ids)}, ${JSON.stringify(detail)}].map(id => document.getElementById(id)?.textContent)`;
   assert.deepEqual(await b.evaluate(libraryTitles), [...cases.map(row => row[2]), "新建数据表"]);
-  assert.match(await b.evaluate<string>("document.querySelector('.capability-detail').textContent"), /dataset\.create@1/u);
+  assert.match(await b.evaluate<string>("document.querySelector('.capability-detail').textContent"), /dataset\.create/u);
   await select("en");
-  await b.waitFor(`document.documentElement.lang === 'en' && !!document.getElementById(${JSON.stringify(detail)})`, 25000);
+  await b.waitFor(`document.documentElement?.lang === 'en' && !!document.getElementById(${JSON.stringify(detail)})`, 25000);
   assert.deepEqual(await b.evaluate(libraryTitles), [...cases.map(row => row[3]), "Create data table"]);
-  assert.match(await b.evaluate<string>("document.querySelector('.capability-detail').textContent"), /dataset\.create@1/u, "the same declaration stays open");
+  assert.match(await b.evaluate<string>("document.querySelector('.capability-detail').textContent"), /dataset\.create/u, "the same declaration stays open");
   await go(library + "&q=" + encodeURIComponent("新建数据表"));
   await b.waitFor(`!!document.getElementById(${JSON.stringify(ids[1])})`);
   assert.equal(await b.evaluate(`document.getElementById(${JSON.stringify(ids[1])}).textContent`), "Create data table", "the library still searches the original declaration");
 });
 
 test("FSS-34 the three-language switcher fits on one row without overflow at 1440, 1024 and 390 in en, ja and zh", { timeout: 120_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null);
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome });
   assert.ok(b?.projectId);
   const { command, sessionId, origin, waitFor, evaluate } = b;
 

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -29,7 +30,7 @@ test("VUX-40: a Coding route answers in the language of the page that called it"
     const created = await request("/api/settings/projects", "POST", { display_name: "Locale" });
     assert.equal(created.status, 201);
     const project = (created.body.project as { project_id: string }).project_id;
-    assert.equal((await request(`/api/settings/projects/${project}/plugins`, "POST", { plugin_id: "coding", expected_revision: await projectPluginRevisionAt(origin, project) })).status, 200);
+    assert.equal((await request(`/api/settings/projects/${project}/plugins`, "POST", { plugin_id: builtinPluginUuid("coding"), expected_revision: await projectPluginRevisionAt(origin, project) })).status, 200);
     const coding = `/projects/${project}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8`;
     const session = await request(coding + "/sessions", "POST", { title: "Locale" });
     assert.equal(session.status, 200, JSON.stringify(session.body));
@@ -47,9 +48,13 @@ test("VUX-40: a Coding route answers in the language of the page that called it"
 
     // A field's name is worded in the same language as the sentence that names it, and so is every route's check.
     const en = { cookie: "molis_work_locale=en" }, zh = { cookie: "molis_work_locale=zh" };
-    const rename = (language: Record<string, string>) => request(`${coding}/sessions/${id}`, "PATCH", { title: " " }, language);
-    assert.equal((await rename(en)).body.error, "Session name must be filled in, within 200 characters");
-    assert.equal((await rename(zh)).body.error, "会话名称不能为空，且不能超过 200 字符");
+    const rename = (language: Record<string, string>, title = " ") => request(`${coding}/sessions/${id}`, "PATCH", { title }, language);
+    assert.equal((await rename(en)).body.error, "Session name must be filled in");
+    assert.equal((await rename(zh)).body.error, "会话名称不能为空");
+    const title = "会话🟢".repeat(100) + "末尾";
+    const renamed = await rename(en, title);
+    assert.equal(renamed.status, 200);
+    assert.equal((renamed.body.session as { title: string }).title, title);
     const delegation = (language: Record<string, string>) => request(`${coding}/sessions/${id}/delegations/missing`, "POST", { action: "accept" }, language);
     const missing = await delegation(en);
     assert.equal(missing.status, 400, JSON.stringify(missing.body));

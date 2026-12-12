@@ -8,7 +8,7 @@ import {
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { defineSettingsActions, resolveEffectiveSetting, validateSettingsDeclaration } from "@molis-ai/molis-work-plugin-sdk";
 
-const action = (capability_id: string) => ({ capability_id, version: 1, title: "Fixture settings", description: "Fixture settings", permissions: [] });
+const action = (capability_id: string) => ({ capability_id, title: "Fixture settings", description: "Fixture settings", permissions: [] });
 const read = action("fixture.settings.read"), write = action("fixture.settings.write");
 const actions = defineSettingsActions({ scope: "project", read, write: { ...write, effect: "local_write" } });
 const entry: SettingEntryDeclaration = {
@@ -16,7 +16,7 @@ const entry: SettingEntryDeclaration = {
   layers: ["project", "personal"], schema: { type: "integer", minimum: 0 }, consequence: ["schedule"],
 };
 const declaration: SettingsDeclaration = {
-  entries: [entry], read: { capability_id: read.capability_id, version: 1 }, write: { capability_id: write.capability_id, version: 1 },
+  entries: [entry], read: { capability_id: read.capability_id }, write: { capability_id: write.capability_id },
 };
 // The fixture plugin's Manifest keys its words `fixture.*` (`ui.locales.text_prefix`).
 const manifest = { settings_entries: declaration, actions: [actions.read, actions.write], plugin_uuid: "98ad8919-eae1-4129-8894-3bfc9dcdb860",
@@ -48,8 +48,10 @@ test("SPC-C01: public settings action definitions carry the fixed schemas, types
 
 test("SPC-C01: settings inputs and observations are checked at the action schema, and an identity in the input never reaches the owner", () => {
   const input = { key: entry.key, layer: "personal", expected_revision: "seen", request_id: "retry", change: { set: null } };
+  const withoutRevision = { key: entry.key, layer: "personal", request_id: "retry-no-rev", change: { set: 1 } };
   assertActionInput(SETTINGS_READ_INPUT_SCHEMA, { keys: [entry.key] });
   assertActionInput(SETTINGS_WRITE_INPUT_SCHEMA, input);
+  assertActionInput(SETTINGS_WRITE_INPUT_SCHEMA, withoutRevision);
   assertActionInput(SETTINGS_WRITE_INPUT_SCHEMA, { ...input, change: { inherit: true } });
   for (const bad of [
     { ...input, change: { inherit: false } }, { ...input, change: { set: null, inherit: true } }, { ...input, change: {} },
@@ -60,12 +62,16 @@ test("SPC-C01: settings inputs and observations are checked at the action schema
 
   const unavailable = { key: entry.key, revision: "seen", state: "unavailable", reason: "Waiting for setup" };
   assertActionInput(SETTINGS_READ_OUTPUT_SCHEMA, { values: [unavailable] });
+  assertActionInput(SETTINGS_READ_OUTPUT_SCHEMA, { values: [unavailable], previous: { set: 1 } });
+  assertActionInput(SETTINGS_READ_OUTPUT_SCHEMA, { values: [unavailable], previous: { inherit: true } });
+  assert.throws(() => assertActionInput(SETTINGS_READ_OUTPUT_SCHEMA, { values: [unavailable], previous: { inherit: false } }), { code: "actions.input_invalid" });
   assert.throws(() => assertActionInput(SETTINGS_READ_OUTPUT_SCHEMA, { values: [{ ...unavailable, value: 0 }] }), { code: "actions.input_invalid" });
   assert.throws(() => assertActionInput(SETTINGS_READ_OUTPUT_SCHEMA, { values: [{ ...unavailable, reason: "" }] }), { code: "actions.input_invalid" });
 });
 
 test("SPC-C01: a declaration must name the exact local action, schema and write audience", () => {
-  assertProblem({ settings_entries: { ...declaration, write: { ...declaration.write, version: 2 } } }, "settings_entries.write", /本主人唯一声明/u);
+  assertProblem({ settings_entries: { ...declaration, write: { capability_id: "fixture.settings.unknown" } } }, "settings_entries.write", /本主人唯一声明/u);
+  assertProblem({ settings_entries: { ...declaration, write: { ...declaration.write, version: 2 } } }, "settings_entries.write.version", /不认识字段/u);
   assertProblem({ settings_entries: { ...declaration, write: { ...declaration.write, provider_id: "another-owner" } } }, "settings_entries.write.provider_id", /不认识字段/u);
   assertProblem({ actions: [actions.read, { ...actions.write, action: { ...actions.write.action, input_schema: {} } }] }, "settings_entries.write", /固定的输入输出/u);
   assertProblem({ actions: [actions.read, { ...actions.write, action: { ...actions.write.action, output_type: "another.type" } }] }, "settings_entries.write", /固定的输入输出/u);
@@ -103,6 +109,6 @@ test("SPC-C01: resolving a snapshot preserves each value and reports unavailabil
   const versioned = resolveEffectiveSetting({ ...observed, state: "ok", layers, effective_value: merged, layer_revisions });
   assert.ok(versioned.state === "ok");
   assert.deepEqual(versioned.layer_revisions, layer_revisions);
-  assert.throws(() => resolveEffectiveSetting({ ...observed, state: "ok", layers, layer_revisions: { personal: "" } }));
+  assert.throws(() => resolveEffectiveSetting({ ...observed, state: "ok", layers, layer_revisions: { personal: "" } }), { code: "actions.output_invalid" });
   assert.equal(resolveEffectiveSetting({ ...observed, state: "ok", layers: {} }).state, "unavailable");
 });

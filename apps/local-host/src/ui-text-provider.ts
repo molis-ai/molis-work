@@ -4,11 +4,12 @@ import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-
 import type { OwnedTextRef, TextArg, UiProjectedLocalePack, UiResourceRow, UiTextProvider } from "@molis-ai/molis-work-contracts/platform/ui";
 import { ActionError, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import { BASELINE_REGISTRY } from "@molis-ai/molis-work-design-system";
-import { pluginLocaleReader, pluginManifestDigest, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginLocaleReader, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
+import { installedManifestMatches } from "./installed-stage-identity.js";
 import { createTextReader, installUiText, localeMessageArguments, type ManifestTextResolver, platformTextOwner, pluginTextOwner, projectedLocalePack, say, SHARED_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installCatalogTextScope, workbenchPlatformText, type MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
 import { pluginTextForOwner, pluginTextOwnerOfPrefix, pluginTextReader, registerPlatformText, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
-import type { HomePluginHost } from "./home-plugins.js";
+import type { ShelfPart } from "./shelf-part.js";
 import { hostLog } from "./host-log.js";
 import { activeLocale, runWithRegisteredText, textScope, webLanguage, DEFAULT_WEB_LOCALE } from "./web-locale.js";
 import { PLATFORM_PLUGIN_REGISTRATIONS, shippedPartByManifestId } from "./plugin-registry.js";
@@ -71,7 +72,7 @@ export function hostTextProblems(): readonly TextProblem[] {
 
 /**
  * The key prefixes of the platform's own words, each with its owner (batch 113 X-1a): the shared words (`common`) and the locale rows of the
- * resource registry (`workbench`, `im-ui`) are the platform's (`null`), each Host surface's (Shelf, the plugin studio) is that surface's
+ * resource registry (`workbench`) are the platform's (`null`), each Host surface's (Shelf, the plugin studio) is that surface's
  * `plugin_uuid`. `t()` finds the platform's words by these prefixes, so an install keying its words with one it does not own is refused
  * before any plugin is activated (`assertOwnedNames`).
  */
@@ -129,16 +130,10 @@ export function registeredBuiltinText(manifest: PluginManifest): PluginLocaleRea
   return reader;
 }
 
-/** The build's registered Manifest of an installation, only when the installed declaration is that one (same digest). */
-export function registeredInstallationManifest(record: PluginInstanceRecord): PluginManifest | undefined {
-  const manifest = shippedPartByManifestId(record.plugin_id)?.manifest;
-  return manifest && pluginManifestDigest(manifest) === record.manifest_digest ? manifest : undefined;
-}
-
 /** The installed declaration must match the build before its words can come from the registration. */
 export function registeredInstallationText(record: PluginInstanceRecord): PluginLocaleReader | null {
-  const manifest = registeredInstallationManifest(record);
-  return manifest ? registeredBuiltinText(manifest) : null;
+  const manifest = shippedPartByManifestId(record.plugin_id)?.manifest;
+  return installedManifestMatches(record, manifest) ? registeredBuiltinText(manifest) : null;
 }
 
 /** Read the Workbench's own selected display words from its registered language files. */
@@ -150,7 +145,7 @@ export function workbenchDisplayReader(locale = workbenchPlatformText.default) {
 
 /** Look up the current release first. An installed release with no locale pack keeps its own fallback title. */
 export function actionProviderReaders(
-  projectReader: (owner: string) => PluginTextReader | null | undefined, home?: HomePluginHost,
+  projectReader: (owner: string) => PluginTextReader | null | undefined, shelf?: ShelfPart,
 ): (owner: string) => PluginTextReader | null {
   const readers = new Map<string, PluginTextReader | null>();
   return owner => {
@@ -158,7 +153,7 @@ export function actionProviderReaders(
     if (cached !== undefined) return cached;
     let reader = projectReader(owner);
     if (reader === undefined) {
-      const source = home?.surfacePlatform()?.supervisor.activeInstance?.(owner)?.source?.();
+      const source = shelf?.lifecycle.activeInstance?.(owner)?.source?.();
       const manifest = source?.manifest ?? shippedPartByManifestId(owner)?.manifest;
       reader = (source && pluginTextReader(source.activation)) ?? (manifest ? registeredBuiltinText(manifest) : null);
     }
@@ -271,13 +266,4 @@ export function projectTextPacks(reader: PluginTextReader, locale: string, decla
   if (!requested || baseline === requested) return [{ ...baseline, messages: messages(baseline) }];
   const fallback = messages(baseline, requested);
   return [...(Object.keys(fallback).length ? [{ ...baseline, messages: fallback }] : []), { ...requested, messages: messages(requested) }];
-}
-
-/** An installed worker can see its own release and the public common words. The trusted broker supplies its locale. */
-export function sandboxTextPacks(own: PluginLocaleReader | null | undefined): (locale: string) => readonly UiProjectedLocalePack[] {
-  return locale => {
-    installHostUiText();
-    const shared = pluginTextForOwner("workbench");
-    return [...(own ? projectTextPacks(own, locale, own.available.includes(locale)) : []), ...(shared ? projectTextPacks(shared, locale, true, true) : [])];
-  };
 }

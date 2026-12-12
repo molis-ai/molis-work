@@ -7,8 +7,8 @@ import type { MolisWorkLocalHost } from "../project-host.js";
 import { existingPartitionPluginHost } from "../partition-plugin-host.js";
 import { memoryHostFor } from "./memory-host.js";
 import { memoryRuntimePolicy } from "./memory-runtime-policy.js";
-import { memorySceneTaxonomy } from "./memory-plugin-scene.js";
 import { memorySources } from "./memory-sources.js";
+import { modelMemorySelection } from "./memory-selection.js";
 import { memoryExtractor } from "./memory-extractor.js";
 
 type Options = NonNullable<PrologueNodeAdapterOptions["memory"]>;
@@ -38,7 +38,7 @@ export function memoryRuntime(localHost: MolisWorkLocalHost, home: string, adapt
     return memory;
   };
   return {
-    ...memoryRuntimePolicy(() => memoryHostFor(localHost)?.policy, memoryExtractor(home), memorySceneTaxonomy(home)),
+    ...memoryRuntimePolicy(() => memoryHostFor(localHost)?.policy, memoryExtractor(home), home, modelMemorySelection(home)),
     sources: memorySources(home, () => {
       const memory = memoryHostFor(localHost);
       if (!memory?.policy.alive()) return undefined;

@@ -12,7 +12,7 @@ import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { CONNECTOR_REQUEST_SERVICES } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { connectorRequestServiceFrom } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { activateConnectorConnection, createPluginConnectionsPort, homeIntegrationRegistry, oauthEndpointFingerprint, pluginSlotScope, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { runInPluginAction, type PluginConnectionDispatch } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
@@ -28,17 +28,22 @@ const code = (expected: string) => (error: unknown) => error instanceof ActionEr
 
 function manifest(service_id: string): PluginManifest {
   return {
-    plugin_uuid: "3e5e7162-8fb7-4112-b9b8-881f3babe2dc", version: "1.0.0", name: "Connection services", kind: "app",
-    publisher: { publisher_id: "example", signature: "connection-services" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    plugin_uuid: "3e5e7162-8fb7-4112-b9b8-881f3babe2dc", name: "Connection services", kind: "app",
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "connections:use", reason: "连接服务测试声明" }],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     connections: { slots: [{ slot_id: "account", service_id, reason: "读取账号" }] },
   } as PluginManifest;
 }
 
-test("S-69 RAC-346 every registered service names exact https origins (or a tenant's domain), how each kind of connection writes its credential, and a refresh rule", () => {
-  assert.ok(Object.keys(CONNECTOR_REQUEST_SERVICES).length > 1);
-  for (const [id, service] of Object.entries(CONNECTOR_REQUEST_SERVICES)) {
+test("S-69 RAC-346 every Manifest-declared request service names exact https origins (or a tenant's domain), how each kind of connection writes its credential, and a refresh rule", async () => {
+  const registry = await homeIntegrationRegistry("s69-manifest-declarations");
+  const requestServices = registry.connectionServices()
+    .map(entry => [entry.declaration.service_id, connectorRequestServiceFrom(entry.declaration)] as const)
+    .filter((pair): pair is readonly [string, NonNullable<ReturnType<typeof connectorRequestServiceFrom>>] => pair[1] !== undefined);
+  assert.ok(requestServices.length >= 35, `expected shipped request services from Manifests, got ${requestServices.length}`);
+  const credentialHeaders: Record<string, string> = { gitlab: "private-token", figma: "x-figma-token", "brave-search": "x-subscription-token" };
+  for (const [id, service] of requestServices) {
     // A tenant's service names no origin of its own: only the one pinned to the connection (BL-595).
     if (service.tenant) assert.ok(service.origins.length === 0 && ["salesforce.com", "atlassian.net"].includes(service.tenant.domain), id);
     else assert.ok(service.origins.length > 0 && new Set(service.origins).size === service.origins.length, id);
@@ -49,21 +54,135 @@ test("S-69 RAC-346 every registered service names exact https origins (or a tena
     }
     const methods = Object.entries(service.credential);
     assert.ok(methods.length > 0 && methods.every(([method, scheme]) => ["token", "oauth"].includes(method)
-      && (typeof scheme === "string" ? ["bearer", "bot", "bare", "basic"] : ["private-token", "x-figma-token"]).includes(typeof scheme === "string" ? scheme : scheme.header)), id);
+      && (typeof scheme === "string" ? ["bearer", "bot", "bare", "basic"].includes(scheme) : scheme.header === credentialHeaders[id])), id);
     assert.ok(service.refresh === "host" || service.refresh === "none", id);
   }
 });
 
-test("S-69 RAC-346 a slot naming a service that is not registered is refused when the Manifest is read: an app secret exchanged first, a CLI, an unknown name", () => {
+test("S-69 RAC-346 a slot naming a service without Manifest request origins (app-secret exchange, CLI, or unknown) is refused at runtime, and malformed service_id is refused in Manifest", async t => {
   for (const registered of ["github", "gmail", "cloudflare", "notion", "jira", "confluence", "salesforce", "discord", "gitlab", "figma", "linear", "clickup", "monday"]) {
     assert.equal(parsePluginManifest(manifest(registered)).connections?.slots[0]?.service_id, registered);
   }
-  // Feishu, Lark and WeChat exchange an app secret for their token first (W5-11); Bitbucket and Adobe save a credential the registry has
-  // no way of writing. None of them is registered.
-  for (const refused of ["feishu", "lark", "wechat", "bitbucket", "adobe", "example-mail"]) {
-    assert.throws(() => parsePluginManifest(manifest(refused)),
-      (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && /service_id/.test(error.message), refused);
+  // Malformed service_id syntax is still refused when reading the Manifest.
+  for (const invalid of ["Example_Mail", "123bad", "has space", ""]) {
+    assert.throws(() => parsePluginManifest(manifest(invalid)),
+      (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && /service_id/.test(error.message), invalid);
   }
+  // Feishu, Lark and WeChat exchange an app secret for their token first; Bitbucket and Adobe carry no direct request origins;
+  // unknown services have no Manifest declaration. None may send through `services.connections` (refused as `service_unknown`).
+  const home = await mkdtemp(join(tmpdir(), "connection-services-refused-")); t.after(() => rm(home, { recursive: true, force: true }));
+  const port = createPluginConnectionsPort(home);
+  for (const refused of ["feishu", "lark", "wechat", "bitbucket", "adobe", "example-mail"]) {
+    const target = { plugin_id: "3e5e7162-8fb7-4112-b9b8-881f3babe2dc", install_id: `install-refused-${refused}`, slot_id: "account", service_id: refused };
+    await assert.rejects(port.request(target, dispatch("https://api.example.com/me")), code("connector.plugin_requests.service_unknown"), refused);
+  }
+});
+
+test("S-69 C-04 a Manifest-declared service names public hosts only: its origins, a tenant's domain and git hosts refuse this machine and local-only names", () => {
+  const declared = (service: Record<string, unknown>): PluginManifest => ({
+    plugin_uuid: "7d0c5f4e-2f8e-4b8a-9a43-4c1f2b6d9e10", name: "Local names", kind: "integration",
+    publisher: { publisher_id: "studio" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+    permissions: [{ permission: "connections:use", reason: "local names" }],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    connection_services: [{
+      service_id: "local-names", title: "Local names", group_id: "crm", summary: "Local names", auth_kind: "token",
+      auth: { methods: [{ kind: "token", label: "API Key" }] }, capabilities: [{ label: "Read", fulfillment: "live" }], ...service,
+    }],
+  } as PluginManifest);
+  const invalid = (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid";
+  assert.doesNotThrow(() => parsePluginManifest(declared({ origins: ["https://api.crm.example"], project_hints: { git_hosts: ["git.crm.example"] } })));
+  assert.doesNotThrow(() => parsePluginManifest(declared({ tenant: { domain: "crm.example", site_keys: ["site"] } })));
+  for (const host of ["localhost", "api.localhost", "printer.local", "metadata.google.internal", "router.home.arpa", "nas.lan", "box.home", "intranet.corp", "hidden.onion"]) {
+    assert.throws(() => parsePluginManifest(declared({ origins: [`https://${host}`] })), invalid, `origin ${host}`);
+    assert.throws(() => parsePluginManifest(declared({ tenant: { domain: host, site_keys: ["site"] } })), invalid, `tenant ${host}`);
+    assert.throws(() => parsePluginManifest(declared({ origins: ["https://api.crm.example"], project_hints: { git_hosts: [host] } })), invalid, `git host ${host}`);
+  }
+  // The parser writes the origin back lower-case, so a capital or a trailing dot is never the exact origin a service names.
+  for (const origin of ["https://[::1]", "https://API.LOCALHOST", "https://printer.local.", "https://LOCALHOST."]) {
+    assert.throws(() => parsePluginManifest(declared({ origins: [origin] })), invalid, origin);
+  }
+  for (const host of ["PRINTER.LOCAL", "printer.local.", "LOCALHOST."]) {
+    assert.throws(() => parsePluginManifest(declared({ tenant: { domain: host, site_keys: ["site"] } })), invalid, `tenant ${host}`);
+  }
+});
+
+test("S-69 Wave B2: a custom Manifest-declared connection service works through services.connections with C-04 origin enforcement", { timeout: 30_000 }, async t => {
+  const CUSTOM_HOST = "api.custom-crm.example", CUSTOM_ORIGIN = `https://${CUSTOM_HOST}`;
+  const { seen, testServer, lookup } = await standIn(t, [CUSTOM_HOST]);
+  const home = await mkdtemp(join(tmpdir(), "connection-services-custom-")); t.after(() => rm(home, { recursive: true, force: true }));
+  const registry = await homeIntegrationRegistry(home);
+  const pluginId = randomUUID();
+  const customManifest: PluginManifest = {
+    plugin_uuid: pluginId, name: "Custom CRM", kind: "integration",
+    publisher: { publisher_id: "studio" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+    permissions: [{ permission: "connections:use", reason: "custom CRM" }],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    connection_services: [{
+      service_id: "custom-crm", title: "Custom CRM", group_id: "crm", summary: "Custom CRM integration", auth_kind: "token",
+      auth: { methods: [{ kind: "token", label: "API Key" }] },
+      capabilities: [{ label: "Read deals", fulfillment: "live" }],
+      origins: [CUSTOM_ORIGIN],
+    }],
+  };
+  await registry.attach(customManifest, `install:${pluginId}`, () => null, () => true);
+  t.after(() => registry.detach(pluginId));
+  const target = { plugin_id: "3e5e7162-8fb7-4112-b9b8-881f3babe2dc", install_id: "install-custom-consumer", slot_id: "crm", service_id: "custom-crm" };
+  const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "custom-crm", displayName: "CRM", token: BEARER_VALUE }));
+  withConnectorConnections(home, store => store.bind({ scopeId: pluginSlotScope(target.install_id), pluginId: target.plugin_id, slotId: "crm", serviceId: "custom-crm", connectionId: connection.connection_id }));
+  const port = createPluginConnectionsPort(home, { lookup, allowAddress: () => true, testServer });
+  const ok = await port.request(target, dispatch(`${CUSTOM_ORIGIN}/v1/deals`));
+  assert.equal(ok.authenticated, true);
+  assert.deepEqual(seen.at(-1), { host: CUSTOM_HOST, authorization: `Bearer ${BEARER_VALUE}` });
+  // Off-origin is still refused by C-04 before sending anything.
+  await assert.rejects(port.request(target, dispatch("https://evil.example/steal")), code("connector.plugin_requests.origin_refused"));
+  // Private DNS resolution is still refused by C-04.
+  const privatePort = createPluginConnectionsPort(home, { lookup, testServer });
+  await assert.rejects(privatePort.request(target, dispatch(`${CUSTOM_ORIGIN}/v1/deals`)), code("connector.plugin_requests.private_address"));
+  assert.equal(seen.length, 1);
+});
+
+test("C-02 S-57 S-69: a custom Manifest request_credential { header } cannot be forged by a plugin on unbound or bound requests", { timeout: 30_000 }, async t => {
+  const HOST = "api.custom-key.example", ORIGIN = `https://${HOST}`;
+  const { requests, testServer, lookup } = await standIn(t, [HOST]);
+  const home = await mkdtemp(join(tmpdir(), "connection-services-custom-header-")); t.after(() => rm(home, { recursive: true, force: true }));
+  const registry = await homeIntegrationRegistry(home);
+  const pluginId = randomUUID();
+  const customManifest: PluginManifest = {
+    plugin_uuid: pluginId, name: "Custom Header API", kind: "integration",
+    publisher: { publisher_id: "studio" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+    permissions: [{ permission: "connections:use", reason: "custom header" }],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    connection_services: [{
+      service_id: "custom-header-api", title: "Custom Header API", group_id: "work", summary: "Custom key header", auth_kind: "token",
+      auth: { methods: [{ kind: "token", label: "API Key" }] },
+      capabilities: [{ label: "Read", fulfillment: "live" }],
+      origins: [ORIGIN],
+      request_credential: { token: { header: "x-api-key" } },
+      refresh: "none",
+    }],
+  };
+  await registry.attach(customManifest, `install:${pluginId}`, () => null, () => true);
+  t.after(() => registry.detach(pluginId));
+  const target = { plugin_id: "3e5e7162-8fb7-4112-b9b8-881f3babe2dc", install_id: "install-custom-hdr", slot_id: "key", service_id: "custom-header-api" };
+  const port = createPluginConnectionsPort(home, { lookup, allowAddress: () => true, testServer });
+  // Unbound slot: plugin trying to smuggle `X-Api-Key` is refused before any network I/O.
+  await assert.rejects(
+    port.request(target, { ...dispatch(`${ORIGIN}/v1/items`), headers: { "X-Api-Key": "forged-key" } }),
+    code("plugin.connections_request_invalid"),
+  );
+  assert.equal(requests.length, 0);
+  // Bound slot: plugin trying to send its own `x-api-key` is still refused; clean request gets Host-injected credential.
+  const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "custom-header-api", displayName: "Key", token: BEARER_VALUE }));
+  withConnectorConnections(home, store => store.bind({ scopeId: pluginSlotScope(target.install_id), pluginId: target.plugin_id, slotId: "key", serviceId: "custom-header-api", connectionId: connection.connection_id }));
+  await assert.rejects(
+    port.request(target, { ...dispatch(`${ORIGIN}/v1/items`), headers: { "x-api-key": "forged-key" } }),
+    code("plugin.connections_request_invalid"),
+  );
+  assert.equal(requests.length, 0);
+  const ok = await port.request(target, dispatch(`${ORIGIN}/v1/items`));
+  assert.equal(ok.authenticated, true);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0]!.headers["x-api-key"], BEARER_VALUE);
 });
 
 async function standIn(t: TestContext, hosts: readonly string[]) {
@@ -129,7 +248,7 @@ test("S-69 RAC-346 a bound connection pinned to one origin is refused on the ser
   const { home, target, connection_id } = await bound(t, "cloudflare");
   // The Host pins a connection's origin where it checked one when the connection was made (`connector_connection_targets`); nothing
   // pins a Cloudflare connection today, so the row is written as the Host would have.
-  const db = new DatabaseSync(homeSqlitePath(home, "connectors"));
+  const db = new DatabaseSync(homeSqlitePath(home, "home"));
   try { db.prepare("INSERT INTO connector_connection_targets (connection_id, origin) VALUES (?, ?)").run(connection_id, "https://api.cloudflare.com"); } finally { db.close(); }
   const port = createPluginConnectionsPort(home, { lookup, allowAddress: () => true, testServer });
   assert.equal((await port.request(target, dispatch("https://api.cloudflare.com/client/v4/user/tokens/verify"))).authenticated, true);
@@ -147,7 +266,7 @@ test("S-71 UPP-15 a bound installation slot is refused to an MCP client or a pro
   const port = createPluginConnectionsPort(home, { lookup, allowAddress: () => true, testServer });
   const url = "https://api.cloudflare.com/client/v4/user/tokens/verify";
   const as = <T>(caller: Partial<ActionExecutionContext>, run: () => Promise<T>) => runInPluginAction({ install_id: target.install_id, installation_generation: "1",
-    definition: { capability_id: "slots.use", version: 1 } as ActionDefinition, caller: { project_id: "personal", permissions: [], ...caller } as ActionExecutionContext }, run);
+    definition: { capability_id: "slots.use" } as ActionDefinition, caller: { project_id: "personal", permissions: [], ...caller } as ActionExecutionContext }, run);
   for (const caller of [{ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "mcp" as const, principal: { kind: "mcp_client" as const, client_id: LOCAL_PERSON_ACTOR_ID } }, { actor_id: "agent:project-a", audience: "agent" as const, principal: { kind: "assistant" as const } }]) {
     await assert.rejects(as(caller, () => port.request(target, dispatch(url))),
       (error: unknown) => code("connector.plugin_requests.connection_unavailable")(error) && !String((error as Error).message).includes(BEARER_VALUE), caller.audience);
@@ -167,7 +286,7 @@ async function made(t: TestContext, service_id: string, completion: Parameters<t
     // An authorization of the generic flow binds the connection to the plugin declaring its service (W5-11 slice 5, RAC-1087).
     const owner = (await homeIntegrationRegistry(home)).oauthOwner(service_id)!, method = owner.method;
     assert.ok(method?.kind === "oauth", `${service_id} declares its OAuth flow as data`);
-    const binding = { plugin_id: owner.plugin_id, publisher_id: owner.publisher_id, endpoint: oauthEndpointFingerprint(method) };
+    const binding = { plugin_id: owner.plugin_id, endpoint: oauthEndpointFingerprint(method) };
     completion = { ...completion, protocol: { ...completion.protocol, binding } as never };
   }
   const view = activateConnectorConnection(home, completion);
@@ -248,8 +367,9 @@ test("S-69 BL-595 RAC-655 Jira and Confluence: a token goes as Basic to its own 
   assert.equal(requests.length, sent, "no refused request reached the server");
 });
 
-test("S-69 RAC-656 a token is written the way its service asks: Bot, PRIVATE-TOKEN, X-Figma-Token, or a bare Authorization", { timeout: 30_000 }, async t => {
+test("S-69 RAC-656 a token is written the way its service asks and reaches only its credential header", { timeout: 30_000 }, async t => {
   const cases = [["discord", "https://discord.com/api/v10/users/@me", "authorization", `Bot ${BEARER_VALUE}`],
+    ["brave-search", "https://api.search.brave.com/res/v1/web/search", "x-subscription-token", BEARER_VALUE],
     ["gitlab", "https://gitlab.com/api/v4/user", "private-token", BEARER_VALUE], ["figma", "https://api.figma.com/v1/me", "x-figma-token", BEARER_VALUE],
     ["linear", "https://api.linear.app/graphql", "authorization", BEARER_VALUE], ["clickup", "https://api.clickup.com/api/v2/user", "authorization", BEARER_VALUE],
     ["monday", "https://api.monday.com/v2", "authorization", BEARER_VALUE]] as const;

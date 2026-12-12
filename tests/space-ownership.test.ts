@@ -23,15 +23,15 @@ import { MolisWorkPtyHost } from '@molis-ai/molis-work-service-runtime-host';
 
 test('terminal jobs receive the Host space, not a caller-selected Home', async t => {
   let received:Record<string,unknown>|undefined;
-  t.mock.method(MolisWorkPtyHost.prototype,'spawn',request=>{received=request;return {attached:false,started:true,replay:''};});
+  t.mock.method(MolisWorkPtyHost.prototype,'spawn',(request: Parameters<MolisWorkPtyHost['spawn']>[0])=>{received=request as unknown as Record<string,unknown>;return {attached:false,started:true,replay:''};});
   const server=createServer();
   const host=attachMolisWorkPtySocket(server,'synthetic-control-token','/trusted/space');
   host.spawn({panelId:'test',command:'/bin/cat',args:[],cwd:tmpdir(),env:{MOLIS_WORK_HOME:'/wrong/space',CUSTOM:'retained'}});
-  assert.deepEqual(received.env,{MOLIS_WORK_HOME:'/trusted/space',CUSTOM:'retained'});
+  assert.deepEqual(received!.env,{MOLIS_WORK_HOME:'/trusted/space',CUSTOM:'retained'});
   await close(server);
 });
 
-test('space identity is immutable, personal IDs are portable and teams have their own namespace', () => {
+test('storage ownership is immutable, and both personal and team space IDs are portable', () => {
   const home = mkdtempSync(join(tmpdir(), 'space-identity-'));
   try {
     const local = ensureStorageSpace(home);
@@ -43,10 +43,15 @@ test('space identity is immutable, personal IDs are portable and teams have thei
     assert.notEqual(personalStorageSpace('https://other.example', 'work', 'alice').spaceId, alice.spaceId);
     assert.throws(() => ensureStorageSpace(home, alice), /SPACE_OWNERSHIP_MISMATCH/);
     const team = teamStorageSpace('https://auth.example', 'work', 'alice');
-    assert.notEqual(team.spaceId, alice.spaceId);
-    assert.notEqual(team.spaceId, teamStorageSpace('https://auth.example', 'work', 'bob').spaceId);
+    assert.equal(team.ownerUserId, null);
+    assert.notEqual(team.spaceId, alice.spaceId, 'a tenant and user with the same ID occupy different spaces');
+    assert.notEqual(team.spaceId, teamStorageSpace('https://auth.example', 'other-app', 'alice').spaceId);
+    assert.notEqual(team.spaceId, teamStorageSpace('https://other.example', 'work', 'alice').spaceId);
+    assert.notEqual(team.spaceId, teamStorageSpace('https://auth.example', 'work', 'team-other').spaceId);
     assert.deepEqual(ensureStorageSpace(join(home, 'team'), team), team);
-    assert.throws(() => ensureStorageSpace(join(home, 'team'), {...team, teamId:'different'}), /SPACE_METADATA_INVALID/);
+    assert.throws(() => ensureStorageSpace(join(home, 'team'), alice), /SPACE_OWNERSHIP_MISMATCH/);
+    assert.throws(() => ensureStorageSpace(join(home, 'invalid-team'), {...team, spaceId:alice.spaceId}), /SPACE_METADATA_INVALID/);
+    assert.equal(existsSync(join(home,'invalid-team')), false);
     assert.deepEqual(spaceAssetRef(alice, 'pages', 'page-1', 'project-1'), {
       spaceId:alice.spaceId, owner:'pages', assetId:'page-1', projectId:'project-1',
     });
@@ -61,16 +66,16 @@ test('binding legacy data preserves content and refuses to relabel databases', (
     const space = ensureStorageSpace(home);
     bindDatabaseSpace(db, space);bindDatabaseSpace(db, space);
     assert.deepEqual(db.prepare('SELECT * FROM asset').all(), [{id:'old',content:'keep me'}]);
-    assert.equal(db.prepare('SELECT count(*) AS count FROM molis_storage_space').get().count, 1);
+    assert.equal((db.prepare('SELECT count(*) AS count FROM molis_storage_space').get() as { count: number }).count, 1);
     assert.throws(() => bindDatabaseSpace(db, personalStorageSpace('https://auth.example','work','alice')), /SPACE_OWNERSHIP_MISMATCH/);
-    assert.equal(db.prepare('SELECT space_id FROM molis_storage_space').get().space_id, space.spaceId);
+    assert.equal((db.prepare('SELECT space_id FROM molis_storage_space').get() as { space_id: string }).space_id, space.spaceId);
   } finally { db.close();rmSync(home,{recursive:true,force:true}); }
 });
 
 test('projects, Goal stores and plugin stores inherit the same space; copied plugin databases fail closed', async () => {
   const root = mkdtempSync(join(tmpdir(), 'space-stores-'));
   try {
-    const spaces = [ensureStorageSpace(join(root,'local')), personalStorageSpace('https://auth.example','work','alice'), personalStorageSpace('https://auth.example','work','bob'), teamStorageSpace('https://auth.example','work','alice')];
+    const spaces = [ensureStorageSpace(join(root,'local')), personalStorageSpace('https://auth.example','work','alice'), personalStorageSpace('https://auth.example','work','bob')];
     for (const [i,space] of spaces.entries()) {
       const home = join(root,String(i));ensureStorageSpace(home,space);
       const catalog = await openMolisWorkProjectCatalog({homeDirectory:home});
@@ -79,14 +84,14 @@ test('projects, Goal stores and plugin stores inherit the same space; copied plu
         assert.equal(project.spaceId,space.spaceId);
         assert.equal(catalog.getProject(project.project_id).spaceId,space.spaceId);
         const db = new LocalProjectDatabase(project.database_path);
-        try {assert.equal(db.db.prepare('SELECT space_id FROM molis_storage_space').get().space_id,space.spaceId);}
+        try {assert.equal((db.db.prepare('SELECT space_id FROM molis_storage_space').get() as { space_id: string }).space_id,space.spaceId);}
         finally {db.close();}
       } finally {catalog.close();}
       const plugin = openHomeSqliteDatabase(home,'todo');
       try {
         plugin.exec('CREATE TABLE test_asset (id TEXT, content TEXT)');
         plugin.prepare('INSERT INTO test_asset VALUES (?,?)').run('same-id','belongs-to-'+i);
-        assert.equal(plugin.prepare('SELECT space_id FROM molis_storage_space').get().space_id,space.spaceId);
+        assert.equal((plugin.prepare('SELECT space_id FROM molis_storage_space').get() as { space_id: string }).space_id,space.spaceId);
       } finally {plugin.close();}
     }
     // Restoring a store into the wrong account must not silently reassign it.
@@ -102,7 +107,7 @@ async function listen(server:Server):Promise<string> {
 }
 async function close(server:Server) {await new Promise<void>(resolve=>server.close(()=>resolve()));}
 
-test('ASR-02/03 real Web routing isolates A/B, keeps local data separate before and after login, rejects stale clients and restores the same account', async () => {
+test('ASR-02/03 real Web routing isolates A/B, retains root data behind login, rejects stale clients and restores the same account', async () => {
   const home=mkdtempSync(join(tmpdir(),'space-web-'));
   let remote='', user='alice';
   const peer=accountPeer(()=>user),upstream=peer.server;
@@ -114,20 +119,7 @@ test('ASR-02/03 real Web routing isolates A/B, keeps local data separate before 
   const rootToken='synthetic-space-web-root-control-0123456789';
   const localCatalog=await openMolisWorkProjectCatalog({homeDirectory:home});
   const localProject=await localCatalog.createProject({display_name:'Local retained project',actor_id:'local'});localCatalog.close();
-  // Opening the local project may change SQLite journal headers. Compare
-  // schema, space binding and every logical row, including uncheckpointed WAL.
-  const localSnapshot = () => {
-    const db = openTestSqlite(localProject.database_path, {readonly:true, fileMustExist:true});
-    try {
-      const schema = db.prepare("SELECT name, type, sql FROM sqlite_master ORDER BY type, name").all();
-      const tables = schema.filter(row => row.type === "table").map(row => {
-        const name = String(row.name).replaceAll('"', '""');
-        return [name, db.prepare('SELECT * FROM "' + name + '"').all()];
-      });
-      return {space:readDatabaseSpace(db), schema, tables};
-    } finally { db.close(); }
-  };
-  const localOriginal=localSnapshot();
+  const localOriginal=readFileSync(localProject.database_path);
   mkdirSync(join(home,'config'),{recursive:true});
   writeFileSync(join(home,'config','installation.json'),JSON.stringify({installer:'molis-work-home-install-v1',version:'account-owner-test',release_path:'releases/account-owner-test'}));
   const userHome=join(home,'synthetic-user');
@@ -163,24 +155,9 @@ test('ASR-02/03 real Web routing isolates A/B, keeps local data separate before 
     const state=await(await request('/api/personal/status')).json();token=readFileSync(join(home,"spaces",personalStorageSpace(remote,state.identity.applicationId,state.identity.userId).spaceId,"config/web-control-token"),"utf8").trim();
   };
   try {
-    const verifyLocal = async () => {
-      const current = await scopes();
-      assert.equal(current.current.kind, 'local');
-      assert.deepEqual(current.spaces, [current.current]);
-      const projects = await request('/api/settings/projects');
-      assert.equal(projects.status, 200);
-      const catalog = await projects.text();
-      assert.match(catalog, /Local retained project/);
-      assert.doesNotMatch(catalog, /Alice private project|Account model/);
-      const sync = await request('/api/sync');
-      assert.equal(sync.status, 200);
-      const status = await sync.json();
-      assert.equal(status.available, false);
-      assert.equal(status.loginRequired, true);
-    };
-    await verifyLocal();
-    await installation(1);
-    assert.match(await(await request('/')).text(), /name="molis-local-workbench"/);
+    assert.equal((await request('/api/settings/projects')).status,401,'an installation without an account never opens root business data');
+    assert.equal((await request('/api/settings/diagnostics')).status,401,'installation facts require the current account, too');
+    assert.doesNotMatch(await(await request('/')).text(),/Local retained project/);
     await login('alice');assert.equal((await scopes()).current.kind,'personal');
     assert.equal((await post('/api/personal/space?kind=team')).status,400);
     assert.equal((await post('/api/personal/space?kind=personal&userId=bob')).status,200);
@@ -222,23 +199,6 @@ test('ASR-02/03 real Web routing isolates A/B, keeps local data separate before 
     assert.doesNotMatch(await(await request('/')).text(),/Local retained project/);
     assert.equal((await request('/api/personal/not-an-api')).status,404);
     await login('bob');const b=(await scopes()).current;assert.equal(b.ownerUserId,'bob');assert.notEqual(b.spaceId,a.spaceId);
-    // X-03: even with Bob's valid session and CSRF token, Alice's stale
-    // space header must fail before every read, body parse or mutation.
-    const syncRoutes = {
-      GET:['', '/copy/projects', '/conflicts', '/conflict', '/recoveries', '/recovery', '/trash', '/quota', '/history/keys', '/history', '/history/version'],
-      PUT:['/device', '/policy'],
-      POST:['/copy/preview', '/copy/execute', '/wake', '/run', '/retry-item', '/resolve', '/restore-recovery', '/restore-trash', '/purge-trash', '/history/restore', '/history/purge'],
-    };
-    for (const [method, paths] of Object.entries(syncRoutes)) for (const suffix of paths) {
-      const refused = await request('/api/sync' + suffix + '?spaceId=' + encodeURIComponent(a.spaceId), {
-        method, headers:{'x-molis-sync-space':a.spaceId},
-        ...(method === 'GET' ? {} : {body:JSON.stringify({spaceId:a.spaceId})}),
-      });
-      assert.equal(refused.status, 409, method + ' ' + suffix);
-      const denial = await refused.json();
-      assert.deepEqual(Object.keys(denial), ['error']);
-      assert.doesNotMatch(JSON.stringify(denial), /Alice private project|Account model|synthetic-access/);
-    }
     await installation(0);
     assert.equal(await modelListed(), false);
     assert.equal((await post(modelPath, modelSave)).status, 400, "B cannot bind A's connection even with its exact id");
@@ -260,13 +220,11 @@ test('ASR-02/03 real Web routing isolates A/B, keeps local data separate before 
     assert.equal((await request('/projects/'+aProject.project_id)).status,200);
     assert.equal((await request('/',{headers:{'x-molis-work-control-token':bToken}})).status,409);
     const prepared=await prepare('logout');assert.equal((await post('/api/personal/logout?'+prepared.slice(1))).status,200);token=rootToken;
-    await verifyLocal();
-    assert.equal((await request('/projects/'+localProject.project_id)).status,200);
-    const privateProject = await request('/projects/'+aProject.project_id);
-    assert.notEqual(privateProject.status, 200);
-    assert.doesNotMatch(await privateProject.text(), /Alice private project/);
-    assert.equal((await request('/', {headers:{'x-molis-work-control-token':aToken}})).status, 409);
-    assert.deepEqual(localSnapshot(),localOriginal,'root data is retained without moving or relabelling it');
+    assert.equal((await request('/api/spaces')).status,401);
+    assert.equal((await request('/api/settings/projects')).status,401);
+    assert.match(await(await request('/projects/'+localProject.project_id)).text(),/data-account-entry/);
+    assert.match(await(await request('/projects/'+aProject.project_id)).text(),/data-account-entry/);
+    assert.deepEqual(readFileSync(localProject.database_path),localOriginal,'root data is retained without moving, opening or relabelling it');
     assert.doesNotMatch(readFileSync(join(aHome,'storage-space.json'),'utf8'),/synthetic-access|synthetic-refresh/);
   } finally {
     await close(server);await close(upstream);

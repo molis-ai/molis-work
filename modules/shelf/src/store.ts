@@ -23,6 +23,7 @@ import type {
 } from "./contract.js";
 import { ShelfAdmissions } from "./admissions.js";
 import { ShelfCatalogAccess, sha256, publicItem, type StoredItem } from "./catalog.js";
+import type { ShelfGarbageCollectionResult } from "./file-gc.js";
 import { CLIPBOARD_LIMIT, ShelfClipboard } from "./clipboard-store.js";
 import { ShelfCopies } from "./copies.js";
 import { isStaleJob } from "./job-registry.js";
@@ -105,32 +106,49 @@ export class ShelfStore {
 
   admitFile(input: ShelfAdmitInput, control?: ShelfExecutionControl): Promise<ShelfItemRecord> { return this.admissions.admitFile(input, control); }
   admit(input: ShelfAdmitInput, preparedPreview?: string | null): Promise<ShelfItemRecord> { return this.admissions.admit(input, preparedPreview); }
-  /** A retry after a crash must find the same verified material before its source is erased. */
+  /** A retry after a crash finds the same verified material before its source is erased. */
   async recoverDraft(input: { text: string; source: { teamId: string; spaceId: string; userId: string; owner: string; projectId: string | null; key: string; revision: number } }): Promise<ShelfItemRecord> {
     const bytes = Buffer.from(JSON.stringify(input.source) + "\n\n" + input.text, "utf8");
     const hash = sha256(bytes);
     const existing = this.access.read().items.find(item => item.origin_hash === hash && item.copy_hash === hash);
     if (existing) {
       const saved = this.readFile(existing.item_id);
-      if (!bytes.equals(saved.bytes)) throw shelfErrors.source_conflict("置物架草稿副本与待清退的内容不同");
+      if (!bytes.equals(saved.bytes)) throw shelfErrors.source_conflict("Recovered draft differs from the pending source");
       return publicItem(existing);
     }
-    return this.admit({ filename: "团队草稿.txt", bytes, mime: "text/plain" });
+    return this.admit({ filename: "team-draft.txt", bytes, mime: "text/plain" });
   }
   admitFolder(input: ShelfAdmitFolderInput): Promise<ShelfItemRecord> { return this.admissions.admitFolder(input); }
   admitText(body: string, title = "粘贴文字", capture = true, control?: ShelfExecutionControl): Promise<ShelfItemRecord> { return this.admissions.admitText(body, title, capture, control); }
   async admitUrl(url: string, control?: ShelfExecutionControl): Promise<ShelfItemRecord> { return (await this.captureUrl(url, control)).item; }
   captureUrl(url: string, control?: ShelfExecutionControl): Promise<ShelfWebsiteReceipt> { return this.admissions.captureUrl(url, control); }
-  initialize(): Promise<void> { return this.access.files.write(writer => initializeShelfFiles(writer, this.access.from(writer))); }
+  async initialize(): Promise<void> {
+    await this.access.files.write((writer) => {
+      initializeShelfFiles(writer, this.access.from(writer));
+      this.access.collectLocal(writer);
+    });
+  }
+  async collectGarbage(): Promise<ShelfGarbageCollectionResult> {
+    const local = await this.access.files.write((writer) => this.access.collectLocal(writer));
+    const syncCollector = this.access.collect();
+    if (!syncCollector) return local;
+    const syncRemoved = syncCollector();
+    return { removed: local.removed + syncRemoved, visited: local.visited, done: local.done };
+  }
   seedSample(): Promise<ShelfItemRecord> { return this.admissions.seedSample(); }
   useAsMaterial(itemId: string): Promise<ShelfItemRecord> { return this.admissions.useAsMaterial(itemId); }
+
+  findItem(itemId: string): ShelfItemRecord | undefined {
+    const found = this.access.read().items.find((entry) => entry.item_id === itemId);
+    return found ? publicItem(found) : undefined;
+  }
 
   readChild(itemId: string, relative: string): { name: string; mime: string; bytes: Buffer } { return this.copies.readChild(itemId, relative); }
   readFile(itemId: string): { item: ShelfItemRecord; bytes: Buffer } { return this.copies.readFile(itemId); }
   hide(itemId: string): Promise<void> { return this.copies.hide(itemId); }
   claimOriginal(itemId: string): Promise<void> { return this.copies.claimOriginal(itemId); }
   deleteCopy(itemId: string): Promise<void> { return this.copies.deleteCopy(itemId); }
-  writeCopy(itemId: string, text: string, expectedContentHash: string): Promise<ShelfItemRecord> { return this.copies.writeCopy(itemId, text, expectedContentHash); }
+  writeCopy(itemId: string, text: string, expectedContentHash?: string): Promise<ShelfItemRecord> { return this.copies.writeCopy(itemId, text, expectedContentHash); }
 
   runJob(input: ShelfRunJobInput, control?: ShelfExecutionControl): Promise<ShelfJobOutcome> { return this.jobs.runJob(input, control); }
   cancelJob(jobId: string): Promise<ShelfJobRecord> { return this.jobs.cancelJob(jobId); }
@@ -154,7 +172,7 @@ function assertSyncIdle(catalog: CatalogFile, key: string, root: string): void {
   if (catalog.jobs.some(job => job.status === 'running' && !isStaleJob(job, root) && (identity.kind === 'job' ? job.job_id === identity.id : job.item_ids.includes(identity.id) || job.item_id === identity.id || job.result_item_id === identity.id))) throw shelfErrors.conflict('材料或任务正在使用中，稍后再同步', {sync_waiting:true});
 }
 export function openShelfReplica(root: string, sync: ShelfSyncOptions) {
-  const catalog = createShelfCatalog(sync, (value, key) => assertSyncIdle(value, key, root));
+  const catalog = createShelfCatalog(sync, (value, key) => assertSyncIdle(value, key, root), root);
   if (!catalog.replica) throw shelfErrors.invalid('本地空间未启用置物架同步');
   return shelfHomeReplica(catalog.replica, catalog.collect);
 }

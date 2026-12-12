@@ -1,3 +1,5 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { FormRecord, FormSubmissionRecord } from "@molis-ai/molis-work-plugin-form/contract";
@@ -6,7 +8,7 @@ import { openFormStore } from "./fixtures/plugin-home-stores.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
 /**
- * Forms runs as a Plugin Runtime plugin in each project (W4-04, docs/system/RUNTIME-MIGRATION.md 5.1): its page reaches it under the
+ * Forms runs as a Plugin Runtime plugin in each project (W4-04): its page reaches it under the
  * project's `/api/plugins/320281a5-951e-4d88-8059-982a0578e75e/forms`, and each route only maps the request to the action of the same name.
  */
 const answerFile = (form: FormRecord, answerId: string, value: string) => ({ name: `${answerId}.molis-answer.json`,
@@ -15,7 +17,7 @@ const answerFile = (form: FormRecord, answerId: string, value: string) => ({ nam
 
 test("W4-04-03 the page reaches Forms through the project's Runtime routes: edit, collect, results, files and two pins", { timeout: 90_000 }, async t => {
   const home = await openTestHome(t);
-  const project = await home.createProject("Forms on the Runtime", ["form"]);
+  const project = await home.createProject("Forms on the Runtime", [builtinPluginUuid("form")]);
   const forms = `/projects/${project.project_id}/api/plugins/320281a5-951e-4d88-8059-982a0578e75e/forms`;
   const { form: created } = await home.web.post<{ form: FormRecord }>(forms, { title: "周报", project_id: project.project_id });
   assert.equal(created.project_id, project.project_id);
@@ -35,12 +37,17 @@ test("W4-04-03 the page reaches Forms through the project's Runtime routes: edit
   assert.equal(page.mime_type, "text/html");
   assert.match(page.content, /用得最多的工具/u);
 
-  const first = await home.web.post<{ form: FormRecord; artifact: { artifact_id: string; version: number } }>(`${forms}/${form.id}/promote`, {});
-  const second = await home.web.post<{ form: FormRecord; artifact: { artifact_id: string; version: number } }>(`${forms}/${form.id}/promote`, {});
-  assert.deepEqual([first.artifact, second.artifact], [{ artifact_id: "form-" + form.id, version: 1 }, { artifact_id: "form-" + form.id, version: 2 }]);
+  const first = await home.web.post<{ form: FormRecord; artifact: { version_uuid: string; artifact_id: string; version: number } }>(`${forms}/${form.id}/promote`, {});
+  const second = await home.web.post<{ form: FormRecord; artifact: { version_uuid: string; artifact_id: string; version: number } }>(`${forms}/${form.id}/promote`, {});
+  assert.ok(isUuid(first.artifact.version_uuid) && isUuid(second.artifact.version_uuid));
+  assert.notEqual(first.artifact.version_uuid, second.artifact.version_uuid);
+  assert.deepEqual([first.artifact, second.artifact], [
+    { version_uuid: first.artifact.version_uuid, artifact_id: "form-" + form.id, version: 1 },
+    { version_uuid: second.artifact.version_uuid, artifact_id: "form-" + form.id, version: 2 },
+  ]);
   assert.equal(second.form.artifact_version, 2);
-  const listed = await home.web.get<{ forms: FormRecord[] }>(forms);
-  assert.deepEqual(listed.forms.map(item => item.title), ["周报"]);
+  const listed = await home.web.get<{ items: FormRecord[] }>(forms);
+  assert.deepEqual(listed.items.map(item => item.title), ["周报"]);
 
   // The data stays where it was: the Home's form library, at its one baseline.
   const store = openFormStore(home.home, project.project_id);
@@ -51,12 +58,12 @@ test("W4-04-03 the page reaches Forms through the project's Runtime routes: edit
 
 test("W4-04-04 a page asking one project's Forms about another project is refused, and an answer file still comes in after collection stops", { timeout: 90_000 }, async t => {
   const home = await openTestHome(t);
-  const project = await home.createProject("Forms here", ["form"]), other = await home.createProject("Forms elsewhere", ["form"]);
+  const project = await home.createProject("Forms here", [builtinPluginUuid("form")]), other = await home.createProject("Forms elsewhere", [builtinPluginUuid("form")]);
   const forms = `/projects/${project.project_id}/api/plugins/320281a5-951e-4d88-8059-982a0578e75e/forms`;
   await home.web.post(`/projects/${other.project_id}/api/plugins/320281a5-951e-4d88-8059-982a0578e75e/forms`, { title: "别处的问卷" });
   await assert.rejects(home.web.get(`${forms}?project_id=${encodeURIComponent(other.project_id)}`), { code: "actions.scope_mismatch" });
   await assert.rejects(home.web.post(forms, { title: "写到别处", project_id: other.project_id }), { code: "actions.scope_mismatch" });
-  assert.deepEqual((await home.web.get<{ forms: FormRecord[] }>(forms)).forms, [], "nothing was written, and the other project's form is not listed here");
+  assert.deepEqual((await home.web.get<{ items: FormRecord[] }>(forms)).items, [], "nothing was written, and the other project's form is not listed here");
 
   let { form } = await home.web.post<{ form: FormRecord }>(forms, { title: "回访" });
   form = (await home.web.post<{ form: FormRecord }>(`${forms}/${form.id}`, { questions: [{ id: "q", type: "text", title: "哪里可以更好？" }] })).form;
@@ -74,7 +81,7 @@ test("W4-04-05 「AI 生成题目」 asks first through the Runtime route: the H
     return JSON.stringify(/内部同事/u.test(prompt) ? { status: "done", questions: [{ title: "你最常用的工具是什么？", type: "text" }] }
       : { status: "needs_input", why: "先确认问卷给谁填", questions: [{ id: "audience", prompt: "给谁填？", options: [{ label: "内部同事", recommended: true }, { label: "外部客户" }] }] });
   } } });
-  const project = await home.createProject("Forms drafting", ["form"]);
+  const project = await home.createProject("Forms drafting", [builtinPluginUuid("form")]);
   const forms = `/projects/${project.project_id}/api/plugins/320281a5-951e-4d88-8059-982a0578e75e/forms`;
   const { form } = await home.web.post<{ form: FormRecord }>(forms, { title: "工具调研" });
   const asked = await home.web.post<{ status: string; interaction: { interaction_id: string; html: string } }>(`${forms}/${form.id}/draft-questions`,

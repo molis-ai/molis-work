@@ -15,6 +15,8 @@ import type {
   EvaluationVerdict,
 } from "@molis-ai/molis-work-contracts/services/evaluation";
 import type { ObservationOutcome } from "@molis-ai/molis-work-contracts/services/observation";
+import { finishCursorPage, pageSize, type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { canonicalJsonText, pageCursor } from "@molis-ai/molis-work-plugin-sdk";
 import { homeSqlitePath, homeTransaction, withHomeDatabase, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
 import { sampleHoldTarget } from "./observation-bridge.js";
 import { evaluationErrors } from "./errors.js";
@@ -32,6 +34,9 @@ interface StoredSampleRow {
   readonly held_record_count: number;
   readonly created_at: string;
 }
+
+/** The run history's default page; a reader asks for another size with `page_size`. */
+const RUN_PAGE_SIZE = 50;
 
 interface StoredRunRow {
   readonly run_id: string;
@@ -71,16 +76,8 @@ function rowsAs<T>(rows: readonly Record<string, SQLOutputValue>[]): T[] {
   return rows as T[];
 }
 
-function canonicalJson(value: unknown): string {
-  if (value === null || typeof value !== "object") return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map((item) => canonicalJson(item)).join(",")}]`;
-  const record = value as Readonly<Record<string, unknown>>;
-  const keys = Object.keys(record).filter((key) => record[key] !== undefined).sort();
-  return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`).join(",")}}`;
-}
-
 export function frozenDigestOfSample(sample: EvaluationSampleInput): string {
-  const payload = canonicalJson({
+  const payload = canonicalJsonText({
     sample_id: sample.sample_id,
     version: sample.version,
     title: sample.title,
@@ -96,7 +93,7 @@ export function frozenDigestOfSample(sample: EvaluationSampleInput): string {
     baseline_conditions: sample.baseline_conditions ?? null,
     allowed_variations: sample.allowed_variations ?? [],
     expectations: sample.expectations,
-  });
+  }, "omit") ?? "{}";
   return createHash("sha256").update(payload).digest("hex");
 }
 
@@ -437,7 +434,12 @@ export class EvaluationStore {
     });
   }
 
-  listRuns(filter: EvaluationRunListInput): readonly EvaluationRunView[] {
+  /** Newest first, one page at a time; the cursor is bound to the reader and the filter it was issued for. */
+  listRuns(reader: string, filter: EvaluationRunListInput): Page<EvaluationRunView> {
+    const { cursor, page_size, ...criteria } = filter;
+    const size = pageSize(page_size, RUN_PAGE_SIZE);
+    const position = pageCursor(["text", "integer"], reader, ["evaluation.runs", canonicalJsonText(criteria)]);
+    const after = position.decode(cursor);
     return this.use(db => {
       const clauses: string[] = [];
       const params: SQLInputValue[] = [];
@@ -447,13 +449,14 @@ export class EvaluationStore {
       if (filter.purpose) { clauses.push("sample_purpose = ?"); params.push(filter.purpose); }
       if (filter.execution_kind) { clauses.push("execution_kind = ?"); params.push(filter.execution_kind); }
       if (filter.verdict) { clauses.push("effective_verdict = ?"); params.push(filter.verdict); }
+      if (after) { clauses.push("(evaluated_at < ? OR (evaluated_at = ? AND rowid < ?))"); params.push(after[0], after[0], after[1]); }
       const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
-      const limit = filter.limit ?? 50;
-      const rows = rowsAs<StoredRunRow>(
-        db.prepare(`SELECT * FROM evaluation_runs ${where} ORDER BY evaluated_at DESC, rowid DESC LIMIT ?`).all(...params, limit),
+      const rows = rowsAs<StoredRunRow & { readonly row_position: number }>(
+        db.prepare(`SELECT *, rowid AS row_position FROM evaluation_runs ${where} ORDER BY evaluated_at DESC, rowid DESC LIMIT ?`).all(...params, BigInt(size) + 1n),
       );
-      const reviewsByRun = this.loadReviewsByRunIds(db, rows.map((row) => row.run_id));
-      return rows.map((row) => applyReviewsToRun(JSON.parse(row.run_json) as EvaluationRunView, reviewsByRun.get(row.run_id) ?? []));
+      const page = finishCursorPage(rows, size, last => position.encode(last.evaluated_at, Number(last.row_position)));
+      const reviewsByRun = this.loadReviewsByRunIds(db, page.items.map((row) => row.run_id));
+      return { items: page.items.map((row) => applyReviewsToRun(JSON.parse(row.run_json) as EvaluationRunView, reviewsByRun.get(row.run_id) ?? [])), next_cursor: page.next_cursor };
     });
   }
 

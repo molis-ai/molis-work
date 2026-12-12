@@ -9,8 +9,8 @@ export {
 export type { ShelfSettingsUiModel } from "./settings-ui.js";
 export { SHELF_STYLES } from "./styles.js";
 export { SHELF_CLIENT_FACTORY_SCRIPT } from "./client.js";
-export { SHELF_SETTINGS_CLIENT_SCRIPT } from "./settings-client.js";
 export type { ShelfPluginRouteHandler, ShelfPluginRouteRequest, ShelfPluginRouteResponse } from "./routes.js";
+export { ShelfRouteJobRegistry, type ShelfRouteJobStatus, type ShelfRouteJobView } from "./browser-jobs.js";
 export { createShelfRouteHandlers } from "./route-handlers.js";
 export type { ShelfRouteHandlerPorts } from "./route-handlers.js";
 export {
@@ -23,7 +23,7 @@ export { shelfSyncDocument } from './sync.js';
 
 export { SHELF_RUNTIME_ACTIONS, shelfRuntimeActionHandlers, shelfRuntimeActions } from "./runtime-actions.js";
 export { SHELF_OWNER_FILES } from "./owner-files.js";
-export { createHomeShelfPlugin, shelfStorePorts } from "./home-plugin.js";
+export { createShelfPart, shelfStorePorts } from "./part.js";
 export { shelfAiPorts } from "./ai.js";
 export { initializeShelfFiles } from "../index.js";
 

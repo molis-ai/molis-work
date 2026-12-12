@@ -3,7 +3,7 @@ import type { PluginOwnerFilesClient, PluginOwnerFilesReader } from "@molis-ai/m
 import { IMAGES_ASSETS } from "./owner-files.js";
 import { createHash } from 'node:crypto';
 import { createSyncJsonContent } from '@molis-ai/molis-work-plugin-sdk';
-import type { SyncBlobReader, SyncBlobReference } from '@molis-ai/molis-work-contracts/platform/sync-transport';
+import type { SyncBlobReference } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import type { GeneratedImage } from './contract.js';
 import { imagesErrors } from './error.js';
 
@@ -49,18 +49,5 @@ export function createImagesSyncContent(context:{spaceId:string;authorize():void
   const wire = validateImageValue(value, context.spaceId, projectId, id);
   await prepareImages(files, id, wire.images, context.authorize);
  };
- return {...codec,prepare,async decode(key:string,value:unknown,read:SyncBlobReader){
-  const result=await codec.decode(key,value,read);
-  if(result===null)return result;
-  const {projectId,id}=parsePortableImageKey(key);
-  const decoded=validateImageValue(result,context.spaceId,projectId,id);
-  // History inspection decodes and validates the same payload but never runs the installer.
-  if(read.stage)for(const image of decoded.images){
-   const bytes=portableImageBytes(image);
-   await read.stage({digest:hash(bytes),size:bytes.byteLength},async(_parts,authorize)=>{
-    await prepareImages(files,id,[image],()=>{context.authorize();authorize();});
-   });
-  }
-  return result;
- }};
+ return {...codec,prepare,async decode(key:string,value:unknown,read:(reference:SyncBlobReference)=>Promise<Uint8Array>){const result=await codec.decode(key,value,read);await prepare(key,result);return result;}};
 }

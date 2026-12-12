@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // Where a plugin is listed, made new and started from is its Manifest's (W5-06 2b): a view names its rail `group` and a settings
 // view its `icon`; what it makes new is a station's `create: { title }` and where it starts an intake's `start` (contract-design
 // §2.3, §2.4), placed on its first navigator or island view. The SDK refuses a declaration the workbench could not honour; the
@@ -6,7 +7,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { UI_VIEW_GROUPS, UI_VIEW_HUES, type UiContributionDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
-  BUILTIN_PLUGIN_CATALOG, creatableKinds, pluginDirectoryFor, findPluginSettingsNavItem, homeStarts, listPluginSettingsNavItems, pluginSettingsNavItemsFrom,
+  BUILTIN_PLUGIN_CATALOG, creatableKinds, pluginDirectoryFor, findPluginSettingsNavItem, listPluginSettingsNavItems, pluginSettingsNavItemsFrom,
 } from "@molis-ai/molis-work-app-workbench";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineWorkflowContentActions, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
@@ -26,7 +27,7 @@ const CREATES = [creating.list, creating.read, creating.receive, creating.create
 const worded = defineWorkflowContentActions({ ...STATION, create: { title: "笔记" } });
 const WORDED = [worded.list, worded.read, worded.receive, worded.create!];
 const started = (start: unknown) => [worded.list, worded.read, worded.receive, { ...worded.create!, action: { ...worded.create!.action, intake: { ...worded.create!.action.intake!, start } } }];
-const START_INVALID = "能力 notes.content.create@1 的创建入口声明无效：需要稳定的 id、对象种类、名称、动词、说明与一到三条示例（不收文字时可以没有），起点要有名称与提示，字段都有长度上限";
+const START_INVALID = "能力 notes.content.create 的创建入口声明无效：需要稳定的 id、对象种类、名称、动词、说明与至少一条示例（不收文字时可以没有），起点要有名称与提示";
 const GROUPS = `（${UI_VIEW_GROUPS.join("、")}）`;
 const HUES = `（${UI_VIEW_HUES.join("、")}）`;
 
@@ -56,8 +57,8 @@ const RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unknown>; ex
   { rule: "a navigator view with a group over a station that makes a blank one with a start", manifest: placed({ group: "make" }, started({ title: "写一条笔记", hint: "先写下来。", icon: "note" })), expected: "" },
   { rule: "an island view with a group", manifest: placed({ slot: "island", group: "personal" }, WORDED), expected: "" },
   // icon
-  { rule: "an icon that is not a name", manifest: placed({ icon: 3 }), expected: "视图 main 的 icon 必须是图标名" },
-  { rule: "a blank icon", manifest: placed({ icon: " " }), expected: "视图 main 的 icon 必须是图标名" },
+  { rule: "an icon that is not a name", manifest: placed({ icon: 3 }), expected: "视图 main 的 icon 必须是平台图标名或 { svg_path }" },
+  { rule: "a blank icon", manifest: placed({ icon: " " }), expected: "视图 main 的 icon 必须是平台图标名或 { svg_path }" },
   // hue (RAC-701): any view may name its plugin's tab-strip colour, and only by a design-system colour name
   { rule: "a design-system hue on a navigator view", manifest: placed({ hue: "indigo" }), expected: "" },
   { rule: "a design-system hue on a side view", manifest: placed({ slot: "side", hue: "slate" }), expected: "" },
@@ -106,12 +107,12 @@ for (const { rule, manifest, expected } of RAIL_RULES) {
 
 // W5-02 PR-D (PG-072, RAC-696): a settings view alone names the read action its page gets its data with, and the SDK refuses one
 // the Host could not call as the person (a command, a write, an action for others, an action the Manifest does not have).
-const readAction = (over: Part = {}, id = "notes.snapshot", version = 1) => ({ capability_id: id, version, operation: "query", action: {
+const readAction = (over: Part = {}, id = "notes.snapshot") => ({ capability_id: id, operation: "query", action: {
   title: "读取", description: "读取设置页的数据", kind: "query", effect: "read", scope: "home", audiences: ["user"], permissions: [], subject_kinds: [],
   input_schema: { type: "object" }, output_schema: { type: "object" }, ...over } });
 const settingsView = (over: Part = {}, actions: unknown[] = [readAction()]) =>
   placed({ slot: "settings", settings_data: { action: "notes.snapshot" }, ...over }, [...CREATES, ...actions]);
-const NO_ACTION = "视图 main 的 settings_data 指向 notes.snapshot，本 Manifest 没有这个只读、面向用户（audience user）、只有一个版本的查询动作";
+const NO_ACTION = "视图 main 的 settings_data 指向 notes.snapshot，本 Manifest 没有这个只读、面向用户（audience user）的查询动作";
 
 const DATA_RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unknown>; expected: string }> = [
   { rule: "a settings view that names a read action of its own for the person", manifest: settingsView(), expected: "" },
@@ -120,11 +121,11 @@ const DATA_RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unknown
   { rule: "settings_data without an action", manifest: settingsView({ settings_data: {} }), expected: "视图 main 的 settings_data 必须写明 action" },
   { rule: "settings_data that is not an object", manifest: settingsView({ settings_data: "notes.snapshot" }), expected: "视图 main 的 settings_data 必须写明 action" },
   { rule: "an action the Manifest does not have", manifest: settingsView({ settings_data: { action: "notes.other" } }),
-    expected: "视图 main 的 settings_data 指向 notes.other，本 Manifest 没有这个只读、面向用户（audience user）、只有一个版本的查询动作" },
+    expected: "视图 main 的 settings_data 指向 notes.other，本 Manifest 没有这个只读、面向用户（audience user）的查询动作" },
   { rule: "a command", manifest: settingsView({}, [{ ...readAction(), operation: "command", action: { ...readAction().action, kind: "operation" } }]), expected: NO_ACTION },
   { rule: "a query that writes", manifest: settingsView({}, [readAction({ effect: "local_write" })]), expected: NO_ACTION },
   { rule: "an action that is not for the person", manifest: settingsView({}, [readAction({ audiences: ["workflow", "agent"] })]), expected: NO_ACTION },
-  { rule: "an action declared in two versions", manifest: settingsView({}, [readAction(), readAction({}, "notes.snapshot", 2)]), expected: NO_ACTION },
+  { rule: "an action declared twice", manifest: settingsView({}, [readAction(), readAction({}, "notes.snapshot")]), expected: `能力重复：notes.snapshot；${NO_ACTION}` },
 ];
 
 for (const { rule, manifest, expected } of DATA_RULES) {
@@ -173,7 +174,6 @@ const ADDRESS_RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unkn
   { rule: "query with more than 8 names", manifest: ADDRESS({ query: ["a", "b", "c", "d", "e", "f", "g", "h", "i"] }), expected: "视图 main 的 settings_address.query 最多 8 个参数名" },
   { rule: "query repeating a name", manifest: ADDRESS({ query: ["tab", "tab"] }), expected: "视图 main 的 settings_address.query 重复声明了 tab" },
   { rule: "query naming project", manifest: ADDRESS({ query: ["project"] }), expected: "视图 main 的 settings_address.query 不能声明 project（外壳的默认或入口参数）" },
-  { rule: "query naming desktop", manifest: ADDRESS({ query: ["desktop"] }), expected: "视图 main 的 settings_address.query 不能声明 desktop（外壳的默认或入口参数）" },
   { rule: "query naming settings", manifest: ADDRESS({ query: ["settings"] }), expected: "视图 main 的 settings_address.query 不能声明 settings（外壳的默认或入口参数）" },
   { rule: "hash that is not an array", manifest: ADDRESS({ hash: "#section" }), expected: "视图 main 的 settings_address.hash 必须是片段数组" },
   { rule: "hash with a fragment not starting with #", manifest: ADDRESS({ hash: ["section"] }), expected: "视图 main 的 settings_address.hash 的片段 section 不合法（以 # 起头，[A-Za-z0-9][A-Za-z0-9._~-]{0,31}）" },
@@ -239,7 +239,7 @@ function railSections(html: string): Array<{ heading: string; tiles: string[] }>
   const items = html.slice(start, html.indexOf("data-rail-tools-toggle", start));
   return items.split(/<p class="plugin-rail-(?:group|subgroup)"[^>]*>/).slice(1).map(part => ({
     heading: part.slice(0, part.indexOf("</p>")),
-    tiles: [...part.matchAll(/data-plugin-tile="([^"]+)"/g)].map(match => match[1]!),
+    tiles: [...part.matchAll(/data-work-surface-open="([^"]+)"/g)].map(match => match[1]!),
   }));
 }
 
@@ -279,7 +279,7 @@ test("RAC-76 W5-06-PLACE-02 the rail lists each plugin under the group its view 
 // ---- settings icons -----------------------------------------------------------------------------------------------------
 
 test("RAC-77 W5-06-PLACE-03 a settings page's icon is its view's, also when found by its own URL", () => {
-  const icons = Object.fromEntries(listPluginSettingsNavItems(["goals", "coding"]).map(item => [item.section_id, item.icon]));
+  const icons = Object.fromEntries(listPluginSettingsNavItems(["goals", "coding"].map(builtinPluginUuid)).map(item => [item.section_id, item.icon]));
   assert.deepEqual(icons, { shelf: "library", "coding-settings": "code" });
   assert.equal(findPluginSettingsNavItem("coding-settings")?.icon, "code", "a project that does not show Coding still finds its page with its icon");
   assert.equal(findPluginSettingsNavItem("shelf")?.icon, "library");
@@ -288,7 +288,7 @@ test("RAC-77 W5-06-PLACE-03 a settings page's icon is its view's, also when foun
     navigation_id: "example", label: "Example", slots: [],
     surfaces: [{ surface_id: "settings", target_slot_id: "workbench.settings", format: "declarative-html" }],
   };
-  assert.equal(pluginSettingsNavItemsFrom([page])[0]?.icon, "settings", "a page whose view names no icon the Host knows shows the settings icon");
+  assert.equal(pluginSettingsNavItemsFrom([{ ...page, plugin_id: "example" }])[0]?.icon, "settings", "a page whose view names no icon the Host knows shows the settings icon");
 });
 
 // ---- making new and starting --------------------------------------------------------------------------------------------
@@ -296,23 +296,11 @@ test("RAC-77 W5-06-PLACE-03 a settings page's icon is its view's, also when foun
 test("RAC-78 W5-06-PLACE-04 what a project can make new comes from the stations whose create has words, directory views by order, then islands", () => {
   const all = [...BUILTIN_PLUGIN_IDS];
   assert.deepEqual(creatableKinds(all), [
-    { id: "pages", plugin_id: pluginIdOf("pages"), station: "pages", title: "文档", label: "文档" },
-    { id: "form", plugin_id: pluginIdOf("form"), station: "form", title: "问卷", label: "问卷" },
-    { id: "dataset", plugin_id: pluginIdOf("dataset"), station: "dataset", title: "数据表", label: "数据表" },
-    { id: "ppt", plugin_id: pluginIdOf("ppt"), station: "ppt", title: "演示稿", label: "演示稿" },
+    { plugin_id: pluginIdOf("pages"), station: "pages", title: "文档", label: "文档" },
+    { plugin_id: pluginIdOf("form"), station: "form", title: "问卷", label: "问卷" },
+    { plugin_id: pluginIdOf("dataset"), station: "dataset", title: "数据表", label: "数据表" },
+    { plugin_id: pluginIdOf("ppt"), station: "ppt", title: "演示稿", label: "演示稿" },
   ]);
-  assert.deepEqual(creatableKinds(["goals", "ppt"]).map(kind => kind.id), ["ppt"], "only the plugins the project shows");
-  assert.deepEqual(creatableKinds(["goals"]), []);
-});
-
-test("RAC-78 W5-06-PLACE-04 the project home's ways to start come from the intakes that declare a start, in the same order", () => {
-  const all = [...BUILTIN_PLUGIN_IDS];
-  assert.deepEqual(homeStarts(all), [
-    { id: "goals", plugin_id: pluginIdOf("goals"), title: "推进一个目标", hint: "明确要做成什么，接着往下走。", glyph: "target" },
-    // Coding's blank session intake declares a start (contract-design §2.4); homeStarts has no product caller, so nothing visible changes.
-    { id: "coding", plugin_id: pluginIdOf("coding"), title: "新建编码会话", hint: "新建一个编码会话；第一轮任务开始前不会调用模型", glyph: "code" },
-    { id: "pages", plugin_id: pluginIdOf("pages"), title: "写一份文档", hint: "把思路写下来，逐步整理成作品。", glyph: "file" },
-    { id: "lingguang", plugin_id: pluginIdOf("lingguang"), title: "记下一点灵感", hint: "还没想清楚，也可以先留下。", glyph: "idea" },
-  ]);
-  assert.deepEqual(homeStarts(["goals", "lingguang"]).map(start => start.id), ["goals", "lingguang"], "only the plugins the project shows");
+  assert.deepEqual(creatableKinds(["goals", "ppt"].map(builtinPluginUuid)).map(kind => kind.plugin_id), [builtinPluginUuid("ppt")], "only the plugins the project shows");
+  assert.deepEqual(creatableKinds([builtinPluginUuid("goals")]), []);
 });

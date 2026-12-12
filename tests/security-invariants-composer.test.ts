@@ -5,7 +5,7 @@ import * as composer from "@molis-ai/molis-work-contracts/platform/composer";
 import { composerDraftKey } from "@molis-ai/molis-work-design-system";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { inspectActionCrossReferences, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
-import { runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
+import { runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { registerPluginText } from "@molis-ai/molis-work-ui-host";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
@@ -22,24 +22,24 @@ import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 const { COMPOSER_PICK_INPUT_SCHEMA, COMPOSER_PICK_INPUT_TYPE, COMPOSER_PICK_OUTPUT_SCHEMA, COMPOSER_PICK_OUTPUT_TYPE } = composer;
 type Part = Record<string, unknown>;
 
-const reader = defineSubjectContextAction("notes.read", 1, "note", "笔记", []);
+const reader = defineSubjectContextAction("notes.read", "note", "笔记", []);
 /** A source that passes every rule; `over` replaces fields of its action, `top` of its definition. */
 const source = (over: Part = {}, top: Part = {}): ActionDefinition => ({
-  capability_id: "notes.pick", version: 1, operation: "query",
+  capability_id: "notes.pick", operation: "query",
   action: { title: "选笔记", description: "按名字找本项目的笔记", kind: "query", effect: "read", scope: "project", audiences: ["user", "agent"], permissions: [],
     subject_kinds: ["note"], input_type: COMPOSER_PICK_INPUT_TYPE, output_type: COMPOSER_PICK_OUTPUT_TYPE,
     input_schema: COMPOSER_PICK_INPUT_SCHEMA, output_schema: COMPOSER_PICK_OUTPUT_SCHEMA,
     composer_source: { title: "笔记", layers: ["ai", "plain"] }, ...over },
   ...top,
 } as ActionDefinition);
-const NOT_A_SOURCE = "能力 notes.pick@1 没有兑现输入框来源协议 v1：需要平台给的输入输出、对本机用户开放的只读查询，动作自己的对象种类，以及名称和所在的层（ai、plain）";
+const NOT_A_SOURCE = "能力 notes.pick 没有兑现输入框来源协议 v1：需要平台给的输入输出、对本机用户开放的只读查询，动作自己的对象种类，以及名称和所在的层（ai、plain）";
 const parsed = (...actions: ActionDefinition[]) => manifestProblems(declarationManifest({ actions }));
 /** Registers a source (and a reader) with a Kernel as a provider does; `pick` handles the source, the reader is not called here. */
 const registered = (pickDefinition: ActionDefinition, readerDefinition?: ActionDefinition, pick: ActionHandlerBinding["handle"] = () => ({ items: [] })) => {
   const kernel = new ActionService();
   const definitions = readerDefinition ? [pickDefinition, readerDefinition] : [pickDefinition];
   kernel.registerProvider({ provider: { provider_id: "notes", title: "Notes", kind: "plugin" }, definitions, handlers: definitions.map(definition => ({
-    capability_id: definition.capability_id, version: definition.version, handle: definition === pickDefinition ? pick : () => { throw new Error("not read here"); } })) });
+    capability_id: definition.capability_id, handle: definition === pickDefinition ? pick : () => { throw new Error("not read here"); } })) });
   return kernel;
 };
 const widened = (schema: unknown, change: (copy: { properties: Record<string, Record<string, unknown>> }) => void) => {
@@ -53,7 +53,7 @@ test("S-composer-source-call UIC-01 the pick input holds only query, limit and n
   const input = COMPOSER_PICK_INPUT_SCHEMA as { properties: Record<string, unknown>; required: string[] };
   assert.deepEqual([Object.keys(input.properties), input.required], [["query", "limit", "near"], ["query", "limit"]]);
   assert.deepEqual(Object.entries(composer.composerErrors).map(([reason, raise]) => [raise("x").code, raise("x").kind, reason]), [
-    ["composer.source_unavailable", "unavailable", "source_unavailable"], ["composer.subject_unreadable", "not_found", "subject_unreadable"], ["composer.required_missing", "invalid", "required_missing"],
+    ["composer.source_unavailable", "unavailable", "source_unavailable"], ["composer.subject_unreadable", "not_found", "subject_unreadable"],
   ]);
 });
 
@@ -66,7 +66,7 @@ test("S-composer-source-call UIC-02 a source declared as the platform fixes it, 
 
 test("S-composer-source-call UIC-02 item 1 a pick schema one character away from the platform's is refused", () => {
   const refusals: Array<[string, ActionDefinition]> = [
-    ["a query of 201 characters", source({ input_schema: widened(COMPOSER_PICK_INPUT_SCHEMA, copy => { copy.properties.query!.maxLength = 201; }) })],
+    ["a provider that caps the person's query", source({ input_schema: widened(COMPOSER_PICK_INPUT_SCHEMA, copy => { copy.properties.query!.maxLength = 201; }) })],
     ["a draft field beside the query", source({ input_schema: widened(COMPOSER_PICK_INPUT_SCHEMA, copy => { copy.properties.draft = { type: "string" }; }) })],
     ["a limit past 50", source({ input_schema: widened(COMPOSER_PICK_INPUT_SCHEMA, copy => { copy.properties.limit!.maximum = 51; }) })],
     ["more than 50 items back", source({ output_schema: widened(COMPOSER_PICK_OUTPUT_SCHEMA, copy => { copy.properties.items!.maxItems = 51; }) })],
@@ -106,10 +106,10 @@ test("S-composer-source-call UIC-02 item 2 a source on an action that is not a r
 });
 
 test("S-composer-source-call UIC-02 item 2 a source of a kind its provider has no reader for is refused", () => {
-  const foreign = "能力 notes.pick@1 的输入框来源种类 note 不是同一提供方有对象读取器的种类";
+  const foreign = "能力 notes.pick 的输入框来源种类 note 不是同一提供方有对象读取器的种类";
   assert.deepEqual(inspectActionCrossReferences([source()]), [foreign], "no reader at all");
-  assert.deepEqual(inspectActionCrossReferences([source(), defineSubjectContextAction("pages.read", 1, "page", "页面", [])]), [foreign], "a reader of another kind");
-  assert.deepEqual(inspectActionCrossReferences([source({ subject_kinds: ["note", "page"] }), reader]), ["能力 notes.pick@1 的输入框来源种类 page 不是同一提供方有对象读取器的种类"],
+  assert.deepEqual(inspectActionCrossReferences([source(), defineSubjectContextAction("pages.read", "page", "页面", [])]), [foreign], "a reader of another kind");
+  assert.deepEqual(inspectActionCrossReferences([source({ subject_kinds: ["note", "page"] }), reader]), ["能力 notes.pick 的输入框来源种类 page 不是同一提供方有对象读取器的种类"],
     "every kind of the action's own is checked, not only the first");
   assert.equal(parsed(source()), foreign);
   assert.throws(() => registered(source()), (error: unknown) => error instanceof ActionError && error.code === "actions.definition_invalid" && error.message === foreign);
@@ -119,10 +119,8 @@ test("S-composer-source-call item 1 a call carries only query, limit and the nea
   const seen: unknown[] = [];
   const kernel = registered(source(), reader, (_context, input) => { seen.push(input); return { items: [] }; });
   const person: ActionCallContext = { actor_id: "local-user", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
-  const pick = { capability_id: "notes.pick", version: 1 };
-  for (const input of [{ query: "x".repeat(201), limit: 5 }, { query: "q", limit: 51 }]) {
-    await assert.rejects(kernel.invoke(person, pick, input), (error: unknown) => error instanceof ActionError && error.code === "actions.input_invalid", JSON.stringify(input).slice(0, 60));
-  }
+  const pick = { capability_id: "notes.pick" };
+  await assert.rejects(kernel.invoke(person, pick, { query: "q", limit: 51 }), { code: "actions.input_invalid" });
   assert.deepEqual(seen, [], "the handler never ran");
   // An unsent draft or a receiver riding along is dropped before the handler (batch 113 W1-b).
   for (const input of [{ query: "q", limit: 5 }, { query: "q", limit: 5, draft: "没发出的字" }, { query: "q", limit: 5, receiver: "assistant" }]) {
@@ -151,16 +149,18 @@ test("S-composer-source-call item 1 near: a source gets only query, limit and th
   assert.equal(listed.status, 200, JSON.stringify(listed.body));
   // Built-in sources (Todo's) are listed too; this case is about the test plugin's own.
   const entry = (listed.body.sources as Array<Record<string, unknown>>).find(one => one.capability_id === "composernotes.pick");
-  assert.deepEqual(entry, { capability_id: "composernotes.pick", version: 1, provider_id: entry!.provider_id, provider: entry!.provider, title: "测试笔记" });
-  const ask = (extra: Record<string, unknown>) => post("/api/composer/pick", { layer: "ai", capability_id: "composernotes.pick", version: 1, provider_id: entry!.provider_id, query: "访谈", limit: 5, ...extra });
+  assert.deepEqual(entry, { capability_id: "composernotes.pick", provider_id: entry!.provider_id, provider: entry!.provider, title: "测试笔记" });
+  const ask = (extra: Record<string, unknown>) => post("/api/composer/pick", { layer: "ai", capability_id: "composernotes.pick", provider_id: entry!.provider_id, query: "访谈", limit: 5, ...extra });
   const found = await ask({ near: { kind: NOTE_KIND, id: "n3", plugin_id: source.id }, draft: "没发出的字", receiver: "Coding", materials: [{ kind: "attachment", ref: "x" }] });
   assert.equal(found.status, 200, JSON.stringify(found.body));
   assert.deepEqual((found.body.items as Array<{ title: string }>).map((item) => item.title), ["访谈记录", "访谈提纲"]);
   assert.deepEqual(source.seen.at(-1), { query: "访谈", limit: 5, near: { kind: NOTE_KIND, id: "n3" } }, "no draft, receiver or other material reaches the source");
   await ask({ near: { kind: "goal", id: "g-private" } });
   assert.deepEqual(source.seen.at(-1), { query: "访谈", limit: 5 }, "another owner's object is not handed over");
-  const wide = await ask({ query: "x".repeat(201) });
-  assert.equal(wide.status, 400, "the platform's schema bounds the query");
+  const query = "查访谈📝".repeat(100) + "全文末尾";
+  const wide = await ask({ query, draft: "未发送的草稿", receiver: "Coding", materials: [{ ref: "x" }] });
+  assert.equal(wide.status, 200);
+  assert.deepEqual(source.seen.at(-1), { query, limit: 5 }, "the selected source receives the whole query and no other page data");
 });
 
 // BL-composer-source-words-installed: a source's name and its plugin's name come from the running release's own language files,
@@ -179,7 +179,7 @@ test("S-composer-source-call the source's words come from the running release's 
     return entry && [entry.provider, entry.title];
   };
   assert.deepEqual(await english(), [prefix, "测试笔记"], "a release whose activation has no language files keeps the words it declared");
-  const platform = await f.host.withProject(project.reference, runtime => runningProjectPlatform(runtime.store, runtime.project_id));
+  const platform = await f.host.withProject(project.reference, runtime => runningPluginPlatform(runtime.store, runtime.project_id, owner));
   const activation = platform?.supervisor.activeInstance(owner)?.source?.()?.activation;
   assert.ok(activation, "the source runs in the project's Runtime");
   const messages = (locale: string) => locale === "en" ? { [`${key}.directory.name`]: "Word notes", [`${key}.source.title`]: "Test notes" }
@@ -196,9 +196,9 @@ test("S-composer-source-call item 3: a source turned off is not listed, an open 
   const { source, post } = await composerHome(t);
   const notes = async () => ((await post("/api/composer/sources", { layer: "plain" })).body.sources as Array<Record<string, unknown>>).filter(one => one.capability_id === "composernotes.pick");
   const [entry] = await notes();
-  const pick = (over: Record<string, unknown> = {}) => post("/api/composer/pick", { layer: "plain", capability_id: "composernotes.pick", version: 1, provider_id: entry!.provider_id, query: "", limit: 5, ...over });
+  const pick = (over: Record<string, unknown> = {}) => post("/api/composer/pick", { layer: "plain", capability_id: "composernotes.pick", provider_id: entry!.provider_id, query: "", limit: 5, ...over });
   assert.equal((await pick()).status, 200);
-  for (const forged of [{ provider_id: "ec816a07-64a6-4a90-a5d1-0df59fc85458" }, { version: 2 }, { capability_id: "composernotes.read" }]) {
+  for (const forged of [{ provider_id: "ec816a07-64a6-4a90-a5d1-0df59fc85458" }, { capability_id: "composernotes.read" }]) {
     const refused = await pick(forged);
     assert.deepEqual([refused.status, refused.body.code], [503, "composer.source_unavailable"], JSON.stringify(forged));
   }
@@ -214,7 +214,7 @@ test("S-composer-source-call N42–N56: a pick the page let go of is cancelled a
   const { source, post, f, project } = await composerHome(t);
   const notes = async () => ((await post("/api/composer/sources", { layer: "plain" })).body.sources as Array<Record<string, unknown>>).filter(one => one.capability_id === "composernotes.pick");
   const [entry] = await notes();
-  const body = { layer: "plain", capability_id: "composernotes.pick", version: 1, provider_id: entry!.provider_id, query: "访谈", limit: 5 };
+  const body = { layer: "plain", capability_id: "composernotes.pick", provider_id: entry!.provider_id, query: "访谈", limit: 5 };
   source.hold();
   const left = new AbortController();
   const asked = f.request(`/projects/${encodeURIComponent(project.project_id)}/api/composer/pick`, { method: "POST", body, signal: left.signal }).catch((error: unknown) => error);
@@ -246,7 +246,7 @@ test("UIC-10 the start-up sweep names the drafts whose project or plugin is gone
 test("S-composer-source-call item 4: a picked note the target cannot read stops the send; nothing is written", async (t) => {
   const { source, mount, post } = await composerHome(t);
   const material = { kind: "material", ref: { subject: { kind: NOTE_KIND, id: "n1" }, pin: { mode: "current", read_revision: "r1" } }, title: "访谈记录",
-    source: { capability_id: "composernotes.pick", version: 1, provider_id: "x" } };
+    source: { capability_id: "composernotes.pick", provider_id: "x" } };
   const submission = { text: "看一下这条", materials: [{ kind: "attachment", ref: "upload:a", title: "a" }, material], controls: {}, request_id: "r-1" };
   source.reading(false);
   const refused = await post(`/api/plugins/${mount.id}/submit`, submission);
@@ -268,7 +268,7 @@ test("S-composer-source-call item 5: a plugin page has no way to the sources: li
   assert.equal(opened.status, 200, await opened.clone().text());
   const headers = { "x-molis-plugin-page": (await opened.json()).page_id as string };
   for (const path of ["/api/composer/sources", "/api/composer/pick"]) {
-    const response = await f.request(path, { method: "POST", body: { layer: "ai", capability_id: "composernotes.pick", version: 1, query: "", limit: 5 }, headers });
+    const response = await f.request(path, { method: "POST", body: { layer: "ai", capability_id: "composernotes.pick", query: "", limit: 5 }, headers });
     assert.equal(response.status, 403, `${path}: ${await response.text()}`);
   }
   assert.equal((await f.request("/api/composer/sources", { method: "POST", body: { layer: "ai" } })).status, 200, "the person's own page still lists them");
@@ -282,7 +282,7 @@ test("S-composer-source-call B10-R4: duplicate owners never receive near, even w
   const post = async (path: string, body: unknown) => {
     const response = await f.request(`/projects/${project.project_id}${path}`, { method: "POST", body });
     assert.equal(response.status, path.endsWith("/pick") ? 503 : 200, await response.clone().text());
-    return response.json() as Promise<{ sources: Array<{ capability_id: string; version: number; provider_id: string }> }>;
+    return response.json() as Promise<{ sources: Array<{ capability_id: string; provider_id: string }> }>;
   };
   const { sources } = await post("/api/composer/sources", { layer: "ai" });
   const source = sources.find(item => item.capability_id === "pretender.pick")!;
@@ -293,21 +293,19 @@ test("S-composer-source-call B10-R4: duplicate owners never receive near, even w
   }
 });
 
-test("S-composer-source-call B10-R5: Assistant refuses stale or missing picks before creating any work", async (t) => {
+test("S-composer-source-call B10-R5: Assistant refuses missing picks before creating any work, while current pin reads latest revision (Decision 70)", async (t) => {
   const { f, post } = await composerHome(t);
-  for (const [id, revision] of [["n1", "r0"], ["missing", "r1"]]) {
-    const result = await post("/api/assistant/send", { request_id: `refused-${id}`, text: "带上这份资料", materials: [{ material_id: "pick-a", kind: "object", title: "笔记", explicit: true,
-      object: { kind: NOTE_KIND, id }, reference: { material: { subject: { kind: NOTE_KIND, id }, pin: { mode: "current", read_revision: revision } } } }] });
-    assert.equal(result.status, 400, JSON.stringify(result.body));
-    assert.equal(result.body.code, "assistant.invalid");
-    assert.equal((result.body.details as { unreadable: Array<{ material_id: string }> }).unreadable[0]!.material_id, "pick-a");
-    assert.equal((result.body.details as { work?: unknown }).work, undefined, "no failure draft was created");
-  }
+  const result = await post("/api/assistant/send", { request_id: "refused-missing", text: "带上这份资料", materials: [{ material_id: "pick-a", kind: "object", title: "笔记", explicit: true,
+    object: { kind: NOTE_KIND, id: "missing" }, reference: { material: { subject: { kind: NOTE_KIND, id: "missing" }, pin: { mode: "current", read_revision: "r1" } } } }] });
+  assert.equal(result.status, 400, JSON.stringify(result.body));
+  assert.equal(result.body.code, "assistant.invalid");
+  assert.equal((result.body.details as { unreadable: Array<{ material_id: string }> }).unreadable[0]!.material_id, "pick-a");
+  assert.equal((result.body.details as { work?: unknown }).work, undefined, "no failure draft was created");
   const works = await f.request("/api/assistant/works");
-  assert.deepEqual((await works.json() as { works: unknown[] }).works, []);
+  assert.deepEqual((await works.json() as { items: unknown[] }).items, []);
   const check = await f.request("/api/assistant/requests/never-sent");
   assert.deepEqual(await check.json(), { state: "not-sent" });
-  assert.deepEqual((await (await f.request("/api/assistant/works")).json() as { works: unknown[] }).works, []);
+  assert.deepEqual((await (await f.request("/api/assistant/works")).json() as { items: unknown[] }).items, []);
 });
 
 

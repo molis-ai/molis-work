@@ -19,11 +19,11 @@ export const datasetAggregates:readonly SyncAggregateDefinition[]=[{
       check(s.id===r.id&&typeof s.project_id==='string'&&Number.isSafeInteger(s.version)&&s.version>0);base(s);table(s.columns,s.rows);
     }
   },
-  dependencies({record:r},context,projectId){if(r.artifact_id&&!context.hasArtifact(projectId,String(r.artifact_id),Number(r.artifact_version)))throw syncError("dependencies",'等待数据表关联的成果版本');},
+  dependencies({record:r},context,projectId){if(r.artifact_id&&!context.hasArtifact(projectId,String(r.artifact_id),Number(r.artifact_version)))throw syncError("dependencies",'dataset.error.sync_artifact_pending');},
 }];
 function base(r:SyncPortableRow){
   for(const k of ['id','title','description','artifact_id'])check(typeof r[k]==='string');
-  check(String(r.id).trim().length>0&&String(r.title).trim().length>0&&['draft','ready'].includes(String(r.status)));
+  check(String(r.id).trim().length>0&&['draft','ready'].includes(String(r.status)));
   for(const k of ['created_at','updated_at'])check(typeof r[k]==='string'&&Number.isFinite(Date.parse(r[k])));
   check(Number.isSafeInteger(r.artifact_version)&&Number(r.artifact_version)>=0&&Boolean(r.artifact_id)===(Number(r.artifact_version)>0));
 }
@@ -34,6 +34,14 @@ function table(columns:unknown,rows:unknown){
   columns.forEach((c,i)=>{check(c&&stamped(c,['id','name','order','type'])&&typeof c.id==='string'&&c.id.trim().length>0&&!ids.has(c.id)&&typeof c.name==='string'&&c.name.trim().length>0&&c.order===i+1&&['text','number','date'].includes(c.type));ids.add(c.id);});
   for(const r of rows){check(r&&stamped(r,['cells','id'])&&typeof r.id==='string'&&r.id.trim().length>0&&!rowIds.has(r.id));rowIds.add(r.id);check(r.cells&&typeof r.cells==='object'&&!Array.isArray(r.cells)&&Object.keys(r.cells).length===ids.size&&Object.entries(r.cells).every(([k,v])=>ids.has(k)&&typeof v==='string'));}
 }
-function check(value:unknown):asserts value{if(!value)throw syncError("invalid",'数据表同步数据不合法');}
+function check(value:unknown):asserts value{if(!value)throw syncError("invalid",'dataset.error.sync_record_invalid');}
 
-export const datasetSync:PluginSyncDeclaration={protocol_version:1,collections:[{id:'datasets',title:'数据表与保存版本',schema_version: 1,requires:[],aggregates:syncAggregateDeclaration(datasetAggregates)}]};
+export const datasetSync: PluginSyncDeclaration = {
+  protocol_version: 1,
+  collections: [{
+    id: "datasets", title: "数据表与保存版本", schema_version: 1, requires: [],
+    // R8 owner catalog. These keys, projections and conflict rules describe this collection.
+    adapter: { projection: "owner", conflict: "keep-both", availability: "active", local_copy: true, location: { surface: "dataset", project: true, record: 2 } },
+    aggregates: syncAggregateDeclaration(datasetAggregates),
+  }],
+};

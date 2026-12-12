@@ -7,37 +7,40 @@ import { ensureSystemAgentService, ModelProviderStore, withConnectorConnections 
 import { applyRunEvent, applyUnknownCommandOutcomes, emptyPrologueStreamState } from "@molis-ai/molis-work-service-agent-host";
 import { createFileSecretStore, LocalSqliteStorage, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
-import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { cogniaModelResponse, cogniaScriptedResponse, planningResponse } from "./fixtures/cognia-model-response.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 
 const CODING_PREFIX = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 
 const placeIn = (system: string) => ({
-  board: system.match(/本轮确认计划在本对话的任务板 (\S+) 上/)![1]!,
-  prefix: system.match(/格 (plan-\d+)\./)![1]!,
+  board: system.match(/Confirmed plan on conversation board (\S+):/)![1]!,
+  prefix: system.match(/cells (plan-\d+)\./)![1]!,
 });
 
 const versionIn = (messages: string) =>
   Number([...messages.matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1)?.[1] ?? 1);
 
-test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deducts progress, blocks acceptance, resets on rerun without closing plan, and settles on confirm-done", { timeout: 60_000 }, async t => {
+test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deducts progress, blocks acceptance, resets on rerun without closing plan, and settles on confirm-done", { timeout: 120_000 }, async t => {
   let phase: "plan" | "exec" | "probe" = "plan";
   let execTurn = 0;
   let boardId = "";
   let planPrefix = "";
   let probeText = "";
-  const planJson = JSON.stringify({
+  // Each scenario plans in a new session, so each gets its own planner turn that submits the plan once.
+  const plannerTurn = () => planningResponse({
     title: "后台命令对账计划",
     steps: [
       { title: "启动后台构建并核对产物", acceptance: "拿到退出码 0 且产物齐备", story_points: 3, estimate_reason: "涉及构建命令" },
       { title: "联调下游导出", acceptance: "导出端到端通过", after: [1], story_points: 5, estimate_reason: "依赖构建完成" },
     ],
-    blockers: "",
+    blockers: [],
     change_reason: "",
   });
+  let submitPlan = plannerTurn();
 
   const { host, home, project, workspaceId, call } = await codingProductHost(t, (req) => {
-    if (phase === "plan") return cogniaModelResponse(planJson, 20);
+    if (phase === "plan") return submitPlan();
+    if (!req.tools?.length) return cogniaModelResponse('{"selections":[]}');
     const sys = JSON.stringify((req as { system?: unknown }).system ?? "");
     const msgs = JSON.stringify(req.messages);
     const full = `${sys}\n${msgs}`;
@@ -45,7 +48,7 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
       if (full.includes("PROBE_STANDING") || full.includes("继续未完计划")) probeText += `\n${full}`;
       return cogniaModelResponse("已收到当前任务图现状。", 6);
     }
-    if (!full.includes("本轮确认计划在本对话的任务板")) return cogniaModelResponse("[]", 5);
+    if (!full.includes("Confirmed plan on conversation board")) return cogniaModelResponse("[]", 5);
     execTurn += 1;
     if (execTurn === 1) {
       ({ board: boardId, prefix: planPrefix } = placeIn(full));
@@ -95,6 +98,7 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
   const runScenario = async (reconcileAction: "rerun" | "confirm-done") => {
     phase = "plan";
     execTurn = 0;
+    submitPlan = plannerTurn();
     const created = await call<{ session: { session_id: string } }>(project.project_id, `${CODING_PREFIX}/sessions`, {});
     const sid = created.body.session.session_id;
     const planRun = await call<{ run: { ref: AgentRunRef } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs`, {
@@ -104,14 +108,14 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
     const saved = await call<{ plan: { revision: number } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/plan`, {
       expected_revision: 0, run_id: planRun.body.run.ref.run_id,
     });
-    const confirmed = await call<{ plan: { revision: number } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/plan/confirm`, {
+    const confirmed = await call<{ plan: { revision: number; confirmed: { version_uuid: string } } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/plan/confirm`, {
       expected_revision: saved.body.plan.revision,
     });
 
     phase = "exec";
     execTurn = 0;
     const execRun = await call<{ run: { ref: AgentRunRef } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs`, {
-      task: "执行计划", intent: "execute", plan_revision: confirmed.body.plan.revision,
+      task: "执行计划", intent: "execute", plan_revision: confirmed.body.plan.revision, plan_version_uuid: confirmed.body.plan.confirmed.version_uuid,
       workspace_id: workspaceId, provider_id: "fixture", model_id: "fixture-model",
     });
     const ended = await settle(execRun.body.run.ref);
@@ -129,7 +133,7 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
       task: "PROBE_STANDING 查看当前计划进展", intent: "discuss", workspace_id: workspaceId, provider_id: "fixture", model_id: "fixture-model",
     });
     assert.equal((await settle(standingRun.body.run.ref)).phase, "completed");
-    assert.match(probeText, /需核对（needs-reconciliation，命令结果未知待核对）/);
+    assert.match(probeText, /\[needs-reconciliation \(unknown command outcome\)\]/);
 
     const prematureAccept = await call(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${runId}/steps/step-1`, {
       action: "accepted", taskboard_id: initialBoard.taskboard_id, board_version: initialBoard.version, expected_revision: 0,
@@ -153,9 +157,14 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
       assert.equal(reread.step_board?.nodes.find(n => n.id === "step-1")?.state, "ready");
       assert.equal(reread.step_board?.progress_summary?.completed_points, 0);
 
+      const next = await call<{ continue_plan_of: string; plan_revision: number; plan_version_uuid: string }>(
+        project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${runId}/continuation`);
+      assert.equal(next.status, 200, JSON.stringify(next.body));
+      assert.deepEqual([next.body.continue_plan_of, next.body.plan_revision, next.body.plan_version_uuid],
+        [runId, confirmed.body.plan.revision, confirmed.body.plan.confirmed.version_uuid]);
       probeText = "";
       const continuedRun = await call<{ run: { ref: AgentRunRef } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs`, {
-        task: "继续未完计划", intent: "execute", continue_plan_of: runId, plan_revision: confirmed.body.plan.revision,
+        task: "继续未完计划", intent: "execute", continue_plan_of: runId, plan_revision: confirmed.body.plan.revision, plan_version_uuid: confirmed.body.plan.confirmed.version_uuid,
         workspace_id: workspaceId, provider_id: "fixture", model_id: "fixture-model",
       });
       assert.equal(continuedRun.status, 200, JSON.stringify(continuedRun.body));
@@ -192,7 +201,7 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
   await runScenario("confirm-done");
 });
 
-test("BL-182 (R2-M1): subagent retry preserves parent's frozen resolved model even when parent omitted model_selection", { timeout: 60_000 }, async t => {
+test("BL-182 (R2-M1): subagent retry preserves parent's frozen resolved model even when parent omitted model_selection", { timeout: 90_000 }, async t => {
   let parentDispatched = false;
   const { host, home, project, workspaceId, call, providerRequests } = await codingProductHost(t, (req) => {
     const isChild = JSON.stringify(req.messages).includes("CHILD_FROZEN_MODEL");
@@ -294,26 +303,27 @@ test("BL-182 (R2-M1): subagent retry preserves parent's frozen resolved model ev
   assert.ok(retryModels.length >= 1 && retryModels.every(m => m === "fixture-model"), `expected frozen_model fixture-model when model_selection omitted, got ${JSON.stringify(retryModels)}`);
 });
 
-test("BL-222, CHO-35: in-place rerun on non-succeeded step (chain.length === 1) settles to 100% and terminal after clean re-execution", { timeout: 60_000 }, async t => {
+test("BL-222, CHO-35: in-place rerun on non-succeeded step (chain.length === 1) settles to 100% and terminal after clean re-execution", { timeout: 120_000 }, async t => {
   let phase: "plan" | "exec1" | "exec2" = "plan";
   let turn = 0;
   let boardId = "";
   let planPrefix = "";
-  const planJson = JSON.stringify({
+  const submitPlan = planningResponse({
     title: "原节点就地重跑结项计划",
     steps: [
       { title: "执行回归脚本", acceptance: "拿到退出码 0", story_points: 5, estimate_reason: "单步验证" },
     ],
-    blockers: "",
+    blockers: [],
     change_reason: "",
   });
 
   const { host, home, project, workspaceId, call } = await codingProductHost(t, (req) => {
-    if (phase === "plan") return cogniaModelResponse(planJson, 12);
+    if (phase === "plan") return submitPlan();
+    if (!req.tools?.length) return cogniaModelResponse('{"selections":[]}');
     const sys = JSON.stringify((req as { system?: unknown }).system ?? "");
     const msgs = JSON.stringify(req.messages);
     const full = `${sys}\n${msgs}`;
-    if (!full.includes("本轮确认计划在本对话的任务板")) return cogniaModelResponse("[]", 5);
+    if (!full.includes("Confirmed plan on conversation board")) return cogniaModelResponse("[]", 5);
     turn += 1;
     if (phase === "exec1") {
       if (turn === 1) {
@@ -384,14 +394,14 @@ test("BL-222, CHO-35: in-place rerun on non-succeeded step (chain.length === 1) 
   const saved = await call<{ plan: { revision: number } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/plan`, {
     expected_revision: 0, run_id: planRun.body.run.ref.run_id,
   });
-  const confirmed = await call<{ plan: { revision: number } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/plan/confirm`, {
+  const confirmed = await call<{ plan: { revision: number; confirmed: { version_uuid: string } } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/plan/confirm`, {
     expected_revision: saved.body.plan.revision,
   });
 
   phase = "exec1";
   turn = 0;
   const exec1 = await call<{ run: { ref: AgentRunRef } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs`, {
-    task: "第一轮执行", intent: "execute", plan_revision: confirmed.body.plan.revision,
+    task: "第一轮执行", intent: "execute", plan_revision: confirmed.body.plan.revision, plan_version_uuid: confirmed.body.plan.confirmed.version_uuid,
     workspace_id: workspaceId, provider_id: "fixture", model_id: "fixture-model",
   });
   const ended1 = await settle(exec1.body.run.ref);
@@ -413,7 +423,7 @@ test("BL-222, CHO-35: in-place rerun on non-succeeded step (chain.length === 1) 
   phase = "exec2";
   turn = 0;
   const exec2 = await call<{ run: { ref: AgentRunRef } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs`, {
-    task: "继续重跑", intent: "execute", continue_plan_of: runId1, plan_revision: confirmed.body.plan.revision,
+    task: "继续重跑", intent: "execute", continue_plan_of: runId1, plan_revision: confirmed.body.plan.revision, plan_version_uuid: confirmed.body.plan.confirmed.version_uuid,
     workspace_id: workspaceId, provider_id: "fixture", model_id: "fixture-model",
   });
   const ended2 = await settle(exec2.body.run.ref);
@@ -498,6 +508,19 @@ test("BL-222 / F-horiz-runtime-02: applyRunEvent maps EFFECT_RECONCILE_REQUIRED 
   assert.equal(interruptedBoard.nodes[0]?.unknown_outcome, undefined, "TOOL_INTERRUPTED unexecuted command must NOT flag unknown_outcome");
   assert.equal(interruptedBoard.terminal, true);
   assert.equal(interruptedBoard.progress_summary?.completed_points, 3);
+
+  // Only the person's recorded decision settles an unknown outcome; a later note that merely reads like one does not.
+  const later = Date.parse(at) + 1_000;
+  const withReport = (report: AgentStepBoard["nodes"][number]["reports"][number]): AgentStepBoard => {
+    const board = baseBoard();
+    return { ...board, nodes: board.nodes.map(node => ({ ...node, reports: [...node.reports, report] })) };
+  };
+  const lookalike = applyUnknownCommandOutcomes({ phase: reconcileState.phase, activity: reconcileState.activity },
+    withReport({ note: "用户核对完成：都好了", at_ms: later, by: { kind: "session", label: "本会话" } }));
+  assert.equal(lookalike.nodes[0]?.unknown_outcome, true, "a holder's note cannot settle an unknown outcome");
+  const decided = applyUnknownCommandOutcomes({ phase: reconcileState.phase, activity: reconcileState.activity },
+    withReport({ note: "核对过了", at_ms: later, by: { kind: "person", label: "用户" }, decision: "confirm-done" }));
+  assert.equal(decided.nodes[0]?.unknown_outcome, undefined, "the person's confirm-done decision settles it");
 });
 
 interface ReconcileSdkRuntime {

@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { collectRun, type ExactRef, type Runtime } from "@prologue/sdk";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { endingClaims, type EndingClaim, type RoundFacts } from "./announce-guard.js";
+import type { RoundFacts } from "./announce-guard.js";
+import { locallyChecked, structuredRoute, toolFreeInstructions } from "./prologue-structured-answer.js";
 
 /**
  * What a writable round really did, from the Host's own records, and the one model call that checks the round's last
@@ -14,6 +15,7 @@ import { endingClaims, type EndingClaim, type RoundFacts } from "./announce-guar
  */
 
 export interface EndingRound {
+  readonly business: boolean;
   readonly reply: string;
   readonly facts: RoundFacts;
   /** Whether the round could keep memories: given and on, switched off by the person, or handed down without the tool. */
@@ -29,7 +31,7 @@ export interface EndingRound {
  */
 export interface ReviewModel {
   readonly instructions: string;
-  readonly protocol: string; readonly endpoint: string; readonly model: string; readonly credentialRef: ExactRef<"credential">;
+  readonly protocol: string; readonly endpoint: string; readonly model: string; readonly credentialRef: ExactRef<"credential"> | undefined;
   readonly promptCache?: "best-effort" | "required";
   readonly dispatch: <T>(operation: () => Promise<T>) => Promise<T>;
 }
@@ -37,30 +39,55 @@ export interface ReviewModel {
 /** The review's time: well inside the stop hook's own (a hook that does not answer holds the ending). */
 export const REVIEW_TIMEOUT_MS = 30_000;
 
+const BUSINESS_CLAIMS = ["changed", "kept", "forgot", "button"] as const;
+const CODING_CLAIMS = ["changed"] as const;
+export type EndingClaim = typeof BUSINESS_CLAIMS[number] | "will_do";
+
+/** The last `chars` characters of a text (whole code points) and how many leading characters were left out. */
+function tailOf(text: string, chars: number): { text: string; omitted: number } {
+  const points = [...text];
+  return points.length > chars ? { text: points.slice(-chars).join(""), omitted: points.length - chars } : { text, omitted: 0 };
+}
+
 /**
  * The claims in the round's last words that its facts do not bear out. Anything that goes wrong (no answer in time, an
- * answer that is not the asked JSON, a refused dispatch) finds none: the ending is let through, never held on a guess.
+ * answer outside the schema, a refused dispatch) finds none: the ending is let through, never held on a guess.
  */
 export async function reviewEnding(runtime: Runtime, model: ReviewModel, round: EndingRound, signal: AbortSignal): Promise<EndingClaim[]> {
   const boundary = randomBytes(12).toString("hex");
   const tools = round.facts.calls.map(call => `${call.tool}: ${call.ended}`);
   const earlier = round.facts.said.endsWith(round.reply) ? round.facts.said.slice(0, -round.reply.length) : round.facts.said;
-  const data = { ...(round.request?.trim() ? { request: round.request.slice(-1500) } : {}), reply: round.reply.slice(-3000), ...(earlier.trim() ? { earlier: earlier.slice(-1500) } : {}),
+  // The person's request goes whole (decision 91): it already reached this model as the round's task. The reply and the
+  // earlier words are the model's own, read from their end; a cut says how much was left out (CQ §8 R2).
+  const reply = tailOf(round.reply, 3000), before = tailOf(earlier, 1500);
+  const data = { ...(round.request?.trim() ? { request: round.request } : {}), reply: reply.text, ...(reply.omitted ? { reply_omitted_leading_chars: reply.omitted } : {}),
+    ...(earlier.trim() ? { earlier: before.text, ...(before.omitted ? { earlier_omitted_leading_chars: before.omitted } : {}) } : {}),
     facts: { tools, ...(round.memory ? { memory: round.memory } : {}), ...(round.materials.length ? { materials: round.materials } : {}) } };
   try {
-    const text = await model.dispatch(async () => {
+    const fields = round.business ? BUSINESS_CLAIMS : CODING_CLAIMS;
+    const schema = { type: "object", properties: {
+      last: { type: "string", enum: ["next_step", "question", "blocker", "result", "answer"] },
+      ...Object.fromEntries(fields.map(field => [field, { type: "string" }])),
+    }, required: ["last", ...fields] } as const;
+    const route = structuredRoute(model.protocol, { schema, name: "ending_review" }, { tool: false });
+    return await model.dispatch(async () => {
       const session = await runtime.sessions.create({ ephemeral: true });
       try {
         const run = await session.startRun({ protocol: model.protocol, endpoint: model.endpoint, model: model.model, credentialRef: model.credentialRef,
-          messages: [{ role: "system", text: model.instructions }, { role: "user", text: fencedMaterials(data, boundary) }], timeoutMs: REVIEW_TIMEOUT_MS,
+          messages: [...toolFreeInstructions(model.instructions, route), { role: "user", text: fencedMaterials(data, boundary) }], timeoutMs: REVIEW_TIMEOUT_MS,
           ...(model.promptCache ? { promptCache: model.promptCache } : {}),
-          params: { maxOutputTokens: 1024 } });
+          params: { maxOutputTokens: 1024, ...route.params } });
         const result = await collectRun(run, { signal, maxTextChars: 8000, maxEvents: 10_000 });
         // A review longer than its bounds is not read: the run is stopped and the ending goes through unreviewed.
         if (result.truncated) await run.cancel();
-        return result.state === "completed" ? result.text : "";
+        if (result.state !== "completed") return [];
+        const checked = locallyChecked(result.text, route.schema);
+        if (!checked) return [];
+        const answer = checked.value as Record<typeof fields[number] | "last", string>;
+        const claims: EndingClaim[] = fields.filter(field => answer[field].trim());
+        if (answer.last === "next_step") claims.push("will_do");
+        return claims;
       } finally { await session.archive(); }
     });
-    return endingClaims(text);
   } catch { return []; /* not reviewed: let the ending through */ }
 }

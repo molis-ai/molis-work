@@ -8,10 +8,28 @@ import type { AgentProjectBoardCapability, AgentSessionMessagesCapability, Agent
 import type { AgentCollaborationPort } from "./agent-collaboration.js";
 import type { AgentOriginalInput, AgentOriginalInputRef } from "./agent-inputs.js";
 
+/**
+ * What kind of end a Run's `stop_reason` describes. The Host sets it where it learned the end (an SDK code or event), so
+ * no reader has to parse the reason's words to tell a guardrail from a timeout.
+ */
+export const AGENT_STOP_CATEGORIES = [
+  "memory-permission", "turn-limit", "budget", "time-limit", "model-idle", "auth", "rate-limit", "service-unavailable", "network", "context-overflow",
+  "refused", "output-truncated", "interrupted", "compaction-failed", "compaction-cancelled", "guardrail", "guardrail-error", "cancelled",
+  "stopped", "outcome-unknown", "path-protected", "storage-unavailable", "room-full", "model-error",
+] as const;
+export type AgentStopCategory = (typeof AGENT_STOP_CATEGORIES)[number];
+
 export const AGENT_RUNTIME_CAPABILITIES = [
   "session.create",
   "session.read",
   "session.resume",
+  /**
+   * Can carry a letter between two of its own sessions on a person's behalf (send it, then deliver, accept or settle it).
+   *
+   * The Host reports it from what the adapter really wired (`messages.sendForPeople` and `messages.act`), the same two
+   * entry points its letter actions refuse without, so a caller such as a delegation checks it before making anything.
+   */
+  "session.message",
   "run.start",
   "run.observe",
   "run.control",

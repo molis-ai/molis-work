@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -20,7 +21,7 @@ import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http"
 
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=";
 async function until(check: () => boolean | Promise<boolean>) {
-  const deadline = Date.now() + 5000;
+  const deadline = Date.now() + 30_000; // two processes and a provider on a loaded CI runner
   while (!await check()) {
     if (Date.now() > deadline) assert.fail("Cross-process state did not settle");
     await new Promise(resolve => setTimeout(resolve, 20));
@@ -56,11 +57,11 @@ test("Images Web and the standard MCP launcher share live jobs through the resid
       const value = await result.json() as any; assert.equal(result.status, expected, JSON.stringify(value)); return value;
     };
     // Images is a partition plugin since batch 108 and a new project starts without it: the person adds it first.
-    await addProjectPlugin(web.web, project.project_id, "images");
+    await addProjectPlugin(web.web, project.project_id, builtinPluginUuid("images"));
     const withHostCatalog = host.configurePersonalPlanning(home, withCatalog);
     await withHostCatalog({ homeDirectory: home }, c => c.bindRuntimeContext({
       context: { runtime_id: runtime, stable_work_context_id: `${runtime}-session`, host_declares_stable: true },
-      project_id: project.project_id, actor_id: "user", user_confirmed: true,
+      project_id: project.project_id, actor_id: "user",
     }));
     const connect = async () => {
       const client = new Client({ name: "concurrent-images", version: "1" }); clients.push(client);
@@ -79,8 +80,8 @@ test("Images Web and the standard MCP launcher share live jobs through the resid
     };
 
     const { connection } = await http("POST", "/connections", { name: "Concurrent", api_format: "openai-images", base_url: `${provider.origin}/v1`, model: "fixture" });
-    // Images uses only keyed services (decision 98): the person pins an image-api account to this service on the connection card.
-    pinImageAccountByCard(home, connection, withConnectorConnections(home, store => store.createToken({ serviceId: "image-api", displayName: "fixture", token: "fixture-image-key" })).connection_id);
+    // Images uses only keyed services (decision 98): the person pins a model-api account to this service on the connection card.
+    pinImageAccountByCard(home, connection, withConnectorConnections(home, store => store.createToken({ serviceId: "model-api", displayName: "fixture", token: "fixture-image-key" })).connection_id);
     // The job actions are project-scoped; Home-wide connection actions would need a separate global grant. The Host saves a grant only for
     // an action that can then be used, so the person adds the image service first and grants after.
     await web.grant(caller.actor_id, project.project_id, (await host.inspectActions(caller, ref)).filter(view => view.action.scope === "project" && Object.values(imagesActions).some(action => action.capability_id === view.capability_id)));

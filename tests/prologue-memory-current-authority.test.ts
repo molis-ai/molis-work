@@ -7,6 +7,7 @@ import type { AgentMemoryCaller, AgentMemoryExecutionControl, AgentMemoryMeta } 
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { currentMemoryOptions } from "./fixtures/current-memory.ts";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const APP = { appId: "io.molis.memory-current-authority-test", appVersion: "1.0.0" };
 const alice: AgentMemoryCaller = { actor_id: "alice", project_id: "project-a", consumer: "ui", current_scene: "coding", purpose: "management", person: true };
@@ -21,7 +22,7 @@ test("maintenance preview has no record writes and logical removal retains an ex
   const before = f.bytes();
   await memory.previewMutation({ ...command, mutation: { kind: "remove" } });
   assert.deepEqual(f.bytes(), before);
-  await assert.rejects(f.adapter.memory!.previewMutation({ ...command, mutation: { kind: "remove" } }));
+  await assert.rejects(f.adapter.memory!.previewMutation({ ...command, mutation: { kind: "remove" } }), { code: "agent.capability_unavailable" });
   const removed = await memory.tombstone(command);
   assert.equal(removed.tombstoned, true); assert.equal(removed.version, entry.version + 1);
   assert.deepEqual(await memory.list(where.scope, where.owner), []);
@@ -29,7 +30,7 @@ test("maintenance preview has no record writes and logical removal retains an ex
   assert.equal((await f.bound().tombstone(command)).version, removed.version);
   f.revoked.add(alice.actor_id);
   const committed = f.bytes();
-  await assert.rejects(f.bound().tombstone(command));
+  await assert.rejects(f.bound().tombstone(command), { code: "MEMORY_SCOPE_DENIED" });
   assert.deepEqual(f.bytes(), committed);
 });
 
@@ -56,7 +57,7 @@ async function fixture(t: TestContext, options: { configured?: boolean; beforeAu
     allowed: caller => !revoked.has(caller.actor_id), beforeAuthorize: options.beforeAuthorize });
   let networkCalls = 0;
   t.mock.method(globalThis, "fetch", async () => { networkCalls++; throw new Error("Memory persistence must not call a model"); });
-  const open = (configured = options.configured !== false) => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: APP, storageRoot,
+  const open = (configured = options.configured !== false) => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: APP, storageRoot,
     modelConfiguration: async () => { throw new Error("Memory persistence must not resolve a model"); }, ...(configured ? { memory } : {}) });
   let adapter = await open();
   t.after(async () => { await adapter.close(); rmSync(root, { recursive: true, force: true }); assert.equal(networkCalls, 0); });
@@ -75,7 +76,7 @@ test("a missing caller or absent policy refuses real SDK persistence without fal
   assert.deepEqual(f.bytes(), before); await f.reopen();
   assert.deepEqual(await f.bound().list(where.scope, where.owner), []);
   const missing = await fixture(t, { configured: false }), absentBefore = missing.bytes();
-  await assert.rejects(missing.bound().write(save));
+  await assert.rejects(missing.bound().write(save), { code: "RUNTIME_MODULE_UNAVAILABLE" });
   assert.deepEqual(missing.bytes(), absentBefore); await missing.reopen();
   assert.deepEqual(await missing.bound().list(where.scope, where.owner), []);
 });
@@ -102,7 +103,7 @@ test("two concurrent callers with the same consumer and scene keep their distinc
   await assert.rejects(f.bound(alice).list("project", "project-b"), { code: "MEMORY_SCOPE_DENIED" }, "list exposes nothing of a foreign project");
   await assert.rejects(f.bound(bob).list("project", "project-a"), { code: "MEMORY_SCOPE_DENIED" });
   const before = f.bytes();
-  await assert.rejects(f.bound(alice).write({ ...save, owner: "project-b", operation_id: "alice-foreign-project" }));
+  await assert.rejects(f.bound(alice).write({ ...save, owner: "project-b", operation_id: "alice-foreign-project" }), { code: "MEMORY_SCOPE_DENIED" });
   assert.deepEqual(f.bytes(), before);
 });
 
@@ -128,7 +129,7 @@ test("current authority revoked while admission waits refuses the append with ze
   } });
   const before = f.bytes(), pending = f.bound().write(save);
   await entered.promise; f.revoked.add("alice"); release.resolve();
-  await assert.rejects(pending); assert.deepEqual(f.bytes(), before);
+  await assert.rejects(pending, { code: "MEMORY_SCOPE_DENIED" }); assert.deepEqual(f.bytes(), before);
   f.revoked.clear(); await f.reopen(); assert.deepEqual(await f.bound().list(where.scope, where.owner), []);
 });
 
@@ -138,7 +139,7 @@ test("append retries retain their operation identity after restart and stale upd
   const retried = await f.bound().write(save);
   assert.equal(retried.memory_id, original.memory_id); assert.equal(retried.version, original.version);
   assert.equal((await f.bound().list(where.scope, where.owner)).length, 1);
-  await assert.rejects(f.bound().write({ ...save, text: "Different input under the same append operation" }));
+  await assert.rejects(f.bound().write({ ...save, text: "Different input under the same append operation" }), { code: "MEMORY_NOT_ACCEPTED" });
   const update = { ...where, memory_id: original.memory_id, expected_version: original.version, operation_id: "manual-update",
     change: { text: "Release notes must include rollback steps.", meta: { kind: "convention", classification: { scenes: ["coding"], lifecycle: "long-term" } } } };
   const next = await f.bound().update(update);
@@ -185,7 +186,7 @@ test("settling a versioned candidate changes formal text and metadata with one C
   await f.reopen();
   assert.equal((await f.bound().candidates.settleInto(command)).version, settled.version);
   assert.equal((await f.bound().candidates.list(where.scope, where.owner)).some(item => item.candidate_id === proposed.candidate_id), false);
-  await assert.rejects(f.bound().candidates.settleInto({ ...command, operation_id: "different-decision" }));
+  await assert.rejects(f.bound().candidates.settleInto({ ...command, operation_id: "different-decision" }), { code: "MEMORY_NOT_ACCEPTED" });
   assert.equal((await f.bound().list(where.scope, where.owner))[0]!.version, settled.version);
 });
 
@@ -201,7 +202,7 @@ test("clearing a fixed preview retries its original references and never deletes
   const retried = await f.bound().clearScope(command);
   assert.deepEqual(retried.items.map(item => item.outcome), ["already-absent"]);
   assert.deepEqual((await f.bound().list(where.scope, where.owner)).map(item => item.memory_id), [later.memory_id]);
-  await assert.rejects(f.bound().clearScope({ ...command, operation_id: "replacement-clear" }));
+  await assert.rejects(f.bound().clearScope({ ...command, operation_id: "replacement-clear" }), { code: "agent.capability_unavailable" });
 });
 
 test("MEM-01 a secret anywhere in a write, or content too deep or too large, is refused before anything is stored, even when the App allows the write", async t => {

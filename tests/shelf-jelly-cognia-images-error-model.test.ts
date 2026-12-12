@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -6,6 +7,7 @@ import test, { type TestContext } from "node:test";
 import ts from "typescript";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
+import { PluginHostExecutor } from "@molis-ai/molis-work-app-local-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ShelfSnapshot } from "@molis-ai/molis-work-module-shelf/contract";
 import * as shelfModule from "@molis-ai/molis-work-module-shelf";
@@ -48,8 +50,8 @@ interface OwnerSpec {
 
 const SPECS: Readonly<Record<Owner, OwnerSpec>> = {
   shelf: { holder: shelfModule, status: {
-    busy: 400, cancelled: 400, conflict: 409, empty_file: 400, empty_selection: 400, extraction_unavailable: 400, hash_changed: 400,
-    image_unsupported: 400, invalid: 400, invalid_file: 400, invalid_result: 400, item_not_found: 404, job_failed: 400, missing_output: 400,
+    busy: 400, cancelled: 400, conflict: 409, empty_file: 400, empty_selection: 400, extraction_unavailable: 400, forbidden: 403, hash_changed: 400,
+    image_unsupported: 400, invalid: 400, invalid_file: 400, item_not_found: 404, job_failed: 400, missing_output: 400,
     no_model: 409, no_ocr: 400, no_text: 400, not_found: 404, not_result: 400, not_text: 400, origin_changed: 400, path_invalid: 400, recipe_unavailable: 409,
     source_conflict: 400, sync_unavailable: 503, too_large: 400, unavailable: 400,
   } },
@@ -60,9 +62,10 @@ const SPECS: Readonly<Record<Owner, OwnerSpec>> = {
     cancelled: 499, conflict: 409, directory_unavailable: 503, invalid: 400, model_invalid: 502, model_unavailable: 503, not_found: 404, too_large: 413,
   } },
   images: { holder: imagesPlugin, status: {
-    already_open: 409, busy: 429, cancelled: 409, closed: 503, connection_changed: 409, connection_invalid: 409, connection_pending: 409, copy_conflict: 409, internal: 500, invalid: 400, invalid_image: 502,
-    invalid_url: 400, key_required: 409, no_image: 502, not_found: 404, not_sent: 409, provider_http: 502, request_conflict: 409, response_too_large: 502,
-    running: 409, runtime_unavailable: 503, save_failed: 500, sync_busy: 503, timeout: 504,
+    // address_person_only: only the person changes a saved address (user decision 108; batch 113 P3).
+    address_person_only: 403, busy: 429, cancelled: 409, closed: 503, connection_changed: 409, connection_pending: 409, internal: 500, invalid: 400, invalid_image: 502,
+    invalid_url: 400, key_required: 409, no_image: 502, not_found: 404, request_conflict: 409,
+    running: 409, sync_busy: 503,
   } },
 };
 
@@ -115,12 +118,30 @@ async function failingShelfRuntime(t: TestContext) {
   };
 }
 
-/** W5-01-IMGPORT-03: migrated errors cross their actual Runtime action and route. */
+/** W5-01-IMGPORT-03: migrated errors cross their actual Runtime action and route (including ExtensionHost IPC round-trip). */
+function failPluginAction(t: TestContext, pluginUuid: string, capabilityId: string, getFailure: () => unknown) {
+  const origStart = PluginHostExecutor.prototype.start;
+  return t.mock.method(PluginHostExecutor.prototype, "start", async function (this: PluginHostExecutor, definition: Parameters<PluginHostExecutor["start"]>[0], context: Parameters<PluginHostExecutor["start"]>[1]) {
+    if (definition.manifest.plugin_uuid !== pluginUuid) return origStart.call(this, definition, context);
+    const result = await origStart.call(this, definition, context);
+    if (result.contribution.kind !== "app" || !result.contribution.actions) return result;
+    return {
+      ...result,
+      contribution: {
+        ...result.contribution,
+        actions: result.contribution.actions.map(action => action.capability_id === capabilityId
+          ? { ...action, async handle(...args: Parameters<typeof action.handle>) { const failure = getFailure(); if (failure !== undefined) throw failure; return action.handle(...args); } }
+          : action),
+      },
+    };
+  });
+}
+
 async function failingMigratedRuntime(_owner: "images", t: TestContext) {
   let failure: unknown;
-  const method = t.mock.method(imagesPlugin.ImagesService.prototype, "start", async () => { throw failure; });
+  const method = failPluginAction(t, imagesPlugin.imagesManifest.plugin_uuid, imagesPlugin.imagesActions.start.capability_id, () => failure);
   const f = await serveHomeRuntime(t, { completeText: async () => { throw failure; } });
-  const root = `/projects/${(await f.project("图片错误回归", ["images"])).project_id}/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94/jobs`;
+  const root = `/projects/${(await f.project("图片错误回归", [builtinPluginUuid("images")])).project_id}/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94/jobs`;
   const input = { request_id: "error-parity", connection_id: "chosen", prompt: "画" };
   const send = async (verb: string, path: string, payload?: string): Promise<Answer> => {
     const response = await f.request(path, { method: verb, raw: payload });
@@ -139,9 +160,9 @@ async function failingMigratedRuntime(_owner: "images", t: TestContext) {
 
 /** RAC-40: error parity traverses Cognia's actual Runtime and SDK route binding, in the personal space it is added to (batch 108). */
 async function failingCogniaRuntime(t: TestContext) {
-  const f = await serveHomeRuntime(t), space = await f.personal(["cognia"]), root = `/projects/${space.project_id}/api/plugins/1057ecf4-58a6-4c70-9d49-8f55c16483f6/library/domains`;
   let failure: unknown;
-  const method = t.mock.method(cogniaPlugin.CogniaStore.prototype, "createDomain", () => { throw failure; });
+  const method = failPluginAction(t, cogniaPlugin.cogniaManifest.plugin_uuid, cogniaPlugin.cogniaActions.createDomain.capability_id, () => failure);
+  const f = await serveHomeRuntime(t), space = await f.personal([builtinPluginUuid("cognia")]), root = `/projects/${space.project_id}/api/plugins/1057ecf4-58a6-4c70-9d49-8f55c16483f6/library/domains`;
   const send = async (method: string, path: string, payload?: string): Promise<Answer> => {
     const response = await f.request(path, { method, raw: payload });
     const text = await response.text(); return { status: response.status, text, body: JSON.parse(text) as Record<string, unknown> };
@@ -227,7 +248,7 @@ test("Images reads its body with the shared reader: too large is 413 actions.inp
   const edge = await failingEdge("images", t);
   try {
     const large = await edge.rawBody(JSON.stringify({ prompt: "a".repeat(170_000) }));
-    assert.deepEqual([large.status, large.body.code, large.body.error], [413, "actions.input_too_large", "请求内容过大"]);
+    assert.deepEqual([large.status, large.body.code, large.body.details], [413, "actions.input_too_large", { max_bytes: 160_000 }]);
     for (const text of ["[]", "null", "7"]) {
       const answer = await edge.rawBody(text);
       assert.deepEqual([answer.status, answer.body.code, answer.body.error], [400, "images.invalid", "请求必须是 JSON 对象"], text);

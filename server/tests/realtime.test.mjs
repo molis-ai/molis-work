@@ -10,7 +10,7 @@ import {RealtimeRoom} from '../src/realtime/room.mjs';
 test('TCO-RT-02 and TCO-RT-03: room rechecks live Rust authority for admission, writes, delivery and idle readers', async t => {
   const {state,teamAuth} = realtimeUpstream();
   const origin = 'https://auth.example.test';
-  const worker = await openWorker((input,init) => {
+  const worker = await openWorker(async (input,init) => {
     const request = new Request(input,init);
     if (new URL(request.url).pathname !== '/api/v1/users/me') return teamAuth.member(request, Response);
     return Response.json({data:{user:{userId:request.headers.get('authorization').slice(7),issuer:origin},session:{applicationId:'work'}}});

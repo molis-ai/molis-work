@@ -7,7 +7,7 @@ import { actionGatewayHomeId } from "./action-gateway.js";
 import { residentHostOrigin } from "./resident-host-request.js";
 import { WEB_CONTROL_TOKEN_RELATIVE_PATH, webHealthProof } from "./web-control-token.js";
 
-export type McpResidentHealth = "absent" | "starting" | "upgrading" | "ready" | "pending";
+export type McpResidentHealth = "absent" | "starting" | "ready" | "pending";
 
 export interface McpResidentHealthReport {
   readonly status: McpResidentHealth;
@@ -24,13 +24,13 @@ export async function probeMcpResidentReport(home: string, address: string, sign
     const req = request(`${origin}/health?challenge=${challenge}`, { signal, maxHeaderSize: 8192, agent: false, headers:{"x-molis-work-home-id":actionGatewayHomeId(home)} }, response => {
       const length = response.headers["content-length"];
       if (response.headers["transfer-encoding"] !== undefined || typeof length !== "string" || !/^\d+$/.test(length) || Number(length) > 4096) {
-        req.destroy(new ActionError("actions.transport_invalid", "常驻服务健康响应长度无效")); return;
+        req.destroy(new ActionError("actions.transport_invalid", "Invalid length of the resident service health response")); return;
       }
       const chunks: Buffer[] = [];
       let bytes = 0;
       response.on("data", (chunk: Buffer) => {
         bytes += chunk.length;
-        if (bytes > 4096) { req.destroy(new ActionError("actions.transport_invalid", "常驻服务健康响应过大")); return; }
+        if (bytes > 4096) { req.destroy(new ActionError("actions.transport_invalid", "The resident service health response is too large")); return; }
         chunks.push(chunk);
       });
       response.once("error", reject);
@@ -44,7 +44,7 @@ export async function probeMcpResidentReport(home: string, address: string, sign
       if (signal.aborted) reject(signal.reason);
       else if (error.code === "ECONNREFUSED") resolve(null);
       else if (error instanceof ActionError) reject(error);
-      else reject(new ActionError("actions.transport_invalid", "常驻服务健康响应不完整或无效"));
+      else reject(new ActionError("actions.transport_invalid", "The resident service health response is incomplete or invalid"));
     });
     req.end();
   });
@@ -56,26 +56,24 @@ export async function probeMcpResidentReport(home: string, address: string, sign
   catch { signal.throwIfAborted(); /* Missing Home key means this listener cannot be authenticated. */ }
   signal.throwIfAborted();
   if (!token || token.length < 32 || token.length > 512 || /[\r\n\0]/.test(token) || !result.proof || !/^[A-Za-z0-9_-]{43}$/.test(result.proof)) {
-    throw new ActionError("actions.transport_invalid", "监听服务未通过当前 Home 的健康认证");
+    throw new ActionError("actions.transport_invalid", "The listening service failed this Home's health authentication");
   }
   const expected = webHealthProof(token, challenge, result.body);
   const supplied = Buffer.from(result.proof, "base64url");
   if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
-    throw new ActionError("actions.transport_invalid", "监听服务的 Home 健康签名无效");
+    throw new ActionError("actions.transport_invalid", "The listening service's Home health signature is invalid");
   }
   let body: unknown;
   try { body = JSON.parse(result.body.toString("utf8")); }
-  catch { throw new ActionError("actions.transport_invalid", "常驻服务健康内容无效"); }
+  catch { throw new ActionError("actions.transport_invalid", "Invalid resident service health content"); }
   if (body && typeof body === "object" && "status" in body) {
     const spaceTransitioning = "space_transitioning" in body && body.space_transitioning === true;
     if (result.status === 200 && body.status === "ok" && "desktop_tui" in body && body.desktop_tui === true) {
       return { status: "ready", spaceTransitioning };
     }
     if (result.status === 503 && body.status === "starting") return { status: "starting", spaceTransitioning };
-    // A kind of starting (upgrade-chain-design §4.3): this Home's Host is there and busy with its data. No one should start another.
-    if (result.status === 503 && body.status === "upgrading") return { status: "upgrading", spaceTransitioning };
   }
-  throw new ActionError("actions.transport_invalid", "常驻服务健康状态无效");
+  throw new ActionError("actions.transport_invalid", "Invalid resident service health state");
 }
 
 /** Read-only challenge probe. A listener that cannot prove this Home is never a reason to spawn or send credentials. */

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { LocalProjectDatabase, PROJECT_DATABASE_BASELINE } from "@molis-ai/molis-work-app-local-host";
 import { main as runPublicCli } from "../apps/desktop/launchers/cli/main.js";
-import { GOALS_PLUGIN_ID, hostEventDecisionAuthority } from "@molis-ai/molis-work-plugin-goals";
+import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { GoalProjectApplication, boardSnapshot, goalsQueryOf } from "./fixtures/goal-application.js";
 
 function fixture(start = "2026-08-15T00:00:00.000Z") {
@@ -59,13 +59,15 @@ function createLeaf(
   );
 }
 
+type GoalTreeProposalItemInput = Parameters<GoalProjectApplication["goalTreeSubmission"]["submitGoalTreeProposal"]>[0]["items"][number];
+
 function currentTreeItem(input: {
   item_id: string;
   kind: "goal" | "relation";
   operation?: "create" | "update" | "deactivate";
   payload: Record<string, unknown>;
   reason?: string;
-}) {
+}): GoalTreeProposalItemInput {
   return {
     item_id: input.item_id,
     kind: input.kind,
@@ -74,10 +76,10 @@ function currentTreeItem(input: {
     source_refs: ["runtime"],
     reason: input.reason ?? "当前树约束验收",
     confidence: 0.9,
-  };
+  } as GoalTreeProposalItemInput;
 }
 
-test("public CLI exposes install, service, demo, uninstall, and Molis Work V1; the V3 import is gone", async () => {
+test("public CLI exposes install, service, uninstall, and Molis Work V1; the V3 import and demo command are gone", async () => {
   const logs: string[] = [];
   const errors: string[] = [];
   const originalLog = console.log;
@@ -88,12 +90,13 @@ test("public CLI exposes install, service, demo, uninstall, and Molis Work V1; t
     assert.equal(await runPublicCli(["--help"]), 0);
     assert.match(logs.join("\n"), /molis-work v1 <operation>/);
     assert.match(logs.join("\n"), /molis-work service/);
-    assert.match(logs.join("\n"), /molis-work demo/);
+    assert.doesNotMatch(logs.join("\n"), /molis-work demo/);
     assert.match(logs.join("\n"), /molis-work uninstall/);
     assert.doesNotMatch(logs.join("\n"), /import-v3/);
     assert.doesNotMatch(logs.join("\n"), /profiles|strategy|coverage|handoff|replay/);
     assert.equal(await runPublicCli(["profiles"]), 1);
-    assert.match(errors.join("\n"), /可用：install, service <operation>, demo <operation>, uninstall, plugin <operation>, home snapshot, v1/);
+    assert.equal(await runPublicCli(["demo"]), 1);
+    assert.match(errors.join("\n"), /可用：install, service <operation>, uninstall, plugin <operation>, home snapshot, v1/);
   } finally {
     console.log = originalLog;
     console.error = originalError;
@@ -118,18 +121,17 @@ test("fresh SQLite authority creates a usable board and reopens idempotently", (
   reopened.close();
 });
 
-test("only satisfied Goals can be archived and restoration preserves completion facts", () => {
+test("BP goals archive any state: an unfinished Goal archives too, and restoration preserves completion facts", () => {
   const { store, coordinator, setNow } = fixture();
   createLeaf(coordinator, "archive-target");
-  assert.throws(
-    () =>
-      coordinator.goals.lifecycle.setArchived(
-        "board-1",
-        { goal_id: "archive-target", archived: true, reason: "整理已完成目标" },
-        { actor_id: "user-1", idempotency_key: "archive-unmet" },
-      ),
-    (error: unknown) => error instanceof ActionError && error.code === "goals.goal.not_satisfied",
+  createLeaf(coordinator, "archive-unfinished");
+  const unfinished = coordinator.goals.lifecycle.setArchived(
+    "board-1",
+    { goal_id: "archive-unfinished", archived: true, reason: "先收起来" },
+    { actor_id: "user-1", idempotency_key: "archive-unmet" },
   );
+  assert.ok(unfinished.goal.archived_at);
+  assert.notEqual(unfinished.goal.fulfillment_state, "satisfied");
 
   coordinator.setActiveGoal(
     "board-1",
@@ -262,10 +264,10 @@ test("Goal trash preserves history, deactivates only active relations, and resto
   assert.equal(afterRestore.relations.find((item) => item.relation_id === inactiveRelation)?.state, "inactive");
   assert.equal(coordinator.listTrashedGoals("board-1").length, 0);
   assert.deepEqual(
-    store.db
+    (store.db
       .prepare("SELECT type FROM events WHERE object_id = ? AND type IN (?, ?) ORDER BY seq")
-      .all("trash-target", `${GOALS_PLUGIN_ID}:goal.trashed`, `${GOALS_PLUGIN_ID}:goal.restored_from_trash`)
-      .map((row: { type: string }) => row.type),
+      .all("trash-target", `${GOALS_PLUGIN_ID}:goal.trashed`, `${GOALS_PLUGIN_ID}:goal.restored_from_trash`) as Array<{ type: string }>)
+      .map((row) => row.type),
     [`${GOALS_PLUGIN_ID}:goal.trashed`, `${GOALS_PLUGIN_ID}:goal.restored_from_trash`],
   );
   assert.equal(
@@ -311,7 +313,7 @@ test("Goal trash rolls the whole deletion transaction back on relation failure",
   assert.equal(goalsQueryOf(store).getGoal("board-1", "trash-active-work")?.trashed_at, null);
   assert.equal(boardSnapshot(store, "board-1").relations.find((item) => item.relation_id === relationId)?.state, "active");
   assert.equal(
-    store.db.prepare("SELECT COUNT(*) AS count FROM goal_trash_records WHERE goal_id = ?").get("trash-active-work").count,
+    (store.db.prepare("SELECT COUNT(*) AS count FROM goal_trash_records WHERE goal_id = ?").get("trash-active-work") as { count: number }).count,
     0,
   );
   store.db.exec("DROP TRIGGER trash_relation_failure");
@@ -442,31 +444,31 @@ test("user relation maintenance keeps direction, reason, history, and idempotenc
 test("Goal Tree create payload rejects retired acceptance_criteria fields before confirmation", () => {
   const { store, coordinator } = fixture();
   createLeaf(coordinator, "criterion-owner");
-  assert.throws(
-    () => coordinator.goalTreeSubmission.submitGoalTreeProposal({
-      project_id: "board-1",
-      actor_id: "runtime-criterion-conflict",
-      submitted_session_id: "session",
-      summary: "当前树创建不能夹带旧验收字段。",
-      items: [currentTreeItem({
-        item_id: "criterion-conflict-item",
-        kind: "goal",
-        payload: {
-          goal_id: "criterion-conflicting-goal",
-          title: "带重复验收条件 ID 的 Goal",
-          outcome: "冲突验收",
-          acceptance_criteria: [{
-            criterion_id: "criterion-owner-criterion",
-            statement: "不能复用",
-            decision_method: "inspection",
-            pass_condition: "唯一",
-          }],
-        },
-      })],
-      idempotency_key: "criterion-conflict-proposal",
-    }),
-    (error: unknown) => error instanceof ActionError && error.code === "goals.goal_tree_proposal.payload_unknown",
-  );
+  // plugins-14: undeclared extra fields (e.g. legacy acceptance_criteria) on Goal Tree proposal payloads are stripped instead of rejecting the whole proposal.
+  const submitted = coordinator.goalTreeSubmission.submitGoalTreeProposal({
+    project_id: "board-1",
+    actor_id: "runtime-criterion-conflict",
+    submitted_session_id: "session",
+    summary: "提案包含未知扩展字段时忽略未声明字段。",
+    items: [currentTreeItem({
+      item_id: "criterion-conflict-item",
+      kind: "goal",
+      payload: {
+        goal_id: "criterion-conflicting-goal",
+        title: "带扩展字段的 Goal",
+        outcome: "正常入库",
+        acceptance_criteria: [{
+          criterion_id: "criterion-owner-criterion",
+          statement: "不能复用",
+          decision_method: "inspection",
+          pass_condition: "唯一",
+        }],
+      },
+    })],
+    idempotency_key: "criterion-conflict-proposal",
+  });
+  assert.equal(submitted.proposal.items.length, 1);
+  assert.equal("acceptance_criteria" in submitted.proposal.items[0]!.payload, false);
   assert.equal(goalsQueryOf(store).getGoal("board-1", "criterion-conflicting-goal"), null);
   store.close();
 });

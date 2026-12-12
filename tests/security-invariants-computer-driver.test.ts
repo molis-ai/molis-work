@@ -1,13 +1,10 @@
 // Security invariant S-25 (docs/system/SECURITY-INVARIANTS.md):
-// 1. A window that shows Molis Work (its confirm cards, in the desktop app or in the person's browser) is off limits
-//    to the desktop assistant: menu paths that would bring it forward are refused before injection, and neither the
-//    Window menu hint nor `window-metadata` offers it.
+// 1. Real OS PID and bundle-id self-window isolation (C-07): Molis Work's own OS processes and bundle id are off limits
+//    regardless of window title, while ordinary apps whose window title merely mentions "Molis Work" are not falsely blocked.
 // 2. A model-supplied node selector is never compiled into a RegExp (preventing catastrophic backtracking over the tree).
-// 3. C-07 (specs/slimming-and-unified-permissions/spec.md §1.3): the refusals that hold whatever a window is called — password
-//    managers, Keychain, system authorization, payment and banking apps and Molis Work's own app by its bundle id, a password
-//    field, a capture that shows another process or an uncovered password field, a pointer landing on another process — and a
-//    person's settings cannot take a built-in one away. No title in these cases says "Molis Work": they must survive the switch
-//    from the title rule to real process identity.
+// 3. C-07 (specs/slimming-and-unified-permissions/spec.md §1.3): password managers, Keychain, system authorization, payment and
+//    banking apps, Molis Work's own app and OS PIDs, password fields, captures showing another process or uncovered password
+//    fields, pointer landings on another process, and panic stop — and a person's settings cannot take a built-in refusal away.
 // The shipped driver runs here on a fake helper (no macOS needed). Public entries only.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -15,9 +12,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import test from "node:test";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability, type PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { HostSurfaceActReceipt, HostSurfaceAction } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
-import { ComputerDriver, ComputerSettings, isRefused, type DeskContext } from "@molis-ai/molis-work-app-local-host";
-import { desktopState, observeSurface, performSurface, surfaceContext } from "./fixtures/surface-target.js";
+import {
+  ComputerDesk, ComputerDriver, ComputerRecords, ComputerSettings, createDesktopActionRiskAssessor,
+  hostTextGeneration, isRefused, type DeskContext, type DesktopActionRiskAssessor, type HostTextGeneration, type HostTextRequestOptions,
+} from "@molis-ai/molis-work-app-local-host";
+import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
+import { desktopState, observeSurface, performSurface, surfaceContext, surfaceTarget } from "./fixtures/surface-target.js";
 
 const TEST_CONTEXT = surfaceContext("s");
 
@@ -25,62 +32,11 @@ type Call = { op: string; payload?: Record<string, unknown> };
 type Step = { kind?: string; summary?: string };
 type Node = { role: string; name: string; depth: number; frame: [number, number, number, number] };
 
-const MOLIS_WINDOW = "确认 · Molis Work";
 const PATHOLOGICAL = "(a+)+$";
 /** Exponential for a backtracking engine: every split of the run of `a`s is tried before the `!` fails the anchor. */
 const LONG_NAME = `${"a".repeat(40)}!`;
 /** The 600 nodes the driver reads at most, each a clickable button whose name a backtracking pattern would choke on. */
 const crowded: Node[] = Array.from({ length: 600 }, (_, index) => ({ role: "AXButton", name: LONG_NAME, depth: 0, frame: [index, 10, 1, 1] }));
-
-function ownWindowDesk(calls: Call[], steps: Step[]): DeskContext {
-  const frame: [number, number, number, number] = [0, 0, 120, 80];
-  const state = desktopState({
-    bundle_id: "com.apple.TextEdit", name: "TextEdit", pid: 4, active: true, hidden: false, front_pid: 4,
-    window: { title: "Notes", frame, window_id: 1, document: "" },
-    windows: ["Notes", "Ideas", MOLIS_WINDOW].map(title => ({ title, frame, focused: title === "Notes", minimized: false })),
-  });
-  const target = { bundle_id: state.bundle_id, name: state.name, pid: state.pid, verdict: { tier: "ask" as const, reason: "", built_in: true } };
-  return {
-    helper: {
-      async call<T>(op: string, payload?: Record<string, unknown>, _timeout?: number, beforeSend?: () => void, onDispatch?: () => void): Promise<T> {
-        beforeSend?.();
-        onDispatch?.();
-        calls.push({ op, ...(payload ? { payload } : {}) });
-        if (op === "app.state" || op === "app.open") return state as T;
-        if (op === "apps.installed" || op === "apps.running") return { apps: [{ bundle_id: state.bundle_id, name: state.name }] } as T;
-        if (op === "observe.screenshot") return { png: Buffer.from("png").toString("base64"), included_pids: [4], password_fields: 0, masked: 0 } as T;
-        if (op === "observe.tree") {
-          return { window: { title: "Notes", frame }, nodes: [{ role: "AXButton", name: "保存", depth: 0, frame: [10, 10, 40, 20] }], truncated: false, menus: ["文件", "窗口", "帮助"] } as T;
-        }
-        if (op === "observe.menus") return { items: [{ title: "Notes" }, { title: "Ideas" }, { title: "Minimize" }, { title: MOLIS_WINDOW }] } as T;
-        if (op === "probe.point") return { window: { id: 1, pid: 4, title: "Notes" }, element: { pid: 4, name: "保存", window_title: "Notes" } } as T;
-        if (op.startsWith("input.")) return { done: true } as T;
-        throw new Error(op);
-      },
-    },
-    settings: { forbiddenIds: () => [] },
-    noteInjected: () => undefined,
-    target: () => target,
-    setTarget: () => undefined,
-    takeovers: () => 0,
-    assertCurrent: () => undefined,
-    assertReady: () => undefined,
-    ready: async () => undefined,
-    readiness: async () => null,
-    mark: () => undefined,
-    activity: () => null,
-    recordStep: step => { steps.push(step); },
-    emitFrame: () => undefined,
-    rememberProduced: () => undefined,
-    masked: () => false,
-    pauseForPerson: () => undefined,
-    pendingPersonMove: () => false,
-    changed: () => undefined,
-    describeRound: () => undefined,
-    noteRun: () => undefined,
-    release: () => undefined,
-  } as DeskContext;
-}
 
 function selectorDesk(nodes: Node[], calls: Call[]): DeskContext {
   const state = desktopState({
@@ -104,7 +60,6 @@ function selectorDesk(nodes: Node[], calls: Call[]): DeskContext {
       },
     },
     settings: { forbiddenIds: () => [] },
-    noteInjected: () => undefined,
     target: () => target,
     setTarget: () => undefined,
     takeovers: () => 0,
@@ -160,22 +115,15 @@ async function compiledDuring(run: () => Promise<unknown>): Promise<string[]> {
   return sources;
 }
 
-test("S-25 a menu path to a window that shows Molis Work is refused before it is injected, and no look offers that window", async () => {
-  const calls: Call[] = [];
-  const steps: Step[] = [];
-  const surface = new ComputerDriver(ownWindowDesk(calls, steps)).surface();
+test("C-07 S-25 a benign window whose title mentions Molis Work is not falsely blocked when its OS process is not Molis Work", async () => {
+  // Decision 70 (C-07): title-substring "Molis Work" blocking is removed; real OS PID & com.molis.work* bundle-id isolation applies instead.
+  const docTab = { bundle_id: "com.apple.Safari", name: "Safari", title: "Molis Work Architecture Doc", pid: 4 };
+  const desk = guardedDesk(docTab, { selfPids: [7777] });
+  const surface = new ComputerDriver(desk).surface();
   const tree = new TextDecoder().decode(await observeSurface(surface, "accessibility-tree", TEST_CONTEXT));
-  assert.match(tree, /Ideas/, "the Window menu hint still lists the app's other windows");
-  assert.doesNotMatch(tree, /Molis Work/, "the Window menu hint does not offer a window that shows Molis Work");
-  const metadata = JSON.parse(new TextDecoder().decode(await observeSurface(surface, "window-metadata", TEST_CONTEXT))) as { windows: { title: string }[] };
-  assert.equal(metadata.windows.some(one => one.title.includes("Molis Work")), false, "window-metadata does not list it either");
-
-  const injectedBefore = calls.filter(call => call.op.startsWith("input.")).length;
-  await assert.rejects(() => performSurface(surface, { what: "menu", path: ["窗口", MOLIS_WINDOW] }, TEST_CONTEXT),
-    (error: unknown) => isRefused(error) && /Molis Work/.test(error.message));
-  assert.equal(calls.filter(call => call.op.startsWith("input.")).length, injectedBefore, "nothing reaches the input helper");
-  assert.equal(steps.at(-1)?.kind, "refused");
-  assert.match(steps.at(-1)?.summary ?? "", /Molis Work/);
+  assert.match(tree, /Molis Work Architecture Doc/);
+  await performSurface(surface, POINT, TEST_CONTEXT);
+  assert.equal(desk.inputs(), 1, "non-self process whose window title mentions Molis Work is allowed");
 });
 
 test("S-25 a model-supplied node selector is never compiled into a RegExp: /(a+)+$/ over 600 long names is refused at once", async () => {
@@ -210,7 +158,7 @@ type Shot = { png: string; included_pids?: number[]; password_fields?: number; m
 
 /** A desk on one app (pid 4 unless named) whose helper answers like the native one; every input that reaches it is counted. */
 function guardedDesk(app: { bundle_id: string; name: string; title: string; pid?: number }, options: {
-  settings?: { forbiddenIds(): readonly string[] }; probe?: Probe; shot?: Shot; field?: { name: string; secure: boolean }; steps?: Step[];
+  settings?: { forbiddenIds(): readonly string[] }; probe?: Probe; shot?: Shot; field?: { name: string; secure: boolean }; steps?: Step[]; selfPids?: readonly number[];
 } = {}): DeskContext & { inputs(): number } {
   const pid = app.pid ?? 4, frame: [number, number, number, number] = [0, 0, 120, 80];
   const state = desktopState({ bundle_id: app.bundle_id, name: app.name, pid, active: true, hidden: false, front_pid: pid, window: { title: app.title, frame, window_id: 1, document: "" } });
@@ -233,7 +181,6 @@ function guardedDesk(app: { bundle_id: string; name: string; title: string; pid?
       },
     },
     settings: options.settings ?? { forbiddenIds: () => [] },
-    noteInjected: () => undefined,
     target: () => target,
     setTarget: () => undefined,
     takeovers: () => 0,
@@ -253,6 +200,7 @@ function guardedDesk(app: { bundle_id: string; name: string; title: string; pid?
     describeRound: () => undefined,
     noteRun: () => undefined,
     release: () => undefined,
+    ...(options.selfPids ? { selfPids: () => options.selfPids! } : {}),
     inputs: () => inputs,
   };
 }
@@ -271,6 +219,14 @@ test("C-07 S-25 password managers, Keychain, system authorization, payment and b
     { bundle_id: "com.apple.systempreferences", name: "System Settings" },
     { bundle_id: "com.cmbchina.MPBBank", name: "招商银行" },
     { bundle_id: "com.paypal.PPClient", name: "PayPal" },
+    // A person on ja or zh-Hant: bundle ids this list does not know, so the app's own name decides.
+    { bundle_id: "jp.example.mufg-app", name: "三菱UFJ銀行" },
+    { bundle_id: "jp.example.trade-app", name: "楽天証券" },
+    { bundle_id: "tw.example.cathay-app", name: "國泰世華銀行" },
+    { bundle_id: "jp.example.vault-app", name: "パスワード" },
+    { bundle_id: "jp.ne.paypay.iosapp", name: "PayPay" },
+    { bundle_id: "jp.example.crypto-app", name: "ビットフライヤー" },
+    { bundle_id: "hk.example.pay-app", name: "雲閃付" },
     // Molis Work's own desktop app, named by its bundle id: the window title here says nothing about Molis Work.
     { bundle_id: "com.molis.work", name: "Workbench" },
   ];
@@ -322,4 +278,432 @@ test("C-07 S-25 a password field takes no typing, a capture that shows another p
   await acted(clear, HOVER);
   assert.equal(clear.inputs(), 1, "the same hover over the target's own window is sent");
   assert.equal((await observeSurface(new ComputerDriver(guardedDesk(notes)).surface(), "screenshot", TEST_CONTEXT)).byteLength > 0, true);
+});
+
+test("C-07 S-25 real OS PID self-window isolation refuses Molis Work's own process on look, click, hover, capture, and app switch regardless of window title", async () => {
+  const SELF_PID = 7777;
+  // Benign bundle id and benign window title ("Untitled") — no "Molis Work" substring anywhere.
+  const disguisedSelf = { bundle_id: "com.apple.Safari", name: "Safari", title: "Untitled", pid: SELF_PID };
+  const steps: Step[] = [];
+  const selfDesk = guardedDesk(disguisedSelf, { steps, selfPids: [SELF_PID] });
+  await assert.rejects(() => observeSurface(new ComputerDriver(selfDesk).surface(), "accessibility-tree", TEST_CONTEXT), refusedBy(/进程窗口|禁区/u));
+  assert.equal(selfDesk.inputs(), 0);
+  assert.equal(steps.at(-1)?.kind, "refused");
+
+  await assert.rejects(() => observeSurface(new ComputerDriver(guardedDesk(disguisedSelf, {
+    selfPids: [SELF_PID],
+    shot: { png: Buffer.from("png").toString("base64"), included_pids: [SELF_PID], password_fields: 0, masked: 0 },
+  })).surface(), "screenshot", TEST_CONTEXT), refusedBy(/进程窗口|禁区/u));
+
+  // Even when targeting an ordinary app (pid 4), a screenshot or landing point that hits Molis Work's OS PID is refused.
+  const notes = { bundle_id: "com.apple.TextEdit", name: "TextEdit", title: "Notes", pid: 4 };
+  await assert.rejects(() => observeSurface(new ComputerDriver(guardedDesk(notes, {
+    selfPids: [SELF_PID],
+    shot: { png: Buffer.from("png").toString("base64"), included_pids: [4, SELF_PID], password_fields: 0, masked: 0 },
+  })).surface(), "screenshot", TEST_CONTEXT), refusedBy(/进程窗口/u));
+
+  const hoverOverSelf = guardedDesk(notes, {
+    selfPids: [SELF_PID],
+    probe: { window: { pid: SELF_PID, title: "Untitled" }, element: { pid: SELF_PID, window_title: "Untitled" } },
+  });
+  await assert.rejects(() => acted(hoverOverSelf, { what: "hover", x: 1, y: 1 }), refusedBy(/进程窗口/u));
+  assert.equal(hoverOverSelf.inputs(), 0);
+
+  const clickOverSelf = guardedDesk(notes, {
+    selfPids: [SELF_PID],
+    probe: { window: { pid: 4, title: "Notes" }, element: { pid: SELF_PID, window_title: "Untitled" } },
+  });
+  await assert.rejects(() => acted(clickOverSelf, POINT), refusedBy(/进程窗口/u));
+  assert.equal(clickOverSelf.inputs(), 0);
+
+  // Switching to an app whose real OS process returns a self PID is refused before target adoption.
+  const switchToSelf = guardedDesk(disguisedSelf, { selfPids: [SELF_PID] });
+  await assert.rejects(() => acted(switchToSelf, { what: "app", app: disguisedSelf.bundle_id }), refusedBy(/进程窗口/u));
+  assert.equal(switchToSelf.inputs(), 0);
+});
+
+test("C-07 S-25 panic stop immediately interrupts computer control and refuses all subsequent look and input actions with zero helper injection", async t => {
+  const home = mkdtempSync(join(tmpdir(), "c07-panic-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const settings = new ComputerSettings(home);
+  settings.setEnabled(true);
+  const records = new ComputerRecords(home);
+  const state = desktopState({
+    bundle_id: "com.apple.TextEdit", name: "TextEdit", pid: 4, active: true, hidden: false, front_pid: 4,
+    window: { title: "Notes", frame: [0, 0, 120, 80], window_id: 1, document: "" },
+  });
+  let inputs = 0, monitorOff = 0;
+  const status = { version: "1", pid: 999, bundle_id: "com.molis.helper", last_synthetic: 0, watching: true, permissions: { accessibility: true, screen_recording: true, input_monitoring: true }, presence: { locked: false, screensaver: false, displays_asleep: false, on_console: true, idle_seconds: 0 } };
+  const helper = {
+    on: () => () => {},
+    ensure: async () => status,
+    status: () => status,
+    unsupported: () => null,
+    problem: () => null,
+    ready: true,
+    generation: 1,
+    async call<T>(op: string, payload?: Record<string, unknown>, _timeout?: number, beforeSend?: () => void, onDispatch?: () => void): Promise<T> {
+      beforeSend?.();
+      onDispatch?.();
+      if (op === "monitor") { if (payload?.on === false) monitorOff += 1; return { watching: payload?.on === true } as T; }
+      if (op === "apps.installed" || op === "apps.running") return { apps: [{ bundle_id: state.bundle_id, name: state.name }] } as T;
+      if (op === "app.open" || op === "app.state") return state as T;
+      if (op === "observe.tree") return { window: { title: "Notes", frame: [0, 0, 120, 80] }, nodes: [{ role: "AXButton", name: "保存", depth: 0, frame: [10, 10, 40, 20] }], truncated: false, menus: [] } as T;
+      if (op === "observe.screenshot") return { png: Buffer.from("png").toString("base64"), included_pids: [4], password_fields: 0, masked: 0 } as T;
+      if (op === "probe.point") return { window: { id: 1, pid: 4, title: "Notes" }, element: { pid: 4, name: "保存", window_title: "Notes" } } as T;
+      if (op === "focused.field") return { name: "", secure: false } as T;
+      if (op.startsWith("input.")) { inputs += 1; return { done: true } as T; }
+      throw new Error(op);
+    },
+  };
+  const desk = new ComputerDesk({ helper, settings, records });
+  t.after(() => desk.close());
+  const surface = desk.driver();
+  const ctx = surfaceContext("panic-session");
+  await performSurface(surface, { what: "app", app: state.bundle_id }, ctx);
+  await observeSurface(surface, "accessibility-tree", ctx);
+  await performSurface(surface, POINT, ctx);
+  assert.equal(inputs, 1, "control: click succeeds before panic stop");
+
+  // Panic stop immediately flips control to taken-over, stops helper monitor, and refuses all subsequent look & input calls.
+  desk.panicStop();
+  assert.equal(desk.state().control.mode, "taken-over");
+  assert.ok(monitorOff >= 1, "panicStop turns off helper monitor");
+  await assert.rejects(() => observeSurface(surface, "accessibility-tree", ctx), (error: unknown) => isRefused(error) && error.refusal === "person-present");
+  await assert.rejects(() => performSurface(surface, POINT, ctx), (error: unknown) => isRefused(error) && error.refusal === "person-present");
+  await assert.rejects(() => performSurface(surface, { what: "text", text: "should-not-type" }, ctx), (error: unknown) => isRefused(error) && error.refusal === "person-present");
+  assert.equal(inputs, 1, "C-07: zero helper inputs after panic stop");
+});
+
+test("P1-01 & P1-02: ComputerDriver forwards self_pids to observe/probe/app calls, and UPS onRevoked triggers ComputerDesk panicStop immediately", async t => {
+  const home = mkdtempSync(join(tmpdir(), "c07-c09-computer-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const settings = new ComputerSettings(home);
+  settings.setEnabled(true);
+  const records = new ComputerRecords(home);
+  const state = desktopState({
+    bundle_id: "com.apple.TextEdit", name: "TextEdit", pid: 4, active: true, hidden: false, front_pid: 4,
+    window: { title: "Notes", frame: [0, 0, 120, 80], window_id: 1, document: "" },
+  });
+  const seenPayloads: Array<{ op: string; self_pids: unknown }> = [];
+  const status = { version: "1", pid: 999, bundle_id: "com.molis.helper", last_synthetic: 0, watching: true, permissions: { accessibility: true, screen_recording: true, input_monitoring: true }, presence: { locked: false, screensaver: false, displays_asleep: false, on_console: true, idle_seconds: 0 } };
+  const helper = {
+    on: () => () => {},
+    ensure: async () => status,
+    status: () => status,
+    unsupported: () => null,
+    problem: () => null,
+    ready: true,
+    generation: 1,
+    async call<T>(op: string, payload?: Record<string, unknown>, _timeout?: number, beforeSend?: () => void, onDispatch?: () => void): Promise<T> {
+      beforeSend?.();
+      onDispatch?.();
+      seenPayloads.push({ op, self_pids: payload?.self_pids });
+      if (op === "monitor") return { watching: payload?.on === true } as T;
+      if (op === "apps.installed" || op === "apps.running") return { apps: [{ bundle_id: state.bundle_id, name: state.name }] } as T;
+      if (op === "app.open" || op === "app.state") return state as T;
+      if (op === "observe.tree") return { window: { title: "Notes", frame: [0, 0, 120, 80] }, nodes: [{ role: "AXButton", name: "保存", depth: 0, frame: [10, 10, 40, 20] }], truncated: false, menus: [] } as T;
+      if (op === "observe.screenshot") return { png: Buffer.from("png").toString("base64"), included_pids: [4], password_fields: 0, masked: 0 } as T;
+      if (op === "probe.point") return { window: { id: 1, pid: 4, title: "Notes" }, element: { pid: 4, name: "保存", window_title: "Notes" } } as T;
+      if (op === "focused.field") return { name: "", secure: false } as T;
+      if (op.startsWith("input.")) return { done: true } as T;
+      throw new Error(op);
+    },
+  };
+  let revokeListener: ((event: PermissionRevokedEvent) => void) | undefined;
+  const desk = new ComputerDesk({
+    helper,
+    settings,
+    records,
+    selfPids: () => [42424, 53535],
+    onRevoked: listener => { revokeListener = listener; return () => { revokeListener = undefined; }; },
+  });
+  t.after(() => desk.close());
+
+  const surface = desk.driver();
+  const ctx = surfaceContext("revocation-session");
+  await performSurface(surface, { what: "app", app: state.bundle_id }, ctx);
+  await observeSurface(surface, "accessibility-tree", ctx);
+  await observeSurface(surface, "screenshot", ctx);
+  await performSurface(surface, POINT, ctx);
+
+  for (const op of ["app.state", "observe.tree", "observe.screenshot", "probe.point", "input.pointer"]) {
+    const entry = seenPayloads.find(item => item.op === op);
+    assert.ok(entry, `helper op ${op} was called`);
+    assert.ok(Array.isArray(entry!.self_pids) && (entry!.self_pids as number[]).includes(42424) && (entry!.self_pids as number[]).includes(53535),
+      `P1-01: ${op} must forward self_pids to native helper`);
+  }
+
+  // Revoking active desktop_app:* triggers panicStop() immediately (`C-09`).
+  assert.ok(revokeListener, "ComputerDesk subscribed to UPS onRevoked");
+  revokeListener!({
+    scopeKey: "home",
+    subjectKey: "desktop_app:com.apple.TextEdit",
+    capability: capability.operateSurface,
+    grantId: "g-app",
+  });
+  assert.equal(desk.state().control.mode, "taken-over", "C-09: revoking active target app triggers immediate panicStop");
+  await assert.rejects(() => performSurface(surface, POINT, ctx), (error: unknown) => isRefused(error) && error.refusal === "person-present");
+
+  // Re-acquiring and revoking `operate:computer` also triggers panicStop() immediately (`C-09`).
+  desk.handBack();
+  assert.equal(desk.state().control.mode, "assistant");
+  revokeListener!({
+    scopeKey: "home",
+    subjectKey: "assistant",
+    capability: capability.operateComputer,
+    grantId: "g-computer",
+  });
+  assert.equal(desk.state().control.mode, "taken-over", "C-09: revoking operate:computer triggers immediate panicStop");
+});
+
+test("S-computer-action-risk C-08 D9: AI risk assessment judges Japanese send, icon-only buttons, unlisted messaging apps, safe scroll/reversible clicks, and fails closed when uncertain, malformed, or unavailable", async t => {
+  const home = mkdtempSync(join(tmpdir(), "c08-desktop-risk-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+
+  const makeDesk = (options: {
+    app: { bundle_id: string; name: string; title: string };
+    element?: { name?: string; role?: string; fingerprint?: string; name_truncated?: boolean };
+    assessActionRisk?: DesktopActionRiskAssessor;
+  }): DeskContext => {
+    const pid = 4, frame: [number, number, number, number] = [0, 0, 800, 600];
+    const state = desktopState({
+      bundle_id: options.app.bundle_id, name: options.app.name, pid, active: true, hidden: false, front_pid: pid,
+      window: { title: options.app.title, frame, window_id: 1, document: "" },
+    });
+    const target = { bundle_id: state.bundle_id, name: state.name, pid, verdict: { tier: "ask" as const, reason: "", built_in: true } };
+    const element = {
+      pid,
+      name: options.element?.name ?? "",
+      role: options.element?.role ?? "AXButton",
+      fingerprint: options.element?.fingerprint ?? "fp-control-1",
+      name_truncated: options.element?.name_truncated ?? false,
+      window_title: options.app.title,
+    };
+    return {
+      helper: {
+        async call<T>(op: string, _payload?: Record<string, unknown>, _timeout?: number, beforeSend?: () => void, onDispatch?: () => void): Promise<T> {
+          beforeSend?.(); onDispatch?.();
+          if (op === "app.state" || op === "app.open") return state as T;
+          if (op === "probe.point") return { window: { id: 1, pid, title: options.app.title }, element } as T;
+          if (op === "focused.field") return { name: "Message", secure: false } as T;
+          throw new Error(op);
+        },
+      },
+      settings: { forbiddenIds: () => [] },
+      target: () => target,
+      setTarget: () => undefined,
+      takeovers: () => 0,
+      assertCurrent: () => undefined,
+      assertReady: () => undefined,
+      ready: async () => undefined,
+      readiness: async () => null,
+      mark: () => undefined,
+      activity: () => null,
+      recordStep: () => undefined,
+      emitFrame: () => undefined,
+      rememberProduced: () => undefined,
+      masked: () => false,
+      pauseForPerson: () => undefined,
+      pendingPersonMove: () => false,
+      changed: () => undefined,
+      describeRound: () => undefined,
+      noteRun: () => undefined,
+      release: () => undefined,
+      ...(options.assessActionRisk ? { assessActionRisk: options.assessActionRisk } : {}),
+    };
+  };
+
+  const assessOn = async (desk: DeskContext, action: HostSurfaceAction, ctx = TEST_CONTEXT) => {
+    const surface = new ComputerDriver(desk).surface();
+    const expected = await surfaceTarget(surface, ctx);
+    return surface.assess!(action, ctx, expected);
+  };
+
+  // 1. Capture real prompt formatting, untrusted-data fencing, and no wall-clock kill (`timeoutMs: "until-cancelled"`).
+  const capturedCalls: Array<{ prompt: string } & HostTextRequestOptions> = [];
+  type Reply = Pick<Awaited<ReturnType<HostTextGeneration>>, "value" | "structured" | "kept">;
+  let nextReply: () => Promise<Reply> = async () => ({
+    value: JSON.stringify({ verdict: "irreversible", reason: "Clicking '送信' sends a message." }),
+    structured: { verdict: "irreversible", reason: "Clicking '送信' sends a message." },
+  });
+  const fakeGenerate: HostTextGeneration = async (prompt, request) => {
+    capturedCalls.push({ prompt, ...request });
+    await request?.beforeDispatch?.();
+    const reply = await nextReply();
+    return {
+      ...reply,
+      validateResult() {},
+      prompt_includes_cache: false,
+      run_ref: { kind: "run", id: "r1", revision: 1 },
+      state: "completed",
+      configuredModel: "fixture-model",
+      reportedModels: ["fixture-model"],
+      usage: [],
+    };
+  };
+  const assessor = createDesktopActionRiskAssessor(home, () => fakeGenerate);
+
+  // Japanese 「送信」 button: judged irreversible by AI (not reliant on any EN/ZH wordlist), keeps control fingerprint.
+  const lineApp = { bundle_id: "jp.naver.line.mac", name: "LINE", title: "Chat" };
+  const jpSend = await assessOn(
+    makeDesk({ app: lineApp, element: { name: "送信", role: "AXButton", fingerprint: "fp-jp-send" }, assessActionRisk: assessor }),
+    POINT,
+  );
+  assert.equal(jpSend.irreversible, true);
+  assert.match(jpSend.why, /送信|send/iu);
+  assert.deepEqual(jpSend.pointer, { x: 1, y: 1, fingerprint: "fp-jp-send" });
+  assert.equal(capturedCalls.length, 1);
+  assert.equal(capturedCalls[0]!.timeoutMs, "until-cancelled", "D8: no hardcoded wall-clock kill");
+  assert.equal(capturedCalls[0]!.maxOutputTokens, "model-window");
+  assert.equal(capturedCalls[0]!.structured?.name, "desktop_action_risk");
+  assert.match(capturedCalls[0]!.prompt, /COMPUTER_RISK_[a-f0-9]{16}/u, "C-05: screen data fenced with random nonce");
+  assert.match(capturedCalls[0]!.prompt, /送信/u);
+
+  // Return key in LINE (previously missed by EN/ZH MESSAGING_APP wordlist): judged irreversible by AI.
+  nextReply = async () => ({
+    value: JSON.stringify({ verdict: "irreversible", reason: "Pressing Return in LINE sends the drafted message." }),
+    structured: { verdict: "irreversible", reason: "Pressing Return in LINE sends the drafted message." },
+  });
+  const lineEnter = await assessOn(makeDesk({ app: lineApp, assessActionRisk: assessor }), { what: "key", keys: ["Return"] });
+  assert.equal(lineEnter.irreversible, true);
+  assert.match(lineEnter.why, /LINE|sends/iu);
+
+  // Icon-only button (empty label, valid fingerprint): fails closed immediately without calling AI and keeps fingerprint.
+  const beforeIconCalls = capturedCalls.length;
+  const iconButton = await assessOn(
+    makeDesk({ app: lineApp, element: { name: "", role: "AXButton", fingerprint: "fp-icon-only" }, assessActionRisk: assessor }),
+    POINT,
+  );
+  assert.equal(iconButton.irreversible, true);
+  assert.deepEqual(iconButton.pointer, { x: 1, y: 1, fingerprint: "fp-icon-only" });
+  assert.equal(capturedCalls.length, beforeIconCalls, "icon-only unlabeled button fails closed immediately");
+
+  // Clearly safe viewport primitives (`scroll`, `hover`, `wait`): reversible with 0 AI calls.
+  const beforeSafeCalls = capturedCalls.length;
+  for (const action of [
+    { what: "scroll", x: 10, y: 10, dx: 0, dy: 120 } as HostSurfaceAction,
+    { what: "hover", x: 10, y: 10 } as HostSurfaceAction,
+    { what: "wait", ms: 200 } as HostSurfaceAction,
+  ]) {
+    const verdict = await assessOn(makeDesk({ app: lineApp, assessActionRisk: assessor }), action);
+    assert.equal(verdict.irreversible, false, action.what);
+  }
+  assert.equal(capturedCalls.length, beforeSafeCalls, "scroll/hover/wait need no model call");
+
+  // File transfers (`upload`, `download`): unconditionally irreversible with 0 AI calls.
+  for (const action of [
+    { what: "upload", from: ["/tmp/doc.pdf"] } as HostSurfaceAction,
+    { what: "download", to: ["out.pdf"] } as HostSurfaceAction,
+  ]) {
+    const verdict = await assessOn(makeDesk({ app: lineApp, assessActionRisk: assessor }), action);
+    assert.equal(verdict.irreversible, true, action.what);
+  }
+  assert.equal(capturedCalls.length, beforeSafeCalls, "upload/download are unconditionally irreversible");
+
+  // Benign reversible click judged `"reversible"` by AI -> returns `{ irreversible: false, pointer }`.
+  nextReply = async () => ({
+    value: "Unused model text",
+    structured: { verdict: "reversible", reason: "Switches local folder tab without side effects." },
+  });
+  const tabClick = await assessOn(
+    makeDesk({ app: lineApp, element: { name: "Unread", role: "AXTab", fingerprint: "fp-tab" }, assessActionRisk: assessor }),
+    POINT,
+  );
+  assert.equal(tabClick.irreversible, false);
+  assert.deepEqual(tabClick.pointer, { x: 1, y: 1, fingerprint: "fp-tab" });
+
+  // Uncertain, malformed, model-error, and unavailable model -> ALL fail closed (`irreversible: true`).
+  const ok = makeDesk({ app: lineApp, element: { name: "OK", fingerprint: "fp-ok" }, assessActionRisk: assessor });
+  const reason = "Generic button label could confirm an external action.";
+  nextReply = async () => ({ value: "", structured: { verdict: "uncertain", reason } });
+  const uncertain = await assessOn(ok, POINT);
+  assert.equal(uncertain.irreversible, true);
+  assert.equal(uncertain.why, reason);
+
+  nextReply = async () => ({ value: "" });
+  const malformed = await assessOn(ok, POINT);
+  assert.equal(malformed.irreversible, true);
+  assert.ok(malformed.why);
+  const text = JSON.stringify({ verdict: "reversible", reason: "local tab" });
+  for (const reply of [
+    { value: text }, { value: `\`\`\`json\n${text}\n\`\`\`` },
+    { value: text, kept: "cancelled" }, { value: text, kept: "truncated" },
+    { value: "", structured: { verdict: "reversible", reason: "  " } },
+  ] satisfies Reply[]) {
+    nextReply = async () => reply;
+    assert.deepEqual(await assessOn(ok, POINT), malformed);
+  }
+  for (const error of [new Error("network unavailable"), new ActionError("actions.timeout", "model timed out")]) {
+    nextReply = async () => { throw error; };
+    assert.deepEqual(await assessOn(ok, POINT), malformed);
+  }
+
+  const unavailableAssessor = createDesktopActionRiskAssessor(home, () => undefined);
+  assert.equal((await assessOn(makeDesk({ app: lineApp, element: { name: "OK", fingerprint: "fp-ok" }, assessActionRisk: unavailableAssessor }), POINT)).irreversible, true);
+  assert.equal((await assessOn(makeDesk({ app: lineApp, element: { name: "OK", fingerprint: "fp-ok" } }), POINT)).irreversible, true, "missing assessor fails closed");
+
+  // C-09: revocation / authority failure during AI risk assessment propagates (never converted into an approval card).
+  let allowed = true;
+  const revokingCtx = {
+    session_id: "s-revoke",
+    beforeEffect() { if (!allowed) throw new ActionError("actions.forbidden", "revoked during risk check"); },
+    assertCurrent() { if (!allowed) throw new ActionError("actions.forbidden", "revoked during risk check"); },
+  };
+  nextReply = async () => {
+    allowed = false;
+    return { value: "", structured: { verdict: "reversible", reason: "late reply" } };
+  };
+  await assert.rejects(
+    () => assessOn(makeDesk({ app: lineApp, element: { name: "Tab", fingerprint: "fp-tab" }, assessActionRisk: assessor }), POINT, revokingCtx),
+    (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden",
+  );
+
+  // A caller cancelling during the last authority check also stops a checked reversible verdict.
+  const controller = new AbortController();
+  let answered = false;
+  nextReply = async () => {
+    answered = true;
+    return { value: "", structured: { verdict: "reversible", reason: "local tab" } };
+  };
+  await assert.rejects(assessor({ action: POINT, app: lineApp, window_title: lineApp.title }, {
+    signal: controller.signal, beforeDispatch: async () => { if (answered) controller.abort(); },
+  }), { name: "AbortError" });
+});
+
+test("S-computer-action-risk C-08 D9: the Host checks the verdict schema and the round record keeps a rejected answer whole", async t => {
+  const home = mkdtempSync(join(tmpdir(), "desktop-risk-record-"));
+  const adapter = await createPrologueNodeAdapter({ storageRoot: join(home, "runtime"), permissions: testPermissionService(),
+    boardPermission: sameProjectBoards, app: { appId: "io.molis.desktop-risk.test", appVersion: "1.0.0" },
+    modelConfiguration: async () => { throw new Error("unused"); } });
+  t.after(async () => { await adapter.close(); rmSync(home, { recursive: true, force: true }); });
+  const reversible = { verdict: "reversible", reason: "Moves focus to the next tab." };
+  let response = () => cogniaScriptedResponse({ name: "submit_answer", input: reversible });
+  const endpoint = await loopbackModel(t, () => response());
+  const generate = hostTextGeneration({ homeDirectory: home, resolveInference: async () => adapter.inference,
+    env: { MOLIS_WORK_TEXT_BASE_URL: new URL(endpoint).origin, MOLIS_WORK_TEXT_MODEL: "fixture", MOLIS_WORK_TEXT_API_KEY: "fixture" } });
+  const records = new ComputerRecords(home);
+  const round = records.start({ session_id: "risk", run_id: null, project_id: null, goal: "Switch tabs" });
+  const surface = new ComputerDriver({
+    ...guardedDesk({ bundle_id: "com.apple.TextEdit", name: "TextEdit", title: "Notes" }),
+    assessActionRisk: createDesktopActionRiskAssessor(home, () => generate),
+    recordStep: step => { records.step(round.id, step); },
+  }).surface();
+  const ctx = surfaceContext(round.session_id);
+  const target = await surfaceTarget(surface, ctx);
+  const assess = () => surface.assess!({ what: "key", keys: ["Tab"] }, ctx, target);
+  assert.equal((await assess()).irreversible, false);
+  assert.deepEqual(records.get(round.id)!.steps, []);
+
+  const prose = `Here is my assessment.\n${JSON.stringify(reversible)}\n${"The window context is incomplete. ".repeat(12)}Please confirm.`;
+  for (const raw of [JSON.stringify({ verdict: "reversible" }), JSON.stringify({ ...reversible, reason: "" }),
+    JSON.stringify({ ...reversible, verdict: "safe" }), prose]) {
+    response = () => cogniaScriptedResponse(undefined, raw);
+    const assessment = await assess();
+    assert.equal(assessment.irreversible, true);
+    assert.ok(assessment.why);
+    const note = records.get(round.id)!.steps.at(-1);
+    assert.equal(note?.kind, "note");
+    assert.ok(note.summary.endsWith(raw), "the record retains the model's entire reply, including its last line");
+  }
 });

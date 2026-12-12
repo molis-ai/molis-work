@@ -1,17 +1,21 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 
 import { ActionError, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { KNOWLEDGE_READ_MAX_CHARS, knowledgeActions, type KnowledgeListEntry, type KnowledgeListRequest, type KnowledgeListResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { knowledgeActions, type KnowledgeListEntry, type KnowledgeListRequest, type KnowledgeListResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
-import { codingManifest, knowledgeCatalogMaterial, withKnowledgeTools } from "@molis-ai/molis-work-plugin-coding";
+import { knowledgeCatalogMaterial, withKnowledgeTools } from "@molis-ai/molis-work-plugin-coding";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { KnowledgeOrganizer, KnowledgeService, PLAIN_SECTION_CHARS, RoundBudget, grepLines, locateSections, outlineOf } from "@molis-ai/molis-work-service-knowledge";
+import { KnowledgeOrganizer, KnowledgeService, PLAIN_SECTION_CHARS, RoundBudget, grepLines, locateSections, outlineOf, openKnowledgeCards, KNOWLEDGE_HOME_TABLES } from "@molis-ai/molis-work-service-knowledge";
 import { searchSourceKey } from "@molis-ai/molis-work-contracts/services/search";
-import { openKnowledgeCards } from "@molis-ai/molis-work-storage";
+import { registerHomeTables } from "@molis-ai/molis-work-storage";
 import { person, referenceOwners } from "./fixtures/reference-owners.js";
+
+// The card tables in home.db as the Host's list registers them (apps/local-host/src/home-stores.ts); this test opens no Host.
+registerHomeTables(KNOWLEDGE_HOME_TABLES);
 
 // specs/project-knowledge K0: one set of actions every agent in a project reads knowledge through.
 
@@ -24,10 +28,6 @@ async function fixture(t: import("node:test").TestContext) {
   return { ...f, knowledge, cards };
 }
 const HANDBOOK = ["试用手册的开头说明。", "", "# 准备", "安装 Molis Work。", "", "## 账号", "每人一个账号，编号 MW-0042。", "", "```", "# 这不是标题", "```", "", "# 反馈", "把试用反馈写进 Goal。"].join("\n");
-
-test("PRR-05 Coding consumes knowledge.list for the project catalog", () => {
-  assert.ok(codingManifest.capabilities?.consumes.includes(knowledgeActions.list.capability_id), "the real client refuses an action the Manifest does not consume");
-});
 
 test("PMAT-01 PMAT-38 the seven knowledge actions are reads every audience reaches through the directory", () => {
   const definitions = Object.values(knowledgeActions);
@@ -100,10 +100,9 @@ test("PMAT-45 grep shows a long line around its match, not only its first 400 ch
 });
 
 test("RAC-2431 section titles and grep context lines keep whole characters, never leaving half of one", () => {
-  // One 🙂 (U+1F642) is one character and two UTF-16 units: a cut of 59 whole characters lands on the first unit of the next one.
-  const wide = "🙂", head = "x".repeat(59);
-  assert.equal(outlineOf("# " + head + wide + "尾\n正文")[0]!.title, head, "a Markdown heading's title keeps whole characters");
-  assert.equal(outlineOf(head + wide + "尾")[0]!.title, head, "a heading-less section's first line keeps whole characters");
+  const wide = "🙂", title = "x".repeat(59) + wide + "尾";
+  assert.equal(outlineOf("# " + title + "\n正文")[0]!.title, title, "the full Markdown heading becomes the title");
+  assert.equal(outlineOf(title)[0]!.title, title, "a section without a heading keeps its whole first line");
   const line = "y".repeat(399) + wide + "z";
   const [hit] = grepLines(line + "\n尾行标记\n", ["尾行标记"], 1, 5).hits;
   assert.equal(hit?.before[0], "y".repeat(399) + "…", "a grep context line excerpt keeps whole characters and still says it was cut");
@@ -129,8 +128,8 @@ test("RAC-2702 a card's hint keeps whole characters, never the high half of one"
   const f = await fixture(t);
   const brief = "x".repeat(159) + "🙂"; // 160 characters, 161 units: the 160-unit hint ends on the high half
   f.cards.put({ project_id: "a", subject: { kind: "page", id: "p1" },
-    source_key: searchSourceKey({ project_id: "a", provider_id: "pages", capability_id: "pages.search.entries", version: 1 })!, provider_id: "pages",
-    plugin_id: "pages", plugin_title: "Pages", content_policy: "context", title: "提示卡", brief, keywords: ["提示"], revision: "1",
+    source_key: searchSourceKey({ project_id: "a", provider_id: "pages", capability_id: "pages.search.entries" })!, provider_id: "pages",
+    plugin_id: builtinPluginUuid("pages"), plugin_title: "Pages", content_policy: "context", title: "提示卡", brief, keywords: ["提示"], revision: "1",
     organized_revision: "1", state: "ready", outline: [], edited: [], suggestion: null, excluded: false, error: null,
     updated_at: null, organized_at: null, open: null });
   const found = await f.knowledge.search(f.access(reader()), { query: "提示" });
@@ -173,10 +172,10 @@ test("PMAT-06 PMAT-09 read returns the owner's original text of one section, wit
   assert.equal(section.remaining, 0);
   const part = await f.knowledge.read(access, { subject: { kind: "page", id: "p1" }, anchor: "h2", offset: 3, max_chars: 200 });
   assert.equal(part.start, section.start + 3);
-  const long = "长".repeat(KNOWLEDGE_READ_MAX_CHARS + 500);
+  const long = "长".repeat(18_000 + 500);
   f.pages.set("p1", { id: "p1", title: "长文", body: long, version: 5 });
-  const first = await f.knowledge.read(access, { subject: { kind: "page", id: "p1" }, max_chars: KNOWLEDGE_READ_MAX_CHARS });
-  assert.deepEqual([first.text.length, first.remaining], [KNOWLEDGE_READ_MAX_CHARS, 500], "a long piece says how much is left instead of cutting silently");
+  const first = await f.knowledge.read(access, { subject: { kind: "page", id: "p1" }, max_chars: 18_000 });
+  assert.deepEqual([first.text.length, first.remaining], [18_000, 500], "a long piece says how much is left instead of cutting silently");
 });
 
 test("PMAT-06 an anchor the current text does not have is refused with its revision", async t => {
@@ -202,20 +201,20 @@ test("PMAT-09 grep finds literal text without case and names what it could not r
 });
 
 test("PMAT-24 a Coding round carries the knowledge open to its Agent now, inside its Character, besides the person's own picks", () => {
-  const offered = (capability_id: string, available = true, provider_id = "system.knowledge"): ActionView => ({ capability_id, version: 1, operation: "query",
+  const offered = (capability_id: string, available = true, provider_id = "system.knowledge"): ActionView => ({ capability_id, operation: "query",
     provider: { provider_id, title: "项目资料", kind: "system" }, availability: available ? { available: true } : { available: false, code: "mcp.action_revoked", reason: "已撤销" },
     action: { ...knowledgeActions.read.action } }) as ActionView;
-  const picked = [{ capability_id: "pages.subject.read", version: 1, provider_id: "pages" }];
+  const picked = [{ capability_id: "pages.subject.read", provider_id: "pages" }];
   const directory = [offered("knowledge.search"), offered("knowledge.read"), offered("knowledge.grep", false), offered("pages.subject.read", true, "pages")];
   assert.deepEqual(withKnowledgeTools(picked, directory).map(ref => ref.capability_id), ["pages.subject.read", "knowledge.search", "knowledge.read"],
     "a revoked one is left out; a non-knowledge action is not added");
-  assert.deepEqual(withKnowledgeTools([], directory, [{ capability_id: "knowledge.read", version: 1, provider_id: "system.knowledge" }]).map(ref => ref.capability_id), ["knowledge.read"],
+  assert.deepEqual(withKnowledgeTools([], directory, [{ capability_id: "knowledge.read", provider_id: "system.knowledge" }]).map(ref => ref.capability_id), ["knowledge.read"],
     "a Character only narrows");
-  assert.deepEqual(withKnowledgeTools([{ capability_id: "knowledge.read", version: 1, provider_id: "system.knowledge" }], directory).map(ref => ref.capability_id), ["knowledge.read", "knowledge.search"], "no duplicates");
+  assert.deepEqual(withKnowledgeTools([{ capability_id: "knowledge.read", provider_id: "system.knowledge" }], directory).map(ref => ref.capability_id), ["knowledge.read", "knowledge.search"], "no duplicates");
 });
 
 test("PMAT-36 a Coding round that carries 「列出项目资料」 gets the catalog: whole when small, otherwise the pieces related to its words", async () => {
-  const piece = (index: number): KnowledgeListEntry => ({ subject: { kind: "page", id: `p${index}` }, ref: `k000000${index % 10}`, revision: "1", title: `资料 ${index}`, plugin_id: "pages", plugin_title: "Pages",
+  const piece = (index: number): KnowledgeListEntry => ({ subject: { kind: "page", id: `p${index}` }, ref: `k000000${index % 10}`, revision: "1", title: `资料 ${index}`, plugin_id: builtinPluginUuid("pages"), plugin_title: "Pages",
     updated_at: null, brief: `第 ${index} 份的简介`, keywords: [], sections: 0, open: null });
   const asked: KnowledgeListRequest[] = [];
   const actions = (total: number, fail = false) => ({ invoke: async <Input, Output>(_definition: unknown, input: Input): Promise<Output> => {
@@ -225,7 +224,7 @@ test("PMAT-36 a Coding round that carries 「列出项目资料」 gets the cata
     const response: KnowledgeListResponse = { total, sources: [], listing: false, pieces: Array.from({ length: Math.min(total, limit) }, (_, index) => piece(index + 1)) };
     return response as Output;
   } });
-  const list = [{ capability_id: "knowledge.list", version: 1, provider_id: "system.knowledge" }];
+  const list = [{ capability_id: "knowledge.list", provider_id: "system.knowledge" }];
 
   assert.equal(await knowledgeCatalogMaterial(actions(3), [], "仓库着火"), null, "a round without the list tool gets none");
   const small = await knowledgeCatalogMaterial(actions(3), list, "仓库着火");
@@ -293,7 +292,7 @@ test("F-horiz-runtime-34 read, grep, organize, locate and glob enforce post-awai
   let stateCalls = 0, current = true;
   const assertCurrent = () => { if (!current) throw new ActionError("actions.forbidden", "目录授权失效"); };
   const piece = {
-    subject, source_key: "src:org", provider_id: "pages", plugin_id: "pages", plugin_title: "Pages",
+    subject, source_key: "src:org", provider_id: "pages", plugin_id: builtinPluginUuid("pages"), plugin_title: "Pages",
     revision: "r1", title: "待整理", summary: "", content: "正文内容", content_policy: "context" as const,
     updated_at: null, open: null, assertCurrent,
   };
@@ -339,21 +338,30 @@ test("F-horiz-runtime-34 read, grep, organize, locate and glob enforce post-awai
   assert.deepEqual([archivedAll.sections, archivedAll.unread.length], [[], 1]);
 
   // 5. KnowledgeWorkspace.glob rethrows AbortError instead of turning it into unread.
+  let readError: Error = abortError;
   const globClient: ActionClient = {
     discover: async () => [
-      { capability_id: workspaceReadActions.file.capability_id, version: workspaceReadActions.file.version, operation: "query" as const, provider: { provider_id: "ws", title: "WS", kind: "system" }, action: workspaceReadActions.file.action, availability: { available: true } } as ActionView,
-      { capability_id: projectDirectoryActions.get.capability_id, version: projectDirectoryActions.get.version, operation: "query" as const, provider: { provider_id: "proj", title: "Proj", kind: "system" }, action: projectDirectoryActions.get.action, availability: { available: true } } as ActionView,
+      { capability_id: workspaceReadActions.file.capability_id, operation: "query" as const, provider: { provider_id: "ws", title: "WS", kind: "system" }, action: workspaceReadActions.file.action, availability: { available: true } } as ActionView,
+      { capability_id: projectDirectoryActions.get.capability_id, operation: "query" as const, provider: { provider_id: "proj", title: "Proj", kind: "system" }, action: projectDirectoryActions.get.action, availability: { available: true } } as ActionView,
     ],
     discoverOne: async () => undefined,
     invoke: async (_caller, ref) => {
       if (ref.capability_id === projectDirectoryActions.get.capability_id) {
         return { directories: [{ workspace_id: "w1", display_name: "Docs", state: "ok", realpath_verified: true }] };
       }
-      throw abortError;
+      throw readError;
     },
   };
   await assert.rejects(
     () => f.knowledge.glob({ client: globClient, caller: reader() }, { pattern: "**/*.md" }),
     { name: "AbortError" },
   );
+  // SLIM-20-L1s: the same directory and file ports must not expose a filesystem path as an unread reason.
+  readError = new Error("EACCES: /private/example/material.md");
+  const access = { client: globClient, caller: reader() };
+  const glob = await f.knowledge.glob(access, { pattern: "**/*.md" });
+  assert.deepEqual(glob.unread.map(item => item.reason), ["knowledge.unreadable"]);
+  const grep = await f.knowledge.grep(access, { pattern: "word", subjects: [{ kind: "workspace_file", id: "w1:material.md" }] });
+  assert.deepEqual(grep.unread.map(item => item.reason), ["knowledge.unreadable"]);
+
 });

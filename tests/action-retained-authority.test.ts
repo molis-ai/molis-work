@@ -4,7 +4,7 @@ import test from "node:test";
 import { ActionError, type RetainedActionAuthority, type ActionAudience, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 
-const action: ActionDefinition = { capability_id: "fixture.deferred", version: 1, operation: "command", action: {
+const action: ActionDefinition = { capability_id: "fixture.deferred", operation: "command", action: {
   title: "Deferred", description: "Retained registration", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
   input_schema: { type: "object" }, output_schema: { type: "null" }, execution: { cost: "none", timeout_ms: 1000 },
 } };
@@ -66,6 +66,36 @@ test("PAS-10 S-43: a guard retained as workflow admits a target only workflow re
     targets(); targets = registerTargets();
     await assert.rejects(guard(), { code: "actions.provider_changed" });
     assert.throws(() => guard.assertCurrent(), { code: "actions.provider_changed" });
+  } finally { holder(); targets(); }
+});
+
+test("PAS-10 PW-6 S-15: a plugin calling as itself retains a target outside its call's pin as its own new call, which the Host permission service decides; a person's call keeps its pin", async () => {
+  const allowed = new Set([action.capability_id, "fixture.plugin_target"]);
+  const service = new ActionService(undefined, { pluginPermits: (_context, definition) => allowed.has(definition.capability_id) });
+  const holderAction: ActionDefinition = { ...action, action: { ...action.action, audiences: ["user", "plugin"] } };
+  const pluginTarget: ActionDefinition = { ...action, capability_id: "fixture.plugin_target", action: { ...action.action, audiences: ["plugin"] } };
+  const targets = service.registerProvider({ provider: { provider_id: "targets", title: "Targets", kind: "system", project_id: "a" },
+    definitions: [pluginTarget], handlers: [{ ...pluginTarget, handle: () => null }] });
+  const seen: unknown[] = [];
+  let guard: RetainedActionAuthority | undefined;
+  const holder = service.registerProvider({ provider: { provider_id: "holder", title: "Holder", kind: "system", project_id: "a" }, definitions: [holderAction],
+    handlers: [{ ...holderAction, handle: context => {
+      try { guard = context.retainAuthority!([pluginTarget]); seen.push(null); } catch (error) { seen.push((error as ActionError).code); }
+      return null;
+    } }] });
+  const plugin = { actor_id: "owner", audience: "plugin" as const, principal: { kind: "plugin" as const, plugin_uuid: "a2f0c1de-0000-4000-8000-000000000001" }, project_id: "a", permissions: [],
+    allowed_actions: [{ ...holderAction, provider_id: "holder" }] };
+  try {
+    await service.invoke(plugin, holderAction, {});
+    // The kernel tells the plugin's own call apart: the target is pinned on its own and the Host's answer decides, here and on every check.
+    assert.deepEqual(seen, [null]);
+    await guard!(); guard!.assertCurrent();
+    allowed.delete(pluginTarget.capability_id);
+    await assert.rejects(guard!(), { code: "actions.plugin_permission" });
+    // A person's call is not a plugin's own call: it is still judged as before and does not reach the target.
+    seen.length = 0; guard = undefined;
+    await service.invoke({ ...caller, allowed_actions: [{ ...holderAction, provider_id: "holder" }] }, holderAction, {});
+    assert.deepEqual(seen, ["actions.forbidden"]);
   } finally { holder(); targets(); }
 });
 

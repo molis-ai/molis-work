@@ -1,3 +1,4 @@
+import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -7,12 +8,12 @@ installHostUiText();
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ActionService } from "@molis-ai/molis-work-kernel";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
-import { installHostUiText, ASSISTANT_STORE_NAME, AssistantService, AssistantStore, LocalHost, assistantAttachments, assistantAuthority, purgeAssistantProject } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, ASSISTANT_STORE_NAME, AssistantService, AssistantStore, LocalHost, assistantAttachments, assistantRoundActions, purgeAssistantProject } from "@molis-ai/molis-work-app-local-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 
 const ACTOR = "local-person";
 
@@ -22,17 +23,17 @@ async function assistantHome(t: { after(fn: () => Promise<void> | void): void })
   const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME);
   const store = new AssistantStore(db);
   t.after(async () => { db.close(); await rm(home, { recursive: true, force: true }); });
-  const inProject = (projectId: string, title: string) => store.create({ actor_id: ACTOR, title, scope: { kind: "project", project_id: projectId }, origin: null,
+  const inProject = (projectId: string, title: string) => store.create({ actor_id: ACTOR, title, scope: projectId, origin: null,
     project_ref: { project_id: projectId, storage_key: `/homes/${projectId}/molis-work.db` } });
   const gone = inProject("project-gone", "要删除的工作"), archived = inProject("project-gone", "已归档的工作"), kept = inProject("project-kept", "留下的工作");
   store.update(ACTOR, archived.work_id, null, { archived: true });
-  const personal = store.create({ actor_id: ACTOR, title: "个人工作", scope: { kind: "personal" }, origin: null });
+  const personal = store.create({ actor_id: ACTOR, title: "个人工作", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
   for (const work of [gone, archived, kept, personal]) {
     store.followUps.save(ACTOR, { followup_id: `fu-${work.work_id}`, work_id: work.work_id, label: "每周回看", text: "回看进度", repeat: "weekly", next_at: new Date(Date.now() + 86_400_000).toISOString(),
       time_zone: "Asia/Shanghai", enabled: true, created_at: new Date().toISOString() });
     store.raiseNotice(ACTOR, { kind: "result", work_id: work.work_id, work_title: work.title, text: { original: "做完了" } }, `notice-${work.work_id}`);
     store.addRound(work.work_id, { run_id: `run-${work.work_id}`, text: "第一轮", materials: [], context: null, started_at: new Date().toISOString() });
-    store.relations.link({ work_id: work.work_id, project_id: work.project_ref?.project_id ?? null }, "origin", { kind: "pages.doc", id: `doc-${work.work_id}`, revision: "1" }, "从文稿开始");
+    store.relations.link({ work_id: work.work_id, project_id: work.scope.kind === "project" ? work.scope.project_id : "personal" }, "origin", { kind: "pages.doc", id: `doc-${work.work_id}`, revision: "1" }, "从文稿开始");
   }
   return { home, db, store, gone, archived, kept, personal };
 }
@@ -93,6 +94,7 @@ test("a Home without an Assistant library has nothing to clear and gets none", a
   assert.equal(await purgeAssistantProject(home, "project-gone"), 0);
   const { existsSync } = await import("node:fs");
   assert.equal(existsSync(join(home, "assistant")), false);
+  assert.equal(existsSync(join(home, "home")), false);
 });
 
 function reply(text: string): Response {
@@ -110,14 +112,14 @@ function reply(text: string): Response {
 test("a running Assistant cancels the timed rounds the runtime queued for a deleted project's works", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-purge-live-"));
   const modelEndpoint = await loopbackModel(t, async () => reply("好的。"));
-  const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-purge-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-purge-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME);
   const store = new AssistantStore(db);
-  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, authority: async work => assistantAuthority(local, work, () => new Set()), projectTitle: async () => "项目", timeZone: "Asia/Shanghai" }, ACTOR);
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目", timeZone: "Asia/Shanghai" }, ACTOR);
   t.after(async () => { db.close(); service.continuations.close(); await adapter.close(); await rm(home, { recursive: true, force: true }); });
   assert.equal(await service.notices.attachSchedule(), true);
   const sent = await service.send({ text: "帮我跟进今天的工作", request_id: "req-purge-1" }, { project_ref: { project_id: "project-gone", storage_key: "memory:project" } });

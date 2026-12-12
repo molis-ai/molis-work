@@ -7,12 +7,28 @@ import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { shouldSaveReviewScreenshots, specEvidenceDirectory } from "./fixtures/review-evidence.js";
+import { until } from "./fixtures/workbench-audit-browser.js";
 
 // One Chrome for the file; each test still gets its own Home and browser context (#2459).
 const chrome = sharedGoalChrome();
 
+/** The model as quick entry asks it: what each line's date words mean. The page and Todo count the day. */
+const QUICK_DATES: Record<string, unknown[]> = {
+  "明天前给王总回电话": [{ phrase: "明天前", when: { kind: "days", offset: 1, time: null }, by: true }],
+  "今天整理会议纪要": [{ phrase: "今天", when: { kind: "days", offset: 0, time: null } }],
+  "今天交周报": [{ phrase: "今天", when: { kind: "days", offset: 0, time: null } }],
+};
+const lineWithSpacing = "明天  问问设计进展";
+const wrappedDates = `  Here is the answer.\n${JSON.stringify({ dates: [{ phrase: "明天", when: { kind: "days", offset: 1 } }] })}\nAll done.  `;
+const quickDatesModel = async (prompt: string) => {
+  const data = prompt.split("\n").map(line => line.trim()).find(line => line.startsWith('{"now":'));
+  const line = data ? JSON.parse(data).text : "";
+  return line === lineWithSpacing ? wrappedDates : JSON.stringify({ dates: QUICK_DATES[line] ?? [] });
+};
+
 for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, complete and undo, batch, detail editing, delete`, { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome });
+  // A5 / decision 70: this person works in a project with Todo enabled. All edits still use its real routes and store.
+  const browser = await openGoalBrowser(t, "user", undefined, quickDatesModel, undefined, undefined, { chrome, projectPlugins: ["todo"] });
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, homeDirectory } = browser;
   const child = await pluginFrameBrowser(t, browser, "todo");
@@ -36,75 +52,84 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   await command("Emulation.setDeviceMetricsOverride", { width, height: width === 390 ? 844 : 950, deviceScaleFactor: 1, mobile: width === 390 }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=todo` }, sessionId));
-  await browser.waitFor("document.querySelector('[data-plugin-id=todo]')");
-  if (await browser.evaluate("document.body.dataset.desktopSurface") !== "todo") await browser.click("[data-plugin-strip] [data-plugin-id=todo]");
+  await browser.waitFor("document.querySelector('[data-work-surface-open=todo]')");
+  if (await browser.evaluate("document.body.dataset.desktopSurface") !== "todo") await browser.click("[data-plugin-strip] [data-work-surface-open=todo]");
   await browser.waitFor("document.body.dataset.desktopSurface === 'todo'");
   await waitFor("document.querySelector('[data-todo-loading]').hidden && !document.querySelector('[data-todo-empty]').hidden");
   assert.equal(await evaluate("document.querySelector('[data-todo-empty-title]').textContent"), "今天没有要处理的事");
   await noOverflow();
   await screenshot("empty");
 
-  // Quick entry: the date is read without a model and shown before saving; the row lands in the view that answers it.
+  // Quick entry: once typing pauses the model reads the date words, shown before saving; the row lands in the view that answers it.
   await type("[data-todo-quick-input]", "明天前给王总回电话");
   await waitFor("document.querySelector('[data-todo-quick-parts]').textContent.includes('截止 明天')");
   assert.equal(await evaluate("document.querySelector('[data-todo-quick-submit]').disabled"), false);
-  await screenshot("quick-parse");
+  await screenshot("quick-dates");
   await click("[data-todo-quick-submit]");
-  await waitFor("document.querySelector('[data-todo-note-text]').textContent.startsWith('已记下「给王总回电话」')");
+  await waitFor("document.querySelector('[data-todo-note-text]').textContent.startsWith('已记下「明天前给王总回电话」')");
   assert.match(String(await evaluate("document.querySelector('[data-todo-note-text]').textContent")), /即将到期/);
   // V-3: the item landed in another view, so the note offers a way there; it is not offered for an item already in view.
   assert.equal(await evaluate("!document.querySelector('[data-todo-note-view]').hidden && document.querySelector('[data-todo-note-view]').textContent"), "查看");
   await click("[data-todo-note-view]");
-  await waitFor(`document.querySelector('[data-todo-view="upcoming"]').getAttribute('aria-pressed') === 'true' && document.querySelector('[data-todo-rows]').textContent.includes('给王总回电话')`);
+  await waitFor(`document.querySelector('[data-todo-view="upcoming"]').getAttribute('aria-pressed') === 'true' && document.querySelector('[data-todo-rows]').textContent.includes('明天前给王总回电话')`);
   assert.equal(await evaluate("document.querySelector('[data-todo-note-view]').hidden"), true, "taken, the offer goes away");
   await click('[data-todo-view="today"]');
   await waitFor(`document.querySelector('[data-todo-view="today"]').getAttribute('aria-pressed') === 'true'`);
-  const call = byTitle("给王总回电话")!;
+  const call = byTitle("明天前给王总回电话")!;
   assert.equal(call.due_date !== null && call.planned_date === null, true);
 
+  const chipped = () => waitFor("document.querySelector('[data-todo-quick-parts] .todo-chip') !== null");
   await type("[data-todo-quick-input]", "今天整理会议纪要");
+  await chipped();
   await click("[data-todo-quick-submit]");
-  await waitFor(`document.querySelector('[data-todo-rows]').textContent.includes('整理会议纪要')`);
-  await type("[data-todo-quick-input]", "问问设计进展");
+  await waitFor(`document.querySelector('[data-todo-rows]').textContent.includes('今天整理会议纪要')`);
+  // The Host rejects prose around JSON. The person can read the whole answer and save the original line.
+  await type("[data-todo-quick-input]", lineWithSpacing);
+  await waitFor("Boolean(document.querySelector('[data-todo-quick-parts] details'))");
+  await click("[data-todo-quick-parts] summary");
+  assert.equal(await evaluate("document.querySelector('[data-todo-quick-parts] pre').textContent"), wrappedDates);
   await click("[data-todo-quick-submit]");
-  await waitFor("Boolean(document.querySelector('[data-todo-note-text]').textContent.includes('问问设计进展'))");
+  await waitFor("Boolean(document.querySelector('[data-todo-note-text]').textContent.includes('明天  问问设计进展'))");
+  const saved = byTitle(lineWithSpacing)!;
+  assert.deepEqual([saved.title, saved.planned_date], [lineWithSpacing, null]);
   await type("[data-todo-quick-input]", "今天交周报");
+  await chipped();
   await click("[data-todo-quick-submit]");
-  await waitFor(`document.querySelector('[data-todo-rows]').textContent.includes('交周报')`);
+  await waitFor(`document.querySelector('[data-todo-rows]').textContent.includes('今天交周报')`);
   assert.equal(all().length, 4);
   await screenshot("today");
 
   // Complete from the row, then undo from the note.
-  await click(`${rowOf("整理会议纪要")} [data-todo-done]`);
-  await waitFor("document.querySelector('[data-todo-note-text]').textContent === '已完成「整理会议纪要」'");
-  assert.equal(byTitle("整理会议纪要")!.status, "done");
+  await click(`${rowOf("今天整理会议纪要")} [data-todo-done]`);
+  await waitFor("document.querySelector('[data-todo-note-text]').textContent === '已完成「今天整理会议纪要」'");
+  assert.equal(byTitle("今天整理会议纪要")!.status, "done");
   await click("[data-todo-undo]");
   await waitFor("document.querySelector('[data-todo-note-text]').textContent === '已撤销'");
-  assert.equal(byTitle("整理会议纪要")!.status, "open");
+  assert.equal(byTitle("今天整理会议纪要")!.status, "open");
 
   // Batch: two todos pushed back a day, then undone together.
-  await click(`${rowOf("整理会议纪要")} [data-todo-pick]`);
-  await click(`${rowOf("交周报")} [data-todo-pick]`);
+  await click(`${rowOf("今天整理会议纪要")} [data-todo-pick]`);
+  await click(`${rowOf("今天交周报")} [data-todo-pick]`);
   await waitFor("!document.querySelector('[data-todo-batch]').hidden && document.querySelector('[data-todo-batch-count]').textContent === '已选 2 件'");
   await screenshot("batch");
   await click("[data-todo-batch-action=shift]");
   await waitFor("document.querySelector('[data-todo-note-text]').textContent === '已把 2 件推后一天'");
-  const shifted = byTitle("交周报")!.planned_date;
-  assert.ok(shifted && shifted > byTitle("交周报")!.created_at.slice(0, 10) === false || shifted !== null);
+  const shifted = byTitle("今天交周报")!.planned_date;
+  assert.ok(shifted && shifted > byTitle("今天交周报")!.created_at.slice(0, 10) === false || shifted !== null);
   assert.equal(await evaluate("document.querySelector('[data-todo-batch]').hidden"), true);
   await click("[data-todo-undo]");
   await waitFor("document.querySelector('[data-todo-note-text]').textContent === '已撤销'");
-  await waitFor(`document.querySelector('[data-todo-rows]').textContent.includes('交周报')`);
+  await waitFor(`document.querySelector('[data-todo-rows]').textContent.includes('今天交周报')`);
 
   // Views answer their questions.
   await click("[data-todo-view=unscheduled]");
-  await waitFor("document.querySelector('[data-todo-rows]').textContent.includes('问问设计进展') && !document.querySelector('[data-todo-rows]').textContent.includes('交周报')");
+  await waitFor("document.querySelector('[data-todo-rows]').textContent.includes('明天  问问设计进展') && !document.querySelector('[data-todo-rows]').textContent.includes('今天交周报')");
   await click("[data-todo-view=upcoming]");
-  await waitFor("document.querySelector('[data-todo-rows]').textContent.includes('给王总回电话')");
+  await waitFor("document.querySelector('[data-todo-rows]').textContent.includes('明天前给王总回电话')");
 
   // Detail: waiting on someone, a due date and notes save as the person types; history records it as theirs.
-  await click(`${rowOf("给王总回电话")} [data-todo-id]`);
-  await waitFor("!document.querySelector('[data-todo-stage-workspace]').hidden && document.querySelector('[data-todo-field=title]').value === '给王总回电话'");
+  await click(`${rowOf("明天前给王总回电话")} [data-todo-id]`);
+  await waitFor("!document.querySelector('[data-todo-stage-workspace]').hidden && document.querySelector('[data-todo-field=title]').value === '明天前给王总回电话'");
   // One filled button on the screen, and it is 完成; the status is a chip whose menu holds the other statuses.
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-todo-stage-workspace] .mw-btn--primary')].filter(node => node.getClientRects().length).map(node => node.textContent.trim())"), ["完成"]);
   assert.equal(await evaluate("document.querySelector('[data-todo-state-name]').textContent"), "待处理");
@@ -122,33 +147,38 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   assert.equal(await evaluate("document.querySelector('[data-todo-prop-value=planned]').textContent"), "未定");
   await click('[data-todo-pop-open="planned"]');
   await waitFor("!document.querySelector('[data-todo-pop=date]').hidden");
-  await click(`[data-todo-date-quick="${byTitle("给王总回电话")!.due_date!}"]`);
+  await click(`[data-todo-date-quick="${byTitle("明天前给王总回电话")!.due_date!}"]`);
   await waitFor("document.querySelector('[data-todo-pop=date]').hidden && document.querySelector('[data-todo-prop-value=planned]').textContent.startsWith('明天')");
   assert.match(String(await evaluate("document.querySelector('[data-todo-facts]').textContent")), /明天 截止.*还有 1 天.*计划明天做/u);
   await type("[data-todo-field=notes]", "先确认方案版本");
+  const waiting = await until(() => byTitle("明天前给王总回电话"), item => item?.notes === "先确认方案版本", "The edited Todo note was not saved");
+  assert.ok(waiting);
   await waitFor("document.querySelector('[data-todo-save-status]').textContent === '已保存' && document.querySelector('[data-todo-state-name]').textContent === '等待他人'");
   await waitFor("document.querySelector('[data-todo-history]').textContent.includes('你改了') && document.querySelector('[data-todo-history-summary]').textContent.includes('最近：你改了')");
   assert.equal(await evaluate("document.querySelector('[data-todo-history-fold]').open"), false, "the history is one line until opened");
-  const waiting = byTitle("给王总回电话")!;
   assert.equal(waiting.status, "waiting");
   assert.deepEqual([waiting.waiting?.who, waiting.waiting?.what], ["王总", "回电时间"]);
   assert.equal(waiting.notes, "先确认方案版本");
   assert.ok(waiting.edited_fields.includes("waiting") && waiting.edited_fields.includes("notes"));
+  const multiline = "明天前给王总回电话\n\n再问  回电时间";
+  await evaluate(`(() => { const field = document.querySelector('[data-todo-field=title]'); field.value = ${JSON.stringify(multiline)}; field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' })); })()`);
+  await waitFor(`document.querySelector('[data-todo-field=title]').value === ${JSON.stringify(multiline)} && document.querySelector('[data-todo-save-status]').textContent === '已保存'`);
+  assert.equal(byTitle(multiline)?.id, waiting.id);
   await noOverflow();
   await screenshot("detail");
 
   // Relation between two todos, read from both ends.
   await click('[data-todo-pop-open="link"]');
   await waitFor("!document.querySelector('[data-todo-pop=link]').hidden && document.activeElement?.matches('[data-todo-link-search]')");
-  await click(`[data-todo-link-pick="${byTitle("交周报")!.id}"]`);
-  await waitFor("document.querySelector('[data-todo-links]').textContent.includes('要等它先完成交周报') && document.querySelector('[data-todo-pop=link]').hidden");
+  await click(`[data-todo-link-pick="${byTitle("今天交周报")!.id}"]`);
+  await waitFor("document.querySelector('[data-todo-links]').textContent.includes('要等它先完成今天交周报') && document.querySelector('[data-todo-pop=link]').hidden");
 
   // Delete asks first and cannot be undone.
   await click("[data-todo-delete]");
   await waitFor("document.querySelector('[data-todo-confirm]').open");
   await click("[data-todo-confirm] [data-confirm-ok]");
-  await waitFor("document.querySelector('[data-todo-note-text]').textContent === '已删除「给王总回电话」'");
-  assert.equal(byTitle("给王总回电话"), undefined);
+  await waitFor(`document.querySelector('[data-todo-note-text]').textContent === ${JSON.stringify(`已删除「${multiline}」`)}`);
+  assert.equal(byTitle(multiline), undefined);
   assert.equal(await evaluate("document.querySelector('[data-todo-stage-workspace]').hidden"), true);
   await idle();
   await noOverflow();
@@ -173,8 +203,8 @@ test("113-B2 Todo continues the list and history, and an Assistant edit reaches 
     });
   } finally { store.close(); }
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=todo` }, sessionId));
-  await browser.waitFor("document.querySelector('[data-plugin-id=todo]')");
-  if (await browser.evaluate("document.body.dataset.desktopSurface") !== "todo") await browser.click("[data-plugin-strip] [data-plugin-id=todo]");
+  await browser.waitFor("document.querySelector('[data-work-surface-open=todo]')");
+  if (await browser.evaluate("document.body.dataset.desktopSurface") !== "todo") await browser.click("[data-plugin-strip] [data-work-surface-open=todo]");
   await click("[data-todo-view=all]");
   const row = `[data-todo-row="${id}"]`;
   await waitFor("!document.querySelector('[data-todo-more]').hidden");
@@ -195,7 +225,7 @@ test("113-B2 Todo continues the list and history, and an Assistant edit reaches 
   assert.equal(await evaluate("document.querySelector('[data-todo-history-fold]').open"), true);
 });
 
-test("Todo reminders and the project home: a due reminder shows once, later and got-it act on it, the project home shows Todo's undeclared card", { timeout: 120_000 }, async t => {
+test("Todo reminders and the project home: a due reminder shows once, later and got-it act on it, Recent shows Todo's declared events without an overview card", { timeout: 120_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, homeDirectory } = browser;
@@ -222,18 +252,27 @@ test("Todo reminders and the project home: a due reminder shows once, later and 
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 950, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
 
-  // The project home is composed from each plugin's presentation (batch 15). Todo declares none yet, so its items are not listed
-  // there (BL-todo-home-presentation) and it is not a source of the page: it is among the ones with nothing new. Its reminders
-  // below stay in Todo itself.
+  // Todo declares reminder events for Recent. Its overview card still requires a presentation declaration.
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
-  await browser.waitFor("!!document.querySelector('[data-work-surface=home] [data-home-sources]')?.checkVisibility()");
-  assert.equal(await browser.evaluate("document.querySelector('[data-home-card=\"e09bb1cc-e709-492a-a1f8-b27ed89514c8\"]')"), null);
-  assert.doesNotMatch(String(await browser.evaluate("document.querySelector('[data-work-surface=home]').textContent")), /交报销单|逾期的方案/);
+  // Decision 88 / D8: Recent loads after the Home shell. Check the titles and their placement in the same render.
+  const home = await until(() => browser.evaluate<{ ids: string[]; recent: string; other: string; card: boolean } | null>(`(() => {
+    const surface = document.querySelector('[data-work-surface=home]')?.cloneNode(true);
+    if (!surface) return null;
+    const rows = [...surface.querySelectorAll('[data-home-recent]')];
+    const ids = rows.map(row => row.dataset.homeRecent), recent = rows.map(row => row.textContent).join(' ');
+    rows.forEach(row => row.remove());
+    return { ids, recent, other: surface.textContent, card: !!surface.querySelector('[data-home-card="e09bb1cc-e709-492a-a1f8-b27ed89514c8"]') };
+  })()`), snapshot => [dueId, overdueId].every(id => snapshot?.ids.some(key => key.includes(id))), "Home did not show the seeded Todo reminders");
+  assert.ok(home);
+  assert.equal(home.card, false);
+  assert.match(home.recent, /交报销单/);
+  assert.match(home.recent, /逾期的方案/);
+  assert.doesNotMatch(home.other, /交报销单|逾期的方案/);
   await screenshot("home");
 
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=todo` }, sessionId));
-  await browser.waitFor("document.querySelector('[data-plugin-id=todo]')");
-  if (await browser.evaluate("document.body.dataset.desktopSurface") !== "todo") await browser.click("[data-plugin-strip] [data-plugin-id=todo]");
+  await browser.waitFor("document.querySelector('[data-work-surface-open=todo]')");
+  if (await browser.evaluate("document.body.dataset.desktopSurface") !== "todo") await browser.click("[data-plugin-strip] [data-work-surface-open=todo]");
   await waitFor("!document.querySelector('[data-todo-reminders]').hidden && document.querySelectorAll('[data-todo-reminder]').length === 2");
   assert.match(String(await evaluate("document.querySelector('[data-todo-reminders]').textContent")), /错过：/);
   await screenshot("reminders");
@@ -263,6 +302,7 @@ test("Organizing results wait in Todo: the person ticks, edits, adds and ignores
   const browser = await openGoalBrowser(t, true, undefined, async () => answer, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, homeDirectory, localHost } = browser;
+  assert.ok(localHost);
   const child = await pluginFrameBrowser(t, browser, "todo");
   const { evaluate, waitFor, click } = child;
   const everything = { actor: "user" as const, actorId: "test" };
@@ -281,8 +321,8 @@ test("Organizing results wait in Todo: the person ticks, edits, adds and ignores
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 950, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=todo` }, sessionId));
-  await browser.waitFor("document.querySelector('[data-plugin-id=todo]')");
-  if (await browser.evaluate("document.body.dataset.desktopSurface") !== "todo") await browser.click("[data-plugin-strip] [data-plugin-id=todo]");
+  await browser.waitFor("document.querySelector('[data-work-surface-open=todo]')");
+  if (await browser.evaluate("document.body.dataset.desktopSurface") !== "todo") await browser.click("[data-plugin-strip] [data-work-surface-open=todo]");
   await waitFor("!document.querySelector('[data-todo-view=review]').hidden && document.querySelector('[data-todo-view=review]').textContent.includes('3')");
   await click("[data-todo-view=review]");
   await waitFor("document.querySelectorAll('[data-todo-candidate]').length === 3");
@@ -321,6 +361,7 @@ test("390px: opening an organize result by id keeps that batch in view", { timeo
   const browser = await openGoalBrowser(t, true, undefined, async () => answer, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, localHost } = browser;
+  assert.ok(localHost);
   const child = await pluginFrameBrowser(t, browser, "todo");
   const { evaluate, waitFor, click } = child;
   for (const name of ["张总", "李主管", "赵经理", "陈老师", "周女士"]) {
@@ -330,8 +371,8 @@ test("390px: opening an organize result by id keeps that batch in view", { timeo
   await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 700, deviceScaleFactor: 1, mobile: true }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=todo` }, sessionId));
-  await browser.waitFor("document.querySelector('[data-plugin-id=todo]')");
-  if (await browser.evaluate("document.body.dataset.desktopSurface") !== "todo") await browser.click("[data-plugin-strip] [data-plugin-id=todo]");
+  await browser.waitFor("document.querySelector('[data-work-surface-open=todo]')");
+  if (await browser.evaluate("document.body.dataset.desktopSurface") !== "todo") await browser.click("[data-plugin-strip] [data-work-surface-open=todo]");
   await waitFor("!document.querySelector('[data-todo-view=review]').hidden");
   await click("[data-todo-view=review]");
   await waitFor("document.querySelectorAll('[data-todo-batch-review]').length === 5");

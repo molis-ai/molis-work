@@ -14,13 +14,13 @@ function digestNote(page: Page, started: StartedRound | null) {
   if (!digest) return;
   const tokens = digest.usage ? format.number(digest.usage.input + digest.usage.output) : "";
   const note = digest.source !== "model" ? uiText.text("coding.digest.host", { reason: digest.problem || "" }) : digest.usage ? uiText.text("coding.digest.model-usage", { tokens }) : uiText.text("coding.digest.model", { tokens });
-  status(page, note, digest.source !== "model");
+  status(page, digest.truncated ? `${note} ${uiText.text("coding.timeline.truncated")}` : note, digest.truncated || digest.source !== "model");
 }
 
 interface FailedMaterialItem {
   readonly index?: number;
   readonly key?: string;
-  readonly artifact_id?: string;
+  readonly version_uuid?: string;
   readonly version?: number;
   readonly title?: string;
   readonly reason: string;
@@ -32,10 +32,6 @@ export function selectionMaterialKey(entry: unknown): string {
   if ("ref" in entry && entry.ref && typeof entry.ref === "object") {
     const ref = entry.ref as { subject?: { kind?: string; id?: string }; pin?: unknown; range?: unknown };
     return JSON.stringify([ref.subject?.kind, ref.subject?.id, ref.pin, ref.range ?? null]);
-  }
-  if ("recorded" in entry && entry.recorded && typeof entry.recorded === "object") {
-    const recorded = entry.recorded as { kind?: string; id?: string };
-    return JSON.stringify(["recorded", recorded.kind, recorded.id]);
   }
   return "";
 }
@@ -79,7 +75,7 @@ function showMaterialRecovery(page: Page, id: string, failures: readonly FailedM
         : item.reason;
     return {
       state: "failed",
-      name: item.title || item.artifact_id || "",
+      name: item.title || uiText.text("coding.turn.material"),
       how: why,
       statusLabel: uiText.text("coding.material.status.unreadable"),
       statusTone: "blocked",
@@ -175,7 +171,7 @@ export async function continueRound(page: Page, runId: string | null, reask?: { 
     // A parallel round goes on with the directories it was given; the saved split is what those subtasks used.
     const selection = currentSelection(page, id);
     if (intent === "parallel") selection.writer_assignments = structuredClone(s.configurations.get(id)?.writer_assignments || []);
-    await startRound(page, id, next.task, intent, modelValue, selection, { ...(next.continue_plan_of ? { plan_revision: next.plan_revision, continue_plan_of: next.continue_plan_of } : {}), ...(next.continued_from ? { continued_from: next.continued_from } : {}), ...(reask ? { reask } : {}) });
+    await startRound(page, id, next.task, intent, modelValue, selection, { ...(next.continue_plan_of ? { plan_revision: next.plan_revision, plan_version_uuid: next.plan_version_uuid, continue_plan_of: next.continue_plan_of } : {}), ...(next.continued_from ? { continued_from: next.continued_from, ...(next.line ? { continuation_line: next.line } : {}) } : {}), ...(reask ? { reask } : {}) });
     if (!reask) status(page, uiText.text("coding.run.continued"));
     s.follow.resume();
     await refreshState(page);

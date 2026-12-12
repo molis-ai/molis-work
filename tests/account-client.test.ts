@@ -87,7 +87,7 @@ test("WORK-01/UAS-11/26: unknown operations and injection fields never reach the
     ["getTenant", { params: { tenantId: "../users/me" } }], ["getMe", { body: {} }],
     ["checkEntitlements", { body: { scope: { kind: "PERSONAL" }, featureIds: ["demo.shared"], subjectUserId: "user-attacker" } }],
     ["updateProfile", { body: { displayName: "Name", expectedVersion: 0 } }],
-  ] as const) await assert.rejects(service.invoke(id, input, control()), { code: "account.invalid_request" });
+  ] as const) await assert.rejects(service.invoke(id, input as never, control()), { code: "account.invalid_request" });
 });
 
 test("WORK-01/UAS-11/26: trusted credential binding rejects another issuer, client, application or environment before use", async () => {
@@ -147,13 +147,13 @@ test("WORK-01/UAS-26: authoritative errors preserve safe reason and retry inform
     return true;
   });
   await assert.rejects(client(async () => { throw new Error("private token details"); }).invoke("getMe", {}, control()), { code: "account.unavailable", message: "Account service is unavailable" });
-  await assert.rejects(client(async () => json(me()), { currentCredential: async () => { throw new Error("private token details"); } }).invoke("getMe", {}, control()), { code: "account.unavailable", message: "Account credential store is unavailable" });
+  await assert.rejects(client(async () => json(me()), { currentCredential: async () => { throw new Error("private token details"); } }).invoke("getMe", {}, control()), { code: "account.unavailable", details: { reason: "credential_store" } });
 });
 
 test("WORK-01/UAS-26/31: changed account or cancellation during asynchronous secret/fetch work rejects late results", async () => {
   let current: AccountCredentialReference | null = reference();
   const service = client(async () => { current = { ...reference(), userId: "user-different", sessionId: "login-different" }; return json(me()); }, { currentCredential: () => current });
-  await assert.rejects(service.invoke("getMe", {}, control()), { code: "account.conflict" });
+  await assert.rejects(service.invoke("getMe", {}, control()), { code: "account.conflict", details: { reason: "changed" } });
   const controller = new AbortController();
   const cancelled = client(async () => { assert.fail("cancelled lookup must not dispatch"); }, { resolveSecret: async () => { controller.abort(); return randomBytes(32).toString("hex"); } });
   await assert.rejects(cancelled.invoke("getMe", {}, { ...control(), signal: controller.signal }), { code: "account.cancelled" });

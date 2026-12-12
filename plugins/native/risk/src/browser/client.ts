@@ -181,8 +181,8 @@ async function setStatus(page: RiskPage, status: RiskStatus): Promise<void> {
   if (!page.scope.alive || page.state.recordEpoch !== epoch) return;
   if (!answer) { page.render(); return; }
   await reread(page, text("record.status-set", { status: text(`status.${status}`) }));
-  // Closing archives the review; when Schedule could not be reached, the task is left and the person is told.
-  // `task_id: null` means the archive could not even read the review; the person still needs to look in Schedule.
+  // Closing deletes the review; when Schedule could not be reached, the task is left and the person is told.
+  // `task_id: null` means the delete could not even read the review; the person still needs to look in Schedule.
   if (answer.review_left) page.toast(text("review.left"), true);
   await loadReview(page);
 }
@@ -318,9 +318,19 @@ async function onAct(page: RiskPage, action: string, value: string, element: HTM
     case "reload-record": if (risk ?? state.recordId) await openRecord(page, risk?.risk_id ?? state.recordId); else { state.view = "overview"; await loadOverview(page); } return;
     case "reload-review": state.reviewError = ""; updateReviewSection(page); await loadReview(page); return;
     case "review-enabled": await reviewCommand(page, "risk.review.enabled", { enabled: value === "true" }); return;
-    case "review-cancel": await reviewCommand(page, "risk.review.cancel", {}); return;
-    // The task's reads are granted on Schedule's own page, by the person: the review opens that task there.
-    case "review-grants": page.host.openItem("schedule", value); return;
+    case "review-cancel": {
+      const epoch = state.recordEpoch;
+      const confirmed = await page.host.confirm({
+        title: text("review.cancel-confirm-title"),
+        body: text("review.cancel-confirm-body"),
+        confirmLabel: text("review.cancel-confirm-action"),
+        cancelLabel: text("action.cancel"),
+        tone: "danger",
+      });
+      if (!confirmed || !page.scope.alive || state.recordEpoch !== epoch) return;
+      await reviewCommand(page, "risk.review.cancel", {});
+      return;
+    }
   }
 }
 

@@ -1,24 +1,25 @@
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { normalizeConnectorTokenInput } from "@molis-ai/molis-work-service-connector-host";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
+import { normalizeConnectorTokenInput } from "./connectors/store.js";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { settleConnectionNotices } from "./assistant/assistant-connection-notices.js";
 import { ActionError, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { connectorManagementActions } from "./connector-management-actions.js";
+import { connectorManagementActions } from "./connectors/actions.js";
 import { handleConnectionActionsHttp } from "./web-connection-actions.js";
-import { listConnectorConnectionViews } from "./connector-connection-views.js";
-import { cancelConnectorAuthorization, connectorAuthorizationStatus } from "./connector-authorization-status.js";
+import { listConnectorConnectionViews } from "./connectors/access.js";
+import { cancelConnectorAuthorization, connectorAuthorizationStatus } from "./connectors/oauth.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readLocalWebBody, sendLocalWebJson as sendJson } from "./web-http.js";
-import { withConnectorConnections } from "./connector-connection-store.js";
-import { controlConnectorConnection } from "./connector-management-service.js";
-import { connectorDirectory } from "./connector-directory.js";
-import { homeIntegrationRegistry } from "./builtin-integrations.js";
-import { withConnectorProtocols } from "./connector-protocol-store.js";
-import { checkConnectorSetupSubmission, startConnectorSetupSubmission } from "./connector-setup-submission.js";
-import { activateConnectorConnection, type ConnectorActivation } from "./connector-activation.js";
-import { verifyEnabledConnection } from "./connector-check-service.js";
-import { checkCandidateKey, rememberCandidateCheck, type CandidateCheck } from "./connector-candidate-check.js";
-import type { ConnectorMcpDirectory } from "./connector-mcp-actions.js";
+import { withConnectorConnections } from "./connectors/store.js";
+import { controlConnectorConnection } from "./connectors/actions.js";
+import { connectorDirectory } from "./connectors/directory.js";
+import { homeIntegrationRegistry } from "./integration-registry.js";
+import { withConnectorProtocols } from "./connectors/store.js";
+import { checkConnectorSetupSubmission, startConnectorSetupSubmission } from "./connectors/oauth.js";
+import { activateConnectorConnection, type ConnectorActivation } from "./connectors/oauth.js";
+import { verifyEnabledConnection } from "./connectors/access.js";
+import { checkCandidateKey, rememberCandidateCheck, type CandidateCheck } from "./connectors/access.js";
+import type { ConnectorMcpDirectory } from "./connectors/outbound-mcp.js";
 
 const ITEM_PATH = /^\/api\/settings\/connectors\/connections\/([a-z0-9-]+)$/u;
 
@@ -43,8 +44,8 @@ export async function handleConnectorConnectionsHttp(
 ): Promise<boolean> {
   if (!homeDirectory) return false;
   if (actions && await handleConnectionActionsHttp(request, response, url, actions)) return true;
-  const authorization = /^\/api\/settings\/connectors\/authorizations\/([0-9a-f-]{36})$/u.exec(url.pathname);
-  if (authorization && ["GET", "DELETE"].includes(request.method ?? "")) {
+  const authorization = /^\/api\/settings\/connectors\/authorizations\/([^/]+)$/u.exec(url.pathname);
+  if (authorization && isUuid(authorization[1]) && ["GET", "DELETE"].includes(request.method ?? "")) {
     const result = request.method === "DELETE" ? cancelConnectorAuthorization(homeDirectory, authorization[1]!) : connectorAuthorizationStatus(homeDirectory, authorization[1]!);
     sendJson(response, result ? 200 : 404, result ?? { error: "授权记录已失效，请重新登录" });
     return true;
@@ -77,11 +78,11 @@ export async function handleConnectorConnectionsHttp(
     if (request.method === "POST" && collection) {
       const body = await readLocalWebBody(request);
       // The card and the package behind it are read from one registry with nothing awaited between them: a package detached in between
-      // would leave a card with no declarer, and a connection made unpinned that another publisher's package could then use (T-134).
+      // would leave a card with no declarer, and a connection made unpinned that a different plugin could then use (T-134).
       const registry = await homeIntegrationRegistry(homeDirectory);
       const service = connectorDirectory(registry).find(entry => entry.connector_id === body.service_id);
       if (!service?.method_options?.some(method => method.kind === "token" && method.support === "paste")) throw connectorErrors["connector.connection.invalid"]("此服务不提供可粘贴的 API 凭据，请使用列出的连接方式");
-      // A signed package's service: the new connection is pinned to the package that declares it now, read from the Home's registry, never from the body (T-134).
+      // A package's service: the new connection is pinned to the package that declares it now, read from the Home's registry, never from the body (T-134).
       const declarer = registry.connectionDeclarer(service.connector_id);
       const setupId = typeof body.setup_id === "string" ? body.setup_id : undefined, plan = { service_id: body.service_id as string, method: "token" as const };
       // The key is checked before anything is written (§13.6 ④d): a key the service refuses leaves no connection, and a prepared request
@@ -97,9 +98,9 @@ export async function handleConnectorConnectionsHttp(
       try {
         setup?.assertCurrent();
         const result = setup ? setup.submit(completion) : { connection: activateConnectorConnection(homeDirectory, completion) };
-        const saved = "connection" in result && result.connection ? result.connection.connection_id : undefined;
-        const verification = saved ? passedCheck(homeDirectory, saved, checked) : undefined;
-        sendJson(response, "status" in result && result.status === "pending" ? 202 : 201, { ...result, ...(verification ? { verification } : {}) });
+        const saved = result.connection.connection_id;
+        const verification = passedCheck(homeDirectory, saved, checked);
+        sendJson(response, 201, { ...result, ...(verification ? { verification } : {}) });
       } catch (error) { setup?.fail(); throw error; }
       return true;
     }
@@ -122,8 +123,8 @@ export async function handleConnectorConnectionsHttp(
       if (setup && completion) {
         try {
           const result = setup.submit(completion);
-          const verification = result.status === "connected" ? passedCheck(homeDirectory, item[1]!, checked) : undefined;
-          sendJson(response, result.status === "pending" ? 202 : 200, { ...result, ...(verification ? { verification } : {}) }); return true;
+          const verification = passedCheck(homeDirectory, item[1]!, checked);
+          sendJson(response, 200, { ...result, ...(verification ? { verification } : {}) }); return true;
         } catch (error) { setup.fail(); throw error; }
       }
       const connection = completion ? activateConnectorConnection(homeDirectory, completion) : withConnectorConnections(homeDirectory, (store) => {
@@ -134,7 +135,7 @@ export async function handleConnectorConnectionsHttp(
       // A rename is a new version of the connection (`updated_at`): the notices of the old one are settled, and a run starts again (ASC-58).
       if (!completion && typeof body.display_name === "string") settleConnectionNotices(homeDirectory, item[1]!);
       if (typeof body.enabled === "boolean") {
-        const result = controlConnectorConnection(homeDirectory, item[1]!, body.enabled ? "enable" : "disable", { principal: { kind: "human", entry: "workbench" }, project_id: null });
+        const result = controlConnectorConnection(homeDirectory, item[1]!, body.enabled ? "enable" : "disable");
         const verification = body.enabled && remember ? await verifyEnabledConnection(homeDirectory, item[1]!, remember) : undefined;
         sendJson(response, 200, { ...result, ...(verification ? { verification } : {}) }); return true;
       }
@@ -144,7 +145,7 @@ export async function handleConnectorConnectionsHttp(
       return true;
     }
     if (item && request.method === "DELETE") {
-      sendJson(response, 200, controlConnectorConnection(homeDirectory, item[1]!, "disconnect", { principal: { kind: "human", entry: "workbench" }, project_id: null }));
+      sendJson(response, 200, controlConnectorConnection(homeDirectory, item[1]!, "disconnect"));
       return true;
     }
     sendJson(response, 405, { error: "不支持的连接操作" });

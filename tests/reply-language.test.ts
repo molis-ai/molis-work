@@ -1,4 +1,6 @@
+import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -6,8 +8,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
-import { activeLocale, AssistantService, AssistantStore, assistantAuthority, captureHostLog, lastUsedLocale, LOCALE_COOKIE, LocalHost, MolisWorkLocalHost, pageLocale, readUiLocale, rememberUiLocale, replyLanguagePrompt, runBackgroundWork, runWithLocale, UI_LOCALE_RELATIVE_PATH, type HostLogEntry, type WebLocale } from "@molis-ai/molis-work-app-local-host";
-import { ASSISTANT_INSTALL_ID, ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID, type AssistantSendResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { activeLocale, AssistantService, AssistantStore, assistantRoundActions, captureHostLog, lastUsedLocale, LOCALE_COOKIE, LocalHost, MolisWorkLocalHost, pageLocale, readUiLocale, rememberUiLocale, replyLanguagePrompt, runBackgroundWork, runWithLocale, UI_LOCALE_RELATIVE_PATH, type HostLogEntry, type WebLocale } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantSendResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentContinuationStarter } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
@@ -16,6 +18,7 @@ import { startModelStandIn } from "./fixtures/model-stand-in.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 
 const EN = replyLanguagePrompt("en").body, ZH = replyLanguagePrompt("zh").body, JA = replyLanguagePrompt("ja").body;
 const VERSION = replyLanguagePrompt("en").version;
@@ -60,18 +63,18 @@ async function assistantOn(t: TestContext, answer: (request: { system: unknown; 
     requests.push(request);
     return answer(request, requests.length);
   }));
-  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
-  const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "a5926474-eebb-4910-a330-5bd2345ea338", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "a5926474-eebb-4910-a330-5bd2345ea338", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, lastLocale: () => lastUsedLocale(home),
-    authority: async work => assistantAuthority(local, work, () => new Set()), projectTitle: async () => "项目", timeZone: "Asia/Shanghai" }, "web-user");
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, lastLocale: () => lastUsedLocale(home),
+    authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目", timeZone: "Asia/Shanghai" }, "web-user");
   defer(async () => { service.continuations.close(); await adapter.close(); await local.close(); });
   const completed = async (workId: string, rounds: number): Promise<AssistantWorkView> =>
     until(async () => { const view = await service.read(workId); return view.rounds.length === rounds && view.work.state === "completed" ? view : undefined; }, `${rounds} finished rounds`);
-  const frozen = async (workId: string) => (await adapter.readSession({ session_id: store.get("web-user", workId).session_id! })).latest_run!.frozen;
+  const frozen = async (workId: string) => (await adapter.readSession({ runtime_id: "prologue", session_id: store.get("web-user", workId).session_id! })).latest_run!.frozen;
   return { home, requests, adapter, host, store, service, completed, frozen };
 }
 
@@ -114,7 +117,7 @@ async function servedHome(t: TestContext, standIn: Parameters<typeof startModelS
   assert.equal(saved.status, 200, await saved.text());
   const work = async (workId: string, locale: WebLocale) => await (await request(`/api/assistant/works/${workId}`, locale)).json() as AssistantWorkView;
   const send = async (locale: WebLocale, text: string, extra: object = {}) => {
-    const sent = await request("/api/assistant/send", locale, { text, request_id: randomUUID(), scope: { kind: "personal" }, ...extra });
+    const sent = await request("/api/assistant/send", locale, { text, request_id: randomUUID(), scope: PERSONAL_SPACE_PROJECT_ID, ...extra });
     assert.equal(sent.status, 200, "the send is taken");
     return (await sent.json() as AssistantSendResult).work.work_id;
   };
@@ -186,7 +189,7 @@ test("FSS-71 a message from a page keeps the page's language even when the recor
 
 test("FSS-71 a card prepared again follows the page that asked, not the record another browser left", { timeout: 90_000, ...NEEDS_READ_ONLY_FOLDER }, async t => {
   const served = await servedHome(t);
-  const definition = { capability_id: "fixture.reply-language.note", version: 1, operation: "command" as const, action: {
+  const definition = { capability_id: "fixture.reply-language.note", operation: "command" as const, action: {
     title: "Save note", description: "Save a note", kind: "operation" as const, effect: "local_write" as const, scope: "home" as const, audiences: ["agent" as const], permissions: [], subject_kinds: [],
     input_schema: { type: "object", properties: {} }, output_schema: { type: "object", properties: {} } } };
   served.host().actionRegistry().registerProvider({ provider: { provider_id: "d344892e-ddd3-4008-b68d-963a42f06d94", kind: "plugin", title: "Fixture" }, definitions: [definition], handlers: [{ ...definition, async handle() { return {}; } }] });
@@ -195,7 +198,7 @@ test("FSS-71 a card prepared again follows the page that asked, not the record a
   assert.equal(readUiLocale(served.home), "en", "another browser, in English, used the Assistant last");
 
   const placed = await served.request("/api/assistant/cards", "en", { message_id: "reply-language-card", work_id: workId, source: { surface: "fixture" },
-    card: { title: "Save note", summary: "Save one note", reference: { capability_id: definition.capability_id, version: 1, provider_id: "d344892e-ddd3-4008-b68d-963a42f06d94" }, input: {} } });
+    card: { title: "Save note", summary: "Save one note", reference: { capability_id: definition.capability_id, provider_id: "d344892e-ddd3-4008-b68d-963a42f06d94" }, input: {} } });
   assert.equal(placed.status, 200, "the card is placed");
   const { card } = await placed.json() as { card: { card_id: string } };
   const prepareAgain = async () => {
@@ -284,7 +287,7 @@ test("FSS-71 a continuation reads the language last used, not the page whose rou
   const session_id = a.store.get("web-user", sent.work.work_id).session_id!;
   const reading = t.mock.method(a.adapter.collaboration!, "read", async () => [{ session_id, wait: { state: "satisfied", by: "agent", reason: "条件满足", wait_id: "w" },
     continuation: { state: "eligible", auto: true, request_key: "k", taskboard_id: "g", node_id: "n", session_id } }]);
-  const answer = await starter!({ runtime_id: "prologue", project_id: ASSISTANT_PERSONAL_OWNER, session_id, owner: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID },
+  const answer = await starter!({ runtime_id: "prologue", project_id: PERSONAL_SPACE_PROJECT_ID, session_id, owner: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID },
     request_key: "k", wait_id: "w", taskboard_id: "g", node_id: "n" });
   assert.ok("run" in answer, JSON.stringify(answer));
   // The round started takes the continuation up: the record no longer shows the wait.
@@ -347,19 +350,28 @@ test("FSS-71 the record: only a valid language is written, an equal one is not w
   writeFileSync(file, JSON.stringify({ schema_version: 1, locale: "zh" }));
   assert.equal(readUiLocale(home), "en");
 
-  // A file a later version of the program wrote: it reads as nothing and is not overwritten.
+  // A file a later version of the program wrote (Postel-tolerant): its valid locale is still read and unknown fields ignored.
   const newer = await tempHome(defer), newerFile = join(newer, UI_LOCALE_RELATIVE_PATH);
   mkdirSync(dirname(newerFile), { recursive: true });
   const fromLater = JSON.stringify({ schema_version: 2, locale: "en", extra: true });
   writeFileSync(newerFile, fromLater);
-  assert.equal(readUiLocale(newer), null);
+  assert.equal(readUiLocale(newer), "en");
+  assert.equal(lastUsedLocale(newer), "en");
+  rememberUiLocale(newer, "en");
+  assert.equal(readFileSync(newerFile, "utf8"), fromLater, "the same language does not rewrite the later file");
   rememberUiLocale(newer, "zh");
-  assert.equal(readFileSync(newerFile, "utf8"), fromLater, "the later file is untouched");
-  assert.equal(readUiLocale(newer), null);
-  assert.equal(lastUsedLocale(newer), "zh", "work without a page falls back to the default");
+  assert.equal(readUiLocale(newer), "zh");
+  assert.equal(lastUsedLocale(newer), "zh");
+
+  // A record without schema_version but with a valid locale is tolerated without logging read_failed.
+  const minimal = await tempHome(defer), minimalFile = join(minimal, UI_LOCALE_RELATIVE_PATH), beforeMinimal = problems("read_failed");
+  mkdirSync(dirname(minimalFile), { recursive: true });
+  writeFileSync(minimalFile, JSON.stringify({ locale: "en" }));
+  assert.equal(readUiLocale(minimal), "en");
+  assert.equal(problems("read_failed"), beforeMinimal);
 
   // A damaged file is an empty record, written down once; the next change replaces it.
-  for (const damaged of ["{not json", "null", JSON.stringify({ schema_version: 1, locale: "fr" }), JSON.stringify({ locale: "en" })]) {
+  for (const damaged of ["{not json", "null", JSON.stringify({ schema_version: 1, locale: "fr" })]) {
     const broken = await tempHome(defer), brokenFile = join(broken, UI_LOCALE_RELATIVE_PATH), before = problems("read_failed");
     mkdirSync(dirname(brokenFile), { recursive: true });
     writeFileSync(brokenFile, damaged);

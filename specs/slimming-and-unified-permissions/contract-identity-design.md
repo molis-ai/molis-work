@@ -26,7 +26,7 @@
 | 存储键与路由 | 分区库与 Home 库都按插件 UUID 命名（`<root>/libraries/<plugin_uuid>.db`，contracts 的 `pluginLibraryPath`，第 113 批 S 线落地，`store_name` 已删）；路由 `pluginRouteBase()` 给 `/api/plugins/<plugin_id>` | `/api/plugins/` 字面量在 365 个文件（测试 343） |
 | 动作身份 | `capability_id` + `version`，提供方 `provider_id`；快照 `tooling/gates/actions/*.tsv` 1,257 行 | `"x@N"` 引用 546 个文件（代码约 190 处，其余在文档与测试） |
 | 权限 | 无统一类型；碎片在 `services/agent-authorizations.ts`、`agent-task-grants.ts`、`agent-delegations.ts`、`agent-delegation-actions.ts`、`platform/action-delegation.ts`、`services/project-approvals.ts`、`platform/plugin-trust.ts`（同意账本）、`platform/plugin-directory.ts` 等；`HOST_SERVICE_PERMISSIONS` 在 `apps/local-host/src/plugin-service-permissions.ts` | `PermissionScope` 等总规范 §2.4 的类型 0 处 |
-| 调用主体与效应 | `ActionCallContext`（`platform/actions.ts`）里的 `actor_kind`、`audience`、`direct_person_entry`；`ActionMetadata.effect?: "read" \| "write" \| "irreversible"` 加私有 `IRREVERSIBLE_ID` 正则猜测 | `ActionCallContext` 被 588 个文件引用；非测试构造点约 40 处（几乎全在 `apps/local-host`），测试约 534 处 |
+| 调用主体与效应 | `ActionCallContext`（`platform/actions.ts`）里的 `actor_kind`、`audience`、`direct_person_entry`；`ActionMetadata.effect?: "read" \| "write" \| "irreversible"` 加按能力名猜不可逆的私有正则（W1-d 已删） | `ActionCallContext` 被 588 个文件引用；非测试构造点约 40 处（几乎全在 `apps/local-host`），测试约 534 处 |
 | 刷新与分页 | `UiPluginClientHost.invalidateView()`、`watchRevision()`（`platform/ui.ts`）；搜索、文件、资料各有一套 `cursor`/`limit` 页 | `PluginRefreshPolicy`、`InvalidateTarget`、`page_size` 0 处 |
 | 版本与闭集 | `/* @version */` 2,280 处（581 文件）；`additionalProperties: false` 2,345 处（406 文件，其中 401 处在 API 快照）；`output_schema` 900 处（392 文件）；事件 `type_version` 366 处（104 文件）；`tooling/versions.json` 2,150 行，被 9 个脚本读 | — |
 
@@ -85,7 +85,7 @@ export interface PermissionRevokedEvent { readonly scopeKey: PermissionScopeKey;
 export type GrantSource = "os_picker" | "ui_toggle" | "install_consent" | "approval_card" | "task_created";
 // PermissionGrantRecord 另加两个可选字段：source?: GrantSource；subjectLabel?: TextRef（落账时对象的显示名，原对象不在后照常显示）
 // UnifiedPermissionService 另加一个读列表的方法（U 线请求 2）：
-listGrants(query: { scopeKey?: PermissionScopeKey; subjectKey?: string; capabilityPrefix?: string; effect?: "allow" | "deny" }, page?: PageRequest): Promise<Page<PermissionGrantRecord>>;
+listGrants(caller: ActionCallContext, query: { scopeKey?: PermissionScopeKey; subjectKey?: string; capabilityPrefix?: string; effect?: "allow" | "deny" }, page?: PageRequest): Promise<Page<PermissionGrantRecord>>;
 ```
 
 `GrantSource`、两个可选字段与 `listGrants` 都是新增，照 U 线请求进 `113-3A`；写入方是 P，读取方是 U（波 3）。
@@ -225,7 +225,7 @@ listGrants(query: { scopeKey?: PermissionScopeKey; subjectKey?: string; capabili
   - **同一 PR 连根删：**
     - 两个适配器及其调用链；
     - `MemoryRestoreSdkPort`；
-    - `packages/storage` 的 `home-restore-guard`；
+    - `packages/storage` 的 `home-restore-guard`；（2026-12-06 统筹裁定：**不删，保留**。这道拒绝已被现行热备恢复 `apps/local-host/src/home-backup.ts` 沿用：恢复日志在，所有入口都拒绝打开恢复到一半的 Home，直到 `home restore --recover` 完成。它是 C-12 防损坏护栏。）
     - 只为旧恢复存在的测试与夹具；
     - 错误码与三语词条；
     - SECURITY-INVARIANTS 里对应的条目。
@@ -404,8 +404,8 @@ SDK 的 `plugin-uuid.ts` 一并给 `mintAssetUuid()`。`113-3A` 合入后没人�
 | 5 | 安装身份：`install_id`、`installation_generation`、`manifest_digest`、`plugin_install_id`、`ActionCallContext.owner` 里的这两项、`109-2` 新加的 `calling_install_id`、`kit-report` 的 `plugin:<install_id>` | `plugin.ts`、`actions.ts`、`plugin-installations.ts`、`plugin-trust.ts`、`services/surface-composition.ts` 与另外约 14 份合同 | `plugin_uuid` | X，波 3（`113-5` ④）；P 同期把授权键改为 `plugin:<uuid>`；S 把 `109-3` 按 `install_id` 存的密钥与提示词改按 `plugin_uuid` | `installation_generation` 290 个文件（`apps/local-host` 84、`horizontal` 13、`plugin-runtime` 20、插件 6、`apps/workbench` 5、测试 160）；`install_id` 约 900；`manifest_digest` 101 |
 | 6 | `capabilities.consumes` 与 `capabilities:call`、SDK 里「用到的必须列进 consumes」检查 | `plugin-manifest.ts`、`plugin-sdk/src/manifest.ts`、`sandbox-manifest.ts`、`skill-folder.ts`、`modules/workspace-writers.ts` | 无；同域默认放行（`scope_default`） | P，波 2（`113-3` ①），合同删除、全部消费者与夹具在窗口 W2 一个 PR 里原子合入 | 符号级 25 个文件（`apps/local-host` 4、插件 3、测试 18）；夹具里的 `consumes: [` 测试 226、源码 34。`HOST_SERVICE_PERMISSIONS` 在 `apps/local-host/src/plugin-service-permissions.ts`，文件名属 X 的 `plugin-*` 前缀，由 P 删、X 合审 |
 | 7 | 授权与委托碎片：`services/agent-authorizations.ts`、`agent-task-grants.ts`、`agent-delegations.ts`、`agent-delegation-actions.ts`、`platform/action-delegation.ts`、SDK `action-delegation*.ts`；`lifetime: "work"`、`expires_at`；审卡 `remember: "session" \| "app-this-round"` | 同左；`services/agent-host-reviews.ts`、`services/assistant-subtasks.ts` | `platform/permissions` 的三口；HTTP 改 `lifespan?: "permanent" \| "once"` | P，波 2～3（`113-3` ②③） | 各文件消费者合计约 60：`apps/local-host` 约 36、`apps/workbench` 6（U 合审）、`horizontal/agent-host` 约 11（与 R 分文件，第 8 节第 4 条）、`horizontal/project-approvals` 3、插件 9（B 合审）、`apps/mcp` 2、`apps/cli` 1、测试约 31 |
-| 8 | 旧效应：`ActionMetadata.effect` 的三值、`IRREVERSIBLE_ID`、`withActionEffect`、`actionEffect` 推测；`read_only_effects` | `platform/actions.ts` | 同名字段原地改成必填 `effect: EffectClass` | 前四项在波 1 窗口 M-EFF 一次换完（C、P 合写，同 PR 改全部读取方）；`read_only_effects` 由 P 在波 2 删 | `actionEffect(` 非测试 22 个文件（`apps/local-host` 11、`horizontal/agent-host` 6、`packages/kernel` 2、`horizontal/surfaces` 2、`horizontal/evaluation` 1）；`read_only_effects` 15 |
-| 9 | 旧主体：`actor_kind`、`direct_person_entry`、9 处 `isPerson` | `platform/actions.ts`、`platform/action-source.ts` | 必填 `principal: CallPrincipal` 与 `isDirectHuman()` | 新字段在波 1 窗口 M-PRN 加；旧字段由 P 在波 2 删 | 构造点约 40（`apps/local-host` 38）、测试约 534；读取点由 P 逐个换 |
+| 8 | 旧效应：`ActionMetadata.effect` 的三值、按能力名猜不可逆的正则、`withActionEffect`、`actionEffect` 推测（前四项 W1-d 已删）；`read_only_effects` | `platform/actions.ts` | 同名字段原地改成必填 `effect: EffectClass` | 前四项在波 1 窗口 M-EFF 一次换完（C、P 合写，同 PR 改全部读取方）；`read_only_effects` 由 P 在波 2 删 | `actionEffect(` 非测试 22 个文件（`apps/local-host` 11、`horizontal/agent-host` 6、`packages/kernel` 2、`horizontal/surfaces` 2、`horizontal/evaluation` 1）；`read_only_effects` 15 |
+| 9 | 旧主体：`actor_kind`、9 处 `isPerson`（`direct_person_entry` 不在此列，见下方说明） | `platform/actions.ts` | 必填 `principal: CallPrincipal` 与 `isDirectHuman()` | 新字段在波 1 窗口 M-PRN 加；`isPerson` 已删；`actor_kind` 由 C 线删（统筹 12-06 改派，P 线顾不上） | 构造点约 40（`apps/local-host` 38）、测试约 534；读取点由 P 逐个换 |
 | 10 | 闭集锁：`additionalProperties: false`、`closedObjectSchema` | 全仓；`platform/closed-object-schema.ts` | 无（已声明字段的类型与必填照查，多出的字段宽容忽略） | 波 1 窗口 M-AP | 406 个文件 |
 | 11 | 版本注解与格式号：`/* @version */`、Manifest `schema_version`/`host_api_version`、包格式 `schema_version` | 全仓 | 无；`product.release`（桌面二进制更新确认页要用，`D-40` B）保留 | 波 1 窗口 M-VER（GA 先删 `tooling/versions.json` 与读它的脚本） | 581 个文件带注解；Manifest 两个字段在测试约 300、源码约 160 |
 | 12 | 动作版本：动作 `version` 字段、`@N` 引用与 `ExactActionReference` 的版本、`output_schema`、事件 `type_version`、MCP 工具名 `__vN` | `platform/actions.ts`、`action-client.ts`、`plugin-events.ts`、`apps/mcp/src/action-tools.ts` 与全部动作定义 | `capability_id` + 提供方 `plugin_uuid`；同名 MCP 工具以 `__<uuid8>` 区分 | 波 3 窗口 W3，在 X 改完 `CapabilityRegistry` 主键之后 | `@N` 546 个文件（代码约 190 处）；`output_schema` 392；`type_version` 104；`__vN` 58（生成处只有 1 个）|
@@ -422,6 +422,13 @@ SDK 的 `plugin-uuid.ts` 一并给 `mintAssetUuid()`。`113-3A` 合入后没人�
 | 23 | 存储线对账点名的：`PluginDatabaseDeclaration` 的 `project`/`home` 两种（只留 `partition`，路径键改 `plugin_uuid`）；总览、搜索、到期读合同的上限常量（`OVERVIEW_ROW_LIMIT`、`OVERVIEW_READ_LIMIT`、`SEARCH_ENTRIES_PAGE_LIMIT`，到期的 `RUNS_UPCOMING_LIMIT`/`RUNS_MISSED_LIMIT`，以 S 线清单为准）；`PLUGIN_ROUTE_STREAM_LIMITS` | `plugin-database.ts`、`plugin-overview.ts`、`search-sources.ts`、`scheduled-runs.ts`、路由合同 | `pluginLibraryPath(uuid)`；`PageRequest`/`Page<T>`；流式路由与 `BlobHandle` | S，波 2～3，各自底座的 PR 里连消费者一起改；`BlobHandle` 先由合同台按新增类合 | S 自己的底座；X 换宿主里的调用点；B 六个迁库插件 |
 | 24 | 第 109 批「安装时同意的本机文件 / 网络不能逐项收回，只能停用或卸载」：安装单文案 `workbench.package-install-card.switch-off-or-uninstall-anytime`（三语）与 `plugins.install.confirm` 的动作说明 | `apps/workbench/src/package-install-card.ts`、三语词条、`apps/local-host/src/plugin-install-actions.ts` | `local:files`、`local:network` 在「权限与放行」页逐项可撤，插件保持启用（第 2.6 节「两项授权可单项撤销」） | P 定语义，X 在 `113-5` 随 `local_access` 的拦法让出文件，U 改安装单与权限页 | 只这两项；Manifest `permissions[]` 的安装即授权不变 |
 
+**`direct_person_entry` 保留，不是平行的主体字段（统筹 12-06 裁定 A）。** 它和 `principal`／`isDirectHuman()` 回答的是两件事：
+
+- `principal` 说「谁在调」；`isDirectHuman(caller)` 说「是本人、且没有插件转交（`delegated_by`）、没有场景在跑（`scene_binding`）」。
+- `direct_person_entry` 说「这次调用进到这个插件处理器时，外面没有任何插件代码在跑」。它由 Plugin Runtime 按自己的执行范围算出，调用方写什么都不算（`platform/action-source.ts`）。
+
+两者在一种情况下不同：本人在工作台点插件的动作 A，A 的处理器又调用同一插件的动作 B。B 收到的调用里 `isDirectHuman` 为真（S-73：本人直接调用穿过插件自己的代码仍是本人，受众与授权照旧），`direct_person_entry` 为假（B 是插件自己的代码叫的，不是本人点进来的）。三处靠后者守边界：Goals 只认「本人从 Feed 真提升」（S-99，经 `delegated_action.direct_person_entry`）、Feed 的 `by_person`、Shelf 的本地页面。若改读 `isDirectHuman`，插件就能先调自己的动作，再冒充本人进来，等于放松安全边界，所以不换。
+
 第 109 批已经删掉的不再列（2026-11-30 按合入后的 main 核过）：`project_reach`、`readable_project_ids`、`runtime.dual_instance`、权限的 `required`、`project_rows`、`artifact_join`、`PluginInstalledPermissionView`、`approved_capability_ids`、`PluginRuntimeApi.regrant`、`home_source`、`PLUGIN_REVIEW_KINDS`、退役的 `plugins.*` 动作、平台合同里的 Git 操作类型（`gitOperation*`、`GIT_RESULT_*`）。`PluginRegistration.runtime` 没删，变成了 `never`，旧形状在 `HostSurfaceRegistration.runtime`（第 13 行）。
 
 ## 4. 机械窗口：全仓一次性改动的范围与时机
@@ -433,7 +440,7 @@ SDK 的 `plugin-uuid.ts` 一并给 `mintAssetUuid()`。`113-3A` 合入后没人�
 | **W1-a** M-VER | 删 `/* @version */` 注解（值留下，如 `version: 1`）、Manifest `schema_version`/`host_api_version`、包格式号；`product.release` 不动（G 线答复：GA 草案里 `verify-release-versions` 只核对产品版本五处一致，`PRODUCT_VERSION` 前有没有注解都能过，版本号直接写在 `apps/local-host/src/product-version.ts`） | 约 900 | GA 已删 `tooling/versions.json`、`generate-versions.mjs`、`initial-versions.mjs`、`version-declarations.mjs`、`content-versions.mjs` 与合并驱动里的版本规则 | G 出脚本里门禁那一半，C 出合同那一半，合成一个 PR |
 | **W1-b** M-AP | 删 `additionalProperties: false` 与 `closedObjectSchema`；快照重生成 | 约 410 | 无 | C |
 | **W1-c** M-ID | Manifest `plugin_id` → `plugin_uuid`（按类型改名）；内置与官方集成插件的反向域名换成固定 UUID（按一张旧名→新值对照表替换字面量，不按前缀替换，因为 `io.molis.work.` 前缀也出现在类型名和语言键里）；`calling_plugin_uuid` → `calling_plugin_uuid`；删反向域名正则，保留前缀检查换成内置 UUID 名单检查并改写 `S-reserved-host-prefix`。**不**合并 `provider_id`（X 波 3） | 约 1,000（测试约 780） | 读 Manifest `plugin_id` 或反向域名前缀的门禁要么 GA 已删，要么本 PR 里一起改：`plugin-name-exceptions`、`translations.mjs`（按 `plugin_id` 键找语言文件主人）、`check-package-boundaries.mjs`（要求 `io.molis.work.integration.` 前缀）、`plugin-styles`、`artifacts-platform-ui`、`page-assets-measure`；本窗口跑完重建开发 Home（零迁移） | G 出门禁那一半，C 出合同与替换那一半，合成一个 PR；X、T 合审身份检查。G 线答复：`plugin-name-exceptions`、`plugin-styles`（要求 `project_plugin_id` 以小写字母开头，UUID 会红）、边界脚本的 `io.molis.work.integration.` 前缀检查，并入 GA 时删门禁自测被拒，待用户定；这是 G 线的门禁改动，由 G 线按红线问用户；C 线不等它：默认就按本行合成一个 PR，用户放行后改为 GA 先删、W1-c 只剩替换，两种都不改 W1-c 的范围。`page-assets`、`first-screen` 预算表里没有插件包名，不受影响 |
-| **W1-d** M-EFF | 现有 `ActionMetadata.effect` 原地改成必填 `EffectClass`，每个动作写明；按现有值推：`read`→`read`，`write`→`local_write`，起进程的→`exec`，`irreversible` 逐个分到 `external_send` 或 `destructive`（清单列在 PR 里）；同 PR 改完 22 个 `actionEffect(` 读取文件与 `withActionEffect` 调用，删 `IRREVERSIBLE_ID` 推测（判断「不可逆」改用一个 `external_send \|\| destructive` 的小函数） | 动作定义所在的约 150 个文件 + 22 个读取文件 + 测试 | P 线主会话在波 1 到位，并看过 `irreversible` 的分法 | C 与 P 合写 |
+| **W1-d** M-EFF | 现有 `ActionMetadata.effect` 原地改成必填 `EffectClass`，每个动作写明；按现有值推：`read`→`read`，`write`→`local_write`，起进程的→`exec`，`irreversible` 逐个分到 `external_send` 或 `destructive`（清单列在 PR 里）；同 PR 改完 22 个 `actionEffect(` 读取文件与 `withActionEffect` 调用，删按名字猜不可逆的正则（判断「不可逆」改用一个 `external_send \|\| destructive` 的小函数） | 动作定义所在的约 150 个文件 + 22 个读取文件 + 测试 | P 线主会话在波 1 到位，并看过 `irreversible` 的分法 | C 与 P 合写 |
 | **W1-e** M-PRN | `ActionCallContext` 加必填 `principal`，在每个构造点写明（不按 `audience` 推）；删 `LocalHost.invoke` | 约 50 个构造点 + 约 520 个测试 | P 线逐点确认 | C 写，P 合审 |
 | **W2** | X 去签名（第 3 节第 3 行）；P 删 `consumes`（第 6 行）。各是**一个原子 PR**：合同删除 + 全部消费者 + 夹具一起合（`publisher` 在合同里是必填、SDK 还要求 `publisher.signature`，夹具和合同分开合哪边先都会红） | 约 280 + 约 260 | C 在波 2 第一天先合自己的 SDK 长度条数硬拒删除 PR（同碰 `plugin-manifest.ts` 与 SDK `manifest.ts`）；之后两个 W2 PR 串行 | X、P 各出各的，C 合审 |
 | **W3** | 去插件版本（第 4 行）的夹具；动作 `version`/`@N`/`output_schema`/`type_version`/MCP `__vN`（第 12 行） | 约 600～800（含文档约 300） | X 已改 `CapabilityRegistry` 主键；MCP 改名已定（第 9 节第 4 点），写进 `docs/releases/CHANGELOG.md` | C 跑脚本，X 合审 |
@@ -481,7 +488,7 @@ W1-d、W1-e 并进波 1 已定（第 9 节第 2 点）；P 线主会话没能在
 - `characters.members.state` 可以把成员移出本项目，归 `destructive`。移出后新任务不能再选用这名成员。个人原件的状态由 `characters.state` 管理。
 - 机械做法：
   - 每个动作定义写明 `effect`；
-  - 删掉按名字推的 `IRREVERSIBLE_ID`；
+  - 删掉按名字推不可逆的正则；
   - 删掉 `withActionEffect`。
 
 **W1-e：`principal` 不靠推，在约 40 个构造点各自写明。**（2026-12-02 落地：构造点按下表与 C 线方案逐个写明，逐条列在 W1-e 的 PR 正文；`LocalHost.invoke` 整删；分发入口缺主体抛 `TypeError`；带 `host_plugin` 的调用主体必须是该插件。与下表不同的几处：生成首页的调用与只查目录的调用先归 `system`，助理与 Agent 一轮的读目录也归 `system`，交 P3 接线时再定；Feed 场景客户端的调用方参数是宿主的真实输入，删它超出 Feed，留给 P3。） 只看 `audience` 推不出来：`audience: "workflow"` 至少被四种调用方共用：
@@ -522,7 +529,7 @@ W1-d、W1-e 并进波 1 已定（第 9 节第 2 点）；P 线主会话没能在
 | --- | --- | --- | --- |
 | 契约 ① 刷新与聚合 | `S01`～`S04`、`S09`、`S15` | `home`、`search.sources`、`overview_projection`、`mainline`、`attention`、`badges`、`events`（`from_plugin_uuids`，去 `type_version`）；`services.ui.invalidate(target)`、`host.onRefresh()`、`host.refresh.requested`、`molis-work:view-refresh` | S、U、B |
 | 契约 ② 外壳与界面 | `S05`、`S10`、`S11`、`S19` | `capture`、`settings`、`ui.icon`/`ui.assets`/`ui.views[].toolbar_actions`/`keep_alive`/`deep_link_aliases`、`onboarding_intakes`、`adopts` | U、B |
-| 契约 ③ 能力与助理 | `S06`、`S12`、`S14`、`S18`、`S20`、`S22` | `context_providers`、`actions[].invalidates`、`agent` 角色模板、`memory_scene`、`supersedes`/`migration_action`/`services.migration`、`action_scenes`（`S18` 不再有 Manifest 申报，对象上下文并入 `context_providers`，[决定 77](../post-anticorruption-roadmap/reference/decisions.md#decision-77)）、`acceptance`、`ui.help`、`state_machines`、`observation`；`find-capabilities` 返回 `{ plugin_uuid, name, official, summary, capabilities }` | X、K、A |
+| 契约 ③ 能力与助理 | `S06`、`S12`、`S14`、`S18`、`S20`、`S22` | `context_providers`、`actions[].invalidates`、`agent` 角色模板、`memory_scene`、`supersedes`/`services.predecessor`（统筹 12-06 口径：无 `migration_action`）、`action_scenes`（`S18` 不再有 Manifest 申报，对象上下文并入 `context_providers`，[决定 77](../post-anticorruption-roadmap/reference/decisions.md#decision-77)）、`acceptance`、`ui.help`、`state_machines`、`observation`；`find-capabilities` 返回 `{ plugin_uuid, name, official, summary, capabilities }` | X、K、A |
 | 契约 ④ 数据与连接 | `S07`、`S08`、`S13`、`S16`、`S17`、`S21` | `artifacts`（`visibility` 合并 `process_items`）、`file_handlers`、`data_export`、`scheduling`、`sync`/`push`（`{ plugin_uuid, collection_id }`）、`ports`、`placement`、`integrations`/`connection_services`/`local_tools`/`image_generation` | S、N、B |
 
 每个约 6～12 个合同文件。旧钩子（`pageClient`、`personalTaskCaptureRoute`、`settingsClient`、`INTEGRATION_DRIVERS` 等）由实施线在适配完后删，不在契约 PR 里删。SDK 里 Manifest 那 30 多处长度与条数硬拒（`L1`/`L2`）是 C 自己的文件、没有外部消费者，C 在波 2 单独一个删除 PR 拆掉。
@@ -598,7 +605,7 @@ W1-d、W1-e 并进波 1 已定（第 9 节第 2 点）；P 线主会话没能在
 | X | 删 `plugin-trust.ts`、`publisher_trust`、`provider_ambiguous`/`subject_ambiguous`、`embedded_plugins` 等 | 删除 | 第 3 节第 3、22 行 |
 | C（用户裁决） | 资产唯一 UUID 只存引用；验收证据不分档；内部提示词不展示 | 新增 + 删除 | 第 11、12 节；第 3 节第 17～21 行 |
 | U | 授权记录加 `source?: GrantSource` 与 `subjectLabel?: TextRef` | 新增 | 进 `113-3A`（第 2.2 节） |
-| U | `UnifiedPermissionService.listGrants(query, page?)` | 新增 | 进 `113-3A`（第 2.2 节）；实现归 P |
+| U | `UnifiedPermissionService.listGrants(caller, query, page?)` | 新增 | 进 `113-3A`（第 2.2 节）；实现归 P |
 | U | 不加 `PermissionDecision.prompt.batchable` | 删除（还没落） | 照办，总规范 §2.4 同步删 |
 | U → X | 安装预览加 `identity_collision?: { existing_plugin_uuid, existing_name, same_content }` | 新增 | 归 X 波 3 安装预览合同，随契约 ③ 或 X 自己的新增小 PR；`same_content` 为真不问、直接重装，为假问一次是否替换（与 AGENTS.md「撞上已装插件身份且内容不同时问一次」一致） |
 

@@ -1,16 +1,23 @@
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from '@molis-ai/molis-work-contracts/platform/actions';
-import { openBaselineHomeSqlite, readStorageSpace, type HomeStoreDeclaration, type openHomeSqliteFile, type SqliteBaseline } from '@molis-ai/molis-work-storage';
+import { homeTransaction, readStorageSpace, withHomeDatabase, type HomeTables, type PartitionLibrary } from '@molis-ai/molis-work-storage';
 import { insertedText } from './team-draft-text.js';
 import type { TeamDraft } from './team-recovery-drafts.js';
 
-export const TEAM_PAGE_DRAFT_STORE = 'team-page-drafts';
-const baseline: SqliteBaseline = {version: 1, upgrades: [], schema: `
-CREATE TABLE page_drafts (
+export const TEAM_PAGE_DRAFT_TABLES: HomeTables = {
+  block: 'home',
+  owner: 'apps/local-host',
+  schema: `CREATE TABLE IF NOT EXISTS team_page_drafts (
   actor TEXT NOT NULL, plugin TEXT NOT NULL, install TEXT NOT NULL, project TEXT NOT NULL,
   key TEXT NOT NULL, value TEXT NOT NULL, typed_base TEXT, typed_view_base TEXT, typed_fields TEXT, revision INTEGER NOT NULL,
   PRIMARY KEY(actor, plugin, install, project, key)
-);`};
-export const TEAM_PAGE_DRAFT_HOME_STORE: HomeStoreDeclaration = {path: TEAM_PAGE_DRAFT_STORE, library: {baseline}};
+);`,
+  forgetProject: {
+    id: 'team-page-drafts', label: null,
+    forget(db, projectId) {
+      db.prepare('DELETE FROM team_page_drafts WHERE project=?').run(projectId);
+    },
+  },
+};
 const limit = 16 * 1024 * 1024;
 // The CAS API takes two full UTF-8 strings and optionally the original text for a typed raw field.
 // JSON escaping can expand a byte to six bytes. Enforce the decoded 16 MiB bound below.
@@ -66,32 +73,35 @@ export function teamPageDraft(home: string, owner: Owner, body: Record<string, u
       edits.push({name: field.name, base: field.base});
     }
   }
-  const identity = [owner.actor_id, owner.plugin_id, owner.install_id, owner.project_id ?? '', body.key];
-  const db = openBaselineHomeSqlite(home, TEAM_PAGE_DRAFT_STORE, baseline);
-  try {
-    const write = 'value' in body;
-    if (write) db.exec('BEGIN IMMEDIATE');
-    const row = db.prepare('SELECT value,typed_base,typed_view_base,typed_fields FROM page_drafts WHERE actor=? AND plugin=? AND install=? AND project=? AND key=?').get(...identity);
-    if (!write) return {value: row?.value ?? null};
-    if ('expected' in body && (row?.value ?? null) !== body.expected) {
-      db.exec('ROLLBACK'); return {swapped: false};
-    }
-    if (body.value === null) db.prepare('DELETE FROM page_drafts WHERE actor=? AND plugin=? AND install=? AND project=? AND key=?').run(...identity);
-    else {
-      // A remounted raw textarea can start with this same pending draft. Preserve its original
-      // shared baseline so a later keystroke cannot lose the previous session's unsent edits.
-      const typedBase = row && typeof row.typed_base === 'string' && (row.value === body.value || row.value === body.typedBase || row.typed_view_base === body.typedBase)
-        ? row.typed_base : typeof body.typedBase === 'string' ? body.typedBase : null;
-      db.prepare(`INSERT INTO page_drafts VALUES (?,?,?,?,?,?,?,?,?,1) ON CONFLICT(actor,plugin,install,project,key)
-        DO UPDATE SET value=excluded.value,typed_base=excluded.typed_base,typed_view_base=excluded.typed_view_base,typed_fields=excluded.typed_fields,revision=page_drafts.revision+1`).run(...identity,body.value as string,typedBase,typeof body.typedBase === "string" ? body.typedBase : null,fieldEvidence(body.key,body.value as string,row,edits));
-    }
-    db.exec('COMMIT'); return {swapped: true};
-  } finally { db.close(); }
+  const { key } = body;
+  const identity = [owner.actor_id, owner.plugin_id, owner.install_id, owner.project_id ?? '', key];
+  return withHomeDatabase(home, TEAM_PAGE_DRAFT_TABLES, ({reader, writer}) => {
+    const locate = ' FROM team_page_drafts WHERE actor=? AND plugin=? AND install=? AND project=? AND key=?';
+    if (!('value' in body)) return {value: reader.prepare('SELECT value' + locate).get(...identity)?.value ?? null};
+    const { value } = body;
+    if (!permitted(value)) throw invalid();
+    return homeTransaction(writer, () => {
+      const row = writer.prepare('SELECT value,typed_base,typed_view_base,typed_fields' + locate).get(...identity);
+      if ('expected' in body && (row?.value ?? null) !== body.expected) return {swapped: false};
+      if (value === null) writer.prepare('DELETE' + locate).run(...identity);
+      else {
+        // A remounted raw textarea starts with the pending draft and keeps its original shared baseline.
+        const viewBase = typeof body.typedBase === 'string' ? body.typedBase : null;
+        const typedBase = row && typeof row.typed_base === 'string' && (row.value === value || row.value === viewBase || row.typed_view_base === viewBase)
+          ? row.typed_base : viewBase;
+        writer.prepare(`INSERT INTO team_page_drafts VALUES (?,?,?,?,?,?,?,?,?,1) ON CONFLICT(actor,plugin,install,project,key)
+          DO UPDATE SET value=excluded.value,typed_base=excluded.typed_base,typed_view_base=excluded.typed_view_base,typed_fields=excluded.typed_fields,revision=team_page_drafts.revision+1`)
+          .run(...identity,value,typedBase,viewBase,fieldEvidence(key,value,row,edits));
+      }
+      return {swapped: true};
+    }, TEAM_PAGE_DRAFT_TABLES.owner);
+  });
 }
 
-export function recoverPageDrafts(db: ReturnType<typeof openHomeSqliteFile>): TeamDraft[] {
+export function recoverPageDrafts(db: PartitionLibrary['reader']): TeamDraft[] {
+  if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='team_page_drafts'").get()) return [];
   const result: TeamDraft[] = [];
-  for (const row of db.prepare('SELECT * FROM page_drafts WHERE actor=? ORDER BY plugin,install,project,key').iterate(LOCAL_PERSON_ACTOR_ID)) {
+  for (const row of db.prepare('SELECT * FROM team_page_drafts WHERE actor=? ORDER BY plugin,install,project,key').iterate(LOCAL_PERSON_ACTOR_ID)) {
     const add = (field: string|null, next: string, base: string) => {
       const text = insertedText(next, base);
       if (text) result.push({owner: String(row.plugin), projectId: row.project ? String(row.project) : null,

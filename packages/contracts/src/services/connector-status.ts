@@ -56,7 +56,7 @@ export interface ConnectorConnectionStatus {
   };
   capabilities: {
     state: "none-discovered" | "callable" | "partial" | "blocked";
-    entries: Array<{ capability_id: string; version: number; provider_id: string; title: string; operation: string;
+    entries: Array<{ capability_id: string; provider_id: string; title: string; operation: string;
       input_schema: ActionSchema; permissions: readonly string[]; available: boolean; reason?: string }>;
     coverage: string; note: string;
   };

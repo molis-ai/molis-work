@@ -1,23 +1,68 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ActionError, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { withCallId } from "@molis-ai/molis-work-kernel";
-import { ACTION_GATEWAY_PATH, actionGatewayHomeId, isGatewayCallId } from "./action-gateway.js";
+import { ACTION_GATEWAY_OPERATION_HEADER, ACTION_GATEWAY_OPERATIONS, ACTION_GATEWAY_PATH, actionGatewayHomeId, type ActionGatewayOperation } from "./action-gateway.js";
 import { recordedCallIdField } from "./call-id-response.js";
-import { authorizeMcpAction, authorizeMcpActions } from "./mcp-action-client.js";
-import { actionClientAudience } from "./mcp-action-grants.js";
+import { authorizeMcpAction, authorizeMcpActions, refuseUnlistedMcpTool } from "./mcp-action-client.js";
+import { actionClientAudience } from "./mcp-client-calls.js";
 import { authenticateMcpClientProof } from "./mcp-client-credentials.js";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
-import { requestAbortSignal, sendLocalGatewayJson as sendJson } from "./web-http.js";
+import { readLocalWebBody, requestAbortSignal, sendLocalGatewayJson as sendJson } from "./web-http.js";
 import { gatewayActionErrorResponse } from "./ui-error-words.js";
 import { lastUsedLocale } from "./ui-locale-memory.js";
 import { runBackgroundWork } from "./web-locale.js";
+import { serveHomeSnapshot } from "./home-maintenance-gateway.js";
+import { serveManagementAction } from "./management-action-gateway.js";
+import { servePluginInstall } from "./plugin-install-gateway.js";
+import { serveRuntimeContext } from "./mcp-context-gateway.js";
+import type { ProjectDeletionPorts } from "./project-deletion-service.js";
 
-/** Must be mounted after the existing local origin, control-token and one-time-key gate. */
-export async function handleActionGatewayHttp(request: IncomingMessage, response: ServerResponse, url: URL,
-  home: string, host: MolisWorkLocalHost, withCatalog: LocalWebCatalogRunner, credentialHome = home): Promise<boolean> {
+/** What the one gateway serves besides the action directory, each still behind its own checks; the Host side of each lives in its file. */
+export interface ActionGatewayOwner {
+  readonly home: string;
+  readonly host: MolisWorkLocalHost;
+  readonly withCatalog: LocalWebCatalogRunner;
+  readonly credentialHome: string;
+  readonly deletion: ProjectDeletionPorts;
+  readonly accountCurrent?: () => void;
+}
+
+/**
+ * The resident Host's one loopback gateway (`/api/internal/action-service`). Every process that forwards to this Home's Host — the
+ * stdio MCP, the management MCP, the command line, the Runtime's launcher — posts here and names an `operation` in a header and in
+ * the body; there is no second internal address. The header picks the operation's checks and size limit before any of the body is read.
+ * Must be mounted after the existing local origin, control-token and one-time-key gate (C-01); each operation then keeps the
+ * checks it had (client proof for the directory, control token only for maintenance, the platform review operations only for management).
+ */
+export async function handleActionGatewayHttp(request: IncomingMessage, response: ServerResponse, url: URL, owner: ActionGatewayOwner): Promise<boolean> {
   if (url.pathname !== ACTION_GATEWAY_PATH) return false;
   if (request.method !== "POST") { sendJson(response, 405, { error: "只支持本机 POST 调用" }); return true; }
+  const fail = (error: unknown) => {
+    const failure = gatewayActionErrorResponse(error, lastUsedLocale(owner.home));
+    if (!response.destroyed) sendJson(response, failure.status, failure.body);
+  };
+  const operation = actionGatewayOperation(request);
+  // Attaching to the current account is the installation's, answered before any Home's Host (`space-web-server.ts`).
+  if (!operation || operation === "account.connect") { fail(new ActionError("actions.input_invalid", "这个 Home 不接受这项内部操作")); return true; }
+  // The maintenance checks its callers before it reads anything (S-07).
+  if (operation === "home.snapshot") { await serveHomeSnapshot(request, response, () => readActionGatewayBody(request, operation), owner.home, owner.host); return true; }
+  let body: Record<string, unknown>;
+  try { body = await readActionGatewayBody(request, operation); }
+  catch (error) { fail(error); return true; }
+  switch (operation) {
+    case "management.invoke": await serveManagementAction(request, response, body, owner.home, owner.host, owner.accountCurrent); break;
+    case "plugin.install": await servePluginInstall(request, response, body, owner.home, owner.host, owner.withCatalog, owner.accountCurrent); break;
+    case "context.describe": case "context.tool": case "context.restore": case "context.alias": await serveRuntimeContext(request, response, body, owner); break;
+    case "discover": case "discoverOne": case "invoke": await serveActions(request, response, body, owner); break;
+  }
+  return true;
+}
+
+async function serveActions(request: IncomingMessage, response: ServerResponse, body: Record<string, unknown>, owner: ActionGatewayOwner): Promise<void> {
+  const { home, host, withCatalog, credentialHome } = owner;
   const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "调用连接已断开"));
   const abortSignal = disconnected.signal;
   const fail = (error: unknown) => {
@@ -25,24 +70,24 @@ export async function handleActionGatewayHttp(request: IncomingMessage, response
     if (!response.destroyed) sendJson(response, failure.status, failure.body);
   };
   try {
-    const body = await readGatewayBody(request);
     if (typeof body.home_id !== "string") throw new ActionError("actions.input_invalid", "动作传输参数缺少 Home");
     if (body.home_id !== actionGatewayHomeId(home)) throw new ActionError("actions.home_mismatch", "连接的系统服务属于另一个 Home");
     const identity = authenticateMcpClientProof(credentialHome, home, host.instanceId, request.headers["x-molis-work-client-proof"], body.operation === "invoke");
     const clientId = identity.clientId;
-    const fields = ["operation", "home_id", "project_id", "instance_id", "capability", "input", "runtime_session_id", "call_id"];
+    const fields = ["operation", "home_id", "project_id", "instance_id", "capability", "input", "runtime_session_id", "call_id", "unlisted_tool"];
     if (Object.keys(body).some(key => !fields.includes(key)) || !["discover", "discoverOne", "invoke"].includes(String(body.operation))
-      || !(body.project_id === null || typeof body.project_id === "string" && body.project_id.trim())
+      || !(body.project_id === null || typeof body.project_id === "string" && body.project_id.length > 0 && body.project_id === body.project_id.trim())
       || (body.instance_id !== undefined && typeof body.instance_id !== "string")
+      || (body.unlisted_tool !== undefined && (body.operation !== "invoke" || typeof body.unlisted_tool !== "string" || body.input !== undefined))
       || (body.operation !== "invoke" && body.input !== undefined)
       || (body.operation === "discover" && body.capability !== undefined)) throw new ActionError("actions.input_invalid", "动作传输参数无效");
     if (body.runtime_session_id !== undefined && (typeof body.runtime_session_id !== "string" || !body.runtime_session_id.trim()
       || !clientId.startsWith("runtime:"))) throw new ActionError("actions.input_invalid", "Runtime 会话元数据无效");
-    // Grants are matched by client id alone, and `agent:` ids are the Host's own runtimes (the built-in Agent, later a task's grant
-    // subject): a forwarding process naming one would borrow that client's grants. Nothing outside the Host may speak as them.
+    // Client grants belong to the authenticated client. A personal-space conversation grant also checks its reported session.
+    // The Host owns `agent:` identities; a forwarding process may never borrow their grants.
     if (actionClientAudience(clientId) === "agent") throw new ActionError("actions.input_invalid", "内部 Agent 的身份不能经网关使用");
     // The number of the operation an invocation belongs to is the forwarding process's own and takes this one shape; a discovery has none.
-    if (body.operation === "invoke" ? !isGatewayCallId(body.call_id) : body.call_id !== undefined) throw new ActionError("actions.input_invalid", "调用编号无效");
+    if (body.operation === "invoke" ? !isUuid(body.call_id) : body.call_id !== undefined) throw new ActionError("actions.input_invalid", "调用编号无效");
     const serve = async () => {
       try {
         const instance = host.instanceId;
@@ -59,18 +104,24 @@ export async function handleActionGatewayHttp(request: IncomingMessage, response
         };
         checkTransport();
         const locale = lastUsedLocale(home);
-        const caller: ActionCallContext = { actor_id: clientId, project_id: projectId, audience: "mcp", principal: { kind: "mcp_client", client_id: clientId }, permissions: [], signal: abortSignal, locale,
+        const caller: ActionCallContext = { actor_id: clientId, project_id: project?.project_id ?? null, audience: "mcp", principal: { kind: "mcp_client", client_id: clientId }, permissions: [], signal: abortSignal, locale,
           ...(body.operation === "invoke" ? { call_id: body.call_id as string } : {}),
-          ...(body.runtime_session_id === undefined ? {} : { audit_actor_id: `${clientId}:${body.runtime_session_id}`, actor_kind: "runtime", runtime_session_id: body.runtime_session_id as string }) };
+          ...(body.runtime_session_id === undefined ? {} : { audit_actor_id: `${clientId}:${body.runtime_session_id}`, runtime_session_id: body.runtime_session_id as string }) };
         await runBackgroundWork(locale, async () => {
           if (body.operation === "discoverOne") {
             const capability = parseGatewayCapability(body.capability);
-            const { context, service } = await authorizeMcpAction(host, caller, capability, home, reference, checkTransport, checkTransport);
+            const { context, service } = await authorizeMcpAction(host, caller, capability, reference, checkTransport, checkTransport);
             sendJson(response, 200, { instance_id: instance, action: await service.discoverOne(context, capability) ?? null });
             return;
           }
+          if (typeof body.unlisted_tool === "string") {
+            const pinned = body.capability === undefined ? undefined : parseGatewayCapability(body.capability);
+            await refuseUnlistedMcpTool(host, caller, reference, body.unlisted_tool, pinned, checkTransport);
+            sendJson(response, 200, { instance_id: instance });
+            return;
+          }
           const capability = body.operation === "invoke" ? parseGatewayCapability(body.capability) : undefined;
-          const { context, service } = await authorizeMcpActions(host, caller, home, reference, checkTransport, checkTransport, () => {
+          const { context, service } = await authorizeMcpActions(host, caller, reference, checkTransport, checkTransport, () => {
             if (host.instanceId !== instance || host.lifecycle() !== "running") throw new ActionError("actions.host_closed", "原系统服务已关闭");
           });
           if (body.operation === "discover") { sendJson(response, 200, { instance_id: instance, actions: await service.discover(context) }); return; }
@@ -84,33 +135,41 @@ export async function handleActionGatewayHttp(request: IncomingMessage, response
     await (body.operation === "invoke" ? withCallId(body.call_id as string, serve) : serve());
   } catch (error) { fail(error); }
   finally { disconnected.dispose(); }
-  return true;
 }
 
 function parseGatewayCapability(value: unknown): ActionReference {
   const capability = value as ActionReference | undefined;
   if (!capability || typeof capability !== "object" || Array.isArray(capability)
-    || Object.keys(capability).some(key => !["capability_id", "version", "provider_id"].includes(key))
+    || Object.keys(capability).some(key => !["capability_id", "provider_id"].includes(key))
     || typeof capability.capability_id !== "string" || !capability.capability_id.trim()
-    || !Number.isSafeInteger(capability.version) || capability.version < 1
     || (capability.provider_id !== undefined && (typeof capability.provider_id !== "string" || !capability.provider_id.trim()))) {
     throw new ActionError("actions.input_invalid", "能力引用无效");
   }
   return capability;
 }
 
-function readGatewayBody(request: IncomingMessage): Promise<Record<string, unknown>> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = []; let bytes = 0;
-    request.on("data", (chunk: Buffer) => { bytes += chunk.length; if (bytes <= 16 * 1024 * 1024) chunks.push(chunk); });
-    request.once("error", reject); request.once("aborted", () => reject(new Error("调用已中断")));
-    request.once("end", () => {
-      try {
-        if (bytes > 16 * 1024 * 1024) throw new ActionError("actions.input_invalid", "动作请求超过 16 MiB");
-        const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
-        if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("动作请求必须是对象");
-        resolve(body as Record<string, unknown>);
-      } catch (error) { reject(error instanceof ActionError ? error : new ActionError("actions.input_invalid", "动作请求必须是有效的 JSON 对象")); }
-    });
-  });
+/**
+ * Every operation's largest body, each the size it had as its own address: a plugin package carries its code as base64, so it is
+ * larger than the 8 MiB of code it may hold. Attaching to the account reads no body.
+ */
+const OPERATION_BYTES: Readonly<Record<Exclude<ActionGatewayOperation, "account.connect">, number>> = {
+  discover: 16 * 1024 * 1024, discoverOne: 16 * 1024 * 1024, invoke: 16 * 1024 * 1024, "management.invoke": 16 * 1024 * 1024,
+  "plugin.install": SKILL_LIMITS.packageBytes,
+  "home.snapshot": 64 * 1024, "context.describe": 64 * 1024, "context.tool": 64 * 1024, "context.restore": 64 * 1024, "context.alias": 64 * 1024,
+};
+
+/** The operation a gateway request names in its header, known before any of the body is read; null when it names none the gateway has. */
+export function actionGatewayOperation(request: IncomingMessage): ActionGatewayOperation | null {
+  const value = request.headers[ACTION_GATEWAY_OPERATION_HEADER];
+  return typeof value === "string" && (ACTION_GATEWAY_OPERATIONS as readonly string[]).includes(value) ? value as ActionGatewayOperation : null;
+}
+
+/**
+ * The body of a request for one operation: read as it arrives and refused as too large the moment it passes that operation's size,
+ * then a JSON object that names the same operation. A body written for another operation is refused, whatever the header says.
+ */
+export async function readActionGatewayBody(request: IncomingMessage, operation: Exclude<ActionGatewayOperation, "account.connect">): Promise<Record<string, unknown>> {
+  const body = await readLocalWebBody(request, OPERATION_BYTES[operation]);
+  if (body.operation !== operation) throw new ActionError("actions.input_invalid", "请求内容与内部操作不一致");
+  return body;
 }

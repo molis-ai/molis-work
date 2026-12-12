@@ -1,6 +1,6 @@
 //! A loopback port is an address, not an identity. The server proves knowledge of this Home's
 //! control key without receiving it. A native HTTP client keeps this socket for its actual request.
-use crate::native_language::tr;
+use crate::native_language::{text, words};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use hmac::{Hmac, Mac};
 use serde::Deserialize;
@@ -15,18 +15,13 @@ use std::sync::{
 use std::time::{Duration, Instant};
 
 fn refused_message() -> String {
-    tr(
-        "本地服务身份校验未通过，请稍后重试。",
-        "Couldn’t verify the local service. Please try again.",
-        "ローカルサービスを確認できませんでした。もう一度お試しください。",
-    )
-    .to_string()
+    text(words::APP_COULDNT_VERIFY_LOCAL_SERVICE_PLEASE).to_string()
 }
 const MAX_HEAD: usize = 8192;
 const MAX_BODY: usize = 4096;
 /// Short lease reused only by explicitly allowlisted low-risk UI IPC commands (`S-14`).
 /// Bound to the active port, the Home's current control token digest, and a monotonic invalidation
-/// generation; invalidated immediately on any health failure, port change, Host stop, rollback, or exit.
+/// generation; invalidated immediately on any health failure, port change, Host stop, or exit.
 pub(crate) const LOW_RISK_HEALTH_LEASE: Duration = Duration::from_millis(2500);
 
 #[derive(Clone, Copy, Debug)]
@@ -47,7 +42,7 @@ static LEASE_GENERATION: AtomicU64 = AtomicU64::new(1);
 static HEALTH_LEASE: Mutex<Option<HealthLease>> = Mutex::new(None);
 /// Kept separately from `HEALTH_LEASE` so a transient probe blip during page load does not wipe
 /// the active Host PID to 0 and force destructive hard reloads; cleared only on port change, stop,
-/// rollback, or exit.
+/// or exit.
 static LAST_VERIFIED_PID: Mutex<Option<VerifiedHostPid>> = Mutex::new(None);
 
 #[derive(Deserialize)]
@@ -60,29 +55,52 @@ pub(crate) struct Health {
     pub(crate) active_work: Option<u32>,
 }
 
-/// What a 503 says of itself. Only `upgrading` is read (`upgrade-maintenance.ts` in the Host).
-#[derive(Deserialize)]
-struct Unavailable {
-    status: String,
+/// The token file as it was when last read: its path, device and inode, size, and modification and
+/// change times (B-01). The Host writes the token in place (same inode, same size), so a new token is
+/// told apart by its times; the change time moves on any write too, whatever the modification time says.
+#[derive(Clone, PartialEq, Eq)]
+struct TokenFile {
+    path: std::path::PathBuf,
+    device: u64,
+    inode: u64,
+    length: u64,
+    modified: (i64, i64),
+    changed: (i64, i64),
 }
 
-/// What `/health` proved, once the proof covers these exact bytes.
-pub(crate) enum Answer {
-    Ready(Health),
-    /// This Home's Host, upgrading its data before it starts (upgrade-chain-design §4.2): not
-    /// ready, and not dead either.
-    Upgrading,
-}
+/// The last token read and the file it came from; read again whenever the file is not that file.
+static CONTROL_TOKEN: Mutex<Option<(TokenFile, String)>> = Mutex::new(None);
 
 pub(crate) fn control_token() -> Result<String, String> {
-    let token = std::fs::read_to_string(
-        crate::web_service::molis_work_home().join("config/web-control-token"),
-    )
-    .map_err(|_| refused_message())?;
+    control_token_at(&crate::web_service::molis_work_home().join("config/web-control-token"))
+}
+
+/// This Home's control token. Every call looks at the file (one `stat`) and reads it again only
+/// when it changed: a token the Host writes anew is used from the next call on.
+fn control_token_at(path: &std::path::Path) -> Result<String, String> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = std::fs::metadata(path).map_err(|_| refused_message())?;
+    let file = TokenFile {
+        path: path.to_path_buf(),
+        device: meta.dev(),
+        inode: meta.ino(),
+        length: meta.len(),
+        modified: (meta.mtime(), meta.mtime_nsec()),
+        changed: (meta.ctime(), meta.ctime_nsec()),
+    };
+    let mut slot = CONTROL_TOKEN.lock().map_err(|_| refused_message())?;
+    if let Some((cached, token)) = slot.as_ref() {
+        if *cached == file {
+            return Ok(token.clone());
+        }
+    }
+    *slot = None;
+    let token = std::fs::read_to_string(path).map_err(|_| refused_message())?;
     let token = token.trim();
     if !(32..=512).contains(&token.len()) || token.contains(['\r', '\n', '\0']) {
         return Err(refused_message());
     }
+    *slot = Some((file, token.to_string()));
     Ok(token.into())
 }
 
@@ -222,20 +240,13 @@ pub(crate) fn low_risk_health_fresh() -> bool {
     health().is_ok()
 }
 
+/// `/health` on the active port: this Home's Host, proved ready. Anything else is no answer.
 pub(crate) fn health() -> Result<Health, String> {
-    match answer()? {
-        Answer::Ready(health) => Ok(health),
-        Answer::Upgrading => Err(refused_message()),
-    }
-}
-
-/// `/health` on the fixed port, ready or upgrading. Only the wait for the service tells them apart.
-pub(crate) fn answer() -> Result<Answer, String> {
     answer_at(crate::host_port::port())
 }
 
 /// Bounded `/health` probe on the active port for background quit checks (`<= 400ms` cumulative budget).
-pub(crate) fn answer_with_timeout(total_budget: Duration) -> Result<Answer, String> {
+pub(crate) fn answer_with_timeout(total_budget: Duration) -> Result<Health, String> {
     let deadline = Instant::now() + total_budget;
     let port = crate::host_port::port();
     let generation = LEASE_GENERATION.load(Ordering::Acquire);
@@ -252,19 +263,19 @@ pub(crate) fn answer_with_timeout(total_budget: Duration) -> Result<Answer, Stri
     })();
     if port == crate::host_port::port() {
         match &result {
-            Ok(Answer::Ready(health)) => {
+            Ok(health) => {
                 if let Some(token) = proved_token.as_deref() {
                     record_health_lease(port, token, health.process_id, generation);
                 }
             }
-            Ok(Answer::Upgrading) | Err(_) => invalidate_health_lease(),
+            Err(_) => invalidate_health_lease(),
         }
     }
     result
 }
 
 /// `/health` on a port not yet adopted: the address file's, proved before anything uses it.
-pub(crate) fn answer_at(port: u16) -> Result<Answer, String> {
+pub(crate) fn answer_at(port: u16) -> Result<Health, String> {
     let generation = LEASE_GENERATION.load(Ordering::Acquire);
     let mut proved_token: Option<String> = None;
     let result = (|| {
@@ -278,12 +289,12 @@ pub(crate) fn answer_at(port: u16) -> Result<Answer, String> {
     })();
     if port == crate::host_port::port() {
         match &result {
-            Ok(Answer::Ready(health)) => {
+            Ok(health) => {
                 if let Some(token) = proved_token.as_deref() {
                     record_health_lease(port, token, health.process_id, generation);
                 }
             }
-            Ok(Answer::Upgrading) | Err(_) => invalidate_health_lease(),
+            Err(_) => invalidate_health_lease(),
         }
     }
     result
@@ -294,18 +305,18 @@ pub(crate) fn authenticate(stream: &mut TcpStream, token: &str) -> Result<Health
     let port = crate::host_port::port();
     let generation = LEASE_GENERATION.load(Ordering::Acquire);
     match prove(stream, token, &crate::host_port::host()) {
-        Ok(Answer::Ready(health)) => {
+        Ok(health) => {
             record_health_lease(port, token, health.process_id, generation);
             Ok(health)
         }
-        Ok(Answer::Upgrading) | Err(_) => {
+        Err(_) => {
             invalidate_health_lease();
             Err(refused_message())
         }
     }
 }
 
-fn prove(stream: &mut TcpStream, token: &str, host: &str) -> Result<Answer, String> {
+fn prove(stream: &mut TcpStream, token: &str, host: &str) -> Result<Health, String> {
     prove_until(
         stream,
         token,
@@ -319,7 +330,7 @@ fn prove_until(
     token: &str,
     host: &str,
     deadline: Instant,
-) -> Result<Answer, String> {
+) -> Result<Health, String> {
     let remaining = deadline.saturating_duration_since(Instant::now());
     if remaining.is_zero() {
         return Err(refused_message());
@@ -389,8 +400,32 @@ fn read_exact_until(
     Some(())
 }
 
+/// Reads what is there (at least one byte) into `buf`, refreshing the read timeout first as
+/// `read_exact_until` does.
+fn read_some_until(
+    stream: &mut impl DeadlineRead,
+    buf: &mut [u8],
+    deadline: Option<Instant>,
+) -> Option<usize> {
+    loop {
+        if let Some(limit) = deadline {
+            let remaining = limit.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return None;
+            }
+            stream.set_deadline_timeout(remaining).ok()?;
+        }
+        match stream.read(buf) {
+            Ok(0) => return None,
+            Ok(n) => return Some(n),
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return None,
+        }
+    }
+}
+
 #[cfg(test)]
-fn verify_response(stream: &mut impl DeadlineRead, token: &str, challenge: &str) -> Option<Answer> {
+fn verify_response(stream: &mut impl DeadlineRead, token: &str, challenge: &str) -> Option<Health> {
     verify_response_until(stream, token, challenge, None)
 }
 
@@ -399,25 +434,32 @@ fn verify_response_until(
     token: &str,
     challenge: &str,
     deadline: Option<Instant>,
-) -> Option<Answer> {
-    let mut head = Vec::new();
-    while !head.ends_with(b"\r\n\r\n") {
-        if head.len() == MAX_HEAD || deadline.is_some_and(|limit| Instant::now() >= limit) {
+) -> Option<Health> {
+    // Read in blocks, not a byte at a time (B-01). Nothing the Host sends after the response is
+    // read: it sends nothing more on this socket before the next request, and a response with more
+    // bytes than its head and body is refused.
+    let mut raw = Vec::new();
+    let mut block = [0_u8; 1024];
+    let head_end = loop {
+        if let Some(position) = raw.windows(4).position(|window| window == b"\r\n\r\n") {
+            break position + 4;
+        }
+        if raw.len() >= MAX_HEAD || deadline.is_some_and(|limit| Instant::now() >= limit) {
             return None;
         }
-        let mut byte = [0];
-        read_exact_until(stream, &mut byte, deadline)?;
-        head.push(byte[0]);
-    }
-    let head = std::str::from_utf8(&head).ok()?;
-    let mut lines = head.split("\r\n");
-    // The two lines the Host's Node server writes: ready, and the listener that answers while the
-    // Home upgrades.
-    let ready = match lines.next()? {
-        "HTTP/1.1 200 OK" => true,
-        "HTTP/1.1 503 Service Unavailable" => false,
-        _ => return None,
+        let read = read_some_until(stream, &mut block, deadline)?;
+        raw.extend_from_slice(&block[..read]);
     };
+    if head_end > MAX_HEAD {
+        return None;
+    }
+    let early_body = raw.split_off(head_end);
+    let head = std::str::from_utf8(&raw).ok()?;
+    let mut lines = head.split("\r\n");
+    // Only a ready Host is an answer. A 503 (still starting) is no answer, the same as silence.
+    if lines.next()? != "HTTP/1.1 200 OK" {
+        return None;
+    }
     let mut length = None;
     let mut proof = None;
     for line in lines.filter(|line| !line.is_empty()) {
@@ -437,19 +479,20 @@ fn verify_response_until(
         }
     }
     let length = length.filter(|length| *length <= MAX_BODY)?;
-    let mut body = vec![0; length];
-    read_exact_until(stream, &mut body, deadline)?;
+    if early_body.len() > length {
+        return None;
+    }
+    let mut body = early_body;
+    let have = body.len();
+    body.resize(length, 0);
+    read_exact_until(stream, &mut body[have..], deadline)?;
     let mut mac = Hmac::<Sha256>::new_from_slice(token.as_bytes()).ok()?;
     mac.update(challenge.as_bytes());
     mac.update(b"\n");
     mac.update(&body);
     mac.verify_slice(&proof?).ok()?;
-    if ready {
-        let health: Health = serde_json::from_slice(&body).ok()?;
-        return (health.status == "ok").then_some(Answer::Ready(health));
-    }
-    let unavailable: Unavailable = serde_json::from_slice(&body).ok()?;
-    (unavailable.status == "upgrading").then_some(Answer::Upgrading)
+    let health: Health = serde_json::from_slice(&body).ok()?;
+    (health.status == "ok").then_some(health)
 }
 
 #[cfg(test)]
@@ -462,10 +505,9 @@ mod tests {
     const KEY: &str = "desktop-identity-fixture-control-key";
     const BODY: &str = r#"{"status":"ok","desktop_tui":true}"#;
     const READY: &str = "HTTP/1.1 200 OK";
-    /// The status line and the fields the Host's maintenance listener writes.
+    /// What the Host writes while it is still starting: signed by this Home, and still no answer.
     const UNAVAILABLE: &str = "HTTP/1.1 503 Service Unavailable";
-    const UPGRADING: &str = r#"{"status":"upgrading","process_id":7,"service_process_id":7,
-        "upgrade":{"done":1,"total":3,"started_at":1794100000000}}"#;
+    const STARTING: &str = r#"{"status":"starting","process_id":7,"service_process_id":7}"#;
     fn response(challenge: &str, key: &str, body: &str) -> String {
         signed(READY, challenge, key, body)
     }
@@ -485,7 +527,7 @@ mod tests {
     fn sys14_rejects_false_replayed_tampered_and_malformed_services() {
         let valid = response("fresh", KEY, BODY);
         match verify_response(&mut Cursor::new(&valid), KEY, "fresh") {
-            Some(Answer::Ready(health)) => assert!(health.desktop_tui),
+            Some(health) => assert!(health.desktop_tui),
             _ => panic!("this Home's ready service is ready"),
         }
         for fake in [
@@ -503,12 +545,83 @@ mod tests {
                 .into(),
             response("fresh", KEY, r#"{"status":"starting","desktop_tui":true}"#),
             response("fresh", KEY, r#"{"text":"status ok desktop_tui true"}"#),
+            signed(UNAVAILABLE, "fresh", KEY, STARTING),
+            signed(UNAVAILABLE, "fresh", KEY, BODY),
         ] {
             assert!(verify_response(&mut Cursor::new(fake), KEY, "fresh").is_none());
         }
         assert!(
             verify_response(&mut Cursor::new("x".repeat(MAX_HEAD + 1)), KEY, "fresh").is_none()
         );
+    }
+
+    /// A peer that hands over its bytes one at a time.
+    struct Drip(Cursor<Vec<u8>>);
+    impl Read for Drip {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let end = buf.len().min(1);
+            self.0.read(&mut buf[..end])
+        }
+    }
+    impl DeadlineRead for Drip {
+        fn set_deadline_timeout(&mut self, _timeout: Duration) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn b01_the_answer_is_read_in_blocks_however_it_arrives_and_nothing_past_it_is_taken() {
+        let valid = response("fresh", KEY, BODY);
+        assert!(verify_response(
+            &mut Drip(Cursor::new(valid.clone().into_bytes())),
+            KEY,
+            "fresh"
+        )
+        .is_some());
+        let mut extra = valid.clone();
+        extra.push_str("HTTP/1.1 200 OK\r\n");
+        assert!(
+            verify_response(&mut Cursor::new(extra), KEY, "fresh").is_none(),
+            "bytes past the proven answer are refused, not read as the next one"
+        );
+        let short = &valid[..valid.len() - 1];
+        assert!(verify_response(&mut Cursor::new(short), KEY, "fresh").is_none());
+    }
+
+    #[test]
+    fn b01_the_control_token_is_read_again_only_when_its_file_changed() {
+        let dir = std::env::temp_dir().join(format!(
+            "molis-token-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("web-control-token");
+        let first = "a".repeat(43);
+        std::fs::write(&path, format!("{first}\n")).unwrap();
+        assert_eq!(control_token_at(&path).unwrap(), first);
+        assert_eq!(control_token_at(&path).unwrap(), first);
+        // The Host writes a new token in place (`resolveWebControlToken`): same file, same size.
+        let second = "b".repeat(43);
+        std::fs::write(&path, format!("{second}\n")).unwrap();
+        assert_eq!(control_token_at(&path).unwrap(), second);
+        // A new file moved over the old one is seen too.
+        let third = "c".repeat(43);
+        let staged = dir.join("staged");
+        std::fs::write(&staged, &third).unwrap();
+        std::fs::rename(&staged, &path).unwrap();
+        assert_eq!(control_token_at(&path).unwrap(), third);
+        std::fs::write(&path, "short").unwrap();
+        assert!(
+            control_token_at(&path).is_err(),
+            "a token that is not one is refused"
+        );
+        std::fs::remove_file(&path).unwrap();
+        assert!(control_token_at(&path).is_err(), "no file, no token");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -559,30 +672,7 @@ mod tests {
     }
 
     #[test]
-    fn upg19_an_upgrading_host_counts_only_with_this_homes_proof() {
-        let upgrading = signed(UNAVAILABLE, "fresh", KEY, UPGRADING);
-        match verify_response(&mut Cursor::new(&upgrading), KEY, "fresh") {
-            Some(Answer::Upgrading) => {}
-            _ => panic!("this Home's Host, upgrading, says so"),
-        }
-        for fake in [
-            signed(UNAVAILABLE, "old", KEY, UPGRADING),
-            signed(UNAVAILABLE, "fresh", "another-home", UPGRADING),
-            upgrading.replace("x-molis-work-proof", "x-ignored"),
-            upgrading.replace("\"upgrading\"", "\"upgraded\""),
-            signed("HTTP/1.1 503 Unavailable", "fresh", KEY, UPGRADING),
-            signed("HTTP/1.1 502 Bad Gateway", "fresh", KEY, UPGRADING),
-            signed(READY, "fresh", KEY, UPGRADING),
-            signed(UNAVAILABLE, "fresh", KEY, r#"{"status":"starting"}"#),
-            signed(UNAVAILABLE, "fresh", KEY, BODY),
-            signed(UNAVAILABLE, "fresh", KEY, r#"{"text":"status upgrading"}"#),
-        ] {
-            assert!(verify_response(&mut Cursor::new(fake), KEY, "fresh").is_none());
-        }
-    }
-
-    #[test]
-    fn upg19_no_native_payload_goes_to_a_host_that_is_upgrading() {
+    fn sys14_no_native_payload_goes_to_a_host_that_is_still_starting() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let server = thread::spawn(move || {
@@ -597,11 +687,12 @@ mod tests {
             }
             let challenge = request.split("challenge=").nth(1).unwrap();
             let challenge = challenge.split(' ').next().unwrap();
-            let answer = signed(UNAVAILABLE, challenge, KEY, UPGRADING);
+            let answer = signed(UNAVAILABLE, challenge, KEY, STARTING);
             socket.write_all(answer.as_bytes()).unwrap();
+            // The desktop stops at the status line and closes: a clean end or a reset, never a payload.
             let mut payload = String::new();
-            reader.read_line(&mut payload).unwrap();
-            assert_eq!(payload, "");
+            let read = reader.read_line(&mut payload);
+            assert!(read.is_err() || payload.is_empty(), "{payload:?}");
         });
         let mut client = TcpStream::connect(address).unwrap();
         assert!(authenticate(&mut client, KEY).is_err());
@@ -730,7 +821,7 @@ mod tests {
             r#"{"status":"ok","desktop_tui":true,"process_id":99,"active_work":3}"#,
         );
         match verify_response(&mut Cursor::new(&with_active), KEY, "fresh") {
-            Some(Answer::Ready(health)) => {
+            Some(health) => {
                 assert_eq!(health.process_id, Some(99));
                 assert_eq!(health.active_work, Some(3));
             }

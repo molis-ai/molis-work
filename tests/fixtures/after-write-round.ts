@@ -8,6 +8,7 @@ import type { AgentReviewRequest, AgentWriteChecker } from "@molis-ai/molis-work
 import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { sameProjectBoards } from "./board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./test-permissions.js";
 
 export type Turn = { readonly tool: string; readonly input: Readonly<Record<string, unknown>>; readonly id?: string } | { readonly text: string };
 export const write = (path: string, text: string, id?: string): Turn => ({ tool: "write", input: { path, text }, ...(id ? { id } : {}) });
@@ -19,8 +20,8 @@ const until = async <T>(read: () => T | Promise<T>, what: string, limit = 400): 
   throw new Error(`not reached: ${what}`);
 };
 
-/** A checker as the person saves it, with the defaults the store keeps. */
-export const kept = (checker: AgentWriteChecker): Required<AgentWriteChecker> => ({ cwd: ".", timeout_ms: 30_000, ...checker });
+/** A checker as the person saves it, with the working directory the store keeps. */
+export const kept = (checker: AgentWriteChecker) => ({ cwd: ".", ...checker });
 
 export async function afterWriteRound(t: TestContext, setup: { readonly checkers?: readonly AgentWriteChecker[]; readonly turns: readonly Turn[];
   /** The round's own check before anything leaves for it (its plugin instance, its Character), as the Host gives it to `start`; absent, nothing is checked. */
@@ -45,9 +46,9 @@ export async function afterWriteRound(t: TestContext, setup: { readonly checkers
     emit("message_stop", {});
     return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
   });
-  const queue = new AgentReviewQueue();
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
   let authorized = true;
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "molis.after-write.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "molis.after-write.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "test" }), resolveCredential: () => "test-only",
     checks: { workspaceAt: async (projectId, path) => authorized && projectId === OWNER.project_id && path === project ? "app" : undefined } });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
@@ -77,7 +78,7 @@ export async function afterWriteRound(t: TestContext, setup: { readonly checkers
     pending: (kind: AgentReviewRequest["document"]["kind"], seen: ReadonlySet<string> = new Set()) =>
       until(() => queue.list(OWNER.project_id, "pending").find(row => row.document.kind === kind && !seen.has(row.review_id)), `a pending ${kind} review`),
     pendingNow: () => queue.list(OWNER.project_id, "pending"),
-    approve: (review: AgentReviewRequest, remember?: "session") => queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "user", ...(remember ? { remember } : {}) }),
+    approve: (review: AgentReviewRequest, remember?: "permanent") => queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "user", ...(remember ? { remember } : {}) }),
     reject: (review: AgentReviewRequest) => queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "reject", actor_id: "user" }),
     ended: (ref: Parameters<typeof adapter.read>[0]) => until(async () => { const view = await adapter.read(ref); return ["completed", "failed", "stopped", "cancelled"].includes(view.phase) ? view : null; }, "the round's end"),
     until,

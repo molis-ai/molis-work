@@ -1,3 +1,4 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { existsSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -11,10 +12,8 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import {
   ActionError,
   bindActionHandler,
-  bindSearchEntriesHandler,
   defineSearchEntriesAction,
   defineSubjectContextAction,
-  searchEntriesPage,
   subjectContext,
   type ActionAudience,
   type ActionAvailability,
@@ -22,14 +21,15 @@ import {
   type SearchEntry,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SEARCH_PROVIDER_ID, searchActions } from "@molis-ai/molis-work-contracts/services/search";
-import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
-import { acquireStorageOwner, homeSqlitePath, openTextSearchIndex } from "@molis-ai/molis-work-storage";
+import { searchEntriesPage, bindSearchEntriesHandler, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
+import { acquireStorageOwner, homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
-import { SearchService } from "@molis-ai/molis-work-service-search";
+import { SearchService, openTextSearchIndex } from "@molis-ai/molis-work-service-search";
 import { TODO_ACTION_PERMISSIONS, createTodoActionHandlers, todoActions, todoManifest, ownTodoStores } from "@molis-ai/molis-work-plugin-todo";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { serveTestHost, type TestHostServer } from "./fixtures/test-home.js";
+import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
 
 /** `refuse`: the object is still listed, but its reader will not hand it over now (a locked document, a version kept only as a file reference). */
 type Note = { id: string; title: string; body: string; version: number; secret?: boolean; refuse?: { code: string; text: string } | Error };
@@ -47,10 +47,10 @@ interface Source {
 }
 
 const kinds = [{ kind: "note", title: "笔记", surface: "notes" }];
-const entries = defineSearchEntriesAction("notes.search.entries", 1, kinds, "笔记", ["notes:read"]);
-const reader = defineSubjectContextAction("notes.subject.read", 1, "note", "笔记", ["notes:read"]);
+const entries = defineSearchEntriesAction("notes.search.entries", kinds, "笔记", ["notes:read"]);
+const reader = defineSubjectContextAction("notes.subject.read", "note", "笔记", ["notes:read"]);
 const personalKinds = [{ kind: "memo", title: "备忘", surface: "memos" }];
-const personalEntries = defineSearchEntriesAction("memos.search.entries", 1, personalKinds, "备忘", ["memos:read"], "home");
+const personalEntries = defineSearchEntriesAction("memos.search.entries", personalKinds, "备忘", ["memos:read"], "home");
 
 function source(notes: Note[] = []): Source {
   return { notes: new Map(notes.map(note => [note.id, note])), lists: 0, reads: 0, fail: false, availability: { available: true } };
@@ -58,9 +58,9 @@ function source(notes: Note[] = []): Source {
 function register(service: ActionService, state: Source, provider: { provider_id: string; project_id?: string; plugin_id?: string },
   capabilities: { entries?: string; reader?: string } = {}) {
   // A second provider in the same project needs its own capability ids: the registry holds one provider per (id, version, project).
-  const listed = capabilities.entries ? defineSearchEntriesAction(capabilities.entries, 1, kinds, "笔记", ["notes:read"]) : entries;
+  const listed = capabilities.entries ? defineSearchEntriesAction(capabilities.entries, kinds, "笔记", ["notes:read"]) : entries;
   const ownEntries = { ...listed, action: { ...listed.action, search_source: { ...listed.action.search_source!, refresh: {} } } };
-  const ownReader = capabilities.reader ? defineSubjectContextAction(capabilities.reader, 1, "note", "笔记", ["notes:read"]) : reader;
+  const ownReader = capabilities.reader ? defineSubjectContextAction(capabilities.reader, "note", "笔记", ["notes:read"]) : reader;
   // RAC-2738: the spread comes after the default, so a caller that passes `plugin_id: undefined` explicitly overrides `"notes"` with
   // undefined instead of keeping it. That is how the tests write a provider without its own plugin id, and why the discarded reader's
   // `where` falls back to the provider id. Not a bug — keep this order if the helper changes.
@@ -100,13 +100,18 @@ function registerPersonal(service: ActionService, memos: Note[]) {
 
 const owner = (project_id: string | null): ActionCallContext => ({ actor_id: "web-user", project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:read", "memos:read", "todo:read", "search:read"] });
 
-async function fixture(t: import("node:test").TestContext, options: { clock?: () => number; personalSpace?: string; onError?: (error: unknown, where: string) => void } = {}) {
+async function fixture(t: import("node:test").TestContext, options: { beforeIndexer?: () => Promise<void>; canBackgroundRefresh?: () => boolean; background?: (run: () => Promise<void>) => Promise<void>; clock?: () => number; personalSpace?: typeof PERSONAL_SPACE_PROJECT_ID; projectTitles?: Record<string, string>; onError?: (error: unknown, where: string) => void } = {}) {
   const home = await mkdtemp(join(tmpdir(), "system-search-"));
-  const actions = new ActionService();
+  // The kernel's dispatch alone: an enabled plugin in its own space reaches another provider's action by default (113 P 0a, PW-6).
+  const actions = new ActionService(undefined, { pluginPermits: permitsInOneSpace });
   let now = 1_000_000;
   let index = openTextSearchIndex({ homeDirectory: home });
   const make = () => new SearchService({ index, clock: options.clock ?? (() => now), budgetMs: 5_000, refreshDelayMs: 5,
-    indexer: async project_id => ({ client: actions, caller: owner(project_id) }), personalSpace: options.personalSpace, ...(options.onError ? { onError: options.onError } : {}) });
+    canBackgroundRefresh: options.canBackgroundRefresh, background: options.background,
+    indexer: async project_id => {
+      if (options.beforeIndexer) await options.beforeIndexer();
+      return { client: actions, caller: owner(project_id) };
+    }, personalSpace: options.personalSpace, projects: async () => Object.entries(options.projectTitles ?? {}).map(([project_id, title]) => ({ project_id, title, open: true })), ...(options.onError ? { onError: options.onError } : {}) });
   let search = make();
   t.after(async () => { await search.close(); index.close(); await rm(home, { recursive: true, force: true }); });
   return {
@@ -129,6 +134,21 @@ async function fixture(t: import("node:test").TestContext, options: { clock?: ()
 const ask = (f: { actions: ActionService; search: SearchService }, caller: ActionCallContext, query: string, extra: Record<string, unknown> = {}) =>
   f.search.query({ client: f.actions, caller }, { query, ...extra });
 const ids = (response: { hits: Array<{ subject: { id: string } }> }) => response.hits.map(hit => hit.subject.id).sort();
+
+test("SLIM-20-L1d exact search returns every matching document and matches past the former body cutoff", async t => {
+  const f = await fixture(t);
+  const notes = Array.from({ length: 407 }, (_, index) => ({
+    id: `n${index}`, title: "inventory", version: 1, body: index === 406 ? "stock ".repeat(6000) + "amberquartz" : "stock",
+  }));
+  register(f.actions, source(notes), { provider_id: "inventory", project_id: "a" });
+  const page = await ask(f, owner("a"), "inventory", { limit: 400 });
+  assert.equal(page.hits.length, 400);
+  assert.ok(page.next_cursor);
+  const rest = await ask(f, owner("a"), "inventory", { limit: 400, cursor: page.next_cursor });
+  assert.equal(rest.next_cursor, null);
+  assert.deepEqual([...ids(page), ...ids(rest)].sort(), notes.map(row => row.id).sort());
+  assert.deepEqual(ids(await ask(f, owner("a"), "amberquartz")), ["n406"]);
+});
 
 test("X1-08 search relists an unversioned source and a source without refresh participation on every open", async t => {
   for (const versioned of [true, false]) {
@@ -171,9 +191,10 @@ test("QEA-12 a cancelled query does not cancel the shared index or duplicate the
 });
 
 test("QEA-11 opening personal-space results preserves the original caller's cancellation", async t => {
-  const f = await fixture(t, { personalSpace: "personal-space" });
-  register(f.actions, source([{ id: "one", title: "quartz", body: "quartz body", version: 1 }]), { provider_id: "personal-notes", project_id: "personal-space" });
-  const hit = (await ask(f, owner("personal-space"), "quartz")).hits[0]!;
+  const f = await fixture(t, { personalSpace: PERSONAL_SPACE_PROJECT_ID });
+  register(f.actions, source([{ id: "one", title: "quartz", body: "quartz body", version: 1 }]), { provider_id: "personal-notes", project_id: PERSONAL_SPACE_PROJECT_ID });
+  const hit = (await ask(f, owner(PERSONAL_SPACE_PROJECT_ID), "quartz")).hits[0]!;
+  assert.deepEqual(hit.partition_label, { kind: "personal", partition_id: PERSONAL_SPACE_PROJECT_ID });
   const entered = Promise.withResolvers<void>(), released = Promise.withResolvers<void>();
   const abort = new AbortController(), reason = new ActionError("actions.cancelled", "open abandoned");
   const invoke = f.actions.invoke.bind(f.actions);
@@ -190,7 +211,7 @@ test("QEA-11 opening personal-space results preserves the original caller's canc
 /** Every document the index holds for one project, with its text: the catalog's pages, each entry read back whole by its key. */
 function indexedDocuments(index: ReturnType<typeof openTextSearchIndex>, project: string) {
   const rows: NonNullable<ReturnType<typeof index.document>>[] = [];
-  for (let cursor: string | null = "0"; cursor !== null;) {
+  for (let cursor: string | null | undefined; cursor !== null;) {
     const page = index.catalog(project, cursor);
     for (const entry of page.entries) { const row = index.document(entry.source_key, entry.kind, entry.object_id); if (row) rows.push(row); }
     cursor = page.next_cursor;
@@ -230,14 +251,14 @@ test("search source protocol rejects declarations that do not honor the canonica
   const loose = { ...entries, action: { ...entries.action, output_schema: { type: "object" } } };
   assert.match(inspectActionDeclarations([loose], undefined).join(), /搜索来源协议/);
   // A source may be narrower than the default, never closed to the local person who builds the index.
-  const localOnly = defineSearchEntriesAction("notes.local.search.entries", 1, [{ kind: "note", title: "笔记", surface: "notes" }], "本机笔记", ["notes:read"], "project", ["user"]);
+  const localOnly = defineSearchEntriesAction("notes.local.search.entries", [{ kind: "note", title: "笔记", surface: "notes" }], "本机笔记", ["notes:read"], "project", ["user"]);
   assert.deepEqual(localOnly.action.audiences, ["user"]);
   assert.deepEqual(inspectActionDeclarations([localOnly], undefined), []);
   const agentOnly = { ...entries, action: { ...entries.action, audiences: ["agent", "mcp"] } };
   assert.match(inspectActionDeclarations([agentOnly], undefined).join(), /搜索来源协议/);
-  const page = searchEntriesPage([3, 1, 2].map(n => ({ subject: { kind: "note", id: `n${n}` }, revision: "1", title: "", summary: "", updated_at: null, content: "summary" as const, open: null })), { cursor: null, limit: 2 });
+  const page = searchEntriesPage([3, 1, 2].map(n => ({ subject: { kind: "note", id: `n${n}` }, revision: "1", title: "", summary: "", updated_at: null, content: "summary" as const, open: null })), { cursor: null, limit: 2 }, "fixture");
   assert.deepEqual(page.entries.map(entry => entry.subject.id), ["n1", "n2"]);
-  const rest = searchEntriesPage([3, 1, 2].map(n => ({ subject: { kind: "note", id: `n${n}` }, revision: "1", title: "", summary: "", updated_at: null, content: "summary" as const, open: null })), { cursor: page.next_cursor, limit: 2 });
+  const rest = searchEntriesPage([3, 1, 2].map(n => ({ subject: { kind: "note", id: `n${n}` }, revision: "1", title: "", summary: "", updated_at: null, content: "summary" as const, open: null })), { cursor: page.next_cursor, limit: 2 }, "fixture");
   assert.deepEqual(rest.entries.map(entry => entry.subject.id), ["n3"]);
   assert.equal(rest.next_cursor, null);
   assert.equal(rest.collection_revision, page.collection_revision);
@@ -292,11 +313,14 @@ test("create, change and delete are reflected after the owner's command settles,
 });
 
 test("project, personal and grant scopes: nothing leaks to a caller who cannot read the source", async t => {
-  const f = await fixture(t);
+  const f = await fixture(t, { projectTitles: { a: "甲项目", b: "乙项目" } });
   register(f.actions, source([{ id: "a1", title: "A 项目合同", body: "甲方付款条款", version: 1 }]), { provider_id: "notes", project_id: "a" });
   register(f.actions, source([{ id: "b1", title: "B 项目合同", body: "乙方付款条款", version: 1 }]), { provider_id: "notes", project_id: "b" });
   registerPersonal(f.actions, [{ id: "m1", title: "个人备忘：付款", body: "记得付款", version: 1 }]);
-  assert.deepEqual(ids(await ask(f, owner("a"), "付款")), ["a1", "m1"]);
+  const visible = await ask(f, owner("a"), "付款");
+  assert.deepEqual(ids(visible), ["a1", "m1"]);
+  assert.deepEqual(visible.hits.find(hit => hit.subject.id === "a1")!.partition_label, { kind: "project", partition_id: "a", title: "甲项目" });
+  assert.equal(visible.hits.find(hit => hit.subject.id === "m1")!.partition_label, null);
   assert.deepEqual(ids(await ask(f, owner("b"), "付款")), ["b1", "m1"]);
   assert.deepEqual(ids(await ask(f, owner("a"), "付款", { scope: "project" })), ["a1"]);
   assert.deepEqual(ids(await ask(f, owner("a"), "付款", { scope: "personal" })), ["m1"]);
@@ -304,19 +328,39 @@ test("project, personal and grant scopes: nothing leaks to a caller who cannot r
   await assert.rejects(ask(f, owner(null), "付款", { scope: "project" }), (error: { code?: string }) => error.code === "actions.project_required");
   // An external client granted only the personal source sees only it; the project's notes stay invisible.
   const client: ActionCallContext = { actor_id: "mcp-client", project_id: "a", audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp-client" }, permissions: ["memos:read", "search:read"],
-    allowed_actions: [{ capability_id: personalEntries.capability_id, version: 1, provider_id: "memos" }] };
+    allowed_actions: [{ capability_id: personalEntries.capability_id, provider_id: "memos" }] };
   assert.deepEqual(ids(await ask(f, client, "付款")), ["m1"]);
   // Granted the listing but not the reader: titles and summaries only, never reader-provided body text.
-  const listingOnly: ActionCallContext = { ...client, permissions: ["notes:read", "search:read"], allowed_actions: [{ capability_id: entries.capability_id, version: 1, provider_id: "notes" }] };
+  const listingOnly: ActionCallContext = { ...client, permissions: ["notes:read", "search:read"], allowed_actions: [{ capability_id: entries.capability_id, provider_id: "notes" }] };
   assert.deepEqual(ids(await ask(f, listingOnly, "甲方")), []);
   assert.deepEqual(ids(await ask(f, listingOnly, "合同")), []);
-  const withReader: ActionCallContext = { ...listingOnly, allowed_actions: [...listingOnly.allowed_actions!, { capability_id: reader.capability_id, version: reader.version, provider_id: "notes" }] };
+  const withReader: ActionCallContext = { ...listingOnly, allowed_actions: [...listingOnly.allowed_actions!, { capability_id: reader.capability_id, provider_id: "notes" }] };
   assert.deepEqual(ids(await ask(f, withReader, "甲方")), ["a1"]);
   // Opening checks the same authority again.
   const hit = (await ask(f, owner("a"), "甲方")).hits[0]!;
   assert.equal((await f.search.open({ client: f.actions, caller: withReader }, { hit_id: hit.hit_id })).state, "ok");
   assert.equal((await f.search.open({ client: f.actions, caller: client }, { hit_id: hit.hit_id })).state, "unavailable");
-  assert.equal((await f.search.open({ client: f.actions, caller: owner("b") }, { hit_id: hit.hit_id })).state, "unavailable");
+  // Another project's hit opens for the person acting directly (BLIND-21), never for a client of that project.
+  assert.equal((await f.search.open({ client: f.actions, caller: owner("b") }, { hit_id: hit.hit_id })).state, "ok");
+  assert.equal((await f.search.open({ client: f.actions, caller: { ...client, project_id: "b" } }, { hit_id: hit.hit_id })).state, "unavailable");
+});
+
+test("a plugin searches and opens only its own space: no Home-wide personal content and no other project, whatever scope it asks for", async t => {
+  // Batch 113 P3: a project plugin reaches Home actions only as far as the space it runs in.
+  const f = await fixture(t);
+  register(f.actions, source([{ id: "a1", title: "A 项目合同", body: "甲方付款条款", version: 1 }]), { provider_id: "notes", project_id: "a" });
+  register(f.actions, source([{ id: "b1", title: "B 项目合同", body: "乙方付款条款", version: 1 }]), { provider_id: "notes", project_id: "b" });
+  registerPersonal(f.actions, [{ id: "m1", title: "个人备忘：付款", body: "记得付款", version: 1 }]);
+  const plugin: ActionCallContext = { actor_id: "plugin:probe", project_id: "a", audience: "plugin", principal: { kind: "plugin", plugin_uuid: "0c4b7a52-3a51-4f0b-9a3e-1d9f1b6b7c11" },
+    permissions: ["notes:read", "memos:read", "search:read"] };
+  assert.deepEqual(ids(await ask(f, plugin, "付款")), ["a1"]);
+  assert.deepEqual(ids(await ask(f, plugin, "付款", { scope: "all" })), ["a1"]);
+  assert.deepEqual(ids(await ask(f, plugin, "付款", { scope: "personal" })), []);
+  assert.deepEqual(ids(await ask(f, { ...plugin, project_id: null }, "付款")), [], "a plugin with no space finds nothing");
+  const memo = (await ask(f, owner("a"), "备忘")).hits[0]!, other = (await ask(f, owner("b"), "乙方")).hits[0]!, own = (await ask(f, owner("a"), "甲方")).hits[0]!;
+  assert.equal((await f.search.open({ client: f.actions, caller: plugin }, { hit_id: memo.hit_id })).state, "unavailable");
+  assert.equal((await f.search.open({ client: f.actions, caller: plugin }, { hit_id: other.hit_id })).state, "unavailable");
+  assert.equal((await f.search.open({ client: f.actions, caller: plugin }, { hit_id: own.hit_id })).state, "ok");
 });
 
 test("a source revoked while the query waits for the index answers nothing from that query", async t => {
@@ -328,7 +372,7 @@ test("a source revoked while the query waits for the index answers nothing from 
   const listed = new Promise<void>(resolve => { listing = resolve; });
   notes.hold = new Promise<void>(resolve => { release = resolve; });
   notes.onList = listing;
-  const granted = [{ capability_id: entries.capability_id, version: 1, provider_id: "notes" }, { capability_id: reader.capability_id, version: reader.version, provider_id: "notes" }];
+  const granted = [{ capability_id: entries.capability_id, provider_id: "notes" }, { capability_id: reader.capability_id, provider_id: "notes" }];
   const client: ActionCallContext = { actor_id: "mcp-client", project_id: "a", audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp-client" }, permissions: ["notes:read", "search:read"], allowed_actions: granted };
   const pending = ask(f, client, "合同");
   await listed;
@@ -744,10 +788,13 @@ test("RAC-2370 restart keeps the index; a missing, corrupt or wrong-version cach
   assert.deepEqual(ids(await ask(f, owner("a"), "甲乙丙", { limit: 50 })), before);
 });
 
-test("pages through results with a cursor bound to the query", async t => {
+test("SLIM-20-L1-cursor search continuations bind the original caller and query", async t => {
   const f = await fixture(t);
   register(f.actions, source(Array.from({ length: 7 }, (_, index) => ({ id: `p${index}`, title: `分页 ${index}`, body: "同样的词", version: 1 }))), { provider_id: "notes-a", project_id: "a" });
   const one = await ask(f, owner("a"), "同样", { limit: 3 });
+  assert.ok(one.next_cursor);
+  await assert.rejects(ask(f, { ...owner("a"), actor_id: "second-person" }, "同样", { cursor: one.next_cursor }), { code: "actions.input_invalid" });
+  await assert.rejects(ask(f, owner("a"), "同样", { cursor: one.next_cursor + "x" }), { code: "actions.input_invalid" });
   const two = await ask(f, owner("a"), "同样", { limit: 3, cursor: one.next_cursor });
   const three = await ask(f, owner("a"), "同样", { limit: 3, cursor: two.next_cursor });
   assert.equal(three.next_cursor, null);
@@ -763,7 +810,7 @@ const retiredToken = { type: "string", minLength: 1, maxLength: 64, pattern: "^[
 const retiredOpen = { anyOf: [{ type: "null" }, { type: "object", properties: { surface: retiredToken, id: { type: "string", minLength: 1 } }, required: ["surface", "id"] }] };
 const retiredHit = { type: "object", properties: { subject: subjectSchema, revision: { type: "string", minLength: 1, maxLength: 200 }, title: { type: "string", maxLength: 1000 }, snippet: { type: "string", maxLength: 1000 },
   updated_at: { type: ["string", "null"] }, open: retiredOpen }, required: ["subject", "revision", "title", "snippet", "updated_at", "open"] };
-const retiredQuery = { capability_id: "memos.search.query", version: 1, operation: "query" as const, action: {
+const retiredQuery = { capability_id: "memos.search.query", operation: "query" as const, action: {
   title: "备忘按需", description: "在备忘按需的原数据中按需搜索；结果不写入系统索引。", kind: "query" as const, effect: "read" as const, scope: "home" as const, scheduling: "concurrent" as const,
   audiences: ["user", "agent", "workflow", "mcp", "plugin"] as ActionAudience[], permissions: ["memos:read"], subject_kinds: ["memo"], search_source: { kinds: personalKinds },
   input_type: "molis.search.query.request.v1", output_type: "molis.search.query.hits.v1",
@@ -774,7 +821,7 @@ test("a declaration of the retired on-demand source protocol is refused, and can
   const f = await fixture(t);
   assert.match(inspectActionDeclarations([retiredQuery], undefined).join(), /搜索来源协议/, "the old declaration no longer passes as a source");
   assert.throws(() => f.actions.registerProvider({ provider: { provider_id: "memos", plugin_id: "memos", title: "备忘插件", kind: "plugin" }, definitions: [retiredQuery],
-    handlers: [{ capability_id: retiredQuery.capability_id, version: 1, handle: () => ({ hits: [] }) }] }), /搜索来源协议/);
+    handlers: [{ capability_id: retiredQuery.capability_id, handle: () => ({ hits: [] }) }] }), /搜索来源协议/);
 });
 
 test("an action shaped like the retired query source is an ordinary action: the search lists the owner's entries and never calls it", async t => {
@@ -784,7 +831,7 @@ test("an action shaped like the retired query source is an ordinary action: the 
   f.actions.registerProvider({ provider: { provider_id: "memos", plugin_id: "memos", title: "备忘插件", kind: "plugin" }, definitions: [personalEntries, { ...retiredQuery, action: ordinary }],
     handlers: [
       bindSearchEntriesHandler(personalEntries, () => [{ subject: { kind: "memo", id: "listed" }, revision: "1", title: "备忘", summary: "列出的备忘正文", updated_at: null, content: "summary" as const, open: null }]),
-      { capability_id: retiredQuery.capability_id, version: 1, handle: () => { asked += 1; return { hits: [{ subject: { kind: "memo", id: "live" }, revision: "1", title: "按需", snippet: "只在查询时出现的正文", updated_at: null, open: null }] }; } },
+      { capability_id: retiredQuery.capability_id, handle: () => { asked += 1; return { hits: [{ subject: { kind: "memo", id: "live" }, revision: "1", title: "按需", snippet: "只在查询时出现的正文", updated_at: null, open: null }] }; } },
     ] });
   const response = await ask(f, owner(null), "备忘正文");
   assert.deepEqual([ids(response), asked], [["listed"], 0], "only what the owner lists is searched");
@@ -885,7 +932,7 @@ test("D0244-02 indexed catalogs omit unavailable, failed and foreign sources and
   assert.ok(metadata); assert.equal("content" in metadata, false, "catalog metadata never loads bodies");
   assert.equal(full.document(metadata.source_key, metadata.kind, metadata.object_id)?.content, "private indexed body");
   assert.deepEqual(full.catalog("b").entries, []);
-  const listingOnly = { ...caller, allowed_actions: [{ capability_id: entries.capability_id, version: 1, provider_id: "notes" }] };
+  const listingOnly = { ...caller, allowed_actions: [{ capability_id: entries.capability_id, provider_id: "notes" }] };
   const limited = await f.search.indexedCatalog({ client: f.actions, caller: listingOnly });
   const withheld = limited.catalog("a").entries[0]!;
   assert.equal(withheld.has_content, false); assert.equal(withheld.content_chars, 0); assert.equal(withheld.content_policy, "summary");
@@ -969,4 +1016,68 @@ test("T405-FULL-08 closing search waits for knowledge's real Catalog borrow and 
   const nextOwner = acquireStorageOwner(root);
   try { assert.equal(statSync(lock).ino, inode, "actual shutdown returns the original owner inode for reuse"); }
   finally { nextOwner.release(); }
+});
+
+test("SLIM-20-L1s a keyset continuation reads only its page of bodies and survives removal of the boundary document", async t => {
+  const f = await fixture(t), sources = [{ source_key: "docs", readable_kinds: ["note"] }];
+  const marker = "雪", length = 20;
+  f.index.upsert(Array.from({ length: 80 }, (_, index) => ({ source_key: "docs", project_id: "a", object_id: String(index), kind: "note",
+    revision: "1", title: "same", summary: "", content: "stock " + marker.repeat(length), content_policy: "context", updated_at: null, open: null })));
+  const prepare = DatabaseSync.prototype.prepare;
+  let rankings = 0;
+  t.mock.method(DatabaseSync.prototype, "prepare", function(this: DatabaseSync, sql: string) {
+    const statement = prepare.call(this, sql);
+    if (/bm25\(/iu.test(sql)) {
+      const run = statement.run.bind(statement);
+      t.mock.method(statement, "run", (...args: Parameters<typeof run>) => { rankings++; return run(...args); });
+    }
+    return statement;
+  });
+  const normalize = String.prototype.normalize;
+  let folded = 0;
+  t.mock.method(String.prototype, "normalize", function(this: string, form?: string) {
+    if (String(this) === marker) folded++;
+    return normalize.call(this, form);
+  });
+  const search = (cursor?: string | null) => f.index.search({ query: "stock", limit: 3, sources, cursor });
+  const first = search();
+  assert.deepEqual(first.matches.map(row => row.object_id), ["0", "1", "2"]);
+  assert.ok(first.next_cursor);
+  assert.ok(folded === length * 3, "only the three returned bodies are normalized");
+  assert.ok(f.index.search({ query: "stock ".repeat(2000), limit: 2, sources }).next_cursor);
+  assert.equal(rankings, 2);
+  f.index.remove("docs", [{ kind: "note", object_id: "2" }]);
+  folded = 0;
+  assert.deepEqual(search(first.next_cursor).matches.map(row => row.object_id), ["3", "4", "5"]);
+  assert.equal(folded, length * 3);
+  assert.equal(rankings, 2, "interleaving another query must not recompute FTS relevance on continuation");
+});
+
+test("a background refresh that lost its project while getting its caller never discovers providers", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const entered = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+  let active = true, hold = false, finished: Promise<void> | undefined;
+  const f = await fixture(t, {
+    canBackgroundRefresh: () => active,
+    background: run => finished = run(),
+    beforeIndexer: async () => { if (hold) { entered.resolve(); await resume.promise; } },
+  });
+  const notes = source([{ id: "first", title: "first", body: "existing text", version: 1 }]);
+  register(f.actions, notes, { provider_id: "notes", project_id: "a" });
+  assert.deepEqual(ids(await ask(f, owner("a"), "existing", { scope: "project" })), ["first"]);
+  const discovery = t.mock.method(f.actions, "discover");
+  hold = true;
+  f.search.markChanged("notes", "a");
+  t.mock.timers.tick(5);
+  await entered.promise;
+  active = false;
+  resume.resolve();
+  await finished;
+  assert.equal(discovery.mock.callCount(), 0);
+  assert.equal(notes.lists, 1);
+  active = true;
+  f.search.markChanged("notes", "a");
+  t.mock.timers.tick(5);
+  await finished;
+  assert.equal(discovery.mock.callCount(), 1);
 });

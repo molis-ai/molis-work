@@ -43,8 +43,10 @@ test("a round that ends waiting on an answer or a background command waits as th
     if (goes) void events.tell(one);
   };
   const actions = pluginActions(store, DEMO_PROJECT_ID), events = continuationEvents(store, DEMO_PROJECT_ID);
+  // The wake loop's reads of the project's waits (no session named); a page's reads name their session.
+  let loopReads = 0;
   actions.registry.registerProvider({ provider: { provider_id: "fe35184e-25e4-431f-b521-881725439ead", title: "fixture", kind: "system" }, definitions: [collaboration.read, collaboration.control], handlers: [
-    { ...collaboration.read, handle: async (_caller, input) => { const session = (input as { session_id?: string }).session_id;
+    { ...collaboration.read, handle: async (_caller, input) => { const session = (input as { session_id?: string }).session_id; if (session === undefined) loopReads++;
       // As the Host serves it: one view a session, its latest wait that still matters (open, or not taken up or given up).
       const latest = (id: string) => [...waits].reverse().find(one => one.session_id === id && (one.wait.state === "waiting" || !["started", "cancelled"].includes(one.continuation.state))) ?? { session_id: id };
       return { sessions: (session === undefined ? [...new Set(waits.map(one => one.session_id))] : [session]).map(id => structuredClone(latest(id))) }; } },
@@ -142,7 +144,12 @@ test("a round that ends waiting on an answer or a background command waits as th
     await until("B goes on after the restart", () => starts.length === 5);
     assert.match(starts[4].task, /后台命令 npm test结束失败了（exit 1，2 failing）/);
     assert.match(starts[4].task, /请接着完成原来的任务：跑完整测试再修/);
-    await new Promise(resolve => setTimeout(resolve, 500));
+    // The loop's passes run one after another: the Host's word, told twice more, wakes two more reads, and the second begins
+    // only once the pass after the start is over. A loop that went on again would have started by then.
+    for (let more = 1, base = loopReads; more <= 2; more++) {
+      await events.tell(waits.find(one => one.wait.wait_id === "w3")!);
+      await until(`the loop read again (${more})`, () => loopReads >= base + more);
+    }
     assert.equal(starts.length, 5, "gone on once");
     await until("B's round ends", () => sessions.get(DEMO_PROJECT_ID, "b").state === "done");
     // A request that expires unanswered does not start a round on its own: the person decides.
@@ -157,7 +164,7 @@ test("a round that ends waiting on an answer or a background command waits as th
     assert.equal(starts.length, 6);
     // Given up: the request is withdrawn; the wait is over already, and its step, held for the person, is given back; the
     // session is free.
-    const cancelled = await call("/sessions/b/queued", { action: "cancel" });
+    const cancelled = await call("/sessions/b/queued", { action: "cancel", wait_id: "w5" });
     assert.equal(cancelled.status, 200, JSON.stringify(cancelled.body));
     assert.deepEqual([cancels, cancelledWaits], [["m5"], ["w5"]]);
     assert.equal(sessions.get(DEMO_PROJECT_ID, "b").state, "done");
@@ -172,7 +179,7 @@ test("a round that ends waiting on an answer or a background command waits as th
     parks.push({ wait_id: "w6", condition: { kind: "command", ref: "bg-2", label: "后台命令 npm run build结束" }, reason: "等构建" });
     assert.equal((await call("/sessions/b/runs", send("第四件事"))).status, 200);
     await until("B waits a fourth time", () => sessions.get(DEMO_PROJECT_ID, "b").state === "queued");
-    const goOn = await call("/sessions/b/queued", { action: "start" });
+    const goOn = await call("/sessions/b/queued", { action: "start", wait_id: "w6" });
     assert.equal(goOn.status, 200, JSON.stringify(goOn.body));
     assert.match(starts[7].task, /你决定不再等后台命令 npm run build结束，直接接着做/);
     assert.deepEqual(continued, ["w6"]);

@@ -12,6 +12,7 @@
 import { compactScript, CONTEXT_TOOLBAR_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
 import { CONTEXT_BAR_SCRIPT } from "./context-bar.js";
 import { CONTEXT_BUS_SCRIPT } from "./context-bus.js";
+import { CONTEXTUAL_SURFACES_SCRIPT } from "./contextual-surfaces.js";
 import { CONTEXT_LANDING_PANE_SCRIPT, CONTEXT_LANDING_SCRIPT } from "./context-landing.js";
 import { SIDE_FRAME_FROM_SCRIPT } from "./pane-messages.js";
 
@@ -26,8 +27,7 @@ const PANE_PART = String.raw`  const readText = host.translate;
   const newRequestId = () => (crypto.randomUUID ? crypto.randomUUID() : "cx-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
   // Cut to at most n UTF-16 units (the Host counts units too) without ending on half of a two-unit character; inside the limit as it is.
   const cutWhole = (s, n) => s.length <= n ? s : s.slice(0, n).replace(/[\ud800-\udbff]$/u, "");
-  // The passage as it is: the Assistant's one limit on the text a Send brings says so when it is too long.
-  const quoted = (focus) => focus.targets.map((target) => target.text).join("\n\n");
+  const quoted = (focus) => focus.selection_text ?? focus.targets.map((target) => target.text).join("\n\n");
   // The selection's name in the Assistant, 「<label> · <object title>」: the Assistant takes a material's title of at most 200 units
   // (its card check refuses the whole card past that), so a longer one is cut on a whole character and ends in "…". The object keeps its own title.
   const selectionTitle = (label, focus) => { const whole = label + (focus.object.title ? " · " + focus.object.title : ""); return whole.length <= 200 ? whole : cutWhole(whole, 199) + "…"; };
@@ -116,16 +116,17 @@ const PANE_PART = String.raw`  const readText = host.translate;
       try { context = JSON.parse(root.getAttribute("data-assistant-context") || "{}"); } catch { return null; }
       const object = context && context.object;
       if (!context.plugin_id || !object || typeof object.kind !== "string" || typeof object.id !== "string") return null;
-      const parts = sel.toString().split(/\n+/).map((part) => part.trim()).filter(Boolean);
-      if (!parts.length) return null;
+      const selection_text = sel.toString().trim();
+      if (!selection_text) return null;
+      const parts = selection_text.split(/\r\n|[\r\n]/).map((part) => part.trim()).filter(Boolean);
       const role = roleOf(sel.anchorNode);
-      const clip = (text) => text.length > 2000 ? { text: cutWhole(text, 2000), truncated: true } : { text };
       const scale = parts.length > 1 ? "blocks" : isWord(parts[0]) ? "word" : "range";
-      const targets = parts.slice(0, 8).map((part) => ({ kind: "text_range", role: parts.length > 1 ? "paragraph" : role, ...clip(part) }));
+      // The targets give the toolbar its parts. The material keeps the original spacing and line breaks (决定 91).
+      const targets = parts.map((text) => ({ kind: "text_range", role: parts.length > 1 ? "paragraph" : role, text }));
       const heading_path = headingPath(root, sel.getRangeAt(0).startContainer);
-      return { root, focus: { context_id: "dom:" + context.plugin_id + ":" + object.id + ":" + hash(parts.join("\n")), plugin_id: context.plugin_id,
+      return { root, focus: { context_id: "dom:" + context.plugin_id + ":" + object.id + ":" + hash(selection_text), plugin_id: context.plugin_id,
         activity: "selecting", granularity:scale, object: { kind: object.kind, id: object.id, ...(object.version !== undefined ? { version: object.version } : {}), ...(object.title ? { title: String(object.title) } : {}) },
-        targets, surroundings: { heading_path }, ...(context.unsaved ? { unsaved: true } : {}),
+        targets, selection_text, surroundings: { heading_path }, ...(context.unsaved ? { unsaved: true } : {}),
         ...belongsTo(context.belongs_to) } };
     };
     const flush = () => {
@@ -138,11 +139,10 @@ const PANE_PART = String.raw`  const readText = host.translate;
 
   if (host.surfaceOnly) return;
 
-  // What the plugins declare as their search sources: surface → the one kind it opens and the plugin that owns it. Read once.
-  // The declarations are a project's: a page with no project open (choosing one) has none and asks nothing (N53).
-  let surfaces = null;
-  document.addEventListener("molis-work:plugins-changed", () => { surfaces = null; });
-  const known=()=>!document.body.dataset.projectId?Promise.resolve({}):surfaces||(surfaces=molisWorkRequest(host.route("/api/contextual/surfaces")).then(value=>value.surfaces||{}).catch(()=>{surfaces=null;return {};}));
+  // What the plugins declare as their search sources: surface → the one kind it opens and the plugin that owns it, the page's one read
+  // shared with its plugin frames (BL-458). The declarations are a project's: a page with no project open (choosing one) has none and asks nothing (N53).
+  const surfacesOf = ${CONTEXTUAL_SURFACES_SCRIPT};
+  const known=()=>!document.body.dataset.projectId?Promise.resolve({}):surfacesOf(host.route("/api/contextual/surfaces")).catch(()=>({}));
   // A surface opened an item (the workbench's molis-work:select-item) but did not name it: name it from what the
   // plugins declare as their search sources (surface → kind), so its text can be acted on like any declared object.
   (() => {

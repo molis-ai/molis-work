@@ -3,7 +3,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { sqliteDriverFindings } from "./gates/project-sqlite-driver.mjs";
-import { checkArtifactsPlatformUi } from "./gates/artifacts-platform-ui.mjs";
 import { actionContractCycleProblems } from "./gates/action-contract-cycle.mjs";
 import { checkPlatformNoPluginPackageImports } from "./gates/platform-plugin-imports.mjs";
 import { checkPluginBuiltinImports } from "./gates/plugin-builtin-imports.mjs";
@@ -49,6 +48,13 @@ function exportedSubpaths(manifest) {
   return Object.keys(manifest.exports ?? {});
 }
 
+const DEV_ONLY_BOARD_PACKAGE = "@molis-ai/molis-work-design-board";
+
+function isDevOnlyBoardSource(relativeSource) {
+  const normalized = relativeSource.split(path.sep).join("/");
+  return normalized === "apps/local-host/src/web-catalog-board.ts" || normalized.startsWith("apps/workbench/src/board/");
+}
+
 function packageInfos(repositoryRoot) {
   return WORKSPACE_PACKAGES.map((item) => {
     const manifest = readJson(path.join(repositoryRoot, item.path, "package.json"));
@@ -58,6 +64,7 @@ function packageInfos(repositoryRoot) {
       kind: item.kind,
       exportedSubpaths: exportedSubpaths(manifest),
       declaredDependencies: Object.keys(manifest.dependencies ?? {}),
+      declaredDevDependencies: Object.keys(manifest.devDependencies ?? {}),
       root: path.join(repositoryRoot, item.path),
       manifest,
     };
@@ -113,8 +120,13 @@ function checkSourceImports(repositoryRoot, packages) {
         }
         if (target && target.path !== importer.path) edges.add(`${importer.path} -> ${target.path}`);
 
+        const effectiveImporter = target?.name === DEV_ONLY_BOARD_PACKAGE
+          && isDevOnlyBoardSource(relativeSource)
+          && importer.declaredDevDependencies?.includes(DEV_ONLY_BOARD_PACKAGE)
+          ? { ...importer, declaredDependencies: [...importer.declaredDependencies, DEV_ONLY_BOARD_PACKAGE] }
+          : importer;
         for (const violation of evaluateImportBoundary({
-          importer,
+          importer: effectiveImporter,
           target,
           specifier,
           sourceFile: relativeSource,
@@ -176,8 +188,43 @@ function checkNoRootSource(repositoryRoot) {
   return fs.existsSync(path.join(repositoryRoot, "src")) ? ["root src/ is retired; put code in a workspace package"] : [];
 }
 
+/**
+ * Kernel two-halves separation (decision 89): kernel core never imports contextual ranking, and contextual ranking stays pure
+ * (contracts, node:crypto, and pure local helpers only — no I/O, DB, network, or other packages).
+ */
+const KERNEL_CONTEXTUAL_ALLOWED_LOCAL = new Set(["./subject-offer-choices.js", "./whole-units.js"]);
+
+export function checkKernelContextualBoundary(repositoryRoot) {
+  const kernelSrc = path.join(repositoryRoot, "packages/kernel/src");
+  if (!fs.existsSync(kernelSrc)) return [];
+  const errors = [];
+  for (const filePath of filesUnder(kernelSrc, candidate => SOURCE_EXTENSIONS.has(path.extname(candidate)))) {
+    const rel = path.relative(kernelSrc, filePath).split(path.sep).join("/");
+    const repoRel = path.relative(repositoryRoot, filePath).split(path.sep).join("/");
+    const isContextual = rel === "contextual.ts" || rel.startsWith("contextual/");
+    const source = fs.readFileSync(filePath, "utf8");
+    for (const specifier of extractImportSpecifiers(source)) {
+      if (!isContextual) {
+        if (specifier === "@molis-ai/molis-work-kernel/contextual" || /^\.\.?\/contextual(?:\/|\.js|$)/u.test(specifier)) {
+          errors.push(`${repoRel}: kernel core must not import contextual ranking (${specifier})`);
+        }
+      } else {
+        const allowed =
+          specifier.startsWith("@molis-ai/molis-work-contracts/")
+          || specifier === "node:crypto"
+          || specifier.startsWith("./contextual/")
+          || KERNEL_CONTEXTUAL_ALLOWED_LOCAL.has(specifier)
+          || (rel.startsWith("contextual/") && specifier.startsWith("./"));
+        if (!allowed) {
+          errors.push(`${repoRel}: kernel contextual ranking must remain pure and cannot import ${specifier}`);
+        }
+      }
+    }
+  }
+  return errors;
+}
+
 const HOST_INTEGRATION_FREE_DIRECTORIES = ["apps/local-host/src", "apps/workbench/src"];
-const GENERATED_DRIVER_REGISTRY = "apps/local-host/src/plugin-registry.generated.ts";
 const INTEGRATION_PACKAGE_PREFIX = "@molis-ai/molis-work-integration-";
 
 export function checkMigratedIntegrationOwnership(repositoryRoot) {
@@ -222,14 +269,14 @@ export function checkMigratedIntegrationOwnership(repositoryRoot) {
       }
     }
   }
-  // 44C (user 2026-11-25): the Host and the Workbench take an integration only through the generated registry of drivers. No other
-  // file names an integration package, in code, a comment or a string, and none writes a provider's mail endpoint.
+  // Wave B2 (Decision 70): ZERO files in the Host or Workbench may name an integration package or compile-time `INTEGRATION_DRIVERS`
+  // (integrations load dynamically from bundled Manifests and run inside confined ExtensionHost), and none writes a provider's mail endpoint.
   for (const directory of HOST_INTEGRATION_FREE_DIRECTORIES) {
     for (const filePath of filesUnder(path.join(repositoryRoot, directory), candidate => /\.(?:[cm]?ts|[cm]?js)$/u.test(candidate))) {
       const relative = path.relative(repositoryRoot, filePath).split(path.sep).join("/");
-      if (relative === GENERATED_DRIVER_REGISTRY) continue;
       const source = fs.readFileSync(filePath, "utf8");
-      if (source.includes(INTEGRATION_PACKAGE_PREFIX)) errors.push(`${relative}: the Host names an integration package outside ${GENERATED_DRIVER_REGISTRY}`);
+      if (source.includes(INTEGRATION_PACKAGE_PREFIX)) errors.push(`${relative}: the Host names an integration package (integrations load from Manifests in ExtensionHost)`);
+      if (/\bINTEGRATION_DRIVERS\b/u.test(source)) errors.push(`${relative}: compile-time INTEGRATION_DRIVERS hook is retired`);
       if (source.includes("gmail.googleapis.com")) errors.push(`${relative}: the Host writes a provider's endpoint that belongs to its integration`);
     }
   }
@@ -408,8 +455,8 @@ export function checkPackageBoundaries(repositoryRoot) {
     ...actionContractCycleProblems(repositoryRoot),
     ...checkLayerExceptionsInUse(sourceImports.edges, dependencyGraph.edges),
     ...rootSource.map((message) => `[root-source] ${message}`),
+    ...checkKernelContextualBoundary(repositoryRoot).map((message) => `[kernel-contextual-boundary] ${message}`),
     ...migratedIntegrationOwnership.errors.map((message) => `[integration-owner] ${message}`),
-    ...checkArtifactsPlatformUi(repositoryRoot).map((message) => `[artifacts-platform-ui] ${message}`),
   ];
 
   return {

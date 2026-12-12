@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createHash, randomUUID } from "node:crypto";
@@ -10,7 +11,7 @@ import { GOALS_PLUGIN_ID, goalsActions, goalsManifest } from "@molis-ai/molis-wo
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
-import { addProjectInputFolder } from "./fixtures/project-directories-http.js";
+import { addProjectFolder } from "./fixtures/project-directories-http.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { goalApplicationOf } from "./fixtures/goal-application.js";
 
@@ -63,14 +64,14 @@ test("a confirmed source becomes the Goal's input receipt, once, under the calle
     await assert.rejects(bound.invoke(goalsActions.inputsConfirm, { ...input, goal_id: "MISSING" }), { code: "goals.not_found" });
     await assert.rejects(actions.invoke({ ...caller, project_id: "foreign" }, goalsActions.inputsConfirm, input), { code: "actions.scope_mismatch" });
     await assert.rejects(actions.invoke({ ...caller, permissions: ["goals:read"] }, goalsActions.inputsConfirm, input), { code: "actions.forbidden" });
-    const runtime = await actions.invoke({ actor_id: "runtime:confirmer", audit_actor_id: "runtime:confirmer:session", runtime_session_id: "session", actor_kind: "runtime",
+    const runtime = await actions.invoke({ actor_id: "runtime:confirmer", audit_actor_id: "runtime:confirmer:session", runtime_session_id: "session",
       audience: "agent", principal: { kind: "assistant" }, project_id: project.project_id, permissions: ["goals:read", "goals:write", "context-ledger:write"] }, goalsActions.inputsConfirm,
       { ...input, source: { kind: "feed_item", id: "item-3" } }) as { binding: { binding_id: string } };
     assert.equal((await receipts("INPUT-GOAL")).find(item => item.binding_id === runtime.binding.binding_id)?.created_by, "runtime:confirmer:session");
 
     // Only the person's call records the input confirmed; the assistant, an Agent, a workflow and an MCP client propose it for the person to accept.
     assert.equal(first.binding.state, "confirmed");
-    const asRuntime = { actor_id: "runtime:confirmer", audit_actor_id: "runtime:confirmer:session", runtime_session_id: "session", actor_kind: "runtime" as const,
+    const asRuntime = { actor_id: "runtime:confirmer", audit_actor_id: "runtime:confirmer:session", runtime_session_id: "session",
       project_id: project.project_id, permissions: ["goals:read", "goals:write", "context-ledger:write"] };
     const proposals = await Promise.all((["agent", "workflow", "mcp"] as const).map(async audience =>
       (await actions.invoke({ ...asRuntime, audience, principal: simulatedPrincipal(audience, asRuntime.actor_id) }, goalsActions.inputsConfirm, { ...input, source: { kind: "feed_item", id: `item-by-${audience}` } }) as { binding: { binding_id: string; state: string } }).binding));
@@ -79,16 +80,25 @@ test("a confirmed source becomes the Goal's input receipt, once, under the calle
       [["proposed", "runtime:confirmer:session"], ["proposed", "runtime:confirmer:session"], ["proposed", "runtime:confirmer:session"]]);
     assert.equal((await receipts("INPUT-GOAL")).find(item => item.binding_id === runtime.binding.binding_id)?.state, "proposed", "the Agent's earlier call proposed too");
 
-    // The receipt is strict on write: the digest is a sha256 of the form the owner computes, and the texts are bounded; nothing is written when one fails.
+    // A malformed source digest is refused before the receipt is written.
     const kept = (await receipts("INPUT-GOAL")).length;
     const refused = { code: "actions.input_invalid" };
     for (const snapshot_digest of ["", "anything", "a".repeat(64), `sha256:${"a".repeat(63)}`, `sha256:${"a".repeat(65)}`, `sha256:${"A".repeat(64)}`, `sha256:${"g".repeat(64)}`, `sha256:${"a".repeat(64)}\n`, `md5:${"a".repeat(64)}`])
       await assert.rejects(bound.invoke(goalsActions.inputsConfirm, { ...input, source: { kind: "feed_item", id: "item-bad-digest" }, snapshot_digest }), refused, `digest ${JSON.stringify(snapshot_digest)}`);
-    await assert.rejects(bound.invoke(goalsActions.inputsConfirm, { ...input, source: { kind: "feed_item", id: "item-bad-reason" }, reason: "" }), refused);
-    await assert.rejects(bound.invoke(goalsActions.inputsConfirm, { ...input, source: { kind: "feed_item", id: "item-long-reason" }, reason: "因".repeat(301) }), refused);
-    await assert.rejects(bound.invoke(goalsActions.inputsConfirm, { ...input, source: { kind: "feed_item", id: "item-long-name" }, name: "名".repeat(201) }), refused);
-    await assert.rejects(bound.invoke(goalsActions.inputsConfirm, { ...input, source: { kind: "feed_item", id: "i".repeat(201) } }), refused);
     assert.equal((await receipts("INPUT-GOAL")).length, kept);
+    // P1-07: an omitted or empty reason stays empty; a supplied reason is kept whole.
+    const blankReason = await bound.invoke(goalsActions.inputsConfirm, { ...input, source: { kind: "feed_item", id: "item-blank-reason" }, reason: "" });
+    assert.equal(blankReason.replayed, false);
+    assert.equal((await receipts("INPUT-GOAL")).find(item => item.binding_id === blankReason.binding.binding_id)?.reason, "");
+    const omittedReason = await bound.invoke(goalsActions.inputsConfirm, { goal_id: input.goal_id, source: { kind: "feed_item", id: "item-no-reason" }, name: input.name, snapshot_digest: input.snapshot_digest });
+    assert.equal(omittedReason.replayed, false);
+    assert.equal((await receipts("INPUT-GOAL")).find(item => item.binding_id === omittedReason.binding.binding_id)?.reason, "");
+    const reason = "因".repeat(301) + "\n确认理由的结尾📝";
+    const withReason = await bound.invoke(goalsActions.inputsConfirm, { ...input, source: { kind: "feed_item", id: "item-long-reason" }, reason });
+    assert.equal((await receipts("INPUT-GOAL")).find(item => item.binding_id === withReason.binding.binding_id)?.reason, reason);
+    const keptAfterOptional = (await receipts("INPUT-GOAL")).length;
+    await assert.rejects(bound.invoke(goalsActions.inputsConfirm, { ...input, source: { kind: "feed_item", id: "i".repeat(201) } }), refused);
+    assert.equal((await receipts("INPUT-GOAL")).length, keptAfterOptional);
     const longest = await bound.invoke(goalsActions.inputsConfirm, { ...input, source: { kind: "feed_item", id: "i".repeat(200) }, name: "名".repeat(200), reason: "因".repeat(300) });
     assert.equal(longest.replayed, false);
 
@@ -111,7 +121,7 @@ test("an input an Agent proposed waits for the person, who alone accepts it, and
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const person: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["goals:read", "goals:write", "context-ledger:write"] };
-  const agent: ActionCallContext = { actor_id: "runtime:proposer", audit_actor_id: "runtime:proposer:session", runtime_session_id: "session", actor_kind: "runtime",
+  const agent: ActionCallContext = { actor_id: "runtime:proposer", audit_actor_id: "runtime:proposer:session", runtime_session_id: "session",
     audience: "agent", principal: { kind: "assistant" }, project_id: project.project_id, permissions: ["goals:read", "goals:write", "context-ledger:write"] };
   const actions = host.actionClient(ref), asPerson = bindActionClient(actions, () => person);
   const receipts = (goal_id: string) => host.withProject(ref, runtime => goalApplicationOf(runtime).goalInputs.list().filter(receipt => receipt.goal_id === goal_id));
@@ -175,14 +185,14 @@ test("an input an Agent proposed waits for the person, who alone accepts it, and
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-// A name is kept to 200 whole characters, as the action schemas count them (an emoji is one): never cut between the two halves of one, never short of 200.
+// Decision 91: a name is stored exactly as given, however long.
 const NAMES = [
-  { name: "the 200th unit is half of a character", given: "a" + "😀".repeat(150), kept: "a" + "😀".repeat(150) },
-  { name: "200 two-unit characters", given: "😀".repeat(200), kept: "😀".repeat(200) },
-  { name: "short", given: "名字", kept: "名字" },
+  { name: "the 200th unit is half of a character", given: "a" + "😀".repeat(150) },
+  { name: "multi-line, far beyond the old 200", given: `第一行 😀\n第二行 ${"名".repeat(3000)}` },
+  { name: "short", given: "名字" },
 ];
 
-test("RAC-1888 a bound name and a confirmed name keep every character the schema let in, with no half of one at the end", { timeout: 60_000 }, async t => {
+test("RAC-1888 a bound name and a confirmed name are stored whole, as given", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "goals-input-names-"));
   const project = await withCatalog({ homeDirectory: home }, c => c.createProject({ display_name: "Names", actor_id: "user" }));
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
@@ -195,13 +205,13 @@ test("RAC-1888 a bound name and a confirmed name keep every character the schema
     for (const [index, c] of NAMES.entries()) {
       await t.test(`bind: ${c.name}`, async () => {
         const made = await bound.invoke(goalsActions.inputsBind, { goal_id: "NAME-GOAL", subject: { kind: "presentation", id: `deck-${index}` }, title: c.given });
-        assert.equal(made.binding.title, c.kept);
-        assert.equal(await stored(made.binding.binding_id), c.kept);
+        assert.equal(made.binding.title, c.given);
+        assert.equal(await stored(made.binding.binding_id), c.given);
       });
       await t.test(`confirm: ${c.name}`, async () => {
         const made = await bound.invoke(goalsActions.inputsConfirm, { goal_id: "NAME-GOAL", source: { kind: "feed_item", id: `item-${index}` }, name: c.given, snapshot_digest: `sha256:${"c".repeat(64)}`, reason: "用户确认该输入" });
-        assert.equal(made.binding.name, c.kept);
-        assert.equal(await stored(made.binding.binding_id), c.kept);
+        assert.equal(made.binding.name, c.given);
+        assert.equal(await stored(made.binding.binding_id), c.given);
       });
     }
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
@@ -210,7 +220,7 @@ test("RAC-1888 a bound name and a confirmed name keep every character the schema
 
 test("AC-T4-01 AC-T4-02 AC-T4-03 AC-T4-04 AC-T4-05 a Goal's source change is decided by the person on the exact reviewed file version", { timeout: 60_000 }, async t => {
   const served = await openTestHome(t);
-  const project = await served.createProject("Follow original", ["goals"]);
+  const project = await served.createProject("Follow original", [builtinPluginUuid("goals")]);
   const goalId = "SOURCE-REVIEW";
   const permissions = ["goals:read", "goals:write", "goals:decide", "workspace:read"];
   const person: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions };
@@ -218,7 +228,7 @@ test("AC-T4-01 AC-T4-02 AC-T4-03 AC-T4-04 AC-T4-05 a Goal's source change is dec
   const actions = host.actionClient(project.reference), user = bindActionClient(actions, () => person);
   const folder = await mkdtemp(join(tmpdir(), "goals-review-source-"));
   t.after(() => rm(folder, { recursive: true, force: true }));
-  const { workspace_id } = await addProjectInputFolder(served.web, project.project_id, folder);
+  const { workspace_id } = await addProjectFolder(served.web, project.project_id, folder);
   const file = join(folder, "source.txt");
   const write = async (text: string) => {
     await writeFile(file, text);
@@ -231,7 +241,7 @@ test("AC-T4-01 AC-T4-02 AC-T4-03 AC-T4-04 AC-T4-05 a Goal's source change is dec
   const stored = () => host.withProject(project.reference, runtime => goalApplicationOf(runtime).goalInputs.list().find(row => row.binding_id === binding.binding_id)!);
   const projectApprovals = `/projects/${project.project_id}/api/project-approvals`;
   const review = (old: string, observed: string, note?: string) => served.web.post<ReviewRequest>(`${projectApprovals}/request`, {
-    action: { capability_id: goalsActions.inputsReviewChange.capability_id, version: goalsActions.inputsReviewChange.version, provider_id: GOALS_PLUGIN_ID },
+    action: { capability_id: goalsActions.inputsReviewChange.capability_id, provider_id: GOALS_PLUGIN_ID },
     request_id: binding.binding_id, draft: { goal_id: goalId, expected_old_digest: `sha256:${old}`, observed_new_digest: `sha256:${observed}`, ...(note ? { note } : {}) },
   });
   const decide = (offer: ReviewRequest, choice_id: "adopt_latest" | "remove", request_key = randomUUID()) =>
@@ -244,8 +254,8 @@ test("AC-T4-01 AC-T4-02 AC-T4-03 AC-T4-04 AC-T4-05 a Goal's source change is dec
   t.after(issuePluginCaller(plugin, permissions));
   for (const audience of ["agent", "workflow", "mcp", "plugin"] as const) {
     const caller: ActionCallContext = audience === "plugin"
-      ? { ...person, audience, actor_kind: "user", principal: { kind: "plugin", plugin_uuid: plugin.plugin_id }, host_plugin: plugin, plugin_install_id: plugin.install_id }
-      : { ...person, audience, actor_kind: "runtime" };
+      ? { ...person, audience, principal: { kind: "plugin", plugin_uuid: plugin.plugin_id }, host_plugin: plugin, plugin_install_id: plugin.install_id }
+      : { ...person, audience };
     const visible = await actions.discover(caller);
     assert.ok(!visible.some(row => row.capability_id === goalsActions.inputsReviewChange.capability_id), audience);
     await assert.rejects(actions.invoke(caller, goalsActions.inputsReviewChange, proposed), { code: "actions.forbidden" }, audience);
@@ -253,12 +263,12 @@ test("AC-T4-01 AC-T4-02 AC-T4-03 AC-T4-04 AC-T4-05 a Goal's source change is dec
   await assert.rejects(user.invoke(goalsActions.inputsReviewChange, proposed), { code: "actions.forbidden" });
   assert.equal((await stored()).snapshot_digest, `sha256:${original}`);
 
-  await assert.rejects(review(original, next, "字".repeat(201)), { code: "actions.input_invalid" });
   const oldOffer = await review(original, next);
   const latest = await write("Third version");
   await assert.rejects(decide(oldOffer, "adopt_latest"), { code: "actions.conflict" });
   assert.equal((await stored()).snapshot_digest, `sha256:${original}`);
-  const matching = await review(original, latest, "Checked the source file");
+  const note = "字".repeat(201) + "\n复核备注的结尾📝";
+  const matching = await review(original, latest, note);
   const choiceKey = randomUUID();
   const adoption = await decide(matching, "adopt_latest", choiceKey);
   assert.equal(adoption.replayed, false);
@@ -268,7 +278,9 @@ test("AC-T4-01 AC-T4-02 AC-T4-03 AC-T4-04 AC-T4-05 a Goal's source change is dec
   assert.deepEqual(adoption.record.review.requirements, []);
   assert.match(adoption.record.outcome_digest ?? "", /^sha256:[0-9a-f]{64}$/);
   assert.equal((await stored()).snapshot_digest, `sha256:${latest}`);
-  assert.match((await stored()).reason, /^人工已复核来源变更.*Checked the source file$/);
+  const savedReason = (await stored()).reason;
+  assert.match(savedReason, /^人工已复核来源变更/);
+  assert.ok(savedReason.endsWith("：" + note), "the decision stores the entire review note");
 
   const final = await write("Fourth version");
   await assert.rejects(review(original, final), { code: "actions.conflict" });

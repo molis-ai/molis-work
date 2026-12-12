@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { dispatchCli, type CliCommandPorts, cliFlagValue, parseCliLocale, resolveEnvCliLocale, withCliText, type CliTextFn } from "@molis-ai/molis-work-app-cli";
+import { dispatchCli, type CliCommandPorts, cliFlagValue, resolveEnvCliLocale, withCliText, type CliTextFn } from "@molis-ai/molis-work-app-cli";
 import { UI_LOCALE_FILE, UI_LOCALE_RELATIVE_PATH } from "@molis-ai/molis-work-service-appearance";
 import { resolveConfiguredHome } from "./product-home.js";
 import { workbenchDisplayReader, workbenchPlatformText } from "./ui-text-provider.js";
-import { DEFAULT_WEB_LOCALE, isWebLocale, type WebLocale } from "./web-locale.js";
+import { DEFAULT_WEB_LOCALE, WEB_LOCALES, isWebLocale, type WebLocale } from "./web-locale.js";
 import { runLocalInstallCli, runLocalServiceCli } from "./cli-install-service.js";
-import { runLocalDemoCli, runLocalUninstallCli } from "./cli-project-maintenance.js";
+import { runLocalUninstallCli } from "./cli-project-maintenance.js";
 import { runV1CliScoped, type V1CliOptions } from "./cli-project.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { runHomeCommand } from "./cli-home.js";
@@ -29,12 +29,9 @@ function readHomeCliLocale(homeDirectory: string | undefined, args: readonly str
 }
 
 function resolveLocalCliLocale(homeDirectory: string | undefined, args: readonly string[] = []): WebLocale {
-  const envLocale = resolveEnvCliLocale();
-  if (envLocale && isWebLocale(envLocale)) return envLocale;
-  const fromHome = readHomeCliLocale(homeDirectory, args);
-  if (fromHome) return fromHome;
-  const parsed = parseCliLocale(DEFAULT_WEB_LOCALE);
-  return parsed && isWebLocale(parsed) ? parsed : DEFAULT_WEB_LOCALE;
+  const envLocale = resolveEnvCliLocale(WEB_LOCALES);
+  if (isWebLocale(envLocale)) return envLocale;
+  return readHomeCliLocale(homeDirectory, args) ?? DEFAULT_WEB_LOCALE;
 }
 
 function createLocalCliText(locale: WebLocale): CliTextFn {
@@ -68,12 +65,11 @@ export interface LocalCliOptions {
 }
 
 export function runLocalCli(args: string[], options: LocalCliOptions): Promise<number> {
-  return runWithLocalCliLocale(undefined, args, locale => dispatchCli(args, {
+  return runWithLocalCliLocale(undefined, args, () => dispatchCli(args, {
     home: homeArgs => runHomeCommand(homeArgs),
     plugin: options.runPlugin,
     install: installArgs => runLocalInstallCli(installArgs, options.defaultSourceDirectory),
     service: runLocalServiceCli,
-    demo: demoArgs => runLocalDemoCli(demoArgs, options.withCatalog, locale),
     uninstall: uninstallArgs => runLocalUninstallCli(uninstallArgs, options.withCatalog),
     v1: projectArgs => runV1CliScoped(projectArgs, {}),
   }));

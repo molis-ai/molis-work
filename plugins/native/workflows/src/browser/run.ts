@@ -44,7 +44,7 @@ function runBarHtml(page: WorkflowsPage, run: Run) {
   const { ui } = page;
   const status = runStatus(page, run);
   return `<button class="plugin-stage-back" type="button" data-wf-action="back-to-flow" aria-label="${esc(uiText.text("workflows.run.back-to-flow"))}" title="${esc(uiText.text("workflows.run.back-to-flow"))}">${ico("chevron-right")}</button>`
-    + `<div class="wf-run__title"><h1>${esc(run.title)}</h1><span class="wf-muted">${esc(ui.instanceWorkflowTitle || "")}</span></div>`
+    + `<div class="wf-run__title"><h1>${esc(run.title || uiText.text("workflows.flow.untitled"))}</h1><span class="wf-muted">${esc(ui.instanceWorkflowTitle || "")}</span></div>`
     + pipsHtml(run) + `<span class="mw-status mw-status--${status.tone} mw-status--plain wf-run__status" data-mw-state="${status.state}">${esc(status.text)}</span>`
     + (run.status === "active" ? `<button class="mw-btn mw-btn--ghost" type="button" data-wf-action="stop">${ico("pause")}<span>${esc(uiText.text("workflows.run.end"))}</span></button>` : "");
 }
@@ -150,7 +150,6 @@ function syncFrame(page: WorkflowsPage, slot: HTMLElement, run: Run, index: numb
       ? `<div class="wf-stage__result"><div class="wf-result-summary" data-wf-result-summary><h3${result?.summary ? ' translate="no"' : ''}>${esc(result?.summary || uiText.text("workflows.result.returned"))}</h3>`
         + (result?.title ? `<p class="wf-result-title" translate="no">${esc(result.title)}</p>` : "")
         + (result?.text ? `<p class="wf-result-text" translate="no">${esc(result.text)}</p>` : "")
-        + (result?.text_truncated ? `<p class="wf-muted">${esc(uiText.text("workflows.result.excerpt-full"))}</p>` : "")
         + resultActionsHtml(step, index, laterRan) + "</div>"
         + `<details class="wf-result-details" data-wf-result-technical><summary>${esc(uiText.text("workflows.result.technical"))}</summary>`
         + `<pre class="wf-rule"></pre>` + "</details>"

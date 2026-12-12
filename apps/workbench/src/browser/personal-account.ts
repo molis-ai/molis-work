@@ -17,7 +17,8 @@ interface AccountStatus {
 }
 interface AccountActionResult { loginUrl?: string; loginAttempt?: string; signedOut?: boolean }
 import type {} from "@molis-ai/molis-work-plugin-sdk";
-import { pageConfirm } from "./page-dialog.js";
+import { watchTypedInputs } from "@molis-ai/molis-work-design-system/unsaved-inputs";
+import { confirmUnsavedLeave } from "./unsaved-leave.js";
 
 const uiText = globalThis.t;
 declare global {
@@ -29,7 +30,12 @@ function errorMessage(error: unknown, fallback: string): string { return error i
 function guardAccountRequests(transition: ReturnType<typeof accountTransition>): void {
   const originalTransport = window.molisWorkUiTransport;
   window.molisWorkUiTransport = (input, options) => {
-    if (transition.preparing && !new URL(input, location.href).pathname.startsWith('/api/personal/')) return Promise.reject(new Error(uiText.text('workbench.personal-account.switching-accounts-please-wait')));
+    if (transition.preparing) {
+      const path = new URL(input, location.href).pathname;
+      // The same account's language choice is saved and checked while its editors stay locked.
+      const language = transition.reloading && path === '/api/ui/locale' && (options.method === 'POST' || options.method === 'GET');
+      if (!language && !path.startsWith('/api/personal/')) return Promise.reject(new Error(uiText.text('workbench.personal-account.switching-accounts-please-wait')));
+    }
     return originalTransport?.(input, options) ?? null;
   };
 }
@@ -57,37 +63,43 @@ const ACCOUNT_QUESTION = {
 
 async function prepareAccountChange(notice: HTMLElement, intent: AccountPreparation['intent'], beforeAsk: () => void, signal?: AbortSignal): Promise<boolean> {
   requiredElement(notice, '[data-account-transition-message]').textContent = uiText.text('workbench.personal-account.switching-accounts-please-wait');
-  // Past the page's deadline some text has not finished saving (account-transition.ts): the person is asked once (user decision 102).
-  const late = await transition.prepare(intent) === 'late';
-  signal?.throwIfAborted();
-  const unsaved = [...document.querySelectorAll('[data-assistant-context]')].some(node => {
-    try { return JSON.parse(node.getAttribute('data-assistant-context') ?? '{}').unsaved === true; } catch { return false; }
-  });
-  // Late already means a save is still running; hasDrafts would wait on that same unsettled write, so the late question stands in.
-  const drafts = !late && window.parent === window && await transition.hasDrafts();
-  signal?.throwIfAborted();
-  const tasks = [...document.querySelectorAll('[data-background-tasks-count]')].some(node => Number(node.textContent) > 0);
   const question = ACCOUNT_QUESTION[intent];
-  const ask = unsaved || drafts || tasks ? question.unsaved : late ? 'workbench.personal-account.text-not-saved-lost-on-leaving' : null;
-  // In the page, the dialog does not stop this page's timers: a preparation cancelled meanwhile closes it unanswered (account-cohort.ts).
-  if (!ask) return true;
-  // While this page asks, it is not waiting: the "please wait" notice and its Cancel step aside for the dialog's own two answers.
-  const waiting = [...document.querySelectorAll<HTMLElement>('[data-account-transition-notice]')].filter(node => !node.hidden);
-  for (const node of waiting) node.hidden = true;
-  // The account menu that started this closes, so nothing floats beside the dialog.
-  beforeAsk();
-  const confirmed = await pageConfirm({ title: uiText.text(question.title), body: uiText.text(ask), confirmLabel: uiText.text(question.confirm) }, signal);
-  if (transition.preparing) for (const node of waiting) node.hidden = !confirmed;
+  let waiting: HTMLElement[] = [];
+  // Shares the exact unsaved-text / draft-flush prompt gate with language reload so unkept view text (`true`),
+  // deadline timeouts (`'late'`), typed shell inputs, declared unsaved state, and browser-only drafts all ask once (ui-01, Decision 102, ASR-04).
+  const confirmed = await confirmUnsavedLeave({
+    transition,
+    purpose: intent,
+    signal,
+    includeBrowserDrafts: true,
+    includeBackgroundTasks: true,
+    beforeAsk() {
+      // While this page asks, it is not waiting: the "please wait" notice and its Cancel step aside for the dialog's own two answers.
+      waiting = [...document.querySelectorAll<HTMLElement>('[data-account-transition-notice]')].filter(node => !node.hidden);
+      for (const node of waiting) node.hidden = true;
+      // The account menu that started this closes, so nothing floats beside the dialog.
+      beforeAsk();
+    },
+    afterAsk(ok) {
+      if (transition.preparing) for (const node of waiting) node.hidden = !ok;
+    },
+    prompt(state) {
+      const bodyKey = state.declaredUnsaved || state.editedInputs || state.drafts || state.tasks
+        ? question.unsaved
+        : 'workbench.personal-account.text-not-saved-lost-on-leaving';
+      return { title: uiText.text(question.title), body: uiText.text(bodyKey), confirmLabel: uiText.text(question.confirm) };
+    },
+  });
   if (!confirmed) { signal?.throwIfAborted(); transition.resume(); return false; }
   return true;
 }
 
 const init = () => {
+  watchTypedInputs();
+  const native = document.documentElement.dataset.nativeDesktop === 'true';
   const localPage = !!document.querySelector('meta[name="molis-local-workbench"]');
   document.body.toggleAttribute('data-local-workbench', localPage);
-  const desktop = new URLSearchParams(location.search).get('desktop') === '1' || document.body.dataset.nativeDesktop === 'true';
   const query = new URLSearchParams({returnTo: location.pathname + location.search + location.hash});
-  if (desktop) query.set('desktop', '1');
   let loginWindow: Window | null = null;
   const closeLoginWindow = () => { loginWindow?.close(); loginWindow = null; };
   let identity: AccountIdentity | null = null;
@@ -100,12 +112,11 @@ const init = () => {
   const syncConsent=createSyncConsent();
   const registration = accountRegistration(uiText.text, () => update(true));
   let generation: number | undefined;
-  const destination = desktop ? '/?desktop=1' : '/';
+  const destination = '/';
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('molis-work-account') : null;
   guardAccountRequests(transition);
   let leaving = false;
   const leaveOldPage = () => {
-    syncConsent.dismiss();
     const cleared = transition.invalidate();
     void cleared.catch(reportRequestFailure);
     if (busy || attempt) { revocationPending = true; return; }
@@ -203,7 +214,7 @@ const init = () => {
     try {
       const statusQuery = new URLSearchParams();
       cohort.registerStatus(statusQuery);
-      if (desktop) statusQuery.set('desktop','1');
+      if (native) statusQuery.set('desktop','1');
       if (attempt) { statusQuery.set('pending','1'); statusQuery.set('attempt',attempt); }
       const preparationRevision = cohort.revision, statusAttempt = attempt;
       lastCheck = Date.now();
@@ -241,7 +252,7 @@ const init = () => {
         const retry = document.querySelector<HTMLButtonElement>('[data-personal-action=retry]'); if (retry) retry.hidden = !state.error;
         return;
       }
-      if (desktop && state.browserSessionTicket) {
+      if (native && state.browserSessionTicket) {
         const browserState = await molisWorkRequest<AccountStatus>('/api/personal/status?browser=1');
         if (browserState.identity?.userId !== state.identity?.userId || browserState.identity?.applicationId !== state.identity?.applicationId) {
           await molisWorkRequest('/api/personal/native-attach?ticket=' + encodeURIComponent(state.browserSessionTicket),{method:'POST',body:{},fallback:uiText.text("workbench.personal-account.could-not-connect-account-space")});
@@ -258,7 +269,6 @@ const init = () => {
       identity = state.identity; space = currentSpace; configured = state.configured; loaded = true; paint();
       if(!changed)void syncConsent.update(space);
       if (changed) {
-        syncConsent.dismiss();
         await transition.invalidate(); closeLoginWindow(); location.assign(destination); return;
       }
       registration.complete();

@@ -1,11 +1,12 @@
-import { bindSearchEntriesHandler, defineSearchEntriesAction, defineSubjectContextAction, searchText, subjectContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindSearchEntriesHandler, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { defineSearchEntriesAction, bindActionHandler, defineSubjectContextAction, searchText, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { LINGGUANG_PROJECT_PLUGIN_ID, type LingguangSpark } from "./contract.js";
 import type { LingguangStore } from "./store.js";
 import { lingguangErrors } from "./error.js";
 
 const searchKinds = [{ kind: "lingguang_spark", title: "灵光", surface: LINGGUANG_PROJECT_PLUGIN_ID, glyph: "idea" }];
-const subjectReader = defineSubjectContextAction("lingguang.subject.read", 1, "lingguang_spark", "灵光", ["lingguang:read"]);
-const entries = defineSearchEntriesAction("lingguang.search.entries", 1, searchKinds, "灵光", ["lingguang:read"]);
+const subjectReader = defineSubjectContextAction("lingguang.subject.read", "lingguang_spark", "灵光", ["lingguang:read"]);
+const entries = defineSearchEntriesAction("lingguang.search.entries", searchKinds, "灵光", ["lingguang:read"]);
 
 /** 灵光's part in the system search: sparks that are still kept. A discarded spark is no longer searchable or readable here. */
 export const lingguangSearchActions = {
@@ -23,17 +24,16 @@ export function createLingguangSearchHandlers(withStore: <T>(run: (store: Linggu
       subject: { kind: "lingguang_spark", id: spark.id }, revision: revisionOf(spark), title: spark.title || searchText(spark.summary, 80), summary: "",
       updated_at: spark.updated_at, content: "context" as const, open: { surface: LINGGUANG_PROJECT_PLUGIN_ID, id: spark.id } })))),
     // The body is read a page at a time (the platform's `subjectContext` paging), never whole.
-    { ...lingguangSearchActions.subject, handle: (_caller, input) => withStore(store => {
-      const request = input as { subject_id: string; offset?: number };
+    bindActionHandler(lingguangSearchActions.subject, (input, caller) => withStore(store => {
       let spark: LingguangSpark;
-      try { spark = store.get(request.subject_id); }
+      try { spark = store.get(input.subject_id); }
       catch (error) {
         if ((error as { code?: string })?.code === "lingguang.not_found") throw lingguangErrors.not_found("灵光已不存在");
         throw error;
       }
       if (spark.status === "discarded") throw lingguangErrors.not_found("这条灵光已丢弃");
-      return subjectContext({ subject: { kind: "lingguang_spark", id: spark.id }, revision: revisionOf(spark), title: spark.title || searchText(spark.body, 80),
-        content: spark.body, open: { surface: LINGGUANG_PROJECT_PLUGIN_ID, id: spark.id } }, request);
-    }) },
+      return subjectContextPage({ subject: { kind: "lingguang_spark", id: spark.id }, revision: revisionOf(spark), title: spark.title || searchText(spark.body, 80),
+        content: spark.body, open: { surface: LINGGUANG_PROJECT_PLUGIN_ID, id: spark.id } }, input, caller);
+    })),
   ];
 }

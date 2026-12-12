@@ -14,7 +14,7 @@ test("Git's actions keep fixed ownership and reject impersonation", { timeout: 3
   await writeFile(join(f.repo, "note.txt"), "固定🙂\n");
   f.git("add", "note.txt");
   const { host, reference, workspaceId } = f;
-  const caller: ActionCallContext = { actor_id: "web-user", project_id: f.projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private", "workspace:read"] };
+  const caller: ActionCallContext = { actor_id: "web-user", project_id: f.projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private", "workspace:read", "vcs:run"] };
   const client = host.actionClient(reference), bound = bindActionClient(client, () => caller);
   // The project's plugins start as the workbench starts them on opening the project.
   await startProjectPlugins(host, reference);

@@ -28,7 +28,7 @@ export function missedRunTasks(output: unknown, decide: Required<ActionReference
   if (!record(output) || !record(output.source) || !Array.isArray(output.missed)) return null;
   const owner = output.source.title;
   const answer = (role: "approve" | "reject", run: unknown, decision: "run_now" | "skip", summary: string) =>
-    ({ role, action: { capability_id: decide!.capability_id, version: decide!.version }, input: { run_id: run, decision }, summary });
+    ({ role, action: { capability_id: decide!.capability_id }, input: { run_id: run, decision }, summary });
   return { source: { surface: output.source.surface, title: owner, icon: "clock" }, tasks: output.missed.filter(record).map(run => ({
     subject: { kind: MISSED_RUN_KIND, id: run.run_id }, title: run.title, state: "answer", waiting: true, updated_at: run.missed_at, step: { text: uiText.text("workbench.mainline.missed-step") }, details: [],
     executor: { kind: "plugin", label: owner }, serves: [], scope: "project", commands: [],

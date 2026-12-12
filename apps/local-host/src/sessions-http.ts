@@ -10,6 +10,7 @@ import {
   type ExternalSessionScopeView,
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
+import { matchLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { evaluateSessionsListReadiness } from "@molis-ai/molis-work-service-sessions";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { readLocalWebBody as readBody, sendLocalWebJson as sendJson } from "./web-http.js";
@@ -25,8 +26,7 @@ const TOOL_NAMES_BY_ID = new Map<string, Readonly<Record<string, string>>>(
 function localizedToolName(entryId: string, defaultName: string): string {
   const names = TOOL_NAMES_BY_ID.get(entryId);
   if (!names) return defaultName;
-  const language = currentLocale().trim().toLowerCase().split("-")[0] ?? "en";
-  return names[language] ?? names.en ?? defaultName;
+  return names[matchLocale(currentLocale(), Object.keys(names), "en")] ?? defaultName;
 }
 
 function invokeBody<Input, Output>(client: BoundActionClient, definition: ActionDefinition<Input, Output>, body: unknown): Promise<Output> {

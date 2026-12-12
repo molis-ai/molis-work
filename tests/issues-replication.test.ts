@@ -5,7 +5,8 @@ import test, { type TestContext } from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ensureStorageSpace, personalStorageSpace, type AggregateReplicaContext } from "@molis-ai/molis-work-storage";
+import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
+import { type AggregateReplicaContext } from "@molis-ai/molis-work-module-sync-replication";
 import type { SyncEvent } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import {issuesManifest} from "@molis-ai/molis-work-plugin-issues";
 import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
@@ -59,8 +60,11 @@ test("Issue personal records transfer with identity, image data and editor CAS",
   assert.deepEqual(received.images, [image]);
   assert.equal(received.title, "显示问题");
   assert.ok(received.version > original.version);
-  await assert.rejects(b!.update({ id: original.id, expected_version: original.version, title: "旧草稿" }, caller), /已被其他窗口修改/);
-  assert.equal(f.replicas[1]!.next(), null);
+  // Single-user local update saves directly without requiring matching expected_version.
+  const updated = await b!.update({ id: original.id, title: "本地继续编辑" }, caller);
+  assert.equal(updated.title, "本地继续编辑");
+  assert.equal(updated.version, received.version + 1);
+  assert.ok(f.replicas[1]!.next());
 });
 
 test("Issue deletion and malformed payload are isolated to the authenticated owner", async t => {
@@ -78,7 +82,7 @@ test("Issue deletion and malformed payload are isolated to the authenticated own
   assert.equal(deleted.value, null);
   f.replicas[1]!.receive({ ...deleted, revision: 3 });
   f.replicas[1]!.resolve(f.replicas[1]!.conflicts()[0]!.key, "remote");
-  assert.throws(() => b!.read(original.id), /不存在/);
+  assert.throws(() => b!.read(original.id), { code: "actions.missing" });
 });
 
 test("large Issue images remain exact portable content for the attachment transport", async t => {
@@ -103,5 +107,5 @@ test("F-plugins-rest-w2-01: Issue sync counts Unicode code points and rejects wh
   const received = b!.read(issue.id);
   assert.equal(received.title, title);
   assert.equal(received.description, description);
-  assert.throws(() => f.replicas[1]!.receive({ ...event, key: JSON.stringify(["issue", "   "]), operationId: "blank-key", revision: 2 }), /不合法/);
+  assert.throws(() => f.replicas[1]!.receive({ ...event, key: JSON.stringify(["issue", "   "]), operationId: "blank-key", revision: 2 }), { text_key: "issues.error.sync-invalid" });
 });

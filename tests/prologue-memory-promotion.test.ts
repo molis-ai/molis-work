@@ -6,6 +6,7 @@ import test, { type TestContext } from "node:test";
 import { createPrologueNodeAdapter, type PrologueMemoryOptions } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentMemoryCaller, AgentMemoryMeta, AgentMemoryPromotion, AgentMemoryPromotionRequest, AgentMemorySourceSnapshot } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const caller: AgentMemoryCaller = { actor_id: "person-a", project_id: "project-a", consumer: "assistant", current_scene: "assistant", purpose: "management", facts: { plugins: ["assistant"] } };
 const meta: AgentMemoryMeta = { kind: "preference", source: "extraction", basis: "explicit", classification: { scenes: ["assistant"], lifecycle: "lasting" },
@@ -34,7 +35,7 @@ async function fixture(t: TestContext) {
     callerForSession: async () => undefined,
   };
   t.mock.method(globalThis, "fetch", async () => { network++; throw new Error("No model belongs to the promotion bridge"); });
-  const open = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: root, memory,
+  const open = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: root, memory,
     modelConfiguration: async () => { throw new Error("No model needed"); } });
   let adapter = await open();
   t.after(async () => { await adapter.close(); rmSync(root, { recursive: true, force: true }); assert.equal(network, 0); });
@@ -111,7 +112,8 @@ test("revoking the original invocation after candidate reservation prevents the 
   const f = await fixture(t), candidate = await f.propose("invocation-revoked");
   let current = true, reserved = false;
   const check = f.memory.sources!.check;
-  t.mock.method(f.memory.sources!, "check", async (who, request) => {
+  t.mock.method(f.memory.sources!, "check", async (...args: Parameters<typeof check>) => {
+    const [who, request] = args;
     const result = await check(who, request);
     if (reserved) current = false;
     return result;
@@ -120,6 +122,6 @@ test("revoking the original invocation after candidate reservation prevents the 
     if (!current) throw Object.assign(new Error("Invocation revoked"), { code: "actions.forbidden" });
   } });
   await assert.rejects(controlled.candidates.promote({ scope: "project", owner: "project-a", candidate_id: candidate.candidate_id,
-    expected_version: candidate.version, operation_id: "revoked-invocation", policy: "molis.learning", version: 3, meta }));
+    expected_version: candidate.version, operation_id: "revoked-invocation", policy: "molis.learning", version: 3, meta }), { code: "MEMORY_SCOPE_DENIED" });
   assert.deepEqual(await f.bound().list("project", "project-a"), [], "current invocation authority guards the SDK commit");
 });

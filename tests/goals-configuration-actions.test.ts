@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -8,7 +9,7 @@ import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { DEFAULT_GOAL_POLICY } from "./fixtures/goals-modules.js";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
-import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { readMcpActionAccess } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { serveTestHost } from "./fixtures/test-home.js";
@@ -17,17 +18,18 @@ import { projectRulesPage } from "./fixtures/project-review-entry.js";
 import { insertHistoricalPolicy } from "./historical-sql-fixture.js";
 import { callerPlugin, projectPluginCaller, type CallerPlugin } from "./fixtures/plugin-callers.js";
 import { goalApplicationOf, boardSnapshot } from "./fixtures/goal-application.js";
+import { pluginDocument } from "./fixtures/plugin-documents.js";
 
 async function fixture(plugin?: CallerPlugin) {
   const home = await mkdtemp(join(tmpdir(), "goals-configuration-"));
-  const project = await withCatalog({ homeDirectory: home }, async c => { const created = await c.createProject({ display_name: "Configuration", actor_id: "user" }); c.addProjectPlugin({ project_id: created.project_id, plugin_id: "goals", actor_id: "user" }); return created; });
+  const project = await withCatalog({ homeDirectory: home }, async c => { const created = await c.createProject({ display_name: "Configuration", actor_id: "user" }); c.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("goals"), actor_id: "user" }); return created; });
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const denied = new Set<string>();
   // A plugin among the Host's fixtures when a test needs one; a restart of the same Home is given it again.
   const fixtures = plugin ? { pluginFixtures: { project: [plugin.definition] } } : {};
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, ...fixtures, actionAvailability: (_caller, view) =>
     denied.has(view.capability_id) ? { available: false, code: "actions.plugin_disabled", reason: "Configuration disabled" } : { available: true } });
-  const caller: ActionCallContext = { actor_id: "real-user", audit_actor_id: "not-the-user", actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" },
+  const caller: ActionCallContext = { actor_id: "real-user", audit_actor_id: "not-the-user", audience: "user", principal: { kind: "human", entry: "workbench" },
     project_id: project.project_id, permissions: ["goals:read", "goals:write", "goals:decide"],
     user_action: { source: "management", conversation_ref: "conversation://configuration", message_ref: "message://change" } };
   const client = host.actionClient(ref), actions = bindActionClient(client, () => caller);
@@ -51,10 +53,10 @@ test("relation actions preserve original receipts, direction, history, graph rul
     assert.equal(record.created_by, caller.actor_id); assert.equal(record.reason, "Own this result");
     assert.equal(record.state, "active");
     const before = await snapshot();
-    await assert.rejects(actions.invoke(goalsActions.relationAdd, { ...input, reason: "Changed" }));
+    await assert.rejects(actions.invoke(goalsActions.relationAdd, { ...input, reason: "Changed" }), { code: "goals.request.idempotency_key_reused" });
     await assert.rejects(actions.invoke(goalsActions.relationAdd, { ...input, idempotency_key: "duplicate" }), { code: "goals.planning.relation_duplicate" });
     await assert.rejects(actions.invoke(goalsActions.relationAdd, { ...input, from_goal_id: "parent", idempotency_key: "self" }), { code: "goals.relation.self_reference" });
-    await assert.rejects(actions.invoke(goalsActions.relationAdd, { ...input, from_goal_id: "parent", to_goal_id: "child", idempotency_key: "cycle" }));
+    await assert.rejects(actions.invoke(goalsActions.relationAdd, { ...input, from_goal_id: "parent", to_goal_id: "child", idempotency_key: "cycle" }), { code: "goals.planning.part_of_cycle" });
     await assert.rejects(actions.invoke(goalsActions.relationAdd, { ...input, to_goal_id: "missing", idempotency_key: "missing" }), { code: "goals.not_found" });
     await assert.rejects(client.invoke({ ...caller, project_id: "foreign" }, goalsActions.relations, {}), { code: "actions.scope_mismatch" });
     // An identity, project or user action named in the input is dropped before Goals sees the call: the caller's own add replays.
@@ -82,20 +84,20 @@ test("relation actions preserve original receipts, direction, history, graph rul
       const fixedInput = { ...input, type: event === "relation.added" ? "extends" as const : "corrects" as const, idempotency_key: `atomic-${event}` };
       const created = event === "relation.deactivated" ? await actions.invoke(goalsActions.relationAdd, { ...fixedInput, idempotency_key: "for-remove" }) : null;
       const stable = await snapshot();
-      await host.withProject(ref, r => r.store.db.exec(`CREATE TRIGGER reject_configuration BEFORE INSERT ON events
+      await host.withProject(ref, r => goalApplicationOf(r).goalsStore.db.exec(`CREATE TRIGGER reject_configuration BEFORE INSERT ON events
         WHEN NEW.type = '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891:${event}' BEGIN SELECT RAISE(ABORT, 'injected configuration failure'); END`));
       const execute = () => created
         ? actions.invoke(goalsActions.relationDeactivate, { relation_id: created.relation_id, reason: "Remove", idempotency_key: fixedInput.idempotency_key })
         : actions.invoke(goalsActions.relationAdd, fixedInput);
       await assert.rejects(execute(), /injected configuration failure/);
       assert.deepEqual(await snapshot(), stable, "event failure rolls back the relation and audit together");
-      await host.withProject(ref, r => r.store.db.exec("DROP TRIGGER reject_configuration"));
+      await host.withProject(ref, r => goalApplicationOf(r).goalsStore.db.exec("DROP TRIGGER reject_configuration"));
       const recovered = await execute(); assert.equal(recovered.replayed, false);
       assert.deepEqual(await execute(), { ...recovered, replayed: true });
     }
-    await actions.invoke(goalsActions.trash, { goal_id: "other", trashed: true, reason: "Remove unused goal", user_confirmed: true, idempotency_key: "trash" });
+    await actions.invoke(goalsActions.trash, { goal_id: "other", trashed: true, reason: "Remove unused goal", idempotency_key: "trash" });
     const stable = await snapshot();
-    await assert.rejects(actions.invoke(goalsActions.relationAdd, { ...input, to_goal_id: "other", idempotency_key: "trashed" }));
+    await assert.rejects(actions.invoke(goalsActions.relationAdd, { ...input, to_goal_id: "other", idempotency_key: "trashed" }), { code: "goals.goal.trashed" });
     assert.deepEqual(await snapshot(), stable);
     const all = await actions.invoke(goalsActions.relations, {});
     await host.close();
@@ -110,7 +112,7 @@ test("relation actions preserve original receipts, direction, history, graph rul
 });
 
 test("APR-19 project rules share original history, live permissions and atomic platform save", async t => {
-  const configurer = callerPlugin("goalsconfigurer", "project", { "goals:read": true, "goals:write": true, "goals:decide": true });
+  const configurer = callerPlugin("goalsconfigurer", { "goals:read": true, "goals:write": true, "goals:decide": true });
   const f = await fixture(configurer); const { host, ref, project, caller, client, actions, snapshot, denied } = f;
   const served = await serveTestHost(t, { home: f.home, host });
   const page = projectRulesPage(served, project.project_id);
@@ -124,10 +126,11 @@ test("APR-19 project rules share original history, live permissions and atomic p
     assert.equal(own.reason, "Retain stricter goal requirements");
     assert.deepEqual((await actions.invoke(goalsActions.policyResolve, { goal_id: "parent" })).policy, DEFAULT_GOAL_POLICY);
     assert.deepEqual((await actions.invoke(goalsActions.policyResolve, { goal_id: "child" })).policy, { human_approval: true });
-    const next = { kind: "set", scope: { kind: "project_default" }, requires_person: true, reason: "Require a person", expected_revision: first.revision };
+    const next = { kind: "set", scope: { kind: "project_default" }, requires_person: true, reason: "Require a person" };
     const stable = await snapshot();
     const asPlugin = await projectPluginCaller(host, ref, configurer, caller.permissions, { user_action: caller.user_action });
-    await assert.rejects(page.change({ ...next, reason: "" }), { code: "actions.input_invalid" });
+    // Invalid scope is refused with no write (empty reason is allowed per User 12-06 / Decision 70).
+    await assert.rejects(page.change({ ...next, scope: { kind: "unknown" } }), { code: "actions.input_invalid" });
     for (const audience of ["agent", "mcp", "workflow", "plugin"] as const) {
       const claimed = audience === "plugin" ? asPlugin : { ...caller, audience };
       for (const [definition, payload] of [[goalsActions.relationAdd, { from_goal_id: "child", to_goal_id: "parent", type: "extends", reason: "Denied", idempotency_key: "denied" }],
@@ -139,9 +142,9 @@ test("APR-19 project rules share original history, live permissions and atomic p
     await assert.rejects(client.invoke(caller, projectApprovalRuleActions.change, next), { code: "actions.forbidden" });
     const view = (await host.inspectActions(caller, ref)).find(row => row.capability_id === projectApprovalRuleActions.change.capability_id)!;
     await assert.rejects(served.grant("external-client", project.project_id, [view]), { status: 404, code: "actions.missing" });
-    assert.deepEqual((await readMcpActionAccess(served.web, { clientId: "external-client", projectId: project.project_id })).grants, []);
+    assert.deepEqual((await readMcpActionAccess(served.web, { clientId: "external-client", projectId: project.project_id })).entries.filter(entry => entry.status === "enabled"), []);
     await host.withProject(ref, r => r.store.db.exec(`CREATE TRIGGER reject_policy BEFORE INSERT ON project_approval_rules BEGIN SELECT RAISE(ABORT, 'injected policy failure'); END`));
-    await assert.rejects(page.change(next));
+    await assert.rejects(page.change(next), { code: "actions.execution_failed" });
     assert.deepEqual(await page.read(), first);
     assert.deepEqual(await snapshot(), stable);
     await host.withProject(ref, r => r.store.db.exec("DROP TRIGGER reject_policy"));
@@ -151,15 +154,17 @@ test("APR-19 project rules share original history, live permissions and atomic p
     assert.equal(saved.rules.find(rule => rule.id === original.id)?.state, "replaced");
     assert.equal(saved.rules.find(rule => rule.state === "active" && rule.scope.kind === "project_default")?.created_by, "web-user");
     assert.deepEqual(saved.rules.find(rule => rule.id === own.id), own);
-    await assert.rejects(page.change(next), { code: "actions.conflict" });
-    assert.deepEqual(await page.read(), saved);
+    // SUP-07 / D6: repeated local rule save succeeds LWW without CAS conflict.
+    const repeated = await page.change(next);
+    assert.equal(repeated.project_default_requires_person, true);
+    assert.deepEqual(await page.read(), repeated);
     assert.equal((await actions.invoke(goalsActions.policyResolve, { goal_id: "parent" })).policy.human_approval, true);
     denied.add(projectApprovalRuleActions.change.capability_id);
-    await assert.rejects(page.change({ ...next, expected_revision: saved.revision }), { code: "actions.plugin_disabled" });
+    await assert.rejects(page.change(next), { code: "actions.plugin_disabled" });
     await served.close(); await host.close();
     const restarted = new MolisWorkLocalHost({ homeDirectory: f.home, membersWithoutCatalog: "every shipped plugin", completeText: null, ...f.fixtures });
     const restartedWeb = await serveTestHost(t, { home: f.home, host: restarted });
-    try { assert.deepEqual(await projectRulesPage(restartedWeb, project.project_id).read(), saved); }
+    try { assert.deepEqual(await projectRulesPage(restartedWeb, project.project_id).read(), repeated); }
     finally { await restartedWeb.close(); await restarted.close(); }
   } finally { await served.close(); await f.close(); }
 });
@@ -206,8 +211,7 @@ test("Web relations and rules use live action policy for writes and selected pag
     assert.equal((await write(`/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/relations/${relation_id}/deactivate`, { reason: "Remove" }, "web-remove")).status, 200);
     const rulePath = "/api/settings/authorizations/project-rules?project=" + encodeURIComponent(project.project_id);
     const readRules = () => fetch(origin + rulePath, { headers: { "x-molis-work-control-token": token } });
-    const rules = await (await readRules()).json() as ProjectApprovalRulePage;
-    const policy = { kind: "set", scope: { kind: "project_default" }, requires_person: true, expected_revision: rules.revision, reason: "Require a person" };
+    const policy = { kind: "set", scope: { kind: "project_default" }, requires_person: true, reason: "Require a person" };
     const writeRule = () => fetch(origin + rulePath, { method: "POST", headers: { origin, "content-type": "application/json", "x-molis-work-control-token": token,
       "x-molis-work-idempotency-key": randomUUID() }, body: JSON.stringify(policy) });
     denied.add(projectApprovalRuleActions.change.capability_id);
@@ -223,7 +227,7 @@ test("Web relations and rules use live action policy for writes and selected pag
     const selectedParent = async () => {
       const response = await fetch(prefix + "/goals/parent");
       assert.equal(response.status, 200);
-      const html = await response.text();
+      const html = pluginDocument(await response.text(), "goals");
       assert.match(html, /data-goal-canvas-shell/);
       assert.match(html, /data-goal-view="parent"/);
       assert.ok(html.includes(documentProof), "the actual selected parent document retains its note body");
@@ -233,7 +237,7 @@ test("Web relations and rules use live action policy for writes and selected pag
     // PEQ-03/08: the platform serves pages and fragments through the plugin's declared stage read, never direct Goals collection/document reads.
     for (const definition of [goalsActions.relations, goalsActions.policyResolve, goalsActions.document, goalsActions.collection]) {
       denied.add(definition.capability_id);
-      await assert.rejects(actions.invoke(definition, definition === goalsActions.collection ? {} : { goal_id: "parent" }),
+      await assert.rejects(actions.invoke(definition as ActionDefinition<unknown, unknown>, definition === goalsActions.collection ? {} : { goal_id: "parent" }),
         { code: "actions.plugin_disabled", message: "Configuration disabled" });
       await selectedParent();
       denied.clear();

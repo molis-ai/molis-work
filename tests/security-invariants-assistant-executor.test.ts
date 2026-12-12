@@ -1,3 +1,4 @@
+import { personalSpace } from "./fixtures/assistant-partition.js";
 import { fakeBoundActionClient } from "@molis-ai/molis-work-test-kit";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -20,7 +21,7 @@ const PLUGIN = "6cf4632e-98e7-4733-8503-c8effcdc63f2", KIND = "fixture_session",
 
 /** A directory of executor providers; every call that reaches a role is counted by the plugin it reached. */
 function directory(rows: Array<{ plugin: string; views: ActionView[]; prefix?: string }>) {
-  const reached = new Map<string, string[]>();
+  const reached = new Map<string, string[]>(), tasks: string[] = [];
   const actions: BoundActionClient = fakeBoundActionClient({ discover: async () => rows.flatMap(row => row.views),
     invoke: async <Input, Output>(definition: ActionDefinition<Input, Output>, input: Input) => {
       // Resolved as the kernel does (W1-f): a named provider finds exactly its own registration; with none named, several are ambiguous.
@@ -33,17 +34,17 @@ function directory(rows: Array<{ plugin: string; views: ActionView[]; prefix?: s
       if (role === "state") return { modes: EXECUTOR_MODES, default_mode: "execute", images: false } as Output;
       if (role === "session.open") return { session_id: "session-1" } as Output;
       if (role === "session.read") return { session_id: "session-1", title: "会话", mode: null, runs: [], runtime_session_id: null, recovery: null } as Output;
-      if (role === "run.start") return { run_id: "run-1" } as Output;
+      if (role === "run.start") { tasks.push((input as { task: string }).task); return { run_id: "run-1" } as Output; }
       return { accepted: true } as Output;
     } });
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const host = { adapter: () => ({ readSession: async () => ({}), read: async () => null }), reviews: { list: () => [] } };
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host as never, authority: async () => { throw new Error("not used"); },
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host as never, authority: async () => { throw new Error("not used"); },
     personActions: async () => actions }, "web-user");
-  return { reached, store, service, caller: { project_ref: PROJECT } };
+  return { reached, tasks, store, service, caller: { project_ref: PROJECT } };
 }
 const choose = { kind: "plugin" as const, plugin_id: PLUGIN };
-const send = (text = "做点什么") => ({ executor: choose, scope: { kind: "project" as const, project_id: "project" }, text, request_id: randomUUID() });
+const send = (text = "做点什么") => ({ executor: choose, scope: "project", text, request_id: randomUUID() });
 
 test("RAC-440 S-62 a look-alike is not an executor: a provider short of a role, with the roles open to agents only, without a plugin id or without a session kind is not offered", async () => {
   const whole = roleViews(PLUGIN, "样例 Agent", KIND);
@@ -53,7 +54,7 @@ test("RAC-440 S-62 a look-alike is not an executor: a provider short of a role, 
   const kindless = roleViews("19c58189-7f08-4ebe-87db-57bf7d3c9e0a", "没有会话类型", "kindless_session").map((view): ActionView => ({ ...view, action: { ...view.action, subject_kinds: [] } }));
   const { service, caller, reached } = directory([{ plugin: PLUGIN, views: whole }, { plugin: "f8308449-6616-479b-b089-5b0f2ae81788", views: short }, { plugin: "309a5b26-f6dd-48e8-a3a9-932c2f5da3d1", views: agentsOnly },
     { plugin: "14b65c0b-d534-4997-aa19-00facddb47c1", views: anonymous }, { plugin: "19c58189-7f08-4ebe-87db-57bf7d3c9e0a", views: kindless }]);
-  assert.deepEqual((await service.dispatcher.executors(caller)).map(offer => offer.plugin_id), [PLUGIN]);
+  assert.deepEqual((await service.dispatcher.executors(caller.project_ref)).map(offer => offer.plugin_id), [PLUGIN]);
   for (const name of ["short", "agents", "anonymous", "kindless"]) {
     await assert.rejects(inAssistantPage("zh", () => service.send({ ...send(), executor: { kind: "plugin", plugin_id: testPluginUuid(`io.molis.work.${name}`) } }, caller)), (error: unknown) => (error as { code?: string }).code === "assistant.executor_unavailable", name);
     assert.equal(reached.get(testPluginUuid(`io.molis.work.${name}`)), undefined, `${name}: none of its actions was called`);
@@ -64,7 +65,7 @@ test("RAC-441 S-62 an executor whose actions are unavailable is shown with its r
   const views = roleViews(PLUGIN, "样例 Agent", KIND).map(view => view.capability_id.endsWith(".run.start")
     ? { ...view, availability: { available: false as const, code: "actions.not_granted", reason: "插件的授权已被撤回" } } : view);
   const { service, store, caller, reached } = directory([{ plugin: PLUGIN, views }]);
-  const [offer] = await service.dispatcher.executors(caller);
+  const [offer] = await service.dispatcher.executors(caller.project_ref);
   assert.equal(offer!.problem, "插件的授权已被撤回");
   assert.deepEqual(offer!.modes, []);
   await assert.rejects(inAssistantPage("zh", () => service.send(send(), caller)), (error: unknown) => (error as { code?: string; message?: string }).code === "assistant.executor_unavailable" && /插件的授权已被撤回/.test((error as Error).message));
@@ -78,8 +79,8 @@ test("RAC-442 S-62 a work whose executor is gone is refused and no other provide
   const first = await service.send(send(), caller);
   const rounds = store.rounds(first.work.work_id).length, objects = store.relations.forWork({ work_id: first.work.work_id, project_id: "project" }).length;
   mine.length = 0;
-  for (const attempt of [() => service.send({ work_id: first.work.work_id, text: "再来一轮", request_id: randomUUID() }, caller),
-    () => service.dispatcher.handover(first.work.work_id, { to: { kind: "assistant" } }).then(() => service.dispatcher.handover(first.work.work_id, { to: choose }))]) {
+  for (const attempt of ([() => service.send({ work_id: first.work.work_id, text: "再来一轮", request_id: randomUUID() }, caller),
+    () => service.dispatcher.handover(first.work.work_id, { to: { kind: "assistant" } }).then(() => service.dispatcher.handover(first.work.work_id, { to: choose }))] as Array<() => Promise<unknown>>)) {
     await assert.rejects(inAssistantPage("zh", attempt), (error: unknown) => (error as { code?: string }).code === "assistant.executor_unavailable");
   }
   assert.equal(reached.get("c0c7cd8d-ea6f-453f-b561-fbb99b8e0628"), undefined, "the other provider was never called");
@@ -116,16 +117,28 @@ test("RAC-443 S-62 the Assistant names no plugin: assistant-coding.ts is gone an
   assert.deepEqual(found, []);
 });
 
-test("B10-R3 RAC-444 RAC-2365 the Assistant store is at version 1 and refuses unversioned or newer stores without translating on read", () => {
+test("B10-R3 RAC-444 RAC-2365 SLIM-05: the Assistant store applies its baseline idempotently without runtime user_version refusal", () => {
   assert.equal(ASSISTANT_STORE_BASELINE.version, 1);
-  for (const version of [0, 2]) {
+  for (const [initial, expected] of [[0, 1], [2, 2]] as const) {
     const db = new DatabaseSync(":memory:");
     try {
-      db.exec(ASSISTANT_STORE_BASELINE.schema); db.exec(`PRAGMA user_version = ${version}`);
-      assert.throws(() => new AssistantStore(db), error => error instanceof ActionError
-        && error.code === (version === 0 ? "storage.schema_version_mismatch" : "storage.store_too_new")
-        && error.details?.found === version && error.details?.expected === 1);
-      assert.equal(db.prepare("PRAGMA user_version").get()!.user_version, version);
+      db.exec(ASSISTANT_STORE_BASELINE.schema); db.exec(`PRAGMA user_version = ${initial}`);
+      assert.doesNotThrow(() => new AssistantStore(db));
+      assert.equal(db.prepare("PRAGMA user_version").get()!.user_version, expected);
     } finally { db.close(); }
   }
+});
+
+test("S-13 executor handover attributes each opening and the current instruction to its recorded author", async () => {
+  const { tasks, store, service } = directory([{ plugin: PLUGIN, views: roleViews(PLUGIN, "样例", KIND) }]);
+  const work = store.create({ actor_id: "web-user", title: "交接", scope: "project", origin: null, project_ref: PROJECT });
+  const entries = [[undefined, "（Molis 转告）本人原话\n保留第二行"], ["host", "等候已结束"], ["assistant", "核对委派结果"], ["page", "材料页说明"]] as const;
+  entries.forEach(([written_by, text], i) => store.addRound(work.work_id, {
+    run_id: `author-${i}`, written_by, text, materials: [], context: null, started_at: `2026-09-28T00:00:0${i}.000Z`,
+  }));
+  await service.dispatcher.handover(work.work_id, { to: choose });
+  await service.send({ work_id: work.work_id, text: "自动继续", request_id: randomUUID() }, { project_ref: PROJECT }, "host");
+  const task = tasks.at(-1)!;
+  assert.ok(task.includes("用户：（Molis 转告）本人原话\n保留第二行\n\n宿主：等候已结束\n\n助理：核对委派结果\n\n页面：材料页说明"));
+  assert.ok(task.endsWith("宿主现在的要求：自动继续"));
 });

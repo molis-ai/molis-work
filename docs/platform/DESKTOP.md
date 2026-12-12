@@ -1,9 +1,5 @@
 # Desktop App 与 Tauri 边界
 
-> **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
-> 核心收口：彻底根治 `?desktop=1` URL 穿透（改 Tauri `initialization_script`），Desktop 壳补齐落盘轮转日志替代 `Stdio::null()`、企业代理/CA 与 `scutil --proxy` 继承、WebView 缩放与窗口记忆、按 `MOLIS_WORK_HOME` 单实例锁、`mailto:` 放行、Dock/全屏修复、原生文件选择器、去除遗留升级等待态及 3→1 HTTP 栈（`BLIND-01`～`08`），`drop_wheel.rs` 改由通用 `capture.drop_targets` 驱动（`C10`），严格保留桌面端二进制全屏更新确认页本体（`D-40` B）。
-> 本文中涉及 `?desktop=1` 上下文透传与旧拖放/启动约定的描述仅为过渡期现役记录，将于 `113-6`～`113-8` 随代码同步更新。
-
 状态：AP4/DV4/Cutover 已迁入并完成本地 App/DMG 安装和真实窗口验收；本轮未做公开发布或公证
 公开 package：`@molis-ai/molis-work-app-desktop`
 
@@ -23,12 +19,19 @@ Desktop 是 Molis Work 在 macOS 上的“外壳和控制台”。它负责开�
 
 | 路径 | 职责 | 不负责 |
 | --- | --- | --- |
-| `apps/desktop/src/shell.ts` | 识别原生 Desktop 请求并保持本地链接的 `desktop=1` 上下文 | 页面业务渲染 |
+| `apps/desktop/src/shell.ts` | 页面里的桌面脚本：在 App 自己的窗口里给页面挂上原生布局标记，并接上原生账号、外部链接与置物架的桥 | 页面业务渲染；地址与服务端渲染不分桌面和浏览器 |
 | `apps/desktop/adapters/tauri/` | 窗口、菜单栏、PTY、本地 Web 服务启动与恢复 | Module 业务规则 |
 | `apps/local-host/src/project-catalog-contract.ts` | 目录库现行干净 v1 契约（已退役的 `goal_desktop_panels`、`goal_desktop_panel_aliases` 不在基线内） | Desktop 不再建这两张表；现行终端记录由平台 `plugin_terminal_panels` 持有 |
 | `apps/desktop/src-tauri/` | Cargo/Tauri 配置、权限和打包资源 | Desktop 业务源码 |
 
 旧 `src/desktop/` 与 `src/web/desktop-shell.ts` 已删除；caller 使用 `@molis-ai/molis-work-app-desktop`。
+
+### 桌面窗口怎样认出自己（`D6-01`）
+
+- 主窗口建窗时由 Tauri `initialization_script` 注入一行标记（`apps/desktop/adapters/tauri/src/main.rs` 的 `NATIVE_WINDOW_MARK`）：在任何页面脚本之前设 `globalThis.molisWorkNativeDesktop = true`，并给 `<html>` 挂 `data-native-desktop="true"`。只注入主框架，插件的 `srcdoc` 帧拿不到。
+- 页面头部的桌面脚本（`NATIVE_DESKTOP_BOOTSTRAP_SCRIPT`）只认这个标记：有标记才挂原生布局与窗口安全区；有 Tauri 桥（`__TAURI__`）才接原生账号、外部链接、置物架与全屏同步。浏览器里它什么都不做。
+- 地址不带任何桌面参数，Host 也不区分桌面请求：同一个地址在桌面与浏览器里渲染同一份 HTML，窗口拖动区属性（`data-tauri-drag-region`）一律写上，浏览器里不起作用。只在桌面才有的原生控件随页面一起渲染、默认隐藏，由页面脚本在有 Tauri 桥时露出。
+- 样式只认 `html[data-native-desktop="true"]`，不在 `body` 上另挂一份。
 
 ## 3. 与其他边界怎样合作
 

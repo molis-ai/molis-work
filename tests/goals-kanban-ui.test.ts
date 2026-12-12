@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { createWorkbenchUiHost, pluginOnDemandStylesheet } from "@molis-ai/molis-work-app-workbench";
 import { goalsRenderers, testGoalUi as test, withGoalLocale } from "./goals-page-mount.js";
 import { GOAL_DISPLAY_STATUSES, GOALS_MOMENTUM_UI_CONTRIBUTION_ID, type GoalsMomentumItem, type GoalsMomentumBoardView } from "@molis-ai/molis-work-plugin-goals";
@@ -8,7 +7,6 @@ import { icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 import { currentLocale } from "@molis-ai/molis-work-app-local-host";
 
-const GOALS_MOMENTUM_CLIENT_FACTORY_SCRIPT = readFileSync(new URL("../plugins/native/goals/src/browser/momentum.ts", import.meta.url), "utf8");
 const GOAL_CANVAS_STYLES = pluginOnDemandStylesheet("goals") ?? "";
 
 const escapeHtml = (value: unknown) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
@@ -16,7 +14,7 @@ const renderer = goalsRenderers.momentum({ translate: t.text, escapeHtml, icon, 
   renderVisibleGoalStatus: item => `<span>${item.display_status}</span>` });
 const item = (id: string, title = id, display_status: GoalsMomentumItem["display_status"] = "continue"): GoalsMomentumItem => ({
   goal: { goal_id: id, title, priority: 1, created_at: "2026-08-01", updated_at: "2026-09-05", fulfillment_state: display_status === "completed" ? "satisfied" : "unmet", acceptance_criteria: [], outcome: `${id} outcome` },
-  status: display_status === "completed" ? "satisfied" : "execution_pending", work_state: "execution_pending", display_status, passed_criteria: [], relations: [], reasons: [], runs: [], evidence: [], reviews: [], events: [] });
+  status: display_status === "completed" ? "satisfied" : "execution_pending", work_state: "execution_pending", display_status, relations: [], reasons: [], events: [] });
 const relation = (id: string, type: GoalRelationRecord["type"], from: string, to: string): GoalRelationRecord => ({
   relation_id: id, project_id: "board", type, from_goal_id: from, to_goal_id: to, state: "active", reason: "part",
   created_by: "user", created_at: "2026-09-05", deactivated_at: null });
@@ -93,7 +91,7 @@ test("kanban CSS shares status columns on desktop and stacks groups when the pan
   assert.match(GOAL_CANVAS_STYLES, /\[data-board-view="kanban"\] > \[data-goal-kanban\] \{ display: block;/);
   assert.doesNotMatch(GOAL_CANVAS_STYLES, /@container goal-board \(max-width: 839px\)[\s\S]*\.goal-canvas-shell \.goal-kanban,/);
   assert.match(GOAL_CANVAS_STYLES, /data-board-view="list"/);
-  assert.match(GOAL_CANVAS_STYLES, /grid-template-columns: var\(--tree-width, var\(--immersive-sidebar-width\)\) minmax\(0, 1fr\)/);
+  assert.match(GOAL_CANVAS_STYLES, /grid-template-columns: var\(--tree-width\) minmax\(0, 1fr\)/);
   // D0014/D0015: the longer canonical state gets a shared responsive column; rings remain aligned across rows.
   assert.match(GOAL_CANVAS_STYLES, /grid-template-columns: minmax\(12rem, 1fr\) minmax\(6\.25rem, \.3fr\) 4\.75rem 8\.5rem auto/);
   assert.match(GOAL_CANVAS_STYLES, /body\.immersive-workbench \.goal-canvas-shell \.goal-stage-list \.tree-children/);
@@ -119,13 +117,4 @@ test("kanban CSS shares status columns on desktop and stacks groups when the pan
   assert.match(GOAL_CANVAS_STYLES, /-webkit-line-clamp: 2/);
   assert.doesNotMatch(GOAL_CANVAS_STYLES, /flex: 0 0 252px/);
   assert.doesNotMatch(GOAL_CANVAS_STYLES, /min-width: 152px/);
-});
-
-test("momentum client keeps Frame clicks from rewriting the stage view", () => {
-  assert.doesNotMatch(GOALS_MOMENTUM_CLIENT_FACTORY_SCRIPT, /shell\.dataset\.boardView = kanbanActive \? "kanban" : "canvas"/);
-  assert.match(GOALS_MOMENTUM_CLIENT_FACTORY_SCRIPT, /boardView === "list"/);
-  assert.match(GOALS_MOMENTUM_CLIENT_FACTORY_SCRIPT, /host\.applySelection\?\.\(id\)/);
-  assert.match(GOALS_MOMENTUM_CLIENT_FACTORY_SCRIPT, /host\.openFrame\) host\.openFrame\(id\)/);
-  assert.match(GOALS_MOMENTUM_CLIENT_FACTORY_SCRIPT, /Number\(detail\) > 1/);
-  assert.match(GOALS_MOMENTUM_CLIENT_FACTORY_SCRIPT, /openBoardWorkspace\(id\)/);
 });

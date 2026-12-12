@@ -12,11 +12,13 @@ import { join } from "node:path";
 import {
   createEvidenceContentStore, LocalSqliteStorage, LOCAL_OPAQUE_BLOB_SCHEMA_SQL, type SecretStore,
 } from "@molis-ai/molis-work-storage";
-import { createAnySearchTransport, createSourcePullPort, createSourcePullRuntime, type IntelligenceCollectRequest } from "@molis-ai/molis-work-app-local-host";
+import { createAnySearchTransport, createSourcePullPort } from "@molis-ai/molis-work-app-local-host";
+import type { SourcePullRequest } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { ADDRESSES_NEVER_PUBLIC, ADDRESSES_PUBLIC } from "./fixtures/public-address-policy.js";
 
 // One owner for "how Molis Work reaches AnySearch" (W2-18 decision 15): every web search goes through
-// apps/local-host/src/anysearch-transport.ts, so a fake-IP proxy setup that works for one works for all.
+// apps/local-host/src/anysearch-transport.ts, so a fake-IP proxy setup that works for one works for all. Feed's web query reaches it as
+// the built-in default web search source (113-5 ⑥), and reads each result page with the public link reader.
 
 function fixture(t: test.TestContext) {
   const directory = mkdtempSync(join(tmpdir(), "anysearch-owner-"));
@@ -33,56 +35,70 @@ function fixture(t: test.TestContext) {
   };
   const content = createEvidenceContentStore({ secretStore: secrets, rootDirectory: join(directory, "content") });
   t.after(() => { storage.close(); rmSync(directory, { recursive: true, force: true }); });
-  return { storage, secrets, content };
+  return { directory, storage, secrets, content };
 }
 
-function webQuery(): IntelligenceCollectRequest {
-  const selectors = [{ kind: "provider" as const, value: "anysearch" }, { kind: "channel" as const, value: "web" as const },
-    { kind: "source_definition" as const, namespace: "app" as const, value: "anysearch" }];
-  return {
-    schema: "search-intent-v1", operationId: crypto.randomUUID(), goal: "Collect public evidence", taskProfile: "market_opportunity_research",
-    mode: "exact", input: { kind: "query", query: "interview evidence" }, sourcePolicy: { required: selectors, allowed: selectors },
-    budget: { maxProviderCalls: 1, maxFetchExtractCalls: 1, maxModelInputTokens: 0, maxModelOutputTokens: 0, maxMaterials: 1, maxBytes: 1_048_576, maxConcurrency: 1, deadlineMs: 30_000 },
-    partialPolicy: "allow_partial", resultProfile: "materials_v1",
-  };
+/** Feed's web query as the platform receives it: through the default web search source (the built-in AnySearch here) and the public reader. */
+function webQuery(): Extract<SourcePullRequest, { kind: "web_query" }> {
+  return { kind: "web_query", operation_id: crypto.randomUUID(), source_name: "Research", query: "interview evidence", read_pages: 1 };
 }
+const run = () => ({ signal: new AbortController().signal, current() {}, async beforeEffect() {}, async hold() {} });
+const port = (f: ReturnType<typeof fixture>) => createSourcePullPort({ db: f.storage.db, secretStore: f.secrets, content: f.content, home: f.directory });
 
 
 test("Feed web search reaches AnySearch on an ordinary network and never asks public DNS", { timeout: 15_000 }, async t => {
   const f = fixture(t);
   const seen = scriptAnysearchNetwork(t, { system: "1.1.1.1", proxy: false });
-  const runtime = createSourcePullRuntime({ db: f.storage.db, secretStore: f.secrets, content: f.content });
-  try {
-    const result = await runtime.intelligenceCollect.executeExact(webQuery());
-    assert.equal(result.materials[0]?.canonicalUrl, "https://research.example/interviews");
-    assert.deepEqual(seen.calls, ["search", "extract"]);
-    assert.equal(seen.recordQueries, 0);
-  } finally { await runtime.shutdown(); }
+  const result = await port(f).pull({ ...webQuery(), query: "水" }, run());
+  assert.equal((seen.arguments[0] as { query: string }).query, "水");
+  assert.equal(result.materials[0]?.canonical_url, "https://research.example/interviews");
+  assert.match(f.content.read(result.materials[0]!.content_ref), /linking each conclusion/u, "the page is read by the public reader");
+  assert.deepEqual(seen.calls, ["search", "page"]);
+  assert.equal(seen.recordQueries, 0);
+});
+
+test("decision 91: a plugin's web query is searched as written, its own spacing kept", { timeout: 15_000 }, async t => {
+  const f = fixture(t);
+  const seen = scriptAnysearchNetwork(t, { system: "1.1.1.1", proxy: false });
+  const query = "interview  evidence\tfor 🙂 onboarding";
+  await port(f).pull({ ...webQuery(), query: `  ${query} ` }, run());
+  assert.equal(seen.calls[0], "search");
+  assert.ok(JSON.stringify(seen.arguments[0]).includes(JSON.stringify(query).slice(1, -1)), "only the spaces around it are trimmed");
 });
 
 test("Feed web search works behind a fake-IP proxy: the AnySearch host name is checked with the system DNS records", { timeout: 15_000 }, async t => {
   const f = fixture(t);
   const seen = scriptAnysearchNetwork(t, { system: "198.18.0.12", dnsRecord: "1.1.1.1", proxy: true });
-  const runtime = createSourcePullRuntime({ db: f.storage.db, secretStore: f.secrets, content: f.content });
-  try {
-    const result = await runtime.intelligenceCollect.executeExact(webQuery());
-    assert.equal(result.materials[0]?.canonicalUrl, "https://research.example/interviews", "a fake-IP answer must not make the Feed source unavailable");
-    assert.deepEqual(seen.calls, ["search", "extract"]);
-    assert.ok(seen.recordQueries >= 2, "the synthetic answer is replaced by the system resolver's A and AAAA records");
-    assert.equal(seen.systemLookups >= 1, true);
-  } finally { await runtime.shutdown(); }
+  const result = await port(f).pull(webQuery(), run());
+  assert.equal(result.materials[0]?.canonical_url, "https://research.example/interviews", "a fake-IP answer must not make the Feed source unavailable");
+  assert.deepEqual(seen.calls, ["search", "page"]);
+  assert.ok(seen.recordQueries >= 2, "the synthetic answer is replaced by the system resolver's A and AAAA records");
+  assert.equal(seen.systemLookups >= 1, true);
 });
 
 test("a fake-IP answer without a configured proxy is still refused before any connection", { timeout: 15_000 }, async t => {
   const f = fixture(t);
   const seen = scriptAnysearchNetwork(t, { system: "198.18.0.12", dnsRecord: "1.1.1.1", proxy: false });
-  const runtime = createSourcePullRuntime({ db: f.storage.db, secretStore: f.secrets, content: f.content });
-  try {
-    const result = await runtime.intelligenceCollect.executeExact(webQuery());
-    assert.equal(result.materials.length, 0);
-    assert.equal(seen.connections, 0, "the public-address gate rejects the synthetic address before connecting");
-    assert.equal(seen.recordQueries, 0, "system address records are only queried when a proxy is configured");
-  } finally { await runtime.shutdown(); }
+  const result = await port(f).pull(webQuery(), run());
+  assert.deepEqual([result.outcome, result.materials.length], ["failed", 0]);
+  assert.deepEqual(result.receipts, [{ step: "search", errorCode: "connector.web_search.network" }], "the search service says it did not reach AnySearch");
+  assert.equal(seen.connections, 0, "the public-address gate rejects the synthetic address before connecting");
+  assert.equal(seen.recordQueries, 0, "system address records are only queried when a proxy is configured");
+});
+
+test("C-04 a web query result on a private network, or whose page redirects there, is not read: the page is refused and a receipt says so", { timeout: 15_000 }, async t => {
+  for (const result of ["private", "redirect-private"] as const) {
+    await t.test(result, async t => {
+      const f = fixture(t);
+      const seen = scriptAnysearchNetwork(t, { system: "1.1.1.1", proxy: false, result });
+      const pulled = await port(f).pull(webQuery(), run());
+      assert.deepEqual([pulled.outcome, pulled.materials.length], ["failed", 0], "nothing of the private page is kept");
+      const page = pulled.receipts.find(receipt => (receipt as { step?: string }).step === "page") as { url?: string; errorCode?: string } | undefined;
+      assert.equal(page?.errorCode, "material.source.private_address");
+      assert.equal(page?.url, result === "private" ? "https://intranet.example/notes" : "https://research.example/interviews");
+      assert.deepEqual(seen.calls, result === "private" ? ["search"] : ["search", "page"], "no request reaches the private address");
+    });
+  }
 });
 
 test("C-04 D-19 SOCKS-only refuses AnySearch and the Feed pull before dispatch and the pull can retry", async t => {
@@ -90,17 +106,16 @@ test("C-04 D-19 SOCKS-only refuses AnySearch and the Feed pull before dispatch a
   const seen = scriptAnysearchNetwork(t, { system: "1.1.1.1", proxy: false });
   process.env.ALL_PROXY = "socks5h://proxy.example:1080";
   const refused = { name: "ActionError", code: "material.source.unavailable", text_key: "common.error.socks-proxy" };
-  const run = { signal: new AbortController().signal, current() {}, async beforeEffect() {}, async hold() {} };
+  const call = run();
   const transport = createAnySearchTransport();
-  try { await assert.rejects(transport.execute(anysearchCall(run.signal)), refused); }
+  try { await assert.rejects(transport.execute(anysearchCall(call.signal)), refused); }
   finally { await transport.shutdown?.(); }
-  const port = createSourcePullPort({ db: f.storage.db, secretStore: f.secrets, content: f.content });
-  const request = { kind: "web_query" as const, operation_id: crypto.randomUUID(), source_name: "Research", query: "interview evidence" };
-  await assert.rejects(port.pull(request, run), refused);
+  const request = webQuery();
+  await assert.rejects(port(f).pull(request, call), refused);
   assert.equal(seen.connections, 0);
   delete process.env.ALL_PROXY;
-  assert.equal((await port.pull(request, run)).materials[0]?.canonical_url, "https://research.example/interviews");
-  assert.deepEqual(seen.calls, ["search", "extract"]);
+  assert.equal((await port(f).pull(request, call)).materials[0]?.canonical_url, "https://research.example/interviews");
+  assert.deepEqual(seen.calls, ["search", "page"]);
 });
 
 test("only anysearch-transport.ts knows how to reach AnySearch", () => {
@@ -240,7 +255,7 @@ test("the AnySearch transport refuses an oversized request or a wrong binding be
   try {
     await assert.rejects(transport.execute({ ...call, request: { ...call.request, body: { query: "x".repeat(65_536) } } }), error =>
       (error as { code?: string }).code === "content_too_large");
-    await assert.rejects(transport.execute({ ...call, binding: { ...call.binding, providerId: "other" } }));
+    await assert.rejects(transport.execute({ ...call, binding: { ...call.binding, providerId: "other" } }), { code: "provider_unavailable" });
     assert.equal(requests, 0, "invalid binding and oversized request must fail before network I/O");
     const result = transport.execute(call);
     const failed = assert.rejects(result, /用户取消搜索/);
@@ -253,7 +268,7 @@ test("the AnySearch transport refuses an oversized request or a wrong binding be
     socket.emit("secureConnect"); assert.equal(sent, 0, "late TLS completion cannot dispatch after cancellation");
     releaseClose.resolve(); await closing;
     assert.equal(closed, true);
-    await assert.rejects(transport.execute({ ...call, signal: new AbortController().signal }));
+    await assert.rejects(transport.execute({ ...call, signal: new AbortController().signal }), { name: "AbortError" });
     assert.equal(requests, 1);
   } finally {
     releaseClose.resolve(); await transport.shutdown!(); t.mock.restoreAll(); syncBuiltinESMExports();

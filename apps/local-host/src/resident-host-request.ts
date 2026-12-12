@@ -6,6 +6,7 @@ import { isLoopbackHttpOrigin } from "@molis-ai/molis-work-contracts/platform/lo
 import { NATIVE_SESSION_HEADER } from "./personal-native-session.js";
 import { WEB_CONTROL_TOKEN_RELATIVE_PATH } from "./web-control-token.js";
 import { homeHostUrl } from "./host-endpoint.js";
+import { ACTION_GATEWAY_OPERATION_HEADER } from "./action-gateway-identity.js";
 
 /**
  * The variable that names another address for a process that only forwards (the stdio MCP, the CLI); the launcher the Runtime starts
@@ -34,17 +35,33 @@ export interface ResidentHostAnswer {
   body: Record<string, unknown>;
 }
 
+/** How far a request got before its result became unknown: the connection broke after it left, or the answer never completed. */
+export type UncertainStage = "interrupted" | "incomplete";
+
+/**
+ * The whole sentence a caller's reader is told when a request left and its result is unknown, with how to ask again safely. A
+ * person reads it from the catalog in their language (one key per stage, hint included); the model reads `modelUncertainDelivery`.
+ */
+export type UncertainDelivery = (stage: UncertainStage) => string;
+
+/** The sentence for a reply the model reads: the stage and the caller's hint on asking again, in English. */
+export function modelUncertainDelivery(retryHint: string): UncertainDelivery {
+  return stage => `${stage === "interrupted" ? "The connection to the resident service broke" : "No complete answer came from the resident service"}; the result is not known yet. ${retryHint}`;
+}
+
 /**
  * The one POST to the Home's resident Host, whoever asks: the Home's own control token (read from the Home, so a Host of
  * another Home refuses it; `controlToken` is one the caller already holds, used instead of the file), a numeric loopback
  * address, no redirect and a fresh one-time key. The answer is whatever the Host said, success or failure. Null when no Host
  * answers at the address: the Home has no control token yet, or nothing listens, so nothing was sent and there are no
  * terminals or runtime to ask about. A connection that breaks after the request left is not that: the answer is unknown, and
- * `retryHint` says how to ask again safely. The body is serialized before anything is sent, so one that cannot be (a cycle,
- * a BigInt, a throwing `toJSON`) throws that error as it is: nothing left, so there is nothing to check afterwards.
+ * `uncertain` gives the whole sentence its reader is told, with how to ask again safely. The body is serialized before anything is sent, so one that cannot be (a cycle,
+ * a BigInt, a throwing `toJSON`) throws that error as it is: nothing left, so there is nothing to check afterwards. A body that
+ * names an `operation` (the action gateway's) also names it in a header, so the Host picks that operation's checks and size limit
+ * before it reads the body.
  */
 export async function postToResidentHost(options: {
-  origin: string; homeDirectory: string; controlToken?: string; nativeSession?: string; clientProof?: string; homeId?: string; path: string; body: Record<string, unknown>; retryHint: string; signal?: AbortSignal;
+  origin: string; homeDirectory: string; controlToken?: string; nativeSession?: string; clientProof?: string; homeId?: string; path: string; body: Record<string, unknown>; uncertain: UncertainDelivery; signal?: AbortSignal;
 }): Promise<ResidentHostAnswer | null> {
   let token: string;
   try { token = options.controlToken ?? (await readFile(path.join(options.homeDirectory, WEB_CONTROL_TOKEN_RELATIVE_PATH), "utf8")).trim(); }
@@ -55,19 +72,20 @@ export async function postToResidentHost(options: {
     response = await fetch(options.origin + options.path, { method: "POST", redirect: "error", signal: options.signal,
       headers: { origin: options.origin, "content-type": "application/json", "x-molis-work-control-token": token, "x-molis-work-idempotency-key": randomUUID(),
         ...(options.homeId === undefined ? {} : { "x-molis-work-home-id": options.homeId }),
+        ...(typeof options.body.operation === "string" ? { [ACTION_GATEWAY_OPERATION_HEADER]: options.body.operation } : {}),
         ...(options.clientProof === undefined ? {} : { "x-molis-work-client-proof": options.clientProof }),
         ...(options.nativeSession === undefined ? {} : { [NATIVE_SESSION_HEADER]: options.nativeSession }) },
       body: payload });
   } catch (error) {
     if (options.signal?.aborted) throw options.signal.reason;
     if ((error as { cause?: { code?: string } }).cause?.code === "ECONNREFUSED") return null;
-    throw new ActionError("actions.delivery_unknown", `常驻服务的连接中断，结果尚未确定；${options.retryHint}`);
+    throw new ActionError("actions.delivery_unknown", options.uncertain("interrupted"));
   }
   let body: unknown;
   try { body = await response.json(); }
   catch { body = null; }
   if (!body || typeof body !== "object" || Array.isArray(body)) {
-    throw new ActionError("actions.delivery_unknown", `未收到完整的常驻服务响应，结果尚未确定；${options.retryHint}`);
+    throw new ActionError("actions.delivery_unknown", options.uncertain("incomplete"));
   }
   return { status: response.status, ok: response.ok, body: body as Record<string, unknown> };
 }

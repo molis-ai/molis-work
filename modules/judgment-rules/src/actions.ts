@@ -1,3 +1,4 @@
+import { SCORE_LEVEL_SCHEMA } from "@molis-ai/molis-work-contracts/modules/functions";
 import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { defineConnectorUsagesAction } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { ACTION_REFERENCE_SCHEMA, type ActionDefinition, type ActionProviderRegistration, type ActionCallContext, type ActionReference, type ActionSceneReference } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -14,31 +15,37 @@ const summary = { type: "object", properties: { function_key: text, name: text, 
   required: ["function_key", "name", "primitive", "model"] };
 const resultSchema = { type: "object", properties: {
   suggested_behavior_ids: { type: "array", items: text },
-  recommended_actions: { type: "array", items: { ...ACTION_REFERENCE_SCHEMA, required: ["capability_id", "version", "provider_id"] } },
+  recommended_actions: { type: "array", items: { ...ACTION_REFERENCE_SCHEMA, required: ["capability_id", "provider_id"] } },
   status: { enum: ["ok", "needs_review"] }, function_key: text, model: text, config_hash: text, primitive,
-  data: { type: "object", properties: { choice: { type: ["string", "null"] }, noul: { type: "number" }, score: { type: "number" }, legend: { type: "array", items: text } } },
+  data: { type: "object", properties: { choice: { type: ["string", "null"] }, noul: { type: "number" }, score: { type: "number" }, legend: { type: "array", items: SCORE_LEVEL_SCHEMA } } },
   probabilities: { type: "object", additionalProperties: { type: "number" } }, confidence: { type: ["number", "null"] },
 }, required: ["suggested_behavior_ids", "status", "function_key", "model", "config_hash", "primitive", "data", "probabilities", "confidence"] };
 
-function define<Input, Output>(id: string, version: number, title: string, description: string, input: Record<string, unknown>, output: Record<string, unknown>, judgment = false): ActionDefinition<Input, Output> {
+/** Which of the person's rules use the judgment connection, for the connection card on the settings page: the personal space's (C-11). */
+const personOnly = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, space: "personal" } });
+
+function define<Input, Output>(id: string, title: string, description: string, input: Record<string, unknown>, output: Record<string, unknown>, judgment = false): ActionDefinition<Input, Output> {
   return createActionDefinition<Input, Output>(id, judgment ? "local_write" : "query", {
     title, description, kind: judgment ? "judgment" : "query", scope: "home", audiences: ["user", "agent", "workflow", "mcp"],
+    // The person's rules, kept in the personal space: reading their names, models and wording reaches a plugin enabled there and no other
+    // (C-11). Running a published rule reaches any, with `functions:invoke`, so Feed and Inbox judge their entries as before.
+    ...(judgment ? {} : { space: "personal" as const }),
     permissions: judgment ? ["functions:invoke"] : [], subject_kinds: [], input_schema: input, output_schema: output,
     ...(judgment ? { scheduling: "concurrent" as const, execution: { cost: "metered" as const } } : {}),
-  }, version);
+  });
 }
 
 export const functionsActions = {
-  connectionUsages: defineConnectorUsagesAction("functions.connection.usages", 1, "判断规则使用的连接", [], "home"),
-  list: define<Record<string, never>, { functions: JudgmentRuleSummary[] }>("functions.list", 1, "判断规则", "列出已保存的判断规则及稳定身份；保存即生效，都在调用目录中。", empty,
+  connectionUsages: personOnly(defineConnectorUsagesAction("functions.connection.usages", "判断规则使用的连接", [], "home")),
+  list: define<Record<string, never>, { functions: JudgmentRuleSummary[] }>("functions.list", "判断规则", "列出已保存的判断规则及稳定身份；保存即生效，都在调用目录中。", empty,
     { type: "object", properties: { functions: { type: "array", items: summary } }, required: ["functions"] }),
-  describe: define<{ function_key: string }, { function: JudgmentRuleDescribe }>("functions.describe", 1, "查看判断合同", "读取指定判断规则的输入与判断条件。", {
+  describe: define<{ function_key: string }, { function: JudgmentRuleDescribe }>("functions.describe", "查看判断合同", "读取指定判断规则的输入与判断条件。", {
     type: "object", properties: { function_key: { type: "string", minLength: 1 } }, required: ["function_key"],
   }, { type: "object", properties: { function: { ...summary, properties: { ...summary.properties, instructions: text,
     input: { type: "object", properties: { content: { const: "string" } }, required: ["content"] }, criteria: { oneOf: [{ type: "array" }, { type: "object" }] } },
     required: [...summary.required, "instructions", "input", "criteria"] } }, required: ["function"] }),
-  invoke: define<{ function_key: string; input: string }, JudgmentRuleInvokeResult>("functions.invoke", 1, "调用判断规则", "执行判断规则并保存判断记录；needs_review 表示需要人判断，结果不授予业务操作权限。", {
-    type: "object", properties: { function_key: { type: "string", minLength: 1 }, input: { type: "string", minLength: 1, maxLength: 8000 } },
+  invoke: define<{ function_key: string; input: string }, JudgmentRuleInvokeResult>("functions.invoke", "调用判断规则", "执行判断规则并保存判断记录；needs_review 表示需要人判断，结果不授予业务操作权限。", {
+    type: "object", properties: { function_key: { type: "string", minLength: 1 }, input: { type: "string", minLength: 1 } },
     required: ["function_key", "input"],
   }, resultSchema, true),
 } as const;
@@ -48,7 +55,7 @@ export const RULE_ACTION_VERSION = 1;
 
 /** Stable identity for a rule's callable action; callers do not need its complete action definition. */
 export function ruleFunctionReference(record: Pick<JudgmentRuleRecord, "function_key">): ActionReference {
-  return { capability_id: `${RULE_FUNCTION_PREFIX}${record.function_key}`, version: RULE_ACTION_VERSION, provider_id: provider.provider_id };
+  return { capability_id: `${RULE_FUNCTION_PREFIX}${record.function_key}`, provider_id: provider.provider_id };
 }
 
 export function ruleFunctionAction(record: JudgmentRuleRecord): ActionDefinition<{ content: string }, JudgmentRuleInvokeResult> {
@@ -56,9 +63,9 @@ export function ruleFunctionAction(record: JudgmentRuleRecord): ActionDefinition
   const value = record.primitive === "choice"
     ? { choice: { enum: [...(record.criteria as readonly { key: string }[]).map(item => item.key), null] } }
     : record.primitive === "noul" ? { noul: { type: "number" } }
-      : { score: { type: "number" }, legend: { type: "array", items: text } };
-  const definition = define<{ content: string }, JudgmentRuleInvokeResult>(reference.capability_id, reference.version, record.name,
-    record.instructions, { type: "object", properties: { content: { type: "string", minLength: 1, maxLength: 8000 } }, required: ["content"] },
+      : { score: { type: "number" }, legend: { type: "array", items: SCORE_LEVEL_SCHEMA } };
+  const definition = define<{ content: string }, JudgmentRuleInvokeResult>(reference.capability_id, record.name || record.function_key,
+    record.instructions, { type: "object", properties: { content: { type: "string", minLength: 1 } }, required: ["content"] },
     { ...resultSchema, properties: { ...resultSchema.properties, function_key: { const: record.function_key },
       primitive: { const: record.primitive }, data: { type: "object", properties: value, required: Object.keys(value) } } }, true);
   const recommendations = record.scene_id !== AGENT_MCP_DESTINATION_ID && (!!record.scene_id || Object.keys(record.scene_map ?? {}).length > 0);
@@ -116,7 +123,7 @@ export function functionsActionProvider(ports: FunctionsActionPorts): ActionProv
         actions: [{ action: ruleFunctionReference(record), input: {} }] })) };
     } },
     { ...functionsActions.list, handle: () => ports.read(service => ({ functions: service.summaries() })) },
-    { ...functionsActions.describe, handle: (_caller, input) => ports.read(service => ({ function: service.describe((input as { function_key: string }).function_key) })) },
+    { ...functionsActions.describe, handle: (caller, input) => ports.read(service => ({ function: service.describe((input as { function_key: string }).function_key, caller.project_id ?? undefined) })) },
     { ...functionsActions.invoke, availability: () => credentialAvailability(ports), handle: (caller, input) => {
       const args = input as { function_key: string; input: string };
       return ports.run(service => service.invoke(args.function_key, args.input, { project_id: caller.project_id ?? undefined,

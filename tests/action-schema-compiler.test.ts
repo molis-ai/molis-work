@@ -121,11 +121,12 @@ test("single-use compilation does not retain another call's root or nested schem
 });
 
 test("provider compilation isolates same-id input and output contracts and retains frozen registration snapshots", async () => {
-  const service = new ActionService();
+  const settled: Array<{ ok: boolean; output_mismatch?: readonly string[] }> = [];
+  const service = new ActionService(undefined, { settled: (_call, _described, outcome) => { settled.push(outcome); } });
   const input = recordSchema(dialects[0]!, 1);
   const output = recordSchema(dialects[0]!, 10);
   const definitions: ActionDefinition[] = ["schema.first", "schema.second"].map(capability_id => ({
-    capability_id, version: 1, operation: "query", action: {
+    capability_id, operation: "query", action: {
       title: "Schema isolation", description: "Validate independent input and output contracts", kind: "query", effect: "read", scope: "project",
       audiences: ["user"], permissions: [], subject_kinds: [], input_schema: input, output_schema: output,
     },
@@ -145,7 +146,9 @@ test("provider compilation isolates same-id input and output contracts and retai
       await assert.rejects(service.invoke(caller, definition, { value: "2" }), { code: "actions.input_invalid" });
     }
     validOutput = false;
-    await assert.rejects(service.invoke(caller, definitions[0]!, { value: 2 }), { code: "actions.output_invalid" });
+    // Decision 70: query outputs are handed over without discarding work, while noting the output_schema mismatch in diagnostics.
+    assert.deepEqual(await service.invoke(caller, definitions[0]!, { value: 2 }), { value: 2 });
+    assert.ok(settled.at(-1)?.ok === true && (settled.at(-1)?.output_mismatch?.length ?? 0) > 0);
     validOutput = true;
     dispose(); dispose = register();
     for (const definition of definitions) {
@@ -256,4 +259,13 @@ test("W1-b review 6: tagged branches stay apart too: another kind's field is ref
     assert.deepEqual(assertActionInput(schema, { kind: "extend-budget", attempts: 2, x: 1 }), { kind: "extend-budget", attempts: 2 });
     assert.deepEqual(assertActionInput(schema, { kind: "extend-budget", attempts: 2, x: 1 }), { kind: "extend-budget", attempts: 2 });
   }
+});
+
+test("conditional fields survive projection and nullable containers still check their contents", () => {
+  const input = { layout: "note", body: "the whole note" };
+  assert.deepEqual(assertActionInput({ type: "object", properties: { layout: { type: "string" } },
+    if: { properties: { layout: { const: "note" } } }, then: { required: ["body"], properties: { body: { type: "string" } } } }, input), input);
+  const array = (type: string) => ({ type: ["array", "null"], items: { type } });
+  assert.equal(actionSchemaAccepts(array("integer"), array("string")), false);
+  assert.equal(actionSchemaAccepts(array("number"), array("integer")), true);
 });

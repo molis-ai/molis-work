@@ -1,0 +1,290 @@
+import assert from "node:assert/strict";
+import test, { type TestContext } from "node:test";
+
+import { PAGES_CLIENT_FACTORY_SCRIPT, pagesManifest } from "@molis-ai/molis-work-plugin-pages";
+import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { fakeLifetime } from "./fixtures/fake-client-lifetime.js";
+import { pagesHost } from "./fixtures/pages-host.js";
+import { chinesePagePacks, installPageClientText } from "./fixtures/page-text-packs.js";
+
+// BP pages blank documents stay: decision 70 (specs/slimming-and-unified-permissions/spec.md §5.4 B-1) replaces W2-18
+// decision 6. A 「新建文档」 left with nothing written is kept, however the person leaves it; only the person deletes it.
+
+interface FakeNode {
+  hidden: boolean; textContent: string; value: string; title: string; className: string; innerHTML: string; draggable: boolean;
+  dataset: Record<string, string>; style: Record<string, string>; children: FakeNode[];
+  listeners: Record<string, (event: unknown) => void | Promise<void>>;
+  classList: { toggle(): void; add(): void; remove(): void };
+  setAttribute(name?: string, value?: string): void; getAttribute(): null; append(...nodes: FakeNode[]): void; replaceChildren(...nodes: FakeNode[]): void;
+  querySelector(selector?: string): FakeNode | null; querySelectorAll(): FakeNode[]; closest(): null; contains(): boolean;
+  focus(): void; select(): void; removeEventListener(): void; showModal(): void; close(): void;
+  addEventListener(type: string, fn: (event: unknown) => void): void;
+  readonly lastElementChild: FakeNode;
+}
+function element(): FakeNode {
+  const node: FakeNode = {
+    hidden: true, textContent: "", value: "", title: "", className: "", innerHTML: "", draggable: false, dataset: {}, style: {}, children: [], listeners: {},
+    classList: { toggle() {}, add() {}, remove() {} }, setAttribute() {}, getAttribute() { return null; },
+    append(...nodes) { node.children.push(...nodes); }, replaceChildren(...nodes) { node.children = nodes.flat(); },
+    querySelector() { return element(); }, querySelectorAll() { return []; }, closest() { return null; }, contains() { return false; },
+    focus() {}, select() {}, removeEventListener() {}, showModal() {}, close() {},
+    addEventListener(type, fn) { node.listeners[type] = fn; },
+    get lastElementChild() { return node.children.at(-1) ?? node; },
+  };
+  return node;
+}
+const click = (targetSelector: string, dataset: Record<string, string> = {}) => {
+  const target = {
+    nodeType: 1, dataset, getAttribute: () => null, setAttribute() {},
+    getBoundingClientRect: () => ({ left: 0, right: 120, top: 0, bottom: 30, width: 120, height: 30 }),
+    classList: { toggle() {}, add() {}, remove() {} },
+    closest(selector: string) { return selector === targetSelector ? target : null; },
+  };
+  return { target, preventDefault() {}, stopPropagation() {} };
+};
+const flush = async () => { for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve)); };
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+const EMPTY = { type: "doc", content: [{ type: "paragraph" }] };
+const text = (value: string) => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: value }] }] });
+
+interface Doc { id: string; title: string; body: unknown; version: number; goal_id: string; fixed_ordinal: number }
+
+type EditorConfig = { doc: unknown; onChange: () => void };
+async function mounted(t: TestContext, initial: Doc[]) {
+  const store = new Map<string, Doc>(initial.map(doc => [doc.id, doc]));
+  const calls: Array<{ method: string; path: string; body: Record<string, unknown> }> = [];
+  let editorBody: unknown = EMPTY, change: (() => void) | null = null, created = 0;
+  // The page registers nothing to run when it goes away: unload() has nothing to send.
+  const lifetime = fakeLifetime({ close() { assert.fail("the page registered a closing action"); } });
+  const saved = { fetch: globalThis.fetch, document: (globalThis as { document?: unknown }).document, window: (globalThis as { window?: unknown }).window };
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const workbench = element(), rows = element(), titleInput = element(), note = element();
+  // The workbench watches this attribute: a page that says it is back at its list is a record to forget.
+  const attributes = new Map<string, string>();
+  workbench.setAttribute = (name, value) => { attributes.set(String(name), String(value)); };
+  (workbench as { getAttribute(name?: string): string | null }).getAttribute = name => attributes.get(String(name)) ?? null;
+  const parts = new Map<string, FakeNode>([["[data-pages-rows]", rows], ["[data-pages-title]", titleInput], ["[data-pages-note]", note]]);
+  workbench.querySelector = (selector?: string) => {
+    const found = parts.get(selector ?? ""); if (found) return found;
+    const made = element(); parts.set(selector ?? "", made); return made;
+  };
+  // The import dialog: its parts are the same nodes each time, so a test can reach the buttons the client listens on.
+  const dialog = element(), dialogParts = new Map<string, FakeNode>(), importButton = element(), importedChecks = [element()];
+  Object.assign(importedChecks[0]!, { checked: true, value: "doc-1" });
+  dialog.querySelector = (selector?: string) => {
+    let found = dialogParts.get(selector ?? ""); if (!found) { found = element(); dialogParts.set(selector ?? "", found); } return found;
+  };
+  dialogParts.set("[data-pages-import-documents]", Object.assign(element(), { querySelectorAll: () => importedChecks }));
+  parts.set("[data-pages-import-dialog]", dialog);
+  (workbench as { querySelectorAll(selector?: string): FakeNode[] }).querySelectorAll = selector => selector === "[data-pages-import]" ? [importButton] : [];
+  Object.assign(globalThis, {
+    document: { querySelector: (selector: string) => selector === "[data-pages=workbench]" ? workbench : null, createElement: () => element(),
+      addEventListener() {}, activeElement: null, hidden: false, body: { dataset: { routePrefix: "" } } },
+    window: {
+      listeners: new Map<string, Array<(event: { type?: string; detail?: unknown }) => void>>(),
+      dispatchEvent(event: { type: string; detail?: unknown }) { for (const fn of this.listeners.get(event.type) ?? []) fn(event); },
+      addEventListener(type: string, fn: (event: { type?: string; detail?: unknown }) => void) { const list = this.listeners.get(type) ?? []; list.push(fn); this.listeners.set(type, list); },
+      MolisWorkPagesEditor: {
+        emptyDoc: () => EMPTY, canShow: () => true,
+        bindComments: () => async () => {}, mountPagesLanding: () => ({ report() {} }), // This fixture tests discard; real comments are covered by the editor/browser regressions.
+        mount: (_host: unknown, given: EditorConfig) => { editorBody = given.doc; change = given.onChange; return { id: "editor" }; },
+        endPagesTransients() {}, setDoc: (_editor: unknown, doc: unknown) => { editorBody = doc; }, absorb: (_editor: unknown, _sent: unknown, saved: unknown) => { editorBody = saved; }, getDoc: () => editorBody, editedBlocks: () => [],
+      },
+    },
+  });
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    const parsed = new URL(url, "http://pages.test"), method = init?.method ?? "GET";
+    const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
+    calls.push({ method, path: parsed.pathname, body });
+    if (parsed.pathname === "/api/board") return json({ goals: [] });
+    if (parsed.pathname === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages") {
+      if (method === "GET") return json({ items: [...store.values()], next_cursor: null });
+      created += 1;
+      const doc: Doc = { id: `N${created}`, title: String(body.title ?? (body.template_id ? "周报模板" : "")), body: body.body ?? (body.template_id ? text("模板正文") : EMPTY), version: 1, goal_id: "", fixed_ordinal: 0 };
+      store.set(doc.id, doc);
+      return json({ document: doc });
+    }
+    if (parsed.pathname === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/import") {
+      created += 1;
+      const doc: Doc = { id: `I${created}`, title: "导入的笔记", body: text("导入的正文"), version: 1, goal_id: "", fixed_ordinal: 0 };
+      store.set(doc.id, doc);
+      return json({ documents: [doc] });
+    }
+    if (method === "GET" && parsed.pathname.endsWith("/pages/folders")) return json({ items: [], next_cursor: null });
+    if (parsed.pathname.includes("/folders/") && parsed.pathname.endsWith("/delete")) return json({ ok: true });
+    const [, id, action] = /^\/api\/plugins\/94020ba8-1177-4976-a21a-f2ee58b702e2\/pages\/([^/]+)(?:\/(.+))?$/.exec(parsed.pathname) ?? [];
+    const current = store.get(decodeURIComponent(id ?? ""));
+    if (!current) return json({ error: "missing" }, 404);
+    if (action === "discard") {
+      store.delete(current.id);
+      return json({ ok: true });
+    }
+    if (method === "POST") {
+      if (body.expected_version !== undefined && body.expected_version !== current.version) return json({ error: "改过了", code: "pages.conflict" }, 409);
+      const next = { ...current, title: String(body.title ?? current.title), body: body.body ?? current.body, version: current.version + 1 };
+      store.set(current.id, next);
+      return json({ document: next });
+    }
+    return json({ document: current });
+  }) as typeof fetch;
+  const restoreText = installPageClientText("zh", chinesePagePacks("pages"));
+  const factory = Function(`return (${PAGES_CLIENT_FACTORY_SCRIPT})`)() as (host: ReturnType<typeof pagesHost>) => void;
+  let onRefresh: (event: RefreshEvent) => void | Promise<void>;
+  // The frame's shared confirmation box, answering yes: its request (when it has one) runs first, as in the page.
+  factory(pagesHost(lifetime, { onRefresh(handler: typeof onRefresh) { onRefresh = handler; return () => {}; },
+    confirmBox: async (_dialog: unknown, _ok: unknown, run?: () => Promise<unknown>) => { await run?.(); return true; } }));
+  await flush();
+  const fire = async (event: ReturnType<typeof click>) => { await workbench.listeners.click!(event); await flush(); };
+  return {
+    store, calls, titleInput, note, fire, parts, lifetime,
+    refresh: (target?: RefreshEvent["target"], signal = new AbortController().signal) => onRefresh({ trigger: target ? "invalidated" : "manual", target, signal }),
+    editor: () => editorBody,
+    /** The person types: the editor and title change, and the 400 ms autosave runs unless `wait` is false (it is still pending). */
+    async write(next: { title?: string; body?: unknown }, wait = true) {
+      if (next.title !== undefined) { titleInput.value = next.title; await titleInput.listeners.input?.({}); }
+      if (next.body !== undefined) { editorBody = next.body; change?.(); }
+      if (wait) t.mock.timers.tick(400);
+      await flush();
+    },
+    elapse: async (ms: number) => { t.mock.timers.tick(ms); await flush(); },
+    /** The workbench shows the page without an item (its Back button, the plugin's name on the tab strip, a tab that is not an item); `fold` is whether it then folds the page to its list, as applyPluginDefault does. */
+    async workbenchSelectsNothing(fold: boolean) {
+      workbench.listeners["molis-work:select-item"]!(new CustomEvent("molis-work:select-item", { detail: { itemId: null }, cancelable: true }));
+      if (fold) workbench.setAttribute("data-expanded", "false");
+      await flush();
+    },
+    /** Through the import dialog, as a person does it: 「导入」, 「导入所选文档」, then 「打开」 on the finished import. */
+    async importAndOpen() {
+      await importButton.listeners.click!({});
+      await flush();
+      await dialogParts.get("[data-pages-import-submit]")!.listeners.click!({});
+      await flush();
+      await dialogParts.get("[data-pages-import-open]")!.listeners.click!({});
+      await flush();
+    },
+    discards: () => calls.filter(call => call.path.endsWith("/discard")),
+    restore() { restoreText(); t.mock.timers.reset(); Object.assign(globalThis, { fetch: saved.fetch, document: saved.document, window: saved.window }); },
+    editorOpen: () => parts.get("[data-pages-stage-workspace]")?.hidden === false,
+    expanded: () => attributes.get("data-expanded"),
+    /** What the surface tells the Assistant and the placement bar it has in hand (null before the page has said anything). */
+    context: () => attributes.has("data-assistant-context") ? JSON.parse(attributes.get("data-assistant-context")!) as { plugin_id: string; object?: { kind: string; id: string; title: string } } : null,
+  };
+}
+const existing = (id: string, title: string, body: unknown = EMPTY): Doc => ({ id, title, body, version: 4, goal_id: "", fixed_ordinal: 0 });
+
+test("113-6 Pages reads only the named document, discards a revoked read and preserves an unsaved title and body", async t => {
+  const a = existing("A", "Original", text("original")), b = existing("B", "Other");
+  const page = await mounted(t, [a, b]);
+  try {
+    await page.fire(click("button[data-page-id]", { pageId: a.id }));
+    const target = { topics: ["self"], subjects: [{ kind: "pages_document", id: a.id }] } as const;
+    const start = page.calls.length;
+    await page.refresh({ topics: ["view:comments"], subjects: target.subjects });
+    await page.refresh({ topics: ["self"], subjects: [{ kind: "pages_generation", id: "receipt" }] });
+    assert.equal(page.calls.length, start);
+    const remote = { ...a, title: "Remote", body: text("remote"), version: a.version + 1 };
+    page.store.set(a.id, remote);
+    const originalFetch = globalThis.fetch;
+    const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), abort = new AbortController();
+    globalThis.fetch = async () => { started.resolve(); await release.promise; return json({ document: remote }); };
+    const pending = Promise.resolve(page.refresh(target, abort.signal));
+    await started.promise;
+    abort.abort(); release.resolve();
+    await Promise.allSettled([pending]);
+    globalThis.fetch = originalFetch;
+    assert.deepEqual([page.titleInput.value, page.editor()], [a.title, a.body]);
+
+    await page.refresh(target);
+    assert.deepEqual(page.calls.slice(start).map(call => call.path.split("/").at(-1)), [a.id]);
+    assert.deepEqual([page.titleInput.value, page.editor()], [remote.title, remote.body]);
+    await page.write({ title: "My draft", body: text("my words") }, false);
+    page.store.set(a.id, { ...remote, title: "Remote again", version: remote.version + 1 });
+    await page.refresh(target);
+    assert.deepEqual([page.titleInput.value, page.editor()], ["My draft", text("my words")]);
+    assert.ok(page.note.textContent, "the person can see the document was changed elsewhere");
+    await page.write({});
+    assert.equal(page.store.get(a.id)?.title, "My draft");
+    assert.equal(page.note.textContent, "", "the hint clears after the draft is saved against the new revision");
+  } finally { page.restore(); }
+});
+
+test("LOGIC-02 and LOGIC-03 unsaved edits are stored before a star, a folder change, or the placement bar moving the open document", async t => {
+  const page = await mounted(t, [{ ...existing("OLD", "原稿"), folder_id: "f1" } as Doc & { folder_id: string }]);
+  try {
+    await page.fire(click("button[data-page-id]", { pageId: "OLD" }));
+    await page.write({ title: "改过的标题" }, false);
+    await page.fire(click("[data-pages-star-editor]"));
+    assert.equal(page.store.get("OLD")?.title, "改过的标题");
+    assert.equal(page.calls.some(call => call.body.code === "pages.conflict"), false);
+    const starAt = page.calls.findIndex(call => call.body.starred === true);
+    const saveAt = page.calls.findIndex(call => call.body.title === "改过的标题");
+    assert.ok(saveAt >= 0 && saveAt < starAt, "the title is saved before the star");
+  } finally { page.restore(); }
+
+  const moved = await mounted(t, [existing("OLD", "原稿")]);
+  try {
+    await moved.fire(click("button[data-page-id]", { pageId: "OLD" }));
+    await moved.write({ title: "先保存再移动" }, false);
+    await moved.fire(click("[data-pages-move]", { pagesMove: "OLD" }));
+    await moved.fire(click("[data-pages-move-to]", { pagesMoveTo: "folder-2" }));
+    assert.equal(moved.store.get("OLD")?.title, "先保存再移动");
+    const folderAt = moved.calls.findIndex(call => call.body.folder_id === "folder-2");
+    const saveAt = moved.calls.findIndex(call => call.body.title === "先保存再移动");
+    assert.ok(saveAt >= 0 && saveAt < folderAt);
+  } finally { moved.restore(); }
+
+  const folder = await mounted(t, [{ ...existing("OLD", "原稿"), folder_id: "f1" } as Doc & { folder_id: string }]);
+  try {
+    await folder.fire(click("button[data-page-id]", { pageId: "OLD" }));
+    await folder.write({ title: "删文件夹前先保存" }, false);
+    await folder.fire(click("[data-pages-folder-delete]", { pagesFolderDelete: "f1" }));
+    assert.equal(folder.store.get("OLD")?.title, "删文件夹前先保存");
+    const deleteAt = folder.calls.findIndex(call => call.path.includes("/folders/"));
+    const saveAt = folder.calls.findIndex(call => call.body.title === "删文件夹前先保存");
+    assert.ok(saveAt >= 0 && deleteAt > saveAt);
+  } finally { folder.restore(); }
+
+  const placed = await mounted(t, [existing("OLD", "原稿")]);
+  try {
+    await placed.fire(click("button[data-page-id]", { pageId: "OLD" }));
+    await placed.write({ title: "移走之前写完" }, false);
+    const settle: Array<Promise<unknown>> = [];
+    (globalThis as { window: { dispatchEvent(event: unknown): void } }).window.dispatchEvent({ type: "molis:placement-flush", detail: { mode: "move", object: { kind: "pages_document", id: "OLD" }, settle } });
+    await Promise.all(settle);
+    await flush();
+    assert.equal(placed.store.get("OLD")?.title, "移走之前写完");
+    assert.equal(settle.length, 1);
+  } finally { placed.restore(); }
+});
+
+test("the discard route exists next to delete and maps to pages.discard", () => {
+  assert.ok(pagesManifest.routes?.some(route => route.route_id === "pages.discard" && route.method === "POST" && route.path === "/pages/:id/discard"));
+});
+
+test("BP pages blank documents stay: a 「新建文档」 left with nothing written is kept however the person leaves it, and nothing is discarded", async t => {
+  const page = await mounted(t, [existing("A", "周报", text("本周"))]);
+  try {
+    await page.fire(click("[data-pages-new]"));
+    assert.equal(page.context()?.object?.id, "N1", "the open document is named while it is open");
+    await page.fire(click("[data-pages-back]"));
+    assert.equal(page.editorOpen(), false, "back to the list");
+    assert.equal(page.context()?.object, undefined, "the closed document is not the object in hand");
+    await page.fire(click("[data-pages-new]"));
+    await page.fire(click("button[data-page-id]", { pageId: "A" }));
+    assert.deepEqual(page.editor(), text("本周"), "another document opened");
+    await page.fire(click("[data-pages-new]"));
+    await page.fire(click("[data-pages-new]"));
+    await page.workbenchSelectsNothing(true);
+    await page.fire(click("[data-pages-new]"));
+    page.lifetime.hideSurface(); await page.elapse(0);
+    page.lifetime.showSurface(); await page.elapse(0);
+    assert.equal(page.editorOpen(), true, "hiding the page leaves the editor as it was");
+    await page.importAndOpen();
+    await page.fire(click("[data-pages-new]"));
+    page.lifetime.unload(); await page.elapse(0);
+    assert.deepEqual(page.discards(), [], "no leaving takes a document back");
+    assert.deepEqual([...page.store.keys()].sort(), ["A", "I6", "N1", "N2", "N3", "N4", "N5", "N7"], "every blank document is still there");
+    assert.equal(page.note.textContent, "");
+  } finally { page.restore(); }
+});

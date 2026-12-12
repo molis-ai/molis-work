@@ -1,5 +1,5 @@
 import type { ActionSubject, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PRESENTATION_LIMITS, type PresentationObject, type PresentationValueItem, type PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
+import { type PresentationObject, type PresentationValueItem, type PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { presentationValuesProblems } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { subjectKey, viewRef, type SurfaceComposePorts } from "./ports.js";
@@ -68,8 +68,8 @@ function makeBatches(candidates: readonly ValueCandidate[]): Batch[] {
     let batches = byAction.get(candidate.action);
     if (!batches) { batches = []; byAction.set(candidate.action, batches); }
     const { fields } = candidate;
-    let batch = batches.find(group => group.subjects.length < PRESENTATION_LIMITS.values_subjects
-      && new Set([...group.fields, ...fields]).size <= PRESENTATION_LIMITS.fields);
+    let batch = batches.find(group => group.subjects.length < 50
+      && new Set([...group.fields, ...fields]).size <= 32);
     if (!batch) {
       batch = { action: candidate.action, subjects: [], fields: new Set() };
       batches.push(batch);
@@ -95,7 +95,10 @@ export async function readSurfaceValues(candidates: readonly ValueCandidate[], p
     } else if ("error" in result && actionErrorKind(result.error) === "forbidden") {
       for (const subject of input.subjects) answers.set(subjectKey(subject), { denied: true });
     } else {
-      ports.diagnostic?.("values_unavailable", { provider_id: action.provider.provider_id, ref: viewRef(action) });
+      const reason = "error" in result
+        ? (typeof (result.error as { code?: unknown })?.code === "string" ? String((result.error as { code: string }).code) : result.error instanceof Error ? result.error.name : "error")
+        : `invalid:${presentationValuesProblems(input, result.value).slice(0, 3).join(",")}`;
+      ports.diagnostic?.("values_unavailable", { provider_id: action.provider.provider_id, ref: viewRef(action), reason });
     }
   });
   return answers;

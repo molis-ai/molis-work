@@ -107,7 +107,7 @@ export function teamMemoryPanel(teamId: string, name: string, readOnly: boolean,
     stop();
     if (!panel.open || signal.aborted) return;
     void refresh();
-    events = subscribeShellEvents({frame(event) { if (event.kind === 'sync.status' || event.kind === 'reset') void refresh(); }});
+    events = subscribeShellEvents({frame(event) { if ((event.kind === 'platform' && event.topic === 'sync') || event.kind === 'reset') void refresh(); }});
     poll = window.setInterval(() => void refresh(), 5000);
   });
   document.addEventListener('visibilitychange', () => { if (document.hidden) clear(); else void refresh(); }, {signal});

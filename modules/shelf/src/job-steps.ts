@@ -15,8 +15,8 @@ import { contentHash } from "./copy-checks.js";
 import { appendEvent, copyTree, freezeReadOnly } from "./copy-tree.js";
 import { isShelfFailure, readShelfCopy, shelfErrors } from "./errors.js";
 import { extractionNote, extractionText, markdownFromExtract } from "./extract.js";
-import { uniqueName } from "./item-names.js";
-import { ocrLanguages, ocrMarkdown, ocrMissingText } from "./ocr.js";
+import { diskName, uniqueName } from "./item-names.js";
+import { ocrMarkdown, ocrMissingText } from "./ocr.js";
 import { resolvedChoiceId, shelfRecipeOutputName, shelfRecipeSpec, type ShelfRecipeSpec } from "./recipes.js";
 import { normalizeShelfSettings, shortcutOutputName } from "./settings.js";
 
@@ -75,6 +75,12 @@ export function planJob(input: ShelfRunJobInput, access: ShelfCatalogAccess, por
   const items = itemIds.map((id) => requireItem(catalog, id));
   for (const item of items) {
     if (item.group !== "material" || item.hidden) throw shelfErrors.item_not_found("请先选择一份材料");
+    if (item.sensitive) {
+      throw shelfErrors.forbidden("敏感材料不支持自动提取或 AI 处理", { floor: "C-03" });
+    }
+    if (item.reference_only) {
+      throw shelfErrors.invalid("仅保存引用的大文件不支持此处理");
+    }
     if (!accepts.includes(item.kind)) {
       throw shelfErrors.recipe_unavailable(`选中的材料不能用「${shortcut ? shortcut.name : spec.short_title}」`);
     }
@@ -123,7 +129,7 @@ export async function stageJob(access: ShelfCatalogAccess, plan: JobPlan, jobId:
     writer.mkdir(inputRoot);
     writer.mkdir(outputRoot);
     for (const item of items) {
-      const name = uniqueName(item.name, (candidate) => writer.stat(`${inputRoot}/${candidate}`) !== null);
+      const name = uniqueName(diskName(item.name), (candidate) => writer.stat(`${inputRoot}/${candidate}`) !== null);
       if (item.kind === "folder") copyTree(writer, item.relative_path, `${inputRoot}/${name}`);
       else writer.copyFile(item.relative_path, `${inputRoot}/${name}`);
       workNames.push(name);
@@ -166,7 +172,7 @@ export async function extractLocally(
   for (const [index, item] of items.entries()) {
     const sourceName = item.kind === "pdf" ? "source.pdf" : path.extname(item.name) ? item.name : `source.${item.mime.slice("image/".length)}`;
     const extracted = await materials.extract!({ file_name: sourceName, bytes: readShelfCopy(access.files, `${staged.inputRoot}/${staged.workNames[index]}`) },
-      { signal: lifetime.signal, pdfMode: "text", ...(item.kind === "image" ? { ocrLanguages: ocrLanguages(optionId) } : {}),
+      { signal: lifetime.signal, pdfMode: "text", ...(item.kind === "image" && optionId && optionId !== "auto" ? { ocrLanguages: [optionId] } : {}),
         timeoutMs: 60_000, limits: { maxBytes: 32 * 1024 * 1024 } });
     await beforeEffect();
     if (item.kind !== "image" && !extracted.text.trim()) throw shelfErrors.no_text("这份 PDF 没有可抽取的文字");

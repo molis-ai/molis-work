@@ -64,18 +64,18 @@ export function showImport(page: CogniaPage): void {
 }
 
 export function showAdd(page: CogniaPage): void {
-  show(page, "cognia.action.add", "add", field(page, "cognia.field.title", '<input class="mw-input" name="title" required maxlength="500">') + field(page, "cognia.field.domain", domainSelect(page))
+  show(page, "cognia.action.add", "add", field(page, "cognia.field.title", '<input class="mw-input" name="title" required>') + field(page, "cognia.field.domain", domainSelect(page))
     + field(page, "cognia.field.body", '<textarea class="mw-textarea" name="body" rows="10"></textarea>'), "cognia.add.save");
 }
 
 export function showDomain(page: CogniaPage): void {
-  show(page, "cognia.action.new-domain", "domain", field(page, "cognia.domain.name", '<input class="mw-input" name="name" required maxlength="120">'), "cognia.domain.create");
+  show(page, "cognia.action.new-domain", "domain", field(page, "cognia.domain.name", '<input class="mw-input" name="name" required>'), "cognia.domain.create");
 }
 
 export function showEdit(page: CogniaPage): void {
   const { cur } = page;
   if (!cur) return;
-  show(page, "cognia.edit.title", "edit", field(page, "cognia.field.title", `<input class="mw-input" name="title" required maxlength="500" value="${esc(cur.title)}">`) + field(page, "cognia.field.domain", domainSelect(page))
+  show(page, "cognia.edit.title", "edit", field(page, "cognia.field.title", `<input class="mw-input" name="title" required value="${esc(cur.title)}">`) + field(page, "cognia.field.domain", domainSelect(page))
     + field(page, "cognia.field.body", `<textarea class="mw-textarea" name="body" rows="10">${esc(cur.body)}</textarea>`), "cognia.edit.save");
   q<HTMLSelectElement>(page, "[name=domain_id]").value = cur.domain_id || "";
 }
@@ -83,7 +83,7 @@ export function showEdit(page: CogniaPage): void {
 /** The draft the model wrote, to read before it is saved: its text, the sources it cites, and a way to drop it. */
 export function showDraft(page: CogniaPage, draft: Draft): void {
   page.draft = draft;
-  show(page, "cognia.draft.title", "review", `<h3>${esc(draft.title)}</h3><p class="cognia-hint">${tx(page, "cognia.draft.review-hint")}</p><article class="cognia-body">${renderMarkdown(draft.body, uiText.text, [], draft.references)}</article>`
+  show(page, "cognia.draft.title", "review", `<h3>${esc(draft.title)}</h3><p class="cognia-hint">${tx(page, "cognia.draft.review-hint")}</p>${draft.uncited ? `<p class="cognia-hint">${tx(page, "cognia.draft.uncited")}</p>` : ""}<article class="cognia-body">${renderMarkdown(draft.body, uiText.text, [], draft.references)}</article>`
     + renderReferences(draft.references, uiText.text) + button(uiText.text("cognia.draft.remove"), "delete-draft", `data-id="${esc(draft.id)}"`),
   draft.saved_id ? "cognia.draft.open-saved" : "cognia.draft.save");
 }

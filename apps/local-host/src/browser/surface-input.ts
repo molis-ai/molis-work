@@ -1,6 +1,7 @@
 import path from "node:path";
 import type { HostSurfaceAction, HostSurfaceExpectedTarget } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
-import { browserAddress, shortcutCommands } from "./browser-host.js";
+import { readWorkbenchText } from "../ui-error-words.js";
+import { shortcutCommands } from "./browser-host.js";
 import { browserErrors } from "./errors.js";
 import { KEY_MODIFIER, parseKeyChord } from "./key-chord.js";
 import { surfacePoint, withSurfaceField, withSurfaceFocus } from "./surface-observation.js";
@@ -98,7 +99,8 @@ export async function performBrowserSurface(round: BrowserSurfaceRound, action: 
         round.assertCurrent(); return;
       }
       case "navigate": {
-        const address = browserAddress(action.url);
+        const address = round.page.resolveAddress(action.url);
+        if ("query" in address) throw browserErrors.load_failed(readWorkbenchText("workbench.side-panel-browser.choose-engine"));
         if ("blocked" in address) throw browserErrors.blocked_scheme(`只能打开网页地址，不能打开「${address.blocked}:」`);
         const result = await round.page.navigate(address.url, () => { session.assertCurrent(); round.assertDestination(address.url); }, () => { round.mark(`打开 ${address.url === "about:blank" ? "空白页" : new URL(address.url).origin}`, null); sent(); }, round.assertCurrent);
         if (result?.errorText) { knownFailure = true; throw browserErrors.load_failed(result.errorText); }

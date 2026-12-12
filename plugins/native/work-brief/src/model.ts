@@ -21,8 +21,11 @@ export interface Cite {
   read_at: string;
   gap?: "changed" | "gone" | "unreadable";
 }
-/** A sentence. `supplied_by: "owner"` marks what the person said themselves: it carries no cite and never passes for something read. */
-export interface Claim { claim_id: string; text: string; cites: Cite[]; supplied_by?: "owner"; edited?: true }
+/**
+ * A sentence. `supplied_by: "owner"` marks what the person said themselves: it carries no cite and never passes for something read.
+ * `no_basis` marks a drafted sentence that came with no basis and no owner mark: it is kept and shown as such, never refused (WBR-03).
+ */
+export interface Claim { claim_id: string; text: string; cites: Cite[]; supplied_by?: "owner"; no_basis?: true; edited?: true }
 /** How one source read at the time. `turn` comes only from this brief's own content and the comparison with the version before. */
 export interface SourceRow {
   plugin_id: string;
@@ -34,16 +37,18 @@ export interface SourceRow {
   subjects: ActionSubject[];
   turn: "idle" | "moving" | "waiting" | "blocked";
 }
+/** `owner_plugin_id` is empty when the saving caller could not read the object: it is shown only to a reader who can. */
 export interface AttentionItem { item_id: string; subject: ActionSubject; owner_plugin_id: string; why: string; blocked?: true }
 export interface NextOption {
   option_id: string;
   text: string;
   why: string;
   subject?: ActionSubject;
-  act: { kind: "card"; card: ActionCard } | { kind: "assistant" };
+  /** `unavailable`: the drafted action was not offered, or its input did not fit, when the brief was saved; the step is kept and shown so (WBR-03). */
+  act: { kind: "card"; card: ActionCard } | { kind: "assistant" } | { kind: "unavailable" };
 }
 export interface BriefBody { sources: SourceRow[]; claims: Claim[]; attention: AttentionItem[]; next: NextOption[] }
-export interface BriefFixed { artifact_id: string; artifact_version: number; at: string }
+export interface BriefFixed { version_uuid: string; artifact_id: string; artifact_version: number; at: string }
 
 export interface BriefRecord {
   brief_id: string;

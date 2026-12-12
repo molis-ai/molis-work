@@ -1,3 +1,4 @@
+import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -6,14 +7,15 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { AssistantService, AssistantStore, LocalHost, assistantAuthority } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore, LocalHost, assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
 import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pagePack } from "./fixtures/page-text.js";
+import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 
 /** A stored outcome as the Chinese page reads it. */
 const chinese = createTextReader({ locale: "zh", packs: [pagePack("workbench", "zh")] }).text;
 
-const definition: ActionDefinition = { capability_id: "fixture.receipt.write", version: 1, operation: "command", action: {
+const definition: ActionDefinition = { capability_id: "fixture.receipt.write", operation: "command", action: {
   title: "Save receipt", description: "Persist a receipt", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"],
   permissions: ["receipts:write"], subject_kinds: [], input_schema: { type: "object", properties: {} },
   output_schema: { type: "object", properties: { saved: { type: "boolean" } }, required: ["saved"] } } };
@@ -21,8 +23,8 @@ const definition: ActionDefinition = { capability_id: "fixture.receipt.write", v
 test("ASC-08 ASC-24: the Assistant preserves the original result link across a database restart without dispatching again", async t => {
   const directory = await mkdtemp(join(tmpdir(), "molis-card-result-")), file = join(directory, "assistant.sqlite");
   let db = new DatabaseSync(file);
-  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
-  const host = new AgentHost(), project = { project_id: "trusted-project", storage_key: "memory:card-result" };
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
+  const host = new AgentHost({ permissions: testPermissionService() }), project = { project_id: "trusted-project", storage_key: "memory:card-result" };
   t.after(async () => { await local.close(); db.close(); await rm(directory, { recursive: true, force: true }); });
   let calls = 0;
   const resultDefinition: ActionDefinition = { ...definition, action: { ...definition.action,
@@ -30,11 +32,11 @@ test("ASC-08 ASC-24: the Assistant preserves the original result link across a d
     result_view: { summary: "Request prepared", link: { label: "Open request", href_template: "/projects/{project_id}/requests/{/id}" } } } };
   local.actionRegistry(project).registerProvider({ provider: { provider_id: "7b43c1cd-f99d-497e-880a-2bf35f5f7895", kind: "plugin", title: "Receipts" }, definitions: [resultDefinition],
     handlers: [{ ...resultDefinition, async handle(context) { await context.beforeEffect(); calls++; return { saved: true, id: "request/1", project_id: "untrusted-project", unselected: "PRIVATE-FIXTURE" }; } }] });
-  const service = () => new AssistantService(new AssistantStore(db), { pages: async () => ["home"], host: async () => host,
-    authority: async work => assistantAuthority(local, work, () => new Set()), projectTitle: async () => "Project" }, "web-user");
+  const service = () => new AssistantService(new AssistantStore(db), { personalSpace, pages: async () => ["home"], host: async () => host,
+    authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "Project" }, "web-user");
   let assistant = service();
   const placed = await assistant.offers.offerFromPage({ message_id: "result-page-0001", source: { surface: "fixture", title: "Receipts" },
-    card: { title: "Prepare request", summary: "Prepare one request", reference: { capability_id: definition.capability_id, version: 1, provider_id: "7b43c1cd-f99d-497e-880a-2bf35f5f7895" }, input: {} } }, { project_ref: project });
+    card: { title: "Prepare request", summary: "Prepare one request", reference: { capability_id: definition.capability_id, provider_id: "7b43c1cd-f99d-497e-880a-2bf35f5f7895" }, input: {} } }, { project_ref: project });
   const first = await assistant.offers.runCard(placed.work_id, placed.card.card_id, { revision: placed.card.revision });
   assert.equal(first.status, "done");
   assert.equal(first.presentation?.link?.href, "/projects/trusted-project/requests/request%2F1");
@@ -53,7 +55,7 @@ for (const outcome of ["invalid-output", "unknown", "before-effect"] as const) {
     let db = new DatabaseSync(file);
     const receipts = new DatabaseSync(":memory:");
     receipts.exec("CREATE TABLE receipts (body TEXT NOT NULL)");
-    const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+    const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
     t.after(async () => { await local.close(); db.close(); receipts.close(); await rm(directory, { recursive: true, force: true }); });
     const project = { project_id: "project", storage_key: "memory:card-project" };
     let calls = 0;
@@ -64,23 +66,24 @@ for (const outcome of ["invalid-output", "unknown", "before-effect"] as const) {
         await context.beforeEffect();
         receipts.prepare("INSERT INTO receipts VALUES (?)").run("committed");
         if (outcome === "unknown") throw new ActionError("actions.outcome_unknown", "The owner has no confirmed receipt");
-        // ActionService itself detects this invalid return after the write, producing output_invalid_after_effect.
+        // A return that does not fit the declared shape after the write is still the write's result (decision 70, D-34).
         return { saved: "invalid" };
       } }] });
-    const host = new AgentHost();
+    const host = new AgentHost({ permissions: testPermissionService() });
     const service = () => {
       const store = new AssistantStore(db);
-      return new AssistantService(store, { pages: async () => ["home"], host: async () => host,
-        authority: async work => assistantAuthority(local, work, () => new Set()), projectTitle: async () => "Project" }, "web-user");
+      return new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
+        authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "Project" }, "web-user");
     };
     let assistant = service();
     const placed = await assistant.offers.offerFromPage({ message_id: "receipt-page-0001", source: { surface: "fixture", title: "Receipts" },
-      card: { title: "Save receipt", summary: "Save this receipt", reference: { capability_id: definition.capability_id, version: 1,
+      card: { title: "Save receipt", summary: "Save this receipt", reference: { capability_id: definition.capability_id, 
         provider_id: "7b43c1cd-f99d-497e-880a-2bf35f5f7895" }, input: {} } }, { project_ref: project });
     const first = await assistant.offers.runCard(placed.work_id, placed.card.card_id, { revision: placed.card.revision });
-    assert.equal(first.status, outcome === "before-effect" ? "failed" : "unknown");
+    const expected = { "invalid-output": "done", unknown: "unknown", "before-effect": "failed" }[outcome];
+    assert.equal(first.status, expected);
     assert.equal(receipts.prepare("SELECT COUNT(*) AS count FROM receipts").get()!.count, outcome === "before-effect" ? 0 : 1);
-    if (outcome !== "before-effect") assert.match(chinese(first.outcome!), /结果未确认.*不会自动重试/, "kept as the platform's key, read here in Chinese");
+    if (outcome === "unknown") assert.match(chinese(first.outcome!), /结果未确认.*不会自动重试/, "kept as the platform's key, read here in Chinese");
     db.close(); db = new DatabaseSync(file); assistant = service();
     const second = await assistant.offers.runCard(placed.work_id, placed.card.card_id, { revision: first.revision });
     assert.equal(second.status, first.status);
@@ -89,10 +92,11 @@ for (const outcome of ["invalid-output", "unknown", "before-effect"] as const) {
   });
 }
 
+// "invalid-output": the write's result does not fit its declared shape; it is still the write's result, kept like a success (decision 70, D-34).
 for (const outcome of ["success", "invalid-output", "unknown"] as const) test(`ASC-08 ASC-24: a directly executed setup ${outcome} exposes only its confirmed entry and never runs again from the result card`, async t => {
   const directory = await mkdtemp(join(tmpdir(), "molis-direct-result-")), file = join(directory, "assistant.sqlite");
   let db = new DatabaseSync(file), store = new AssistantStore(db);
-  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }), host = new AgentHost();
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } })), host = new AgentHost({ permissions: testPermissionService() });
   const project = { project_id: "trusted-project", storage_key: "memory:direct-result" };
   let calls = 0;
   const action: ActionDefinition = { ...definition, action: { ...definition.action,
@@ -104,17 +108,17 @@ for (const outcome of ["success", "invalid-output", "unknown"] as const) test(`A
       if (outcome === "unknown") throw new ActionError("actions.outcome_unknown", "Outcome is not confirmed");
       return { saved: outcome === "invalid-output" ? "invalid" : true, id: "request/1", unselected: "PRIVATE-RESULT-FIXTURE" };
     } }] });
-  const make = (): AssistantService => new AssistantService(store, { pages: async () => ["home"], host: async () => host,
-    authority: async (work, origin) => assistantAuthority(local, work, () => new Set(), undefined,
+  const make = (): AssistantService => new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
+    authority: async (work, origin) => assistantRoundActions(local, work, () => new Set(), undefined,
       (view, input, output) => assistant.outcomes.recordResult(work, view, input, output, origin?.source !== "card")) }, "web-user");
   let assistant = make();
   t.after(async () => { assistant.continuations.close(); await local.close(); db.close(); await rm(directory, { recursive: true, force: true }); });
-  const work = store.create({ actor_id: "web-user", title: "Connect a service", scope: { kind: "project", project_id: project.project_id }, project_ref: project, origin: null });
-  const authority = assistantAuthority(local, work, () => new Set(), undefined, (view, input, output) => assistant.outcomes.recordResult(work, view, input, output));
+  const work = store.create({ actor_id: "web-user", title: "Connect a service", scope: project.project_id, project_ref: project, origin: null });
+  const authority = assistantRoundActions(local, work, () => new Set(), undefined, (view, input, output) => assistant.outcomes.recordResult(work, view, input, output));
   const client = await authority.actions!("prologue");
-  const reference = { capability_id: action.capability_id, version: 1, provider_id: "7b43c1cd-f99d-497e-880a-2bf35f5f7895" };
-  if (outcome !== "success") {
-    await assert.rejects(client.invoke(reference, {}));
+  const reference = { capability_id: action.capability_id, provider_id: "7b43c1cd-f99d-497e-880a-2bf35f5f7895" };
+  if (outcome === "unknown") {
+    await assert.rejects(client.invoke(reference, {}), { code: "actions.outcome_unknown" });
     assert.deepEqual(store.cards(work.work_id), [], "failed and unconfirmed calls have no successful entry");
     return;
   }
@@ -136,8 +140,8 @@ for (const outcome of ["success", "invalid-output", "unknown"] as const) test(`A
 test("F-host-subsystems-01 runCard enforces decision cancellation/signal on assistant cards and before claiming person cards", async t => {
   const db = new DatabaseSync(":memory:");
   const store = new AssistantStore(db);
-  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
-  const host = new AgentHost();
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
+  const host = new AgentHost({ permissions: testPermissionService() });
   const project = { project_id: "card-auth-project", storage_key: "memory:card-auth" };
   t.after(async () => { await local.close(); db.close(); });
   let calls = 0;
@@ -160,9 +164,10 @@ test("F-host-subsystems-01 runCard enforces decision cancellation/signal on assi
     }],
   });
   const assistant = new AssistantService(store, {
+    personalSpace,
     pages: async () => ["home"],
     host: async () => host,
-    authority: async work => assistantAuthority(local, work, () => new Set()),
+    authority: async work => assistantRoundActions(local, work, () => new Set()),
     scopeActions: async (_work, decision) => ({
       discover: async () => local.actionClient(project).discover({ actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["receipts:write"] }),
       invoke: async (action, input) => {
@@ -177,7 +182,7 @@ test("F-host-subsystems-01 runCard enforces decision cancellation/signal on assi
   const placed = await assistant.offers.offerFromPage({
     message_id: "cancel-card-0001",
     source: { surface: "fixture", title: "Receipts" },
-    card: { title: "Save receipt", summary: "Save one receipt", reference: { capability_id: userAndAgent.capability_id, version: 1, provider_id: "7b43c1cd-f99d-497e-880a-2bf35f5f7895" }, input: {} },
+    card: { title: "Save receipt", summary: "Save one receipt", reference: { capability_id: userAndAgent.capability_id, provider_id: "7b43c1cd-f99d-497e-880a-2bf35f5f7895" }, input: {} },
   }, { project_ref: project });
   const revoked = new AbortController();
   const revokedError = new Error("session revoked mid-check");
@@ -215,9 +220,9 @@ test("F-host-subsystems-01 runCard enforces decision cancellation/signal on assi
   const personPlaced = await assistant.offers.placeForPerson({
     key: "person-card-test",
     work_title: "Person card",
-    scope: { kind: "project", project_id: project.project_id },
+    scope: project.project_id,
     source: { surface: "fixture", title: "Receipts" },
-    card: { title: "Person receipt", summary: "Run as person", reference: { capability_id: userAndAgent.capability_id, version: 1, provider_id: "7b43c1cd-f99d-497e-880a-2bf35f5f7895" }, input: {} },
+    card: { title: "Person receipt", summary: "Run as person", reference: { capability_id: userAndAgent.capability_id, provider_id: "7b43c1cd-f99d-497e-880a-2bf35f5f7895" }, input: {} },
   }, { project_ref: project });
   const personAbort = new AbortController();
   const personRevoked = new Error("person card revoked");

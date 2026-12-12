@@ -1,14 +1,14 @@
 import { realpathSync } from "node:fs";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ExternalToolId } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import {
-  sessionsErrors,
   type ExternalSessionActivity,
   type ExternalSessionSourceReason,
   type ExternalSessionSourceState,
 } from "@molis-ai/molis-work-contracts/services/sessions";
-import { openBaselineHomeSqlite, rollbackPreservingError } from "@molis-ai/molis-work-storage";
+import { openHomeBlockDatabase, rollbackPreservingError } from "@molis-ai/molis-work-storage";
 import {
   expandHomeRelativePath,
   normalizeHomeRelativePath,
@@ -16,12 +16,16 @@ import {
   type DerivedDirectoryEvaluation,
 } from "./attribution.js";
 import type { SessionDirectoryIdentity } from "./git-files.js";
-import { EXTERNAL_SESSIONS_BASELINE, EXTERNAL_SESSIONS_STORE, clearExternalSessionsProjectRows } from "./schema.js";
+import type { SessionPermissionsPort } from "./ports.js";
+import { EXTERNAL_SESSIONS_HOME_TABLES, clearExternalSessionsProjectRows } from "./schema.js";
 import { SessionsDecisionStore } from "./store-decisions.js";
 
 export {
+  SESSIONS_SCOPE_CAPABILITY_PREFIX,
   SessionsDecisionStore,
   materializeSuggestion,
+  parseSessionScopeCapability,
+  sessionScopeCapability,
   type AggregatedProjectSessionGroup,
   type StoredProjectAiReadRow,
   type StoredSuggestionRow,
@@ -75,35 +79,7 @@ export interface StoredSourceRow {
   checked_at: string;
 }
 
-export interface KeysetCursor {
-  last_activity_at: string;
-  session_key: string;
-}
-
-export function encodeSessionCursor(cursor: KeysetCursor): string {
-  return Buffer.from(JSON.stringify([cursor.last_activity_at, cursor.session_key]), "utf8").toString("base64url");
-}
-
-export function decodeSessionCursor(raw: string): KeysetCursor {
-  try {
-    const parsed = JSON.parse(Buffer.from(raw, "base64url").toString("utf8")) as unknown;
-    if (
-      Array.isArray(parsed)
-      && parsed.length === 2
-      && typeof parsed[0] === "string"
-      && parsed[0].length > 0
-      && typeof parsed[1] === "string"
-      && /^xs_[0-9a-f]{32}$/u.test(parsed[1])
-    ) {
-      return { last_activity_at: parsed[0], session_key: parsed[1] };
-    }
-  } catch {
-    // Fall through to structured error.
-  }
-  throw sessionsErrors.cursor_invalid("分页游标无效，请重新从头列出");
-}
-
-function parseSessionRow(raw: Record<string, unknown>): StoredExternalSessionRow {
+export function parseSessionRow(raw: Record<string, unknown>): StoredExternalSessionRow {
   let seenVia: ExternalToolId[] = [];
   try {
     const parsed = JSON.parse(String(raw.seen_via ?? "[]")) as unknown;
@@ -168,7 +144,8 @@ export class SessionsStore {
   private workspaceCacheLoaded = false;
   private closed = false;
 
-  constructor(homeDirectory: string) {
+  constructor(homeDirectory: string, permissions: SessionPermissionsPort) {
+    if (!permissions) throw new ActionError("actions.unavailable", "权限服务尚未装配，无法打开外部会话存储", { kind: "unavailable" });
     this.homeDirectory = homeDirectory;
     this.normHomeDirectory = path.resolve(homeDirectory);
     this.realHomeDirectory = (() => {
@@ -178,8 +155,10 @@ export class SessionsStore {
         return this.normHomeDirectory;
       }
     })();
-    this.db = openBaselineHomeSqlite(homeDirectory, EXTERNAL_SESSIONS_STORE, EXTERNAL_SESSIONS_BASELINE);
-    this.decisions = new SessionsDecisionStore(this.db);
+    this.db = openHomeBlockDatabase(homeDirectory, EXTERNAL_SESSIONS_HOME_TABLES);
+    // SQLite lower() only folds ASCII; session search uses JavaScript Unicode lowercase.
+    this.db.function("session_lower", { deterministic: true }, value => typeof value === "string" ? value.toLowerCase() : null);
+    this.decisions = new SessionsDecisionStore(this.db, permissions);
   }
 
   close(): void {
@@ -460,12 +439,13 @@ export class SessionsStore {
     return rows.map(parseSessionRow);
   }
 
-  duplicateLocalNativeKeys(): Set<string> {
+  duplicateLocalNativeKeys(nativeIds?: readonly string[]): Set<string> {
     const rows = this.db.prepare(`
       SELECT entry_id, native_id FROM external_sessions
       WHERE gone_at IS NULL AND location_key LIKE 'local:%'
+        ${nativeIds ? "AND native_id IN (SELECT value FROM json_each(?))" : ""}
       GROUP BY entry_id, native_id HAVING COUNT(DISTINCT location_key) > 1
-    `).all() as Array<{ entry_id: string; native_id: string }>;
+    `).all(...(nativeIds ? [JSON.stringify(nativeIds)] : [])) as Array<{ entry_id: string; native_id: string }>;
     return new Set(rows.map(r => `${r.entry_id}\0${r.native_id}`));
   }
 
@@ -474,6 +454,7 @@ export class SessionsStore {
   }
 
   purgeProject(projectId: string): void {
+    this.decisions.clearProjectAiRead(projectId);
     this.inTransaction(() => clearExternalSessionsProjectRows(this.db, projectId));
   }
 }

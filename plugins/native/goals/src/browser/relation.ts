@@ -8,7 +8,6 @@ export interface RelationHost {
   readonly route: Route;
   readonly refreshBoard: (force?: boolean) => Promise<unknown>;
   readonly requireFormFacts: (form: HTMLFormElement, errorBox: HTMLElement | null) => boolean;
-  readonly requireDecisionText: (form: Element, errorBox: HTMLElement, fieldName: string, message: string) => boolean;
   readonly showFactorReceipt: (factor: string, title: string, message: string) => void;
   readonly humanDecisionError: (message: string | undefined, fallback: string) => string;
 }
@@ -24,7 +23,7 @@ const isIntent = (value: string): value is RelationIntent => Object.hasOwn(INTEN
 
 /** Relations between Goals: previews, forms and their submission. */
 export function relationClient(host: RelationHost) {
-  const { form, route, refreshBoard, requireFormFacts, requireDecisionText, showFactorReceipt, humanDecisionError } = host;
+  const { form, route, refreshBoard, requireFormFacts, showFactorReceipt, humanDecisionError } = host;
   // A write the Host never answered: the person's input is still in the form.
   const unreachable = (error: unknown) => error instanceof TypeError || failureOf(error).code === "ui_host.outcome_unknown";
   const setValue = (relationForm: HTMLFormElement, name: string, value: string) => {
@@ -169,7 +168,7 @@ export function relationClient(host: RelationHost) {
     if (relationDeactivateForm.getAttribute("aria-busy") === "true") return;
     const submit = relationDeactivateForm.querySelector<HTMLButtonElement>('button[type="submit"]');
     const errorBox = relationDeactivateForm.querySelector<HTMLElement>("[data-relation-deactivate-error]");
-    if (!errorBox || requireDecisionText(relationDeactivateForm, errorBox, "reason", "goals.relation-client.deactivate-reason-required")) return;
+    if (!errorBox) return;
     const reason = String(new FormData(relationDeactivateForm).get("reason") || "").trim();
     const relatedGoal = relationDeactivateForm.closest(".relation-record")?.querySelector(".relation-copy strong")?.textContent?.trim() || globalThis.t.text("goals.relation-client.other-goal");
     relationDeactivateForm.setAttribute("aria-busy", "true");

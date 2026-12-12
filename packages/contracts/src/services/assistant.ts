@@ -1,8 +1,10 @@
+import type { Page } from "../platform/refresh.js";
 import type { AssistantSubtaskBinding } from "./assistant-subtasks.js";
 export type { AssistantSubtaskBinding, AssistantSubtaskAnswer, AssistantSubtaskResumeAnswer, AssistantSubtaskReview, AssistantSdkSubtaskReview, AssistantRequestResult } from "./assistant-subtasks.js";
 import type { CharacterRoleRef, PersonalCharacterRef, ProjectCharacterMemberRef } from "../modules/characters.js";
+import type { ModelThinking } from "../modules/model-providers.js";
 import type { MaterialRef } from "../platform/project-materials.js";
-import type { SkillRef } from "./agent-definitions.js";
+import type { SkillSelection } from "./agent-definitions.js";
 import type { SkillCatalogEntry, SkillPick } from "./skills.js";
 import type { AssistantMemoryCandidate, AssistantRoundMemory } from "./assistant-memory.js";
 export type { AssistantMemory, AssistantMemoryCandidate, AssistantMemoryPrefs, AssistantRoundMemory } from "./assistant-memory.js";
@@ -11,42 +13,17 @@ export type { AssistantCard, AssistantCardChoice, AssistantPreparedCard } from "
 import type { AssistantActivity } from "./assistant-activity.js";
 import type { AssistantPendingReview } from "./assistant-review.js";
 export type { AssistantActivity, AssistantActivityFailure } from "./assistant-activity.js";
-import type { ContractDescriptor } from "../platform/package.js";
 import type { DirectoryReadOrigin } from "../platform/plugin-directory.js";
 import type { OwnedTextRef } from "../platform/ui-text.js";
 import type { AgentRetryWait, AgentRunPhase, AgentRunUsage, AgentRuntimeDiagnostics, AgentTurnView } from "./agent-host.js";
 import type { AgentPendingQuestion, AgentQuestionReask } from "./agent-interaction.js";
 import type { AgentInputSend, AgentQueuedInput, AgentSteerMode } from "./agent-inputs.js";
+import type { PartitionId } from "../platform/partition-scope.js";
 import type { MemoryChange } from "./memory.js";
-
-/**
- * The system Assistant: one personal assistant, many independent pieces of work.
- *
- * A work is the Assistant's own fact — its scope, title, Prologue session and the rounds it started. What was said and
- * done lives in the Prologue session; business results stay with their owning module. Plugins take part through the
- * context and capability contracts, never by the Assistant knowing them one by one.
- */
-export const servicesAssistantContract = {
-  contractId: "io.molis.work.service.assistant.v1",
-  kind: "service",
-  schemaVersion: 1,
-  maturity: "partial",
-  ssot: "specs/archive/system-assistant/spec.md",
-} as const satisfies ContractDescriptor;
 
 /** The identity the Assistant's sessions are owned by. It is a system module, not an installed Plugin. */
 export const ASSISTANT_PLUGIN_ID = "system.assistant";
 export const ASSISTANT_INSTALL_ID = "system";
-/**
- * Session owner for personal work. The Home is the person's own scope — the one the action service already calls
- * `home` — not a project made up to satisfy a project-shaped check.
- */
-export const ASSISTANT_PERSONAL_OWNER = "home";
-
-/** Where a work belongs. Switching pages never changes it; a new scope is a new work or an explicit handover. */
-export type AssistantScope =
-  | { kind: "personal" }
-  | { kind: "project"; project_id: string };
 
 /** What a work is doing, as the person can act on it. Derived from the real run, never from model prose. */
 export type AssistantWorkState =
@@ -154,8 +131,8 @@ export interface AssistantPluginMessage {
   object?: { kind: string; id: string; title?: string; version?: number | string | null };
   /** For suggest/delegate: the request in the person's words. For background: what the page shows now. */
   text?: string;
-  /** Text the request brings along: as with every material, past `CONVERSATION_ATTACHMENT_LIMITS.material_text_chars` the shell keeps its beginning and says so in its title. */
-  materials?: Array<{ title: string; text: string }>;
+  /** Text and titles the page brings to the Assistant in full. */
+  materials?: Array<{ title: string; text: string; url?: string }>;
   /** For reply (and to continue a work on delegate): the work it belongs to. */
   work_id?: string;
   /** For suggest, after a real user gesture on the page: an action the page already prepared exactly (the capability and
@@ -192,7 +169,7 @@ export interface AssistantPageCardInput {
   /** An existing work in this scope; omitted starts a new work named after the card. */
   work_id?: string;
   /** For a new work; defaults to the current project, or personal work outside one. */
-  scope?: AssistantScope;
+  scope?: PartitionId;
 }
 
 export interface AssistantEffectDetail {
@@ -201,11 +178,6 @@ export interface AssistantEffectDetail {
   capability_id: string;
   /** For work carried by a plugin's own session. */
   session_id?: string | null;
-}
-
-export interface AssistantSurfaceChangedDetail {
-  plugin_id: string;
-  object: AssistantObjectRef;
 }
 
 /** An object a surface shows, by its owner's identity and version. */
@@ -225,7 +197,7 @@ export interface AssistantObjectRef {
 export interface AssistantContextSnapshot {
   source: AssistantSurfaceRef;
   object?: AssistantObjectRef;
-  /** Selected text, bounded; `truncated` says it was cut. */
+  /** The selected text, whole as the page read it (decision 91); `truncated`: the page could read only part of the selection. */
   selection?: { text: string; truncated?: boolean };
   /** The object has edits not yet saved: a selection or excerpt from it is a draft, not the saved version. */
   unsaved?: boolean;
@@ -245,7 +217,7 @@ export interface AssistantLanding {
   position: "cursor" | "selection" | "end" | "object";
   /** The headings above the place, outermost first. */
   heading_path?: string[];
-  /** Bounded text just before and after the place; for `selection`, the text that is selected. */
+  /** Bounded text just before and after the place; for `selection`, the text that is selected, whole (decision 91). */
   before?: string;
   after?: string;
   selected?: string;
@@ -256,7 +228,7 @@ export interface AssistantMaterial {
   kind: "selection" | "object" | "text" | "file" | "image" | "capability" | "method";
   title: string;
   /** For `capability`: the one the person picked with “/” to be used this round (its exact identity). */
-  capability?: { capability_id: string; version: number; provider_id: string; title: string };
+  capability?: { capability_id: string; provider_id: string; title: string };
   /**
    * For an object the person picked: with “@” from the system search, the hit it came from; from the project knowledge
    * picker (specs/project-knowledge PMAT-17), the piece itself. Either is only a pointer: the Host checks it again with its
@@ -276,6 +248,8 @@ export interface AssistantMaterial {
   object?: AssistantObjectRef;
   /** Verbatim text the model may read, bounded. */
   text?: string;
+  /** For a web page brought along: where it came from (an http or https address), stored when it was brought, to open it again. */
+  url?: string;
   /** From unsaved edits: the saved object says something else. */
   draft?: boolean;
 }
@@ -314,8 +288,8 @@ export interface AssistantWork {
   executor: AssistantExecutor;
   revision: number;
   title: string;
-  scope: AssistantScope;
-  /** How the person names the scope: their project's name, or absent for personal work. */
+  scope: { kind: "project"; project_id: PartitionId };
+  /** Display name of the selected partition, when available. */
   scope_title?: string;
   /** Where the person started it. */
   origin: AssistantSurfaceRef | null;
@@ -335,8 +309,6 @@ export interface AssistantWork {
   character_selection_required?: true;
   /** Set on a work another work delegated: which one, what it was asked to deliver, and (`taken_back_at`) when the person took this part back into it (it stopped; what it made stays). */
   delegated_by?: { work_id: string; title: string; acceptance: string; taken_back_at?: string };
-  /** The person's cap on this work's tokens (input plus output, its sub-tasks included). Absent means no cap of its own. */
-  budget_tokens?: number;
   ask_each_step?: true; // 「每步先问我」 (PWA-156): before each step it would go on to by itself (a part handed back, a wait that ended), it asks the person first.
   /** When this work belongs to a project work item (specs/work-mainline §4.3, MLN-16); immutable once created, omitted for whole-project or personal work. */
   work_item_id?: string;
@@ -441,7 +413,7 @@ export interface AssistantWorkObject {
  */
 export interface AssistantWorkSurroundings {
   environment: {
-    scope: { kind: "personal" } | { kind: "project"; project_id: string; title: string | null };
+    scope: { kind: "project"; project_id: string; title: string | null };
     /** For a work a plugin carries: its session's directory. */
     executor?: { workspace: { name: string; path: string } | null; problem?: string };
   };
@@ -449,7 +421,7 @@ export interface AssistantWorkSurroundings {
   connections: AssistantWorkConnection[];
   connections_problem?: string;
   /** What this work's executor can call now: the Assistant's actions by provider, and the ones that cannot run with their owner's reason. A plugin that carries the work keeps its own tools. */
-  tools: { executor: "assistant" | "plugin"; callable: Array<{ provider: string; count: number }>; unavailable: Array<{ title: string; provider: string; reason: string }>; problem?: string };
+  tools: { executor: "assistant" | "plugin"; callable: Array<{ provider: string; count: number }>; unavailable: Page<{ title: string; provider: string; reason: string }>; problem?: string };
   read_at: string;
 }
 export interface AssistantWorkConnection {
@@ -475,11 +447,19 @@ export interface AssistantWorkView {
   /** Original SDK dispatches, separate from delegated Works; read failure is never an empty child list. */
   sdk_subtasks?: { children: import("./agent-host.js").AgentSubagentView[] } | { error: string };
   work: AssistantWork;
+  /** The latest rounds; the Assistant's earlier ones are read a page at a time (`earlier_rounds`), none is dropped. */
   rounds: AssistantRound[];
+  /**
+   * More of the Assistant's own rounds come before the first one here: `GET /api/assistant/works/:work_id/rounds?before=<this>`
+   * reads the page before it (`AssistantRoundsPage`). Absent: these are all of them.
+   */
+  earlier_rounds?: string;
   reviews: AssistantPendingReview[];
   cards: AssistantCard[];
   /** The objects this work started from, used, produced and handed to, as their owners have them now. */
   objects: AssistantWorkObject[];
+  /** Continue reading the work’s related objects from their owners. */
+  objects_next_cursor?: string;
   delegated?: Array<{ work_id: string; title: string; state: AssistantWorkState; follow_ups: number; taken_back?: boolean; created_at: string; serves?: Array<{ kind: string; id: string }>; line_event?: true }>; // Sub-tasks this work handed to works of their own (its task board): each one's state and follow-ups, when it was handed out, and where it stands on the work line (as on the work itself).
   /** Timed rounds the person asked this work to run. */
   scheduled?: AssistantFollowUp[];
@@ -497,9 +477,10 @@ export interface AssistantWorkView {
   jobs?: AssistantBackgroundJob[];
   /**
    * What this work used, as the runtime reported its finished rounds (input plus output tokens; its sub-tasks counted
-   * with it, and a sub-task shows its delegating work's total), and the cap that applies.
+   * with it, and a sub-task shows its delegating work's total). `unreported_rounds` of the
+   * `rounds` were not fully reported by the provider: `tokens` leaves out what they did not report, so it is a floor.
    */
-  usage?: { tokens: number; rounds: number; budget_tokens: number | null; budget_of?: { work_id: string; title: string } };
+  usage?: { tokens: number; rounds: number; unreported_rounds: number };
   /** Why the work cannot run now, when it cannot (no model, a busy session…), with one next step. */
   problem?: { message: string; action?: string; action_kind?: AssistantProblemActionKind };
   /**
@@ -509,8 +490,15 @@ export interface AssistantWorkView {
   queued_inputs?: AgentQueuedInput[];
 }
 
+/** GET /api/assistant/works/:work_id/rounds?before=<run_id>: the page of the Assistant's own rounds before that round, oldest first. */
+export interface AssistantRoundsPage {
+  rounds: AssistantRound[];
+  /** Where the page before this one ends, as in `AssistantWorkView.earlier_rounds`; absent at the work's first round. */
+  earlier_rounds?: string;
+}
+
 /** Structured next-step action attached to an Assistant work or Send failure; replaces locale-fragile string matching on the client. */
-export type AssistantProblemActionKind = "open_model_settings" | "raise_work_budget" | "open_assistant_settings";
+export type AssistantProblemActionKind = "open_model_settings";
 
 export type { AssistantRecovery } from "./assistant-recovery.js";
 
@@ -530,8 +518,8 @@ export interface AssistantSendInput extends Pick<AgentInputSend, "about"> {
   executor_session_id?: string;
   /** The role to carry this and later rounds (null: the Assistant itself); omitted keeps the work's choice (a new work takes the effective default). */
   character?: AssistantCharacterRef | null;
-  /** Required for a new work; ignored for an existing one, whose scope never changes. */
-  scope?: AssistantScope;
+  /** A new work defaults to the page's partition. An existing work keeps its own. */
+  scope?: PartitionId;
   text: string;
   context?: AssistantContextSnapshot;
   materials?: AssistantMaterial[];
@@ -592,6 +580,7 @@ export type AssistantControl = (
   | { kind: "pause" }
   | { kind: "resume" }
   | { kind: "stop"; keep_connections?: boolean }
+  | { kind: "stop-following"; node_id: string }
   | { kind: "withdraw"; run_id: string; input_id: string }) & { subtask?: AssistantSubtaskBinding; request_id?: string };
 
 /** What one provider contributes for the Assistant (read from the action directory), and the gaps that limit it. */
@@ -620,6 +609,8 @@ export interface AssistantContribution {
 /** Background work a round or a card started in a plugin (a research run…), followed until it ends. */
 export interface AssistantBackgroundJob {
   job_id: string;
+  /** This follow-up step, unique even when different providers return the same job id. */
+  node_id: string;
   work_id: string;
   /** The capability that started it, as the person reads it. */
   title: string;
@@ -630,12 +621,14 @@ export interface AssistantBackgroundJob {
   card_id?: string;
 }
 
-/** What the Assistant's own rounds used today (as the runtime reported them), and the person's daily cap. */
+/** What the Assistant's own rounds used today (as the runtime reported them). */
 export interface AssistantUsage {
-  /** Today in the person's time zone: finished rounds' reported tokens. Cached input is shown apart and not counted. */
-  today: { input: number; output: number; cached_input: number; rounds: number };
-  /** Input plus output tokens per day, or null for no cap. */
-  daily_tokens: number | null;
+  /**
+   * Today in the person's time zone: finished rounds' reported tokens. Cached input is shown apart and not counted.
+   * `unreported_rounds` of the `rounds` were not fully reported by the provider, so the sums are a floor, never a 0 in
+   * place of an unknown.
+   */
+  today: { input: number; output: number; cached_input: number; rounds: number; unreported_rounds: number };
 }
 
 /**
@@ -643,7 +636,7 @@ export interface AssistantUsage {
  * reference, or a running Plugin's role material by the Plugin's id (its `plugin_uuid`) and the role's id. Nothing else names a method.
  */
 export type AssistantMethodSelection =
-  | { kind: "skill"; ref: SkillRef }
+  | { kind: "skill"; ref: SkillSelection }
   | { kind: "role"; plugin_id: string; role_id: string };
 
 /**
@@ -688,8 +681,11 @@ export interface AssistantNotice {
   settings_path?: string;
   /** For a reminder: where the person opens the item (its project, or null for the personal space). */
   open?: { surface: string; id: string; title: string; project_id: string | null };
-  /** Held by one of the person's rules while its condition holds (shown once it no longer does). */
-  held?: { rule_id: string; reason: string };
+  /**
+   * Held by one of the person's rules while its condition holds (shown once it no longer does): which rule, what kind it is, and
+   * how the person put it when they did (`label`); a page names a rule without one by its kind.
+   */
+  held?: { rule_id: string; kind: AssistantRule["kind"]; label?: string };
 }
 
 /**
@@ -704,8 +700,12 @@ export interface AssistantRule {
   except: AssistantNoticeKind[];
   /** When it ends (required for a pause; optional for a quiet rule). */
   until?: string;
-  /** How the person put it, shown back to them. */
-  label: string;
+  /**
+   * How the person put it, when they did (a rule the Assistant added from their words keeps them), shown back to them as its name.
+   * Display only: a rule is told apart by `kind`, never by this. Absent for a rule made from the settings form, which the page
+   * names from `kind`, `surfaces` and `except`.
+   */
+  label?: string;
   enabled: boolean;
   created_at: string;
 }
@@ -775,7 +775,7 @@ export interface AssistantDiagnostics {
 export interface AssistantRoundDiagnostics {
   work_id: string;
   work_title: string;
-  project_id: string | null;
+  project_id: string;
   session_id: string | null;
   run_id: string;
   started_at: string;
@@ -793,11 +793,11 @@ export interface AssistantRoundDiagnostics {
     character: { ref: CharacterRoleRef; title: string } | null;
     prompts: Array<{ prompt_id: string; version: number; layer: string; user_revision?: number }>;
     history?: "digest";
-    thinking?: "adaptive";
+    thinking?: ModelThinking;
   } | null;
   /** What the round was given, and whether the person added it or it came from the page. */
   materials: Array<{ kind: AssistantMaterial["kind"]; title: string; explicit: boolean; draft?: boolean; object?: AssistantObjectRef;
-    capability?: { capability_id: string; version: number; provider_id: string }; method?: AssistantMaterial["method"] }>;
+    capability?: { capability_id: string; provider_id: string }; method?: AssistantMaterial["method"] }>;
   usage: { input: number; output: number; cached_input: number } | null;
   /** Calls that failed or whose outcome is not known, with the tool's own name and summary. */
   failures: Array<{ tool: string; target: string; state: "failed" | "unknown"; summary: string;
@@ -822,8 +822,8 @@ export interface AssistantThreadDraft {
 export interface AssistantThreadContext {
   title: string;
   revision: string;
+  /** The document and its comment thread as the owner reads them, whole: long text is available to the round by range (decision 91). */
   text: string;
-  truncated: boolean;
   message: { message_id: string; body: string; request_id: string };
 }
 /** Set only by the Host after reading this work's completed run; not an action input. */

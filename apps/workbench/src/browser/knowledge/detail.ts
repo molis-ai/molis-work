@@ -9,7 +9,7 @@ export interface KnowledgeDetailHost {
   replaced(card: KnowledgeCardRecord): void;
   organize(card: KnowledgeCardRecord): Promise<void>;
   fail(error: unknown): void;
-  toast(text: string): void;
+  toast(text: string, onUndo?: () => Promise<void> | void): void;
 }
 
 const FIELDS = (): Array<{ field: KnowledgeEditableField; label: string }> => [
@@ -120,7 +120,11 @@ export function renderDetail(card: KnowledgeCardRecord, host: KnowledgeDetailHos
     for (const receipt of result.receipts.slice(0, 5)) used.append(el("span", "knowledge-receipt-inline", readerOf(receipt) + " · " + when(receipt.at) + " · " + uiText.text("workbench.knowledge-detail.chars-chars", { chars: count(receipt.chars) })));
   }, () => { used.textContent = uiText.text("workbench.knowledge-detail.reads-cannot-be-loaded-right-now"); });
 
-  async function save(change: Record<string, unknown>, done: string) {
+  async function save(change: Record<string, unknown>, done: string, allowUndo = true) {
+    const previous: Record<string, unknown> = {};
+    for (const key of ["title", "brief", "keywords"] as const) {
+      if (Object.hasOwn(change, key)) previous[key] = key === "keywords" ? [...card.keywords] : card[key];
+    }
     try {
       const saved = await host.api<KnowledgeCardRecord>("/edit", { subject: card.subject, ...change });
       // What was saved, or given back to organizing, is no longer a draft; what else the person typed stays one.
@@ -128,13 +132,16 @@ export function renderDetail(card: KnowledgeCardRecord, host: KnowledgeDetailHos
       for (const field of [...Object.keys(change), ...(change.adopt as KnowledgeEditableField[] | undefined) ?? []]) delete left[field as KnowledgeEditableField];
       if (Object.keys(left).length) drafts.set(draftKey(card), left); else drafts.delete(draftKey(card));
       host.replaced(saved);
-      host.toast(done);
+      host.toast(done, allowUndo && Object.keys(previous).length ? () => save(previous, uiText.text("common.control.undo"), false) : undefined);
     } catch (error) { host.fail(error); }
   }
-  async function exclude(excluded: boolean) {
+  async function exclude(excluded: boolean, allowUndo = true) {
     try {
       host.replaced(await host.api<KnowledgeCardRecord>("/exclude", { subject: card.subject, excluded }));
-      host.toast(excluded ? uiText.text("workbench.knowledge-detail.agents-will-no-longer-find-read") : uiText.text("workbench.knowledge-detail.agents-can-find-again"));
+      host.toast(
+        excluded ? uiText.text("workbench.knowledge-detail.agents-will-no-longer-find-read") : uiText.text("workbench.knowledge-detail.agents-can-find-again"),
+        allowUndo ? () => exclude(!excluded, false) : undefined,
+      );
     } catch (error) { toggle.checked = !excluded; host.fail(error); }
   }
   return box;

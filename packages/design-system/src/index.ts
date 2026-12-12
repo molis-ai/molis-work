@@ -38,12 +38,11 @@ export { LIST_STAGE_STYLES, STAGE_DETAIL_BAR_STYLES } from "./styles/list-stage.
 export { NOTICE_STYLES } from "./styles/notices.js";
 export { CHART_STYLES } from "./styles/charts.js";
 export { COMPOSITION_STYLES } from "./styles/composition.js";
-export { COMPOSITION_BUDGET } from "./primitives/catalog-composition.js";
 export { COPY_FEEDBACK_CLIENT_SCRIPT, FEEDBACK_CLIENT_SCRIPT, MEDIA_ZOOM_CLIENT_SCRIPT, OVERFLOW_FADE_CLIENT_SCRIPT, SCROLL_FOLLOW_CLIENT_SCRIPT, SHOW_MORE_CLIENT_SCRIPT, STREAM_TEXT_CLIENT_SCRIPT, FIELD_FIT_CLIENT_SCRIPT, ROVING_FOCUS_CLIENT_SCRIPT, FLOATING_DETAILS_CLIENT_SCRIPT, TIP_CLIENT_SCRIPT, DROP_ZONE_CLIENT_SCRIPT, REFLOW_CLIENT_SCRIPT, COMPOSER_CLIENT_SCRIPT, COMPOSER_LOADER_CLIENT_SCRIPT, COMPOSER_SWEEP_CLIENT_SCRIPT, ANCHORED_MENU_CLIENT_SCRIPT } from "./page-clients.js";
 export { FIELD_FIT_MAX, FIELD_FIT_ROOM, FIELD_FIT_STYLES, fieldHeight } from "./field-fit.js";
 export { COMPOSER_SWEEP_LIMIT, COMPOSER_DRAFT_PREFIX, composerDeliveries, composerDraft, composerDraftInner, composerDraftKey, composerGenerations, parseComposerDraftKey, pickComposerDelivery, staleComposerDrafts, type ComposerChoice, type ComposerDraftPlace, type ComposerStorage } from "./composer-rules.js";
-export { composerShortcuts, renderComposerAddMenu, renderComposerCommands, renderComposerDeliveryMenu, renderComposerMention, renderComposerPick, renderComposerRestore, renderComposerStrip, type ComposerMenuCommand, type ComposerMenuGroups, type ComposerMenuSource, type ComposerStripItem, type Fill as ComposerFill } from "./composer-parts.js";
-export { COMPOSER_STYLES } from "./composer-styles.js";
+export { composerShortcuts, renderComposerAddMenu, renderComposerNotice, renderComposerCommands, renderComposerDeliveryMenu, renderComposerMention, renderComposerPick, renderComposerRestore, renderComposerStrip, type ComposerMenuCommand, type ComposerMenuGroups, type ComposerMenuSource, type ComposerStripItem, type Fill as ComposerFill } from "./composer-parts.js";
+export { COMPOSER_STYLES, composerRestRules, composerRestTouch } from "./composer-styles.js";
 export { SHOW_MORE_STYLES } from "./show-more.js";
 export { STREAM_TEXT_STYLES, freshStart } from "./stream-text.js";
 export { MEDIA_ZOOM_STYLES, mediaAxis } from "./media-zoom.js";
@@ -75,12 +74,16 @@ export {
 } from "./typeface.js";
 
 export { projectMonogram, renderProjectMonogram, type ProjectMonogramHue } from "./monogram.js";
+export { selectChevronSvg } from "./styles/primitives-plugin.js";
 export { renderIconSprite, ICON_LIBRARY, STATUS_ICON, listedIconNames, registeredIconNames } from "./icons.js";
 export {
+  MW_ACTION_TONES,
   MW_CONTENT_MARKS,
   MW_CONTENT_SURFACES,
   MW_HUES,
+  MW_STATUS_TONES,
   MW_SURFACES,
+  MW_TYPE_TONES,
   renderControlMetrics,
   renderPaletteTokens,
   renderShapeTokens,
@@ -89,10 +92,10 @@ export {
   type MwContentMarkId,
   type MwHueId,
 } from "./palette.js";
-export { BASELINE_DEFINITIONS, BASELINE_FONT, BASELINE_REGISTRY, BASELINE_SKIN, BASELINE_SPEC, baselinePackageFile } from "./baseline.js";
+export { BASELINE_DEFINITIONS, BASELINE_FONT, BASELINE_REGISTRY, BASELINE_SKIN, BASELINE_SPEC, baselinePackageFile, baselineToken } from "./baseline.js";
 export { renderSkinScope, renderFontScope, renderMonoScope } from "./appearance-tokens.js";
-export { renderLookCard, renderLookGroup, renderLookProof } from "./primitives/catalog-appearance.js";
-export { APPEARANCE_PARTS_STYLES } from "./primitives/catalog-appearance-styles.js";
+export { BASELINE_FONT_NAME, renderLookCanvas, renderLookCard, renderLookGroup, renderLookProof, type AppearanceLook, type LookCardState, type LookProofOptions, type LookSay, type LookTheme } from "./primitives/look-parts.js";
+export { APPEARANCE_PARTS_STYLES } from "./styles/look-parts.js";
 export { LOOK_FADE_CLIENT_SCRIPT } from "./page-clients.js";
 export * from "./primitives/index.js";
 export * from './interaction.js';
@@ -112,3 +115,4 @@ export { ON_DEMAND_HELP_STYLES } from "./styles/on-demand-help.js";
 export { ON_DEMAND_HELP_CLIENT_SCRIPT } from "./page-clients.js";
 
 export { SUBTASK_CONVERSATION_STYLES } from "./styles/subtask-conversation.js";
+export { CODE_TOKEN_STYLES } from "./styles/code-tokens.js";

@@ -1,8 +1,8 @@
-import { restrictTeamReplicaQueues } from './team-replica-queue.js';
+import { SQLITE_BUSY_TIMEOUT_MS } from "./sqlite-defaults.js";
 import { chmodSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { ensureStorageSpace, bindDatabaseSpace } from './space.js';
+import { ensureStorageSpace, bindDatabaseSpace, readDatabaseSpace } from './space.js';
 
 /** The store's library file: `<home>/<store>/<store>.db`. */
 export function homeSqlitePath(homeDirectory: string, storeName: string): string {
@@ -27,7 +27,6 @@ export interface HomeSqliteOpenOptions {
   readonly defensive?: boolean;
 }
 
-const DEFAULT_BUSY_TIMEOUT_MS = 5000;
 
 export function openHomeSqliteDatabase(
   homeDirectory: string,
@@ -37,7 +36,7 @@ export function openHomeSqliteDatabase(
 ): DatabaseSync {
   const dbPath = homeSqlitePath(homeDirectory, storeName);
   mkdirSync(dirname(dbPath), { recursive: true, mode: 0o700 });
-  const busyTimeoutMs = Math.max(0, Math.trunc(options.busyTimeoutMs ?? DEFAULT_BUSY_TIMEOUT_MS));
+  const busyTimeoutMs = Math.max(0, Math.trunc(options.busyTimeoutMs ?? SQLITE_BUSY_TIMEOUT_MS));
   const db = new DatabaseSync(dbPath);
   try {
     if (options.defensive !== false) {
@@ -47,14 +46,17 @@ export function openHomeSqliteDatabase(
     db.exec(`PRAGMA busy_timeout = ${busyTimeoutMs};`);
     db.exec(`PRAGMA foreign_keys = ${options.foreignKeys === false ? "OFF" : "ON"};`);
     db.exec(`PRAGMA synchronous = ${synchronous};`);
-    initialize?.(db);
     const space = ensureStorageSpace(homeDirectory);
+    // C-11: refuse foreign-space databases BEFORE running initialize DDL so zero bytes are mutated.
+    if (readDatabaseSpace(db) !== null) bindDatabaseSpace(db, space);
+    initialize?.(db);
     bindDatabaseSpace(db, space);
-    if (space.kind === 'team') restrictTeamReplicaQueues(db);
     if (options.journalMode === "wal") {
-      db.exec("PRAGMA journal_mode = WAL;");
+      const currentMode = String((db.prepare("PRAGMA journal_mode").get() as { journal_mode: string }).journal_mode).toLowerCase();
+      if (currentMode !== "wal") db.exec("PRAGMA journal_mode = WAL;");
     } else if (options.journalMode === "delete") {
-      db.exec("PRAGMA journal_mode = DELETE;");
+      const currentMode = String((db.prepare("PRAGMA journal_mode").get() as { journal_mode: string }).journal_mode).toLowerCase();
+      if (currentMode !== "delete") db.exec("PRAGMA journal_mode = DELETE;");
     }
   } catch (error) {
     db.close();
@@ -75,9 +77,10 @@ export function openHomeSqliteDatabase(
  * - Otherwise the connection can write, and a missing file is created as an empty library (SQLite's default). A caller that must not
  *   create one checks first: the sandbox statement engine (PG-017 BL-490) opens its read-only connection before the writer, so a missing
  *   file fails there; a `file:` URL with `mode=rw` also refuses to create.
+ * - `waitForLock`: waits as long as any other Home connection does when another connection is writing, instead of failing at once.
  */
-export function openHomeSqliteFile(path: string, options: { readOnly?: boolean } = {}): DatabaseSync {
-  return new DatabaseSync(path, { readOnly: options.readOnly === true });
+export function openHomeSqliteFile(path: string, options: { readOnly?: boolean; waitForLock?: boolean } = {}): DatabaseSync {
+  return new DatabaseSync(path, { readOnly: options.readOnly === true, ...(options.waitForLock ? { timeout: SQLITE_BUSY_TIMEOUT_MS } : {}) });
 }
 
 /** A second connection for query services. SQLite itself rejects writes and does not create missing files. */

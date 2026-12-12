@@ -1,15 +1,22 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { pptActions as actions, PPT_ACTION_PERMISSIONS, pptxFilename, slidesFromMarkdown, PPT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
+import vm from "node:vm";
+import { createRequire } from "node:module";
+import type { InvalidateTarget, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { buildPptx, pptActions as actions, pptContentActions, PPT_ACTION_PERMISSIONS, PPT_CLIENT_FACTORY_SCRIPT, pptUiContribution, pptxFilename, slidesFromMarkdown, PPT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
+import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { slideContent, type PptRecord } from "@molis-ai/molis-work-plugin-ppt/contract";
 import { openPptStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { pagesActions, PAGES_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-pages";
 import { openTestHome } from "./fixtures/test-home.js";
-import type { MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
-async function fixture(t: test.TestContext) {
-  const { home, host, createProject } = await openTestHome(t);
-  const { reference: ref } = await createProject("PPT actions", ["ppt", "pages"]);
+import { pageText, pageTextScript } from "./fixtures/page-text.js";
+import { installHostUiText, runWithLocale, pluginPagesFor, type HostCompleteText, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
+async function fixture(t: test.TestContext, completeText: HostCompleteText | null = null) {
+  const { home, host, createProject } = await openTestHome(t, { host: { completeText } });
+  const { reference: ref } = await createProject("PPT actions", ["ppt", "pages"].map(builtinPluginUuid));
   const caller: ActionCallContext = { actor_id: "owner", project_id: ref.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PPT_ACTION_PERMISSIONS };
   const client = host.actionClient(ref), bound = bindActionClient(client, () => caller);
   const invoke = (key: keyof typeof actions, args: object = {}): Promise<any> => bound.invoke(actions[key] as never, args as never);
@@ -18,13 +25,28 @@ async function fixture(t: test.TestContext) {
 const slides = [{ id: "opening", title: "开场", bullets: ["一季度结果", "下一步"], notes: "讲者备注\n保留第二行", order: 1 },
   { id: "next", title: "后续计划", bullets: ["试用"], notes: "", order: 2 }];
 
+test("PowerPoint marks slide and speaker-note text with the selected UI language", async t => {
+  const f = await fixture(t);
+  const created = await f.bound.invoke(actions.create, { title: "発表" });
+  const { presentation } = await f.bound.invoke(actions.update, { id: created.presentation.id, slides });
+  const { unzipSync } = createRequire(new URL("../plugins/native/ppt/package.json", import.meta.url))("fflate");
+  installHostUiText();
+  const files = unzipSync(runWithLocale("ja", () => buildPptx(presentation)));
+  for (const path of ["ppt/slides/slide1.xml", "ppt/notesSlides/notesSlide1.xml"]) {
+    const xml = new TextDecoder().decode(files[path]);
+    const languages = [...xml.matchAll(/\b(?:lang|altLang)="([^"]+)"/gu)].map(match => new Intl.Locale(match[1]!).language);
+    assert.ok(languages.length > 0, path);
+    assert.deepEqual([...new Set(languages)], ["ja"], path);
+  }
+});
+
 test("PPT actions share records, typed slides, colors and export", async t => {
   const f = await fixture(t);
   const { invoke } = f;
   const catalog = await f.bound.discover();
   for (const action of Object.values(actions)) assert.ok(catalog.some(item => item.capability_id === action.capability_id));
   let { presentation } = await invoke("create", { title: "季度演示" }); const id = presentation.id;
-  assert.equal((await invoke("list")).presentations[0].id,id);
+  assert.equal((await invoke("list")).items[0].id,id);
   assert.equal(presentation.slides.length,1);
   await assert.rejects(f.client.invoke({ ...f.caller, project_id: "b" }, actions.list, {}), { code: "actions.scope_mismatch" });
   await assert.rejects(f.client.invoke({ ...f.caller, permissions: ["ppt:read"] }, actions.create, {}), { code: "actions.forbidden" });
@@ -35,8 +57,8 @@ test("PPT actions share records, typed slides, colors and export", async t => {
   presentation = (await invoke("update", { id, slides, color_primary: "#B34D32", color_background: "#FCFCFB", color_text: "#292A2E" })).presentation;
   assert.deepEqual(presentation.slides.map(slideContent),slides); assert.equal(presentation.color_primary,"#b34d32");
   const originalVersion=presentation.version;
-  for (const patch of [{color_primary:"red"},{slides:[]},{slides:[{id:"same"},{id:"same"}]},{slides:[{bullets:[3]}]}]) {
-    await assert.rejects(f.bound.invoke(actions.update,{id,...patch} as never));
+  for (const [patch,code] of [[{color_primary:"red"},"actions.input_invalid"],[{slides:[]},"actions.input_invalid"],[{slides:[{id:"same"},{id:"same"}]},"ppt.invalid"],[{slides:[{bullets:[3]}]},"actions.input_invalid"]] as const) {
+    await assert.rejects(f.bound.invoke(actions.update,{id,...patch} as never),{code});
     assert.equal((await invoke("get",{id})).presentation.version,originalVersion);
   }
   // The export holds the slides without the store's stamps.
@@ -46,10 +68,10 @@ test("PPT actions share records, typed slides, colors and export", async t => {
   await f.host.withProject(f.ref,runtime=>assert.deepEqual((runtime.artifacts.query.getArtifactVersion(f.ref.project_id,published.artifact)!.payload as any).slides,slides));
   const store=openPptStore(f.home, 'b');let foreign:string;
   try{foreign=store.create({}).id;}finally{store.close();}
-  for(const action of [actions.get,actions.export,actions.delete])await assert.rejects(f.bound.invoke(action,{id:foreign}),{code:'ppt.not_found'});
+  for(const action of [actions.get,actions.export,actions.delete] as const)await assert.rejects(f.bound.invoke(action as never,{id:foreign}),{code:'ppt.not_found'});
   await f.host.closeProject(f.ref); assert.deepEqual((await invoke('get',{id})).presentation,published.presentation);
-  await invoke('delete',{id}); assert.deepEqual((await invoke('list')).presentations,[]);
-  const another=await fixture(t);assert.deepEqual((await another.bound.invoke(actions.list,{})).presentations,[]);
+  await invoke('delete',{id}); assert.deepEqual((await invoke('list')).items,[]);
+  const another=await fixture(t);assert.deepEqual((await another.bound.invoke(actions.list,{})).items,[]);
 });
 
 test("a slide list saved with the version it read keeps what another writer added or changed meanwhile (decision 70)", async t => {
@@ -107,7 +129,7 @@ test("BSH-03 PPT refuses the joined row write and the next pin uses the edited d
     assert.equal(await host.withProject(ref, ({ artifacts }) => artifacts.query.latestArtifactVersion(ref.project_id, "ppt-" + id)), null);
     db.exec("DROP INDEX fail_publication");
   } finally { db.close(); }
-  const edited = (await bound.invoke(actions.update, { id, title: "Later edit", slides })).presentation;
+  await bound.invoke(actions.update, { id, title: "Later edit", slides });
   await host.closeProject(ref);
   const pinned = await bound.invoke(actions.promote, { id });
   assert.equal(pinned.recovered, false);
@@ -152,13 +174,60 @@ test("PPT outline: pasted Markdown becomes slides locally; the model path needs 
   assert.equal((await f.bound.invoke(actions.list, {})).ai_available, false);
 });
 
+test("B10: the host checks the slide outline and PPT surfaces the whole reply when it does not fit", async t => {
+  const outline = { title: "季度回顾", slides: [
+    { title: "# 成果", bullets: ["- 保留前缀", "## 这也是要点"], notes: "开场\n> 讲者提示" },
+    { title: "下一步", bullets: ["试用"], notes: "" },
+  ] };
+  const source = "  ## 我的提纲\n\n- 保留  原文  ";
+  let reply = JSON.stringify(outline);
+  const f = await fixture(t, async (prompt, options) => {
+    assert.ok(options?.structured?.name);
+    assert.ok(prompt.includes(JSON.stringify(source)));
+    return reply;
+  });
+  const { presentation: draft } = await f.bound.invoke(actions.create, {});
+  const generate = () => f.bound.invoke(actions.outlineAi, { id: draft.id, text: source, replace: true });
+  const { presentation, slide_count } = await generate();
+  assert.equal(slide_count, outline.slides.length);
+  assert.equal(presentation.title, outline.title);
+  assert.deepEqual(presentation.slides.map(({ title, bullets, notes }) => ({ title, bullets, notes })), outline.slides);
+
+  for (const [reason, raw] of [
+    ["wrong slide field type", JSON.stringify({ ...outline, slides: [{ title: "页", bullets: "非列表", notes: "" }] })],
+    ["empty outline", JSON.stringify({ ...outline, slides: [] })],
+    ["prose around a valid outline", `  这是大纲。\n${JSON.stringify(outline)}\n请查收。  \n`],
+  ] as const) await t.test(reason, async () => {
+    reply = raw;
+    await assert.rejects(generate(), (error: Error & { code?: string }) =>
+      error.code === "ppt.invalid" && error.message.endsWith(raw));
+    assert.deepEqual((await f.bound.invoke(actions.get, { id: draft.id })).presentation, presentation);
+  });
+});
+
+test("PPT outline: only a deck the store left unnamed takes the outline's title, whatever its title says", async t => {
+  const f = await fixture(t);
+  const { presentation: unnamed } = await f.bound.invoke(actions.create, {});
+  assert.equal(unnamed.title, "");
+  // The page saves the whole draft, the title it read included: that keeps the deck unnamed.
+  const saved = await f.bound.invoke(actions.update, { id: unnamed.id, title: unnamed.title, description: "说明" });
+  assert.equal(saved.presentation.title, "");
+  assert.equal((await f.bound.invoke(actions.outline, { id: unnamed.id, text: "# 新标题\n## 一页" })).presentation.title, "新标题");
+  // A title the person typed, even one that reads like the default, is theirs.
+  const { presentation: lookalike } = await f.bound.invoke(actions.create, { title: "無題のプレゼンテーション" });
+  assert.equal((await f.bound.invoke(actions.outline, { id: lookalike.id, text: "# 新标题\n## 一页" })).presentation.title, lookalike.title);
+  // Clearing the title makes a deck unnamed again.
+  const cleared = await f.bound.invoke(actions.update, { id: lookalike.id, title: "  " });
+  assert.equal(cleared.presentation.title, "");
+});
+
 test("PPT outline from a Pages document reads it through Pages' own actions with the caller's authority", async t => {
   const f = await fixture(t);
   const both = bindActionClient(f.client, () => ({ ...f.caller, permissions: [...new Set([...PPT_ACTION_PERMISSIONS, ...PAGES_ACTION_PERMISSIONS])] }));
   const { document: page } = await both.invoke(pagesActions.create, { title: "周会纪要" });
   await both.invoke(pagesActions.update, { id: page.id, markdown: "## 进展\n\n- 上线灰度\n" });
   const listed = await both.invoke(actions.outlinePages, {});
-  assert.deepEqual(listed.documents.map(doc => doc.title), ["周会纪要"]);
+  assert.deepEqual(listed.items.map(doc => doc.title), ["周会纪要"]);
   const { presentation } = await both.invoke(actions.create, {});
   const outlined = await both.invoke(actions.outline, { id: presentation.id, page_id: page.id });
   // An untitled deck takes the document's title; its sections become slides.
@@ -170,49 +239,80 @@ test("PPT outline from a Pages document reads it through Pages' own actions with
   // Without Pages permission the caller sees no Pages documents and cannot read the document through PPT either.
   const pptOnly = bindActionClient(f.client, () => ({ ...f.caller, permissions: PPT_ACTION_PERMISSIONS.filter(permission => permission !== "pages:read") }));
   const unreadable = await pptOnly.invoke(actions.outlinePages, {});
-  assert.deepEqual(unreadable.documents, []);
+  assert.deepEqual(unreadable.items, []);
   assert.ok(unreadable.unavailable_reason);
   await assert.rejects(pptOnly.invoke(actions.outline, { id: presentation.id, page_id: page.id }), { code: "actions.forbidden" });
+  const { document: other } = await both.invoke(pagesActions.create, { title: "另一份纪要" });
+  const first = await both.invoke(actions.outlinePages, { page_size: 1 });
+  assert.equal(first.items.length, 1);
+  assert.ok(first.next_cursor);
+  const anchor = first.items[0]!.id;
+  await both.invoke(pagesActions.delete, { id: anchor });
+  const continued = await both.invoke(actions.outlinePages, { cursor: first.next_cursor });
+  assert.deepEqual(continued.items.map(item => item.id), [anchor === page.id ? other.id : page.id]);
+  assert.equal(continued.next_cursor, null);
 });
-test("RAC-1617: PPT counts a deck's title and description in Unicode characters, as its action schemas do", async t => {
-  // create/update in src/actions.ts allow an 80-character title and a 2000-character description; one 🟢 is one character but two UTF-16 units.
+test("RAC-1617 / C14: PPT keeps full deck titles and descriptions past the former 80/2000 caps (decision 70)", async t => {
+  // C14: create/update have no artificial length caps; one 🟢 is one Unicode character (two UTF-16 units) and stays whole.
   const f = await fixture(t), wide = (count: number) => "🟢".repeat(count);
-  const { presentation } = await f.bound.invoke(actions.create, { title: wide(80) });
-  assert.equal(presentation.title, wide(80), "create keeps an 80-character title");
-  const described = (await f.bound.invoke(actions.update, { id: presentation.id, description: wide(2000) })).presentation;
-  assert.equal(described.description, wide(2000), "update keeps a 2000-character description");
-  await assert.rejects(f.bound.invoke(actions.update, { id: presentation.id, title: wide(81) }), { code: "actions.input_invalid" }, "81 characters is still past the schema");
+  const longTitle = wide(120), longDesc = wide(2500);
+  const { presentation } = await f.bound.invoke(actions.create, { title: longTitle });
+  assert.equal(presentation.title, longTitle, "create keeps a deck title longer than 80 characters");
+  const described = (await f.bound.invoke(actions.update, { id: presentation.id, description: longDesc })).presentation;
+  assert.equal(described.description, longDesc, "update keeps a description longer than 2000 characters");
+  const renamed = (await f.bound.invoke(actions.update, { id: presentation.id, title: wide(81) })).presentation;
+  assert.equal(renamed.title, wide(81), "update keeps an 81-character title without rejecting");
 });
 
-test("RAC-1618: a slide's title, bullets and notes are cut at whole Unicode characters, never half of one", async t => {
-  // slideFields in src/actions.ts leave these unlimited; the store keeps 80, 200 and 2000 characters of them.
+test("RAC-1618 / C14: a slide keeps full title, bullet count, bullet text and notes without truncation (decision 70)", async t => {
   const f = await fixture(t), wide = (count: number) => "🟢".repeat(count);
   const { presentation } = await f.bound.invoke(actions.create, {});
-  const [slide] = (await f.bound.invoke(actions.update, { id: presentation.id, slides: [{ title: "页" + wide(80), bullets: ["点" + wide(200)], notes: "注" + wide(2000) }] })).presentation.slides;
-  assert.equal(slide!.title, "页" + wide(79), "a slide title keeps 80 whole characters");
-  assert.deepEqual(slide!.bullets, ["点" + wide(199)], "a bullet keeps 200 whole characters");
-  assert.equal(slide!.notes, "注" + wide(1999), "the notes keep 2000 whole characters");
+  const manyBullets = Array.from({ length: 15 }, (_, index) => `点${index + 1}` + wide(220));
+  const [slide] = (await f.bound.invoke(actions.update, {
+    id: presentation.id,
+    slides: [{ title: "页" + wide(100), bullets: manyBullets, notes: "注" + wide(2500) }],
+  })).presentation.slides;
+  assert.equal(slide!.title, "页" + wide(100), "a slide title is not clipped at 80 characters");
+  assert.deepEqual(slide!.bullets, manyBullets, "a slide keeps >12 bullets and bullets longer than 200 characters");
+  assert.equal(slide!.notes, "注" + wide(2500), "slide notes are not clipped at 2000 characters");
 });
 
-test("RAC-1619: an outline cuts the deck title, slide title, bullets and notes at whole Unicode characters", async t => {
-  // slidesFromMarkdown in src/content-actions.ts cuts what it reads before the store cuts again; the outline text may be 20000 characters.
+test("RAC-1619 / C14: an outline preserves full deck title, slide title, bullets and notes (decision 70)", async t => {
   const f = await fixture(t), wide = (count: number) => "🟢".repeat(count);
   const { presentation } = await f.bound.invoke(actions.create, {});
-  const text = ["# 题" + wide(80), "## 页" + wide(80), "- 点" + wide(200), "> 注" + wide(2000)].join("\n");
+  const bullets = Array.from({ length: 15 }, (_, index) => `点${index + 1}` + wide(220));
+  const text = ["# 题" + wide(100), "## 页" + wide(100), ...bullets.map(item => `- ${item}`), "> 注" + wide(2500)].join("\n");
   const outlined = (await f.bound.invoke(actions.outline, { id: presentation.id, text })).presentation;
-  assert.equal(outlined.title, "题" + wide(79), "the untitled deck takes the outline's title, 80 whole characters");
+  assert.equal(outlined.title, "题" + wide(100), "the untitled deck takes the outline's full title");
   const [slide] = outlined.slides;
-  assert.equal(slide!.title, "页" + wide(79), "an outline's slide title keeps 80 whole characters");
-  assert.deepEqual(slide!.bullets, ["点" + wide(199)], "an outline's bullet keeps 200 whole characters");
-  assert.equal(slide!.notes, "注" + wide(1999), "an outline's notes keep 2000 whole characters");
+  assert.equal(slide!.title, "页" + wide(100), "an outline keeps the full slide title");
+  assert.deepEqual(slide!.bullets, bullets, "an outline keeps >12 bullets and full bullet text");
+  assert.equal(slide!.notes, "注" + wide(2500), "an outline keeps the full speaker notes");
+});
+
+test("decision 91: an outline far past 20,000 characters lands whole, and each line's text keeps its Markdown characters", async t => {
+  const f = await fixture(t);
+  const { presentation } = await f.bound.invoke(actions.create, {});
+  const long = "长🟢".repeat(15_000);
+  const text = ["# **Q4** 回顾", "## snake_case_name 与 a*b", "- 见 [链接](https://example.invalid) 和 `code`", "- ~~删除线~~ " + long, "> 备注 _重点_"].join("\n");
+  assert.ok([...text].length > 20_000);
+  const outlined = (await f.bound.invoke(actions.outline, { id: presentation.id, text })).presentation;
+  assert.equal(outlined.title, "**Q4** 回顾");
+  assert.deepEqual([outlined.slides[0]!.title, outlined.slides[0]!.bullets, outlined.slides[0]!.notes],
+    ["snake_case_name 与 a*b", ["见 [链接](https://example.invalid) 和 `code`", "~~删除线~~ " + long], "备注 _重点_"]);
 });
 
 test("RAC-1883: the .pptx file name keeps 80 whole characters of the deck title, never half of one", async t => {
-  // pptxFilename in src/pptx.ts cuts the title at 80; create allows 80 characters, and one 🟢 is one character but two UTF-16 units.
+  // pptxFilename in src/pptx.ts clips only the exported filename at 80 whole Unicode characters for POSIX filename safety.
   const f = await fixture(t), wide = (count: number) => "🟢".repeat(count);
-  for (const c of [{ name: "79 letters and an emoji", title: "a".repeat(79) + wide(1) }, { name: "80 emoji", title: wide(80) }]) await t.test(c.name, async () => {
+  for (const c of [
+    { name: "79 letters and an emoji", title: "a".repeat(79) + wide(1), filename: "a".repeat(79) + wide(1) + ".pptx" },
+    { name: "80 emoji", title: wide(80), filename: wide(80) + ".pptx" },
+    { name: "95 emoji deck keeps full title and clips only .pptx filename", title: wide(95), filename: wide(80) + ".pptx" },
+  ]) await t.test(c.name, async () => {
     const { presentation } = await f.bound.invoke(actions.create, { title: c.title });
-    assert.equal((await f.bound.invoke(actions.pptx, { id: presentation.id })).filename, c.title + ".pptx");
+    assert.equal(presentation.title, c.title);
+    assert.equal((await f.bound.invoke(actions.pptx, { id: presentation.id })).filename, c.filename);
   });
 });
 
@@ -227,7 +327,7 @@ test("RAC-1884: pptxFilename cuts at 80 whole characters, and still replaces for
   ]) await t.test(c.name, () => assert.equal(pptxFilename(c.title), c.filename));
 });
 
-test("F-plugins-rest-w2-09: slidesFromMarkdown keeps 7-12 bullets on headed slides and only splits heading-free paragraphs every 6 bullets", () => {
+test("F-plugins-rest-w2-09 / C14: slidesFromMarkdown keeps all bullets on headed slides and only splits heading-free paragraphs every 6 bullets", () => {
   const eight = slidesFromMarkdown("## 议题一\n" + Array.from({ length: 8 }, (_, i) => `- 要点 ${i + 1}`).join("\n"), "默认");
   assert.equal(eight.slides.length, 1);
   assert.equal(eight.slides[0]!.title, "议题一");
@@ -235,8 +335,370 @@ test("F-plugins-rest-w2-09: slidesFromMarkdown keeps 7-12 bullets on headed slid
 
   const fifteen = slidesFromMarkdown("## 议题二\n" + Array.from({ length: 15 }, (_, i) => `- 要点 ${i + 1}`).join("\n"), "默认");
   assert.equal(fifteen.slides.length, 1);
-  assert.equal(fifteen.slides[0]!.bullets?.length, 12);
+  assert.equal(fifteen.slides[0]!.bullets?.length, 15);
 
   const unheaded = slidesFromMarkdown(Array.from({ length: 8 }, (_, i) => `纯段落 ${i + 1}`).join("\n"), "默认");
   assert.deepEqual(unheaded.slides.map(slide => slide.bullets?.length), [6, 2]);
+});
+
+test("113-6 PPT notifies the committed deck once and stays quiet on replays and rollback", async t => {
+  const f = await fixture(t);
+  const { bound } = f;
+  await bound.invoke(actions.list, {});
+  const db = openPartitionLibraryDatabase(f.home, f.ref.project_id, PPT_PLUGIN_ID);
+  t.after(() => db.close());
+  const events = pluginPagesFor(f.home).events, publish = events.invalidate.bind(events);
+  const notices: unknown[] = [];
+  let refuse = false;
+  t.mock.method(events, "invalidate", (...args: Parameters<typeof publish>) => {
+    if (refuse) throw new Error("the caller's access has ended");
+    const [owner, input] = args;
+    const target = input as InvalidateTarget | undefined;
+    if (owner.plugin_uuid === PPT_PLUGIN_ID && target?.topics?.length !== 0) {
+      const id = target?.subjects?.[0]?.id;
+      const record = id ? db.prepare<[string], { title: string }>("SELECT title FROM presentations WHERE id = ?").get(id) : undefined;
+      notices.push([target, record?.title ?? null]);
+    }
+    publish(...args);
+  });
+  const subject = (id: string) => ({ kind: "presentation", id });
+  const change = (id: string, title: string | null) => [{ topics: ["self", "search"], subjects: [subject(id)] }, title];
+  const deck = (await bound.invoke(actions.create, { title: "First" })).presentation;
+  const edited = (await bound.invoke(actions.update, { id: deck.id, title: "Second" })).presentation;
+  assert.deepEqual(notices.splice(0), [change(deck.id, "First"), change(deck.id, "Second")]);
+  assert.equal((await bound.invoke(actions.update, { id: deck.id, title: "Second" })).presentation.version, edited.version);
+  await assert.rejects(f.client.invoke({ ...f.caller, signal: AbortSignal.abort() }, actions.update, { id: deck.id, title: "Cancelled" }), { name: "AbortError" });
+  assert.equal((await bound.invoke(actions.get, { id: deck.id })).presentation.title, "Second");
+  const handoff = { title: "Handoff", body: "## Handoff\n- One", request_id: "workflow-deck" };
+  const received = await bound.invoke(pptContentActions.receive, handoff);
+  await bound.invoke(pptContentActions.receive, handoff);
+  assert.deepEqual(notices.splice(0), [change(received.subject.id, "Handoff")]);
+
+  const carried = await bound.invoke(actions.placementExport, { subject: subject(deck.id) });
+  const input = { kind: "presentation", record: carried.record, request_id: "copied-deck" };
+  const copy = await bound.invoke(actions.placementPut, input);
+  await bound.invoke(actions.placementPut, input);
+  assert.deepEqual(notices.splice(0), [change(copy.subject.id, "Second")]);
+
+  // The row is inserted before its receipt. A failing receipt must roll both back and publish nothing.
+  db.exec("CREATE UNIQUE INDEX one_copy_receipt ON presentation_copies ((1)) WHERE substr(request_id, 1, 5) = 'copy:'");
+  await assert.rejects(bound.invoke(actions.placementPut, { ...input, request_id: "failing-copy" }), /UNIQUE constraint failed/u);
+  assert.deepEqual((await bound.invoke(actions.list, {})).items.map(deck => deck.id).sort(), [deck.id, copy.subject.id, received.subject.id].sort());
+  assert.deepEqual(notices, []);
+  const remove = { subject: copy.subject, revision: copy.revision };
+  await bound.invoke(actions.placementRemove, remove);
+  assert.equal((await bound.invoke(actions.placementRemove, remove)).removed, false);
+  assert.deepEqual(notices, [change(copy.subject.id, null)]);
+
+  // Access ends after the commit: the Host refuses the notice, and the committed write is still the call's result.
+  refuse = true;
+  assert.equal((await bound.invoke(actions.update, { id: deck.id, title: "Third" })).presentation.title, "Third");
+  refuse = false;
+  assert.equal((await bound.invoke(actions.get, { id: deck.id })).presentation.title, "Third");
+});
+
+test("113-6 PPT pages include tied timestamps beyond the first page after its last deck is deleted", async t => {
+  const f = await fixture(t);
+  const store = openPptStore(f.home, f.ref.project_id);
+  const db = openPartitionLibraryDatabase(f.home, f.ref.project_id, PPT_PLUGIN_ID);
+  t.after(() => { db.close(); store.close(); });
+  const expected = Array.from({ length: 57 }, (_, i) => store.create({ title: String(i) }).id).sort().reverse();
+  db.prepare("UPDATE presentations SET updated_at = ?").run("2026-11-12T01:00:00.000Z");
+  const first = await f.bound.invoke(actions.list, {});
+  assert.ok(first.next_cursor && first.items.length < expected.length);
+  assert.deepEqual(first.items.map(row => row.id), expected.slice(0, first.items.length));
+  store.delete(first.items.at(-1)!.id);
+  const rest = await f.bound.invoke(actions.list, { cursor: first.next_cursor, page_size: 57 });
+  assert.deepEqual(rest.items.map(row => row.id), expected.slice(first.items.length));
+  assert.equal(rest.next_cursor, null);
+  await assert.rejects(f.bound.invoke(actions.list, { cursor: "broken" }), { code: "ppt.invalid" });
+});
+
+test("F-plugins-rest-w2-13: a delayed PPT autosave after placement move does not resurrect the moved presentation", async t => {
+  const f = await fixture(t);
+  const deckA = (await f.bound.invoke(actions.create, { title: "演示 A" })).presentation;
+  const deckB = (await f.bound.invoke(actions.create, { title: "演示 B" })).presentation;
+
+  // Lightweight DOM tree parsed from the real PPT workbench markup so PPT_CLIENT_FACTORY_SCRIPT runs directly in node:vm.
+  const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
+  const toCamel = (name: string) => name.replace(/-([a-z])/gu, (_, c: string) => c.toUpperCase());
+  const toKebab = (name: string) => name.replace(/[A-Z]/gu, c => "-" + c.toLowerCase());
+  const decode = (raw: string) => raw.replaceAll("&quot;", "\"").replaceAll("&#39;", "'").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
+  class FakeEl extends EventTarget {
+    readonly tagName: string;
+    readonly attrs = new Map<string, string>();
+    readonly childNodes: FakeEl[] = [];
+    parentNode: FakeEl | null = null;
+    value = "";
+    disabled = false;
+    open = false;
+    scrollTop = 0;
+    offsetWidth = 0;
+    type = "";
+    title = "";
+    private _text = "";
+    readonly style: Record<string, string> = {};
+    readonly dataset: Record<string, string | undefined>;
+    readonly classList: { add(...c: string[]): void; remove(...c: string[]): void; toggle(c: string, force?: boolean): boolean; contains(c: string): boolean };
+    constructor(tag: string) {
+      super();
+      this.tagName = tag.toUpperCase();
+      this.dataset = new Proxy({} as Record<string, string | undefined>, {
+        get: (_, prop) => typeof prop === "string" ? this.attrs.get("data-" + toKebab(prop)) : undefined,
+        set: (_, prop, val) => { if (typeof prop === "string") { if (val === undefined) this.attrs.delete("data-" + toKebab(prop)); else this.attrs.set("data-" + toKebab(prop), String(val)); } return true; },
+        deleteProperty: (_, prop) => typeof prop === "string" ? this.attrs.delete("data-" + toKebab(prop)) : true,
+        has: (_, prop) => typeof prop === "string" && this.attrs.has("data-" + toKebab(prop)),
+      });
+      const classes = () => new Set((this.attrs.get("class") ?? "").split(/\s+/u).filter(Boolean));
+      const writeClasses = (set: Set<string>) => { if (set.size) this.attrs.set("class", [...set].join(" ")); else this.attrs.delete("class"); };
+      this.classList = {
+        add: (...names) => { const s = classes(); for (const n of names) if (n) s.add(n); writeClasses(s); },
+        remove: (...names) => { const s = classes(); for (const n of names) s.delete(n); writeClasses(s); },
+        toggle: (name, force) => { const s = classes(); const next = force ?? !s.has(name); if (next) s.add(name); else s.delete(name); writeClasses(s); return next; },
+        contains: name => classes().has(name),
+      };
+    }
+    get hidden() { return this.attrs.has("hidden"); }
+    set hidden(v: boolean) { if (v) this.attrs.set("hidden", ""); else this.attrs.delete("hidden"); }
+    get className() { return this.attrs.get("class") ?? ""; }
+    set className(v: string) { if (v) this.attrs.set("class", v); else this.attrs.delete("class"); }
+    get textContent(): string { return this.childNodes.length ? this.childNodes.map(c => c.textContent).join("") : this._text; }
+    set textContent(v: string) { this.childNodes.length = 0; this._text = String(v ?? ""); }
+    get innerHTML() { return this._text; }
+    set innerHTML(markup: string) { this.childNodes.length = 0; this._text = ""; for (const node of parseHtml(markup)) this.appendChild(node); }
+    get children() { return Object.assign([...this.childNodes], { item: (i: number) => this.childNodes[i] ?? null }); }
+    getAttribute(name: string) { return this.attrs.get(name) ?? null; }
+    setAttribute(name: string, value: string) { this.attrs.set(name, String(value)); if (name === "value") this.value = String(value); }
+    removeAttribute(name: string) { this.attrs.delete(name); }
+    hasAttribute(name: string) { return this.attrs.has(name); }
+    toggleAttribute(name: string, force?: boolean) { const next = force ?? !this.attrs.has(name); if (next) this.attrs.set(name, ""); else this.attrs.delete(name); return next; }
+    appendChild(child: FakeEl) { if (child.parentNode) child.remove(); child.parentNode = this; this.childNodes.push(child); return child; }
+    append(...nodes: Array<FakeEl | string>) { for (const n of nodes) { if (typeof n === "string") this._text += n; else this.appendChild(n); } }
+    replaceChildren(...nodes: Array<FakeEl | string>) { for (const c of this.childNodes) c.parentNode = null; this.childNodes.length = 0; this._text = ""; this.append(...nodes); }
+    remove() { if (!this.parentNode) return; const idx = this.parentNode.childNodes.indexOf(this); if (idx >= 0) this.parentNode.childNodes.splice(idx, 1); this.parentNode = null; }
+    focus() {}
+    scrollIntoView() {}
+    matches(selector: string): boolean {
+      return selector.split(",").map(s => s.trim()).filter(Boolean).some(part => {
+        const tokens = part.split(/\s+/u);
+        if (!matchSimple(this, tokens.at(-1)!)) return false;
+        let cur = this.parentNode;
+        for (let i = tokens.length - 2; i >= 0; i--) {
+          while (cur && !matchSimple(cur, tokens[i]!)) cur = cur.parentNode;
+          if (!cur) return false;
+          cur = cur.parentNode;
+        }
+        return true;
+      });
+    }
+    closest(selector: string): FakeEl | null { let cur: FakeEl | null = this; while (cur) { if (cur.matches(selector)) return cur; cur = cur.parentNode; } return null; }
+    querySelectorAll(selector: string): FakeEl[] {
+      const found: FakeEl[] = [];
+      const walk = (node: FakeEl) => { for (const child of node.childNodes) { if (child.matches(selector)) found.push(child); walk(child); } };
+      walk(this);
+      return found;
+    }
+    querySelector(selector: string): FakeEl | null { return this.querySelectorAll(selector)[0] ?? null; }
+    override dispatchEvent(event: Event): boolean {
+      let cur: FakeEl | null = this;
+      Object.defineProperty(event, "target", { value: this, configurable: true });
+      while (cur) { EventTarget.prototype.dispatchEvent.call(cur, event); if (!event.bubbles) break; cur = cur.parentNode; }
+      return !event.defaultPrevented;
+    }
+  }
+  function matchSimple(el: FakeEl, sel: string): boolean {
+    let rest = sel;
+    const tag = /^[a-zA-Z0-9-]+/u.exec(rest);
+    if (tag) { if (el.tagName !== tag[0].toUpperCase()) return false; rest = rest.slice(tag[0].length); }
+    while (rest.length) {
+      if (rest.startsWith(".")) {
+        const m = /^\.([a-zA-Z0-9_-]+)/u.exec(rest)!;
+        if (!el.classList.contains(m[1]!)) return false;
+        rest = rest.slice(m[0].length);
+      } else if (rest.startsWith("[")) {
+        const m = /^\[([a-zA-Z0-9_-]+)(?:=(?:"([^"]*)"|'([^']*)'|([^\]]*)))?\]/u.exec(rest)!;
+        const val = el.attrs.get(m[1]!);
+        const expected = m[2] ?? m[3] ?? m[4];
+        if (val === undefined) return false;
+        if (expected !== undefined && val !== expected) return false;
+        rest = rest.slice(m[0].length);
+      } else break;
+    }
+    return true;
+  }
+  function parseHtml(markup: string): FakeEl[] {
+    const roots: FakeEl[] = [], stack: FakeEl[] = [];
+    const tokenRe = /<(\/?)([a-zA-Z0-9-]+)([^>]*)>|([^<]+)/gu;
+    for (const match of markup.matchAll(tokenRe)) {
+      if (match[4] !== undefined) {
+        const top = stack.at(-1);
+        if (top && !top.childNodes.length && match[4]) top.textContent = decode(match[4]);
+        continue;
+      }
+      const closing = match[1] === "/", tag = match[2]!.toLowerCase(), attrStr = match[3] ?? "";
+      if (closing) { while (stack.length && stack.at(-1)!.tagName !== tag.toUpperCase()) stack.pop(); stack.pop(); continue; }
+      const el = new FakeEl(tag);
+      for (const a of attrStr.matchAll(/([a-zA-Z0-9:_-]+)(?:="([^"]*)"|='([^']*)')?/gu)) {
+        const val = a[2] !== undefined ? decode(a[2]) : a[3] !== undefined ? decode(a[3]) : "";
+        el.setAttribute(a[1]!, val);
+        if (a[1] === "disabled") el.disabled = true;
+      }
+      const parent = stack.at(-1);
+      if (parent) parent.appendChild(el); else roots.push(el);
+      if (!VOID.has(tag) && !attrStr.trimEnd().endsWith("/")) stack.push(el);
+    }
+    return roots;
+  }
+  void toCamel;
+
+  const html = pptUiContribution.render({
+    contribution_id: pptUiContribution.descriptor.contribution_id,
+    surface: "workbench",
+    model: { primitives: { escape: escapeHtml, text: pageText("zh", "ppt") } },
+  });
+  const docRoot = new FakeEl("div");
+  docRoot.innerHTML = html;
+  const doc = Object.assign(new EventTarget(), {
+    documentElement: { lang: "zh" },
+    querySelector: (s: string) => docRoot.querySelector(s),
+    querySelectorAll: (s: string) => docRoot.querySelectorAll(s),
+    createElement: (tag: string) => new FakeEl(tag),
+  });
+  const win = new EventTarget();
+  const stop = new AbortController();
+  const cleanups: Array<() => void> = [];
+  t.after(() => { stop.abort(); for (const c of cleanups) c(); });
+  let deliverRefresh: ((event: RefreshEvent) => Promise<void> | void) | undefined;
+  let heldSave = false;
+  const saveEntered = Promise.withResolvers<void>();
+  const releaseSave = Promise.withResolvers<void>();
+  t.after(() => releaseSave.resolve());
+  const timers = new Map<number, () => void>();
+  let nextTimer = 1;
+
+  const molisWorkRequest = async (url: string, init?: { method?: string; body?: unknown }) => {
+    const parsed = new URL(url, "http://plugin.invalid");
+    const method = init?.method ?? "GET";
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) : (init?.body ?? {});
+    const parts = parsed.pathname.replace(/^\/ppt\/?/u, "").split("/").filter(Boolean);
+    if (method === "GET" && parts.length === 0) {
+      return f.bound.invoke(actions.list, {
+        ...(parsed.searchParams.get("page_size") ? { page_size: Number(parsed.searchParams.get("page_size")) } : {}),
+        ...(parsed.searchParams.get("cursor") ? { cursor: parsed.searchParams.get("cursor")! } : {}),
+      });
+    }
+    if (method === "GET" && parts.length === 1) {
+      return f.bound.invoke(actions.get, { id: decodeURIComponent(parts[0]!) });
+    }
+    if (method === "POST" && parts.length === 1) {
+      const id = decodeURIComponent(parts[0]!);
+      const { project_id: _projectId, ...patch } = body as Record<string, unknown>;
+      const response = await f.bound.invoke(actions.update, { id, ...patch });
+      if (id === deckA.id && !heldSave) {
+        heldSave = true;
+        saveEntered.resolve();
+        await releaseSave.promise;
+      }
+      return response;
+    }
+    throw new Error(`Unhandled PPT request ${method} ${parsed.pathname}`);
+  };
+
+  const ctx = vm.createContext({
+    document: doc,
+    window: win,
+    HTMLElement: FakeEl,
+    Element: FakeEl,
+    CustomEvent,
+    Event,
+    AbortController,
+    AbortSignal,
+    URL,
+    CSS: { escape: (v: string) => v.replace(/["\\]/gu, "\\$&") },
+    setTimeout: (fn: () => void) => { const id = nextTimer++; timers.set(id, fn); return id; },
+    clearTimeout: (id: number) => { timers.delete(id); },
+    molisWorkRequest,
+    console,
+  });
+  vm.runInContext(pageTextScript("zh", "ppt"), ctx);
+  const host = {
+    pluginId: PPT_PLUGIN_ID,
+    projectId: () => f.ref.project_id,
+    pluginRoute: (path: string) => path,
+    scope: { signal: stop.signal, own: (fn: () => void) => { cleanups.push(fn); } },
+    onRefresh: (fn: (event: RefreshEvent) => Promise<void> | void) => { deliverRefresh = fn; return () => { deliverRefresh = undefined; }; },
+    actionAvailability: async () => ({ available: false, reason: "no model" }),
+    download: async () => {},
+    confirmBox: async () => true,
+  };
+  (vm.runInContext(`(${PPT_CLIENT_FACTORY_SCRIPT})`, ctx) as (h: typeof host) => void)(host);
+  const waitUntil = async (predicate: () => boolean, label: string) => {
+    for (let i = 0; i < 100; i++) {
+      if (predicate()) return;
+      await new Promise<void>(resolve => setTimeout(resolve, 10));
+    }
+    const note = docRoot.querySelector("[data-ppt-note]")?.textContent ?? "";
+    assert.ok(predicate(), `${label} (note=${JSON.stringify(note)})`);
+  };
+
+  await waitUntil(() => docRoot.querySelector(`[data-ppt-id="${deckA.id}"]`) !== null, "deck A is listed");
+  const rowA = docRoot.querySelector(`[data-ppt-id="${deckA.id}"]`)!;
+  rowA.dispatchEvent(new Event("click", { bubbles: true }));
+  const titleInput = docRoot.querySelector("[data-ppt-title]")!;
+  await waitUntil(() => titleInput.value === "演示 A", "deck A opened in editor");
+
+  // Type a title edit and flush the autosave debounce timer so POST /ppt/<deckA> commits and its reply waits in flight.
+  titleInput.value = "移走前标题";
+  titleInput.dispatchEvent(new Event("input", { bubbles: true }));
+  for (const [id, fn] of [...timers]) { timers.delete(id); fn(); }
+  await saveEntered.promise;
+
+  // Placement move removes deck A from this partition while the earlier autosave reply is still in flight.
+  const subject = { kind: "presentation", id: deckA.id };
+  const carried = await f.bound.invoke(actions.placementExport, { subject });
+  await f.bound.invoke(actions.placementRemove, { subject, revision: carried.revision });
+  // Direct late write to the moved deck is refused by the server and never resurrects it.
+  await assert.rejects(f.bound.invoke(actions.update, { id: deckA.id, title: "迟到保存" }), { code: "ppt.not_found" });
+
+  // Refresh observes deck A removed; then the delayed autosave response finally resolves.
+  const refreshing = deliverRefresh!({ trigger: "invalidated", target: { topics: ["self"], subjects: [subject] }, signal: new AbortController().signal });
+  await waitUntil(() => docRoot.querySelector(`[data-ppt-id="${deckA.id}"]`) === null, "deck A removed from list");
+  releaseSave.resolve();
+  await refreshing;
+  await waitUntil(() => docRoot.querySelector("[data-ppt-stage-workspace]")!.hidden === true, "editor closes after moved deck's delayed save settles");
+
+  assert.equal(docRoot.querySelector(`[data-ppt-id="${deckA.id}"]`), null, "delayed autosave reply never resurrects moved deck A");
+  assert.deepEqual((await f.bound.invoke(actions.list, {})).items.map(row => row.id), [deckB.id]);
+
+  // Selecting deck B afterwards loads cleanly.
+  const rowB = docRoot.querySelector(`[data-ppt-id="${deckB.id}"]`);
+  assert.ok(rowB, "deck B remains listed");
+  rowB.dispatchEvent(new Event("click", { bubbles: true }));
+  await waitUntil(() => titleInput.value === "演示 B", "deck B opened cleanly");
+});
+
+test("P1-34 plugins-05: denying only model:invoke on PPT in UPS still lets PPT start and serve list/create/update while refusing model-backed outline_ai", async t => {
+  const { host, createProject } = await openTestHome(t, {
+    host: { completeText: async () => { throw new Error("A denied model call must never dispatch"); } },
+  });
+  const { reference: ref } = await createProject("PPT partial grant", ["ppt", "pages"].map(builtinPluginUuid));
+  const caller: ActionCallContext = { actor_id: "owner", project_id: ref.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PPT_ACTION_PERMISSIONS };
+  // Ensure the project is closed before recording the explicit UPS deny so PPT starts fresh with only `model:invoke` denied.
+  await host.closeProject(ref);
+  await host.permissions!.service.patchToggle(
+    { principal: { kind: "human", entry: "workbench" }, project_id: ref.project_id },
+    { scope: { kind: "partition", partitionId: ref.project_id }, subjectKey: `plugin:${PPT_PLUGIN_ID}`, capability: capability.service("model:invoke"), enabled: false },
+  );
+  const client = host.actionClient(ref);
+  const { presentation } = await client.invoke(caller, actions.create, { title: "无模型演示" }) as { presentation: PptRecord };
+  assert.equal(presentation.title, "无模型演示");
+  const listed = await client.invoke(caller, actions.list, {}) as { items: PptRecord[] };
+  assert.deepEqual(listed.items.map(item => item.id), [presentation.id]);
+  const updated = await client.invoke(caller, actions.update, { id: presentation.id, title: "仍可编辑" }) as { presentation: PptRecord };
+  assert.equal(updated.presentation.title, "仍可编辑");
+  // Lazy per-use check must still refuse model-backed outline_ai while model:invoke is denied.
+  await assert.rejects(
+    () => client.invoke(caller, actions.outlineAi, { id: presentation.id, text: "整理成三页" }),
+    (error: unknown) => error instanceof ActionError && error.code === "actions.plugin_permission",
+  );
 });

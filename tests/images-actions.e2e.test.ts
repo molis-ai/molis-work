@@ -6,8 +6,10 @@ import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { pluginImageNamespace, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { imagesManifest } from "@molis-ai/molis-work-plugin-images";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
-import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const chrome = sharedGoalChrome();
+import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 import { pinImageAccountByCard } from "./fixtures/images-runtime.js";
 import { holdImageCardStill, httpsImageProvider, pickImageAccountOnCard } from "./fixtures/https-image-provider.js";
 // SYS-15-B1 / SYS-15-V2: accepted background generation, visible pixels and a real browser download.
@@ -19,16 +21,17 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
   t.after(() => { if (previous === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = previous; resetSecretStoreCache(); });
   let calls = 0;
   const provider = await httpsImageProvider(t, async (req, res) => { for await (const _ of req) {} calls++; res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ data: [{ b64_json: PNG }] })); });
-  const browser = await openGoalBrowser(t, true, undefined, null); if (!browser) return;
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome }); if (!browser) return;
   const { homeDirectory, origin, projectId, command, sessionId, navigate } = browser;
   const { evaluate, waitFor, click, clientReady } = await pluginFrameBrowser(t, browser, "images");
   const baseUrl = `${provider.origin}/v1`;
-  const auth = withConnectorConnections(homeDirectory, store => store.createToken({ serviceId: "image-api", displayName: "图像测试账号", token: "fixture-only-image-key" }));
-  const replacement = withConnectorConnections(homeDirectory, store => store.createToken({ serviceId: "image-api", displayName: "备用图像账号", token: "fixture-only-replacement-key" }));
+  const auth = withConnectorConnections(homeDirectory, store => store.createToken({ serviceId: "model-api", displayName: "图像测试账号", token: "fixture-only-image-key" }));
+  const replacement = withConnectorConnections(homeDirectory, store => store.createToken({ serviceId: "model-api", displayName: "备用图像账号", token: "fixture-only-replacement-key" }));
   const input = async (selector: string, value: string) => evaluate(`(() => { const node=document.querySelector(${JSON.stringify(selector)}); node.value=${JSON.stringify(value)}; node.dispatchEvent(new Event('input',{bubbles:true})); })()`);
   const api = async (method: string, path: string, body?: unknown) => evaluate<any>(`(async () => { const r=await fetch(${JSON.stringify(`/projects/${projectId}/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94${path}`)}, {method:${JSON.stringify(method)},headers:molisWorkControlHeaders(),${body === undefined ? "" : `body:JSON.stringify(${JSON.stringify(body)}),`}}); const body=await r.json(); if(!r.ok)throw new Error(JSON.stringify(body)); return body; })()`);
-  const output = reviewEvidenceUrl("action-service/"); await mkdir(output, { recursive: true });
   const screenshot = async (name: string) => {
+    if (!shouldSaveReviewScreenshots()) return;
+    const output = reviewEvidenceUrl("action-service/"); await mkdir(output, { recursive: true });
     await evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
     const result = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
     await writeFile(new URL(`images-${name}-${width}-${locale}.png`, output), Buffer.from(result.data, "base64"));
@@ -36,9 +39,9 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
   await command("Emulation.setDeviceMetricsOverride", { width, height: width === 390 ? 844 : 950, deviceScaleFactor: 1, mobile: width === 390 }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=${locale}&next=${encodeURIComponent(`/projects/${projectId}/?openPlugin=images`)}` }, sessionId));
-  await browser.waitFor("document.querySelector('[data-plugin-id=images]')");
+  await browser.waitFor("document.querySelector('[data-work-surface-open=images]')");
   if (await browser.evaluate("document.body.dataset.desktopSurface") !== "images") {
-    await browser.click('[data-plugin-strip] [data-plugin-id="images"]');
+    await browser.click('[data-plugin-strip] [data-work-surface-open="images"]');
   }
   await browser.waitFor("document.body.dataset.desktopSurface === 'images'");
   // The frame's server-rendered document shows before its client has started: wait for the client (its request globals) before
@@ -110,4 +113,30 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
   assert.deepEqual(bytes, Buffer.from(PNG, "base64"));
   assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
   await screenshot("result");
+});
+
+test("the image service picker fills its form from model-provider templates in Japanese", async t => {
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { command, origin, projectId, sessionId, navigate } = browser;
+  const { clientReady, click, evaluate, waitFor } = await pluginFrameBrowser(t, browser, "images");
+  await command("Emulation.setTimezoneOverride", { timezoneId: "America/Los_Angeles" }, sessionId);
+  await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=ja&next=${encodeURIComponent(`/projects/${projectId}/?openPlugin=images`)}` }, sessionId));
+  await browser.waitFor("document.querySelector('[data-plugin-strip] [data-work-surface-open=images]')");
+  if (await browser.evaluate("document.body.dataset.desktopSurface") !== "images") await browser.click('[data-plugin-strip] [data-work-surface-open="images"]');
+  await clientReady();
+  await click("[data-images-new]");
+  await click("[data-images-connection-empty] [data-images-connections]");
+  await waitFor("document.querySelector('[data-images-dialog]').open");
+  const templates = await evaluate<import("@molis-ai/molis-work-contracts/modules/model-providers").ImageModelTemplate[]>(
+    `(async () => (await (await fetch(${JSON.stringify(`/projects/${projectId}/api/plugins/${imagesManifest.plugin_uuid}/connections`)}, { headers: molisWorkControlHeaders() })).json()).templates)()`);
+  assert.ok(templates.length);
+  for (const template of templates) {
+    await click(`[data-images-preset="${template.template_id}"]`);
+    assert.deepEqual(await evaluate(`[document.querySelector('[data-images-connection-name]').value, document.querySelector('[data-images-connection-url]').value,
+      document.querySelector('[data-images-connection-model]').value, document.querySelector('[data-images-format][aria-pressed=true]').dataset.imagesFormat]`),
+    [template.display_name, template.base_url, template.model, template.api_format]);
+  }
+  await click('[data-images-preset="custom"]');
+  assert.equal(await evaluate("document.querySelector('[data-images-connection-model]').value"), "");
 });

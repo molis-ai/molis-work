@@ -8,7 +8,7 @@ import { mkdtemp, mkdir, writeFile, rm, chmod } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
-import { changeProjectDirectories, directoriesWebOf, setProjectOutputFolder } from "./fixtures/project-directories-http.js";
+import { changeProjectDirectories, directoriesWebOf, setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { GIT_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-git";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -44,11 +44,13 @@ test("Git formal routes select the current grant, publish exact staged/worktree 
     await writeFile(path.join(directory, "note"), "staged\n"); await git("add", "."); await writeFile(path.join(directory, "note"), "working\n");
     await chmod(path.join(directory, "note"), 0o644);
     await start(); const projects: string[] = [];
-    for (const display_name of ["Git A", "Git B"]) { const created = await request("/api/settings/projects", "POST", { display_name, user_confirmed: true }); assert.equal(created.status, 201); projects.push(created.body.project.project_id); await request(`/api/settings/projects/${projects.at(-1)}/plugins`, "POST", { plugin_id: "coding", expected_revision: await projectPluginRevisionAt(origin, projects.at(-1)!) }); }
+    for (const display_name of ["Git A", "Git B"]) { const created = await request("/api/settings/projects", "POST", { display_name, user_confirmed: true }); assert.equal(created.status, 201); projects.push(created.body.project.project_id);
+      // Coding brings Git (`enable_with`); Diff is enabled on its own: no plugin reaches another through it (S-72, C-10).
+      for (const plugin_id of ["coding", "diff"].map(builtinPluginUuid)) assert.equal((await request(`/api/settings/projects/${projects.at(-1)}/plugins`, "POST", { plugin_id, expected_revision: await projectPluginRevisionAt(origin, projects.at(-1)!) })).status, 200); }
     const api = (plugin: string, suffix: string, project = projects[0]) => `/projects/${project}/api/plugins/${builtinPluginUuid(plugin)}${suffix}`;
     // Git shows and stages in the project's output, set in its settings as the person does (SSC-15, SSC-17).
     const web = directoriesWebOf(request);
-    const ws = (await setProjectOutputFolder(web, projects[0], directory)).workspace_id;
+    const ws = (await setProjectDefaultFolder(web, projects[0], directory)).workspace_id;
     const state = await request(api("git", "/state")); assert.equal(state.status, 200, JSON.stringify(state));
     assert.equal(state.body.view.phase, "ready"); assert.deepEqual(state.body.items.map((row: { kind: string; path: string[] }) => [row.kind, row.path]), [["staged", ["note"]], ["changes", ["note"]]]);
     const firstChange = (await request(api("git", "/state?page_size=1"))).body;
@@ -64,7 +66,7 @@ test("Git formal routes select the current grant, publish exact staged/worktree 
     refused(await request(api("git", "/diff"), "POST", { ...input, path: ["..", "elsewhere"] }), "work.workspace.invalid_path");
     const staged = await request(api("git", "/diff"), "POST", input); assert.equal(staged.status, 200, JSON.stringify(staged));
     assert.equal(staged.body.result.before, "base\n"); assert.equal(staged.body.result.after, "staged\n");
-    const fixedPath = (ref: any) => "/state?artifact_id=" + encodeURIComponent(ref.artifact_id) + "&version=" + ref.version;
+    const fixedPath = (ref: any) => "/state?version_uuid=" + encodeURIComponent(ref.version_uuid);
     const fixed = staged.body.selected.reference, stagedView = await request(api("diff", fixedPath(fixed)));
     assert.equal(stagedView.status, 200, JSON.stringify(stagedView.body)); assert.equal(stagedView.body.view.group, "git-change-set"); assert.match(stagedView.body.html, /staged/);
     assert.match(stagedView.body.html, /新增执行权限/);
@@ -167,8 +169,9 @@ test("Git formal routes select the current grant, publish exact staged/worktree 
     const undo = await prepare("unstage"); assert.equal((await decide(undo)).body.receipt.effect_settled, true);
     assert.equal((await git("show", ":note")).stdout, "base\n"); assert.equal((await git("diff", "--numstat")).stdout.trim().length > 0, true, "unstaging preserves disk edits");
     const authorizationChanged = await prepare("stage");
-    // The person sets the output back to the default location: the repository was only the output, so it leaves the project.
-    const moved = await changeProjectDirectories(web, projects[0], "set_output", { default_output: true });
+    // The person sets the default back to the default location (the repository stays linked) and then removes the repository from the project.
+    await changeProjectDirectories(web, projects[0], "set_default", { default_output: true });
+    const moved = await changeProjectDirectories(web, projects[0], "remove", { workspace_id: ws });
     assert.equal(moved.directories.some(item => item.workspace_id === ws), false, JSON.stringify(moved));
     assert.equal((await decide(authorizationChanged)).body.receipt.effect_settled, false);
     assert.equal((await git("show", ":note")).stdout, "base\n");

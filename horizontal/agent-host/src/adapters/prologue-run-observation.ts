@@ -1,3 +1,4 @@
+import { skillRefKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import type { AgentRoundSkill, AgentRunRef, AgentRunView, AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ObservationDetail, ObservationEvidenceInput, ObservationSubject, ObservationFactInput, ObservationOutcome, ObservationRecorder } from "@molis-ai/molis-work-contracts/services/observation";
 import { MOLIS_ACTION_TOOL_PREFIX } from "./prologue-action-tools.js";
@@ -43,6 +44,9 @@ export interface RoundObserver {
   readonly request: (request: ModelRequestObserved, parent?: string) => void;
 }
 
+// Observation subjects use the same owner/skill key as the definitions catalog.
+const skillSubject = ({ ref }: Pick<AgentRoundSkill, "ref">) => ({ id: skillRefKey(ref) });
+
 const REQUEST_OUTCOME: Readonly<Record<ModelRequestObserved["status"], ObservationOutcome>> = { "response-observed": "succeeded", "dispatched-or-unknown": "unknown", "not-dispatched": "no_action" };
 const SUBAGENT_END: Readonly<Record<string, ObservationOutcome>> = { completed: "succeeded", failed: "failed", cancelled: "cancelled" };
 
@@ -50,7 +54,7 @@ export function observeRun(recorder: ObservationRecorder, ref: AgentRunRef, froz
   const work = { run_id: ref.run_id }, subjects = [{ kind: "agent_session", id: ref.session_id }];
   const conditions = {
     prompts: frozen.prompts.map(prompt => ({ key: prompt.prompt_id, version: prompt.user_revision === undefined ? prompt.version : `${prompt.version}+${prompt.user_revision}` })),
-    skills: frozen.skills.map(skill => ({ id: skill.ref.skill_id, version: skill.ref.version })),
+    skills: frozen.skills.map(skillSubject),
     model: { provider: model?.protocol ?? "unknown", model_id: frozen.model_id },
   };
   // The recorder only queues, but a fault in it must never reach the round it describes.
@@ -73,13 +77,13 @@ export function observeRun(recorder: ObservationRecorder, ref: AgentRunRef, froz
   if (start.prompts.length) record("agent.instructions", "succeeded", { conditions: { prompts: conditions.prompts }, evidence: start.prompts.map(prompt => text(`prompt:${prompt.prompt_id}`, prompt.body)) });
   // The materials the Host put into the round: the very text the model could read, and where each came from at the version read.
   const sources = start.materials.flatMap((item): ObservationSubject[] => item.material_ref ? [{ kind: item.material_ref.subject.kind, id: item.material_ref.subject.id,
-    ...(item.read_revision !== undefined ? { version: item.read_revision } : {}) }] : item.source_artifact_id !== undefined ? [{ kind: "artifact", id: item.source_artifact_id, version: item.source_version }] : []);
+    ...(item.read_revision !== undefined ? { version: item.read_revision } : {}) }] : item.source_version_uuid !== undefined ? [{ kind: "artifact", id: item.source_version_uuid }] : []);
   const materials = [...start.materials.map(item => text(`material:${item.material_id}`, item.text)),
     ...(frozen.image_materials ?? []).map((item): ObservationEvidenceInput => ({ role: `image:${item.material_id}`, ref: { kind: "missing", reason: "not_obtained" } }))];
   if (materials.length) put({ fact: "agent.materials", outcome: "succeeded", work, subjects: [...subjects, ...sources], evidence: materials,
     detail: { text: start.materials.length, images: frozen.image_materials?.length ?? 0 } });
   for (const skill of start.skills) put({ fact: "agent.skill", outcome: "succeeded", stage: "effective", work,
-    subjects: [...subjects, { kind: "skill", id: skill.ref.skill_id, version: skill.ref.version }], detail: { origin: skill.origin, named: skill.named }, evidence: [text("body", skill.body)] });
+    subjects: [...subjects, { kind: "skill", ...skillSubject(skill) }], detail: { origin: skill.origin, named: skill.named }, evidence: [text("body", skill.body)] });
   // What was sent, byte for byte as text; a request that never left keeps no body (nothing reached the model).
   // A subagent's request is its own run's work, in its own session, naming the run that dispatched it.
   const request = (sent: ModelRequestObserved, parent?: string) => put({ fact: "agent.model_request", outcome: REQUEST_OUTCOME[sent.status], stage: sent.status,

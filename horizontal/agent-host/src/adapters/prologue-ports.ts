@@ -1,5 +1,6 @@
 import type { AgentImageMaterial, AgentRoundSkill, AgentSessionOwner, AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ObservationRecorder } from "@molis-ai/molis-work-contracts/services/observation";
+import type { ModelThinking } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type {
   AgentRuntimeAdapter,
@@ -40,13 +41,15 @@ export interface PrologueModelConfiguration {
   credential_ref: string;
   /** The model's configured context window. Absent means unknown; the runtime default then applies. */
   context_tokens?: number;
+  /** The person's compaction rate for this model, a percentage of its window. Absent: the Agent's own line applies. */
+  compact_at_percent?: number;
   /**
    * Prompt cache mode for this Run. Absent is `off`, and `off` must behave
    * exactly as if caching did not exist — no field is sent at all.
    */
   prompt_cache?: "off" | "best-effort" | "required";
-  /** The model thinks before answering. Absent means off, and no thinking field is sent. */
-  thinking?: "adaptive";
+  /** The model thinks before answering: adaptive, or within a budget. Absent means off, and no thinking field is sent. */
+  thinking?: ModelThinking;
   /** The person marked this model as taking a reasoning effort; only then may a round choose one. */
   reasoning_effort?: true;
   /** What the model settings say about seeing images. Absent means unknown — never guessed. */
@@ -60,6 +63,8 @@ export interface PrologueAdapterPorts {
   stopHeld?(runId: string): { target: string; summary: string } | undefined;
   /** True when the run was held for only saying what it would do, and called nothing after its one continuation. */
   endedOnPromise?(runId: string, sessionId: string): boolean;
+  /** Sanitizes leaked internal identifiers inline on a person-facing business reply (`D-61` / `D18`, never denies/rewrites). */
+  sanitizeReply?(runId: string, sessionId: string, text: string): string;
   /** Project actual SDK Context receipts into the App's existing memory ledger. Never a model tool. */
   memoryUsage?(receipt: AgentMemoryUseReceipt): void | Promise<void>;
   /**
@@ -93,6 +98,7 @@ export interface PrologueStartInput {
   assertBeforeStart?: AgentStartExecution["assertBeforeStart"];
   beforeDispatch?: AgentStartExecution["beforeDispatch"];
   assertBeforeDispatch?: AgentStartExecution["assertBeforeDispatch"];
+  revocationSignal?: AgentStartExecution["revocationSignal"];
   delegation?: AgentStartExecution["delegation"];
   disposeDispatch?: AgentStartExecution["disposeDispatch"];
   subagentGateway?: AgentStartExecution["subagentGateway"];
@@ -116,11 +122,18 @@ export interface PrologueStartInput {
     id: string;
     name: string;
     /** Composed prompt bodies. The composition stages them as a resource. */
-    instructions: string;
+    instructions: readonly import("./prologue-role-materials.js").InstructionPart[];
     tools: string[];
+    result_schema?: NonNullable<AgentStartRequest["role"]>["result_schema"];
   };
+  /**
+   * The round's own words to the model, in order: they go to the tail of the round's dynamic system part, never into the
+   * character's instructions, so those stay byte for byte the same from round to round (KV-cache prefix, decision 92 ⑤).
+   */
+  round_tail?: readonly string[];
   compaction?: { prompt: string; above_tokens: number }; ending_review?: { prompt: string };
   task: string;
+  task_material_id?: string;
   /** Memories the Host chose for this run; the runtime re-reads each and injects it as data. */
   memory?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory;
   text_materials?: readonly AgentTextMaterial[];
@@ -150,6 +163,7 @@ export interface PrologueRunTiming {
 }
 
 export interface PrologueRuntimePort {
+  budgets?: import("@molis-ai/molis-work-contracts/services/assistant-budgets").AssistantBudgets;
   /** The SDK path really runs with no authorized root and no tools. */
   workspaceNone?: boolean;
   /** The SDK runs App-tools work (`workspace: "app"`): no root, the session pack's actions and root-free tools. */
@@ -164,7 +178,7 @@ export interface PrologueRuntimePort {
   };
   projectBoard?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentProjectBoardCapability;
   messages?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentSessionMessagesCapability;
-  collaboration?: import("./prologue-plan-steps.js").PlanCollaborationPort;
+  collaboration?: import("./prologue-confirmed-plan.js").PlanCollaborationPort;
   /** The session's queue for the next round; absent where the runtime keeps none. */ queue?: SessionQueue;
   background?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentBackgroundCapability;
   recovery?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecoveryCapability;
@@ -182,7 +196,7 @@ export interface PrologueRuntimePort {
   };
   checkpoints?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentCheckpointsCapability;
   mcpLibrary?: AgentMcpLibrary;
-  saveRunTiming?(run: AgentRunRef, timing: PrologueRunTiming): Promise<void>;
+  saveRunTiming?(run: AgentRunRef, timing: PrologueRunTiming, stopCategory?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStopCategory): Promise<void>;
   /** This runtime prepares selected bounded text methods through SDK public APIs. */
   inlineMethods?: boolean;
   /** Node composition actually supplies a cancellable SDK ContextCompactor. */
@@ -196,6 +210,8 @@ export interface PrologueRuntimePort {
   listenModelRequests?(listen: (request: import("@prologue/sdk").ModelRequestObserved, lineage: () => readonly string[]) => void): () => void;
   readWriteChecks?(sessionId: string, runId: string, writeIds: string[]): Promise<AgentWriteCheckResult[]>;
   readCommandOutput?(sessionId: string, ref: AgentCommandOutputRef): Promise<AgentCommandOutput>;
+  /** The Host's original gateway refusals (label and code) and SDK approval decisions, addressed by this run and its call ids. */
+  readToolFailures?(run: AgentRunRef): Promise<import("./prologue-stream.js").ToolFailureRecords>;
   sessions: {
     lifecycle?: AgentRuntimeAdapter["sessionLifecycle"];
     create(input: AgentCreateSessionRequest, execution?: AgentStartExecution): Promise<{ ref: { id: string } }>;
@@ -240,6 +256,7 @@ export interface PrologueRestoredSession {
     memory_context?: Pick<AgentRecalledMemory, "consumer" | "usage"> & Partial<Pick<AgentRecalledMemory, "class_restrictions" | "current_scene">>;
     stop_intent?: "stopped" | "cancelled";
     /** Why the Host stopped this run itself, when it did. */ stop_reason?: string;
+    stop_category?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStopCategory;
     /** The runtime holds this run as finished (sealed), whatever its saved progress shows. */
     terminal?: boolean;
     /** The original SDK effect still has no verified result. */

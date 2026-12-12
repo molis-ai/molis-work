@@ -19,7 +19,7 @@ import { renderCardOwn, renderCardProcess, renderCardResult, renderEventCard, re
 import type { createPositionViews } from "./project-position.js";
 import type { LineEventPress, WorkBarHost } from "./work-bar.js";
 import type { AcceptanceOverview } from "./work-acceptance.js";
-import { keepNote } from "./work-tasks.js";
+import { keepNote, type WorkTasks } from "./work-tasks.js";
 
 export type PositionViews = ReturnType<typeof createPositionViews>;
 /** `composed`: the event's owner declared a display for it (false for the Assistant's own works, whose tab is the conversation). */
@@ -35,7 +35,7 @@ export interface EventCardLine {
   parts(event: WorkLineEvent): { owner: string; state: string; glyph: StateGlyph };
   rows(subject: ActionSubject): string;
   /** What those tasks ask the person to decide, drawn (WLN-10). */
-  decisions(subject: ActionSubject): string;
+  decisions: WorkTasks["decisions"];
   /** What was asked of the event and of the tasks done for it, and how each item stands: the summary and the way into the requirement column (PWA-144). */
   acceptance(slot: HTMLElement, subject: ActionSubject): AcceptanceOverview;
   press(event: WorkLineEvent): LineEventPress;
@@ -84,7 +84,7 @@ export function installEventCards(host: WorkBarHost, line: EventCardLine): { mou
         const to = event.open && event.open.kind !== "surface" && event.open.id ? { surface: event.open.surface, id: event.open.id, title: event.open.title } : event.subject;
         const address = location.origin + objectLink(document.body.dataset.projectId ?? "", to);
         shelf = "busy"; paint();
-        void request(host.route("/api/mainline/receive"), { body: { station, source: { kind: event.subject.kind, id: event.subject.id }, title: event.title.slice(0, 200), text: [event.title, event.content, address].filter(Boolean).join("\n") } })
+        void request(host.route("/api/mainline/receive"), { body: { station, source: { kind: event.subject.kind, id: event.subject.id }, title: event.title, text: [event.title, event.content, address].filter(Boolean).join("\n") } })
           .then(() => {
             shelf = "done";
             placed = station;
@@ -142,7 +142,7 @@ export function installEventCards(host: WorkBarHost, line: EventCardLine): { mou
         }
       }
       // What the tasks behind it ask stands first; words being written into 「改一下」 stay through a redraw.
-      const asked = line.decisions(card.subject);
+      const { html: asked, hasChanges } = line.decisions(card.subject);
       if (asked !== asks) { asks = asked; keepNote(decisions, () => { decisions.hidden = !asked; decisions.innerHTML = asked; }); }
       // The owner says the event itself waits: its display, with the actions it declared, is what is asked (该你做的); else it says how the event stands.
       const owners = Boolean(event?.needs_attention) && body.childElementCount > 0, home = owners ? askBody : rest ?? now;
@@ -163,7 +163,7 @@ export function installEventCards(host: WorkBarHost, line: EventCardLine): { mou
       if (finished) { if (result.parentElement !== ask) ask.append(result); } else if (result.parentElement === ask) own.after(result);
       ask.hidden = !asked && !owners && !finished;
       // What it asks is named by its kind: something failed, changes to agree to, a choice to make — or that it is done.
-      const tone = finished ? "done" : stands?.glyph === "bad" ? "failed" : asked.includes("work-decision-changes") ? "approve" : "decide";
+      const tone = finished ? "done" : stands?.glyph === "bad" ? "failed" : hasChanges ? "approve" : "decide";
       if (askTitle) {
         const askLabel = uiText.text(`workbench.work-line.asked-${tone}`);
         if (ask.dataset.tone !== tone) ask.dataset.tone = tone;

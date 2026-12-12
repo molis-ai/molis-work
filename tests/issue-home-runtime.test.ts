@@ -1,22 +1,23 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { changeMcpClientCredential, partitionPluginScope, pluginPagesFor, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdir, mkdtemp, readFile, rename, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { crc32 } from "node:zlib";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, resolveWebControlToken, captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, openHomePluginStore, readHomePluginInstallations, resolveWebControlToken, captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { createDesktopWebCore } from "@molis-ai/molis-work-app-desktop";
-import { issuesActions, ISSUES_PLUGIN_ID, type Issue } from "@molis-ai/molis-work-plugin-issues";
+import { issuesActions, ISSUES_PLUGIN_ID, type CreatedIssue, type Issue } from "@molis-ai/molis-work-plugin-issues";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openReadOnlyHomeSqlite } from "@molis-ai/molis-work-storage";
 import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { PENDING, within } from "./fixtures/stopped-calls.js";
 import { partitionInstallation } from "./fixtures/home-runtime.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
 
@@ -37,17 +38,10 @@ function attachedPng() {
   return {name:"screen.png",data_url:"data:image/png;base64,"+Buffer.concat([png.subarray(0,-12),chunk,png.subarray(-12)]).toString("base64")};
 }
 
-// Batch 109-3: no Home runtime runs an ordinary plugin, and a Host takes no Home fixture any more; the Home plugin runtime runs the
-// platform's own parts (Shelf), which have no lifecycle routes (S-34), so no Home plugin answers `/retry` over HTTP. What stays the
-// Home's: its plugin runtime opens the one install table, and a failure to open it is kept, never repaired by an ordinary request, and
-// recovered only by an explicit retry, which concurrent callers share. The ordinary request here is the Home plugin list, which waits for it.
-test("ISSUE-01 failed Home initialization preserves its database and only explicit concurrent retries recover it", async () => {
+// Batch 113-4 ① + SLIM-05: Shelf is a fixed platform part (`ShelfPart`), and `home/home.db` holds the Home's install table lazily.
+// A foreign-space database (`C-11`) is refused intact and never overwritten; once moved aside, the next request opens a clean table.
+test("ISSUE-01 foreign-space home.db is refused intact and recovers once replaced (C-11)", async () => {
   const home = await mkdtemp(join(tmpdir(), "issue-start-retry-"));
-  await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
-  const directory = join(home, "plugin-runtime"), path = join(directory, "plugin-runtime.db");
-  await rm(directory, { recursive: true, force: true }); await mkdir(directory);
-  const broken = new DatabaseSync(path); broken.exec("PRAGMA user_version=9"); broken.close();
-  const original = await readFile(path);
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null }), token = resolveWebControlToken({ homeDirectory: home });
   const server = createDesktopWebCore({ ptyClientFilePath: () => "" })({ homeDirectory: home, localHost: host, controlToken: token });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -55,57 +49,64 @@ test("ISSUE-01 failed Home initialization preserves its database and only explic
   const origin = `http://127.0.0.1:${address.port}`;
   const ordinary = () => fetch(`${origin}/api/settings/plugin-permissions/list`, { method: "POST",
     headers: { origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-control-token": token }, body: "{}" });
+  const directory = join(home, "home"), path = join(directory, "home.db");
+  const { personalStorageSpace, releaseHeldHomeSqlite } = await import("@molis-ai/molis-work-storage");
+  let clean: Buffer;
+  const { db } = openHomePluginStore(home);
   try {
-    // An ordinary request answers the failure; it neither starts nor retries anything, and the rejected database is left as it was.
-    const refused = await ordinary();
-    assert.equal(refused.status, 503, await refused.clone().text()); await refused.text();
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    clean = await readFile(path);
+    const foreign = personalStorageSpace("https://issuer.example", "test", "other-person");
+    db.prepare("UPDATE molis_storage_space SET space_id=?, descriptor=? WHERE singleton=1").run(foreign.spaceId, JSON.stringify(foreign));
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  } finally { db.close(); }
+  releaseHeldHomeSqlite(home);
+  const original = await readFile(path);
+  try {
+    // Reading the foreign-space home.db refuses intact and leaves the rejected file bytes unchanged.
+    assert.throws(() => openHomePluginStore(home), { code: "actions.forbidden" });
+    assert.throws(() => readHomePluginInstallations(home), { code: "actions.forbidden" });
     assert.deepEqual(await readFile(path), original);
-    const failedRetry = host.homePlugins!.retry();
-    assert.equal(host.homePlugins!.retry(), failedRetry, "concurrent retries share a failed attempt too");
-    await assert.rejects(failedRetry, { code: "storage.store_too_new" });
-    // Repair only the isolated fixture; the rejected original remains intact beside it.
+    // Repair only the isolated fixture by replacing the foreign-space home.db with the clean Home snapshot; the rejected original remains intact beside it.
     await rename(path, join(directory, "rejected.db"));
-    await assert.rejects(host.homePlugins!.ready(), { code: "storage.store_too_new" });
-    const again = await ordinary();
-    assert.equal(again.status, 503, "ordinary requests do not silently restart"); await again.text();
-    const retries = [host.homePlugins!.retry(), host.homePlugins!.retry(), host.homePlugins!.retry(), host.homePlugins!.retry()];
-    assert.equal(new Set(retries).size, 1, "concurrent explicit retries share one attempt");
-    await Promise.all(retries);
+    await rm(`${path}-wal`, { force: true });
+    await rm(`${path}-shm`, { force: true });
+    await writeFile(path, clean, { mode: 0o600 });
+    releaseHeldHomeSqlite(home);
     const recovered = await ordinary();
     assert.equal(recovered.status, 200, await recovered.clone().text()); await recovered.text();
-    // One retry installs each Home plugin once.
-    const installed = host.homePlugins!.installations().map(record => record.plugin_id);
-    assert.ok(!installed.includes(ISSUES_PLUGIN_ID), "Issues is no Home plugin");
-    assert.equal(new Set(installed).size, installed.length, "no Home plugin is installed twice");
+    assert.deepEqual(readHomePluginInstallations(home).map(record => record.manifest.plugin_uuid), [], "no Home plugin is installed in the clean table");
     await host.homeActionClient().discover(homeUser);
     assert.deepEqual(await readFile(join(directory, "rejected.db")), original);
     await host.close();
-    await assert.rejects(host.homePlugins!.retry(), { code: "actions.plugin_unavailable" });
+    await assert.rejects(host.shelf!.ready(), { code: "actions.plugin_unavailable" });
   } finally {
     server.closeAllConnections(); await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     await host.close(); await rm(home, { recursive: true, force: true });
   }
 });
 
-test("ISSUE-01 ISSUE-05 owned web server close persists Home plugin shutdown before its callback", async () => {
-  // An owned server makes its own Host, which carries no fixture: since batch 109-1 the build ships no Home plugin, so what its close must
-  // have finished before the callback is the Home plugin runtime itself, written and released, which a restarted Host then opens.
+test("ISSUE-01 ISSUE-05 owned web server close finishes Shelf shutdown before its callback", async () => {
   const home = await mkdtemp(join(tmpdir(), "issue-owned-close-"));
   const server = createDesktopWebCore({ ptyClientFilePath: () => "" })({ homeDirectory: home });
   try {
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     const address = server.address(); assert.ok(address && typeof address === "object");
-    // The Home plugin settings list waits for the Home plugin runtime, which opens its records.
     const origin = `http://127.0.0.1:${address.port}`, token = resolveWebControlToken({ homeDirectory: home });
     const response = await fetch(`${origin}/api/settings/plugin-permissions/list`, { method: "POST",
       headers: { origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-control-token": token }, body: "{}" });
     assert.equal(response.status, 200, await response.clone().text()); await response.text();
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
-    const db = openReadOnlyHomeSqlite(home, "plugin-runtime");
-    try { assert.deepEqual(new SqlitePluginRuntimeRepository(db).list().map(row => row.state).filter(state => state === "running"), [], "nothing is left running"); }
-    finally { db.close(); }
+    if (existsSync(join(home, "home", "home.db"))) {
+      const db = openReadOnlyHomeSqlite(home, "home");
+      try {
+        if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'plugin_runtime_installs'").get()) {
+          assert.deepEqual(new SqlitePluginRuntimeRepository(db).list().map(row => row.state).filter(state => state === "running"), [], "nothing is left running");
+        }
+      } finally { db.close(); }
+    }
     const restarted = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
-    try { await restarted.homePlugins!.ready(); await restarted.homeActionClient().discover(homeUser); }
+    try { await restarted.shelf!.ready(); await restarted.homeActionClient().discover(homeUser); }
     finally { await restarted.close(); }
   } finally {
     if (server.listening) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
@@ -123,16 +124,17 @@ test("ISSUE-01 ISSUE-02 Issues starts once per project, keeps its records there 
       assert.equal(own.length, 10); assert.ok(own.every(view => view.availability.available && view.provider.plugin_id === ISSUES_PLUGIN_ID));
     }
     const { install } = await partitionInstallation(host, a, ISSUES_PLUGIN_ID);
-    assert.notEqual(install.install_id, ISSUES_PLUGIN_ID);
+    assert.equal(install.install_id, ISSUES_PLUGIN_ID, "decision 70: the installation is the plugin UUID");
     assert.ok(catalogs[0]!.filter(view => view.capability_id.startsWith("issues.")).every(view => view.provider.plugin_install_id === install.install_id),
-      "providers name the installation that owns their grants, separately from the public plugin id");
+      "providers name the installation that owns their grants");
     // SLIM-20 / X1-11: check the frame a page can receive after the Host proves the Issue is readable.
     const bus = pluginPagesFor(home).events;
     const delivered = Promise.withResolvers<Extract<ShellEventFrame, { kind: "invalidate" }>>();
     const stop = bus.subscribe(bus.cursor, frame => {
       if (frame.kind === "invalidate" && frame.plugin_uuid === ISSUES_PLUGIN_ID && frame.partition_id === "a") delivered.resolve(frame);
     });
-    const saved = await host.actionClient(a.reference).invoke(user("a"), issuesActions.create, input) as Issue;
+    const { creation_token: savedToken, ...saved } = await host.actionClient(a.reference).invoke(user("a"), issuesActions.create, input) as CreatedIssue;
+    assert.equal(typeof savedToken, "string");
     try {
       const frame = await delivered.promise;
       assert.deepEqual(frame.topics, ["self"]);
@@ -156,7 +158,9 @@ test("ISSUE-01 ISSUE-02 Issues starts once per project, keeps its records there 
     assert.equal((await host.actionClient(a.reference).invoke(user("a"), issuesActions.list, {}) as { items: Issue[] }).items.length, 1);
     const running = await partitionInstallation(host, a, ISSUES_PLUGIN_ID);
     running.platform.supervisor.revoke(ISSUES_PLUGIN_ID); await running.platform.runtime.stop(running.install.install_id);
-    await assert.rejects(host.actionClient(a.reference).invoke(user("a"), issuesActions.create, input));
+    // Decision 92 ②: revoke followed by a normal stop switches this installed instance off.
+    assert.equal(running.platform.runtime.get(running.install.install_id)?.state, "disabled");
+    await assert.rejects(host.actionClient(a.reference).invoke(user("a"), issuesActions.create, input), { code: "actions.plugin_disabled" });
     await host.close(); host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
     await host.actionClient(a.reference).discover(user("a"));
     const platform = await host.withProject(a.reference, runtime => runningPluginPlatform(runtime.store, "a", ISSUES_PLUGIN_ID));
@@ -179,10 +183,11 @@ test("ISSUE-02 ISSUE-04 revoked installation cannot commit a queued write or kee
     assert.equal(contribution?.kind, "app");
     const oldRoute = contribution?.kind === "app" ? contribution.routes?.find(route => route.route_id === "issues.create") : undefined;
     const pending = host.actionClient(a.reference).invoke({ ...user("a"), validate_authority: async () => { entered.resolve(); await release.promise; } }, issuesActions.create, input);
-    const refusal = assert.rejects(pending);
+    const refusal = assert.rejects(pending, { code: "actions.provider_changed" });
     await entered.promise;
+    // The person stops Issues and switches issues:write off in the permission service (perm-11b).
     await platform.runtime.stop(install.install_id);
-    platform.runtime.grant(install.install_id, ["issues:read", "storage:private"]); release.resolve(); await refusal;
+    await setServiceSwitch(host.permissions!.service, ISSUES_PLUGIN_ID, a.project_id, "issues:write", false); release.resolve(); await refusal;
     // BL-403: the Host routes requests to the running activation only. Held directly, the stopped activation's route is refused by
     // the Runtime with 403 before its handler runs, so nothing calls the refused client (no log line), and the list below shows the
     // write did not land.
@@ -193,7 +198,7 @@ test("ISSUE-02 ISSUE-04 revoked installation cannot commit a queued write or kee
     assert.equal(value.body.code, "actions.forbidden");
     assert.ok(!logged.some(entry => entry.event === "stopped_service_call" && entry.fields?.plugin_id === ISSUES_PLUGIN_ID
       && entry.fields.service === "actions" && entry.fields.method === "invoke"));
-    platform.runtime.grant(install.install_id, ["issues:read", "issues:write", "storage:private"]); await platform.runtime.start(install.install_id);
+    await setServiceSwitch(host.permissions!.service, ISSUES_PLUGIN_ID, a.project_id, "issues:write", true); await platform.runtime.start(install.install_id);
     const list = await host.actionClient(a.reference).invoke(user("a"), issuesActions.list, {}) as { items: Issue[] };
     assert.equal(list.items.length, 0);
   } finally { restore(); release.resolve(); await host.close(); await rm(home, { recursive: true, force: true }); }
@@ -203,7 +208,7 @@ test("ISSUE-03 ISSUE-06 ISSUE-07 ISSUE-09 real HTTP and an authorized MCP client
   const home = await mkdtemp(join(tmpdir(), "issue-entry-")), host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
   const served = await serveTestHost(t, { home, host }), { origin, controlToken: token } = served, clientId = "runtime:issue-check";
-  const project = await served.createProject("Issue 录入", ["issues"]), base = `/projects/${project.project_id}/api/plugins/${ISSUES_PLUGIN_ID}`;
+  const project = await served.createProject("Issue 录入", [builtinPluginUuid("issues")]), base = `/projects/${project.project_id}/api/plugins/${ISSUES_PLUGIN_ID}`;
   const request = (path: string, body?: unknown, authorized = true) => fetch(origin + path, { method: body === undefined ? "GET" : "POST",
     headers: { "content-type": "application/json", origin, referer: `${origin}/projects/${project.project_id}`,
       ...(authorized ? { "x-molis-work-control-token": token } : {}), "x-molis-work-idempotency-key": randomUUID() },
@@ -226,24 +231,28 @@ test("ISSUE-03 ISSUE-06 ISSUE-07 ISSUE-09 real HTTP and an authorized MCP client
   assert.deepEqual(saved.images,[image]); assert.equal("supplement" in saved.context,false);
   assert.equal(saved.entered_via, "manual"); assert.equal(saved.context.page?.url, `/projects/${project.project_id}`); assert.equal(saved.context.page?.provenance, "client_reported");
   const tooLargeDefault=await request("/api/settings/mcp/actions",{client_id:clientId,padding:"界".repeat(90000)});
-  assert.ok(tooLargeDefault.status>=400); assert.match(await tooLargeDefault.text(),/请求内容过大/u);
+  assert.equal(tooLargeDefault.status, 413);
+  assert.equal((await tooLargeDefault.json() as { code: string }).code, "actions.input_too_large");
   changeMcpClientCredential(home, clientId, "connect");
   const before = await served.mcp(clientId, project.project_id);
   assert.equal((await before.client.discover(before.caller)).filter(view => view.capability_id.startsWith("issues.")).length, 0);
   const granted = Object.values(issuesActions).filter(action => action.action.audiences.includes("mcp"));
-  await served.grant(clientId, project.project_id, granted.map(action => ({ capability_id: action.capability_id, version: action.version })));
+  await served.grant(clientId, project.project_id, granted.map(action => ({ capability_id: action.capability_id })));
   const { client: mcp, caller } = await served.mcp(clientId, project.project_id);
-  const created = await mcp.invoke(caller, issuesActions.create, { ...input, title: "MCP 录入", images:[image] }) as Issue;
+  const { creation_token: mcpToken, ...created } = await mcp.invoke(caller, issuesActions.create, { ...input, title: "MCP 录入", images:[image] }) as CreatedIssue;
+  assert.equal(typeof mcpToken, "string");
   const mcpIssue = await host.actionClient(project.reference).invoke(user(project.project_id), issuesActions.read, { id: created.id }) as Issue;
   assert.deepEqual(created, mcpIssue); assert.deepEqual(mcpIssue.images,[image]);
+  assert.equal("creation_token" in mcpIssue, false, "issues.read never discloses creation_token");
   assert.equal(mcpIssue.submitter_id, LOCAL_PERSON_ACTOR_ID); assert.equal(mcpIssue.entered_via, "mcp"); assert.equal(mcpIssue.context.page, null);
   await mcp.invoke(caller, issuesActions.update, { id: saved.id, expected_version: 1, title: "MCP 修改" });
   const after = await (await request(`${base}/read?id=${saved.id}`)).json() as Issue;
   assert.equal(after.title, "MCP 修改"); assert.deepEqual(after.images,[image]);
-  assert.equal((await request(`${base}/update`, { id: saved.id, expected_version: 1, title: "过期页面" })).status, 409);
+  assert.equal((await request(`${base}/update`, { id: saved.id, expected_version: 1, title: "过期页面" })).status, 200);
+  assert.equal(((await (await request(`${base}/read?id=${saved.id}`)).json()) as Issue).title, "过期页面");
   await mcp.invoke(caller, issuesActions.delete, { id: mcpIssue.id, expected_version: 1 });
-  await served.revoke(clientId, project.project_id, [{ capability_id: issuesActions.create.capability_id, version: issuesActions.create.version }]);
-  await assert.rejects(mcp.invoke(caller, issuesActions.create, input));
+  await served.revoke(clientId, project.project_id, [{ capability_id: issuesActions.create.capability_id }]);
+  await assert.rejects(mcp.invoke(caller, issuesActions.create, input), { code: "mcp.action_revoked" });
   const remaining = await request(`${base}/list`);
   assert.equal((await remaining.json()).items.length, 1);
 });

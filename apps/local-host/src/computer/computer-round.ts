@@ -17,7 +17,6 @@ export function scopedDeskContext(desk: DeskContext, context: HostSurfaceContext
     if (target && desk.settings.forbiddenIds().includes(target.bundle_id)) throw refused("outside-target", "用户已禁止操作原应用。");
   };
   const use = <T>(read: () => T): T => { assertCurrent(); return read(); };
-  const noteInjected = () => { assertCurrent(); desk.noteInjected(); };
   const noteCompleted = () => { acknowledged = true; };
   const ctx: DeskContext = {
     assertCurrent, assertReady: () => { assertCurrent(); desk.assertReady(context); },
@@ -32,14 +31,16 @@ export function scopedDeskContext(desk: DeskContext, context: HostSurfaceContext
       const syntheticInput = op.startsWith("input.") || op === "file.give";
       const input = syntheticInput || op === "app.open";
       const usesWindow = input || op.startsWith("observe.") || op === "focused.field" || op === "probe.point" || op === "document";
-      const wire = usesWindow ? { ...params, expected_window: window } : params;
+      const withSelfPids = desk.selfPids && params.self_pids === undefined && (usesWindow || op === "app.state")
+        ? { ...params, self_pids: desk.selfPids() }
+        : params;
+      const wire = usesWindow ? { ...withSelfPids, expected_window: window } : withSelfPids;
       const result = await desk.helper.call<T>(op, wire, timeout, guard, () => {
-        if (syntheticInput) noteInjected();
         if (input) { assertCurrent(); dispatches++; sent = true; }
         requireSynchronous(onDispatch?.());
       }).catch(error => {
         if (sent && isHelperFailure(error) && (error.partial === false
-          || ["landing.covered", "capture.password", "field.password", "field.none", "input.look_only", "presence.unavailable"].includes(error.code)
+          || ["landing.covered", "capture.password", "field.password", "field.none", "presence.unavailable"].includes(error.code)
           || error.code.startsWith("permission."))) dispatches--;
         throw error;
       });
@@ -59,15 +60,32 @@ export function scopedDeskContext(desk: DeskContext, context: HostSurfaceContext
     takeovers: () => use(() => desk.takeovers()),
     ready: async () => { assertCurrent(); await context.beforeEffect(); assertCurrent(); await desk.ready(context); assertCurrent(); },
     readiness: async () => { assertCurrent(); const result = await desk.readiness(context); assertCurrent(); return result; },
+    noteRepeats: count => use(() => desk.noteRepeats?.(count)),
     mark: (summary, point) => use(() => desk.mark(summary, point)), activity: () => use(() => desk.activity()),
     recordStep: (step, png) => use(() => desk.recordStep(step, png)), emitFrame: png => use(() => desk.emitFrame(png)),
     rememberProduced: png => use(() => desk.rememberProduced(png)), masked: bytes => use(() => desk.masked(bytes)),
     pauseForPerson: () => use(() => desk.pauseForPerson()), pendingPersonMove: () => use(() => desk.pendingPersonMove()),
-    changed: () => use(() => desk.changed()), noteInjected, noteCompleted,
+    changed: () => use(() => desk.changed()), noteCompleted,
     describeRound: (_context, metadata) => use(() => desk.describeRound(context, metadata)),
     noteRun: (_context, runId) => use(() => desk.noteRun(context, runId)),
     release: (_context, ended) => desk.release(context, ended),
     ...(desk.now ? { now: () => use(() => desk.now!()) } : {}),
+    ...(desk.selfPids ? { selfPids: () => use(() => desk.selfPids!()) } : {}),
+    ...(desk.assessActionRisk ? {
+      assessActionRisk: async (input, options) => {
+        assertCurrent();
+        const verdict = await desk.assessActionRisk!(input, {
+          ...(options?.signal ? { signal: options.signal } : {}),
+          beforeDispatch: async () => {
+            assertCurrent();
+            await options?.beforeDispatch?.();
+            assertCurrent();
+          },
+        });
+        assertCurrent();
+        return verdict;
+      },
+    } : {}),
   };
   return { ctx, assertCurrent, dispatches: () => dispatches, acknowledged: () => acknowledged,
     useWindow(expected: ComputerWindowTarget | null) { assertCurrent(); window = expected; },

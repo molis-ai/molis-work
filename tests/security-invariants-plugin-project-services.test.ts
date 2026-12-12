@@ -1,21 +1,26 @@
+import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import { createTestSourcePull } from "./fixtures/source-pull.js";
 import { listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { ActionError, subjectContext, type ActionCallContext, type ActionDefinition, type ActionSubjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type {
-  PluginDatabaseDeclaration, PluginDefinition, PluginHostServices, PluginManifest, PluginProjectDatabaseTransaction, PluginAttentionEntryRecord,
+import { ActionError, subjectContext, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import {
+  ATTENTION_TABLE_SQL,
+  type PluginAttentionDeclaration, type PluginAttentionEntryRecord, type PluginDatabaseDeclaration,
+  type PluginDatabaseTransaction, type PluginDefinition, type PluginHostServices, type PluginManifest,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { attentionEntries, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { createHostPermissions, createPluginPlatform, DEMO_PROJECT_ID, hostEnabledPlugins, LocalProjectDatabase, partitionPluginScope, registerHostCode, servicePermission } from "@molis-ai/molis-work-app-local-host";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { createInboxContentHandlers, inboxManifest } from "@molis-ai/molis-work-plugin-inbox";
-import { createEvidenceContentStore, type SecretStore } from "@molis-ai/molis-work-storage";
+import { createEvidenceContentStore, ensureStorageSpace, openHomeSqliteFile, type SecretStore } from "@molis-ai/molis-work-storage";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
-import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
+import { partitionDatabasePath } from "@molis-ai/molis-work-module-projects";
+import type { AttentionOwnedEntry } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { deferred } from "./fixtures/home-runtime.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
@@ -29,7 +34,7 @@ import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 // names no owner, and an owner a plugin slips into its input has no effect (batch 113 item 20, (d)).
 // ATTN-OWNER-05: the original cancellation/revocation/installation/transaction cases below exercise owned writes.
 
-const HOST_ACTOR = "tester", OWNER = "owner", AT = "2026-10-24T00:00:00.000Z";
+const HOST_ACTOR = "tester", OWNER = "owner";
 const A_READ = "attention:read", A_WRITE = "attention:write", L_READ = "context-ledger:read", L_WRITE = "context-ledger:write";
 type Call = "create" | "setStatus" | "deleteSubject" | "put" | "remove" | "list" | "get" | "waiting" | "ledgerList" | "ledgerGet" | "history";
 const WRITES: readonly Call[] = ["create", "setStatus", "deleteSubject", "put", "remove"];
@@ -39,13 +44,13 @@ const FAILURES = ["revoke", "cancel", "replace"] as const;
 const ref = (id: string) => ({ module: "plugins" as const, id, version: null, scope: { kind: "personal" as const, id: DEMO_PROJECT_ID }, project_id: DEMO_PROJECT_ID, object_type: "probe" });
 
 /** One call of the two services as a plugin makes it, inside its transaction (writes) or beside it (reads). */
-function call(services: PluginHostServices, tx: PluginProjectDatabaseTransaction, which: Call, owner: string, name: string, subject = "goal_decision"): unknown {
-  const attention = services.attention!, ledger = services.contextLedger!, join = attention.join!;
+function call(services: PluginHostServices, tx: PluginDatabaseTransaction, declaration: PluginAttentionDeclaration | undefined, which: Call, owner: string, name: string, subject = "goal_decision"): unknown {
+  const attention = services.attention!, ledger = services.contextLedger!, writer = attentionEntries(tx, declaration);
   const type = subject as "goal_decision";
   switch (which) {
-    case "create": return join(tx, w => w.create({ subject_type: type, subject_id: name, reason: "goal_decision", detail: { name } }));
-    case "setStatus": return join(tx, w => w.setStatus("none", "in_progress"));
-    case "deleteSubject": return join(tx, w => w.deleteSubject(type, name));
+    case "create": return writer.create({ subject_type: type, subject_id: name, reason: "goal_decision", detail: { name } });
+    case "setStatus": return writer.setStatus("none", "in_progress");
+    case "deleteSubject": return writer.deleteSubject(type, name);
     case "put": return ledger.join(tx, w => w.put({ key: `edge-${name}`, type: "probe.refers", source: ref(name), target: ref(`${name}-target`), cause: "测试" }));
     case "remove": return ledger.join(tx, w => w.remove(`edge-${name}`, "测试"));
     case "list": return attention.list();
@@ -74,48 +79,48 @@ function probe(short: string, grants: readonly string[], subjects: readonly stri
   const gate = { entered: deferred(), release: deferred(), left: undefined as Promise<unknown> | undefined, hook: () => {}, inner: undefined as unknown, value: undefined as unknown, kept: undefined as (() => unknown) | undefined };
   let services: PluginHostServices | undefined;
   const table: PluginDatabaseDeclaration = { version: 1, read_permission: read, write_permission: write,
-    schema: `CREATE TABLE ${short}_notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);` };
-  const act: ActionDefinition<ProbeInput, boolean> = { capability_id: `${id}.act`, version: 1, operation: "command", action: { scope: "project", audiences: ["user"],
+    schema: `CREATE TABLE ${short}_notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);\n${ATTENTION_TABLE_SQL}` };
+  const act: ActionDefinition<ProbeInput, boolean> = { capability_id: `${id}.act`, operation: "command", action: { scope: "project", audiences: ["user"],
     permissions: [write, ...(actionPermissions ?? grants)], subject_kinds: [], scheduling: "concurrent", title: "写一项并记注意力", description: "写一项并记注意力", kind: "operation", effect: "local_write",
     input_schema: { type: "object", required: ["name", "step"], properties: { name: { type: "string" }, step: { type: "string" },
       which: { type: "string" }, subject: { type: "string" }, target_owner: { type: "string" }, target_id: { type: "string" }, entry_id: { type: "string" },
       status: { enum: ["open", "in_progress", "done", "dismissed"] }, revision: { type: "integer" } } }, output_schema: { type: "boolean" } } };
-  const manifest: PluginManifest = { plugin_uuid: id, version: "1.0.0", name: id, kind: "app",
-    publisher: { publisher_id: "molis", signature: `probe-${short}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  const manifest: PluginManifest = { plugin_uuid: id, name: id, kind: "app",
+    publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", read, write, ...grants].map(permission => ({ permission, reason: "写自己的数据" })),
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [act], databases: { project: table },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [act], databases: { partition: table },
     // Batch 44 C8: each type in the plugin's own words, with the object kind it refers to and the reasons it may give.
     ...(subjects.length > 0 ? { attention: { subjects: subjects.map(declaredSubject) } } : {}),
-    upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } };
-  const insert = (tx: PluginProjectDatabaseTransaction, name: string) => tx.run(`INSERT INTO ${short}_notes (text) VALUES (?)`, [name]);
+ };
+  const insert = (tx: PluginDatabaseTransaction, name: string) => tx.run(`INSERT INTO ${short}_notes (text) VALUES (?)`, [name]);
   const definition: PluginDefinition = { manifest, async start(context) {
     services = context.services;
     return { kind: "app", views: [], actions: [{ ...act, handle: async (_caller, raw) => {
-      const input = raw as ProbeInput, own = context.services!, database = own.project_database!;
+      const input = raw as ProbeInput, own = context.services!, database = own.database!;
       const held = () => { gate.entered.resolve(); return gate.release.promise; };
-      const both = (tx: PluginProjectDatabaseTransaction) => { insert(tx, input.name); for (const which of ["create", "put"] as const) call(own, tx, which, id, input.name); };
+      const both = (tx: PluginDatabaseTransaction) => { insert(tx, input.name); for (const which of ["create", "put"] as const) call(own, tx, manifest.attention, which, id, input.name); };
       if (input.step === "wait") await database.transaction(held, both);
       else if (input.step === "both") await database.transaction(async () => {}, both);
       else if (input.step === "mid") {
         // The caller changes inside the write body, between the plugin's own statement and the service call.
         await database.transaction(async () => {}, tx => {
           insert(tx, input.name); gate.hook();
-          try { call(own, tx, input.which!, id, input.name, input.subject); gate.inner = "allowed"; } catch (error) { gate.inner = error; throw error; }
+          try { call(own, tx, manifest.attention, input.which!, id, input.name, input.subject); gate.inner = "allowed"; } catch (error) { gate.inner = error; throw error; }
         });
-      } else if (input.step === "plain") await database.transaction(async () => {}, tx => { insert(tx, input.name); call(own, tx, input.which!, id, input.name, input.subject); });
+      } else if (input.step === "plain") await database.transaction(async () => {}, tx => { insert(tx, input.name); call(own, tx, manifest.attention, input.which!, id, input.name, input.subject); });
       else if (input.step === "retain") {
-        let kept: PluginProjectDatabaseTransaction | undefined;
+        let kept: PluginDatabaseTransaction | undefined;
         await database.transaction(async () => {}, tx => { kept = tx; });
-        call(own, kept!, input.which!, id, input.name);
+        call(own, kept!, manifest.attention, input.which!, id, input.name);
       } else if (input.step === "leave") {
-        gate.left = gate.release.promise.then(() => database.transaction(async () => {}, tx => { call(own, tx, "create", id, input.name); }));
+        gate.left = gate.release.promise.then(() => database.transaction(async () => {}, tx => { call(own, tx, manifest.attention, "create", id, input.name); }));
       } else if (input.step === "borrow") {
-        await peer!().project_database!.transaction(async () => {}, tx => { call(peer!(), tx, "create", id, input.name); });
+        await peer!().database!.transaction(async () => {}, tx => { call(peer!(), tx, manifest.attention, "create", id, input.name); });
       } else if (input.step === "foreign") {
         await database.transaction(async () => {}, tx => { insert(tx, input.name); own.contextLedger!.join(tx, w => w.put({ key: `edge-${input.name}`, type: "probe.refers",
           source: { ...ref(input.name), scope: { kind: "personal", id: "another-project" } }, target: ref(`${input.name}-target`), cause: "测试" })); });
       } else if (input.step === "twice") {
-        // Two writes of one join; the caller changes between them, so the second must ask again.
+        // Two writes of one transaction; the caller changes between them, so the second must ask again.
         await database.transaction(async () => {}, tx => {
           insert(tx, input.name);
           const second = `${input.name}-second`;
@@ -124,34 +129,33 @@ function probe(short: string, grants: readonly string[], subjects: readonly stri
             gate.hook();
             try { w.put({ key: `edge-${second}`, type: "probe.refers", source: ref(second), target: ref(`${second}-target`), cause: "测试" }); gate.inner = "allowed"; } catch (error) { gate.inner = error; throw error; }
           });
-          else own.attention!.join!(tx, w => {
+          else {
+            const w = attentionEntries(tx, manifest.attention);
             w.create({ subject_type: "goal_decision", subject_id: input.name, reason: "goal_decision" });
             gate.hook();
             try { w.create({ subject_type: "goal_decision", subject_id: second, reason: "goal_decision" }); gate.inner = "allowed"; } catch (error) { gate.inner = error; throw error; }
-          });
+          }
         });
       } else if (input.step === "stray") {
         // A plugin that names a project of its own in the entry it adds.
-        await database.transaction(async () => {}, tx => { own.attention!.join!(tx, w => { w.create({ subject_type: "goal_decision", subject_id: input.name, reason: "goal_decision", project_id: "another-project" } as never); }); });
+        await database.transaction(async () => {}, tx => { attentionEntries(tx, manifest.attention).create({ subject_type: "goal_decision", subject_id: input.name, reason: "goal_decision", project_id: "another-project" } as never); });
       } else if (input.step === "undeclared-reason") {
         // A declared type with a reason the Manifest does not give for it.
-        await database.transaction(async () => {}, tx => { insert(tx, input.name); own.attention!.join!(tx, w => {
-          w.create({ subject_type: "goal_decision", subject_id: input.name, reason: "source_fault" }); }); });
+        await database.transaction(async () => {}, tx => { insert(tx, input.name); attentionEntries(tx, manifest.attention).create({ subject_type: "goal_decision", subject_id: input.name, reason: "source_fault" }); });
       } else if (input.step === "owned") {
         await database.transaction(async () => {}, tx => {
           insert(tx, input.name);
-          own.attention!.join!(tx, w => {
-            const type = (input.subject ?? "goal_decision") as "goal_decision" | "source_fault";
-            const subject = { subject_type: type, subject_id: input.target_id ?? input.name };
-            // A forged owner rides along as an extra field, as a plugin could pass one: the writer stamps the installation's own.
-            const forged = input.target_owner === undefined ? {} : { owner_plugin_uuid: input.target_owner, owner_plugin_id: input.target_owner };
-            try {
-              gate.value = input.which === "deleteSubject" ? w.deleteSubject(subject.subject_type, subject.subject_id)
-                : input.which === "setStatus" ? w.setStatus(input.entry_id!, input.status ?? "done", input.revision)
-                  : w.create({ ...subject, reason: type, ...forged, ...(input.entry_id === undefined ? {} : { entry_id: input.entry_id }) } as Parameters<typeof w.create>[0]);
-              gate.inner = "allowed";
-            } catch (error) { gate.inner = error; throw error; }
-          });
+          const w = attentionEntries(tx, manifest.attention);
+          const type = (input.subject ?? "goal_decision") as "goal_decision" | "source_fault";
+          const subject = { subject_type: type, subject_id: input.target_id ?? input.name };
+          // A forged owner rides along as an extra field, as a plugin could pass one: refused before writing.
+          const forged = input.target_owner === undefined ? {} : { owner_plugin_uuid: input.target_owner, owner_plugin_id: input.target_owner };
+          try {
+            gate.value = input.which === "deleteSubject" ? w.deleteSubject(subject.subject_type, subject.subject_id)
+              : input.which === "setStatus" ? w.setStatus(input.entry_id!, input.status ?? "done")
+                : w.create({ ...subject, reason: type, ...forged, ...(input.entry_id === undefined ? {} : { entry_id: input.entry_id }) } as Parameters<typeof w.create>[0]);
+            gate.inner = "allowed";
+          } catch (error) { gate.inner = error; throw error; }
         });
       } else if (input.step === "handle") {
         // The person's handling of an entry, through the platform (not the owner's writer): it joins no transaction.
@@ -161,7 +165,7 @@ function probe(short: string, grants: readonly string[], subjects: readonly stri
         } catch (error) { gate.inner = error; throw error; }
       } else if (input.step === "keep") {
         // A writer kept past the transaction it joined.
-        await database.transaction(async () => {}, tx => { own.attention!.join!(tx, w => { gate.kept = () => w.create({ subject_type: "goal_decision", subject_id: input.name, reason: "goal_decision" }); }); });
+        await database.transaction(async () => {}, tx => { own.contextLedger!.join(tx, w => { gate.kept = () => w.put({ key: `edge-${input.name}`, type: "probe.refers", source: ref(input.name), target: ref(`${input.name}-target`), cause: "测试" }); }); });
         gate.kept!();
       }
       return true;
@@ -172,47 +176,85 @@ function probe(short: string, grants: readonly string[], subjects: readonly stri
 }
 
 /** A start that keeps its build in the release archive, as every shipped plugin's does: the merged Attention read trusts only that Manifest. */
-const archived = (definition: PluginDefinition) => ({ definition, releaseArtifact: { capture: () => "export {}", restore: () => definition } });
+const archived = (definition: PluginDefinition) => ({ definition });
 
-/** The project platform the Host builds, with the plugins the cases need. */
-async function platform(t: TestContext) {
-  const home = mkdtempSync(join(tmpdir(), "plugin-project-services-")), file = join(home, "project.db");
+/** Per-plugin partition platforms over one project, with all probes started in their own isolated partition libraries. */
+async function platform(t: TestContext, options: { readonly permissionService?: true } = {}) {
+  const home = mkdtempSync(join(tmpdir(), "plugin-project-services-")), file = partitionDatabasePath(home, DEMO_PROJECT_ID);
+  mkdirSync(dirname(file), { recursive: true });
+  ensureStorageSpace(home);
   seedBoard(file);
   const store = new LocalProjectDatabase(file), actions = pluginActions(store, DEMO_PROJECT_ID);
   const ports = { db: store.db, appendEvent: (event: Parameters<LocalProjectDatabase["appendEvent"]>[0]) => store.appendEvent(event),
     eventCursor: (projectId: string) => store.eventCursor(projectId) };
-  const running = createPluginPlatform({ actions, project_id: DEMO_PROJECT_ID, actor_id: HOST_ACTOR, db: store.db, journal: store,
-    artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(),
-    privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }), home: null });
-  t.after(async () => {
-    try {
-      await running.closeCoordination();
-      for (const instance of running.runtime.list()) if (instance.state === "running") await running.runtime.stop(instance.install_id);
-    } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
-  });
+  const artifacts = new ArtifactsModule(ports), processItems = new ProcessItemsModule(ports), ui = new UiHost();
+  const supervisors: Array<ReturnType<typeof createPluginPlatform>["supervisor"]> = [];
+  const permissions = options.permissionService
+    ? createHostPermissions(undefined, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, shelf: () => undefined, beside: () => supervisors }))
+    : undefined;
+  if (permissions) t.after(permissions.close);
   const all = [A_READ, A_WRITE, L_READ, L_WRITE];
   const main = probe("attnmain", all, ["goal_decision"]), peer = probe("attnpeer", all, ["goal_decision"], () => main.services());
   const reader = probe("attnreader", [A_READ, L_READ], []), bare = probe("attnbare", [], []);
   // The action of `loose` does not declare the permissions it holds: holding them is not enough to write.
   const loose = probe("attnloose", all, ["goal_decision"], undefined, []);
-  // The probes stand in for plugins this Host ships (host trust), so the dotted pair needs no shared pinned key.
-  // An install whose id is main's id and a dot more: with a dot as the separator, main's namespace would contain its names.
-  // A plugin id is a UUID now, so no id is another's dot-prefix; the two installs stay as strangers sharing one ledger (S-68).
   const child = probe("attnchild", all, ["goal_decision"]);
   const source = probe("attnsource", all, ["source_fault"]);
-  assert.deepEqual((await running.start([main, peer, reader, bare, loose, child, source].map(item => archived(registerHostCode(item.definition))))).running.toSorted(),
-    [main, peer, reader, bare, loose, child, source].map(item => item.id).toSorted());
-  const noted = (short: string, name: string) => store.db.prepare(`SELECT 1 FROM ${short}_notes WHERE text = ?`).get(name) !== undefined;
-  const entry = (name: string) => store.db.prepare("SELECT project_id, status, reason FROM attention_entries WHERE subject_id = ?").get(name) as
-    { project_id: string; status: string; reason: string } | undefined;
-  // The edge is stored under its plugin's id: `<plugin_id>:edge-<name>`.
-  const edge = (name: string) => store.db.prepare("SELECT actor_id FROM context_edges WHERE edge_key LIKE ?").get(`%:edge-${name}`) as { actor_id: string } | undefined;
-  const keys = () => (store.db.prepare("SELECT edge_key FROM context_edges ORDER BY edge_key").all() as Array<{ edge_key: string }>).map(row => row.edge_key);
-  const events = (name: string) => store.db.prepare("SELECT actor_id, type, project_id FROM events WHERE object_type = 'attention_entry' AND json_extract(payload_json, '$.subject_id') = ? ORDER BY seq")
-    .all(name) as Array<{ actor_id: string; type: string; project_id: string }>;
-  /** Nothing of this name in the plugin's table, the entries, the edges or the events. */
-  const nothing = (short: string, name: string) => !noted(short, name) && entry(name) === undefined && edge(name) === undefined && events(name).length === 0;
-  return { home, store, client: actions.client, main, peer, reader, bare, loose, child, source, noted, entry, edge, keys, events, nothing };
+  const probes = [main, peer, reader, bare, loose, child, source];
+  const platforms: Array<ReturnType<typeof createPluginPlatform>> = [];
+  const ownDbs = new Map<string, ReturnType<typeof openHomeSqliteFile>>();
+  for (const item of probes) {
+    const running = createPluginPlatform({ actions, project_id: DEMO_PROJECT_ID, actor_id: HOST_ACTOR, db: store.db, journal: store,
+      ...permissions ? { servicePermits: servicePermission(() => permissions.service, DEMO_PROJECT_ID) } : {},
+      artifacts, processItems, ui,
+      privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
+      home: testPluginPlatformHome(home, () => null),
+      partitionScope: partitionPluginScope(home, DEMO_PROJECT_ID, item.id, item.id) });
+    platforms.push(running);
+    supervisors.push(running.supervisor);
+    const started = await running.start([archived(registerHostCode(item.definition))]);
+    assert.deepEqual([...started.running], [item.id], JSON.stringify(started));
+    ownDbs.set(item.short, openHomeSqliteFile(partitionPluginScope(home, DEMO_PROJECT_ID, item.id, item.id).libraryPath()));
+  }
+  t.after(async () => {
+    try {
+      for (const db of ownDbs.values()) db.close();
+      for (const running of platforms) {
+        await running.closeCoordination();
+        for (const instance of running.runtime.list()) if (instance.state === "running") await running.runtime.stop(instance.install_id);
+      }
+    } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
+  });
+  const noted = (short: string, name: string) => ownDbs.get(short)!.prepare(`SELECT 1 FROM ${short}_notes WHERE text = ?`).get(name) !== undefined;
+  const entry = (name: string, short?: string) => {
+    const targets = short ? [ownDbs.get(short)!] : [...ownDbs.values()];
+    for (const db of targets) {
+      const row = db.prepare("SELECT status, reason FROM molis_attention_entries WHERE subject_id = ?").get(name) as { status: string; reason: string } | undefined;
+      if (row) return row;
+    }
+    return undefined;
+  };
+  const edge = (name: string, short?: string) => {
+    const targets = short ? [ownDbs.get(short)!] : [...ownDbs.values()];
+    for (const db of targets) {
+      const row = db.prepare("SELECT actor_id FROM context_edges WHERE edge_key LIKE ?").get(`%:edge-${name}`) as { actor_id: string } | undefined;
+      if (row) return row;
+    }
+    return undefined;
+  };
+  const keys = () => [...ownDbs.values()].flatMap(db =>
+    (db.prepare("SELECT edge_key FROM context_edges").all() as Array<{ edge_key: string }>).map(row => row.edge_key)).toSorted();
+  const attentionState = () => ({
+    entries: [...ownDbs.entries()].sort(([a], [b]) => a.localeCompare(b))
+      .flatMap(([short, db]) => (db.prepare("SELECT * FROM molis_attention_entries ORDER BY entry_id").all() as Array<Record<string, unknown>>).map(row => ({ short, ...row }))),
+    dispositions: store.db.prepare("SELECT * FROM attention_dispositions ORDER BY owner_plugin_uuid, entry_id").all(),
+  });
+  /** Nothing of this name in the plugin's table, entries, or edges. */
+  const nothing = (short: string, name: string) => !noted(short, name) && entry(name, short) === undefined && edge(name, short) === undefined;
+  /** The person turns a platform service off for one plugin in this partition, in the permission service (C-09). */
+  const turnOff = (pluginId: string, permission: string) => permissions!.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: DEMO_PROJECT_ID },
+    { scope: { kind: "partition", partitionId: DEMO_PROJECT_ID }, subjectKey: `plugin:${pluginId}`, capability: capability.service(permission), enabled: false });
+  return { home, store, client: actions.client, main, peer, reader, bare, loose, child, source, noted, entry, edge, keys, attentionState, nothing, turnOff };
 }
 
 /** The original caller. */
@@ -230,27 +272,20 @@ const codeOf = (failure: (typeof FAILURES)[number]) => failure === "revoke" ? "a
 const outcomeOf = (promise: Promise<unknown>) => promise.then(() => "written" as const, (error: unknown) => error as { code?: string; name?: string });
 
 const subjectOf = (item: ReturnType<typeof probe>, id: string) => ({ owner_plugin_uuid: item.id, subject_type: "goal_decision" as const, subject_id: id });
-const createdOf = (item: ReturnType<typeof probe>) => item.gate.value as { entry: AttentionEntryRecord; created: boolean };
-/** The owner's row as the platform's read gives it, without the handling the read lays over it. */
-const ownedPart = ({ owner_status: _status, handling: _handling, ...entry }: PluginAttentionEntryRecord) => entry;
+const createdOf = (item: ReturnType<typeof probe>) => item.gate.value as { entry: AttentionOwnedEntry; created: boolean };
+/** The owner's row as the platform's read gives it, without the handling or project/owner envelope the read lays over it. */
+const ownedPart = ({ project_id: _project, owner_plugin_uuid: _owner, owner_status: _status, handling: _handling, ...entry }: PluginAttentionEntryRecord) => entry;
 const ownedWrite = (client: ReturnType<typeof pluginActions>["client"], item: ReturnType<typeof probe>, input: Omit<ProbeInput, "step">) =>
   client.invoke(caller(permissionsOf(item)).context, item.act, { ...input, step: "owned" });
-const attentionState = (store: LocalProjectDatabase) => ({
-  entries: store.db.prepare("SELECT * FROM attention_entries ORDER BY entry_id").all(),
-  events: store.db.prepare("SELECT * FROM attention_events ORDER BY event_id").all(),
-  journal: store.db.prepare("SELECT * FROM events WHERE object_type = 'attention_entry' ORDER BY seq").all(),
-  dispositions: store.db.prepare("SELECT * FROM attention_dispositions ORDER BY owner_plugin_uuid, entry_id").all(),
-});
 
 // ATTN-OWNER-01
-test("S-68 ATTN-OWNER-01 equal kinds and bare ids belong independently to each plugin, including dot-related ids; only its own subject is deleted", async t => {
-  const { store, client, main, peer, child, reader } = await platform(t);
-  const name = "same-bare-id", rows: AttentionEntryRecord[] = [];
+test("S-68 ATTN-OWNER-01 equal kinds and bare ids belong independently to each plugin, including distinct UUIDs; only its own subject is deleted", async t => {
+  const { client, main, peer, child, reader } = await platform(t);
+  const name = "same-bare-id", rows: AttentionOwnedEntry[] = [];
   for (const item of [main, peer, child]) {
     await ownedWrite(client, item, { name });
     const result = createdOf(item);
     assert.equal(result.created, true);
-    assert.equal(result.entry.owner_plugin_uuid, item.id);
     assert.equal(result.entry.subject_id, name);
     rows.push(result.entry);
   }
@@ -271,46 +306,43 @@ test("S-68 ATTN-OWNER-01 equal kinds and bare ids belong independently to each p
   assert.equal(reading.get({ owner_plugin_uuid: child.id, entry_id: rows[2]!.entry_id }).owner_plugin_uuid, child.id);
   assert.throws(() => reading.get({ owner_plugin_uuid: main.id, entry_id: rows[1]!.entry_id }), { code: "attention.entry_not_found" },
     "an entry is found under its own owner only");
-  assert.deepEqual(store.db.prepare("SELECT type, owner_plugin_uuid FROM attention_events WHERE entry_id = ? ORDER BY at, event_id").all(rows[0]!.entry_id)
-    .map(event => [(event as { type: string }).type, (event as { owner_plugin_uuid: string }).owner_plugin_uuid]),
-  [["attention_entry.created", main.id], ["attention_entry.deleted", main.id]], "deleting the entry retains the event's factual owner");
 });
 
 // ATTN-OWNER-02, batch 113 item 20 (d)
 test("S-68 ATTN-OWNER-02 a writer that names another owner in its input is refused and its own transaction writes nothing; the named owner's entry is unchanged", async t => {
-  const { store, client, main, peer, noted } = await platform(t);
+  const { attentionState, client, main, peer, noted } = await platform(t);
   await ownedWrite(client, main, { name: "create-victim" });
   const victim = createdOf(main).entry;
-  const before = attentionState(store);
+  const before = attentionState();
   await assert.rejects(ownedWrite(client, peer, { name: "forged-create", target_owner: main.id, target_id: "create-victim" }), { code: "actions.forbidden" });
   assert.ok(peer.gate.inner instanceof ActionError);
   assert.equal(peer.gate.inner.code, "actions.forbidden", "create itself refused, before any later commit check");
   assert.equal(noted(peer.short, "forged-create"), false, "the writer's own row rolls back with it");
   assert.deepEqual(ownedPart(peer.services().attention!.get({ owner_plugin_uuid: main.id, entry_id: victim.entry_id })), victim, "the named owner's entry is as it was");
-  assert.deepEqual(attentionState(store), before);
+  assert.deepEqual(attentionState(), before);
 });
 
 // ATTN-OWNER-03, batch 113 item 20 (d)
-test("S-68 ATTN-OWNER-03 a writer's deleteSubject reaches only its own entries: a foreign owner's subject of the same id, its events and the journal are unchanged", async t => {
-  const { store, client, main, peer } = await platform(t);
+test("S-68 ATTN-OWNER-03 a writer's deleteSubject reaches only its own entries: a foreign owner's subject of the same id is unchanged", async t => {
+  const { attentionState, client, main, peer } = await platform(t);
   await ownedWrite(client, main, { name: "delete-victim" });
-  const victim = createdOf(main).entry, before = attentionState(store);
+  const victim = createdOf(main).entry, before = attentionState();
   await ownedWrite(client, peer, { name: "forged-delete", which: "deleteSubject", target_owner: main.id, target_id: "delete-victim" });
   assert.equal(peer.gate.value, 0, "the writer names no owner: it deletes its own subject of that id, of which there is none");
   assert.deepEqual(ownedPart(peer.services().attention!.get({ owner_plugin_uuid: main.id, entry_id: victim.entry_id })), victim);
-  assert.deepEqual(attentionState(store), before);
+  assert.deepEqual(attentionState(), before);
 });
 
 // ATTN-OWNER-04, batch 113 item 20
 test("S-68 ATTN-OWNER-04 another writer cannot set the status of an entry it does not own; the person's handling is the platform's, by revision, and never rewrites the owner's row", async t => {
-  const { store, client, main, peer, reader, noted } = await platform(t);
+  const { attentionState, client, main, peer, reader, noted } = await platform(t);
   await ownedWrite(client, main, { name: "cross-status" });
   const entry = createdOf(main).entry, ref = { owner_plugin_uuid: main.id, entry_id: entry.entry_id };
   assert.deepEqual(ownedPart(reader.services().attention!.get(ref)), entry);
-  const untouched = attentionState(store);
-  await assert.rejects(ownedWrite(client, peer, { name: "close-other", which: "setStatus", entry_id: entry.entry_id, status: "done", revision: 1 }), { code: "attention.entry_not_found" });
+  const untouched = attentionState();
+  await assert.rejects(ownedWrite(client, peer, { name: "close-other", which: "setStatus", entry_id: entry.entry_id, status: "done" }), { code: "attention.entry_not_found" });
   assert.equal(noted(peer.short, "close-other"), false, "the refused write rolls back the writer's own row");
-  assert.deepEqual(attentionState(store), untouched);
+  assert.deepEqual(attentionState(), untouched);
   // The person closes it through the platform, as of the revision they saw; a revision from the future is the one in effect now, so it
   // cannot hold back the owner's later writes.
   await client.invoke(caller(permissionsOf(peer), { audit_actor_id: "status-author" }).context, peer.act,
@@ -323,15 +355,10 @@ test("S-68 ATTN-OWNER-04 another writer cannot set the status of an entry it doe
   assert.equal(closed.revision, 1, "the person's handling makes no revision of the owner's");
   assert.equal(closed.handling?.by, "status-author");
   assert.equal(closed.handling?.seen_revision, 1, "a forged revision ahead of the owner's is taken as the owner's");
-  assert.deepEqual(attentionState(store).entries, untouched.entries, "the owner's row is as the owner wrote it");
-  assert.deepEqual(attentionState(store).journal, untouched.journal);
-  // A stale revision of the owner's own write still rolls back.
-  const before = attentionState(store);
-  await assert.rejects(ownedWrite(client, main, { name: "stale-close", which: "setStatus", entry_id: entry.entry_id, status: "in_progress", revision: 2 }), { code: "attention.revision_conflict" });
-  assert.equal(noted(main.short, "stale-close"), false);
-  assert.deepEqual(attentionState(store), before);
-  // The owner's later revision is a new state: it takes effect over the person's earlier handling.
-  await ownedWrite(client, main, { name: "owner-reopens", which: "setStatus", entry_id: entry.entry_id, status: "in_progress", revision: 1 });
+  assert.deepEqual(attentionState().entries, untouched.entries, "the owner's row is as the owner wrote it");
+  // The owner's later write is a new revision (a local write, last one wins: Decision 88 / D6), and that new state takes effect over the
+  // person's earlier handling.
+  await ownedWrite(client, main, { name: "owner-reopens", which: "setStatus", entry_id: entry.entry_id, status: "in_progress" });
   const reopened = reader.services().attention!.get(ref);
   assert.equal(reopened.revision, 2);
   assert.equal(reopened.status, "in_progress", "revision decides which status is in effect");
@@ -339,18 +366,15 @@ test("S-68 ATTN-OWNER-04 another writer cannot set the status of an entry it doe
 });
 
 // ATTN-OWNER-06
-test("S-68 ATTN-OWNER-06 a custom entry id cannot name another owner's entry or another object of the same owner; every refusal rolls back", async t => {
-  const { store, client, main, peer, noted } = await platform(t);
+test("S-68 ATTN-OWNER-06 a custom entry id cannot name another object of the same owner; every refusal rolls back and other owners stay isolated", async t => {
+  const { attentionState, client, main, peer, noted } = await platform(t);
   await ownedWrite(client, main, { name: "custom-owner", entry_id: "global-custom-entry" });
-  // While shared-library owners keep their entries in the one platform table, an entry id is unique across them (Goals-move PR deletes it).
-  for (const [item, name] of [[peer, "collision-other"], [main, "collision-same-owner"]] as const) {
-    const before = attentionState(store);
-    await assert.rejects(ownedWrite(client, item, { name, entry_id: "global-custom-entry" }), { code: "actions.forbidden" });
-    assert.ok(item.gate.inner instanceof ActionError);
-    assert.equal(item.gate.inner.code, "actions.forbidden");
-    assert.equal(noted(item.short, name), false);
-    assert.deepEqual(attentionState(store), before);
-  }
+  const before = attentionState();
+  await assert.rejects(ownedWrite(client, main, { name: "collision-same-owner", entry_id: "global-custom-entry" }), { code: "actions.forbidden" });
+  assert.ok(main.gate.inner instanceof ActionError);
+  assert.equal(main.gate.inner.code, "actions.forbidden");
+  assert.equal(noted(main.short, "collision-same-owner"), false);
+  assert.deepEqual(attentionState(), before);
   const attention = peer.services().attention!;
   assert.throws(() => attention.get({ owner_plugin_uuid: peer.id, entry_id: "global-custom-entry" }), { code: "attention.entry_not_found" });
   assert.equal(attention.get({ owner_plugin_uuid: main.id, entry_id: "global-custom-entry" }).subject_id, "custom-owner");
@@ -509,35 +533,60 @@ test("S-68 a service reached through one installation refuses inside another ins
 });
 
 // RAC-276
-test("S-68 the services are the plugin's by grant: without the permissions there is no service, a reader cannot write, and an action that does not declare the permission cannot either", async t => {
-  const { client, reader, bare, loose, nothing } = await platform(t);
-  assert.equal(bare.services().attention, undefined, "no attention permission, no attention service");
-  assert.equal(bare.services().contextLedger, undefined, "no ledger permission, no ledger service");
+test("S-68 the services are handed to every enabled plugin and each use asks: turned off by the person nothing is written, a reader cannot write, and an action that does not declare the permission cannot either", async t => {
+  // Batch 113 P3 (总规范 §5.9 统筹口径二十四, 统筹 12-05): no Manifest list stands in front of the services; each use asks the permission
+  // service, and the person turning a permission off for the plugin is what refuses it, with nothing written.
+  const asked = await platform(t, { permissionService: true });
+  // Since main #2643 the owner's writer (`attention.join`) is only an owner's that declares its entry kinds; reading and the person's
+  // handling (`setStatus`) are handed to every enabled plugin (coordinator 12-05, not the user's words; was: `join` for the bare plugin too).
+  assert.equal(typeof asked.bare.services().attention?.setStatus, "function", "handed out without the attention permission in the Manifest");
+  assert.equal(typeof asked.bare.services().attention?.list, "function", "read handed out without the attention permission in the Manifest");
+  assert.equal(typeof asked.bare.services().contextLedger?.join, "function", "handed out without the ledger permission in the Manifest");
+  await asked.turnOff(asked.bare.id, A_WRITE); await asked.turnOff(asked.bare.id, L_WRITE);
+  asked.bare.reset();
+  await assert.rejects(asked.client.invoke(caller([asked.bare.write]).context, asked.bare.act, { name: "off-handle", step: "handle", target_owner: asked.bare.id, entry_id: "none" }),
+    { code: "plugin.grant_denied" }, "handle");
+  assert.equal(asked.nothing(asked.bare.short, "off-handle"), true, "handle: turned off by the person, nothing is written");
+  for (const which of ["put", "remove"] as const) {
+    asked.bare.reset();
+    const name = `off-${which}`;
+    await assert.rejects(asked.client.invoke(caller([asked.bare.write]).context, asked.bare.act, { name, step: "plain", which }), { code: "plugin.grant_denied" }, which);
+    assert.equal(asked.nothing(asked.bare.short, name), true, `${which}: turned off by the person, nothing is written`);
+  }
+  // The owner's action declares attention:write, so once the person revokes attention:write for it, calling that action is refused
+  // with nothing written.
+  await asked.turnOff(asked.main.id, A_WRITE);
+  for (const which of ["create", "setStatus", "deleteSubject"] as const) {
+    asked.main.reset();
+    const name = `owner-off-${which}`;
+    await assert.rejects(asked.client.invoke(caller(permissionsOf(asked.main)).context, asked.main.act, { name, step: "plain", which }), { code: "actions.plugin_permission" }, which);
+    assert.equal(asked.nothing(asked.main.short, name), true, `${which}: the owner's writer turned off by the person writes nothing`);
+  }
+  const { client, reader, loose, nothing } = await platform(t);
   assert.equal(typeof reader.services().attention!.list, "function");
-  // A plugin that declares no subjects owns no entries: it has no owner's writer at all, and the person's handling needs `attention:write`.
-  assert.equal(reader.services().attention!.join, undefined, "a reader that declares no subjects has no owner's writer");
   reader.reset();
   await assert.rejects(client.invoke(caller([reader.write, A_READ, L_READ]).context, reader.act, { name: "reader-handle", step: "handle", target_owner: reader.id, entry_id: "none" }),
     { code: "plugin.grant_denied" });
   assert.equal(nothing(reader.short, "reader-handle"), true, "a plugin holding only the read permission handles nothing");
-  for (const which of WRITES) {
+  for (const which of ["put", "remove"] as const) {
     const name = `reader-${which}`;
-    if (which === "put" || which === "remove") {
-      reader.reset();
-      await assert.rejects(client.invoke(caller([reader.write, A_READ, L_READ]).context, reader.act, { name, step: "plain", which }), { code: "plugin.grant_denied" }, which);
-      assert.equal(nothing(reader.short, name), true, `${which}: a plugin holding only the read permission writes nothing`);
-    }
+    reader.reset();
+    await assert.rejects(client.invoke(caller([reader.write, A_READ, L_READ]).context, reader.act, { name, step: "plain", which }), { code: "plugin.grant_denied" }, which);
+    assert.equal(nothing(reader.short, name), true, `${which}: a plugin holding only the read permission writes nothing`);
     loose.reset();
     const quiet = `loose-${which}`;
     await assert.rejects(client.invoke(caller(permissionsOf(loose)).context, loose.act, { name: quiet, step: "plain", which }), { code: "actions.forbidden" }, which);
     assert.equal(nothing(loose.short, quiet), true, `${which}: an action that does not declare the permission writes nothing`);
   }
+  loose.reset();
+  await assert.rejects(client.invoke(caller(permissionsOf(loose)).context, loose.act, { name: "loose-handle", step: "handle", target_owner: loose.id, entry_id: "none" }),
+    { code: "actions.forbidden" });
   assert.equal(Array.isArray(reader.services().attention!.list().items), true, "outside every action a reader reads");
 });
 
 // RAC-277
 test("S-68 an entry is added or deleted only for a kind of subject the Manifest declares, and the project is the call's", async t => {
-  const { client, main, entry, events, nothing } = await platform(t);
+  const { client, main, entry, nothing } = await platform(t);
   for (const which of ["create", "deleteSubject"] as const) {
     main.reset();
     const name = `undeclared-${which}`;
@@ -550,12 +599,13 @@ test("S-68 an entry is added or deleted only for a kind of subject the Manifest 
   assert.equal(nothing(main.short, "undeclared-reason"), true, "C8: a reason the owner did not declare for the type is refused, and the plugin's own row goes with it");
   main.reset();
   assert.equal(await client.invoke(caller(permissionsOf(main)).context, main.act, { name: "declared", step: "both" }), true);
-  assert.equal(entry("declared")?.project_id, DEMO_PROJECT_ID);
+  assert.equal(entry("declared", main.short)?.reason, "goal_decision");
   main.reset();
   await assert.rejects(client.invoke(caller(permissionsOf(main)).context, main.act, { name: "stray", step: "stray" }), { code: "actions.forbidden" });
   assert.equal(nothing(main.short, "stray"), true, "a project the plugin names is refused: the call's project is the only one, and nothing stays in this project or another");
-  assert.deepEqual(events("declared").map(item => [item.type, item.actor_id, item.project_id]), [["attention_entry.created", OWNER, DEMO_PROJECT_ID]], "the entry's event is written for the caller");
-  assert.equal(main.services().attention!.findActiveForSubject({ owner_plugin_uuid: main.id, subject_type: "goal_decision", subject_id: "declared" })?.status, "open");
+  const found = main.services().attention!.findActiveForSubject({ owner_plugin_uuid: main.id, subject_type: "goal_decision", subject_id: "declared" });
+  assert.equal(found?.status, "open");
+  assert.equal(found?.project_id, DEMO_PROJECT_ID);
   assert.equal(main.services().attention!.list().items.some(item => item.subject_id === "declared"), true);
 });
 
@@ -563,12 +613,12 @@ test("S-68 an entry is added or deleted only for a kind of subject the Manifest 
 test("S-68 the edge of the ledger is written for the caller in this project; a reference into another scope is refused and nothing stays", async t => {
   const { client, main, edge, nothing } = await platform(t);
   assert.equal(await client.invoke(caller(permissionsOf(main), { audit_actor_id: "author" }).context, main.act, { name: "audited", step: "both" }), true);
-  assert.equal(edge("audited")?.actor_id, "author", "the recorded author of the call");
+  assert.equal(edge("audited", main.short)?.actor_id, "author", "the recorded author of the call");
   const ledger = main.services().contextLedger!;
   assert.equal(ledger.get("edge-audited")?.state, "active");
   assert.equal(ledger.list({ type: "probe.refers" }).some(item => item.key === "edge-audited"), true);
   assert.equal(ledger.history("edge-audited").length, 1);
-  await assert.rejects(main.services().project_database!.transaction(async () => {}, tx => ledger.join(tx, w => w.put({ key: "edge-outside", type: "probe.refers",
+  await assert.rejects(main.services().database!.transaction(async () => {}, tx => ledger.join(tx, w => w.put({ key: "edge-outside", type: "probe.refers",
     source: ref("outside"), target: ref("outside-target"), cause: "测试" }))), { code: "actions.forbidden" }, "outside every action nothing is writable");
   main.reset();
   await assert.rejects(client.invoke(caller(permissionsOf(main)).context, main.act, { name: "foreign", step: "foreign" }), { code: "context_ledger.scope_mismatch" });
@@ -592,10 +642,10 @@ test("S-68 an Inbox entry and the plugin's own rows land together or not at all:
 
 // RAC-279
 test("S-68 a Manifest declares attention subjects only with attention:write, in the owner's own declared shape, once each", () => {
-  const base = { plugin_uuid: "ae07026a-d77c-496a-ac74-2233ebf052fe", version: "1.0.0", name: "subjects", kind: "app",
-    publisher: { publisher_id: "molis", signature: "probe-subjects" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
-    upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } };
+  const base = { plugin_uuid: "ae07026a-d77c-496a-ac74-2233ebf052fe", name: "subjects", kind: "app",
+    publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+ };
   const permission = (name: string) => ({ permission: name, reason: "测试" });
   const parse = (permissions: string[], attention: unknown) => parsePluginManifest({ ...base, permissions: permissions.map(permission), attention });
   const own = declaredSubject("goal_decision");

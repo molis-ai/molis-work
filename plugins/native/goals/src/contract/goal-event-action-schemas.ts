@@ -1,8 +1,8 @@
+import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { nullableSchema as nullable, arraySchema as array, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
-export { nullable, array };
 import type { ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
-import { goalEventAcknowledgementCategories, goalEventAcknowledgementTreatments, goalEventClosureKinds, goalEventConcernStatuses, GOAL_CONCERN_CITED_SUBJECT_LIMIT, goalEventDecisionEffectKinds, goalEventDecisionPurposes,
-  goalEventDecisionRequestStatuses, goalEventFieldFormats, goalEventSemanticFamilies,
+import { goalAgreementMissingParts, goalEventAcknowledgementCategories, goalEventAcknowledgementTreatments, goalEventClosureKinds, goalEventConcernStatuses, GOAL_CONCERN_CITED_SUBJECT_LIMIT, goalEventDecisionEffectKinds, goalEventDecisionPurposes,
+  goalEventDecisionRequestStatuses, goalEventFieldFormats, goalEventHeadingCodes, goalEventReopenCauses, goalEventSemanticFamilies,
   goalEventTrustedAuthoritySources, goalEventTypeSourceKinds, goalEventWorkStatuses,
   goalIntentSourceKinds, goalDecisionMethods, goalDecompositionReviewStatuses } from "./goals.js";
 
@@ -10,6 +10,7 @@ export const text = { type: "string" };
 export const identifier = { type: "string", minLength: 1 };
 export const count = { type: "integer", minimum: 0 };
 export const boolean = { type: "boolean" };
+/** Goals' own object schema: the SDK builder widened to `ActionSchema`, so the schemas below pair with Goals' handwritten types, not literal ones. */
 export const object: (properties: Record<string, unknown>, required?: string[]) => ActionSchema = objectSchema;
 export const enumeration = (values: readonly unknown[]): ActionSchema => ({ enum: [...values] });
 /** A criterion's decision method and a decomposition review's status: written and read as one of their values. */
@@ -28,7 +29,7 @@ export const binding = object({ type_id: text, requirement_id: text });
 const configFields = { types: array(eventType), requirement_bindings: array(binding) };
 export const goalConfigSchema = object({ project_id: text, goal_id: text, version: count, ...configFields, updated_at: maybeText, updated_by: maybeText });
 export const scope = object({ requirement_ids: strings, event_ids: strings, concern_ids: strings, action: maybeText });
-export const artifactSource = object({ artifact_id: text, version: count, title: text, origin: object({ plugin_id: text, item_id: text }) });
+export const artifactSource = object({ ...ARTIFACT_REFERENCE_SCHEMA.properties, title: text, origin: object({ plugin_id: text, item_id: text }) });
 const progressFields = { summary: text, based_on_cursor: count, next_step: maybeText, next_actor: maybeText };
 export const progress = object({ ...progressFields, summary_id: text, event_id: text, recorded_at: text, actor_id: text, stale: boolean, stale_because_cursor: maybeCount,
   source: artifactSource }, [...Object.keys(progressFields), "summary_id", "event_id", "recorded_at", "actor_id", "stale", "stale_because_cursor"]);
@@ -48,7 +49,9 @@ const decisionFields = { decision_id: text, governance_decision_id: text, reques
   accepts_requirements: boolean, effects: array(effect), scope, authorized_change: nullable(change) };
 export const decision = object({ ...decisionFields, commitment, config_version: maybeCount, agreement_version: maybeCount, actor_id: text,
   authority_source: enumeration(goalEventTrustedAuthoritySources), recorded_at: text });
-export const reason = object({ code: text, message: text, requirement_id: text, concern_id: text, goal_id: text, request_id: text }, ["code", "message"]);
+// Why a completion did not take effect: a code, the author words it quotes and what the agreement lacks; worded when shown (plugins-10).
+export const reason = object({ code: text, words: text, missing: array(enumeration(goalAgreementMissingParts)), requirement_id: text, concern_id: text,
+  goal_id: text, request_id: text }, ["code"]);
 const closureFields = { kind: enumeration(goalEventClosureKinds), result: maybeText, reason: text, completion_applied: boolean,
   expected_config_version: count, expected_agreement_version: count, unmet_reasons: array(reason) };
 export const closure = object({ ...closureFields, closure_id: text, event_id: text, recorded: { const: true }, config_version: maybeCount, agreement_version: maybeCount,
@@ -60,7 +63,7 @@ const requirement = object({ requirement_id: text,
   bound_type_ids: strings, created_in_config_version: count, created_at: text });
 const acceptanceSubject = object({ provider_id: text, subject: object({ kind: text, id: text }) });
 
-export const agreement = object({ version: count, outcome: text, has_minimum_result_agreement: boolean, missing: strings, updated_at: maybeText, updated_by: maybeText });
+export const agreement = object({ version: count, outcome: text, has_minimum_result_agreement: boolean, missing: array(enumeration(goalAgreementMissingParts)), updated_at: maybeText, updated_by: maybeText });
 
 export const goalStateSchema = object({ project_id: text, goal_id: text,
   intent: object({ title: text, why: text, business_logic: text, source_kind: enumeration([...goalIntentSourceKinds, null]) }),
@@ -90,14 +93,16 @@ const systemPayload: ActionSchema = { anyOf: [
   operation("decision_cited", { decision_id: text, scope }),
   operation("agreement_set", { outcome: text, version: count, config_version: count, change }),
   operation("closure_submitted", { ...closureFields, config_version: count, agreement_version: count }),
-  operation("completion_reopened", { requirement_ids: strings, reason: text, previous_work_status: workStatus }),
+  operation("completion_reopened", { cause: enumeration(goalEventReopenCauses), requirement_ids: strings, reason: text, previous_work_status: workStatus }),
   operation("work_resumed", { reason: text, previous_work_status: workStatus }),
   operation("event_owner_continued", { previous_fulfillment: enumeration(["unmet", "satisfied"]), reopened: boolean, previous_work_status: nullable(workStatus) }),
   operation("observation_note", { body: text }), operation("intent_created", { source_kind: enumeration(goalIntentSourceKinds) }),
   operation("input_acknowledged", { reference: acknowledgementReference, treatment: enumeration(goalEventAcknowledgementTreatments),
     note: text, read_cursor: count, by: acknowledgementBy }),
 ] };
-const eventBase = { event_id: text, project_id: text, goal_id: text, title: text, actor_id: text, actor_kind: actorKind, received_at: text,
+// What a record Goals wrote about an operation is called: a code and the one piece of author words it quotes (plugins-10).
+const heading = nullable(object({ code: enumeration(goalEventHeadingCodes), words: text }, ["code"]));
+const eventBase = { event_id: text, project_id: text, goal_id: text, title: text, heading, actor_id: text, actor_kind: actorKind, received_at: text,
   journal_seq: count, config_version: maybeCount };
 export const goalReportEventSchema = object({ ...eventBase, kind: { const: "report" }, type: nullable(eventType), payload: { type: "object", additionalProperties: text } });
 // Always one event object, so tools return it as is rather than under `result`.
@@ -109,7 +114,7 @@ export const goalEventSchema: ActionSchema = { type: "object", anyOf: [
 export const goalEventPageSchema = object({ events: array(goalEventSchema), next_cursor: maybeCount, observed_event_cursor: count });
 const timelineFields = { event_id: text, journal_seq: count, received_at: text, title: text, kind: enumeration(["configuration", "report", "system"]),
   type_id: maybeText, type_name: maybeText, semantic_family: nullable(enumeration(goalEventSemanticFamilies)), actor_id: text, actor_kind: actorKind };
-export const goalTimelineSchema = object({ items: array(object({ ...timelineFields, system_operation: maybeText, lane: enumeration(["result", "decision", "problem", "other"]) },
+export const goalTimelineSchema = object({ items: array(object({ ...timelineFields, heading, system_operation: maybeText, lane: enumeration(["result", "decision", "problem", "other"]) },
   Object.keys(timelineFields))), next_cursor: maybeCount, observed_event_cursor: count });
 export const goalDirectoryItemSchema = object({ goal_id: text, title: text, work_status: workStatus, completion_effect: boolean, can_record: boolean, next_hint: text,
   pending_decision_count: count, blocking_concern_count: count, updated_at: text });

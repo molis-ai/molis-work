@@ -65,7 +65,7 @@ test("SPC-04/ONB-22/23: memory adoption preserves per-plugin inheritance and und
   assert.equal((await read(here)).setting.source, "provider_default");
   assert.deepEqual(await home.invoke(memorySettingActions.write, request), confirmed);
   assert.equal((await read(there)).setting.source, "provider_default", "replaying the original receipt does not overwrite the later default");
-  await assert.rejects(env.host.homeActionClient().invoke({ ...homeCaller, actor_kind: "runtime" }, memorySettingActions.read, { keys: [key] }), { code: "memory.forbidden" });
+  await assert.rejects(env.host.homeActionClient().invoke({ ...homeCaller, principal: { kind: "assistant" } }, memorySettingActions.read, { keys: [key] }), { code: "memory.forbidden" });
 });
 
 test("SPC-04/ONB-28/30: one adoption writes both memory layers and another project can keep the personal default it reused", async t => {
@@ -167,8 +167,7 @@ test("SPC-04/ONB-28/30: one adoption writes both memory layers and another proje
   beforeDispatch.mock.restore();
   await writing.invoke(memorySettingActions.write, { key, layer: "project", expected_revision: (await read(writing)).current.revision,
     request_id: "change-other-layer-during-undo", change: { set: manual } });
-  const conflict = (await writing.invoke(blueprintActions.revert, resume)).undo.steps[0];
-  assert.ok(conflict?.state === "failed" && conflict.error.code === "memory.setting_conflict", "the version conflict remains retryable");
+  // P1-06 / D6: another layer moving the full revision does not reject the untouched personal layer's recovery undo.
   assert.equal((await writing.invoke(blueprintActions.revert, resume)).undo.steps[0]?.state, "restored");
   const restored = await read(writing);
   assert.equal(restored.current.layers?.personal, undefined);
@@ -231,7 +230,7 @@ test("SPC-07/ONB-28/30: " + operation + " keeps a shared personal Memory layer a
   });
   try {
     const cancelled = bindActionClient(originalClient(project.reference), () => ({ ...caller, signal: controller.signal }));
-    await assert.rejects(cancelled.invoke(blueprintActions.apply, first));
+    await assert.rejects(cancelled.invoke(blueprintActions.apply, first), { message: "interrupted after both owners committed" });
   } finally {
     interrupted.mock.restore();
   }
@@ -252,11 +251,8 @@ test("SPC-07/ONB-28/30: " + operation + " keeps a shared personal Memory layer a
   assert.ok(before.layer_revisions?.personal);
   assert.equal(edited.layer_revisions?.personal, before.layer_revisions.personal);
   assert.deepEqual((await read(elsewhere)).value, personal);
-  const platform = await env.host.homePlugins!.ready();
-  const shelf = env.host.homePlugins!.installation(shelfManifest.plugin_uuid);
-  assert.ok(shelf);
-  platform.supervisor.revoke(shelfManifest.plugin_uuid);
-  await platform.runtime.stop(shelf.install_id);
+  await env.host.shelf!.ready();
+  await env.host.shelf!.close();
   const invokeUndo = (requestId: string) => operation === "revert"
     ? person.invoke(blueprintActions.revert, { ...target, request_id: requestId })
     : person.invoke(blueprintActions.remove, { ...target, request_id: requestId });
@@ -283,11 +279,9 @@ test("B38 P1-E2/P1-E4/P2-5: missing apply receipt converges to detached instead 
   const projectA = await env.createProject("Scene A");
   const projectB = await env.createProject("Scene B");
   const callerA = await env.host.localPersonContext(projectA.reference);
-  const callerB = await env.host.localPersonContext(projectB.reference);
-  const homeCaller = await env.host.localPersonContext();
+  await env.host.localPersonContext(projectB.reference);
+  await env.host.localPersonContext();
   const clientA = bindActionClient(env.host.actionClient(projectA.reference), () => callerA);
-  const clientB = bindActionClient(env.host.actionClient(projectB.reference), () => callerB);
-  const home = bindActionClient(env.host.homeActionClient(), () => homeCaller);
 
   async function prepare(client: BoundActionClient, name: string, settings: BlueprintPart[]) {
     const title = { literal: name };
@@ -332,45 +326,53 @@ test("B38 P1-E2/P1-E4/P2-5: missing apply receipt converges to detached instead 
     abortBeforeWrite.mock.restore();
   }
 
-  const platform = await env.host.homePlugins!.ready();
-  const shelfInstall = env.host.homePlugins!.installation(shelfManifest.plugin_uuid)!;
-  platform.supervisor.revoke(shelfManifest.plugin_uuid);
-  await platform.runtime.stop(shelfInstall.install_id);
+  await env.host.shelf!.ready();
+  await env.host.shelf!.close();
   const offlineUndo = await clientA.invoke(blueprintActions.revert, { adoption_id: crashedAdoptionId, request_id: "undo-crashed" });
   assert.equal(offlineUndo.undo.steps[0]?.state, "pending_verification");
 
-  await platform.runtime.start(shelfInstall.install_id);
-  const resumedUndo = await clientA.invoke(blueprintActions.revert, { adoption_id: crashedAdoptionId, request_id: "undo-crashed" });
+  // Shelf is a fixed platform part (S-34, 113-4 ①): it comes back when the Host restarts on the same Home.
+  await env.close();
+  await env.host.close();
+  const resumed = await openTestHome(t, { homeDirectory: env.home });
+  await resumed.host.shelf!.ready();
+  const resumedCallerA = await resumed.host.localPersonContext(projectA.reference);
+  const resumedCallerB = await resumed.host.localPersonContext(projectB.reference);
+  const resumedHomeCaller = await resumed.host.localPersonContext();
+  const resumedClientA = bindActionClient(resumed.host.actionClient(projectA.reference), () => resumedCallerA);
+  const resumedClientB = bindActionClient(resumed.host.actionClient(projectB.reference), () => resumedCallerB);
+  const resumedHome = bindActionClient(resumed.host.homeActionClient(), () => resumedHomeCaller);
+  const resumedUndo = await resumedClientA.invoke(blueprintActions.revert, { adoption_id: crashedAdoptionId, request_id: "undo-crashed" });
   assert.deepEqual(resumedUndo.undo.steps[0], { part_id: "wheel", state: "detached" });
 
   // 2. P1-E4: pure personal setting without layer_revisions (shelf.drop_wheel) adopted in Project A, then manually changed
   //    and re-adopted in Project B must NOT falsely treat stale Project A adoption as shared during Project B undo.
-  const firstWheel = await clientA.invoke(blueprintActions.apply, await prepare(clientA, "Wheel A", [wheelPart]));
+  const firstWheel = await resumedClientA.invoke(blueprintActions.apply, await prepare(resumedClientA, "Wheel A", [wheelPart]));
   assert.equal(firstWheel.steps[0]?.state, "applied");
   const shelfPrefs = shelfManifest.settings_entries!;
-  const rawHome = env.host.homeActionClient();
-  const readWheel = async () => (await rawHome.invoke(homeCaller, shelfPrefs.read, { keys: ["shelf.drop_wheel"] }) as { values: Array<{ revision: string; value?: unknown }> }).values[0]!;
+  const rawHome = resumed.host.homeActionClient();
+  const readWheel = async () => (await rawHome.invoke(resumedHomeCaller, shelfPrefs.read, { keys: ["shelf.drop_wheel"] }) as { values: Array<{ revision: string; value?: unknown }> }).values[0]!;
   const revAfterA = (await readWheel()).revision;
-  await rawHome.invoke(homeCaller, shelfPrefs.write, {
+  await rawHome.invoke(resumedHomeCaller, shelfPrefs.write, {
     key: "shelf.drop_wheel", layer: "personal", change: { set: true }, expected_revision: revAfterA, request_id: "manual-wheel-reset",
   });
-  const secondWheel = await clientB.invoke(blueprintActions.apply, await prepare(clientB, "Wheel B", [wheelPart]));
+  const secondWheel = await resumedClientB.invoke(blueprintActions.apply, await prepare(resumedClientB, "Wheel B", [wheelPart]));
   assert.equal(secondWheel.steps[0]?.state, "applied");
-  const undoB = await clientB.invoke(blueprintActions.revert, { adoption_id: secondWheel.adoption_id, request_id: "undo-wheel-b" });
+  const undoB = await resumedClientB.invoke(blueprintActions.revert, { adoption_id: secondWheel.adoption_id, request_id: "undo-wheel-b" });
   assert.equal(undoB.undo.steps[0]?.state, "restored", "stale Project A adoption must not falsely block Project B undo");
   assert.equal((await readWheel()).value, true);
 
   // 2b. P2-4: legacy SettingPlan JSON lacking `personal_only` (and without layer_revisions) stays fail-safe and retains cross-project shared protection,
   //     while an explicit `personal_only: true` plan without `applied_layer_revision` still detects the stale cross-project revision and restores.
-  const legacyWheelA = await clientA.invoke(blueprintActions.apply, await prepare(clientA, "Legacy Wheel A", [wheelPart]));
+  const legacyWheelA = await resumedClientA.invoke(blueprintActions.apply, await prepare(resumedClientA, "Legacy Wheel A", [wheelPart]));
   assert.equal(legacyWheelA.steps[0]?.state, "applied");
-  await rawHome.invoke(homeCaller, shelfPrefs.write, {
+  await rawHome.invoke(resumedHomeCaller, shelfPrefs.write, {
     key: "shelf.drop_wheel", layer: "personal", change: { set: true }, expected_revision: (await readWheel()).revision, request_id: "manual-wheel-reset-2",
   });
-  const legacyWheelB = await clientB.invoke(blueprintActions.apply, await prepare(clientB, "Legacy Wheel B", [wheelPart]));
+  const legacyWheelB = await resumedClientB.invoke(blueprintActions.apply, await prepare(resumedClientB, "Legacy Wheel B", [wheelPart]));
   assert.equal(legacyWheelB.steps[0]?.state, "applied");
   {
-    const db = new DatabaseSync(homeSqlitePath(env.home, "blueprints"));
+    const db = new DatabaseSync(homeSqlitePath(env.home, "home"));
     try {
       // Simulate legacy stored SettingPlan JSON written before `personal_only` and without `applied_layer_revision`.
       db.prepare("UPDATE adoption_steps SET plan_json = json_remove(plan_json, '$.personal_only', '$.applied_layer_revision') WHERE plan_json IS NOT NULL").run();
@@ -378,7 +380,7 @@ test("B38 P1-E2/P1-E4/P2-5: missing apply receipt converges to detached instead 
       db.close();
     }
   }
-  const undoLegacyB = await clientB.invoke(blueprintActions.revert, { adoption_id: legacyWheelB.adoption_id, request_id: "undo-legacy-wheel-b" });
+  const undoLegacyB = await resumedClientB.invoke(blueprintActions.revert, { adoption_id: legacyWheelB.adoption_id, request_id: "undo-legacy-wheel-b" });
   assert.deepEqual(
     undoLegacyB.undo.steps[0],
     { part_id: "wheel", state: "skipped", reason: "shared" },
@@ -387,7 +389,7 @@ test("B38 P1-E2/P1-E4/P2-5: missing apply receipt converges to detached instead 
 
   // 3. P2-5: personal-layer memory write from Project A stores its receipt under personal profileKey, so replay from Home sees the exact receipt.
   const personalKey = MEMORY_SETTING_KEYS.personal;
-  const beforePersonal = (await home.invoke(memorySettingActions.read, { keys: [personalKey] })).values[0]!;
+  const beforePersonal = (await resumedHome.invoke(memorySettingActions.read, { keys: [personalKey] })).values[0]!;
   assert.equal(beforePersonal.state, "ok");
   const writeReq: SettingsWriteInput = {
     key: personalKey,
@@ -396,7 +398,7 @@ test("B38 P1-E2/P1-E4/P2-5: missing apply receipt converges to detached instead 
     request_id: "personal-receipt-cross-scope",
     change: { set: { ...(beforePersonal.value as Record<string, unknown>), auto: true } },
   };
-  const writtenInProject = await clientA.invoke(memorySettingActions.write, writeReq);
-  const replayedFromHome = await home.invoke(memorySettingActions.write, writeReq);
+  const writtenInProject = await resumedClientA.invoke(memorySettingActions.write, writeReq);
+  const replayedFromHome = await resumedHome.invoke(memorySettingActions.write, writeReq);
   assert.deepEqual(replayedFromHome, writtenInProject, "personal-layer receipt is keyed under personal profile and replayed identically from Home");
 });

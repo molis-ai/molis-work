@@ -2,7 +2,7 @@ import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { Ajv, type AnySchemaObject, type ErrorObject, type ValidateFunction } from "ajv";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
-import { ActionError, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, inputMismatchTextKey, type ActionInputMismatch, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /** A contract's validator. Its schema is known to compile; the validating code is built the first time it validates. */
 export interface ActionValidator {
@@ -63,6 +63,8 @@ export function undeclaredFields(given: unknown, kept: unknown, path = ""): stri
  */
 function declaredShapes(schema: Record<string, unknown>, value: Record<string, unknown>, $schema: unknown): Map<string, unknown> | null {
   if (schema.additionalProperties !== undefined || Object.hasOwn(schema, "patternProperties") || Object.hasOwn(schema, "$ref")) return null;
+  // A condition can depend on a field declared only in the test. Dropping it could flip the branch before validation.
+  if (["if", "dependentSchemas", "dependencies", "unevaluatedProperties"].some(key => Object.hasOwn(schema, key))) return null;
   const shapes = new Map<string, unknown>();
   if (isRecord(schema.properties)) for (const [key, shape] of Object.entries(schema.properties)) shapes.set(key, shape);
   const { anyOf, oneOf } = branchesOf(schema);
@@ -255,10 +257,51 @@ export async function precompileActionSchemas(definitions: readonly { action: { 
 
 export function validateActionValue(validate: ActionValidator, value: unknown, side: "input" | "output", classify?: (errors: readonly ErrorObject[]) => void): void {
   if (validate(value)) return;
-  classify?.(validate.errors ?? []);
+  const errors = validate.errors ?? [];
+  classify?.(errors);
   // Report paths and constraints, never the user's values or credentials.
-  const detail = (validate.errors ?? []).map(e => `${e.instancePath || "/"} ${e.keyword}`).join(", ");
-  throw new ActionError(`actions.${side}_invalid`, `${side === "input" ? "输入" : "结果"}不符合能力合同：${detail}`);
+  const detail = errors.map(e => `${e.instancePath || "/"} ${e.keyword}`).join(", ");
+  // An input is the caller's to fix, so it also names the shared words that say which field and why (a mismatch of the whole input, the
+  // kind's own sentence), and an exit reads those, never this sentence; a result that does not fit is ours.
+  const inputError = side === "input" ? errors.find(row => !GATHERING_KEYWORDS.has(row.keyword)) ?? errors[0] : undefined;
+  const words = side === "input" ? inputMismatchWords(inputError) ?? { text_key: "common.error.invalid" } : undefined;
+  throw new ActionError(`actions.${side}_invalid`, `${side === "input" ? "输入" : "结果"}不符合能力合同：${detail}`, {
+    ...words, ...(inputError ? { details: { instance_path: inputError.instancePath } } : {}),
+  });
+}
+
+/** The rules a person can be told about by name; any other is `other`. */
+const INPUT_MISMATCH_RULES: Readonly<Record<string, ActionInputMismatch>> = {
+  required: "required", dependentRequired: "required", type: "type", maxLength: "too_long", minLength: "too_short", maxItems: "too_many",
+  minItems: "too_few", maximum: "at_most", minimum: "at_least", exclusiveMaximum: "below", exclusiveMinimum: "above", enum: "not_allowed",
+  const: "not_allowed", format: "format", pattern: "format",
+};
+const BOUNDED_RULES: ReadonlySet<ActionInputMismatch> = new Set(["too_long", "too_short", "too_many", "too_few", "at_most", "at_least", "below", "above"]);
+/** Keywords that only gather their branches' errors: a branch's own error says more. */
+const GATHERING_KEYWORDS: ReadonlySet<string> = new Set(["anyOf", "oneOf", "allOf", "not", "if", "then", "else"]);
+
+/**
+ * The shared words for an input that does not fit (batch 113 B-14): the first field that does not fit, by its path in the input, and the
+ * rule it breaks with the schema's bound. A mismatch of the whole input names no field: undefined, and the caller names the kind's own sentence.
+ */
+function inputMismatchWords(error: ErrorObject | undefined): { text_key: string; text_args: Record<string, string | number> } | undefined {
+  if (!error) return undefined;
+  const path = error.instancePath.split("/").slice(1).map(segment => segment.replaceAll("~1", "/").replaceAll("~0", "~"));
+  const named = Object.hasOwn(INPUT_MISMATCH_RULES, error.keyword) ? INPUT_MISMATCH_RULES[error.keyword]! : "other";
+  const { missingProperty, limit } = error.params as { missingProperty?: unknown; limit?: unknown };
+  if (named === "required" && typeof missingProperty === "string") path.push(missingProperty);
+  if (!path.length) return undefined;
+  const bounded = typeof limit === "number" && Number.isFinite(limit);
+  const rule = BOUNDED_RULES.has(named) && !bounded ? "other" : named;
+  return { text_key: inputMismatchTextKey(rule), text_args: { field: path.join(" › "), ...(BOUNDED_RULES.has(rule) ? { limit: limit as number } : {}) } };
+}
+
+/**
+ * Which parts of the schema the last value `validate` checked did not fit, for a record someone else reads later: the schema's own paths
+ * and constraints, never the value's (a key of a record can be what a person typed), so nothing of the value reaches it.
+ */
+export function schemaMismatch(validate: ActionValidator): string[] {
+  return [...new Set((validate.errors ?? []).map(e => `${e.schemaPath} ${e.keyword}`))];
 }
 
 /** Check an input the way the action service does: undeclared fields dropped, then the schema. Answers what the handler would get. */
@@ -307,7 +350,7 @@ function computeSchemaAccepts(target: ActionSchema, source: ActionSchema): boole
   const values = "const" in source ? [source.const] : Array.isArray(source.enum) ? source.enum : undefined;
   if ("const" in target && (!values || values.some(v => !same(v, target.const)))) return false;
   if (Array.isArray(target.enum) && (!values || values.some(v => !(target.enum as unknown[]).some(t => same(v, t))))) return false;
-  if (target.type === "object" && source.type === "object") {
+  if (sourceTypes.includes("object")) {
     const targetProps = record(target.properties), sourceProps = record(source.properties);
     const required = Array.isArray(target.required) ? target.required : [];
     const supplied = Array.isArray(source.required) ? source.required : [];
@@ -317,7 +360,7 @@ function computeSchemaAccepts(target: ActionSchema, source: ActionSchema): boole
     }
     if (isRecord(target.additionalProperties)) return false;
   }
-  if (target.type === "array" && source.type === "array" && target.items !== undefined) {
+  if (sourceTypes.includes("array") && target.items !== undefined) {
     if (!isRecord(target.items) || !isRecord(source.items) || !actionSchemaAccepts(target.items, source.items)) return false;
   }
   return true;

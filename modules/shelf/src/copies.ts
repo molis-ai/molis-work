@@ -1,9 +1,9 @@
 import path from "node:path";
 import type { ShelfItemRecord, ShelfMaterialPorts } from "./contract.js";
 import { publicItem, requireItem, saveCatalog, sha256, type ShelfCatalogAccess } from "./catalog.js";
-import { safeInside, thawTree, within } from "./copy-tree.js";
+import { removeShelfTree, safeInside, safeShelfChild, within } from "./copy-tree.js";
 import { readShelfCopy, shelfErrors } from "./errors.js";
-import { MAX_EDIT_BYTES, isEditableShelfItem, mimeFor, previewFor } from "./item-names.js";
+import { diskName, isEditableShelfItem, mimeFor, previewFor } from "./item-names.js";
 import { assertNotBusy } from "./job-registry.js";
 
 /** What happens to a copy already on the shelf: read it, hide it, register its original, edit it, delete it. */
@@ -30,7 +30,6 @@ export class ShelfCopies {
   async hide(itemId: string): Promise<void> {
     await this.access.update((catalog) => {
       const item = requireItem(catalog, itemId);
-      assertNotBusy(catalog, itemId, this.access.root);
       item.hidden = true;
     });
   }
@@ -55,19 +54,30 @@ export class ShelfCopies {
       const catalog = this.access.from(writer);
       const item = requireItem(catalog, itemId);
       assertNotBusy(catalog, item.item_id, this.access.root);
+      const itemDir = safeShelfChild("files", item.item_id);
       const copyDir = item.relative_path ? safeInside("files", path.posix.dirname(item.relative_path)) : null;
-      const jobDir = item.job_id ? safeInside("jobs", `jobs/${item.job_id}`) : null;
+      const relatedJobIds = new Set<string>();
+      if (item.job_id) relatedJobIds.add(item.job_id);
+      for (const job of catalog.jobs) {
+        if (job.item_id === item.item_id || job.item_ids.includes(item.item_id) || job.result_item_id === item.item_id) {
+          relatedJobIds.add(job.job_id);
+        }
+      }
+      const jobDirs = [...relatedJobIds].map((jobId) => safeShelfChild("jobs", jobId));
       catalog.items = catalog.items.filter((entry) => entry.item_id !== itemId);
       saveCatalog(writer, catalog);
-      if (copyDir) writer.removeTree(copyDir);
-      if (jobDir && writer.stat(jobDir)) {
-        thawTree(writer, jobDir);
-        writer.removeTree(jobDir);
+      removeShelfTree(writer, itemDir);
+      if (copyDir && copyDir !== itemDir && !copyDir.startsWith(`${itemDir}/`)) {
+        removeShelfTree(writer, copyDir);
       }
+      for (const jobDir of jobDirs) {
+        removeShelfTree(writer, jobDir);
+      }
+      this.access.collectLocal(writer);
     });
   }
 
-  async writeCopy(itemId: string, text: string, expectedContentHash: string): Promise<ShelfItemRecord> {
+  async writeCopy(itemId: string, text: string, expectedContentHash?: string): Promise<ShelfItemRecord> {
     return this.files.write((writer) => {
       const catalog = this.access.from(writer);
       const item = requireItem(catalog, itemId);
@@ -75,15 +85,16 @@ export class ShelfCopies {
       if (!isEditableShelfItem(item)) throw shelfErrors.not_text("这份材料不能编辑");
       if (text.includes("\0")) throw shelfErrors.not_text("这份材料不能编辑");
       const bytes = Buffer.from(text, "utf8");
-      if (bytes.byteLength > MAX_EDIT_BYTES) throw shelfErrors.too_large("文件超过 512 KB");
       if (!item.relative_path) throw shelfErrors.missing_output("这次没有生成文件");
-      if (!/^[a-f0-9]{64}$/.test(expectedContentHash) || sha256(readShelfCopy(writer,item.relative_path))!==expectedContentHash)throw shelfErrors.conflict('副本已变化，请保留输入并重新读取后编辑');
-      const digest=sha256(bytes),relative=`files/${item.item_id}/versions/${digest}/${item.name}`;
+      // Single-user local edit applies directly (LWW; previous immutable bytes remain on disk under `versions/<hash>`).
+      // Storage/sync multi-device concurrency (`S-139` / `C-12`) stays guarded by atomic `compareAndSet` in `saveCatalog`.
+      const digest=sha256(bytes),relative=`files/${item.item_id}/versions/${digest}/${diskName(item.name)}`;
+      if (expectedContentHash && digest === expectedContentHash) return publicItem(item);
       if(writer.stat(relative)){if(sha256(readShelfCopy(writer,relative))!==digest)throw shelfErrors.invalid_file('已有副本字节不符');}
       else {writer.mkdir(path.posix.dirname(relative));writer.writeFile(relative,bytes,'create');}
       item.relative_path=relative;item.copy_hash=digest;
       item.size_bytes = bytes.byteLength;
-      item.preview_text = previewFor(item.kind, bytes);
+      item.preview_text = item.sensitive ? null : previewFor(item.kind, bytes);
       saveCatalog(writer, catalog);
       return publicItem(item);
     });

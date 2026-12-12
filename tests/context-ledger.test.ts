@@ -4,11 +4,11 @@ import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import type { ContextAccess, ContextLedgerApi, ObjectRef } from "@molis-ai/molis-work-contracts/modules/context-ledger";
-import { createContextLedger, relationEdgesReplicationDefinition } from "@molis-ai/molis-work-module-context-ledger";
-import { feedOwnedAttention } from "@molis-ai/molis-work-plugin-feed";
+import { createContextLedger, createContextLedgerSchema, relationEdgesReplicationDefinition } from "@molis-ai/molis-work-module-context-ledger";
+import { ATTENTION_TABLE_SQL } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { FEED_ITEMS_SCHEMA_SQL, fromProjectConnection, FeedModule } from "@molis-ai/molis-work-plugin-feed/store";
-import { ATTENTION_SCHEMA_SQL, AttentionModule } from "@molis-ai/molis-work-module-attention-resumption";
 import { feedLedgerKey, feedLedgerPort } from "./fixtures/feed-ledger.js";
+import { ownedFeedPartitionAttention } from "./fixtures/feed-assembly.js";
 
 const access: ContextAccess = { actor_id: "alice", scope: { kind: "personal", id: "project-a" } };
 const reference = (module: ObjectRef["module"], id: string, version: number | null = null): ObjectRef =>
@@ -17,17 +17,45 @@ const reference = (module: ObjectRef["module"], id: string, version: number | nu
 const pluginObject = (plugin: "goals" | "feed", object_type: string, id: string): ObjectRef =>
   ({ module: "plugins", plugin_id: plugin === "goals" ? "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" : "04e96c4f-993a-405f-8b01-d65d1b47ef51", object_type, id, version: null, scope: access.scope });
 
+test("listing a target uses its index and returns only matching current edges in key order", t => {
+  const db = openTestSqlite(":memory:");
+  t.after(() => db.close());
+  createContextLedgerSchema(db);
+  const ledger = createContextLedger(db, { authorize: () => true });
+  const target = reference("projects", "p");
+  for (const [key, to] of [["z", target], ["a", target], ["removed", target], ["away", reference("projects", "q")]] as const) {
+    ledger.commands.put(access, { key, type: "placement.used_in", source: pluginObject("feed", "item", key), target: to, cause: "test" });
+  }
+  ledger.commands.remove(access, "removed", "test");
+  const prepare = db.prepare.bind(db);
+  const plans: string[] = [];
+  t.mock.method(db, "prepare", (sql: string) => {
+    const statement = prepare(sql);
+    const all = statement.all.bind(statement);
+    return { ...statement, all(...args: Parameters<typeof all>) {
+      const plan = prepare("EXPLAIN QUERY PLAN " + sql).all(...args) as { detail: string }[];
+      plans.push(...plan.map(row => row.detail));
+      return all(...args);
+    } };
+  });
+  assert.deepEqual(ledger.query.list(access, { type: "placement.used_in", target }).map(edge => edge.key), ["a", "z"]);
+  assert.ok(plans.some(step => step.includes("USING INDEX context_edges_target_idx")), plans.join("\n"));
+});
+
 test("Ledger retains exact reference revisions, idempotent replay, removal and scope isolation", () => {
   const db = openTestSqlite(":memory:");
   try {
+    createContextLedgerSchema(db);
     const ledger = createContextLedger(db, { authorize: (request) => request.actor_id === "alice" });
+    // A version of a 成果 is named by its UUID alone.
+    const second = "6f0c6b5e-3f43-4a53-8f1c-0f7f5d1c2a02", third = "6f0c6b5e-3f43-4a53-8f1c-0f7f5d1c2a03";
     const input = { key: "output", type: "goal.output", source: pluginObject("goals", "goal", "goal-1"),
-      target: reference("artifacts", "artifact-1", 2), cause: "published" };
+      target: reference("artifacts", second), cause: "published" };
     const first = ledger.commands.put(access, input);
     assert.equal(first.revision, 1);
     assert.deepEqual(ledger.commands.put(access, input), first);
-    assert.equal(ledger.commands.put(access, { ...input, target: reference("artifacts", "artifact-1", 3) }).revision, 2);
-    assert.deepEqual(ledger.query.history(access, "output").map((item) => item.target.version), [2, 3]);
+    assert.equal(ledger.commands.put(access, { ...input, target: reference("artifacts", third) }).revision, 2);
+    assert.deepEqual(ledger.query.history(access, "output").map((item) => item.target.id), [second, third]);
     assert.deepEqual(ledger.query.list({ ...access, scope: { kind: "personal", id: "project-b" } }), []);
     // R4A2-01: foreign actors cannot access the owner partition; no relation is committed.
     assert.throws(() => ledger.query.list({ ...access, actor_id: "bob" }), (error: unknown) => {
@@ -44,13 +72,16 @@ test("Ledger retains exact reference revisions, idempotent replay, removal and s
     assert.throws(() => ledger.commands.remove({ ...access, actor_id: "bob" }, "output", "denied"), { code: "context_ledger.access_denied" });
     assert.equal(ledger.query.history(access, "output").length, 2);
     assert.throws(() => ledger.commands.put(access, { ...input, target: { ...input.target, scope: { kind: "team_project", id: "project-a" } } }), { code: "context_ledger.scope_mismatch" });
-    assert.throws(() => ledger.commands.put(access, { ...input, target: reference("artifacts", "artifact-1") }), { code: "context_ledger.invalid_reference" });
+    for (const target of [reference("artifacts", "artifact-1"), reference("artifacts", second, 2)]) {
+      assert.throws(() => ledger.commands.put(access, { ...input, target }), { code: "context_ledger.invalid_reference" });
+    }
     assert.throws(() => ledger.commands.put(access, { ...input, source: pluginObject("goals", "goal", "other") }), { code: "context_ledger.key_conflict" });
     assert.equal(ledger.commands.remove(access, "output", "removed")?.revision, 3);
     assert.equal(ledger.commands.remove(access, "output", "retry")?.revision, 3);
     assert.equal(ledger.query.get(access, "output"), null);
     assert.deepEqual(ledger.query.list(access), []);
     assert.equal(ledger.commands.put(access, input).revision, 4);
+    createContextLedgerSchema(db);
     const restarted = createContextLedger(db, { authorize: () => true });
     assert.deepEqual(restarted.query.history(access, "output").map((item) => [item.revision, item.state]),
       [[1, "active"], [2, "active"], [3, "removed"], [4, "active"]]);
@@ -60,6 +91,7 @@ test("Ledger retains exact reference revisions, idempotent replay, removal and s
 test("Ledger keeps a reference to an input an agent run holds as given, without reading it (RCPT-390)", () => {
   const db = openTestSqlite(":memory:");
   try {
+    createContextLedgerSchema(db);
     const ledger = createContextLedger(db, { authorize: (request) => request.actor_id === "alice" });
     const input: ObjectRef = { ...reference("agent-host", "sess-1/inp-2"), object_type: "agent_input", project_id: "project-a" };
     const proposal = { key: "goal.conversation_input.proposal:goal-1:sess-1/inp-2", type: "goal.conversation_input.proposal",
@@ -77,6 +109,7 @@ test("Ledger keeps a reference to an input an agent run holds as given, without 
 test("SCS-17 the Ledger batch returns only active edges between exact candidates in the authorized scope", () => {
   const db = openTestSqlite(":memory:");
   try {
+    createContextLedgerSchema(db);
     const ledger = createContextLedger(db, { authorize: request => request.actor_id === access.actor_id && request.scope.id === access.scope.id });
     const source = { ...reference("plugins", "same"), object_type: "note", project_id: "project-a" };
     const target = { ...reference("plugins", "same"), object_type: "document", project_id: "project-a" };
@@ -102,17 +135,18 @@ function feedHarness() {
   // A Feed library holds one project (batch 109-1): another project's items live in its own library, so isolation is the library's, not a column's.
   // Feed's tables are its declaration's (FI-5): the platform makes them when it opens a library, and Feed's store does not.
   db.exec(FEED_ITEMS_SCHEMA_SQL);
+  createContextLedgerSchema(db);
   const ledger = createContextLedger(db, { authorize: (request) => request.scope.kind === "personal" });
   let feed: FeedModule;
   let fail = false;
-  db.exec(ATTENTION_SCHEMA_SQL);
-  const attention = new AttentionModule(db, { exists: (_projectId, _type, itemId) => feed.query.exists(itemId) });
+  db.exec(ATTENTION_TABLE_SQL);
+  const attention = ownedFeedPartitionAttention(db);
   const open = (api: ContextLedgerApi = ledger, observe?: (sql: string, count: number) => void) => {
     const sql = fromProjectConnection(db);
     const measured = { ...sql, all: <Row = Record<string, unknown>>(query: string, ...params: unknown[]): Row[] => {
       const rows = sql.all<Row>(query, ...params); observe?.(query, rows.length); return rows;
     } };
-    feed = new FeedModule(measured, feedOwnedAttention(attention), { ledger: feedLedgerPort(api), eventSink: () => { if (fail) throw new Error("event failed"); } });
+    feed = new FeedModule(measured, attention, { ledger: feedLedgerPort(api), eventSink: () => { if (fail) throw new Error("event failed"); } });
     return feed;
   };
   const ingest = (id: string) => feed.commands.ingest({ project_id: "project-a", source_id: "source-a",
@@ -168,6 +202,7 @@ test("Feed link and Attention changes roll back with Ledger when event persisten
 test("D0195: exact-key ledger batches are bounded, isolated and preserve removals", () => {
   const db = openTestSqlite(":memory:");
   try {
+    createContextLedgerSchema(db);
     const ledger = createContextLedger(db, { authorize: request => request.actor_id === "alice" });
     for (let n = 0; n < 205; n++) ledger.commands.put(access, { key: `edge-${n}`, type: "feed.goal", source: pluginObject("feed", "feed_item", `item-${n}`), target: pluginObject("goals", "goal", `goal-${n}`), cause: "test" });
     const keys = Array.from({ length: 200 }, (_, n) => `edge-${n}`);
@@ -209,7 +244,16 @@ test("D0195: Feed pages fetch only the materials they show and one exact-key led
     assert.deepEqual(reads.filter(read => read.sql.includes("FROM feed_items")).map(read => read.count), [200, 200, 5]);
     assert.deepEqual(reads.filter(read => read.sql.includes("FROM feed_materials")), [], "FBR-02 list queries never load materials");
     reads.length = 0; batches.length = 0;
-    assert.equal(feed.query.list("project-a", { limit: 10_000, offset: 0 }).length, 200, "oversized requests cannot bypass the page cap");
+    assert.equal(feed.query.list("project-a", { limit: 10_000, offset: 0 }).length, 405, "the caller's page size is kept: nothing cuts a read at 200");
+    const walkedItems: string[] = [];
+    for (let cursor: string | null = null;;) {
+      const page = feed.query.list("project-a", { limit: 200, offset: 0, sort: "id", cursor });
+      walkedItems.push(...page.map(item => item.item_id));
+      if (page.length < 200) break;
+      const tail = page.at(-1)!.item_id;
+      cursor = JSON.stringify([tail, tail]);
+    }
+    assert.equal(new Set(walkedItems).size, 405, "a cursor walk reads past 200 and reaches every item once");
     reads.length = 0; batches.length = 0;
     assert.deepEqual(feed.query.list("project-a", { limit: 200, offset: 405 }), []);
     assert.deepEqual(batches, [], "empty pages do not scan the relationship ledger");
@@ -223,8 +267,15 @@ test("D0195: Feed pages fetch only the materials they show and one exact-key led
     assert.equal(reads.filter(read => read.sql.includes("FROM feed_materials")).length, 0);
     assert.ok(reads.filter(read => read.sql.includes("FROM feed_items")).every(read => !read.sql.includes("SELECT *")));
     // FBR-03: every material remains accessible through bounded pages and the exact detail reader.
-    assert.deepEqual([0, 200, 400].map(offset => feed.query.materials("project-a", target.item_id, offset, 200).length), [200, 200, 6]);
-    assert.equal(feed.query.get("project-a", target.item_id, { offset: 400, limit: 200 }).materials.length, 6);
+    const walkedMaterials: string[][] = [];
+    for (let cursor: string | null = null;;) {
+      const batch = feed.query.materials("project-a", target.item_id, cursor, 200);
+      if (!batch.length) break;
+      walkedMaterials.push(batch.map(material => material.material_id));
+      cursor = batch.at(-1)!.material_id;
+    }
+    assert.deepEqual(walkedMaterials.map(batch => batch.length), [200, 200, 6]);
+    assert.equal(feed.query.get("project-a", target.item_id, { cursor: walkedMaterials[1]!.at(-1)!, limit: 200 }).materials.length, 6);
     // D0195: full-content callers keep every material; no SQL result exceeds the page bound.
     reads.length = 0;
     assert.equal(feed.query.get("project-a", target.item_id).materials.length, 406);
@@ -247,6 +298,7 @@ test("D0195: Feed pages fetch only the materials they show and one exact-key led
 test("F-modules-server-11 remove rejects blank key/cause and relationEdges replication validates agent-host, JSON, state, timestamp and source invariance", () => {
   const db = openTestSqlite(":memory:");
   try {
+    createContextLedgerSchema(db);
     const ledger = createContextLedger(db, { authorize: () => true });
     ledger.commands.put(access, {
       key: "agent-edge", type: "goal.conversation_input.proposal",

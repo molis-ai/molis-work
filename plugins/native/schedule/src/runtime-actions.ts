@@ -12,12 +12,11 @@ import { createScheduledOperationManagement } from "./operation-management.js";
 import { scheduleErrors } from "./error.js";
 import type { scheduleRuntimeDatabase } from "./runtime-database.js";
 import { scheduleInstallations } from "./runtime-installations.js";
-import { scheduleTaskReads, type ScheduleTaskGrants } from "./task-grants.js";
 import { createScheduleRunsHandlers } from "./missed-runs.js";
 
 export type ScheduleRuntime = ReturnType<typeof scheduleRuntimeDatabase>;
 
-export async function scheduleRuntimeActions(projectId: string, services: PluginHostServices, runtime: ScheduleRuntime, grants: ScheduleTaskGrants,
+export async function scheduleRuntimeActions(projectId: string, services: PluginHostServices, runtime: ScheduleRuntime,
   caller: ActionExecutionContext, capabilityId: string): Promise<ActionHandlerBinding[]> {
   const { db, schedule } = runtime, installations = services.installations!;
   const listedOperations = capabilityId === scheduleActions.list.capability_id ? listScheduledOperations(db) : undefined;
@@ -29,13 +28,14 @@ export async function scheduleRuntimeActions(projectId: string, services: Plugin
   };
   let owners = await readOwners();
   // Discovery can yield before the transaction. If it described a previous install, roll back and read the new one's own actions.
-  const rediscover = Symbol();
-  const refresh = capabilityId === scheduleActions.recoverOperation.capability_id ? () => { throw rediscover; } : undefined;
+  // Use a unique ActionError token rather than a Symbol so the rollback sentinel survives ExtensionHost transaction IPC cleanly.
+  const rediscover = `schedule.rediscover:${Math.random().toString(36).slice(2)}:${Date.now()}`;
+  const refresh = capabilityId === scheduleActions.recoverOperation.capability_id ? () => { throw new ActionError("actions.provider_changed", rediscover); } : undefined;
   const write = async <T>(context: ActionExecutionContext, operation: () => T) => {
     for (;;) {
       try { return await runtime.write(context.beforeEffect, operation); }
       catch (error) {
-        if (error !== rediscover) throw error;
+        if (!(error instanceof ActionError) || error.code !== "actions.provider_changed" || error.message !== rediscover) throw error;
         owners = await readOwners();
       }
     }
@@ -44,7 +44,7 @@ export async function scheduleRuntimeActions(projectId: string, services: Plugin
   const reminders = createScheduleReminders({ db, projectId, schedule, describe: identity => {
     const current = owners.reminder(identity.pluginId);
     if (!current || current.installation_id !== identity.installationId) throw scheduleErrors.job_invalid("提醒的插件安装当前没有运行", undefined, { key: "schedule.error.reminder-plugin-not-running" });
-    return { title: current.title, link: link(identity.pluginId), generation: current.generation };
+    return { title: current.title, link: link(identity.pluginId) };
   } });
   const operations = createScheduledOperations({ db, projectId, schedule, describe: identity => {
     const current = owners.operation(identity.pluginId); return current?.installationId === identity.installationId ? current : null;
@@ -54,16 +54,14 @@ export async function scheduleRuntimeActions(projectId: string, services: Plugin
     operations: createScheduledOperationManagement({ db, schedule, listedOperations,
       currentInstallation: id => owners.operation(id, refresh) }),
     readiness: async () => {
-      // A round runs in the project's output (SSC-17). A project without directory services is not ready; refused or failed reads remain errors.
+      // A round runs in the project's default directory (SSC-17). A project without directory services is not ready; refused or failed reads remain errors.
       const directories = await services.actions!.invoke(projectDirectoryActions.get, {}).catch(error => {
         if (error instanceof ActionError && error.code === "actions.dependency_missing") return null;
         throw error;
       });
-      const workspace = directories?.directories.find(item => item.roles.includes("output")) ?? null;
+      const workspace = directories?.directories.find(item => item.default) ?? null;
       return { model: services.model?.availability().available === true, workspace: workspace?.realpath_verified === true };
     },
-    archived: taskId => grants.archived(taskId),
-    taskReads: async () => scheduleTaskReads(await grants.list()),
   });
   const pluginId = (installId: string) => services.installations!.get(installId)?.plugin_id ?? null;
   const operationHandlers = createScheduledOperationActionHandlers(projectId, { ...operations, pluginId }, write);
@@ -74,7 +72,7 @@ export async function scheduleRuntimeActions(projectId: string, services: Plugin
     const input = given as ScheduledOperationInput, pluginId = context.plugin_install_id ? services.installations!.get(context.plugin_install_id)?.plugin_id ?? "" : "";
     const target = owners.operations(pluginId).get(input.operation);
     if (!target || owners.current(pluginId)?.install_id !== context.plugin_install_id) throw new ActionError("actions.forbidden", "定时操作必须属于调用的插件安装");
-    await services.actions!.dependencies!.check({ capability_id: target.capability_id, version: target.version, provider_id: target.provider.provider_id }, input.input ?? {});
+    await services.actions!.dependencies!.check({ capability_id: target.capability_id, provider_id: target.provider.provider_id }, input.input ?? {});
     await caller.beforeEffect();
     return original(context, input);
   };

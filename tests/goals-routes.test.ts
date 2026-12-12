@@ -92,20 +92,28 @@ test("PG094-09: each plugin-prefix path reaches the route the Manifest declares 
   assert.throws(() => at("GET", "/goals/%E0%A4%A/event-state"), URIError);
 });
 
-test("PG094-09: a Goals binding answers refusals with the shared error body and the status of its kind", async () => {
-  const { ports, invocations } = stubPorts({ "goals.history.read": null });
-  const refused = await binding("goals.create", ports).handle(request("POST", {}, { title: "目标", owner: "someone" }));
-  assert.equal(refused.status, 400);
-  assert.equal((refused.body as { code?: string }).code, "actions.input_invalid");
+test("PG094-09: a Goals binding answers refusals with the shared error body and ignores undeclared extra fields (plugins-14)", async () => {
+  const { ports, invocations } = stubPorts({
+    "goals.history.read": null,
+    "goals.create": { goal: { goal_id: "g-1", project_id: "p", title: "目标", outcome: "" }, observed_event_cursor: 1, replayed: false },
+    "goals.note": { event_id: "e-1" },
+  });
+  // Required-field refusal still returns 400.
+  const blankTitle = await binding("goals.create", ports).handle(request("POST", {}, { title: "   " }));
+  assert.equal(blankTitle.status, 400);
+  assert.equal((blankTitle.body as { code?: string }).code, "actions.input_invalid");
+  // Extra unknown fields on goals.create and goals.event-note are ignored (stripped before invoking action).
+  const createdWithExtra = await binding("goals.create", ports).handle(request("POST", {}, { title: "目标", owner: "someone" }));
+  assert.equal(createdWithExtra.status, 201);
 
   const missing = await binding("goals.history-read", ports).handle(request("GET", { goalId: "goal-1", itemId: "h-1" }));
   assert.deepEqual(missing, { status: 404, body: { error: "历史记录不存在", code: "goals.event.not_found" } });
 
-  const unexpected = await binding("goals.event-note", ports).handle(request("POST", { goalId: "goal-1" }, { body: "便笺", extra: 1 }));
-  assert.equal((unexpected.body as { code?: string }).code, "goals.event_http.unexpected_field");
+  const noteWithExtra = await binding("goals.event-note", ports).handle(request("POST", { goalId: "goal-1" }, { body: "便笺", extra: 1 }));
+  assert.equal(noteWithExtra.status, 200);
   const closing = await binding("goals.event-close", ports).handle(request("POST", { goalId: "goal-1" }, { kind: "pause" }));
   assert.equal((closing.body as { code?: string }).code, "goals.event_closure.invalid_kind");
-  assert.deepEqual(invocations.map((call) => call.capability_id), ["goals.history.read"]);
+  assert.deepEqual(invocations.map((call) => call.capability_id), ["goals.create", "goals.history.read", "goals.note"]);
 });
 
 test("PG094-09: a Goals write reads its path parameter and its retry key from the body", async () => {
@@ -145,14 +153,12 @@ test("the closure form can request the remaining candidates independently of the
   assert.deepEqual(result.body, { items: [choice], next_cursor: null });
 });
 
-// T-233 / RAC-2210 to RAC-2212: a new Goal's title is at most 120 characters and its outcome, why and business_logic at most
-// 4000. A character may take two UTF-16 units (an emoji does), so these bounds are counted in characters, not in units. The route
-// is the only place that bounds them: the `goals.create` action's schema sets no length on the title or on the three texts.
+// Decision 91: a new Goal's title, outcome, why and business_logic reach `goals.create` exactly as typed (only the edges are trimmed),
+// however long and however many UTF-16 units their characters take; the route bounds none of them.
 const PAIR = "\u{1F600}"; // one character, two UTF-16 units (U+D83D U+DE00)
 type CreateField = "title" | "outcome" | "why" | "business_logic";
-const CREATE_BOUND: Record<CreateField, number> = { title: 120, outcome: 4000, why: 4000, business_logic: 4000 };
 
-/** What `goals.create` answers once a request gets through the route's bound. */
+/** What `goals.create` answers once a request gets through the route. */
 const createdGoal = { goal: { goal_id: "goal-1", project_id: "project-1", title: "目标", outcome: "" }, replayed: false, observed_event_cursor: 1 };
 
 /** Sends one create request through the route, with `field` set to `text`, and gives the answer and what reached `goals.create`. */
@@ -162,70 +168,17 @@ async function createRequest(field: CreateField, text: string) {
   return { response, invocations };
 }
 
-test("RAC-2210: a title of 120 characters and an outcome, why or business_logic of 4000 are kept whole, however many units they take", async () => {
+test("RAC-2210: a create form's title and texts reach goals.create whole, however long", async () => {
   for (const { field, text } of [
-    { field: "title" as const, text: PAIR.repeat(120) }, // 240 units, 120 characters
-    { field: "title" as const, text: `${"a".repeat(119)}${PAIR}` }, // 121 units, 120 characters
-    { field: "outcome" as const, text: PAIR.repeat(4000) }, // 8000 units, 4000 characters
-    { field: "outcome" as const, text: `${"a".repeat(3999)}${PAIR}` }, // 4001 units, 4000 characters
-    { field: "why" as const, text: PAIR.repeat(4000) },
-    { field: "business_logic" as const, text: PAIR.repeat(4000) },
+    { field: "title" as const, text: "发布 v2 😀" },
+    { field: "title" as const, text: `${"长标题".repeat(400)}${PAIR}` }, // far beyond the old 120-character bound
+    { field: "outcome" as const, text: `第一行 ${PAIR}\n第二行\n${"b".repeat(20_000)}` }, // multi-line, far beyond the old 4000
+    { field: "why" as const, text: PAIR.repeat(9000) },
+    { field: "business_logic" as const, text: `${"x".repeat(12_000)}${PAIR}` },
   ]) {
     const { response, invocations } = await createRequest(field, text);
     assert.equal(response.status, 201, `${field} of ${[...text].length} characters is accepted`);
     assert.equal(invocations.length, 1, "the goals.create action is dispatched once");
-    const dispatched = invocations[0];
-    assert.ok(dispatched, "the dispatch is there");
-    assert.equal((dispatched.input as Record<string, unknown>)[field], text, "the whole text reaches goals.create");
-  }
-  for (const { field, text } of [
-    { field: "title" as const, text: "a".repeat(120) },
-    { field: "outcome" as const, text: "a".repeat(4000) },
-  ]) {
-    const { response } = await createRequest(field, text);
-    assert.equal(response.status, 201, `${field} of ${text.length} one-unit characters is still accepted`);
-  }
-});
-
-test("RAC-2211: one character over the bound is still refused, with the same 「内容过长」 message", async () => {
-  for (const { field, text } of [
-    { field: "title" as const, text: PAIR.repeat(121) }, // 242 units, 121 characters
-    { field: "title" as const, text: `${"a".repeat(120)}${PAIR}` }, // 122 units, 121 characters
-    { field: "outcome" as const, text: PAIR.repeat(4001) }, // 8002 units, 4001 characters
-    { field: "outcome" as const, text: `${"a".repeat(4000)}${PAIR}` }, // 4002 units, 4001 characters
-  ]) {
-    const { response, invocations } = await createRequest(field, text);
-    assert.equal(response.status, 400, `${field} of ${[...text].length} characters is refused`);
-    assert.deepEqual(response.body, { error: `${field} 内容过长`, code: "actions.input_invalid" }, "the message still names the field");
-    assert.equal(invocations.length, 0, "nothing reaches goals.create");
-  }
-});
-
-/** `createRequest` with the string iterator wrapped: counts the strings longer than `over` units that anything spreads. */
-async function createSpreading(field: CreateField, text: string, over: number) {
-  const original = String.prototype[Symbol.iterator];
-  let spread = 0;
-  String.prototype[Symbol.iterator] = function (this: string) {
-    if (String(this).length > over) spread += 1;
-    return original.call(this);
-  };
-  try {
-    return { ...(await createRequest(field, text)), spread };
-  } finally {
-    String.prototype[Symbol.iterator] = original;
-  }
-}
-
-test("RAC-2212: a text of more than twice the bound in units is refused without being spread", async () => {
-  // Anything over twice the bound in units is over it in characters whatever it holds, so a shorter one is all that gets counted.
-  for (const { field, text } of [
-    { field: "title" as const, text: "a".repeat(241) },
-    { field: "outcome" as const, text: "a".repeat(8001) },
-    { field: "outcome" as const, text: PAIR.repeat(4001) }, // 8002 units
-  ]) {
-    const { response, invocations, spread } = await createSpreading(field, text, CREATE_BOUND[field] * 2);
-    assert.equal(response.status, 400, `${field} of ${text.length} units is refused`);
-    assert.equal(spread, 0, "the long text is not spread or iterated");
-    assert.equal(invocations.length, 0, "nothing reaches goals.create");
+    assert.equal((invocations[0]!.input as Record<string, unknown>)[field], text, "the whole text reaches goals.create");
   }
 });

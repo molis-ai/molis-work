@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { memoryServiceHome } from "./fixtures/memory-service-home.js";
@@ -89,13 +90,13 @@ test("memories limited to a plugin, an object kind or a Goal come only where tha
   const at = (situation: object) => service.recall(work(null), { query: "金额 描述 进展 风险 周报", situation } as never).then(result => texts(result.items));
   assert.deepEqual(await at({}), ["周报先写风险"], "no plugin, object or Goal: only the unlimited one");
   assert.deepEqual(await at({ plugin_id: "tables" }), ["周报先写风险", "表格插件里金额保留两位小数"]);
-  assert.deepEqual(await at({ plugin_id: "pages" }), ["周报先写风险"], "another plugin never gets it");
+  assert.deepEqual(await at({ plugin_id: builtinPluginUuid("pages") }), ["周报先写风险"], "another plugin never gets it");
   assert.deepEqual(await at({ object_kind: "goal", objects: [{ plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", kind: "goal", id: "goal-other" }] }), ["周报先写风险", "改 Goal 的描述时保留原来的量化指标"]);
   assert.deepEqual(await at({ object_kind: "goal", objects: [{ plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", kind: "goal", id: "goal-launch" }] }), ["发布里程碑这个 Goal 用英文写进展", "周报先写风险", "改 Goal 的描述时保留原来的量化指标"]);
 
   // A plugin keeps its own memories (namespace = its identity from the Host); only it reads them.
   const tables: MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-q4", consumer: "plugin", plugin_id: "tables" };
-  const pages: MemoryCaller = { ...tables, plugin_id: "pages" };
+  const pages: MemoryCaller = { ...tables, plugin_id: builtinPluginUuid("pages") };
   const own = await service.write(tables, { scope: "project", text: "上次导出用的是 CSV 格式", kind: "preference" });
   assert.equal(own.outcome, "written");
   assert.equal(own.memory!.source, "plugin");
@@ -127,16 +128,16 @@ test("memories limited to a plugin, an object kind or a Goal come only where tha
 
 test("only owner-bound learning commands are offered to plugins; personal preference reads are listed as unavailable", { timeout: 60_000 }, async t => {
   // A plugin that declares and holds every memory permission, started by the Host: the call context it presents carries the caller the Host issued it.
-  const tables = callerPlugin("memorytables", "project", Object.fromEntries(MEMORY_PERMISSIONS.map(permission => [permission, true])));
+  const tables = callerPlugin("memorytables", Object.fromEntries(MEMORY_PERMISSIONS.map(permission => [permission, true])));
   const f = await serveHomeRuntime(t, { pluginFixtures: { project: [tables.definition] } });
   const project = await f.project("Memory plugin actions"), host = f.host, reference = project.reference, client = host.actionClient(reference);
   const plugin: ActionCallContext = await projectPluginCaller(host, reference, tables, [...MEMORY_PERMISSIONS]);
   const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...MEMORY_PERMISSIONS] };
-  const agent: ActionCallContext = { actor_id: "agent:coding-1", actor_kind: "runtime", project_id: project.project_id, audience: "agent", principal: { kind: "assistant" }, permissions: [...MEMORY_PERMISSIONS] };
+  const agent: ActionCallContext = { actor_id: "agent:coding-1", project_id: project.project_id, audience: "agent", principal: { kind: "assistant" }, permissions: [...MEMORY_PERMISSIONS] };
   const ofMemory = (views: readonly { provider: { provider_id: string }; capability_id: string }[]) => views.filter(view => view.provider.provider_id === MEMORY_PROVIDER_ID).map(view => view.capability_id).sort();
 
   // The ordinary memory actions still have no plugin audience; the two C2 source-owner commands are separate.
-  for (const action of [memoryActions.recall, memoryActions.list, memoryActions.write]) {
+  for (const action of [memoryActions.recall, memoryActions.list, memoryActions.write, memoryActions.erase]) {
     assert.equal(action.action.audiences.includes("plugin" as never), false, action.capability_id);
     assert.equal(action.action.plugin, false, action.capability_id);
   }
@@ -158,13 +159,13 @@ test("only owner-bound learning commands are offered to plugins; personal prefer
 
   // A call from a plugin is refused whatever the permission it holds, and nothing was kept.
   const asPerson = bindActionClient(client, () => person);
-  const call = (action: { capability_id: string; version: number }, input: unknown) => client.invoke(plugin, { capability_id: action.capability_id, version: action.version, provider_id: MEMORY_PROVIDER_ID }, input);
+  const call = (action: { capability_id: string }, input: unknown) => client.invoke(plugin, { capability_id: action.capability_id, provider_id: MEMORY_PROVIDER_ID }, input);
   const forbidden = { code: "actions.forbidden" };
   await assert.rejects(call(memoryActions.write, { scope: "personal", text: "表格默认按日期倒序" }), forbidden);
   await assert.rejects(call(memoryActions.recall, { query: "表格 日期 排序" }), forbidden);
   await assert.rejects(call(memoryActions.list, {}), forbidden);
-  await assert.rejects(call(memoryActions.erase, { memory_id: "m1", passage: "private", expected_version: 1 }), forbidden);
   await assert.rejects(call(memoryActions.remove, { memory_id: "m1", expected_version: 1 }), forbidden);
+  await assert.rejects(call(memoryActions.erase, { memory_id: "m1", passage: "secret" }), forbidden);
   // This issued project plugin is not the source owner of a session it does not own; the source-owner gate refuses both commands.
   await assert.rejects(call(memoryLearningActions.enqueue, { session_id: "not-owned-session", run_id: "not-owned-run" }), { code: "memory.forbidden" });
   await assert.rejects(call(memoryLearningActions.form, { session_id: "not-owned-session", run_id: "not-owned-run", task_key: "not-owned-task" }), { code: "memory.forbidden" });

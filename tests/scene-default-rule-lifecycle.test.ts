@@ -65,11 +65,13 @@ test("RAC-503 an uninstall that keeps the data leaves the rules and bindings, an
   assert.equal(r.bound("life_kept", r.project.projectId), true, "with its binding; no provider is registered to run it");
   assert.equal(r.install().install_id, installId, "a reinstall keeping the data finds both");
   assert.ok(r.rule("life_kept") && r.bound("life_kept", r.project.projectId));
-  await r.runtime.uninstall(installId, { retain_private_data: true });
-
-  assert.equal(r.install(true).install_id, installId);
-  assert.equal(r.rule("life_kept"), null, "reinstalling and dropping the kept data takes the rule");
+  // Decision 70 / 113-5 (d0a392d9ce): kept data belongs to the plugin UUID across reinstalls; dropping it is `retain_private_data: false`.
+  await r.runtime.uninstall(installId, { retain_private_data: false });
+  assert.equal(r.rule("life_kept"), null, "uninstalling without keeping data takes the rule");
   assert.equal(r.bound("life_kept", r.project.projectId), false, "and the binding");
+  assert.equal(r.install().install_id, installId);
+  assert.equal(r.rule("life_kept"), null, "reinstalling after discarding data starts clean");
+  assert.equal(r.bound("life_kept", r.project.projectId), false);
 });
 
 /**
@@ -120,10 +122,15 @@ test("RAC-504 an uninstall is the Home's: B's installation follows it, keeping t
   assert.equal(r.bound(r.key, r.a.project_id), true, "A kept its data, binding included");
   assert.ok(r.rule(r.key), "keeping the data is a claim on the rule, though nothing runs it now");
 
-  r.install(r.projectA, true);
+  // Decision 70 / 113-5: reinstalling the same UUID reattaches to its kept data; uninstalling with `retain_private_data: false` drops it across every project.
+  r.install(r.projectA);
   assert.equal(r.projectB.platform.runtime.get(r.installId)?.state, "installed", "the reinstall is the Home's as well");
+  assert.equal(r.bound(r.key, r.a.project_id), true, "reinstalling over kept data preserves A's binding");
+  assert.ok(r.rule(r.key), "and its rule");
+  await r.projectA.platform.runtime.uninstall(r.installId, { retain_private_data: false });
+  assert.equal(r.projectB.platform.runtime.get(r.installId)?.state, "uninstalled", "uninstalling drops B's installation too");
   assert.equal(r.bound(r.key, r.a.project_id), false, "A dropping what it kept takes A's binding");
-  assert.equal(r.rule(r.key), null, "the installation was the last holder: reinstalling and dropping what it kept takes the rule, B's included");
+  assert.equal(r.rule(r.key), null, "the installation was the last holder: dropping what it kept takes the rule, B's included");
   assert.doesNotThrow(() => r.declare(r.thirdParty, r.key), "the key is free for another plugin once nothing holds it");
 });
 

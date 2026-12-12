@@ -17,13 +17,12 @@ export const DECLARATION_TEXT_OWNER = pluginTextOwner({ plugin_uuid: DECLARATION
 export function declarationManifest(parts: Readonly<Record<string, unknown>> = {}): Record<string, unknown> {
   return {
     plugin_uuid: DECLARATION_PLUGIN_ID,
-    version: "1.0.0",
     name: "Declaration rules",
     kind: "native",
-    publisher: { publisher_id: "molis", signature: "declaration-rules-binding" },
+    publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [],
-    capabilities: { provides: [], consumes: [] },
+    capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] },
     ui: { contributions: [] },
     ...parts,

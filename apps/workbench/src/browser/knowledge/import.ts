@@ -1,73 +1,48 @@
-import { WORKSPACE_SKIPPED_FOLDERS } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import type { ArtifactImportResult as Imported } from "@molis-ai/molis-work-module-artifacts";
+import { ARTIFACT_ORIGINAL_INLINE_MAX_BYTES } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { isSkippedFolder, materialTypeOf } from "@molis-ai/molis-work-contracts/services/materials";
+import type { ArtifactImportResult as Imported, ArtifactDocumentSourceOffer } from "@molis-ai/molis-work-module-artifacts";
 import type { DropMark } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { el, request } from "./common.js";
 
 const uiText = globalThis.t;
 
-const MAX_FILES = 200;
-const MAX_DROPPED_FILES = 2_000;
-const MAX_DROPPED_DEPTH = 16;
-/** What one request carries inline; a bigger file that is not text goes as its raw body (`/import/original`), any size. */
-const MAX_BYTES = 6 * 1024 * 1024;
-const TEXT_FILE = /\.(md|markdown|txt|html|htm)$/iu;
+/** What one request carries inline; larger files use the raw upload route to stay within the JSON request buffer. */
+const MAX_BYTES = ARTIFACT_ORIGINAL_INLINE_MAX_BYTES;
+/** Words and web pages, which the import takes as the version's own text. */
+const textFile = (name: string) => { const type = materialTypeOf(name); return type === "text" || type === "html"; };
 /** Files the Host recognizes while the import waits (a scanned PDF too), which take seconds to minutes. */
-const SLOW_FILE = /\.(pdf|png|jpe?g|webp|heic|heif|tiff?|bmp|gif)$/iu;
-const skipped = new Set<string>(WORKSPACE_SKIPPED_FOLDERS);
+const slowFile = (name: string) => { const type = materialTypeOf(name); return type === "pdf" || type === "image"; };
 interface Picked { file: File; path: string }
-interface ImportSources { offered: Array<{ source: string; service_id: string; title: string }>; connections: Array<{ connection_id: string; service_id: string; display_name: string; state: string }> }
+interface ImportSources { offered: ArtifactDocumentSourceOffer[]; connections: Array<{ connection_id: string; service_id: string; display_name: string; state: string }> }
 
-/** A folder's files keep their path inside it; hidden ones and build or dependency folders are left out, as the workspace listing does. */
-const wanted = (path: string) => !path.split("/").some((segment, index, all) => segment.startsWith(".") || (index < all.length - 1 && skipped.has(segment)));
+/** A folder's files keep their path inside it; hidden files and the folders never walked for material (`isSkippedFolder`) are left out. */
+const wanted = (path: string) => !path.split("/").some((segment, index, all) => index < all.length - 1 ? isSkippedFolder(segment) : segment.startsWith("."));
 
-async function dropped(items: DataTransferItemList): Promise<{ items: Picked[]; truncated: boolean }> {
+async function dropped(items: DataTransferItemList): Promise<Picked[]> {
   const out: Picked[] = [];
-  let truncated = false;
-  const walk = async (entry: FileSystemEntry, prefix: string, depth: number): Promise<void> => {
-    if (out.length >= MAX_DROPPED_FILES) {
-      truncated = true;
-      return;
-    }
+  const walk = async (entry: FileSystemEntry, prefix: string): Promise<void> => {
     if (!wanted(prefix + entry.name + (entry.isDirectory ? "/" : ""))) return;
     if (entry.isFile) {
       const file = await new Promise<File>((resolve, reject) => (entry as FileSystemFileEntry).file(resolve, reject));
-      if (out.length >= MAX_DROPPED_FILES) {
-        truncated = true;
-        return;
-      }
       out.push({ file, path: prefix + file.name });
-      return;
-    }
-    if (depth >= MAX_DROPPED_DEPTH) {
-      truncated = true;
       return;
     }
     const reader = (entry as FileSystemDirectoryEntry).createReader();
     for (;;) {
       const batch = await new Promise<FileSystemEntry[]>((resolve, reject) => reader.readEntries(resolve, reject));
       if (!batch.length) break;
-      for (const child of batch) {
-        if (out.length >= MAX_DROPPED_FILES) {
-          truncated = true;
-          return;
-        }
-        await walk(child, prefix + entry.name + "/", depth + 1);
-      }
+      for (const child of batch) await walk(child, prefix + entry.name + "/");
     }
   };
-  for (const entry of [...items].map(item => item.webkitGetAsEntry()).filter((item): item is FileSystemEntry => !!item)) {
-    if (out.length >= MAX_DROPPED_FILES) {
-      truncated = true;
-      break;
-    }
-    await walk(entry, "", 0);
-  }
-  return { items: out, truncated };
+  // The browser protects the drag store when the drop handler returns. Capture every root before awaiting file reads.
+  const roots = [...items].map(item => item.webkitGetAsEntry()).filter((entry): entry is FileSystemEntry => entry !== null);
+  for (const entry of roots) await walk(entry, "");
+  return out;
 }
 
 async function bodyOf(file: File): Promise<Record<string, unknown>> {
   const bytes = await file.arrayBuffer();
-  if (TEXT_FILE.test(file.name)) {
+  if (textFile(file.name)) {
     try { return { source: "file", filename: file.name, content: new TextDecoder("utf-8", { fatal: true }).decode(bytes) }; }
     catch { throw new Error(uiText.text("workbench.import.file-cannot-be-read-save-text-files-utf")); }
   }
@@ -77,8 +52,8 @@ async function bodyOf(file: File): Promise<Record<string, unknown>> {
   return { source: "file", filename: file.name, original_file: { filename: file.name, mime: file.type || "application/octet-stream", data_base64: btoa(binary) } };
 }
 
-/** A file too big to carry inline that the 成果库 keeps as its original: its raw bytes, its name in a header. */
-const rawOriginal = (file: File) => !TEXT_FILE.test(file.name) && file.size > MAX_BYTES;
+/** A file too big to carry inline: its raw bytes, with its name in a header. */
+const rawOriginal = (file: File) => file.size > MAX_BYTES;
 const originalRoute = (base: string) => base + "/import/original";
 const originalHeaders = (file: File): Record<string, string> => ({ "x-molis-work-filename": encodeURIComponent(file.name) });
 
@@ -90,7 +65,7 @@ type ImportBatch = { kind: "files" | "online"; phase: "running" | "stopping" };
 const stopping = (batch: ImportBatch): boolean => batch.phase === "stopping";
 
 /** Browser file/folder inputs and both drop surfaces feed the import owner's current selection. */
-function bindFileSelection(root: HTMLElement, dialog: HTMLDialogElement, take: (items: Picked[], truncated?: boolean) => void, open: () => void): void {
+function bindFileSelection(root: HTMLElement, dialog: HTMLDialogElement, take: (items: Picked[]) => void, open: () => void): void {
   const $ = <T extends Element = HTMLElement>(selector: string) => dialog.querySelector<T>(selector)!;
   for (const selector of ["[data-knowledge-import-pick]", "[data-knowledge-import-folder]"]) {
     const input = $<HTMLInputElement>(selector);
@@ -109,7 +84,7 @@ function bindFileSelection(root: HTMLElement, dialog: HTMLDialogElement, take: (
       if (!event.dataTransfer?.items.length || !event.dataTransfer.types.includes("Files")) return;
       event.preventDefault();
       if (opens && !dialog.open) open();
-      void dropped(event.dataTransfer.items).then(result => take(result.items, result.truncated)).catch(() => undefined);
+      void dropped(event.dataTransfer.items).then(take).catch(() => undefined);
     });
   };
   accept(drop, false);
@@ -132,9 +107,9 @@ export function bindKnowledgeImport(root: HTMLElement): void {
   const submit = $<HTMLButtonElement>("[data-knowledge-import-submit]");
   const cancel = $<HTMLButtonElement>("footer [data-knowledge-import-close]");
   let picked: Picked[] = [];
-  let truncatedSelection = false;
+
   let active: ImportBatch | null = null;
-  let sources: ImportSources | null = null;
+  let pendingSources: Promise<ImportSources> | undefined;
   let connected = false;
   const kind = () => (dialog.querySelector<HTMLInputElement>("input[name=kind]:checked")?.value ?? "files");
   const controls = () => {
@@ -155,28 +130,19 @@ export function bindKnowledgeImport(root: HTMLElement): void {
   }
 
   const drawPicked = () => {
-    pickedList.replaceChildren(...picked.slice(0, MAX_FILES).map(item => {
+    const selection = document.createDocumentFragment();
+    for (const item of picked) {
       const row = el("li");
-      row.append(el("span", "", item.path), el("small", "", item.file.size > MAX_BYTES && TEXT_FILE.test(item.path) ? uiText.text("workbench.import.over-6-mb") : ""));
-      return row;
-    }));
-    if (kind() !== "online") submit.disabled = !!active || !picked.length;
-    const base = picked.length > MAX_FILES
-      ? uiText.text("workbench.import.count-chosen-only-first-max-imported-time", { count: picked.length, max: MAX_FILES })
-      : picked.length ? uiText.text("workbench.import.count-count-chosen", { count: picked.length }) : "";
-    const scanNote = truncatedSelection ? uiText.text("workbench.import.folder-scan-truncated") : "";
-    status.textContent = base && scanNote ? `${base} ${scanNote}` : base || scanNote;
-  };
-  const take = (items: Picked[], truncated = false) => {
-    // A display path can name different files; content reuse belongs to the import service.
-    const next = [...picked, ...items.filter(item => wanted(item.path))];
-    if (next.length > MAX_DROPPED_FILES) {
-      picked = next.slice(0, MAX_DROPPED_FILES);
-      truncatedSelection = true;
-    } else {
-      picked = next;
-      if (truncated) truncatedSelection = true;
+      row.append(el("span", "", item.path), el("small"));
+      selection.append(row);
     }
+    pickedList.replaceChildren(selection);
+    if (kind() !== "online") submit.disabled = !!active || !picked.length;
+    status.textContent = picked.length ? uiText.text("workbench.import.count-count-chosen", { count: picked.length }) : "";
+  };
+  const take = (items: Picked[]) => {
+    // The import service identifies content; two files may share a display path.
+    picked = [...picked, ...items.filter(item => wanted(item.path))];
     // The running batch owns its result rows; new selections wait for the next batch.
     if (!active) drawPicked();
   };
@@ -185,14 +151,30 @@ export function bindKnowledgeImport(root: HTMLElement): void {
     const online = kind() === "online";
     $("[data-knowledge-import-local]").hidden = online;
     $("[data-knowledge-import-online]").hidden = !online;
-    if (online) { if (!active) status.textContent = ""; await connections(); } else if (!active) drawPicked();
+    if (online) { if (!active) status.textContent = ""; await connections(true); } else if (!active) drawPicked();
   };
-  async function connections() {
+  async function connections(refresh = false) {
     const note = $("[data-knowledge-import-connection-note]");
-    try { sources ??= await request()<ImportSources>(base + "/import/sources"); }
-    catch (error) { note.textContent = request().text(error, uiText.text("workbench.import.connection-state-cannot-be-loaded")); return; }
     const picker = $<HTMLSelectElement>("[data-knowledge-import-source]");
-    if (!picker.options.length) picker.append(...sources.offered.map(offer => new Option(offer.title, offer.source)));
+    const pending = refresh || !pendingSources ? request()<ImportSources>(base + "/import/sources") : pendingSources;
+    pendingSources = pending;
+    connected = false;
+    controls();
+    let sources: ImportSources;
+    try { sources = await pending; }
+    catch (error) {
+      if (pending === pendingSources) {
+        pendingSources = undefined;
+        note.textContent = request().text(error, uiText.text("workbench.import.connection-state-cannot-be-loaded"));
+      }
+      return;
+    }
+    if (pending !== pendingSources) return;
+    if (refresh) {
+      const selected = picker.value;
+      picker.replaceChildren(...sources.offered.map(offer => new Option(globalThis.say.text(offer.label_ref), offer.source)));
+      if (sources.offered.some(offer => offer.source === selected)) picker.value = selected;
+    }
     const service = sources.offered.find(offer => offer.source === picker.value)?.service_id;
     const rows = sources.connections.filter(row => row.service_id === service && row.state === "connected");
     const select = $<HTMLSelectElement>("[data-knowledge-import-connection]");
@@ -204,7 +186,7 @@ export function bindKnowledgeImport(root: HTMLElement): void {
 
   const one = async (body: Record<string, unknown>) => request()<Imported>(base + "/import", { body, fallback: FAILED() });
   async function importFiles(batch: ImportBatch) {
-    const queue = picked.slice(0, MAX_FILES);
+    const queue = picked;
     if (!queue.length) return;
     drawPicked();
     let done = 0, failed = 0, attempted = 0;
@@ -214,13 +196,13 @@ export function bindKnowledgeImport(root: HTMLElement): void {
       if (stopping(batch)) break;
       attempted++;
       const mark = rows[index]?.querySelector("small");
-      status.textContent = SLOW_FILE.test(item.path) ? uiText.text("workbench.import.importing-count-name-recognizing-text-takes-moment", { at: index + 1, count: queue.length, name: item.path })
+      status.textContent = slowFile(item.path) ? uiText.text("workbench.import.importing-count-name-recognizing-text-takes-moment", { at: index + 1, count: queue.length, name: item.path })
         : uiText.text("workbench.import.importing-count-name", { at: index + 1, count: queue.length, name: item.path });
       try {
-        if (item.file.size > MAX_BYTES && !rawOriginal(item.file)) throw new Error(uiText.text("workbench.import.over-6-mb"));
-        const body = rawOriginal(item.file) ? undefined : await bodyOf(item.file);
+        const raw = rawOriginal(item.file);
+        const body = raw ? undefined : await bodyOf(item.file);
         if (stopping(batch)) { attempted--; break; }
-        const saved = rawOriginal(item.file) ? await request()<Imported>(originalRoute(base), { file: item.file, headers: originalHeaders(item.file), fallback: FAILED() })
+        const saved = raw ? await request()<Imported>(originalRoute(base), { file: item.file, headers: originalHeaders(item.file), fallback: FAILED() })
           : await one(body!);
         done += 1;
         imported.add(item);
@@ -234,7 +216,7 @@ export function bindKnowledgeImport(root: HTMLElement): void {
     }
     // Keep the unattempted tail ahead of failures, so a rejected batch cannot block later files forever.
     picked = [...queue.slice(attempted), ...picked.slice(queue.length), ...queue.slice(0, attempted).filter(item => !imported.has(item))];
-    truncatedSelection = false;
+
     const result = failed ? uiText.text("workbench.import.done-imported-failed-not-imported-reasons-above", { done, failed }) : uiText.text("workbench.import.done-imported-organizing-now", { done });
     const remaining = picked.length - failed;
     status.textContent = batch.phase === "stopping" ? uiText.text("workbench.import.stopped", { done, failed, remaining }) : result + (remaining ? " " + uiText.text("workbench.import.remaining-files", { count: remaining }) : "");
@@ -254,7 +236,7 @@ export function bindKnowledgeImport(root: HTMLElement): void {
   cancel.addEventListener("click", () => {
     if (!active) {
       picked = [];
-      truncatedSelection = false;
+
       drawPicked();
       dialog.close();
       return;

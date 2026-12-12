@@ -152,9 +152,10 @@ export const SETTINGS_STYLES = `
   :is(.settings-page, body.immersive-workbench) .project-delete-dialog.runtime-plan-dialog { width: min(560px, calc(100vw - 28px)); height: fit-content; max-height: calc(100dvh - 28px); margin: auto; border-radius: var(--radius-surface); }
   .project-delete-dialog .runtime-plan-shell { height: auto; max-height: calc(100dvh - 28px); }
   .project-delete-dialog .runtime-plan-body > p:first-child { margin: 0; }
+  .project-delete-dialog [data-project-delete-scope] { max-height: 9.5em; overflow-y: auto; overscroll-behavior: contain; }
   .project-delete-dialog .settings-form-error { margin-top: 12px; }
   .project-delete-dialog header p { overflow-wrap: anywhere; }
-  /* The default output directory's question (A3): one column of the interaction option cards, then what both choices mean. */
+  /* The default location's question (A3): one column of the interaction option cards, then what both choices mean. */
   .project-delete-output { margin-top: 16px; display: grid; gap: 8px; }
   .project-delete-output__ask { margin: 0; color: var(--ink); font-size: 13px; font-weight: var(--weight-control, 500); }
   .project-delete-output .mw-ix-options { grid-template-columns: 1fr; }
@@ -439,8 +440,6 @@ export const PROJECT_GUIDANCE_SETTINGS_STYLES = `
   .guidance-editor textarea { min-height: 86px; padding: 12px 12px; resize: vertical; line-height: 1.6; }
   .guidance-editor textarea[name=reason] { min-height: 66px; }
   .guidance-editor select:focus, .guidance-editor textarea:focus { border-color: var(--ink); outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
-  .guidance-editor-preview { margin: 0; padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); color: var(--ink-soft); font-size: 13px; line-height: 1.65; white-space: pre-wrap; }
-  .guidance-editor-preview[hidden] { display: none; }
   .guidance-editor-error { margin: 0; padding: 12px 12px; border-radius: 8px; color: var(--red); background: var(--red-soft); font-size: 11px; }
   .guidance-editor footer { display: flex; justify-content: flex-end; gap: 8px; }
   .guidance-content { min-width: 0; }
@@ -460,6 +459,15 @@ export const PROJECT_GUIDANCE_SETTINGS_STYLES = `
   .guidance-entry footer { margin-top: 12px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
   .guidance-entry-meta { color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; }
   .guidance-entry-actions { display: flex; gap: 12px; }
+  .guidance-proposals { padding: 24px 0; border-bottom: 1px solid var(--line); display: grid; gap: 16px; }
+  .guidance-proposals .guidance-section-heading { position: static; }
+  .guidance-proposal-list { min-width: 0; display: grid; gap: 12px; }
+  .guidance-proposal { min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius-surface); }
+  .guidance-proposal header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px; color: var(--faint); font-size: 11px; }
+  .guidance-proposal header strong { color: var(--ink); font-size: 13px; }
+  .guidance-proposal p { max-width: 72ch; margin: 8px 0 0; color: var(--ink-soft); font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .guidance-proposal-before span, .guidance-proposal .guidance-proposal-reason { color: var(--faint); font-size: 12px; }
+  .guidance-proposal footer { margin-top: 12px; display: flex; gap: 8px; }
   .guidance-aside { padding-top: 32px; position: sticky; top: 0; }
   .guidance-aside section { padding: 16px 0; border-top: 1px solid var(--line-strong); }
   .guidance-aside h2 { margin: 0; font-size: 12px; }
@@ -481,6 +489,7 @@ export const PROJECT_GUIDANCE_SETTINGS_STYLES = `
   .guidance-history-row { padding: 16px 0; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 88px minmax(0, 1fr) auto; gap: 16px; }
   .guidance-history-row strong { font-size: 11px; }
   .guidance-history-row p { margin: 4px 0 0; color: var(--ink-soft); font-size: 11px; line-height: 1.55; white-space: pre-wrap; }
+  .guidance-history-preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
   .guidance-history-row time { color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .guidance-history-state { margin-top: 4px; color: var(--ink-soft); font-size: 11px; font-weight: 400; }
   .guidance-history-state--inactive { color: var(--muted); }

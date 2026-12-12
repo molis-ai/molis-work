@@ -5,6 +5,9 @@ import { objectLinkTemplate } from "@molis-ai/molis-work-contracts/platform/obje
 import type { MaterialExtractor, MaterialWebsiteReader } from "@molis-ai/molis-work-contracts/services/materials";
 import type { PluginOwnerFilesReader } from "@molis-ai/molis-work-contracts/platform/plugin";
 
+// L5-16: the Host parses Shelf's complete JSON write request in memory.
+export const SHELF_WRITE_BODY_BYTES = 3_000_000;
+
 /** Execution authority is supplied by the Host, never by a serialized Shelf request. */
 /** The result of fetching a website. Only the item is stored in the shelf catalog. */
 export interface ShelfWebsiteReceipt { item: ShelfItemRecord; status?: number }
@@ -72,6 +75,9 @@ export interface ShelfTextMaterial {
 export interface ShelfAdmitActionInput {
   text?: string; title?: string;
   filename?: string; bytes_base64?: string; mime?: string;
+  sensitive?: boolean;
+  reference_only?: boolean;
+  size_bytes?: number;
 }
 /**
  * `shelf.items.admit`, defined once: Shelf registers its handler for this definition, and another plugin that puts a
@@ -80,7 +86,7 @@ export interface ShelfAdmitActionInput {
  * It fetches nothing and names no original file: those are `shelf.items.capture` and `shelf.items.original`.
  */
 export const SHELF_ADMIT_ACTION: ActionDefinition<ShelfAdmitActionInput, { item: ShelfItemRecord }> = {
-  capability_id: "shelf.items.admit", version: 1, operation: "command",
+  capability_id: "shelf.items.admit", operation: "command",
   action: {
     title: "放进 Shelf", description: "把一段文字或一个文件副本放进置物架；文字里的网址按链接保存，不抓取网页", kind: "operation", effect: "local_write",
     title_text: { key: "shelf.action.items-admit.title" }, description_text: { key: "shelf.action.items-admit.description" },
@@ -89,8 +95,11 @@ export const SHELF_ADMIT_ACTION: ActionDefinition<ShelfAdmitActionInput, { item:
     input_schema: {
       type: "object",
       properties: {
-        text: { type: "string", maxLength: 2_000_000, title: "文字" }, title: { type: "string", maxLength: 200, title: "标题" },
+        text: { type: "string", title: "文字", description: "单次文字缓冲上限为 2,000,000 字符，超出时明确拒绝" }, title: { type: "string", title: "标题" },
         filename: { type: "string", maxLength: 500, title: "文件名" }, bytes_base64: { type: "string", maxLength: 128 * 1024 * 1024, title: "文件内容（Base64）" }, mime: { type: "string", maxLength: 200, title: "文件类型" },
+        sensitive: { type: "boolean", title: "敏感文件标记" },
+        reference_only: { type: "boolean", title: "仅保存引用" },
+        size_bytes: { type: "integer", minimum: 0, title: "文件大小（字节）" },
       },
       required: [],
     },
@@ -164,6 +173,10 @@ export interface ShelfItemRecord {
   readonly status: ShelfItemStatus;
   readonly failure_reason: string | null;
   readonly children: readonly ShelfFolderChild[];
+  /** True when the file matched a C-03 credential path (D12): kept for the person, unreadable to plugins and AI. */
+  readonly sensitive?: boolean;
+  /** True when an oversized file (>32 MiB) was admitted by reference only without copying its bytes into Shelf (D12). */
+  readonly reference_only?: boolean;
 }
 
 export interface ShelfJobRecord {
@@ -186,7 +199,7 @@ export interface ShelfJobRecord {
 export interface ShelfClipboardRecord {
   readonly clip_id: string;
   readonly kind: "text" | "url";
-  readonly title: string;
+  /** The copied text, whole; lists name it by `clipLabel` and store no title (decision 91). */
   readonly body: string;
   readonly created_at: string;
   readonly fingerprint: string;
@@ -253,6 +266,9 @@ export interface ShelfHotKeys {
 }
 
 /** One line of instruction the user keeps; it runs on the copy like a recipe. */
+// R8 Shelf shortcut catalog defaults (A4 #29), shared by both editors and the owner.
+export const DEFAULT_SHORTCUT_KINDS: readonly ShelfItemKind[] = ["pdf", "markdown", "text", "website"];
+
 export interface ShelfShortcutAction {
   readonly id: string;
   readonly name: string;
@@ -303,13 +319,17 @@ export interface ShelfFolderEntryInput {
 export interface ShelfAdmitFolderInput {
   readonly name: string;
   readonly entries: readonly ShelfFolderEntryInput[];
+  readonly sensitive?: boolean;
 }
 
 export interface ShelfAdmitInput {
   readonly artifact_source?: ShelfArtifactSource;
   readonly filename: string;
-  readonly bytes: Uint8Array;
+  readonly bytes?: Uint8Array;
   readonly mime?: string;
+  readonly sensitive?: boolean;
+  readonly reference_only?: boolean;
+  readonly size_bytes?: number;
 }
 
 export interface ShelfRunJobInput {

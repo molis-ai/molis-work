@@ -194,7 +194,7 @@ test("RAC-1672: after a restart, output the old process still prints stays out o
   const old = host["sessions"].get("restart");
   let oldOutput = "";
   // Added after the host's own listener, so a chunk reaches it only after the host has handled that chunk.
-  old.onData((data) => { oldOutput += data; });
+  old.onData((data: string) => { oldOutput += data; });
   try {
     await waitUntil(() => /old:\d+\r?\n/.test(output), tick);
     host.kill("restart");
@@ -224,7 +224,7 @@ test("RAC-1673: after a kill with no restart, output the old process still print
   const old = host["sessions"].get("gone");
   let oldOutput = "";
   // Added after the host's own listener, so a chunk reaches it only after the host has handled that chunk.
-  old.onData((data) => { oldOutput += data; });
+  old.onData((data: string) => { oldOutput += data; });
   try {
     await waitUntil(() => /old:\d+\r?\n/.test(output), tick);
     host.kill("gone");

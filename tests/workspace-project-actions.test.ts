@@ -24,7 +24,7 @@ async function catalogWebHost(homeDirectory: string) {
 
 const TOKEN = "molis-work-workspace-actions-token-0123456789";
 
-type Directories = { directories: Array<{ workspace_id: string; canonical_path: string; roles: string[]; state: string }>; revision: string };
+type Directories = { directories: Array<{ workspace_id: string; canonical_path: string; access: string; default: boolean; state: string }>; instructions: { off: boolean }; revision: string };
 
 // SSC-03 (a change commits from the revision read), SSC-16 (repair only of a missing folder, the id kept), SSC-05 (the browsing routes are
 // gone): the project's folders change only through `projects.directories.*`, and no change touches a file.
@@ -70,18 +70,29 @@ test("project directory changes commit from the revision read, repair only a mis
     }
 
     const initial = await read();
-    const output = initial.directories.filter(item => item.roles.includes("output"));
-    assert.equal(output.length, 1, "a new project has exactly its default output directory");
-    // A change without the revision the person read is refused, and so is one from a revision that is no longer current.
-    assert.equal((await change("add_input", { workspace_path: previousPath })).status, 400);
-    assert.equal((await change("add_input", { workspace_path: previousPath, expected_revision: "stale" })).status, 409);
-    assert.deepEqual(await read(), initial, "a refused change writes nothing");
-    const addedResponse = await change("add_input", { workspace_path: previousPath, expected_revision: initial.revision });
+    const output = initial.directories.filter(item => item.default);
+    assert.equal(output.length, 1, "a new project has exactly its default working directory");
+    // P1-17: single-user local directory changes succeed without expected_revision or with a stale expected_revision.
+    const addedResponse = await change("add", { workspace_path: previousPath });
     assert.equal(addedResponse.status, 200, await addedResponse.clone().text());
     const added = await addedResponse.json() as Directories;
-    const linked = added.directories.find(item => item.roles.includes("input"));
+    const linked = added.directories.find(item => !item.default);
     assert.ok(linked);
-    assert.deepEqual(linked.roles, ["input"]);
+    assert.deepEqual([linked.access, linked.default], ["read_write", false], "a folder the person adds is read-write by default (batch 113 D-10)");
+
+    // P1-06: set_access and set_instructions succeed locally with a stale or omitted expected_revision.
+    const accessRead = await change("set_access", { workspace_id: linked.workspace_id, access: "read", expected_revision: "stale" });
+    assert.equal(accessRead.status, 200, await accessRead.clone().text());
+    assert.equal((await accessRead.json() as Directories).directories.find(item => item.workspace_id === linked.workspace_id)?.access, "read");
+    const accessWrite = await change("set_access", { workspace_id: linked.workspace_id, access: "read_write" });
+    assert.equal(accessWrite.status, 200, await accessWrite.clone().text());
+    assert.equal((await accessWrite.json() as Directories).directories.find(item => item.workspace_id === linked.workspace_id)?.access, "read_write");
+    const instrOff = await change("set_instructions", { off: true, expected_revision: "stale" });
+    assert.equal(instrOff.status, 200, await instrOff.clone().text());
+    assert.equal((await instrOff.json() as Directories).instructions.off, true);
+    const instrOn = await change("set_instructions", { off: false });
+    assert.equal(instrOn.status, 200, await instrOn.clone().text());
+    assert.equal((await instrOn.json() as Directories).instructions.off, false);
 
     // A folder still where it was is not repaired.
     const present = await change("repair", { workspace_id: linked.workspace_id, workspace_path: repairedPath, expected_revision: added.revision });
@@ -92,7 +103,7 @@ test("project directory changes commit from the revision read, repair only a mis
     assert.equal(missing.directories.find(item => item.workspace_id === linked.workspace_id)?.state, "missing");
     const nowhere = await change("repair", { workspace_id: linked.workspace_id, workspace_path: path.join(directory, "nowhere"), expected_revision: missing.revision });
     assert.equal(nowhere.status, 404, await nowhere.clone().text());
-    const repairResponse = await change("repair", { workspace_id: linked.workspace_id, workspace_path: repairedPath, expected_revision: missing.revision });
+    const repairResponse = await change("repair", { workspace_id: linked.workspace_id, workspace_path: repairedPath, expected_revision: "stale" });
     assert.equal(repairResponse.status, 200, await repairResponse.clone().text());
     const repaired = (await repairResponse.json() as Directories).directories.find(item => item.workspace_id === linked.workspace_id);
     assert.ok(repaired);
@@ -107,13 +118,13 @@ test("project directory changes commit from the revision read, repair only a mis
     }
 
     const before = await read();
-    const removeResponse = await change("remove_input", { workspace_id: linked.workspace_id, expected_revision: before.revision });
+    const removeResponse = await change("remove", { workspace_id: linked.workspace_id, expected_revision: before.revision });
     assert.equal(removeResponse.status, 200, await removeResponse.clone().text());
 
     await withCatalog({ homeDirectory: home }, finalCatalog => {
       const directories = finalCatalog.projectDirectories(project.project_id).directories;
-      assert.deepEqual(directories.map(item => item.workspace_id), [output[0]!.workspace_id], "only the default output directory is left");
-      assert.deepEqual(directories[0]!.roles, ["output"]);
+      assert.deepEqual(directories.map(item => item.workspace_id), [output[0]!.workspace_id], "only the default working directory is left");
+      assert.deepEqual([directories[0]!.default, directories[0]!.access], [true, "read_write"]);
     });
     await access(movedPath);
     await access(repairedPath);
@@ -124,8 +135,9 @@ test("project directory changes commit from the revision read, repair only a mis
   }
 });
 
-// SSC-03: one output, which a folder of the project can also be; SSC-22: another project's default output directory is refused.
-test("project directories are project settings: they refuse folders of other projects", async () => {
+// SSC-03: one default working directory, any read-write folder of the project; batch 113 D-10 (was SSC-22's refusal): another project's
+// default location may be linked here too, the same folder in several projects.
+test("project directories are project settings: they refuse folders the project does not have, and link another project's default location", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "molis-work-workspace-settings-"));
   const home = path.join(directory, ".molis-work");
   const folder = path.join(directory, "repository");
@@ -133,7 +145,7 @@ test("project directories are project settings: they refuse folders of other pro
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   const project = await catalog.createProject({ display_name: "工作目录设置", actor_id: "user" });
   const other = await catalog.createProject({ display_name: "另一个项目", actor_id: "user" });
-  const othersOutput = catalog.outputDirectory(other.project_id).canonical_path;
+  const othersOutput = catalog.defaultDirectory(other.project_id).canonical_path;
   catalog.close();
   const server = createMolisWorkWebServer({ homeDirectory: home, controlToken: TOKEN });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -149,28 +161,28 @@ test("project directories are project settings: they refuse folders of other pro
     const read = async () => (await (await call("/api/project-settings/directories", "GET")).json()) as Directories;
     const change = (name: string, input: Record<string, unknown>) => call("/api/project-settings/directories", "POST", { change: name, input });
     const first = await read();
-    const added = await change("add_input", { workspace_path: folder, expected_revision: first.revision });
+    const added = await change("add", { workspace_path: folder, expected_revision: first.revision });
     assert.equal(added.status, 200, await added.clone().text());
     const linked = await added.json() as Directories;
-    const workspace = linked.directories.find(item => item.roles.includes("input"));
+    const workspace = linked.directories.find(item => !item.default);
     assert.ok(workspace);
 
-    // A folder that is not this project's is not made its output, or removed from it.
-    const refused = await change("set_output", { workspace_id: "workspace-of-another-project", expected_revision: linked.revision });
+    // A folder that is not this project's is not made its default directory, or removed from it.
+    const refused = await change("set_default", { workspace_id: "workspace-of-another-project", expected_revision: linked.revision });
     assert.equal((await refused.json() as { code?: string }).code, "catalog.context.workspace_membership_not_found", String(refused.status));
-    const unknown = await change("remove_input", { workspace_id: "workspace-unknown", expected_revision: linked.revision });
+    const unknown = await change("remove", { workspace_id: "workspace-unknown", expected_revision: linked.revision });
     assert.equal((await unknown.json() as { code?: string }).code, "catalog.context.workspace_membership_not_found", String(unknown.status));
-    // Another project's default output directory cannot be linked here, as an input or as the output (SSC-22).
-    for (const name of ["add_input", "set_output"]) {
-      const response = await change(name, { workspace_path: othersOutput, expected_revision: linked.revision });
-      assert.equal((await response.clone().json() as { code?: string }).code, "projects.directory_duplicate", `${name}: ${response.status}`);
-    }
     assert.deepEqual(await read(), linked, "the refusals write nothing");
-    const chosen = await change("set_output", { workspace_id: workspace.workspace_id, expected_revision: linked.revision });
+    // Another project's default location is linked here like any folder (batch 113 D-10): one folder, in both projects.
+    const shared = await change("add", { workspace_path: othersOutput, expected_revision: linked.revision });
+    assert.equal(shared.status, 200, await shared.clone().text());
+    const withShared = await shared.json() as Directories;
+    assert.ok(withShared.directories.some(item => item.canonical_path === othersOutput && !item.default), "the other project's default location is a folder of this one too");
+    const chosen = await change("set_default", { workspace_id: workspace.workspace_id, expected_revision: withShared.revision });
     assert.equal(chosen.status, 200, await chosen.clone().text());
     const after = await chosen.json() as Directories;
-    assert.deepEqual(after.directories.filter(item => item.roles.includes("output")).map(item => item.workspace_id), [workspace.workspace_id]);
-    assert.deepEqual(after.directories.find(item => item.workspace_id === workspace.workspace_id)?.roles, ["input", "output"]);
+    assert.deepEqual(after.directories.filter(item => item.default).map(item => item.workspace_id), [workspace.workspace_id]);
+    assert.equal(after.directories.find(item => item.workspace_id === workspace.workspace_id)?.access, "read_write");
     // BL-372: the project's Runtime pick is the same kind of setting. No pick is the Home default; a pick that is not offered is kept and
     // reported with its name, so it can be changed or put back; only a Runtime id or null is a pick.
     const picked = async (body?: Record<string, unknown>) => (await call("/api/project-settings/runtime", body ? "POST" : "GET", body)).json() as Promise<{ runtimes: Array<{ runtime_id: string }>; selected: string | null; revision: string; problem: string | null }>;
@@ -183,7 +195,8 @@ test("project directories are project settings: they refuse folders of other pro
     assert.equal(saved.selected, choice.runtime_id, JSON.stringify(saved));
     assert.notEqual(saved.revision, initial.revision);
     assert.deepEqual(await picked(choice), saved);
-    assert.equal((await call("/api/project-settings/runtime", "POST", { ...choice, request_id: "stale" })).status, 409);
+    // P1-06 (#2807): stale expected_revision with a new request_id succeeds (LWW), while reusing the same request_id with different input still conflicts (409).
+    assert.equal((await call("/api/project-settings/runtime", "POST", { ...choice, request_id: "stale" })).status, 200);
     assert.equal((await call("/api/project-settings/runtime", "POST", { ...choice, runtime_id: null })).status, 409);
     const gone = await picked({ runtime_id: "gone-engine" });
     assert.equal(gone.selected, "gone-engine");
@@ -195,7 +208,7 @@ test("project directories are project settings: they refuse folders of other pro
     assert.deepEqual([(await picked({ runtime_id: null })).selected, (await picked()).problem], [null, null]);
     // The capability library lists them for the person who may run them, like any other action.
     const library = await (await fetch(`${origin}/settings/library?project=${encodeURIComponent(project.project_id)}`)).text();
-    for (const title of ["项目目录", "添加输入目录", "移除输入目录", "设置输出目录", "修复目录路径", "选择项目运行时"]) assert.ok(library.includes(title), `${title} is in the library`);
+    for (const title of ["项目目录", "添加目录", "移除目录", "设为只读或可读写", "设为默认工作目录", "修复目录路径", "选择项目运行时"]) assert.ok(library.includes(title), `${title} is in the library`);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await rm(directory, { recursive: true, force: true });

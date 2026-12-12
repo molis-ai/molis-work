@@ -14,34 +14,32 @@ export { readResearchLibrary, type ResearchLibraryEntry } from "./research-libra
 
 export const githubIntegrationManifest = {
   plugin_uuid: "07f1ab23-3499-4e60-b804-8c6150d9c277",
-  // 1.2.0: the account check moved to the connector action `connectors.account.read`.
-  // 1.3.0: declares its connection service and its Feed source (`connection_services`, `integrations`).
-  // 1.4.0: declares its OAuth flow as data (W5-11).
-  version: "1.5.0",
   name: "GitHub",
   kind: "integration",
   publisher: {
     publisher_id: "io.adeptify",
-    signature: "adeptify-official-signature-v1",
   },
   entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
   permissions: [
     { permission: "network:github.com", reason: "读取 GitHub 账号信息与未读通知", reason_text: { key: "github.permission.network.reason" } },
     { permission: "secret:github", reason: "使用已安全保存的 GitHub 连接凭据", reason_text: { key: "github.permission.secret.reason" } },
+    { permission: "connections:use", reason: "通过本人选好的 GitHub 账号读取通知" },
   ],
   capabilities: {
     provides: ["connector.driver.github.v1", "signal.adapter.github.v1"],
-    consumes: ["connector.host.v1", "listener.host.v1", "signals.command.v1"],
   },
   artifacts: { produces: [], consumes: [] },
   ui: { contributions: ["settings.integration.github"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "github" } },
   connection_services: [{
+    guides: connectionGuide,
     service_id: "github",
     title: "GitHub",
     group_id: "code",
     summary: { key: "github.connection.summary" },
     auth_kind: "oauth",
     categories: ["source-control", "project-tracker"],
+    // R8 catalog data. This service brings in organization work.
+    category: "organization",
     project_hints: { git_hosts: ["github.com"], files: [".github/"] },
     card: { purpose: { key: "github.connection.purpose" } },
     // Two ways to sign in, side by side: the web flow for a client of the person's own, and the device flow for the product's (the person
@@ -61,6 +59,9 @@ export const githubIntegrationManifest = {
     ],
     outbound_note: { key: "github.connection.outbound" },
     setup_links: connectionLinks,
+    origins: ["https://api.github.com"],
+    request_credential: { token: "bearer", oauth: "bearer" },
+    refresh: "host",
   }],
   integrations: [{ integration_id: "github", kind: "source", service_id: "github" }],
 } as const satisfies PluginManifest;
@@ -80,5 +81,5 @@ export function createGithubIntegrationPlugin(input: {
     presentAccount: (cursor, label) => githubAccountPresentation(cursor, label),
     now: input.now,
   });
-  return { ...definition, connectionText: { readLocale: (path: string) => providerLocale("github", path), guides: { github: connectionGuide } } };
+  return { ...definition, connectionText: { readLocale: (path: string) => providerLocale("github", path) } };
 }

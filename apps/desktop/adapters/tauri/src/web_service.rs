@@ -1,6 +1,6 @@
-use crate::native_language::tr;
+use crate::native_language::{text, words};
 use crate::runtime_env::{service_environment, set_service_environment};
-use crate::web_identity::Answer;
+use crate::web_identity::Health;
 use semver::Version;
 use serde::Deserialize;
 use std::fs;
@@ -20,89 +20,55 @@ pub(crate) struct WebServiceState {
     pub(crate) shutting_down: AtomicBool,
 }
 
-/// How long a started service has to answer ready. Time it spends proving it is upgrading does
-/// not count (upgrade-chain-design §4.3).
+/// How long a started service has to answer ready.
 const START_WAIT: Duration = Duration::from_secs(8);
-/// The limit the managed service has too (`UPGRADE_WAIT_MILLISECONDS` in
-/// `installer/web-service-process.ts`): an upgrade takes as long as the data does, and this still
-/// ends a process that never stops saying so.
-const UPGRADE_WAIT: Duration = Duration::from_secs(30 * 60);
 const PROBE_INTERVAL: Duration = Duration::from_millis(120);
+/// Matches the local web launcher's 12s graceful shutdown budget (`apps/desktop/launchers/web/server.ts`)
+/// plus a small scheduling margin so WAL checkpoints and Home locks close cleanly before SIGKILL fallback (`native-06` / D8).
+const HOST_GRACEFUL_SHUTDOWN_BUDGET: Duration = Duration::from_secs(13);
+const SHUTDOWN_POLL_INTERVAL: Duration = Duration::from_millis(25);
 
 #[derive(Debug, PartialEq, Eq)]
 enum Wait {
     Ready,
-    Upgrading,
     TimedOut,
     Stopped,
 }
 
-/// What a proven upgrading answer does to a wait. A start hands the wait over at once: the desktop
-/// starts on the main thread, which must not be held for as long as an upgrade takes. The rest of
-/// the wait runs on a thread of its own and waits the upgrade out.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Upgrade {
-    HandOver,
-    WaitOut,
-}
-
-/// How a start ended when it did not fail: the service answers ready, or this Home's Host proves
-/// it is upgrading and the rest of the wait is the caller's (`wait_for_upgrading_web`).
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Started {
-    Ready,
-    Upgrading,
-}
-
-/// Waits for the service on 4173. A ready answer ends it. While this Home's Host proves it is
-/// upgrading, the 8 seconds start again from its last such answer, up to `UPGRADE_WAIT`, unless the
-/// wait is handed over at the first such answer (`Upgrade::HandOver`); anything else, a 503 no one
-/// can prove is this Home's among them, uses them up.
+/// Waits for the service on 4173. A ready answer proved by this Home ends it; anything else, a 503
+/// while the Host is still starting among them, uses up the 8 seconds.
 fn wait_for_web(
-    upgrade: Upgrade,
-    mut answer: impl FnMut() -> Option<Answer>,
+    mut answer: impl FnMut() -> Option<Health>,
     mut now: impl FnMut() -> Instant,
     mut pause: impl FnMut(),
     stopping: impl Fn() -> bool,
 ) -> Wait {
-    let started = now();
-    let mut deadline = started + START_WAIT;
+    let deadline = now() + START_WAIT;
     loop {
         if stopping() {
             return Wait::Stopped;
         }
-        let at = now();
-        if at >= deadline {
+        if now() >= deadline {
             return Wait::TimedOut;
         }
-        match answer() {
-            Some(Answer::Ready(_)) => return Wait::Ready,
-            Some(Answer::Upgrading) if upgrade == Upgrade::HandOver => return Wait::Upgrading,
-            Some(Answer::Upgrading) if at < started + UPGRADE_WAIT => deadline = at + START_WAIT,
-            _ => {}
+        if answer().is_some() {
+            return Wait::Ready;
         }
         pause();
     }
 }
 
-fn adopt_proved_port(port: u16, answer: &Answer) {
+fn adopt_proved_port(port: u16, health: &Health) {
     crate::host_port::set_port(port);
-    if let Answer::Ready(health) = answer {
-        crate::web_identity::record_verified_process_id(port, health.process_id);
-    }
+    crate::web_identity::record_verified_process_id(port, health.process_id);
 }
 
 /// The wait, on this machine's port and clock. A service that does not come up in it is stopped,
-/// if this App started it; one that proves it is upgrading is left running. The port is adopted
-/// only after the Host on it proves knowledge of this Home's control key.
-fn wait_for_owned_web(
-    service_state: &WebServiceState,
-    expected_port: u16,
-    upgrade: Upgrade,
-) -> Result<Started, String> {
+/// if this App started it. The port is adopted only after the Host on it proves knowledge of this
+/// Home's control key.
+fn wait_for_owned_web(service_state: &WebServiceState, expected_port: u16) -> Result<(), String> {
     let home = molis_work_home();
     let waited = wait_for_web(
-        upgrade,
         || {
             if let Ok(answer) = crate::web_identity::answer_at(expected_port) {
                 adopt_proved_port(expected_port, &answer);
@@ -126,26 +92,15 @@ fn wait_for_owned_web(
         || service_state.shutting_down.load(Ordering::Acquire),
     );
     match waited {
-        Wait::Ready => Ok(Started::Ready),
-        Wait::Upgrading => Ok(Started::Upgrading),
+        Wait::Ready => Ok(()),
         Wait::Stopped => {
             stop_owned_web_service(service_state);
-            Err(tr(
-                "Molis Work 正在退出，已停止等待启动。",
-                "Molis Work is quitting and stopped waiting for startup.",
-                "Molis Work を終了しているため、起動の待機を中止しました。",
-            )
-            .into())
+            Err(text(words::SERVICE_MOLIS_WORK_QUITTING_STOPPED_WAITING).into())
         }
         Wait::TimedOut => {
             stop_owned_web_service(service_state);
             eprintln!("Molis Work local service timed out on 127.0.0.1:{expected_port}");
-            Err(tr(
-                "Molis Work 启动超时，本地服务暂时没有响应。请稍后再打开一次。",
-                "Molis Work took too long to start because the local service isn’t responding yet. Try opening the app again.",
-                "Molis Work の起動がタイムアウトしました。ローカルサービスが応答していないため、少し待ってからもう一度開いてください。",
-            )
-            .into())
+            Err(text(words::SERVICE_MOLIS_WORK_TOOK_TOO_LONG).into())
         }
     }
 }
@@ -206,22 +161,6 @@ struct RuntimeVersionMetadata {
 fn read_runtime_version(path: &Path) -> Option<Version> {
     let metadata = serde_json::from_slice::<RuntimeVersionMetadata>(&fs::read(path).ok()?).ok()?;
     Version::parse(metadata.version.trim()).ok()
-}
-
-#[derive(Deserialize)]
-struct RollbackHold {
-    schema_version: u32,
-    rolled_back_from: RuntimeVersionMetadata,
-}
-
-/// After `home rollback` (upgrade-continuity U3 §5.3), the version the Home came back from: the desktop does not put it back on its own.
-fn read_rollback_hold(home: &Path) -> Option<Version> {
-    let path = home.join("config").join("rollback-hold.json");
-    let hold = serde_json::from_slice::<RollbackHold>(&fs::read(path).ok()?).ok()?;
-    if hold.schema_version != 1 {
-        return None;
-    }
-    Version::parse(hold.rolled_back_from.version.trim()).ok()
 }
 
 /// A program the desktop compares: its version, and when it was built. Development builds all share a version, so
@@ -352,14 +291,7 @@ fn read_installed_program(home: &Path) -> Option<Program> {
     })
 }
 
-fn embedded_is_upgrade(
-    embedded: &Program,
-    installed: Option<&Program>,
-    held: Option<&Version>,
-) -> bool {
-    if held.is_some_and(|held| embedded.version <= *held) {
-        return false;
-    }
+fn embedded_is_upgrade(embedded: &Program, installed: Option<&Program>) -> bool {
     let Some(installed) = installed else {
         return true;
     };
@@ -399,22 +331,12 @@ fn embedded_runtime_upgrade_available(resource_dir: &Path, home: &Path) -> bool 
         built,
         profile,
     };
-    embedded_is_upgrade(
-        &embedded,
-        read_installed_program(home).as_ref(),
-        read_rollback_hold(home).as_ref(),
-    )
+    embedded_is_upgrade(&embedded, read_installed_program(home).as_ref())
 }
 
 fn install_embedded_molis_work(resource_dir: &Path, home: &Path) -> Result<(), String> {
-    let (source, node) = embedded_molis_work_source(resource_dir).ok_or_else(|| {
-        tr(
-            "Molis Work 的安装文件不完整，重新下载安装一次即可。",
-            "Some Molis Work files are missing. Download and reinstall the app to fix this.",
-            "Molis Work のインストールファイルが不足しています。アプリを再ダウンロードしてインストールしてください。",
-        )
-        .to_string()
-    })?;
+    let (source, node) = embedded_molis_work_source(resource_dir)
+        .ok_or_else(|| text(words::SERVICE_SOME_MOLIS_WORK_FILES_ARE).to_string())?;
     let installer = source.join("dist").join("cli").join("main.js");
     let output = Command::new(&node)
         .arg(&installer)
@@ -428,12 +350,7 @@ fn install_embedded_molis_work(resource_dir: &Path, home: &Path) -> Result<(), S
         .output()
         .map_err(|error| {
             eprintln!("Embedded installer launch failed: {error}");
-            tr(
-                "Molis Work 没能完成启动准备，已有数据都保留着。请重新打开一次，或重新下载安装。",
-                "Molis Work couldn’t finish preparing startup. Your data is safe — try reopening or reinstalling the app.",
-                "Molis Work の起動準備を完了できませんでした。データはそのまま残っていますので、開き直すか再インストールしてください。",
-            )
-            .to_string()
+            text(words::SERVICE_MOLIS_WORK_COULDNT_FINISH_PREPARING).to_string()
         })?;
     if output.status.success() {
         return Ok(());
@@ -442,12 +359,7 @@ fn install_embedded_molis_work(resource_dir: &Path, home: &Path) -> Result<(), S
     if !detail.is_empty() {
         eprintln!("Embedded installer failed: {detail}");
     }
-    Err(tr(
-        "Molis Work 没能完成内置组件准备，已有数据都保留着。请稍后重新打开一次，或重新下载安装。",
-        "Molis Work couldn’t finish setting up its built-in components. Your data is safe — reopen or reinstall the app.",
-        "Molis Work の組み込みコンポーネントを準備できませんでした。データはそのまま残っていますので、開き直すか再インストールしてください。",
-    )
-    .to_string())
+    Err(text(words::SERVICE_MOLIS_WORK_COULDNT_FINISH_SETTING).to_string())
 }
 
 #[derive(Deserialize)]
@@ -556,34 +468,48 @@ fn sync_managed_web_service_after_upgrade(home: &Path) -> bool {
     true
 }
 
-fn terminate_owned_web_child(child: &mut std::process::Child) {
-    if child.try_wait().ok().flatten().is_none() {
-        let pid = child.id().to_string();
-        let process_group = format!("-{}", child.id());
-        let _ = Command::new("/bin/kill")
-            .args(["-TERM", process_group.as_str()])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-        let _ = Command::new("/bin/kill")
-            .args(["-TERM", pid.as_str()])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-        for _ in 0..20 {
-            if child.try_wait().ok().flatten().is_some() {
-                return;
-            }
-            thread::sleep(Duration::from_millis(25));
-        }
-        let _ = Command::new("/bin/kill")
-            .args(["-KILL", process_group.as_str()])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-        let _ = child.kill();
+fn terminate_owned_web_child_with_budget(
+    child: &mut std::process::Child,
+    budget: Duration,
+) -> Option<std::process::ExitStatus> {
+    if let Ok(Some(status)) = child.try_wait() {
+        return Some(status);
     }
-    let _ = child.wait();
+    let pid = child.id().to_string();
+    let process_group = format!("-{}", child.id());
+    let _ = Command::new("/bin/kill")
+        .args(["-TERM", process_group.as_str()])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    let _ = Command::new("/bin/kill")
+        .args(["-TERM", pid.as_str()])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    let deadline = Instant::now() + budget;
+    loop {
+        if let Ok(Some(status)) = child.try_wait() {
+            return Some(status);
+        }
+        let now = Instant::now();
+        if now >= deadline {
+            break;
+        }
+        let remaining = deadline.saturating_duration_since(now);
+        thread::sleep(remaining.min(SHUTDOWN_POLL_INTERVAL));
+    }
+    let _ = Command::new("/bin/kill")
+        .args(["-KILL", process_group.as_str()])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    let _ = child.kill();
+    child.wait().ok()
+}
+
+fn terminate_owned_web_child(child: &mut std::process::Child) {
+    let _ = terminate_owned_web_child_with_budget(child, HOST_GRACEFUL_SHUTDOWN_BUDGET);
 }
 
 fn replace_owned_web_child(
@@ -597,12 +523,7 @@ fn replace_owned_web_child(
     if state.shutting_down.load(Ordering::Acquire) {
         drop(owned_child);
         terminate_owned_web_child(&mut child);
-        return Err(tr(
-            "Molis Work 正在退出，已取消启动。",
-            "Molis Work is quitting, so startup was canceled.",
-            "Molis Work を終了しているため、起動をキャンセルしました。",
-        )
-        .into());
+        return Err(text(words::SERVICE_MOLIS_WORK_QUITTING_SO_STARTUP).into());
     }
     let previous = owned_child.replace(child);
     drop(owned_child);
@@ -648,28 +569,6 @@ pub(crate) fn stop_owned_web_service(state: &WebServiceState) -> bool {
     false
 }
 
-/// Brings the service on 4173 up and waits on the calling thread until it answers ready: the health
-/// monitor's recovery, on a thread of its own.
-pub(crate) fn ensure_molis_work_web(
-    resource_dir: Option<&Path>,
-    service_state: &WebServiceState,
-) -> Result<(), String> {
-    match start_molis_work_web(resource_dir, service_state)? {
-        Started::Ready => Ok(()),
-        Started::Upgrading => wait_for_upgrading_web(service_state),
-    }
-}
-
-/// The rest of a start that met this Home's Host proving it is upgrading: the 8 seconds start
-/// again from each such answer, up to `UPGRADE_WAIT`. It can take as long as the data does, so it
-/// is for a thread of its own.
-pub(crate) fn wait_for_upgrading_web(service_state: &WebServiceState) -> Result<(), String> {
-    wait_for_owned_web(service_state, crate::host_port::port(), Upgrade::WaitOut).map(|_| ())
-}
-
-/// Brings the service on 4173 up as far as the main thread may wait for it: a ready answer, or the
-/// first proof that this Home's Host is upgrading, which hands the rest over
-/// (`wait_for_upgrading_web`). Without that proof a started service still has its 8 seconds.
 // D0295: a failed installer may reuse only the authenticated service that is still healthy.
 fn install_or_reuse_healthy(
     install: impl FnOnce() -> Result<(), String>,
@@ -691,14 +590,14 @@ fn install_or_reuse_healthy(
 fn adopt_endpoint_port(home: &Path) {
     // Proved first, then adopted: no other thread ever reads a port nobody has proved.
     if let Some(port) = crate::host_port::endpoint_port(home) {
-        if let Ok(answer) = crate::web_identity::answer_at(port) {
-            adopt_proved_port(port, &answer);
+        if let Ok(health) = crate::web_identity::answer_at(port) {
+            adopt_proved_port(port, &health);
             return;
         }
     }
     if crate::host_port::port() != crate::host_port::DEFAULT_PORT {
-        if let Ok(answer) = crate::web_identity::answer_at(crate::host_port::DEFAULT_PORT) {
-            adopt_proved_port(crate::host_port::DEFAULT_PORT, &answer);
+        if let Ok(health) = crate::web_identity::answer_at(crate::host_port::DEFAULT_PORT) {
+            adopt_proved_port(crate::host_port::DEFAULT_PORT, &health);
         }
     }
 }
@@ -710,27 +609,23 @@ fn start_port(occupied: impl Fn(u16) -> bool) -> Result<Option<u16>, String> {
     if !occupied(crate::host_port::DEFAULT_PORT) {
         return Ok(None);
     }
-    crate::host_port::spare_port().map(Some).ok_or_else(|| {
-        tr(
-            "本地可用端口都被其他程序占用了，Molis Work 暂时无法启动。关闭占用端口的程序后再打开即可。",
-            "All local ports for Molis Work are in use by other apps. Close the conflicting app and reopen Molis Work.",
-            "Molis Work が使用するローカルポートがすべて他のアプリに使われているため起動できません。競合しているアプリを終了してからもう一度開いてください。",
-        )
-        .to_string()
-    })
+    crate::host_port::spare_port()
+        .map(Some)
+        .ok_or_else(|| text(words::SERVICE_ALL_LOCAL_PORTS_MOLIS_WORK).to_string())
 }
 
+/// Brings the service on 4173 up and waits until it answers ready, at most 8 seconds after it is
+/// started.
 pub(crate) fn start_molis_work_web(
     resource_dir: Option<&Path>,
     service_state: &WebServiceState,
-) -> Result<Started, String> {
+) -> Result<(), String> {
     let home = molis_work_home();
+    // The login shell's values (proxy, CA, PATH: BLIND-02) take a login shell to read; read them beside the checks below rather
+    // than after them. They are only used when a service is spawned.
+    let environment = thread::spawn(service_environment);
     let mut bin = web_launcher(&home);
     adopt_endpoint_port(&home);
-    // Never replace the runtime while this Home is already upgrading its data.
-    if matches!(crate::web_identity::answer(), Ok(Answer::Upgrading)) {
-        return Ok(Started::Upgrading);
-    }
     let healthy_before = web_healthy();
     let had_installed_before = read_installed_program(&home).is_some();
     let upgraded_runtime = if let Some(resource_dir) =
@@ -757,12 +652,7 @@ pub(crate) fn start_molis_work_web(
                 crate::host_port::host()
             );
         }
-        return Ok(Started::Ready);
-    }
-    // This Home's Host is already upgrading its data (the managed service, or one this App
-    // started): another would only fail on the Home's lock, and replacing it stops the upgrade.
-    if matches!(crate::web_identity::answer(), Ok(Answer::Upgrading)) {
-        return Ok(Started::Upgrading);
+        return Ok(());
     }
     if !bin.is_file() {
         if let Some(resource_dir) = resource_dir {
@@ -775,12 +665,7 @@ pub(crate) fn start_molis_work_web(
     }
     if !bin.is_file() {
         eprintln!("Molis Work launcher binary missing at {}", bin.display());
-        return Err(tr(
-            "Molis Work 还没完成本地安装，重新下载并安装应用即可继续。",
-            "Molis Work isn’t fully installed yet. Download and reinstall the app to continue.",
-            "Molis Work のインストールが完了していません。アプリを再ダウンロードしてインストールしてください。",
-        )
-        .into());
+        return Err(text(words::SERVICE_MOLIS_WORK_ISNT_FULLY_INSTALLED).into());
     }
     // Stop any existing hung desktop-owned child before probing ports or spawning a replacement,
     // so it releases both its loopback port and its `storage-owner` lock cleanly.
@@ -805,8 +690,7 @@ pub(crate) fn start_molis_work_web(
     };
     let mut command = Command::new(&bin);
     command.args(["--home", home.to_str().unwrap_or_default()]);
-    // C-06: the service gets only the allowed names, not everything the App was started with.
-    set_service_environment(&mut command, service_environment()).env("MOLIS_WORK_HOME", &home);
+    configure_web_service_environment(&mut command, environment.join().unwrap_or_default(), &home);
     let child = command
         .stdin(Stdio::null())
         .stdout(stdout)
@@ -815,19 +699,52 @@ pub(crate) fn start_molis_work_web(
         .spawn()
         .map_err(|error| {
             eprintln!("Failed to spawn local service: {error}");
-            tr(
-                "Molis Work 没能启动本地服务，已有数据都保留着。请稍后重新打开一次。",
-                "Molis Work couldn’t start its local service. Your data is safe — try reopening the app.",
-                "Molis Work のローカルサービスを起動できませんでした。データはそのまま残っていますので、少し待ってからもう一度開いてください。",
-            )
-            .to_string()
+            text(words::SERVICE_MOLIS_WORK_COULDNT_START_LOCAL).to_string()
         })?;
     replace_owned_web_child(service_state, child)?;
-    wait_for_owned_web(service_state, expected_port, Upgrade::HandOver)
+    wait_for_owned_web(service_state, expected_port)
+}
+
+fn configure_web_service_environment(
+    command: &mut Command,
+    carried: std::collections::BTreeMap<String, String>,
+    home: &Path,
+) {
+    // C-06: the service gets only the allowed names, not everything the App was started with.
+    // C-07: inject the real desktop OS PID so ComputerHelper excludes our own window reliably.
+    set_service_environment(command, carried)
+        .env("MOLIS_WORK_HOME", home)
+        .env("MOLIS_WORK_DESKTOP_PID", std::process::id().to_string());
 }
 
 #[cfg(test)]
 mod embedded_runtime_version_tests {
+    #[test]
+    fn c07_web_service_environment_injects_real_desktop_pid() {
+        let mut command = std::process::Command::new("/usr/bin/env");
+        super::configure_web_service_environment(
+            &mut command,
+            std::collections::BTreeMap::new(),
+            std::path::Path::new("/tmp/molis-home-pid-test"),
+        );
+        let output = command.output().expect("spawn /usr/bin/env");
+        assert!(output.status.success());
+        let env_map: std::collections::BTreeMap<String, String> = String::from_utf8(output.stdout)
+            .unwrap()
+            .lines()
+            .filter_map(|line| line.split_once('='))
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        assert_eq!(
+            env_map.get("MOLIS_WORK_DESKTOP_PID").map(String::as_str),
+            Some(std::process::id().to_string().as_str())
+        );
+        assert_eq!(
+            env_map.get("MOLIS_WORK_HOME").map(String::as_str),
+            Some("/tmp/molis-home-pid-test")
+        );
+    }
+
     // RES-07: a Host the desktop starts takes 4173 while it is free, and a spare port while another
     // program holds it.
     #[test]
@@ -841,8 +758,8 @@ mod embedded_runtime_version_tests {
 
     use super::{
         embedded_is_upgrade, embedded_runtime_upgrade_available, install_or_reuse_healthy,
-        is_utc_instant, read_installed_program, read_rollback_hold,
-        sync_managed_web_service_after_upgrade, Program, Version,
+        is_utc_instant, read_installed_program, sync_managed_web_service_after_upgrade, Program,
+        Version,
     };
     use std::{
         fs,
@@ -899,10 +816,10 @@ mod embedded_runtime_version_tests {
         let current = program("0.1.5", None);
         let newer = program("0.1.6", None);
 
-        assert!(embedded_is_upgrade(&current, None, None));
-        assert!(embedded_is_upgrade(&newer, Some(&current), None));
-        assert!(!embedded_is_upgrade(&current, Some(&current), None));
-        assert!(!embedded_is_upgrade(&old, Some(&current), None));
+        assert!(embedded_is_upgrade(&current, None));
+        assert!(embedded_is_upgrade(&newer, Some(&current)));
+        assert!(!embedded_is_upgrade(&current, Some(&current)));
+        assert!(!embedded_is_upgrade(&old, Some(&current)));
     }
 
     /// Batch 94-1: DSV-01, DSV-02, DSV-04, DSV-05.
@@ -910,27 +827,27 @@ mod embedded_runtime_version_tests {
     fn dsv_a_later_build_of_the_same_version_installs_once_and_nothing_else_does() {
         let a = program("0.1.0", Some(A));
         let b = program("0.1.0", Some(B));
-        assert!(embedded_is_upgrade(&b, Some(&a), None), "DSV-01: B after A");
-        assert!(!embedded_is_upgrade(&b, Some(&b), None), "DSV-02: B again");
+        assert!(embedded_is_upgrade(&b, Some(&a)), "DSV-01: B after A");
+        assert!(!embedded_is_upgrade(&b, Some(&b)), "DSV-02: B again");
         assert!(
-            !embedded_is_upgrade(&a, Some(&b), None),
+            !embedded_is_upgrade(&a, Some(&b)),
             "DSV-05: an App built earlier leaves a newer build alone"
         );
         assert!(
-            !embedded_is_upgrade(&b, Some(&program("0.1.1", Some(A))), None),
+            !embedded_is_upgrade(&b, Some(&program("0.1.1", Some(A)))),
             "DSV-04: a newer version stays, whenever it was built"
         );
         assert!(
-            embedded_is_upgrade(&program("0.1.1", Some(A)), Some(&b), None),
+            embedded_is_upgrade(&program("0.1.1", Some(A)), Some(&b)),
             "a newer version installs, whenever it was built"
         );
         let unknown = program("0.1.0", None);
         assert!(
-            !embedded_is_upgrade(&unknown, Some(&a), None),
+            !embedded_is_upgrade(&unknown, Some(&a)),
             "no build time, no upgrade"
         );
         assert!(
-            !embedded_is_upgrade(&b, Some(&unknown), None),
+            !embedded_is_upgrade(&b, Some(&unknown)),
             "no build time, no upgrade"
         );
     }
@@ -984,22 +901,22 @@ mod embedded_runtime_version_tests {
         let test_b = program_with_profile("0.1.0", Some(B), Some("test"));
         let unknown_b = program_with_profile("0.1.0", Some(B), None);
 
-        assert!(embedded_is_upgrade(&dev_b, Some(&dev_a), None));
-        assert!(embedded_is_upgrade(&release_b, Some(&release_a), None));
+        assert!(embedded_is_upgrade(&dev_b, Some(&dev_a)));
+        assert!(embedded_is_upgrade(&release_b, Some(&release_a)));
         assert!(
-            !embedded_is_upgrade(&dev_b, Some(&release_a), None),
+            !embedded_is_upgrade(&dev_b, Some(&release_a)),
             "dev build must not overwrite release installation"
         );
         assert!(
-            !embedded_is_upgrade(&test_b, Some(&release_a), None),
+            !embedded_is_upgrade(&test_b, Some(&release_a)),
             "test build must not overwrite release installation"
         );
         assert!(
-            !embedded_is_upgrade(&release_b, Some(&dev_a), None),
+            !embedded_is_upgrade(&release_b, Some(&dev_a)),
             "cross-profile same-version overwrite is blocked"
         );
         assert!(
-            !embedded_is_upgrade(&unknown_b, Some(&release_a), None),
+            !embedded_is_upgrade(&unknown_b, Some(&release_a)),
             "unknown profile must not overwrite same-version installation"
         );
 
@@ -1077,32 +994,6 @@ mod embedded_runtime_version_tests {
         write_build(&release, B);
         assert!(!embedded_runtime_upgrade_available(&root, &home), "DSV-02");
 
-        // DSV-03: after going back, the build it left is not put back.
-        write_build(&release, A);
-        fs::write(
-            home.join("config").join("rollback-hold.json"),
-            r#"{"schema_version":1,"held_version":"0.1.0","rolled_back_from":{"version":"0.1.0","content_digest":"x"},"at":"t"}"#,
-        )
-        .unwrap();
-        assert!(!embedded_runtime_upgrade_available(&root, &home), "DSV-03");
-        fs::remove_file(home.join("config").join("rollback-hold.json")).unwrap();
-
-        // DSV-03 holds a later build of the same version too, until the person lifts the hold (settings › Update
-        // 「Install … again」), which installs it on the next start.
-        write_build(&payload, "2026-11-20T00:00:00.000Z");
-        fs::write(
-            home.join("config").join("rollback-hold.json"),
-            r#"{"schema_version":1,"held_version":"0.1.0","rolled_back_from":{"version":"0.1.0","content_digest":"x"},"at":"t"}"#,
-        )
-        .unwrap();
-        assert!(!embedded_runtime_upgrade_available(&root, &home), "DSV-03");
-        fs::remove_file(home.join("config").join("rollback-hold.json")).unwrap();
-        assert!(
-            embedded_runtime_upgrade_available(&root, &home),
-            "hold lifted"
-        );
-        write_build(&payload, B);
-
         // Only the installer's own path for the version gives a build time; a missing one is still installed.
 
         for outside in [
@@ -1139,47 +1030,6 @@ mod embedded_runtime_version_tests {
         .unwrap();
         assert_eq!(read_installed_program(&home), Some(program("0.1.0", None)));
         fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn upgr05_a_home_that_went_back_is_not_updated_again_to_the_version_it_left() {
-        let old = program("0.1.4", None);
-        let left = program("0.1.5", Some(B));
-        let newer = program("0.1.6", None);
-        let held = Version::parse("0.1.5").unwrap();
-
-        assert!(!embedded_is_upgrade(&left, Some(&old), Some(&held)));
-        assert!(
-            !embedded_is_upgrade(&left, Some(&program("0.1.5", Some(A))), Some(&held)),
-            "DSV-03: nor to a later build of it"
-        );
-        assert!(
-            embedded_is_upgrade(&newer, Some(&old), Some(&held)),
-            "a later version installs as usual"
-        );
-
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let home =
-            std::env::temp_dir().join(format!("molis-rollback-hold-{}-{nonce}", process::id()));
-        fs::create_dir_all(home.join("config")).unwrap();
-        assert_eq!(read_rollback_hold(&home), None);
-        let hold = home.join("config").join("rollback-hold.json");
-        fs::write(&hold, r#"{"schema_version":1,"held_version":"0.1.4","rolled_back_from":{"version":"0.1.5","content_digest":"x"},"at":"t"}"#).unwrap();
-        assert_eq!(read_rollback_hold(&home), Some(held));
-        fs::write(
-            &hold,
-            r#"{"schema_version":2,"rolled_back_from":{"version":"0.1.5"}}"#,
-        )
-        .unwrap();
-        assert_eq!(
-            read_rollback_hold(&home),
-            None,
-            "a hold this build cannot read holds nothing"
-        );
-        fs::remove_dir_all(home).unwrap();
     }
 
     #[test]
@@ -1327,9 +1177,9 @@ mod embedded_runtime_version_tests {
 }
 
 #[cfg(test)]
-mod upgrade_wait_tests {
-    use super::{wait_for_web, Upgrade, Wait, START_WAIT, UPGRADE_WAIT};
-    use crate::web_identity::Answer;
+mod start_wait_tests {
+    use super::{wait_for_web, Wait, START_WAIT};
+    use crate::web_identity::Health;
     use std::cell::Cell;
     use std::time::{Duration, Instant};
 
@@ -1338,14 +1188,10 @@ mod upgrade_wait_tests {
 
     /// The wait on a clock that moves only while it pauses, a second at a time: how it ended, and
     /// after how long. `says` is what 4173 answers that far in.
-    fn waited_by(
-        upgrade: Upgrade,
-        mut says: impl FnMut(Duration) -> Option<Answer>,
-    ) -> (Wait, Duration) {
+    fn waited(mut says: impl FnMut(Duration) -> Option<Health>) -> (Wait, Duration) {
         let start = Instant::now();
         let clock = Cell::new(start);
         let wait = wait_for_web(
-            upgrade,
             || says(clock.get() - start),
             || clock.get(),
             || clock.set(clock.get() + STEP),
@@ -1354,64 +1200,123 @@ mod upgrade_wait_tests {
         (wait, clock.get() - start)
     }
 
-    /// The wait on a thread of its own, which waits an upgrade out.
-    fn waited(says: impl FnMut(Duration) -> Option<Answer>) -> (Wait, Duration) {
-        waited_by(Upgrade::WaitOut, says)
-    }
-
-    /// The start's wait, on the main thread, which hands an upgrade over.
-    fn handed_over(says: impl FnMut(Duration) -> Option<Answer>) -> (Wait, Duration) {
-        waited_by(Upgrade::HandOver, says)
-    }
-
-    fn ready() -> Option<Answer> {
-        let health = serde_json::from_str(READY).unwrap();
-        Some(Answer::Ready(health))
+    fn ready() -> Option<Health> {
+        Some(serde_json::from_str(READY).unwrap())
     }
 
     #[test]
-    fn upg19_an_upgrading_host_is_not_stopped_and_has_its_eight_seconds_after() {
-        let upgrade = Duration::from_secs(120);
-        let (wait, after) = waited(|elapsed| {
-            if elapsed < upgrade {
-                Some(Answer::Upgrading)
-            } else if elapsed < upgrade + Duration::from_secs(5) {
-                None
-            } else {
-                ready()
-            }
-        });
-        assert_eq!(wait, Wait::Ready);
-        assert_eq!(after, upgrade + Duration::from_secs(5));
-    }
-
-    #[test]
-    fn upg19_without_a_proven_upgrading_answer_the_service_still_has_eight_seconds() {
-        assert_eq!(waited(|_| None), (Wait::TimedOut, START_WAIT));
-        let upgrade = Duration::from_secs(120);
-        let (wait, after) = waited(|elapsed| (elapsed < upgrade).then_some(Answer::Upgrading));
-        assert_eq!(wait, Wait::TimedOut);
-        assert_eq!(after, upgrade - STEP + START_WAIT);
-    }
-
-    #[test]
-    fn upg19_a_host_that_never_stops_upgrading_is_still_given_up_on() {
-        let (wait, after) = waited(|_| Some(Answer::Upgrading));
-        assert_eq!(wait, Wait::TimedOut);
-        assert_eq!(after, UPGRADE_WAIT - STEP + START_WAIT);
-    }
-
-    #[test]
-    fn upg19_the_start_holds_the_main_thread_no_longer_than_eight_seconds() {
+    fn a_started_service_has_eight_seconds_to_answer_ready() {
+        assert_eq!(waited(|_| ready()), (Wait::Ready, Duration::ZERO));
         let at = Duration::from_secs(5);
-        let (wait, after) = handed_over(|elapsed| (elapsed >= at).then_some(Answer::Upgrading));
-        assert_eq!(wait, Wait::Upgrading);
-        assert_eq!(after, at);
         assert_eq!(
-            handed_over(|_| Some(Answer::Upgrading)),
-            (Wait::Upgrading, Duration::ZERO)
+            waited(|elapsed| if elapsed >= at { ready() } else { None }),
+            (Wait::Ready, at)
         );
-        assert_eq!(handed_over(|_| ready()), (Wait::Ready, Duration::ZERO));
-        assert_eq!(handed_over(|_| None), (Wait::TimedOut, START_WAIT));
+        assert_eq!(waited(|_| None), (Wait::TimedOut, START_WAIT));
+    }
+}
+
+#[cfg(test)]
+mod shutdown_tests {
+    use super::{terminate_owned_web_child_with_budget, HOST_GRACEFUL_SHUTDOWN_BUDGET};
+    use std::fs;
+    use std::os::unix::process::{CommandExt, ExitStatusExt};
+    use std::path::{Path, PathBuf};
+    use std::process::{Command, Stdio};
+    use std::thread;
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+    fn ready_marker(label: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!(
+            "molis-work-shutdown-{label}-{}-{nanos}",
+            std::process::id()
+        ))
+    }
+
+    fn wait_for_marker(path: &Path) {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !path.exists() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(path.exists(), "child trap did not arm in time");
+    }
+
+    #[test]
+    fn d8_native06_graceful_shutdown_waits_past_500ms_without_sigkill() {
+        assert!(
+            HOST_GRACEFUL_SHUTDOWN_BUDGET >= Duration::from_secs(12),
+            "desktop shutdown wait must cover the Host's 12s graceful shutdown budget"
+        );
+        let marker = ready_marker("graceful");
+        let mut child = Command::new("/bin/sh")
+            .args([
+                "-c",
+                "trap 'sleep 0.7; exit 0' TERM; printf ready > \"$1\"; while :; do sleep 0.05; done",
+                "sh",
+            ])
+            .arg(&marker)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        wait_for_marker(&marker);
+        let _ = fs::remove_file(&marker);
+
+        let started = Instant::now();
+        let status =
+            terminate_owned_web_child_with_budget(&mut child, HOST_GRACEFUL_SHUTDOWN_BUDGET)
+                .expect("child exit status");
+        let elapsed = started.elapsed();
+
+        assert!(
+            status.success() && status.code() == Some(0),
+            "healthy Host taking >500ms after SIGTERM must exit cleanly instead of SIGKILL (status={status:?})"
+        );
+        assert!(
+            elapsed >= Duration::from_millis(600) && elapsed < Duration::from_secs(5),
+            "unexpected shutdown duration: {elapsed:?}"
+        );
+    }
+
+    #[test]
+    fn d8_native06_sigkill_fallback_applies_only_after_budget_for_unresponsive_child() {
+        let marker = ready_marker("stuck");
+        let mut child = Command::new("/bin/sh")
+            .args([
+                "-c",
+                "trap '' TERM; printf ready > \"$1\"; while :; do sleep 0.05; done",
+                "sh",
+            ])
+            .arg(&marker)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        wait_for_marker(&marker);
+        let _ = fs::remove_file(&marker);
+
+        let budget = Duration::from_millis(200);
+        let started = Instant::now();
+        let status =
+            terminate_owned_web_child_with_budget(&mut child, budget).expect("child exit status");
+        let elapsed = started.elapsed();
+
+        assert_eq!(
+            status.signal(),
+            Some(9),
+            "truly stuck process ignoring SIGTERM must be terminated by SIGKILL fallback"
+        );
+        assert!(
+            elapsed >= Duration::from_millis(180),
+            "SIGKILL must not fire before the graceful budget ({elapsed:?})"
+        );
     }
 }

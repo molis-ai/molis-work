@@ -8,6 +8,7 @@ import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-
 import { readyWithin } from "./fixtures/continuation-ready.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const response = (text: string, tool?: { name: string; input: unknown }) => {
   const events: string[] = [], emit = (type: string, value: any) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
@@ -26,17 +27,17 @@ const lastResult = (body: { messages: Array<{ content?: string | Block[] }> }) =
 const opening = (message: any) => typeof message.content === "string" ? message.content : (message.content ?? []).map((block: any) => block.text ?? block.content ?? "").join("");
 // The user's B (specs/prologue-adoption §4.6.10): a round's plan is on the project's board, in its session's block,
 // its steps named with the plan's prefix.
-const placeIn = (system: string) => ({ board: system.match(/本轮确认计划在本对话的任务板 (\S+) 上/)![1]!, prefix: system.match(/格 (plan-\d+)\./)![1]! });
+const placeIn = (system: string) => ({ board: system.match(/Confirmed plan on conversation board (\S+):/)![1]!, prefix: system.match(/cells (plan-\d+)\./)![1]! });
 const versionIn = (messages: string) => Number([...messages.matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1)?.[1] ?? 1);
 const until = async (what: string, check: () => Promise<boolean> | boolean, ms = 20_000) => {
   for (const deadline = Date.now() + ms; !(await check());) { if (Date.now() > deadline) throw new Error(`timed out: ${what}`); await new Promise(resolve => setTimeout(resolve, 20)); }
 };
 
-const plan = { source: { artifact_id: "fixed-plan", version: 1 }, title: "两步", steps: [
+const plan = { source: { version_uuid: "80a5d96e-9e54-5628-b352-96209ebc51eb" }, title: "两步", steps: [
   { id: "step-1", title: "改 a.ts", acceptance: "a 的测试通过" },
   { id: "step-2", title: "改 b.ts（属于 B 的范围）", acceptance: "b 的测试通过", depends_on: [] },
 ] };
-const material = { material_id: "plan", source_artifact_id: plan.source.artifact_id, source_version: 1, title: plan.title, text: JSON.stringify(plan) };
+const material = { material_id: "plan", source_version_uuid: plan.source.version_uuid, title: plan.title, text: JSON.stringify(plan) };
 
 test("sessions hand work over, tell everyone whose work overlaps, and are stopped from waiting on each other in a circle", { timeout: 90_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-collab-handoff-")); await mkdir(join(root, "src"));
@@ -122,8 +123,8 @@ test("sessions hand work over, tell everyone whose work overlaps, and are stoppe
   });
   const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
   const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
-  const queue = new AgentReviewQueue();
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "f80e3a80-38e5-4aaf-b300-bd46969a91e5", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "f80e3a80-38e5-4aaf-b300-bd46969a91e5", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   const host = new AgentHost({ reviews: queue }); host.register(adapter);
   const run = async (title: string, input: Record<string, unknown>) => {
@@ -195,8 +196,8 @@ test("sessions hand work over, tell everyone whose work overlaps, and are stoppe
     // A delegation between the people of two sessions goes by the same letters, for people: each step on its history
     // with who and why; a path in the person's own task is theirs to write; a session of another project is out of reach.
     const asked = await adapter.messages!.sendForPeople!("b", { from_session: g.session.session_id, to_session: h.session.session_id, kind: "request",
-      body: JSON.stringify({ title: "补测试", task: `给 ${root}/src/a.ts 补测试` }), attachments: [{ kind: "artifact", id: "coding-report:g:r1", version: 1 }], hops: 0 }, "user");
-    assert.deepEqual([asked.audience, asked.state, asked.hops, asked.attachments], ["people", "queued", 1, [{ kind: "artifact", id: "coding-report:g:r1", version: 1 }]]);
+      body: JSON.stringify({ title: "补测试", task: `给 ${root}/src/a.ts 补测试` }), attachments: [{ kind: "artifact", id: "4b4d4d22-6f60-5c2e-80da-dcac96bb19c6" }], hops: 0 }, "user");
+    assert.deepEqual([asked.audience, asked.state, asked.hops, asked.attachments], ["people", "queued", 1, [{ kind: "artifact", id: "4b4d4d22-6f60-5c2e-80da-dcac96bb19c6" }]]);
     await adapter.messages!.act!("b", asked.message_id, "deliver", {}, "user");
     await adapter.messages!.act!("b", asked.message_id, "accept", { note: "发送第一轮即视为接受" }, "user");
     const taken = await adapter.messages!.act!("b", asked.message_id, "record", { event: "started" }, "user");

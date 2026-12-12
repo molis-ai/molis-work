@@ -6,52 +6,40 @@ The desktop Host embeds this module for local discussion, device identity and pr
 
 ## 本地启动
 
-使用 Node 24+。在依赖已构建的仓库根目录运行：
+使用 Node 24 构建后，在仓库根目录运行：
 
 ```sh
-node node_modules/typescript/bin/tsc -p modules/local-collab/tsconfig.json
-node node_modules/typescript/bin/tsc -p apps/server/tsconfig.json
-node apps/server/dist/main.js serve --state /absolute/server-state --config /absolute/projects.json --host-home /absolute/molis-home --host-url http://127.0.0.1:4173
+pnpm build
+node dist/cli/main.js server serve --state /absolute/server-state --config /absolute/projects.json --host-home /absolute/molis-home
 ```
 
 现有桌面 Host 必须已启动。`projects.json` 显式列出允许传输的项目、目标和固定成果版本，不填写私有数据库路径：
 
 ```json
-{"projects":[{"id":"EXISTING_PROJECT_ID","title":"项目接续","item_ids":["EXISTING_ITEM_ID"],"artifacts":[{"artifact_id":"EXISTING_ARTIFACT_ID","version":2}]}]}
+{"projects":[{"id":"EXISTING_PROJECT_ID","title":"项目接续","item_ids":["EXISTING_ITEM_ID"],"artifacts":[{"version_uuid":"EXISTING_VERSION_UUID"}]}]}
 ```
 
-打开 `http://127.0.0.1:4187/continuity`。使用 state 目录中 `connect.json` 的一次性代码连接第一个设备（10 分钟有效）；文件权限为 0600，代码不写到日志。重新启动会生成新代码。每次启动都以当前 projects.json 为准：移除项目会撤回全部设备成员的该项目访问并作废旧邀请；重新加入只恢复所有者，原成员需重新邀请。后续同用户设备通过“连接另一台设备”配对；项目邀请创建或复用另一位成员，仅授予指定项目权限。
+打开启动时打印的接续页地址。可在 `projects.json` 顶层设置数字 `port`，也可用 `--port` 覆盖；填 0 由系统分配。服务从 `--host-home` 读取宿主当前地址，显式传入的 `--host-url` 优先。使用 state 目录中 `connect.json` 的一次性代码连接第一个设备（10 分钟有效）；文件权限为 0600，代码不写到日志。重新启动会生成新代码。每次启动都以当前 projects.json 为准：移除项目会撤回全部设备成员的该项目访问并作废旧邀请；重新加入只恢复所有者，原成员需重新邀请。后续同用户设备通过“连接另一台设备”配对；项目邀请创建或复用另一位成员，仅授予指定项目权限。
 
 `/im` 是同一服务下的群聊，使用同一成员身份与设备 cookie。不同 state 数据库使用不同 cookie 名，同数据库重启保持名称；浏览器同一域名的多端口不会互相覆盖身份。关闭设备会停止该设备的 SSE，取消仍在等待的跨端请求。项目访问每次读取、操作前和返回前重查，已经发生的事实不会被撤权伪装成未发生。
 
 ## 首次授权与撤回
 
-项目访问和 Host 动作授权是两个必要条件。邀请不暗授 Host 权限。由本机管理员调用已有的受保护授权入口：
+项目访问和 Host 动作授权是两个必要条件。邀请不暗授 Host 权限。每位成员的 client 是 `runtime:cross-device:<member-id>`，仅使用平台基础接续动作 `CONTINUITY_BASE_ACTIONS`（`artifacts.read`），不在服务核心耦合特定业务插件（BLIND-25）。
 
-```sh
-node apps/server/dist/main.js members --state /absolute/server-state
-node apps/server/dist/main.js authorize --state /absolute/server-state --member MEMBER_ID --project PROJECT_ID --control-token-file /absolute/molis-home/config/web-control-token --host-url http://127.0.0.1:4173
-```
+网页中撤回项目访问立即阻断接续入口、取消等待请求并关闭事件流。不能把控制令牌发送到手机，或把本机 Host 暴露到公网。
 
-该命令调用原 `/api/settings/mcp/actions`，不另存授权目录。每位成员的 client 是 `runtime:cross-device:<member-id>`。只读成员获得查询类动作，协作成员加写入类进展动作；具体动作列表由 Host 按 `WORK_PROGRESS_CONTINUITY_PROTOCOL` 角色协议从已注册插件动态发现，并加上平台 `CONTINUITY_BASE_ACTIONS`（`artifacts.read`），不在服务核心写死特定插件或动作名。每条更新单独回执，错误会报告已应用条数，可修复后重跑。
+## 接续与资产
 
-网页中撤回项目访问立即阻断接续入口、取消等待请求并关闭事件流。本机管理员还可清除同成员原 Host grants：在上述 authorize 命令追加 `--revoke`。不能把控制令牌发送到手机，或把本机 Host 暴露到公网。
-
-## 接续与冲突
-
-桌面本机仍是事实来源：Goal 事实由 Goals 保存（`plugins/native/goals` 包里的 Goal 模块持有，Goals 插件提供动作），页面只是投影。页面逐字段投影显式选中的目标，不返回完整合约、私人历史或 Home。手机仅可记录进展、下一步和下一位接手人，不会提交用户决定、启动 Agent 或自动完成 Goal。
-
-命令先保存原输入和稳定 command id，再调用原 Goal 进展动作。收到成功才显示已保存。结果未知时先查询原 actor 的进展回执；没有回执时才按原键、原内容、原 cursor 重试。Goal 原业务事务负责最终幂等。版本冲突保留草稿，用户查看最新状态后用新命令提交。该保证只适用于这项有业务回执的动作，不适用于任意 Action。
-
-浏览器 localStorage 仅保存当前成员待发送进展，成功后删除。退出、会话失效或撤权事件会清除页面、代码和待发送内容。已授权下载的资产无法远程收回。首次打开仍需要联网，未提供离线安装的 PWA。
+桌面本机仍是事实来源：页面只读取显式选中的固定成果版本，不返回私人历史或 Home，不耦合 Goals 进展调用（BLIND-25）。退出、会话失效或撤权事件会清除页面、代码和待发送内容。已授权下载的资产无法远程收回。首次打开仍需要联网，未提供离线安装的 PWA。
 
 ## 换设备使用资产
 
 “保存工作资产”只导出选中的固定 Artifact 内容、来源身份、插件依赖与目标接续摘要。团队邀请前，选中的 Artifact 必须已是 `team_project` 版本；不会把私人版本原地改成共享。引用型内容不导出文件路径或凭据，恢复时保留 unavailable。
 
 ```sh
-node apps/server/dist/main.js restore --bundle /absolute/molis-work-assets.json --destination /absolute/new-molis-home
-node apps/server/dist/main.js read-assets --destination /absolute/new-molis-home --project SOURCE_PROJECT_ID
+node dist/cli/main.js server restore --bundle /absolute/molis-work-assets.json --destination /absolute/new-molis-home
+node dist/cli/main.js server read-assets --destination /absolute/new-molis-home --project SOURCE_PROJECT_ID
 ```
 
 restore 使用原 Catalog、LocalHost 公开项目数据库与 Artifacts owner，在新 Home 创建正式项目并注册固定成果。原项目标识保留为 `source_project_id`，目标项目采用 Catalog 支持的独立恢复标识；映射在创建前保存，重试继续同一目标项目。可通过该 Home 的正式 Artifact 浏览器继续读取；缺插件时原始正文仍保留。相同版本重复导入不重复注册，内容冲突或摘要不符拒绝。目标只迁移接续摘要（`continuity/<source-project-id>.json`），不重建完整执行历史、权限与完成验收；依旧连接原项目时，可继续操作原目标。第一次恢复失败可能留下空项目容器，可修正后重试。
@@ -61,7 +49,7 @@ restore 使用原 Catalog、LocalHost 公开项目数据库与 Artifacts owner�
 默认只绑定数字 loopback。实际手机须使用同一受信任网络的显式 HTTPS 入口：
 
 ```sh
-node apps/server/dist/main.js serve --state /absolute/server-state --config /absolute/projects.json --host-home /absolute/molis-home --hostname LAN_ADDRESS --port 4187 --origin https://LAN_ADDRESS:4187 --cert /absolute/cert.pem --key /absolute/key.pem
+node dist/cli/main.js server serve --state /absolute/server-state --config /absolute/projects.json --host-home /absolute/molis-home --hostname LAN_ADDRESS --port PORT --origin https://LAN_ADDRESS:PORT --cert /absolute/cert.pem --key /absolute/key.pem
 ```
 
 证书必须由设备信任，工具不会绕过证书警告。没有购买服务、公开部署或接入私人账号。本轮浏览器与窄屏验证不等于真机手机验收。
@@ -76,7 +64,7 @@ node apps/server/dist/main.js serve --state /absolute/server-state --config /abs
 
 ```sh
 node --import tsx --test tests/cross-device-continuity.test.ts tests/cross-device-http.test.ts
-node --import tsx --test tests/cross-device-gateway.test.ts tests/im-domain.test.ts
+node --import tsx --test tests/im-domain.test.ts
 node --import tsx --test tests/cross-device-client.test.ts tests/cross-device-launcher.test.ts
 node --import tsx modules/local-collab/tooling/continuity-demo.mts /tmp/molis-continuity-isolated-qa
 ```
@@ -100,5 +88,5 @@ QA 工具只写系统临时目录中的专用子目录；启动前核对真实�
   - 讨论消息的有序对象引用和原消息一同提交。引用或转发依原消息关系读取；普通消息响应不投影对象引用。项目对象的受保护读取与发送由工作台 Host 同时复核本人会话、IM 项目主人和当前可访问群，消息事实仍由本包保存与读取。
   - Home 讨论库 `{home}/server/server.sqlite` 是当前基线 v1，属于用户内容，由 `homeStores()` 登记（[HOME-DATA](../../docs/system/HOME-DATA.md)）。普通卸载保留，明确 purge 才清；路径、版本与清除规则改变时同步登记和发布 CHECKLIST。邀请仅存 SHA-256，回执不含 token/path/url；安全 GET 不生成或更换。显式生成/更换与重放都先检查当前 owner，较旧回执不会重新激活旧令牌。开发前阶段旧 Home 直接清空重建当前库，不运行迁移或转换工具。
 - 运行前构建：`pnpm --filter @molis-ai/molis-work-module-local-collab run build`；若改过源码或共享依赖，先在仓库根目录运行 `pnpm build`。
-- 改动后必跑：`node scripts/run-tests.mjs tests/cross-device-http.test.ts tests/cross-device-launcher.test.ts tests/cross-device-gateway.test.ts tests/im-domain.test.ts tests/im-local-project.test.ts tests/server-database-baseline.test.ts tests/security-invariants-im-invites.test.ts`
+- 改动后必跑：`node scripts/run-tests.mjs tests/cross-device-continuity.test.ts tests/cross-device-http.test.ts tests/cross-device-launcher.test.ts tests/im-domain.test.ts tests/im-local-project.test.ts tests/server-database-baseline.test.ts tests/security-invariants-im-invites.test.ts`
 - 相关手册：[docs/platform/STORAGE-AND-EXCHANGE.md](../../docs/platform/STORAGE-AND-EXCHANGE.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。

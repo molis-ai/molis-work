@@ -6,7 +6,7 @@ import type { AssistantControl, AssistantSendResult, AssistantSubtaskAnswer, Ass
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import type { AssistantOutcomes } from "./assistant-outcomes.js";
 import type { AssistantDispatch } from "./assistant-dispatch.js";
-import { RUNTIME, sessionRef, type AssistantCaller, type AssistantServicePorts } from "./assistant-service-shared.js";
+import { RUNTIME, sessionRef, type AssistantCaller, type AssistantRoundControl, type AssistantServicePorts } from "./assistant-service-shared.js";
 import { assistantFailure } from "./assistant-error.js";
 import { subtaskInputSessions } from "./assistant-subtask-inputs.js";
 import type { AssistantDelegations } from "./assistant-delegation.js";
@@ -16,7 +16,7 @@ import { PARKED_ANSWER_TASK } from "./assistant-parked-answer.js";
 
 type Links = Pick<AssistantDispatch, "dispatch" | "executorOf"> & Pick<AssistantDelegations, "parentOf"> & {
   outcomes: AssistantOutcomes;
-  applyControl(work: StoredWork, control: Exclude<AssistantControl, { kind: "withdraw" }>, caller?: AgentActionReviewControl): Promise<void>;
+  applyControl(work: StoredWork, control: Extract<AssistantControl, { kind: "stop" }>, caller?: AgentActionReviewControl): Promise<void>;
   read(workId: string): Promise<AssistantWorkView>;
 };
 // Only request identity is retained here; the original question owner keeps the answer.
@@ -85,13 +85,13 @@ export class AssistantWorkSubtasks {
     return view;
   }
 
-  private async scope(binding: AssistantSubtaskBinding, caller: AssistantCaller, queue?: { pending_id: string; queued_input_id: string }) {
+  private async scope(binding: AssistantSubtaskBinding, caller: AssistantRoundControl, queue?: { pending_id: string; queued_input_id: string }) {
     const input = this.store.permissionTransitions.holdWorkInput(binding.work_id);
     try { return await this.heldScope(binding, caller, input, queue); }
     catch (error) { input.release(); throw error; }
   }
 
-  private async heldScope(binding: AssistantSubtaskBinding, caller: AssistantCaller, input: ReturnType<AssistantStore["permissionTransitions"]["holdWorkInput"]>, queue?: { pending_id: string; queued_input_id: string }) {
+  private async heldScope(binding: AssistantSubtaskBinding, caller: AssistantRoundControl, input: ReturnType<AssistantStore["permissionTransitions"]["holdWorkInput"]>, queue?: { pending_id: string; queued_input_id: string }) {
     const work = assertSubtaskWork(this.store, this.actor, binding), revision = work.revision;
     const host = await this.ports.host(), adapter = host.adapter("prologue");
     const assertLifetime = await holdAssistantWorkLifetime(host, work);
@@ -125,7 +125,7 @@ export class AssistantWorkSubtasks {
     try { await beforeEffect(); prepared = true; return { work, adapter, current, beforeEffect, dispose: () => { dispose(); input.release(); }, accepted: () => { accepted = true; } }; } catch (error) { dispose(); throw error; }
   }
 
-  async review(workId: string, input: AssistantSubtaskReview, caller: AssistantCaller & { assertReview?(request: import("@molis-ai/molis-work-contracts/services/agent-host").AgentReviewRequest): void }): Promise<AssistantWorkView> {
+  async review(workId: string, input: AssistantSubtaskReview, caller: AssistantRoundControl & { assertReview?(request: import("@molis-ai/molis-work-contracts/services/agent-host").AgentReviewRequest): void }): Promise<AssistantWorkView> {
     const frozen = structuredClone(input);
     if (frozen.subtask?.work_id !== workId) throw assistantErrors.invalid("原审批的子任务引用不完整");
     const scope = await this.scope(frozen.subtask, caller);
@@ -133,7 +133,7 @@ export class AssistantWorkSubtasks {
     finally { scope.dispose(); }
   }
 
-  async answer(workId: string, input: AssistantSubtaskAnswer, caller: AssistantCaller = {}): Promise<AssistantWorkView> {
+  async answer(workId: string, input: AssistantSubtaskAnswer, caller: AssistantCaller | AssistantRoundControl = {}): Promise<AssistantWorkView> {
     const frozen = structuredClone(input);
     return this.run(workId, frozen, "answer", caller, async (scope, handed, accepted) => {
       return this.link.outcomes.answer(workId, { ...frozen, run_id: frozen.subtask.run.run_id }, caller, {
@@ -142,7 +142,7 @@ export class AssistantWorkSubtasks {
     });
   }
 
-  async resume(workId: string, input: AssistantSubtaskResumeAnswer, caller: AssistantCaller = {}): Promise<AssistantWorkView> {
+  async resume(workId: string, input: AssistantSubtaskResumeAnswer, caller: AssistantRoundControl = {}): Promise<AssistantWorkView> {
     const frozen = structuredClone(input);
     return this.run(workId, frozen, "resume-answer", caller, async (scope, handed, accepted) => {
       const result = await this.link.dispatch(scope.work, PARKED_ANSWER_TASK, [], null, undefined, "host", () => { scope.current(); return true; },
@@ -154,7 +154,7 @@ export class AssistantWorkSubtasks {
     });
   }
 
-  private async run(workId: string, input: AssistantSubtaskAnswer | AssistantSubtaskResumeAnswer, operation: "answer" | "resume-answer", caller: AssistantCaller,
+  private async run(workId: string, input: AssistantSubtaskAnswer | AssistantSubtaskResumeAnswer, operation: "answer" | "resume-answer", caller: AssistantRoundControl,
     execute: (scope: Awaited<ReturnType<AssistantWorkSubtasks["scope"]>>, handed: () => void, accepted: (result?: AssistantSendResult) => void) => Promise<AssistantWorkView>) {
     if (input.subtask?.work_id !== workId || !input.pending_id || operation === "answer" && (!Number.isSafeInteger((input as AssistantSubtaskAnswer).pending_revision) || (input as AssistantSubtaskAnswer).pending_revision < 1)) throw assistantErrors.invalid("原问题的执行引用不完整");
     this.store.get(this.actor, workId);

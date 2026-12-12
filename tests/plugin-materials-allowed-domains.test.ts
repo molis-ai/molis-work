@@ -10,10 +10,10 @@ import { createPluginMaterialsClient, runInPluginAction, type PluginMaterialsDis
 const code = (expected: string) => (error: unknown) => (error as { code?: string } | undefined)?.code === expected;
 
 const manifest: PluginManifest = {
-  plugin_uuid: "f9802a74-b0a2-461d-9da5-5c120a36b3fa", version: "1.0.0", name: "Domains probe", kind: "app",
-  publisher: { publisher_id: "example", signature: "probe-domains" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  plugin_uuid: "f9802a74-b0a2-461d-9da5-5c120a36b3fa", name: "Domains probe", kind: "app",
+  publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: ["storage:private", "materials:fetch"].map(permission => ({ permission, reason: "probe" })),
-  capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+  capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
 };
 
 test("BL492-05 the plugin client passes a checked list to the Host's reader, and nothing leaves on a list it refuses", async () => {
@@ -23,18 +23,21 @@ test("BL492-05 the plugin client passes a checked list to the Host's reader, and
     async readSource(url, options) { await options.beforeEffect(); dispatches.push(options); return { text: url, source_url: url, provider: "article", extractor: "probe", coverage: { status: "sufficient", processed_pages: 1, total_pages: 1, issues: [] } }; },
   };
   const client = createPluginMaterialsClient(manifest, port, { install_id: "install-domains", installation_generation: "g1", project_id: null, assertActive() {}, requireGrant() {} });
-  const definition: ActionDefinition = { capability_id: "example.domains.read", version: 1, operation: "command", action: {
+  const definition: ActionDefinition = { capability_id: "example.domains.read", operation: "command", action: {
     title: "read", description: "probe", scope: "home", kind: "operation", effect: "local_write", subject_kinds: [], audiences: ["user"], permissions: ["materials:fetch"], scheduling: "concurrent",
     input_schema: { type: "object" } } };
-  const caller = { permissions: ["materials:fetch"], audience: "user", principal: { kind: "human", entry: "workbench" }, signal: new AbortController().signal, beforeEffect: async () => {} } as ActionExecutionContext;
+  const caller = { permissions: ["materials:fetch"], audience: "user", principal: { kind: "human", entry: "workbench" }, signal: new AbortController().signal, beforeEffect: async () => {} } as unknown as ActionExecutionContext;
   const read = (request: Parameters<NonNullable<typeof client.readSource>>[1]) => runInPluginAction({ install_id: "install-domains", installation_generation: "g1", definition, caller }, () => client.readSource!("https://docs.example.com/a", request));
   await read({ allowedDomains: ["docs.example.com", "example.org"] });
   assert.deepEqual(dispatches.at(-1)!.allowedDomains, ["docs.example.com", "example.org"]);
   await read({});
   assert.equal(dispatches.at(-1)!.allowedDomains, undefined, "without a list the Host's reader is not narrowed");
+  const manyDomains = ["a.example", ...Array.from({ length: 25 }, (_, i) => `h${i}.example.com`)];
+  await read({ allowedDomains: manyDomains });
+  assert.deepEqual(dispatches.at(-1)!.allowedDomains, manyDomains, "A5-1: no arbitrary 20-domain business count cap");
   const before = dispatches.length;
   for (const allowedDomains of [[], "docs.example.com", [1], ["Docs.Example.com"], ["docs.example.com", "docs.example.com"], ["localhost"], ["https://docs.example.com"], ["docs.example.com/path"],
-    ["*.example.com"], ["127.0.0.1"], ["8.8.8.8"], ["docs.example.com:443"], ["docs.example.com."], ["a..example.com"], ["-bad.example.com"], [""], ["例子.com"], ["docs.example.com", null], { 0: "docs.example.com", length: 1 }, ["a.example", ...Array.from({ length: 20 }, (_, i) => `h${i}.example.com`)]]) {
+    ["*.example.com"], ["127.0.0.1"], ["8.8.8.8"], ["docs.example.com:443"], ["docs.example.com."], ["a..example.com"], ["-bad.example.com"], [""], ["例子.com"], ["docs.example.com", null], { 0: "docs.example.com", length: 1 }]) {
     await assert.rejects(read({ allowedDomains } as never), code("plugin.materials_domains_invalid"), JSON.stringify(allowedDomains).slice(0, 60));
   }
   assert.equal(dispatches.length, before, "no refused list reached the Host's reader");

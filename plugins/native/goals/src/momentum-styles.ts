@@ -1,4 +1,4 @@
-/** Goals momentum, document layout, dark theme, and compact board-view styles (moved from design-system/momentum.ts, PEQ-08). */
+/** Goals momentum, document layout, and compact board-view styles (moved from design-system/momentum.ts, PEQ-08). */
 export const GOALS_MOMENTUM_STYLES = `
   .goal-momentum {
     min-width: 0;
@@ -137,65 +137,6 @@ export const GOALS_MOMENTUM_STYLES = `
   @container (max-width: 580px) {
     .goal-now-body { grid-template-columns: minmax(0, 1fr); align-items: start; }
   }
-
-  html[data-resolved-theme="dark"] .goal-document { background: var(--paper); color: var(--ink); }
-  html[data-resolved-theme="dark"] .goal-now-body p,
-  html[data-resolved-theme="dark"] .goal-purpose p,
-  html[data-resolved-theme="dark"] .goal-document .business-copy,
-  html[data-resolved-theme="dark"] .goal-document .trash-summary,
-  html[data-resolved-theme="dark"] .goal-document .trash-restore-row,
-  html[data-resolved-theme="dark"] [data-goal-view] .relation-copy .relation-path,
-  html[data-resolved-theme="dark"] [data-goal-view] .relation-authority small { color: var(--ink-soft); }
-  html[data-resolved-theme="dark"] .goal-meta,
-  html[data-resolved-theme="dark"] .goal-tree-proposal-decision.decision-record,
-  html[data-resolved-theme="dark"] [data-goal-view] .decision-results,
-  html[data-resolved-theme="dark"] .goal-tree-proposal-decision .decision-actions button:not(.mw-btn--primary) {
-    border-color: var(--line-strong);
-    background: color-mix(in srgb, var(--paper) 86%, var(--rail));
-    color: var(--ink);
-  }
-  html[data-resolved-theme="dark"] .goal-tree-proposal-decision .decision-record-heading,
-  html[data-resolved-theme="dark"] .goal-tree-proposal-decision .decision-details > summary,
-  html[data-resolved-theme="dark"] .goal-tree-proposal-decision .decision-reason,
-  html[data-resolved-theme="dark"] .goal-tree-proposal-decision.decision-record > footer.decision-actions,
-  html[data-resolved-theme="dark"] [data-goal-view] .decision-results > header {
-    border-color: var(--line);
-    background: color-mix(in srgb, var(--rail) 76%, var(--paper));
-    color: var(--ink);
-  }
-  html[data-resolved-theme="dark"] .goal-tree-proposal-decision .decision-guidance {
-    border-color: var(--line-strong);
-    background: color-mix(in srgb, var(--paper) 88%, var(--rail));
-  }
-  html[data-resolved-theme="dark"] .goal-tree-proposal-decision .decision-guidance > section { border-color: var(--line); }
-  html[data-resolved-theme="dark"] .goal-tree-proposal-decision .decision-recommendation.has-recommendation {
-    background: color-mix(in srgb, var(--green-soft) 72%, var(--paper));
-  }
-  html[data-resolved-theme="dark"] .goal-tree-proposal-decision .decision-details > summary,
-  html[data-resolved-theme="dark"] .goal-tree-proposal-decision .decision-kind { color: var(--blue-dark); }
-  html[data-resolved-theme="dark"] .goal-tree-proposal-decision .decision-actions button:disabled {
-    border-color: var(--line) !important;
-    background: var(--page) !important;
-    color: var(--faint) !important;
-  }
-  html[data-resolved-theme="dark"] .goal-momentum .graph-toolbar,
-  html[data-resolved-theme="dark"] .goal-momentum .graph-legend { background: var(--rail); }
-  html[data-resolved-theme="dark"] .goal-momentum .graph-relation-toggles button,
-  html[data-resolved-theme="dark"] .goal-factor-nav,
-  html[data-resolved-theme="dark"] [data-goal-view] .relation-direction-control > div,
-  html[data-resolved-theme="dark"] [data-goal-view] .relation-editor,
-  html[data-resolved-theme="dark"] [data-goal-view] .relation-inactive-history,
-  html[data-resolved-theme="dark"] [data-goal-view] .factor-advanced { border-color: var(--line-strong); background: var(--rail); }
-  html[data-resolved-theme="dark"] .goal-factor-nav button { border-color: var(--line); background: transparent; color: var(--muted); }
-  html[data-resolved-theme="dark"] .goal-factor-nav button:hover,
-  html[data-resolved-theme="dark"] .goal-factor-nav button[aria-selected="true"] { background: var(--nav-active); color: var(--ink); box-shadow: none; }
-  html[data-resolved-theme="dark"] .goal-factor-nav button small { background: var(--line); color: var(--muted); }
-  html[data-resolved-theme="dark"] .goal-factor-nav button[aria-selected="true"] small { background: var(--nav-hover); color: var(--ink); }
-  html[data-resolved-theme="dark"] [data-goal-view] .relation-group > header,
-  html[data-resolved-theme="dark"] [data-goal-view] .relation-actions { background: var(--rail); }
-  html[data-resolved-theme="dark"] [data-goal-view] .relation-kind { background: var(--line); color: var(--ink-soft); }
-  html[data-resolved-theme="dark"] [data-goal-view] .relation-authority,
-  html[data-resolved-theme="dark"] [data-goal-view] .relation-live-preview { border-color: color-mix(in srgb, var(--blue), var(--line) 68%); background: color-mix(in srgb, var(--blue-soft) 72%, var(--paper)); }
 
   .goal-title-heading { min-width: 0; display: flex; align-items: center; gap: 8px; }
   .goal-title-status--narrow { display: none; }

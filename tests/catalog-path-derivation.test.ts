@@ -36,7 +36,7 @@ test("RAC-2300 the catalog stores no path: a project's database is derived from 
     projects.lifecycle.register(record, "project.created", "tester");
     assert.equal(record.database_path, join(first, "project-a", "molis-work.db"));
     assert.equal(projects.query.getProject("project-a").database_path, record.database_path);
-    assert.deepEqual(db.prepare("PRAGMA table_info(projects)").all().map((column: { name: string }) => column.name),
+    assert.deepEqual((db.prepare("PRAGMA table_info(projects)").all() as Array<{ name: string }>).map(column => column.name),
       ["project_id", "display_name", "source", "data_class", "created_at", "updated_at"], "the projects table has no path column");
     db.pragma("wal_checkpoint(TRUNCATE)"); db.close();
     // The same catalog file, restored into a Home somewhere else.
@@ -101,7 +101,7 @@ test("RAC-2303 a current catalog reopens; another version is refused without cha
     wrong.prepare("UPDATE catalog_meta SET value = ? WHERE key = 'schema_version'").run(String(CATALOG_SCHEMA_VERSION + 1));
     wrong.pragma("journal_mode = DELETE"); wrong.close();
     const before = readFileSync(file);
-    await assert.rejects(() => openMolisWorkProjectCatalog({ homeDirectory: home }), { code: "storage.store_too_new" });
+    await assert.rejects(() => openMolisWorkProjectCatalog({ homeDirectory: home }), { code: "storage.schema_version_mismatch" });
     assert.deepEqual(readFileSync(file), before);
     const preserved = openTestSqlite(file, { readonly: true });
     try {

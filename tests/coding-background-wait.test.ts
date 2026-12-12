@@ -8,6 +8,7 @@ import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-
 import { readyWithin } from "./fixtures/continuation-ready.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const response = (text: string, tool?: { name: string; input: unknown }) => {
   const events: string[] = [], emit = (type: string, value: any) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
@@ -70,8 +71,8 @@ test("a round leaves a long command running in the background and parks on it: n
   const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
   const reviews: any[] = [];
   const open = async () => {
-    const queue = new AgentReviewQueue();
-    const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "c1a0b6d8-33e8-4b16-a3c5-f3bc9184b287", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+    const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+    const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "c1a0b6d8-33e8-4b16-a3c5-f3bc9184b287", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
       modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
     const host = new AgentHost({ reviews: queue }); host.register(adapter);
     return { adapter, host, queue };
@@ -99,6 +100,7 @@ test("a round leaves a long command running in the background and parks on it: n
     // Parking is the SDK's wait on the session's step (specs/prologue-adoption §4.6.10): the step waits, the run is over.
     assert.match(seen.PARK![3]!, /the step waits \(wait /);
     const waits = await adapter.collaboration!.read("b", park.session.session_id);
+    assert.ok(waits[0]?.wait && !("deadline_at" in waits[0].wait), "background wake-up has no implicit deadline");
     assert.deepEqual(waits.map(view => [view.wait?.by, view.wait?.state, view.wait?.reason, view.wait?.conditions.map(one => one.label), view.continuation?.state]),
       [["agent", "waiting", "等完整测试跑完再修", ["后台命令 sh -c sleep 1; echo tests-done结束"], "armed"]]);
     assert.equal((await adapter.background!.read("b", park.session.session_id))[0]!.state, "running");

@@ -1,6 +1,5 @@
-// @requires-platform darwin
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,10 +10,10 @@ import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContex
 import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginInstalledView, ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, pluginInstallActions, type MolisWorkProjectCatalog } from "@molis-ai/molis-work-app-local-host";
-import { CONTENT_PLUGIN_ID, signedContentPackage } from "./fixtures/content-package.js";
-import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage, withActionNamespace } from "./fixtures/code-package.js";
-import { SECOND_PLUGIN_ID, fixture, mac, operate, operationsOf, person, ref } from "./fixtures/home-sandbox.js";
-import { projectInstallation } from "./fixtures/signed-package-host.js";
+import { CONTENT_PLUGIN_ID, contentBundle } from "./fixtures/content-package.js";
+import { PACKAGE_PLUGIN_ID, packageAuthor, codeBundle, withActionNamespace } from "./fixtures/code-package.js";
+import { SECOND_PLUGIN_ID, fixture, sandboxTimeout, operate, operationsOf, person, ref } from "./fixtures/home-sandbox.js";
+import { projectInstallation } from "./fixtures/installed-package-host.js";
 import { openTestHome, type TestHome } from "./fixtures/test-home.js";
 
 // BL-715 (PG-011, S-94; specs/archive/repository-anti-corruption/slices/bl628-sandboxed-home-plugins.md): what the settings page tells the person about the
@@ -26,14 +25,12 @@ import { openTestHome, type TestHome } from "./fixtures/test-home.js";
 
 /** Takes the kept packages of one plugin off the disk, as when a Home was copied without them; the Host must be closed. */
 function dropKeptPackage(home: string, pluginId: string): void {
-  for (const name of readdirSync(join(home, "plugin-packages"))) {
-    const bundle = JSON.parse(readFileSync(join(home, "plugin-packages", name, "bundle.json"), "utf8")) as PluginPackageBundle;
-    if (bundle.payload.manifest.plugin_uuid === pluginId) rmSync(join(home, "plugin-packages", name), { recursive: true, force: true });
-  }
+  // Kept packages are filed by plugin UUID, then by content digest (`plugin-packages/<uuid>/<digest>/`).
+  rmSync(join(home, "plugin-packages", pluginId), { recursive: true, force: true });
 }
 
 /** The fixture package for a partition: its `notes.add` keeps notes that `notes.list` reads back. */
-const notesPackage = (): PluginPackageBundle => signedPackage(newPublisher());
+const notesPackage = (): PluginPackageBundle => codeBundle(packageAuthor());
 
 /** A Host on a temporary Home whose catalog holds the personal space, which can be closed and opened again over the same Home. */
 async function personalSpaceHost(t: TestContext) {
@@ -63,9 +60,9 @@ async function personalSpaceHost(t: TestContext) {
   };
 }
 
-test("RAC-2601 the personal space's installed list says why a package is not running: none while it runs, and the reason once its kept package is gone", mac, async t => {
+test("RAC-2601 the personal space's installed list says why a package is not running: none while it runs, and the reason once its kept package is gone", sandboxTimeout, async t => {
   const h = await personalSpaceHost(t);
-  await h.install(signedPackage(newPublisher()));
+  await h.install(codeBundle(packageAuthor()));
   const before = await h.list();
   assert.deepEqual([before?.state, before?.recovery_error], ["running", null]);
   await h.host.close();
@@ -103,7 +100,7 @@ function partitionDoor(home: TestHome, projectId: string) {
 
 const callerIn = (projectId: string): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId, permissions: [] });
 
-test("RAC-2605 a package installed in a partition is switched off and on and taken off through that partition's settings door: the partition loses and regains its actions, another project never has them, the Host settings door cannot do it, and removing the data removes it", mac, async t => {
+test("RAC-2605 a package installed in a partition is switched off and on and taken off through that partition's settings door: the partition loses and regains its actions, another project never has them, the Host settings door cannot do it, and removing the data removes it", sandboxTimeout, async t => {
   const home = await openTestHome(t);
   const one = await home.createProject("一"), two = await home.createProject("二");
   const clientOf = (project: typeof one) => home.host.actionClient(project.reference);
@@ -143,27 +140,28 @@ test("RAC-2605 a package installed in a partition is switched off and on and tak
   assert.deepEqual(await notes(), [], "its private data is gone");
 });
 
-test("RAC-2608 S-94 the Host settings door lists 「个人空间里的插件」 as only what belongs to the personal space: the Home's own surfaces, the personal partition's members and a personal Skill pack, never a package installed only in another project", mac, async t => {
+test("RAC-2608 S-94 the Host settings door lists 「个人空间里的插件」 as only what belongs to the personal space: the Home's own surfaces, the personal partition's members and a personal Skill pack, never a package installed only in another project", sandboxTimeout, async t => {
   const home = await openTestHome(t);
   const one = await home.createProject("一");
   // A package only in project one, one in the personal space, and a personal Skill pack confirmed from project one (a member of every partition).
-  await partitionDoor(home, one.project_id).install(signedPackage(newPublisher()));
-  await partitionDoor(home, PERSONAL_SPACE_PROJECT_ID).install(signedPackage(newPublisher(), undefined, { pluginId: SECOND_PLUGIN_ID }));
-  await partitionDoor(home, one.project_id).install(signedContentPackage(newPublisher(), { scope: "home" }));
+  await partitionDoor(home, one.project_id).install(codeBundle(packageAuthor()));
+  await partitionDoor(home, PERSONAL_SPACE_PROJECT_ID).install(codeBundle(packageAuthor(), undefined, { pluginId: SECOND_PLUGIN_ID }));
+  await partitionDoor(home, one.project_id).install(contentBundle(packageAuthor(), { scope: "home" }));
   const listed = (await home.web.post<{ plugins: PluginInstalledView[] }>("/api/settings/plugin-permissions/list", {})).plugins.map(item => item.plugin_id);
   assert.equal(listed.includes(PACKAGE_PLUGIN_ID), false, "a package installed only in project one is that project's, not the personal space's");
   assert.equal(listed.includes(SECOND_PLUGIN_ID), true, "a package in the personal partition is listed");
   assert.equal(listed.includes(CONTENT_PLUGIN_ID), true, "a personal Skill pack is listed wherever it was confirmed");
-  assert.equal(listed.includes("system.shelf"), true, "the Home's own surfaces are listed");
+  // Batch 113-4: Shelf (`system.shelf`) is hosted as a pure platform part (`ShelfPart`), not an installation row in `personalSpacePlugins`.
+  assert.equal(listed.includes("system.shelf"), false, "Shelf is a platform part, never listed in plugin-runtime personalSpacePlugins");
   // A built-in runs in each partition: its row in the Home's one install table is listed only while it is a member of the personal space.
   const members = await home.withCatalog({ homeDirectory: home.home }, (catalog: MolisWorkProjectCatalog) => catalog.projectPluginMembership(PERSONAL_SPACE_PROJECT_ID).plugins);
   for (const pluginId of listed.filter(id => id.startsWith("io.molis.work."))) assert.ok(members.includes(pluginId), `${pluginId} is listed only as a member of the personal space`);
 });
 
-test("RAC-2607 a project's installed list says why a signed package of the project is not running, and null for one that is", mac, async t => {
+test("RAC-2607 a project's installed list says why a signed package of the project is not running, and null for one that is", sandboxTimeout, async t => {
   const h = await fixture(t);
-  await h.install(signedPackage(newPublisher()));
-  await h.install(signedPackage(newPublisher(), (files, manifest) => withActionNamespace(files, manifest, "fixture.second-notes"), { pluginId: SECOND_PLUGIN_ID }));
+  await h.install(codeBundle(packageAuthor()));
+  await h.install(codeBundle(packageAuthor(), (files, manifest) => withActionNamespace(files, manifest, "fixture.second-notes"), { pluginId: SECOND_PLUGIN_ID }));
   const list = async () => ((await h.projectClient().invoke(person(), ref(pluginInstallActions.installed), {})) as { plugins: PluginInstalledView[] }).plugins;
   const running = (await list()).filter(item => item.plugin_id === PACKAGE_PLUGIN_ID || item.plugin_id === SECOND_PLUGIN_ID);
   assert.deepEqual(running.map(item => item.recovery_error), [null, null], "running ones have none");

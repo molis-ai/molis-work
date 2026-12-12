@@ -1,71 +1,82 @@
-import { syncBindings } from "./sync-binding.js";
+import { pagesCollection } from "./replication.js";
+import { createPagesSyncContent } from "./sync-content.js";
 import { bindPluginActionRoute, projectRouteFields } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionAvailability, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginArtifactClient, PluginDefinition, PluginMaterialsClient, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDefinition, PluginMaterialsClient, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pagesManifest } from "./manifest.js";
 import { createPagesActionHandlers, pagesActions, PAGES_SUBJECT_KIND, type PagesActionPorts } from "./actions.js";
 import { pagesCommentActions } from "./comment-actions.js";
 import { createPagesContentHandlers } from "./content-actions.js";
-import { PAGES_ARTIFACT_SCHEMA_VERSION, PAGES_ARTIFACT_TYPE_ID, type PagesRecord } from "./contract.js";
 import { pagesErrors } from "./error.js";
 import { preparePagesImport, type PagesImportFile, type PreparedPagesImport } from "./import-files.js";
 import { PagesStore, type PagesSql, type PagesStores } from "./store.js";
 import { pagesUiContribution } from "./ui.js";
-import { pagesArtifactLine, promotePagesDocument } from "./promote.js";
+import { promotePagesDocument, readPagesFixedVersion } from "./promote.js";
 import { pagesSkills } from "./skills.js";
 import { PAGES_INSTRUCTIONS } from "./prompts.js";
+import { PagesChanges } from "./refresh.js";
 
 /**
- * Pages as a Plugin Runtime plugin, one instance per partition (docs/system/RUNTIME-MIGRATION.md 5.3). Its library is that partition's
+ * Pages as a Plugin Runtime plugin, one instance per partition. Its library is that partition's
  * own (`databases.partition`); the 成果 it pins, the model and the uploaded-file reader come from the Runtime's services.
  */
 export function createPagesPlugin(): PluginDefinition {
-  return { manifest: pagesManifest, partitionSync:syncBindings, instructions: PAGES_INSTRUCTIONS, methods: pagesSkills, async start(context) {
-    for (const permission of pagesManifest.permissions) context.requireGrant(permission.permission);
-    const database = context.services?.database, artifacts = context.services?.artifacts, actions = context.services?.actions, partition = context.project_id;
+  return { manifest: pagesManifest,
+    syncProjection: (_id, scope) => ({ records: pagesCollection(scope.projectId), content: createPagesSyncContent(scope) }),
+    instructions: PAGES_INSTRUCTIONS, methods: pagesSkills, async start(context) {
+    // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
+    const database = context.services?.database, fixed = context.services?.fixedVersions, actions = context.services?.actions, partition = context.project_id;
     if (!partition) throw new ActionError("actions.project_required", "文档只在个人空间或项目里打开");
     if (!database) throw new ActionError("actions.unredeemed", "宿主未提供文档库");
-    if (!artifacts) throw new ActionError("actions.unredeemed", "宿主未提供成果服务");
+    if (!fixed) throw new ActionError("actions.unredeemed", "宿主未提供固定版本服务");
     if (!actions) throw new ActionError("actions.unredeemed", "宿主未提供动作服务");
     // The generation attempts this instance started (memory only); reads and writes of this instance share them.
     const attempts = new Map<string, boolean>();
+    let recovering = true;
+    try {
+      await database.transaction(
+        async () => {
+          if (!recovering) throw new ActionError("actions.plugin_unavailable", "文档启动恢复已结束");
+          context.requireGrant("storage:private");
+        },
+        transaction => { new PagesStore(transaction, partition, attempts).recoverExpiredGenerations(); },
+      );
+    } finally {
+      recovering = false;
+    }
     const readOnly: PagesSql = { get: (sql, parameters) => database.get(sql, parameters), all: (sql, parameters) => database.all(sql, parameters),
       run: () => { throw new ActionError("actions.execution_failed", "文档的读取不写入"); } };
+    const fixedOrdinals = (ids: readonly string[]) => new Map([...fixed.latest(PAGES_SUBJECT_KIND, ids)].map(([id, version]) => [id, version.ordinal] as const));
     const stores: PagesStores = {
-      read: run => run(new PagesStore(readOnly, partition, attempts)),
-      write: (caller, run) => database.transaction(() => caller.beforeEffect(), transaction => run(new PagesStore(transaction, partition, attempts))),
+      read: run => run(new PagesStore(readOnly, partition, attempts).withFixedVersions(fixedOrdinals)),
+      async write(caller, run) {
+        const changes = new PagesChanges();
+        const result = await database.transaction(() => caller.beforeEffect(), transaction =>
+          run(new PagesStore(transaction, partition, attempts, undefined, undefined, changes.record).withFixedVersions(fixedOrdinals)));
+        changes.publish(context.services?.ui, caller);
+        return result;
+      },
     };
     const model = context.services?.model;
     const ports: PagesActionPorts = { ...stores,
-      readFixedVersion: (document, version) => readFixedVersion(artifacts, document, version),
-      ...(database.transactionProjectRow && artifacts.join ? {
-        promote: (id: string, goalId?: string) => promotePagesDocument(database, artifacts, partition, id, goalId),
-      } : {}),
+      readFixedVersion: (id, ordinal) => readPagesFixedVersion(fixed, id, ordinal),
+      fixedOrdinals: id => fixed.list(PAGES_SUBJECT_KIND, id).filter(version => version.withdrawn_at === null).map(version => version.ordinal),
+      kept: versionUuid => fixed.readJson(versionUuid),
+      async promote(id, goalId, caller) {
+        const result = await promotePagesDocument(stores, fixed, id, caller, goalId);
+        const changes = new PagesChanges();
+        changes.record("document", result.document.id);
+        changes.publish(context.services?.ui, caller);
+        return result;
+      },
       modelAvailability: (): ActionAvailability => model?.availability() ?? { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型，再使用写作助手" },
       ...(model ? { complete: async (prompt, options) => { await options.beforeDispatch?.(); return model.complete(prompt, { signal: options.signal }); } } : {}),
       prepareImport: (files, caller) => prepareImport(context.services?.materials, files, caller),
     };
-    return { kind: "app", sync: syncBindings(context), views: [pagesUiContribution],
+    return { kind: "app", views: [pagesUiContribution],
       actions: [...createPagesActionHandlers(ports), ...createPagesContentHandlers(actions)],
       routes: pagesRoutes(context) };
   } };
-}
-
-function readFixedVersion(artifacts: PluginArtifactClient, document: Pick<PagesRecord, 'id' | 'artifact_id'>, version: number) {
-  const { id } = document;
-  let artifact: ReturnType<PluginArtifactClient["readOwn"]>;
-  try { artifact = artifacts.readOwn({ artifact_id: pagesArtifactLine(document), version }); }
-  catch (error) {
-    if (error && typeof error === "object" && "code" in error && error.code === "artifacts.plugin_denied") return null;
-    throw error;
-  }
-  if (!artifact || artifact.artifact_type_id !== PAGES_ARTIFACT_TYPE_ID || artifact.schema_version !== PAGES_ARTIFACT_SCHEMA_VERSION
-    || artifact.availability !== "available" || artifact.lifecycle_state === "archived" || artifact.content_kind !== "inline"
-    || artifact.origin.kind !== "pinned" || artifact.origin.subject.kind !== PAGES_SUBJECT_KIND || artifact.origin.subject.id !== id) return null;
-  const payload = artifact.payload;
-  if (!payload || typeof payload !== "object" || !("title" in payload) || typeof payload.title !== "string"
-    || !("page_id" in payload) || payload.page_id !== id || !("body" in payload) || !payload.body) return null;
-  return { title: payload.title, body: payload.body };
 }
 
 function versionFromQuery(value: string | undefined): number {
@@ -94,14 +105,20 @@ async function prepareImport(materials: PluginMaterialsClient | undefined, files
 function pagesRoutes(context: PluginStartContext) {
   const route = (definition: ActionDefinition, routeId: string, input: (request: PluginRouteRequest, fields: Record<string, unknown>) => unknown) =>
     bindPluginActionRoute(context, definition, request => input(request, projectRouteFields(request, context.project_id, "文档项目与当前项目不一致")) as never, routeId);
-  const empty = () => ({}), fields = (_: PluginRouteRequest, value: Record<string, unknown>) => value;
+  const fields = (_: PluginRouteRequest, value: Record<string, unknown>) => value;
+  const pageRequest = ({ query }: PluginRouteRequest) => ({
+    ...(query.cursor !== undefined ? { cursor: query.cursor } : {}),
+    ...(query.page_size !== undefined ? { page_size: Number(query.page_size) } : {}),
+  });
   const identified = (request: PluginRouteRequest, value: Record<string, unknown>) => ({ ...value, id: request.params.id });
   const id = (request: PluginRouteRequest) => ({ id: request.params.id });
   return [
-    route(pagesCommentActions.list, "pages.comments.list", request => ({ page_id: request.params.id })),
+    route(pagesCommentActions.list, "pages.comments.list", request => ({ page_id: request.params.id, ...pageRequest(request) })),
     route(pagesCommentActions.append, "pages.comments.append", (request, value) => ({ ...value, page_id: request.params.id })),
-    route(pagesActions.list, "pages.list", empty),
-    route(pagesActions.templates, "pages.templates", empty),
+    route(pagesActions.list, "pages.list", pageRequest),
+    route(pagesActions.folders, "pages.folders.list", pageRequest),
+    route(pagesActions.folderSubject, "pages.folders.get", request => ({ subject_id: request.params.id })),
+    route(pagesActions.templates, "pages.templates", pageRequest),
     route(pagesActions.create, "pages.create", fields),
     route(pagesActions.previewImport, "pages.import.preview", fields),
     route(pagesActions.import, "pages.import", fields),
@@ -111,6 +128,7 @@ function pagesRoutes(context: PluginStartContext) {
     route(pagesActions.ai, "pages.ai", identified),
     route(pagesActions.promote, "pages.promote", identified),
     route(pagesActions.extract, "pages.extract", identified),
+    route(pagesActions.versions, "pages.versions.list", request => ({ ...id(request), ...pageRequest(request) })),
     route(pagesActions.artifactDiff, "pages.versions.diff", request => ({
       id: request.params.id, before_version: versionFromQuery(request.query.before), after_version: versionFromQuery(request.query.after),
     })),

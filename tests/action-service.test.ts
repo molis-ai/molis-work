@@ -2,7 +2,7 @@ import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { ActionService, SYSTEM_IDENTITY_REASON, compileActionSchema } from "@molis-ai/molis-work-kernel";
+import { ActionService, SYSTEM_IDENTITY_REASON, compileActionSchema, type CapabilityRegistry as KernelCapabilityRegistry } from "@molis-ai/molis-work-kernel";
 import { createActionMcpPorts, actionMcpToolName, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
 import { defineAction, definePlugin } from "@molis-ai/molis-work-plugin-sdk";
 import { MemoryPluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
@@ -10,15 +10,18 @@ import { ACTION_USAGE_SCHEMA, ActionError, type ActionCallContext, type ActionDe
   type ActionSceneDefinition, type ActionSceneHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { KIT_MANAGE_LINK_SCHEMA } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
-import { setInstallGrant } from "./fixtures/runtime-grants.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
+import { servicePermission } from "@molis-ai/molis-work-app-local-host";
 import { simulatedPrincipal } from "./fixtures/principals.js";
+import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
 
 const context: ActionCallContext = { actor_id: "alice", project_id: "project-one", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:write"] };
 const provider = { provider_id: "system-judgments", title: "判断规则", kind: "system" as const };
 const textInput = { type: "object", properties: { text: { type: "string", minLength: 1 } }, required: ["text"] };
 const decisionOutput = { type: "object", properties: { follow_up: { type: "boolean" } }, required: ["follow_up"] };
 const judgment: ActionDefinition = {
-  capability_id: "judgments.follow-up", version: 1, operation: "command",
+  capability_id: "judgments.follow-up", operation: "command",
   action: { title: "判断跟进", description: "判断一段反馈是否需要跟进", kind: "judgment", effect: "local_write", scope: "project",
     audiences: ["user", "workflow", "mcp", "agent"], permissions: [], subject_kinds: ["feedback"],
     input_schema: textInput, output_schema: decisionOutput },
@@ -27,7 +30,7 @@ const scene: ActionSceneDefinition = { scene_id: "feedback.arrived", version: 1,
   trigger: "feedback-created", scope: "project", subject_kinds: ["feedback"], input_schema: textInput,
   result_schema: decisionOutput, permissions: [] };
 const binding: ActionSceneBinding = { binding_id: "follow-up", scene_id: scene.scene_id, scene_version: 1,
-  project_id: context.project_id, function: { capability_id: judgment.capability_id, version: 1 }, enabled: true, title: "客户反馈", href: "/projects/project-one/rules/follow-up" };
+  project_id: context.project_id, function: { capability_id: judgment.capability_id }, enabled: true, title: "客户反馈", href: "/projects/project-one/rules/follow-up" };
 
 function consumer(store: Map<string, ActionSceneBinding>, consume: ActionSceneHandlerBinding["consume"]): ActionSceneHandlerBinding {
   return { scene_id: scene.scene_id, version: 1,
@@ -40,18 +43,18 @@ test("unknown SDK plugin registers a real write and read through Runtime; stoppi
   const service = new ActionService();
   const id = "2f107d94-bd94-4f2d-aee0-94c9fe7d8d71";
   const write = defineAction<{ text: string }, { id: number }>({
-    capability_id: `${id}.create`, version: 1, operation: "command",
+    capability_id: `${id}.create`, operation: "command",
     action: { title: "新建笔记", description: "将内容保存到当前项目", kind: "operation", effect: "local_write", scope: "project",
       audiences: ["user", "workflow", "agent", "mcp"], permissions: ["notes:write"], subject_kinds: ["text"],
       input_schema: textInput, output_schema: { type: "object", properties: { id: { type: "integer" } }, required: ["id"] } },
   }, (c, input) => ({ id: Number(db.prepare("INSERT INTO notes (project, body) VALUES (?, ?)").run(c.project_id, input.text).lastInsertRowid) }));
-  const read = defineAction<Record<string, never>, unknown[]>({ capability_id: `${id}.list`, version: 1, operation: "query",
+  const read = defineAction<Record<string, never>, unknown[]>({ capability_id: `${id}.list`, operation: "query",
     action: { ...write.definition.action, title: "读取笔记", kind: "query", effect: "read", permissions: [],
       input_schema: { type: "object" }, output_schema: { type: "array", items: { type: "object" } } },
   }, c => db.prepare("SELECT id, body FROM notes WHERE project = ? ORDER BY id").all(c.project_id));
-  const plugin = definePlugin({ manifest: { plugin_uuid: id, version: "1.0.0", name: "测试笔记",
-    kind: "app", publisher: { publisher_id: "example", signature: "example-binding" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission: "notes:write", reason: "保存笔记" }], capabilities: { provides: [], consumes: [] },
+  const plugin = definePlugin({ manifest: { plugin_uuid: id, name: "测试笔记",
+    kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    permissions: [{ permission: "notes:write", reason: "保存笔记" }], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [write.definition, read.definition] },
     async start() { return { kind: "app", actions: [write.handler, read.handler] }; },
   });
@@ -268,23 +271,29 @@ test("scene prepares private context from a validated event and snapshots the bi
   const service = new ActionService();
   const current = { ...binding, function: { ...binding.function, provider_id: provider.provider_id }, revision: "before" };
   const eventScene = { ...scene, event_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } };
-  let prepared = 0, invoked = 0, consumed = 0, mutate = true;
+  let prepared = 0, invoked = 0, consumed = 0, mutate: "rename" | "repoint" | undefined = "repoint";
   service.registerProvider({ provider, definitions: [judgment], handlers: [{ ...judgment, handle: (_caller, input) => {
     invoked++; assert.deepEqual(input, { text: "real object context" }); return { follow_up: true };
   } }], scenes: [eventScene], scene_handlers: [{ ...consumer(new Map([[current.binding_id, current]]), (_caller, input, _result, execution) => {
     consumed++; assert.deepEqual(input, { text: "real object context" }); assert.deepEqual(execution.state, { revision: 7 }); return "saved";
   }), prepare: (_caller, event) => {
     prepared++; assert.deepEqual(event, { id: "actual-object" });
-    if (mutate) current.revision = "after";
+    // A revision-only edit (rename, options) is consumed with the binding as snapshotted; repointing it at another provider's judgment is not (decision 70, C-09).
+    if (mutate === "rename") current.revision = "after";
+    if (mutate === "repoint") Object.assign(current, { function: { ...current.function, provider_id: "someone-else" }, revision: "after" });
     return { input: { text: "real object context" }, state: { revision: 7 } };
   } }] });
   // An undeclared field is dropped before prepare sees the event (prepare asserts the event it gets): the caller cannot inject the private consumer state.
   await assert.rejects(service.runScene(context, eventScene, binding.binding_id, { id: "actual-object", revision: 999 }), { code: "actions.binding_changed" });
   assert.equal(prepared, 1);
   assert.equal(invoked, 0, "a changed binding during prepare must not call the model");
-  mutate = false;
+  Object.assign(current, { function: { ...binding.function, provider_id: provider.provider_id }, revision: "before" });
+  mutate = "rename";
   assert.equal(await service.runScene(context, eventScene, binding.binding_id, { id: "actual-object" }), "saved");
   assert.equal(invoked, 1); assert.equal(consumed, 1);
+  mutate = undefined;
+  assert.equal(await service.runScene(context, eventScene, binding.binding_id, { id: "actual-object" }), "saved");
+  assert.equal(invoked, 2); assert.equal(consumed, 2);
 });
 
 test("scene failure consumption cannot bypass changed bindings or cancellation", async () => {
@@ -300,14 +309,19 @@ test("scene failure consumption cannot bypass changed bindings or cancellation",
     },
   }] });
   assert.deepEqual(await service.runScene(context, scene, binding.binding_id, { text: "valid" }), { outcome: "needs_review" });
+  // A revision-only edit while the judgment runs is consumed with the snapshotted binding; repointing it elsewhere is not.
   beforeFailure = () => { saved.set(binding.binding_id, { ...binding, function: { ...binding.function, provider_id: provider.provider_id }, revision: "2" }); };
+  assert.deepEqual(await service.runScene(context, scene, binding.binding_id, { text: "valid" }), { outcome: "needs_review" });
+  assert.equal(failures, 2);
+  saved.set(binding.binding_id, { ...binding, function: { ...binding.function, provider_id: provider.provider_id }, revision: "1" });
+  beforeFailure = () => { saved.set(binding.binding_id, { ...binding, function: { ...binding.function, provider_id: "someone-else" }, revision: "2" }); };
   await assert.rejects(service.runScene(context, scene, binding.binding_id, { text: "valid" }), { code: "actions.binding_changed" });
-  assert.equal(failures, 1);
+  assert.equal(failures, 2);
   saved.set(binding.binding_id, { ...binding, function: { ...binding.function, provider_id: provider.provider_id }, revision: "1" });
   const controller = new AbortController();
   beforeFailure = () => controller.abort(new Error("cancelled"));
   await assert.rejects(service.runScene({ ...context, signal: controller.signal }, scene, binding.binding_id, { text: "valid" }), /cancelled/);
-  assert.equal(failures, 1);
+  assert.equal(failures, 2);
 });
 
 test("D-16 M1 a saved binding is judgment_deleted only on its own provider's answer; another provider's answer, or an answer that throws or is late, leaves judgment_missing", async () => {
@@ -321,7 +335,7 @@ test("D-16 M1 a saved binding is judgment_deleted only on its own provider's ans
     scene_handlers: [consumer(bindings, () => { consumed++; })] });
   await service.bind(context, binding);
   // A second saved binding names a judgment this provider no longer has; the first one keeps working whatever the owner answers.
-  const gone: ActionSceneBinding = { ...binding, binding_id: "gone", function: { capability_id: "judgments.gone", version: 1, provider_id: provider.provider_id } };
+  const gone: ActionSceneBinding = { ...binding, binding_id: "gone", function: { capability_id: "judgments.gone", provider_id: provider.provider_id } };
   bindings.set(gone.binding_id, gone);
   const goneUsage = async () => (await service.usages(context)).find(usage => usage.binding_id === gone.binding_id)!.availability;
   const missing = { available: false, code: "actions.binding_invalid", reason: "scene mismatch: judgment_missing", text_key: "common.scene-mismatch.judgment_missing" };
@@ -371,13 +385,13 @@ test("single capability lookups keep metadata and project isolation without copy
   const { CapabilityRegistry } = await import("@molis-ai/molis-work-kernel");
   class CountingRegistry extends CapabilityRegistry<ActionCallContext> {
     directoryCopies = 0;
-    override descriptors(...args: Parameters<CapabilityRegistry<ActionCallContext>["descriptors"]>) { this.directoryCopies++; return super.descriptors(...args); }
+    override descriptors(...args: Parameters<KernelCapabilityRegistry<ActionCallContext>["descriptors"]>) { this.directoryCopies++; return super.descriptors(...args); }
   }
   const registry = new CountingRegistry(); const service = new ActionService(registry);
-  const read: ActionDefinition = { capability_id: "lookup.note.read", version: 1, operation: "query", action: {
+  const read: ActionDefinition = { capability_id: "lookup.note.read", operation: "query", action: {
     title: "Original title", description: "Read this project's record", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: ["note"],
     input_schema: { type: "object" }, output_schema: { type: "object", properties: { project: { type: "string" } }, required: ["project"] } } };
-  const write = { ...read, capability_id: "lookup.note.update", operation: "command" as const, action: { ...read.action, kind: "operation" as const, required_actions: [{ capability_id: read.capability_id, version: 1 }] } };
+  const write = { ...read, capability_id: "lookup.note.update", operation: "command" as const, action: { ...read.action, kind: "operation" as const, required_actions: [{ capability_id: read.capability_id }] } };
   const register = (project: string) => service.registerProvider({ provider: { provider_id: "notes-" + project, title: "Notes", kind: "plugin", project_id: project },
     definitions: [read, write], handlers: [{ ...read, handle: () => ({ project }) }, { ...write, handle: () => ({ project }) }] });
   const stopA = register("a"), stopB = register("b");
@@ -408,7 +422,7 @@ test("persisted consumer bindings cannot run a judgment authored for a different
   const intent = { scene_id: scene.scene_id, version: scene.version, provider_id: "original-scene" };
   const authored = { ...judgment, action: { ...judgment.action, result_scene: intent } };
   service.registerProvider({ provider, definitions: [authored], handlers: [{ ...authored, handle: () => ({ follow_up: true }) }] });
-  const saved = new Map([[binding.binding_id, { ...binding, function: { capability_id: judgment.capability_id, version: judgment.version, provider_id: provider.provider_id } }]]);
+  const saved = new Map([[binding.binding_id, { ...binding, function: { capability_id: judgment.capability_id, provider_id: provider.provider_id } }]]);
   const register = (provider_id: string) => service.registerProvider({ provider: { provider_id, title: "Consumer", kind: "plugin" }, definitions: [], handlers: [],
     scenes: [scene], scene_handlers: [consumer(saved, () => { consumed++; return "consumed"; })] });
   const stop = register(intent.provider_id);
@@ -432,9 +446,9 @@ test("unknown Runtime scene exposes actual configuration targets and preserves o
     return row ? { ...JSON.parse(row.binding), revision: row.revision } as ActionSceneBinding : null;
   };
   const configurable = { ...scene, configuration_permissions: ["notes:write"] };
-  const plugin = definePlugin({ manifest: { plugin_uuid: "dcf24956-c6d5-4e8f-8357-72dfa6477de4", version: "1.0.0", name: "配置位置插件",
-    kind: "app", publisher: { publisher_id: "example", signature: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: ["notes:write", "notes:activate"].map(permission => ({ permission, reason: "配置原业务规则" })), capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+  const plugin = definePlugin({ manifest: { plugin_uuid: "dcf24956-c6d5-4e8f-8357-72dfa6477de4", name: "配置位置插件",
+    kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    permissions: ["notes:write", "notes:activate"].map(permission => ({ permission, reason: "配置原业务规则" })), capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: [] }, actions: [], action_scenes: [configurable] }, async start() { return { kind: "app", action_scenes: [{ ...configurable,
       targets: () => [{ binding_id: "real-slot", title: "实际客户反馈规则", href: "/real-settings", revision: current()?.revision ?? null, activation_permissions: needsActivation ? ["notes:activate"] : [] }],
       bindings: () => { const value = current(); return value ? [value] : []; },
@@ -447,8 +461,12 @@ test("unknown Runtime scene exposes actual configuration targets and preserves o
       }, consume: (_caller, _input, result) => result,
     }] }; } });
   const repository = new MemoryPluginRuntimeRepository();
-  const runtime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS, actions: { registry: service, project_id: context.project_id! } });
-  const installed = runtime.install({ definition: plugin, deployment: "local", grants: [] }).install;
+  // What the plugin may use is the person's switch in the permission service (perm-11b): both permissions start off there.
+  const permissions = testPermissionService(), pluginId = plugin.manifest.plugin_uuid;
+  const runtime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS, actions: { registry: service, project_id: context.project_id! },
+    servicePermits: servicePermission(() => permissions, context.project_id) });
+  for (const permission of ["notes:write", "notes:activate"]) await setServiceSwitch(permissions, pluginId, context.project_id, permission, false);
+  const installed = runtime.install({ definition: plugin, deployment: "local" }).install;
   await runtime.start(installed.install_id);
   try {
     const fn = { ...judgment, provider_id: provider.provider_id };
@@ -457,7 +475,7 @@ test("unknown Runtime scene exposes actual configuration targets and preserves o
     assert.equal(target.availability.available, false, "the caller's permission is not a plugin installation grant");
     const value = { ...binding, binding_id: target.binding_id, function: fn, title: "forged title", href: "/forged" };
     await assert.rejects(service.bind(context, value, { provider_id: target.provider_id, expected_revision: null }), { code: "actions.plugin_permission" });
-    await setInstallGrant(runtime, installed.install_id, "notes:write", true);
+    await setServiceSwitch(permissions, pluginId, context.project_id, "notes:write", true);
     target = (await service.targets(context, fn))[0]!;
     assert.equal(target.availability.available, true);
     assert.equal((await service.targets({ ...context, permissions: [] }, fn))[0]!.availability.available, false);
@@ -466,10 +484,13 @@ test("unknown Runtime scene exposes actual configuration targets and preserves o
     await service.bind(context, value, { provider_id: target.provider_id, expected_revision: null });
     assert.equal(current()?.title, "实际客户反馈规则"); assert.equal(current()?.href, "/real-settings");
     assert.equal(current()?.function.provider_id, provider.provider_id);
-    await assert.rejects(service.bind(context, value, { provider_id: target.provider_id, expected_revision: null }), { code: "actions.binding_changed" });
+    // D6: a caller supplying a stale expected_revision succeeds LWW (while intra-request TOCTOU below is still enforced).
+    const beforeStale = current()!.revision!;
+    await service.bind(context, value, { provider_id: target.provider_id, expected_revision: null });
+    assert.notEqual(current()?.revision, beforeStale);
     needsActivation = true;
     const activationCaller = { ...context, permissions: [...context.permissions, "notes:activate"] };
-    await setInstallGrant(runtime, installed.install_id, "notes:activate", true);
+    await setServiceSwitch(permissions, pluginId, context.project_id, "notes:activate", true);
     await assert.rejects(service.bind(activationCaller, value, { provider_id: target.provider_id, expected_revision: current()!.revision!, before_write: () => {
       repository.save({ ...runtime.get(installed.install_id), grants: ["notes:write"] });
     } }), { code: "actions.plugin_permission" });
@@ -494,14 +515,13 @@ test("unknown Runtime scene exposes actual configuration targets and preserves o
     await service.bind(context, value, latest);
     assert.equal(current()?.enabled, true);
     const pause = { ...current()!, enabled: false };
-    await assert.rejects(service.bind(context, pause, { ...latest, expected_revision: "concurrent-edit" }), { code: "actions.binding_changed" });
     await assert.rejects(service.bind(context, pause, { ...latest, before_write: () => {
       db.prepare("UPDATE config SET revision = 'edit-during-pause' WHERE id = 'real-slot' AND revision = ?").run(pause.revision!);
     } }), { code: "fixture.conflict" });
     assert.equal(current()?.revision, "edit-during-pause");
     assert.equal(current()?.enabled, true);
-    await service.bind(context, pause, latest);
-    assert.equal(current()?.enabled, false);
+    await service.bind(context, pause, { ...latest, expected_revision: "concurrent-edit" });
+    assert.equal(current()?.enabled, false, "D6: stale caller revision succeeds LWW once no concurrent edit races inside the call");
     repository.save({ ...runtime.get(installed.install_id), grants: [] });
     assert.equal((await service.targets(context, fn))[0]!.availability.available, false);
     await runtime.stop(installed.install_id);
@@ -528,7 +548,9 @@ test("shared registration schemas retain independent validation and later regist
   } finally { dispose(); }
 });
 
-test("declared deadlines cancel the caller wait and fence late SQLite writes", async t => {
+// Decision 70 / D-34: the declared deadline ends the caller's wait only; the work goes on and what it commits after is kept. A cancel
+// still ends it and fences its writes (C-09).
+test("declared deadlines end the caller wait; the work's late write is kept, and a cancel still fences it", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const db = new DatabaseSync(":memory:"); db.exec("CREATE TABLE writes (body TEXT)");
   const service = new ActionService();
@@ -537,9 +559,9 @@ test("declared deadlines cancel the caller wait and fence late SQLite writes", a
   const entered = new Promise<void>(resolve => { started = resolve; });
   const blocked = new Promise<void>(resolve => { release = resolve; });
   const done = new Promise<void>(resolve => { finished = resolve; });
-  let signal: AbortSignal | undefined, late: unknown;
+  let signal: AbortSignal | undefined, late: unknown, blockedNext: Promise<void> | undefined;
   service.registerProvider({ provider, definitions: [definition], handlers: [{ ...definition, async handle(c) {
-    signal = c.signal; started(); await blocked;
+    signal = c.execution_signal ?? c.signal; started(); await (blockedNext ?? blocked);
     try { await c.beforeEffect(); db.prepare("INSERT INTO writes VALUES (?)").run("late"); return { follow_up: true }; }
     catch (error) { late = error; throw error; } finally { finished(); }
   } }] });
@@ -547,10 +569,21 @@ test("declared deadlines cancel the caller wait and fence late SQLite writes", a
     const call = service.invoke(context, definition, { text: "start" });
     const refused = assert.rejects(call, (e: ActionError) => e.code === "actions.timeout");
     await entered; t.mock.timers.tick(40); await refused;
-    assert.equal(signal?.aborted, true);
+    assert.equal(signal?.aborted, false, "the deadline does not stop the work");
     release(); await done;
-    assert.ok(late instanceof ActionError);
-    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM writes").get()!.n, 0);
+    assert.equal(late, undefined);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM writes").get()!.n, 1, "the late result is kept");
+    // A cancel ends the same work and fences its write.
+    const entering = new Promise<void>(resolve => { started = resolve; });
+    let unblock!: () => void; const holding = new Promise<void>(resolve => { unblock = resolve; });
+    release = unblock; const ended = new Promise<void>(resolve => { finished = resolve; });
+    blockedNext = holding;
+    const controller = new AbortController();
+    const cancelled = assert.rejects(service.invoke({ ...context, signal: controller.signal }, definition, { text: "again" }), (e: unknown) => e instanceof Error && e.message === "cancelled by the person");
+    await entering; controller.abort(new Error("cancelled by the person")); await cancelled;
+    unblock(); await ended;
+    assert.ok((late as unknown) instanceof Error);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM writes").get()!.n, 1, "a cancelled call writes nothing");
   } finally { release(); db.close(); }
 });
 
@@ -561,8 +594,8 @@ test("declared call budgets are shared across audiences and isolated by trusted 
   let calls = 0;
   service.registerProvider({ provider, definitions: [definition], handlers: [{ ...definition, handle: () => { calls++; return { follow_up: true }; } }] });
   await service.invoke(context, definition, { text: "one" });
-  await service.invoke({ ...context, actor_kind: "runtime", audience: "workflow" }, definition, { text: "two" });
-  await assert.rejects(service.invoke({ ...context, actor_kind: "user", audience: "mcp" }, definition, { text: "three" }), (e: ActionError) => e.code === "actions.rate_limited");
+  await service.invoke({ ...context, audience: "workflow", principal: { kind: "workflow", workflow_id: "wf-rate" } }, definition, { text: "two" });
+  await assert.rejects(service.invoke({ ...context, audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp-rate" } }, definition, { text: "three" }), (e: ActionError) => e.code === "actions.rate_limited");
   for (const identity of [{ actor_id: "bob" }, { project_id: "project-two" }, { plugin_install_id: "installed-two" }]) {
     await service.invoke({ ...context, ...identity }, definition, { text: "distinct" });
   }
@@ -615,9 +648,12 @@ test("ActionService.targets resolves the requested judgment via discoverOne with
     scene_handlers: [{ ...consumer(new Map(), () => null),
       targets: () => [{ binding_id: "slot-1", title: "规则位", href: "/rules", revision: null }] }] });
   let discoverCalls = 0, discoverOneCalls = 0;
-  const origDiscover = service.discover.bind(service), origDiscoverOne = service.discoverOne.bind(service);
+  const origDiscover = service.discover.bind(service), origDiscoverAsync = service.discoverAsync.bind(service);
+  const origDiscoverOne = service.discoverOne.bind(service), origDiscoverOneAsync = service.discoverOneAsync.bind(service);
   t.mock.method(service, "discover", (...args: Parameters<ActionService["discover"]>) => { discoverCalls++; return origDiscover(...args); });
+  t.mock.method(service, "discoverAsync", (...args: Parameters<ActionService["discoverAsync"]>) => { discoverCalls++; return origDiscoverAsync(...args); });
   t.mock.method(service, "discoverOne", (...args: Parameters<ActionService["discoverOne"]>) => { discoverOneCalls++; return origDiscoverOne(...args); });
+  t.mock.method(service, "discoverOneAsync", (...args: Parameters<ActionService["discoverOneAsync"]>) => { discoverOneCalls++; return origDiscoverOneAsync(...args); });
 
   const exact = await service.targets(context, { ...judgment, provider_id: provider.provider_id });
   assert.equal(exact.length, 1);
@@ -638,7 +674,6 @@ test("F-cf-01 query delivery tail rechecks validate_authority and blocks result 
   const service = new ActionService();
   const secretQuery: ActionDefinition<Record<string, never>, { secret: string }> = {
     capability_id: "sensitive.query.read",
-    version: 1,
     operation: "query",
     action: {
       title: "Read sensitive data",
@@ -779,19 +814,19 @@ test("kernel fix C3 a judgment that fails in a scene with no failure consumer is
 
 test("kernel fix C4 a role is filled when any of a provider's actions of that shape is available, not only the first", () => {
   const service = new ActionService();
-  const shaped = (n: number): ActionDefinition => ({ capability_id: `formats.convert-${n}`, version: 1, operation: "query",
+  const shaped = (n: number): ActionDefinition => ({ capability_id: `formats.convert-${n}`, operation: "query",
     action: { title: `转换 ${n}`, description: "转换格式", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
       input_type: "markdown", output_type: "html", input_schema: { type: "object" } } });
   const [first, second] = [shaped(1), shaped(2)];
   let secondOn = true;
   service.registerProvider({ provider: { provider_id: "formats", title: "格式", kind: "system" }, definitions: [first, second], handlers: [
-    { capability_id: first.capability_id, version: 1, handle: () => ({}), availability: () => ({ available: false, code: "formats.off", reason: "暂停" }) },
-    { capability_id: second.capability_id, version: 1, handle: () => ({}), availability: () => secondOn ? { available: true } : { available: false, code: "formats.off", reason: "暂停" } },
+    { capability_id: first.capability_id, handle: () => ({}), availability: () => ({ available: false, code: "formats.off", reason: "暂停" }) },
+    { capability_id: second.capability_id, handle: () => ({}), availability: () => secondOn ? { available: true } : { available: false, code: "formats.off", reason: "暂停" } },
   ] });
-  const dependent: ActionDefinition = { capability_id: "notes.publish", version: 1, operation: "query",
+  const dependent: ActionDefinition = { capability_id: "notes.publish", operation: "query",
     action: { title: "发布", description: "发布笔记", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
       required_roles: [{ input_type: "markdown", output_type: "html" }], input_schema: { type: "object" } } };
-  service.registerProvider({ provider: { provider_id: "notes", title: "笔记", kind: "system" }, definitions: [dependent], handlers: [{ capability_id: dependent.capability_id, version: 1, handle: () => ({}) }] });
+  service.registerProvider({ provider: { provider_id: "notes", title: "笔记", kind: "system" }, definitions: [dependent], handlers: [{ capability_id: dependent.capability_id, handle: () => ({}) }] });
   assert.equal(service.discover(context).find(view => view.capability_id === dependent.capability_id)?.availability.available, true);
   // With neither available the role is not filled, and the dependent says why.
   secondOn = false;
@@ -803,10 +838,11 @@ test("kernel fix C4 a role is filled when any of a provider's actions of that sh
 // schema, it may be left out by AI and page alike; given, the owner holds it to the current version by its own rule; required by the
 // owner's schema, leaving it out is an input mistake for everyone.
 test("D-29 no caller is made to send a read version: left out it goes through, given and stale the owner refuses it, required by the owner's schema it is an input mistake for all", async () => {
-  const service = new ActionService();
+  // The plugin audience calls as a plugin; this Host's permission service lets it through, so only the version question is asked.
+  const service = new ActionService(undefined, { pluginPermits: permitsInOneSpace });
   let current = 3;
   const saved: string[] = [];
-  const save = (field: string, required = false): ActionDefinition => ({ capability_id: `fixture.version.${field}${required ? ".required" : ""}`, version: 1, operation: "command",
+  const save = (field: string, required = false): ActionDefinition => ({ capability_id: `fixture.version.${field}${required ? ".required" : ""}`, operation: "command",
     action: { title: "保存", description: "按读到的版本保存", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent", "mcp", "user", "workflow", "plugin"],
       permissions: [], subject_kinds: [], input_schema: { type: "object", properties: { value: { type: "string" }, [field]: { type: "integer", minimum: 0 } },
         required: required ? ["value", field] : ["value"] } } });
@@ -831,11 +867,51 @@ test("D-29 no caller is made to send a read version: left out it goes through, g
   assert.equal(saved.length, before, "an input mistake writes nothing");
 });
 
+test("113 P 0a PW-7 S-15 a plugin calling as itself is let through only on the Host's `true`: no answer, an answer that throws or anything else refuses, and a refusal before the effect writes nothing", async () => {
+  const write: ActionDefinition = { capability_id: "other.write", operation: "command", action: { title: "写", description: "写一条", kind: "operation",
+    effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["plugin"], permissions: ["other:write"], subject_kinds: [],
+    input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } } };
+  const written: string[] = [];
+  let hold: Promise<void> | undefined, entered: (() => void) | undefined;
+  const serve = (pluginPermits?: () => unknown) => {
+    const service = new ActionService(undefined, pluginPermits ? { pluginPermits: pluginPermits as () => boolean } : {});
+    service.registerProvider({ provider: { provider_id: "other", title: "Other", kind: "plugin", plugin_id: "a2f0c1de-0b7e-4c55-9d1f-3a6b8c2e4f10" }, definitions: [write],
+      handlers: [{ ...write, async handle(caller, input) {
+        entered?.();
+        if (hold) await hold;
+        await caller.beforeEffect();
+        written.push((input as { text: string }).text);
+        return null;
+      } }] });
+    return service;
+  };
+  // The caller holds no permission the action names: its own grants are not what decides another provider's action.
+  const plugin: ActionCallContext = { actor_id: "alice", project_id: "project-one", audience: "plugin", principal: { kind: "plugin", plugin_uuid: "0c4b7a52-3a51-4f0b-9a3e-1d9f1b6b7c11" }, permissions: [] };
+  for (const [label, answer] of [["no permission service", undefined], ["an answer that throws", () => { throw new Error("library unreadable"); }],
+    ["a prompt is not an allow", () => "prompt"], ["false", () => false]] as const) {
+    await assert.rejects(serve(answer).invoke(plugin, write, { text: label }), { code: "actions.plugin_permission" }, label);
+  }
+  assert.deepEqual(written, [], "no refused call ran its effect");
+  assert.equal(await serve(() => true).invoke(plugin, write, { text: "allowed" }), null);
+  assert.deepEqual(written, ["allowed"]);
+  // Revoked while the call waits: the question is asked again before the effect, and the effect does not happen (C-09).
+  let allowed = true;
+  const reached = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  entered = reached.resolve; hold = release.promise;
+  const pending = serve(() => allowed).invoke(plugin, write, { text: "late" });
+  const refused = assert.rejects(pending, { code: "actions.plugin_permission" });
+  await reached.promise;
+  allowed = false;
+  release.resolve();
+  await refused;
+  assert.deepEqual(written, ["allowed"], "the revoked call wrote nothing");
+});
+
 // Batch 113 W1-f: one capability id and version from two providers is two registrations, and every path reads the same answer through
 // `resolveAction`. A reference that names its provider gets that one; one that names none gets every candidate, in provider-id order only.
 test("W1-f two providers of the same capability and version agree across directory, metadata, dependency check and invoke; no provider named is ambiguous", async () => {
   const service = new ActionService();
-  const echo: ActionDefinition = { capability_id: "shared.echo", version: 1, operation: "query", action: { title: "Echo", description: "Say who answered",
+  const echo: ActionDefinition = { capability_id: "shared.echo", operation: "query", action: { title: "Echo", description: "Say who answered",
     kind: "query", effect: "read", scope: "project", audiences: ["user", "agent", "mcp", "workflow"], permissions: [], subject_kinds: [],
     input_schema: { type: "object" }, output_schema: { type: "object", properties: { by: { type: "string" } }, required: ["by"] } } };
   const register = (provider_id: string, extra: Record<string, unknown> = {}) => service.registerProvider({
@@ -845,7 +921,7 @@ test("W1-f two providers of the same capability and version agree across directo
   register("prov-b", { official: true });
   register("prov-a");
   const dependent = (name: string, provider_id?: string): ActionDefinition => ({ ...echo, capability_id: `consumer.${name}`,
-    action: { ...echo.action, required_actions: [{ capability_id: echo.capability_id, version: 1, ...(provider_id ? { provider_id } : {}) }] } });
+    action: { ...echo.action, required_actions: [{ capability_id: echo.capability_id, ...(provider_id ? { provider_id } : {}) }] } });
   const named = dependent("named", "prov-a"), unnamed = dependent("unnamed");
   service.registerProvider({ provider: { provider_id: "consumer", title: "Consumer", kind: "plugin" }, definitions: [named, unnamed],
     handlers: [named, unnamed].map(definition => ({ ...definition, handle: () => ({ by: "consumer" }) })) });
@@ -856,7 +932,7 @@ test("W1-f two providers of the same capability and version agree across directo
   assert.deepEqual(providersOf(service.discover(context)), ["prov-a", "prov-b"]);
   assert.deepEqual(providersOf(service.inspect(context)), ["prov-a", "prov-b"]);
   for (const provider_id of ["prov-a", "prov-b"]) {
-    const reference = { capability_id: echo.capability_id, version: 1, provider_id };
+    const reference = { capability_id: echo.capability_id, provider_id };
     assert.equal(service.discoverOne(context, reference)?.provider.provider_id, provider_id);
     assert.deepEqual(await service.invoke(context, reference, {}), { by: provider_id }, `${provider_id} answers its own call`);
   }
@@ -886,7 +962,7 @@ test("W1-f two providers of the same capability and version agree across directo
 // more than one is visible. It never reaches the provider registered later (the hijack case), the one registered first, or the one
 // labelled official: every order and every label placement below gives the same refusal, the same candidates, and runs no handler.
 test("W1-f with several providers and none named, every path is refused as ambiguous whatever the registration order or official label, and no handler runs", async () => {
-  const echo: ActionDefinition = { capability_id: "shared.hijack", version: 1, operation: "query", action: { title: "Echo", description: "Say who answered",
+  const echo: ActionDefinition = { capability_id: "shared.hijack", operation: "query", action: { title: "Echo", description: "Say who answered",
     kind: "query", effect: "read", scope: "project", audiences: ["user", "agent", "mcp", "workflow"], permissions: [], subject_kinds: [],
     input_schema: { type: "object" }, output_schema: { type: "object" } } };
   const orders = [["owner", "late"], ["late", "owner"]] as const;
@@ -896,14 +972,14 @@ test("W1-f with several providers and none named, every path is refused as ambig
     for (const provider_id of order) service.registerProvider({
       provider: { provider_id, title: provider_id, kind: "plugin", ...(official === provider_id ? { official: true } : {}) } as Parameters<ActionService["registerProvider"]>[0]["provider"],
       definitions: [echo], handlers: [{ ...echo, handle: () => { ran.push(provider_id); return {}; } }] });
-    const consumer: ActionDefinition = { ...echo, capability_id: "consumer.unnamed", action: { ...echo.action, required_actions: [{ capability_id: echo.capability_id, version: 1 }] } };
+    const consumer: ActionDefinition = { ...echo, capability_id: "consumer.unnamed", action: { ...echo.action, required_actions: [{ capability_id: echo.capability_id }] } };
     service.registerProvider({ provider: { provider_id: "consumer", title: "Consumer", kind: "plugin" }, definitions: [consumer], handlers: [{ ...consumer, handle: () => { ran.push("consumer"); return {}; } }] });
     const ambiguous = (error: ActionError) => {
       assert.equal(error.code, "actions.provider_ambiguous", label);
       assert.deepEqual((error.details as { candidates: { provider_id: string }[] }).candidates.map(candidate => candidate.provider_id), ["late", "owner"], label);
       return true;
     };
-    const unnamed = { capability_id: echo.capability_id, version: 1 };
+    const unnamed = { capability_id: echo.capability_id };
     await assert.rejects(service.invoke(context, unnamed, {}), ambiguous);
     await assert.rejects(service.invoke(context, echo, {}), ambiguous);
     assert.throws(() => service.invokeSync(context, unnamed, {}), ambiguous);
@@ -917,16 +993,16 @@ test("W1-f with several providers and none named, every path is refused as ambig
 });
 
 test("W1-f a directory row or registration passed back keeps its provider: a later same-id registration neither takes the call nor makes it ambiguous", async () => {
-  const echo: ActionDefinition = { capability_id: "goals.tree.read", version: 1, operation: "query", action: { title: "Echo", description: "Say who answered",
+  const echo: ActionDefinition = { capability_id: "goals.tree.read", operation: "query", action: { title: "Echo", description: "Say who answered",
     kind: "query", effect: "read", scope: "project", audiences: ["user", "agent", "mcp", "workflow"], permissions: [], subject_kinds: [],
     input_schema: { type: "object" }, output_schema: { type: "object" } } };
   const service = new ActionService(), ran: string[] = [];
   const register = (provider_id: string) => service.registerProvider({ provider: { provider_id, title: provider_id, kind: "plugin" },
     definitions: [echo], handlers: [{ ...echo, handle: () => { ran.push(provider_id); return {}; } }] });
   const disposeOwner = register("owner");
-  const view = service.discoverOne(context, { capability_id: echo.capability_id, version: 1 })!;
+  const view = service.discoverOne(context, { capability_id: echo.capability_id })!;
   assert.equal(view.provider.provider_id, "owner");
-  const descriptor = { capability_id: echo.capability_id, version: 1, action_provider: { provider_id: "owner" } };
+  const descriptor = { capability_id: echo.capability_id, action_provider: { provider_id: "owner" } };
   register("squatter");
   await service.invoke(context, view, {});
   await service.invoke(context, descriptor, {});
@@ -942,7 +1018,7 @@ test("W1-f a directory row or registration passed back keeps its provider: a lat
 // platform's: a plugin registering it is refused whether the platform came first or is momentarily gone, and a plugin that came first
 // is withdrawn when the platform arrives, so a call that names no provider reaches the platform and one that names the plugin is told why.
 test("W1-f a plugin never shares a capability id and version with a system provider, in either order, and plugins still share with one another", async () => {
-  const action: ActionDefinition = { capability_id: "agent.evidence.check", version: 1, operation: "query", action: { title: "Check", description: "Say who answered",
+  const action: ActionDefinition = { capability_id: "agent.evidence.check", operation: "query", action: { title: "Check", description: "Say who answered",
     kind: "query", effect: "read", scope: "project", audiences: ["user", "agent", "mcp", "workflow"], permissions: [], subject_kinds: [],
     input_schema: { type: "object" }, output_schema: { type: "object" } } };
   const fresh = () => {
@@ -953,7 +1029,7 @@ test("W1-f a plugin never shares a capability id and version with a system provi
     return { service, ran, register };
   };
   const reserved = (error: ActionError) => error.code === "kernel.capability_duplicate" && error.message.includes(SYSTEM_IDENTITY_REASON);
-  const unnamed = { capability_id: action.capability_id, version: 1 };
+  const unnamed = { capability_id: action.capability_id };
 
   // Platform first: the plugin's registration is refused, and stays refused while the platform provider is away.
   {
@@ -1004,7 +1080,7 @@ test("W1-f a plugin never shares a capability id and version with a system provi
 // is decided on the project's registrations, so a caller's permissions never re-route an unnamed call; who the candidates are is told
 // only of the ones its audience, permissions and allowed actions let it see, the same test as the directory's.
 test("W1-f an ambiguity names only the candidates the caller may see, never a hidden provider's id or title", async () => {
-  const base: ActionDefinition = { capability_id: "shared.private", version: 1, operation: "query", action: { title: "Echo", description: "Say who answered",
+  const base: ActionDefinition = { capability_id: "shared.private", operation: "query", action: { title: "Echo", description: "Say who answered",
     kind: "query", effect: "read", scope: "project", audiences: ["user", "agent", "mcp", "workflow"], permissions: [], subject_kinds: [],
     input_schema: { type: "object" }, output_schema: { type: "object" } } };
   const service = new ActionService(), ran: string[] = [];
@@ -1017,7 +1093,7 @@ test("W1-f an ambiguity names only the candidates the caller may see, never a hi
   register("open-b", {});
   register("needs-permission", { permissions: ["secret:read"] });
   register("agent-only", { audiences: ["agent"] });
-  const unnamed = { capability_id: base.capability_id, version: 1 };
+  const unnamed = { capability_id: base.capability_id };
   const candidatesOf = (error: ActionError) => {
     assert.equal(error.code, "actions.provider_ambiguous");
     return (error.details as { candidates: { provider_id: string; title: string }[] }).candidates.map(candidate => candidate.provider_id);
@@ -1042,7 +1118,7 @@ test("W1-f an ambiguity names only the candidates the caller may see, never a hi
 // what it would be told of an identity that exists nowhere: `actions.missing` with the same message and details, never an ambiguity
 // with no one to name, which would still say that hidden providers registered it.
 test("W1-f several providers the caller may see none of give the same code, message and details as a capability that exists nowhere", async () => {
-  const base: ActionDefinition = { capability_id: "shared.guarded", version: 1, operation: "query", action: { title: "Echo", description: "Say who answered",
+  const base: ActionDefinition = { capability_id: "shared.guarded", operation: "query", action: { title: "Echo", description: "Say who answered",
     kind: "query", effect: "read", scope: "project", audiences: ["user", "agent", "mcp", "workflow"], permissions: ["secret:read"], subject_kinds: [],
     input_schema: { type: "object" }, output_schema: { type: "object" } } };
   const service = new ActionService(), ran: string[] = [];
@@ -1050,7 +1126,7 @@ test("W1-f several providers the caller may see none of give the same code, mess
     service.registerProvider({ provider: { provider_id, title: `Title ${provider_id}`, kind: "plugin" }, definitions: [base],
       handlers: [{ ...base, handle: () => { ran.push(provider_id); return {}; } }] });
   }
-  const shared = { capability_id: base.capability_id, version: 1 }, nowhere = { capability_id: "nowhere.at.all", version: 1 };
+  const shared = { capability_id: base.capability_id }, nowhere = { capability_id: "nowhere.at.all" };
   const answer = (error: ActionError) => ({ code: error.code, message: error.message, details: error.details });
   const answers = async (caller: ActionCallContext, reference: typeof shared) => {
     let invoked: unknown, lookedUp: unknown;
@@ -1077,7 +1153,7 @@ test("W1-f several providers the caller may see none of give the same code, mess
 // which is unique in its scope (a plugin cannot share it). A plugin's action is admitted only by an entry naming that plugin, so once a
 // second plugin registers the same identity a pinned call still reaches the one it meant, and the squatter is neither reached nor in the way.
 test("W1-f an allow-list entry without a provider admits only a system provider; a pinned call reaches its plugin despite a same-named squatter", async () => {
-  const base: ActionDefinition = { capability_id: "owner.contract.read", version: 1, operation: "query", action: { title: "Read", description: "Say who answered",
+  const base: ActionDefinition = { capability_id: "owner.contract.read", operation: "query", action: { title: "Read", description: "Say who answered",
     kind: "query", effect: "read", scope: "project", audiences: ["user", "agent", "mcp", "workflow"], permissions: [], subject_kinds: [],
     input_schema: { type: "object" }, output_schema: { type: "object" } } };
   const service = new ActionService(), ran: string[] = [];
@@ -1088,7 +1164,7 @@ test("W1-f an allow-list entry without a provider admits only a system provider;
   };
   register("owner-plugin", "plugin");
   register("system.service", "system", "service.read");
-  const owner = { capability_id: base.capability_id, version: 1 }, platform = { capability_id: "service.read", version: 1 };
+  const owner = { capability_id: base.capability_id }, platform = { capability_id: "service.read" };
 
   // An unpinned entry: the platform's action is admitted, the plugin's is not (even while it is the only one of its name).
   const unpinned = { ...context, allowed_actions: [owner, platform] };
@@ -1195,4 +1271,58 @@ test("113 (B) a platform scene is only one the Host reserved: a plugin cannot ta
   plugin(unreserved);
   assert.throws(() => system(unreserved), (error: ActionError) => error.code === "actions.scene_duplicate" && /预置/.test(error.message), "an unreserved platform scene is refused");
   assert.deepEqual(unreserved.discoverScenes(context).map(view => view.provider.provider_id), ["plugin-a"], "nothing is withdrawn from the plugin");
+});
+
+test("113 P3b C-08 S-irreversible-callers workflowIrreversibleRefusal blocks non-human and bare workflow calls while allowing Host-permitted human delegated calls", async () => {
+  const ran: string[] = [];
+  const makeDef = (id: string, effect: "destructive" | "external_send"): ActionDefinition => ({
+    capability_id: id, operation: "command",
+    action: {
+      title: id, description: id, kind: "operation", effect, scope: "project",
+      audiences: ["user", "workflow", "mcp", "agent", "plugin"], permissions: [], subject_kinds: [],
+      input_schema: { type: "object" }, output_schema: { type: "object" },
+    },
+  });
+  const erase = makeDef("test.erase", "destructive"), send = makeDef("test.send", "external_send");
+  const service = new ActionService(undefined, { pluginPermits: () => true });
+  service.registerProvider({
+    provider: { provider_id: "target-provider", title: "Target", kind: "system" },
+    definitions: [erase, send],
+    handlers: [erase, send].map(def => ({ ...def, handle: () => { ran.push(def.capability_id); return {}; } })),
+  });
+  const blocked: Array<[string, ActionCallContext]> = [
+    ["bare workflow principal", { ...context, audience: "workflow", principal: { kind: "workflow", workflow_id: "w1" } }],
+    ["bare human workflow without delegated_by", { ...context, audience: "workflow", principal: { kind: "human", entry: "workbench" } }],
+    ["delegation without verified person entry", { ...context, audience: "workflow", principal: { kind: "human", entry: "workbench" }, delegated_by: "p1", delegated_audience: "user" }],
+    ["mcp_client delegated workflow", { ...context, audience: "workflow", principal: { kind: "mcp_client", client_id: "c1" }, delegated_by: "p1", delegated_audience: "mcp" }],
+    ["assistant delegated workflow", { ...context, audience: "workflow", principal: { kind: "assistant" }, delegated_by: "p1", delegated_audience: "agent" }],
+    ["scheduled_task delegated workflow", { ...context, audience: "workflow", principal: { kind: "scheduled_task", task_id: "t1" }, delegated_by: "p1", delegated_audience: "user" }],
+    ["plugin delegated workflow", { ...context, audience: "workflow", principal: { kind: "plugin", plugin_uuid: "p1" }, delegated_by: "p1", delegated_audience: "plugin" }],
+    ["system delegated workflow", { ...context, audience: "workflow", principal: { kind: "system" }, delegated_by: "p1", delegated_audience: "user" }],
+    ["human delegated with non-user delegated_audience", { ...context, audience: "workflow", principal: { kind: "human", entry: "workbench" }, delegated_by: "p1", delegated_audience: "agent" }],
+    ["human delegated with scene_binding", { ...context, audience: "workflow", principal: { kind: "human", entry: "workbench" }, delegated_by: "p1", delegated_audience: "user", scene_binding: { scene_id: "s1", binding_id: "b1" } }],
+  ];
+  for (const [label, caller] of blocked) {
+    for (const target of [erase, send]) {
+      const avail = service.discoverOne(caller, target)?.availability;
+      assert.equal(avail && !avail.available ? avail.code : undefined, "actions.unavailable", `${label} -> ${target.capability_id} discoverOne`);
+      await assert.rejects(service.invoke(caller, target, {}), { code: "actions.unavailable" }, `${label} -> ${target.capability_id} invoke`);
+    }
+  }
+  assert.deepEqual(ran, [] as string[], "no blocked non-human or bare workflow caller may invoke irreversible actions");
+
+  // Bare kernel without a Host pluginPermits port still refuses delegated calls outright.
+  const bareKernel = new ActionService();
+  bareKernel.registerProvider({
+    provider: { provider_id: "target-provider", title: "Target", kind: "system" },
+    definitions: [erase],
+    handlers: [{ ...erase, handle: () => { ran.push("bare"); return {}; } }],
+  });
+  const humanDelegated: ActionCallContext = { ...context, audience: "workflow", principal: { kind: "human", entry: "workbench" }, delegated_by: "p1", delegated_audience: "user", delegated_from_person: true };
+  await assert.rejects(bareKernel.invoke(humanDelegated, erase, {}), { code: "actions.forbidden" }, "without Host pluginPermits, delegated irreversible calls stay refused");
+
+  // With Host pluginPermits approving, direct person-initiated delegated calls pass (User 12-06 §5.1).
+  await service.invoke(humanDelegated, erase, {});
+  await service.invoke(humanDelegated, send, {});
+  assert.deepEqual(ran, ["test.erase", "test.send"]);
 });

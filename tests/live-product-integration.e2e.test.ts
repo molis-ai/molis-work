@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DEMO_PROJECT_ID } from '@molis-ai/molis-work-app-local-host';
@@ -9,7 +10,7 @@ const live = process.env.MOLIS_WORK_LIVE_ACCEPTANCE === '1';
 test('Live public RSS uses production fetch, deduplicates, and opens retained content', {skip:!live,timeout:120000}, async t => {
   const b=await openGoalBrowser(t,true);if(!b)return;
   const catalog=await openMolisWorkProjectCatalog({homeDirectory:b.homeDirectory});
-  catalog.addProjectPlugin({project_id:b.projectId!,plugin_id:'feed',actor_id:'live-acceptance'});catalog.close();
+  catalog.addProjectPlugin({project_id:b.projectId!,plugin_id:builtinPluginUuid('feed'),actor_id:'live-acceptance'});catalog.close();
   const service=createLocalFeedSourceService(b.store.db,DEMO_PROJECT_ID);
   const source=service.register({kind:'custom_rss',name:'公开 RSS 验收',feed_url:'https://simonwillison.net/atom/everything/'}).source;
   const first=await service.sync(source.source_id,{idempotencyKey:'live-first',signal:AbortSignal.timeout(45000)});
@@ -19,14 +20,14 @@ test('Live public RSS uses production fetch, deduplicates, and opens retained co
   assert.equal(second.run.outcome,'completed',JSON.stringify(second.run));
   assert.equal(second.created,0,'unchanged remote entries are not duplicated');
   await b.navigate(()=>b.command('Page.navigate',{url:`${b.origin}/projects/${b.projectId}/`},b.sessionId));
-  await b.click('[data-plugin-id=feed]');
+  await b.click('[data-work-surface-open=feed]');
   const itemId=await b.evaluate<string>("document.querySelector('[data-feed-entry-id]').dataset.feedEntryId");
   await b.click(`[data-feed-entry-id="${itemId}"]`);
   await b.waitFor(`document.querySelector('[data-feed-detail="${itemId}"] [data-feed-action=inbox]')`);
   const item=createLocalFeedApplication(b.store.db).getItem(DEMO_PROJECT_ID,itemId);
-  assert.ok(item.read_at);assert.ok(item.body.length>0);
+  assert.ok(item.read_at);assert.ok(item.body);assert.ok(item.body.length>0);
   await b.navigate(()=>b.click(`[data-feed-detail="${itemId}"] [data-feed-action=inbox]`));
   const inbox=await (await fetch(`${b.origin}/projects/${b.projectId}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries`)).json();
-  assert.ok(JSON.stringify(inbox.entries).includes(item.item_id), 'Inbox retains the actual Feed reference');
+  assert.ok(JSON.stringify(inbox.items).includes(item.item_id), 'Inbox retains the actual Feed reference');
   t.diagnostic(JSON.stringify({firstCreated:first.created,secondCreated:second.created,retainedBodyCharacters:item.body.length,inbox:true}));
 });

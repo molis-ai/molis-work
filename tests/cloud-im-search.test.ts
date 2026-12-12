@@ -1,0 +1,123 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { ImSearchPage } from "@molis-ai/molis-work-contracts/services/im";
+import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
+
+// R2: a team room's search pages like a room on this machine (ImSearchPage); no fixed count leaves matches out.
+test("cloud-im search reads page after page by cursor, the caller choosing the size, and says when there is no more", async (t) => {
+  const originalLocal = process.env.MOLIS_WORK_SYNC_LOCAL;
+  process.env.MOLIS_WORK_SYNC_LOCAL = "1";
+  t.after(() => {
+    if (originalLocal === undefined) delete process.env.MOLIS_WORK_SYNC_LOCAL;
+    else process.env.MOLIS_WORK_SYNC_LOCAL = originalLocal;
+  });
+  const runtime = await serveHomeRuntime(t, {}, { cloudImLease: {
+    userId: "author", authOrigin: "https://auth.invalid", applicationId: "work",
+    signal: new AbortController().signal,
+    assertCurrent() {},
+    async accessToken() { return "fixture-account"; },
+  } });
+  const project = await runtime.project("Shared");
+  const base = "/projects/" + project.project_id + "/api/cloud-im";
+  const room = { id: "room", projectId: "remote", tenantId: "team", title: "Shared", lastSequence: 0 };
+  // 250 matching messages on the service, sequences 1..250; the service pages them newest first.
+  const all = Array.from({ length: 250 }, (_, index) => ({ sequence: index + 1, id: `m-${index + 1}`, roomId: "room", threadId: null,
+    authorUserId: "author", authorDisplayName: "Author", body: `match ${index + 1}`, quoteId: null, sharedMessageId: null, subjects: [], clientId: `c-${index + 1}`, createdAt: 1_800_000_000 }));
+  let heldSearch: { arrived: ReturnType<typeof deferred>; release: ReturnType<typeof deferred> } | undefined;
+  let retraction: typeof all[number] | undefined;
+  const asked: URLSearchParams[] = [];
+  const originalFetch = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", async (input: Parameters<typeof globalThis.fetch>[0], init?: RequestInit) => {
+    if (typeof input !== "string" || !input.startsWith("http://127.0.0.1:8788/")) return originalFetch(input, init);
+    const url = new URL(input);
+    switch (url.pathname) {
+      case "/v1/im/shares": return Response.json({ projectId: "remote" });
+      case "/v1/im/rooms/ensure": return Response.json(room);
+      case "/v1/im/rooms/room/bootstrap": return Response.json({ room, threads: [], messages: [], reads: [] });
+      case "/v1/im/rooms/room/changes": {
+        const after = Number(url.searchParams.get("afterSequence"));
+        const next = retraction && retraction.sequence > after ? retraction : undefined;
+        return Response.json({ messages: next ? [next] : [], threads: [], afterSequence: next?.sequence ?? after,
+          lastSequence: retraction?.sequence ?? room.lastSequence });
+      }
+      case "/v1/im/rooms/room/messages": {
+        const before = Number(url.searchParams.get("beforeSequence")), size = Number(url.searchParams.get("limit"));
+        return Response.json({ messages: all.filter(row => row.sequence < before).reverse().slice(0, size) });
+      }
+      case "/v1/im/rooms/room/search": {
+        asked.push(url.searchParams);
+        const before = Number(url.searchParams.get("beforeSequence") ?? Number.MAX_SAFE_INTEGER), size = Number(url.searchParams.get("limit"));
+        const rows = all.filter(row => row.sequence < before).sort((a, b) => b.sequence - a.sequence).slice(0, size + 1);
+        const more = rows.length > size, page = rows.slice(0, size);
+        if (heldSearch) {
+          const { arrived, release } = heldSearch;
+          heldSearch = undefined;
+          arrived.resolve();
+          await release.promise;
+        }
+        return Response.json({ messages: page, nextBeforeSequence: more ? page.at(-1)!.sequence : null });
+      }
+      default: throw new Error("Unexpected Worker path " + url.pathname);
+    }
+  });
+  assert.equal((await runtime.request(base + "/publish", { method: "POST", body: { tenantId: "team" } })).status, 200);
+
+  const seen: string[] = [];
+  let cursor: string | null = null, pages = 0;
+  do {
+    const response = await runtime.request(base + "/rooms/room/search?q=match&page_size=80" + (cursor ? "&cursor=" + cursor : ""));
+    assert.equal(response.status, 200);
+    const page = await response.json() as ImSearchPage;
+    seen.push(...page.items.map(item => item.id));
+    cursor = page.next_cursor;
+    pages += 1;
+  } while (cursor);
+  assert.deepEqual(seen, all.map(row => row.id).reverse(), "every match, newest first, none left out");
+  assert.ok(pages > 1);
+  assert.ok(asked.every(params => params.get("limit") === "80"), "the caller's page size goes to the service");
+  assert.equal(asked[0]!.has("beforeSequence"), false);
+
+  const history = async (before: number) => {
+    const response = await runtime.request(base + "/rooms/room/messages?before=" + before);
+    assert.equal(response.status, 200);
+    return await response.json() as { messages: { sequence: number }[]; has_more: boolean; next_before: number | null };
+  };
+  const first = await history(all.length + 1);
+  assert.ok(first.has_more);
+  assert.equal(first.next_before, first.messages[0]!.sequence);
+  const fullLast = await history(first.messages.length + 1);
+  assert.equal(fullLast.messages.length, first.messages.length);
+  assert.equal(fullLast.messages[0]!.sequence, all[0]!.sequence);
+  assert.equal(fullLast.has_more, false);
+  assert.equal(fullLast.next_before, null);
+
+  // Looks like a cursor but is not one: a cursor that is not a positive whole number is refused before the service is asked.
+  const before = asked.length;
+  for (const bad of ["0", "-3", "1.5", "abc"])
+    assert.equal((await runtime.request(base + "/rooms/room/search?q=match&cursor=" + bad)).status, 400, bad);
+  assert.equal(asked.length, before);
+
+  await t.test("T4 a search result that arrives after a retraction cannot restore old text", async () => {
+    const arrived = deferred(), release = deferred();
+    heldSearch = { arrived, release };
+    const pending = runtime.request(base + "/rooms/room/search?q=match&page_size=1");
+    await arrived.promise;
+    const original = all.at(-1)!;
+    retraction = { ...original, sequence: original.sequence + 1, body: "…" };
+    try {
+      assert.equal((await runtime.request(base + "/rooms/room/refresh", { method: "POST", body: {} })).status, 200);
+    } finally {
+      release.resolve();
+    }
+    const response = await pending;
+    assert.equal(response.status, 200);
+    const page = await response.json() as ImSearchPage;
+    assert.deepEqual(page, { items: [], next_cursor: String(original.sequence) });
+    const history = await runtime.request(base + "/rooms/room/messages");
+    assert.equal(history.status, 200);
+    const { messages } = await history.json() as { messages: Array<{ id: string; body: string; sequence: number }> };
+    const current = messages.find(row => row.id === retraction!.id);
+    assert.equal(current?.body, "…");
+    assert.equal(current?.sequence, retraction.sequence);
+  });
+});

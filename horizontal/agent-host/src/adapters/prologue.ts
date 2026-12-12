@@ -30,12 +30,13 @@ import { PrologueMemoryUsage } from "./prologue-memory-usage.js";
 import { restorePrologueRun } from "./prologue-restored-session.js";
 import { readSupplementaryInput } from "./prologue-original-inputs.js";
 import { inputsPort } from "./prologue-inputs.js";
-import { settleProloguePending } from "./prologue-stream.js";
+import { applyToolFailures, settleProloguePending } from "./prologue-stream.js";
 import { guardedCheckpoints, guardedRecovery, guardedSubagents, prologueDescriptor, PROLOGUE_RUNTIME_ID } from "./prologue-adapter-capabilities.js";
 import type { PrologueAdapterOptions, PrologueAdapterPorts, PrologueRuntimePort } from "./prologue-ports.js";
-import { applyUnknownCommandOutcomes } from "./prologue-plan-steps.js";
+import { applyUnknownCommandOutcomes } from "./prologue-plan-progress.js";
 import { clearNotifyTimer, PrologueRunStore } from "./prologue-run-store.js";
 import { startPrologueRun } from "./prologue-run-start.js";
+import { commandEndOf } from "./prologue-command-end.js";
 
 export { PROLOGUE_RUNTIME_ID } from "./prologue-adapter-capabilities.js";
 export type {
@@ -67,7 +68,7 @@ async function readOpenStepCounts(
   }
 }
 
-async function hydrateStartCommandReceipts(
+async function hydrateCommandReceipts(
   readCommandOutput: PrologueRuntimePort["readCommandOutput"],
   run: AgentRunRef,
   view: AgentRunView,
@@ -75,17 +76,10 @@ async function hydrateStartCommandReceipts(
   if (!readCommandOutput || !view.command_outputs?.length) return;
   const knownOutputs = new Set(view.command_outputs.map(ref => ref.call_id));
   await Promise.all(view.activity.map(async item => {
-    if (item.name !== "start-command" || !knownOutputs.has(item.call_id) || /^exit \S+/.test(item.output ?? "")) return;
+    if ((item.name !== "start-command" && item.name !== "run-command") || item.state !== "completed" || !knownOutputs.has(item.call_id) || item.command_end !== undefined) return;
     try {
       const receipt = await readCommandOutput(run.session_id, { run_id: run.run_id, call_id: item.call_id });
-      const header = receipt.exit_code !== null
-        ? `exit ${receipt.exit_code}`
-        : receipt.timed_out || receipt.stop_reason === "timed-out"
-          ? "exit timed-out"
-          : receipt.cancelled || receipt.stop_reason === "cancelled"
-            ? "exit cancelled"
-            : "exit none";
-      item.output = item.output ? `${header}\n${item.output}` : header;
+      item.command_end = commandEndOf(receipt);
     } catch {
       // Receipt unreadable stays unknown; never synthesize success.
     }
@@ -288,7 +282,11 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
     const record = this.#store.requireRun(run.run_id);
     await this.#memoryUsage.record(record, session.owner);
     const view = structuredClone(record.view);
-    await hydrateStartCommandReceipts(this.#runtime.readCommandOutput, run, view);
+    await hydrateCommandReceipts(this.#runtime.readCommandOutput, run, view);
+    if (this.#runtime.readToolFailures) {
+      const records = await this.#runtime.readToolFailures(run).catch(() => undefined);
+      if (records) applyToolFailures(view.activity, records);
+    }
     if (view.frozen.execution_plan) {
       try {
         view.step_board = await this.#runtime.readStepBoard?.(run);
@@ -302,8 +300,8 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
           if (question.pending_revision === undefined) throw new Error("旧问题缺少精确版本，不能提交答案");
           const original = await this.#runtime.readPendingQuestion!(run, question.pending_id, question.pending_revision);
           return original === null ? null : { ...original, sequence: question.sequence };
-        } catch (error) {
-          return { ...question, answerable: false, unavailable_reason: error instanceof Error ? error.message : "原问题暂时不可读取" };
+        } catch {
+          return { ...question, answerable: false, unavailable_code: "unreadable" as const };
         }
       }))).filter((question): question is AgentPendingQuestion => question !== null);
     }
@@ -326,7 +324,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
    * from that same graph, so a blocked step is decided (or a step skipped or added) before the plan continues. An
    * earlier plan's graph, or a finished one, stays the record it was.
    */
-  async #revise(run: AgentRunRef, amendment: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStepAmendment, expectedVersion: number, actorId: string) {
+  async #revise(run: AgentRunRef, amendment: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStepAmendment, expectedVersion: number | undefined, actorId: string) {
     const current = await this.read(run);
     if (isTerminalAgentPhase(current.phase)) {
       const record = await this.#store.loadSession(run.session_id);

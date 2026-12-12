@@ -190,7 +190,7 @@ test("WORK-02/UAS-10/26: logout clears durable credentials before contacting Aut
   const first = h.manager.logout("CURRENT_LOGIN", idempotencyKey, control()); await entered.promise;
   const second = h.manager.logout("CURRENT_LOGIN", idempotencyKey, control());
   assert.deepEqual(await h.manager.readSession(control()), { state: "ANONYMOUS" }); assert.throws(() => h.manager.beginLogin(control()), { code: "account.conflict" });
-  await assert.rejects(h.manager.logout("ALL_MOLIS_PRODUCTS", key(), control()), { code: "account.conflict" }); release.resolve();
+  await assert.rejects(h.manager.logout("ALL_MOLIS_PRODUCTS", key(), control()), { code: "account.conflict", details: { reason: "busy" } }); release.resolve();
   assert.deepEqual(await first, { localCleared: true, remoteRevocation: "CONFIRMED" }); assert.deepEqual(await second, await first);
   assert.equal(logouts(h.calls).length, 1); assert.ok(!JSON.stringify(h.store.record).includes(idempotencyKey));
   await h.manager.close(); const restored = h.create(); assert.deepEqual(await restored.logout("CURRENT_LOGIN", idempotencyKey, control()), await first);
@@ -230,7 +230,7 @@ test("WORK-02/UAS-10/26: logout racing a consumed refresh revokes its late new p
     if (call.path.endsWith("/logout") && JSON.stringify(call.body).includes(old.refreshToken)) return unauthorized();
     return undefined;
   });
-  const read = h.manager.readSession(control()); const rejected = assert.rejects(read); await entered.promise;
+  const read = h.manager.readSession(control()); const rejected = assert.rejects(read, { code: "account.conflict" }); await entered.promise;
   const logout = h.manager.logout("CURRENT_LOGIN", key(), control());
   assert.equal(stateOf(h.store.record), "EMPTY"); release.resolve();
   assert.equal((await logout).remoteRevocation, "CONFIRMED"); await rejected;
@@ -244,7 +244,7 @@ test("WORK-02/UAS-10/26: offline logout stays anonymous and stale callbacks cann
   const entered = deferred<void>(), release = deferred<void>(); let first = true;
   h.setHook(async call => { if (call.path.endsWith("/me") && first) { first = false; entered.resolve(); await release.promise; } return undefined; });
   const attempt = h.manager.beginLogin(control()), oldCompletion = h.manager.completeLogin(attempt, h.tokens, control());
-  const rejected = assert.rejects(oldCompletion); await entered.promise; const current = h.manager.beginLogin(control());
+  const rejected = assert.rejects(oldCompletion, { code: "account.conflict" }); await entered.promise; const current = h.manager.beginLogin(control());
   await h.manager.completeLogin(current, h.tokens, control()); const saved = structuredClone(h.store.record); release.resolve(); await rejected;
   assert.deepEqual(h.store.record, saved); await h.manager.close();
 });
@@ -279,7 +279,7 @@ test("WUA-06 WUA-09: beginLogin keeps its original cancellation and authority ev
     const original = { signal: source.signal, assertCurrent() { if (!allowed) throw new Error("permission withdrawn"); } };
     const attempt = h.manager.beginLogin(original);
     if (kind === "cancel") source.abort(); else allowed = false;
-    await assert.rejects(h.manager.completeLogin(attempt, h.tokens, control()));
+    await assert.rejects(h.manager.completeLogin(attempt, h.tokens, control()), kind === "cancel" ? { code: "account.cancelled" } : { message: "permission withdrawn" });
     assert.equal(h.store.record, null); assert.equal(logouts(h.calls).length, 1);
     assert.equal(h.calls.filter(call => call.path.endsWith("/me")).length, 0); await h.manager.close();
   }
@@ -289,7 +289,7 @@ test("WUA-08 WUA-09: rejected late bootstrap revokes only its own issued login a
   const h = harness(), entered = deferred<void>(), release = deferred<void>();
   h.setHook(async call => { if (call.path.endsWith("/me")) { entered.resolve(); await release.promise; } return undefined; });
   const completion = h.manager.completeLogin(h.manager.beginLogin(control()), h.tokens, control());
-  const rejected = assert.rejects(completion); await entered.promise;
+  const rejected = assert.rejects(completion, { code: "account.conflict" }); await entered.promise;
   await h.manager.logout("CURRENT_LOGIN", key(), control()); release.resolve(); await rejected;
   assert.equal(logouts(h.calls).length, 1); assert.equal(logouts(h.calls)[0].path, "/api/v1/sessions/current/logout");
   assert.deepEqual(await h.manager.readSession(control()), { state: "ANONYMOUS" }); assert.equal(stateOf(h.store.record), "EMPTY"); await h.manager.close();
@@ -321,7 +321,7 @@ test("WUA-08 WUA-09 S-unified-account-session: completion after cancellation or 
     else if (action === "logout") await h.manager.logout("CURRENT_LOGIN", key(), control());
     else completion.abort();
     const before = structuredClone(h.store.record);
-    await assert.rejects(h.manager.completeLogin(attempt, h.tokens, control(completion.signal)));
+    await assert.rejects(h.manager.completeLogin(attempt, h.tokens, control(completion.signal)), { code: action === "completion-cancelled" ? "account.cancelled" : "account.invalid_request" });
     assert.equal(logouts(h.calls).length, 1); assert.equal(h.calls.filter(call => call.path.endsWith("/me")).length, 0);
     assert.deepEqual(h.store.record, before); assert.deepEqual(await h.manager.readSession(control()), { state: "ANONYMOUS" });
     await h.manager.close();
@@ -438,7 +438,7 @@ test("F-horiz-runtime-28: authentication invoke racing with logout during rotati
       assertCurrent() {},
       async beforeEffect() {
         h.advance(901_000);
-        readRejected = assert.rejects(h.manager.readSession(control()));
+        readRejected = assert.rejects(h.manager.readSession(control()), { code: "account.conflict" });
         await refreshEntered.promise;
         logoutPromise = h.manager.logout("CURRENT_LOGIN", key(), control());
       },

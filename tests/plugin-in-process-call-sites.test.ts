@@ -15,9 +15,9 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 /** How a production site says what it admits: nothing, the one plugin the development directory loaded, the Host's fixtures, or what the platform was given. */
 type Admission = "none" | "loaded-plugin" | "fixtures" | "given";
 const ALLOWED: Readonly<Record<string, readonly Admission[]>> = {
+  "apps/local-host/src/installed-plugin-host.ts": ["none"],
   "apps/local-host/src/plugin-development.ts": ["loaded-plugin"],
   "apps/local-host/src/project-plugins.ts": ["fixtures"],
-  "apps/local-host/src/home-plugins.ts": ["fixtures"],
   "apps/local-host/src/plugin-platform.ts": ["given"],
 };
 
@@ -167,7 +167,7 @@ const productionSources = execFileSync("git", ["ls-files", "--cached", "--others
   { cwd: root, encoding: "utf8" }).split("\0").filter(file => /\.(?:[cm]?[jt]sx?)$/u.test(file) && !/(?:^|\/)(?:tests?|dist|node_modules)\//u.test(file) && !/\.test\.[cm]?[tj]sx?$/u.test(file));
 
 /** The files that may build a Host with membersWithoutCatalog (C-09): each Host's Home never has a catalog. */
-const CATALOG_FREE_HOSTS: ReadonlySet<string> = new Set(["apps/local-host/src/demo-seed.ts", "apps/local-host/src/local-plugin-development.ts"]);
+const CATALOG_FREE_HOSTS: ReadonlySet<string> = new Set(["apps/local-host/src/local-plugin-development.ts"]);
 /** Where the option is declared: the Host's options and the ports a test starts a platform with. */
 const CATALOG_FREE_DECLARATIONS: ReadonlySet<string> = new Set(["apps/local-host/src/project-host.ts", "apps/local-host/src/project-plugins.ts"]);
 
@@ -244,12 +244,70 @@ test("RAC-995 no production code hands a Host its test fixtures, and the develop
     `Reflect.set(ports, "members" + "WithoutCatalog", "every shipped plugin");`,
     `const { membersWithoutCatalog = "every shipped plugin" } = options;`,
   ]) assert.notDeepEqual(sample("apps/local-host/src/web-server.ts", code), [], code);
-  assert.notDeepEqual(sample("apps/local-host/src/demo-seed.ts", `const ports = { homeDirectory, membersWithoutCatalog: "every shipped plugin" };`), [], "an allowed file sets it only on a Host it builds");
+  assert.notDeepEqual(sample("apps/local-host/src/local-plugin-development.ts", `const ports = { homeDirectory, membersWithoutCatalog: "every shipped plugin" };`), [], "an allowed file sets it only on a Host it builds");
   assert.notDeepEqual(sample("apps/local-host/src/plugin.js", `module.exports = { membersWithoutCatalog: "every shipped plugin" };`), [], "a .js file is production code too");
-  assert.deepEqual(sample("apps/local-host/src/demo-seed.ts", `const host = new MolisWorkLocalHost({ homeDirectory, membersWithoutCatalog: "every shipped plugin" });`), []);
+  assert.deepEqual(sample("apps/local-host/src/local-plugin-development.ts", `const host = new MolisWorkLocalHost({ homeDirectory, membersWithoutCatalog: "every shipped plugin" });`), []);
   assert.deepEqual(sample("apps/local-host/src/local-plugin-development.ts", `host = createMolisWorkLocalHost({ homeDirectory, membersWithoutCatalog: "every shipped plugin" });`), []);
-  // The loaded plugin is the object `loadDevelopmentPlugin` returned in the same function, and no parameter can widen it.
-  const file = "apps/local-host/src/plugin-development.ts", text = readFileSync(join(root, file), "utf8");
-  assert.match(text, /const definition = await loadDevelopmentPlugin\(input\.directory\);/u);
-  assert.match(text, /inProcess: \{ admit: new Set\(\[definition\]\) \}/u);
+  // The loaded plugin is the object `loadDevelopmentPlugin` returned, handed on only by the file's own unexported functions: no caller can widen it.
+  assert.deepEqual(developmentAdmissionFindings(sourceOf("apps/local-host/src/plugin-development.ts")), []);
+  const development = (code: string) => developmentAdmissionFindings(ts.createSourceFile("plugin-development.ts", code, ts.ScriptTarget.ES2022, true));
+  assert.deepEqual(development(`async function run(input) { const definition = await loadDevelopmentPlugin(input.directory); return later(() => start(definition)); }
+    function start(definition) { return new PluginRuntime(repository, executor, { inProcess: { admit: new Set([definition]) } }); }`), []);
+  for (const code of [
+    `export function start(definition) { return new PluginRuntime(repository, executor, { inProcess: { admit: new Set([definition]) } }); }`,
+    `async function run(input) { const definition = input.definition; return new PluginRuntime(repository, executor, { inProcess: { admit: new Set([definition]) } }); }`,
+    `async function run(input) { let definition = await loadDevelopmentPlugin(input.directory); return new PluginRuntime(repository, executor, { inProcess: { admit: new Set([definition]) } }); }`,
+    `async function run(input) { const definition = await loadDevelopmentPlugin(input.directory); return start(input.other); }
+    function start(definition) { return new PluginRuntime(repository, executor, { inProcess: { admit: new Set([definition]) } }); }`,
+  ]) assert.notDeepEqual(development(code), [], code);
 });
+
+/** Where a development Runtime's admitted definition comes from: each must trace back to `await loadDevelopmentPlugin(…)`, through unexported functions only. */
+function developmentAdmissionFindings(source: ts.SourceFile): string[] {
+  const findings: string[] = [];
+  const where = (node: ts.Node) => `${source.fileName}:${source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1}`;
+  const enclosing = (node: ts.Node): ts.FunctionLikeDeclaration | undefined => {
+    for (let at = node.parent; at; at = at.parent) if (ts.isFunctionLike(at)) return at as ts.FunctionLikeDeclaration;
+    return undefined;
+  };
+  const loaded = (name: string, scope: ts.Node, seen: Set<ts.Node>): boolean => {
+    const owner = enclosing(scope);
+    if (!owner || seen.has(owner)) return false;
+    seen.add(owner);
+    let constant: ts.VariableDeclaration | undefined;
+    const visit = (node: ts.Node): void => {
+      if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === name && enclosing(node) === owner) constant = node;
+      ts.forEachChild(node, visit);
+    };
+    if (owner.body) visit(owner.body);
+    if (constant) {
+      const list = constant.parent;
+      const value = constant.initializer;
+      return ts.isVariableDeclarationList(list) && (list.flags & ts.NodeFlags.Const) !== 0 && value !== undefined && ts.isAwaitExpression(value)
+        && ts.isCallExpression(value.expression) && value.expression.expression.getText(source) === "loadDevelopmentPlugin";
+    }
+    const index = owner.parameters.findIndex(parameter => ts.isIdentifier(parameter.name) && parameter.name.text === name);
+    // A closure sees its outer function's names: `() => developPlugin(input, options, definition)` hands on the outer `definition`.
+    if (index < 0 && (ts.isArrowFunction(owner) || ts.isFunctionExpression(owner))) return loaded(name, owner, seen);
+    if (index < 0 || !ts.isFunctionDeclaration(owner) || !owner.name || ts.getCombinedModifierFlags(owner) & ts.ModifierFlags.Export) return false;
+    const calls: ts.CallExpression[] = [];
+    const findCalls = (node: ts.Node): void => {
+      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === owner.name!.text) calls.push(node);
+      ts.forEachChild(node, findCalls);
+    };
+    findCalls(source);
+    return calls.length > 0 && calls.every(call => {
+      const argument = call.arguments[index];
+      return argument !== undefined && ts.isIdentifier(argument) && loaded(argument.text, argument, new Set(seen));
+    });
+  };
+  for (const site of collectSites(source.fileName, source)) {
+    for (const property of [...(site.node as ts.NewExpression | ts.CallExpression).arguments ?? []].filter(ts.isObjectLiteralExpression).flatMap(value => directPropertiesNamed(value, "inProcess"))) {
+      if (admissionOf(property) !== "loaded-plugin") { findings.push(`${where(property)}: a development Runtime admits only the plugin it loaded`); continue; }
+      const set = ((property as ts.PropertyAssignment).initializer as ts.ObjectLiteralExpression).properties[0] as ts.PropertyAssignment;
+      const admitted = ((set.initializer as ts.NewExpression).arguments![0] as ts.ArrayLiteralExpression).elements[0] as ts.Identifier;
+      if (!loaded(admitted.text, admitted, new Set())) findings.push(`${where(admitted)}: ${admitted.text} is not the object loadDevelopmentPlugin returned`);
+    }
+  }
+  return findings;
+}

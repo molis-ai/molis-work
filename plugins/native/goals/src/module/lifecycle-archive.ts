@@ -20,10 +20,11 @@ export class GoalArchiveCommands {
 
   setArchived(
     projectId: string,
-    input: { goal_id: string; archived: boolean; reason: string },
+    input: { goal_id: string; archived: boolean; reason?: string },
     write: GoalsActorWrite,
   ): GoalArchiveResult {
-    const hash = requestHash({ project_id: projectId, ...input });
+    const reasonText = input.reason?.trim() ?? "";
+    const hash = requestHash({ project_id: projectId, ...input, reason: reasonText });
     return this.context.repository.immediate(() => {
       const replay = this.context.replay<Omit<GoalArchiveResult, "replayed">>(
         projectId,
@@ -36,9 +37,6 @@ export class GoalArchiveCommands {
       const goal = this.context.requireGoal(projectId, input.goal_id);
       if (goal.trashed_at) {
         throw goalErrors["goals.goal.trashed"]("回收站中的 Goal 需要先恢复，才能变更归档状态");
-      }
-      if (input.archived && goal.fulfillment_state !== "satisfied") {
-        throw goalErrors["goals.goal.not_satisfied"]("只有已完成的 Goal 可以归档");
       }
       if (Boolean(goal.archived_at) === input.archived) {
         throw goalErrors["goals.goal.archive_state_unchanged"](input.archived ? "Goal 已经归档" : "Goal 当前未归档");
@@ -57,7 +55,7 @@ export class GoalArchiveCommands {
         type: input.archived ? "goal.archived" : "goal.restored",
         objectType: "goal",
         objectId: input.goal_id,
-        reason: input.reason,
+        reason: reasonText,
         payload: { active_goal_cleared: activeGoalCleared },
         at: now,
       });
@@ -81,13 +79,11 @@ export class GoalArchiveCommands {
 
   setTrashed(
     projectId: string,
-    input: { goal_id: string; trashed: boolean; reason: string },
+    input: { goal_id: string; trashed: boolean; reason?: string },
     write: GoalsActorWrite,
   ): GoalTrashResult & { replayed: boolean; observed_event_cursor: number } {
-    const reasonText = input.reason.trim();
-    if (!reasonText) {
-      throw goalErrors["goals.goal.trash_reason_required"]("移入或恢复回收站时必须说明原因");
-    }
+    // A reason is optional when moving to or restoring from trash (BP goals trash reason optional).
+    const reasonText = input.reason?.trim() ?? "";
     const hash = requestHash({ project_id: projectId, ...input, reason: reasonText });
     return this.context.repository.immediate(() => {
       const replay = this.context.replay<GoalTrashResult & { observed_event_cursor: number }>(

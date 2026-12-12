@@ -15,8 +15,6 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
       return document.querySelector('[data-directory-panel="' + directory + '"]') ? directory : "root";
     };
   const findTopLevelSurface = (plugin) => {
-    const page = pageClient?.(plugin);
-    if (page?.topLevel) return page.topLevel();
     // A surface held inside another plugin's stage, or a pane's copy, is not the plugin's own page.
     const candidates = [...document.querySelectorAll('[data-work-surface="' + plugin + '"]')].filter((node) => !node.closest("[data-surface-host]"));
     return candidates.find((node) => !node.hasAttribute("data-pane-clone")) || candidates[0] || null;
@@ -31,9 +29,7 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
   };
   const topLevelSurface = plugin => { const surface = findTopLevelSurface(plugin); host.prepareSurface?.(surface, "restore"); return surface; };
   const titleForItem = (plugin, itemId, fallback) => {
-    const page = pageClient?.(plugin);
-    if (page?.itemTitle) return page.itemTitle(itemId, fallback);
-    const row = ((spec) => spec && [...document.querySelectorAll(spec[1])].find((el) => el.dataset[spec[2]] === itemId))(RECORD_ROWS.find(([id]) => id === plugin));
+    const row = ((spec) => spec && safeQueryAll(document, spec[1]).find((el) => el.dataset[spec[2]] === itemId))(recordRowOf(plugin));
     return row?.getAttribute("data-frame-asset-title") || row?.querySelector("strong")?.textContent?.trim() || fallback || itemId;
   };
   const selectItem = (surface, itemId, view, intent = "restore", panel) => {
@@ -50,12 +46,12 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
     lastSelection.set(surface, { itemId, view, at: now });
     surface.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId, view, intent, panel } }));
   };
-  const applyPluginDefault = (plugin, targetSurface) => {
+  let openingPluginIntent = null;
+  const applyPluginDefault = (plugin, targetSurface, intent = "restore") => {
     if (!plugin) return;
     shellCollapse.add(plugin);
     queueMicrotask(() => shellCollapse.delete(plugin));
-    selectItem(targetSurface || topLevelSurface(plugin), null, readView(ops.focused(state).id));
-    if (pageClient?.(plugin)?.showDefault?.()) return;
+    selectItem(targetSurface || topLevelSurface(plugin), null, readView(ops.focused(state).id), intent);
     collapsePluginStage(plugin);
   };
   const forgetRecord = (plugin) => {
@@ -69,7 +65,7 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
     // A reopen still waiting for the list must not undo the person's choice of the list.
     cancelRecordJump?.();
     const had = forgetRecord(plugin);
-    applyPluginDefault(plugin);
+    applyPluginDefault(plugin, undefined, "reset");
     surfaceShows.set(plugin, "page");
     if (had) notePlace();
   };
@@ -96,8 +92,8 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
     if (!ops.moveToMain(state, tabId)) return;
     column = "main"; sidePane?.restore(); apply(); persist(); focusActiveTab();
   };
-  const openSettingsPage = (plugin) => document.dispatchEvent(new CustomEvent("molis-work:open-settings-section", { detail: { section: plugin } }));
-  const openPlugin = (plugin, view, panel) => {
+  const openSettingsPage = (plugin, scope = "global") => document.dispatchEvent(new CustomEvent("molis-work:open-settings-section", { detail: { section: plugin, scope } }));
+  const openPlugin = (plugin, view, panel, file) => {
     if (embedded) { notifyParent("workbench-pane-open", { plugin, ...(typeof view === "string" ? { view, panel, viewIntent: "open" } : {}) }); return; }
     if (openInSide(plugin)) return;
     if (settingsPageOf(plugin)) { openSettingsPage(plugin); return; }
@@ -106,15 +102,16 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
     state.focusedPaneId = ops.focused(state).id; column = "main";
     ops.openPlugin(state, plugin);
     const pane = ops.focused(state);
-    apply();
+    openingPluginIntent = plugin;
+    try { apply(); } finally { openingPluginIntent = null; }
     persist();
     host.prepareSurface?.(paneSurface(pane, plugin), "open");
-    if (typeof view === "string") selectPluginView(pane, plugin, { id: view, panel, intent: "open" });
+    if (typeof view === "string") selectPluginView(pane, plugin, { id: view, panel, intent: "open", ...(file ? { file } : {}) });
     setMobileView("document");
   };
   const openPluginRecord = (plugin, itemId) => {
     // A plugin with no search rows is still opened, and asked for the record by id below (the side panel's files).
-    const spec = SEARCH_ROWS.find(([id]) => id === plugin) || [plugin, '[data-record-row-none]', 'none'];
+    const spec = searchRowOf(plugin) || [plugin, '[data-record-row-none]', 'none'];
     if (typeof itemId !== 'string' || !itemId) return;
     if (embedded) { notifyParent('workbench-pane-open', { plugin, recordId: itemId }); return; }
     if (openInSide(plugin, itemId)) return;
@@ -125,7 +122,7 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
       openSettingsPage(plugin);
       let tries = 0;
       const pick = () => {
-        const row = [...page.querySelectorAll(spec[1])].find((el) => el.dataset[spec[2]] === itemId);
+        const row = safeQueryAll(page, spec[1]).find((el) => el.dataset[spec[2]] === itemId);
         if (row) { row.click(); row.scrollIntoView({ block: 'nearest', behavior: 'instant' }); return; }
         if ((tries += 1) < 50 && state.exclusive === "settings") setTimeout(pick, 100);
       };
@@ -138,81 +135,39 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
   // After a reload the plugin's page reopens the record that was open in it, quietly: a record that is gone is forgotten.
   const reopenRecord = (plugin) => {
     const itemId = openRecords[plugin];
-    if (!itemId || embedded || NO_REOPEN_RECORDS.includes(plugin) || state.panes.length > 1) return;
+    if (!itemId || embedded || state.panes.length > 1) return;
     if (topLevelSurface(plugin)?.dataset.expanded === "true") return;
     setTimeout(() => jumpToRecord(plugin, itemId, true), 0);
   };
-  // Wait for the plugin to list the record, then choose it the way a person would.
+  // Tell the plugin's page which record to open (the shell's \`open-record\`): its frame claims the ask, hands it to the page once the
+  // page is ready (a frame not mounted yet is mounted first) and answers whether the page showed it. A page the workbench draws itself
+  // claims nothing and is given the record as its selection.
   const jumpToRecord = (plugin, itemId, quiet) => {
-    const spec = SEARCH_ROWS.find(([id]) => id === plugin);
-    if (!spec) return;
+    if (!searchRowOf(plugin)) return;
     cancelRecordJump?.();
     const pane = ops.focused(state);
     const current = () => !state.exclusive && ops.focused(state) === pane && pane.viewPlugin === plugin && !pane.activeTabId;
-    let observer = null, timer = null, asked = null, done = false, clicks = 0, lastClick = 0;
+    let done = false;
+    // Withdraws the ask from the plugin's page as well: a quiet reopen still waiting there must not undo the person's choice.
+    const asking = new AbortController();
     const finish = () => {
       done = true;
-      observer?.disconnect();
-      clearTimeout(timer);
-      clearTimeout(asked);
       if (cancelRecordJump === finish) cancelRecordJump = null;
-    };
-    const surfaceIn = () => paneSurface(pane, plugin);
-    // The plugin says it has the record open (its current object), however it got there; on a quiet reopen the workbench's own name counts only while the page is open.
-    const showsIt = () => {
-      const node = surfaceIn();
-      const holder = node && (node.hasAttribute("data-assistant-context") ? node : node.querySelector("[data-assistant-context]"));
-      try {
-        const context = JSON.parse(holder?.getAttribute("data-assistant-context") || "{}");
-        return Boolean(context.object && context.object.id === itemId && (context.named_by !== "workbench" || !quiet || node.getAttribute("data-expanded") !== "false"));
-      } catch {
-        return false;
-      }
-    };
-    const check = () => {
-      if (done) return;
-      if (!current()) { finish(); return; }
-      if (showsIt()) { finish(); return; }
-      const scope = surfaceIn() || document;
-      const row = [...scope.querySelectorAll(spec[1])].find(el => el.dataset[spec[2]] === itemId);
-      if (!row) return;
-      // A row the server drew can be there before the plugin has read its records, and a click then does nothing.
-      // A plugin that says its page is still closed gets the click again once it is ready; others get one click.
-      const shell = row.closest("[data-work-surface]");
-      const stillClosed = () => shell?.getAttribute("data-expanded") === "false";
-      if (clicks && !stillClosed()) { finish(); return; }
-      if (clicks >= 3 || Date.now() - lastClick < 400) return;
-      clicks += 1;
-      lastClick = Date.now();
-      row.click();
-      row.scrollIntoView({ block: "nearest", behavior: "instant" });
-      if (!shell?.hasAttribute("data-expanded")) { finish(); return; }
-      setTimeout(check, 450);
-    };
-    const watch = () => {
-      observer?.disconnect();
-      const watchTarget = surfaceIn() || panesEl;
-      if (watchTarget) {
-        observer = new MutationObserver(check);
-        observer.observe(watchTarget, { childList: true, subtree: true });
-      }
-      check();
+      asking.abort();
     };
     cancelRecordJump = finish;
-    const ask = () => {
-      if (done || !current()) return;
-      surfaceIn()?.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId, quiet } }));
-    };
-    asked = setTimeout(ask, 1500);
-    timer = setTimeout(() => {
+    const reply = (shown) => {
+      if (done) return;
       const stillCurrent = current();
-      const opened = showsIt();
       finish();
-      if (opened) return;
+      if (shown) return;
       if (quiet) { if (openRecords[plugin] === itemId) forgetRecord(plugin); } // quiet: no error, and only the record it looked for is forgotten
       else if (stillCurrent) showToast?.(globalThis.t.text("workbench.tab-workspace-plugins.could-not-open-item-try-again-select-list"), true);
-    }, quiet ? 8000 : 10000);
-    watch();
+    };
+    const request = { id: itemId, reason: quiet ? "restore" : "link" };
+    if (!document.dispatchEvent(new CustomEvent("molis-work:open-record", { cancelable: true, detail: { surface: plugin, request, reply, signal: asking.signal } }))) return;
+    finish();
+    paneSurface(pane, plugin)?.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId, quiet } }));
   };
   // \`opened.from\`: the plugin whose own frame asked (plugin-frame/parent), never read from the page's own words.
   const openItem = (plugin, itemId, title, view, opened) => {
@@ -221,7 +176,7 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
     if (openInSide(plugin, itemId, title) || openItemInSide(plugin, itemId, title, from) || recall(plugin, itemId)) return;
     column = "main";
     const tab = ops.openItem(state, plugin, itemId, titleForItem(plugin, itemId, title));
-    if (view !== undefined) ops.writeView(state, ops.focused(state).id, pageClient?.(plugin)?.itemView ? pageClient(plugin).itemView(view) : view, tab.id);
+    if (view !== undefined) ops.writeView(state, ops.focused(state).id, view, tab.id);
     const current = paneSurface(ops.focused(state), plugin);
     if (current) delete current.dataset.paneKey;
     apply();
@@ -282,7 +237,7 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
       delete base.dataset.previewView;
       if (frame) frame.hidden = false;
     }
-    target.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { ...(target === base ? { itemId: tab.kind === "item" ? tab.itemId : null } : {}), view: selection.id, panel: selection.panel, intent: selection.intent || "open" } }));
+    target.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { ...(target === base ? { itemId: tab.kind === "item" ? tab.itemId : null } : {}), view: selection.id, panel: selection.panel, intent: selection.intent || "open", ...(selection.file ? { file: selection.file } : {}) } }));
     return true;
   };
   const selectPluginView = (pane, plugin, selection) => {
@@ -328,7 +283,7 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
   const nativeHomeMount = (mount, result) => {
     if (typeof result.producer !== "string") return null;
     const proof = JSON.parse(result.producer), installation = result.installation;
-    if (!Array.isArray(proof) || [installation.scope, installation.install_id, installation.installation_generation, installation.version,
+    if (!Array.isArray(proof) || [installation.scope, installation.install_id, installation.installation_generation,
       installation.manifest_digest].some((value, index) => value !== proof[index])) return null;
     return [mount, ...mount.querySelectorAll("[data-plugin-producer]")].find(node => node.dataset.pluginOwner === result.owner_plugin_id
       && node.dataset.pluginProducer === result.producer && node.dataset.pluginSlot === "workbench.main") || null;
@@ -338,6 +293,14 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
     if (!result || !pane || state.exclusive || pane !== ops.focused(state) || home && ops.shownPlugin(pane) !== "home") return false;
     if (embedded) return false;
     if (home && result.kind === "settings" && result.section === "plugins") { openSettingsPage(result.section); return true; }
+    if (home && result.kind === "work_event") {
+      const target = result.target;
+      if (!target || typeof target.id !== "string") return false;
+      if (target.surface === "settings") { openSettingsPage(target.id); return true; }
+      if (target.surface === "project-settings") { openSettingsPage(target.id, "project"); return true; }
+      if (target.surface === "assistant") { openItem(target.surface, target.id, target.title); return true; }
+      return false;
+    }
     if (result.kind !== "stage" || !result.selection || !result.installation || typeof result.shell_key !== "string"
       || typeof result.owner_plugin_id !== "string") return false;
     const plugin = result.shell_key, mount = findTopLevelSurface(plugin), selection = result.selection;
@@ -385,6 +348,16 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
     if (embedded && navigate) { notifyParent("workbench-pane-open", { plugin, view: selection.id, panel: selection.panel, surface: selection.surface, viewIntent: selection.intent || "open" }); return true; }
     // A selection already in this owner's page keeps its actual pane, even if focus moved meanwhile.
     if (navigate) { state.focusedPaneId = pane.id; ops.openPlugin(state, plugin); }
+    // When a directory surface previews into the main pane (intent === "select"), hiding the base iframe while it still
+    // holds host activeElement blurs the whole page and drops keyboard focus inside the directory frame. Hand host focus
+    // to the originating directory iframe first so hiding the base frame never blurs the active directory control.
+    if (selection.intent === "select") {
+      const originFrame = origin.querySelector(':scope > iframe[data-plugin-frame]');
+      const active = document.activeElement;
+      if (originFrame && active && active !== originFrame && !origin.contains(active) && active.closest('[data-tab-pane]')) {
+        originFrame.focus({ preventScroll: true });
+      }
+    }
     const result = selectPluginView(pane, plugin, selection);
     if (result && embedded) notifyParent("workbench-pane-view", { view: selection.id });
     return result;

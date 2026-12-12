@@ -1,8 +1,9 @@
+import { DEFAULT_CONNECTION_SERVICE_CATEGORY, type ConnectionServiceCategory } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { objectSchema as closed, createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionHandler as bind, retainActionAuthority, ActionError, type ActionAudience, type ActionDefinition, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FeedApplication } from "./application.js";
 import { admitToInbox, isIgnored } from "./inbox-admission.js";
-import type { FeedSourceRecord } from "./projection.js";
+import type { FeedItemRecord, FeedSourceRecord } from "./projection.js";
 import type { FeedHydrate } from "./item-hydration.js";
 
 /**
@@ -21,42 +22,42 @@ export interface FeedMaterial { item_id: string; revision: number; title: string
 /** What a judgment of an Inbox entry reads of its item: the text the person would read, with the retained materials' own text. */
 export interface FeedContent { item_id: string; revision: number; title: string; summary: string | null; body: string | null; materials: Array<{ content: string | null; preview: string | null }> }
 export interface FeedBriefs {
-  items: Array<{ item_id: string; title: string; source_label: string | null; source_kind: string | null; summary: string; disposition: string }>;
-  sources: Array<{ source_id: string; name: string }>;
+  items: Array<{ item_id: string; title: string; source_label: string | null; source_kind: string | null; category: ConnectionServiceCategory; summary: string; disposition: string }>;
+  sources: Array<{ source_id: string; name: string; category: ConnectionServiceCategory }>;
 }
 export interface FeedAdmitted { owner_plugin_uuid: string; entry_id: string; status: string; revision: number; created: boolean }
 
-function read<Input, Output>(capability_id: string, version: number, title: string, description: string, input: ActionSchema, output: ActionSchema, subjects: string[] = ["feed_item"]): ActionDefinition<Input, Output> {
+function read<Input, Output>(capability_id: string, title: string, description: string, input: ActionSchema, output: ActionSchema, subjects: string[] = ["feed_item"]): ActionDefinition<Input, Output> {
   return createActionDefinition<Input, Output>(capability_id, "query", { title, description,
-    audiences: [...READERS], permissions: ["feed:read"], subject_kinds: subjects, input_schema: input, output_schema: output }, version);
+    audiences: [...READERS], permissions: ["feed:read"], subject_kinds: subjects, input_schema: input, output_schema: output });
 }
 
-function command<Input, Output>(capability_id: string, version: number, title: string, description: string, input: ActionSchema, output: ActionSchema): ActionDefinition<Input, Output> {
+function command<Input, Output>(capability_id: string, title: string, description: string, input: ActionSchema, output: ActionSchema): ActionDefinition<Input, Output> {
   return createActionDefinition<Input, Output>(capability_id, "local_write", { title, description, scheduling: "concurrent",
-    audiences: ["user", "workflow"], permissions: ["feed:read", "feed:write", "inbox:write"], subject_kinds: ["feed_item"], input_schema: input, output_schema: output }, version);
+    audiences: ["user", "workflow"], permissions: ["feed:read", "feed:write", "inbox:write"], subject_kinds: ["feed_item"], input_schema: input, output_schema: output });
 }
 
 export const feedInboxActions = {
-  admission: read<{ item_id: string }, FeedAdmission>("feed.items.admission", 1, "能否进入 Inbox",
+  admission: read<{ item_id: string }, FeedAdmission>("feed.items.admission", "能否进入 Inbox",
     "回答一条 Feed 消息现在能不能进入或重新进入 Inbox：已忽略的消息要先恢复，不能被加入或重开",
     closed({ item_id: id }, ["item_id"]),
     closed({ item_id: { type: "string" }, admissible: { type: "boolean" }, reason: { type: ["string", "null"] } }, ["item_id", "admissible", "reason"])),
-  material: read<{ item_id: string }, FeedMaterial>("feed.items.material", 1, "读取可整理的材料",
+  material: read<{ item_id: string }, FeedMaterial>("feed.items.material", "读取可整理的材料",
     "读取一条消息当前可读的原文：来源仍然有效、检查期间没有变化，消息没有被忽略，并有正文；读到的是消息现在的样子",
     closed({ item_id: id }, ["item_id"]),
     closed({ item_id: { type: "string" }, revision: { type: "integer" }, title: { type: "string" }, body: { type: "string" }, url: { type: ["string", "null"] },
       source_label: { type: ["string", "null"] }, provenance: { type: "array" } }, ["item_id", "revision", "title", "body", "url", "source_label", "provenance"])),
-  content: read<{ item_id: string }, FeedContent>("feed.items.content", 1, "读取消息的内容",
+  content: read<{ item_id: string }, FeedContent>("feed.items.content", "读取消息的内容",
     "读取一条消息的标题、摘要、正文与留存材料的文字，供 Inbox 判断下一步；不检查来源是否仍可用，也不要求有正文",
     closed({ item_id: id }, ["item_id"]),
     closed({ item_id: { type: "string" }, revision: { type: "integer" }, title: { type: "string" }, summary: { type: ["string", "null"] }, body: { type: ["string", "null"] },
       materials: { type: "array", items: { type: "object", properties: { content: { type: ["string", "null"] }, preview: { type: ["string", "null"] } }, required: ["content", "preview"] } } },
       ["item_id", "revision", "title", "summary", "body", "materials"])),
-  briefs: read<{ item_ids?: string[]; source_ids?: string[] }, FeedBriefs>("feed.briefs.read", 1, "读取消息与来源的简介",
+  briefs: read<{ item_ids?: string[]; source_ids?: string[] }, FeedBriefs>("feed.briefs.read", "读取消息与来源的简介",
     "按编号读取消息的标题、来源名与摘要，以及来源的名称，用于给 Inbox 事项命名；找不到的编号不返回，不含正文",
     closed({ item_ids: ids, source_ids: ids }, []),
     closed({ items: { type: "array" }, sources: { type: "array" } }, ["items", "sources"]), ["feed_item", "source"]),
-  admit: command<{ item_id: string }, FeedAdmitted>("feed.items.admit", 1, "加入 Inbox",
+  admit: command<{ item_id: string }, FeedAdmitted>("feed.items.admit", "加入 Inbox",
     "把一条消息加入 Inbox（已处理过的重新打开），并按当前 Inbox 规则判断下一步；由 Inbox 替工作流交接材料时调用",
     closed({ item_id: id }, ["item_id"]),
     closed({ owner_plugin_uuid: { type: "string" }, entry_id: { type: "string" }, status: { type: "string" }, revision: { type: "integer" }, created: { type: "boolean" } }, ["owner_plugin_uuid", "entry_id", "status", "revision", "created"])),
@@ -68,6 +69,10 @@ export interface FeedInboxActionPorts {
   hydrate: FeedHydrate;
   /** Whether the source's connection can still be used, as its owner checks it. */
   authorize(source: FeedSourceRecord): Promise<{ authorized: boolean; reason?: string }>;
+  /** Optional batched SQL reader for `feed.briefs.read` (avoids per-item material & ledger IPCs). */
+  briefs?(ids: { item_ids: readonly string[]; source_ids: readonly string[] }): Promise<FeedBriefs> | FeedBriefs;
+  /** Optional direct content reader for `feed.items.content` (skips unused goal-link ledger lookup). */
+  readContentItem?(itemId: string): FeedItemRecord;
 }
 
 /** Who added an entry that was handed in, from the trusted audience of the call and never from its input: a workflow's handoff is `workflow`, a person's act `web_user`. */
@@ -108,15 +113,17 @@ export function createFeedInboxHandlers(feed: FeedApplication, board: string, po
         provenance: item.materials.map(material => material.provenance) };
     }),
     bind(feedInboxActions.content, async ({ item_id }) => {
-      const item = await ports.hydrate(feed.getFeedItem(board, item_id));
+      const item = await ports.hydrate(ports.readContentItem ? ports.readContentItem(item_id) : feed.getFeedItem(board, item_id));
       return { item_id: item.item_id, revision: item.revision, title: item.title, summary: item.summary ?? null, body: item.body ?? null,
         materials: item.materials.map(material => ({ content: material.content ?? null, preview: material.preview ?? null })) };
     }),
-    bind(feedInboxActions.briefs, ({ item_ids = [], source_ids = [] }) => ({
-      items: item_ids.flatMap(itemId => found(() => feed.getFeedItem(board, itemId))).map(item => ({ item_id: item.item_id, title: item.title,
-        source_label: item.source_label ?? null, source_kind: item.source_kind ?? null, summary: item.summary ?? "", disposition: item.disposition })),
-      sources: source_ids.flatMap(sourceId => found(() => feed.sources.get(board, sourceId))).map(source => ({ source_id: source.source_id, name: source.name })),
-    })),
+    bind(feedInboxActions.briefs, async ({ item_ids = [], source_ids = [] }) => ports.briefs
+      ? ports.briefs({ item_ids, source_ids })
+      : ({
+        items: item_ids.flatMap(itemId => found(() => feed.getFeedItem(board, itemId))).map(item => ({ item_id: item.item_id, title: item.title,
+          source_label: item.source_label ?? null, source_kind: item.source_kind ?? null, category: DEFAULT_CONNECTION_SERVICE_CATEGORY, summary: item.summary ?? "", disposition: item.disposition })),
+        sources: source_ids.flatMap(sourceId => found(() => feed.sources.get(board, sourceId))).map(source => ({ source_id: source.source_id, name: source.name, category: DEFAULT_CONNECTION_SERVICE_CATEGORY })),
+      })),
     // Not `async`: admission runs synchronously inside the Runtime's write transaction so any throw rolls back cleanly.
     bind(feedInboxActions.admit, ({ item_id }, caller) => {
       const { entry, created } = admitToInbox(feed, board, item_id, addedByOf(caller.delegated_audience ?? caller.audience));

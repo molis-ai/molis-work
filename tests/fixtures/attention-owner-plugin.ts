@@ -21,7 +21,7 @@ export function attentionOwnerPlugin(name = "attnowner") {
   const permissions = ["storage:private", read, write, PLUGIN_ATTENTION_READ_PERMISSION, PLUGIN_ATTENTION_WRITE_PERMISSION];
   const object = (properties: Record<string, unknown> = {}, required: string[] = []): ActionSchema => ({ type: "object", required, properties });
   const action = <Input, Output>(suffix: string, required: string[], operation: "query" | "command", input: ActionSchema, concurrent = false): ActionDefinition<Input, Output> =>
-    ({ capability_id: `${name}.${suffix}`, version: 1, operation, action: { title: suffix, description: "注意事项所有者夹具的动作", scope: "project", permissions: required,
+    ({ capability_id: `${name}.${suffix}`, operation, action: { title: suffix, description: "注意事项所有者夹具的动作", scope: "project", permissions: required,
       kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", audiences: ["user"], subject_kinds: [], input_schema: input,
       ...(concurrent ? { scheduling: "concurrent" as const } : {}) } });
   type Raised = { entry: { entry_id: string; revision: number }; created: boolean };
@@ -40,14 +40,14 @@ export function attentionOwnerPlugin(name = "attnowner") {
     object({ owner_plugin_uuid: { type: "string" }, entry_id: { type: "string" }, status: { type: "string" }, seen_revision: { type: "number" } },
       ["owner_plugin_uuid", "entry_id", "status", "seen_revision"]), true);
   const definition: PluginDefinition = {
-    manifest: { plugin_uuid: id, version: "1.0.0", name, kind: "app",
-      publisher: { publisher_id: "example", signature: `attention-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    manifest: { plugin_uuid: id, name, kind: "app",
+      publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
       permissions: permissions.map(permission => ({ permission, reason: "注意事项所有者夹具的声明授权" })),
-      capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       actions: [raise, reraise, forge, drop, list, settle], attention,
       databases: { partition: { version: 1, schema: ATTENTION_TABLE_SQL, read_permission: read, write_permission: write } },
       sync: { protocol_version: 1, collections: [ATTENTION_SYNC_COLLECTION] },
-      upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } },
+},
     async start(context) {
       const database = context.services!.database!;
       const write = <T>(caller: ActionCallContext & { beforeEffect(): Promise<void> }, body: Parameters<typeof database.transaction<T>>[1]) =>

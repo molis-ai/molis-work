@@ -1,15 +1,25 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
+import { addProjectPlugin, createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
 import test from "node:test";
+import { pinnedArtifact } from "./fixtures/artifacts.js";
+import { createLocalFeedApplication } from "./fixtures/feed-library.js";
+import { GoalProjectApplication } from "./fixtures/goal-application.js";
+import { installProducers } from "./fixtures/installed-producers.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const chrome = sharedGoalChrome();
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 
 // SYS-15-V2: local media is allowed while independent network, socket and owner-credential access is refused.
 
 test("SYS-15 S-47 real opaque page cannot read owner credentials, bypass its broker or navigate to owner HTML", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, true); if (!browser) return;
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
   const child = await pluginFrameBrowser(t, browser, "cognia");
   await browser.command("Network.enable", {}, browser.sessionId);
   t.after(browser.on("Target.attachedToTarget", params => {
@@ -88,7 +98,7 @@ test("SYS-15 S-47 real opaque page cannot read owner credentials, bypass its bro
 // S-extension-host-isolation, C-10: the one nested frame a plugin frame may hold is a `blob:` document the page made itself (a PDF shown in place).
 // That document keeps the frame's sandbox and policy: it loads, and no script in it runs, inline or as a handler, so it cannot reach past the page.
 test("SEC: C-10 a blob document a plugin page frames itself loads but runs no script of its own", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, true); if (!browser) return;
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
   const child = await pluginFrameBrowser(t, browser, "cognia");
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=cognia` }, browser.sessionId));
   await browser.surfaceReady("cognia"); await child.waitFor("document.querySelector('[data-cognia-rows]')");
@@ -111,7 +121,7 @@ test("SEC: C-10 a blob document a plugin page frames itself loads but runs no sc
 // addresses the parent used to click through now open the settings surface in place; a shareable link address that is not
 // a settings address changes nothing, and neither path needs a gesture the page does not have.
 test("SYS-15 S-47 a page link never navigates the owner document: a settings address opens the settings surface in place", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, true); if (!browser) return;
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
   const child = await pluginFrameBrowser(t, browser, "cognia");
   const { command, sessionId, evaluate, navigate, waitFor } = browser;
   await navigate(() => command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=cognia` }, sessionId));
@@ -142,7 +152,7 @@ test("SYS-15 S-47 a page link never navigates the owner document: a settings add
 // S-47 (user decision 2026-11-14): the one address a page link may send the owner document to is another project's bare home.
 // The same project with a query, a deeper path of it, or a fragment still changes nothing.
 test("WBR-24 S-47 a page link opens another project's home and nothing else of it: a query, a deeper path or a fragment moves nothing", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, true); if (!browser) return;
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
   const child = await pluginFrameBrowser(t, browser, "cognia");
   const { command, sessionId, evaluate, navigate, waitFor } = browser;
   const other = (await createProject(browser.web, "另一个项目")).project_id, projectId = browser.projectId;
@@ -165,7 +175,8 @@ test("WBR-24 S-47 a page link opens another project's home and nothing else of i
 });
 
 test("SYS-15-F1 SYS-15-F2 BLIND-07 desktop search releases only the file selected by a trusted click, then opens its owned copy", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, "seeded", undefined, null); if (!browser) return;
+  // Shelf is a Host surface (#3017). Exercise its real picker in a project with no optional plugins.
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome }); if (!browser) return;
   const child = await pluginFrameBrowser(t, browser, "shelf");
   // The IPC adapter is simulated; the opaque page, trusted picker, authorization and Shelf import are production paths.
   await browser.command("Page.addScriptToEvaluateOnNewDocument", { source: `if(window===top){
@@ -183,12 +194,14 @@ test("SYS-15-F1 SYS-15-F2 BLIND-07 desktop search releases only the file selecte
   await child.evaluate(`document.querySelector('${search}').value='Selected';document.querySelector('${search}').dispatchEvent(new Event('input',{bubbles:true}))`);
   await child.waitFor("document.querySelector('[data-shelf-bar-hint]').textContent.includes('请重新点击')");
   assert.equal(await browser.evaluate("nativeCalls.filter(call=>call.name==='shelf_find_files').length"), 0, "scripted input cannot start a native search without activation");
+  const query = "Selected  file search phrase ".repeat(10) + "tail";
   const find = async () => {
     await child.click(search);
-    await child.evaluate(`document.querySelector('${search}').value='Selected';document.querySelector('${search}').dispatchEvent(new Event('input',{bubbles:true}))`);
+    await child.evaluate(`document.querySelector('${search}').value=${JSON.stringify(query)};document.querySelector('${search}').dispatchEvent(new Event('input',{bubbles:true}))`);
     await browser.waitFor("document.querySelector('[data-native-file-choice]')");
   };
   await find();
+  assert.equal(await browser.evaluate("nativeCalls.find(call=>call.name==='shelf_find_files').input.query"), query);
   assert.equal(await child.evaluate("document.body.textContent.includes('/private/source')"), false, "search paths never enter the child");
   await browser.evaluate("document.querySelector('[data-native-file-browse]').click()");
   assert.equal(await browser.evaluate("nativeCalls.filter(call=>call.name==='platform_choose_file').length"), 0, "BLIND-07: a synthetic click does not open the system file chooser");
@@ -211,7 +224,7 @@ test("SYS-15-F1 SYS-15-F2 BLIND-07 desktop search releases only the file selecte
 
 
 test("SYS-15-U7 S-47 embedded content is host owned, confined to the page and cannot be selected by an arbitrary URL", {timeout:60_000}, async t => {
-  const browser = await openGoalBrowser(t, "seeded", undefined, null); if (!browser) return;
+  const browser = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome }); if (!browser) return;
   const child = await pluginFrameBrowser(t,browser,"cognia");
   const embedded = await pluginFrameBrowser(t,browser,"pages",'iframe[data-plugin-embedded="pages"]');
   const store = openPagesStore(browser.homeDirectory, browser.projectId!);
@@ -244,7 +257,7 @@ test("SYS-15-U7 S-47 embedded content is host owned, confined to the page and ca
 });
 
 test("D0033-02 S-47 plugin printing reaches the trusted print document without executing supplied HTML", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, true); if (!browser) return;
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
   await pluginFrameInitScript(t, browser, `
     globalThis.molisWorkbenchPluginFactories = new Proxy({}, { set(target, name, factory) {
       target[name] = host => { globalThis.__printDocument = html => host.printDocument(html); return factory(host); };
@@ -289,7 +302,7 @@ test("D0033-02 S-47 plugin printing reaches the trusted print document without e
 });
 
 test("D0033-01 S-47 the real side plugin cannot read either trusted ancestor, its token or IPC and cannot use another owner's bridge", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, true); if (!browser) return;
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
   const ownerFrame = '[data-side-body="plugin:shelf/side"] iframe';
   const child = await pluginFrameBrowser(t, browser, "shelf", ownerFrame);
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/` }, browser.sessionId));
@@ -311,7 +324,7 @@ test("D0033-01 S-47 the real side plugin cannot read either trusted ancestor, it
 });
 
 test("S-ui-text-page FSS-08 a replacement document before first connection never receives the frame port", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, true); if (!browser) return;
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
   const { command, sessionId, origin, waitFor, evaluate, navigate } = browser;
   // A project's plugin frame (Cognia's): the standalone Home page that framed the test Home plugin went with the Home runtime in batch 109-3.
   const probe = { key: "cognia", frame: 'iframe[data-plugin-frame="cognia"]' };
@@ -365,7 +378,8 @@ test("S-ui-text-page FSS-08 a replacement document before first connection never
 });
 
 test("D0124 D0335 S-47 hidden plugin UI cannot navigate or open an object; visible typed requests still work", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, true); if (!browser) return;
+  // A5: enable both participants so the visible frame can navigate to the same real target the hidden frame is denied.
+  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome, projectPlugins: ["cognia", "todo"] }); if (!browser) return;
   await pluginFrameInitScript(t, browser, `
     let factories;Object.defineProperty(globalThis,'molisWorkbenchPluginFactories',{configurable:true,get:()=>factories,set:value=>{
       factories=new Proxy(value,{set:(target,key,factory)=>{target[key]=host=>{window.uiForTest=host;return factory(host)};return true}});
@@ -381,7 +395,8 @@ test("D0124 D0335 S-47 hidden plugin UI cannot navigate or open an object; visib
   assert.equal(await child.evaluate("document.querySelectorAll('[data-mw-announce]').length"), 0, "the frame keeps no read-out region of its own");
   await browser.evaluate("window.__heard=[];for(const r of document.querySelectorAll('[data-mw-announce]'))new MutationObserver(()=>{if(r.textContent)__heard.push(r.textContent)}).observe(r,{childList:true,characterData:true,subtree:true});true");
   await browser.evaluate("document.querySelector('iframe[data-plugin-frame=cognia]').hidden=true");
-  await child.evaluate("uiForTest.view.refreshShell();uiForTest.openPlugin('todo');uiForTest.openItem('todo','fake','Fake');uiForTest.openBeside('todo','fake','Fake');molisAnnounce('hidden line');molisAnnounce('hidden alert',{urgent:true});new Promise(resolve=>setTimeout(resolve,100))");
+  assert.equal(await child.evaluate("typeof uiForTest.view.refreshShell"), "undefined", "D10: refreshShell is removed from UiPageView");
+  await child.evaluate("uiForTest.openPlugin('todo');uiForTest.openItem('todo','fake','Fake');uiForTest.openBeside('todo','fake','Fake');molisAnnounce('hidden line');molisAnnounce('hidden alert',{urgent:true});new Promise(resolve=>setTimeout(resolve,100))");
   assert.equal(await state(), before, "hidden messages do not change the active pane or create item tabs");
   await browser.evaluate("document.querySelector('iframe[data-plugin-frame=cognia]').hidden=false");
   await child.evaluate("molisAnnounce('   ');molisAnnounce('visible line');true");
@@ -393,41 +408,15 @@ test("D0124 D0335 S-47 hidden plugin UI cannot navigate or open an object; visib
   assert.equal(await state(), before, "malformed arguments are ignored before the trusted UI is called");
   await child.evaluate("uiForTest.openPlugin('todo')");
   await browser.waitFor("document.querySelector('iframe[data-plugin-frame=todo]')");
-  await browser.click('[data-plugin-id=cognia]');
+  await browser.click('[data-work-surface-open=cognia]');
   await browser.waitFor("document.body.dataset.desktopSurface==='cognia'");
   await child.evaluate("uiForTest.openItem('todo','fake',undefined)");
   await browser.waitFor("document.body.dataset.desktopSurface==='todo'");
 });
 
-test("D0124 S-47 refresh cooldown survives the document reload", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, true); if (!browser) return;
-  await browser.command("Page.addScriptToEvaluateOnNewDocument", { source: "window.__refreshDocument=crypto.randomUUID()" }, browser.sessionId);
-  await pluginFrameInitScript(t, browser, `
-    window.__refreshDocument=crypto.randomUUID();
-    let factories;Object.defineProperty(globalThis,'molisWorkbenchPluginFactories',{configurable:true,get:()=>factories,set:value=>{
-      factories=new Proxy(value,{set:(target,key,factory)=>{target[key]=host=>{window.uiForTest=host;return factory(host)};return true}});
-    }});
-  `);
-  const child = await pluginFrameBrowser(t, browser, "cognia");
-  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=cognia` }, browser.sessionId));
-  await child.waitFor("window.uiForTest");
-  const before = await browser.evaluate<string>("window.__refreshDocument");
-  await browser.navigate(() => child.evaluate("setTimeout(()=>uiForTest.view.refreshShell(),100);true"));
-  const fresh = child;
-  await fresh.waitFor("window.uiForTest");
-  const after = await browser.evaluate<string>("window.__refreshDocument");
-  assert.notEqual(after, before, "the first visible request actually reloads the shell");
-  const key = await browser.evaluate<string>("Object.keys(sessionStorage).find(key=>key.startsWith('molis-shell-refresh:'))");
-  assert.ok(key, "the limiter is retained outside the plugin's storage namespace");
-  // Keep this check independent of browser startup speed: the parent time is inside the just-opened cooldown window.
-  await browser.evaluate(`sessionStorage.setItem(${JSON.stringify(key)},String(Date.now()))`);
-  await fresh.evaluate("uiForTest.view.refreshShell();uiForTest.view.refreshShell();new Promise(resolve=>setTimeout(resolve,150))");
-  assert.equal(await browser.evaluate("window.__refreshDocument"), after, "the new document rejects a reload burst too");
-});
-
 // D0109 / S-47: use the actual child SDK and parent bridge, but keep the browser's print UI out of this lifecycle check.
 test("D0109 S-47 scriptless print frames release on timeout, afterprint and owner disposal", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, true); if (!browser) return;
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
   await pluginFrameInitScript(t, browser, `
     const factories = {};
     globalThis.molisWorkbenchPluginFactories = new Proxy(factories, { set(target, name, factory) {
@@ -466,7 +455,7 @@ test("D0109 S-47 scriptless print frames release on timeout, afterprint and owne
 });
 
 test("C-04 D-19 a real workbench paste lets Shelf read the chosen local page through its opaque frame", async t => {
-  const browser = await openGoalBrowser(t, "seeded", undefined, null); if (!browser) return;
+  const browser = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome }); if (!browser) return;
   const paths: string[] = [];
   const server = createServer((req, res) => {
     paths.push(req.url ?? "");
@@ -506,4 +495,264 @@ test("C-04 D-19 a real workbench paste lets Shelf read the chosen local page thr
   await child.waitFor("[...document.querySelectorAll('.shelf-name')].some(row => row.textContent.includes('Company handbook D19'))");
   assert.equal(await forge(), "material.source.invalid_url", "a frame cannot replay the workbench paste");
   assert.deepEqual(paths, ["/handbook"]);
+});
+
+// Gate 1 · C-01/C-02/C-10/S-47: `readPageFragment` on a plugin's own declared `pageRoute` extracts ONLY that plugin's
+// embedded document on the parent side — never the shell's live `molis-work-page-session` proof or sibling plugin surfaces.
+test("SEC: C-01 C-02 C-10 S-47 readPageFragment on pageRoute leaks neither molis-work-page-session nor sibling plugin surfaces", { timeout: 60_000 }, async t => {
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
+  await pluginFrameInitScript(t, browser, `
+    const factories = {};
+    globalThis.molisWorkbenchPluginFactories = new Proxy(factories, { set(target, name, factory) {
+      target[name] = host => { globalThis.__secHost = host; return factory(host); }; return true;
+    } });
+  `);
+  const goals = await pluginFrameBrowser(t, browser, "goals");
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=goals` }, browser.sessionId));
+  await browser.surfaceReady("goals");
+  await goals.waitFor("Boolean(globalThis.__secHost?.readPageFragment)");
+
+  const liveProof = await browser.evaluate<string>("document.querySelector('meta[name=\"molis-work-page-session\"]')?.content || ''");
+  assert.ok(liveProof.length > 8, "parent shell holds a live page-session proof");
+  const siblingSurfaces = await browser.evaluate<string[]>("[...document.querySelectorAll('[data-work-surface]')].map(el => el.getAttribute('data-work-surface')).filter(id => id && id !== 'goals')");
+  assert.ok(siblingSurfaces.length > 0, "project shell embeds sibling plugin surfaces alongside Goals");
+
+  // A2 / C-10: the shared project root has no plugin owner. Goals owns the archive page response.
+  const root = `/projects/${browser.projectId}/`;
+  const shared = await goals.evaluate<string>(`globalThis.__secHost.readPageFragment(${JSON.stringify(root)}).then(() => 'allowed', error => error.message)`);
+  assert.equal(shared, "View unavailable");
+  const pageRoute = root + "archive";
+  const result = await goals.evaluate<{ ok: boolean; status: number; text: string }>(`globalThis.__secHost.readPageFragment(${JSON.stringify(pageRoute)})`);
+  assert.equal(result.ok, true);
+  assert.equal(result.status, 200);
+  assert.equal(result.text.includes('id="molis-work-data"'), true, "own plugin embedded document is returned");
+  assert.equal(result.text.includes("molis-work-page-session"), false, "shell session meta tag never enters child frame");
+  assert.equal(result.text.includes(liveProof), false, "live parent session proof never enters child frame");
+  for (const sibling of siblingSurfaces) {
+    assert.equal(result.text.includes(`data-work-surface="${sibling}"`), false, `sibling surface ${sibling} never enters child frame`);
+  }
+
+  const undeclared = await goals.evaluate<string>(`globalThis.__secHost.readPageFragment(${JSON.stringify(`/projects/${browser.projectId}/settings`)}).then(() => 'allowed', error => error.message)`);
+  assert.equal(undeclared, "View unavailable");
+});
+
+// Gate 1 · C-08/C-10/S-17/S-47: `projectReview` requires active frame focus + fresh user activation on both `request`
+// and `decide`, restricts `action.provider_id` to the calling plugin, rejects forged tokens, and consumes tokens once decided.
+test("SEC: C-08 C-10 S-17 S-47 projectReview refuses cross-plugin provider_id, unfocused/no-gesture frames, forged tokens and replays", { timeout: 60_000 }, async t => {
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
+  const projectId = browser.projectId!;
+  const goalsUuid = "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891";
+  const goalsApp = new GoalProjectApplication(browser.store);
+  const proposal = goalsApp.goalTreeSubmission.submitGoalTreeProposal({
+    project_id: projectId, actor_id: "security-test-planner", root_goal_id: "CORE",
+    summary: "验证 projectReview 边界", idempotency_key: "sec-project-review-proposal",
+    items: [{
+      item_id: "sec-review-child", kind: "goal", operation: "create",
+      payload: { goal_id: "sec-review-child", title: "受保护的审批子目标", outcome: "仅在获焦点并由用户点击时写入" },
+      source_refs: ["conversation://sec-review"], reason: "测试边界", confidence: 1,
+    }],
+  }).proposal;
+  const proposalDraft = {
+    proposal_id: proposal.proposal_id, reason: "", idempotency_key: "sec-review-apply-1",
+    observed_version: String(proposal.version), confirm_all_pending: true,
+  };
+  const ownAction = { capability_id: "goals.tree.decide", provider_id: goalsUuid };
+
+  await pluginFrameInitScript(t, browser, `
+    const factories = {};
+    globalThis.molisWorkbenchPluginFactories = new Proxy(factories, { set(target, name, factory) {
+      target[name] = host => { globalThis.__reviewHost = host; return factory(host); }; return true;
+    } });
+  `);
+  const goals = await pluginFrameBrowser(t, browser, "goals");
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=goals` }, browser.sessionId));
+  await browser.surfaceReady("goals");
+  await goals.waitFor("Boolean(globalThis.__reviewHost?.projectReview)");
+  const reviewVersion = await goals.evaluate<string>(`document.querySelector('[data-goal-tree-proposal-id=${JSON.stringify(proposal.proposal_id)}]')?.dataset.reviewVersion || ''`);
+  assert.ok(reviewVersion.length > 0, "rendered proposal form exposes its reviewVersion");
+  proposalDraft.observed_version = reviewVersion;
+
+  // 1. No user activation / unfocused frame -> 403
+  const noGesture = await goals.evaluate<{ status?: number; message: string }>(`globalThis.__reviewHost.projectReview.request({ action: ${JSON.stringify(ownAction)}, request_id: 'no-gesture', draft: ${JSON.stringify(proposalDraft)} }).then(() => ({ message: 'allowed' }), error => ({ status: error.status, message: error.message }))`);
+  assert.equal(noGesture.status, 403, "unfocused / no-gesture request is refused");
+
+  // 2. Parent shell click activates navigator.userActivation while iframe is NOT document.activeElement -> still 403
+  await browser.evaluate(`(() => {
+    const btn = document.createElement('button');
+    btn.id = '__sec_shell_focus_btn';
+    btn.textContent = 'Shell focus';
+    btn.style.cssText = 'position:fixed;bottom:8px;right:8px;z-index:99999';
+    document.body.append(btn);
+  })()`);
+  await browser.click("#__sec_shell_focus_btn");
+  assert.deepEqual(
+    await browser.evaluate("({ active: navigator.userActivation.isActive, frameFocused: document.activeElement === document.querySelector('iframe[data-plugin-frame=\"goals\"]') })"),
+    { active: true, frameFocused: false },
+    "shell holds userActivation while Goals iframe is NOT focused",
+  );
+  const unfocused = await goals.evaluate<{ status?: number; message: string }>(`globalThis.__reviewHost.projectReview.request({ action: ${JSON.stringify(ownAction)}, request_id: 'unfocused', draft: ${JSON.stringify(proposalDraft)} }).then(() => ({ message: 'allowed' }), error => ({ status: error.status, message: error.message }))`);
+  assert.equal(unfocused.status, 403, "unfocused visible frame is refused even when shell has userActivation");
+
+  // Helper button inside Goals iframe so real CDP clicks give genuine focus + userActivation.
+  await goals.evaluate(`(() => {
+    const button = document.createElement('button');
+    button.id = '__sec_review_btn';
+    button.textContent = 'Run review check';
+    button.style.cssText = 'position:fixed;top:8px;left:8px;z-index:99999';
+    button.addEventListener('click', () => { globalThis.__secReviewPromise = globalThis.__secReviewFn(); });
+    document.body.append(button);
+  })()`);
+  const runFocused = async <T>(fnSource: string): Promise<T> => {
+    await goals.evaluate(`globalThis.__secReviewFn = async () => (${fnSource}); globalThis.__secReviewPromise = null;`);
+    await goals.click("#__sec_review_btn");
+    return await goals.evaluate<T>("globalThis.__secReviewPromise");
+  };
+
+  // 3. Cross-plugin provider_id -> 400
+  const crossPlugin = await runFocused<{ status?: number; message: string }>(
+    `globalThis.__reviewHost.projectReview.request({ action: { capability_id: 'io.molis.work.todo.delete-item', version: 1, provider_id: 'e09bb1cc-e709-492a-a1f8-b27ed89514c8' }, request_id: 'cross-plugin', draft: {} }).then(() => ({ message: 'allowed' }), error => ({ status: error.status, message: error.message }))`,
+  );
+  assert.equal(crossPlugin.status, 400, "cross-plugin provider_id is refused");
+
+  // 4. Forged reference_token -> 400
+  const forged = await runFocused<{ status?: number; message: string }>(
+    `globalThis.__reviewHost.projectReview.decide({ reference_token: 'forged-token', choice_id: 'apply', request_key: 'forged-key' }).then(() => ({ message: 'allowed' }), error => ({ status: error.status, message: error.message }))`,
+  );
+  assert.equal(forged.status, 400, "forged reference_token is refused");
+
+  // 5. Focused request mints opaque reference_token (without leaking raw reference); unfocused decide is refused (403);
+  //    focused decide succeeds; replaying the consumed reference_token is refused (400).
+  const minted = await runFocused<{ ok: boolean; status: number; hasReference: boolean; token: string | null }>(
+    `globalThis.__reviewHost.projectReview.request({ action: ${JSON.stringify(ownAction)}, request_id: 'sec-review-apply-1', draft: ${JSON.stringify(proposalDraft)} }).then(res => ({ ok: res.ok, status: res.status, hasReference: Boolean(res.body && typeof res.body === 'object' && 'reference' in res.body), token: res.body?.reference_token ?? null }))`,
+  );
+  assert.equal(minted.ok, true);
+  assert.equal(minted.hasReference, false, "raw server reference never leaves parent");
+  assert.ok(minted.token, "opaque reference_token is returned");
+
+  // Click parent shell so frame loses focus while shell retains userActivation -> decide must be refused with 403
+  await browser.click("#__sec_shell_focus_btn");
+  assert.deepEqual(
+    await browser.evaluate("({ active: navigator.userActivation.isActive, frameFocused: document.activeElement === document.querySelector('iframe[data-plugin-frame=\"goals\"]') })"),
+    { active: true, frameFocused: false },
+  );
+  const unfocusedDecide = await goals.evaluate<{ status?: number; message: string }>(
+    `globalThis.__reviewHost.projectReview.decide({ reference_token: ${JSON.stringify(minted.token)}, choice_id: 'apply', request_key: 'sec-review-apply-1' }).then(() => ({ message: 'allowed' }), error => ({ status: error.status, message: error.message }))`,
+  );
+  assert.equal(unfocusedDecide.status, 403, "unfocused frame cannot submit decide");
+
+  // Focused decide succeeds and consumes reference_token
+  const decided = await runFocused<{ ok: boolean; status: number }>(
+    `globalThis.__reviewHost.projectReview.decide({ reference_token: ${JSON.stringify(minted.token)}, choice_id: 'apply', request_key: 'sec-review-apply-1' }).then(res => ({ ok: res.ok, status: res.status }))`,
+  );
+  assert.equal(decided.ok, true);
+
+  // Replaying the consumed reference_token is refused (400)
+  const replayed = await runFocused<{ status?: number; message: string }>(
+    `globalThis.__reviewHost.projectReview.decide({ reference_token: ${JSON.stringify(minted.token)}, choice_id: 'apply', request_key: 'sec-review-apply-2' }).then(() => ({ message: 'allowed' }), error => ({ status: error.status, message: error.message }))`,
+  );
+  assert.equal(replayed.status, 400, "consumed reference_token cannot be replayed");
+});
+
+// Gate 1 · C-09/C-10/C-11/S-15/S-47: `frameAssets.readBlock` carries `x-molis-plugin-page` and enforces server-side
+// `artifacts:read` manifest+grant checks and live `UnifiedPermissionService` checks on stage object blocks.
+test("SEC: C-09 C-10 C-11 S-15 S-47 frameAssets.readBlock enforces artifacts:read and UnifiedPermissionService authorization", { timeout: 60_000 }, async t => {
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome }); if (!browser) return;
+  const projectId = browser.projectId!;
+  await addProjectPlugin(browser.web, projectId, builtinPluginUuid("feed"));
+
+  // Seed one project artifact version and one Feed item.
+  installProducers(browser.store.db, { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f", artifact_types: ["example.note"] });
+  const { artifact } = openProjectVersionStores(browser.store).artifacts.commands.registerVersion({
+    ...pinnedArtifact("Secret frame artifact", undefined, "1"),
+    project_id: projectId, actor_id: "security-test", artifact_id: "sec-artifact", version: 1,
+    artifact_type_id: "example.note", schema_version: 1,
+    producer: { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f", binding_signature: "fixture" },
+    content: { kind: "inline", payload: { text: "Top secret artifact body" } }, metadata: {},
+  });
+  const feed = createLocalFeedApplication(browser.store.db);
+  const now = new Date().toISOString();
+  const source = feed.sources.upsert({
+    project_id: projectId, source_id: "sec-feed-source", kind: "rss", definition_id: "rss", sync_kind: "manual",
+    name: "Security feed", description: "", status: "active", enabled: true, item_count: 0, origin: "molis_work",
+    config: {}, schedule: { mode: "manual" }, cursor: null, credential_ref: null, account_label: null,
+    last_sync_at: null, last_outcome: null, last_error_code: null, imported_at: now, updated_at: now,
+  });
+  const feedItem = feed.ingestItem({
+    source, externalId: "sec-feed-item", title: "Feed block title",
+    summary: "Feed block summary", body: "Feed block private content", occurredAt: now, attention: false,
+  }).item;
+
+  await pluginFrameInitScript(t, browser, `
+    const factories = {};
+    globalThis.molisWorkbenchPluginFactories = new Proxy(factories, { set(target, name, factory) {
+      target[name] = host => { globalThis.__blockHost = host; return factory(host); }; return true;
+    } });
+  `);
+
+  // 1. Cognia does NOT declare `artifacts:read`: reading an artifact block via frameAssets.readBlock is refused (403).
+  const cognia = await pluginFrameBrowser(t, browser, "cognia");
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=cognia` }, browser.sessionId));
+  await browser.surfaceReady("cognia");
+  await cognia.waitFor("Boolean(globalThis.__blockHost?.frameAssets?.readBlock)");
+
+  const cogniaArtifactRead = await cognia.evaluate<{ ok: boolean; error?: string }>(
+    `globalThis.__blockHost.frameAssets.readBlock({ kind: 'artifact', version_uuid: '${artifact.version_uuid}' }).then(() => ({ ok: true }), error => ({ ok: false, error: error.message }))`,
+  );
+  assert.equal(cogniaArtifactRead.ok, false, "plugin without artifacts:read cannot read artifact frame-block");
+
+  // 2. Goals declares `artifacts:read` (not `feed:read`): artifact reads succeed while granted,
+  //    but Feed stage reads are refused under U-01 (external private-account Feed requires explicit `feed:read`),
+  //    and denying `service:artifacts:read` in UPS immediately blocks the next artifact read (C-09).
+  const goals = await pluginFrameBrowser(t, browser, "goals");
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=goals` }, browser.sessionId));
+  await browser.surfaceReady("goals");
+  await goals.waitFor("Boolean(globalThis.__blockHost?.frameAssets?.readBlock)");
+
+  const artifactHtml = await goals.evaluate<string>(`globalThis.__blockHost.frameAssets.readBlock({ kind: 'artifact', version_uuid: '${artifact.version_uuid}' })`);
+  assert.match(artifactHtml, /example\.note|Secret frame artifact/, "Goals with active artifacts:read reads artifact block");
+
+  const goalsFeedStageRead = await goals.evaluate<{ ok: boolean; error?: string }>(
+    `globalThis.__blockHost.frameAssets.readBlock({ kind: 'stage', surface: 'feed', objectId: ${JSON.stringify(feedItem.item_id)} }).then(() => ({ ok: true }), error => ({ ok: false, error: error.message }))`,
+  );
+  assert.equal(goalsFeedStageRead.ok, false, "Goals without explicit feed:read is refused Feed stage block under U-01");
+
+  const goalsUuid = "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891";
+  const me = { principal: { kind: "human" as const, entry: "workbench" as const }, project_id: projectId };
+  const permissions = browser.localHost!.permissions!.service;
+  await permissions.recordGrant(me, {
+    scope: { kind: "partition", partitionId: projectId },
+    subjectKey: pluginSubjectKey(goalsUuid),
+    capability: capability.service("artifacts:read"),
+    origin: "explicit_grant",
+    effect: "deny",
+  });
+
+  const revokedArtifactRead = await goals.evaluate<{ ok: boolean; error?: string }>(
+    `globalThis.__blockHost.frameAssets.readBlock({ kind: 'artifact', version_uuid: '${artifact.version_uuid}' }).then(() => ({ ok: true }), error => ({ ok: false, error: error.message }))`,
+  );
+  assert.equal(revokedArtifactRead.ok, false, "revoked artifacts:read immediately blocks artifact frame-block read (C-09)");
+
+  // 3. Inbox explicitly declares `feed:read` (auto-enabled as Feed's companion): Feed stage read succeeds while granted,
+  //    and denying `action:feed.items.reader` for Inbox in UPS immediately blocks the next stage read (C-09/C-11).
+  const inbox = await pluginFrameBrowser(t, browser, "inbox");
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=inbox` }, browser.sessionId));
+  await browser.surfaceReady("inbox");
+  await inbox.waitFor("Boolean(globalThis.__blockHost?.frameAssets?.readBlock)");
+
+  const stageHtml = await inbox.evaluate<string>(`globalThis.__blockHost.frameAssets.readBlock({ kind: 'stage', surface: 'feed', objectId: ${JSON.stringify(feedItem.item_id)} })`);
+  assert.match(stageHtml, /Feed block/, "Inbox with explicit feed:read reads Feed stage block");
+
+  const inboxUuid = "41df8c2c-f1c7-4cd6-8f20-e59848760bc1";
+  await permissions.recordGrant(me, {
+    scope: { kind: "partition", partitionId: projectId },
+    subjectKey: pluginSubjectKey(inboxUuid),
+    capability: capability.action("feed.items.reader"),
+    origin: "explicit_grant",
+    effect: "deny",
+  });
+
+  const revokedStageRead = await inbox.evaluate<{ ok: boolean; error?: string }>(
+    `globalThis.__blockHost.frameAssets.readBlock({ kind: 'stage', surface: 'feed', objectId: ${JSON.stringify(feedItem.item_id)} }).then(() => ({ ok: true }), error => ({ ok: false, error: error.message }))`,
+  );
+  assert.equal(revokedStageRead.ok, false, "denied feed.items.reader immediately blocks stage frame-block read (C-09/C-11)");
 });

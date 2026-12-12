@@ -13,6 +13,16 @@ import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, bindDeclaredDefaults, createPluginPlatform, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { SNAPSHOT_SOURCE, snapshotSourcePlugin } from "./fixtures/snapshot-source-plugin.js";
+import m_blueprint_consent_assert from "node:assert/strict";
+import m_blueprint_consent_test from "node:test";
+import { type ActionCallContext, type ActionReference, bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PLUGIN_INSTALL_PROVIDER_ID } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { projectSettingsCapabilities } from "@molis-ai/molis-work-contracts/modules/projects";
+import { blueprintActions } from "@molis-ai/molis-work-contracts/services/blueprints";
+import { pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
+import { readRecords } from "@molis-ai/molis-work-service-observation";
+import { openTestHome } from "./fixtures/test-home.js";
+import { observed } from "./fixtures/observation-block.js";
 
 // S-76 (ac-trust T4, PG-005): a default wiring or default input group binds only on a standing agreement in the Home's consent ledger.
 // The agreement is the declaring plugin's own publisher agreeing to this port reading that source, for the publisher the source runs
@@ -21,13 +31,11 @@ import { SNAPSHOT_SOURCE, snapshotSourcePlugin } from "./fixtures/snapshot-sourc
 /** The source the defaults read: a plugin that hands on snapshots (the retired Files plugin was the one before). */
 const FILES = SNAPSHOT_SOURCE.plugin_id;
 const PROBE = "b5eac135-88f5-4316-b5b3-682fbf9f1817";
-const SIGNATURE = "probe-wordcount";
-const filesSignature = SNAPSHOT_SOURCE.signature;
 
 function probe(inputs: PluginInputPortDeclaration[], groups?: PluginInputGroupDeclaration[]): PluginDefinition {
-  const manifest: PluginManifest = { plugin_uuid: PROBE, version: "1.0.0", name: "字数", kind: "app",
-    publisher: { publisher_id: "molis", signature: SIGNATURE }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [{ permission: "artifact:read", reason: "读绑来的快照" }], capabilities: { provides: [], consumes: [] },
+  const manifest: PluginManifest = { plugin_uuid: PROBE, name: "字数", kind: "app",
+    publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    permissions: [{ permission: "artifact:read", reason: "读绑来的快照" }], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [{ artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION }] }, ui: { contributions: [] },
     ports: { inputs, outputs: [], ...(groups ? { input_groups: groups } : {}) } };
   return { manifest, async start() { return { kind: "app", views: [] }; } };
@@ -76,10 +84,10 @@ function project(run: (platform: Platform, ledger: RevokableLedger, restart: Res
 }
 const port = (platform: Platform, name: string) => platform.wiring.view().plugins.find(plugin => plugin.plugin_id === PROBE)?.ports.find(item => item.port === name);
 const agree = (ledger: PluginConsentLedger, grants: Array<{ kind: "default_wiring" | "default_group"; subject: string }>) =>
-  ledger.record({ plugin_id: PROBE, publisher_signature: SIGNATURE, manifest_digest: "digest", granted_by: "user", grants, at: "2026-10-25T00:00:00.000Z" });
-const wiringOf = (port: string, signature = filesSignature) => ({ kind: "default_wiring" as const, subject: consentSubject.defaultWiring(port, { plugin_id: FILES, port: "before" }, signature) });
+  ledger.record({ plugin_id: PROBE, manifest_digest: "digest", granted_by: "user", grants, at: "2026-10-25T00:00:00.000Z" });
+const wiringOf = (port: string, sourceId: string = FILES) => ({ kind: "default_wiring" as const, subject: consentSubject.defaultWiring(port, { plugin_id: sourceId, port: "before" }) });
 
-test("RAC-388 S-76 a default of an unsigned plugin binds only once its publisher has agreed to it", project(async (platform, ledger) => {
+test("RAC-388 S-76 a package default binds only after the person grants consent", project(async (platform, ledger) => {
   await platform.start([{ definition: registerHostCode(snapshotSourcePlugin()) }, { definition: probe([snapshotPort("text", { plugin_id: FILES, port: "before" })], GROUP) }]);
   bindDeclaredDefaults(platform, DEMO_PROJECT_ID, "tester");
   assert.equal(port(platform, "text")?.source, undefined, "no agreement, no default");
@@ -94,7 +102,7 @@ test("RAC-388 S-76 the Host agrees for the plugins it ships, and only to read fr
   const reader = probe([snapshotPort("text", { plugin_id: FILES, port: "before" })], GROUP);
   await platform.start([{ definition: registerHostCode(snapshotSourcePlugin()) }, { definition: registerHostCode(reader) }]);
   assert.deepEqual(ledger.consents(PROBE).map(row => [row.kind, row.subject, row.granted_by]), [
-    ["default_wiring", consentSubject.defaultWiring("text", { plugin_id: FILES, port: "before" }, filesSignature), "host_build"],
+    ["default_wiring", consentSubject.defaultWiring("text", { plugin_id: FILES, port: "before" }), "host_build"],
     ["default_group", "one", "host_build"],
   ]);
   bindDeclaredDefaults(platform, DEMO_PROJECT_ID, "tester");
@@ -116,11 +124,11 @@ test("RAC-388 S-76 a platform with no ledger binds no default, not even a Host-b
   assert.equal(platform.wiring.selectedGroup(PROBE), undefined);
 }, new RevokableLedger(), false));
 
-test("RAC-389 S-76 an agreement names the publisher the source ran under: another publisher's source with the same plugin_id is not read", project(async (platform, ledger) => {
+test("RAC-389 S-76 an agreement names the source UUID and cannot bind another source", project(async (platform, ledger) => {
   await platform.start([{ definition: registerHostCode(snapshotSourcePlugin()) }, { definition: probe([snapshotPort("text", { plugin_id: FILES, port: "before" })]) }]);
   agree(ledger, [wiringOf("text", "someone-elses-files")]);
   bindDeclaredDefaults(platform, DEMO_PROJECT_ID, "tester");
-  assert.equal(port(platform, "text")?.source, undefined, "the agreement was given for another publisher of the source");
+  assert.equal(port(platform, "text")?.source, undefined, "the agreement names a different source UUID");
   agree(ledger, [wiringOf("text")]);
   bindDeclaredDefaults(platform, DEMO_PROJECT_ID, "tester");
   assert.equal(port(platform, "text")?.origin, "default");
@@ -142,7 +150,7 @@ test("RAC-390 S-76 revoking an agreement takes off that default only: the person
   }
 }));
 
-test("RAC-389-T4-SWITCH S-78 a bound default is removed after its source changes publisher signature and stays removed on reevaluation and restart; the person's source stays", project(async (platform, ledger, restart) => {
+test("RAC-389-T4-SWITCH S-78 a bound default follows the source UUID through an author change and restart; the person's source stays", project(async (platform, ledger, restart) => {
   const source = { definition: registerHostCode(snapshotSourcePlugin()) };
   const reader = { definition: probe([
     snapshotPort("text", { plugin_id: FILES, port: "before" }), snapshotPort("chosen", { plugin_id: FILES, port: "before" })]) };
@@ -153,23 +161,21 @@ test("RAC-389-T4-SWITCH S-78 a bound default is removed after its source changes
   bindDeclaredDefaults(platform, DEMO_PROJECT_ID, "tester");
   assert.deepEqual([port(platform, "text")?.source, port(platform, "text")?.origin], [{ source_plugin_id: FILES, source_port: "before" }, "default"]);
 
-  const replacement: PluginDefinition = { ...snapshotSourcePlugin(), manifest: { ...source.definition.manifest,
-    publisher: { ...source.definition.manifest.publisher, signature: "another-files-publisher" } } };
-  // Same display labels, id, version and port declarations; only the signature in the consent subject changes.
-  assert.deepEqual({ ...replacement.manifest, publisher: { ...replacement.manifest.publisher, signature: filesSignature } }, source.definition.manifest);
+  const replacement: PluginDefinition = registerHostCode({ ...snapshotSourcePlugin(), manifest: { ...source.definition.manifest,
+    publisher: { ...source.definition.manifest.publisher, publisher_id: "Another author" } } });
   let current = await restart([{ ...source, definition: replacement }, reader]);
   assert.equal(current.supervisor.state(FILES)?.status, "running");
-  assert.equal(current.supervisor.manifest(FILES)?.publisher.signature, "another-files-publisher");
+  assert.equal(current.supervisor.manifest(FILES)?.publisher?.publisher_id, "Another author");
   assert.equal(port(current, "text")?.origin, "default", "the previously bound default was loaded from the project database before reconciliation");
   for (let round = 0; round < 2; round += 1) {
     bindDeclaredDefaults(current, DEMO_PROJECT_ID, "tester");
-    assert.equal(port(current, "text")?.source, undefined, `round ${round}: the old agreement never reads the new publisher`);
+    assert.deepEqual(port(current, "text")?.source, { source_plugin_id: FILES, source_port: "before" }, `round ${round}: the agreement follows the source UUID`);
     assert.deepEqual([port(current, "chosen")?.source, port(current, "chosen")?.origin], [{ source_plugin_id: FILES, source_port: "after" }, "user"]);
   }
   current = await restart([{ ...source, definition: replacement }, reader]);
-  assert.equal(port(current, "text")?.source, undefined, "removing the default was persisted, not hidden in a view");
+  assert.deepEqual(port(current, "text")?.source, { source_plugin_id: FILES, source_port: "before" }, "the UUID binding survived restart");
   bindDeclaredDefaults(current, DEMO_PROJECT_ID, "tester");
-  assert.equal(port(current, "text")?.source, undefined);
+  assert.deepEqual(port(current, "text")?.source, { source_plugin_id: FILES, source_port: "before" });
   assert.deepEqual([port(current, "chosen")?.source, port(current, "chosen")?.origin], [{ source_plugin_id: FILES, source_port: "after" }, "user"]);
   assert.deepEqual(ledger.consents(PROBE), consents, "source replacement neither grants a new agreement nor rewrites the old one");
 }));
@@ -196,7 +202,7 @@ test("RAC-389-T4-RETURN S-78 a bound default is removed while its source is abse
   }
   current = await restart([source, reader]);
   assert.equal(current.supervisor.state(FILES)?.status, "running");
-  assert.equal(current.supervisor.manifest(FILES)?.publisher.signature, filesSignature);
+  assert.equal(current.supervisor.manifest(FILES)?.plugin_uuid, FILES);
   assert.equal(port(current, "text")?.source, undefined, "the removal was persisted; restoring the default still requires evaluation");
   for (let round = 0; round < 2; round += 1) {
     bindDeclaredDefaults(current, DEMO_PROJECT_ID, "tester");
@@ -205,3 +211,54 @@ test("RAC-389-T4-RETURN S-78 a bound default is removed while its source is abse
   }
   assert.deepEqual(ledger.consents(PROBE), consents, "the original agreement survived absence and return without a new grant");
 }));
+
+
+// --- Consolidated from tests/security-invariants-blueprint-consent.test.ts ---
+{
+m_blueprint_consent_test("S-blueprint-consent-context: adoption passes its person's settings authority and never delegates installation consent", async t => {
+  const { host, createProject } = await openTestHome(t);
+  const project = await createProject("Notebook"), raw = host.actionClient(project.reference);
+  const person = { ...await host.localPersonContext(project.reference), user_action: { source: "web", conversation_ref: "project/settings", message_ref: "adopt-scene" } };
+  const user = bindActionClient(raw, () => person), key = "projects.runtime", title = { literal: "Notebook settings" };
+  const { draft } = await user.invoke(blueprintActions.draftSave, { expected_revision: null, blueprint: {
+    title, purpose: { audience: title, work: title, inputs: title, outputs: title, first_result: title },
+    parts: [{ part_id: "engine", layer: "project", required: true, proposal: { kind: "setting", key, value: "prologue" } },
+      { part_id: "note", layer: "project", required: false, proposal: { kind: "content", type: "notes.outline.v1", body: {} } }],
+    steps: [{ step_id: "prepare", title, part_ids: ["engine", "note"] }],
+    example_task: { title, input: title, step_ids: ["prepare"], result: { part_id: "note", location: title } },
+  } });
+  const preview = await user.invoke(blueprintActions.preview, { source: draft.source, target: { kind: "current_project" }, part_ids: ["engine"] });
+  const candidate = preview.parts[0]?.candidates[0];
+  m_blueprint_consent_assert.ok(candidate?.kind === "owner" && candidate.current.state === "present");
+  const settingWrite = candidate.action;
+  const value = { key, layer: "project", expected_revision: candidate.current.revision, request_id: "system-write", change: { set: "prologue" } };
+  await m_blueprint_consent_assert.rejects(raw.invoke({ ...person, actor_id: "system.blueprints" }, settingWrite, value), { code: "actions.forbidden" });
+  m_blueprint_consent_assert.equal(await user.invoke(projectSettingsCapabilities.runtime, []), null);
+
+  let checked = 0;
+  const clientFor = host.actionClient.bind(host);
+  t.mock.method(host, "actionClient", (...args: Parameters<typeof host.actionClient>): ReturnType<typeof host.actionClient> => {
+    const client = clientFor(...args);
+    return { ...client, async invoke(caller: ActionCallContext, ref: ActionReference, input: unknown) {
+      if (ref.capability_id === settingWrite.capability_id) {
+        m_blueprint_consent_assert.equal(caller.actor_id, person.actor_id);
+        m_blueprint_consent_assert.equal(caller.project_id, project.project_id);
+        m_blueprint_consent_assert.equal(caller.user_action, undefined);
+        await m_blueprint_consent_assert.rejects(client.invoke(caller, { ...pluginInstallActions.confirm, provider_id: PLUGIN_INSTALL_PROVIDER_ID },
+          { preview_id: "consent-not-given", consent: true }), { code: "actions.forbidden" });
+        checked++;
+      }
+      return client.invoke(caller, ref, input);
+    } };
+  });
+  const result = await user.invoke(blueprintActions.apply, { preview_id: preview.preview_id, part_ids: ["engine"], request_id: "real-person" });
+  m_blueprint_consent_assert.equal(result.steps[0]?.state, "applied");
+  m_blueprint_consent_assert.equal(checked, 1);
+  const layer = host.observation!.layer; layer.flush();
+  const records = observed(layer, db => readRecords(db, { limit: 5000 }))!.value;
+  const parent = records.find(r => r.fact === "action.call" && r.detail.action === "blueprints.adoption.apply" && r.outcome === "succeeded");
+  m_blueprint_consent_assert.ok(parent?.work.invocation_id);
+  m_blueprint_consent_assert.ok(records.some(r => r.detail.action === "projects.settings.write" && r.outcome === "succeeded" &&
+    r.work.parent_invocation_id === parent.work.invocation_id && r.work.call_id === parent.work.call_id));
+});
+}

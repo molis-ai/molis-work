@@ -7,7 +7,6 @@ type Words = (key: string, args?: Record<string, string | number>) => string;
 export function sceneReviewPage(words: Words, say: (ref: OwnedTextRef) => string, action: (run: () => Promise<void> | void) => Promise<void>, values: ReturnType<typeof sceneSettingValues>) {
   const frame = document.querySelector<HTMLElement>("[data-scene-workspace]")!;
   const project = frame.dataset.project || "";
-  const params = new URLSearchParams(location.search);
   const main = frame.querySelector<HTMLElement>("[data-scene-main]")!, aside = frame.querySelector<HTMLElement>("[data-scene-aside]")!;
   const bar = document.querySelector<HTMLElement>(".arrival-bar .bar-end")!, error = document.querySelector<HTMLElement>("[data-scene-error]")!;
   const t = (key: string, args?: Record<string, string | number>) => words("workbench.scene." + key, args);
@@ -19,7 +18,6 @@ export function sceneReviewPage(words: Words, say: (ref: OwnedTextRef) => string
   };
   const pageUrl = (ref = project, query?: Record<string, string>) => {
     const search = new URLSearchParams({ scene: "", ...query });
-    if (params.get("desktop") === "1") search.set("desktop", "1");
     return (ref ? "/projects/" + encodeURIComponent(ref) : "") + "/onboarding?" + search;
   };
   const button = (label: string, run: () => Promise<void> | void, primary = false) => {
@@ -41,7 +39,7 @@ export function sceneReviewPage(words: Words, say: (ref: OwnedTextRef) => string
   function field(parent: HTMLElement, label: string, value: string) { const dt = node("dt", label), dd = node("dd", value); parent.append(dt, dd); }
   function chooseTarget(current: BlueprintDraftResult["draft"], show: (dest: BlueprintAdoptionTarget) => Promise<void>) {
     empty(); sceneContext(current.blueprint.title, current.blueprint.purpose.work); heading(main, t("scope"));
-    const title = node("input"); title.value = name(current.blueprint.title); title.className = "mw-input"; title.maxLength = 160;
+    const title = node("input"); title.value = name(current.blueprint.title); title.className = "mw-input";
     title.setAttribute("aria-label", t("project-name"));
     const targets = project ? ["current_project", "personal", "new_project"] : ["personal", "new_project"];
     const initial = !project && current.blueprint.parts.some(p => p.layer === "project") ? "new_project" : targets[0]!;
@@ -57,11 +55,27 @@ export function sceneReviewPage(words: Words, say: (ref: OwnedTextRef) => string
       await show(dest);
     }, true));
   }
-  function library(records: BlueprintLibraryResult) {
+  /** Each list shows its first page and offers the next one while the owner says more follow (P1-10). */
+  function library(records: BlueprintLibraryResult, more: (list: "drafts" | "adoptions", cursor: string) => Promise<BlueprintLibraryResult>) {
     empty(); heading(main, t("drafts")); if (!records.drafts.length) main.append(node("p", t("empty-drafts")));
-    for (const item of records.drafts) main.append(link(name(item.title), pageUrl(project, { draft: item.source.draft_id })));
     heading(aside, t("history")); if (!records.adoptions.length) aside.append(node("p", t("empty-history")));
-    for (const item of records.adoptions) aside.append(link(name(item.title), pageUrl(project, { adoption: item.adoption_id })));
+    const draftLinks = (page: BlueprintLibraryResult) => page.drafts.map(item => link(name(item.title), pageUrl(project, { draft: item.source.draft_id })));
+    const adoptionLinks = (page: BlueprintLibraryResult) => page.adoptions.map(item => link(name(item.title), pageUrl(project, { adoption: item.adoption_id })));
+    const list = (parent: HTMLElement, kind: "drafts" | "adoptions", label: string, links: (page: BlueprintLibraryResult) => HTMLElement[], next: string | null) => {
+      let cursor = next;
+      const loadMore = button(label, async () => {
+        if (!cursor) return;
+        const page = await more(kind, cursor), added = links(page);
+        loadMore.before(...added);
+        cursor = kind === "drafts" ? page.drafts_next_cursor : page.adoptions_next_cursor;
+        loadMore.hidden = !cursor;
+        if (loadMore.hidden) added[0]?.focus();
+      });
+      loadMore.hidden = !cursor;
+      parent.append(...links(records), loadMore);
+    };
+    list(main, "drafts", t("more-drafts"), draftLinks, records.drafts_next_cursor);
+    list(aside, "adoptions", t("more-history"), adoptionLinks, records.adoptions_next_cursor);
   }
   function redraw(content: () => void) {
     const active = document.activeElement;

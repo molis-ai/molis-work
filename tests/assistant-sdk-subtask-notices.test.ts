@@ -1,3 +1,4 @@
+import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
@@ -9,6 +10,7 @@ import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-
 import type { AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 installHostUiText();
 
@@ -17,16 +19,18 @@ test("SAI-07/10: original SDK results outside the page window survive notice rec
   let db = new DatabaseSync(path), tick = Date.now(), store = new AssistantStore(db, () => new Date(tick++));
   t.after(async () => { db.close(); await rm(directory, { recursive: true, force: true }); });
   const owner = { actor_id: "web-user", project_id: "p", plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID };
-  const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "25cd9575-4b72-42d2-ad83-fa8a18034e1b", appVersion: "1.0.0" }, storageRoot: join(directory, "sdk"),
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "25cd9575-4b72-42d2-ad83-fa8a18034e1b", appVersion: "1.0.0" }, storageRoot: join(directory, "sdk"),
     reviewQueue: queue, modelConfiguration: async () => null, resolveCredential: () => { throw new Error("notice cannot invoke a model"); } });
   t.after(() => adapter.close()); host.register(adapter);
-  const session = await adapter.createSession({ ...owner, title: "Original parent", workspace: "business" });
-  const parent = store.create({ actor_id: "web-user", title: "Original parent", scope: { kind: "project", project_id: "p" }, origin: null,
+  const session = await adapter.createSession({ ...owner, title: "Original parent", workspace: "business", role_id: "assistant" });
+  const parent = store.create({ actor_id: "web-user", title: "Original parent", scope: "p", origin: null,
     project_ref: { project_id: "p", storage_key: "memory:p" } });
   store.update("web-user", parent.work_id, null, { session_id: session.session_id });
-  for (let i = 0; i < 51; i++) store.create({ actor_id: "web-user", title: `Newer ${i}`, scope: { kind: "personal" }, origin: null });
-  assert.equal(store.list("web-user").some(work => work.work_id === parent.work_id), false);
+  for (let i = 0; i < 51; i++) store.create({ actor_id: "web-user", title: `Newer ${i}`, scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
+  const firstPage = store.workPage("web-user", {});
+  assert.ok(firstPage.next_cursor);
+  assert.equal(firstPage.items.some(work => work.work_id === parent.work_id), false);
   const child: AgentSubagentView = { subagent_id: "child", parent_run: { session_id: session.session_id, run_id: "parent-run" },
     child_run: { session_id: "child-session", run_id: "child-run-2" }, role_id: "reader", execution: "read-only",
     task: "Read", state: "completed", result: "Second result", workspace_path: null,
@@ -35,14 +39,14 @@ test("SAI-07/10: original SDK results outside the page window survive notice rec
   const originalSession = await adapter.readSession(session);
   t.mock.method(adapter, "readSession", async () => ({ ...originalSession, runs: [child.parent_run] }));
   assert.ok(adapter.subagents);
-  t.mock.method(adapter.subagents, "resultCandidates", (parents: ReadonlySet<string>) => {
+  t.mock.method(adapter.subagents as Required<Pick<typeof adapter.subagents, "resultCandidates">>, "resultCandidates", (parents: ReadonlySet<string>) => {
     const refs = parents.has(session.session_id) ? [child.budget!.prior_attempts![0]!.run_id, child.child_run!.run_id]
       .map(attempt_run_id => ({ parent_run: child.parent_run, subagent_id: child.subagent_id, attempt_run_id })) : [];
     return [...refs, { parent_run: { session_id: "foreign", run_id: "foreign-parent" }, subagent_id: "foreign-child", attempt_run_id: "foreign-attempt" }];
   });
   t.mock.method(adapter.subagents, "list", async () => { reads++; reading?.(); await gate; return [child]; });
   t.mock.method(host, "start", async () => { starts++; throw new Error("notice must never start a run"); });
-  const open = () => new AssistantService(store, { pages: async () => [], host: async () => host,
+  const open = () => new AssistantService(store, { personalSpace, pages: async () => [], host: async () => host,
     authority: async () => { throw new Error("read-only notice does not acquire execution authority"); }, projectTitle: async () => "Project" }, "web-user");
   let service = open();
   const subtasks = () => service.sdkSubtasks;

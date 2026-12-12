@@ -49,8 +49,8 @@ async function fixture() {
   /** Makes the folder the project's output, where a round writes and the after-write checks run (SSC-15). */
   const link = async (projectId: string, folder: string) => {
     const canonical = await realpath(join(directory, folder));
-    const after = await change(projectId, "set_output", { workspace_path: canonical });
-    const output = after.directories.find(item => item.roles.includes("output"));
+    const after = await change(projectId, "set_default", { workspace_path: canonical });
+    const output = after.directories.find(item => item.default);
     assert.ok(output && output.canonical_path === canonical, JSON.stringify(after));
     return output.workspace_id;
   };
@@ -75,9 +75,9 @@ test("PA-40 the workspaces settings page has the after-write checks, one group p
     assert.match(page.text, /data-write-checkers>/);
     for (const name of ["display_name", "executable", "args", "applies_to", "cwd", "timeout_seconds"]) assert.match(page.text, new RegExp(`name="${name}"`), name);
     assert.match(page.text, /<input class="mw-input"[^>]*name="timeout_seconds"[^>]*step="0\.001"/, "a time limit in fractions of a second can be typed");
-    // A new project writes in its default output directory until the person chooses another (SSC-17): that is its one group.
+    // A new project writes in its default location until the person chooses another (SSC-17): that is its one group.
     const read = await f.request(f.project, "/api/project-settings/directories");
-    const defaultOutput = (read.body as { directories: Array<{ workspace_id: string; roles: string[] }> }).directories.find(item => item.roles.includes("output"))!.workspace_id;
+    const defaultOutput = (read.body as { directories: Array<{ workspace_id: string; default: boolean }> }).directories.find(item => item.default)!.workspace_id;
     assert.deepEqual(await f.lists(), [{ workspace_id: defaultOutput, version: 0, checkers: [] }], "no folder linked yet: only the default output's group");
 
     const app = await f.link(f.project, "app");
@@ -88,8 +88,9 @@ test("PA-40 the workspaces settings page has the after-write checks, one group p
     assert.equal(foreign.body?.code, "agent.directory_unauthorized");
 
     assert.equal((await f.save({ workspace_id: app, expected_version: 0, checkers: [NODE] })).status, 200);
-    // The person sets the output back to the default location: the folder was only the output, so it leaves the project.
-    const moved = await f.change(f.project, "set_output", { default_output: true });
+    // The person sets the default back to the default location (the folder stays linked) and then removes the folder from the project.
+    await f.change(f.project, "set_default", { default_output: true });
+    const moved = await f.change(f.project, "remove", { workspace_id: app });
     assert.equal(moved.directories.some(item => item.workspace_id === app), false, JSON.stringify(moved));
     assert.deepEqual(await f.lists(), [{ workspace_id: defaultOutput, version: 0, checkers: [] }], "a folder taken back has no group");
     const refused = await f.save({ workspace_id: app, expected_version: 1, checkers: [] });
@@ -139,39 +140,43 @@ test("PA-43 the page's markup holds every sentence; its program holds none, asks
   } finally { await f.close(); }
 });
 
-test("PA-41 the page saves through the route against the version read; a stale or invalid save and one without the token change nothing", { timeout: 120_000 }, async () => {
+test("PA-41 the page saves through the route; stale or omitted expected_version succeeds locally while invalid or unauthenticated saves change nothing", { timeout: 120_000 }, async () => {
   const f = await fixture();
   try {
     const app = await f.link(f.project, "app");
     const first = await f.save({ workspace_id: app, expected_version: 0, checkers: [NODE] });
     assert.equal(first.status, 200, first.text);
-    const kept = { ...NODE, cwd: ".", timeout_ms: 30_000 };
+    const kept = { ...NODE, cwd: "." };
     assert.deepEqual(first.body, { workspace_id: app, version: 1, checkers: [kept] });
 
-    const stale = await f.save({ workspace_id: app, expected_version: 0, checkers: [] });
-    assert.equal(stale.status, 409, stale.text);
-    assert.equal(stale.body?.code, "actions.conflict");
+    // P1-06: single-user local save with stale expected_version succeeds (LWW) and increments version.
+    const updatedName = "Node  syntax and formatting 🛠️ ".repeat(5) + "for scripts";
+    const stale = await f.save({ workspace_id: app, expected_version: 0, checkers: [{ ...NODE, display_name: updatedName, timeout_ms: 200_001 }] });
+    assert.equal(stale.status, 200, stale.text);
+    const keptUpdated = { ...NODE, display_name: updatedName, cwd: ".", timeout_ms: 200_001 };
+    assert.deepEqual(stale.body, { workspace_id: app, version: 2, checkers: [keptUpdated] });
 
-    const invalid = await f.save({ workspace_id: app, expected_version: 1, checkers: [{ ...NODE, args: ["--check"] }] });
+    const invalid = await f.save({ workspace_id: app, expected_version: 2, checkers: [{ ...NODE, args: ["--check"] }] });
     assert.equal(invalid.status, 400, invalid.text);
     assert.equal(invalid.body?.code, "agent.write_checker_invalid");
     assert.match(JSON.stringify(invalid.body), /检查器「Node 语法」的参数里要有一个、也只能有一个 \{file\}/, "the action's own words reach the page");
 
     // Every language names the rule, not the generic "check your input".
     for (const [locale, says] of [["en", /enter the program as a name found on PATH/], ["ja", /プログラム名（PATH 上で検索）/]] as const) {
-      const refused = await f.request(f.project, ROUTE, { workspace_id: app, expected_version: 1, checkers: [{ ...NODE, executable: "/tmp/not-a-program-name" }] }, TOKEN, { cookie: `molis_work_locale=${locale}` });
+      const refused = await f.request(f.project, ROUTE, { workspace_id: app, expected_version: 2, checkers: [{ ...NODE, executable: "/tmp/not-a-program-name" }] }, TOKEN, { cookie: `molis_work_locale=${locale}` });
       assert.equal(refused.status, 400, refused.text);
       assert.match(String(refused.body?.error), says, locale);
     }
 
-    const bare = await f.save({ workspace_id: app, expected_version: 1, checkers: [] }, null);
+    const bare = await f.save({ workspace_id: app, expected_version: 2, checkers: [] }, null);
     assert.equal(bare.status, 403, bare.text);
     assert.equal(bare.body?.code, "host.request_refused", "the local control guard refuses it before the route");
-    assert.deepEqual(await f.lists(), [{ workspace_id: app, version: 1, checkers: [kept] }], "nothing refused was kept");
+    assert.deepEqual(await f.lists(), [{ workspace_id: app, version: 2, checkers: [keptUpdated] }], "nothing refused was kept");
 
-    const second = await f.save({ workspace_id: app, expected_version: 1, checkers: [] });
+    // Omitting expected_version also succeeds cleanly.
+    const second = await f.save({ workspace_id: app, checkers: [] });
     assert.equal(second.status, 200, second.text);
-    assert.equal((second.body as AgentWriteCheckerList | null)?.version, 2);
+    assert.equal((second.body as AgentWriteCheckerList | null)?.version, 3);
   } finally { await f.close(); }
 });
 
@@ -182,9 +187,10 @@ test("PA-42 the form becomes the contract's shape, and a row's button changes on
     applies_to: [".js", ".mjs", ".ts"], cwd: "src", timeout_ms: 2500 });
   assert.deepEqual(writeCheckerFromFields({ ...fields, cwd: "", timeout_seconds: " " }, ["biome"], "kept-id"),
     { checker_id: "kept-id", display_name: "Biome", executable: "Biome", args: checker.args, applies_to: checker.applies_to },
-    "a change keeps its id; an empty folder and time are left to the action's defaults");
+    "a change keeps its id and leaves the empty fields absent");
   assert.equal(writeCheckerFromFields({ ...fields, executable: "-./" }, [], null).checker_id, "checker");
 
+  assert.equal(writeCheckerFieldsOf({ ...NODE, cwd: "." }).timeout_seconds, "");
   const kept = { ...checker, cwd: "src", timeout_ms: 2500 };
   assert.deepEqual(writeCheckerFieldsOf(kept), { display_name: "Biome", executable: "Biome", args: "check --title \"two words\" \"\" {file}", applies_to: ".js .mjs .ts", cwd: "src", timeout_seconds: "2.5" });
   assert.deepEqual(writeCheckerFromFields(writeCheckerFieldsOf(kept), [], kept.checker_id), kept, "a checker read back and saved unchanged is the same checker");

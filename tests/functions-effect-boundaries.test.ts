@@ -7,7 +7,8 @@ import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai
 import type { TypeSafeProvider } from "@molis-ai/molis-work-contracts/modules/functions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { functionAuthoringActions as authoring, functionsActions, functionsActionProvider, ruleFunctionProvider, ruleFunctionAction, FunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
-import { withFunctionsService, withFunctionsServiceAsync } from "../apps/local-host/dist/judgment-rules-host.js";
+import { withFunctionsService } from "../apps/local-host/dist/judgment-rules-host.js";
+import { withFunctionsServiceAsync } from "./fixtures/functions-service.js";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 
 const owner: ActionCallContext = { actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["functions:manage", "functions:invoke"] };
@@ -42,15 +43,14 @@ test("AAP-06 closing before Home startup finishes never opens a late Functions c
   const home = await mkdtemp(join(tmpdir(), "functions-start-close-"));
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), disposing = Promise.withResolvers<void>();
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
-  // Home startup is held at the Home plugin host's start: no Home runtime runs an ordinary plugin since batch 109-3, so no slow Home
-  // fixture plugin can hold it there.
-  const ready = host.homePlugins!.ready.bind(host.homePlugins);
-  t.mock.method(host.homePlugins!, "ready", async (...args: Parameters<typeof ready>) => { entered.resolve(); await release.promise; return ready(...args); });
+  // Home startup is held at the platform Shelf part's start (batch 113-4 deleted HomePluginHost).
+  const ready = host.shelf!.ready.bind(host.shelf);
+  t.mock.method(host.shelf!, "ready", async (...args: Parameters<typeof ready>) => { entered.resolve(); await release.promise; return ready(...args); });
   const services = new Set<FunctionsService>(), list = FunctionsService.prototype.list, close = FunctionsService.prototype.close;
   const reads = t.mock.method(FunctionsService.prototype, "list", function(this: FunctionsService) { services.add(this); return list.call(this); });
   t.mock.method(FunctionsService.prototype, "close", function(this: FunctionsService) { services.delete(this); return close.call(this); });
-  const closePlugins = host.homePlugins!.close.bind(host.homePlugins);
-  t.mock.method(host.homePlugins!, "close", () => { disposing.resolve(); return closePlugins(); });
+  const closeShelf = host.shelf!.close.bind(host.shelf);
+  t.mock.method(host.shelf!, "close", () => { disposing.resolve(); return closeShelf(); });
   t.after(async () => {
     release.resolve(); await host.close();
     for (const service of services) close.call(service);
@@ -116,7 +116,7 @@ for (const operation of ["preview", "invoke", "published"] as const) {
       const ref = operation === "preview" ? authoring.preview : operation === "invoke" ? functionsActions.invoke : ruleFunctionAction(record);
       const input = operation === "preview" ? { id: record.id, input: "Pending" } : operation === "invoke" ? { function_key: record.function_key, input: "Pending" } : { content: "Pending" };
       const pending = service.invoke(caller, ref, input);
-      const rejected = assert.rejects(pending);
+      const rejected = assert.rejects(pending, { replaced: { code: "actions.provider_changed" }, revoked: { code: "fixture.revoked" }, cancelled: { name: "AbortError" } }[reason]);
       await entered.promise;
       if (reason === "replaced") { dispose(); dispose = service.registerProvider(operation === "published" ? ruleFunctionProvider(record, ports) : functionsActionProvider(ports)); }
       else if (reason === "revoked") allowed = false;

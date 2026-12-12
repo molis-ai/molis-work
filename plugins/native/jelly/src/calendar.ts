@@ -7,14 +7,14 @@ export const JELLY_UNCATEGORIZED_ID = "uncategorized";
 const DAY = 86_400_000;
 
 export function jellyDate(value: unknown): string {
-  jellyAssert(typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value), "日期应为 YYYY-MM-DD");
+  jellyAssert(typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value), "jelly.error.date-format");
   const timestamp = Date.parse(`${value}T12:00:00.000Z`);
-  jellyAssert(Number.isFinite(timestamp) && new Date(timestamp).toISOString().slice(0, 10) === value && value >= "0001-01-01", "日期无效");
+  jellyAssert(Number.isFinite(timestamp) && new Date(timestamp).toISOString().slice(0, 10) === value && value >= "0001-01-01", "jelly.error.date-invalid");
   return value;
 }
 export function jellyDaysBetween(start: string, end: string): number { return (Date.parse(`${jellyDate(end)}T12:00:00Z`) - Date.parse(`${jellyDate(start)}T12:00:00Z`)) / DAY; }
 export function jellyAddDays(day: string, count: number): string {
-  jellyAssert(Number.isSafeInteger(count), "天数无效");
+  jellyAssert(Number.isSafeInteger(count), "jelly.error.days-invalid");
   return jellyDate(new Date(Date.parse(`${jellyDate(day)}T12:00:00Z`) + count * DAY).toISOString().slice(0, 10));
 }
 /** 1 is Monday, 7 Sunday. */
@@ -22,26 +22,26 @@ export function jellyWeekday(day: string): number { return new Date(`${jellyDate
 
 function validateSchedule(schedule: JellySchedule): void {
   jellyDate(schedule.start_date); jellyDate(schedule.end_date);
-  jellyAssert(schedule.end_date >= schedule.start_date, "结束日期不能早于开始日期");
-  jellyAssert((schedule.start_time === null) === (schedule.end_time === null), "开始和结束时间必须同时填写");
-  for (const minute of [schedule.start_time, schedule.end_time]) jellyAssert(minute === null || (Number.isInteger(minute) && minute >= 0 && minute < 1440), "时间必须是 0–1439 的分钟数");
-  if (schedule.start_date === schedule.end_date && schedule.start_time !== null && schedule.end_time !== null) jellyAssert(schedule.end_time > schedule.start_time, "结束时间必须晚于开始时间");
+  jellyAssert(schedule.end_date >= schedule.start_date, "jelly.error.end-before-start-date");
+  jellyAssert((schedule.start_time === null) === (schedule.end_time === null), "jelly.error.times-together");
+  for (const minute of [schedule.start_time, schedule.end_time]) jellyAssert(minute === null || (Number.isInteger(minute) && minute >= 0 && minute < 1440), "jelly.error.minute-range");
+  if (schedule.start_date === schedule.end_date && schedule.start_time !== null && schedule.end_time !== null) jellyAssert(schedule.end_time > schedule.start_time, "jelly.error.end-before-start");
   const before = schedule.reminder_minutes;
-  jellyAssert(before == null || (Number.isInteger(before) && before >= 0 && before <= 10_080), "提醒应在开始前一周以内");
-  jellyAssert(typeof schedule.time_zone === "string" && isTimeZone(schedule.time_zone), "时区无效");
+  jellyAssert(before == null || (Number.isInteger(before) && before >= 0 && before <= 10_080), "jelly.error.reminder-week");
+  jellyAssert(typeof schedule.time_zone === "string" && isTimeZone(schedule.time_zone), "jelly.error.time-zone-invalid");
 }
 const stamp = (value: unknown): boolean => typeof value === "string" && Number.isFinite(Date.parse(value));
 /** What every entry and every occurrence must be. `categories` are the ids that exist. */
 /** The category ids an entry may name; sync, where a category may arrive after its entries, passes one that has every id. */
 export type JellyCategoryIds = Pick<ReadonlySet<string>, "has">;
 export function validateJellyEntry(entry: Omit<JellyItem, "completed_at"> & { completed_at?: string | null }, categories: JellyCategoryIds): void {
-  jellyAssert(typeof entry.id === "string" && entry.id.length > 0 && entry.id.length <= 200 && !entry.id.includes("@"), "事项 ID 无效");
-  jellyAssert(typeof entry.title === "string" && entry.title.trim().length > 0 && entry.title.length <= 500, "事项标题不能为空，也不能超过 500 字");
-  jellyAssert(entry.kind === "task" || entry.kind === "event", "事项类型无效");
-  jellyAssert(categories.has(entry.category_id), "分类不存在");
-  jellyAssert(typeof entry.notes === "string" && entry.notes.length <= 20_000, "备注过长");
-  jellyAssert((entry.completed_at === undefined || entry.completed_at === null || stamp(entry.completed_at)) && stamp(entry.created_at) && stamp(entry.updated_at), "事项时间戳无效");
-  jellyAssert(Number.isSafeInteger(entry.revision) && entry.revision >= 1, "事项版本无效");
+  jellyAssert(typeof entry.id === "string" && entry.id.length > 0 && entry.id.length <= 200 && !entry.id.includes("@"), "jelly.error.entry-id-invalid");
+  jellyAssert(typeof entry.title === "string" && entry.title.trim().length > 0, "jelly.error.entry-title-empty");
+  jellyAssert(entry.kind === "task" || entry.kind === "event", "jelly.error.entry-kind-invalid");
+  jellyAssert(categories.has(entry.category_id), "jelly.error.category-missing");
+  jellyAssert(typeof entry.notes === "string", "jelly.error.entry-notes-invalid");
+  jellyAssert((entry.completed_at === undefined || entry.completed_at === null || stamp(entry.completed_at)) && stamp(entry.created_at) && stamp(entry.updated_at), "jelly.error.entry-timestamp-invalid");
+  jellyAssert(Number.isSafeInteger(entry.revision) && entry.revision >= 1, "jelly.error.entry-revision-invalid");
   validateSchedule(entry);
 }
 const within = (series: JellySeries, date: string): boolean => date >= series.start_date && (series.until === null || date <= series.until);
@@ -52,17 +52,17 @@ export function jellyOccurs(series: JellySeries, date: string): boolean {
 }
 export function validateJellySeries(series: JellySeries, categories: JellyCategoryIds): void {
   validateJellyEntry(series, categories);
-  jellyAssert(Array.isArray(series.weekdays) && series.weekdays.length > 0 && new Set(series.weekdays).size === series.weekdays.length && series.weekdays.every(day => Number.isInteger(day) && day >= 1 && day <= 7), "重复星期应为 1–7，不能重复或为空");
-  if (series.until !== null) jellyAssert(jellyDate(series.until) >= series.start_date, "重复结束日不能早于开始日");
+  jellyAssert(Array.isArray(series.weekdays) && series.weekdays.length > 0 && new Set(series.weekdays).size === series.weekdays.length && series.weekdays.every(day => Number.isInteger(day) && day >= 1 && day <= 7), "jelly.error.weekdays-invalid");
+  if (series.until !== null) jellyAssert(jellyDate(series.until) >= series.start_date, "jelly.error.repeat-until-before-start");
   let natural = false;
   for (let offset = 0; offset < 7; offset++) { const day = jellyAddDays(series.start_date, offset); if (series.until !== null && day > series.until) break; if (series.weekdays.includes(jellyWeekday(day))) natural = true; }
-  jellyAssert(natural || Object.entries(series.exceptions).some(([day, exception]) => within(series, day) && exception.patch), "重复范围内没有一次日程");
+  jellyAssert(natural || Object.entries(series.exceptions).some(([day, exception]) => within(series, day) && exception.patch), "jelly.error.series-empty");
   for (const [date, exception] of Object.entries(series.exceptions)) {
-    jellyDate(date); jellyAssert(within(series, date), "重复例外超出系列范围");
-    jellyAssert(exception && (exception.deleted === true) !== !!exception.patch, "重复例外无效");
+    jellyDate(date); jellyAssert(within(series, date), "jelly.error.exception-out-of-range");
+    jellyAssert(exception && (exception.deleted === true) !== !!exception.patch, "jelly.error.exception-invalid");
     if (exception.patch) validateJellyEntry({ ...occurrenceOf(series, date), id: series.id }, categories);
   }
-  for (const [date, completed] of Object.entries(series.completions)) jellyAssert(jellyOccurs(series, jellyDate(date)) && stamp(completed), "完成记录指向不存在的一次日程");
+  for (const [date, completed] of Object.entries(series.completions)) jellyAssert(jellyOccurs(series, jellyDate(date)) && stamp(completed), "jelly.error.completion-orphan");
 }
 
 /** One occurrence of a series as the calendar shows it. Its id is `<series id>@<original date>`. */
@@ -88,7 +88,7 @@ export function compareJellyOccurrences(a: JellyOccurrence, b: JellyOccurrence):
 }
 export function assertJellyDateRange(start: string, end: string): void {
   const span = jellyDaysBetween(start, end);
-  jellyAssert(span >= 0 && span <= 400, "日历查询范围无效或超过 400 天");
+  jellyAssert(span >= 0 && span <= 400, "jelly.error.calendar-range");
 }
 
 /** Every entry and occurrence that touches `start`..`end` (both included). */
@@ -141,7 +141,7 @@ function shiftExceptions(exceptions: JellySeries["exceptions"], days: number): J
  * the series are dropped.
  */
 export function changeJellySeries(series: JellySeries, date: string, scope: JellySeriesScope, patch: JellySeriesPatch | null, now: string, newId: string): JellySeriesChange {
-  jellyAssert(jellyOccurs(series, jellyDate(date)), "这一次重复日程不存在");
+  jellyAssert(jellyOccurs(series, jellyDate(date)), "jelly.error.occurrence-missing");
   const touched = (value: JellySeries): JellySeries => ({ ...value, revision: value.revision + 1, updated_at: now });
   const fields = patch ? pick(patch) : {};
   const current = occurrenceOf(series, date);
@@ -150,13 +150,13 @@ export function changeJellySeries(series: JellySeries, date: string, scope: Jell
   if (fields.start_date !== undefined && fields.end_date === undefined) fields.end_date = jellyAddDays(current.end_date, moved);
   const rule = patch && (patch.weekdays !== undefined || patch.until !== undefined);
   if (patch?.completed !== undefined) {
-    jellyAssert(scope === "onlyThis" && !rule && Object.keys(fields).length === 0, "完成状态只能对一次日程单独标记");
+    jellyAssert(scope === "onlyThis" && !rule && Object.keys(fields).length === 0, "jelly.error.completion-single");
     const completions = { ...series.completions };
     if (patch.completed) completions[date] = completions[date] ?? now; else delete completions[date];
     return { series: touched({ ...series, completions }), created: null };
   }
   if (scope === "onlyThis") {
-    jellyAssert(!rule, "只改这一次时不能改变重复规则");
+    jellyAssert(!rule, "jelly.error.rule-with-only-this");
     const exceptions = { ...series.exceptions, [date]: patch ? { patch: { ...series.exceptions[date]?.patch, ...fields } } : { deleted: true as const } };
     const completions = { ...series.completions }; if (!patch) delete completions[date];
     return { series: touched({ ...series, exceptions, completions }), created: null };
@@ -169,7 +169,7 @@ export function changeJellySeries(series: JellySeries, date: string, scope: Jell
   // shortened back cannot take the series below one day.
   const nextStart = fields.start_date ?? current.start_date, nextEnd = fields.end_date ?? current.end_date;
   const nextSpan = jellyDaysBetween(nextStart, nextEnd);
-  jellyAssert(nextSpan >= 0, "结束日期不能早于开始日期");
+  jellyAssert(nextSpan >= 0, "jelly.error.end-before-start-date");
   const resized = nextSpan - jellyDaysBetween(current.start_date, current.end_date);
   const length = Math.max(0, jellyDaysBetween(series.start_date, series.end_date) + resized);
   const weekdays = patch.weekdays !== undefined && !sameDays(patch.weekdays, series.weekdays) ? [...patch.weekdays] : rotate(series.weekdays, moved);

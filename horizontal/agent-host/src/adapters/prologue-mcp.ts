@@ -1,10 +1,11 @@
+import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { createHash, randomUUID } from "node:crypto";
 import { createPrologueError, isPrologueError, redactMcpError, type ExactRef, type McpRequestGuard, type Runtime, type ToolAbort } from "@prologue/sdk";
 import { realpath } from "node:fs/promises";
 import { realpathSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isDeepStrictEqual } from "node:util";
-import type { AgentMcpSourceRef, AgentMcpLibrary, AgentMcpServerInput, AgentMcpServerView, AgentMcpToolDescriptor, AgentMcpToolRef, AgentSkillOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentMcpSourceRef, AgentMcpLibrary, AgentMcpOperationControl, AgentMcpServerInput, AgentMcpServerView, AgentMcpToolDescriptor, AgentMcpToolRef, AgentSkillOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -15,7 +16,16 @@ import type { HeldMcpTool, McpTransport } from "./prologue-mcp-dispatch.js";
 export type HostMcpConnection = string | { credentialRef?: string; revision: string;
   /** Trusted synchronous check of this resolution's original source; never saved in SDK configuration. */
   assertCurrent?: () => void } | null;
-export type SaveMcpConnection = (input: { label: string; endpoint: string; secret: string }) => Promise<{ connection_id: string; discard(): void | Promise<void> }>;
+type McpControl = ReviewDecisionControl & { signal?: AbortSignal };
+export type SaveMcpConnection = (input: { label: string; endpoint: string; secret: string }, assertCurrent: () => void) => Promise<{ connection_id: string; discard(): void | Promise<void>; assertCurrent?(): void }>;
+
+function operationControl(options?: AgentMcpOperationControl, signal = options?.signal): McpControl {
+  const assertCurrent = () => {
+    if (signal?.aborted || options?.signal?.aborted) throw createPrologueError("CANCELLED", "MCP operation cancelled.");
+    requireSynchronous(options?.assertCurrent?.());
+  };
+  return { signal, assertCurrent, beforeEffect: async () => { assertCurrent(); await options?.beforeDispatch?.(); assertCurrent(); } };
+}
 const KIND = "molis-mcp";
 /** Each configuration has a distinct SDK connection identity; old calls cannot target a replacement. */
 export const mcpConnectionId = (ref: AgentMcpSourceRef) => `${ref.server}@${ref.configuration_version}`;
@@ -29,34 +39,40 @@ export const mcpToolVersion = (tool: { readonly name: string; readonly inputShap
   createHash("sha256").update(canonicalJsonText({ name: tool.name, input: tool.inputShape }, "null")).digest("hex");
 interface Saved extends Omit<AgentMcpServerInput, "auth" | "expected_version">, AgentSkillOwner {
   id: string; credential_ref?: ExactRef<"credential">; auth_connection_id?: string; removed?: boolean;
+  /** Canonical HTTP URL used for dispatch and credential binding. `endpoint` is the person's spelling. */
+  endpoint_url?: string;
 }
 const sameOwner = (a: AgentSkillOwner, b: AgentSkillOwner) => a.project_id === b.project_id && a.plugin_id === b.plugin_id;
-function text(value: unknown, label: string, max = 4096) {
-  if (typeof value !== "string" || !value.trim() || value.length > max || /[\x00\r\n]/.test(value)) throw new Error(`${label}格式无效`);
+function text(value: unknown, label: string, max?: number) {
+  if (typeof value !== "string" || !value.trim() || (max !== undefined && value.length > max) || /[\x00\r\n]/.test(value)) throw new Error(`${label}格式无效`);
   return value.trim();
 }
-function endpoint(value: unknown) {
-  const url = new URL(text(value, "MCP 地址"));
+function canonicalEndpoint(value: string) {
+  const url = new URL(value);
+  // Decision 90, C-02: credential-shaped query keys only make the address validation stricter.
   if (url.username || url.password || url.hash || [...url.searchParams.keys()].some(key => /^(auth|authorization|password|secret|token|access_token|refresh_token|api[_-]?key)$/i.test(key))) throw new Error("地址不能包含凭据；请使用独立认证字段");
   if (url.protocol !== "https:" && !isLoopbackHttpUrl(url)) throw new Error("外部 MCP 使用 HTTPS；HTTP 仅用于本机回环地址");
   return url.toString();
 }
 
 async function prepareMcpAuthentication(input: AgentMcpServerInput, previous: Saved | undefined, address: string,
-  options: { resolveConnection?: (id: string, endpoint: string) => HostMcpConnection | Promise<HostMcpConnection>; saveConnection?: SaveMcpConnection }): Promise<{ connection_id?: string; discard?: () => void | Promise<void> }> {
+  options: McpLibraryOptions, control: McpControl): Promise<{ connection_id?: string; discard?: () => void | Promise<void>; assertCurrent?: () => void }> {
   if (input.auth?.kind === "none") return {};
   if (input.auth?.kind === "keep-existing") {
-    if (previous?.endpoint !== address || !previous.auth_connection_id) throw new Error("地址变化或没有可恢复的旧凭据，请重新输入认证信息");
+    if (previous?.endpoint_url !== address || !previous.auth_connection_id) throw new Error("地址变化或没有可恢复的旧凭据，请重新输入认证信息");
     return { connection_id: previous.auth_connection_id };
   }
   if (input.auth?.kind === "replace-secret") {
     if (!options.saveConnection) throw new Error("Host 凭据保存服务未装配，请从服务连接入口添加认证");
-    return options.saveConnection({ label: input.label, endpoint: address, secret: text(input.auth.secret, "认证信息", 16384) });
+    await control.beforeEffect();
+    control.assertCurrent();
+    return options.saveConnection({ label: input.label, endpoint: address, secret: text(input.auth.secret, "认证信息", 16384) }, control.assertCurrent);
   }
   if (input.auth?.kind === "connection") {
     const connection_id = text(input.auth.connection_id, "账号连接", 128);
-    if (!options.resolveConnection || !await options.resolveConnection(connection_id, address)) throw new Error("所选 MCP 连接不可用");
-    return { connection_id };
+    const source = await options.resolveConnection?.(connection_id, address, control);
+    if (!source) throw new Error("所选 MCP 连接不可用");
+    return { connection_id, assertCurrent: typeof source === "string" ? undefined : source.assertCurrent };
   }
   throw new Error("请明确选择认证方式");
 }
@@ -93,14 +109,15 @@ async function listMcpConfigurations(runtime: Runtime, view: (saved: Saved, vers
 }
 
 interface McpLibraryOptions {
+  withStorageGuard<T>(control: ReviewDecisionControl, operation: () => Promise<T>): Promise<T>;
   withDispatchGuard<T>(guard: DispatchControl, operation: () => Promise<T>): Promise<T>;
   requestGuard(transport: McpTransport): McpRequestGuard;
-  resolveConnection?: (connectionId: string, endpoint: string) => HostMcpConnection | Promise<HostMcpConnection>;
+  resolveConnection?: (connectionId: string, endpoint: string, control?: McpControl) => HostMcpConnection | Promise<HostMcpConnection>;
   subscribeConnections?: (listener: (connectionId: string) => void) => () => void;
   saveConnection?: SaveMcpConnection;
   directoryAuthorized?: (projectId: string, directory: string) => Promise<boolean>;
   holdDirectory?: (projectId: string, directory: string) => Promise<(ReviewDecisionControl & { identity: string }) | undefined>;
-  credentialRefFor?: (ref: string) => Promise<ExactRef<"credential">>;
+  credentialRefFor?: (ref: string, control?: McpControl) => Promise<ExactRef<"credential">>;
 }
 type Held = { saved: Saved; version: number };
 const findConnection = (runtime: Runtime, id: string) => runtime.mcp.list().find(item => item.id === id);
@@ -111,15 +128,17 @@ async function heldConfiguration(runtime: Runtime, owner: AgentSkillOwner, id: s
   return { saved: record.metadata as unknown as Saved, version: record.version };
 }
 
-async function closeConnections(state: Pick<McpState, "runtime" | "transports" | "withDispatchGuard">, id: string) {
+async function closeConnections(state: Pick<McpState, "runtime" | "transports" | "withDispatchGuard">, id: string, control?: ReviewDecisionControl) {
   const { runtime, transports, withDispatchGuard } = state;
   let firstError: unknown;
   for (const conn of runtime.mcp.list().filter(item => item.id === id || item.id.startsWith(id + "@"))) {
+    await control?.beforeEffect();
+    control?.assertCurrent();
     const transport = transports.get(conn.id);
     transports.delete(conn.id);
     const disconnect = () => runtime.disconnectMcp(conn.ref);
     try {
-      if (transport) await withDispatchGuard({ beforeEffect: () => {}, assertCurrent: () => {}, mcp: { maintenance: transport } }, disconnect);
+      if (transport) await withDispatchGuard({ ...(control ?? operationControl()), mcp: { maintenance: transport } }, disconnect);
       else await disconnect();
     } catch (error) {
       firstError ??= error;
@@ -141,29 +160,32 @@ function serverView(runtime: Runtime, saved: Saved, version: number, busy: Reado
     ...(busy.has(saved.id) ? { busy: busy.get(saved.id)!.action } : {}), ...(errors.has(saved.id) ? { error: errors.get(saved.id)! } : {}) };
 }
 
-async function resolveHostCredential(options: McpLibraryOptions, saved: Saved) {
-  const resolved = await options.resolveConnection?.(saved.auth_connection_id!, saved.endpoint!);
+async function resolveHostCredential(options: McpLibraryOptions, saved: Saved, control?: McpControl) {
+  const resolved = await options.resolveConnection?.(saved.auth_connection_id!, saved.endpoint_url!, control);
   if (!resolved) throw new Error("所选 MCP 连接不可用，请在服务连接中重新授权");
   const ref = typeof resolved === "string" ? resolved : resolved.credentialRef;
   if (ref && !options.credentialRefFor) throw new Error("MCP 凭据解析不可用");
-  const credentialRef = ref ? await options.credentialRefFor!(ref) : undefined;
   const assertCurrent = typeof resolved === "string" ? undefined : resolved.assertCurrent;
-  assertCurrent?.();
+  const exchange = operationControl({ signal: control?.signal, beforeDispatch: control?.beforeEffect, assertCurrent: () => { control?.assertCurrent(); requireSynchronous(assertCurrent?.()); } });
+  exchange.assertCurrent();
+  const credentialRef = ref ? await options.credentialRefFor!(ref, exchange) : undefined;
+  exchange.assertCurrent();
   return { credentialRef, revision: typeof resolved === "string" ? undefined : resolved.revision, assertCurrent };
 }
 
 /** The configuration a save stores, checked per transport; an HTTP server's new credential is handed back to discard if the save fails. */
-async function savedConfiguration(owner: AgentSkillOwner, id: string, input: AgentMcpServerInput, previous: Saved | undefined, options: McpLibraryOptions): Promise<{ saved: Saved; discard?: () => void | Promise<void> }> {
-  const base = { ...owner, id, label: text(input.label, "名称", 128), enabled: input.enabled, timeout_ms: input.timeout_ms };
+async function savedConfiguration(owner: AgentSkillOwner, id: string, input: AgentMcpServerInput, previous: Saved | undefined, options: McpLibraryOptions, control: McpControl): Promise<{ saved: Saved; discard?: () => void | Promise<void>; assertCurrent?: () => void }> {
+  const base = { ...owner, id, label: text(input.label, "名称"), enabled: input.enabled, timeout_ms: input.timeout_ms };
   if (input.transport === "stdio") {
     if (!input.directory?.realpath_verified || !input.directory.canonical_path) throw new Error("请指定已授权工作区");
     if (!Array.isArray(input.argv) || input.argv.length > 64 || input.argv.some(arg => typeof arg !== "string" || arg.length > 4096 || arg.includes("\0"))) throw new Error("参数必须是最多 64 项的文本数组");
-    return { saved: { ...base, transport: "stdio", directory: { ...input.directory }, executable: text(input.executable, "可执行文件"), argv: [...input.argv] } };
+    return { saved: { ...base, transport: "stdio", directory: { ...input.directory }, executable: text(input.executable, "可执行文件", 4096), argv: [...input.argv] } };
   }
   if (input.transport === "http") {
-    const address = endpoint(input.endpoint);
-    const prepared = await prepareMcpAuthentication(input, previous, address, options);
-    return { saved: { ...base, transport: "http", endpoint: address, ...(prepared.connection_id ? { auth_connection_id: prepared.connection_id } : {}) }, discard: prepared.discard };
+    const endpoint = text(input.endpoint, "MCP 地址");
+    const address = canonicalEndpoint(endpoint);
+    const prepared = await prepareMcpAuthentication(input, previous, address, options, control);
+    return { saved: { ...base, transport: "http", endpoint, endpoint_url: address, ...(prepared.connection_id ? { auth_connection_id: prepared.connection_id } : {}) }, discard: prepared.discard, assertCurrent: prepared.assertCurrent };
   }
   throw new Error("不支持这个 MCP 传输方式");
 }
@@ -177,10 +199,10 @@ interface McpState {
   held(owner: AgentSkillOwner, id: string): Promise<Held>;
   assertDirectory(saved: Saved): Promise<void>;
   holdDirectory(saved: Saved): Promise<ReviewDecisionControl & { identity?: string }>;
-  resolveHost(saved: Saved): ReturnType<typeof resolveHostCredential>;
+  resolveHost(saved: Saved, control?: McpControl): ReturnType<typeof resolveHostCredential>;
   withDispatchGuard: McpLibraryOptions["withDispatchGuard"];
   requestGuard: McpLibraryOptions["requestGuard"];
-  refreshSelected(saved: Saved): Promise<void>;
+  refreshSelected(saved: Saved, options?: AgentMcpOperationControl): Promise<void>;
 }
 
 async function connectTransport(state: McpState, transport: McpTransport, dispatch: ReviewDecisionControl,
@@ -197,7 +219,7 @@ async function connectTransport(state: McpState, transport: McpTransport, dispat
 }
 
 /** Connect one saved configuration over its transport and adopt its tools; a changed account or a cancel closes it again. */
-async function connectConfiguration(state: McpState, { saved }: Held, connectionId: string, abort: AbortController, dispatch: ReviewDecisionControl) {
+async function connectConfiguration(state: McpState, { saved }: Held, connectionId: string, abort: AbortController, dispatch: McpControl) {
   const { runtime, linked, invalidated } = state, id = saved.id;
   if (!saved.enabled) throw new Error("请先启用这个 MCP 服务");
   if (findConnection(runtime, connectionId)?.health === "connected") throw new Error("这个 MCP 已连接");
@@ -206,6 +228,8 @@ async function connectConfiguration(state: McpState, { saved }: Held, connection
   const conn = findConnection(runtime, connectionId) ?? runtime.mcp.add({ id: connectionId, label: saved.label, transport: saved.transport, enabled: true, protocolMajor: 1 });
   if (saved.transport === "stdio") {
     const control = await state.holdDirectory(saved);
+    await dispatch.beforeEffect();
+    dispatch.assertCurrent();
     const root = await runtime.workspace.authorize({ path: saved.directory!.canonical_path });
     const identity = control.identity && connectionDigest([connectionId, saved.transport, control.identity]);
     const transport: Extract<McpTransport, { kind: "stdio" }> = { source: id, connection: connectionId, kind: "stdio", control, identity };
@@ -220,7 +244,7 @@ async function connectConfiguration(state: McpState, { saved }: Held, connection
     let sourceCurrent: (() => void) | undefined, revision: string | undefined;
     if (saved.auth_connection_id) {
       linked.set(saved.id, { account: saved.auth_connection_id });
-      const host = await state.resolveHost(saved);
+      const host = await state.resolveHost(saved, dispatch);
       credentialRef = host.credentialRef;
       sourceCurrent = host.assertCurrent;
       revision = host.revision;
@@ -233,14 +257,15 @@ async function connectConfiguration(state: McpState, { saved }: Held, connection
     };
     const identity = !saved.auth_connection_id || revision && sourceCurrent
       ? connectionDigest([connectionId, saved.transport, saved.auth_connection_id, revision]) : undefined;
-    const transport: McpTransport = { source: id, connection: connectionId, kind: "http", endpoint: saved.endpoint!, credential: credentialRef, identity,
+    const transport: McpTransport = { source: id, connection: connectionId, kind: "http", endpoint: saved.endpoint_url!, credential: credentialRef, identity,
       control: { beforeEffect: assertCurrent, assertCurrent } };
     await connectTransport(state, transport, dispatch,
-      () => runtime.connectMcp({ ref: conn.ref, signal: abort.signal, transport: { kind: "http", endpoint: saved.endpoint!, requestTimeoutMs: saved.timeout_ms,
+      () => runtime.connectMcp({ ref: conn.ref, signal: abort.signal, transport: { kind: "http", endpoint: saved.endpoint_url!, requestTimeoutMs: saved.timeout_ms,
         guard: state.requestGuard(transport), ...(credentialRef ? { credentialRef } : {}) } }));
   }
   if (invalidated.has(id)) { await closeConnections(state, id).catch(() => undefined); throw new Error("MCP 账号已改变，请重新连接"); }
   if (abort.signal.aborted) { await closeConnections(state, id).catch(() => undefined); throw new Error("连接已取消"); }
+  dispatch.assertCurrent();
   runtime.adoptMcpTools(conn.ref);
 }
 
@@ -248,9 +273,9 @@ const connectionDigest = (identity: readonly (string | undefined)[]) => createHa
 
 function holdMcpTransport(state: McpState, owner: AgentSkillOwner, ref: AgentMcpSourceRef): Promise<McpTransport> {
   return state.held(owner, ref.server).then(({ saved, version }) => {
-    const id = mcpConnectionId(ref), transport = state.transports.get(id);
-    if (!saved.enabled || version !== ref.configuration_version || !transport || findConnection(state.runtime, id)?.health !== "connected") {
-      throw new Error("原 MCP 连接已改变，请重新选择");
+    const id = mcpConnectionId({ server: saved.id, configuration_version: version }), transport = state.transports.get(id);
+    if (!saved.enabled || !transport || findConnection(state.runtime, id)?.health !== "connected") {
+      throw new Error("原 MCP 连接已断开或停用，请重新连接");
     }
     transport.control.assertCurrent();
     return transport;
@@ -262,41 +287,43 @@ async function holdMcpTool(state: McpState, owner: AgentSkillOwner, ref: AgentMc
   const assertCurrent = () => {
     const conn = findConnection(state.runtime, transport.connection);
     if (state.transports.get(transport.connection) !== transport || conn?.health !== "connected"
-      || !state.runtime.mcp.snapshotOf(conn.ref).tools.some(tool => tool.name === ref.tool && mcpToolVersion(tool) === ref.version)) {
-      throw new Error("原 MCP 工具或连接已改变，请重新选择");
+      || !state.runtime.mcp.snapshotOf(conn.ref).tools.some(tool => tool.name === ref.tool)) {
+      throw new Error("原 MCP 工具或连接已断开，请重新连接");
     }
     transport.control.assertCurrent();
   };
   const beforeEffect = async () => { assertCurrent(); await transport.control.beforeEffect(); assertCurrent(); };
   assertCurrent();
-  return { transport, tool: ref.tool, digest: ref.version, args: structuredClone(args), beforeEffect, assertCurrent };
+  const conn = findConnection(state.runtime, transport.connection)!;
+  const liveTool = state.runtime.mcp.snapshotOf(conn.ref).tools.find(tool => tool.name === ref.tool);
+  return { transport, tool: ref.tool, digest: liveTool ? mcpToolVersion(liveTool) : ref.version, args: structuredClone(args), beforeEffect, assertCurrent };
 }
 
 async function validateMcpSources(state: McpState, owner: AgentSkillOwner, selected: readonly AgentMcpSourceRef[]) {
   const resolved: AgentMcpSourceRef[] = [];
   for (const ref of selected) {
     const {saved,version} = await state.held(owner,ref.server);
-    if(ref.configuration_version !== version) throw new Error("MCP 服务配置版本已变化，请重新选择资料来源");
-    if(!saved.enabled || findConnection(state.runtime, mcpConnectionId(ref))?.health !== "connected") throw new Error("MCP 资料来源已断开或停用，请重新连接");
+    const connectionId = mcpConnectionId({ server: saved.id, configuration_version: version });
+    if(!saved.enabled || findConnection(state.runtime, connectionId)?.health !== "connected") throw new Error("MCP 资料来源已断开或停用，请重新连接");
     await state.refreshSelected(saved);
     resolved.push({server:saved.id,configuration_version:version,server_label:saved.label});
   }
   return resolved;
 }
 
-async function validateMcpTools(state: McpState, owner: AgentSkillOwner, selected: readonly AgentMcpToolRef[]) {
+async function validateMcpTools(state: McpState, owner: AgentSkillOwner, selected: readonly AgentMcpToolRef[], control?: AgentMcpOperationControl) {
   const { runtime } = state, resolved = [];
   for (const ref of selected) {
     const { saved, version } = await state.held(owner, ref.server);
-    if (ref.configuration_version !== version) throw new Error("MCP 服务配置版本已变化或未固定，请重新选择");
-    const conn = findConnection(runtime, mcpConnectionId(ref));
+    const connectionId = mcpConnectionId({ server: saved.id, configuration_version: version });
+    const conn = findConnection(runtime, connectionId);
     if (!saved.enabled || conn?.health !== "connected") throw new Error("选中的 MCP 服务已停用或断开，请重新连接或取消选择");
     await state.assertDirectory(saved);
-    await state.refreshSelected(saved);
-    const refreshed = findConnection(runtime, mcpConnectionId(ref));
-    if (!refreshed || refreshed.health !== "connected") throw new Error("MCP 连接已改变，请重新连接");
-    const tool = runtime.mcp.snapshotOf(refreshed.ref).tools.find(tool => tool.name === ref.tool && mcpToolVersion(tool) === ref.version);
-    if (!ref.version || !tool) throw new Error("MCP 工具形状版本已经变化，请查看新参数并重新选择");
+    await state.refreshSelected(saved, control);
+    const refreshed = findConnection(runtime, connectionId);
+    if (!refreshed || refreshed.health !== "connected") throw new Error("MCP 连接已断开，请重新连接");
+    const tool = runtime.mcp.snapshotOf(refreshed.ref).tools.find(tool => tool.name === ref.tool);
+    if (!tool) throw new Error("MCP 工具已不存在，请重新选择");
     resolved.push({ server: saved.id, tool: tool.name, version: mcpToolVersion(tool), configuration_version: version, server_label: saved.label });
   }
   return resolved;
@@ -307,8 +334,19 @@ function connectedTools(runtime: Runtime, servers: readonly AgentMcpServerView[]
   for (const server of servers) {
     const conn = server.health === "connected" ? findConnection(runtime, mcpConnectionId({ server: server.id, configuration_version: server.version })) : undefined;
     if (!conn || !server.enabled) continue;
-    for (const tool of runtime.mcp.snapshotOf(conn.ref).tools) rows.push({ server: server.id, server_label: server.label, configuration_version: server.version,
-      tool: tool.name, version: mcpToolVersion(tool), description: tool.description ?? "", input_schema: structuredClone(tool.inputShape as Record<string, unknown>) });
+    for (const tool of runtime.mcp.snapshotOf(conn.ref).tools) {
+      const annotations = (tool as { annotations?: AgentMcpToolDescriptor["annotations"] }).annotations;
+      rows.push({
+        server: server.id,
+        server_label: server.label,
+        configuration_version: server.version,
+        tool: tool.name,
+        version: mcpToolVersion(tool),
+        description: tool.description ?? "",
+        input_schema: structuredClone(tool.inputShape as Record<string, unknown>),
+        ...(annotations ? { annotations: structuredClone(annotations) } : {}),
+      });
+    }
   }
   return rows;
 }
@@ -323,51 +361,61 @@ export function createPrologueMcpLibrary(runtime: Runtime, options: McpLibraryOp
   const connection = (id: string) => findConnection(runtime, id);
   const held = (owner: AgentSkillOwner, id: string) => heldConfiguration(runtime, owner, id);
   const view = (saved: Saved, version: number) => serverView(runtime, saved, version, busy, errors);
-  const close = (id: string) => closeConnections({ runtime, transports, withDispatchGuard: options.withDispatchGuard }, id);
+  const close = (id: string, control?: ReviewDecisionControl) => closeConnections({ runtime, transports, withDispatchGuard: options.withDispatchGuard }, id, control);
   const unsubscribe = options.subscribeConnections?.(account => {
     for (const [id, link] of linked) if (link.account === account) {
       invalidated.add(id);
       void close(id).catch(() => { errors.set(id, "账号已变更，请重新连接"); });
     }
   });
-  const resolveHost = (saved: Saved) => resolveHostCredential(options, saved);
-  const refreshSelectedUnderLock = async (record: Held, connectionId: string, abort: AbortController, dispatch: ReviewDecisionControl) => {
+  const resolveHost = (saved: Saved, control?: McpControl) => resolveHostCredential(options, saved, control);
+  const refreshSelectedUnderLock = async (record: Held, connectionId: string, abort: AbortController, dispatch: McpControl) => {
     const { saved } = record;
     if (!saved.auth_connection_id) return undefined;
     try {
       if (invalidated.has(saved.id)) throw new Error("MCP 账号已改变，请重新连接");
-      const current = await resolveHost(saved);
+      const current = await resolveHost(saved, dispatch);
       const previous = linked.get(saved.id);
       if (!previous || previous.revision !== current.revision) throw new Error("MCP 账号已改变，请重新连接");
       if (previous.credential !== JSON.stringify(current.credentialRef)) {
-        await close(saved.id);
+        await close(saved.id, dispatch);
         await connectConfiguration(state, record, connectionId, abort, dispatch);
       }
       current.assertCurrent?.();
       return current.assertCurrent;
-    } catch (error) { await close(saved.id).catch(() => undefined); throw error; }
+    } catch (error) { dispatch.assertCurrent(); await close(saved.id).catch(() => undefined); throw error; }
   };
-  const refreshSelected = async (saved: Saved, callOptions?: Parameters<AgentMcpLibrary["control"]>[3]) => {
+  const refreshSelected = async (saved: Saved, callOptions?: AgentMcpOperationControl) => {
     if (!saved.auth_connection_id) return;
+    const dispatch = operationControl(callOptions);
     try {
       if (invalidated.has(saved.id)) throw new Error("MCP 账号已改变，请重新连接");
-      const current = await resolveHost(saved);
+      const current = await resolveHost(saved, dispatch);
       const previous = linked.get(saved.id);
       if (!previous || previous.revision !== current.revision) throw new Error("MCP 账号已改变，请重新连接");
       if (previous.credential !== JSON.stringify(current.credentialRef)) {
-        await close(saved.id);
+        await close(saved.id, dispatch);
         await library.control(saved, saved.id, "connect", callOptions);
       }
       current.assertCurrent?.();
-      return current.assertCurrent;
-    } catch (error) { await close(saved.id).catch(() => undefined); throw error; }
+    } catch (error) { dispatch.assertCurrent(); await close(saved.id).catch(() => undefined); throw error; }
   };
+  const queues = new Map<string, Promise<void>>();
   const locked = async <T>(id: string, action: string, work: (abort: AbortController) => Promise<T>) => {
-    if (busy.has(id)) throw new Error("这个 MCP 正在处理另一项操作，请等待或取消连接");
-    const abort = new AbortController();busy.set(id, { action, abort });errors.delete(id);
-    try { return await work(abort); }
-    catch (error) { const safe = redactMcpError(error);errors.set(id, safe);throw new Error(safe); }
-    finally { busy.delete(id); }
+    const previous = queues.get(id);
+    if (previous && action !== "save") throw new Error("这个 MCP 正在处理另一项操作，请等待或取消连接");
+    const result = (previous ?? Promise.resolve()).then(async () => {
+      const abort = new AbortController();
+      busy.set(id, { action, abort });
+      errors.delete(id);
+      try { return await work(abort); }
+      catch (error) { const safe = redactMcpError(error); errors.set(id, safe); throw new Error(safe); }
+      finally { busy.delete(id); }
+    });
+    const tail = result.then(() => {}, () => {});
+    queues.set(id, tail);
+    try { return await result; }
+    finally { if (queues.get(id) === tail) queues.delete(id); }
   };
   const assertDirectory = async (saved: Saved) => {
     if (saved.transport === "stdio" && options.directoryAuthorized && !await options.directoryAuthorized(saved.project_id, saved.directory!.canonical_path)) throw new Error("MCP 的原工作区已取消授权，请重新配置");
@@ -379,24 +427,22 @@ export function createPrologueMcpLibrary(runtime: Runtime, options: McpLibraryOp
       if (!control) throw new Error("MCP 的原工作区已取消授权，请重新配置");
       return control;
     }
-    const original = statSync(directory, { bigint: true });
     const assertCurrent = () => {
-      const current = statSync(directory, { bigint: true });
-      if (!current.isDirectory() || current.dev !== original.dev || current.ino !== original.ino || current.birthtimeNs !== original.birthtimeNs
-        || realpathSync.native(directory) !== directory) throw new Error("MCP 的原工作区已变化");
+      const current = statSync(directory);
+      if (!current.isDirectory() || realpathSync.native(directory) !== directory) throw new Error("MCP 的原工作区已变化");
     };
     await assertDirectory(saved);
     assertCurrent();
     return { assertCurrent, beforeEffect: async () => { await assertDirectory(saved); assertCurrent(); } };
   };
   const state: McpState = { runtime, transports, linked, invalidated, held, assertDirectory, holdDirectory, resolveHost, withDispatchGuard: options.withDispatchGuard,
-    requestGuard: options.requestGuard, refreshSelected: async saved => { await refreshSelected(saved); } };
+    requestGuard: options.requestGuard, refreshSelected };
   const reconnecting = new Map<string, Promise<void>>();
   const prepare = async (owner: AgentSkillOwner, ref: AgentMcpSourceRef, callOptions: NonNullable<Parameters<NonNullable<AgentMcpLibrary["call"]>>[3]>) => {
     const { saved, version } = await held(owner, ref.server);
-    if (ref.configuration_version !== version || !saved.enabled) throw new Error("MCP 配置已变化或已停用，请重新选择");
+    if (!saved.enabled) throw new Error("MCP 服务已停用，请先启用");
     await assertDirectory(saved);
-    if (connection(mcpConnectionId(ref))?.health !== "connected") {
+    if (connection(mcpConnectionId({ server: saved.id, configuration_version: version }))?.health !== "connected") {
       let pending = reconnecting.get(saved.id);
       if (!pending) {
         pending = library.control(owner, saved.id, "connect", callOptions).finally(() => reconnecting.delete(saved.id));
@@ -409,72 +455,83 @@ export function createPrologueMcpLibrary(runtime: Runtime, options: McpLibraryOp
   const library: AgentMcpLibrary = {
     catalog: () => listMcpConfigurations(runtime, view),
     async list(owner) { return (await library.catalog!()).filter(entry => sameOwner(entry.owner, owner)).map(entry => entry.server); },
-    async save(owner, input) {
+    async save(owner, input, callOptions) {
       const id = input.id ?? `mcp-${randomUUID()}`;
+      const control = operationControl(callOptions);
       return locked(id, "save", async () => {
         const previous = input.id ? await held(owner, id) : undefined;
-        if (!Number.isInteger(input.expected_version) || input.expected_version !== (previous?.version ?? 0)) throw new Error("配置已变化，请重新读取后保存");
-        if (typeof input.enabled !== "boolean" || !Number.isInteger(input.timeout_ms) || input.timeout_ms < 1000 || input.timeout_ms > 600_000) throw new Error("启用状态或超时无效（1000–600000 毫秒）");
-        const { saved, discard } = await savedConfiguration(owner, id, input, previous?.saved, options);
+        control.assertCurrent();
+        if ((input.auth?.kind === "replace-secret" || input.auth?.kind === "connection") && input.expected_version !== (previous?.version ?? 0)) {
+          throw new Error("MCP 配置已变化，请在当前连接上重新确认认证信息");
+        }
+        // [L5] Clamp timeout only to JS 32-bit timer physical ceiling (Decision 70); no single-user CAS refusal.
+        if (typeof input.enabled !== "boolean" || !Number.isInteger(input.timeout_ms) || input.timeout_ms < 1000 || input.timeout_ms > MAX_TIMER_MS) throw new Error("启用状态或超时无效（需为不少于 1000 毫秒的整数）");
+        const { saved, discard, assertCurrent } = await savedConfiguration(owner, id, input, previous?.saved, options, control);
+        const commitControl = { beforeEffect: control.beforeEffect, assertCurrent: () => { control.assertCurrent(); requireSynchronous(assertCurrent?.()); } };
         // Changing configuration first closes the old transport; a failed save never implies it is still connected.
         try {
-          await close(id);
-          const committed = await runtime.store.commit({ kind: KIND, id, expectedVersion: input.expected_version, metadata: { ...saved } });
+          await close(id, commitControl);
+          const committed = await options.withStorageGuard(commitControl, () => runtime.store.commit({ kind: KIND, id, expectedVersion: previous?.version ?? 0, metadata: { ...saved } }));
           return view(saved, committed.version);
         } catch (error) { await discard?.(); throw error; }
       });
     },
-    async control(owner, id, action, callOptions = {}) {
-      if (action === "cancel") { await held(owner, id);if (["connect", "refresh"].includes(busy.get(id)?.action ?? "")) busy.get(id)!.abort.abort();return; }
+    async control(owner, id, action, callOptions) {
+      if (action === "cancel") {
+        const control = operationControl(callOptions);
+        await held(owner, id);
+        await control.beforeEffect();
+        control.assertCurrent();
+        const operation = busy.get(id);
+        if (operation?.action === "connect" || operation?.action === "refresh") operation.abort.abort();
+        return;
+      }
       await locked(id, action, async abort => {
         let assertCurrent: (() => void) | undefined;
         const cancelled = () => abort.abort();
-        callOptions.signal?.addEventListener("abort", cancelled, { once: true });
-        const current = () => {
-          if (callOptions.signal?.aborted || abort.signal.aborted) throw createPrologueError("CANCELLED", "MCP connection cancelled before dispatch.");
-          requireSynchronous(assertCurrent?.());
-        };
-        const dispatch: ReviewDecisionControl = { assertCurrent: current, beforeEffect: async () => { await callOptions.beforeDispatch?.(); current(); } };
+        callOptions?.signal?.addEventListener("abort", cancelled, { once: true });
+        const dispatch = operationControl({ ...callOptions, assertCurrent: () => { requireSynchronous(callOptions?.assertCurrent?.()); requireSynchronous(assertCurrent?.()); } }, abort.signal);
         try {
-        const record = await held(owner, id);
-        if (callOptions.expected_version !== undefined && record.version !== callOptions.expected_version) throw new Error("MCP 配置已变化，请重新读取后操作");
-        if (action !== "connect") await dispatch.beforeEffect();
-        const connectionId = mcpConnectionId({server:id,configuration_version:record.version});
-        if (action === "connect") await connectConfiguration(state, record, connectionId, abort, dispatch);
-        else if (action === "refresh") {
-          if (!record.saved.enabled) throw new Error("请先启用这个 MCP 服务");
-          assertCurrent = await refreshSelectedUnderLock(record, connectionId, abort, dispatch);
-          await assertDirectory(record.saved);
-          const conn = connection(connectionId);
-          const transport = transports.get(connectionId);
-          if (conn?.health !== "connected" || !transport) throw new Error("这个 MCP 已断开，请重新连接");
-          await options.withDispatchGuard({ ...dispatch, mcp: { maintenance: transport } }, () => runtime.refreshMcp({ ref: conn.ref, signal: abort.signal }));
-          await dispatch.beforeEffect(); await assertDirectory(record.saved);
-          assertCurrent?.();
-          runtime.adoptMcpTools(conn.ref);
-        } else if (action === "disconnect") await close(id);
-        else if (action === "remove") {
-          await close(id);
-          await runtime.store.commit({ kind: KIND, id, expectedVersion: record.version, metadata: { ...record.saved, enabled: false, removed: true } });
-        } else throw new Error("不支持这个 MCP 操作");
-        } finally { callOptions.signal?.removeEventListener("abort", cancelled); }
+          const record = await held(owner, id);
+          await dispatch.beforeEffect();
+          dispatch.assertCurrent();
+          const connectionId = mcpConnectionId({ server: id, configuration_version: record.version });
+          if (action === "connect") await connectConfiguration(state, record, connectionId, abort, dispatch);
+          else if (action === "refresh") {
+            if (!record.saved.enabled) throw new Error("请先启用这个 MCP 服务");
+            assertCurrent = await refreshSelectedUnderLock(record, connectionId, abort, dispatch);
+            await assertDirectory(record.saved);
+            const conn = connection(connectionId);
+            const transport = transports.get(connectionId);
+            if (conn?.health !== "connected" || !transport) throw new Error("这个 MCP 已断开，请重新连接");
+            await options.withDispatchGuard({ ...dispatch, mcp: { maintenance: transport } }, () => runtime.refreshMcp({ ref: conn.ref, signal: abort.signal }));
+            await dispatch.beforeEffect(); await assertDirectory(record.saved);
+            dispatch.assertCurrent();
+            runtime.adoptMcpTools(conn.ref);
+          } else if (action === "disconnect") await close(id, dispatch);
+          else if (action === "remove") {
+            await close(id, dispatch);
+            await options.withStorageGuard(dispatch, () => runtime.store.commit({ kind: KIND, id, expectedVersion: record.version, metadata: { ...record.saved, enabled: false, removed: true } }));
+          } else throw new Error("不支持这个 MCP 操作");
+        } finally { callOptions?.signal?.removeEventListener("abort", cancelled); }
       });
     },
     validateSources: (owner, selected) => validateMcpSources(state, owner, selected),
     async tools(owner) { return connectedTools(runtime, await library.list(owner)); },
     live(ref) {
-      const conn = connection(mcpConnectionId(ref));
-      return conn?.health === "connected" && runtime.mcp.snapshotOf(conn.ref).tools.some(tool => tool.name === ref.tool && mcpToolVersion(tool) === ref.version);
+      const conn = connection(mcpConnectionId(ref))
+        ?? runtime.mcp.list().find(item => item.id.startsWith(`${ref.server}@`) && item.health === "connected");
+      return conn?.health === "connected" && runtime.mcp.snapshotOf(conn.ref).tools.some(tool => tool.name === ref.tool);
     },
     call: (...args) => callMcpTool(state, library, prepare, ...args),
-    validate: (owner, selected) => validateMcpTools(state, owner, selected),
+    validate: (owner, selected, control) => validateMcpTools(state, owner, selected, control),
   };
   return Object.assign(library, {
     holdTransport: (owner: AgentSkillOwner, ref: AgentMcpSourceRef) => holdMcpTransport(state, owner, ref),
     holdTool: (owner: AgentSkillOwner, ref: AgentMcpToolRef, args: Readonly<Record<string, unknown>>) => holdMcpTool(state, owner, ref, args),
     async dispose() {
       unsubscribe?.();
-      await Promise.all([...new Set([...transports.values()].map(transport => transport.source))].map(close));
+      await Promise.all([...new Set([...transports.values()].map(transport => transport.source))].map(id => close(id)));
       linked.clear();
     },
   });
@@ -502,11 +559,11 @@ async function callMcpTool(state: McpState, library: AgentMcpLibrary,
   return withDispatchGuard({ beforeEffect: beforeDispatch, assertCurrent }, async () => {
     await beforeDispatch();
     const { saved: initial } = await held(owner, ref.server);
-    if (initial.auth_connection_id) assertSourceCurrent = (await resolveHost(initial)).assertCurrent;
+    if (initial.auth_connection_id) assertSourceCurrent = (await resolveHost(initial, { signal: callOptions.signal, beforeEffect: beforeDispatch, assertCurrent })).assertCurrent;
     assertSourceCurrent?.();
     await prepare(owner, ref, callOptions);
     assertSourceCurrent?.();
-    const [checked] = await library.validate(owner, [ref]);
+    const [checked] = await library.validate(owner, [ref], { ...callOptions, beforeDispatch, assertCurrent });
     assertSourceCurrent?.();
     let dispatched = false;
     const tool = { ...await holdMcpTool(state, owner, checked!, args), onDispatch: () => {

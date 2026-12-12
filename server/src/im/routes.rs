@@ -22,6 +22,9 @@ pub(crate) async fn handle(
     let method = req.method();
     let write = method == Method::Post;
     let input: Value = if write {
+        if url.path() != "/v1/im/rooms/ensure" {
+            write_mode::require_write(&env)?;
+        }
         serde_json::from_slice(&crate::http::bounded_body(&mut req, BODY_BYTES).await?)
             .map_err(|_| Failure(400, "INVALID_JSON"))?
     } else {
@@ -29,7 +32,7 @@ pub(crate) async fn handle(
     };
     if matches!(url.path(), "/v1/im/shares" | "/v1/im/shares/revoke") {
         trace.enter("shares");
-        return shares::handle(&env, &auth, &db, &user, method, &url, &input).await;
+        return shares::handle(&auth, &db, &user, method, &url, &input).await;
     }
     let route = url
         .path()
@@ -47,8 +50,11 @@ pub(crate) async fn handle(
         (Method::Post, "archive" | "retract") => access::MANAGE,
         _ => return Err(Failure(404, "NOT_FOUND")),
     };
-    let (room, space) = rooms::authorized(&env, &auth, &db, id, capability).await?;
-    let guard = || access::project_guard(&db, &room, &space);
+    let (room, member) = rooms::authorized(&env, &auth, &db, &user, id, capability).await?;
+    let project = room["projectId"]
+        .as_str()
+        .ok_or(Failure(503, "INVALID_STORAGE"))?;
+    let guards = || access::write_guards(&db, id, project, &member);
     trace.enter("room.operation");
     let value = match (method, action) {
         (Method::Get, "bootstrap") => rooms::bootstrap(&db, id, &user).await?,
@@ -56,20 +62,19 @@ pub(crate) async fn handle(
         (Method::Get, "messages") => messages::list(&db, id, &url).await?,
         (Method::Get, "search") => rooms::search(&db, id, &url).await?,
         (Method::Post, "messages" | "threads") => {
-            threads::send(&db, guard()?, id, &user, &input, action == "threads").await?
+            threads::send(&db, guards()?, id, &user, &input, action == "threads").await?
         }
-        (Method::Post, "read") => reads::advance(&db, guard()?, id, &user, &input).await?,
+        (Method::Post, "read") => reads::advance(&db, guards()?, id, &user, &input).await?,
         (Method::Post, "archive") => {
-            db.batch(vec![
-                guard()?,
-                db.prepare("INSERT OR IGNORE INTO im_archived_rooms(room_id) VALUES(?)")
+            let mut batch = guards()?;
+            batch.push(
+                db.prepare("UPDATE im_rooms SET archived_at=unixepoch() WHERE id=?")
                     .bind(&[id.into()])?,
-            ])
-            .await
-            .map_err(access::transaction_error)?;
+            );
+            db.batch(batch).await.map_err(access::transaction_error)?;
             json!({"archived":true})
         }
-        (Method::Post, "retract") => messages::retract(&db, guard()?, id, &input).await?,
+        (Method::Post, "retract") => messages::retract(&db, guards()?, id, &input).await?,
         _ => return Err(Failure(404, "NOT_FOUND")),
     };
     Ok(Response::from_json(&value)?)

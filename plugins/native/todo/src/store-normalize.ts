@@ -1,5 +1,7 @@
-import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { OFFSET_TIMESTAMP_FORMAT } from "@molis-ai/molis-work-plugin-sdk";
 import type { TodoEditableField, TodoItem, TodoLinkKind, TodoRelation, TodoSource } from "./contract.js";
+import { storedTextRefOf } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { todoSourceRef } from "./contract.js";
 import { isTodoDate, isTodoInstant, isTodoTime } from "./dates.js";
 import { todoErrors } from "./error.js";
 import { invalid, text } from "./store-support.js";
@@ -8,21 +10,18 @@ import type { TodoAccess, TodoCreateInput, TodoFields } from "./store-types.js";
 export const EDITABLE: readonly TodoEditableField[] = ["title", "notes", "due_date", "due_time", "planned_date", "remind_at", "important", "waiting"];
 export const LINK_KINDS: readonly TodoLinkKind[] = ["goal", "material", "todo", "outcome", "work"];
 export const RELATIONS: readonly TodoRelation[] = ["blocked_by", "blocks", "split_from", "merged", "related"];
-export const SOURCE_KINDS: readonly TodoSource["kind"][] = ["manual", "material", "assistant", "onboarding", "inbox", "lingguang"];
 
 type NormalizedFields = Partial<TodoItem>;
 
 export function normalizeFields(patch: TodoFields, current: TodoItem | null, access: TodoAccess): NormalizedFields {
   const out: { -readonly [K in keyof NormalizedFields]: NormalizedFields[K] } = {};
   if (patch.title !== undefined) {
-    const title = String(patch.title).replace(/\s+/gu, " ").trim();
-    if (!title || exceedsCharacters(title, 200)) throw invalid("标题须为 1 到 200 个字");
+    const title = String(patch.title).trim();
+    if (!title) throw invalid("请写下要做什么");
     out.title = title;
   }
   if (patch.notes !== undefined) {
-    const notes = String(patch.notes);
-    if (exceedsCharacters(notes, 10_000)) throw invalid("说明最多 10000 字");
-    out.notes = notes;
+    out.notes = String(patch.notes);
   }
   for (const field of ["due_date", "planned_date"] as const) {
     const value = patch[field];
@@ -36,7 +35,7 @@ export function normalizeFields(patch: TodoFields, current: TodoItem | null, acc
   }
   if (patch.due_date === null && patch.due_time === undefined && current?.due_time) out.due_time = null;
   if (patch.remind_at !== undefined) {
-    if (patch.remind_at !== null && !isTodoInstant(patch.remind_at)) throw invalid("提醒时间要带时区，例如 2026-10-02T09:00:00+08:00");
+    if (patch.remind_at !== null && !isTodoInstant(patch.remind_at)) throw invalid(`提醒时间要带时区，例如 ${OFFSET_TIMESTAMP_FORMAT}`);
     out.remind_at = patch.remind_at === null ? null : new Date(patch.remind_at).toISOString();
   }
   if (patch.important !== undefined) {
@@ -49,7 +48,6 @@ export function normalizeFields(patch: TodoFields, current: TodoItem | null, acc
     else {
       const who = String(patch.waiting.who ?? "").trim(), what = String(patch.waiting.what ?? "").trim();
       const follow = patch.waiting.follow_up_on ?? null;
-      if (exceedsCharacters(who, 80) || exceedsCharacters(what, 200)) throw invalid("等待对象最多 80 字，等待内容最多 200 字");
       if (follow !== null && !isTodoDate(follow)) throw invalid("跟进日期无效");
       out.waiting = { who, what, follow_up_on: follow };
     }
@@ -58,19 +56,21 @@ export function normalizeFields(patch: TodoFields, current: TodoItem | null, acc
 }
 
 export function normalizeSources(input: TodoCreateInput["sources"], access: TodoAccess, at: string): TodoSource[] {
-  const manual: TodoSource = { source_id: crypto.randomUUID(), kind: access.actor === "assistant" ? "assistant" : "manual",
+  const manual: TodoSource = { source_id: crypto.randomUUID(), ...todoSourceRef(access.actor === "assistant" ? "todo.source.assistant" : "todo.source.manual"),
+    manually_entered: access.actor !== "assistant",
     title: access.actor === "assistant" ? "助理按你的要求创建" : "你手动记下", excerpt: "", reason: "", subject: null, open: null, added_at: at };
   if (!input?.length) return [manual];
   if (input.length > 20) throw invalid("来源最多 20 项");
   return input.map(source => {
-    if (!SOURCE_KINDS.includes(source.kind)) throw invalid("来源种类无效");
+    const { plugin_id } = source;
+    const label_ref = storedTextRefOf(source.label_ref, plugin_id);
+    if (!plugin_id?.trim() || !label_ref) throw invalid("来源插件或名称无效");
     const title = String(source.title ?? "").trim();
-    if (!title || exceedsCharacters(title, 200)) throw invalid("来源要有 1 到 200 字的名称");
+    if (!title) throw invalid("来源要有名称");
     const excerpt = String(source.excerpt ?? ""), reason = String(source.reason ?? "");
-    if (exceedsCharacters(excerpt, 2000) || exceedsCharacters(reason, 500)) throw invalid("依据最多 2000 字，形成原因最多 500 字");
     const subject = source.subject ? { kind: String(source.subject.kind), id: String(source.subject.id) } : null;
     if (subject && (!text(subject.kind, 80) || !text(subject.id, 200))) throw invalid("来源对象无效");
-    return { source_id: crypto.randomUUID(), kind: source.kind, title, excerpt, reason, subject, open: normalizeOpen(source.open), added_at: at };
+    return { source_id: crypto.randomUUID(), plugin_id, label_ref, manually_entered: false, title, excerpt, reason, subject, open: normalizeOpen(source.open), added_at: at };
   });
 }
 

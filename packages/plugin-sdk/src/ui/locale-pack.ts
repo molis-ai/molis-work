@@ -1,7 +1,7 @@
-import { LOCALE_TAG, TEXT_REF_LIMITS, UI_FILE_LIMITS, UI_FORMAT_VERSIONS, type UiFileResult, type UiLocalePack, type UiMessage } from "@molis-ai/molis-work-contracts/platform/ui";
+import { LOCALE_TAG, type UiFileResult, type UiLocalePack, type UiMessage } from "@molis-ai/molis-work-contracts/platform/ui";
 import { assertTextOwner, keyBelongsTo, keyOwnerProblem, PLATFORM_TEXT_OWNER, SHARED_OWNER, STABLE_KEY } from "./text-keys.js";
 import type { TextOwner } from "./text-owner.js";
-import { checkFormatVersion, childPath, finishFile, readObject, readStrictJson, type ProblemSink } from "./file-reader.js";
+import { childPath, finishFile, readObject, readStrictJson, type ProblemSink } from "./file-reader.js";
 import { isRecord } from "../json-value.js";
 import { localeChain } from "./text-lookup.js";
 
@@ -11,8 +11,10 @@ import { localeChain } from "./text-lookup.js";
 const PLURAL_FORMS = new Set(["zero", "one", "two", "few", "many", "other"]);
 const ARG_NAME = /^[A-Za-z_]\w*$/u;
 const BRACED = /\{([^{}]*)\}/gu;
-const MARKUP = /[<>&"']/u;
-const MARKUP_FIX = "换成 ’、“ ”、and、›，或者把这部分写成字符串参数";
+// C-05: reject tag openers in code-package copy. Renderers still escape the entire resolved string.
+const MARKUP = /<(?:\/?[a-z][\w:.-]*(?=[\s/>])|[!?])/i;
+const MARKUP_FIX = "请用纯文字描述，标记示例可作为字符串参数传入";
+const MARKUP_REASON = "界面文字里不许有 HTML 标记";
 
 export interface LocalePackOptions {
   /**
@@ -23,23 +25,21 @@ export interface LocalePackOptions {
   /** Which file, for the problems. */
   readonly file?: string;
   /**
-   * `true` only for a content pack, decided by its parsed `manifest.kind === "content"` and never by the language file. Everywhere else a word has to be
-   * free of `<`, `>`, `&`, `"`, `'`, which is what lets `${t()}` go straight into HTML. A content pack's words come from Skill frontmatter and from a
-   * person's own text, where `don't`, `<file>` and `R&D` are ordinary. They never reach `t`'s index, and `say` and `createTextReader` escape the whole text.
+   * Content-pack prose can include literal tag examples. The manifest determines the kind.
    */
   readonly contentPack?: boolean;
 }
 
 function textProblems(sink: ProblemSink, path: string, text: unknown, contentPack: boolean): void {
-  if (typeof text !== "string" || text === "" || text.length > TEXT_REF_LIMITS.literal) {
-    sink.add(path, "ui.locale_text", `文字必须是 1 到 ${TEXT_REF_LIMITS.literal} 个字符的字符串`, "改成一句不为空的文字");
+  if (typeof text !== "string" || text === "") {
+    sink.add(path, "ui.locale_text", `文字必须是非空字符串`, "改成一句不为空的文字");
     return;
   }
   for (const [, inner] of text.matchAll(BRACED)) {
     if (inner!.includes("|")) sink.add(path, "ui.locale_old_plural", `{${inner}} 是旧的单复数写法，语言文件不收`, `写成 { "plural_arg": "<参数名>", "forms": { "one": "…", "other": "…" } }，每种形式写整句`);
     else if (!ARG_NAME.test(inner!)) sink.add(path, "ui.locale_placeholder", `占位符 {${inner}} 不合规`, "参数名用英文字母、数字和下划线，以字母或下划线开头");
   }
-  if (!contentPack && MARKUP.test(text)) sink.add(path, "ui.locale_markup", "文字里不许有 <、>、&、\"、'：t 的结果要能直接拼进 HTML", MARKUP_FIX);
+  if (!contentPack && MARKUP.test(text)) sink.add(path, "ui.locale_markup", MARKUP_REASON, MARKUP_FIX);
 }
 
 function messageProblems(sink: ProblemSink, path: string, message: unknown, contentPack: boolean): void {
@@ -51,13 +51,13 @@ function messageProblems(sink: ProblemSink, path: string, message: unknown, cont
   if (plural === null) return;
   if (typeof plural.plural_arg !== "string" || !ARG_NAME.test(plural.plural_arg)) sink.add(childPath(path, "plural_arg"), "ui.locale_placeholder", "plural_arg 必须是参数名", "写这句话按哪个数字选形式，如 count");
   const forms = readObject(sink, plural.forms, childPath(path, "forms"), ["other"], [...PLURAL_FORMS].filter((form) => form !== "other"));
-  for (const [form, text] of Object.entries(forms ?? {})) textProblems(sink, childPath(childPath(path, "forms"), form), text, contentPack);
+  for (const [form, text] of Object.entries(forms ?? {})) if (PLURAL_FORMS.has(form)) textProblems(sink, childPath(childPath(path, "forms"), form), text, contentPack);
 }
 
 function keyProblems(sink: ProblemSink, path: string, key: string, words: TextOwner): void {
   const name = words.prefix;
-  if (key.length > TEXT_REF_LIMITS.key || !STABLE_KEY.test(key)) {
-    sink.add(path, "ui.locale_key", `键最长 ${TEXT_REF_LIMITS.key} 个字符，形状是 <主人>.<区域>.<名称>（小写，2～5 段）`, "按这个形状改");
+  if (!STABLE_KEY.test(key)) {
+    sink.add(path, "ui.locale_key", `键的形状是 <主人>.<区域>.<名称>（小写，2～5 段）`, "按这个形状改");
     return;
   }
   const prefix = key.split(".")[0];
@@ -65,8 +65,7 @@ function keyProblems(sink: ProblemSink, path: string, key: string, words: TextOw
 }
 
 function packFieldProblems(sink: ProblemSink, pack: Record<string, unknown>, owner: TextOwner): void {
-  checkFormatVersion(sink, pack, UI_FORMAT_VERSIONS.locale);
-  if (typeof pack.owner !== "string" || pack.owner === "" || pack.owner.length > TEXT_REF_LIMITS.owner) sink.add("$.owner", "ui.locale_owner", `owner 必须是 1 到 ${TEXT_REF_LIMITS.owner} 个字符的字符串`, "写 plugin_uuid，平台主人写它的名字");
+  if (typeof pack.owner !== "string" || pack.owner === "") sink.add("$.owner", "ui.locale_owner", `owner 必须是非空字符串`, "写 plugin_uuid，平台主人写它的名字");
   else if (pack.owner !== owner.owner) sink.add("$.owner", "ui.locale_owner", `owner 是 ${pack.owner.slice(0, 80)}，这份文件应是 ${owner.owner} 的`, `把 owner 改成 ${owner.owner}`);
   else {
     const problem = keyOwnerProblem(owner);
@@ -81,10 +80,10 @@ function packFieldProblems(sink: ProblemSink, pack: Record<string, unknown>, own
 export function parseLocalePack(source: string, options: LocalePackOptions): UiFileResult<UiLocalePack> {
   // Whose words these are comes from the caller, never from the file; an author without type checks learns that here, not from a property of undefined.
   assertTextOwner(options?.owner, "parseLocalePack options.owner");
-  const read = readStrictJson(source, options.file ?? "locale.json", UI_FILE_LIMITS.locale);
+  const read = readStrictJson(source, options.file ?? "locale.json", undefined);
   if (!read.ok) return read;
   const { sink, value } = read;
-  const pack = readObject(sink, value, "$", ["format_version", "owner", "locale", "messages"], ["direction", "revision"]);
+  const pack = readObject(sink, value, "$", ["owner", "locale", "messages"], ["format_version", "direction", "revision"]);
   if (pack === null) return finishFile(sink, value);
   packFieldProblems(sink, pack, options.owner);
   if (pack.messages !== undefined && !isRecord(pack.messages)) sink.add("$.messages", "ui.file_wrong_type", "messages 必须是对象", "写成 { \"<键>\": \"<文字>\" }");
@@ -126,7 +125,7 @@ export interface LocaleSetOptions {
 
 function messageSetProblems(message: UiMessage, locale: string, contentPack: boolean): ReadonlyArray<Pick<LocaleSetProblem, "code" | "reason" | "fix" | "blocking">> {
   const problems: Array<Pick<LocaleSetProblem, "code" | "reason" | "fix" | "blocking">> = [];
-  if (!contentPack && textsOf(message).some((text) => MARKUP.test(text))) problems.push({ code: "ui.locale_markup", reason: "文字里有 <、>、&、\"、'", fix: MARKUP_FIX, blocking: true });
+  if (!contentPack && textsOf(message).some(text => MARKUP.test(text))) problems.push({ code: "ui.locale_markup", reason: MARKUP_REASON, fix: MARKUP_FIX, blocking: true });
   if (typeof message === "string") return problems;
   const missing = new Intl.PluralRules(locale).resolvedOptions().pluralCategories.filter((form) => message.forms[form] === undefined);
   if (missing.length > 0) problems.push({ code: "ui.locale_plural_forms", reason: `${locale} 还缺 ${missing.join("、")} 这几种形式，缺的会用 other`, fix: "补上这几种形式", blocking: false });
@@ -164,7 +163,35 @@ export function inspectLocaleSet(packs: readonly UiLocalePack[], options: Locale
   return problems;
 }
 
-/** Which of the available languages answers a request: the tag, then its base inside its own language (zh-CN to zh), then `fallback`. */
-export function matchLocale(requested: string | null, available: readonly string[], fallback: string): string {
-  return (requested === null ? [] : localeChain(requested)).find((tag) => available.includes(tag)) ?? fallback;
+/** R8: HTTP Accept-Language weights (RFC 9110). A zero weight excludes the tag. */
+export function preferredHttpLanguages(header: string | null | undefined): string[] {
+  return (header ?? "").split(",").flatMap(part => {
+    const [tag, weight] = part.trim().toLowerCase().split(";");
+    const q = weight === undefined ? 1 : Number(weight.trim().replace(/^q=/u, ""));
+    return tag && q > 0 && q <= 1 ? [{ tag, q }] : [];
+  }).sort((a, b) => b.q - a.q).map(({ tag }) => tag);
+}
+
+/**
+ * The first answer `pick` gives for the requested tags in order, each tried as itself and then its bases inside its own language
+ * (zh-Hans-CN, zh-Hans, zh). `pick` sees each tag in lower case: language tags compare without case (BCP 47 §2.1.1), so `zh-cn` is `zh-CN`.
+ */
+export function firstLocaleMatch<T>(requested: readonly (string | null | undefined)[], pick: (tag: string) => T | undefined): T | undefined {
+  for (const value of requested) {
+    const tag = value?.trim().toLowerCase();
+    if (!tag) continue;
+    for (const candidate of localeChain(tag)) {
+      const found = pick(candidate);
+      if (found !== undefined) return found;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Which of the available languages answers a request: the tag, then its base inside its own language (zh-CN to zh), then `fallback`.
+ * Case does not matter; the answer is spelled as `available` spells it.
+ */
+export function matchLocale<T extends string, F = T>(requested: string | null | undefined, available: readonly T[], fallback: F): T | F {
+  return firstLocaleMatch([requested], tag => available.find(item => item.toLowerCase() === tag)) ?? fallback;
 }

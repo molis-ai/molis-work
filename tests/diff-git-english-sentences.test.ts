@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { compareChangeSet, compareRunChangeSet, DIFF_UI_CONTRIBUTION_ID, diffUiContribution, type DiffView } from "@molis-ai/molis-work-plugin-diff";
@@ -16,7 +15,7 @@ const primitives = (locale: "zh" | "en" | "ja") => ({ escape: escapeHtml, text: 
 const WS = { workspace_id: "ws-1", name: "项目" };
 const run = { scope: "run-frozen" as const, run_id: "run-1", applied: false, coverage: "text-reviews" as const,
   origin: { session_id: "s", runtime_session_id: "r", workspace_id: "w", workspace_name: "w" },
-  files: [{ path: "a.ts", kind: "modified" as const, added_lines: 1, removed_lines: 1, diff: "",
+  files: [{ path: "a.ts", kind: "modified" as const, added_lines: 1, removed_lines: 1,
     review: { review_id: "v", before_text: "a\n", after_text: "b\n", decision: "approved" as const, execution: "applied" as const } }] };
 const shown = (locale: "zh" | "en" | "ja", view: DiffView) => diffUiContribution.render({
   contribution_id: DIFF_UI_CONTRIBUTION_ID, surface: "comparison", model: { view, primitives: primitives(locale), sides: false },
@@ -85,9 +84,6 @@ test("VUX-40: Git renders original refusals and paths without reading them as ke
     }
   });
   assert.doesNotMatch(GIT_CLIENT_FACTORY_SCRIPT, /sayHostSentence|GIT_SENTENCE_TABLE/);
-  const browser = (file: string) => readFileSync(new URL(`../plugins/native/git/src/browser/${file}`, import.meta.url), "utf8");
-  for (const file of ["page.ts", "results.ts", "source.ts", "diff.ts", "list.ts", "conflicts.ts"]) assert.doesNotMatch(browser(file), /\.toLocaleString\(\)/, "dates follow the page's language, not the browser's default");
-  assert.match(browser("page.ts"), /when: \(value\) => format\.date\(value, "datetime-with-seconds"\)/u);
 });
 
 test("VUX-40: the Git surface's branch, upstream and status lines read in English; the upstream is fields the page says (⑧)", () => {
@@ -117,11 +113,10 @@ test("VUX-40: the Git surface's branch, upstream and status lines read in Englis
     assert.doesNotMatch(message, HAN, `the ${phase} sentence has an English one`);
     assert.notEqual(message, "This text cannot be shown right now", phase);
   }
-  // Both ways the page draws it — the rendered surface and the script's notice line — say it in English.
+  // The rendered surface says it in English.
   const model = { route_prefix: "", view: view("## main...origin/main [ahead 2, behind 1]"), commit_message: "", primitives: { ...primitives("en"), text: en } };
   const drawn = withPageText("en", ["git"], () => renderGitChanges(model)).replace(/<[^>]*>/g, " ");
   assert.match(drawn, /origin\/main: 2 ahead · 1 behind/);
-  assert.match(readFileSync(new URL("../plugins/native/git/src/browser/list.ts", import.meta.url), "utf8"), /\[view\.head, page\.U\(view\.upstream\), view\.message\]\.filter\(Boolean\)\.join\(" · "\)/u);
 });
 
 test("F-plugins-rest-w2-10: out-of-range changeIndex renders localized file-index notice across zh/en/ja without literal undefined", () => {

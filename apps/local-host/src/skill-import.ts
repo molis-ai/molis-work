@@ -1,21 +1,22 @@
 /**
  * Importing Skills from this machine (specs/skill-packs/contract-design.md §6, batch 08, 08-8): a local Agent's Skills folder, read by
  * Character import's scan (its roots, its link and size limits), made into one content package with the same packer as CLI
- * `pack-content`, signed by `plugins.local_packages.sign`, and installed by confirming its ordinary preview. The package is the copy made at
- * the preview; the folder changing afterwards changes nothing installed. Importing the same source again makes the next version of the
- * same plugin, each Skill's version counted up where its body, resources or 「给谁用」 changed (§4.3).
+ * `pack` uses for a Skill pack, and installed by confirming its ordinary preview. The package is the copy made at
+ * the preview; the folder changing afterwards changes nothing installed. Importing the same source again replaces the same plugin's
+ * content under the same UUID, each Skill's version counted up where its body, resources or 「给谁用」 changed (§4.3).
  *
  * Who a Skill is for (`applies_to`) is its SKILL.md's when it writes one, kept and never overridden; otherwise the person's, chosen at
  * the confirmation, the preview only pre-selecting it from the source (spec §9, 2026-11-08 用户定). The Host never fills it in itself.
  */
+import { SkillImportDirectories } from "./skill-import-directory.js";
+import { readWorkbenchText } from "./ui-error-words.js";
 import { externalTool } from '@molis-ai/molis-work-contracts/platform/external-tools';
 import { createHash, randomUUID } from 'node:crypto';
 import { lstatSync } from 'node:fs';
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionExecutionContext } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { CharacterImportRuntimeId, CharacterImportSkill } from '@molis-ai/molis-work-contracts/modules/characters';
-import type { PluginAgentBody } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { SkillAppliesTo } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
-import type { LocalPackageSignInput, LocalPackageSignResult } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
+import type { ContentPackageDraft } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { skillErrors, type SkillImportCandidate, type SkillImportConfirmRequest, type SkillImportConfirmResult, type SkillImportPreview, type SkillImportPreviewRequest,
   type SkillImportSource, type SkillScope } from '@molis-ai/molis-work-contracts/services/skills';
 import { contentPackageDraft, skillFromFolder, type FolderSkill } from '@molis-ai/molis-work-plugin-sdk';
@@ -24,7 +25,8 @@ import type { InstalledRelease } from './installed-release.js';
 import { builtinActiveSkillScenes, skillAudienceActive, skillSceneChoicesOf, type ActiveSkillScene } from './memory/memory-plugin-scene.js';
 import type { PluginInstallService } from './plugin-install-service.js';
 
-const PREVIEW_TTL_MS = 30 * 60 * 1000;
+/** At most this many unconfirmed import previews wait in memory at once (FIFO eviction, no wall-clock TTL under Decision 70). */
+const MAX_PREVIEWS = 32;
 /**
  * The 「给谁用」 an import pre-selects: `both`, from any source. Only a suggestion; the platform names no plugin scene, so a coding tool's
  * Skills folder no longer pre-selects Coding (BL-b44-coding-scene-enum).
@@ -35,16 +37,12 @@ export function suggestedAppliesTo(_source: SkillImportSource): SkillAppliesTo {
 
 export interface SkillImportPorts {
   /** The Skills one local Runtime's folders hold, read by Character import's scan, and the folder it was read from; `null` when there is none here. */
+  directories?: SkillImportDirectories;
   scan(runtime: CharacterImportRuntimeId): { root: string; skills: CharacterImportSkill[] } | null;
   /** The package of `pluginId` installed in the scope, as kept and checked again; the one an import of the same source upgrades. */
-  installed(pluginId: string, scope: SkillScope, projectId: string): Promise<NonNullable<InstalledRelease['packaged']> | undefined>;
-  publisherKeyId(): string | null;
-  readSealedPublisherKeyId(input: LocalPackageSignInput, caller: ActionExecutionContext): Promise<string | null>;
-  /** Verified releases retained by the Home, including uninstalled and other-project versions of this source. */
-  retained(pluginId: string, keyId: string): NonNullable<InstalledRelease['packaged']>[];
-  /** Every verified release retained for this source, whoever signed it: the versions the preview and the confirmation both count up from. */
+  installed(pluginId: string, scope: SkillScope, projectId: string): Promise<InstalledRelease['packaged'] | undefined>;
   retainedOf(pluginId: string): NonNullable<InstalledRelease['packaged']>[];
-  sign(input: LocalPackageSignInput, caller: ActionExecutionContext): Promise<LocalPackageSignResult>;
+  preview(input: ContentPackageDraft, who: { actor_id: string; project_id: string }, caller: ActionExecutionContext): Promise<{ preview_id: string }>;
   install: Pick<PluginInstallService, 'confirm'>;
   /** Active plugin scenes currently registered in the target scope; without it, built-in scenes only. */
   activeScenes?(scope: SkillScope, projectId: string, locale?: string): Promise<ReadonlyMap<string, ActiveSkillScene>>;
@@ -61,7 +59,7 @@ export function localSkillScan(userHome: string, env: NodeJS.ProcessEnv = proces
 interface Who { project_id: string; actor_id: string }
 /** A Skill the preview found importable: as read with the suggestion, and its folder's files, read again with the person's choice. */
 interface HeldSkill { read: FolderSkill; files: Map<string, Uint8Array> }
-interface Held { who: Who; plugin_id: string; name: string; skills: Map<string, HeldSkill>; expires: number }
+interface Held { who: Who; plugin_id: string; name: string; skills: Map<string, HeldSkill> }
 
 /** Which file of a Skill's folder is a script, as `skillFromFolder` places it. */
 const runsScripts = (skill: CharacterImportSkill) => skill.files.some(file => file.path.startsWith('scripts/'));
@@ -86,32 +84,21 @@ function folderSkill(skill: CharacterImportSkill, suggested: SkillAppliesTo): He
   }
 }
 
-/** What an installed version of a Skill is made of: its body, each resource's path and digest, and who it is for. */
-const contentKey = (body: string | Uint8Array | undefined, resources: ReadonlyArray<{ path: string; sha256: string }> = [], appliesTo: string | undefined, nativeOnly: string | undefined) =>
-  createHash('sha256').update(JSON.stringify([typeof body === 'string' ? body : body === undefined ? null : Buffer.from(body).toString('utf8'),
-    resources.map(item => [item.path, item.sha256]).sort(), appliesTo ?? null, nativeOnly ?? null])).digest('hex');
-
-/** The version an imported Skill takes: 1 when new, the installed one when nothing changed, one more when its body, resources or 「给谁用」 did. */
-function versionOf(skill: FolderSkill, installed: NonNullable<InstalledRelease['packaged']> | undefined): number {
-  const held = installed?.manifest.methods?.find(method => method.skill_id === skill.declaration.skill_id);
-  if (!held) return 1;
-  const body = (installed!.agentBodies as readonly PluginAgentBody[] | undefined)?.find(item => item.entry_id === held.skill_id)?.body;
-  const same = contentKey(body, held.resources, held.applies_to, held.native_only_reason) === contentKey(skill.files.get(skill.declaration.body!), skill.declaration.resources, skill.declaration.applies_to, skill.declaration.native_only_reason);
-  return same ? held.version : held.version + 1;
-}
-
 export class SkillImportService {
+  private readonly directories: SkillImportDirectories;
+  selectDirectory(who: Who, beforeEffect: () => Promise<void>, signal?: AbortSignal) { return this.directories.select(who, beforeEffect, signal); }
   private readonly held = new Map<string, Held>();
-  constructor(private readonly ports: SkillImportPorts, private readonly now: () => number = Date.now) {}
+  constructor(private readonly ports: SkillImportPorts) { this.directories = ports.directories ?? new SkillImportDirectories(); }
 
-  /** Reads the source and says what importing it would make, with the 「给谁用」 it pre-selects; installs nothing, signs nothing. */
+  /** Reads the source and says what importing it would make, with the 「给谁用」 it pre-selects; performs no writes. */
   async preview(input: SkillImportPreviewRequest, who: Who, locale?: string): Promise<SkillImportPreview> {
-    if (input.source.kind !== 'runtime') throw skillErrors.import_source_unavailable('暂不支持直接从项目文件夹导入技能，请从外部 AI 工具的技能文件夹导入');
-    const runtime = input.source.runtime_id, found = this.ports.scan(runtime);
-    if (!found) throw skillErrors.import_source_unavailable(`这台电脑上没有 ${externalTool(runtime).display_name} 的技能目录`);
+    const source = input.source;
+    const found = source.kind === "runtime" ? this.ports.scan(source.runtime_id) : this.directories.read(source.directory_id, who);
+    const sourceName = source.kind === "runtime" ? externalTool(source.runtime_id).display_name : readWorkbenchText("workbench.settings-skills.project-directory");
+    if (!found) throw skillErrors.import_source_unavailable(readWorkbenchText("workbench.settings-skills.no-skills-found-in-this-source"));
     // The source's kind and root name the plugin, so importing the same source again is its upgrade: its UUID is derived from them
     // (an RFC 9562 version 8 UUID over their SHA-256), not minted.
-    const plugin_id = sourcePluginUuid(createHash('sha256').update(`runtime\0${runtime}\0${found.root}`).digest('hex'));
+    const plugin_id = sourcePluginUuid(createHash('sha256').update(`${source.kind}\0${source.kind === "runtime" ? source.runtime_id : ""}\0${found.root}`).digest('hex'));
     const isPersonal = who.project_id === PERSONAL_SPACE_PROJECT_ID;
     const installed = (isPersonal ? undefined : await this.ports.installed(plugin_id, 'project', who.project_id)) ?? await this.ports.installed(plugin_id, 'home', who.project_id);
     const active = this.ports.activeScenes ? await this.ports.activeScenes(isPersonal ? 'home' : 'project', who.project_id, locale) : builtinActiveSkillScenes();
@@ -129,16 +116,14 @@ export class SkillImportService {
         change: installed?.manifest.methods?.some(method => method.skill_id === id) ? 'upgrade' : 'new' });
     }
     const preview_id = randomUUID();
-    this.held.set(preview_id, { who, plugin_id, name: `从 ${externalTool(runtime).display_name} 导入的技能`, skills, expires: this.now() + PREVIEW_TTL_MS });
-    // The same versions the confirmation counts up from, read without this Home's publisher metadata: a missing or unreadable
-    // publisher file is recovered at signing, so a preview that fell back to 「1.0.0」 here would name a version the install never takes.
-    const retained = this.ports.retainedOf(plugin_id);
-    return { preview_id, package: { plugin_id, version: nextVersion(retained), installed_version: installed?.manifest.version ?? null }, applies_to, candidates, scenes: skillSceneChoicesOf(active) };
+    if (this.held.size >= MAX_PREVIEWS) this.held.delete(this.held.keys().next().value!);
+    this.held.set(preview_id, { who, plugin_id, name: source.kind === "runtime" ? `从 ${sourceName} 导入的技能` : sourceName, skills });
+    return { preview_id, package: { plugin_id, installed: installed !== undefined && installed !== null }, applies_to, candidates, scenes: skillSceneChoicesOf(active) };
   }
 
   /**
-   * Makes the chosen Skills into one package, signs it with this Home's publisher identity and installs it in the scope through the
-   * install service's own preview and confirmation (pinning this Home's publisher the first time). A preview is used once, by the
+   * Makes the chosen Skills into one package and installs it in the scope through the
+   * install service's own preview and confirmation. A preview is used once, by the
    * person it was made for, in the project it was made in; a Skill it did not find importable is refused. A chosen Skill whose SKILL.md
    * writes no `applies_to` takes the person's choice and is refused without one; one that writes its own keeps it, and a choice for it is refused.
    */
@@ -147,8 +132,8 @@ export class SkillImportService {
       throw skillErrors.scope_mismatch('个人空间没有项目层，导入的技能请放到全局个人层（home）');
     }
     const held = this.held.get(input.preview_id);
-    if (!held || held.expires < this.now() || held.who.actor_id !== who.actor_id || held.who.project_id !== who.project_id) {
-      throw skillErrors.import_preview_unknown('这次导入预览不存在、已过期或不是你在这个项目里做的，请重新预览');
+    if (!held || held.who.actor_id !== who.actor_id || held.who.project_id !== who.project_id) {
+      throw skillErrors.import_preview_unknown('这次导入预览不存在、已用过或不是你在这个项目里做的，请重新预览');
     }
     this.held.delete(input.preview_id);
     const found = input.skill_ids.map(id => [id, held.skills.get(id) ?? (() => { throw skillErrors.import_skill_unknown(`${id} 不是这次预览里能导入的技能`); })()] as const);
@@ -169,34 +154,19 @@ export class SkillImportService {
       return selected;
     });
     const active = this.ports.activeScenes ? await this.ports.activeScenes(input.scope, who.project_id, caller.locale) : builtinActiveSkillScenes();
+    await caller.beforeEffect();
     for (const skill of chosen) {
       if (!skillAudienceActive(skill.declaration.applies_to, active)) {
         throw skillErrors.import_applies_to_invalid(`${skill.declaration.skill_id} 的给谁用（${skill.declaration.applies_to}）对应的场景当前不可用，请改选其他对象`);
       }
     }
-    const installed = await this.ports.installed(held.plugin_id, input.scope, who.project_id);
-    const packageFields = { plugin_uuid: held.plugin_id, name: held.name, scope: input.scope,
-      ...(installed ? { compatible_from: [installed.manifest.version] } : {}) };
-    const keyId = this.ports.publisherKeyId() ?? await this.ports.readSealedPublisherKeyId(
-      contentPackageDraft({ ...packageFields, version: nextVersion(installed ? [installed] : []), skills: chosen }), caller);
-    // The package version counts every retained release of this source, the same list the preview read: the key id is needed only for
-    // the per-Skill prior versions below (the releases it signed).
-    const retainedAll = this.ports.retainedOf(held.plugin_id), retained = keyId ? this.ports.retained(held.plugin_id, keyId) : [];
-    const skills = chosen.map(skill => {
-      const prior = retained.filter(pkg => pkg.manifest.methods?.some(method => method.skill_id === skill.declaration.skill_id))
-        .sort((a, b) => b.manifest.methods!.find(method => method.skill_id === skill.declaration.skill_id)!.version - a.manifest.methods!.find(method => method.skill_id === skill.declaration.skill_id)!.version)[0];
-      return { ...skill, declaration: { ...skill.declaration, version: versionOf(skill, prior) } };
-    });
-    const draft = contentPackageDraft({ ...packageFields, version: nextVersion(installed ? [...retainedAll, installed] : retainedAll), skills });
-    const { preview_id } = await this.ports.sign(draft, caller);
+    const packageFields = { plugin_uuid: held.plugin_id, name: held.name, scope: input.scope };
+    const draft = contentPackageDraft({ ...packageFields, skills: chosen });
+    const { preview_id } = await this.ports.preview(draft, who, caller);
     return this.ports.install.confirm({ preview_id, consent: true }, who, caller);
   }
 }
 
-/** The package version an import makes: the first, or the next major after the installed one. */
-function nextVersion(retained: NonNullable<InstalledRelease['packaged']>[]): string {
-  return `${Math.max(0, ...retained.map(pkg => Number(pkg.manifest.version.split('.')[0]))) + 1}.0.0`;
-}
 
 /** A plugin UUID derived from a SHA-256 in hex: version 8, standard variant, so the same source always names the same plugin. */
 function sourcePluginUuid(hex: string): string {

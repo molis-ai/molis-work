@@ -1,14 +1,9 @@
 import type { ArtifactReference } from "./artifact-reference.js";
-import type { ContractDescriptor } from "../platform/package.js";
+import { isUuid } from "../platform/uuid.js";
 import type { TextRef } from "../platform/ui-text.js";
 
-export const modulesArtifactsContract = {
-  contractId: "io.molis.work.module.artifacts.v1",
-  kind: "module",
-  schemaVersion: 1,
-  maturity: "partial",
-  ssot: "docs/modules/artifacts.md",
-} as const satisfies ContractDescriptor;
+/** Above this size a document names its original in the per-project store. */
+export const ARTIFACT_ORIGINAL_INLINE_MAX_BYTES = 6_000_000;
 
 export type ArtifactJsonValue =
   | null
@@ -24,11 +19,12 @@ export type ArtifactAvailability = "available" | "unavailable";
 export type ArtifactLifecycleState = "active" | "archived";
 
 export type { ArtifactReference } from "./artifact-reference.js";
+export { ARTIFACT_REFERENCE_SCHEMA } from "./artifact-reference.js";
 
 export const ARTIFACT_SUBJECT_KIND = "artifact";
 
 /** Imports a file into the caller's current project through its owner. */
-export const ARTIFACT_FILE_IMPORT_ACTION = { capability_id: "artifacts.import.file", version: 1, provider_id: "system.artifacts" } as const;
+export const ARTIFACT_FILE_IMPORT_ACTION = { capability_id: "artifacts.import.file", provider_id: "system.artifacts" } as const;
 
 /**
  * An imported file or document in the 成果库 (specs/artifact-positioning A3): its type, and its original file as imported
@@ -66,29 +62,19 @@ export function importedDocumentFile(artifact: Pick<FixedVersionRecord, "artifac
   return { filename: `${artifact.title}.${text ? "txt" : "md"}`, mime: `${text ? "text/plain" : "text/markdown"}; charset=utf-8`, text: payload.content };
 }
 
-/** A subject names one immutable version, including IDs containing path or version delimiters. */
+/** A subject names one immutable version: its UUID. */
 export function artifactSubjectId(reference: ArtifactReference): string {
-  if (typeof reference.artifact_id !== "string" || !reference.artifact_id.trim()
-    || !Number.isSafeInteger(reference.version) || reference.version < 1) {
-    throw new TypeError("Artifact subject requires an ID and an exact positive version");
-  }
-  return JSON.stringify([reference.artifact_id, reference.version]);
+  if (!isUuid(reference.version_uuid)) throw new TypeError("Artifact subject requires the version's UUID");
+  return reference.version_uuid;
 }
 
-/** Reject implicit latest references and noncanonical aliases of the same subject. */
+/** The version a subject id names, or null when it is not one version's UUID (there is no implicit "latest"). */
 export function parseArtifactSubjectId(subjectId: string): ArtifactReference | null {
-  try {
-    const value: unknown = JSON.parse(subjectId);
-    if (!Array.isArray(value) || value.length !== 2 || typeof value[0] !== "string" || !value[0].trim()
-      || !Number.isSafeInteger(value[1]) || value[1] < 1) return null;
-    const reference = { artifact_id: value[0], version: value[1] as number };
-    return artifactSubjectId(reference) === subjectId ? reference : null;
-  } catch { return null; }
+  return isUuid(subjectId) ? { version_uuid: subjectId } : null;
 }
 
 export interface ArtifactProducerIdentity {
   plugin_id: string;
-  plugin_version: string;
   binding_signature: string;
 }
 
@@ -121,11 +107,13 @@ export interface ArtifactIdentityRecord {
 
 /** The fields every immutable version has, in the 成果库 and in process items alike. */
 export interface FixedVersionRecord extends ArtifactReference {
+  /** The line the version is on (one work object, one import) and its number on it: shown and grouped by, never what names it. */
+  artifact_id: string;
+  version: number;
   project_id: string;
   artifact_type_id: string;
   schema_version: number;
   producer_plugin_id: string;
-  producer_plugin_version: string;
   producer_binding_signature: string;
   owner_actor_id: string;
   content_kind: ArtifactContentInput["kind"];
@@ -168,7 +156,14 @@ export interface ArtifactVersionRecord extends FixedVersionRecord {
 export type ProcessItemRecord = FixedVersionRecord;
 
 /** The fields every version is written with, in either store. */
-export interface RecordFixedVersionInput extends ArtifactReference {
+export interface RecordFixedVersionInput {
+  artifact_id: string;
+  version: number;
+  /**
+   * The UUID the version already has: required for a version its owner keeps (the owner's). Otherwise it is worked out from the line, the
+   * number and the content, so the same version has the same UUID on every device.
+   */
+  version_uuid?: string;
   project_id: string;
   /** Who produced this version (a person, a workflow, an Agent, an MCP client): provenance, kept as `created_by`. */
   actor_id: string;
@@ -248,6 +243,8 @@ export interface ArtifactConsumptionCompatibility {
 
 export interface FixedVersionQueryApi<R extends FixedVersionRecord> {
   getArtifactVersion(projectId: string, reference: ArtifactReference): R | null;
+  /** One version by its line and number on it: for the 成果库's own lists and for rows that still record a line (batch 111 transition). */
+  getLineVersion(projectId: string, artifactId: string, version: number): R | null;
   listArtifactVersions(projectId: string, artifactId: string): R[];
   latestArtifactVersion(projectId: string, artifactId: string): R | null;
   listArtifacts(projectId: string, query?: ArtifactListQuery): R[];
@@ -272,8 +269,23 @@ export interface FixedVersionCommandApi<R extends FixedVersionRecord, I extends 
   archiveVersion(input: ArchiveArtifactVersionInput): FixedVersionResult<R>;
 }
 
+/** What an owner answers about the versions it keeps itself (batch 111): all of them, or that it cannot be read now. */
+export type KeptVersionsAnswer =
+  | { readonly unavailable: true; readonly reason: string }
+  | { readonly versions: readonly import("../platform/plugin-fixed-versions.js").PluginFixedVersion[] };
+
+/** What one answer changed: versions listed, taken off, and left out because the library cannot list their record. */
+export interface KeptVersionsReconciled { readonly added: number; readonly removed: number; readonly skipped: number }
+
+/** The 成果库's index of versions their owners keep (batch 111): rebuilt from each owner, never replicated. */
+export interface KeptVersionIndexApi {
+  /** The owners whose kept versions this project indexes now. */
+  keptVersionOwners(projectId: string): string[];
+  reconcileOwnerVersions(projectId: string, owner: { plugin_id: string; binding_signature: string }, answer: KeptVersionsAnswer): KeptVersionsReconciled;
+}
+
 export type ArtifactsQueryApi = FixedVersionQueryApi<ArtifactVersionRecord>;
-export type ArtifactsCommandApi = FixedVersionCommandApi<ArtifactVersionRecord, RegisterArtifactVersionInput>;
+export type ArtifactsCommandApi = FixedVersionCommandApi<ArtifactVersionRecord, RegisterArtifactVersionInput> & KeptVersionIndexApi;
 
 export interface ArtifactsApplicationApi {
   query: ArtifactsQueryApi;

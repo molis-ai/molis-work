@@ -13,6 +13,11 @@ export interface HostEvaluationOwner {
 
 const owners = new Map<string, HostEvaluationOwner>();
 
+/** Whether a Host mounts the evaluation (BLIND-26): its own option, else the development switch `MOLIS_WORK_ENABLE_EVALUATION=1`. */
+export function evaluationEnabled(options: { readonly evaluation?: boolean }): boolean {
+  return options.evaluation ?? process.env.MOLIS_WORK_ENABLE_EVALUATION === "1";
+}
+
 export function evaluationForHome(
   homeDirectory: string,
   clientFor: (caller: ActionCallContext) => ActionClient,

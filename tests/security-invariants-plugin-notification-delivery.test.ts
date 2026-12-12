@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
@@ -28,13 +29,13 @@ test("RAC-1010: a notification receiver is one action's intake { accepts: [notif
     try { parsePluginManifest(manifest); return null; } catch (error) { return (error as ActionError).message; }
   };
   const receiving = (manifest: PluginManifest) => manifest.actions!.find(action => action.capability_id === "feed.notifications.receive")!;
-  const intake = (manifest: PluginManifest) => receiving(manifest).action.intake as Record<string, unknown>;
+  const intake = (manifest: PluginManifest) => receiving(manifest).action.intake as unknown as Record<string, unknown>;
   assert.equal(parse(() => {}), null);
   assert.deepEqual(intakeMaterial(receiving(feedManifest).action.intake, "notification"), { kind: "notification" });
-  assert.match(parse(manifest => Object.assign(manifest, { notifications: { receive: { capability_id: "feed.notifications.receive", version: 1 } } }))!, /notifications 不再在 Manifest 声明/u);
+  assert.match(parse(manifest => Object.assign(manifest, { notifications: { receive: { capability_id: "feed.notifications.receive" } } }))!, /"notifications"/u);
   const onto = (id: string) => (manifest: PluginManifest) => {
     const declared = intake(manifest);
-    delete receiving(manifest).action.intake;
+    delete (receiving(manifest).action as unknown as Record<string, unknown>).intake;
     Object.assign(manifest.actions!.find(action => action.capability_id === id)!.action, { intake: declared });
   };
   assert.match(parse(onto("feed.items.admission"))!, /收 notification：需要在分区里运行的写动作，受众只有 workflow/u, "a query");
@@ -42,10 +43,10 @@ test("RAC-1010: a notification receiver is one action's intake { accepts: [notif
   assert.match(parse(manifest => { intake(manifest).extra = true; })!, /的创建入口有不认识的字段/u);
   assert.match(parse(manifest => { intake(manifest).verb = "收下"; })!, /收平台送来的 notification，不写给人看的入口：verb/u);
   assert.match(parse(manifest => { intake(manifest).accepts = [{ kind: "notification", extra: 1 }]; })!, /材料 notification 形状无效/u);
-  assert.match(parse(manifest => { receiving(manifest).action.input_schema = { type: "object", properties: {} }; })!, /输入输出必须正好是平台给这种材料的形状/u);
+  assert.match(parse(manifest => { (receiving(manifest).action as unknown as Record<string, unknown>).input_schema = { type: "object", properties: {} }; })!, /输入输出必须正好是平台给这种材料的形状/u);
   assert.match(parse(manifest => {
     const second = structuredClone(receiving(manifest));
-    manifest.actions!.push({ ...second, capability_id: "feed.notifications.again", action: { ...second.action, intake: { ...second.action.intake!, intake_id: "notifications.again" } } });
+    (manifest.actions as unknown[]).push({ ...second, capability_id: "feed.notifications.again", action: { ...second.action, intake: { ...second.action.intake!, intake_id: "notifications.again" } } });
   })!, /一个插件只能声明一个/u);
   // The Manifest declares the action as the Runtime runs it: Feed's own permissions, then what the platform asks of it for writing the Inbox and judging.
   const declaredReceive = receiving(feedManifest).action.permissions;
@@ -68,7 +69,7 @@ test("RAC-1011: the queue keeps a notification until a receiver takes it, once, 
       if (mode === "broken") throw new ActionError("feed.rule_store_down", "down");
       received.push(delivery.key); return { item_id: "item-" + delivery.key, created: true };
     } };
-    const receiver = { plugin_id: "5b0fe0f1-76b9-4ee5-b620-7a996229f020", reference: { capability_id: "receiver.take", version: 1 }, permissions: ["feed:write"] };
+    const receiver = { plugin_id: "5b0fe0f1-76b9-4ee5-b620-7a996229f020", reference: { capability_id: "receiver.take" }, permissions: ["feed:write"] };
     const delivery = createNotificationDelivery({ project_id: "p", queue, client, receivers: () => [receiver], senderName: () => "Sender" });
     const first = queue.enqueue(row("one")), again = queue.enqueue(row("one"));
     assert.equal(first.created, true); assert.equal(again.created, false); assert.equal(first.notification_id, pluginNotificationId("install-1", "g1", "one"));
@@ -98,7 +99,7 @@ test("RAC-1012: a notification waits without a Feed in the project, and reaches 
   assert.deepEqual(await f.inbox(), [], "nothing is written into a Feed the project does not have");
 
   const withCatalog = f.host.configurePersonalPlanning(f.home, withMolisWorkProjectCatalog);
-  await withCatalog({ homeDirectory: f.home }, catalog => { catalog.addProjectPlugin({ project_id: f.project.project_id, plugin_id: "feed", actor_id: "test" }); });
+  await withCatalog({ homeDirectory: f.home }, catalog => { catalog.addProjectPlugin({ project_id: f.project.project_id, plugin_id: builtinPluginUuid("feed"), actor_id: "test" }); });
   await f.reopen();
   const reopened = await f.store();
   for (let attempt = 0; attempt < 100 && new PluginNotificationQueue(reopened.db).pending(f.project.project_id).length; attempt++) await new Promise(resolve => setTimeout(resolve, 50));
@@ -114,7 +115,7 @@ test("RAC-1013: only the platform's notification service can call a receiver", a
   const delivery: PluginNotificationDelivery = { notification_id: "n", sender_plugin_id: f.id, sender_name: "Forger", sender_install_id: "i", sender_generation: "g", key: "k",
     title: "Forged", summary: "", body: "Not from the platform", open_plugin_id: f.id, created_at: new Date().toISOString() };
   const permissions = [...feedNotificationActions.receive.action.permissions];
-  const reference = { capability_id: feedNotificationActions.receive.capability_id, version: feedNotificationActions.receive.version };
+  const reference = { capability_id: feedNotificationActions.receive.capability_id };
   for (const call of [
     { actor_id: "workflow-events", audience: "workflow" as const, principal: { kind: "workflow" as const, workflow_id: "workflow-events" } }, { actor_id: "web-user", audience: "workflow" as const, principal: { kind: "workflow" as const, workflow_id: "web-user" } },
     { actor_id: PLUGIN_NOTIFICATION_DELIVERY_ACTOR, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const } }, { actor_id: PLUGIN_NOTIFICATION_DELIVERY_ACTOR, audience: "agent" as const, principal: { kind: "assistant" as const } },
@@ -138,7 +139,7 @@ test("D0206 bounded queue drains all pages once, keeps failed rows, and retries 
       return { item_id: delivery.key, created: true };
     } };
     const delivery = createNotificationDelivery({ project_id: "p", queue, client, senderName: () => "Sender", receivers: () => [
-      { plugin_id: "bb81f027-47d9-46f1-94c3-f6373ae31141", reference: { capability_id: "receiver.take", version: 1 }, permissions: [] },
+      { plugin_id: "bb81f027-47d9-46f1-94c3-f6373ae31141", reference: { capability_id: "receiver.take" }, permissions: [] },
     ] });
     await delivery.flush(); assert.equal(received.size, 304); assert.equal(queue.pending("p").length, 1);
     failing = false; await delivery.flush(); assert.equal(received.size, 305); assert.equal(queue.pending("p").length, 0);
@@ -151,7 +152,7 @@ test("D0206 cancellation after receiver returns writes neither delivery nor fail
   database.exec(PLUGIN_NOTIFICATIONS_SCHEMA_SQL); queue.enqueue(row("cancelled"));
   try {
     const delivery = createNotificationDelivery({ project_id: "p", queue, signal: abort.signal, senderName: () => "Sender", receivers: () => [
-      { plugin_id: "bb81f027-47d9-46f1-94c3-f6373ae31141", reference: { capability_id: "receiver.take", version: 1 }, permissions: [] },
+      { plugin_id: "bb81f027-47d9-46f1-94c3-f6373ae31141", reference: { capability_id: "receiver.take" }, permissions: [] },
     ], client: { discoverOne: async () => undefined, discover: () => [], invoke: async () => { abort.abort(); return { item_id: "kept", created: true }; } } });
     await assert.rejects(delivery.flush(), { name: "AbortError" });
     const stored = database.prepare("SELECT delivered_at, attempts, last_error_code FROM plugin_notifications").get();

@@ -7,6 +7,11 @@ export function releaseProfile(name: string) {
   return configuration.profiles[name as ReleaseProfileName];
 }
 
+/** Plugin UUIDs a new project or personal space starts with under the given profile; a profile without the field gives none. */
+export function defaultProjectPluginUuids(profile: { readonly defaultProjectPlugins?: readonly string[] }): readonly string[] {
+  return profile.defaultProjectPlugins ?? [];
+}
+
 export const releaseApplication = configuration.application;
 export const releaseMacOS = configuration.macOS;
 export const releaseRuntime = configuration.runtime;

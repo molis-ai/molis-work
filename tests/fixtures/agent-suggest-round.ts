@@ -4,12 +4,14 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
+import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { sameProjectBoards } from "./board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./test-permissions.js";
 
-export const NOTES_WRITE: ActionView = { capability_id: "fixture.notes.write", version: 1, operation: "command",
+export const NOTES_WRITE: ActionView = { capability_id: "fixture.notes.write", operation: "command",
   provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, availability: { available: true },
   action: { title: "Save a note", description: "Store a note in the project", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [],
     input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
@@ -17,7 +19,7 @@ export const NOTES_WRITE: ActionView = { capability_id: "fixture.notes.write", v
 /** Discoverable by the same caller but not chosen for the round. */
 export const NOTES_DELETE: ActionView = { ...NOTES_WRITE, capability_id: "fixture.notes.delete",
   action: { ...NOTES_WRITE.action, title: "Delete every note", description: "Remove all notes" } };
-export const refOf = (view: ActionView): ExactActionReference => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
+export const refOf = (view: ActionView): ExactActionReference => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 
 export async function until<T>(read: () => T | Promise<T>): Promise<NonNullable<T>> {
   for (let i = 0; i < 400; i++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 20)); }
@@ -41,7 +43,7 @@ type Body = { tools?: Array<{ name: string; description: string; input_schema: {
 /** What the model does next, given the request it was sent; `undefined` closes the round with text. */
 export type Turn = (body: Body) => Response | undefined;
 
-export async function suggestRound(t: TestContext) {
+export async function suggestRound(t: TestContext, budgets: Partial<typeof DEFAULT_ASSISTANT_BUDGETS> = {}) {
   const home = await mkdtemp(join(tmpdir(), "molis-agent-suggest-"));
   const turns: Turn[] = [], requests: Body[] = [];
   const counts = { invoked: 0, checked: 0 };
@@ -51,8 +53,8 @@ export async function suggestRound(t: TestContext) {
     requests.push(body);
     return turns.shift()?.(body) ?? reply();
   });
-  const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "497bc819-6ee3-4b9b-aaf4-246fb8b36d15", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const make = () => createPrologueNodeAdapter({ budgets: { ...DEFAULT_ASSISTANT_BUDGETS, ...budgets }, permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "497bc819-6ee3-4b9b-aaf4-246fb8b36d15", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   let adapter = await make(); host.register(adapter);
   const owner = { project_id: "project", plugin_id: "caller", install_id: "i", actor_id: "user" }, directory = { canonical_path: home, realpath_verified: true };

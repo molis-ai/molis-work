@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
@@ -7,24 +8,30 @@ import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { HOST_PLUGIN_IDS, pluginInstallActions, withFunctionsService, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { MolisWorkServer } from "../apps/desktop/launchers/mcp/server.js";
-import { defineSettingsActions, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { defineSettingsActions, defineSubjectOffersAction, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { HOME_DOCK_SCENE_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
+import { INBOX_DISMISS_OPTION_ID, INBOX_DONE_OPTION_ID } from "@molis-ai/molis-work-plugin-inbox";
+import { judgmentRecommendationKeys, subjectOfferChoiceKey } from "@molis-ai/molis-work-kernel";
 import {
   defineArtifactPreviewAction, defineWorkflowContentActions, defineSubjectContextAction, definePlacementRelationAction, defineSearchEntriesAction, defineResumeSummaryAction,
   intakeMaterial, isPlacementRelationPart, isResumeSummaryAction,
   LOCAL_PERSON_ACTOR_ID, PLACEMENT_RELATION_ROLES, type ActionView, type ActionSceneView,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginDefinition, type PluginManifest, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { functionContextActions } from "@molis-ai/molis-work-module-judgment-rules";
+import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import { functionContextActions, ruleFunctionReference } from "@molis-ai/molis-work-module-judgment-rules";
 import { searchActions, type SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
 import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
-import { mac, person as sandboxPerson, ref } from "./fixtures/home-sandbox.js";
-import { NOTES_CLIENT, PACKAGE_ACTIONS, PACKAGE_CODE, fixturePublisher, newPublisher, packageMethod, signedPackage, withStage, type PackageFiles } from "./fixtures/code-package.js";
+import { sandboxTimeout, person as sandboxPerson, ref } from "./fixtures/home-sandbox.js";
+import { NOTES_CLIENT, PACKAGE_ACTIONS, PACKAGE_CODE, packageAuthor, packageMethod, codeBundle, withStage, type PackageFiles } from "./fixtures/code-package.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
 import { exerciseReview } from "./fixtures/signed-tool-review.js";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { projectInstallation } from "./fixtures/installed-package-host.js";
 
 // PEQ-05 (specs/plugin-equal-standing/contract-design.md §5): the repository's third-party sample uses only contracts and the plugin SDK, and
 // declares what the built-in plugins declare. The Host offers each to the person as it offers a built-in one, and MCP reads its resume summary.
@@ -45,10 +52,10 @@ function settingsInstallation(html: string) {
   return { manifest_digest: read("data-manifest-digest"), plugin_install_id: read("data-plugin-install-id"), installation_generation: read("data-installation-generation"), scope: read("data-plugin-scope") };
 }
 
-test("PEQ-05: the sample imports only contracts and the plugin SDK, and its Manifest passes the SDK's checks with every declaration", () => {
-  const source = readFileSync(new URL("index.mjs", SAMPLE), "utf8");
-  const imports = [...source.matchAll(/from\s+"([^"]+)"/gu)].map(match => match[1]!);
-  assert.deepEqual(imports.filter(name => !name.startsWith("@molis-ai/molis-work-plugin-sdk") && name !== "./manifest.json"), []);
+test("PEQ-05: the sample depends only on the plugin SDK, and its Manifest passes the SDK's checks with every declaration", () => {
+  const pkg = JSON.parse(readFileSync(new URL("package.json", SAMPLE), "utf8")) as Record<string, Record<string, string> | undefined>;
+  assert.deepEqual(Object.keys(pkg.dependencies ?? {}), ["@molis-ai/molis-work-plugin-sdk"], "what an outside author installs: the SDK, which brings the contracts");
+  for (const field of ["devDependencies", "peerDependencies", "optionalDependencies"]) assert.equal(pkg[field], undefined, field);
   const manifest = parsePluginManifest(JSON.parse(readFileSync(new URL("manifest.json", SAMPLE), "utf8")));
   const action = (name: string) => manifest.actions!.find(item => item.capability_id === id(name))!.action;
   assert.ok(manifest.settings_entries?.entries.some(entry => entry.key === "greeting"), "a settings section");
@@ -68,7 +75,7 @@ test("PEQ-05: in a project the sample's declarations are the person's to use, an
   const views = await home.host.inspectActions(person, project.reference);
   const own = views.filter(view => view.provider.plugin_id === PLUGIN && view.availability.available);
   const view = (name: string) => own.find(item => item.capability_id === id(name))!;
-  const call = async <O>(name: string, input: unknown) => await home.host.actionClient(project.reference).invoke(person, { capability_id: view(name).capability_id, version: view(name).version, provider_id: view(name).provider.provider_id }, input) as O;
+  const call = async <O>(name: string, input: unknown) => await home.host.actionClient(project.reference).invoke(person, { capability_id: view(name).capability_id, provider_id: view(name).provider.provider_id }, input) as O;
 
   // Workbench: what the person can start from nothing, and where 「挂到…」 can hang a thing, come from the sample's own declarations.
   const starts = own.filter(item => { const intake = item.action.intake; return intake && "start" in intake && intake.start && intakeMaterial(intake, "text") === undefined; });
@@ -86,7 +93,7 @@ test("PEQ-05: in a project the sample's declarations are the person's to use, an
   assert.deepEqual(bound, { targets: [note] });
   assert.deepEqual(await call("attach.list", { subject: doc }), { targets: [note] });
   assert.deepEqual(await call("attach.bind", { subject: doc, target: note, read: { title: "A document" } }), bound, "a repeated attach adds none");
-  assert.deepEqual(await call("attach.candidates", { subject: doc }), { targets: [{ subject: note, current: true }] });
+  assert.deepEqual(await call("attach.candidates", { subject: doc }), { items: [{ subject: note, current: true }], next_cursor: null });
   const settings = await call<{ values: { key: string; value: unknown; source: string }[] }>("settings.read", { keys: ["greeting"] });
   assert.deepEqual(settings.values.map(({ key, value, source }) => ({ key, value, source })), [{ key: "greeting", value: "Hello", source: "provider_default" }]);
   // The write behind a trusted decision is refused when the person's own call carries no decision.
@@ -94,20 +101,20 @@ test("PEQ-05: in a project the sample's declarations are the person's to use, an
 
   // MCP: the project connection gathers every resume summary in the directory, the sample's as its own section via MolisWorkServer.
   const runtime = "runtime:sample-standing";
-  await home.grant(runtime, project.project_id, [view("resume.summary")].map((item: ActionView) => ({ capability_id: item.capability_id, version: item.version })));
+  await home.grant(runtime, project.project_id, [view("resume.summary")].map((item: ActionView) => ({ capability_id: item.capability_id })));
   const mcp = await home.mcp(runtime, project.project_id);
   const discovered = await mcp.client.discover(mcp.caller);
   const summary = discovered.find(item => item.provider.plugin_id === PLUGIN && isResumeSummaryAction(item.action));
   assert.ok(summary, "the resume summary is in the Runtime's directory");
-  const answer = await mcp.client.invoke(mcp.caller, { capability_id: summary.capability_id, version: summary.version, provider_id: summary.provider.provider_id }, {});
+  const answer = await mcp.client.invoke(mcp.caller, { capability_id: summary.capability_id, provider_id: summary.provider.provider_id }, {});
   assert.equal((answer as { focus: { subject: { id: string } } | null }).focus?.subject.id, made.note.id);
 
   // P1-4: real MolisWorkServer context_resolve aggregates the sample plugin's resume.summary section.
   const runtimeContext = { runtime_id: "codex", stable_work_context_id: "sample-standing-ctx", host_declares_stable: true };
   await home.host.ensureWebCatalog(home.home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: home.home }, catalog => {
-    catalog.bindRuntimeContext({ context: runtimeContext, project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, user_confirmed: true });
+    catalog.bindRuntimeContext({ context: runtimeContext, project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID });
   });
-  await home.grant("runtime:codex", project.project_id, [view("resume.summary")].map((item: ActionView) => ({ capability_id: item.capability_id, version: item.version })));
+  await home.grant("runtime:codex", project.project_id, [view("resume.summary")].map((item: ActionView) => ({ capability_id: item.capability_id })));
   const runtimeServer = new MolisWorkServer("runtime", {
     databasePath: project.database_path, projectId: project.project_id, webBaseUrl: home.origin,
   }, {
@@ -123,13 +130,13 @@ test("PEQ-05: in a project the sample's declarations are the person's to use, an
   assert.equal(sampleSection.focus?.subject.id, made.note.id);
 
   // P1-4: full trusted decision flow (review_request -> review_decide) redeems notes.clear atomically in SQLite.
-  const management = new MolisWorkServer("management", { databasePath: project.database_path, projectId: project.project_id }, undefined, home.host);
+  const management = new MolisWorkServer("management", { databasePath: project.database_path, projectId: project.project_id, webBaseUrl: home.origin }, undefined, home.host);
   t.after(() => management.close());
   const clearView = view("notes.clear");
   const reviewRequest = JSON.parse(await management.callTool("molis_work_v1_review_request", {
     database_path: project.database_path,
     project_id: project.project_id,
-    action: { capability_id: clearView.capability_id, version: clearView.version, provider_id: clearView.provider.provider_id },
+    action: { capability_id: clearView.capability_id, provider_id: clearView.provider.provider_id },
     request_id: "clear-all",
   })) as ReviewRequest;
   assert.equal(reviewRequest.choices[0]?.id, "clear");
@@ -168,7 +175,7 @@ test("PEQ-05: in a project the sample's declarations are the person's to use, an
 
   await call("notes.create", {});
   const webReview = await home.web.post<ReviewRequest>(`/projects/${project.project_id}/api/project-approvals/request`, {
-    action: { capability_id: clearView.capability_id, version: clearView.version, provider_id: clearView.provider.provider_id },
+    action: { capability_id: clearView.capability_id, provider_id: clearView.provider.provider_id },
     request_id: "clear-via-web",
   });
   assert.equal(webReview.choices[0]?.id, "clear", "PEQ-05: sample trusted decision request served via Workbench HTTP");
@@ -210,8 +217,8 @@ export default {
       },
       'standing.artifact.save': (_caller, input) => context.services.artifacts.publish({ artifact_id: 'standing-card-' + input.word, version: 1,
         artifact_type_id: 'fe85fbce-81e7-4e64-8da6-59c6d6ce1ad0', schema_version: 1, title: 'Notebook record', media_type: 'application/json',
-        content: { kind: 'inline', payload: { special_topic: input.word } }, origin: { kind: 'pinned', subject: { kind: 'sandbox_card', id: 'card-1' }, revision: '1' } }).artifact.artifact_id,
-      'standing.artifact.preview': (_caller, input) => ({ subject: { kind: 'artifact', id: input.artifact.artifact_id }, revision: String(input.artifact.version),
+        content: { kind: 'inline', payload: { special_topic: input.word } }, origin: { kind: 'pinned', subject: { kind: 'sandbox_card', id: 'card-1' }, revision: '1' } }).artifact.version_uuid,
+      'standing.artifact.preview': (_caller, input) => ({ subject: { kind: 'artifact', id: input.artifact.version_uuid }, revision: String(input.artifact.version),
         title: input.artifact.title, media_type: 'text/plain', encoding: 'utf8', data: input.artifact.payload.special_topic, truncated: false }),
       'standing.settings.read': () => settingValues(readState()),
       'standing.settings.write': (_caller, input) => {
@@ -223,7 +230,12 @@ export default {
       'standing.cards.read': (_caller, input) => {
         const state = readState(), item = card(state, input.subject_id);
         return { subject: { kind: 'sandbox_card', id: item.id }, revision: String(state.revision),
-          title: item.title, content: item.body || item.title, truncated: false, open: { surface: PLUGIN, id: item.id } };
+          title: item.title, content: item.body || item.title, truncated: false, next_cursor: null, open: { surface: PLUGIN, id: item.id } };
+      },
+      'standing.cards.offers': (_caller, { subject }) => {
+        const item = card(readState(), subject.id);
+        return { offers: ['revise', 'keep'].map(offer_id => ({ offer_id, title: offer_id, action: { capability_id: 'standing.artifact.save' },
+          input: { word: item.title } })) };
       },
       ${JSON.stringify(STANDING_RECEIVE_STATION + ".content.receive")}: (_caller, input) => {
         const state = readState();
@@ -248,7 +260,7 @@ export default {
           title: 'Sandbox cards',
           focus: first ? { subject: { kind: 'sandbox_card', id: first.id }, title: first.title, next_hint: '', status_label: 'active', open: { surface: PLUGIN, id: first.id } } : null,
           next: [],
-          progress: { total: state.items.length, done: 0, items: state.items.map(item => ({ id: item.id, title: item.title, status: 'open', next_hint: 'Prepare sandbox card',
+          progress: { next_cursor: null, total: state.items.length, done: 0, items: state.items.map(item => ({ id: item.id, title: item.title, status: 'open', next_hint: 'Prepare sandbox card',
             pending_decision_count: 0, updated_at: '2026-11-20T12:00:00Z' })) },
         };
       },
@@ -266,7 +278,7 @@ export default {
       },
       'standing.attach.candidates': (_caller, input) => {
         const state = readState(), key = input.subject.kind + ':' + input.subject.id;
-        return { targets: state.items.map(item => ({ subject: { kind: 'sandbox_card', id: item.id }, current: item.bindings.includes(key) })) };
+        return { next_cursor: null, items: state.items.map(item => ({ subject: { kind: 'sandbox_card', id: item.id }, current: item.bindings.includes(key) })) };
       },
       'standing.attach.create': (_caller, input) => {
         const state = readState(), key = input.subject.kind + ':' + input.subject.id;
@@ -299,51 +311,53 @@ export default {
 };
 `;
 
-function signedStandingPackage(publisher = newPublisher()): PluginPackageBundle {
+function signedStandingPackage(publisher = packageAuthor()): PluginPackageBundle {
   const kind = { kind: "sandbox_card", title: "Sandbox card", glyph: "bookmark" };
   const common = { scope: "project", audiences: ["user", "agent", "workflow", "mcp"], subject_kinds: [] } as const;
   const recommendation = { status: { enum: ["ok", "needs_review"] }, suggested_behavior_ids: { type: "array", items: { enum: ["revise", "keep"] } } };
-  const content = { type: "object", properties: { content: { type: "string", minLength: 1, maxLength: 8000 } }, required: ["content"] };
-  const choose = { capability_id: standing("scene.choose"), version: 1, operation: "command", action: { ...common, title: "Choose an editorial step", description: "Ask the proofreading rule for the next step.",
+  const content = { type: "object", properties: { content: { type: "string", minLength: 1 } }, required: ["content"] };
+  const choose = { capability_id: standing("scene.choose"), operation: "command", action: { ...common, title: "Choose an editorial step", description: "Ask the proofreading rule for the next step.",
     kind: "operation", effect: "local_write", scheduling: "concurrent", permissions: ["scenes:use", "storage:private"], input_schema: content,
     output_schema: { type: "object", properties: recommendation, required: ["status", "suggested_behavior_ids"] } } };
-  const save = { capability_id: standing("artifact.save"), version: 1, operation: "command", action: { ...common, title: "Save a notebook card", description: "Keep the wording as a fixed notebook record.",
+  const save = { capability_id: standing("artifact.save"), operation: "command", action: { ...common, title: "Save a notebook card", description: "Keep the wording as a fixed notebook record.",
     kind: "operation", effect: "local_write", permissions: ["storage:private", "artifact:write"],
     input_schema: { type: "object", properties: { word: { type: "string" } }, required: ["word"] }, output_schema: { type: "string" },
     agent_scenario: { id: "editing", title: "Notebook editing", instructions: "Present the proposed wording before saving the card.",
       review: { kind: "accept-edit", title: "Accept the proposed wording", fields: [{ field: "word", label: "Proposed wording" }] } } } };
-  const preview = defineArtifactPreviewAction(standing("artifact.preview"), 1, "Notebook card", ["artifact:read"]);
-  const reader = defineSubjectContextAction(standing("cards.read"), 1, kind.kind, kind.title, ["storage:private"]);
+  const preview = defineArtifactPreviewAction(standing("artifact.preview"), "Notebook card", ["artifact:read"]);
+  const reader = defineSubjectContextAction(standing("cards.read"), kind.kind, kind.title, ["storage:private"]);
+  const offers = defineSubjectOffersAction(standing("cards.offers"), [kind.kind], "Editorial options", ["storage:private"],
+    ["revise", "keep"].map(offer_id => ({ offer_id, title: offer_id, action: { capability_id: save.capability_id } })));
   const { receive } = defineWorkflowContentActions({ id: STANDING_RECEIVE_STATION, title: "Card collection", icon: "bookmark", subject_kind: kind.kind, read_permissions: [], write_permissions: ["storage:private"] });
-  const search = defineSearchEntriesAction(standing("cards.search"), 1, [{ ...kind, surface: SIGNED_SANDBOX_ID }], "Cards", ["storage:private"]);
-  const resume = defineResumeSummaryAction(standing("resume.summary"), 1, [kind.kind], "Sandbox cards", ["storage:private"]);
-  const relations = PLACEMENT_RELATION_ROLES.map(role => definePlacementRelationAction("card", role, standing("attach." + role), 1, {
+  const search = defineSearchEntriesAction(standing("cards.search"), [{ ...kind, surface: SIGNED_SANDBOX_ID }], "Cards", ["storage:private"]);
+  const resume = defineResumeSummaryAction(standing("resume.summary"), [kind.kind], "Sandbox cards", ["storage:private"]);
+  const relations = PLACEMENT_RELATION_ROLES.map(role => definePlacementRelationAction("card", role, standing("attach." + role), {
     kinds: [], title: role, description: role, permissions: ["storage:private"],
     ...(role === "list" ? { target: { kind: kind.kind, noun: "Sandbox card" } } : {}),
   }));
   const settings = defineSettingsActions({ scope: "project",
-    read: { capability_id: standing("settings.read"), version: 1, title: "Read the greeting", description: "Read the greeting setting.", permissions: ["storage:private"] },
-    write: { capability_id: standing("settings.write"), version: 1, title: "Change the greeting", description: "Change the greeting setting.", permissions: ["storage:private"], effect: "local_write" } });
-  return signedPackage(publisher, (files: PackageFiles, manifest: PluginManifest) => {
+    read: { capability_id: standing("settings.read"), title: "Read the greeting", description: "Read the greeting setting.", permissions: ["storage:private"] },
+    write: { capability_id: standing("settings.write"), title: "Change the greeting", description: "Change the greeting setting.", permissions: ["storage:private"], effect: "local_write" } });
+  return codeBundle(publisher, (files: PackageFiles, manifest: PluginManifest) => {
     Object.assign(manifest, {
       name: "Signed Sandbox Standing",
       permissions: [
         { permission: "storage:private", reason: "Keep the cards" }, { permission: "scenes:use", reason: "Ask the proofreading rule" },
         { permission: "artifact:read", reason: "Preview notebook records" }, { permission: "artifact:write", reason: "Keep notebook records" },
       ],
-      actions: [choose, save, preview, reader, receive, search, resume, ...relations, settings.read, settings.write],
+      actions: [choose, save, preview, reader, offers, receive, search, resume, ...relations, settings.read, settings.write],
       action_scenes: [{ scene_id: STANDING_SCENE.scene_id, version: 1, title: STANDING_SCENE.title, description: "Choose an editorial next step",
         trigger: "When the writer requests a review", scope: "project", subject_kinds: [kind.kind], permissions: ["scenes:use"], configuration_permissions: ["storage:private"],
         input_schema: content, result_type: "molis.behavior-recommendation.v1", result_schema: { type: "object", properties: recommendation, required: ["status", "suggested_behavior_ids"] },
         recommendation_labels: { revise: "Revise the note", keep: "Keep the note" },
-        default_rule: { function_key: "standing_proofread", name: STANDING_SCENE.title, instructions: "Choose revise if the note needs corrections", subject_kinds: [kind.kind],
+        default_rule: { function_key: "standing_proofread", name: STANDING_SCENE.title, instructions: "Choose revise if the note needs corrections", subject_kinds: [kind.kind], joins: [HOME_DOCK_SCENE_ID],
           options: [{ key: "revise", description: "Revise the note" }, { key: "keep", description: "Keep the note" }] } }],
       artifacts: { produces: [{ artifact_type_id: "fe85fbce-81e7-4e64-8da6-59c6d6ce1ad0", schema_version: 1, title: "Notebook card",
-        preview: { capability_id: preview.capability_id, version: 1 }, searchable_fields: ["special_topic"] }], consumes: [] },
+        preview: { capability_id: preview.capability_id }, searchable_fields: ["special_topic"] }], consumes: [] },
       ui: { contributions: [], locales: { default: "en", available: ["en"], text_prefix: "sandbox-standing" } },
       settings_entries: {
         entries: [{ key: "greeting", title: { key: "sandbox-standing.greeting" }, summary: { key: "sandbox-standing.greeting-summary" }, layers: ["project"], schema: { type: "string", maxLength: 80 } }],
-        read: { capability_id: settings.read.capability_id, version: 1 }, write: { capability_id: settings.write.capability_id, version: 1 },
+        read: { capability_id: settings.read.capability_id }, write: { capability_id: settings.write.capability_id },
       },
       methods: [packageMethod("review-role", "Review notebook", "Review a fixed notebook card")],
     });
@@ -356,7 +370,111 @@ function signedStandingPackage(publisher = newPublisher()): PluginPackageBundle 
   }, { pluginId: SIGNED_SANDBOX_ID });
 }
 
-test("P1-1: signed third-party sandbox package gets settings_entries (Workbench UI), resume_summary (MCP) and placement_relation", { ...mac, timeout: 90_000 }, async t => {
+test("Home dock judges with the joins enabled in each project, across install and disable", sandboxTimeout, async t => {
+  const evaluations: { keys: string[]; hash: string }[] = [];
+  let duringEvaluation: (() => Promise<void>) | undefined;
+  const home = await openTestHome(t, { host: { functions: { credential: () => "fixture", provider: { async evaluate(_credential, record, content) {
+    assert.equal(record.primitive, "choice");
+    evaluations.push({ keys: record.criteria.map(option => option.key).sort(), hash: record.config_hash });
+    await duringEvaluation?.();
+    const choice = content.includes("Inbox in B") ? INBOX_DONE_OPTION_ID : "revise";
+    return { primitive: "choice", choice, noul: null, score: null, legend: null, probabilities: { [choice]: 1 }, confidence: null, model: record.model };
+  } } } } });
+  const plugins = ["feed", "inbox"].map(builtinPluginUuid);
+  const project = await home.createProject("Home dock A", plugins);
+  const other = await home.createProject("Home dock B", plugins);
+  const client = home.host.actionClient(project.reference), clientB = home.host.actionClient(other.reference);
+  const personB = await home.host.localPersonContext(other.reference);
+  const dock = () => withFunctionsService(home.home, service => service.getByKey(SYSTEM_HOME_DOCK_FUNCTION_KEY))!;
+  const binding = { function_key: SYSTEM_HOME_DOCK_FUNCTION_KEY };
+  await client.invoke(await home.host.localPersonContext(project.reference), { capability_id: "home.judgment.write" }, binding);
+  await clientB.invoke(personB, { capability_id: "home.judgment.write" }, binding);
+  const inboxId = await home.host.withProject(other.reference, ({ store, project_id }) => {
+    const source = createLocalFeedSourceService(store.db, project_id).register({ kind: "research_library", repository: "fixture/dock", research_source: "project-joins" }).source;
+    const feed = createLocalFeedApplication(store.db);
+    const item = feed.ingestItem({ source, externalId: "inbox-b", title: "Inbox in B", summary: "Review", body: "Check this item", occurredAt: new Date().toISOString(), attention: false }).item;
+    return attentionEntryKey(feed.ensureInboxEntryForFeedItem(project_id, item.item_id, "manual").entry);
+  });
+  const before = dock();
+  assert.ok(before.subject_kinds.includes("inbox_entry") && before.scene_map[INBOX_DONE_OPTION_ID]);
+  withFunctionsService(home.home, service => service.addSample(before.id, { input: "My saved example" }));
+
+  const inboxKeys = [INBOX_DONE_OPTION_ID, INBOX_DISMISS_OPTION_ID].sort();
+  const inboxTargets = inboxKeys.map(key => before.scene_map[key]!).sort();
+  const ruleRef = ruleFunctionReference(before);
+  const recommendations = (directory: ActionView[]) => {
+    const matches = directory.filter(view => view.capability_id === ruleRef.capability_id && view.provider.provider_id === ruleRef.provider_id);
+    assert.equal(matches.length, 1);
+    return judgmentRecommendationKeys(matches[0]!)?.sort();
+  };
+  const judgeInbox = async () => {
+    const { judgments } = await clientB.invoke(personB, { capability_id: "home.judgment.evaluate" },
+      { subjects: [{ kind: "inbox_entry", id: inboxId }] }) as { judgments: JudgmentRecord[] };
+    assert.deepEqual(evaluations.at(-1)?.keys, inboxKeys);
+    assert.equal(judgments[0]?.outcome, "ok");
+    assert.deepEqual(judgments[0]?.suggested_behavior_ids, [before.scene_map[INBOX_DONE_OPTION_ID]]);
+    assert.equal(judgments[0]?.function_config_hash, before.config_hash);
+  };
+  await judgeInbox();
+
+  const base = `/projects/${project.project_id}/api/plugin-trust`;
+  const { preview_id } = await home.web.post<{ preview_id: string }>(base + "/install/preview", { bundle: signedStandingPackage() });
+  await home.web.post(base + "/install/confirm", { preview_id, consent: true });
+  const joined = dock();
+  assert.ok(joined.subject_kinds.includes("sandbox_card"));
+  assert.ok(joined.primitive === "choice" && joined.criteria.some(option => option.key === "revise" && option.description === "Revise the note"));
+  const person = await home.host.localPersonContext(project.reference);
+  const source = (await client.discover(person)).find(view => view.capability_id === standing("cards.offers"));
+  assert.ok(source, "the installed package registered its offers");
+  const expected = subjectOfferChoiceKey({ capability_id: source.capability_id, provider_id: source.provider.provider_id },
+    { offer_id: "revise", title: "revise", action: { capability_id: standing("artifact.save") } });
+  const { judgments } = await client.invoke(person, { capability_id: "home.judgment.evaluate" },
+    { subjects: [{ kind: "sandbox_card", id: "card-1" }] }) as { judgments: JudgmentRecord[] };
+  assert.equal(judgments[0]?.outcome, "ok");
+  assert.deepEqual(judgments[0]?.suggested_behavior_ids, [expected]);
+
+  assert.deepEqual(evaluations.at(-1)?.keys, [...inboxKeys, "keep", "revise"].sort());
+  assert.equal(judgments[0]?.function_config_hash, evaluations.at(-1)?.hash);
+  await judgeInbox();
+  const joinedTargets = [...inboxTargets, expected, joined.scene_map.keep!].sort();
+  assert.deepEqual(recommendations(await client.discover(person)), joinedTargets);
+  const homePerson = await home.host.localPersonContext();
+  assert.deepEqual(recommendations(await home.host.homeActionClient().discover(homePerson)), joinedTargets);
+  assert.deepEqual(recommendations(await clientB.discover(personB)), inboxTargets);
+
+  const started = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+  duringEvaluation = () => { started.resolve(); return resume.promise; };
+  const inFlight = judgeInbox();
+  try {
+    await Promise.race([started.promise, inFlight]);
+    await home.web.post(base + "/installed/disable", { plugin_id: SIGNED_SANDBOX_ID });
+  } finally {
+    duringEvaluation = undefined;
+    resume.resolve();
+    await inFlight;
+  }
+  assert.deepEqual(recommendations(await client.discover(person)), inboxTargets);
+  assert.deepEqual(recommendations(await clientB.discover(personB)), inboxTargets);
+  await judgeInbox();
+  const after = dock();
+  assert.deepEqual(after.subject_kinds, before.subject_kinds);
+  assert.deepEqual(after.criteria, before.criteria);
+  assert.deepEqual(after.scene_map, before.scene_map);
+  assert.deepEqual(after.samples.map(sample => sample.input), ["My saved example"]);
+
+  const installation = async () => {
+    const overview = await home.web.get<{ plugins: ProjectPluginInstalledView[] }>(base + "/overview");
+    return overview.plugins.find(row => row.plugin_id === SIGNED_SANDBOX_ID)!;
+  };
+  await home.web.post(base + "/installed/enable", { plugin_id: SIGNED_SANDBOX_ID, expected_installation: projectInstallation(await installation()) });
+  assert.equal(dock().scene_map.revise, expected);
+  await home.web.post(base + "/installed/uninstall", { plugin_id: SIGNED_SANDBOX_ID, keep_data: true, target: (await installation()).uninstall_target });
+  assert.deepEqual(dock().criteria, before.criteria);
+  assert.deepEqual(dock().subject_kinds, before.subject_kinds);
+  assert.deepEqual(dock().scene_map, before.scene_map);
+});
+
+test("P1-1: signed third-party sandbox package gets settings_entries (Workbench UI), resume_summary (MCP) and placement_relation", { ...sandboxTimeout, timeout: 90_000 }, async t => {
   const sendTitle = "Notebook delivery", sendBody = "Content delivered from the open card";
   const home = await openTestHome(t, { host: { functions: { env: { TYPESAFE_API_KEY: "fixture-only" }, provider: { async evaluate(_credential, record) {
     return { primitive: record.primitive, choice: "revise", noul: null, score: null, legend: null, probabilities: {}, confidence: null, model: record.model };
@@ -367,12 +485,12 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
   await home.host.ensureWebCatalog(home.home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: home.home }, catalog =>
     catalog.commit(() => catalog.changeDirectories({
       project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID,
-      change: { kind: "set_output", target: { workspace_path: folder } },
+      change: { kind: "set_default", target: { workspace_path: folder } },
       expected_revision: catalog.projectDirectories(project.project_id).revision,
     })),
   );
 
-  const publisher = fixturePublisher("PSD-03");
+  const publisher = packageAuthor("PSD-03");
   const projectClient = home.host.actionClient(project.reference);
   const installCaller = { ...sandboxPerson(), project_id: project.project_id };
   const preview = await projectClient.invoke(installCaller, ref(pluginInstallActions.preview), { bundle: signedStandingPackage(publisher) }) as { preview_id: string };
@@ -395,22 +513,34 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
   await projectClient.invoke(person, functionContextActions.configure, { id: rule.id, scene_id: target.scene_id, scene_version: target.scene_version,
     provider_id: target.provider_id, binding_id: target.binding_id, expected_revision: target.revision, enabled: true });
   const choose = byId("scene.choose");
-  const judged = await projectClient.invoke(person, { capability_id: choose.capability_id, version: choose.version, provider_id: choose.provider.provider_id }, { content: "Please proofread" });
+  const judged = await projectClient.invoke(person, { capability_id: choose.capability_id, provider_id: choose.provider.provider_id }, { content: "Please proofread" });
   assert.deepEqual((judged as { suggested_behavior_ids: string[] }).suggested_behavior_ids, ["revise"]);
 
   const findRecord = () => projectClient.invoke(person, searchActions.query, { query: "mineralogyonereview" }) as Promise<SearchQueryResponse>;
-  assert.ok(!JSON.stringify(await findRecord()).includes("standing-card-mineralogyonereview"));
+  const record = () => home.host.withProject(project.reference, runtime =>
+    runtime.artifacts.query.listArtifactVersions(project.project_id, "standing-card-mineralogyonereview"));
+  assert.deepEqual(await record(), []);
+  const before = await findRecord();
   const writer = byId("artifact.save");
   const chrome = locateTestChrome(); assert.ok(chrome, "dedicated test browser");
   const browser = await ChromeHarness.start(home.home, { executable: chrome }); assert.ok(browser);
   try {
     await exerciseReview(t, home, project.reference, writer, { word: "mineralogyonereview" }, browser);
-    assert.ok(JSON.stringify(await findRecord()).includes("standing-card-mineralogyonereview"), "PSD-03 M12: system search found the immutable output by the producer's payload field");
+    const saved = await record();
+    assert.equal(saved.length, 1);
+    const version = saved[0]!;
+    assert.deepEqual(version.payload, { special_topic: "mineralogyonereview" });
+    const match = (result: SearchQueryResponse) => result.hits.find(hit => hit.subject.kind === "artifact" && hit.subject.id === version.version_uuid);
+    assert.equal(match(before), undefined);
+    const found = match(await findRecord());
+    assert.ok(found, "PSD-03 M12: system search found the immutable output by the producer's payload field");
+    assert.equal(found.locator.field, "summary");
+    assert.equal(found.open?.id, `/artifacts/versions/${version.version_uuid}`);
     const receive = "/projects/" + project.project_id + "/api/mainline/receive";
     const targets = await home.web.post<{ targets: Array<{ station: string; title: string }> }>(receive + "/targets", {});
     const station = targets.targets.find(target => target.title === "Card collection");
     assert.ok(station);
-    await addProjectPlugin(home.web, project.project_id, "feed");
+    await addProjectPlugin(home.web, project.project_id, builtinPluginUuid("feed"));
     const feedItem = await home.host.withProject(project.reference, ({ store }: { store: LocalProjectDatabase }) => {
       const source = createLocalFeedSourceService(store.db, project.project_id).register({ kind: "web_query", query: "Notebook" }).source;
       return createLocalFeedApplication(store.db).ingestItem({ source, externalId: "notebook-delivery", title: sendTitle,
@@ -432,11 +562,11 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
     await page.click(receiver);
     await page.wait("document.querySelector(" + JSON.stringify(menuButton) + ")?.textContent.includes('Card collection')");
     const search = byId("cards.search");
-    const directory = await projectClient.invoke(person, { capability_id: search.capability_id, version: search.version, provider_id: search.provider.provider_id }, { cursor: null, limit: 40 }) as { entries: Array<{ title: string; subject: { id: string } }> };
+    const directory = await projectClient.invoke(person, { capability_id: search.capability_id, provider_id: search.provider.provider_id }, { cursor: null, limit: 40 }) as { entries: Array<{ title: string; subject: { id: string } }> };
     const delivered = directory.entries.find(item => item.title === sendTitle);
     assert.ok(delivered);
     const reader = byId("cards.read");
-    const persisted = await projectClient.invoke(person, { capability_id: reader.capability_id, version: reader.version, provider_id: reader.provider.provider_id }, { subject_id: delivered.subject.id }) as { content: string };
+    const persisted = await projectClient.invoke(person, { capability_id: reader.capability_id, provider_id: reader.provider.provider_id }, { subject_id: delivered.subject.id }) as { content: string };
     assert.deepEqual(persisted.content.split("\n").slice(0, 2), [sendTitle, sendBody], "PSD-03 M4: clicking the signed recipient delivers the content to its owner");
   } finally { await browser.close(); }
   const kinds = await home.web.get<{ kinds: Record<string, string>; glyphs: Record<string, string> }>(`/projects/${project.project_id}/api/assistant/surface-kinds`);
@@ -451,11 +581,11 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
   for (const role of PLACEMENT_RELATION_ROLES) {
     assert.ok(views.some(item => item.action.placement_relation?.relation === "card" && item.action.placement_relation.role === role), `sandbox placement_relation ${role}`);
   }
-  const relation = async (id: string, args: unknown) => { const view = byId(id); return projectClient.invoke(person, { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, args); };
+  const relation = async (id: string, args: unknown) => { const view = byId(id); return projectClient.invoke(person, { capability_id: view.capability_id, provider_id: view.provider.provider_id }, args); };
   const subject = { kind: "page", id: "doc-sbx" }, targetCard = { kind: "sandbox_card", id: "card-1" };
   const targetCandidate = async () => {
-    const { targets } = await relation("attach.candidates", { subject }) as { targets: Array<{ subject: { kind: string; id: string }; current: boolean }> };
-    return targets.find(row => row.subject.kind === targetCard.kind && row.subject.id === targetCard.id);
+    const { items } = await relation("attach.candidates", { subject }) as { items: Array<{ subject: { kind: string; id: string }; current: boolean }> };
+    return items.find(row => row.subject.kind === targetCard.kind && row.subject.id === targetCard.id);
   };
   assert.deepEqual(await targetCandidate(), { subject: targetCard, current: false });
   assert.deepEqual(await relation("attach.list", { subject }), { targets: [] });
@@ -476,7 +606,7 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
   const settingsHtml = await settingsBefore.text();
   assert.match(settingsHtml, /Welcome/);
   const settingsReader = byId("settings.read");
-  const actual = await projectClient.invoke(person, { capability_id: settingsReader.capability_id, version: settingsReader.version, provider_id: settingsReader.provider.provider_id },
+  const actual = await projectClient.invoke(person, { capability_id: settingsReader.capability_id, provider_id: settingsReader.provider.provider_id },
     { keys: ["greeting"] }) as { values: { key: string; revision: string }[] };
   const greeting = actual.values.find(entry => entry.key === "greeting");
   assert.ok(greeting);
@@ -495,16 +625,16 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
   assert.ok(destination);
   const receipt = await home.web.post<{ object: { id: string } }>(menu, { station: destination.station, source: { kind: "sandbox_card", id: "card-1" }, title: "Delivered", text: "Body from the Workbench" });
   const ownerRead = byId("cards.read");
-  const delivered = await projectClient.invoke(person, { capability_id: ownerRead.capability_id, version: ownerRead.version, provider_id: ownerRead.provider.provider_id }, { subject_id: receipt.object.id }) as { content: string };
+  const delivered = await projectClient.invoke(person, { capability_id: ownerRead.capability_id, provider_id: ownerRead.provider.provider_id }, { subject_id: receipt.object.id }) as { content: string };
   assert.equal(delivered.content, "Body from the Workbench");
 
   // 3. resume_summary: aggregated by real MolisWorkServer context_resolve.
   const runtimeContext = { runtime_id: "codex", stable_work_context_id: "sbx-standing-ctx", host_declares_stable: true };
   await home.host.ensureWebCatalog(home.home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: home.home }, catalog => {
-    catalog.bindRuntimeContext({ context: runtimeContext, project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, user_confirmed: true });
+    catalog.bindRuntimeContext({ context: runtimeContext, project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID });
   });
   const resumeView = byId("resume.summary");
-  await home.grant("runtime:codex", project.project_id, [{ capability_id: resumeView.capability_id, version: resumeView.version }]);
+  await home.grant("runtime:codex", project.project_id, [{ capability_id: resumeView.capability_id }]);
   const runtimeServer = new MolisWorkServer("runtime", {
     databasePath: project.database_path, projectId: project.project_id, webBaseUrl: home.origin,
   }, { homeDirectory: home.home, runtimeContext }, home.host);
@@ -516,15 +646,15 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
 
   const installed = "/projects/" + project.project_id + "/api/plugin-trust";
   const projectActions = async () => {
-    const available: ActionView[] = await projectClient.discover(person);
+    const available: readonly ActionView[] = await projectClient.discover(person);
     return available.filter(item => item.provider.plugin_id === SIGNED_SANDBOX_ID);
   };
   await home.web.post(installed + "/installed/disable", { plugin_id: SIGNED_SANDBOX_ID });
   assert.ok(!(await projectActions()).some(item => item.capability_id === standing("artifact.save")));
   const disabled = (await home.web.get<{ plugins: import("@molis-ai/molis-work-contracts/platform/plugin-trust").ProjectPluginInstalledView[] }>(installed + "/overview")).plugins.find(row => row.plugin_id === SIGNED_SANDBOX_ID)!;
-  const { install_id, installation_generation, version, manifest_digest } = disabled;
+  const { install_id, installation_generation, manifest_digest } = disabled;
   await home.web.post(installed + "/installed/enable", { plugin_id: SIGNED_SANDBOX_ID,
-    expected_installation: { scope: "project", install_id, installation_generation, version, manifest_digest } });
+    expected_installation: { scope: "project", install_id, installation_generation, manifest_digest } });
   assert.ok((await projectActions()).some(item => item.capability_id === standing("artifact.save")));
 
 });
@@ -532,11 +662,11 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
 // 44C-3 (PSD-03, PSD-04a; BL-b44-psd03-sample-plugin): a third-party package under its own UUID and a plugin studio package under
 // its build id (a UUID too, batch 113 W1-c) are each installed from the real entry (the install preview, then the person's confirm), and each opens its own page in
 // the workbench frame and answers a call from it, through the same routes a built-in plugin's page uses. Neither id is the Host's.
-test("44C-3 PSD-03 PSD-04a a signed third-party package installs from the real entry, opens its page and answers its calls", { ...mac, timeout: 120_000 }, async t => {
+test("44C-3 PSD-03 PSD-04a a signed third-party package installs from the real entry, opens its page and answers its calls", { ...sandboxTimeout, timeout: 120_000 }, async t => {
   const f = await serveHomeRuntime(t), project = await f.project("Third-party standing");
   const prefix = "/projects/" + project.project_id, client = f.host.actionClient(project.reference), caller = { ...sandboxPerson(), project_id: project.project_id };
-  const publisher = fixturePublisher("PSD-04a");
-  const ordinary = signedPackage(publisher, (files, manifest) => { withStage(files, manifest); files[PLUGIN_PACKAGE_FILES.client] = NOTES_CLIENT; });
+  const publisher = packageAuthor("PSD-04a");
+  const ordinary = codeBundle(publisher, (files, manifest) => { withStage(files, manifest); files[PLUGIN_PACKAGE_FILES.client] = NOTES_CLIENT; });
   for (const bundle of [ordinary]) {
     const pluginId = bundle.payload.manifest.plugin_uuid;
     assert.ok(!HOST_PLUGIN_IDS.has(pluginId), `${pluginId} is not a UUID the Host's build ships`);
@@ -549,7 +679,7 @@ test("44C-3 PSD-03 PSD-04a a signed third-party package installs from the real e
     assert.ok(pageId, `${pluginId}: the page is the package's own installed frame`);
     assert.ok(html.includes('"mode":"code"'), `${pluginId}: the page is the code package's own page`);
     const call = await f.request(prefix + "/api/host/plugin-page-actions", { method: "POST",
-      body: { reference: { capability_id: PACKAGE_ACTIONS.list, version: 1 }, input: {} }, headers: { "x-molis-plugin-page": pageId } });
+      body: { reference: { capability_id: PACKAGE_ACTIONS.list }, input: {} }, headers: { "x-molis-plugin-page": pageId } });
     assert.equal(call.status, 200, `${pluginId}: its page's action call answers, not 404: ${await call.clone().text()}`);
     assert.deepEqual(await call.json(), [], `${pluginId}: the call's answer is the action's result`);
     const views = (await client.discover(caller)).filter(view => view.provider.plugin_id === pluginId);
@@ -562,9 +692,9 @@ function partitionSettingsPackage() {
   const pluginId = "c12e38b9-1e8a-468f-8803-e192fc65db15", key = "greeting", title = "Shared settings";
   const example = { values: [{ key, value: "Hello", state: "ok", source: "project", revision: "1" }] };
   const settings = defineSettingsActions({ scope: "project",
-    read: { capability_id: "fixture.settings.read", version: 1, title: "Read settings", description: "Read the greeting", permissions: ["storage:private"] },
-    write: { capability_id: "fixture.settings.write", version: 1, title: "Save settings", description: "Save the greeting", permissions: ["storage:private"], effect: "local_write" } });
-  return signedPackage(fixturePublisher("partition-settings"), (files, manifest) => {
+    read: { capability_id: "fixture.settings.read", title: "Read settings", description: "Read the greeting", permissions: ["storage:private"] },
+    write: { capability_id: "fixture.settings.write", title: "Save settings", description: "Save the greeting", permissions: ["storage:private"], effect: "local_write" } });
+  return codeBundle(packageAuthor("partition-settings"), (files, manifest) => {
     files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: pluginId, locale: "en", messages: { "settings.title": title } });
     files["index.mjs"] = PACKAGE_CODE.replace("return { kind: \"app\", views: [], actions: [", `const initial = ${JSON.stringify(example)};
     const get = () => JSON.parse(storage.get("setting") ?? JSON.stringify(initial));
@@ -579,14 +709,14 @@ function partitionSettingsPackage() {
     Object.assign(manifest, { name: title, actions: [...manifest.actions ?? [], settings.read, settings.write],
       ui: { contributions: [], locales: { default: "en", available: ["en"], text_prefix: "settings" } },
       settings_entries: { entries: [{ key, title: { key: "settings.title" }, layers: ["project"], schema: { type: "string", maxLength: 80 } }],
-        read: { capability_id: settings.read.capability_id, version: 1 }, write: { capability_id: settings.write.capability_id, version: 1 } } });
+        read: { capability_id: settings.read.capability_id }, write: { capability_id: settings.write.capability_id } } });
   }, { pluginId });
 }
 
 // 44C-01/02 PSD-04 (batch 109-3): two publishers can no longer hold the same plugin id side by side (one installation per plugin in a Home), so
 // what the same-id case proved, settings that one place writes never showing in another, now holds between partitions: one installation runs
 // in two projects, and each project's settings page reads and writes that project's own values, with its own revision, across a restart.
-test("44C-01/02 PSD-04 one installation's settings and data stay with each partition it runs in", { ...mac, timeout: 180_000 }, async t => {
+test("44C-01/02 PSD-04 one installation's settings and data stay with each partition it runs in", { ...sandboxTimeout, timeout: 180_000 }, async t => {
   let f = await serveHomeRuntime(t);
   const projects = [await f.project("Settings in A"), await f.project("Settings in B")], pluginId = "c12e38b9-1e8a-468f-8803-e192fc65db15", bundle = partitionSettingsPackage();
   for (const project of projects) {
@@ -621,7 +751,7 @@ test("44C-01/02 PSD-04 one installation's settings and data stay with each parti
     const project = projects[index]!, client = f.host.actionClient(project.reference), owner = await f.host.localPersonContext(project.reference);
     const views = (await client.discover(owner)).filter(view => view.provider.plugin_id === pluginId);
     const call = (operation: string, input: unknown) => { const view = views.find(row => row.capability_id === "fixture." + operation); assert.ok(view, operation);
-      return client.invoke(owner, { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, input); };
+      return client.invoke(owner, { capability_id: view.capability_id, provider_id: view.provider.provider_id }, input); };
     if (add) await call("notes.add", { text: add });
     return (await call("notes.list", {}) as { text: string }[]).map(row => row.text);
   };

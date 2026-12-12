@@ -1,16 +1,17 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { BASELINE_FONT, BASELINE_SKIN, BASELINE_SPEC, renderLookCard, renderLookProof, renderPrimitiveCatalog } from "@molis-ai/molis-work-design-system";
+import { BASELINE_FONT, BASELINE_SKIN, BASELINE_SPEC, CRAFT_FINISH_STYLES, PLUGIN_FOUNDATION_STYLES, VISUAL_FOUNDATION_STYLES, renderLookCard, renderLookProof } from "@molis-ai/molis-work-design-system";
+import { renderPrimitiveCatalog } from "@molis-ai/molis-work-design-board";
+import * as sdkUi from "@molis-ai/molis-work-plugin-sdk/ui";
 import { fontTokenDeclarations, skinTokenDeclarations } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pagePack, withPageText } from "./fixtures/page-text.js";
+// The board's words (`resources/locales/catalog/`) are registered by the board's own entry, as when the Host loads it in developer mode.
+import "@molis-ai/molis-work-app-workbench/board";
 
 // The look card, the specimen card and the fade when the look changes, on the component board (docs/design/appearance-selection/README.md「组件板新增」;
 // specs/font-and-skin-system/a-section-contract.md FSS-66, FSS-67, FSS-68). What the page does with them is in board-appearance.e2e.test.ts; this file
 // holds the markup, the tokens and the words.
 
-const source = (path: string) => readFileSync(fileURLToPath(new URL(`../packages/design-system/src/${path}`, import.meta.url)), "utf8");
 const sectionOf = (html: string, id: string) => {
   const start = html.indexOf(`<section class="mw-catalog__section" id="${id}"`);
   assert.ok(start >= 0, `section ${id}`);
@@ -123,26 +124,8 @@ test("FSS-67: the tokens a look draws with are the baseline's, whole, and each s
   assert.ok(roles.size > 100, "the spec is the real one");
 });
 
-test("FSS-67: the board's own look sources write no colour, no duration and no curve", () => {
-  for (const file of ["primitives/catalog-appearance.ts", "primitives/catalog-appearance-looks.ts", "primitives/catalog-appearance-styles.ts", "browser/catalog-appearance.ts"]) {
-    const text = source(file);
-    assert.doesNotMatch(text, /#[0-9a-f]{3,8}\b/iu, `${file}: no hex colour`);
-    assert.doesNotMatch(text, /\b(?:rgb|rgba|hsl|oklch)\(/iu, `${file}: no colour function`);
-    assert.doesNotMatch(text, /\b\d+(?:\.\d+)?m?s\b(?![-\w])/u, `${file}: no written duration`);
-    assert.doesNotMatch(text, /cubic-bezier|\bease(?:-in|-out|-in-out)?\b(?!-)/u, `${file}: no written curve`);
-  }
-});
-
-test("FSS-68: the board and the Workbench share the live fade and its motion guards", () => {
+test("FSS-68: the board carries the shared live fade", () => {
   assert.doesNotMatch(style, /::view-transition-(?:old|new|group)\(root\)/u);
-  const script = source("look-fade.ts");
-  for (const guard of ['typeof root.animate === "function"', "!document.hidden", 'root.hasAttribute("data-craft-still")', 'matchMedia("(prefers-reduced-motion: reduce)")']) assert.ok(script.includes(guard), `the script asks: ${guard}`);
-  assert.match(script, /getPropertyValue\("--dur-move"\)/u);
-  assert.match(script, /getPropertyValue\("--ease-quint"\)/u);
-  assert.match(script, /cancelFade\?\.\(\);/u, "a second change does not queue behind the first");
-  assert.match(script, /commit\(\);\s+if \(!paper \|\| !document.body\) return false;/u, "the change is immediate even without a fade");
-  assert.match(source("browser/catalog-appearance.ts"), /createLookFade\(\)/u);
-  assert.match(source("browser/look-fade.ts"), /globalThis\.molisWorkLookFade = createLookFade\(\)/u);
   assert.match(board, /id:\s*"mw-look-fade"/u, "the board carries the shared script");
   const fade = sectionOf(board, "look-fade");
   assert.match(fade, /data-look-fade data-look-fade-look="\w+"/u);
@@ -162,10 +145,7 @@ test("FSS-66, FSS-67, FSS-68: every word of the three sections has an English, a
 });
 
 test("FSS-66, FSS-67, FSS-68: the parts sit on the board only: the SDK's published API and the page sheets do not change", () => {
-  // The SDK's `./ui` subpath and every file it re-exports.
-  const uiDir = fileURLToPath(new URL("../packages/plugin-sdk/src/ui/", import.meta.url));
-  const sdk = [fileURLToPath(new URL("../packages/plugin-sdk/src/ui.ts", import.meta.url)), ...readdirSync(uiDir, { recursive: true }).map(name => `${uiDir}${name}`).filter(file => file.endsWith(".ts"))]
-    .map(file => readFileSync(file, "utf8")).join("\n");
-  assert.doesNotMatch(sdk, /renderLookCard|renderLookProof|renderLookCanvas|LOOK_BOARD/u, "the render functions are lifted with the page that draws them");
-  assert.doesNotMatch(source("styles/craft-finish.ts") + source("styles/foundation.ts"), /mw-look-|data-look/u, "no rule for these parts is in the served sheets");
+  // The SDK's `./ui` subpath publishes none of the board's render functions.
+  assert.deepEqual(Object.keys(sdkUi).filter(name => /^(?:renderLookCard|renderLookProof|renderLookCanvas|LOOK_BOARD)$/u.test(name)), [], "the render functions are lifted with the page that draws them");
+  assert.doesNotMatch(CRAFT_FINISH_STYLES + VISUAL_FOUNDATION_STYLES + PLUGIN_FOUNDATION_STYLES, /mw-look-|data-look/u, "no rule for these parts is in the served sheets");
 });

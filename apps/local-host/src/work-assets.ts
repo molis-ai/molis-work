@@ -8,15 +8,16 @@ import { LocalProjectDatabase } from "./project-database.js";
 import { MolisWorkProjectCatalog } from "./project-catalog.js";
 import type { RegisterArtifactVersionInput } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { PluginDataSectionSnapshot } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { isPrefixedUuid, isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ImError } from "@molis-ai/molis-work-module-local-collab";
 
 type Asset = Omit<RegisterArtifactVersionInput,"project_id"|"actor_id"|"team_share_authorized"> & {
-  owner_actor_id:string;availability:"available"|"unavailable";lifecycle_state:"active"|"archived";source_supersedes_version:number|null;
+  owner_actor_id:string;availability:"available"|"unavailable";lifecycle_state:"active"|"archived";
 };
 interface AssetBundle {
   format:"molis-work-assets";version:1;source_project_id:string;title:string;
   sections:PluginDataSectionSnapshot[];artifacts:Asset[];
-  dependencies:{plugin_id:string;plugin_version:string;credential_required:boolean}[];
+  dependencies:{plugin_id:string;credential_required:boolean}[];
   notes:string[];
 }
 function validSection(section: unknown): section is PluginDataSectionSnapshot {
@@ -33,7 +34,7 @@ function bundleInput(value: unknown): AssetBundle {
   const b=value as AssetBundle;
   if (b.format !== "molis-work-assets" || b.version !== 1 || typeof b.source_project_id !== "string" || !b.source_project_id || b.source_project_id.length > 200 || typeof b.title !== "string" || !Array.isArray(b.artifacts) || b.artifacts.length > 100 || !Array.isArray(b.sections) || b.sections.length > 100 || !b.sections.every(validSection) || !Array.isArray(b.dependencies)) throw new ImError("assets.invalid","工作资产包格式无效");
   for (const a of b.artifacts) {
-    if (!a || typeof a.owner_actor_id !== "string" || !a.owner_actor_id || !a.producer || !a.content || !["inline","reference"].includes(a.content.kind)) throw new ImError("assets.invalid","成果内容无效");
+    if (!a || typeof a.owner_actor_id !== "string" || !a.owner_actor_id || !a.producer || !a.content || !["inline","reference"].includes(a.content.kind) || !isUuid(a.version_uuid)) throw new ImError("assets.invalid","成果内容无效");
     if (!a.origin || typeof a.title !== "string" || !a.title.trim() || typeof a.media_type !== "string") throw new ImError("assets.invalid","成果缺少来源、标题或媒体类型");
     // External locations never become filesystem paths or network requests during restore.
     if (a.content.kind === "reference" && (a.content.available !== false || !a.content.content_ref.startsWith("unavailable://"))) throw new ImError("assets.external_reference","外部内容必须保留为未连接引用");
@@ -54,7 +55,7 @@ export async function restoreWorkAssets(value: unknown, directory: string) {
     try{writeFileSync(snapshotPath,JSON.stringify(initial,null,2),{flag:"wx",mode:0o600});}
     catch(error){if(!(error && typeof error === "object" && "code" in error && error.code === "EEXIST"))throw error;}
     const snapshot=JSON.parse(readFileSync(snapshotPath,"utf8")) as typeof initial;
-    if(snapshot.source_project_id!==bundle.source_project_id || !/^project-onboarding-[0-9a-f]{8}-[0-9a-f-]{27}$/u.test(snapshot.project_id))throw new ImError("assets.invalid_destination","目标目录的恢复记录无效");
+    if(snapshot.source_project_id!==bundle.source_project_id || !isPrefixedUuid(snapshot.project_id,"project-onboarding-"))throw new ImError("assets.invalid_destination","目标目录的恢复记录无效");
     const project=await catalog.createProject({project_id:snapshot.project_id,display_name:bundle.title,actor_id:WORK_ASSET_RESTORE_ACTOR_ID});
     return {project,snapshot,snapshotPath};
   });
@@ -62,7 +63,7 @@ export async function restoreWorkAssets(value: unknown, directory: string) {
   try {
     const restored=restoreArtifactVersions(store,project.project_id,bundle.artifacts);
     const installedPlugins=pluginInstallRecords(store.db).list();
-    const warnings=[...new Set(bundle.artifacts.filter(a=>!installedPlugins.some(p=>p.plugin_id===a.producer.plugin_id&&p.version===a.producer.plugin_version&&p.state!=="uninstalled"&&p.state!=="quarantined")).map(a=>`此目标项目尚未安装可用插件 ${a.producer.plugin_id}@${a.producer.plugin_version}，固定内容已保留。`)),
+    const warnings=[...new Set(bundle.artifacts.filter(a=>!installedPlugins.some(p=>p.plugin_id===a.producer.plugin_id&&p.state!=="uninstalled"&&p.state!=="quarantined")).map(a=>`此目标项目尚未安装可用插件 ${a.producer.plugin_id}，固定内容已保留。`)),
       ...bundle.artifacts.filter(a=>a.content.kind === "reference").map(a=>`成果 ${a.artifact_id} v${a.version} 需要重新连接来源；未导入私人凭据。`),
       "插件数据分段摘要可读取；原项目的完整执行历史、权限和认可记录未迁移。"];
     atomicWriteFileSync(snapshotPath,JSON.stringify({...snapshot,title:bundle.title,sections:bundle.sections,warnings},null,2));

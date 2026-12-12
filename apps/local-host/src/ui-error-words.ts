@@ -1,12 +1,13 @@
+import { syncErrorKey } from "./sync-error-keys.js";
 import { isSharedRefusalTextKey, platformErrorKind, pluginMayNameTextKey, type ActionErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import { refusingActivation } from "@molis-ai/molis-work-plugin-runtime";
 import type { TextArg } from "@molis-ai/molis-work-contracts/platform/ui";
 import { TEAM_POLICY_DENIED } from "@molis-ai/molis-work-contracts/platform/storage";
-import { actionErrorResponse, type ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
-import { createTextReader, say, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { actionErrorResponse, isRecord, syncReasonTextKey, type ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
+import { createTextReader, firstLocaleMatch, matchLocale, say, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { hasHostUiText, workbenchPlatformText } from "./ui-text-provider.js";
-import { activeLocale, DEFAULT_WEB_LOCALE, pageLocale, webLanguage } from "./web-locale.js";
+import { activeLocale, DEFAULT_WEB_LOCALE, pageLocale, WEB_LOCALES, webLanguage } from "./web-locale.js";
 
 // Centralized Host error localization & sanitization edge (single source: `apps/workbench/resources/locales/*.json`).
 // Layer 1 maps structured ActionError code / kind / HTTP status to `common.error.*`.
@@ -15,7 +16,6 @@ import { activeLocale, DEFAULT_WEB_LOCALE, pageLocale, webLanguage } from "./web
 // and replaces them cleanly while preserving `code`, `details`, and `call_id` / `diagnostic_id`.
 
 const COMMON_ERROR_KEYS = [
-  "common.error.subtitles-missing",
   "common.error.invalid",
   "common.error.forbidden",
   "common.error.not-found",
@@ -58,7 +58,6 @@ const COMMON_ERROR_KEYS = [
   "common.error.plugin-unavailable",
   "common.error.same-name-choice",
   "common.error.connection-required",
-  "common.error.upgrade-in-progress",
   "common.error.storage-busy",
   "common.error.storage-no-space",
   "common.error.storage-unavailable",
@@ -67,13 +66,11 @@ const COMMON_ERROR_KEYS = [
   "common.error.outcome-unknown",
   "common.error.method-not-allowed",
   "common.error.endpoint-not-found",
-  "common.error.stream-overflow",
   "common.error.service-stopping",
   "common.error.browser-no-page",
   "common.error.browser-file-too-large",
   "common.error.browser-download-missing",
   "common.error.browser-auth-failed",
-  "common.error.project-rename-stale",
   "common.error.model-auth",
   "common.error.model-rate-limit",
   "common.error.model-unavailable",
@@ -101,7 +98,6 @@ const KIND_KEYS: Readonly<Record<ActionErrorKind, CommonErrorKey>> = {
 };
 
 const CODE_KEYS: Readonly<Record<string, CommonErrorKey>> = {
-  "material.source.subtitles_missing": "common.error.subtitles-missing",
   // Platform codes (strictly validated against ACTION_ERROR_KINDS)
   "actions.input_invalid": "common.error.invalid",
   "actions.input_too_large": "common.error.too-large",
@@ -139,7 +135,6 @@ const CODE_KEYS: Readonly<Record<string, CommonErrorKey>> = {
   "actions.outcome_unknown": "common.error.outcome-unknown",
   "vcs.uncertain": "common.error.outcome-unknown",
   "actions.execution_failed": "common.error.internal",
-  "files.too_large": "common.error.too-large",
   // Every page and plugin that passes on the model runtime's refusal of a picture says the same: its own words stay in `details.reason`.
   "agent.material_too_large": "common.error.agent-material-too-large",
   "agent.material_batch_too_large": "common.error.agent-materials-too-large",
@@ -162,9 +157,8 @@ const CODE_KEYS: Readonly<Record<string, CommonErrorKey>> = {
   "space.unavailable": "common.error.account-not-ready",
   [TEAM_POLICY_DENIED]: "common.error.team-policy-denied",
   // Storage, host, IM, sandbox, connector, sync codes
-  "storage.upgrade_in_progress": "common.error.upgrade-in-progress",
   "storage.owner.busy": "common.error.storage-busy",
-  "storage.upgrade_no_space": "common.error.storage-no-space",
+  "storage.schema_version_mismatch": "common.error.storage-unavailable",
   "storage.secret_entry_invalid": "common.error.secret-entry-unreadable",
   "storage.secret_entry_decryption_failed": "common.error.secret-entry-unreadable",
   "host.request_path_invalid": "common.error.invalid",
@@ -181,13 +175,10 @@ const CODE_KEYS: Readonly<Record<string, CommonErrorKey>> = {
 };
 
 const ALWAYS_LOCALIZE_CODES = new Set<string>([
-  "material.source.subtitles_missing",
   "space.changed",
   "space.unavailable",
   TEAM_POLICY_DENIED,
-  "storage.upgrade_in_progress",
   "storage.owner.busy",
-  "storage.upgrade_no_space",
   "im.stopping",
   "im.server.host_denied",
   "im.server.catalog_unavailable",
@@ -201,25 +192,25 @@ const ALWAYS_LOCALIZE_CODES = new Set<string>([
   "agent.images_over_runtime_total",
 ]);
 
-function baseLanguageOf(locale: string | null | undefined): "zh" | "en" | "ja" {
-  const base = locale?.trim().toLowerCase().split("-")[0];
-  if (!base || base === "zh") return "zh";
-  if (base === "ja") return "ja";
-  return "en";
+// Codes with {count} must go through presentSyncProblems, which supplies the count.
+function syncRefusalWords(record: { code?: unknown; details?: unknown }, locale?: string | null): string | null {
+  const details = record.details;
+  const reason = details && typeof details === "object" && "reason" in details ? details.reason : undefined;
+  const collectionId = details && typeof details === "object" && "collection_id" in details ? details.collection_id : undefined;
+  const key = syncErrorKey(reason, collectionId) ?? syncErrorKey(record.code, collectionId);
+  return key ? readWorkbenchText(key, locale, typeof collectionId === "string" ? textArgs({collection_id: collectionId}) : undefined) : null;
+}
+
+/** The script heuristics below know these languages; no language is Chinese, any other is read as English. */
+const HEURISTIC_LANGUAGES = ["zh", "en", "ja"] as const;
+function baseLanguageOf(locale: string | null | undefined): (typeof HEURISTIC_LANGUAGES)[number] {
+  return locale?.trim() ? matchLocale(locale, HEURISTIC_LANGUAGES, "en") : "zh";
 }
 
 const fallbackReaders = new Map<string, ReturnType<typeof createTextReader>>();
 
 function resolveWorkbenchLocale(locale: string | null | undefined): string {
-  const candidate = locale?.trim();
-  if (candidate) {
-    if (workbenchPlatformText.pack(candidate)) return candidate;
-    const lowered = candidate.toLowerCase();
-    if (workbenchPlatformText.pack(lowered)) return lowered;
-    const base = lowered.split("-")[0];
-    if (base && workbenchPlatformText.pack(base)) return base;
-  }
-  return workbenchPlatformText.default;
+  return matchLocale(locale, WEB_LOCALES, workbenchPlatformText.default);
 }
 
 function fallbackReaderFor(locale: string) {
@@ -262,13 +253,14 @@ function statusToErrorKey(status: number): CommonErrorKey {
 }
 
 /**
+ * 兜底（决定 90）：只读没有文案键的报错原文，结果只会换成通用说法，从不驱动业务决定。
  * Layer 2 detector: recognizes raw technical strings (Prologue error codes, SYNC_*, AJV schema paths,
  * raw network/driver/OS errors, stack traces, file paths, hardcoded fallback) and maps them to a warm
  * `common.error.*` key. Returns null when the message is already clean user-facing prose.
  */
 function classifyTechnicalMessage(message: string): CommonErrorKey | null {
   const trimmed = message.trim();
-  if (!trimmed || trimmed === "能力执行失败") return "common.error.internal";
+  if (!trimmed) return "common.error.internal";
 
   // Prologue codes whose meaning is not the model's: checked first, since their messages may quote a timeout or a model failure.
   if (/\bEFFECT_RECONCILE_REQUIRED\b/u.test(trimmed)) return "common.error.outcome-unknown";
@@ -311,10 +303,10 @@ function classifyTechnicalMessage(message: string): CommonErrorKey | null {
   if (/\bLOGIN_REQUIRED\b/u.test(trimmed)) return "common.error.account-session-expired";
   if (/\bLOGIN_CANCELLED\b/u.test(trimmed)) return "common.error.cancelled";
 
-  // AJV JSON schema validation leaks
+  // AJV JSON schema validation leaks. The action service's own refusal names which field and why in shared words
+  // (`common.input-mismatch.*`, or the kind's sentence for the whole input, read before this); what is left is AJV's own wording.
   if (
-    trimmed.startsWith("输入不符合能力合同：")
-    || /(?:^|[\s;,])\/[A-Za-z0-9_/-]+\s+(?:must|minLength|maxLength|minimum|maximum|additionalProperties|required|type|enum|format|pattern|const|oneOf|anyOf|items)\b/u.test(trimmed)
+    /(?:^|[\s;,：])\/[A-Za-z0-9_/-]+\s+(?:must|minLength|maxLength|minimum|maximum|additionalProperties|required|type|enum|format|pattern|const|oneOf|anyOf|items)\b/u.test(trimmed)
     || /\bmust (?:have required property|NOT have additional properties|match format|be (?:string|number|integer|boolean|object|array))\b/u.test(trimmed)
   ) {
     return "common.error.invalid";
@@ -342,6 +334,7 @@ function classifyTechnicalMessage(message: string): CommonErrorKey | null {
   return null;
 }
 
+// 兜底（决定 90）：报错没有文案键时，判断原文是否与界面语言一致；不一致只换成通用说法。
 const QUOTED_SEGMENTS = /「[^」]*」|『[^』]*』|“[^”]*”|《[^》]*》|"[^"]*"|(?<!\w)'[^']*'(?!\w)|`[^`]*`/gu;
 const NEUTRAL_PROPER_NOUNS = /\b(?:Molis Work|Molis|JSON|HTTP|HTTPS|URL|URI|API|MCP|OAuth|ID|MB|KB|GB|UTF-8|CSV|PDF|PNG|SVG|HTML|CSS|DOM|SSE|WS|tokens?|GitHub|Slack|Linear|Notion|Google|OpenAI|Anthropic|Gemini|Claude)\b/giu;
 const ENGLISH_PROSE_WORD = /\b(?:is|are|was|were|be|been|being|has|have|had|do|does|did|can|could|will|would|may|might|must|not|no|can['’]t|couldn['’]t|isn['’]t|aren['’]t|wasn['’]t|weren['’]t|doesn['’]t|didn['’]t|won['’]t|don['’]t|the|a|an|this|that|these|those|your|you|it|its|for|with|from|into|by|to|in|on|of|at|as|or|and|but|if|while|when|during|before|after|already|still|yet|only|cannot|unable|failed|missing|found|updated|changed|deleted|moved|locked|expired|invalid|denied|refused|blocked|closed|stopped|canceled|cancelled|required|available|unavailable|exceeded|reached|unexpected|try|check|refresh|please)\b/iu;
@@ -408,14 +401,15 @@ function isWrongLanguageForLocale(message: string, locale: string, status = 500)
   }
 }
 
-function keyForCodeAndMessage(code: string | undefined, rawMessage: string, status: number): CommonErrorKey {
+function keyForError(code: string | undefined, details: unknown, status: number): CommonErrorKey {
   if (code) {
-    if (code === "account.unavailable" && /\b(?:storage|credential|keychain)\b/iu.test(rawMessage)) {
+    const reason = isRecord(details) ? details.reason : undefined;
+    if (code === "account.unavailable" && reason === "credential_store") {
       return "common.error.account-credential-store";
     }
     if (code === "account.conflict") {
-      if (/\b(?:in progress|already)\b/iu.test(rawMessage)) return "common.error.account-busy";
-      if (/\bchanged\b/iu.test(rawMessage)) return "common.error.account-changed";
+      if (reason === "busy") return "common.error.account-busy";
+      if (reason === "changed") return "common.error.account-changed";
     }
     if (Object.hasOwn(CODE_KEYS, code)) return CODE_KEYS[code]!;
     if (code.startsWith("account.")) return "common.error.account-service-unavailable";
@@ -424,6 +418,22 @@ function keyForCodeAndMessage(code: string | undefined, rawMessage: string, stat
     if (platformKind) return KIND_KEYS[platformKind];
   }
   return statusToErrorKey(status);
+}
+
+export function readSyncReason(code: string, options: {
+  count?: number; collection_id?: string; waiting?: boolean; plugin?: () => PluginTextReader | null;
+} = {}): string {
+  const {count, collection_id, waiting, plugin} = options;
+  if (plugin && code.includes(".error.")) {
+    const words = pluginRefusalWords({text_key: syncReasonTextKey(code)}, plugin());
+    if (words !== null) return words;
+  }
+  const key = syncErrorKey(code, collection_id) ?? (Object.hasOwn(CODE_KEYS, code) ? CODE_KEYS[code] : undefined)
+    ?? (waiting ? "workbench.sync-error.dependency-pending" : "common.error.sync-unavailable");
+  const args: Record<string, string | number> = {};
+  if (typeof count === "number") args.count = count;
+  if (typeof collection_id === "string") args.collection_id = collection_id;
+  return readWorkbenchText(key, undefined, textArgs(args));
 }
 
 function shouldAlwaysLocalizeCode(code: string | undefined): boolean {
@@ -440,6 +450,8 @@ export function localizeWebErrorBody(status: number, value: unknown, localeOverr
   const record = value as Record<string, unknown>;
   if (typeof record.error !== "string") return value;
 
+  const syncWords = syncRefusalWords(record, localeOverride);
+  if (syncWords !== null) return { ...record, error: syncWords };
   const raw = record.error;
   const code = typeof record.code === "string" ? record.code : undefined;
   const locale = localeOverride ?? activeLocale() ?? pageLocale();
@@ -449,21 +461,22 @@ export function localizeWebErrorBody(status: number, value: unknown, localeOverr
   // carries free text; any other key reads as no key. Arguments are plain strings and numbers, set into the words as text.
   const keyed = sharedRefusalWords(record, localeOverride);
   if (keyed !== null) return { ...record, error: keyed };
+  if (code?.startsWith("account.")) return { ...record, error: readErrorWord(keyForError(code, record.details, status), locale) };
 
   const technicalKey = classifyTechnicalMessage(raw);
   if (technicalKey) {
-    const resolvedKey = code && (code.startsWith("account.") || code.startsWith("storage.") || code === "actions.outcome_unknown")
-      ? keyForCodeAndMessage(code, raw, status)
+    const resolvedKey = code && (code.startsWith("storage.") || code === "actions.outcome_unknown")
+      ? keyForError(code, record.details, status)
       : technicalKey;
     return { ...record, error: readErrorWord(resolvedKey, locale) };
   }
 
   if (shouldAlwaysLocalizeCode(code)) {
-    return { ...record, error: readErrorWord(keyForCodeAndMessage(code, raw, status), locale) };
+    return { ...record, error: readErrorWord(keyForError(code, record.details, status), locale) };
   }
 
   if (locale && isWrongLanguageForLocale(raw, locale, status)) {
-    return { ...record, error: readErrorWord(keyForCodeAndMessage(code, raw, status), locale) };
+    return { ...record, error: readErrorWord(keyForError(code, record.details, status), locale) };
   }
 
   return value;
@@ -480,15 +493,17 @@ export function sanitizeGatewayErrorBody(status: number, value: unknown, localeO
   if (status < 400 || typeof value !== "object" || value === null || Array.isArray(value)) return value;
   const record = value as Record<string, unknown>;
   if (typeof record.error !== "string") return value;
+  const syncWords = syncRefusalWords(record, localeOverride);
+  if (syncWords !== null) return { ...record, error: syncWords };
   const raw = record.error;
   const trimmed = raw.trim();
   const code = typeof record.code === "string" ? record.code : undefined;
   const locale = localeOverride ?? activeLocale() ?? pageLocale();
   if (shouldAlwaysLocalizeCode(code)) {
-    return { ...record, error: readErrorWord(keyForCodeAndMessage(code, raw, status), locale) };
+    return { ...record, error: readErrorWord(keyForError(code, record.details, status), locale) };
   }
   if (/\n\s*at\s+/u.test(trimmed)) {
-    return { ...record, error: readErrorWord(keyForCodeAndMessage(code, raw, status), locale) };
+    return { ...record, error: readErrorWord(keyForError(code, record.details, status), locale) };
   }
   if (GATEWAY_OS_PATH.test(raw)) {
     GATEWAY_OS_PATH.lastIndex = 0;
@@ -527,6 +542,10 @@ export function sharedRefusalWords(body: { readonly text_key?: unknown; readonly
  * language its files lack, answers null, and the caller falls back as before (the kind's shared words, never another language). Arguments
  * are plain strings and numbers, set in as text.
  */
+function canonicalLocale(tag: string): string {
+  try { return Intl.getCanonicalLocales(tag)[0] ?? tag; } catch { return tag; }
+}
+
 export function pluginRefusalWords(body: { readonly text_key?: unknown; readonly text_args?: unknown }, reader: PluginTextReader | null | undefined,
   localeOverride?: string | null): string | null {
   const key = typeof body.text_key === "string" ? body.text_key.trim() : "";
@@ -535,7 +554,9 @@ export function pluginRefusalWords(body: { readonly text_key?: unknown; readonly
   if (isSharedRefusalTextKey(key)) return workbenchHasKey(key) ? readWorkbenchText(key, localeOverride, args) : null;
   if (!reader) return null;
   const requested = (localeOverride ?? activeLocale() ?? pageLocale() ?? DEFAULT_WEB_LOCALE).trim();
-  const tag = [requested, requested.toLowerCase(), requested.toLowerCase().split("-")[0]!].find(candidate => candidate && reader.pack(candidate));
+  // Language tags compare without case (sweep-20): `firstLocaleMatch` hands each candidate in lower case, and a plugin's pack is keyed as
+  // it declared it, so each candidate is also tried in its canonical spelling (`zh-cn` → `zh-CN`).
+  const tag = firstLocaleMatch([requested], candidate => [candidate, canonicalLocale(candidate)].find(spelling => reader.pack(spelling)));
   const pack = tag ? reader.pack(tag) : null;
   if (!tag || !pack || !Object.hasOwn(pack.messages, key)) return null;
   return createTextReader({ locale: tag, packs: [pack], intlLocale: (value) => webLanguage(value)?.intl })
@@ -603,8 +624,13 @@ export function localizeWebErrorMessage(
   const keyed = resolveActionErrorText(error, localeOverride);
   if (keyed !== null) return keyed;
   const response = actionErrorResponse(error);
+  const syncWords = syncRefusalWords(response.body, locale);
+  if (syncWords !== null) return syncWords;
   const raw = response.body.error;
   const code = response.body.code;
+  // A failure with nothing of its own to say names the generic sentence by its key (the SDK's fallback): here that is the caller's fallback.
+  if (code === "actions.execution_failed" && response.body.text_key === "common.error.internal") return readErrorWord(fallbackKey, locale);
+  if (code?.startsWith("account.")) return readErrorWord(keyForError(code, response.body.details, response.status), locale);
   const technicalKey = classifyTechnicalMessage(raw);
   if (technicalKey) {
     const key = code === "actions.execution_failed" && fallbackKey !== "common.error.internal" && technicalKey === "common.error.internal"
@@ -613,10 +639,10 @@ export function localizeWebErrorMessage(
     return readErrorWord(key, locale);
   }
   if (shouldAlwaysLocalizeCode(code)) {
-    return readErrorWord(keyForCodeAndMessage(code, raw, response.status), locale);
+    return readErrorWord(keyForError(code, response.body.details, response.status), locale);
   }
   if (locale && isWrongLanguageForLocale(raw, locale, response.status)) {
-    const key = code === "actions.execution_failed" ? fallbackKey : keyForCodeAndMessage(code, raw, response.status);
+    const key = code === "actions.execution_failed" ? fallbackKey : keyForError(code, response.body.details, response.status);
     return readErrorWord(key, locale);
   }
   return raw;

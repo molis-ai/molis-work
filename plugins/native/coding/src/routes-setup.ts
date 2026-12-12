@@ -1,12 +1,15 @@
-import { codingArtifacts, CODING_PLAN_SCHEMA_VERSION, CODING_PLAN_TYPE } from "./artifacts.js";
+import { artifactReferenceOf } from "./materials.js";
+import { CODING_PLAN_SCHEMA_VERSION, CODING_PLAN_TYPE } from "./artifacts.js";
 import { savedCharacter, savedCharacterSkills } from "./characters.js";
-import { symbolsIn, workspaceFileIndex, workspaceFileReader } from "./mentions.js";
+import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { workspaceFileIndex, workspaceFileReader } from "./mentions.js";
+import { withRound } from "./rounds.js";
 import { parseCodingPlan } from "./plan-content.js";
-import { confirmedPlan, planFromRun, planMaterial, planReference, portableCodingPlan } from "./plans.js";
+import { confirmedPlan, planFromRun, planMaterial, planLine, portableCodingPlan } from "./plans.js";
 import { type CodingActivation, selected } from "./route-activation.js";
 import { bodyOf, savedActions } from "./route-selections.js";
 import { codingActions, codingActionControl } from "./route-entry.js";
-import { text } from "./run-inputs.js";
+import { filled, text } from "./run-inputs.js";
 import { libraryRuntime, limitsCharacters, runtimeDirectory } from "./runtime-choice.js";
 import { projectFolders } from "./project-folders.js";
 import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -37,7 +40,7 @@ const ROUTES: RouteMaker[] = [
       catch (error) { beforeWrite.assert_current(); character_error = error instanceof Error ? error.message : say("coding.server.character-gone"); }
       return { actions: tools.map(view => ({ ...view, availability: character_error
         ? { available: false, code: "agent.character_unavailable", reason: character_error }
-        : characterTools && !characterTools.some(ref => ref.capability_id === view.capability_id && ref.version === view.version && ref.provider_id === view.provider.provider_id)
+        : characterTools && !characterTools.some(ref => ref.capability_id === view.capability_id && ref.provider_id === view.provider.provider_id)
           ? { available: false, code: "agent.character_scope", reason: say("coding.server.character-scope") } : view.availability })), selected: savedActions(context, record.session_id) };
     });
   },
@@ -72,10 +75,11 @@ const ROUTES: RouteMaker[] = [
     const { context, projectId, route } = a;
     return route("coding.read-plan", async (request, _api, execution) => {
       const record = selected(a, request, execution);
-      if (request.query?.revision !== undefined) {
-        const revision = Number(request.query.revision);
-        if (!Number.isSafeInteger(revision) || revision < 1) throw codingFailure("coding.server.plan-revision");
-        return { plan: confirmedPlan(context, record.session_id, revision), fixed: true };
+      if (request.query?.version_uuid !== undefined || request.query?.revision !== undefined) {
+        const revision = request.query.revision === undefined ? undefined : Number(request.query.revision);
+        if (revision !== undefined && (!Number.isSafeInteger(revision) || revision < 1)) throw codingFailure("coding.server.plan-revision");
+        const version = request.query.version_uuid;
+        return { plan: confirmedPlan(context, record.session_id, revision, artifactReferenceOf({ version_uuid: version })), fixed: true };
       }
       return { plan: execution.sessions.plan(projectId, record.session_id),plan_revision:execution.sessions.planRevision(projectId,record.session_id) };
     });
@@ -86,10 +90,7 @@ const ROUTES: RouteMaker[] = [
       const record = selected(a, request, execution), body = bodyOf(request);
       const notStarting = () => { if (busy.has(record.session_id)) throw codingFailure("coding.server.busy-plan-adjust"); };
       notStarting();
-      const expected = body.expected_revision;
-      if (!Number.isSafeInteger(expected) || Number(expected) < 0) throw codingFailure("coding.server.plan-read-first");
       const current = execution.sessions.plan(projectId, record.session_id);
-      if (execution.sessions.planRevision(projectId,record.session_id) !== expected) throw codingFailure("coding.server.plan-changed-merge");
       let proposal;
       if (body.run_id !== undefined) {
         if (!record.runtime_session_id) throw codingFailure("coding.server.no-planning-turn");
@@ -102,19 +103,18 @@ const ROUTES: RouteMaker[] = [
         for (let at = snapshot.runs.indexOf(ref) - 1; at >= 0; at--) {
           const view = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, snapshot.runs[at]!]);
           if (view.frozen.role_id !== "planner") break;
-          earlier.unshift(view);
+          earlier.unshift(withRound(a.context, view));
         }
-        proposal = planFromRun(record.session_id, await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]), earlier);
+        proposal = planFromRun(record.session_id, withRound(a.context, await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref])), earlier);
       } else {
         if (!current) throw codingFailure("coding.server.plan-from-turn");
         proposal = { source: current.source, content: parseCodingPlan(body.content) };
       }
       await beforeWrite(); beforeWrite.assert_current();
-      if (current?.confirmed && !proposal.content.change_reason) throw codingFailure("coding.server.plan-change-reason");
       notStarting();
       // Checked again inside the write: a round started while the write waited on `beforeWrite` is still refused.
-      const plan = await execution.sessions.savePlan(beforeWrite, projectId, record.session_id, Number(expected), {
-        ...proposal, revision: Number(expected) + 1, confirmed: null,
+      const plan = await execution.sessions.savePlan(beforeWrite, projectId, record.session_id, undefined, {
+        ...proposal, revision: 0, confirmed: null,
       }, notStarting);
       return { plan };
     });
@@ -128,14 +128,15 @@ const ROUTES: RouteMaker[] = [
       if (!draft || draft.revision !== bodyOf(request).expected_revision) throw codingFailure("coding.server.plan-changed-view");
       if (draft.content.blockers) throw codingFailure("coding.server.plan-blocked");
       if (draft.confirmed) return { plan: draft };
-      const reference = planReference(record.session_id, draft.revision), fixed = { ...draft, confirmed: reference };
-      planMaterial(fixed);
-      const artifacts = codingArtifacts(context);
-      if (!artifacts.read(reference)) context.services!.processItems!.record({ ...reference, artifact_type_id: CODING_PLAN_TYPE, schema_version: CODING_PLAN_SCHEMA_VERSION,
-        content: { kind: "inline", payload: JSON.parse(JSON.stringify(portableCodingPlan(fixed))) },
-        metadata: { title: fixed.content.title, session_id: record.session_id, run_id: fixed.source.run_id } });
-      const saved = confirmedPlan(context, record.session_id, draft.revision);
-      if (!isDeepStrictEqual(saved, portableCodingPlan(fixed))) throw codingFailure("coding.server.plan-mismatch");
+      const line = planLine(record.session_id, draft.revision), items = context.services!.processItems!;
+      const payload = portableCodingPlan(draft);
+      const { version_uuid } = items.head(line) ?? items.record({ artifact_id: line, version: 1, artifact_type_id: CODING_PLAN_TYPE, schema_version: CODING_PLAN_SCHEMA_VERSION,
+        content: { kind: "inline", payload: JSON.parse(JSON.stringify(payload)) },
+        metadata: { title: draft.content.title, session_id: record.session_id, run_id: draft.source.run_id } }).artifact;
+      const fixed = { ...draft, confirmed: { version_uuid } };
+      const saved = confirmedPlan(context, record.session_id, draft.revision, fixed.confirmed);
+      if (!isDeepStrictEqual(saved, { ...payload, confirmed: fixed.confirmed })) throw codingFailure("coding.server.plan-mismatch");
+      planMaterial(saved);
       // Checked inside the write: a round started while the write waited on `beforeWrite` is still refused.
       return { plan: await execution.sessions.confirmPlan(beforeWrite, projectId, record.session_id, fixed, notStarting) };
     });
@@ -169,15 +170,12 @@ const ROUTES: RouteMaker[] = [
   },
   // The definitions in one file a person can name as "@path#name", read through the same read-only action.
   (a) => {
-    const { context, route } = a;
+    const { route } = a;
     return route("coding.symbols", async (request, api, execution) => {
       selected(a, request, execution);
-      const workspaceId = text(request.query?.workspace_id, "coding.field.workspace", 200), path = text(request.query?.path, "coding.field.file", 1000);
-      const workspaces = await projectFolders(api!);
-      if (!workspaces.some(entry => entry.workspace_id === workspaceId && entry.realpath_verified)) throw codingFailure("coding.server.authorize-workspace");
-      if (path.split("/").includes("..")) throw codingFailure("coding.server.file-path");
-      const file = await workspaceFileReader(context)({ workspace_id: workspaceId, path: path.split("/").filter(Boolean), kind: "text" });
-      return { path, symbols: file.outcome === "text" ? symbolsIn(path, file.text) : [], ...(file.outcome === "text" ? {} : { unreadable: file.outcome }) };
+      const workspaceId = filled(request.query?.workspace_id, "coding.field.workspace");
+      const path = filled(request.query?.path, "coding.field.file", true);
+      return api.invoke(workspaceReadActions.symbols, { workspace_id: workspaceId, path: path.split("/") });
     });
   },
 ];

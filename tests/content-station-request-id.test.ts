@@ -1,10 +1,10 @@
+import { collectPages } from "@molis-ai/molis-work-plugin-sdk";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bindActionClient, type ActionAudience, type ActionCallContext, type WorkflowContentActions, type WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { SearchEntriesPage } from "@molis-ai/molis-work-contracts/platform/search-sources";
+import { bindActionClient, type ActionAudience, type ActionCallContext, type SearchEntriesPage, type WorkflowContentActions, type WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
 import { attentionEntryOfKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { datasetContentActions } from "@molis-ai/molis-work-plugin-dataset";
@@ -35,7 +35,7 @@ const STATIONS: ReadonlyArray<{ plugin: string; actions: WorkflowContentActions;
 const PERMISSIONS = [...new Set([...STATIONS.flatMap(station => Object.values(station.actions).flatMap(definition => definition.action.permissions)), ...FEED_ACTION_PERMISSIONS])];
 
 async function fixture(t: test.TestContext) {
-  const home = await mkdtemp(join(tmpdir(), "content-station-request-id-")), host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
+  const home = await mkdtemp(join(tmpdir(), "content-station-request-id-")), host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: async () => JSON.stringify({ description: "", questions: ["第一题？", "第二题？"] }) });
   t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
   const ref = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "a" });
   await initializeBoard(host, ref, { actor_id: "owner", idempotency_key: "init" });
@@ -53,7 +53,7 @@ test("W4-6-02 every station makes one object per request id, whatever the id loo
   const requests = ["workflow:run-1:1", "workflow:run-1:2", "placement:req-9", "an id some entry point chose"];
   for (const { plugin, actions, payload } of STATIONS) {
     await t.test(plugin, async () => {
-      const before = new Set((await person.invoke(actions.list, {})).map(item => item.item_id));
+      const before = new Set((await collectPages(request => person.invoke(actions.list, request), t.signal)).map(item => item.item_id));
       const made = new Map<string, string>();
       for (const request_id of requests) {
         const first = await person.invoke(actions.receive, { ...payload, request_id });
@@ -65,7 +65,7 @@ test("W4-6-02 every station makes one object per request id, whatever the id loo
       for (const request_id of requests) {
         assert.equal((await person.invoke(actions.receive, { ...payload, request_id })).subject.id, made.get(request_id), `a resend of ${request_id} returns the object it made`);
       }
-      const listed = new Set((await person.invoke(actions.list, {})).map(item => item.item_id));
+      const listed = new Set((await collectPages(request => person.invoke(actions.list, request), t.signal)).map(item => item.item_id));
       assert.equal(listed.size - before.size, requests.length, "the resends made nothing more");
       for (const id of made.values()) assert.ok(listed.has(id));
     });
@@ -77,9 +77,7 @@ test("W4-6-01 every station refuses the old input shape and a missing or out-of-
   const workflow = f.as("workflow");
   for (const { plugin, actions, payload } of STATIONS) {
     await t.test(plugin, async () => {
-      assert.equal(actions.receive.version, 1);
       assert.equal(actions.receive.action.input_type, "molis.workflow.content.receive.input.v1");
-      for (const version of [actions.list.version, actions.read.version, actions.create?.version ?? 1]) assert.equal(version, 1, "only receive moved");
       const invalid = { code: "actions.input_invalid" };
       await assert.rejects(workflow.invoke(actions.receive, { payload, context: { instance_id: "run", step: 1 } } as never), invalid);
       await assert.rejects(workflow.invoke(actions.receive, { ...payload } as never), invalid, "no request id");

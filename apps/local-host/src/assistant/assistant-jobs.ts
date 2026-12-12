@@ -2,16 +2,15 @@ import { assistantWords } from "./assistant-saved-text.js";
 import { createHash } from "node:crypto";
 import { ActionError, actionDotPathValue, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentConversationBoardPort, AgentBoardCell } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentActionClient, AgentActionReviewControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantBackgroundJob } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
+import { assistantEndControl, inAssistantWorkEffect } from "./assistant-work-permissions.js";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
 import type { AssistantStore, StoredCard, StoredWork } from "./assistant-store.js";
 import { hostLog } from "../host-log.js";
 
 const RUNTIME = "prologue";
-/** How long a job is followed: one not done by then is no longer followed, and its step fails as not done in time. */
-export const JOB_FOLLOW_MS = 6 * 3600_000;
 /** How often its owner is asked: after 15 s, then twice as long each time, at most every 5 minutes. */
 const JOB_LOOKS = { first_ms: 15_000, max_ms: 300_000 };
 type JobStep = AgentBoardCell & { job: NonNullable<AgentBoardCell["job"]> };
@@ -62,11 +61,12 @@ export class AssistantJobs {
     if (!work) return null;
     const taskboard_id = AssistantJobs.graphOf(work);
     if (!taskboard_id) return null;
-    const action = { capability_id: declared.status.capability_id, version: declared.status.version, provider_id: view.provider.provider_id };
-    const key = `${work.work_id}.${createHash("sha256").update(JSON.stringify([action.provider_id, action.capability_id, action.version, String(jobId)])).digest("hex").slice(0, 16)}`;
+    const action = { capability_id: declared.status.capability_id, provider_id: view.provider.provider_id };
+    const key = `${work.work_id}.${createHash("sha256").update(JSON.stringify([action.provider_id, action.capability_id, String(jobId)])).digest("hex").slice(0, 16)}`;
     let following = this.#following.get(key);
     if (!following) {
-      following = this.#graphs().then(graphs => graphs.follow({ taskboard_id, key, job_id: String(jobId), title: `${view.provider.title} · ${view.action.title}`, deadline_ms: JOB_FOLLOW_MS, every: JOB_LOOKS,
+      following = this.#graphs().then(graphs => graphs.follow({ taskboard_id, key, job_id: String(jobId), title: `${view.provider.title} · ${view.action.title}`, every: JOB_LOOKS,
+        ...(declared.deadline_ms === undefined ? {} : { deadline_ms: declared.deadline_ms }),
         query: { action, input: setPath({}, declared.input, jobId), path: declared.state.split("."), done: [...declared.done], failed: [...declared.failed] } }));
       this.#following.set(key, following);
       void following.finally(() => this.#following.delete(key)).catch(() => undefined);
@@ -91,6 +91,18 @@ export class AssistantJobs {
     return this.ports.store.card(linked.work_id, linked.card_id);
   }
 
+  /** End only this work’s follow-up step. The plugin still owns the underlying job. */
+  async stopFollowing(work: StoredWork, nodeId: string, caller?: AgentActionReviewControl): Promise<void> {
+    const graph = AssistantJobs.graphOf(work);
+    const adapter = (await this.ports.host()).adapter(RUNTIME);
+    const boards = adapter.collaboration?.boards;
+    if (!graph || !boards || typeof nodeId !== "string" || !nodeId.startsWith(`job.${work.work_id}.`)) throw assistantErrors.invalid("这项工作没有跟进这个任务");
+    const step = (await boards.read(graph)).find(one => one.node_id === nodeId);
+    if (!step?.job) throw assistantErrors.invalid("这项工作没有跟进这个任务");
+    if (!step.job.ended) await inAssistantWorkEffect(adapter, assistantEndControl(this.ports.store, work, caller),
+      () => boards.end({ taskboard_id: graph, node_id: nodeId, actor_id: this.ports.actorId, note: "用户停止跟进这个后台任务" }));
+  }
+
   /** The jobs a work follows, as its view lists them. */
   async views(work: StoredWork): Promise<AssistantBackgroundJob[]> {
     const steps = await this.#own(work);
@@ -98,7 +110,7 @@ export class AssistantJobs {
     const cards = this.ports.store.cards(work.work_id).filter(card => card.job_step);
     return steps.map(step => {
       const card = cards.find(one => one.job_step!.node_id === step.node_id);
-      return { job_id: step.job.job_id, work_id: work.work_id, title: step.title, state: step.job.ended ? STATE[step.job.ended] : "running",
+      return { job_id: step.job.job_id, node_id: step.node_id, work_id: work.work_id, title: step.title, state: step.job.ended ? STATE[step.job.ended] : "running",
         started_at: step.job.started_at, ...(step.job.ended_at ? { ended_at: step.job.ended_at } : {}), ...(card ? { card_id: card.card_id } : {}) };
     });
   }
@@ -124,7 +136,7 @@ export class AssistantJobs {
     const since = this.ports.store.rounds(work.work_id).at(-1)?.started_at ?? "";
     const told = (await this.#own(work)).filter(step => !step.job.ended || (step.job.ended_at ?? "") > since);
     if (!told.length) return undefined;
-    return told.map(step => `- 「${step.title}」（任务 ${step.job.job_id}）：${step.job.ended ? { done: "已完成", failed: "没有完成", expired: "过了 6 小时仍没有结束，不再跟进", unchecked: "不再跟进" }[step.job.ended] : "仍在进行"}`).join("\n");
+    return told.map(step => `- 「${step.title}」（任务 ${step.job.job_id}）：${step.job.ended ? { done: "已完成", failed: "没有完成", expired: "已到跟进期限", unchecked: "不再跟进" }[step.job.ended] : "仍在进行"}`).join("\n");
   }
 
   /** The authority the looks at the job on `at` are checked against: the work that follows it, as it may call now. */
@@ -145,6 +157,10 @@ export class AssistantJobs {
     if (!work || this.ports.store.noticeReceipts.has(this.ports.actorId, told) && !this.ports.store.cards(work.work_id).some(card => card.status === "running" && card.job_step?.node_id === at.node_id)) return;
     const step = (await this.#steps(at.taskboard_id)).find(node => node.node_id === at.node_id);
     if (!step?.job.ended) return;
+    if (step.ended_by_person) {
+      this.#settleCards(work.work_id, step);
+      return;
+    }
     const text = assistantWords(`workbench.assistant-job.${step.job.ended}`, { title: step.title });
     this.ports.store.raiseNotice(this.ports.actorId, { kind: step.job.ended === "done" ? "result" : "failed", work_id: work.work_id, work_title: work.title, text }, told);
     this.#settleCards(work.work_id, step);
@@ -152,7 +168,7 @@ export class AssistantJobs {
 
   /** The running cards that started the job on `step` say how it ended, in the notice's own words. */
   #settleCards(workId: string, step: JobStep): void {
-    const text = assistantWords(`workbench.assistant-job.${step.job.ended}`, { title: step.title });
+    const text = assistantWords(step.ended_by_person ? "workbench.assistant-job.stopped" : `workbench.assistant-job.${step.job.ended}`, { title: step.title });
     for (const card of this.ports.store.cards(workId).filter(one => one.status === "running" && one.job_step?.node_id === step.node_id)) {
       try {
         this.ports.store.updateCard(card, card.revision, step.job.ended === "done" ? { status: "done", outcome: text }

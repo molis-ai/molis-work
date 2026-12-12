@@ -21,6 +21,5 @@ function parseReceipt(value: unknown): IntegrationReceipt {
 export const RUNTIME_INTEGRATION_RECEIPT_FILE: VersionedFile<IntegrationReceipt> = {
   version: 1,
   field: "schema_version",
-  upgrades: [],
   parse: parseReceipt,
 };

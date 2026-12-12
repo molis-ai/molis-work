@@ -8,11 +8,11 @@ export function normalizeIdempotencyKey(value: string): string {
   return key;
 }
 
-export function normalizeQuery(value: string): string {
-  const query = value.trim().replace(/\s+/gu, " ");
-  const length = Array.from(query).length;
-  if (length < 2 || length > 500) {
-    throw feedErrors.source_query_invalid("网页查询需要 2–500 个字符");
+/** The query as the person typed it, only its leading/trailing whitespace trimmed (decision 91). */
+export function checkedQuery(value: string): string {
+  const query = value.trim();
+  if (!query) {
+    throw feedErrors.source_query_invalid("网页查询至少需要 1 个字符");
   }
   return query;
 }
@@ -23,11 +23,6 @@ export function stableId(prefix: string, value: string): string {
 
 export function sha256(value: string): string {
   return createHash("sha256").update(value).digest("hex");
-}
-
-export function bounded(value: string, max: number): string {
-  const characters = Array.from(value.trim());
-  return characters.length <= max ? characters.join("") : `${characters.slice(0, max).join("")}…`;
 }
 
 export function sameHttpsUrl(left: string, right: string): boolean {

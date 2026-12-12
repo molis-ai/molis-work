@@ -1,16 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { personalStorageSpace } from "@molis-ai/molis-work-storage";
-import { FeedOutRuleStore, feedManifest, createFeedSyncBindings } from "@molis-ai/molis-work-plugin-feed";
+import { LocalSqliteStorage, personalStorageSpace } from "@molis-ai/molis-work-storage";
+import { FEED_DATABASE, FEED_PLUGIN_ID, FeedOutRuleStore, feedManifest, createFeedPlugin } from "@molis-ai/molis-work-plugin-feed";
 import { fromProjectConnection } from "@molis-ai/molis-work-plugin-feed/store";
-import { openPluginProjectLibrary, pluginSyncNamespace } from "@molis-ai/molis-work-app-local-host";
-import { projectPluginSyncFixture } from "./fixtures/project-plugin-sync.js";
+import { openPartitionPluginLibrary, partitionPluginScope, pluginSyncDatabaseDeclaration, pluginSyncNamespace } from "@molis-ai/molis-work-app-local-host";
+import { partitionPluginSyncFixture } from "./fixtures/project-plugin-sync.js";
 
 const space = personalStorageSpace("http://127.0.0.1:8787", "work", "alice");
 const projectId = "project-one";
 function fixture() {
-  const owner = projectPluginSyncFixture({space, projectId, manifest:feedManifest, bindings:createFeedSyncBindings, collectionId:'capture_rules'});
-  return {...owner, rules:new FeedOutRuleStore(fromProjectConnection(owner.db))};
+  const owner = partitionPluginSyncFixture({space, projectId, definition:createFeedPlugin(), collectionId:'capture_rules'});
+  const scope = partitionPluginScope(owner.home, projectId, FEED_PLUGIN_ID, `${FEED_PLUGIN_ID}-test`);
+  const storage = new LocalSqliteStorage(scope.libraryPath());
+  return {...owner, scope, db:storage.db, rules:new FeedOutRuleStore(fromProjectConnection(storage.db)), close(){try{storage.close();}finally{owner.close();}}};
 }
 
 test("Feed capture rule transfers per project but is disabled until locally enabled", () => {
@@ -40,8 +42,8 @@ test("Feed rejects foreign or malformed envelopes and preserves an active local 
     bad.rule.project_id = "foreign-project";
     b.replica.receive({ ...mutation, value: bad, revision: 1 });
     assert.equal(b.replica.conflicts().length, 1);
-    assert.equal(b.db.prepare("SELECT COUNT(*) AS n FROM feed_out_rules").get()?.n, 0);
-    assert.throws(() => b.replica.resolve(mutation.key, "remote"));
+    assert.equal((b.db.prepare("SELECT COUNT(*) AS n FROM feed_out_rules").get() as { n: number } | undefined)?.n, 0);
+    assert.throws(() => b.replica.resolve(mutation.key, "remote"), { code: "feed.sync_invalid" });
 
     const c = fixture();
     try {
@@ -52,7 +54,7 @@ test("Feed rejects foreign or malformed envelopes and preserves an active local 
       c.replica.receive({ ...mutation, revision: 1 });
       assert.equal(c.replica.conflicts().length, 1);
       assert.equal(c.rules.get(projectId, rule.rule_id).name, "本机活跃规则");
-      assert.throws(() => c.replica.resolve(mutation.key, "remote"));
+      assert.throws(() => c.replica.resolve(mutation.key, "remote"), { code: "feed.sync_busy" });
     } finally { c.close(); }
   } finally { a.close(); b.close(); }
 });
@@ -77,20 +79,27 @@ test("Feed rule edits and deletion produce independent deltas", () => {
     assert.ok(deleted);
     assert.equal(deleted.value, null);
     b.replica.receive({ ...deleted, revision: 3 });
-    assert.equal(b.db.prepare("SELECT COUNT(*) AS n FROM feed_out_rules").get()?.n, 0);
+    assert.equal((b.db.prepare("SELECT COUNT(*) AS n FROM feed_out_rules").get() as { n: number } | undefined)?.n, 0);
     assert.equal(b.replica.next(), null);
   } finally { a.close(); b.close(); }
 });
 
-test("Feed refuses a library whose declared synchronization baseline was removed without repairing data", () => {
+test("SLIM-05.5: Feed partition library reopens idempotently when a sync table is missing while preserving rules and refusing foreign spaces (C-11)", () => {
   const owner = fixture();
   try {
-    const rule = owner.rules.create(projectId, {name:'旧设备上的规则', match:{contains:'消息'}});
-    const namespace = pluginSyncNamespace(feedManifest, 'capture_rules');
+    const rule = owner.rules.create(projectId, { name: "旧设备上的规则", match: { contains: "消息" } });
+    const namespace = pluginSyncNamespace(feedManifest, "capture_rules");
+    const compiled = pluginSyncDatabaseDeclaration(feedManifest, FEED_DATABASE);
     owner.db.exec(`DROP TABLE "${namespace}_replica_changes"`);
-    const before = owner.db.prepare("SELECT sql FROM sqlite_master ORDER BY name").all();
-    assert.throws(()=>openPluginProjectLibrary({db:owner.db,path:owner.db.name},feedManifest,()=>{}, {install_id:'refused',installation_generation:'two'},owner.home));
-    assert.deepEqual(owner.db.prepare("SELECT sql FROM sqlite_master ORDER BY name").all(),before);
-    assert.equal(owner.rules.get(projectId,rule.rule_id).name,'旧设备上的规则');
-  } finally {owner.close();}
+    const reopened = openPartitionPluginLibrary(owner.scope, owner.home, compiled);
+    try {
+      const recreated = reopened.reader.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(`${namespace}_replica_changes`);
+      assert.ok(recreated, "idempotent open recreates the missing sync table");
+    } finally { reopened.close(); }
+    assert.equal(owner.rules.get(projectId, rule.rule_id).name, "旧设备上的规则", "existing rules are preserved");
+    // C-11: a foreign storage space is still refused intact.
+    const foreign = personalStorageSpace("http://127.0.0.1:8787", "work", "other-person");
+    owner.db.prepare("UPDATE molis_storage_space SET space_id = ?, descriptor = ? WHERE singleton = 1").run(foreign.spaceId, JSON.stringify(foreign));
+    assert.throws(() => openPartitionPluginLibrary(owner.scope, owner.home, compiled), /SPACE_OWNERSHIP_MISMATCH|space_ownership_mismatch/);
+  } finally { owner.close(); }
 });

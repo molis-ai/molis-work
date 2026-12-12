@@ -1,6 +1,6 @@
 # 服务矩阵（第 61 批，2026-11-18）
 
-状态：第 61 批盘点及合后修复，负责人为第 61 批主会话。48 项服务按现行目录逐行对照，交接范围见 [§4](#gaps-for-62)。需求书见 [spec.md](spec.md)，历史逐方式盘点见 [coverage.md](coverage.md)。
+状态：第 61 批盘点及合后修复，负责人为第 61 批主会话。46 项服务按现行目录逐行对照（第 113 批 `SLIM-11` 已将 `typesafe`、`image-api` 并入统一模型供应商 `model-api`），交接范围见 [§4](#gaps-for-62)。需求书见 [spec.md](spec.md)，历史逐方式盘点见 [coverage.md](coverage.md)。
 
 
 > [!IMPORTANT]
@@ -8,7 +8,7 @@
 
 ## 1. 怎么读、从哪来
 
-- `homeConnectorDirectory` 在空 Home 列出 48 项，服务声明提供类别和线索。Feed 来源须同时有可绑定的服务槽和与服务 id 相符的来源集成。飞书、Lark、企业微信、Bitbucket 已声明来源集成，截至本次复核没有 Feed 的绑定槽。文档、固定记录读取及网页搜索归各适配器。目录入口见 [Host 实现](../../apps/local-host/src/connector-directory.ts)。
+- `homeConnectorDirectory` 在空 Home 列出 46 项，服务声明提供类别和线索。Feed 来源须同时有可绑定的服务槽和与服务 id 相符的来源集成。飞书、Lark、企业微信、Bitbucket 已声明来源集成，截至本次复核没有 Feed 的绑定槽。文档、固定记录读取及网页搜索归各适配器。目录入口见 [Host 实现](../../apps/local-host/src/connectors/directory.ts)。
 - `tests/service-matrix-doc.test.ts` 核对表里的服务、四种用途与技能类别和目录一致；加了服务或改了声明而没改这张表，测试会红。
 - **接入方式**：O = 账号登录（API OAuth），T = 贴密钥，C = 本机官方 CLI，M = 服务的 MCP。
 - **新 Home 里即可登录**：不配任何产品应用就能走完的方式。「MCP 登录」= 服务的 MCP 支持动态注册，点连接就能在浏览器里登录；API OAuth 要产品在服务方注册应用（ASC-47 的「产品应用配置未完成」），没配时界面照 §8.1 分开显示，不算用户没配。
@@ -18,8 +18,6 @@
 | 服务 | 目录 id | 接入方式 | 新 Home 里即可登录 | Feed 来源 | 导入文档 | 助理可读 | 网页搜索 | 技能类别 | 项目线索 | 声明方 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 模型 API | `model-api` | T | 贴密钥 |  |  |  |  | — | — | 平台 |
-| TypeSafe | `typesafe` | T | 贴密钥 |  |  |  |  | — | — | 平台 |
-| 图像模型 API | `image-api` | T | 贴密钥 |  |  |  |  | — | — | 平台 |
 | 远程 MCP | `mcp-bearer` | T、M | 贴密钥 |  |  |  |  | — | — | 平台 |
 | GitHub | `github` | O、C、T、M | 贴密钥、本机 CLI | ✓ |  | ✓ |  | `source-control`、`project-tracker` | 远端 `github.com`；文件 `.github/` | 官方集成插件 |
 | Gmail | `gmail` | O、T、M | 贴密钥 | ✓ |  | ✓ |  | `email` | — | 官方集成插件 |
@@ -36,10 +34,10 @@
 | Discord | `discord` | O、T | 贴密钥 | ✓ |  | ✓ |  | `chat` | 依赖 `discord.js`、`discord.py` | 官方集成插件 |
 | 飞书 | `feishu` | O、C、T、M | 贴密钥、本机 CLI |  | ✓ | ✓ |  | `chat`、`knowledge-base` | 依赖 `@larksuiteoapi/node-sdk`、`lark-oapi` | 官方集成插件 |
 | Lark | `lark` | O、C、T、M | 贴密钥、本机 CLI |  | ✓ | ✓ |  | `chat`、`knowledge-base` | — | 官方集成插件 |
-| 企业微信 | `wechat` | T | 贴密钥 |  |  | ✓ |  | `chat` | — | 官方集成插件 |
+| 企业微信 | `wechat` | T | 贴密钥 |  |  |  |  | `chat` | — | 官方集成插件 |
 | Zoom | `zoom` | O、T、M | 贴密钥 | ✓ |  | ✓ |  | `meetings` | — | 官方集成插件 |
 | GitLab | `gitlab` | O、C、T、M | MCP 登录、贴密钥、本机 CLI | ✓ |  | ✓ |  | `source-control` | 远端 `gitlab.com`；文件 `.gitlab-ci.yml` | 官方集成插件 |
-| Bitbucket | `bitbucket` | O、T、M | MCP 登录、贴密钥 |  |  | ✓ |  | `source-control` | 远端 `bitbucket.org`；文件 `bitbucket-pipelines.yml` | 官方集成插件 |
+| Bitbucket | `bitbucket` | O、T、M | MCP 登录、贴密钥 |  |  |  |  | `source-control` | 远端 `bitbucket.org`；文件 `bitbucket-pipelines.yml` | 官方集成插件 |
 | Vercel | `vercel` | O、C、T、M | MCP 登录、贴密钥、本机 CLI | ✓ |  | ✓ |  | `deployment` | 文件 `vercel.json`、`.vercel/` | 官方集成插件 |
 | Cloudflare | `cloudflare` | O、C、T、M | MCP 登录、贴密钥、本机 CLI | ✓ |  | ✓ |  | `deployment` | 文件 `wrangler.toml`、`wrangler.jsonc`、`wrangler.json`；依赖 `wrangler` | 官方集成插件 |
 | Hugging Face | `huggingface` | O、C、T、M | MCP 登录、贴密钥、本机 CLI | ✓ |  | ✓ |  | `ml-models` | 依赖 `transformers`、`huggingface-hub`、`@huggingface/*` | 官方集成插件 |
@@ -80,7 +78,7 @@
 | ASC-50 | 未交（人工）：逐服务真实账号的完整体验 | [缺口 G-06](#g-06) |
 | ASC-51～53 | 第 13 批与助理权限批已交：三种权限选择跨入口同一份、本次工作许可的范围、断线自动恢复与合并提醒 | `tests/security-invariants-assistant-pages-permissions.test.ts`、`tests/connector-status.test.ts`、`tests/security-invariants-plugin-connections.test.ts` |
 | ASC-54 | 部分交（第 61 批）：设置 › 网页搜索选默认来源（AnySearch、Brave Search、DeepSeek Search、Tavily），平台动作 `connectors.web_search.query@1` 按默认查并写实际来源；助理经动作目录可用。第二个独立消费者 Coding 在第 65 批接 | `tests/web-search-default-source.test.ts`、`tests/catalog-connectors.test.ts`；[缺口 G-01](#g-01)、[G-07](#g-07) |
-| ASC-55 | 默认切换只影响后续请求，在途查询保留原账号。拒绝密钥的回复由连接 owner 投影为需处理状态。查询取消、账号移除或重授权后，旧结果不会写入最近使用 | `tests/web-search-default-source.test.ts`；[隔离 Home 复验](../batch-61-audit-fixes/spec.md) |
+| ASC-55 | 默认切换只影响后续请求，在途查询保留原账号。拒绝密钥的回复由连接 owner 投影为需处理状态。查询取消、账号移除或重授权后，旧结果不会写入最近使用 | `tests/web-search-default-source.test.ts`；[隔离 Home 复验](../archive/batch-61-audit-fixes/spec.md) |
 | BL-692 | 部分交：插件页上撞 id 起不来的集成写明「ID 被别的插件占用」与能怎么办，不再叫人重试；还没写出是被哪个插件占用 | `tests/security-invariants-plugin-permissions-http.test.ts`；[缺口 G-04](#g-04) |
 | BL-693 | Home 沙箱实例已接入。真实来源的一轮用量、条数和超时待测 | [缺口 G-05](#g-05) |
 | BL-694 | 未交：沙箱集成包的 `document_import` 等 W5-11 把文档读取变成插件操作 | [缺口 G-03](#g-03) |

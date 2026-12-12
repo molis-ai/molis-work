@@ -11,7 +11,7 @@ export const SNAPSHOT_READER = { plugin_id: "4bcf0bbc-9bc8-420f-ad68-272224ae9bf
 export interface SnapshotReaderView { phase: "waiting" | "unavailable" | "ready"; text?: string; path?: readonly string[]; content_version?: number }
 
 export const snapshotReaderState = {
-  capability_id: "snapshot-reader.state", version: 1, operation: "query",
+  capability_id: "snapshot-reader.state", operation: "query",
   action: { kind: "query", effect: "read", scope: "project", audiences: ["user", "agent", "workflow", "mcp", "plugin"], subject_kinds: ["artifact"],
     title: "读取绑定的快照", description: "只读当前绑定的固定快照", permissions: ["artifact:read"],
     input_schema: object({}), output_schema: object({ view: object({ phase: { enum: ["waiting", "unavailable", "ready"] }, text: { type: "string" },
@@ -25,9 +25,9 @@ export const snapshotReaderState = {
  * Manifests use it in place of a built-in plugin. It is a test fixture: it is never registered in the built-in catalog.
  */
 export const snapshotReaderManifest: PluginManifest = {
-  plugin_uuid: SNAPSHOT_READER.plugin_id, version: "1.0.0", name: "快照读取", kind: "app",
-  publisher: { publisher_id: "molis", signature: "probe-snapshot-reader" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-  permissions: [{ permission: "artifact:read", reason: "读取已固定的文本版本" }], capabilities: { provides: [], consumes: [] },
+  plugin_uuid: SNAPSHOT_READER.plugin_id, name: "快照读取", kind: "app",
+  publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  permissions: [{ permission: "artifact:read", reason: "读取已固定的文本版本" }], capabilities: { provides: [] },
   actions: [snapshotReaderState], artifacts: { produces: [], consumes: [] },
   process_items: { produces: [], consumes: [{ artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION }] },
   ports: { inputs: [{ port: SNAPSHOT_READER.port, artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION,

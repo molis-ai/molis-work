@@ -1,4 +1,5 @@
-import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { pageSize as validatePageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { collectPagesSync } from "@molis-ai/molis-work-plugin-sdk";
 import { createHash } from "node:crypto";
 import { sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
@@ -81,20 +82,13 @@ export class LingguangStore {
   }
 
   /** The kept sparks, newest first, each with its first line instead of its body: a list never reads whole bodies. */
-  list(): LingguangSparkSummary[] {
-    const items: LingguangSparkSummary[] = [];
-    let cursor: string | null = null;
-    do {
-      const page = this.listPage({ cursor });
-      for (const spark of page.items) items.push(spark);
-      cursor = page.next_cursor;
-    } while (cursor !== null);
-    return items;
+  list(signal?: AbortSignal): LingguangSparkSummary[] {
+    return collectPagesSync(cursor => this.listPage({ cursor: cursor ?? null }), signal ? { signal } : undefined);
   }
 
   listPage(page: PageRequest): Page<LingguangSparkSummary> {
     const after = page.cursor == null ? null : sparkCursor(page.cursor);
-    const size = Math.min(page.page_size ?? 50, Number.MAX_SAFE_INTEGER - 1);
+    const size = Math.min(validatePageSize(page.page_size, 50), Number.MAX_SAFE_INTEGER - 1);
     const rows = this.db.all(`SELECT id, rowid AS position, title, substr(body, 1, ${LINGGUANG_SUMMARY_CHARS * 4}) AS body, source_kind, status, created_at, updated_at
       FROM sparks WHERE status = 'inbox' ${after ? "AND (created_at, rowid) < (?, ?)" : ""}
       ORDER BY created_at DESC, rowid DESC LIMIT ?`, [...after ?? [], size + 1]) as unknown as (SparkRow & { position: number })[];
@@ -162,9 +156,7 @@ export class LingguangStore {
   update(id: string, patch: { title?: string; body?: string; expected_updated_at?: string }): LingguangSpark {
     return this.transaction(() => {
       const current = this.get(id);
-      if (patch.expected_updated_at !== undefined && current.updated_at !== patch.expected_updated_at) {
-        throw lingguangErrors.conflict("这条灵光已在别处修改，请重新打开后再编辑");
-      }
+      // D6 non-interference: single-user local saves use LWW; `expected_updated_at` is an optional observation baseline.
       if (current.status !== "inbox") throw lingguangErrors.invalid("丢掉的灵光不能再改");
       const body = patch.body !== undefined ? patch.body : current.body;
       const title = patch.title !== undefined ? (normalizeTitle(patch.title, body) || "未命名灵光") : current.title;
@@ -185,15 +177,17 @@ export class LingguangStore {
    */
   exportRecord(id: string): PlacementExport {
     const current = this.get(id);
-    const talks = this.db.all("SELECT id, spark_ids_json, created_at, updated_at FROM conversations", [])
+    const talks = this.db.all("SELECT id, spark_ids_json, created_at, updated_at FROM conversations ORDER BY id", [])
       .map(row => ({ id: String(row.id), spark_ids_json: String(row.spark_ids_json), created_at: String(row.created_at), updated_at: String(row.updated_at) }))
       .filter(row => (JSON.parse(row.spark_ids_json) as string[]).includes(id));
     const shared = talks.some(row => (JSON.parse(row.spark_ids_json) as string[]).length > 1);
     const conversations = talks.map(row => JSON.stringify({ id: row.id, created_at: row.created_at, updated_at: row.updated_at,
       messages: this.listMessages(row.id).map(({ id: message, role, body, created_at }) => ({ id: message, role, body, created_at })) }));
     const { title, body, status, created_at, updated_at } = current;
-    return { subject: { kind: "lingguang_spark", id }, revision: `${updated_at}:${status}`,
-      record: { title, body, status, created_at, updated_at, shared, conversations } };
+    // A move must include child writes which do not advance the parent's edit version.
+    const record = { title, body, status, created_at, updated_at, shared, conversations };
+    const revision = createHash("sha256").update(JSON.stringify(record)).digest("hex");
+    return { subject: { kind: "lingguang_spark", id }, revision, record };
   }
 
   /**
@@ -237,7 +231,7 @@ export class LingguangStore {
     return this.transaction(() => {
       const row = this.db.get("SELECT updated_at, status FROM sparks WHERE id = ?", [id]);
       if (!row) return false;
-      if (`${String(row.updated_at)}:${String(row.status)}` !== revision) throw lingguangErrors.conflict("这条灵光刚被修改，请重新打开后再移动");
+      if (this.exportRecord(id).revision !== revision) throw lingguangErrors.conflict("这条灵光刚被修改，请重新打开后再移动");
       const talks = (this.db.all("SELECT id, spark_ids_json FROM conversations", []) as { id: string; spark_ids_json: string }[])
         .filter(talk => (JSON.parse(talk.spark_ids_json) as string[]).includes(id));
       if (talks.some(talk => (JSON.parse(talk.spark_ids_json) as string[]).length > 1)) throw lingguangErrors.invalid("这条灵光和其他灵光在同一场头脑风暴里，移走会让那场对话缺了它；可以复制到别处");
@@ -301,17 +295,18 @@ export class LingguangStore {
     return { conversation, sparks: conversation.spark_ids.map(id => this.get(id)), messages: this.listMessages(conversationId) };
   }
 
-  /** Commit a completed turn atomically, against exactly the material the model saw. */
-  addReply(conversationId: string, body: string, reply: string, expected: LingguangConversationState): LingguangConversationState {
+  /**
+   * Commit a completed turn atomically. A reply that came back is kept even when the sparks or the conversation changed while
+   * it was written (an edit, a discard, another message): it goes after what is there now (decision 70). Only a conversation
+   * that is gone leaves nothing to write to.
+   */
+  addReply(conversationId: string, body: string, reply: string): LingguangConversationState {
     const text = normalizeChat(body);
     if (!reply.trim()) throw lingguangErrors.invalid("回复正文不能为空");
     return this.transaction(() => {
-      const current = this.conversation(conversationId);
-      if (JSON.stringify(current) !== JSON.stringify(expected)) {
-        throw lingguangErrors.conflict("生成回复期间灵光或对话已变化，请重新打开后再发送");
-      }
-      if (current.sparks.some(spark => spark.status !== "inbox")) throw lingguangErrors.invalid("关联灵光已丢弃");
-      const now = new Date(Math.max(Date.now(), Date.parse(current.conversation.updated_at) + 1)).toISOString();
+      const row = this.db.get("SELECT updated_at FROM conversations WHERE id = ?", [conversationId]);
+      if (!row) throw lingguangErrors.not_found("找不到这场对话");
+      const now = new Date(Math.max(Date.now(), Date.parse(String(row.updated_at)) + 1)).toISOString();
       insertMessage(this.db, conversationId, "user", text, now);
       insertMessage(this.db, conversationId, "assistant", reply.trim(), now);
       this.db.run("UPDATE conversations SET updated_at = ? WHERE id = ?", [now, conversationId]);
@@ -394,17 +389,13 @@ function fingerprint(...parts: string[]): string {
 }
 
 function normalizeTitle(value: string, body: string): string {
-  const title = value.trim();
-  if ([...title].length > 80) throw lingguangErrors.invalid("标题须为 1 到 80 个字");
-  if (title) return title;
-  const fallback = body.trim().split(/\r?\n/u)[0]?.trim() ?? "";
-  return [...fallback].slice(0, 80).join("");
+  // A title left empty becomes the body's whole first line (decision 91); the page shortens it only in display.
+  return value.trim() || (body.trim().split(/\r?\n/u)[0]?.trim() ?? "");
 }
 
 function normalizeChat(value: string): string {
   const text = value.trim();
   if (!text) throw lingguangErrors.invalid("先写下要接着说的话");
-  if ([...text].length > 2000) throw lingguangErrors.invalid("这句话须为 1 到 2000 个字");
   return text;
 }
 

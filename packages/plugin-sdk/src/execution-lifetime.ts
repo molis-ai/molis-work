@@ -1,5 +1,6 @@
+import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 /**
- * In-process cancellation, time limit and ownership monitoring for one execution. It has no dependencies. It lives in
+ * In-process cancellation, time limit and ownership monitoring for one execution. It lives in
  * the public Plugin SDK, the one package an author installs besides the contracts, so the SDK hands it to authors
  * without depending on a private package, and the Kernel, the Host and every other package that needs a time limit or
  * a cancellable wait import this one implementation from the SDK.
@@ -7,8 +8,13 @@
 export interface ExecutionLifetimeOptions {
   signal?: AbortSignal;
   timeout?: { milliseconds: number; reason: Error };
-  /** Synchronous ownership/lease check. Throw to stop the current execution. */
+  /** Synchronous ownership/lease check on a fixed interval, for a caller with no change event to follow. Throw to stop the current execution. */
   monitor?: { intervalMs: number; check(): void };
+  /**
+   * Synchronous ownership/authority check run whenever `subscribe` reports a change (a revocation, a stop, a disable): event-driven,
+   * no timer. Throw to stop the current execution. `subscribe` returns its own unsubscribe, called when the lifetime ends.
+   */
+  watch?: { check(): void; subscribe(changed: () => void): () => void };
 }
 
 export interface ExecutionLifetime {
@@ -23,18 +29,19 @@ export interface ExecutionLifetime {
  * The longest delay a JavaScript timer keeps (2^31 - 1 ms, about 24.8 days); past it, or for a delay that is not a number, Node fires
  * after 1 ms. A physical bound of the timer, not a policy: a longer limit waits this long, which no execution outlives.
  */
-const LONGEST_TIMER_MS = 2_147_483_647;
-const timerDelay = (milliseconds: number) => Number.isFinite(milliseconds) ? Math.min(Math.max(0, milliseconds), LONGEST_TIMER_MS) : LONGEST_TIMER_MS;
+const timerDelay = (milliseconds: number) => Number.isFinite(milliseconds) ? Math.min(Math.max(0, milliseconds), MAX_TIMER_MS) : MAX_TIMER_MS;
 
 /** In-process cancellation and monitoring only. Persistence, authorization and recovery stay with the caller. */
 export function createExecutionLifetime(options: ExecutionLifetimeOptions = {}): ExecutionLifetime {
   const controller = new AbortController();
   let timeout: ReturnType<typeof setTimeout> | undefined;
   let monitor: ReturnType<typeof setInterval> | undefined;
+  let unwatch: (() => void) | undefined;
   const forwardAbort = () => controller.abort(options.signal!.reason);
   const cleanup = () => {
     clearTimeout(timeout);
     clearInterval(monitor);
+    const stop = unwatch; unwatch = undefined; stop?.();
     options.signal?.removeEventListener("abort", forwardAbort);
   };
   controller.signal.addEventListener("abort", cleanup, { once: true });
@@ -52,6 +59,17 @@ export function createExecutionLifetime(options: ExecutionLifetimeOptions = {}):
         catch (error) { controller.abort(error); }
       }, timerDelay(options.monitor.intervalMs));
       monitor?.unref?.();
+    }
+    if (options.watch) {
+      const watch = options.watch;
+      const changed = () => {
+        if (controller.signal.aborted) return;
+        try { watch.check(); }
+        catch (error) { controller.abort(error); }
+      };
+      const stop = watch.subscribe(changed);
+      // A change reported while subscribing may already have ended the lifetime.
+      if (controller.signal.aborted) stop(); else unwatch = stop;
     }
   }
   return {

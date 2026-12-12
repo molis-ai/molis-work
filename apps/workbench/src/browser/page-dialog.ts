@@ -4,6 +4,7 @@ import type { UiConfirmOptions } from "@molis-ai/molis-work-contracts/platform/u
 export interface PageDialogHooks {
   /** A text field's starting value; given only for a prompt. */
   initial?: string;
+  maxLength?: number;
   /** The dialog closes with no answer once this aborts. */
   signal?: AbortSignal;
   /** Called once the dialog is open with a way to close it unanswered; returns what to release when it closes. */
@@ -48,6 +49,7 @@ export function openPageDialog(options: UiConfirmOptions, hooks: PageDialogHooks
     }
     if (inputEl) {
       inputEl.className = "mw-input";
+      if (hooks.maxLength !== undefined) inputEl.maxLength = hooks.maxLength;
       inputEl.value = initial ?? "";
       inputEl.setAttribute("aria-labelledby", title.id);
       body.append(inputEl);
@@ -121,4 +123,10 @@ export function openPageDialog(options: UiConfirmOptions, hooks: PageDialogHooks
 /** Asks inside the page; false when cancelled, dismissed or once `signal` aborts. */
 export async function pageConfirm(options: UiConfirmOptions, signal?: AbortSignal): Promise<boolean> {
   return await openPageDialog(options, { signal }) === true;
+}
+
+/** Asks for one line inside the page: the text as typed, or null when cancelled, dismissed or once `signal` aborts. */
+export async function pagePrompt(options: UiConfirmOptions & { maxLength?: number }, initial = "", signal?: AbortSignal): Promise<string | null> {
+  const answer = await openPageDialog(options, { initial, signal, maxLength: options.maxLength });
+  return typeof answer === "string" ? answer : null;
 }

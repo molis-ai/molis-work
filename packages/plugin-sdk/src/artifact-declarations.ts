@@ -117,10 +117,10 @@ function declaredActions(actions: unknown): ReadonlyMap<string, Part> {
   return declared;
 }
 
-/** `capability_id@version` of a reference (or of a definition, which carries the same two fields); null when it is not one. */
+/** `capability_id` of a reference (or of a definition); null when it is not one. */
 function referenceOf(value: unknown): string | null {
   if (!isRecord(value) || typeof value.capability_id !== "string" || !value.capability_id.trim()) return null;
-  return Number.isSafeInteger(value.version) ? `${value.capability_id}@${value.version}` : null;
+  return `${value.capability_id}`;
 }
 
 function keyOf(type: Part): string {

@@ -6,11 +6,11 @@ import type { PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platf
 
 
 export const formAggregates:readonly SyncAggregateDefinition[]=[{
-  kind:'form',copy:{kind:'320281a5-951e-4d88-8059-982a0578e75e:form',references(value,projectId){return value.record.artifact_id?[{kind:'system.artifacts:artifact',id:String(value.record.artifact_id),projectId}]:[];},rebase(value,identity){if(value.record.artifact_id)value.record.artifact_id=identity.id('system.artifacts:artifact',String(value.record.artifact_id));value.record.share_id=null;}},table:'forms',columns:['id','title','description','status','share_id','questions_json','created_at','updated_at','artifact_id','artifact_version'],
+  kind:'form',copy:{kind:'320281a5-951e-4d88-8059-982a0578e75e:form',references(value,projectId){return value.record.artifact_id?[{kind:'system.artifacts:artifact',id:String(value.record.artifact_id),projectId}]:[];},rebase(value,identity){if(value.record.artifact_id)value.record.artifact_id=identity.id('system.artifacts:artifact',String(value.record.artifact_id));value.record.share_id=null;}},table:'forms',columns:['id','title','description','source_text','status','share_id','questions_json','created_at','updated_at','artifact_id','artifact_version'],
   children:[{table:'submissions',parent:'form_id',columns:['id','form_id','answers_json','submitted_at','form_version','questions_json','request_id','source'],orderBy:'submitted_at,id'}],versionColumn:'version',busyColumn:'publication_pending_json',
   validate({record:r,children}){
     for(const k of ['id','title','description','questions_json','artifact_id'])check(typeof r[k]==='string');
-    check(String(r.title).trim().length>0);
+    check(String(r.title).trim().length>0&&(r.source_text===null||typeof r.source_text==='string'));
     check(['draft','published','closed'].includes(String(r.status))&&(r.share_id===null||typeof r.share_id==='string'));
     for(const k of ['created_at','updated_at'])check(typeof r[k]==='string'&&Number.isFinite(Date.parse(r[k])));
     check(Number.isSafeInteger(r.artifact_version)&&Number(r.artifact_version)>=0&&Boolean(r.artifact_id)===(Number(r.artifact_version)>0));
@@ -39,7 +39,7 @@ export const formAggregates:readonly SyncAggregateDefinition[]=[{
       }
     }
   },
-  dependencies({record:r},context,projectId){if(r.artifact_id&&!context.hasArtifact(projectId,String(r.artifact_id),Number(r.artifact_version)))throw syncError("dependencies",'等待问卷关联的成果版本');},
+  dependencies({record:r},context,projectId){if(r.artifact_id&&!context.hasArtifact(projectId,String(r.artifact_id),Number(r.artifact_version)))throw syncError("dependencies",'form.error.sync_artifact_pending');},
 }];
 function questions(value:unknown):string[]{
   check(Array.isArray(value));const ids=new Set<string>();
@@ -51,11 +51,19 @@ function questions(value:unknown):string[]{
     check(typeof q.id==='string'&&q.id.length>0&&!exceedsCharacters(q.id,80)&&!ids.has(q.id));ids.add(q.id);
     check(['text','singleChoice','multiChoice','dropdown','rating','date'].includes(q.type)&&typeof q.title==='string'&&q.title.trim().length>0&&typeof q.required==='boolean'&&q.order===i+1);
     if(['singleChoice','multiChoice','dropdown'].includes(q.type)){
-      check(Array.isArray(q.options)&&q.options.length>=2);const options=new Set<string>();
+      check(Array.isArray(q.options));const options=new Set<string>();
       for(const o of q.options){check(o&&Object.keys(o).sort().join(',')==='id,label'&&typeof o.id==='string'&&o.id.length>0&&!options.has(o.id)&&typeof o.label==='string');options.add(o.id);}
     }else check(q.options===undefined);
   });return [...ids];
 }
-function check(value:unknown):asserts value{if(!value)throw syncError("invalid",'问卷同步数据不合法');}
+function check(value:unknown):asserts value{if(!value)throw syncError("invalid",'form.error.sync_record_invalid');}
 
-export const formSync:PluginSyncDeclaration={protocol_version:1,collections:[{id:'forms',title:'问卷与答卷',schema_version: 1,requires:[],aggregates:syncAggregateDeclaration(formAggregates)}]};
+export const formSync: PluginSyncDeclaration = {
+  protocol_version: 1,
+  collections: [{
+    id: "forms", title: "问卷与答卷", schema_version: 1, requires: [],
+    // R8 owner catalog. These keys, projections and conflict rules describe this collection.
+    adapter: { projection: "owner", conflict: "keep-both", availability: "active", local_copy: true, location: { surface: "form", project: true, record: 2 } },
+    aggregates: syncAggregateDeclaration(formAggregates),
+  }],
+};

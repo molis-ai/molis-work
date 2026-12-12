@@ -1,38 +1,56 @@
+/** A name a plugin gives arrives whole (决定 91): a row shows at most three lines of it; the tooltip or the opened item shows the rest. */
+const CLAMP = "display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;";
+
 /** Placement slot and target label styles rendered inside framed plugin documents (102-1). */
 export const PLACEMENT_SLOT_STYLES = `
   /* The bar gives way in a crowded header: the location ellipsizes rather than pushing the plugin's own buttons out. */
-  [data-placement-slot], .plugin-stage-detail-bar > span[data-placement-slot] { display: inline-flex; flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; }
-  :is([data-placement-slot], .placement-bar > span, .placement-bar-saved):empty { display: none; }
+  [data-placement-slot], .plugin-stage-detail-bar > span[data-placement-slot] { display: inline-flex; flex: 0 1 auto; max-width: 100%; overflow: hidden; }
+  :is([data-placement-slot], .placement-bar > span):empty { display: none; }
   .placement-bar, .placement-target { display: inline-flex; min-width: 0; max-width: 100%; font-size: 12px; color: var(--muted); }
+  .placement-bar > .placement-bar-where, .placement-target b { overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
   .placement-bar {
-    align-items: center; height: 26px; padding: 0 4px; gap: 0; font: inherit; font-size: 12px;
+    align-items: center; height: 26px; padding: 0 4px; font: inherit; font-size: 12px;
     background: transparent; border: 1px solid var(--line); border-radius: 13px; cursor: pointer;
     &:is(:hover, :focus-visible) { background: var(--nav-hover); border-color: var(--line-strong); color: var(--ink); }
     > span { display: inline-flex; align-items: center; padding: 0 6px; white-space: nowrap; & + span:not([hidden]) { border-left: 1px solid var(--line); } }
-    > .placement-bar-where { color: var(--ink); font-weight: 500; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
+    > .placement-bar-where { display: block; color: var(--ink); }
     @media (max-width: 760px) {
       > :is(.placement-bar-access, .placement-bar-links) { display: none; }
-      > .placement-bar-where { display: block; max-width: 8em; }
+      > .placement-bar-where { max-width: 8em; }
     }
+    /* Beside a title in a narrow share of an editor's bar, the place's name is what stays; who can see it is in the panel it opens. */
+    @container stage-about (max-width: 420px) { > :is(.placement-bar-access, .placement-bar-links) { display: none; } }
   }
   .placement-bar-saved { gap: 4px; }
   /* A long name ellipsizes; the tooltip shows it whole. */
   .placement-target {
     align-items: baseline; gap: 4px; white-space: nowrap;
     > span { flex: none; }
-    b { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 500; color: var(--ink-soft); }
+    b { color: var(--ink-soft); }
   }
 `;
 
+/** Linked materials / input-binding rows rendered inside container documents (`artifact-embed` feature). */
+export const PLACEMENT_LINKED_STYLES = `
+  .placement-linked-materials { margin-top: 18px; }
+  .placement-linked-create { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 10px; font-size: 12px; color: var(--muted); }
+  .placement-linked-material { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+  .placement-linked-material :is(strong, small) { overflow-wrap: anywhere; ${CLAMP} }
+  .placement-linked-material small { color: var(--muted); }
+  .placement-linked-material.is-gone strong { color: var(--muted); }
+  .placement-linked-material-actions { display: inline-flex; gap: 4px; }
+  .placement-linked-hint { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
+`;
+
 /** Placement bar, panel, dialogs and completion cards (specs/archive/work-placement §4). Shared tokens only; no new visual system. */
-export const PLACEMENT_STYLES = `${PLACEMENT_SLOT_STYLES}
+export const PLACEMENT_STYLES = `${PLACEMENT_SLOT_STYLES}${PLACEMENT_LINKED_STYLES}
   .placement-panel { position: fixed; z-index: 60; width: min(380px, calc(100vw - 16px)); max-height: calc(100vh - 80px); overflow: auto; padding: 14px;
     background: var(--paper); color: var(--ink); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: var(--shadow); }
   .placement-panel-title { margin: 0 0 10px; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
   .placement-panel h3 { margin: 12px 0 6px; font-size: 12px; font-weight: 500; color: var(--muted); }
-  .placement-panel-facts { display: grid; grid-template-columns: 64px 1fr; gap: 6px 10px; margin: 0; font-size: 12px; }
+  .placement-panel-facts { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 6px 10px; margin: 0; font-size: 12px; }
   .placement-panel-facts dt { color: var(--muted); }
-  .placement-panel-facts dd { margin: 0; }
+  .placement-panel-facts dd { margin: 0; overflow-wrap: anywhere; ${CLAMP} }
   .placement-panel-warning { margin: 0 0 8px; padding: 8px 10px; border-radius: 8px; background: var(--amber-soft); color: var(--amber); font-size: 12px; }
   .placement-panel-links { display: grid; gap: 4px; }
   .placement-panel-link { display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 8px; border-radius: 8px; background: var(--nav-hover); font-size: 12px; }
@@ -46,10 +64,10 @@ export const PLACEMENT_STYLES = `${PLACEMENT_SLOT_STYLES}
   .placement-dialog-head p { margin: 0; color: var(--muted); font-size: 12px; }
   .placement-dialog-foot { display: flex; justify-content: flex-end; gap: 8px; }
   .placement-dialog-body { display: grid; gap: 8px; max-height: min(52vh, 440px); overflow: auto; padding: 2px 0; }
-  .placement-choice { display: grid; grid-template-columns: 18px 1fr; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+  .placement-choice { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
   .placement-choice:has(input:checked) { border-color: var(--blue); background: var(--blue-soft); }
-  .placement-choice strong { display: block; font-weight: 500; }
-  .placement-choice small { display: block; color: var(--muted); }
+  .placement-choice strong { font-weight: 500; overflow-wrap: anywhere; ${CLAMP} }
+  .placement-choice small { color: var(--muted); overflow-wrap: anywhere; ${CLAMP} }
   .placement-choice small:empty { display: none; }
   .placement-dialog-note { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
   .placement-dialog-error { margin: 6px 0 0; color: var(--red); font-size: 12px; }
@@ -65,19 +83,12 @@ export const PLACEMENT_STYLES = `${PLACEMENT_SLOT_STYLES}
   .placement-toast-text small { display: block; color: color-mix(in srgb, currentColor 70%, transparent); overflow-wrap: anywhere; }
   .placement-related { margin: 18px 0 0; }
   .placement-related h3 { margin: 0 0 6px; font-size: 12px; font-weight: 500; color: var(--muted); }
-  .placement-related-row { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px; padding: 8px 6px; border-top: 1px solid var(--line); }
-  .placement-related-row strong { display: block; font-weight: 500; }
-  .placement-related-row small { display: block; color: var(--muted); }
+  .placement-related-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 8px 6px; border-top: 1px solid var(--line); }
+  .placement-related-row strong { font-weight: 500; overflow-wrap: anywhere; ${CLAMP} }
+  .placement-related-row small { color: var(--muted); overflow-wrap: anywhere; ${CLAMP} }
   .placement-related-row.is-gone strong { color: var(--muted); }
   .placement-related-row .mw-status { white-space: nowrap; }
   .placement-related-actions { display: inline-flex; align-items: center; gap: 4px; }
-  .placement-linked-materials { margin-top: 18px; }
-  .placement-linked-create { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 10px; font-size: 12px; color: var(--muted); }
-  .placement-linked-material { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px; }
-  .placement-linked-material small { display: block; color: var(--muted); }
-  .placement-linked-material.is-gone strong { color: var(--muted); }
-  .placement-linked-material-actions { display: inline-flex; gap: 4px; }
-  .placement-linked-hint { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
   .placement-linked-mode { display: grid; gap: 4px; margin: 12px 0 0; padding: 0; border: 0; }
   .placement-linked-mode legend { margin-bottom: 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
   @media (max-width: 760px) {

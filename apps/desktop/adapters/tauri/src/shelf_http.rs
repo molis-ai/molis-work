@@ -1,8 +1,12 @@
 use crate::loopback_http;
-use crate::native_language::{active_builtin, tr, BuiltinLocale, ShelfNoticeCode};
+use crate::native_language::{text, text_with, texts, words, ShelfNoticeCode, Word};
+use crate::sensitive_path::{
+    is_blocked_home_path, is_credential_path, sensitive_path_reason, SensitivePathReason,
+};
 use crate::web_identity::control_token;
 use serde::Deserialize;
 use std::fs;
+use std::io::Read;
 use std::path::Path;
 use std::sync::Mutex;
 use std::thread;
@@ -12,15 +16,12 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 const SHELF_API: &str = "/api/platform/shelf";
 /// The header that tells the Host the person chose this file here; the Host reads it, page script cannot send it.
 const ORIGINAL_PATH_HEADER: &str = "sec-molis-work-original-path";
+const FILE_MAX_BYTES: u64 = 32 * 1024 * 1024;
 const FOLDER_MAX_BYTES: u64 = 32 * 1024 * 1024;
 pub(crate) const ORIGINAL_NOT_REGISTERED_CODE: &str = "original-not-registered";
 
 pub(crate) fn original_not_registered_message() -> &'static str {
-    tr(
-        "副本已收下，但未能登记原件；后续处理将无法核对原件是否变化。",
-        "The copy was saved, but the original could not be registered. Later processing cannot check whether the original has changed.",
-        "コピーは保存されましたが、元のファイルを登録できませんでした。今後の処理では元のファイルの変更を確認できません。",
-    )
+    text(words::SHELF_COPY_WAS_SAVED_BUT_ORIGINAL)
 }
 
 #[derive(Debug, Deserialize)]
@@ -106,75 +107,45 @@ pub fn notify_admissions(
 }
 
 fn format_batch_partial_failed(admitted: usize, error: &str) -> String {
-    match active_builtin() {
-        BuiltinLocale::Zh => format!("已收下 {admitted} 项，另有文件没能收下：{error}"),
-        BuiltinLocale::En => {
-            format!("Saved {admitted}, but another file couldn’t be added: {error}")
-        }
-        BuiltinLocale::Ja => {
-            format!("{admitted} 件を保存しましたが、追加できなかったファイルがあります：{error}")
-        }
-    }
+    text_with(
+        words::SHELF_BATCH_PARTIAL_FAILED,
+        &[("count", &admitted.to_string()), ("error", error)],
+    )
 }
 
-const SHELF_ERROR_CODES: &[(&str, &str, &str, &str)] = &[
-    (
-        "folder-too-large",
-        "这个文件夹超过 32 MB，拆成小一点的文件夹再放进来吧。",
-        "This folder is over 32 MB. Split it into smaller folders and try again.",
-        "このフォルダーは 32 MB を超えています。小さいフォルダーに分けてから追加してください。",
-    ),
-    (
-        "no-items-to-process",
-        "没有可处理的材料。",
-        "No items to process.",
-        "処理できる資料がありません。",
-    ),
+const SHELF_ERROR_CODES: &[(&str, Word)] = &[
+    ("folder-too-large", words::SHELF_FOLDER_OVER_32_MB_SPLIT),
+    ("no-items-to-process", words::SHELF_NO_ITEMS_PROCESS),
     (
         "action-failed",
-        "这次操作没能完成，请稍后再试。",
-        "Couldn’t complete that action right now. Please try again.",
-        "操作を完了できませんでした。少し待ってからもう一度お試しください。",
+        words::SHELF_COULDNT_COMPLETE_ACTION_RIGHT_NOW,
     ),
-    (
-        "add-failed",
-        "没能把这份材料放进 Shelf，请稍后再试。",
-        "Couldn’t add this item to Shelf. Please try again.",
-        "この資料を Shelf に追加できませんでした。少し待ってからもう一度お試しください。",
-    ),
+    ("add-failed", words::SHELF_COULDNT_ADD_ITEM_SHELF_PLEASE),
     (
         "service-unreachable",
-        "暂时连不上 Shelf 服务，请稍后再试。",
-        "Can’t reach Shelf right now. Please try again in a moment.",
-        "現在 Shelf に接続できません。少し待ってからもう一度お試しください。",
+        words::SHELF_CANT_REACH_SHELF_RIGHT_NOW,
     ),
     (
         "file-read-failed",
-        "读不了这份文件，请检查文件是否还在以及访问权限。",
-        "Couldn’t read this file. Check that it still exists and is readable.",
-        "このファイルを読み込めませんでした。ファイルの存在とアクセス権を確認してください。",
+        words::SHELF_COULDNT_READ_FILE_CHECK_STILL,
     ),
     (
         "folder-read-failed",
-        "读不了这个文件夹，请检查访问权限后再试。",
-        "Couldn’t read this folder. Check permissions and try again.",
-        "このフォルダーを読み込めませんでした。アクセス権を確認してからもう一度お試しください。",
+        words::SHELF_COULDNT_READ_FOLDER_CHECK_PERMISSIONS,
     ),
     (
         "invalid-filename",
-        "文件名无效，无法添加。",
-        "This file name isn’t valid and couldn’t be added.",
-        "ファイル名が無効なため追加できませんでした。",
+        words::SHELF_FILE_NAME_ISNT_VALID_COULDNT,
     ),
 ];
 
-/// Map known trilingual Shelf HTTP/file errors back to their stable `workbench.desktop-shelf.*` code
+/// Map known Shelf HTTP/file errors, in any compiled language, back to their stable `workbench.desktop-shelf.*` code
 /// so the workbench can render them in any Nth language pack.
 pub(crate) fn notice_code_for_error(message: &str) -> Option<ShelfNoticeCode> {
     SHELF_ERROR_CODES
         .iter()
-        .find(|(_, zh, en, ja)| message == *zh || message == *en || message == *ja)
-        .map(|(code, _, _, _)| ShelfNoticeCode::key(code))
+        .find(|(_, word)| texts(*word).any(|known| known == message))
+        .map(|(code, _)| ShelfNoticeCode::key(code))
 }
 
 fn finish_capture(
@@ -215,30 +186,121 @@ fn finish_capture(
 }
 
 pub fn admit_file(path: &Path) -> Result<AdmitReceipt, String> {
-    if path.is_dir() {
-        return admit_folder(path);
-    }
-    let bytes = fs::read(path).map_err(|error| {
-        eprintln!("shelf_http::admit_file read error: {error}");
-        tr(
-            "读不了这份文件，请检查文件是否还在以及访问权限。",
-            "Couldn’t read this file. Check that it still exists and is readable.",
-            "このファイルを読み込めませんでした。ファイルの存在とアクセス権を確認してください。",
-        )
-        .to_string()
+    admit_file_with(
+        path,
+        &crate::web_service::molis_work_home(),
+        |target, body, original| {
+            post_json_offering(target, body, original).and_then(parse_admit_receipt)
+        },
+    )
+}
+
+fn read_file_err() -> String {
+    text(words::SHELF_COULDNT_READ_FILE_CHECK_STILL).to_string()
+}
+
+fn blocked_home_err() -> String {
+    text(words::SHELF_FILES_INSIDE_APP_DATA_FOLDER).to_string()
+}
+
+/// Stat before read (L5 / D12): files larger than `FILE_MAX_BYTES` are admitted as a reference
+/// without reading file bytes into RAM. Credential paths (C-03 / D12) are still admitted with
+/// `sensitive: true` so plugins and AI cannot read their contents; Molis Work Home is refused.
+fn admit_file_with<F>(path: &Path, molis_home: &Path, mut send: F) -> Result<AdmitReceipt, String>
+where
+    F: FnMut(&str, &serde_json::Value, Option<&str>) -> Result<AdmitReceipt, String>,
+{
+    let real = fs::canonicalize(path).map_err(|error| {
+        eprintln!("shelf_http::admit_file canonicalize error: {error}");
+        read_file_err()
     })?;
+    let reason = sensitive_path_reason(&real, molis_home);
+    if matches!(reason, Some(SensitivePathReason::MolisHome)) {
+        return Err(blocked_home_err());
+    }
+    let meta = fs::metadata(&real).map_err(|error| {
+        eprintln!("shelf_http::admit_file metadata error: {error}");
+        read_file_err()
+    })?;
+    if meta.is_dir() {
+        return admit_folder_with(&real, molis_home, |target, body| send(target, body, None));
+    }
+    if !meta.is_file() {
+        return Err(read_file_err());
+    }
     let filename = path
         .file_name()
+        .or_else(|| real.file_name())
         .and_then(|name| name.to_str())
-        .ok_or_else(|| {
-            tr(
-                "文件名无效，无法添加。",
-                "This file name isn’t valid and couldn’t be added.",
-                "ファイル名が無効なため追加できませんでした。",
-            )
-            .to_string()
+        .ok_or_else(|| text(words::SHELF_FILE_NAME_ISNT_VALID_COULDNT).to_string())?;
+    let sensitive =
+        matches!(reason, Some(SensitivePathReason::Credential)) || is_credential_path(filename);
+    let original = real.to_str().map(str::to_owned);
+    let size = meta.len();
+    if size > FILE_MAX_BYTES {
+        return send_reference_only(filename, size, sensitive, original.as_deref(), &mut send);
+    }
+    let file = fs::File::open(&real).map_err(|error| {
+        eprintln!("shelf_http::admit_file open error: {error}");
+        read_file_err()
+    })?;
+    let mut bytes = Vec::new();
+    file.take(FILE_MAX_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| {
+            eprintln!("shelf_http::admit_file read error: {error}");
+            read_file_err()
         })?;
-    admit_bytes(filename, &bytes, Some(path))
+    if bytes.len() as u64 > FILE_MAX_BYTES {
+        let latest_size = fs::metadata(&real)
+            .map(|latest| latest.len())
+            .unwrap_or(bytes.len() as u64);
+        drop(bytes);
+        return send_reference_only(
+            filename,
+            latest_size,
+            sensitive,
+            original.as_deref(),
+            &mut send,
+        );
+    }
+    let mut body = serde_json::json!({
+        "filename": filename,
+        "bytes_base64": encode_base64(&bytes),
+        "mime": mime_for(filename),
+    });
+    if sensitive {
+        body["sensitive"] = serde_json::Value::Bool(true);
+    }
+    if original.is_some() {
+        body["original"] = serde_json::Value::Bool(true);
+    }
+    send(&format!("{SHELF_API}/items"), &body, original.as_deref())
+}
+
+fn send_reference_only<F>(
+    filename: &str,
+    size_bytes: u64,
+    sensitive: bool,
+    original: Option<&str>,
+    send: &mut F,
+) -> Result<AdmitReceipt, String>
+where
+    F: FnMut(&str, &serde_json::Value, Option<&str>) -> Result<AdmitReceipt, String>,
+{
+    let mut body = serde_json::json!({
+        "filename": filename,
+        "reference_only": true,
+        "size_bytes": size_bytes,
+        "mime": mime_for(filename),
+    });
+    if sensitive {
+        body["sensitive"] = serde_json::Value::Bool(true);
+    }
+    if original.is_some() {
+        body["original"] = serde_json::Value::Bool(true);
+    }
+    send(&format!("{SHELF_API}/items"), &body, original)
 }
 
 /// With `origin`, the file it came from is offered to Shelf so a later recipe can check it has not changed.
@@ -247,47 +309,81 @@ pub fn admit_bytes(
     bytes: &[u8],
     origin: Option<&Path>,
 ) -> Result<AdmitReceipt, String> {
-    let original = origin
-        .and_then(|path| fs::canonicalize(path).ok())
+    admit_bytes_with(
+        filename,
+        bytes,
+        origin,
+        &crate::web_service::molis_work_home(),
+        |target, body, original| {
+            post_json_offering(target, body, original).and_then(parse_admit_receipt)
+        },
+    )
+}
+
+fn admit_bytes_with<F>(
+    filename: &str,
+    bytes: &[u8],
+    origin: Option<&Path>,
+    molis_home: &Path,
+    mut send: F,
+) -> Result<AdmitReceipt, String>
+where
+    F: FnMut(&str, &serde_json::Value, Option<&str>) -> Result<AdmitReceipt, String>,
+{
+    let canonical = origin.and_then(|path| fs::canonicalize(path).ok());
+    let checked = canonical
+        .as_deref()
+        .map(Path::to_path_buf)
+        .or_else(|| origin.map(Path::to_path_buf));
+    let reason = checked
+        .as_deref()
+        .and_then(|candidate| sensitive_path_reason(candidate, molis_home));
+    if matches!(reason, Some(SensitivePathReason::MolisHome)) {
+        return Err(blocked_home_err());
+    }
+    let sensitive =
+        matches!(reason, Some(SensitivePathReason::Credential)) || is_credential_path(filename);
+    let original = canonical
+        .as_deref()
         .and_then(|path| path.to_str().map(str::to_owned));
     let mut body = serde_json::json!({
         "filename": filename,
         "bytes_base64": encode_base64(bytes),
         "mime": mime_for(filename),
     });
+    if sensitive {
+        body["sensitive"] = serde_json::Value::Bool(true);
+    }
     if original.is_some() {
         body["original"] = serde_json::Value::Bool(true);
     }
-    post_json_offering(&format!("{SHELF_API}/items"), &body, original.as_deref())
-        .and_then(parse_admit_receipt)
+    send(&format!("{SHELF_API}/items"), &body, original.as_deref())
 }
 
-fn folder_entries(root: &Path) -> Result<Vec<serde_json::Value>, String> {
+fn folder_entries(
+    root: &Path,
+    molis_home: &Path,
+) -> Result<(Vec<serde_json::Value>, bool), String> {
+    fn folder_too_large() -> String {
+        text(words::SHELF_FOLDER_OVER_32_MB_SPLIT).into()
+    }
     fn walk(
         root: &Path,
         at: &Path,
+        molis_home: &Path,
         entries: &mut Vec<serde_json::Value>,
         size: &mut u64,
+        has_sensitive: &mut bool,
     ) -> Result<(), String> {
         let mut children = fs::read_dir(at)
             .map_err(|error| {
                 eprintln!("shelf_http::folder_entries read_dir error: {error}");
-                tr(
-                    "读不了这个文件夹，请检查访问权限后再试。",
-                    "Couldn’t read this folder. Check permissions and try again.",
-                    "このフォルダーを読み込めませんでした。アクセス権を確認してからもう一度お試しください。",
-                )
-                .to_string()
+                text(words::SHELF_COULDNT_READ_FOLDER_CHECK_PERMISSIONS).to_string()
             })?
             .collect::<Result<Vec<_>, _>>()
             .map_err(|error| {
                 eprintln!("shelf_http::folder_entries entry error: {error}");
-                tr(
-                    "读不了这个文件夹，请检查访问权限后再试。",
-                    "Couldn’t read this folder. Check permissions and try again.",
-                    "このフォルダーを読み込めませんでした。アクセス権を確認してからもう一度お試しください。",
-                )
-                .to_string()
+                text(words::SHELF_COULDNT_READ_FOLDER_CHECK_PERMISSIONS).to_string()
             })?;
         children.sort_by_key(|entry| entry.file_name());
         for entry in children {
@@ -297,54 +393,78 @@ fn folder_entries(root: &Path) -> Result<Vec<serde_json::Value>, String> {
             if kind.is_symlink() {
                 continue;
             }
-            if kind.is_dir() {
-                walk(root, &file, entries, size)?;
-            } else if kind.is_file() {
-                *size += entry.metadata().map_err(|error| error.to_string())?.len();
-                if *size > FOLDER_MAX_BYTES {
-                    return Err(tr(
-                        "这个文件夹超过 32 MB，拆成小一点的文件夹再放进来吧。",
-                        "This folder is over 32 MB. Split it into smaller folders and try again.",
-                        "このフォルダーは 32 MB を超えています。小さいフォルダーに分けてから追加してください。",
-                    )
-                    .into());
+            if let Ok(real) = fs::canonicalize(&file) {
+                if is_blocked_home_path(&real, molis_home) {
+                    return Err(blocked_home_err());
                 }
-                let bytes = fs::read(&file).map_err(|error| {
-                    eprintln!("shelf_http::folder_entries read file error: {error}");
-                    tr(
-                        "读不了这份文件，请检查文件是否还在以及访问权限。",
-                        "Couldn’t read this file. Check that it still exists and is readable.",
-                        "このファイルを読み込めませんでした。ファイルの存在とアクセス権を確認してください。",
-                    )
-                    .to_string()
+            }
+            if kind.is_dir() {
+                walk(root, &file, molis_home, entries, size, has_sensitive)?;
+            } else if kind.is_file() {
+                let file_len = entry.metadata().map_err(|error| error.to_string())?.len();
+                let next_size = size.saturating_add(file_len);
+                if next_size > FOLDER_MAX_BYTES {
+                    return Err(folder_too_large());
+                }
+                let budget = FOLDER_MAX_BYTES - *size;
+                let opened = fs::File::open(&file).map_err(|error| {
+                    eprintln!("shelf_http::folder_entries open file error: {error}");
+                    read_file_err()
                 })?;
+                let mut bytes = Vec::new();
+                opened
+                    .take(budget + 1)
+                    .read_to_end(&mut bytes)
+                    .map_err(|error| {
+                        eprintln!("shelf_http::folder_entries read file error: {error}");
+                        read_file_err()
+                    })?;
+                if bytes.len() as u64 > budget {
+                    return Err(folder_too_large());
+                }
+                *size = size.saturating_add(bytes.len() as u64);
                 let relative = file
                     .strip_prefix(root)
                     .map_err(|error| error.to_string())?
                     .to_string_lossy();
+                if is_credential_path(&relative) {
+                    *has_sensitive = true;
+                }
                 entries.push(serde_json::json!({"relative": relative, "bytes_base64": encode_base64(&bytes), "mime": mime_for(&relative)}));
             }
         }
         Ok(())
     }
     let mut entries = Vec::new();
-    walk(root, root, &mut entries, &mut 0)?;
-    Ok(entries)
+    let mut has_sensitive = matches!(
+        sensitive_path_reason(root, molis_home),
+        Some(SensitivePathReason::Credential)
+    );
+    walk(
+        root,
+        root,
+        molis_home,
+        &mut entries,
+        &mut 0,
+        &mut has_sensitive,
+    )?;
+    Ok((entries, has_sensitive))
 }
 
-fn admit_folder(path: &Path) -> Result<AdmitReceipt, String> {
+fn admit_folder_with<F>(path: &Path, molis_home: &Path, mut send: F) -> Result<AdmitReceipt, String>
+where
+    F: FnMut(&str, &serde_json::Value) -> Result<AdmitReceipt, String>,
+{
     let name = path
         .file_name()
         .and_then(|name| name.to_str())
-        .ok_or_else(|| {
-            tr(
-                "文件夹名称无效。",
-                "This folder name isn’t valid.",
-                "フォルダー名が無効です。",
-            )
-        })?;
-    let body = serde_json::json!({"name": name, "entries": folder_entries(path)?});
-    post_json(&format!("{SHELF_API}/folders"), &body).and_then(parse_admit_receipt)
+        .ok_or_else(|| text(words::SHELF_FOLDER_NAME_ISNT_VALID))?;
+    let (entries, has_sensitive) = folder_entries(path, molis_home)?;
+    let mut body = serde_json::json!({"name": name, "entries": entries});
+    if has_sensitive {
+        body["sensitive"] = serde_json::Value::Bool(true);
+    }
+    send(&format!("{SHELF_API}/folders"), &body)
 }
 
 /// A dropped link is captured as a page; other text lands as text.
@@ -450,12 +570,7 @@ pub fn parse_wheel_gates(payload: &str) -> Option<bool> {
 }
 
 fn recipe_action_failed() -> String {
-    tr(
-        "这次操作没能完成，请稍后再试。",
-        "Couldn’t complete that action right now. Please try again.",
-        "操作を完了できませんでした。少し待ってからもう一度お試しください。",
-    )
-    .to_string()
+    text(words::SHELF_COULDNT_COMPLETE_ACTION_RIGHT_NOW).to_string()
 }
 
 fn non_empty_error_value(value: &serde_json::Value) -> Option<String> {
@@ -505,12 +620,7 @@ fn parse_recipe_response(payload: &str) -> Result<(), String> {
 /// A wheel petal runs its recipe with the default option, no confirmation page.
 pub fn run_recipe(recipe: &str, item_ids: &[String]) -> Result<(), String> {
     if item_ids.is_empty() {
-        return Err(tr(
-            "没有可处理的材料。",
-            "No items to process.",
-            "処理できる資料がありません。",
-        )
-        .into());
+        return Err(text(words::SHELF_NO_ITEMS_PROCESS).into());
     }
     let body = serde_json::json!({
         "recipe": recipe,
@@ -527,12 +637,7 @@ fn parse_item_id(payload: String) -> Result<String, String> {
 fn parse_admit_receipt(payload: String) -> Result<AdmitReceipt, String> {
     let parsed: AdmitResponse = serde_json::from_str(&payload).map_err(|error| {
         eprintln!("shelf_http::parse_admit_receipt invalid json: {error}");
-        tr(
-            "没能把这份材料放进 Shelf，请稍后再试。",
-            "Couldn’t add this item to Shelf. Please try again.",
-            "この資料を Shelf に追加できませんでした。少し待ってからもう一度お試しください。",
-        )
-        .to_string()
+        text(words::SHELF_COULDNT_ADD_ITEM_SHELF_PLEASE).to_string()
     })?;
     if let Some(error) = parsed.error {
         return Err(error);
@@ -543,14 +648,7 @@ fn parse_admit_receipt(payload: String) -> Result<AdmitReceipt, String> {
             item_id: item.item_id,
             original_registered: parsed.original_registered,
         })
-        .ok_or_else(|| {
-            tr(
-                "没能把这份材料放进 Shelf，请稍后再试。",
-                "Couldn’t add this item to Shelf. Please try again.",
-                "この資料を Shelf に追加できませんでした。少し待ってからもう一度お試しください。",
-            )
-            .to_string()
-        })
+        .ok_or_else(|| text(words::SHELF_COULDNT_ADD_ITEM_SHELF_PLEASE).to_string())
 }
 
 fn json_error(payload: &str) -> Option<String> {
@@ -645,21 +743,11 @@ pub(crate) fn get_json(path: &str) -> Result<String, String> {
 }
 
 fn unreachable_message() -> String {
-    tr(
-        "暂时连不上 Shelf 服务，请稍后再试。",
-        "Can’t reach Shelf right now. Please try again in a moment.",
-        "現在 Shelf に接続できません。少し待ってからもう一度お試しください。",
-    )
-    .to_string()
+    text(words::SHELF_CANT_REACH_SHELF_RIGHT_NOW).to_string()
 }
 
 fn bad_response_message() -> String {
-    tr(
-        "Shelf 返回的数据不完整，请稍后再试。",
-        "Shelf returned an incomplete response. Please try again.",
-        "Shelf からの応答が不完全でした。もう一度お試しください。",
-    )
-    .to_string()
+    text(words::SHELF_SHELF_RETURNED_INCOMPLETE_RESPONSE_PLEASE).to_string()
 }
 
 fn exchange_http(
@@ -694,14 +782,8 @@ fn http_payload(response: loopback_http::Response) -> Result<String, String> {
     let success = response.success();
     let payload = String::from_utf8(response.body).map_err(|_| bad_response_message())?;
     if !success {
-        return Err(json_error(&payload).unwrap_or_else(|| {
-            tr(
-                "没能把这份材料放进 Shelf，请稍后再试。",
-                "Couldn’t add this item to Shelf. Please try again.",
-                "この資料を Shelf に追加できませんでした。少し待ってからもう一度お試しください。",
-            )
-            .into()
-        }));
+        return Err(json_error(&payload)
+            .unwrap_or_else(|| text(words::SHELF_COULDNT_ADD_ITEM_SHELF_PLEASE).into()));
     }
     Ok(payload)
 }
@@ -1024,12 +1106,16 @@ mod tests {
         fs::write(temp.0.join("first file.txt"), b"hello").unwrap();
         fs::write(temp.0.join("中文目录/deep/note.md"), b"# note\n").unwrap();
 
+        let molis_home = temp.0.join("__unused_molis_home__");
         assert_eq!(
-            folder_entries(&temp.0).unwrap(),
-            vec![
-                serde_json::json!({"relative": "first file.txt", "bytes_base64": "aGVsbG8=", "mime": "text/plain"}),
-                serde_json::json!({"relative": "中文目录/deep/note.md", "bytes_base64": "IyBub3RlCg==", "mime": "text/markdown"}),
-            ]
+            folder_entries(&temp.0, &molis_home).unwrap(),
+            (
+                vec![
+                    serde_json::json!({"relative": "first file.txt", "bytes_base64": "aGVsbG8=", "mime": "text/plain"}),
+                    serde_json::json!({"relative": "中文目录/deep/note.md", "bytes_base64": "IyBub3RlCg==", "mime": "text/markdown"}),
+                ],
+                false
+            )
         );
     }
 
@@ -1048,11 +1134,15 @@ mod tests {
         symlink(&outside, source.join("linked-directory")).unwrap();
         symlink(&source, source.join("cycle")).unwrap();
 
+        let molis_home = temp.0.join("__unused_molis_home__");
         assert_eq!(
-            folder_entries(&source).unwrap(),
-            vec![
-                serde_json::json!({"relative": "kept.txt", "bytes_base64": "aGVsbG8=", "mime": "text/plain"}),
-            ]
+            folder_entries(&source, &molis_home).unwrap(),
+            (
+                vec![
+                    serde_json::json!({"relative": "kept.txt", "bytes_base64": "aGVsbG8=", "mime": "text/plain"}),
+                ],
+                false
+            )
         );
         assert_eq!(
             fs::read(outside.join("private.txt")).unwrap(),
@@ -1069,8 +1159,9 @@ mod tests {
             .unwrap()
             .set_len(32 * 1024 * 1024)
             .unwrap();
-        let error =
-            folder_entries(&temp.0).expect_err("the limit applies to the combined folder size");
+        let molis_home = temp.0.join("__unused_molis_home__");
+        let error = folder_entries(&temp.0, &molis_home)
+            .expect_err("the limit applies to the combined folder size");
         assert_eq!(
             error,
             "这个文件夹超过 32 MB，拆成小一点的文件夹再放进来吧。"
@@ -1136,11 +1227,11 @@ mod tests {
 
     #[test]
     fn notice_code_for_error_maps_all_builtin_shelf_errors() {
-        for &(code, zh, en, ja) in super::SHELF_ERROR_CODES {
+        for &(code, word) in super::SHELF_ERROR_CODES {
             let expected = Some(crate::native_language::ShelfNoticeCode::key(code));
-            assert_eq!(super::notice_code_for_error(zh), expected);
-            assert_eq!(super::notice_code_for_error(en), expected);
-            assert_eq!(super::notice_code_for_error(ja), expected);
+            for message in crate::native_language::texts(word) {
+                assert_eq!(super::notice_code_for_error(message), expected);
+            }
         }
         assert_eq!(super::notice_code_for_error("custom error"), None);
     }
@@ -1171,5 +1262,220 @@ mod tests {
         let failed_job = r#"{"job":{"status":"failed","error":null}}"#;
         assert!(super::parse_recipe_response(failed_job).is_err());
         assert!(super::parse_recipe_response("not-json").is_err());
+    }
+
+    #[test]
+    fn d12_admit_file_stores_large_sparse_file_as_reference_without_reading_bytes() {
+        let root = std::env::temp_dir().join(format!("molis-shelf-large-{}", std::process::id()));
+        let molis_home = root.join("molis-home");
+        std::fs::create_dir_all(&molis_home).unwrap();
+        let big = root.join("huge-video.bin");
+        let huge_size = 64 * 1024 * 1024u64;
+        std::fs::File::create(&big)
+            .unwrap()
+            .set_len(huge_size)
+            .unwrap();
+
+        let mut sent: Option<(String, serde_json::Value, Option<String>)> = None;
+        let receipt = super::admit_file_with(&big, &molis_home, |target, body, original| {
+            sent = Some((
+                target.to_string(),
+                body.clone(),
+                original.map(str::to_owned),
+            ));
+            Ok(super::AdmitReceipt {
+                item_id: "item_ref_1".into(),
+                original_registered: Some(true),
+            })
+        })
+        .expect("large file should be admitted as reference");
+
+        assert_eq!(receipt.item_id, "item_ref_1");
+        let (target, body, original) = sent.expect("send must be called");
+        assert_eq!(target, "/api/platform/shelf/items");
+        assert_eq!(body["filename"], "huge-video.bin");
+        assert_eq!(body["reference_only"], true);
+        assert_eq!(body["size_bytes"], huge_size);
+        assert_eq!(body["original"], true);
+        assert!(
+            body.get("bytes_base64").is_none(),
+            "large file must never be read into bytes_base64"
+        );
+        assert!(body.get("sensitive").is_none());
+        assert_eq!(
+            original.as_deref(),
+            Some(big.canonicalize().unwrap().to_str().unwrap())
+        );
+
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn d12_c03_admit_file_marks_credentials_sensitive_allows_templates_and_blocks_molis_home() {
+        let root =
+            std::env::temp_dir().join(format!("molis-shelf-sensitive-{}", std::process::id()));
+        let molis_home = root.join("molis-home");
+        let ssh_dir = root.join(".ssh");
+        let project_dir = root.join("project");
+        std::fs::create_dir_all(molis_home.join("config")).unwrap();
+        std::fs::create_dir_all(&ssh_dir).unwrap();
+        std::fs::create_dir_all(&project_dir).unwrap();
+
+        // Molis Work Home is always refused before sending.
+        let token = molis_home.join("config").join("web-control-token");
+        std::fs::write(&token, b"top-secret-control-token").unwrap();
+        let mut called = false;
+        assert!(super::admit_file_with(&token, &molis_home, |_, _, _| {
+            called = true;
+            unreachable!();
+        })
+        .is_err());
+        assert!(!called, "Molis Home file must never be sent");
+
+        // Credential files are admitted with `sensitive: true` (D12).
+        for path in [
+            ssh_dir.join("id_rsa"),
+            ssh_dir.join("config"),
+            project_dir.join(".env"),
+            project_dir.join(".env.local"),
+        ] {
+            std::fs::write(&path, b"SECRET=1").unwrap();
+            let mut captured = None;
+            super::admit_file_with(&path, &molis_home, |_, body, _| {
+                captured = Some(body.clone());
+                Ok(super::AdmitReceipt {
+                    item_id: "item_sens".into(),
+                    original_registered: Some(true),
+                })
+            })
+            .expect("credential file should be admitted with sensitive flag");
+            let body = captured.unwrap();
+            assert_eq!(
+                body["sensitive"],
+                true,
+                "expected sensitive=true for {}",
+                path.display()
+            );
+        }
+
+        // Huge sensitive file gets BOTH `reference_only: true` and `sensitive: true`.
+        let huge_env = project_dir.join(".env.dump");
+        std::fs::File::create(&huge_env)
+            .unwrap()
+            .set_len(40 * 1024 * 1024)
+            .unwrap();
+        let mut captured_huge = None;
+        super::admit_file_with(&huge_env, &molis_home, |_, body, _| {
+            captured_huge = Some(body.clone());
+            Ok(super::AdmitReceipt {
+                item_id: "item_huge_sens".into(),
+                original_registered: Some(true),
+            })
+        })
+        .expect("huge sensitive file should be admitted as sensitive reference");
+        let huge_body = captured_huge.unwrap();
+        assert_eq!(huge_body["reference_only"], true);
+        assert_eq!(huge_body["sensitive"], true);
+        assert!(huge_body.get("bytes_base64").is_none());
+
+        // Non-sensitive template and ordinary files are not marked sensitive.
+        for path in [
+            project_dir.join(".env.example"),
+            project_dir.join("readme.md"),
+        ] {
+            std::fs::write(&path, b"EXAMPLE=1").unwrap();
+            let mut captured = None;
+            super::admit_file_with(&path, &molis_home, |_, body, _| {
+                captured = Some(body.clone());
+                Ok(super::AdmitReceipt {
+                    item_id: "item_plain".into(),
+                    original_registered: Some(true),
+                })
+            })
+            .expect("plain file should be admitted");
+            let body = captured.unwrap();
+            assert!(
+                body.get("sensitive").is_none(),
+                "plain file should not be marked sensitive: {}",
+                path.display()
+            );
+        }
+
+        // Folder containing `.env` is admitted with `sensitive: true`.
+        let mut folder_body = None;
+        assert!(
+            super::admit_file_with(&project_dir, &molis_home, |target, body, _| {
+                assert_eq!(target, "/api/platform/shelf/folders");
+                folder_body = Some(body.clone());
+                Ok(super::AdmitReceipt {
+                    item_id: "item_folder".into(),
+                    original_registered: None,
+                })
+            })
+            .is_err(),
+            "folder exceeding 32 MiB must be refused"
+        );
+        std::fs::remove_file(&huge_env).unwrap();
+        super::admit_file_with(&project_dir, &molis_home, |target, body, _| {
+            assert_eq!(target, "/api/platform/shelf/folders");
+            folder_body = Some(body.clone());
+            Ok(super::AdmitReceipt {
+                item_id: "item_folder".into(),
+                original_registered: None,
+            })
+        })
+        .expect("folder under 32 MiB should be admitted");
+        assert_eq!(folder_body.unwrap()["sensitive"], true);
+
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn d12_c03_admit_bytes_checks_dangling_origin_for_molis_home_and_credentials() {
+        let molis_home = std::path::Path::new("/tmp/molis-nonexistent-home-1c");
+
+        // Non-existent path inside Molis Home must still be refused before sending.
+        let dangling_home = molis_home.join("config").join("missing-token");
+        let mut called = false;
+        assert!(super::admit_bytes_with(
+            "missing-token",
+            b"secret",
+            Some(&dangling_home),
+            molis_home,
+            |_, _, _| {
+                called = true;
+                unreachable!();
+            },
+        )
+        .is_err());
+        assert!(!called);
+
+        // Non-existent path inside `.ssh` must still be marked sensitive, with no original header.
+        let dangling_ssh = std::path::Path::new("/tmp/molis-nonexistent-user-1c/.ssh/config");
+        let mut captured: Option<(serde_json::Value, Option<String>)> = None;
+        super::admit_bytes_with(
+            "config",
+            b"Host prod",
+            Some(dangling_ssh),
+            molis_home,
+            |_, body, original| {
+                captured = Some((body.clone(), original.map(str::to_owned)));
+                Ok(super::AdmitReceipt {
+                    item_id: "item_dangling_ssh".into(),
+                    original_registered: None,
+                })
+            },
+        )
+        .expect("dangling .ssh origin should still be admitted as sensitive");
+        let (body, original) = captured.unwrap();
+        assert_eq!(body["sensitive"], true);
+        assert!(
+            body.get("original").is_none(),
+            "non-existent origin must not set original=true"
+        );
+        assert!(
+            original.is_none(),
+            "non-existent origin must not send Sec-Molis-Work-Original-Path"
+        );
     }
 }

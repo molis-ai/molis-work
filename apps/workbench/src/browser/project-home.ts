@@ -1,5 +1,5 @@
 import { subscribeShellEvents } from "./shell-event-stream.js";
-import { replaceHomeSlice } from "./home-slice.js";
+import { replaceHomeRecent, replaceHomeSlice } from "./home-slice.js";
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import { escapeHtml, icon, renderAlert, renderBadge, renderButton, renderPopover, renderStatusMark, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { reconcileSurfaceRows } from "./project-home-rows.js";
@@ -9,14 +9,16 @@ import { homeButton, homeReadAt, homeWord, isPlacementControl, renderHome, rende
 import { createPositionCorrections } from "./project-position-corrections.js";
 import { positionMenuKey } from "./project-position-menu.js";
 import { createPositionPeek } from "./project-position-peek.js";
-import type { mountHomePages } from "./project-home-pages.js";
+import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { HomeLayout, HomeLayoutState } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import type { FormKind } from "@molis-ai/molis-work-contracts/platform/presentation";
+import { editLayout, homeBlocks, layoutWord, rowOverridesOf, type LayoutEdit } from "./project-home-layout.js";
+import { mountCustomPageBlock, type CustomPageBlockAsset, type CustomPageBlockHost, type CustomPageBlockRefreshDetail, type MountedCustomPageBlock } from "./project-home-custom-block.js";
 
-import { renderCheckSummary, renderCompareAdoptBar, renderEditConflict } from "@molis-ai/molis-work-design-system/home-page-adoption";
 import type { installRenderers } from "./mainline-ui.js";
 
 (globalThis as { molisWorkMainline?: { installRenderers: typeof installRenderers } }).molisWorkMainline?.installRenderers({
   escapeHtml, icon, renderAlert, renderBadge, renderButton, renderPopover, renderStatusMark, t,
-  renderCheckSummary, renderCompareAdoptBar, renderEditConflict,
 });
 
 interface HomeHost {
@@ -43,8 +45,12 @@ interface HomeHost {
   routePrefix?: string;
   /** Trusted shell control headers for generated-page API calls. */
   headers?(): Record<string, string>;
+  /** Optional custom-page block asset loader when an asset is not already embedded on `SurfaceHomeDisplay.custom_pages`. */
+  readCustomPage?(assetId: string, signal: AbortSignal): Promise<CustomPageBlockAsset | null>;
+  /** Optional trusted action bridge for a mounted custom-page block; fails closed if absent. */
+  invokeCustomAction?(reference: ActionReference, input: unknown, signal: AbortSignal): Promise<unknown>;
 }
-type ClickResult = { kind: "stage" | "settings" } | { kind: "peek"; row: SurfaceHomeRowDisplay }
+type ClickResult = { kind: "stage" | "settings" | "work_event" } | { kind: "peek"; row: SurfaceHomeRowDisplay }
   | { kind: "invoked"; stage?: unknown; retry_open?: HomeControl["target"] } | { kind: "enabled" };
 type PeekOpener = { element: HTMLElement; row?: string; group?: string };
 const peekTitle = '.mw-presentation__row-title[aria-haspopup="dialog"]';
@@ -201,8 +207,11 @@ export function mountHome(host: HomeHost) {
     refresh: async () => sync() });
   let display: SurfaceHomeDisplay | null = null, reading: AbortController | null = null, clicking: AbortController | null = null;
   let peekOpener: PeekOpener | null = null, shown = false, needsRead = true, receipt: HomeControl | null = null;
-  /** Whether the person opened every row of 「自你上次来」 during this visit. */
+  /** Whether the person opened every row of 「自你上次来」 during this visit, and which plugin blocks they opened past their first rows. */
   let showAll = false;
+  const opened = new Set<string>();
+  /** Whether the person is arranging the page's blocks; a change is saved at once, with one step back. */
+  let adjusting = false, arranging: AbortController | null = null;
   const holder = window.frameElement;
   const visible = () => root.isConnected && !document.hidden && !root.closest("[hidden]") && (!holder || holder.isConnected && !holder.closest("[hidden]"));
   const placement = createPositionPeek(groups, (body, signal) => host.read(body.click ? "/click" : "", body.click ?? body, signal), host,
@@ -225,8 +234,115 @@ export function mountHome(host: HomeHost) {
     drop();
   };
   const releaseText = (old: SurfaceHomeDisplay | null) => releaseHomeText(host, old);
+  // Custom page blocks (`kind: "custom_page"`): lazy-mounted inside opaque `srcdoc` iframes on viewport intersection (ui-04, C-05/C-10).
+  type MountedCustomSlot = { assetId: string; signature: string; slot: HTMLElement; abort: AbortController; mounted?: MountedCustomPageBlock };
+  type PendingCustomSlot = { blockId: string; assetId: string; signature: string; slot: HTMLElement; asset?: CustomPageBlockAsset };
+  const mountedCustomBlocks = new Map<string, MountedCustomSlot>();
+  const pendingCustomSlots = new Map<Element, PendingCustomSlot>();
+  const customBlockSignature = (asset: CustomPageBlockAsset | undefined, assetId: string) =>
+    asset ? JSON.stringify([asset.asset_id, asset.title, asset.html, asset.css, asset.js]) : `remote:${assetId}`;
+  const customBlockHost = (): CustomPageBlockHost => ({
+    async readData(query, signal) {
+      if (query && typeof query === "object" && (query as { refresh?: unknown }).refresh === true) {
+        const fresh = await host.read<SurfaceHomeDisplay>("", {}, signal);
+        return { groups: fresh.groups, rows: fresh.display.rows, owners: fresh.display.owners };
+      }
+      return { groups: display?.groups ?? [], rows: display?.display.rows ?? [], owners: display?.display.owners ?? {} };
+    },
+    invokeAction(reference, input, signal) {
+      if (host.invokeCustomAction) return host.invokeCustomAction(reference, input, signal);
+      const err = new Error("Custom block action invocation is not enabled on this host") as Error & { code?: string };
+      err.code = "actions.forbidden";
+      return Promise.reject(err);
+    },
+  });
+  const disposeCustomBlock = (blockId: string) => {
+    const existing = mountedCustomBlocks.get(blockId);
+    if (!existing) return;
+    mountedCustomBlocks.delete(blockId);
+    existing.abort.abort();
+    existing.mounted?.dispose();
+  };
+  let customBlockObserver: IntersectionObserver | null = null;
+  const activateCustomBlock = (entry: PendingCustomSlot) => {
+    const current = mountedCustomBlocks.get(entry.blockId);
+    if (current && current.slot === entry.slot && current.signature === entry.signature) return;
+    disposeCustomBlock(entry.blockId);
+    const abort = new AbortController();
+    const record: MountedCustomSlot = { assetId: entry.assetId, signature: entry.signature, slot: entry.slot, abort };
+    mountedCustomBlocks.set(entry.blockId, record);
+    void (async () => {
+      try {
+        const asset = entry.asset ?? (host.readCustomPage ? await host.readCustomPage(entry.assetId, abort.signal) : null);
+        if (!asset || abort.signal.aborted || mountedCustomBlocks.get(entry.blockId) !== record || !entry.slot.isConnected) return;
+        const mounted = await mountCustomPageBlock({ container: entry.slot, asset, host: customBlockHost(), signal: abort.signal });
+        if (abort.signal.aborted || mountedCustomBlocks.get(entry.blockId) !== record) { mounted.dispose(); return; }
+        record.mounted = mounted;
+      } catch {
+        if (mountedCustomBlocks.get(entry.blockId) === record) mountedCustomBlocks.delete(entry.blockId);
+      }
+    })();
+  };
+  const ensureCustomBlockObserver = () => {
+    if (customBlockObserver || typeof IntersectionObserver !== "function") return customBlockObserver;
+    customBlockObserver = new IntersectionObserver(entries => {
+      for (const item of entries) {
+        if (!item.isIntersecting) continue;
+        const pending = pendingCustomSlots.get(item.target);
+        if (!pending) continue;
+        pendingCustomSlots.delete(item.target);
+        customBlockObserver?.unobserve(item.target);
+        activateCustomBlock(pending);
+      }
+    });
+    return customBlockObserver;
+  };
+  const disposeCustomBlocks = () => {
+    customBlockObserver?.disconnect();
+    customBlockObserver = null;
+    pendingCustomSlots.clear();
+    for (const blockId of [...mountedCustomBlocks.keys()]) disposeCustomBlock(blockId);
+  };
+  const refreshCustomBlocks = (detail: CustomPageBlockRefreshDetail) => {
+    for (const entry of mountedCustomBlocks.values()) entry.mounted?.dispatchRefresh(detail);
+  };
+  const syncCustomBlocks = (result: SurfaceHomeDisplay) => {
+    const liveIds = new Set<string>();
+    const assets = result.custom_pages ?? {};
+    for (const section of groups.querySelectorAll<HTMLElement>("[data-home-custom-block]")) {
+      const blockId = section.dataset.homeCustomBlock;
+      const assetId = section.dataset.homeCustomAsset;
+      const slot = section.querySelector<HTMLElement>("[data-home-custom-slot]");
+      if (!blockId || !assetId || !slot) continue;
+      const asset = Object.hasOwn(assets, assetId) ? assets[assetId] : undefined;
+      if (!asset && !host.readCustomPage) continue;
+      liveIds.add(blockId);
+      const signature = customBlockSignature(asset, assetId);
+      const existing = mountedCustomBlocks.get(blockId);
+      if (existing && existing.slot === slot && existing.signature === signature) continue;
+      if (existing) disposeCustomBlock(blockId);
+      const pending: PendingCustomSlot = { blockId, assetId, signature, slot, asset };
+      const observer = ensureCustomBlockObserver();
+      if (observer) {
+        pendingCustomSlots.set(slot, pending);
+        observer.observe(slot);
+      } else {
+        activateCustomBlock(pending);
+      }
+    }
+    for (const [slot, pending] of [...pendingCustomSlots.entries()]) {
+      if (!liveIds.has(pending.blockId) || !slot.isConnected) {
+        customBlockObserver?.unobserve(slot);
+        pendingCustomSlots.delete(slot);
+      }
+    }
+    for (const blockId of [...mountedCustomBlocks.keys()]) {
+      if (!liveIds.has(blockId)) disposeCustomBlock(blockId);
+    }
+  };
   /** Takes the painted page off: its words' grants end, and nothing of it can be pressed. */
   function drop() {
+    disposeCustomBlocks();
     releaseText(display);
     display = null;
     controls.clear();
@@ -238,14 +354,17 @@ export function mountHome(host: HomeHost) {
   const unsafe = (error: unknown) => [401, 403, 404, 409].includes(Number((error as { status?: unknown })?.status));
 
   function paint(result: SurfaceHomeDisplay) {
-    const page = renderHome(result, controls, { since: visit.begin(), readAt: new Date().toISOString(), showAll,
+    const page = renderHome(result, controls, { since: visit.begin(), readAt: new Date().toISOString(), showAll, opened,
+      layout: result.layout?.layout ?? null, canUndo: result.layout?.can_undo ?? false, adjusting,
       settingsHref: section => host.settingsHref?.(section) ?? "#" }, corrections.rendering(result));
     reconcileSurfaceRows(groups, page.column, rowMarkup);
+    syncCustomBlocks(result);
     margin.innerHTML = page.margin;
     if (version) version.innerHTML = page.version;
   }
 
-  const pendingSlices = new Map<string, Extract<ShellEventFrame, { kind: "invalidate" }>>();
+  let recentReader: string | undefined;
+  const pendingSlices = new Map<string, Extract<ShellEventFrame, { kind: "invalidate" | "home_recent" }>>();
   const dirtySlices = new Map<string, { plugin: string; partition: string | null }>();
   let applying = false, sliceRead: AbortController | undefined, sliceKey: string | undefined;
   const applySlices = async () => {
@@ -255,13 +374,14 @@ export function mountHome(host: HomeHost) {
       while (!reading && display && visible() && pendingSlices.size) {
         const [key, frame] = pendingSlices.entries().next().value!;
         pendingSlices.delete(key);
-        const owner = frame.plugin_uuid;
+        if (frame.kind === "home_recent" && frame.recent_reader !== recentReader) continue;
+        const owner = frame.kind === "home_recent" ? frame.provider_id : frame.plugin_uuid;
         if (!display.slice_partitions?.[owner]?.includes(frame.partition_id)) continue;
         const revision = display.groups.find(group => group.owner_plugin_id === owner && group.plugin_card)?.plugin_card?.revision;
-        if (frame.revision !== undefined && revision === frame.revision && display.overview_partitions?.[owner] === frame.partition_id && !dirtySlices.has(key)) continue;
+        if (frame.kind === "invalidate" && frame.revision !== undefined && revision === frame.revision && display.overview_partitions?.[owner] === frame.partition_id && !dirtySlices.has(key)) continue;
         const request = sliceRead = new AbortController();
         sliceKey = key;
-        const read = host.read<SurfaceHomeDisplay>("", { slice: owner, slice_partition: frame.partition_id }, request.signal);
+        const read = host.read<SurfaceHomeDisplay>("", { slice: owner, slice_partition: frame.partition_id, recent_reader: recentReader }, request.signal);
         // A superseded read stops waiting at once; if its answer still comes, its words are let go.
         const slice = await new Promise<SurfaceHomeDisplay>((resolve, reject) => {
           request.signal.addEventListener("abort", () => reject(request.signal.reason), { once: true });
@@ -269,6 +389,12 @@ export function mountHome(host: HomeHost) {
         });
         if (!visible() || !display || request.signal.aborted) { releaseText(slice); continue; }
         const previous: SurfaceHomeDisplay = display;
+        if (frame.kind === "home_recent") {
+          display = { ...previous, recent: replaceHomeRecent(previous, slice, owner, frame.partition_id) };
+          releaseText(slice);
+          paint(display);
+          continue;
+        }
         const merged = replaceHomeSlice(previous, slice, owner, frame.partition_id);
         if (merged.surface_text?.length) await host.words(merged.surface_text, request.signal).catch(() => undefined);
         if (!visible() || display !== previous || request.signal.aborted) { releaseText(slice); continue; }
@@ -284,6 +410,7 @@ export function mountHome(host: HomeHost) {
         display = merged;
         dirtySlices.delete(key);
         paint(display); primary.apply(); corrections.afterPaint();
+        refreshCustomBlocks({ trigger: "invalidate", plugin_uuid: owner });
         if (inspected?.read.state === "ok") offers.refresh();
       }
     } catch (error) {
@@ -313,10 +440,13 @@ export function mountHome(host: HomeHost) {
       }
       return;
     }
-    if (frame.kind !== "invalidate" || !frame.topics.includes("home") || (frame.partition_id !== null && frame.partition_id !== host.projectKey)) return;
-    if (frame.reader_partition_id !== undefined && frame.reader_partition_id !== host.projectKey) return;
-    if (display && !display.slice_partitions?.[frame.plugin_uuid]?.includes(frame.partition_id)) return;
-    const key = JSON.stringify([frame.plugin_uuid, frame.partition_id]);
+    if (frame.kind === "home_recent" && frame.recent_reader !== recentReader) return;
+    if (frame.kind !== "home_recent" && (frame.kind !== "invalidate" || !frame.topics.includes("home"))) return;
+    if (frame.partition_id !== null && frame.partition_id !== host.projectKey) return;
+    if (frame.kind === "invalidate" && frame.reader_partition_id !== undefined && frame.reader_partition_id !== host.projectKey) return;
+    const owner = frame.kind === "home_recent" ? frame.provider_id : frame.plugin_uuid;
+    if (display && !display.slice_partitions?.[owner]?.includes(frame.partition_id)) return;
+    const key = JSON.stringify([owner, frame.partition_id]);
     pendingSlices.set(key, frame);
     // Newer values win: a read of the same slice still on its way is superseded rather than waited for.
     if (sliceKey === key) sliceRead?.abort();
@@ -332,7 +462,8 @@ export function mountHome(host: HomeHost) {
     if (!display) caption("loading");
     try {
       const verify = [...dirtySlices.values()];
-      const result = await host.read<SurfaceHomeDisplay>("", verify.length ? { verify } : {}, request.signal);
+      recentReader = crypto.randomUUID();
+      const result = await host.read<SurfaceHomeDisplay>("", { recent_reader: recentReader, ...(verify.length ? { verify } : {}) }, request.signal);
       if (request.signal.aborted || reading !== request || !visible()) { releaseText(result); return; }
       // Without the owners' words the drawing falls back to the unavailable mark; the response itself stays good.
       if (result.surface_text?.length) await host.words(result.surface_text, request.signal).catch(() => undefined);
@@ -349,11 +480,13 @@ export function mountHome(host: HomeHost) {
       if (!before) {
         placement.close(false);
         paint(result);
+        refreshCustomBlocks({ trigger: "manual" });
       } else {
         // Nothing shown changed, but the page was read again: re-arm corrections and update the margin timestamp.
         corrections.rendering(result);
         const read = margin.querySelector(".mw-first-page__margin-head small");
         if (read) read.textContent = homeReadAt(new Date().toISOString());
+        refreshCustomBlocks({ trigger: "manual" });
       }
       primary.apply();
       corrections.afterPaint();
@@ -370,8 +503,90 @@ export function mountHome(host: HomeHost) {
     } finally { if (reading === request) { reading = null; void applySlices(); } }
   }
 
+  /** Saves the person's layout change and draws the page with it at once; the receipt offers the step back. */
+  async function arrange(change: { change: "save"; layout: HomeLayout } | { change: "undo" | "reset" }, focus?: string) {
+    if (!display || arranging) return;
+    const request = arranging = new AbortController();
+    // Where the person is on the page stays put across the redraw: a field they moved into keeps the focus.
+    const active = root.ownerDocument.activeElement instanceof HTMLElement && groups.contains(root.ownerDocument.activeElement) ? root.ownerDocument.activeElement : null;
+    const keep = active && ["homeLayoutStyle", "homeLayoutCount", "homeLayoutTitle", "homeLayoutBody", "homeControl"].flatMap(name => {
+      const value = active.dataset[name];
+      return value === undefined ? [] : [`[data-${name.replace(/[A-Z]/gu, letter => "-" + letter.toLowerCase())}="${CSS.escape(value)}"]`];
+    })[0];
+    const prevOverrides = JSON.stringify(rowOverridesOf(display.layout?.layout ?? null));
+    try {
+      const state = await host.read<HomeLayoutState>("", { layout: change }, request.signal);
+      if (request.signal.aborted || !display) return;
+      display = { ...display, layout: state };
+      const nextOverrides = JSON.stringify(rowOverridesOf(state.layout));
+      if (prevOverrides !== nextOverrides) {
+        // Row overrides (e.g. row ↔ card form or hiding) change which fields and actions the server composes.
+        await sync();
+        if (request.signal.aborted || !display) return;
+      } else {
+        paint(display); primary.apply(); corrections.afterPaint();
+      }
+      status.innerHTML = "<p>" + escapeHtml(layoutWord(change.change === "save" ? "saved" : change.change === "reset" ? "reset-done" : "undone")) + "</p>"
+        + (state.can_undo ? homeButton("layout:undo", layoutWord(change.change === "undo" ? "redo" : "undo")) : "");
+      const target = focus ?? keep;
+      if (target) groups.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
+    } catch (error) {
+      if (!request.signal.aborted) { if (unsafe(error)) drop(); caption("refresh-failed", "refresh"); }
+    } finally { if (arranging === request) arranging = null; }
+  }
+  const currentBlocks = () => display ? homeBlocks(display.layout?.layout ?? null,
+    display.groups.flatMap(group => group.kind === "plugin" && group.owner_plugin_id ? [group.owner_plugin_id] : [])) : [];
+  function edit(change: LayoutEdit, focus?: string) {
+    const layout = editLayout(currentBlocks(), change, rowOverridesOf(display?.layout?.layout ?? null));
+    if (layout) void arrange({ change: "save", layout }, focus);
+  }
+  groups.addEventListener("change", event => {
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement) || !adjusting) return;
+    const { homeLayoutStyle: style, homeLayoutCount: count, homeLayoutTitle: title, homeLayoutBody: body } = target.dataset;
+    if (style !== undefined) edit({ kind: "style", index: Number(style), style: target.value as "row" | "card" | "" });
+    else if (count !== undefined) {
+      const value = target.value.trim() === "" ? null : Number(target.value);
+      if (value === null || Number.isSafeInteger(value) && value >= 1) edit({ kind: "count", index: Number(count), count: value });
+    } else if (title !== undefined || body !== undefined) {
+      const index = Number(title ?? body), block = groups.querySelectorAll<HTMLElement>("[data-home-block]")[index];
+      edit({ kind: "text", index, title: block?.querySelector<HTMLInputElement>("[data-home-layout-title]")?.value ?? "",
+        body: block?.querySelector<HTMLTextAreaElement>("[data-home-layout-body]")?.value ?? "" });
+    }
+  });
+
   async function act(key: string, focus: HTMLElement) {
     if (!visible() || clicking) return;
+    if (key === "adjust" || key === "layout:done") {
+      adjusting = key === "adjust";
+      if (!display) return;
+      paint(display); primary.apply(); corrections.afterPaint();
+      groups.querySelector<HTMLElement>(adjusting ? "[data-home-adjust-bar] button" : "[data-home-block], .mw-first-page__section")?.focus({ preventScroll: true });
+      return;
+    }
+    if (key.startsWith("layout:")) {
+      const parts = key.split(":"), verb = parts[1];
+      if (verb === "undo" || verb === "reset") return arrange({ change: verb });
+      if (verb === "ask-assistant") { host.write?.(); return; }
+      if (verb === "row-reset-hidden") return edit({ kind: "row-reset-hidden" });
+      if (verb === "row-hide" && parts[2] && parts[3]) return edit({ kind: "row-hide", subject: { kind: decodeURIComponent(parts[2]), id: decodeURIComponent(parts[3]) } });
+      if (verb === "row-restore" && parts[2] && parts[3]) return edit({ kind: "row-restore", subject: { kind: decodeURIComponent(parts[2]), id: decodeURIComponent(parts[3]) } });
+      if (verb === "row-form" && parts[2] && parts[3] && parts[4]) return edit({ kind: "row-form", form: parts[2] as FormKind, subject: { kind: decodeURIComponent(parts[3]), id: decodeURIComponent(parts[4]) } });
+      const index = Number(parts[2]);
+      if (verb === "add-text") return edit({ kind: "add-text", block_id: crypto.randomUUID() }, "[data-home-layout-title]");
+      if (verb === "move-up" || verb === "move-down") return edit({ kind: "move", index, by: verb === "move-up" ? -1 : 1 }, `[data-home-control="layout:${verb}:${verb === "move-up" ? index - 1 : index + 1}"]`);
+      if (verb === "toggle") return edit({ kind: "toggle", index }, `[data-home-control="layout:toggle:${index}"]`);
+      if (verb === "remove") return edit({ kind: "remove", index });
+      return;
+    }
+    if (key.startsWith("more:") || key.startsWith("less:")) {
+      const block = key.slice(5);
+      if (key.startsWith("more:")) opened.add(block); else opened.delete(block);
+      if (!display) return;
+      paint(display); primary.apply(); corrections.afterPaint();
+      groups.querySelector<HTMLElement>(`[data-home-control="${CSS.escape((key.startsWith("more:") ? "less:" : "more:") + block)}"]`)?.focus({ preventScroll: true });
+      return;
+    }
     if (key === "refresh") {
       if (display) caption("refreshing");
       await syncAll();
@@ -411,7 +626,7 @@ export function mountHome(host: HomeHost) {
         if (!peek.open) peek.showModal();
         peek.querySelector<HTMLElement>("[data-home-close]")?.focus();
         if (result.row.read.state === "ok") offers.refresh();
-      } else if (result.kind === "stage" || result.kind === "settings") {
+      } else if (result.kind === "stage" || result.kind === "settings" || result.kind === "work_event") {
         if (!navigate(result)) { caption("navigation-failed", "refresh"); return; }
         if (key === "open-result") receipt = null;
       } else if (result.kind === "enabled") {
@@ -469,10 +684,12 @@ export function mountHome(host: HomeHost) {
 
   /** The visit ends: when it ended is kept for 「自你上次来」, and the page is taken off. */
   const leave = () => {
-    homePages?.suspend();
     needsRead = true;
     visit.end();
     showAll = false;
+    opened.clear();
+    adjusting = false;
+    arranging?.abort();
     cancel(true);
   };
   const visibility = () => {
@@ -483,29 +700,12 @@ export function mountHome(host: HomeHost) {
     else if (!shown) leave();
   };
   const primary = yieldPrimary(root);
-  const mountPages = (globalThis as { molisWorkMainline?: { mountHomePages?: typeof mountHomePages } }).molisWorkMainline?.mountHomePages;
-  const homePages =
-    host.projectKey && host.projectKey !== "personal" && mountPages
-      ? mountPages({
-          root,
-          projectKey: host.projectKey,
-          routePrefix: host.routePrefix ?? `/projects/${encodeURIComponent(host.projectKey)}`,
-          api: <T>(path: string, method: "POST" | "DELETE", body?: unknown, signal?: AbortSignal) =>
-            host.offerApi(path, method, body, signal ?? new AbortController().signal) as Promise<T>,
-          headers: () => host.headers?.() ?? {},
-          receipt: host.receipt,
-          onModeChange: (active) => {
-            if (active) root.dataset.homeGeneratedActive = "true";
-            else delete root.dataset.homeGeneratedActive;
-          },
-        })
-      : null;
   const syncAll = async (invalidate = false) => {
     if (!visible()) {
       needsRead = true;
       return;
     }
-    await Promise.all([sync(invalidate), homePages?.sync()]);
+    await sync(invalidate);
   };
   const unwatch = watchHome(root, holder, visibility, () => {
     cancel(true);
@@ -522,7 +722,6 @@ export function mountHome(host: HomeHost) {
       releasePersonalTasks();
       unwatch();
       primary.stop();
-      homePages?.dispose();
       shown = false;
       cancel(true);
     },

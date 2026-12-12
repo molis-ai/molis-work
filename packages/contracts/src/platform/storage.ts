@@ -1,8 +1,8 @@
 /** Generated as the F2 contract-only workspace boundary. */
-import type { TenantRole } from "../services/account-dto.js";
-import type { ContractDescriptor } from "./package.js";
 
-/** Ownership is independent of transport/sync state. A team has a separate local replica for each signed-in user. */
+import type { TenantRole } from "../services/account-dto.js";
+
+/** A team has a separate local replica for each signed-in user. */
 export interface StorageSpace {
   spaceId: string;
   kind: "local" | "personal" | "team";
@@ -17,7 +17,7 @@ export const TEAM_ID_HEADER = "x-molis-team-id";
 export const TEAM_POLICY_DENIED = "TEAM_POLICY_DENIED";
 export type TeamRevocationCode = "TEAM_MEMBERSHIP_REVOKED" | "TEAM_SEAT_REVOKED";
 
-/** Effective tenant policy grants for project catalog writes; entitlement is reported separately. */
+/** Effective tenant grants for project catalog writes. Entitlement is reported separately. */
 export interface TeamCatalogAbilities {
   readonly deleteProject: boolean;
   readonly restoreProject: boolean;
@@ -25,7 +25,6 @@ export interface TeamCatalogAbilities {
   readonly manageProjectPlugins: boolean;
 }
 
-/** Current observation from the Auth tenant and Billing TENANT owner. */
 export interface TeamSpaceStatus {
   readonly teamId: string;
   readonly role: TenantRole;
@@ -49,14 +48,6 @@ export interface SpaceAssetRef {
   assetId: string;
   projectId?: string;
 }
-
-export const platformStorageContract = {
-  contractId: "io.molis.work.platform.storage.v1",
-  kind: "platform",
-  schemaVersion: 1,
-  maturity: "contract-only",
-  ssot: "docs/platform/STORAGE-AND-EXCHANGE.md",
-} as const satisfies ContractDescriptor;
 
 /** Existing local journal wire fields; the producing Module retains fact ownership. */
 export interface StoredModuleEvent {

@@ -2,14 +2,10 @@ import type { UiClientScope, UiClientTranslate, UiPageView, UiPluginClientHost }
 
 export type Translate = UiClientTranslate;
 
-/**
- * What the workbench hands Schedule's client: the shared host fields it uses (the platform's reads area among them), the shell's
- * document read and its toast.
- */
-export interface ScheduleHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "onRefresh" | "pluginRoute" | "pluginId" | "confirm" | "taskGrants"> {
+/** What the workbench hands Schedule's client: the shared host fields it uses, the shell's document read, confirm dialog, and toast. */
+export interface ScheduleHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "confirm" | "onRefresh" | "pluginRoute" | "pluginId" | "showToast"> {
   readonly view: Pick<UiPageView<HTMLElement>, "readDocument">;
   readonly scope: Pick<UiClientScope, "signal">;
-  showToast(message: string, isError?: boolean): void;
 }
 
 /** Which kind of row is open: a conversation task, or an alarm another plugin registered (and the operations on it). */
@@ -18,18 +14,7 @@ export type RowKind = "task" | "job";
 /** What the new-task form and a task's detail hint at: a `false` says that is not set up yet. */
 export type Readiness = Partial<Record<"model" | "workspace", boolean>>;
 
-/** One task's reads as `/grants` answers them: counts of its categories by state (the categories' own words are the platform's). */
-export interface TaskReads {
-  readonly task_id: string;
-  readonly categories: number;
-  readonly granted: number;
-  readonly needs_confirmation: number;
-  readonly unavailable: number;
-  readonly removed: number;
-}
-
 export interface TaskAnswer { readonly task: { readonly task_id: string } }
 
-/** The task being edited in the dialog ("" while it makes a new one), and the one-at-a-time flags of the three dialogs. */
-export interface ReminderReview { readonly jobId: string; canSubmit: boolean }
+/** The operation recovery decision being reviewed in the dialog. */
 export interface OperationReview { readonly id: string; readonly decision: string; input: { decision: string; occurrence_due_at?: string } | null }

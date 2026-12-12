@@ -1,3 +1,4 @@
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import test, { type TestContext } from "node:test";
@@ -6,13 +7,17 @@ import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import type { Workflow, WorkflowInstance } from "@molis-ai/molis-work-plugin-workflows";
 import { openWorkflowsBrowser } from "./fixtures/workflows-browser.js";
+import { sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const chrome = sharedGoalChrome();
 import { openPagesStore, openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { openTestShelfStore } from "./shelf-direct-actions.js";
-import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
+import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
+import { workflowChoices } from "./fixtures/workflows-actions.js";
 
 async function handoffs(t: TestContext) {
-  const browser = await openWorkflowsBrowser(t, { open: false });
+  const browser = await openWorkflowsBrowser(t, { open: false, chrome });
   await browser.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, browser.sessionId);
   const project = browser.projectId!, path = `/projects/${project}/api/plugins/738c293f-f4f6-4752-9526-2580d65c2ae4/workflows`;
   const source = createLocalFeedSourceService(browser.store.db, project).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "handoff-ownership" }).source;
@@ -29,7 +34,7 @@ async function handoffs(t: TestContext) {
   await feed.flushPendingJudgments();
   const store = openWorkflowsStore(browser.homeDirectory, project), pages = openPagesStore(browser.homeDirectory, project);
   t.after(() => { store.close(); pages.close(); });
-  await browser.click("[data-plugin-strip] [data-plugin-id=workflows]");
+  await browser.click("[data-plugin-strip] [data-work-surface-open=workflows]");
   const directory = async () => {
     if (await browser.frame.evaluate("document.querySelector('[data-workflows=workbench]').dataset.wfMode") === "instance") {
       await browser.frame.click("[data-wf-action=back-to-flow]");
@@ -98,7 +103,9 @@ async function reviewState(b: Handoffs, name: string, control: string) {
     assert.equal(await b.frame.evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
     const rect = await b.frame.evaluate<{ width: number; height: number }>(`(() => { const r = document.querySelector(${JSON.stringify(control)}).getBoundingClientRect(); return { width: r.width, height: r.height }; })()`);
     assert.ok(rect.width > 0 && rect.height > 0);
-    await writeFile(new URL(`${name}-${theme}-${width}.png`, evidence), Buffer.from((await b.command<{ data: string }>("Page.captureScreenshot", { format: "png" }, b.sessionId)).data, "base64"));
+    if (shouldSaveReviewScreenshots()) {
+      await writeFile(new URL(`${name}-${theme}-${width}.png`, evidence), Buffer.from((await b.command<{ data: string }>("Page.captureScreenshot", { format: "png" }, b.sessionId)).data, "base64"));
+    }
   }
   await b.setViewport(1280, 900);
 }
@@ -205,7 +212,7 @@ test("QEA-61 · a lost real Pages receipt preserves the edited handoff across re
   const pending = b.current(0).steps[0]!.pending!;
   assert.equal(pending.output.body, body);
   assert.equal(b.pages.list().length, 1, "the original receive actually committed");
-  await b.reloadPage(); await b.click("[data-plugin-strip] [data-plugin-id=workflows]"); await b.surfaceReady("workflows");
+  await b.reloadPage(); await b.click("[data-plugin-strip] [data-work-surface-open=workflows]"); await b.surfaceReady("workflows");
   await b.frame.waitFor(`document.querySelector('[data-wf-open="${b.flows[0]!.workflow_id}"]')`); await b.open(0);
   await b.frame.waitFor("document.querySelector('[data-wf-action=continue]')");
   assert.equal(deliveries, 1, "reload does not repeat delivery");
@@ -228,15 +235,17 @@ test("QEA-61 · a lost real Pages receipt preserves the edited handoff across re
 async function replaceA(b: Handoffs, chain: { stations: unknown[]; links: unknown[] }) {
   b.flows[0] = (await b.web.post<{ workflow: Workflow }>(`${b.path}/${b.flows[0]!.workflow_id}`, { revision: b.flows[0]!.revision, chain })).workflow;
   b.runs[0] = (await b.web.post<{ instance: WorkflowInstance }>(`${b.path}/${b.flows[0]!.workflow_id}/instances`, { item_id: b.runs[0]!.steps[0]!.item!.item_id })).instance;
-  await b.reloadPage(); await b.click("[data-plugin-strip] [data-plugin-id=workflows]"); await b.surfaceReady("workflows");
+  await b.reloadPage(); await b.click("[data-plugin-strip] [data-work-surface-open=workflows]"); await b.surfaceReady("workflows");
   await b.frame.waitFor(`document.querySelector('[data-wf-open="${b.flows[0]!.workflow_id}"]')`);
   await b.open(0);
 }
 
 test("QEA-62 · explicitly retrying a manual action preserves the accepted edit and reaches the real target once more", { timeout: 90_000 }, async t => {
   const b = await handoffs(t);
-  const offered = await b.web.get<{ actions: { ref: { capability_id: string; version: number; provider_id: string }; title: string; group: string }[] }>(`${b.path}/steps/actions`);
-  const shelf = offered.actions.find(item => item.ref.capability_id === "shelf.items.admit"); assert.ok(shelf);
+  const offered = await workflowChoices(cursor => b.web.get<Page<{ ref: { capability_id: string; provider_id: string }; title: string; group: string }>>(
+    `${b.path}/steps/actions${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`,
+  ));
+  const shelf = offered.find(item => item.ref.capability_id === "shelf.items.admit"); assert.ok(shelf);
   await replaceA(b, { stations: [{ plugin: "feed" }, { plugin: "action", action: { ref: shelf.ref, title: shelf.title, group: shelf.group, mapping: { text: { from: "body" }, title: { from: "title" } } } }],
     links: [{ kind: "manual", title_template: "", body_template: "", instructions: "" }] });
   const invoke = ActionService.prototype.invoke, inputs: unknown[] = [];
@@ -255,7 +264,7 @@ test("QEA-62 · explicitly retrying a manual action preserves the accepted edit 
   const pending = b.current(0).steps[0]!.pending!; assert.equal(pending.output.body, body); assert.ok(pending.attempted_at);
   const stored = openTestShelfStore(b.homeDirectory);
   assert.ok((await stored.snapshot()).materials.some(item => stored.readFile(item.item_id).bytes.toString("utf8").includes(body)));
-  await b.reloadPage(); await b.click("[data-plugin-strip] [data-plugin-id=workflows]"); await b.surfaceReady("workflows");
+  await b.reloadPage(); await b.click("[data-plugin-strip] [data-work-surface-open=workflows]"); await b.surfaceReady("workflows");
   await b.frame.waitFor(`document.querySelector('[data-wf-open="${b.flows[0]!.workflow_id}"]')`); await b.open(0);
   await b.frame.waitFor("document.querySelector('[data-wf-action=retry-action]')"); assert.equal(inputs.length, 1);
   await reviewState(b, "unknown-action", "[data-wf-action=retry-action]");
@@ -286,7 +295,7 @@ test("QEA-62 · explicitly retrying a manual action preserves the accepted edit 
 test("QEA-63 · a judgment's actual refusal stays on the stopped step without claiming a target write", { timeout: 90_000 }, async t => {
   const b = await handoffs(t);
   let allow = false, judged = 0;
-  const judge = defineAction({ capability_id: "functions.rule.handoff-ownership", version: 1, operation: "command", action: {
+  const judge = defineAction({ capability_id: "functions.rule.handoff-ownership", operation: "command", action: {
     title: "交接判断", description: "实际判断入口的结果夹具", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user", "workflow"], permissions: [], subject_kinds: [],
     input_schema: { type: "object", properties: { content: { type: "string" } }, required: ["content"] },
     output_schema: { type: "object", properties: { data: { type: "object", properties: { choice: { type: "string", enum: ["pass", "hold"] } } } } },
@@ -295,7 +304,7 @@ test("QEA-63 · a judgment's actual refusal stays on the stopped step without cl
   const remove = b.localHost!.actionRegistry(ref).registerProvider({ provider: { provider_id: "handoff-ownership", kind: "system", title: "交接判断", project_id: b.project }, definitions: [judge.definition], handlers: [judge.handler] });
   t.after(remove);
   const chain = { stations: [{ plugin: "feed" }, { plugin: "pages" }], links: [{ kind: "judgment", title_template: "", body_template: "", instructions: "",
-    judgment: { capability_id: judge.definition.capability_id, version: 1, provider_id: "handoff-ownership" }, pass: ["pass"] }] };
+    judgment: { capability_id: judge.definition.capability_id, provider_id: "handoff-ownership" }, pass: ["pass"] }] };
   await replaceA(b, chain);
   await b.frame.evaluate(`(() => { window.__handoffToasts = []; const toast = document.querySelector('[data-wf-toast]'); new MutationObserver(() => window.__handoffToasts.push(toast.textContent)).observe(toast, { childList: true, subtree: true }); })()`);
   await b.frame.click("[data-wf-action=continue]");
@@ -332,7 +341,7 @@ test("the open run follows a handoff made elsewhere without a reload, and a noti
   await b.frame.evaluate(`(() => { const el = document.querySelector('[data-wf-manual] textarea'); el.value = ${JSON.stringify(body)}; el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   const flow = b.flows[1]!, renamed = "B 在别处改了名";
   const seen = await b.evaluate<number>("window.__wfNotices.length");
-  await b.web.post(`${b.path}/${flow.workflow_id}`, { revision: flow.revision, title: renamed });
+  const saved = (await b.web.post<{ workflow: Workflow }>(`${b.path}/${flow.workflow_id}`, { revision: flow.revision, title: renamed })).workflow;
   await b.waitFor(`window.__wfNotices.length > ${seen}`);
   await b.frame.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   assert.equal(await b.frame.evaluate("document.querySelector('[data-wf-manual] textarea')?.value"), body, "the draft survives the notice");
@@ -340,4 +349,23 @@ test("the open run follows a handoff made elsewhere without a reload, and a noti
   await b.frame.waitFor("document.querySelector('.wf-run__status')?.dataset.mwState === 'done'");
   assert.equal(b.current(1).steps[0]!.handoff?.output.body, body);
   await b.frame.waitFor(`document.querySelector('[data-wf-open="${flow.workflow_id}"]')?.textContent.includes(${JSON.stringify(renamed)})`);
+
+  // A notice whose reread finds nothing new keeps the very rows on screen, so a press under way when it lands still ends on the
+  // button it began on (full-suite run 48550984736 lost the press that opens a workflow this way).
+  await b.directory();
+  await b.frame.evaluate(`(() => {
+    window.__wfRows = [...document.querySelectorAll('[data-wf-open]')]; window.__wfListReads = { started: 0, finished: 0 };
+    const original = window.molisWorkRequest;
+    window.molisWorkRequest = Object.assign(async (url, init = {}) => {
+      const list = (init.method ?? 'GET') === 'GET' && new URL(String(url), 'http://plugin.invalid').pathname.endsWith('/workflows');
+      if (list) window.__wfListReads.started++;
+      try { return await original(url, init); } finally { if (list) requestAnimationFrame(() => requestAnimationFrame(() => { window.__wfListReads.finished++; })); }
+    }, original);
+  })()`);
+  const noticed = await b.evaluate<number>("window.__wfNotices.length");
+  // Another window saves B again as it stands.
+  await b.web.post(`${b.path}/${flow.workflow_id}`, { revision: saved.revision, title: renamed });
+  await b.waitFor(`window.__wfNotices.length > ${noticed}`);
+  await b.frame.waitFor("window.__wfListReads.started > 0 && window.__wfListReads.finished === window.__wfListReads.started");
+  assert.equal(await b.frame.evaluate("window.__wfRows.length > 0 && window.__wfRows.every(row => row.isConnected)"), true, "the reread kept the rows a press may be on");
 });

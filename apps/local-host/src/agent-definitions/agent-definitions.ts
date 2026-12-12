@@ -1,12 +1,11 @@
-import { readStorageSpace, rollbackPreservingError } from "@molis-ai/molis-work-storage";
-import path from "node:path";
+import { rollbackPreservingError } from "@molis-ai/molis-work-storage";
 import { randomUUID } from 'node:crypto';
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-import { applySqliteBaseline, openBaselineHomeSqlite, openHomeSqliteDatabase, type SqliteBaseline, type HomeStoreDeclaration } from "@molis-ai/molis-work-storage";
+import { resolveHomeDirectory, applySqliteBaseline, onHeldHomeSqliteReleased, openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { AgentDeclarations, notRunning } from "./agent-declarations.js";
-import { SKILL_TABLES_SQL, SkillSettingsStore } from "./skill-settings.js";
-import { SKILL_WORK_TABLES_SQL, SkillCaseStore } from "./skill-cases.js";
+import { SkillSettingsStore } from "./skill-settings.js";
+import { SkillCaseStore } from "./skill-cases.js";
 import type { AgentManifest, AgentPromptText, AgentRoleExecution, AgentSkillDeclaration, AgentSkillDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { promptLayerOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { agentBodyIn, type InstructionPrompt, type PromptOverridePolicy } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -15,34 +14,23 @@ import { readWorkbenchText } from "../ui-error-words.js";
 import { activeLocale } from "../web-locale.js";
 import { agentDisplayModel, cloneAgentRegistration, displayAgentPrompt, promptPlaces, rememberComposedRoles } from "./display-words.js";
 import { isTrustedReplyLanguagePrompt } from "../reply-language.js";
-import { promptConfigJournal } from './prompt-overrides-replica.js';
 import {
-  AGENT_PROMPT_MAX_CHARS, agentDefinitionErrors,
+  agentDefinitionErrors,
   type AgentDefinitionRegistration, type AgentDefinitionSource, type AgentPromptRegistration, type AgentPromptUse,
   type AgentPromptView, type AgentRoleRegistration, type AgentRoleView, type AgentDefinitionsDiagnostics,
   type AgentSkillRegistration, type AgentSkillView,
 } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 
 /** The Home SQLite handle, as the storage package opens it (the App boundary does not import `node:sqlite`). */
-type DatabaseSync = ReturnType<typeof openHomeSqliteDatabase>;
+type DatabaseSync = ReturnType<typeof openHomeBlockDatabase>;
 
-export const AGENT_DEFINITIONS_STORE = "agent-definitions";
+export const AGENT_DEFINITIONS_STORE = "home";
 /** Uses kept per prompt: the AI kit says its counts are of this many recent rows. */
 export const PROMPT_USES_KEPT = 200;
 
-/** The current schema covers prompt definitions, Skill settings and activity, and the prompt override sync journal. */
-export const AGENT_DEFINITIONS_BASELINE: SqliteBaseline = { version: 1, schema: `
-CREATE TABLE prompt_overrides (
-  key TEXT PRIMARY KEY, revision INTEGER NOT NULL, base_version INTEGER NOT NULL, body TEXT NOT NULL, updated_at TEXT NOT NULL, actor_id TEXT NOT NULL
-);
-CREATE TABLE prompt_history (
-  key TEXT NOT NULL, revision INTEGER NOT NULL, action TEXT NOT NULL, body TEXT, base_version INTEGER NOT NULL, at TEXT NOT NULL, actor_id TEXT NOT NULL,
-  PRIMARY KEY (key, revision)
-);
-CREATE TABLE prompt_uses (
-  key TEXT NOT NULL, at TEXT NOT NULL, version INTEGER NOT NULL, user_revision INTEGER, caller TEXT NOT NULL
-);
-CREATE INDEX prompt_uses_by_key ON prompt_uses(key, at);${SKILL_TABLES_SQL}${SKILL_WORK_TABLES_SQL}` + promptConfigJournal.schema };
+import { AGENT_DEFINITIONS_BASELINE, AGENT_DEFINITIONS_HOME_TABLES } from "../home-table-schemas.js";
+
+export { AGENT_DEFINITIONS_BASELINE, AGENT_DEFINITIONS_HOME_TABLES };
 
 export const agentDefinitionsErrors = defineErrorCodes("agent_definitions", { not_found: "not_found", invalid: "invalid" });
 
@@ -75,7 +63,6 @@ interface Override { key: string; revision: number; base_version: number; body: 
 
 const keyOf = (ownerId: string, promptId: string) => `${ownerId}/${promptId}`;
 const isProtectedPrompt = (prompt: { override_policy?: PromptOverridePolicy }): boolean => prompt.override_policy === "protected";
-const MULTI_INSTALL_NOTE = "此插件有多个安装：优先显示启用安装中的最新 Prompt 默认版本；各次调用仍使用自己的发布版本，你的修改由这些安装共享。";
 
 /**
  * The prompt a role's material is: the first of its prompts that no later role of the same owner also composes. A role whose prompts all
@@ -104,14 +91,16 @@ export class AgentDefinitions {
   /** Each prompt's recent uses, kept per key. */
   readonly uses: PromptUses;
 
-  constructor(private readonly db: DatabaseSync, private readonly now = () => new Date(), private readonly teamSpace = false) {
+  constructor(private readonly db: DatabaseSync, private readonly now = () => new Date()) {
     applySqliteBaseline(db, AGENT_DEFINITIONS_STORE, AGENT_DEFINITIONS_BASELINE);
     this.skills = new SkillSettingsStore(db, now);
     this.skillCases = new SkillCaseStore(db, now);
     this.uses = new PromptUses(db);
   }
 
-  close(): void { this.db.close(); }
+  close(): void {
+    if (this.db.isOpen) this.db.close();
+  }
 
   /** Renew one declaration. Installed plugins supply a Host-owned scope so another installation cannot withdraw it. */
   register(registration: AgentDefinitionRegistration, scope = ""): void {
@@ -119,7 +108,6 @@ export class AgentDefinitions {
     for (const prompt of registration.prompts) {
       if (ids.has(prompt.prompt_id)) throw agentDefinitionsErrors.invalid(`${registration.owner_id} 重复登记了 ${prompt.prompt_id}`);
       ids.add(prompt.prompt_id);
-      if (!prompt.body.trim()) throw agentDefinitionsErrors.invalid(`${registration.owner_id}/${prompt.prompt_id} 没有正文`);
       if (prompt.override_policy !== undefined && prompt.override_policy !== "editable" && prompt.override_policy !== "protected") {
         throw agentDefinitionsErrors.invalid(`${registration.owner_id}/${prompt.prompt_id} 的覆盖策略无效`);
       }
@@ -162,8 +150,7 @@ export class AgentDefinitions {
       for (const [id, prompt] of selected) prompts.set(id, prompt);
     }
     const owner = preferred.at(-1)!;
-    this.owners.set(ownerId, { ...owner, prompts: [...prompts.values()],
-      ...(declarations.length > 1 ? { notes: [...new Set(declarations.flatMap(item => item.notes ?? [])), MULTI_INSTALL_NOTE] } : {}) });
+    this.owners.set(ownerId, { ...owner, prompts: [...prompts.values()] });
   }
 
   hasPrompt(ownerId: string, promptId: string): boolean { return Boolean(this.owners.get(ownerId)?.prompts.some(prompt => prompt.prompt_id === promptId)); }
@@ -216,17 +203,18 @@ export class AgentDefinitions {
   }
 
   /**
-   * Methods running owners declare for business work, one per declaring installation for a signed package's. Not a reference: who may
-   * read one, and its exact `SkillRef`, are the shared catalog's (`skills.catalog.list@1`), which reads the bodies with `installation`.
+   * Methods running owners declare for business work, one per declaring installation for an installed package's. Not a reference: who may
+   * read one, and its exact `SkillSelection`, are the shared catalog's (`skills.catalog.list@1`), which reads the bodies with `installation`.
    * Since 9-2 the Assistant and Coding read the catalog, so nothing in production calls this: it is the register's own read view,
    * kept for tests and the development pages. A new consumer should read the catalog instead of adding one.
    */
   methods(): AgentSkillView[] {
     const view = (owner: AgentDefinitionRegistration, method: AgentSkillRegistration, install_id?: string): AgentSkillView => ({ key: keyOf(owner.owner_id, method.skill_id),
-      owner_id: owner.owner_id, source: structuredClone(owner.source), skill_id: method.skill_id, version: method.version, name: method.name, summary: method.summary,
+      owner_id: owner.owner_id, source: structuredClone(owner.source), skill_id: method.skill_id, name: method.name, summary: method.summary,
       tools: [...method.tools], ...(install_id ? { install_id } : {}) });
-    const native = [...this.owners.values()].filter(owner => offering(owner) && !signedPackage(owner)).flatMap(owner => (owner.methods ?? []).map(method => view(owner, method)));
-    const perInstallation = installationScopes(this.scopes).filter(([, owner]) => signedPackage(owner));
+    const perInstallation = installationScopes(this.scopes);
+    const installed = new Set(perInstallation.map(([, owner]) => owner.owner_id));
+    const native = [...this.owners.values()].filter(owner => offering(owner) && !installed.has(owner.owner_id)).flatMap(owner => (owner.methods ?? []).map(method => view(owner, method)));
     return [...native, ...perInstallation.flatMap(([install_id, owner]) => (owner.methods ?? []).map(method => view(owner, method, install_id)))];
   }
 
@@ -251,7 +239,7 @@ export class AgentDefinitions {
     const role = owner && offering(owner) && owner.source.kind === "plugin" ? owner.roles.find(item => item.role_id === roleId) : undefined;
     const prompt = role && ownPrompt(owner!, role);
     if (!prompt) throw agentDefinitionsErrors.not_found("这个角色已不再提供，请重新选择");
-    const edited = this.teamSpace || edition === "package" || isProtectedPrompt(prompt) ? null : this.override(keyOf(pluginId, prompt.prompt_id));
+    const edited = edition === "package" || isProtectedPrompt(prompt) ? null : this.override(keyOf(pluginId, prompt.prompt_id));
     return { plugin_id: pluginId, role_id: roleId, prompt_id: prompt.prompt_id, version: prompt.version, effective: edited ? "user" : "default",
       user_revision: edited?.revision ?? null, body: edited?.body ?? agentBodyIn(prompt, locale) };
   }
@@ -281,7 +269,6 @@ export class AgentDefinitions {
       throw agentDefinitionErrors.prompt_override_protected("这段 Prompt 受安全策略保护，不能改写", { key });
     }
     if (typeof body !== "string" || !body.trim()) throw agentDefinitionsErrors.invalid("Prompt 不能为空；要回到原来的文字请用“恢复默认”");
-    if (body.length > AGENT_PROMPT_MAX_CHARS) throw agentDefinitionsErrors.invalid(`Prompt 最长 ${AGENT_PROMPT_MAX_CHARS} 字`);
     const revision = this.nextRevision(key);
     const at = this.now().toISOString();
     this.transaction(() => {
@@ -316,7 +303,7 @@ export class AgentDefinitions {
     const prompt = selectedBody(declaration, locale);
     const key = keyOf(ownerId, prompt.prompt_id);
     const { prompt: registered } = this.registered(key);
-    const edited = (this.teamSpace || isProtectedPrompt(declaration) || isProtectedPrompt(registered)) ? null : this.override(key);
+    const edited = (isProtectedPrompt(declaration) || isProtectedPrompt(registered)) ? null : this.override(key);
     this.uses.record({ key, version: prompt.version, user_revision: edited?.revision ?? null, caller: `agent:${ownerId}`, at: this.now().toISOString() });
     return edited ? { ...prompt, body: edited.body, user_revision: edited.revision } : prompt;
   }
@@ -336,7 +323,7 @@ export class AgentDefinitions {
     const key = keyOf(ownerId, prompt.prompt_id);
     const registered = this.owners.get(ownerId)?.prompts.find(item => item.prompt_id === prompt.prompt_id);
     const protectedPrompt = isProtectedPrompt(prompt) || Boolean(registered && isProtectedPrompt(registered));
-    const edited = this.teamSpace || protectedPrompt ? null : this.override(key);
+    const edited = protectedPrompt ? null : this.override(key);
     const selected = { body: edited?.body ?? agentBodyIn(prompt, locale), version: prompt.version, user_revision: edited?.revision ?? null };
     let recorded = false;
     const record = () => {
@@ -364,14 +351,7 @@ export class AgentDefinitions {
       if (owner.source.kind === "plugin" && owner.source.state === "disabled") {
         issues.push({ level: "warning", text: readWorkbenchText("workbench.agent-definitions.plugin-disabled", resolvedLocale) });
       }
-      for (const note of owner.notes ?? []) {
-        issues.push({
-          level: "warning",
-          text: note === MULTI_INSTALL_NOTE
-            ? readWorkbenchText("workbench.agent-definitions.multiple-installations", resolvedLocale)
-            : note,
-        });
-      }
+      for (const note of owner.notes ?? []) issues.push({ level: "warning", text: note });
       const stale = views.filter(view => view.default_updated);
       if (stale.length) {
         issues.push({
@@ -422,7 +402,14 @@ class PromptUses {
   }
 
   list(key: string, limit = 20): AgentPromptUse[] {
-    return this.db.prepare("SELECT * FROM prompt_uses WHERE key = ? ORDER BY at DESC LIMIT ?").all(key, limit) as unknown as AgentPromptUse[];
+    const rows = this.db.prepare("SELECT key, version, user_revision, caller, at FROM prompt_uses WHERE key = ? ORDER BY at DESC LIMIT ?").all(key, limit);
+    return rows.map(row => ({
+      key: String(row.key),
+      version: Number(row.version),
+      user_revision: row.user_revision === null ? null : Number(row.user_revision),
+      caller: String(row.caller),
+      at: String(row.at),
+    }));
   }
 
   /** How many uses each prompt has on record and the last one, by key: one read for a whole list. */
@@ -494,8 +481,21 @@ export interface BuiltinAgent { owner_id: string; source: AgentDefinitionSource;
 
 const registries = new Map<string, AgentDefinitions>(), declarations = new Map<string, AgentDeclarations>();
 
+onHeldHomeSqliteReleased(covers => {
+  for (const [home, registry] of [...registries]) {
+    if (!covers(home)) continue;
+    registries.delete(home);
+    try { registry.close(); } catch { /* already closed */ }
+  }
+  for (const [home, entry] of [...declarations]) {
+    if (!covers(home)) continue;
+    declarations.delete(home);
+    try { entry.close(); } catch { /* already closed */ }
+  }
+});
+
 /** A language preview may inspect an already opened register; it must never create its stores. */
-export const openedAgentDefinitions = (homeDirectory: string): AgentDefinitions | undefined => registries.get(path.resolve(homeDirectory));
+export const openedAgentDefinitions = (homeDirectory: string): AgentDefinitions | undefined => registries.get(resolveHomeDirectory(homeDirectory));
 
 /** Whether an owner's methods are offered: not while its plugin does not run (a remembered declaration, PG-051 RAC-196). */
 const offering = (owner: AgentDefinitionRegistration) => owner.source.kind !== "plugin" || owner.source.state !== "disabled";
@@ -504,15 +504,13 @@ function selectedBody<T extends { body: string; body_by_locale?: Readonly<Record
   return { ...selected, body: agentBodyIn({ body: selected.body, body_by_locale }, locale) };
 }
 
-/** A signed package's Skills are listed per installation, since the Skill catalog's `SkillRef` names one; the system's and other Plugins' once. */
-const signedPackage = ({ source }: AgentDefinitionRegistration): boolean => source.kind === "plugin" && Boolean(source.publisher_signature);
 /** Running installations across scopes, each with its install id; the Host's own registrations (scope `""`) are none. */
 const installationScopes = (scopes: ReadonlyMap<string, ReadonlyMap<string, AgentDefinitionRegistration>>): Array<[string, AgentDefinitionRegistration]> =>
   [...scopes.values()].flatMap(scope => [...scope].filter(([installId, owner]) => installId !== "" && offering(owner)));
 
 /** The Home's remembered installation declarations (PG-051 Q1 b), opened once. */
 export function agentDeclarationsFor(homeDirectory: string): AgentDeclarations {
-  const home = path.resolve(homeDirectory);
+  const home = resolveHomeDirectory(homeDirectory);
   let opened = declarations.get(home);
   if (!opened) { opened = AgentDeclarations.open(home); declarations.set(home, opened); }
   return opened;
@@ -523,24 +521,15 @@ export function agentDeclarationsFor(homeDirectory: string): AgentDeclarations {
  * remembered declaration as not running until the installation starts again.
  */
 export function agentDefinitionsFor(homeDirectory: string, registrations: () => readonly AgentDefinitionRegistration[]): AgentDefinitions {
-  const home = path.resolve(homeDirectory);
+  const home = resolveHomeDirectory(homeDirectory);
   let registry = registries.get(home);
   if (!registry) {
-    registry = new AgentDefinitions(openBaselineHomeSqlite(home, AGENT_DEFINITIONS_STORE, AGENT_DEFINITIONS_BASELINE), undefined, readStorageSpace(home)?.kind === "team");
+    registry = new AgentDefinitions(openHomeBlockDatabase(home, AGENT_DEFINITIONS_HOME_TABLES));
     registries.set(home, registry);
     for (const registration of registrations()) registry.register(registration);
     for (const kept of agentDeclarationsFor(home).all()) registry.register(notRunning(kept.registration), kept.install_id);
   }
   return registry;
-}
-
-/** The Host releases both stores after its plugins and agents stop, before the Home's files can be replaced. */
-export function closeHomeAgentDefinitions(homeDirectory: string): void {
-  const home = path.resolve(homeDirectory);
-  registries.get(home)?.close();
-  registries.delete(home);
-  declarations.get(home)?.close();
-  declarations.delete(home);
 }
 
 /**
@@ -549,8 +538,8 @@ export function closeHomeAgentDefinitions(homeDirectory: string): void {
  */
 export function declaredMethods(declared: readonly AgentSkillDeclaration[], bodies: readonly AgentSkillDefinition[] = []): { methods: AgentSkillRegistration[]; notes: string[] } {
   const methods = declared.flatMap(method => {
-    const content = bodies.find(item => item.skill_id === method.skill_id && item.version === method.version);
-    return content?.body ? [{ skill_id: method.skill_id, version: method.version, name: method.name, summary: method.summary, tools: [...method.tools], body: content.body, ...(content.body_by_locale ? { body_by_locale: content.body_by_locale } : {}) }] : [];
+    const content = bodies.find(item => item.skill_id === method.skill_id);
+    return content?.body ? [{ skill_id: method.skill_id, name: method.name, summary: method.summary, tools: [...method.tools], body: content.body, ...(content.body_by_locale ? { body_by_locale: content.body_by_locale } : {}) }] : [];
   });
   const notes = declared.filter(method => !methods.some(item => item.skill_id === method.skill_id)).map(method => `方法 ${method.skill_id} 声明了但包里没有正文，未登记`);
   return { methods, notes };
@@ -588,6 +577,3 @@ export function assertInstructionRoles(registration: AgentDefinitionRegistration
   if (stray) throw agentDefinitionErrors.instruction_role_unknown(`指令 ${stray.prompt_id} 说它为角色 ${stray.role_id} 做事，但 ${registration.owner_id} 没有声明这个角色`,
     { owner_id: registration.owner_id, prompt_id: stray.prompt_id, role_id: stray.role_id! });
 }
-
-/** This store in the Home's store registry (W4-11). */
-export const AGENT_DEFINITIONS_HOME_STORE: HomeStoreDeclaration = { path: AGENT_DEFINITIONS_STORE, library: { baseline: AGENT_DEFINITIONS_BASELINE } };

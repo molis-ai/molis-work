@@ -2,7 +2,7 @@ import { CONVERSATION_ATTACHMENT_IMAGE_TYPES } from "@molis-ai/molis-work-contra
 import type { ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AGENT_REASONING_EFFORTS, type AgentImageMaterial, type AgentReasoningEffort, type AgentRunControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AGENT_INPUT_KEY_PATTERN, AGENT_INPUT_SOURCES, AGENT_STEER_MODES, type AgentInputSend, type AgentInputSource, type AgentSteerMode } from "@molis-ai/molis-work-contracts/services/agent-inputs";
-import { QUESTION_LIMITS, questionAnswer as cardAnswer } from "@molis-ai/molis-work-plugin-sdk";
+import { questionAnswer as cardAnswer } from "@molis-ai/molis-work-plugin-sdk";
 import { codingWriterAssignments } from "./writers.js";
 import type { CodingModelChoice } from "./models.js";
 import { codingFailure } from "./words.js";
@@ -14,17 +14,19 @@ const identity = {
 };
 /** A string the handler's text() accepts: present, within the cap, and not only spaces. */
 const words = (maximum: number) => ({ type: "string", minLength: 1, maxLength: maximum, pattern: "\\S" });
-const reference = { type: "string", maxLength: QUESTION_LIMITS.maxReferenceChars };
+const REFERENCE_FIELD_CHARS = 200;
+const REFERENCE_SELECTION_SIZE = 20;
+const reference = { type: "string", maxLength: REFERENCE_FIELD_CHARS };
 /** A choice question's picks, or the value of any other question: words, a date or a moment as text, a number, picked objects, or nothing. */
 const answerItem = { oneOf: [{
   type: "object", required: ["question", "indexes"],
   properties: {
     question: { type: "integer" },
     indexes: { type: "array", maxItems: 20, items: { type: "integer" } },
-    other: { type: "string", maxLength: 500 },
+    other: { type: "string" },
   },
 }, { type: "object", required: ["question", "value"],
-  properties: { question: { type: "integer" }, value: { oneOf: [{ type: "string", maxLength: 2000 }, { type: "number" }, { type: "null" }, { type: "array", maxItems: QUESTION_LIMITS.maxReferences, items: {
+  properties: { question: { type: "integer" }, value: { oneOf: [{ type: "string" }, { type: "number" }, { type: "null" }, { type: "array", maxItems: REFERENCE_SELECTION_SIZE, items: {
     type: "object", required: ["kind", "id", "label"], properties: { kind: reference, id: reference, label: reference } } }] } } }],
 };
 function controlBranch(kind: string, extra: Record<string, unknown>, required: readonly string[]): ActionSchema {
@@ -52,12 +54,12 @@ export function controlInput(input: Record<string, unknown>): Record<string, unk
  */
 export const codingRunControlInput: ActionSchema = {
   oneOf: [
-    controlBranch("answer", { pending_id: words(200), pending_revision: { type: "integer", minimum: 1 }, text: words(100_000) }, ["pending_id", "pending_revision", "text"]),
+    controlBranch("answer", { pending_id: words(200), pending_revision: { type: "integer", minimum: 1 }, text: { type: "string", pattern: "\\S" } }, ["pending_id", "pending_revision", "text"]),
     controlBranch("answer", {
       pending_id: words(200), pending_revision: { type: "integer", minimum: 1 },
       answers: { type: "array", minItems: 1, maxItems: 10, items: answerItem },
     }, ["pending_id", "pending_revision", "answers"]),
-    controlBranch("steer", { text: words(100_000), source: { enum: [...AGENT_INPUT_SOURCES] }, key: { type: "string", pattern: AGENT_INPUT_KEY_PATTERN },
+    controlBranch("steer", { text: { type: "string", pattern: "\\S" }, source: { enum: [...AGENT_INPUT_SOURCES] }, key: { type: "string", pattern: AGENT_INPUT_KEY_PATTERN },
       mode: { enum: [...AGENT_STEER_MODES] }, require_running: { const: true }, about: words(200), command_prompt: { const: true },
       materials: { type: "array", maxItems: CODING_MATERIALS_MAX, items: { type: "object" } } }, ["text"]),
     controlBranch("withdraw", { input_id: words(200) }, ["input_id"]),
@@ -75,6 +77,12 @@ export const codingRunControlInput: ActionSchema = {
 
 export function text(value: unknown, label: string, maximum = 200, keepWhitespace = false): string {
   if (typeof value !== "string" || !value.trim() || value.length > maximum) throw codingFailure("coding.server.field-invalid", { label: { key: label }, maximum });
+  return keepWhitespace ? value : value.trim();
+}
+
+/** Keep the whole nonblank field. Command prompts also keep the whitespace the command supplied. */
+export function filled(value: unknown, label: string, keepWhitespace = false): string {
+  if (typeof value !== "string" || !value.trim()) throw codingFailure("coding.server.field-empty", { label: { key: label } });
   return keepWhitespace ? value : value.trim();
 }
 
@@ -117,12 +125,12 @@ export function codingBudgetSelection(value: unknown): {tokens:number}|null {
   return {tokens};
 }
 
-/** Picked objects as a reference question's answer: within the SDK's limits, each a kind, an id and a label as text. */
+/** Picked objects as a reference question's answer: within this Coding form’s selection limits, each a kind, an id and a label as text. */
 function pickedObjects(given: unknown[]): Array<{ kind: string; id: string; label: string }> {
-  if (given.length > QUESTION_LIMITS.maxReferences) throw codingFailure("coding.server.pick-limit", { count: QUESTION_LIMITS.maxReferences });
+  if (given.length > REFERENCE_SELECTION_SIZE) throw codingFailure("coding.server.pick-limit", { count: REFERENCE_SELECTION_SIZE });
   return given.map(item => {
     const { kind, id, label } = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
-    if (![kind, id, label].every(field => typeof field === "string" && field.length <= QUESTION_LIMITS.maxReferenceChars)) throw codingFailure("coding.server.pick-shape");
+    if (![kind, id, label].every(field => typeof field === "string" && field.length <= REFERENCE_FIELD_CHARS)) throw codingFailure("coding.server.pick-shape");
     return { kind: kind as string, id: id as string, label: label as string };
   });
 }
@@ -132,9 +140,8 @@ export function questionAnswer(body: Record<string, unknown>): Extract<AgentRunC
   const pending_revision = body.pending_revision;
   if (typeof pending_revision !== "number" || !Number.isInteger(pending_revision) || pending_revision < 1) throw codingFailure("coding.server.question-version");
   if (body.answers === undefined) {
-    text(body.text, "coding.field.answer", 100_000);
-    // Validate blank/oversized input without rewriting the user's answer.
-    return { kind: "answer", pending_id, pending_revision, text: body.text as string };
+    if (typeof body.text !== "string" || !body.text.trim()) throw codingFailure("coding.server.answer-every");
+    return { kind: "answer", pending_id, pending_revision, text: body.text };
   }
   if (body.text !== undefined || !Array.isArray(body.answers) || body.answers.length < 1 || body.answers.length > 10) throw codingFailure("coding.server.answers-shape");
   const answers = body.answers.map(value => {
@@ -145,12 +152,12 @@ export function questionAnswer(body: Record<string, unknown>): Extract<AgentRunC
     // to judge, and whether the person may hand the objects over is the Host's (S-26).
     if (indexes === undefined && typeof question === "number" && Number.isInteger(question)) {
       if (Array.isArray(given) && other === undefined) return { question, value: pickedObjects(given) };
-      if (!(given === null || typeof given === "string" && given.length <= 2000 || typeof given === "number" && Number.isFinite(given)) || other !== undefined) throw codingFailure("coding.server.answer-shape");
+      if (!(given === null || typeof given === "string" || typeof given === "number" && Number.isFinite(given)) || other !== undefined) throw codingFailure("coding.server.answer-shape");
       return { question, value: given as string | number | null };
     }
     if (typeof question !== "number" || !Number.isInteger(question) || !Array.isArray(indexes) || indexes.length > 20
       || !indexes.every(index => typeof index === "number" && Number.isInteger(index))
-      || other !== undefined && (typeof other !== "string" || other.length > 500)) throw codingFailure("coding.server.answer-index");
+      || other !== undefined && typeof other !== "string") throw codingFailure("coding.server.answer-index");
     return { question, indexes: indexes as number[], ...(other === undefined ? {} : { other: other as string }) };
   });
   return { kind: "answer", pending_id, pending_revision, answers };
@@ -175,7 +182,7 @@ export type CodingRunControl = AgentRunControl | { kind: "steer"; send: AgentInp
  */
 export async function runControl(body: Record<string, unknown>, models: () => Promise<readonly CodingModelChoice[]>): Promise<CodingRunControl> {
   if (body.kind === "answer") return questionAnswer(body);
-  if (body.kind === "steer") return { kind: "steer", materials: materialSelection(body.materials ?? []), send: { text: text(body.text, "coding.field.supplement", 100_000, body.command_prompt === true),
+  if (body.kind === "steer") return { kind: "steer", materials: materialSelection(body.materials ?? []), send: { text: filled(body.text, "coding.field.supplement", body.command_prompt === true),
     ...(typeof body.source === "string" ? { source: body.source as AgentInputSource } : {}),
     ...(typeof body.key === "string" ? { key: body.key } : {}), ...(typeof body.mode === "string" ? { mode: body.mode as AgentSteerMode } : {}),
     ...(body.require_running === true ? { require_running: true as const } : {}),
@@ -201,7 +208,7 @@ export function roundImages(value: unknown): AgentImageMaterial[] {
       throw codingFailure("coding.server.image-reference");
     const media_type = text(one.media_type, "coding.field.image", 100);
     if (!(CONVERSATION_ATTACHMENT_IMAGE_TYPES as readonly string[]).includes(media_type)) throw codingFailure("coding.server.image-only");
-    return { material_id: text(one.material_id, "coding.field.image", 200), title: text(one.title, "coding.field.image", 300), media_type,
+    return { material_id: text(one.material_id, "coding.field.image", 200), title: filled(one.title, "coding.field.image"), media_type,
       attachment: { subject: { kind: attachment.subject.kind, id: attachment.subject.id }, pin: { mode: "current", read_revision: String(attachment.pin.read_revision) } } };
   });
 }

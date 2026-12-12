@@ -23,6 +23,8 @@ export interface ActionErrorOptions {
   readonly cause?: unknown;
 }
 
+const ACTION_ERROR_BRAND = Symbol.for("molis.work.ActionError");
+
 export class ActionError extends Error {
   // `declare`: no own field unless the error was given one, so a plain error stays `{ name, code, message }`.
   declare readonly kind?: ActionErrorKind;
@@ -38,7 +40,16 @@ export class ActionError extends Error {
     if (options.text_key) this.text_key = options.text_key;
     if (options.text_args) this.text_args = options.text_args;
   }
+
+  /** Recognize ActionErrors constructed by another bundled copy of contracts or rebuilt across ExtensionHost IPC. */
+  static [Symbol.hasInstance](this: { readonly prototype: object }, value: unknown): boolean {
+    if (!(value instanceof Error)) return false;
+    if (Object.prototype.isPrototypeOf.call(this.prototype, value)) return true;
+    return this === ActionError && (value as { readonly [ACTION_ERROR_BRAND]?: unknown })[ACTION_ERROR_BRAND] === true;
+  }
 }
+
+Object.defineProperty(ActionError.prototype, ACTION_ERROR_BRAND, { value: true });
 
 const [K_INVALID, K_FORBIDDEN, K_NOT_FOUND, K_CONFLICT, K_TOO_LARGE, K_RATE_LIMITED, K_CANCELLED, K_INTERNAL, K_UPSTREAM, K_UNAVAILABLE, K_TIMEOUT] = ACTION_ERROR_KIND_NAMES;
 
@@ -84,9 +95,9 @@ export const ACTION_ERROR_KINDS = {
   "actions.delivery_unknown": K_UPSTREAM,
   // Our own failure, or an outcome we cannot tell.
   "actions.execution_failed": K_INTERNAL, "actions.judgment_failed": K_INTERNAL,
-  "actions.async_required": K_INTERNAL, "actions.output_invalid": K_INTERNAL, "actions.output_invalid_after_effect": K_INTERNAL, "actions.outcome_unknown": K_INTERNAL,
+  "actions.async_required": K_INTERNAL, "actions.output_invalid": K_INTERNAL, "actions.outcome_unknown": K_INTERNAL,
   // The protocol codes the helpers in this package raise.
-  "placement.same_location": K_INVALID, "search.entry_duplicate": K_INVALID, "files.entry_duplicate": K_INVALID, "files.too_large": K_TOO_LARGE,
+  "placement.same_location": K_INVALID, "search.entry_duplicate": K_INVALID, "files.entry_duplicate": K_INVALID,
 } as const satisfies Readonly<Record<string, ActionErrorKind>>;
 
 /** `<prefix>.<reason>`: lower-case words joined by dots, the owner's name first. */

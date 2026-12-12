@@ -1,3 +1,4 @@
+// SLIM-02: page-asset budget gate enforces explicit caps without historical merge-base ratchets.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -7,9 +8,7 @@ import test, { after } from "node:test";
 import { fileURLToPath } from "node:url";
 import { PLATFORM_SURFACE_CLIENT_PATHS } from "@molis-ai/molis-work-ui-host/platform-client-paths";
 import { pluginSurfaceClients, pluginFrameServedStylesheet, pluginWorkbenchPacks } from "@molis-ai/molis-work-app-workbench";
-// @ts-expect-error the gate modules are plain .mjs
-import { assetBudgetProblems, budgetLooseningProblems, parsePageAssetBudgets } from "../scripts/gates/page-assets-policy.mjs";
-// @ts-expect-error the gate modules are plain .mjs
+import { assetBudgetProblems, parsePageAssetBudgets } from "../scripts/gates/page-assets-policy.mjs";
 import { buildBaseline, command, cachedMeasurement, reportMatches, trustedRun } from "../scripts/gates/page-assets-baseline.mjs";
 const script = fileURLToPath(new URL("../scripts/gates/page-assets.mjs", import.meta.url));
 const measurer = fileURLToPath(new URL("../scripts/gates/page-assets-measure.mjs", import.meta.url));
@@ -120,35 +119,28 @@ test("Batch 100-2 route budgets permit normal growth inside ceilings and reject 
   assert.match(assetBudgetProblems({ ...BASE, "/assets/unlisted.js": 50 }, budgets).join("\n"), /\/assets\/unlisted\.js: unbudgeted asset route/);
 });
 
-test("Batch 100-2 budget schema validation rejects malformed page-asset-budgets.json and merge-base ratchet refuses loosening", () => {
+test("Batch 100-2 budget schema validation rejects malformed page-asset-budgets.json and checks budgets on the working tree without ratchet locking", () => {
   for (const invalid of ["{", "[]", JSON.stringify({ ...sampleBudgets(), extra: 1 }), JSON.stringify(sampleBudgets({ maxSingleAssetBytes: 0 })), JSON.stringify(sampleBudgets({ routes: { bad: { maxBytes: 100 } } }))]) {
     assert.throws(() => parsePageAssetBudgets(invalid), /invalid|unknown|positive|must declare|expected/);
   }
   const base = sampleBudgets();
   const tightened = sampleBudgets({ maxSingleAssetBytes: 2400 });
-  assert.deepEqual(assetBudgetProblems(BASE, tightened, base), []);
+  assert.deepEqual(assetBudgetProblems(BASE, tightened), []);
 
   const root = path.join(work, "ratchet"); mkdirSync(root);
   gitAt(root, "init", "-q", "-b", "main");
   put("tooling/gates/page-asset-budgets.json", JSON.stringify(base, null, 2) + "\n", root);
   gitAt(root, "add", "."); gitAt(root, "commit", "-qm", "base");
-  gitAt(root, "checkout", "-qb", "loosen");
-  put("tooling/gates/page-asset-budgets.json", JSON.stringify({ ...base, maxPluginAssetBytes: 1001 }, null, 2) + "\n", root);
-  gitAt(root, "add", "."); gitAt(root, "commit", "-qm", "loosen");
+  gitAt(root, "checkout", "-qb", "adjust");
+  // Decision 70: no merge-base ratchet lock — adjusting ceilings in page-asset-budgets.json passes when measured bytes fit.
+  put("tooling/gates/page-asset-budgets.json", JSON.stringify({ ...base, maxPluginAssetBytes: 1200 }, null, 2) + "\n", root);
+  gitAt(root, "add", "."); gitAt(root, "commit", "-qm", "adjust");
   const sizesFile = path.join(work, "ratchet-sizes.json");
   writeFileSync(sizesFile, JSON.stringify(BASE));
-  const failed = run(root, "--base", "main", "--sizes", sizesFile);
-  assert.equal(failed.code, 1, failed.out);
-  assert.match(failed.out, /maxPluginAssetBytes loosened 1000 → 1001/);
+  const adjusted = run(root, "--base", "main", "--sizes", sizesFile);
+  assert.equal(adjusted.code, 0, adjusted.out);
 
-  // MR21-05: moving an asset out of a route, or a new catch-all route, loosens a budget as surely as a larger number.
-  const narrowed = { ...base, routes: { ...base.routes, shell: { maxBytes: 4000, assets: ["/assets/a.css"] } } };
-  assert.match(budgetLooseningProblems(narrowed, base).join("\n"), /no longer counts asset/);
-  const catchAll = { ...base, routes: { ...base.routes, misc: { maxBytes: 99_999_999, prefixes: ["/assets/"] } } };
-  assert.match(budgetLooseningProblems(catchAll, base).join("\n"), /new route "misc" may only list exact assets/);
-  assert.deepEqual(budgetLooseningProblems({ ...base, routes: { ...base.routes, extra: { maxBytes: 10, assets: ["/assets/extra.js"] } } }, base), []);
-
-  // Tightening passes cleanly.
+  // Tightening also passes cleanly; fixture sizes cannot produce a CI artifact.
   put("tooling/gates/page-asset-budgets.json", JSON.stringify(tightened, null, 2) + "\n", root);
   gitAt(root, "add", "."); gitAt(root, "commit", "-qm", "tighten");
   const ok = run(root, "--base", "main", "--sizes", sizesFile);
@@ -164,23 +156,23 @@ test("CCR-05 artifact requires exact commit, collector and successful trusted wo
   assert.equal(trustedRun(valid, sha), true);
   for (const invalid of [{ ...valid, event: "pull_request" }, { ...valid, conclusion: "failure" }, { ...valid, head_sha: "b" }, { ...valid, event: "push", head_branch: "feature" }]) assert.equal(trustedRun(invalid, sha), false);
   let requests = 0;
-  assert.equal(await cachedMeasurement({ sha, key, repo: "example/repo", token: "fixture", fetch: async () => { requests++; return { ok: true, json: async () => ({ workflow_runs: [{ ...valid, event: "pull_request" }] }) }; } }), null);
+  assert.equal(await cachedMeasurement({ sha, key, repo: "example/repo", token: "fixture", signal: undefined, fetch: (async () => { requests++; return { ok: true, json: async () => ({ workflow_runs: [{ ...valid, event: "pull_request" }] }) }; }) as unknown as typeof fetch }), null);
   assert.equal(requests, 1, "PR artifacts never fetched");
-  assert.equal(await cachedMeasurement({ sha, key, repo: "example/repo", token: "fixture", fetch: async () => { throw new Error("offline"); } }), null);
+  assert.equal(await cachedMeasurement({ sha, key, repo: "example/repo", token: "fixture", signal: undefined, fetch: async () => { throw new Error("offline"); } }), null);
 });
 
 test("CCR-07 base checkout is removed after build failure and cancellation", async () => {
   const root = path.join(work, "cleanup"); mkdirSync(root); gitAt(root, "init", "-q", "-b", "main");
   put("README.md", "fixture", root); gitAt(root, "add", "."); gitAt(root, "commit", "-qm", "base");
   let checkout = "";
-  await assert.rejects(buildBaseline(root, "HEAD", undefined, async (_name: string, _args: string[], options: { cwd: string }) => { checkout = options.cwd; throw new Error("install failed"); }), /install failed/);
+  await assert.rejects(buildBaseline(root, "HEAD", undefined, (async (_name: string, _args: string[], options?: { cwd?: string }) => { checkout = options!.cwd!; throw new Error("install failed"); }) as Parameters<typeof buildBaseline>[3]), /install failed/);
   assert.equal(existsSync(checkout), false);
   const abort = new AbortController();
-  await assert.rejects(buildBaseline(root, "HEAD", abort.signal, async (_name: string, _args: string[], options: { cwd: string; signal: AbortSignal }) => {
-    checkout = options.cwd;
+  await assert.rejects(buildBaseline(root, "HEAD", abort.signal, (async (_name: string, _args: string[], options?: { cwd?: string; signal?: AbortSignal }) => {
+    checkout = options!.cwd!;
     const timer = setTimeout(() => abort.abort(), 100);
-    try { await command(process.execPath, ["-e", "setInterval(() => {}, 1000)"], options); } finally { clearTimeout(timer); }
-  }), /cancelled/);
+    try { await command(process.execPath, ["-e", "setInterval(() => {}, 1000)"], options as Parameters<typeof command>[2]); } finally { clearTimeout(timer); }
+  }) as Parameters<typeof buildBaseline>[3]), /cancelled/);
   assert.equal(existsSync(checkout), false);
   assert.equal(gitAt(root, "worktree", "list", "--porcelain").match(/^worktree /gm)?.length, 1);
 });
@@ -222,7 +214,7 @@ test("CCR-06 route discovery refuses unreadable spellings, missing routes and br
 test("CCR-06 actual repository build measures all served workbench, plugin and /desktop paths (RAC-44/55/60, PG-070)", () => {
   const result = run(repoRoot, "--report", "--json"); assert.equal(result.code, 0, result.out);
   const report = JSON.parse(result.out); assert.deepEqual(report.discoveryMisses, []);
-  for (const asset of ["/assets/molis-work-workbench.css", "/assets/molis-work-plugin-base.css", "/assets/molis-work-workbench.js", "/assets/molis-work-arrival.css", "/assets/molis-work-settings.css", "/assets/molis-work-pages-editor.js", "/desktop/pty-client.js"]) assert.ok(report.measured[asset] > 0, asset);
+  for (const asset of ["/assets/molis-work-workbench.css", "/assets/molis-work-plugin-base.css", "/assets/molis-work-workbench.js", "/assets/molis-work-arrival.css", "/assets/molis-work-settings.css", "/assets/molis-work-plugins/pages.js", "/desktop/pty-client.js"]) assert.ok(report.measured[asset] > 0, asset);
   assert.ok(report.measured["/assets/molis-work-plugin-base.css"] < 80_000, `102-1: plugin base stylesheet must stay <80 KB minified (got ${report.measured["/assets/molis-work-plugin-base.css"]} B)`);
   // The platform's own installed-package page (47-1, user 2026-11-22) is served beside the plugins' bundles.
   const installed = ["/assets/molis-work-plugins/installed-plugin.js", "/assets/molis-work-plugins/installed-plugin.css"];
@@ -236,12 +228,13 @@ test("CCR-05 valid CI artifact reuses bytes; expired and corrupt artifacts fall 
   writeFileSync(file, JSON.stringify(report)); execFileSync("zip", ["-q", "-j", archive, file]);
   const data = readFileSync(archive);
   const valid = { id: 1, head_sha: sha, path: ".github/workflows/ci.yml", conclusion: "success", event: "merge_group" };
-  const fetcher = (expired = false, corrupt = false) => async (url: string) => {
-    if (url.includes("/workflows/")) return { ok: true, json: async () => ({ workflow_runs: [valid] }) };
-    if (url.endsWith("/zip")) return { ok: true, arrayBuffer: async () => corrupt ? Buffer.from("not a zip") : data };
+  const fetcher = (expired = false, corrupt = false): typeof fetch => (async (url: string | URL | Request) => {
+    const href = String(url);
+    if (href.includes("/workflows/")) return { ok: true, json: async () => ({ workflow_runs: [valid] }) };
+    if (href.endsWith("/zip")) return { ok: true, arrayBuffer: async () => corrupt ? Buffer.from("not a zip") : data };
     return { ok: true, json: async () => ({ artifacts: [{ id: 2, name: `page-assets-${sha}-${key}`, expired, size_in_bytes: data.length }] }) };
-  };
-  const args = { sha, key, repo: "example/repo", token: "fixture" };
+  }) as unknown as typeof fetch;
+  const args = { sha, key, repo: "example/repo", token: "fixture", signal: undefined };
   assert.deepEqual(await cachedMeasurement({ ...args, fetch: fetcher() }), report);
   assert.equal(await cachedMeasurement({ ...args, fetch: fetcher(true) }), null);
   assert.equal(await cachedMeasurement({ ...args, fetch: fetcher(false, true) }), null);
@@ -251,10 +244,10 @@ test("CCR-05/07 successful cold baseline measures the built checkout and removes
   const root = freshHost("base-success", { routes: FAKE_ROUTES, packs: FAKE_PACKS });
   gitAt(root, "init", "-q", "-b", "main"); gitAt(root, "add", "."); gitAt(root, "commit", "-qm", "base");
   const calls: string[][] = []; let checkout = "";
-  const base = await buildBaseline(root, "HEAD", undefined, async (name: string, args: string[], options: { cwd: string }) => {
-    checkout = options.cwd; calls.push([name, ...args]);
+  const base = await buildBaseline(root, "HEAD", undefined, (async (name: string, args: string[], options?: { cwd?: string }) => {
+    checkout = options!.cwd!; calls.push([name, ...args]);
     if (args[0] === "workspace:build") writeFileSync(path.join(checkout, "workbench.css"), "x".repeat(91));
-  });
+  }) as Parameters<typeof buildBaseline>[3]);
   assert.equal(base.measured["/assets/molis-work-workbench.css"], 91, "measured the cold checkout's produced bytes, not the candidate");
   assert.equal(read("workbench.css", root).length, 100);
   assert.deepEqual(calls.map(call => call.slice(0, 2)), [["pnpm", "install"], ["pnpm", "workspace:build"]]);

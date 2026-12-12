@@ -4,7 +4,6 @@ import type { HostSurfaceRegistration, PluginWorkbenchRegistration } from "@moli
 import type { StagePagePresentation, UiContribution, UiRenderRequest, UiSurfaceDescriptor, UiViewDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
 import { HOST_FRAMED_SURFACES, WORKBENCH_SURFACE_CATALOG } from "./host-surfaces.js";
 import { renderWorkbenchContribution, WORKBENCH_UI_SLOTS } from "./ui-composition.js";
-import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderPluginFrameSurface } from "./plugin-frame.js";
 
 export { stageOpeningView };
@@ -74,7 +73,7 @@ export interface DeclaredStageOptions {
   rendered: ReadonlyArray<Pick<UiRenderRequest, "contribution_id" | "surface">>;
   unavailable?: readonly string[];
   /** The model a plugin's stage is drawn with. */
-  model(projectPluginId: string): unknown;
+  model(projectPluginId: string, pluginUuid: string): unknown;
   /** Trusted owner of the matched page route, not a value from the request. */
   page_owner?: string;
 }
@@ -88,8 +87,8 @@ export interface RenderedStagePage {
   readonly after_global_search: string;
 }
 
-/** A foreign embedded owner never inherits the enclosing page's publisher. */
-export function withoutPagePublisher(model: unknown): unknown {
+/** The model a stage draws from never carries the enclosing page's publisher. */
+function withoutPagePublisher(model: unknown): unknown {
   if (!model || typeof model !== "object" || !("page" in model)) return model;
   const { page: _page, ...own } = model;
   return own;
@@ -113,6 +112,7 @@ export function renderStagePage(contribution: UiContribution, model: unknown, ow
   let active = false, parts: StagePagePresentation | undefined;
   const page = { publish(value: StagePagePresentation) {
     if (active) parts = { ...value, body_attributes: value.body_attributes ? { ...value.body_attributes } : undefined,
+      address_item: value.address_item ? { ...value.address_item } : undefined,
       bootstrap: value.bootstrap ? { id: value.bootstrap.id, value: structuredClone(value.bootstrap.value) } : undefined,
       overlays: value.overlays ? { ...value.overlays } : undefined };
   } };
@@ -124,18 +124,18 @@ export function renderStagePage(contribution: UiContribution, model: unknown, ow
       const html = draw({ contribution_id, surface, model: publishing ? scoped : own });
       surfaces.push({ contribution_id, surface });
       const descriptor = contribution.descriptor.surfaces?.find(item => item.surface_id === surface);
-      if (html.trim() && client?.clientMounts === "surfaces" && client.clientFactory) {
-        if (descriptor) {
-          const id = html.match(/\bdata-(?:work-surface|directory-panel)="([^"]+)"/)?.[1] ?? owner;
-          const title = html.match(/\bdata-work-surface-label="([^"]+)"/)?.[1] ?? options?.manifest?.name ?? owner;
-          return renderPluginFrameSurface(html, id, title, descriptor.target_slot_id !== "workbench.directory", false, owner,
-            { contribution_id, surface, target_slot_id: descriptor.target_slot_id }, options?.manifest?.plugin_uuid, options?.producer, false, undefined,
-            descriptor.target_slot_id === "workbench.directory" ? undefined : options?.manifest?.ui.help);
-        }
-      }
-      if (options?.producer && options.manifest && descriptor?.target_slot_id === "workbench.main") {
-        const mount = ` data-plugin-owner="${escapeHtml(options.manifest.plugin_uuid)}" data-plugin-contribution="${escapeHtml(contribution_id)}" data-plugin-surface="${escapeHtml(surface)}" data-plugin-slot="workbench.main" data-plugin-producer="${escapeHtml(options.producer)}"`;
-        return html.replace(/^(\s*<[a-z][a-z0-9-]*)\b/u, "$1" + mount);
+      const surfaceMount = Boolean(client?.clientMounts === "surfaces" && client.clientFactory);
+      const frameMain = Boolean(descriptor?.target_slot_id === "workbench.main" && (options?.producer || client?.clientFactory));
+      const externalPanel = options?.producer && !client && descriptor?.target_slot_id === "workbench.directory";
+      if (html.trim() && descriptor && (surfaceMount || frameMain || externalPanel)) {
+        const id = externalPanel ? owner : html.match(/\bdata-(?:work-surface|directory-panel)="([^"]+)"/)?.[1] ?? owner;
+        const title = html.match(/\bdata-work-surface-label="([^"]+)"/)?.[1] ?? options?.manifest?.name ?? owner;
+        const mount = surfaceMount || options?.producer
+          ? { contribution_id, surface, target_slot_id: descriptor.target_slot_id }
+          : undefined;
+        return renderPluginFrameSurface(html, id, title, descriptor.target_slot_id !== "workbench.directory", false, owner,
+          mount, options?.manifest?.plugin_uuid, options?.producer, !surfaceMount && Boolean(options?.producer), undefined,
+          descriptor.target_slot_id === "workbench.directory" ? undefined : options?.manifest?.ui.help);
       }
       return html;
     } finally { active = false; }
@@ -171,7 +171,7 @@ export function renderDeclaredStages({ enabled, hostSurfaces = false, rendered, 
   const shown = new Set(enabled), refused = new Set(unavailable);
   let page: RenderedStagePage | undefined;
   const panels: Record<string, string> = {}, overlays: string[] = [], surfaces: Array<Pick<UiRenderRequest, "contribution_id" | "surface">> = [];
-  const entries: readonly HostSurfaceRegistration[] = WORKBENCH_SURFACE_CATALOG.filter(entry => HOST_FRAMED_SURFACES.includes(entry) ? hostSurfaces : shown.has(entry.project_plugin_id));
+  const entries: readonly HostSurfaceRegistration[] = WORKBENCH_SURFACE_CATALOG.filter(entry => HOST_FRAMED_SURFACES.includes(entry) ? hostSurfaces : shown.has(entry.manifest.plugin_uuid));
   const html = entries.flatMap(entry => {
     if (refused.has(entry.project_plugin_id)) return [];
     const contributionId = declaredStageContributionId(entry);
@@ -179,7 +179,7 @@ export function renderDeclaredStages({ enabled, hostSurfaces = false, rendered, 
     const contribution = entry.workbench.contributions.find(item => item.descriptor.contribution_id === contributionId)!;
     const selected = stageSurfaceDescriptors(entry.manifest, contribution);
     if (selected.every(item => rendered.some(prior => prior.contribution_id === contributionId && prior.surface === item.surface_id))) return [];
-    const result = renderStagePage(contribution, model(entry.project_plugin_id), entry.project_plugin_id, page_owner === entry.manifest.plugin_uuid,
+    const result = renderStagePage(contribution, model(entry.project_plugin_id, entry.manifest.plugin_uuid), entry.project_plugin_id, page_owner === entry.manifest.plugin_uuid,
       request => renderWorkbenchContribution(request.contribution_id, request.surface, request.model), { manifest: entry.manifest, rendered, client: entry.workbench });
     if (result.page) page = result.page;
     if (result.panels) panels[entry.project_plugin_id] = result.panels;

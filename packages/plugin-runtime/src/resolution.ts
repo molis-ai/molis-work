@@ -30,7 +30,6 @@ export interface PluginResolutionDiagnostic {
 
 export interface PluginCapabilityProvider {
   capability_id: string;
-  version: number;
 }
 
 export interface PluginResolutionInput {
@@ -45,24 +44,25 @@ export interface PluginResolution {
    * the Plugins that require them.
    */
   order: string[];
+  /**
+   * The Plugins each Plugin of `order` waits for when it starts: its required providers that are themselves in `order`.
+   * Plugins that do not wait on each other start concurrently.
+   */
+  dependencies: Record<string, string[]>;
   /** Blocked by an unsatisfied required Capability or by a cycle. */
   blocked: string[];
   diagnostics: PluginResolutionDiagnostic[];
 }
 
-function capabilityKey(capabilityId: string, version: number): string {
-  return `${capabilityId}@${version}`;
+function capabilityKey(capabilityId: string): string {
+  return capabilityId;
 }
 
-/** `foo.v1` means version 1; `foo@2` states the version explicitly. */
+/** A provided capability identifier (plain capability_id; no legacy `@N` suffix). */
 function parseProvided(entry: string): PluginCapabilityProvider | null {
   const trimmed = entry.trim();
-  if (trimmed === "") return null;
-  const at = trimmed.lastIndexOf("@");
-  if (at <= 0) return { capability_id: trimmed, version: 1 };
-  const version = Number(trimmed.slice(at + 1));
-  if (!Number.isSafeInteger(version) || version < 1) return null;
-  return { capability_id: trimmed.slice(0, at), version };
+  if (trimmed === "" || trimmed.includes("@")) return null;
+  return { capability_id: trimmed };
 }
 
 function portTypeKey(artifactTypeId: string, schemaVersion: number): string {
@@ -84,7 +84,7 @@ export function resolvePluginActivation(input: PluginResolutionInput): PluginRes
 
   const providersByCapability = new Map<string, string[]>();
   for (const provider of input.hostCapabilities ?? []) {
-    const key = capabilityKey(provider.capability_id, provider.version);
+    const key = capabilityKey(provider.capability_id);
     providersByCapability.set(key, [...(providersByCapability.get(key) ?? []), "@host"]);
   }
   const producedPortTypes = new Set<string>();
@@ -92,7 +92,7 @@ export function resolvePluginActivation(input: PluginResolutionInput): PluginRes
     for (const entry of manifest.capabilities.provides) {
       const provided = parseProvided(entry);
       if (!provided) continue;
-      const key = capabilityKey(provided.capability_id, provided.version);
+      const key = capabilityKey(provided.capability_id);
       providersByCapability.set(key, [...(providersByCapability.get(key) ?? []), manifest.plugin_uuid]);
     }
     for (const output of manifest.ports?.outputs ?? []) {
@@ -108,7 +108,7 @@ export function resolvePluginActivation(input: PluginResolutionInput): PluginRes
   for (const manifest of manifests) {
     const needs = new Set<string>();
     for (const requirement of requirementsOf(manifest)) {
-      const key = capabilityKey(requirement.capability_id, requirement.version);
+      const key = capabilityKey(requirement.capability_id);
       const providers = (providersByCapability.get(key) ?? [])
         .filter((provider) => provider !== manifest.plugin_uuid);
       const selfProvided = (providersByCapability.get(key) ?? []).includes(manifest.plugin_uuid);
@@ -215,8 +215,11 @@ export function resolvePluginActivation(input: PluginResolutionInput): PluginRes
     }
   }
 
+  const activated = order.filter((pluginId) => !blocked.has(pluginId));
   return {
-    order: order.filter((pluginId) => !blocked.has(pluginId)),
+    order: activated,
+    dependencies: Object.fromEntries(activated.map((pluginId) => [pluginId,
+      [...dependencies.get(pluginId) ?? []].filter((dependency) => dependency !== pluginId && !blocked.has(dependency)).sort()])),
     blocked: [...blocked].sort(),
     diagnostics,
   };

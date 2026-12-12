@@ -1,19 +1,16 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
 import { ServerResponse } from "node:http";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import test from "node:test";
-import { ensureSystemAgentService, MolisWorkLocalHost, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { memoryActions, MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, type MemoryChangeResult, type MemoryWriteResult, type MemoryPrefsView } from "@molis-ai/molis-work-contracts/services/memory";
-import { MemoryService } from "@molis-ai/molis-work-service-memory";
-import { openMemoryLedger } from "@molis-ai/molis-work-storage";
+import { MemoryService, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { openTestHome, type TestHome } from "./fixtures/test-home.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
 import { callAs, callerPlugin, issuedCaller, registerProbe } from "./fixtures/plugin-callers.js";
+import { grantPartitionFixture, serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 const path = "/api/assistant/memories";
 const headers = (home: TestHome) => ({ origin: home.origin, "content-type": "application/json",
@@ -22,38 +19,35 @@ const seed = (home: TestHome) => home.web.post<MemoryWriteResult>("/api/memory/i
 
 // QEA-56: a retained HTTP entry must preserve the same confirmation version as memory.change.
 for (const action of ["update", "disable", "enable", "remove"] as const) {
-  test(`QEA-56 · retained Assistant ${action} refuses the original version after a real newer write`, { timeout: 60_000 }, async t => {
+  test(`QEA-56 · retained Assistant ${action} from a stale page lands on the live version after a real newer write (D6, user 2026-12-10)`, { timeout: 60_000 }, async t => {
     const home = await openTestHome(t), first = (await seed(home)).memory!;
     const second = await home.web.post<MemoryChangeResult>("/api/memory/change", {
       memory_id: first.memory_id, expected_version: first.version,
       ...(action === "enable" ? { action: "disable" } : { action: "update", text: "每次交付先列验证结果" }) });
     assert.equal(second.memory!.version, first.version + 1);
-    const before = await home.web.get("/api/memory/overview?scope=personal");
-    const response = await fetch(home.origin + path, { method: "POST", headers: headers(home), body: JSON.stringify({
-      memory_id: first.memory_id, expected_version: first.version, action, ...(action === "update" ? { text: "过时页面的文字" } : {}) }) });
-    const result = await response.json();
-    assert.deepEqual([response.status, result.code], [409, "memory.conflict"]);
-    assert.deepEqual(await home.web.get("/api/memory/overview?scope=personal"), before);
+    // The person's own page still showed the first version: its save is not refused, it lands on the live version (last write wins).
     const accepted = await home.web.post<{ memories: Array<{ memory_id: string; version: number; disabled: boolean; text: string }> }>(path, {
-      memory_id: first.memory_id, expected_version: second.memory!.version, action, ...(action === "update" ? { text: "当前页面明确保存的文字" } : {}) });
+      memory_id: first.memory_id, expected_version: first.version, action, ...(action === "update" ? { text: "过时页面的文字" } : {}) });
     const current = accepted.memories.find(row => row.memory_id === first.memory_id);
     if (action === "remove") assert.equal(current, undefined);
     else {
       assert.equal(current?.version, second.memory!.version + 1);
       assert.equal(current?.disabled, action === "disable");
-      assert.equal(current?.text, action === "update" ? "当前页面明确保存的文字" : second.memory!.text);
+      assert.equal(current?.text, action === "update" ? "过时页面的文字" : second.memory!.text);
     }
   });
 }
 
-test("QEA-56 · retained Assistant reads expose the actual version and unversioned writes cannot change it", { timeout: 60_000 }, async t => {
+test("QEA-56 · retained Assistant reads expose the actual version and unversioned local writes succeed (P1-06)", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t), first = (await seed(home)).memory!;
   const read = await home.web.get<{ memories: Array<{ memory_id: string; version: number }> }>(path);
   assert.equal(read.memories.find(row => row.memory_id === first.memory_id)?.version, first.version);
-  const before = await home.web.get("/api/memory/overview?scope=personal");
   const response = await fetch(home.origin + path, { method: "POST", headers: headers(home), body: JSON.stringify({ memory_id: first.memory_id, action: "disable" }) });
-  assert.deepEqual([response.status, (await response.json()).code], [400, "actions.input_invalid"]);
-  assert.deepEqual(await home.web.get("/api/memory/overview?scope=personal"), before);
+  assert.equal(response.status, 200);
+  const body = await response.json() as { memories: Array<{ memory_id: string; version: number; disabled: boolean }> };
+  const updated = body.memories.find(row => row.memory_id === first.memory_id);
+  assert.equal(updated?.disabled, true);
+  assert.equal(updated?.version, first.version + 1);
 });
 
 test("QEA-56 · retained Assistant management cannot reach another project's memory", { timeout: 60_000 }, async t => {
@@ -146,9 +140,10 @@ for (const action of ["update", "remove"] as const) {
 }
 
 test("A2-M1 personal memory edits, restores, undo and batches refuse indirect callers and leave every selected entry unchanged", async t => {
-  const home = await mkdtemp(join(tmpdir(), "memory-asset-permissions-"));
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
-  t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
+  // No second list of the actions it calls (batch 113 P3, decision 70). The plugin runs where every ordinary plugin runs since batch 109-3, in a
+  // project's partition, enabled there, so what refuses it below is the memory actions' own rule that only the person edits memory.
+  const plugin = callerPlugin("memory-management", Object.fromEntries(MEMORY_PERMISSIONS.map(permission => [permission, true])));
+  const served = await serveHomeRuntime(t, { pluginFixtures: { project: [plugin.definition] } }), host = served.host;
   const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" },
     user_action: { source: "web", conversation_ref: "web:memory", message_ref: "web:edit" }, permissions: [...MEMORY_PERMISSIONS] };
   const client = host.homeActionClient(), own = bindActionClient(client, () => person);
@@ -168,20 +163,20 @@ test("A2-M1 personal memory edits, restores, undo and batches refuse indirect ca
     pending: await own.invoke(memoryActions.operations, { scope: "personal" }),
   });
   const before = await snapshot();
-  const plugin = callerPlugin("memory-management", "home", Object.fromEntries(MEMORY_PERMISSIONS.map(permission => [permission, true])),
-    [memoryActions.change.capability_id, memoryActions.undo.capability_id, memoryActions.batch.capability_id]);
-  const probe = registerProbe(host.actionRegistry(), "home");
-  const { runtime } = await host.homePlugins!.ready();
-  const { install } = runtime.install({ definition: registerHostCode(plugin.definition), deployment: "local", grants: plugin.held });
-  await runtime.start(install.install_id);
+  const space = await served.project("Memory callers", []);
+  await host.withProject(space.reference, () => undefined);
+  const probe = registerProbe(host.actionRegistry(space.reference), "project");
+  await grantPartitionFixture(host, space, plugin.id, plugin.held);
   const indirect: ActionCallContext[] = [
-    callAs(await issuedCaller(probe, plugin), MEMORY_PERMISSIONS, { user_action: person.user_action }),
+    callAs(await issuedCaller(probe, plugin, space.project_id), MEMORY_PERMISSIONS, { user_action: person.user_action }),
     { ...person, audience: "mcp", principal: { kind: "mcp_client", client_id: "outside" } },
     { ...person, audience: "workflow", principal: { kind: "workflow", workflow_id: "nightly" } },
     { ...person, audience: "agent", principal: { kind: "assistant" } },
   ];
+  // The plugin calls from its own project, through that project's actions.
+  const through = (caller: ActionCallContext) => caller.project_id ? host.actionClient(space.reference) : client;
   for (const caller of indirect) {
-    for (const [action, input] of operations) await assert.rejects(client.invoke(caller, { ...action, provider_id: MEMORY_PROVIDER_ID }, input), { code: "actions.forbidden" });
+    for (const [action, input] of operations) await assert.rejects(through(caller).invoke(caller, { ...action, provider_id: MEMORY_PROVIDER_ID }, input), { code: "actions.forbidden" });
     assert.deepEqual(await snapshot(), before, caller.audience);
   }
   // The person can reach the actions. Deny just the second asset: even the allowed first item of a batch stays untouched.

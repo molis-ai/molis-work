@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ComputerDesk } from "@molis-ai/molis-work-app-local-host";
-import { backgroundTaskRow, backgroundTaskRows } from "@molis-ai/molis-work-service-mainline";
-import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { backgroundTaskRow, backgroundTaskRows, readBackgroundTasks } from "@molis-ai/molis-work-service-mainline";
+import { ActionError, bindActionClient, defineBackgroundTasksAction, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MAINLINE_CONTROL_PERMISSION, MAINLINE_PROVIDER_ID, MAINLINE_READ_PERMISSION, mainlineActions, type BackgroundTaskDecideRequest, type BackgroundTaskRow, type BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { backgroundPlugin, backgroundRig } from "./fixtures/home-background-plugin.js";
 import { deferred } from "./fixtures/home-runtime.js";
 import { startProjectPlugins } from "./fixtures/plugin-callers.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 /*
  * The mainline service's task table (specs/work-line §6, WLN-39): `background.tasks.read@1` lists what every task provider of the
@@ -17,7 +17,7 @@ import { openTestHome } from "./fixtures/test-home.js";
  */
 
 const SOURCE = { surface: "example", title: "示例", icon: "list" };
-const stopCommand = (job: string) => ({ role: "stop", action: { capability_id: "homebg.stop", version: 1 }, input: { job }, summary: `停止 ${job}` });
+const stopCommand = (job: string) => ({ role: "stop", action: { capability_id: "homebg.stop" }, input: { job }, summary: `停止 ${job}` });
 const task = (id: string, extra: Record<string, unknown> = {}, commands: unknown[] = [stopCommand(id)]) => ({ subject: { kind: "homebg_task", id }, title: `任务 ${id}`, state: "running", details: [], waiting: false,
   updated_at: "2026-11-14T08:00:00.000Z", executor: { kind: "plugin", label: "示例" }, serves: [], scope: "project", commands, decisions: [], open: null, ...extra });
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
@@ -27,7 +27,7 @@ const person = (projectId: string, permissions: readonly string[] = [MAINLINE_RE
 test("SUP-09 a task waiting on more than ten held reviews keeps every one of them on its row", () => {
   const ids = Array.from({ length: 12 }, (_, index) => `review-${index + 1}`);
   const row = backgroundTaskRow(task("held", { waiting: true, state: "approval", held_reviews: { session_id: "s-1", ids } }),
-    { capability_id: "homebg.tasks", version: 1, provider_id: "plugin:homebg" }, SOURCE, ["homebg_task"]);
+    { capability_id: "homebg.tasks", provider_id: "plugin:homebg" }, SOURCE, ["homebg_task"]);
   assert.deepEqual(row?.held_reviews, { session_id: "s-1", ids }, "none is dropped and the row is not hidden for having more than ten");
 });
 
@@ -42,12 +42,44 @@ test("SUP-09 the task table keeps every decision, change and detail in the provi
   const open = { kind: "item", surface: "example", id: "held", title: words, label: words };
   const report = { title: words, step: details[0], details, waiting: true, serves, decisions, executor, open };
   const origin = { ...SOURCE, title: words };
-  const source = { capability_id: "homebg.tasks", version: 1, provider_id: "plugin:homebg" };
+  const source = { capability_id: "homebg.tasks", provider_id: "plugin:homebg" };
   const rows = backgroundTaskRows({ source: origin, tasks: [task("held", report, [command])] }, source, ["homebg_task"]);
   assert.ok(rows);
   const expectedCommand = { ...command, action: { ...command.action, provider_id: source.provider_id } };
   assert.deepEqual(rows, [{ ...task("held", report, [expectedCommand]), source, origin,
     id: JSON.stringify([source.provider_id, source.capability_id, "homebg_task", "held"]) }]);
+});
+
+test("D8 readBackgroundTasks does not cut off a slow healthy provider at 2s and still propagates caller AbortSignal", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const slowDef = defineBackgroundTasksAction("slow.tasks", ["homebg_task"], "Slow tasks", ["homebg:read"]);
+  const slowView = {
+    ...slowDef,
+    provider: { provider_id: "plugin:slow", title: "Slow", kind: "plugin" },
+    availability: { available: true },
+  } as never;
+  const client: ActionClient = {
+    discover: async () => [slowView],
+    invoke: async (ctx: ActionCallContext) => {
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(resolve, 10_000);
+        ctx.signal?.addEventListener("abort", () => { clearTimeout(timer); reject(ctx.signal!.reason); }, { once: true });
+      });
+      return { source: SOURCE, tasks: [task("slow-job")] };
+    },
+  } as never;
+  const pending = readBackgroundTasks(person("p1"), client);
+  await Promise.resolve(); await Promise.resolve();
+  t.mock.timers.tick(10_000);
+  const result = await pending;
+  assert.deepEqual(result.issues, []);
+  assert.deepEqual(result.tasks.map(row => row.subject.id), ["slow-job"]);
+
+  const cancel = new AbortController();
+  const aborted = readBackgroundTasks(person("p1", undefined, { signal: cancel.signal }), client);
+  await Promise.resolve(); await Promise.resolve();
+  cancel.abort(new Error("mainline cancelled"));
+  await assert.rejects(aborted, /mainline cancelled/);
 });
 
 test("S-49 WLHR-01 WLHR-02: only the page gets the original proposal and only the current task can answer it outside the quiet period", { timeout: 90_000 }, async t => {
@@ -56,7 +88,7 @@ test("S-49 WLHR-01 WLHR-02: only the page gets the original proposal and only th
   let session = "original-session", substitute = false;
   const plugin = backgroundPlugin(() => ({ source: SOURCE, tasks: [task("held", { waiting: true, state: "approval",
     ...(substitute ? { decisions: [{ id: "owned", ask: "Another question", changes: [], answers: [
-      { role: "approve", action: { capability_id: "homebg.answer", version: 1 }, input: { job: "held", verdict: "approve" }, summary: "" },
+      { role: "approve", action: { capability_id: "homebg.answer" }, input: { job: "held", verdict: "approve" }, summary: "" },
     ] }] } : { held_reviews: { session_id: session, ids: reportedIds, ask: "Invented proposal" } }) }, [])] }));
   const home = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [plugin.definition] } } });
   const project = await home.createProject("Review ownership"), other = await home.createProject("Other project");
@@ -78,8 +110,6 @@ test("S-49 WLHR-01 WLHR-02: only the page gets the original proposal and only th
   ] as const;
   let beforeCommit: { entered: ReturnType<typeof deferred>; release: ReturnType<typeof deferred> } | undefined;
   t.after(() => beforeCommit?.release.resolve());
-  let injected = false;
-  t.mock.method(ComputerDesk.prototype, "holding", () => ({ sessionId: "original-session", projectId: project.project_id, lastInjectAt: injected ? Date.now() : null }));
   const delivered: string[] = [];
   for (const [id, reviewOwner, session_id] of cases) {
     queue.request({ review_id: id, reference: { owner: reviewOwner, id, version: "proposal-1" }, project_id: reviewOwner.project_id, plugin_id: reviewOwner.plugin_id,
@@ -106,8 +136,8 @@ test("S-49 WLHR-01 WLHR-02: only the page gets the original proposal and only th
   assert.deepEqual(row.decisions.map(decision => decision.id), ["owned"]);
   assert.match(JSON.stringify(row), /review content from the queue/);
   assert.doesNotMatch(JSON.stringify(row), /other-(?:project|plugin|install|session)\.md|Invented proposal|held_reviews/);
-  const assistant = person(project.project_id, [], { audience: "agent", principal: { kind: "assistant" }, actor_kind: "runtime", skill_round: { consumer: "assistant", named: [] } });
-  const copy = await client.invoke(assistant, { capability_id: "assistant.background.read", version: 1 }, {}) as { tasks: Array<{ subject: { id: string }; asks: string[] }> };
+  const assistant = person(project.project_id, [], { audience: "agent", principal: { kind: "assistant" }, skill_round: { consumer: "assistant", named: [] } });
+  const copy = await client.invoke(assistant, { capability_id: "assistant.background.read" }, {}) as { tasks: Array<{ subject: { id: string }; asks: string[] }> };
   assert.deepEqual(copy.tasks.find(task => task.subject.id === "held")?.asks, [], "the Assistant's reading copy sees the waiting task without the original proposal title");
   assert.doesNotMatch(JSON.stringify(copy), /owned\.md|review content from the queue/);
   const imitatingPage = { ...me, user_action: { source: "web" as const, conversation_ref: `web:${project.project_id}`, message_ref: "web:copied" } };
@@ -150,8 +180,6 @@ test("S-49 WLHR-01 WLHR-02: only the page gets the original proposal and only th
   };
   await refuseAfterOwnerWaits(() => { session = "a-new-session"; }, "mainline.decision_changed");
   session = "original-session";
-  await refuseAfterOwnerWaits(() => { injected = true; }, "computer.self_approval");
-  injected = false;
   await post(answer);
   await assert.rejects(post(answer), { code: "mainline.decision_changed" });
   reportedIds = ids;
@@ -163,14 +191,14 @@ test("S-49 WLHR-01 WLHR-02: only the page gets the original proposal and only th
 test("WLN-39 background.tasks.read lists the project's task providers through the caller's own client: rows keep their provider, a provider off in the project says nothing, one that cannot answer is an issue by its code, and what the caller may not read is not asked", { timeout: 60_000 }, async t => {
   const plugin = backgroundPlugin(project => ({ source: SOURCE, tasks: [task(`job-${project}`, { step: { text: "跑了 3 项" }, serves: [{ kind: "note", id: "n1" }] }), task("late", { updated_at: "2026-11-14T09:00:00.000Z" }, [])] }));
   const rig = await backgroundRig(t, plugin, ["A", "Off"], { off: ["Off"] });
-  const a = rig.project("A"), client = rig.host.actionClient(a);
+  const a = rig.project("A"), client = typedActionClient(rig.host.actionClient(a));
   const read = await client.invoke(person(a.project_id), mainlineActions.tasks, {});
   assert.deepEqual(read.issues, []);
   assert.deepEqual(read.tasks.map(row => row.subject.id), ["late", `job-${a.project_id}`], "newest first");
   const row = read.tasks[1]!;
   assert.equal(row.source.capability_id, "homebg.tasks"); assert.deepEqual(row.origin, SOURCE);
   assert.deepEqual(row.serves, [{ kind: "note", id: "n1" }]); assert.deepEqual(row.step, { text: "跑了 3 项" });
-  assert.deepEqual(row.commands.map(command => command.action), [{ capability_id: "homebg.stop", version: 1, provider_id: row.source.provider_id }], "a command is pinned to the provider that answered");
+  assert.deepEqual(row.commands.map(command => command.action), [{ capability_id: "homebg.stop", provider_id: row.source.provider_id }], "a command is pinned to the provider that answered");
   assert.deepEqual(plugin.state.calls.at(-1), { project: a.project_id, query_only: true }, "the provider is asked read-only, in the caller's project");
 
   // Off in the project: nothing to report, and not an issue.
@@ -200,7 +228,7 @@ test("WLN-39 background.tasks.read lists the project's task providers through th
 test("WLN-39, WLN-34 background.tasks.command asks the provider again and runs only what the task still offers, as the person: a changed, invented or foreign command is refused and nothing is called; only the person may ask", { timeout: 60_000 }, async t => {
   const plugin = backgroundPlugin(() => ({ source: SOURCE, tasks: [task("j1"), task("j2", {}, [])] }));
   const rig = await backgroundRig(t, plugin, ["A"]);
-  const a = rig.project("A"), client = rig.host.actionClient(a), me = person(a.project_id);
+  const a = rig.project("A"), client = typedActionClient(rig.host.actionClient(a)), me = person(a.project_id);
   const rows = (await client.invoke(me, mainlineActions.tasks, {})).tasks;
   const j1 = rows.find(row => row.subject.id === "j1")!, j2 = rows.find(row => row.subject.id === "j2")!;
   const request = (row: BackgroundTaskRow, command = row.commands[0]!) => ({ source: row.source, subject: row.subject, command });
@@ -219,8 +247,8 @@ test("WLN-39, WLN-34 background.tasks.command asks the provider again and runs o
   await refused(request(j1, { ...own, input: { job: "j2" } }), "mainline.task_changed", "an input the task does not offer");
   await refused(request(j2, own), "mainline.task_changed", "a command the task does not offer");
   await refused({ ...request(j1), subject: { kind: "homebg_task", id: "gone" } }, "mainline.task_changed", "a task the provider no longer lists");
-  await refused(request(j1, { ...own, action: { capability_id: "projects.delete", version: 1, provider_id: "system.projects" } }), "mainline.task_changed", "another provider's action behind the row");
-  await refused({ ...request(j1), source: { capability_id: "homebg.stop", version: 1, provider_id: j1.source.provider_id } }, "mainline.source_changed", "a source that is not a task provider");
+  await refused(request(j1, { ...own, action: { capability_id: "projects.delete", provider_id: "system.projects" } }), "mainline.task_changed", "another provider's action behind the row");
+  await refused({ ...request(j1), source: { capability_id: "homebg.stop", provider_id: j1.source.provider_id } }, "mainline.source_changed", "a source that is not a task provider");
   await refused({ ...request(j1), source: { ...j1.source, provider_id: MAINLINE_PROVIDER_ID } }, "mainline.source_changed", "a source no provider answers");
   // The task changed between the read and the press: the command the page still shows is not run.
   plugin.state.answer = () => ({ source: SOURCE, tasks: [task("j1", {}, [])] });
@@ -229,7 +257,7 @@ test("WLN-39, WLN-34 background.tasks.command asks the provider again and runs o
 
   // Only the person: an agent, a workflow or an MCP client cannot press the button.
   for (const audience of ["agent", "workflow", "mcp"] as const) {
-    const before = plugin.state.stops.length;
+    const before: number = plugin.state.stops.length;
     await assert.rejects(client.invoke(person(a.project_id, undefined, { audience }), mainlineActions.command, request(j1)), code("actions.forbidden"), audience);
     assert.equal(plugin.state.stops.length, before);
   }
@@ -244,7 +272,7 @@ test("WLN-39, WLN-34 background.tasks.command asks the provider again and runs o
   assert.equal(plugin.state.stops.length, before + 1, "called once");
 });
 
-const answerTo = (job: string, role: string, verdict: string) => ({ role, action: { capability_id: "homebg.answer", version: 1 }, input: { job, verdict }, summary: `${role} ${job}` });
+const answerTo = (job: string, role: string, verdict: string) => ({ role, action: { capability_id: "homebg.answer" }, input: { job, verdict }, summary: `${role} ${job}` });
 const decision = (job: string, id: string, extra: Record<string, unknown> = {}) => ({ id, ask: `要不要改 ${job}`, why: "会改动两处", changes: [{ label: "标题", value: "旧 → 新" }, { label: "正文", value: "加一段" }],
   answers: [answerTo(job, "approve", "yes"), answerTo(job, "revise", "no"), answerTo(job, "reject", "no")], ...extra });
 
@@ -252,12 +280,12 @@ test("WLN-10, PWA-135 background.tasks.decide answers exactly what the task stil
   const asking = () => ({ source: SOURCE, tasks: [task("j1", { state: "approval", waiting: true, decisions: [decision("j1", "q1"), decision("j1", "q2", { answers: [answerTo("j1", "approve", "yes-2")] })] }), task("j2")] });
   const plugin = backgroundPlugin(asking);
   const rig = await backgroundRig(t, plugin, ["A"]);
-  const a = rig.project("A"), client = rig.host.actionClient(a), me = person(a.project_id);
+  const a = rig.project("A"), client = typedActionClient(rig.host.actionClient(a)), me = person(a.project_id);
   const j1 = (await client.invoke(me, mainlineActions.tasks, {})).tasks.find(row => row.subject.id === "j1")!;
   // The row carries what is asked, why, what would change, and the answers as the provider's own actions.
   assert.deepEqual(j1.decisions.map(one => [one.id, one.ask, one.why, one.changes.length, one.answers.map(answer => answer.role)]),
     [["q1", "要不要改 j1", "会改动两处", 2, ["approve", "revise", "reject"]], ["q2", "要不要改 j1", "会改动两处", 2, ["approve"]]]);
-  assert.ok(j1.decisions.every(one => one.answers.every(answer => answer.action.provider_id === j1.source.provider_id)), "an answer is the provider's own action");
+  assert.ok(j1.decisions.every(one => one.answers.every(answer => "action" in answer && answer.action.provider_id === j1.source.provider_id)), "an answer is the provider's own action");
   const ask = (decisionId: string, role: string, note?: string) => ({ source: j1.source, subject: j1.subject, decision: decisionId, role, ...(note === undefined ? {} : { note }) });
 
   // Each answer reaches its own question only, with the provider's own input; 「改一下」 carries the person's words.
@@ -285,7 +313,7 @@ test("WLN-10, PWA-135 background.tasks.decide answers exactly what the task stil
   plugin.state.answer = asking;
 
   // A row cannot put another provider's action, or two answers of one role, behind the buttons: such a row is not listed at all.
-  plugin.state.answer = () => ({ source: SOURCE, tasks: [task("j1", { decisions: [decision("j1", "q1", { answers: [{ ...answerTo("j1", "approve", "yes"), action: { capability_id: "projects.delete", version: 1, provider_id: "system.projects" } }] })] }),
+  plugin.state.answer = () => ({ source: SOURCE, tasks: [task("j1", { decisions: [decision("j1", "q1", { answers: [{ ...answerTo("j1", "approve", "yes"), action: { capability_id: "projects.delete", provider_id: "system.projects" } }] })] }),
     task("j3", { decisions: [decision("j3", "q1", { answers: [answerTo("j3", "approve", "a"), answerTo("j3", "approve", "b")] })] }), task("j4", { decisions: [decision("j4", "q1"), decision("j4", "q1")] }), task("j5", { decisions: undefined })] });
   assert.deepEqual((await client.invoke(me, mainlineActions.tasks, {})).tasks.map(row => row.subject.id), [], "foreign action, repeated role, repeated id, no decision list");
   await refused(ask("q1", "approve"), "mainline.decision_changed", "a row that is not listed cannot be answered");

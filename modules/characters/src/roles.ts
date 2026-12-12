@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import type { BlueprintPartOrigin } from "@molis-ai/molis-work-contracts/modules/characters";
-import { PERSONAL_SPACE_PROJECT_ID, parseExactActionReferences } from "@molis-ai/molis-work-contracts/platform/actions";
+import { parseExactActionReferences } from "@molis-ai/molis-work-contracts/platform/actions";
 import { characterErrors, parseCharacterTools, type CharacterDefaultSelection, type CharacterDefaults, type CharacterRecord, type CharacterMemberEntry, type CharacterOriginalEntry,
   type CharacterRole, type CharacterRoleAvailability, type CharacterRoleCatalog, type CharacterRoleContent, type CharacterRoleReadQuery, type CharacterRoleReadResult, type CharacterRoleSection,
   type CharacterTemplateAdoptionResult, type CharacterRoleSnapshot, type CharacterRoleResolution,
@@ -20,9 +20,6 @@ const FOLLOW: StoredSections = { work_style: { mode: "follow" }, capabilities: {
 
 interface MemberRow { member_id: string; project_id: string; character_id: string; state: "active" | "disabled" | "removed"; updated_at: string;
   sections: StoredSections; origin: BlueprintPartOrigin | null }
-
-/** The project a call is in, or none: personal work starts at the personal layer and has no members. */
-export const projectLayerOf = (projectId: string | null): string | null => projectId && projectId !== PERSONAL_SPACE_PROJECT_ID ? projectId : null;
 
 export const sectionOf = <S extends CharacterRoleSection>(content: CharacterRoleContent, section: S): SectionValue[S] => (section === "work_style"
   ? { instructions: content.instructions }
@@ -148,8 +145,7 @@ export class CharacterRoles {
   }
 
   /** Read current content for management or for freezing one execution. An asserted original must match the member. */
-  content(projectId: string | null, ref: PersonalCharacterRef | ProjectCharacterMemberRef | ProjectCharacterRef): { content: CharacterRoleContent; saved_at: string; character_id: string } {
-    const project = projectLayerOf(projectId);
+  content(project: string | null, ref: PersonalCharacterRef | ProjectCharacterMemberRef | ProjectCharacterRef): { content: CharacterRoleContent; saved_at: string; character_id: string } {
     const member = ref.kind === "project" && project ? this.liveMember(project, ref.member_id) : null;
     if (ref.kind === "project" && (!member || ("original" in ref && ref.original.character_id !== member.character_id)))
       throw characterErrors.not_found("本项目里没有这个角色");
@@ -165,19 +161,17 @@ export class CharacterRoles {
 
   // ---- defaults and the effective role --------------------------------------------------------------------------------------------
 
-  defaults(projectId: string | null): { personal: PersonalCharacterRef | null; project: ProjectCharacterMemberRef | { kind: "assistant" } | null } {
+  defaults(project: string | null): { personal: PersonalCharacterRef | null; project: ProjectCharacterMemberRef | { kind: "assistant" } | null } {
     const read = (key: string) => {
       const row = this.db.prepare("SELECT selection FROM character_defaults WHERE owner_actor_id = ? AND project_id = ?").get(this.actorId, key) as { selection: string } | undefined;
       return row ? JSON.parse(row.selection) as never : null;
     };
-    const project = projectLayerOf(projectId);
     return { personal: read(""), project: project ? read(project) : null };
   }
 
   /** The personal layer takes an original only; the project layer a member of this project, the Assistant itself, or null to inherit. */
-  setDefault(projectId: string | null, selection: CharacterDefaultSelection): void {
-    const project = projectLayerOf(projectId);
-    if (selection.layer === "project" && !project) throw characterErrors.invalid("个人工作没有项目默认");
+  setDefault(project: string | null, selection: CharacterDefaultSelection): void {
+    if (selection.layer === "project" && !project) throw characterErrors.invalid("这里没有分区，无法设置分区默认角色");
     const chosen = selection.selection;
     if (chosen?.kind === "personal" && !this.personalRole(chosen.character_id)) throw characterErrors.not_found("找不到这个角色");
     if (chosen?.kind === "project") this.liveMember(project!, chosen.member_id);
@@ -192,8 +186,7 @@ export class CharacterRoles {
    * default whose member or original is turned off gives the Assistant and names it, without falling back to the person's default (user
    * 2026-11-08). A task's own choice that cannot run is refused, never replaced.
    */
-  effective(projectId: string | null, selection?: CharacterTaskSelection): EffectiveCharacterSelection {
-    const project = projectLayerOf(projectId);
+  effective(project: string | null, selection?: CharacterTaskSelection): EffectiveCharacterSelection {
     if (selection) {
       if (selection.kind === "assistant") return { kind: "assistant", source: "task" };
       const role = this.roleFor(project, selection);
@@ -201,7 +194,7 @@ export class CharacterRoles {
       if (role.state !== "active") throw characterErrors.disabled("所选角色已停用，请重新选择。", undefined, { key: "common.error.character-disabled" });
       return { kind: "role", source: "task", role: role.current };
     }
-    const defaults = this.defaults(projectId);
+    const defaults = this.defaults(project);
     if (project && defaults.project) {
       if (defaults.project.kind === "assistant") return { kind: "assistant", source: "project" };
       const role = this.activeRole(project, defaults.project) as ProjectCharacterRef | null;
@@ -225,8 +218,8 @@ export class CharacterRoles {
   // ---- what the picker and settings read ------------------------------------------------------------------------------------------
 
   /** One read for the picker and both settings pages (role-service-design §3 `roles.list`). */
-  catalog(projectId: string | null, drafts: readonly CharacterRecord[]): CharacterRoleCatalog {
-    const project = projectLayerOf(projectId), use = this.memberUse();
+  catalog(project: string | null, drafts: readonly CharacterRecord[]): CharacterRoleCatalog {
+    const use = this.memberUse();
     const originals = drafts.filter(draft => draft.state !== "tombstoned").map((draft): CharacterOriginalEntry => {
       const content = roleContentOf(draft);
       const availability: CharacterRoleAvailability = draft.state === "active" ? { available: true } : { available: false, reason: "disabled" };
@@ -240,7 +233,7 @@ export class CharacterRoles {
       const availability: CharacterRoleAvailability = role.state === "active" ? { available: true } : { available: false, reason: original.state === "active" ? "disabled" : "original_disabled" };
       return [{ role, title: content.title, availability, ...toolsOf(content) }];
     }) : [];
-    return { in_project: project !== null, originals, members, defaults: this.defaults(projectId), effective: this.effective(projectId) };
+    return { in_project: Boolean(project), originals, members, defaults: this.defaults(project), effective: this.effective(project) };
   }
 
   defaultsWithEffective(projectId: string | null): { defaults: CharacterDefaults; effective: EffectiveCharacterSelection } {
@@ -250,7 +243,7 @@ export class CharacterRoles {
   /** Capture the current role for one round with its owner and project. */
   snapshot(projectId: string | null, ref: CharacterRoleRef): CharacterRoleSnapshot {
     const built = this.content(projectId, ref);
-    return { ...built.content, ref: structuredClone(ref), character_id: built.character_id, project_id: ref.kind === "project" ? projectLayerOf(projectId) : null,
+    return { ...built.content, ref: structuredClone(ref), character_id: built.character_id, project_id: ref.kind === "project" ? projectId : null,
       owner_actor_id: this.actorId, saved_at: built.saved_at };
   }
 
@@ -268,10 +261,9 @@ export class CharacterRoles {
    * another request is `conflict`. Reusing a member transfers its release claim, so the earlier creator can no longer release it.
    * `createOriginal` saves the current role in the caller's transaction.
    */
-  adopt(projectId: string | null, input: CharacterTemplateAdoptionInput, createOriginal: (content: CharacterRoleContent) => CharacterRecord): CharacterTemplateAdoptionResult {
-    const project = projectLayerOf(projectId);
-    if (input.layer === "project" && !project) throw characterErrors.invalid("个人工作没有项目层");
-    const scope = input.layer === "personal" ? "personal" : project!, digest = requestDigest(input);
+  adopt(project: string | null, input: CharacterTemplateAdoptionInput, createOriginal: (content: CharacterRoleContent) => CharacterRecord): CharacterTemplateAdoptionResult {
+    if (input.layer === "project" && !project) throw characterErrors.invalid("这里没有分区，无法采用分区角色");
+    const scope = input.layer === "personal" ? "" : project!, digest = requestDigest(input);
     const stored = this.db.prepare("SELECT request_digest, receipt FROM character_adoptions WHERE owner_actor_id = ? AND scope = ? AND request_id = ?")
       .get(this.actorId, scope, input.request_id) as { request_digest: string; receipt: string } | undefined;
     if (stored) {
@@ -303,14 +295,13 @@ export class CharacterRoles {
   }
 
   /** Batch read of roles and adoption receipts, in the order asked; another project's or person's is `missing`. */
-  read(projectId: string | null, queries: readonly CharacterRoleReadQuery[]): CharacterRoleReadResult[] {
-    const project = projectLayerOf(projectId);
+  read(project: string | null, queries: readonly CharacterRoleReadQuery[]): CharacterRoleReadResult[] {
     const roleOf = (ref: PersonalCharacterRef | ProjectCharacterMemberRef): CharacterRole | null => ref.kind === "personal" ? this.personalRole(ref.character_id)
       : project ? this.memberRole(project, ref.member_id) : null;
     return queries.map((query): CharacterRoleReadResult => {
       if (query.by === "role") { const role = roleOf(query.role); return role ? { kind: "role", role } : { kind: "missing" }; }
-      const scope = query.layer === "personal" ? "personal" : project;
-      const row = scope ? this.db.prepare("SELECT receipt FROM character_adoptions WHERE owner_actor_id = ? AND scope = ? AND request_id = ?").get(this.actorId, scope, query.request_id) as { receipt: string } | undefined : undefined;
+      const scope = query.layer === "personal" ? "" : project || null;
+      const row = scope !== null ? this.db.prepare("SELECT receipt FROM character_adoptions WHERE owner_actor_id = ? AND scope = ? AND request_id = ?").get(this.actorId, scope, query.request_id) as { receipt: string } | undefined : undefined;
       if (!row) return { kind: "missing" };
       const receipt = JSON.parse(row.receipt) as CharacterTemplateAdoptionResult;
       const ref = receipt.role.layer === "personal" ? { kind: "personal" as const, character_id: receipt.role.current.character_id } : { kind: "project" as const, member_id: receipt.role.current.member_id };
@@ -328,8 +319,8 @@ const toolsOf = (content: CharacterRoleContent): Pick<CharacterOriginalEntry, "h
 export function normalizeMemberSections(values: Partial<SectionValue>): Partial<SectionValue> {
   const result: Partial<SectionValue> = {};
   if (values.work_style !== undefined) {
-    if (!values.work_style || typeof values.work_style.instructions !== "string" || values.work_style.instructions.length > 20_000) {
-      throw characterErrors.invalid("角色指令最多 20000 字符");
+    if (!values.work_style || typeof values.work_style.instructions !== "string") {
+      throw characterErrors.invalid("角色指令须为文字");
     }
     result.work_style = { instructions: values.work_style.instructions };
   }

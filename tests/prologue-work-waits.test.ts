@@ -10,6 +10,7 @@ import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-
 import { reply } from "./fixtures/fixture-replies.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 // specs/prologue-adoption §6.0n: one step has one continuation. The Host changes only the waits it armed on a work's root,
 // and hands nothing out while the root waits on one its round armed; a round's own wait is refused while the Host's is open.
@@ -30,8 +31,8 @@ async function world(t: TestContext, script: (hold: () => PromiseWithResolvers<v
     bodies.push(body);
     return (answers[bodies.length - 1] ?? (() => reply(undefined, "好的。")))(body);
   });
-  const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work-waits", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "io.molis.work-waits", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   t.after(async () => { for (const go of held) go(); await adapter.close(); await rm(root, { recursive: true, force: true }); });
@@ -140,6 +141,13 @@ test("W2-18-DELEGATION-PLACED-03: ending a step only while it is ready leaves on
   assert.equal((await w.read()).find(node => node.node_id === "p-1")?.state, "cancelled", "a step no round has started on is ended");
   go.resolve();
   assert.equal((await w.ended(round.ref)).phase, "completed");
+});
+
+test("a work's step is named by the work's whole title, however long (decision 91)", { timeout: 60_000 }, async t => {
+  const w = await world(t, () => []);
+  const title = "整理本季度的客户反馈🟢\n" + "并按主题分组 ".repeat(9_000);
+  const { taskboard_id } = await w.works.open({ session_id: w.part.session_id, title });
+  assert.equal((await w.works.read(taskboard_id)).find(node => node.node_id === "work")?.title, title);
 });
 
 test("W2-18-HANDBACK-ARM-FAILED-01: a hand-out whose wait cannot be armed takes its step back, and the work waits again for what it waited for", { timeout: 60_000 }, async t => {

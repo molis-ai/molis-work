@@ -1,40 +1,18 @@
-import { blankLeaving, dropBlank, leaveOnFold } from "./blank.js";
 import { publishContext, syncEditorChrome } from "./context.js";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { said, statusOf } from "./dom.js";
-import { adoptSaved, closeEditor, draftOf, enqueueSave, fillEditor, remember, storeDocument } from "./editor.js";
+import { adoptSaved, draftOf, enqueueSave, fillEditor, remember, storeDocument } from "./editor.js";
+import { loadList, readDocuments } from "./library.js";
 import { readTeamPage } from "./shared.js";
-import { renderList } from "./list.js";
 import { noteFailure, showNote } from "./notes.js";
 import type { PagesVersionDiffResult } from "../version-diff.js";
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PagesPage } from "./page.js";
 import { pageTail } from "./request.js";
-import type { DocumentAnswer, ListAnswer, PagesRecord, PlacedDetail } from "./types.js";
+import { withCursor } from "./read-pages.js";
+import type { DocumentAnswer, PagesRecord, PlacedDetail } from "./types.js";
 
 const uiText = globalThis.t;
-
-/** Reads the list again; a document open here that changed elsewhere is shown as it is now unless the person has edits of their own waiting. */
-export async function loadList(page: PagesPage) {
-  const seq = ++page.listSeq;
-  const payload = await page.api<ListAnswer>("GET", "");
-  if (seq !== page.listSeq) return;
-  page.records = [...(payload.documents || [])];
-  if (page.sharedPreview && !page.records.some(row => row.id === page.sharedPreview!.id)) page.records.push(page.sharedPreview);
-  page.folders = [...(payload.folders || [])];
-  renderList(page);
-  const open = page.sel;
-  if (open) {
-    const next = page.records.find((item) => item.id === open.id);
-    if (!next) closeEditor(page);
-    else if (!page.saveTimer && !page.dirty) {
-      // Changed elsewhere (the Assistant, another window): show what is there now. The old text left on screen under
-      // the new version would be saved over the change by the next keystroke.
-      const moved = next.version !== open.version;
-      remember(page, next, moved);
-      if (moved) page.editRev += 1;
-    }
-  }
-}
 
 export async function save(page: PagesPage): Promise<PagesRecord | null> {
   clearTimeout(page.saveTimer);
@@ -136,14 +114,11 @@ export async function createPage(page: PagesPage, body?: Record<string, unknown>
   const epoch = page.editorEpoch;
   if (page.sel && (page.saveTimer || page.dirty)) await persist(page);
   if (page.editorEpoch !== epoch || !current()) return;
-  const left = blankLeaving(page);
   const payload = await page.api<DocumentAnswer>("POST", "", body || {});
-  if (!body || !(body.template_id || body.body || body.title)) page.fresh.set(payload.document.id, { title: payload.document.title, version: payload.document.version });
   storeDocument(page, payload.document); placed({ verb: "created", title: payload.document.title || uiText.text("pages.doc.untitled"), object: { kind: "pages_document", id: payload.document.id } });
   // The create is accepted. A later list/read/save failure must not turn its receipt into a new create attempt.
   try {
     await loadList(page);
-    void dropBlank(page, left);
     if (page.editorEpoch === epoch && current()) {
       const opening = openDocument(page, payload.document, current), selection = page.selectionSeq;
       if (await opening && page.selectionSeq === selection) { page.titleInput.focus(); page.titleInput.select(); }
@@ -156,7 +131,7 @@ export async function toggleStar(page: PagesPage, id: string) {
   if (!record) return;
   await saveOpen(page, id);
   await page.api("POST", pageTail(id), { starred: !record.starred });
-  await loadList(page);
+  await readDocuments(page, [id]);
 }
 
 export async function movePage(page: PagesPage, id: string, folderId: string) {
@@ -164,7 +139,7 @@ export async function movePage(page: PagesPage, id: string, folderId: string) {
   if (!record || (record.folder_id || "") === folderId) return;
   await saveOpen(page, id);
   await page.api("POST", pageTail(id), { folder_id: folderId });
-  await loadList(page);
+  await readDocuments(page, [id]);
 }
 
 /** Saves the document as a fixed version (an artifact); a half-finished earlier save is picked up where it stopped. */
@@ -180,19 +155,19 @@ export async function publishPage(page: PagesPage, id: string) {
     assertReadable(page, current);
     draft = page.sel?.id === id ? draftOf(page) : null;
     const payload = await page.api<DocumentAnswer>("POST", pageTail(id, "/promote"), {
-      goal_id: current.publication_pending?.goal_id ?? current.goal_id ?? "",
+      goal_id: current.goal_id ?? "",
     });
     if (draft) adoptSaved(page, draft, payload.document); else storeDocument(page, payload.document);
     if (payload.recovered) showNote(page, uiText.text("pages.version.recovered"), false);
     placed({ verb: "versioned", title: payload.document.title, object: { kind: "pages_document", id: payload.document.id }, artifact: payload.artifact,
-      note: uiText.text("pages.version.saved-note", { version: payload.document.artifact_version }) });
+      note: uiText.text("pages.version.saved-note", { version: payload.ordinal ?? payload.document.fixed_ordinal }) });
   } catch (error) {
     // This read may contain somebody else's edits. It is not an acknowledgement of our draft.
     try {
       const payload = await page.api<DocumentAnswer>("GET", pageTail(id));
       storeDocument(page, payload.document);
       if (draft && page.sel?.id === id && page.editorEpoch === epoch && page.editRev === draft.version && !page.dirty && !page.saveTimer) {
-        remember(page, payload.document, true);
+        remember(page, payload.document);
         page.editRev += 1;
       }
       if (page.sel?.id === id) syncEditorChrome(page);
@@ -249,27 +224,17 @@ export function openVersionDiff(page: PagesPage) {
   const after = dialog?.querySelector<HTMLSelectElement>("[data-pages-version-after]");
   const status = dialog?.querySelector<HTMLElement>("[data-pages-version-status]");
   const result = dialog?.querySelector<HTMLElement>("[data-pages-version-result]");
-  if (!sel || sel.artifact_version < 2 || !dialog || dialog.open || !before || !after || !status || !result) return;
+  const more = dialog?.querySelector<HTMLButtonElement>("[data-pages-version-more]");
+  if (!sel || sel.fixed_ordinal < 2 || !dialog || dialog.open || !before || !after || !status || !result || !more) return;
   const projectId = page.host.projectId(), epoch = page.editorEpoch;
-  const options = Array.from({ length: sel.artifact_version }, (_, index) => {
-    const option = dialog.ownerDocument.createElement("option");
-    option.value = String(index + 1);
-    option.textContent = uiText.text("pages.version.number", { version: index + 1 });
-    return option;
-  });
-  before.replaceChildren(...options);
-  after.replaceChildren(...options.map(option => option.cloneNode(true)));
-  before.value = String(sel.artifact_version - 1);
-  after.value = String(sel.artifact_version);
-
+  const active = () => dialog.open && page.editorEpoch === epoch && page.host.projectId() === projectId;
+  before.replaceChildren(); after.replaceChildren();
+  result.replaceChildren(); more.hidden = true;
   let sequence = 0;
-  const update = async () => {
+  const update = async (signal?: AbortSignal) => {
     const requested = ++sequence;
-    const current = () => dialog.open && requested === sequence && page.editorEpoch === epoch && page.host.projectId() === projectId;
-    if (!current()) {
-      dialog.close();
-      return;
-    }
+    const current = () => active() && requested === sequence && !signal?.aborted;
+    if (!current()) return;
     result.replaceChildren();
     if (before.value === after.value) {
       status.textContent = uiText.text("pages.version.different");
@@ -278,7 +243,7 @@ export function openVersionDiff(page: PagesPage) {
     status.textContent = uiText.text("pages.version.loading");
     const query = new URLSearchParams({ before: before.value, after: after.value });
     try {
-      const diff = await page.api<PagesVersionDiffResult>("GET", pageTail(sel.id, "/versions/diff?" + query));
+      const diff = await page.api<PagesVersionDiffResult>("GET", pageTail(sel.id, "/versions/diff?" + query), undefined, signal);
       if (!current()) return;
       status.textContent = uiText.text(diff.identical ? "pages.version.identical" : "pages.version.summary", { ...diff.summary });
       renderVersionDiff(result, diff);
@@ -288,14 +253,62 @@ export function openVersionDiff(page: PagesPage) {
       }
     }
   };
+  let oldest = 0, cursor: string | null = null, loading = 0;
+  const versions = async (append: boolean, signal?: AbortSignal) => {
+    if (!active() || signal?.aborted) return;
+    const seq = ++loading;
+    const current = () => active() && seq === loading && !signal?.aborted;
+    let next = append ? cursor : null;
+    let size: number | undefined;
+    const values: number[] = [];
+    more.disabled = true;
+    try {
+      do {
+        const rows: Page<number> = await page.api("GET", withCursor(pageTail(sel.id, "/versions"), next, size), undefined, signal);
+        if (!current()) return;
+        for (const value of rows.items) values.push(value);
+        next = rows.next_cursor;
+        // On a refresh, request just enough additional rows to reach the previous window.
+        if (!append && oldest) size = Math.min(rows.items.length, (values.at(-1) ?? oldest) - oldest);
+      } while (!append && next !== null && oldest && values.at(-1)! > oldest);
+      const left = before.value, right = after.value;
+      if (!append) { before.replaceChildren(); after.replaceChildren(); }
+      for (const version of values) {
+        const option = dialog.ownerDocument.createElement("option");
+        option.value = String(version);
+        option.textContent = uiText.text("pages.version.number", { version });
+        before.append(option); after.append(option.cloneNode(true));
+      }
+      before.value = left; after.value = right;
+      if (before.selectedIndex < 0) before.value = String(values[1] ?? values[0] ?? "");
+      if (after.selectedIndex < 0) after.value = String(values[0] ?? "");
+      oldest = values.at(-1) ?? oldest;
+      cursor = next;
+      more.hidden = cursor === null;
+      if (!values.length && !append) {
+        result.replaceChildren(); status.textContent = uiText.text("pages.version.missing");
+      } else if (before.value !== left || after.value !== right || !append && result.childElementCount === 0) await update(signal);
+    } catch (error) {
+      if (current()) { status.textContent = said(error, uiText.text("pages.error.request")); more.hidden = false; }
+    } finally { if (current()) more.disabled = false; }
+  };
+  more.onclick = () => { void versions(cursor !== null); };
   before.onchange = after.onchange = () => { void update(); };
+  const off = page.host.onRefresh?.(({ target, signal }) => {
+    if (target?.topics && !target.topics.some(t => t === "self" || t === "view:directory")) return;
+    if (target?.subjects && !target.subjects.some(s => s.kind === "pages_document" && s.id === sel.id)) return;
+    return versions(false, signal);
+  });
   dialog.onclose = () => {
+    off?.();
     sequence++;
+    loading++;
     result.replaceChildren();
   };
   dialog.dataset.pageId = sel.id;
   dialog.showModal();
-  void update();
+  status.textContent = uiText.text("pages.version.loading");
+  void versions(false);
 }
 
 /** Listeners that keep the open document and the list in step with the workbench: opening an item, a placement, a flush before a move. */
@@ -307,7 +320,7 @@ export function bindDocument(page: PagesPage) {
     const detail = (event as CustomEvent<{ itemId?: string | null; quiet?: boolean } | undefined>).detail;
     const id = detail?.itemId;
     event.preventDefault(); // This owner reads, saves and opens the item; the frame must not also click its row.
-    if (!id) { page.selectionSeq++; page.openingId = null; leaveOnFold(page); return; }
+    if (!id) { page.selectionSeq++; page.openingId = null; return; }
     if (page.sel?.id === id) {
       page.selectionSeq++; page.openingId = null;
       revealEditor(page);
@@ -342,13 +355,5 @@ export function bindDocument(page: PagesPage) {
   window.addEventListener?.("molis:placement-flush", (event) => {
     const detail = (event as CustomEvent<{ mode?: string; object?: { kind?: string; id: string }; settle?: unknown[] } | undefined>).detail || {};
     if (detail.mode === "move" && detail.object?.kind === "pages_document") detail.settle?.push(saveOpen(page, detail.object.id));
-  });
-  window.addEventListener?.("molis:placement-changed", (event) => {
-    const detail = (event as CustomEvent<{ mode?: string; from?: { kind?: string; id: string }; to?: { kind?: string } } | undefined>).detail || {};
-    if (![detail.from && detail.from.kind, detail.to && detail.to.kind].includes("pages_document")) return;
-    void (async () => {
-      if (detail.mode === "move" && detail.from && page.sel && page.sel.id === detail.from.id) closeEditor(page);
-      await loadList(page);
-    })().catch((error: unknown) => noteFailure(page, error, uiText.text("pages.error.request")));
   });
 }

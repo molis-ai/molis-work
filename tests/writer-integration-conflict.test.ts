@@ -5,6 +5,9 @@ import { promisify } from "node:util";
 import { mkdtemp, mkdir, writeFile, readFile, rm, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+import vm from "node:vm";
+import { buildSync } from "esbuild";
 import { createGitWorktreePort, readWriterIntegration, prepareWriterIntegration } from "@molis-ai/molis-work-plugin-git";
 import { sourceRunKey, testReadContext, testVcs } from "./fixtures/test-vcs.js";
 import { installGitWordsZh } from "./fixtures/git-words.js";
@@ -32,18 +35,22 @@ test("a file changed on both sides is never overwritten as-is: a clean three-way
     await writeFile(path.join(root, "append.ts"), "function a() {\n  return 1;\n}\n\nfunction main() {\n  return 3;\n}\n");
     const view = await readWriterIntegration(context, selection);
     const appended = view.files.find(file => file.path.join("/") === "append.ts")!;
-    assert.match(appended.conflict!.merged_text, /<<<<<<< 主工作区\n\nfunction main\(\) \{\n  return 3;\n\}\n\|{7} 原基线\n=======\n\nfunction child\(\) \{\n  return 2;\n\}\n>>>>>>> 子任务/,
+    assert.match(appended.conflict!.merged_text, /<<<<<<< workspace\n\nfunction main\(\) \{\n  return 3;\n\}\n\|{7} base\n=======\n\nfunction child\(\) \{\n  return 2;\n\}\n>>>>>>> subtask/,
       "a shared closing brace stays inside both sides, so keeping both yields whole functions");
     const clean = view.files.find(file => file.path.join("/") === "clean.txt")!, clash = view.files.find(file => file.path.join("/") === "clash.txt")!;
     assert.equal(clean.selectable, false, "a conflict is never selectable as the child's plain version");
     assert.equal(clean.conflict?.clean, true); assert.equal(clean.conflict?.merged_text, "one (main)\ntwo\nthree (child)\n");
     assert.equal(clean.conflict?.base_text, "one\ntwo\nthree\n"); assert.match(clean.reason!, /没有冲突/);
     assert.equal(clash.conflict?.clean, false); assert.equal(clash.conflict?.markers, 1);
-    assert.match(clash.conflict!.merged_text, /<<<<<<< 主工作区\nalpha \(main\)\n\|{7} 原基线\nalpha\n=======\nalpha \(child\)\n>>>>>>> 子任务/, "each side is shown whole, with the original between them");
+    assert.match(clash.conflict!.merged_text, /<<<<<<< workspace\nalpha \(main\)\n\|{7} base\nalpha\n=======\nalpha \(child\)\n>>>>>>> subtask/, "each side is shown whole, with the original between them");
 
     await assert.rejects(prepareWriterIntegration(context, { ...selection, files: [{ path: clean.path, revision: clean.revision! }] }), /三方合并/, "without a resolution the conflict stays blocked");
     await assert.rejects(prepareWriterIntegration(context, { ...selection, files: [{ path: clash.path, revision: clash.revision!, resolution: clash.conflict!.merged_text }] }), /冲突标记/);
     await assert.rejects(prepareWriterIntegration(context, { ...selection, files: [{ path: clash.path, revision: clash.revision!, resolution: "alpha (main)\nbeta\n" }] }), /相同/);
+    // BP coding/git conflict markers: a Markdown setext heading (a lone `=======` line) is content, not a conflict left over.
+    const setext = "Alpha\n=======\nbeta\n";
+    const heading = await prepareWriterIntegration(context, { ...selection, files: [{ path: clash.path, revision: clash.revision!, resolution: setext }] });
+    assert.equal(heading.files[0]!.after_text, setext, "a setext underline does not keep the file out of the hand-over");
 
     const resolvedClash = "alpha (main + child)\nbeta\n";
     const prepared = await prepareWriterIntegration(context, { ...selection, files: [
@@ -60,4 +67,17 @@ test("a file changed on both sides is never overwritten as-is: a clean three-way
     await writeFile(path.join(root, "clean.txt"), "one (main, later)\ntwo\nthree\n");
     await assert.rejects(prepareWriterIntegration(context, { ...selection, files: [{ path: again.path, revision: again.revision!, resolution: "x\n" }] }), /又变了/);
   } finally { vcs.close(); await rm(home, { recursive: true, force: true }); }
+});
+
+// BP coding/git conflict markers: the Coding integration editor counts only complete conflict blocks, so a Markdown file
+// whose headings are underlined with `=======` can be handed over, and a real conflict block still waits for the person.
+test("BP coding conflict markers: a setext heading is not a conflict in the integration editor, a real block still is", () => {
+  const source = buildSync({ entryPoints: [fileURLToPath(new URL("../plugins/native/coding/src/browser/conflict-hunks.ts", import.meta.url))],
+    bundle: true, write: false, format: "iife", globalName: "CodingHunks", platform: "browser", target: "es2022" }).outputFiles[0]!.text;
+  const { hunks, take } = vm.runInNewContext(source + ";CodingHunks") as { hunks(text: string): { ours: string; theirs: string }[]; take(text: string, index: number, how: "ours" | "theirs" | "both"): string };
+  const markdown = "Title\n=======\n\nSection\n-------\n\n<<<<<<< not closed\n>>>>>>> nor opened\n";
+  assert.equal(hunks(markdown).length, 0, "a setext underline or stray marker line is content");
+  const conflicted = "Title\n=======\n<<<<<<< main\nours\n||||||| base\nbase\n=======\ntheirs\n>>>>>>> child\nend\n";
+  assert.deepEqual(JSON.parse(JSON.stringify(hunks(conflicted))), [{ ours: "ours\n", theirs: "theirs\n" }], "a complete block is still a conflict");
+  assert.equal(take(conflicted, 0, "theirs"), "Title\n=======\ntheirs\nend\n", "taking a side leaves the heading alone");
 });

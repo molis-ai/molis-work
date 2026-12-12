@@ -1,12 +1,12 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { setImmediate } from "node:timers/promises";
-import { ActionError, type ActionReference, type ActionSceneBinding, type ActionSceneConfigureOptions, type ActionSceneExecutionContext, type ActionSceneHandlerBinding, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionCallContext, type ActionReference, type ActionSceneBinding, type ActionSceneConfigureOptions, type ActionSceneExecutionContext, type ActionSceneHandlerBinding, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ruleFunctionKey, type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { INBOX_NEXT_SCENE_ID } from "./scene-options.js";
 import type { PluginJudgmentsClient, PluginSceneClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { inboxActions, type InboxActionPorts } from "./actions.js";
+import { inboxActions, type InboxActionPorts, type InboxJudgment } from "./actions.js";
 import { createInboxSceneHandler, inboxNextScene, inboxSceneBindingId, type InboxJudgmentSubject } from "./scenes.js";
 
 // The judgment side of Inbox's next-step scene (PG-034): which published rules may be bound, which saved judgments still hold, and how
@@ -38,13 +38,32 @@ export type InboxSceneJudgmentInput = Parameters<PluginJudgmentsClient["record"]
  * `prepare` and `consume` run where no action can call Feed, so the action reads the text first and the callbacks find it here. Nothing is
  * stored, and a callback that no action started (so with nothing staged) judges nothing (`actions.subject_unavailable`).
  */
-const stagedContent = new AsyncLocalStorage<{ readonly content: ReadonlyMap<string, InboxFeedContent>; readonly effect: () => Promise<void> }>();
+type StagedFeedScope = { readonly content: ReadonlyMap<string, InboxFeedContent>; readonly effect: () => Promise<void> };
+type StagedEntryRun = StagedFeedScope & { readonly stagingId: string; readonly entryKey: string };
+const stagedContent = new AsyncLocalStorage<StagedFeedScope>();
+
+function awaitOrAbort(wait: Promise<void>, signal?: AbortSignal): Promise<void> {
+  if (!signal) return wait;
+  if (signal.aborted) return Promise.reject(signal.reason ?? new ActionError("actions.cancelled", "请求已取消"));
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => { reject(signal.reason ?? new ActionError("actions.cancelled", "请求已取消")); };
+    signal.addEventListener("abort", onAbort, { once: true });
+    wait.then(
+      () => { signal.removeEventListener("abort", onAbort); resolve(); },
+      error => { signal.removeEventListener("abort", onAbort); reject(error); },
+    );
+  });
+}
 
 /**
  * Runs `body` with this Feed content visible to the scene callbacks it starts, and to nothing else. `effect` is the initiating action's own
  * last check before an effect: the callback that writes the ledger runs it first, so an action revoked while the model answered writes nothing.
  */
-export function withStagedFeedContent<T>(content: ReadonlyMap<string, InboxFeedContent>, body: () => T, effect: () => Promise<void> = async () => {}): T {
+export function withStagedFeedContent<T>(
+  content: ReadonlyMap<string, InboxFeedContent>,
+  body: () => T,
+  effect: () => Promise<void> = async () => {},
+): T {
   return stagedContent.run({ content, effect }, body);
 }
 
@@ -68,6 +87,8 @@ export interface InboxSceneRuntimeOptions {
   judgmentActions(): Promise<readonly ActionView[]>;
   /** Reads the entry from Attention by Inbox's key for it; throws `inbox.entry_not_found`. */
   entry(entryKey: string): InboxSceneEntry;
+  /** Optional batch read of all waiting entries (avoids per-entry Attention manifest scans when resolving multiple keys). */
+  entries?(): readonly InboxSceneEntry[];
   /** Reads the text of one Feed item through Feed's action, for the running action's caller. */
   content(itemId: string): Promise<InboxFeedContent>;
   /** The judgment becomes an event of the entry's history, in the same transaction as the plugin's own rows. */
@@ -75,7 +96,8 @@ export interface InboxSceneRuntimeOptions {
 }
 
 const OPEN = (status: string) => status === "open" || status === "in_progress";
-const subjectRevision = (subject: InboxJudgmentSubject) => createHash("sha256").update(JSON.stringify(subject)).digest("hex");
+/** What a judgment read: the content alone. A new revision or status of the entry does not make a judgment of the same content an old one. */
+const subjectRevision = (subject: InboxJudgmentSubject) => createHash("sha256").update(subject.content).digest("hex");
 
 /** The scene handler the plugin registers, and the judgment ports the Inbox action handlers take. */
 export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
@@ -83,15 +105,46 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
   ports: Pick<InboxActionPorts, "readJudgment" | "writeJudgment" | "evaluateJudgment" | "recommendations">;
 } {
   const { projectId, scenes, judgments, bindings } = options;
+  // Per-entry serialization + opaque staging_id guarantee 1:1 caller-to-effect correlation across ExtensionHost MessagePort callbacks (C-09).
+  const entryLocks = new Map<string, Promise<void>>();
+  const activeRunByEntry = new Map<string, StagedEntryRun>();
+  const activeRunByStagingId = new Map<string, StagedEntryRun>();
+  const withEntryLock = async <T>(entryKey: string, caller: ActionCallContext, effect: () => Promise<void>, run: () => Promise<T>): Promise<T> => {
+    caller.signal?.throwIfAborted();
+    await effect();
+    for (;;) {
+      const prior = entryLocks.get(entryKey);
+      if (!prior) break;
+      await awaitOrAbort(prior, caller.signal);
+      caller.signal?.throwIfAborted();
+      await effect();
+    }
+    let release!: () => void;
+    const lock = new Promise<void>(resolve => { release = resolve; });
+    entryLocks.set(entryKey, lock);
+    try {
+      caller.signal?.throwIfAborted();
+      await effect();
+      return await run();
+    } finally {
+      if (entryLocks.get(entryKey) === lock) entryLocks.delete(entryKey);
+      release();
+    }
+  };
   const subjectOf = (entry: InboxSceneEntry, item: InboxFeedContent | null): InboxJudgmentSubject =>
     ({ entry_key: entry.entry_key, revision: entry.revision, status: entry.status, content: judgmentContent(entry, item) });
   /** In a scene callback: the entry as Attention has it now, and the item's text as the running action read it. */
-  const fromStaged = (entryKey: string): InboxJudgmentSubject => {
+  const fromStaged = (entryKey: string, stagingId?: string): InboxJudgmentSubject => {
     const entry = options.entry(entryKey);
-    if (entry.subject_type !== "feed_item") return subjectOf(entry, null);
-    const item = stagedContent.getStore()?.content.get(entry.subject_id);
+    const als = stagedContent.getStore();
+    const staged = stagingId !== undefined ? activeRunByStagingId.get(stagingId) : activeRunByEntry.get(entryKey);
+    if (stagingId !== undefined && (!staged || staged.entryKey !== entryKey)) {
+      throw new ActionError("actions.subject_unavailable", "请通过 Inbox 的“判断下一步”运行这个场景");
+    }
+    if (entry.subject_type !== "feed_item") return { ...subjectOf(entry, null), ...(staged ? { staging_id: staged.stagingId } : {}) };
+    const item = (stagingId !== undefined ? staged!.content : (als?.content ?? staged?.content))?.get(entry.subject_id);
     if (!item) throw new ActionError("actions.subject_unavailable", "请通过 Inbox 的“判断下一步”运行这个场景");
-    return subjectOf(entry, item);
+    return { ...subjectOf(entry, item), ...(staged ? { staging_id: staged.stagingId } : {}) };
   };
   /** In an action: the resolved entry and a fresh read of the item's text. */
   const fetched = async (entry: InboxSceneEntry): Promise<{ subject: InboxJudgmentSubject; item: InboxFeedContent | null }> => {
@@ -104,7 +157,7 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
     title: "Inbox 下一步", href: `/projects/${encodeURIComponent(projectId)}/`,
   });
   const publishedRules = (actions: readonly ActionView[]): InboxSceneRule[] => actions.flatMap(view => {
-    const reference = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+    const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
     const function_key = ruleFunctionKey(reference);
     return function_key ? [{ function_key, name: view.action.title, reference }] : [];
   });
@@ -112,7 +165,15 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
     record: async (context, subject, value, result) => {
       // The ledger lives in the Home's library and commits by itself: recorded first, so a judgment whose event did not follow is the harmless half.
       // The ledger writes only once the initiating action's and this callback's own checks before an effect have returned.
-      await stagedContent.getStore()?.effect();
+      if (subject.staging_id !== undefined) {
+        const staged = activeRunByStagingId.get(subject.staging_id);
+        if (!staged || staged.entryKey !== subject.entry_key) {
+          throw new ActionError("actions.subject_unavailable", "请通过 Inbox 的“判断下一步”运行这个场景");
+        }
+        await staged.effect();
+      } else {
+        await stagedContent.getStore()?.effect();
+      }
       await context.beforeEffect();
       const judgment = judgments.record({ function: value.function,
         subject: { kind: "inbox_entry", id: subject.entry_key, project_id: projectId }, scene_id: INBOX_NEXT_SCENE_ID,
@@ -124,12 +185,18 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
   });
   const ports: Pick<InboxActionPorts, "readJudgment" | "writeJudgment" | "evaluateJudgment" | "recommendations"> = {
     readJudgment: async () => {
-      const candidates = (await options.judgmentActions()).filter(action => action.action.kind === "judgment");
-      const views = await scenes.discoverScenesFor(candidates.map(action => ({ capability_id: action.capability_id, version: action.version, provider_id: action.provider.provider_id })));
-      const capabilities = candidates.filter((_, index) => views[index]!.some(scene => scene.definition.scene_id === INBOX_NEXT_SCENE_ID && scene.compatible));
       const current = bindings.get();
-      const usage = (await scenes.usages()).find(usage => usage.scene_id === INBOX_NEXT_SCENE_ID && usage.binding_id === inboxSceneBindingId(projectId));
-      const selected = capabilities.find(action => action.capability_id === current?.function.capability_id && action.version === current.function.version && action.provider.provider_id === current.function.provider_id);
+      const [allActions, usages] = await Promise.all([
+        options.judgmentActions(),
+        current ? scenes.usages() : Promise.resolve([]),
+      ]);
+      const candidates = allActions.filter(action => action.action.kind === "judgment");
+      const views = candidates.length
+        ? await scenes.discoverScenesFor(candidates.map(action => ({ capability_id: action.capability_id, provider_id: action.provider.provider_id })))
+        : [];
+      const capabilities = candidates.filter((_, index) => views[index]!.some(scene => scene.definition.scene_id === INBOX_NEXT_SCENE_ID && scene.compatible));
+      const usage = usages.find(usage => usage.scene_id === INBOX_NEXT_SCENE_ID && usage.binding_id === inboxSceneBindingId(projectId));
+      const selected = capabilities.find(action => action.capability_id === current?.function.capability_id && action.provider.provider_id === current.function.provider_id);
       return { function_key: current?.enabled ? ruleFunctionKey(current.function) : null,
         functions: publishedRules(capabilities).map(rule => ({ function_key: rule.function_key, name: rule.name })),
         capabilities, binding: current,
@@ -140,27 +207,38 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
           reason: !current ? uiText.text("inbox.judgment.rule-unbound") : !current.enabled ? uiText.text("inbox.judgment.paused") : usage && !usage.availability.available ? (usage.availability.text_key ? uiText.text(usage.availability.text_key, usage.availability.text_args) : usage.availability.reason ?? uiText.text("inbox.judgment.unavailable")) : !usage ? uiText.text("inbox.judgment.no-scene-access") : null },
       };
     },
-    recommendations: async (_caller, entryKeys) => {
+    recommendations: async (_caller, entryKeys, prefetchedEntries) => {
+      if (entryKeys?.size === 0) return { judgments: [] };
+      const current = bindings.get();
+      if (!current?.enabled) return { judgments: [] };
+      const latest = judgments.latest(INBOX_NEXT_SCENE_ID).filter(record =>
+        (!entryKeys || entryKeys.has(record.subject.id)) && record.subject.kind === "inbox_entry" && !!record.scene_provenance);
+      if (!latest.length) return { judgments: [] };
       const usage = (await scenes.usages()).find(usage => usage.scene_id === INBOX_NEXT_SCENE_ID && usage.binding_id === inboxSceneBindingId(projectId));
       if (!usage?.enabled || !usage.availability.available) return { judgments: [] };
-      const held: JudgmentRecord[] = [];
-      for (const record of judgments.latest(INBOX_NEXT_SCENE_ID)) {
-        if (entryKeys && !entryKeys.has(record.subject.id)) continue;
-        const provenance = record.scene_provenance;
-        if (record.subject.kind !== "inbox_entry" || !provenance || provenance.binding_id !== usage.binding_id || provenance.binding_revision !== usage.revision
-          || provenance.function.capability_id !== usage.function.capability_id || provenance.function.version !== usage.function.version || provenance.function.provider_id !== usage.function.provider_id) continue;
+      const matching = latest.filter(record => {
+        const provenance = record.scene_provenance!;
+        return provenance.binding_id === usage.binding_id && provenance.binding_revision === usage.revision
+          && provenance.function.capability_id === usage.function.capability_id && provenance.function.provider_id === usage.function.provider_id;
+      });
+      if (!matching.length) return { judgments: [] };
+      const entryMap: ReadonlyMap<string, InboxSceneEntry> | undefined = prefetchedEntries
+        ?? (matching.length > 1 && options.entries ? new Map(options.entries().map(entry => [entry.entry_key, entry])) : undefined);
+      const resolved = await Promise.all(matching.map(async (record): Promise<InboxJudgment | null> => {
+        const provenance = record.scene_provenance!;
         let subject: InboxJudgmentSubject;
         try {
-          const entry = options.entry(record.subject.id);
-          if (!OPEN(entry.status)) continue;
+          const entry = entryMap ? entryMap.get(record.subject.id) : options.entry(record.subject.id);
+          if (!entry || !OPEN(entry.status)) return null;
           subject = (await fetched(entry)).subject;
         } catch (error) {
-          if (error instanceof Error && "code" in error && (error.code === "inbox.entry_not_found" || error.code === "feed.item_not_found")) continue;
+          if (error instanceof Error && "code" in error && (error.code === "inbox.entry_not_found" || error.code === "feed.item_not_found")) return null;
           throw error;
         }
-        if (subjectRevision(subject) === provenance.subject_revision) held.push(record);
-      }
-      return { judgments: held };
+        // A judgment of content that has changed since is kept and shown, marked as based on an earlier version.
+        return subjectRevision(subject) === provenance.subject_revision ? record : { ...record, based_on_earlier_version: true };
+      }));
+      return { judgments: resolved.filter((record): record is InboxJudgment => record !== null) };
     },
     writeJudgment: async key => {
       if (!key) {
@@ -176,26 +254,32 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
     evaluateJudgment: async (entryKeys, caller) => {
       // The running action as the dispatcher resolved it, provider included: a client's grant names the provider, so a bare reference would read as revoked.
       const effect = async () => { await caller.validate_authority?.(caller.current_action ?? inboxActions.evaluateJudgment); };
-      const reads: Awaited<ReturnType<typeof fetched>>[] = [];
-      // Local queries and fixed rules can finish entirely in microtasks. Give requests and cancellation a turn between entries;
-      // all inputs are still read and checked before the first judgment, and every scene retains its own live effect checks.
-      for (const key of new Set(entryKeys)) {
-        await setImmediate();
-        reads.push(await fetched(options.entry(key)));
-      }
-      if (reads.some(({ subject }) => !OPEN(subject.status))) throw new ActionError("actions.subject_unavailable", "已完成或已忽略的事项请先重新打开");
+      const uniqueKeys = [...new Set(entryKeys)];
+      const entryMap = uniqueKeys.length > 1 && options.entries
+        ? new Map(options.entries().map(entry => [entry.entry_key, entry]))
+        : undefined;
+      const entries = uniqueKeys.map(key => entryMap?.get(key) ?? options.entry(key));
+      if (entries.some(entry => !OPEN(entry.status))) throw new ActionError("actions.subject_unavailable", "已完成或已忽略的事项请先重新打开");
+      caller.signal?.throwIfAborted();
+      const reads = await Promise.all(entries.map(entry => fetched(entry)));
       const content = new Map<string, InboxFeedContent>();
       for (const { item } of reads) if (item) content.set(item.item_id, item);
       const results: JudgmentRecord[] = [];
       for (const { subject } of reads) {
         await setImmediate();
-        results.push(await withStagedFeedContent(content, () => scenes.runScene(inboxNextScene, inboxSceneBindingId(projectId), { entry_key: subject.entry_key }), effect) as JudgmentRecord);
-        // The model took time: the item's text is read again, and a judgment on text that has since changed is reported as one. It stays in
-        // the ledger but no longer matches the entry (`recommendations` compares its text), so it is never adopted.
-        const after = await fetched(options.entry(subject.entry_key));
-        if (after.subject.revision !== subject.revision || after.subject.status !== subject.status || after.subject.content !== subject.content) {
-          throw new ActionError("actions.subject_changed", "判断期间事项或原始内容已变化，请重新判断");
-        }
+        // A judgment of text that changed while the model answered is kept as of the text it read; `recommendations` marks it as based on an earlier version.
+        results.push(await withEntryLock(subject.entry_key, caller, effect, async () => {
+          const stagingId = randomUUID();
+          const run: StagedEntryRun = { stagingId, entryKey: subject.entry_key, content, effect };
+          activeRunByEntry.set(subject.entry_key, run);
+          activeRunByStagingId.set(stagingId, run);
+          try {
+            return await withStagedFeedContent(content, () => scenes.runScene(inboxNextScene, inboxSceneBindingId(projectId), { entry_key: subject.entry_key }), effect) as JudgmentRecord;
+          } finally {
+            if (activeRunByEntry.get(subject.entry_key) === run) activeRunByEntry.delete(subject.entry_key);
+            activeRunByStagingId.delete(stagingId);
+          }
+        }));
       }
       return { judgments: results };
     },

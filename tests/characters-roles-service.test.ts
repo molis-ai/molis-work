@@ -5,7 +5,8 @@ import { join } from "node:path";
 import test from "node:test";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { CharacterTemplateAdoptionInput } from "@molis-ai/molis-work-contracts/modules/characters";
-import { createCharactersActionHandlers, openCharacters } from "@molis-ai/molis-work-module-characters";
+import { forgetHomeProject } from "@molis-ai/molis-work-storage";
+import { CHARACTERS_HOME_TABLES, createCharactersActionHandlers, openCharacters } from "@molis-ai/molis-work-module-characters";
 
 // The role service (specs/onboarding-coverage/role-service-design.md §2–§4, §9): members whose two sections each follow the original
 // or are the project's own, the prompt when the original changes, how a new task's role is chosen, template adoption and the reads
@@ -89,11 +90,11 @@ test("ROLE-05: a new task's role is the task's own, else the project's, else the
   service.roles.setDefault(PROJECT, { layer: "project", selection: null });
   assert.equal(service.roles.effective(PROJECT).source, "personal");
   assert.deepEqual(service.roles.defaults(PROJECT).project, null);
-  // Personal work has no project layer: it starts at the person's default and refuses a project default.
-  for (const personal of [null, PERSONAL_SPACE_PROJECT_ID]) {
-    assert.equal(service.roles.effective(personal).source, "personal");
-    assert.throws(() => service.roles.setDefault(personal, { layer: "project", selection: { kind: "assistant" } }), refused("characters.invalid"));
-  }
+  assert.throws(() => service.roles.setDefault(null, { layer: "project", selection: { kind: "assistant" } }), refused("characters.invalid"));
+  assert.equal(service.roles.effective(PERSONAL_SPACE_PROJECT_ID).source, "personal");
+  service.roles.setDefault(PERSONAL_SPACE_PROJECT_ID, { layer: "project", selection: { kind: "assistant" } });
+  assert.equal(service.roles.effective(PERSONAL_SPACE_PROJECT_ID).source, "project");
+  assert.equal(service.roles.effective(null).source, "personal");
 });
 
 test("B36F-05 saving to the original and undoing use one guarded write for both roles", async t => {
@@ -191,6 +192,29 @@ test("ROLE-12: template adoption creates or reuses once per request, replays its
   handlers.dispose();
 });
 
+test("the same adoption request in the person layer and personal space replays independently across partition cleanup", async t => {
+  const home = mkdtempSync(join(tmpdir(), "molis-adoptions-")), opened = openCharacters(home, "actor-a");
+  t.after(() => { opened.close(); rmSync(home, { recursive: true, force: true }); });
+  const service = opened.service, project = PERSONAL_SPACE_PROJECT_ID;
+  const handlers = createCharactersActionHandlers({ actorId: "actor-a", open: () => ({ service, close() {} }), mayEdit: () => true }, { projectId: project });
+  t.after(() => handlers.dispose());
+  const template = { request_id: "shared-request", selection: { kind: "create" }, template: { title: { literal: "Writer" }, instructions: "Write." },
+    origin: { source: { kind: "draft", draft_id: "writer", revision: 1 }, part_id: "writer" } } as const;
+  const mine = await handlers.fromTemplate({ ...template, layer: "personal" });
+  const query = { by: "request", request_id: template.request_id } as const;
+  const queries = [{ ...query, layer: "personal" }, { ...query, layer: "project" }] as const;
+  const personalReceipt = { kind: "receipt", receipt: mine, current: mine.role };
+  assert.deepEqual(service.roles.read(project, queries), [personalReceipt, { kind: "missing" }]);
+  const member = await handlers.fromTemplate({ ...template, layer: "project" });
+  assert.equal(member.role.layer, "project");
+  assert.deepEqual(service.roles.read(project, queries), [personalReceipt, { kind: "receipt", receipt: member, current: member.role }]);
+  assert.deepEqual(service.roles.read(null, queries), [personalReceipt, { kind: "missing" }]);
+  assert.deepEqual(await handlers.fromTemplate({ ...template, layer: "project" }), member);
+  forgetHomeProject(home, CHARACTERS_HOME_TABLES, project);
+  assert.deepEqual(service.roles.read(project, queries), [personalReceipt, { kind: "missing" }]);
+  assert.deepEqual(await handlers.fromTemplate({ ...template, layer: "personal" }), mine);
+});
+
 test("B36F-03 ROLE-12: personal reuse reads the latest edit and still replays the original receipt", async t => {
   const service = space(t), original = service.create(content);
   const handlers = createCharactersActionHandlers({ actorId: "actor-a", open: () => ({ service, close: () => {} }), mayEdit: () => true },
@@ -224,13 +248,13 @@ test("ROLE-13: one roles.list read holds everything the picker and both settings
     [["核对者", "override", [], { available: true }]]);
   assert.deepEqual(catalog.defaults, { personal: { kind: "personal", character_id: mine.character_id }, project: null });
   assert.equal(catalog.effective.source, "personal");
-  // Personal work: the same read, with no members and no project layer.
+  // The personal space has its own partition layer, initially without members.
   const personal = service.roles.catalog(PERSONAL_SPACE_PROJECT_ID, service.list());
-  assert.deepEqual([personal.in_project, personal.members, personal.defaults.project], [false, [], null]);
+  assert.deepEqual([personal.in_project, personal.members, personal.defaults.project], [true, [], null]);
 });
 
 test("ROLE-15: the kit catalog reads originals Home-wide with how many projects use them, and this project's members with the sections they changed", async t => {
-  const service = space(t), action = { capability_id: "io.molis.work.goals.list", version: 1, provider_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" } as const;
+  const service = space(t), action = { capability_id: "io.molis.work.goals.list", provider_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" } as const;
   const mine = service.create({ ...content, action_tools: [action] } as never), other = service.create({ ...content, title: "写作者" });
   const member = service.roles.addMember(PROJECT, mine.character_id);
   service.roles.addMember(PROJECT, other.character_id);

@@ -13,16 +13,16 @@ test("unknown SDK plugin prepares real actions, Home revalidates exact input and
   const service = new ActionService();
   service.registerProvider({ provider: { provider_id: "system.home", title: "Home", kind: "system", project_id: caller.project_id! }, definitions: Object.values(homeOfferActions), handlers: createHomeOfferHandlers(service) });
   let revision = 1, saved = "original", writes = 0, prepares = 0, mode: "normal" | "invalid" | "cross" | "duplicate" | "retarget" = "normal";
-  const write: ActionDefinition = { capability_id: "unknown.note.replace", version: 1, operation: "command", action: {
+  const write: ActionDefinition = { capability_id: "unknown.note.replace", operation: "command", action: {
     title: "替换笔记", description: "按原版本写入本插件笔记", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "mcp"], permissions: ["note:write"], subject_kinds: ["note"],
     input_schema: { type: "object", properties: { id: { type: "string" }, expected_revision: { type: "integer" }, text: { type: "string" }, request_id: { type: "string" } }, required: ["id", "expected_revision", "text", "request_id"] },
     output_schema: { type: "object", properties: { revision: { type: "integer" }, text: { type: "string" } }, required: ["revision", "text"] } } };
-  const offers = defineSubjectOffersAction("unknown.note.offers", 1, ["note"], "笔记可用动作", ["note:read"], [
-    { offer_id: "notes.replace", title: "整理笔记", action: { capability_id: write.capability_id, version: 1 } },
+  const offers = defineSubjectOffersAction("unknown.note.offers", ["note"], "笔记可用动作", ["note:read"], [
+    { offer_id: "notes.replace", title: "整理笔记", action: { capability_id: write.capability_id } },
   ]);
-  const plugin = definePlugin({ manifest: { plugin_uuid: "a8bf851c-ab8d-47a1-9928-5c9775d61828", version: "1.0.0", name: "Notes",
-    kind: "app", publisher: { publisher_id: "example", signature: "example-offer" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: ["note:read", "note:write"].map(permission => ({ permission, reason: "读写原笔记" })), capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [write, offers] },
+  const plugin = definePlugin({ manifest: { plugin_uuid: "a8bf851c-ab8d-47a1-9928-5c9775d61828", name: "Notes",
+    kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    permissions: ["note:read", "note:write"].map(permission => ({ permission, reason: "读写原笔记" })), capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [write, offers] },
     async start() { return { kind: "app", actions: [{ ...write, handle: (_caller, value) => {
       const input = value as { id: string; expected_revision: number; text: string };
       assert.equal(input.id, "note-1"); assert.equal(input.expected_revision, revision);
@@ -30,7 +30,7 @@ test("unknown SDK plugin prepares real actions, Home revalidates exact input and
     } }, { ...offers, handle: (_caller, value) => {
       prepares++;
       const input = value as { subject: { id: string }; request_id: string };
-      const offer: SubjectActionOffer = { offer_id: "notes.replace", title: "整理笔记", action: { capability_id: write.capability_id, version: mode === "retarget" ? 2 : 1, ...(mode === "cross" ? { provider_id: "another" } : {}) },
+      const offer: SubjectActionOffer = { offer_id: "notes.replace", title: "整理笔记", action: { capability_id: mode === "retarget" ? "unknown.note.other" : write.capability_id, ...(mode === "cross" ? { provider_id: "another" } : {}) },
         input: mode === "invalid" ? { text: 12 } : { id: input.subject.id, expected_revision: revision, text: "revised by owner", request_id: input.request_id } };
       return { offers: mode === "duplicate" ? [offer, offer] : [offer] };
     } }] }; } });
@@ -60,7 +60,7 @@ test("unknown SDK plugin prepares real actions, Home revalidates exact input and
     assert.equal(denied.offers[0]!.availability.available, false);
     const deniedChoices = await service.invoke({ ...caller, permissions: ["home:read", "note:read"] }, homeOfferActions.choices, {}) as typeof choices;
     assert.equal(deniedChoices.choices[0]!.key, choices.choices[0]!.key); assert.equal(deniedChoices.choices[0]!.availability.available, false);
-    await assert.rejects(service.invoke({ ...caller, project_id: "foreign" }, homeOfferActions.execute, original));
+    await assert.rejects(service.invoke({ ...caller, project_id: "foreign" }, homeOfferActions.execute, original), { code: "actions.missing" });
     mode = "invalid"; assert.equal((await prepare()).offers[0]!.availability.available, false); assert.equal(writes, 1);
     for (const invalid of ["cross", "duplicate", "retarget"] as const) { mode = invalid; const result = await prepare(); assert.equal(result.offers.length, 0); assert.equal(result.sources.length, 0); assert.equal(result.issues.length, 1); }
     mode = "normal";
@@ -92,7 +92,7 @@ test("unknown SDK plugin prepares real actions, Home revalidates exact input and
   const malformed = { ...offers, action: { ...offers.action, input_schema: { type: "object" } } };
   assert.throws(() => service.registerProvider({ provider: { provider_id: "malformed", title: "Malformed", kind: "plugin" }, definitions: [malformed], handlers: [{ ...malformed, handle: () => ({ offers: [] }) }] }), { code: "actions.definition_invalid" });
   // Each refused option is registered together with its target, so what is refused is the option itself.
-  const shape = "能力 unknown.note.offers@1 的事项推荐选项必须有唯一标识、名称及本提供方的目标动作版本";
+  const shape = "能力 unknown.note.offers 的事项推荐选项必须有唯一标识、名称及本提供方的目标动作版本";
   for (const subject_offer_choices of [
     [...offers.action.subject_offer_choices!, ...offers.action.subject_offer_choices!],
     [{ ...offers.action.subject_offer_choices![0]!, subject_kinds: ["undeclared-kind"] }],
@@ -105,9 +105,9 @@ test("unknown SDK plugin prepares real actions, Home revalidates exact input and
   // An option whose target is not registered with it is refused for that, whatever else is right about it.
   assert.throws(() => service.registerProvider({ provider: { provider_id: "missing-target", title: "No target", kind: "plugin" }, definitions: [offers],
     handlers: [{ ...offers, handle: () => ({ offers: [] }) }] }), { code: "actions.definition_invalid",
-    message: "能力 unknown.note.offers@1 的事项选项 notes.replace 的目标动作 unknown.note.replace@1 不在同一提供方的声明里，或范围不同" });
+    message: "能力 unknown.note.offers 的事项选项 notes.replace 的目标动作 unknown.note.replace 不在同一提供方的声明里，或范围不同" });
   const elsewhere = { ...write, action: { ...write.action, subject_kinds: ["page"] } };
   assert.throws(() => service.registerProvider({ provider: { provider_id: "other-kind", title: "Other kind", kind: "plugin" }, definitions: [offers, elsewhere],
     handlers: [{ ...offers, handle: () => ({ offers: [] }) }, { ...elsewhere, handle: () => ({ revision: 1, text: "" }) }] }), { code: "actions.definition_invalid",
-    message: "能力 unknown.note.offers@1 的事项选项 notes.replace 的目标动作 unknown.note.replace@1 不支持声明的事项类型" });
+    message: "能力 unknown.note.offers 的事项选项 notes.replace 的目标动作 unknown.note.replace 不支持声明的事项类型" });
 });

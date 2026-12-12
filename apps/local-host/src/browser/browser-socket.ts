@@ -47,14 +47,26 @@ export function attachMolisWorkBrowserSocket(server: http.Server, controlToken: 
     };
     let page: BrowserPage | null = null;
     let detach: (() => void) | null = null;
-    // A slow link must not queue frames without end: a frame waits only while fewer than two are in flight.
+    // A slow link must not queue frames without end: at most two are in flight. A frame that comes while two are is held,
+    // replacing any held before it, and goes out as soon as one is written. Chrome sends a frame only when the picture
+    // changes, so dropping the newest would leave the panel on an older picture until the page moves again.
     let inFlight = 0;
+    let held: Buffer | null = null;
+    const sendFrame = (jpeg: Buffer) => {
+      inFlight++;
+      ws.send(jpeg, { binary: true }, () => {
+        inFlight--;
+        const next = held;
+        held = null;
+        if (next && ws.readyState === ws.OPEN) sendFrame(next);
+      });
+    };
     const listener: BrowserListener = {
       state: state => send(ws, { type: "state", state }),
       frame: jpeg => {
-        if (ws.readyState !== ws.OPEN || inFlight > 1) return;
-        inFlight++;
-        ws.send(jpeg, { binary: true }, () => { inFlight--; });
+        if (ws.readyState !== ws.OPEN) return;
+        if (inFlight > 1) { held = jpeg; return; }
+        sendFrame(jpeg);
       },
       copied: text => send(ws, { type: "copied", text }),
     };
@@ -115,15 +127,18 @@ export function attachMolisWorkBrowserSocket(server: http.Server, controlToken: 
           case "resize":
             await activePage.resize(message.viewport);
             return;
-          case "navigate":
+          case "navigate": {
             await takeoverFirst(activePage);
             if (closed) return;
             if (!authority?.valid()) {
               ws.close();
               return;
             }
-            await activePage.navigate(String(message.input ?? ""));
+            if (message.search_engine !== undefined) browsers().search.select(message.search_engine);
+            const result = await activePage.navigate(message.input);
+            if (result?.query !== undefined) send(ws, { type: "choose-search-engine", input: message.input, engines: browsers().search.choices });
             return;
+          }
           case "history":
             await takeoverFirst(activePage);
             if (closed) return;

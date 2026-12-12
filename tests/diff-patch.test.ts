@@ -11,7 +11,7 @@ import { compareHunks, parseUnifiedDiff, unifiedPatch } from "@molis-ai/molis-wo
 // and applying it to the text before gives exactly the text after.
 
 const view = (before: string | null, after: string) => compareRunChangeSet({
-  content: { scope: "run-frozen", run_id: "r", applied: false, coverage: "text-reviews", origin: { session_id: "s", runtime_session_id: "r", workspace_id: "w", workspace_name: "w" }, files: [{ path: "src/a.txt", kind: before === null ? "added" : "modified", added_lines: 0, removed_lines: 0, diff: "",
+  content: { scope: "run-frozen", run_id: "r", applied: false, coverage: "text-reviews", origin: { session_id: "s", runtime_session_id: "r", workspace_id: "w", workspace_name: "w" }, files: [{ path: "src/a.txt", kind: before === null ? "added" : "modified", added_lines: 0, removed_lines: 0,
     review: { review_id: "v", before_text: before, after_text: after, decision: "approved", execution: "applied" } }] } as never,
   source_plugin_id: "c", content_version: 1 }, undefined, 0);
 

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import {accountPeer} from './fixtures/account-peer.js';
 import {completeInstallationLogin} from './fixtures/installation-login.js';
 import {trialAccountConfig} from '../examples/personal-trial-tools/mock-auth.mjs';
@@ -28,8 +29,9 @@ test('native identity requires an owner-only header capability, never a cookie o
     const request=(headers:Record<string,string|string[]>)=>({headers}) as import("node:http").IncomingMessage;
     assert.equal(verify(request({[NATIVE_SESSION_HEADER]:token})),true);
     assert.equal(createPersonalNativeSession(home)(request({[NATIVE_SESSION_HEADER]:token})),true);
-    for(const headers of [{},{'x-molis-work-desktop':'1'},{cookie:'molis-work-native-session='+token},
-      {[NATIVE_SESSION_HEADER]:'wrong'},{[NATIVE_SESSION_HEADER]:[token,token]}, {[NATIVE_SESSION_HEADER]:token+', '+token}]) {
+    const badHeaders: Record<string, string | string[]>[] = [{},{'x-molis-work-desktop':'1'},{cookie:'molis-work-native-session='+token},
+      {[NATIVE_SESSION_HEADER]:'wrong'},{[NATIVE_SESSION_HEADER]:[token,token]}, {[NATIVE_SESSION_HEADER]:token+', '+token}];
+    for(const headers of badHeaders) {
       assert.equal(verify(request(headers)),false);
     }
   } finally { rmSync(home,{recursive:true,force:true}); }
@@ -40,14 +42,14 @@ test('S-141 native login and restart remain isolated from ordinary browser sessi
   // A restarted listener has a new transport; do not reuse undici's sockets from the stopped server.
   // Existing connection-revocation assertions remain in account-process-connection.test.ts.
   const request=(input:string,init:RequestInit={})=>globalThis.fetch(input,{...init,headers:{...Object.fromEntries(new Headers(init.headers)),Connection:'close'}});
-  let remote='', user='native-alice';
+  let user='native-alice';
   let authUnavailable=false;
   const peer=accountPeer(()=>user,async()=>{if(authUnavailable)throw Error('offline');}),upstream=peer.server;
   const listen=async(server:ReturnType<typeof createServer>,port=0)=>{
     await new Promise<void>(resolve=>server.listen(port,'127.0.0.1',resolve));const addr=server.address();assert.ok(addr&&typeof addr==='object');return 'http://127.0.0.1:'+addr.port;
   };
   const close=async(server:ReturnType<typeof createServer>)=>new Promise<void>(resolve=>server.close(()=>resolve()));
-  remote=await listen(upstream);
+  await listen(upstream);
   const names=['MOLIS_WORK_ACCOUNT_CONFIG'];
   const before=names.map(name=>process.env[name]);process.env.MOLIS_WORK_ACCOUNT_CONFIG='';
   const controlToken='synthetic-native-control-token-0123456789';
@@ -125,18 +127,18 @@ test('S-141 native login and restart remain isolated from ordinary browser sessi
 test('ASR-02/10 PCSYNC-02/04/05/06 Host keeps manual runs separate and preserves opted-in sync across explicit logout/login',async t=>{
   t.mock.timers.enable({apis:['setInterval']});
   const home=mkdtempSync(join(tmpdir(),'sync-host-device-'));
-  let remote='',syncRequests=0;
+  let syncRequests=0;
   const peer=accountPeer(()=> 'alice'),upstream=peer.server;
   const listen=async(value:ReturnType<typeof createServer>,port=0)=>{
     await new Promise<void>(resolve=>value.listen(port,'127.0.0.1',resolve));const address=value.address();assert.ok(address&&typeof address==='object');return 'http://127.0.0.1:'+address.port;
   };
   const close=async(value:ReturnType<typeof createServer>)=>new Promise<void>(resolve=>value.close(()=>resolve()));
-  remote=await listen(upstream);
+  await listen(upstream);
   const names=['MOLIS_WORK_ACCOUNT_CONFIG','MOLIS_WORK_SYNC_LOCAL'];
   const previous=names.map(name=>process.env[name]);process.env.MOLIS_WORK_ACCOUNT_CONFIG='';process.env.MOLIS_WORK_SYNC_LOCAL='1';
   let spaceId='',historyKey='';const original=fetch;
   const historyCollection=pagesManifest.sync!.collections.find(row=>row.id==='documents')!;
-  const historySelection={plugin_id:pagesManifest.plugin_uuid,publisher_id:pagesManifest.publisher.publisher_id,publisher_signature:pagesManifest.publisher.signature,collection_id:historyCollection.id,schema_version:historyCollection.schema_version};let syncSelections:typeof historySelection[]=[];const historyWrites:unknown[]=[];
+  const historySelection={plugin_uuid:pagesManifest.plugin_uuid,collection_id:historyCollection.id};let syncSelections:typeof historySelection[]=[];const historyWrites:unknown[]=[];
   t.mock.method(globalThis,'fetch',(async(input,init)=>{
     if(new URL(String(input)).origin!=='http://127.0.0.1:8788')return original(input,init);
     syncRequests++;const url=new URL(String(input));
@@ -173,7 +175,7 @@ test('ASR-02/10 PCSYNC-02/04/05/06 Host keeps manual runs separate and preserves
       project=historyProject=(await(await request('/api/settings/projects','POST',{display_name:'History fixture',user_confirmed:true})).json()).project as {project_id:string};
       // Pages is not on in a new project (batch 107): the person adds it to the project whose pages are synced.
       const expected_revision=await projectPluginRevision({get:async<Answer>(path:string)=>(await request(path)).json() as Promise<Answer>},project.project_id);
-      await request('/api/settings/projects/'+encodeURIComponent(project.project_id)+'/plugins','POST',{plugin_id:'pages',expected_revision});
+      await request('/api/settings/projects/'+encodeURIComponent(project.project_id)+'/plugins','POST',{plugin_id:builtinPluginUuid('pages'),expected_revision});
     }
     // A wire key names the partition its page is in (batch 107).
     historyKey=JSON.stringify([project.project_id,JSON.stringify([project.project_id,'document','page'])]);
@@ -182,8 +184,8 @@ test('ASR-02/10 PCSYNC-02/04/05/06 Host keeps manual runs separate and preserves
   try{
     await login();const initial=await(await request('/api/sync')).json();
     assert.deepEqual(initial.device,{automatic:null});assert.equal(syncRequests,0);
-    const projectsCol=initial.collections.find((c:{selection:{plugin_id:string;collection_id:string}})=>c.selection.plugin_id==='io.molis.work.module.projects.v1');
-    const artifactsCol=initial.collections.find((c:{selection:{plugin_id:string;collection_id:string}})=>c.selection.plugin_id==='system.artifacts');
+    const projectsCol=initial.collections.find((c:{selection:{plugin_uuid:string;collection_id:string}})=>c.selection.plugin_uuid==='io.molis.work.module.projects.v1'&&c.selection.collection_id==='projects');
+    const artifactsCol=initial.collections.find((c:{selection:{plugin_uuid:string;collection_id:string}})=>c.selection.plugin_uuid==='system.artifacts');
     assert.equal(projectsCol?.group,'platform','Host marks project catalog collection as platform');
     assert.equal(artifactsCol?.group,'platform','Host marks platform artifacts collection as platform');
     const stale=await fetch(origin+'/api/sync/run',{method:'POST',headers:{Cookie:cookie,Origin:origin,'content-type':'application/json','x-molis-work-control-token':token,'x-molis-work-idempotency-key':'stale-sync-space','x-molis-sync-space':'another-account-space'},body:'{}'});
@@ -202,7 +204,7 @@ test('ASR-02/10 PCSYNC-02/04/05/06 Host keeps manual runs separate and preserves
     assert.equal(syncRequests,1,'history reads cannot bypass selection or create a remote request');
     syncSelections=[historySelection];await request('/api/sync/run','POST');
     const selectedStatus=await(await request('/api/sync')).json();assert.equal(selectedStatus.error,null,JSON.stringify(selectedStatus));
-    const ns=JSON.stringify([historySelection.plugin_id,historySelection.publisher_id,historySelection.publisher_signature,historySelection.collection_id,historySelection.schema_version]),query='?'+new URLSearchParams({namespace:ns,key:historyKey,revision:'2'});
+    const ns=JSON.stringify([historySelection.plugin_uuid,historySelection.collection_id]),query='?'+new URLSearchParams({namespace:ns,key:historyKey,revision:'2'});
     const listed=await(await request('/api/sync/history/keys?'+new URLSearchParams({namespace:ns}))).json();assert.equal(listed.items[0].key,historyKey);
     assert.equal((await(await request('/api/sync/history'+query)).json()).items[0].revision,2);
     const inspected=await(await request('/api/sync/history/version'+query)).json();assert.equal(inspected.value,null);assert.equal(inspected.currentRevision,1);
@@ -317,7 +319,6 @@ test("S-account-refresh an account event stream without a page session does not 
 test('account scripts parse and return destinations reject external and auth routes',()=>{
   assert.doesNotThrow(()=>new Function(PERSONAL_ACCOUNT_CLIENT_SCRIPT));
   assert.equal(personalReturnPath('/projects/demo?view=work#task'),'/projects/demo?view=work#task');
-  assert.equal(personalReturnPath('/projects/demo',true),'/projects/demo?desktop=1');
   for(const input of ['https://evil.test','//evil.test','/\\evil.test','/account/callback','/api/personal/logout','/projects/../account','/projects/x\n'])assert.equal(personalReturnPath(input),'/');
 });
 
@@ -326,7 +327,7 @@ test('ASR-02/03 web login binds the installation account and stale browser cooki
   let user='alice';
   const peer=accountPeer(()=>user),upstream=peer.server;
   await new Promise<void>(resolve=>upstream.listen(0,'127.0.0.1',resolve));
-  const address=upstream.address();assert.ok(address&&typeof address==='object');const remote=`http://127.0.0.1:${address.port}`;
+  const address=upstream.address();assert.ok(address&&typeof address==='object');
   const names=['MOLIS_WORK_ACCOUNT_CONFIG'];
   const old=names.map(name=>process.env[name]);process.env.MOLIS_WORK_ACCOUNT_CONFIG='';
   const controlToken='synthetic-control-token-0123456789abcdef';
@@ -363,7 +364,7 @@ test('ASR-02/03 web login binds the installation account and stale browser cooki
     const another=await fetch(origin+'/api/personal/status',{headers:{Cookie:preLoginCookie}});assert.equal((await another.json()).identity,null);
     assert.equal((await(await fetch(origin+'/api/personal/status')).json()).identity,null);
     assert.doesNotMatch(JSON.stringify(await status()),/access_token|refresh_token|synthetic-access|synthetic-refresh/,'account controls never return installation credentials');
-    const legacy=await fetch(origin+'/account',{redirect:'manual'});assert.equal(legacy.status,303);assert.equal(legacy.headers.get('location'),'/');
+    const legacy=await fetch(origin+'/account',{redirect:'manual'});assert.equal(legacy.status,404,'retired /account bookmark redirect removed');
     const prepare=async(intent:'switch'|'logout')=>{
       await status('?page=flow');const start=await post('/api/personal/prepare?action=start&page=flow&intent='+intent);assert.equal(start.status,200);
       const {id}=await start.json();const ack=await post('/api/personal/prepare?action=ack&page=flow&id='+id);assert.equal((await ack.json()).ready,true);return '&page=flow&preparation='+id;
@@ -380,7 +381,7 @@ test('ASR-02/03 web login binds the installation account and stale browser cooki
     const logoutPrepared=await prepare('logout');const logout=await post('/api/personal/logout?returnTo=%2Fprojects%2Fdemo'+logoutPrepared);
     assert.deepEqual(await logout.json(),{signedOut:true,remoteRevoked:true,redirectTo:'/projects/demo'});
     assert.equal((await status()).identity,null);assert.match(logout.headers.get('set-cookie')!,/molis-work-session=;.*Max-Age=0/);
-    const unsafe=await post('/api/personal/local?returnTo=https%3A%2F%2Fevil.test');assert.equal(unsafe.status,400,'ASR-02 an anonymous business workspace is not available');assert.equal(unsafe.headers.get('location'),null);
+    const unsafe=await post('/api/personal/local?returnTo=https%3A%2F%2Fevil.test');assert.equal(unsafe.status,404,'ASR-02 retired /api/personal/local route is not served');assert.equal(unsafe.headers.get('location'),null);
   }finally{
     await new Promise<void>(resolve=>server.close(()=>resolve()));await new Promise<void>(resolve=>upstream.close(()=>resolve()));
     names.forEach((name,i)=>{if(old[i]===undefined)delete process.env[name];else process.env[name]=old[i];});rmSync(home,{recursive:true,force:true});
@@ -395,7 +396,7 @@ test('AC-T5-03 and AC-T5-04: account page reports missing or invalid config and 
   await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
   const address=server.address();assert.ok(address&&typeof address==='object');const origin=`http://127.0.0.1:${address.port}`;
   try{
-    const account=await fetch(`${origin}/account`,{redirect:'manual'});assert.equal(account.status,303);
+    const account=await fetch(`${origin}/account`,{redirect:'manual'});assert.equal(account.status,404);
     const entry=await fetch(origin+'/?accountEntry=1',{redirect:'manual'});
     assert.equal(entry.status,200);
     assert.equal(entry.headers.get('location'),null);
@@ -449,7 +450,7 @@ test('LOCAL-01 first launch opens only this device’s workbench without a cloud
   try{
     const first=await fetch(origin+'/?desktop=1',{redirect:'manual'});
     assert.notEqual(first.headers.get('location'),'/welcome?desktop=1');
-    const welcome=await fetch(origin+'/welcome',{redirect:'manual'});assert.equal(welcome.status,303);assert.equal(welcome.headers.get('location'),'/');
+    const welcome=await fetch(origin+'/welcome',{redirect:'manual'});assert.equal(welcome.status,404);assert.equal(welcome.headers.get('location'),null);
     const entry=await fetch(origin+'/',{redirect:'manual'});
     assert.equal(entry.status,200);
     assert.equal(entry.headers.get('location'),null);
@@ -476,13 +477,12 @@ test('LOCAL-01 first launch opens only this device’s workbench without a cloud
     const bad=await fetch(origin+'/api/personal/local',{method:'POST',headers:{Origin:'https://attacker.example'},body:'{}'});
     assert.equal(bad.status,403);
     const choice=await fetch(origin+'/api/personal/local?desktop=1',{method:'POST',headers:{Origin:origin,'content-type':'application/json','x-molis-work-control-token':controlToken,'x-molis-work-idempotency-key':'test-local-choice-001'},body:'{}'});
-    assert.equal(choice.status,400);assert.equal(choice.headers.get('set-cookie'),null);
-    assert.match((await choice.json()).error,/不能切换匿名工作区/);
+    assert.equal(choice.status,404);assert.equal(choice.headers.get('set-cookie'),null);
     const headers={};
     const status=await fetch(origin+'/api/personal/status',{headers});
     assert.deepEqual(await status.json(),{configured:true,identity:null,accountChanged:false,accountGeneration:0,ready:false,switching:false});
     const denied=await fetch(origin+'/api/settings/projects',{headers});assert.equal(denied.status,401,'a bare HTTP request never reaches local data');
-    const account=await fetch(origin+'/account',{headers,redirect:'manual'});assert.equal(account.headers.get('location'),'/');
+    const account=await fetch(origin+'/account',{headers,redirect:'manual'});assert.equal(account.status,404);assert.equal(account.headers.get('location'),null);
     assert.equal(existsSync(join(home,'security','secrets.key')),false,'onboarding and local account must not open credentials');
     const next=await fetch(origin+'/',{headers,redirect:'manual'});assert.notEqual(next.headers.get('location'),'/welcome');
     assert.equal(existsSync(join(home,'security','secrets.key')),false,'local use must not create credential material');
@@ -620,7 +620,7 @@ test('PCSYNC-OPT-06 internal forwarded writes and /api/sync/copy/execute immedia
     spaceId = scopes.current.spaceId;
     token = readFileSync(join(home, 'spaces', spaceId, 'config/web-control-token'), 'utf8').trim();
     const initial = await (await req('/api/sync')).json();
-    const projectSelection = initial.collections.find((c: { selection: { plugin_id: string } }) => c.selection.plugin_id === 'io.molis.work.module.projects.v1')!.selection;
+    const projectSelection = initial.collections.find((c: { selection: { plugin_uuid: string; collection_id: string } }) => c.selection.plugin_uuid === 'io.molis.work.module.projects.v1' && c.selection.collection_id === 'projects')!.selection;
     await req('/api/sync/device', 'PUT', { automatic: false });
     await req('/api/sync/policy', 'PUT', { spaceId, revision: 0, selections: [projectSelection] });
     await req('/api/sync/run', 'POST');
@@ -638,7 +638,7 @@ test('PCSYNC-OPT-06 internal forwarded writes and /api/sync/copy/execute immedia
     const settledBeforeMcp = await (await req('/api/sync?view=indicator')).json();
     assert.equal(settledBeforeMcp.progress.pending, 0);
 
-    // 2) Internal forwarded write (MCP_CONTEXT_PATH) to personal space must also trigger notifySyncChange.
+    // 2) Internal forwarded write (the gateway's context.* operations) to personal space must also trigger notifySyncChange.
     mcpServer = new MolisWorkServer('runtime', null, {
       homeDirectory: home,
       webBaseUrl: origin,
@@ -647,11 +647,9 @@ test('PCSYNC-OPT-06 internal forwarded writes and /api/sync/copy/execute immedia
       nativeRuntimeSessionId: null,
       hostWorkContextId: 'notify-session',
       panelId: null,
-      projectSuggestionClues: [],
     }, undefined, origin);
     const created = await mcpServer.callTool('molis_work_v1_context_create_and_bind', {
       display_name: 'MCP转发触发同步项目',
-      user_confirmed: true,
       idempotency_key: 'mcp-notify-create',
     });
     assert.equal((JSON.parse(created) as { status: string }).status, 'bound');
@@ -664,7 +662,7 @@ test('PCSYNC-OPT-06 internal forwarded writes and /api/sync/copy/execute immedia
     now += 5 * hours; assert.equal((await (await req('/api/personal/status')).json()).identity?.userId, 'alice', "the page's own request renews it");
     for (let step = 0; step < 7; step++) {
       now += hours;
-      assert.equal((JSON.parse(await mcpServer.callTool('molis_work_v1_context_create_and_bind', { display_name: 'MCP转发触发同步项目', user_confirmed: true, idempotency_key: 'mcp-notify-create' })) as { status: string }).status, 'bound');
+      assert.equal((JSON.parse(await mcpServer.callTool('molis_work_v1_context_create_and_bind', { display_name: 'MCP转发触发同步项目', idempotency_key: 'mcp-notify-create' })) as { status: string }).status, 'bound');
     }
     now += hours + 60_000;
     assert.equal((await (await req('/api/personal/status')).json()).identity ?? null, null, "8 idle hours after the page's last request, however many sync checks ran");

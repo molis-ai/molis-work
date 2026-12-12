@@ -58,8 +58,10 @@ export interface GitWorktreePort {
   changes(worktree: WriterWorktree, directory?: PluginVcsDirectory): Promise<Array<{ path: string[]; target: WriterFileTarget }>>;
   /** The worktree a run's frozen place is, read through the platform's `source_run` directory form. */
   ofSource(source: PluginVcsDirectory): Promise<WriterWorktree>;
-  /** Inside an approved review's execution only: removes a clean writer's worktree; its branch and origin stay for integration. */
-  remove(writer: PluginVcsWriteClient, worktree: WriterWorktree): Promise<void>;
+  /** Exact Git status shown at removal preparation; ignored files count as uncommitted data too. */
+  removalStatus(worktree: WriterWorktree): Promise<string>;
+  /** Only after review approval; force is permitted only for the dirty state the review named. Branch and origin stay. */
+  remove(writer: PluginVcsWriteClient, worktree: WriterWorktree, force?: boolean): Promise<void>;
 }
 
 /** Fails when a repository file relies on a content filter: a worktree would check out raw filter pointers as working source files. */
@@ -193,17 +195,23 @@ export function createGitWorktreePort(vcs: PluginVcsClient, workspaceId: string)
       const ctx = await context();
       const head = (await optionalGit(vcs, source, ["symbolic-ref", "-q", "HEAD"], 1))?.trim() ?? "";
       const row = registeredWorktrees(await git(vcs, output, ["worktree", "list", "--porcelain", "-z"])).find(entry => entry.directory === top);
-      if (!row || `refs/heads/${row.branch ?? ""}` !== head) throw gitWorktreeErrors.not_owned("原子任务目录已不是本插件为这个输出目录建的独立工作树");
+      if (!row || `refs/heads/${row.branch ?? ""}` !== head) throw gitWorktreeErrors.not_owned("原子任务目录已不是本插件为这个目录建的独立工作树");
       return readOwned(ctx, row);
     },
-    async remove(writer, worktree) {
+    async removalStatus(worktree) {
+      const tree = await owned(worktree);
+      const directory = derived(workspaceId, tree.worktree_id);
+      await noFilters(vcs, directory);
+      return git(vcs, directory, ["status", "--ignore-submodules=dirty", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching"]);
+    },
+    async remove(writer, worktree, force = false) {
       const tree = await owned(worktree);
       const place = derived(workspaceId, tree.worktree_id);
       await noFilters(writer, place);
-      if (await git(writer, place, ["status", "--ignore-submodules=dirty", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching"])) {
+      if (!force && await git(writer, place, ["status", "--ignore-submodules=dirty", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching"])) {
         throw gitWorktreeErrors.dirty("工作树仍有未提交或未跟踪内容，已保留目录；请先保存成果");
       }
-      await git(writer, output, ["worktree", "remove", "--", derivedArgument(tree.worktree_id)]);
+      await git(writer, output, ["worktree", "remove", ...force ? ["--force"] : [], "--", derivedArgument(tree.worktree_id)]);
       // The branch and its origin stay: clean commits may not have been integrated yet.
     },
   };

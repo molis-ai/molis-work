@@ -26,7 +26,7 @@ test("native preparation saves exact files and provenance in Characters' own run
         files: [{ path: "SKILL.md", encoding: "utf8", content: "Read refs/guide.md" }, { path: "refs/guide.md", encoding: "utf8", content: "complete resource" }, { path: "asset.bin", encoding: "base64", content: "AAEC/w==" }] }] } };
   const spawned: any[] = [];
   const options = { home, actorId: "user", projectId: "board", spawn: (request: unknown) => { spawned.push(request); return {attached:false,started:true,replay:""}; }, workspaces: async () => [{ workspace_id: "ws", canonical_path: home, realpath_verified: true, display_name: "Test" }], executable: () => "/known/codex",
-    output: async () => ({ workspace_id: "ws", canonical_path: home, realpath_verified: true, display_name: "Test" }) };
+    writable: async () => true };
   const ports = characterNativeExecution(options);
   const input = { task: "Use my verifier", workspace_id: "ws", request_id: "b9a2b3d4-4333-4222-b555-987654321012" };
   await assert.rejects(ports.launch(content, { ...input, workspace_id: "unknown" }), /已添加的目录/);
@@ -60,6 +60,28 @@ test("native preparation saves exact files and provenance in Characters' own run
   const failed = (await ports.runs("c")).find((run: CharacterNativeRun) => run.panel_id === `character-${refused.request_id}`)!;
   assert.equal(failed.status, "failed"); assert.match(failed.status_message!, /原生进程启动失败：pty refused/);
   assert.equal((await ports.runs("c")).length, 2); assert.equal(spawned.length, 1);
+  // A long task is kept as written (A7): no length cap.
+  const long = { ...input, task: "长".repeat(20_001), request_id: "d1a2b3d4-4333-4222-b555-987654321014" };
+  const launched = await ports.launch(content, long);
+  const kept = storedRuns(home, "user", "board"), longRecord = kept.byPanel(launched.run.panel_id)!; kept.close();
+  assert.equal(longRecord.task, long.task);
+});
+
+test("a native run refuses a package the scan marked incomplete, by its mark and not by the words of its reason", async t => {
+  const home = mkdtempSync(join(tmpdir(), "character-incomplete-")); t.after(() => rmSync(home, { recursive: true, force: true }));
+  const skill = { id: "s", name: "partial", description: "test", path: "/config/skills/s", compatibility: "native-only" as const,
+    files: [{ path: "SKILL.md", encoding: "utf8" as const, content: "Read refs/guide.md" }] };
+  const contentWith = (skills: NonNullable<CharacterContent["import_snapshot"]>["skills"]): CharacterContent => ({ character_id: "c", title: "Verifier", instructions: "x", host_tools: null,
+    import_snapshot: { runtime_id: "codex", config_root: "/config", captured_at: "2026-09-23T00:00:00Z", rules: [], skills } });
+  const spawned: unknown[] = [];
+  const ports = characterNativeExecution({ home, actorId: "user", projectId: "board", spawn: (request: unknown) => { spawned.push(request); return { attached: false, started: true, replay: "" }; },
+    workspaces: async () => [{ workspace_id: "ws", canonical_path: home, realpath_verified: true, display_name: "Test" }], executable: () => "/known/codex", writable: async () => true });
+  const input = { task: "Use it", workspace_id: "ws", request_id: "d1a2b3d4-4333-4222-b555-987654321014" };
+  await assert.rejects(ports.launch(contentWith([{ ...skill, incomplete: true }]), input), (error: unknown) => error instanceof ActionError && error.message.includes("partial"));
+  assert.equal(spawned.length, 0);
+  // Only reads like the scan's note: not marked, so it starts.
+  await ports.launch(contentWith([{ ...skill, reason: "部分资源未读取，详见发现警告；使用前需在原生环境核对。" }]), input);
+  assert.equal(spawned.length, 1);
 });
 
 test("five native invocations keep the entire prompt in a single argument without bypass flags", () => {
@@ -77,7 +99,7 @@ test("server-dispatched native PTY reads the saved bundle, shows its output, rea
   t.after(async()=>{pty.killAll();await new Promise<void>(resolve=>server.close(()=>resolve()));rmSync(home,{recursive:true,force:true});});
   await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
   const ports=characterNativeExecution({home,actorId:'user',projectId:'b',workspaces:async()=>[{workspace_id:'w',canonical_path:home,display_name:'fixture',realpath_verified:true}],spawn:(request: Parameters<typeof pty.spawn>[0])=>pty.spawn(request),executable:()=>command,
-    output:async()=>({workspace_id:'w',canonical_path:home,display_name:'fixture',realpath_verified:true})});
+    writable: async () => true });
   const content:CharacterContent={character_id:'c',title:'test',instructions:'',host_tools:null,import_snapshot:{runtime_id:'codex',config_root:home,captured_at:'2026-09-23T00:00:00Z',rules:[{path:join(home,'AGENTS.md'),scope:'global',content:'EXACT_FROZEN_RULE'}],skills:[]}};
   const input={workspace_id:'w',task:'fixture',request_id:'5e74e4c2-b296-476d-b52e-613ce3e1af76'};
   const started=await ports.launch(content, input);assert.equal(started.run.status,'dispatched');
@@ -104,7 +126,7 @@ for (const phase of ["workspace", "final-check"] as const) test(`native Characte
   const ports = characterNativeExecution({ home, actorId: "owner", projectId: "project", executable: () => "/fixture/codex",
     workspaces: async () => { if (phase === "workspace") await barrier(); return [{ workspace_id: "work", canonical_path: home, realpath_verified: true, display_name: "Fixture" }]; },
     spawn: () => { spawned++; return { attached: false, started: true, replay: "" }; },
-    output: async () => ({ workspace_id: "work", canonical_path: home, realpath_verified: true, display_name: "Fixture" }) });
+    writable: async () => true });
   const input = { workspace_id: "work", task: "Use fixed instructions", request_id: "cbd7c047-773a-4382-81c2-8ad37ec691f6" };
   const assert_current = () => { if (!valid) throw new Error("original publication or provider withdrawn"); };
   const pending = ports.launch(content, input, { beforeStart: async () => { assert_current(); if (phase === "final-check") await barrier(); }, assert_current });
@@ -125,7 +147,7 @@ for (const invalidation of ["cancel", "revoke", "role-disabled", "provider"] as 
   const native = characterNativeExecution({ home, actorId: "user", projectId: DEMO_PROJECT_ID, executable: () => "/fixture/codex",
     workspaces: async () => { if (holding) { entered.resolve(); await release.promise; } return [{ workspace_id: "work", canonical_path: home, realpath_verified: true, display_name: "Fixture" }]; },
     spawn: () => { spawns++; return { attached: false, started: true, replay: "" }; },
-    output: async () => ({ workspace_id: "work", canonical_path: home, realpath_verified: true, display_name: "Fixture" }) });
+    writable: async () => true });
   const actionPorts: CharactersActionPorts = { actorId: "user", open: () => ({ service: personal, close: () => {} }),
     imports: { ...native, discover: () => [], previewFile: () => { throw new Error("not used"); }, source: () => { throw new Error("not used"); } } };
   // The Host's last synchronous check before each effect: a revoked caller is refused there.

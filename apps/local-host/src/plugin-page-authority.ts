@@ -2,24 +2,63 @@ import { runRefreshAction } from "./refresh-action.js";
 import { refreshCapability } from "./plugin-refresh.js";
 import { ShellEvents, type RefreshOwner } from "./shell-events.js";
 import type { PageRefreshScope } from "@molis-ai/molis-work-contracts/platform/shell-events";
-import { capturePageTransport, webPageToken } from "./web-sessions.js";
+import { capturePageTransport, pageSessionForbidden, WEB_PAGE_SESSION_HEADER, webPageToken, webSurfaceSession } from "./web-sessions.js";
 import { matchPluginRoute, PLUGIN_MANAGEMENT_OPERATIONS } from "./plugin-route-operations.js";
 import { createHash, randomUUID } from "node:crypto";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { realpathSync } from "node:fs";
 import { readStorageSpace } from "@molis-ai/molis-work-storage";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionReference, isSubjectReader } from "@molis-ai/molis-work-contracts/platform/actions";
 import { stageOpeningView, type PluginImageGenerationDeclaration, type PluginInstanceRecord, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
+import { homeConnectionSlot } from "./plugin-connections-service.js";
 import { pluginActivationOpen, pluginRouteMatcher, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { projectDeletedHooksFor } from "./project-deleted-hooks.js";
 import type { PageActionRequest } from "./plugin-page-actions.js";
 import { installedPageRelease, sameInstalledRelease } from "./installed-stage-identity.js";
 import { pageSurfaceSlotState, type SurfaceSlotSource } from "./surface-slot-state.js";
-import type { RuntimeStageOwner } from "./project-plugin-stages.js";
-import { HOME_PAGE_SESSION_HEADER, HomePageSessionRegistry, type PageOwner, PageOwnerSlots } from "./home-page-authority.js";
+import { projectHomeStageLocation, type RuntimeStageOwner } from "./project-plugin-stages.js";
 export { installedPageRelease };
+
+interface PageOwner {
+  assertCurrent(reader?: IncomingMessage): void;
+  assertCaller(): void;
+  detach(): void;
+}
+
+/** A WebSession or control-credential scope gets its own slots. Direct Host calls share the registry's in-process slots. */
+class PageOwnerSlots {
+  private readonly byCaller = new WeakMap<object, Set<PageOwner>>();
+  constructor(private readonly limit: number) {}
+
+  capture(onEnd: () => void): PageOwner | undefined {
+    const transport = capturePageTransport();
+    const caller = transport?.signal ?? this;
+    const slots = this.byCaller.get(caller) ?? new Set<PageOwner>();
+    if (slots.size >= this.limit) return undefined;
+    const signal = transport?.signal;
+    if (signal?.aborted) throw pageSessionForbidden();
+    const owner: PageOwner = {
+      assertCurrent(reader) {
+        if (signal?.aborted) throw pageSessionForbidden();
+        if (transport) transport.assertCurrent(reader);
+        else if (reader && (webPageToken(reader) || reader.headers[WEB_PAGE_SESSION_HEADER] !== undefined)) throw pageSessionForbidden();
+      },
+      assertCaller() {
+        if (signal?.aborted) throw pageSessionForbidden();
+        if (transport) transport.assertCaller();
+        else if (webSurfaceSession()) throw pageSessionForbidden();
+      },
+      detach() { signal?.removeEventListener("abort", onEnd); slots.delete(owner); },
+    };
+    slots.add(owner);
+    this.byCaller.set(caller, slots);
+    signal?.addEventListener("abort", onEnd, { once: true });
+    return owner;
+  }
+}
 
 type PageRelease = ReturnType<typeof installedPageRelease>;
 
@@ -27,27 +66,27 @@ interface PageSelection {
   readonly install_id: string;
   readonly installation_generation: string;
   readonly project_id: string | null;
-  readonly project_key?: string;
   readonly view_id?: string;
-  /** The exact signed release a stage or position was drawn from; a page of it opens only while that release still runs. */
+  /** The exact installed release a stage or position was drawn from; a page of it opens only while that release still runs. */
   readonly release?: PageRelease;
   readonly objectPresentation?: { surfaces: readonly string[]; permissions: readonly string[] };
   readonly surfaceSlotSource?: SurfaceSlotSource;
-  readonly embedded?: readonly { plugin_id: string; install_id: string; installation_generation: string; assertCurrent(): void }[];
   assertCurrent(): void;
 }
 
-export function installedPageSelection(record: PluginInstanceRecord, project_id: string | null, current: () => PluginInstanceRecord | null | undefined, owner: RuntimeStageOwner): PageSelection {
+export function installedPageSelection(record: PluginInstanceRecord, project_id: string | null, current: () => PluginInstanceRecord | null | undefined, owner: RuntimeStageOwner, side?: { view_id: string; surface: string }): PageSelection {
   const release = installedPageRelease(record);
   const descriptor = owner.view.descriptor;
-  const mount = descriptor.surfaces?.find(surface => surface.surface_id === "workbench" && surface.target_slot_id === "workbench.main" && surface.format === "declarative-html");
+  const selected = side ?? projectHomeStageLocation(owner.entry.manifest, owner.view);
+  const mount = descriptor.surfaces?.find(surface => surface.surface_id === selected?.surface
+    && surface.target_slot_id === (side ? "workbench.side" : "workbench.main") && surface.format === "declarative-html");
   if (!mount || owner.scope !== (project_id === null ? "home" : "project") || !sameInstalledRelease(release, owner.installation)) throw refused();
   owner.assertCurrent();
   const surfaceSlotSource = descriptor.slots.some(slot => slot.accepts_forms?.length) ? {
     contribution_id: descriptor.contribution_id, surface: mount.surface_id, target_slot_id: mount.target_slot_id,
     producer: owner.producer, slots: descriptor.slots, installation: owner.installation,
   } : undefined;
-  return { install_id: release.install_id, installation_generation: release.installation_generation, project_id, release, view_id: stageOpeningView(owner.entry.manifest)?.view_id, surfaceSlotSource, assertCurrent() {
+  return { install_id: release.install_id, installation_generation: release.installation_generation, project_id, release, view_id: selected?.view_id, surfaceSlotSource, assertCurrent() {
     const now = current();
     if (now?.state !== "running" || !sameInstalledRelease(release, now)) throw refused();
     owner.assertCurrent();
@@ -73,7 +112,6 @@ interface PageTextSource {
   readonly id: string;
   readonly manifest: PluginManifest;
   readonly reader: PluginTextReader | null;
-  readonly embedded: boolean;
 }
 /** Words only (surface-composition §14.6): one shown source's bounded keys, never a page, action or form. */
 interface TextGrant {
@@ -94,7 +132,6 @@ interface Page {
   readonly origin_page: string;
   readonly refreshOwner: RefreshOwner & { lifetime: AbortController; generation: string };
   readonly activation: Activation;
-  readonly embedded: readonly Activation[];
   readonly project_id: string | null;
   readonly requests: Set<AbortController>;
   readonly match: ReturnType<typeof pluginRouteMatcher>;
@@ -110,29 +147,15 @@ const homes = new Map<string, PluginPageAuthority>();
 const hostBindings = new WeakMap<PluginPageAuthority, number>();
 const requests = new WeakMap<IncomingMessage, { page: Page; check(): void; pageCurrent(): void; signal: AbortSignal; surfaceSlot: boolean; checkSource(source: unknown): void }>();
 
-/** The list can only come from the same stage selection as the original, actual nested render. */
-function capturedEmbedded(activations: ReadonlySet<Activation>, page: Activation, selection?: PageSelection): Activation[] {
-  return (selection?.embedded ?? []).map(selected => {
-    if (!page.manifest.ui.embedded_plugins?.includes(selected.plugin_id)) throw refused();
-    selected.assertCurrent();
-    const exact = [...activations].find(active => active.manifest.plugin_uuid === selected.plugin_id && active.actor_id === page.actor_id
-      && active.project_id === page.project_id && active.install_id === selected.install_id
-      && active.instance?.installation_generation === selected.installation_generation);
-    if (!exact) throw refused();
-    exact.assertCurrent();
-    return exact;
-  });
-}
-
 function assertTextSource(activation: Activation, connected: ReadonlySet<Activation>) {
   if (!connected.has(activation) || (activation.instance && !pluginActivationOpen(activation.instance))) throw refused();
   activation.assertCurrent();
 }
 
 function pageTextSources(id: string, page: Page): PageTextSource[] {
-  return [page.activation, ...page.embedded].map((activation, index) => ({
-    id, manifest: activation.manifest, reader: activation.instance ? pluginTextReader(activation.instance) : null, embedded: index > 0,
-  }));
+  return [{
+    id, manifest: page.activation.manifest, reader: page.activation.instance ? pluginTextReader(page.activation.instance) : null,
+  }];
 }
 
 
@@ -175,7 +198,6 @@ export class PluginPageAuthority {
   private readonly pages = new Map<string, Page>();
   private readonly texts = new Map<string, TextGrant>();
   private readonly slots = new PageOwnerSlots(OPEN_LIMIT);
-  readonly homePages = new HomePageSessionRegistry();
   constructor(private readonly storageScope: string = randomUUID(), private readonly teamDrafts = false) {}
 
   private bindOwner(activation: Activation) {
@@ -190,10 +212,10 @@ export class PluginPageAuthority {
   }
 
   refreshOwner(plugin: string, partition: string | null) {
-    for (const [activation, owner] of this.owners) {
-      if (owner.partition_id === partition && owner.plugin_uuid === plugin && owner.current()) return { owner, manifest: activation.manifest };
-    }
-    return undefined;
+    const matches = [...this.owners].filter(([, owner]) => owner.partition_id === partition && owner.plugin_uuid === plugin && owner.current());
+    if (matches.length !== 1) return undefined;
+    const [activation, owner] = matches[0]!;
+    return { owner, manifest: activation.manifest };
   }
 
   revokeRefresh(plugin: string, partition: string | null): void {
@@ -220,12 +242,12 @@ export class PluginPageAuthority {
 
   open(pluginId: string, projectId: string | null, actorId: string, assertScope?: AssertPageScope, selected?: PageSelection, requestedViewId?: string): { page_id: string; storage_scope: string; realtime?: true; team_drafts?: true; refresh: PageRefreshScope } {
     const candidates = [...this.activations].filter(item => item.manifest.plugin_uuid === pluginId && item.actor_id === actorId);
-    const activation = selected ? candidates.find(item => item.install_id === selected.install_id && item.project_id === selected.project_id
+    const matches = selected ? candidates.filter(item => item.install_id === selected.install_id && item.project_id === selected.project_id
       && item.instance?.installation_generation === selected.installation_generation
       && (!selected.release || sameInstalledRelease(selected.release, item.release)))
-      : candidates.find(item => item.project_id === null && item.resolveFiles)
-        ?? candidates.find(item => item.project_id === projectId) ?? candidates.find(item => item.project_id === null);
-    if (!activation || activation.manifest.plugin_uuid !== pluginId || activation.actor_id !== actorId) throw refused();
+      : candidates.filter(item => item.project_id === projectId || item.project_id === null);
+    if (matches.length !== 1) throw refused();
+    const activation = matches[0]!;
     selected?.assertCurrent();
     activation.assertCurrent();
     const manifest = activation.manifest, views = manifest.ui.views ?? [];
@@ -235,15 +257,14 @@ export class PluginPageAuthority {
       : boundView ? undefined : stageOpeningView(manifest) ?? (views.length === 1 ? views[0] : undefined);
     if (requestedViewId !== undefined && view?.view_id !== requestedViewId) throw refused();
     const action = view?.refresh?.action && manifest.actions?.find(item => item.capability_id === view.refresh!.action);
-    const embedded = capturedEmbedded(this.activations, activation, selected);
     const id = randomUUID(), origin_page = randomUUID();
     const match = pluginRouteMatcher(activation.manifest);
     const owner = this.slots.capture(() => this.close(id));
     if (!owner) throw new ActionError("actions.unavailable", "打开的插件页面过多，请关闭不用的页面");
     const refreshOwner = this.owners.get(activation)!;
-    this.pages.set(id, { origin_page, refreshOwner, activation, embedded, project_id: projectId, requests: new Set(), owner, match, assertScope, selection: selected });
-    return { page_id: id, ...(this.teamDrafts && projectId && manifest.realtime?.rooms === true ? {realtime: true as const} : {}), ...(this.teamDrafts ? {team_drafts: true as const} : {}), refresh: { origin_page, activation: refreshOwner.generation, partition_id: activation.project_id, embedded: embedded.map(item => item.manifest.plugin_uuid),
-      ...(view ? { view: { view_id: view.view_id, refresh: view.refresh, ...(action ? { action: { capability_id: action.capability_id, version: action.version } } : {}) } } : {}) }, storage_scope: `${this.storageScope}:${activation.install_id}:${activation.project_id ?? "home"}` };
+    this.pages.set(id, { origin_page, refreshOwner, activation, project_id: projectId, requests: new Set(), owner, match, assertScope, selection: selected });
+    return { page_id: id, ...(this.teamDrafts && projectId && manifest.realtime?.rooms === true ? {realtime: true as const} : {}), ...(this.teamDrafts ? {team_drafts: true as const} : {}), refresh: { origin_page, activation: refreshOwner.generation, partition_id: activation.project_id,
+      ...(view ? { view: { view_id: view.view_id, refresh: view.refresh, ...(action ? { action: { capability_id: action.capability_id } } : {}) } } : {}) }, storage_scope: `${this.storageScope}:${activation.install_id}:${activation.project_id ?? "home"}` };
   }
 
   /** Ends the page and its requests, for `reason`: a withdrawal unless the caller says the person left it (`left`). */
@@ -298,7 +319,7 @@ export class PluginPageAuthority {
     };
     const beforeEffect = async () => { check(); await page.assertScope?.(); check(); };
     try {
-      const own = page.activation.manifest.actions?.find(item => item.capability_id === action.reference?.capability_id && item.version === action.reference?.version);
+      const own = page.activation.manifest.actions?.find(item => item.capability_id === action.reference?.capability_id);
       if (!own || !page.activation.invoke) throw refused();
       for (const permission of own.action.permissions) page.activation.assertCurrent(permission);
       await beforeEffect();
@@ -310,7 +331,6 @@ export class PluginPageAuthority {
   clearProject(projectId: string): void {
     for (const [id, page] of this.pages) if (page.project_id === projectId) this.close(id);
     for (const [id, grant] of this.texts) if (grant.project_id === projectId) this.closeText(id);
-    this.homePages.clearProject(projectId);
   }
 
   /**
@@ -370,7 +390,6 @@ export class PluginPageAuthority {
         if (this.pages.get(id) !== page || page.closing) throw refused();
         page.owner.assertCurrent(request); page.selection?.assertCurrent();
         assertTextSource(page.activation, this.activations);
-        for (const embedded of page.embedded) assertTextSource(embedded, this.activations);
       }
     };
     check();
@@ -396,18 +415,21 @@ export class PluginPageAuthority {
   }
 
   /** The shared transport guard calls this before any route, including management and static resources. */
-  async bind(request: IncomingMessage, url: URL, response?: ServerResponse): Promise<(() => void) | undefined> {
+  async bind(request: IncomingMessage, url: URL, response?: ServerResponse, rootProjectId?: string): Promise<(() => void) | undefined> {
     const contextual = request.headers["x-molis-context-page"], id = contextual ?? request.headers["x-molis-plugin-page"];
-    if (request.headers[HOME_PAGE_SESSION_HEADER] !== undefined) {
-      if (id !== undefined) throw refused();
-      return this.homePages.bind(request, url, response);
-    }
     if (id === undefined) return;
     const page = typeof id === "string" ? this.pages.get(id) : undefined;
     if (!page || page.closing) throw refused();
     page.owner.assertCurrent(request);
-    const prefix = page.project_id === null ? "" : `/projects/${encodeURIComponent(page.project_id)}`;
-    if (!url.pathname.startsWith(`${prefix}/api/`)) throw refused();
+    const prefix = page.project_id === null || (rootProjectId !== undefined && page.project_id === rootProjectId)
+      ? ""
+      : `/projects/${encodeURIComponent(page.project_id)}`;
+    const isApi = url.pathname.startsWith(`${prefix}/api/`);
+    const isArtifactFrameBlockPath = !isApi && contextual === undefined && Boolean(page.project_id)
+      && request.method === "GET"
+      && request.headers["x-molis-work-fragment"] === "frame-block"
+      && url.pathname.startsWith(`${prefix}/artifacts/`);
+    if (!isApi && !isArtifactFrameBlockPath) throw refused();
     const pathname = url.pathname.slice(prefix.length);
     const ownPrefix = `/api/plugins/${page.activation.manifest.plugin_uuid}/`;
     const operation = pathname.startsWith(ownPrefix) ? pathname.slice(ownPrefix.length) : null;
@@ -416,13 +438,24 @@ export class PluginPageAuthority {
     if (pathname === "/api/events" || (pathname.endsWith("/invalidate") && pathname.startsWith("/api/plugins/") && !invalidate)) throw refused();
     // A toolbar callback never uses a route (the gate below lets it only its own owner choices), so its path is not matched. For any other
     // request, bad percent-encoding is answered by `matchPluginRoute`: 400 for this plugin's declared shape, otherwise no route and the gate refuses it.
-    const route = contextual === undefined ? matchPluginRoute(page.match, page.activation.manifest.plugin_uuid, request.method ?? "GET", pathname) : null;
+    const route = contextual === undefined && isApi ? matchPluginRoute(page.match, page.activation.manifest.plugin_uuid, request.method ?? "GET", pathname) : null;
     const directory = request.method === "POST" && pathname === "/api/host/directory-grants";
     const action = Boolean(page.activation.invoke) && request.method === "POST" && pathname === "/api/host/plugin-page-actions";
     const files = request.method === "POST" && pathname === "/api/host/plugin-page-files" && page.activation.resolveFiles;
     const realtime = this.teamDrafts && page.project_id && page.activation.manifest.realtime?.rooms === true
       && (request.method === 'GET' || request.method === 'POST') && pathname === '/api/host/plugin-realtime';
     const checkOnly = request.method === "POST" && pathname === "/api/host/plugin-page-check";
+    const artifactReadPermission = page.activation.manifest.permissions?.find(
+      item => item.permission === "artifacts:read" || item.permission === "artifact:read",
+    )?.permission;
+    const artifactVersions = request.method === "GET" && pathname === "/api/artifacts/versions" && Boolean(artifactReadPermission);
+    const artifactFrameBlock = isArtifactFrameBlockPath
+      && pathname.startsWith("/artifacts/versions/") && isUuid(pathname.slice("/artifacts/versions/".length))
+      && Boolean(artifactReadPermission);
+    const stageFrameBlock = contextual === undefined && Boolean(page.project_id) && request.method === "GET"
+      && /^\/api\/stage\/[a-z0-9][a-z0-9.-]*\/objects\/[^/]+$/u.test(pathname)
+      && url.searchParams.getAll("surface").length === 1
+      && url.searchParams.get("surface") === "frame-block";
     // An isolated page's related Assistant works are the action `assistant.works.related` now (PG-057), through the page's action gateway.
     const objectRead = request.method === "POST" && pathname === "/api/placement/describe";
     // Only the trusted toolbar adds this header to a bound callback. The child fetch bridge drops it, and a page's
@@ -436,10 +469,7 @@ export class PluginPageAuthority {
     const slotChoice = contextual !== undefined && request.headers["x-molis-plugin-page"] === undefined
       && request.method === "POST"
       && (pathname === "/api/host/plugin-page-connection" || (Boolean(page.project_id) && pathname === "/api/host/plugin-page-slot"));
-    // The platform's reads area on a task (task-grants-platform-area.md §2.3): the same fence as the account picker.
-    const taskGrantsChoice = contextual !== undefined && request.headers["x-molis-plugin-page"] === undefined
-      && Boolean(page.project_id) && request.method === "POST" && pathname === "/api/host/plugin-page-task-grants";
-    // The platform's install sheet (S-package-install-sheet): the page only handed the shell a signed package, so any page of a project may have one.
+    // The platform's install sheet (S-package-install-sheet): the page only handed the shell a package, so any page of a project may have one.
     const installChoice = contextual !== undefined && request.headers["x-molis-plugin-page"] === undefined
       && Boolean(page.project_id) && request.method === "POST" && pathname === "/api/host/plugin-page-install";
     const surfaceSlot = contextual !== undefined && request.headers["x-molis-plugin-page"] === undefined
@@ -447,8 +477,8 @@ export class PluginPageAuthority {
     const reviewChoice = contextual !== undefined && request.headers["x-molis-plugin-page"] === undefined && Boolean(page.project_id)
       && (request.method === "GET" && ["/api/agent/reviews", "/api/agent/reviews/recovery", "/api/agent/reviews/permission"].includes(pathname)
         || request.method === "POST" && ["/api/agent/reviews/decide", "/api/agent/reviews/recovery", "/api/agent/reviews/permission"].includes(pathname));
-    if (contextual !== undefined ? !contextChoice && !draftChoice && !workspaceChoice && !reviewChoice && !slotChoice && !taskGrantsChoice && !installChoice && !surfaceSlot : !realtime && !route && !invalidate && !directory && !action && !files && !checkOnly && !objectRead) throw refused();
-    const permission = directory ? "directory:read" : workspaceChoice ? "workspace:read" : route?.permission ?? undefined;
+    if (contextual !== undefined ? !contextChoice && !draftChoice && !workspaceChoice && !reviewChoice && !slotChoice && !installChoice && !surfaceSlot : !realtime && !route && !invalidate && !directory && !action && !files && !checkOnly && !objectRead && !artifactVersions && !artifactFrameBlock && !stageFrameBlock) throw refused();
+    const permission = directory ? "directory:read" : workspaceChoice ? "workspace:read" : (artifactVersions || artifactFrameBlock) ? artifactReadPermission : route?.permission ?? undefined;
     const controller = new AbortController();
     const pageCurrent = () => {
       if (this.pages.get(id as string) !== page || page.closing || !this.activations.has(page.activation)) throw refused();
@@ -460,11 +490,7 @@ export class PluginPageAuthority {
     const checkSource = (source: unknown) => {
       check();
       if (!page.refreshOwner.current()) throw refused();
-      if (source === undefined || source === page.activation.manifest.plugin_uuid) return;
-      const embedded = page.embedded.find(item => item.manifest.plugin_uuid === source);
-      if (!embedded || embedded.project_id !== page.activation.project_id) throw refused();
-      page.selection?.embedded?.find(item => item.plugin_id === source)?.assertCurrent();
-      assertTextSource(embedded, this.activations);
+      if (source !== undefined && source !== page.activation.manifest.plugin_uuid) throw refused();
     };
     requests.set(request, { page, check, pageCurrent, checkSource, signal: controller.signal, surfaceSlot });
     const release = () => {
@@ -481,12 +507,14 @@ export function pluginPageRequest(request: IncomingMessage) {
   const authority = requests.get(request);
   if (!authority) return undefined;
   authority.check();
-  return { actor_id: authority.page.activation.actor_id, install_id: authority.page.activation.install_id, origin_page: authority.page.origin_page, partition_id: authority.page.activation.project_id, plugin_id: authority.page.activation.manifest.plugin_uuid, project_key: authority.page.selection?.project_key, project_id: authority.page.project_id,
+  return { actor_id: authority.page.activation.actor_id, install_id: authority.page.activation.install_id,
+    origin_page: authority.page.origin_page, partition_id: authority.page.activation.project_id,
+    plugin_id: authority.page.activation.manifest.plugin_uuid, project_id: authority.page.project_id,
     refreshOwner: authority.page.refreshOwner,
     checkRefresh: authority.checkSource,
     signal: authority.signal, assertCurrent: authority.check,
     async beforeEffect() { await authority.page.assertScope?.(); authority.check(); },
-    /** The signed activation routing uses, even when a Home page is drawn inside a project. */
+    /** The installed activation routing uses, even when a Home page is drawn inside a project. */
     installedRoute() {
       authority.check();
       const { activation } = authority.page;
@@ -511,19 +539,15 @@ export function pluginPageRequest(request: IncomingMessage) {
       for (const permission of declaration.permissions) authority.page.activation.assertCurrent(permission);
       authority.check();
     },
-    connectionSlot(slotId: string) {
+    async connectionSlot(slotId: string, home: string | undefined) {
       authority.check();
-      const slot = authority.page.activation.manifest.connections?.slots?.find(item => item.slot_id === slotId && item.binding === "per_record");
-      if (!slot) throw refused();
       // Granted, not only declared (§13.5 C2): an installation the person has not given `connections:use` has no account to choose.
       authority.page.activation.assertCurrent(PLUGIN_CONNECTIONS_PERMISSION);
-      return { install_id: authority.page.activation.install_id, plugin_id: authority.page.activation.manifest.plugin_uuid, slot };
-    },
-    /** The installation whose tasks this page's reads area is on: the page's own, never one the request names. */
-    taskGrantsInstall() {
+      const slot = await homeConnectionSlot(home, authority.page.activation.manifest.connections, slotId);
+      if (slot?.binding !== "per_record") throw refused();
       authority.check();
-      if (!authority.page.project_id) throw refused();
-      return authority.page.activation.install_id;
+      authority.page.activation.assertCurrent(PLUGIN_CONNECTIONS_PERMISSION);
+      return { install_id: authority.page.activation.install_id, plugin_id: authority.page.activation.manifest.plugin_uuid, slot };
     },
     /** The page's installation for a connection card (§13.5 C2): who it is comes from the page; `granted` asks this installation's grant now. */
     connectionInstallation() {

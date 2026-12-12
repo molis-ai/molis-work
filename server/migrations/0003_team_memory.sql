@@ -8,4 +8,4 @@ CREATE TABLE team_memory (
   revision INTEGER NOT NULL,
   PRIMARY KEY (space, id)
 );
-CREATE INDEX ix_team_memory_revision ON team_memory(space, revision);
+CREATE UNIQUE INDEX uq_team_memory_revision ON team_memory(space, revision);

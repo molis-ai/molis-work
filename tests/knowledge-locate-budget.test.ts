@@ -1,16 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { KnowledgeService, knowledgeLocateData, locateSections, type KnowledgeLocateDraftInput } from "@molis-ai/molis-work-service-knowledge";
+import { KnowledgeService, knowledgeLocateData, locateSections, type KnowledgeLocateDraftInput, openKnowledgeCards, KNOWLEDGE_HOME_TABLES } from "@molis-ai/molis-work-service-knowledge";
 import { knowledgeActions, type KnowledgeOutline, type KnowledgeSection } from "@molis-ai/molis-work-contracts/services/knowledge";
-import * as modelPrompts from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { ActionError, defineSubjectContextAction } from "@molis-ai/molis-work-contracts/platform/actions";
-import { openKnowledgeCards } from "@molis-ai/molis-work-storage";
+import { registerHomeTables } from "@molis-ai/molis-work-storage";
 import { person, referenceOwners } from "./fixtures/reference-owners.js";
 
-// T-132: the section trees `knowledge.locate` shows the model go after the instruction as data, and the Host's text model port takes
-// at most 180,000 characters (code points) of data (`MODEL_DATA_MAX_CHARS`, apps/local-host/src/host-complete-text.ts). At their
-// limits five trees outgrow that, and the port refused the whole call. Whole sections go in while they fit; the rest are counted.
+// The card tables in home.db as the Host's list registers them (apps/local-host/src/home-stores.ts); this test opens no Host.
+registerHomeTables(KNOWLEDGE_HOME_TABLES);
+
+// An explicit caller budget includes the fenced question, complete headings and complete notes.
 const DATA_CHARS = 180_000;
 const chars = (text: string) => [...text].length;
 
@@ -19,9 +19,9 @@ function tree(id: string, count: number, title: (index: number) => string, summa
     start: index * 100, line: index * 3 + 1, length: 100, summary: summary(index) }));
   return { subject: { kind: "page", id }, revision: `${id}@1`, title: `资料 ${id}`, length: count * 100, owner_truncated: false, sections };
 }
-async function locate(trees: KnowledgeOutline[], question = "库房着火第一步做什么？") {
+async function locate(trees: KnowledgeOutline[], question = "库房着火第一步做什么？", budget: { max_data_chars?: number } = { max_data_chars: DATA_CHARS }) {
   const shown: KnowledgeLocateDraftInput[] = [];
-  const found = await locateSections({ question, subjects: trees.map(item => item.subject) },
+  const found = await locateSections({ question, subjects: trees.map(item => item.subject), ...budget },
     async subject => trees.find(item => item.subject.id === subject.id)!, async input => { shown.push(input); return { sections: [] }; });
   assert.equal(shown.length, 1);
   return { found, shown: shown[0]!, data: knowledgeLocateData(shown[0]!, "0".repeat(16)) };
@@ -30,12 +30,16 @@ async function locate(trees: KnowledgeOutline[], question = "库房着火第一�
 const cost = (input: KnowledgeLocateDraftInput, piece: number, section: KnowledgeSection) =>
   chars(JSON.stringify({ anchor: section.anchor, title: section.title, level: section.level, summary: section.summary })) + (input.pieces[piece - 1]!.sections.length ? 1 : 0);
 
-test("RAC-2496 five trees at their limits go to the model as whole sections that fit the port's data, and the rest are counted", async () => {
+test("SLIM-20-L1q knowledge sends all five trees unless this caller supplies a budget; omitted then counts each remaining section", async () => {
   // Five pieces of 300 sections, each heading 60 characters and each note 200: over 460,000 characters of data. Organizing writes notes
   // for at most 60 sections a piece today (about 233,000 then); locate does not rely on that.
   const trees = ["p1", "p2", "p3", "p4", "p5"].map(id => tree(id, 300, index => `${id} 第${index + 1}节`.padEnd(60, "标"), index => `摘要 ${id}/${index + 1} `.padEnd(200, "述")));
   const { found, shown, data } = await locate(trees);
   assert.ok(chars(data) <= DATA_CHARS, `the data is ${chars(data)} characters, more than the port takes`);
+  const full = await locate(trees, "q", {});
+  assert.ok(chars(full.data) > DATA_CHARS);
+  assert.deepEqual(full.shown.pieces.map(piece => piece.sections.length), [300, 300, 300, 300, 300]);
+  assert.equal(full.found.omitted, 0);
   let given = 0;
   for (const [index, piece] of shown.pieces.entries()) {
     const sections = trees[index]!.sections;
@@ -61,13 +65,13 @@ test("RAC-2497 the data is measured in characters, so text of two-unit character
   assert.equal(found.omitted, 0);
 });
 
-test("RAC-2498 omitted is always given: zero when everything fits, and sections past a tree's first 300 are counted", async () => {
+test("RAC-2498 all sections that fit reach the model, including those beyond a tree's first 300", async () => {
   const small = await locate([tree("p1", 3, index => `节 ${index + 1}`, () => "一句摘要")]);
   assert.equal(small.found.omitted, 0);
   assert.deepEqual(small.found.sections, []);
   const long = await locate([tree("p1", 310, index => `节 ${index + 1}`, () => null), tree("p2", 2, index => `节 ${index + 1}`, () => null)]);
-  assert.deepEqual(long.shown.pieces.map(piece => piece.sections.length), [300, 2]);
-  assert.equal(long.found.omitted, 10, "the ten sections the model never saw are counted");
+  assert.deepEqual(long.shown.pieces.map(piece => piece.sections.length), [310, 2]);
+  assert.equal(long.found.omitted, 0, "every section including the last ten reached the model");
   // The first piece does not take the room the others need: sections go in by turns, every piece shows its first ones.
   const huge = await locate(["p1", "p2", "p3", "p4", "p5"].map(id => tree(id, 300, () => "长".repeat(120), () => "述".repeat(200))));
   for (const piece of huge.shown.pieces) assert.ok(piece.sections.length > 0, `${piece.title} shows at least its first section`);
@@ -75,21 +79,30 @@ test("RAC-2498 omitted is always given: zero when everything fits, and sections 
   assert.ok(Math.max(...counts) - Math.min(...counts) <= 1, `sections go in by turns: ${counts.join(", ")}`);
 });
 
+test("SLIM-20-L1j knowledge.locate reads every named tree and returns every selected section", async () => {
+  const trees = Array.from({ length: 11 }, (_, i) => tree(`p${i}`, 1, () => "section", () => "summary"));
+  const subjects = trees.map(one => one.subject);
+  assert.doesNotThrow(() => assertActionInput(knowledgeActions.locate.action.input_schema, { question: "q", subjects }));
+  const found = await locateSections({ question: "q", subjects }, async subject => trees.find(one => one.subject.id === subject.id)!,
+    async ({ pieces }) => ({ sections: pieces.map(one => ({ piece: one.piece, anchor: one.sections[0]!.anchor, reason: one.title })) }));
+  assert.deepEqual(found.sections.map(one => one.subject), subjects);
+  assert.equal(found.omitted, 0);
+});
+
 test("RAC-2499 knowledge.locate@1 answers with omitted, and its output schema refuses an answer without it", async () => {
-  assert.equal(knowledgeActions.locate.version, 1, "N26: the reset keeps the current output contract at version 1");
-  assert.equal(modelPrompts.MODEL_DATA_MAX_CHARS, DATA_CHARS, "locate measures against the port's own data bound");
+  assert.equal(knowledgeActions.locate.capability_id, "knowledge.locate");
   const schema = knowledgeActions.locate.action.output_schema!;
   const { found } = await locate([tree("p1", 2, index => `节 ${index + 1}`, () => "一句摘要")]);
   assert.doesNotThrow(() => assertActionInput(schema, found));
   const { omitted: _omitted, ...older } = found;
   assert.throws(() => assertActionInput(schema, older), (error: unknown) => error instanceof ActionError && error.code === "actions.input_invalid", "an answer without omitted is not the current contract");
-  assert.throws(() => assertActionInput(schema, { ...found, omitted: -1 }));
+  assert.throws(() => assertActionInput(schema, { ...found, omitted: -1 }), { code: "actions.input_invalid" });
 });
 
 /** A half of a two-unit character whose other half is missing: what a cut in the middle of one leaves behind (as in tests/contextual-draft.test.ts). */
 const LONE_HALF = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u;
 
-test("RAC-2445: the tree title and the section title shown to the locator are cut between whole characters", async () => {
+test("RAC-2445: the tree title and the section title shown to the locator keep their complete characters", async () => {
   // TITLE_CHARS is 120 and one 🙂 is two UTF-16 units: a title of 119 x's plus 🙂 cuts at unit 120, in the middle of 🙂. Without the trim the
   // model reads a lone high half (written in the JSON as \ud83d); with it, the title is 119 whole x's.
   const title = `${"x".repeat(119)}🙂`;
@@ -97,25 +110,19 @@ test("RAC-2445: the tree title and the section title shown to the locator are cu
   outline.title = title;
   const { shown } = await locate([outline]);
   const piece = shown.pieces[0]!;
-  assert.equal(piece.title, "x".repeat(119), "the tree title keeps 119 whole characters and drops the half of 🙂");
-  assert.equal(piece.sections[0]!.title, "x".repeat(119), "the section title keeps 119 whole characters and drops the half of 🙂");
   for (const shownTitle of [piece.title, piece.sections[0]!.title]) {
-    assert.equal([...shownTitle].length, 119, "119 characters");
+    assert.equal(shownTitle, title, "the full heading reaches the model");
     assert.equal(LONE_HALF.test(shownTitle), false, "no half of a character");
   }
 });
 
-// BL-981: a reason keeps its budget of 200 UTF-16 units, and the cut falls between whole characters. 199 x's plus 🙂 is 201 units;
-// a plain cut at 200 kept the high half of 🙂 (\ud83d) at the end. Now the reason is the 199 x's.
-const REASON_UNITS = 200;
 const OVER_BY_HALF = `${"x".repeat(199)}🙂`;
 const assertWholeReason = (reason: string, what: string) => {
-  assert.equal(reason, "x".repeat(199), `${what}: the 199 whole characters, without the half of 🙂`);
-  assert.ok(reason.length <= REASON_UNITS, `${what}: within the 200-unit budget`);
+  assert.equal(reason, OVER_BY_HALF, `${what}: the full reason reaches the caller`);
   assert.equal(LONE_HALF.test(reason), false, `${what}: no half of a character`);
 };
 
-test("BL-981: why a piece could not be read and why the model chose a section are cut between whole characters", async () => {
+test("BL-981: why a piece could not be read and why the model chose a section keep their complete characters", async () => {
   const fine = tree("p1", 1, () => "节", () => "摘要");
   const found = await locateSections({ question: "库房着火第一步做什么？", subjects: [{ kind: "page", id: "gone" }, fine.subject] },
     async subject => { if (subject.id === "gone") throw new Error(OVER_BY_HALF); return fine; },
@@ -129,13 +136,13 @@ test("BL-981: why a piece could not be read and why the model chose a section ar
   assert.deepEqual([within.unread[0]!.reason, within.sections[0]!.reason], [exact, exact]);
 });
 
-test("BL-981: knowledge.grep names a piece its owner refused with the owner's reason cut between whole characters", async t => {
+test("BL-981: knowledge.grep names a piece its owner refused with the owner's reason with all characters intact", async t => {
   const f = await referenceOwners(t);
   const cards = openKnowledgeCards({ homeDirectory: f.home });
   t.after(() => cards.close());
   const knowledge = new KnowledgeService({ search: (access, input) => f.search.query(access, input), cards });
   // An owner whose reader refuses with a long reason: 199 x's plus 🙂.
-  const reader = defineSubjectContextAction("notes.subject.read", 1, "note", "笔记", ["pages:read"]);
+  const reader = defineSubjectContextAction("notes.subject.read", "note", "笔记", ["pages:read"]);
   f.actions.registerProvider({ provider: { provider_id: "notes", plugin_id: "notes", title: "Notes", kind: "plugin", project_id: "a" }, definitions: [reader],
     handlers: [{ ...reader, handle: () => { throw new ActionError("notes.locked", OVER_BY_HALF); } }] });
   const caller = { ...person("a"), audience: "agent" as const, actor_id: "agent:assistant" };

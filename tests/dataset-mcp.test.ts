@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -19,22 +20,25 @@ test("W5-01-DATASET-02: Dataset standard MCP preserves tables and publications a
   const home = await mkdtemp(join(tmpdir(), "dataset-mcp-"));
   let host: MolisWorkLocalHost | undefined, web: TestHostServer | undefined;
   const start = async () => {
+    let withCatalog!: Parameters<typeof projectActionAvailability>[0];
     host = new MolisWorkLocalHost({ homeDirectory: home, actionAvailability: projectActionAvailability((options, operation) => withCatalog(options, operation), home),
-      completeText: async () => "MCP 列名" });
-    const withCatalog = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
+      completeText: async () => JSON.stringify({ name: "MCP 列名" }) });
+    withCatalog = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
     web = await serveTestHost(null, { home, host });
   };
   const stop = async () => { await web?.close(); await host?.close(); web = undefined; host = undefined; };
   t.after(async () => { await stop(); await rm(home, { recursive: true, force: true }); });
   await start();
-  const a = await web!.createProject("MCP Dataset a", ["dataset"]), b = await web!.createProject("MCP Dataset b", ["dataset"]);
+  const a = await web!.createProject("MCP Dataset a", [builtinPluginUuid("dataset")]), b = await web!.createProject("MCP Dataset b", [builtinPluginUuid("dataset")]);
 
   // What each tool may do is what the person granted it: the writers every Dataset action, the reader the ones that only read.
   const datasetViews = async (clientId: string, projectId: string) => (await web!.inspect(clientId, projectId)).filter(view => view.capability_id.startsWith("dataset."));
   const readsOnly = (view: ActionView) => view.action.permissions.every(permission => permission === "dataset:read");
   await web!.grant("writer", a.project_id, await datasetViews("writer", a.project_id));
   await web!.grant("second-writer", a.project_id, await datasetViews("second-writer", a.project_id));
-  await web!.grant("reader", a.project_id, (await datasetViews("reader", a.project_id)).filter(readsOnly));
+  const readerViews = await datasetViews("reader", a.project_id);
+  await web!.grant("reader", a.project_id, readerViews.filter(readsOnly));
+  await web!.revoke("reader", a.project_id, readerViews.filter(view => !readsOnly(view)));
   await web!.grant("other", b.project_id, await datasetViews("other", b.project_id));
 
   type Tool = ReturnType<typeof createActionMcpPorts>;
@@ -42,7 +46,7 @@ test("W5-01-DATASET-02: Dataset standard MCP preserves tables and publications a
     service: new LocalActionGatewayClient({ url: web!.origin, homeDirectory: home, clientId, projectId, controlToken: web!.controlToken }),
     context: () => ({ actor_id: clientId, project_id: projectId, audience: "mcp", principal: { kind: "mcp_client", client_id: clientId }, permissions: [] }) });
   // W4-6-07 RAC-633-MIG-01 N26: the reset keeps every current tool at version 1.
-  const tool = (name: string) => `dataset.${name}__v1`;
+  const tool = (name: string) => `dataset.${name}`;
   const answer = async (client: Tool, name: string, args: Record<string, unknown>) =>
     (await handleMcpMessage({ id: 1, method: "tools/call", params: { name: tool(name), arguments: args } }, client))!.result as { isError: boolean; content: Array<{ text: string }>; structuredContent?: unknown };
   const call = async (client: Tool, name: string, args: Record<string, unknown> = {}): Promise<any> => {
@@ -104,10 +108,10 @@ test("W5-01-DATASET-02: Dataset standard MCP preserves tables and publications a
   const project = new LocalProjectDatabase(a.database_path);
   try {
     const library = openProjectVersionStores(project);
-    const artifact = library.artifacts.query.getArtifactVersion(a.project_id, recovered.artifact)!;
+    const artifact = library.artifacts.query.getArtifactVersion(a.project_id, { version_uuid: recovered.artifact.version_uuid })!;
     assert.equal((artifact.payload as { title: string }).title, "发布后继续编辑");
     assert.deepEqual((artifact.payload as { rows: unknown[] }).rows, datasetContent(original).rows);
-    assert.equal(library.artifacts.query.getArtifactVersion(a.project_id, { artifact_id: recovered.artifact.artifact_id, version: 2 }), null);
+    assert.deepEqual(library.artifacts.query.listArtifactVersions(a.project_id, recovered.artifact.artifact_id), [artifact]);
   } finally { project.close(); }
   const store = openDatasetStore(home, a.project_id);
   try { assert.deepEqual(store.get(dataset.id), recovered.dataset); } finally { store.close(); }

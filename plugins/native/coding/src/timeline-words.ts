@@ -31,9 +31,10 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
     "command-stop": kind("command-stop", "terminal"),
     "await-commands": kind("await-commands", "clock", ""),
     "session-send": kind("session-send", "share"),
-    // The runtime names these two activities in Chinese; the names are data, the words come from the keys.
-    "上下文整理": kind("compact", "clock"),
-    "工具调用纠正": kind("correct", "circle-alert"),
+    // The Host's own activities, by the ids it gives them; the words come from the keys.
+    compaction: kind("compact", "clock"),
+    "tool-call-repair": kind("correct", "circle-alert"),
+    "continue-writing": kind("continue", "sparkles", ""),
     "sleep-wait": kind("sleep", "clock"),
     "model-switch": kind("model-switch", "sparkles"),
   };
@@ -50,9 +51,8 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
   const tally = (entry: ReturnType<typeof kind>, count: number) => entry.tally === "" ? entry.verb
     : readText(`coding.call.${entry.key}.count`, { count, name: entry.verb });
   const failure = (key: string) => [(`coding.failure.${key}`), (`coding.failure.${key}.hint`)] as const;
+  // 兜底（决定 90）：运行时的失败原因只有文字时，按它自己的错误码归类；结果只决定给哪条说明，不做别的决定。
   const FAILURES: Array<[RegExp, string, string]> = ([
-    // The Host refused before sending (a Character disabled, a grant withdrawn): nothing reached the model.
-    [/EFFECT_NOT_AUTHORIZED/, "not-authorized"],
     // The model went silent or the connection dropped mid-answer: not a settings problem, and what was done is kept.
     [/MODEL_NETWORK_FAILED.*(timeout|went quiet)/i, "quiet"],
     [/MODEL_NETWORK_FAILED.*(terminated|reset|hang up)/i, "dropped"],
@@ -65,10 +65,11 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
     [/MODEL_HTTP_ERROR|MODEL_NOT_FOUND|MODEL_PROTOCOL_UNSUPPORTED|MODEL_PARAM_UNSUPPORTED/i, "provider"],
     [/MODEL_CONTEXT_OVERFLOW|MODEL_REQUEST_TOO_LARGE|CONTEXT_BUDGET_EXCEEDED/i, "context"],
     [/CONTEXT_COMPACTION_INVALID/i, "compaction"],
-    // What the Home is handling at once has filled the pool: not this round's own limit. The runtime gives it its own
-    // code; its other size limits stay RESOURCE_LIMIT_EXCEEDED and read as "budget".
+    // What the Home is handling at once has filled the pool: not this round's own limit. The runtime gives it its own code.
     [/RESOURCE_CAPACITY_FULL/i, "room"],
-    [/AGENT_BUDGET_EXCEEDED|MODEL_BUDGET_EXCEEDED|RESOURCE_LIMIT_EXCEEDED/i, "budget"],
+    // One piece too large, too many staged at once, one import too big: a new round does not get past it, splitting does.
+    [/RESOURCE_LIMIT_EXCEEDED/i, "too-large"],
+    [/AGENT_BUDGET_EXCEEDED|MODEL_BUDGET_EXCEEDED/i, "budget"],
     [/too many tool turns/i, "turns"],
     [/MODEL_RESPONSE_INVALID|MODEL_STRUCTURED_INVALID|MODEL_TOOL_NOT_DECLARED/i, "response"],
     [/MODEL_REFUSED/i, "refused"],
@@ -78,8 +79,7 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
    * What a runtime refusal on one tool call means, in words, above its raw output. Only codes whose meaning is fixed:
    * the raw `CODE: message` stays below for the exact path, line and kind.
    */
-  const toolHint = (output: string): string => {
-    const code = /^([A-Z][A-Z0-9_]+):/.exec(output)?.[1];
+  const toolHint = (code: string | undefined): string => {
     return code === "WORKSPACE_SECRET_DETECTED" ? uiText.text("coding.tool-hint.secret")
       : code === "PATCH_BASE_CHANGED" || code === "WORKSPACE_NOT_OBSERVED" ? uiText.text("coding.tool-hint.stale")
       : code === "COMMAND_DENIED" ? uiText.text("coding.tool-hint.denied")

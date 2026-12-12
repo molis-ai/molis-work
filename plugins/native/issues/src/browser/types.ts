@@ -1,9 +1,9 @@
 import type { UiClientScope, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { DraftStore, FormDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
-import type { Issue, IssueImage, IssueSummary } from "../store.js";
+import type { CreatedIssue, Issue, IssueImage, IssueSummary } from "../store.js";
 import type { IssueNote } from "./note.js";
 
-export type { Issue, IssueImage, IssueSummary };
+export type { CreatedIssue, Issue, IssueImage, IssueSummary };
 
 /** The common request lifetime plus the mounted page's event and timer ownership. */
 export interface Scope extends UiClientScope {
@@ -30,7 +30,6 @@ export interface Pending {
   text: string;
   images: IssueImage[];
   page: PageReport | null;
-  at: number;
   state?: CaptureState;
   note?: IssueNote;
   missingShots?: boolean;
@@ -48,10 +47,13 @@ export interface EditorData { title: string; type: string; description: string; 
 /** What fills the editor: a saved record, a capture, or a suggestion over the person's own words. */
 export interface FillData { title?: string; type?: string; text?: string; description?: string; images?: IssueImage[] }
 
-export interface ReviewJob { readonly target: Current | null; readonly data: EditorData; readonly at: number }
-export interface NamedResult { status: "named"; title: string; type: string }
+export interface ReviewJob { readonly target: Current | null; readonly data: EditorData }
+/** `type: null`: the model named no type Issue knows; the person keeps or picks one. */
+export interface NamedResult { status: "named"; title: string; type: string | null }
+/** The model gave a title but no type Issue knows: nothing was saved, and the person picks the type. */
+export interface TitledResult { status: "needs_type"; title: string }
 export interface QuestionResult { status: "needs_input"; question: string }
-export interface SavedResult { status: "saved"; issue: Issue }
+export interface SavedResult { status: "saved"; issue: CreatedIssue }
 
 export interface MediaZoom {
   state(): string;

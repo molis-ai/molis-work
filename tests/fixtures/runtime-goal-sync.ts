@@ -1,5 +1,5 @@
 import { MolisWorkLocalHost, discoverRuntimeSyncCollections, molisWorkHostProjectReference, projectApprovalSyncSelection,
-  runningProjectPlatform } from '@molis-ai/molis-work-app-local-host';
+  runningPluginPlatform } from '@molis-ai/molis-work-app-local-host';
 import { goalsManifest } from '@molis-ai/molis-work-plugin-goals';
 import { openMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import { ensureStorageSpace } from '@molis-ai/molis-work-storage';
@@ -9,7 +9,7 @@ import { personalRuntimeSyncAuthority } from '@molis-ai/molis-work-app-local-hos
 import { bindPersonalSpaceAuthority } from '@molis-ai/molis-work-app-local-host';
 
 const collection=goalsManifest.sync!.collections.find(row=>row.id==='project_goals')!;
-export const goalSyncSelection={plugin_id:goalsManifest.plugin_uuid,publisher_id:goalsManifest.publisher.publisher_id,publisher_signature:goalsManifest.publisher.signature,collection_id:collection.id,schema_version:collection.schema_version};
+export const goalSyncSelection={plugin_uuid:goalsManifest.plugin_uuid,collection_id:collection.id};
 /** Real discovery and the same account/policy adapter used by createPersonalSync. Facts are edited by the existing owner fixture. */
 export function runtimeGoalSync(home:string,spaceId:string,userId:string,authorize:()=>void) {
   const space=ensureStorageSpace(home);
@@ -28,8 +28,8 @@ export function runtimeGoalSync(home:string,spaceId:string,userId:string,authori
       await catalogAccess.warm();
       // The person explicitly opens these test projects before passive synchronization discovery.
       for(const project of await withCatalog({homeDirectory:home},catalog=>catalog.listProjects()))
-        await host.withProject(molisWorkHostProjectReference({databasePath:project.database_path,projectId:project.project_id}),async runtime=>{const platform=await runningProjectPlatform(runtime.store,runtime.project_id);if(platform?.supervisor.state(goalSyncSelection.plugin_id)?.status!=='running')throw new Error('GOAL_RUNTIME:'+JSON.stringify(platform?.supervisor.state(goalSyncSelection.plugin_id)));}, {activatePlugins:true});
-      await authority.refresh();current=(await discoverRuntimeSyncCollections(home,spaceId,host,withCatalog,authorize)).find(row=>row.selection.plugin_id===goalSyncSelection.plugin_id&&row.selection.collection_id===goalSyncSelection.collection_id);if(current)current=authority.bind(current);},
+        await host.withProject(molisWorkHostProjectReference({databasePath:project.database_path,projectId:project.project_id}),async runtime=>{const platform=await runningPluginPlatform(runtime.store,runtime.project_id,goalSyncSelection.plugin_uuid);if(platform?.supervisor.state(goalSyncSelection.plugin_uuid)?.status!=='running')throw new Error('GOAL_RUNTIME:'+JSON.stringify(platform?.supervisor.state(goalSyncSelection.plugin_uuid)));}, {activatePlugins:true});
+      await authority.refresh();current=(await discoverRuntimeSyncCollections(home,spaceId,host,withCatalog,authorize)).find(row=>row.selection.plugin_uuid===goalSyncSelection.plugin_uuid&&row.selection.collection_id===goalSyncSelection.collection_id);if(current)current=authority.bind(current);},
     withReplica:run=>required().withReplica(run),prepare:async(event,options)=>required().prepare(event,options),
     content:{encode:(...args)=>required().content!.encode(...args),decode:(...args)=>required().content!.decode(...args)},
   };

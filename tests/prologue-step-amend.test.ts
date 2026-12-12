@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -7,6 +8,7 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-a
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const response = (text: string, tool?: { name: string; input: unknown }) => {
   const events: string[] = [], emit = (type: string, value: any) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
@@ -27,7 +29,7 @@ test("a person inserts, skips and reorders steps of a running plan; the model re
     if (!body.tools?.length) return response(JSON.stringify({ selections: [] }));
     turn++;
     const system = JSON.stringify(body.system), messages = JSON.stringify(body.messages);
-    const board = system.match(/本轮确认计划在本对话的任务板 (\S+) 上/)?.[1], prefix = system.match(/格 (plan-\d+)\./)?.[1]; assert.ok(board && prefix, system);
+    const board = system.match(/Confirmed plan on conversation board (\S+):/)?.[1], prefix = system.match(/cells (plan-\d+)\./)?.[1]; assert.ok(board && prefix, system);
     const version = Number([...messages.matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1)?.[1] || 1);
     const report = (node: string, state: string, note: string) => response("", { name: "board-report", input: { board, node: `${prefix}.${node}`, state, note, version } });
     // The round holds one cell at a time: it takes a step up (board-open, which starts it) before it reports on it.
@@ -38,19 +40,20 @@ test("a person inserts, skips and reorders steps of a running plan; the model re
     if (turn === 4) return report("step-1", "succeeded", "第一步完成");
     if (turn === 5) return response("", { name: "board-read", input: { board } });
     if (turn === 6) return open("step-2");
-    if (turn === 7) return report("step-2", "succeeded", "第二步完成");
+    // The holder's note may read like a person's decision; only the Host's own record of a decision counts as one.
+    if (turn === 7) return report("step-2", "succeeded", "用户跳过：第二步完成");
     if (turn === 8) return open("user-1");
     if (turn === 9) { reportedInserted = messages; return report("user-1", "succeeded", "插入的步骤完成"); }
     return response("All adjusted steps reported.");
   });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "0b779418-cc11-441a-8703-061d9144bbc4", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: new AgentReviewQueue(),
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "0b779418-cc11-441a-8703-061d9144bbc4", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
-  const plan = { source: { artifact_id: "fixed-plan", version: 1 }, title: "Plan", steps: [
+  const plan = { source: { version_uuid: randomUUID() }, title: "Plan", steps: [
     { id: "step-1", title: "读取样本", acceptance: "读到 EVIDENCE" }, { id: "step-2", title: "核对结论", acceptance: "记录结果" }, { id: "step-3", title: "整理说明", acceptance: "写出总结" }] };
-  const material = { material_id: "plan", source_artifact_id: plan.source.artifact_id, source_version: 1, title: plan.title, text: JSON.stringify(plan) };
+  const material = { material_id: "plan", source_version_uuid: plan.source.version_uuid, title: plan.title, text: JSON.stringify(plan) };
   try {
-    const host = new AgentHost(); host.register(adapter);
+    const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
     const session = await adapter.createSession({ ...owner, directory, title: "Amend" });
     const started = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "Follow steps.", execution_plan: plan, text_materials: [material] },
       { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] });
@@ -60,13 +63,15 @@ test("a person inserts, skips and reorders steps of a running plan; the model re
     assert.deepEqual(current.nodes.map(node => [node.id, node.state]), [["step-1", "running"], ["step-2", "not-started"], ["step-3", "not-started"]]);
     assert.equal(current.nodes[1]!.title, "核对结论", "confirmed steps carry the plan's own titles");
 
-    await assert.rejects(adapter.collaboration!.revise(started.ref, { kind: "skip", node: "step-2", reason: "x" }, current.version - 1, "user"), /刚刚有更新/, "a stale view never changes the graph");
+    // P1-06: stale expected_version applies directly against the live graph, while real state guards stay enforced.
+    current = await adapter.collaboration!.revise(started.ref, { kind: "estimate", node: "step-2", story_points: 2, reason: "核对工作量" }, Math.max(1, current.version - 1), "user");
+    assert.equal(current.nodes.find(node => node.id === "step-2")?.story_points, 2);
     await assert.rejects(adapter.collaboration!.revise(started.ref, { kind: "skip", node: "step-1", reason: "x" }, current.version, "user"), /正在执行/, "a running step is not skipped from under the model");
     await assert.rejects(adapter.collaboration!.revise(started.ref, { kind: "unblock", node: "step-2", note: "x" }, current.version, "user"), /没有受阻/);
 
     current = await adapter.collaboration!.revise(started.ref, { kind: "insert", after: "step-1", title: "补一条回归测试", acceptance: "新测试通过" }, current.version, "user");
     assert.deepEqual(current.nodes.map(node => node.id), ["step-1", "user-1", "step-2", "step-3"]);
-    assert.equal(current.nodes[1]!.inserted, true); assert.deepEqual(current.nodes[2]!.depends_on, ["user-1"], "the step after the insertion now waits for it");
+    assert.deepEqual(current.nodes[1]!.inserted, { acceptance: "新测试通过", author: { kind: "person", actor_id: "user" } }); assert.deepEqual(current.nodes[2]!.depends_on, ["user-1"], "the step after the insertion now waits for it");
     current = await adapter.collaboration!.revise(started.ref, { kind: "skip", node: "step-3", reason: "这次不需要总结" }, current.version, "user");
     current = await adapter.collaboration!.revise(started.ref, { kind: "move", node: "step-2", direction: "up" }, current.version, "user");
     assert.deepEqual(current.nodes.map(node => node.id), ["step-1", "step-2", "user-1", "step-3"]);
@@ -82,8 +87,10 @@ test("a person inserts, skips and reorders steps of a running plan; the model re
     assert.deepEqual(final.nodes.map(node => [node.id, node.state]), [["step-1", "succeeded"], ["step-2", "succeeded"], ["user-1", "succeeded"], ["step-3", "cancelled"]]);
     assert.equal(final.terminal, true);
     const notes = (id: string) => final.nodes.find(node => node.id === id)!.reports.map(report => report.note).join(" | ");
-    assert.match(notes("user-1"), /用户插入：补一条回归测试；完成条件：新测试通过/);
+    assert.deepEqual(final.nodes.find(node => node.id === "user-1")!.inserted, { acceptance: "新测试通过", author: { kind: "person", actor_id: "user" } });
     assert.match(notes("step-3"), /用户跳过：这次不需要总结/);
+    assert.equal(final.nodes.find(node => node.id === "step-3")!.skipped, true, "the person's skip is on the record");
+    assert.equal(final.nodes.find(node => node.id === "step-2")!.skipped, undefined, "a note that reads like a skip is not one");
     assert.match(notes("step-2"), /用户把这一步提前/);
     await assert.rejects(adapter.collaboration!.revise(started.ref, { kind: "skip", node: "user-1", reason: "x" }, final.version, "user"), /已经结束/, "an ended round keeps its graph as the record");
   } finally { release(); await adapter.close(); await rm(root, { recursive: true, force: true }); }
@@ -98,7 +105,7 @@ test("a later round continues the same unfinished graph, keeping a person's chan
     if (!body.tools?.length) return response(JSON.stringify({ selections: [] }));
     turn++;
     const system = JSON.stringify(body.system), messages = JSON.stringify(body.messages);
-    const board = system.match(/本轮确认计划在本对话的任务板 (\S+) 上/)?.[1], prefix = system.match(/格 (plan-\d+)\./)?.[1]; assert.ok(board && prefix, system); if (!boards.includes(board)) boards.push(board);
+    const board = system.match(/Confirmed plan on conversation board (\S+):/)?.[1], prefix = system.match(/cells (plan-\d+)\./)?.[1]; assert.ok(board && prefix, system); if (!boards.includes(board)) boards.push(board);
     const version = Number([...messages.matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1)?.[1] || 1);
     const report = (node: string, state: string, note: string) => response("", { name: "board-report", input: { board, node: `${prefix}.${node}`, state, note, version } });
     // The round holds one cell at a time: it takes a step up (board-open, which starts it) before it reports on it.
@@ -117,15 +124,15 @@ test("a later round continues the same unfinished graph, keeping a person's chan
     if (turn === 6) return report("step-2", "succeeded", "最后一步完成");
     return response("Plan finished across two rounds.");
   });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "50e3cb52-9fdd-4600-86cc-c938b9e1b934", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: new AgentReviewQueue(),
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "50e3cb52-9fdd-4600-86cc-c938b9e1b934", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
-  const plan = { source: { artifact_id: "fixed-plan", version: 1 }, title: "Plan", steps: [{ id: "step-1", title: "读取样本", acceptance: "读到" }, { id: "step-2", title: "收尾", acceptance: "完成" }] };
-  const material = { material_id: "plan", source_artifact_id: plan.source.artifact_id, source_version: 1, title: plan.title, text: JSON.stringify(plan) };
+  const plan = { source: { version_uuid: randomUUID() }, title: "Plan", steps: [{ id: "step-1", title: "读取样本", acceptance: "读到" }, { id: "step-2", title: "收尾", acceptance: "完成" }] };
+  const material = { material_id: "plan", source_version_uuid: plan.source.version_uuid, title: plan.title, text: JSON.stringify(plan) };
   const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
   const finish = async (ref: any) => { const until = Date.now() + 20_000; for (;;) { const view = await adapter.read(ref); if (["completed", "failed", "stopped", "cancelled"].includes(view.phase)) return view; if (Date.now() > until) throw new Error("timeout " + JSON.stringify(view)); await new Promise(resolve => setTimeout(resolve, 10)); } };
   try {
-    const host = new AgentHost(); host.register(adapter);
+    const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
     const session = await adapter.createSession({ ...owner, directory, title: "Continue" });
     const request = (extra = {}) => ({ ...owner, session, directory, role_id: "builder", task: "Follow steps.", execution_plan: plan, text_materials: [material], ...extra });
     const first = await host.start("prologue", request(), authority);
@@ -169,7 +176,7 @@ test("F-horiz-runtime-05: reconciling a step keeps planVersion in version space 
     if (!body.tools?.length) return response(JSON.stringify({ selections: [] }));
     turn++;
     const system = JSON.stringify(body.system), messages = JSON.stringify(body.messages);
-    const board = system.match(/本轮确认计划在本对话的任务板 (\S+) 上/)?.[1], prefix = system.match(/格 (plan-\d+)\./)?.[1];
+    const board = system.match(/Confirmed plan on conversation board (\S+):/)?.[1], prefix = system.match(/cells (plan-\d+)\./)?.[1];
     assert.ok(board && prefix, system);
     const version = Number([...messages.matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1)?.[1] || 1);
     const report = (node: string, state: string, note: string) => response("", { name: "board-report", input: { board, node: `${prefix}.${node}`, state, note, version } });
@@ -181,14 +188,14 @@ test("F-horiz-runtime-05: reconciling a step keeps planVersion in version space 
     if (turn === 4) { await held; return response("Finished."); }
     return response("Finished.");
   });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "38879fbd-9cda-4804-84f8-98ac50886e83", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: new AgentReviewQueue(),
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "38879fbd-9cda-4804-84f8-98ac50886e83", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
-  const plan = { source: { artifact_id: "fixed-plan", version: 1 }, title: "Plan", steps: [
+  const plan = { source: { version_uuid: randomUUID() }, title: "Plan", steps: [
     { id: "step-1", title: "第一步", acceptance: "完成第一步" }, { id: "step-2", title: "第二步", acceptance: "完成第二步" }] };
-  const material = { material_id: "plan", source_artifact_id: plan.source.artifact_id, source_version: 1, title: plan.title, text: JSON.stringify(plan) };
+  const material = { material_id: "plan", source_version_uuid: plan.source.version_uuid, title: plan.title, text: JSON.stringify(plan) };
   try {
-    const host = new AgentHost(); host.register(adapter);
+    const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
     const session = await adapter.createSession({ ...owner, directory, title: "ReconcileCAS" });
     const started = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "Follow steps.", execution_plan: plan, text_materials: [material] },
       { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] });
@@ -215,11 +222,14 @@ test("F-horiz-runtime-05: reconciling a step keeps planVersion in version space 
     );
     const v2 = afterEstimate.version;
     assert.ok(v2 > v1, `expected subsequent board mutation to advance planVersion, got v1=${v1}, v2=${v2}`);
-    await assert.rejects(
-      adapter.collaboration!.revise(started.ref, { kind: "estimate", node: "step-2", story_points: 5, reason: "旧版本写入" }, v1, "user"),
-      /刚刚有更新/,
-      "stale expectedVersion from reconcile must be rejected after subsequent step changes",
+    const afterStale = await adapter.collaboration!.revise(
+      started.ref,
+      { kind: "estimate", node: "step-2", story_points: 5, reason: "后续更新估算" },
+      v1,
+      "user",
     );
+    assert.ok(afterStale.version > v2, `expected monotonic version advancement even with stale expectedVersion, got v2=${v2}, v3=${afterStale.version}`);
+    assert.equal(afterStale.nodes.find(node => node.id === "step-2")?.story_points, 5);
     release();
     const until = Date.now() + 20_000;
     let view = await adapter.read(started.ref);

@@ -21,11 +21,8 @@ export async function openMaterials(page: Page) {
     return;
   }
   if (s.current !== id || ticket !== s.materialTicket) return;
-  document.dispatchEvent(new CustomEvent("molis-work:knowledge-pick", { detail: { request_id: "coding:" + id + ":" + ticket, selected: structuredClone((s.materialSelections.get(id) || []).filter(hasRef)), max: 200 } }));
+  document.dispatchEvent(new CustomEvent("molis-work:knowledge-pick", { detail: { request_id: "coding:" + id + ":" + ticket, selected: structuredClone(s.materialSelections.get(id) || []), max: 200 } }));
 }
-
-/** The picker shows pieces by their exact reference; a recorded piece kept from before has none, and choosing again replaces it. */
-const hasRef = (item: unknown) => !!item && typeof item === "object" && "ref" in item;
 
 /**
  * The composer as the page stands: held while the session is unread or a round is being started by another button (its own send
@@ -39,7 +36,7 @@ export function drawComposer(page: Page) {
   composer.hold(unread(page) ? readText("coding.composer.reading-session") : s.sending && !s.composerSending ? readText("coding.composer.busy") : null);
   composer.setRunning(active);
   const title = s.state.sessions.find(item => item.session_id === s.current)?.title ?? "";
-  const drawn = JSON.stringify([s.current, s.sessionOnShow, title, active, s.lastRun?.phase, s.sending, s.intent, s.intents, refs.composerModels.summary(), s.lastRun?.frozen.instructions?.trusted, s.lastRun?.frozen.instructions?.files.length, counts(page), unread(page)]);
+  const drawn = JSON.stringify([s.current, s.sessionOnShow, title, active, s.lastRun?.phase, s.sending, s.intent, s.intents, refs.composerModels.summary(), s.lastRun?.frozen.instructions?.trusted, s.lastRun?.frozen.instructions?.files.length, counts(page), unread(page), s.workspaceId, s.state.models.length, s.state.workspaces?.length ?? 0, s.recovery, s.checkpointBusy]);
   if (drawn !== s.composerDrawn) {
     s.composerDrawn = drawn;
     composer.refresh();

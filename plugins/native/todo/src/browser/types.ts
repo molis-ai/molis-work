@@ -1,11 +1,12 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { TodoBatch, TodoCandidate, TodoChange, TodoItem } from "../contract.js";
+import type { TodoQuickRead } from "../quick-entry.js";
 
 export type { UiClientTranslate as Translate } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { UiClientTranslate as Translate, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 
 export type TodoClientHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>,
-  "route" | "pluginRoute" | "pluginId" | "projectId" | "projectTitle" | "readRefusal" | "confirmBox" | "surfaceFor" | "invokeAction" | "scope" | "onRefresh">;
+  "route" | "pluginRoute" | "pluginId" | "projectId" | "projectTitle" | "readRefusal" | "confirmBox" | "surfaceFor" | "invokeAction" | "scope" | "onRefresh" | "onOpenRecord">;
 
 /** One request to the Todo routes; `path` is relative to the current plugin, or is a full `/api/…` path. */
 export type TodoRequest = <T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>, signal?: AbortSignal) => Promise<T>;
@@ -119,6 +120,8 @@ export interface TodoState {
   busy: boolean;
   quickAttempt: { fingerprint: string; request_id: string } | null;
   dropped: Set<string>;
+  /** The dates the model read in the quick entry's line, for exactly that line; a line typed since has none until it is read. */
+  quickRead: { text: string; read: TodoQuickRead } | null;
   /** Only the latest opening paints: picking another item, or closing, before it answers keeps what came last. */
   detailTicket: number;
   reminders: ReminderEntry[];

@@ -54,8 +54,8 @@ test("MEM-V0-C2 Coding's protected completed round enters the original durable l
   assert.equal(adapter.schedule!.list("memory.learn").filter(one => one.key === task.key).length, 1);
 });
 
-async function round(f: Awaited<ReturnType<typeof codingProductHost>>, text: string, original = true) {
-  const created = await f.call<{ session: { session_id: string } }>(f.project.project_id, coding + "/sessions", {});
+async function round(f: Awaited<ReturnType<typeof codingProductHost>>, text: string, { original = true, title }: { original?: boolean; title?: string } = {}) {
+  const created = await f.call<{ session: { session_id: string } }>(f.project.project_id, coding + "/sessions", { title });
   assert.equal(created.status, 200, JSON.stringify(created.body));
   const id = created.body.session.session_id;
   const result = await f.call<{ run: { ref: AgentRunRef } }>(f.project.project_id, coding + `/sessions/${id}/runs`, {
@@ -100,7 +100,7 @@ for (const canonicalOnly of [false, true]) for (const archiveAt of ["extraction"
     } }, withCaller: caller => observe(current.withCaller(caller)),
     ...(current.withExecution ? { withExecution: control => observe(current.withExecution!(control)) } : {}),
   });
-  t.mock.method(capability, "withCaller", caller => observe(withCaller(caller)));
+  t.mock.method(capability, "withCaller", (caller: Parameters<typeof withCaller>[0]) => observe(withCaller(caller)));
   const a = await round(f, text), first = await queued(f, a.ref);
   assert.equal((await settled(f, first.key)).state, "done");
   const b = await round(f, text), second = await queued(f, b.ref);
@@ -110,7 +110,7 @@ for (const canonicalOnly of [false, true]) for (const archiveAt of ["extraction"
     assert.equal((await system.agentHost.adapter("prologue").sessionLifecycle!.archive({ runtime_id: "prologue", session_id: a.ref.session_id })).state, "archived");
     assert.equal((await f.call<{ session: { archived: boolean } }>(f.project.project_id, coding + `/sessions/${a.id}`)).body.session.archived, false, "SDK success precedes the deliberately unwritten business side");
   } else await f.host.actionClient(reference).invoke(await f.host.localPersonContext(reference),
-    { capability_id: "coding.sessions.update", version: 1, provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { session_id: a.id, archive: true });
+    { capability_id: "coding.sessions.update", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { session_id: a.id, archive: true });
   release.resolve();
   const ended = await settled(f, second.key); assert.equal(ended.state, "failed", JSON.stringify(ended));
   assert.equal(extracted, 2, "retry cannot send the archived old source to the extractor again");
@@ -124,7 +124,7 @@ for (const canonicalOnly of [false, true]) for (const archiveAt of ["extraction"
 
 test("MEM-V0-C2 derived work without a protected personal original never enters automatic learning", { timeout: 60_000 }, async t => {
   const f = await codingProductHost(t, () => cogniaModelResponse("已读。"));
-  const work = await round(f, "本项目以后统一用 pnpm 安装依赖", false);
+  const work = await round(f, "本项目以后统一用 pnpm 安装依赖", { original: false });
   await untilSetup(async () => {
     const current = await f.call<{ session: { state: string } }>(f.project.project_id, coding + `/sessions/${work.id}`);
     return current.body.session.state === "done" ? true : undefined;
@@ -143,7 +143,7 @@ for (const reinstalled of [false, true]) test(`MEM-V0-C2 queued Host restart ${r
   });
   const originalService = ensureSystemAgentService(f.host, f.home); await originalService.ready;
   const adapter = originalService.agentHost.adapter("prologue"), schedule = adapter.schedule!, enqueue = schedule.enqueue.bind(schedule);
-  t.mock.method(schedule, "enqueue", (input, control) => enqueue({ ...input, ...(input.kind === "memory.learn" ? { due_at: new Date(Date.now() + 5000).toISOString() } : {}) }, control));
+  t.mock.method(schedule, "enqueue", (input: Parameters<typeof enqueue>[0], control: Parameters<typeof enqueue>[1]) => enqueue({ ...input, ...(input.kind === "memory.learn" ? { due_at: new Date(Date.now() + 5000).toISOString() } : {}) }, control));
   const work = await round(f, text), saved = await queued(f, work.ref);
   assert.equal(saved.state, "queued"); assert.equal(extracted, 0);
   const payload = saved.payload as { owner: { install_id: string; installation_generation: string } };
@@ -176,17 +176,18 @@ test("MEM-V0-C2 archive during the real SDK first-Storage beforeCommit wait leav
   const f = await codingProductHost(t, request => { if (formation(request)) extracted++; return cogniaModelResponse("已读。"); });
   const originalService = ensureSystemAgentService(f.host, f.home); await originalService.ready;
   const adapter = originalService.agentHost.adapter("prologue"), schedule = adapter.schedule!, enqueue = schedule.enqueue.bind(schedule);
-  t.mock.method(schedule, "enqueue", async (input, control) => {
+  t.mock.method(schedule, "enqueue", async (input: Parameters<typeof enqueue>[0], control: Parameters<typeof enqueue>[1]) => {
     if (input.kind !== "memory.learn") return enqueue(input, control);
     assert.ok(control?.beforeCommit, "production follow supplies the SDK admission control");
     try { return await enqueue(input, { ...control, beforeCommit: async () => {
       const final = await control.beforeCommit!(); reached.resolve(); await release.promise; return final;
     } }); } catch (error) { rejected.resolve(error); throw error; }
   });
-  const work = await round(f, "本项目以后统一用 pnpm 安装依赖"); await reached.promise;
+  // An automatic first-round rename would independently invalidate the archive's session revision.
+  const work = await round(f, "本项目以后统一用 pnpm 安装依赖", { title: "归档时的记忆写入" }); await reached.promise;
   const reference = { project_id: f.project.project_id, storage_key: f.project.database_path };
   await f.host.actionClient(reference).invoke(await f.host.localPersonContext(reference),
-    { capability_id: "coding.sessions.update", version: 1, provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { session_id: work.id, archive: true });
+    { capability_id: "coding.sessions.update", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { session_id: work.id, archive: true });
   release.resolve(); assert.ok(await rejected.promise);
   assert.equal(schedule.list("memory.learn").filter(task => task.session_id === work.ref.session_id).length, 0);
   assert.equal(extracted, 0);
@@ -230,7 +231,7 @@ test("MEM-V0-C2 Coding retains a matching Assistant pending source and the origi
     return review === undefined ? cogniaModelResponse("已读。") : cogniaScriptedResponse(undefined, review);
   });
   const sent = await f.web.post<{ work: { work_id: string; session_id: string }; run_id: string }>(`/projects/${f.project.project_id}/api/assistant/send`, {
-    text, scope: { kind: "project", project_id: f.project.project_id }, request_id: randomUUID(),
+    text, scope: f.project.project_id, request_id: randomUUID(),
   });
   const originalService = ensureSystemAgentService(f.host, f.home); await originalService.ready;
   const schedule = originalService.agentHost.adapter("prologue").schedule!;
@@ -239,7 +240,7 @@ test("MEM-V0-C2 Coding retains a matching Assistant pending source and the origi
   assert.equal(assistantOutcome.state, "done", assistantOutcome.last_failure); assert.equal(extracted, 1);
   const { MemoryService } = await import("@molis-ai/molis-work-service-memory");
   const { prologueMemoryBackend } = await import("@molis-ai/molis-work-app-local-host");
-  const { openMemoryLedger } = await import("@molis-ai/molis-work-storage");
+  const { openMemoryLedger } = await import("@molis-ai/molis-work-service-memory");
   const capability = originalService.agentHost.adapter("prologue").memory!;
   const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.project.project_id, consumer: "ui" as const, person: true, purpose: "management" as const, current_scene: "common" as const };
   const [assistantCandidate] = await capability.withCaller(person).candidates.list("project", f.project.project_id); assert.ok(assistantCandidate?.sources?.length);
@@ -266,7 +267,7 @@ test("MEM-V0-C2 Coding retains a matching Assistant pending source and the origi
     withCaller: caller => observe(capability.withCaller(caller)),
     ...(capability.withExecution ? { withExecution: control => observe(capability.withExecution!(control)) } : {}),
   });
-  t.mock.method(memory, "withCaller", caller => observe(withCaller(caller)));
+  t.mock.method(memory, "withCaller", (caller: Parameters<typeof withCaller>[0]) => observe(withCaller(caller)));
   const codingRound = await round(f, text), task = await queued(f, codingRound.ref);
   const result = await settled(f, task.key); assert.equal(result.state, "failed", JSON.stringify(result));
   assert.equal(actualSources, 2, "the original complete union reaches SDK form; no owner is filtered out");
@@ -322,7 +323,7 @@ test("MEM-V0-C2 SDK candidate success followed by App projection failure retries
     }, withCaller: caller => observe(capability.withCaller(caller)),
     ...(capability.withExecution ? { withExecution: control => observe(capability.withExecution!(control)) } : {}),
   });
-  t.mock.method(memory, "withCaller", caller => observe(withCaller(caller)));
+  t.mock.method(memory, "withCaller", (caller: Parameters<typeof withCaller>[0]) => observe(withCaller(caller)));
   const work = await round(f, text), task = await queued(f, work.ref), result = await settled(f, task.key);
   assert.equal(result.state, "done", JSON.stringify(result)); assert.equal(result.runs, 2); assert.equal(extracted, 2, "the original bounded form retry makes another real extraction; it does not promise exactly-once model calls");
   assert.equal(operations.length, 2); assert.equal(new Set(operations).size, 1, "retry keeps the original SDK formation operation");
@@ -338,7 +339,7 @@ test("MEM-V0-C2 a real Host process interruption after durable running is recove
   const f = await codingProductHost(t, request => { if (formation(request)) extracted++; return cogniaModelResponse("已读。"); });
   const service = ensureSystemAgentService(f.host, f.home); await service.ready;
   const schedule = service.agentHost.adapter("prologue").schedule!, enqueue = schedule.enqueue.bind(schedule);
-  t.mock.method(schedule, "enqueue", (input, control) => enqueue({ ...input, ...(input.kind === "memory.learn" ? { due_at: new Date(Date.now() + 10_000).toISOString() } : {}) }, control));
+  t.mock.method(schedule, "enqueue", (input: Parameters<typeof enqueue>[0], control: Parameters<typeof enqueue>[1]) => enqueue({ ...input, ...(input.kind === "memory.learn" ? { due_at: new Date(Date.now() + 10_000).toISOString() } : {}) }, control));
   const work = await round(f, "本项目以后统一用 pnpm 安装依赖"), task = await queued(f, work.ref); assert.equal(task.state, "queued");
   await f.host.close();
   const child = spawn(process.execPath, [fileURLToPath(new URL("./fixtures/coding-memory-running-crash.mjs", import.meta.url)), f.home, f.project.project_id, task.key], { stdio: ["ignore", "pipe", "pipe"] });
@@ -371,7 +372,7 @@ test("MEM-V0-A4-L an unrelated canonical Session archive leaves the real two-sou
   const a = await round(f, text); assert.equal((await settled(f, (await queued(f, a.ref)).key)).state, "done");
   const b = await round(f, text), task = await queued(f, b.ref); await entered.promise;
   const adapter = ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue"), original = await adapter.readSession({ runtime_id: "prologue", session_id: a.ref.session_id });
-  const c = await adapter.createSession({ ...original.owner, title: "Unrelated Session", workspace: "none" });
+  const c = await adapter.createSession({ ...original.owner, title: "Unrelated Session", workspace: "none", role_id: "unrelated" });
   assert.equal((await adapter.sessionLifecycle!.archive(c)).state, "archived"); release.resolve();
   assert.equal((await settled(f, task.key)).state, "done"); assert.equal(extracted, 2);
   const entries = await adapter.memory!.withCaller({ actor_id: LOCAL_PERSON_ACTOR_ID, consumer: "ui", project_id: f.project.project_id, person: true, current_scene: "coding", purpose: "management" }).candidates.list("project", f.project.project_id);

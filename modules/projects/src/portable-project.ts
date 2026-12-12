@@ -1,6 +1,7 @@
-import { randomUUID } from 'node:crypto';
 import {applySyncedProjectRecycle} from './sync-recycle.js';
+import {applyTeamPartitionMembers,teamPartitionMembers} from './partition-enablement.js';
 import { defineErrorCodes } from '@molis-ai/molis-work-contracts/platform/actions';
+import { isPluginUuid } from '@molis-ai/molis-work-contracts/platform/plugin-identity';
 import type { ProjectsSqliteDatabase } from './sqlite.js';
 
 const errors=defineErrorCodes('catalog',{sync_project_invalid:'invalid',sync_project_scope:'forbidden',sync_project_lifecycle:'conflict'});
@@ -8,17 +9,9 @@ export interface PortableProject {
   format:1;
   spaceId:string;
   project:{id:string;title:string;created_at:string;updated_at:string};
-  /** Desired content dependencies, not installation, activation or permission grants. */
-  plugins:string[];
 }
-export interface ProjectReplicationOptions {
-  spaceId: string;
-  authorize(): void;
-  excludedProjectIds: readonly string[];
-  authorizeLifecycle?(key: string, recycled: boolean): void;
-  /** A team shares project membership for packages already available in this Home. */
-  teamPluginAvailable?(pluginId: string): boolean;
-}
+interface PortableTeamProject extends PortableProject {plugins:string[]}
+export interface ProjectReplicationOptions {spaceId:string;authorize():void;excludedProjectIds:readonly string[];authorizeLifecycle?(key:string,recycled:boolean):void;team?:boolean}
 const record=(v:unknown):v is Record<string,unknown>=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const exact=(v:Record<string,unknown>,keys:string[])=>Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 const date=(v:unknown):v is string=>typeof v==='string'&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v;
@@ -29,37 +22,40 @@ export function validateProjectSyncKey(key:string,options:ProjectReplicationOpti
 }
 
 /** Validation is pure: it never creates a project, reads paths, installs plugins or grants access. */
-export function validatePortableProject(key:string,value:unknown,options:ProjectReplicationOptions):PortableProject {
+export function validatePortableProject(key:string,value:unknown,options:ProjectReplicationOptions):PortableProject|PortableTeamProject {
   options.authorize();
   if(!id(key)||options.excludedProjectIds.includes(key))throw errors.sync_project_scope('此项目不属于可同步的项目资料');
   if(value===null)throw errors.sync_project_lifecycle('项目删除必须经过项目删除服务，原件已保留');
-  if(!record(value)||!exact(value,['format','spaceId','project','plugins'])||value.format!==1||value.spaceId!==options.spaceId
+  if(!record(value)||!exact(value,options.team?['format','spaceId','project','plugins']:['format','spaceId','project'])||value.format!==1||value.spaceId!==options.spaceId
     ||!record(value.project)||!exact(value.project,['id','title','created_at','updated_at'])||value.project.id!==key
-    ||typeof value.project.title!=='string'||!value.project.title.trim()||value.project.title.length>4096
-    ||!date(value.project.created_at)||!date(value.project.updated_at)||!Array.isArray(value.plugins)||value.plugins.length>1000
-    ||!value.plugins.every(id)||new Set(value.plugins).size!==value.plugins.length
-    ||value.plugins.some((p,i,plugins)=>i>0&&plugins[i-1]>=p))throw errors.sync_project_invalid('项目资料格式无效，原件已保留');
-  return {format:1,spaceId:options.spaceId,project:{id:key,title:value.project.title,created_at:value.project.created_at,updated_at:value.project.updated_at},plugins:[...value.plugins]};
+    ||typeof value.project.title!=='string'||!value.project.title.trim()
+    ||!date(value.project.created_at)||!date(value.project.updated_at))throw errors.sync_project_invalid('项目资料格式无效，原件已保留');
+  const project:PortableProject={format:1,spaceId:options.spaceId,project:{id:key,title:value.project.title,created_at:value.project.created_at,updated_at:value.project.updated_at}};
+  if(!options.team)return project;
+  const plugins=value.plugins;
+  if(!Array.isArray(plugins)||!plugins.every(isPluginUuid)||plugins.some((plugin,i)=>i>0&&plugins[i-1]>=plugin))
+    throw errors.sync_project_invalid('项目插件清单格式无效，原件已保留');
+  return {...project,plugins:[...plugins]};
 }
 
 /** Projects owns the portable projection; Storage supplies only its ordinary journal/transaction machinery. */
 export function projectReplicationOwner(db:ProjectsSqliteDatabase,options:ProjectReplicationOptions){
   options.authorize();
-  for(const sql of ['SELECT project_id,display_name,created_at,updated_at,data_class FROM projects LIMIT 0','SELECT project_id,plugin_id FROM project_portable_plugins LIMIT 0','SELECT partition_id,plugin_id FROM partition_plugins LIMIT 0'])db.prepare(sql).all();
+  for(const sql of ['SELECT project_id,display_name,created_at,updated_at,data_class FROM projects LIMIT 0'])db.prepare(sql).all();
   return {authorize:options.authorize,
-    readMembership(key: string): readonly string[] {
-      validateProjectSyncKey(key, options);
-      return (db.prepare('SELECT plugin_id FROM partition_plugins WHERE partition_id=? ORDER BY plugin_id').all(key) as { plugin_id: string }[])
-        .map(row => row.plugin_id);
-    },
+    ...(options.team?{authorizeKey(key:string,value?:unknown){
+      validateProjectSyncKey(key,options);
+      if(value!=null)validatePortableProject(key,value,options);
+    }}:{}),
+    readTeamMembership(key:string):readonly string[] {validateProjectSyncKey(key,options);return teamPartitionMembers(db,key);},
     belongsToProject(key:string,projectId:string){options.authorize();return key===projectId;},
     canUpload(key:string){options.authorize();const p=db.prepare('SELECT data_class FROM projects WHERE project_id=?').get(key) as {data_class:string}|undefined;return !options.excludedProjectIds.includes(key)&&(!p||p.data_class==='user');},
     read(key:string):PortableProject|null {
       options.authorize();const p=db.prepare('SELECT project_id,display_name,created_at,updated_at,data_class FROM projects WHERE project_id=?').get(key) as {project_id:string;display_name:string;created_at:string;updated_at:string;data_class:string}|undefined;
       if(!p||db.prepare("SELECT 1 FROM project_recycle WHERE project_id=? AND recycled=1").get(key))return null;
       if(p.data_class!=='user'||options.excludedProjectIds.includes(key))throw errors.sync_project_scope('此项目不属于可同步的项目资料');
-      const plugins=(db.prepare('SELECT plugin_id FROM project_portable_plugins WHERE project_id=? ORDER BY plugin_id').all(key) as {plugin_id:string}[]).map(r=>r.plugin_id);
-      return validatePortableProject(key,{format:1,spaceId:options.spaceId,project:{id:p.project_id,title:p.display_name,created_at:p.created_at,updated_at:p.updated_at},plugins},options);
+      return validatePortableProject(key,{format:1,spaceId:options.spaceId,project:{id:p.project_id,title:p.display_name,created_at:p.created_at,updated_at:p.updated_at},
+        ...(options.team?{plugins:teamPartitionMembers(db,key)}:{})},options);
     },
     apply(key:string,value:unknown){
       if(value===null){
@@ -76,49 +72,25 @@ export function projectReplicationOwner(db:ProjectsSqliteDatabase,options:Projec
       }
       options.authorize();
       db.prepare('UPDATE projects SET display_name=?,created_at=?,updated_at=? WHERE project_id=?').run(v.project.title,v.project.created_at,v.project.updated_at,key);
-      db.prepare('DELETE FROM project_portable_plugins WHERE project_id=?').run(key);
-      for(const plugin of v.plugins)db.prepare('INSERT INTO project_portable_plugins(project_id,plugin_id) VALUES(?,?)').run(key,plugin);
-      if (options.teamPluginAvailable) {
-        applyTeamPluginMembership(db, v, options.teamPluginAvailable, options.authorize);
-      }
+      // Only the tenant's clear catalog projection may change its project members. The personal V4 collection stays independent.
+      if('plugins' in v)applyTeamPartitionMembers(db,key,v.plugins,v.project.updated_at,options.authorize);
     },
   };
 }
 
-/** The team catalog controls membership. Local installations, permissions and pause state keep their own owners. */
-function applyTeamPluginMembership(db: ProjectsSqliteDatabase, project: PortableProject, available: (id: string) => boolean, authorize: () => void): void {
-  const { id, updated_at } = project.project;
-  const enabled = new Set(project.plugins.filter(available));
-  authorize();
-  const existing = db.prepare('SELECT plugin_id FROM partition_plugins WHERE partition_id=?').all(id) as { plugin_id: string }[];
-  const remove = db.prepare('DELETE FROM partition_plugins WHERE partition_id=? AND plugin_id=?');
-  const event = db.prepare(`INSERT INTO project_events (event_id, project_id, type, actor_id, payload_json, created_at)
-    VALUES (?, ?, ?, 'team-sync', ?, ?)`);
-  const record = (type: 'project.plugin_added' | 'project.plugin_removed', pluginId: string) =>
-    event.run('project-event-' + randomUUID(), id, type, JSON.stringify({ plugin_id: pluginId }), updated_at);
-  // The replica transaction suppresses publication of applied events. The events still advance local membership revisions.
-  for (const { plugin_id } of existing) {
-    if (!enabled.has(plugin_id)) {
-      remove.run(id, plugin_id);
-      record('project.plugin_removed', plugin_id);
-    }
-  }
-  const add = db.prepare(`INSERT INTO partition_plugins (partition_id, plugin_id, enabled_at, enabled_by)
-    VALUES (?, ?, ?, 'team-sync') ON CONFLICT DO NOTHING`);
-  for (const pluginId of enabled) {
-    if (Number(add.run(id, pluginId, updated_at).changes) > 0) record('project.plugin_added', pluginId);
-  }
-}
-
-/** Local availability is a separate observation. Unknown independent plugins remain visible without being installed. */
+/**
+ * What the person turned on in a partition (`partition_enablement`, on this or another of their devices) against what runs here. A
+ * plugin chosen elsewhere but not installed here shows as needing installation and not active, and takes effect once installed (V4).
+ */
 export function projectPluginRequirements(db:ProjectsSqliteDatabase,projectId:string,installed:(id:string)=>boolean){
-  const active=new Set((db.prepare('SELECT plugin_id FROM partition_plugins WHERE partition_id=?').all(projectId) as {plugin_id:string}[]).map(p=>p.plugin_id));
-  return (db.prepare('SELECT plugin_id FROM project_portable_plugins WHERE project_id=? ORDER BY plugin_id').all(projectId) as {plugin_id:string}[])
-    .map(p=>({plugin_id:p.plugin_id,installed:installed(p.plugin_id),active:active.has(p.plugin_id)}));
+  const active=new Set((db.prepare('SELECT plugin_id FROM partition_plugins WHERE partition_id=? AND disabled_at IS NULL').all(projectId) as {plugin_id:string}[]).map(p=>p.plugin_id));
+  return (db.prepare('SELECT plugin_id FROM partition_enablement WHERE partition_id=? AND enabled=1 ORDER BY plugin_id').all(projectId) as {plugin_id:string}[])
+    .map(p=>{const here=installed(p.plugin_id);return {plugin_id:p.plugin_id,installed:here,active:here&&active.has(p.plugin_id)};});
 }
 
 /** Trusted SQL expressions only; no payload enters trigger SQL. All marks share the owner's business transaction. */
-export function installProjectReplicationJournal(db:ProjectsSqliteDatabase,mark:(key:string,condition:string)=>string){
-  db.exec(`CREATE TRIGGER projects_sync_events AFTER INSERT ON project_events BEGIN ${mark('NEW.project_id',`NEW.type IN ('project.created','project.renamed','project.plugin_added','project.plugin_removed','project.recycled','project.restored') AND EXISTS(SELECT 1 FROM projects WHERE project_id=NEW.project_id AND data_class='user')`)} END;`);
-  db.exec(`CREATE TRIGGER projects_sync_delete AFTER DELETE ON projects BEGIN ${mark('OLD.project_id',"OLD.data_class='user' AND NOT EXISTS(SELECT 1 FROM project_recycle WHERE project_id=OLD.project_id AND recycled=1)")} END;`);
+export function installProjectReplicationJournal(db:ProjectsSqliteDatabase,mark:(key:string,condition:string)=>string,team=false){
+  const membership=team?",'project.plugin_added','project.plugin_removed'":'';
+  db.exec(`CREATE TRIGGER projects_sync_events AFTER INSERT ON project_events BEGIN ${mark('NEW.project_id',`NEW.type IN ('project.created','project.renamed','project.recycled','project.restored'${membership}) AND EXISTS(SELECT 1 FROM projects WHERE project_id=NEW.project_id AND data_class='user')`)} END;`);
+  db.exec(`CREATE TRIGGER projects_sync_delete AFTER DELETE ON projects BEGIN ${mark('OLD.project_id',"OLD.data_class='user'")} END;`);
 }

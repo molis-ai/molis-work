@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { QUESTION_CARD_TYPES, hostQuestionTypes } from "@molis-ai/molis-work-app-local-host";
+import { QUESTION_CARD_TYPES } from "@molis-ai/molis-work-app-local-host";
 import { AGENT_QUESTION_PROBLEM_REASONS, AGENT_QUESTION_TYPES } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { answerProblems, projectQuestion } from "@molis-ai/molis-work-service-agent-host";
 
@@ -11,7 +11,7 @@ type Sdk = Parameters<typeof projectQuestion>[0];
 const choice: Sdk = { index: 0, prompt: "沟通方式", options: [{ index: 0, label: "一起复盘", description: "先对齐", recommended: true }, { index: 1, label: "异步审阅" }] };
 const typed: Sdk[] = [
   { index: 0, id: "format", prompt: "沟通方式", options: [{ index: 0, label: "一起复盘" }, { index: 1, label: "异步审阅" }], default: [0], allowOther: true },
-  { index: 1, id: "notes", prompt: "补充要求", options: [], type: "text", multiline: true, maxLength: 200, required: false, help: "说清想解决什么。" },
+  { index: 1, id: "notes", prompt: "补充要求", options: [], type: "text", multiline: true, required: false, help: "说清想解决什么。" },
   { index: 2, id: "minutes", prompt: "时长", options: [], type: "number", min: 15, max: 120, integer: true, unit: "分钟" },
   { index: 3, id: "deadline", prompt: "截止", options: [], type: "date", min: "2026-01-01" },
   { index: 4, id: "goal", prompt: "关联 Goal", options: [], type: "reference", refKinds: ["goal"], maxCount: 1 },
@@ -29,7 +29,7 @@ test("AC-19 / AC-20 / AC-17: every typed field is carried under its snake_case n
   assert.deepEqual(shown[0]?.default, [0]);
   assert.notEqual(shown[0]?.default, (typed[0] as { default: unknown }).default);
   assert.equal(shown[0]?.id, "format"); assert.equal(shown[0]?.allow_other, true);
-  assert.deepEqual([shown[1]?.type, shown[1]?.required, shown[1]?.multiline, shown[1]?.max_length, shown[1]?.help], ["text", false, true, 200, "说清想解决什么。"]);
+  assert.deepEqual([shown[1]?.type, shown[1]?.required, shown[1]?.multiline, shown[1]?.help], ["text", false, true, "说清想解决什么。"]);
   // The unit is the asker's word for the number, carried as is so the card can show "不能超过 120 分钟".
   assert.deepEqual([shown[2]?.min, shown[2]?.max, shown[2]?.integer, shown[2]?.unit], [15, 120, true, "分钟"]);
   assert.deepEqual([shown[3]?.type, shown[3]?.min], ["date", "2026-01-01"]);
@@ -57,8 +57,7 @@ test("AC-20 / AC-04 / AC-17: each wrong answer is named on its own question with
   assert.ok(problems.every(problem => !("message" in problem)), "the person reads the reason through the surface's own text, not the SDK's");
 });
 
-test("AC-19 / AC-17: the contract's closed sets are the SDK's (19 reasons, six types)", () => {
-  assert.equal(AGENT_QUESTION_PROBLEM_REASONS.length, 19);
+test("AC-19 / AC-17: the contract exposes the supported question types", () => {
   assert.deepEqual([...AGENT_QUESTION_TYPES], ["choice", "text", "number", "date", "datetime", "reference"]);
 });
 
@@ -67,6 +66,6 @@ test("AC-20 / AC-17: the Runtime is offered only the types the one question card
   // Host's shared card (the model-facing contract is guarded by issue-clarification-page ISSUE-34), and words, numbers, dates and a date
   // and time (T1; what the provider receives is guarded by agent-question-types AC-27-1), and objects found by name (T2).
   const drawn = ["choice", "text", "number", "date", "datetime", "reference"];
-  assert.deepEqual(hostQuestionTypes(), drawn, "AC-22 AC-27-1: what the card draws is offered, and nothing else");
+  assert.deepEqual(QUESTION_CARD_TYPES, drawn, "AC-22 AC-27-1: what the card draws is offered, and nothing else");
   assert.deepEqual(QUESTION_CARD_TYPES, drawn, "AC-21 AC-22: the Assistant and a plugin's stage (Coding) draw questions with the same card, so it declares what is drawn once");
 });

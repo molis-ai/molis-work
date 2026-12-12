@@ -1,10 +1,12 @@
+import { DEFAULT_BODY_TOKEN, WORKFLOW_PAYLOAD_FIELDS, type WorkflowPayloadField } from "./template-fields.js";
+export { WORKFLOW_PAYLOAD_FIELDS, type WorkflowPayloadField } from "./template-fields.js";
 import { randomBytes } from "node:crypto";
 import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { WORKFLOWS_AI_HANDOFF } from "./prompts.js";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ActionAvailability, ActionResultPresentation, DeclaredUndo, WorkflowContentBinding, WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
 import { workflowsErrors } from "./error.js";
-import { cutCharacters, exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { compareCodeUnits, localDate } from "@molis-ai/molis-work-plugin-sdk";
 export type { WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
 /**
  * What a step holds: the station it is at (`plugin`, the station id) and that station's object there. Saved in the run's steps, so it
@@ -21,13 +23,13 @@ export type WorkflowLinkKind = "function" | "ai" | "manual" | "judgment";
 /** One handoff between two stations. Fields that do not belong to `kind` are kept so switching back restores them. */
 export interface WorkflowLink {
   readonly kind: WorkflowLinkKind;
-  /** Function: the fixed rule. Placeholders are listed in WORKFLOW_TEMPLATE_FIELDS. */
+  /** Function: the fixed rule. Placeholders are listed in WORKFLOW_PAYLOAD_FIELDS. */
   readonly title_template: string;
   readonly body_template: string;
   /** AI: what the next step needs from this one. */
   readonly instructions: string;
   /** Judgment: the exact published Choice rule that checks this step, and the results that let the content through. */
-  readonly judgment?: { readonly capability_id: string; readonly version: number; readonly provider_id: string; readonly title?: string };
+  readonly judgment?: { readonly capability_id: string; readonly provider_id: string; readonly title?: string };
   readonly pass?: readonly string[];
 }
 
@@ -44,11 +46,8 @@ export interface WorkflowStation {
 export type WorkflowFieldSource =
   | { readonly from: WorkflowPayloadField }
   | { readonly value: string | number | boolean };
-export type WorkflowPayloadField = "title" | "body" | "source" | "url" | "date";
-export const WORKFLOW_PAYLOAD_FIELDS: readonly WorkflowPayloadField[] = ["title", "body", "source", "url", "date"];
-
 export interface WorkflowActionStep {
-  readonly ref: { readonly capability_id: string; readonly version: number; readonly provider_id: string };
+  readonly ref: { readonly capability_id: string; readonly provider_id: string };
   readonly title: string;
   /** Provider label for the visual group; identity is `ref`. */
   readonly group?: string;
@@ -59,9 +58,13 @@ export function isActionStation(station: Pick<WorkflowStation, "action">): stati
   return !!station.action;
 }
 
+function payloadFields(payload: WorkflowPayload, now: Date): Record<string, string> {
+  return { title: payload.title, body: payload.body, source: payload.source ?? "", url: payload.url ?? "", date: localDate(now) };
+}
+
 /** Fills an action's input from the handed-over content. Unmapped fields are left out; the action's own contract checks the rest. */
 export function mapActionInput(step: WorkflowActionStep, payload: WorkflowPayload, now = new Date()): Record<string, unknown> {
-  const fields: Record<WorkflowPayloadField, string> = { title: payload.title, body: payload.body, source: payload.source ?? "", url: payload.url ?? "", date: now.toISOString().slice(0, 10) };
+  const fields = payloadFields(payload, now);
   return Object.fromEntries(Object.entries(step.mapping).map(([name, source]) => [name, "from" in source ? fields[source.from] : source.value]));
 }
 
@@ -93,7 +96,7 @@ export interface WorkflowHandoff {
   /** What arrived at the next step. For AI this is what it organised; people can read it here. */
   readonly output: WorkflowPayload;
   /** AI: the instruction it followed. Function: the rule. Manual: nothing. */
-  readonly rule?: string;
+  readonly rule?: string | Pick<WorkflowLink, "title_template" | "body_template">;
   /** Judgment: the rule's answer; the content only went on because the answer was one of `pass`. */
   readonly verdict?: WorkflowVerdict;
 }
@@ -128,6 +131,11 @@ export interface WorkflowStep {
   /** Saved before delivery: a retry after a crash or a lost race re-sends exactly this, instead of asking the model again. */
   /** attempted_at: the station was dispatched and its result never confirmed; attempt_error: what an action said when it failed after starting. */
   readonly pending?: WorkflowHandoff & { readonly key: string; readonly attempted_at?: string; readonly attempt_error?: string };
+  /**
+   * What the model organised for this step after another call had already fixed its handoff (decision 70: an answer that came back is kept).
+   * Not handed on; kept here for the person to read or copy.
+   */
+  readonly kept_handoffs?: readonly WorkflowHandoff[];
   /** An action step keeps what it received (the next handoff reads it) and what the action returned. */
   readonly payload?: WorkflowPayload;
   readonly result?: unknown;
@@ -142,28 +150,32 @@ export interface WorkflowStep {
   readonly undone_at?: string;
 }
 
-const withoutUndoMarks = ({ undo_sent_at: _sent, undo_error: _error, undone_at: _undone, ...step }: WorkflowStep) => step;
+/** A step's marks that do not move the run: its undo (`undo_sent_at`, `undo_error`, `undone_at`) and the model answers kept beside it (`kept_handoffs`). */
+const withoutStepMarks = ({ undo_sent_at: _sent, undo_error: _error, undone_at: _undone, kept_handoffs: _kept, ...step }: WorkflowStep) => step;
 /** JSON with every object's keys in order, so two reads of the same steps compare equal however their objects were built. */
 const canonical = (value: unknown): string => JSON.stringify(value, (_key, item: unknown) => item && typeof item === "object" && !Array.isArray(item)
-  ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : item);
+  ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => compareCodeUnits(a, b))) : item);
 
 /** The same undo command and input, however its objects were built: what was checked is what is sent. */
 export const sameUndo = (a: WorkflowStep["undo"], b: WorkflowStep["undo"]): boolean => canonical(a) === canonical(b);
 
-/** The run was written since `previous` only to mark a step's undo (`undo_sent_at`, `undo_error`, `undone_at`): nothing a run's own write depends on moved. */
-export function onlyUndoMarksMoved(previous: WorkflowInstance, latest: WorkflowInstance): boolean {
+/** The run was written since `previous` only to mark a step (its undo, or a model answer kept beside it): nothing a run's own write depends on moved. */
+export function onlyStepMarksMoved(previous: WorkflowInstance, latest: WorkflowInstance): boolean {
   return previous.status === latest.status && previous.current === latest.current && previous.title === latest.title
     && canonical(previous.chain) === canonical(latest.chain)
-    && canonical(previous.steps.map(withoutUndoMarks)) === canonical(latest.steps.map(withoutUndoMarks));
+    && canonical(previous.steps.map(withoutStepMarks)) === canonical(latest.steps.map(withoutStepMarks));
 }
 
-/** `next`, computed from `previous`, over the stored run's undo marks: a step whose marks this write did not change keeps the stored ones. */
-export function carryUndoMarks(previous: WorkflowInstance, next: WorkflowInstance, latest: WorkflowInstance): WorkflowInstance {
+/** `next`, computed from `previous`, over the stored run's step marks: a step whose undo marks or kept answers this write did not change keeps the stored ones. */
+export function carryStepMarks(previous: WorkflowInstance, next: WorkflowInstance, latest: WorkflowInstance): WorkflowInstance {
   return { ...next, steps: next.steps.map((step, index) => {
     const before = previous.steps[index], stored = latest.steps[index];
-    if (!before || !stored || step.undo_sent_at !== before.undo_sent_at || canonical(step.undo_error) !== canonical(before.undo_error) || step.undone_at !== before.undone_at) return step;
-    return { ...withoutUndoMarks(step), ...(stored.undo_sent_at ? { undo_sent_at: stored.undo_sent_at } : {}), ...(stored.undo_error ? { undo_error: stored.undo_error } : {}),
-      ...(stored.undone_at ? { undone_at: stored.undone_at } : {}) };
+    if (!before || !stored) return step;
+    const undoMoved = step.undo_sent_at !== before.undo_sent_at || canonical(step.undo_error) !== canonical(before.undo_error) || step.undone_at !== before.undone_at;
+    const undo = undoMoved ? step : stored;
+    const kept = canonical(step.kept_handoffs) !== canonical(before.kept_handoffs) ? step.kept_handoffs : stored.kept_handoffs;
+    return { ...withoutStepMarks(step), ...(undo.undo_sent_at ? { undo_sent_at: undo.undo_sent_at } : {}), ...(undo.undo_error ? { undo_error: undo.undo_error } : {}),
+      ...(undo.undone_at ? { undone_at: undo.undone_at } : {}), ...(kept?.length ? { kept_handoffs: kept } : {}) };
   }) };
 }
 
@@ -206,6 +218,20 @@ export function holdInstance(instance: WorkflowInstance, from: number, held: Wor
   return { ...instance, status: "stopped", steps, stopped: stoppedOf("stopped", steps), updated_at: held.at };
 }
 
+/**
+ * The person retries the station a judgment stopped at (`workflows.instances.retry`): the run is active again at that step, the hold
+ * gone, so the same handoff runs once more. Only a judgment's own hold qualifies: a run the person stopped, or one stopped with a
+ * delivery not yet confirmed, has nothing to retry here.
+ */
+export function reopenHeldInstance(instance: WorkflowInstance, at: string): WorkflowInstance {
+  const from = instance.current, step = instance.steps[from];
+  if (instance.status !== "stopped" || !step?.held || step.pending || instance.chain.links[from]?.kind !== "judgment")
+    throw workflowsErrors.invalid("这一次不是被判断规则拦下的，没有可以重试的一站", undefined, { key: "workflows.error.retry-none" });
+  const { held: _held, ...open } = step;
+  const { stopped: _stopped, ...run } = instance;
+  return { ...run, status: "active", steps: instance.steps.map((item, index) => index === from ? open : item), updated_at: at };
+}
+
 export type WorkflowInstanceStatus = "active" | "done" | "stopped";
 
 /** A step as a run's list shows it: what the action received and returned is left out; `instances.get` reads them. */
@@ -231,15 +257,13 @@ export interface WorkflowInstance {
   readonly updated_at: string;
 }
 
-export const WORKFLOW_TEMPLATE_FIELDS = ["标题", "正文", "来源", "链接", "日期"] as const;
-
 export function manualLink(): WorkflowLink {
   return { kind: "manual", title_template: "", body_template: "", instructions: "" };
 }
 
 /** Default outcome-first handoff (PF-A13): passes title and body straight to the next step with no template syntax required. */
 export function directHandoffLink(): WorkflowLink {
-  return { kind: "function", title_template: "", body_template: "{正文}", instructions: "" };
+  return { kind: "function", title_template: "", body_template: DEFAULT_BODY_TOKEN, instructions: "" };
 }
 
 export function newStation(plugin: string): WorkflowStation {
@@ -291,8 +315,8 @@ function parseStation(value: unknown): WorkflowStation {
     }
     for (const [role, ref] of Object.entries(content.actions)) {
       if (!["list", "read", "receive", "create"].includes(role) || !ref || typeof ref.capability_id !== "string"
-        || !ref.capability_id.trim() || !Number.isInteger(ref.version) || ref.version < 1) {
-        throw workflowsErrors.invalid("站点能力版本无效");
+        || !ref.capability_id.trim()) {
+        throw workflowsErrors.invalid("站点能力无效");
       }
     }
     return { station_id: stationId, plugin, content };
@@ -303,7 +327,7 @@ function parseStation(value: unknown): WorkflowStation {
 function parseActionStep(value: unknown): WorkflowActionStep {
   const raw = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
   const ref = (raw.ref && typeof raw.ref === "object" ? raw.ref : {}) as Record<string, unknown>;
-  if (typeof ref.capability_id !== "string" || !/^[a-z0-9][a-z0-9_.-]{0,160}$/i.test(ref.capability_id) || !Number.isInteger(ref.version) || Number(ref.version) < 1
+  if (typeof ref.capability_id !== "string" || !/^[a-z0-9][a-z0-9_.-]{0,160}$/i.test(ref.capability_id)
     || typeof ref.provider_id !== "string" || !ref.provider_id.trim() || ref.provider_id.length > 300) throw workflowsErrors.invalid("动作步骤引用无效");
   const mappingRaw = (raw.mapping && typeof raw.mapping === "object" && !Array.isArray(raw.mapping) ? raw.mapping : {}) as Record<string, unknown>;
   const entries = Object.entries(mappingRaw);
@@ -316,27 +340,26 @@ function parseActionStep(value: unknown): WorkflowActionStep {
       if (!WORKFLOW_PAYLOAD_FIELDS.includes(entry.from as WorkflowPayloadField)) throw workflowsErrors.invalid(`字段 ${name} 的来源无效`);
       mapping[name] = { from: entry.from as WorkflowPayloadField };
     } else if ("value" in entry && ["string", "number", "boolean"].includes(typeof entry.value)) {
-      if (typeof entry.value === "string" && exceedsCharacters(entry.value, 8000)) throw workflowsErrors.invalid(`字段 ${name} 的固定值过长`);
       mapping[name] = { value: entry.value as string | number | boolean };
     } else throw workflowsErrors.invalid(`字段 ${name} 的映射无效`);
   }
-  return { ref: { capability_id: ref.capability_id, version: Number(ref.version), provider_id: ref.provider_id },
-    title: typeof raw.title === "string" && raw.title.trim() ? cutCharacters(raw.title.trim(), 200) : ref.capability_id,
-    ...(typeof raw.group === "string" && raw.group.trim() ? { group: cutCharacters(raw.group.trim(), 120) } : {}), mapping };
+  return { ref: { capability_id: ref.capability_id, provider_id: ref.provider_id },
+    title: typeof raw.title === "string" && raw.title.trim() ? raw.title.trim() : ref.capability_id,
+    ...(typeof raw.group === "string" && raw.group.trim() ? { group: raw.group.trim() } : {}), mapping };
 }
 
 function parseLink(value: unknown): WorkflowLink {
   const raw = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
   const kind = raw.kind === "function" || raw.kind === "ai" || raw.kind === "manual" || raw.kind === "judgment" ? raw.kind : "manual";
-  const text = (field: unknown, max: number) => typeof field === "string" ? cutCharacters(field, max) : "";
+  const text = (field: unknown) => typeof field === "string" ? field : "";
   // Fields of the other kinds are kept, so switching back restores what was written.
   const judgment = parseJudgmentRef(raw.judgment);
   const pass = Array.isArray(raw.pass) ? [...new Set(raw.pass.filter((value): value is string => typeof value === "string" && /^[a-z][a-z0-9_]{0,39}$/.test(value)))].slice(0, 8) : undefined;
   return {
     kind,
-    title_template: text(raw.title_template, 400),
-    body_template: text(raw.body_template, 8000),
-    instructions: text(raw.instructions, 4000),
+    title_template: text(raw.title_template),
+    body_template: text(raw.body_template),
+    instructions: text(raw.instructions),
     ...(judgment ? { judgment } : {}),
     ...(pass ? { pass } : {}),
   };
@@ -346,11 +369,11 @@ function parseJudgmentRef(value: unknown): WorkflowLink["judgment"] | undefined 
   if (!value || typeof value !== "object") return undefined;
   const raw = value as Record<string, unknown>;
   if (typeof raw.capability_id !== "string" || !/^functions\.rule\.[a-z0-9][a-z0-9_.-]{0,120}$/.test(raw.capability_id)
-    || !Number.isInteger(raw.version) || Number(raw.version) < 1 || typeof raw.provider_id !== "string" || !raw.provider_id.trim()) {
+    || typeof raw.provider_id !== "string" || !raw.provider_id.trim()) {
     throw workflowsErrors.invalid("判断规则引用无效");
   }
-  return { capability_id: raw.capability_id, version: Number(raw.version), provider_id: raw.provider_id,
-    ...(typeof raw.title === "string" ? { title: cutCharacters(raw.title, 200) } : {}) };
+  return { capability_id: raw.capability_id, provider_id: raw.provider_id,
+    ...(typeof raw.title === "string" ? { title: raw.title } : {}) };
 }
 
 /** Insert a plugin into gap `gap` (0 = before the first station, stations.length = after the last). */
@@ -395,21 +418,18 @@ export function setLink(chain: WorkflowChain, index: number, link: WorkflowLink)
 
 /** Function handoff: fill the fixed rule. Unknown placeholders stay visible rather than vanish. */
 export function applyFunctionRule(link: WorkflowLink, input: WorkflowPayload, now = new Date()): WorkflowPayload {
-  const values: Record<string, string> = {
-    标题: input.title,
-    正文: input.body,
-    来源: input.source ?? "",
-    链接: input.url ?? "",
-    日期: now.toISOString().slice(0, 10),
-  };
-  const fill = (template: string) => template.replace(/\{([^{}]{1,8})\}/g, (match, name: string) => name in values ? values[name]! : match);
-  // A line whose every placeholder came out empty (「链接：{链接}」 for a message without a link) is left out, not handed over half-empty.
-  const fillLines = (template: string) => template.split("\n").flatMap((line) => {
-    const names = [...line.matchAll(/\{([^{}]{1,8})\}/g)].map((match) => match[1]!).filter((name) => name in values);
-    return names.length && names.every((name) => !values[name]!.trim()) ? [] : [fill(line)];
-  }).join("\n").replace(/\n{3,}/g, "\n\n");
-  const title = cutCharacters((link.title_template.trim() ? fill(link.title_template) : input.title).trim(), 200) || input.title;
-  return { title, body: fillLines(link.body_template).trim(), url: input.url ?? null, source: input.source ?? null };
+  const values = payloadFields(input, now);
+  const token = /\{([a-z]+)\}/gu;
+  // Omit template lines with empty fields and collapse blank template lines before copying the original content.
+  const bodyTemplate = link.body_template.split("\n").filter(line => {
+    const names = [...line.matchAll(token)].map(match => match[1]!).filter(name => Object.hasOwn(values, name));
+    return !names.length || names.some(name => values[name]!.trim());
+  }).join("\n").replace(/\n{3,}/gu, "\n\n");
+  function fill(template: string): string {
+    return template.replace(token, (match, name: string) => Object.hasOwn(values, name) ? values[name]! : match);
+  }
+  const title = (link.title_template.trim() ? fill(link.title_template) : input.title).trim() || input.title;
+  return { title, body: fill(bodyTemplate).trim(), url: input.url ?? null, source: input.source ?? null };
 }
 
 export function aiHandoffPrompt(link: WorkflowLink, input: WorkflowPayload, from: string, to: string): InstructedPrompt {
@@ -421,21 +441,9 @@ export function aiHandoffPrompt(link: WorkflowLink, input: WorkflowPayload, from
       title: input.title,
       ...(input.source ? { source: input.source } : {}),
       ...(input.url ? { url: input.url } : {}),
-      body: input.body.slice(0, 60_000),
+      body: input.body,
     }, randomBytes(8).toString("hex")),
   ].join("\n"));
-}
-
-export function parseAiHandoff(text: string, input: WorkflowPayload): WorkflowPayload {
-  const lines = text.replace(/\r\n/g, "\n").trim().split("\n");
-  const first = (lines[0] ?? "").replace(/^#+\s*/, "").replace(/^标题[:：]\s*/, "").trim();
-  const body = lines.slice(1).join("\n").trim();
-  return {
-    title: cutCharacters(first || input.title, 200),
-    body: body || text.trim(),
-    url: input.url ?? null,
-    source: input.source ?? null,
-  };
 }
 
 export function startInstanceSteps(chain: WorkflowChain, first: WorkflowStepItem, at: string): WorkflowStep[] {

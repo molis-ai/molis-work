@@ -17,13 +17,13 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@mol
 import { ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { SEARCH_PROVIDER_ID, searchActions, type SearchOpenResponse, type SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
 import { EXTERNAL_SESSION_SUBJECT_KIND, SESSIONS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/sessions";
-import { SearchService } from "@molis-ai/molis-work-service-search";
-import { openTextSearchIndex, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { SearchService, openTextSearchIndex } from "@molis-ai/molis-work-service-search";
+import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
 import { endingReviewAnswer } from "./fixtures/ending-review.js";
 import { isKnowledgeOrganize, organizedCardFor } from "./fixtures/knowledge-organize.js";
-import { openTestHome } from "./fixtures/test-home.js";
+import { testProjectReference, openTestHome } from "./fixtures/test-home.js";
 
 const PERSON: ActionCallContext = {
   actor_id: LOCAL_PERSON_ACTOR_ID,
@@ -60,14 +60,13 @@ test("SRB-02 SRB-06: search indexes only external_session metadata for the local
   const proj = await home.createProject("AlphaProj");
   const dirs0 = await home.web.get<{ revision: string }>(`/projects/${proj.project_id}/api/project-settings/directories`);
   await home.web.post(`/projects/${proj.project_id}/api/project-settings/directories`, {
-    change: "add_input",
+    change: "add",
     input: { workspace_path: linkedDir, expected_revision: dirs0.revision },
   });
 
   const svc = home.host.sessions!.service;
-  const s0 = await svc.scopeRead({}, PERSON);
-  const s1 = await svc.scopeSet(
-    { expected_revision: s0.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] },
+  await svc.scopeSet(
+    { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] },
     PERSON,
   );
   await svc.waitForDiscoveryIdle();
@@ -90,7 +89,7 @@ test("SRB-02 SRB-06: search indexes only external_session metadata for the local
 
   // Narrow scope to `linked_projects`: `OmegaSecretTitle` in `unlinked-omega` must vanish IMMEDIATELY!
   await svc.scopeSet(
-    { expected_revision: s1.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "linked_projects" } }] },
+    { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "linked_projects" } }] },
     PERSON,
   );
 
@@ -142,7 +141,7 @@ test("S-sessions-person-decides S-sessions-untrusted-text: Assistant @ metadata-
   const assistant = assistantServiceFor({
     localHost: home.host,
     homeDirectory: home.home,
-    agentHost: system.agentHost,
+    projectReference: testProjectReference(home.host, home.home), agentHost: system.agentHost,
     agentReady: () => system.ready,
     projectTitle: async () => "Alpha",
     pages: async () => ["sessions"],
@@ -150,9 +149,8 @@ test("S-sessions-person-decides S-sessions-untrusted-text: Assistant @ metadata-
   const adapter = system.agentHost.adapter("prologue");
 
   const svc = home.host.sessions!.service;
-  const s0 = await svc.scopeRead({}, PERSON);
   await svc.scopeSet(
-    { expected_revision: s0.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] },
+    { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] },
     PERSON,
   );
   await svc.waitForDiscoveryIdle();
@@ -357,7 +355,7 @@ test("S-sessions-person-decides S-sessions-untrusted-text: Assistant @ metadata-
 
   // 5. Persistent action card from `sessions` surface is refused (`assistant.unsupported`)!
   await assert.rejects(
-    () =>
+    async () =>
       assistant.service.offers.offerFromPage(
         {
           message_id: "msg-sessions-card-1234",
@@ -365,11 +363,11 @@ test("S-sessions-person-decides S-sessions-untrusted-text: Assistant @ metadata-
           card: {
             title: "保存卡片",
             summary: "测试",
-            reference: { capability_id: "search.query", version: 1, provider_id: SEARCH_PROVIDER_ID },
+            reference: { capability_id: "search.query", provider_id: SEARCH_PROVIDER_ID },
             input: { query: "test" },
           },
         },
-        {},
+        { project_ref: await assistant.service.partitionOf(undefined) },
       ),
     (err: unknown) => err instanceof ActionError && err.code === "assistant.unsupported",
   );

@@ -1,7 +1,7 @@
 import type { ActionSchema } from "./action-schema.js";
 import type { EffectClass } from "./effect-class.js";
 import type { CallPrincipal } from "./permissions.js";
-export { EFFECT_CLASSES, type EffectClass } from "./effect-class.js";
+export { EFFECT_CLASSES, READ_ONLY_EFFECTS, isReadOnlyEffects, narrowAllowedEffects, type EffectClass } from "./effect-class.js";
 export * from "./action-scene-configuration.js";
 export * from "./action-result.js";
 export * from "./action-undo.js";
@@ -15,6 +15,7 @@ export * from "./action-errors.js";
 import type { ActionExecutionPolicy } from "./action-execution.js";
 import type { ActionDelegationDeclaration } from "./action-delegation.js";
 import type { ActionDelegationSource, ActionPersonEntry } from "./action-source.js";
+export { delegationPersonEntry } from "./action-source.js";
 import type { OwnedTextRef, TextRef, UiLanguageTag } from "./ui-text.js";
 import type { ActionResultView } from "./action-result.js";
 import type { SubjectOfferChoice } from "./action-offers.js";
@@ -45,7 +46,9 @@ export * from "./file-sources.js";
 export * from "./artifact-pins.js";
 export * from "./local-person.js";
 export * from "./placement.js";
+export { PERSONAL_SPACE_PROJECT_ID } from "./partition-scope.js";
 export * from "./work-items.js";
+export * from "./schema-fit.js";
 export * from "./work-executors.js";
 export * from "./plugin-role-protocols.js";
 
@@ -54,7 +57,6 @@ export type ActionAudience = "user" | "agent" | "workflow" | "mcp" | "plugin";
 
 export interface ActionReference {
   readonly capability_id: string;
-  readonly version: number;
   /** Persisted consumers can require the original provider even after re-registration. */
   readonly provider_id?: string;
 }
@@ -122,14 +124,6 @@ export interface StageSceneMetadataAuthority {
   readonly actions: readonly ExactActionReference[];
 }
 
-/** The identity the Host binds to one adopted homepage or preview in a project. */
-export interface HomePageSubject {
-  readonly kind: "home-page" | "home-page-preview";
-  readonly project_id: string;
-  readonly page_id: string;
-  readonly version: number;
-}
-
 /** Supplied by the authenticated host, never taken from model/tool arguments. */
 export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSource {
   /** Host-only capture for one exact subject-state call; never business input. */
@@ -165,7 +159,7 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
    * only shown words and a round's reply language; grants nothing, is never business input; absent otherwise (handlers use a default). */
   readonly locale?: ActionLocale;
   /** Host-only: Skills named by the routed naming envelope or the Host's `run.start` call, bound to that installation and action; not
-   * carried by nested or gateway calls; freezes only that round's `system.skills` reads. A `SkillRef` in action input names nothing. */
+   * carried by nested or gateway calls; freezes only that round's `system.skills` reads. A `SkillSelection` in action input names nothing. */
   readonly named_skills?: import("./action-named-skills.js").ActionNamedSkills;
   /** Host-only, on a round's own `system.skills` calls: the reads' `consumer`, the frozen `named` list, `engine: "local"` for `native_only`. */
   readonly skill_round?: import("./action-named-skills.js").ActionSkillRound;
@@ -174,9 +168,19 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
   /**
    * The plugin (its Manifest `plugin_id`) whose running action made this call through its action directory (`actions:delegate`), on its
    * original caller's behalf. Set only by the Host while it builds that nested caller; the call log keeps it beside the actor. It grants
-   * nothing and narrows nothing. Never business input.
+   * nothing; the permission service checks that plugin's authority on the target. A proven person entry uses the person's own authority
+   * subject to explicit plugin refusals and permissions the target requires every plugin to hold.
+   * Never business input.
    */
   readonly delegated_by?: string;
+  /**
+   * Host-only: the other plugins (their `plugin_uuid`s, outermost first) whose running actions this plugin call is made inside, when a
+   * plugin's action calls another provider's action as itself. Each platform service the called action names is asked of them as of the
+   * caller (C-11: the intersection only narrows), so a plugin does not reach, one call deeper, a service it does not hold or the person
+   * turned off for it; on a person's call a plugin only hands on, they are asked only what the person turned off for them. Set only by the Host while it builds that nested caller (a plugin's own call, its dynamic dependency, a job it kept
+   * in another plugin's call, a call its directory hands on); never business input.
+   */
+  readonly enclosing_plugins?: readonly string[];
   /**
    * The audience of the call the delegating plugin's running action was itself made under, before the Host ran this one as a workflow
    * (`delegated_by` says which plugin): a person's direct call, or a workflow handing in through another plugin. Set only together with
@@ -192,8 +196,6 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
    * nested (a wrapper action, a workflow step). Never business input.
    */
   readonly runtime_session_missing?: true;
-  /** Trusted audit classification; null when the trusted caller does not know it (not inferred). Never business input. */
-  readonly actor_kind?: "user" | "runtime" | null;
   /** Authenticated user-operation provenance supplied only by a protected Host entry (PG-029); see `ActionUserAction`. */
   readonly user_action?: ActionUserAction;
   readonly project_id: string | null;
@@ -219,10 +221,10 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
   readonly acting_for?: { readonly provider_id: string; readonly kind: string; readonly id: string };
   /** Host-bound installation identity for private Plugin SDK services. */
   readonly plugin_install_id?: string;
+  /** Exact Host-issued installations whose code this read passed through; never supplied by business input. */
+  readonly artifact_read_callers?: readonly import("./app-host.js").HostPluginCaller[];
   /** The Host-issued plugin caller this call is made for. Never accepted from business arguments or persisted. */
   readonly host_plugin?: import("./app-host.js").HostPluginCaller;
-  /** The Host-bound identity of a generated homepage or preview session; never accepted from business input. */
-  readonly home_page?: HomePageSubject;
   /**
    * The one original file the person handed the Host in this request (an import through the Host's own entry), set only on the control
    * the Host made for that request and only for the installation whose route received it. It names a path and grants nothing: what a
@@ -233,11 +235,12 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
   readonly original_input?: HostOfferedOriginalInput;
   /** Restrict this call and its descendants to registered query operations; never grants authority. */
   readonly query_only?: true;
-  /** Read callbacks may inspect the original authorized directory, but execute only non-metered queries. */
-  readonly read_only_effects?: true;
+  /** Host-bound plugin report. After dispatch, calls from its handler are read-only except for writes to its own private storage. */
+  readonly plugin_round_report?: ExactActionReference;
+  /** Restrict execution to the listed effect classes without hiding directory metadata; read-only callers also refuse metered queries. */
+  readonly allowed_effects?: readonly EffectClass[];
   readonly permissions: readonly string[];
-  readonly allowed_capability_ids?: readonly string[];
-  /** Exact grants; when present, ID-only restrictions cannot widen versions or providers. */
+  /** Exact grants; when present, the call reaches only these actions. */
   readonly allowed_actions?: readonly ActionReference[];
   /** Trusted authority owner rechecks revocable access at dispatch, including after a Host queue. */
   readonly validate_authority?: (reference: ActionReference) => void | Promise<void>;
@@ -270,11 +273,15 @@ export interface RetainedActionAuthority {
   (): Promise<void>;
   /** Recheck original authority and registrations after a downstream action's final await. No handler lifetime is retained. */
   readonly assertCurrent: () => void;
+  /** Cooperative cancellation signal wired to permission revocations when the authority runs in background (`C-09`). */
+  readonly signal?: AbortSignal;
+  /** Release any revocation listener attached by this retained authority when the background job ends (`C-09`). */
+  readonly dispose?: () => void;
 }
 
 export interface ActionExecutionContext extends ActionCallContext, ActionPersonEntry {
-  /** Narrow this execution to one persisted task. Never grant a new capability or accept a caller-supplied parent. */
-  readonly bindTaskSubject?: (id: string) => void;
+  /** Cooperative work stops on caller cancellation, provider disposal or the declared timeout. Never a caller credential. */
+  readonly execution_signal?: AbortSignal;
   /** Kernel-issued, once while this handler is active; only a synchronous owner reader. */
   readonly provideSubjectState?: (current: () => import("./action-subjects.js").ActionSubjectCurrentState) => void;
   readonly beforeEffect: () => Promise<void>;
@@ -284,7 +291,8 @@ export interface ActionExecutionContext extends ActionCallContext, ActionPersonE
   readonly parent_action?: ExactActionReference;
   /** Capture existing registrations while this handler is active. A background owner must recheck the returned guard before each new action; this grants no new permissions and does not extend beforeEffect.
    * `audience: "workflow"` admits each target as the workflow audience sees it instead of this caller's own audience, for the Host when it calls
-   * the targets under that audience on this caller's behalf (the plugin action directory, S-43). Every other check is the same, and the guard still grants nothing. */
+   * the targets under that audience on this caller's behalf (the plugin action directory, S-43). Every other check is the same, and the guard still grants nothing.
+   * A plugin calling as itself retains each target as its own new call to it, decided by the Host's permission service as its direct call is (batch 113 P 0a). */
   readonly retainAuthority?: (references: readonly ActionReference[], options?: { readonly audience?: "workflow" }) => RetainedActionAuthority;
   /** Capture this command's registration and original authority while active, for explicitly accepted background work.
    * Additional permissions must already belong to this caller and remain revocable. Entry-owned transport may detach;
@@ -332,6 +340,18 @@ export interface ActionMetadata {
   readonly draft?: true;
   /** `false` keeps an agent-facing action away from generated plugins even when it is reversible. */
   readonly plugin?: false;
+  /**
+   * `personal`: what it reads or writes is the person's own, kept in the personal space and in no project (their Assistant's rules and timed
+   * rounds, their judgment rules, their plugin drafts). Under Decision 88 D4 (user 2026-12-08, evaluated by the single authoritative UPS policy
+   * in `horizontal/permissions`), the person and all AI callers (assistant, workflow, external MCP) are exempt even when the personal space has
+   * not ticked the caller's project; only plugin callers are gated (a plugin enabled in the personal space follows that space's default; a plugin
+   * of any other space is refused, ticked under the personal space's switch or not; `C-11`, `C-09`).
+   * `home`: what it reads or writes is the person's, Home-wide and in no space (their connected accounts and connection settings, web search
+   * with their accounts, the Shelf, where things sit across spaces, the Assistant's delegations, where a capability is used). A plugin calling
+   * as itself is asked in the Home scope, the same mechanism: a plugin enabled in the Home follows its default; a plugin of a project is not
+   * enabled there and is refused (`C-09`). The person, an Agent, a workflow and an MCP client are not gated by this field (Decision 88 D4).
+   */
+  readonly space?: "personal" | "home";
   /** Provider owns transaction/conflict safety across awaits; Host still tracks lifetime. Default is serial. */
   readonly scheduling?: "concurrent";
   /** `session`: an external AI tool (a Runtime reached through MCP) may call it only from a stable Session, which becomes the author of what it records;
@@ -342,13 +362,20 @@ export interface ActionMetadata {
   readonly execution?: ActionExecutionPolicy;
   readonly audiences: readonly ActionAudience[];
   readonly permissions: readonly string[];
+  /**
+   * Permissions that another plugin calling this action as itself must explicitly declare in its Manifest and hold (never bypassed by
+   * `scope_default`), e.g. actions exposing content pulled from the person's connected external private accounts (`U-01`).
+   */
+  readonly explicit_plugin_permissions?: readonly string[];
   readonly subject_kinds: readonly string[];
+  /** Manifest work-event source: event kinds this source contributes to Home's Recent list. No declaration means no Recent events. */
+  readonly recent_event_kinds?: readonly string[];
   /** Finite input targets and operations, or an explicit refusal of reusable automatic delegation. Unset keeps the original policy. */
   readonly delegation?: ActionDelegationDeclaration | "confirmation-only";
   /** This project command can execute only with the platform's proof for one original person decision. */
   readonly requires_trusted_decision?: true;
   /** Same-provider query that projects the exact request and prepares its option inputs. */
-  readonly trusted_decision_request?: Pick<ActionReference, "capability_id" | "version">;
+  readonly trusted_decision_request?: Pick<ActionReference, "capability_id">;
   /** Exact row and version check for a command whose project writer is a sandbox process. */
   readonly trusted_decision_row?: import("../services/project-approvals.js").TrustedReviewRow;
   readonly input_schema: ActionSchema;
@@ -402,11 +429,6 @@ export interface ActionMetadata {
    * undeclared, `actionResultSubject` reads the result by the rule written in its comment.
    */
   readonly result_subject?: { readonly id: string; readonly revision?: string };
-  /** Opt in to per-object execution grants. Creation takes its ID from result_subject. Omit id when the owner binds its persisted parent before effects. */
-  readonly task_authority?: { readonly subject: "scheduled_task" | "workflow" } & (
-    | { readonly mode: "create"; readonly label?: string; readonly enabled?: string }
-    | { readonly mode: "run"; readonly id?: string; readonly allowUserStart?: boolean }
-  );
   /**
    * A command that starts background work (a research run, a generation job): how a caller follows it to its end.
    * `id` is the dot path to the job id in this command's output; the `status` query, declared in the same registration and scope,
@@ -414,12 +436,14 @@ export interface ActionMetadata {
    * The Assistant uses it to watch a job it started and tell the person when it ends (the convention for long work).
    */
   readonly background_job?: {
-    readonly status: { readonly capability_id: string; readonly version: number };
+    readonly status: { readonly capability_id: string };
     readonly id: string;
     readonly input: string;
     readonly state: string;
     readonly done: readonly string[];
     readonly failed: readonly string[];
+    /** Milliseconds from the start of follow-up. Omit to wait until the job resolves or the person stops following it. */
+    readonly deadline_ms?: number;
   };
   /**
    * How this change is taken back: another command declared in the same registration and scope, with its input read from this command's
@@ -429,7 +453,6 @@ export interface ActionMetadata {
    */
   readonly undo?: {
     readonly capability_id: string;
-    readonly version: number;
     readonly input: Readonly<Record<string, string | readonly [string]>>;
   };
 }
@@ -447,10 +470,16 @@ export interface ActionDefinition<Input = unknown, Output = unknown> extends Omi
 }
 
 export interface ActionProvider {
+  /** A Host registration kept only to refuse calls by reference. It contributes no offers to the directory. */
+  readonly call_refusal?: Extract<ActionAvailability, { available: false }>;
   /** On the accepting action's directory entry, the content types this system provider accepts there. */
   readonly adopts?: readonly import("./blueprints.js").AdoptsDeclaration[];
   readonly provider_id: string;
   readonly title: string;
+  /** Display-only one-line summary from the provider/plugin manifest, used for assistant discovery and same-name disambiguation. */
+  readonly summary?: string;
+  /** Display-only badge indicating a shipped official plugin; carries zero runtime privileges or behavioral branching. */
+  readonly official?: boolean;
   /**
    * Localized provider display name bound to its trusted owner: a plugin's Manifest `name_text` (bound to the plugin by the
    * Plugin Runtime), or a platform text key bound to the workbench owner for `kind: "system"` providers. Falls back to `title`.
@@ -476,14 +505,6 @@ export interface ActionProvider {
    * under its installation id, so `provider_id` alone does not say which installation a registration belongs to.
    */
   readonly plugin_install_id?: string;
-  /**
-   * A provider of the Host's own (`kind` `system`) declares itself, where the Host registers it, as one a background task may be given
-   * to read (`agent.task_grants`): then its agent-audience read-only queries are one category, granted only when the person turns it
-   * on. Only a provider that reads within the calling project, never across plugins, declares it. An external MCP source (`kind`
-   * `mcp`) must not declare it: it is never a task's category (S-task-grant-subjects ⑥). A plugin is offered by its Manifest's read groups and does
-   * not need it (specs/proactive-assistant/schedule-task-reads.md §3.2).
-   */
-  readonly task_readable?: true;
 }
 
 export type ActionAvailability = { readonly available: true } | {
@@ -500,11 +521,28 @@ export type ActionAvailability = { readonly available: true } | {
   readonly text_args?: Readonly<Record<string, string | number>>;
 };
 
+/** Single conversion from an unavailable `ActionAvailability` to an `ActionError`, preserving `kind`, `text_key`, and `text_args`. */
+export function actionErrorFromAvailability(
+  availability: Extract<ActionAvailability, { readonly available: false }>,
+  fallback?: { readonly code?: string; readonly reason?: string },
+): ActionError {
+  return new ActionError(
+    availability.code || fallback?.code || "actions.unavailable",
+    availability.reason || fallback?.reason || "原能力已不可用",
+    {
+      ...(availability.kind !== undefined ? { kind: availability.kind } : {}),
+      ...(availability.text_key !== undefined ? { text_key: availability.text_key } : {}),
+      ...(availability.text_args !== undefined ? { text_args: availability.text_args } : {}),
+    },
+  );
+}
+
 /** C-08: what cannot be taken back once it happened, a send out of the Home or a real deletion. Only these two ask by default. */
 export const isIrreversible = (effect: EffectClass): boolean => effect === "external_send" || effect === "destructive";
 /**
  * Whether an action is offered to a caller of this audience. Generated plugins reach every action already offered to
- * agents unless it cannot be undone or opts out; a plugin still needs the person's install-time grant to call it.
+ * agents unless it cannot be undone or opts out. Being offered is not being allowed: whether a plugin may call one is the Host's one
+ * permission service's answer, asked when the call is admitted and again before each effect.
  */
 export function actionReachesAudience(action: Pick<ActionMetadata, "effect" | "plugin" | "audiences">, audience: ActionAudience): boolean {
   if (action.audiences.includes(audience)) return audience !== "plugin" || !isIrreversible(action.effect);
@@ -520,7 +558,6 @@ export interface ActionView extends ActionReference {
 
 export interface ActionHandlerBinding {
   readonly capability_id: string;
-  readonly version: number;
   /** Trusted provider promises that this handler completes without yielding. */
   readonly execution?: "sync";
   /**
@@ -529,6 +566,12 @@ export interface ActionHandlerBinding {
    * by the registration; a plugin provider's value is ignored.
    */
   readonly observation_source?: "trial";
+  /**
+   * Declarative owner-only availability: the Host evaluates `caller.actor_id === ownerActorId` synchronously using the
+   * Host-trusted activation owner (never plugin-supplied identity), avoiding cross-process worker roundtrips during discovery.
+   * When `availability` is also supplied, both must allow; `owner_only` runs first.
+   */
+  readonly owner_only?: true;
   handle(context: ActionExecutionContext, input: unknown): unknown | Promise<unknown>;
   availability?(context: ActionCallContext): ActionAvailability;
 }
@@ -546,6 +589,8 @@ export interface ActionSceneDefaultRule {
   readonly options: readonly { readonly key: string; readonly description: string }[];
   /** The object kinds the rule judges; the scene's own `subject_kinds` can be empty when the rule's kinds come from its choice. */
   readonly subject_kinds: readonly string[];
+  /** Optional platform scene IDs (e.g. `home.dock`) whose default rule synthesizes this rule's `subject_kinds` and `options`. */
+  readonly joins?: readonly string[];
 }
 
 /** A real consumer of a judgment, not just a label for a dropdown. */
@@ -590,13 +635,26 @@ export interface ActionSceneMismatch {
 export const sceneMismatchTextKey = (mismatch: ActionSceneMismatch): string => `common.scene-mismatch.${mismatch.code}`;
 
 /**
+ * Which rule of its contract an action's input broke, as the person reads it (batch 113 B-14): the action service names the first field
+ * that does not fit with the shared key `common.input-mismatch.<rule>` (`inputMismatchTextKey`) and the arguments `field` (the field's
+ * path in the input, ` › ` between levels) and, for a rule with a bound, `limit`. Only the schema's own names and bounds, never a value.
+ */
+export const ACTION_INPUT_MISMATCHES = [
+  "required", "type", "too_long", "too_short", "too_many", "too_few", "at_most", "at_least", "below", "above", "not_allowed", "format", "other",
+] as const;
+export type ActionInputMismatch = (typeof ACTION_INPUT_MISMATCHES)[number];
+export const inputMismatchTextKey = (rule: ActionInputMismatch): string => `common.input-mismatch.${rule}`;
+
+/**
  * The shared words any owner, a plugin included, may name for a refusal by `text_key` (batch 113): one sentence per kind of failure
- * (`common.error.<kind>`) and the scene-mismatch words. Every other key belongs to its owner; the Host reads a plugin's refusal words only
- * from this list or from the plugin's own text prefix, so a plugin cannot make the Host say the Host's or another owner's sentences.
+ * (`common.error.<kind>`), the scene-mismatch words and the input-mismatch words. Every other key belongs to its owner; the Host reads a
+ * plugin's refusal words only from this list or from the plugin's own text prefix, so a plugin cannot make the Host say the Host's or
+ * another owner's sentences.
  */
 const SHARED_REFUSAL_TEXT_KEYS: ReadonlySet<string> = new Set([
   ...ACTION_ERROR_KIND_NAMES.map(kind => `common.error.${kind.replaceAll("_", "-")}`),
   ...ACTION_SCENE_MISMATCHES.map(code => sceneMismatchTextKey({ code })),
+  ...ACTION_INPUT_MISMATCHES.map(inputMismatchTextKey),
 ]);
 export const isSharedRefusalTextKey = (key: string): boolean => SHARED_REFUSAL_TEXT_KEYS.has(key.trim());
 
@@ -701,7 +759,7 @@ export interface ActionSceneHandlerBinding {
   readonly version: number;
   bindings(context: ActionCallContext): readonly ActionSceneBinding[] | Promise<readonly ActionSceneBinding[]>;
   targets?(context: ActionCallContext): readonly ActionSceneTargetDefinition[] | Promise<readonly ActionSceneTargetDefinition[]>;
-  /** Must write through the authoritative owner; when options are supplied, atomically reject a stale expected_revision. */
+  /** Must write through the authoritative owner; when options are supplied, expected_revision guards the Kernel's intra-request read-to-write TOCTOU window (D6). */
   bind(context: ActionSceneExecutionContext, binding: ActionSceneBinding, options?: ActionSceneConfigureOptions): void | Promise<void>;
   prepare?(context: ActionCallContext, event: unknown): { input: unknown; state?: unknown } | Promise<{ input: unknown; state?: unknown }>;
   consume(context: ActionSceneExecutionContext, input: unknown, result: unknown, execution: { binding: ActionSceneBinding; state?: unknown }): unknown | Promise<unknown>;
@@ -713,6 +771,8 @@ export interface ActionSceneHandlerBinding {
 }
 
 export interface ActionProviderRegistration {
+  /** System actions offered only to a caller outside every project. Projects may register their own definition under the same identity. */
+  readonly home_only?: true;
   readonly provider: ActionProvider;
   readonly definitions: readonly ActionDefinition[];
   readonly handlers: readonly ActionHandlerBinding[];
@@ -756,17 +816,16 @@ function id(v: unknown): v is string { return text(v) && /^[a-zA-Z0-9][a-zA-Z0-9
  */
 const PROVIDER_ID_LIMIT = 512;
 function providerId(v: unknown): v is string { return typeof v === "string" && v.trim().length > 0 && v.length <= PROVIDER_ID_LIMIT && !/\p{Cc}/u.test(v); }
-function version(v: unknown): v is number { return typeof v === "number" && Number.isSafeInteger(v) && v > 0; }
 
 /** Exact selections do not grant permission; the action service checks live authority, so a wider provider id reaches no new provider. */
 export type ExactActionReference = ActionReference & { readonly provider_id: string };
 export function parseExactActionReferences(value: unknown): ExactActionReference[] {
-  if (!Array.isArray(value) || value.length > 100) throw new ActionError("actions.reference_invalid", "Invalid action selection or more than 100 actions");
+  if (!Array.isArray(value)) throw new ActionError("actions.reference_invalid", "An action selection must be an array");
   const refs = value.map(item => {
-    if (!object(item) || !id(item.capability_id) || !version(item.version) || !providerId(item.provider_id)) {
-      throw new ActionError("actions.reference_invalid", "An action selection requires its exact identity, version and provider");
+    if (!object(item) || !id(item.capability_id) || !providerId(item.provider_id)) {
+      throw new ActionError("actions.reference_invalid", "An action selection requires its exact identity and provider");
     }
-    return { capability_id: item.capability_id, version: item.version, provider_id: item.provider_id };
+    return { capability_id: item.capability_id, provider_id: item.provider_id };
   });
   if (new Set(refs.map(ref => JSON.stringify(ref))).size !== refs.length) throw new ActionError("actions.reference_invalid", "Duplicate action selection");
   return refs;

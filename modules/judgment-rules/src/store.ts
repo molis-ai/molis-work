@@ -1,10 +1,9 @@
 import type { ActionSceneBinding } from "@molis-ai/molis-work-contracts/platform/actions";
-import { openBaselineHomeSqlite, rollbackPreservingError } from "@molis-ai/molis-work-storage";
+import { openHomeBlockDatabase, rollbackPreservingError } from "@molis-ai/molis-work-storage";
 import type { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import {
   FUNCTIONS_DEFAULT_MODEL,
-  FUNCTIONS_MAX_SAMPLES,
   type JudgmentRuleDraftPatch,
   type JudgmentRuleRecord,
   type JudgmentRuleSample,
@@ -22,12 +21,12 @@ import {
 } from "./judgments.js";
 import { functionsErrors, assertFunctionKey, suggestFunctionKey } from "./keys.js";
 import {
-  assertAvailableKey, uniqueKey, assertPrimitive, isReadyToEvaluate, assertSceneReference, defaultCriteria, defaultName, normalizeActionMap,
-  normalizeCriteria, normalizeDraftInstructions, normalizeName, normalizeSampleInput, normalizeSampleLabel, normalizeSceneId,
+  assertAvailableKey, uniqueKey, assertPrimitive, assertSceneReference, defaultCriteria, normalizeActionMap,
+  normalizeCriteria, normalizeDraftInstructions,  normalizeSampleInput, normalizeSampleLabel, normalizeSceneId,
   normalizeSceneMap, normalizeSubjectKinds, pruneSceneMap,
 } from "./record-rules.js";
 import { buildRecord, fromRow, insert, readRuleDefinition, type FunctionRow } from "./record-rows.js";
-import { FUNCTIONS_HOME_STORE, FUNCTIONS_STORE_BASELINE } from "./store-schema.js";
+import { FUNCTIONS_HOME_TABLES } from "./store-schema.js";
 
 /** A rule created from its full content (undoing a delete saves it again this way): its definition and samples; the id, hash and times are the store's. */
 export interface RuleContent {
@@ -70,7 +69,7 @@ export class FunctionsStore {
   create(input: { primitive?: JudgmentRulePrimitive; name?: string; function_key?: string } = {}): JudgmentRuleRecord {
     const primitive = assertPrimitive(input.primitive ?? "choice");
     const now = new Date().toISOString();
-    const name = normalizeName(input.name ?? defaultName(primitive));
+    const name = (input.name ?? "").trim();
     const function_key = uniqueKey(
       key => this.getByKey(key),
       input.function_key ? assertFunctionKey(input.function_key) : suggestFunctionKey(name, primitive),
@@ -128,7 +127,7 @@ export class FunctionsStore {
    */
   planUpdate(id: string, patch: JudgmentRuleDraftPatch): { current: JudgmentRuleRecord; next: JudgmentRuleRecord } {
     const current = this.requireOwn(id);
-    const name = patch.name === undefined ? current.name : normalizeName(patch.name);
+    const name = patch.name === undefined ? current.name : patch.name.trim();
     const function_key = patch.function_key === undefined
       ? current.function_key
       : assertAvailableKey(key => this.getByKey(key), assertFunctionKey(patch.function_key), current.id);
@@ -213,9 +212,6 @@ export class FunctionsStore {
   addSample(id: string, input: { label?: string; input: string }): JudgmentRuleRecord {
     return this.immediate(() => {
       const current = this.require(id);
-      if (current.samples.length >= FUNCTIONS_MAX_SAMPLES) {
-        throw functionsErrors.invalid(`每个函数最多 ${FUNCTIONS_MAX_SAMPLES} 条样例`);
-      }
       const sample: JudgmentRuleSample = {
         id: crypto.randomUUID(),
         label: normalizeSampleLabel(input.label, current.samples.length),
@@ -261,19 +257,12 @@ export class FunctionsStore {
     return record;
   }
 
-  /** The rule in effect under a key: one still being written (not `isReadyToEvaluate`) is not offered, so it is not found here either. */
-  requireByKey(functionKey: string): JudgmentRuleRecord {
-    const record = this.getByKey(functionKey);
-    if (!record || !isReadyToEvaluate(record)) throw functionsErrors.not_found("函数不存在");
-    return record;
-  }
-
   getActionSceneBinding(sceneId: string, projectId: string): ActionSceneBinding | null {
     return getActionSceneBinding(this.db, sceneId, projectId);
   }
 
-  setActionSceneBinding(projectId: string, binding: ActionSceneBinding, expectedRevision?: string | null): ActionSceneBinding {
-    return setActionSceneBinding(this.db, projectId, binding, expectedRevision);
+  setActionSceneBinding(projectId: string, binding: ActionSceneBinding): ActionSceneBinding {
+    return setActionSceneBinding(this.db, projectId, binding);
   }
 
   recordJudgment(input: RecordJudgmentInput): JudgmentRecord {
@@ -322,7 +311,7 @@ export class FunctionsStore {
 
 function readSamples(value: unknown): JudgmentRuleSample[] {
   if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length > FUNCTIONS_MAX_SAMPLES) throw functionsErrors.invalid("样例无效");
+  if (!Array.isArray(value)) throw functionsErrors.invalid("样例无效");
   return value.map((item, index) => {
     const sample = item as Partial<JudgmentRuleSample> | null;
     if (!sample || typeof sample.id !== "string" || !sample.id || typeof sample.input !== "string"
@@ -332,5 +321,5 @@ function readSamples(value: unknown): JudgmentRuleSample[] {
 }
 
 export function openFunctionsStore(homeDirectory: string): FunctionsStore {
-  return new FunctionsStore(openBaselineHomeSqlite(homeDirectory, FUNCTIONS_HOME_STORE.path, FUNCTIONS_STORE_BASELINE));
+  return new FunctionsStore(openHomeBlockDatabase(homeDirectory, FUNCTIONS_HOME_TABLES));
 }

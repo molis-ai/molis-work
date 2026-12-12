@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
@@ -16,7 +17,7 @@ test("ROLE-01 ROLE-04 ROLE-07 ROLE-08 roles are saved, added to a project, froze
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   const first = await catalog.createProject({ display_name: "角色发布", actor_id: "web-user" });
   const second = await catalog.createProject({ display_name: "角色复用", actor_id: "web-user" });
-  assert.equal(catalog.listProjectPlugins(first.project_id).includes("coding"), false);
+  assert.equal(catalog.listProjectPlugins(first.project_id).includes(builtinPluginUuid("coding")), false);
   catalog.close();
   const token = "character-test-control-token-123456789";
   let server = createMolisWorkWebServer({ homeDirectory: home, controlToken: token });
@@ -72,7 +73,7 @@ test("ROLE-01 ROLE-04 ROLE-07 ROLE-08 roles are saved, added to a project, froze
   // ROLE-08: a turned-off member is offered with Characters' reason and refused as a new choice, while the current content remains readable.
   const turnedOff = await a("POST", `/members/${member}/state`, { state: "disabled" });
   assert.equal(turnedOff.status, 200, JSON.stringify(turnedOff.body));
-  assert.throws(() => resolveRoleCharacter(home, "web-user", first.project_id, choice));
+  assert.throws(() => resolveRoleCharacter(home, "web-user", first.project_id, choice), { code: "characters.disabled" });
   assert.deepEqual((await choices(first.project_id)).members.map(item => item.availability), [{ available: false, reason: "disabled" }]);
   assert.equal(readCurrentRole(home, "web-user", first.project_id, frozen.ref).instructions, "新的做事方式");
   const fromOtherProject = await b("POST", "/roles/content", { role: choice });

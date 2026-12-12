@@ -2,9 +2,9 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AssistantCardChoice, AssistantPreparedCard } from "@molis-ai/molis-work-contracts/services/assistant";
 import { AUTOMATION_ADOPTION_PROVIDER_ID, AUTOMATION_OFFER_INTERVAL_MS, AUTOMATION_OFFER_LIMIT, automationAdoptionActions, type AutomationOfferResult, type AutomationReport,
   type AutomationSuggestion } from "@molis-ai/molis-work-contracts/services/automation-recommender";
-import { changeOfferRecord, readOfferRecord, type OfferedItem } from "@molis-ai/molis-work-service-automation-recommender";
+import { changeOfferRecord, readOfferRecord, type OfferedItem } from "./automation-recommender/index.js";
 import type { HostCardInput } from "./assistant/assistant-offers.js";
-import { listConnectorSettingsCards } from "./connector-directory.js";
+import { listConnectorSettingsCards } from "./connectors/directory.js";
 
 /**
  * The Assistant bringing up a project's automation by itself (specs/automation-recommender §7, user 2026-11-18): whenever a look at the
@@ -41,8 +41,7 @@ function choiceOf(row: AutomationSuggestion): AssistantCardChoice {
 }
 
 function offered(row: AutomationSuggestion): OfferedItem | null {
-  if (row.next.kind === "skill") return { id: row.id, title: row.title, kind: "skill", install_id: row.next.ref.install_id, skill_id: row.next.ref.skill_id,
-    installation_generation: row.next.ref.installation_generation };
+  if (row.next.kind === "skill") return { id: row.id, title: row.title, kind: "skill", install_id: row.next.ref.install_id, skill_id: row.next.ref.skill_id };
   if (row.next.kind === "connection") return { id: row.id, title: row.title, kind: "connection", service_id: row.next.service_id };
   return null;
 }
@@ -89,13 +88,13 @@ export async function offerProjectAutomation(home: string, subject: Subject, rep
   const card: AssistantPreparedCard = {
     title: uiText.text("workbench.automation-adoption.turn-on"),
     summary: uiText.text("workbench.automation-adoption.card-summary", { count: chosen.length }),
-    reference: { capability_id: automationAdoptionActions.adopt.capability_id, version: automationAdoptionActions.adopt.version, provider_id: AUTOMATION_ADOPTION_PROVIDER_ID },
+    reference: { capability_id: automationAdoptionActions.adopt.capability_id, provider_id: AUTOMATION_ADOPTION_PROVIDER_ID },
     input: { adopt: chosen.map(row => row.id), never: [], skill_state: "auto" },
     editable: ["adopt", "never", "skill_state"],
     choices: { adopt: choices, never: choices },
   };
   const title = uiText.text("workbench.automation-adoption.work-title");
-  const placed = await hooks.place({ key: `automation:${subject.project}`, work_title: title, scope: { kind: "project", project_id: subject.project },
+  const placed = await hooks.place({ key: `automation:${subject.project}`, work_title: title, scope: subject.project,
     source: { surface: AUTOMATION_OFFER_SURFACE, title: uiText.text("workbench.automation-adoption.source") }, card }, assertCurrent);
   changeOfferRecord(home, subject, current => ({ result: undefined, next: { ...current, told: [...new Set([...current.told, ...chosen.map(row => row.id)])],
     offered: chosen.map(row => offered(row)!), looked_at: now.toISOString() } }), assertCurrent);

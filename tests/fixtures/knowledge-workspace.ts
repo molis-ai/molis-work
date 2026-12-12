@@ -5,8 +5,7 @@ import { join } from "node:path";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, type MolisWorkProjectCatalog } from "@molis-ai/molis-work-app-local-host";
-import { KnowledgeService } from "@molis-ai/molis-work-service-knowledge";
-import { openKnowledgeCards } from "@molis-ai/molis-work-storage";
+import { KnowledgeService, openKnowledgeCards } from "@molis-ai/molis-work-service-knowledge";
 import { initializeBoard } from "./goals-board.js";
 
 /**
@@ -38,13 +37,13 @@ export async function knowledgeWorkspace(t: import("node:test").TestContext) {
   // folder as its output, b has none. Only that read of the catalog is stood in for; the two projects are standalone ones the catalog
   // has no plugin record of, as before (`catalog.project_not_found`, project-action-availability.ts).
   const folders = (projectId: string): ProjectDirectories => ({ project_id: projectId, source_links: [], instructions: { off: false, trusted: false }, revision: "r1",
-    directories: projectId === "a" ? [{ ...workspace, roles: ["output"], state: "ok" }] : [] });
+    directories: projectId === "a" ? [{ ...workspace, access: "read_write", default: true, state: "ok" }] : [] });
   const catalog: Pick<MolisWorkProjectCatalog, "projectDirectories" | "listPartitions" | "projectPluginMembership"> = { projectDirectories: folders, listPartitions: () => [],
     projectPluginMembership: () => { throw Object.assign(new Error("standalone project"), { code: "catalog.project_not_found" }); } };
   host.configurePersonalPlanning(join(root, "home"), async (_options, operation) => operation(catalog as MolisWorkProjectCatalog));
   const cards = openKnowledgeCards({ homeDirectory: root });
   t.after(async () => { cards.close(); await host.close(); await rm(root, { recursive: true, force: true }); });
-  const knowledge = new KnowledgeService({ search: async () => ({ status: "complete", hits: [] }) as never, cards });
+  const knowledge = new KnowledgeService({ search: async () => ({ status: "complete", hits: [], next_cursor: null, sources: [] }), cards });
   const agent = (permissions = ["workspace:read"], project_id = "a"): ActionCallContext => ({ actor_id: "agent:assistant", project_id, audience: "agent", principal: { kind: "assistant" }, permissions });
   /** The caller in its own project, through that project's client. */
   const access = (caller: ActionCallContext) => ({ client: host.actionClient(reference(caller.project_id ?? "a")), caller });

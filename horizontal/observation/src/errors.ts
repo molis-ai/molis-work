@@ -8,9 +8,7 @@ export const observationErrors = defineErrorCodes("observation", {
   fact_not_owned: "forbidden",
   /** The caller cannot report at all: only the shell and plugins report. */
   reporter_unknown: "forbidden",
-  /** One report holds more content than `OBSERVATION_LIMITS.report_content_bytes`; it is turned down whole. */
-  report_too_large: "too_large",
-  /** The reporter has had its day's facts or bytes (`OBSERVATION_LIMITS.*_per_reporter_day`); reports are turned down until the UTC day ends. */
+  /** The reporter has had its day's bytes (`OBSERVATION_LIMITS.content_bytes_per_reporter_day`); reports are turned down until the UTC day ends. */
   report_quota_exceeded: "rate_limited",
   /** The caller asked to read outside its project reach, or asked for a person-only read or management surface (S-observation-records, §16.3). */
   forbidden: "forbidden",

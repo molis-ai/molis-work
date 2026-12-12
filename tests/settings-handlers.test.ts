@@ -17,11 +17,11 @@ import {
 const key = "fixture.budget", unavailableKey = "fixture.unavailable";
 const ownerErrors = defineErrorCodes("settings_fixture", { setting_conflict: "conflict", setting_invalid: "invalid" });
 const caller: ActionCallContext = { actor_id: "person", project_id: "project-a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
-const options = (capability_id: string) => ({ capability_id, version: 1, title: "Fixture settings", description: "Read or write owner settings", permissions: [] });
+const options = (capability_id: string) => ({ capability_id, title: "Fixture settings", description: "Read or write owner settings", permissions: [] });
 const read = options("fixture.settings.read"), write = options("fixture.settings.write");
 const declaration: SettingsDeclaration = {
-  read: { capability_id: read.capability_id, version: read.version },
-  write: { capability_id: write.capability_id, version: write.version },
+  read: { capability_id: read.capability_id },
+  write: { capability_id: write.capability_id },
   entries: [
     { key, title: { key: "fixture.settings.budget" }, layers: ["project", "personal"], schema: {
       type: "object", properties: { cap: { type: "integer", minimum: 0 }, enabled: { type: "boolean" } },
@@ -32,8 +32,8 @@ const declaration: SettingsDeclaration = {
 };
 const budget = (cap: number) => ({ cap, enabled: false });
 
-function request(revision: string, request_id: string, change: SettingsWriteInput["change"], layer: SettingsWriteInput["layer"] = "project"): SettingsWriteInput {
-  return { key, layer, expected_revision: revision, request_id, change };
+function request(revision: string | undefined, request_id: string, change: SettingsWriteInput["change"], layer: SettingsWriteInput["layer"] = "project"): SettingsWriteInput {
+  return { key, layer, ...(revision !== undefined ? { expected_revision: revision } : {}), request_id, change };
 }
 
 function temporaryStore(t: TestContext) {
@@ -148,48 +148,74 @@ test("SPC-C01: ActionService rejects forged scope, non-user writes, illegal laye
   assert.ok(written.layers.length > 0); assert.doesNotMatch(JSON.stringify(written), /someone-else|project-b/u);
 });
 
-test("SPC-C02: two SQLite connections with the same observed revision cannot both commit", async t => {
+test("SPC-C02/D6: two SQLite connections with the same stale revision both commit last-write-wins and return previous for one-click undo", async t => {
   const open = temporaryStore(t), left = open(), right = open();
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const slow = settings(left.owner, { beforeEffect: async () => { entered.resolve(); await release.promise; } });
   const fast = settings(right.owner);
   const old = (await slow.read()).revision;
   assert.equal((await fast.read()).revision, old);
-  const losingInput = request(old, "slow", { set: budget(4) });
-  const pending = slow.write(losingInput);
-  const rejected = assert.rejects(pending, { code: "settings_fixture.setting_conflict" });
+  const pending = slow.write(request(old, "slow", { set: budget(4) }));
   try {
     await Promise.race([entered.promise, pending]);
-    const winner = await fast.write(request(old, "fast", { set: budget(5) }));
-    losingInput.expected_revision = winner.values[0]!.revision;
+    const first = await fast.write(request(old, "fast", { set: budget(5) }));
+    assert.deepEqual(first.previous, { inherit: true });
     release.resolve();
-    await rejected;
-    assert.deepEqual(await slow.read(), winner.values[0]);
+    const second = await pending;
+    assert.deepEqual(second.previous, { set: budget(5) });
+    assert.equal(second.values[0]!.state, "ok");
+    assert.deepEqual(second.values[0]!.state === "ok" && second.values[0]!.value, budget(4));
+    assert.deepEqual(await slow.read(), second.values[0]);
     const state = persisted(left.db);
     assert.equal(state.layers.length, 1);
-    assert.deepEqual(state.receipts.map(row => row.request_id), ["fast"]);
+    assert.deepEqual(state.receipts.map(row => row.request_id).sort(), ["fast", "slow"]);
+    // One-click undo restores the overwritten layer value without needing expected_revision.
+    const undone = await slow.write(request(undefined, "undo-slow", second.previous!));
+    assert.deepEqual(undone.previous, { set: budget(4) });
+    assert.deepEqual(undone.values[0]!.state === "ok" && undone.values[0]!.value, budget(5));
   } finally { release.resolve(); }
 });
 
-test("SPC-C01/C02: writes observe all layers, and inherit reads the next value in the same transaction", async t => {
+test("SPC-C01/C02/D6: writes observe all layers, allow stale or omitted expected_revision with previous for undo, and inherit reads the next value", async t => {
   const store = temporaryStore(t)(), api = settings(store.owner);
   const initial = (await api.read()).revision;
-  const personal = (await api.write(request(initial, "personal", { set: budget(3) }, "personal"))).values[0]!;
-  const project = (await api.write(request(personal.revision, "project", { set: budget(4) }))).values[0]!;
-  const change = (await api.write(request(project.revision, "personal-new", { set: budget(5) }, "personal"))).values[0]!;
-  const restored = (await api.write(request(change.revision, "personal-back", { set: budget(3) }, "personal"))).values[0]!;
+  const personalWrite = await api.write(request(initial, "personal", { set: budget(3) }, "personal"));
+  assert.deepEqual(personalWrite.previous, { inherit: true });
+  const personal = personalWrite.values[0]!;
+  const projectWrite = await api.write(request(personal.revision, "project", { set: budget(4) }));
+  assert.deepEqual(projectWrite.previous, { inherit: true });
+  const project = projectWrite.values[0]!;
+  const changeWrite = await api.write(request(project.revision, "personal-new", { set: budget(5) }, "personal"));
+  assert.deepEqual(changeWrite.previous, { set: budget(3) });
+  const change = changeWrite.values[0]!;
+  const restoredWrite = await api.write(request(change.revision, "personal-back", { set: budget(3) }, "personal"));
+  assert.deepEqual(restoredWrite.previous, { set: budget(5) });
+  const restored = restoredWrite.values[0]!;
   assert.deepEqual(restored, { ...project, revision: restored.revision });
   assert.notEqual(restored.revision, project.revision);
-  await assert.rejects(api.write(request(project.revision, "stale", { inherit: true })), { code: "settings_fixture.setting_conflict" });
-  const inherited = (await api.write(request(restored.revision, "inherit-project", { inherit: true }))).values[0]!;
+  // Stale expected_revision does not fail single-user local saves; it commits LWW and returns the overwritten layer value.
+  const staleInherit = await api.write(request(project.revision, "stale", { inherit: true }));
+  assert.deepEqual(staleInherit.previous, { set: budget(4) });
+  const inherited = staleInherit.values[0]!;
   assert.equal(inherited.state === "ok" && inherited.source, "personal");
   assert.deepEqual(inherited.state === "ok" && inherited.value, budget(3));
-  const fallback = (await api.write(request(inherited.revision, "inherit-personal", { inherit: true }, "personal"))).values[0]!;
+  // Omitting expected_revision also succeeds and restores the previous layer value cleanly.
+  const reapplied = await api.write(request(undefined, "reapply-project", staleInherit.previous!));
+  assert.deepEqual(reapplied.previous, { inherit: true });
+  assert.deepEqual(reapplied.values[0]!.state === "ok" && reapplied.values[0]!.value, budget(4));
+  const inheritedAgain = (await api.write(request(reapplied.values[0]!.revision, "inherit-project", { inherit: true }))).values[0]!;
+  assert.equal(inheritedAgain.state === "ok" && inheritedAgain.source, "personal");
+  const fallbackWrite = await api.write(request(inheritedAgain.revision, "inherit-personal", { inherit: true }, "personal"));
+  assert.deepEqual(fallbackWrite.previous, { set: budget(3) });
+  const fallback = fallbackWrite.values[0]!;
   assert.equal(fallback.state === "ok" && fallback.source, "provider_default");
   assert.deepEqual(fallback.state === "ok" && fallback.value, budget(2));
   assert.deepEqual(await api.read(), fallback);
+  // Even after provider_default updates revision, a save carrying the earlier observed revision still succeeds.
   store.db.prepare("INSERT INTO fixture_layers VALUES (?, '', '', ?, 'provider_default', ?, 1)").run(store.owner.owner_id, key, JSON.stringify(budget(2)));
-  await assert.rejects(api.write(request(fallback.revision, "stale-default", { set: budget(5) })), { code: "settings_fixture.setting_conflict" });
+  const afterDefault = await api.write(request(fallback.revision, "stale-default", { set: budget(5) }));
+  assert.deepEqual(afterDefault.previous, { inherit: true });
+  assert.deepEqual(afterDefault.values[0]!.state === "ok" && afterDefault.values[0]!.value, budget(5));
 });
 
 test("SPC-C02: replay returns the original result after another write and after closing and reopening the owner", async t => {

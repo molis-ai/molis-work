@@ -1,13 +1,22 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { createTextReader, ownedTextRef, pluginTextOwner, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import assert from "node:assert/strict";
+import { join } from "node:path";
+import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { AsyncLocalStorage } from "node:async_hooks";
 import test from "node:test";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { captureRuntimeStageOwner, pluginPagesFor, runningPluginPlatform, runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
+import { captureRuntimeStageOwner, pluginPagesFor, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import { registerPluginText } from "@molis-ai/molis-work-ui-host";
 import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import m_running_plugin_text_assert from "node:assert/strict";
+import m_running_plugin_text_test from "node:test";
+import type { PluginManifest as m_running_plugin_text_PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { runningPluginText, type RunningRelease } from "@molis-ai/molis-work-app-local-host";
+import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 
 const header = "x-molis-work-page-session";
 async function pageSession(origin: string, path: string) {
@@ -20,7 +29,29 @@ async function pageSession(origin: string, path: string) {
 }
 
 const owner = "f7ddaeee-0bd3-4d76-9a83-9d749aad6f25";
-const manifest = { plugin_uuid: owner, kind: "app", ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: "text-page" } } } as PluginManifest;
+const manifest = { plugin_uuid: owner, kind: "app", ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: "text-page" } } } as unknown as PluginManifest;
+
+/** The synthetic running page below belongs to a plugin selected in each of these isolated partitions. */
+function selectTextOwner(home: string, ...projects: string[]) {
+  const catalog = openSqliteConnection(join(home, "projects", "catalog.db"));
+  try {
+    const select = catalog.prepare("INSERT INTO partition_plugins (partition_id, plugin_id, enabled_at, enabled_by) VALUES (?, ?, ?, ?)");
+    for (const project of projects) select.run(project, owner, new Date().toISOString(), "web-user");
+  } finally { catalog.close(); }
+}
+
+test("ordinary punctuation survives locale loading and HTML rendering for every plugin kind", () => {
+  for (const kind of ["app", "native", "integration", "content"] as const) {
+    const declared = { ...manifest, kind }, key = "text-page.stage.title";
+    const reader = pluginLocaleReader(declared, () => JSON.stringify({ owner, locale: "en", messages: { [key]: "R&D's {value}" } }));
+    const pack = reader!.pack("en");
+    assert.ok(pack);
+    const say = createTextReader({ packs: [pack], locale: "en" });
+    const ref = ownedTextRef({ key, args: textArgs({ value: "<b>" }) }, pluginTextOwner(declared));
+    assert.equal(say.text(ref), "R&D's <b>");
+    assert.equal(say(ref), "R&amp;D&#039;s &lt;b&gt;");
+  }
+});
 
 function connectText(home: string, projectId: string, title: string) {
   const instance = { install_id: "same-install", installation_generation: "same-generation" };
@@ -37,6 +68,7 @@ function connectText(home: string, projectId: string, title: string) {
 
 test("S-ui-text-page FSS-09 FSS-37 only the originating shell can batch exact running mounts", { timeout: 30_000 }, async t => {
   const f = await serveHomeRuntime(t), first = await f.project("Text owner"), second = await f.project("Different project");
+  selectTextOwner(f.home, first.project_id, second.project_id);
   const prefix = `/projects/${first.project_id}`, wrongProject = `/projects/${second.project_id}`;
   const start = connectText(f.home, first.project_id, "First view"), other = connectText(f.home, second.project_id, "Different project view");
   t.after(() => { start.close(); other.close(); });
@@ -82,6 +114,7 @@ test("S-ui-text-page FSS-09 FSS-37 only the originating shell can batch exact ru
 
 test("S-ui-text-page FSS-09 a scope that ends during the batch check delivers no language pack", { timeout: 40_000 }, async t => {
   const f = await serveHomeRuntime(t), project = await f.project("In flight text owner");
+  selectTextOwner(f.home, project.project_id);
   const prefix = `/projects/${project.project_id}`;
   const pages = pluginPagesFor(f.home);
   const open = pages.open.bind(pages), batch = pages.withPageText.bind(pages);
@@ -122,31 +155,27 @@ test("S-ui-text-page FSS-09 a scope that ends during the batch check delivers no
   }
 });
 
-test("S-ui-text-page FSS-09 the Coding page cannot borrow a restarted embedded Git activation", { timeout: 40_000 }, async t => {
-  const f = await serveHomeRuntime(t), project = await f.project("Embedded Git");
+test("S-ui-text-page FSS-09 the Coding page receives only its own activation pack and cannot borrow another plugin or a restarted Coding activation", { timeout: 40_000 }, async t => {
+  const f = await serveHomeRuntime(t), project = await f.project("Isolated Coding");
   const prefix = "/projects/" + project.project_id;
   const index = await f.request("/api/settings/project-plugins");
   assert.equal(index.status, 200);
   const { projects } = await index.json() as { projects: Array<{ project_id: string; revision: string }> };
   let revision = projects.find(row => row.project_id === project.project_id)?.revision;
   assert.ok(revision);
-  // Files is retired (batch 06): Coding shows the project's folder through its own files face.
-  for (const plugin_id of ["coding", "git"]) {
+  for (const plugin_id of ["coding", "git"].map(builtinPluginUuid)) {
     const membership = await f.request("/api/settings/projects/" + project.project_id + "/plugins", { method: "POST", body: { plugin_id, expected_revision: revision } });
     assert.equal(membership.status, 200, await membership.clone().text());
     revision = (await membership.json() as { revision: string }).revision;
     assert.ok(revision);
   }
   const headers = await pageSession(f.origin, prefix + "/?openPlugin=coding");
-  const platform = await f.host.withProject(project.reference, runtime => runningProjectPlatform(runtime.store, runtime.project_id));
   const entry = BUILTIN_PLUGIN_CATALOG.find(row => row.project_plugin_id === "coding");
-  assert.ok(platform && entry);
-  // Coding keeps a library in each partition, so it runs on its own per-partition platform; Git stays on the project's.
+  assert.ok(entry);
   const codingPlatform = await f.host.withProject(project.reference, runtime => runningPluginPlatform(runtime.store, runtime.project_id, entry.manifest.plugin_uuid));
+  assert.ok(codingPlatform);
   const coding = captureRuntimeStageOwner(codingPlatform, "project", entry);
-  const git = platform.supervisor.state("920e5488-c8d1-41dc-a336-5bcfd3581a69");
-  assert.ok(coding, JSON.stringify(codingPlatform?.supervisor.state(entry.manifest.plugin_uuid)));
-  assert.ok(git?.status === "running" && git.install_id, JSON.stringify(git));
+  assert.ok(coding, JSON.stringify(codingPlatform.supervisor.state(entry.manifest.plugin_uuid)));
   const { contribution_id, surfaces } = coding.view.descriptor;
   const main = surfaces?.find(surface => surface.surface_id === "workbench");
   assert.ok(main);
@@ -172,16 +201,17 @@ test("S-ui-text-page FSS-09 the Coding page cannot borrow a restarted embedded G
   const first = await read(old, another);
   assert.equal(first.status, 200, await first.clone().text());
   assert.equal(membershipReads, 1, "both real page grants share one project membership read");
-  const projection = (await first.json()).owners.find((item: { owner: string }) => item.owner === "920e5488-c8d1-41dc-a336-5bcfd3581a69");
-  assert.deepEqual(projection.embedded, [old, another]);
-  assert.deepEqual(projection.pages, []);
-  assert.equal(projection.packs[0].messages["git.commit.plain"], "Commit");
-  await platform.runtime.stop(git.install_id);
-  await platform.supervisor.restart("920e5488-c8d1-41dc-a336-5bcfd3581a69");
-  assert.equal(platform.supervisor.state("920e5488-c8d1-41dc-a336-5bcfd3581a69")?.status, "running");
+  const body = await first.json() as { owners: Array<{ owner: string; pages: string[]; packs: Array<{ messages: Record<string, string> }> }> };
+  assert.equal(body.owners.length, 1, "Coding's page receives only Coding's own activation pack (C-10 isolation)");
+  assert.equal(body.owners[0]!.owner, entry.manifest.plugin_uuid);
+  assert.deepEqual(body.owners[0]!.pages, [old, another]);
+  assert.equal(body.owners.some(item => item.owner === "920e5488-c8d1-41dc-a336-5bcfd3581a69"), false, "Git's text pack never leaks into Coding's page");
+  await codingPlatform.runtime.stop(coding.install_id);
+  await codingPlatform.supervisor.restart(entry.manifest.plugin_uuid);
+  assert.equal(codingPlatform.supervisor.state(entry.manifest.plugin_uuid)?.status, "running");
   const late = await read(old);
   assert.equal(late.status, 403, await late.clone().text());
-  assert.doesNotMatch(await late.text(), /git\.commit\.submit/u);
+  assert.doesNotMatch(await late.text(), /coding\.files\.reading/u);
   const fresh = await read(await grant());
   assert.equal(fresh.status, 200, await fresh.clone().text());
   const inspect = f.host.inspectActions.bind(f.host), selected = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
@@ -189,11 +219,48 @@ test("S-ui-text-page FSS-09 the Coding page cannot borrow a restarted embedded G
   const opening = open();
   try {
     await selected.promise;
-    await platform.runtime.stop(git.install_id);
-    await platform.supervisor.restart("920e5488-c8d1-41dc-a336-5bcfd3581a69");
+    const restarted = codingPlatform.supervisor.state(entry.manifest.plugin_uuid);
+    assert.ok(restarted?.install_id);
+    await codingPlatform.runtime.stop(restarted.install_id);
+    await codingPlatform.supervisor.restart(entry.manifest.plugin_uuid);
     resume.resolve();
     const changed = await opening;
     assert.equal(changed.status, 409, await changed.clone().text());
     assert.equal((await changed.json()).code, "actions.provider_changed");
   } finally { resume.resolve(); f.host.inspectActions = inspect; }
 });
+
+
+// --- Consolidated from tests/security-invariants-running-plugin-text.test.ts ---
+{
+// S-31/S-page-entry-actions identity: a word may only be read from a release whose installation record still names this very
+// running Manifest (state, plugin, generation, signature and digest). The test uses the Host's public reader, not a
+// private import, so the refusal itself is exercised.
+const manifest = { plugin_uuid: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", publisher: { publisher_id: "Example" } } as m_running_plugin_text_PluginManifest;
+const source = { activation: { install_id: "install-1", installation_generation: 2 }, manifest };
+const release: RunningRelease = { plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "install-1" };
+const record = () => ({ state: "running", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", installation_generation: 2,
+  manifest_digest: pluginManifestDigest(manifest) });
+const platform = (overrides: { source?: typeof source | null; record?: ReturnType<typeof record> } = {}) => ({
+  supervisor: { activeInstance: (id: string) => id === manifest.plugin_uuid && overrides.source !== null ? { source: () => overrides.source ?? source } : undefined },
+  runtime: { get: () => overrides.record ?? record() },
+} as never);
+
+m_running_plugin_text_test("identity 1: a matching running release returns its Manifest and reader", () => {
+  const found = runningPluginText(platform(), release);
+  m_running_plugin_text_assert.equal(found?.manifest, manifest);
+  m_running_plugin_text_assert.equal(found?.reader, null, "a fake activation has no registered text reader");
+});
+
+m_running_plugin_text_test("identity 2: no platform, no source, and each durable identity mismatch refuse", () => {
+  m_running_plugin_text_assert.equal(runningPluginText(null, release), null);
+  m_running_plugin_text_assert.equal(runningPluginText(platform({ source: null }), release), null);
+  m_running_plugin_text_assert.equal(runningPluginText(platform(), { ...release, install_id: "other" }), null, "release install id");
+  const wrong = (field: string) => ({ ...record(), [field]: field === "installation_generation" ? 3 : `other-${field}` });
+  for (const field of ["state", "plugin_id", "installation_generation", "manifest_digest"]) {
+    m_running_plugin_text_assert.equal(runningPluginText(platform({ record: wrong(field) }), release), null, field);
+  }
+  const otherManifest = { ...manifest, plugin_uuid: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" } as m_running_plugin_text_PluginManifest;
+  m_running_plugin_text_assert.equal(runningPluginText(platform({ source: { activation: source.activation, manifest: otherManifest } }), release), null, "manifest plugin id");
+});
+}

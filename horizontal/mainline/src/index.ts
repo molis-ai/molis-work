@@ -1,7 +1,7 @@
 import { rankWorkLineEvents, placedWorkLineEvent, workLineTasksBySubject, WORK_LINE_UNDER_WAY_STATES } from "@molis-ai/molis-work-contracts/services/mainline";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isDeepStrictEqual } from "node:util";
-import { ActionError, BACKGROUND_TASKS_OUTPUT_TYPE, TASK_SERVES_RELATION, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, assertWorkEventWindow, resolveActionSubject, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionProvider, type ActionReference,
+import { ActionError, BACKGROUND_TASKS_OUTPUT_TYPE, TASK_SERVES_RELATION, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, assertWorkEventWindow, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionProvider, type ActionReference,
   type ActionSubject, type ActionView, type BackgroundTask, type BackgroundTaskAnswer, type BackgroundTaskCollection, type BackgroundTaskCommand, type BackgroundTaskDecision, type BackgroundTaskPhrase, type OpenTarget, type RetainedActionAuthority, type TaskServesRole, type WorkEvent,
   type WorkEventCollection, type WorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 import { STATE_RING_FAMILIES, type ReviewOwner, type ReviewReference, type StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -9,7 +9,7 @@ import { MAINLINE_ARRANGE_PERMISSION, mainlineErrors, type BackgroundTaskCommand
   type WaitingItem, type WaitingReadResult, type WorkLineContainsRequest, type WorkLineEvent, type WorkLineReadRequest, type WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { PRESENTATION_VALUES_INPUT_TYPE, PRESENTATION_VALUES_OUTPUT_TYPE, type OwnedPresentationObject, type PresentationValues } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { checkItemPlacement, itemLineScope, placeInItem, taskBelongsToItem, type ItemLineScope, type MainlineItemPorts } from "./items.js";
-import { compareCodeUnits, createExecutionLifetime, isProjectReadQuery } from "@molis-ai/molis-work-plugin-sdk";
+import { resolveActionSubject, compareCodeUnits, createExecutionLifetime, isProjectReadQuery } from "@molis-ai/molis-work-plugin-sdk";
 import { MISSED_RUN_KIND, isRunDecisionOf, isRunsSource, missedRunTasks, missedRunsWindow } from "./missed-runs.js";
 
 export { MAINLINE_HOME_TABLES, MainlineStore } from "./store.js";
@@ -43,9 +43,9 @@ function openOf(value: unknown): OpenTarget | null {
  */
 function commandOf<Role extends string = BackgroundTaskCommand["role"]>(value: unknown, source: Required<ActionReference>, roles: readonly string[] = ["stop", "pause", "resume"]): { role: Role; action: Required<ActionReference>; input: Record<string, unknown>; summary: string } | null {
   if (!record(value) || !roles.includes(value.role as string) || typeof value.summary !== "string" || !record(value.input) || !record(value.action)) return null;
-  const { capability_id, version, provider_id } = value.action;
-  if (!text(capability_id, 200) || !Number.isSafeInteger(version) || (version as number) < 1 || (provider_id !== undefined && provider_id !== source.provider_id)) return null;
-  return { role: value.role as Role, action: { capability_id, version: version as number, provider_id: source.provider_id }, input: value.input, summary: value.summary };
+  const { capability_id, provider_id } = value.action;
+  if (!text(capability_id, 200) || (provider_id !== undefined && provider_id !== source.provider_id)) return null;
+  return { role: value.role as Role, action: { capability_id, provider_id: source.provider_id }, input: value.input, summary: value.summary };
 }
 function reviewRefOf(value: unknown): ReviewReference<ReviewOwner> | null {
   if (!record(value)) return null;
@@ -73,7 +73,8 @@ function decisionOf(value: unknown, source: Required<ActionReference>): Backgrou
     || !Array.isArray(value.changes) || !Array.isArray(value.answers)) return null;
   const reference = value.reference === undefined ? undefined : reviewRefOf(value.reference);
   if (value.reference !== undefined && !reference) return null;
-  const changes = value.changes.map(line => record(line) && text(line.label) && typeof line.value === "string" ? { label: line.label, value: line.value } : null);
+  const changes = value.changes.map(line => record(line) && text(line.label) && typeof line.value === "string"
+    && (line.format === undefined || line.format === "diff") ? { label: line.label, value: line.value, ...(line.format ? { format: line.format } : {}) } : null);
   const answers = value.answers.map(answer => commandOf<BackgroundTaskAnswer["role"]>(answer, source, ["approve", "revise", "reject"]));
   if (changes.includes(null) || answers.includes(null) || new Set(answers.map(answer => answer!.role)).size !== answers.length) return null;
   return { id: value.id, ...(reference ? { reference } : {}), ask: value.ask, ...(value.why === undefined ? {} : { why: value.why as string }), changes: changes as BackgroundTaskDecision["changes"], answers: answers as BackgroundTaskAnswer[] };
@@ -133,19 +134,19 @@ export function backgroundTaskRows(output: unknown, source: Required<ActionRefer
 const isTaskProvider = (view: ActionView) => view.action.output_type === BACKGROUND_TASKS_OUTPUT_TYPE && isProjectReadQuery(view);
 /** What the table reads: the task providers, and the owners of what runs on its own, whose missed runs wait on the person (WLN-39). */
 const isTaskSource = (view: ActionView) => isTaskProvider(view) || isRunsSource(view);
-const referenceOf = (view: ActionView): Required<ActionReference> => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
-const same = (a: ActionReference, b: Required<ActionReference>) => a.capability_id === b.capability_id && a.version === b.version && a.provider_id === b.provider_id;
+const referenceOf = (view: ActionView): Required<ActionReference> => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
+const same = (a: ActionReference, b: Required<ActionReference>) => a.capability_id === b.capability_id && a.provider_id === b.provider_id;
 
-/** One slow provider cannot keep the reader waiting or hold another's answer behind it. */
-async function beforeDeadline<T>(signal: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<T>, milliseconds = 2_000, reason = "后台任务读取超时，请重试"): Promise<T> {
-  const lifetime = createExecutionLifetime({ signal, timeout: { milliseconds, reason: new ActionError("actions.timeout", reason) } });
+/** Waits until the provider answers or the caller's signal cancels the read (Decision 88 / D8: no platform wall-clock cutoff). */
+async function untilCancelled<T>(signal: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const lifetime = createExecutionLifetime({ signal });
   try { lifetime.assertActive(); return await lifetime.wait(work(lifetime.signal)); }
   finally { lifetime.dispose(); }
 }
 
-/** One source asked once, read-only and bounded: its rows after the check, or null when the answer as a whole cannot be read. */
+/** One source asked once, read-only: its rows after the check, or null when the answer as a whole cannot be read. */
 async function rowsFrom(caller: ActionCallContext, client: Pick<ActionClient, "invoke">, view: ActionView, views: readonly ActionView[]): Promise<SourceTaskRow[] | null> {
-  const source = referenceOf(view), ask = (input: unknown) => beforeDeadline(caller.signal, signal => client.invoke({ ...caller, query_only: true, signal }, source, input));
+  const source = referenceOf(view), ask = (input: unknown) => untilCancelled(caller.signal, signal => client.invoke({ ...caller, query_only: true, signal }, source, input));
   if (isTaskProvider(view)) return backgroundTaskRows(await ask({}), source, view.action.subject_kinds ?? []);
   const decide = views.find(other => isRunDecisionOf(other, source));
   return backgroundTaskRows(missedRunTasks(await ask(missedRunsWindow()), decide && referenceOf(decide)), source, [MISSED_RUN_KIND]);
@@ -165,7 +166,7 @@ export async function readBackgroundTasks(caller: ActionCallContext, client: Act
       const rows = await rowsFrom(caller, client, view, views);
       if (!rows) return issue("actions.output_invalid");
       const projected = reviews && rows.some(row => row.held_reviews)
-        ? await beforeDeadline(caller.signal, signal => reviews.read({ ...reader, signal }, view.provider, rows)).catch(() => undefined)
+        ? await untilCancelled(caller.signal, signal => reviews.read({ ...reader, signal }, view.provider, rows)).catch(() => undefined)
         : undefined;
       caller.signal?.throwIfAborted();
       const tasks = rows.map(({ held_reviews, ...row }) => {
@@ -252,16 +253,13 @@ export interface WorkEventSourceAnswer {
   failure?: { kind: "unavailable"; code: string; reason: string } | { kind: "failed"; code: string; error: unknown };
 }
 
-/** A registrant gets longer than a task provider: it may read its own store for a day's window. */
-const EVENT_SOURCE_MILLISECONDS = 5_000;
-
 /**
- * Every given registrant asked once, in parallel, each bounded: the answers in the order the registrants were given. An event
+ * Every given registrant asked once, in parallel (Decision 88 / D8: no platform wall-clock cutoff): the answers in the order the registrants were given. An event
  * id said twice, or an object kind the registrant did not declare, voids that registrant's answer. Nothing is discovered here:
  * the caller passes the registrants it found in its own directory, so a registrant it cannot see is not asked.
  */
 export type WorkEventSliceReader = (view: ActionView, window: WorkEventWindow, read: (signal?: AbortSignal) => Promise<WorkEventCollection>,
-  late: () => boolean) => Promise<WorkEventCollection>;
+  late: () => boolean) => Promise<WorkEventCollection | undefined>;
 
 export async function gatherWorkEvents(caller: ActionCallContext, client: Pick<ActionClient, "invoke">, window: WorkEventWindow, sources: readonly ActionView[], slice?: WorkEventSliceReader): Promise<WorkEventSourceAnswer[]> {
   assertWorkEventWindow(window);
@@ -270,13 +268,11 @@ export async function gatherWorkEvents(caller: ActionCallContext, client: Pick<A
     if (!view.availability.available) return { view, source, failure: { kind: "unavailable", code: view.availability.code, reason: view.availability.reason } };
     try {
       const read = (signal = caller.signal) => client.invoke({ ...caller, signal }, source, window) as Promise<WorkEventCollection>;
-      let late = false;
-      // The line stops waiting at five seconds. Only cancellation or revocation stops the provider's work.
-      const result = await beforeDeadline(caller.signal, budget => {
-        const started = performance.now();
-        return slice ? slice(view, window, (signal = budget) => read(signal), () => late || performance.now() - started >= EVENT_SOURCE_MILLISECONDS) : read(budget);
-      }, EVENT_SOURCE_MILLISECONDS, "事件读取超时，请重试").finally(() => { late = true; });
+      // Decision 88 / D8: no platform wall-clock cutoff; waits until the provider answers or caller cancels/revokes.
+      const result = await untilCancelled(caller.signal, signal =>
+        slice ? slice(view, window, (override = signal) => read(override), () => signal.aborted) : read(signal));
 
+      if (!result) return { view, source }; // Still pending on a progressive display.
       const ids = new Set<string>();
       for (const event of result.events) {
         if (ids.has(event.event_id) || !view.action.subject_kinds.includes(event.subject.kind)) throw new ActionError("actions.event_invalid", "插件事项身份重复或超出已声明的对象类型");
@@ -347,7 +343,7 @@ export async function readItemTasks(caller: ActionCallContext, client: ActionCli
 /** The source's next step, first ahead of now; it opens where the source object opens on the line, when it is there. */
 function suggestionOf(scope: ItemLineScope, window: WorkEventWindow, events: readonly WorkLineEvent[]): WorkLineEvent {
   const subject = scope.item.source!, step = scope.next!.step, on = events.find(event => sameSubject(event.subject, subject));
-  return { event_id: `next:${subject.kind}:${subject.id}`.slice(0, 1000), subject, title: step.text, summary: step.waiting_on ?? "", content: "", facts: [], category: "personal",
+  return { event_id: `next:${subject.kind}:${subject.id}`, subject, title: step.text, summary: step.waiting_on ?? "", content: "", facts: [], category: "personal",
     placement: "today", occurred_at: window.now, needs_attention: false, open: on?.open ?? null, id: JSON.stringify([scope.next!.source.provider_id, scope.next!.source.capability_id, subject.kind, subject.id]),
     source: scope.next!.source, origin: on?.origin ?? { surface: "mainline", title: subject.kind, icon: "next" }, wing: "next", rank: 0, waiting: false,
     tasks: { running: 0, waiting: 0, refs: [] }, suggestion: step };
@@ -371,8 +367,8 @@ async function heldEvents(reader: ActionCallContext, client: ActionClient, scope
     const roles = timeRoles(declared);
     if (!roles.due && !roles.happened && !roles.status) return [];
     try {
-      const values = await beforeDeadline(reader.signal, signal => client.invoke({ ...reader, signal }, referenceOf(view),
-        { subjects: off.filter(subject => subject.kind === kind), fields: [...new Set([roles.title, roles.due, roles.happened, roles.status].filter((key): key is string => !!key))] }), EVENT_SOURCE_MILLISECONDS, "事项里的对象读取超时") as PresentationValues;
+      const values = await untilCancelled(reader.signal, signal => client.invoke({ ...reader, signal }, referenceOf(view),
+        { subjects: off.filter(subject => subject.kind === kind), fields: [...new Set([roles.title, roles.due, roles.happened, roles.status].filter((key): key is string => !!key))] })) as PresentationValues;
       return values.items.flatMap((entry): GatheredWorkEvent[] => {
         if ((entry.state !== "ok" && entry.state !== "stale") || !entry.values) return [];
         const value = (key?: string) => key ? entry.values![key] : undefined, text = (key?: string) => typeof value(key) === "string" ? value(key) as string : undefined;
@@ -380,7 +376,7 @@ async function heldEvents(reader: ActionCallContext, client: ActionClient, scope
         const waiting = mapping?.attention === "needs_decision" || mapping?.attention === "needs_acceptance";
         if (!waiting && !due && !happened) return [];
         const placement = waiting ? "active" : happened && !due ? "occurred" : "today";
-        return [{ event_id: `held:${entry.subject.id}`.slice(0, 1000), subject: entry.subject, title: (text(roles.title) ?? entry.subject.id).slice(0, 1000), summary: "", content: "", facts: [],
+        return [{ event_id: `held:${entry.subject.id}`, subject: entry.subject, title: text(roles.title) ?? entry.subject.id, summary: "", content: "", facts: [],
           category: "personal", placement, occurred_at: happened ?? due ?? window.now, ...(due ? { scheduled_at: due } : {}), ...(mapping ? { state: mapping.ring } : {}),
           needs_attention: waiting, open: null, id: JSON.stringify([view.provider.provider_id, view.capability_id, entry.subject.kind, entry.subject.id]),
           source: referenceOf(view), origin: { surface: "mainline", title: kind, icon: "item" } }];
@@ -495,6 +491,6 @@ function withArrangePermission(caller: ActionCallContext): ActionCallContext {
  */
 export async function openObject(caller: ActionCallContext, client: ActionClient, request: ObjectOpenRequest): Promise<ObjectOpenResult> {
   const { context } = await resolveActionSubject(client, caller, request.subject);
-  const title = context.title.trim().slice(0, 1000) || request.subject.id.slice(0, 1000);
+  const title = context.title.trim() || request.subject.id;
   return { subject: context.subject, title, target: context.open ? { kind: "item", surface: context.open.surface, id: context.open.id, title, label: uiText.text("workbench.mainline.open") } : null };
 }

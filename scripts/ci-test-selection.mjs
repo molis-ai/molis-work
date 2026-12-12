@@ -230,11 +230,12 @@ export function decideJob({ job, list, affected, failure, weights = {} }) {
 /** The outputs the workflow reads, as `name=value` lines. */
 export function outputLines(decisions) {
   const lines = [];
-  for (const job of ["security", "product", "macos"]) lines.push(`${job}_mode=${decisions[job].mode}`, `${job}_shards=${JSON.stringify(decisions[job].shards)}`);
+  for (const job of ["security", "product"]) lines.push(`${job}_mode=${decisions[job].mode}`, `${job}_shards=${JSON.stringify(decisions[job].shards)}`);
+  if (decisions.macos) lines.push(`macos_mode=${decisions.macos.mode}`, `macos_shards=${JSON.stringify(decisions.macos.shards)}`);
   for (const job of ["native", "documentation", "gate_rules", "shell", "account_login"]) if (decisions[job]) lines.push(`${job}_mode=${decisions[job].mode}`);
   if (decisions.gate_rules) lines.push(`gate_rule_files=${decisions.gate_rules.mode === "some" ? JSON.stringify(decisions.gate_rules.files) : ""}`);
   lines.push(`security_files=${decisions.security.mode === "some" ? decisions.security.files.join(" ") : ""}`);
-  lines.push(`macos_files=${decisions.macos.mode === "some" ? decisions.macos.files.join(" ") : ""}`);
+  if (decisions.macos) lines.push(`macos_files=${decisions.macos.mode === "some" ? decisions.macos.files.join(" ") : ""}`);
   lines.push(`product_only=${decisions.product.mode === "some" ? `^(?:${decisions.product.files.map(escape).join("|")})$` : ""}`);
   return lines;
 }
@@ -284,8 +285,6 @@ if (isMainScript(import.meta.url)) {
     lists = {
       security: securityList(packageJson, testFiles),
       product: plan.entries.map(({ file, browser }) => ({ file, browser })),
-      macos: macosList(packageJson, testFiles, (file) => readFileSync(path.join(root, file), "utf8"))
-        .map(file => ({ file, browser: reader.classify(file).marks.includes("browser") })),
     };
     if (!lists.security.length) throw new Error("package.json test:security names no test file");
   } catch (error) {
@@ -297,13 +296,11 @@ if (isMainScript(import.meta.url)) {
   const decisions = {
     security: decideJob({ job: "security", list: lists?.security ?? [], affected, failure, weights }),
     product: decideJob({ job: "product", list: lists?.product ?? [], affected, failure, weights }),
-    // Planned with the macOS timings: the Linux ones undercount these files about fourfold.
-    macos: decideJob({ job: "macos", list: lists?.macos ?? [], affected, failure, weights: readWeights(root, { platform: "darwin" }) }),
     // The native checks read no test list: only whether the change touches what they check, so a list that could not be read does not change it.
     native: decideNative({ affected: nativeAnswer, failure: nativeFailure, root, base }),
     ...checks,
   };
-  if (checks.documentation.mode === "only") for (const job of ["security", "product", "macos"]) {
+  if (checks.documentation.mode === "only") for (const job of ["security", "product"]) {
     decisions[job] = { mode: "none", shards: [1], files: [], reasons: ["only ordinary documentation changed; no product build or runtime test is needed"] };
   }
   const lines = outputLines(decisions);

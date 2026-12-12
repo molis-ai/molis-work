@@ -108,7 +108,7 @@ for (const executor of ["assistant", "coding"] as const) test(`MIX-IN-01: protec
     return cogniaModelResponse("已读完补充。");
   });
   await writeFile(join(f.directory, "note"), "read-only input fixture");
-  const start = await f.call<AssistantSendResult>(f.project.project_id, "/api/assistant/send", { executor: executor === "assistant" ? { kind: "assistant" } : { kind: "plugin", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, scope: { kind: "project", project_id: f.project.project_id },
+  const start = await f.call<AssistantSendResult>(f.project.project_id, "/api/assistant/send", { executor: executor === "assistant" ? { kind: "assistant" } : { kind: "plugin", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, scope: f.project.project_id,
     text: "先阅读说明", request_id: randomUUID() });
   assert.equal(start.status, 200, JSON.stringify(start.body));
   const sent = start.body; assert.ok(sent.run_id);
@@ -149,29 +149,26 @@ for (const executor of ["assistant", "coding"] as const) test(`MIX-IN-01: protec
     assert.equal(calls.length, 2, JSON.stringify(ended.activity));
     const results = f.requests.flatMap(request => request.messages).flatMap(message => typeof message.content === "string" ? [] : message.content)
       .filter(block => block.type === "tool_result") as Array<{ type: string; tool_use_id: string; content: unknown }>;
-    const excerpt = results.find(result => result.tool_use_id === calls[0]!.call_id);
-    assert.equal(calls[0]!.state, "completed", "BL-323: a clause produces a pending suggestion rather than a formal memory");
-    assert.ok(calls[0]!.output);
-    const suggestion = JSON.parse(calls[0]!.output) as { memory_id?: unknown; candidate_id?: unknown; note?: unknown };
-    assert.equal(suggestion.memory_id, "", "the fragment was not directly remembered");
-    assert.ok(typeof suggestion.candidate_id === "string" && suggestion.candidate_id.length > 0, "the controlled call returns its actual candidate id");
-    assert.match(String(suggestion.note), /没有直接记住/);
-    assert.ok(excerpt && String(excerpt.content).startsWith(calls[0]!.output), "the candidate outcome was actually sent in this call's next model tool result");
-    assert.match(String(excerpt?.content), /没有直接记住/);
-    const candidates = await f.call<{ candidates: AssistantMemoryCandidate[] }>(f.project.project_id, "/api/assistant/memory-candidates");
-    assert.equal(candidates.status, 200, JSON.stringify(candidates.body));
-    const pending = candidates.body.candidates.find(candidate => candidate.candidate_id === suggestion.candidate_id);
-    assert.ok(pending, "the exact returned candidate is persisted and available to the person");
-    assert.equal(pending.state, "pending"); assert.equal(pending.text, "周报先列风险。"); assert.equal(pending.scope, "personal");
+    // A clause the person wrote keeps their whole message, never the clause cut out of it (spoken.ts; decisions 90/91, #2798; was BL-323's
+    // pending suggestion of the clause): the first call keeps the raw supplement as theirs, the second finds the same memory.
+    const first = results.find(result => result.tool_use_id === calls[0]!.call_id);
+    assert.equal(calls[0]!.state, "completed", JSON.stringify(calls[0]));
+    assert.ok(calls[0]!.output && String(first?.content).startsWith(calls[0]!.output), "the outcome was actually sent in this call's next model tool result");
+    const kept = JSON.parse(calls[0]!.output) as { memory_id?: unknown; candidate_id?: unknown };
+    assert.ok(typeof kept.memory_id === "string" && kept.memory_id.length > 0, "the person's message is kept directly");
+    assert.equal(kept.candidate_id, undefined, "the clause is not left as a suggestion");
     const whole = results.find(result => result.tool_use_id === calls[1]!.call_id);
     assert.equal(calls[1]!.state, "completed", JSON.stringify(calls[1]));
     assert.ok(calls[1]!.output && String(whole?.content).startsWith(calls[1]!.output), "the matching tool result was actually sent in the next model request");
     const memoryId = (JSON.parse(calls[1]!.output) as { memory_id?: unknown }).memory_id;
-    assert.equal(typeof memoryId, "string", "the exact remember call can save the whole raw notice original");
+    assert.equal(memoryId, kept.memory_id, "the whole raw message is the memory the clause already kept");
     const saved = await f.call<{ memories: Array<{ memory_id: string; text: string }> }>(f.project.project_id, "/api/assistant/memories");
     assert.equal(saved.status, 200, JSON.stringify(saved.body));
     assert.equal(saved.body.memories.find(memory => memory.memory_id === memoryId)?.text, raw.trim(), "the persisted memory contains only the person's complete raw message");
-    assert.equal(saved.body.memories.some(memory => memory.text === "周报先列风险。"), false, "the pending fragment suggestion never entered formal memories");
+    assert.equal(saved.body.memories.some(memory => memory.text === "周报先列风险。"), false, "no clause cut out of the message entered formal memories");
+    const candidates = await f.call<{ candidates: AssistantMemoryCandidate[] }>(f.project.project_id, "/api/assistant/memory-candidates");
+    assert.equal(candidates.status, 200, JSON.stringify(candidates.body));
+    assert.equal(candidates.body.candidates.some(candidate => candidate.text === "周报先列风险。"), false, "nor waits as a suggestion");
   }
   const wire = JSON.stringify(f.requests[1]); assert.ok(wire.includes(external));
   assert.equal(wire.split("周报先列风险。").length - 1, 1, "the raw original is not appended as a second model message");

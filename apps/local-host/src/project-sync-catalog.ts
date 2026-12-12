@@ -1,5 +1,5 @@
-import { PERSONAL_SPACE_PROJECT_ID } from './personal-space.js';
 import type {LocalWebCatalogRunner} from './web-project-settings.js';
+import {PERSONAL_SPACE_PROJECT_ID} from './personal-space.js';
 type Catalog=Parameters<Parameters<LocalWebCatalogRunner>[1]>[0];
 
 /** Membership and recycle decisions are reusable only at the exact same committed catalog stamp. */
@@ -20,5 +20,9 @@ export const projectSyncCatalog = cachedSyncCatalog(catalog => [
 ]);
 export const projectSyncMap = cachedSyncCatalog(catalog => new Map(projectSyncCatalog(catalog).map(row => [row.project_id, row])));
 
-export const teamProjectSyncMap = cachedSyncCatalog(catalog => new Map(projectSyncCatalog(catalog)
-  .filter(row => row.project_id !== PERSONAL_SPACE_PROJECT_ID).map(row => [row.project_id, row])));
+/** Tenant guidance follows ordinary project partitions, including dormant claims needed for lifecycle admission. */
+export const teamProjectSyncMap = cachedSyncCatalog(catalog => {
+  const active=new Set(catalog.listPartitions().filter(row=>row.data_class==='user').map(row=>row.project_id));
+  return new Map(projectSyncCatalog(catalog).filter(row=>row.project_id!==PERSONAL_SPACE_PROJECT_ID&&(row.recycled||active.has(row.project_id)))
+    .map(row=>[row.project_id,row]));
+});

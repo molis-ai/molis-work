@@ -6,7 +6,7 @@ import { formatMcpToolError } from "./tool-error.js";
 
 /** Stable public names; neither install identity nor catalog order changes them. */
 export function actionMcpToolName(reference: ActionReference): string {
-  const raw = `${reference.capability_id}__v${reference.version}`;
+  const raw = reference.capability_id;
   if (/^[a-zA-Z0-9_.-]{1,128}$/u.test(raw)) return raw;
   const suffix = createHash("sha256").update(raw).digest("hex").slice(0, 16);
   return `${raw.replace(/[^a-zA-Z0-9_.-]/gu, "_").slice(0, 110)}_${suffix}`;
@@ -15,7 +15,7 @@ export function actionMcpToolName(reference: ActionReference): string {
 /** Every action tool carries this prefix; the platform's own tools (`molis_work_v1_context_*`, `molis_work_v1_project_delete`) do not. */
 export const MOLIS_WORK_ACTION_TOOL_PREFIX = "molis_work_v1_action_";
 
-/** The tool name an MCP client sees for an action: `molis_work_v1_action_<capability_id>__v<version>` (docs/mcp.md). */
+/** The tool name an MCP client sees for an action: `molis_work_v1_action_<capability_id>` (docs/mcp.md). */
 export function molisWorkActionToolName(reference: ActionReference): string {
   return actionMcpToolName({ ...reference, capability_id: `${MOLIS_WORK_ACTION_TOOL_PREFIX}${reference.capability_id}` });
 }
@@ -23,7 +23,12 @@ export function molisWorkActionToolName(reference: ActionReference): string {
 /** The same action named with its provider first (`<provider_id>.<capability_id>`), through the same sanitising and hashing as any name. */
 function providerQualified(reference: ActionReference & { readonly provider?: { readonly provider_id: string } }): ActionReference {
   const providerId = reference.provider_id ?? reference.provider?.provider_id ?? "";
-  return { capability_id: `${providerId}.${reference.capability_id}`, version: reference.version, provider_id: providerId };
+  return { capability_id: `${providerId}.${reference.capability_id}`, provider_id: providerId };
+}
+
+/** A named call can carry the plain name or the provider-qualified name the client previously saw. */
+export function matchesMcpActionTool(name: string, reference: ActionReference, toolName = molisWorkActionToolName): boolean {
+  return name === toolName(reference) || name === toolName(providerQualified(reference));
 }
 
 /** One action's tool: its name, and whether that name had to carry its provider because another action or a platform tool has the plain one. */
@@ -60,7 +65,7 @@ function objectSchema(schema: ActionSchema | undefined): boolean { return schema
 /** Nested resource identity preserves local $refs when a scalar/array needs an MCP object envelope. */
 function envelope(schema: ActionSchema, field: string, action: ActionReference): Record<string, unknown> {
   return { ...(schema.$schema ? { $schema: schema.$schema } : {}), type: "object", properties: {
-    [field]: { $id: `urn:molis:action:${encodeURIComponent(action.capability_id)}:${action.version}:${field}`, ...structuredClone(schema) },
+    [field]: { $id: `urn:molis:action:${encodeURIComponent(action.capability_id)}:${field}`, ...structuredClone(schema) },
   }, required: [field] };
 }
 
@@ -68,9 +73,10 @@ function envelope(schema: ActionSchema, field: string, action: ActionReference):
  * One action as an MCP tool. A tool whose name carries its provider (`actionMcpToolNames`) says which provider it is in its description,
  * so a client choosing between two same-named tools reads whose each one is.
  */
-export function actionMcpToolDefinition(view: ActionView, name = actionMcpToolName(view), named?: { readonly qualified: boolean; readonly locale?: string }): McpToolDefinition {
+export function actionMcpToolDefinition(view: ActionView, name = actionMcpToolName(view), named?: { readonly qualified: boolean }): McpToolDefinition {
   const metadata = view.action;
-  const description = named?.qualified ? `${metadata.description}\n\n${providerNote(named.locale, view.provider.title)}` : metadata.description;
+  // Tool descriptions are for the model: one English copy, whatever the caller's language.
+  const description = named?.qualified ? `${metadata.description}\n\nProvider: ${view.provider.title}` : metadata.description;
   return { name, description,
     inputSchema: objectSchema(metadata.input_schema) ? structuredClone(metadata.input_schema) : envelope(metadata.input_schema, "input", view),
     ...(metadata.output_schema ? { outputSchema: objectSchema(metadata.output_schema)
@@ -78,36 +84,13 @@ export function actionMcpToolDefinition(view: ActionView, name = actionMcpToolNa
   };
 }
 
-function mcpLanguage(locale: string | undefined): "zh" | "en" | "ja" {
-  const base = locale?.trim().toLowerCase().split("-")[0];
-  if (!base || base === "zh") return "zh";
-  if (base === "ja") return "ja";
-  return "en";
+// Errors a tool call returns are read by the model: one English copy, whatever the caller's language; the code is the contract.
+function mcpUnavailableError(): ActionError {
+  return new ActionError("actions.mcp_unavailable", "This capability isn’t authorized, enabled, or available right now. Refresh the tool list and try again.", { kind: "unavailable" });
 }
 
-function providerNote(locale: string | undefined, title: string): string {
-  const lang = mcpLanguage(locale);
-  return lang === "zh" ? `提供方：${title}` : lang === "ja" ? `提供元：${title}` : `Provider: ${title}`;
-}
-
-function mcpUnavailableError(locale: string | undefined): ActionError {
-  const lang = mcpLanguage(locale);
-  const message = lang === "zh"
-    ? "这项能力未授权、已停用或当前不可用，请刷新能力列表。"
-    : lang === "ja"
-      ? "この機能は未許可、無効、または現在利用できません。ツール一覧を更新してからもう一度お試しください。"
-      : "This capability isn’t authorized, enabled, or available right now. Refresh the tool list and try again.";
-  return new ActionError("actions.mcp_unavailable", message, { kind: "unavailable" });
-}
-
-function mcpInputFieldError(locale: string | undefined): ActionError {
-  const lang = mcpLanguage(locale);
-  const message = lang === "zh"
-    ? "这项能力的参数需要放在 input 字段中。"
-    : lang === "ja"
-      ? "この機能の引数は input フィールド内に指定してください。"
-      : "Arguments for this capability must be passed inside the input field.";
-  return new ActionError("actions.input_invalid", message, { kind: "invalid" });
+function mcpInputFieldError(): ActionError {
+  return new ActionError("actions.input_invalid", "Arguments for this capability must be passed inside the input field.", { kind: "invalid" });
 }
 
 /** Context is bound by the authenticated transport. Model arguments and _meta confer no authority. */
@@ -130,8 +113,8 @@ export function createActionMcpPorts(options: {
   const one = async (caller: ActionCallContext, name: string) => {
     const reference = options.known?.(name);
     if (reference?.provider_id && injectiveToolName && options.service.discoverOne
-      && (toolName(reference) === name || toolName(providerQualified(reference)) === name)) {
-      const view = await options.service.discoverOne(caller, { capability_id: reference.capability_id, version: reference.version, provider_id: reference.provider_id });
+      && matchesMcpActionTool(name, reference, toolName)) {
+      const view = await options.service.discoverOne(caller, { capability_id: reference.capability_id, provider_id: reference.provider_id });
       return view?.provider.provider_id === reference.provider_id ? view : undefined;
     }
     return (await catalog(caller)).get(name)?.view;
@@ -141,18 +124,18 @@ export function createActionMcpPorts(options: {
     get tools() {
       const caller = context();
       return catalog(caller).then(entries => [...entries].filter(([, named]) => named.view.availability.available)
-        .map(([name, named]) => actionMcpToolDefinition(named.view, name, { qualified: named.qualified, locale: caller.locale })));
+        .map(([name, named]) => actionMcpToolDefinition(named.view, name, { qualified: named.qualified })));
     },
     async callTool(name, arguments_) {
       const caller = context();
       const view = await one(caller, name);
-      if (!view) throw mcpUnavailableError(caller.locale);
+      if (!view) throw mcpUnavailableError();
       const wrapped = !objectSchema(view.action.input_schema);
       if (wrapped && (!Object.hasOwn(arguments_, "input") || Object.keys(arguments_).some(key => key !== "input"))) {
-        throw mcpInputFieldError(caller.locale);
+        throw mcpInputFieldError();
       }
       // The listed tool's own provider: a same-named action of another provider is a different tool.
-      const reference = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+      const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
       const result = await options.service.invoke(caller, reference, wrapped ? arguments_.input : arguments_);
       const structuredContent = objectSchema(view.action.output_schema)
         ? result as Record<string, unknown> : { result: result ?? null };

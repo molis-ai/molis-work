@@ -1,3 +1,4 @@
+import { OFFICE_ARCHIVE_LIMITS } from "./office-archive-limits.js";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, renameSync, rmSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -7,13 +8,15 @@ import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/projec
 import {
   CONVERSATION_ATTACHMENT_LIMITS, CONVERSATION_ATTACHMENT_SUBJECT_KIND, type ConversationAttachment, type ConversationAttachmentContent,
   type ConversationAttachmentImageType, type ConversationAttachmentRequest, type ConversationAttachmentUploadRequest, type MaterialUpload,
+  materialTypeOf, materialFormatOf,
 } from "@molis-ai/molis-work-contracts/services/materials";
-import { supportsMaterialExtension } from "@molis-ai/molis-work-plugin-sdk";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { homeSqlitePath, openBaselineHomeSqlite, type HomeStoreDeclaration, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import { homeSqlitePath, openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 import { extractHomeMaterial } from "./material-home.js";
+import { readWholeMaterial } from "./material-extraction.js";
 import { runMaterialWorker } from "./material-worker.js";
 import { activationPartition } from "./activation-partition.js";
+import { extractOoxmlText, OoxmlExtractionError } from "./assistant/ooxml-extract.js";
 
 /**
  * Conversation attachments (platform capability audit 2026-11-14 §6): what the person brings into a conversation, kept by the
@@ -22,15 +25,9 @@ import { activationPartition } from "./activation-partition.js";
  * changed, and dropped when no row names them any more. A document's text is read once, when it is attached, by the same readers
  * material import uses (PDF, Office, a picture's words, text). Audio and video are not read (batch 112).
  */
-const ATTACHMENTS_BASELINE: SqliteBaseline = { version: 1, schema: `
-  CREATE TABLE attachments (
-    plugin_id TEXT NOT NULL, install_id TEXT NOT NULL, project_id TEXT NOT NULL, sha256 TEXT NOT NULL,
-    title TEXT NOT NULL, kind TEXT NOT NULL, media_type TEXT NOT NULL, byte_length INTEGER NOT NULL,
-    text TEXT, text_meta TEXT, attached_at TEXT NOT NULL,
-    PRIMARY KEY (plugin_id, install_id, project_id, sha256));
-  CREATE INDEX attachments_by_content ON attachments (sha256);
-` };
-export const CONVERSATION_ATTACHMENTS_HOME_STORE: HomeStoreDeclaration = { path: "conversation-attachments", library: { baseline: ATTACHMENTS_BASELINE } };
+import { CONVERSATION_ATTACHMENTS_HOME_STORE, CONVERSATION_ATTACHMENTS_HOME_TABLES } from "./home-table-schemas.js";
+
+export { CONVERSATION_ATTACHMENTS_HOME_STORE, CONVERSATION_ATTACHMENTS_HOME_TABLES };
 
 /** Whose attachment it is: the caller's own installation, and its project, or null for the Home (kept in the personal space's rows). */
 export interface AttachmentOwner { plugin_id: string; install_id: string; project_id: string | null }
@@ -50,8 +47,8 @@ const subjectId = (sha256: string) => `ca_${sha256}`;
 const blobsOf = (home: string) => path.join(home, CONVERSATION_ATTACHMENTS_HOME_STORE.path, "blobs");
 const ownerKey = (owner: AttachmentOwner) => [owner.plugin_id, owner.install_id, activationPartition(owner.project_id)] as const;
 
-function withStore<T>(home: string, use: (db: ReturnType<typeof openBaselineHomeSqlite>) => T): T {
-  const db = openBaselineHomeSqlite(home, CONVERSATION_ATTACHMENTS_HOME_STORE.path, ATTACHMENTS_BASELINE);
+function withStore<T>(home: string, use: (db: ReturnType<typeof openHomeBlockDatabase>) => T): T {
+  const db = openHomeBlockDatabase(home, CONVERSATION_ATTACHMENTS_HOME_TABLES);
   try { return use(db); } finally { db.close(); }
 }
 
@@ -78,15 +75,16 @@ function decoded(upload: MaterialUpload): { name: string; bytes: Buffer } {
   return { name, bytes };
 }
 
-/** A document's text, read by the platform's own readers, kept within the bound an attachment stores. */
+/** A document's text, read by the platform's own readers; keeps full extracted text up to the L5 OOM guard so chunked readers never lose trailing sections. */
 async function documentText(name: string, bytes: Buffer, signal: AbortSignal | undefined): Promise<{ text: string; meta: NonNullable<ConversationAttachment["text"]> }> {
-  const extension = path.extname(name).toLowerCase();
-  const max = CONVERSATION_ATTACHMENT_LIMITS.text_chars;
-  if (extension === ".docx") {
+  const office = materialFormatOf(name)?.office;
+  // [L5] OOM guard matching OFFICE_ARCHIVE_LIMITS.maxExpandedBytes instead of prematurely truncating at 200K chars before chunked expansion.
+  const max = OFFICE_ARCHIVE_LIMITS.maxExpandedBytes;
+  if (office === "docx") {
     const { text: body } = await runMaterialWorker<{ text: string }>(
       "material-office-worker.js",
-      { bytes: new Uint8Array(bytes), type: "docx" },
-      { ...(signal ? { signal } : {}), timeoutMs: 60_000 },
+      { bytes: new Uint8Array(bytes), type: office },
+      { signal },
       "文档",
     );
     const text = cutHead(body, max);
@@ -102,8 +100,39 @@ async function documentText(name: string, bytes: Buffer, signal: AbortSignal | u
       },
     };
   }
-  if (!supportsMaterialExtension(extension)) throw attachmentErrors.unsupported("这种文件还读不了：可以带图片、PDF、Word 或文字；音视频不转写");
-  const read = await extractHomeMaterial({ file_name: name, bytes }, { ...(signal ? { signal } : {}), textFormat: "markdown", limits: { maxCharacters: max } });
+  if (office === "xlsx" || office === "pptx") {
+    let body: string;
+    try {
+      body = extractOoxmlText(bytes, office, { ...(signal ? { signal } : {}) });
+    } catch (error) {
+      if (error instanceof OoxmlExtractionError) {
+        if (error.reason === "compression_bomb" || error.reason === "expanded_too_large" || error.reason === "too_many_entries") {
+          throw attachmentErrors.too_large(error.message);
+        }
+        throw attachmentErrors.invalid_data(error.message);
+      }
+      throw error;
+    }
+    const text = cutHead(body, max);
+    const truncated = text.length < body.length;
+    return {
+      text,
+      meta: {
+        chars: text.length,
+        truncated,
+        pages: null,
+        coverage: text.trim() ? (truncated ? "partial" : "sufficient") : "insufficient",
+        issues: [],
+      },
+    };
+  }
+  const type = materialTypeOf(name);
+  if (type === null) throw attachmentErrors.unsupported("这种文件还读不了：可以带图片、PDF、Word、Excel、PowerPoint 或文字；音视频不转写");
+  const source = { file_name: name, bytes };
+  // The upload has already passed the byte bound. Keep the whole text for the attachment's range reader.
+  const read = type === "text" || type === "data" || type === "html"
+    ? await readWholeMaterial(source, signal)
+    : await extractHomeMaterial(source, { ...(signal ? { signal } : {}), textFormat: "markdown" });
   return { text: read.text, meta: { chars: read.text.length, truncated: read.coverage.truncated === true, pages: read.pages.length ? read.coverage.total_pages : null, coverage: read.coverage.status, issues: read.coverage.issues.slice(0, 20) } };
 }
 
@@ -117,8 +146,7 @@ function attachmentOf(row: AttachmentRow): ConversationAttachment {
   return { ref, title: row.title, kind: row.kind, media_type: row.media_type, byte_length: row.byte_length, ...(row.text_meta ? { text: JSON.parse(row.text_meta) as NonNullable<ConversationAttachment["text"]> } : {}) };
 }
 interface AttachmentRow { sha256: string; title: string; kind: "image" | "document"; media_type: string; byte_length: number; text: string | null; text_meta: string | null }
-/** `admit` sees a newly read document's text before anything is kept: a caller with no room for it throws, and nothing is written. */
-type AttachmentWrite = ConversationAttachmentUploadRequest & { beforeEffect?: () => void | Promise<void>; admit?: (text: string) => void };
+type AttachmentWrite = ConversationAttachmentUploadRequest & { beforeEffect?: () => void | Promise<void> };
 /** Host-owned views can download an original once the caller's saved reference has been checked. */
 export type AttachmentRead = Omit<ConversationAttachmentRequest, "as"> & { as: ConversationAttachmentRequest["as"] | "original" };
 export type AttachmentReadResult = ConversationAttachmentContent & { original?: Uint8Array };
@@ -210,7 +238,6 @@ async function publishAttachment(home: string, owner: AttachmentOwner,
     if (current && existsSync(target)) return { attachment: attachmentOf(current), created: false };
   }
   const read = saved || image ? null : await documentText(name, bytes, options.signal);
-  if (read) options.admit?.(read.text);
   const row: AttachmentRow = saved ?? { sha256, title: name, kind: image ? "image" : "document", media_type: image ?? mediaTypeOf(name), byte_length: bytes.length,
     text: read?.text ?? null, text_meta: read ? JSON.stringify(read.meta) : null };
   const temporary = path.join(directory, `.${sha256}.${randomUUID()}`);
@@ -242,11 +269,11 @@ function digestOf(ref: MaterialRef): string | null {
   return SHA256.test(sha256) && ref!.subject.id === subjectId(sha256) && ref!.pin?.mode === "current" && ref!.pin.read_revision === sha256 ? sha256 : null;
 }
 
-function ownedRow(home: string, owner: AttachmentOwner, sha256: string, db?: ReturnType<typeof openBaselineHomeSqlite>): AttachmentRow | undefined {
-  const find = (store: ReturnType<typeof openBaselineHomeSqlite>) => store.prepare("SELECT sha256, title, kind, media_type, byte_length, text, text_meta FROM attachments WHERE plugin_id = ? AND install_id = ? AND project_id = ? AND sha256 = ?")
+function ownedRow(home: string, owner: AttachmentOwner, sha256: string, db?: ReturnType<typeof openHomeBlockDatabase>): AttachmentRow | undefined {
+  const find = (store: ReturnType<typeof openHomeBlockDatabase>) => store.prepare("SELECT sha256, title, kind, media_type, byte_length, text, text_meta FROM attachments WHERE plugin_id = ? AND install_id = ? AND project_id = ? AND sha256 = ?")
     .get(...ownerKey(owner), sha256) as AttachmentRow | undefined;
   if (db) return find(db);
-  if (!existsSync(homeSqlitePath(home, CONVERSATION_ATTACHMENTS_HOME_STORE.path))) return undefined;
+  if (!existsSync(homeSqlitePath(home, CONVERSATION_ATTACHMENTS_HOME_TABLES.block))) return undefined;
   return withStore(home, find);
 }
 
@@ -299,7 +326,7 @@ export async function forgetOwnedAttachments(home: string, owner: AttachmentOwne
 }
 
 async function forget(home: string, where: string, values: string[]): Promise<void> {
-  if (!existsSync(homeSqlitePath(home, CONVERSATION_ATTACHMENTS_HOME_STORE.path))) return;
+  if (!existsSync(homeSqlitePath(home, CONVERSATION_ATTACHMENTS_HOME_TABLES.block))) return;
   withStore(home, db => {
     const shas = (db.prepare(`SELECT DISTINCT sha256 FROM attachments WHERE ${where}`).all(...values) as Array<{ sha256: string }>).map(row => row.sha256);
     db.prepare(`DELETE FROM attachments WHERE ${where}`).run(...values);
@@ -310,7 +337,5 @@ async function forget(home: string, where: string, values: string[]): Promise<vo
 
 /** What a document is, by its name, for the person and for the record; its text is what the model reads. */
 function mediaTypeOf(name: string): string {
-  const types: Record<string, string> = { ".pdf": "application/pdf", ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document", ".md": "text/markdown", ".markdown": "text/markdown",
-    ".txt": "text/plain", ".csv": "text/csv", ".json": "application/json", ".html": "text/html", ".htm": "text/html", ".log": "text/plain" };
-  return types[path.extname(name).toLowerCase()] ?? "application/octet-stream";
+  return materialFormatOf(name)?.mime ?? "application/octet-stream";
 }

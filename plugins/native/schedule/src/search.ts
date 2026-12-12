@@ -1,12 +1,13 @@
-import { ActionError, bindSearchEntriesHandler, defineSearchEntriesAction, defineSubjectContextAction, searchRevisionOf, searchText, subjectContext, type ActionCallContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindSearchEntriesHandler, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, defineSearchEntriesAction, bindActionHandler, defineSubjectContextAction, searchRevisionOf, searchText, type ActionCallContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { scheduleErrors } from "./error.js";
 import type { ScheduleConversationTaskView } from "./tasks.js";
 
-const subjectReader = defineSubjectContextAction("schedule.subject.read", 1, "schedule_task", "定时任务", ["schedule:read"]);
+const subjectReader = defineSubjectContextAction("schedule.subject.read", "schedule_task", "定时任务", ["schedule:read"]);
 
 /** Schedule's part in the system search: the person's conversation tasks, their instructions and what each run reported. */
 export const scheduleSearchActions = {
-  entries: defineSearchEntriesAction("schedule.search.entries", 1, [{ kind: "schedule_task", title: "定时任务", surface: "schedule", glyph: "workflow" }], "定时任务", ["schedule:read"]),
+  entries: defineSearchEntriesAction("schedule.search.entries", [{ kind: "schedule_task", title: "定时任务", surface: "schedule", glyph: "workflow" }], "定时任务", ["schedule:read"]),
   subject: { ...subjectReader, action: { ...subjectReader.action, execution: { cost: "none" as const } } },
 };
 const revisionOf = (task: ScheduleConversationTaskView) => searchRevisionOf([task.updated_at, String(task.turns.length), task.turns.at(-1)?.turn_id ?? ""]);
@@ -17,15 +18,15 @@ const contentOf = (task: ScheduleConversationTaskView) => [whenOf(task), task.in
 export function createScheduleSearchHandlers(projectId: string, tasks: () => readonly ScheduleConversationTaskView[]): ActionHandlerBinding[] {
   const scoped = (caller: ActionCallContext) => { if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "请求项目与定时任务所在项目不一致"); };
   return [
-    bindSearchEntriesHandler(scheduleSearchActions.entries, caller => { scoped(caller); return tasks().filter(task => !task.archived).map(task => ({
+    bindSearchEntriesHandler(scheduleSearchActions.entries, caller => { scoped(caller); return tasks().map(task => ({
       subject: { kind: "schedule_task", id: task.task_id }, revision: revisionOf(task), title: task.title, summary: searchText(`${task.clock_label} ${task.instructions}`, 600),
       updated_at: task.updated_at, content: "context" as const, open: { surface: "schedule", id: task.task_id } })); }),
-    { ...scheduleSearchActions.subject, handle: (caller, input) => {
+    bindActionHandler(scheduleSearchActions.subject, (input, caller) => {
       scoped(caller);
-      const task = tasks().find(entry => entry.task_id === (input as { subject_id: string }).subject_id);
-      if (!task || task.archived) throw scheduleErrors.task_not_found("定时任务已归档或不存在", undefined, { key: "schedule.error.task-missing" });
-      return subjectContext({ subject: { kind: "schedule_task", id: task.task_id }, revision: revisionOf(task), title: task.title, content: contentOf(task),
-        open: { surface: "schedule", id: task.task_id } });
-    } },
+      const task = tasks().find(entry => entry.task_id === input.subject_id);
+      if (!task) throw scheduleErrors.task_not_found("定时任务不存在", undefined, { key: "schedule.error.task-missing" });
+      return subjectContextPage({ subject: { kind: "schedule_task", id: task.task_id }, revision: revisionOf(task), title: task.title, content: contentOf(task),
+        open: { surface: "schedule", id: task.task_id } }, input, caller);
+    }),
   ];
 }

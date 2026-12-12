@@ -1,57 +1,62 @@
-import { withConnectorConnections } from "./connector-connection-store.js";
-import { withConnectorProtocols } from "./connector-protocol-store.js";
-import { resolveMcpConnectionToken } from "./connector-mcp.js";
-import { captureMcpOperationSource, type StoredMcpConfiguration } from "./connector-mcp-configuration.js";
-import { localMcpServer, requiresMcpDeclaration } from "./connector-mcp-endpoint.js";
-import { subscribeConnectorChanges } from "./connector-lifecycle.js";
-import { oauthRefreshGuard } from "./connector-oauth-targets.js";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
+import type { AgentMcpOperationControl } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { captureMcpOperationSource, resolveMcpConnectionToken, type StoredMcpConfiguration } from "./connectors/mcp-transport.js";
+import { localMcpServer, oauthRefreshGuard, requiresMcpDeclaration } from "./connectors/oauth.js";
+import { subscribeConnectorChanges, withConnectorConnections, withConnectorProtocols } from "./connectors/store.js";
 
 export function agentMcpEndpoint(config: StoredMcpConfiguration | null | undefined): string | null {
-  if (config?.protocol !== "mcp" || config.transport === "stdio" || !config.endpoint || config.transport === "sse" || localMcpServer(config.serviceId)?.stdio ||
+  // Installed declarations carry authorization pins enforced by the Host transport.
+  if (config?.protocol !== "mcp" || config.declarer || config.transport === "stdio" || !config.endpoint || config.transport === "sse" || localMcpServer(config.serviceId)?.stdio ||
     (config.mode === "bearer" && config.tokenScheme) || (requiresMcpDeclaration(config.serviceId, config.endpoint, config.transport) && !config.source)) return null;
   return config.endpoint;
 }
 
 /** Agent consumes Host references; the selected connection owns refresh and target validation. */
-export function createAgentConnectorPorts(home: string, resolveToken = resolveMcpConnectionToken) {
+export function createAgentConnectorPorts(home: string, resolveToken: typeof resolveMcpConnectionToken = resolveMcpConnectionToken) {
   return {
-    async saveMcpConnection(input: { label: string; endpoint: string; secret: string }) {
+    async saveMcpConnection(input: { label: string; endpoint: string; secret: string }, assertCurrent: () => void) {
       const connection = withConnectorConnections(home, store => {
+        assertCurrent();
         const row = store.createToken({ serviceId: "mcp-bearer", displayName: input.label, token: input.secret });
         try { store.assertTarget(row.connection_id, "mcp-bearer", input.endpoint); return row; }
         catch (error) { store.remove(row.connection_id); throw error; }
       });
-      return { connection_id: connection.connection_id, discard: () => { withConnectorConnections(home, store => store.remove(connection.connection_id)); } };
+      return { connection_id: connection.connection_id, assertCurrent: oauthRefreshGuard(home, connection.connection_id),
+        discard: () => { withConnectorConnections(home, store => store.remove(connection.connection_id)); } };
     },
     subscribeMcpConnections: (listener: (id: string) => void) => subscribeConnectorChanges(home, listener),
-    async resolveMcpConnection(id: string, endpoint: string) {
+    async resolveMcpConnection(id: string, endpoint: string, control?: AgentMcpOperationControl) {
       const row = withConnectorConnections(home, store => store.require(id), "required");
       if (!row.enabled || row.disconnected_at) throw new Error("所选 MCP 账号已断开，请重新连接");
       if (row.auth_method === "mcp") {
         if (!agentMcpEndpoint(withConnectorProtocols(home, store => store.get<StoredMcpConfiguration>(id), true))) throw new Error("此连接使用服务商的原生传输，请在连接设置中使用其工具操作");
         const { check, source } = await captureMcpOperationSource(home, id);
-        const token = await resolveToken(home, id, endpoint);
+        const token = await resolveToken(home, id, endpoint, control);
         check();
         if (withConnectorConnections(home, store => store.require(id), "required").updated_at !== row.updated_at) throw new Error("MCP 账号在检查期间已改变，请重新连接");
         return { ...(token === null ? {} : { credentialRef: `connector-mcp:${id}` }), revision: source ? `${row.updated_at}:${source.installation_generation}` : row.updated_at,
           assertCurrent: check };
       }
       const assertCurrent = oauthRefreshGuard(home, id);
+      await control?.beforeDispatch?.();
       return withConnectorConnections(home, store => {
+        control?.signal?.throwIfAborted();
+        control?.assertCurrent?.();
+        assertCurrent();
         const connection = store.require(id, "mcp-bearer");
         if (store.state(connection) !== "connected") return null;
         store.assertTarget(id, "mcp-bearer", endpoint);
         return { credentialRef: connection.credential_ref ?? undefined, revision: connection.updated_at, assertCurrent };
       });
     },
-    async resolveMcpCredential(ref: string): Promise<string | null> {
-      const id = /^connector-mcp:([0-9a-f-]{36})$/u.exec(ref)?.[1];
-      if (id) {
+    async resolveMcpCredential(ref: string, control?: AgentMcpOperationControl): Promise<string | null> {
+      const id = /^connector-mcp:(.+)$/u.exec(ref)?.[1];
+      if (isUuid(id)) {
         const config = withConnectorProtocols(home, store => store.get<StoredMcpConfiguration>(id), true);
         if (config?.protocol !== "mcp" || config.transport === "stdio" || !config.endpoint) return null;
         if (!agentMcpEndpoint(config)) throw new Error("此连接使用服务商的原生传输，请在连接设置中使用其工具操作");
         const { check } = await captureMcpOperationSource(home, id);
-        const token = await resolveToken(home, id, config.endpoint);
+        const token = await resolveToken(home, id, config.endpoint, control);
         check(); return token;
       }
       return withConnectorConnections(home, store => {

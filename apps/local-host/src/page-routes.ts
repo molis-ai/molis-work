@@ -1,11 +1,30 @@
 import { matchDeclaredPageRoute, type DeclaredPageRouteMatch } from "@molis-ai/molis-work-plugin-sdk";
-import { shippedParts } from "./plugin-registry.js";
+import { directoryEntryEnabled, type PluginDirectory, type PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
+import { runningPluginDirectory } from "./plugin-directory.js";
+import { captureRuntimeStageOwner, type RuntimeStageOwner } from "./project-plugin-stages.js";
+import { projectPluginPlatform, projectPluginPlatforms, type ProjectPluginState } from "./project-plugins.js";
 
-/**
- * The page route some plugin declares (`ui.page_routes`, T-116 / PG-060) that answers this request, with the parameters it declares
- * and nothing else of the request. One matcher over every registered plugin's Manifest; the Host knows no plugin by name for it, and
- * a plugin reads what its own route means. The project's scope is already off `url.pathname`.
- */
-export function matchPageRoute(url: URL): DeclaredPageRouteMatch | null {
-  return matchDeclaredPageRoute(shippedParts().map(entry => entry.manifest), url.pathname, url.searchParams);
+export interface ProjectPageRoute extends DeclaredPageRouteMatch {
+  readonly owner: RuntimeStageOwner;
+  readonly directoryEntry: PluginDirectoryEntry;
+}
+
+/** The same per-partition installations supply the shell's entries, declared URLs and side tabs. */
+export function partitionUiDirectory(state: ProjectPluginState, home?: string): PluginDirectory {
+  return projectPluginPlatforms(state).flatMap(platform => runningPluginDirectory(platform.supervisor, home));
+}
+
+export function matchPageRoute(url: URL, state: ProjectPluginState, directory: PluginDirectory, shown: readonly string[]): ProjectPageRoute | null {
+  const enabled = new Set(shown);
+  for (const entry of directory) {
+    if (!directoryEntryEnabled(entry, enabled)) continue;
+    const platform = projectPluginPlatform(state, entry.plugin_id);
+    const manifest = platform?.supervisor.manifest(entry.plugin_id);
+    if (!manifest?.ui.page_routes?.length || manifest.plugin_uuid !== entry.plugin_id) continue;
+    const match = matchDeclaredPageRoute([manifest], url.pathname, url.searchParams);
+    if (!match) continue;
+    const owner = captureRuntimeStageOwner(platform, "project", { project_plugin_id: entry.id, manifest });
+    if (owner) return { ...match, owner, directoryEntry: entry };
+  }
+  return null;
 }

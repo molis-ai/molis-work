@@ -3,7 +3,6 @@ import { showActionStatus } from "./dom.js";
 import { openEdit } from "./form.js";
 import { openOperation } from "./operation.js";
 import type { SchedulePage } from "./page.js";
-import { openRecovery } from "./recovery.js";
 import { post } from "./request.js";
 import { collapse, refreshStage } from "./stage.js";
 
@@ -38,10 +37,20 @@ async function refreshDetail(page: SchedulePage, button: HTMLButtonElement, id: 
   }
 }
 
-async function archive(page: SchedulePage, button: HTMLButtonElement): Promise<void> {
-  const { host } = page, id = button.dataset.scheduleTaskArchive ?? "";
-  if (!await host.confirm(uiText.text("schedule.archive.confirm"))) return;
-  await change(page, button, uiText.text("schedule.error.archive"), () => post(host, "/tasks/" + encodeURIComponent(id) + "/archive", {}, uiText.text("schedule.error.archive")), () => refreshStage(page));
+/** Permanently deletes a task and its turns after danger confirmation (irreversible, C-08). */
+async function deleteTask(page: SchedulePage, button: HTMLButtonElement): Promise<void> {
+  const { host } = page, id = button.dataset.scheduleTaskDelete ?? "";
+  const ok = await host.confirm({
+    title: uiText.text("schedule.delete.confirm-title"),
+    body: uiText.text("schedule.delete.confirm-body"),
+    confirmLabel: uiText.text("schedule.delete.confirm-action"),
+    cancelLabel: uiText.text("schedule.action.cancel"),
+    tone: "danger",
+  });
+  if (!ok) return;
+  await change(page, button, uiText.text("schedule.error.delete"), async () => {
+    await post(host, "/tasks/" + encodeURIComponent(id) + "/delete", {}, uiText.text("schedule.error.delete"));
+  }, () => refreshStage(page));
 }
 
 /** Pauses or resumes a conversation task. */
@@ -85,15 +94,11 @@ export async function onWorkbenchClick(page: SchedulePage, event: Event): Promis
   if (reschedule) { await rescheduleReminder(page, reschedule); return; }
   const remove = hit<HTMLButtonElement>("[data-schedule-reminder-delete]");
   if (remove) { await deleteReminder(page, remove); return; }
-  const recover = hit("[data-schedule-reminder-recover]");
-  if (recover) { openRecovery(page, recover.dataset.scheduleJobId ?? ""); return; }
-  const reminderRefresh = hit<HTMLButtonElement>("[data-schedule-reminder-refresh]");
-  if (reminderRefresh) { await refreshDetail(page, reminderRefresh, reminderRefresh.dataset.scheduleReminderRefresh ?? ""); return; }
   if (hit("[data-schedule-collapse]")) { collapse(page); return; }
   const edit = hit("[data-schedule-task-edit]");
   if (edit) { openEdit(page, edit); return; }
-  const archiving = hit<HTMLButtonElement>("[data-schedule-task-archive]");
-  if (archiving) { await archive(page, archiving); return; }
+  const deleting = hit<HTMLButtonElement>("[data-schedule-task-delete]");
+  if (deleting) { await deleteTask(page, deleting); return; }
   const task = hit<HTMLButtonElement>("[data-schedule-task-enabled-action]");
   if (task) { await toggleTask(page, task); return; }
   const job = hit<HTMLButtonElement>("[data-schedule-enabled-action]");

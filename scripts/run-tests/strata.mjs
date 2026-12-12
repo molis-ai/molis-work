@@ -20,7 +20,13 @@ export const VISUAL_AUDIT_TESTS = Object.freeze([
   "tests/truncation-tip.e2e.test.ts",
 ]);
 
+/** Opt-in live external-network / live-model E2Es: never counted as Golden E2E. */
+export const LIVE_OPT_IN_TESTS = Object.freeze([
+  "tests/live-product-integration.e2e.test.ts",
+]);
+
 const VISUAL_AUDIT_SET = new Set(VISUAL_AUDIT_TESTS);
+const LIVE_OPT_IN_SET = new Set(LIVE_OPT_IN_TESTS);
 
 // These files used to be named explicitly by the blocking workflow. A missing file must still fail the job.
 const REQUIRED_GATE_RULE_FILES = [
@@ -51,6 +57,7 @@ const gateRuleFamily = /^tests\/(?:health-gates-|ci-|run-tests-)[\w.-]+\.test\.(
 const normalize = (file) => String(file).replaceAll("\\", "/").replace(/^\.\//u, "");
 
 export const isVisualAuditTest = (file) => VISUAL_AUDIT_SET.has(normalize(file));
+export const isLiveOptInTest = (file) => LIVE_OPT_IN_SET.has(normalize(file));
 export const isGateRuleTest = (file) => !separateGateTests.has(file) && (namedGateRules.has(file) || gateRuleFamily.test(file));
 
 export function isGateMetaTest(file) {

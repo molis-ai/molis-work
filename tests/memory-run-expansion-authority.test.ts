@@ -8,11 +8,12 @@ import { LOCAL_PERSON_ACTOR_ID, type ActionView } from "@molis-ai/molis-work-con
 import { memoryActions, MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { MemoryService, defaultPrefs, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION } from "@molis-ai/molis-work-service-memory";
-import { acquireStorageOwner, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-storage";
+import { MemoryService, defaultPrefs, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { memoryRuntimePolicy, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 type Request = { messages: Array<{ content: string | Array<{ type: string; content?: string; text?: string }> }>; tools?: Array<{ name: string }> };
 for (const change of ["unchanged", "remove", "class-off"] as const) test(`C1 actual App projection hides never-admitted A while valid B dispatches after ${change}`, { timeout: 20_000 }, async t => {
@@ -40,7 +41,7 @@ for (const change of ["unchanged", "remove", "class-off"] as const) test(`C1 act
   const address = server.address(); assert.ok(address && typeof address !== "string");
   let adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>> | undefined;
   t.after(async () => { releaseB.resolve(); alive = false; await adapter?.close(); ledger.close(); storageOwner.release(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); await rm(home, { recursive: true, force: true }); });
-  adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
+  adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
     memory: { ...policy, promotion: { policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION, decide: (caller, request) => service.promotion.decide(caller, request) }, async authorize(trusted, request, session) {
       // One question per operation: hold the expansion's read that names B, before it is answered.
       const named = request.refs?.map(ref => ref.id) ?? [];
@@ -51,7 +52,7 @@ for (const change of ["unchanged", "remove", "class-off"] as const) test(`C1 act
   service = new MemoryService({ ledger, backend: prologueMemoryBackend(async () => adapter!.memory!) });
   const b = await service.write(person, { scope: "project", kind: "fact", text: "VALID_B" });
   const a = await service.write(person, { scope: "project", kind: "convention", text: "NEVER_ADMITTED_A ".repeat(15) }); assert.ok(a.memory && b.memory); aId = a.memory.memory_id; bId = b.memory.memory_id;
-  service.savePrefs(person, "project", { plugins: { [caller.plugin_id]: { allowed: true, kinds: ["convention", "fact"] } }, class_restrictions: ["convention", "fact"].map(kind => ({
+  service.savePrefs(person, "project", { plugins: { [caller.plugin_id]: { allowed: true, kinds: ["convention", "fact"] } }, class_restrictions: (["convention", "fact"] as const).map(kind => ({
     selector: { consumer: "agent" as const, current_scene: "coding" as const, kind }, read: "explicit-only" as const, form: "inherit" as const,
   })) });
   const chosen = await service.forRun(caller, {}); assert.ok(chosen);
@@ -61,7 +62,7 @@ for (const change of ["unchanged", "remove", "class-off"] as const) test(`C1 act
     const result = await service.list({ ...caller, class_restrictions: chosen.class_restrictions, context_selection: true, purpose: "task", signal }, { scope: "project" });
     expanding = true; return result;
   } };
-  const owner = { ...caller, install_id: "c1-install" }, session = await adapter.createSession({ ...owner, workspace: "business", title: "Omitted authority" });
+  const owner = { ...caller, install_id: "c1-install" }, session = await adapter.createSession({ ...owner, workspace: "business", role_id: "reader", title: "Omitted authority" });
   const handle = await adapter.start({ ...owner, session, workspace: "business", role_id: "reader", task: "Inspect saved material", role: { role_id: "reader",
     workspace: "business", execution: "read-only", host_tools: [], prompts: [], memory: { ...chosen, skip: true, task: false, budget_chars: 100 }, actions: { tools: [view], client } } });
   await Promise.race([inB.promise, new Promise<never>((_resolve, reject) => { const timer = setTimeout(() => reject(new Error(`canonical B barrier not reached; seen=${seen.length}; joint=${recalledBoth}`)), 5000); timer.unref(); })]);

@@ -1,4 +1,12 @@
+import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type {
+  PermissionCaller,
+  PermissionGrantInput,
+  PermissionGrantQuery,
+  PermissionGrantRecord,
+  PermissionRevokedEvent,
+} from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { ProjectSelection, ProjectWorkspaceDirectoryRecord } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { RuntimeContextBindingRecord } from "@molis-ai/molis-work-contracts/modules/private-work-context";
 import type { ExternalToolEntry, ExternalToolId, ExternalToolPath } from "@molis-ai/molis-work-contracts/platform/external-tools";
@@ -107,6 +115,9 @@ export interface SessionSuggestProjectMaterial {
 export interface SessionSuggestInput {
   groups: SessionSuggestGroupMaterial[];
   projects: SessionSuggestProjectMaterial[];
+  /** For a deferred catalog, projects is empty and count still bounds the model's project refs. */
+  project_catalog?: { material_id: string; count: number };
+  text_materials?: AgentOnDemandTextMaterial[];
 }
 
 export interface SessionSuggestDraftItem {
@@ -147,6 +158,18 @@ export interface CodexThreadReadResponse {
   entries: ExternalSessionEntry[];
 }
 
+/** Narrow write op into `UnifiedPermissionService` (`permission_grants`) for external session read scopes and project AI read permits. */
+export type SessionPermissionWriteOp =
+  | { readonly kind: "store"; readonly input: PermissionGrantInput; readonly effect: "allow" | "deny"; readonly liftsDeny?: boolean }
+  | { readonly kind: "revoke"; readonly grantId: string };
+
+/** Narrow port backed by `UnifiedPermissionService` (`permission_grants` + `onRevoked`, `P1-05`). */
+export interface SessionPermissionsPort {
+  listGrantsSync(query: PermissionGrantQuery): readonly PermissionGrantRecord[];
+  applySync(caller: PermissionCaller, ops: readonly SessionPermissionWriteOp[]): void;
+  onRevoked(listener: (event: PermissionRevokedEvent) => void): () => void;
+}
+
 export interface SessionsPorts {
   commands: {
     run(entry: ExternalToolId, argv: readonly string[], signal: AbortSignal): Promise<SessionCommandResult>;
@@ -180,6 +203,8 @@ export interface SessionsPorts {
   };
   suggester: (() => SessionAttributionSuggester | null) | SessionAttributionSuggester | null;
   searchChanged(): void;
+  /** Required UnifiedPermissionService adapter owning session source read scopes (`sessions:scope:*`) and project AI read permits (`sessions:read`). */
+  permissions: SessionPermissionsPort;
   clock?: () => Date;
 }
 
@@ -226,11 +251,14 @@ export interface AdapterReadOutput {
 /** Attribution's opening sample is independent of the UI's newest history page. Never accepted by the public history action. */
 export type AdapterHistoryInput = Omit<ExternalSessionHistoryInput, "session_key"> & {
   readonly opening?: true;
-  readonly redact?: boolean;
+  /**
+   * Who the page is for. `other` (anyone but the person) gets secrets redacted and an entry over `EXTERNAL_SESSION_ENTRY_MAX_BYTES`
+   * in parts; `person` gets the original, every entry whole. The opening sample sets neither: the suggester redacts what it sends.
+   */
+  readonly reader?: "person" | "other";
 };
 
 export interface ExternalSessionSourceAdapter {
-  readonly entry_id: ExternalToolId;
   discoverPage(context: AdapterSourceContext, cursor: string | null, signal: AbortSignal, alreadyRead: number): Promise<AdapterDiscoveryBatch>;
   readHistory?(
     context: AdapterSourceContext,
@@ -247,6 +275,7 @@ export interface ExternalSessionSourceAdapter {
 }
 
 export function sourceStatusFromFailure(failure: unknown): ExternalSessionSourceStatus {
+  if (failure instanceof ActionError && failure.code === "sessions.file_too_large") return { state: "failed", reason: "file_too_large" };
   const info = readSessionSourceFailure(failure);
   if (info) {
     switch (info.kind) {

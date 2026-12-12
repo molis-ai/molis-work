@@ -1,13 +1,15 @@
+import { ARTIFACT_REFERENCE_SCHEMA } from "./artifact-reference.js";
+import { TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA } from "../services/project-approvals.js";
 import { inputSchemaFor } from "../platform/action-input.js";
 import { ACTION_SUBJECT_SCHEMA, defineErrorCodes, type ActionDefinition, type ActionSubject } from "../platform/actions.js";
-import { REVIEW_REFERENCE_SCHEMA, type ReviewEvidence, type ReviewOwner, type ReviewReference } from "../platform/reviews.js";
+import { REVIEW_REFERENCE_SCHEMA, type ReviewOwner, type ReviewReference } from "../platform/reviews.js";
 
 /**
  * Requirements, what was delivered against them, how each was checked and what the person decided (specs/proactive-assistant §7.3.1,
  * PWA-144～147; `modules/acceptance`). A platform capability: the object the requirements hang on is any provider's — an Assistant
  * task, a to-do, a Goal — named by (provider, kind, id), and nothing here knows Goals. The shapes follow the shared review contract
- * (`platform/reviews`, specs/agent-approval §3.5): a requirement has its own version, evidence is tiered by the platform and never by
- * the reporter, and a person's decision names the exact requirement versions and delivered version it is about.
+ * (`platform/reviews`, specs/agent-approval §3.5): a requirement has its own version, checks record truthful facts without platform
+ * evidence tiers (D-35), and a person's decision names the exact requirement versions and delivered version it is about.
  */
 export const ACCEPTANCE_PROVIDER_ID = "system.acceptance";
 export const ACCEPTANCE_READ_PERMISSION = "acceptance:read";
@@ -15,9 +17,6 @@ export const ACCEPTANCE_READ_PERMISSION = "acceptance:read";
 export const ACCEPTANCE_REPORT_PERMISSION = "acceptance:report";
 /** The person's own accept or return. No Agent, workflow, plugin or MCP client is offered the action that needs it. */
 export const ACCEPTANCE_DECIDE_PERMISSION = "acceptance:decide";
-export const ACCEPTANCE_REQUIREMENT_MAX = 40;
-/** Objects one read answers for: a page reads every card it shows in one call. */
-export const ACCEPTANCE_READ_MAX = 32;
 export const ACCEPTANCE_REVIEW_SUBJECT_KINDS = ["acceptance_subject", "acceptance_requirement", "acceptance_check"] as const;
 
 /** The canonical request identifier for an object's acceptance review on the platform's trusted-decision entry (APR-15, APR-16). */
@@ -42,7 +41,7 @@ export interface AcceptanceRequirementInput { id: string; statement: string; exp
 
 /** A reference only: the record stays with its owner (the 成果库, the Agent Host) and is read there. */
 export type AcceptanceEvidenceRef =
-  | { kind: "artifact_version"; artifact_id: string; version: number }
+  | { kind: "artifact_version"; version_uuid: string }
   | { kind: "command_receipt"; run_id: string; call_id: string };
 
 /** Engineering evidence and trying the product by hand are told apart and neither stands for the other (PWA-145). */
@@ -53,12 +52,6 @@ export type AcceptanceCheckKind = "engineering" | "hands_on";
  * command that did not end well.
  */
 export type AcceptanceGap = "evidence_missing" | "evidence_stale" | "wrong_object" | "evidence_unreadable" | "check_failed";
-/**
- * The platform's own finding when the report arrives; no input carries it (`ReviewEvidence["tier"]` without the person's). `machine_checked`:
- * commands the platform ran in the round that made the version; `peer_reviewed`: a session the platform knows, other than the one that made
- * the version, checked that version against readable evidence (contract-design §10.9 question 2).
- */
-export type AcceptanceTier = Exclude<ReviewEvidence["tier"], "person_accepted">;
 
 export interface AcceptanceReportInput {
   requirement_id: string;
@@ -74,13 +67,13 @@ export interface AcceptanceReportInput {
 export interface AcceptanceCheck {
   kind: AcceptanceCheckKind;
   verdict: "supports" | "contradicts";
-  tier: AcceptanceTier;
   gap: AcceptanceGap | null;
   requirement_version: number;
   checked_version: string;
   method: string;
   observed: string;
   evidence: AcceptanceEvidenceRef[];
+  reported_by: string;
   reported_at: string;
 }
 
@@ -122,8 +115,8 @@ export interface AcceptanceRequirementState {
   check: AcceptanceCheck | null;
   hands_on: AcceptanceCheck | null;
   verified: boolean;
-  /** Why it is not verified. `self_only`: nothing but the executor's own word. */
-  gap: AcceptanceGap | "self_only" | "contradicted" | null;
+  /** Why it is not verified. */
+  gap: AcceptanceGap | "contradicted" | null;
   person: "accepted" | "returned" | "pending" | "not_needed";
   decision: AcceptancePersonDecision | null;
   /** A decision synced from another device whose trusted-decision record has not arrived here yet: it does not count until it does. */
@@ -148,7 +141,7 @@ export interface AcceptanceView {
   review_reference?: ReviewReference<ReviewOwner>;
 }
 
-export interface AcceptanceSetRequest { subject: AcceptanceSubject; requirements: AcceptanceRequirementInput[] }
+export interface AcceptanceSetRequest { /** Retry of a producer attaching the initial list. */ initialize_only?: boolean; subject: AcceptanceSubject; requirements: AcceptanceRequirementInput[] }
 export interface AcceptanceDeliverRequest {
   subject: AcceptanceSubject;
   version: string;
@@ -189,56 +182,55 @@ export const acceptanceErrors = defineErrorCodes("acceptance", {
   selection_changed: "conflict",
 });
 
-const text = (max: number) => ({ type: "string", minLength: 1, maxLength: max }) as const;
-const id = text(200);
+const text = { type: "string", minLength: 1 } as const;
+const id = text;
 const SUBJECT = { type: "object", properties: { provider_id: id, subject: ACTION_SUBJECT_SCHEMA }, required: ["provider_id", "subject"] } as const;
 const EVIDENCE = { oneOf: [
-  { type: "object", properties: { kind: { const: "artifact_version" }, artifact_id: id, version: { type: "integer", minimum: 1 } }, required: ["kind", "artifact_id", "version"] },
+  { type: "object", properties: { kind: { const: "artifact_version" }, version_uuid: ARTIFACT_REFERENCE_SCHEMA.properties.version_uuid }, required: ["kind", "version_uuid"] },
   { type: "object", properties: { kind: { const: "command_receipt" }, run_id: id, call_id: id }, required: ["kind", "run_id", "call_id"] },
 ] } as const;
-const REQUIREMENT = { type: "object", properties: { id, statement: text(1000), expected: text(1000), part: text(200), requires_person: { type: "boolean" } },
+const REQUIREMENT = { type: "object", properties: { id, statement: text, expected: text, part: text, requires_person: { type: "boolean" } },
   required: ["id", "statement", "requires_person"] } as const;
 const REPORT = { type: "object", properties: { requirement_id: id, verdict: { enum: ["supports", "contradicts"] }, kind: { enum: ["engineering", "hands_on"] },
   checked: { type: "object", properties: { version: id, subject: ACTION_SUBJECT_SCHEMA }, required: ["version"] },
-  method: text(1000), observed: text(2000), evidence: { type: "array", items: EVIDENCE } },
+  method: text, observed: text, evidence: { type: "array", items: EVIDENCE } },
   required: ["requirement_id", "verdict", "checked", "method", "observed"] } as const;
 const ITEM = { type: "object", properties: { id, version: { type: "integer", minimum: 1 } }, required: ["id", "version"] } as const;
 /** The view is the owner's projection; a consumer reads it whole. */
 const VIEW = { type: "object", properties: { subject: SUBJECT, version: { type: ["string", "null"] }, round: { type: "integer", minimum: 0 }, requirements: { type: "array", items: { type: "object" } },
   counts: { type: "object" }, complete: { type: "boolean" }, changes: { type: ["object", "null"] }, review_reference: REVIEW_REFERENCE_SCHEMA }, required: ["subject", "version", "round", "requirements", "counts", "complete", "changes"] } as const;
-const REVIEW_INPUT = { type: "object", properties: { request_id: text(240), draft: { type: "object" } }, required: ["request_id"] } as const;
 
 const metadata = { scope: "project" as const, scheduling: "concurrent" as const, subject_kinds: [] };
 export const acceptanceActions = {
-  set: { capability_id: "acceptance.requirements.set", version: 1, operation: "command", action: { ...metadata,
+  set: { capability_id: "acceptance.requirements.set", operation: "command", action: { ...metadata,
     title: "写下交付要满足的各项要求", description: "把一件工作要满足的要求逐项挂到它的对象上：每项一句话说明、可选的预期与所指的部分、是否要用户本人认可。同一个 id 的说明变了算这条要求的新版本，之前的核验和认可不再算数；没再列出的要求撤下。第一次交付之后只有用户本人能改要求。",
     kind: "operation", effect: "local_write", audiences: ["user", "agent", "workflow", "plugin"], permissions: [ACCEPTANCE_REPORT_PERMISSION],
-    input_schema: inputSchemaFor<AcceptanceSetRequest>()({ type: "object", properties: { subject: SUBJECT, requirements: { type: "array", minItems: 1, maxItems: ACCEPTANCE_REQUIREMENT_MAX, items: REQUIREMENT } },
+    input_schema: inputSchemaFor<AcceptanceSetRequest>()({ type: "object", properties: { initialize_only: { type: "boolean" }, subject: SUBJECT, requirements: { type: "array", minItems: 1, items: REQUIREMENT } },
       required: ["subject", "requirements"] } as const), output_schema: VIEW } } as ActionDefinition<AcceptanceSetRequest, AcceptanceView>,
-  deliver: { capability_id: "acceptance.deliveries.record", version: 1, operation: "command", action: { ...metadata,
+  deliver: { capability_id: "acceptance.deliveries.record", operation: "command", action: { ...metadata,
     title: "记下交付了哪个版本", description: "记下这件工作交付的确切版本（不写「最新」）。返工后再交付时写明这一版动了哪几项要求、改了什么：没动到的要求沿用上一版的核验与认可，动到的重新核。交付本身不算任何一项通过。",
     kind: "operation", effect: "local_write", audiences: ["user", "agent", "workflow"], permissions: [ACCEPTANCE_REPORT_PERMISSION],
-    input_schema: inputSchemaFor<AcceptanceDeliverRequest>()({ type: "object", properties: { subject: SUBJECT, version: id, summary: text(2000), touches: { type: "array", maxItems: ACCEPTANCE_REQUIREMENT_MAX, uniqueItems: true, items: id },
+    input_schema: inputSchemaFor<AcceptanceDeliverRequest>()({ type: "object", properties: { subject: SUBJECT, version: id, summary: text, touches: { type: "array", uniqueItems: true, items: id },
       made_in: { type: "object", properties: { run_id: id }, required: ["run_id"] } }, required: ["subject", "version"] } as const), output_schema: VIEW } } as ActionDefinition<AcceptanceDeliverRequest, AcceptanceView>,
-  report: { capability_id: "acceptance.reports.submit", version: 1, operation: "command", action: { ...metadata,
-    title: "逐项报告核对结果", description: "对每项要求报告核对了哪个交付版本、用什么方法、看到了什么，并可附证据引用（成果库里的确切版本、本会话里平台运行过的命令回执）。算不算「核验通过」由平台自己核对后给出：只有自述、证据缺失、证据是旧版本的、核对的不是这个对象、命令没有正常结束，都照常保存但不算通过。工程检查和产品实操分开报告。",
+  report: { capability_id: "acceptance.reports.submit", operation: "command", action: { ...metadata,
+    title: "逐项报告核对结果", description: "对每项要求报告核对了哪个交付版本、用什么方法、看到了什么，并可附证据引用（成果库里的确切版本、本会话里平台运行过的命令回执）。平台如实记录报告方、核对方法、观察结果与引用的证据，不按档位降级；引用的证据缺失、读不到、来自旧版本、核对的不是这个对象或命令没有正常结束时，照常保存并记下缺口。工程检查和产品实操分开报告。",
     kind: "operation", effect: "local_write", audiences: ["agent", "workflow"], permissions: [ACCEPTANCE_REPORT_PERMISSION],
-    input_schema: inputSchemaFor<AcceptanceReportRequest>()({ type: "object", properties: { subject: SUBJECT, reports: { type: "array", minItems: 1, maxItems: ACCEPTANCE_REQUIREMENT_MAX * 2, items: REPORT } },
+    input_schema: inputSchemaFor<AcceptanceReportRequest>()({ type: "object", properties: { subject: SUBJECT, reports: { type: "array", minItems: 1, items: REPORT } },
       required: ["subject", "reports"] } as const), output_schema: VIEW } } as ActionDefinition<AcceptanceReportRequest, AcceptanceView>,
-  read: { capability_id: "acceptance.read", version: 1, operation: "query", action: { ...metadata,
-    title: "逐项看要求、证据与认可", description: "读取一件或几件工作（subjects，至多 32 个）的各项要求此刻的状态：所核版本、方法、证据与可信层级、缺口、用户的认可或退回、各轮的记录，以及执行、核验、认可三个各自的进度。按所问的顺序返回 views；没挂要求的对象返回空的一份。只读。",
+  read: { capability_id: "acceptance.read", operation: "query", action: { ...metadata,
+    title: "逐项看要求、证据与认可", description: "读取一件或几件工作（subjects）的各项要求此刻的状态：所核版本、报告方、方法、结果与证据、缺口、用户的认可或退回、各轮的记录，以及执行、核验、认可三个各自的进度。按所问的顺序返回 views；没挂要求的对象返回空的一份。只读。",
     kind: "query", effect: "read", audiences: ["user", "agent", "workflow", "plugin"], permissions: [ACCEPTANCE_READ_PERMISSION],
-    input_schema: inputSchemaFor<AcceptanceReadRequest>()({ type: "object", properties: { subjects: { type: "array", minItems: 1, maxItems: ACCEPTANCE_READ_MAX, items: SUBJECT } }, required: ["subjects"] } as const),
+    input_schema: inputSchemaFor<AcceptanceReadRequest>()({ type: "object", properties: { subjects: { type: "array", minItems: 1, items: SUBJECT } }, required: ["subjects"] } as const),
     output_schema: { type: "object", properties: { views: { type: "array", items: VIEW } }, required: ["views"] } } } as ActionDefinition<AcceptanceReadRequest, AcceptanceReadResult>,
-  review: { capability_id: "acceptance.review", version: 1, operation: "query", action: { ...metadata, subject_kinds: [...ACCEPTANCE_REVIEW_SUBJECT_KINDS],
+  review: { capability_id: "acceptance.review", operation: "query", action: { ...metadata, subject_kinds: [...ACCEPTANCE_REVIEW_SUBJECT_KINDS],
     title: "查看交付要求的待审状态与选项", description: "读取一件已交付对象的各项要求、依据、延续认可和当前可决定的选项，供受保护可信决定入口与双卡引用共用；只读。",
     kind: "query", effect: "read", audiences: ["user"], permissions: [ACCEPTANCE_READ_PERMISSION],
-    input_schema: inputSchemaFor<AcceptanceReviewRequest>()(REVIEW_INPUT), output_schema: { type: "object" } } } as ActionDefinition<AcceptanceReviewRequest, object>,
-  decide: { capability_id: "acceptance.decide", version: 1, operation: "command", action: { ...metadata, subject_kinds: [...ACCEPTANCE_REVIEW_SUBJECT_KINDS],
-    requires_trusted_decision: true, trusted_decision_request: { capability_id: "acceptance.review", version: 1 },
+    input_schema: inputSchemaFor<AcceptanceReviewRequest>()(TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA), output_schema: { type: "object" } } } as ActionDefinition<AcceptanceReviewRequest, object>,
+  decide: { capability_id: "acceptance.decide", operation: "command", action: { ...metadata, subject_kinds: [...ACCEPTANCE_REVIEW_SUBJECT_KINDS],
+    requires_trusted_decision: true, trusted_decision_request: { capability_id: "acceptance.review" },
     title: "认可或退回各项要求", description: "用户本人经受保护可信决定入口对列出的要求逐项认可或退回（退回可附原因），一次可以定多项。每项写明所针对的要求版本和正在看的交付版本；其中任何一项在显示之后变过，整次决定不生效。没列出的要求不受影响。",
     kind: "operation", effect: "local_write", audiences: ["user"], permissions: [ACCEPTANCE_DECIDE_PERMISSION],
-    input_schema: inputSchemaFor<AcceptanceDecideRequest>()({ type: "object", properties: { subject: SUBJECT, version: id, accepts: { type: "array", maxItems: ACCEPTANCE_REQUIREMENT_MAX, items: ITEM },
-      returns: { type: "array", maxItems: ACCEPTANCE_REQUIREMENT_MAX, items: { ...ITEM, properties: { ...ITEM.properties, note: { type: "string", maxLength: 2000 } }, required: ["id", "version"] } } },
+    input_schema: inputSchemaFor<AcceptanceDecideRequest>()({ type: "object", properties: { subject: SUBJECT, version: id, accepts: { type: "array", items: ITEM },
+      returns: { type: "array", items: { ...ITEM, properties: { ...ITEM.properties, note: { type: "string" } }, required: ["id", "version"] } } },
       required: ["subject", "version", "accepts", "returns"] } as const), output_schema: VIEW } } as ActionDefinition<AcceptanceDecideRequest, AcceptanceView>,
 };

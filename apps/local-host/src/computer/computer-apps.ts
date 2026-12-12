@@ -3,7 +3,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { tierOf, type AppIdentity } from "./app-tiers.js";
+import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
+import { tierOf, type AppIdentity, type AppTier } from "./app-tiers.js";
+import { dateTimeLocale } from "../web-locale.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -11,7 +13,7 @@ const execFileAsync = promisify(execFile);
 export interface DiscoveredComputerApp {
   readonly bundle_id: string;
   readonly name: string;
-  readonly tier: "forbidden" | "look-and-click" | "ask";
+  readonly tier: AppTier;
   readonly reason: string;
   readonly built_in: boolean;
   readonly user_forbidden: boolean;
@@ -50,7 +52,7 @@ async function readAppBundle(appPath: string): Promise<AppIdentity | null> {
       // Fall through to `plutil` on macOS for XML plists with comments, CDATA, or atypical formatting.
     }
     if (process.platform !== "darwin") return null;
-    const { stdout } = await execFileAsync("/usr/bin/plutil", ["-convert", "json", "-o", "-", plistPath], { timeout: 1500, maxBuffer: 512_000 });
+    const { stdout } = await execFileAsync("/usr/bin/plutil", ["-convert", "json", "-o", "-", plistPath], { timeout: 1500, maxBuffer: 512_000, env: hostChildEnvironment(process.env), shell: false });
     const parsed = JSON.parse(stdout) as { CFBundleIdentifier?: unknown; CFBundleDisplayName?: unknown; CFBundleName?: unknown };
     const bundleId = typeof parsed.CFBundleIdentifier === "string" ? parsed.CFBundleIdentifier.trim() : "";
     if (!bundleId) return null;
@@ -134,5 +136,6 @@ export async function listVerifiableComputerApps(
         user_forbidden: userSet.has(app.bundle_id),
       };
     })
-    .sort((a, b) => a.name.localeCompare(b.name, "zh-Hans-CN", { sensitivity: "base" }));
+    // In the order the person's interface language sorts names (CQ §8 R6).
+    .sort((a, b) => a.name.localeCompare(b.name, dateTimeLocale(), { sensitivity: "base" }));
 }

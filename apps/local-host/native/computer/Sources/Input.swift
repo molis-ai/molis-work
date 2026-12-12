@@ -32,7 +32,7 @@ final class Input {
     init(postEvent: @escaping (CGEvent) -> Void = { $0.post(tap: .cghidEventTap) },
          releaseEvent: @escaping (CGEvent, pid_t) -> Void = { $0.postToPid($1) },
          validateEnvironment: @escaping () throws -> Void = { try Presence.shared.assertInputReady() },
-         readWindow: @escaping (pid_t) -> WindowTarget? = Observe.windowTarget,
+         readWindow: @escaping (pid_t) -> WindowTarget? = { Observe.windowTarget($0) },
          probePoint: @escaping (CGPoint) -> [String: Any] = Observe.probe,
          prepareFile: @escaping (pid_t, String) throws -> () throws -> [String: Any] = Observe.prepareFileDelivery) {
         self.postEvent = postEvent
@@ -161,43 +161,60 @@ final class Input {
         return false
     }
 
-    /// Terminals, editors and remote desktops: the helper refuses typing even if a caller skips the driver's check.
-    private static let lookOnlyIds: Set<String> = [
-        "com.apple.Terminal", "com.googlecode.iterm2", "dev.warp.Warp-Stable", "dev.warp.Warp", "com.mitchellh.ghostty", "org.alacritty",
-        "io.alacritty", "net.kovidgoyal.kitty", "com.github.wez.wezterm", "co.zeit.hyper", "org.tabby", "com.termius-dmg.mac",
-        "com.microsoft.VSCode", "com.microsoft.VSCodeInsiders", "com.vscodium", "com.todesktop.230313mzl4w4u92", "com.exafunction.windsurf",
-        "dev.zed.Zed", "dev.zed.Zed-Preview", "com.apple.dt.Xcode", "com.google.android.studio", "com.sublimetext.4", "com.sublimetext.3",
-        "com.panic.Nova", "org.vim.MacVim", "org.gnu.Emacs", "com.qvacua.VimR",
-        "com.apple.ScriptEditor2", "com.apple.Automator", "com.apple.shortcuts",
-        "com.apple.ScreenSharing", "com.teamviewer.TeamViewer", "com.philandro.anydesk", "com.netease.uuremote", "com.microsoft.rdc.macos",
-        "com.edovia.jumpdesktop.mac", "com.parallels.desktop.console", "com.vmware.fusion", "com.utmapp.UTM",
-    ]
-    private static let lookOnlyName = try! NSRegularExpression(pattern: "terminal|终端|iterm|ghostty|alacritty|wezterm|visual studio|xcode|intellij|pycharm|webstorm|goland|clion|rubymine|phpstorm|datagrip|android studio|vscodium|\\bvim\\b|emacs|remote desktop|远程|screen sharing|屏幕共享|teamviewer|anydesk|parallels|vmware", options: [.caseInsensitive])
+    /// Launch-time self PIDs passed by local-host (`--self-pids`) so LaunchServices-spawned helpers still know local-host & Desktop PIDs (C-07).
+    static var launchSelfPids: Set<Int> = []
 
-    private func refuseLookOnly(_ pid: pid_t) throws {
-        guard let app = NSRunningApplication(processIdentifier: pid) else { return }
-        let id = app.bundleIdentifier ?? ""
-        let name = app.localizedName ?? ""
-        let named = Input.lookOnlyName.firstMatch(in: name, range: NSRange(location: 0, length: (name as NSString).length)) != nil
-        if Input.lookOnlyIds.contains(id) || id.hasPrefix("com.jetbrains.") || named {
-            let label = name.isEmpty ? id : name
-            throw HelperError("input.look_only", "「\(label)」只能看和点：助理不能在这里输入或按键（命令走 Coding）")
+    static func parsePidList(_ raw: String) -> Set<Int> {
+        var pids: Set<Int> = []
+        for part in raw.split(whereSeparator: { $0 == "," || $0 == ";" || $0.isWhitespace }) {
+            if let parsed = Int(part), parsed > 0 { pids.insert(parsed) }
         }
+        return pids
+    }
+
+    /// Real OS PIDs belonging to Molis Work itself (this helper, its parent local-host, launch args, env desktop PIDs, and request-supplied self_pids).
+    static func selfPids(from params: [String: Any]? = nil) -> Set<Int> {
+        var pids: Set<Int> = [Int(ProcessInfo.processInfo.processIdentifier)]
+        let parent = Int(getppid())
+        if parent > 1 { pids.insert(parent) }
+        pids.formUnion(launchSelfPids)
+        for key in ["MOLIS_WORK_DESKTOP_PID", "MOLIS_WORK_SELF_PIDS"] {
+            if let raw = ProcessInfo.processInfo.environment[key] {
+                pids.formUnion(parsePidList(raw))
+            }
+        }
+        if let list = params?["self_pids"] as? [Any] {
+            for item in list {
+                if let n = item as? Int, n > 0 { pids.insert(n) }
+                else if let n = item as? NSNumber, n.intValue > 0 { pids.insert(n.intValue) }
+            }
+        }
+        return pids
+    }
+
+    static func isMolisProcess(_ pid: Int, selfPids: Set<Int>) -> Bool {
+        guard pid > 0 else { return false }
+        if selfPids.contains(pid) { return true }
+        if let id = NSRunningApplication(processIdentifier: pid_t(pid))?.bundleIdentifier,
+           id == "com.molis.work" || id.hasPrefix("com.molis.work.") {
+            return true
+        }
+        return false
     }
 
     /// The point must be on the target app: the topmost window there is its own, and so is the element there.
-    /// A window that shows Molis Work is the Assistant's own confirm, whichever app drew it.
-    func land(_ point: CGPoint, _ target: WindowTarget, control: String? = nil) throws {
+    /// Molis Work's own OS processes and bundle ID are always refused regardless of window title (C-07).
+    func land(_ point: CGPoint, _ target: WindowTarget, control: String? = nil, selfPids: Set<Int> = Input.selfPids()) throws {
         let probe = probePoint(point)
         let window = probe["window"] as? [String: Any] ?? [:]
         let element = probe["element"] as? [String: Any] ?? [:]
-        let title = (element["window_title"] as? String) ?? ""
-        let windowTitle = (window["title"] as? String) ?? ""
-        let ownerName = (window["owner"] as? String) ?? ""
-        if title.contains("Molis Work") || windowTitle.contains("Molis Work") || ownerName.contains("Molis Work") {
-            throw HelperError("landing.covered", "落点在显示着 Molis Work 的窗口上：助理不能操作自己的确认卡")
-        }
         let owner = window["pid"] as? Int ?? 0
+        if Input.isMolisProcess(owner, selfPids: selfPids) {
+            throw HelperError("landing.covered", "落点在 Molis Work 自己的进程窗口上：助理不能操作自己的确认卡")
+        }
+        if let hit = element["pid"] as? Int, Input.isMolisProcess(hit, selfPids: selfPids) {
+            throw HelperError("landing.covered", "落点在 Molis Work 自己的进程窗口上：助理不能操作自己的确认卡")
+        }
         if owner != Int(target.pid) || window["id"] as? Int != target.windowId {
             let name = (window["owner"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "别的程序"
             throw HelperError("landing.covered", "落点不在目标应用上：那里是「\(name)」的窗口")
@@ -214,6 +231,7 @@ final class Input {
 
     func withWindow<T>(_ params: [String: Any], focus: Bool = false, _ body: (WindowTarget) throws -> T) throws -> T {
         let pid = try params.int32("pid")
+        let selfPids = Input.selfPids(from: params)
         let target: WindowTarget
         do {
             target = try params.originalWindow()
@@ -221,18 +239,25 @@ final class Input {
         } catch let error as HelperError {
             throw HelperError(error.code, error.message, partial: false)
         }
-        return try perform(pid, validateTarget: { try target.check(focus: focus, read: self.readWindow) }, canRelease: target.processStillRunning) {
+        let read: (pid_t) -> WindowTarget? = { p in
+            guard let live = self.readWindow(p) else { return nil }
+            if live.forbidden || !Input.isMolisProcess(Int(live.pid), selfPids: selfPids) { return live }
+            return WindowTarget(bundleId: live.bundleId, pid: live.pid, launchTime: live.launchTime, windowId: live.windowId,
+                                frame: live.frame, titleHash: live.titleHash, focus: live.focus, documentHash: live.documentHash, forbidden: true)
+        }
+        return try perform(pid, validateTarget: { try target.check(focus: focus, read: read) }, canRelease: target.processStillRunning) {
             try body(target)
         }
     }
 
     func openApp(_ params: [String: Any]) throws -> [String: Any] {
         let bundleId = try params.string("bundle_id")
+        let selfPids = Input.selfPids(from: params)
         let validate: WindowTarget?
         do { validate = try params.originalWindowOrNone() }
         catch let error as HelperError { throw HelperError(error.code, error.message, partial: false) }
-        return try perform(0, validateTarget: { try validate?.check(read: self.readWindow) }) {
-            try Observe.openApp(bundleId)
+        return try perform(0, validateTarget: { try validate?.check(read: { Observe.windowTarget($0, selfPids: selfPids) }) }) {
+            try Observe.openApp(bundleId, params: params)
         }
     }
 
@@ -252,8 +277,9 @@ final class Input {
         let button = (params["button"] as? String) ?? "left"
         let clicks = max(1, min(3, params.optionalInt("clicks") ?? 1))
         let control = try params["expected_control"].map { _ in try params.string("expected_control") }
+        let selfPids = Input.selfPids(from: params)
         return try withWindow(params) { target in
-            let landing = { try self.land(at, target, control: control) }
+            let landing = { try self.land(at, target, control: control, selfPids: selfPids) }
             try activate(pid)
             try landing()
             let (down, up, mouse): (CGEventType, CGEventType, CGMouseButton) = switch button {
@@ -279,9 +305,10 @@ final class Input {
 
     func hover(_ params: [String: Any]) throws -> [String: Any] {
         let at = try point(params)
+        let selfPids = Input.selfPids(from: params)
         return try withWindow(params) { target in
             try post(CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: at, mouseButton: .left),
-                     check: { try land(at, target) })
+                     check: { try land(at, target, selfPids: selfPids) })
             try pause(0.4)
             return ["done": true]
         }
@@ -290,8 +317,9 @@ final class Input {
     func scroll(_ params: [String: Any]) throws -> [String: Any] {
         let at = try point(params)
         let dx = params.optionalDouble("dx") ?? 0, dy = params.optionalDouble("dy") ?? 0
+        let selfPids = Input.selfPids(from: params)
         return try withWindow(params) { target in
-            let landing = { try self.land(at, target) }
+            let landing = { try self.land(at, target, selfPids: selfPids) }
             try post(CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: at, mouseButton: .left), check: landing)
             // A wheel turn of at most 60 points at a time, like a person's: some views ignore one huge delta.
             var leftX = dx, leftY = dy
@@ -310,9 +338,10 @@ final class Input {
     func drag(_ params: [String: Any]) throws -> [String: Any] {
         let pid = try params.int32("pid")
         let from = try point(params, "from"), to = try point(params, "to")
+        let selfPids = Input.selfPids(from: params)
         return try withWindow(params) { target in
             try activate(pid)
-            let landing = { (point: CGPoint) in try self.front(pid); try self.land(point, target) }
+            let landing = { (point: CGPoint) in try self.front(pid); try self.land(point, target, selfPids: selfPids) }
             try landing(from)
             // Dropping onto another app hands it data: a drag stays inside the target app.
             try landing(to)
@@ -366,7 +395,6 @@ final class Input {
             throw HelperError("key.unknown", main.count > 1 ? "一次只按一个键（可以加 Cmd、Shift 等修饰键）" : "认不出按键「\(parts.joined(separator: "+"))」")
         }
         return try withWindow(params, focus: true) { target in
-            try refuseLookOnly(pid)
             try activate(pid)
             // A character keyed into a password field is a password typed by the Assistant.
             let typesText = Input.printable.contains(main[0]) && !flags.contains(.maskCommand) && !flags.contains(.maskControl)
@@ -399,7 +427,6 @@ final class Input {
         let pid = try params.int32("pid")
         let body = try params.string("text")
         return try withWindow(params, focus: true) { target in
-            try refuseLookOnly(pid)
             guard target.focus != nil else { throw HelperError("field.none", "无法核对原输入焦点") }
             try activate(pid)
             let focused = try Observe.readOriginal(target) { _, _, field in
@@ -476,7 +503,6 @@ final class Input {
         let pid = try params.int32("pid")
         guard let path = params.optionalStrings("path"), !path.isEmpty else { throw HelperError("helper.bad_params", "path is required") }
         return try withWindow(params) { _ in
-            try refuseLookOnly(pid)
             try activate(pid)
             guard let bar = AX.element(AX.app(pid), kAXMenuBarAttribute) else { throw HelperError("menu.none", "这个应用没有菜单栏") }
             var items = AX.elements(bar, kAXChildrenAttribute)

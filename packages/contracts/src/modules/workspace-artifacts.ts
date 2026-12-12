@@ -1,5 +1,5 @@
 import { defineErrorCodes } from "../platform/action-errors.js";
-import type { ContractDescriptor } from "../platform/package.js";
+import { isRecord } from "../platform/json.js";
 import type { ActionDefinition, ActionMetadata } from "../platform/actions.js";
 
 /** Host reads are always scoped to a currently linked workspace, never an absolute path. */
@@ -7,15 +7,15 @@ export interface WorkspaceFileQuery {
   workspace_id: string;
   path: readonly string[];
   /**
-   * `bytes` reads a file as it is (an image, a PDF) for a preview, up to `WORKSPACE_BYTES_LIMIT`. The Host refuses it unless
-   * the call carries the identity of a plugin the Host runs (`ActionCallContext.host_plugin`, set only for a Manifest's
-   * `capabilities.consumes` through `services.actions`): the person, the Agent, workflows, MCP clients and a generated
+   * `bytes` reads a file as it is (an image, a PDF) for a preview. The Host refuses it unless
+   * the call carries the identity of a plugin the Host runs (`ActionCallContext.host_plugin`, set only for its calls through
+   * `services.actions`): the person, the Agent, workflows, MCP clients and a generated
    * (sandbox) plugin, which calls as the plugin audience without that identity, are all refused.
    */
   kind: "directory" | "text" | "bytes";
+  /** Optional byte budget for this caller's single file read. */
+  max_bytes?: number;
 }
-/** The most a `bytes` read returns: the side panel's preview limit. */
-export const WORKSPACE_BYTES_LIMIT = 8 * 1024 * 1024;
 export type WorkspaceFileResult =
   | { outcome: "directory"; entries: readonly { name: string; path: readonly string[]; kind: "file" | "directory" | "other" }[]; truncated: boolean }
   | { outcome: "text"; text: string; fingerprint: string; mode?: GitFileMode }
@@ -32,33 +32,6 @@ export type WorkspaceFileResult =
 
 /** A file's mode as a folder read reports it, and as a change set carries it (`file_meta`): plain or executable. */
 export type GitFileMode = "100644" | "100755";
-
-/**
- * What Plugins working on one workspace exchange.
- *
- * These payloads live in Contracts, not in whichever Plugin happens to produce
- * them first, because a Plugin may not import another Plugin. Files captures a
- * snapshot, Diff compares it, Git publishes a change set, Coding proposes one —
- * and none of them may depend on the others' code to agree on what those words
- * mean. The shapes are the agreement; the Plugins are interchangeable.
- *
- * Every parser here is the boundary. Content arrives from a Plugin the Host did
- * not write, so nothing is trusted: paths are refused rather than normalised,
- * handles must be opaque, and a field that contradicts another is an error, not
- * something to reconcile silently.
- */
-
-export const workspaceArtifactsContract = {
-  contractId: "io.molis.work.modules.workspace-artifacts.v1",
-  kind: "module",
-  schemaVersion: 1,
-  maturity: "partial",
-  ssot: "docs/SSOT-MATRIX.md",
-} as const satisfies ContractDescriptor;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 export const workspaceArtifactErrors = /* @__PURE__ */ defineErrorCodes("work.workspace", {
   invalid_ref: "invalid",
@@ -214,8 +187,6 @@ export function resolveWorkspaceFileSubject(subject: { id: string }, directories
   const workspaceId = named ? resolveWorkspaceId(named.workspace_id, directories) : null;
   return named && workspaceId ? { workspace_id: workspaceId, path: named.path } : null;
 }
-/** Folders that are built, fetched or tool state rather than the project's own files: walking a workspace skips them unless asked by name. */
-export const WORKSPACE_SKIPPED_FOLDERS = ["node_modules", ".git", "dist", "build", ".next", ".cache", "target", "__pycache__", ".venv", "vendor"] as const;
 
 /** Display only. Never feed this back into anything that resolves a path. */
 export function pathLabel(path: readonly string[]): string {
@@ -230,10 +201,6 @@ export function pathLabel(path: readonly string[]): string {
  */
 export function pathKey(path: readonly string[]): string {
   return path.join("\n");
-}
-
-export function samePath(left: readonly string[], right: readonly string[]): boolean {
-  return pathKey(left) === pathKey(right);
 }
 
 /* ------------------------------------------------------------------ *
@@ -323,17 +290,6 @@ export function parseFileTextSelection(content: unknown): FileTextSelection {
   return { ...snapshot, start, end };
 }
 
-/** What a citation of this selection reads as. Control characters are flattened. */
-export function selectionCitationLabel(selection: FileTextSelection): string {
-  const path = pathLabel(selection.path);
-  let safe = "";
-  for (let index = 0; index < path.length; index += 1) {
-    const code = path.charCodeAt(index);
-    safe += code < 32 || code === 127 ? " " : path[index];
-  }
-  return `${safe.slice(0, 160)} · UTF-16 ${selection.start}–${selection.end}`;
-}
-
 /* ------------------------------------------------------------------ *
  * File collection
  * ------------------------------------------------------------------ */
@@ -360,42 +316,6 @@ export interface FilesCollection {
   workspace: FileSnapshotWorkspaceRef;
   collection: FilesCollectionAccess;
   selection: { path: readonly string[] } | null;
-}
-
-export function parseFilesCollection(content: unknown): FilesCollection {
-  if (!isRecord(content)) throw workspaceArtifactErrors.invalid_payload("FilesCollection 不是对象");
-  if (!isRecord(content.workspace)) throw workspaceArtifactErrors.invalid_payload("workspace 不是对象");
-  if (!isRecord(content.collection)) throw workspaceArtifactErrors.invalid_payload("collection 不是对象");
-  const workspace_id = requiredText(content.workspace.workspace_id, "workspace.workspace_id", WORKSPACE_HANDLE_MAX_LENGTH);
-  const handle = requiredText(content.collection.handle, "collection.handle", WORKSPACE_HANDLE_MAX_LENGTH);
-  if (!isOpaqueHandle(handle)) {
-    throw workspaceArtifactErrors.handle_not_opaque("collection.handle 不能包含路径");
-  }
-  if (workspace_id !== handle) {
-    throw workspaceArtifactErrors.invalid_payload("文件集合的工作目录身份与句柄不一致");
-  }
-  const collection = content.collection;
-  if (typeof collection.entry_count !== "number" || !Number.isSafeInteger(collection.entry_count) || collection.entry_count < 0) {
-    throw workspaceArtifactErrors.invalid_payload("collection.entry_count 必须是非负整数");
-  }
-  if (typeof collection.truncated !== "boolean") {
-    throw workspaceArtifactErrors.invalid_payload("collection.truncated 必须是布尔值");
-  }
-  return {
-    workspace: {
-      workspace_id,
-      name: requiredText(content.workspace.name, "workspace.name", WORKSPACE_NAME_MAX_LENGTH),
-    },
-    collection: {
-      handle,
-      display_name: requiredText(collection.display_name, "collection.display_name", WORKSPACE_NAME_MAX_LENGTH),
-      entry_count: collection.entry_count,
-      truncated: collection.truncated,
-    },
-    selection: content.selection === null || content.selection === undefined
-      ? null
-      : { path: parseFilePath((content.selection as Record<string, unknown>).path) },
-  };
 }
 
 /* ------------------------------------------------------------------ *
@@ -511,8 +431,6 @@ export interface CodingFileChange {
   kind: CodingFileChangeKind;
   added_lines: number;
   removed_lines: number;
-  /** Always empty: `review` carries both ends of the file. */
-  diff: string;
   /**
    * Original immutable review text. Multiple edits to one path stay separate. A file a subtask brought back is the approved and
    * confirmed integration of its result: its texts are that file's before and after there; a `deleted` file's `after_text` is empty.
@@ -555,7 +473,7 @@ export function parseCodingChangeSet(value: unknown): CodingChangeSet {
   const files = value.files.map((file): CodingFileChange => {
     if (!isRecord(file) || typeof file.path !== "string" || !["added", "modified", "deleted"].includes(String(file.kind))
       || !Number.isSafeInteger(file.added_lines) || Number(file.added_lines) < 0
-      || !Number.isSafeInteger(file.removed_lines) || Number(file.removed_lines) < 0 || typeof file.diff !== "string") throw new Error("固定文件变更格式无效");
+      || !Number.isSafeInteger(file.removed_lines) || Number(file.removed_lines) < 0) throw new Error("固定文件变更格式无效");
     parseFilePath(file.path.split("/"));
     const review = file.review;
     if (!isRecord(review) || typeof review.review_id !== "string" || !review.review_id
@@ -573,18 +491,36 @@ export function parseCodingChangeSet(value: unknown): CodingChangeSet {
 /**
  * The project-folder reads: one id each, for every caller. The person, the built-in Agent, workflows and granted MCP
  * clients reach them as actions that need `workspace:read` (an MCP client only by an exact grant); the Files, Git and
- * Coding plugins reach the same id through their Manifest `capabilities.consumes` and the `workspace:read` grant,
+ * Coding plugins reach the same id through `services.actions` with the `workspace:read` grant,
  * and declare it as `required_actions` where an action cannot work without the read. A repository read is the Git plugin's
  * own inspect action (batch 109-2).
  */
-const workspaceRead = (title: string, description: string, input: Record<string, unknown>, required: readonly string[]): ActionMetadata => ({
-  title, description, kind: "query", effect: "read", scope: "project", audiences: ["user", "agent", "workflow", "mcp"], permissions: ["workspace:read"], subject_kinds: ["workspace"],
+const workspaceRead = (title: string, description: string, input: Record<string, unknown>, required: readonly string[], audiences: ActionMetadata["audiences"] = ["user", "agent", "workflow", "mcp"]): ActionMetadata => ({
+  title, description, kind: "query", effect: "read", scope: "project", audiences, permissions: ["workspace:read"], subject_kinds: ["workspace"],
   input_schema: { type: "object", properties: input, required }, output_schema: { type: "object" },
 });
+export interface WorkspaceDocumentSymbol {
+  name: string;
+  range: { start: { line: number; character: number }; end: { line: number; character: number } };
+}
+
+export type WorkspaceSymbols =
+  | { outcome: "symbols"; symbols: WorkspaceDocumentSymbol[]; fingerprint: string }
+  | { outcome: "no-service" | "service-unavailable" | "unreadable" };
+
 export const workspaceReadActions = {
-  file: { capability_id: "projects.workspace.files.read", version: 1, operation: "query",
-    action: /* @__PURE__ */ workspaceRead("读取项目目录文件", "按路径列出当前项目已关联工作目录中的条目，或读取一个文本文件；只读，路径相对于工作目录。kind 为 bytes（整份文件，供图片、PDF 预览）时，只有宿主运行的、在 Manifest 的 capabilities.consumes 里列出本动作并持有 workspace:read 的插件能用；其他调用方（用户、内置 Agent、工作流、MCP 客户端、生成的沙箱插件）用 bytes 会被拒绝（actions.forbidden），请读目录或文本",
+  readiness: { capability_id: "projects.workspace.languages.read", operation: "query",
+    action: /* @__PURE__ */ workspaceRead("查看语言服务", "查看工作目录使用的语言及已安装的服务", { workspace_id: { type: "string" } }, ["workspace_id"], ["plugin"]),
+  } as ActionDefinition<{ workspace_id: string }, import("../services/agent-host-start.js").AgentRunCodeIntelligence>,
+  symbols: { capability_id: "projects.workspace.symbols.read", operation: "query",
+    action: /* @__PURE__ */ workspaceRead("读取文件定义", "用已安装的只读语言服务列出授权文件里的定义", {
+      workspace_id: { type: "string" }, path: { type: "array", items: { type: "string" } },
+    }, ["workspace_id", "path"], ["plugin"]),
+  } as ActionDefinition<{ workspace_id: string; path: readonly string[] }, WorkspaceSymbols>,
+  file: { capability_id: "projects.workspace.files.read", operation: "query",
+    action: /* @__PURE__ */ workspaceRead("读取项目目录文件", "按路径列出当前项目已关联工作目录中的条目，或读取一个文本文件；只读，路径相对于工作目录。kind 为 bytes（整份文件，供图片、PDF 预览）时，只有宿主运行的、持有 workspace:read 的插件能用；其他调用方（用户、内置 Agent、工作流、MCP 客户端、生成的沙箱插件）用 bytes 会被拒绝（actions.forbidden），请读目录或文本",
       { workspace_id: { type: "string", minLength: 1, title: "工作目录" }, path: { type: "array", items: { type: "string", minLength: 1 }, maxItems: 256, title: "路径" },
+        max_bytes: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
         kind: { enum: ["directory", "text", "bytes"], title: "读取目录、文本，或整份文件（bytes，仅限宿主运行的插件）" } }, ["workspace_id", "path", "kind"]),
   } as ActionDefinition<WorkspaceFileQuery, WorkspaceFileResult>,
 } as const;

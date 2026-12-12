@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import type { BackgroundTasksReadResult, HomeBackgroundTaskRow, HomeBackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -8,7 +9,6 @@ import { homeBackgroundTaskOf, LOCALE_COOKIE, LocalProjectDatabase, REPORTED_END
 import { BACKGROUND_TASKS_OUTPUT_TYPE, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionClient, type BackgroundTaskCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OverviewIndexRow, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
-import { PENDING_REVIEW_SESSIONS_PER_QUERY } from "@molis-ai/molis-work-contracts/services/agent-host";
 import * as codingPackage from "@molis-ai/molis-work-plugin-coding";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { checkOverviewRow, isProjectReadQuery } from "@molis-ai/molis-work-plugin-sdk";
@@ -28,14 +28,14 @@ const source = (path: string) => readFileSync(fileURLToPath(new URL(`../${path}`
 
 async function openCodingReviewProject(t: TestContext) {
   const home = await openTestHome(t);
-  const project = await home.createProject("Coding reviews", ["coding"]);
+  const project = await home.createProject("Coding reviews", [builtinPluginUuid("coding")]);
   await startProjectPlugins(home.host, project.reference);
   const { project_id } = project;
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id, permissions: ["artifact:read"] };
   const client: ActionClient = home.host.actionClient(project.reference);
   const view = (await client.discover(caller)).find(action => action.capability_id === "coding.background.tasks");
   assert.ok(view?.provider.plugin_id && view.provider.plugin_install_id);
-  const action = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+  const action = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
   const agents = home.host.ensureAgentService(home.home, () => { throw new Error("The served Home owns the Agent service"); });
   await agents.ready;
   const queue: AgentReviewQueue = agents.agentHost.reviews;
@@ -54,7 +54,7 @@ test("SUP-09 Coding includes held reviews from both ends of a project with more 
   const { project_id } = project;
   // Coding reads newest first. Distinct update times put the first and last sessions in different batches.
   const start = Date.now();
-  const waiting = Array.from({ length: PENDING_REVIEW_SESSIONS_PER_QUERY + 1 }, (_, index) => ({
+  const waiting = Array.from({ length: 501 }, (_, index) => ({
     id: `coding-${index}`, runtimeId: `runtime-${index}`, at: new Date(start + index).toISOString(),
   }));
   const library = codingLibrary(home.home, project_id);
@@ -113,6 +113,9 @@ test("WLHR-01: Coding reports pending IDs for its bound Agent session; the workb
   assert.match(kept, /Revise the quote/);
   assert.doesNotMatch(kept, /held_reviews|edit-quote|New quote|coding\.background\.stop/);
   // A session waiting on the person keeps no round going: the project sleeps, and the Home still lists it from the overview without opening it.
+  // The changes above woke the Assistant's task-report watcher, and Coding's own observation reads the project every few seconds: while
+  // such a read runs the project is in use, and that use is not the session's. The question is asked once no read is under way.
+  await home.host.projectUnused(project.reference);
   assert.equal(await home.host.sleepIfIdle(project.reference, 0), true);
   const asleep = await home.web.get<{ background_tasks: HomeBackgroundTasksReadResult }>("/api/attention");
   assert.ok(asleep.background_tasks.tasks.some(one => one.subject.id === sessionId), "listed while the project sleeps");
@@ -122,7 +125,6 @@ test("WLHR-01: Coding reports pending IDs for its bound Agent session; the workb
 test("W5-01-CODING-32 UPP-37 Coding declares its background tasks as a read-only project query and its overview rows as `background_task`; its reader and the Host's old one are gone", () => {
   const declared = codingManifest.actions?.find(action => action.capability_id === "coding.background.tasks");
   assert.ok(declared, "Coding's Manifest declares the query");
-  assert.equal(declared.version, 1);
   assert.equal(declared.operation, "query");
   assert.equal(declared.action.scope, "project");
   assert.ok(!("home_aggregate" in declared.action), "the Home no longer asks it across projects");
@@ -130,7 +132,7 @@ test("W5-01-CODING-32 UPP-37 Coding declares its background tasks as a read-only
   assert.ok(isProjectReadQuery(declared), "it passes the rule the project's panel checks again before each call (S-49)");
   assert.deepEqual(codingManifest.overview_projection?.kinds, ["background_task"], "its sessions reach the Home as overview rows");
   assert.ok(declared.action.permissions.every(permission => permission === "artifact:read"), "it asks for nothing beyond reading");
-  assert.ok(!declared.action.permissions.includes("model:invoke"));
+  assert.ok(!(declared.action.permissions as readonly string[]).includes("model:invoke"));
   // The Host no longer opens Coding's tables for the Home: the reader is not part of what the package gives out.
   for (const name of ["listCodingBackgroundSessions", "holdsCodingSessions", "CodingSqliteDatabase"]) assert.ok(!(name in codingPackage), `${name} is no longer exported`);
   for (const file of ["web-catalog.ts", "web-catalog-routes.ts", "web-catalog-settings.ts"]) assert.doesNotMatch(source(`apps/local-host/src/${file}`), /listCodingBackgroundSessions|holdsCodingSessions|codingBackgroundTasks|coding-background-tasks/, file);
@@ -138,7 +140,7 @@ test("W5-01-CODING-32 UPP-37 Coding declares its background tasks as a read-only
 
 test("W5-01-CODING-33 UPP-37 the Home lists the Coding sessions under way or waiting in every partition, newest first, from the overview rows Coding writes; the stop route (CODING-35) stays in the project and the English (CODING-50) follows", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t);
-  const alpha = await home.createProject("Alpha", ["coding"]), beta = await home.createProject("Beta", ["coding"]), unopened = await home.createProject("Unopened", ["coding"]);
+  const alpha = await home.createProject("Alpha", [builtinPluginUuid("coding")]), beta = await home.createProject("Beta", [builtinPluginUuid("coding")]), unopened = await home.createProject("Unopened", [builtinPluginUuid("coding")]);
   const without = await home.createProject("Without Coding");
   for (const project of [alpha, beta, without]) await startProjectPlugins(home.host, project.reference);
   const later = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
@@ -198,11 +200,11 @@ test("W5-01-CODING-33 UPP-37 the Home lists the Coding sessions under way or wai
   const stopRoute = codingManifest.routes?.find(route => route.route_id === "coding.background-stop");
   assert.deepEqual([stopRoute?.method, stopRoute?.path], ["POST", "/sessions/:sessionId/background/:taskId/stop"]);
   const stopAction = codingManifest.actions?.find(action => action.capability_id === "coding.background.stop");
-  assert.deepEqual([stopAction?.version, stopAction?.operation, stopAction?.action.audiences], [1, "command", ["user"]]);
+  assert.deepEqual([stopAction?.operation, stopAction?.action.audiences], ["command", ["user"]]);
   const panel = await home.web.post<BackgroundTasksReadResult>(`/projects/${alpha.project_id}/api/mainline/tasks`, {});
   const commands = panel.tasks.flatMap(row => row.commands.map(command => ({ row, ...command })));
-  assert.deepEqual(commands.map(command => [command.role, command.action.capability_id, command.action.version, command.input, command.summary]), [
-    ["stop", "coding.background.stop", 1, { session_id: "a9", task_id: "t9" }, "命令 t9"]]);
+  assert.deepEqual(commands.map(command => [command.role, command.action.capability_id, command.input, command.summary]), [
+    ["stop", "coding.background.stop", { session_id: "a9", task_id: "t9" }, "命令 t9"]]);
   assert.ok(commands.every(command => command.action.provider_id === command.row.source.provider_id), "the action is the answering provider's own");
 
   // W5-01-CODING-50: the same read in the selected language.
@@ -217,7 +219,7 @@ test("W5-01-CODING-33 UPP-37 the Home lists the Coding sessions under way or wai
 
 test("W5-01-CODING-51 stopping and starting Coding again is not a Home restart: a round recorded as running is still running, not cut off", { timeout: 90_000 }, async t => {
   const home = await openTestHome(t);
-  const project = await home.createProject("Reopened", ["coding"]);
+  const project = await home.createProject("Reopened", [builtinPluginUuid("coding")]);
   await startProjectPlugins(home.host, project.reference);
   const coding = codingSessions(home.home, project.project_id), at = new Date().toISOString();
   await coding.create(noEffect, { project_id: project.project_id, session_id: "r1", title: "在跑的任务", runtime_id: "prologue", at });
@@ -236,7 +238,7 @@ test("W5-01-CODING-51 stopping and starting Coding again is not a Home restart: 
 
 test("W5-01-CODING-34 Coding's reader lists the sessions that are active or hold the person's open steps, tolerates a column it cannot parse, and writes nothing", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t);
-  const project = await home.createProject("Reader", ["coding"]);
+  const project = await home.createProject("Reader", [builtinPluginUuid("coding")]);
   const library = codingLibrary(home.home, project.project_id), coding = library.sessions, projectId = project.project_id;
   t.after(() => library.close());
   const add = async (id: string, state: string, at: string) => {
@@ -313,7 +315,7 @@ test("W5-01-CODING-38 the Home and the page name no plugin: the sources that rea
 
 test("W5-01-CODING-39 UPP-07 reading the list writes nothing in a project and opens none", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t);
-  const project = await home.createProject("Quiet", ["coding"]);
+  const project = await home.createProject("Quiet", [builtinPluginUuid("coding")]);
   const store = new LocalProjectDatabase(project.database_path);
   t.after(() => store.close());
   const projectId = project.project_id, library = codingLibrary(home.home, projectId), coding = library.sessions;
@@ -322,7 +324,6 @@ test("W5-01-CODING-39 UPP-07 reading the list writes nothing in a project and op
   await coding.setState(noEffect, projectId, "q1", "queued", "2020-01-01T00:00:00.000Z");
   const snapshot = () => JSON.stringify({ sessions: library.database.all("SELECT * FROM coding_sessions ORDER BY session_id"),
     own: library.database.all("SELECT * FROM molis_overview_rows ORDER BY row_id"),
-    rows: store.db.prepare("SELECT * FROM plugin_overview_rows ORDER BY row_id").all(),
     objects: store.db.prepare("SELECT type, name FROM sqlite_master ORDER BY name").all(), journal: store.db.prepare("SELECT count(*) AS n FROM events").get() });
   const before = snapshot();
   const attention = await home.web.get<{ background_tasks: HomeBackgroundTasksReadResult }>("/api/attention");

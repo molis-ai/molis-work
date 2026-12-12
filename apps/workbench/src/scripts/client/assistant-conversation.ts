@@ -9,8 +9,8 @@ export const ASSISTANT_CONVERSATION_PART = String.raw`${ASSISTANT_SUBTASK_ENTRY_
   const sidePanelHere = () => document.body.hasAttribute("data-side-open");
   const sidePreview = (target) => !document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "files", target, focus: false }, cancelable: true }));
   // Where it cannot open in place (the project chooser has no tabs), an item opens on its project's page.
-  const openOnItsPage = (open, title, where) => { const url = new URL("/projects/" + encodeURIComponent(where) + "/", location.origin), desktop = new URLSearchParams(location.search).get("desktop");
-    url.searchParams.set("openPlugin", open.surface); url.searchParams.set("openItem", open.id); url.searchParams.set("openTitle", title); if (desktop) url.searchParams.set("desktop", desktop); location.assign(url.pathname + url.search); };
+  const openOnItsPage = (open, title, where) => { const url = new URL("/projects/" + encodeURIComponent(where) + "/", location.origin);
+    url.searchParams.set("openPlugin", open.surface); url.searchParams.set("openItem", open.id); url.searchParams.set("openTitle", title); location.assign(url.pathname + url.search); };
   const showObject = (object) => {
     if (sidePreview({ subject: object.subject, title: object.title, open: object.open })) return;
     if (object.open && host.openItem) host.openItem(object.open.surface, object.open.id, object.title); else if (object.open) openOnItsPage(object.open, object.title, (view && view.work.scope.project_id) || "personal");
@@ -58,7 +58,7 @@ export const ASSISTANT_CONVERSATION_PART = String.raw`${ASSISTANT_SUBTASK_ENTRY_
     const client = drawn(card, question.html, {
       onAction: () => reaskQuestion(work, round, question),
       // A half-written answer is kept with the work, so a reload or another tab finds it.
-      onChange: () => { clearTimeout(saving); saving = setTimeout(() => api(path + "/question-draft", "POST", held()).catch(() => undefined), 600); },
+      onChange: () => { clearTimeout(saving); saving = setTimeout(() => api(path + "/question-draft", "POST", held()).catch(error => { if (curId === work.work_id && card.isConnected) showError(error); }), 600); },
       onSubmit: async () => {
         const button = card.querySelector("[type=submit]"); if (!button || button.dataset.loading !== undefined) return;
         clearTimeout(saving); button.disabled = true; button.dataset.loading = ""; button.prepend(Object.assign(el("span", "mw-spinner"), { ariaHidden: "true" }));
@@ -174,9 +174,9 @@ ${ASSISTANT_REVIEW_PART}
   const EXPIRED_IMAGE = "workbench.assistant-conversation.image-no-longer-kept-add-again";
   /** One thing a message carried: its kind at a glance, its name; an object opens where it lives. */
   const attachmentChip = (material) => {
-    const title = material.method?.name || material.capability?.title || String(material.title || "").replace(/^(?:图片|方法|用|引用|Image|Method|Skill|Use|Quote|Selection|画像|スキル|ツール|選択)[:：]\s*/i, "");
+    const title = String(material.title || "");
     const icon = material.kind === "image" ? "image" : material.kind === "method" || material.kind === "capability" ? "zap" : material.kind === "selection" || material.kind === "text" ? "text"
-      : material.object ? objectGlyph({ subject: { kind: material.object.kind } }) : (FILE_GLYPH.find(([pattern]) => pattern.test(title.replace(/（\d+ 页）$/, ""))) || [null, "file"])[1];
+      : material.object ? objectGlyph({ subject: { kind: material.object.kind } }) : (FILE_GLYPH.find(([pattern]) => pattern.test(title)) || [null, "file"])[1];
     const surf = material.source && material.source.surface && material.source.surface !== "page" ? material.source.surface : "";
     const named = material.object && surf ? { subject: { kind: material.object.kind, id: material.object.id }, title: material.object.title || title, open: { surface:surf, id: material.object.id } } : null;
     const open = named ? () => showObject(named) : readBack(material, title);
@@ -221,7 +221,7 @@ ${ASSISTANT_REVIEW_PART}
     let carried = null;
     if (round.materials && round.materials.length) {
       carried = keyed(node, "data-entry", "materials", () => el("div", "assistant-attachments"));
-      const compositionHere = host.positions && work.scope.kind === "project" && work.scope.project_id === project?.id;
+      const compositionHere = host.positions && work.scope.project_id === project?.id;
       const shown = round.materials.filter(material => !material.object || !compositionHere);
       const signature = JSON.stringify(shown.map((material) => [material.material_id, material.title, material.draft]));
       if (carried.dataset.signature !== signature) {

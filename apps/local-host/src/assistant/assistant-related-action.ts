@@ -6,7 +6,7 @@ type RelatedWork = AssistantRelatedWork & { readonly results: readonly Assistant
 
 /** What reading related works needs of the Assistant service. */
 export interface RelatedWorksSource {
-  related(projectId: string | null, subject: RelatedInput): Promise<AssistantRelatedWork[]>;
+  related(projectId: string, subject: RelatedInput): Promise<AssistantRelatedWork[]>;
   read(workId: string): Promise<{ readonly objects: readonly AssistantWorkObject[] }>;
 }
 
@@ -18,7 +18,7 @@ const text = (maxLength: number) => ({ type: "string", minLength: 1, maxLength }
  * Manifest reads back (a subject reader it is granted); the person's own surfaces ask for any object. Both read in the call's project.
  */
 export const assistantRelatedAction: ActionDefinition<RelatedInput, { works: readonly RelatedWork[] }> = {
-  capability_id: "assistant.works.related", provider_id: "system.assistant.rules", version: 1, operation: "query",
+  capability_id: "assistant.works.related", provider_id: "system.assistant.rules", operation: "query",
   action: { title: "相关的助理工作", description: "列出与一个对象相关的助理工作：状态与结果链接，不含对话与材料",
     title_text: { key: "workbench.capability-library.system-assistant-rules--assistant-works-related.title" },
     description_text: { key: "workbench.capability-library.system-assistant-rules--assistant-works-related.description" },
@@ -32,7 +32,7 @@ export const assistantRelatedAction: ActionDefinition<RelatedInput, { works: rea
 };
 
 /** The related works with each one's results (other than the object itself); a work that cannot be read shows no results. */
-export async function relatedWorks(service: RelatedWorksSource, projectId: string | null, object: RelatedInput): Promise<{ works: RelatedWork[] }> {
+export async function relatedWorks(service: RelatedWorksSource, projectId: string, object: RelatedInput): Promise<{ works: RelatedWork[] }> {
   const related = await service.related(projectId, object);
   const works = await Promise.all(related.map(async work => {
     try {
@@ -53,6 +53,7 @@ export function assistantRelatedRegistration(service: () => RelatedWorksSource):
       if (!reader || reader.action.permissions.some(permission => !caller.permissions.includes(permission)))
         throw new ActionError("actions.forbidden", "插件只能读自己对象的相关工作");
     }
+    if (caller.project_id === null) throw new ActionError("actions.project_required", "请在对象所在的分区查看相关工作");
     return relatedWorks(service(), caller.project_id, object);
   } }] };
 }

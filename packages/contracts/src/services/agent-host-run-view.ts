@@ -1,5 +1,5 @@
 /** The agent-host contract (`services/agent-host`): a started run's handle and controls, and what a run and a session show. */
-import type { AgentRunRef, AgentRunPhase, AgentSessionRef } from "./agent-host-runtime.js";
+import type { AgentRunRef, AgentRunPhase, AgentSessionRef, AgentStopCategory } from "./agent-host-runtime.js";
 import type { AgentFrozenStart, AgentSessionOwner } from "./agent-host-start.js";
 import type { AgentAnswerControl, AgentPendingQuestion } from "./agent-interaction.js";
 import type { AgentStepBoard } from "./agent-host-session.js";
@@ -49,12 +49,20 @@ export interface AgentTurnView {
 export type AgentToolActivityState = "started" | "completed" | "failed" | "unknown";
 
 export interface AgentToolActivity {
+  /** Frozen material identified by a successful content read. */
+  read_material_id?: string;
   call_id: string;
   name: string;
   /** Safe target summary (path, command, query). Never raw credentials. */
   target: string;
+  /** The round used its desktop surface for this activity. */
+  surface?: "desktop";
   state: AgentToolActivityState;
   summary: string;
+  /** Why a tool did not run, recorded by its owner or original approval receipt. */
+  failure_reason?: "declined" | "not-authorized" | "interrupted" | "unavailable";
+  /** The verified command receipt's end; absent means no readable receipt. */
+  command_end?: number | "cancelled" | "timed-out" | "signal";
   /** Bounded execution evidence, shown only when the user expands the activity. */
   output?: string;
   output_truncated?: boolean;
@@ -64,7 +72,21 @@ export interface AgentToolActivity {
   at: string | null;
   /** Position of the original call; a result updates it without moving it. */
   sequence?: number;
+  /**
+   * For a step that failed or whose outcome is unknown: the code it failed with, recorded when its result came in. The runtime's
+   * own code (`EFFECT_NOT_AUTHORIZED`, `TOOL_INTERRUPTED`, …), or, for a refusal the Host raised that crossed the runtime, the
+   * platform or owner code it carried (`assistant.action_revoked`, `actions.input_invalid`, `sessions.project_ai_read_off`, …).
+   * Readers decide by this and `ended_by`, never by the wording of `summary` or `output`.
+   */
+  error_code?: string;
+  /**
+   * How a step that never ran ended, when that is known: `person-declined` — the person declined it on its confirmation;
+   * `round-ended` — the round ended while it still waited for their approval.
+   */
+  ended_by?: AgentToolActivityEnd;
 }
+
+export type AgentToolActivityEnd = "person-declined" | "round-ended";
 
 export interface AgentTokenCount {
   input: number;
@@ -77,6 +99,9 @@ export interface AgentTokenCount {
 /** Partial values are known subtotals; estimated values are not provider bills. */
 export type AgentUsageCoverage = "unknown" | "reported" | "estimated" | "partial" | "partial-estimated";
 
+/** R8 protocol catalog for missing or incomplete usage receipts. */
+export const AGENT_USAGE_UNAVAILABLE_CODES = ["unreported", "partial", "estimated", "interrupted"] as const;
+
 export interface AgentRunUsage {
   /** These totals include attributed calls; incomplete operations may lack final receipts. */
   compaction?: { recorded_calls: number; incomplete: boolean };
@@ -85,7 +110,7 @@ export interface AgentRunUsage {
   /** Per-field provenance; absent when the runtime reports none. Unknown numeric placeholders must not be displayed. */
   coverage?: Record<"input" | "output" | "cached_input" | "cache_creation" | "cost_usd", AgentUsageCoverage>;
   /** Missing, interrupted or estimated scope; known subtotals remain readable with this warning. */
-  unavailable_reason?: string;
+  unavailable_reason?: typeof AGENT_USAGE_UNAVAILABLE_CODES[number];
   /**
    * How much of the model's window the latest main call used: its whole prompt as the provider counted it (cached
    * parts included). Absent until a call is recorded; compaction calls never count.
@@ -172,11 +197,13 @@ export interface AgentRetryWait {
 
 /** One Skill body a Run read from the catalog: the exact reference and the name it had then. */
 export interface AgentRunSkillRead {
-  ref: import("./agent-definitions.js").SkillRef;
+  ref: import("./agent-definitions.js").SkillSelection;
   name: string;
 }
 
 export interface AgentRunView {
+  /** Accepted arguments of this round's latest result submission. A later failed submission clears it. */
+  submitted_result?: Record<string, unknown>;
   /** Original trusted Run policy; absent means it cannot authorize a memory operation. */
   readonly class_restrictions?: import("./agent-host-memory.js").AgentMemoryClassPolicy;
   readonly memory_scene?: string;
@@ -188,6 +215,7 @@ export interface AgentRunView {
   phase: AgentRunPhase;
   /** Why a stopped Run stopped, without reading the person's language: "person" for the person's stop, "host" for the Host,
    *  a guardrail or the runtime. Absent while the Run has not stopped. */
+  readonly error_code?: string;
   readonly stop_reason_code?: "person" | "host";
   frozen: AgentFrozenStart;
   turns: AgentTurnView[];
@@ -205,6 +233,13 @@ export interface AgentRunView {
   awaiting_input: readonly AgentPendingQuestion[];
   /** Content-free reason when the Run stopped, failed or needs reconciliation. */
   stop_reason?: string;
+  /** What kind of end `stop_reason` describes, when the Host knows it from a code or event rather than from words. */
+  stop_category?: AgentStopCategory;
+  /**
+   * The round ended only saying what it would do: the Host held that ending (its review read it as a promise), let it
+   * go on once, and it still called nothing. Set by the Host from the round's facts, never from the reply's words.
+   */
+  ended_without_acting?: true;
   /** What the Run took from memory at its start (references only), when it was given memory. */
   memory_recalled?: AgentMemoryRecallFact;
   /** The steps this Run keeps for itself (the runtime's todo list), the latest list as a whole; absent when it keeps none. */

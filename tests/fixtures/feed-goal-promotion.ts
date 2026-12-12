@@ -1,14 +1,24 @@
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./feed-library.js";
+import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, MolisWorkLocalHost, installHostUiText, molisWorkHostProjectReference, registeredBuiltinText, runWithLocale, runWithRegisteredText, type WebLocale } from "@molis-ai/molis-work-app-local-host";
 import { FEED_PLUGIN_ID, feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { seedBoard } from "./goal-application.js";
 
 export const PROJECT = "project-feed-promotion";
+
+/** Direct promotion tests enter the same language and Feed pack as a dispatched action. */
+export function withFeedText<T>(locale: WebLocale, run: () => T): T {
+  installHostUiText();
+  const reader = registeredBuiltinText(feedManifest);
+  assert.ok(reader);
+  assert.ok(reader.pack(locale));
+  return runWithLocale(locale, () => runWithRegisteredText(reader, run));
+}
 
 /** A project with one Feed item per title, a Host over it, and the callers the promotion is tried through. */
 export function fixture(titles: string[], options: { disableGoals?: () => boolean; disableFeed?: () => boolean } = {}) {
@@ -28,9 +38,9 @@ export function fixture(titles: string[], options: { disableGoals?: () => boolea
   seed.close();
   const reference = molisWorkHostProjectReference({ databasePath, projectId: PROJECT });
   const permissions = [...new Set([...feedManifest.permissions.map(entry => entry.permission), "goals:read", "goals:write", "context-ledger:write"])];
-  const person: ActionCallContext = { actor_id: "web-user", project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions };
+  const person: ActionCallContext = { actor_id: "web-user", locale: "zh", project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions };
   const runtime: ActionCallContext = { actor_id: "runtime:promoter", audit_actor_id: "runtime:promoter:session", runtime_session_id: "session",
-    actor_kind: "runtime", audience: "agent", principal: { kind: "assistant" }, project_id: PROJECT, permissions };
+    audience: "agent", locale: "zh", principal: { kind: "assistant" }, project_id: PROJECT, permissions };
   const client = host.actionClient(reference);
   return { home, databasePath, items, host, reference, client, person: bindActionClient(client, () => person), runtime: bindActionClient(client, () => runtime),
     personContext: person, runtimeContext: runtime, done: async () => { await host.close(); rmSync(home, { recursive: true, force: true }); } };

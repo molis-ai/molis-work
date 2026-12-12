@@ -3,21 +3,23 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { bindActionClient, type ActionCallContext, type ActionSceneBinding, type ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionSceneBinding, type ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JudgmentRuleRecord, TypeSafeProvider } from "@molis-ai/molis-work-contracts/modules/functions";
-import { createHostPermissions, hostEnabledPlugins, hostJudgmentRuleEditPermission, withConnectorConnections, LocalMcpServer, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { actionPermission, createHostPermissions, hostEnabledPlugins, hostJudgmentRuleEditPermission, withConnectorConnections, LocalMcpServer, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { capability, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { functionAuthoringActions as authoring, functionContextActions, functionsActions, ruleFunctionAction, createFunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
 import { serveTestHost } from "./fixtures/test-home.js";
+import { setClientSwitch } from "./fixtures/mcp-client-grants.js";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PluginRuntime, PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
-import { ConnectorConnectionStore } from "@molis-ai/molis-work-service-connector-host";
+import { ConnectorConnectionStore } from "@molis-ai/molis-work-app-local-host";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
-import { FUNCTIONS_HOME_STORE, functionsActionProvider } from "@molis-ai/molis-work-module-judgment-rules";
-import { functionsConnectionSnapshot, withFunctionsService, withFunctionsServiceAsync } from "../apps/local-host/dist/judgment-rules-host.js";
+import { FUNCTIONS_HOME_TABLES, functionsActionProvider } from "@molis-ai/molis-work-module-judgment-rules";
+import { functionsConnectionSnapshot, withFunctionsService } from "../apps/local-host/dist/judgment-rules-host.js";
+import { withFunctionsServiceAsync } from "./fixtures/functions-service.js";
 
 const owner: ActionCallContext = { actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["functions:manage", "functions:invoke"] };
 
@@ -62,23 +64,26 @@ test("D-16 M0 a saved rule is changed or deleted by the person, a plugin granted
   const supervisor = { enabledPluginIds: () => enabled,
     manifest: (id: string) => enabled.includes(id) ? { permissions: [{ permission: "functions:manage", reason: "" }, { permission: "functions:invoke", reason: "" }] } : undefined,
     grantsOf: (id: string) => enabled.includes(id) ? grants[id] ?? [] : undefined };
+  // The person's rules are kept in the personal space (统筹 12-05 ruling 2, batch 113 P3): the plugins here are enabled there and call from
+  // there; the same plugin enabled at Home is served too, so its call from the Home shows the ruling's refusal.
   const { service: permissions, close } = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [] },
-    homePlugins: () => ({ surfacePlatform: () => ({ supervisor }) }) as never }));
-  const rules = createFunctionsService({ home, credential: () => null, env: { TYPESAFE_API_KEY: "fixture-only" }, provider: {
+    shelf: () => ({ lifecycle: supervisor }), beside: id => id === PERSONAL_SPACE_PROJECT_ID ? [supervisor] : [] }));
+  const rules = createFunctionsService({ home, credential: () => "fixture-only", provider: {
     async evaluate(_key, record) { return { primitive: record.primitive, noul: .8, choice: null, score: null, legend: null, probabilities: {}, confidence: null, model: record.model }; },
   } });
   t.after(async () => { rules.close(); close(); await rm(home, { recursive: true, force: true }); });
-  const service = new ActionService();
+  const service = new ActionService(undefined, { pluginPermits: actionPermission(() => permissions) });
   service.registerProvider(functionsActionProvider({ read: operation => operation(rules), run: operation => operation(rules), credentialAvailable: () => true,
     mayEdit: hostJudgmentRuleEditPermission(permissions) }));
   const as = (caller: ActionCallContext) => bindActionClient(service, () => caller);
   const granted = { ...owner, actor_id: "caller" };
   const others: Record<string, ActionCallContext> = {
-    plugin: { ...granted, audience: "plugin", principal: { kind: "plugin", plugin_uuid: plugin } },
+    plugin: { ...granted, project_id: PERSONAL_SPACE_PROJECT_ID, audience: "plugin", principal: { kind: "plugin", plugin_uuid: plugin } },
     assistant: { ...granted, audience: "agent", principal: { kind: "assistant" } },
     mcp: { ...granted, audience: "mcp", principal: { kind: "mcp_client", client_id: "outside" } },
     workflow: { ...granted, audience: "workflow", principal: { kind: "workflow", workflow_id: "nightly" } },
-    "handed in for the person": { ...owner, audience: "plugin", delegated_by: plugin },
+    // As the Host builds a call a plugin's action directory hands on from the person's direct entry (P0-B: it carries the entry's proof).
+    "handed in for the person": { ...owner, audience: "plugin", delegated_by: plugin, delegated_audience: "user", delegated_from_person: true },
   };
   const person = as(owner);
   const { function: rule } = await person.invoke(authoring.create, { primitive: "noul" });
@@ -98,22 +103,26 @@ test("D-16 M0 a saved rule is changed or deleted by the person, a plugin granted
   const { function: theirs } = await as(others.plugin!).invoke(authoring.create, { primitive: "noul" });
   // The person allows the plugin this one rule; it saves, and the person's other rules stay theirs.
   const me: PermissionCaller = { principal: owner.principal, project_id: null };
-  const grant = await permissions.recordGrant(me, { scope: { kind: "home" }, subjectKey: `plugin:${plugin}`,
+  const grant = await permissions.recordGrant(me, { scope: { kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID }, subjectKey: `plugin:${plugin}`,
     capability: capability.assetEdit("judgment-rule", rule.id), origin: "explicit_grant" });
   assert.equal((await as(others.plugin!).invoke(authoring.update, { id: rule.id, patch: { name: "Allowed" } })).function.name, "Allowed");
   await assert.rejects(as(others.plugin!).invoke(authoring.update, { id: theirs.id, patch: { name: "Not this one" } }), { code: "functions.edit_not_allowed" });
   await assert.rejects(as(others.assistant!).invoke(authoring.update, { id: rule.id, patch: { name: "Not the assistant" } }), { code: "functions.edit_not_allowed" });
-  // Disabling the plugin, then revoking the grant, each refuses its next save with nothing written (C-09).
+  // Disabling the plugin, then revoking the grant, each refuses its next save with nothing written (C-09). A disabled plugin is refused
+  // at the gateway by the Host's permission service (batch 113 P 0a), before the rule's own edit check.
   enabled.splice(enabled.indexOf(plugin), 1);
-  await assert.rejects(as(others.plugin!).invoke(authoring.update, { id: rule.id, patch: { name: "Disabled" } }), { code: "functions.edit_not_allowed" });
+  await assert.rejects(as(others.plugin!).invoke(authoring.update, { id: rule.id, patch: { name: "Disabled" } }), { code: "actions.plugin_permission" });
   enabled.push(plugin);
   await permissions.revoke(me, grant.grantId);
   await assert.rejects(as(others.plugin!).invoke(authoring.update, { id: rule.id, patch: { name: "Revoked" } }), { code: "functions.edit_not_allowed" });
   assert.equal(rules.get(rule.id).name, "Allowed");
   // User decision 103: a plugin granted `functions:manage` changes any rule, the person's included, with no grant for it
   // (deleting is not open to plugin callers at all, so only the save is asked here).
-  const managing = as({ ...granted, audience: "plugin", principal: { kind: "plugin", plugin_uuid: manager } });
+  const managing = as({ ...granted, project_id: PERSONAL_SPACE_PROJECT_ID, audience: "plugin", principal: { kind: "plugin", plugin_uuid: manager } });
   assert.equal((await managing.invoke(authoring.update, { id: rule.id, patch: { name: "Managed" } })).function.name, "Managed");
+  // Ruling 2: the same managing plugin calling from the Home, not from the personal space, is refused before the rule is looked at.
+  await assert.rejects(as({ ...granted, audience: "plugin", principal: { kind: "plugin", plugin_uuid: manager } }).invoke(authoring.update,
+    { id: rule.id, patch: { name: "From the Home" } }), { code: "actions.plugin_permission" });
   // A rule a plugin declared stays fixed for it too (M3, decided before the permission service is asked).
   rules.seedDeclaredRules([{ declarer: manager, scene_id: "declared-scene", rule: { function_key: "declared.rule", name: "Declared", instructions: "Declared",
     options: [{ key: "yes", description: "Yes" }], subject_kinds: ["note"] } }], () => ({}));
@@ -122,7 +131,7 @@ test("D-16 M0 a saved rule is changed or deleted by the person, a plugin granted
   await assert.rejects(person.invoke(authoring.delete, { id: declared.id }), { code: "functions.declared_fixed" });
   // User decision 107: there is no per-permission switch; disabling the plugin refuses its next save, with nothing written.
   enabled.splice(enabled.indexOf(manager), 1);
-  await assert.rejects(managing.invoke(authoring.update, { id: rule.id, patch: { name: "Disabled manager" } }), { code: "functions.edit_not_allowed" });
+  await assert.rejects(managing.invoke(authoring.update, { id: rule.id, patch: { name: "Disabled manager" } }), { code: "actions.plugin_permission" });
   assert.equal(rules.get(rule.id).name, "Managed");
   // A Host without a permission service refuses everyone, the person included.
   assert.equal(hostJudgmentRuleEditPermission(undefined)(rule.id, owner), false);
@@ -135,43 +144,44 @@ test("D-16 M0 a saved rule is changed or deleted by the person, a plugin granted
 test("D-16 M0 C-09 a managing plugin's next save is refused once it is switched off, or once its new version no longer declares functions:manage", async t => {
   const home = await mkdtemp(join(tmpdir(), "rule-edit-supervisor-"));
   const id = "8a3f6c21-5e4d-4b7a-9c18-2f0e7d6b5a43";
-  const version = (number: string, permissions: readonly string[], compatible?: string[]): PluginDefinition => ({
-    manifest: { plugin_uuid: id, version: number, name: "Manager", kind: "app", publisher: { publisher_id: "example", signature: "rule-manager" },
+  const definition = (permissions: readonly string[]): PluginDefinition => ({
+    manifest: { plugin_uuid: id, name: "Manager", kind: "app", publisher: { publisher_id: "example" },
       entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }], permissions: permissions.map(permission => ({ permission, reason: "rules" })),
-      capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
-      ...compatible ? { upgrade_compatibility: { compatible_from_versions: compatible } } : {} },
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
     async start() { return { kind: "app" }; }, async stop() {},
   }) as PluginDefinition;
   const runtime = new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS }), supervisor = new PluginSupervisor(runtime);
-  assert.deepEqual((await supervisor.start([{ definition: version("1.0.0", ["functions:manage"]) }])).running, [id]);
+  assert.deepEqual((await supervisor.start([{ definition: definition(["functions:manage"]) }])).running, [id]);
+  // The person's rules are kept in the personal space (统筹 12-05 ruling 2): the managing plugin runs and calls there.
   const { service: permissions, close } = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [] },
-    homePlugins: () => ({ surfacePlatform: () => ({ supervisor }) }) as never }));
-  const rules = createFunctionsService({ home, credential: () => null, env: { TYPESAFE_API_KEY: "fixture-only" }, provider: {
+    shelf: () => undefined, beside: partition => partition === PERSONAL_SPACE_PROJECT_ID ? [supervisor] : [] }));
+  const rules = createFunctionsService({ home, credential: () => "fixture-only", provider: {
     async evaluate(_key, record) { return { primitive: record.primitive, noul: .8, choice: null, score: null, legend: null, probabilities: {}, confidence: null, model: record.model }; },
   } });
   t.after(async () => { rules.close(); close(); await rm(home, { recursive: true, force: true }); });
-  const service = new ActionService();
+  const service = new ActionService(undefined, { pluginPermits: actionPermission(() => permissions) });
   service.registerProvider(functionsActionProvider({ read: operation => operation(rules), run: operation => operation(rules), credentialAvailable: () => true,
     mayEdit: hostJudgmentRuleEditPermission(permissions) }));
   const { function: rule } = await bindActionClient(service, () => owner).invoke(authoring.create, { primitive: "noul" });
-  const managing = bindActionClient(service, () => ({ ...owner, actor_id: "caller", audience: "plugin", principal: { kind: "plugin", plugin_uuid: id } }));
+  const managing = bindActionClient(service, () => ({ ...owner, actor_id: "caller", project_id: PERSONAL_SPACE_PROJECT_ID, audience: "plugin", principal: { kind: "plugin", plugin_uuid: id } }));
   const save = (name: string) => managing.invoke(authoring.update, { id: rule.id, patch: { name } });
   // What the store holds on disk: the database and its write-ahead log, byte for byte. A refusal leaves both, and the rule's version, as they were.
-  const file = homeSqlitePath(home, FUNCTIONS_HOME_STORE.path);
+  const file = homeSqlitePath(home, FUNCTIONS_HOME_TABLES.block);
   const onDisk = async () => Promise.all([file, `${file}-wal`].map(path => readFile(path).catch(() => null)));
-  const refusedUntouched = async (name: string) => {
+  const refusedUntouched = async (name: string, code = "functions.edit_not_allowed") => {
     const [before, kept] = [await onDisk(), rules.get(rule.id)];
-    await assert.rejects(save(name), { code: "functions.edit_not_allowed" });
+    await assert.rejects(save(name), { code });
     assert.deepEqual(rules.get(rule.id), kept, "nothing written: the rule and its version (updated_at) stay");
     assert.deepEqual(await onDisk(), before, "nothing written: the database and its log are unchanged on disk");
   };
   assert.equal((await save("Managed")).function.name, "Managed");
   supervisor.revoke(id);
-  await refusedUntouched("Switched off");
+  // Switched off, it is refused at the gateway (batch 113 P 0a) before the rule's own edit check; a held-permission change reaches that check.
+  await refusedUntouched("Switched off", "actions.plugin_permission");
   await supervisor.enable(id);
   assert.equal((await save("On again")).function.name, "On again");
-  // The person confirms a version that no longer asks for `functions:manage`; its installation no longer holds it.
-  assert.equal((await supervisor.upgrade(id, version("2.0.0", [], ["1.0.0"]), { grants: [] })).status, "running");
+  // The person confirms a replacement package that no longer asks for `functions:manage`; its installation no longer holds it.
+  assert.equal((await supervisor.upgrade(id, definition([]), { grants: [] })).status, "running");
   await refusedUntouched("Old permission");
   assert.equal(rules.get(rule.id).name, "On again");
   await runtime.stop(runtime.list()[0]!.install_id);
@@ -189,7 +199,7 @@ test("D-16 saving checks and pins the rule's scene; a rule in use keeps fitting 
   const providerId = "884fd18d-8ea6-41e0-a481-49b57b410149";
   const scene: ActionSceneDefinition = { scene_id: providerId, version: 1, title: "Review", description: "Review original notes", trigger: "Note submitted",
     scope: "home", permissions: [], subject_kinds: ["note"], result_type: "molis.behavior-recommendation.v1",
-    input_schema: { type: "object", properties: { content: { type: "string", minLength: 1, maxLength: 8000 } }, required: ["content"] },
+    input_schema: { type: "object", properties: { content: { type: "string", minLength: 1 } }, required: ["content"] },
     result_schema: { type: "object", properties: { suggested_behavior_ids: { type: "array", items: { enum: ["ack", "later"] } } }, required: ["suggested_behavior_ids"] } };
   let available = true;
   const stored: ActionSceneBinding[] = [];
@@ -300,7 +310,7 @@ test("system rule authoring shares the real Host across HTTP and internal calls,
       assert.ok(!(await client.discover(owner)).some(row => row.capability_id === ruleFunctionAction(draft).capability_id));
       const live = (await actions.invoke(authoring.update, { id: draft.id, patch: { instructions: "Check the input", criteria } })).function;
       published.push(live);
-      assert.ok((await client.discover(owner)).some(row => row.capability_id === ruleFunctionAction(live).capability_id && row.version === ruleFunctionAction(live).version));
+      assert.ok((await client.discover(owner)).some(row => row.capability_id === ruleFunctionAction(live).capability_id));
       await actions.invoke(ruleFunctionAction(live), { content: `invoke-${primitive}` });
       await assert.rejects(client.invoke({ ...owner, permissions: ["functions:manage"] }, authoring.preview, { id: draft.id, input: "denied" }), { code: "actions.forbidden" });
       const preview = (await http(`/api/functions/${draft.id}/preview`, { input: `preview-${primitive}` })).function;
@@ -324,13 +334,26 @@ test("system rule authoring shares the real Host across HTTP and internal calls,
     for (const live of published) assert.deepEqual((await reopened.invoke(authoring.get, { id: live.id })).function, live);
     const library = createFunctionsService({ home, credential: () => null });
     try { assert.equal(library.listJudgments().filter(row => row.function_key.startsWith("auth_")).length, 3); } finally { library.close(); }
+    // S-08 (batch 113 P3a, user 12-06 「每个空间一个开关（推荐）」): an external MCP client only reaches actions in a space once its
+    // switch (`client:use`) is turned on there; granting the Home action leaves each project closed until its per-space switch is turned on.
     await second.grant("runtime:codex", null, [functionsActions.invoke]);
     for (const projectId of ["client-project-a", "client-project-b"]) {
+      const closedMcp = new LocalMcpServer(withMolisWorkProjectCatalog, "runtime", {
+        projectId, databasePath: join(home, `${projectId}.sqlite`), webBaseUrl: second.origin,
+      }, { homeDirectory: home, runtimeContext: { runtime_id: "codex", stable_work_context_id: projectId, host_declares_stable: true } }, host);
+      try {
+        await assert.rejects(
+          closedMcp.callTool("molis_work_v1_action_functions.invoke", { function_key: published[0]!.function_key, input: projectId }),
+          { code: "mcp.tool_unknown" },
+          `runtime:codex must not invoke functions.invoke in ${projectId} before its per-space switch is turned on`,
+        );
+      } finally { await closedMcp.close(); }
+      await setClientSwitch(host, "runtime:codex", projectId, true);
       const mcp = new LocalMcpServer(withMolisWorkProjectCatalog, "runtime", {
         projectId, databasePath: join(home, `${projectId}.sqlite`), webBaseUrl: second.origin,
       }, { homeDirectory: home, runtimeContext: { runtime_id: "codex", stable_work_context_id: projectId, host_declares_stable: true } }, host);
       try {
-        const result = JSON.parse(await mcp.callTool("molis_work_v1_action_functions.invoke__v1", { function_key: published[0]!.function_key, input: projectId }));
+        const result = JSON.parse(await mcp.callTool("molis_work_v1_action_functions.invoke", { function_key: published[0]!.function_key, input: projectId }));
         assert.equal(result.data.choice, "yes");
       } finally { await mcp.close(); }
     }
@@ -379,7 +402,7 @@ test("cancelling a registered trial forwards cancellation and does not persist a
 
 test("D0289 one fresh Host snapshot serves zero, one or many published usage rows", async t => {
   const home = await mkdtemp(join(tmpdir(), "rule-usage-snapshot-"));
-  const rules = createFunctionsService({ home, env: {}, credential: () => null });
+  const rules = createFunctionsService({ home, credential: () => null });
   let snapshots = 0, available = true;
   const service = new ActionService();
   service.registerProvider(functionsActionProvider({
@@ -409,12 +432,12 @@ test("D0289 one fresh Host snapshot serves zero, one or many published usage row
   } finally { rules.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-test("D0289 Host reads the bound connection once and refreshes disabled and overridden credentials", async t => {
+test("D0289 Host reads the bound connection once and respects a disabled binding even with a development key", async t => {
   const home = await mkdtemp(join(tmpdir(), "rule-connection-snapshot-"));
   try {
     const account = withConnectorConnections(home, store => {
-      const row = store.createToken({ serviceId: "typesafe", displayName: "Snapshot account", token: "fixture-snapshot-key" });
-      store.bind({ scopeId: "home", pluginId: "functions", slotId: "typesafe", serviceId: "typesafe", connectionId: row.connection_id });
+      const row = store.createToken({ serviceId: "model-api", displayName: "Snapshot account", token: "fixture-snapshot-key" });
+      store.bind({ scopeId: "home", pluginId: "functions", slotId: "typesafe", serviceId: "model-api", connectionId: row.connection_id });
       return row;
     });
     const binding = t.mock.method(ConnectorConnectionStore.prototype, "binding");
@@ -425,9 +448,8 @@ test("D0289 Host reads the bound connection once and refreshes disabled and over
     withConnectorConnections(home, store => store.setEnabled(account.connection_id, false));
     assert.deepEqual(functionsConnectionSnapshot(home, { env: {} }), { connection_id: account.connection_id, available: false });
     assert.equal(binding.mock.callCount(), 2);
-    assert.deepEqual(functionsConnectionSnapshot(home, { env: { TYPESAFE_API_KEY: "fixture-env-key" } }), { connection_id: null, available: true });
+    assert.deepEqual(functionsConnectionSnapshot(home, { env: { TYPESAFE_API_KEY: "fixture-env-key" } }), { connection_id: account.connection_id, available: false });
     assert.deepEqual(functionsConnectionSnapshot(home, { env: {}, credential: () => null }), { connection_id: null, available: false });
-    assert.equal(binding.mock.callCount(), 2, "overrides never read or claim a saved account");
     withConnectorConnections(home, store => store.unbind("home", "functions", "typesafe"));
     assert.deepEqual(functionsConnectionSnapshot(home, { env: {} }), { connection_id: null, available: false });
   } finally { await rm(home, { recursive: true, force: true }); }

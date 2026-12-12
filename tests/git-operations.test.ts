@@ -53,6 +53,23 @@ test("APR-08: a Git branch checks the original approval after asynchronous repos
   assert.equal(await readFile(path.join(root, "note"), "utf8"), "original\n");
 });
 
+test("decision 91: a commit message goes to Git as written, however long; only its edges are trimmed", async t => {
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), "git-message-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const git = (...args: string[]) => exec("git", args, { cwd: root, maxBuffer: 16 * 1024 * 1024 });
+  await git("init", "-q", "-b", "main"); await git("config", "user.name", "Fixture"); await git("config", "user.email", "fixture@example.invalid");
+  await writeFile(path.join(root, "note"), "one\n"); await git("add", "note"); await git("commit", "-qm", "base");
+  await writeFile(path.join(root, "note"), "two\n"); await git("add", "note");
+  const workspace = { workspace_id: "w", canonical_path: root, realpath_verified: true } as ProjectWorkspaceRef;
+  const message = "标题 🟢 a*b_c\r\n\r\n\r\n# 不是注释  \r\n" + "长🟢".repeat(4000);
+  const commit = await prepareGitOperation(workspace, (await readGitSummary(workspace)).revision, { action: "commit", message: "\n  " + message + "  \n" });
+  assert.equal(valueOf(commit.fields.find(field => labelOf(field) === "提交说明")!), message, "the review shows the message as written");
+  await commit.execute();
+  // `--cleanup=verbatim`: Git keeps the message byte for byte (line endings, blank lines, a line starting with "#").
+  const raw = (await git("cat-file", "commit", "HEAD")).stdout;
+  assert.ok(raw.endsWith("\n\n" + message), "the commit holds exactly the message as written");
+});
+
 test("commit, branch, push and PR run only as reviewed, against the repository as it was when prepared", { timeout: 60_000 }, async () => {
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "git-operations-"))), root = path.join(home, "repo"), bare = path.join(home, "remote.git"), bin = path.join(home, "bin");
   await mkdir(root); await mkdir(bin);
@@ -144,6 +161,9 @@ test("merge and pull stop on conflicts for the person to resolve file by file; r
     await assert.rejects(readConflictFile(workspace, "missing.txt"), /没有未解决的冲突/);
     // A resolution with a marker left is refused; one without is written and staged, and only then can the merge be committed.
     await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "resolve", path: "a.txt", content: conflict.text }), /还有冲突标记/);
+    // BP coding/git conflict markers: only a complete block is a conflict; a Markdown setext underline or a stray marker line is content.
+    const setext = await prepareGitOperation(workspace, summary.revision, { action: "resolve", path: "a.txt", content: "Shared\n=======\nmain line\n>>>>>>> stray\n" });
+    assert.equal(setext.tool, "git-resolve");
     const resolve = await prepareGitOperation(workspace, summary.revision, { action: "resolve", path: "a.txt", content: "shared\nmain line\ntopic line\n" });
     assert.equal(resolve.tool, "git-resolve"); assert.match(resolve.document!.files[0]!.after_text!, /topic line/);
     assert.equal(said(await resolve.execute()), "已解决并暂存 a.txt");
@@ -220,7 +240,7 @@ for (const changed of ["url", "pushurl", "added-pushurl", "rewrite"] as const) {
     await assert.rejects(prepared.execute(), /审查期间变化/);
     assert.equal((await f.bare(f.a, "count-objects", "-v")).stdout, beforeA);
     assert.equal((await f.bare(f.b, "count-objects", "-v")).stdout, beforeB);
-    await assert.rejects(f.bare(f.a, "show-ref")); await assert.rejects(f.bare(f.b, "show-ref"));
+    await assert.rejects(f.bare(f.a, "show-ref"), { code: 1 }); await assert.rejects(f.bare(f.b, "show-ref"), { code: 1 });
   });
 }
 
@@ -250,7 +270,7 @@ test("W2-18-GIT-TARGET-03 a resolved URL is not accidentally expanded a second t
   const push = await prepareGitOperation(f.workspace, summary.revision, { action: "push", remote: "origin", set_upstream: false });
   await push.execute();
   assert.equal((await f.bare(f.a, "rev-parse", "refs/heads/main")).stdout.trim(), summary.head_commit);
-  await assert.rejects(f.bare(f.b, "show-ref"));
+  await assert.rejects(f.bare(f.b, "show-ref"), { code: 1 });
   assert.equal((await f.bare(f.b, "count-objects", "-v")).stdout.split("\n")[0], "count: 0");
 });
 
@@ -263,14 +283,14 @@ test("W2-18-GIT-TARGET-04 a partial multi-target push retains the delivered comm
   await assert.rejects(push.execute(), (error: unknown) => error instanceof Error && "code" in error
     && error.code === "EFFECT_RECONCILE_REQUIRED" && /结果未确认/.test(error.message));
   assert.equal((await f.bare(f.a, "rev-parse", "refs/heads/main")).stdout.trim(), summary.head_commit);
-  await assert.rejects(f.bare(f.b, "show-ref"));
+  await assert.rejects(f.bare(f.b, "show-ref"), { code: 1 });
 });
 
 async function conflictedRepository(t: import("node:test").TestContext) {
   const f = await isolatedRepository(t), file = path.join(f.root, "nested", "a.txt");
   await f.git("switch", "-q", "-c", "topic"); await writeFile(file, "topic\n"); await f.git("commit", "-qam", "topic");
   await f.git("switch", "-q", "main"); await writeFile(file, "main\n"); await f.git("commit", "-qam", "main");
-  await assert.rejects(f.git("merge", "topic"));
+  await assert.rejects(f.git("merge", "topic"), { code: 1 });
   const conflict = await readConflictFile(f.workspace, "nested/a.txt");
   const index = path.join(f.root, ".git", "index"), beforeIndex = await readFile(index);
   const prepared = await prepareGitOperation(f.workspace, conflict.revision, { action: "resolve", path: "nested/a.txt", content: "reviewed resolution\n" });
@@ -338,16 +358,21 @@ test("W2-18-GIT-CONFLICT-02 no-follow rejects a link installed at the final writ
   assert.equal((await f.git("show", ":nested/a.txt")).stdout, "reviewed resolution\n");
 });
 
-test("W2-18-GIT-CONFLICT-03 a busy Git index and an oversized UTF-8 resolution cause no body write", async t => {
+test("W2-18-GIT-CONFLICT-03 a busy Git index prevents the write even after a large resolution was reviewed", async t => {
   const f = await conflictedRepository(t);
-  const text = "中".repeat(350_000);
-  assert.ok(text.length < 1024 * 1024 && Buffer.byteLength(text) > 1024 * 1024);
-  await assert.rejects(prepareGitOperation(f.workspace, f.conflict.revision, { action: "resolve", path: "nested/a.txt", content: text }), /内容太长/);
+  const text = "a".repeat(9 * 1024 * 1024) + "\r\n  末行 🟢\n";
+  const large = await prepareGitOperation(f.workspace, f.conflict.revision, { action: "resolve", path: "nested/a.txt", content: text });
+  assert.ok(large.document!.files[0]!.after_text === text);
+  await assert.rejects(large.writer().run({ program: "git", args: ["hash-object", "--stdin"], directory: { workspace_id: f.workspace.workspace_id }, stdin: text + "x" }), { code: "vcs.stdin_invalid" });
   await writeFile(f.index + ".lock", "another Git writer");
-  await assert.rejects(f.prepared.execute(), { code: "vcs.index_locked" });
+  await assert.rejects(large.execute(), { code: "vcs.index_locked" });
   assert.equal(await readFile(f.file, "utf8"), f.conflict.text);
   assert.deepEqual(await readFile(f.index), f.beforeIndex);
   assert.equal(await readFile(f.index + ".lock", "utf8"), "another Git writer");
+  await rm(f.index + ".lock");
+  await large.execute();
+  assert.ok(await readFile(f.file, "utf8") === text);
+  assert.equal((await f.git("rev-parse", ":nested/a.txt")).stdout, (await f.git("hash-object", "--", "nested/a.txt")).stdout);
 });
 
 test("S-53 reading the repository and preparing a review run no filter, fsmonitor or hook, the repository's or a submodule's, whatever Git variables the Host inherited or the filter is named; the approved commit runs the repository's hooks", async t => {

@@ -2,7 +2,7 @@ import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  OBSERVATION_LIMITS, OBSERVATION_OWNER_SOURCE_CLASSES, OBSERVATION_SERVICE_PREFIXES, type ObservationBackgroundOrigin, type ObservationConditions, type ObservationDetail, type ObservationEntry,
+  OBSERVATION_OWNER_SOURCE_CLASSES, OBSERVATION_SERVICE_PREFIXES, type ObservationBackgroundOrigin, type ObservationConditions, type ObservationDetail, type ObservationEntry,
   type ObservationFactInput, type ObservationMissingInput, type ObservationOwner, type ObservationOwnerVersionRef, type ObservationSourceClass, type ObservationSubject,
   type ObservationSubjectResolutionStatus,
 } from "@molis-ai/molis-work-contracts/services/observation";
@@ -13,7 +13,7 @@ export interface ObservationEnvironment {
   readonly platformVersion: string;
   now(): Date;
   /** The project's data class from the catalog; undefined for the Home itself or a project the catalog does not have. */
-  projectClass(projectId: string): "user" | "regenerable_demo" | undefined;
+  projectClass(projectId: string): "user" | undefined;
   /** Live non-closing project ids the person may read across right now (S-observation-records); worked out on every call. */
   readableProjects?(): Promise<readonly string[] | undefined> | readonly string[] | undefined;
   /** Check whether a recorded subject or owner version reference still exists in its owner (contract-design §13, §16.3.5). */
@@ -58,10 +58,11 @@ export interface RecordRow {
   readonly stage: string | null;
   readonly outcome: string;
   readonly actor_id: string;
-  readonly actor_kind: string | null;
+  readonly principal_kind: string | null;
   readonly audience: string;
   readonly delegated_by: string | null;
   readonly entry: ObservationEntry;
+  /** The partition the record happened in (the personal space included); null = 不属于任何分区 (a Home-level event). */
   readonly project_id: string | null;
   readonly install_id: string | null;
   readonly occurred_at: string;
@@ -107,23 +108,12 @@ const ownerPrefix = (owner: ObservationOwner): string =>
 /** Whether a fact name is under the owner's own prefix (contract-design §4). */
 export const factOwned = (owner: ObservationOwner, fact: string): boolean => fact.startsWith(`${ownerPrefix(owner)}.`);
 
-const cut = (value: unknown, max: number): string => String(value).slice(0, max);
-
-/** Detail as the contract bounds it; what does not fit is dropped and counted as a truncation of this record. */
-function boundedDetail(detail: ObservationDetail | undefined, replayId?: string): { value: ObservationDetail; cut: boolean } {
-  // Reserve one slot for Host-issued replay identity. A caller's free-form detail cannot supply it.
-  const value: Record<string, string | number | boolean> = replayId ? { evaluation_replay_id: replayId } : {};
-  if (!detail) return { value, cut: false };
-  const limit = OBSERVATION_LIMITS.detail_keys - (replayId ? 1 : 0);
-  const all = Object.entries(detail).filter(([key]) => key !== "evaluation_replay_id");
-  const kept = all.filter(([, entry]) => ["string", "number", "boolean"].includes(typeof entry));
-  let dropped = kept.length !== all.length || kept.length > limit;
-  for (const [key, item] of kept.slice(0, limit)) {
-    if (typeof item === "string" && item.length > OBSERVATION_LIMITS.detail_text) dropped = true;
-    // Detail is short facts kept as written, not sealed like evidence; a writer's free text (an error message) still loses credential shapes.
-    value[cut(key, OBSERVATION_LIMITS.ref_text)] = typeof item === "string" ? redactSecrets(item.slice(0, OBSERVATION_LIMITS.detail_text)) : item;
-  }
-  return { value, cut: dropped };
+/** Redact free text and accept the replay identity only from the host. */
+function recordDetail(detail: ObservationDetail | undefined, replayId?: string): { value: ObservationDetail; cut: boolean } {
+  const entries = Object.entries(detail ?? {}).filter(([key]) => key !== "evaluation_replay_id");
+  const allowed = entries.filter(([, value]) => ["string", "number", "boolean"].includes(typeof value));
+  return { value: { ...Object.fromEntries(allowed.map(([key, value]) => [key, typeof value === "string" ? redactSecrets(value) : value])),
+    ...(replayId ? { evaluation_replay_id: replayId } : {}) }, cut: allowed.length !== entries.length };
 }
 
 /** What only the exit knows: which call this was, which provider answered, and how a repeated read folds. */
@@ -152,26 +142,25 @@ export function pendingRecord(env: ObservationEnvironment, owner: ObservationOwn
   const projectId = origin.project_id;
   const own = owner.kind !== "shell" && input.source_class && (OBSERVATION_OWNER_SOURCE_CLASSES as readonly string[]).includes(input.source_class) ? input.source_class : undefined;
   const replayId = currentEvaluationReplayId();
-  const source: ObservationSourceClass = replayId ? "replay" : projectId && env.projectClass(projectId) === "regenerable_demo" ? "demo" : call.source_class ?? currentObservationSource() ?? own ?? "real";
-  const detail = boundedDetail(input.detail, replayId);
-  const subjects: ObservationSubject[] = (input.subjects ?? []).slice(0, OBSERVATION_LIMITS.subjects).map(subject => ({ kind: cut(subject.kind, OBSERVATION_LIMITS.ref_text),
-    id: cut(subject.id, OBSERVATION_LIMITS.ref_text), ...(subject.version !== undefined ? { version: subject.version } : {}) }));
-  const evidence: PendingEvidence[] = call.evidence ? [...call.evidence] : (input.evidence ?? []).slice(0, OBSERVATION_LIMITS.evidence).map(item => item.ref.kind === "content"
-    ? { role: cut(item.role, OBSERVATION_LIMITS.ref_text), content: { media_type: cut(item.ref.media_type, OBSERVATION_LIMITS.ref_text), text: item.ref.text } }
-    : { role: cut(item.role, OBSERVATION_LIMITS.ref_text), ref: item.ref });
+  const source: ObservationSourceClass = replayId ? "replay" : call.source_class ?? currentObservationSource() ?? own ?? "real";
+  const detail = recordDetail(input.detail, replayId);
+  const subjects: ObservationSubject[] = (input.subjects ?? []).map(subject => ({ kind: subject.kind,
+    id: subject.id, ...(subject.version !== undefined ? { version: subject.version } : {}) }));
+  const evidence: PendingEvidence[] = call.evidence ? [...call.evidence] : (input.evidence ?? []).map(item => item.ref.kind === "content"
+    ? { role: item.role, content: { media_type: item.ref.media_type, text: item.ref.text } }
+    : { role: item.role, ref: item.ref });
   const conditions: ObservationConditions = { platform_version: env.platformVersion, ...input.conditions };
   const entry = entryOf(origin);
   const row: RecordRow = {
     record_id: randomUUID(), owner_kind: owner.kind, owner_id: owner.kind === "shell" ? null : owner.id, fact: input.fact, provider_id: call.provider_id ?? null,
     stage: input.stage ?? null, outcome: input.outcome,
-    actor_id: background?.actor_id ?? context!.actor_id, actor_kind: context?.actor_kind ?? null, audience: context?.audience ?? "background",
+    actor_id: background?.actor_id ?? context!.actor_id, principal_kind: context?.principal.kind ?? null, audience: context?.audience ?? "background",
     delegated_by: context?.delegated_by ?? null, entry, project_id: projectId, install_id: context?.plugin_install_id ?? context?.host_plugin?.install_id ?? background?.install_id ?? null,
     occurred_at: occurredAt, received_at: receivedAt, clock_adjusted: late ? 1 : 0,
     call_id: context?.call_id ?? background?.call_id ?? null, invocation_id: call.invocation_id ?? null, parent_invocation_id: call.parent_invocation_id ?? null,
     runtime_session_id: context?.runtime_session_id ?? null, run_id: input.work?.run_id ?? null, work_ref: input.work?.work_ref ?? null,
     source_class: source, subjects: JSON.stringify(subjects), conditions: JSON.stringify(conditions), detail: JSON.stringify(detail.value),
   };
-  const dropped = detail.cut || (input.subjects?.length ?? 0) > OBSERVATION_LIMITS.subjects || (input.evidence?.length ?? 0) > OBSERVATION_LIMITS.evidence;
-  return { row, evidence, coverage: { owner: ownerName(owner), fact: input.fact, entry, project_id: projectId ?? "" }, cut: dropped,
+  return { row, evidence, coverage: { owner: ownerName(owner), fact: input.fact, entry, project_id: projectId ?? "" }, cut: detail.cut,
     ...(call.coalesce_key ? { coalesce_key: replayId ? JSON.stringify([replayId, call.coalesce_key]) : call.coalesce_key } : {}) };
 }

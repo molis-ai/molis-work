@@ -14,7 +14,6 @@ import {
   alertHtml,
   btnHtml,
   esc,
-  periodDays,
   postObservation,
   readText,
   todayStr,
@@ -92,17 +91,17 @@ function bindWorkRecordsEvents(ctx: WorkRecordsActions): void {
     if (act === "reload") { void loadAll(); return; }
     if (act === "pause") { void updateSettings({ paused: true }, readText("workbench.settings-work-records.paused-alert-title")); return; }
     if (act === "resume") { void updateSettings({ paused: false }, readText("workbench.settings-work-records.st-recording")); return; }
-    if (act === "savePeriod" && S.draftPeriod) { void updateSettings({ retention_mode: S.draftPeriod }); return; }
-    if (act === "keepPeriod") { S.draftPeriod = null; if (S.settings?.retention.mode !== "keep") void updateSettings({ retention_mode: "keep" }); else render(); return; }
     if (act === "openDlg") { S.dlgOpen = true; S.preview = null; renderCleanupDialog(dlg, S, projects); void refreshPreview(); return; }
     if (act === "closeDlg") { e.preventDefault(); S.dlgOpen = false; renderCleanupDialog(dlg, S, projects); return; }
     if (act === "applyDlg") {
+      if (!S.dlgOpen || !S.preview || !S.previewScope || JSON.stringify(S.previewScope) !== JSON.stringify(cleanupScopePayload(S))) return;
+      const confirmed = S.previewScope;
       e.preventDefault();
       if (S.busy) return;
       S.busy = true; renderCleanupDialog(dlg, S, projects);
       void (async () => {
         try {
-          S.cleanupDone = await postObservation<ObservationCleanupResult>("cleanup/apply", cleanupScopePayload(S), "workbench.settings-work-records.save-failed");
+          S.cleanupDone = await postObservation<ObservationCleanupResult>("cleanup/apply", confirmed, "workbench.settings-work-records.save-failed");
           S.dlgOpen = false;
           await loadAll();
         } catch (err) {
@@ -134,8 +133,7 @@ function bindWorkRecordsEvents(ctx: WorkRecordsActions): void {
     if (t instanceof HTMLInputElement && t.dataset.wrUse) { void updateSettings({ uses: { [t.dataset.wrUse]: t.checked } }); return; }
     if (t instanceof HTMLSelectElement && t.hasAttribute("data-wr-period")) {
       const next = t.value as ObservationRetentionMode;
-      if (periodDays(next) < 120 && next !== S.settings?.retention.mode) { S.draftPeriod = next; render(); }
-      else { S.draftPeriod = null; void updateSettings({ retention_mode: next }); }
+      void updateSettings({ retention_mode: next });
       return;
     }
     if (t instanceof HTMLInputElement && t.dataset.wrAct === "remToggle") {
@@ -189,7 +187,6 @@ export function mountWorkRecords(root: HTMLElement): () => void {
     space: null,
     coverage: null,
     busy: false,
-    draftPeriod: null,
     editingRem: false,
     remDraftGb: 2,
     cleanupDone: null,
@@ -232,15 +229,15 @@ export function mountWorkRecords(root: HTMLElement): () => void {
 
   const refreshPreview = async () => {
     if (!S.dlgOpen) return;
-    if (!selectedCleanupKinds(S).length) {
-      S.preview = null;
-      renderCleanupDialog(dlg, S, projects);
-      return;
-    }
     const seq = ++S.previewSeq;
+    S.preview = null;
+    S.previewScope = undefined;
+    renderCleanupDialog(dlg, S, projects);
+    if (!selectedCleanupKinds(S).length) return;
+    const scope = cleanupScopePayload(S);
     try {
-      const res = await postObservation<ObservationCleanupPreview>("cleanup/preview", cleanupScopePayload(S));
-      if (seq === S.previewSeq && root.isConnected) { S.preview = res; renderCleanupDialog(dlg, S, projects); }
+      const res = await postObservation<ObservationCleanupPreview>("cleanup/preview", scope);
+      if (seq === S.previewSeq && root.isConnected) { S.previewScope = scope; S.preview = res; renderCleanupDialog(dlg, S, projects); }
     } catch (err) {
       if (seq === S.previewSeq && root.isConnected) showError(err);
     }
@@ -297,7 +294,6 @@ export function mountWorkRecords(root: HTMLElement): () => void {
       } else S.settings = await postObservation<ObservationSettingsView>("settings/set", patch, "workbench.settings-work-records.save-failed");
       const [space] = await Promise.all([postObservation<ObservationSpaceView>("space"), fetchCoverage()]);
       S.space = space;
-      S.draftPeriod = null;
       if (patch.space_reminder_bytes !== undefined) S.editingRem = false;
       if (msg) announce(msg);
     } catch (err) {

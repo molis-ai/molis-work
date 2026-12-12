@@ -11,10 +11,7 @@ import type { ActionDefinition } from "./actions.js";
  * partitions without opening one (specs/unified-partition-plugins §6.1, V17); a Home-level owner declares them in Home scope and is asked.
  * Either way each run says its project.
  *
- * A missed run waits for the person for seven days from its `due_at` (user 2026-11-18). One nobody decided on by then is skipped on its
- * own: it leaves the list, a decision on it finds it `gone`, and its owner counts it in `expired` so the panel can say once how many were
- * skipped. Expiry is read from `due_at` and the time asked, never from when the owner last looked, so a computer that was off across the
- * seventh day finds the run expired the moment it is back; a run the person decided on is never counted.
+ * Missed scheduled runs are never caught up after sleep/shutdown (User 12-06 §5.3).
  */
 export const RUNS_OVERVIEW_INPUT_TYPE = "molis.runs.window.v1";
 export const RUNS_OVERVIEW_OUTPUT_TYPE = "molis.runs.overview.v1";
@@ -23,8 +20,6 @@ export const RUN_DECISION_OUTPUT_TYPE = "molis.runs.decided.v1";
 
 /** A run that comes due more than this late is missed: it is recorded and not run on its own. The same number for every owner. */
 export const RUN_MISSED_GRACE_MS = 10 * 60 * 1000;
-/** How long a missed run waits for 「现在做」 or 「跳过」, counted from its `due_at`; at this age it is skipped on its own. */
-export const RUN_MISSED_KEPT_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * `expired_after`: the last moment this owner's summary was told (null: never). An expired run is counted when the person could not
@@ -54,16 +49,14 @@ export interface RunDecision { run_id: string; decision: RunDecisionChoice }
 /** `started`: the owner took it and runs it the way it runs at its time (it does not wait for the end); `gone`: no longer there. */
 export interface RunDecided { state: "started" | "skipped" | "gone" }
 
-export const RUNS_UPCOMING_LIMIT = 20;
-export const RUNS_MISSED_LIMIT = 50;
 
 const id = { type: "string", minLength: 1 } as const;
 const token = { ...id, pattern: "^[a-zA-Z0-9_-]+$" };
 const instant = { ...id, format: "date-time" } as const;
-const runId = { ...id, maxLength: 300 } as const;
+const runId = id;
 export const RUNS_WINDOW_SCHEMA = { type: "object", properties: { now: instant, upcoming_until: instant, expired_after: { anyOf: [{ type: "null" }, instant] } },
   required: ["now", "upcoming_until", "expired_after"] } as const;
-const RUN_PROPERTIES = { run_id: runId, title: { ...id, maxLength: 300 }, due_at: instant, project_id: { type: ["string", "null"], maxLength: 120 },
+const RUN_PROPERTIES = { run_id: runId, title: id, due_at: instant, project_id: { type: ["string", "null"] },
   open: { anyOf: [{ type: "null" }, { type: "object", properties: { surface: token, id }, required: ["surface", "id"] }] },
   needs: { type: "array", maxItems: 2, uniqueItems: true, items: { enum: ["network", "model"] } } } as const;
 const RUN_REQUIRED = ["run_id", "title", "due_at", "project_id", "open", "needs"];
@@ -71,8 +64,8 @@ export const SCHEDULED_RUN_SCHEMA = { type: "object", properties: RUN_PROPERTIES
 export const MISSED_RUN_SCHEMA = { type: "object", properties: { ...RUN_PROPERTIES, missed_at: instant }, required: [...RUN_REQUIRED, "missed_at"] } as const;
 export const RUNS_OVERVIEW_SCHEMA = { type: "object", properties: {
   source: { type: "object", properties: { surface: token, title: id }, required: ["surface", "title"] },
-  upcoming: { type: "array", maxItems: RUNS_UPCOMING_LIMIT, items: SCHEDULED_RUN_SCHEMA },
-  missed: { type: "array", maxItems: RUNS_MISSED_LIMIT, items: MISSED_RUN_SCHEMA }, expired: { type: "integer", minimum: 0 } },
+  upcoming: { type: "array", items: SCHEDULED_RUN_SCHEMA },
+  missed: { type: "array", items: MISSED_RUN_SCHEMA }, expired: { type: "integer", minimum: 0 } },
   required: ["source", "upcoming", "missed", "expired"] } as const;
 export const RUN_DECISION_SCHEMA = { type: "object", properties: { run_id: runId, decision: { enum: ["run_now", "skip"] } }, required: ["run_id", "decision"] } as const;
 export const RUN_DECIDED_SCHEMA = { type: "object", properties: { state: { enum: ["started", "skipped", "gone"] } }, required: ["state"] } as const;
@@ -80,14 +73,14 @@ export const RUN_DECIDED_SCHEMA = { type: "object", properties: { state: { enum:
 /** Where an owner lives: a project Plugin's own instance (`project`), or the Home (`home`: a Home-level Plugin or the Host). */
 export type RunsOwnerScope = "project" | "home";
 
-export function defineRunsOverviewAction(capabilityId: string, version: number, title: string, permissions: string[], scope: RunsOwnerScope): ActionDefinition<RunsWindow, RunsOverview> {
-  return { capability_id: capabilityId, version, operation: "query", action: { title, description: "列出接下来要自动运行的事和还没处理的错过的事；只读。", kind: "query", effect: "read", scope, scheduling: "concurrent",
+export function defineRunsOverviewAction(capabilityId: string, title: string, permissions: string[], scope: RunsOwnerScope): ActionDefinition<RunsWindow, RunsOverview> {
+  return { capability_id: capabilityId, operation: "query", action: { title, description: "列出接下来要自动运行的事和还没处理的错过的事；只读。", kind: "query", effect: "read", scope, scheduling: "concurrent",
     audiences: ["user"], permissions, subject_kinds: [],
     input_type: RUNS_OVERVIEW_INPUT_TYPE, output_type: RUNS_OVERVIEW_OUTPUT_TYPE, input_schema: inputSchemaFor<RunsWindow>()(RUNS_WINDOW_SCHEMA), output_schema: RUNS_OVERVIEW_SCHEMA } };
 }
 
-export function defineRunDecisionAction(capabilityId: string, version: number, title: string, permissions: string[], scope: RunsOwnerScope): ActionDefinition<RunDecision, RunDecided> {
-  return { capability_id: capabilityId, version, operation: "command", action: { title, description: "对一件错过的事：现在做一次，或跳过。", kind: "operation", scope, effect: "local_write",
+export function defineRunDecisionAction(capabilityId: string, title: string, permissions: string[], scope: RunsOwnerScope): ActionDefinition<RunDecision, RunDecided> {
+  return { capability_id: capabilityId, operation: "command", action: { title, description: "对一件错过的事：现在做一次，或跳过。", kind: "operation", scope, effect: "local_write",
     audiences: ["user"], permissions, subject_kinds: [],
     input_type: RUN_DECISION_INPUT_TYPE, output_type: RUN_DECISION_OUTPUT_TYPE, input_schema: inputSchemaFor<RunDecision>()(RUN_DECISION_SCHEMA), output_schema: RUN_DECIDED_SCHEMA } };
 }
@@ -105,25 +98,4 @@ export function withinRunsWindow(value: string, window: RunsWindow): boolean {
 export function runIsMissed(dueAt: string | number, now: number): boolean {
   const due = typeof dueAt === "number" ? dueAt : Date.parse(dueAt);
   return Number.isFinite(due) && now - due > RUN_MISSED_GRACE_MS;
-}
-/** Whether a missed run that was due at `dueAt` has had its seven days run out at `now` (exactly seven days counts). */
-export function runHasExpired(dueAt: string | number, now: number): boolean {
-  const due = typeof dueAt === "number" ? dueAt : Date.parse(dueAt);
-  return Number.isFinite(due) && now - due >= RUN_MISSED_KEPT_MS;
-}
-/**
- * The bounds an owner keeps in its own query, all ISO instants (owners that keep `due_at` and `missed_at` as ISO text compare them as
- * text): a run is still listed when `due_at > listed_after`; it is counted in `expired` when `due_at <= listed_after` and either
- * `told_at` is null, `due_at > counted_after`, or `missed_at > told_at` (`runExpiredUntold`).
- */
-export interface RunsExpiryBounds { listed_after: string; counted_after: string | null; told_at: string | null }
-export function runsExpiryBounds(window: RunsWindow): RunsExpiryBounds {
-  const now = Date.parse(window.now), told = window.expired_after === null ? null : Date.parse(window.expired_after);
-  return { listed_after: new Date(now - RUN_MISSED_KEPT_MS).toISOString(),
-    counted_after: told === null ? null : new Date(told - RUN_MISSED_KEPT_MS).toISOString(), told_at: told === null ? null : new Date(told).toISOString() };
-}
-/** The same rule for an owner that keeps its missed runs in memory: expired by now, and not yet told. */
-export function runExpiredUntold(run: { due_at: string; missed_at: string }, bounds: RunsExpiryBounds): boolean {
-  const due = Date.parse(run.due_at), told = bounds.told_at === null ? null : Date.parse(bounds.told_at);
-  return due <= Date.parse(bounds.listed_after) && (told === null || due > told - RUN_MISSED_KEPT_MS || Date.parse(run.missed_at) > told);
 }

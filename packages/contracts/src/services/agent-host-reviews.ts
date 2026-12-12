@@ -37,7 +37,7 @@ export interface AgentWriteCheckError { readonly code: string; readonly line: nu
  * Why a check did not run: no server for this file type, its program is not on this machine, it failed or stopped, or it said
  * nothing in time. `reason` is the tool's own words, for the curious; the card words the cause in the reader's language.
  */
-export type AgentWriteCheckCause = "no-server" | "missing" | "failed" | "silent";
+export type AgentWriteCheckCause = "no-server" | "missing" | "failed" | "silent" | "incomplete";
 
 /** The facts of a check before review. `unchecked` and `unavailable` carry why; neither is ever read as "no errors". */
 export interface AgentWriteChecks {
@@ -90,7 +90,7 @@ export interface AgentToolOperationReviewDocument {
   tool: string;
   summary: string;
   fields: Array<{ key?: string; label: string; value: string }>;
-  /** Reversible desktop action not yet allowed this round; the card may offer allowing that app (specs/computer-use D06). */
+  /** Reversible desktop action not yet permanently allowed; the card offers allowing that ordinary app permanently in UPS (Decision 70). */
   round_allow?: { app: string; label: string };
 }
 
@@ -177,8 +177,10 @@ export interface AgentReviewDecisionInput {
   decision: "approve" | "reject";
   actor_id: string;
   note?: string;
-  /** "session" repeats one in-boundary command; "app-this-round" allows that desktop app until the run ends (specs/computer-use D06). */
-  remember?: "session" | "app-this-round";
+  /** "permanent" stores a lasting UPS allow for this in-boundary command or ordinary desktop app (Decision 70). */
+  remember?: "permanent";
+  /** Explicit "once" records a single-use call-bound grant in UnifiedPermissionService (`lifespan: "once"`). */
+  lifespan?: "permanent" | "once";
 }
 
 export interface AgentReviewReceipt {
@@ -202,7 +204,7 @@ export interface AgentReviewReceipt {
   source?: ReviewDecisionSource;
   /** Human evidence, projected only after the execution owner has settled the original effect. */
   reconciliation?: { actor_id: string; at: string; reason: string };
-  /** Approved by a person's earlier "allow this command for this session", not by a new click. */
+  /** Approved by a person's lasting command grant in UnifiedPermissionService, not by a new click. */
   standing_rule?: { set_by: string; set_at: string };
 }
 
@@ -236,7 +238,7 @@ export interface AgentReviewRecoveryView {
 
 export interface AgentReviewRecoveryInput {
   review_id: string;
-  action: "refresh" | "not-happened";
+  action: "refresh" | "not-happened" | "undo";
   actor_id: string;
   revision?: string;
   reason?: string;

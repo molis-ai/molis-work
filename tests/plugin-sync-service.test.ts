@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createPluginSyncService, assertPluginSyncDeclarations } from '@molis-ai/molis-work-plugin-runtime';
-import type { PluginSyncServicePort } from '@molis-ai/molis-work-plugin-runtime';
+import { createPluginSyncService, assertPluginSyncDeclarations } from '@molis-ai/molis-work-module-sync-replication';
+import type { PluginSyncServicePort } from '@molis-ai/molis-work-module-sync-replication';
 import type { SyncAggregateDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 import type { PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 
 const manifest: PluginManifest = {
-  plugin_uuid: '275d656c-e3bd-47e0-9c40-d293ac8da8d2', version: '1', name: 'Sync', kind: 'app',
-  publisher: { publisher_id: 'example', signature: 'example' },
-  entrypoints: [], permissions: [], capabilities: {provides: [], consumes: []},
+  plugin_uuid: '275d656c-e3bd-47e0-9c40-d293ac8da8d2', name: 'Sync', kind: 'app',
+  publisher: { publisher_id: 'example' },
+  entrypoints: [], permissions: [], capabilities: {provides: []},
   artifacts: {produces: [], consumes: []}, ui: {contributions: []},
   sync: {protocol_version: 1, collections: [{id: 'records', title: 'Records', schema_version: 1, requires: [], aggregates:[{kind:'record',table:'records',columns:['id','project_id','body'],children:[]}]}]},
 };
@@ -29,10 +29,10 @@ function setup() {
 }
 test('sync admission refuses foreign tables, columns and undeclared collections before a library is touched', () => {
   const {client, calls} = setup();
-  assert.throws(() => client.aggregate('other', [definition()]));
-  assert.throws(() => client.aggregate('records', [{...definition(), table: 'molis_storage_space'}]));
-  assert.throws(() => client.aggregate('records', [{...definition(), columns: ['id', 'secret']} ]));
-  assert.throws(() => client.aggregate('records', [{...definition(), children: [{table: 'records', parent: 'id', columns: ['id'], orderBy: 'id; DELETE FROM records'}]}]));
+  assert.throws(() => client.aggregate('other', [definition()]), { code: "actions.input_invalid" });
+  assert.throws(() => client.aggregate('records', [{...definition(), table: 'molis_storage_space'}]), { code: "actions.input_invalid" });
+  assert.throws(() => client.aggregate('records', [{...definition(), columns: ['id', 'secret']} ]), { code: "actions.input_invalid" });
+  assert.throws(() => client.aggregate('records', [{...definition(), children: [{table: 'records', parent: 'id', columns: ['id'], orderBy: 'id; DELETE FROM records'}]}]), { code: "plugin.sync_invalid" });
   assert.equal(calls(), 0);
 });
 test('sync admission freezes accepted owner declarations and rejects a stopped activation', () => {
@@ -46,9 +46,9 @@ test('sync admission freezes accepted owner declarations and rejects a stopped a
 
 test('custom trackers cannot join across project partitions or read platform metadata', () => {
   const {client, calls} = setup();
-  const create = () => ({read: () => null, apply() {}});
-  assert.throws(() => client.collection('records', {create, tracking: [{table: 'molis_storage_space', key:[{column:'space_id'}]}]}));
-  assert.throws(() => client.collection('records', {create, tracking: [{table: 'records',key:[{column:'id'}],lookup:{table:'records',match:[{column:'id',rowColumn:'id'}]}}]}));
+  const create = () => ({read: () => null, apply() {}, authorizeKey() {}});
+  assert.throws(() => client.collection('records', {create, tracking: [{table: 'molis_storage_space', key:[{column:'space_id'}]}]}), { code: "actions.input_invalid" });
+  assert.throws(() => client.collection('records', {create, tracking: [{table: 'records',key:[{column:'id'}],lookup:{table:'records',match:[{column:'id',rowColumn:'id'}]}}]}), { code: "actions.input_invalid" });
   assert.equal(calls(), 0);
 });
 
@@ -57,14 +57,14 @@ test('existence predicates may inspect only declared owner tables in the same pr
   const tables=new Map([['boards',new Set(['project_id'])],['goals',new Set(['project_id','id'])]]);
   const declared=(existsAny: import('@molis-ai/molis-work-contracts/platform/plugin-sync').SyncTrackedTable['existsAny']):PluginManifest=>({...manifest,sync:{protocol_version:1,collections:[{id:'records',title:'Records',schema_version:1,requires:[],tracking:[{table:'boards',key:[{column:'project_id'}],existsAny}]}]}});
   assert.doesNotThrow(()=>assertPluginSyncDeclarations(declared([{table:'goals',match:[{column:'project_id',rowColumn:'project_id'}]}]),tables));
-  assert.throws(()=>assertPluginSyncDeclarations(declared([{table:'foreign_owner',match:[{column:'project_id',rowColumn:'project_id'}]}]),tables));
+  assert.throws(()=>assertPluginSyncDeclarations(declared([{table:'foreign_owner',match:[{column:'project_id',rowColumn:'project_id'}]}]),tables), { code: "actions.input_invalid" });
   assert.throws(()=>assertPluginSyncDeclarations(declared([{table:'goals',match:[{column:'id',rowColumn:'project_id'}]}]),tables),{code:'actions.input_invalid'},'cross-project existence must not authorize a bootstrap mark');
   assert.throws(()=>assertPluginSyncDeclarations(declared([{table:'goals',match:[]}]),tables),{code:'actions.input_invalid'},'an unbound existence must not span the partitions of a shared table');
   // In a partition's own main database (batch 109-1) neither table has a partition column: "any Goal" is the partition's, so no match is needed.
   const own=new Map([['boards',new Set(['id'])],['goals',new Set(['goal_id'])]]);
   const partitionDeclared=(existsAny: import('@molis-ai/molis-work-contracts/platform/plugin-sync').SyncTrackedTable['existsAny']):PluginManifest=>({...manifest,sync:{protocol_version:1,collections:[{id:'records',title:'Records',schema_version:1,requires:[],tracking:[{table:'boards',key:[{scope:'projectId'},{column:'id'}],existsAny}]}]}});
   assert.doesNotThrow(()=>assertPluginSyncDeclarations(partitionDeclared([{table:'goals',match:[]}]),own));
-  assert.throws(()=>assertPluginSyncDeclarations(partitionDeclared([{table:'foreign_owner',match:[]}]),own));
+  assert.throws(()=>assertPluginSyncDeclarations(partitionDeclared([{table:'foreign_owner',match:[]}]),own), { code: "actions.input_invalid" });
 });
 
 test('sections reject empty, foreign and duplicate owner declarations and ignore object property insertion order',()=>{
@@ -72,7 +72,7 @@ test('sections reject empty, foreign and duplicate owner declarations and ignore
   const declaration={journal:false,platform:[],business:[section],kind:'records'} as const;
   const tables=new Map([['records',new Set(['id','project_id','body'])]]);
   const manifestFor=(business:typeof declaration.business|readonly unknown[]):PluginManifest=>({...manifest,sync:{protocol_version:1,collections:[{id:'records',title:'Records',schema_version:1,requires:[],sections:{...declaration,business:business as typeof declaration.business}}]}});
-  for(const invalid of [[],[{...section,tables:[{...section.tables[0]!,name:'foreign_owner'}]}],[section,section]])assert.throws(()=>assertPluginSyncDeclarations(manifestFor(invalid),tables));
+  for(const invalid of [[],[{...section,tables:[{...section.tables[0]!,name:'foreign_owner'}]}],[section,section]])assert.throws(()=>assertPluginSyncDeclarations(manifestFor(invalid),tables), { code: "actions.input_invalid" });
   // A partition's own main database (batch 109-1): a table with no partition column is the library's partition, bound by the platform.
   const whole={...section,tables:[{name:'records',columns:['id','body'],keys:['id']}]},own=new Map([['records',new Set(['id','body'])]]);
   assert.doesNotThrow(()=>assertPluginSyncDeclarations(manifestFor([whole]),own));

@@ -1,11 +1,13 @@
+import { PROLOGUE_APP_ID } from "../product-version.js";
 import type { MemoryCandidate, MemoryScope } from "@molis-ai/molis-work-contracts/services/memory";
 import type { AssistantMemoryCandidate } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentMemoryExecutionControl, AgentMemorySourceSnapshot, AgentMemoryTools } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDeepStrictEqual } from "node:util";
-import { characterOwner, consumerAccess, formationAllowed, memoryErrors, theirWords, type MemoryCaller, type MemoryService, type MemoryServicePorts } from "@molis-ai/molis-work-service-memory";
+import { characterOwner, consumerAccess, formationAllowed, memoryErrors, theirMessage, type MemoryCaller, type MemoryService, type MemoryServicePorts } from "@molis-ai/molis-work-service-memory";
 import type { memorySources } from "../memory/memory-sources.js";
 import { assistantErrors } from "./assistant-errors.js";
+import { workPartition } from "./assistant-service-shared.js";
 import type { StoredWork } from "./assistant-store.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
@@ -20,7 +22,7 @@ interface AssistantMemoryToolsInput {
   actorId: string;
   work: StoredWork;
   /** The work's project, when it has one. */
-  projectId: string | null;
+  projectId: string;
   /** The round was started by the Host itself (a continuation, a follow-up, a report, a sub-task's next step), not by the person's input. */
   hostStarted?: boolean;
   caller: MemoryCaller;
@@ -53,7 +55,7 @@ async function memoryInvocation(input: AssistantMemoryToolsInput, call: ToolCont
     const current = input.currentWork();
     if (current.archived || ["paused", "stopped"].includes(current.continuation_hold ?? "") || current.session_id !== work.session_id
       || current.continuation_hold === "input" && !input.currentInput()
-      || !isDeepStrictEqual(current.delegated_by, input.work.delegated_by) || (current.project_ref?.project_id ?? null) !== input.projectId
+      || !isDeepStrictEqual(current.delegated_by, input.work.delegated_by) || workPartition(current) !== input.projectId
       || current.character?.character_id !== work.character?.character_id || JSON.stringify(current.character?.ref ?? null) !== JSON.stringify(work.character?.ref ?? null))
       throw memoryErrors.forbidden("原工作已停止或权限已变化，停止记忆写入");
     if (scope) {
@@ -89,7 +91,7 @@ async function memoryInvocation(input: AssistantMemoryToolsInput, call: ToolCont
     if (sources.length && (!scope || !owner || !input.sources || !await input.sources.check({
       actor_id: input.actorId, project_id: projectId, consumer: "assistant", current_scene: "assistant", source_use: "explicit", purpose: "management",
       ...(work.session_id ? { session_id: work.session_id } : {}), ...(input.caller.character ? { character_id: input.caller.character.id } : {}),
-    }, { app_id: "io.molis.work", target: { scope: scope === "personal" ? "user" : scope, owner }, signal,
+    }, { app_id: PROLOGUE_APP_ID, target: { scope: scope === "personal" ? "user" : scope, owner }, signal,
       identities: sources.map(({ text: _text, ...identity }) => identity) }))) throw memoryErrors.forbidden("原始输入已撤回或不再允许使用，停止记忆写入");
     assertCurrent();
   };
@@ -138,14 +140,14 @@ export function assistantMemoryTools(input: AssistantMemoryToolsInput): AgentMem
   return {
     ...(mayPropose ? { propose } : {}),
     ...(work.delegated_by || !formsPersonal && !formsProject ? {} : { remember: async (request: Parameters<NonNullable<AgentMemoryTools["remember"]>>[0], call: ToolControl) => {
-      if (request.scope === "project" && !projectId) throw assistantErrors.scope("这是个人工作，没有项目；只能记为个人偏好");
       if (request.scope === "character" && !caller.character) throw assistantErrors.scope("这一轮不是由某个角色承担的，不能记为角色记忆");
-      // “You said” is the person's only when the text is the whole of a message they typed in this work: the gate judges it against these saved messages (not against the quote the model gives), and what is kept
-      // is that message as they wrote it. A paraphrase, a part of a message or anything else is the Assistant's own suggestion, which waits for the person.
+      // Calling remember is the model's judgment that the person asked to keep this. “You said” is the person's only when the text is found word for word in one message they typed
+      // in this work: the gate judges it against these saved messages (not against the quote the model gives), and what is kept is that whole message as they wrote it.
+      // A paraphrase or anything not in their messages is the Assistant's own suggestion, which waits for the person.
       const invocation = await memoryInvocation(input, call, request.scope, sources => {
-        const latest = [...sources].reverse(), said = theirWords(request.text, latest.map(source => source.text));
+        const latest = [...sources].reverse(), said = theirMessage(request.text, latest.map(source => source.text));
         // A later explicit request is a new authorization: unrelated historical inputs do not become this memory's sources.
-        return said === null ? sources : latest.filter(source => theirWords(request.text, [source.text]) !== null).slice(0, 1);
+        return said === null ? sources : latest.filter(source => theirMessage(request.text, [source.text]) !== null).slice(0, 1);
       }), { sources: selected, originals } = invocation;
       try {
         const result = await invocation.memory.write({ ...invocation.caller, ...(request.replaces ? { context_selection: true } : {}) }, { scope: request.scope, text: request.text, said: request.said, ...(request.kind ? { kind: request.kind } : {}), ...(request.replaces ? { replaces: request.replaces } : {}),

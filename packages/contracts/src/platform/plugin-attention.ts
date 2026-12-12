@@ -52,7 +52,9 @@ CREATE INDEX ${ATTENTION_ENTRIES_TABLE}_status ON ${ATTENTION_ENTRIES_TABLE}(sta
  * the platform provides its binding (format, tracking and checks are the platform's), so the owner writes no sync code for it.
  */
 export const ATTENTION_SYNC_COLLECTION: PluginSyncCollection = {
-  id: ATTENTION_SYNC_COLLECTION_ID, title: "Attention", schema_version: 1, database: "partition", requires: [],
+  id: ATTENTION_SYNC_COLLECTION_ID, title: "Attention", schema_version: 1, requires: [],
+  // R8 platform catalog. The owner names this shared attention projection and its conflict rule.
+  adapter: { projection: "owner", conflict: "keep-both" },
   tracking: [{ table: ATTENTION_ENTRIES_TABLE, key: [{ scope: "projectId" }, { literal: "attention" }, { column: "entry_id" }] }],
 };
 
@@ -159,7 +161,7 @@ export interface PluginAttentionEntryInput {
  */
 export interface PluginAttentionEntriesWriter<Entry extends PluginAttentionOwnedEntry = PluginAttentionOwnedEntry> {
   create(input: PluginAttentionEntryInput): { entry: Entry; created: boolean };
-  setStatus(entryId: string, status: AttentionStatus, expectedRevision?: number): Entry;
+  setStatus(entryId: string, status: AttentionStatus): Entry;
   deleteSubject(subjectType: AttentionSubjectType, subjectId: string): number;
 }
 
@@ -182,11 +184,6 @@ export interface PluginAttentionClient {
    * the owner has written a later revision meanwhile, that is the one in effect, and the result shows it.
    */
   setStatus(entry: PluginAttentionEntryReference, status: AttentionStatus, seenRevision: number): Promise<PluginAttentionEntryRecord>;
-  /**
-   * An owner whose tables are in the shared project library (`databases.project`) writes its entries into the platform's table, inside
-   * its current project transaction. Present only for such an owner; deleted with the shared form by the Goals-move PR (batch 113 item 20).
-   */
-  readonly join?: <T>(transaction: PluginDatabaseTransaction, write: (writer: PluginAttentionEntriesWriter<AttentionEntryRecord>) => T) => T;
 }
 
 export interface PluginContextLedgerWriter {

@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import type { Socket } from "node:net";
 import { WebSocket } from "ws";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PTY_MESSAGE_MAX_BYTES } from "@molis-ai/molis-work-contracts/platform/ui";
 import { attachMolisWorkPtySocket } from "@molis-ai/molis-work-app-local-host";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { grantPartitionFixture, partitionProbe, servePartition } from "./fixtures/partition-plugin-fixture-b.js";
@@ -113,10 +114,10 @@ test("S-103 decision 77 the retired object work terminal is gone for every calle
   const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: [] };
   const callers: Array<[string, ActionCallContext]> = [
     ["person", person],
-    ["agent", { ...person, audience: "agent", actor_kind: "runtime" }],
-    ["plugin", { ...person, audience: "plugin", actor_kind: "runtime" }],
-    ["workflow", { ...person, audience: "workflow", actor_kind: "runtime" }],
-    ["mcp", { ...person, audience: "mcp", actor_kind: "runtime" }],
+    ["agent", { ...person, audience: "agent", principal: { kind: "assistant" } }],
+    ["plugin", { ...person, audience: "plugin", principal: { kind: "plugin", plugin_uuid: "00000000-0000-4000-8000-000000000001" } }],
+    ["workflow", { ...person, audience: "workflow", principal: { kind: "workflow", workflow_id: "wf-1" } }],
+    ["mcp", { ...person, audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp-1" } }],
     ["delegated", { ...person, delegated_by: plugin }],
     ["calling_plugin_uuid", { ...person, calling_plugin_uuid: plugin }],
     ["host_plugin", { ...person, host_plugin: {
@@ -137,13 +138,13 @@ test("S-103 decision 77 the retired object work terminal is gone for every calle
     for (const [capability_id, operation, input] of refs) {
       assert.equal(discovered.some(entry => entry.capability_id === capability_id), false, `${label} is never shown ${capability_id}`);
       for (const provider_id of ["system.work-terminal", undefined]) {
-        await assert.rejects(projectClient.invoke(caller, { capability_id, version: 1, operation, provider_id } as never, input as never), missing(label), `${label} cannot run ${capability_id}`);
+        await assert.rejects(projectClient.invoke(caller, { capability_id, operation, provider_id } as never, input as never), missing(label), `${label} cannot run ${capability_id}`);
       }
     }
   }
   const homeCaller: ActionCallContext = { ...person, project_id: null };
   for (const [capability_id, operation, input] of refs) {
-    await assert.rejects(homeClient.invoke(homeCaller, { capability_id, version: 1, operation, provider_id: "system.work-terminal" } as never, input as never), missing("home"), `home caller cannot run ${capability_id}`);
+    await assert.rejects(homeClient.invoke(homeCaller, { capability_id, operation, provider_id: "system.work-terminal" } as never, input as never), missing("home"), `home caller cannot run ${capability_id}`);
   }
   for (const method of ["GET", "POST", "DELETE"]) {
     assert.equal((await f.request(`/projects/${encodeURIComponent(project.project_id)}/api/work-terminals/${plugin}/goal/G-1`, { method, body: method === "GET" ? undefined : {} })).status, 404, `${method} /api/work-terminals is not served`);
@@ -187,4 +188,21 @@ test("R-07 F-hc2-20 PTY socket rejects invalid resize dimensions, closes failed 
   const resizeError = messages.find(m => m.type === "error")!;
   assert.doesNotMatch(String(resizeError.message ?? ""), /\p{Script=Han}/u, "en resize error is localized without Chinese text");
   assert.doesNotMatch(String(resizeError.message ?? ""), /\/Users\/|\/tmp\//u, "error does not leak OS paths");
+
+  const writes: Array<[string, string]> = [], finished = Promise.withResolvers<void>();
+  const paste = "长粘贴 🙂\r\n".repeat(12_000), last = "\r";
+  t.mock.method(pty, "write", (panelId: string, data: string) => {
+    writes.push([panelId, data]);
+    if (data === last) finished.resolve();
+  });
+  const write = (data: string) => authed.send(JSON.stringify({ type: "write", panelId: "paste", data }));
+  write(paste);
+  write(last);
+  await finished.promise;
+  assert.deepEqual(writes, [["paste", paste], ["paste", last]]);
+
+  const oversized = new Promise<number>(resolve => authed.once("close", code => resolve(code)));
+  write("a".repeat(PTY_MESSAGE_MAX_BYTES)); // The envelope also counts toward the message limit.
+  assert.equal(await oversized, 1009);
+  assert.equal(writes.length, 2);
 });

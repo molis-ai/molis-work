@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { PagesCommentAnchor, PagesCommentMessage, PagesCommentThread, PagesRecord } from "./contract.js";
 import { pagesErrors } from "./error.js";
-import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { PagesSql } from "./store.js";
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { readPage } from "./pagination.js";
+import type { RecordChange } from "./refresh.js";
 
 type StoredThread = Omit<PagesCommentThread, "detached">;
 export interface AppendPagesComment {
@@ -24,7 +26,7 @@ export function pageAnnotations(body: PagesRecord["body"]): Map<string, { text: 
     const node = value as { text?: string; marks?: Array<{ type: string; attrs?: { id?: string; text?: string } }>; content?: unknown[] };
     for (const mark of node.marks ?? []) if (mark.type === "comment" && mark.attrs?.id) {
       const previous = marks.get(mark.attrs.id);
-      marks.set(mark.attrs.id, { text: String(mark.attrs.text ?? ""), excerpt: cutCharacters((previous?.excerpt ?? "") + (node.text ?? ""), 2000) });
+      marks.set(mark.attrs.id, { text: String(mark.attrs.text ?? ""), excerpt: (previous?.excerpt ?? "") + (node.text ?? "") });
     }
     node.content?.forEach(visit);
   };
@@ -35,13 +37,13 @@ export function pageAnnotations(body: PagesRecord["body"]): Map<string, { text: 
 /** The Pages-owned discussion log is independent of document versions, so replies cannot overwrite edits. */
 export class PagesComments {
   constructor(private readonly db: PagesSql, private readonly atomically: <T>(run: () => T) => T,
-    private readonly page: (id: string) => PagesRecord) {}
+    private readonly page: (id: string) => PagesRecord, private readonly changed?: RecordChange) {}
 
-  list(pageId: string): PagesCommentThread[] {
+  list(pageId: string, request: PageRequest = {}): Page<PagesCommentThread> {
     const page = this.page(pageId);
     const marks = pageAnnotations(page.body);
-    return this.db.all("SELECT body FROM page_comments WHERE page_id=? ORDER BY created_at,thread_id", [pageId])
-      .map(row => this.present(JSON.parse(String(row.body)) as StoredThread, marks));
+    return readPage(this.db, request, "page_comments", ["created_at", "thread_id"],
+      row => this.present(JSON.parse(String(row.body)) as StoredThread, marks), { filter: { column: "page_id", value: pageId } });
   }
 
   get(pageId: string, threadId: string): PagesCommentThread {
@@ -56,7 +58,7 @@ export class PagesComments {
       const page = this.page(input.page_id);
       let thread = this.read(input.page_id, input.thread_id);
       const body = input.body.trim();
-      if (!body || [...body].length > 20000) throw pagesErrors.invalid("评论须为 1 到 20000 个字");
+      if (!body) throw pagesErrors.invalid("评论不能是空的");
       const prior = thread?.messages.find(message => message.author === "user" && message.request_id === input.request_id);
       if (prior) {
         if (prior.body !== body || prior.reply_to !== input.reply_to) throw pagesErrors.invalid("这次发送的内容已改变，请重新发送");
@@ -66,7 +68,7 @@ export class PagesComments {
         if (!input.anchor) throw pagesErrors.invalid("新评论缺少引用范围");
         // Anchored on the body as it is now. A paragraph gone meanwhile keeps the comment, shown as 「原文已不在」 (`detached`).
         const mark = input.anchor.kind === "text" ? pageAnnotations(page.body).get(input.anchor.mark_id ?? "") : null;
-        const picked = input.anchor.kind === "text" ? cutCharacters(input.anchor.excerpt?.trim() ?? "", 2000) : "";
+        const picked = input.anchor.kind === "text" ? input.anchor.excerpt?.trim() ?? "" : "";
         const anchor: PagesCommentAnchor = { kind: input.anchor.kind, excerpt: mark?.excerpt || picked || page.title,
           ...(input.anchor.kind === "text" ? { mark_id: input.anchor.mark_id } : {}) };
         thread = { thread_id: input.thread_id, page_id: page.id, revision: 0, anchor, messages: [] };
@@ -105,6 +107,7 @@ export class PagesComments {
   private save(thread: StoredThread): void {
     this.db.run("INSERT INTO page_comments(page_id,thread_id,body,created_at) VALUES (?,?,?,?) ON CONFLICT(page_id,thread_id) DO UPDATE SET body=excluded.body",
       [thread.page_id, thread.thread_id, JSON.stringify(thread), new Date().toISOString()]);
+    this.changed?.("comments", thread.page_id);
   }
   private present(thread: StoredThread, marks: ReturnType<typeof pageAnnotations>): PagesCommentThread {
     return { ...thread, detached: thread.anchor.kind === "text" && !marks.has(thread.anchor.mark_id ?? "") };

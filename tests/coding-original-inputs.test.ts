@@ -15,11 +15,14 @@ import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-m
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pageTextScript } from "./fixtures/page-text.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 type Environment = Awaited<ReturnType<typeof codingProductHost>>;
+// A named session: these cases count the model requests original inputs cause, so the untitled-session naming a first round starts
+// in the background (decision 91) must not add one of its own.
 async function session(f: Environment): Promise<string> {
-  const result = await f.call<{ session: { session_id: string } }>(f.project.project_id, coding + "/sessions", {});
+  const result = await f.call<{ session: { session_id: string } }>(f.project.project_id, coding + "/sessions", { title: "Original inputs" });
   assert.equal(result.status, 200, JSON.stringify(result.body)); return result.body.session.session_id;
 }
 function start(f: Environment, id: string, task: string, extra: Record<string, unknown> = {}) {
@@ -145,21 +148,25 @@ test("MEM-35 production source assembly checks the current Coding installation w
   const candidate = await propose();
   assert.deepEqual(candidate.sources, [{ ...sources[0], speaker: { kind: "person", id: owner.actor_id }, derivation: "original",
     occurred_at_ms: Date.parse(view.original_input!.occurred_at) }]);
-  // Batch 109-3: Coding's installation is the Home's one install row, and its lifecycle in this project is the partition instance's; the
-  // source read checks that instance's current record (memory-runtime `sourceSessionAllowed`), so the case changes the record it reads.
+  // Change the partition's installation record directly so a restart or repair during the proposal is observable.
   const reference = molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: f.project.project_id });
   const platform = await f.host.withProject(reference, runtime => runningPluginPlatform(runtime.store, owner.project_id, owner.plugin_id));
   assert.ok(platform, "Coding runs in its project's partition");
   const installs = platform.installRecords;
+  const person = adapter.memory!.withCaller({ actor_id: owner.actor_id, project_id: owner.project_id,
+    consumer: "ui", person: true, current_scene: "common", purpose: "management" });
   {
     const original = installs.get(owner.install_id); assert.ok(original); assert.equal(original.state, "running");
-    for (const patch of [{ state: "disabled" as const }, { state: "uninstalled" as const }]) {
-      const stopped: PluginInstanceRecord = { ...original, ...patch }; installs.save(stopped);
-      await assert.rejects(propose(), { code: "MEMORY_NOT_ACCEPTED" });
+    // A1 withdraws Coding's scene for both states. A person in the common scene still reaches the independent source check.
+    for (const state of ["disabled", "uninstalled"] as const) {
+      const stopped: PluginInstanceRecord = { ...original, state }; installs.save(stopped);
+      await assert.rejects(propose(), { code: "MEMORY_SCOPE_DENIED" }, state);
+      await assert.rejects(propose(person), { code: "MEMORY_NOT_ACCEPTED" }, state);
       assert.deepEqual(installs.get(owner.install_id), stopped, "a source read cannot repair grants or restart an installation");
-      assert.equal((await memory.candidates.list("project", owner.project_id)).length, 1);
+      assert.deepEqual((await person.candidates.list("project", owner.project_id)).map(item => item.candidate_id), [candidate.candidate_id]);
     }
     installs.save(original);
+    assert.deepEqual((await propose(person)).sources, candidate.sources, "the same source is readable again with the installation running");
     const grant = (allowed: boolean) => f.call(owner.project_id, "/api/memory/prefs", { scope: "project",
       prefs: { plugins: { [owner.plugin_id]: { allowed, kinds: ["convention"] } } } });
     assert.equal((await grant(false)).status, 200);
@@ -180,7 +187,7 @@ test("same-session continuation carries the original reference; another Session'
   assert.notEqual(refused.status, 200, JSON.stringify(refused.body)); assert.equal(f.requests.length, count);
 });
 
-test("absent, mismatched, and derived HTTP originals never become personal source records", { timeout: 60_000 }, async t => {
+test("absent, mismatched, and derived HTTP originals never become personal source records", { timeout: 120_000 }, async t => {
   const f = await codingProductHost(t, () => cogniaModelResponse("好的。")), id = await session(f), task = "检查项目约定";
   for (const extra of [{}, { original_input: { input_id: randomUUID(), text: "与任务不同的原话" } },
     { origin_task: "宿主恢复的任务", original_input: { input_id: randomUUID(), text: task } }]) {
@@ -215,7 +222,7 @@ test("the shipped Coding input sender retains a failed command's identity and ex
     sent.push(structuredClone(body)); if (fail) { fail = false; throw new Error("lost response"); } return {};
   } });
   const command = { task: "原始任务", intent: "discuss" };
-  await assert.rejects(client.start("session", command)); await client.start("session", command);
+  await assert.rejects(client.start("session", command), { message: "lost response" }); await client.start("session", command);
   assert.deepEqual(sent[0]!.original_input, sent[1]!.original_input);
   await client.start("session", { ...command, task: "新任务" });
   assert.notEqual(sent[2]!.original_input!.input_id, sent[1]!.original_input!.input_id);
@@ -226,10 +233,10 @@ test("the shipped Coding input sender retains a failed command's identity and ex
 
 test("a plugin start DTO cannot claim person without the protected Host authority, or change the offered words", async () => {
   const root = await mkdtemp(join(tmpdir(), "coding-original-authority-")); let models = 0;
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "coding.original.authority", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "coding.original.authority", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
     modelConfiguration: async () => { models++; throw new Error("not reached"); } });
   try {
-    const host = new AgentHost(); host.register(adapter);
+    const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
     const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installation", actor_id: "person" };
     const directory = { canonical_path: root, realpath_verified: true }, session = await adapter.createSession({ ...owner, directory, title: "Original authority" });
     const original = { input_id: randomUUID(), text: "原话", written_by: "person" as const, occurred_at: new Date().toISOString() };

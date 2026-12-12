@@ -1,3 +1,4 @@
+import { fallbackGestureCheck, type FrameGestureCheck, type TakeInteractionCredential } from "./interaction-credential.js";
 import type { FrameDown, FrameScope, FrameUp } from "./types.js";
 
 const uiText = globalThis.t;
@@ -6,12 +7,11 @@ type PickUp = Extract<FrameUp, { type: "knowledge-pick" }>;
 type Picked = Extract<FrameDown, { type: "knowledge-picked" }>;
 type Item = Picked["items"][number];
 
-const MAX = 30;
 const shaped = (value: unknown): value is Item => {
   if (!value || typeof value !== "object") return false;
   const { ref, title } = value as { ref?: { subject?: { kind?: unknown; id?: unknown }; pin?: { mode?: unknown } }; title?: unknown };
   try {
-    return typeof title === "string" && title.length <= 1000 && typeof ref?.subject?.kind === "string" && typeof ref.subject.id === "string"
+    return typeof title === "string" && typeof ref?.subject?.kind === "string" && typeof ref.subject.id === "string"
       && typeof ref.pin?.mode === "string" && JSON.stringify(ref).length <= 4000;
   } catch { return false; }
 };
@@ -23,7 +23,7 @@ const shaped = (value: unknown): value is Item => {
  * answer, each confirmed reference is read once (its head) as this plugin page, so the frame receives only what the plugin itself
  * may read; reading it later still goes through the action's own authorization, and the picker grants nothing.
  */
-export function pageMaterialsPicker(port: MessagePort, scope: FrameScope, pageId: string, route: (path: string) => string, toast: (text: string) => void) {
+export function pageMaterialsPicker(port: MessagePort, scope: FrameScope, pageId: string, route: (path: string) => string, toast: (text: string) => void, consumeGesture: FrameGestureCheck = fallbackGestureCheck) {
   let open: { id: string; asked: string; stop: AbortController } | null = null, sequence = 0;
   const reply = (detail: Omit<Picked, "type">) => { if (scope.alive) port.postMessage({ type: "knowledge-picked", ...detail } satisfies FrameDown); };
   const end = () => { const was = open; open = null; was?.stop.abort(); };
@@ -32,8 +32,8 @@ export function pageMaterialsPicker(port: MessagePort, scope: FrameScope, pageId
   const readable = async (item: Item): Promise<boolean> => {
     const file = item.ref.subject.kind === "workspace_file" || item.ref.pin.mode !== "current";
     const [reference, input] = file
-      ? [{ capability_id: "materials.read", version: 1 }, { ref: item.ref, mode: "head" }]
-      : [{ capability_id: "knowledge.read", version: 1 }, { subject: item.ref.subject, max_lines: 1 }];
+      ? [{ capability_id: "materials.read" }, { ref: item.ref, mode: "head" }]
+      : [{ capability_id: "knowledge.read" }, { subject: item.ref.subject, max_lines: 1 }];
     try {
       await molisWorkRequest(route("/api/host/plugin-page-actions"), { body: { reference, input }, headers: { "x-molis-plugin-page": pageId }, scope });
       return true;
@@ -56,10 +56,10 @@ export function pageMaterialsPicker(port: MessagePort, scope: FrameScope, pageId
     const asked = typeof message.request_id === "string" && message.request_id.length <= 200 ? message.request_id : "";
     if (!asked) return;
     end();
-    const selected = Array.isArray(message.selected) ? message.selected.filter(shaped).slice(0, MAX) : [];
-    const max = Number.isSafeInteger(message.max) && message.max! > 0 ? Math.min(message.max!, MAX) : MAX;
+    const selected = Array.isArray(message.selected) ? message.selected.filter(shaped) : [];
+    const max = Number.isSafeInteger(message.max) && message.max! > 0 ? message.max : undefined;
     // A frame cannot open a dialog over the page by itself: only for a press the person just made in a view they can see.
-    if (!scope.visible || !navigator.userActivation.isActive || document.documentElement.dataset.knowledgePicker !== "1") {
+    if (!scope.visible || !consumeGesture(message.credential) || document.documentElement.dataset.knowledgePicker !== "1") {
       reply({ request_id: asked, outcome: "unavailable", items: [] });
       return;
     }
@@ -70,14 +70,15 @@ export function pageMaterialsPicker(port: MessagePort, scope: FrameScope, pageId
 }
 
 /** The frame's side: its page asks and hears as on any page; the trusted document answers through the port. */
-export function childMaterialsPicker(port: MessagePort, scope: FrameScope): void {
+export function childMaterialsPicker(port: MessagePort, scope: FrameScope, takeCredential?: TakeInteractionCredential): void {
   document.documentElement.dataset.knowledgePicker = "1";
   scope.listen(document, "molis-work:knowledge-pick", event => {
     const detail = (event as CustomEvent<{ request_id?: unknown; selected?: unknown; max?: unknown }>).detail;
     if (typeof detail?.request_id !== "string") return;
     let selected: Item[] = [];
     try { selected = structuredClone(Array.isArray(detail.selected) ? detail.selected : []) as Item[]; } catch { selected = []; }
-    port.postMessage({ type: "knowledge-pick", request_id: detail.request_id, selected, ...(typeof detail.max === "number" ? { max: detail.max } : {}) } satisfies FrameUp);
+    const credential = takeCredential?.();
+    port.postMessage({ type: "knowledge-pick", request_id: detail.request_id, selected, ...(typeof detail.max === "number" ? { max: detail.max } : {}), ...(credential ? { credential } : {}) } satisfies FrameUp);
   });
   port.addEventListener("message", (event: MessageEvent<FrameDown>) => {
     if (event.data.type !== "knowledge-picked") return;

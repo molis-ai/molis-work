@@ -2,7 +2,7 @@ import { ActionError, type ActionCallContext, type ActionReference } from "@moli
 import type { PluginActionDirectory } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 /** The Home's own action that runs its dock judgment (the platform's, not Feed's): one or more items, each judged by the rule bound to the project's dock. */
-export const HOME_JUDGMENT_EVALUATE = { capability_id: "home.judgment.evaluate", version: 1 } as const satisfies ActionReference;
+export const HOME_JUDGMENT_EVALUATE = { capability_id: "home.judgment.evaluate" } as const satisfies ActionReference;
 
 /** What says the item, the rule or the choices moved while the judgment ran: nothing to record, and nothing to fail on. */
 const TOLERATED_CODES: readonly string[] = ["actions.binding_changed", "actions.binding_missing", "actions.provider_changed", "actions.subject_changed", "actions.subject_unavailable", "actions.subject_incompatible"];
@@ -27,7 +27,7 @@ export function feedHomeJudgmentTrigger(options: FeedHomeJudgmentOptions) {
     if (subject.project_id !== options.projectId) throw new ActionError("actions.scope_mismatch", "首页事件不属于当前项目");
     const directory = options.directory(caller);
     const available = async () => (await directory.discover()).some(view => view.capability_id === HOME_JUDGMENT_EVALUATE.capability_id
-      && view.version === HOME_JUDGMENT_EVALUATE.version && view.availability.available);
+      && view.availability.available);
     if (!await available()) return;
     try { await directory.invoke(HOME_JUDGMENT_EVALUATE, { subjects: [{ kind: subject.kind, id: subject.id }] }); }
     catch (error) {

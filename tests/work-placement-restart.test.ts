@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { DatabaseSync } from "node:sqlite";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { ActionError, defineSubjectContextAction, subjectContext, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -9,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { LocalHost, MolisWorkLocalHost, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost, MolisWorkLocalHost, molisWorkHostProjectReference, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
 import { openFormStore, openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
@@ -23,12 +24,13 @@ test("placement survives a restart: relations, a removed relation, a copy, a mov
   const q4 = await catalog.createProject({ display_name: "Q4 新版发布", actor_id: "placement-test" });
   const interviews = await catalog.createProject({ display_name: "客户访谈计划", actor_id: "placement-test" });
   // Every partition, the personal space too, starts with no plugin of these (decision 66): the person adds them where they are used.
-  for (const projectId of [q4.project_id, interviews.project_id, "personal"]) for (const plugin_id of ["pages", "form"] as const) catalog.addProjectPlugin({ project_id: projectId, plugin_id, actor_id: "placement-test" });
+  for (const projectId of [q4.project_id, interviews.project_id, "personal"]) for (const plugin_id of ["pages", "form"].map(builtinPluginUuid)) catalog.addProjectPlugin({ project_id: projectId, plugin_id, actor_id: "placement-test" });
   catalog.close();
   const token = "placement-restart-control-token-0123456789";
   const start = async () => {
+    let withCatalog: typeof withMolisWorkProjectCatalog = withMolisWorkProjectCatalog;
     const host = new MolisWorkLocalHost({ homeDirectory: home, actionAvailability: projectActionAvailability((options, operation) => withCatalog(options, operation), home) });
-    const withCatalog = host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
+    withCatalog = host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
     const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: token });
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     const address = server.address(); assert.ok(address && typeof address === "object");
@@ -112,14 +114,16 @@ for (const operation of ["link", "convert"] as const) for (const stop of ["cance
     const home = await mkdtemp(join(tmpdir(), "placement-effects-"));
     const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
     const project = await catalog.createProject({ display_name: "Target", actor_id: "web-user" });
-    catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "pages", actor_id: "web-user" }); catalog.close();
+    // The source lives in another partition: its owner reader is that partition's, the link or copy lands in the target.
+    const source = await catalog.createProject({ display_name: "Source", actor_id: "web-user" });
+    catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: "web-user" }); catalog.close();
     const finished = Promise.withResolvers<void>(), originalRegistry = LocalHost.prototype.actionRegistry;
     // The placement provider's own registration is kept so a replacement can withdraw it first (the kernel refuses a second
     // registration of the same action).
     let withdrawPlacement: (() => void) | undefined;
-    t.mock.method(LocalHost.prototype, "actionRegistry", function (this: LocalHost<unknown>, ...args) {
+    t.mock.method(LocalHost.prototype, "actionRegistry", function (this: LocalHost<unknown>, ...args: Parameters<typeof originalRegistry>) {
       const registry = originalRegistry.apply(this, args);
-      return { ...registry, registerProvider: registration => {
+      return { ...registry, registerProvider: (registration: Parameters<typeof registry.registerProvider>[0]) => {
         const remove = registry.registerProvider({ ...registration, handlers: registration.handlers?.map(binding =>
           binding.capability_id !== placementActions[operation].capability_id ? binding : { ...binding, handle: async (caller, input) => {
             try { return await binding.handle(caller, input); } finally { finished.resolve(); }
@@ -132,16 +136,16 @@ for (const operation of ["link", "convert"] as const) for (const stop of ["cance
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); let valid = true, holding = true;
     // A failing step must not leave the owner reader held: closing the Host waits for it.
     t.after(async () => { holding = false; release.resolve(); await host.close(); await rm(home, { recursive: true, force: true }); });
-    const reader = defineSubjectContextAction("fixture.clip.read", 1, "fixture-clip", "Fixture", [], "home");
-    host.actionRegistry().registerProvider({ provider: { provider_id: "fixture-clip", title: "Fixture", kind: "system" }, definitions: [reader],
+    const reader = defineSubjectContextAction("fixture.clip.read", "fixture-clip", "Fixture", []);
+    host.actionRegistry(molisWorkHostProjectReference({ projectId: source.project_id, databasePath: source.database_path })).registerProvider({ provider: { provider_id: "fixture-clip", title: "Fixture", kind: "system" }, definitions: [reader],
       handlers: [{ ...reader, handle: async () => { if (holding) { entered.resolve(); await release.promise; }
         return subjectContext({ subject: { kind: "fixture-clip", id: "original" }, revision: "1", title: "Fixed source", content: "original body" }); } }] });
     const controller = new AbortController(), definition = placementActions[operation];
     const caller: ActionCallContext = { actor_id: "web-user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: [...definition.action.permissions], signal: controller.signal,
       validate_authority: reference => { if (!valid && reference.capability_id === definition.capability_id) throw new ActionError("actions.forbidden", "fixture grant revoked"); } };
-    const object = { kind: "fixture-clip", id: "original", project_id: null };
+    const object = { kind: "fixture-clip", id: "original", project_id: source.project_id };
     const input = operation === "link" ? { object, project_id: project.project_id } : { source: object, to: { station: "pages" }, to_project_id: project.project_id, request_id: randomUUID() };
-    const pending = host.homeActionClient().invoke(caller, definition, input), rejected = assert.rejects(pending);
+    const pending = host.homeActionClient().invoke(caller, definition, input), rejected = assert.rejects(pending, { code: "placement.unavailable" });
     await entered.promise;
     if (stop === "cancel") controller.abort(); else if (stop === "revoke") valid = false;
     else {
@@ -150,7 +154,7 @@ for (const operation of ["link", "convert"] as const) for (const stop of ["cance
       host.actionRegistry().registerProvider({ provider: { provider_id: PLACEMENT_PROVIDER_ID, title: "Replacement", kind: "system" }, definitions: [definition], handlers: [{ ...definition, handle: () => ({ key: "replacement" }) }] });
     }
     holding = false; release.resolve(); await Promise.all([rejected, finished.promise]);
-    const database = new DatabaseSync(homeSqlitePath(home, "placement"));
+    const database = new DatabaseSync(homeSqlitePath(home, "home"));
     try {
       assert.equal((database.prepare("SELECT count(*) AS count FROM context_edges").get() as { count: number }).count, 0);
       assert.equal((database.prepare("SELECT count(*) AS count FROM placement_titles").get() as { count: number }).count, 0);

@@ -1,6 +1,6 @@
 # Prologue 采用：能力接入与 TaskBoard 统一协作
 
-状态：执行中，未完成。采用线 2026-10-20 收尾停下，接续入口是下面的「交接（2026-10-20）」：P1–P4、A0、A1、A2-1、A2-2（#822）和换包 #814、#887 在 main；A2-3（#805）也已合入；A5 已在 2026-11-11 按 main 重核完（[A5 重核](a5-recheck-2026-11.md)，路线书第 24 批）；A2-2b（写后检查进 Coding 时间线，原 BL-301、BL-303）在第 24 批做完；子任务目录的写后检查、A3 的结构化一半、P5、P6 等后续见 BL-302～308，BL-176 的 Prologue #53 尚未带入。
+状态：暂停待接续（2026-10-20 交接停下，2026-12-08 核对：任务板部分已被第 113 批 `taskboard-refactor` 取代，余项归 `62`/`65` 与 `BL-302～308`）。采用线 2026-10-20 收尾停下，接续入口是下面的「交接（2026-10-20）」：P1–P4、A0、A1、A2-1、A2-2（#822）和换包 #814、#887 在 main；A2-3（#805）也已合入；A5 已在 2026-11-11 按 main 重核完（[A5 重核](a5-recheck-2026-11.md)，路线书第 24 批）；A2-2b（写后检查进 Coding 时间线，原 BL-301、BL-303）在第 24 批做完；子任务目录的写后检查、A3 的结构化一半、P5、P6 等后续见 BL-302～308，BL-176 的 Prologue #53 尚未带入。
 
 > [!NOTE]
 > **2026-12-01 后续裁决覆写（第 113 批任务板重构 & [决定 78](../post-anticorruption-roadmap/reference/decisions.md#decision-78)）**：本文中关于旧 TaskBoard 形态（`standing`/`plan` 分型、`admit`/`addNode`、一项目一板、每轮自动建格、`主对话` 绑定及 `TaskBoard.terminal`）的条款已被[`specs/taskboard-refactor/spec.md`](../taskboard-refactor/spec.md)、`molis-prologue/docs/slices/taskboard-refactor.md`（T1–T6）与[瘦身总规范 §5.9 第 24～32 条](../slimming-and-unified-permissions/spec.md)取代（现行形态：按对话分板 `molis-conversation:<id>` + 宿主汇总项目常驻板 `molis-project:<id>`、单一 `boards.open({ key })`/`boards.add`、Context Over Control 单一英文任务板提示词、`boardAccess` 交统一权限服务、无「主对话」）；113 后 Goal×TaskBoard 正交底座与窗口 B/C 通用化见[`62`](../post-anticorruption-roadmap/reference/batches/62.md)／[`65`](../post-anticorruption-roadmap/reference/batches/65.md)与[决定 78](../post-anticorruption-roadmap/reference/decisions.md#decision-78)。
@@ -71,7 +71,7 @@
 | 16、19–22：会话条目、血缘、租约、网络、审计 | SDK/既有能力不等于本线产品接入完成 | 会话条目按输入回执线消费；其他按 §4.7 明确边界，不虚列已完成 |
 | 存储写声明 | SDK `c4b9fde3` 已增加独占 owner 重开时清理；`prologue-storage-claims.test.ts` 已在采用树 | 保留独占条件，不把清声明说成恢复未知执行；见 §4.8 |
 | 24：统一协作 | 本文新合同；SDK 已有 Board、Delivery、waits、subagent，各自可用但未形成本文闭环 | 待 P1–P6；不能用现有局部用例宣称完成 |
-| 25：外部条件等待 | SDK 已有后台命令/输出等待；助理 `watchJob/checkJob` 已通过 Prologue queue 做无模型状态查询（15 秒起、指数退避至 5 分钟，6 小时后 unknown） | 扩成 §4.6.8 的共享合同；可信脚本、明确检测错误/未知、TaskBoard 接续与统一 UI 尚未实现；现有能力不是通用下载/进程监视器 |
+| 25：外部条件等待 | SDK 已有后台命令/输出等待；助理 `watchJob/checkJob` 已通过 Prologue queue 做无模型状态查询（15 秒起、指数退避至 5 分钟，当时为 6 小时后 unknown，现行期限见 §7.7 H1） | 扩成 §4.6.8 的共享合同；可信脚本、明确检测错误/未知、TaskBoard 接续与统一 UI 尚未实现；现有能力不是通用下载/进程监视器 |
 
 ### 0.3 范围与非目标
 
@@ -269,7 +269,7 @@ TaskBoard 接续从 `armed → eligible → claimed → started`，并有 `block
 - **取消/撤权**：用户停止协作先由控制入口使等待/接续失效、提升代次，再取消关联 Run/子任务及 pending；已提交的历史结果保留。取消一个子节点不默认取消兄弟，按冻结失败策略阻塞父依赖。取消全部协作不误停同一图中无关独立工作。撤权/停用后的迟到回调不能提交业务结果、消息或新 Run。
 - **提前继续**：用户选择后由共享入口取消或修订本次等待，消费已有结果引用并占用一次接续；尚未完成的孩子是否继续由当前安排明确表示。与孩子完成同时发生也只能一个父 Run；不能绕过权限/预算或偷偷将孩子判为完成。
 - **重试**：明确失败的节点可创建新尝试并保留前次引用；未知先核对。新尝试仍使用原任务身份，新的输入请求沿输入回执键，不改写旧 Run。失败重试不得自动获得额外预算。
-- **预算**：SDK 保留每 Run 的真实用量和执行限制，Molis 沿现有共享用量服务执行工作/协作额度；图只引用预算范围和阻塞原因。所有子派发与接续都计入同一工作上限，派发预留防并发超支、结算以真实回执为准；未知用量不能按零释放额度。接续不重置墙钟/金额/轮次上限，等待不发模型请求。具体数值由当前有效设置给出，不在两条业务线写两份常量。
+- **预算**：SDK 执行每次 Run 自己的预算。助理的子工作和接续用量按运行时回执计入委托工作的合计，缺少完整回执的轮次另计。助理只在查看统计时结算，派发和接续都独立于累计用量。等待期间不发模型请求。
 
 #### 4.6.5 Molis 公共合同与共享 Host
 
@@ -282,10 +282,10 @@ TaskBoard 接续从 `armed → eligible → claimed → started`，并有 `block
 | `prologue-node.ts` 的 `schedule` 适配、`apps/local-host/src/assistant/assistant-service.ts` 的 `watchJob/scheduleJobCheck/checkJob`、`assistant-store.ts` 的 `StoredJob` | 提取已用的非模型 queue 检查装配到共享 Host 端口；退避/时限、是否满足和接续归图，作业真实状态向原 provider 读。删除助理私有检查决策与 `assistant.job-check` 双驱动，保留业务通知/卡片关联视图；细则 §4.6.8 |
 | `prologue-stream.ts`、`capability-registration.ts` | Run 投影与协作投影各读原主人；变化版本含等待/接续/消息引用变化。能力登记一次，插件、页面、MCP 都走共同目录；新能力采用 Action，不再扩 typed 历史条目 |
 | `apps/local-host/src/system-agent-service.ts`、`agent-host-composition.ts` | 同一 Home 装配一次共享端口；注入启动/接续前的可信身份、权限、模型、预算、审查与业务引用解析，不写图状态机 |
-| `apps/local-host/src/assistant/assistant-authority.ts`、既有用量/审查协作者 | 每次派发/接续复核当前 actor、范围、插件/安装启用、角色可用性、授权代次和预算；保留共享用量账与原 pending 审批服务 |
+| `apps/local-host/src/assistant/assistant-authority.ts`、既有用量/审查协作者 | 每次派发/接续复核当前 actor、范围、插件/安装启用、角色可用性、授权代次和本轮执行预算；保留共享用量账与原 pending 审批服务 |
 | `tooling/gates/api/`、`tooling/gates/actions/`、`packages/contracts/src/platform/dom-events.ts` | 实施时随合同刷新快照，动作形状变更升版本；如有新 DOM 事件同批登记。本文不改门禁、阈值或快照来假装能力已存在 |
 
-首次启动和每次接续使用同一顺序：解析可信业务对象及调用上下文 → 绑定节点/代次 → 检查项目/个人范围、安装与角色 → 求交工具/目录/通信授权 → 核对共享预算与当前模型配置 → 在首个 Provider/工具前接好审查与 Run 启动索引 → 派出前复查取消/撤权 → 真实执行 → 返回后 `beforeEffect` 和对象版本复查再提交业务结果。长等待不保留旧的一次性批准作为下一次副作用授权；相同操作的批准复用只按现行审查规则。
+首次启动和每次接续使用同一顺序：解析可信业务对象及调用上下文 → 绑定节点/代次 → 检查项目/个人范围、安装与角色 → 求交工具/目录/通信授权 → 核对本轮执行预算与当前模型配置 → 在首个 Provider/工具前接好审查与 Run 启动索引 → 派出前复查取消/撤权 → 真实执行 → 返回后 `beforeEffect` 和对象版本复查再提交业务结果。长等待不保留旧的一次性批准作为下一次副作用授权；相同操作的批准复用只按现行审查规则。
 
 Molis 公共命令至少覆盖绑定/读图、提案与人工修订、派发/取消、发送/答复、登记/提前结束等待、接续/恢复查询。输入携带预期图版本、节点和原请求键；actor、项目、安装不从模型 JSON 读取。返回图版本、稳定引用、当前拒绝/需核对原因；不返回凭据或原始 Provider 帧。具体 Action 名及版本在 P1 按现有目录冻结并列调用方清单，不承诺改外部 MCP 名字。
 
@@ -295,7 +295,7 @@ Molis 公共命令至少覆盖绑定/读图、提案与人工修订、派发/取
 | --- | --- | --- |
 | Coding | `plans.ts` 的计划内容和确认；`run-inputs.ts` 模型参数；角色选择、隔离工作区授权、Diff/检查点、`report.ts` 与 `round-report.ts` 的报告；结果整合和审查；原验收门 | 计划执行步骤投影为同一 Board 节点，普通分工自动有节点。`routes.ts` 只调用共享派发/等待/接续端口；`yield-wait.ts` 的存储、busy 循环与自动启动退出，展示转读共享视图。角色执行仍用各自授权子根，父只读授权范围的子结果，不自动合并写入 |
 | 个人助理 | Work 的标题、范围、材料、业务目标/验收、对话、归档、Character 选择、结果对象关系；Coding executor 的业务关联；`assistant-wait.ts` 的变化传输 | 每项 Work 绑定常驻 Board；委派/跟进节点都在图上。`AssistantDelegations` 变成业务适配与视图，移除 `#settling`、`owed`、`handed_back_run`、`hand_back_held`、私有 resume 扫描与基于结果 hash 自启链。子 Work 可保留为专业工作内容容器，只记节点引用；父子协作关系从 Board 读 |
-| 共通 | “报告只是候选证据”、现有通知/Inbox入口、共享预算、业务权限与审批 | 交回是否已吸收/要不要自动继续只读 TaskBoard。已有消息/子任务列表是图视图，无第二份负责人/等待/成功状态 |
+| 共通 | “报告只是候选证据”、现有通知/Inbox入口、共享用量统计、业务权限与审批 | 交回是否已吸收/要不要自动继续只读 TaskBoard。已有消息/子任务列表是图视图，无第二份负责人/等待/成功状态 |
 
 退出顺序：先完备共享合同与 SDK → Host 公开端口 → 两条产品线的业务适配和 UI → 在隔离 Home 一次性转成现行数据 → 同一产品切换批次停止并删除旧写入/唤醒路径及旧字段读取 → 联合恢复验收。新旧实现可在未发布的不同工作树开发，不在同一运行中的工作双写、双订阅启动或以旧逻辑兜底。助理/Coding 的旧用例保留用户行为断言，改为驱动生产共享端口；不能删除竞态、重启、取消的断言来变绿。
 
@@ -336,7 +336,7 @@ Coding 步骤板和助理工作/委派视图都读同一图，仍挂在现有工
 
 - 绑定同一 Board/节点、原 Work/Session/Run、任务材料引用及输入回执引用；保留先启动外部工作→做其他事→再挂起的路径。外部启动已产生的 job/command ref 不在登记等待时重新执行。
 - `source_ref` 指向原 owner 的命令/作业/授权文件/进程；检查器用 Host 可解析的稳定标识及版本、经校验的参数与权限范围引用。Agent 可选择已可用检查器或提议脚本，不能把任意 shell 正文直接存进等候参数就获得运行权。
-- 明确 `expected` 的确定性条件和结果映射、all/any 组合、检查间隔与最大退避、单次检查超时、绝对截止时间、错误重试上限、失败/未知处置及接续政策。全部有界；Host 可收紧上限，不能等待无限久。当前助理 15 秒→最多 5 分钟、6 小时上限只是已核实实现，不固化成所有来源的唯一常量；P1 将来源默认值/硬上限放进模块配置并在 UI 回显。
+- 明确 `expected` 的确定性条件和结果映射、all/any 组合、检查间隔与最大退避、单次检查超时、可选的绝对截止时间、错误重试上限、失败/未知处置及接续政策。助理的后台任务每隔 15 秒到 5 分钟检查一次。按 H1，未声明期限的等待可一直持续到条件满足或取消。
 - 检测返回 `pending`（未满足）、`satisfied`（有依据满足）、`failed`（已证实外部任务失败）、`unknown`（无法判定），带检查时间、来源版本/结果引用及有界说明。检查器异常/超时/无效输出属于 `unknown`，另给 checker_error，绝不伪装为外部任务失败或成功。最近观察是“某时检查所得”，不复制原作业状态账；原 stdout、结果和回执仍由原 owner 保存。
 - 保存下一次检查时刻、检查代次和必要的最近观察/引用供恢复及 UI；状态收敛与接续占用仍由 TaskBoard 所有。队列只存 wait ref/版本/检查代次与 due time 这些可重建的投递数据、真实队列执行回执，不复制期望条件或业务结果。
 
@@ -387,7 +387,7 @@ Coding 步骤板和助理工作/委派视图都读同一图，仍挂在现有工
 | `WaitArrangement` + 每条件 `ConditionObservation` | `AgentCollaborationWait`：`wait_id`、`version`、`mode`、`until`、`on_failure`、`deadline_at`、`conditions[]`（`kind`、可定位的 `ref` 与 `label`、`last?: { status, at, note?, checker_error? }`、`next_check_at?`）、`state`、`waited_without_model: boolean`（由 Run 账推出：从 armed 到 started 之间，这个会话没有任何尝试 / Run；不另设 Host 计数器。PA-17 用可计数的 Provider 接缝证明，界面据此回显「等待期间未调用模型」） | Coding 与助理的「在等什么」都读它；`AgentWait` 与 `agent.waits.*.v1` 在 P4 删 |
 | `Continuation` | `AgentContinuationView`：`state`、`auto`、`run_id?`、`reason?: { code, note? }` | 「准备继续 / 已继续 / 被拒原因 / 需核对」只读它 |
 | `conditionCheckers`（注入，`describe` + 每次带 scope 的 `check`） | 不暴露 | Host 检查器登记表（`apps/local-host` 的 Agent Host 装配），每次检查按 scope（板 → 工作 → actor / 项目 / 安装）复核授权，收回了就回 `refused`（界面「需要授权」）：内置 `molis.action-query`（经声明为 `operation: query` 且 `actionEffect: read` 的动作查原作业状态，映射四态，未声明状态 → unknown）、`molis.file-present`（授权根引用 + 相对路径 + 明确谓词，不越界）；后台命令走 SDK 内置 `command` 条件，不用检查器。检查器不得调用模型、AI 动作或模型 CLI：`molis.action-query` 按动作声明的权限判断，判断类（按合同是命令）与声明了 `model:invoke` 的只读查询都拒（统筹 2026-10-16） |
-| `collaborationHost`（注入，`admitDispatch` + `startContinuation`） | 不暴露 | Host 协作口：两个方法按 §4.6.5 同一顺序复核 actor、范围、安装、角色、工具 / 目录、预算、模型、审查接线。`admitDispatch` 在子任务首个模型请求前做，并建共享用量账的预留（不透明引用记在尝试上；结果未知的用量不按零释放）；`startContinuation` 用接续的请求键作开跑幂等键。恢复查 SDK 自己的开跑记录（`findAgentStart`），Host 不另记一份 |
+| `collaborationHost`（注入，`admitDispatch` + `startContinuation`） | 不暴露 | Host 协作口：两个方法按 §4.6.5 同一顺序复核 actor、范围、安装、角色、工具 / 目录、预算、模型、审查接线。`admitDispatch` 在子任务首个模型请求前做；`startContinuation` 用接续的请求键作开跑幂等键。恢复查 SDK 自己的开跑记录（`findAgentStart`），Host 不另记一份 |
 | `boards.attemptOf(run)` | 视图投影用，不另暴露 | 操作卡、待答问题、动作调用编号挂回节点都经它推出（跨线 X2、X3） |
 | 错误码 `TASKBOARD_NOT_BOUND`、`TASKBOARD_STALE_GENERATION`、`TASKBOARD_CONTINUATION_CONFLICT`、`WAIT_ALREADY_ARMED`、`WAIT_CHECKER_UNKNOWN`、`WAIT_CONDITION_INVALID` | `agent.collaboration_not_bound`、`agent.collaboration_stale`、`agent.collaboration_conflict`、`agent.collaboration_wait_armed`、`agent.collaboration_checker_unknown`、`agent.collaboration_condition_invalid`（以主人名开头，W3-02；在 `tooling/gates/error-owners.json` 的 `agent` 名下登记） | 给人的原因文字由 Host 写 |
 
@@ -430,7 +430,7 @@ P1 冻结的是语义（§4.6.9）。这一节写 P3 在 Molis 一侧具体怎�
 | --- | --- | --- |
 | 哪些跑要绑 | 这一跑的工具里有协作工具（上面那几个），或者带确认计划。助理（App 模式、自己的委派工具）、Schedule、创作台的跑照旧不绑 | — |
 | 绑到哪 | 一律绑在这个会话在项目工作板上的那一块（`prologue-collaboration.ts` 的 `sessionBlock`）：项目根 `project` 第一次用到时加上，会话的块 `s-<会话>` 挂在它下面、由这个会话负责。这个会话有一条可以接着做的接续时，用接续的请求键开跑、绑在接续所在的那一步（就是这一块）。确认计划在这一块下面先加一个计划节点 `s-<会话>.p<n>`，步骤挂在计划节点下面，编号带前缀 `s-<会话>.p<n>.`（`prologue-plan-steps.ts`），给 Coding 的视图仍是 `step-N`、`user-N`。步骤不直接挂在这一块下面：交给另一个会话的步骤若与这一块是兄弟，这一块再给那个会话写信时，对方在旁边就有两步（它自己那一块和交来的步骤），P2g 会以「不止一步相邻」拒绝。根、块与计划节点都是宿主的，模型报告它们会被拒绝 | 用户 2026-10-14 选 B（见下面一段），X5 改了；计划不再单开一块板 |
-| 派出复核 | `collaborationHost.admitDispatch`：沿用 `verifySubagentStart` 的角色、目录核对，再跑这一跑的 `beforeDispatch`（授权、安装、停用）。拒绝就带原因码 | 共享用量账的预留这一刀不做，PA-07 的预算一半留到 P4（那里有工作级额度） |
+| 派出复核 | `collaborationHost.admitDispatch`：沿用 `verifySubagentStart` 的角色、目录核对，再跑这一跑的 `beforeDispatch`（授权、安装、停用）。拒绝就带原因码 | 工作累计用量由助理统计 |
 | 接续起跑 | 不给 `startContinuation`。接续满足后停在 `eligible`；Coding 插件看到它，用接续的请求键起跑（`startAgentRun` 的 `agent.idempotencyKey` 填请求键，`collaboration` 填接续所在的那一步）。这一轮走 Coding 自己的 `startRound`，所以照常经过宿主开跑前的全部复核 | §4.6.9 写由协作口起跑。改的理由：Coding 一轮开始时插件还要做自己的账（会话状态、跟随这一跑、委派的接受、标题），宿主替它起跑会漏掉这些；SDK 明确支持「App 看图事件，自己用请求键起」这条路，开跑的唯一入口仍是同一个。助理在 P4 若要宿主直接起跑，再接协作口 |
 | 人排队等另一个会话那一轮 | 宿主在排队会话的那一块上以 app 身份 `arm` 一个等待，条件是同一张板上那一轮的节点（`node`），`onFailure: block`。排进去的那一轮的请求体由 Coding 自己存（`queued:<wait>`），等待上不挂数据（`HeldWait` 没有 `data`）。人不等了、直接开始那一轮（开跑请求带 `queued_work_id`，接过那一项）时，宿主撤掉这条等待（`queueTakenOver`），那边做完不会再起一轮 | — |
 | 等待的读与控制 | 新合同子路径 `services/agent-collaboration`，两个动作和一个等待：<br>• `agent.collaboration.read`（动作）：每个会话一条视图，是它还要紧的最近一条等待（还在等，或接续还没被接上、没被放弃）；<br>• `agent.collaboration.await`（typed，`operation: wait`，在 `agentHostCapabilities.awaitContinuations`：动作不能是等待）：项目里可以接着做或留给人的接续，最多等 25 秒；<br>• `agent.collaboration.control`（动作）：本刀只做 `cancel-wait`、`continue-now`。等待已经结束、它那一步留给人决定时（失败、到期、要核对），`cancel-wait` 把那一步交还（SDK 没有别的出口），视图从此不再列它。<br>旧的 `agent.waits.read/await/resume/cancel` 只有 Coding 在调，同一刀删掉 | §4.6.9 只列了 read / revise / control。`await` 是加的：Coding 要「等到有一条能接着做」而不轮询。`revise`（替换 `step-board.amend`）、`control` 的 `retry` / `resolve-reconciliation` 留到 P4。P1 写过「不新增 typed」：`await` 是 typed，因为动作的 operation 只有 query、command，长等待的先例是 `agent.run.wait`；它顶替旧的四个 typed（`agent.waits.*`），净减 3，旧 id 不留别名（统筹 2026-10-15 同意）。要做成动作，得等动作合同加上 wait 这种 operation |
@@ -551,7 +551,7 @@ P0 文档交付已完成，当前执行 A0。原采用项沿 A0–A5 接续；P1
 | PA-04 | 有根与无根模式均走真实子 Run；无根拒绝文件/命令，角色权限求交 | 真实 Node Host，公开 start/dispatch，检查子 Session 的工具与目录授权 |
 | PA-05 | 父子/兄弟范围内请求答复可用；越图、伪造身份、伪回复、循环等待被拒 | Delivery 原回执、零越权消息/副作用；无环与循环交错用例 |
 | PA-06 | 先派后等、all/any、结果先到、超时/取消均有明确状态 | 内存 Host 状态测试加真实 Node Host 落盘重开；不靠持续轮询才结算 |
-| PA-07 | 首次/子派发/接续都查身份、安装、目录/工具、审查、模型、预算；撤权/取消/额度不足零新派出、零迟到业务写 | Molis 生产端口与替身模型，等待期间改变授权/安装/模型配置；检查持久化与外部副作用 |
+| PA-07 | 首次/子派发/接续都查身份、安装、目录/工具、审查、模型、本轮执行预算；撤权/取消零新派出、零迟到业务写 | Molis 生产端口与替身模型，等待期间改变授权/安装/模型配置；检查持久化与外部副作用 |
 | PA-08 | 两个结果与人工继续并发到达最多一个父 Run；占用后或启动后回写前崩溃可恢复，未知不重派 | SDK 真实磁盘 + Molis 临时 Home，屏障控制交错、进程重开、按同一启动键查询 |
 | PA-09 | Coding 的计划、普通分工、隔离工作区、角色、整合审查都用同图；父核对不等于获准整合 | 真实测试仓库与浏览器：子目录产物、父只读边界、整合批准/拒绝、原步骤定位 |
 | PA-10 | 助理 Work 常驻图，委派/跟进/成果可追溯；App→Coding 仍查目标授权 | 临时 Home 真实业务工具和 Coding 执行器，核对 Work 只存业务事实/节点引用 |
@@ -750,7 +750,7 @@ A2-1 做到的（PA-25 全部，PA-26 与 PA-28 中保存的那一半，用例 `
 | A3 · 后台作业不是子任务（§6.0o 第 1 条） | 作业是根下没人持有的一步；交回等待（`waitForParts`）与 `binding()` 只取会话持有的步骤 | 作业不由哪一轮去做：交回等它，父 Work 就一直交不回；轮站到它上面，轮结束时会把它结束 |
 | 统筹 10-17 · 作业的结束从图上读（§6.0o 第 2 条） | 下一轮的标注材料放上一轮开始之后结束的作业，按步骤的状态和结束时刻读；不另记、不留「已告诉」标记 | 结束步骤的等待不往会话里写字；只有图这一本账，才不会两边对不上 |
 | A3 · 看作业用工作此刻的授权（§6.0o 第 3 条） | 宿主的等待每次看都向跟进它的工作要授权：受众 Agent，减去人关掉的动作；以前用人的客户端 | 没有轮的等待也过同一道检查（S-27）；人的客户端不是这项工作拿到的权限 |
-| A3 · 节奏照旧，连续读不到就停（§6.0o 第 4 条） | 15 秒起翻倍、最长 5 分钟，6 小时期限，由 `follow` 的 `every` 和 `deadline_ms` 给；连续 5 次读不到或被拒，不再跟进 | SDK 默认最长间隔 1 小时；读不到的次数上限是 SDK 的，调不大，不在 Molis 另写一套重试 |
+| A3 · 节奏照旧，连续读不到就停（§6.0o 第 4 条） | 15 秒起翻倍、最长 5 分钟。按 H1（2026-12-10），只有插件声明 `background_job.deadline_ms` 才从开始跟进时计时；省略则等到有结果或人停止跟进，重启后继续查原步骤；连续 5 次读不到或被拒，不再跟进 | SDK 默认最长间隔 1 小时；读不到的次数上限是 SDK 的，调不大，不在 Molis 另写一套重试 |
 | 用户 10-17 · `assistant_jobs` 以后单开一片删（§6.0o 第 5 条） | A3 不写表、不改基线；那一片加 3 号基线，维护和维护八同一次安装里跑：先把还挂在表里作业上、仍是 `running` 的卡片结掉（「升级后不再跟进，请到原处查看」），再删表 | 基线只比 `user_version`，改了表的文字不升版会漂；维护会动真实 Home，用户在统筹的弹窗里选了「以后的一片」 |
 | 统筹审 #675 · 主人说的状态不记（§6.0o 第 6 条） | 去掉 `said` 与 `AssistantBackgroundJob.last_state`；通知、卡片、材料只说完成了还是没完成 | 原来从观察记录的说明里按措辞取状态，和 D2（#592）相反，还会被长度和「，」截断；要显示得有结构化的来源，先报统筹 |
 | 统筹审 #675 · 找跟进作业的工作、不编开始时刻（§6.0o） | 从步骤 id 取 `work_id` 再 `store.get`；没有宿主等待的步骤不是作业，不给 `job` | 只在最近 500 项里找，排在后面的工作会被当成不在、作业以 unchecked 结束；`?? 0` 会写出 1970 年 |

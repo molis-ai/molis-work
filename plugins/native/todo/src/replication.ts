@@ -1,8 +1,6 @@
-import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { syncError } from './sync-errors.js';
-import type { ProjectCopyReference } from "@molis-ai/molis-work-contracts/services/placement";
-import type { PluginSyncCollectionCopy, PluginSyncCollectionDefinition, PluginSyncBusinessDatabase } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
-import { TODO_PLUGIN_ID, TODO_STATUSES, type TodoSource, type TodoLink } from "./contract.js";
+import type { PluginSyncCollectionDefinition, PluginSyncBusinessDatabase } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
+import { TODO_STATUSES } from "./contract.js";
 import { removeTodoOverview, writeTodoOverview } from "./overview.js";
 import { fromRow, isTodoMarks, itemRows } from "./store-support.js";
 import type { PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -33,14 +31,14 @@ const todoTracking: PluginSyncCollectionDefinition["tracking"] = [{table:"todo_i
 export function todoCollection(projectId: string): PluginSyncCollectionDefinition {
  return {
  statusScope: "library",
-  tracking:todoTracking,copy:todoCopy,
+  tracking:todoTracking,
  create(db,context){
   const decode = (key: string): string => {
     let parts: unknown;
     try { parts = JSON.parse(key); } catch { return invalid(); }
     if (!Array.isArray(parts) || parts.length !== 3 || typeof parts[0] !== "string" || parts[1] !== "todo" ||
       typeof parts[2] !== "string" || !parts[2] || parts[2].length > 100) invalid();
-    if (parts[0] !== projectId) throw syncError("scope", "待办同步标识不属于这个位置");
+    if (parts[0] !== projectId) throw syncError("scope", "todo.error.sync_key_scope");
     return parts[2] as string;
   };
   // The overview row is written beside the todo, as the store writes it, so a synced reminder rings here too.
@@ -83,7 +81,7 @@ export function todoCollection(projectId: string): PluginSyncCollectionDefinitio
       const high = db.prepare("SELECT revision FROM todo_editor_versions WHERE id=?").get(id) as { revision: number } | undefined;
       const sourceRevision = Number(wire.item.revision);
       const revision = Math.max(sourceRevision, old?.revision ?? 0, high?.revision ?? 0) + 1;
-      if (!Number.isSafeInteger(revision)) invalid("待办编辑版本超出安全范围");
+      if (!Number.isSafeInteger(revision)) invalid("todo.error.sync_revision_limit");
       // Rebase history with the item: preserve undo eligibility and gaps, while invalidating stale editors.
       const offset = revision - sourceRevision;
       db.prepare("DELETE FROM todo_changes WHERE item_id=?").run(id);
@@ -102,10 +100,10 @@ export function todoCollection(projectId: string): PluginSyncCollectionDefinitio
 function validate(value: unknown, id: string, spaceId: string): { item: Row; changes: Row[]; requests: Row[] } {
   const wire = object(value);
   exact(wire, ["format", "spaceId", "item", "changes", "requests"]);
-  if (wire.format !== 1 || wire.spaceId !== spaceId) invalid("同步空间不匹配", "scope");
+  if (wire.format !== 1 || wire.spaceId !== spaceId) invalid("todo.error.sync_space_mismatch", "scope");
   const item = object(wire.item) as Row;
   exact(item, itemColumns);
-  if (item.id !== id || typeof item.title !== "string" || !item.title.trim() || exceedsCharacters(item.title, 200) ||
+  if (item.id !== id || typeof item.title !== "string" || !item.title.trim() ||
     typeof item.notes !== "string" || !TODO_STATUSES.includes(item.status as typeof TODO_STATUSES[number]) ||
     ![0, 1].includes(item.important as number) || !Number.isSafeInteger(item.revision) ||
     Number(item.revision) < 1 || !stamp(item.created_at) || !stamp(item.updated_at) ||
@@ -113,7 +111,7 @@ function validate(value: unknown, id: string, spaceId: string): { item: Row; cha
     !optionalTime(item.due_time) || !optionalInstant(item.remind_at) ||
     !optionalInstant(item.reminder_acknowledged_at) || !optionalInstant(item.archived_at) ||
     !optionalInstant(item.completed_at) ||
-    (item.other_title !== null && (typeof item.other_title !== "string" || exceedsCharacters(item.other_title, 200)))) invalid();
+    (item.other_title !== null && typeof item.other_title !== "string")) invalid();
   if (item.due_time && !item.due_date) invalid();
   const waiting = item.waiting_json === null ? null : parse(item.waiting_json);
   if (waiting !== null && (!waiting || typeof waiting !== "object" || Array.isArray(waiting))) invalid();
@@ -149,93 +147,6 @@ function validate(value: unknown, id: string, spaceId: string): { item: Row; cha
   return { item, changes, requests };
 }
 
-const todoKind=TODO_PLUGIN_ID+':todo';
-const goalKind='1bb0edb2-133e-4ec8-a8aa-f6461b1ba891:goal';
-const todoKey=(projectId:string,id:string)=>JSON.stringify([projectId,'todo',id]);
-function copyRecord(asset:Parameters<PluginSyncCollectionCopy['validate']>[0],spaceId:string){
-  const [projectId,kind,id]=JSON.parse(asset.key) as [string,string,string];
-  if(!projectId||kind!=='todo'||!id)invalid();
-  return {projectId,id,...validate(asset.value,id,spaceId)};
-}
-function copyLink(value:unknown):TodoLink {
-  if(!plain(value)||typeof value.link_id!=='string'||!plain(value.subject)||
-    typeof value.subject.id!=='string'||typeof value.subject.kind!=='string'||
-    typeof value.title!=='string'||typeof value.added_at!=='string')invalid();
-  let open:TodoLink['open']=null;
-  if(value.open!==null){
-    if(!plain(value.open)||typeof value.open.surface!=='string'||typeof value.open.id!=='string')invalid();
-    open={surface:value.open.surface,id:value.open.id};
-  }
-  const {kind,relation,outcome}=value;
-  if(kind!=='goal'&&kind!=='material'&&kind!=='todo'&&kind!=='outcome'&&kind!=='work')invalid();
-  if(relation!==null&&relation!=='blocked_by'&&relation!=='blocks'&&relation!=='split_from'&&relation!=='merged'&&relation!=='related')invalid();
-  if(outcome!==null&&outcome!=='draft'&&outcome!=='done')invalid();
-  return {link_id:value.link_id,kind,relation,outcome,subject:{id:value.subject.id,kind:value.subject.kind},
-    title:value.title,added_at:value.added_at,open};
-}
-function linkKind(link:TodoLink){
-  if(link.kind==='todo')return todoKind;
-  if(link.kind==='goal')return goalKind;
-  if(link.kind==='material'&&link.subject.kind==='artifact')return 'system.artifacts:artifact';
-  return null;
-}
-
-const todoCopy:PluginSyncCollectionCopy={
-  kind:todoKind,
-  keys(db,projectId){return db.prepare('SELECT id FROM todo_items ORDER BY id').all().map(row=>todoKey(projectId,String(row.id)));},
-  key(reference){if(reference.kind!==todoKind||!reference.projectId)invalid();return todoKey(reference.projectId,reference.id);},
-  validate(asset,context){context.project(copyRecord(asset,context.spaceId).projectId);},
-  references(asset){
-    const scope=object(asset.value).spaceId;
-    if(typeof scope!=='string')return invalid();
-    const {projectId,item}=copyRecord(asset,scope);
-    return (parse(item.links_json) as TodoLink[]).flatMap((link):ProjectCopyReference[]=>{
-      const kind=linkKind(link);
-      return kind?[{kind,projectId,id:link.subject.id}]:[];
-    });
-  },
-  fork(asset,identity){
-    const original=copyRecord(asset,identity.sourceSpaceId);
-    const target=identity.targetProjectId;
-    if(!target||original.projectId!==identity.sourceProjectId)invalid();
-    const id=identity.id(todoKind,original.id);
-    const link=(row:TodoLink):TodoLink=>{
-      const kind=linkKind(row);
-      const subjectId=kind?identity.id(kind,row.subject.id):row.subject.id;
-      return {...row,link_id:identity.id(todoKind+'.link',row.link_id),subject:{...row.subject,id:subjectId},
-        open:kind&&row.open?{...row.open,id:subjectId}:null};
-    };
-    const source=(row:TodoSource):TodoSource=>({...row,source_id:identity.id(todoKind+'.source',row.source_id),subject:null,open:null});
-    const rebase=(state:unknown):unknown=>{
-      if(Array.isArray(state))return state.map(rebase);
-      if(!plain(state))return state;
-      return Object.fromEntries(Object.entries(state).map(([name,value])=>{
-        if(name==='link_added'&&plain(value))return [name,link(copyLink(value))];
-        if(name==='links'&&Array.isArray(value))return [name,value.map(link)];
-        if(name==='sources'&&Array.isArray(value))return [name,value.map(source)];
-        return [name,rebase(value)];
-      }));
-    };
-    const item={...original.item,id,links_json:JSON.stringify((parse(original.item.links_json) as TodoLink[]).map(link)),
-      sources_json:JSON.stringify((parse(original.item.sources_json) as TodoSource[]).map(source))};
-    const changes=original.changes.map(row=>({...row,change_id:identity.id(todoKind+'.change',String(row.change_id)),item_id:id,
-      batch_id:row.batch_id===null?null:identity.id(todoKind+'.batch',String(row.batch_id)),
-      reverted_by:row.reverted_by===null?null:identity.id(todoKind+'.change',String(row.reverted_by)),
-      before_json:row.before_json===null?null:JSON.stringify(rebase(parse(row.before_json))),after_json:JSON.stringify(rebase(parse(row.after_json))),
-    }));
-    return {key:todoKey(target,id),value:{format:1,spaceId:identity.targetSpaceId,item,changes,requests:[]}};
-  },
-  equivalent(left,right){
-    const compare=(value:unknown)=>{
-      const wire=object(value),item=object(wire.item);
-      const columns=Object.keys(item).sort().filter(name=>name!=='revision').map(name=>[name,item[name]]);
-      const changes=(wire.changes as Row[]).map(row=>Object.keys(row).sort().map(name=>[name,name==='revision_after'?Number(row[name])-Number(item.revision):row[name]]));
-      return JSON.stringify({columns,changes,requests:wire.requests});
-    };
-    return compare(left)===compare(right);
-  },
-};
-
 function insert(db: PluginSyncBusinessDatabase, table: string, columns: readonly string[], row: Row): void {
   db.prepare("INSERT INTO " + table + " (" + columns.join(",") + ") VALUES (" + columns.map(() => "?").join(",") + ")")
     .run(...columns.map(column => row[column] as string | number | null));
@@ -263,11 +174,14 @@ function stamp(value: unknown): boolean { return typeof value === "string" && Nu
 function optionalInstant(value: unknown): boolean { return value === null || typeof value === "string" && isTodoInstant(value); }
 function optionalDate(value: unknown): boolean { return value === null || typeof value === "string" && isTodoDate(value); }
 function optionalTime(value: unknown): boolean { return value === null || typeof value === "string" && isTodoTime(value); }
-function invalid(message = "待办同步数据不合法", code: Parameters<typeof syncError>[0] = "invalid"): never {
-  throw syncError(code, message);
+function invalid(reason: Parameters<typeof syncError>[1] = "todo.error.sync_record_invalid", code: Parameters<typeof syncError>[0] = "invalid"): never {
+  throw syncError(code, reason);
 }
 
 export const todoSync: PluginSyncDeclaration = {
   protocol_version: 1,
-  collections: [{ id: "todo_items", title: "待办与修改历史", schema_version: 1, requires: [], tracking: todoTracking }],
+  // R8 owner catalog. The collection declares its keys, conflict rule and supported activation here.
+  collections: [{ id: "todo_items",
+      adapter: { projection: "owner", conflict: "keep-both", location: { surface: "todo", project: true, record: 2 } },
+      title: "待办与修改历史", schema_version: 1, requires: [], tracking: todoTracking }],
 };

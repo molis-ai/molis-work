@@ -22,6 +22,7 @@ export type ComputerControlMode = "idle" | "assistant" | "paused" | "taken-over"
 export type ComputerAppTier = "forbidden" | "look-and-click" | "ask";
 
 export interface ComputerActivity {
+  readonly unchanged_repeats?: number;
   /** What the Assistant is doing, in the person's words (「在「备忘录」点击「新建」」). */
   readonly summary: string;
   /** Where in the target app's window, in points from its top-left corner, for the pointer marker. */
@@ -57,8 +58,8 @@ export interface ComputerState {
   };
   /** The app the Assistant is looking at; null before it chose one. */
   readonly target: ComputerAppView | null;
-  /** Apps the person allowed for the rest of this round (spec D06). */
-  readonly allowed_this_round: readonly string[];
+  /** Ordinary desktop apps permanently allowed by the person in UnifiedPermissionService (Decision 70). */
+  readonly allowed_apps: readonly string[];
   /** The record of the round using the computer. */
   readonly record_id: string | null;
 }

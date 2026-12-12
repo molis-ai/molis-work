@@ -9,6 +9,7 @@ import test from "node:test";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentRecalledMemory } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
 const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
@@ -25,7 +26,7 @@ for (const withMemory of [false, true]) test(`a revoked unaccepted start removes
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
-  const open = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId, appVersion: "1.0.0" }, storageRoot: home,
+  const open = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId, appVersion: "1.0.0" }, storageRoot: home,
     modelConfiguration: async () => ({ protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/chat/completions`,
       model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   let adapter = await open();
@@ -38,8 +39,9 @@ for (const withMemory of [false, true]) test(`a revoked unaccepted start removes
   };
   try {
     const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "coding", actor_id: "person" };
-    const session = await adapter.createSession({ ...owner, workspace: "none", title: "Cancelled preparation" });
-    const memory: AgentRecalledMemory = { consumer: "agent", current_scene: "coding", facts: { plugins: [owner.plugin_id] },
+    const session = await adapter.createSession({ ...owner, workspace: "none", role_id: "reader", title: "Cancelled preparation" });
+    const memory: AgentRecalledMemory = { class_restrictions: { policy_version: 1, taxonomy_version: 1, personal: [], project: [] },
+      consumer: "agent", current_scene: "coding", facts: { plugins: [owner.plugin_id] },
       scopes: [], pinned: [], task: false, skip: true, budget_chars: 1000, budget_tokens: 1000 };
     const request = { ...owner, session, workspace: "none" as const, role_id: "reader", task: "Finish without tools.",
       role: { role_id: "reader", workspace: "none" as const, execution: "read-only" as const,

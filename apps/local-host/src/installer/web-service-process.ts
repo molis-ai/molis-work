@@ -1,9 +1,9 @@
 import { unboundConfirmation, type ConfirmationAuthority } from "./confirmation-authority.js";
 import { installerErrors } from "./errors.js";
+import { LOOPBACK_BIND_HOST } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { HOST_PORT_SPAN } from "../host-endpoint.js";
 
 import { WebServiceEnvironment, commandError, delay, launchAgentProcessId } from "./web-service-platform.js";
-
-const UPGRADE_WAIT_MILLISECONDS = 30 * 60_000;
 
 /** Owns launchctl transitions and process-identity readiness, not install files or confirmation. */
 export class WebServiceProcess {
@@ -49,7 +49,11 @@ export class WebServiceProcess {
       authority.current();
     }
     if (bootstrap.code !== 0) {
-      if (!/already loaded|service already loaded|Input\/output error/i.test(bootstrap.stderr)) throw commandError("启动", bootstrap);
+      // launchctl also reports already-loaded jobs as EIO. Confirm the exact registered target before restarting it.
+      if (!/already loaded|Input\/output error/i.test(bootstrap.stderr)) throw commandError("启动", bootstrap);
+      const status = await this.environment.launchctl(["print", this.environment.serviceTarget()]);
+      authority.current();
+      if (status.code !== 0) throw commandError("启动", bootstrap);
       authority.effect();
       const kickstart = await this.environment.launchctl(["kickstart", "-k", this.environment.serviceTarget()]);
       authority.current();
@@ -64,6 +68,7 @@ export class WebServiceProcess {
     authority.effect();
     const result = await this.environment.launchctl(["bootout", this.environment.serviceTarget()]);
     authority.current();
+    // launchctl bootout shares its failure code with other errors. Only its missing-target response means already stopped.
     if (result.code !== 0 && !/could not find service|no such process/i.test(result.stderr)) {
       throw commandError("停止", result);
     }
@@ -103,8 +108,6 @@ export class WebServiceProcess {
 
   private async waitForReady(authority: ConfirmationAuthority = unboundConfirmation): Promise<void> {
     authority.current();
-    // An upgrade takes as long as the data does (§3.2). While the process says so it uses up no attempts, up to a limit that still ends a stuck one.
-    const upgradeDeadline = Date.now() + UPGRADE_WAIT_MILLISECONDS;
     for (let attempt = 0; attempt < 25; attempt += 1) {
       const status = await this.environment.launchctl(["print", this.environment.serviceTarget()]);
       authority.current();
@@ -116,11 +119,6 @@ export class WebServiceProcess {
         authority.current();
         const stableProcessId = launchAgentProcessId(stableStatus);
         if (stableProcessId != null && await this.environment.healthCheck(stableProcessId)) { authority.current(); return; }
-        authority.current();
-      } else if (processId != null && Date.now() < upgradeDeadline && await this.environment.upgradeCheck(processId)) {
-        authority.current();
-        attempt -= 1;
-        await delay(this.environment.transitionDelayMilliseconds);
         authority.current();
       } else if (attempt < 24) {
         await delay(this.environment.transitionDelayMilliseconds);
@@ -145,6 +143,6 @@ export class WebServiceProcess {
     authority.current();
     if (!await this.environment.portCheck()) return;
     authority.current();
-    throw installerErrors["installer.service.conflict"]("127.0.0.1:4173–4199 均已有进程监听；Molis Work 不会接管或终止现有监听");
+    throw installerErrors["installer.service.conflict"](`${LOOPBACK_BIND_HOST}:${HOST_PORT_SPAN} 均已有进程监听；Molis Work 不会接管或终止现有监听`);
   }
 }

@@ -62,6 +62,9 @@ export const goalEventSystemOperations = [
   "input_acknowledged",
 ] as const;
 export type GoalEventSystemOperation = (typeof goalEventSystemOperations)[number];
+/** Why a completed Goal was opened again: the person continued it, or a later decision of theirs rejected what completed it. */
+export const goalEventReopenCauses = ["resumed", "decision_rejected"] as const;
+export type GoalEventReopenCause = (typeof goalEventReopenCauses)[number];
 
 /**
  * How an AI session says it will treat a note, requirement or decision it read on a Goal. Goals owns this closed set: it is what the
@@ -227,14 +230,25 @@ export interface GoalEventAgreementView {
   version: number;
   outcome: string;
   has_minimum_result_agreement: boolean;
-  missing: string[];
+  /** What the agreement still lacks, by code; the page names each in the reader's language (plugins-10). */
+  missing: GoalAgreementMissingPart[];
   updated_at: string | null;
   updated_by: string | null;
 }
 
+/** What a result agreement can lack: its outcome, or at least one standing requirement. */
+export const goalAgreementMissingParts = ["outcome", "requirement"] as const;
+export type GoalAgreementMissingPart = (typeof goalAgreementMissingParts)[number];
+
+/**
+ * Why a completion did not take effect, by code (`goals.event_closure.*`). `words` is the one piece of author words the reason quotes (a
+ * requirement's statement, an issue's title, a prerequisite Goal's title, a pending question); `missing` names what the agreement lacks.
+ * The sentence is put around them when shown, in the reader's language (plugins-10).
+ */
 export interface GoalEventUnmetReason {
   code: string;
-  message: string;
+  words?: string;
+  missing?: GoalAgreementMissingPart[];
   requirement_id?: string;
   concern_id?: string;
   goal_id?: string;
@@ -374,8 +388,9 @@ export interface SetGoalEventAgreementInput {
   actor_id: string;
   actor_kind?: "user" | "runtime";
   idempotency_key: string;
-  expected_config_version: number;
-  expected_agreement_version: number;
+  /** Optional observation baseline (D6): local saves use last-write-wins and return `previous_agreement` for undo. */
+  expected_config_version?: number;
+  expected_agreement_version?: number;
   outcome?: string;
   cited_decision_id?: string;
   /** Set by Goals' own handler, never by a caller: what a cited decision committed to is checked against it. */
@@ -390,11 +405,17 @@ export interface SubmitGoalEventClosureInput {
   idempotency_key: string;
   kind: GoalEventClosureKind;
   result?: string;
-  reason: string;
-  expected_config_version: number;
-  expected_agreement_version: number;
-  /** Set by Goals' own handler, never by a caller: completion stands only where every requirement is satisfied in it (§10.3). */
+  reason?: string;
+  /** Optional observation baseline (D6): local closures apply against current versions and return `previous_work_status` for undo. */
+  expected_config_version?: number;
+  expected_agreement_version?: number;
+  /** Set by Goals' own handler, never by a caller: the requirements as the platform has them for this call (§10.3). */
   acceptance?: GoalAcceptanceReading;
+  /**
+   * Set by Goals' own handler, never by a caller: the person completes from a trusted entry. Their completion takes effect with what is
+   * still unmet as hints, unless they refused this completion earlier or the project asks for a separate approval.
+   */
+  person_entry?: boolean;
 }
 
 export interface ResumeGoalEventWorkInput {
@@ -403,7 +424,7 @@ export interface ResumeGoalEventWorkInput {
   actor_id: string;
   actor_kind?: "user" | "runtime";
   idempotency_key: string;
-  reason: string;
+  reason?: string;
 }
 
 export interface GoalEventMutationResult {
@@ -415,6 +436,7 @@ export interface GoalEventMutationResult {
 
 export interface GoalEventProgressResult extends GoalEventMutationResult {
   progress_summary: GoalEventProgressSummaryView;
+  previous_cursor?: number;
 }
 
 export interface GoalEventConcernResult extends GoalEventMutationResult {
@@ -431,6 +453,7 @@ export interface GoalEventDecisionResult extends GoalEventMutationResult {
 
 export interface GoalEventAgreementResult extends GoalEventMutationResult {
   agreement: GoalEventAgreementView;
+  previous_agreement?: GoalEventAgreementView;
 }
 
 export interface GoalEventClosureResult {
@@ -440,6 +463,7 @@ export interface GoalEventClosureResult {
   recorded: true;
   completion_applied: boolean;
   work_status: GoalEventWorkStatus;
+  previous_work_status?: GoalEventWorkStatus;
   unmet_reasons: GoalEventUnmetReason[];
   closure: GoalEventClosureView;
 }
@@ -525,6 +549,8 @@ export type GoalEventSystemPayload =
     }
   | {
       operation: "completion_reopened";
+      /** Why: the person continued the completed Goal (`reason` is then their own words), or a later decision of theirs rejected it. */
+      cause: GoalEventReopenCause;
       requirement_ids: string[];
       reason: string;
       previous_work_status: GoalEventWorkStatus;

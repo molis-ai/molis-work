@@ -35,7 +35,7 @@ test(`A4-M core: ${selection_mode} keeps its own candidate association semantics
     meta: { ...original.meta, classification: { scenes: ["coding"], lifecycle: "session" }, session_ref: { kind: "session", id: session.session_id, revision: 1 } } });
   assert.equal((await f.raw().candidates.list(where.scope, where.owner)).some(one => one.candidate_id === candidate.candidate_id), false);
   assert.ok(f.ledger().revisions(formal.memory_id).length);
-  const use = { memory_id: formal.memory_id, receipt_id: "observed-before-forgetting", at: new Date().toISOString(), consumer: "coding" as const,
+  const use = { memory_id: formal.memory_id, receipt_id: "observed-before-forgetting", at: new Date().toISOString(), consumer: "agent" as const,
     title: "Original dispatch", work_id: null, state: "response-observed" as const };
   f.ledger().recordUses([use]);
   const survivor = await service.write(caller("survivor"), { scope: "personal", text: "Unrelated formal survives the exact cleanup", kind: "preference" });
@@ -50,7 +50,7 @@ test(`A4-M core: ${selection_mode} keeps its own candidate association semantics
     assert.equal(f.ledger().candidates(LOCAL_PERSON_ACTOR_ID).some(one => one.candidate_id === candidate.candidate_id), false);
   } else {
     // Public Storage and SDK owners exercise the core. No Session management Action is connected in this segment.
-    const fixed = { selection_mode, ...where, operation_id: who.operation_id, actor_id: who.actor_id,
+    const fixed = { selection_mode, ...where, operation_id: who.operation_id!, actor_id: who.actor_id,
       memories: [{ memory_id: formal.memory_id, version: formal.version }], candidates: [], source_event_ids: [] };
     const accepted = f.ledger().forgetting.accept(fixed);
     await raw.remove({ ...where, memory_id: formal.memory_id, expected_version: formal.version, operation_id: "physical-exact" });
@@ -63,7 +63,7 @@ test(`A4-M core: ${selection_mode} keeps its own candidate association semantics
     f.ledger().recordUses([use]);
     assert.deepEqual(f.ledger().uses({ memory_id: formal.memory_id }), [], "late dispatch evidence cannot restore a selected formal's use row");
     assert.throws(() => f.ledger().savePair(LOCAL_PERSON_ACTOR_ID, pair), { code: "memory.conflict" });
-    const persisted = new DatabaseSync(join(f.home, "memory", "memory.db"), { readOnly: true });
+    const persisted = new DatabaseSync(join(f.home, "home", "home.db"), { readOnly: true });
     try {
       assert.equal(persisted.prepare("SELECT count(*) AS n FROM memory_revisions WHERE memory_id=?").get(formal.memory_id)!.n, 0);
       assert.equal(persisted.prepare("SELECT count(*) AS n FROM memory_uses WHERE memory_id=?").get(formal.memory_id)!.n, 0);
@@ -133,7 +133,7 @@ test("A4-M core: SDK acceptance before ledger settlement cannot first record a r
   await f.raw().remove({ ...where, memory_id: formal.memory_id, expected_version: formal.version, operation_id: "physical-exact" });
   f.ledger().forget(formal.memory_id, accepted.selection_mode);
   assert.throws(() => f.ledger().saveCandidate({ ...pending, version: formal.version, state: "accepted", memory_id: formal.memory_id }), { code: "memory.conflict" });
-  await assert.rejects(service.accept(caller("accept"), suggested.candidate_id));
+  await assert.rejects(service.accept(caller("accept"), suggested.candidate_id), { code: "MEMORY_NOT_ACCEPTED" });
   assert.deepEqual(f.ledger().candidates(LOCAL_PERSON_ACTOR_ID).find(one => one.candidate_id === suggested.candidate_id), pending);
   assert.equal((await f.raw().candidates.list(where.scope, where.owner)).some(one => one.candidate_id === suggested.candidate_id), false);
   assert.equal((await f.raw().list(where.scope, where.owner)).some(one => one.memory_id === formal.memory_id), false);
@@ -156,7 +156,7 @@ test("MEM-40: a v4 delete waiting at beforeEffect refuses v5 without a decision 
   const newer = await f.raw().update({ ...where, memory_id: current.memory_id, expected_version: 4,
     operation_id: "edit-v5", change: { text: "第五版必须保留" } });
   release();
-  await assert.rejects(pending);
+  await assert.rejects(pending, { code: "STORAGE_CONFLICT" });
   assert.equal(newer.version, 5);
   assert.deepEqual(f.ledger().forgetting.read().decisions, []);
   assert.equal(service.sourceAllowed(LOCAL_PERSON_ACTOR_ID, "personal", LOCAL_PERSON_ACTOR_ID, [{ event_id: source.event_id, version: "later" }]), true);
@@ -198,7 +198,7 @@ test("MEM-40: accepted pending cleanup hides formal and candidate bodies from pu
   assert.deepEqual((await service.list(caller("read"), {})).items.map(one => one.memory_id), [survivor.memory!.memory_id]);
   assert.deepEqual(await service.candidates(caller("candidates")), []);
   assert.deepEqual((await service.exportScope(caller("export"), "personal")).entries.map(one => one.text), ["保留的独立规范"]);
-  await assert.rejects(service.history(caller("history"), saved.memory!.memory_id));
+  await assert.rejects(service.history(caller("history"), saved.memory!.memory_id), { code: "memory.not_found" });
   assert.equal(service.sourceAllowed(LOCAL_PERSON_ACTOR_ID, "personal", LOCAL_PERSON_ACTOR_ID, [{ event_id: source.event_id, version: "later" }]), false);
   const fresh = sources.add("fresh", "以后给出的建议请附理由");
   const learning: MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "assistant", current_scene: "assistant",
@@ -208,10 +208,14 @@ test("MEM-40: accepted pending cleanup hides formal and candidate bodies from pu
   assert.equal(prompts.length, 1, "the actual registered extractor receives current context");
   assert.equal(prompts[0]!.includes("独有旧正文甲"), false);
   assert.equal(prompts[0]!.includes("独有待审正文乙"), false);
-  await assert.rejects(service.change(caller("forget"), { ...request, expected_version: request.expected_version + 1 }));
+  // The same operation cannot change its action; the version the page saw is only what it observed (decision 88 / D6), so a retry
+  // carrying another one still finishes the original cleanup.
+  await assert.rejects(service.change(caller("forget"), { ...request, action: "disable" }), { code: "memory.conflict" });
+  await assert.rejects(service.change(caller("forget"), { ...request, memory_id: survivor.memory!.memory_id }), { code: "memory.conflict" });
   assert.equal(fs.readFileSync(join(f.home, "memory-forgetting.json"), "utf8"), accepted);
-  const completed = await service.change(caller("forget"), request);
+  const completed = await service.change(caller("forget"), { ...request, expected_version: request.expected_version + 1 });
   assert.equal(completed.memory, null);
+  assert.deepEqual(await service.change(caller("forget"), request), completed);
   assert.equal((await f.raw().list(where.scope, where.owner)).some(one => one.memory_id === request.memory_id), false);
   assert.equal((await f.raw().candidates.list(where.scope, where.owner)).some(one => one.candidate_id === candidate.candidate_id), false);
   assert.equal(f.ledger().candidates(LOCAL_PERSON_ACTOR_ID).some(one => one.candidate_id === candidate.candidate_id), false);
@@ -252,11 +256,11 @@ test("MEM-40: the same owner observes an actual in-flight Memory write, settles 
     current_scene: "common", purpose: "management" });
   const old = await memory.observeWrites(), run = StatementSync.prototype.run;
   // The SDK prepares its statements when the store opens; the probe sits on the selected row's actual UPSERT run.
-  const atSelectedWrite = (effect: () => void) => t.mock.method(StatementSync.prototype, "run", function(this: StatementSync, ...values: Parameters<typeof run>) {
+  const atSelectedWrite = (effect: () => void) => t.mock.method(StatementSync.prototype, "run", function(this: StatementSync, ...values: unknown[]) {
     if (this.sourceSQL === "INSERT INTO records(kind,id,envelope) VALUES(?,?,?) ON CONFLICT(kind,id) DO UPDATE SET envelope=excluded.envelope"
       && values[0] === "io.molis.work~memories" && values[2] instanceof Uint8Array
       && JSON.parse(Buffer.from(values[2]).toString("utf8")).metadata?.rowId === saved.memory!.memory_id) effect();
-    return run.apply(this, values);
+    return run.apply(this, values as Parameters<typeof run>);
   });
   let during: Promise<unknown> | undefined, visited = 0;
   const fault = atSelectedWrite(() => {
@@ -279,7 +283,7 @@ test("MEM-40: the same owner observes an actual in-flight Memory write, settles 
     throw Object.assign(new Error("actual Memory indexed record write failed"), { code: "EIO" });
   });
   try { await assert.rejects(f.raw().update({ ...where, memory_id: next!.memory_id, expected_version: next!.version,
-    operation_id: "failed-update", change: { text: "不能写入的版本" } })); }
+    operation_id: "failed-update", change: { text: "不能写入的版本" } }), { code: "STORAGE_UNAVAILABLE" }); }
   finally { fail.mock.restore(); }
   assert.equal(failedVisited, 1, "the failure must reach that same selected indexed write, not a different storage boundary");
   assert.throws(beforeFailure, { code: "agent.memory_read_changed" });
@@ -305,12 +309,12 @@ test(`MEM-40: ${stage} keeps the truthful acceptance boundary and the original r
   const abort = new AbortController(), sync = fs.fsyncSync, homeIdentity = fs.lstatSync(f.home), accept = f.ledger().forgetting.accept;
   let reached = false;
   const restore = stage === "cancel-after-decision" ? (() => {
-    const fault = t.mock.method(f.ledger().forgetting, "accept", selection => {
+    const fault = t.mock.method(f.ledger().forgetting, "accept", (selection: Parameters<typeof accept>[0]) => {
       const result = accept(selection); reached = true; abort.abort(new Error("cancelled after durable acceptance")); return result;
     });
     return () => fault.mock.restore();
   })() : (() => {
-    const fault = t.mock.method(fs, "fsyncSync", fd => {
+    const fault = t.mock.method(fs, "fsyncSync", (fd: number) => {
       const identity = fs.fstatSync(fd);
       if (!reached && (stage === "before-decision" ? identity.isFile() : identity.isDirectory() && identity.ino === homeIdentity.ino)) {
         reached = true;
@@ -414,7 +418,7 @@ test(`MEM-40: a ${delivery} duplicate waiting at its final gate cannot write or 
   const deleting = new MemoryService({ ledger: f.ledger(), backend: observeMemoryBackend(f.raw(), bound => ({ ...bound,
     remove: async () => { throw new Error("SDK cleanup has not started"); },
   })) });
-  await assert.rejects(deleting.change(caller("forget"), { action: "remove", memory_id: saved.memory!.memory_id, expected_version: saved.memory!.version }));
+  await assert.rejects(deleting.change(caller("forget"), { action: "remove", memory_id: saved.memory!.memory_id, expected_version: saved.memory!.version }), { code: "memory.unavailable" });
   release();
   const result = await pending;
   const linked = f.ledger().marker(LOCAL_PERSON_ACTOR_ID, `memory-source-links:${saved.memory!.memory_id}`)!.body as { sources: { event_id: string }[] };

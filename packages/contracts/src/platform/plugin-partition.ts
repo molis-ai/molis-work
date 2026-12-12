@@ -1,3 +1,4 @@
+import type { PushLocalRefDeclaration } from "./push-publication.js";
 /**
  * Manifest fields of the unified partitions (specs/unified-partition-plugins §4–§7, batch 106): where the plugin is listed in the market,
  * which other plugins it relies on, the settings that follow the person rather than a partition, and what it can push from the personal
@@ -27,7 +28,6 @@ export interface PluginDependencyDeclaration {
   readonly reason_text?: { readonly key: string };
 }
 /** The most dependencies one plugin declares. */
-export const PLUGIN_DEPENDENCY_LIMIT = 16;
 
 /**
  * The kinds of a person setting (§4.2 第 4 条). Only `preference` may be `portable` and follow the person to their other devices through
@@ -46,8 +46,7 @@ export interface PersonSettingDeclaration {
 export interface PluginPersonSettingsDeclaration {
   readonly keys: readonly PersonSettingDeclaration[];
 }
-export const PERSON_SETTING_LIMITS = Object.freeze({ keys: 64, key: 64, value_bytes: 16 * 1024 });
-export const PERSON_SETTING_KEY_PATTERN = /^[a-z][a-z0-9_.-]{0,63}$/u;
+export const PERSON_SETTING_KEY_PATTERN = /^[a-z][a-z0-9_.-]*$/u;
 
 /**
  * `push` in the Manifest (§7.1): the object kinds this plugin can copy from the personal space into a project, and its two actions.
@@ -64,9 +63,8 @@ export interface PluginPushKindDeclaration {
   /** One of this plugin's actions, declared with `defineObjectPutAction` (input `molis.push.put.input.v1`, `PUSH_PUT_INPUT_TYPE`). */
   readonly put_action: string;
   readonly revision: string;
-  readonly local_refs?: readonly { readonly path: string; readonly on_push: "strip" | "remap" }[];
+  readonly local_refs?: readonly PushLocalRefDeclaration[];
   readonly children?: readonly string[];
 }
-export const PLUGIN_PUSH_LIMITS = Object.freeze({ kinds: 16, local_refs: 32, children: 16 });
 /** A JSON pointer into the exported record: `/field` or `/field/sub`, no escapes. */
-export const PUSH_POINTER_PATTERN = /^(?:\/[a-z][a-z0-9_]{0,63}){1,4}$/u;
+export const PUSH_POINTER_PATTERN = /^(?:\/[a-z][a-z0-9_]*){1,4}$/u;

@@ -116,7 +116,7 @@ export function dialogsClient(host: DialogsHost) {
     if (reason) reason.value = "";
     setText("[data-goal-trash-title]", trashed ? globalThis.t.text("goals.dialogs-client.move-trash") : globalThis.t.text("goals.dialogs-client.restore-goal"));
     setText("[data-goal-trash-description]", trashed
-      ? globalThis.t.text("goals.dialogs-client.confirm-goal-reason-action")
+      ? globalThis.t.text("goals.dialogs-client.confirm-goal-action")
       : globalThis.t.text("goals.dialogs-client.confirm-restoring-goal-everyday-goal-tree"));
     setText("[data-goal-trash-target-title]", goalTitle);
     setText("[data-goal-trash-target-id]", goalId);
@@ -160,13 +160,8 @@ export function dialogsClient(host: DialogsHost) {
 
   const submitGoalTrashForm = async () => {
     if (!trashIntent || !trashForm || !trashError || !trashSubmit || trashPending) return;
+    // The reason is optional (BP goals trash reason optional).
     const reason = String(new FormData(trashForm).get("reason") || "").trim();
-    if (!reason) {
-      trashError.textContent = globalThis.t.text("goals.dialogs-client.give-reason-action");
-      trashError.hidden = false;
-      trashReason()?.focus();
-      return;
-    }
     trashError.hidden = true;
     const intent = { ...trashIntent };
     setTrashPending(true);
@@ -177,7 +172,6 @@ export function dialogsClient(host: DialogsHost) {
         body: {
           trashed: intent.trashed,
           reason,
-          user_confirmed: true,
         },
         fallback: globalThis.t.text("goals.dialogs-client.action-failed"),
       });
@@ -205,14 +199,6 @@ export function dialogsClient(host: DialogsHost) {
   const syncExample = () => {
     if (composeExample) composeExample.hidden = Boolean(titleField()?.value.trim());
   };
-  // An HTML maxlength counts UTF-16 units and stopped a title of two-unit characters at 60 while the route counts 120 characters;
-  // the box is cut here, to whole characters, before the form reads it.
-  const capComposeTitle = () => {
-    const title = titleField();
-    if (!title || title.value.length <= 120) return;
-    const chars = [...title.value];
-    if (chars.length > 120) title.value = chars.slice(0, 120).join("");
-  };
   const prepareCompose = () => {
     if (composeOutcome) {
       composeOutcome.style.height = "";
@@ -220,10 +206,7 @@ export function dialogsClient(host: DialogsHost) {
     }
     syncExample();
   };
-  titleField()?.addEventListener("input", () => {
-    capComposeTitle();
-    syncExample();
-  });
+  titleField()?.addEventListener("input", syncExample);
 
   const readCreateDraft = (): CreateDraft | null => {
     if (!form) return null;

@@ -1,18 +1,20 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import type { TestContext } from "node:test";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { openGoalBrowser } from "./goal-browser.js";
+import { openGoalBrowser, type SharedGoalChrome } from "./goal-browser.js";
 import { issueModel, type IssueModelBehavior } from "./issue-model.js";
 import { CURRENT_WORK, OPEN_DETAILS } from "./assistant-current-work.js";
 
 export type SendBrowser = NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>;
 /** `behavior`: the model's script, kept by reference, so a test may hold later Assistant calls (`behavior.held`) after its setup has run. */
-export async function sendBrowser(t: TestContext, modelAvailable = true, projectPlugins: readonly string[] = ["pages"], behavior: IssueModelBehavior = {}) {
+export async function sendBrowser(t: TestContext, modelAvailable = true, projectPlugins: readonly string[] = ["pages"], behavior: IssueModelBehavior = {}, chrome?: SharedGoalChrome) {
   let model!: Awaited<ReturnType<typeof issueModel>> | null;
   const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, {
     prepareHome: async homeDirectory => { model = modelAvailable ? await issueModel(t, homeDirectory, Object.assign(behavior, { replyText: behavior.replyText ?? "收到本次发送。" })) : null; },
     // Results here are Pages documents; since batch 107 a project shows Pages only when it turned it on (and Todo, since batch 108).
     projectPlugins,
+    ...(chrome ? { chrome } : {}),
   });
   if (!browser) return null;
   await browser.command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 960, deviceScaleFactor: 1, mobile: false }, browser.sessionId);
@@ -24,7 +26,7 @@ export async function sendBrowser(t: TestContext, modelAvailable = true, project
 
 export async function seedWork(browser: SendBrowser, text: string, kind: "project" | "personal" = "project") {
   const route = kind === "project" ? `/projects/${browser.projectId}/api/assistant/send` : "/api/assistant/send";
-  const scope = kind === "project" ? { kind, project_id: browser.projectId } : { kind };
+  const scope = kind === "project" ? browser.projectId : PERSONAL_SPACE_PROJECT_ID;
   const result = await browser.evaluate<AssistantSendResult | { error: string; code: string; details?: { work?: AssistantWorkView["work"] } }>(`fetch(${JSON.stringify(route)}, {
     method: 'POST', headers: molisWorkControlHeaders(), body: JSON.stringify({ text: ${JSON.stringify(text)}, request_id: crypto.randomUUID(), scope: ${JSON.stringify(scope)} })
   }).then(r => r.json())`);
@@ -74,8 +76,8 @@ export async function sendBarrier(browser: SendBrowser, patterns: Array<{ urlPat
   });
   await browser.command("Fetch.enable", { patterns }, browser.sessionId);
   return {
-    next: () => queue.length ? Promise.resolve(queue.shift()!) : new Promise<PausedSend>((resolve, reject) => {
-      const timer = setTimeout(() => { take = undefined; reject(new Error("Expected Assistant HTTP barrier was not reached")); }, 5_000);
+    next: (timeoutMs = 5_000) => queue.length ? Promise.resolve(queue.shift()!) : new Promise<PausedSend>((resolve, reject) => {
+      const timer = setTimeout(() => { take = undefined; reject(new Error("Expected Assistant HTTP barrier was not reached")); }, timeoutMs);
       take = event => { clearTimeout(timer); resolve(event); };
     }),
     release: (paused: PausedSend) => browser.command("Fetch.continueRequest", { requestId: paused.requestId }, browser.sessionId),

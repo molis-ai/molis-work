@@ -6,16 +6,16 @@ import type { PromptOverridesFile } from "@molis-ai/molis-work-contracts/service
 import type { KitCatalog, PluginPackageExport } from "@molis-ai/molis-work-contracts/services/kit";
 import { agentMcpKitEntries, molisWorkHostProjectReference, pluginPackageExport, promptOverrideActions } from "@molis-ai/molis-work-app-local-host";
 import { gatherKit } from "@molis-ai/molis-work-service-kit";
-import { CONTENT_PLUGIN_ID, signedContentPackage } from "./fixtures/content-package.js";
+import { CONTENT_PLUGIN_ID, contentBundle } from "./fixtures/content-package.js";
 import { homeProbe } from "./fixtures/home-runtime.js";
 import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 import { kitHost } from "./fixtures/kit-host.js";
-import { newPublisher } from "./fixtures/code-package.js";
+import { packageAuthor } from "./fixtures/code-package.js";
 
 // S-kit-catalog (specs/capability-pack/contract-design.md §4.11): the AI kit is the person's own; owners' reports are checked and stamped
 // by the gatherer, never believed; listing it connects nothing; export and bringing prompt edits back are the person's, through guarded doors.
 
-const FAKE = defineKitReportAction("fake.kit.report", 1, "假上报者", []);
+const FAKE = defineKitReportAction("fake.kit.report", "假上报者", []);
 const NONE = { tools: [], permissions: [], connector_categories: [] };
 const rejects = (code: string) => (error: unknown) => (error as { code?: string }).code === code;
 const refused = (error: unknown) => typeof (error as { code?: unknown }).code === "string";
@@ -35,7 +35,7 @@ async function withPluginReporter(t: TestContext, answer: () => unknown, audienc
   let calls = 0;
   h.f.host.actionRegistry(reference).registerProvider({ provider: { provider_id: "54e4910b-ad2c-40f7-bd41-ea87351c2ca3", title: "假上报者", kind: "plugin", plugin_id: CONTENT_PLUGIN_ID,
     plugin_install_id: installId, project_id: h.f.project.project_id }, definitions: [definition],
-    handlers: [{ capability_id: definition.capability_id, version: definition.version, handle: async () => { calls++; return answer(); } }] });
+    handlers: [{ capability_id: definition.capability_id, handle: async () => { calls++; return answer(); } }] });
   return { h, installId, calls: () => calls };
 }
 const fakeIssues = (kit: KitCatalog) => kit.issues.filter(row => row.provider_id === "54e4910b-ad2c-40f7-bd41-ea87351c2ca3");
@@ -68,7 +68,7 @@ test("S-kit-catalog 4 CPK-12: a plugin's entry claiming the system or Molis Work
 
 test("S-kit-catalog 5: a plugin cannot report a Skill, a tool or a pack header; the tool stays the Agent Host's one", { timeout: 120_000 }, async t => {
   const tool = { ...prompt("run-command"), kind: "tool", ref: { tool: "run-command" }, tool: { origin: "runtime", writes: true } };
-  const { h, installId } = await withPluginReporter(t, () => ({ entries: [tool], packs: [{ source: { kind: "plugin", plugin_id: CONTENT_PLUGIN_ID, title: "x", version: "1", install_id: installId, publisher_label: "x", trust: "pinned" }, description: "", status: "enabled" }] }));
+  const { h, installId } = await withPluginReporter(t, () => ({ entries: [tool], packs: [{ source: { kind: "plugin", plugin_id: CONTENT_PLUGIN_ID, title: "x", version: "1", install_id: installId, publisher_label: "x" }, description: "", status: "enabled" }] }));
   const kit = await h.kit();
   assert.deepEqual(fakeEntries(kit), []);
   assert.ok(fakeIssues(kit).length >= 1);
@@ -94,16 +94,42 @@ test("S-kit-catalog 8: a plugin's 「去处」 into another plugin, the Host's s
 });
 
 test("S-kit-catalog 13: a plugin reporter that does not answer leaves its own pack unknown with the issue; the others are as they were", { timeout: 120_000 }, async t => {
-  const { h, installId } = await withPluginReporter(t, () => new Promise(resolve => setTimeout(() => resolve({ entries: [] }), 8_000)));
-  const kit = await h.kit(), pack = kit.packs.find(row => row.pack_id === `plugin:${installId}`)!;
+  const { h, installId } = await withPluginReporter(t, () => Promise.reject(new Error("reporter unavailable")));
+  const kit = await h.kit();
+  const pack = kit.packs.find(row => row.pack_id === `plugin:${installId}`)!;
   assert.equal(pack.state.kind, "unknown");
   assert.equal(pack.state.kind === "unknown" && pack.state.issues.some(index => kit.issues[index]!.provider_id === "54e4910b-ad2c-40f7-bd41-ea87351c2ca3"), true);
   assert.notEqual(kit.packs.find(row => row.pack_id === "system:builtin")!.state.kind, "unknown");
+
+  // D8: a slow healthy reporter taking past the former 5s wall-clock limit is not cut off and reports normally.
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const slowArmed = Promise.withResolvers<void>();
+  const slowViews = [view("plugin-install"), { ...view("54e4910b-ad2c-40f7-bd41-ea87351c2ca3"),
+    provider: { provider_id: "54e4910b-ad2c-40f7-bd41-ea87351c2ca3", title: "慢上报者", kind: "plugin", plugin_id: PLUGIN_SOURCE.plugin_id, plugin_install_id: PLUGIN_SOURCE.install_id } } as ActionView];
+  const { version: _v, prompt: _p, ...roleBase } = prompt("slow-ok") as Extract<KitReportedEntry, { kind: "prompt" }>;
+  const slowRole = { ...roleBase, kind: "role", ref: { kind: "plugin", owner_id: PLUGIN_SOURCE.plugin_id, role_id: "slow-role" }, role: { subagent: false, host_tools: [] } } as unknown as KitReportedEntry;
+  const slowClient = {
+    discover: async () => slowViews,
+    invoke: async (_caller: ActionCallContext, ref: { provider_id?: string }) => {
+      if (ref.provider_id === "plugin-install") return { entries: [], packs: [{ source: PLUGIN_SOURCE, description: "", status: "enabled" }] };
+      await new Promise<void>(resolve => { setTimeout(resolve, 10_000); slowArmed.resolve(); });
+      return { entries: [slowRole] };
+    },
+  } as never;
+  const pendingSlow = gatherKit({ actor_id: "web-user", project_id: "p", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, slowClient, {
+    "system:builtin": { name: "Molis Work 自带", description: "内置" },
+    "system:characters": { name: "你的角色", description: "角色" },
+  });
+  await slowArmed.promise;
+  t.mock.timers.tick(10_000);
+  const slowKit = await pendingSlow;
+  assert.deepEqual(slowKit.issues, []);
+  assert.equal(slowKit.entries.some(entry => entry.name === "slow-ok"), true);
 });
 
 // The gatherer alone, over a directory of named system providers, so each one may be made to overstep (§4.11 #7).
-const PLUGIN_SOURCE = { kind: "plugin", plugin_id: "da9ed3d0-5705-43d6-9da9-23e0def9df67", title: "One", version: "1.0.0", install_id: "i1", publisher_label: "One", trust: "pinned" } as const;
-const view = (provider_id: string): ActionView => ({ capability_id: `${provider_id}.kit.report`, version: 1, provider: { provider_id, title: provider_id, kind: "system" },
+const PLUGIN_SOURCE = { kind: "plugin", plugin_id: "da9ed3d0-5705-43d6-9da9-23e0def9df67", title: "One", install_id: "i1", publisher_label: "One" } as const;
+const view = (provider_id: string): ActionView => ({ capability_id: `${provider_id}.kit.report`, provider: { provider_id, title: provider_id, kind: "system" },
   action: { input_type: KIT_REPORT_INPUT_TYPE, output_type: KIT_REPORT_OUTPUT_TYPE }, availability: { available: true } }) as never;
 async function gather(answers: Record<string, KitReport>): Promise<KitCatalog> {
   const all: Record<string, KitReport> = { "plugin-install": { entries: [], packs: [{ source: PLUGIN_SOURCE, description: "", status: "enabled" }] }, ...answers };
@@ -183,15 +209,15 @@ test("S-kit-catalog 10: a plugin's page cannot reach the kit page's routes", { t
 });
 
 test("S-kit-catalog 11: a third party's content package exports exactly as kept, with its own signer", { timeout: 120_000 }, async t => {
-  const h = await kitHost(t), publisher = newPublisher(), bundle = signedContentPackage(publisher);
+  const h = await kitHost(t), publisher = packageAuthor(), bundle = contentBundle(publisher);
   await h.install(bundle);
   const installId = (await h.kit()).packs.find(pack => pack.source?.plugin_id === CONTENT_PLUGIN_ID)!.source!.install_id;
   const file = await h.invoke<PluginPackageExport>(pluginPackageExport, { install_id: installId });
-  assert.equal(file.publisher_key_id, publisher.identity);
+  assert.equal(JSON.parse(file.content).payload.manifest.plugin_uuid, file.plugin_id);
   assert.deepEqual(JSON.parse(file.content), bundle);
 });
 
-test("S-kit-catalog 12: a prompt edits preview is the maker's, in their project, once; a stale row is not applied; a file over the limit is refused", { timeout: 120_000 }, async t => {
+test("S-kit-catalog 12: a prompt edits preview is the maker's, in their project, once; a stale row is not applied; a long file is previewed whole", { timeout: 120_000 }, async t => {
   const h = await kitHost(t);
   const target = (await h.kit()).entries.find(entry => entry.kind === "prompt")!;
   if (target.kind !== "prompt") throw new Error("no prompt");
@@ -208,11 +234,16 @@ test("S-kit-catalog 12: a prompt edits preview is the maker's, in their project,
   // or this person's preview in another project, leaves this one held.
   await h.invoke(promptOverrideActions.preview, { file: fileOf(1, stale.rows[0]!.default_version!) }, { ...h.person, actor_id: "someone-else" });
   const otherProject = h.f.host.actionClient(molisWorkHostProjectReference({ databasePath: h.f.other.database_path, projectId: h.f.other.project_id }));
-  await otherProject.invoke({ ...h.person, project_id: h.f.other.project_id }, { capability_id: promptOverrideActions.preview.capability_id, version: promptOverrideActions.preview.version },
+  await otherProject.invoke({ ...h.person, project_id: h.f.other.project_id }, { capability_id: promptOverrideActions.preview.capability_id },
     { file: fileOf(1, stale.rows[0]!.default_version!) });
   await confirm(h.person);
   await assert.rejects(confirm(h.person), rejects("agent_definitions.overrides_preview_unknown"), "used once");
-  await assert.rejects(h.invoke(promptOverrideActions.preview, { file: fileOf(201) }), rejects("actions.input_invalid"));
+  // No row count is set on a file (decision 88 D8): every row is previewed, and a row's own title comes back whole.
+  const many = fileOf(260), missing = { ...many.overrides[0]!, prompt_id: "not-registered-here", title: "标".repeat(300) };
+  const whole = await h.invoke<{ rows: Array<{ title: string; status: string }> }>(promptOverrideActions.preview, { file: { ...many, overrides: [...many.overrides, missing] } });
+  assert.equal(whole.rows.length, many.overrides.length + 1);
+  assert.equal(whole.rows.at(-1)?.title, missing.title);
+  assert.equal(whole.rows.at(-1)?.status, "prompt_missing");
 });
 
 test("S-content-package: installing a content package changes no prompt's effective body or edit record", { timeout: 120_000 }, async t => {

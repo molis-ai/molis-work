@@ -1,17 +1,18 @@
 import type { InteractionClient, InteractionClientHost } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { AgentSubagentConversation, AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { createAgentSubtaskSource, createSubtaskConversation, createSubtaskQuestions, subscribeSubtask, type SubtaskConversationSource } from "@molis-ai/molis-work-plugin-sdk/subtask-conversation";
+import { createAgentSubtaskSource, createSubtaskConversation, createSubtaskQuestions, type SubtaskConversationSource } from "@molis-ai/molis-work-plugin-sdk/subtask-conversation";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantComposerLabels } from "../assistant-composer-labels.js";
 import { subtaskConversationLabels } from "../subtask-conversation-labels.js";
 import { assistantWorkQuestionDraft, assistantWorkSubtaskSource, type AssistantSubtaskRequest } from "./assistant-work-subtask.js";
 import { pageDraftStore } from "./page-drafts.js";
+import { subscribeShellEvents } from "./shell-event-stream.js";
 import { closeTaskFloatContent, forgetTaskFloatContent, openTaskFloatContent } from "./task-float-content.js";
 
 import { accountTransition } from "./account-transition.js";
 import { installTaskFloatShell } from "./task-float-shell.js";
 import { assistantSubtaskReviews, type AssistantWorkReviewMount, type AssistantSubtaskReviewFactories } from "./assistant-subtask-reviews.js";
-import type { AssistantScope } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 
 interface AssistantTaskOpen { interaction(root: HTMLElement, host: InteractionClientHost): InteractionClient; reviews: AssistantWorkReviewMount; base: string; signal: AbortSignal; focus: HTMLElement | null; work_id: string; parent_run_id?: string; child_id?: string }
 const sdkPath = (target: string) => { const [, work, run, child] = JSON.parse(target) as string[]; return `/works/${encodeURIComponent(work!)}/sdk-subtasks/${encodeURIComponent(run!)}/${encodeURIComponent(child!)}`; };
@@ -48,17 +49,32 @@ export function installAssistantSubtasks(factories: AssistantSubtaskReviewFactor
         return { items: found.candidates.map(item => ({ value: item.kind + " " + item.id, label: item.label, meta: item.plugin_title })) };
       }, ...options }) });
       const work = assistantWorkSubtaskSource(api, drafts, (target, binding, original) => [...questions.remember(target, binding, original.rounds.flatMap(round => round.awaiting_input)), ...reviews.rememberWork(target, binding, original)]);
-      type SdkView = { conversation: AgentSubagentConversation; parent_title: string; scope: AssistantScope; has_reviews: boolean };
+      type SdkView = { conversation: AgentSubagentConversation; parent_title: string; scope: AssistantWork["scope"]; has_reviews: boolean };
       const present = (target: string, { conversation, parent_title, scope, has_reviews }: SdkView) => ({
         conversation, parent: { target: "", title: parent_title },
         get details() { return [...questions.remember(target, JSON.stringify(conversation.child.child_run), conversation.questions), ...reviews.rememberSdk(target, scope, conversation, has_reviews)]; },
       });
+      const subscribeAssistantEvents = async (_target: string, invalidate: () => void, signal: AbortSignal): Promise<() => void> => {
+        if (signal.aborted) throw new DOMException("View closed", "AbortError");
+        let lost = false;
+        const stream = subscribeShellEvents({
+          frame(frame) {
+            if (frame.kind === "reset" || (frame.kind === "platform" && frame.topic === "assistant") || (frame.kind === "attention" && frame.partition_id === null)) {
+              invalidate();
+            }
+          },
+          status(state) {
+            if (state === "lost") lost = true;
+            else if (state === "open" && lost) { lost = false; invalidate(); }
+          },
+        });
+        const stop = () => { signal.removeEventListener("abort", stop); stream.close(); };
+        signal.addEventListener("abort", stop, { once: true });
+        return stop;
+      };
       const sdk = createAgentSubtaskSource({ drafts, labels: assistantComposerLabels(t.text, /Mac/i.test(navigator.platform)), text: say,
         read: async (target, signal) => present(target, await api<SdkView>(sdkPath(target), undefined, signal)),
-        async wait(target, since, signal) {
-          const result = await api<{ version: string } & (SdkView | { conversation?: never })>(sdkPath(target) + "/wait?" + new URLSearchParams(since ? { since } : {}), undefined, signal);
-          return { version: result.version, snapshot: result.conversation ? present(target, result) : undefined };
-        },
+        subscribe: subscribeAssistantEvents,
         command: (target, command, signal) => api<AgentSubagentRequestResult>(sdkPath(target), command, signal),
         check: (target, requestId, signal) => api<AgentSubagentRequestResult>(sdkPath(target) + "/requests/" + encodeURIComponent(requestId), undefined, signal),
       });
@@ -67,8 +83,7 @@ export function installAssistantSubtasks(factories: AssistantSubtaskReviewFactor
         read: (target, signal) => sourceOf(target).read(target, signal), composer: view => sourceOf(view.target).composer(view),
         check: (target, requestId, signal) => sourceOf(target).check(target, requestId, signal),
         act: (view, action, requestId, signal) => sourceOf(view.target).act(view, action, requestId, signal),
-        subscribe: (target, invalidate, signal) => kind(target) === "sdk" ? sdk.subscribe!(target, invalidate, signal) : subscribeSubtask((since, signal) => api<{ version: string }>(
-          "/works/" + encodeURIComponent(JSON.parse(target)[1]) + "/wait?" + new URLSearchParams(since ? { since } : {}), undefined, signal), invalidate, signal),
+        subscribe: subscribeAssistantEvents,
       };
       const leave = () => navigation.close(true);
       const handle = createSubtaskConversation(root, { get labels() { return subtaskConversationLabels(); }, source, mountDetail: (...args) => questions.mount(...args) ?? reviews.mount(...args),

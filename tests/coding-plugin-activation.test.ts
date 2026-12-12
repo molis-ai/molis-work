@@ -49,7 +49,7 @@ function project(directory: string, partition?: PluginManifest) {
     processItems,
     ui: new UiHost(),
     home: home ? { directory: home, completeText: () => undefined, consents: new MemoryPluginConsentLedger(),
-      assertStorageOwner: () => { throw new Error("this platform holds no Home storage owner"); } } : null,
+      assertStorageOwner: () => { throw new Error("this platform holds no Home storage owner"); }, storedServiceAllows: () => undefined } : null,
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
     ...(partition && home && installs ? { installDatabase: installs.db,
       partitionScope: partitionPluginScope(home, DEMO_PROJECT_ID, partition.plugin_uuid, installIdentity(partition)) } : {}),
@@ -84,7 +84,7 @@ test("Coding 起来时 Agent 服务还没接上：它的状态路由按没人提
       const report = await platform.start([{ definition: registerHostCode(createCodingPlugin()) }]);
       assert.deepEqual(report.running, [CODING_PLUGIN_ID]);
       const install = platform.supervisor.installation(CODING_PLUGIN_ID)!;
-      const invokeState = () => platform.router().dispatch({ method: "GET", pathname: `/api/plugins/${CODING_PLUGIN_ID}/state`, actor_id: "tester", query: {}, granted: install.grants });
+      const invokeState = () => platform.router().dispatch({ method: "GET", pathname: `/api/plugins/${CODING_PLUGIN_ID}/state`, actor_id: "tester", query: {}, holds: install.holds });
       // Before the Agent service is attached: the first call, to its runtime directory, is the one that fails, as an action nobody provides.
       // Coding has no `ready` gate of its own to answer first, and the Agent actions initialize themselves when called.
       let agentCalls = 0;
@@ -119,14 +119,16 @@ test("装上即授予：声明了 artifact:write 的插件起来时就持有它�
   try {
     const { store, platform } = project(directory);
     // 随宿主发布的构建（Coding）一律拿到它声明的全部权限（hostBuildGrants）；这里用一个不随宿主发布、同样声明 artifact:write 的插件。
-    const needsWrite = definePlugin({ manifest: { plugin_uuid: "beb15c18-4a1a-40a8-91b3-9a11f660e003", version: "1.0.0", name: "需要写成果",
-      kind: "app", publisher: { publisher_id: "example", signature: "needs-write" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-      permissions: [{ permission: "artifact:write", reason: "发布成果" }], capabilities: { provides: [], consumes: [] },
+    const needsWrite = definePlugin({ manifest: { plugin_uuid: "beb15c18-4a1a-40a8-91b3-9a11f660e003", name: "需要写成果",
+      kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      permissions: [{ permission: "artifact:write", reason: "发布成果" }], capabilities: { provides: [] },
       artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] }, async start() { return { kind: "app" }; } });
     const report = await platform.start([{ definition: needsWrite }]);
     assert.deepEqual(report.failed, []); assert.deepEqual(report.blocked, []);
     assert.deepEqual(report.running, ["beb15c18-4a1a-40a8-91b3-9a11f660e003"], "装上即授予，起得来");
-    assert.deepEqual(platform.supervisor.installation("beb15c18-4a1a-40a8-91b3-9a11f660e003")?.grants, ["artifact:write"], "起来时就持有声明的 artifact:write");
+    const started = platform.runtime.list().find(record => record.plugin_id === "beb15c18-4a1a-40a8-91b3-9a11f660e003");
+    assert.deepEqual(started?.grants, ["artifact:write"], "装上时记下声明的 artifact:write");
+    assert.equal(platform.supervisor.installation("beb15c18-4a1a-40a8-91b3-9a11f660e003")?.holds("artifact:write"), true, "起来时就持有它");
     store.close();
   } finally {
     rmSync(directory, { recursive: true, force: true });

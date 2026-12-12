@@ -11,13 +11,13 @@ import { createContextualJudgmentService } from "@molis-ai/molis-work-app-local-
 const provider = (id: string, title: string, plugin_id = id) => ({ provider_id: id, title, plugin_id }) as ActionView["provider"];
 const todo = provider("e09bb1cc-e709-492a-a1f8-b27ed89514c8", "Todo"), pages = provider("94020ba8-1177-4976-a21a-f2ee58b702e2", "Pages"), shelf = provider("system.shelf", "Shelf");
 const view = (p: ActionView["provider"], capability_id: string, action: Partial<ActionView["action"]> = {}, operation: ActionView["operation"] = "command", available = true): ActionView => ({
-  capability_id, version: 1, provider_id: p.provider_id, operation, provider: p,
+  capability_id, provider_id: p.provider_id, operation, provider: p,
   availability: available ? { available: true } : { available: false, code: "actions.disabled", reason: `${p.title} 已停用` },
   action: { title: capability_id, description: capability_id, kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", scope: "project", audiences: ["user"], permissions: [],
     subject_kinds: [], input_schema: { type: "object", properties: { text: {}, expected_version: {} } }, ...action },
 } as ActionView);
 const intake = (id: string, over: Record<string, unknown> = {}) => ({ intake_id: id, item_kind: `${id}_item`, title: id, verb: `记成${id}`, describe: `${id} 装什么`, examples: ["一句话"], ...over });
-const attach = (id: string, over: Record<string, unknown> = {}) => ({ attach_id: id, item_kind: "pages_document", title: id, verb: `放进${id}`, describe: `${id} 描述`, positions: ["cursor", "end"], ...over });
+const attach = (id: string, over: Partial<NonNullable<ActionView["action"]["attach"]>> = {}): NonNullable<ActionView["action"]["attach"]> => ({ attach_id: id, item_kind: "pages_document", title: id, verb: `放进${id}`, describe: `${id} 描述`, positions: ["cursor", "end"], ...over });
 const directory = (extra: ActionView[] = []): ActionView[] => [
   view(todo, "todo.items.create", { intake: intake("todo"), subject_kinds: ["todo_item"] }),
   view(pages, "pages.create", { intake: intake("page", { effect: "creates" }), subject_kinds: ["pages_document"] }),
@@ -74,15 +74,15 @@ test("W1-05: places narrow where something is offered, for destinations and for 
   assert.deepEqual(titles(contextualCandidates(only(["side", "assistant"]), hand({ place: "side" })), "intake"), ["记成only"]);
   assert.deepEqual(titles(contextualCandidates(only(["main"]), hand({ place: undefined })), "intake"), ["记成only"], "no claim is the work area");
   const fragments = (places?: string[]) => [
-    view(pages, "pages.fragment.offers", { ...defineFragmentOffersAction("pages.fragment.offers", 1, ["shelf_item"], "t", [], [
-      { offer_id: "explain", title: "解释", intent: "understand", apply: "result", hint: "h", action: { capability_id: "pages.ai", version: 1 }, granularities: ["block"], ...(places ? { places } : {}) } as FragmentOfferChoice]).action }, "query"),
+    view(pages, "pages.fragment.offers", { ...defineFragmentOffersAction("pages.fragment.offers", ["shelf_item"], "t", [], [
+      { offer_id: "explain", title: "解释", intent: "understand", apply: "result", hint: "h", action: { capability_id: "pages.ai" }, granularities: ["block"], ...(places ? { places } : {}) } as FragmentOfferChoice]).action }, "query"),
     view(pages, "pages.ai"),
   ];
   assert.deepEqual(titles(contextualCandidates(fragments(), hand())), ["解释"]);
   assert.deepEqual(titles(contextualCandidates(fragments(["main"]), hand({ place: "side" }))), []);
   assert.deepEqual(titles(contextualCandidates(fragments(["main"]), hand({ place: "main" }))), ["解释"]);
-  const offers = (places?: string[]) => [
-    view(todo, "todo.offers", { ...defineSubjectOffersAction("todo.offers", 1, ["todo_item"], "t", [], [{ offer_id: "done", title: "完成", action: { capability_id: "todo.finish", version: 1 }, ...(places ? { places } : {}) }]).action }, "query"),
+  const offers = (places?: ReadonlyArray<NonNullable<SurfaceFocus["place"]>>) => [
+    view(todo, "todo.offers", { ...defineSubjectOffersAction("todo.offers", ["todo_item"], "t", [], [{ offer_id: "done", title: "完成", action: { capability_id: "todo.finish" }, ...(places ? { places } : {}) }]).action }, "query"),
     view(todo, "todo.finish", { subject_kinds: ["todo_item"] }),
   ];
   const object = (place?: SurfaceFocus["place"]) => hand({ granularity: "object", object: { kind: "todo_item", id: "t1" }, ...(place ? { place } : {}) });
@@ -98,8 +98,8 @@ test("W1-05: a disabled provider's destination is unavailable, and an irreversib
 
 test("W1-05: destinations only take recommended slots: never in more, and listed in the plan only when they hold one", () => {
   const many = Array.from({ length: 6 }, (_, index) => view(todo, `todo.make${index}`, { intake: intake(`d${index}`) }));
-  const fragment = (id: string, intent: FragmentOfferChoice["intent"]): FragmentOfferChoice => ({ offer_id: id, title: id, intent, apply: "result", hint: id, action: { capability_id: "pages.ai", version: 1 }, granularities: ["block"] });
-  const offers = [view(pages, "pages.fragment.offers", { ...defineFragmentOffersAction("pages.fragment.offers", 1, ["shelf_item"], "t", [], [fragment("a", "understand"), fragment("b", "question"), fragment("c", "expand"), fragment("d", "organize")]).action }, "query"), view(pages, "pages.ai")];
+  const fragment = (id: string, intent: FragmentOfferChoice["intent"]): FragmentOfferChoice => ({ offer_id: id, title: id, intent, apply: "result", hint: id, action: { capability_id: "pages.ai" }, granularities: ["block"] });
+  const offers = [view(pages, "pages.fragment.offers", { ...defineFragmentOffersAction("pages.fragment.offers", ["shelf_item"], "t", [], [fragment("a", "understand"), fragment("b", "question"), fragment("c", "expand"), fragment("d", "organize")]).action }, "query"), view(pages, "pages.ai")];
   const candidates = contextualCandidates([...offers, ...many], hand());
   const plan = planContextualLayout({ focus: hand(), candidates });
   assert.equal(plan.primary.length, 3);
@@ -113,7 +113,7 @@ test("W1-05: destinations only take recommended slots: never in more, and listed
   assert.equal(plan.emphasis, null);
   // A word is not a passage to put anywhere: with actions of its own, the rules give it no destination.
   const wordChoice = (id: string): FragmentOfferChoice => ({ ...fragment(id, "understand"), granularities: ["word"] });
-  const wordOffers = [view(pages, "pages.fragment.offers", { ...defineFragmentOffersAction("pages.fragment.offers", 1, ["shelf_item"], "t", [], [wordChoice("w1"), wordChoice("w2"), wordChoice("w3")]).action }, "query"), view(pages, "pages.ai")];
+  const wordOffers = [view(pages, "pages.fragment.offers", { ...defineFragmentOffersAction("pages.fragment.offers", ["shelf_item"], "t", [], [wordChoice("w1"), wordChoice("w2"), wordChoice("w3")]).action }, "query"), view(pages, "pages.ai")];
   const word = planContextualLayout({ focus: hand({ granularity: "word" }), candidates: contextualCandidates([...wordOffers, ...many], hand({ granularity: "word" })) });
   assert.equal(word.primary.length, 3);
   assert.equal(word.primary.some(key => word.candidates.find(item => item.key === key)?.origin === "intake"), false, "a word keeps its slots for its own actions");
@@ -125,8 +125,8 @@ test("W1-05: destinations only take recommended slots: never in more, and listed
 });
 
 test("W4-1 §6.1: the rules pick their one destination by directory order alone, and a judgment leaves the rule out", () => {
-  const fragment = (id: string): FragmentOfferChoice => ({ offer_id: id, title: id, intent: "understand", apply: "result", hint: id, action: { capability_id: "pages.ai", version: 1 }, granularities: ["block"] });
-  const offers = [view(pages, "pages.fragment.offers", { ...defineFragmentOffersAction("pages.fragment.offers", 1, ["shelf_item"], "t", [], ["a", "b", "c", "d"].map(fragment)).action }, "query"), view(pages, "pages.ai")];
+  const fragment = (id: string): FragmentOfferChoice => ({ offer_id: id, title: id, intent: "understand", apply: "result", hint: id, action: { capability_id: "pages.ai" }, granularities: ["block"] });
+  const offers = [view(pages, "pages.fragment.offers", { ...defineFragmentOffersAction("pages.fragment.offers", ["shelf_item"], "t", [], ["a", "b", "c", "d"].map(fragment)).action }, "query"), view(pages, "pages.ai")];
   const entries = Array.from({ length: 3 }, (_, index) => view(todo, `notes.make${index}`, { intake: intake(`n${index}`) }));
   const pick = (directory: readonly ActionView[]) => {
     const candidates = contextualCandidates(directory, hand()), plan = planContextualLayout({ focus: hand(), candidates });
@@ -144,8 +144,8 @@ test("W4-1 §6.1: the rules pick their one destination by directory order alone,
 
 /** W4-2 (context-program §21.10, decision D-1): an entry that always needs a card is for the judgment to name, never the rules' pick. */
 const ownFragments = (count: number) => {
-  const fragment = (id: string): FragmentOfferChoice => ({ offer_id: id, title: id, intent: "understand", apply: "result", hint: id, action: { capability_id: "pages.ai", version: 1 }, granularities: ["block"] });
-  return [view(pages, "pages.fragment.offers", { ...defineFragmentOffersAction("pages.fragment.offers", 1, ["shelf_item"], "t", [], ["a", "b", "c", "d"].slice(0, count).map(fragment)).action }, "query"), view(pages, "pages.ai")];
+  const fragment = (id: string): FragmentOfferChoice => ({ offer_id: id, title: id, intent: "understand", apply: "result", hint: id, action: { capability_id: "pages.ai" }, granularities: ["block"] });
+  return [view(pages, "pages.fragment.offers", { ...defineFragmentOffersAction("pages.fragment.offers", ["shelf_item"], "t", [], ["a", "b", "c", "d"].slice(0, count).map(fragment)).action }, "query"), view(pages, "pages.ai")];
 };
 const proposing = view(todo, "goals.tree.submit", { intake: intake("breakdown", { effect: "proposes" }) });
 const batching = view(todo, "notes.extract", { intake: intake("extract", { multiple: true }) });
@@ -194,8 +194,8 @@ test("W4-2-02: when the directory holds only proposal-type and batch entries, th
 /** Five actions on the thing itself under five intents, so each outranks any destination: the destination the rules push has to take the last slot. */
 const spreadFragments = () => {
   const intents = ["understand", "question", "expand", "organize", "rewrite"] as const;
-  const choice = (intent: FragmentOfferChoice["intent"]): FragmentOfferChoice => ({ offer_id: intent, title: intent, intent, apply: "result", hint: intent, action: { capability_id: "pages.ai", version: 1 }, granularities: ["block"] });
-  return [view(pages, "pages.fragment.offers", { ...defineFragmentOffersAction("pages.fragment.offers", 1, ["shelf_item"], "t", [], intents.map(choice)).action }, "query"), view(pages, "pages.ai")];
+  const choice = (intent: FragmentOfferChoice["intent"]): FragmentOfferChoice => ({ offer_id: intent, title: intent, intent, apply: "result", hint: intent, action: { capability_id: "pages.ai" }, granularities: ["block"] });
+  return [view(pages, "pages.fragment.offers", { ...defineFragmentOffersAction("pages.fragment.offers", ["shelf_item"], "t", [], intents.map(choice)).action }, "query"), view(pages, "pages.ai")];
 };
 
 /** W4-2 (context-program §21.10, decision D-4): an entry that always needs a card and has no slot waits under 更多, with or without a judgment. */
@@ -311,15 +311,15 @@ test("W4-2-10: with rules only, the one destination pushed for a passage is anot
 
 test("W1-05: at most eight destinations go to the judgment; the actions on the thing keep the rest of the budget", () => {
   const many = Array.from({ length: 12 }, (_, index) => view(todo, `todo.make${index}`, { intake: intake(`d${index}`) }));
-  const fragment = (id: string): FragmentOfferChoice => ({ offer_id: id, title: id, intent: "question", apply: "result", hint: id, action: { capability_id: "pages.ai", version: 1 }, granularities: ["block"] });
-  const offers = [view(pages, "pages.fragment.offers", { ...defineFragmentOffersAction("pages.fragment.offers", 1, ["shelf_item"], "t", [], ["a", "b", "c"].map(fragment)).action }, "query"), view(pages, "pages.ai")];
+  const fragment = (id: string): FragmentOfferChoice => ({ offer_id: id, title: id, intent: "question", apply: "result", hint: id, action: { capability_id: "pages.ai" }, granularities: ["block"] });
+  const offers = [view(pages, "pages.fragment.offers", { ...defineFragmentOffersAction("pages.fragment.offers", ["shelf_item"], "t", [], ["a", "b", "c"].map(fragment)).action }, "query"), view(pages, "pages.ai")];
   const asked = judgedCandidates(contextualCandidates([...offers, ...many], hand()), hand());
   assert.equal(asked.filter(item => item.origin === "intake").length, MAX_JUDGED_DESTINATIONS);
   assert.equal(asked.filter(item => item.origin !== "intake").length, 3);
   assert.deepEqual(asked.filter(item => item.origin === "intake").map(item => item.offer_id), Array.from({ length: MAX_JUDGED_DESTINATIONS }, (_, index) => `d${index}`), "the first eight, in declared order");
 });
 
-const reader = (p: ActionView["provider"], kind: string, scope: "home" | "project") => view(p, `${p.title.toLowerCase()}.read`, { ...defineSubjectContextAction(`${p.title.toLowerCase()}.read`, 1, kind, "读", [], scope).action }, "query");
+const reader = (p: ActionView["provider"], kind: string, scope: "home" | "project") => view(p, `${p.title.toLowerCase()}.read`, { ...defineSubjectContextAction(`${p.title.toLowerCase()}.read`, kind, "读", [], scope).action }, "query");
 
 test("W1-05: a kind read at Home scope is a person's own space, found from the directory and not from a name", () => {
   const found = privateObjectKinds([reader(shelf, "shelf_item", "home"), reader(pages, "pages_document", "project"), reader(todo, "todo_item", "project")]);
@@ -334,13 +334,13 @@ test("W1-05 AC-P05: what is in a person's own space reaches the judgment as shap
   const text = judgmentState(mine, { personal: true, landing: landing({ surroundings: { heading_path: ["计划"], before: "左边的前文" } }) }).text;
   assert.equal(text.includes("SECRET"), false, text);
   assert.ok(text.includes("【对象】shelf_item · （仅本人可见，不进判断）") && text.includes("【选中内容 1（paragraph）】（仅本人可见，不进判断）"));
-  assert.ok(text.includes("【落点前文】左边的前文"), "the open document on the left is the project's own and is still material");
+  assert.ok(text.includes('【落点前文】"左边的前文"'), "the open document on the left is the project's own and is still material");
   assert.ok(judgmentState(mine).text.includes("SECRET-WORDS"), "and anything else is read as before");
 });
 
 test("W1-05 AC-P05: the service keeps a person's own space out of the model and out of recall, and says so in the receipt", async () => {
-  const dir = [reader(shelf, "shelf_item", "home"), view(shelf, "shelf.fragment.offers", { ...defineFragmentOffersAction("shelf.fragment.offers", 1, ["shelf_item"], "t", [], [
-    { offer_id: "explain", title: "解释", intent: "understand", apply: "result", hint: "h", action: { capability_id: "shelf.ai", version: 1 }, granularities: ["block"] }]).action }, "query"), view(shelf, "shelf.ai")];
+  const dir = [reader(shelf, "shelf_item", "home"), view(shelf, "shelf.fragment.offers", { ...defineFragmentOffersAction("shelf.fragment.offers", ["shelf_item"], "t", [], [
+    { offer_id: "explain", title: "解释", intent: "understand", apply: "result", hint: "h", action: { capability_id: "shelf.ai" }, granularities: ["block"] }]).action }, "query"), view(shelf, "shelf.ai")];
   const states: string[] = []; let recalls = 0;
   const key = contextualCandidates(dir, hand())[0]!.key;
   const service = createContextualJudgmentService<string>({

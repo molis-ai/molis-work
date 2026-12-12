@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { fakeActionClient } from "@molis-ai/molis-work-test-kit";
 import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
@@ -19,7 +20,7 @@ import {
   type BoundActionClient,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { createContextLedger, type ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
+import { createContextLedger, createContextLedgerSchema, type ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
 import { TODO_ACTION_PERMISSIONS, createTodoActionHandlers, todoActions, todoManifest, ownTodoStores } from "@molis-ai/molis-work-plugin-todo";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { PLACEMENT_LEDGER_ACCESS, PlacementService } from "@molis-ai/molis-work-service-placement";
@@ -77,7 +78,7 @@ test("the Host's own MCP server: a Todo failure carries its code line", async t 
   const catalog = await host.configurePersonalPlanning(home, access.withCatalog)({ homeDirectory: home }, current => current);
   const created = await catalog.createProject({ display_name: "待办 MCP", actor_id: "test" });
   // Todo answers in the partitions it is added to (batch 108); a new project starts without it.
-  catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "todo", actor_id: "test" });
+  catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("todo"), actor_id: "test" });
   const project = catalog.getProject(created.project_id);
   const web = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: token });
   let external: LocalMcpServer | undefined;
@@ -92,8 +93,8 @@ test("the Host's own MCP server: a Todo failure carries its code line", async t 
   const origin = `http://127.0.0.1:${address.port}`;
   const grant = await fetch(`${origin}/api/settings/mcp/actions`, { method: "POST", headers: { origin, "content-type": "application/json",
     "x-molis-work-control-token": token, "x-molis-work-idempotency-key": randomUUID() },
-  body: JSON.stringify({ client_id: "runtime:external", project_id: project.project_id, capability_id: todoActions.get.capability_id, version: 1,
-    provider_id: todoManifest.plugin_uuid, enabled: true, expected: { expected_absent: true } }) });
+  // The person turns the client on in the project (batch 113 BLIND-14): a read then passes on the space's default.
+  body: JSON.stringify({ client_id: "runtime:external", project_id: project.project_id, client_switch: true }) });
   assert.equal(grant.status, 200, await grant.clone().text());
   changeMcpClientCredential(home, "runtime:external", "connect");
   external = new LocalMcpServer(withMolisWorkProjectCatalog, "runtime", { projectId: project.project_id, databasePath: project.database_path, webBaseUrl: origin },
@@ -133,6 +134,7 @@ function ledgerDatabase(db: DatabaseSync): ContextLedgerDatabase {
 /** The placement service over a Todo-only action client, with an in-memory ledger. */
 function placementOver(t: { after(fn: () => void): void }, client: ActionClient, language: "zh" | "en" = "zh"): PlacementService {
   const db = new DatabaseSync(":memory:");
+  createContextLedgerSchema(ledgerDatabase(db));
   t.after(() => db.close());
   const titles = new Map<string, string>();
   return new PlacementService({

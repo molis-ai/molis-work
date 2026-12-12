@@ -15,6 +15,7 @@ import { callerPlugin } from "./fixtures/plugin-callers.js";
 // (`reviews.kinds`: git-index, git-operation, git-worktree, git-integration) in the platform's two document shapes; the guarantees below are the same.
 import { gitAuthority, gitIntent, gitWords } from "./fixtures/plugin-operation-intents.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
 const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
@@ -55,7 +56,11 @@ class StoredGitReviewPorts implements GitReviewPorts {
   }
   async saveReconciliation(key: string, value: NonNullable<StoredDecision["reconciliation"]>) {
     const decision = this.decisions.get(key); assert.ok(decision);
-    this.decisions.set(key, { ...decision, reconciliation: value });
+    this.decisions.set(key, { ...decision, reconciliation: value, reconciliation_undone: undefined });
+  }
+  async undoReconciliation(key: string, value: { actor_id: string; at: string }) {
+    const decision = this.decisions.get(key); assert.ok(decision);
+    this.decisions.set(key, { ...decision, reconciliation: undefined, reconciliation_undone: value });
   }
   async readDecision(key: string) {
     this.reads++;
@@ -75,7 +80,7 @@ async function restoredGitDecision(t: import("node:test").TestContext, freeReade
   const sdk: GitReviewPorts["runtime"] = await createRuntime({ app: { appId: "molis.git.receiver", appVersion: "1.0.0" },
     host: createNodeHost({ storageRoot: path.join(root, "sdk") }), preset: "local-agent", posture: { sandbox: "workspace-write" }, rules: [GIT_REVIEW_RULE] });
   runtime = sdk;
-  const ports = new StoredGitReviewPorts(sdk, new AgentReviewQueue());
+  const ports = new StoredGitReviewPorts(sdk, new AgentReviewQueue({ permissions: testPermissionService() }));
   reviews = createPrologueGitReviews(ports);
   const request = await reviews.prepare(gitIntent({ project_id: "board", workspace_id: "workspace", operation_id: "receiver-operation",
     proposal_fingerprint: reviewProposalVersion({ operation: "receiver-operation", before: "before", after: "after" }) }), { authority: held, check: async () => {}, execute: async () => { assert.fail("the restored effect must never execute"); } });
@@ -93,7 +98,7 @@ async function restoredGitDecision(t: import("node:test").TestContext, freeReade
   assert.equal(sdk.effects.get(effect.ref)?.state, "failed");
   assert.equal((await sdk.effects.inspectDispatch(effect.ref)).state, "not-dispatched");
   await reviews.close();
-  ports.queue = new AgentReviewQueue();
+  ports.queue = new AgentReviewQueue({ permissions: testPermissionService() });
   ports.queue.bindDecisionStore(ports.decisionStore);
   if (freeReader) {
     const decisions = ports.decisions;
@@ -118,7 +123,7 @@ test("APR-07/12: unreadable new Git history later absent restores the original o
   assert.equal(receipt.status, "approved"); assert.equal(receipt.source, undefined); assert.equal(receipt.decided_by, "original-reviewer");
   assert.equal(receipt.decision_save_error, undefined); assert.ok(receipt.effect_error); assert.equal(receipt.effect_settled, false);
   assert.equal((await f.ports.queue.decisions(f.request.review_id)).reject.available, false);
-  assert.throws(() => f.ports.queue.consumeApproval(f.request.review_id)); assert.equal(answers.mock.callCount(), 0);
+  assert.throws(() => f.ports.queue.consumeApproval(f.request.review_id), { code: "agent.review_not_approved" }); assert.equal(answers.mock.callCount(), 0);
 });
 
 for (const freeReader of [false, true]) test(`${freeReader ? "R38-GIT-RECEIVER-02" : "R38-GIT-RECEIVER-01"} production Git settlement restores the stored decision with ${freeReader ? "a receiver-free reader" : "a stateful Ports method"}`, async t => {
@@ -153,7 +158,7 @@ async function liveGitDecision(t: import("node:test").TestContext, authorityForR
   const root = await mkdtemp(path.join(tmpdir(), "git-decision-lifecycle-"));
   const sdk: GitReviewPorts["runtime"] = await createRuntime({ app: { appId: "molis.git.lifecycle", appVersion: "1.0.0" },
     host: createNodeHost({ storageRoot: path.join(root, "sdk") }), preset: "local-agent", posture: { sandbox: "workspace-write" }, rules: [GIT_REVIEW_RULE] });
-  const ports = new StoredGitReviewPorts(sdk, new AgentReviewQueue()), reviews = createPrologueGitReviews(ports);
+  const ports = new StoredGitReviewPorts(sdk, new AgentReviewQueue({ permissions: testPermissionService() })), reviews = createPrologueGitReviews(ports);
   t.after(async () => { try { await reviews.close(); await sdk.shutdown(); } finally { ports.queue.close(); await rm(root, { recursive: true, force: true }); } });
   const prepare = (operation_id: string, execute: () => Promise<void> = async () => { assert.fail("unapproved operation ran"); }) =>
     reviews.prepare(gitIntent({ project_id: "board", workspace_id: "workspace", operation_id, proposal_fingerprint: reviewProposalVersion({ workspace: "workspace", operation_id }) }),
@@ -178,7 +183,7 @@ test("APR-13: the original plugin approval can dispatch once after two days", as
 
 for (const reason of ["deactivation", "permission revocation"] as const) test(`S-50/C-09 plugin ${reason} releases its pending SDK effect and the folder without executing it`, async t => {
   const grant = { scopeKey: "partition:board", capability: `review:${held.kind}` } as const;
-  const plugin = callerPlugin("review-lifecycle", "project", { [grant.capability]: true });
+  const plugin = callerPlugin("review-lifecycle", { [grant.capability]: true });
   const runtime = new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS });
   const { install } = runtime.install({ definition: plugin.definition, deployment: "local", grants: plugin.held });
   await runtime.start(install.install_id);
@@ -351,7 +356,7 @@ test("BL-359: closing while a Git decision is saving proves cancellation without
   ports.queue.observeSettlement(review => events.push(review.review_id));
   const request = await prepare("closing-before-dispatch", async () => { executions++; });
   const decision = ports.queue.respond({ review_id: request.review_id, version: request.reference.version, decision: "approve", actor_id: "person" });
-  const rejected = assert.rejects(decision);
+  const rejected = assert.rejects(decision, { message: /决定不会送达/ });
   await saving.promise;
   const closing = reviews.close();
   try { await cancelled.promise; } finally { release.resolve(); }
@@ -456,7 +461,7 @@ test("APR-13: passive Git refresh leaves unknown history readable and cannot tak
   await ports.queue.respond({ review_id: request.review_id, version: request.reference.version, decision: "approve", actor_id: "person" });
   await reviews.close(); ports.queue.close();
   ports.sources.records.clear(); // The older Home has only its original Git decision.
-  ports.queue = new AgentReviewQueue();
+  ports.queue = new AgentReviewQueue({ permissions: testPermissionService() });
   ports.queue.bindDecisionStore(ports.decisionStore);
   const restored = createPrologueGitReviews(ports);
   const release = Promise.withResolvers<void>();
@@ -500,8 +505,8 @@ test("APR-13: passive Git refresh leaves unknown history readable and cannot tak
 });
 
 test("worktree creation with a missing dispatch receipt remains unknown after restart and cannot be retried as an index operation", async () => {
-  const root=await mkdtemp(path.join(tmpdir(),"worktree-uncertain-"));let queue=new AgentReviewQueue(),calls=0;
-  const make=()=>createPrologueNodeAdapter({ boardPermission: sameProjectBoards,app:{appId:"molis.worktree.unknown",appVersion:"1.0.0"},storageRoot:path.join(root,"sdk"),reviewQueue:queue,modelConfiguration:async()=>{throw new Error("no model for directory preparation");}});
+  const root=await mkdtemp(path.join(tmpdir(),"worktree-uncertain-"));let queue=new AgentReviewQueue({ permissions: testPermissionService() }),calls=0;
+  const make=()=>createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,app:{appId:"molis.worktree.unknown",appVersion:"1.0.0"},storageRoot:path.join(root,"sdk"),reviewQueue:queue,modelConfiguration:async()=>{throw new Error("no model for directory preparation");}});
   let adapter=await make();
   const intent=gitIntent({project_id:"b",workspace_id:"w",operation_id:"worktree-unknown",proposal_fingerprint:reviewProposalVersion({directory:root}),kind:"git-worktree",summary:root});
   const execution={authority:heldFor("git-worktree"),check:async()=>{},execute:async()=>{calls++;await writeFile(path.join(root,"created"),"created once");throw Object.assign(new Error("lost receipt"),{code:"EFFECT_RECONCILE_REQUIRED"});}};
@@ -509,20 +514,20 @@ test("worktree creation with a missing dispatch receipt remains unknown after re
     const request=await adapter.pluginOperations!.prepare(intent,execution);
     await queue.respond({review_id:request.review_id, version: request.reference.version,decision:"approve",actor_id:"test"});
     assert.equal(queue.receipt(request.review_id)?.effect_settled,false);assert.ok(queue.receipt(request.review_id)?.effect_uncertain);
-    await adapter.close();queue=new AgentReviewQueue();adapter=await make();await queue.refresh("b");
+    await adapter.close();queue=new AgentReviewQueue({ permissions: testPermissionService() });adapter=await make();await queue.refresh("b");
     assert.equal(queue.get(request.review_id)?.operation?.kind,"git-worktree");assert.ok(queue.receipt(request.review_id)?.effect_uncertain);
     await assert.rejects(adapter.pluginOperations!.prepare({...intent,operation:{...intent.operation,operation_id:"worktree-next"}},execution),/结果未知/);
-    await assert.rejects(queue.respond({review_id:request.review_id, version: request.reference.version,decision:"approve",actor_id:"test"}));
+    await assert.rejects(queue.respond({review_id:request.review_id, version: request.reference.version,decision:"approve",actor_id:"test"}), { code: "agent.review_already_decided" });
     assert.equal(calls,1);assert.equal(await readFile(path.join(root,"created"),"utf8"),"created once");
   } finally {await adapter.close();await rm(root,{recursive:true,force:true});}
 });
 
 test("Git uses the SDK's durable effect receipt and blocks redispatch after an uncertain result across restart", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "git-effect-")), target = path.join(root, "effect-count");
-  let queue: AgentReviewQueue, adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>>, calls = 0;
+  let queue!: AgentReviewQueue, adapter!: Awaited<ReturnType<typeof createPrologueNodeAdapter>>, calls = 0;
   const start = async () => {
-    queue = new AgentReviewQueue();
-    adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "molis.git.test", appVersion: "1.0.0" }, storageRoot: path.join(root, "sdk"), reviewQueue: queue,
+    queue = new AgentReviewQueue({ permissions: testPermissionService() });
+    adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "molis.git.test", appVersion: "1.0.0" }, storageRoot: path.join(root, "sdk"), reviewQueue: queue,
       modelConfiguration: async () => { throw new Error("manual Git operations must not request a model"); } });
   };
   const intent = gitIntent({ project_id: "board", workspace_id: "workspace", operation_id: "operation-uncertain", proposal_fingerprint: reviewProposalVersion({ path: "note", before: "before", after: "after" }) });
@@ -539,7 +544,7 @@ test("Git uses the SDK's durable effect receipt and blocks redispatch after an u
     await adapter.close(); await start(); await queue.refresh("board");
     assert.ok(queue.receipt(request.review_id)?.effect_uncertain);
     await assert.rejects(adapter.pluginOperations!.prepare({ ...intent, operation: { ...intent.operation, operation_id: "second-operation" } }, { authority: held, check: async () => {}, execute: async () => { calls++; } }), /结果未知/);
-    await assert.rejects(queue.respond({ review_id: request.review_id, version: request.reference.version, decision: "approve", actor_id: "tester" }));
+    await assert.rejects(queue.respond({ review_id: request.review_id, version: request.reference.version, decision: "approve", actor_id: "tester" }), { code: "agent.review_already_decided" });
     assert.equal(calls, 1); assert.equal(await readFile(target, "utf8"), "1");
   } finally { await adapter!?.close(); await rm(root, { recursive: true, force: true }); }
 });
@@ -547,8 +552,8 @@ test("Git uses the SDK's durable effect receipt and blocks redispatch after an u
 
 test("integration with an uncertain write retains its original review and blocks replay after restart", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "integration-uncertain-"));
-  let queue = new AgentReviewQueue(), calls = 0;
-  const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "molis.integration.unknown", appVersion: "1.0.0" }, storageRoot: path.join(root, "sdk"), reviewQueue: queue, modelConfiguration: async () => { throw new Error("manual operation"); } });
+  let queue = new AgentReviewQueue({ permissions: testPermissionService() }), calls = 0;
+  const make = () => createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "molis.integration.unknown", appVersion: "1.0.0" }, storageRoot: path.join(root, "sdk"), reviewQueue: queue, modelConfiguration: async () => { throw new Error("manual operation"); } });
   let adapter = await make();
   const base = gitIntent({ project_id: "b", workspace_id: "w", operation_id: "integration-original", proposal_fingerprint: reviewProposalVersion({ root, path: "created", after: "once", base: "base" }), kind: "git-integration",
     files: [{ path: "created", before_text: null, after_text: "once", before_mode: null, after_mode: "100644" }] });
@@ -559,7 +564,7 @@ test("integration with an uncertain write retains its original review and blocks
     const original = await adapter.pluginOperations!.prepare(intent, execution);
     await queue.respond({ review_id: original.review_id, version: original.reference.version, decision: "approve", actor_id: "user" });
     assert.ok(queue.receipt(original.review_id)?.effect_uncertain);
-    await adapter.close(); queue = new AgentReviewQueue(); adapter = await make(); await queue.refresh("b");
+    await adapter.close(); queue = new AgentReviewQueue({ permissions: testPermissionService() }); adapter = await make(); await queue.refresh("b");
     assert.deepEqual(queue.get(original.review_id)?.document, intent.document);
     assert.ok(queue.receipt(original.review_id)?.effect_uncertain);
     await assert.rejects(adapter.pluginOperations!.prepare({ ...intent, operation: { ...intent.operation, operation_id: "integration-retry" } }, execution), /结果未知/);
@@ -570,8 +575,8 @@ test("integration with an uncertain write retains its original review and blocks
 test("after a restart, review refreshes bring earlier Git operations back once and do not reread the whole execution ledger", async () => {
   const fs = (await import("node:fs")).default, { syncBuiltinESMExports } = await import("node:module");
   const root = await mkdtemp(path.join(tmpdir(), "git-refresh-once-"));
-  let queue = new AgentReviewQueue();
-  const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "molis.git.refresh", appVersion: "1.0.0" }, storageRoot: path.join(root, "sdk"), reviewQueue: queue,
+  let queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const make = () => createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "molis.git.refresh", appVersion: "1.0.0" }, storageRoot: path.join(root, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => { throw new Error("manual Git operations must not request a model"); } });
   let adapter = await make();
   const original = fs.readFileSync;
@@ -582,7 +587,7 @@ test("after a restart, review refreshes bring earlier Git operations back once a
         { authority: held, check: async () => {}, execute: async () => {} });
       await queue.respond({ review_id: request.review_id, version: request.reference.version, decision: "approve", actor_id: "tester" });
     }
-    await adapter.close(); queue = new AgentReviewQueue(); adapter = await make();
+    await adapter.close(); queue = new AgentReviewQueue({ permissions: testPermissionService() }); adapter = await make();
     await queue.refresh("board");
     assert.equal(queue.list("board").filter(item => item.operation?.kind === "git-index").length, 3, "the earlier operations are back after the restart");
     let reads = 0;
@@ -596,19 +601,19 @@ test("after a restart, review refreshes bring earlier Git operations back once a
 
 test("BL-360: a real persisted Git wait restored after adapter shutdown offers neither decision and never dispatches", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "git-decisions-restart-"));
-  let queue = new AgentReviewQueue(), executions = 0;
-  const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "molis.git.decisions", appVersion: "1.0.0" }, storageRoot: path.join(root, "sdk"), reviewQueue: queue,
+  let queue = new AgentReviewQueue({ permissions: testPermissionService() }), executions = 0;
+  const make = () => createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "molis.git.decisions", appVersion: "1.0.0" }, storageRoot: path.join(root, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => { throw new Error("this operation needs no model"); } });
   let adapter = await make();
   try {
     const original = await adapter.pluginOperations!.prepare(gitIntent({ project_id: "board", workspace_id: "workspace", operation_id: "waiting-1", proposal_fingerprint: reviewProposalVersion({ path: "note", before: "before", after: "after" }) }), { authority: held, check: async () => {}, execute: async () => { executions++; } });
     assert.equal((await queue.decisions(original.review_id)).approve.available, true);
-    await adapter.close(); queue.close(); queue = new AgentReviewQueue(); adapter = await make(); await queue.refresh("board");
+    await adapter.close(); queue.close(); queue = new AgentReviewQueue({ permissions: testPermissionService() }); adapter = await make(); await queue.refresh("board");
     assert.equal(queue.receipt(original.review_id)?.status, "cancelled");
     const decisions = await queue.decisions(original.review_id);
     assert.equal(decisions.approve.available, false); assert.equal(decisions.reject.available, false);
-    await assert.rejects(queue.respond({ review_id: original.review_id, version: original.reference.version, decision: "reject", actor_id: "person" }));
-    await assert.rejects(queue.respond({ review_id: original.review_id, version: original.reference.version, decision: "approve", actor_id: "person" }));
+    await assert.rejects(queue.respond({ review_id: original.review_id, version: original.reference.version, decision: "reject", actor_id: "person" }), { code: "agent.review_already_decided" });
+    await assert.rejects(queue.respond({ review_id: original.review_id, version: original.reference.version, decision: "approve", actor_id: "person" }), { code: "agent.review_already_decided" });
     assert.equal(executions, 0); assert.equal(queue.receipt(original.review_id)?.decided_by, null);
   } finally { await adapter.close(); queue.close(); await rm(root, { recursive: true, force: true }); }
 });

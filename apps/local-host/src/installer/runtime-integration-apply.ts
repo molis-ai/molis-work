@@ -81,15 +81,18 @@ export async function applyRuntimeIntegration(prepared: PreparedPlan, ports: App
     return integrationResult("removed", plan.runtime_id, plan.plan_id, plan.backup_path, null,
       `${plan.display_name} 的 Molis Work 接入已移除，其他 Runtime 配置保持不变。`);
   } catch (error) {
-    if (withdrawn && !configMutated && !receiptMutated && !credentialChange?.changed) throw error;
+    // Strict C-09 zero-write (User 2026-12-08 A2 ruling): once authority is withdrawn/revoked, perform zero post-revocation disk writes.
+    const stillCurrent = () => { try { current(); return true; } catch { return false; } };
+    if (withdrawn || !stillCurrent()) throw error;
     const configRestored = await (configMutated
-      ? restoreTextSnapshot(configPath, prepared.beforeConfigText, prepared.nextConfigText, configIdentity)
+      ? restoreTextSnapshot(configPath, prepared.beforeConfigText, prepared.nextConfigText, configIdentity, current)
       : textWriteMatches(configPath, prepared.beforeConfigText, originalConfigIdentity)).catch(() => false);
-    const receiptRestored = !receiptMutated || await restoreTextSnapshot(ports.receiptPath, receiptBefore, receiptAfter, receiptAfter === null ? originalReceiptIdentity : receiptIdentity).catch(() => false);
+    if (withdrawn || !stillCurrent()) throw error;
+    const receiptRestored = !receiptMutated || await restoreTextSnapshot(ports.receiptPath, receiptBefore, receiptAfter, receiptAfter === null ? originalReceiptIdentity : receiptIdentity, current).catch(() => false);
+    if (withdrawn || !stillCurrent()) throw error;
     const credentialRestored = credentialChange?.rollback() ?? true;
     const status = configRestored && receiptRestored && credentialRestored ? "rolled_back" : "conflict";
     const message = error instanceof Error ? error.message : String(error);
-    // Withdrawal permits only CAS restoration of this attempt, never a new attempt record.
     current();
     await ports.writeAttempt(plan, status, message);
     return integrationResult(status, plan.runtime_id, plan.plan_id, plan.backup_path, null,

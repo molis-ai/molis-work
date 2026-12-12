@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { AgentReviewQueue, PrologueApprovalBridge, ReviewDecisionStore, reviewDecisionKey, reviewProposalVersion } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentReviewRequest, ReviewDecisionRecord } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const owner = { kind: "agent-review" as const, project_id: "project", plugin_id: "plugin", install_id: "original-install" };
 const request = (id: string, command = "pwd"): AgentReviewRequest => ({
@@ -16,18 +17,18 @@ const gate = () => { let release!: () => void; const promise = new Promise<void>
 test("APR-08: close after SDK acceptance preserves the decision but cannot create a new app allowance", async () => {
   const f = fixture(), accepted = gate(), returnAnswer = gate(); let appGrants = 0;
   const pending = { ref: { kind: "pending" as const, id: "desktop", revision: 1 }, kind: "effect-approval", state: "open" as const,
-    origin: { session: "session", run: "run" }, why: "Click", expiresAtWallMs: Date.now() + 60_000 };
+    origin: { session: "session", run: "run" }, why: "Click" };
   const document = { kind: "tool-operation" as const, tool: "surface-act", summary: "Click", round_allow: { app: "test.application", label: "Test" }, fields: [] };
   const reference = { ...request("prologue:desktop").reference, version: reviewProposalVersion(document) };
   const approval = { beforeEffect: async () => {}, assertCurrent() {} };
   const bridge = new PrologueApprovalBridge({ queue: f.queue, pendings: { read: async () => pending, document: async () => document,
     reference: async () => reference, approvalAuthority: async () => approval, canAnswer: () => true,
     answer: async (_ref, _answer, assertCurrent) => { assertCurrent(); accepted.release(); await returnAnswer.promise; return { authorized: true }; },
-  }, allowAppForRound: async () => { appGrants++; } });
+  }, rememberDesktopApp: async () => { appGrants++; } });
   let closing: Promise<void> | undefined;
   try {
     const review = bridge.mirror({ pending, owner, run: { session_id: "session", run_id: "run" }, kind: "tool-operation", document, reference, approval });
-    const deciding = f.queue.respond({ ...input(review), remember: "app-this-round" });
+    const deciding = f.queue.respond({ ...input(review), remember: "permanent" });
     await accepted.promise; closing = bridge.close(); returnAnswer.release();
     const receipt = await deciding; await closing;
     assert.deepEqual(receipt.source, { kind: "person", actor_id: "person" }); assert.equal(receipt.status, "approved");
@@ -56,7 +57,7 @@ test("APR-07/12: absent source recovery retries only its original history and co
   const receipt = f.queue.receipt(r.review_id)!;
   assert.equal(receipt.status, "approved"); assert.equal(receipt.decided_by, "original-person"); assert.equal(receipt.source, undefined);
   assert.equal(receipt.decision_save_error, undefined); assert.equal(f.answers(), 0);
-  assert.throws(() => f.queue.consumeApproval(r.review_id));
+  assert.throws(() => f.queue.consumeApproval(r.review_id), { code: "agent.review_not_approved" });
 });
 
 test("APR-08: a history placeholder cannot replace a live in-flight decision claim", { timeout: 10_000 }, async t => {
@@ -83,7 +84,7 @@ function fixture() {
     },
     async withControl(control, work) { await control.beforeEffect(); control.assertCurrent(); return work(); },
   });
-  const queue = new AgentReviewQueue({ decisions: store });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: store });
   let answers = 0;
   const admit = (review: AgentReviewRequest, available?: () => Promise<() => boolean>, assertApprovalCurrent?: () => void) => {
     queue.request(review);
@@ -114,7 +115,7 @@ test("APR-07: a stale displayed version cannot write a decision or answer an own
 });
 
 test("APR-14/16: the owner projects the committed decision and its original version, even after restoration", async t => {
-  const f = fixture(), reopened = new AgentReviewQueue({ decisions: f.store });
+  const f = fixture(), reopened = new AgentReviewQueue({ permissions: testPermissionService(), decisions: f.store });
   t.after(() => { f.queue.close(); reopened.close(); });
   const r = request("fixed-review"); f.admit(r);
   assert.equal((await f.queue.readMany([r.review_id]))[0]?.decision, undefined);
@@ -178,7 +179,7 @@ test("APR-07/12: uncertain save blocks both choices; later read restores only th
 });
 
 test("APR-07/12: two queues racing the same CAS produce one source and one answer", async t => {
-  const f = fixture(), other = new AgentReviewQueue({ decisions: f.store }); t.after(() => { f.queue.close(); other.close(); });
+  const f = fixture(), other = new AgentReviewQueue({ permissions: testPermissionService(), decisions: f.store }); t.after(() => { f.queue.close(); other.close(); });
   const r = request("r"); f.admit(r); other.request(r); let otherAnswers = 0;
   other.registerDecisionHandler(r.review_id, async (_decision, commit) => { await commit(); otherAnswers++; return other.receipt(r.review_id)!; });
   const results = await Promise.allSettled([f.queue.respond(input(r, "first")), other.respond(input(r, "second"))]);
@@ -191,7 +192,7 @@ test("APR-07/12: two queues racing the same CAS produce one source and one answe
 
 test("APR-07/12: a person beating a waiting session policy keeps person provenance", async t => {
   const f = fixture(); t.after(() => f.queue.close()); const first = request("first"); f.admit(first);
-  await f.queue.respond({ ...input(first, "rule-setter"), remember: "session" });
+  await f.queue.respond({ ...input(first, "rule-setter"), remember: "permanent" });
   const second = request("second"), entered = gate(), resume = gate(); let reads = 0;
   f.admit(second, async () => { if (++reads === 1) { entered.release(); await resume.promise; } return () => true; });
   await entered.promise;
@@ -203,7 +204,7 @@ test("APR-07/12: a person beating a waiting session policy keeps person provenan
 
 test("APR-07/12: repeated exact commands carry a stable policy reference instead of a person vote", async t => {
   const f = fixture(); t.after(() => f.queue.close()); const first = request("first"); f.admit(first);
-  await f.queue.respond({ ...input(first), remember: "session" });
+  await f.queue.respond({ ...input(first), remember: "permanent" });
   const second = request("second"), third = request("third");
   for (const r of [second, third]) {
     const done = gate(), detach = f.queue.observeSettlement(row => { if (row.review_id === r.review_id) done.release(); });

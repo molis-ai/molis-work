@@ -1,13 +1,20 @@
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ModelRecord } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { KeychainUnavailableError } from "@molis-ai/molis-work-storage";
+import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { ISSUES_PLUGIN_ID, type Issue, type IssueListResult, type IssueNamed } from "@molis-ai/molis-work-plugin-issues";
 
 import { ModelProviderStore, createModelProviderTables, type ModelSecretPort } from "@molis-ai/molis-work-app-local-host";
+import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { issueModel } from "./fixtures/issue-model.js";
 
 /** C6 的存储层：记录进目录库，密钥在服务连接里，记录只带连接的引用。 */
 
@@ -137,11 +144,29 @@ test("不合法的 id、格式和空 Base URL 都被挡住", async () => {
       (error: unknown) => (error instanceof ActionError && ["model_provider.invalid"].includes(error.code)));
     assert.throws(() => item.store.upsert({ ...base, provider_id: "ok", base_url: "   " }),
       (error: unknown) => (error instanceof ActionError && ["model_provider.invalid"].includes(error.code)));
-    const { credential_ref: _, ...withoutKey } = base;
-    assert.throws(() => item.store.upsert({ ...withoutKey, provider_id: "nokey" }),
-      (error: unknown) => (error instanceof ActionError && ["model_provider.invalid"].includes(error.code)) && error.code === "model_provider.invalid", "新供应商必须指向一条连接的密钥");
-    assert.equal(item.store.get("nokey"), null);
     assert.deepEqual(item.store.list(), before);
+    const model_id = "namespace/".repeat(32) + "モデル";
+    const saved = item.store.upsert({ ...base, provider_id: "long-id", models: [{ model_id, enabled: true }] });
+    assert.equal(item.store.get(saved.provider_id)?.models[0]?.model_id, model_id);
+  } finally {
+    item.db.close();
+    await rm(item.directory, { recursive: true, force: true });
+  }
+});
+
+// BLIND-16 / D-30: a provider is kept without a key (the page says it still needs one), and one reached without a key holds none.
+test("BLIND-16 D-30 没有密钥也能保存；免密钥的供应商不留任何密钥引用", async () => {
+  const item = await fixture();
+  try {
+    const base = { display_name: "x", base_url: "http://127.0.0.1:11434/v1", api_format: "openai-chat-completions", models: [{ model_id: "qwen3", enabled: true }] } as const;
+    const pending = item.store.upsert({ ...base, provider_id: "pending" });
+    assert.equal(pending.credential_ref, "");
+    assert.equal(item.store.health().find(entry => entry.provider_id === "pending")?.status, "needs-credential");
+    assert.equal(pending.prompt_cache, "best-effort", "D-53：没选就是上游默认的尽力缓存");
+    const local = item.store.upsert({ ...base, provider_id: "ollama", auth_mode: "none", credential_ref: REF });
+    assert.equal(local.auth_mode, "none");
+    assert.equal(local.credential_ref, "", "免密钥的供应商不保存递来的密钥引用");
+    assert.equal(item.store.resolveConfiguration({ provider_id: "ollama" })?.api_key, "");
   } finally {
     item.db.close();
     await rm(item.directory, { recursive: true, force: true });
@@ -222,5 +247,156 @@ test("密钥库不可访问时保留供应商并明确不可用；移除供应�
     assert.equal(stopped.get("locked")?.credential_ref, REF);
     assert.equal(unavailable.remove("locked"), true, "密钥属于连接，移除供应商不用解锁密钥库");
     assert.equal(item.store.get("locked"), null);
+  } finally { item.db.close(); await rm(item.directory, { recursive: true, force: true }); }
+});
+
+test("SLIM-11: ModelProviderStore unifies openai-images, gemini-images, typesafe, and keyless local providers without exposing secrets", async () => {
+  const item = await fixture();
+  try {
+    const imageRef = "connector-connection:image-1:token";
+    const tsRef = "connector-connection:typesafe-1:token";
+    item.secrets.entries.set(imageRef, "sk-image-secret-value");
+    item.secrets.entries.set(tsRef, "sk-typesafe-secret-value");
+
+    const openaiImg = item.store.upsert({
+      provider_id: "img-openai",
+      display_name: "OpenAI Images",
+      base_url: "https://api.openai.com/v1",
+      api_format: "openai-images",
+      credential_ref: imageRef,
+      models: [{ model_id: "gpt-image-1", enabled: true }],
+    });
+    const geminiImg = item.store.upsert({
+      provider_id: "img-gemini",
+      display_name: "Gemini Images",
+      base_url: "https://generativelanguage.googleapis.com/v1beta",
+      api_format: "gemini-images",
+      credential_ref: imageRef,
+      models: [{ model_id: "imagen-3.0-generate-002", enabled: true }],
+    });
+    const typesafe = item.store.upsert({
+      provider_id: "judgment-typesafe",
+      display_name: "TypeSafe Judgment",
+      base_url: "https://api.typesafe.example/v1",
+      api_format: "typesafe",
+      credential_ref: tsRef,
+      models: [{ model_id: "typesafe-judge", enabled: true }],
+    });
+    const localOllama = item.store.upsert({
+      provider_id: "local-ollama",
+      display_name: "Local Ollama",
+      base_url: "http://127.0.0.1:11434/v1",
+      api_format: "openai-chat-completions",
+      auth_mode: "none",
+      models: [{ model_id: "llama3.2", enabled: true }],
+    });
+
+    assert.equal(openaiImg.api_format, "openai-images");
+    assert.equal(geminiImg.api_format, "gemini-images");
+    assert.equal(typesafe.api_format, "typesafe");
+    assert.equal(localOllama.auth_mode, "none");
+    assert.equal(localOllama.credential_ref, "");
+
+    const all = item.store.list();
+    assert.deepEqual(all.map(row => row.provider_id).sort(), ["img-gemini", "img-openai", "judgment-typesafe", "local-ollama"]);
+    const health = item.store.health();
+    assert.ok(health.every(row => row.status === "ready"), JSON.stringify(health));
+    const serialized = JSON.stringify([all, health]);
+    assert.equal(serialized.includes("sk-image-secret-value"), false, "C-02: image secret must not appear in store records or health");
+    assert.equal(serialized.includes("sk-typesafe-secret-value"), false, "C-02: typesafe secret must not appear in store records or health");
+  } finally { item.db.close(); await rm(item.directory, { recursive: true, force: true }); }
+});
+
+// Minimal valid 1x1 PNG data URL accepted by Issue image validation and vision intake.
+const TINY_PNG_DATA_URL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+test("SYS-12 ISSUE-54 /api/settings/models preserves all three image-capability states and Issue uses the saved declaration", { timeout: 60_000 }, async t => {
+  const home = await realpath(await mkdtemp(join(tmpdir(), "model-vision-")));
+  const { requests, namings } = await issueModel(t, home);
+  let baseUrl = "";
+  await withMolisWorkProjectCatalog({ homeDirectory: home }, catalog => {
+    const provider = catalog.models.get("issue-fixture")!;
+    baseUrl = provider.base_url;
+    catalog.models.upsert({ ...provider, models: provider.models.map(({ vision: _vision, ...model }) => model) });
+  });
+  const f = await serveHomeRuntime(t, { homeDirectory: home, completeText: undefined });
+  await f.personal([builtinPluginUuid("issues")]);
+  const issuesApi = `/projects/${PERSONAL_SPACE_PROJECT_ID}/api/plugins/${ISSUES_PLUGIN_ID}`;
+
+  // Decision 51 ③: only "cannot read images" holds the screenshot back; unmarked sends it and tells the model to say so if it cannot see.
+  const states = ["", "false", "true", ""] as const;
+  let issues = 0;
+  for (const [index, value] of states.entries()) {
+    const last = index === states.length - 1;
+    const modelPayload: Record<string, unknown> = {
+      model_id: "fixture",
+      enabled: true,
+      ...(value === "" ? {} : { vision: value === "true" }),
+    };
+    const save = await f.request("/api/settings/models/issue-fixture", {
+      method: "POST",
+      body: {
+        display_name: index === 0 ? "只修改供应商名称" : "Issue 本机测试",
+        base_url: baseUrl,
+        api_format: "anthropic-messages",
+        enabled: true,
+        models: [modelPayload],
+      },
+    });
+    assert.equal(save.status, 200, await save.clone().text());
+    const saved = await (await f.request("/api/settings/models")).json() as { providers: Array<{ provider_id: string; models: ModelRecord[] }> };
+    const model = saved.providers.find(p => p.provider_id === "issue-fixture")!.models[0]!;
+    assert.equal(model.vision, value === "" ? undefined : value === "true");
+    assert.equal(Object.hasOwn(model, "vision"), value !== "", "saving an unrelated field must not turn an absent declaration into false");
+    if (last) break; // The last change clears a previously saved true declaration.
+
+    const draftId = randomUUID();
+    const prep = await f.request(`${issuesApi}/prepare`, {
+      method: "POST",
+      body: { draft_id: draftId, description: "", images: [{ name: "shot.png", data_url: TINY_PNG_DATA_URL }] },
+    });
+    assert.equal(prep.status, 200, await prep.clone().text());
+    const previousCalls = requests.length, previousNamings = namings.length;
+    const namedResp = await f.request(`${issuesApi}/name-draft`, { method: "POST", body: { draft_id: draftId } });
+    assert.equal(namedResp.status, 200, await namedResp.clone().text());
+    const named = await namedResp.json() as IssueNamed;
+
+    if (value !== "false") {
+      assert.equal(named.status, "saved");
+      issues++;
+      assert.equal(namings.length, previousNamings + 1);
+      assert.match(namings.at(-1)!, /"type":"image"/u, "the screenshot goes with the naming call unless the model is marked as not reading images");
+      assert.equal(namings.at(-1)!.includes("看不到图片内容就直接说看不到"), value === "", "only an unmarked model is told to say when it cannot see");
+      const list = await (await f.request(`${issuesApi}/list`)).json() as IssueListResult;
+      assert.equal(list.items.length, issues);
+      const read = await (await f.request(`${issuesApi}/read?id=${encodeURIComponent(named.issue.id)}`)).json() as Issue;
+      assert.equal(read.images.length, 1);
+    } else {
+      assert.equal(named.status, "needs_input");
+      assert.match(named.question, /截图没有发给模型/u);
+      assert.equal(namings.length, previousNamings, "model is not asked when marked vision:false with image-only input");
+      assert.equal(requests.length, previousCalls);
+      const list = await (await f.request(`${issuesApi}/list`)).json() as IssueListResult;
+      assert.equal(list.items.length, issues, "nothing is saved when screenshot cannot be sent");
+      const cancelled = await f.request(`${issuesApi}/cancel-capture`, { method: "POST", body: { draft_id: draftId } });
+      assert.equal(cancelled.status, 200);
+      assert.deepEqual(await cancelled.json(), { saved_id: null });
+    }
+  }
+});
+
+test("manual provider setup preserves every enabled model and its complete ID", async () => {
+  const item = await fixture();
+  try {
+    const models = Array.from({ length: 201 }, (_, i) => ({ model_id: "model-" + i, enabled: true }));
+    models[200]!.model_id = "extended/".repeat(25) + "tail";
+    const provider = { provider_id: "many", display_name: "Many", base_url: "https://models.example", api_format: "openai-chat-completions", auth_mode: "none", models } as const;
+    item.store.upsert(provider);
+    assert.deepEqual(item.store.get("many")?.models, models);
+    assert.equal(item.store.resolveConfiguration({ provider_id: "many", model_id: models[200]!.model_id })?.model.model_id, models[200]!.model_id);
+    for (const invalid of [" ", models[200]!.model_id]) {
+      assert.throws(() => item.store.upsert({ ...provider, models: [...models, { model_id: invalid, enabled: true }] }), { code: "model_provider.invalid" });
+      assert.deepEqual(item.store.get("many")?.models, models);
+    }
   } finally { item.db.close(); await rm(item.directory, { recursive: true, force: true }); }
 });

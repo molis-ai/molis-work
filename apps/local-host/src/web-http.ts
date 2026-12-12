@@ -1,3 +1,4 @@
+import { LOCAL_JSON_CONTROL_BYTES } from "./native-plugin-http.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { boundWebRequestAuthenticated, webRequestAuthenticated, webBrowserReadAuthenticated, handleWebSessionHttp, renewWebSession } from "./web-sessions.js";
 import { currentCallId } from "@molis-ai/molis-work-kernel";
@@ -70,7 +71,7 @@ export function requestAbortSignal(
   };
 }
 
-function writeLocalJson(response: ServerResponse, status: number, value: unknown): void {
+export function writeLocalJson(response: ServerResponse, status: number, value: unknown): void {
   if (response.headersSent) return;
   if (response.destroyed) {
     response.statusCode = status;
@@ -146,18 +147,13 @@ export function sendUnhandledWebError(response: ServerResponse, error: unknown, 
   sendLocalWebJson(response, answer.status, { ...answer.body, diagnostic_id: currentCallId() });
 }
 
+/** R8 / L5-14: bound the local replay cache while keeping every in-flight mutation. */
+const MAX_MUTATION_KEYS = 4096;
+
 export type LocalMutationState = "in_flight" | "complete";
 
 const pendingMutationFinalizers = new WeakMap<Map<string, LocalMutationState>, WeakMap<ServerResponse, () => void>>();
 const failedMutationResponses = new WeakSet<ServerResponse>();
-
-// A successful POST can commit local bookkeeping without changing any portable content.
-// This hint is set by the route owner, never by an incoming header or request body.
-const unchangedSyncResponses = new WeakSet<ServerResponse>();
-export function markSyncUnchanged(response: ServerResponse): void { unchangedSyncResponses.add(response); }
-export function shouldNotifySync(response: ServerResponse): boolean {
-  return response.statusCode >= 200 && response.statusCode < 300 && !unchangedSyncResponses.has(response);
-}
 
 /** Marks a response whose HTTP status is 2xx (such as an NDJSON stream) as failed so its one-time mutation key is released for retry. */
 export function markMutationResponseFailed(response: ServerResponse): void {
@@ -335,9 +331,9 @@ export function authorizeLocalWebRequest(
     mapFinalizers.delete(response);
     if (!abandoned && !failedMutationResponses.has(response) && (response.headersSent || response.writableEnded) && response.statusCode >= 200 && response.statusCode < 400) {
       mutationKeys.set(idempotencyKey, "complete");
-      if (mutationKeys.size > 4096) {
+      if (mutationKeys.size > MAX_MUTATION_KEYS) {
         for (const [key, state] of mutationKeys) {
-          if (mutationKeys.size <= 4096) break;
+          if (mutationKeys.size <= MAX_MUTATION_KEYS) break;
           if (state === "complete") mutationKeys.delete(key);
         }
       }
@@ -371,27 +367,30 @@ export function redirectProjectShellEvents(request: IncomingMessage, response: S
   response.end();
 }
 
-export const LOCAL_WEB_BODY_BYTES = 256_000;
-
 /**
  * A platform route's JSON body: an object, or `{}` when empty. Anything else (`null`, an array, a number, a string) is an input error,
  * refused like JSON that does not parse, before the route's handler reads a field of it.
  */
-export async function readLocalWebBody(request: IncomingMessage, maximumBytes = LOCAL_WEB_BODY_BYTES): Promise<Record<string, unknown>> {
+export async function readLocalWebBody(request: IncomingMessage, maximumBytes = LOCAL_JSON_CONTROL_BYTES): Promise<Record<string, unknown>> {
   const body = await readLocalWebJson(request, maximumBytes);
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new ActionError("actions.input_invalid", "请求内容必须是 JSON 对象", { kind: "invalid" });
   return body as Record<string, unknown>;
 }
 
 /** Any JSON value as it was sent (`{}` when empty), bounded in UTF-8 bytes. A plugin route's input is the plugin's to check, whatever its shape. */
-export function readLocalWebJson(request: IncomingMessage, maximumBytes = LOCAL_WEB_BODY_BYTES): Promise<unknown> {
+export function readLocalWebJson(request: IncomingMessage, maximumBytes = LOCAL_JSON_CONTROL_BYTES): Promise<unknown> {
   return new Promise((resolve, reject) => {
     let body = "", bytes = 0, rejected = false;
     request.setEncoding("utf8");
     request.on("data", (chunk) => {
       if (rejected) return;
       bytes += Buffer.byteLength(chunk, "utf8");
-      if (bytes > maximumBytes) { rejected = true; body = ""; reject(new ActionError("actions.input_too_large", "请求内容过大", { kind: "too_large" })); return; }
+      if (bytes > maximumBytes) {
+        rejected = true;
+        body = "";
+        reject(new ActionError("actions.input_too_large", `JSON 请求超过本机 ${maximumBytes} 字节的请求缓冲容量`, { details: { max_bytes: maximumBytes } }));
+        return;
+      }
       body += chunk;
     });
     request.on("end", () => {
@@ -404,4 +403,12 @@ export function readLocalWebJson(request: IncomingMessage, maximumBytes = LOCAL_
     });
     request.on("error", reject);
   });
+}
+
+// A successful POST can commit local bookkeeping without changing any portable content.
+// This hint is set by the route owner, never by an incoming header or request body.
+const unchangedSyncResponses = new WeakSet<ServerResponse>();
+export function markSyncUnchanged(response: ServerResponse): void { unchangedSyncResponses.add(response); }
+export function shouldNotifySync(response: ServerResponse): boolean {
+  return response.statusCode >= 200 && response.statusCode < 300 && !unchangedSyncResponses.has(response);
 }

@@ -4,6 +4,6 @@
 
 建议下方的按钮打开原设置。技能的开关、连接认证和角色配置继续由各自 owner 处理。没有可用来源的类别会说明缺口。本人点击保存时，Host 查找项目里已启用且声明承接 `documents` 的插件。只有一个时直接保存，有多个时由本人选择，没有时提示先启用文档插件。再次保存会核对选中的插件是否仍在本项目启用，并沿用这份报告的原请求号与摘要。忽略、已有和不再提示由建议服务按用户与项目保存。
 
-助理也会主动说：项目页打开后看一次，有以前没说过的技能或连接，就在这个项目留给建议的那项工作里放一张勾选卡（最多三样、连接最多一样），并在 Dock 亮一次。卡以本人身份运行 `automation.adoption.adopt@1`：技能按选的方式开，连接只准备、在卡里接着登录或贴密钥，「以后别再提」写进偏好；工作里可以撤销这次开的技能。连接候选来自服务声明的 `project_hints`，不写名单。设置 › 助理里可以关掉主动建议。
+助理也会主动说：项目页打开后看一次，有以前没说过的技能或连接，就在这个项目留给建议的那项工作里放一张勾选卡（最多三样、连接最多一样），并在 Dock 亮一次。卡以本人身份运行 `automation.adoption.adopt`：技能按选的方式开，连接只准备、在卡里接着登录或贴密钥，「以后别再提」写进偏好；工作里可以撤销这次开的技能。连接候选来自服务声明的 `project_hints`，不写名单。设置 › 助理里可以关掉主动建议。
 
-验收与当前覆盖见 [项目自动化建议](../../specs/automation-recommender/spec.md)。开发和验证入口见 [包 README](../../horizontal/automation-recommender/README.md)。
+验收与当前覆盖见 [项目自动化建议](../../specs/automation-recommender/spec.md)。实现已于 `BLIND-28` 收拢至宿主 `apps/local-host/src/automation-recommender/`（动作合同仍在 `packages/contracts/src/services/automation-recommender.ts`）。

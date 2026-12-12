@@ -2,21 +2,20 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { PLATFORM_PROJECT_SETTINGS_REGISTRY, type WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
-import { projectCatalogErrors, projectPluginActions, type SetProjectPluginInput, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
+import { projectPluginActions, type SetProjectPluginInput, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { type MolisWorkProjectCatalog, type MolisWorkProjectCatalogOptions } from "./project-catalog.js";
 import { sendLocalWebJson as sendJson, readLocalWebBody as readBody } from "./web-http.js";
 import { settingsProject, installationDiagnostics } from "./web-project-presentation.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { createProjectDeletionHttp, removeDemoThroughService, sendDeletionFailure } from "./web-project-deletion.js";
+import { createProjectDeletionHttp } from "./web-project-deletion.js";
 import type { ProjectDeletionPorts } from "./project-deletion-service.js";
-import { hostLog } from "./host-log.js";
 import { projectPluginMembershipForPage } from "./web-owner-unavailable.js";
-import { readCatalogAccess } from "./team-catalog-access.js";
+import { readCatalogAccess, type CatalogAccess } from "./team-catalog-access.js";
 import type { WebServerOptions } from "./web-types.js";
 import { captureWebSessionAuthority } from "./web-sessions.js";
 import { hostErrors } from "./host-errors.js";
-import { localizeActionErrorResponse, localizeWebErrorMessage, readErrorWord } from "./ui-error-words.js";
+import { localizeActionErrorResponse, localizeWebErrorMessage } from "./ui-error-words.js";
 
 /** The project settings page each path opens; `/settings` alone opens 常规. */
 export const PROJECT_SETTINGS_SECTIONS = new Map(PLATFORM_PROJECT_SETTINGS_REGISTRY.map(({ id }) => [`/settings/${id}` as string, id] as const)).set("/settings", "general");
@@ -29,6 +28,13 @@ export type SetProjectPluginFromWeb = (projectId: string, input: SetProjectPlugi
 const acceptsSetProjectPlugin = compileActionSchema(projectPluginActions.set.action.input_schema);
 const isSetProjectPluginInput = (value: unknown): value is SetProjectPluginInput => acceptsSetProjectPlugin(value);
 
+function projectSettingsFailure(error: unknown) {
+  const failure = localizeActionErrorResponse(error);
+  return failure.body.code === "host.team_sync_read_only"
+    ? { ...failure, body: { ...failure.body, code: "TEAM_SYNC_READ_ONLY" } }
+    : failure;
+}
+
 async function renameProjectFromHttp(request: IncomingMessage, response: ServerResponse, projectId: string, homeDirectory: string | undefined, withCatalog: LocalWebCatalogRunner): Promise<void> {
   const body = await readBody(request);
   const displayName = typeof body.display_name === "string" ? body.display_name.trim() : "";
@@ -37,16 +43,25 @@ async function renameProjectFromHttp(request: IncomingMessage, response: ServerR
     return;
   }
   try {
-    if (typeof body.expected_display_name !== "string") throw projectCatalogErrors.project_name_conflict(readErrorWord("common.error.project-rename-stale"));
-    const expectedName = body.expected_display_name;
+    const sessionCurrent = captureWebSessionAuthority();
+    const expectedName = typeof body.expected_display_name === "string" ? body.expected_display_name : undefined;
     await withCatalog({ homeDirectory }, async catalog => {
       const id = decodeURIComponent(projectId);
-      const project = await catalog.commit(() => catalog.renameProject(id, displayName, LOCAL_PERSON_ACTOR_ID, expectedName,
-        { principal: {kind: "human", entry: "workbench"}, project_id: id }));
+      let access: CatalogAccess;
+      const project = await catalog.commit(() => {
+        sessionCurrent();
+        access.requireWritable();
+        return catalog.renameProject(id, displayName, LOCAL_PERSON_ACTOR_ID, expectedName,
+          { principal: {kind: "human", entry: "workbench"}, project_id: id });
+      }, async () => {
+        sessionCurrent();
+        access = await readCatalogAccess(catalog.homeDirectory);
+        access.requireWritable();
+      });
       sendJson(response, 200, { project: settingsProject(project) });
     });
   } catch (error) {
-    const failure = localizeActionErrorResponse(error);
+    const failure = projectSettingsFailure(error);
     sendJson(response, failure.status, failure.body);
   }
 }
@@ -62,15 +77,15 @@ export function createLocalProjectSettingsHttp(withMolisWorkProjectCatalog: Loca
     return withMolisWorkProjectCatalog({ homeDirectory }, catalog => catalog.listProjects().map(settingsProject));
   }
 
-  /** `demoSamples` puts the demo's samples in Home plugins back through their own actions once the demo is made or rebuilt. */
   async function handle(request: IncomingMessage, response: ServerResponse, url: URL, homeDirectory: string | undefined, projectCount: number, deletionPorts: ProjectDeletionPorts,
-    setProjectPlugin: SetProjectPluginFromWeb, demoSamples?: () => Promise<void>): Promise<boolean> {
+    setProjectPlugin: SetProjectPluginFromWeb): Promise<boolean> {
     if (await handlePluginSettings(withMolisWorkProjectCatalog, request, response, url, homeDirectory, setProjectPlugin)) return true;
     if (request.method === "GET" && url.pathname === "/api/settings/projects") {
       sendJson(response, 200, { projects: await personProjects(homeDirectory) });
       return true;
     }
     if (request.method === "POST" && url.pathname === "/api/settings/projects") {
+      const sessionCurrent = captureWebSessionAuthority();
       const body = await readBody(request);
       const displayName = typeof body.display_name === "string" ? body.display_name.trim() : "";
       if (!displayName) {
@@ -79,56 +94,17 @@ export function createLocalProjectSettingsHttp(withMolisWorkProjectCatalog: Loca
       }
       try {
         await withMolisWorkProjectCatalog({ homeDirectory }, async (catalog) => {
-          const project = await catalog.createProject({ display_name: displayName, actor_id: LOCAL_PERSON_ACTOR_ID }, undefined,
+          const project = await catalog.createProject({ display_name: displayName, actor_id: LOCAL_PERSON_ACTOR_ID }, sessionCurrent,
             { principal: {kind: "human", entry: "workbench"}, project_id: null });
-          await catalog.chooseOutput({ principal: { kind: "human", entry: "workbench" }, project_id: project.project_id },
-            project.project_id, catalog.defaultOutputDirectoryId(project.project_id));
           sendJson(response, 201, {
             project: settingsProject(project),
             project_path: `/projects/${encodeURIComponent(project.project_id)}/`,
           });
         });
       } catch (error) {
-        sendJson(response, 400, { error: localizeWebErrorMessage(error, "common.error.invalid") });
-      }
-      return true;
-    }
-    if (request.method === "POST" && url.pathname === "/api/settings/demo") {
-      const body = await readBody(request);
-      const action = body.action === "create" || body.action === "reset" || body.action === "remove"
-        ? body.action
-        : null;
-      if (!action || body.user_confirmed !== true) {
-        sendJson(response, 400, { error: uiText.text("workbench.project-settings.confirm-that-want-create-rebuild-delete-demo-data") });
-        return true;
-      }
-      if (action === "remove") {
-        try {
-          const removed = await removeDemoThroughService(withMolisWorkProjectCatalog, homeDirectory, deletionPorts);
-          if (removed) sendJson(response, 200, { ...removed, message: uiText.text("workbench.project-settings.regenerable-demo-deleted-user-projects-were-not-changed") });
-          else sendJson(response, 404, { error: uiText.text("workbench.project-settings.demo-project-no-longer-exists") });
-        } catch (error) {
-          sendDeletionFailure(response, error);
-        }
-        return true;
-      }
-      try {
-        const result = await withMolisWorkProjectCatalog({ homeDirectory }, catalog => action === "create"
-          ? catalog.ensureDemoProject({ actor_id: LOCAL_PERSON_ACTOR_ID, user_confirmed: true })
-          : catalog.resetDemoProject({ actor_id: LOCAL_PERSON_ACTOR_ID, user_confirmed: true }));
-        let warning: string | undefined;
-        try { await demoSamples?.(); }
-        catch (error) {
-          hostLog.warn("projects", "demo_sample_failed", error, { action, project_id: result.project.project_id });
-          warning = uiText.text("workbench.project-settings.shelf-sample-could-not-be-restored-check-shelf");
-        }
-        sendJson(response, 200, {
-          ...result, project: settingsProject(result.project), ...(warning ? { warning } : {}),
-          message: action === "reset" ? uiText.text("workbench.project-settings.demo-project-rebuilt-user-projects-were-not-changed")
-            : result.status === "existing" ? uiText.text("workbench.project-settings.demo-project-already-exists") : uiText.text("workbench.project-settings.demo-project-created"),
-        });
-      } catch (error) {
-        sendJson(response, 400, { error: localizeWebErrorMessage(error, "common.error.invalid") });
+        const failure = error instanceof ActionError ? projectSettingsFailure(error)
+          : { status: 400, body: { error: localizeWebErrorMessage(error, "common.error.invalid") } };
+        sendJson(response, failure.status, failure.body);
       }
       return true;
     }

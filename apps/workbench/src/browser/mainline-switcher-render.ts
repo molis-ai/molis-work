@@ -55,7 +55,7 @@ function renderItemRow(
     acts.push(`<button class="ml-icon-btn" type="button" data-ml-done="${e(itemId)}" aria-label="${e(completionLabel)}" title="${e(completionLabel)}">${icon("check")}</button>`);
   }
   return `<div class="ml-item-row" data-ml-row="${e(itemId)}" data-current="${current}" data-state="${state}">`
-    + `<button class="ml-item-pick" type="button" data-ml-pick="${e(itemId)}" data-state="${state}"${current ? ' aria-current="page"' : ""}>${itemDot(res, count.waiting)}<span class="ml-item-title">${res?.presentation?.markup || e(title)}</span>${pinGlyph}${sub}${badge}</button>`
+    + `<button class="ml-item-pick" type="button" data-ml-pick="${e(itemId)}" data-state="${state}"${current ? ' aria-current="page"' : ""}>${itemDot(res, count.waiting)}<span class="ml-item-title" title="${e(title)}">${res?.presentation?.markup || e(title)}</span>${pinGlyph}${sub}${badge}</button>`
     + `<span class="ml-item-acts">${acts.join("")}</span></div>`;
 }
 
@@ -145,7 +145,7 @@ export function renderMainlineSwitcherShell(state: SwitcherRenderState): string 
   const chips = renderMainlineSourceChips(state);
   const createBox = `<div class="ml-create-box" data-ml-create-box>`
     + `<form class="ml-create-form" data-ml-create-form>`
-    + `<input class="mw-input ml-create-input" type="text" data-mainline-create-input maxlength="200" placeholder="${e(uiText.text("workbench.mainline.new-item-placeholder"))}" aria-label="${e(uiText.text("workbench.mainline.new-item"))}" autocomplete="off">`
+    + `<input class="mw-input ml-create-input" type="text" data-mainline-create-input placeholder="${e(uiText.text("workbench.mainline.new-item-placeholder"))}" aria-label="${e(uiText.text("workbench.mainline.new-item"))}" autocomplete="off">`
     + renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.mainline.create"), attrs: { type: "submit", "data-ml-create-submit": "" } })
     + `</form><div class="ml-source-chips" data-ml-source-chips${chips ? "" : " hidden"}>${chips}</div></div>`;
   const foot = `<div class="ml-foot-links">`

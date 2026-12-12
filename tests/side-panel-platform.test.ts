@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
@@ -6,6 +7,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import vm from "node:vm";
 
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { BrowserHost, MolisWorkLocalHost, molisWorkHostProjectReference, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
@@ -21,14 +23,15 @@ import { createServer as createTcpServer, type AddressInfo } from "node:net";
 import { WebSocketServer } from "ws";
 import { fileURLToPath } from "node:url";
 import { mkdir, realpath, writeFile } from "node:fs/promises";
-import { readWorkspaceFile } from "../apps/local-host/dist/workspace-files.js";
-import { WORKSPACE_BYTES_LIMIT, workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { checkWorkspaceFile, readWorkspaceFile } from "../apps/local-host/dist/workspace-files.js";
+import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import {
-  bindFileEntriesHandler, defineFileContentAction, defineFileEntriesAction, definePlugin, fileContentOf, fileEntriesPage, FILE_CONTENT_MAX_BYTES,
+  bindFileEntriesHandler, defineFileContentAction, defineFileEntriesAction, definePlugin, fileContentOf, fileEntriesPage,
 } from "@molis-ai/molis-work-plugin-sdk";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { browserAddress, safeFilename } from "../apps/local-host/dist/browser/browser-host.js";
 import { renderSidePanel, renderSideStrip } from "../apps/workbench/dist/side-panel.js";
+import { SIDE_FILES_FACTORY_SCRIPT } from "../apps/workbench/dist/side-panel-files.js";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { withPageText } from "./fixtures/page-text.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
@@ -43,42 +46,44 @@ const kinds = [{ kind: "memo", title: "备忘", surface: "memos" }];
 const canonical = (value: unknown) => JSON.stringify(value);
 
 test("file source declarations pass the manifest check only in the protocol's exact shape", () => {
-  const entries = defineFileEntriesAction("memos.files.entries", 1, kinds, "备忘", ["memos:read"]);
-  const content = defineFileContentAction("memos.files.content", 1, kinds, "备忘", ["memos:read"]);
-  assert.deepEqual(inspectActionDeclarations([entries, content]), []);
+  const entries = defineFileEntriesAction("memos.files.entries", kinds, "备忘", ["memos:read"]);
+  const content = defineFileContentAction("memos.files.content", kinds, "备忘", ["memos:read"]);
+  assert.deepEqual(inspectActionDeclarations([entries, content], undefined), []);
   assert.equal(entries.action.file_source?.role, "entries");
   assert.deepEqual(entries.action.audiences, ["user"], "a side panel source is for the person unless its owner widens it");
   const closedToUser = { ...entries, action: { ...entries.action, audiences: ["agent" as const] } };
-  assert.match(inspectActionDeclarations([closedToUser]).join(""), /文件来源协议/u);
+  assert.match(inspectActionDeclarations([closedToUser], undefined).join(""), /文件来源协议/u);
   const wrongRole = { ...content, action: { ...content.action, file_source: { kinds, role: "entries" as const } } };
-  assert.match(inspectActionDeclarations([wrongRole]).join(""), /文件来源协议/u);
+  assert.match(inspectActionDeclarations([wrongRole], undefined).join(""), /文件来源协议/u);
   const loose = { ...entries, action: { ...entries.action, output_schema: { type: "object" } } };
-  assert.match(inspectActionDeclarations([loose]).join(""), /文件来源协议/u);
+  assert.match(inspectActionDeclarations([loose], undefined).join(""), /文件来源协议/u);
   void canonical;
 });
 
 test("file entries page by kind and id with a revision over every entry; previews are bounded", () => {
   const entry = (id: string, revision = "1") => ({ subject: { kind: "memo", id }, revision, title: id, folder: [], media_type: "text/plain", size: null, updated_at: null, open: null });
-  const first = fileEntriesPage([entry("b"), entry("a"), entry("c")], { cursor: null, limit: 2 });
+  const first = fileEntriesPage([entry("b"), entry("a"), entry("c")], { cursor: null, limit: 2 }, "fixture");
   assert.deepEqual(first.entries.map(item => item.subject.id), ["a", "b"]);
-  const second = fileEntriesPage([entry("b"), entry("a"), entry("c")], { cursor: first.next_cursor, limit: 2 });
+  const second = fileEntriesPage([entry("b"), entry("a"), entry("c")], { cursor: first.next_cursor, limit: 2 }, "fixture");
   assert.deepEqual(second.entries.map(item => item.subject.id), ["c"]);
   assert.equal(second.next_cursor, null);
-  assert.notEqual(fileEntriesPage([entry("a", "2")], { cursor: null, limit: 5 }).collection_revision, fileEntriesPage([entry("a", "1")], { cursor: null, limit: 5 }).collection_revision);
-  assert.throws(() => fileEntriesPage([entry("a"), entry("a")], { cursor: null, limit: 5 }), /重复/u);
-  const long = fileContentOf({ subject: { kind: "memo", id: "a" }, revision: "1", title: "a", media_type: "text/plain", text: "x".repeat(FILE_CONTENT_MAX_BYTES) });
-  assert.equal(long.truncated, true);
-  assert.ok(long.data.length < FILE_CONTENT_MAX_BYTES);
+  assert.notEqual(fileEntriesPage([entry("a", "2")], { cursor: null, limit: 5 }, "fixture").collection_revision, fileEntriesPage([entry("a", "1")], { cursor: null, limit: 5 }, "fixture").collection_revision);
+  assert.throws(() => fileEntriesPage([entry("a"), entry("a")], { cursor: null, limit: 5 }, "fixture"), /重复/u);
+  const long = fileContentOf({ subject: { kind: "memo", id: "a" }, revision: "1", title: "a", media_type: "text/plain", text: "x".repeat(8 * 1024 * 1024) + "😀" });
+  assert.equal(long.truncated, false);
+  assert.equal(long.data, "x".repeat(8 * 1024 * 1024) + "😀");
   const image = fileContentOf({ subject: { kind: "memo", id: "i" }, revision: "1", title: "i", media_type: "image/png", bytes: new Uint8Array([137, 80, 78, 71]) });
   assert.deepEqual({ encoding: image.encoding, data: image.data }, { encoding: "base64", data: "iVBORw==" });
-  assert.throws(() => fileContentOf({ subject: { kind: "memo", id: "big" }, revision: "1", title: "big", media_type: "image/png", bytes: new Uint8Array(FILE_CONTENT_MAX_BYTES + 1) }), /太大/u);
+  const bytes = new Uint8Array(8 * 1024 * 1024 + 1);
+  bytes[bytes.length - 1] = 253;
+  assert.deepEqual(Buffer.from(fileContentOf({ subject: image.subject, revision: "2", title: "large", media_type: "image/png", bytes }).data, "base64"), Buffer.from(bytes));
 });
 
 test("PAS-08: the side slot places a plugin's tab only while the plugin is enabled, and the panel renders it as a frame", () => {
   assert.equal(UI_VIEW_SLOTS.includes("side"), true);
-  const manifest = { plugin_uuid: "38417993-d5e0-48b1-94d0-d25b01854d52", version: "1.0.0", name: "侧栏样例", kind: "native",
-    publisher: { publisher_id: "example", signature: "example-side" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+  const manifest = { plugin_uuid: "38417993-d5e0-48b1-94d0-d25b01854d52", name: "侧栏样例", kind: "native",
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: ["38417993-d5e0-48b1-94d0-d25b01854d52.notes"], views: [{ view_id: "notes", slot: "side", context_binding: "focused-object", title: "随手记", icon: "note" }] } } as const;
   assert.deepEqual(new UiViewRegistry([{ manifest: manifest as never, enabled: true }]).slot("side").map(view => view.view_id), ["notes"]);
   assert.deepEqual(new UiViewRegistry([{ manifest: manifest as never, enabled: false }]).slot("side"), [], "a disabled plugin leaves no tab behind");
@@ -125,7 +130,7 @@ test("LH4D: a browser whose DevTools connection or first command fails is stoppe
     await mkdir(home);
     await writeFile(executable, `#!${process.execPath}\nprocess.stderr.write(${JSON.stringify(`DevTools listening on ${endpoint}\n`)});\nsetInterval(() => {}, 60000);\n`, { mode: 0o700 });
     const host = new BrowserHost({ homeDirectory: home, locate: () => ({ path: executable, name }) });
-    await assert.rejects(host.browser());
+    await assert.rejects(host.browser(), name === "unreachable" ? { code: "ECONNREFUSED" } : { name: "CdpError", message: "refused" });
     const pid = Number(readFileSync(join(home, "browser", "browser.pid"), "utf8"));
     assert.ok(Number.isInteger(pid) && pid > 1, name); started.push(pid);
     assert.throws(() => process.kill(pid, 0), { code: "ESRCH" }, `${name}: the started browser is gone before the failure is reported`);
@@ -142,9 +147,13 @@ test("LH4D: a browser whose DevTools connection or first command fails is stoppe
 test("the address bar opens web addresses, searches the rest and refuses other schemes", () => {
   assert.deepEqual(browserAddress("example.com/docs"), { url: "https://example.com/docs" });
   assert.deepEqual(browserAddress("localhost:3000"), { url: "http://localhost:3000/" });
+  for (const host of ["127.0.0.2", "localhost.example", "127.example"]) {
+    assert.deepEqual(browserAddress(host + ":80/docs"), { url: `https://${host}:80/docs` });
+  }
+  assert.deepEqual(browserAddress("[0:0:0:0:0:0:0:1]:443/docs"), { url: "http://[::1]:443/docs" });
   assert.deepEqual(browserAddress("https://example.com/a?b=1"), { url: "https://example.com/a?b=1" });
   assert.deepEqual(browserAddress(""), { url: "about:blank" });
-  assert.match((browserAddress("怎么写周报") as { url: string }).url, /^https:\/\/www\.bing\.com\/search\?q=/u);
+  assert.deepEqual(browserAddress("怎么写周报"), { query: "怎么写周报" });
   for (const blocked of ["file:///etc/passwd", "javascript:alert(1)", "chrome://settings", "data:text/html,hi"]) {
     assert.ok("blocked" in browserAddress(blocked), blocked);
   }
@@ -153,14 +162,14 @@ test("the address bar opens web addresses, searches the rest and refuses other s
 test("real Host: the file tab lists and previews plugin files through the action directory; a new plugin joins by declaring and leaves when stopped", { timeout: 120_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "side-panel-files-"));
   const [a] = await withCatalog({ homeDirectory: home }, async catalog => [await catalog.createProject({ display_name: "侧栏项目", actor_id: "owner" })]);
-  await withCatalog({ homeDirectory: home }, catalog => { for (const plugin_id of ["pages", "lingguang"]) catalog.addProjectPlugin({ project_id: a.project_id, plugin_id, actor_id: "owner" }); });
+  await withCatalog({ homeDirectory: home }, catalog => { for (const plugin_id of ["pages", "lingguang"].map(builtinPluginUuid)) catalog.addProjectPlugin({ project_id: a.project_id, plugin_id, actor_id: "owner" }); });
   const ref = molisWorkHostProjectReference({ databasePath: a.database_path, projectId: a.project_id });
   // A plugin nobody told the Host about but a test fixture (batch 109-3: fixtures run in each partition): its declarations alone put its files in the panel.
-  const entries = defineFileEntriesAction("newcomer.files.entries", 1, [{ kind: "newcomer-file", title: "新插件文件", surface: "newcomer" }], "新插件文件", ["newcomer:read"]);
-  const content = defineFileContentAction("newcomer.files.content", 1, [{ kind: "newcomer-file", title: "新插件文件", surface: "newcomer" }], "新插件文件", ["newcomer:read"]);
-  const plugin = definePlugin({ manifest: { plugin_uuid: "b59617e6-ba5e-4a4e-a07e-440406988be4", version: "1.0.0", name: "新插件",
-    kind: "app", publisher: { publisher_id: "example", signature: "example-newcomer" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission: "newcomer:read", reason: "读取文件" }], actions: [entries, content], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
+  const entries = defineFileEntriesAction("newcomer.files.entries", [{ kind: "newcomer-file", title: "新插件文件", surface: "newcomer" }], "新插件文件", ["newcomer:read"]);
+  const content = defineFileContentAction("newcomer.files.content", [{ kind: "newcomer-file", title: "新插件文件", surface: "newcomer" }], "新插件文件", ["newcomer:read"]);
+  const plugin = definePlugin({ manifest: { plugin_uuid: "b59617e6-ba5e-4a4e-a07e-440406988be4", name: "新插件",
+    kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    permissions: [{ permission: "newcomer:read", reason: "读取文件" }], actions: [entries, content], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
     async start() { return { kind: "app", actions: [
       { ...entries, ...bindFileEntriesHandler(entries, () => [{ subject: { kind: "newcomer-file", id: "f1" }, revision: "1", title: "说明.txt", folder: ["资料"], media_type: "text/plain", size: 12, updated_at: null, open: null }]) },
       { ...content, handle: () => fileContentOf({ subject: { kind: "newcomer-file", id: "f1" }, revision: "1", title: "说明.txt", media_type: "text/plain", text: "新插件自己的文件内容" }) },
@@ -219,7 +228,7 @@ test("real Host: the file tab lists and previews plugin files through the action
 
     // Hidden from this project, a plugin leaves the side panel as it leaves the page: no tab, no files; shown again, back.
     const membership = (hide: boolean) => withHostCatalog({ homeDirectory: home }, catalog => {
-      for (const plugin_id of ["pages", "lingguang"]) hide ? catalog.removeProjectPlugin({ project_id: a.project_id, plugin_id, actor_id: "owner" })
+      for (const plugin_id of ["pages", "lingguang"].map(builtinPluginUuid)) hide ? catalog.removeProjectPlugin({ project_id: a.project_id, plugin_id, actor_id: "owner" })
         : catalog.addProjectPlugin({ project_id: a.project_id, plugin_id, actor_id: "owner" });
     });
     await membership(true);
@@ -247,10 +256,10 @@ test("BSH-13 one request answers every source's first page: a failing source doe
   // Three sources as test fixtures, run in the project's partition (batch 109-3).
   const fixtures = (["good", "broken", "unset"] as const).map(name => {
     const sourceKinds = [{ kind: `${name}-file`, title: name, surface: name }];
-    const entries = defineFileEntriesAction(`${name}.files.entries`, 1, sourceKinds, `${name} 来源`, [`${name}:read`]);
-    const plugin = definePlugin({ manifest: { plugin_uuid: testPluginUuid(`com.example.${name}-files`), version: "1.0.0", name,
-      kind: "app", publisher: { publisher_id: "example", signature: `example-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-      permissions: [{ permission: `${name}:read`, reason: "读取文件" }], actions: [entries], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
+    const entries = defineFileEntriesAction(`${name}.files.entries`, sourceKinds, `${name} 来源`, [`${name}:read`]);
+    const plugin = definePlugin({ manifest: { plugin_uuid: testPluginUuid(`com.example.${name}-files`), name,
+      kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      permissions: [{ permission: `${name}:read`, reason: "读取文件" }], actions: [entries], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
       async start() { return { kind: "app", actions: [{ ...entries, ...bindFileEntriesHandler(entries, () => {
         called[name]++;
         if (name === "broken") throw new ActionError("actions.service_unavailable", "这个来源暂时读不到");
@@ -300,9 +309,9 @@ test("BSH-13 one request answers every source's first page: a failing source doe
 
 test("a Plugin names the websites it uses in the side panel browser as exact origins, and the author's check prints them", async () => {
   const manifest = (permissions: unknown[]) => ({
-    plugin_uuid: "3223823a-d9a3-4681-9881-fc80ac2a775c", version: "1.0.0", name: "Sites", kind: "integration",
-    publisher: { publisher_id: "local-developer", signature: "local-development-identity" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions, capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    plugin_uuid: "3223823a-d9a3-4681-9881-fc80ac2a775c", name: "Sites", kind: "integration",
+    publisher: { publisher_id: "local-developer" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    permissions, capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
   });
   const sites = { permission: "surface:browser", reason: "在侧栏浏览器里打开订单页", origins: ["https://shop.example.com", "http://localhost:8080"] };
   assert.deepEqual(browserSiteDeclarations(parsePluginManifest(manifest([sites]))), ["https://shop.example.com", "http://localhost:8080"]);
@@ -316,15 +325,16 @@ test("a Plugin names the websites it uses in the side panel browser as exact ori
   const directory = await mkdtemp(join(tmpdir(), "side-panel-sites-"));
   try {
     const manifestPath = join(directory, "manifest.json");
-    writeFileSync(manifestPath, JSON.stringify(manifest([sites])));
+    writeFileSync(manifestPath, JSON.stringify({ ...manifest([sites]), entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }] }));
+    writeFileSync(join(directory, "index.mjs"), "export default {};\n");
     const cli = fileURLToPath(new URL("../tooling/plugin-cli/bin/molis-work-plugin.mjs", import.meta.url));
-    const valid = spawnSync(process.execPath, [cli, "validate", manifestPath], { cwd: directory, encoding: "utf8" });
+    const valid = spawnSync(process.execPath, [cli, "pack", directory, join(directory, "out.json")], { cwd: directory, encoding: "utf8" });
     assert.equal(valid.status, 0, valid.stderr);
     assert.deepEqual(JSON.parse(valid.stdout).browser_sites, ["https://shop.example.com", "http://localhost:8080"]);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
-test("a workspace file is read whole for a preview (plugins only), still inside the linked folder and within the limit", async () => {
+test("SLIM-20-L1k a workspace file is read whole for a preview inside the linked folder", async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "side-panel-bytes-")));
   try {
     await mkdir(join(root, "docs"));
@@ -335,16 +345,29 @@ test("a workspace file is read whole for a preview (plugins only), still inside 
     assert.equal(whole.outcome, "bytes");
     assert.deepEqual(Buffer.from((whole as { data: string }).data, "base64"), png);
     assert.equal((await readWorkspaceFile({ workspace_id: "w1", path: ["docs", "chart.png"], kind: "text" }, workspaces)).outcome, "binary", "a text read still refuses it");
-    await writeFile(join(root, "docs", "large.pdf"), Buffer.alloc(WORKSPACE_BYTES_LIMIT + 1));
-    assert.deepEqual(await readWorkspaceFile({ workspace_id: "w1", path: ["docs", "large.pdf"], kind: "bytes" }, workspaces),
-      { outcome: "too-large", bytes: WORKSPACE_BYTES_LIMIT + 1, limit: WORKSPACE_BYTES_LIMIT });
+    const large = Buffer.alloc(8 * 1024 * 1024 + 1, 0x61);
+    // SLIM-20-L1s: the read must keep its byte buffers bounded and preserve a split UTF-8 code point and base64 triplet.
+    large.write("🙂", 256 * 1024 - 1);
+    large[large.length - 1] = 0x7a;
+    const path = ["docs", "large.txt"], selection = { workspace_id: "w1", path };
+    await writeFile(join(root, ...path), large);
+    const allocate = t.mock.method(Buffer, "alloc");
+    const bytes = await readWorkspaceFile({ ...selection, kind: "bytes" }, workspaces);
+    assert.ok(bytes.outcome === "bytes");
+    assert.deepEqual(Buffer.from(bytes.data, "base64"), large);
+    const text = await readWorkspaceFile({ ...selection, kind: "text" }, workspaces);
+    assert.ok(text.outcome === "text");
+    assert.equal(text.text, large.toString());
+    assert.ok(allocate.mock.calls.every(call => Number(call.arguments[0]) < large.length / 2), "no file-sized buffer");
+    allocate.mock.restore();
+    assert.deepEqual(await checkWorkspaceFile(selection, workspaces, true), { outcome: "file", size: large.length, fingerprint: text.fingerprint });
     assert.equal((await readWorkspaceFile({ workspace_id: "w1", path: ["..", "outside.png"], kind: "bytes" }, workspaces).catch(() => ({ outcome: "refused" }))).outcome !== "bytes", true);
     // The one read action names the whole-file mode, and says in its text who may use it: a plugin the Host runs, by its Manifest.
     // The Host refuses it to the person, the Agent, workflows, MCP clients and generated plugins (tests/workspace-read-one-id.test.ts
     // runs those refusals).
     const kind = (workspaceReadActions.file.action.input_schema as { properties: { kind: { enum: string[] } } }).properties.kind.enum;
     assert.deepEqual(kind, ["directory", "text", "bytes"]);
-    assert.match(workspaceReadActions.file.action.description, /bytes.*宿主运行的.*capabilities\.consumes.*插件.*生成的沙箱插件.*拒绝/u);
+    assert.match(workspaceReadActions.file.action.description, /bytes.*宿主运行的.*workspace:read.*插件.*生成的沙箱插件.*拒绝/u);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -374,4 +397,30 @@ test("RAC-2200 a download's file name is cut in whole characters, and its extens
   assert.equal(safeFilename(`${"z".repeat(200)}.`), "z".repeat(200));
   // Nothing left to name is a download, as before.
   assert.equal(safeFilename(""), "download");
+});
+
+// 决定 91: the files tab's content search asks project knowledge with the words as the person typed them, case and all, however long;
+// only its own match on the names it lists compares lowercased copies. The shipped factory runs on a small page port.
+test("the side panel's content search sends the words as typed", async () => {
+  const asked: string[] = [], timers: Array<() => void> = [], typed: Record<string, (event?: unknown) => void> = {};
+  const fake = (own: Record<string, unknown> = {}): Record<string, unknown> => new Proxy({ dataset: {}, hidden: false, innerHTML: "", textContent: "", value: "", ...own }, {
+    get: (target, key) => key in target ? target[key as string] : typeof key === "symbol" ? undefined : () => fake(),
+  });
+  const filter = fake({ addEventListener: (type: string, fn: (event?: unknown) => void) => { typed[type] = fn; } });
+  const root = fake({ querySelector: (selector: string) => selector === "[data-side-files-filter]" ? filter : fake(), addEventListener() {} });
+  const page = vm.createContext({
+    document: { querySelector: (selector: string) => selector === "[data-side-files-root]" ? root : null, body: { hasAttribute: () => false }, addEventListener() {} },
+    setTimeout: (fn: () => void) => { timers.push(fn); return timers.length; }, clearTimeout() {}, ResizeObserver: class { observe() {} },
+    t: { text: (key: string) => key }, molisWorkRequest: async (path: string) => { asked.push(path); return { cards: [] }; },
+  });
+  (vm.runInContext(`(${SIDE_FILES_FACTORY_SCRIPT})`, page) as (host: unknown) => void)({ readText: (key: string) => key, route: (path: string) => path,
+    kit: { renderFilePreview: () => "", materialsReader: () => fake() }, openRecord() {} });
+  for (const words of ["Q3 Budget for ACME", "Q3 " + "Budget ".repeat(5000) + "ACME"]) {
+    asked.length = 0;
+    filter.value = "  " + words + " ";
+    typed.input!();
+    timers.splice(0).forEach(fn => fn());
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(asked, ["/api/knowledge/search?q=" + encodeURIComponent(words)], "the words go as typed, only the spaces around them dropped");
+  }
 });

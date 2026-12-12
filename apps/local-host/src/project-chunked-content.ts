@@ -1,12 +1,15 @@
+import { constants as bufferConstants } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import type { SyncBlobReference, SyncBlobSource, SyncContentCodec } from '@molis-ai/molis-work-contracts/platform/sync-transport';
-import { PROJECT_SECTIONS_INLINE_ENCODING } from '@molis-ai/molis-work-storage';
+import { PROJECT_SECTIONS_INLINE_ENCODING } from '@molis-ai/molis-work-module-sync-replication';
 import { replicaError } from './project-replication-errors.js';
 
 /** The other value of the sections' `format`: the content went out in chunks. Not a later version of the inline encoding. */
 const CHUNKED_CONTENT_ENCODING = { format: 2 } as const;
 
 const PART_BYTES = 1024 * 1024;
+/** [L5] Physical V8 Buffer ceiling; account storage quota is enforced dynamically by the sync server. */
+const V8_MAX_BUFFER_BYTES = bufferConstants.MAX_LENGTH;
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw replicaError('replica_invalid');
@@ -27,7 +30,7 @@ export function createProjectChunkedContent(spaceId: string, projectId: (key: st
     check();
     const value = record(input), project = record(value.project);
     present(project, ['id', 'title']);
-    if (value.spaceId !== spaceId || project.id !== projectId(key) || typeof project.title !== 'string' || !project.title.trim() || project.title.length > 120) throw replicaError('replica_scope_mismatch');
+    if (value.spaceId !== spaceId || project.id !== projectId(key) || typeof project.title !== 'string' || !project.title.trim()) throw replicaError('replica_scope_mismatch');
     return { value, project };
   };
   return {
@@ -56,7 +59,7 @@ export function createProjectChunkedContent(spaceId: string, projectId: (key: st
       if (value.format !== CHUNKED_CONTENT_ENCODING.format) throw replicaError('replica_invalid');
       const content = record(value.content);
       exact(content, ['size', 'digest', 'parts']);
-      if (!Number.isSafeInteger(content.size) || Number(content.size) <= 64 * 1024 || typeof content.digest !== 'string' || !/^[a-f0-9]{64}$/.test(content.digest) || !Array.isArray(content.parts) || content.parts.length !== Math.ceil(Number(content.size) / PART_BYTES)) throw replicaError('replica_invalid');
+      if (!Number.isSafeInteger(content.size) || Number(content.size) <= 64 * 1024 || Number(content.size) > V8_MAX_BUFFER_BYTES || typeof content.digest !== 'string' || !/^[a-f0-9]{64}$/.test(content.digest) || !Array.isArray(content.parts) || content.parts.length !== Math.ceil(Number(content.size) / PART_BYTES)) throw replicaError('replica_invalid');
       // Validate the entire manifest before reading even its first part.
       const parts = content.parts.map((part: unknown, index: number): SyncBlobReference => {
         const ref = record(part); exact(ref, ['digest', 'size']);

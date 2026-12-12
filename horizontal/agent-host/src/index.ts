@@ -1,12 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
+import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { agentBodyIn } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 export {readSavedAgentHistory,savedAgentHistoryView,type PrologueSavedHistoryPort,type SavedHistoryOwner} from './adapters/prologue-saved-history.js';
 import { trustedOriginalInput } from "./original-inputs.js";
 import { attachedImages } from "./run-images.js";
 import { subagentExecution } from "./subagent-authority.js";
 import { agentErrors } from "./errors.js";
-import { AGENT_TEXT_MATERIAL_CHARS, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_TEXT_MATERIAL_CHARS, agentTextMaterialContent, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { parseExactActionReferences, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { importedCharacterInstructions } from "./character-import.js";
 import type {
@@ -43,11 +45,12 @@ import {
 
 export { AgentReviewQueue, assertPluginReviewHeld, isPluginOperationReview, pluginOperationOf, type RecoveryObserver, type ReviewAuthority } from "./reviews.js";
 export type { PluginOperationIntent, ProloguePluginOperationPort } from "./adapters/prologue-plugin-operations.js";
-export { isValidFibonacciStoryPoints } from "./execution-plan.js";
-export { applyUnknownCommandOutcomes, computeWeightedStepBoardProgress } from "./adapters/prologue-plan-steps.js";
+export { isValidStoryPoints } from "./execution-plan.js";
+export { applyUnknownCommandOutcomes, computeWeightedStepBoardProgress } from "./adapters/prologue-plan-progress.js";
 export { pinnedMaterialRevisions } from "./adapters/prologue-action-tools.js";
-export { assertPinnedMaterialResult, prologueActionGateway, resolveSkillHandleInput, withPinnedKnowledgeRevision, withRoundSkillHandles } from "./adapters/prologue-action-gateway.js";
-export { effectiveContextWindow, effectiveCompactionAboveTokens, windowOutputCeiling } from "./adapters/prologue-frozen.js";
+export { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
+export { DELEGATION_TOOLS, assertPinnedMaterialResult, prologueActionGateway, resolveSkillHandleInput, withPinnedKnowledgeRevision, withRoundSkillHandles } from "./adapters/prologue-action-gateway.js";
+export { effectiveContextWindow, effectiveCompactionAboveTokens, fitsModelInput, windowOutputCeiling } from "./adapters/prologue-frozen.js";
 export { SUBAGENT_DEFAULT_MAX_ATTEMPTS } from "./adapters/prologue-subagents.js";
 export { createPrologueImageIntake } from "./adapters/prologue-images.js";
 export { takeImagesIn } from "./adapters/prologue-run-start.js";
@@ -71,7 +74,8 @@ export {
   type ModelSelectionPort,
   type ResolvedModelSelection,
 } from "./model-configuration.js";
-export { fetchModelList, listProviderModels, modelListErrors, modelListRequest, readModelList, type ListedModel, type ModelListSend } from "./model-list.js";
+export { fetchModelList, listProviderModels, modelListErrors, modelListRequest, readModelListPage, type ListedModel, type ModelListPage, type ModelListSend } from "./model-list.js";
+export { truncateForModel } from "./model-text.js";
 export { registerAgentHostCapabilities } from "./capability-registration.js";
 export { subagentExecution } from "./subagent-authority.js";
 export { waitForSubagentChange } from "./subagent-wait.js";
@@ -87,7 +91,7 @@ export type {
   AgentCapabilityRegistrar,
 } from "./capability-registration.js";
 export { PrologueAgentAdapter, PROLOGUE_RUNTIME_ID } from "./adapters/prologue.js";
-export { createPrologueNodeAdapter, SUBAGENT_DEFAULT_TURNS } from "./adapters/prologue-node.js";
+export { createPrologueNodeAdapter } from "./adapters/prologue-node.js";
 export { actionCancelledBeforeDispatch } from "./adapters/prologue-action-reviews.js";
 export { createCommandDispatchGuard } from "./adapters/prologue-dispatch.js";
 export { observeRun, type RoundObserver, type RunObservationStart } from "./adapters/prologue-run-observation.js";
@@ -101,17 +105,18 @@ export { resolveModelHostname, resolveSystemAddressRecords } from "./adapters/no
 export { PrologueApprovalBridge } from "./adapters/prologue-approvals.js";
 export {
   applyRunEvent,
+  applyToolFailures,
   classifyPrologueStopReason,
   closeInterruptedPrologueStream,
   emptyPrologueStreamState,
   prologuePhaseOf,
   settleProloguePending,
+  type ToolFailureRecords,
 } from "./adapters/prologue-stream.js";
 export type {
   PrologueApprovalWaiting,
   PrologueControlState,
   PrologueEvent,
-  PrologueStopCategory,
   PrologueStreamState,
   PrologueUsageReceipt,
 } from "./adapters/prologue-stream.js";
@@ -124,8 +129,10 @@ export type {
 } from "./adapters/prologue-approvals.js";
 export type { PrologueNodeAdapterOptions } from "./adapters/prologue-node.js";
 export { registerWriteChecks, writeCheckKey } from "./adapters/prologue-write-checks.js";
-export { codeIntelligenceReadiness, type FindProgram } from "./code-intelligence/readiness.js";
-export { BUILTIN_LANGUAGE_SERVERS, createCodeIntelligence, ensureTool, languageServersFrom, languageServerSettings, type CodeIntelligence, type LanguageServerSettings, type LanguageServerSpec, type ToolInstallSpec } from "./code-intelligence/index.js";
+export { documentSymbols } from "./code-intelligence/document-symbols.js";
+export { connectLanguageServer } from "./code-intelligence/lsp-client.js";
+export { codeIntelligenceReadiness, installedLanguageServer, type FindProgram } from "./code-intelligence/readiness.js";
+export { serverFor, BUILTIN_LANGUAGE_SERVERS, createCodeIntelligence, ensureTool, languageServersFrom, languageServerSettings, type CodeIntelligence, type LanguageServerSettings, type LanguageServerSpec, type ToolInstallSpec } from "./code-intelligence/index.js";
 export type {
   PrologueAdapterOptions,
   PrologueAdapterPorts,
@@ -178,6 +185,8 @@ export interface AgentStartAuthority {
   disposeDispatch?(): void;
   /** Persistent owner fence, synchronous with an approval save or SDK answer. */
   assertBeforeDispatch?(): void;
+  /** Aborted synchronously on caller revocation or plugin disable to stop the live SDK run immediately (`C-09`). */
+  revocationSignal?: AbortSignal;
   /** Told as the round is handed to the runtime, after every check made before the hand-off (`AgentStartExecution.handing`). */
   handing?(): void;
   /** Stable work identity resolved by the protected work owner. The request carries no such authority. */
@@ -207,28 +216,29 @@ export interface AgentStartAuthority {
   manifest: AgentManifest;
   /**
    * The directories a round or session of this Plugin may work in without asking the Host again, already realpath-verified: the project's
-   * output (specs/shared-sources-and-surfaces §3, SSC-15). An input folder is never among them; the Host's worktrees are read by `worktrees`.
+   * read-write folders (batch 113 D-10, SSC-15). A folder the person set read-only is never among them; the Host's worktrees are read by `worktrees`.
    */
   authorizedDirectories: readonly string[];
-  /** The project's folders as the Host read them for this call: what a round freezes as `RunDirectories`, and which folders are only inputs. */
+  /** The project's folders as the Host read them for this call: what a round freezes as `RunDirectories`, and which folders are read-only. */
   directories?: {
     revision: string;
-    output: { workspace_id: string; canonical_path: string };
-    inputs: readonly { workspace_id: string; canonical_path: string }[];
+    /** The project's default working directory: where a round that names no folder works, and whose worktrees the Host keeps. */
+    default: { workspace_id: string; canonical_path: string };
+    folders: readonly { workspace_id: string; canonical_path: string; access: import("@molis-ai/molis-work-contracts/modules/projects").DirectoryAccess }[];
     /**
      * The project is trusted to give a round its repository's instruction files (`ProjectDirectories.instructions.trusted`, read with
      * the folders). Only the Host gives it, like `reply_language`: no start request carries it (S-project-instructions-trust).
      */
     instructions_trusted: boolean;
   };
-  /** The Host's own worktrees of the output, verified now: the only other places a round (a writing child among them) may work in. */
+  /** The Host's own worktrees of the default directory, verified now: the only other places a round (a writing child among them) may work in. */
   worktrees?(): Promise<readonly AgentHostWorktree[]>;
   /**
-   * Makes the output on disk if it is a default output directory not made yet (specs/shared-sources-and-surfaces §3 「碰磁盘的调用方」).
-   * Called once a session, a round or a stdio MCP server is to start in the output, after its directory was checked; listing or reading
-   * makes nothing. Absent, the output is taken to be there.
+   * Makes a read-write folder on disk if it is a default location not made yet (specs/shared-sources-and-surfaces §3 「碰磁盘的调用方」).
+   * Called once a session, a round or a stdio MCP server is to start in it, after its directory was checked; listing or reading makes
+   * nothing. Absent, the folder is taken to be there.
    */
-  prepareOutput?(readOnly?: boolean): Promise<void>;
+  prepareFolder?(canonicalPath: string): Promise<void>;
   /**
    * Prompt bodies shipped in the Plugin package. The Host composes the role's
    * prompts from these; an adapter never invents one.
@@ -236,7 +246,7 @@ export interface AgentStartAuthority {
   prompts?: readonly AgentPromptText[];
   /** The Plugin's own `agent.skills` bodies, registered with its installation; a round reads them without any I/O. */
   skills?: readonly AgentSkillDefinition[];
-  /** The Plugin's own installation as a `SkillRef` names it: a reference with these parts and a declared `agent.skills` entry is its own. */
+  /** The Plugin's own installation as a `SkillSelection` names it: a reference with these parts and a declared `agent.skills` entry is its own. */
   skill_source?: AgentSkillSource;
   /** The shared Skill catalog for this round, bound by the Host (`system.skills`); absent, only the Plugin's own Skills can be frozen. */
   skillCatalog?: AgentRoundSkillCatalog;
@@ -262,78 +272,34 @@ export interface AgentStartAuthority {
 }
 
 /**
- * Agent Runtime registry and start authority.
- *
- * The Host decides what may run before any Runtime is asked: the role must be
- * declared, the Runtime must really support what that role needs, and the
- * directory must be one the Host authorized. An adapter reports facts and
- * executes approved work; it never widens its own authority.
+ * A material with a registered instruction prompt, as the runtime takes it: the prompt as the person left it (Settings ›
+ * prompts) ahead of the material's own text, both whole (decision 91). The material keeps its own title: nothing of the
+ * prompt is lifted into it. When they do not fit one material (`AGENT_TEXT_MATERIAL_CHARS`, the header
+ * `agentTextMaterialContent` writes included) they go as several, in order, cut only between whole characters, so the
+ * model reads them in parts; the parts joined are the text exactly.
  */
-const MAX_TEXT_MATERIAL_TITLE_CHARS = 2_000;
-
-/**
- * Fit a resolved instruction prompt + material payload within `agentTextMaterialContent`'s strict
- * 2,000-char title and 20,000-char total budget so long user overrides in Settings never crash a round.
- */
-function fitInstructionMaterialText(material: AgentTextMaterial, resolvedBody: string): { title: string; text: string } {
-  const trimmed = resolvedBody.trim();
-  const nl = trimmed.indexOf("\n");
-  const firstLine = nl > 0 ? trimmed.slice(0, nl).trim() : "";
-  const useFirstLineAsTitle = nl > 0 && firstLine.length > 0 && firstLine.length <= MAX_TEXT_MATERIAL_TITLE_CHARS;
-  const title = (useFirstLineAsTitle ? firstLine : material.title).slice(0, MAX_TEXT_MATERIAL_TITLE_CHARS);
-  let instructions = useFirstLineAsTitle ? trimmed.slice(nl + 1).trimStart() : trimmed;
-  const sourced = "source_artifact_id" in material || "source_version" in material;
-  const headerLength = JSON.stringify(
-    sourced
-      ? { title, artifact_id: material.source_artifact_id, version: material.source_version }
-      : { title, material_id: material.material_id },
-  ).length;
-  const maxText = Math.max(0, AGENT_TEXT_MATERIAL_CHARS - headerLength - 2);
-  let payload = material.text;
-  const combinedLength = () => (instructions && payload ? instructions.length + 2 + payload.length : instructions.length + payload.length);
-  if (combinedLength() > maxText) {
-    // When payload is a JSON array (e.g. Coding's auto-skill catalog), drop trailing items cleanly before touching instructions.
-    if (payload.startsWith("[")) {
-      try {
-        const parsed: unknown = JSON.parse(payload);
-        if (Array.isArray(parsed)) {
-          const availableForPayload = maxText - instructions.length - (instructions ? 2 : 0);
-          if (availableForPayload >= 2) {
-            const kept: unknown[] = [];
-            for (const item of parsed) {
-              const candidate = JSON.stringify([...kept, item]);
-              if (candidate.length > availableForPayload) break;
-              kept.push(item);
-            }
-            payload = JSON.stringify(kept);
-          } else {
-            // Very long user override: keep at least the first catalog entry when it fits, trimming excess override tail.
-            const minimal = parsed.length > 0 ? JSON.stringify([parsed[0]]) : "[]";
-            if (minimal.length + 2 < maxText) {
-              instructions = instructions.slice(0, maxText - minimal.length - 2).trimEnd();
-              payload = minimal;
-            } else {
-              instructions = instructions.slice(0, maxText).trimEnd();
-              payload = "";
-            }
-          }
-        }
-      } catch {
-        // Non-JSON payload falls through to plain truncation below.
-      }
-    }
-    if (combinedLength() > maxText) {
-      if (instructions.length >= maxText) {
-        instructions = instructions.slice(0, maxText).trimEnd();
-        payload = "";
-      } else {
-        const remaining = maxText - instructions.length - (instructions ? 2 : 0);
-        payload = remaining > 0 ? payload.slice(0, remaining) : "";
-      }
-    }
+function instructionMaterials(material: AgentTextMaterial, body: string): AgentTextMaterial[] {
+  const text = [body.trim(), material.text].filter(part => part.length > 0).join("\n\n");
+  const room = (labelled: AgentTextMaterial) => AGENT_TEXT_MATERIAL_CHARS - agentTextMaterialContent({ ...labelled, text: "" }).length;
+  if (text.length <= room(material)) return [{ ...material, text }];
+  // The header grows with the part count; the last part's label is the longest, so every part fits once it does.
+  for (let count = 2; ;) {
+    const label = (index: number): AgentTextMaterial => ({ ...material, material_id: `${material.material_id}.${index}`, title: `${material.title} (${index}/${count})` });
+    const parts = wholeCharacterParts(text, room(label(count)));
+    if (parts.length === count) return parts.map((part, index) => ({ ...label(index + 1), text: part }));
+    count = parts.length;
   }
-  const combined = [instructions, payload].filter(part => part.length > 0).join("\n\n");
-  return { title, text: combined };
+}
+
+/** `text` in parts of at most `size` UTF-16 units (`size` at least 2), a character never split across two; joined in order they are `text`. */
+function wholeCharacterParts(text: string, size: number): string[] {
+  const parts: string[] = [];
+  for (let at = 0; at < text.length;) {
+    const part = cutHead(text.slice(at, at + size + 1), size);
+    parts.push(part);
+    at += part.length;
+  }
+  return parts;
 }
 
 /** Looks up the text a registered prompt runs with now. Returns the prompt unchanged when the person has not edited it. */
@@ -343,6 +309,24 @@ export interface AgentPromptResolver {
   instruction?(ownerId: string, promptId: string, caller: string, locale?: string, deferUse?: (record: () => void) => void): { body: string; version: number; user_revision: number | null };
 }
 
+/**
+ * Agent Runtime registry and start authority.
+ *
+ * The Host decides what may run before any Runtime is asked: the role must be
+ * declared, the Runtime must really support what that role needs, and the
+ * directory must be one the Host authorized. An adapter reports facts and
+ * executes approved work; it never widens its own authority.
+ */
+/**
+ * What the Host reports for one registered adapter. Letters between two sessions (`session.message`) are said from the adapter's
+ * own wiring, the two entry points the Host's letter actions refuse without; a matrix that claims more is narrowed, never widened.
+ */
+function reportedDescriptor(adapter: AgentRuntimeAdapter): AgentRuntimeDescriptor {
+  const descriptor = structuredClone(adapter.descriptor);
+  if (!adapter.messages?.sendForPeople || !adapter.messages.act) descriptor.capabilities["session.message"] = "unsupported";
+  return descriptor;
+}
+
 export class AgentHost implements AgentHostApi {
   readonly #adapters = new Map<string, AgentRuntimeAdapter & { readonly delegations?: import("./delegations.js").WorkDelegationStore }>();
   readonly reviews: AgentReviewQueue;
@@ -350,8 +334,16 @@ export class AgentHost implements AgentHostApi {
   /** The person's edits of registered prompts, looked up when a run starts. Absent means every prompt runs as shipped. */
   readonly #prompts: AgentPromptResolver | undefined;
 
-  constructor(options: { reviews?: AgentReviewQueue; prompts?: AgentPromptResolver } = {}) {
-    this.reviews = options.reviews ?? new AgentReviewQueue();
+  constructor(options:
+    | { reviews: AgentReviewQueue; prompts?: AgentPromptResolver; permissions?: import("@molis-ai/molis-work-contracts/platform/permissions").UnifiedPermissionService }
+    | { reviews?: undefined; prompts?: AgentPromptResolver; permissions: import("@molis-ai/molis-work-contracts/platform/permissions").UnifiedPermissionService }) {
+    if (options?.reviews) {
+      this.reviews = options.reviews;
+      if (options.permissions) this.reviews.bindPermissions(options.permissions);
+    } else {
+      if (!options?.permissions) throw agentErrors.review_not_permitted("AgentHost 需要 UnifiedPermissionService 或已绑定权限服务的审查队列");
+      this.reviews = new AgentReviewQueue({ permissions: options.permissions });
+    }
     this.#prompts = options.prompts;
   }
 
@@ -365,7 +357,7 @@ export class AgentHost implements AgentHostApi {
 
   descriptors(): AgentRuntimeDescriptor[] {
     return [...this.#adapters.values()]
-      .map((adapter) => structuredClone(adapter.descriptor))
+      .map(reportedDescriptor)
       .sort((left, right) => compareCodeUnits(left.runtime_id, right.runtime_id));
   }
 
@@ -386,7 +378,7 @@ export class AgentHost implements AgentHostApi {
   }> {
     return runtimeIds.map((runtimeId) => ({
       runtime_id: runtimeId,
-      capabilities: structuredClone(this.adapter(runtimeId).descriptor.capabilities),
+      capabilities: reportedDescriptor(this.adapter(runtimeId)).capabilities,
     }));
   }
 
@@ -428,8 +420,8 @@ export class AgentHost implements AgentHostApi {
     const worktrees = input.workspace === "none" || input.workspace === "business" ? [] : await worktreesFor(authority, input.directory);
     assertSessionCreation(adapter, input, authority, worktrees);
     await authority.beforeStart?.();
-    // Every check passed: a default output directory not made yet is made now, before the Runtime is asked to open a session in it.
-    if (input.directory && authority.authorizedDirectories.includes(input.directory.canonical_path)) await authority.prepareOutput?.(true);
+    // Every check passed: a default location not made yet is made now, before the Runtime is asked to open a session in it.
+    if (input.directory && authority.authorizedDirectories.includes(input.directory.canonical_path)) await authority.prepareFolder?.(input.directory.canonical_path);
     requireSynchronous(authority.assertBeforeStart?.(), "最终授权检查必须同步完成");
     return adapter.createSession(input, { beforeStart: authority.beforeStart, assertBeforeStart: authority.assertBeforeStart });
   }
@@ -460,8 +452,8 @@ export class AgentHost implements AgentHostApi {
     // default. Same id and version either way — the frozen record says which, and no text widens what the role may do.
     const locale = authority.reply_language?.locale, resolve = this.#prompts;
     const recordMaterialInstructionUses: Array<() => void> = [];
-    const resolvedTextMaterials = request.text_materials?.map(material => {
-      if (!material.instruction_prompt_id) return material;
+    const resolvedTextMaterials = request.text_materials?.flatMap(material => {
+      if (!material.instruction_prompt_id) return [material];
       const { instruction_prompt_id, ...rest } = material;
       if (!resolve?.instruction) {
         throw agentErrors.capability_unavailable("当前运行时未提供提示词登记服务，无法解析材料指令");
@@ -473,8 +465,8 @@ export class AgentHost implements AgentHostApi {
         locale,
         record => { recordMaterialInstructionUses.push(record); },
       );
-      const fitted = fitInstructionMaterialText(material, resolved.body);
-      return { ...rest, title: fitted.title, text: fitted.text };
+      if (rest.read_by_range) return [{ ...rest, text: resolved.body + "\n\n" + rest.text }];
+      return instructionMaterials(rest, resolved.body);
     });
     const promptAuthority = { manifest: authority.manifest, project_prompts: authority.project_prompts,
       reply_language: authority.reply_language, prompts: authority.prompts?.map(({ body_by_locale, ...prompt }) => {
@@ -526,8 +518,8 @@ export class AgentHost implements AgentHostApi {
     const images = await attachedImages(request, authority);
     // The memories this run is given: the Host's recall for this consumer. A failed recall runs without memory, never stops the run.
     await beforeStart();
-    // Everything was checked: a default output directory not made yet is made now, before the Runtime is asked to run in it.
-    if (place?.kind === "output") await authority.prepareOutput?.(execution === "read-only");
+    // Everything was checked: a default location not made yet is made now, before the Runtime is asked to run in it.
+    if (place?.kind === "folder" && request.directory) await authority.prepareFolder?.(request.directory.canonical_path);
     assertBeforeStart();
     const handle = await adapter.start({
       ...request,
@@ -538,13 +530,17 @@ export class AgentHost implements AgentHostApi {
       role: {
         ...(workspace === "none" ? { workspace: "none" as const } : workspace === "business" ? { workspace: "business" as const } : {}),
         role_id: role.role_id,
+        ...(hostTools.includes(SUBMIT_RESULT_TOOL) && role.result_schema ? { result_schema: structuredClone(role.result_schema) } : {}),
         execution,
         ...(actions ? { actions } : {}),
         ...(gateway ? { action_gateway: gateway } : {}),
         ...(subagents ? { subagents } : {}),
         ...(childWorkspaces ? { subagent_workspaces: childWorkspaces } : {}),
         ...(directories ? { directories } : {}),
-        ...(directories && authority.directories?.instructions_trusted === true ? { instructions_trusted: true as const } : {}),
+        // The person confirmed the default directory's instruction files (batch12-design §3.3): a round there, or in one of the Host's
+        // worktrees of it, reads them as the project's; a round in another read-write folder does not (batch 113 D-10).
+        ...(directories && authority.directories?.instructions_trusted === true
+          && (directories.execution.kind === "worktree" || directories.execution.workspace_id === directories.default) ? { instructions_trusted: true as const } : {}),
         ...(character ? { character, character_instructions: importedCharacterInstructions(character, request.directory?.canonical_path, characterSkillIds) } : {}),
         ...(characterSkillIds === undefined ? {} : { character_skill_ids: characterSkillIds }),
         prompts: prompts.map((prompt) => ({ ...prompt })),
@@ -554,7 +550,7 @@ export class AgentHost implements AgentHostApi {
         ...(compaction ? { compaction } : {}), ...(endingReview ? { ending_review: { prompt: endingReview } } : {}),
         host_tools: hostTools,
       },
-    }, { beforeStart, assertBeforeStart, beforeDispatch, assertBeforeDispatch, disposeDispatch, ...(authority.handing ? { handing: authority.handing } : {}),
+    }, { beforeStart, assertBeforeStart, beforeDispatch, assertBeforeDispatch, disposeDispatch, ...(authority.revocationSignal ? { revocationSignal: authority.revocationSignal } : {}), ...(authority.handing ? { handing: authority.handing } : {}),
       ...(workspace === "business" && subagents?.length ? { subagentGateway: subagentExecution(authority, runtimeId,
         { role_id: role.role_id, execution, host_tools: hostTools, character }, request).subagentGateway } : {}),
       ...(delegation ? { delegation: structuredClone(delegation) } : {}),
@@ -570,6 +566,6 @@ export class AgentHost implements AgentHostApi {
 }
 
 export { PrologueInferenceError, inferenceServiceUnavailableReason, isDispatchRefusal } from "./inference.js";
-export { reportedTokenTotal, reportedPromptTotal, promptIncludesCache, decodePrologueJsonOutput } from "./inference.js";
-export type { PrologueCredentialInput, PrologueTextInput, PrologueInputImage, PrologueTextResult, PrologueExecutionReceipt, PrologueRunRef, PrologueStructuredRequest, PrologueTextProgress, PrologueImageInput, PrologueImageOutputLimits, PrologueTypeSafeInput, PrologueInferenceClient } from "./inference.js";
+export { reportedTokenTotal, reportedPromptTotal, promptIncludesCache, checkPrologueLocalStructure } from "./inference.js";
+export type { PrologueCredentialInput, PrologueProbeInput, PrologueTextInput, PrologueInputImage, PrologueTextResult, PrologueExecutionReceipt, PrologueRunRef, PrologueStructuredRequest, PrologueTextProgress, PrologueImageInput, PrologueImageOutputLimits, PrologueTypeSafeInput, PrologueInferenceClient } from "./inference.js";
 export type { PrologueMemoryOptions } from "./adapters/prologue-memory-authority.js";

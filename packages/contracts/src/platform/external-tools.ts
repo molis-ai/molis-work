@@ -54,7 +54,16 @@ export interface ExternalToolEntry {
   mcp_integration?: true;
   /** The resume arguments live in `sessions.resume` alone; this is only the command name. */
   terminal?: { command: string };
-  character_import?: { config_root: ExternalToolPath };
+  /** R8 catalog data: environment names in precedence order, and a display-only login remedy. */
+  session_env?: readonly string[];
+  login_command?: string;
+  /** Implementation bound by the sessions service, when one exists. */
+  session_adapter?: string;
+  character_import?: {
+    config_root: ExternalToolPath;
+    argv_template: readonly string[];
+    plugin_index?: { format: "installed-json" | "enabled-toml"; manifest: string; include_default_skills: boolean };
+  };
   sessions: Readonly<Record<ExternalSessionCapability, ExternalToolAccess>>;
   /** When this row was last checked, and against which version. */
   checked: { on: string; version?: string };
@@ -98,10 +107,12 @@ const GEMINI_CHATS = { base: "home", segments: [".gemini", "tmp"] } as const;
  * The register's rows with their literal values, kept inside this module: the public API is the entry shape and the types
  * derived from it, so the 3,600-line literal no longer stands in every caller's API snapshot.
  */
+// R8 catalog data: tool IDs, paths, command arguments, environment keys and index layouts are the external tools’ contracts.
 const REGISTER = [
   // These six stay first, in this order: SUPPORTED_RUNTIME_IDS, TERMINAL_RUNTIMES and CHARACTER_IMPORT_RUNTIMES take their order from here.
-  { id: "codex", display_name: "Codex", vendor: "OpenAI", surface: "cli", region: "global", detect: { commands: ["codex"], ...VERSION_PROBE }, data_root: CODEX_HOME,
-    mcp_integration: true, terminal: { command: "codex" }, character_import: { config_root: CODEX_HOME },
+  { id: "codex", session_adapter: "codexAdapter", display_name: "Codex", vendor: "OpenAI", surface: "cli", region: "global", detect: { commands: ["codex"], ...VERSION_PROBE }, data_root: CODEX_HOME,
+    mcp_integration: true, terminal: { command: "codex" }, session_env: ["CODEX_THREAD_ID"], character_import: { config_root: CODEX_HOME, argv_template: ["{prompt}"],
+      plugin_index: { format: "enabled-toml", manifest: ".codex-plugin/plugin.json", include_default_skills: false } },
     sessions: { ...ALL_PENDING,
       discover: { via: "protocol", protocol: "codex app-server", method: "thread/list", trust: "official" },
       list: { via: "protocol", protocol: "codex app-server", method: "thread/list", trust: "official" },
@@ -110,9 +121,10 @@ const REGISTER = [
       send: { via: "command", argv: ["exec", "resume", "{session_id}"], output: "text", trust: "help" },
       stop: { via: "protocol", protocol: "codex app-server", method: "turn/interrupt", trust: "official" } },
     checked: { on: "2026-11-05", version: "0.166.0" } },
-  { id: "claude-code", display_name: "Claude Code", vendor: "Anthropic", surface: "cli", region: "global", detect: { commands: ["claude"], ...VERSION_PROBE },
+  { id: "claude-code", session_adapter: "claudeCodeAdapter", display_name: "Claude Code", vendor: "Anthropic", surface: "cli", region: "global", detect: { commands: ["claude"], ...VERSION_PROBE },
     data_root: CLAUDE_PROJECTS, mcp_integration: true, terminal: { command: "claude" },
-    character_import: { config_root: { base: "home", segments: [".claude"] } },
+    session_env: ["CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID"], character_import: { config_root: { base: "home", segments: [".claude"] }, argv_template: ["{prompt}"],
+      plugin_index: { format: "installed-json", manifest: ".claude-plugin/plugin.json", include_default_skills: true } },
     sessions: { ...ALL_PENDING,
       discover: { via: "local_record", root: CLAUDE_PROJECTS, format: "internal", trust: "official" },
       list: inApp("只在 `/resume` 选择器里有；Agent SDK 需额外安装外部包"),
@@ -125,18 +137,18 @@ const REGISTER = [
   // The Agent CLI. `~/.cursor` is shared with the editor, which is `cursor-editor` and imports nothing.
   { id: "cursor", display_name: "Cursor", vendor: "Cursor", surface: "cli", region: "global",
     detect: { commands: ["cursor-agent", "agent"], real_path_pattern: "(?:^|[/\\\\])\\.cursor(?:-agent)?[/\\\\]|cursor-agent", ...VERSION_PROBE },
-    data_root: null, character_import: { config_root: { base: "home", segments: [".cursor"] } },
+    data_root: null, character_import: { config_root: { base: "home", segments: [".cursor"] }, argv_template: ["{prompt}"] },
     sessions: { ...ALL_PENDING,
       discover: hidden("`~/.cursor/chats` 是私有库（第三方说法）"), list: inApp("`agent ls` 不支持无头，官方人员确认过（2026-01 版）"), read: hidden("`~/.cursor/chats` 是私有库（第三方说法）"),
       // The official form is `--resume [chatId]`, so two elements. Not tried on this machine: `cursor-agent` is not installed here.
       resume: { via: "command", argv: ["--resume", "{session_id}"], output: "interactive", trust: "official" } },
     checked: CHECKED },
   { id: "opencode", display_name: "OpenCode", vendor: "OpenCode", surface: "cli", region: "unspecified", detect: { commands: ["opencode"], ...VERSION_PROBE }, data_root: null,
-    mcp_integration: true, terminal: { command: "opencode" }, character_import: { config_root: { base: "xdg_config", segments: ["opencode"] } },
+    mcp_integration: true, terminal: { command: "opencode" }, character_import: { config_root: { base: "xdg_config", segments: ["opencode"] }, argv_template: ["{cwd}", "--prompt", "{prompt}"] },
     sessions: { ...ALL_PENDING, discover: lead("`opencode session list`"), list: lead("`opencode session list`"), read: lead("`opencode export <id>`"), export: lead("`opencode export <id>`"),
       resume: { via: "command", argv: ["--session", "{session_id}"], output: "interactive", trust: "repository" } },
     checked: CHECKED },
-  { id: "pi-agent", display_name: "Pi Agent", vendor: "Pi", surface: "cli", region: "unspecified", data_root: PI_SESSIONS, mcp_integration: true, terminal: { command: "pi" },
+  { id: "pi-agent", session_adapter: "piAgentAdapter", display_name: "Pi Agent", vendor: "Pi", surface: "cli", region: "unspecified", data_root: PI_SESSIONS, mcp_integration: true, terminal: { command: "pi" },
     sessions: { ...ALL_PENDING,
       discover: { via: "local_record", root: PI_SESSIONS, format: "internal", trust: "help" }, list: inApp("只有 `--resume` 选择器"),
       read: { via: "local_record", root: PI_SESSIONS, format: "internal", trust: "help" },
@@ -146,7 +158,7 @@ const REGISTER = [
     checked: { on: "2026-11-05", version: "1.5.0" } },
   { id: "grok-build", display_name: "Grok Build", vendor: "xAI", surface: "cli", region: "global",
     detect: { commands: ["grok", "agent"], real_path_pattern: "(?:^|[/\\\\])\\.grok[/\\\\]|grok", ...VERSION_PROBE }, data_root: { base: "home", segments: [".grok"] },
-    mcp_integration: true, terminal: { command: "grok" }, character_import: { config_root: { base: "home", segments: [".grok"] } },
+    mcp_integration: true, terminal: { command: "grok" }, character_import: { config_root: { base: "home", segments: [".grok"] }, argv_template: ["{prompt}"] },
     sessions: {
       discover: gap("unverified", "`grok sessions list` 无 `--json` 标志，输出格式未核", "help", "export"),
       list: gap("unverified", "`grok sessions list` 无 `--json` 标志，输出格式未核", "help", "export"),
@@ -169,7 +181,7 @@ const REGISTER = [
     sessions: { ...APP_ONLY, resume: inApp("官方说能恢复 CLI 会话，是否共用未实测") }, checked: CHECKED },
   { id: "claude-code-ide", display_name: "Claude Code VS Code", vendor: "Anthropic", surface: "ide", region: "global", data_root: null, sessions: APP_ONLY, checked: CHECKED },
   { id: "claude-code-web", display_name: "Claude Code 网页", display_name_en: "Claude Code Web", vendor: "Anthropic", surface: "cloud", region: "global", sessions: ALL_PENDING, checked: CHECKED },
-  { id: "gemini-cli", display_name: "Gemini CLI", vendor: "Google", surface: "cli", region: "global", detect: { commands: ["gemini"], ...VERSION_PROBE }, data_root: GEMINI_CHATS,
+  { id: "gemini-cli", session_adapter: "geminiCliAdapter", display_name: "Gemini CLI", vendor: "Google", surface: "cli", region: "global", detect: { commands: ["gemini"], ...VERSION_PROBE }, data_root: GEMINI_CHATS,
     sessions: { ...ALL_PENDING, discover: { via: "local_record", root: GEMINI_CHATS, format: "internal", trust: "official" }, list: pending("`gemini --list-sessions` 存在，输出格式未查到"),
       read: { via: "local_record", root: GEMINI_CHATS, format: "internal", trust: "official" },
       // The UUID only: the list numbers change.
@@ -183,7 +195,7 @@ const REGISTER = [
       resume: { via: "command", argv: ["--resume", "{session_id}"], output: "interactive", trust: "official" } },
     checked: CHECKED },
   { id: "copilot-ide", display_name: "Copilot IDE 会话", display_name_en: "Copilot IDE Sessions", vendor: "GitHub", surface: "ide", region: "global", data_root: null, sessions: ALL_PENDING, checked: CHECKED },
-  { id: "copilot-coding-agent", display_name: "Copilot 编码 Agent", display_name_en: "Copilot Coding Agent", vendor: "GitHub", surface: "cloud", region: "global", detect: { commands: ["gh"], ...VERSION_PROBE },
+  { id: "copilot-coding-agent", session_adapter: "copilotCodingAgentAdapter", login_command: "gh auth refresh -h github.com -s repo", display_name: "Copilot 编码 Agent", display_name_en: "Copilot Coding Agent", vendor: "GitHub", surface: "cloud", region: "global", detect: { commands: ["gh"], ...VERSION_PROBE },
     sessions: { ...ALL_PENDING,
       discover: { via: "command", argv: ["agent-task", "list", "--json", "completedAt,createdAt,id,name,pullRequestNumber,pullRequestState,pullRequestTitle,pullRequestUrl,repository,state,updatedAt,user", "-L", "100"], output: "json", trust: "help" },
       list: { via: "command", argv: ["agent-task", "list", "--json", "completedAt,createdAt,id,name,pullRequestNumber,pullRequestState,pullRequestTitle,pullRequestUrl,repository,state,updatedAt,user", "-L", "100"], output: "json", trust: "help" },
@@ -211,7 +223,7 @@ const REGISTER = [
       search: inApp("`/history`"), resume: inApp("`/history`") },
     checked: CHECKED },
   { id: "junie-ide", display_name: "Junie IDE", vendor: "JetBrains", surface: "ide", region: "global", data_root: null, sessions: ALL_PENDING, checked: CHECKED },
-  { id: "droid", display_name: "Droid", vendor: "Factory", surface: "cli", region: "global", detect: { commands: ["droid"], ...VERSION_PROBE }, data_root: null,
+  { id: "droid", session_adapter: "droidAdapter", display_name: "Droid", vendor: "Factory", surface: "cli", region: "global", detect: { commands: ["droid"], ...VERSION_PROBE }, data_root: null,
     sessions: { ...ALL_PENDING,
       discover: { via: "command", argv: ["search", "--json"], output: "json", trust: "official" }, list: inApp("`/sessions`"), read: pending("`-o json` 是运行输出"),
       search: { via: "command", argv: ["search", "--json", "{query}"], output: "json", trust: "official" },
@@ -229,7 +241,7 @@ const REGISTER = [
     checked: CHECKED },
   { id: "amp-web", display_name: "Amp 网页", display_name_en: "Amp Web", vendor: "Amp", surface: "cloud", region: "global", sessions: { ...ALL_PENDING, export: inApp("网页里的导出") }, checked: CHECKED },
 
-  { id: "qwen-code", display_name: "Qwen Code", vendor: "Alibaba", surface: "cli", region: "unspecified", detect: { commands: ["qwen"], ...VERSION_PROBE }, data_root: null,
+  { id: "qwen-code", session_adapter: "qwenCodeAdapter", display_name: "Qwen Code", vendor: "Alibaba", surface: "cli", region: "unspecified", detect: { commands: ["qwen"], ...VERSION_PROBE }, data_root: null,
     sessions: { ...ALL_PENDING,
       discover: { via: "command", argv: ["sessions", "list", "--json"], output: "json", trust: "official" },
       list: { via: "command", argv: ["sessions", "list", "--json"], output: "json", trust: "official" },
@@ -242,7 +254,7 @@ const REGISTER = [
     checked: CHECKED },
   { id: "qoder-ide", display_name: "Qoder IDE（国际）", display_name_en: "Qoder IDE (Global)", vendor: "Qoder", surface: "ide", region: "global", data_root: null, sessions: ALL_PENDING, checked: CHECKED },
   // Whether it shares sessions with the international build is not written anywhere; taken as not shared.
-  { id: "qoder-cn", display_name: "Qoder CLI（国内）", display_name_en: "Qoder CLI (CN)", vendor: "Qoder", surface: "cli", region: "cn", detect: { commands: ["qodercn"], ...VERSION_PROBE }, data_root: QODER_CN_PROJECTS,
+  { id: "qoder-cn", session_adapter: "qoderCnAdapter", display_name: "Qoder CLI（国内）", display_name_en: "Qoder CLI (CN)", vendor: "Qoder", surface: "cli", region: "cn", detect: { commands: ["qodercn"], ...VERSION_PROBE }, data_root: QODER_CN_PROJECTS,
     sessions: { ...ALL_PENDING, discover: { via: "local_record", root: QODER_CN_PROJECTS, format: "internal", trust: "official" }, list: pending("`qodercn --list-sessions` 存在，JSON 输出未写"),
       read: { via: "local_record", root: QODER_CN_PROJECTS, format: "internal", trust: "official" },
       resume: { via: "command", argv: ["-r", "{session_id}"], output: "interactive", trust: "official" } },
@@ -258,7 +270,7 @@ const REGISTER = [
   { id: "trae-cn", display_name: "TRAE（国内）", display_name_en: "TRAE (CN)", vendor: "ByteDance", surface: "ide", region: "cn", data_root: null, sessions: PRIVATE_APP, checked: CHECKED },
   { id: "solo", display_name: "SOLO（国际）", display_name_en: "SOLO (Global)", vendor: "ByteDance", surface: "desktop", region: "global", data_root: null, sessions: PRIVATE_APP, checked: CHECKED },
   { id: "solo-cn", display_name: "SOLO（国内）", display_name_en: "SOLO (CN)", vendor: "ByteDance", surface: "desktop", region: "cn", data_root: null, sessions: PRIVATE_APP, checked: CHECKED },
-  { id: "kimi-code", display_name: "Kimi Code", vendor: "Moonshot", surface: "cli", region: "unspecified", detect: { commands: ["kimi"], ...VERSION_PROBE }, data_root: KIMI_SESSIONS,
+  { id: "kimi-code", session_adapter: "kimiCodeAdapter", display_name: "Kimi Code", vendor: "Moonshot", surface: "cli", region: "unspecified", detect: { commands: ["kimi"], ...VERSION_PROBE }, data_root: KIMI_SESSIONS,
     sessions: { ...ALL_PENDING,
       discover: { via: "local_record", root: KIMI_SESSIONS, format: "internal", trust: "official" },
       list: inApp("`/sessions`"), read: { via: "local_record", root: KIMI_SESSIONS, format: "internal", trust: "official" },
@@ -266,7 +278,7 @@ const REGISTER = [
       send: pending("`kimi acp`、Server API 未核"), export: pending("`kimi export <id>` 存在，输出格式未核") },
     checked: { on: "2026-11-15" } },
   { id: "zcode", display_name: "ZCode", vendor: "ZCode", surface: "desktop", region: "unspecified", data_root: null, sessions: { ...PRIVATE_APP, export: pending() }, checked: CHECKED },
-  { id: "minimax-code", display_name: "MiniMax Code", vendor: "MiniMax", surface: "cli", region: "unspecified", detect: { commands: ["mcode"], ...VERSION_PROBE }, data_root: MINIMAX_HOME,
+  { id: "minimax-code", session_adapter: "minimaxCodeAdapter", display_name: "MiniMax Code", vendor: "MiniMax", surface: "cli", region: "unspecified", detect: { commands: ["mcode"], ...VERSION_PROBE }, data_root: MINIMAX_HOME,
     sessions: { ...ALL_PENDING,
       discover: { via: "local_record", root: MINIMAX_HOME, format: "internal", trust: "official" }, list: inApp("`/sessions`"),
       read: { via: "local_record", root: MINIMAX_HOME, format: "internal", trust: "official" }, search: inApp("`/sessions`"),
@@ -277,63 +289,43 @@ const REGISTER = [
   { id: "zulu", display_name: "Zulu", vendor: "Baidu", surface: "ide", region: "unspecified", data_root: null, sessions: ALL_PENDING, checked: CHECKED },
   { id: "codearts-agent", display_name: "CodeArts 代码智能体", display_name_en: "CodeArts Agent", vendor: "Huawei", surface: "cli", region: "unspecified", data_root: null,
     sessions: { ...ALL_PENDING, resume: pending("有 `codearts run`，会话命令未查到") }, checked: CHECKED },
-] as const satisfies readonly ExternalToolEntry[];
+] as const satisfies readonly (ExternalToolEntry & ({ terminal?: undefined } | ResumedByCommand))[];
 
-type RegisterRow = (typeof REGISTER)[number];
-
-/**
- * Every id, in register order. Written out (and the runtime lists below) so the public shape names ids, not the whole register; the
- * checks under them fail to compile when a row is added, removed or gains or loses one of these fields without them.
- */
-export type ExternalToolId = "codex" | "claude-code" | "cursor" | "opencode" | "pi-agent" | "grok-build" | "codex-ide" | "codex-desktop"
-  | "codex-cloud" | "claude-code-desktop" | "claude-code-ide" | "claude-code-web" | "gemini-cli" | "antigravity-cli" | "antigravity-desktop"
-  | "copilot-cli" | "copilot-ide" | "copilot-coding-agent" | "cursor-editor" | "cursor-cloud" | "kiro-cli" | "kiro-ide" | "devin-cloud"
-  | "devin-desktop" | "windsurf-cascade" | "junie-cli" | "junie-ide" | "droid" | "amp" | "amp-web" | "qwen-code" | "lingma" | "qoder"
-  | "qoder-ide" | "qoder-cn" | "qoder-cn-ide" | "codebuddy" | "codebuddy-cn" | "codebuddy-ide" | "trae" | "trae-cn" | "solo" | "solo-cn"
-  | "kimi-code" | "zcode" | "minimax-code" | "minimax-agent" | "comate" | "zulu" | "codearts-agent";
-
-/** The ids of the rows that have each optional field a runtime list or a caller relies on. */
-interface ExternalToolIdsByField {
-  detect: "codex" | "claude-code" | "cursor" | "opencode" | "grok-build" | "gemini-cli" | "copilot-cli" | "copilot-coding-agent" | "kiro-cli"
-    | "droid" | "amp" | "qwen-code" | "qoder" | "qoder-cn" | "codebuddy" | "kimi-code" | "minimax-code";
-  terminal: "codex" | "claude-code" | "opencode" | "pi-agent" | "grok-build";
-  character_import: "codex" | "claude-code" | "cursor" | "opencode" | "grok-build";
-  mcp_integration: "codex" | "claude-code" | "opencode" | "pi-agent" | "grok-build";
+/** Expose only the literal identifiers; the tool descriptions and format examples stay out of public .d.ts files. */
+type CatalogEntry<Id extends string, Adapter extends string> = ExternalToolEntry & { id: Id; session_adapter?: Adapter };
+function catalogEntries<const Id extends string, const Adapter extends string>(rows: readonly CatalogEntry<Id, Adapter>[]): readonly CatalogEntry<Id, Adapter>[] {
+  return rows;
 }
-type ExternalToolField = keyof ExternalToolIdsByField;
+export const EXTERNAL_TOOLS = catalogEntries(REGISTER);
+export type ExternalToolId = (typeof EXTERNAL_TOOLS)[number]["id"];
+export type ExternalSessionAdapterName = NonNullable<(typeof EXTERNAL_TOOLS)[number]["session_adapter"]>;
 
-/** A row that reaches its resume by a command: every row with a terminal does (checked below). */
+function idsOf<Id extends string>(rows: readonly { id: Id }[]): readonly Id[] {
+  return rows.map(row => row.id);
+}
+const idsByField = {
+  detect: idsOf(REGISTER.filter(tool => "detect" in tool)),
+  terminal: idsOf(REGISTER.filter(tool => "terminal" in tool)),
+  character_import: idsOf(REGISTER.filter(tool => "character_import" in tool)),
+  mcp_integration: idsOf(REGISTER.filter(tool => "mcp_integration" in tool)),
+};
+type ExternalToolField = keyof typeof idsByField;
+type IdsWith<Key extends ExternalToolField> = (typeof idsByField)[Key][number];
+
 type ResumedByCommand = { sessions: { resume: Extract<ExternalToolAccess, { via: "command" }> } };
+export type ExternalToolRow<Id extends ExternalToolId = ExternalToolId> = ExternalToolEntry & { id: Id; session_adapter?: ExternalSessionAdapterName }
+  & { [Field in ExternalToolField as [Id] extends [IdsWith<Field>] ? Field : never]-?: NonNullable<ExternalToolEntry[Field]> }
+  & ([Id] extends [IdsWith<"terminal">] ? ResumedByCommand : unknown);
 
-/** One row as callers see it: the fields every id of `Id` is known to have are not optional. */
-export type ExternalToolRow<Id extends ExternalToolId = ExternalToolId> = ExternalToolEntry & { id: Id }
-  & { [Field in ExternalToolField as [Id] extends [ExternalToolIdsByField[Field]] ? Field : never]-?: NonNullable<ExternalToolEntry[Field]> }
-  & ([Id] extends [ExternalToolIdsByField["terminal"]] ? ResumedByCommand : unknown);
-
-/** The rows that have a field, which is what makes a row a member of a runtime list. */
-export type ExternalToolWith<Key extends string> = ExternalToolRow<Key extends ExternalToolField ? ExternalToolIdsByField[Key] : never>;
-
-type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
-type IdsWith<Field extends string> = Extract<RegisterRow, Record<Field, unknown>>["id"];
-// The written-out ids and lists are the register's own: these fail to compile when they drift apart.
-const REGISTER_IDS_MATCH: Same<ExternalToolId, RegisterRow["id"]> = true;
-const REGISTER_FIELDS_MATCH: { [Field in ExternalToolField]: Same<ExternalToolIdsByField[Field], IdsWith<Field>> } =
-  { detect: true, terminal: true, character_import: true, mcp_integration: true };
-const TERMINALS_RESUME_BY_COMMAND: Same<Extract<RegisterRow, { terminal: unknown }>["sessions"]["resume"]["via"], "command"> = true;
-void [REGISTER_IDS_MATCH, REGISTER_FIELDS_MATCH, TERMINALS_RESUME_BY_COMMAND];
-
-/** Every row, in register order (the order is a contract, see above). */
-export const EXTERNAL_TOOLS: readonly ExternalToolRow[] = REGISTER;
-
-/** The ids of the rows that have `key`, in register order. Every runtime list is one of these. */
-export const externalToolIdsWith = <Key extends ExternalToolField>(key: Key): readonly ExternalToolIdsByField[Key][] =>
-  REGISTER.filter(tool => key in tool).map(tool => tool.id) as ExternalToolIdsByField[Key][];
+/** The ids of the rows that have the field, in register order. */
+export const externalToolIdsWith = <Key extends ExternalToolField>(key: Key): (typeof idsByField)[Key] => idsByField[key];
 
 /**
- * One row by id; the fields its id is known to have come typed as present (the checks above hold them to the register). An id that is not
+ * One row by id; the fields its id is known to have come typed as present. An id that is not
  * in the register (a runtime named in a grant or a stored row, read as an id) finds nothing, as before: callers holding such a string check.
  */
 export function externalTool<Id extends ExternalToolId>(id: Id): ExternalToolRow<Id>;
-export function externalTool(id: ExternalToolId): ExternalToolEntry | undefined {
+export function externalTool(id: string): ExternalToolRow | undefined;
+export function externalTool(id: string): ExternalToolRow | undefined {
   return EXTERNAL_TOOLS.find(tool => tool.id === id);
 }

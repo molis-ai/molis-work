@@ -19,6 +19,8 @@ import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 import { hostOwnCall } from "./fixtures/principals.js";
+import { hostPluginPermits } from "./fixtures/plugin-permits.js";
+import { withTestPermissions } from "./fixtures/test-permissions.js";
 const rejected = { code: "agent.session_unknown" };
 async function terminal(adapter: any, ref: any): Promise<AgentRunView> {
   return new Promise((resolve, reject) => {
@@ -38,19 +40,20 @@ test("real Plugin executor binds unknown Agent declarations and rejects forged o
   // Home does (`homelessInstallDatabase`). The installs here are the bare Runtime's own, so it reads none of them.
   homelessInstallDatabase(store.db);
   const artifacts = new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), processItems = new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) });
-  const local = new LocalHost({ runtimeFactory: { open: () => ({ project_id: project.project_id, store, artifacts }), close: () => {} } });
+  const permits = hostPluginPermits("a30d53cd-22ad-4f7f-9b41-45e9c9d06f6a", "19e0b2be-d028-4e05-bfbf-bc4d17db3ce5");
+  const local = new LocalHost({ runtimeFactory: { open: () => ({ project_id: project.project_id, store, artifacts }), close: () => {} }, pluginPermits: permits.pluginPermits });
   let modelCalls = 0;
   const modelEndpoint = await loopbackModel(t, async () => { modelCalls++; return cogniaModelResponse("Original owner result"); });
-  const composition = composeAgentHost({ localHost: { registerAction: local.registerAction.bind(local), client: local.client.bind(local) } as any,
-    workspaceFor: () => ({ workspace_id: "workspace", canonical_path: home, realpath_verified: true }),
+  const composition = composeAgentHost({ localHost: withTestPermissions({ registerAction: local.registerAction.bind(local), client: local.client.bind(local) }) as any,
+    workspaceFor: () => ({ workspace_id: "workspace", canonical_path: home, realpath_verified: true, display_name: "workspace" }),
     prologue: { boardPermission: sameProjectBoards, storageRoot: join(home, "runtime"), modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" } });
   const contexts: PluginStartContext[] = [], definitions: PluginDefinition[] = [];
   let stopWait: Promise<void> | undefined, stopEntered = () => {};
   const make = (plugin_id: string) => {
-    const definition: PluginDefinition = { manifest: { plugin_uuid: plugin_id, version: "1.0.0", name: "Unknown agent", kind: "app",
-      publisher: { publisher_id: "example", signature: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-      permissions: [], capabilities: { provides: [], consumes: Object.values(agent).map(item => item.capability_id) }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
-      agent: { roles: [{ role_id: "private-reader", execution: "read-only", prompts: ["reader"], host_tools: [] }], prompts: [{ prompt_id: "reader", version: 1 }] } },
+    const definition: PluginDefinition = { manifest: { plugin_uuid: plugin_id, name: "Unknown agent", kind: "app",
+      publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      permissions: [], capabilities: { provides: []}, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+      agent: { roles: [{ role_id: "private-reader", name: "Private Reader", execution: "read-only", prompts: ["reader"], host_tools: [] }], prompts: [{ prompt_id: "reader", version: 1 }] } },
       agent_prompts: [{ prompt_id: "reader", version: 1, body: "Answer from supplied context only.", layer: "role" }],
       async start(context) { contexts.push(context); return { kind: "app" }; },
       async stop() { if (plugin_id === "a30d53cd-22ad-4f7f-9b41-45e9c9d06f6a") { stopEntered(); await stopWait; } } };
@@ -105,7 +108,7 @@ test("real Plugin executor binds unknown Agent declarations and rejects forged o
     const queueWait = new Promise<void>(resolve => { releaseQueue = resolve; });
     const stopReady = new Promise<void>(resolve => { stopEntered = resolve; });
     stopWait = new Promise<void>(resolve => { releaseStop = resolve; });
-    const blocker = { capability_id: "fixture.hold", version: 1, operation: "command" as const, action: { title: "Hold", description: "Hold the project's line",
+    const blocker = { capability_id: "fixture.hold", operation: "command" as const, action: { title: "Hold", description: "Hold the project's line",
       kind: "operation" as const, effect: "local_write" as const, scope: "project" as const, audiences: ["user" as const], permissions: [], subject_kinds: [], input_schema: { type: "object" } } };
     local.registerAction(blocker, async () => { queueEntered(); await queueWait; });
     const holding = local.actionClient(project).invoke(hostOwnCall(project), blocker, {}); await queueReady;
@@ -124,6 +127,6 @@ test("real Plugin executor binds unknown Agent declarations and rejects forged o
     assert.equal(modelCalls, 2, "rejected calls never dispatch another model");
   } finally {
     await runtime.stop(first.install_id).catch(() => {}); await runtime.stop(second.install_id).catch(() => {});
-    await composition.dispose(); await local.close(); store.close(); await rm(home, { recursive: true, force: true });
+    await composition.dispose(); await local.close(); permits.close(); store.close(); await rm(home, { recursive: true, force: true });
   }
 });

@@ -1,4 +1,4 @@
-import { PLUGIN_LOCALE_LIMITS, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { LOCALE_TAG } from "@molis-ai/molis-work-contracts/platform/ui";
 import { keyOwnerProblem, textPrefixProblem } from "./ui/text-keys.js";
 import { pluginTextOwner, type TextOwner } from "./ui/text-owner.js";
@@ -11,12 +11,15 @@ const TAG_PROBLEM = "不是语言标记（如 zh、en、zh-Hant、pt-BR，大小
 const isLocaleTag = (value: unknown): value is string => typeof value === "string" && LOCALE_TAG.test(value);
 
 function availableProblems(available: readonly unknown[]): string[] {
-  if (available.length > PLUGIN_LOCALE_LIMITS.available) return [`ui.locales.available 最多 ${PLUGIN_LOCALE_LIMITS.available} 种语言`];
   const tags = available.filter(isLocaleTag);
-  const repeated = [...new Set(tags.filter((tag, index) => tags.indexOf(tag) !== index))];
+  const seen = new Set<string>(), repeated = new Set<string>();
+  for (const tag of tags) {
+    if (seen.has(tag)) repeated.add(tag);
+    seen.add(tag);
+  }
   return [
     ...available.flatMap((tag, index) => isLocaleTag(tag) ? [] : [`ui.locales.available[${index}] ${TAG_PROBLEM}`]),
-    ...(repeated.length > 0 ? [`ui.locales.available 里有重复的语言：${repeated.join("、")}`] : []),
+    ...(repeated.size > 0 ? [`ui.locales.available 里有重复的语言：${[...repeated].join("、")}`] : []),
   ];
 }
 
@@ -28,13 +31,11 @@ function defaultProblems(defaultLocale: unknown, available: readonly unknown[]):
 
 function localeListProblems(declared: unknown): string[] {
   if (declared === null || typeof declared !== "object" || Array.isArray(declared)) return ["ui.locales 必须为对象"];
-  const { default: defaultLocale, available, text_prefix, ...rest } = declared as { default?: unknown; available?: unknown; text_prefix?: unknown };
-  const stray = Object.keys(rest)[0];
+  const { default: defaultLocale, available, text_prefix } = declared as { default?: unknown; available?: unknown; text_prefix?: unknown };
   const prefixProblem = text_prefix === undefined
     ? "text_prefix 没写：声明了语言文件就要写键的第一段，例如 notes（键写成 notes.page.title）"
     : textPrefixProblem(text_prefix);
   return [
-    ...(stray === undefined ? [] : [`ui.locales 只能写 default、available、text_prefix，不认识 ${stray.slice(0, 40)}`]),
     ...(prefixProblem === null ? [] : [`ui.locales.${prefixProblem}`]),
     ...(Array.isArray(available) ? [...availableProblems(available), ...defaultProblems(defaultLocale, available)] : ["ui.locales.available 必须为数组"]),
   ];

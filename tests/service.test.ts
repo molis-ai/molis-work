@@ -20,7 +20,6 @@ async function fixture() {
   let bootstrapFailureCount = 0;
   let bootoutTransitionPrintCount = 0;
   let healthCheckFailuresRemaining = 0;
-  let upgradingAnswersRemaining = 0;
   let healthCheckCount = 0;
   let endpointProcessId: number | null = 4242;
   let portInUse = false;
@@ -43,11 +42,6 @@ async function fixture() {
         return false;
       }
       return expectedProcessId == null || expectedProcessId === endpointProcessId;
-    },
-    async upgradeCheck() {
-      if (upgradingAnswersRemaining === 0) return false;
-      upgradingAnswersRemaining -= 1;
-      return true;
     },
     async portCheck() { await portCheckHook?.(); return portInUse; },
     async runCommand(file, args) {
@@ -98,7 +92,6 @@ async function fixture() {
     setBootstrapFailureCount: (value: number) => { bootstrapFailureCount = value; },
     setBootoutTransitionPrintCount: (value: number) => { bootoutTransitionPrintCount = value; },
     setHealthCheckFailures: (value: number) => { healthCheckFailuresRemaining = value; },
-    setUpgradingAnswers: (value: number) => { upgradingAnswersRemaining = value; },
     setEndpointProcessId: (value: number | null) => { endpointProcessId = value; },
     setPortInUse: (value: boolean) => { portInUse = value; },
     setPortCheckHook: (value: typeof portCheckHook) => { portCheckHook = value; },
@@ -175,7 +168,7 @@ test("macOS LaunchAgent preview is read-only and confirmed install is persistent
   try {
     const before = await item.manager.prepare("install");
     assert.equal(before.status, "ready");
-    await assert.rejects(stat(item.manager.plistPath));
+    await assert.rejects(stat(item.manager.plistPath), { code: "ENOENT" });
     assert.deepEqual(before.changes.map((change) => change.operation), ["create", "start"]);
 
     const installed = await item.manager.confirm({ plan_id: before.plan_id, decision: "confirmed" });
@@ -243,34 +236,10 @@ test("start waits for the Web health endpoint and never reports a process-only s
         && /健康检查仍未通过/.test(error.message),
     );
     assert.equal(unavailable.healthCheckCount(), 25);
-    await assert.rejects(stat(unavailable.manager.plistPath));
-    await assert.rejects(stat(unavailable.manager.receiptPath));
+    await assert.rejects(stat(unavailable.manager.plistPath), { code: "ENOENT" });
+    await assert.rejects(stat(unavailable.manager.receiptPath), { code: "ENOENT" });
   } finally {
     await rm(unavailable.directory, { recursive: true, force: true });
-  }
-});
-
-test("UPG1-13: a process that says it is upgrading uses up no attempts, however long it takes; one that stops saying so gets the usual 25", async () => {
-  const upgrading = await fixture();
-  try {
-    upgrading.setHealthCheckFailures(60);
-    upgrading.setUpgradingAnswers(60);
-    const install = await upgrading.manager.prepare("install");
-    const installed = await upgrading.manager.confirm({ plan_id: install.plan_id, decision: "confirmed" });
-    assert.equal(installed.status, "installed");
-  } finally {
-    await rm(upgrading.directory, { recursive: true, force: true });
-  }
-
-  const stuck = await fixture();
-  try {
-    stuck.setHealthCheckFailures(100);
-    stuck.setUpgradingAnswers(10);
-    const install = await stuck.manager.prepare("install");
-    await assert.rejects(() => stuck.manager.confirm({ plan_id: install.plan_id, decision: "confirmed" }), { code: "installer.service.command_failed" });
-    assert.equal(stuck.healthCheckCount(), 35);
-  } finally {
-    await rm(stuck.directory, { recursive: true, force: true });
   }
 });
 
@@ -632,8 +601,8 @@ test("IMETA-05 stop, start, restart, and remove keep their owned behavior indepe
     const removed = await item.manager.confirm({ plan_id: remove.plan_id, decision: "confirmed" });
     assert.equal(removed.status, "removed");
     assert.equal(removed.detection.state, "absent");
-    await assert.rejects(stat(item.manager.plistPath));
-    await assert.rejects(stat(item.manager.receiptPath));
+    await assert.rejects(stat(item.manager.plistPath), { code: "ENOENT" });
+    await assert.rejects(stat(item.manager.receiptPath), { code: "ENOENT" });
     assert.ok(item.commands.some((command) => command.includes("bootout")));
     assert.equal(await readFile(installationPath, "utf8"), unsupported);
   } finally {
@@ -656,8 +625,8 @@ test("an owned service can be removed safely after its launcher disappears", asy
     const remove = await item.manager.prepare("remove");
     assert.equal(remove.status, "ready");
     assert.equal((await item.manager.confirm({ plan_id: remove.plan_id, decision: "confirmed" })).status, "removed");
-    await assert.rejects(stat(item.manager.plistPath));
-    await assert.rejects(stat(item.manager.receiptPath));
+    await assert.rejects(stat(item.manager.plistPath), { code: "ENOENT" });
+    await assert.rejects(stat(item.manager.receiptPath), { code: "ENOENT" });
   } finally {
     await rm(item.directory, { recursive: true, force: true });
   }
@@ -726,8 +695,8 @@ test("stale plans and failed launchctl installs leave no owned service files", a
       () => manager.confirm({ plan_id: plan.plan_id, decision: "confirmed" }),
       (error: unknown) => (error instanceof ActionError && ["installer.service.unsupported","installer.service.conflict","installer.service.plan_missing","installer.service.plan_stale","installer.service.command_failed"].includes(error.code)) && error.code === "installer.service.command_failed",
     );
-    await assert.rejects(stat(manager.plistPath));
-    await assert.rejects(stat(manager.receiptPath));
+    await assert.rejects(stat(manager.plistPath), { code: "ENOENT" });
+    await assert.rejects(stat(manager.receiptPath), { code: "ENOENT" });
   } finally {
     await rm(failed.directory, { recursive: true, force: true });
   }
@@ -831,15 +800,27 @@ test("ASR an installation confirm withdrawn at the real port await neither write
   assert.equal((await item.manager.confirm({ plan_id: plan.plan_id, decision: "confirmed" })).status, "installed", "the current owner can still confirm the same unconsumed plan");
 });
 
-test("ASR withdrawal after an authorized bootstrap does not bootout or restart from the old callback", async t => {
+test("ASR withdrawal after an authorized bootstrap performs zero post-withdrawal OS transitions or file writes (C-09 A2)", async t => {
   const item = await fixture(); t.after(() => rm(item.directory, { recursive: true, force: true }));
   const plan = await item.manager.prepare("install");
   let withdrawn = false; const cancelled = new Error("service lease replaced");
-  item.setHealthCheckHook(() => { withdrawn = true; });
+  let plistBeforeWithdrawal: Awaited<ReturnType<typeof stat>> | undefined;
+  let receiptBeforeWithdrawal: Awaited<ReturnType<typeof stat>> | undefined;
+  item.setHealthCheckHook(async () => {
+    plistBeforeWithdrawal = await stat(item.manager.plistPath);
+    receiptBeforeWithdrawal = await stat(item.manager.receiptPath);
+    withdrawn = true;
+  });
   await assert.rejects(item.manager.confirm({ plan_id: plan.plan_id, decision: "confirmed" }, () => { if (withdrawn) throw cancelled; }), error => error === cancelled);
   assert.deepEqual(item.commands.filter(command => command[1] !== "print").map(command => command[1]), ["bootstrap"], "only the originally authorized OS effect ran; cancellation adds no OS compensation");
-  await assert.rejects(readFile(item.manager.plistPath), { code: "ENOENT" });
-  await assert.rejects(readFile(item.manager.receiptPath), { code: "ENOENT" });
+  // User 2026-12-08 A2 ruling (strict C-09 zero-write): files written before withdrawal stay untouched (no post-withdrawal delete/restore).
+  assert.ok(plistBeforeWithdrawal && receiptBeforeWithdrawal);
+  const plistAfter = await stat(item.manager.plistPath);
+  const receiptAfter = await stat(item.manager.receiptPath);
+  assert.equal(plistAfter.ino, plistBeforeWithdrawal.ino);
+  assert.equal(plistAfter.mtimeMs, plistBeforeWithdrawal.mtimeMs);
+  assert.equal(receiptAfter.ino, receiptBeforeWithdrawal.ino);
+  assert.equal(receiptAfter.mtimeMs, receiptBeforeWithdrawal.mtimeMs);
 });
 
 test("F-host-subsystems-w2-03 remove succeeds when the plist is already missing and only the receipt remains", async t => {

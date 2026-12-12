@@ -2,7 +2,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { listProviderModels, modelListErrors, type ListedModel, type ModelListSend } from "@molis-ai/molis-work-service-agent-host";
-import { withConnectorConnections } from "./connector-connection-store.js";
+import { withConnectorConnections } from "./connectors/store.js";
 import { assertModelKeyMayFollow } from "./model-provider-setup.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 
@@ -17,14 +17,16 @@ import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 export interface ModelListAsk { base_url: string; api_format: ModelApiFormat; api_key: string }
 
 /** Read the form's fields; throws the words the page shows. */
-export function readModelListBody(body: Record<string, unknown>): { base_url: string; api_format: ModelApiFormat; api_key: string; connection_id: string } {
+export function readModelListBody(body: Record<string, unknown>): { base_url: string; api_format: ModelApiFormat; api_key: string; connection_id: string; keyless: boolean } {
   if (typeof body.base_url !== "string" || !["anthropic-messages", "openai-chat-completions"].includes(String(body.api_format))
+    || (body.auth_mode !== undefined && !["key", "none"].includes(String(body.auth_mode)))
     || (body.api_key !== undefined && typeof body.api_key !== "string")
     || (body.connection_id !== undefined && typeof body.connection_id !== "string")) throw new Error(uiText.text("workbench.model-provider-list.provider-settings-not-valid-format"));
   return {
     base_url: body.base_url.trim(), api_format: body.api_format as ModelApiFormat,
     api_key: typeof body.api_key === "string" ? body.api_key.trim() : "",
     connection_id: typeof body.connection_id === "string" ? body.connection_id.trim() : "",
+    keyless: body.auth_mode === "none",
   };
 }
 
@@ -34,7 +36,9 @@ export function readModelListBody(body: Record<string, unknown>): { base_url: st
  */
 export function modelListKey(catalog: MolisWorkProjectCatalog, home: string | undefined, providerId: string,
   form: ReturnType<typeof readModelListBody>): ModelListAsk {
-  const { base_url, api_format, api_key, connection_id } = form;
+  const { base_url, api_format, api_key, connection_id, keyless } = form;
+  // A model reached without a key (D-30) is asked without one: no key is read or sent.
+  if (keyless) return { base_url, api_format, api_key: "" };
   if (api_key && connection_id) throw new Error(uiText.text("workbench.model-provider-list.choose-saved-connection-enter-new-api-key-not"));
   if (api_key) return { base_url, api_format, api_key };
   if (!home) throw new Error(uiText.text("workbench.model-provider-list.local-connection-store-unavailable"));
@@ -64,7 +68,6 @@ function modelListProblem(error: unknown): string {
     case modelListErrors.unsupported("").code: return uiText.text("workbench.model-provider-list.service-does-not-list-its-models-type-model");
     case modelListErrors.rate_limited("").code: return uiText.text("workbench.model-provider-list.service-says-there-too-many-requests-quota-used");
     case modelListErrors.provider_failed("").code: return uiText.text("workbench.model-provider-list.service-did-not-return-model-list-status-try", { status: status(error) });
-    case modelListErrors.timeout("").code: return uiText.text("workbench.model-provider-list.no-response-came-back-check-address-network-then");
     case modelListErrors.response_invalid("").code: return uiText.text(error.details?.reason === "too_large" ? "workbench.model-provider-list.model-list-service-too-large-type-model-name" : "workbench.model-provider-list.service-s-answer-not-model-list-check-base");
     case modelListErrors.unreachable("").code: return uiText.text(error.details?.reason === "dns"
       ? "workbench.model-provider-setup.host-address-could-not-be-found-check-base" : error.details?.reason === "refused"

@@ -1,4 +1,5 @@
-import { text, identifier, count, boolean, object, array, nullable, enumeration } from "./goal-event-action-schemas.js";
+import { arraySchema as array, nullableSchema as nullable } from "@molis-ai/molis-work-plugin-sdk";
+import { text, identifier, count, boolean, object, enumeration } from "./goal-event-action-schemas.js";
 import { planningImpactSchema, planningGraphIssueSchema } from "./goal-planning-action-schemas.js";
 
 const strings = array(text), maybeText = nullable(text), record = { type: "object", additionalProperties: true };
@@ -14,9 +15,9 @@ export const treeItemInputSchema = { oneOf: [
   item("goal", "create", object({ title: text, outcome: text, why: text, business_logic: text,
     priority: { type: "number", minimum: 0, maximum: 100 }, goal_id: text,
     requirements: array(object({ requirement_id: text, statement: text, human_decision_required: boolean }, ["statement"])) }, ["title"])),
-  item("relation", "create", object(endpoints)),
+  item("relation", "create", object(endpoints, ["from_goal_id", "to_goal_id", "type"])),
   item("relation", "deactivate", { ...object({ ...endpoints, relation_id: text }, []), anyOf: [
-    { required: ["relation_id", "reason"] }, { required: Object.keys(endpoints) },
+    { required: ["relation_id"] }, { required: ["from_goal_id", "to_goal_id", "type"] },
   ] }),
 ] };
 export const treeItemDecisionSchema = object({ item_id: text, decision: enumeration(["confirm", "reject", "revise"]), reason: text,
@@ -55,5 +56,5 @@ export const treeDecisionResultSchema = object({ proposal: treeProposalSchema, r
   applied_item_ids: strings, rejected_item_ids: strings, revised_item_ids: strings, conflict_item_ids: strings,
   semantic_review: nullable(object({ ...planningImpactSchema.properties as Record<string, object>, structural_validation: { const: "passed" },
     status: enumeration(["required", "not_required"]), next_action: enumeration(["review_affected_subgraph", "continue"]),
-    review_action: object({ capability_id: { const: "goals.planning.impact" }, version: { const: 1 } }), canonical_changes_require_new_user_confirmation: { const: true } })),
+    review_action: object({ capability_id: { const: "goals.planning.impact" } }), canonical_changes_require_new_user_confirmation: { const: true } })),
   transitions: { type: "array", maxItems: 0 }, observed_event_cursor: count, replayed: boolean });

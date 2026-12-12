@@ -7,7 +7,6 @@ import { join } from "node:path";
 import test from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import type {
-  ArtifactReference,
   ArtifactVersionRecord,
 } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type {
@@ -24,6 +23,7 @@ import { installRecordsOf } from "./fixtures/plugin-installations.js";
 const BOARD = "board-durable";
 const PROJECTS = "c11f5a02-6db0-417c-bb7d-d044d26829cc";
 const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
+const projectVersion = { version_uuid: "d003368f-2058-434f-b754-8fb41eba5121" };
 const PROJECT_TYPE = "projects.project";
 const CHANGED = `${CODING}.file-changed`;
 
@@ -42,13 +42,12 @@ function view(pluginId: string): UiContribution {
 function baseManifest(pluginId: string): PluginManifest {
   return {
     plugin_uuid: pluginId,
-    version: "1.0.0",
     name: pluginId,
     kind: "app",
-    publisher: { publisher_id: "molis", signature: `${pluginId}-binding` },
+    publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [],
-    capabilities: { provides: [], consumes: [] },
+    capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] },
     ui: {
       contributions: [`${pluginId}.main`],
@@ -57,14 +56,13 @@ function baseManifest(pluginId: string): PluginManifest {
   };
 }
 
-function artifactRecord(reference: ArtifactReference): ArtifactVersionRecord {
+function artifactRecord(): ArtifactVersionRecord {
   return {
-    ...reference,
+    ...projectVersion, artifact_id: "artifact-project", version: 3,
     project_id: BOARD,
     artifact_type_id: PROJECT_TYPE,
     schema_version: 1,
     producer_plugin_id: PROJECTS,
-    producer_plugin_version: "1.0.0",
     producer_binding_signature: "sig",
     owner_actor_id: "actor",
     content_kind: "inline",
@@ -82,6 +80,10 @@ function artifactRecord(reference: ArtifactReference): ArtifactVersionRecord {
     created_at: "2026-09-19T00:00:00.000Z",
     archived_at: null,
     archived_by: null,
+    origin: { kind: "pinned", subject: { kind: "project", id: "artifact-project" }, revision: "3" },
+    title: "artifact-project",
+    media_type: "application/json",
+    trace: [],
   };
 }
 
@@ -103,7 +105,7 @@ function process(file: string, options: {
     projectId: BOARD,
     lifecycle: supervisor,
     repository: new SqlitePluginWiringRepository(db),
-    artifacts: { read: (reference) => artifactRecord(reference) },
+    artifacts: { read: (reference) => reference.version_uuid === projectVersion.version_uuid ? artifactRecord() : null },
   });
 
   const projects: PluginDefinition = {
@@ -204,7 +206,7 @@ test("events and wiring survive a host restart on the same database", async () =
     first.graph.publish({
       plugin_id: PROJECTS,
       port: "project",
-      reference: { artifact_id: "artifact-project", version: 3 },
+      reference: projectVersion,
       scope_key: "workspace-a",
     });
     first.publishEvent({ project: "alpha" });
@@ -240,6 +242,7 @@ test("events and wiring survive a host restart on the same database", async () =
     await second.graph.drain();
     assert.equal(delivered.length, 1);
     assert.equal(delivered[0]?.project?.version, 3);
+    assert.equal(delivered[0]?.project?.version_uuid, projectVersion.version_uuid);
 
     await second.bus.resume(BOARD);
     await second.bus.drain();
@@ -264,7 +267,7 @@ test("a port's fixed version and plugin source replace each other durably and le
   try {
     let db = openPluginTestDatabase(path);
     let repository = new SqlitePluginWiringRepository(db);
-    const fixed = { project_id: "b", target_plugin_id: "consumer", target_port: "report", artifact_id: "report", version: 3, actor_id: "web-user", created_at: "2026-10-04T00:00:00.000Z" };
+    const fixed = { project_id: "b", target_plugin_id: "consumer", target_port: "report", version_uuid: "600ccea4-b24e-4d14-b5f6-75147d018ee9", actor_id: "web-user", created_at: "2026-10-04T00:00:00.000Z" };
     const plugin = { project_id: "b", target_plugin_id: "consumer", target_port: "report", source_plugin_id: "producer", source_port: "report",
       origin: "default" as const, created_at: "2026-10-04T00:00:00.000Z", updated_at: "2026-10-04T00:00:00.000Z" };
     repository.saveBinding(plugin);

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { once } from "node:events";
+import { wordDocument } from "./fixtures/office-files.js";
 import { existsSync } from "node:fs";
 import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -20,6 +22,17 @@ async function inHome(run: (home: string) => Promise<void>) {
   const home = await mkdtemp(join(tmpdir(), "molis-attachments-"));
   try { await run(home); } finally { await rm(home, { recursive: true, force: true }); }
 }
+
+test("Decision 91 keeps the tail of long composer text and HTML attachments available to read", async () => inHome(async home => {
+  const text = "A paragraph with  spacing.\r\n\r\n".repeat(75_000) + "End 🟢";
+  const htmlText = "An HTML paragraph. ".repeat(115_000) + "Final paragraph.";
+  for (const [name, source, expected] of [["note.md", `\n${text}\n`, text], ["document.html", `<p>${htmlText}</p>`, htmlText]] as const) {
+    const saved = await attachConversationFile(home, coding, upload(name, Buffer.from(source)));
+    assert.equal(saved.text?.truncated, false);
+    assert.equal(saved.text?.chars, expected.length);
+    assert.ok((await readConversationAttachment(home, coding, saved.ref, { as: "text" })).text === expected, `${name} has its full extracted text`);
+  }
+}));
 
 test("S-conversation-attachments CATT-01 an attachment is read back only by the installation, in the project, that attached it", async () => inHome(async home => {
   const picture = await attachConversationFile(home, coding, upload("shot.png", pixel));
@@ -57,7 +70,7 @@ test("S-conversation-attachments CATT-02 a reference that is not exactly an atta
 test("S-conversation-attachments CATT-03 a cancelled or refused attach keeps nothing; names, sizes and encodings out of bounds are refused before reading", async () => inHome(async home => {
   await assert.rejects(attachConversationFile(home, coding, upload("shot.png", pixel), { beforeEffect: () => { throw new Error("revoked"); } }), /revoked/);
   const stopped = new AbortController(); stopped.abort();
-  await assert.rejects(attachConversationFile(home, coding, upload("shot.png", pixel), { signal: stopped.signal }));
+  await assert.rejects(attachConversationFile(home, coding, upload("shot.png", pixel), { signal: stopped.signal }), { name: "AbortError" });
   assert.equal(existsSync(blobs(home)) ? (await readdir(blobs(home))).length : 0, 0, "no bytes were kept");
   const ref: MaterialRef = { subject: { kind: "conversation_attachment", id: `ca_${sha(pixel)}` }, pin: { mode: "current", read_revision: sha(pixel) } };
   await assert.rejects(readConversationAttachment(home, coding, ref, { as: "image" }), notFound);
@@ -170,4 +183,26 @@ test("F-hc-15: decoded document size rejects payloads 1 byte past the 25 MiB lim
     { code: "material.attachment.too_large" },
   );
   assert.equal(existsSync(blobs(home)) ? (await readdir(blobs(home))).length : 0, 0, "oversized document writes no blob");
+}));
+
+test("S-conversation-attachments Word parsing survives elapsed time and caller cancellation prevents publication", async t => inHome(async home => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const doc = (label: string) => upload("notes.docx", Buffer.from(wordDocument(label)));
+  const started = once(process, "worker");
+  const pending = attachConversationFile(home, coding, doc("complete words"));
+  await started;
+  t.mock.timers.tick(90_000);
+  const saved = await pending;
+  assert.match((await readConversationAttachment(home, coding, saved.ref, { as: "text" })).text!, /complete words/);
+
+  const controller = new AbortController(), nextWorker = once(process, "worker");
+  const refused = doc("cancelled words");
+  const cancelled = attachConversationFile(home, coding, refused, { signal: controller.signal });
+  await nextWorker;
+  controller.abort();
+  await assert.rejects(cancelled, { name: "AbortError" });
+  const digest = sha(Buffer.from(refused.data_base64, "base64"));
+  assert.equal(existsSync(join(blobs(home), digest)), false);
+  assert.equal(holdsConversationAttachment(home, coding, { subject: { kind: "conversation_attachment", id: "ca_" + digest },
+    pin: { mode: "current", read_revision: digest } }), false);
 }));

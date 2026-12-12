@@ -55,8 +55,8 @@ export class AcceptanceStore {
       deliveries: all("deliveries", "round").map((row): DeliveryRow => ({ round: Number(row.round), version: String(row.version), summary: text(row.summary), touches: row.touches_json === null ? null : JSON.parse(String(row.touches_json)) as string[],
         made_in_session: text(row.made_in_session), made_in_run: text(row.made_in_run), delivered_at: String(row.delivered_at) })),
       checks: all("checks", "clock, check_id").map((row): CheckRow => ({ check_id: String(row.check_id), clock: Number(row.clock), requirement_id: String(row.requirement_id), requirement_version: Number(row.requirement_version), round: Number(row.round),
-        kind: row.kind as AcceptanceCheck["kind"], verdict: row.verdict as AcceptanceCheck["verdict"], tier: row.tier as AcceptanceCheck["tier"], gap: text(row.gap) as AcceptanceCheck["gap"],
-        checked_version: String(row.checked_version), method: String(row.method), observed: String(row.observed), evidence: JSON.parse(String(row.evidence_json)) as AcceptanceEvidenceRef[], reported_at: String(row.reported_at) })),
+        kind: row.kind as AcceptanceCheck["kind"], verdict: row.verdict as AcceptanceCheck["verdict"], gap: text(row.gap) as AcceptanceCheck["gap"],
+        checked_version: String(row.checked_version), method: String(row.method), observed: String(row.observed), evidence: JSON.parse(String(row.evidence_json)) as AcceptanceEvidenceRef[], reported_by: String(row.actor_id), reported_at: String(row.reported_at) })),
       decisions: all("decisions", "clock, decision_id, requirement_id").map((row): DecisionRow => ({ clock: Number(row.clock), decision_id: String(row.decision_id), origin: row.origin as AcceptanceDecisionOrigin, origin_ref: String(row.origin_ref),
         requirement_id: String(row.requirement_id), requirement_version: Number(row.requirement_version), stands_round: Number(row.stands_round), version: String(row.version), decision: row.decision as DecisionRow["decision"],
         note: text(row.note), actor_id: String(row.actor_id), decided_at: String(row.decided_at) })),
@@ -79,8 +79,8 @@ export class AcceptanceStore {
       .run(subjectNo, row.round, row.version, row.summary, row.touches === null ? null : JSON.stringify(row.touches), row.made_in_session, row.made_in_run, actorId, row.delivered_at);
   }
   addCheck(subjectNo: number, row: Omit<CheckRow, "check_id" | "clock"> & { check_id?: string; clock?: number }, reporter: { session: string | null; actor_id: string }): void {
-    this.db.prepare("INSERT INTO acceptance_checks (check_id, subject_no, clock, requirement_id, requirement_version, round, kind, verdict, tier, gap, checked_version, method, observed, evidence_json, reporter_session, actor_id, reported_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(row.check_id ?? randomUUID(), subjectNo, row.clock ?? this.nextClock(subjectNo), row.requirement_id, row.requirement_version, row.round, row.kind, row.verdict, row.tier, row.gap, row.checked_version, row.method, row.observed,
+    this.db.prepare("INSERT INTO acceptance_checks (check_id, subject_no, clock, requirement_id, requirement_version, round, kind, verdict, gap, checked_version, method, observed, evidence_json, reporter_session, actor_id, reported_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(row.check_id ?? randomUUID(), subjectNo, row.clock ?? this.nextClock(subjectNo), row.requirement_id, row.requirement_version, row.round, row.kind, row.verdict, row.gap, row.checked_version, row.method, row.observed,
         JSON.stringify(row.evidence), reporter.session, reporter.actor_id, row.reported_at);
   }
   addDecision(subjectNo: number, row: Omit<DecisionRow, "clock" | "origin" | "origin_ref"> & Partial<Pick<DecisionRow, "clock" | "origin" | "origin_ref">>): void {

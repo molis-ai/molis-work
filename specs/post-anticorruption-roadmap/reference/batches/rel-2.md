@@ -4,6 +4,8 @@
 
 <a id="rel-2"></a>
 
+**交付进度**　交付 PR 合入前，按[收尾规则](../batch-runbook.md#delivery-status)只更新[交付状态表](../delivery-status.json)中本项的一行。三个视图自动同步。
+
 ## 给人讲清楚
 
 把能直接装到别人 **Apple Silicon（M 系列芯片，`arm64`）Mac** 上的轻量正式安装包打出来（M1 聚焦只发 `arm64`，砍掉老款 Intel `x64` 构建与双份公证负担；加上 `112-1` 已砍除 626 MB 语音包，安装包体积大幅瘦身）：
@@ -34,6 +36,12 @@
 - **M1 聚焦只发 Apple Silicon（`arm64`）并接通 `.p8` `api-key` 公证（2026-11-25 用户拍板）**：砍除老旧 Intel `x64` 构建与双份原生／公证维护成本；修复现役 `release-macos.yml` 第 56 行硬编码只认 `apple-id` 密码的缺陷。
 - **对齐 `112-1` 安装包大瘦身与决定 70 零插件签名**：彻底剔除 `jelly-whisper` 与 626 MB 模型，仅签 `molis-material` 等精简原生 Mach-O 组件并覆盖 `119-6`（原 `75-B`）系统入口声明；`REL-2-3` 移除全部随包官方包发布者密钥签名逻辑，仅保留 SIL OFL 与 `:lang(ja)` 字体随包分发核对。
 
+<a id="review-2026-12-09"></a>
+
+## 12-09 补记（用户定）
+
+- **账号环境随打包选**：打安装包时选定连哪套账号环境（正式或 dev），dev 账号的回调地址由配置生成，不再手写安装配置、手加回调地址（原 BL-app-account-environment，[墓碑](../../../../docs/backlog-removed.md)）。
+
 <a id="goal-prompt"></a>
 
 ## Goal Prompt
@@ -52,6 +60,8 @@
 本 PR 交付：
 1. `REL-2-1`（流水线部分）：在 tooling/release/profile.mjs 与 .github/workflows/release-macos.yml 聚焦 arm64 单架构（移除老旧 macos-15-intel x64 矩阵），补通 notarization: "api-key"（.p8 + Key ID + Issuer ID）分支（#rel-2-item-1）。
 2. `REL-2-3` SIL OFL 字体（Inter Variable + Noto Sans SC 400/500/600 许可随附）与零新增字节 :lang(ja) 系统日文字体栈随包分发核对（#rel-2-item-3；零随包官方包发布者密钥签名）。
+
+交付进度只登记一次。每个交付 PR 合入前，按 batch-runbook.md#delivery-status 更新 specs/post-anticorruption-roadmap/reference/delivery-status.json 中对应交付主锚点的一行，追加 PR 号，区分部分合入与已合入。只读或已移交的项不填。
 ```
 
 ### `REL-2-FINAL`（PR 2，叠在 `REL-2-PREP` 后：签名公证、桌面声明与随包原生组件首次自检）
@@ -66,6 +76,8 @@
 本 PR 交付：
 1. `REL-2-1`（签名公证与声明部分，#rel-2-item-1，决定 84 R-19）：对 Resources 内各 arm64 Mach-O 逐件重签（含内嵌 Node 去 get-task-allow、node-pty arm64、molis-material、120-2 Swift 语音 helper、Computer Helper.app，零 better_sqlite3.node 与 jelly-whisper），补齐 com.apple.security.device.audio-input、NSMicrophoneUsageDescription/NSSpeechRecognitionUsageDescription 与 119-6 NSServices/App Intents 声明，过公证、stapler、spctl 与 /api/platform/shelf 核验。
 2. `REL-2-2` 瘦身后 arm64 原生组件随包预置与首次自检恢复（#rel-2-item-2；复用 docs/design/runtime-and-recovery/ 已定样与 zh/en/ja 三语）。
+
+交付进度只登记一次。每个交付 PR 合入前，按 batch-runbook.md#delivery-status 更新 specs/post-anticorruption-roadmap/reference/delivery-status.json 中对应交付主锚点的一行，追加 PR 号，区分部分合入与已合入。只读或已移交的项不填。
 ```
 
 [ASC]: ../../../assistant-service-connections/spec.md

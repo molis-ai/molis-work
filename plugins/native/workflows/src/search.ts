@@ -1,13 +1,14 @@
-import { ActionError, bindSearchEntriesHandler, defineSearchEntriesAction, defineSubjectContextAction, subjectContext, type ActionCallContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindSearchEntriesHandler, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, defineSearchEntriesAction, bindActionHandler, defineSubjectContextAction, type ActionCallContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { WORKFLOWS_PROJECT_PLUGIN_ID, type Workflow } from "./model.js";
 import type { WorkflowsStores } from "./store.js";
 import { workflowsErrors } from "./error.js";
 
-const subjectReader = defineSubjectContextAction("workflows.subject.read", 1, "workflow", "工作流程", ["workflows:read"]);
+const subjectReader = defineSubjectContextAction("workflows.subject.read", "workflow", "工作流程", ["workflows:read"]);
 
 /** Workflows' part in the system search: a flow's title, its steps and the rules written on each handoff. Runs are not indexed. */
 export const workflowsSearchActions = {
-  entries: defineSearchEntriesAction("workflows.search.entries", 1, [{ kind: "workflow", title: "工作流程", surface: WORKFLOWS_PROJECT_PLUGIN_ID, glyph: "workflow" }], "工作流程", ["workflows:read"]),
+  entries: defineSearchEntriesAction("workflows.search.entries", [{ kind: "workflow", title: "工作流程", surface: WORKFLOWS_PROJECT_PLUGIN_ID, glyph: "workflow" }], "工作流程", ["workflows:read"]),
   subject: { ...subjectReader, action: { ...subjectReader.action, execution: { cost: "none" as const } } },
 };
 
@@ -29,8 +30,8 @@ export function createWorkflowsSearchHandlers(projectId: string, read: Workflows
         subject: { kind: "workflow", id: workflow.workflow_id }, revision: String(workflow.revision), title: workflow.title, summary: "",
         updated_at: workflow.updated_at, content: "context" as const, open: { surface: WORKFLOWS_PROJECT_PLUGIN_ID, id: workflow.workflow_id } }));
     }),
-    { ...workflowsSearchActions.subject, handle: async (caller, input) => {
-      const id = (input as { subject_id: string }).subject_id;
+    bindActionHandler(workflowsSearchActions.subject, async (input, caller) => {
+      const id = input.subject_id;
       let workflow: Workflow;
       try {
         scoped(caller);
@@ -39,8 +40,8 @@ export function createWorkflowsSearchHandlers(projectId: string, read: Workflows
         if ((error as { code?: string })?.code === "workflows.not_found") throw workflowsErrors.not_found("流程已删除");
         throw error;
       }
-      return subjectContext({ subject: { kind: "workflow", id: workflow.workflow_id }, revision: String(workflow.revision), title: workflow.title,
-        content: workflowSearchContent(workflow), open: { surface: WORKFLOWS_PROJECT_PLUGIN_ID, id: workflow.workflow_id } });
-    } },
+      return subjectContextPage({ subject: { kind: "workflow", id: workflow.workflow_id }, revision: String(workflow.revision), title: workflow.title,
+        content: workflowSearchContent(workflow), open: { surface: WORKFLOWS_PROJECT_PLUGIN_ID, id: workflow.workflow_id } }, input, caller);
+    }),
   ];
 }

@@ -18,10 +18,10 @@ mod round;
 mod routes;
 mod schema;
 mod signed_identity;
-pub(crate) use team::Team;
-pub(crate) use team_assets::CATALOG;
-mod team;
+pub(crate) mod team;
 mod team_assets;
+pub(crate) use team::{Team, team_space_id};
+pub(crate) use team_assets::CATALOG;
 
 /// D1 may put the trigger message on either the exception or its cause. A binding
 /// in another JS realm can also return an exception without a local Error prototype.

@@ -1,3 +1,5 @@
+import { personalPartition } from "./fixtures/assistant-partition.js";
+import { testProjectReference } from "./fixtures/test-home.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -6,16 +8,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ASSISTANT_PLUGIN_ID, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { createDesktopWebCore } from "@molis-ai/molis-work-app-desktop";
 import {
-  assistantServiceFor, captureHostLog, closeAssistantService, ensureSystemAgentService, hostQuestionTypes, MolisWorkLocalHost,
+  assistantServiceFor, captureHostLog, closeAssistantService, ensureSystemAgentService, QUESTION_CARD_TYPES, MolisWorkLocalHost,
   type AssistantHttpPorts, type HostLogEntry,
 } from "@molis-ai/molis-work-app-local-host";
 import { currentCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const CALL_ID = "751e9090-0000-4000-9000-000000000116";
 const PRIVATE_TEXT = "以后每次整理都先列风险，RAC116 PRIVATE PROMPT";
@@ -45,7 +48,7 @@ async function fixture(t: TestContext) {
     await local.close();
     await rm(home, { recursive: true, force: true });
   });
-  const ports: AssistantHttpPorts = { localHost: local, homeDirectory: home, agentHost: agents.agentHost,
+  const ports: AssistantHttpPorts = { localHost: local, homeDirectory: home, projectReference: testProjectReference(local, home), agentHost: agents.agentHost,
     agentReady: async () => {}, projectTitle: async () => null, pages: async () => [] };
   return { home, local, agents, ports, entries, warnings };
 }
@@ -84,7 +87,7 @@ test("RAC-116: learning enqueue refusal stays observable and private while the c
   t.mock.getter(f.agents, "ready", () => Promise.resolve());
   let modelGate = Promise.resolve(), finishModel = () => {};
   const endpoint = await modelServer(t, () => modelGate);
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-log-test", appVersion: "1.0.0" }, storageRoot: join(f.home, "sdk"),
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "system.assistant-log-test", appVersion: "1.0.0" }, storageRoot: join(f.home, "sdk"),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only" });
   f.agents.agentHost.register(adapter);
@@ -99,9 +102,9 @@ test("RAC-116: learning enqueue refusal stays observable and private while the c
     const { service, store } = assistantServiceFor(f.ports);
     const round = async (text: string) => {
       modelGate = new Promise<void>(resolve => { finishModel = resolve; });
-      const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: ASSISTANT_PERSONAL_OWNER, plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_PLUGIN_ID };
+      const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PERSONAL_SPACE_PROJECT_ID, plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_PLUGIN_ID };
       const session = await adapter.createSession({ ...owner, workspace: "none", role_id: "assistant", title: text });
-      const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: text, scope: { kind: "personal" }, origin: null });
+      const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: text, scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
       store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { session_id: session.session_id });
       // MEM-35: a prepared task is not evidence of authorship; the real Runtime owns the person's original.
       const original = { input_id: randomUUID(), text, written_by: "person" as const, occurred_at: new Date().toISOString() };
@@ -109,7 +112,7 @@ test("RAC-116: learning enqueue refusal stays observable and private while the c
       const run = await adapter.start({ ...owner, session, task: text, workspace: "none", role_id: "assistant",
         original_input: original,
         role: { role_id: "assistant", workspace: "none", execution: "read-only", prompts: [], host_tools: [],
-          memory: await service.memory.memoryForRound(store.get(LOCAL_PERSON_ACTOR_ID, work.work_id), text) } });
+          memory: (await service.memory.memoryForRound(store.get(LOCAL_PERSON_ACTOR_ID, work.work_id), text)) ?? undefined } });
       store.addRound(work.work_id, { run_id: run.ref.run_id, text, materials: [], context: null, started_at: new Date().toISOString() });
       await until(async () => (await service.list()).find(item => item.work_id === work.work_id)?.state, state => state === "running", "real work running before completion");
       finishModel();
@@ -202,12 +205,12 @@ async function questionnaire(t: TestContext, f: Awaited<ReturnType<typeof httpFi
   t.after(close);
   await new Promise<void>(resolve => model.listen(0, "127.0.0.1", resolve));
   const address = model.address(); assert.ok(address && typeof address === "object");
-  adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-catch-test", appVersion: "1.0.0" }, storageRoot: join(f.home, "question-sdk"), reviewQueue: new AgentReviewQueue(), questionTypes: hostQuestionTypes(),
+  adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "system.assistant-catch-test", appVersion: "1.0.0" }, storageRoot: join(f.home, "question-sdk"), reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }), questionTypes: QUESTION_CARD_TYPES,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/messages`, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   f.agents.agentHost.register(adapter);
-  const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: ASSISTANT_PERSONAL_OWNER, plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_PLUGIN_ID };
+  const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PERSONAL_SPACE_PROJECT_ID, plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_PLUGIN_ID };
   const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "assistant", title: PRIVATE_TEXT });
-  const work = f.store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: PRIVATE_TEXT, scope: { kind: "personal" }, origin: null });
+  const work = f.store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: PRIVATE_TEXT, scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
   f.store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { session_id: session.session_id });
   const run = await adapter.start({ ...owner, session, task: PRIVATE_TEXT, workspace: "business", role_id: "assistant",
     role: { role_id: "assistant", workspace: "business", execution: "operate", prompts: [], host_tools: ["ask-user"] } });
@@ -224,7 +227,7 @@ test("RAC-116-01: a settlement storage failure keeps the real HTTP notice and lo
   const f = await httpFixture(t);
   try {
     const empty = await f.request("/api/assistant/notices"); assert.equal(empty.status, 200); assert.deepEqual((await empty.json()).notices, []);
-    const work = f.store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: PRIVATE_TEXT, scope: { kind: "personal" }, origin: null });
+    const work = f.store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: PRIVATE_TEXT, scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
     await f.service.list();
     const notice = f.store.raiseNotice(LOCAL_PERSON_ACTOR_ID, { work_id: work.work_id, work_title: PRIVATE_TEXT, kind: "completed", text: { original: PRIVATE_TEXT } }, "catch-notice");
     assert.ok(notice);
@@ -318,4 +321,32 @@ test("RAC-116-03: a failed answer-context read preserves the real SDK refusal an
     assert.equal(f.entries.filter(entry => entry.event === "answer_context_read_failed").length, 1);
     assert.deepEqual(f.warnings, []);
   } finally { await q.close(); await f.close(); }
+});
+
+test("An HTTP answer returning late keeps the newer question draft from another window", { timeout: 60_000 }, async t => {
+  const f = await httpFixture(t), q = await questionnaire(t, f);
+  const entered = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
+  try {
+    const control = q.adapter.control.bind(q.adapter);
+    t.mock.method(q.adapter, "control", async (...args: Parameters<typeof control>) => {
+      const result = await control(...args);
+      entered.resolve();
+      await finish.promise;
+      return result;
+    });
+    const pending_id = q.pending.pending_id;
+    const answer = f.request(q.path + "/answer", { run_id: q.run.ref.run_id, pending_id, pending_revision: q.pending.pending_revision, values: { n0: "60" } });
+    await Promise.race([entered.promise, answer.then(response => assert.fail(`Unexpected early reply ${response.status}`))]);
+    const newer = { n0: "75" };
+    const saved = await f.request(q.path + "/question-draft", { pending_id, values: newer });
+    assert.equal(saved.status, 200, await saved.clone().text());
+    const readDraft = () => f.store.get(LOCAL_PERSON_ACTOR_ID, q.work.work_id).question_drafts?.[pending_id];
+    assert.deepEqual(readDraft(), newer);
+    finish.resolve();
+    const accepted = await answer;
+    assert.equal(accepted.status, 200, await accepted.clone().text());
+    await until(() => q.adapter.read(q.run.ref), value => value.phase === "completed", "the original question completed");
+    assert.deepEqual(readDraft(), newer);
+    assert.equal(q.modelCalls(), 2);
+  } finally { finish.resolve(); await q.close(); await f.close(); }
 });

@@ -1,13 +1,17 @@
+import { isUuid } from "../platform/uuid.js";
+import { MAX_TIMER_MS } from "../platform/timer.js";
+import { DEFAULT_ASSISTANT_BUDGETS } from "./assistant-budgets.js";
 /** The agent-host contract (`services/agent-host`): what a run is started with, frozen when it starts — workspace, materials, references, budget, the Character and its role, the action client — and the authority checks the Host adds. */
 import type { UiLanguageTag } from "../platform/ui-text.js";
 import { ActionError } from "../platform/action-errors.js";
 import type { ActionCallOrigin, ActionReference, ActionSubject, ExactActionReference, ActionView } from "../platform/actions.js";
 import type { ArtifactReference } from "../modules/artifacts.js";
+import type { ModelThinking } from "../modules/model-providers.js";
 import type { MaterialRef } from "../platform/project-materials.js";
 import type { CharacterRoleSnapshot, CharacterTaskSelection } from "../modules/characters.js";
 import type { RunDirectories } from "../modules/projects.js";
-import type { AgentRoleExecution, AgentPromptLayer, AgentPromptText } from "../platform/plugin-agent.js";
-import type { SkillRef } from "./agent-definitions.js";
+import type { AgentRoleDeclaration, AgentRoleExecution, AgentPromptLayer, AgentPromptText } from "../platform/plugin-agent.js";
+import type { SkillSelection } from "./agent-definitions.js";
 import type { AgentActionOffer } from "./agent-host-offers.js";
 import type { AgentRecalledMemory } from "./agent-host-memory.js";
 import type { AgentSessionRef } from "./agent-host-runtime.js";
@@ -28,6 +32,8 @@ export interface AgentStartExecution extends ActionCallOrigin {
   assertSubagent?(role: Pick<AgentFrozenSubagentRole, "role_id" | "execution" | "host_tools">): void;
   /** Same owner check at the final write/answer boundary; must outlive the start invocation. */
   assertBeforeDispatch?(): void;
+  /** Aborted synchronously on caller revocation or plugin disable to stop the live SDK run immediately (`C-09`). */
+  revocationSignal?: AbortSignal;
   /**
    * Called once, synchronously, as the round is handed to the runtime: every check the Host makes before handing it over (model,
    * pictures, role, session, the guards above) has passed. Not called means the round was not taken in; called means it may have
@@ -62,9 +68,10 @@ export type AgentWorkspace =
   /** Business work: no directory; the Host gives it unified actions (by effect) and root-free tools only. */
   | { workspace: "business"; directory?: never };
 
+/** A material read out of one fixed version names it by the version's UUID (batch 111). */
 type AgentMaterialSource =
-  | { source_artifact_id: string; source_version: number }
-  | { source_artifact_id?: never; source_version?: never };
+  | { source_version_uuid: string }
+  | { source_version_uuid?: never };
 
 export type AgentMaterialDeliveryMode = "full" | "clipped" | "on-demand";
 
@@ -73,8 +80,7 @@ export interface AgentMaterialChecklistItem {
   title: string;
   subject?: ActionSubject;
   material_ref?: MaterialRef;
-  source_artifact_id?: string;
-  source_version?: number;
+  source_version_uuid?: string;
   read_revision?: string;
   delivery: AgentMaterialDeliveryMode;
   total_chars?: number;
@@ -101,13 +107,23 @@ export type AgentTextMaterial = {
   title: string;
   /** Verbatim text the model may read. Frozen before the Run starts. */
   text: string;
+  /** Offer this immutable original by range for this run, outside the initial model context. */
+  read_by_range?: true;
   /**
    * Optional registered instruction prompt ID owned by the calling plugin (`request.plugin_id`). When set, the Agent
-   * Host resolves the effective prompt (user override or localized default) at run start, prepends it ahead of `text`
-   * (taking the first line as `title` when multi-line), and records one prompt use once the run is accepted.
+   * Host resolves the effective prompt (user override or localized default) at run start, prepends it whole ahead of `text`
+   * (the material keeps its own `title`), and records one prompt use once the run is accepted. Prompt and text are never cut:
+   * past one material (`AGENT_TEXT_MATERIAL_CHARS`) they go as several parts in order, `<material_id>.<n>` titled
+   * `<title> (<n>/<count>)`, split only between whole characters.
    */
   instruction_prompt_id?: string;
 } & AgentMaterialSource & AgentMaterialOrigin;
+
+/** Whole, run-local data available through a material read, outside the initial prompt. */
+export type AgentOnDemandTextMaterial = Pick<AgentTextMaterial, "material_id" | "title" | "text"> & { delivery: "on-demand" };
+
+/** The runtime's UTF-8 resource allocation limits for one item and one batch. */
+export const RUN_MATERIAL_BYTES = { item: 32 * 1024 * 1024, batch: 128 * 1024 * 1024, minimumPerResource: 4 * 1024 } as const;
 
 /**
  * A picture the person brought, as a conversation attachment of the caller (`services/materials` `ConversationAttachment`): only
@@ -121,36 +137,52 @@ export interface AgentImageMaterial {
   media_type: string;
 }
 
-/**
- * The most one text material the runtime takes, its source header included, in UTF-16 units. A longer text is split into
- * several materials by its sender; signed data cannot be split, so this is its whole limit. Work owns this number: the Agent Host
- * hands it to Prologue as `config.context.maxUntrustedChars`, the most one untrusted context item carries (user decision 2026-12-03).
- */
-export const AGENT_TEXT_MATERIAL_CHARS = 20_000;
+/** Default SDK inline budget including the source header (R8, §9 Q1). Long originals can travel by reference. */
+export const AGENT_TEXT_MATERIAL_CHARS = DEFAULT_ASSISTANT_BUDGETS.untrustedChars;
+/** R8 protocol catalog: maximum size of the round text reader's material identifier. */
+export const AGENT_TEXT_MATERIAL_ID_CHARS = 240;
+export const AGENT_INLINE_MATERIAL_TITLE_CHARS = 2_000;
 
-/** Metadata and verbatim body share one data resource, never a role/system prompt. */
-export function agentTextMaterialContent(material: AgentTextMaterial): string {
+const inlineMaterialHeader = (material: AgentTextMaterial) => JSON.stringify(material.source_version_uuid !== undefined
+  ? { title: material.title, version_uuid: material.source_version_uuid }
+  : { title: material.title, material_id: material.material_id });
+
+/** Carry a pinned plan whole through the range reader when its inline representation would exceed the context budget. */
+export function planTextMaterial(material: AgentTextMaterial, maxChars = AGENT_TEXT_MATERIAL_CHARS): AgentTextMaterial {
+  checkTextMaterial(material);
+  if (material.read_by_range || (material.title.length <= AGENT_INLINE_MATERIAL_TITLE_CHARS
+    && inlineMaterialHeader(material).length + 2 + material.text.length <= maxChars)) return material;
+  return { ...material, read_by_range: true, delivery: "on-demand", total_chars: material.text.length, delivered_chars: 0 };
+}
+
+function checkTextMaterial(material: AgentTextMaterial): void {
   const okStr = (v: unknown, max: number) => typeof v === "string" && v.length > 0 && v.length <= max;
-  if (!material || typeof material.title !== "string" || material.title.length > 2000 || !okStr(material.material_id, 240) || typeof material.text !== "string") {
+  if (!material || typeof material.title !== "string" || !okStr(material.material_id, AGENT_TEXT_MATERIAL_ID_CHARS) || typeof material.text !== "string") {
     throw new ActionError("actions.input_invalid", "固定材料的标题、来源或版本无效", { kind: "invalid" });
   }
-  const sourced = "source_artifact_id" in material || "source_version" in material;
-  if (sourced && (!okStr(material.source_artifact_id, 200) || typeof material.source_version !== "number" || !Number.isSafeInteger(material.source_version) || material.source_version < 1)) {
+  if ("source_version_uuid" in material && !isUuid(material.source_version_uuid)) {
     throw new ActionError("actions.input_invalid", "固定材料的标题、来源或版本无效", { kind: "invalid" });
   }
   const badSubj = material.subject !== undefined && (!material.subject || typeof material.subject !== "object" || !okStr(material.subject.kind, 200) || !okStr(material.subject.id, 16_584));
   if (badSubj || (material.material_ref !== undefined && (!material.material_ref || typeof material.material_ref !== "object")) || (material.read_revision !== undefined && !okStr(material.read_revision, 200))) {
     throw new ActionError("actions.input_invalid", "材料的来源引用或读取版本无效", { kind: "invalid" });
   }
-  const header = JSON.stringify(sourced ? { title: material.title, artifact_id: material.source_artifact_id, version: material.source_version } : { title: material.title, material_id: material.material_id });
+}
+
+/** Metadata and verbatim body share one data resource, never a role/system prompt. */
+export function agentTextMaterialContent(material: AgentTextMaterial, maxChars = AGENT_TEXT_MATERIAL_CHARS): string {
+  checkTextMaterial(material);
+  if (!material.read_by_range && material.title.length > AGENT_INLINE_MATERIAL_TITLE_CHARS) throw new ActionError("actions.input_invalid", "固定材料的标题、来源或版本无效", { kind: "invalid" });
+  if (material.read_by_range === true) return JSON.stringify({ material_id: material.material_id, tool: "read-round-text", units: material.title.length + 2 + material.text.length, content: "Original title, then two newlines, then original text. Read the ranges needed for the task." });
+  const header = inlineMaterialHeader(material);
   const content = `${header}\n\n${material.text}`;
-  if (content.length > AGENT_TEXT_MATERIAL_CHARS) throw new ActionError("agent.material_too_large", `材料连同来源超过 ${String(AGENT_TEXT_MATERIAL_CHARS).replace(/\B(?=(\d{3})+$)/g, ",")} 字符，请在文件中选择较小片段后重新保存`, { kind: "too_large" });
+  if (content.length > maxChars) throw new ActionError("agent.material_too_large", `材料连同来源超过 ${String(maxChars).replace(/\B(?=(\d{3})+$)/g, ",")} 字符，请在文件中选择较小片段后重新保存`, { kind: "too_large" });
   return content;
 }
 
 /** A Skill a round was frozen with (`AgentRunView.frozen.skills`), without its body (specs/capability-pack/contract-design.md §2.5). */
 export interface AgentFrozenSkill {
-  ref: SkillRef;
+  ref: SkillSelection;
   /** `own`: the starting plugin's own `agent.skills`; `catalog`: another plugin's Manifest `methods`, read from `system.skills`. */
   origin: "own" | "catalog";
   name: string;
@@ -183,23 +215,16 @@ export type AgentReasoningEffort = "low" | "medium" | "high";
 
 export const AGENT_REASONING_EFFORTS: readonly AgentReasoningEffort[] = ["low", "medium", "high"];
 
-/** Common initial Fibonacci presets; any positive deduplicated Fibonacci integer passes `isValidFibonacciStoryPoints` (CHO-29). */
-export const FIBONACCI_STORY_POINTS = [1, 2, 3, 5, 8, 13, 21, 34, 55] as const;
-/** Positive deduplicated Fibonacci story-point estimate (`1, 2, 3, 5, 8, 13, 21, 34, 55, ...`, CHO-29). */
+/**
+ * A story-point estimate: any finite positive number. Which numbers a planner or a person may pick (a Fibonacci scale, say) is the plugin's
+ * own rule; the platform checks only the shape its weighted progress needs (batch 113 A-63, decision 70: the platform does not validate
+ * business values).
+ */
 export type AgentStoryPoints = number;
 export type AgentEstimateSource = "agent" | "human";
 
-export function isValidFibonacciStoryPoints(value: unknown): value is AgentStoryPoints {
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1) return false;
-  if (value === 1) return true;
-  let prev = 1;
-  let curr = 2;
-  while (curr < value) {
-    const next = prev + curr;
-    prev = curr;
-    curr = next;
-  }
-  return curr === value;
+export function isValidStoryPoints(value: unknown): value is AgentStoryPoints {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
 }
 
 export interface AgentRunBudget {
@@ -219,7 +244,7 @@ export function parseAgentRunBudget(value: AgentRunBudget | undefined): AgentRun
   for (const field of ["max_turns", "max_output_tokens", "max_total_tokens", "max_duration_ms", "context_window_tokens"] as const) {
     const limit = value[field];
     if (limit === undefined) continue;
-    if (!Number.isSafeInteger(limit) || limit < 1 || field === "max_duration_ms" && limit > 2_147_483_647) throw new Error(`执行预算 ${field} 必须为有效的正整数`);
+    if (!Number.isSafeInteger(limit) || limit < 1 || field === "max_duration_ms" && limit > MAX_TIMER_MS) throw new Error(`执行预算 ${field} 必须为有效的正整数`);
     budget[field] = limit;
   }
   return budget;
@@ -306,12 +331,13 @@ interface AgentFrozenStartFields {
    * The window this Run was packed against (the model's own, narrowed only by an explicit budget cap), and whether the provider's input
    * count already includes cached prompt tokens. `stated_window_tokens` is recorded when a budget cap narrowed the model's stated window;
    * `window_unknown` is set when neither model metadata nor an explicit budget cap supplied a window size, so the runtime used its conservative fallback (CHO-08).
+   * `compact_at_percent` is the person's compaction rate for this model, when they set one; it wins over the Agent's own line.
    */
-  model_context?: { window_tokens: number; prompt_includes_cache: boolean; stated_window_tokens?: number; window_unknown?: true };
+  model_context?: { window_tokens: number; prompt_includes_cache: boolean; stated_window_tokens?: number; window_unknown?: true; compact_at_percent?: number };
   /** Present when this Run started from the Host's digest of earlier rounds instead of their verbatim history. */
   history?: "digest";
-  /** Present when the model was asked to think before answering (the provider's setting when the Run started). */
-  thinking?: "adaptive";
+  /** Present when the model was asked to think before answering (the provider's setting when the Run started): adaptive, or a budget. */
+  thinking?: ModelThinking;
   /** The reasoning effort every model call of this Run was sent with; absent when none was chosen. */
   reasoning_effort?: AgentReasoningEffort;
   /**
@@ -414,7 +440,7 @@ export interface AgentDeliveryReport {
   /** From the second delivery on: the requirements this round changed anything for. The rest keep what was found and decided. */
   touched?: string[];
   checks: Array<{ requirement_id: string; verdict: "supports" | "contradicts"; method: string; observed: string; hands_on?: boolean;
-    artifacts?: Array<{ artifact_id: string; version: number }>; command_call_ids?: string[] }>;
+    artifacts?: ArtifactReference[]; command_call_ids?: string[] }>;
 }
 
 /** A delegated work with requirements records its delivery through this, on its own object and as itself; the Host names the object and the round. */
@@ -441,6 +467,10 @@ export interface AgentDelegatedWork {
   requirements?: AgentDelegatedAcceptance;
 }
 
+export interface AgentReportRange {
+  work_id: string; request_id: string; run_id: string; offset: number; length: number;
+}
+
 export interface AgentDelegation {
   /**
    * `character`: one of the professional roles offered this round (its id); the sub-task then runs as exactly that role.
@@ -450,6 +480,8 @@ export interface AgentDelegation {
   start(input: { title: string; brief: string; acceptance: string; materials?: Array<{ title: string; text: string }>; character?: string; for_event?: { kind: string; id: string }; track?: true; requirements?: AgentDelegatedRequirement[] }, signal?: AbortSignal): Promise<AgentDelegatedWork>;
   /** The delegated works (all, or the given ones), waiting up to `wait_ms` for them to finish or need the person. */
   status(input: { work_ids?: string[]; wait_ms?: number }, signal?: AbortSignal): Promise<AgentDelegatedWork[]>;
+  /** One page of a terminal report from a person's accepted request in this work's own child. */
+  readReport?(range: AgentReportRange, signal?: AbortSignal): Promise<{ text: string; next: number | null }>;
   /** Tell a delegated work what to fix or add (its next round); bounded per work. */
   follow_up(workId: string, text: string, signal?: AbortSignal): Promise<AgentDelegatedWork>;
   stop(workId: string, signal?: AbortSignal): Promise<AgentDelegatedWork>;
@@ -492,7 +524,6 @@ export interface AgentActionReviewControl { beforeEffect(): void | Promise<void>
 /** The Host's original installed provider and actual target owners, resolved with the original action registration. */
 export interface AgentActionReviewAuthority extends AgentActionReviewControl {
   resolveDelegation?(): Promise<{
-    readonly provider_installation_generation: string | null;
     /** An MCP action gets its exact tool and connection identity from the original protocol owner. */
     readonly mcp_scope?: Omit<Extract<AgentExactDelegationScope, { kind: "mcp-exact" }>, "input_json">;
     confirmationRequired(): boolean;
@@ -501,10 +532,18 @@ export interface AgentActionReviewAuthority extends AgentActionReviewControl {
   }>;
 }
 
+/** A single report tool bound to the launching installation and run. Its input cannot name a target. */
+interface AgentRoundReport {
+  view: ActionView;
+  submit(input: unknown, signal: AbortSignal): Promise<unknown>;
+}
+
 export interface AgentActionClient {
   discover(): Promise<readonly ActionView[]>;
   /** Point-lookup of one action without listing the full directory. */
   discoverOne?(reference: ActionReference): Promise<ActionView | undefined>;
+  /** Host-only. Only the launching read-only round binds this tool. Child rounds receive their own ordinary action clients. */
+  bindRoundReport?(): Promise<AgentRoundReport>;
   /** Who reads this round's replies: absent, the person; `work`, the work that handed this one over (a delegated work reports to it). */
   reader?: "work";
   /** Delegate sub-tasks to separate works (see AgentDelegation). Absent: this round cannot delegate. */
@@ -526,14 +565,22 @@ export interface AgentActionClient {
   direct?(view: ActionView): boolean;
   invoke(reference: ExactActionReference, input: unknown, signal?: AbortSignal,
     memorySelection?: { assert_current(): void }, review?: AgentActionReviewControl): Promise<unknown>;
+  /**
+   * Trusted Host composition only: the frozen model's text budget for the `auto` Skills this round reads of its own choice
+   * (`skillAutoChars` of its context window, user decision D-15). The client writes it into the `skill_round.auto_chars` of its
+   * later calls. Absent, or never called because the window is not known: the round reads no Skill of its own choice. A business
+   * subagent's client keeps it; the child is budgeted from the window of the model it runs on when it is bound.
+   */
+  budgetSkills?(autoChars: number): void;
 }
 
 export interface AgentFrozenRole {
+  result_schema?: AgentRoleDeclaration["result_schema"];
   /** Trusted Host composition only: the memories this run is given (from the platform memory's recall for its consumer). */
   memory?: AgentRecalledMemory;
   workspace?: "required" | "none" | "business";
   /** Trusted Host composition only. `operate` lets the gateway request changes; reads are always allowed. */
-  action_gateway?: { client: AgentActionClient; operate: boolean };
+  action_gateway?: { client: AgentActionClient; operate: boolean; report?: AgentRoundReport };
   /** Trusted Host composition only. Never serialized into run history. */
   actions?: { tools: ActionView[]; client: AgentActionClient };
   character_skill_ids?: string[];
@@ -550,8 +597,11 @@ export interface AgentFrozenRole {
   compaction?: { prompt: AgentPromptText; above_tokens: number; window_ratio?: number };
   /** Separate review prompt, the same: never composed into the executing role. */
   ending_review?: { prompt: AgentPromptText };
-  /** The Host assigns project, task and reply-language prompts to the slot after the selected Character. */
-  prompts: Array<AgentPromptText & { position?: "after_character" }>;
+  /**
+   * The Host assigns project and task prompts to the slot after the selected Character. The reply language is `round_tail`: the
+   * round's own word, sent at the tail of the round's dynamic system part, never inside the cached instructions (decision 92 ⑤).
+   */
+  prompts: Array<AgentPromptText & { position?: "after_character" | "round_tail" }>;
   /** Exact Skill bodies resolved by the Host, never accepted from the request. */
   skills?: AgentRoundSkill[];
   /** The language the Host told the round to reply in; its words are among `prompts`. */
@@ -620,11 +670,10 @@ interface AgentStartInputFields {
   /** Images for the model to see in this Run; refused when the selected model is marked as not seeing images. */
   image_materials?: AgentImageMaterial[];
   /**
-   * Exact references: the starting plugin's own `agent.skills`, or Skills of the shared catalog (`skills.catalog.list@1`), at most
-   * `SKILL_BODY_READ_MAX_REFS`. What to load, not who named them: a `manual` Skill is read only if the Host's frozen named list for
+   * Exact references: the starting plugin's own `agent.skills`, or Skills of the shared catalog (`skills.catalog.list@1`), once each. What to load, not who named them: a `manual` Skill is read only if the Host's frozen named list for
    * this round has it (specs/capability-pack/contract-design.md §3.1).
    */
-  skills?: SkillRef[];
+  skills?: SkillSelection[];
   /** `false`: the person asked for this round without automatic Skills; only those in `skills` can be read (`skill_round.auto`). */
   auto_skills?: false;
   mcp_tools?: AgentMcpToolRef[];

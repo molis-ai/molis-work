@@ -57,8 +57,8 @@ test('a successful authorized team write wakes an online reader with a payload-f
   const cloud = await cloudFixture(t, {teamAuth});
   const headers = {Authorization:'Bearer alice','X-Molis-Team-Id':'t','Content-Type':'application/json'};
   const spaceId = 'space_' + createHash('sha256').update(JSON.stringify(['https://auth.example.test','work','TENANT','t'])).digest('hex');
-  const selection = {plugin_id:'io.molis.work.module.projects.v1',publisher_id:'molis',publisher_signature:'official-project-catalog-binding',collection_id:'projects',schema_version:1};
-  const namespace = JSON.stringify(Object.values(selection));
+  const selection = {plugin_uuid:'io.molis.work.module.projects.v1',collection_id:'projects'};
+  const namespace = JSON.stringify([selection.plugin_uuid, selection.collection_id]);
   const policy = {spaceId,revision:0,selections:[selection]};
   const reader = await open(t, cloud, 'bob', {channel:'hints'});
   await reader.take('ready');

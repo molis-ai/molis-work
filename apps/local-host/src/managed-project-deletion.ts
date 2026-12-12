@@ -18,7 +18,7 @@ export interface ProjectDeletionCleanupPorts {
 }
 
 /**
- * The receipt's step for the files in the project's default output directory, there only when the person chose to delete them (§3
+ * The receipt's step for the files in the project's default location, there only when the person chose to delete them (§3
  * 「永久删除怎么做」). It is this class's own step, not an owner's: the demo's re-creation runs every owner (`clearAll`), and would delete
  * files nobody chose to.
  */
@@ -52,7 +52,7 @@ export class ManagedProjectDeletion {
     const replay = this.projects.lifecycle.findDeletion(actorId, idempotencyKey);
     if (replay) {
       if (replay.request_fingerprint !== requestFingerprint) {
-        throw catalogErrors.deletion_idempotency_conflict("同一个项目删除请求键不能用于不同的项目、删除确认或对默认输出目录里文件的选择",
+        throw catalogErrors.deletion_idempotency_conflict("同一个项目删除请求键不能用于不同的项目、删除确认或对默认位置里文件的选择",
         );
       }
       const deletion = await this.finishProjectDeletionCleanup(replay);
@@ -80,9 +80,10 @@ export class ManagedProjectDeletion {
       const deletedWorkspaceMembershipCount =
         this.projects.lifecycle.removeWorkspaceMembershipsForProject(project.project_id);
       this.cleanup.removePanels(project.project_id);
-      // Keep the recycle marker through DELETE so a purged tombstone is not queued again.
+      if (options?.allowRecycled) {
+        this.projects.recycle.clear(project.project_id);
+      }
       this.projects.lifecycle.removeFacts(project.project_id);
-      if (options?.allowRecycled) this.projects.recycle.clear(project.project_id);
       const record: StoredProjectDeletion = {
         deletion_id: `project-deletion-${randomUUID()}`,
         actor_id: actorId,
@@ -173,7 +174,7 @@ export class ManagedProjectDeletion {
    */
   private async removeOutputFiles(projectId: string): Promise<void> {
     if (this.stillRecorded(projectId)) {
-      throw catalogErrors.project_storage_invalid("这个项目还在目录库里，不删它默认输出目录里的文件");
+      throw catalogErrors.project_storage_invalid("这个项目还在目录库里，不删它默认位置里的文件");
     }
     await removeProjectOutputDirectory(this.outputsDirectory, projectId);
   }
@@ -187,14 +188,14 @@ export class ManagedProjectDeletion {
   }
 
   /**
-   * What the default output directory of this project id holds, for the deletion dialog: `empty`, `has_files`, or `unknown` when it does not
+   * What the default location of this project id holds, for the deletion dialog: `empty`, `has_files`, or `unknown` when it does not
    * pass the check (a symbolic link, say). Asked of the id, not of the catalog: the dialog opens again for a deletion whose clean-up is pending.
    */
   outputContents(projectId: string): "empty" | "has_files" | "unknown" {
     return projectOutputContents(this.outputsDirectory, projectId);
   }
 
-  /** Where files were left: the default output directory, when the person did not choose to delete them and it has some. Never stored. */
+  /** Where files were left: the default location, when the person did not choose to delete them and it has some. Never stored. */
   private keptOutput(projectId: string, deleteOutput: boolean): { kept_output_directory?: string } {
     if (deleteOutput || this.outputContents(projectId) !== "has_files") return {};
     return { kept_output_directory: projectOutputDirectoryPath(this.outputsDirectory, projectId) };
@@ -242,11 +243,11 @@ export function requireDeletionConfirmed(confirmed: boolean): void {
   }
 }
 
-/** What happens to the files in the default output directory: `keep` when the entry gives nothing; anything else is refused. */
+/** What happens to the files in the default location: `keep` when the entry gives nothing; anything else is refused. */
 export function requiredOutputFiles(value: unknown): "keep" | "delete" {
   if (value === undefined || value === "keep") return "keep";
   if (value === "delete") return "delete";
-  throw new ActionError("actions.input_invalid", "默认输出目录里的文件只能选择留下（keep）或删除（delete）");
+  throw new ActionError("actions.input_invalid", "默认位置里的文件只能选择留下（keep）或删除（delete）");
 }
 
 export function requiredDeletionIdempotencyKey(value: string): string {

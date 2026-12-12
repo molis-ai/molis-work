@@ -9,29 +9,29 @@
   "source": {
     "repository": "git+https://github.com/molis-ai/molis-prologue.git",
     "path": "packages/sdk",
-    "commit": "16d157178c312e2604506bbea6e2b3b1a5689de6",
+    "commit": "0838792be19686ce2a2eeb7b737ba05fd385cda9",
     "dirty": false,
     "dirtyPaths": [],
     "patches": [],
-    "note": "Official main commit 16d157178c (Prologue PR #238, tree 6f80954a725a364027f5515ad9f044456f588d9d), the one first-parent commit after the previous package source 73e69c1e (PR #237). #238: durable resources no longer count against the shared in-memory pool (publishedBytes counts memory only; storedBytes counts durable ones, re-read after a restart; optional maxStoredBytes, unset by default); a Session purge revokes the run-record resources and the reviews it owns before deleting its run records (fork-shared runs kept until the last holder); previewPurgeMany / purgeMany; a full shared pool is its own code RESOURCE_CAPACITY_FULL, apart from RESOURCE_LIMIT_EXCEEDED. Version stays 0.1.0-rc.4. No vendor patch."
+    "note": "Official main commit 0838792be1 (Prologue PR #248, tree 8d91898e6d5d916a5c6088192b8988fe640eae1e). The two first-parent commits after #246 are #247 (ask-user removes the fixed text limit) and #248 (waits.arm accepts no deadline, including board-wait and background wake-ups)."
   },
   "artifact": {
     "file": "prologue-sdk-0.1.0-rc.4.tgz",
-    "bytes": 1802391,
-    "sha256": "a75362cc3155900c2a5507acffd6ae4863eb6058c67ff04ef7f83484ba1e5a1a",
-    "integrity": "sha512-lN36gBoXggGpzt33T0RZrD5FEbvK89Y9JRPGiETtr4z6JHuhdMe2f5sSw616547NBl712siLmJcJkGHBb1Yi6w=="
+    "bytes": 1833662,
+    "sha256": "1a46767ba572206cf5452863206bc7f1696dc5f686ce5408b6601a87bfd4d58a",
+    "integrity": "sha512-W6YngB6Md9659wPjg1fkugyCvV19T4ru79Ju+L++yU6afL7fI/bw47xlMFhPgtxL0f+7VecXtStFlpx34ecjXA=="
   },
   "build": {
-    "node": "24.15.0",
+    "node": "24.14.0",
     "pnpm": "11.9.0",
     "platform": "darwin",
     "architecture": "arm64",
     "steps": [
-      "Extract two independent clean archives from official main commit 16d157178c312e2604506bbea6e2b3b1a5689de6 (Prologue PR #238) via git archive.",
-      "Run pnpm install --frozen-lockfile --offline --ignore-scripts, pnpm build, and pnpm -C packages/sdk pack in both clean archives using Node 24.15.0 and pnpm 11.9.0.",
-      "Confirm both produced prologue-sdk-0.1.0-rc.4.tgz tarballs are byte-identical via cmp -s and record exact bytes, SHA-256, and SHA-512 integrity."
+      "Extract git archive 0838792be19686ce2a2eeb7b737ba05fd385cda9 into two clean source directories.",
+      "With upstream Node 24.14.0 and pnpm 11.9.0, run pnpm install --frozen-lockfile --offline --ignore-scripts, pnpm build, and pnpm -C packages/sdk pack in each directory.",
+      "Compare both tarballs byte for byte and compute the size, SHA-256 and SHA-512 integrity of the matching archive."
     ],
-    "packedOn": "2026-12-04",
-    "note": "Packed with Work's locked toolchain (Node 24.15.0, pnpm 11.9.0); the two packs are byte-identical. Upstream GitHub Actions Quality run 47330589443 on 16d157178c completed with success. The user confirmed 16d157178c as the second swap commit on 2026-12-04, replacing 73e69c1e."
+    "packedOn": "2026-12-10",
+    "note": "A third clean archive built with Work's Node 24.15.0 and pnpm 11.9.0 (pnpm_config_engine_strict=false for the upstream Node pin) matched both pinned builds byte for byte."
   }
 }

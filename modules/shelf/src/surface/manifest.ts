@@ -6,20 +6,19 @@ import { SHELF_SETTINGS_UI_CONTRIBUTION_ID } from "./settings-ui.js";
 import { SHELF_RUNTIME_ACTIONS } from "./runtime-actions.js";
 import { SHELF_ACTIONS, SHELF_PROJECT_ACTIONS } from "./actions.js";
 import { SHELF_HOME_ROUTES } from "./routes.js";
-import { SHELF_OWNER_FILES } from "./owner-files.js";
-/** Shelf is a platform part the runtime hosts (44B, decision 66): its id is the platform's, which no package may install. */
+import { SHELF_OWNER_FILES, SHELF_DOCUMENT_PATH } from "./owner-files.js";
+/** Shelf is a platform part the Host mounts itself (44B, decision 66; 113-4): its id is the platform's, which no package may install. */
 export const SHELF_PLUGIN_ID = "system.shelf" satisfies typeof PLATFORM_RECEIVE_STATION;
 /** The key the workbench and the Host name the Shelf surface by. */
 export const SHELF_PROJECT_PLUGIN_ID = "shelf";
 
-/** One Home instance of the Host's own build, never installed or switched off; it holds every permission it declares. */
+/** The platform part the Host mounts once (`ShelfPart`), never installed or switched off; it holds every permission it declares. */
 export const shelfManifest: PluginManifest = {
   plugin_uuid: SHELF_PLUGIN_ID,
-  version: "0.1.0",
   name: "Shelf", name_text: { key: "shelf.directory.name" },
   summary: "把文件放上来处理副本，原件不动。", summary_text: { key: "shelf.directory.summary" },
   kind: "native",
-  publisher: { publisher_id: "molis", signature: "official-shelf-binding" },
+  publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [
     { permission: "storage:private", reason: "本机置物架文件与摘录", reason_text: { key: "shelf.permission.storage-private.reason" } },
@@ -37,13 +36,15 @@ export const shelfManifest: PluginManifest = {
     { permission: "actions:invoke", reason: "调用已授权的成果与资料能力", reason_text: { key: "shelf.permission.actions-invoke.reason" } },
     { permission: "model:read", reason: "读取当前可用模型", reason_text: { key: "shelf.permission.model-read.reason" } },
   ],
-  capabilities: { provides: [], consumes: [] },
+  capabilities: { provides: [] },
   // One instance, in the Home: a project's results are read for the project each call is for (`services.artifacts`).
   runtime: { scope: "home" },
   owner_files: SHELF_OWNER_FILES,
   settings_entries: shelfSettings,
   actions: [shelfPreferences.read, shelfPreferences.write, ...SHELF_ACTIONS, ...SHELF_PROJECT_ACTIONS, ...SHELF_RUNTIME_ACTIONS],
-  sync:{protocol_version:1,collections:[{id:'copies',title:'材料、结果与终态任务',schema_version:1,requires:[]}]},
+  // R8 owner catalog and S-136. Shelf's existing document journal keeps both sides of an unresolved edit.
+  sync:{protocol_version:1,collections:[{id:'copies',owner_document:SHELF_DOCUMENT_PATH,title:'材料、结果与终态任务',schema_version:1,requires:[],
+    adapter:{projection:'owner',conflict:'keep-both'}}]},
   // Shelf names no plugin's types: it reads the 成果 and process items their producers mark `copy_out`, which the Host gives it on each call.
   // What Shelf saves into a project is an imported document there.
   artifacts: { produces: [], consumes: [] },
@@ -69,6 +70,7 @@ export const shelfManifest: PluginManifest = {
       }],
     },
     contributions: [SHELF_UI_CONTRIBUTION_ID, SHELF_SETTINGS_UI_CONTRIBUTION_ID],
+    style_features: ["settings-document"],
     views: [
       // The side panel's first tab (order 0, before 灵光's 10 and the panel's own tabs); it never opens in the work area.
       { view_id: "side", slot: "side", title: "Shelf", contribution_id: SHELF_UI_CONTRIBUTION_ID, icon: "library", hue: "slate", order: 0 },

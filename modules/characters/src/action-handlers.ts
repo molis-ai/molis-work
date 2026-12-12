@@ -1,14 +1,13 @@
-import { ActionError, searchEntriesPage, subjectContext, type ActionUsagesInput, type SearchEntriesInput, type SubjectContextRequest } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, ActionError, type ActionUsagesInput, type SearchEntriesInput, type SubjectContextRequest } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { KitReport, KitReportedEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { characterErrors, type CharacterDefaultSelection, type CharacterPatch, type CharacterImportSelection, type CharacterMemberAddInput,
   type CharacterMemberSaveInput, type CharacterMemberSectionInput, type CharacterMemberStateInput, type CharacterRoleReadInput,
   type CharacterRoleResolveInput, type CharacterState, type CharacterTemplateAdoptionInput, type PluginRoleTemplate, type PluginRoleTemplateRef, type CharacterContentReadInput } from "@molis-ai/molis-work-contracts/modules/characters";
-import { inspectCharacterTemplateAdoption } from "@molis-ai/molis-work-plugin-sdk";
+import { pageCaller, searchEntriesPage, subjectContextPage, inspectCharacterTemplateAdoption } from "@molis-ai/molis-work-plugin-sdk";
 import { agentActionCatalog, type CharactersAgentCatalog } from "./agent-actions.js";
 import { characterBrowserPreview, characterFilePreview, characterSnapshotPreview } from "./import-preview.js";
 import type { CharacterLaunchControl, CharactersImportPorts } from "./imports.js";
 import type { CharactersService } from "./service.js";
-import { projectLayerOf } from "./roles.js";
 import { characterActionUsages } from "./usages.js";
 
 /** The owner's role store, editor authorization and local Agent imports. */
@@ -41,14 +40,14 @@ export type CharacterLaunchInput = { character_id: string; workspace_id: string;
 /** Characters the person owns, as System search and the subject reader show them (the reader returns the same current text). */
 function recordHandlers(drafts: CharactersService) {
   return {
-    searchEntries: (input: SearchEntriesInput) => searchEntriesPage(drafts.list().filter(draft => draft.state !== "tombstoned").map(draft => ({
+    searchEntries: (input: SearchEntriesInput, caller: ActionCallContext) => searchEntriesPage(drafts.list().filter(draft => draft.state !== "tombstoned").map(draft => ({
       subject: { kind: "character", id: draft.character_id }, revision: draft.updated_at, title: draft.title || "未命名角色", summary: "",
-      updated_at: draft.updated_at, content: "context" as const, open: { surface: "characters", id: draft.character_id } })), input),
-    subject: (input: SubjectContextRequest) => {
+      updated_at: draft.updated_at, content: "context" as const, open: { surface: "characters", id: draft.character_id } })), input, pageCaller(caller)),
+    subject: (input: SubjectContextRequest, caller: ActionCallContext) => {
       const draft = drafts.get(input.subject_id);
       if (!draft || draft.state === "tombstoned") throw new ActionError("characters.not_found", "角色已删除");
-      return subjectContext({ subject: { kind: "character", id: draft.character_id }, revision: draft.updated_at, title: draft.title || "未命名角色",
-        content: draft.instructions, open: { surface: "characters", id: draft.character_id } });
+      return subjectContextPage({ subject: { kind: "character", id: draft.character_id }, revision: draft.updated_at, title: draft.title || "未命名角色",
+        content: draft.instructions, open: { surface: "characters", id: draft.character_id } }, input, caller);
     },
   };
 }
@@ -180,11 +179,10 @@ function roleHandlers(drafts: CharactersService, projectId: string, write: Write
   };
 }
 
-/** Member actions need a project: in personal work there are no members. */
+/** Member actions need a partition (a project or the personal space); the 本人级 layer has no members. */
 function requireProject(projectId: string): string {
-  const project = projectLayerOf(projectId);
-  if (!project) throw characterErrors.invalid("个人工作里没有项目角色");
-  return project;
+  if (!projectId) throw characterErrors.invalid("成员只能在项目或个人空间里管理");
+  return projectId;
 }
 
 /**

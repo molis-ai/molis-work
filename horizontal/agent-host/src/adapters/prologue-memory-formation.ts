@@ -28,14 +28,14 @@ export const formationView = (result: MemoryFormationResult): AgentMemoryFormati
 
 /** A per-call ALS snapshot accompanies the extractor without entering the SDK's sources or persistent storage. */
 export function prologueMemoryExtractor(extractor: AgentMemoryExtractor,
-  current: () => { caller: AgentMemoryCaller; formation?: AgentMemoryFormationContext; validateContext?: () => Promise<void>; answered?: boolean } | undefined,
+  current: () => { caller: AgentMemoryCaller; formation?: AgentMemoryFormationContext; validateContext?: (answered?: boolean) => Promise<void>; answered?: boolean } | undefined,
   effects: Pick<PrologueEffects, "beforeEffect" | "assertCurrent">): MemoryExtractor {
   const extract = extractor.extract.bind(extractor);
   return { async extract(input) {
     const bound = current();
     if (!bound) throw agentErrors.capability_unavailable("记忆提炼缺少可信调用方");
-    const beforeDispatch = async () => {
-      await effects.beforeEffect(); await bound.validateContext?.();
+    const beforeDispatch = async (answered = false) => {
+      await effects.beforeEffect(); await bound.validateContext?.(answered);
       effects.assertCurrent(); input.signal.throwIfAborted();
     };
     await beforeDispatch();
@@ -44,8 +44,11 @@ export function prologueMemoryExtractor(extractor: AgentMemoryExtractor,
         owner: slot.owner, origin: slot.origin, meta: fromSdkMemoryMeta(slot.meta),
         ...(slot.replacement ? { replacement: { memory_id: slot.replacement.ref.id, expected_version: slot.replacement.expectedVersion } } : {}) })),
       ...(bound.formation ? { context: structuredClone(bound.formation) } : {}), signal: input.signal, before_dispatch: beforeDispatch,
-      limits: { max_sources: input.limits.maxSources, max_slots: input.limits.maxSlots, max_drafts: input.limits.maxDrafts,
-        max_source_chars: input.limits.maxSourceChars, max_draft_chars: input.limits.maxDraftChars, timeout_ms: input.limits.timeoutMs } });
+      limits: { max_sources: input.limits.maxSources, max_slots: input.limits.maxSlots,
+        max_drafts: input.limits.maxDrafts ?? Number.POSITIVE_INFINITY,
+        max_source_chars: input.limits.maxSourceChars,
+        max_draft_chars: input.limits.maxDraftChars ?? Number.POSITIVE_INFINITY,
+        timeout_ms: input.limits.timeoutMs } });
     // From here on the SDK asks for proposals; each one rechecks the planned context at its own commit.
     bound.answered = true;
     // Return reported use before the SDK's source/grant and Host commit guards decide whether drafts may be saved.

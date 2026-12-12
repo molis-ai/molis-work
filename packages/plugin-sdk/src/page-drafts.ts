@@ -88,8 +88,9 @@ export class DraftStore {
   readonly #writing = new Set<Promise<void>>();
   readonly #failures = new Map<string, { reason: string; write: boolean; retry(): Promise<unknown> }>();
   readonly #inside: Inside = { bases: new Map(), settled: new Map(), baselines: new Map() };
-  /** Each key's latest write: what it wrote and how it settled, so a write built on one that was not made can say why. */
-  readonly #latest = new Map<string, { raw: string | null; outcome: Promise<Outcome> }>();
+  /** Each key's latest write: its monotonic sequence token, what it wrote, and how it settled. */
+  readonly #latest = new Map<string, { token: number; raw: string | null; outcome: Promise<Outcome> }>();
+  #writeSeq = 0;
   /** Keys this store has asked the platform for, and the reads on their way that writes made before them build on. */
   readonly #asked = new Set<string>();
   readonly #bringing = new Map<string, Promise<string | null>>();
@@ -175,11 +176,12 @@ export class DraftStore {
       if (error !== undefined) return { kind: "failed", error, back: expected };
       return ELSEWHERE;
     };
+    const token = ++this.#writeSeq;
     const outcome = settle();
-    this.#latest.set(key, { raw, outcome });
+    this.#latest.set(key, { token, raw, outcome });
     return outcome.then(result => {
       if (result.kind === "made") return;
-      const latest = bases.get(key) === raw;
+      const latest = this.#latest.get(key)?.token === token;
       if (result.kind === "failed") {
         // The write was not made: the next one builds on what the key holds, as it would have without this one.
         if (latest) { if (result.back === undefined) bases.delete(key); else bases.set(key, result.back); }

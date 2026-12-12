@@ -25,6 +25,9 @@ export interface FeedMaterialRecord {
   updated_at: string;
 }
 
+export const FEED_ITEM_PROVIDERS = ["github", "gmail", "rss", "connector", "other"] as const;
+export type FeedItemProvider = typeof FEED_ITEM_PROVIDERS[number];
+
 export interface FeedItemRecord {
   project_id: string;
   item_id: string;
@@ -37,6 +40,7 @@ export interface FeedItemRecord {
   body: string | null;
   source_kind: string;
   source_label: string;
+  provider: FeedItemProvider;
   external_id: string | null;
   url: string | null;
   origin_status: string;
@@ -67,6 +71,7 @@ export interface IngestFeedItemInput {
   source_id: string;
   source_kind: string;
   source_label: string;
+  provider?: FeedItemProvider;
   external_id: string;
   signal?: { signal_id: string; revision: number };
   /** A source without Signals declares that this existing item's content changed, so it updates with its material. */
@@ -86,8 +91,8 @@ export interface IngestFeedItemInput {
 
 export interface FeedQuery {
   list(projectId: string, page: FeedItemPage): FeedItemRecord[];
-  get(projectId: string, itemId: string, materials?: { offset: number; limit: number }): FeedItemRecord;
-  materials(projectId: string, itemId: string, offset: number, limit: number): FeedMaterialRecord[];
+  get(projectId: string, itemId: string, materials?: { cursor?: string | null; limit: number }): FeedItemRecord;
+  materials(projectId: string, itemId: string, cursor: string | null, limit: number): FeedMaterialRecord[];
   hasPackage(sourceId: string, externalId: string, hash: string): boolean;
   facets(): { source_id: string; label: string; count: number }[];
   exists(itemId: string): boolean;

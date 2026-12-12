@@ -1,6 +1,6 @@
 export {refreshCodingSavedHistory} from './saved-history.js';
 export { CODING_INSTRUCTIONS, CODING_AUTO_SKILL_CATALOG, CODING_COMMIT_DRAFT, CODING_HISTORY_SUMMARY } from "./prompts.js";
-export { goalContextReference } from "./goal-context.js";
+export { goalContextDigest } from "./goal-context.js";
 export { codingReportPreview } from "./report.js";
 export { codingChangeSetPreview, codingNetChange } from "./changeset.js";
 export { codingRoundTally, type ChangeTally as CodingRoundTally } from "./round-tally.js";
@@ -8,15 +8,16 @@ export { codingResultDocumentHandler } from "./results-document.js";
 export { codingOutputReferences, codingOutputs } from "./outputs.js";
 export { codingFollowUps, CODING_NEXT_STEP, type CodingFollowUpRun } from "./next-steps.js";
 export { codingInteractionHtml } from "./interaction-html.js";
-export { codingContinuation, originalTask, requestText, CONTINUATION_MARKER, MENTIONS_MARKER } from "./continuation.js";
+export { codingContinuation, CONTINUATION_MARKER, MENTIONS_MARKER } from "./continuation.js";
+export { roundRequest, roundTask, saveRound, withRound, type CodingRound, type CodingRunView } from "./rounds.js";
 export { createCodingCodePaint } from "./code-paint-client.js";
-export { commitDraftMaterial, commitMessageFrom } from "./commit-draft.js";
+export { commitDraftMaterial } from "./commit-draft.js";
 export { planMaterial, planTask } from "./plans.js";
 export { executionSteps, isValidFibonacciStoryPoints, parseCodingPlan } from "./plan-content.js";
-export { mentionedPaths, attachMentions, workspaceFileIndex, symbolsIn, symbolBlock } from "./mentions.js";
-export { codingHistoryDigest, historySummaryMaterial, summaryDigest, nextHistoryMode, digestTask, HISTORY_DIGEST_MARKER, HISTORY_DIGEST_RATIO, MODEL_DIGEST_HEAD } from "./history-digest.js";
+export { mentionedPaths, attachMentions, workspaceFileIndex } from "./mentions.js";
+export { codingHistoryDigest, earlierWordsMaterial, EARLIER_WORDS_TITLE, historySummaryMaterial, summaryDigest, nextHistoryMode, HISTORY_DIGEST_MARKER, HISTORY_DIGEST_RATIO } from "./history-digest.js";
 export { writeCheckCache, type CodingWriteCheck } from "./write-checks.js";
-export { MAX_DELEGATION_HOPS, DELEGATION_STATE_KEY, type DelegationState } from "./cooperation.js";
+export { DELEGATION_STATE_KEY, type DelegationState } from "./cooperation.js";
 export { codingSubtaskFollow, SUBTASK_FOLLOWERS } from "./subtask-follow.js";
 export { codingRunForDisplay, codingRunSummary, codingSessionUsage, summaryCache, summariesFingerprint, SESSION_WINDOW, SESSION_PAGE, type CodingRunSummary, type CodingSessionUsage } from "./session-window.js";
 
@@ -34,8 +35,6 @@ export {
 export {
   CODING_DIRECTORY_FACES,
   CODING_SETTINGS_UI_CONTRIBUTION_ID,
-  CODING_COMPANION_DIRECTORY_SLOT,
-  CODING_COMPANION_RESULT_SLOT,
   CODING_UI_CONTRIBUTION_ID,
   codingUiContribution,
   codingUiView,
@@ -123,7 +122,7 @@ export { runControl } from "./run-inputs.js";
 export { reaskMaterial as codingReaskMaterial, codingReaskErrors } from "./reask.js";
 export type { CodingExecution } from "./routes.js";
 export type { CodingModelChoice } from "./models.js";
-export { codingSessionTitleFrom, DEFAULT_SESSION_TITLE, planContinuesAfterTalk } from "./routes.js";
+export { DEFAULT_SESSION_TITLE, planContinuesAfterTalk } from "./routes.js";
 export {
   projectCheckpoints,
   projectSubagents,
@@ -191,7 +190,4 @@ export type { CodingCharacterChoice } from "./characters.js";
 
 export { codingSkills } from "./skills.js";
 
-export { CODING_SETTINGS_CLIENT_SCRIPT } from "./settings-client.js";
-
 export { CODING_DATABASE } from "./database.js";
-export { syncBindings as createCodingSyncBindings } from "./sync-binding.js";

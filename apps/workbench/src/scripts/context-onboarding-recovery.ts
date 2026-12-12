@@ -17,7 +17,7 @@ export const CONTEXT_ONBOARDING_RECOVERY_PART = String.raw`
         if (!file) return null;
         title = file.path;
         lines.push(file.path);
-        lines.push([input.size(file.size ?? 0), file.modified_ms ? new Date(file.modified_ms).toISOString().slice(0, 10) : '', src.path || input.sourceLabel].filter(Boolean).join(' · '));
+        lines.push([input.size(file.size ?? 0), file.modified_ms ? globalThis.format.date(new Date(file.modified_ms).toISOString(), 'date') : '', src.path || input.sourceLabel].filter(Boolean).join(' · '));
         status = input.text((src.excluded || []).some(path => file.path === path || file.path.startsWith(path + '/')) ? 'workbench.context-onboarding.not-read' : 'workbench.context-onboarding.read');
       } else {
         const issue = (src.issues || []).find(item => item.path === input.issuePath);
@@ -96,11 +96,17 @@ export const CONTEXT_ONBOARDING_RECOVERY_PART = String.raw`
       counting = null;
     }
   }
+  function onboardingUploadsDbName() {
+    const scope = pageSessionScope(document.querySelector('meta[name="molis-work-page-session"]')?.content);
+    return scope ? accountCachePrefix(scope) + 'molis-onboarding-uploads' : null;
+  }
   async function withUploads(mode, run) {
     if (typeof indexedDB === 'undefined') return;
+    const dbName = onboardingUploadsDbName();
+    if (!dbName) return;
     const db = await new Promise(res => {
       try {
-        const req = indexedDB.open('molis-onboarding-uploads', 1);
+        const req = indexedDB.open(dbName, 1);
         req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains('uploads')) req.result.createObjectStore('uploads', { keyPath: 'key' }); };
         req.onsuccess = () => res(req.result);
         req.onerror = () => res(null);
@@ -108,8 +114,9 @@ export const CONTEXT_ONBOARDING_RECOVERY_PART = String.raw`
     });
     if (!db) return;
     await new Promise(res => {
-      try { const tx = db.transaction('uploads', mode); run(tx.objectStore('uploads')); tx.oncomplete = tx.onerror = tx.onabort = () => res(); }
-      catch { res(); }
+      const done = () => { try { db.close(); } catch { /* ignore */ } res(); };
+      try { const tx = db.transaction('uploads', mode); run(tx.objectStore('uploads')); tx.oncomplete = tx.onerror = tx.onabort = done; }
+      catch { done(); }
     });
   }
   async function saveUploadFiles(kind, list, chosen, partial, state) {
@@ -130,18 +137,37 @@ export const CONTEXT_ONBOARDING_RECOVERY_PART = String.raw`
   }
   async function restoreUploadFiles() {
     partialRestoredKinds.clear(); pausedUploads.clear();
-    if (journey) await withUploads('readonly', st => { const p = journey.id + ':', r = st.openCursor(); r.onsuccess = () => { const c = r.result; if (!c) return; const k = String(c.key); if (k.startsWith(p)) { const sk = k.slice(p.length); if (Array.isArray(c.value?.files) && c.value.files.length) uploads.set(sk, c.value.files); if (c.value?.partial) {
+    if (journey) await withUploads('readwrite', st => { const p = journey.id + ':', resumePrefix = config.resume?.id ? config.resume.id + ':' : null, r = st.openCursor(); r.onsuccess = () => { const c = r.result; if (!c) return; const k = String(c.key); if (k.startsWith(p)) { const sk = k.slice(p.length); if (Array.isArray(c.value?.files) && c.value.files.length) uploads.set(sk, c.value.files); if (c.value?.partial) {
       partialRestoredKinds.add(sk);
       if (Array.isArray(c.value.all)) pausedUploads.set(sk, { kind: sk, list: c.value.all, index: c.value.index || 0, chosen: c.value.files || [], bytes: c.value.bytes || 0, reasons: c.value.reasons || { ignored: 0, secret: 0, unreadable: 0 }, rules: c.value.rules || [], baseEntries: c.value.baseEntries || 0, dupEntries: c.value.dupEntries || 0 });
-    } } c.continue(); }; });
+    } } else if (!resumePrefix || !k.startsWith(resumePrefix)) { c.delete(); } c.continue(); }; });
   }
+  const uploadPaths = files => {
+    const taken = new Set();
+    return files.map(file => {
+      const name = file.webkitRelativePath || file.name;
+      let path = name;
+      for (let n = 2; taken.has(path); n++) path = '(' + n + ')/' + name;
+      taken.add(path);
+      return path;
+    });
+  };
+  // Compare only colliding names and sizes. Read in chunks so even large files can be picked twice.
+  const sameUpload = async (a, b) => {
+    if (a.size !== b.size) return false;
+    const chunk = 1024 * 1024;
+    for (let i = 0; i < a.size; i += chunk) {
+      const [x, y] = await Promise.all([a, b].map(async file => new Uint8Array(await file.slice(i, i + chunk).arrayBuffer())));
+      if (x.length !== y.length || !x.every((value, index) => value === y[index])) return false;
+    }
+    return true;
+  };
   async function runUploadCount(el, resumeFrom) {
     const kind = resumeFrom ? resumeFrom.kind : el.dataset.upload;
     const s = source(kind);
     const list = resumeFrom ? resumeFrom.list : [...el.files], total = list.length;
     const prevMeta = !resumeFrom && s.kind !== 'directory' && uploads.has(s.kind) ? s.metadata : null;
     const prevFiles = prevMeta ? (uploads.get(s.kind) || []) : [];
-    const prevKeys = new Set(prevFiles.map(f => (f.webkitRelativePath || f.name) + '\0' + (f.size || 0)));
     const chosen = resumeFrom ? resumeFrom.chosen : [...prevFiles];
     const reasons = resumeFrom ? resumeFrom.reasons : { ignored: prevMeta?.skipped_reasons?.ignored || 0, secret: prevMeta?.skipped_reasons?.secret || 0, unreadable: prevMeta?.skipped_reasons?.unreadable || 0 };
     const ruleSet = new Set(resumeFrom ? resumeFrom.rules : (prevMeta?.ignored_rules || []));
@@ -153,8 +179,9 @@ export const CONTEXT_ONBOARDING_RECOVERY_PART = String.raw`
     const applyUploadMeta = partial => {
       const skippedCount = (reasons.ignored || 0) + (reasons.secret || 0) + (reasons.unreadable || 0);
       invalidateSource(s); uploads.set(s.kind, [...chosen]);
+      const paths = uploadPaths(chosen);
       s.metadata = {
-        files: chosen.map(f => ({ path: f.webkitRelativePath || f.name, size: f.size, modified_ms: f.lastModified, identity: 'upload' })),
+        files: chosen.map((f, i) => ({ path: paths[i], size: f.size, modified_ms: f.lastModified, identity: 'upload' })),
         skipped: skippedCount,
         truncated: Boolean(partial),
         ...(partial ? { cancelled: true } : {}),
@@ -164,22 +191,31 @@ export const CONTEXT_ONBOARDING_RECOVERY_PART = String.raw`
       };
       s.excluded = []; s.selected = chosen.length > 0 || total === 0;
     };
-    const take = file => {
+    const seenByPath = new Map();
+    const noteFile = file => {
+      const name = file.webkitRelativePath || file.name;
+      if (!seenByPath.has(name)) seenByPath.set(name, []);
+      seenByPath.get(name).push(file);
+    };
+    chosen.forEach(noteFile);
+    const take = async file => {
       const path = file.webkitRelativePath || file.name;
-      if (!resumeFrom && prevKeys.has(path + '\0' + (file.size || 0))) { dupEntries++; return; }
+      for (const prior of seenByPath.get(path) || []) {
+        if (await sameUpload(prior, file)) { dupEntries++; return; }
+      }
       const skipped = contextFileSkip(path);
       if (skipped && !(allowSecret && skipped === 'secret')) {
         reasons[skipped] = (reasons[skipped] || 0) + 1;
         if (skipped === 'ignored') { const rule = contextSkipRuleName(path); if (rule && ruleSet.size < 24) ruleSet.add(rule); }
         return;
       }
-      chosen.push(file); bytes += file.size || 0;
+      noteFile(file); chosen.push(file); bytes += file.size || 0;
     };
     if (total > 2500) {
       busy = true;
       while (index < total) {
         const end = Math.min(index + 2500, total);
-        for (; index < end; index++) take(list[index]);
+        for (; index < end; index++) await take(list[index]);
         counting = { done: index, total, kept: chosen.length, bytes };
         if (index < total && index % 5000 === 0) {
           applyUploadMeta(true);
@@ -192,7 +228,7 @@ export const CONTEXT_ONBOARDING_RECOVERY_PART = String.raw`
           break;
         }
       }
-    } else for (; index < total; index++) take(list[index]);
+    } else for (; index < total; index++) await take(list[index]);
     const stoppedEarly = index < total;
     if (!chosen.length && total > 0 && !stoppedEarly) throw new Error(readText("workbench.context-onboarding.no-supported-files-found"));
     applyUploadMeta(stoppedEarly); error = '';
@@ -332,7 +368,9 @@ export const CONTEXT_ONBOARDING_RECOVERY_PART = String.raw`
     if (!st || journey.summary) return '';
     const plain = String(st.body || '').replace(/\[S\d+\]/g, '').replace(/[#*]/g, '').trim();
     const excerpt = plain.length > 180 ? plain.slice(0, 179) + '…' : plain;
-    return '<aside class="ob-stale" data-slot="stale-summary"><div class="ob-stale__head"><strong>' + esc(st.title) + '</strong>' + status(readText("workbench.context-onboarding.stale-summary-badge"), 'quiet', null) + '</div><p>' + esc(excerpt) + '</p><p>' + esc(readText("workbench.context-onboarding.stale-summary-note")) + '</p></aside>';
+    return '<aside class="ob-stale" data-slot="stale-summary"><div class="ob-stale__head"><strong>' + esc(st.title) + '</strong>' + status(readText("workbench.context-onboarding.stale-summary-badge"), 'quiet', null) + '</div>'
+      + (st.truncated ? note(readText("workbench.context-onboarding.summary-truncated"), 'circle-alert', 'warning') : '')
+      + '<p>' + esc(excerpt) + '</p><p>' + esc(readText("workbench.context-onboarding.stale-summary-note")) + '</p></aside>';
   }
   function lateNotice() {
     const l = journey.late_ignored;

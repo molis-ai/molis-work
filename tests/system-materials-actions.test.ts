@@ -1,10 +1,11 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { installHostUiText, runningProjectPlatform, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, runningPluginPlatform, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { FILE_SNAPSHOT_TYPE, FILE_TEXT_SELECTION_TYPE, FILES_COLLECTION_TYPE, workspaceFileSubjectId, workspaceReadActions,
   WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
@@ -26,7 +27,7 @@ const reading = ["workspace:read"];
 // Opening and fixing write as well, so they ask what Files' open and capture asked (BSH-05).
 const writing = ["artifact:read", "artifact:write", "storage:private", "workspace:read"];
 
-async function materialsHome(t: TestContext, plugins: readonly string[] = ["diff"]) {
+async function materialsHome(t: TestContext, plugins: readonly string[] = [builtinPluginUuid("diff")]) {
   const f = await openTestHome(t);
   const project = await f.createProject("Materials", plugins);
   const folder = await realpath(await mkdtemp(join(tmpdir(), "materials-output-")));
@@ -34,12 +35,12 @@ async function materialsHome(t: TestContext, plugins: readonly string[] = ["diff
   await writeFile(join(folder, "notes.md"), "第一行\nsecond line 🙂\n");
   const settings = `/projects/${project.project_id}/api/project-settings/directories`;
   const { revision } = await f.web.get<ProjectDirectories>(settings);
-  const changed = await f.web.post<ProjectDirectories>(settings, { change: "set_output", input: { workspace_path: folder, expected_revision: revision } });
-  const output = changed.directories.find(row => row.roles.includes("output"))!;
+  const changed = await f.web.post<ProjectDirectories>(settings, { change: "set_default", input: { workspace_path: folder, expected_revision: revision } });
+  const output = changed.directories.find(row => row.default)!;
   // Opening the project page starts its plugins, so ports and Diff's inputs are live.
   assert.equal((await fetch(`${f.origin}/projects/${project.project_id}/`, { headers: { origin: f.origin, "x-molis-work-control-token": f.controlToken } })).status, 200);
   const owner = await f.host.withProject(project.reference, opened => opened);
-  const platform = await runningProjectPlatform(owner.store, project.project_id);
+  const platform = await runningPluginPlatform(owner.store, project.project_id, DIFF);
   assert.ok(platform, "the project's plugins are running");
   const actions = f.host.actionClient(project.reference);
   const call = <Output>(definition: ActionReference, input: unknown, caller: ActionCallContext = person(writing, project.project_id)) =>
@@ -114,7 +115,7 @@ test("BSH-05 materials.capture fixes what was seen as the platform's process ite
 });
 
 test("BSH-05 the snapshots the materials service fixes reach Diff by its default sources, and Diff compares those, not the disk", { timeout: 60_000 }, async t => {
-  const m = await materialsHome(t, ["diff"]);
+  const m = await materialsHome(t, [builtinPluginUuid("diff")]);
   const first = "中文🙂\nfirst\n", second = "中文🙂\nsecond\n";
   const compared = async () => (await m.call<{ view: { phase: string; rows: ReadonlyArray<{ kind: string; text: string }> } }>(diffActions.state, {}, person(["artifact:read"], m.project.project_id))).view;
   assert.equal((await compared()).phase, "waiting", "nothing fixed yet");
@@ -132,7 +133,7 @@ test("BSH-05 the snapshots the materials service fixes reach Diff by its default
 test("BSH-05 a refused capture writes no process item, no port value and no event", { timeout: 60_000 }, async t => {
   const m = await materialsHome(t);
   const text = "第一行\nsecond line 🙂\n";
-  const events = () => Number(m.owner.store.db.prepare("SELECT count(*) AS n FROM events").get()?.n);
+  const events = () => Number((m.owner.store.db.prepare("SELECT count(*) AS n FROM events").get() as { n?: number } | undefined)?.n);
   const quiet = () => ({ items: m.processItems().length, before: m.graph.outputReference(MATERIALS_PROVIDER_ID, "before"), events: events() });
   const start = quiet();
   const input = { workspace_id: m.output.workspace_id, path: ["notes.md"], fingerprint: sha(text), port: "before" };
@@ -190,27 +191,27 @@ test("BSH-05 materials.read refuses what is not this person's, not the platform'
   const someoneElse = { ...person(reading, m.project.project_id), actor_id: "someone-else" };
   await assert.rejects(m.call(materialsActions.read, { ref: captured.ref, mode: "text" }, someoneElse), code("actions.forbidden"));
   // A fixed version is the 成果库's, so only workspace:read is not enough even for the person's own (the source owner asks artifact:read).
-  await assert.rejects(m.call(materialsActions.read, { ref: { ...captured.ref, pin: { mode: "fixed", version: { artifact_id: "absent", version: 1 } } }, mode: "head" },
+  await assert.rejects(m.call(materialsActions.read, { ref: { ...captured.ref, pin: { mode: "fixed", version: { version_uuid: "2850856f-6b46-4d6b-b993-76e19a941622" } } }, mode: "head" },
     person(reading, m.project.project_id)), code("actions.forbidden"));
   // A caller that declares the artifacts service's own read (Goals does) gets past the permission; the missing version is then a
   // different refusal, not `actions.forbidden`.
-  await assert.rejects(m.call(materialsActions.read, { ref: { ...captured.ref, pin: { mode: "fixed", version: { artifact_id: "absent", version: 1 } } }, mode: "head" },
+  await assert.rejects(m.call(materialsActions.read, { ref: { ...captured.ref, pin: { mode: "fixed", version: { version_uuid: "2850856f-6b46-4d6b-b993-76e19a941622" } } }, mode: "head" },
     person(["artifacts:read", "workspace:read"], m.project.project_id)), error => (error as ActionError).code !== "actions.forbidden");
   await assert.rejects(m.call(materialsActions.read, { ref: { ...captured.ref, subject: { kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId(m.output.workspace_id, ["other.md"]) } }, mode: "text" }),
     code("actions.subject_mismatch"));
   // A version under the platform's id but not its current signature (an old registration, a copy from elsewhere) is not read back.
   const stale = m.owner.processItems.commands.registerVersion({ project_id: m.project.project_id, actor_id: person(reading).actor_id, artifact_id: "stale-snapshot", version: 1,
     artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: 1, content: { kind: "inline", payload: { workspace: { workspace_id: m.output.workspace_id, name: "x" }, path: ["notes.md"], text: "stale" } },
-    producer: { plugin_id: MATERIALS_PROVIDER_ID, plugin_version: "1", binding_signature: "an-old-signature" }, scope: "personal" });
-  await assert.rejects(m.call(materialsActions.read, { ref: { subject: captured.ref.subject, pin: { mode: "snapshot", version: { artifact_id: stale.artifact.artifact_id, version: 1 } } }, mode: "text" }),
+    producer: { plugin_id: MATERIALS_PROVIDER_ID, binding_signature: "an-old-signature" }, scope: "personal" });
+  await assert.rejects(m.call(materialsActions.read, { ref: { subject: captured.ref.subject, pin: { mode: "snapshot", version: { version_uuid: stale.artifact.version_uuid } } }, mode: "text" }),
     code("actions.subject_incompatible"));
   // The platform writes no 成果: its producer is refused by the 成果库.
   assert.throws(() => m.owner.artifacts.commands.registerVersion({ project_id: m.project.project_id, actor_id: person(reading).actor_id, artifact_id: "system-artifact", version: 1,
     artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: 1, content: { kind: "inline", payload: { workspace: { workspace_id: m.output.workspace_id, name: "x" }, path: ["notes.md"], text: "x" } },
-    producer: { plugin_id: MATERIALS_PROVIDER_ID, plugin_version: "1", binding_signature: SYSTEM_MATERIALS_SOURCE.signature }, scope: "personal",
+    producer: { plugin_id: MATERIALS_PROVIDER_ID, binding_signature: SYSTEM_MATERIALS_SOURCE.signature }, scope: "personal",
     origin: { kind: "pinned", subject: captured.ref.subject, revision: sha(text) }, title: "notes.md", media_type: "text/markdown" }),
     code("artifacts.artifact.type_undeclared"));
-  await assert.rejects(m.call(materialsActions.read, { ref: { subject: captured.ref.subject, pin: { mode: "snapshot", version: { artifact_id: "absent", version: 1 } } }, mode: "head" }),
+  await assert.rejects(m.call(materialsActions.read, { ref: { subject: captured.ref.subject, pin: { mode: "snapshot", version: { version_uuid: "2850856f-6b46-4d6b-b993-76e19a941622" } } }, mode: "head" }),
     code("actions.subject_unavailable"));
 });
 
@@ -248,9 +249,9 @@ test("BSH-05 a file longer than one read is read whole in windows that never cut
   // A cursor is this person's, for this file, as signed: another person, a forged one and another file are refused.
   const next = windows[0]!.window!.next_cursor!;
   await assert.rejects(m.call(materialsActions.read, { ref, mode: "text", cursor: next }, { ...person(reading, m.project.project_id), actor_id: "someone-else" }), code("actions.input_invalid"));
-  const [body, tag] = next.split(".");
-  const moved = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(body!, "base64url").toString()), o: 0 })).toString("base64url");
-  await assert.rejects(m.call(materialsActions.read, { ref, mode: "text", cursor: `${moved}.${tag}` }), code("actions.input_invalid"));
+  const damaged = Buffer.from(next, "base64url");
+  damaged[damaged.length - 1] = damaged.at(-1)! ^ 1;
+  await assert.rejects(m.call(materialsActions.read, { ref, mode: "text", cursor: damaged.toString("base64url") }), code("actions.input_invalid"));
   await writeFile(join(m.folder, "other.md"), long);
   const other: MaterialRef = { ...ref, subject: { kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId(m.output.workspace_id, ["other.md"]) } };
   await assert.rejects(m.call(materialsActions.read, { ref: other, mode: "text", cursor: next }), code("actions.input_invalid"));
@@ -272,8 +273,8 @@ test("BSH-08 the side panel's folder source is the platform's: every project fol
   await writeFile(join(input, "chart.png"), png);
   const settings = `/projects/${m.project.project_id}/api/project-settings/directories`;
   const { revision } = await m.f.web.get<ProjectDirectories>(settings);
-  const added = await m.f.web.post<ProjectDirectories>(settings, { change: "add_input", input: { workspace_path: input, expected_revision: revision } });
-  const inputFolder = added.directories.find(row => !row.roles.includes("output"))!;
+  const added = await m.f.web.post<ProjectDirectories>(settings, { change: "add", input: { workspace_path: input, expected_revision: revision } });
+  const inputFolder = added.directories.find(row => !row.default)!;
 
   const page = await m.call<FileEntriesPage>(materialsFileSource.entries, { cursor: null, limit: 500 });
   const listed = page.entries.map(entry => [...entry.folder, entry.title].join("/")).sort();
@@ -295,6 +296,40 @@ test("BSH-08 the side panel's folder source is the platform's: every project fol
   await assert.rejects(m.call(materialsFileSource.content, { subject: chart.subject }, without), (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden");
   await assert.rejects(m.call(materialsFileSource.content, { subject: { kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId("another-folder", ["x.txt"]) } }),
     (error: unknown) => error instanceof ActionError && error.code === "actions.subject_unavailable");
+});
+
+test("sweep-02 P1-10: side panel file entries paginate past 2,000 files and >8 directory levels without silently dropping tail files", { timeout: 60_000 }, async t => {
+  const m = await materialsHome(t);
+  const bulk = await realpath(await mkdtemp(join(tmpdir(), "materials-bulk-")));
+  t.after(() => rm(bulk, { recursive: true, force: true }));
+  // Create 2,050 files across subdirectories plus one file 10 directory levels deep.
+  for (let dir = 0; dir < 21; dir++) {
+    const sub = join(bulk, `g${String(dir).padStart(2, "0")}`);
+    await mkdir(sub);
+    const count = dir < 20 ? 100 : 50;
+    await Promise.all(Array.from({ length: count }, (_, idx) => writeFile(join(sub, `f${String(idx).padStart(3, "0")}.txt`), "x")));
+  }
+  const deepDir = join(bulk, "d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8", "d9", "d10");
+  await mkdir(deepDir, { recursive: true });
+  await writeFile(join(deepDir, "deepest.txt"), "deep");
+
+  const settings = `/projects/${m.project.project_id}/api/project-settings/directories`;
+  const { revision } = await m.f.web.get<ProjectDirectories>(settings);
+  await m.f.web.post<ProjectDirectories>(settings, { change: "add", input: { workspace_path: bulk, expected_revision: revision } });
+
+  const collected: string[] = [];
+  let cursor: string | null = null;
+  let pages = 0;
+  do {
+    const page: FileEntriesPage = await m.call<FileEntriesPage>(materialsFileSource.entries, { cursor, limit: 500 });
+    collected.push(...page.entries.map(entry => [...entry.folder.slice(1), entry.title].join("/")));
+    cursor = page.next_cursor;
+    pages++;
+  } while (cursor !== null && pages < 20);
+  assert.equal(cursor, null, "pagination reached the real end");
+  assert.ok(collected.length >= 2051, `expected >= 2051 listed files, got ${collected.length}`);
+  assert.ok(collected.includes("g20/f049.txt"), "final file past the retired 2,000-file cap is returned");
+  assert.ok(collected.includes("d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/deepest.txt"), "file 10 levels deep past retired 8-level cap is returned");
 });
 
 test("BSH-08 the side panel's reader reaches the materials service as the person: open, read, quote, position; a write without the page's token is refused", { timeout: 60_000 }, async t => {
@@ -319,8 +354,8 @@ test("BSH-08 the side panel's reader reaches the materials service as the person
   assert.equal((await fetch(`${m.f.origin}${prefix}/delete`, { headers: { origin: m.f.origin, "x-molis-work-control-token": m.f.controlToken } })).status !== 200, true);
 });
 
-test("BSH-08 a Goal takes a fixed version of a project-folder file by its exact reference: checked with the materials service, kept by id and version, read back as the reader", { timeout: 60_000 }, async t => {
-  const m = await materialsHome(t, ["diff", "goals"]);
+test("BSH-08 a Goal takes a fixed version of a project-folder file by its exact reference: checked with the materials service, kept by version UUID, read back as the reader", { timeout: 60_000 }, async t => {
+  const m = await materialsHome(t, ["diff", "goals"].map(builtinPluginUuid));
   const prefix = `/projects/${m.project.project_id}`, goalId = "goal-materials";
   await m.f.web.post(`${prefix}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals`, { title: "资料目标", goal_id: goalId, idempotency_key: goalId });
   const fixed = await m.f.web.post<MaterialsCaptureResult>(`${prefix}/api/materials/capture`, { workspace_id: m.output.workspace_id, path: ["notes.md"], fingerprint: sha("第一行\nsecond line 🙂\n") });
@@ -333,7 +368,7 @@ test("BSH-08 a Goal takes a fixed version of a project-folder file by its exact 
   assert.deepEqual([again.replayed, again.binding.binding_id], [true, first.binding.binding_id], "the same fixed version is bound once");
 
   // Listed back as the reader: the full reference for one who may read the folder; only the opaque version, no path, for one who may not.
-  const list = (permissions: string[]) => m.call<{ items: Bound[]; next_cursor: string | null }>({ capability_id: "goals.inputs.list", version: 1 }, { goal_id: goalId }, person(permissions, m.project.project_id));
+  const list = (permissions: string[]) => m.call<{ items: Bound[]; next_cursor: string | null }>({ capability_id: "goals.inputs.list" }, { goal_id: goalId }, person(permissions, m.project.project_id));
   const shown = (await list([...reading, "goals:read"])).items.find(item => item.binding_id === first.binding.binding_id)!;
   assert.deepEqual([shown.subject, shown.ref, shown.readable], [fixed.ref.subject, fixed.ref, true]);
   const hidden = (await list(["goals:read"])).items.find(item => item.binding_id === first.binding.binding_id)!;
@@ -343,7 +378,7 @@ test("BSH-08 a Goal takes a fixed version of a project-folder file by its exact 
   // A version the platform did not fix, and a live reference, are refused and nothing is bound.
   const count = async () => (await list([...reading, "goals:read"])).items.length;
   const before = await count();
-  await assert.rejects(bind({ ref: { subject: fixed.ref.subject, pin: { mode: "snapshot", version: { artifact_id: "forged", version: 1 } } } }),
+  await assert.rejects(bind({ ref: { subject: fixed.ref.subject, pin: { mode: "snapshot", version: { version_uuid: crypto.randomUUID() } } } }),
     (error: unknown) => (error as { code?: string }).code === "actions.subject_unavailable");
   await assert.rejects(bind({ ref: { subject: fixed.ref.subject, pin: { mode: "current", read_revision: sha("第一行\nsecond line 🙂\n") } } }),
     (error: unknown) => (error as { code?: string }).code === "actions.input_invalid");

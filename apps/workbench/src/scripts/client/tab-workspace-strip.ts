@@ -21,6 +21,8 @@ export const TAB_WORKSPACE_STRIP_PART = `  const tabShareWidth = ${tabShareWidth
     button.className = "tab-item" + (selected ? " is-active" : "");
     button.dataset.tabId = tab.id;
     button.dataset.plugin = tab.plugin;
+    const owner = placeOf(tab.plugin)?.uuid;
+    if (owner) button.dataset.tabOwner = owner;
     if (tab.itemId) button.dataset.itemId = tab.itemId;
     button.dataset.tabKind = tab.kind;
     if (tab.pinned) button.dataset.pinned = "true";
@@ -54,7 +56,18 @@ export const TAB_WORKSPACE_STRIP_PART = `  const tabShareWidth = ${tabShareWidth
     close.innerHTML = '<svg aria-hidden="true"><use href="#icon-x"></use></svg>';
     // A system view's owner says its glyph where it registers (\`data-system-view-icon\`); without one it is the platform's own.
     const systemIcon = tab.kind === "system" ? document.querySelector('[data-system-view-owner="' + CSS.escape(tab.owner) + '"]')?.dataset.systemViewIcon || "sparkles" : "";
-    trigger.innerHTML = tab.kind === "system" ? '<svg class="tab-item-icon" aria-hidden="true"><use href="#icon-' + systemIcon.replace(/[^a-z-]/g, "") + '"></use></svg>' : iconMarkup(tab.plugin);
+    const pluginSvgUri = tab.kind === "system" ? null : iconSvgOf(tab.plugin);
+    if (pluginSvgUri) {
+      const img = document.createElement("img");
+      img.className = "tab-item-icon mw-plugin-svg-icon";
+      img.src = pluginSvgUri;
+      img.alt = "";
+      img.setAttribute("aria-hidden", "true");
+      img.draggable = false;
+      trigger.append(img);
+    } else {
+      trigger.innerHTML = tab.kind === "system" ? '<svg class="tab-item-icon" aria-hidden="true"><use href="#icon-' + systemIcon.replace(/[^a-z-]/g, "") + '"></use></svg>' : iconMarkup(tab.plugin);
+    }
     name.className = "tab-item-name";
     trigger.append(name);
     if (mark === "failed") trigger.insertAdjacentHTML("beforeend", '<span class="nav-warn-dot" aria-hidden="true"></span>');
@@ -310,7 +323,7 @@ export const TAB_WORKSPACE_STRIP_PART = `  const tabShareWidth = ${tabShareWidth
         const spacer = document.createElement("div");
         spacer.className = "tab-strip-spacer";
         spacer.setAttribute("aria-hidden", "true");
-        if (document.documentElement.dataset.nativeDesktop === "true" || document.body.dataset.nativeDesktop === "true") {
+        if (document.documentElement.dataset.nativeDesktop === "true") {
           spacer.dataset.tauriDragRegion = "";
         }
         fragment.append(spacer);
@@ -429,7 +442,7 @@ export const TAB_WORKSPACE_STRIP_PART = `  const tabShareWidth = ${tabShareWidth
         return true;
       }
       state.focusedPaneId = paneId;
-      const railButton = document.querySelector('[data-dock] [data-plugin-id="' + CSS.escape(pluginTab.dataset.plugin) + '"]');
+      const railButton = document.querySelector('[data-dock] [data-work-surface-open="' + CSS.escape(pluginTab.dataset.plugin) + '"]');
       if (railButton && ops.shownPlugin(pane) !== pluginTab.dataset.plugin) host.openEntry?.(pluginTab.dataset.plugin, railButton);
       else activate(paneId, pluginTab.dataset.tabId);
       focusActiveTab();

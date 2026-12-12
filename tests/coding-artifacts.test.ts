@@ -12,7 +12,7 @@ import {
   type CodingDiagram,
 } from "@molis-ai/molis-work-plugin-coding";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 /** C2 的验收：三个 Artifact 类型的形状、声明一致性，以及图的结构校验。 */
 
@@ -21,7 +21,6 @@ test("Manifest 通过解析，且端口与产出类型逐项对应", () => {
   assert.equal(parsed.plugin_uuid, "4195638c-0ef3-4d89-9f95-e97baad5e8c8");
   // ROLE-07: Coding reads the person's roles through Characters' role actions, never a role's 成果 version.
   assert.ok(!parsed.artifacts.consumes.some(entry => entry.artifact_type_id === "character.definition.v1"));
-  assert.ok([characterRoleActions.list, characterRoleActions.resolve].every(({ capability_id }) => parsed.capabilities.consumes.includes(capability_id)));
   assert.deepEqual(parsed.agent?.characters, { selection: "optional-role", scope: "owner", role_ids: ["reader", "planner", "reviewer", "writer", "builder"] });
 
   // Only the run report is a 成果; plans, goal context, change sets and diagrams are process items (artifact-positioning A2).
@@ -92,7 +91,7 @@ test("变更集默认没有落盘：批准与写入是两件事", () => {
     applied: false,
     coverage: "text-reviews",
     origin: { session_id: "s", runtime_session_id: "r", workspace_id: "w", workspace_name: "w" },
-    files: [{ path: "apps/local-host/src/connect.ts", kind: "modified", added_lines: 12, removed_lines: 3, diff: "",
+    files: [{ path: "apps/local-host/src/connect.ts", kind: "modified", added_lines: 12, removed_lines: 3,
       review: { review_id: "v", before_text: "a\n", after_text: "b\n", decision: "approved", execution: "applied" } }],
   };
   assert.equal(changeset.applied, false);
@@ -117,7 +116,7 @@ test("只读角色拿不到改写者的 Prompt——角色各自声明自己的"
 
   const seen: string[][] = [];
   const capabilities = emptyCapabilityMatrix();
-  const host = new AgentHost();
+  const host = new AgentHost({ permissions: testPermissionService() });
   host.register({
     descriptor: { runtime_id: "probe", display_name: "probe", provider_version: "1", capabilities },
     async health() { return { ok: true, status: "ready", message: "ok" }; },

@@ -1,22 +1,3 @@
-import type { ContractDescriptor } from "../platform/package.js";
-
-/**
- * The shape of a question an Agent's run stops on while it waits for a person, and of the answer and the per-field
- * problems that come back. The SDK owns a pending's questions, their freezing, the answer rules and the machine
- * reasons (`QuestionnaireProblemReason`); this file describes them to Molis in Molis's words, so one question card can
- * show them wherever a run is shown. The Host owns whether an object exists and may be used. Nothing here carries
- * authority: an answer is information, never approval.
- *
- * The question types an interface can render are the Host's to declare (the Runtime offers the model only the types
- * every interface that shows questions can render); a type not offered never reaches the model.
- */
-export const servicesAgentInteractionContract = {
-  contractId: "io.molis.work.service.agent-interaction.v1",
-  kind: "service",
-  schemaVersion: 1,
-  maturity: "partial",
-  ssot: "specs/ai-interaction-experience/spec.md",
-} as const satisfies ContractDescriptor;
 
 /** The kinds of question. A question that names no type is a choice question. */
 export const AGENT_QUESTION_TYPES = ["choice", "text", "number", "date", "datetime", "reference"] as const;
@@ -61,7 +42,6 @@ export interface AgentQuestion {
   default?: string | number | number[];
   /** Text questions. */
   multiline?: boolean;
-  max_length?: number;
   /** Number questions are numbers; date and datetime questions are ISO 8601 strings. */
   min?: number | string;
   max?: number | string;
@@ -94,7 +74,7 @@ export interface AgentQuestionAnswer {
  */
 export const AGENT_QUESTION_PROBLEM_REASONS = [
   "unknown-question", "answered-twice", "unanswered", "required", "wrong-shape", "unknown-option", "single-select",
-  "duplicate", "other-not-allowed", "too-long", "not-a-number", "not-an-integer", "too-small", "too-large",
+  "duplicate", "other-not-allowed", "not-a-number", "not-an-integer", "too-small", "too-large",
   "bad-date", "too-early", "too-late", "kind-not-allowed", "too-many",
 ] as const;
 /**
@@ -121,6 +101,9 @@ export interface AgentAnswerControl {
   /** A questionnaire is answered question by question, each exactly once. */
   answers?: ReadonlyArray<AgentQuestionAnswer>;
 }
+
+/** R8 protocol catalog: states the runtime can report for an unavailable question. */
+export const AGENT_QUESTION_UNAVAILABLE_CODES = ["loading", "unreadable", "closed", "offline"] as const;
 
 /**
  * A question the Run stopped on and is waiting for a person to answer.
@@ -149,7 +132,9 @@ export interface AgentPendingQuestion {
    * answer itself.
    */
   parked?: true;
+  /** The owner's explanation when a plugin supplies its own question. */
   unavailable_reason?: string;
+  unavailable_code?: typeof AGENT_QUESTION_UNAVAILABLE_CODES[number];
 }
 
 /**

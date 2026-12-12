@@ -1,8 +1,8 @@
 import type { ActionDefinition, BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { stageDataAction, stageDataInput } from "@molis-ai/molis-work-app-workbench";
 import { stageRequestParams, type DeclaredPageRouteMatch } from "@molis-ai/molis-work-plugin-sdk";
-import { PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
+import type { StageEntry } from "./project-plugin-stages.js";
+import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 import { optionalPluginQuery } from "./web-view.js";
 
 /**
@@ -14,11 +14,13 @@ import { optionalPluginQuery } from "./web-view.js";
  * page's to show.
  */
 export async function declaredStageData(shown: readonly string[], bind: (action: ActionDefinition) => BoundActionClient,
-  requests: Readonly<Record<string, Readonly<Record<string, string>>>> = {}): Promise<Record<string, unknown>> {
+  requests: Readonly<Record<string, Readonly<Record<string, string>>>> = {},
+  partition?: { projectId: string; home: string }): Promise<Record<string, unknown>> {
   const showing = new Set(shown);
-  const reads = PLATFORM_PLUGIN_REGISTRATIONS.flatMap(entry => {
-    const action = showing.has(entry.project_plugin_id) ? stageDataAction(entry.manifest) : undefined;
-    return action ? [{ id: entry.project_plugin_id, action }] : [];
+  const reads = effectivePluginManifests(partition?.projectId, partition?.home).flatMap(manifest => {
+    const id = manifest.plugin_uuid;
+    const action = showing.has(id) ? stageDataAction(manifest) : undefined;
+    return action ? [{ id, action }] : [];
   });
   const answers = await Promise.all(reads.map(async ({ id, action }) => [id, await optionalPluginQuery(bind(action), action, requests[id] ?? {})] as const));
   return Object.fromEntries(answers.filter(([, answer]) => answer !== undefined));
@@ -29,14 +31,8 @@ export async function declaredStageData(shown: readonly string[], bind: (action:
  * page route that plugin's own Manifest declares, by project plugin id. Another plugin's route, an unmatched path and a match with a refused
  * parameter give nothing; a parameter the stage does not name, or the route does not declare, is never here. No plugin is named.
  */
-export function declaredStageRequests(shown: readonly string[], match: DeclaredPageRouteMatch | null,
-  entries: readonly PluginRegistration[] = PLATFORM_PLUGIN_REGISTRATIONS): Record<string, Readonly<Record<string, string>>> {
-  const showing = new Set(shown);
-  const requests: Record<string, Readonly<Record<string, string>>> = {};
-  for (const entry of entries) {
-    const input = showing.has(entry.project_plugin_id) ? stageDataInput(entry.manifest) : undefined;
-    if (!input || !match || match.rejected || match.plugin_id !== entry.manifest.plugin_uuid) continue;
-    requests[entry.project_plugin_id] = stageRequestParams(input, match.params);
-  }
-  return requests;
+export function declaredStageRequests(shown: readonly string[], match: (DeclaredPageRouteMatch & Pick<StageEntry, "manifest">) | null): Record<string, Readonly<Record<string, string>>> {
+  if (!match || match.rejected || match.plugin_id !== match.manifest.plugin_uuid || !shown.includes(match.plugin_id)) return {};
+  const input = stageDataInput(match.manifest);
+  return input ? { [match.plugin_id]: stageRequestParams(input, match.params) } : {};
 }

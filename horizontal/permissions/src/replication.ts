@@ -1,13 +1,10 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ProjectCopyIdentity } from "@molis-ai/molis-work-contracts/services/placement";
 import type { ProjectReplicaRow } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import { canonicalJsonText, createSyncConflictState, isRecord } from "@molis-ai/molis-work-plugin-sdk";
-import { createSqliteReplica, namespacedReplicaDatabase, readDatabaseSpace, replicaTransaction, type ReplicaDatabase } from "@molis-ai/molis-work-storage";
+import { createSqliteReplica, namespacedReplicaDatabase, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
 import { PROJECT_APPROVALS_JOURNAL } from "./schema.js";
 import { assertFrozenProjectReview, assertProjectReviewCoverage } from "./coverage.js";
 import { isApprovalRuleScope } from "./rules.js";
-
-export const PROJECT_APPROVAL_RULE_COPY_OWNER = "system.project-approvals";
 
 type ApprovalRow = ProjectReplicaRow & { project_id: string };
 const decisionColumns = ["decision_id", "project_id", "request_id", "request_key", "record_json", "recorded_at"] as const;
@@ -21,15 +18,14 @@ const fields = (value: Record<string, unknown>, columns: readonly string[]) =>
   Object.keys(value).length === columns.length && columns.every(column => Object.hasOwn(value, column));
 const canonical = (value: unknown) => canonicalJsonText(value, "null");
 
-function decisionOwner(owner: unknown, projectId: string, publisherSignature: string) {
+function decisionOwner(owner: unknown, projectId: string) {
   if (!isRecord(owner) || owner.kind !== "trusted-decision" || owner.scope !== "project" || owner.project_id !== projectId) throw invalid();
   if (fields(owner, ["kind", "project_id", "scope", "plugin_id", "install_id", "installation_generation"])
     && idText(owner.plugin_id) && idText(owner.install_id) && idText(owner.installation_generation)) {
     return { kind: "trusted-decision" as const, scope: "project" as const, project_id: projectId,
       plugin_id: owner.plugin_id, install_id: owner.install_id, installation_generation: owner.installation_generation };
   }
-  if (fields(owner, ["kind", "project_id", "scope", "provider_id"]) && idText(owner.provider_id)
-    && publisherSignature === `system:${owner.provider_id}`) {
+  if (fields(owner, ["kind", "project_id", "scope", "provider_id"]) && idText(owner.provider_id)) {
     return { kind: "trusted-decision" as const, scope: "project" as const, project_id: projectId, provider_id: owner.provider_id };
   }
   throw invalid();
@@ -52,8 +48,8 @@ function validateDecision(row: ApprovalRow) {
     || !isRecord(ref) || ref.id !== row.request_id || !idText(ref.version) || !isRecord(source) || source.kind !== "person"
     || !text(value.actor_id) || source.actor_id !== value.actor_id || !isRecord(source.entry)
     || (source.entry.source !== "management" && source.entry.source !== "web")
-    || !text(source.entry.conversation_ref) || !text(source.entry.message_ref) || !text(value.publisher_signature)) throw invalid();
-  const owner = decisionOwner(ref.owner, row.project_id, value.publisher_signature);
+    || !text(source.entry.conversation_ref) || !text(source.entry.message_ref)) throw invalid();
+  const owner = decisionOwner(ref.owner, row.project_id );
   const coverage = assertProjectReviewCoverage(value.review, owner);
   assertFrozenProjectReview(value.presentation, coverage, value.decision, value.actor_id);
 }
@@ -63,9 +59,10 @@ function validateRule(row: ApprovalRow) {
     || !Number.isSafeInteger(row.rule_order) || Number(row.rule_order) < 1
     || ![null, 0, 1].includes(row.requires_person as number | null) || !["active", "replaced", "withdrawn"].includes(String(row.state))
     || !text(row.created_by) || !text(row.created_at) || typeof row.reason !== "string") throw invalid();
-  const changed = [row.changed_by, row.changed_at, row.change_reason];
-  if (!changed.every(item => item === null) && !changed.every(text)) throw invalid();
-  if ((row.state === "active") !== changed.every(item => item === null)) throw invalid();
+  const empty = row.changed_by === null && row.changed_at === null && row.change_reason === null;
+  const filled = text(row.changed_by) && text(row.changed_at) && typeof row.change_reason === "string";
+  if (!empty && !filled) throw invalid();
+  if ((row.state === "active") !== empty) throw invalid();
   if (row.state === "active" ? Number(row.revision) !== 1 : Number(row.revision) < 2) throw invalid();
   if (!isApprovalRuleScope(parsedJson(row.scope_json))) throw invalid();
 }
@@ -81,14 +78,14 @@ function approvedRows(input: unknown, projectId: string, columns: readonly strin
   });
 }
 
-function projectApprovalData(db: ReplicaDatabase, projectId: string, spaceId: string, authorize: () => void) {
+/** Reads one project and merges its approved records without replacing local history or accepting a mutable identity. */
+export function projectApprovalReplica(db: ReplicaDatabase, projectId: string, spaceId: string, authorize: () => void) {
   const key = JSON.stringify([projectId, PROJECT_APPROVALS_JOURNAL, projectId]);
   const scoped = (input: string) => { authorize(); if (input !== key) throw invalid(); };
-  const readRules = () => db.prepare("SELECT * FROM project_approval_rules WHERE project_id=? ORDER BY rule_order,id").all(projectId);
   const read = () => ({
     space_id: spaceId, project_id: projectId,
     decisions: db.prepare("SELECT * FROM project_review_decisions WHERE project_id=? ORDER BY decision_id").all(projectId),
-    rules: readRules(),
+    rules: db.prepare("SELECT * FROM project_approval_rules WHERE project_id=? ORDER BY rule_order,id").all(projectId),
   });
   function parsePayload(input: unknown) {
     if (!isRecord(input) || !fields(input, ["space_id", "project_id", "decisions", "rules"])
@@ -154,51 +151,6 @@ function projectApprovalData(db: ReplicaDatabase, projectId: string, spaceId: st
       }
     }
   }
-  return { key, scoped, read, readRules, parsePayload, mergeDecisions, mergeRules };
-}
-
-/** Copy portable project-default policy. Committed decisions are bound to their original review. */
-export function projectApprovalRuleCopy(db: ReplicaDatabase, projectId: string, spaceId: string, authorize: () => void) {
-  const { readRules, parsePayload, mergeRules } = projectApprovalData(db, projectId, spaceId, authorize);
-  const parse = (input: unknown) => {
-    authorize();
-    if (!isRecord(input) || !fields(input, ["project_id", "space_id", "rules"])) throw invalid();
-    const { rules } = parsePayload({ ...input, decisions: [] });
-    if (rules.some(row => parsedJson(row.scope_json).kind !== "project_default")) throw invalid();
-    return rules;
-  };
-  return {
-    read() {
-      authorize();
-      const rules = readRules().filter(row => parsedJson(row.scope_json).kind === "project_default");
-      return rules.length ? { project_id: projectId, space_id: spaceId, rules } : null;
-    },
-    fork(input: unknown, identity: ProjectCopyIdentity) {
-      const rules = parse(input), targetProject = identity.targetProjectId;
-      if (identity.sourceProjectId !== projectId || identity.sourceSpaceId !== spaceId || !targetProject) throw invalid();
-      return { project_id: targetProject, space_id: identity.targetSpaceId,
-        rules: rules.map(row => ({ ...row, project_id: targetProject,
-          id: identity.id(PROJECT_APPROVAL_RULE_COPY_OWNER + ":rule", String(row.id)) })) };
-    },
-    apply(input: unknown) {
-      authorize();
-      const space = readDatabaseSpace(db);
-      if (space?.kind !== "personal" || space.spaceId !== spaceId) {
-        throw new ActionError("actions.forbidden", "复制只能写入当前个人空间");
-      }
-      replicaTransaction(db, () => {
-        const rules = parse(input), existing = readRules();
-        if (!existing.length) mergeRules(rules);
-        else if (canonical(existing) !== canonical(rules)) throw collision();
-        authorize();
-      });
-    },
-  };
-}
-
-/** Reads one project and merges its approved records without replacing local history or accepting a mutable identity. */
-export function projectApprovalReplica(db: ReplicaDatabase, projectId: string, spaceId: string, authorize: () => void) {
-  const { key, scoped, read, parsePayload, mergeDecisions, mergeRules } = projectApprovalData(db, projectId, spaceId, authorize);
   return createSqliteReplica(namespacedReplicaDatabase(db, PROJECT_APPROVALS_JOURNAL), {
     authorize, authorizeKey: scoped, conflictState: createSyncConflictState, belongsToProject: (candidate, id) => candidate === key && id === projectId,
     read(candidate) {

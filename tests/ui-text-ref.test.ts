@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { TEXT_REF_LIMITS, UI_FORMAT_VERSIONS, type TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import { UI_FORMAT_VERSIONS, type TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { WORKBENCH_TEXT_OWNER, dateArg, numberArg, ownedTextRef, parseLocalePack, platformTextOwner, pluginTextOwner, resolveManifestText, textArgs, textPrefixProblem, textRefProblems, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 // The code half of FSS-42, FSS-43 and FSS-45 (specs/font-and-skin-system/spec.md §11). The schema half is tests/ui-text-ref-contract.test.ts.
@@ -105,43 +105,15 @@ test("FSS-43: an owner whose prefix would be common is refused, whichever key it
   assert.deepEqual(ownedTextRef({ literal: "甲" }, common), { literal: "甲" });
 });
 
-test("FSS-43: each limit is refused, and one prefix too long to leave room for a key says so", () => {
-  const arg = (fields: object) => ({ key: "notes.a", args: [fields] });
-  const limits: ReadonlyArray<readonly [(size: number) => object, number]> = [
-    [(size) => ({ key: `notes.${"a".repeat(size - 6)}` }), TEXT_REF_LIMITS.key],
-    [(size) => ({ key: "notes.a", args: Array.from({ length: size }, (_, index) => ({ name: `n${index}`, kind: "number", number: index })) }), TEXT_REF_LIMITS.args],
-    [(size) => arg({ name: "n".repeat(size), kind: "number", number: 1 }), TEXT_REF_LIMITS.arg_name],
-    [(size) => arg({ name: "n", kind: "text", text: "x".repeat(size) }), TEXT_REF_LIMITS.arg_text],
-    [(size) => arg({ name: "n", kind: "date", at: "2".repeat(size), style: "date" }), TEXT_REF_LIMITS.arg_at],
-    [(size) => ({ literal: "x".repeat(size) }), TEXT_REF_LIMITS.literal],
-    [(size) => ({ key: "notes.a", fallback: "x".repeat(size) }), TEXT_REF_LIMITS.fallback],
-  ];
-  for (const [build, limit] of limits) {
-    assert.deepEqual(textRefProblems(build(limit)), []);
-    assert.notDeepEqual(textRefProblems(build(limit + 1)), []);
-  }
-  assert.deepEqual(ownedTextRef({ literal: "甲" }, platformTextOwner("o".repeat(TEXT_REF_LIMITS.owner))), { literal: "甲" });
-  for (const owner of ["o".repeat(TEXT_REF_LIMITS.owner + 1), ""]) assert.throws(() => platformTextOwner(owner), TypeError);
-
-  const longest = "a".repeat(TEXT_REF_LIMITS.key - 2);
-  // A platform owner's keys take its own name: one at the longest still leaves room for a key, one more does not and says so.
-  assert.deepEqual(ownedTextRef({ key: `${longest}.x` }, platformTextOwner(longest)), { key: `${longest}.x`, owner: longest });
-  assert.throws(() => ownedTextRef({ key: "a.x" }, platformTextOwner(`${longest}a`)), (error: Error) => {
-    assert.match(error.message, /键前缀长 119/);
-    return true;
-  });
-});
-
-test("FSS-43: language files and text references share the limits of keys and words", () => {
-  const read = (key: string, text: string) => parseLocalePack(JSON.stringify({
-    format_version: UI_FORMAT_VERSIONS.locale, owner: OWNER, locale: "en", messages: { [key]: text },
-  }), { owner: WORDS });
-  const key = "notes." + "a".repeat(TEXT_REF_LIMITS.key - "notes.".length);
-  const word = "w".repeat(TEXT_REF_LIMITS.literal);
-  assert.ok(read(key, word).ok);
-  for (const [result, code] of [[read(key + "a", word), "ui.locale_key"], [read(key, word + "w"), "ui.locale_text"]] as const) {
-    assert.ok(!result.ok && result.problems.some(problem => problem.code === code));
-  }
+test("FSS-43 declaration, binding and locale storage preserve long text and all named arguments", () => {
+  const literal = "🚀".repeat(2200), prefix = "a".repeat(201);
+  const key = prefix + ".summary";
+  const args = Array.from({ length: 12 }, (_, index) => ({ name: `arg${index}`, kind: "text" as const, text: literal }));
+  assert.deepEqual(ownedTextRef({ key, args }, platformTextOwner(prefix)), { owner: prefix, key, args });
+  assert.deepEqual(ownedTextRef({ literal }, platformTextOwner(prefix)), { literal });
+  assert.throws(() => platformTextOwner(""), TypeError);
+  assert.throws(() => ownedTextRef({ key: "other.summary" }, platformTextOwner(prefix)), { code: "ui.text_ref_invalid" });
+  assert.ok(parseLocalePack(JSON.stringify({ format_version: UI_FORMAT_VERSIONS.locale, owner: prefix, locale: "en", messages: { [key]: literal } }), { owner: platformTextOwner(prefix) }).ok);
 });
 
 test("FSS-45: a position that takes no literal refuses one, and a draft refuses a key", () => {

@@ -17,7 +17,7 @@ import {
   type ArtifactsServiceOptions,
 } from "./service.js";
 
-export { createArtifactReplication, createProcessItemReplication, validateArtifactReplication, validateProcessItemReplication, type ArtifactReplicationContext, type PortableArtifact, type PortableProcessItem } from './replication.js';
+export { createArtifactReplication, createProcessItemReplication, mergeFixedVersionExtras, splitFixedVersionBundle, validateArtifactReplication, validateProcessItemReplication, type ArtifactReplicationContext, type FixedVersionExtras, type PortableArtifact, type PortableProcessItem } from './replication.js';
 export { installArtifactReplicationJournal, installProcessItemReplicationJournal, artifactReplicationJournalSql, processItemReplicationJournalSql } from './replication-journal.js';
 
 export interface ArtifactsModuleOptions extends ArtifactsServiceOptions {
@@ -85,10 +85,12 @@ export function projectVersionStores(options: ArtifactsModuleOptions): ProjectVe
     appendEvent: event => ports.appendEvent(event),
     eventCursor: projectId => ports.eventCursor(projectId),
     declared: (producer, type, kind) => ports.declared?.(producer, type, kind) ?? null,
+    versionMissed: (projectId, miss) => ports.versionMissed?.(projectId, miss) ?? false,
   };
   const stores = {
     artifacts: new ArtifactsModule({ db: options.db, ...(options.homeOwner === undefined ? {} : { homeOwner: options.homeOwner }), ...late }),
-    processItems: new ProcessItemsModule({ db: options.db, ...late }),
+    // A process item is never kept by its owner, so one that is missing is simply missing.
+    processItems: new ProcessItemsModule({ db: options.db, ...late, versionMissed: () => false }),
   };
   openStores.set(options.db, { stores, ports });
   return stores;
@@ -104,6 +106,7 @@ export function restoreVersionStores(options: ArtifactsModuleOptions): ProjectVe
 }
 
 export { createPluginArtifactClient } from "./plugin-client.js";
+export { assertOwnerVersionListable, isOwnerKeptVersion, ownerLineId, ownerVersionRegistration, type OwnerVersionIndexInput } from "./owner-versions.js";
 export { createPluginArtifactOperations, type PluginArtifactOperationsInput } from "./plugin-operations.js";
 export { pluginArtifactErrors } from "./plugin-errors.js";
 
@@ -118,10 +121,8 @@ export {
   ARTIFACT_TABLES,
   ARTIFACTS_SCHEMA_SQL,
   createArtifactsSchema,
-  createProcessItemsSchema,
   PROCESS_ITEM_TABLES,
-  PROCESS_ITEMS_SCHEMA_SQL,
-  versionStoreSchemaSql,
+  type ArtifactVisibility,
   type VersionStoreTables,
   mapArtifactIdentity,
   mapArtifactVersion,
@@ -147,10 +148,9 @@ export { openArtifactProjectReference } from "./artifact-project-reference.js";
 export type { ArtifactProjectReferencePorts } from "./artifact-project-reference.js";
 export { readArtifactBrowser, matchArtifactBrowserRoute, exportArtifactVersion, artifactVersionPath, importedFileOf, requireArtifactAnalysisRecord, artifactAnalysisContext } from "./artifact-browser.js";
 export type { ArtifactBrowserView, ArtifactBrowserRoute } from "./artifact-browser.js";
-export { importArtifactDocument, documentErrors, DOCUMENT_ARTIFACT_TYPE, DOCUMENT_IMPORT_MAX_BYTES, EXTERNAL_DOCUMENT_SOURCES } from "./artifact-document-import.js";
-export type { ArtifactDocumentImportPorts, ArtifactOriginalFile, ImportedArtifactDocument, ExternalDocumentSource, OfferedOriginal } from "./artifact-document-import.js";
-export { ARTIFACT_ORIGINAL_INLINE_MAX_BYTES, ARTIFACTS_HOME_STORE, artifactOriginalPath, artifactOriginalSource, deliverSyncedArtifactOriginal, artifactsProjectData, openArtifactOriginal, storeArtifactOriginal } from "./artifact-original-store.js";
+export { importArtifactDocument, documentErrors, DOCUMENT_ARTIFACT_TYPE } from "./artifact-document-import.js";
+export type { ArtifactDocumentImportPorts, ArtifactOriginalFile, ImportedArtifactDocument, OfferedOriginal } from "./artifact-document-import.js";
+export { ARTIFACT_ORIGINAL_INLINE_MAX_BYTES, ARTIFACTS_HOME_STORE, artifactOriginalPath, artifactsProjectData, openArtifactOriginal, storeArtifactOriginal } from "./artifact-original-store.js";
 export type { StoredArtifactOriginal } from "./artifact-original-store.js";
 export { readSubjectArtifactEmbeds, type SubjectArtifactEmbed } from "./artifact-subject-context.js";
-export { linkKindOf, type ArtifactLinkKind, type ArtifactLinkKinds } from "./artifact-link-kinds.js";
-export { artifactProjectCopyOwnerId, createArtifactProjectCopyOwner } from './project-copy.js';
+export { artifactLinkKindKey, linkKindOf, type ArtifactLinkKind, type ArtifactLinkKinds } from "./artifact-link-kinds.js";

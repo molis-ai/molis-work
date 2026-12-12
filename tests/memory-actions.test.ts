@@ -1,22 +1,25 @@
 import { AgentHost, createPrologueNodeAdapter, type PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
+import { testProjectReference } from "./fixtures/test-home.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
+import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions, type MemoryWriteRequest } from "@molis-ai/molis-work-contracts/services/memory";
 import type { AgentMemoryCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_STORE_NAME, AssistantStore, MolisWorkLocalHost, memoryRuntimePolicy, memorySources, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_PLUGIN_ID, ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import { inspectMemoryForgetting, acquireStorageOwner, initializeMemoryForgetting, openHomeSqliteDatabase, openMemoryLedger } from "@molis-ai/molis-work-storage";
-import { MEMORY_GATE_POLICY, MEMORY_GATE_VERSION } from "@molis-ai/molis-work-service-memory";
+import { acquireStorageOwner, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
+import { MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, inspectMemoryForgetting, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { memoryHostFor, registerMemoryHost } from "../apps/local-host/dist/memory/memory-host.js";
 import { LOCAL_OWNER_PERMISSIONS } from "../apps/local-host/dist/local-owner-permissions.js";
-import { assistantAuthority, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { assistantRoundActions, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 function freshMemoryOwner(home: string) {
   const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
@@ -26,7 +29,7 @@ function freshMemoryOwner(home: string) {
 }
 
 const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...MEMORY_PERMISSIONS] };
-const agent: ActionCallContext = { actor_id: "agent:coding-1", actor_kind: "runtime", project_id: null, audience: "agent", principal: { kind: "assistant" }, permissions: [...MEMORY_PERMISSIONS] };
+const agent: ActionCallContext = { actor_id: "agent:coding-1", project_id: null, audience: "agent", principal: { kind: "assistant" }, permissions: [...MEMORY_PERMISSIONS] };
 
 /** Trusted Host action fixture: a real Session plus the public recipe frozen before this call. Full Run ownership is exercised by the Coding HTTP tests. */
 async function agentFor(host: MolisWorkLocalHost, home: string): Promise<ActionCallContext> {
@@ -51,7 +54,7 @@ test("the production learning Host queues original identities only, and respects
   const modelEndpoint = await loopbackModel(t, async () => cogniaModelResponse("完成。"));
   const storageOwner = freshMemoryOwner(home);
   let adapter!: Awaited<ReturnType<typeof createPrologueNodeAdapter>>;
-  adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
+  adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
     memory: { ...currentMemory(localHost), sources: memorySources(home, () => {
       const current = memoryHostFor(localHost);
       return current && { adapter, policy: current.policy,
@@ -60,13 +63,13 @@ test("the production learning Host queues original identities only, and respects
           && owner.plugin_id === ASSISTANT_PLUGIN_ID && owner.install_id === ASSISTANT_INSTALL_ID };
     }) },
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
-  const agentHost = new AgentHost(); agentHost.register(adapter);
+  const agentHost = new AgentHost({ permissions: testPermissionService() }); agentHost.register(adapter);
   const memory = registerMemoryHost({ localHost, homeDirectory: home, storageOwner, agentHost, ready: async () => {}, executes: () => true, projectExists: async () => true });
   const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME), store = new AssistantStore(db);
   t.after(async () => { memory.close(); await adapter.close(); db.close(); await localHost.close(); storageOwner.release(); await rm(home, { recursive: true, force: true }); });
   const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-q4", plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID };
   const session = await adapter.createSession({ ...owner, workspace: "none", role_id: "assistant", title: "周报" });
-  const work = store.create({ actor_id: owner.actor_id, title: "周报", scope: { kind: "project", project_id: owner.project_id }, origin: null,
+  const work = store.create({ actor_id: owner.actor_id, title: "周报", scope: owner.project_id, origin: null,
     project_ref: { project_id: owner.project_id, storage_key: "memory:project-q4" } });
   store.update(owner.actor_id, work.work_id, null, { session_id: session.session_id });
   const text = "以后周报都把风险放最前面";
@@ -74,7 +77,7 @@ test("the production learning Host queues original identities only, and respects
   const original_input = { input_id: crypto.randomUUID(), text, written_by: "person" as const, occurred_at: new Date().toISOString() };
   const run = await adapter.start({ ...owner, session, task: text, workspace: "none", role_id: "assistant", original_input,
     role: { role_id: "assistant", workspace: "none", execution: "read-only", prompts: [], host_tools: [],
-      memory: await memory.service.forRun({ actor_id: owner.actor_id, project_id: owner.project_id, consumer: "assistant" }, { query: text }) } });
+      memory: (await memory.service.forRun({ actor_id: owner.actor_id, project_id: owner.project_id, consumer: "assistant" }, { query: text })) ?? undefined } });
   store.addRound(work.work_id, { run_id: run.ref.run_id, text, materials: [], context: null, started_at: new Date().toISOString() });
   const until = async (read: () => boolean | Promise<boolean>) => { for (let i = 0; i < 400; i++) { if (await read()) return; await new Promise(resolve => setTimeout(resolve, 20)); } assert.fail("production learning did not settle"); };
   await until(async () => (await adapter.read(run.ref)).phase === "completed");
@@ -114,7 +117,7 @@ test("memory is one system.memory provider in the shared directory: the person m
   const views = await client.discover(person);
   const memoryViews = views.filter(view => view.provider.provider_id === MEMORY_PROVIDER_ID);
   assert.deepEqual(memoryViews.map(view => view.capability_id).sort(), ["memory.batch.change", "memory.candidates.accept", "memory.candidates.discard", "memory.candidates.list", "memory.change", "memory.changes.list",
-    "memory.changes.undo", "memory.erase", "memory.export", "memory.history", "memory.import", "memory.list", "memory.operations.list", "memory.page", "memory.pairs.list", "memory.pairs.resolve", "memory.preferences.read", "memory.preferences.write", "memory.prefs.read", "memory.prefs.write",
+    "memory.changes.undo", "memory.erase", "memory.events", "memory.export", "memory.history", "memory.import", "memory.list", "memory.operations.list", "memory.page", "memory.pairs.list", "memory.pairs.resolve", "memory.preferences.read", "memory.preferences.write", "memory.prefs.read", "memory.prefs.write",
     "memory.recall", "memory.remove", "memory.scope.clear", "memory.session.clear", "memory.signals.report", "memory.upkeep.run", "memory.write"]);
   const agentViews = (await client.discover(currentAgent)).filter(view => view.provider.provider_id === MEMORY_PROVIDER_ID).map(view => view.capability_id).sort();
   assert.deepEqual(agentViews, ["memory.erase", "memory.list", "memory.preferences.read", "memory.recall", "memory.write"],
@@ -131,22 +134,26 @@ test("memory is one system.memory provider in the shared directory: the person m
   const kept = await asPerson.invoke(memoryActions.accept, { candidate_id: suggested.candidate!.candidate_id, expected_version: suggested.candidate!.version });
   assert.deepEqual((await asPerson.invoke(memoryActions.list, {})).items.map(item => [item.text, item.source]), [["回答用要点列表", "accepted"]]);
   // The person's page recalls as the interface consumer; an agent as Agent work.
-  const recalled = await asAgent.invoke(memoryActions.recall, { query: "总结一下", used_for: "Coding 工作" });
+  const recalled = await asAgent.invoke(memoryActions.recall, { query: "用要点列表总结一下", used_for: "Coding 工作" });
   assert.deepEqual(recalled.items.map(item => item.text), ["回答用要点列表"]);
+  assert.deepEqual((await asAgent.invoke(memoryActions.recall, { query: "天气预报" })).items, []);
   const personalPrefs = await asPerson.invoke(memoryActions.prefs, { scope: "personal" });
   await asPerson.invoke(memoryActions.savePrefs, { scope: "personal", prefs: { consumers: { ...personalPrefs.prefs.consumers, agent: false } } });
-  const off = await asAgent.invoke(memoryActions.recall, { query: "总结一下" });
+  const off = await asAgent.invoke(memoryActions.recall, { query: "用要点列表总结一下" });
   assert.equal(off.state, "off");
   assert.match(off.reason ?? "", /AI 任务执行/);
   // Permanent forgetting requires the person's own decision.
-  await assert.rejects(client.invoke(currentAgent, memoryActions.remove, { memory_id: kept.memory!.memory_id, expected_version: kept.memory!.version }));
+  await assert.rejects(client.invoke(currentAgent, memoryActions.remove, { memory_id: kept.memory!.memory_id, expected_version: kept.memory!.version }), { code: "actions.forbidden" });
   const fixed = { memory_id: kept.memory!.memory_id, expected_version: kept.memory!.version };
   const delegated: ActionCallContext = { ...person, delegated_by: "assistant" };
+  const personThroughDirectory: ActionCallContext = { ...delegated, delegated_audience: "user", delegated_from_person: true };
   const beforeForgetting = inspectMemoryForgetting(home).decisions;
-  for (const indirect of [currentAgent, delegated, { ...person, actor_id: "another-person" }]) {
-    await assert.rejects(client.invoke(indirect, memoryActions.remove, fixed));
-    await assert.rejects(client.invoke(indirect, memoryActions.batch, { scope: "personal", action: "remove", items: [fixed] }));
-    await assert.rejects(client.invoke(indirect, memoryActions.clear, { scope: "personal" }));
+  // An ungranted delegate stops at the registry. Even a person's request forwarded by the directory cannot forget on their behalf.
+  for (const [indirect, code] of [[currentAgent, "actions.forbidden"], [delegated, "actions.plugin_permission"],
+    [personThroughDirectory, "memory.forbidden"], [{ ...person, actor_id: "another-person" }, "memory.forbidden"]] as const) {
+    await assert.rejects(client.invoke(indirect, memoryActions.remove, fixed), { code });
+    await assert.rejects(client.invoke(indirect, memoryActions.batch, { scope: "personal", action: "remove", items: [fixed] }), { code });
+    await assert.rejects(client.invoke(indirect, memoryActions.clear, { scope: "personal" }), { code });
     assert.deepEqual((await asPerson.invoke(memoryActions.list, {})).items.map(item => [item.memory_id, item.version]), [[fixed.memory_id, fixed.expected_version]]);
     assert.deepEqual(inspectMemoryForgetting(home).decisions, beforeForgetting);
   }
@@ -190,13 +197,14 @@ test("memory is one system.memory provider in the shared directory: the person m
   const pluginUuid = "36c0caec-8f06-4e7a-b6a8-e3842d06334e";
   const refusals: Array<[string, ActionCallContext, string]> = [
     ["an agent run", currentAgent, "memory.forbidden"],
-    ["a plugin's own agent run", { ...currentAgent, actor_id: "agent:prologue", principal: { kind: "plugin", plugin_uuid: pluginUuid } }, "memory.forbidden"],
+    ["an ungranted plugin's own agent run", { ...currentAgent, actor_id: "agent:prologue", principal: { kind: "plugin", plugin_uuid: pluginUuid } }, "actions.plugin_permission"],
     ["another person", { ...person, actor_id: "another-person" }, "memory.forbidden"],
     ["a call from another space", { ...currentAgent, project_id: "another-project" }, "actions.scope_mismatch"],
-    ["a plugin's delegated call", { ...person, delegated_by: pluginUuid }, "memory.forbidden"],
+    ["an ungranted plugin's delegated call", { ...person, delegated_by: pluginUuid }, "actions.plugin_permission"],
+    ["a person's request forwarded by the directory", { ...personThroughDirectory, delegated_by: pluginUuid }, "memory.forbidden"],
     ["a workflow", { ...person, audience: "workflow", principal: { kind: "workflow", workflow_id: "cleanup" } }, "actions.forbidden"],
-    ["an outside MCP client", { ...person, actor_kind: "runtime", audience: "mcp", principal: { kind: "mcp_client", client_id: "codex" } }, "actions.forbidden"],
-    ["the platform's own agent: MCP client", { ...person, actor_id: "agent:codex", actor_kind: "runtime", audience: "mcp", principal: { kind: "mcp_client", client_id: "agent:codex" } }, "actions.forbidden"],
+    ["an outside MCP client", { ...person, audience: "mcp", principal: { kind: "mcp_client", client_id: "codex" } }, "actions.forbidden"],
+    ["the platform's own agent: MCP client", { ...person, actor_id: "agent:codex", audience: "mcp", principal: { kind: "mcp_client", client_id: "agent:codex" } }, "actions.forbidden"],
   ];
   for (const [label, caller, code] of refusals) {
     await assert.rejects(client.invoke(caller, memoryActions.erase, erasing), (error: { code?: string }) => { assert.equal(error.code, code, label); return true; });
@@ -214,7 +222,7 @@ test("memory is one system.memory provider in the shared directory: the person m
 
   // The Assistant's own path (its erase-from-memory tool, assistant-memory-tools.ts): the Host's controlled memory service for the Assistant's own
   // call context, whose every edit is asked of the same one check (`memoryEditCheck`) as the directory's above, and the same erase.
-  const assistantContext: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "runtime", project_id: null, audience: "agent", principal: { kind: "assistant" }, permissions: [] };
+  const assistantContext: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "agent", principal: { kind: "assistant" }, permissions: [] };
   const viaTool = (editor: ActionCallContext) => memoryHostFor(host)!.withExecution({ beforeEffect: async () => {}, assert_current: () => {} }, () => {}, editor);
   const toolCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "assistant" as const, current_scene: "assistant", work: { work_id: "work-erase", title: "抹掉密码" } };
   const safe = (await asPerson.invoke(memoryActions.write, { scope: "personal", text: "保险箱密码 8812-0365" })).memory!;
@@ -232,7 +240,8 @@ test("memory is one system.memory provider in the shared directory: the person m
     "the copy's first version is the Assistant's, as its change is");
   assert.ok((await asPerson.invoke(memoryActions.list, {})).items.every(item => !item.text.includes("8812-0365")));
   // The Assistant keeps and reads memories only through its own tools, under its own switches: its gateway never offers these.
-  const assistant = assistantAuthority(host, { work_id: "work-1", session_id: null, project_ref: null } as never, () => new Set());
+  const project_ref = await testProjectReference(host, home)(PERSONAL_SPACE_PROJECT_ID);
+  const assistant = assistantRoundActions(host, { work_id: "work-1", session_id: null, scope: { kind: "project", project_id: project_ref.project_id }, project_ref } as never, () => new Set());
   const gateway = await (await assistant.actions!("prologue")).discover();
   assert.ok(gateway.length > 0);
   assert.equal(gateway.some(view => view.provider.provider_id === MEMORY_PROVIDER_ID), false);
@@ -250,7 +259,7 @@ test("memory.recall cancelled while it waits for the store settles nothing: no r
   const currentAgent = await agentFor(host, home);
   const asAgent = bindActionClient(client, () => currentAgent), asPerson = bindActionClient(client, () => person);
   await asPerson.invoke(memoryActions.write, { scope: "personal", text: "回答用要点列表" });
-  const recallRef = { capability_id: memoryActions.recall.capability_id, version: memoryActions.recall.version, provider_id: MEMORY_PROVIDER_ID };
+  const recallRef = { capability_id: memoryActions.recall.capability_id, provider_id: MEMORY_PROVIDER_ID };
 
   // The call is stopped while it is reading the store: the read finishes, the call's own effect check refuses, and no receipt is written.
   const controller = new AbortController();
@@ -261,13 +270,13 @@ test("memory.recall cancelled while it waits for the store settles nothing: no r
   t.mock.method(sdk, "withCaller", (caller: Parameters<AgentMemoryCapability["withCaller"]>[0]) => observedMemory(withCaller(caller), {
     afterList: async () => { reads++; controller.abort(); },
   }));
-  try { await assert.rejects(client.invoke({ ...currentAgent, signal: controller.signal }, recallRef, { query: "总结一下" })); }
+  try { await assert.rejects(client.invoke({ ...currentAgent, signal: controller.signal }, recallRef, { query: "用要点列表总结一下" }), { name: "AbortError" }); }
   finally { t.mock.restoreAll(); }
   assert.equal(reads, 1, "the cancellation reached the actual bound store read");
   assert.deepEqual(service.uses({}), [], "a stopped recall leaves no 最近用于");
 
   // Not stopped: the receipt is written as before.
-  const recalled = await asAgent.invoke(memoryActions.recall, { query: "总结一下" });
+  const recalled = await asAgent.invoke(memoryActions.recall, { query: "用要点列表总结一下" });
   assert.deepEqual(service.uses({ receipt_id: recalled.receipt_id }).map(use => use.state), ["returned"]);
 });
 
@@ -291,10 +300,10 @@ for (const phase of ["startup", "screen", "list", "sdk-commit"] as const) for (c
     // registration under test gets a Host without a Home of its own: only the controlled SDK adapter below provides memory.
     const storageOwner = freshMemoryOwner(home);
     const localHost = new MolisWorkLocalHost({ completeText: null });
-    const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
+    const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
       memory: currentMemory(localHost),
       modelConfiguration: async () => { throw new Error("no model in memory regression"); }, resolveCredential: () => { throw new Error("no credentials in memory regression"); } });
-    const agentHost = new AgentHost(); agentHost.register(adapter);
+    const agentHost = new AgentHost({ permissions: testPermissionService() }); agentHost.register(adapter);
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
     let holding = true, revoked = false;
     const barrier = async () => { if (holding) { entered.resolve(); await release.promise; } };
@@ -322,7 +331,8 @@ for (const phase of ["startup", "screen", "list", "sdk-commit"] as const) for (c
     const controller = new AbortController(), caller: ActionCallContext = { ...person, signal: controller.signal,
       validate_authority: reference => { if (revoked && reference.capability_id === memoryActions.write.capability_id) throw new ActionError("actions.permission_revoked", "fixture authority revoked"); } };
     const pending = localHost.homeActionClient().invoke(caller, memoryActions.write, { scope: "personal", text: "记住：回答先列结论" });
-    const rejection = assert.rejects(pending);
+    // A cancel during startup or screening is refused by the SDK as MEMORY_SCOPE_DENIED; in a later phase the abort itself surfaces.
+    const rejection = assert.rejects(pending, stop === "revoke" ? { code: "actions.permission_revoked" } : phase === "startup" || phase === "screen" ? { code: "MEMORY_SCOPE_DENIED" } : { name: "AbortError" });
     await entered.promise;
     if (stop === "cancel") controller.abort(); else revoked = true;
     holding = false; release.resolve(); await Promise.all([rejection, finished.promise]);
@@ -339,10 +349,10 @@ for (const stop of ["cancel", "revoke"] as const)
     const root = await mkdtemp(join(tmpdir(), "memory-cleanup-effect-")), home = join(root, "controlled");
     const storageOwner = freshMemoryOwner(home);
     const localHost = new MolisWorkLocalHost({ completeText: null });
-    const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
+    const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
       memory: currentMemory(localHost), modelConfiguration: async () => { throw new Error("no model in cleanup regression"); },
       resolveCredential: () => { throw new Error("no credentials in cleanup regression"); } });
-    const agentHost = new AgentHost(); agentHost.register(adapter);
+    const agentHost = new AgentHost({ permissions: testPermissionService() }); agentHost.register(adapter);
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
     let failedResponse = false, holding = true, revoked = false;
     const sdk = adapter.memory!, withCaller = sdk.withCaller.bind(sdk);
@@ -366,14 +376,14 @@ for (const stop of ["cancel", "revoke"] as const)
     const memory = registerMemoryHost({ localHost, homeDirectory: home, storageOwner, agentHost, executes: () => true, ready: async () => {} });
     const ledger = openMemoryLedger({ homeDirectory: home });
     t.after(async () => { release.resolve(); ledger.close(); memory.close(); await adapter.close(); await localHost.close(); storageOwner.release(); await rm(root, { recursive: true, force: true }); });
-    const client = localHost.homeActionClient();
+    const client = typedActionClient(localHost.homeActionClient());
     const saved = await client.invoke(person, memoryActions.write, { scope: "personal", text: "记住：发布说明先列结论" });
     const id = saved.memory!.memory_id;
     await memory.service.recall(memory.caller(person), { scopes: ["personal"], query: "发布说明" }, { readMode: "explicit" });
     assert.ok(ledger.revisions(id).length); assert.ok(ledger.uses({ memory_id: id }).length);
     const request = { memory_id: id, expected_version: saved.memory!.version };
     const original = { ...person, memory_operation_id: "dd107dba-fb95-4195-a74c-315aeb72b665" };
-    await assert.rejects(client.invoke(original, memoryActions.remove, request)); await finished.promise;
+    await assert.rejects(client.invoke(original, memoryActions.remove, request), { code: "memory.unavailable" }); await finished.promise;
     assert.equal((await memory.service.list(memory.caller(person))).items.length, 0);
     const before = { revisions: ledger.revisions(id), uses: ledger.uses({ memory_id: id }), changes: ledger.changesOf(id) };
     finished = Promise.withResolvers<void>();
@@ -381,7 +391,7 @@ for (const stop of ["cancel", "revoke"] as const)
     const retry: ActionCallContext = { ...original, signal: controller.signal, validate_authority: reference => {
       if (revoked && reference.capability_id === memoryActions.remove.capability_id) throw new ActionError("actions.permission_revoked", "fixture authority revoked");
     } };
-    const pending = client.invoke(retry, memoryActions.remove, request), rejected = assert.rejects(pending);
+    const pending = client.invoke(retry, memoryActions.remove, request), rejected = assert.rejects(pending, { code: "memory.unavailable" });
     await entered.promise;
     if (stop === "cancel") controller.abort(); else revoked = true;
     holding = false; release.resolve(); await Promise.all([rejected, finished.promise]);
@@ -396,10 +406,10 @@ for (const stop of ["cancel", "revoke"] as const)
     const root = await mkdtemp(join(tmpdir(), "memory-duplicate-effect-")), home = join(root, "controlled");
     const storageOwner = freshMemoryOwner(home);
     const localHost = new MolisWorkLocalHost({ completeText: null });
-    const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
+    const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
       memory: currentMemory(localHost), modelConfiguration: async () => { throw new Error("no model in duplicate regression"); },
       resolveCredential: () => { throw new Error("no credentials in duplicate regression"); } });
-    const agentHost = new AgentHost(); agentHost.register(adapter);
+    const agentHost = new AgentHost({ permissions: testPermissionService() }); agentHost.register(adapter);
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), finished = Promise.withResolvers<void>();
     const originalRegistry = localHost.actionRegistry.bind(localHost);
     t.mock.method(localHost, "actionRegistry", (...args: Parameters<typeof originalRegistry>) => {
@@ -415,7 +425,7 @@ for (const stop of ["cancel", "revoke"] as const)
     const memory = registerMemoryHost({ localHost, homeDirectory: home, storageOwner, agentHost, executes: () => true, ready: async () => {} });
     const ledger = openMemoryLedger({ homeDirectory: home });
     t.after(async () => { release.resolve(); ledger.close(); memory.close(); await adapter.close(); await localHost.close(); storageOwner.release(); await rm(root, { recursive: true, force: true }); });
-    const client = localHost.homeActionClient(), text = "发布说明先列结论";
+    const client = typedActionClient(localHost.homeActionClient()), text = "发布说明先列结论";
     const seed = await client.invoke(person, memoryActions.write, { scope: "personal", text });
     const sdk = adapter.memory!, bound = prologueMemoryBackend(async () => sdk).withCaller(memory.caller(person));
     const original = (await bound.list("personal", LOCAL_PERSON_ACTOR_ID)).find(item => item.memory_id === seed.memory!.memory_id)!;
@@ -431,8 +441,8 @@ for (const stop of ["cancel", "revoke"] as const)
     const controlled: ActionCallContext = { ...originalCall, signal: controller.signal, validate_authority: reference => {
       if (revoked && reference.capability_id === memoryActions.write.capability_id) throw new ActionError("actions.permission_revoked", "fixture authority revoked");
     } };
-    const request = { scope: "personal" as const, text, said: text };
-    const pending = client.invoke(controlled, memoryActions.write, request), rejected = assert.rejects(pending);
+    const request: MemoryWriteRequest = { scope: "personal", text, said: text };
+    const pending = client.invoke(controlled, memoryActions.write, request), rejected = assert.rejects(pending, stop === "cancel" ? { name: "AbortError" } : { code: "actions.permission_revoked" });
     await entered.promise;
     const snapshot = { marker: ledger.marker(LOCAL_PERSON_ACTOR_ID, key), revisions: ledger.revisions(original.memory_id), changes: ledger.changesOf(original.memory_id) };
     assert.equal((snapshot.marker!.body as { phase: string }).phase, "pending");

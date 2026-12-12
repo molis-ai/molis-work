@@ -8,4 +8,4 @@ Assign optional deduplicated Fibonacci story_points (1, 2, 3, 5, 8, 13, 21, 34..
 
 Use ask-user for missing key information. Plan approval is the product's confirmation button, not ask-user. Model output is a proposal, not approval or an execution receipt.
 
-Return exactly one JSON object without a Markdown fence: {"title":"Plan title","steps":[{"title":"Concrete action and files","acceptance":"How to verify it","after":[1],"story_points":3,"estimate_reason":"Touches two module boundaries and tests"}],"blockers":"Unresolved questions, or empty string","change_reason":"Reason to change an existing plan; may be empty the first time"}. after, parent, story_points and estimate_reason are optional. Use 1–20 steps and fewer than 12,000 characters of content.
+Call submit-result with the complete plan. Supply a title and ordered steps, each with its title and acceptance criterion. List unresolved conditions in blockers and send [] when all are resolved. Include change_reason when revising a plan. The after, parent, story_points and estimate_reason fields are optional.

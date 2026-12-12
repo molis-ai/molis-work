@@ -1,3 +1,4 @@
+import { syncRefusal } from './fixtures/sync-refusal.js';
 import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -39,7 +40,7 @@ test('PCSYNC-05/15 document commits journal additions/deletions atomically and A
   const f = fixture(); f.edit('__proto__', 'first'); const frozen = f.doc.replica.next()!;
   f.edit('__proto__', 'second'); assert.deepEqual(f.open().replica.next(), frozen);
   assert.throws(() => f.doc.replica.receive({ ...frozen, value: 'forged receipt', revision: 1 }), { code: 'plugin.sync_invalid' });
-  assert.throws(() => f.doc.replica.acknowledge(frozen.key, 'wrong operation', 1));
+  assert.throws(() => f.doc.replica.acknowledge(frozen.key, 'wrong operation', 1), { code: "plugin.sync_invalid" });
   f.doc.replica.acknowledge(frozen.key, frozen.operationId, 1);
   assert.equal(f.doc.replica.cursor(), 0); assert.equal(f.doc.replica.counts().pending, 1);
   const second = f.doc.replica.next()!; assert.equal(second.value, 'second'); assert.equal(second.base, 1);
@@ -54,12 +55,12 @@ test('PCSYNC-14/15/16 document conflicts preserve both bodies, validate CAS choi
   const f = fixture(); f.edit('item', 'local'); const operation = f.doc.replica.next()!;
   f.doc.replica.receive({ ...operation, operationId: 'other:1', value: 'remote', revision: 2 });
   assert.equal(f.doc.replica.inspectConflict!('item')!.local, 'local');
-  assert.throws(() => f.doc.replica.resolve('item', 'remote', 1));
+  assert.throws(() => f.doc.replica.resolve('item', 'remote', 1), { code: "plugin.sync_conflict" });
   f.doc.replica.resolve('item', 'remote', 2); assert.equal(f.doc.read().items[0]!.body, 'remote'); assert.equal(f.doc.replica.next(), null);
   const history = f.doc.replica.recoveries!()[0]!;
   assert.equal(f.doc.replica.inspectRecovery!(history.id)!.local, 'local');
   f.doc.replica.restoreRecovery!(history.id, 'local', 2); assert.equal(f.doc.read().items[0]!.body, 'local');
-  assert.throws(() => f.doc.replica.restoreRecovery!(history.id, 'remote', 2));
+  assert.throws(() => f.doc.replica.restoreRecovery!(history.id, 'remote', 2), { code: "plugin.sync_conflict" });
   assert.ok(f.doc.replica.next());
   const other = fixture(); other.doc.replica.receive({ operationId: 'remote:1', key: 'item', base: 0, revision: 1, value: 'first' });
   other.doc.replica.receive({ operationId: 'remote:2', key: 'item', base: 1, revision: 2, value: { invalid: true } });
@@ -73,8 +74,7 @@ test('PCSYNC-14 document isolates unavailable reads, waits for dependencies and 
   const f = fixture(); f.edit('one', 'unique'); const source = f.raw(); f.bad();
   assert.throws(() => f.doc.replica.next(), error => {
     assert.ok(error instanceof Error && 'details' in error);
-    assert.equal(error.message, '同步内容格式无效，原内容已保留');
-    assert.ok(JSON.stringify(error.details).includes('one'));
+    assert.deepEqual(error.details, {reason:'sync.content_format_invalid', sync_key:'one', sync_waiting:false});
     assert.doesNotMatch(String(error), /PRIVATE_DOCUMENT/);
     return true;
   });
@@ -96,7 +96,7 @@ test('S-135 PCSYNC-14 explicit temporary byte unavailability keeps the original 
   const f=fixture();f.edit('one','original');f.edit('healthy','another item');f.unavailable(true);const before=f.raw();
   assert.throws(()=>f.doc.replica.next(),error=>{
     assert.ok(error&&typeof error==='object'&&'code' in error&&'kind' in error&&'details' in error);
-    assert.equal(error.code,'plugin.sync_unavailable');assert.equal(error.kind,'unavailable');assert.deepEqual(error.details,{sync_key:'one',sync_waiting:false});
+    assert.equal(error.code,'plugin.sync_unavailable');assert.equal(error.kind,'unavailable');assert.deepEqual(error.details,{sync_key:'one',reason:'sync.asset_unavailable',sync_waiting:false});
     assert.doesNotMatch(String(error),/PRIVATE_ORIGINAL_PATH/);return true;
   });
   assert.equal(f.raw(),before);const healthy=f.doc.replica.next({excludeKeys:['one']})!;assert.equal(healthy.key,'healthy');
@@ -106,7 +106,7 @@ test('S-135 PCSYNC-14 explicit temporary byte unavailability keeps the original 
 test('S-135 PCSYNC-15/16 JSON comparison rejects newer local text even when the remote revision is unchanged', () => {
   const f=fixture();f.edit('one','before');f.doc.replica.receive({operationId:'remote',key:'one',base:0,revision:1,value:'remote'});
   const shown=f.doc.replica.inspectConflict!('one')!;f.edit('one','new local');
-  assert.throws(()=>f.doc.replica.resolve('one','remote',shown.revision,shown.state),/比较内容已变化/);
+  assert.throws(()=>f.doc.replica.resolve('one','remote',shown.revision,shown.state),syncRefusal('sync.comparison_changed'));
   assert.equal(f.doc.read().items[0]!.body,'new local');assert.equal(f.doc.replica.recoveries!().length,0);
   const current=f.doc.replica.inspectConflict!('one')!;f.doc.replica.resolve('one','remote',current.revision,current.state);
   assert.equal(f.doc.replica.inspectRecovery!(f.doc.replica.recoveries!()[0]!.id)!.local,'new local');
@@ -114,10 +114,11 @@ test('S-135 PCSYNC-15/16 JSON comparison rejects newer local text even when the 
 
 test('S-135 PCSYNC-06/25 public document uses real private-KV CAS and rejects revoked and contended writes without replay', () => {
   const db = new DatabaseSync(':memory:'); db.exec(PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL);
-  const manifest: PluginManifest = { plugin_uuid: '0420c694-8c8b-4234-8a69-735df17e0c58', name: 'Notes', version: '1.0.0', kind: 'app',
-    publisher: { publisher_id: 'example', signature: 'signed-notes' }, entrypoints: [{ deployment: 'local', entrypoint: './index.js' }], permissions: [{ permission: 'storage:private', reason: 'notes' }] };
+  const manifest: PluginManifest = { plugin_uuid: '0420c694-8c8b-4234-8a69-735df17e0c58', name: 'Notes', kind: 'app',
+    publisher: { publisher_id: 'example' }, entrypoints: [{ deployment: 'local', entrypoint: './index.js' }], permissions: [{ permission: 'storage:private', reason: 'notes' }],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } };
   let active = true;
-  const context = { plugin_id: manifest.plugin_uuid, version: manifest.version, install_id: 'notes-install', deployment: 'local' as const, grants: ['storage:private'], requireGrant() { if (!active) throw errors.revoked('revoked'); } };
+  const context = { plugin_id: manifest.plugin_uuid, install_id: 'notes-install', provider_id: manifest.plugin_uuid, installation_generation: '1', deployment: 'local' as const, grants: ['storage:private'], requireGrant() { if (!active) throw errors.revoked('revoked'); } };
   try {
     const absent = { read: () => null } as SyncDocumentStorage;
     assert.throws(() => createSyncDocument({ spaceId: 'personal:alice', storage: absent, authorize() {},authorizeKey(){}, initial: () => ({}), validate: value => value,
@@ -163,8 +164,8 @@ test('local document deletion retains an unfrozen original atomically and can un
  const f=fixture();f.edit('unuploaded','unique original');f.edit('unuploaded',null);
  assert.equal(f.doc.read().items.length,0);const saved=f.doc.replica.recoveries!()[0]!;assert.equal(saved.choice,'local_delete');assert.equal(saved.revision,0);assert.equal(f.doc.replica.inspectRecovery!(saved.id)!.local,'unique original');
  f.doc.replica.restoreRecovery!(saved.id,'local',0);assert.equal(f.doc.read().items[0]!.body,'unique original');assert.equal(f.doc.replica.cursor(),0);assert.equal(f.doc.replica.next()!.base,0);
- const stale=fixture();stale.edit('one','original');stale.edit('one',null);const prior=stale.doc.replica.recoveries!()[0]!;stale.edit('one','later edit');assert.throws(()=>stale.doc.replica.restoreRecovery!(prior.id,'local',0));assert.equal(stale.doc.read().items[0]!.body,'later edit');
- const missing=fixture();missing.edit('one','irreplaceable');missing.unavailable(true);const before=missing.raw();assert.throws(()=>missing.edit('one',null));assert.equal(missing.raw(),before,'failure to freeze unique bytes must roll back deletion');
+ const stale=fixture();stale.edit('one','original');stale.edit('one',null);const prior=stale.doc.replica.recoveries!()[0]!;stale.edit('one','later edit');assert.throws(()=>stale.doc.replica.restoreRecovery!(prior.id,'local',0), { code: "plugin.sync_conflict" });assert.equal(stale.doc.read().items[0]!.body,'later edit');
+ const missing=fixture();missing.edit('one','irreplaceable');missing.unavailable(true);const before=missing.raw();assert.throws(()=>missing.edit('one',null), { code: "plugin.sync_unavailable" });assert.equal(missing.raw(),before,'failure to freeze unique bytes must roll back deletion');
 });
 
 test('an SDK document at any version but the current one is refused without rewriting its original bytes',()=>{

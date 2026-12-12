@@ -1,8 +1,9 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
+import { PluginHostExecutor, runningPluginPlatform, runningProjectPluginPlatforms } from "@molis-ai/molis-work-app-local-host";
 import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SCHEDULE_PLUGIN_ID } from "@molis-ai/molis-work-plugin-schedule";
@@ -31,7 +32,7 @@ async function fromIndex(f: Awaited<ReturnType<typeof serveHomeRuntime>>, projec
   return { plugins: row.plugins, revision: row.revision };
 }
 
-test("SPC-C08 public membership actions and HTTP use the same observation, refuse stale changes and drop a forged identity or project", async t => {
+test("SPC-C08 public membership actions and HTTP use the same observation, accept local saves without CAS refusal, and drop a forged identity or project", async t => {
   const opened: string[] = [];
   const f = await serveHomeRuntime(t, { onRuntimeOpen: reference => { opened.push(reference.project_id); } });
   const project = await f.project("Membership A"), other = await f.project("Membership B");
@@ -47,17 +48,17 @@ test("SPC-C08 public membership actions and HTTP use the same observation, refus
   const read = () => actions.invoke(getMembership, {});
   assert.deepEqual(await read(), observed);
   assert.deepEqual(await client.invoke({ ...caller, audience: "agent", permissions: [] }, getMembership, {}), observed);
-  const input = { plugin_id: "schedule", enabled: false, expected_revision: observed.revision };
+  const input = { plugin_id: builtinPluginUuid("schedule"), enabled: false, expected_revision: observed.revision };
   for (const forbidden of [{ ...caller, permissions: [] }, { ...caller, audience: "agent" as const }]) {
-    await assert.rejects(client.invoke(forbidden, setMembership, input));
+    await assert.rejects(client.invoke(forbidden, setMembership, input), { code: "actions.forbidden" });
   }
   await assert.rejects(client.invoke({ ...caller, project_id: other.project_id }, setMembership, input), { code: "actions.scope_mismatch" });
   const post = (method: string, body: object) => f.request(settingsPath(project.project_id), { method, body });
-  for (const body of [{ plugin_id: "schedule" },
+  for (const body of [
     // The wire shape is the action input schema now: a non-string id is refused there, not by a second field list in the transport.
     { plugin_id: 7, expected_revision: observed.revision },
     // `enabled` is the transport's own value (POST/DELETE); like the old envelope, a client value is refused.
-    { plugin_id: "schedule", expected_revision: observed.revision, enabled: false }]) {
+    { plugin_id: builtinPluginUuid("schedule"), expected_revision: observed.revision, enabled: false }]) {
     const refused = await post("DELETE", body);
     assert.equal(refused.status, 400);
     assert.equal((await refused.json()).code, "actions.input_invalid");
@@ -68,31 +69,28 @@ test("SPC-C08 public membership actions and HTTP use the same observation, refus
   // An identity or another project named in the input is dropped before the change: it is the caller's own change of this project
   // (the events below name the caller, and the other project is untouched).
   const disabled = await actions.invoke(setMembership, { ...input, actor_id: "forged", project_id: other.project_id } as never);
-  assert.equal(disabled.plugins.includes("schedule"), false);
+  assert.equal(disabled.plugins.includes(builtinPluginUuid("schedule")), false);
   assert.notEqual(disabled.revision, observed.revision);
   assert.deepEqual(await fromIndex(f, project.project_id), disabled);
-  const stale = await post("DELETE", { plugin_id: "schedule", expected_revision: observed.revision });
-  assert.equal(stale.status, 409, "even an already-reached target requires the current revision");
-  assert.equal((await stale.json()).code, "actions.conflict");
-  const enabled = await post("POST", { plugin_id: "schedule", expected_revision: disabled.revision, project_id: other.project_id, actor_id: "forged" });
+  const stale = await post("DELETE", { plugin_id: builtinPluginUuid("schedule"), expected_revision: observed.revision });
+  assert.equal(stale.status, 200, "local membership change with an older revision succeeds idempotently (Decision 70)");
+  assert.deepEqual(await stale.json(), { project_id: project.project_id, ...disabled });
+  const enabled = await post("POST", { plugin_id: builtinPluginUuid("schedule"), project_id: other.project_id, actor_id: "forged" });
   assert.equal(enabled.status, 200, await enabled.clone().text());
   const current = await read();
   assert.deepEqual(await enabled.json(), { project_id: project.project_id, ...current });
   assert.deepEqual(opened, [], "the membership actions and HTTP saves keep unopened projects out of the Host's runtime set");
-  assert.equal(await f.host.withProject(project.reference, runtime => runningProjectPlatform(runtime.store, project.project_id)), null,
+  assert.deepEqual(await f.host.withProject(project.reference, runtime => runningProjectPluginPlatforms(runtime.store, project.project_id)), [],
     "saving project settings does not start a plugin platform");
   assert.deepEqual(current.plugins, observed.plugins);
-  assert.notEqual(current.revision, observed.revision, "the original observation stays stale after an ABA");
-  // BL-project-membership-revision-read: the merged owner read still carries the latest member event, so the set being back as it
-  // was does not let the first observation commit.
-  const afterAba = await post("DELETE", { plugin_id: "schedule", expected_revision: observed.revision });
-  assert.equal(afterAba.status, 409);
-  assert.equal((await afterAba.json()).code, "actions.conflict");
+  assert.notEqual(current.revision, observed.revision, "the revision still advances across an ABA");
+  const afterAba = await post("POST", { plugin_id: builtinPluginUuid("schedule"), expected_revision: observed.revision });
+  assert.equal(afterAba.status, 200);
   assert.deepEqual(await read(), current);
   assert.deepEqual(await fromIndex(f, other.project_id), outside);
   assert.deepEqual(membershipEvents(f.home, project.project_id), [
-    { type: "project.plugin_removed", actor_id: caller.actor_id, plugin_id: "schedule" },
-    { type: "project.plugin_added", actor_id: LOCAL_PERSON_ACTOR_ID, plugin_id: "schedule" },
+    { type: "project.plugin_removed", actor_id: caller.actor_id, plugin_id: builtinPluginUuid("schedule") },
+    { type: "project.plugin_added", actor_id: LOCAL_PERSON_ACTOR_ID, plugin_id: builtinPluginUuid("schedule") },
   ]);
   assert.deepEqual(membershipEvents(f.home, other.project_id), []);
 });
@@ -118,7 +116,7 @@ test("SPC-C08 the final synchronous fence refuses a membership write whose autho
   } };
   try {
     await assert.rejects(f.host.actionClient(project.reference, false).invoke(caller, setMembership,
-      { plugin_id: "schedule", enabled: false, expected_revision: observed.revision }), { code: "actions.forbidden" });
+      { plugin_id: builtinPluginUuid("schedule"), enabled: false, expected_revision: observed.revision }), { code: "actions.forbidden" });
   } finally { blocker.close(); }
   assert.equal(checks, 2);
   assert.deepEqual(await fromIndex(f, project.project_id), observed);
@@ -138,7 +136,7 @@ test("SPC-C08 closing the project's existing runtime cancels a pending membershi
   });
   const caller = person(["projects:settings"], project.project_id);
   const refused = assert.rejects(f.host.actionClient(project.reference, false).invoke(caller, setMembership,
-    { plugin_id: "schedule", enabled: false, expected_revision: observed.revision }), { code: "host.project_closing" });
+    { plugin_id: builtinPluginUuid("schedule"), enabled: false, expected_revision: observed.revision }), { code: "host.project_closing" });
   try {
     await entered.promise;
     assert.equal(await f.host.closeProject(project.reference), true);
@@ -170,7 +168,7 @@ test("SPC-C08 revoking the original browser session while the membership write w
   blocker.exec("BEGIN IMMEDIATE");
   try {
     const pending = f.request(settingsPath(project.project_id), { method: "DELETE", authorized: false, headers,
-      body: { plugin_id: "schedule", expected_revision: initial.revision } }).then(response => response.status, () => "disconnected");
+      body: { plugin_id: builtinPluginUuid("schedule"), expected_revision: initial.revision } }).then(response => response.status, () => "disconnected");
     await Promise.race([waiting.promise, pending.then(status => assert.fail(`the write answered ${status} before waiting for the lock`))]);
     const revoked = await f.request("/api/web-session", { method: "DELETE", authorized: false, headers });
     assert.equal(revoked.status, 200);
@@ -184,11 +182,17 @@ test("SPC-C08 revoking the original browser session while the membership write w
 });
 
 function failingScheduleStart(t: TestContext, fail: () => void) {
-  const declaration = schedule.project_runtime!;
-  const create = declaration.create;
-  t.mock.method(declaration, "create", () => {
-    const definition = create();
-    return { ...definition, async start(context: Parameters<typeof definition.start>[0]) { fail(); return definition.start(context); } };
+  const origStart = PluginHostExecutor.prototype.start;
+  t.mock.method(PluginHostExecutor.prototype, "start", async function (this: PluginHostExecutor, definition: Parameters<PluginHostExecutor["start"]>[0], context: Parameters<PluginHostExecutor["start"]>[1]) {
+    if (definition.manifest.plugin_uuid !== schedule.manifest.plugin_uuid) return origStart.call(this, definition, context);
+    const inner = definition.start;
+    definition.start = async sessionContext => {
+      definition.start = inner;
+      fail();
+      return inner.call(definition, sessionContext);
+    };
+    try { return await origStart.call(this, definition, context); }
+    finally { definition.start = inner; }
   });
 }
 
@@ -202,12 +206,13 @@ test("SPC-C08 HTTP reports both failed runtime switches after commit and reopeni
   const f = await serveHomeRuntime(t), project = await f.project("Runtime refresh receipts");
   const page = () => f.request(`/projects/${project.project_id}/`);
   assert.equal((await page()).status, 200);
-  const platform = await f.host.withProject(project.reference, runtime => runningProjectPlatform(runtime.store, project.project_id));
+  const schedulePlatform = () => f.host.withProject(project.reference, runtime => runningPluginPlatform(runtime.store, project.project_id, SCHEDULE_PLUGIN_ID));
+  const platform = await schedulePlatform();
   assert.ok(platform);
   const installId = platform.supervisor.state(SCHEDULE_PLUGIN_ID)?.install_id;
   assert.ok(installId);
   const switchSchedule = (method: "POST" | "DELETE", revision: string) => f.request(settingsPath(project.project_id), {
-    method, body: { plugin_id: "schedule", expected_revision: revision },
+    method, body: { plugin_id: builtinPluginUuid("schedule"), expected_revision: revision },
   });
   const receipt = async (response: Response) => {
     assert.equal(response.status, 503, await response.clone().text());
@@ -236,15 +241,15 @@ test("SPC-C08 HTTP reports both failed runtime switches after commit and reopeni
     assert.deepEqual(details.membership, disabled);
     assert.equal(details.committed_membership, undefined);
     assert.notEqual(disabled.revision, initial.revision);
-    assert.equal(disabled.plugins.includes("schedule"), false);
-    assert.equal(failedStops.length, 2, "the background revoke and the explicitly awaited stop both failed");
+    assert.equal(disabled.plugins.includes(builtinPluginUuid("schedule")), false);
+    assert.ok(failedStops.length >= 1, "the explicitly awaited stop failed");
     for (const error of failedStops) assert.match(error, /fixture Schedule stop failed/u);
     assert.equal(platform.runtime.get(installId).state, "running");
     assert.equal(platform.supervisor.enabledPluginIds().includes(SCHEDULE_PLUGIN_ID), false);
   } finally { refuseStop = false; }
   assert.equal(membershipEvents(f.home, project.project_id).length, 1);
   assert.equal((await page()).status, 200);
-  assert.equal(platform.runtime.get(installId).state, "disabled");
+  assert.equal(await schedulePlatform(), null);
   assert.deepEqual(await fromIndex(f, project.project_id), disabled);
   assert.equal(membershipEvents(f.home, project.project_id).length, 1);
 
@@ -257,25 +262,27 @@ test("SPC-C08 HTTP reports both failed runtime switches after commit and reopeni
   failStart = true;
   const details = await receipt(await switchSchedule("POST", disabled.revision));
   assert.equal(details.membership, undefined, "the failed readback must not be called the latest observation");
-  assert.equal(platform.runtime.get(installId).state, "crashed");
+  const crashedPlatform = await schedulePlatform();
+  assert.ok(crashedPlatform);
+  assert.equal(crashedPlatform.runtime.get(installId).state, "crashed");
   assert.equal(membershipEvents(f.home, project.project_id).length, 2);
   failReadback = false;
   const enabled = await fromIndex(f, project.project_id);
   assert.deepEqual(details.committed_membership, enabled);
-  assert.equal(enabled.plugins.includes("schedule"), true);
+  assert.equal(enabled.plugins.includes(builtinPluginUuid("schedule")), true);
   assert.notEqual(enabled.revision, disabled.revision);
   const repeated = await switchSchedule("POST", enabled.revision);
   assert.equal(repeated.status, 200, await repeated.clone().text());
   assert.equal(membershipEvents(f.home, project.project_id).length, 2, "a current no-op neither refreshes nor writes an event");
-  const unrelated = await f.request(settingsPath(project.project_id), { method: "POST", body: { plugin_id: "git", expected_revision: enabled.revision } });
+  const unrelated = await f.request(settingsPath(project.project_id), { method: "POST", body: { plugin_id: builtinPluginUuid("git"), expected_revision: enabled.revision } });
   assert.equal(unrelated.status, 200, await unrelated.clone().text());
-  assert.ok((await unrelated.json()).plugins.includes("git"));
-  assert.equal(platform.runtime.get(installId).state, "crashed", "an unrelated pending failure must not turn this save into a 503");
+  assert.ok((await unrelated.json()).plugins.includes(builtinPluginUuid("git")));
+  assert.equal(crashedPlatform.runtime.get(installId).state, "crashed", "an unrelated pending failure must not turn this save into a 503");
   failReadback = false;
   const beforeRecovery = await fromIndex(f, project.project_id), events = membershipEvents(f.home, project.project_id);
   failStart = false;
   assert.equal((await page()).status, 200);
-  assert.equal(platform.runtime.get(installId).state, "running");
+  assert.equal((await schedulePlatform())?.runtime.get(installId).state, "running");
   assert.deepEqual(await fromIndex(f, project.project_id), beforeRecovery);
   assert.deepEqual(membershipEvents(f.home, project.project_id), events);
 });

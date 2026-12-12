@@ -8,19 +8,13 @@ export interface SyncMutation {
 export interface SyncEvent extends SyncMutation { revision: number }
 /** Trusted comparison primitive supplied by composition; no dependency on a particular storage implementation. */
 export type SyncConflictState = (event: SyncEvent, local: unknown, localRevision: number) => string;
+/** Physical per-object limit of blob_store. */
+export const SYNC_BLOB_CHUNK_BYTES = 4 * 1024 * 1024;
+export const SYNC_BLOB_MAX_PARTS = 24;
+export const SYNC_BLOB_MAX_BYTES = SYNC_BLOB_MAX_PARTS * SYNC_BLOB_CHUNK_BYTES;
 /** Private, account-scoped content. Digest is SHA-256 of the exact bytes, never a local path. */
 export interface SyncBlobReference { digest:string; size:number }
-export type SyncBlobSource = SyncBlobReference & (
-  | { bytes:Uint8Array; readPart?:never }
-  | { bytes?:never; readPart(offset:number,target:Uint8Array,signal?:AbortSignal):Promise<number> }
-);
-
-/** The receive path checks references against the event. The owner can install verified bytes without a local path. */
-export interface SyncBlobReader {
-  (reference:SyncBlobReference):Promise<Uint8Array>;
-  /** Stage and verify the attachment now. Install only after owner validation, never during inspection. Each chunk is borrowed until the iterator advances. */
-  stage?(reference:SyncBlobReference,install:(parts:AsyncIterable<Uint8Array>,authorize:()=>void)=>Promise<void>):Promise<void>;
-}
+export interface SyncBlobSource extends SyncBlobReference { bytes:Uint8Array }
 /** Owner-defined projection only; the common transport never inspects plugin payload fields. */
 export interface SyncContentCodec {
   /** Materialize immutable owner assets before applying an already decoded retained value. SQL remains synchronous. */
@@ -28,7 +22,7 @@ export interface SyncContentCodec {
   encode(key:string,value:unknown):{value:unknown;blobs:SyncBlobSource[]};
   /** Asynchronous projection for compression. Synchronous owners can keep implementing encode alone. */
   encodeAsync?(key:string,value:unknown):Promise<{value:unknown;blobs:SyncBlobSource[]}>;
-  decode(key:string,value:unknown,read:SyncBlobReader):Promise<unknown>;
+  decode(key:string,value:unknown,read:(reference:SyncBlobReference)=>Promise<Uint8Array>):Promise<unknown>;
 }
 export interface SyncConflictInspection {key:string;revision:number;state:string;reason:string;local:unknown;remote:unknown}
 export interface SyncRecoveryRecord {id:string;key:string;choice:string;revision:number}
@@ -60,8 +54,6 @@ export interface SyncReplicaAdapter {
   next(options?:{deletionsOnly?:boolean;excludeKeys?:readonly string[]}): SyncMutation | null;
   /** A verified server receipt settles only its frozen prefix; it never advances the download cursor. */
   acknowledge(key:string,operationId:string,revision:number):void;
-  /** Trusted coordinator relief for a proven unsubmitted operation. Never removes queued owner edits. */
-  discardUnsubmitted?(key:string,operationId:string):void;
   /** Explicit retry may revisit an older collection cursor, never a newer head of this same asset. */
   receive(event: SyncEvent,options?:{retry?:boolean}): void;
   cursor(): number;
@@ -78,8 +70,6 @@ export interface SyncReplicaAdapter {
   retryWaiting?(): void;
   /** User confirmations must pass the inspected state; trusted owner reconciliation may omit it. */
   resolve(key: string, choice: 'local' | 'remote', expectedRevision?:number, expectedState?:string): void;
-  /** Passive, authorized portable value for history comparison. Never freeze or acknowledge an upload. */
-  inspectCurrent?(key:string):unknown;
   inspectConflict?(key:string):SyncConflictInspection|null;
   recoveries?():SyncRecoveryRecord[];
   inspectRecovery?(id:string):SyncRecoveryInspection|null;

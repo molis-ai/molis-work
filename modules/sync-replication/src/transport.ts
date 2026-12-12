@@ -1,8 +1,9 @@
+import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { TEAM_ID_HEADER } from '@molis-ai/molis-work-contracts/platform/storage';
 import type {SyncAuthority} from './index.js';
-import {isTransportBackoff,BillingReadUnavailable,type syncTransportBackoff} from './transport-backoff.js';
-import {syncQuotaError,syncResponseMessage} from './quota.js';
-import {syncError,syncItemTooLarge} from './sync-errors.js';
+import {isTransportBackoff,type syncTransportBackoff} from './transport-backoff.js';
+import {syncQuotaError,syncResponseCode,syncResponseDetails} from './quota.js';
+import {syncError} from './sync-errors.js';
 
 /**
  * Stop waiting the moment the request is cancelled, whatever the injected `fetch` does with its signal: a device stop or
@@ -21,12 +22,9 @@ function untilAborted<T>(pending:Promise<T>,signal:AbortSignal):Promise<T>{
 }
 
 // A rejected atomic batch has no committed members. Isolate its item-level error on retry.
-export class RejectedChangeBatch extends Error {
-  constructor(readonly responseCode:unknown,readonly status:number){super(syncResponseMessage(responseCode));}
-}
-
+export class RejectedChangeBatch extends Error {}
 export class TeamPolicyDenied extends RejectedChangeBatch {
-  constructor(){super('TEAM_POLICY_DENIED',403);}
+  constructor(){super('TEAM_POLICY_DENIED');}
 }
 
 export function syncTransport(ports:{
@@ -49,7 +47,7 @@ export function syncTransport(ports:{
     recovery={authority,token,promise};
     return promise;
   };
-  const send=async(route:string,body?:string|Buffer,method=body===undefined?'GET':'POST',type='application/json',check=ports.assert,after?:number,partSignal?:AbortSignal,allowBillingFallback=false)=>{
+  const send=async(route:string,body?:string|Buffer,method=body===undefined?'GET':'POST',type='application/json',check=ports.assert,after?:number,partSignal?:AbortSignal)=>{
     const canSend=()=>{
       check();
       if(ports.cycleAbort?.()?.aborted)throw ports.backoff.currentError();
@@ -74,14 +72,14 @@ export function syncTransport(ports:{
       const finishWrite=method==='GET'||route==='/v1/changes/check'?undefined:ports.onWrite();
       try{
         return await untilAborted(ports.fetch()(new URL(route,ports.endpoint()),{
-          method,signal,redirect:'error',headers:{...(authority.team ? {[TEAM_ID_HEADER]:authority.team.id} : {}),Authorization:`Bearer ${token}`,...(body===undefined?{}:{'Content-Type':type}),...(after===undefined?{}:{'x-molis-sync-after':String(after)})},
+          method,signal,redirect:'error',headers:{Authorization:`Bearer ${token}`,...(authority.team?{[TEAM_ID_HEADER]:authority.team.id}:{}),...(body===undefined?{}:{'Content-Type':type}),...(after===undefined?{}:{'x-molis-sync-after':String(after)})},
           ...(body===undefined?{}:{body}),
         }),signal);
-      }catch(error){
+      }catch{
         check();
         partSignal?.throwIfAborted();
         if(cycleSignal?.aborted)throw ports.backoff.currentError();
-        const backoffError=ports.backoff.offline(error);
+        const backoffError=ports.backoff.offline();
         ports.onBackoff?.();
         throw backoffError;
       }finally{finishWrite?.();}
@@ -95,75 +93,70 @@ export function syncTransport(ports:{
       response=await attempt(await untilAborted(recover(authority,token),signal));
     }
     check();
-    if (authority.team && (response.status === 403 || response.status === 409 || response.status === 503)) {
-      const failure = await untilAborted(response.clone().json().catch(() => null), signal);
-      check();
-      const code = failure && typeof failure === 'object' && 'error' in failure ? failure.error : undefined;
-      if (response.status === 403 && (code === 'TEAM_SEAT_REVOKED' || code === 'TEAM_MEMBERSHIP_REVOKED')) {
-        await authority.team.revoke(code);
-        throw new Error(code);
-      }
-      if ((response.status === 409 && code === 'TEAM_SYNC_READ_ONLY')
-        || (response.status === 503 && code === 'TEAM_SEAT_UNCONFIRMED')) {
-        authority.team.readOnly?.();
-        throw new Error(code);
-      }
-    }
     try{
       await untilAborted(ports.backoff.check(response,()=>{
         signal.throwIfAborted();
         check();
-      },allowBillingFallback),signal);
+      }, code => {
+        if(response.status===503 && code==='TEAM_SEAT_UNCONFIRMED')authority.team?.readOnly?.();
+      }),signal);
     }catch(error){
       if(isTransportBackoff(error))ports.onBackoff?.();
       throw error;
     }
-    return {response,signal};
+    return {response,signal,team:authority.team};
   };
-  const requestJson=async<T>(route:string,body:string|undefined,method:string,check:()=>void,after?:number,isolateRejection=false,signalOverride?:AbortSignal,allowBillingFallback=false):Promise<T>=>{
-    const {response,signal}=await send(route,body,method,'application/json',check,after,signalOverride,allowBillingFallback);
+  const requestJson=async<T>(route:string,body:string|undefined,method:string,check:()=>void,after?:number,isolateRejection=false,signalOverride?:AbortSignal):Promise<T>=>{
+    const {response,signal,team}=await send(route,body,method,'application/json',check,after,signalOverride);
     const text=await untilAborted(response.text(),signal);
     check();
-    if(text.length>4*1024*1024)throw new Error('SYNC_RESPONSE_TOO_LARGE');
+    if(text.length>4*1024*1024)throw new ActionError('sync.response_too_large', 'SYNC_RESPONSE_TOO_LARGE', {kind: 'internal'});
     let result:Record<string,unknown>;
     try{
       const parsed:unknown=JSON.parse(text);
-      if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw syncError('invalid','同步响应格式无效');
+      if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw syncError('invalid','sync.response_invalid');
       result=parsed as Record<string,unknown>;
-    }catch{throw syncError('invalid','同步响应格式无效');}
+    }catch{throw syncError('invalid','sync.response_invalid');}
     if(!response.ok){
-      if(method==='POST'&&(route==='/v1/changes'||route==='/v1/changes/check')&&ports.authority().team&&response.status===403&&result.error==='TEAM_POLICY_DENIED')throw new TeamPolicyDenied();
-      if(isolateRejection && [400,409,413].includes(response.status))throw new RejectedChangeBatch(result.error,response.status);
-      if(result.error==='SYNC_ITEM_PURGED'||result.error==='SYNC_ITEM_EXPIRED')throw syncError('invalid','云端内容已过保留期或永久删除，本机原件仍保留');
-      if(result.error==='SYNC_BLOB_MISSING'||result.error==='SYNC_BLOB_CORRUPT')throw syncError('invalid',syncResponseMessage(result.error));
-      if(result.error==='SYNC_QUOTA_EXCEEDED')throw syncQuotaError();
-      if(result.error==='ITEM_TOO_LARGE'&&response.status===413)throw syncItemTooLarge();
-      throw new Error(response.status===409?'同步版本已变化，请重试':response.status===401?'登录已失效，请重新登录':syncResponseMessage(result.error));
+      const details = syncResponseDetails(result.error, response.status);
+      if(team && response.status===403 && (result.error==='TEAM_SEAT_REVOKED'||result.error==='TEAM_MEMBERSHIP_REVOKED')){
+        await team.revoke(result.error);
+        throw syncError('scope','sync.unavailable',details);
+      }
+      if(team && response.status===409 && result.error==='TEAM_SYNC_READ_ONLY'){
+        team.readOnly?.();
+        throw syncError('scope','sync.maintenance',details);
+      }
+      if(team&&method==='POST'&&(route==='/v1/changes'||route==='/v1/changes/check')&&response.status===403&&result.error==='TEAM_POLICY_DENIED')throw new TeamPolicyDenied();
+      if(isolateRejection && [400,409,413].includes(response.status))throw new RejectedChangeBatch(syncResponseCode(result.error));
+      if(result.error==='SYNC_ITEM_PURGED'||result.error==='SYNC_ITEM_EXPIRED')throw syncError('invalid','sync.item_purged',details);
+      if(result.error==='SYNC_BLOB_MISSING'||result.error==='SYNC_BLOB_CORRUPT')throw syncError('invalid',syncResponseCode(result.error),details);
+      if(result.error==='SYNC_QUOTA_EXCEEDED')throw syncQuotaError(response.status);
+      // One item above the server's single-item bound stays local and is parked, so the rest of the queue keeps syncing.
+      if(result.error==='ITEM_TOO_LARGE')throw syncError('limit',syncResponseCode(result.error),details);
+      const reason = syncResponseCode(result.error, response.status);
+      throw new ActionError(reason, reason, {kind: 'upstream', details});
     }
     return result as T;
   };
-  const binary=async(route:string,body:Buffer|undefined,check:()=>void,partSignal?:AbortSignal,target?:Uint8Array)=>{
+  const binary=async(route:string,body:Buffer|undefined,check:()=>void,partSignal?:AbortSignal)=>{
     const {response,signal}=await send(route,body,body===undefined?'GET':'PUT','application/octet-stream',check,undefined,partSignal);
-    if(!response.ok)throw syncError('invalid','同步附件传输失败');
+    if(!response.ok)throw syncError('invalid','sync.attachment_transfer_failed');
     const limit=4*1024*1024;
     const reader=response.body?.getReader();
     if(!reader)return new Uint8Array();
     const chunks:Uint8Array[]=[];
     let length=0;
     try {
-      if(Number(response.headers.get('content-length'))>limit)throw syncError('limit','同步附件分块过大');
+      if(Number(response.headers.get('content-length'))>limit)throw syncError('limit','sync.attachment_part_too_large');
       for(;;){
         const part=await untilAborted(reader.read(),signal);
         check();
         if(part.done)break;
         length+=part.value.byteLength;
-        if(length>limit)throw syncError('limit','同步附件分块过大');
-        if(target){
-          if(length>target.byteLength)throw syncError('invalid','同步附件校验失败');
-          target.set(part.value,length-part.value.byteLength);
-        }else chunks.push(part.value);
+        if(length>limit)throw syncError('limit','sync.attachment_part_too_large');
+        chunks.push(part.value);
       }
-      if(target)return target.subarray(0,length);
       return chunks.length===1?chunks[0]!:Buffer.concat(chunks,length);
     } catch(error) {
       void reader.cancel(error).catch(()=>undefined);
@@ -174,24 +167,8 @@ export function syncTransport(ports:{
   };
   const request=<T=unknown>(route:string,body?:unknown,method=body===undefined?'GET':'POST',check=ports.assert,after?:number,signal?:AbortSignal)=>
     requestJson<T>(route,body===undefined?undefined:JSON.stringify(body),method,check,after,false,signal);
-  const postChanges=<T>(body:string,isolateRejection:boolean,check:()=>void,after?:number,signal?:AbortSignal)=>
-    requestJson<T>('/v1/changes',body,'POST',check,after,isolateRejection,signal);
-  const checkChangePolicy=(body:unknown,check:()=>void,signal?:AbortSignal)=>
-    requestJson<{allowed:true}>('/v1/changes/check',JSON.stringify(body),'POST',check,undefined,true,signal);
-  const optionalBillingRead=async(route:string)=>{
-    try {
-      return await requestJson(route,undefined,'GET',ports.assert,undefined,false,undefined,true);
-    } catch(error) {
-      if(error instanceof BillingReadUnavailable)return null;
-      throw error;
-    }
-  };
-  const round=async(includeQuota:boolean,allowBillingFallback:boolean)=>{
-    if(includeQuota){
-      const value=allowBillingFallback ? await optionalBillingRead('/v1/round') : await request('/v1/round');
-      if(value!==null)return {value,includeQuota:true};
-    }
-    return {value:await request('/v1/round?quota=0'),includeQuota:false};
-  };
-  return {binary,request,postChanges,checkChangePolicy,round,quotaObservation:()=>optionalBillingRead('/v1/quota')};
+  const postChanges=<T>(body:string,isolateRejection:boolean,check:()=>void,after?:number)=>
+    requestJson<T>('/v1/changes',body,'POST',check,after,isolateRejection);
+  const checkChangePolicy=(body:unknown,check:()=>void)=>request<{allowed:true}>('/v1/changes/check',body,'POST',check);
+  return {binary,request,postChanges,checkChangePolicy};
 }

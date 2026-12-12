@@ -1,9 +1,11 @@
+import { modelIdleReason } from "./prologue-model-idle.js";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import type { PrologueControlPort, PrologueRestoredSession, PrologueRuntimePort } from "./prologue-ports.js";
 import type { RunRecord, SessionRecord } from "./prologue-run-store.js";
-import { applyRunEvent, closeInterruptedPrologueStream, runStreamState } from "./prologue-stream.js";
+import { emptyRoundFacts, noteRoundEvent, sanitizeInternalIds } from "./announce-guard.js";
+import { applyRunEvent, classifyPrologueStopReason, closeInterruptedPrologueStream, runStreamState } from "./prologue-stream.js";
 
 /** Restore only immutable observations. SDK reads and active execution stay with their existing owners. */
 export function restoredSessionRecords(restored: PrologueRestoredSession, readCall?: PrologueRuntimePort["unexecutedApprovalCall"]): { session: SessionRecord; records: RunRecord[] } {
@@ -11,7 +13,7 @@ export function restoredSessionRecords(restored: PrologueRestoredSession, readCa
     ...(restored.recovery ? { recovery: restored.recovery } : {}) };
   const records: RunRecord[] = [];
   for (const saved of restored.runs) {
-    const { state, phase, endedAt } = restorePrologueRun(saved, waiting => readCall?.(saved.ref, waiting));
+    const { state, phase, endedAt } = restorePrologueRun(saved, waiting => readCall?.(saved.ref, waiting), restored.workspace === "business");
     // Replayed records are immutable observations. A new Run continues the
     // same SDK session; old control handles cannot be resurrected.
     const unavailable = (): never => { throw agentErrors.capability_unavailable("历史执行没有活动控制句柄，不能重放停止、回答或继续指令"); };
@@ -29,8 +31,9 @@ export function restoredSessionRecords(restored: PrologueRestoredSession, readCa
 }
 
 /** One interpretation of persisted progress for both the directory and full history. */
-export function restorePrologueRun(saved: PrologueRestoredSession["runs"][number], readCall?: Parameters<typeof closeInterruptedPrologueStream>[1]) {
-  const state = runStreamState(saved.frozen.model_context?.prompt_includes_cache ?? false, saved);
+export function restorePrologueRun(saved: PrologueRestoredSession["runs"][number], readCall?: Parameters<typeof closeInterruptedPrologueStream>[1], business = false) {
+  const state = runStreamState(saved.frozen.model_context?.prompt_includes_cache ?? false, saved, saved.frozen);
+  const facts = business ? emptyRoundFacts() : undefined;
   state.turns.push({ turn_id: "user-1", kind: "user", text: saved.task, at: saved.started_at, sequence: 0 });
   let firstPrompt = true;
   let endedAt: string | null = null;
@@ -39,10 +42,16 @@ export function restorePrologueRun(saved: PrologueRestoredSession["runs"][number
       firstPrompt = false;
       if (event.text === saved.task) continue;
     }
+    if (facts) noteRoundEvent(facts, event as { type: string; [key: string]: unknown });
     const atMs = (event as { atMs?: unknown }).atMs;
     const at = typeof atMs === "number" && Number.isFinite(atMs) ? new Date(atMs).toISOString() : null;
     applyRunEvent(state, event, at, readCall);
     if (isTerminalAgentPhase(state.phase) && typeof atMs === "number") endedAt = at;
+  }
+  if (state.phase === "failed" && saved.stop_category === "model-idle") {
+    state.phase = "stopped";
+    state.stop_category = saved.stop_category;
+    state.stop_reason = modelIdleReason();
   }
   if (saved.timing) {
     const turns = new Map(saved.timing.turns.map(item => [item.turn_id, item.at]));
@@ -64,11 +73,22 @@ export function restorePrologueRun(saved: PrologueRestoredSession["runs"][number
         : saved.stop_intent === "stopped"
         ? "已停止（服务在这一轮结束时中断，过程记录不完整；运行时确认它已结束，没有待核对的操作）"
         : "这一轮在服务中断时结束，过程记录不完整；运行时确认它已结束，没有待核对的操作。不会自动重跑。";
+      state.stop_category = saved.uncertain_effect ? "outcome-unknown" : saved.stop_intent === "stopped" ? "stopped" : "interrupted";
     } else {
       state.phase = "reconcile-required";
       state.stop_reason = "这轮执行在中断前没有提交完整事件账，已发生的操作需要核对；不会自动重跑。";
+      state.stop_category = "outcome-unknown";
     }
   }
-  if (state.phase === "cancelled" && saved.stop_intent === "stopped") { state.phase = "stopped"; state.stop_reason = saved.stop_reason ?? "已停止"; }
+  if (facts) {
+    for (const turn of state.turns) {
+      if (turn.kind === "assistant" && turn.text) turn.text = sanitizeInternalIds(turn.text, facts.ids, saved.task).text;
+    }
+  }
+  if (state.phase === "cancelled" && saved.stop_intent === "stopped") {
+    state.phase = "stopped";
+    state.stop_reason = saved.stop_reason ?? "已停止";
+    state.stop_category = saved.stop_reason ? classifyPrologueStopReason(saved.stop_reason) ?? undefined : "stopped";
+  }
   return { state, endedAt, phase: saved.uncertain_effect ? "reconcile-required" as const : state.phase };
 }

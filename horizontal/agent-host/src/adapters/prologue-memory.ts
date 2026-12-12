@@ -22,7 +22,7 @@ export interface PrologueMemoryWriteTarget { meta: AgentMemoryMeta }
 /** What one platform call carries beside its caller: a formation's plan and recheck, or the class a write stores. */
 export interface PrologueMemoryCallFrame {
   formation?: AgentMemoryFormationContext;
-  validateContext?: () => Promise<void>;
+  validateContext?: (answered?: boolean) => Promise<void>;
   target?: PrologueMemoryWriteTarget;
 }
 /** The public SDK Session inspection and fixed-purge bridge share the facade's same controlled call. */

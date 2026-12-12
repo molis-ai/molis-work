@@ -56,7 +56,6 @@ export function scopeRuntimeReplica(source: SyncReplicaAdapter, scope: RuntimeSy
     ...(source.maintain?{maintain:()=>source.maintain!()}:{}),
     ...(source.locate?{locate:(key:string)=>source.locate!(localKey(key))}:{}),
     acknowledge: (key, id, revision) => source.acknowledge(localKey(key), id, revision),
-    ...(source.discardUnsubmitted?{discardUnsubmitted:(key:string,id:string)=>source.discardUnsubmitted!(localKey(key),id)}:{}),
     receive: (event, options) => change(() => source.receive({ ...event, key: localKey(event.key), value: readRuntimeSyncValue(scope, event.value) }, options)),
     cursor: () => source.cursor(), counts: () => source.counts(), conflicts: () => source.conflicts().map(row => ({ ...row, key: wrapKey(row.key) })),
     resolve: (key, choice, revision, state) => change(() => source.resolve(localKey(key), choice, revision, state)),
@@ -64,10 +63,6 @@ export function scopeRuntimeReplica(source: SyncReplicaAdapter, scope: RuntimeSy
       const waiting = waitingCount();
       source.retryWaiting!();
       if (waiting && (waitingCount() ?? waiting) < waiting) committed?.();
-    } } : {}),
-    ...(source.inspectCurrent ? { inspectCurrent(key: string) {
-      const value = source.inspectCurrent!(localKey(key));
-      return value == null ? value : runtimeSyncValue(scope, value);
     } } : {}),
     ...(source.inspectConflict ? { inspectConflict(key: string) { const value = source.inspectConflict!(localKey(key)); return value ? { ...value, key, local:runtimeSyncValue(scope,value.local),remote:runtimeSyncValue(scope,value.remote) } : null; } } : {}),
     ...(source.recoveries ? { recoveries: () => source.recoveries!().map(row => ({ ...row, key: wrapKey(row.key) })) } : {}),

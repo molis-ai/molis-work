@@ -1,6 +1,12 @@
 import type { ActionSubject } from "./action-subject.js";
 import type { InvalidateTarget, InvalidateTopic, PluginRefreshPolicy } from "./refresh.js";
 
+/**
+ * Platform state a shell page shows: the Home's appearance, the sync status, connection authorizations (a login a page is
+ * waiting for ended, connected or not), live Assistant work / subtask updates, and discussion / cloud-IM updates.
+ */
+export type PlatformShellTopic = "appearance" | "sync" | "connections" | "assistant" | "cloud-im" | "discussion";
+
 /** Host-to-shell frames on the shared SSE stream. Only the shell sees partition and installation identities. */
 export type ShellEventFrame =
   | {
@@ -16,11 +22,16 @@ export type ShellEventFrame =
       /** This page performs its own read and is excluded from delivery. */
       readonly origin_page?: string;
     }
-  /** An account surface may re-read local sync state. No identity, records or quota travel on the bus. */
-  | { readonly seq: number; readonly kind: "sync.status"; readonly partition_id: null }
+  /** A system provider finished a Recent read after the page budget. Delivered to its requesting session only. */
+  | { readonly seq: number; readonly kind: "home_recent"; readonly recent_reader: string; readonly partition_id: string; readonly provider_id: string }
   | { readonly seq: number; readonly kind: "attention"; readonly partition_id: string | null }
   /** Update the directory in place when a plugin is enabled or disabled in this partition. */
   | { readonly seq: number; readonly kind: "directory"; readonly partition_id: string | null }
+  /**
+   * Home-wide state the shell itself shows, owned by the platform rather than a plugin: the page rereads it with its own authority.
+   * Carries nothing beyond the topic.
+   */
+  | { readonly seq: number; readonly kind: "platform"; readonly partition_id: null; readonly topic: PlatformShellTopic }
   /**
    * Replay could not bridge a disconnect. Deliver { trigger: "invalidated" } without a target only to visible surfaces
    * with a registered onRefresh handler. Aggregates mark revisioned slices dirty and check them when next opened.
@@ -44,7 +55,6 @@ export interface PageRefreshScope {
   readonly origin_page: string;
   readonly activation: string;
   readonly partition_id: string | null;
-  readonly embedded: readonly string[];
   /** The specific manifest view rendered by this grant. A page without one still receives self. */
-  readonly view?: { readonly view_id: string; readonly action?: { readonly capability_id: string; readonly version: number }; readonly refresh?: PluginRefreshPolicy };
+  readonly view?: { readonly view_id: string; readonly action?: { readonly capability_id: string }; readonly refresh?: PluginRefreshPolicy };
 }

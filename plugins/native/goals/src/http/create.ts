@@ -4,29 +4,21 @@ import { goalsFailure, goalsRoute } from "./failure.js";
 import { randomUUID } from "node:crypto";
 import type { GoalsRoutePorts } from "./types.js";
 import { goalsActions } from "../actions.js";
-import { withinCharacters } from "../text-length.js";
 
 /** `goals.create`: a new Goal from the page's form, answered with its address. */
 export function goalCreateRoutes(ports: GoalsRoutePorts): PluginRouteBinding[] {
   return [goalsRoute("goals.create", ports, async (context) => {
     const body = context.body;
-    const unexpected = Object.keys(body).filter((key) => !CREATE_KEYS.has(key));
-    if (unexpected.length) return goalsFailure(new ActionError("actions.input_invalid", `不能使用未许可字段：${unexpected.join("、")}`));
-    const requiredText = (name: string, maximum = 4_000): string => {
+    const requiredText = (name: string): string => {
       const result = typeof body[name] === "string" ? body[name].trim() : "";
       if (!result) throw new ActionError("actions.input_invalid", `${name} 不能为空`);
-      if (!withinCharacters(result, maximum)) throw new ActionError("actions.input_invalid", `${name} 内容过长`);
       return result;
     };
     const optionalText = (name: string): string | undefined => {
       const result = typeof body[name] === "string" ? body[name].trim() : "";
       return result || undefined;
     };
-    const draftText = (name: string, maximum = 4_000): string => {
-      const result = typeof body[name] === "string" ? body[name].trim() : "";
-      if (!withinCharacters(result, maximum)) throw new ActionError("actions.input_invalid", `${name} 内容过长`);
-      return result;
-    };
+    const draftText = (name: string): string => typeof body[name] === "string" ? body[name].trim() : "";
     const priority = body.priority == null ? undefined : Number(body.priority);
     if (priority != null && (!Number.isFinite(priority) || priority < 0 || priority > 100)) {
       return goalsFailure(new ActionError("actions.input_invalid", "priority 必须是 0 到 100 的数字"));
@@ -42,7 +34,7 @@ export function goalCreateRoutes(ports: GoalsRoutePorts): PluginRouteBinding[] {
     const goalId = optionalText("goal_id"), parentGoalId = optionalText("parent_goal_id");
     const created = await context.actions.invoke(goalsActions.create, {
       ...(goalId ? { goal_id: goalId } : {}),
-      title: requiredText("title", 120),
+      title: requiredText("title"),
       outcome: draftText("outcome"),
       why: draftText("why"),
       business_logic: draftText("business_logic"),
@@ -68,8 +60,3 @@ export function goalCreateRoutes(ports: GoalsRoutePorts): PluginRouteBinding[] {
     } };
   })];
 }
-
-const CREATE_KEYS = new Set([
-  "goal_id", "title", "outcome", "why", "business_logic", "priority",
-  "parent_goal_id", "dependency_goal_ids", "acceptance_criteria", "idempotency_key",
-]);

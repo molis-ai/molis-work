@@ -6,6 +6,7 @@ import { PersonalSync, syncNamespace } from '@molis-ai/molis-work-module-sync-re
 import type { SyncCatalogReader } from './personal-runtime-sync-authority.js';
 import { projectSyncMap } from './project-sync-catalog.js';
 import { withSyncOwnerConnections } from './sync-owner-connections.js';
+import { platformChanged } from './platform-changes.js';
 
 type Status = ReturnType<PersonalSync['status']>;
 
@@ -18,57 +19,44 @@ export class LocalPersonalSync extends PersonalSync {
   private activeCycles = 0;
   private readonly owners = new AbortController();
 
+  private told?: ReturnType<typeof setTimeout>;
+  private tellAgain = false;
+
   constructor(options: ConstructorParameters<typeof PersonalSync>[0], private readonly settings: {
-    closed?():void; changed?(): void; check(): void; readCatalog?: SyncCatalogReader; home: string; projectJournals: ReadonlySet<string>;
+    check(): void; readCatalog?: SyncCatalogReader; home: string; projectJournals: ReadonlySet<string>;
+    pluginWords?(namespace: string): import('@molis-ai/molis-work-ui-host').PluginTextReader | null;
     ownerRevision?(namespace: string): string | null; protectionRevision?(namespace: string): string | null;
     available(): string; generation?(): number;
-  }) { super(options); }
+  }) {
+    let self: LocalPersonalSync | undefined;
+    super({ ...options, onTransfer: () => self?.statusChanged() });
+    self = this;
+  }
 
-  private cycleActivity = false;
-  private pendingNotice = false;
-  private progressTimer?: ReturnType<typeof setTimeout>;
-  private lastProgressAt = -Infinity;
-  private publish() {
-    if (this.pendingNotice || this.owners.signal.aborted || !this.settings.changed) return;
-    this.pendingNotice = true;
-    queueMicrotask(() => {
-      this.pendingNotice = false;
-      if (this.owners.signal.aborted) return;
-      try { this.settings.check(); this.settings.changed?.(); } catch { /* Lease retired or reader disconnected. */ }
-    });
-  }
-  protected override transferChanged() {
-    this.cycleActivity = true;
-    if (this.progressTimer || this.owners.signal.aborted) return;
-    const delay = 400 - (performance.now() - this.lastProgressAt);
-    const flush = () => {
-      this.progressTimer = undefined;
-      this.lastProgressAt = performance.now();
-      this.cached = undefined;
-      this.publish();
+  /**
+   * The status a page shows may have changed: said on the Home's page bus (`platform` frame, topic `sync`) at once, then at most once a
+   * second while changes keep coming (a transfer reports every chunk), with the last one always said.
+   */
+  private statusChanged() {
+    if (this.told) { this.tellAgain = true; return; }
+    platformChanged(this.settings.home, 'sync');
+    const quiet = () => {
+      if (!this.tellAgain) { this.told = undefined; return; }
+      this.tellAgain = false;
+      platformChanged(this.settings.home, 'sync');
+      this.told = setTimeout(quiet, 1000);
+      this.told.unref?.();
     };
-    if (delay <= 0) flush();
-    else this.progressTimer = setTimeout(flush, delay).unref();
+    this.told = setTimeout(quiet, 1000);
+    this.told.unref?.();
   }
-  private invalidate(notify = true) {
-    clearTimeout(this.progressTimer);
-    this.progressTimer = undefined;
-    this.epoch++; this.cached = undefined;
-    if (notify) this.publish();
-  }
+  private invalidate() { this.epoch++; this.cached = undefined; this.statusChanged(); }
   override notifyLocalChange() { this.invalidate(); super.notifyLocalChange(); }
-  override close() { this.settings.closed?.(); this.owners.abort(); this.invalidate(); super.close(); }
-  override async run(mode: 'manual' | 'automatic' = 'manual') {
-    const manual = mode === 'manual';
-    const before = manual ? undefined : this.syncViewRevision;
-    if (!this.activeCycles) this.cycleActivity = false;
-    this.activeCycles++; this.invalidate(manual);
-    try { await withSyncOwnerConnections(this.settings.home, this.owners.signal, () => super.run(mode)); }
-    finally {
-      this.activeCycles--;
-      // A successful idle check changes the clock only. Do not turn it into a UI poll.
-      if (!this.owners.signal.aborted) this.invalidate(manual || this.cycleActivity || before !== this.syncViewRevision);
-    }
+  override close() { this.owners.abort(); this.invalidate(); clearTimeout(this.told); super.close(); }
+  override async run() {
+    this.activeCycles++; this.invalidate();
+    try { await withSyncOwnerConnections(this.settings.home, this.owners.signal, () => super.run()); }
+    finally { this.activeCycles--; this.invalidate(); }
   }
   override async save(policy: unknown) {
     try { return await super.save(policy); } finally { this.invalidate(); }
@@ -80,7 +68,7 @@ export class LocalPersonalSync extends PersonalSync {
   private catalogStamp() {
     this.settings.check();
     const catalog = this.settings.readCatalog?.(c => c.catalogDataStamp());
-    return JSON.stringify([this.epoch, catalog, this.settings.generation?.(), databaseStamp(homeSqlitePath(this.settings.home, 'plugin-runtime'))]);
+    return JSON.stringify([this.epoch, catalog, this.settings.generation?.(), databaseStamp(homeSqlitePath(this.settings.home, 'home'))]);
   }
 
   private async refreshSettingsCatalog() {
@@ -153,5 +141,7 @@ export class LocalPersonalSync extends PersonalSync {
     }
   }
 
-  invalidateSettings() { this.cached = undefined; this.publish(); }
+  readonly pluginWords = (namespace: string) => this.settings.pluginWords?.(namespace) ?? null;
+
+  invalidateSettings() { this.cached = undefined; this.statusChanged(); }
 }

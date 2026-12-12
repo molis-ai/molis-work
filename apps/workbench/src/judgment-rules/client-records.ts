@@ -3,6 +3,7 @@
  * A rule is live once saved (D-16): there is no draft, version or lock, and a save is not checked against an earlier read.
  */
 export const FUNCTIONS_CLIENT_RECORDS_PART = `  /** The form as it was last filled from, or saved to, the selected rule: a save sends only what differs from it, so an edit made elsewhere to another field stays. */
+  const ruleTitle = rec => rec.name || globalThis.t.text("workbench.index.untitled");
   let savedBody = null;
   /** What the usages panel last drew from: the rule as saved, not the form being edited. */
   let savedUses = null;
@@ -20,7 +21,7 @@ export const FUNCTIONS_CLIENT_RECORDS_PART = `  /** The form as it was last fill
   const clearUnfilled = () => neededInputs().forEach((input) => input.removeAttribute("aria-invalid"));
   /** Marks what the form still lacks and says which part, for a save refused because the rule would no longer decide anything. */
   const unfilledNote = () => {
-    const empty = neededInputs().filter((input) => !input.value.trim());
+    const empty = neededInputs().filter((input) => !input.value.trim() && !input.dataset.endpoint);
     clearUnfilled();
     empty.forEach((input) => input.setAttribute("aria-invalid", "true"));
     return globalThis.t.text(empty.includes(promptInput) ? "workbench.client-records.unfilled-instructions"
@@ -45,8 +46,9 @@ export const FUNCTIONS_CLIENT_RECORDS_PART = `  /** The form as it was last fill
       : globalThis.t.text("workbench.client-records.choice-picks-one-results-such-follow-up-save");
     bench.setAttribute("data-expanded", "true");
     workspace.hidden = false;
-    titleEl.textContent = rec.name;
+    titleEl.textContent = ruleTitle(rec);
     nameInput.value = rec.name;
+    nameInput.placeholder = globalThis.t.text("workbench.index.untitled");
     keyInput.value = rec.function_key;
     promptInput.value = rec.instructions;
     nameInput.disabled = fixed;
@@ -103,8 +105,8 @@ export const FUNCTIONS_CLIENT_RECORDS_PART = `  /** The form as it was last fill
       const leading = document.createElement("span");
       leading.className = "mw-stage-leading";
       const title = document.createElement("strong");
-      title.title = rec.name;
-      title.textContent = rec.name;
+      title.title = ruleTitle(rec);
+      title.textContent = ruleTitle(rec);
       leading.append(title);
       const primitive = rec.primitive === "noul" ? globalThis.t.text("workbench.client-records.yes-no") : rec.primitive === "score" ? globalThis.t.text("workbench.client-records.rating") : globalThis.t.text("workbench.client-records.choice");
       row.append(
@@ -149,7 +151,7 @@ export const FUNCTIONS_CLIENT_RECORDS_PART = `  /** The form as it was last fill
     const next = records.find((item) => item.id === sel.id);
     if (next) {
       if (opts.remount) fillEditor(next);
-      else if (!opts.preserveForm) { sel = next; titleEl.textContent = next.name; }
+      else if (!opts.preserveForm) { sel = next; titleEl.textContent = ruleTitle(next); }
       return;
     }
     // Deleted elsewhere. A save that just failed keeps what you wrote on the page, with its note; otherwise the editor closes and says why.
@@ -174,13 +176,15 @@ export const FUNCTIONS_CLIENT_RECORDS_PART = `  /** The form as it was last fill
     const rec = sel, revision = editRevision;
     if (!rec) return rec;
     const form = draftBody();
-    const changed = (field) => JSON.stringify(form[field]) !== JSON.stringify(savedBody?.[field]);
-    // The scene is one choice: its id, version and plugin go together, or a move to a scene of the same version would lose the version.
-    const sceneChanged = SCENE_FIELDS.some(changed);
-    const body = Object.fromEntries(Object.entries(form).filter(([field]) => changed(field) || (sceneChanged && SCENE_FIELDS.includes(field))));
+    const base = savedBody;
     const prev = savingById.get(rec.id) || null;
     const operation = (async () => {
-      if (prev) await prev.catch(() => null);
+      const prior = prev && await prev.catch(() => null);
+      const baseline = sel?.id === rec.id ? savedBody : prior || base;
+      const changed = (field) => JSON.stringify(form[field]) !== JSON.stringify(baseline?.[field]);
+      // The scene is one choice: its id, version and plugin go together, or a move to a scene of the same version would lose the version.
+      const sceneChanged = SCENE_FIELDS.some(changed);
+      const body = Object.fromEntries(Object.entries(form).filter(([field]) => changed(field) || (sceneChanged && SCENE_FIELDS.includes(field))));
       return persistDraft(rec.id, body, revision);
     })();
     savingById.set(rec.id, operation);
@@ -196,6 +200,7 @@ export const FUNCTIONS_CLIENT_RECORDS_PART = `  /** The form as it was last fill
     rec.primitive, rec.subject_kinds, rec.scene_map, rec.action_map, rec.primitive === "choice" ? rec.criteria.map(({ description: _said, ...option }) => option) : rec.criteria]);
   const persistDraft = async (savingId, body, revision) => {
     if (sel?.id === savingId) sayStatus("workbench.client-records.saving");
+    const previous = savedBody ? { ...savedBody } : null;
     try {
       const payload = await write("POST", "/api/functions/" + encodeURIComponent(savingId), body);
       const saved = payload.function;
@@ -208,11 +213,19 @@ export const FUNCTIONS_CLIENT_RECORDS_PART = `  /** The form as it was last fill
       if (revision === editRevision) dirty = false;
       sayStatus(dirty ? "workbench.client-records.changes-waiting-save" : "workbench.client-records.saved");
       clearUnfilled();
-      titleEl.textContent = sel.name;
+      titleEl.textContent = ruleTitle(sel);
       // What the rule can now be used for follows what was saved: the save that finishes a rule is the one that makes it usable.
       renderPreview(sel); paintTrial(sel);
       if (usesChanged) void paintUses(sel);
       showNote("", false);
+      if (previous && Object.keys(body).length > 0 && typeof offerUndoAction === "function") {
+        const revert = Object.fromEntries(Object.keys(body).map((key) => [key, previous[key]]));
+        offerUndoAction(globalThis.t.text("workbench.client-records.saved"), sel.name || "", async () => {
+          const undone = await write("POST", "/api/functions/" + encodeURIComponent(savingId), revert);
+          await loadList();
+          remember(undone.function);
+        });
+      }
       return sel;
     } catch (error) {
       if (sel?.id === savingId) {

@@ -55,13 +55,19 @@ test("system configuration writes Home, Inbox and existing Feed rules through th
         assert.equal(position.configuration_availability.available, true); assert.equal(position.availability.available, false);
         await assert.rejects(host.actionClient(reference).invoke(noInbox, functionContextActions.configure, request), { code: "actions.forbidden" });
       }
-      await assert.rejects(host.actionClient(reference).invoke({ ...caller, permissions: ["functions:manage"] }, functionContextActions.configure, request));
+      await assert.rejects(host.actionClient(reference).invoke({ ...caller, permissions: ["functions:manage"] }, functionContextActions.configure, request), { code: "actions.binding_missing" });
       await assert.rejects(actions.invoke(functionContextActions.configure, { ...request, provider_id: "replacement" }), { code: "actions.binding_missing" });
       await actions.invoke(functionContextActions.configure, request);
       target = await readTarget();
       assert.equal(target.binding?.function.provider_id, "system.functions");
       assert.equal(target.binding?.function.capability_id, ruleFunctionAction(record).capability_id);
-      await assert.rejects(actions.invoke(functionContextActions.configure, request), { code: "actions.binding_changed" });
+      // D6: re-configuring with a stale expected_revision succeeds LWW instead of blocking single-user saves.
+      await actions.invoke(functionContextActions.configure, { ...request, enabled: false });
+      assert.equal((await readTarget()).binding?.enabled, false);
+      await actions.invoke(functionContextActions.configure, request);
+      target = await readTarget();
+      assert.equal(target.binding?.enabled, true);
+      assert.equal(target.binding?.function.provider_id, "system.functions");
       const originalBinding = target.binding!;
       if (sceneId === "feed.capture") assert.equal(feed.outRules.list(reference.project_id).find(row => row.rule_id === original.rule_id)!.judgment?.provider_id, "system.functions");
       else if (sceneId === "inbox.next") assert.equal((await actions.invoke(inboxActions.readJudgment, {})).function_key, key, "Inbox's own plugin keeps the binding");
@@ -82,14 +88,22 @@ test("system configuration writes Home, Inbox and existing Feed rules through th
       } }, functionContextActions.configure, configure(record.id, target, false)), { code: "fixture.revoked" });
       assert.equal((await readTarget()).revision, revision); assert.equal((await readTarget()).binding?.enabled, true);
       // Race after target reads: the owner writes another revision before the shared service attempts its save.
-      if (sceneId !== "feed.capture") {
+      if (sceneId === "inbox.next") {
         await assert.rejects(host.actionClient(reference).invoke({ ...caller, validate_authority: async action => {
-          if (action.capability_id === ruleFunctionAction(record).capability_id) {
-            if (sceneId === "inbox.next") await actions.invoke(inboxActions.writeJudgment, { function_key: null });
-            else withFunctionsService(home, service => service.saveActionSceneBinding(reference.project_id, { ...originalBinding, enabled: false }), functions);
-          }
-        } }, functionContextActions.configure, configure(record.id, target, true)), { code: sceneId === "inbox.next" ? "inbox.revision_conflict" : "functions.conflict" });
+          if (action.capability_id === ruleFunctionAction(record).capability_id) await actions.invoke(inboxActions.writeJudgment, { function_key: null });
+        } }, functionContextActions.configure, configure(record.id, target, true)), { code: "inbox.revision_conflict" });
         assert.equal((await readTarget()).binding?.enabled, false);
+      } else if (sceneId === "home.dock") {
+        // The Home's rule switch is a local save (D6): the later of the two saves wins, neither is refused.
+        let raced = false;
+        await host.actionClient(reference).invoke({ ...caller, validate_authority: async action => {
+          if (!raced && action.capability_id === ruleFunctionAction(record).capability_id) {
+            raced = true;
+            withFunctionsService(home, service => service.saveActionSceneBinding(reference.project_id, { ...originalBinding, enabled: false }), functions);
+          }
+        } }, functionContextActions.configure, configure(record.id, target, true));
+        assert.equal(raced, true);
+        assert.equal((await readTarget()).binding?.enabled, true, "the save that landed last is in effect");
       } else {
         await assert.rejects(host.actionClient(reference).invoke({ ...caller, validate_permissions: permissions => {
           assert.ok(permissions.includes("inbox:write"), "the automatic side effect participates in the final permission check");

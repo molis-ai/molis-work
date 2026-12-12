@@ -66,7 +66,8 @@ export const TODO_STYLES = `
   .todo-batch-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
   .todo-batch-head h2 { margin: 0; font-size: 15px; font-weight: 400; color: var(--ink); }
   .todo-batch-head small { font-size: 12px; color: var(--muted); }
-  .todo-batch-materials > summary, .todo-batch-reference > summary { cursor: pointer; font-size: 12px; color: var(--muted); }
+  .todo-batch-materials > summary, .todo-batch-reference > summary, .todo-batch-raw > summary { cursor: pointer; font-size: 12px; color: var(--muted); }
+  .todo-batch-raw pre { margin: 4px 0 0; padding: 6px 10px; border-left: 2px solid var(--line-strong); font: inherit; font-size: 12px; color: var(--ink-soft); white-space: pre-wrap; overflow-wrap: anywhere; }
   .todo-candidate { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: start; gap: 4px 10px; padding: 10px 0; border-top: 1px solid var(--line); }
   .todo-candidate > .mw-check { margin-top: 3px; justify-self: center; }
   .todo-candidate.is-decided { opacity: .62; }
@@ -74,7 +75,8 @@ export const TODO_STYLES = `
   .todo-candidate-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
   .todo-candidate-head strong { font-weight: 400; color: var(--ink); overflow-wrap: anywhere; }
   .todo-candidate-kind { flex: none; padding: 0 6px; border-radius: 999px; font-size: 11px; line-height: 18px; color: var(--ink-soft); background: var(--nav-hover); }
-  .todo-candidate-kind--suggestion { color: var(--muted); background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
+  .todo-candidate-kind--suggestion, .todo-candidate-unverified { color: var(--muted); background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
+  .todo-candidate-unverified { flex: none; padding: 0 6px; border-radius: 999px; font-size: 11px; line-height: 18px; }
   .todo-candidate-why, .todo-candidate-existing, .todo-candidate-uncertain { margin: 0; font-size: 12px; color: var(--ink-soft); }
   .todo-candidate-existing--conflict, .todo-candidate-existing--maybe_done { color: var(--tone-attention, var(--ink)); }
   .todo-candidate-uncertain { color: var(--muted); }
@@ -182,9 +184,8 @@ export const TODO_STYLES = `
   /* Tags: each kind of thing has its own wash from the palette, so kinds read apart at a glance. */
   .todo-tag { display: inline-flex; align-items: center; flex: none; height: 20px; padding: 0 7px; border-radius: var(--r-tag, 6px); background: var(--control-fill); color: var(--ink-soft); font-size: 12px; white-space: nowrap; }
   .todo-tag:empty { display: none; }
-  .todo-tag[data-kind="inbox"], .todo-tag[data-kind="lingguang"] { background: var(--hue-indigo-soft); color: var(--hue-indigo); }
-  .todo-tag[data-kind="assistant"] { background: var(--accent-soft); color: var(--accent-strong, var(--accent)); }
-  .todo-tag[data-kind="material"], .todo-tag[data-kind="onboarding"] { background: var(--hue-steel-soft); color: var(--hue-steel); }
+  .todo-tag[data-kind="source"] { background: var(--hue-indigo-soft); color: var(--hue-indigo); }
+  .todo-tag[data-kind="material"] { background: var(--hue-steel-soft); color: var(--hue-steel); }
   .todo-tag[data-kind="draft"] { background: var(--hue-purple-soft); color: var(--hue-purple); }
   .todo-tag[data-kind="blocked_by"] { background: var(--hue-cyan-soft); color: var(--hue-cyan); }
   .todo-tag[data-kind="blocks"] { background: var(--amber-soft); color: var(--amber); }

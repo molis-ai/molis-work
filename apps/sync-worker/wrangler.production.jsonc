@@ -2,15 +2,14 @@
   // Existing production resources. No credentials or Auth placeholder values belong here.
   "name": "molis-work-production",
   "account_id": "200c8682734af6babc8d4ae4afaff221",
-  "main": "src/realtime-worker.mjs",
-  "compatibility_flags": ["enable_ctx_exports"],
+  "main": "dist/index.js",
   "durable_objects": {"bindings":[{"name":"REALTIME_ROOMS","class_name":"RealtimeRoom"},{"name":"TEAM_AI_INVOCATIONS","class_name":"TeamAIInvocation"}]},
   "migrations": [{"tag":"realtime-v1","new_sqlite_classes":["RealtimeRoom"]},{"tag":"team-ai-v1","new_sqlite_classes":["TeamAIInvocation"]}],
   "compatibility_date": "2026-09-19",
   "workers_dev": true,
   "preview_urls": false,
   "ratelimits": [{"name": "SYNC_RATE_LIMIT", "namespace_id": "471982703", "simple": {"limit": 600, "period": 60}}],
-  // AUTH_ORIGIN, APPLICATION_ID, DEPLOYMENT_MODE and SYNC_WRITE_MODE are managed
+  // AUTH_ORIGIN, BILLING_ORIGIN, APPLICATION_ID, DEPLOYMENT_MODE and SYNC_WRITE_MODE are managed
   // in the Worker's runtime Variables and Secrets, not in Builds variables.
   "keep_vars": true,
   "services": [

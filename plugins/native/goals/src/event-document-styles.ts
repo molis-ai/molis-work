@@ -151,6 +151,12 @@ export const GOALS_EVENT_DOCUMENT_STYLES = `
   .goal-event-document .event-form-bottom > .event-form-actions { padding: 0; }
   /* On a very short window the fields come first: the lead under the form title gives way (390×500 left 45px of fields). */
   @media (max-height: 560px) { .goal-event-document .event-form-heading .form-lead { display: none; } }
+  @media (max-height: 360px) {
+    .goal-event-document .event-form-heading { padding: 6px 16px; }
+    .goal-event-document .event-form-heading :is(h2,h3) { font-size: 15px; }
+    .goal-event-document .event-form-heading > button { margin-bottom: 4px; }
+    .goal-event-document .event-form-bottom { padding: 6px 16px; }
+  }
   .goal-event-document .event-form[aria-busy=true] .event-form-body { animation: mw-busy-dim var(--dur-move) var(--ease-quint) var(--dur-move) both; }
   @media (prefers-reduced-motion: reduce) { .goal-event-document .event-form[aria-busy=true] .event-form-body { animation-duration: 0s; } }
   .goal-event-document .event-conflict:not([hidden]) { flex: none; max-height: 25dvh; overflow: auto; }

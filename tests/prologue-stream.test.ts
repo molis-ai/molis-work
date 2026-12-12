@@ -122,7 +122,7 @@ test("an estimated usage number is never presented as the provider's own", () =>
 
   const estimated = emptyPrologueStreamState();
   apply(estimated, { type: "usage", receipt: receipt("estimated") });
-  assert.match(estimated.usage.unavailable_reason ?? "", /保守估算/u);
+  assert.equal(estimated.usage.unavailable_reason, "estimated");
 });
 
 test("waiting for approval stops the run and records what needs deciding", () => {
@@ -169,7 +169,7 @@ test("a call still waiting for approval when the round ends reads as not execute
   applyRunEvent(stopped, { type: "cancelled" }, AT, readCall);
   assert.equal(stopped.phase, "cancelled");
   assert.deepEqual(stopped.activity.map((entry) => [entry.name, entry.state]), [["edit", "failed"]]);
-  assert.match(stopped.activity[0]!.summary, /等待批准时这一轮结束，没有执行/u);
+  assert.equal(stopped.activity[0]!.ended_by, "round-ended");
 
   // A restart replays the same events; the waiting call was never dispatched either.
   const restored = emptyPrologueStreamState();
@@ -178,7 +178,7 @@ test("a call still waiting for approval when the round ends reads as not execute
     { type: "awaiting-approval", effectRef: { id: "effect-1" }, pendingRef: { id: "pending-1" }, why: "要改 src/report.md" });
   closeInterruptedPrologueStream(restored, readCall);
   assert.deepEqual(restored.activity.map((entry) => [entry.name, entry.state]), [["edit", "failed"]]);
-  assert.match(restored.activity[0]!.summary, /等待批准时这一轮结束，没有执行/u);
+  assert.equal(restored.activity[0]!.ended_by, "round-ended");
 
   // A call that had already been dispatched keeps the honest "unknown": it may have happened.
   const dispatched = emptyPrologueStreamState();
@@ -211,10 +211,10 @@ test("BL-100: exact pending origins close every matching call and leave another 
       : ending === "failed" ? { type: ending, error: { code: "RUN_INTERRUPTED", safeMessage: "interrupted" } }
       : ending === "tripped" ? { type: ending, stage: "input", rail: "fixture", why: "stop" } : { type: ending }, AT, readCall);
     assert.deepEqual(state.activity.slice(0, 2).map(item => item.state), ["failed", "failed"], ending);
-    assert.ok(state.activity.slice(0, 2).every(item => item.summary.includes("等待批准时这一轮结束，没有执行")), ending);
+    assert.ok(state.activity.slice(0, 2).every(item => item.ended_by === "round-ended"), ending);
     // Ending surfaces map a started call to unknown; an interrupted prefix stores unknown itself.
     assert.equal(state.activity[2]!.state, ending === "prefix" || ending === "run-recovered" ? "unknown" : "started", ending);
-    assert.doesNotMatch(state.activity[2]!.summary, /没有执行/u);
+    assert.equal(state.activity[2]!.ended_by, undefined);
   }
 });
 
@@ -230,7 +230,7 @@ test("BL-100: unavailable or ambiguous approval origins never prove that an acti
     if (relation === "answered") unanswered = false; // Even a stale waiting entry is not a current approval fact.
     closeInterruptedPrologueStream(state, readCall);
     assert.deepEqual(state.activity.map(item => item.state), relation === "reused-completed-id" ? ["completed", "unknown"] : relation === "duplicate" ? ["unknown", "unknown"] : ["unknown"], relation);
-    assert.ok(state.activity.every(item => !item.summary.includes("没有执行")), relation);
+    assert.ok(state.activity.every(item => item.ended_by === undefined), relation);
   }
 });
 
@@ -246,7 +246,7 @@ test("BL-100: answered and completed calls keep their original evidence when ano
   closeInterruptedPrologueStream(state, waiting => waiting.pending_id === "open" ? "completed" : "approved-without-receipt");
   assert.deepEqual(state.activity.map(item => item.state), ["completed", "unknown"]);
   assert.equal(state.activity[0]!.output, "saved bytes");
-  assert.ok(state.activity.every(item => !item.summary.includes("没有执行")));
+  assert.ok(state.activity.every(item => item.ended_by === undefined));
 });
 
 test("a guardrail stop is terminal but is not a failure", () => {
@@ -294,10 +294,12 @@ test("compaction is a phase, not an outcome", () => {
   assert.match(failed.stop_reason ?? "", /原上下文未被替换，而它已放不下模型窗口/u);
 });
 
-test("an unrecognized frame is counted, neither treated as progress nor dropped", () => {
+test("an unrecognized frame is counted, neither treated as progress nor dropped (BL-1019: prototype names included)", () => {
   const state = emptyPrologueStreamState();
   apply(state, { type: "some-future-frame", payload: { a: 1 } } as PrologueEvent);
   assert.equal(state.unknown_frames, 1);
+  for (const type of ["constructor", "toString", "__proto__"]) apply(state, { type } as unknown as PrologueEvent);
+  assert.equal(state.unknown_frames, 4, "a frame named after an Object.prototype member is unknown, not dispatched to it");
   assert.deepEqual(state.turns, []);
   assert.deepEqual(state.activity, []);
   assert.equal(state.phase, "starting");
@@ -367,7 +369,7 @@ test("用量按网络调用累加，流式快照与最终账单不重复计费",
   assert.equal(state.usage.tokens.input, 2400);
   assert.equal(state.usage.tokens.output, 680);
   assert.equal(state.usage.cost_usd, 0.038);
-  assert.match(state.usage.unavailable_reason!, /估算/);
+  assert.equal(state.usage.unavailable_reason, "estimated");
 });
 
 test("未知用量和非美元费用不被呈现为完整的零或美元", () => {
@@ -376,7 +378,7 @@ test("未知用量和非美元费用不被呈现为完整的零或美元", () =>
     cacheRead: { source: "unknown" as const, tokens: undefined },
     cost: { source: "reported", amount: 3, currency: "CNY" } };
   apply(state, { type: "usage-recorded", callId: "a", receipt: unknown });
-  assert.match(state.usage.unavailable_reason!, /未知/);
+  assert.equal(state.usage.unavailable_reason, "partial");
   assert.equal(state.usage.cost_usd, undefined);
   assert.equal(state.usage.tokens.cached_input, undefined);
 });
@@ -475,7 +477,7 @@ test("tool correction closes text, preserves completed actions and replays witho
   assert.equal(live.phase, "running");
   assert.equal(live.activity.length, 2);
   assert.equal(live.activity[0]?.output, "original file");
-  assert.equal(live.activity[1]?.name, "工具调用纠正");
+  assert.equal(live.activity[1]?.name, "tool-call-repair");
   assert.match(live.activity[1]?.output ?? "", /均未执行/);
   assert.match(live.activity[1]?.output ?? "", /是否恢复成功以实际执行结果为准/);
   apply(live, { type: "failed", error: { code: "MODEL_TOOL_NOT_DECLARED", safeMessage: "Again unavailable" } });
@@ -500,7 +502,7 @@ test("字段级用量保留部分回执和缓存写入，未知不混成零，�
   apply(state, { type: "run-recovered", atMs: 1789900000000, transcript: "durable-prefix", operations: [] });
   assert.deepEqual(state.usage.tokens, before.tokens);
   assert.deepEqual(state.usage.coverage, before.coverage);
-  assert.match(state.usage.unavailable_reason!, /中断/);
+  assert.equal(state.usage.unavailable_reason, "interrupted");
 });
 
 test("未知来源即使带占位数字也不加入已知用量", () => {
@@ -533,7 +535,7 @@ test("整理请求计入同一小计但不覆盖主调用快照，旧记录与�
   const legacy = emptyPrologueStreamState();
   apply(legacy, { type: "compaction-started" }, { type: "compacted", replaced: 2 });
   assert.deepEqual(legacy.usage.compaction, { recorded_calls: 0, incomplete: true });
-  assert.match(legacy.usage.unavailable_reason!, /尚未报告/);
+  assert.equal(legacy.usage.unavailable_reason, "unreported");
 });
 
 test("a command activity names the whole argv, quoted where a shell would need it", () => {

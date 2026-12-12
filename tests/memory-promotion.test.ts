@@ -80,7 +80,7 @@ test("MEM-21 an expired candidate cannot be accepted and a later independent ori
   assert.ok(waiting); assert.equal(waiting.state, "pending");
   clock = Date.parse(waiting.created_at) + 14 * 24 * 60 * 60 * 1000 + 1;
   assert.deepEqual(await env.memory().candidates(person, { scope: "project" }), [], "an expired candidate leaves the review box");
-  await assert.rejects(env.memory().accept(person, waiting.candidate_id, { expected_version: waiting.version }));
+  await assert.rejects(env.memory().accept(person, waiting.candidate_id, { expected_version: waiting.version }), { code: "MEMORY_CANDIDATE_EXPIRED" });
   const later = await env.learn("second", [{ ...snapshot("person-input-2", text), occurred_at_ms: clock }]);
   assert.ok(later.every(item => item.outcome !== "written"), JSON.stringify(later));
   assert.deepEqual((await env.memory().list(person, { scope: "project" })).items, [], "nothing became formal");
@@ -111,7 +111,7 @@ test("MEM-09 a committed promotion whose record failed retries the original oper
     if (record.kind === "auto_kept" && fail) { fail = false; throw new Error("journal unavailable"); }
     originalSave(record);
   });
-  await assert.rejects(env.learn("retry-operation", originals));
+  await assert.rejects(env.learn("retry-operation", originals), { code: "memory.conflict" });
   const [committed] = await env.raw(person).list("project", "project-a");
   assert.ok(committed, "the SDK committed the promotion in one step");
   assert.equal((await env.memory().changes(person)).length, 0);
@@ -163,7 +163,7 @@ test("MEM-09 a source withdrawn after the App decided prevents the formal commit
     env.sources.delete(originals[1]!.event_id);
     return answer;
   });
-  await assert.rejects(env.learn("withdraw-after-decide", originals));
+  await assert.rejects(env.learn("withdraw-after-decide", originals), { code: "MEMORY_NOT_ACCEPTED" });
   assert.equal((await env.raw(person).list("project", "project-a")).length, 0);
   assert.equal((await env.memory().changes(person)).length, 0);
 });

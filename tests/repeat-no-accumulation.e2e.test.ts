@@ -13,7 +13,7 @@ test("VUX-36: splitting and closing, switching plugins, the side panel and the A
   const { evaluate, waitFor, navigate, command, sessionId, origin, projectId } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=todo` }, sessionId));
-  await waitFor("document.querySelector('[data-assistant-composer]') && document.querySelector('button[data-plugin-id=todo].is-current')", 20_000);
+  await waitFor("document.querySelector('[data-assistant-composer]') && document.querySelector('button[data-work-surface-open=todo].is-current')", 20_000);
   const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
   const measure = () => domCounters(command, sessionId);
   const split = async () => {
@@ -26,10 +26,11 @@ test("VUX-36: splitting and closing, switching plugins, the side panel and the A
     await waitFor("document.querySelectorAll('.tab-pane').length < 2", 10_000);
     await pause(150);
   };
-  const switchAround = async () => {
+  const switchAround = async (settle = false) => {
     for (const plugin of ["coding", "pages", "issues", "todo"]) {
-      await evaluate(`document.querySelector('button[data-plugin-id=${plugin}]').click()`);
-      await waitFor(`document.querySelector('button[data-plugin-id=${plugin}].is-current')`, 15_000);
+      await evaluate(`document.querySelector('button[data-work-surface-open=${plugin}]').click()`);
+      await waitFor(`document.querySelector('button[data-work-surface-open=${plugin}].is-current')`, 15_000);
+      if (settle) await waitFor(`document.querySelector('[data-work-surface=${plugin}]:not([data-pane-clone])')?.dataset.uiClientState === 'ready'`, 30_000);
       await pause(250);
     }
   };
@@ -60,11 +61,11 @@ test("VUX-36: splitting and closing, switching plugins, the side panel and the A
     await evaluate("document.querySelector('[data-assistant-panel-close]').click()");
     await waitFor(`!${shown("[data-assistant-panel]")}`, 10_000); await pause(150);
   };
-  const cases: Array<[string, () => Promise<void>, number]> = [["split and close", split, 60], ["switch four plugins", switchAround, 10], ["open and close the side panel", side, 30],
+  const cases: Array<[string, (warmup?: boolean) => Promise<void>, number]> = [["split and close", split, 60], ["switch four plugins", (warmup) => switchAround(Boolean(warmup)), 10], ["open and close the side panel", side, 30],
     ["open and close the Assistant, its list, side and bell", assistant, 30]];
   for (const [name, run, times] of cases) {
     // Twice first: the first runs build what is kept for good (compiled code, the panes' first frames).
-    await run(); await run();
+    await run(true); await run(true);
     const before = await measure();
     for (let i = 0; i < times; i++) await run();
     const after = await measure();

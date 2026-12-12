@@ -5,13 +5,13 @@ export function pluginCallbackContext<C extends ActionCallContext>(caller: C, fi
   // `principal` is copied like every other nested control: a plugin that writes into its view never reaches the Host's caller (W1-e).
   const view = dropIssuedIdentity({ ...caller, permissions: [...caller.permissions],
     ...(caller.principal ? { principal: { ...caller.principal } } : {}),
-    ...(caller.allowed_capability_ids ? { allowed_capability_ids: [...caller.allowed_capability_ids] } : {}),
     ...(caller.page_context ? { page_context: { ...caller.page_context } } : {}),
     ...(caller.user_action ? { user_action: { ...caller.user_action } } : {}),
     ...(caller.scene_binding ? { scene_binding: { ...caller.scene_binding } } : {}),
     ...(caller.assistant_reply ? { assistant_reply: structuredClone(caller.assistant_reply) } : {}),
     ...(caller.original_input ? { original_input: structuredClone(caller.original_input) } : {}),
   });
+  Reflect.deleteProperty(view, "delegated_from_person");
   const references = view.allowed_actions ?? caller.allowed_actions;
   if (caller.signal) followSignal(view, caller.signal);
   // Action and scene assembly may spread the view. Install the lazy property only on the object the plugin will see.
@@ -47,6 +47,7 @@ export function withoutIssuedIdentity<C extends ActionCallContext>(caller: C): C
 
 function dropIssuedIdentity<C extends ActionCallContext>(view: C): C {
   Reflect.deleteProperty(view, "host_plugin");
+  Reflect.deleteProperty(view, "artifact_read_callers");
   Reflect.deleteProperty(view, "subject_state_capture");
   Reflect.deleteProperty(view, "assert_memory_sources_current");
   Reflect.deleteProperty(view, "runtime_memory");
@@ -58,6 +59,7 @@ function dropIssuedIdentity<C extends ActionCallContext>(view: C): C {
   Reflect.deleteProperty(view, "calling_install_id");
   // Who a round's Skill reads are for is the Host's word on its own calls to `system.skills` only (S-skill-delegation); a plugin's code never sees it.
   Reflect.deleteProperty(view, "skill_round");
+  Reflect.deleteProperty(view, "plugin_round_report");
   // Whether the call entered as the person's own is the Runtime's word (`pluginActionProvider` sets it after this), never what a caller carried.
   Reflect.deleteProperty(view, "direct_person_entry");
   return view;

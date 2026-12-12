@@ -1,3 +1,5 @@
+import type { AgentRunCodeIntelligence } from "@molis-ai/molis-work-contracts/services/agent-host";
+
 /** One current inspection, shared by the route and its UI; unread facts are never zero-valued facts. */
 interface EnvironmentIdentity {
   readonly workspace_id: string;
@@ -13,14 +15,7 @@ export interface CodingEnvironmentFacts extends EnvironmentIdentity {
   readonly git_conflicted_count: number;
   readonly git_merging: boolean;
   readonly is_git_repo: boolean;
-  readonly deps_manager: string | null;
-  readonly deps_installed: boolean;
-  readonly script_names: readonly string[];
-  readonly ports: readonly number[];
-  readonly package_json_invalid?: boolean;
-  readonly env_template: string | null;
-  readonly env_keys: readonly string[];
-  readonly has_local_env: boolean;
+  readonly languages: AgentRunCodeIntelligence["languages"];
   readonly worktrees: { readonly active: number; readonly problem_count: number; readonly cleanup_count: number };
 }
 

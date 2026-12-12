@@ -7,9 +7,23 @@ import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { AgentReviewQueue, PrologueApprovalBridge, createPrologueNodeAdapter, createPrologueSurfaces, type ProloguePending, type ReviewDecisionControl } from "@molis-ai/molis-work-service-agent-host";
 import type { HostSurfaceContext, HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
+import { ComputerDriver, type DeskContext, type DesktopActionRiskAssessor } from "@molis-ai/molis-work-app-local-host";
+import { desktopState } from "./fixtures/surface-target.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import m_surface_close_assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { mkdtemp as m_surface_close_mkdtemp, rm as m_surface_close_rm } from "node:fs/promises";
+import { createRequire as m_surface_close_createRequire } from "node:module";
+import { tmpdir as m_surface_close_tmpdir } from "node:os";
+import { join as m_surface_close_join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import m_surface_close_test from "node:test";
+import { createPrologueNodeAdapter as m_surface_close_createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { sameProjectBoards as m_surface_close_sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const deferred = () => { let resolve!: () => void; const promise = new Promise<void>(done => { resolve = done; }); return { promise, resolve }; };
 const session = (id: string) => ({ ref: { kind: "session" as const, id, revision: 1 } });
@@ -213,7 +227,7 @@ test("APR-11: actual Adapter credential failure after attach releases that Surfa
   const root = await mkdtemp(join(tmpdir(), "molis-surface-start-")), page = driver();
   let fail = true, modelCalls = 0;
   const modelEndpoint = await loopbackModel(t, async () => { modelCalls += 1; return cogniaScriptedResponse(undefined, "Finished."); });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "d2beca80-79bd-47a8-b416-6fa24cf32cbe", appVersion: "1.0.0" }, storageRoot: root, reviewQueue: new AgentReviewQueue(),
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "d2beca80-79bd-47a8-b416-6fa24cf32cbe", appVersion: "1.0.0" }, storageRoot: root, reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential() { if (fail) throw new Error("credential temporarily unreadable"); return "test-only"; },
     surfaces: { driverFor: () => page.surface, siteDecisions: () => [] },
@@ -224,7 +238,7 @@ test("APR-11: actual Adapter credential failure after attach releases that Surfa
   const role = { role_id: "helper", workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: [] };
   const request = { ...owner, session: original, workspace: "business" as const, role_id: role.role_id, role, task: "Read this page." };
   await assert.rejects(adapter.start(request), /credential temporarily unreadable/);
-  assert.equal(modelCalls, 0); assert.equal(page.releases.length, 1); assert.throws(() => page.releases[0]!.assertCurrent());
+  assert.equal(modelCalls, 0); assert.equal(page.releases.length, 1); assert.throws(() => page.releases[0]!.assertCurrent(), { code: "agent.review_not_permitted" });
   fail = false;
   const started = await adapter.start(request);
   await until(async () => { const view = await adapter.read(started.ref); return view.phase === "completed" ? view : undefined; }, "fresh round did not finish");
@@ -251,14 +265,14 @@ const observationId = (body: Record<string, unknown>) => {
 };
 
 async function sdkFixture(t: TestContext, surface: HostSurfaceDriver, script: (body: Record<string, unknown>, turn: number) => Response) {
-  const root = await mkdtemp(join(tmpdir(), "molis-surface-round-")), queue = new AgentReviewQueue(); let calls = 0;
+  const root = await mkdtemp(join(tmpdir(), "molis-surface-round-")), queue = new AgentReviewQueue({ permissions: testPermissionService() }); let calls = 0;
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const raw = init.body;
     assert.ok(typeof raw === "string" || raw instanceof Uint8Array);
     const body: unknown = JSON.parse(typeof raw === "string" ? raw : new TextDecoder().decode(raw));
     assert.ok(record(body)); return script(body, calls++);
   });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "d6abc687-0054-4e64-bfc7-f2a49e4659b7", appVersion: "1.0.0" }, storageRoot: root, reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "d6abc687-0054-4e64-bfc7-f2a49e4659b7", appVersion: "1.0.0" }, storageRoot: root, reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only", surfaces: { driverFor: () => surface.kind === "browser" ? surface : null,
       ...(surface.kind === "desktop" ? { desktop: () => surface } : {}), siteDecisions: () => [] },
@@ -328,7 +342,7 @@ for (const kind of ["browser", "desktop"] as const) for (const failure of ["expi
   if (review.document.kind === "tool-operation") assert.equal(review.document.round_allow, undefined);
   const available = await f.queue.decisions(review.review_id);
   assert.equal(available.approve.available, false); assert.equal(available.reject.available, true);
-  for (const remember of [undefined, "app-this-round"] as const) {
+  for (const remember of [undefined, "permanent"] as const) {
     await assert.rejects(f.queue.respond({ review_id: review.review_id, version: review.reference.version,
       decision: "approve", actor_id: "person", ...(remember ? { remember } : {}) }), { code: "agent.review_not_permitted" });
     assert.equal(f.queue.receipt(review.review_id)?.status, "pending");
@@ -340,10 +354,10 @@ for (const kind of ["browser", "desktop"] as const) for (const failure of ["expi
 });
 
 for (const ending of ["cancelled", "expired"] as const) for (const stage of ["document", "reference", "authority"] as const) test(`APR-13: ${ending} during approval ${stage} read publishes and saves no new review`, async () => {
-  let time = Date.now(); const now = () => new Date(time);
-  const queue = new AgentReviewQueue({ now }), entered = deferred(), release = deferred(); let active = true, saved = 0;
+  const time = Date.now(), now = () => new Date(time);
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), now }), entered = deferred(), release = deferred(); let active = true, saved = 0;
   const pending: ProloguePending = { ref: { kind: "pending", id: "original", revision: 1 }, kind: "effect-approval", state: "open", why: "Original request",
-    effectRef: { kind: "effect", id: "effect", revision: 1 }, origin: { session: "session", run: "run" }, expiresAtWallMs: time + 60_000 };
+    effectRef: { kind: "effect", id: "effect", revision: 1 }, origin: { session: "session", run: "run" } };
   const hold = async (at: typeof stage) => { if (stage === at) { entered.resolve(); await release.promise; } };
   const bridge = new PrologueApprovalBridge({ queue, now, recordRequest: async () => { saved += 1; }, pendings: {
     read: async () => pending,
@@ -356,10 +370,31 @@ for (const ending of ["cancelled", "expired"] as const) for (const stage of ["do
   try {
     const mirrored = bridge.mirrorPending({ pendingRef: pending.ref, owner: { project_id: "project", plugin_id: "plugin" }, run: { session_id: "session", run_id: "run" } });
     const refused = assert.rejects(mirrored, { code: "agent.pending_not_open" });
-    await entered.promise; if (ending === "cancelled") active = false; else time = pending.expiresAtWallMs!;
+    await entered.promise; if (ending === "cancelled") active = false; else pending.state = "expired";
     release.resolve(); await refused;
     assert.equal(queue.list("project").length, 0); assert.equal(saved, 0);
   } finally { release.resolve(); await bridge.close(); }
+});
+
+test("Decision 70: an open approval pending waits without wall-clock expiry refusal", async () => {
+  let time = Date.now(); const now = () => new Date(time);
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), now });
+  const pending: ProloguePending = { ref: { kind: "pending", id: "open-wait", revision: 1 }, kind: "effect-approval", state: "open", why: "Wait for person",
+    effectRef: { kind: "effect", id: "effect", revision: 1 }, origin: { session: "session", run: "run" } };
+  const bridge = new PrologueApprovalBridge({ queue, now, pendings: {
+    read: async () => pending,
+    document: async () => ({ kind: "tool-operation", tool: "surface-act", summary: "Wait for person", fields: [] }),
+    reference: async () => ({ owner: { kind: "agent-review", project_id: "project", plugin_id: "plugin", install_id: "install" }, id: "prologue:open-wait", version: "version" }),
+    approvalAuthority: async () => ({ beforeEffect() {}, assertCurrent() {} }),
+    canAnswer: () => true,
+    answer: async () => ({ authorized: true }),
+  } });
+  try {
+    time += 24 * 60 * 60_000;
+    const request = await bridge.mirrorPending({ pendingRef: pending.ref, owner: { project_id: "project", plugin_id: "plugin" }, run: { session_id: "session", run_id: "run" } });
+    assert.equal(request.review_id, "prologue:open-wait");
+    assert.equal(queue.list("project").length, 1);
+  } finally { await bridge.close(); }
 });
 
 for (const node of ["missing", "unreadable", "coordinates"] as const) test(`APR-13: browser ${node} target is approved only when the exact intended point is reviewable`, { timeout: 30_000 }, async t => {
@@ -406,7 +441,7 @@ test("APR-11 / BL-360: a failed stop save keeps the original Surface and waiter;
   assert.deepEqual(page.inputs, [context]); assert.equal(page.releases.length, 1);
 });
 
-test("APR-13: an otherwise approvable browser card refuses a forged app-this-round option before saving any decision", { timeout: 30_000 }, async t => {
+test("APR-13: an otherwise approvable browser card refuses a forged permanent remember option before saving any decision", { timeout: 30_000 }, async t => {
   const page = driver();
   const f = await sdkFixture(t, page.surface, (body, turn) => turn === 0 ? cogniaScriptedResponse({ name: "surface-list", input: {} })
     : turn === 1 ? cogniaScriptedResponse({ name: "surface-observe", input: { target: targetId(body, "browser"), kind: "dom" } })
@@ -414,7 +449,7 @@ test("APR-13: an otherwise approvable browser card refuses a forged app-this-rou
   const run = await f.adapter.start(f.request);
   const review = await until(async () => f.queue.list(f.owner.project_id, "pending")[0], "original review did not appear");
   assert.equal((await f.queue.decisions(review.review_id)).approve.available, true);
-  await assert.rejects(f.queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "person", remember: "app-this-round" }), { code: "agent.review_not_permitted" });
+  await assert.rejects(f.queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "person", remember: "permanent" }), { code: "agent.review_not_permitted" });
   assert.equal(f.queue.receipt(review.review_id)?.status, "pending"); assert.equal(f.queue.receipt(review.review_id)?.decided_at, null); assert.deepEqual(page.inputs, []);
   await f.queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "person" });
   await f.finished(run.ref); assert.equal(page.inputs.length, 1);
@@ -447,7 +482,7 @@ test("APR-13: cancelled pending projection is refused at the original session in
   assert.deepEqual(page.inputs, []);
 });
 
-test("APR-13: an accepted desktop app-this-round choice is installed against its original binding after the pending settles", { timeout: 30_000 }, async t => {
+test("APR-13 + Decision 70: an accepted permanent desktop-app choice persists in UPS across runs and auto-approves ordinary actions", { timeout: 30_000 }, async t => {
   const desk = driver("desktop"); let observation = "";
   const f = await sdkFixture(t, desk.surface, (body, turn) => {
     if (turn === 0) return cogniaScriptedResponse({ name: "surface-list", input: {} });
@@ -459,14 +494,129 @@ test("APR-13: an accepted desktop app-this-round choice is installed against its
   const run = await f.adapter.start(f.request);
   const review = await until(async () => f.queue.list(f.owner.project_id, "pending")[0], "desktop review did not appear");
   assert.ok(review.document.kind === "tool-operation" && review.document.round_allow);
-  const receipt = await f.queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "person", remember: "app-this-round" });
+  const receipt = await f.queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "person", remember: "permanent" });
   assert.equal(receipt.remember_error, undefined);
   await f.finished(run.ref); assert.equal(desk.inputs.length, 2); assert.equal(desk.inputs[0], desk.inputs[1]);
   const rows = f.queue.list(f.owner.project_id).map(row => f.queue.receipt(row.review_id)!);
   assert.equal(rows.length, 2, "the second original effect keeps its own approval receipt");
   assert.equal(rows.filter(row => row.source?.kind === "person").length, 1);
-  assert.equal(rows.filter(row => row.source?.kind === "policy" && row.source.owner === "agent.run-app").length, 1);
-  assert.equal(f.queue.permissions.list().some(row => row.owner === "run-app"), false, "a terminal run releases its app permission");
+  assert.equal(rows.filter(row => row.source?.kind === "policy" && row.source.owner === "agent.desktop-app").length, 1);
+  const persisted = await f.queue.matchDesktopApp(f.owner.project_id, f.owner.plugin_id, review.document.round_allow.app);
+  assert.ok(persisted, "Decision 70: permanent desktop-app allow persists after the run ends");
+});
+
+test("S-computer-action-risk C-08 D9: permanent UPS desktop grant auto-approves AI-reversible actions, while Japanese send and uncertain AI still require explicit approval", { timeout: 30_000 }, async t => {
+  const bundleId = "jp.naver.line.mac", appName = "LINE";
+  const frame: [number, number, number, number] = [0, 0, 800, 600];
+  const state = desktopState({
+    bundle_id: bundleId, name: appName, pid: 4, active: true, hidden: false, front_pid: 4,
+    window: { title: "Chat", frame, window_id: 1, document: "" },
+  });
+  const target = { bundle_id: bundleId, name: appName, pid: 4, verdict: { tier: "ask" as const, reason: "", built_in: true } };
+  const controls: Record<string, { name: string; role: string; fingerprint: string }> = {
+    "20,20": { name: "Unread", role: "AXTab", fingerprint: "fp-unread" },
+    "30,20": { name: "Archived", role: "AXTab", fingerprint: "fp-archived" },
+    "60,20": { name: "送信", role: "AXButton", fingerprint: "fp-send" },
+    "100,20": { name: "Continue", role: "AXButton", fingerprint: "fp-continue" },
+  };
+  const executed: string[] = [];
+  const assessor: DesktopActionRiskAssessor = async input => {
+    if (input.control_label === "Unread" || input.control_label === "Archived") return { irreversible: false, why: "" };
+    if (input.action.what === "key" && input.action.keys.join("+") === "Tab") return { irreversible: false, why: "" };
+    if (input.control_label === "送信") return { irreversible: true, why: "Clicking '送信' sends a chat message." };
+    return { irreversible: true, why: "Uncertain whether 'Continue' triggers an external action." };
+  };
+  const deskCtx: DeskContext = {
+    helper: {
+      async call<T>(op: string, payload?: Record<string, unknown>, _timeout?: number, beforeSend?: () => void, onDispatch?: () => void): Promise<T> {
+        beforeSend?.(); onDispatch?.();
+        if (op === "app.state" || op === "app.open") return state as T;
+        if (op === "observe.tree") return { window: { title: "Chat", frame }, nodes: [
+          { role: "AXTab", name: "Unread", depth: 0, frame: [10, 10, 20, 20] },
+          { role: "AXTab", name: "Archived", depth: 0, frame: [25, 10, 20, 20] },
+          { role: "AXButton", name: "送信", depth: 0, frame: [50, 10, 20, 20] },
+          { role: "AXButton", name: "Continue", depth: 0, frame: [90, 10, 20, 20] },
+        ], truncated: false, menus: [] } as T;
+        if (op === "observe.screenshot") return { png: Buffer.from("png").toString("base64"), included_pids: [4], password_fields: 0, masked: 0 } as T;
+        if (op === "probe.point") {
+          const [px, py] = (payload?.point as [number, number]) ?? [0, 0];
+          const hit = controls[`${px},${py}`];
+          return { window: { id: 1, pid: 4, title: "Chat" }, element: { pid: 4, name: hit?.name ?? "", role: hit?.role ?? "AXButton", fingerprint: hit?.fingerprint ?? "", name_truncated: false, window_title: "Chat" } } as T;
+        }
+        if (op === "input.key") { executed.push(`key:${(payload?.keys as string[] | undefined)?.join("+") ?? ""}`); return { done: true } as T; }
+        if (op === "input.pointer") {
+          const [px, py] = (payload?.point as [number, number]) ?? [0, 0];
+          executed.push(`click:${controls[`${px},${py}`]?.name ?? "unknown"}`);
+          return { done: true } as T;
+        }
+        throw new Error(op);
+      },
+    },
+    settings: { forbiddenIds: () => [] },
+    target: () => target,
+    setTarget: () => undefined,
+    takeovers: () => 0,
+    assertCurrent: () => undefined,
+    assertReady: () => undefined,
+    ready: async () => undefined,
+    readiness: async () => null,
+    mark: () => undefined,
+    activity: () => null,
+    recordStep: () => undefined,
+    emitFrame: () => undefined,
+    rememberProduced: () => undefined,
+    masked: () => true,
+    pauseForPerson: () => undefined,
+    pendingPersonMove: () => false,
+    changed: () => undefined,
+    describeRound: () => undefined,
+    noteRun: () => undefined,
+    release: () => undefined,
+    assessActionRisk: assessor,
+  };
+
+  let obs = "";
+  const f = await sdkFixture(t, new ComputerDriver(deskCtx).surface(), (body, turn) => {
+    if (turn === 0) return cogniaScriptedResponse({ name: "surface-list", input: {} });
+    if (turn === 1) return cogniaScriptedResponse({ name: "surface-observe", input: { target: targetId(body, "desktop"), kind: "accessibility-tree" } });
+    if (turn === 2) { obs = observationId(body); return cogniaScriptedResponse({ name: "surface-act", input: { observation: obs, do: "pointer", x: 20, y: 20 } }); }
+    if (turn === 3) return cogniaScriptedResponse({ name: "surface-act", input: { observation: obs, do: "key", keys: ["Tab"] } });
+    if (turn === 4) return cogniaScriptedResponse({ name: "surface-act", input: { observation: obs, do: "pointer", x: 30, y: 20 } });
+    if (turn === 5) return cogniaScriptedResponse({ name: "surface-act", input: { observation: obs, do: "pointer", x: 60, y: 20 } });
+    if (turn === 6) return cogniaScriptedResponse({ name: "surface-act", input: { observation: obs, do: "pointer", x: 100, y: 20 } });
+    return cogniaScriptedResponse();
+  });
+
+  const run = await f.adapter.start(f.request);
+  // Turn 2: first reversible click prompts with `round_allow`; user grants permanent UPS permission for LINE.
+  const firstCard = await until(async () => f.queue.list(f.owner.project_id, "pending")[0], "initial desktop review did not appear");
+  assert.ok(firstCard.document.kind === "tool-operation" && firstCard.document.round_allow?.app === bundleId);
+  await f.queue.respond({ review_id: firstCard.review_id, version: firstCard.reference.version, decision: "approve", actor_id: "person", remember: "permanent" });
+
+  // Turn 3 (AI-reversible Tab key) and Turn 4 (AI-reversible "Archived" click) auto-approve via UPS without prompting;
+  // Turn 5 (Japanese 「送信」) MUST stop for explicit approval with IRREVERSIBLE warning and no `round_allow`.
+  const sendCard = await until(
+    async () => f.queue.list(f.owner.project_id, "pending").find(row => row.review_id !== firstCard.review_id),
+    "Japanese 送信 action did not prompt for approval",
+  );
+  assert.equal(sendCard.document.kind, "tool-operation");
+  assert.equal(sendCard.document.round_allow, undefined, "irreversible Japanese send cannot offer round_allow");
+  assert.match(JSON.stringify(sendCard.document), /IRREVERSIBLE/u);
+  assert.deepEqual(executed, ["click:Unread", "key:Tab", "click:Archived"], "reversible actions ran automatically via UPS grant before 送信 paused");
+  await f.queue.respond({ review_id: sendCard.review_id, version: sendCard.reference.version, decision: "approve", actor_id: "person" });
+
+  // Turn 6 (uncertain AI verdict) MUST also stop for explicit approval (fail-closed) even with UPS grant active.
+  const uncertainCard = await until(
+    async () => f.queue.list(f.owner.project_id, "pending").find(row => row.review_id !== firstCard.review_id && row.review_id !== sendCard.review_id),
+    "uncertain AI action did not prompt for approval",
+  );
+  assert.equal(uncertainCard.document.kind, "tool-operation");
+  assert.equal(uncertainCard.document.round_allow, undefined);
+  assert.match(JSON.stringify(uncertainCard.document), /IRREVERSIBLE/u);
+  await f.queue.respond({ review_id: uncertainCard.review_id, version: uncertainCard.reference.version, decision: "reject", actor_id: "person" });
+
+  await f.finished(run.ref);
+  assert.deepEqual(executed, ["click:Unread", "key:Tab", "click:Archived", "click:送信"], "rejected uncertain action was never executed");
 });
 
 test("APR-13: the person reviews the entire long text including its tail before that exact text reaches the driver", { timeout: 30_000 }, async t => {
@@ -530,7 +680,7 @@ test("APR-11: a failed Surface close still drains the actual SDK and retains own
   assert.ok("diagnostics" in f.adapter && typeof f.adapter.diagnostics === "function");
   assert.equal(f.adapter.diagnostics().state, "stopped", "Surface failure cannot skip the SDK final drain");
   assert.equal(page.releases.length, 2); assert.equal(page.releases[0], page.releases[1]); assert.deepEqual(page.inputs, []);
-  const reopen = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "d6abc687-0054-4e64-bfc7-f2a49e4659b7", appVersion: "1.0.0" }, storageRoot: f.root,
+  const reopen = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "d6abc687-0054-4e64-bfc7-f2a49e4659b7", appVersion: "1.0.0" }, storageRoot: f.root,
     modelConfiguration: async () => { throw new Error("Closing must not request a model"); } });
   const busy = reopen(); await assert.rejects(busy, { code: "agent.storage_busy" }); await busy.close();
   await f.adapter.close(); assert.equal(page.releases.length, 2, "completed driver cleanup must not repeat");
@@ -557,3 +707,38 @@ test("APR-11: a dependent Git owner failing after Surface cleanup leaves its act
   assert.ok(next.session_id);
   await f.adapter.close(); assert.equal(attempts, 2); assert.equal(page.releases.length, 2); assert.deepEqual(page.inputs, []);
 });
+
+
+// --- Consolidated from tests/security-invariants-surface-close.test.ts ---
+{
+// The actual adapter must drain its original SDK even when cleanup requires recovery; the child ends only after those assertions.
+for (const phase of ["prepare", "cancel", "cancel-unresolved"] as const) m_surface_close_test(`APR-11: unknown original Surface ${phase} cannot close successfully without its owner's confirmed recovery of the same disk record`, { timeout: 30_000 }, async t => {
+  const root = await m_surface_close_mkdtemp(m_surface_close_join(m_surface_close_tmpdir(), "molis-surface-unknown-close-"));
+  t.after(() => m_surface_close_rm(root, { recursive: true, force: true }));
+  const { stdout } = await promisify(execFile)(process.execPath, [fileURLToPath(new URL("./fixtures/surface-close-unknown.mjs", import.meta.url)), root, phase],
+    { timeout: 20_000, maxBuffer: 512 * 1024 });
+  m_surface_close_assert.deepEqual(JSON.parse(stdout), { state: phase === "cancel-unresolved" ? "failed" : "stopped", lost: 1, inputs: 0, unsubscribed: 1,
+    ownerRetained: phase !== "cancel", confirmedCancellations: phase === "cancel" ? 1 : 0 });
+  const requireSdk = m_surface_close_createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
+  const sdk: { createNodeHost(input: { storageRoot: string }): { storage: {
+    list(input: { kind: string }): Promise<{ records: Array<{ id: string }> }>;
+    readSecure(input: { kind: string; id: string }): Promise<Uint8Array>;
+  } } } = await import(requireSdk.resolve("@prologue/sdk/node"));
+  const store = sdk.createNodeHost({ storageRoot: root }).storage;
+  const kind = "f74ab205-51dd-457b-8f85-a18c35bc2b39~effects", before = await store.list({ kind });
+  const records: Array<{ id: string; state: string }> = [];
+  for (const row of before.records) {
+    const bytes = await store.readSecure({ kind, id: row.id });
+    try {
+      const effect: { state: string; proposal: { subject: { what: string } } } = JSON.parse(new TextDecoder().decode(bytes));
+      if (effect.proposal.subject.what === "surface") records.push({ id: row.id, state: effect.state });
+    } finally { bytes.fill(0); }
+  }
+  m_surface_close_assert.equal(records.length, 1); m_surface_close_assert.equal(records[0]!.state, phase === "prepare" ? "awaiting-approval" : "cancelled", "cleanup cannot erase the original record or infer the result of a lost reply");
+  const reopened = await m_surface_close_createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: m_surface_close_sameProjectBoards, app: { appId: "f74ab205-51dd-457b-8f85-a18c35bc2b39", appVersion: "1.0.0" }, storageRoot: root,
+    modelConfiguration: async () => { throw new Error("Recovery must not dispatch a model"); } });
+  await reopened.close();
+  const after = await store.list({ kind });
+  m_surface_close_assert.deepEqual(after.records.map(row => row.id), before.records.map(row => row.id), "restart must not create a substitute effect");
+});
+}

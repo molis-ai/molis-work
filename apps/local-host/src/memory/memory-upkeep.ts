@@ -7,26 +7,32 @@ import type { MemoryCaller, MemoryService } from "@molis-ai/molis-work-service-m
 import { MEMORY_TIDY } from "../agent-definitions/system-prompts.js";
 import { resolveModelPrompt } from "../agent-definitions/instructions.js";
 import { hostTextGeneration, type HostTextGeneration } from "../host-complete-text.js";
+import type { PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
+import { recordKeptMemoryReply } from "./memory-reply.js";
 import { localWebActionContext } from "../local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "../local-owner-permissions.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { MolisWorkLocalHost } from "../project-host.js";
+
+// What the model is asked for: the pairs' fields, named but not required; each pair is checked on its own below and one that is not
+// a pair is left out alone.
+const PAIRS_SCHEMA = {
+  type: "object",
+  properties: { duplicates: { type: "array", items: { type: "array", items: { type: "string" } } },
+    conflicts: { type: "array", items: { type: "object", properties: { a: { type: "string" }, b: { type: "string" }, why: { type: "string" } } } } },
+  required: ["duplicates", "conflicts"],
+} satisfies PrologueStructuredRequest["schema"];
+const isPair = (value: unknown): value is [string, string] => Array.isArray(value) && value.length === 2 && value.every(id => typeof id === "string");
+const conflictOf = (value: unknown): { a: string; b: string; why: string } | undefined => {
+  const { a, b, why } = (value ?? {}) as { a?: unknown; b?: unknown; why?: unknown };
+  return typeof a === "string" && typeof b === "string" ? { a, b, why: typeof why === "string" ? why : "" } : undefined;
+};
 
 /**
  * One upkeep pass (specs/archive/memory-system §6.4): the memory service's deterministic rules, with the model only asked for
  * possible duplicates and contradictions (they go to the person), and each memory's object checked through its own
  * plugin's reader — never a plugin's store.
  */
-const PAIRS_SCHEMA = {
-  type: "object",
-  properties: {
-    duplicates: { type: "array", maxItems: 20, items: { type: "array", minItems: 2, maxItems: 2, items: { type: "string", maxLength: 200 } } },
-    conflicts: { type: "array", maxItems: 20, items: { type: "object", properties: { a: { type: "string", maxLength: 200 }, b: { type: "string", maxLength: 200 }, why: { type: "string", maxLength: 200 } },
-      required: ["a", "b", "why"] } },
-  },
-  required: ["duplicates", "conflicts"],
-} as const;
-
 export async function runUpkeep(service: MemoryService, input: { homeDirectory: string; localHost: MolisWorkLocalHost; caller: MemoryCaller; projects: readonly string[];
   generate?: HostTextGeneration | undefined }): Promise<MemoryUpkeepReport> {
   const generate = "generate" in input ? input.generate : hostTextGeneration({ homeDirectory: input.homeDirectory });
@@ -35,11 +41,16 @@ export async function runUpkeep(service: MemoryService, input: { homeDirectory: 
   const contextFor = upkeepContexts(input.localHost);
   return service.upkeep(input.caller, {
     projects: input.projects,
-    ...(generate ? { tidy: async entries => {
+    ...(generate ? { tidy: async (entries, project_id) => {
       const result = await generate(resolveModelPrompt(input.homeDirectory, instructed(MEMORY_TIDY, fencedMaterials({ memories: entries }, randomBytes(8).toString("hex"))), "memory.tidy"), {
-        structured: { mode: "local", name: "memory_pairs", schema: PAIRS_SCHEMA as never }, timeoutMs: 120_000, maxOutputTokens: 1200 });
-      const found = result.structured as { duplicates?: Array<[string, string]>; conflicts?: Array<{ a: string; b: string; why: string }> } | undefined;
-      return found && Array.isArray(found.duplicates) && Array.isArray(found.conflicts) ? { duplicates: found.duplicates, conflicts: found.conflicts } : null;
+        structured: { name: "memory_pairs", schema: PAIRS_SCHEMA }, maxOutputTokens: "model-window" });
+      result.validateResult();
+      if (result.structured === undefined) {
+        recordKeptMemoryReply(input.homeDirectory, { actor_id: input.caller.actor_id, project_id }, MEMORY_TIDY.prompt_id, result);
+        return null;
+      }
+      const { duplicates, conflicts } = result.structured as { duplicates: unknown[]; conflicts: unknown[] };
+      return { duplicates: duplicates.filter(isPair), conflicts: conflicts.flatMap(one => conflictOf(one) ?? []) };
     } } : {}),
     objectState: ref => objectState(input.localHost, ref, contextFor),
   });
@@ -79,9 +90,9 @@ export async function objectTitles(localHost: MolisWorkLocalHost, reference: Loc
   const views: readonly ActionView[] = await Promise.resolve(client.discover(context)).catch(() => []);
   const out: Record<string, { title: string; owner: string }> = {};
   for (const object of unique) {
-    const reader = findSubjectReader(views, object.kind);
-    if (reader.found !== "one" || (reader.view.provider.plugin_id ?? reader.view.provider.provider_id) !== object.plugin_id) continue;
-    const read = await Promise.resolve(client.invoke(context, { capability_id: reader.view.capability_id, version: reader.view.version, provider_id: reader.view.provider.provider_id },
+    const reader = findSubjectReader(views, object.kind, { plugin_id: object.plugin_id });
+    if (reader.found !== "one") continue;
+    const read = await Promise.resolve(client.invoke(context, { capability_id: reader.view.capability_id, provider_id: reader.view.provider.provider_id },
       { subject_id: object.id })).catch(() => null) as { title?: unknown } | null;
     if (read && typeof read.title === "string" && read.title.trim()) out[memoryObjectKey(object)] = { title: read.title.trim().slice(0, 80), owner: reader.view.provider.title };
   }
@@ -97,13 +108,18 @@ async function objectState(localHost: MolisWorkLocalHost, ref: { kind: string; i
   const context = await contextFor(reference);
   const views: readonly ActionView[] = await Promise.resolve(client.discover(context)).catch(() => []);
   const reader = findSubjectReader(views, ref.kind);
-  if (reader.found !== "one") return "unknown";
-  try {
-    await client.invoke(context, { capability_id: reader.view.capability_id, version: reader.view.version, provider_id: reader.view.provider.provider_id }, { subject_id: ref.id });
-    return "ok";
-  } catch (error) {
-    return readerOutcome(String((error as { code?: string }).code ?? ""));
+  if (reader.found !== "one" && reader.found !== "ambiguous") return "unknown";
+  const candidates = reader.found === "one" ? [reader.view] : reader.views;
+  let allMissing = true;
+  for (const view of candidates) {
+    try {
+      await client.invoke(context, { capability_id: view.capability_id, provider_id: view.provider.provider_id }, { subject_id: ref.id });
+      return "ok";
+    } catch (error) {
+      if (readerOutcome(String((error as { code?: string }).code ?? "")) !== "missing") allMissing = false;
+    }
   }
+  return allMissing ? "missing" : "unknown";
 }
 
 /**

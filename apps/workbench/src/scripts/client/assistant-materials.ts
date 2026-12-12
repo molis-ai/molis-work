@@ -31,7 +31,7 @@ export const ASSISTANT_MATERIALS_PART = String.raw`  /* ─── Sending ──
     const text = cur.isCollapsed ? "" : cur.toString().trim();
     if (!text) { sel = null; joined.delete("selection"); paintMats(); return; }
     const extSurf = Boolean(nodeEl.closest("[data-work-surface='sessions']"));
-    sel = { text: text.slice(0, 8000), truncated: text.length > 8000, surface: nodeEl.closest("[data-assistant-context]"), externalSession: extSurf };
+    sel = { text, surface: nodeEl.closest("[data-assistant-context]"), externalSession: extSurf };
     if (extSurf) joined.delete("selection");
     removed.delete("selection");
     paintMats();
@@ -48,15 +48,15 @@ export const ASSISTANT_MATERIALS_PART = String.raw`  /* ─── Sending ──
       try { return JSON.parse(surf.getAttribute("data-assistant-context") || "null"); } catch { return null; }
     }
     const shown = document.querySelector(".plugin-rail-items [aria-current][data-plugin-id]");
-    if (background && background.object && shown && shown.dataset.pluginId === background.source.surface) {
-      return { plugin_id: background.source.surface, surface_title: background.source.title, object: background.object };
+    if (background && background.object && shown && shown.dataset.pluginId === background.source.plugin_id) {
+      return { plugin_id: shown.dataset.pluginId, surface: shown.dataset.workSurfaceOpen, surface_title: background.source.title, object: background.object };
     }
     // No declaration: the open tab still says which object the person is on.
     const tab = document.querySelector(".tab-item[aria-current='page'][data-item-id]");
     if (!tab) return null;
     const kind = declaredKinds[tab.dataset.plugin];
     const title = tab.getAttribute("title") || "";
-    return { plugin_id: tab.dataset.plugin, surface_title: title, ...(kind ? { object: { kind, id: tab.dataset.itemId, title } } : {}) };
+    return { plugin_id: tab.dataset.tabOwner, surface: tab.dataset.plugin, surface_title: title, ...(kind ? { object: { kind, id: tab.dataset.itemId, title } } : {}) };
   };
   /* What the person looks at is not what they work on. A page object goes with a Send only when it already belongs to
      the current work (opened from it, produced by it) or the person adds it with +; then the model sees it and the work
@@ -65,7 +65,7 @@ export const ASSISTANT_MATERIALS_PART = String.raw`  /* ─── Sending ──
   const { objectKey, belongsToWork, holds, relatedWorks, pickable, forgetRelated } = (${ASSISTANT_WORK_OBJECTS_FACTORY_SCRIPT})({ api, joined, open: () => Boolean(panel && !panel.hidden),
     current: () => (view && view.work.work_id === curId ? view : null), repaint: () => paintMats(), readText });
   /** The page's session of the plugin a new work aims at, which it continues instead of starting another. */
-  const executorSession = (id) => { const offer = id === "assistant" ? null : executorOffer(id), ctx = pageCtx(); return offer && ctx && ctx.object && ctx.object.kind === offer.session_kind ? ctx.object.id : null; };
+  const executorSession = (id) => { const offer = id === "assistant" ? null : executorOffer(id), ctx = pageCtx(); return selectedPartition() === project?.id && offer && ctx && ctx.object && ctx.object.kind === offer.session_kind ? ctx.object.id : null; };
   const pageObject = () => {
     const ctx = pageCtx();
     if (!ctx || !ctx.object || removed.has("object")) return null;
@@ -123,7 +123,7 @@ export const ASSISTANT_MATERIALS_PART = String.raw`  /* ─── Sending ──
     current: () => (view && view.work.work_id === curId ? view : null), pickFile, expired: EXPIRED_IMAGE, block: () => blocks.materials,
     pending: () => materialsNow().filter((item) => !item.optional && !item.infoOnly).map((item) => ({ kind: item.key === "draft" ? "text" : item.key === "selection" ? "selection" : item.key.startsWith("file:") ? (files.find((file) => "file:" + file.material_id === item.key) || {}).kind || "file" : "object", title: item.label })).concat(stripPending()) });
   const surroundings = (${ASSISTANT_SIDE_SURROUNDINGS_FACTORY_SCRIPT})({ readText, el, card, group, stack, paintBlock, keepFocus, api, environmentBlock: () => blocks.environment, toolsBlock: () => blocks.tools });
-  const usagePane = (${ASSISTANT_SIDE_USAGE_FACTORY_SCRIPT})({ readText, el, progress, api, toast: (error) => host.showToast?.(error), box: () => usageBox, current: () => (view && view.work.work_id === curId ? view : null), adopt: (next) => { if (next?.work?.work_id) adoptView(next.work.work_id, next); } });
+  const usagePane = (${ASSISTANT_SIDE_USAGE_FACTORY_SCRIPT})({ el, progress, box: () => usageBox, current: () => (view && view.work.work_id === curId ? view : null) });
   contextStrip = stripNode && (${ASSISTANT_CONTEXT_STRIP_FACTORY_SCRIPT})({ strip: stripNode, readText, el, items: materialsNow, open: () => Boolean(panel && !panel.hidden), focused: () => document.activeElement === input,
     add: (item) => { if (item && item.addDisabled) return; if (item && item.key === "selection") joined.add("selection"); else { const page = pageObject(); if (page) joined.add(objectKey(page.object)); } paintMats(); },
     drop: (item) => { dropMaterial(item); paintMats(); },
@@ -135,14 +135,14 @@ export const ASSISTANT_MATERIALS_PART = String.raw`  /* ─── Sending ──
     const ctx = pageCtx();
     const cur = document.querySelector("[data-plugin-picker-current]");
     const active = document.querySelector(".plugin-rail-items [aria-current][data-plugin-id]");
-    const surf = (sel && sel.externalSession && joined.has("selection")) ? "sessions" : (ctx && ctx.plugin_id) || (active && active.dataset.pluginId) || "home";
+    const surf = (sel && sel.externalSession && joined.has("selection")) ? "sessions" : (ctx && ctx.surface) || (active && active.dataset.workSurfaceOpen) || "home";
     const named = cur ? cur.querySelector(".plugin-picker-chip.is-focused") || cur.querySelector(".plugin-picker-chip") || cur : null;
     const title = (ctx && ctx.surface_title) || (named ? named.textContent.trim() : "");
     const res = { source: Object.assign({ surface:surf }, ctx && ctx.plugin_id ? { plugin_id: ctx.plugin_id } : {}, title ? { title } : {}), captured_at: new Date().toISOString() };
     const page = pageObject();
     if (page && page.included) res.object = page.object;
     if (ctx && ctx.unsaved && page && page.included && !page.externalSession) res.unsaved = true;
-    if (sel && !removed.has("selection") && (!sel.externalSession || joined.has("selection"))) res.selection = { text: sel.text, truncated: sel.truncated };
+    if (sel && !removed.has("selection") && (!sel.externalSession || joined.has("selection"))) res.selection = { text: sel.text };
     return Object.assign(res, contextStrip ? contextStrip.carried() : {});
   };
   const sendMaterials = () => {

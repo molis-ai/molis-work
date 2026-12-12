@@ -1,6 +1,20 @@
 import type { PagesBody, PagesRecord, PagesGenerationRecord } from "./contract.js";
 import { pagesErrors } from "./error.js";
 import type { PagesSql } from "./store.js";
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { readPage } from "./pagination.js";
+import type { RecordChange } from "./refresh.js";
+
+/** Duration a `running` generation row holds its lease before a crash recovery or retry may supersede it. */
+export const GENERATION_LEASE_MS = 180_000;
+
+const INTERRUPTED_GENERATION = "上次文档生成在完成前中断，请重新生成";
+
+/** Whether a `running` generation timestamp is still within its active lease window. */
+export function isGenerationLeaseActive(updatedAt: string, nowMs = Date.now()): boolean {
+  const updatedMs = Date.parse(updatedAt);
+  return Number.isFinite(updatedMs) && nowMs - updatedMs < GENERATION_LEASE_MS;
+}
 
 /** What a generation attempt is remembered by: one request, in the state it was last written. */
 const attemptKey = (record: Pick<PagesGenerationRecord, "request_id" | "updated_at">) => `${record.request_id}\u0000${record.updated_at}`;
@@ -11,7 +25,8 @@ const attemptKey = (record: Pick<PagesGenerationRecord, "request_id" | "updated_
  */
 export abstract class PagesGenerationStore {
   /** `attempts` is the memory of the generation calls one plugin instance (or one own-connection store family) started. */
-  constructor(protected readonly db: PagesSql, protected readonly attempts: Map<string, boolean>, protected readonly atomically: <T>(run: () => T) => T) {}
+  constructor(protected readonly db: PagesSql, protected readonly attempts: Map<string, boolean>, protected readonly atomically: <T>(run: () => T) => T,
+    protected readonly changed?: RecordChange) {}
 
   abstract get(id: string): PagesRecord;
   abstract create(input: { title?: string; body?: PagesBody }): PagesRecord;
@@ -27,9 +42,9 @@ export abstract class PagesGenerationStore {
     return row ? JSON.parse(String(row.record_json)) as PagesGenerationRecord : null;
   }
 
-  generations(): PagesGenerationRecord[] {
-    return this.db.all("SELECT record_json FROM page_generations ORDER BY updated_at DESC")
-      .map((row) => JSON.parse(String(row.record_json)) as PagesGenerationRecord);
+  generations(request: PageRequest = {}): Page<PagesGenerationRecord> {
+    return readPage(this.db, request, "page_generations", ["updated_at", "request_id"],
+      row => JSON.parse(String(row.record_json)) as PagesGenerationRecord, { descending: true });
   }
 
   beginGeneration(record: PagesGenerationRecord): PagesGenerationRecord {
@@ -37,9 +52,10 @@ export abstract class PagesGenerationStore {
       const prior = this.generation(record.request_id);
       if (prior?.request_hash && prior.request_hash !== record.request_hash) throw pagesErrors.invalid("同一个请求的材料或要求已改变，请重新生成");
       if (prior?.status === "completed") return { replayed: prior };
-      // A fresh running record keeps its lease, unless this process started that attempt and it has already ended.
-      if (prior?.status === "running" && Date.now() - Date.parse(prior.updated_at) < 180_000
-        && this.attempts.get(attemptKey(prior)) !== false) throw pagesErrors.unavailable("这份文稿仍在生成，请稍后查看结果");
+      // Time is only a fallback for an unknown attempt after restart. A live model call owns its request until it ends.
+      if (prior?.status === "running" && (this.attempts.get(attemptKey(prior)) ?? isGenerationLeaseActive(prior.updated_at))) {
+        throw pagesErrors.unavailable("这份文稿仍在生成，请稍后查看结果");
+      }
       const next = { ...(prior ?? record), status: "running" as const, error: null, updated_at: new Date(Math.max(Date.now(), prior ? Date.parse(prior.updated_at) + 1 : 0)).toISOString() };
       this.saveGeneration(next);
       return { prior, next };
@@ -63,15 +79,34 @@ export abstract class PagesGenerationStore {
     return document;
   }
 
-  failGeneration(record: PagesGenerationRecord, message: string): void {
-    const next = { ...record, status: "failed", error: [...message].slice(0, 500).join(""), updated_at: new Date(Math.max(Date.now(), Date.parse(record.updated_at) + 1)).toISOString() };
-    this.db.run("UPDATE page_generations SET updated_at = ?, record_json = ? WHERE request_id = ? AND updated_at = ? AND json_extract(record_json, '$.status') = 'running'",
+  /** Running generations left behind past their lease after a crash are marked failed on startup so sync and retries recover cleanly. */
+  recoverExpiredGenerations(nowMs = Date.now()): number {
+    return this.atomically(() => {
+      const rows = this.db.all("SELECT request_id, updated_at, record_json FROM page_generations WHERE json_extract(record_json, '$.status') = 'running'");
+      let recovered = 0;
+      for (const row of rows) {
+        const record = JSON.parse(String(row.record_json)) as PagesGenerationRecord;
+        if (this.attempts.get(attemptKey(record)) || isGenerationLeaseActive(record.updated_at, nowMs)) continue;
+        this.failGeneration(record, INTERRUPTED_GENERATION, nowMs);
+        recovered += 1;
+      }
+      return recovered;
+    });
+  }
+
+  failGeneration(record: PagesGenerationRecord, message: string, nowMs = Date.now()): void {
+    const priorMs = Date.parse(record.updated_at);
+    const nextMs = Number.isFinite(priorMs) ? Math.max(nowMs, priorMs + 1) : nowMs;
+    const next = { ...record, status: "failed", error: [...message].slice(0, 500).join(""), updated_at: new Date(nextMs).toISOString() };
+    const result = this.db.run("UPDATE page_generations SET updated_at = ?, record_json = ? WHERE request_id = ? AND updated_at = ? AND json_extract(record_json, '$.status') = 'running'",
       [next.updated_at, JSON.stringify(next), record.request_id, record.updated_at]);
+    if (Number(result.changes)) this.changed?.("generation", record.request_id);
     this.attempts.delete(attemptKey(record));
   }
 
   private saveGeneration(record: PagesGenerationRecord): void {
     this.db.run("INSERT INTO page_generations (request_id, updated_at, record_json) VALUES (?, ?, ?) ON CONFLICT(request_id) DO UPDATE SET updated_at = excluded.updated_at, record_json = excluded.record_json",
       [record.request_id, record.updated_at, JSON.stringify(record)]);
+    this.changed?.("generation", record.request_id);
   }
 }

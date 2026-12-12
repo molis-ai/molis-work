@@ -1,4 +1,4 @@
-import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createWriteStream } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -10,7 +10,7 @@ import { ActionError, pinProvider, isArtifactReferrersAction, platformErrorKind,
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import {
   ARTIFACTS_PLUGIN_ID, ARTIFACTS_PROVIDER_ID, artifactsErrors, documentErrors, matchArtifactBrowserRoute, artifactsActions as artifactsContract, artifactVersionPath, importedFileOf, openArtifactOriginal,
-  EXTERNAL_DOCUMENT_SOURCES, type ArtifactFileImport, type ArtifactImportResult, type ArtifactExternalImport, type SubjectArtifactEmbed,
+  type ArtifactFileImport, type ArtifactImportResult, type SubjectArtifactEmbed,
 } from "@molis-ai/molis-work-module-artifacts";
 import { artifactWorkbench } from "@molis-ai/molis-work-app-workbench";
 import { artifactProducerSources, artifactContinuers, continuerReadsFile, type ArtifactTypeDeclaration } from "./artifact-type-registry.js";
@@ -21,11 +21,11 @@ import type { LocalWebActionClient } from "./local-web-actions.js";
 import { currentLocale, inLanguagePreview } from "./web-locale.js";
 import { importedDocumentWarnings, type ReadArtifactDisplay } from "./artifact-display-words.js";
 import { LOCAL_PAGE_CSP, requestHeader, sendLocalWebJson } from "./web-http.js";
-import { readArtifactImportBody } from "./artifact-document-import.js";
+import { documentImports, readArtifactImportBody } from "./artifact-document-import.js";
 import { responseAbortSignal } from "./web-entry-actions.js";
 import { answerPluginRouteStream } from "./plugin-route-stream.js";
 import { executorProviders, unavailableReason } from "./assistant/assistant-executor.js";
-import { builtinPluginByManifestId } from "./plugin-registry.js";
+import { pluginPageRequest } from "./plugin-page-authority.js";
 import { PLACEMENT_PROVIDER_ID, placementActions as placementContract } from "@molis-ai/molis-work-contracts/services/placement";
 
 // The library's own calls name their owners (batch 113 W1-f): a same-named plugin action neither takes them nor makes them ambiguous.
@@ -49,20 +49,16 @@ export interface ArtifactHttpContext {
   readonly typeFor: (version: ArtifactVersionRecord) => ArtifactTypeDeclaration | undefined;
   readonly readArtifactDisplay: ReadArtifactDisplay;
   readonly controlToken: string;
-  readonly desktopShell: boolean;
   readonly pageCsp: string;
 }
 
-function escape(value: string): string {
-  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
-}
 
 /** The platform's own pages and answers use the Workbench's current dictionary. */
-const primitives = { escape, text: (value: string) => escape(uiText.text(value)), formatDate: (value: string) => format.date(value, "datetime-with-seconds") };
+const primitives = { escape: escapeHtml, text: (value: string) => escapeHtml(uiText.text(value)), formatDate: (value: string) => format.date(value, "datetime-with-seconds") };
 
-function continuersFor(version: ArtifactVersionRecord | null, projectId: string) {
+function continuersFor(version: ArtifactVersionRecord | null, projectId: string, home: string) {
   if (!version || version.availability !== "available" || version.lifecycle_state === "archived") return [];
-  const sources = artifactProducerSources(projectId);
+  const sources = artifactProducerSources(projectId, home);
   if (version.artifact_type_id !== IMPORTED_DOCUMENT_TYPE) return artifactContinuers(version, sources);
   const file = importedDocumentFile(version);
   return file ? artifactContinuers(version, sources).filter(item => continuerReadsFile(item, file)) : [];
@@ -149,12 +145,12 @@ async function readReferenceSources(actions: LocalWebActionClient, reference: Ar
   const owners = async (): Promise<ReferenceSource[]> => {
     // This request's registrations already carry the project's running installations and the person's grants.
     // The exact provider can be an installation ID, including when another installation declares the same capability.
-    const sourceKey = (provider: string, capability: string, version: number) => encodeURIComponent(JSON.stringify([provider, capability, version]));
+    const sourceKey = (provider: string, capability: string) => encodeURIComponent(JSON.stringify([provider, capability]));
     try {
       const declared = await actions.declaredMatching((definition, provider) => definition.operation === "query" && isArtifactReferrersAction(definition.action)
-        && (!only || only === "owners" || only === sourceKey(provider.provider_id, definition.capability_id, definition.version)));
+        && (!only || only === "owners" || only === sourceKey(provider.provider_id, definition.capability_id)));
       return (await Promise.all(declared.map(async (view): Promise<ReferenceSource[]> => {
-        const provider = view.provider.provider_id, key = sourceKey(provider, view.capability_id, view.version), title = view.provider.title;
+        const provider = view.provider.provider_id, key = sourceKey(provider, view.capability_id), title = view.provider.title;
         const action = { ...view, provider_id: provider };
         try {
           const result = await actions.invoke(action, { reference }) as ArtifactReferrersResult;
@@ -214,15 +210,16 @@ async function importArtifactJson(request: IncomingMessage, response: ServerResp
   const input = await readArtifactImportBody(request);
   // Preserve the established HTTP wire errors; the shared action contract
   // still validates the complete input before any business operation.
-  if (input.source !== "file" && !EXTERNAL_DOCUMENT_SOURCES.includes(input.source as ArtifactExternalImport["source"])) {
+  const localFile = input.source === "file" && !Object.hasOwn(input, "url");
+  if (!localFile && (typeof input.source !== "string" || !Object.hasOwn(await documentImports(context.homeDirectory), input.source))) {
     throw documentErrors.source_invalid("请选择支持的文档来源");
   }
-  if (input.source === "file" && typeof input.content !== "string" && input.original_file === undefined) {
+  if (localFile && typeof input.content !== "string" && input.original_file === undefined) {
     throw documentErrors.content_invalid("请选择要导入的文件");
   }
   const answer = async (on_progress?: (event: ActionProgressEvent) => void) => {
     const transport = on_progress ? { on_progress } : undefined;
-    const saved = input.source === "file"
+    const saved = localFile
       ? await context.actions.invoke<unknown, ArtifactImportResult>(artifactsActions.importFile, input, control, transport)
       : await context.actions.invoke<unknown, ArtifactImportResult>(artifactsActions.importExternal, input, control, transport);
     const result = { ...saved, url: context.routePrefix + artifactVersionPath(saved) };
@@ -250,11 +247,11 @@ export function createLocalArtifactHttp() {
       }
       if (pathname === "/api/artifacts/continue" && request.method === "POST") {
         // 「从这一版继续」 (A4b): the chosen plugin starts a new object from this version, with its own permissions.
-        const body = await readArtifactImportBody(request) as { reference?: { artifact_id?: unknown; version?: unknown }; plugin_id?: unknown };
-        const reference = { artifact_id: String(body.reference?.artifact_id ?? ""), version: Number(body.reference?.version) };
+        const body = await readArtifactImportBody(request) as { reference?: { version_uuid?: unknown }; plugin_id?: unknown };
+        const reference = { version_uuid: String(body.reference?.version_uuid ?? "") };
         const view = await context.actions.invoke(artifactsActions.read, { reference });
         assertSupportedImportVersion(view.selected);
-        const continuer = continuersFor(view.selected, context.projectId).find(item => item.plugin_id === body.plugin_id);
+        const continuer = continuersFor(view.selected, context.projectId, context.homeDirectory).find(item => item.plugin_id === body.plugin_id);
         if (!view.selected || !continuer || !context.ownerActions) throw artifactsErrors.continue_unavailable("这一版不能在这个插件里继续");
         const result = await context.ownerActions(continuer.action.action.permissions).invoke({ ...continuer.action, provider_id: continuer.plugin_id }, { artifact: view.selected }) as ArtifactContinueResult;
         sendLocalWebJson(response, 201, result);
@@ -262,8 +259,8 @@ export function createLocalArtifactHttp() {
       }
       if (pathname === "/api/artifacts/plugin-inputs" && request.method === "POST") {
         // 「交给插件作为输入」 (artifact-positioning, 2026-10-04): the person gives a plugin input port this version, or puts back its source.
-        const body = await readArtifactImportBody(request) as { reference?: { artifact_id?: unknown; version?: unknown }; plugin_id?: unknown; port?: unknown; restore?: unknown };
-        const result = await context.actions.invoke(artifactsActions.bindPluginInput, { reference: { artifact_id: String(body.reference?.artifact_id ?? ""), version: Number(body.reference?.version) },
+        const body = await readArtifactImportBody(request) as { reference?: { version_uuid?: unknown }; plugin_id?: unknown; port?: unknown; restore?: unknown };
+        const result = await context.actions.invoke(artifactsActions.bindPluginInput, { reference: { version_uuid: String(body.reference?.version_uuid ?? "") },
           plugin_id: String(body.plugin_id ?? ""), port: String(body.port ?? ""), restore: body.restore === true });
         sendLocalWebJson(response, 200, result);
         return true;
@@ -271,6 +268,8 @@ export function createLocalArtifactHttp() {
       if (request.method !== "GET") return false;
       if (pathname === "/api/artifacts/versions") {
         // What a Goal can hand in (A5): the latest available version of each 成果, named as its owner declares the type.
+        const page = pluginPageRequest(request);
+        page?.assertCurrent();
         const view = await context.actions.invoke(artifactsActions.browser, { reference: null });
         const latest = new Map<string, ArtifactVersionRecord>();
         for (const version of view.versions) {
@@ -279,12 +278,18 @@ export function createLocalArtifactHttp() {
           if (!current || version.version > current.version) latest.set(version.artifact_id, version);
         }
         const versions = [...latest.values()], words = await context.readArtifactDisplay(versions);
-        sendLocalWebJson(response, 200, { versions: versions.map(version => ({ reference: { artifact_id: version.artifact_id, version: version.version },
+        page?.assertCurrent();
+        sendLocalWebJson(response, 200, { versions: versions.map(version => ({ reference: { version_uuid: version.version_uuid }, version: version.version,
           title: version.title, type_title: words(version)?.title ?? version.artifact_type_id, created_at: version.created_at })) });
         return true;
       }
       const route = matchArtifactBrowserRoute(pathname);
       if (!route) return false;
+      const page = pluginPageRequest(request);
+      if (page && (route.kind !== "detail" || requestHeader(request, "x-molis-work-fragment") !== "frame-block")) {
+        throw new ActionError("actions.forbidden", "插件页面无权读取此成果视图");
+      }
+      page?.assertCurrent();
       if (route.kind === "file") {
         // A download (S7 exception list): an imported version's original file, or the text it was read into (A3).
         const view = await context.actions.invoke(artifactsActions.browser, { reference: route.reference,
@@ -304,7 +309,7 @@ export function createLocalArtifactHttp() {
         response.writeHead(200, {
           "content-type": "application/json; charset=utf-8", "cache-control": "no-store",
           "x-content-type-options": "nosniff",
-          "content-disposition": `attachment; filename="artifact-v${route.reference.version}.json"`,
+          "content-disposition": `attachment; filename="${exported.filename}"`,
         });
         response.end(exported.content);
         return true;
@@ -324,7 +329,7 @@ export function createLocalArtifactHttp() {
       }
       const selected = view.selected;
       const fragment = requestHeader(request, "x-molis-work-fragment"), compact = fragment === "frame-block";
-      const reference = selected && route.kind === "detail" ? { artifact_id: selected.artifact_id, version: selected.version } : null;
+      const reference = selected && route.kind === "detail" ? { version_uuid: selected.version_uuid } : null;
       if (fragment === "artifact-reference-source") {
         const source = requestHeader(request, "x-molis-work-reference-source");
         if (!source || !reference) {
@@ -334,14 +339,14 @@ export function createLocalArtifactHttp() {
         }
         const answer = await readReferenceSources(context.actions, reference, source);
         response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": LOCAL_PAGE_CSP, "x-content-type-options": "nosniff" });
-        response.end(`<div data-artifact-reference-response lang="${escape(currentLocale())}">${artifactWorkbench.referenceSources(answer, primitives)}</div>`);
+        response.end(`<div data-artifact-reference-response lang="${escapeHtml(currentLocale())}">${artifactWorkbench.referenceSources(answer, primitives)}</div>`);
         return true;
       }
       const words = await context.readArtifactDisplay(selected ? [...view.versions, selected] : view.versions);
       const languagePreview = fragment === "artifact-workbench" && inLanguagePreview();
       const presentation = await ownerPreview(selected, selected ? context.typeFor(selected) : undefined, selected ? words(selected)?.pluginTitle : undefined, context, languagePreview);
       // 「从这一版继续」 (A4b): who declares it for this type; for an imported file, those whose `file` declaration reads it.
-      const continuers = continuersFor(selected, context.projectId).map(item => ({ plugin_id: item.plugin_id, plugin_title: item.plugin_title }));
+      const continuers = continuersFor(selected, context.projectId, context.homeDirectory).map(item => ({ plugin_id: item.plugin_id, plugin_title: item.plugin_title }));
       const links = reference ? await readReferenceSources(context.actions, reference) : undefined;
       const attachTarget = !links
         ? true
@@ -354,8 +359,9 @@ export function createLocalArtifactHttp() {
       const handoffExecutors = route.kind === "detail" && selected?.availability === "available" && selected.lifecycle_state !== "archived"
         ? executorProviders(await context.actions.discover().catch(() => []))
           .filter(provider => unavailableReason(provider) === null)
-          .map(provider => ({ id: builtinPluginByManifestId(provider.plugin_id)?.project_plugin_id ?? provider.plugin_id, plugin_id: provider.plugin_id, title: provider.title }))
+          .map(provider => ({ plugin_id: provider.plugin_id, title: provider.title }))
         : [];
+      page?.assertCurrent();
       response.writeHead(view.requested && !view.selected ? 404 : 200, {
         "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "vary": "x-molis-work-fragment",
         "content-security-policy": LOCAL_PAGE_CSP, "x-content-type-options": "nosniff",

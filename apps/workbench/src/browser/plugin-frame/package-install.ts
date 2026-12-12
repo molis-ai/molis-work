@@ -13,7 +13,7 @@ import type { FrameScope, PackageInstallDown, PackageInstallUp, Translate } from
 
 /**
  * 原处的安装单 (specs/plugin-builder-upgrade/spec.md §7.0, S-package-install-sheet): a page keeps an empty element and hands the shell a
- * signed package; the shell draws the install sheet outside the page's frame on that place (the framed-area registry of 18 P3) and asks
+ * package; the shell draws the install sheet outside the page's frame on that place (the framed-area registry of 18 P3) and asks
  * the Host what the package is. What the sheet shows comes from the Host's verified answer, never from the page (keys are typed only in the
  * connection card, S-57); and installing is the person's own deliberate press in the sheet, made as the person through the
  * Host's page route. The page hears which plugin and version is installed now, that the person put it off, or a refusal's code.
@@ -22,7 +22,7 @@ import type { FrameScope, PackageInstallDown, PackageInstallUp, Translate } from
 /** The one thing the page hears when a sheet cannot be drawn, whatever the reason. */
 export const PACKAGE_INSTALL_UNAVAILABLE = "Unavailable";
 
-type Confirmed = { plugin_id: string; version: string; open_surface?: string; retained_cleanup_incomplete?: boolean; predecessor_grants_not_copied?: true };
+type Confirmed = { plugin_id: string; open_surface?: string };
 interface Entry extends PackageInstallView {
   id: number;
   readonly bundle: object;
@@ -33,7 +33,7 @@ interface Entry extends PackageInstallView {
 }
 
 const closed = () => new DOMException("Sheet closed", "AbortError");
-/** A target exactly as `UiPackageInstallTarget` has it: the signed bundle and nothing more. */
+/** A target exactly as `UiPackageInstallTarget` has it: the bundle and nothing more. */
 const bundleOf = (value: unknown): object | null => {
   const target = (value && typeof value === "object" && !Array.isArray(value) ? value : {}) as Record<string, unknown>,
     bundle = target.bundle;
@@ -43,10 +43,8 @@ const bundleOf = (value: unknown): object | null => {
 };
 const failureCopy = new Map<string, string>([
   ["plugin.package_invalid", "package-invalid"],
-  ["plugin.signature_invalid", "signature-invalid"],
-  ["plugin.signer_mismatch", "signature-invalid"],
-  ["plugin.definition_conflict", "publisher-conflict"],
-  ["plugin.id_namespace_conflict", "publisher-conflict"],
+  ["plugin.definition_conflict", "id-conflict"],
+  ["plugin.id_namespace_conflict", "id-conflict"],
   ["plugin.upgrade_required", "version-refused"],
   ["plugin.grant_denied", "permissions-refused"],
   ["host.package_install.preview_unknown", "preview-expired"],
@@ -123,7 +121,6 @@ export function pagePackageInstall(
   const read = async (entry: Entry) => {
     entry.stage = "loading";
     entry.sheet = null;
-    entry.copyPredecessorGrants = false;
     entry.note = "";
     entry.busy = true;
     draw(entry, true);
@@ -131,7 +128,12 @@ export function pagePackageInstall(
       const sheet = await ask<PackageInstallSheet>({ operation: "preview", bundle: entry.bundle });
       if (!live(entry)) return;
       entry.sheet = sheet;
-      entry.stage = "review";
+      if (sheet.already_installed) {
+        entry.stage = "done";
+        answer(entry, { status: "installed", plugin_id: sheet.plugin_id });
+      } else {
+        entry.stage = "review";
+      }
     } catch (error) {
       if (!live(entry) || (error as { name?: string }).name === "AbortError") return;
       failed(entry, error);
@@ -141,14 +143,9 @@ export function pagePackageInstall(
   };
   /** The person's confirmation: one agreement for every permission the sheet lists, one request. */
   const install = async (entry: Entry) => {
-    const discard = entry.stage === "discard";
-    if (entry.sheet?.kept_data_incompatible && !discard) {
-      entry.stage = "discard";
-      entry.note = "";
-      draw(entry, true);
-      return;
-    }
     const sheet = entry.sheet!;
+    const inheritCheckbox = entry.area.surface?.querySelector<HTMLInputElement>("[data-inherit-predecessor-grants]");
+    const inheritPredecessorGrants = Boolean(inheritCheckbox?.checked);
     entry.stage = "working";
     entry.step = 1;
     entry.busy = true;
@@ -158,16 +155,13 @@ export function pagePackageInstall(
       const done = await ask<Confirmed>({
         operation: "confirm",
         preview_id: sheet.preview_id,
-        ...(discard ? { discard_kept_data: true } : {}),
-        ...(entry.copyPredecessorGrants ? { copy_predecessor_grants: true } : {}),
+        ...(inheritPredecessorGrants ? { inherit_predecessor_grants: true } : {}),
       });
       if (!live(entry)) return;
       entry.stage = "done";
       entry.surface = done.open_surface;
       entry.openable = typeof done.open_surface === "string";
-      entry.cleanupIncomplete = done.retained_cleanup_incomplete;
-      entry.predecessorGrantsNotCopied = done.predecessor_grants_not_copied;
-      answer(entry, { status: "installed", plugin_id: String(done.plugin_id), version: String(done.version) });
+      answer(entry, { status: "installed", plugin_id: String(done.plugin_id) });
     } catch (error) {
       if (!live(entry) || (error as { name?: string }).name === "AbortError") return;
       failed(entry, error);
@@ -185,7 +179,6 @@ export function pagePackageInstall(
     confirm: (entry) => {
       if (entry.stage === "review") void install(entry);
     },
-    discard: (entry) => { if (entry.stage === "discard") void install(entry); },
     retry: (entry) => {
       if (entry.stage === "failed") void read(entry);
     },
@@ -249,12 +242,6 @@ export function pagePackageInstall(
         surface.dataset.installSheet = "";
         surface.setAttribute("aria-label", t("common.package-install.install-confirmation-owner", { owner: owner() }));
         surface.addEventListener("click", (event) => press(entry, event));
-        surface.addEventListener("change", (event) => {
-          const choice = event.target;
-          if (choice instanceof HTMLInputElement && choice.hasAttribute("data-copy-predecessor-grants")) {
-            entry.copyPredecessorGrants = choice.checked;
-          }
-        });
         draw(entry);
       },
     });
@@ -355,7 +342,7 @@ export function childPackageInstall(port: MessagePort, scope: FrameScope): Child
       entry.stop?.();
       settle?.resolve(
         outcome.status === "installed"
-          ? { status: "installed", plugin_id: String(outcome.plugin_id), version: String(outcome.version) }
+          ? { status: "installed", plugin_id: String(outcome.plugin_id) }
           : outcome.status === "failed"
             ? { status: "failed", code: String(outcome.code) }
             : { status: "cancelled" },

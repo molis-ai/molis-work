@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { managementGoals } from "./goal-management-caller.js";
 import { goalsActions, GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { startProjectPlugins } from "./fixtures/plugin-callers.js";
@@ -12,13 +13,14 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LocalHost, createMolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { MolisWorkServer } from "../apps/desktop/launchers/mcp/server.js";
 import { serveTestHost } from "./fixtures/test-home.js";
+import { partitionGoalsStoreFor } from "./fixtures/goal-application.js";
 
 test("RAC-180 MCP Goal directory cannot be split by a queued competing Goal write, and an MCP trash is recorded under the Session", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-entry-consistency-"));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: directory });
   // A project of the Home's catalog, made the way the app makes one: its Board is initialised, and the access settings can grant for it.
   const project = await catalog.createProject({ display_name: "组合入口", actor_id: "user" });
-  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "goals", actor_id: "user" });
+  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("goals"), actor_id: "user" });
   const { database_path: databasePath, project_id: projectId } = project;
   catalog.close();
   const host = createMolisWorkLocalHost({ homeDirectory: directory, completeText: null });
@@ -44,7 +46,7 @@ test("RAC-180 MCP Goal directory cannot be split by a queued competing Goal writ
     await grantGoalsMcp(served, project, "runtime:entry");
     // The directory read is one platform read window (Goals' list is a query): a write queued while it runs waits for it, so the page holds
     // the Goals of before the competing write, never half of a state. The write is started from an entry of its own, outside the read.
-    const listing = mcp.callTool("molis_work_v1_action_goals.list__v1", { limit: 100 });
+    const listing = mcp.callTool("molis_work_v1_action_goals.list", { limit: 100 });
     competingWrite = managementEntry.runInAsyncScope(() => client.invoke(goalsActions.create, makeIntent("later")));
     const listed = JSON.parse(await listing);
     await competingWrite;
@@ -52,16 +54,17 @@ test("RAC-180 MCP Goal directory cannot be split by a queued competing Goal writ
     assert.ok(JSON.stringify(seen) === JSON.stringify(["first"]) || JSON.stringify(seen) === JSON.stringify(["first", "later"]), `the page is one state: ${seen}`);
     const later = await client.invoke(goalsActions.create, makeIntent("later"));
     assert.equal(later.replayed, true);
-    const after = JSON.parse(await mcp.callTool("molis_work_v1_action_goals.list__v1", { limit: 100 }));
+    const after = JSON.parse(await mcp.callTool("molis_work_v1_action_goals.list", { limit: 100 }));
     assert.deepEqual(after.goals.map((item: { goal_id: string }) => item.goal_id).sort(), ["first", "later"]);
 
-    const trashed = JSON.parse(await mcp.callTool("molis_work_v1_action_goals.trash.set__v1", {
+    const trashed = JSON.parse(await mcp.callTool("molis_work_v1_action_goals.trash.set", {
       goal_id: "first", trashed: true, user_confirmed: true,
       reason: "用户明确移入回收站", idempotency_key: "trash-first",
     }));
     assert.equal(trashed.status, "trashed");
     await host.withProject(reference, ({ store }) => {
-      const trashEvent = store.readEventsDescending(projectId).find((event) =>
+      const goalsStore = partitionGoalsStoreFor(store, projectId) ?? store;
+      const trashEvent = goalsStore.readEventsDescending(projectId).find((event) =>
         event.object_id === "first" && event.type === `${GOALS_PLUGIN_ID}:goal.trashed`);
       assert.equal(trashEvent?.actor_id, "runtime:entry:session");
     });

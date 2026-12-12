@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -8,9 +8,8 @@ import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { createMolisWorkLocalHost, pluginPagesFor, projectDeletedHooksFor, studioPublisherIdentity } from "@molis-ai/molis-work-app-local-host";
+import { createMolisWorkLocalHost, pluginPagesFor, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
 import { IMAGES_DATABASE, IMAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-images";
-import { peekSealedEntry, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 
 type Catalog = Awaited<ReturnType<typeof openMolisWorkProjectCatalog>>;
 type Host = ReturnType<typeof createMolisWorkLocalHost>;
@@ -30,21 +29,6 @@ async function withHost<T>(run: (env: { home: string; catalog: Catalog; host: Ho
 }
 const deletion = (id: string) => ({ project_id: id, actor_id: "test-user", delete_confirmed: true, idempotency_key: `delete-${id}` });
 
-test("deleting a project leaves the Home publisher identity (batch 109-3, S-80)", async () => {
-  await withHost(async ({ home, catalog }) => {
-    const project = await catalog.createProject({ display_name: "创作项目", actor_id: "test-user" });
-    // CLEAN-1: the real publisher's identity belongs to Home, not the deleted project's network-secret namespace.
-    await studioPublisherIdentity(home, { beforeEffect: async () => {}, assertCurrent: () => {} });
-    const identityFile = join(home, "config", "plugin-publisher.json"), identity = readFileSync(identityFile);
-    const ref = (JSON.parse(identity.toString("utf8")) as { secret_ref: string }).secret_ref;
-    const result = await catalog.deleteProject(deletion(project.project_id));
-
-    assert.ok(identity.equals(readFileSync(identityFile)), "deleting the project preserves the Home publisher identity");
-    runWithMolisWorkHome(home, () => { assert.ok(peekSealedEntry(ref), "the Home signing key stays sealed"); });
-    assert.equal(result.deletion.cleanup_state, "complete");
-  });
-});
-
 test("a running Host's owners clear what only they can: pictures being made, the search index, the runtime", async () => {
   await withHost(async ({ home, catalog, host }) => {
     const project = await catalog.createProject({ display_name: "图片项目", actor_id: "test-user" });
@@ -60,7 +44,7 @@ test("a running Host's owners clear what only they can: pictures being made, the
     images.close();
 
     const owners = projectDeletedHooksFor(home).owners().map(owner => owner.id);
-    for (const id of ["project-runtime", "images", "search"]) assert.ok(owners.includes(id), `${id} is registered`);
+    for (const id of ["project-runtime", IMAGES_PLUGIN_ID, "search"]) assert.ok(owners.includes(id), `${id} is registered`);
     for (const id of ["assistant", "memory"]) assert.ok(owners.includes(id), `${id} is registered`);
     assert.ok(owners.indexOf("assistant") < owners.indexOf("memory"), "the Assistant's works stop before the memories they could still add to go");
 

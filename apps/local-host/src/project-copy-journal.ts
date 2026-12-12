@@ -24,7 +24,7 @@ export function readUnpublishedCopyProjectIds(home: string, targetSpaceId: strin
   const check = () => {
     authorize();
     const space = readStorageSpace(root);
-    if (space?.kind!=='personal' || space.spaceId !== targetSpaceId) {
+    if (space?.kind !== 'personal' || space.spaceId !== targetSpaceId) {
       throw errors.copy_space_refused('复制目标不属于当前个人空间');
     }
   };

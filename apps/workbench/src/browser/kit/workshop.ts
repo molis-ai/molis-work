@@ -36,10 +36,12 @@ function head(w: Workshop): string {
 
 function askRow(w: Workshop): string {
   const after = w.changed !== undefined ? renderBadge({ label: improve("ask-changed", { n: w.changed }), tone: "info" }) + button(improve("see-change"), { variant: "link", attrs: act("sk-side", "compare") }) : "";
-  const failed = w.askFailure ? renderAlert({ title: improve("ask-failed"), body: w.askFailure, tone: "danger", role: "alert" }) : "";
+  const failed = w.askFailure ? renderAlert({ title: improve("ask-failed"), body: w.askFailure, tone: "danger", role: "alert" })
+    : w.askAnswer ? renderAlert({ title: improve(w.askAnswer.truncated ? "revision-truncated" : "ask-answer-as-is"), body: w.askAnswer.text,
+      tone: w.askAnswer.truncated ? "warning" : "info", className: "sk-ask-answer" }) : "";
   return renderAskRow({ id: "sk-ask", label: improve("ask-label"), placeholder: improve("ask-placeholder"), value: w.ask, go: button(improve("ask-go"), { type: "submit", disabled: w.saving }),
     ...(w.asking ? { busy: renderStatusMark({ label: improve("ask-busy"), tone: "progress", state: "running" }) } : {}), ...(after ? { after } : {}),
-    attrs: { "data-sk-ask": true }, inputAttrs: { "data-sk-ask-input": true, maxlength: 1000, readonly: w.saving } }) + failed;
+    attrs: { "data-sk-ask": true }, inputAttrs: { "data-sk-ask-input": true, readonly: w.saving } }) + failed;
 }
 
 function placeholders(w: Workshop, disabled: boolean): string {
@@ -56,11 +58,13 @@ function placeholders(w: Workshop, disabled: boolean): string {
 
 function editor(w: Workshop, limits: SkillWritingLimits): string {
   const disabled = Boolean(w.asking || w.saving);
-  return `<div class="sk-editor" data-au>${askRow(w)}${placeholders(w, disabled)}${fieldsMarkup(w.fields, w.errors, limits, disabled, w.scope)}</div>`;
+  const warning = w.fieldsTruncated ? renderAlert({ title: improve("answer-truncated"), tone: "warning" }) : "";
+  return `<div class="sk-editor" data-au>${askRow(w)}${warning}${placeholders(w, disabled)}${fieldsMarkup(w.fields, w.errors, limits, disabled, w.scope)}</div>`;
 }
 
 function verdictMark(cell: SkillTrialCell | undefined): string {
   if (!cell) return renderStatusMark({ label: improve("verdict-none"), tone: "quiet", state: "idle" });
+  if (cell.failed) return renderStatusMark({ label: improve("verdict-failed"), tone: "attention", icon: "alert" });
   if (cell.verdict === "match") return renderStatusMark({ label: improve("verdict-match"), tone: "done", state: "done" });
   if (cell.verdict === "differs") return renderStatusMark({ label: improve("verdict-differs", { n: Math.max(1, cell.differences.length) }), tone: "attention", state: "verify" });
   return renderStatusMark({ label: improve("verdict-unknown"), tone: "quiet", icon: "question" });
@@ -73,23 +77,28 @@ function grid(w: Workshop): string {
   const consumers = [...new Set(cells.map(cell => cell.consumer))];
   const known = w.cases.find(item => item.case_id === tried.case_id);
   const stale = triedNow(w) ? "" : `<p class="sk-note">${icon("refresh")}<span>${esc(improve("replay-stale"))}</span></p>`;
+  const failedNote = cells.some(cell => cell.failed) ? `<p class="sk-note">${icon("info")}<span>${esc(improve("cell-failed-note"))}</span></p>` : "";
+  const judgeAnswer = tried.result.judge_answer === undefined ? "" : renderAlert({
+    title: improve(tried.result.judge_truncated ? "judge-truncated" : "verdict-unknown"), body: tried.result.judge_answer,
+    tone: tried.result.judge_truncated ? "warning" : "info", className: "sk-ask-answer" });
   const rows = consumers.map(consumer => ({ entry: entryWord(consumer), icon: consumer === "assistant" ? "message" as const : "package" as const, cells: sides.map((side): ReplayCell => {
     const cell = cells.find(item => item.consumer === consumer && item.side === side);
-    return { column: sideWord(w, side), verdict: cell?.verdict ?? "none", mark: verdictMark(cell), differences: cell?.differences ?? [],
-      ...(cell ? { action: button(improve("see-result"), { variant: "link", attrs: act("sk-out", `${consumer}:${side}`) }) } : {}) };
+    return { column: sideWord(w, side), verdict: cell?.verdict ?? "none", mark: verdictMark(cell)
+      + (cell?.truncated ? renderBadge({ label: improve("answer-truncated"), tone: "warning" }) : ""), differences: cell?.differences ?? [],
+      ...(cell && !cell.failed ? { action: button(improve("see-result"), { variant: "link", attrs: act("sk-out", `${consumer}:${side}`) }) } : {}) };
   }) }));
-  return `<div class="sk-replay" data-sk-replay>${stale}${renderReplayGrid({ label: improve("replay-of", { c: known?.title ?? improve("replay-results") }), columns: sides.map(side => sideWord(w, side)), rows })}</div>`;
+  return `<div class="sk-replay" data-sk-replay>${stale}${failedNote}${renderReplayGrid({ label: improve("replay-of", { c: known?.title ?? improve("replay-results") }), columns: sides.map(side => sideWord(w, side)), rows })}${judgeAnswer}</div>`;
 }
 
 function caseForm(w: Workshop): string {
   const form = w.caseForm!, errors = w.caseErrors;
-  const row = (name: "title" | "task" | "material" | "expected", rows: number, max: number) => {
+  const row = (name: "title" | "task" | "material" | "expected", rows: number) => {
     const id = `sk-case-${name}`, error = errors[name];
-    const common = `id="${id}" data-sk-case="${name}" maxlength="${max}"${error ? ` aria-invalid="true" aria-describedby="${id}-error"` : ""}`;
+    const common = `id="${id}" data-sk-case="${name}"${error ? ` aria-invalid="true" aria-describedby="${id}-error"` : ""}`;
     return `<div class="mw-field au-field"><label class="mw-field__label" for="${id}">${esc(improve(`case-${name}`))}</label>${rows ? `<textarea class="mw-textarea" data-slot="textarea" rows="${rows}" ${common}>${esc(form[name] ?? "")}</textarea>`
       : `<input class="mw-input" data-slot="input" type="text" autocomplete="off" value="${esc(form[name] ?? "")}" ${common}>`}${error ? `<p class="mw-field__error" id="${id}-error">${esc(error)}</p>` : ""}</div>`;
   };
-  return `<form class="sk-case-form" data-sk-case-form>${row("title", 0, 80)}${row("task", 3, 4000)}${row("material", 3, 8000)}${row("expected", 5, 8000)}
+  return `<form class="sk-case-form" data-sk-case-form>${row("title", 0)}${row("task", 3)}${row("material", 3)}${row("expected", 5)}
     <div class="au-actions">${button(improve("case-save"), { variant: "primary", type: "submit" })}${button(readText("common.control.cancel"), { variant: "ghost", attrs: act("sk-case-cancel") })}</div></form>`;
 }
 
@@ -118,7 +127,9 @@ function comparePanel(w: Workshop): string {
     const tried = w.trial, chosen = w.out ?? { consumer: consumersOf(w.fields, w.scope)[0]!, side: "editing" as const };
     const cell = tried?.result.cells.find(item => item.consumer === chosen.consumer && item.side === chosen.side), known = tried && w.cases.find(item => item.case_id === tried.case_id);
     if (!cell || !known) return `<div class="sk-compare">${pick}<p class="sk-note">${icon("info")}<span>${esc(improve("compare-out-none"))}</span></p></div>`;
-    return `<div class="sk-compare">${pick}<p class="sk-what">${esc(improve("compare-out-what", { who: `${sideWord(w, chosen.side)} · ${entryWord(chosen.consumer)}` }))}</p>${diffOf(cell.output, known.expected)}</div>`;
+    if (cell.failed) return `<div class="sk-compare">${pick}<p class="sk-note">${icon("info")}<span>${esc(improve("cell-failed-note"))}</span></p></div>`;
+    const warning = cell.truncated ? renderAlert({ title: improve("answer-truncated"), tone: "warning" }) : "";
+    return `<div class="sk-compare">${pick}${warning}<p class="sk-what">${esc(improve("compare-out-what", { who: `${sideWord(w, chosen.side)} · ${entryWord(chosen.consumer)}` }))}</p>${diffOf(cell.output, known.expected)}</div>`;
   }
   if (!w.live) return `<div class="sk-compare">${pick}<p class="sk-note">${icon("info")}<span>${esc(improve("compare-new"))}</span></p></div>`;
   return `<div class="sk-compare">${pick}<p class="sk-what">${esc(improve(w.kind === "copy" ? "compare-source-editing" : "compare-live-editing"))}</p>${
@@ -151,11 +162,4 @@ export function workshopMarkup(w: Workshop, limits: SkillWritingLimits): string 
     { id: value, label: improve(`tab-${value}`), selected: w.tab === value, attrs: { id: `sk-tab-${value}`, ...act("sk-tab", value) } })) });
   return `<div class="sk-work" data-sk-work data-tab="${w.tab}">${head(w)}${narrow}<div class="sk-work__cols"><div class="sk-col sk-col--edit">${editor(w, limits)}</div>
     <aside class="sk-col sk-col--side" data-sk-side aria-label="${esc(improve("side-label"))}">${sideMarkup(w)}</aside></div>${saveBar(w)}</div>`;
-}
-
-/** At the top of a copy's detail when its source has a newer version: the copy stays in use; see, bring in, or leave it. */
-export function upstreamMarkup(source: string, seeing?: string): string {
-  return `<div class="sk-upstream">${renderAlert({ title: improve("upstream-title", { n: source }), body: improve("upstream-body"), tone: "info", role: "status",
-    actions: [{ label: improve(seeing === undefined ? "upstream-see" : "upstream-hide"), variant: "secondary", size: "sm", attrs: act("sk-up-see") }, { label: improve("upstream-take"), variant: "secondary", size: "sm", attrs: act("sk-up-take") },
-      { label: improve("upstream-later"), variant: "ghost", size: "sm", attrs: act("sk-up-later") }] })}${seeing ?? ""}</div>`;
 }

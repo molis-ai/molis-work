@@ -19,11 +19,11 @@
 
 **已定：新安装的插件也能给后续插件提供能力。** 例如先安装签到插件，再做周报插件。创作台按当时的目录发现签到插件公开的「读取缺席名单」，周报直接向签到插件读取。周报自己公开的「读取本周汇总」同样可以供下一款插件调用。提供方可来自第三方或创作台；可用范围随所在分区的启用状态和调用权限确定。
 
-**现有实现与 114 目标之间有一处明确缺口。** 旧创作台已经从动作目录取数，并区分系统、插件和 MCP 来源；送给设计模型时会过滤掉未开放的动作，保留显示名称，而供调用区分同名能力的提供方标识未作为独立字段传入。单看这份动作清单，也查不到 SDK 组件或 Work Brief 对概况的要求。建议创作台按任务查对应的公开来源，选定动作后记录确切提供方；目标分区与个人创作环境不一致时说清缺哪项。113 的同域授权和全插件统一接口仍有后续交付，114 应以上游实际落地的合同为准。目录与模型收到的内容（旧 `apps/local-host/src/installed-plugin-catalog.ts`，已删除） · 模型取目录的入口（旧 `studio-ports.ts`，已删）
+**现有实现与 114 目标之间有一处明确缺口。** 旧创作台已经从动作目录取数，并区分系统、插件和 MCP 来源；送给设计模型时会过滤掉未开放的动作，保留显示名称，而供调用区分同名能力的提供方标识未作为独立字段传入。单看这份动作清单，也查不到 SDK 组件或 Work Brief 对概况的要求。建议创作台按任务查对应的公开来源，选定动作后记录确切提供方；目标分区与个人创作环境不一致时说清缺哪项。113 批（含 `113.1`/`113.3`）已完成同域默认授权、全插件统一独立分区库、`ExtensionHost` 与 `S01..S22` 主体合同（含决定 87 `A3` 新增的 `file_handlers`、`ui.icon`、`ui.views[].toolbar_actions`），`114` 直接基于主干已落地的公开合同构建。目录与模型收到的内容（旧 `apps/local-host/src/installed-plugin-catalog.ts`，已删除） · 模型取目录的入口（旧 `studio-ports.ts`，已删）
 
 ## 反过来，生成的插件要提供什么
 
-下表覆盖 113 已定的 22 类平台协作场景。「何时需要」是建议采用的产品判断。表里的接口名称用于对照设计；部分仍是 113 目标。实现时须用届时已交付的公共合同。场景可以组合，也允许以后新增。[22 类协作场景和批次归属](../../slimming-and-unified-permissions/spec.md#574-全场景统一-opt-in-manifest--标准插件接口总表s01s2214-核心--8-源码发现场景) · [现行 Manifest](../../../packages/contracts/src/platform/plugin-manifest.ts)
+下表覆盖 113 已定的 22 类平台协作场景（含决定 87 `A3` 落地并补齐的 `file_handlers`、`ui.icon` 与 `ui.views[].toolbar_actions`）。「何时需要」是建议采用的产品判断。实现时以主干现行公共合同为准；场景可以组合，也允许以后新增。[22 类协作场景和批次归属](../../slimming-and-unified-permissions/spec.md#574-全场景统一-opt-in-manifest--标准插件接口总表s01s2214-核心--8-源码发现场景) · [现行 Manifest](../../../packages/contracts/src/platform/plugin-manifest.ts)
 
 | 场景 | 何时需要 | 插件给出什么，谁来用 |
 | --- | --- | --- |
@@ -38,7 +38,7 @@
 | S09 通知、待处理与徽标 | 用户需要被提醒或有事项等待处理 | 提供有对象和去向的提醒、待处理状态或计数。 |
 | S10 设置与偏好 | 用户确有可调整的选项 | 提供设置项及其个人、设备或项目范围；需要时提供自己的设置视图。 |
 | S11 工作台界面与导航 | 插件有面向人的页面、对象或可嵌入表面 | 声明视图、入口、对象打开方式及可供挂载的表面；侧栏挂载统一走平台与插件共用的 `SidePanelContribution` / `ui.views[slot="side"]` 合同（[`91B-0`](batches/91b.md#batch-91b-item-0)）；对话交互卡与审批卡统一走声明式 `ActionCardDeclaration`（[`121-2`](batches/121.md#batch-121-item-2)，取代裸 HTML `services.interaction`）；采用工作台公开界面接口。 |
-| S12 动作、助理、角色和技能 | 有可被其他入口复用的业务操作、领域方法或独立对话工作流 | 以插件自己为提供方登记真实动作，注明适合哪些调用方；需要时提供角色、技能、记忆场景，或按需 Opt-In 声明 `conversation_board`（含可选 Goal `goal_verifier_action`、`/plan→cells`、`step_pause_mode` 与 `agent.conversation.end@1` 对话结束清理动作，归 [`62-4A`](batches/62.md#batch-62-item-4a)，总规范 §5.9 第 32 条、[决定 78](decisions.md#decision-78)）。界面、助理和其他插件复用同一业务实现。 |
+| S12 动作、助理、角色和技能 | 有可被其他入口复用的业务操作、领域方法或独立对话工作流 | 以插件自己为提供方登记真实动作，注明适合哪些调用方；需要时提供角色、技能、记忆场景，或按需 Opt-In 声明 `conversation_board`（含可选 Goal `goal_verifier_action`、`/plan→cells`、`step_pause_mode` 与 `agent.conversation.end` 对话结束清理动作，归 [`62-4A`](batches/62.md#batch-62-item-4a)，总规范 §5.9 第 32 条、[决定 78](decisions.md#decision-78)）。界面、助理和其他插件复用同一业务实现。 |
 | S13 发布业务对象、跨分区引用、同步 | 用户要分享记录、引用固定成果或跨设备继续 | 声明可发布的对象、引用读取或同步集合。业务对象发布遵循 111 的「发布＋引用」；插件本身从个人发布到项目遵循 114 的归属规则。[111 发布规则](batches/111.md#batch-111-item-1) |
 | S14 旧数据迁移 | 新制作的插件要承接指定旧插件的数据 | 声明前代身份与迁移动作，用各项目自己的旧数据验证；普通新插件可省略。 |
 | S15 事件与局部刷新 | 其他模块需要知道一个真实变化 | 发出业务事件或精准失效通知，消费方回到主人读取最新值。 |
@@ -56,7 +56,7 @@
 
 | 扩展合同 | 对应场景 | 归属步 | 声明与 SDK 接口要点 |
 | --- | --- | --- | --- |
-| `conversation_board` / Goal / `/plan→cells` / `agent.conversation.end@1` | S12 | [`62-4A`](batches/62.md#batch-62-item-4a) | Manifest `conversation_board?: { goal_verifier_action?, end_action? }` + SDK `services.conversationBoard` / `services.agents.goal`（含 `step_pause_mode` 与共享 `/plan→cells`）；普通工具插件可不声明、零开销 |
+| `conversation_board` / Goal / `/plan→cells` / `agent.conversation.end` | S12 | [`62-4A`](batches/62.md#batch-62-item-4a) | Manifest `conversation_board?: { goal_verifier_action?, end_action? }` + SDK `services.conversationBoard` / `services.agents.goal`（含 `step_pause_mode` 与共享 `/plan→cells`）；普通工具插件可不声明、零开销 |
 | 统一侧栏挂载位 `SidePanelContribution` / `ui.views[slot="side"]` | S11 | [`91B-0`](batches/91b.md#batch-91b-item-0) | 平台侧栏页签与全部插件共享同一套声明式侧栏槽合同，废止平台私有侧栏硬编码分支 |
 | 声明式交互与审批卡 `ActionCardDeclaration`（退役裸 HTML `services.interaction`） | S11 / S20 | [`121-2`](batches/121.md#batch-121-item-2)（消费 [`62-4B`](batches/62.md#batch-62-item-4b) `AgentReviewRow`） | 取代返回裸 HTML 字符串的旧 `services.interaction`，由宿主 `packages/ui-host` 统一渲染（守 `C-02`/`C-08` 宿主决定隔离） |
 | 晋升目标 `promote_target` + 材料变更查询 `services.materials.watchChanges` / `material_change` | S05 / S06 | [`124-6`](batches/124.md#batch-124-item-6) | 声明跨插件对象晋升／转建落点（消除硬编码耦合），并向所有插件开放材料变更重看查询口 |

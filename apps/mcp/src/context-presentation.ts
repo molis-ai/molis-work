@@ -13,6 +13,7 @@ type ProjectConnection = NonNullable<MolisWorkRuntimeContextResolution["connecti
 export type McpResumeSection = { plugin_id: string; plugin: string } & ({ summary: ResumeSummary } | { error: { code: string; message: string } });
 
 export interface McpContextPresentationPorts {
+  homeHostUrl(homeDirectory: string | undefined): string;
   connection: RuntimeProjectConnectionState;
   readGuidance(connection: ProjectConnection): Promise<McpGuidanceFacts>;
   /** Every resume summary declared in the project, by plugin. */
@@ -28,7 +29,7 @@ export function createMcpContextPresenter(ports: McpContextPresentationPorts) {
     host: MolisWorkRuntimeContextHost,
   ): Promise<string> {
     const contextSignal = ports.contextSignal?.();
-    const webBaseUrl = host.webBaseUrl ?? "http://127.0.0.1:4173";
+    const webBaseUrl = host.webBaseUrl ?? ports.homeHostUrl(host.homeDirectory);
     const projectUrl = resolution.connection
       ? mcpWebUrl(`/projects/${encodeURIComponent(resolution.connection.project_id)}`, webBaseUrl, ports.createError)
       : null;
@@ -39,7 +40,7 @@ export function createMcpContextPresenter(ports: McpContextPresentationPorts) {
     const accepted = ports.connection.connection;
     const checkContext = () => {
       if (contextSignal?.aborted || ports.connection.connection !== accepted)
-        throw ports.createError("mcp.context_changed", "读取连接摘要期间客户端或项目连接已变化，请重新解析");
+        throw ports.createError("mcp.context_changed", "The client or project connection changed while the connection summary was being read; resolve the context again");
     };
     checkContext();
     const guidance = connection ? await readOptional(() => ports.readGuidance(connection)) : { value: null };

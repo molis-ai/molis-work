@@ -1,13 +1,4 @@
 import type { ActionSubject } from "../platform/action-subjects.js";
-import type { ContractDescriptor } from "../platform/package.js";
-
-export const modulesAttentionResumptionContract = {
-  contractId: "io.molis.work.module.attention-resumption.v1",
-  kind: "module",
-  schemaVersion: 1,
-  maturity: "partial",
-  ssot: "docs/modules/attention-resumption.md",
-} as const satisfies ContractDescriptor;
 
 /**
  * The shape of a subject type and of a reason. Both are the owner plugin's own words, declared in its Manifest (`attention.subjects`,
@@ -92,10 +83,6 @@ export interface CreateAttentionEntryInput {
   at?: string;
 }
 
-export interface AttentionSubjectResolver {
-  exists(projectId: string, subjectType: AttentionSubjectType, subjectId: string): boolean;
-}
-
 export interface AttentionQuery {
   list(projectId: string): AttentionEntryRecord[];
   get(projectId: string, entryId: string): AttentionEntryRecord;
@@ -115,12 +102,7 @@ export interface AttentionQuery {
 
 export interface AttentionCommands {
   create(input: CreateAttentionEntryInput): { entry: AttentionEntryRecord; created: boolean };
-  setStatus(
-    projectId: string,
-    entryId: string,
-    status: AttentionStatus,
-    expectedRevision?: number,
-  ): AttentionEntryRecord;
+  setStatus(projectId: string, entryId: string, status: AttentionStatus): AttentionEntryRecord;
   deleteSubject(projectId: string, subjectType: AttentionSubjectType, subjectId: string, ownerPluginUuid: string): number;
 }
 

@@ -1,8 +1,9 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import type { SkillAvailability } from "@molis-ai/molis-work-contracts/services/skills";
-import { homeConnectorDirectory } from "../connector-directory.js";
-import { listConnectorConnectionViews } from "../connector-connection-views.js";
+import { matchLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { homeConnectorDirectory } from "../connectors/directory.js";
+import { listConnectorConnectionViews } from "../connectors/access.js";
 
 /**
  * A skill's connector categories against the person's connections (specs/assistant-service-connections §13.7, ASC-38～40). A service
@@ -105,10 +106,7 @@ const CATEGORY_NOTE_COPY = {
 } as const;
 
 function noteCopyFor(locale: string | undefined) {
-  const base = locale?.trim().toLowerCase().split("-")[0];
-  if (!base || base === "zh") return CATEGORY_NOTE_COPY.zh;
-  if (base === "ja") return CATEGORY_NOTE_COPY.ja;
-  return CATEGORY_NOTE_COPY.en;
+  return CATEGORY_NOTE_COPY[locale?.trim() ? matchLocale(locale, ["zh", "en", "ja"] as const, "en") : "zh"];
 }
 
 /**

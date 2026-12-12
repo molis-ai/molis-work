@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -25,7 +26,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 test("Goals MCP action tools use client grants and the shared Host, and record the Session as author with replayable receipts", { timeout: LAUNCHER_TIMEOUT }, async t => {
   const home = await mkdtemp(join(tmpdir(), "goals-mcp-aliases-"));
-  const project = await withCatalog({ homeDirectory: home }, async c => { const created = await c.createProject({ display_name: "Legacy Goals", actor_id: "user" }); c.addProjectPlugin({ project_id: created.project_id, plugin_id: "goals", actor_id: "user" }); return created; });
+  const project = await withCatalog({ homeDirectory: home }, async c => { const created = await c.createProject({ display_name: "Legacy Goals", actor_id: "user" }); c.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("goals"), actor_id: "user" }); return created; });
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   let gate: Promise<void> | undefined, entered: (() => void) | undefined, release: (() => void) | undefined;
   const policies: string[] = [];
@@ -41,15 +42,15 @@ test("Goals MCP action tools use client grants and the shared Host, and record t
   const origin = served.origin;
   const clientId = "runtime:legacy-goals", session = "legacy-thread", auditActor = `${clientId}:${session}`;
   const context = { runtime_id: "legacy-goals", stable_work_context_id: session, host_declares_stable: true };
-  const aliases = { create: "molis_work_v1_action_goals.create__v1", list: "molis_work_v1_action_goals.list__v1", note: "molis_work_v1_action_goals.note__v1", state: "molis_work_v1_action_goals.state.read__v1", events: "molis_work_v1_action_goals.events.list__v1", event: "molis_work_v1_action_goals.events.read__v1" };
+  const aliases = { create: "molis_work_v1_action_goals.create", list: "molis_work_v1_action_goals.list", note: "molis_work_v1_action_goals.note", state: "molis_work_v1_action_goals.state.read", events: "molis_work_v1_action_goals.events.list", event: "molis_work_v1_action_goals.events.read" };
   const sdk = new Client({ name: "not-the-authorized-client", version: "1" });
   let pending: Promise<Awaited<ReturnType<typeof sdk.callTool>>> | undefined;
   try {
     const withHostCatalog = host.configurePersonalPlanning(home, withCatalog);
-    await withHostCatalog({ homeDirectory: home }, c => c.bindRuntimeContext({ context, project_id: project.project_id, actor_id: "user", user_confirmed: true }));
+    await withHostCatalog({ homeDirectory: home }, c => c.bindRuntimeContext({ context, project_id: project.project_id, actor_id: "user" }));
     // The history MCP must replay is written through the action client. The typed door is the local person.
     const input = { goal_id: "HISTORICAL-GOAL", title: "迁移前目标", outcome: "保留回执", idempotency_key: "historical-create" };
-    const sessionCaller = { actor_id: clientId, audit_actor_id: auditActor, actor_kind: "runtime" as const, runtime_session_id: session,
+    const sessionCaller = { actor_id: clientId, audit_actor_id: auditActor, runtime_session_id: session,
       audience: "mcp" as const, principal: { kind: "mcp_client" as const, client_id: clientId }, project_id: project.project_id, permissions: ["goals:read", "goals:write"] };
     const prior = bindActionClient(host.actionClient(ref), () => sessionCaller);
     const createdBefore = await prior.invoke(goalsActions.create, input);
@@ -129,12 +130,12 @@ test("Goals MCP action tools use client grants and the shared Host, and record t
     assert.deepEqual(read, stored);
     const configuredInput = { goal_id: input.goal_id, idempotency_key: "mcp-config", types: [{ type_id: "work", version: 1,
       name: "工作", purpose: "保留原文", fields: [{ field_id: "body", name: "正文", purpose: "历史", format: "text", required: true }] }] };
-    const configured = await call<{ event_id: string; replayed: boolean }>("molis_work_v1_action_goals.events.configure__v1", configuredInput);
-    assert.deepEqual(await call("molis_work_v1_action_goals.events.configure__v1", configuredInput), { ...configured, replayed: true });
+    const configured = await call<{ event_id: string; replayed: boolean }>("molis_work_v1_action_goals.events.configure", configuredInput);
+    assert.deepEqual(await call("molis_work_v1_action_goals.events.configure", configuredInput), { ...configured, replayed: true });
     const reportInput = { goal_id: input.goal_id, idempotency_key: "legacy-report", events: [{ type_id: "work", type_version: 1, title: "旧名称报告", fields: { body: "Session 作者保持" } }] };
-    const reported = await call<{ events: Array<{ actor_id: string; payload: { body: string } }>; replayed: boolean }>("molis_work_v1_action_goals.events.report__v1", reportInput);
+    const reported = await call<{ events: Array<{ actor_id: string; payload: { body: string } }>; replayed: boolean }>("molis_work_v1_action_goals.events.report", reportInput);
     assert.equal(reported.events[0]?.actor_id, auditActor); assert.equal(reported.events[0]?.payload.body, "Session 作者保持");
-    assert.deepEqual(await call("molis_work_v1_action_goals.events.report__v1", reportInput), { ...reported, replayed: true });
+    assert.deepEqual(await call("molis_work_v1_action_goals.events.report", reportInput), { ...reported, replayed: true });
     // An identity, session, database or project named in the arguments is dropped before Goals sees the call: it is the same note, replayed.
     for (const field of ["actor_id", "audit_actor_id", "runtime_session_id", "database_path", "project_id"]) {
       assert.deepEqual(await call(aliases.note, { ...newInput, [field]: "forged" }), { ...note, replayed: true }, field);
@@ -144,9 +145,7 @@ test("Goals MCP action tools use client grants and the shared Host, and record t
     gate = new Promise<void>(resolve => { release = resolve; });
     pending = sdk.callTool({ name: aliases.note, arguments: { ...newInput, idempotency_key: "revoked-in-flight" } });
     await Promise.race([started, pending.then(() => { throw new Error("Expected an asynchronous policy checkpoint"); })]);
-    await revokeMcpAction(served.web, { clientId, projectId: project.project_id, action: {
-      ...noteGrant, expected: { expected_generation: noteGrant.generation },
-    } });
+    await revokeMcpAction(served.web, { clientId, projectId: project.project_id, action: noteGrant });
     release!(); assert.equal((await pending).isError, true); pending = undefined; gate = undefined;
     const afterRevoke = await names();
     assert.equal(afterRevoke.includes(aliases.note), false); assert.equal(afterRevoke.includes(molisWorkActionToolName(goalsActions.note)), false);

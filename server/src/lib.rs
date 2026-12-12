@@ -4,7 +4,7 @@ mod digest;
 mod error;
 mod http;
 mod im;
-mod sync;
+pub(crate) mod sync;
 mod team_approvals;
 mod team_memory;
 mod validation;

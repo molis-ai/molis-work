@@ -29,7 +29,7 @@ export function workflowsCollection(partition: string): PluginSyncCollectionDefi
     try { parts = JSON.parse(key); } catch { return invalid(); }
     if (!Array.isArray(parts) || parts.length !== 3 || parts.some(part => typeof part !== "string" || !part || exceedsCharacters(part, 80)) ||
       !["workflow", "instance"].includes(parts[1])) invalid();
-    if (parts[0] !== partition) throw syncError("scope", "流程同步标识不属于这个位置");
+    if (parts[0] !== partition) throw syncError("scope", "workflows.error.sync_key_scope");
     return { projectId: parts[0] as string, kind: parts[1] as Kind, id: parts[2] as string };
   };
   const local = (kind: Kind, id: string): Row | null =>
@@ -52,7 +52,7 @@ export function workflowsCollection(partition: string): PluginSyncCollectionDefi
       context.project(projectId);
       const current = local(kind, id);
       if (kind === "instance" && current?.status === "active" && !isImportedWorkflowInstance(db, id)) {
-        throw syncError("busy", "本机运行中的流程实例不能被远端覆盖");
+        throw syncError("busy", "workflows.error.sync_instance_running");
       }
       const table = kind === "workflow" ? "workflows" : "instances";
       const identity = kind === "workflow" ? "workflow_id" : "instance_id";
@@ -63,13 +63,13 @@ export function workflowsCollection(partition: string): PluginSyncCollectionDefi
       const envelope = recordOf(value, ["format", "spaceId", "project", "record"]);
       const project = recordOf(envelope.project, ["id", "title"]);
       if (envelope.format !== 1 || envelope.spaceId !== context.spaceId || project.id !== projectId ||
-        typeof project.title !== "string" || exceedsCharacters(project.title, 120)) invalid();
+        typeof project.title !== "string" || !project.title.trim()) invalid();
       const columns = kind === "workflow" ? workflowColumns : instanceColumns;
       const record = recordOf(envelope.record, [...columns]);
       if (record[identity] !== id) invalid();
       validate(kind, record);
       if (kind === "instance") {
-        if (!db.prepare("SELECT 1 FROM workflows WHERE workflow_id=?").get(record.workflow_id as string)) throw syncError("dependencies", "等待流程定义");
+        if (!db.prepare("SELECT 1 FROM workflows WHERE workflow_id=?").get(record.workflow_id as string)) throw syncError("dependencies", "workflows.error.sync_definition_pending");
         record.updated_at = new Date(Math.max(Date.now(), Date.parse(record.updated_at as string),
           current ? Date.parse(current.updated_at as string) + 1 : 0)).toISOString();
       } else {
@@ -90,7 +90,7 @@ function validate(kind: Kind, raw: Record<string, unknown>): void {
   const columns = kind === "workflow" ? workflowColumns : instanceColumns;
   if (Object.keys(raw).length !== columns.length || columns.some(column => !Object.hasOwn(raw, column)) ||
     Object.values(raw).some(value => value !== null && typeof value !== "string" && (typeof value !== "number" || !Number.isFinite(value)))) invalid();
-  if (typeof raw.title !== "string" || !raw.title.trim() || exceedsCharacters(raw.title, 120) ||
+  if (typeof raw.title !== "string" || raw.title !== raw.title.trim() ||
     typeof raw.created_at !== "string" || !Number.isFinite(Date.parse(raw.created_at)) ||
     typeof raw.updated_at !== "string" || !Number.isFinite(Date.parse(raw.updated_at))) invalid();
   let chain: unknown;
@@ -119,9 +119,12 @@ function recordOf(value: unknown, fields: readonly string[]): Record<string, unk
   if (Object.keys(row).length !== fields.length || fields.some(field => !Object.hasOwn(row, field))) invalid();
   return row;
 }
-function invalid(): never { throw syncError("invalid", "工作流程同步数据不合法"); }
+function invalid(): never { throw syncError("invalid", "workflows.error.sync_record_invalid"); }
 
 export const workflowsSync: PluginSyncDeclaration = {
   protocol_version: 1,
-  collections: [{ id: "workflow_history", title: "工作流程与运行记录", schema_version: 1, requires: [], tracking: workflowsTracking }],
+  // R8 owner catalog. The collection declares its keys, conflict rule and supported activation here.
+  collections: [{ id: "workflow_history",
+      adapter: { projection: "owner", conflict: "keep-both", availability: "active", location: { surface: "workflows", project: true, record: 2, item: true } },
+      title: "工作流程与运行记录", schema_version: 1, requires: [], tracking: workflowsTracking }],
 };

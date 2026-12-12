@@ -60,6 +60,13 @@ test("inactive relation retains reason and direction without writable controls; 
   assert.equal(renderer.renderRelationForm(current, view), "");
 });
 
+test("a goal title that resembles the empty editor's CSS class still gets a relation editor", () => {
+  const current = item("current"), target = item("target", "My relation-editor-empty spike");
+  const html = renderer.renderRelations(current, { goals: [current, target], archived_goals: [] });
+  assert.match(html, /<details[^>]+data-relation-editor\b/);
+  assert.match(html, /<form[^>]+data-relation-form\b/);
+});
+
 test("FSS-36 relation form and rows preserve directions and show English controls beside original titles and reasons", () => {
   const current = item("current", "用户标题");
   const other = item("other", "另一个用户标题");
@@ -68,7 +75,8 @@ test("FSS-36 relation form and rows preserve directions and show English control
   const english = withGoalLocale("en", () => renderer.renderRelationForm(current, view));
   assert.match(english, /data-relation-form/);
   assert.match(english, /data-live-form="relation-current"/);
-  assert.match(english, /name="reason" rows="3" required/);
+  // BP goals relation reason optional.
+  assert.match(english, /name="reason" rows="3" placeholder=/);
   assert.match(english, /另一个用户标题/);
   assert.match(english, /data-out-label="depends on" data-in-label="depended on by" data-description="The left Goal waits for the right Goal to finish/);
   assert.match(english, /data-out-label="mitigates" data-in-label="mitigated by"/);

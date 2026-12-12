@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { PARTITION_PLUGIN_CHANGES_MAX, type SetPartitionPluginsInput, type SetProjectPluginInput, type VersionedPartitionPluginMembership, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
+import { type SetPartitionPluginsInput, type SetProjectPluginInput, type VersionedPartitionPluginMembership, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectService } from "./project-service.js";
 import type { ProjectsRepository } from "./repository.js";
@@ -16,13 +16,9 @@ export class ProjectPluginMembershipService {
   }
 
   set(projectId: string, actorId: string, input: SetProjectPluginInput): VersionedProjectPluginMembership {
-    // Take the SQLite write lock before observing membership, even across catalog connections.
+    // Take the SQLite write lock before applying membership changes (no single-user CAS refusal).
     return this.repository.db.transaction(() => {
       const id = projectId.trim();
-      const current = this.readSnapshot(id);
-      if (current.revision !== input.expected_revision) {
-        throw new ActionError("actions.conflict", "项目插件成员已经变了，请刷新后再改");
-      }
       const change = { project_id: id, actor_id: actorId, plugin_id: input.plugin_id };
       if (input.enabled) this.records.addPlugin(change);
       else this.records.removePlugin(change);
@@ -41,16 +37,12 @@ export class ProjectPluginMembershipService {
       enabled: change?.enabled,
     }));
     const ids = normalized.map(change => change.plugin_id);
-    if (!changes.length || changes.length > PARTITION_PLUGIN_CHANGES_MAX || new Set(ids).size !== ids.length
+    if (!changes.length || new Set(ids).size !== ids.length
       || normalized.some(change => !change.plugin_id || typeof change.enabled !== "boolean")) {
-      throw new ActionError("actions.input_invalid", `一次要改 1～${PARTITION_PLUGIN_CHANGES_MAX} 个不重复的插件`);
+      throw new ActionError("actions.input_invalid", "请提供至少一个插件，每个插件只列一次");
     }
     return this.repository.db.transaction(() => {
       const id = partitionId.trim();
-      const current = this.readSnapshot(id);
-      if (current.revision !== input.expected_revision) {
-        throw new ActionError("actions.conflict", "这里启用的插件已经变了，请刷新后再改");
-      }
       for (const change of normalized) {
         const one = { project_id: id, actor_id: actorId, plugin_id: change.plugin_id };
         if (change.enabled) this.records.addPlugin(one);

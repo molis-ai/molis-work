@@ -1,21 +1,25 @@
 import type { AgentDefinitionRegistration } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { applySqliteBaseline, openHomeSqliteDatabase, type HomeStoreDeclaration, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, openHomeBlockDatabase, type HomeTables, type SqliteBaseline } from "@molis-ai/molis-work-storage";
 
-const AGENT_DECLARATIONS_STORE = "agent-declarations";
-type DatabaseSync = ReturnType<typeof openHomeSqliteDatabase>;
+const AGENT_DECLARATIONS_STORE = "home";
+type DatabaseSync = ReturnType<typeof openHomeBlockDatabase>;
 
-/**
- * Each installation's last registered Agent declaration (PG-051 Q1 b): the register shows a plugin that is not running from it, so
- * the person can see and edit its prompts before it runs again. Written whole on each registration, removed when it is uninstalled.
- */
-export const AGENT_DECLARATIONS_BASELINE: SqliteBaseline = { version: 1, schema: `
-CREATE TABLE install_declarations (
+const AGENT_DECLARATIONS_SCHEMA = `
+CREATE TABLE IF NOT EXISTS install_declarations (
   install_id TEXT NOT NULL, owner_id TEXT NOT NULL, registration TEXT NOT NULL, updated_at TEXT NOT NULL,
   PRIMARY KEY (install_id, owner_id)
-);` };
+);`;
 
-/** This store in the Home's store registry (W4-11). */
-export const AGENT_DECLARATIONS_HOME_STORE: HomeStoreDeclaration = { path: AGENT_DECLARATIONS_STORE, library: { baseline: AGENT_DECLARATIONS_BASELINE } };
+/**
+ * Each installation's last registered Agent declaration (PG-051 Q1 b) in `home/home.db` (`SLIM-05`).
+ */
+export const AGENT_DECLARATIONS_BASELINE: SqliteBaseline = { version: 1, schema: AGENT_DECLARATIONS_SCHEMA };
+
+export const AGENT_DECLARATIONS_HOME_TABLES: HomeTables = {
+  block: "home",
+  owner: "apps/local-host",
+  schema: AGENT_DECLARATIONS_SCHEMA,
+};
 
 function normalizeBodyByLocale(bodyByLocale?: Readonly<Record<string, string>>): Record<string, string> | undefined {
   if (!bodyByLocale) {
@@ -43,10 +47,8 @@ export class AgentDeclarations {
   }
 
   static open(homeDirectory: string): AgentDeclarations {
-    return new AgentDeclarations(openHomeSqliteDatabase(homeDirectory, AGENT_DECLARATIONS_STORE));
+    return new AgentDeclarations(openHomeBlockDatabase(homeDirectory, AGENT_DECLARATIONS_HOME_TABLES));
   }
-
-  close(): void { this.db.close(); }
 
   /** The installation's declaration for an owner, whole: a new version replaces the earlier one, nothing of it is kept. */
   remember(installId: string, registration: AgentDefinitionRegistration): void {
@@ -76,6 +78,10 @@ export class AgentDeclarations {
   all(): Array<{ install_id: string; registration: AgentDefinitionRegistration }> {
     return this.db.prepare("SELECT install_id, registration FROM install_declarations ORDER BY updated_at, install_id").all()
       .map(row => ({ install_id: String(row.install_id), registration: JSON.parse(String(row.registration)) as AgentDefinitionRegistration }));
+  }
+
+  close(): void {
+    if (this.db.isOpen) this.db.close();
   }
 }
 

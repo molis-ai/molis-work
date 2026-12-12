@@ -178,7 +178,7 @@ function repository(t: test.TestContext) {
   const write = (file: string, text: string) => { mkdirSync(dirname(join(root, file)), { recursive: true }); writeFileSync(join(root, file), text); };
   const commit = (message: string) => { git("add", "-A"); git("commit", "-q", "-m", message); return git("rev-parse", "HEAD"); };
   const scan = (...args: string[]) => {
-    const env = { ...process.env, SECRET_SCAN_ROOT: root };
+    const env: NodeJS.ProcessEnv = { ...process.env, SECRET_SCAN_ROOT: root };
     delete env.SECRET_SCAN_BASE;
     const result = spawnSync(process.execPath, [SCRIPT, ...args], { cwd: root, encoding: "utf8", env });
     return { status: result.status, out: `${result.stdout}${result.stderr}` };

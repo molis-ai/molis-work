@@ -1,7 +1,13 @@
+import { createHash } from "node:crypto";
 import { agentErrors } from "./errors.js";
 import { isDeepStrictEqual } from "node:util";
-import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
-import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { compareCodeUnits, reviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
+import { LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import {
+  capability, permissionScopeKey, subjectKeyOf,
+  type EffectClass, type PermissionCaller, type PermissionCheckRequest, type PermissionScope, type PermissionSubject, type UnifiedPermissionService,
+} from "@molis-ai/molis-work-contracts/platform/permissions";
+import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type {
 
   AgentReviewDecisionInput,
@@ -22,7 +28,6 @@ import type {
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { clonePresentedReview } from "./review-presentation.js";
 import type { ReviewDecisionControl, ReviewDecisionStore, StoredReviewDecision } from "./review-decisions.js";
-import { ReviewPermissionRules } from "./review-permission-rules.js";
 import type { ExactPermission } from "./adapters/prologue-exact-permission.js";
 
 /** The owner commits first, then uses the same caller control for its recovery projection and SDK answer. */
@@ -77,7 +82,7 @@ export function isPluginOperationReview(request: { run: unknown; operation?: unk
   if (!filled(operation.operation_id) || !filled(operation.workspace_id) || typeof operation.kind !== "string" || !DECLARED_KIND.test(operation.kind) || operation.kind === "checkpoint-rewind"
     || operation.session_id !== undefined || typeof operation.writes_workspace !== "boolean" || !filled(operation.directory) || !ownedText(operation.plugin_text)
     || operation.quiet_directories !== undefined && !(Array.isArray(operation.quiet_directories) && operation.quiet_directories.every(filled))
-    || operation.reconcile_action !== undefined && !(record(operation.reconcile_action) && filled(operation.reconcile_action.capability_id) && Number.isSafeInteger(operation.reconcile_action.version))
+    || operation.reconcile_action !== undefined && !(record(operation.reconcile_action) && filled(operation.reconcile_action.capability_id))
     || operation.source_run !== undefined && !(record(operation.source_run) && filled(operation.source_run.session_id) && filled(operation.source_run.run_id)
       && (operation.source_run.subagent_id === undefined || filled(operation.source_run.subagent_id)))) return false;
   if (!ownedText(document.title_text) || !ownedText(document.action_text) || document.boundary_text !== undefined && !ownedText(document.boundary_text)) return false;
@@ -120,19 +125,92 @@ function assertOwned(request: AgentReviewRequest): void {
   }
 }
 
+type PolicySource = Extract<ReviewDecisionSource, { kind: "policy" }>;
+type RunHold = {
+  readonly scopeKey: string;
+  readonly subjectKey: string;
+  readonly capability: string;
+  readonly check: PermissionCheckRequest;
+  stopped: boolean;
+  readonly stops: Map<string, { stop(): Promise<void>; claims: Set<string> }>;
+};
+
+const scopeForProject = (projectId: string): PermissionScope =>
+  ({ kind: "partition", partitionId: projectId });
+
+const reviewSubject = (pluginId: string): PermissionSubject =>
+  pluginId === ASSISTANT_PLUGIN_ID ? { kind: "assistant" } : { kind: "plugin", pluginUuid: pluginId };
+
+const personPermissionCaller = (_actorId: string, projectId: string | null, callId: string): PermissionCaller => ({
+  principal: { kind: "human", entry: "workbench" },
+  project_id: projectId,
+  call_id: callId,
+});
+
+const personListCaller = (projectId: string | null): ActionCallContext => ({
+  actor_id: LOCAL_PERSON_ACTOR_ID,
+  project_id: projectId,
+  audience: "user",
+  principal: { kind: "human", entry: "workbench" },
+  permissions: [],
+});
+
+const subjectCheckCaller = (request: AgentReviewRequest): PermissionCaller => ({
+  principal: request.plugin_id === ASSISTANT_PLUGIN_ID ? { kind: "assistant" } : { kind: "plugin", plugin_uuid: request.plugin_id },
+  project_id: request.project_id,
+  call_id: request.review_id,
+});
+
 /**
- * The identity of a command for a standing rule: same session, same plugin, same argv, directory,
- * environment and boundary. Anything outside the Host boundary, and anything that is not a command,
- * never qualifies — a file edit's content differs every time and must be read.
+ * The canonical capability key for a lasting command allow in UnifiedPermissionService: exact argv, directory,
+ * environment and boundary, without session scoping so it persists across sessions and restarts (Decision 70).
  */
-function standingKey(request: AgentReviewRequest): string | null {
+function commandCapability(request: AgentReviewRequest): string | null {
   const document = request.document;
   if (request.kind !== "command" || document.kind !== "command" || !request.run || document.escalate !== false) return null;
-  // A command that names extra paths or the network is approved for exactly that, once: it is never a standing rule.
+  // A command that names extra paths or the network is approved once: never stored as a lasting allow.
   if (document.grants !== undefined || document.session_rule_blocked) return null;
-  // Running a command and leaving it running in the background are different approvals.
-  return JSON.stringify([request.project_id, request.plugin_id, request.run.session_id, document.command, document.args,
-    document.cwd, document.workspace_path ?? null, document.env_allowlist ?? null, document.timeout_ms, document.background === true, document.outlives_run === true]);
+  const digest = createHash("sha256").update(JSON.stringify([
+    document.command, document.args, document.cwd, document.workspace_path ?? null,
+    document.env_allowlist ?? null, document.timeout_ms, document.background === true, document.outlives_run === true,
+  ])).digest("hex").slice(0, 32);
+  return capability.exec(`cmd:${digest}`);
+}
+
+/** Derives the UPS `(scope, subject, capability, effect)` target for an explicit `lifespan: "once"` approval. */
+function onceGrantTarget(request: AgentReviewRequest): { scope: PermissionScope; subject: PermissionSubject; capability: string; effect: EffectClass } {
+  const doc = request.document;
+  if (doc.kind === "tool-operation" && doc.tool === "surface-act") {
+    const siteField = doc.fields.find(f => f.key === "site");
+    if (siteField && /^https?:\/\/[^/?#\s]+$/u.test(siteField.value)) {
+      const isUpload = doc.fields.some(f => f.key === "warning");
+      return {
+        scope: { kind: "home" },
+        subject: { kind: "browser", origin: siteField.value },
+        capability: isUpload ? "operate:surface:upload" : capability.operateSurface,
+        effect: "external_send",
+      };
+    }
+    const appId = doc.round_allow?.app ?? doc.fields.find(f => f.key === "app")?.value;
+    if (appId) {
+      return {
+        scope: { kind: "home" },
+        subject: { kind: "desktop_app", bundleId: appId },
+        capability: doc.round_allow ? capability.operateSurface : "operate:surface:once",
+        effect: "external_send",
+      };
+    }
+  }
+  if (doc.kind === "command") {
+    const cap = commandCapability(request) ?? capability.exec(`once:${request.review_id}`);
+    return { scope: scopeForProject(request.project_id), subject: reviewSubject(request.plugin_id), capability: cap, effect: "exec" };
+  }
+  return {
+    scope: scopeForProject(request.project_id),
+    subject: reviewSubject(request.plugin_id),
+    capability: capability.action(`review:${request.kind}`),
+    effect: "external_send",
+  };
 }
 
 interface ReviewRow {
@@ -177,13 +255,16 @@ function projectDecisionReceipt(row: ReviewRow, record: ReviewDecisionRecord): v
       ...row.receipt,
       status: record.decision === "approve" ? "approved" : "rejected",
       decided_by: record.actor_id, decided_at: record.decided_at, note: record.note, source: structuredClone(record.source),
-      ...(record.source.kind === "policy" && record.source.owner === "agent.session-rule" ? { standing_rule: { set_by: record.source.set_by, set_at: record.source.set_at } } : {}),
+      ...(record.source.kind === "policy" && (record.source.owner === "agent.command-rule" || record.source.owner === "agent.session-rule")
+        ? { standing_rule: { set_by: record.source.set_by, set_at: record.source.set_at } } : {}),
     };
     delete row.receipt.decision_save_error;
 }
 
 export class AgentReviewQueue implements AgentReviewQueueApi {
-  readonly permissions = new ReviewPermissionRules();
+  #permissions: UnifiedPermissionService;
+  #offRevoked?: () => void;
+  readonly #runHolds = new Map<string, RunHold>();
   readonly #claims = new Map<string, DecisionClaim>();
   #decisionStore?: ReviewDecisionStore;
   readonly #rows = new Map<string, ReviewRow>();
@@ -199,25 +280,159 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   readonly #now: () => Date;
   #closed = false;
 
-  constructor(options: { now?: () => Date; decisions?: ReviewDecisionStore } = {}) {
+  constructor(options: { now?: () => Date; decisions?: ReviewDecisionStore; permissions: UnifiedPermissionService }) {
+    if (!options?.permissions) throw agentErrors.review_not_permitted("审查队列需要 UnifiedPermissionService，不能回退到私有内存副本");
     this.#now = options.now ?? (() => new Date());
     this.#decisionStore = options.decisions;
+    this.#permissions = options.permissions;
+    this.#subscribeRevocations();
   }
+
+  /** The bound UnifiedPermissionService backing lasting grants, once grants, and C-09 revocations. */
+  get permissions(): UnifiedPermissionService { return this.#permissions; }
 
   /** Bound by the one Home execution owner; a queue without durable storage cannot accept decisions. */
   bindDecisionStore(store: ReviewDecisionStore): void { this.#decisionStore = store; }
+
+  /** Binds the Host's one UnifiedPermissionService so lasting command/desktop grants and C-09 revocations share one store. */
+  bindPermissions(service: UnifiedPermissionService): void {
+    if (this.#permissions === service) return;
+    this.#offRevoked?.();
+    this.#permissions = service;
+    this.#subscribeRevocations();
+  }
+
+  #subscribeRevocations(): void {
+    this.#offRevoked = this.#permissions.onRevoked(event => {
+      for (const [grantId, hold] of this.#runHolds) {
+        if (grantId !== event.grantId && !(hold.scopeKey === event.scopeKey && hold.subjectKey === event.subjectKey && hold.capability === event.capability)) continue;
+        hold.stopped = true;
+        for (const [runId, use] of [...hold.stops]) {
+          hold.stops.delete(runId);
+          void use.stop().catch(() => undefined);
+        }
+        this.#runHolds.delete(grantId);
+      }
+    });
+  }
+
+  /** Records a permanent ordinary desktop-app allow in UnifiedPermissionService (Decision 70); refuses C-07 denied apps. */
+  async rememberDesktopApp(request: AgentReviewRequest, app: { id: string; label: string }, actor: string, at: string): Promise<void> {
+    if (!request.run) throw agentErrors.review_not_permitted("桌面应用许可需要原执行轮次");
+    const scope: PermissionScope = { kind: "home" }, subject: PermissionSubject = { kind: "desktop_app", bundleId: app.id };
+    const current = this.#permissions.check({ scope, subject, capability: capability.operateSurface, effect: "external_send", caller: subjectCheckCaller(request) });
+    if (current.verdict === "deny") throw agentErrors.review_not_permitted("该应用已被禁止，不能设为长期允许");
+    await this.#permissions.recordGrant(personPermissionCaller(actor, null, request.review_id), {
+      scope, subjectKey: subjectKeyOf(subject), capability: capability.operateSurface,
+      origin: "explicit_grant", source: "approval_card", subjectLabel: { literal: app.label },
+      coverage: { kind: "desktop-app", label: app.label, set_by: actor, set_at: at },
+    });
+  }
+
+  /** Checks UnifiedPermissionService for a permanent desktop-app allow; returns undefined unless explicitly allowed and not denied. */
+  async matchDesktopApp(projectId: string, pluginId: string, bundleId: string): Promise<{ source: PolicySource; assertCurrent(): void } | undefined> {
+    const scope: PermissionScope = { kind: "home" }, subject: PermissionSubject = { kind: "desktop_app", bundleId };
+    const caller: PermissionCaller = {
+      principal: pluginId === ASSISTANT_PLUGIN_ID ? { kind: "assistant" } : { kind: "plugin", plugin_uuid: pluginId },
+      project_id: projectId,
+    };
+    const checkRequest: PermissionCheckRequest = { scope, subject, capability: capability.operateSurface, effect: "external_send", caller };
+    const decision = this.#permissions.check(checkRequest);
+    if (decision.verdict !== "allow" || decision.via !== "persistent_grant" || !decision.grantId) return undefined;
+    const listed = await this.#permissions.listGrants(personListCaller(null), { scopeKey: permissionScopeKey(scope), subjectKey: subjectKeyOf(subject), capabilityPrefix: capability.operateSurface, effect: "allow" });
+    const row = listed.items.find(item => item.grantId === decision.grantId && item.capability === capability.operateSurface);
+    if (!row) return undefined;
+    const still = this.#permissions.check(checkRequest);
+    if (still.verdict !== "allow" || still.grantId !== row.grantId) return undefined;
+    const setBy = typeof row.coverage?.set_by === "string" ? row.coverage.set_by : LOCAL_PERSON_ACTOR_ID;
+    const setAt = typeof row.coverage?.set_at === "string" ? row.coverage.set_at : row.createdAt;
+    const source: PolicySource = { kind: "policy", owner: "agent.desktop-app", id: row.grantId, revision: 1, set_by: setBy, set_at: setAt };
+    return { source, assertCurrent: () => this.#assertGrantCurrent(checkRequest, row.grantId) };
+  }
+
+  /** Binds a live run's stop hook to a lasting UPS grant so C-09 revocation stops the run immediately. */
+  holdForRun(source: PolicySource, request: AgentReviewRequest, stop: () => Promise<void>) {
+    const run = request.run;
+    if (!run) throw agentErrors.review_not_permitted("沿用许可与原轮次不一致");
+    const check = this.#checkRequestForPolicy(source, request);
+    if (!check) throw agentErrors.review_not_permitted("沿用许可与原轮次不一致");
+    this.#assertGrantCurrent(check, source.id);
+    const scopeKey = permissionScopeKey(check.scope), subjectKey = subjectKeyOf(check.subject);
+    let hold = this.#runHolds.get(source.id);
+    if (!hold || hold.stopped) {
+      hold = { scopeKey, subjectKey, capability: check.capability, check, stopped: false, stops: new Map() };
+      this.#runHolds.set(source.id, hold);
+    }
+    const use = hold.stops.get(run.run_id) ?? { stop, claims: new Set<string>() };
+    use.claims.add(request.review_id);
+    hold.stops.set(run.run_id, use);
+    const currentHold = hold;
+    return {
+      assertCurrent: () => {
+        if (currentHold.stopped) throw agentErrors.review_not_permitted("沿用的原许可已撤销");
+        this.#assertGrantCurrent(check, source.id);
+      },
+      release: () => {
+        use.claims.delete(request.review_id);
+        if (!currentHold.stopped && !use.claims.size && currentHold.stops.get(run.run_id) === use) {
+          currentHold.stops.delete(run.run_id);
+          if (!currentHold.stops.size && this.#runHolds.get(source.id) === currentHold) this.#runHolds.delete(source.id);
+        }
+      },
+    };
+  }
+
+  /** Detaches C-09 active-run stop hooks when a run reaches a terminal state; never deletes lasting UPS grants. */
+  releaseRun(runId: string): void {
+    for (const [grantId, hold] of this.#runHolds) {
+      hold.stops.delete(runId);
+      if (!hold.stops.size) this.#runHolds.delete(grantId);
+    }
+  }
+
+  #checkRequestForPolicy(source: PolicySource, request: AgentReviewRequest): PermissionCheckRequest | undefined {
+    if (source.owner === "agent.desktop-app" && request.document.kind === "tool-operation" && request.document.round_allow) {
+      return { scope: { kind: "home" }, subject: { kind: "desktop_app", bundleId: request.document.round_allow.app }, capability: capability.operateSurface, effect: "external_send", caller: subjectCheckCaller(request) };
+    }
+    if (source.owner === "agent.command-rule") {
+      const cap = commandCapability(request);
+      if (!cap) return undefined;
+      return { scope: scopeForProject(request.project_id), subject: reviewSubject(request.plugin_id), capability: cap, effect: "exec", caller: subjectCheckCaller(request) };
+    }
+    return undefined;
+  }
+
+  #assertGrantCurrent(check: PermissionCheckRequest, grantId: string): void {
+    const decision = this.#permissions.check(check);
+    if (decision.verdict !== "allow" || decision.via !== "persistent_grant" || decision.grantId !== grantId) {
+      throw agentErrors.review_not_permitted("沿用的原许可已撤销");
+    }
+  }
+
+  async #rememberCommand(cap: string, request: AgentReviewRequest, actor: string, at: string): Promise<void> {
+    if (!request.run || request.document.kind !== "command") return;
+    const scope = scopeForProject(request.project_id), subject = reviewSubject(request.plugin_id);
+    const label = [request.document.command, ...request.document.args].join(" ").slice(0, 120);
+    await this.#permissions.recordGrant(personPermissionCaller(actor, request.project_id, request.review_id), {
+      scope, subjectKey: subjectKeyOf(subject), capability: cap,
+      origin: "explicit_grant", source: "approval_card", subjectLabel: { literal: label },
+      coverage: { kind: "command", command: request.document.command, args: request.document.args, cwd: request.document.cwd || ".", set_by: actor, set_at: at },
+    });
+  }
 
   /** Only the final Host shutdown closes a shared queue, after execution owners finish settling. */
   close(): void {
     this.#closed = true;
     for (const row of this.#rows.values()) this.cancel(row.request.review_id, "宿主已关闭，原等待已结束");
+    this.#offRevoked?.();
+    this.#offRevoked = undefined;
+    this.#runHolds.clear();
     this.#deciders.clear();
     this.#authorities.clear();
     this.#recoverers.clear();
     this.#refreshers.clear();
     this.#listeners.clear();
     this.#settlements.clear();
-    this.permissions.close();
     this.#claims.clear();
   }
 
@@ -387,16 +602,27 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   registerDecisionHandler(reviewId: string, handler: (input: AgentReviewDecisionInput, commit: ReviewDecisionCommit) => Promise<AgentReviewReceipt>, available?: () => Promise<() => boolean>, assertApprovalCurrent?: () => void, beforeApprovalEffect?: () => void | Promise<void>, useStanding = true, delegationChoice?: () => AgentDelegationActionChoice | undefined, exactPermission?: () => ExactPermission | undefined): void {
     const row = deciderRow(this.#rows.get(reviewId), this.#deciders.has(reviewId));
     this.#deciders.set(reviewId, { respond: handler, available, assertApprovalCurrent, beforeApprovalEffect, delegationChoice, exactPermission });
-    // An exact repeat of a command a person allowed for this session goes through the same decision path,
-    // attributed to that person and marked as coming from their rule. If it cannot, it simply stays pending.
-    const key = useStanding ? standingKey(row.request) : null, matched = key ? this.permissions.command(key) : undefined;
-    if (!matched) return;
-    const rule = matched.source;
+    // An exact repeat of a command the person permanently allowed in UPS goes through the same decision path,
+    // attributed to that person and marked as coming from their lasting grant. If it cannot, it simply stays pending.
+    const cap = useStanding ? commandCapability(row.request) : null;
+    if (!cap) return;
+    const scope = scopeForProject(row.request.project_id), subject = reviewSubject(row.request.plugin_id);
+    const checkRequest: PermissionCheckRequest = { scope, subject, capability: cap, effect: "exec", caller: subjectCheckCaller(row.request) };
+    const matched = this.#permissions.check(checkRequest);
+    if (matched.verdict !== "allow" || matched.via !== "persistent_grant" || !matched.grantId) return;
+    const grantId = matched.grantId;
     queueMicrotask(() => {
       if (row.receipt.status !== "pending") return;
-      void this.#respond({ review_id: reviewId, version: row.request.reference.version, decision: "approve", actor_id: rule.set_by,
-        note: `按本会话规则批准：同一命令已由 ${rule.set_by} 于 ${rule.set_at} 允许本会话内不再询问` }, rule, { assertCurrent: matched.assertCurrent })
-        .catch(() => { /* A failed or uncertain save never grants execution. */ });
+      void (async () => {
+        const listed = await this.#permissions.listGrants(personListCaller(row.request.project_id), { scopeKey: permissionScopeKey(scope), subjectKey: subjectKeyOf(subject), capabilityPrefix: cap, effect: "allow" });
+        const grant = listed.items.find(item => item.grantId === grantId && item.capability === cap);
+        if (!grant || row.receipt.status !== "pending") return;
+        const setBy = typeof grant.coverage?.set_by === "string" ? grant.coverage.set_by : LOCAL_PERSON_ACTOR_ID;
+        const setAt = typeof grant.coverage?.set_at === "string" ? grant.coverage.set_at : grant.createdAt;
+        const rule: PolicySource = { kind: "policy", owner: "agent.command-rule", id: grant.grantId, revision: 1, set_by: setBy, set_at: setAt };
+        await this.#respond({ review_id: reviewId, version: row.request.reference.version, decision: "approve", actor_id: rule.set_by,
+          note: `按长期允许规则批准：同一命令已由 ${rule.set_by} 于 ${rule.set_at} 设为长期允许` }, rule, { assertCurrent: () => this.#assertGrantCurrent(checkRequest, grant.grantId) });
+      })().catch(() => { /* A failed or uncertain save never grants execution. */ });
     });
   }
 
@@ -426,9 +652,22 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
       const refuse = agentErrors[decision.code.slice("agent.".length) as keyof typeof agentErrors];
       throw refuse("原操作目前不能接受这项决定，请刷新后按当前状态处理", { review_decision: decision });
     }
-    const key = input.remember === "session" ? standingKey(request) : null;
-    if (input.remember === "session" && (!key || input.decision !== "approve")) {
-      throw agentErrors.capability_unavailable("只有在宿主执行边界内的命令可以设为本会话内不再询问");
+    if (input.lifespan === "once" && input.remember) {
+      throw agentErrors.review_not_permitted("单次批准与长期允许不能同时选择");
+    }
+    const commandCap = input.remember === "permanent" && request.document.kind === "command" ? commandCapability(request) : null;
+    if (input.remember === "permanent") {
+      if (source.kind !== "person") throw agentErrors.review_not_permitted("只有本人的明确决定可以新增记住规则");
+      if (input.decision !== "approve") {
+        throw agentErrors.capability_unavailable("只有在宿主执行边界内的命令或普通桌面应用可以设为长期允许");
+      }
+      if (request.document.kind === "command") {
+        if (!commandCap) throw agentErrors.capability_unavailable("只有在宿主执行边界内的命令可以设为长期允许");
+      } else if (request.document.kind === "tool-operation") {
+        if (!request.document.round_allow) throw agentErrors.review_not_permitted("这张审查卡没有提供长期应用许可");
+      } else {
+        throw agentErrors.capability_unavailable("只有在宿主执行边界内的命令或普通桌面应用可以设为长期允许");
+      }
     }
     if (source.kind !== "person" && input.remember) throw agentErrors.review_not_permitted("只有本人的明确决定可以新增记住规则");
     await boundary?.beforeEffect?.();
@@ -448,6 +687,18 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     const control = { beforeEffect: async () => { await boundary?.beforeEffect?.(); if (input.decision === "approve") await handler.beforeApprovalEffect?.(); }, assertCurrent };
     const commit: ReviewDecisionCommit = Object.assign(async (assertOwnerCurrent?: () => void) => {
       if (committed) throw agentErrors.review_already_decided("本次决定已经保存");
+      if (input.decision === "approve" && input.lifespan === "once" && source.kind === "person") {
+        const target = onceGrantTarget(request);
+        const recorded = await this.#permissions.recordGrant(personPermissionCaller(input.actor_id, request.project_id, request.review_id), {
+          scope: target.scope, subjectKey: subjectKeyOf(target.subject), capability: target.capability,
+          origin: "explicit_grant", source: "approval_card", lifespan: "once", call_id: request.review_id,
+        });
+        const checked = this.#permissions.check({
+          scope: target.scope, subject: target.subject, capability: target.capability,
+          effect: target.effect, caller: subjectCheckCaller(request), once_grant_id: recorded.grantId,
+        });
+        if (checked.verdict !== "allow") throw agentErrors.review_not_permitted("当前权限策略不允许执行该操作");
+      }
       const saved = await store.save({ reference: request.reference, decision: input.decision, actor_id: input.actor_id,
         decided_at: this.#now().toISOString(), note: input.note ?? null, source }, request, {
         beforeEffect: async () => {
@@ -486,8 +737,8 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
       if (committed && (receipt.delivery_error || receipt.effect_error !== null) && row.receipt.status === "approved") {
         this.#consumed.add(input.review_id);
       }
-      if (key && committed && !receipt.delivery_error && !receipt.effect_error) {
-        try { assertCurrent(); this.permissions.rememberCommand(key, request, input.actor_id, row.receipt.decided_at!); }
+      if (commandCap && committed && !receipt.delivery_error && !receipt.effect_error) {
+        try { assertCurrent(); await this.#rememberCommand(commandCap, request, input.actor_id, row.receipt.decided_at!); }
         catch { this.rememberFailed(input.review_id, "原操作已决定，后续授权范围已变化，请重新设置"); }
       }
       return this.receipt(input.review_id)!;
@@ -604,6 +855,16 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     return structuredClone(row.receipt);
   }
 
+  // Queue requests are immutable snapshots. Keep only the result of producing the diff, scoped to this exact request.
+  readonly #readableChanges = new WeakMap<AgentReviewRequest, boolean>();
+  #canProduceTextChange(request: AgentReviewRequest): boolean {
+    const known = this.#readableChanges.get(request);
+    if (known !== undefined) return known;
+    const readable = request.document.kind === "text-edit" && reviewTextChange(request.document) !== null;
+    this.#readableChanges.set(request, readable);
+    return readable;
+  }
+
   async decisions(reviewId: string): Promise<AgentReviewDecisions> {
     return (await this.#decisionProjection(reviewId))();
   }
@@ -642,6 +903,12 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
       if (row.receipt.status !== "pending") return ended();
       if (!current) return unavailable("agent.pending_not_open", "workbench.agent-review.no-waiter");
       const allowed = { available: true as const };
+      if (row.request.kind === "text-edit" || row.request.document.kind === "text-edit") {
+        if (row.request.kind !== row.request.document.kind || !this.#canProduceTextChange(row.request)) {
+          return { reject: allowed, approve: { available: false, code: "agent.review_not_permitted",
+            reason: { owner: "workbench", key: "workbench.agent-review.change-unavailable" } } };
+        }
+      }
       try { requireSynchronous(handler.assertApprovalCurrent?.()); }
       catch { return { reject: allowed, approve: { available: false, code: "agent.review_not_permitted", reason: { owner: "workbench", key: "workbench.agent-review.authority-ended" } } }; }
       return { reject: allowed, approve: pluginOperation(row.request) && !this.#authorities.get(reviewId)?.holds()
@@ -727,6 +994,16 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     const row = this.#rows.get(reviewId);
     if (!row || row.receipt.effect_settled || row.receipt.effect_error !== null) return;
     if (row.receipt.effect_uncertain === reason) return;
+    row.receipt.effect_uncertain = reason;
+    if (!options?.restored) this.#notifySettlement(row);
+  }
+
+  /** SUP-04: undo a manual not-happened closure, returning the review to uncertain state without replaying the effect. */
+  reopenReconciliation(reviewId: string, reason: string, options?: { restored?: boolean }): void {
+    const row = this.#rows.get(reviewId);
+    if (!row || row.receipt.status !== "approved" || row.receipt.effect_settled || !row.receipt.reconciliation) return;
+    delete row.receipt.reconciliation;
+    row.receipt.effect_error = null;
     row.receipt.effect_uncertain = reason;
     if (!options?.restored) this.#notifySettlement(row);
   }

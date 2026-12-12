@@ -4,17 +4,18 @@
 // "may only go down", no merge-base comparison, no baseline to update. Quality rules (length, counts, lint style, document shape,
 // API snapshots) live in the development requirements, the Skills and the reviewers' prompts instead.
 //
-// What it checks (every rule is an absolute refusal):
+// What it checks (8 blocking guardrails; every rule is an absolute refusal):
 //   1. security invariants: every docs/system/security-invariants/ record names tests that exist and that CI runs
-//      (scripts/gates/security-invariants.mjs; C-01..C-12)
+//      (scripts/gates/security-invariants.mjs; C-01..C-12; PR-blocking vs nightly macOS-only parsed from ci.yml `if:`)
 //   2. table owners: a table is read and written only by the package that creates it (scripts/gates/table-owners.mjs; C-10/C-12)
-//   3. test import splits: no test process loads a package from both its source and its build (scripts/gates/test-import-splits.mjs)
-//      and no refusal test asserts with a bare string matcher, which accepts any error (scripts/gates/test-assert-matchers.mjs)
-//   4. plugin names in the platform: platform code names no plugin; every place still on main is listed, one line per file, with
+//   3. plugin names in the platform: platform code names no plugin; every place still on main is listed, one line per file, with
 //      the lane that removes it, and anything else fails (scripts/gates/platform-plugin-names.mjs, tooling/gates/platform-plugin-names.json)
-//   5. generated and vendored files match their sources: the built-in plugin registry (scripts/generate-plugin-registry.mjs --check),
-//      the vendored package archives and their records (scripts/gates/vendored-provenance.mjs), and the interface words every
-//      t(…) call reads (scripts/gates/translations.mjs)
+//   4. test import splits: no test process loads a package from both its source and its build (scripts/gates/test-import-splits.mjs)
+//   5. refusal assertions: no assert.throws/rejects without a matcher or with a bare string one, either accepts any error (scripts/gates/test-assert-matchers.mjs)
+//   6. plugin registry: the built-in plugin registry matches its generator (scripts/generate-plugin-registry.mjs --check)
+//   7. vendored packages: vendored package archives match their sha256 & provenance records (scripts/gates/vendored-provenance.mjs)
+//   8. interface words: every t(…) call reads a declared key consistent across locales (scripts/gates/translations.mjs)
+// Plus a non-blocking advisory warning when AGENTS.md exceeds 16,384 bytes (Decision 87 A5-2).
 // The package boundaries (dependency direction and cycles, deep imports, node:sqlite only, plugin built-in imports, install
 // package integrity) need the test kit built, so they run as `pnpm boundary:check`; the secret scan reads the commits of a change
 // (scripts/check-secrets.mjs); both are steps of the same CI job.
@@ -83,6 +84,15 @@ const guardrails = [
   ["vendored packages", () => vendoredProvenanceProblems(root)],
   ["interface words", () => scanTree(snapshot, isSource).problems],
 ];
+
+const AGENTS_MD_ADVISORY_BYTES = 16_384;
+const agentsText = snapshot.read("AGENTS.md");
+if (agentsText !== null) {
+  const bytes = Buffer.byteLength(agentsText, "utf8");
+  if (bytes > AGENTS_MD_ADVISORY_BYTES) {
+    console.warn(`Warning: AGENTS.md is ${bytes} bytes (recommended <= ${AGENTS_MD_ADVISORY_BYTES} bytes; non-blocking advisory).`);
+  }
+}
 
 const failed = [];
 for (const [name, check] of guardrails) {

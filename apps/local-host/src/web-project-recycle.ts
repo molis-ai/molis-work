@@ -45,8 +45,8 @@ export async function handleProjectRecycleHttp(request:IncomingMessage,response:
   const targetId=decodeLocalWebPathPart(match[1]);
   if(unpublished.has(targetId))throw new ActionError('actions.conflict','该项目正处于未完成的复制暂存状态，不能手动恢复或回收');
   const body=await readLocalWebBody(request);check();
-  if(Object.keys(body).some(key=>!['recycled','confirmed','expected_state','operation_id'].includes(key)))throw new ActionError('actions.input_invalid','项目回收参数无效');
-  const result=await new ProjectDeletionService(withCatalog,ports).changeRecycled(home,{project_id:targetId,actor_id:LOCAL_PERSON_ACTOR_ID,recycled:body.recycled as boolean,confirmed:body.confirmed as boolean,expected_state:body.expected_state as string,operation_id:body.operation_id as string},check);
+  if(Object.keys(body).some(key=>!['recycled','operation_id'].includes(key)))throw new ActionError('actions.input_invalid','项目回收参数无效');
+  const result=await new ProjectDeletionService(withCatalog,ports).changeRecycled(home,{project_id:targetId,actor_id:LOCAL_PERSON_ACTOR_ID,recycled:body.recycled as boolean,operation_id:body.operation_id as string},check);
   const {database_path:_path,...item}=result;sendLocalWebJson(response,200,item);
  }catch(error){const failure=actionErrorResponse(error);sendLocalWebJson(response,failure.status,failure.body);}
  finally{disconnected.dispose();}

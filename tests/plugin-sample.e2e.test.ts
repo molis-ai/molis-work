@@ -32,30 +32,41 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
   let store: LocalProjectDatabase | undefined;
   let privateDb: SqliteDatabase | undefined;
   try {
-    const invalid = spawnSync(process.execPath, [cli, "create", project, "invalid", "developer", "local-binding"], { encoding: "utf8" });
-    assert.equal(invalid.status, 1);
-    execFileSync(process.execPath, [cli, "create", project, "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", "developer", "local-binding"]);
+    // BLIND-13: `create` takes only the directory (and an optional --name); an unknown option is a usage error that writes nothing.
+    const invalid = spawnSync(process.execPath, [cli, "create", project, "--plugin-id", "x"], { encoding: "utf8" });
+    assert.equal(invalid.status, 2);
+    assert.equal(existsSync(project), false);
+    const created = JSON.parse(execFileSync(process.execPath, [cli, "create", project], { encoding: "utf8" })) as { created: boolean; plugin_id: string };
+    const pluginId = created.plugin_id;
+    assert.match(pluginId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     const original = readFileSync(join(project, "index.mjs"), "utf8");
-    const repeat = spawnSync(process.execPath, [cli, "create", project, "ec816a07-64a6-4a90-a5d1-0df59fc85458", "developer", "local-binding"], { encoding: "utf8" });
+    const repeat = spawnSync(process.execPath, [cli, "create", project], { encoding: "utf8" });
     assert.equal(repeat.status, 1);
     assert.equal(readFileSync(join(project, "index.mjs"), "utf8"), original);
-    const validated = JSON.parse(execFileSync(process.execPath, [cli, "validate", join(project, "manifest.json")], { encoding: "utf8" }));
-    assert.equal(validated.plugin_id, "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9");
+    // BLIND-13: `pack` is the check (there is no separate `validate`): it reports the identity and the declared state machines.
+    const validated = JSON.parse(execFileSync(process.execPath, [cli, "pack", project, join(directory, "checked.json")], { encoding: "utf8" }));
+    assert.equal(validated.packed, true);
+    assert.equal(validated.plugin_id, pluginId);
     const createdManifest = JSON.parse(readFileSync(join(project, "manifest.json"), "utf8")) as { permissions: Array<{ reason_text?: { key?: string } }>; artifacts: { produces: { artifact_type_id: string }[] } };
-    assert.equal(createdManifest.permissions.every(permission => permission.reason_text?.key?.startsWith("a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9.permission.")), true,
+    assert.equal(createdManifest.permissions.every(permission => permission.reason_text?.key?.startsWith(`${pluginId}.permission.`)), true,
       "CLI scaffold generates localized permissions[].reason_text keys");
     // SMP-04: the CLI generates and validates the same declaration the isolated sample uses.
     const sampleManifest = JSON.parse(readFileSync(join(root, "examples/plugin-sample/manifest.json"), "utf8"));
-    assert.deepEqual(createdManifest.artifacts.produces.map(type => type.artifact_type_id), ["a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9.result"]);
+    assert.deepEqual(createdManifest.artifacts.produces.map(type => type.artifact_type_id), [`${pluginId}.result`]);
     assert.equal(sampleManifest.artifacts.produces[0].artifact_type_id, "com.example.note");
-    assert.deepEqual(validated.state_machines, sampleManifest.state_machines);
-    assert.equal(validated.state_machines[0].machine_id, "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9.result");
+    assert.deepEqual(
+      validated.state_machines,
+      sampleManifest.state_machines.map((machine: Record<string, unknown>) => ({ ...machine, machine_id: `${pluginId}.result` })),
+    );
+    assert.equal(validated.state_machines[0].machine_id, `${pluginId}.result`);
     // FSS-62: the language files are checked too; a placeholder broken in one language fails the check, and fixing it passes again.
     const zhPath = join(project, "locales/zh.json"), zhSource = readFileSync(zhPath, "utf8");
     writeFileSync(zhPath, zhSource.replace("已保存的结果：{count}", "已保存的结果：{count"));
-    const brokenPlaceholder = spawnSync(process.execPath, [cli, "validate", join(project, "manifest.json")], { encoding: "utf8" });
+    const brokenOutput = join(directory, "broken-placeholder.json");
+    const brokenPlaceholder = spawnSync(process.execPath, [cli, "pack", project, brokenOutput], { encoding: "utf8" });
     assert.equal(brokenPlaceholder.status, 1, brokenPlaceholder.stdout);
-    assert.equal(JSON.parse(brokenPlaceholder.stderr).valid, false);
+    assert.equal(JSON.parse(brokenPlaceholder.stderr).packed, false);
+    assert.equal(existsSync(brokenOutput), false, "a failed check writes no package");
     writeFileSync(zhPath, zhSource);
     // FSS-62: business code has no branch on a language or a skin: the scaffold's and the repository sample's source alike.
     for (const source of [original, readFileSync(join(root, "examples/plugin-sample/index.mjs"), "utf8")]) {
@@ -82,7 +93,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
       console.log(JSON.stringify({plugin:manifest.plugin_uuid,runtime:"runtime" in manifest}));
     `], { cwd: project, encoding: "utf8" });
     assert.equal(author.status, 0, author.stderr);
-    assert.deepEqual(JSON.parse(author.stdout), { plugin: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", runtime: false });
+    assert.deepEqual(JSON.parse(author.stdout), { plugin: pluginId, runtime: false });
     // B27SRC-03: /highlight loads from the same offline install (a CR ends a line comment); /rich-text needs the optional peers it names.
     const subpaths = spawnSync(process.execPath, ["--input-type=module", "-e", `
       import { codeTokens } from "@molis-ai/molis-work-plugin-sdk/highlight";
@@ -156,27 +167,21 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     // Exercise the shipped application command, not just the in-process test assembly below.
     const appCli = join(root, "dist/cli/main.js");
     const state = join(directory, "development-state");
-    const grants = definition.manifest.permissions.map(permission => permission.permission).join(",");
     // Node prints an ExperimentalWarning for node:sqlite on stderr; silence it so the
     // assertions read the CLI's own JSON contract rather than the runtime's chatter.
-    const dev = (target: string, permissions: string, flag = "--allow-unsigned-development", source = project) =>
+    // BLIND-13: `dev` holds every permission the Manifest declares; `--state` names a state directory to keep between runs.
+    const dev = (target: string, source = project) =>
       spawnSync(
         process.execPath,
-        ["--disable-warning=ExperimentalWarning", appCli, "plugin", "dev", source, target, permissions, flag],
+        ["--disable-warning=ExperimentalWarning", appCli, "plugin", "dev", source, "--state", target],
         { encoding: "utf8" },
       );
     // 48-1 BL-plugin-cli-dev-uncoded-errors: each refusal that is not the Manifest names its own code, not plugin.manifest_invalid.
     const refusal = (run: ReturnType<typeof dev>) => JSON.parse(run.stderr) as { developed: boolean; code: string; message: string; details?: Record<string, unknown> };
-    const unauthorized = dev(state, grants, "--not-authorized");
-    assert.equal(unauthorized.status, 1, unauthorized.stderr);
-    assert.equal(unauthorized.stdout, "");
-    assert.equal(refusal(unauthorized).code, "plugin.unsigned_development_required");
-    assert.equal(refusal(unauthorized).developed, false);
-    assert.equal(existsSync(state), false, "missing execution authority must not create development data");
     const ordinary = join(directory, "ordinary-project");
     mkdirSync(ordinary);
     writeFileSync(join(ordinary, "user-data.txt"), "keep me");
-    const refusedDirectory = dev(ordinary, grants);
+    const refusedDirectory = dev(ordinary);
     assert.equal(refusedDirectory.status, 1, refusedDirectory.stderr);
     assert.equal(refusedDirectory.stdout, "");
     assert.equal(refusal(refusedDirectory).code, "host.plugin_development_directory_occupied");
@@ -188,14 +193,14 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
       const badMarkerDir = join(directory, `bad-marker-${label}`);
       mkdirSync(badMarkerDir);
       writeFileSync(join(badMarkerDir, ".molis-work-plugin-development.json"), rawMarker);
-      const badMarker = dev(badMarkerDir, grants);
+      const badMarker = dev(badMarkerDir);
       assert.equal(badMarker.status, 1, badMarker.stderr);
       assert.equal(refusal(badMarker).code, "host.plugin_development_directory_unsupported", label);
       assert.equal(refusal(badMarker).details?.state_directory, badMarkerDir, label);
     }
     const devUncodedStderr: string[] = [];
     const devUncodedStatus = await runPluginCli(
-      ["dev", project, state, grants, "--allow-unsigned-development"],
+      ["dev", project, "--state", state],
       { stdout() {}, stderr(line) { devUncodedStderr.push(line); } },
       {
         async runDevelopment() { throw new Error("boom in plugin code"); },
@@ -213,7 +218,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     ] as const) {
       const stderrLines: string[] = [];
       const status = await runPluginCli(
-        ["dev", project, state, grants, "--allow-unsigned-development"],
+        ["dev", project, "--state", state],
         { stdout() {}, stderr(line) { stderrLines.push(line); } },
         {
           async runDevelopment() { throw Object.assign(new Error(message), { code, details }); },
@@ -229,26 +234,22 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
       { stdout() {}, stderr(line) { packUncodedStderr.push(line); } },
     );
     assert.equal(packUncodedStatus, 1);
-    const packErr = JSON.parse(packUncodedStderr.join("")) as { ok?: boolean; valid?: boolean; code: string };
-    assert.equal(packErr.ok, false);
-    assert.equal(packErr.valid, undefined);
+    const packErr = JSON.parse(packUncodedStderr.join("")) as { packed?: boolean; code: string };
+    assert.equal(packErr.packed, false);
     assert.notEqual(packErr.code, "plugin.manifest_invalid");
     // A Manifest that really is wrong still says so, and the empty state directory it was given stays empty.
     const brokenSource = join(directory, "broken-manifest");
     cpSync(project, brokenSource, { recursive: true });
-    writeFileSync(join(brokenSource, "manifest.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(project, "manifest.json"), "utf8")), version: "01.0.0" }));
+    writeFileSync(join(brokenSource, "manifest.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(project, "manifest.json"), "utf8")), kind: "not-a-kind" }));
     const brokenState = join(directory, "broken-state");
     mkdirSync(brokenState);
-    const broken = dev(brokenState, grants, "--allow-unsigned-development", brokenSource);
+    const broken = dev(brokenState, brokenSource);
     assert.equal(broken.status, 1, broken.stderr);
     assert.equal(broken.stdout, "");
     assert.equal(refusal(broken).code, "plugin.manifest_invalid", broken.stderr);
     assert.deepEqual(readdirSync(brokenState), [], "a Manifest refusal comes before the state directory is written");
-    const denied = dev(state, "");
-    assert.equal(denied.status, 1, denied.stderr);
-    assert.equal(JSON.parse(denied.stderr).code, "plugin.grant_denied");
     for (const sequence of [1, 2]) {
-      const execution = dev(state, grants);
+      const execution = dev(state);
       assert.equal(execution.status, 0, execution.stderr);
       const result = JSON.parse(execution.stdout);
       assert.equal(result.installation.state, "uninstalled");
@@ -266,7 +267,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     }
     // FSS-60 FSS-62: the real `molis-work plugin dev` command draws in the language it is given, from the plugin's own files.
     const devIn = (locale: string, target: string) => spawnSync(process.execPath,
-      ["--disable-warning=ExperimentalWarning", appCli, "plugin", "dev", project, join(directory, target), grants, "--allow-unsigned-development", "--locale", locale], { encoding: "utf8" });
+      ["--disable-warning=ExperimentalWarning", appCli, "plugin", "dev", project, "--state", join(directory, target), "--locale", locale], { encoding: "utf8" });
     const inEnglish = devIn("en", "state-en"), inChinese = devIn("zh", "state-zh");
     const inJapanese = devIn("ja", "state-ja");
     assert.equal(inJapanese.status, 0, inJapanese.stderr);
@@ -301,11 +302,11 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     const differingArgs = devIn("zh", "state-zh-args");
     assert.equal(differingArgs.status, 1, differingArgs.stderr);
     assert.equal(JSON.parse(differingArgs.stderr).code, "plugin.package_invalid");
-    assert.match(differingArgs.stderr, /locales\/zh\.json a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9\.main\.source/);
+    assert.ok(differingArgs.stderr.includes(`locales/zh.json ${pluginId}.main.source`), differingArgs.stderr);
     assert.match(differingArgs.stderr, /locales\/en\.json/);
     assert.equal(existsSync(join(directory, "state-zh-args")), false, "a broken language file makes no state directory");
     const zhWithoutTitle = JSON.parse(zhSource) as { messages: Record<string, unknown> };
-    delete zhWithoutTitle.messages["a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9.main.title"];
+    delete zhWithoutTitle.messages[`${pluginId}.main.title`];
     writeFileSync(zhPath, JSON.stringify(zhWithoutTitle, null, 2) + "\n");
     const shortOfOne = devIn("zh", "state-zh-short");
     assert.equal(shortOfOne.status, 0, shortOfOne.stderr);
@@ -372,7 +373,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
       console.log(JSON.stringify({ pack: pack.ok, owner: pack.value.owner, before, skin: skin.ok ? true : skin.problems, locale: environment.locale.tag, title, none }));`],
     { cwd: repositorySample, encoding: "utf8" });
     assert.equal(texts.status, 0, texts.stderr);
-    assert.deepEqual(JSON.parse(texts.stdout), { pack: true, owner: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", before: "ui.text_no_context", skin: true, locale: "zh",
+    assert.deepEqual(JSON.parse(texts.stdout), { pack: true, owner: sampleManifest.plugin_uuid, before: "ui.text_no_context", skin: true, locale: "zh",
       title: "已保存的结果：2", none: { code: "ui.text_no_context", key: true } });
     // The SDK's `/ui` goes into a browser page: bundled for the browser it reaches no Node built-in module.
     const forBrowser = await build({ stdin: { contents: 'export * from "@molis-ai/molis-work-plugin-sdk/ui";', resolveDir: repositorySample, loader: "js" },
@@ -392,17 +393,18 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
       assert.equal(runWithLocale("en", () => runWithPluginText(activation, () => copy.t("notes.main.source", { name: "Tom's" }))), "Source: Tom&#039;s");
     } finally { copyWords(); }
     assert.ok(existsSync(join(repositorySample, "node_modules/@molis-ai/molis-work-plugin-sdk/dist/page-globals.d.ts")));
-    const repositoryRun = dev(join(directory, "repository-state"), grants, "--allow-unsigned-development", repositorySample);
+    const repositoryRun = dev(join(directory, "repository-state"), repositorySample);
     assert.equal(repositoryRun.status, 0, repositoryRun.stderr);
     const repositoryResult = JSON.parse(repositoryRun.stdout);
     assert.equal(repositoryResult.installation.state, "uninstalled");
-    assert.equal(repositoryResult.artifacts[0].artifact_type_id, "com.example.note");
-    assert.deepEqual(repositoryResult.artifacts[0].payload, { title: "Local sample result", sequence: 1 });
-    assert.match(repositoryResult.rendered_ui[0].html, /Saved results: 1/);
+    assert.equal(repositoryResult.health.ok, true);
+    assert.equal(repositoryResult.poll.ok, true);
+    assert.match(repositoryResult.rendered_ui[0].html, /Saved results: 0/);
 
     // QRF-08: two independent authors keep both generated plugins installed in the same runtime.
     const secondProject = join(directory, "drafts");
-    execFileSync(process.execPath, [appCli, "plugin", "create", secondProject, "769402f6-4a20-40fd-b71d-43e5c07df80f", "second-author", "dev-binding"]);
+    const secondPluginId = (JSON.parse(execFileSync(process.execPath, [appCli, "plugin", "create", secondProject, "--name", "Drafts"], { encoding: "utf8" })) as { plugin_id: string }).plugin_id;
+    assert.notEqual(secondPluginId, pluginId);
     execFileSync("npm", ["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", join(directory, "npm-cache"),
       join(directory, "molis-ai-molis-work-contracts-0.0.0.tgz"), join(directory, "molis-ai-molis-work-plugin-sdk-0.0.0.tgz")],
     { cwd: secondProject });
@@ -417,7 +419,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     const actions = pluginActions(store, DEMO_PROJECT_ID);
     let registeredPublications = 0;
     const invoke = actions.client.invoke.bind(actions.client);
-    actions.client.invoke = async (caller, reference, input) => {
+    actions.client.invoke = async (caller: Parameters<typeof invoke>[0], reference: Parameters<typeof invoke>[1], input: Parameters<typeof invoke>[2]) => {
       const result = await invoke(caller, reference, input);
       if (reference.capability_id === publishResult.capability_id) registeredPublications++;
       return result;
@@ -460,7 +462,11 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     const first = await contribution.bind(binding).connector_driver.poll({ cursor: null }, connectorControl());
     assert.equal(first.ok, true);
     assert.equal(first.events.length, 1);
-    const reference = { artifact_id: installId + ":sample-result", version: 1 };
+    const line = installId + ":sample-result";
+    const firstRecord = artifacts.query.latestArtifactVersion(DEMO_PROJECT_ID, line)!;
+    assert.equal(firstRecord.version, 1);
+    const reference = { version_uuid: firstRecord.version_uuid };
+    assert.deepEqual(first.cursor_after, reference);
     assert.deepEqual(artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, reference)!.payload,
       { title: "Local sample result", sequence: 1 });
     // The type the sample pins declares a preview of its own (artifact-positioning A1/A7): the version just published reads as text.
@@ -470,14 +476,14 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     assert.equal(previewed.media_type, "text/markdown");
     assert.equal(previewed.data, "# Local sample result\n\nResult 1\n");
     const secondId = runtime.install({ definition: secondDefinition, deployment: "local" }).install.install_id;
-    runtime.grant(secondId, secondDefinition.manifest.permissions.map(permission => permission.permission));
     await runtime.start(secondId);
-    const secondAction = (suffix: string) => secondDefinition.manifest.actions!.find(item => item.capability_id === "769402f6-4a20-40fd-b71d-43e5c07df80f." + suffix)!;
-    const secondSaved = await actions.client.invoke(caller, secondAction("results.publish"), {}) as { artifact_id: string; version: number };
-    const secondArtifact = artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, { artifact_id: secondSaved.artifact_id, version: secondSaved.version })!;
-    assert.equal(secondArtifact.artifact_type_id, "769402f6-4a20-40fd-b71d-43e5c07df80f.result");
-    assert.equal(artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, reference)!.artifact_type_id, "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9.result");
-    assert.notEqual(secondArtifact.artifact_id, reference.artifact_id);
+    const secondAction = (suffix: string) => secondDefinition.manifest.actions!.find(item => item.capability_id === secondPluginId + "." + suffix)!;
+    const secondSaved = await actions.client.invoke(caller, secondAction("results.publish"), {}) as { version_uuid: string; version: number };
+    const secondArtifact = artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, { version_uuid: secondSaved.version_uuid })!;
+    assert.equal(secondArtifact.artifact_type_id, `${secondPluginId}.result`);
+    assert.equal(artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, reference)!.artifact_type_id, `${pluginId}.result`);
+    assert.notEqual(secondArtifact.artifact_id, line);
+    assert.notEqual(secondArtifact.version_uuid, reference.version_uuid);
     assert.equal((await actions.client.invoke(caller, secondAction("results.read"), {}) as { count: number }).count, 1);
     const secondPreview = await actions.client.invoke(caller, secondAction("results.preview"), { artifact: secondArtifact }) as { data: string };
     assert.equal(secondPreview.data, "# Local sample result\n\nResult 1\n");
@@ -487,7 +493,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
       contribution: { contribution_id: definition.manifest.ui.contributions[0]!, surface: "main", model: null } }).html;
     assert.match(render(), /Saved results: 1/);
     assert.equal(registeredPublications, 1, "the real connector poll invoked the registered publishing action");
-    assert.deepEqual(await actions.client.invoke(caller, readResult, {}), { count: 1, latest: { ...reference, payload: { title: "Local sample result", sequence: 1 } } });
+    assert.deepEqual(await actions.client.invoke(caller, readResult, {}), { count: 1, latest: { ...reference, version: 1, payload: { title: "Local sample result", sequence: 1 } } });
     await runtime.reportCrash(installId);
     assert.deepEqual(ui.list(), []);
     await runtime.recover(installId);
@@ -495,10 +501,11 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     const recovered = runtime.contribution(installId)!; assert.ok(recovered.kind === "integration");
     assert.equal((await recovered.bind(binding).connector_driver.poll({ cursor: first.cursor_after }, connectorControl())).ok, true);
     assert.match(render(), /Saved results: 2/);
-    assert.equal(artifacts.query.listArtifactVersions(DEMO_PROJECT_ID, reference.artifact_id).length, 2);
-    assert.deepEqual(await actions.client.invoke(caller, publishResult, {}), { artifact_id: reference.artifact_id, version: 3, payload: { title: "Local sample result", sequence: 3 } });
+    assert.equal(artifacts.query.listArtifactVersions(DEMO_PROJECT_ID, line).length, 2);
+    const third = await actions.client.invoke(caller, publishResult, {});
+    assert.deepEqual(third, { version_uuid: artifacts.query.latestArtifactVersion(DEMO_PROJECT_ID, line)!.version_uuid, version: 3, payload: { title: "Local sample result", sequence: 3 } });
     assert.equal(registeredPublications, 3); assert.match(render(), /Saved results: 3/);
-    assert.equal(artifacts.query.listArtifactVersions(DEMO_PROJECT_ID, reference.artifact_id).length, 3);
+    assert.equal(artifacts.query.listArtifactVersions(DEMO_PROJECT_ID, line).length, 3);
     await runtime.uninstall(installId);
     assert.equal((await actions.client.discover(caller)).some(row => row.provider.provider_id === providerId), false);
     await assert.rejects(actions.client.invoke(caller, publicHealth, {}), { code: "actions.missing" });

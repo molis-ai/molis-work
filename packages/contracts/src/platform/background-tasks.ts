@@ -43,7 +43,7 @@ export interface BackgroundTaskDecision {
   /** Why it is asked. */
   why?: string;
   /** What agreeing would change, one place a line. */
-  changes: Array<{ label: string; value: string }>;
+  changes: Array<{ label: string; value: string; format?: "diff" }>;
   answers: BackgroundTaskAnswer[];
 }
 
@@ -104,7 +104,7 @@ const phrase = { type: "object", properties: { text: nonemptyText }, required: [
 const command = (roles: readonly string[]) => ({ type: "object", properties: { role: { enum: roles }, action: ACTION_REFERENCE_SCHEMA, input: { type: "object" }, summary: text },
   required: ["role", "action", "input", "summary"] });
 export const BACKGROUND_TASK_DECISION_SCHEMA = { type: "object", properties: { id, reference: REVIEW_REFERENCE_SCHEMA, ask: nonemptyText, why: nonemptyText,
-  changes: { type: "array", items: { type: "object", properties: { label: nonemptyText, value: text }, required: ["label", "value"] } },
+  changes: { type: "array", items: { type: "object", properties: { label: nonemptyText, value: text, format: { const: "diff" } }, required: ["label", "value"] } },
   answers: { type: "array", items: command(["approve", "revise", "reject"]) } }, required: ["id", "ask", "changes", "answers"] };
 const BACKGROUND_TASK_STATES: readonly StateRingState[] = STATE_RING_FAMILIES.flatMap(family => [...family.states]);
 export const BACKGROUND_TASK_SCHEMA = { type: "object", properties: {
@@ -119,8 +119,8 @@ export const BACKGROUND_TASK_SCHEMA = { type: "object", properties: {
   required: ["subject", "title", "state", "details", "waiting", "updated_at", "executor", "serves", "scope", "commands", "decisions", "open"] };
 export const BACKGROUND_TASK_COLLECTION_SCHEMA = { type: "object", properties: { source: WORK_EVENT_SOURCE_SCHEMA, tasks: { type: "array", items: BACKGROUND_TASK_SCHEMA } }, required: ["source", "tasks"] };
 
-export function defineBackgroundTasksAction(capabilityId: string, version: number, kinds: string[], title: string, permissions: string[]): ActionDefinition<Record<string, never>, BackgroundTaskCollection> {
-  return { capability_id: capabilityId, version: version, operation: "query", action: { title, description: "读取本项目里正在办、或等着你处理的后台任务，给后台任务面板、事项线与首页标题栏；只读，不会执行任务上的动作。",
+export function defineBackgroundTasksAction(capabilityId: string, kinds: string[], title: string, permissions: string[]): ActionDefinition<Record<string, never>, BackgroundTaskCollection> {
+  return { capability_id: capabilityId, operation: "query", action: { title, description: "读取本项目里正在办、或等着你处理的后台任务，给后台任务面板、事项线与首页标题栏；只读，不会执行任务上的动作。",
     kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions, subject_kinds: kinds,
     input_type: BACKGROUND_TASKS_INPUT_TYPE, output_type: BACKGROUND_TASKS_OUTPUT_TYPE,
     input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }), output_schema: BACKGROUND_TASK_COLLECTION_SCHEMA } };
@@ -143,13 +143,13 @@ const SERVES_WORDS: Record<TaskServesRole, string> = {
   list: "读取一个后台任务此刻为哪些事件办；只读。", bind: "把一个后台任务改为只为给定的事件办；不改任务的授权、预算与数据范围，任务不停、不重做。",
   release: "让一个后台任务不再属于任何事件；任务照常进行。", create: "把一个后台任务登记成线上的一个新事件；任务照常进行。",
 };
-export function defineTaskServesAction<R extends TaskServesRole>(role: R, capabilityId: string, version: number, kinds: string[], title: string, permissions: string[]):
+export function defineTaskServesAction<R extends TaskServesRole>(role: R, capabilityId: string, kinds: string[], title: string, permissions: string[]):
   ActionDefinition<R extends "bind" ? TaskServesBindInput : TaskServesInput, TaskServesResult> {
   const reads = role === "list";
   const input = role === "bind"
     ? inputSchemaFor<TaskServesBindInput>()({ type: "object", properties: { task: ACTION_SUBJECT_SCHEMA, event: ACTION_SUBJECT_SCHEMA }, required: ["task", "event"] } as const)
     : inputSchemaFor<TaskServesInput>()({ type: "object", properties: { task: ACTION_SUBJECT_SCHEMA }, required: ["task"] } as const);
-  return { capability_id: capabilityId, version, operation: reads ? "query" : "command", action: { title, description: SERVES_WORDS[role], kind: reads ? "query" : "operation", scope: "project",
+  return { capability_id: capabilityId, operation: reads ? "query" : "command", action: { title, description: SERVES_WORDS[role], kind: reads ? "query" : "operation", scope: "project",
     effect: reads ? "read" : "local_write", audiences: ["user", "agent"], permissions, subject_kinds: kinds,
     placement_relation: { relation: TASK_SERVES_RELATION, role, ...(role === "list" ? { target: { kind: "work_event", noun: "事件" } } : {}) },
     input_schema: input, output_schema: servesResult } } as ActionDefinition<R extends "bind" ? TaskServesBindInput : TaskServesInput, TaskServesResult>;

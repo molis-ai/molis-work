@@ -42,7 +42,7 @@ window.__handle = async (method, path, body) => {
   if (method === "GET" && one && records[decodeURIComponent(one[1])]) return { status: 200, body: { function: records[decodeURIComponent(one[1])] } };
   if (method === "POST" && path === "/api/functions") {
     window.__posts.push({ path, body });
-    const created = { id: "fn-created-" + window.__posts.length, name: body.primitive, function_key: body.primitive + window.__posts.length, instructions: "",  primitive: body.primitive, criteria: body.primitive === "score" ? ["低", "高"] : body.primitive === "noul" ? { true_description: "", false_description: "" } : [{ key: "yes", description: "" }, { key: "no", description: "" }], updated_at: "t-created", scene_id: null, subject_kinds: [], scene_map: {}, samples: [], last_preview: null };
+    const created = { id: "fn-created-" + window.__posts.length, name: body.primitive, function_key: body.primitive + window.__posts.length, instructions: "",  primitive: body.primitive, criteria: body.primitive === "score" ? [{ endpoint: "low" }, { endpoint: "high" }] : body.primitive === "noul" ? { true_description: "", false_description: "" } : [{ key: "yes", description: "" }, { key: "no", description: "" }], updated_at: "t-created", scene_id: null, subject_kinds: [], scene_map: {}, samples: [], last_preview: null };
     records[created.id] = created;
     return { status: 200, body: { function: created } };
   }
@@ -211,14 +211,16 @@ test("failed rule saves keep the typed fields, a trial runs once at a time, swit
     button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
   })()`);
-  await sleep(400);
+  // Both presses ran their handlers when they were dispatched: once the first trial is out, a second would be out with it.
+  await waitFor("window.__posts.some((post) => post.body?.input === '一段不计费的试跑') && document.querySelector('[data-functions-preview]').disabled");
   const duringPreview = await read();
-  assert.equal(duringPreview.posts.filter((post) => post.input === "一段不计费的试跑").length, 1);
+  assert.equal(duringPreview.posts.filter((post: { input?: string }) => post.input === "一段不计费的试跑").length, 1);
   assert.equal(await evaluate("document.querySelector('[data-functions-preview]').disabled"), true);
   await evaluate("window.__releasePreview()");
-  await sleep(500);
+  // The trial is over once its button is free again (the handler's finally).
+  await waitFor("!document.querySelector('[data-functions-preview]').disabled");
   const previewed = await read();
-  assert.equal(previewed.posts.filter((post) => post.input === "一段不计费的试跑").length, 1);
+  assert.equal(previewed.posts.filter((post: { input?: string }) => post.input === "一段不计费的试跑").length, 1);
   assert.equal(await evaluate("document.querySelector('[data-functions-preview]').disabled"), false);
 
   // Start the independent in-flight-save scenario with fresh fixture data.
@@ -243,7 +245,10 @@ test("failed rule saves keep the typed fields, a trial runs once at a time, swit
     assert.equal(await evaluate("window.__openCreate()"), true);
     const before = (await read()).posts.length;
     await evaluate(`window.__shortcut(${JSON.stringify(primitive)})`);
-    await sleep(500);
+    // The create is over once its dialog closed, the new rule is open in the editor and the form's buttons are free again.
+    await waitFor(`window.__posts.length > ${before} && window.__posts.at(-1).body.primitive === ${JSON.stringify(primitive)}
+      && !document.querySelector('[data-functions-create-dialog]').open && document.querySelector('[data-functions-name]').value === ${JSON.stringify(primitive)}
+      && ![...document.querySelectorAll('[data-functions-create-form] button')].some((button) => button.disabled)`);
     const created = await read();
     assert.equal(created.posts.at(-1).primitive, primitive);
     assert.ok(created.posts.length > before);

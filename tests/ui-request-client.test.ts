@@ -30,7 +30,7 @@ test('PERSAF-04 scoped reads and native transport share UiRequest without replac
   assert.deepEqual(await request('/api/personal/status'),{native:true});
   assert.equal(seen[0]?.headers['x-molis-work-page-session'],'page-owner');
   assert.deepEqual(await request('/api/projects'),{browser:true});assert.equal(browserCalls,1);
-  await assert.rejects(request('https://other.invalid/api/personal/status'));
+  await assert.rejects(request('https://other.invalid/api/personal/status'), { code: "ui_host.cross_origin" });
   assert.equal(seen.length,1,'foreign requests never reach the native bridge');
   assert.equal(globalThis.fetch,original);
 });
@@ -618,7 +618,7 @@ test("the page program carries each factory as it is less its indentation, and t
 
 test("SYS-15-L4 a closing request keeps its transport alive while retaining the ordinary control headers", async () => {
   const {seen, request} = harness();
-  await request("/api/host/plugin-pages/current", {method:"DELETE",body:{closing:{reference:{capability_id:"pages.discard",version:1},input:{id:"blank",expected_version:1}}},keepalive:true});
+  await request("/api/host/plugin-pages/current", {method:"DELETE",body:{closing:{reference:{capability_id:"pages.discard"},input:{id:"blank",expected_version:1}}},keepalive:true});
   assert.equal(seen[0]!.init.keepalive, true);
   assert.equal(seen[0]!.init.method, "DELETE");
   assert.equal(headersOf(seen[0]!)["x-molis-work-page-session"], "page-token");
@@ -632,6 +632,6 @@ test("protected GET sends the page control token only to its own origin", async 
     fetch: async (url, init) => { seen.push({url, init}); return Response.json({}); } }, UI_HOST_CLIENT_CODES);
   await request("/api/account/session", { control: true, headers: { "x-molis-work-page-session": "injected" } });
   assert.deepEqual(seen[0]!.init.headers, { "x-molis-work-page-session": "page-control" });
-  await assert.rejects(request("https://outside.invalid/api/account/session", {control: true}));
+  await assert.rejects(request("https://outside.invalid/api/account/session", {control: true}), { code: "ui_host.cross_origin" });
   assert.equal(seen.length, 1);
 });

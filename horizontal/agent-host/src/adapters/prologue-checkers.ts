@@ -4,7 +4,7 @@ import { lstat, realpath } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import type { CheckRequest, CheckerResult, ConditionCheckers, HeldWait, Runtime } from "@prologue/sdk";
 import { exactBoundActionView, platformErrorKind, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentActionClient, AgentSessionOwner, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentActionClient, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { ownedConditionChecks, type OwnedConditionChecker } from "./prologue-owned-checkers.js";
 
@@ -36,23 +36,12 @@ interface RoundCheckAuthority {
 /** What a work's authority gives the looks at the jobs it follows: its own check and its action client, as it is now. */
 type WorkCheckAuthority = Pick<RoundCheckAuthority, "beforeDispatch"> & Required<Pick<RoundCheckAuthority, "actions">>;
 
-export interface PrologueWorkspaceOwner {
-  readonly owner: AgentSessionOwner;
-  readonly directory: string;
-  readonly output?: string;
-}
-
-export type PrologueWorkspaceEffect = { readonly kind: "command"; readonly cwd: string; readonly executable: string }
-  | { readonly kind: "write" | "destructive"; readonly path: string };
-
 /** What the Host answers for the checks. */
 export interface PrologueCheckPorts {
   /** Whether this directory is still authorized for the project now. */
   directoryAuthorized?(projectId: string, path: string): Promise<boolean>;
   /** The project's workspace at this directory, authorized with its real path verified now, for its after-write checks; none when it is not. */
   workspaceAt?(projectId: string, path: string): Promise<string | undefined>;
-  /** Refuses a workspace effect at dispatch when the original project's current directory authority no longer covers it. */
-  workspaceEffect?(workspace: PrologueWorkspaceOwner, effect: PrologueWorkspaceEffect): void;
   /** Hold the original writable directory by owner, canonical path and filesystem identity through the actual command. */
   holdCommandWorkspace?(projectId: string, workspaceId: string, directory: string, worktreeId?: string): Promise<(import("../review-decisions.js").ReviewDecisionControl & { identity?: string }) | undefined>;
   /** Same project output or named owned worktree, held through the accepting write or actual dispatch. */
@@ -72,12 +61,12 @@ export interface PrologueCheckPorts {
  * from its own table and never take this form, so a model cannot name an action through it.
  */
 const JOB_QUERY = "molis-job-query:";
-export const jobQueryTool = (ref: ExactActionReference) => `${JOB_QUERY}${JSON.stringify([ref.provider_id, ref.capability_id, ref.version])}`;
+export const jobQueryTool = (ref: ExactActionReference) => `${JOB_QUERY}${JSON.stringify([ref.provider_id, ref.capability_id])}`;
 const jobQueryRef = (tool: unknown): ExactActionReference | undefined => {
   if (typeof tool !== "string" || !tool.startsWith(JOB_QUERY)) return undefined;
   try {
-    const [provider_id, capability_id, version] = JSON.parse(tool.slice(JOB_QUERY.length)) as unknown[];
-    return typeof provider_id === "string" && typeof capability_id === "string" && Number.isSafeInteger(version) ? { provider_id, capability_id, version: version as number } : undefined;
+    const [provider_id, capability_id] = JSON.parse(tool.slice(JOB_QUERY.length)) as unknown[];
+    return typeof provider_id === "string" && typeof capability_id === "string" ? { provider_id, capability_id } : undefined;
   } catch { return undefined; }
 };
 
@@ -198,7 +187,7 @@ const lookAtAction: Look = async (round, params, signal) => {
   let output: unknown;
   try { output = await round.actions!.client.invoke(found.ref, query.input ?? {}, signal); }
   catch (error) { if (notAllowed(error)) return refused(codeOf(error, REFUSED), "这一轮现在不能调用这个动作"); throw error; }
-  const said = answerAt(output, query.status.path), source = { ref: `${found.ref.capability_id}@${found.ref.version}` };
+  const said = answerAt(output, query.status.path), source = { ref: `${found.ref.capability_id}` };
   if (typeof said !== "string" && typeof said !== "number" && typeof said !== "boolean") return { status: "unknown", source, note: "动作的回答里没有这个状态" };
   const state = String(said);
   const status = query.status.satisfied.includes(state) ? "satisfied" : query.status.failed?.includes(state) ? "failed"
@@ -286,7 +275,7 @@ export function createPrologueConditionCheckers(deps: { readonly runtime: () => 
    */
   const workRound = async (wait: HeldWait): Promise<Remembered | CheckerResult> => {
     let authority: WorkCheckAuthority | undefined;
-    try { authority = await ports.workAuthority?.({ taskboard_id: wait.scope.board, node_id: wait.scope.node }); } catch (error) { return { status: "unknown", note: `还读不到这项工作：${error instanceof Error ? error.message : String(error)}`.slice(0, 300) }; }
+    try { authority = await ports.workAuthority?.({ taskboard_id: wait.scope.board, node_id: wait.scope.node }); } catch (error) { return { status: "unknown", note: `还读不到这项工作：${error instanceof Error ? error.message : String(error)}` }; }
     if (!authority) return refused(REFUSED, "跟进这个后台任务的工作已经不在");
     const tools = new Map<string, ExactActionReference>();
     for (const one of wait.on) {

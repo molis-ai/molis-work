@@ -92,7 +92,7 @@ export function directShelfActions(ports: ShelfActionPorts): BoundActionClient {
   return {
     discoverOne: async () => undefined, discover: async () => [],
     invoke: async <Input, Output>(definition: ActionDefinition<Input, Output>, input: Input) => {
-      const handler = handlers.find(row => row.capability_id === definition.capability_id && row.version === definition.version);
+      const handler = handlers.find(row => row.capability_id === definition.capability_id);
       if (!handler) throw new Error(`missing ${definition.capability_id}`);
       return await handler.handle({ actor_id: "test", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} }, input) as Output;
     },
@@ -122,7 +122,7 @@ export function shelfStoreProvider(store: () => ShelfStore, ai: ShelfAiPorts = s
     return state.available ? { available: true } : { available: false, code: "actions.connection_required", reason: state.reason ?? "请先配置 AI 模型" };
   }));
   return { provider: { provider_id: SHELF_PLUGIN_ID, plugin_id: SHELF_PLUGIN_ID, title: "Shelf", kind: "plugin" },
-    definitions: SHELF_ACTIONS.filter(definition => handlers.some(row => row.capability_id === definition.capability_id && row.version === definition.version)),
+    definitions: SHELF_ACTIONS.filter(definition => handlers.some(row => row.capability_id === definition.capability_id)),
     handlers };
 }
 

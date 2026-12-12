@@ -183,7 +183,19 @@ export function textCell(className: string, text: string): HTMLSpanElement {
   return node;
 }
 
-type PluginRequestHost = Pick<UiPluginClientHost, "pluginRoute"> & Partial<Pick<UiPluginClientHost, "route" | "readRefusal">>;
+/**
+ * Puts `markup` into `target` only when it differs from what is there, and says whether it did. A repaint with nothing new keeps the
+ * very nodes on screen, so a press under way when it lands still ends on the control it began on. The markup is compared as the page
+ * writes it back (`data-x` reads back as `data-x=""`, `&quot;` in text as `"`), or a repaint would never look unchanged.
+ */
+export function setHtmlIfChanged(target: Element, markup: string): boolean {
+  const next = target.ownerDocument.createElement("template"); next.innerHTML = markup;
+  if (target.innerHTML === next.innerHTML) return false;
+  target.replaceChildren(next.content);
+  return true;
+}
+
+type PluginRequestHost =Pick<UiPluginClientHost, "pluginRoute"> & Partial<Pick<UiPluginClientHost, "route" | "readRefusal">>;
 
 interface PluginRequestOptions {
   fallback(): string;
@@ -297,9 +309,9 @@ export function setContentHtml(target: Element, markup: string): void {
       if (name === "open" && tag === "details") continue;
       if (name === "disabled" && tag === "button") continue;
       if (name === "style" && tag === "ol" && /^--diff-digits:\d{1,2}$/.test(value)) continue;
-      if (["data-change-index", "data-diff-folded", "data-diff-unfold", "data-coding-line"].includes(name) && /^\d{1,6}$/.test(value)) continue;
-      if (name === "data-coding-line-side" && ["before", "after"].includes(value)) continue;
-      if (name === "data-action" && tag === "button" && value === "diff.show-file") continue;
+      if (["data-change-index", "data-diff-folded", "data-diff-unfold", "data-line"].includes(name) && /^\d{1,6}$/.test(value)) continue;
+      if (name === "data-line-side" && ["before", "after"].includes(value)) continue;
+      if (name === "data-action" && tag === "button" && value === "code.show-file") continue;
       if (name === "hidden" && tag === "li" && /^\d{1,6}$/.test(element.getAttribute("data-diff-folded") ?? "")) continue;
       if (["fill", "stroke"].includes(name) && !/^(?:none|currentColor|#[a-f0-9]{3,8})$/i.test(value)) { element.removeAttributeNode(attribute); continue; }
       if (!attrs.has(name) || attribute.namespaceURI !== null) element.removeAttributeNode(attribute);
@@ -323,6 +335,181 @@ export function contentHtml(markup: string, ownerDocument: Document = document):
 const motionToken = (name: string) => typeof document === "undefined" ? "" : getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 export function motionCurve(name = "--ease-quint", fallback = "ease-out"): string { return motionToken(name) || fallback; }
 export function motionDuration(name = "--dur-move", fallback = 250): number { return durationMs(motionToken(name), fallback); }
+/**
+ * Parent-issued, short-lived, single-use cross-frame interaction credentials (BLIND-22, C-05/C-08).
+ *
+ * Kept inline in `browser.ts` so the compiled `@molis-ai/molis-work-plugin-sdk/browser` entrypoint stays
+ * self-contained with zero runtime imports for standalone browser evaluation.
+ */
+export const INTERACTION_CREDENTIAL_TTL_MS = 5_000;
+
+/** Prefix for a single-use child claim token correlated with an in-flight authenticated `interaction-claim`. */
+export const INTERACTION_CLAIM_PREFIX = "claim:";
+
+export interface InteractionCredential {
+  readonly token: string;
+  readonly expiresAt: number;
+  readonly claimId?: string;
+}
+
+export interface InteractionCredentialIssuerOptions {
+  readonly ttlMs?: number;
+  readonly now?: () => number;
+  readonly randomToken?: () => string;
+}
+
+export interface InteractionCredentialIssuer {
+  issue(options?: { readonly claimId?: string }): InteractionCredential;
+  /** Bind a claim id onto an existing unbound active credential without extending its TTL or stockpiling. */
+  bindClaim(claimId: string): InteractionCredential | null;
+  consume(token: unknown): boolean;
+  revokeAll(): void;
+  hasActive(): boolean;
+}
+
+export interface InteractionCredentialWallet {
+  receive(credential: InteractionCredential): void;
+  /** Record a pending authenticated claim sent to the parent so same-tick actions correlate without FIFO races. */
+  beginClaim(claimId: string, ttlMs?: number): void;
+  take(): string | undefined;
+  hasValid(): boolean;
+  clear(): void;
+}
+
+function defaultInteractionToken(): string {
+  if (typeof globalThis.crypto?.randomUUID === "function") return globalThis.crypto.randomUUID();
+  const bytes = new Uint8Array(16);
+  if (typeof globalThis.crypto?.getRandomValues === "function") {
+    globalThis.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function validClaimId(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= 128;
+}
+
+/** Parent-side issuer for one framed plugin view (holds at most one active single-use credential). */
+export function createInteractionCredentialIssuer(options: InteractionCredentialIssuerOptions = {}): InteractionCredentialIssuer {
+  const ttlMs = options.ttlMs ?? INTERACTION_CREDENTIAL_TTL_MS;
+  const now = options.now ?? (() => Date.now());
+  const randomToken = options.randomToken ?? defaultInteractionToken;
+  let current: InteractionCredential | null = null;
+
+  const prune = (): void => {
+    if (current && now() > current.expiresAt) current = null;
+  };
+
+  return {
+    issue(issueOptions?: { readonly claimId?: string }): InteractionCredential {
+      const claimId = validClaimId(issueOptions?.claimId) ? issueOptions.claimId : undefined;
+      const issued: InteractionCredential = {
+        token: randomToken(),
+        expiresAt: now() + ttlMs,
+        ...(claimId !== undefined ? { claimId } : {}),
+      };
+      current = issued;
+      return issued;
+    },
+    bindClaim(claimId: string): InteractionCredential | null {
+      prune();
+      if (!current || current.claimId !== undefined || !validClaimId(claimId)) return null;
+      current = { token: current.token, expiresAt: current.expiresAt, claimId };
+      return current;
+    },
+    consume(token: unknown): boolean {
+      prune();
+      if (typeof token !== "string" || !token || token.length > 128 + INTERACTION_CLAIM_PREFIX.length) return false;
+      if (!current) return false;
+      if (token.startsWith(INTERACTION_CLAIM_PREFIX)) {
+        const claimId = token.slice(INTERACTION_CLAIM_PREFIX.length);
+        if (!validClaimId(claimId) || current.claimId !== claimId) return false;
+      } else {
+        if (token.length > 128 || current.token !== token) return false;
+      }
+      const valid = now() <= current.expiresAt;
+      current = null;
+      return valid;
+    },
+    revokeAll(): void {
+      current = null;
+    },
+    hasActive(): boolean {
+      prune();
+      return current !== null;
+    },
+  };
+}
+
+/** Child-side closed-over credential holder (never exposed to untrusted plugin scripts). */
+export function createInteractionCredentialWallet(options: { readonly now?: () => number; readonly ttlMs?: number } = {}): InteractionCredentialWallet {
+  const now = options.now ?? (() => Date.now());
+  const defaultTtlMs = options.ttlMs ?? INTERACTION_CREDENTIAL_TTL_MS;
+  let held: InteractionCredential | null = null;
+  let pendingClaim: { readonly claimId: string; readonly expiresAt: number } | null = null;
+  const consumedClaims = new Set<string>();
+
+  const prune = (): void => {
+    const t = now();
+    if (held && t > held.expiresAt) held = null;
+    if (pendingClaim && t > pendingClaim.expiresAt) pendingClaim = null;
+  };
+
+  return {
+    receive(credential: InteractionCredential): void {
+      if (!credential || typeof credential.token !== "string" || !credential.token || credential.token.length > 128
+        || typeof credential.expiresAt !== "number" || !Number.isFinite(credential.expiresAt)) return;
+      if (validClaimId(credential.claimId) && consumedClaims.delete(credential.claimId)) {
+        // The parent can first send this token on focus, then bind the same token to the claim we already spent.
+        if (held?.token === credential.token) held = null;
+        return;
+      }
+      if (now() > credential.expiresAt) {
+        held = null;
+        return;
+      }
+      if (validClaimId(credential.claimId) && pendingClaim?.claimId === credential.claimId) {
+        pendingClaim = null;
+      }
+      held = {
+        token: credential.token,
+        expiresAt: credential.expiresAt,
+        ...(validClaimId(credential.claimId) ? { claimId: credential.claimId } : {}),
+      };
+    },
+    beginClaim(claimId: string, ttlMs = defaultTtlMs): void {
+      if (!validClaimId(claimId)) return;
+      pendingClaim = { claimId, expiresAt: now() + ttlMs };
+    },
+    take(): string | undefined {
+      prune();
+      const token = held?.token;
+      held = null;
+      if (pendingClaim) {
+        const { claimId } = pendingClaim;
+        pendingClaim = null;
+        consumedClaims.add(claimId);
+        if (consumedClaims.size > 16) {
+          const oldest = consumedClaims.values().next().value;
+          if (oldest !== undefined) consumedClaims.delete(oldest);
+        }
+        return token ?? INTERACTION_CLAIM_PREFIX + claimId;
+      }
+      return token;
+    },
+    hasValid(): boolean {
+      prune();
+      return held !== null || pendingClaim !== null;
+    },
+    clear(): void {
+      held = null;
+      pendingClaim = null;
+    },
+  };
+}
+
 /** A CSS time as milliseconds: `250ms`, `.25s` and a bare number of milliseconds; anything else is the fallback. */
 export function durationMs(raw: string, fallback: number): number {
   const text = raw.trim().toLowerCase(), value = parseFloat(text);

@@ -23,8 +23,7 @@ import {goalSyncSelection} from '../../tests/fixtures/runtime-goal-sync.ts';
 test('real Rust WASM + isolated D1: two-device sync, authentication, CAS and isolation',{timeout:120000},async t=>{
   const {Miniflare,Response:RuntimeResponse,convertV4MiniflareOptions}=await import(process.env.MOLIS_SYNC_MINIFLARE_MODULE||'miniflare');
   const root=mkdtempSync(join(tmpdir(),'molis-rust-sync-'));
-  const mf=new Miniflare(convertV4MiniflareOptions({modulesRoot:fileURLToPath(new URL('./dist/',import.meta.url)),modules:[{type:'ESModule',path:fileURLToPath(new URL('./dist/index.js',import.meta.url))},{type:'CompiledWasm',path:fileURLToPath(new URL('./dist/index_bg.wasm',import.meta.url))}],compatibilityDate:'2026-09-19',d1Persist:false,r2Persist:false,ratelimits:{SYNC_RATE_LIMIT:{namespace_id:'471982706',simple:{limit:600,period:60}}},r2Buckets:{FILES:"isolated-blobs"},d1Databases:{DB:'rust-isolated-test'},bindings:{DEPLOYMENT_MODE:'local',AUTH_ORIGIN:'http://127.0.0.1:8787',BILLING_ORIGIN:'http://127.0.0.1:8789',APPLICATION_ID:'work'},outboundService:async request=>{
-    if(new URL(request.url).origin==='http://127.0.0.1:8789')return RuntimeResponse.json({data:{active:true,seatAssigned:true,entitlements:{syncEnabled:true,storageLimitBytes:5*2**30}}});
+  const mf=new Miniflare(convertV4MiniflareOptions({modulesRoot:fileURLToPath(new URL('./dist/',import.meta.url)),modules:[{type:'ESModule',path:fileURLToPath(new URL('./dist/rust-worker.js',import.meta.url))},{type:'CompiledWasm',path:fileURLToPath(new URL('./dist/index_bg.wasm',import.meta.url))}],compatibilityDate:'2026-09-19',d1Persist:false,r2Persist:false,ratelimits:{SYNC_RATE_LIMIT:{namespace_id:'471982706',simple:{limit:600,period:60}}},r2Buckets:{FILES:"isolated-blobs"},d1Databases:{DB:'rust-isolated-test'},bindings:{DEPLOYMENT_MODE:'local',AUTH_ORIGIN:'http://127.0.0.1:8787',APPLICATION_ID:'work'},outboundService:async request=>{
     assert.equal(new URL(request.url).origin,'http://127.0.0.1:8787');
     const token=request.headers.get('Authorization')?.replace('Bearer ','');
     if(!['alice','bob','wrong-app'].includes(token))return RuntimeResponse.json({error:'UNAUTHORIZED'},{status:401});
@@ -43,21 +42,23 @@ test('real Rust WASM + isolated D1: two-device sync, authentication, CAS and iso
     assert.equal((await call('/v1/policy','invalid')).status,401);
     assert.equal((await call('/v1/policy','wrong-app')).status,403);
     const space=personalStorageSpace('http://127.0.0.1:8787','work','alice');
-    const selection={plugin_id:pagesManifest.plugin_uuid,publisher_id:pagesManifest.publisher.publisher_id,publisher_signature:pagesManifest.publisher.signature,collection_id:'documents',schema_version:pagesManifest.sync.collections[0].schema_version};
-    assert.equal((await call('/v1/policy','alice',{spaceId:space.spaceId,revision:0,selections:[],unexpected:true},'PUT')).status,400);
-    assert.equal((await call('/v1/policy','alice',{spaceId:space.spaceId,revision:0,selections:[selection,{...selection,schema_version:selection.schema_version+1}]},'PUT')).status,400);
+    const selection={plugin_uuid:pagesManifest.plugin_uuid,collection_id:'documents'};
+    // Decision 70 / server/src/sync/README.md: a selection without `plugin_uuid` is refused with 400 (unknown extra fields are tolerated).
+    assert.equal((await call('/v1/policy','alice',{spaceId:space.spaceId,revision:0,selections:[{collection_id:'documents'}]},'PUT')).status,400);
+    assert.equal((await call('/v1/policy','alice',{spaceId:space.spaceId,revision:0,selections:[selection,{collection_id:'missing-uuid'}]},'PUT')).status,400);
     const homes=[join(root,'a'),join(root,'b')];homes.forEach(h=>{ensureStorageSpace(h,space);prepareSyncTestHome(h);});
     const withStore=(i,run)=>{const s=openPagesStore(homes[i],project.project_id);try{return run(s);}finally{s.close();}};
     let revoked=false;
     const check=()=>{if(revoked)throw new Error('REVOKED');};
     const authority={assertCurrent:check,signal:new AbortController().signal,accessToken:async()=>'alice'};
+    const plugins=[pagesManifest,formManifest,datasetManifest,pptManifest,lingguangManifest];
     const project=await withMolisWorkProjectCatalog({homeDirectory:homes[0]},async c=>{
       const p=await c.createProject({display_name:'Synthetic transport',actor_id:'alice'});
-      for(const plugin_id of ['pages','form','dataset','ppt','lingguang'])c.addProjectPlugin({project_id:p.project_id,plugin_id,actor_id:'alice'});return p;
+      for(const manifest of plugins)c.addProjectPlugin({project_id:p.project_id,plugin_id:manifest.plugin_uuid,actor_id:'alice'});return p;
     });
     await withMolisWorkProjectCatalog({homeDirectory:homes[1]},async c=>{
       await c.ensureSyncedProject({project_id:project.project_id,display_name:project.display_name,actor_id:'alice'},()=>{});
-      for(const plugin_id of ['pages','form','dataset','ppt','lingguang'])c.addProjectPlugin({project_id:project.project_id,plugin_id,actor_id:'alice'});
+      for(const manifest of plugins)c.addProjectPlugin({project_id:project.project_id,plugin_id:manifest.plugin_uuid,actor_id:'alice'});
     });
     for(const home of homes){const runtime=await runtimePersonalSync(home,space,check,{accessToken:async()=>'alice'});runtimes.push(runtime);clients.push(runtime.sync);}
     await clients[0].run();await clients[1].run();
@@ -68,17 +69,17 @@ test('real Rust WASM + isolated D1: two-device sync, authentication, CAS and iso
     assert.equal(withStore(1,s=>s.get(page.id).title),'From A');
     withStore(1,s=>s.update(page.id,{title:'From B'}));await clients[1].run();await clients[0].run();
     assert.equal(withStore(0,s=>s.get(page.id).title),'From B');
-    const namespace=JSON.stringify([selection.plugin_id,selection.publisher_id,selection.publisher_signature,selection.collection_id,selection.schema_version]);
+    const namespace=JSON.stringify([selection.plugin_uuid,selection.collection_id]);
     const forged={spaceId:space.spaceId,revision:0,selections:[selection]};
     assert.equal((await call('/v1/policy','bob',forged,'PUT')).status,403);
     assert.equal((await call('/v1/changes?namespace='+encodeURIComponent(namespace)+'&after=0','bob')).status,403);
     const mutation={operationId:'stale',key:JSON.stringify([project.project_id,JSON.stringify([project.project_id,'document',page.id])]),base:0,value:null};
     assert.equal((await call('/v1/changes','alice',{namespace,policyRevision:1,mutation,attachments:[]})).status,409);
     withStore(0,s=>s.delete(page.id));await clients[0].run();await clients[1].run();
-    assert.equal(withStore(1,s=>s.list(project.project_id).length),0);
+    assert.equal(withStore(1,s=>s.list().length),0);
     // Actual artifact owner -> WASM/D1 opaque transport -> another owner, not a JSON-only mock.
-    const artifactSelection={plugin_id:'system.artifacts',publisher_id:'molis',publisher_signature:'official-artifacts-binding',collection_id:'versions',schema_version:1};
-    const artifactNamespace=JSON.stringify([artifactSelection.plugin_id,artifactSelection.publisher_id,artifactSelection.publisher_signature,artifactSelection.collection_id,1]);
+    const artifactSelection={plugin_uuid:'system.artifacts',collection_id:'versions'};
+    const artifactNamespace=JSON.stringify([artifactSelection.plugin_uuid,artifactSelection.collection_id]);
     const nextPolicy=await call('/v1/policy','alice',{spaceId:space.spaceId,revision:1,selections:[selection,artifactSelection]},'PUT');assert.equal(nextPolicy.status,200);
     const databases=[openTestSqlite(':memory:'),openTestSqlite(':memory:')];
     try{
@@ -100,7 +101,7 @@ test('real Rust WASM + isolated D1: two-device sync, authentication, CAS and iso
       assert.equal((await call('/v1/changes?namespace='+encodeURIComponent(artifactNamespace)+'&after=0','bob')).status,403);
     }finally{databases.forEach(d=>d.close());}
     const creative=[[openFormStore,formManifest],[openDatasetStore,datasetManifest],[openPptStore,pptManifest],[openLingguangStore,lingguangManifest]];
-    const selections=creative.map(([,m])=>({plugin_id:m.plugin_uuid,publisher_id:m.publisher.publisher_id,publisher_signature:m.publisher.signature,collection_id:m.sync.collections[0].id,schema_version:m.sync.collections[0].schema_version}));
+    const selections=creative.map(([,m])=>({plugin_uuid:m.plugin_uuid,collection_id:m.sync.collections[0].id}));
     assert.equal((await call('/v1/policy','alice',{spaceId:space.spaceId,revision:2,selections:[selection,...selections]},'PUT')).status,200);
     for(const [index,[open,manifest]] of creative.entries()){
       const a=open(homes[0],project.project_id),b=open(homes[1],project.project_id);
@@ -108,8 +109,8 @@ test('real Rust WASM + isolated D1: two-device sync, authentication, CAS and iso
         const record=a.create({project_id:project.project_id,title:manifest.name+' through Rust/D1'});
         await clients[0].run();await clients[1].run();
         assert.equal(b.get(record.id,project.project_id).title,record.title);
-        const selection=selections[index],ns=JSON.stringify([selection.plugin_id,selection.publisher_id,selection.publisher_signature,selection.collection_id,selection.schema_version]);
-        for(const client of clients){assert.equal(client.status().error,null);const collection=client.status().collections.find(c=>c.selection.plugin_id===selection.plugin_id);assert.equal(collection.pending,0);assert.deepEqual(collection.conflicts,[]);}
+        const selection=selections[index],ns=JSON.stringify([selection.plugin_uuid,selection.collection_id]);
+        for(const client of clients){assert.equal(client.status().error,null);const collection=client.status().collections.find(c=>c.selection.plugin_uuid===selection.plugin_uuid);assert.equal(collection.pending,0);assert.deepEqual(collection.conflicts,[]);}
         assert.equal((await call('/v1/changes?namespace='+encodeURIComponent(ns)+'&after=0','bob')).status,403);
       }finally{a.close();b.close();}
     }
@@ -123,13 +124,13 @@ test('real Rust WASM + isolated D1: two-device sync, authentication, CAS and iso
 async function verifyGoalsTransport({homes,check,clients,runtimes}) {
   const project=await runtimes[0].withCatalog({homeDirectory:homes[0]},async c=>{
     const p=await c.createProject({display_name:'Goals through D1',actor_id:'alice'});
-    c.addProjectPlugin({project_id:p.project_id,plugin_id:'goals',actor_id:'alice'});
+    c.addProjectPlugin({project_id:p.project_id,plugin_id:goalSyncSelection.plugin_uuid,actor_id:'alice'});
     return p;
   });
   const selection=goalSyncSelection,sync=clients;
   await runtimes[1].withCatalog({homeDirectory:homes[1]},async catalog=>{
     await catalog.ensureSyncedProject({project_id:project.project_id,display_name:project.display_name,actor_id:'alice'},check);
-    catalog.addProjectPlugin({project_id:project.project_id,plugin_id:'goals',actor_id:'alice'});
+    catalog.addProjectPlugin({project_id:project.project_id,plugin_id:goalSyncSelection.plugin_uuid,actor_id:'alice'});
   });
   for(const runtime of runtimes)await runtime.openProjects();
   const store=new LocalProjectDatabase(project.database_path);
@@ -152,5 +153,5 @@ async function verifyGoalsTransport({homes,check,clients,runtimes}) {
     assert.equal(new GoalProjectApplication(restored).goalQueries.getGoal(project.project_id,'parent')?.goal_id,'parent');
   }finally{restored.close();}
   await sync[0].run();await sync[1].run();
-  for(const client of sync){assert.equal(client.status().error,null);assert.equal(client.status().collections.find(row=>row.selection.plugin_id===selection.plugin_id&&row.selection.collection_id===selection.collection_id).pending,0);}
+  for(const client of sync){assert.equal(client.status().error,null);assert.equal(client.status().collections.find(row=>row.selection.plugin_uuid===selection.plugin_uuid&&row.selection.collection_id===selection.collection_id).pending,0);}
 }

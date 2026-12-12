@@ -1,3 +1,7 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { runInNewContext } from "node:vm";
+import { PLACEMENT_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/placement.js";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 // W5-06 remainder, slice 1 (BL-387): what a project can make new for a Goal and how its home starts are the enabled plugins' declared
 // `creates` and `start`, written into the page by the Host's render; the page scripts keep no list by plugin.
 import assert from "node:assert/strict";
@@ -11,9 +15,10 @@ import { BUILTIN_PLUGIN_CATALOG, CLIENT_SCRIPT } from "@molis-ai/molis-work-app-
 import { buildMolisWorkWebView } from "./fixtures/web-view.js";
 import { renderMolisWorkWeb, type MolisWorkWebView } from "./workbench-renderer-fixture.js";
 import { withHostPluginFacts } from "./fixtures/host-plugin-facts.js";
+import { pluginDocument } from "./fixtures/plugin-documents.js";
 
 /** The page as the Host draws it: the plugins it shows and the marked directory are the Host's (W5-02 B1). */
-const draw = (view: MolisWorkWebView, goalId?: string) => renderMolisWorkWeb(withHostPluginFacts(view), goalId);
+const draw = (view: MolisWorkWebView, goalId?: string) => renderMolisWorkWeb(withHostPluginFacts(view as never) as unknown as MolisWorkWebView, goalId);
 
 const EVERYTHING = [...BUILTIN_PLUGIN_IDS];
 
@@ -38,10 +43,10 @@ function withView<T>(run: (view: MolisWorkWebView, goalId: string) => T): T {
 
 const showing = (view: MolisWorkWebView, enabled: readonly string[]) => ({ ...view, enabled_plugins: [...enabled] }) as MolisWorkWebView;
 /** A project that has every plugin but the `hidden` ones (they are listed as hidden as well). */
-const hiding = (view: MolisWorkWebView, hidden: readonly string[]) => ({ ...view, enabled_plugins: EVERYTHING.filter(id => !hidden.includes(id)) }) as MolisWorkWebView;
+const hiding = (view: MolisWorkWebView, hidden: readonly string[]) => ({ ...view, enabled_plugins: EVERYTHING.filter(id => !hidden.map(builtinPluginUuid).includes(id)) }) as MolisWorkWebView;
 const only = (view: MolisWorkWebView, keep: readonly string[]) => ({ ...view,
-  enabled_plugins: ["goals", ...keep.filter(id => BUILTIN_PLUGIN_IDS.includes(id) && id !== "goals")] }) as MolisWorkWebView;
-const creates = (html: string) => [...html.matchAll(/data-placement-create="([^"]*)" data-placement-create-title="([^"]*)"[^>]*>([^<]*)</gu)]
+  enabled_plugins: [builtinPluginUuid("goals"), ...keep.map(builtinPluginUuid)] }) as MolisWorkWebView;
+const creates = (html: string) => [...pluginDocument(html, "goals").matchAll(/data-placement-create="([^"]*)" data-placement-create-title="([^"]*)"[^>]*>([^<]*)</gu)]
   .map(([, station, title, label]) => ({ station, title, label }));
 
 test("RAC-600 the Goal's 「为这个 Goal 新建」 buttons are the shown plugins' declared `creates`, in the declared order", () => {
@@ -83,7 +88,7 @@ test("RAC-603 every declared create title is worded in English with its own plug
   });
 });
 
-const CREATING = ["pages", "form", "dataset", "ppt"];
+const CREATING = ["pages", "form", "dataset", "ppt"].map(builtinPluginUuid);
 
 test("RAC-600 RAC-602 page defaults, an explicit empty selection, plugins listed as hidden and an explicit selection keep their own visible entries", () => {
   withView((view, goalId) => {
@@ -99,13 +104,13 @@ test("RAC-600 RAC-602 page defaults, an explicit empty selection, plugins listed
     assert.doesNotMatch(emptyHtml, /<[^>]+\b(?:data-work-surface="goals"|data-goal-inputs\b)/u);
 
     // Batch 107: the creating plugins are project plugins like any other; a Goal offers the creates of the ones the project added.
-    assert.deepEqual(creates(draw({ ...defaults, enabled_plugins: ["goals"] }, goalId)), [], "a plugin the project did not add offers no create");
-    const goalHtml = draw({ ...defaults, enabled_plugins: ["goals", ...CREATING] }, goalId);
+    assert.deepEqual(creates(draw({ ...defaults, enabled_plugins: [builtinPluginUuid("goals")] }, goalId)), [], "a plugin the project did not add offers no create");
+    const goalHtml = draw({ ...defaults, enabled_plugins: [builtinPluginUuid("goals"), ...CREATING] }, goalId);
     assert.deepEqual(creates(goalHtml).map(({ station, title, label }) => [station, title, label]), [
       ["pages", "文档", "文档"], ["form", "问卷", "问卷"], ["dataset", "数据表", "数据表"], ["ppt", "演示稿", "演示稿"],
     ], "a shown Goal keeps every shown plugin's declared create");
 
-    const hiddenHtml = draw({ ...defaults, enabled_plugins: ["goals"] }, goalId);
+    const hiddenHtml = draw({ ...defaults, enabled_plugins: [builtinPluginUuid("goals")] }, goalId);
     assert.deepEqual(creates(hiddenHtml), []);
 
     const explicitHtml = draw(only(view, ["ppt"]), goalId);
@@ -121,8 +126,7 @@ test("RAC-600 RAC-602 a shown project plugin's declared create reaches the real 
   const original = Object.getOwnPropertyDescriptor(goals.manifest.ui, "views");
   assert.ok(original);
   const views = goals.manifest.ui.views!.map(view => view.slot === "navigator"
-    ? { ...view, creates: { station: "default-goal", title: '默认 "</button><script>&' },
-      start: { title: '起点 "</script>&', hint: '说明 " onmouseover="alert(1)', icon: "target" } } : view);
+    ? { ...view, creates: { station: "default-goal", title: '默认 "</button><script>&' } } : view);
   Object.defineProperty(goals.manifest.ui, "views", { ...original, value: views });
   t.after(() => Object.defineProperty(goals.manifest.ui, "views", original));
 
@@ -131,15 +135,29 @@ test("RAC-600 RAC-602 a shown project plugin's declared create reaches the real 
     delete defaults.enabled_plugins;
     assert.deepEqual(creates(draw(defaults, goalId)), [], "PEQ-02: Goals is off by default");
 
-    assert.deepEqual(creates(draw({ ...defaults, enabled_plugins: ["goals"] }, goalId)).map(kind => kind.station), ["default-goal"]);
-    const goalHtml = draw({ ...defaults, enabled_plugins: ["goals", ...CREATING] }, goalId);
+    assert.deepEqual(creates(draw({ ...defaults, enabled_plugins: [builtinPluginUuid("goals")] }, goalId)).map(kind => kind.station), ["default-goal"]);
+    const goalHtml = draw({ ...defaults, enabled_plugins: [builtinPluginUuid("goals"), ...CREATING] }, goalId);
     assert.deepEqual(creates(goalHtml).map(kind => kind.station), ["default-goal", "pages", "form", "dataset", "ppt"]);
     assert.deepEqual(creates(goalHtml)[0], { station: "default-goal", title: "默认 &quot;&lt;/button&gt;&lt;script&gt;&amp;", label: "默认 &quot;&lt;/button&gt;&lt;script&gt;&amp;" });
     assert.doesNotMatch(goalHtml, /默认 "<\/button><script>&/u);
+    assert.doesNotMatch(pluginDocument(goalHtml, "goals"), /默认 "<\/button><script>&/u);
     assert.doesNotMatch(goalHtml, /data-home-starts|起点 "<\/script>&/u);
 
     const empty = draw({ ...defaults, enabled_plugins: [] }, goalId);
     assert.deepEqual(creates(empty), []);
     assert.doesNotMatch(empty, /<[^>]+\b(?:data-work-surface="goals"|data-goal-inputs\b)/u);
   });
+});
+
+test("placement opens local items in place and carries a foreign record to the target partition", () => {
+  const destinations: string[] = [], local: string[][] = [];
+  const document = { body: { dataset: { projectId: "p1" }, append() {} }, querySelector() { return null; }, getElementById() { return null; },
+    addEventListener() {}, createElement() { return { setAttribute() {} }; } };
+  const mount = runInNewContext(PLACEMENT_FACTORY_SCRIPT, { document, window: { addEventListener() {} }, MutationObserver: class { observe() {} },
+    URL, location: { origin: "http://localhost", assign: (url: string) => destinations.push(url) }, requestAnimationFrame() {} });
+  const placement = mount({ itemTabs: ["artifacts"], openItem: (...args: string[]) => local.push(args), openPluginRecord: (...args: string[]) => local.push(args) });
+  placement.openObject({ project_id: "p1", surface: "artifacts", id: "v1" }, "Pinned");
+  placement.openObject({ project_id: PERSONAL_SPACE_PROJECT_ID, surface: "artifacts", id: "v2" }, "Pinned copy");
+  assert.deepEqual(local, [["artifacts", "v1", "Pinned"]]);
+  assert.deepEqual(destinations, ["/projects/personal/?openPlugin=artifacts&openItem=v2&openTitle=Pinned+copy"]);
 });

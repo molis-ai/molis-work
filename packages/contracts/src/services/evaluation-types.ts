@@ -49,7 +49,6 @@ export const EVALUATION_OPPORTUNITY_POSTURES = ["act", "clarify", "continue", "q
 export type EvaluationOpportunityPosture = (typeof EVALUATION_OPPORTUNITY_POSTURES)[number];
 
 export const EVALUATION_FUNNEL_STAGES = ["presented", "viewed", "selected", "executed", "completed", "adopted"] as const;
-export type EvaluationFunnelStage = (typeof EVALUATION_FUNNEL_STAGES)[number];
 
 export interface EvaluationEvidencePointer {
   readonly record_id: string;
@@ -154,7 +153,7 @@ export interface EvaluationOpportunityBasis {
 export interface EvaluationConditionBaseline {
   readonly platform_version?: string;
   readonly model?: { readonly provider: string; readonly model_id: string; readonly api_format?: ModelApiFormat };
-  readonly skills?: readonly { readonly id: string; readonly version: string | number }[];
+  readonly skills?: readonly { readonly id: string }[];
   readonly plugins?: Readonly<Record<string, string>>;
 }
 
@@ -237,8 +236,9 @@ export interface EvaluationExpectationResult {
 export interface EvaluationObservedConditions {
   readonly platform_versions: readonly string[];
   readonly models: readonly { readonly provider: string; readonly model_id: string }[];
-  readonly skills: readonly { readonly id: string; readonly version: string }[];
-  readonly plugins: Readonly<Record<string, string>>;
+  readonly skills: readonly { readonly id: string }[];
+  /** The plugins the records ran under, by UUID (a plugin has no version, decision 70). */
+  readonly plugins: readonly { readonly id: string }[];
   readonly record_count: number;
   readonly source_classes: readonly ObservationSourceClass[];
 }
@@ -328,11 +328,15 @@ export interface EvaluationRunListInput {
   readonly purpose?: EvaluationSamplePurpose;
   readonly execution_kind?: EvaluationExecutionKind;
   readonly verdict?: EvaluationVerdict;
-  readonly limit?: number;
+  /** Newest first; an absent or null cursor starts at the newest run. */
+  readonly cursor?: string | null;
+  readonly page_size?: number;
 }
 
 export interface EvaluationRunListOutput {
   readonly runs: readonly EvaluationRunView[];
+  /** Null on the last page. */
+  readonly next_cursor: string | null;
 }
 
 export interface EvaluationRunCompareInput {

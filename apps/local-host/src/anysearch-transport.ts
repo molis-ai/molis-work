@@ -13,7 +13,7 @@ export const ANYSEARCH_TRANSPORT_PROFILE_ID = "anysearch-mcp-v1";
 const HOST = "api.anysearch.com";
 const MAX_REQUEST = 65_536, MAX_RESPONSE = 1_048_576;
 
-export interface AnySearchTransportControl {
+interface AnySearchTransportControl {
   beforeDispatch?: () => Promise<void>;
   assertCurrent?: () => void;
   /** SEL normalizes transport exceptions. Keep the local configuration error for the caller of this search. */
@@ -28,7 +28,7 @@ function tooLarge(): SearchError {
 }
 
 /**
- * The one way Molis Work reaches AnySearch (Feed's web search uses it): a public SEL Host
+ * The one way Molis Work reaches AnySearch (the built-in web search source of `connector-web-search.ts`, which a plugin's web query uses too): a public SEL Host
  * port restricted to one anonymous HTTPS endpoint. The host name is resolved by `resolveModelHostname`, so a fake-IP
  * proxy setup (system answer in 198.18.0.0/15 with a proxy variable set) is checked against the system DNS records; every address is
  * still checked to be public. Direct TLS checks the peer; a proxy tunnels to the pinned address.

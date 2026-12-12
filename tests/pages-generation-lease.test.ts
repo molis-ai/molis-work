@@ -4,7 +4,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { generatePagesFromMaterials, ownPagesStores, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
+import { createPagesPlugin, generatePagesFromMaterials, ownPagesStores, pagesCollection, pagesManifest, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
+import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { openPagesStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 
 const record = { request_id: "lease-1", project_id: "a", request_hash: "hash", status: "running" as const, document_id: null, inputs: [], instructions: "Keep", title: "Lease", error: null, updated_at: new Date().toISOString() };
@@ -17,6 +18,11 @@ test("a running generation from another process keeps its lease; an ended attemp
     const mine = store.beginGeneration(record);
     // Still in progress here: a second call is told it is still generating.
     assert.throws(() => store.beginGeneration(record), /仍在生成/);
+    const future = Date.parse(mine.updated_at) + 181_000;
+    assert.equal(store.recoverExpiredGenerations(future), 0);
+    const clock = t.mock.method(Date, "now", () => future);
+    try { assert.throws(() => store.beginGeneration(record), /仍在生成/); }
+    finally { clock.mock.restore(); }
     // This call ended without writing (cancelled or refused): the next call takes the request over.
     store.releaseGenerationAttempt(mine);
     const next = store.beginGeneration(record);
@@ -139,4 +145,110 @@ test("F-pm3-14: a refused write inside fail() still releases the attempt lease i
     assert.equal(recovered.replayed, false);
     assert.equal(store.generation(req.request_id)?.status, "completed");
   } finally { store.close(); }
+});
+
+test("plugins-07: startup recovery marks lease-expired running generations as failed while preserving fresh running leases", async t => {
+  const home = mkdtempSync(join(tmpdir(), "pages-generation-startup-recovery-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const store = openPagesStore(home, record.project_id);
+  try {
+    store.beginGeneration({ ...record, request_id: "expired-crash" });
+    store.beginGeneration({ ...record, request_id: "active-fresh" });
+  } finally { store.close(); }
+
+  const aged = new Date(Date.now() - 181_000).toISOString();
+  const db = openPartitionLibraryDatabase(home, record.project_id, PAGES_PLUGIN_ID);
+  try {
+    db.prepare("UPDATE page_generations SET updated_at = ?, record_json = json_set(record_json, '$.updated_at', ?) WHERE request_id = ?")
+      .run(aged, aged, "expired-crash");
+    const tx = {
+      get: (sql: string, params: readonly (string | number | null)[] = []) => db.prepare(sql).get(...params) as Record<string, unknown> | undefined,
+      all: (sql: string, params: readonly (string | number | null)[] = []) => db.prepare(sql).all(...params) as Record<string, unknown>[],
+      run: (sql: string, params: readonly (string | number | null)[] = []) => db.prepare(sql).run(...params),
+    };
+    const adapter = {
+      ...tx,
+      async transaction<T>(beforeEffect: () => Promise<void> | void, run: (inner: typeof tx) => T): Promise<T> {
+        await beforeEffect();
+        db.exec("BEGIN IMMEDIATE");
+        try {
+          const result = run(tx);
+          db.exec("COMMIT");
+          return result;
+        } catch (error) {
+          db.exec("ROLLBACK");
+          throw error;
+        }
+      },
+    };
+    const grants = pagesManifest.permissions.map(entry => entry.permission);
+    const context = {
+      project_id: record.project_id,
+      grants,
+      requireGrant(permission: string) {
+        if (!grants.includes(permission)) throw new ActionError("actions.forbidden", `missing ${permission}`);
+      },
+      services: {
+        database: adapter,
+        fixedVersions: {},
+        actions: { invoke: async () => ({}) },
+      },
+    } as unknown as PluginStartContext;
+    await createPagesPlugin().start(context);
+
+    const readGen = (id: string) => {
+      const row = db.prepare("SELECT record_json FROM page_generations WHERE request_id = ?").get(id) as { record_json: string } | undefined;
+      return JSON.parse(String(row?.record_json)) as { status: string; error: string | null };
+    };
+    const expired = readGen("expired-crash");
+    const fresh = readGen("active-fresh");
+    assert.equal(expired.status, "failed");
+    assert.ok(expired.error && expired.error.length > 0, "expired crashed generation records an interruption message");
+    assert.equal(fresh.status, "running");
+    assert.equal(fresh.error, null);
+  } finally { db.close(); }
+});
+
+test("plugins-07: lease-expired running generation does not block partition sync apply, while a fresh running lease still refuses with busy", t => {
+  const home = mkdtempSync(join(tmpdir(), "pages-generation-sync-liveness-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const store = openPagesStore(home, record.project_id);
+  try {
+    store.beginGeneration({ ...record, request_id: "crashed-before-sync" });
+  } finally { store.close(); }
+
+  const aged = new Date(Date.now() - 181_000).toISOString();
+  const db = openPartitionLibraryDatabase(home, record.project_id, PAGES_PLUGIN_ID);
+  try {
+    db.prepare("UPDATE page_generations SET updated_at = ?, record_json = json_set(record_json, '$.updated_at', ?) WHERE request_id = ?")
+      .run(aged, aged, "crashed-before-sync");
+    const collection = pagesCollection(record.project_id).create(db, {
+      spaceId: "space-test",
+      actorId: "local-person",
+      project: () => ({ id: record.project_id, title: "Test Space" }),
+      canUploadProject: () => true,
+      hasArtifact: () => true,
+      authorize() {},
+    });
+    const nowIso = new Date().toISOString();
+    const folderKey = JSON.stringify([record.project_id, "folder", "folder-synced"]);
+    collection.apply(folderKey, {
+      project: { id: record.project_id, title: "Test Space" },
+      record: { id: "folder-synced", title: "Synced Folder", created_at: nowIso, updated_at: nowIso },
+    });
+    const inserted = db.prepare("SELECT title FROM folders WHERE id = ?").get("folder-synced") as { title?: string } | undefined;
+    assert.equal(inserted?.title, "Synced Folder");
+
+    // A fresh active running generation still blocks sync apply with `busy`.
+    const freshIso = new Date().toISOString();
+    db.prepare("UPDATE page_generations SET updated_at = ?, record_json = json_set(record_json, '$.updated_at', ?) WHERE request_id = ?")
+      .run(freshIso, freshIso, "crashed-before-sync");
+    assert.throws(
+      () => collection.apply(folderKey, {
+        project: { id: record.project_id, title: "Test Space" },
+        record: { id: "folder-synced", title: "Blocked While Active", created_at: nowIso, updated_at: nowIso },
+      }),
+      (error: unknown) => error instanceof ActionError && error.code === "pages.sync_busy",
+    );
+  } finally { db.close(); }
 });

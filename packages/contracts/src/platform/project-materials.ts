@@ -1,5 +1,5 @@
-import type { ArtifactReference } from "../modules/artifacts.js";
-import type { DirectoryRole } from "../modules/projects.js";
+import { ARTIFACT_REFERENCE_SCHEMA, type ArtifactReference } from "../modules/artifact-reference.js";
+import type { DirectoryAccess } from "../modules/projects.js";
 import type { ActionDefinition, ActionSchema } from "./actions.js";
 import { defineFileContentAction, defineFileEntriesAction } from "./file-sources.js";
 import { defineSubjectContextAction, type ActionSubject } from "./action-subjects.js";
@@ -20,7 +20,7 @@ export interface MaterialOrigin {
    * With source "directory": always for ok, changed, truncated and unreadable; for missing and forbidden only when the platform could tell
    * which directory; never for unmapped.
    */
-  directory?: { workspace_id: string; display_name: string; roles: DirectoryRole[] };
+  directory?: { workspace_id: string; display_name: string; access: DirectoryAccess };
   /** `unmapped`: the id is not a directory of this project, and no folder has been named for it. Only with `source: "directory"`, and then without `directory`. */
   state: "ok" | "changed" | "missing" | "forbidden" | "truncated" | "unreadable" | "unmapped";
   note?: string;
@@ -42,47 +42,31 @@ export type MaterialOriginQuery = { ref: MaterialRef } | { subject: ActionSubjec
  * is not told which. Null to the person only for what has no one owner now (its plugin was uninstalled, or more than one declares its kind).
  */
 export interface MaterialOriginAnswer { origin: MaterialOrigin | null }
-/** How many items one `materials.origins@1` call reads. */
-export const MATERIAL_ORIGINS_MAX = 20;
 /** How many `current` references one read compares by content; the rest are only looked for. */
 export const MATERIAL_ORIGINS_COMPARE = 5;
 /** The notes the platform writes into an origin (Chinese source text, translated where shown). */
 export const MATERIAL_ORIGIN_NOTES = {
   unchecked: "内容没有核对",
-  former_default_output: "这个项目原来的默认输出目录",
-  other_default_output: "另一台设备的默认输出目录",
+  former_default_output: "这个项目原来的默认位置",
+  other_default_output: "另一台设备的默认位置",
 } as const;
 
-export const MATERIAL_REF_LIMITS = {
-  subject_kind: 200,
-  /** The longest workspace file id: a 200-character folder id, the colon, and 64 path segments of 255 with their separators. */
-  subject_id: 16_584,
-  revision: 1000,
-  artifact_id: 200,
-  /** What `knowledge.read` takes, so a stored anchor can always be read back. */
-  anchor: 200,
-} as const;
-/** How many references one `materials.recent.record@1` call takes. */
-export const MATERIAL_RECENT_RECORD_MAX = 10;
-/** How many references one caller keeps in one project, which is also the most `materials.recent@1` returns. */
-export const MATERIAL_RECENT_KEEP = 20;
-
-const text = (maxLength: number) => ({ type: "string", minLength: 1, maxLength });
+const text = { type: "string", minLength: 1 };
 const positive = { type: "integer", minimum: 1 };
 const closed = (properties: Record<string, unknown>, required = Object.keys(properties)): ActionSchema => ({ type: "object", properties, required });
-const version = closed({ artifact_id: text(MATERIAL_REF_LIMITS.artifact_id), version: positive });
-const roles = ["input", "output"] satisfies DirectoryRole[];
+const version = ARTIFACT_REFERENCE_SCHEMA;
+const accesses = ["read", "read_write"] satisfies DirectoryAccess[];
 
 /** The JSON shape only. A workspace file id's path also has to stay inside its folder, and its `read_revision` has to be the sha256 of its bytes or `size:<bytes>`, so an owner runs `assertMaterialRef` on what it accepts. */
-const subject = closed({ kind: text(MATERIAL_REF_LIMITS.subject_kind), id: text(MATERIAL_REF_LIMITS.subject_id) });
+const subject = closed({ kind: text, id: text });
 export const MATERIAL_REF_SCHEMA: ActionSchema = closed({
   subject,
   pin: { oneOf: [
-    closed({ mode: { const: "current" }, read_revision: text(MATERIAL_REF_LIMITS.revision) }),
+    closed({ mode: { const: "current" }, read_revision: text }),
     closed({ mode: { const: "fixed" }, version }),
     closed({ mode: { const: "snapshot" }, version }),
   ] },
-  range: { ...closed({ anchor: text(MATERIAL_REF_LIMITS.anchor), line: positive, length: positive, page: positive }, []), minProperties: 1 },
+  range: { ...closed({ anchor: text, line: positive, length: positive, page: positive }, []), minProperties: 1 },
 }, ["subject", "pin"]);
 
 const anyText = { type: "string" };
@@ -90,7 +74,7 @@ export const MATERIAL_ORIGIN_SCHEMA: ActionSchema = {
   ...closed({
     source: { enum: ["directory", "import", "object"] },
     owner: closed({ kind: { enum: ["plugin", "system"] }, id: anyText, title: anyText }),
-    directory: closed({ workspace_id: anyText, display_name: anyText, roles: { type: "array", items: { enum: roles }, minItems: 1, uniqueItems: true } }),
+    directory: closed({ workspace_id: anyText, display_name: anyText, access: { enum: accesses } }),
     state: { enum: ["ok", "changed", "missing", "forbidden", "truncated", "unreadable", "unmapped"] },
     note: anyText,
   }, ["source", "owner", "state"]),
@@ -98,7 +82,7 @@ export const MATERIAL_ORIGIN_SCHEMA: ActionSchema = {
   then: { properties: { source: { const: "directory" } }, not: { required: ["directory"] } },
   else: {
     if: { properties: { source: { const: "directory" } } },
-    // A folder this project no longer has, or one the caller may not read, can leave its name and roles out.
+    // A folder this project no longer has, or one the caller may not read, can leave its name and access out.
     then: { if: { properties: { state: { enum: ["missing", "forbidden"] } } }, then: true, else: { required: ["directory"] } },
     else: { not: { required: ["directory"] } },
   },
@@ -112,7 +96,6 @@ export const MATERIALS_PROVIDER_ID = "system.materials";
 
 /** Its four output ports: the folder being read, a fixed text before and after, and a fixed selection. `before` and `after` share one type. */
 export const MATERIALS_PORTS = Object.freeze({ files: "files", before: "before", after: "after", selection: "selection" } as const);
-export type MaterialsPort = typeof MATERIALS_PORTS[keyof typeof MATERIALS_PORTS];
 
 /** The one registration of the platform as a producer: what it may write and which ports it offers. */
 export const SYSTEM_MATERIALS_SOURCE: SystemOutputSource = Object.freeze({
@@ -135,9 +118,6 @@ export const SYSTEM_MATERIALS_SOURCE: SystemOutputSource = Object.freeze({
 /** The platform producers a Manifest may name as a port's `default_source` and a binding may read from: today only the materials service. */
 export const SYSTEM_OUTPUT_SOURCES: readonly SystemOutputSource[] = Object.freeze([SYSTEM_MATERIALS_SOURCE]);
 export const systemOutputSource = (pluginId: string): SystemOutputSource | undefined => SYSTEM_OUTPUT_SOURCES.find(source => source.plugin_id === pluginId);
-
-/** The version the platform records as `producer_plugin_version` on what the materials service writes; its `signature` is what is checked. */
-export const SYSTEM_MATERIALS_PRODUCER_VERSION = "1";
 
 /** One of the project's folders as the materials service shows it; `handle` is the folder's id, never a path. */
 export interface MaterialsWorkspace { workspace_id: string; name: string; handle: string }
@@ -186,28 +166,24 @@ export interface MaterialsReadResult {
   /** Only for a file read in windows. */
   window?: MaterialsReadWindow;
 }
-/** The longest cursor: it carries the file's reference id. */
-export const MATERIALS_CURSOR_MAX = 24_000;
 
 /**
- * What a fixed version of the materials service stands for, restored from the version alone (a Goal keeps only its id and version):
+ * What a fixed version of the materials service stands for, restored from the version alone (a Goal keeps only its UUID):
  * the full reference, its title and digest, or nulls when the caller cannot read it, with no path.
  */
 export interface MaterialsPinnedInput { versions: readonly ArtifactReference[] }
 export interface MaterialsPinnedResult { items: Array<{ version: ArtifactReference; ref: MaterialRef | null; title: string | null; read_revision: string | null }> }
-/** The most versions one `materials.pinned` reads. */
-export const MATERIALS_PINNED_MAX = 100;
 
 /** Where a person was last reading in this project: a folder of it and a path in it, never an absolute path. */
 export interface MaterialsPosition { workspace_id: string; path: readonly string[] }
 
 // Reading a folder needs the one workspace read action and the project's folders; the callers hold `workspace:read` for it.
 const materialsReading = { permissions: ["workspace:read"], required_actions: [
-  { capability_id: workspaceReadActions.file.capability_id, version: workspaceReadActions.file.version },
-  { capability_id: "projects.directories.get", version: 1 },
+  { capability_id: workspaceReadActions.file.capability_id },
+  { capability_id: "projects.directories.get" },
 ] };
 const capturePort = { enum: ["before", "after", "selection"] };
-const cursorShape = { type: "string", minLength: 1, maxLength: MATERIALS_CURSOR_MAX };
+const cursorShape = { type: "string", minLength: 1 };
 
 /**
  * `open` and `capture` also write (the reading position, the fixed process item, the platform's ports), so they ask what Files' own
@@ -220,7 +196,6 @@ const cursorShape = { type: "string", minLength: 1, maxLength: MATERIALS_CURSOR_
 export const materialsActions = {
   open: {
     capability_id: "materials.open",
-    version: 1,
     operation: "command",
     action: { title: "打开资料", description: "有界读取项目文件夹里的一个文本文件，记下阅读位置；文件夹可列出时，同时把它作为文件集合交给接了「资料」输出的插件",
       kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user", "plugin"], subject_kinds: ["workspace", "file"], ...materialsReading,
@@ -230,18 +205,16 @@ export const materialsActions = {
   } as ActionDefinition<MaterialsOpenInput, MaterialsOpenResult>,
   capture: {
     capability_id: "materials.capture",
-    version: 1,
     operation: "command",
     action: { title: "固定资料", description: "重新读取并核对看过的指纹，把全文或一段选区固定成过程项并返回它的引用；给了 port 时同一次提交交到这个输出；不改原文件",
       kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user", "plugin"], subject_kinds: ["workspace", "file"], ...materialsReading,
       permissions: ["artifact:read", "artifact:write", "storage:private", "workspace:read"],
-      input_schema: { ...shape({ workspace_id: { type: "string", minLength: 1 }, path: filePath, fingerprint: { type: "string", minLength: 1, maxLength: MATERIAL_REF_LIMITS.revision },
+      input_schema: { ...shape({ workspace_id: { type: "string", minLength: 1 }, path: filePath, fingerprint: { type: "string", minLength: 1 },
         cursor: cursorShape, port: capturePort, start: offset, end: offset }, ["workspace_id", "path"]), oneOf: [{ required: ["fingerprint"] }, { required: ["cursor", "start", "end"] }] },
       output_schema: shape({ ref: MATERIAL_REF_SCHEMA, port: nullable(capturePort), snapshot: snapshotShape }) },
   } as ActionDefinition<MaterialsCaptureInput, MaterialsCaptureResult>,
   read: {
     capability_id: "materials.read",
-    version: 1,
     operation: "query",
     action: { title: "读取资料引用", description: "按调用方此刻的授权读一份资料引用：head 只核对它现在指向什么，text 同时返回正文；读不了的拒绝，不交付内容。固定成果库版本还需要 artifact:read（插件的 artifacts:read 也算）",
       kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user", "agent", "workflow", "mcp", "plugin"], subject_kinds: ["workspace", "file"], ...materialsReading,
@@ -253,7 +226,6 @@ export const materialsActions = {
   } as ActionDefinition<MaterialsReadInput, MaterialsReadResult>,
   position: {
     capability_id: "materials.position",
-    version: 1,
     operation: "query",
     action: { title: "上次阅读位置", description: "读取调用的人在当前项目里上次打开的文件；那个文件夹已不在项目里时为空；只读",
       kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user", "plugin"], subject_kinds: ["project"], ...materialsReading,
@@ -263,11 +235,10 @@ export const materialsActions = {
   } as ActionDefinition<Record<string, never>, { position: MaterialsPosition | null }>,
   pinned: {
     capability_id: "materials.pinned",
-    version: 1,
     operation: "query",
     action: { title: "固定资料的出处", description: "按过程项的 id 与版本读回平台资料固定下来的快照或选区，给出它的完整引用、题名与摘要；读不了的（已不在、不是平台资料固定的、不是调用的人的）给空，不给路径；只读",
       kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user", "agent", "workflow", "mcp", "plugin"], subject_kinds: ["file"], ...materialsReading,
-      input_schema: shape({ versions: { type: "array", minItems: 1, maxItems: MATERIALS_PINNED_MAX, items: version } }),
+      input_schema: shape({ versions: { type: "array", minItems: 1, items: version } }),
       output_schema: shape({ items: { type: "array", items: shape({ version, ref: nullable(MATERIAL_REF_SCHEMA), title: nullable({ type: "string" }), read_revision: nullable({ type: "string" }) }) } }),
       output_type: "materials.pinned" },
   } as ActionDefinition<MaterialsPinnedInput, MaterialsPinnedResult>,
@@ -282,8 +253,8 @@ export const MATERIALS_SURFACE = "materials";
 const projectFileKinds = [{ kind: WORKSPACE_FILE_SUBJECT_KIND, title: "项目文件夹里的文件", surface: MATERIALS_SURFACE }];
 const readingFolders = <Definition extends ActionDefinition>(definition: Definition): Definition => ({ ...definition, action: { ...definition.action, ...materialsReading } });
 export const materialsFileSource = {
-  entries: /* @__PURE__ */ readingFolders(defineFileEntriesAction("materials.files.entries", 1, projectFileKinds, "项目文件夹", [])),
-  content: /* @__PURE__ */ readingFolders(defineFileContentAction("materials.files.content", 1, projectFileKinds, "项目文件夹", [])),
+  entries: /* @__PURE__ */ readingFolders(defineFileEntriesAction("materials.files.entries", projectFileKinds, "项目文件夹", [])),
+  content: /* @__PURE__ */ readingFolders(defineFileContentAction("materials.files.content", projectFileKinds, "项目文件夹", [])),
   /** The one reader of a project-folder file's context (`isSubjectReader`): what Placement and the other subject readers find for `workspace_file`. */
-  subject: /* @__PURE__ */ readingFolders(defineSubjectContextAction("materials.subject.read", 1, WORKSPACE_FILE_SUBJECT_KIND, "项目文件夹里的文件", [])),
+  subject: /* @__PURE__ */ readingFolders(defineSubjectContextAction("materials.subject.read", WORKSPACE_FILE_SUBJECT_KIND, "项目文件夹里的文件", [])),
 };

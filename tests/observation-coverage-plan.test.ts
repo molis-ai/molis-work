@@ -15,7 +15,7 @@ const EXCLUDED_DECLARATIONS = new Set(["horizontal/observation/src/coverage-plan
 const isExcludedWriteSource = (rel: string): boolean =>
   EXCLUDED_DECLARATIONS.has(rel)
   || rel.startsWith("horizontal/evaluation/src/")
-  || /^plugins\/native\/[^/]+\/src\/registration\.ts$/u.test(rel);
+  || /^plugins\/native\/[^/]+\/src\/(?:registration|manifest)\.ts$/u.test(rel);
 
 function sources(directory: string): string[] {
   return readdirSync(directory).flatMap(name => {
@@ -65,12 +65,13 @@ const prefixOf = (owner: string) => owner === "observation" ? "observation" : ow
 
 const ALL_COVERAGE_ENTRIES: readonly CoveragePlanEntry[] = [
   ...OBSERVATION_COVERAGE_PLAN,
-  ...PLATFORM_PLUGIN_REGISTRATIONS.flatMap(registration => (registration.observation?.coverage ?? []).map(entry => ({
+  ...PLATFORM_PLUGIN_REGISTRATIONS.flatMap(registration => (registration.manifest.observation?.coverage ?? []).map(entry => ({
     owner: `plugin:${registration.manifest.plugin_uuid}`,
     fact: entry.fact,
     entries: entry.entries,
     state: entry.state,
     ...(entry.reason ? { reason: entry.reason } : {}),
+    ...(entry.record_kind ? { record_kind: entry.record_kind } : {}),
   }))),
 ];
 
@@ -94,6 +95,9 @@ test("OCL-09 OCL-16: every fact said to be complete is written by the code, and 
   assert.equal(writeSourceFiles.some(file => file.rel === "horizontal/observation/src/coverage-plan.ts"), false);
   assert.equal(writeSourceFiles.some(file => file.rel.startsWith("horizontal/evaluation/src/")), false);
   assert.equal(writeSourceFiles.some(file => /^plugins\/native\/[^/]+\/src\/registration\.ts$/u.test(file.rel)), false);
+  assert.equal(writeSourceFiles.some(file => /^plugins\/native\/[^/]+\/src\/manifest\.ts$/u.test(file.rel)), false);
+  assert.ok(ALL_COVERAGE_ENTRIES.some(entry => entry.fact.endsWith(".task_turn") && entry.state === "complete"), "Schedule coverage comes from manifest.observation.coverage");
+  assert.ok(ALL_COVERAGE_ENTRIES.some(entry => entry.fact.endsWith(".step") && entry.record_kind === "flow"), "Workflows flow coverage comes from manifest.observation.coverage");
 
   for (const entry of ALL_COVERAGE_ENTRIES.filter(item => item.state === "complete")) {
     const owned = ownerWriteFiles(entry.owner);

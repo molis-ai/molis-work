@@ -5,7 +5,6 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 // then confirmed against the code as it stood before the move, and is written out in full on purpose: a check that is
 // dropped, reworded or reordered fails here, not somewhere downstream.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import {
@@ -15,7 +14,7 @@ import {
 import { defineArtifactPreviewAction, inspectActionDeclarations, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { DECLARATION_PLUGIN_ID, declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 
-const KEY = "example.read@1";
+const KEY = "example.read";
 const SEPARATOR = "；";
 
 type Part = Record<string, unknown>;
@@ -23,7 +22,7 @@ type Part = Record<string, unknown>;
 /** A query action that satisfies every rule; `over` replaces fields of its `action`, `top` those of the definition. */
 function defined(over: Part = {}, top: Part = {}): Part {
   return {
-    capability_id: "example.read", version: 1, operation: "query",
+    capability_id: "example.read", operation: "query",
     action: { title: "Read", description: "Reads one thing", kind: "query", effect: "read", scope: "project", permissions: [], subject_kinds: [],
       audiences: ["user"], input_schema: { type: "object" }, ...over },
     ...top,
@@ -77,10 +76,8 @@ const ACTION_RULES: ReadonlyArray<{ rule: string; actions: unknown; scenes?: unk
   { rule: "an empty list", actions: [], expected: [] },
   { rule: "a conforming definition", actions: [defined()], expected: [] },
   { rule: "actions is not a list", actions: {}, expected: ["actions 必须是数组"] },
-  { rule: "no identity", actions: [{}], expected: ["能力需要有效身份和版本"] },
-  { rule: "a blank capability id", actions: [defined({}, { capability_id: " " })], expected: ["能力需要有效身份和版本"] },
-  { rule: "version zero", actions: [defined({}, { version: 0 })], expected: ["能力需要有效身份和版本"] },
-  { rule: "a fractional version", actions: [defined({}, { version: 1.5 })], expected: ["能力需要有效身份和版本"] },
+  { rule: "no identity", actions: [{}], expected: ["能力需要有效身份"] },
+  { rule: "a blank capability id", actions: [defined({}, { capability_id: " " })], expected: ["能力需要有效身份"] },
   { rule: "a definition twice", actions: [defined(), defined()], expected: [`能力重复：${KEY}`] },
   { rule: "no action body", actions: [defined({}, { action: 5 })], expected: incomplete },
   { rule: "a blank title", actions: [defined({ title: " " })], expected: incomplete },
@@ -107,14 +104,17 @@ const ACTION_RULES: ReadonlyArray<{ rule: string; actions: unknown; scenes?: unk
   { rule: "a conforming execution policy", actions: [defined({ execution: { timeout_ms: 1000, cost: "none" } })], expected: [] },
   { rule: "a required scene without a version", actions: [defined({ required_scene: { scene_id: "example.review" } })], expected: [`能力 ${KEY} 的消费场景依赖无效`] },
   { rule: "required actions that are not a list", actions: [defined({ required_actions: "x" })], expected: [`能力 ${KEY} 的能力依赖无效`] },
-  { rule: "a required action without a version", actions: [defined({ required_actions: [{ capability_id: "other.read" }] })], expected: [`能力 ${KEY} 的能力依赖无效`] },
-  { rule: "a required action with a blank provider", actions: [defined({ required_actions: [{ capability_id: "other.read", version: 1, provider_id: " " }] })], expected: [`能力 ${KEY} 的能力依赖无效`] },
-  { rule: "conforming required actions", actions: [defined({ required_scene: { scene_id: "example.review", version: 1 }, required_actions: [{ capability_id: "other.read", version: 1, provider_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" }] })], expected: [] },
+  { rule: "a required action without a capability id", actions: [defined({ required_actions: [{}] })], expected: [`能力 ${KEY} 的能力依赖无效`] },
+  { rule: "a required action with a blank provider", actions: [defined({ required_actions: [{ capability_id: "other.read", provider_id: " " }] })], expected: [`能力 ${KEY} 的能力依赖无效`] },
+  { rule: "conforming required actions", actions: [defined({ required_scene: { scene_id: "example.review", version: 1 }, required_actions: [{ capability_id: "other.read", provider_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" }] })], expected: [] },
   { rule: "the subject context type with the wrong schemas", actions: [defined({ input_type: SUBJECT_REFERENCE_TYPE })], expected: [`能力 ${KEY} 没有兑现对象上下文协议 v1 的输入输出合同`] },
   { rule: "the subject offers type with the wrong schemas", actions: [defined({ output_type: SUBJECT_OFFERS_OUTPUT_TYPE })], expected: [`能力 ${KEY} 没有兑现事项动作协议 v1 的输入输出合同`] },
   { rule: "subject offer choices on an action that is not the offers query", actions: [defined({ subject_offer_choices: [] })], expected: [`能力 ${KEY} 的事项推荐选项必须有唯一标识、名称及本提供方的目标动作版本`] },
   { rule: "the home event type with the wrong schemas", actions: [defined({ input_type: WORK_EVENTS_INPUT_TYPE })], expected: [`${KEY} 首页事件查询必须使用完整规范合同`] },
   { rule: "the due reminder type with the wrong schemas", actions: [defined({ input_type: DUE_REMINDERS_INPUT_TYPE })], expected: [`${KEY} 到期提醒查询必须是 Home 范围、使用完整规范合同`] },
+  { rule: "a background job with a nonpositive follow-up deadline", actions: [defined({ kind: "operation", effect: "local_write",
+    background_job: { status: { capability_id: "jobs.status" }, id: "id", input: "id", state: "status", done: ["done"], failed: ["failed"], deadline_ms: 0 } }, { operation: "command" })],
+    expected: [`能力 ${KEY} 的后台任务跟进期限必须是正整数毫秒数`] },
   { rule: "a background job that names nothing", actions: [defined({ background_job: {} })], expected: [`能力 ${KEY} 的后台任务声明必须是命令，并写明状态查询、任务标识与状态的位置和结束状态`] },
   { rule: "an undo that names nothing", actions: [defined({ undo: {} })], expected: [`能力 ${KEY} 的撤销声明必须是可撤回的命令，并写明同一提供方的撤销命令与其输入在本次输出里的位置`] },
   { rule: "a search source declared on a plain action", actions: [defined({ search_source: { kinds: [] } })], expected: [`能力 ${KEY} 没有兑现搜索来源协议 v1：需要规范输入输出、查询类型、对本机用户开放与对应对象种类的打开位置（图标须取平台图标集）`] },
@@ -123,7 +123,7 @@ const ACTION_RULES: ReadonlyArray<{ rule: string; actions: unknown; scenes?: unk
   { rule: "the fragment offers type with the wrong schemas", actions: [defined({ input_type: FRAGMENT_OFFERS_INPUT_TYPE })], expected: [`能力 ${KEY} 没有兑现片段动作协议 v1 的输入输出合同`, `能力 ${KEY} 的片段动作选项必须有唯一标识、名称、意图、说明及本提供方的目标动作版本`] },
   { rule: "a file source declared on a plain action", actions: [defined({ file_source: {} })], expected: [`能力 ${KEY} 没有兑现文件来源协议 v1：需要规范输入输出、查询类型、对本机用户开放、与角色一致的声明和对应文件种类的打开位置`] },
   { rule: "the file entries type with the wrong schemas", actions: [defined({ input_type: FILE_ENTRIES_INPUT_TYPE })], expected: [`能力 ${KEY} 没有兑现文件来源协议 v1：需要规范输入输出、查询类型、对本机用户开放、与角色一致的声明和对应文件种类的打开位置`] },
-  { rule: "the placement type with the wrong schemas", actions: [defined({ input_type: PLACEMENT_MOVE_INPUT_TYPE })], expected: [`能力 ${KEY} 没有兑现放置协议 v1：需要规范输入输出、项目作用域（移动也可以是 Home 作用域）、只对本机用户开放的操作，以及对象种类`] },
+  { rule: "the placement type with the wrong schemas", actions: [defined({ input_type: PLACEMENT_MOVE_INPUT_TYPE })], expected: [`能力 ${KEY} 没有兑现放置协议 v1：需要规范输入输出、项目作用域、只对本机用户开放的操作，以及对象种类`] },
   { rule: "a workflow content declaration that is not one", actions: [defined({ workflow_content: {} })], expected: [`能力 ${KEY} 的工作流内容合同无效`] },
   { rule: "a workflow content protocol other than 1", actions: [defined({ workflow_content: { ...workflowShape, protocol: 2 } })], expected: [`能力 ${KEY} 的工作流内容合同无效`] },
   { rule: "workflow content that receives while it is the receiver", actions: [defined({ workflow_content: { ...workflowShape, role: "receive", receives: false } })], expected: [`能力 ${KEY} 的工作流内容合同无效`] },
@@ -214,7 +214,7 @@ test("action declarations: the protocol segments follow the generic ones, whiche
   const placement = defined({ input_type: PLACEMENT_MOVE_INPUT_TYPE, undo: {}, workflow_content: {} });
   assert.deepEqual(inspectActionDeclarations([placement], undefined), [
     `能力 ${KEY} 的撤销声明必须是可撤回的命令，并写明同一提供方的撤销命令与其输入在本次输出里的位置`,
-    `能力 ${KEY} 没有兑现放置协议 v1：需要规范输入输出、项目作用域（移动也可以是 Home 作用域）、只对本机用户开放的操作，以及对象种类`,
+    `能力 ${KEY} 没有兑现放置协议 v1：需要规范输入输出、项目作用域、只对本机用户开放的操作，以及对象种类`,
     `能力 ${KEY} 的工作流内容合同无效`,
   ]);
 });
@@ -225,8 +225,8 @@ test("action declarations: definitions are reported one after the other, an inco
   const again = defined({ undo: {} });
   assert.deepEqual(inspectActionDeclarations([first, { nothing: true }, broken, again], undefined), [
     `能力 ${KEY} 的结果场景引用无效`,
-    "能力需要有效身份和版本",
-    "能力 example.broken@1 的输入输出、权限或展示定义不完整",
+    "能力需要有效身份",
+    "能力 example.broken 的输入输出、权限或展示定义不完整",
     `能力重复：${KEY}`,
     `能力 ${KEY} 的撤销声明必须是可撤回的命令，并写明同一提供方的撤销命令与其输入在本次输出里的位置`,
   ]);
@@ -259,8 +259,8 @@ const ARTIFACT_PERMISSIONS = [
 ];
 // A type pinned into the 成果库 is named and has a preview action of its own plugin (W3-05-2); `OUTPUT_TYPE` itself stays the bare
 // type the ports and the process items name.
-const OUTPUT_PREVIEW = defineArtifactPreviewAction("example.output.preview", 1, "输出", []);
-const PRODUCED_OUTPUT = { ...OUTPUT_TYPE, title: "输出", preview: { capability_id: OUTPUT_PREVIEW.capability_id, version: OUTPUT_PREVIEW.version } };
+const OUTPUT_PREVIEW = defineArtifactPreviewAction("example.output.preview", "输出", []);
+const PRODUCED_OUTPUT = { ...OUTPUT_TYPE, title: "输出", preview: { capability_id: OUTPUT_PREVIEW.capability_id } };
 const CONSUMES_INPUT = { produces: [PRODUCED_OUTPUT], consumes: [INPUT_TYPE] };
 
 /** A Manifest that declares `ports` together with the permissions, types and the preview action they rely on. */
@@ -321,10 +321,11 @@ const MANIFEST_RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unk
   { rule: "conforming methods", manifest: declarationManifest({ methods: [method()] }), expected: "" },
   { rule: "methods that are not a list", manifest: declarationManifest({ methods: {} }), expected: "方法声明必须是列表" },
   { rule: "a method with a bad id", manifest: declarationManifest({ methods: [method({ skill_id: "Bad Id" })] }), expected: "方法声明不合法" },
-  { rule: "a method with version 0", manifest: declarationManifest({ methods: [method({ version: 0 })] }), expected: "方法声明不合法" },
+  { rule: "a method with retired version is rejected (User A3 / DOC-05)", manifest: declarationManifest({ methods: [method({ version: 1 })] }), expected: '方法 summarize 不能写 "version"' },
   { rule: "a method twice", manifest: declarationManifest({ methods: [method(), method()] }), expected: "方法重复：summarize" },
-  { rule: "a method without a name", manifest: declarationManifest({ methods: [method({ name: " " })] }), expected: "方法 summarize 需要名称（80 字以内）" },
-  { rule: "a method with a name over 80 characters", manifest: declarationManifest({ methods: [method({ name: "n".repeat(81) })] }), expected: "方法 summarize 需要名称（80 字以内）" },
+  { rule: "a method without a name", manifest: declarationManifest({ methods: [method({ name: " " })] }), expected: "方法 summarize 需要名称" },
+  // A7: a method name has no length cap of its own (no C-/L5 basis); a long name is accepted as written.
+  { rule: "a method with a long name is accepted", manifest: declarationManifest({ methods: [method({ name: "n".repeat(81) })] }), expected: "" },
   { rule: "a method without a summary", manifest: declarationManifest({ methods: [method({ summary: "" })] }), expected: "方法 summarize 需要适用说明（300 字以内）" },
   { rule: "a method with a summary over 300 characters", manifest: declarationManifest({ methods: [method({ summary: "s".repeat(301) })] }), expected: "方法 summarize 需要适用说明（300 字以内）" },
   // RAC-1757: renaming METHOD_TOOLS to SKILL_TOOLS and the SDK check to inspectSkillDeclarations (T-111) leaves these refusals word for word.
@@ -354,17 +355,15 @@ const MANIFEST_RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unk
   { rule: "a route body limit past the bound", manifest: declarationManifest({ routes: [route({ max_body_bytes: 96 * 1024 * 1024 + 1 })] }), expected: "路由 example.list 的请求体上限不合法（1 到 100663296 字节）" },
   { rule: "a route body limit that is not a whole positive number", manifest: declarationManifest({ routes: [route({ max_body_bytes: 0.5 })] }), expected: "路由 example.list 的请求体上限不合法（1 到 100663296 字节）" },
   // required capabilities
-  { rule: "a conforming requirement", manifest: declarationManifest({ capabilities: { provides: [], consumes: ["projects.read.v1"] }, requires: [requirement()] }), expected: "" },
+  { rule: "a conforming requirement", manifest: declarationManifest({ capabilities: { provides: [] }, requires: [requirement()] }), expected: "" },
   { rule: "a requirement without a capability id", manifest: declarationManifest({ requires: [requirement({ capability_id: undefined })] }), expected: "依赖缺少 Capability ID" },
-  { rule: "a requirement with version 0", manifest: declarationManifest({ capabilities: { provides: [], consumes: ["projects.read.v1"] }, requires: [requirement({ version: 0 })] }), expected: "依赖 projects.read.v1 的版本无效" },
-  { rule: "a requirement twice", manifest: declarationManifest({ capabilities: { provides: [], consumes: ["projects.read.v1"] }, requires: [requirement(), requirement()] }), expected: "依赖重复：projects.read.v1@1" },
-  { rule: "a requirement without a reason", manifest: declarationManifest({ capabilities: { provides: [], consumes: ["projects.read.v1"] }, requires: [requirement({ reason: " " })] }), expected: "依赖 projects.read.v1@1 必须说明用途" },
-  { rule: "a requirement missing from capabilities.consumes", manifest: declarationManifest({ requires: [requirement()] }), expected: "依赖 projects.read.v1@1 未列入 capabilities.consumes" },
+  { rule: "a requirement twice", manifest: declarationManifest({ capabilities: { provides: [] }, requires: [requirement(), requirement()] }), expected: "依赖重复：projects.read.v1" },
+  { rule: "a requirement without a reason", manifest: declarationManifest({ capabilities: { provides: [] }, requires: [requirement({ reason: " " })] }), expected: "依赖 projects.read.v1 必须说明用途" },
 ];
 
 function method(over: Part = {}): Part {
   // C-3: `description` and `applies_to` are required in Manifest methods (SKP-08).
-  return { skill_id: "summarize", version: 1, name: "Summarize", summary: "Summarizes what the person selected", tools: ["find-capabilities"],
+  return { skill_id: "summarize", name: "Summarize", summary: "Summarizes what the person selected", tools: ["find-capabilities"],
     description: "When the person asks to summarize what they selected", applies_to: "assistant", ...over };
 }
 /** A plugin's own Agent's Skill: the same declaration without what only `methods` write. */
@@ -377,7 +376,7 @@ function uiOf(over: Part = {}): Part {
   return { contributions: [`${NAMESPACE}.main`], views: [view()], ...over };
 }
 function route(over: Part = {}): Part { return { route_id: "example.list", method: "GET", path: "/items", ...over }; }
-function requirement(over: Part = {}): Part { return { capability_id: "projects.read.v1", version: 1, reason: "Read the current project", ...over }; }
+function requirement(over: Part = {}): Part { return { capability_id: "projects.read.v1", reason: "Read the current project", ...over }; }
 
 for (const { rule, manifest, expected } of MANIFEST_RULES) {
   test(`Manifest declarations: ${rule}`, () => {
@@ -435,7 +434,7 @@ const AGENT_RULES: ReadonlyArray<{ rule: string; agent: Part; ports?: Part; expe
   { rule: "conforming characters", agent: agentOf({ characters: { selection: "optional-role", scope: "owner", role_ids: ["reader"] } }), expected: "" },
   { rule: "a compaction prompt that is not declared", agent: agentOf({ compaction: { prompt_id: "nowhere", above_tokens: 1000 } }), expected: "Agent 压缩 Prompt nowhere 未声明" },
   { rule: "a compaction threshold of 0", agent: agentOf({ compaction: { prompt_id: "reader", above_tokens: 0 } }), expected: "Agent 压缩阈值无效" },
-  { rule: "a skill with a bad id", agent: agentOf({ skills: [{ skill_id: "Bad", version: 1, name: "Bad", summary: "x", tools: ["t"] }] }), expected: "Agent 方法声明不合法" },
+  { rule: "a skill with a bad id", agent: agentOf({ skills: [{ skill_id: "Bad", name: "Bad", summary: "x", tools: ["t"] }] }), expected: "Agent 方法声明不合法" },
   { rule: "a skill twice", agent: agentOf({ skills: [agentSkill(), agentSkill()] }), expected: "Agent 方法重复：summarize" },
   { rule: "a skill without tools", agent: agentOf({ skills: [agentSkill({ tools: [] })] }), expected: "Agent 方法 summarize 必须声明可用工具" },
   { rule: "a sub-Agent parent that is not a declared role", agent: withChild({}, { subagents: { parent_role_ids: ["nowhere"], roles: [] } }), expected: "子 Agent 父角色 nowhere 未声明" },
@@ -512,7 +511,6 @@ test("Manifest declarations: a Manifest that breaks every section reports them i
     "方法声明必须是列表",
     `视图 main 的 contribution ${NAMESPACE}.main 未在 ui.contributions 声明`,
     "路由 example.list 的方法不合法",
-    "依赖 projects.read.v1@1 未列入 capabilities.consumes",
     "声明了输入端口就必须声明 artifact:read 权限",
     "输入端口 Bad Name 的类型 example.input@1 没有列入 artifacts.consumes 或 process_items.consumes",
   ].join(SEPARATOR));
@@ -529,7 +527,6 @@ const BLOCKS: ReadonlyArray<readonly [string, (manifest: BlockFixture) => void]>
   ["agent", manifest => { manifest.agent = agentOf(); }],
   ["actions", manifest => { manifest.actions = []; }],
   ["action_scenes", manifest => { manifest.action_scenes = []; }],
-  ["ui.embedded_plugins", manifest => { manifest.ui.embedded_plugins = ["0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb"]; }],
   ["ui.views", manifest => { manifest.ui.views = []; }],
 ];
 
@@ -559,26 +556,25 @@ type ManifestCode = "plugin.manifest_invalid" | "plugin.entrypoint_missing" | "p
 const SHAPE_RULES: ReadonlyArray<{ rule: string; input: unknown; code: ManifestCode; message: string }> = [
   { rule: "not an object", input: null, code: "plugin.manifest_invalid", message: "Manifest 必须为对象" },
   { rule: "an array", input: [], code: "plugin.manifest_invalid", message: "Manifest 必须为对象" },
-  { rule: "no publisher", input: declarationManifest({ publisher: undefined }), code: "plugin.manifest_invalid", message: "publisher 必须为对象" },
-  { rule: "a plugin_uuid that is not a UUID", input: declarationManifest({ plugin_uuid: "thing" }), code: "plugin.manifest_invalid", message: "Plugin Manifest 身份、名称、类型或版本不合法" },
-  { rule: "a version that is not SemVer", input: declarationManifest({ version: "1.0" }), code: "plugin.manifest_invalid", message: "Plugin Manifest 身份、名称、类型或版本不合法" },
-  { rule: "a numeric prerelease with a leading zero", input: declarationManifest({ version: "1.0.0-01" }), code: "plugin.manifest_invalid", message: "Plugin Manifest 身份、名称、类型或版本不合法" },
-  { rule: "a blank name", input: declarationManifest({ name: " " }), code: "plugin.manifest_invalid", message: "Plugin Manifest 身份、名称、类型或版本不合法" },
-  { rule: "an empty signature", input: declarationManifest({ publisher: { publisher_id: "molis", signature: "" } }), code: "plugin.manifest_invalid", message: "Plugin Manifest 身份、名称、类型或版本不合法" },
-  { rule: "an unknown kind", input: declarationManifest({ kind: "service" }), code: "plugin.manifest_invalid", message: "Plugin Manifest 身份、名称、类型或版本不合法" },
+  { rule: "a publisher that is not an object", input: declarationManifest({ publisher: "example" }), code: "plugin.manifest_invalid", message: "publisher 必须为对象" },
+  { rule: "a plugin_uuid that is not a UUID", input: declarationManifest({ plugin_uuid: "thing" }), code: "plugin.manifest_invalid", message: "Plugin Manifest 身份、名称或类型不合法" },
+  { rule: "a blank name", input: declarationManifest({ name: " " }), code: "plugin.manifest_invalid", message: "Plugin Manifest 身份、名称或类型不合法" },
+  { rule: "an unknown kind", input: declarationManifest({ kind: "service" }), code: "plugin.manifest_invalid", message: "Plugin Manifest 身份、名称或类型不合法" },
   { rule: "no entrypoint", input: declarationManifest({ entrypoints: [] }), code: "plugin.entrypoint_missing", message: "Plugin 至少需要一个 entrypoint" },
   { rule: "an entrypoint for an unknown deployment", input: declarationManifest({ entrypoints: [{ deployment: "edge", entrypoint: "./entry.mjs" }] }), code: "plugin.entrypoint_missing", message: "同一部署环境只能声明一个有效 entrypoint" },
   { rule: "two entrypoints for one deployment", input: declarationManifest({ entrypoints: [{ deployment: "local", entrypoint: "./a.mjs" }, { deployment: "local", entrypoint: "./b.mjs" }] }), code: "plugin.entrypoint_missing", message: "同一部署环境只能声明一个有效 entrypoint" },
   { rule: "permissions that are not a list", input: declarationManifest({ permissions: {} }), code: "plugin.permission_invalid", message: "Plugin permissions 必须为数组" },
   { rule: "a permission without a reason", input: declarationManifest({ permissions: [{ permission: "artifact:read" }] }), code: "plugin.permission_invalid", message: "Plugin permission 必须唯一并说明用途" },
   { rule: "a permission marked required (install means grant: no permission is optional)", input: declarationManifest({ permissions: [{ permission: "artifact:read", required: true, reason: "x" }] }), code: "plugin.permission_invalid", message: "Plugin permission 不再区分必需与可选：安装即授权，去掉 required" },
+  // Security review 12-05 item 4: read as the platform reads it, so a space before it or another letter case is no way past.
+  ...["service:terminal:run", "local:files", "sessions:read", "dir:write:d1", "space:use:all", " Service:terminal:run", "LOCAL:files", "\tsessions:read"].map(permission => (
+    { rule: `a platform-only capability ${permission} (X-3: only the person's stored allow gives it)`, input: declarationManifest({ permissions: [{ permission, reason: "x" }] }), code: "plugin.permission_invalid" as const, message: `${permission} 由平台按本人的同意记录，插件清单不能声明` })),
   { rule: "a permission twice", input: declarationManifest({ permissions: [ARTIFACT_PERMISSIONS[0], ARTIFACT_PERMISSIONS[0]] }), code: "plugin.permission_invalid", message: "Plugin permission 必须唯一并说明用途" },
   { rule: "surface:browser without origins", input: declarationManifest({ permissions: [{ permission: "surface:browser", reason: "Show a site" }] }), code: "plugin.permission_invalid", message: "surface:browser 的 origins 必须列出完整的网站来源（如 https://example.com），不带路径、查询串或片段" },
   { rule: "surface:browser with an origin that has a path", input: declarationManifest({ permissions: [{ permission: "surface:browser", reason: "Show a site", origins: ["https://example.com/docs"] }] }), code: "plugin.permission_invalid", message: "surface:browser 的 origins 必须列出完整的网站来源（如 https://example.com），不带路径、查询串或片段" },
   { rule: "origins on another permission", input: declarationManifest({ permissions: [{ ...ARTIFACT_PERMISSIONS[0], origins: ["https://example.com"] }] }), code: "plugin.permission_invalid", message: "只有 surface:browser 可以列出 origins" },
   { rule: "no capabilities object", input: declarationManifest({ capabilities: undefined }), code: "plugin.manifest_invalid", message: "capabilities 必须为对象" },
-  { rule: "capabilities.provides that is not a list of strings", input: declarationManifest({ capabilities: { provides: "x", consumes: [] } }), code: "plugin.manifest_invalid", message: "capabilities.provides 必须为非空字符串数组（可为空数组）" },
-  { rule: "capabilities.consumes with a blank entry", input: declarationManifest({ capabilities: { provides: [], consumes: [" "] } }), code: "plugin.manifest_invalid", message: "capabilities.consumes 必须为非空字符串数组（可为空数组）" },
+  { rule: "capabilities.provides that is not a list of strings", input: declarationManifest({ capabilities: { provides: "x" } }), code: "plugin.manifest_invalid", message: "capabilities.provides 必须为非空字符串数组（可为空数组）" },
   { rule: "artifacts.produces that is not a list", input: declarationManifest({ artifacts: { produces: "x", consumes: [] } }), code: "plugin.manifest_invalid", message: "artifacts.produces 必须为数组" },
   { rule: "an artifact type without an id", input: declarationManifest({ artifacts: { produces: [{ schema_version: 1 }], consumes: [] } }), code: "plugin.manifest_invalid", message: "类型必须声明 type ID 与正整数 schema_version" },
   { rule: "an artifact type with schema_version 0", input: declarationManifest({ artifacts: { produces: [], consumes: [{ artifact_type_id: "example.input", schema_version: 0 }] } }), code: "plugin.manifest_invalid", message: "类型必须声明 type ID 与正整数 schema_version" },
@@ -586,12 +582,9 @@ const SHAPE_RULES: ReadonlyArray<{ rule: string; input: unknown; code: ManifestC
   { rule: "a process item type with schema_version 0", input: declarationManifest({ process_items: { produces: [{ artifact_type_id: "example.item", schema_version: 0 }], consumes: [] } }), code: "plugin.manifest_invalid", message: "类型必须声明 type ID 与正整数 schema_version" },
   { rule: "ui that is not an object", input: declarationManifest({ ui: "x" }), code: "plugin.manifest_invalid", message: "ui 必须为对象" },
   { rule: "ui.contributions that is not a list of strings", input: declarationManifest({ ui: { contributions: [1] } }), code: "plugin.manifest_invalid", message: "ui.contributions 必须为非空字符串数组（可为空数组）" },
-  { rule: "embedded plugins naming itself", input: declarationManifest({ ui: { contributions: [], embedded_plugins: [DECLARATION_PLUGIN_ID] } }), code: "plugin.manifest_invalid", message: "ui.embedded_plugins 必须为不含自身、重复项的插件 UUID" },
-  { rule: "embedded plugins listing one twice", input: declarationManifest({ ui: { contributions: [], embedded_plugins: ["0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb", "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb"] } }), code: "plugin.manifest_invalid", message: "ui.embedded_plugins 必须为不含自身、重复项的插件 UUID" },
-  { rule: "embedded plugins naming something that is not a plugin id", input: declarationManifest({ ui: { contributions: [], embedded_plugins: ["other"] } }), code: "plugin.manifest_invalid", message: "ui.embedded_plugins 必须为不含自身、重复项的插件 UUID" },
   { rule: "background that is not an object", input: declarationManifest({ background: [] }), code: "plugin.declaration_invalid", message: "background 必须为对象" },
   { rule: "background with a field it does not know", input: declarationManifest({ background: { jobs: [JOB], extra: 1 } }), code: "plugin.declaration_invalid", message: "background 不认这些字段：extra" },
-  { rule: "background without jobs", input: declarationManifest({ background: { jobs: [] } }), code: "plugin.declaration_invalid", message: "background.jobs 或 background.wakeups 至少要声明一项" },
+  { rule: "background without jobs", input: declarationManifest({ background: { jobs: [] } }), code: "plugin.declaration_invalid", message: "background.jobs 至少要声明一项" },
   { rule: "a job_id that is not a lowercase name", input: declarationManifest({ background: { jobs: [{ ...JOB, job_id: "Follow" }] } }), code: "plugin.declaration_invalid", message: "后台作业的 job_id 必须是小写字母开头、只含小写字母、数字和连字符的名字" },
   { rule: "a job declared twice", input: declarationManifest({ background: { jobs: [JOB, JOB] } }), code: "plugin.declaration_invalid", message: "后台作业重复：follow" },
   { rule: "a job with a field it does not know", input: declarationManifest({ background: { jobs: [{ ...JOB, schedule: "hourly" }] } }), code: "plugin.declaration_invalid", message: "后台作业 follow 不认这些字段：schedule" },
@@ -615,53 +608,21 @@ for (const { rule, input, code, message } of SHAPE_RULES) {
   });
 }
 
+test("Manifest shape: omitting optional publisher parses cleanly (Decision 70)", () => {
+  const { publisher: _omitted, ...withoutPublisher } = declarationManifest();
+  assert.equal(parseFailure(withoutPublisher), null);
+});
+
 test("Manifest shape: a current Manifest with every optional block spelled out parses and comes back as the same value", () => {
   const input = declarationManifest({
     permissions: [...ARTIFACT_PERMISSIONS, { permission: "surface:browser", reason: "Show a site", origins: ["https://example.com", "http://localhost:3000"] }],
     artifacts: CONSUMES_INPUT, actions: [OUTPUT_PREVIEW], process_items: { produces: [], consumes: [] }, ports: portsOf(),
-    ui: { contributions: [], embedded_plugins: ["0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb"] },
+    ui: { contributions: [] },
   });
   assert.equal(manifestProblems(input), "");
   assert.deepEqual(parsePluginManifest(input), input);
 });
 
-// ---- (e) upgrade sources are ordered by SemVer precedence: the rule `comparePluginVersions` decides -----------------------
-
-const UPGRADE_NEEDS_EARLIER = "升级来源版本必须早于当前 Manifest 版本";
-const UPGRADE_BAD_SOURCE = "升级来源必须是不重复的精确 SemVer；每个来源只能声明为兼容或可迁移之一";
-const UPGRADES: ReadonlyArray<{ rule: string; version: string; compatibility: unknown; message: string | null }> = [
-  { rule: "an earlier release", version: "1.0.0", compatibility: { compatible_from_versions: ["0.9.0"] }, message: null },
-  { rule: "numeric parts compared as numbers", version: "1.0.0", compatibility: { compatible_from_versions: ["0.9.0", "0.10.0"], migratable_from_versions: ["0.2.0"] }, message: null },
-  { rule: "a core part past the safe integer range", version: "1.0.0", compatibility: { compatible_from_versions: ["0.0.99999999999999999999"] }, message: null },
-  { rule: "the next major above ten", version: "10.0.0", compatibility: { compatible_from_versions: ["9.0.0"] }, message: null },
-  { rule: "a prerelease before its release", version: "1.0.0", compatibility: { compatible_from_versions: ["1.0.0-rc.1"] }, message: null },
-  { rule: "the release as a source of its own prerelease", version: "1.0.0-rc.1", compatibility: { compatible_from_versions: ["1.0.0"] }, message: UPGRADE_NEEDS_EARLIER },
-  { rule: "prerelease identifiers compared as text", version: "1.0.0-rc.1", compatibility: { compatible_from_versions: ["1.0.0-beta.11"] }, message: null },
-  { rule: "prerelease identifiers that are numbers compared as numbers", version: "1.0.0-beta.10", compatibility: { compatible_from_versions: ["1.0.0-beta.2"] }, message: null },
-  { rule: "the larger number as a source", version: "1.0.0-beta.2", compatibility: { compatible_from_versions: ["1.0.0-beta.10"] }, message: UPGRADE_NEEDS_EARLIER },
-  { rule: "a numeric identifier before a text one", version: "1.0.0-alpha", compatibility: { compatible_from_versions: ["1.0.0-1"] }, message: null },
-  { rule: "the longer prerelease as a source", version: "1.0.0-beta", compatibility: { compatible_from_versions: ["1.0.0-beta.1"] }, message: UPGRADE_NEEDS_EARLIER },
-  { rule: "the shorter prerelease as a source", version: "1.0.0-beta.1", compatibility: { compatible_from_versions: ["1.0.0-beta"] }, message: null },
-  { rule: "build metadata ignored: the same release is not earlier", version: "1.0.0+build.2", compatibility: { compatible_from_versions: ["1.0.0"] }, message: UPGRADE_NEEDS_EARLIER },
-  { rule: "the later release", version: "1.0.0", compatibility: { compatible_from_versions: ["1.0.1"] }, message: UPGRADE_NEEDS_EARLIER },
-  { rule: "the same version, directly compatible", version: "1.0.0", compatibility: { compatible_from_versions: ["1.0.0"] }, message: null },
-  { rule: "the same version, to be migrated", version: "1.0.0", compatibility: { migratable_from_versions: ["1.0.0"] }, message: "同版本 Manifest 只能声明为直接兼容，不能声明为可迁移" },
-  { rule: "a source that is not an exact SemVer", version: "1.0.0", compatibility: { compatible_from_versions: ["0.9"] }, message: UPGRADE_BAD_SOURCE },
-  { rule: "a source that is not a string", version: "1.0.0", compatibility: { compatible_from_versions: [9] }, message: UPGRADE_BAD_SOURCE },
-  { rule: "a source listed twice", version: "1.0.0", compatibility: { compatible_from_versions: ["0.9.0", "0.9.0"] }, message: UPGRADE_BAD_SOURCE },
-  { rule: "a source both compatible and migratable", version: "1.0.0", compatibility: { compatible_from_versions: ["0.9.0"], migratable_from_versions: ["0.9.0"] }, message: UPGRADE_BAD_SOURCE },
-  { rule: "sources that are not a list", version: "1.0.0", compatibility: { compatible_from_versions: "0.9.0" }, message: "upgrade_compatibility.compatible_from_versions 必须为数组" },
-  { rule: "migratable sources that are not a list", version: "1.0.0", compatibility: { migratable_from_versions: {} }, message: "upgrade_compatibility.migratable_from_versions 必须为数组" },
-  { rule: "no source at all", version: "1.0.0", compatibility: {}, message: "upgrade_compatibility 至少要声明一个兼容或可迁移来源版本" },
-  { rule: "the declaration is not an object", version: "1.0.0", compatibility: "0.9.0", message: "upgrade_compatibility 必须为对象" },
-];
-
-for (const { rule, version, compatibility, message } of UPGRADES) {
-  test(`upgrade compatibility: ${rule}`, () => {
-    const failure = parseFailure(declarationManifest({ version, upgrade_compatibility: compatibility }));
-    assert.deepEqual(failure, message === null ? null : { code: "plugin.manifest_invalid", message });
-  });
-}
 
 test("every bundled Manifest passes the same contract a new plugin must meet, including declared action permissions", () => {
   const failures = BUILTIN_PLUGIN_CATALOG.flatMap(entry => {
@@ -673,13 +634,4 @@ test("every bundled Manifest passes the same contract a new plugin must meet, in
     }
   });
   assert.deepEqual(failures, []);
-});
-
-// REL-03: also check the runtime catalog, independently of the source-level release check.
-test("every Manifest in the built-in catalog has the product version", () => {
-  const product = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
-  assert.ok(BUILTIN_PLUGIN_CATALOG.length > 0);
-  for (const entry of BUILTIN_PLUGIN_CATALOG) {
-    assert.equal(entry.manifest.version, product.version, entry.manifest.plugin_uuid);
-  }
 });

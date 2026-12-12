@@ -9,16 +9,24 @@
  */
 
 import { spawn } from "node:child_process";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { renameSync } from "node:fs";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import type { FindProgram } from "./readiness.js";
+import { CheckCauseError, checkCauseOf } from "./check-cause.js";
 
 /** Where a language server comes from when it is not installed: an npm package at an exact version, and the bin it ships. */
 export interface ToolInstallSpec {
   readonly package: string;
   readonly version: string;
   readonly bin: string;
+}
+
+interface InstallInput extends Pick<ToolInstallSpec, "package" | "version"> {
+  readonly registry: string;
+  readonly destination: string;
+  readonly signal: AbortSignal;
 }
 
 export interface ToolFetcherOptions {
@@ -32,16 +40,16 @@ export interface ToolFetcherOptions {
   readonly allow: () => boolean | Promise<boolean>;
   readonly registry?: string;
   /** The install itself, injected so the decision, caching and cleanup can be tested without a network. */
-  readonly install?: (input: { readonly package: string; readonly version: string; readonly registry: string; readonly destination: string }) => Promise<void>;
-  /** A download is bounded: a hung registry is a failure with a retry, not a wedged round. */
-  readonly timeoutMs?: number;
+  readonly install?: (input: InstallInput) => Promise<void>;
+  readonly signal?: AbortSignal;
+  /** The authorized install has started. A tool invocation can now collect its result after dispatch. */
+  readonly onInstallStarted?: () => void;
   /** Finds `npm` for the default install; the Host's `resolveLocalExecutable`. */
   readonly findProgram: FindProgram;
 }
 
 // 生产配置必须显式 registry；这个默认值只给直接调用/测试。
 const DEFAULT_REGISTRY = "https://registry.npmjs.org";
-const DEFAULT_TIMEOUT_MS = 120_000;
 /** One path piece under the tools root: scoped package names and build versions must survive the trip. */
 const SAFE_NAME = /^[a-z0-9@+][a-z0-9@+._-]*$/i;
 const PACKAGE_NAME = /^(@[a-z0-9._-]+\/)?[a-z0-9._-]+$/iu;
@@ -53,7 +61,20 @@ export interface ResolvedTool {
   readonly source: "installed" | "downloaded";
 }
 
-const inFlight = new Map<string, Promise<ResolvedTool>>();
+/** Resolves when a shared install has been dispatched to the package manager. */
+export function installStartNotice() {
+  let notify!: () => void;
+  const started = new Promise<void>(resolve => { notify = resolve; });
+  return { started, notify };
+}
+
+interface Download {
+  readonly controller: AbortController;
+  readonly started: Promise<void>;
+  readonly result: Promise<ResolvedTool>;
+  callers: number;
+}
+const inFlight = new Map<string, Download>();
 
 function directoryFor(options: ToolFetcherOptions, spec: ToolInstallSpec): string {
   if (!PACKAGE_NAME.test(spec.package) || !EXACT_VERSION.test(spec.version) || !SAFE_NAME.test(spec.bin)
@@ -89,34 +110,66 @@ export async function installedTool(spec: ToolInstallSpec, options: Pick<ToolFet
  */
 export async function ensureTool(spec: ToolInstallSpec, options: ToolFetcherOptions): Promise<ResolvedTool> {
   const directory = directoryFor(options, spec);
-  if (await installedAlready(directory, spec, options)) return { command: binPath(directory, spec.bin), source: "installed" };
-  const key = `${directory}\u0000${spec.bin}\u0000${options.registry ?? DEFAULT_REGISTRY}`;
-  const held = inFlight.get(key);
-  if (held !== undefined) return held;
-  const work = download(spec, options, directory).finally(() => inFlight.delete(key));
-  inFlight.set(key, work);
-  return work;
+  const signal = options.signal;
+  signal?.throwIfAborted();
+  const installed = await installedAlready(directory, spec, options);
+  signal?.throwIfAborted();
+  if (installed) return { command: binPath(directory, spec.bin), source: "installed" };
+  if (!(await options.allow())) {
+    throw new CheckCauseError("missing", `no ${spec.package} is installed and downloads are off; allow them in language-servers.json to fetch ${spec.package}@${spec.version}`);
+  }
+  signal?.throwIfAborted();
+  const key = JSON.stringify([directory, spec.bin, options.registry ?? DEFAULT_REGISTRY]);
+  let work = inFlight.get(key);
+  if (!work || work.controller.signal.aborted) {
+    const controller = new AbortController();
+    const { started, notify } = installStartNotice();
+    const result = download(spec, options, directory, controller.signal, notify).finally(() => {
+      if (inFlight.get(key)?.controller === controller) inFlight.delete(key);
+    });
+    work = { controller, started, result, callers: 0 };
+    inFlight.set(key, work);
+  }
+  const shared = work;
+  shared.callers++;
+  return new Promise<ResolvedTool>((resolve, reject) => {
+    if (options.onInstallStarted) void shared.started.then(options.onInstallStarted).catch(reject);
+    const cancel = () => {
+      if (--shared.callers === 0) shared.controller.abort(signal!.reason);
+      else reject(signal!.reason);
+    };
+    signal?.addEventListener("abort", cancel, { once: true });
+    shared.result.then(value => signal?.aborted ? reject(signal.reason) : resolve(value), reject).finally(() => {
+      signal?.removeEventListener("abort", cancel);
+    });
+  });
 }
 
-async function download(spec: ToolInstallSpec, options: ToolFetcherOptions, directory: string): Promise<ResolvedTool> {
-  if (!(await options.allow())) {
-    throw new Error(`no ${spec.package} is installed and downloads are off; allow them in language-servers.json to fetch ${spec.package}@${spec.version}`);
-  }
+async function download(spec: ToolInstallSpec, options: ToolFetcherOptions, directory: string, signal: AbortSignal, started: () => void): Promise<ResolvedTool> {
   const registry = options.registry ?? DEFAULT_REGISTRY;
   const temporary = `${directory}.tmp-${process.pid}-${Math.random().toString(36).slice(2, 10)}`;
   try {
     await mkdir(path.dirname(directory), { recursive: true });
     await rm(temporary, { recursive: true, force: true });
     await mkdir(temporary, { recursive: true });
-    await (options.install ?? ((input) => npmInstall(input, options.findProgram, options.timeoutMs)))({ package: spec.package, version: spec.version, registry, destination: temporary });
+    signal.throwIfAborted();
+    const install = options.install ?? (input => npmInstall(input, options.findProgram));
+    const installation = install({ package: spec.package, version: spec.version, registry, destination: temporary, signal });
+    started();
+    await installation;
+    signal.throwIfAborted();
     // The marker is written **last**, so a directory that has one is complete; anything else is rebuilt.
     await writeFile(path.join(temporary, "installed.json"), JSON.stringify({ package: spec.package, version: spec.version, bin: spec.bin, registry }) + "\n", "utf8");
+    signal.throwIfAborted();
     await rm(directory, { recursive: true, force: true });
-    await rename(temporary, directory);
+    signal.throwIfAborted();
+    renameSync(temporary, directory);
     return { command: binPath(directory, spec.bin), source: "downloaded" };
   } catch (error) {
     await rm(temporary, { recursive: true, force: true }).catch(() => undefined);
-    throw new Error(`could not install ${spec.package}@${spec.version}: ${(error as Error).message}; remove ${directory} and retry`);
+    signal.throwIfAborted();
+    // The cause stays the one it was thrown with (no npm here is `missing`); any other install failure is `failed`.
+    throw new CheckCauseError(checkCauseOf(error), `could not install ${spec.package}@${spec.version}: ${(error as Error).message}; remove ${directory} and retry`);
   }
 }
 
@@ -124,21 +177,24 @@ async function download(spec: ToolInstallSpec, options: ToolFetcherOptions, dire
  * `npm install` into the isolated directory only: **no scripts**, no audit, no fund, exact version, explicit registry.
  * The Host's own variables never reach the package manager either (`hostChildEnvironment`, S-103).
  */
-async function npmInstall(input: { readonly package: string; readonly version: string; readonly registry: string; readonly destination: string }, findProgram: FindProgram, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<void> {
+async function npmInstall(input: InstallInput, findProgram: FindProgram): Promise<void> {
   const npm = findProgram("npm");
-  if (npm === null) throw new Error("npm is not on this machine");
+  if (npm === null) throw new CheckCauseError("missing", "npm is not on this machine");
   const env = hostChildEnvironment(process.env);
+  input.signal.throwIfAborted();
   await new Promise<void>((resolve, reject) => {
     const child = spawn(npm, ["install", "--prefix", input.destination, "--no-save", "--ignore-scripts", "--no-audit", "--no-fund",
       "--registry", input.registry, `${input.package}@${input.version}`], {
       cwd: input.destination, stdio: ["ignore", "ignore", "pipe"], env, shell: false,
     });
     let stderr = "";
-    const timer = setTimeout(() => { child.kill("SIGKILL"); reject(new Error("the download did not finish in time")); }, timeoutMs);
+    const stop = () => { child.kill("SIGKILL"); };
+    input.signal.addEventListener("abort", stop, { once: true });
     child.stderr.on("data", (chunk: Buffer) => { stderr = (stderr + chunk.toString("utf8")).slice(-2_000); });
-    child.on("error", (error) => { clearTimeout(timer); reject(error); });
-    child.on("exit", (code) => {
-      clearTimeout(timer);
+    child.once("error", reject);
+    child.once("close", (code) => {
+      input.signal.removeEventListener("abort", stop);
+      if (input.signal.aborted) { reject(input.signal.reason); return; }
       if (code === 0) resolve(); else reject(new Error(`npm install exited ${String(code)}${stderr ? `: ${stderr.trim().split("\n").at(-1)}` : ""}`));
     });
   });

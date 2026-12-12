@@ -2,7 +2,7 @@
 
 文件入库与提取任务沿原 Action 传递 signal/beforeEffect；PDF 预览、文字层和 OCR 由 Host 注入公共材料口。所有选中材料逐项提取并保留不完整提示，取消/撤权/副本变化不保存迟到结果或失败成果。视觉布局不变。
 
-把 DropAgent 的材料 / 结果 / 剪贴板工作台挂进 Molis 目录与主工作面，视觉与交互跟 DropAgent。
+置物架将材料、结果和剪贴板接入 Molis 的目录与工作面。交互关系和通用视觉见[设计指南](../../docs/design/DESIGN.md#surfaces)。
 
 内置 Manifest 跟随产品 0.1.0，`copies` 集合同步明确选中的材料、结果和终态任务。`shelfSyncDocument` 复用 Module 的当前 v1 目录与原子文件端口，不自行联网或另建业务库；设置和剪贴板仍只在设备。实际 Home 动作与共同 Host 目录接线、临时 Rust/D1/R2 往返见 `tests/security-invariants-shelf-sync.test.ts` 与 `apps/sync-worker/shelf.test.mjs`。这些是隔离验证，不代表公网部署或真实双设备验收。
 
@@ -21,9 +21,9 @@
 | [src/ui.ts](src/surface/ui.ts) | 目录与工作面 HTML |
 | [src/styles.ts](src/surface/styles.ts) | DropAgent 表面样式 |
 | [src/browser/](src/surface/browser) | 页面的客户端（TypeScript，`tsconfig.browser.json` 检查，esbuild 从 `factory.ts` 打成 `dist/shelf-client.js`）：选择、多选、动作栏（`bar.ts`）、确认（`confirm.ts`）、运行（`run.ts`）、与打开的项目交换（`result.ts`）；页面状态在一个 `ShelfPage` 对象里（`types.ts`），请求只经 `molisWorkRequest`（`request.ts`） |
-| [src/browser/settings/](src/surface/browser/settings) | 设置页的客户端，打成 `dist/shelf-settings-client.js`，由 [src/settings-client.ts](src/surface/settings-client.ts) 在前面放热键表和路由后交给设置页 |
+| [src/browser/settings/](src/surface/browser/settings) | 设置页的客户端，打成 `dist/shelf-settings-client.js`，由 [src/client.ts](src/surface/client.ts) 读出后交给设置页 |
 | [src/client.ts](src/surface/client.ts) | 读 `dist/shelf-client.js`，交给工作台的工厂 `SHELF_CLIENT_FACTORY_SCRIPT` |
-| [locales/zh.json](locales/zh.json)、[locales/en.json](locales/en.json) | 页面文字的稳定键（中英文），`tests/shelf-client-bundle.test.ts`（RAC-164 至 RAC-166）钉住 |
+| [locales/zh.json](locales/zh.json)、[locales/en.json](locales/en.json)、[locales/ja.json](locales/ja.json) | 页面文字的稳定键（中/英/日三语），`tests/plugin-client-bundles.test.ts` 钉住 |
 | [src/routes.ts](src/surface/routes.ts) | HTTP 路由表 |
 | [src/settings-ui.ts](src/surface/settings-ui.ts) | 六段用途堆叠的设置页 |
 
@@ -54,13 +54,14 @@ pnpm test:run tests/shelf-plugin.test.ts tests/shelf-project-knowledge-http.test
 - 不变量：
   - 架子的文件声明是 `SHELF_OWNER_FILES`（`catalog.json`、`files/`、`jobs/`，插件包导出）。Home 动作和项目里的动作（存到项目资料、接收项目成果）都由 Shelf 的 Runtime 实例提供（`src/registration.ts` 的 `runtime`，文件声明在 `src/manifest.ts` 的 `owner_files`，`src/home-plugin.ts`），文件走平台的 `services.ownerFiles`；Host 不再按这份声明装配自己的文件客户端（Shelf S4 删了 `shelf-actions.ts`，PG-026-S1），演示数据的示例由常驻宿主调 Shelf 的 `shelf.sample.seed` 放回（`apps/local-host/src/demo-plugin-seed.ts` 的 `seedDemoHomeSamples`，Shelf 没装上、没在跑或没授权就不动，演示照常做好）；动作端口里改架子的方法返回 `T | Promise<T>`，处理器都 `await`。
   - 文件夹放入整个不超过 32 MB（各文件之和；Store、桌面壳 `shelf_http.rs` 与面板三处同一个数，超了整个拒绝并说「拆成几个小一点的文件夹」，Shelf S3 起由 64 MB 改小；文件夹路由的请求体上限 45 MB，留给 base64 的膨胀）。
-  - `shelf.items.admit@1` 和 `shelf.items.admit-folder@1` 接收文件字节。仅本机界面可经 `shelf.items.original` 和 `materials:original` 登记原件，平台的 `materials.claimOriginal` 保管路径，Shelf 只记哈希并提示原件变动（D3）。`shelf.items.capture` 与 `shelf.clipboard.material` 都声明 `materials:fetch` 和 `materials:fetch_local`。`admit@1` 使用 `shelf:write` 与 `materials:read`（D8）。
+  - `shelf.items.admit` 和 `shelf.items.admit-folder` 接收文件字节。仅本机界面可经 `shelf.items.original` 和 `materials:original` 登记原件，平台的 `materials.claimOriginal` 保管路径，Shelf 只记哈希并提示原件变动（D3）。`shelf.items.capture` 与 `shelf.clipboard.material` 都声明 `materials:fetch` 和 `materials:fetch_local`。`shelf.items.admit` 使用 `shelf:write` 与 `materials:read`（D8）。
+  - `shelf.subject.read` 是 `shelf_item` 的默认读取动作。只授予 `shelf:read` 的 MCP 客户端也能分页读取文字副本，遇到文档时会收到使用 `shelf.documents.read` 的提示。后者需要 `shelf:read` 和 `materials:read`，通过 `services.materials.extract` 读取文档副本。两者都在 Home 并发执行，向用户、工作流、Agent 和 MCP 返回相同格式的正文页，无模型费用。
   - 预览：PDF 与 PNG、JPEG、WebP、GIF 由工作台的 `host.loadMedia` 取插件路由 `shelf.file` 的字节显示（PDF 先核对文件头）；其他格式显示抽取出的文字，加「下载这份文件」和（桌面壳里）「用系统打开」。
   - 不依赖 Goals 或 Artifacts 实现；交给项目的文字材料是过程项，由 Host 注入的公开端口写入，未绑项目时不能发布。
   - 个人架子的编辑、隐藏或移除不改项目里的旧版本。
-  - 首次打开时架子里放着一份「试用示例.pdf」，是有意的首次使用引导，不是演示数据：只在架子从未放过任何材料时，由 Home 实例在自己的 `start` 里（`createHomeShelfPlugin`，`files.write(initializeShelfFiles)`，动作之外凭安装现行授权）放一次，读快照不写（`seeded_sample`；删掉以后重启实例、重新授权也不放回；放入任何材料或示例本身之后，用户删除、隐藏都不会自动放回，设置里的「使用指南」可由用户主动再放一份），写在用户 Home 的个人架子里，不进任何项目库，不读不写用户的内容。它让「提取文字、拖走结果」在没有 Agent、没有授权、没有网络时也能走完一遍（[Shelf 插件需求](../../specs/archive/shelf-plugin/spec.md)「动作与引导」）。保留是 W2-18 决定 12（2026-10-09）：不改成空状态按钮，不删除。
+  - 首次打开时架子里放着一份「试用示例.pdf」，是有意的首次使用引导，不是演示数据：只在架子从未放过任何材料时，由平台部件实例在自己的 `start` 里（`createShelfPart`，`files.write(initializeShelfFiles)`，动作之外凭固定平台身份）放一次，读快照不写（`seeded_sample`；删掉以后重启实例、重新授权也不放回；放入任何材料或示例本身之后，用户删除、隐藏都不会自动放回，设置里的「使用指南」可由用户主动再放一份），写在用户 Home 的个人架子里，不进任何项目库，不读不写用户的内容。它让「提取文字、拖走结果」在没有 Agent、没有授权、没有网络时也能走完一遍（[Shelf 插件需求](../../specs/archive/shelf-plugin/spec.md)「动作与引导」）。保留是 W2-18 决定 12（2026-10-09）：不改成空状态按钮，不删除。
   - 提交时 Shelf 重读原对象并核对预览指纹，浏览器不能提交替代正文。
-  - 项目成果：Shelf 自己列（`services.artifacts.listConsumable()`）、自己读（`services.artifacts.read`），读的是调用方项目里产出方标了 `copy_out` 的类型，且只是标记方自己产出的那几份（宿主 `copyOutTypes()`，每次调用重读，产出方停用后就不再给）。正文向产出方要：经 `services.actions.dependencies` 发现它声明的成果文档角色或预览角色（Audit #10，Shelf 的 `capabilities.consumes` 为空，不钉任何插件的动作 id；Coding 的定义在 `@molis-ai/molis-work-plugin-coding/contract`，Shelf 不导入 Coding），一次列表只发现一次。Shelf 核对答复的四个字段（`result-document.ts` 的 `checkedDocument`），副本正文就是产出方给的原文，Shelf 不另加标题与免责说明（第 113 批，BM-59..67）；来源记在条目的 `artifact_source` 里、在副本旁显示，指纹由 Shelf 算（`shelfCopyOf`），宿主不拼。产出方没有正文角色就是 `shelf.unavailable`。
+  - 项目成果：Shelf 自己列（`services.artifacts.listConsumable()`）、自己读（`services.artifacts.read`），读的是调用方项目里产出方标了 `copy_out` 的类型，且只是标记方自己产出的那几份（宿主 `copyOutTypes()`，每次调用重读，产出方停用后就不再给）。正文向产出方要：经 `services.actions.dependencies` 发现它声明的成果文档角色或预览角色（Audit #10，Shelf 不钉任何插件的动作 id；Coding 的定义在 `@molis-ai/molis-work-plugin-coding/contract`，Shelf 不导入 Coding），一次列表只发现一次。Shelf 核对答复的四个字段（`result-document.ts` 的 `checkedDocument`），副本正文就是产出方给的原文，Shelf 不另加标题与免责说明（第 113 批，BM-59..67）；来源记在条目的 `artifact_source` 里、在副本旁显示，指纹由 Shelf 算（`shelfCopyOf`），宿主不拼。产出方没有正文角色就是 `shelf.unavailable`。
   - 旧确认不能覆盖后来的选择；跨项目、已归档或非自身的材料不能设为输出。
   - URL 入库和剪贴板转材料必须将 Action signal / beforeEffect 传到 Module；抓取后复查再保存，源剪贴板已删除时不能生成迟到材料。
   - 本人直接抓取网页时，HTTP 回环页面经 `materials.readLocalPage` 读取（S-44），其他地址交给 `materials.readSource`。局域网地址、HTTPS 回环地址和宿主自己的端口只保留链接（PG-026-S2-2）。工作台粘贴入口经 `materials.readSource` 核对本次提交的确切 URL，可读取内网或本机文档并返回网站的 HTTP 状态（D-19）。代理配置导致无法读取时，界面显示修改代理的方法。
@@ -84,4 +85,4 @@ Shelf 和结果面板使用 Host 注入的 UI 生命周期。卸载释放全局�
 
 这些客户端边界的回归在 `tests/shelf-client-boundaries.e2e.test.ts`，正式搜索与剪贴板隐私断言在 `tests/system-search-host.test.ts`；依次用 `node scripts/run-tests.mjs` 运行相应文件，浏览器批次需排时段。
 
-文字编辑为 `shelf.items.edit@1`，强制携带 `items.read@1` 的 `content_hash` 作为 `expected_content_hash`；对应 MCP 名为 shelf.items.edit__v1，不保留旧名。网页编辑从同一次原文件响应的 ETag 取得完整字节指纹，并只在成功保存后更新；冲突保留输入，不重读新指纹强行覆盖。文件读取和项目材料预览的现有合同不变。
+文字编辑为 `shelf.items.edit`，对应 MCP 名为 `molis_work_v1_action_shelf.items.edit`（无版本后缀）。`expected_content_hash` 为可选观察信息，单人本机编辑按最新状态直接保存并保留旧版本不可变文件；存储/云同步多端真并发仍受 `S-139` / `C-12` 原子 `compareAndSet` 保护。文件读取和项目材料预览的现有合同不变。

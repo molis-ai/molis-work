@@ -1,12 +1,15 @@
+import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { createConversationBoards } from "@molis-ai/molis-work-service-agent-host/testing";
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const response = (text: string, tool?: { name: string; input: unknown }) => {
   const events: string[] = [], emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
@@ -21,7 +24,7 @@ type Body = { system: unknown; messages: Array<{ role: string; content: string |
 const bodyOf = (init: RequestInit): Body => JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
 const opening = (message: Body["messages"][number]) => typeof message.content === "string" ? message.content : message.content.map(block => block.text ?? block.content ?? "").join("");
 const versionIn = (messages: string) => Number([...messages.matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1)?.[1] ?? 1);
-const placeIn = (system: string) => ({ board: system.match(/本轮确认计划在本对话的任务板 (\S+) 上/)![1]!, prefix: system.match(/格 (plan-\d+)\./)![1]! });
+const placeIn = (system: string) => ({ board: system.match(/Confirmed plan on conversation board (\S+):/)![1]!, prefix: system.match(/cells (plan-\d+)\./)![1]! });
 /** The latest tool result the round was given. */
 const lastResult = (body: Pick<Body, "messages">) => JSON.stringify([...body.messages].reverse().find(message => Array.isArray(message.content) && message.content.some(block => block.type === "tool_result")) ?? "");
 const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -29,11 +32,13 @@ const until = async (what: string, check: () => boolean, ms = 20_000) => {
   for (const deadline = Date.now() + ms; !check();) { if (Date.now() > deadline) throw new Error(`timed out: ${what}`); await new Promise(resolve => setTimeout(resolve, 20)); }
 };
 
-const plan = (title: string, file: string) => ({ source: { artifact_id: `plan-${file}`, version: 1 }, title, steps: [
+const plan = (title: string, file: string) => ({ source: { version_uuid: randomUUID() }, title, steps: [
   { id: "step-1", title: `改 ${file}`, acceptance: `${file} 的测试通过` },
   { id: "step-2", title: `给 ${file} 补用例`, acceptance: "新用例通过" },
 ] });
-const materialOf = (one: ReturnType<typeof plan>) => ({ material_id: "plan", source_artifact_id: one.source.artifact_id, source_version: 1, title: one.title, text: JSON.stringify(one) });
+/** A session title well past any list's width, emoji included: it is kept whole. */
+const titleOf = (task: string) => `${task.slice(0, 3)} ${"标题🟢".repeat(1_000)}`;
+const materialOf = (one: ReturnType<typeof plan>) => ({ material_id: "plan", source_version_uuid: one.source.version_uuid, title: one.title, text: JSON.stringify(one) });
 
 // PA-03 (specs/prologue-adoption §4.6.10): each conversation of a project works its confirmed plan on its own board (one
 // board per conversation, the user's 12-01 decision; the project's board carries only what goes between conversations).
@@ -89,8 +94,8 @@ test("PA-03: two conversations report at once on their own boards and both land;
   });
   const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
   const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
-  const queue = new AgentReviewQueue();
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "cc7d3161-a175-4231-9069-2fd086f80b27", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "cc7d3161-a175-4231-9069-2fd086f80b27", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   const host = new AgentHost({ reviews: queue }); host.register(adapter);
   const ended = async (ref: { session_id: string; run_id: string }) => {
@@ -105,10 +110,18 @@ test("PA-03: two conversations report at once on their own boards and both land;
     const one = await adapter.createSession({ ...owner, directory, title: "一号" }), two = await adapter.createSession({ ...owner, directory, title: "二号" });
     const out = await adapter.createSession({ ...owner, project_id: "other", directory, title: "隔壁" });
     ids = { ONE: one.session_id, TWO: two.session_id, OUT: out.session_id };
-    const start = (session: typeof one, task: string, file?: string) => host.start("prologue", { ...owner, ...(session === out ? { project_id: "other" } : {}), session, directory, role_id: "builder", task,
-      session_title: task.slice(0, 3), ...(file ? { execution_plan: plan(task, file), text_materials: [materialOf(plan(task, file))] } : {}) } as never, authority);
+    const start = (session: typeof one, task: string, file?: string) => {
+      const execution_plan = file ? plan(task, file) : undefined;
+      return host.start("prologue", { ...owner, ...(session === out ? { project_id: "other" } : {}), session, directory, role_id: "builder", task,
+        session_title: titleOf(task), ...(execution_plan ? { execution_plan, text_materials: [materialOf(execution_plan)] } : {}) } as never, authority);
+    };
     const [oneRound, twoRound] = await Promise.all([start(one, "ONE_TASK 改 a.ts", "a.ts"), start(two, "TWO_TASK 改 b.ts", "b.ts")]);
     await until("both reported", () => reported === 2);
+    // The conversations are listed on the project's board under the session titles they were started with, whole.
+    const listed = (await adapter.projectBoard!.read("b")).items;
+    for (const [round, task] of [[oneRound, "ONE_TASK 改 a.ts"], [twoRound, "TWO_TASK 改 b.ts"]] as const) {
+      assert.equal(listed.find(item => item.session_id === round.ref.session_id)?.title, titleOf(task));
+    }
     // A board for each conversation; both read before either reported, and both reports landed, each moving its own board on.
     assert.notEqual(place.ONE!.board, place.TWO!.board);
     for (const who of ["ONE", "TWO"]) assert.doesNotMatch(seen[who]![3]!, /TASKBOARD_|TOOL_DENIED|blocked/, `${who}'s report landed`);
@@ -141,4 +154,47 @@ test("PA-03: two conversations report at once on their own boards and both land;
     assert.deepEqual((await adapter.read(oneRound.ref)).step_board, oneDone.step_board, "the other project changed nothing");
     assert.deepEqual(await adapter.messages!.read("b", one.session_id), []);
   } finally { releaseReads(); releaseAmended(); await adapter.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+/** A runtime whose task boards live in memory: enough for the Host's project board and a conversation's own. */
+function memoryBoards() {
+  type Cell = { id: string; title: string; state: string; reports: Array<{ note: string; atMs: number }>; generation: number; attempts: unknown[] };
+  const held = new Map<string, { version: number; nodes: Cell[] }>();
+  const board = (id: string) => held.get(id)!;
+  const runtime = { boards: {
+    open: async ({ key }: { key: string }) => { if (!held.has(key)) held.set(key, { version: 1, nodes: [] }); return { ref: { kind: "task-board", id: key, revision: 1 } }; },
+    get: (ref: { id: string }) => ({ ref, ...board(ref.id) }),
+    add: async ({ ref, nodes }: { ref: { id: string }; nodes: Array<{ id: string; title: string }> }) => {
+      board(ref.id).nodes.push(...nodes.map(node => ({ ...node, state: "ready", reports: [], generation: 1, attempts: [] }))); board(ref.id).version++;
+    },
+    report: async ({ ref, nodeId, note, atMs, to }: { ref: { id: string }; nodeId: string; note: string; atMs: number; to?: string }) => {
+      const cell = board(ref.id).nodes.find(node => node.id === nodeId)!; cell.reports.push({ note, atMs }); if (to) cell.state = to; board(ref.id).version++;
+    },
+    transition: async ({ ref, nodeId, to }: { ref: { id: string }; nodeId: string; to: string }) => { board(ref.id).nodes.find(node => node.id === nodeId)!.state = to; board(ref.id).version++; },
+  } };
+  return { runtime, board };
+}
+
+// Decision 91: the project's list of conversations carries each one's title and latest request as the person gave them, and a
+// round queued behind another conversation names it whole.
+test("the project board keeps a conversation's title and request whole, however long, and a queued round names the conversation it waits for whole", async () => {
+  const { runtime, board } = memoryBoards();
+  const saved: Array<Record<string, { task: string; title?: string }>> = [];
+  const store = { load: async () => ({}), save: async (_project: string, scopes: Record<string, { task: string; title?: string }>) => { saved.push(structuredClone(scopes)); } };
+  const index = { read: async (id: string) => ({ ref: { kind: "session", id, revision: 1 }, owner: { project_id: "p", actor_id: "user" }, title: "对话" }) };
+  const boards = createConversationBoards(runtime as never, index as never, store as never, () => true);
+  const title = "周报整理🟢\n" + "第二行标题 ".repeat(12_000);
+  const task = "请把下面这些都做完：\n" + Array.from({ length: 6_000 }, (_, i) => `${i}. 处理 🙂 第 ${i} 条\n`).join("").padEnd(60_000, "🟢");
+  await boards.project.begin("a", { run_id: "run-a", title, task, directory: "/w", paths: [] }, () => undefined);
+  const listed = (await boards.project.read("p")).items.find(item => item.session_id === "a")!;
+  assert.equal(listed.title, title);
+  assert.equal(listed.doing, task);
+  assert.equal(board("molis-project:p").nodes.find(node => node.id === "molis-conversation:a")!.title, title, "its cell on the project board is named by the whole title");
+
+  const later = `${task}\n再补一句`;
+  await boards.project.queueCell("b", { after: "a", task: later, directory: "/w", paths: [], person: "user" });
+  assert.equal(saved.at(-1)!.b!.task, later, "the queued round's request is kept whole");
+  const queued = board("molis-conversation:b").nodes.find(node => node.id.startsWith("queue-"))!;
+  assert.ok(queued.title.includes(title) && queued.reports.at(-1)!.note.includes(title), "the conversation it waits for is named whole");
+  assert.equal((await boards.project.read("p")).items.find(item => item.session_id === "b")!.doing, later);
 });

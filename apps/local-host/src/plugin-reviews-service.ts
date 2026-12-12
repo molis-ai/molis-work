@@ -2,7 +2,7 @@ import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { permissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, permissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
 import {
   PLUGIN_REVIEW_PERMISSION_PREFIX,
   type PluginReviewDocument, type PluginReviewExecution, type PluginReviewField, type PluginReviewHandlers, type PluginReviewKindDeclaration, type PluginReviewOutcome,
@@ -10,7 +10,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { PluginVcsSourceRun, PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import type { OwnedTextRef, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { directoryInputOnly, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
+import { directoryReadOnly, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import { isTerminalAgentPhase, type AgentPluginOperation, type AgentPluginReviewDocument, type AgentReviewReceipt, type AgentReviewRequest, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import {
   assertPluginReviewHeld, pluginOperationOf, reviewProposalVersion,
@@ -19,6 +19,9 @@ import {
 import { assertCapturedPluginActionCurrent, assertPluginReadCurrent, currentPluginInvocation, inPluginInstance, pluginCallSignal, pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
 import { ownedTextRef, pluginTextOwner, type TextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { reviewAuthority } from "./plugin-callers.js";
+import { activePermissionService } from "./permission-host.js";
+import { derivedDirectory } from "./plugin-vcs-files.js";
+import { DERIVED_NAME } from "./plugin-vcs-arguments.js";
 import { holdFolders } from "./folder-busy.js";
 import { vcsErrors } from "./plugin-vcs-errors.js";
 
@@ -35,9 +38,11 @@ export interface PluginReviewsHostPorts {
   runtime(): Promise<PluginReviewSourceRuntime | undefined>;
   /** The project's folders from the directory library, verified. */
   workspaces(projectId: string): Promise<readonly ProjectWorkspaceRef[]>;
-  /** The project's output folder: the only one a writing kind runs in (SSC-15). */
-  output(projectId: string): Promise<ProjectWorkspaceRef | null>;
-  /** Whether a folder is on disk; a default output not made yet is not, and nothing makes it here. Absent, every folder is. */
+  /** The project's default working directory: whose worktrees a finished run's source comes from. */
+  defaultDirectory(projectId: string): Promise<ProjectWorkspaceRef | null>;
+  /** The project's read-write folders, read now: the only ones a writing kind runs in (batch 113 D-10, SSC-15). */
+  writable(projectId: string): Promise<readonly string[]>;
+  /** Whether a folder is on disk; a default location not made yet is not, and nothing makes it here. Absent, every folder is. */
   made?(projectId: string, workspaceId: string): Promise<boolean>;
 }
 
@@ -62,6 +67,7 @@ export interface PluginReviewVcsExecution {
     /** The paths a `file-changes` document names; empty for an `operation`. */
     readonly paths: readonly string[];
     readonly document: PluginReviewDocument;
+    readonly remove_derived?: { readonly name: string; readonly discard_changes: boolean };
   };
   /** The frozen place of the `source_run`, resolved and checked by the platform right before this execution. */
   readonly source_run?: PluginVcsSourceRun & { readonly directory: string };
@@ -88,7 +94,6 @@ export interface PluginReviewsServiceOptions {
 }
 
 const OPERATION_ID = /^[a-zA-Z0-9-]{8,80}$/;
-const FILE_LIMIT = 500, DOCUMENT_BYTES = 8 * 1024 * 1024, FIELD_LIMIT = 64, VALUE_LIMIT = 20_000;
 const invalid = (message: string) => new ActionError("actions.input_invalid", message);
 const plain = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === "object" && !Array.isArray(value));
 
@@ -139,32 +144,70 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
       if (typeof request.operation_id !== "string" || !OPERATION_ID.test(request.operation_id)) throw invalid("操作标识要是 8 到 80 位的字母、数字或连字符");
       if (typeof request.workspace_id !== "string" || !request.workspace_id) throw invalid("要写明操作所在的目录");
       if (typeof request.proposal_fingerprint !== "string" || !request.proposal_fingerprint || request.proposal_fingerprint.length > 512) throw invalid("要写明提案指纹");
-      const document = boundDocument(request.document, declaration, pluginTextOwner(manifest));
+      let document = boundDocument(request.document, declaration, pluginTextOwner(manifest));
       if (request.quiet_directories !== undefined && (!Array.isArray(request.quiet_directories) || request.quiet_directories.length > 16
         || request.quiet_directories.some(id => typeof id !== "string" || !id))) throw invalid("quiet_directories 要是目录标识的列表");
+      if (request.quiet_derived !== undefined && (!Array.isArray(request.quiet_derived) || request.quiet_derived.length > 16
+        || request.quiet_derived.some(name => typeof name !== "string" || !DERIVED_NAME.test(name)))) throw invalid("quiet_derived 必须是本安装的派生目录名");
+      const quietDerived = [...(request.quiet_derived ?? [])];
+      if (quietDerived.length && !declaration.writes_workspace) throw invalid("派生目录保护只用于写操作审查");
+      const removal = request.remove_derived === undefined ? undefined : structuredClone(request.remove_derived);
+      if (removal && (!plain(removal) || typeof removal.name !== "string" || !declaration.writes_workspace || document.kind !== "operation"
+        || typeof removal.discard_changes !== "boolean" || !DERIVED_NAME.test(removal.name) || quietDerived.length !== 1 || quietDerived[0] !== removal.name)) throw invalid("移除必须绑定本次审查保护的工作树及丢弃修改确认");
       const sourceRun = request.source_run === undefined ? undefined : sourceRunOf(request.source_run);
       const place = async () => {
         const where = await resolvePlace(ports(), projectId, request.workspace_id, declaration.writes_workspace, request.quiet_directories ?? []);
+        for (const name of quietDerived) where.quiet.push(await derivedDirectory(where.workspace.canonical_path, context.install_id, name));
+        if (quietDerived.length) {
+          const runtime = await ports().runtime();
+          if (!runtime) throw new ActionError("actions.connection_required", "运行时尚未接通，不能核对目录使用状态");
+          await runtime.assertDirectoriesIdle(where.quiet);
+        }
+        const permissions = home ? activePermissionService(home) : undefined;
+        if (permissions) {
+          const subject = { kind: "plugin", pluginUuid: manifest.plugin_uuid } as const;
+          const permCaller = { principal: { kind: "plugin", plugin_uuid: manifest.plugin_uuid } as const, project_id: projectId, call_id: scope.caller.call_id };
+          const checkPath = (resourcePath: string) => {
+            const decision = permissions.check({
+              scope: { kind: "partition", partitionId: projectId },
+              subject,
+              caller: permCaller,
+              capability: capability.dirRead(request.workspace_id),
+              effect: "read",
+              resourcePath,
+            });
+            if (decision.verdict === "deny" && decision.floorId === "C-03") {
+              throw new ActionError("actions.forbidden", "目标路径未通过 C-03 路径边界核验");
+            }
+          };
+          checkPath(where.workspace.canonical_path);
+          if (document.kind === "file-changes") {
+            for (const file of document.files) checkPath(path.resolve(where.workspace.canonical_path, file.path));
+          }
+        }
         const source = sourceRun ? await resolveSourceRun(ports(), projectId, sourceRun, calling, where.workspace) : undefined;
         return { ...where, source };
       };
       const first = await place();
+      if (removal && document.kind === "operation") {
+        document = { ...document, fields: [...document.fields, { label_text: { owner: "workbench", key: "workbench.review.remove-directory" }, value: await derivedDirectory(first.workspace.canonical_path, context.install_id, removal.name) }], boundary_text: { owner: "workbench", key: removal.discard_changes ? "workbench.review.discard-worktree" : "workbench.review.clean-worktree" } };
+      }
       assertCallCurrent();
       const operation: AgentPluginOperation = {
         operation_id: request.operation_id, workspace_id: request.workspace_id, kind: declaration.kind, writes_workspace: declaration.writes_workspace,
         directory: first.workspace.canonical_path, plugin_text: pluginNameText(manifest),
         ...(first.quiet.length || first.source ? { quiet_directories: [...first.quiet, ...first.source ? [first.source.directory] : []] } : {}),
-        ...(declaration.reconcile_action ? { reconcile_action: { capability_id: declaration.reconcile_action.capability_id, version: declaration.reconcile_action.version, provider_id: manifest.plugin_uuid } } : {}),
+        ...(declaration.reconcile_action ? { reconcile_action: { capability_id: declaration.reconcile_action.capability_id, provider_id: manifest.plugin_uuid } } : {}),
         ...(sourceRun ? { source_run: sourceRun } : {}),
       };
-      const fingerprint = reviewProposalVersion({ plugin: request.proposal_fingerprint, kind: declaration.kind, operation, document });
+      const fingerprint = reviewProposalVersion({ plugin: request.proposal_fingerprint, kind: declaration.kind, operation, document, removal });
       let reviewId = "";
       // At approval and right before execution: the installation still holds the kind, and the folder and the source are as they were.
       // While the review is being asked, the plugin's call must still be current too.
       const platformCheck = async () => {
         assertCallCurrent();
         const now = await place();
-        if (now.workspace.canonical_path !== first.workspace.canonical_path || now.source?.directory !== first.source?.directory) {
+        if (now.workspace.canonical_path !== first.workspace.canonical_path || now.source?.directory !== first.source?.directory || JSON.stringify(now.quiet) !== JSON.stringify(first.quiet)) {
           throw new ActionError("actions.conflict", "操作所在的目录或来源已改变，请重新预览");
         }
         assertCallCurrent();
@@ -190,7 +233,7 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
           async beforeEffect() { stillCurrent(); },
           check: stillCurrent,
           review: { review_id: reviewId, kind: declaration.kind, workspace_id: request.workspace_id, directory: now.workspace.canonical_path,
-            paths: document.kind === "file-changes" ? document.files.map(file => file.path) : [], document: structuredClone(reviewDocument) },
+            paths: document.kind === "file-changes" ? document.files.map(file => file.path) : [], document: structuredClone(reviewDocument), ...(removal ? { remove_derived: { ...removal } } : {}) },
           ...(sourceRun && now.source ? { source_run: { ...sourceRun, directory: now.source.directory } } : {}),
           calling,
         };
@@ -228,7 +271,14 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
             const release = declaration.writes_workspace && home
               ? holdFolders(home, { directories: [now.workspace.canonical_path, ...now.quiet, ...now.source ? [now.source.directory] : []], plugin_text: pluginNameText(manifest) })
               : () => {};
-            try { await handlers.execute(run.given); } finally { release(); }
+            try {
+              if (quietDerived.length) {
+                const runtime = await ports().runtime();
+                if (!runtime) throw new ActionError("actions.connection_required", "运行时尚未接通，不能核对目录使用状态");
+                await runtime.assertDirectoriesIdle(now.quiet);
+              }
+              await handlers.execute(run.given);
+            } finally { release(); }
           } finally { await run.close(); }
         },
       });
@@ -285,16 +335,15 @@ function ownText(value: unknown, owner: TextOwner, field: string): OwnedTextRef 
   try { return ownedTextRef(ref as TextRef, owner); } catch { throw invalid(`${field} 的键要以本插件的名字开头`); }
 }
 
-/** The plugin's document in the shape its declared kind names, with every text bound to the plugin and its size bounded. */
+/** The plugin's document in the shape its declared kind names, with every text bound to the plugin; how much it holds is the plugin's to decide. */
 function boundDocument(value: unknown, declaration: PluginReviewKindDeclaration, owner: TextOwner): AgentPluginReviewDocument {
   if (!plain(value) || value.shape !== declaration.document) throw invalid(`种类 ${declaration.kind} 的审查文档形状是 ${declaration.document}`);
-  if (Buffer.byteLength(JSON.stringify(value)) > DOCUMENT_BYTES) throw invalid("审查文档太大");
   const fields = (list: unknown, required: boolean) => {
     if (list === undefined && !required) return undefined;
-    if (!Array.isArray(list) || list.length > FIELD_LIMIT) throw invalid("fields 要是不超过 64 项的列表");
+    if (!Array.isArray(list)) throw invalid("fields 要是列表");
     return list.map((field, index): PluginReviewField => {
       if (!plain(field) || (field.value === undefined) === (field.value_text === undefined)
-        || field.value !== undefined && (typeof field.value !== "string" || field.value.length > VALUE_LIMIT)) throw invalid(`第 ${index + 1} 项 field 要有 value 或 value_text 之一`);
+        || field.value !== undefined && typeof field.value !== "string") throw invalid(`第 ${index + 1} 项 field 要有 value 或 value_text 之一`);
       const label_text = ownText(field.label_text, owner, "field.label_text");
       // Data the plugin read is shown as it is; the plugin's own words about it are a key of its own, drawn in the viewer's language.
       return typeof field.value === "string" ? { label_text, value: field.value } : { label_text, value_text: ownText(field.value_text, owner, "field.value_text") };
@@ -310,7 +359,7 @@ function boundDocument(value: unknown, declaration: PluginReviewKindDeclaration,
     if (text === null ? mode !== null : typeof text !== "string" || (mode !== "100644" && mode !== "100755")) throw invalid(`${which} 的文件模式与内容不一致`);
     return mode as "100644" | "100755" | null;
   };
-  if (!Array.isArray(value.files) || value.files.length === 0 || value.files.length > FILE_LIMIT) throw invalid("files 要有 1 到 500 个文件");
+  if (!Array.isArray(value.files) || value.files.length === 0) throw invalid("files 至少要有一个文件");
   const seen = new Set<string>();
   const files = value.files.map((file, index) => {
     if (!plain(file) || typeof file.path !== "string" || !file.path || file.path.length > 4096 || file.path.includes("\0") || path.isAbsolute(file.path)
@@ -327,14 +376,14 @@ function boundDocument(value: unknown, declaration: PluginReviewKindDeclaration,
 }
 
 /**
- * The folder the operation is about, from the directory library now: verified, on disk, and for a writing kind the project's output (SSC-15).
+ * The folder the operation is about, from the directory library now: verified, on disk, and for a writing kind read-write (SSC-15).
  * The quiet folders are the project's own, verified too. Asked when the review is asked, at approval and before execution.
  */
 async function resolvePlace(ports: PluginReviewsHostPorts, projectId: string, workspaceId: string, writes: boolean, quiet: readonly string[]) {
   const workspaces = await ports.workspaces(projectId);
   const workspace = workspaces.find(item => item.workspace_id === workspaceId && item.realpath_verified);
   if (!workspace) throw new ActionError("actions.missing", "这个目录已不在项目里，或位置未核实");
-  if (writes && (await ports.output(projectId))?.workspace_id !== workspaceId) throw directoryInputOnly(workspaceId);
+  if (writes && !(await ports.writable(projectId)).includes(workspaceId)) throw directoryReadOnly(workspaceId);
   if (ports.made && !await ports.made(projectId, workspaceId)) throw new ActionError("actions.conflict", "这个文件夹还没有建立");
   const quietPaths = quiet.map(id => {
     const found = workspaces.find(item => item.workspace_id === id && item.realpath_verified);
@@ -348,7 +397,7 @@ async function resolvePlace(ports: PluginReviewsHostPorts, projectId: string, wo
  * A finished agent run as an operation's source (design §2(b) B3), resolved and checked by the platform as the Host's own writer entries
  * did: the session is this project's and belongs to the plugin that called the action (plugin and installation together, from the call),
  * it awaits no reconciling, the run and the session's latest run have ended, no child still runs or awaits reconciling, and its frozen place
- * still comes back to the folder the review is about while that is the project's output. Asked when the review is asked, at approval and
+ * still comes back to the project's default directory. Asked when the review is asked, at approval and
  * before execution.
  */
 async function resolveSourceRun(ports: PluginReviewsHostPorts, projectId: string, source: PluginVcsSourceRun,
@@ -368,11 +417,11 @@ async function resolveSourceRun(ports: PluginReviewsHostPorts, projectId: string
   if (!ref) throw vcsErrors.source_missing("这一轮不在来源会话里", { reason: "run" });
   const run = await runtime.read(ref);
   if (!isTerminalAgentPhase(run.phase) || session.latest_run && !isTerminalAgentPhase(session.latest_run.phase)) throw vcsErrors.source_unsettled("这一轮或会话里后来的一轮仍在执行或需核对");
-  if (!output.realpath_verified) throw new ActionError("actions.conflict", "项目的输出目录位置未核实");
+  if (!output.realpath_verified) throw new ActionError("actions.conflict", "项目的默认工作目录位置未核实");
   if (source.subagent_id === undefined) {
     const place = run.frozen.directories?.execution, directory = run.frozen.directory;
     if (place?.kind !== "worktree" || !directory?.realpath_verified) throw vcsErrors.source_missing("这一轮没有在独立目录里跑，没有可取的来源", { reason: "worktree" });
-    if (run.frozen.directories!.output !== output.workspace_id) throw new ActionError("actions.conflict", "这一轮冻结的输出目录已不是这个目录");
+    if (run.frozen.directories!.default !== output.workspace_id) throw new ActionError("actions.conflict", "这一轮冻结的默认工作目录已不是这个目录");
     await runtime.assertDirectoriesIdle([output.canonical_path, directory.canonical_path]);
     return { directory: directory.canonical_path };
   }
@@ -381,7 +430,7 @@ async function resolveSourceRun(ports: PluginReviewsHostPorts, projectId: string
   if (!child || !["completed", "failed", "cancelled"].includes(child.state) || children.some(item => ["running", "reconcile-required"].includes(item.state))) {
     throw vcsErrors.source_unsettled("子任务尚未结束或有结果待核对");
   }
-  if (run.frozen.directory?.canonical_path !== output.canonical_path) throw new ActionError("actions.conflict", "这一轮跑的目录已不是这个项目的输出目录");
+  if (run.frozen.directory?.canonical_path !== output.canonical_path) throw new ActionError("actions.conflict", "这一轮跑的目录已不是这个项目的默认工作目录");
   const frozen = run.frozen.subagent_workspaces?.find(entry => entry.directory.canonical_path === child.workspace_path);
   if (!frozen || !child.workspace_path) throw new ActionError("actions.conflict", "子任务的目录已不是这一轮为它建的");
   await runtime.assertDirectoriesIdle([output.canonical_path, child.workspace_path]);
@@ -390,7 +439,7 @@ async function resolveSourceRun(ports: PluginReviewsHostPorts, projectId: string
 
 /**
  * The same `source_run` checks for whoever else needs a finished run's frozen place (the version-control executor's `{ source_run }`
- * directory, `plugin-vcs-service.ts` `VcsSourceRunPort`): the calling installation from the call, the project's output read now.
+ * directory, `plugin-vcs-service.ts` `VcsSourceRunPort`): the calling installation from the call, the project's default directory read now.
  */
 export function pluginSourceRunResolver(ports: () => PluginReviewsHostPorts | undefined) {
   return Object.freeze({
@@ -398,8 +447,8 @@ export function pluginSourceRunResolver(ports: () => PluginReviewsHostPorts | un
       if (!caller.project_id) throw new ActionError("actions.forbidden", "来源只能在项目里读取");
       const found = ports();
       if (!found) throw new ActionError("actions.connection_required", "这个 Home 的审查服务尚未接通");
-      const output = await found.output(caller.project_id);
-      if (!output) throw new ActionError("actions.conflict", "项目还没有输出目录");
+      const output = await found.defaultDirectory(caller.project_id);
+      if (!output) throw new ActionError("actions.conflict", "项目还没有默认工作目录");
       return resolveSourceRun(found, caller.project_id, sourceRunOf(source_run), { plugin_id: caller.plugin_id, install_id: caller.install_id }, output);
     },
   });

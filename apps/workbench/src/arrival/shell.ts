@@ -21,7 +21,6 @@ export interface ArrivalShellPrimitives {
   readText(text: string, values?: Record<string, string | number>): string;
   escapeHtml(value: unknown): string;
   icon(name: PluginIconName): string;
-  withDesktopQuery(path: string): string;
   htmlLang(): string;
   renderIconSprite(): string;
   controlTokenMeta(token: string): string;
@@ -58,10 +57,9 @@ interface ArrivalDocumentOptions {
   screen: ArrivalScreen;
   /** What the body carries for tests and styles (`data-arrival`, `data-onboarding-mode`, …). */
   bodyAttrs?: string;
-  desktopShell: boolean;
   controlToken: string;
-  /** Rendered into the titlebar, stage and bar by the screen. */
-  titlebar: string;
+  titlebar: ArrivalTitlebarOptions;
+  /** Rendered into the stage and bar by the screen. */
   stage: string;
   bar: string;
   /** Rendered after the frame: templates, dialogs. */
@@ -72,26 +70,22 @@ interface ArrivalDocumentOptions {
 
 export function createArrivalShell(p: ArrivalShellPrimitives) {
   const { escapeHtml, icon } = p;
-  const href = (desktopShell: boolean, path: string) => desktopShell ? p.withDesktopQuery(path) : path;
-
   const caption = () => renderCaption({ label: uiText.text("workbench.shell.pause-title-animation"), playLabel: uiText.text("workbench.shell.play-title-animation"), title: uiText.text("workbench.shell.click-pause-play") });
 
-  function tools(desktopShell: boolean, options: ArrivalTitlebarOptions): string {
+  function tools(options: ArrivalTitlebarOptions, sideStrip: string): string {
     const link = (path: string, glyph: PluginIconName, label: string, aria: string) =>
-      `<a class="mw-btn mw-btn--ghost mw-btn--md" data-slot="button" href="${href(desktopShell, path)}" aria-label="${escapeHtml(aria)}">${icon(glyph)}<span data-slot="button-label">${escapeHtml(label)}</span></a>`;
+      `<a class="mw-btn mw-btn--ghost mw-btn--md" data-slot="button" href="${path}" aria-label="${escapeHtml(aria)}">${icon(glyph)}<span data-slot="button-label">${escapeHtml(label)}</span></a>`;
     const theme = options.theme
       ? `<span class="arrival-theme"><button class="mw-btn mw-btn--ghost mw-btn--md" data-slot="button" type="button" id="cx-theme" aria-label="${uiText("workbench.shell.switch-theme")}">${icon("switch")}<span data-slot="button-label">${uiText("workbench.shell.switch-theme")}</span></button></span>` : "";
-    // The right side's tabs end the bar, as on a project page: the Home's side views, and the background tasks where they are read.
-    const side = renderSideStrip(p, homePluginSideTabs(), { projectTools: false, tasks: options.tasks === true });
-    const global = options.tools === false ? "" : `<span class="arrival-global">${link("/settings/kit", "sparkles", uiText.text("workbench.shell.capabilities"), uiText.text("workbench.shell.open-capabilities"))}${link("/settings/appearance", "settings", uiText.text("workbench.shell.settings"), uiText.text("workbench.shell.open-system-settings"))}${side.includes("data-side-tab=") ? side : ""}</span>`;
+    const global = options.tools === false ? "" : `<span class="arrival-global">${link("/settings/kit", "sparkles", uiText.text("workbench.shell.capabilities"), uiText.text("workbench.shell.open-capabilities"))}${link("/settings/appearance", "settings", uiText.text("workbench.shell.settings"), uiText.text("workbench.shell.open-system-settings"))}${sideStrip}</span>`;
     const account = options.account ? `<button class="mw-btn mw-btn--ghost mw-btn--md" data-slot="button" type="button" data-account-link aria-label="${uiText("workbench.shell.account")}">${icon("user")}<span data-slot="button-label" data-personal-name>${uiText("workbench.shell.not-signed")}</span></button>` : "";
     return `<nav class="arrival-tools" aria-label="${uiText("workbench.shell.everywhere")}">${theme}${account}${global}</nav>`;
   }
 
   /** The titlebar: the mark and its wordmark, the caption on the chooser, and what is within reach on the right. */
-  function titlebar(desktopShell: boolean, options: ArrivalTitlebarOptions = {}): string {
-    const drag = desktopShell ? ' data-tauri-drag-region="deep"' : "";
-    return `<header class="arrival-titlebar" data-region="titlebar"${drag}><span class="arrival-brand"${drag}>${icon("brand")}${renderWordmark()}</span>${options.caption ? caption() : ""}<span class="arrival-spacer"${drag}></span>${tools(desktopShell, options)}</header>`;
+  function titlebar(options: ArrivalTitlebarOptions, sideStrip: string): string {
+    const drag = ' data-tauri-drag-region="deep"';
+    return `<header class="arrival-titlebar" data-region="titlebar"${drag}><span class="arrival-brand"${drag}>${icon("brand")}${renderWordmark()}</span>${options.caption ? caption() : ""}<span class="arrival-spacer"${drag}></span>${tools(options, sideStrip)}</header>`;
   }
 
   /** The bar: three blocks on the desk. The center is a whole element (the Assistant's island, or a status). */
@@ -100,7 +94,11 @@ export function createArrivalShell(p: ArrivalShellPrimitives) {
   }
 
   function document(options: ArrivalDocumentOptions): string {
-    const side = options.titlebar.includes("data-side-tab=") ? renderSidePanel(p, homePluginSideTabs(), { projectTools: false, tasks: options.titlebar.includes('data-side-tab="tasks"') }) : "";
+    const sideTabs = options.titlebar.tools === false ? [] : homePluginSideTabs();
+    const sideViews = { projectTools: false, tasks: options.titlebar.tools !== false && options.titlebar.tasks === true };
+    const hasSide = sideTabs.length > 0 || sideViews.tasks;
+    const side = hasSide ? renderSidePanel(p, sideTabs, sideViews) : "";
+    const sideStrip = hasSide ? renderSideStrip(p, sideTabs, sideViews) : "";
     const appearance = p.appearance?.current();
     return `<!doctype html>
 <html lang="${p.htmlLang()}">
@@ -113,27 +111,31 @@ export function createArrivalShell(p: ArrivalShellPrimitives) {
   ${renderInlinePageText(options.ownerText ?? [])}${renderLanguageHead(p.htmlLang())}
   <script>${p.themeBootstrapScript}</script>
   <link rel="stylesheet" href="/assets/molis-work-arrival.css">${appearanceHead(appearance)}
-  ${side ? `<style>${SIDE_PANEL_STYLES}body.immersive-workbench.arrival-page{--desktop-titlebar-height:var(--arrival-titlebar-h)}</style>` : ""}
+  ${hasSide ? `<style>${SIDE_PANEL_STYLES}body.immersive-workbench.arrival-page{--desktop-titlebar-height:var(--arrival-titlebar-h)}</style>` : ""}
 </head>
-<body${p.accountRegistration ? ACCOUNT_REGISTRATION_BODY : ''} class="arrival-page immersive-workbench" data-arrival="${options.screen}"${options.desktopShell ? ' data-native-desktop="true"' : ""}${options.bodyAttrs ?? ""}>
+<body${p.accountRegistration ? ACCOUNT_REGISTRATION_BODY : ''} class="arrival-page immersive-workbench" data-arrival="${options.screen}"${options.bodyAttrs ?? ""}>
   ${p.renderIconSprite()}
   <div class="arrival" data-workspace data-screen="${options.screen}">
-    ${options.titlebar}
+    ${titlebar(options.titlebar, sideStrip)}
     ${options.stage}
     ${options.bar}
     ${side}
   </div>
   ${options.after ?? ""}${renderAppearanceNotice(appearance)}${renderShellEnvironmentBadge(p.environmentName?.())}
-  <script>${options.scripts}${options.screen === "chooser" ? ACCOUNT_CLIENT_SCRIPT : ""}${side ? SIDE_PANEL_SCRIPT : ""}</script>${appearanceClientTag(appearance)}
+  <script>${options.scripts}${options.screen === "chooser" ? ACCOUNT_CLIENT_SCRIPT : ""}${hasSide ? SIDE_PANEL_SCRIPT : ""}</script>${appearanceClientTag(appearance)}
 </body>
 </html>`;
   }
 
-  return { href, titlebar, bar, document, caption, wordmark: () => renderWordmark() };
+  return { bar, document, caption, wordmark: () => renderWordmark() };
 }
 
-/** The same workbench document and account controls, without opening an anonymous business Home. */
-export function renderPersonalAccountEntry(controlToken: string, desktop: boolean, message?: string,
+/**
+ * The same workbench document and account controls, without opening an anonymous business Home. This document only stands in
+ * for the address while the account is not there yet (signing in, switching, not ready), so 「重试」 opens the address again: a
+ * navigation to a fresh entry document with a fresh page proof, never a reuse of the one a failed attachment may have spent.
+ */
+export function renderPersonalAccountEntry(controlToken: string, message?: string,
   locale: Pick<ReturnType<typeof createWorkbenchLocale>, "htmlLang"> = createWorkbenchLocale(() => "zh"), nativeBootstrap = "", installationLogin = false, environmentName?: "dev" | "test", appearance?: WorkbenchAppearance, methods?: readonly string[]): string {
   const direct=installationLogin && !message;
   const tools=direct?`<div class="account-tools">
@@ -142,19 +144,19 @@ export function renderPersonalAccountEntry(controlToken: string, desktop: boolea
       ${WORKBENCH_LANGUAGES.languages.map(language=>`<option value="${escapeHtml(language.tag)}" lang="${escapeHtml(language.html_lang)}"${language.html_lang===locale.htmlLang()?' selected':''}>${escapeHtml(language.name)}</option>`).join('')}
     </select></div>`:"";
   return renderWorkbenchDocument({lang: locale.htmlLang(), title: "Molis Work",
-    body_attributes: {class: "arrival-page immersive-workbench", "data-arrival": "welcome", "data-account-entry": true, "data-login-methods": methods ? JSON.stringify(methods) : null, "data-native-desktop": desktop ? "true" : null},
-    head_html: `<meta name="molis-work-page-session" content="${escapeHtml(controlToken)}"><script>${THEME_BOOTSTRAP_SCRIPT}${desktop ? nativeBootstrap : ""}</script><link rel="stylesheet" href="/assets/molis-work-arrival.css">${appearanceHead(appearance)}${renderLanguageHead(locale.htmlLang())}`,
-    body_html: `${renderIconSprite()}<div class="arrival" data-screen="welcome"><header class="arrival-titlebar"${desktop ? ' data-tauri-drag-region="deep"' : ""}><span class="arrival-brand">${icon("brand")}${renderWordmark()}</span>${tools}</header>
+    body_attributes: {class: "arrival-page immersive-workbench", "data-arrival": "welcome", "data-account-entry": true, "data-login-methods": methods ? JSON.stringify(methods) : null},
+    head_html: `<meta name="molis-work-page-session" content="${escapeHtml(controlToken)}"><script>${THEME_BOOTSTRAP_SCRIPT}${nativeBootstrap}</script><link rel="stylesheet" href="/assets/molis-work-arrival.css">${appearanceHead(appearance)}${renderLanguageHead(locale.htmlLang())}`,
+    body_html: `${renderIconSprite()}<div class="arrival" data-screen="welcome"><header class="arrival-titlebar" data-tauri-drag-region="deep"><span class="arrival-brand">${icon("brand")}${renderWordmark()}</span>${tools}</header>
       <main class="arrival-stage"><section class="mw-empty">
       <button type="button" data-unified-account-link hidden></button>
       <p role="status" data-account-entry-status>${escapeHtml(message ?? (installationLogin ? "" : uiText.text("workbench.shell.opening-sign-in")))}</p><button class="mw-btn mw-btn--secondary" type="button" data-account-entry-retry${message ? "" : " hidden"}>${escapeHtml(uiText.text("common.control.retry"))}</button></section></main></div>${renderShellEnvironmentBadge(environmentName)}
-      <script>${UI_REQUEST_CLIENT_SCRIPT}${message ? `document.querySelector('[data-account-entry-retry]').onclick=()=>location.reload();` : installationLogin ? ACCOUNT_CLIENT_SCRIPT : `
+      <script>${UI_REQUEST_CLIENT_SCRIPT}${message ? `document.querySelector('[data-account-entry-retry]').onclick=()=>location.replace(location.pathname+location.search);` : installationLogin ? ACCOUNT_CLIENT_SCRIPT : `
       (() => {
         const status=document.querySelector('[data-account-entry-status]'),retry=document.querySelector('[data-account-entry-retry]');
         const start=async()=>{
           retry.hidden=true;
           try {
-            if(document.body.dataset.nativeDesktop==='true'){
+            if(document.documentElement.dataset.nativeDesktop==='true'){
               const state=await molisWorkRequest('/api/personal/status');
               if(state.identity && state.ready && state.browserSessionTicket){
                 // One protocol for both desktop entries: attach only when the WebView still lacks the same browser session.
@@ -162,19 +164,19 @@ export function renderPersonalAccountEntry(controlToken: string, desktop: boolea
                 if(browser.identity?.userId!==state.identity.userId || browser.identity?.applicationId!==state.identity.applicationId){
                   await molisWorkRequest('/api/personal/native-attach?ticket='+encodeURIComponent(state.browserSessionTicket),{method:'POST',body:{}});
                 }
-                location.replace('/?desktop=1');
+                location.replace('/');
                 return;
               }
             }
             // Displaying a form must not start a login or lock another window out.
             const url=new URL('/',location.origin);
             url.searchParams.set('accountEntry','1');
-            if(document.body.dataset.nativeDesktop==='true')url.searchParams.set('desktop','1');
+            if(document.documentElement.dataset.nativeDesktop==='true')url.searchParams.set('desktop','1');
             location.replace(url.href);
           } catch(error) { molisWorkRequest.show(status,error);retry.hidden=false; }
         };
         const open=()=>navigator.locks?navigator.locks.request('molis-account-entry',start):start();
-        retry.onclick=()=>location.reload();void open();
+        retry.onclick=()=>location.replace(location.pathname+location.search);void open();
       })();`}</script>`});
 }
 
@@ -184,7 +186,7 @@ export function renderAccountSameOriginEntry(): string {
 }
 
 /** A failed page can be retried on the same URL even when the Workbench client cannot load. */
-export function renderServiceUnavailablePage(lang: string, desktop: boolean): string {
+export function renderServiceUnavailablePage(lang: string): string {
   const title = uiText.text("workbench.http.service-unavailable");
   const notice = renderEmpty({
     icon: "circle-alert",
@@ -196,10 +198,10 @@ export function renderServiceUnavailablePage(lang: string, desktop: boolean): st
   return renderWorkbenchDocument({
     lang,
     title: `${title} · Molis Work`,
-    body_attributes: { class: "arrival-page immersive-workbench", "data-native-desktop": desktop ? "true" : null },
+    body_attributes: { class: "arrival-page immersive-workbench" },
     head_html: `<script>${THEME_BOOTSTRAP_SCRIPT}</script><link rel="stylesheet" href="/assets/molis-work-arrival.css">`,
     body_html: `${renderIconSprite()}<div class="arrival" data-screen="unavailable">
-      <header class="arrival-titlebar"${desktop ? ' data-tauri-drag-region="deep"' : ""}><span class="arrival-brand">${icon("brand")}${renderWordmark()}</span></header>
+      <header class="arrival-titlebar" data-tauri-drag-region="deep"><span class="arrival-brand">${icon("brand")}${renderWordmark()}</span></header>
       <main class="arrival-stage"><div class="stage-single"><div class="stage-sheet">${notice}</div></div></main>
     </div>`,
   }, { languageScript: false });

@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
-import { listConnectorConnectionViews, connectorAuthorizationStatus } from "@molis-ai/molis-work-app-local-host";
-import { homeSqlitePath } from "@molis-ai/molis-work-storage";
+import { ASSISTANT_STORE_NAME, AssistantStore, listConnectorConnectionViews, connectorAuthorizationStatus, raiseConnectionNotice } from "@molis-ai/molis-work-app-local-host";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { homeSqlitePath, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
@@ -9,10 +10,10 @@ import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { ConnectorConnectionStore, withConnectorConnections } from "../apps/local-host/dist/connector-connection-store.js";
+import { ConnectorConnectionStore, withConnectorConnections } from "../apps/local-host/dist/connectors/store.js";
 import { connectorProtocolSecrets } from "@molis-ai/molis-work-app-local-host";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
-import { CONNECTOR_CONNECTIONS_SCHEMA } from "@molis-ai/molis-work-service-connector-host";
+import { CONNECTOR_CONNECTIONS_SCHEMA } from "@molis-ai/molis-work-app-local-host";
 import { imageRuntimeFixture, pinImageAccountByCard } from "./fixtures/images-runtime.js";
 import { realpath } from "node:fs/promises";
 import { imagesActions, imagesManifest } from "@molis-ai/molis-work-plugin-images";
@@ -70,7 +71,7 @@ test("API and MCP credentials pin their first destination origin and reject a di
     assert.equal(store.assertTarget(model.connection_id, "model-api", "https://api.example.com/v2"), "https://api.example.com");
     assert.equal(store.view(model).target_origin, "https://api.example.com");
     assert.throws(() => store.assertTarget(model.connection_id, "model-api", "https://other.example.com/v1"), /请新建连接/);
-    assert.throws(() => store.assertTarget(model.connection_id, "image-api", "https://api.example.com/v1"), /不属于这个服务/);
+    assert.throws(() => store.assertTarget(model.connection_id, "mcp-bearer", "https://api.example.com/v1"), /不属于这个服务/);
     assert.throws(() => store.assertTarget(model.connection_id, "model-api", "http://api.example.com/v1"), /HTTPS/);
     const mcp = store.createToken({ serviceId: "mcp-bearer", displayName: "MCP 账号", token: "mcp-secret" });
     assert.equal(store.assertTarget(mcp.connection_id, "mcp-bearer", "http://127.0.0.1:8787/mcp"), "http://127.0.0.1:8787");
@@ -86,6 +87,7 @@ test("Images uses the chosen Connector credential for each generation and surviv
     completeText: async () => { throw new Error("Unexpected text inference"); },
     completeTextResult: async () => { throw new Error("Unexpected text inference"); },
     evaluateTypeSafe: async () => { throw new Error("Unexpected TypeSafe inference"); },
+    probeModel: async () => { throw new Error("Unexpected probeModel"); },
     generateImages: async input => {
       seen.push(`Bearer ${await input.resolveCredential(input.credential_ref)}`);
       assert.equal(input.endpoint, "https://images.example/v1/images/generations");
@@ -96,8 +98,8 @@ test("Images uses the chosen Connector credential for each generation and surviv
     process.env.MOLIS_WORK_SECRET_BACKEND = "file";
     resetSecretStoreCache();
     const [a, b] = withConnectorConnections(home, store => [
-      store.createToken({ serviceId: "image-api", displayName: "图片账号 A", token: "image-token-a" }),
-      store.createToken({ serviceId: "image-api", displayName: "图片账号 B", token: "image-token-b" }),
+      store.createToken({ serviceId: "model-api", displayName: "图片账号 A", token: "image-token-a" }),
+      store.createToken({ serviceId: "model-api", displayName: "图片账号 B", token: "image-token-b" }),
     ]);
     const runtime = await imageRuntimeFixture(t, { home, inference: false });
     assert.equal(runtime.supervisor.installation(imagesManifest.plugin_uuid)?.state, "running");
@@ -167,7 +169,7 @@ test("managed Gmail OAuth creates a named connection and refuses reauthorizing i
     const first = await start();
     const callback = await fetch(`${origin}/api/feed/connectors/gmail/oauth/callback?state=${first.state}&code=first`);
     assert.equal(callback.status, 200);
-    assert.ok(callback.url.includes(`connection=${first.connection_id}`));
+    assert.match(await callback.text(), /data-connector-authorization-ended="connected"/u);
     const list = await (await fetch(`${origin}/api/settings/connectors/connections?service_id=gmail`)).json() as {
       connections: Array<{ connection_id: string; display_name: string; account_label: string }>;
     };
@@ -179,9 +181,8 @@ test("managed Gmail OAuth creates a named connection and refuses reauthorizing i
     mailbox = "b@example.com";
     const second = await start(first.connection_id);
     const mismatch = await fetch(`${origin}/api/feed/connectors/gmail/oauth/callback?state=${second.state}&code=second`);
-    assert.equal(mismatch.status, 200);
-    assert.match(mismatch.url, /connector=gmail/);
-    assert.match(mismatch.url, /connection_error=failed/);
+    assert.equal(mismatch.status, 400);
+    assert.match(await mismatch.text(), /data-connector-authorization-ended="failed"/u);
     assert.equal(withConnectorConnections(home, store => store.resolveToken(first.connection_id, "gmail")), "access-token-a");
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));
@@ -231,14 +232,14 @@ for (const service of ["gmail", "notion"] as const) test(`S-37 ASC-19 ASC-35 ${s
   const address = server.address(); assert.ok(address && typeof address === "object");
   const origin = `http://127.0.0.1:${address.port}`;
   let hold = false, generation = 0, reached!: () => void, release!: () => void;
-  let entered: Promise<void>, waiting: Promise<void>;
-  function block() { hold = true; entered = new Promise<void>(resolve => { reached = resolve; }); waiting = new Promise<void>(resolve => { release = resolve; }); }
+  let entered: Promise<void>, waiting: Promise<void>, heldSignal: AbortSignal | undefined;
+  function block() { hold = true; heldSignal = undefined; entered = new Promise<void>(resolve => { reached = resolve; }); waiting = new Promise<void>(resolve => { release = resolve; }); }
   // Both sign in through the generic flow (W5-11 slices 6, 7), whose requests leave by the Host's own sender.
-  const issue = async () => {
-    const issued = ++generation; if (hold) { reached(); await waiting; }
+  const issue = async (signal?: AbortSignal) => {
+    const issued = ++generation; if (hold) { heldSignal = signal; reached(); await waiting; }
     return Response.json({ access_token: `fixture-access-${issued}`, refresh_token: `fixture-refresh-${issued}`, expires_in: 3600, workspace_id: "workspace", workspace_name: "Work", bot_id: "bot" });
   };
-  oauthNetwork(t, async url => url === "https://oauth2.googleapis.com/token" || url === "https://api.notion.com/v1/oauth/token" ? issue()
+  oauthNetwork(t, async (url, init) => url === "https://oauth2.googleapis.com/token" || url === "https://api.notion.com/v1/oauth/token" ? issue(init.signal)
     : url === "https://api.notion.com/v1/users/me" ? Response.json({ object: "user", id: "bot", type: "bot", bot: { workspace_name: "Work" } })
     : (assert.equal(url, "https://openidconnect.googleapis.com/v1/userinfo"), Response.json({ sub: "work-sub", email: "work@example.test" })));
   const secret = (id: string, kind: "access" | "refresh") => connectorProtocolSecrets(home, id).get(kind === "refresh" ? "oauth" : kind) ?? null;
@@ -255,7 +256,8 @@ for (const service of ["gmail", "notion"] as const) test(`S-37 ASC-19 ASC-35 ${s
   const complete = (attempt: Awaited<ReturnType<typeof start>>) => new Promise<Response>((resolve, reject) => {
     const url = new URL(attempt.callback);
     httpRequest({ host: "127.0.0.1", port: address.port, path: url.pathname + url.search, method: "GET", headers: { host: url.host } }, response => {
-      response.resume(); response.on("end", () => resolve(new Response(null, { status: response.statusCode ?? 0, headers: response.headers.location ? { location: response.headers.location } : {} })));
+      const body: Buffer[] = [];
+      response.on("data", chunk => body.push(chunk)); response.on("end", () => resolve(new Response(Buffer.concat(body), { status: response.statusCode ?? 0 })));
     }).on("error", reject).end();
   });
   const cancel = async (attempt: Awaited<ReturnType<typeof start>>) => {
@@ -264,7 +266,7 @@ for (const service of ["gmail", "notion"] as const) test(`S-37 ASC-19 ASC-35 ${s
   };
   try {
     const first = await start(); const connected = await complete(first);
-    assert.match(connected.headers.get("location") ?? "", new RegExp(`connection=${first.connection_id}`));
+    assert.match(await connected.text(), /data-connector-authorization-ended="connected"/u);
     assert.equal(withConnectorConnections(home, store => store.resolveToken(first.connection_id, service)), "fixture-access-1");
     assert.equal((await cancel(first)).status, "connected", "a committed connection is not reported as rolled back");
     const reauth = await start(first.connection_id); block();
@@ -277,20 +279,34 @@ for (const service of ["gmail", "notion"] as const) test(`S-37 ASC-19 ASC-35 ${s
     const freshResponse = complete(fresh); await entered!; await cancel(fresh); release(); await freshResponse;
     assert.equal(withConnectorConnections(home, store => store.get(fresh.connection_id)), null);
     assert.equal(secret(fresh.connection_id, "access"), null);
+    const openConnectionNotices = () => {
+      const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME);
+      try { return new AssistantStore(db).openNotices(LOCAL_PERSON_ACTOR_ID).filter(notice => notice.kind === "connection"); }
+      finally { db.close(); }
+    };
     for (const phase of ["consent", "exchange"]) {
+      const before = withConnectorConnections(home, store => store.require(first.connection_id));
+      const beforeTokens = (["access", "refresh"] as const).map(kind => secret(first.connection_id, kind));
+      assert.ok(raiseConnectionNotice(home, { connection_id: first.connection_id, revision: before.updated_at, name: before.display_name,
+        failure_class: "unavailable", failing_since: before.updated_at, settings_path: "/settings/connectors" }));
       hold = false;
       const stale = await start(first.connection_id);
       let staleResponse: Promise<Response> | undefined;
       if (phase === "exchange") { block(); staleResponse = complete(stale); await entered!; }
       hold = false;
       const newer = await start(first.connection_id);
+      assert.equal(connectorAuthorizationStatus(home, stale.authorization_id)?.status, "failed");
+      if (phase === "exchange") assert.equal(heldSignal?.aborted, true, "the superseded exchange's socket is aborted");
+      assert.deepEqual((["access", "refresh"] as const).map(kind => secret(first.connection_id, kind)), beforeTokens);
+      assert.equal(openConnectionNotices().length, 1, "starting another authorization leaves the current connection alone");
       const accepted = await complete(newer);
-      assert.match(accepted.headers.get("location") ?? "", /connected=/);
+      assert.match(await accepted.text(), /data-connector-authorization-ended="connected"/u);
+      assert.equal(openConnectionNotices().length, 0, "the assistant resolves the notice after the new connection commits");
       const current = withConnectorConnections(home, store => store.require(first.connection_id));
       const credentials = (["access", "refresh"] as const).map(kind => secret(first.connection_id, kind));
       release();
       const rejected = await (staleResponse ?? complete(stale));
-      assert.match(rejected.headers.get("location") ?? "", /connection_error=failed/, `${phase}: stale authorization must be rejected`);
+      assert.match(await rejected.text(), /data-connector-authorization-ended="failed"/u, `${phase}: stale authorization must be rejected`);
       assert.deepEqual(withConnectorConnections(home, store => store.require(first.connection_id)), current);
       assert.deepEqual((["access", "refresh"] as const).map(kind => secret(first.connection_id, kind)), credentials);
     }
@@ -356,7 +372,7 @@ test("D0104 protocol metadata and target origin commit together and notify only 
 test("D0276 pure connection and authorization queries leave absent and empty registry files untouched", () => {
   const home = mkdtempSync(join(tmpdir(), "connector-read-only-"));
   try {
-    const path = homeSqlitePath(home, "connectors");
+    const path = homeSqlitePath(home, "home");
     assert.deepEqual(listConnectorConnectionViews(home), []);
     assert.equal(connectorAuthorizationStatus(home, "not-created"), null);
     assert.throws(() => withConnectorConnections(home, store => store.require("missing"), "required"), { code: "connector.connection.not_found" });

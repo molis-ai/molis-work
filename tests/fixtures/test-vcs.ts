@@ -4,7 +4,6 @@ import path from "node:path";
 import type { PluginVcsClient, PluginVcsRunInput, PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import type { PluginReviewDocument } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { WorkspaceFileQuery, WorkspaceFileResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { directoryInputOnly } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createVcsInstall, createVcsReadClient, createVcsWriteClient, readWorkspaceFile, vcsDerivedNamespace, type VcsReadCall } from "@molis-ai/molis-work-app-local-host";
 import { createGitWorktreePort, type GitReadContext, type WriterWorktree } from "@molis-ai/molis-work-plugin-git";
@@ -12,15 +11,13 @@ import { createGitWorktreePort, type GitReadContext, type WriterWorktree } from 
 /**
  * The platform's restricted executor (`services.vcs`, S-git-plugin-command-scope) as a test drives the Git plugin's repository reads and
  * reviewed operations without a Home (batch 109-2): the real executor (`createVcsInstall`), with its allow-list, presets, environment,
- * directory and parent-repository checks and write primitives, over a stand-in for the directory library (`folders`, all outputs unless named
- * in `inputs`) and for the Agent Host's frozen run places (`source_runs`). Reading goes through the read client; a review's execution writes
+ * directory and parent-repository checks and write primitives, over a stand-in for the directory library (`folders`, all read-write) and
+ * for the Agent Host's frozen run places (`source_runs`). Reading goes through the read client; a review's execution writes
  * through `writer(review)`, bound to that review's folder, paths and card as the reviews service binds it.
  */
 export interface TestVcsOptions {
   /** The project folders by workspace id. */
   folders: Record<string, string>;
-  /** Folders that are only inputs: written in, they are refused as the library refuses them (S-directory-output-only). */
-  inputs?: readonly string[];
   /** The installation the derived directories belong to (the executor's own naming, `vcsDerivedNamespace`). */
   install_key?: string;
   /** What `available()` answers; a test of the calm "not a repository" turns it off. */
@@ -34,6 +31,7 @@ export interface TestVcsOptions {
 
 /** One execution's binding (`VcsReviewBinding`): the review's folder, the paths it may write and its card. */
 export interface TestReview {
+  remove_derived?: { name: string; discard_changes: boolean };
   workspace_id?: string;
   document?: PluginReviewDocument;
   paths?: readonly string[];
@@ -42,7 +40,7 @@ export interface TestReview {
 export interface TestVcs extends PluginVcsClient {
   /** Every run, in order, as the plugin asked for it (reads and an execution's writes). */
   readonly runs: PluginVcsRunInput[];
-  /** The real path a derived directory of this output resolves to. */
+  /** The real path a derived directory of this folder resolves to. */
   derivedPath(workspaceId: string, name: string): string;
   /** The writing client one execution of an approved review gets; `check` runs before every step, as the execution's own fence. */
   writer(review?: TestReview, options?: { check?: () => void; signal?: AbortSignal }): PluginVcsWriteClient;
@@ -51,13 +49,13 @@ export interface TestVcs extends PluginVcsClient {
 }
 
 /**
- * Git's writer worktrees of one output folder (`out`) over the executor: creating and removing run with the writing client a worktree
- * review's execution gets (an operation card on the output) unless a test hands its own.
+ * Git's writer worktrees of one read-write folder (`out`) over the executor: creating and removing run with the writing client a worktree
+ * review's execution gets (an operation card on the folder) unless a test hands its own.
  */
 export function testWorktreePort(directory: string, options: { install_key?: string } = {}) {
   const vcs = testVcs({ folders: { out: directory }, ...options }), port = createGitWorktreePort(vcs, "out");
   return { ...port, vcs, create: (slot: string, base?: string, writer: PluginVcsWriteClient = vcs.writer({ workspace_id: "out" })) => port.create(writer, slot, base),
-    remove: (tree: WriterWorktree, writer: PluginVcsWriteClient = vcs.writer({ workspace_id: "out" })) => port.remove(writer, tree) };
+    remove: (tree: WriterWorktree, writer: PluginVcsWriteClient = vcs.writer({ workspace_id: "out", remove_derived: { name: tree.worktree_id, discard_changes: false } }), force = false) => port.remove(writer, tree, force) };
 }
 
 /**
@@ -121,7 +119,6 @@ export function testVcs(options: TestVcsOptions): TestVcs {
   const area = realpathSync(mkdtempSync(path.join(tmpdir(), "molis-test-vcs-")));
   const runs: PluginVcsRunInput[] = [];
   const installId = options.install_key ?? "test-install";
-  const inputs = new Set(options.inputs ?? []);
   const folder = (workspaceId: string) => {
     const found = options.folders[workspaceId];
     if (!found) throw new ActionError("vcs.directory_denied", "不是本项目已关联且核实过的目录");
@@ -130,11 +127,7 @@ export function testVcs(options: TestVcsOptions): TestVcs {
   const derivedPath = (workspaceId: string, name: string) => path.join(vcsDerivedNamespace(folder(workspaceId), installId), name);
   const install = createVcsInstall({
     plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", install_id: installId, project_id: PROJECT, programs: ["git", "gh"], assertInstall: () => {}, tempRoot: area,
-    directories: { async workspace(_projectId, workspaceId, mode) {
-      const where = folder(workspaceId), output = !inputs.has(workspaceId);
-      if (mode === "write" && !output) throw directoryInputOnly(workspaceId);
-      return { path: where, output };
-    } },
+    directories: { async workspace(_projectId, workspaceId) { return { path: folder(workspaceId), writable: true }; } },
     sourceRuns: { async resolveSourceRun(_caller, run) {
       const place = options.source_runs?.[sourceRunKey(run)];
       if (!place) throw new ActionError("actions.missing", "这一轮不在来源会话里");
@@ -161,7 +154,7 @@ export function testVcs(options: TestVcsOptions): TestVcs {
     writer(review = {}, writerOptions = {}) {
       const writing = createVcsWriteClient({ install, signal: writerOptions.signal ?? new AbortController().signal, beforeEffect: async () => {}, calling,
         ...(writerOptions.check ? { check: writerOptions.check } : {}),
-        review: { workspace_id: review.workspace_id ?? firstFolder(), paths: [...(review.paths ?? [])], document: review.document ?? operationCard } });
+        review: { remove_derived: review.remove_derived, workspace_id: review.workspace_id ?? firstFolder(), paths: [...(review.paths ?? [])], document: review.document ?? operationCard } });
       return { ...writing, available, run: input => { runs.push(input); return writing.run(input); } };
     },
   };

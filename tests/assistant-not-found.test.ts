@@ -1,3 +1,4 @@
+import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
@@ -15,9 +16,9 @@ const noRounds = async (): Promise<never> => { throw new Error("no rounds here")
 
 function assistant(t: { after: (fn: () => void) => void }) {
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => { throw new Error("no runtime here"); }, authority: noRounds }, "web-user");
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => { throw new Error("no runtime here"); }, authority: noRounds }, "web-user");
   t.after(() => service.continuations.close());
-  const work = () => store.create({ actor_id: "web-user", title: "整理", scope: { kind: "project", project_id: "project" }, origin: null, project_ref: project });
+  const work = () => store.create({ actor_id: "web-user", title: "整理", scope: "project", origin: null, project_ref: project });
   const read = store.get.bind(store), seen: string[] = [];
   // From the next read on, the store cannot be read (after `after` reads that still work), or only `only`'s row; `seen` lists the works asked for.
   const breakReads = (after = 0, only?: string) => { let reads = 0; store.get = (actorId, workId) => { seen.push(workId);

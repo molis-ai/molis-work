@@ -41,6 +41,7 @@ export { mountComments } from "./comment-side-client.js";
 export { bindComments } from "./comment-editor-client.js";
 export { emptyDoc, pagesSchema };
 export { editedBlocks } from "./editor-block-ids.js";
+export { endPagesTransients } from "./editor-transient.js";
 export { applyToPagesFrozen, freezePagesFocus, readPagesFocus, releasePagesFrozen, resolvePagesFrozen, type PagesFocus, type FrozenPagesFocus } from "./focus.js";
 export { mountPagesLanding } from "./landing-editor.js";
 export type { PagesEditorHandle, PagesToolItem, PagesToolGroup, PagesCommandPreset, PagesListItem, PagesEditorMountOptions } from "./editor-types.js";

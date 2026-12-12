@@ -9,9 +9,10 @@ import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform
 import { definePollingIntegrationPlugin } from "@molis-ai/molis-work-plugin-sdk";
 import { gmailAccountPresentation } from "./account-presentation.js";
 import { GMAIL_SCOPE_PRESETS } from "./scope.js";
+import { gmailSays } from "./words.js";
 import type { SourcePresentation } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 
-export const gmailSourcePresentation = (): SourcePresentation => ({ scope_options: GMAIL_SCOPE_PRESETS.map(({ value, label }) => ({ value, label })) });
+export const gmailSourcePresentation = (): SourcePresentation => ({ scope_options: GMAIL_SCOPE_PRESETS.map(({ value, label_key }) => ({ value, label: gmailSays(label_key) })) });
 
 export {
   classifyGmailForbiddenPayload,
@@ -24,31 +25,31 @@ export {
 
 export const gmailIntegrationManifest = {
   plugin_uuid: "141b6974-4801-4c93-a485-4b4349aa2342",
-  // 1.1.0: schema 2, declares its connection service and its Feed source (`connection_services`, `integrations`).
-  // 1.2.0: declares its OAuth flow as data (W5-11).
-  version: "1.3.0",
   name: "Gmail",
   kind: "integration",
-  publisher: { publisher_id: "io.adeptify", signature: "adeptify-official-signature-v1" },
+  publisher: { publisher_id: "io.adeptify" },
   source_presentations: ["gmail-scope"],
   entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
   permissions: [
     { permission: "network:googleapis.com", reason: "读取 Gmail 账号信息与收件箱邮件", reason_text: { key: "gmail.permission.network.reason" } },
     { permission: "secret:gmail", reason: "使用按账号隔离保存的 Gmail 连接凭据", reason_text: { key: "gmail.permission.secret.reason" } },
+    { permission: "connections:use", reason: "通过本人选好的 Gmail 账号读取收件箱邮件" },
   ],
   capabilities: {
     provides: ["connector.driver.gmail.v1", "signal.adapter.gmail.v1"],
-    consumes: ["connector.host.v1", "listener.host.v1", "signals.command.v1"],
   },
   artifacts: { produces: [], consumes: [] },
   ui: { contributions: ["settings.integration.gmail"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "gmail" } },
   connection_services: [{
+    guides: connectionGuide,
     service_id: "gmail",
     title: "Gmail",
     group_id: "mail",
     summary: { key: "gmail.connection.summary" },
     auth_kind: "oauth",
     categories: ["email"],
+    // R8 catalog data. This service brings in organization work.
+    category: "organization",
     card: { purpose: { key: "gmail.connection.purpose" }, provider: "Google" },
     auth: { methods: [{
       kind: "oauth", grant: "authorization_code", authorize_url: "https://accounts.google.com/o/oauth2/v2/auth",
@@ -62,6 +63,10 @@ export const gmailIntegrationManifest = {
     ],
     outbound_note: { key: "gmail.connection.outbound" },
     setup_links: connectionLinks,
+    origins: ["https://gmail.googleapis.com"],
+    account_origins: ["https://openidconnect.googleapis.com"],
+    request_credential: { token: "bearer", oauth: "bearer" },
+    refresh: "host",
   }],
   integrations: [{ integration_id: "gmail", kind: "source", service_id: "gmail" }],
 } as const satisfies PluginManifest;
@@ -82,7 +87,7 @@ export function createGmailIntegrationPlugin(input: {
     presentSource: gmailSourcePresentation,
     now: input.now,
   });
-  return { ...definition, connectionText: { readLocale: (path: string) => providerLocale("gmail", path), guides: { gmail: connectionGuide } } };
+  return { ...definition, connectionText: { readLocale: (path: string) => providerLocale("gmail", path) } };
 }
 
 /** The OAuth return address Gmail's client was registered under (W5-11 §3.1 R1), kept byte for byte; a project segment may lead it. */

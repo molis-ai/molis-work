@@ -1,4 +1,3 @@
-import { readStorageSpace } from '@molis-ai/molis-work-storage';
 import { CloudImClient } from "./cloud-im-client.js";
 import { cloudServiceEndpoint } from "./cloud-service-endpoint.js";
 import type { Server } from "node:http";
@@ -21,6 +20,7 @@ import { localWebActionContext } from "./local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import type { ComputerShelf } from "./computer/computer-http.js";
 import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platform/ui";
+import { readStorageSpace } from "@molis-ai/molis-work-storage";
 
 /** Shelf's public actions as the person at this computer: the computer panel's records go on the Shelf through them (PG-057). */
 function homeShelf(localHost: MolisWorkLocalHost): () => ComputerShelf {
@@ -29,8 +29,8 @@ function homeShelf(localHost: MolisWorkLocalHost): () => ComputerShelf {
     let caller: ReturnType<typeof localWebActionContext> | undefined;
     const current = () => caller ??= localWebActionContext(localHost, undefined, LOCAL_OWNER_PERMISSIONS);
     return {
-      admit: async input => await client.invoke(await current(), { capability_id: "shelf.items.admit", version: 1, provider_id: PLATFORM_RECEIVE_STATION }, input) as { item: { item_id: string } },
-      remove: async itemId => client.invoke(await current(), { capability_id: "shelf.items.delete", version: 1, provider_id: PLATFORM_RECEIVE_STATION }, { item_id: itemId }),
+      admit: async input => await client.invoke(await current(), { capability_id: "shelf.items.admit", provider_id: PLATFORM_RECEIVE_STATION }, input) as { item: { item_id: string } },
+      remove: async itemId => client.invoke(await current(), { capability_id: "shelf.items.delete", provider_id: PLATFORM_RECEIVE_STATION }, { item_id: itemId }),
     };
   };
 }
@@ -38,6 +38,7 @@ function homeShelf(localHost: MolisWorkLocalHost): () => ComputerShelf {
 /** Actual Web owners, registered as soon as each exists so partial initialization has the same shutdown path. */
 export function createWebStorageResources(options: {
   cloudImLease?: import("./personal-auth.js").PersonalAccountLease;
+  teamReadOnly?: () => boolean;
   home: string; localHost: MolisWorkLocalHost; withCatalog: LocalWebCatalogRunner; fixture: ResolvedWebBoardOptions | null;
   periodic: PeriodicTasks; webViewCache: MolisWorkWebViewCache; server(): Server;
   resources: Array<readonly [string, () => unknown]>;
@@ -47,9 +48,10 @@ export function createWebStorageResources(options: {
     changed: database => webViewCache.delete(database), onError: error => hostLog.warn("schedule", "project_schedulers_not_started", error) });
   // Stop new project rounds before waiting for all periodic tasks already in flight.
   resources.unshift(["project-schedules", () => projectSchedulers.stop()]);
-  const endpoint=options.cloudImLease && cloudServiceEndpoint();
-  const teamId = readStorageSpace(home)?.teamId ?? undefined;
-  const cloud=endpoint && options.cloudImLease ? new CloudImClient(home,endpoint,options.cloudImLease,teamId) : undefined;
+  const endpoint=options.cloudImLease && cloudServiceEndpoint()?.endpoint;
+  const teamId=readStorageSpace(home)?.teamId ?? undefined;
+  const cloud=endpoint && options.cloudImLease
+    ? new CloudImClient(home,endpoint,options.cloudImLease,teamId,options.teamReadOnly) : undefined;
   const im = createLocalImServer(home, async id => {
     if (fixture && id === fixture.projectId) return { id, title: fixture.project?.display_name ?? "Molis Work",
       reference: molisWorkHostProjectReference({ projectId: id, databasePath: fixture.databasePath }) };
@@ -77,5 +79,5 @@ export function createWebStorageResources(options: {
     },
   });
   resources.push(["browser-surfaces", unregister]);
-  return { im, browserHost, sites, computer, projectExists, projectSchedules: projectSchedulers.runtimes, activeScheduleCount: projectSchedulers.activeCount };
+  return { im, browserHost, sites, computer, projectExists, activeScheduleCount: projectSchedulers.activeCount };
 }

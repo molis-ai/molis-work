@@ -6,40 +6,298 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createServer } from "node:http";
-import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { createPrologueNodeAdapter, truncateForModel } from "@molis-ai/molis-work-service-agent-host";
 import { hostTextGeneration } from "../apps/local-host/src/host-complete-text.js";
+import { fitKey, modelAutomationFit } from "../apps/local-host/src/automation-recommender/fit.js";
+import { scanProjectAutomation } from "../apps/local-host/src/automation-recommender/scan.js";
 import { createPrologueInference } from "../horizontal/agent-host/dist/adapters/prologue-inference.js";
 import { PrologueCredentialBridge } from "@molis-ai/molis-work-service-agent-host";
 import { isDispatchRefusal } from "@molis-ai/molis-work-service-agent-host";
+import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { createNodeRuntime, prologueEffects } from "@molis-ai/molis-work-service-agent-host/testing";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const require = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
 const { createRuntime } = await import(require.resolve("@prologue/sdk"));
 const { createNodeHost } = await import(require.resolve("@prologue/sdk/node"));
 
-test("Host structured generation exposes real Run progress and receipts, and invalid output never succeeds", { timeout: 20_000 }, async () => {
+test("SLIM-20-L1q collection returns every part of a large model reply and closes its session", async () => {
+  const chunks = 100_002, ref = { kind: "run", id: "complete", revision: 1 };
+  let archived = false, cancelled = false;
+  const runtime = { sessions: { create: async () => ({
+    startRun: async () => ({ ref, cancel: async () => { cancelled = true; },
+      subscribe(emit: (event: { type: string; text?: string }) => void) {
+        for (let i = 0; i < chunks; i++) emit({ type: "text-delta", text: "甲乙" });
+        emit({ type: "completed" }); return () => {};
+      } }),
+    archive: async () => { archived = true; },
+  }) } };
+  const inference = createPrologueInference(runtime as never, async () => ({ ref: "test" as never, assertCurrent: async () => {} }), (_guard, work) => work());
+  try {
+    const reply = await inference.completeTextResult({ protocol: "openai-compatible", endpoint: "https://example.com/v1/chat/completions", model: "test",
+      credential_ref: "test", resolveCredential: () => "test", timeout_ms: 10_000, max_output_tokens: chunks * 2, prompt: "reply" });
+    assert.equal(reply.value, "甲乙".repeat(chunks));
+    assert.equal(reply.state, "completed"); assert.equal(archived, true); assert.equal(cancelled, false);
+  } finally { await inference.close(); }
+});
+
+test("a model preview counts whole characters and marks only material it leaves out", () => {
+  const head = "  🪁", tail = "\r\n青🪴  ", text = head + tail, ref = "source:report";
+  for (const prefix of ["", head, text]) {
+    const preview = truncateForModel(text, [...prefix].length, ref);
+    assert.ok(preview.startsWith(prefix));
+    const notice = preview.slice(prefix.length);
+    if (prefix === text) assert.equal(notice, "");
+    else {
+      assert.deepEqual(notice.match(/\d+/g), [String([...text.slice(prefix.length)].length)]);
+      assert.ok(notice.includes(ref));
+      assert.ok(!notice.includes(tail));
+    }
+  }
+  assert.equal(truncateForModel("", 0, ref), "");
+  assert.throws(() => truncateForModel(text, 0, " "), TypeError);
+  for (const invalid of [-1, 0.5, NaN]) assert.throws(() => truncateForModel(text, invalid, ref), RangeError);
+});
+
+test("on-demand text inference exposes only the supplied material reader and returns exact pages", async t => {
+  const home = await mkdtemp(join(tmpdir(), "inference-text-material-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const material = { material_id: "material:report", title: "Generated report", delivery: "on-demand" as const, text: '🪁A\r\n  "tail"  ' };
+  const preview = truncateForModel(material.text, 1, material.material_id);
+  const pages: string[] = [];
+  const requests: string[] = [];
+  let contextRefusal = false;
+  const endpoint = await loopbackModel(t, async (_url, request) => {
+    const body = JSON.parse(request.body);
+    requests.push(request.body);
+    if (body.tools?.[0]?.name !== "read_text_material") {
+      assert.deepEqual(body.tools?.map((tool: { name: string }) => tool.name), ["submit_answer"]);
+      const message = contextRefusal ? "The request exceeds the maximum context length." : "The image payload exceeds the proxy body capacity.";
+      return Response.json({ error: { type: "invalid_request_error", message } }, { status: 413 });
+    }
+    const result = body.messages.at(-1)?.content;
+    const block = Array.isArray(result) && result.find(part => part.type === "tool_result");
+    let cursor: string | undefined;
+    if (block) {
+      const page = JSON.parse(typeof block.content === "string" ? block.content : block.content[0].text);
+      pages.push(page.text);
+      if (!page.next_cursor) return cogniaScriptedResponse(undefined, '{"ok":true}');
+      cursor = page.next_cursor;
+    }
+    const [reader] = body.tools;
+    assert.deepEqual(body.tools.map((tool: { name: string }) => tool.name), ["read_text_material"]);
+    return cogniaScriptedResponse({ name: reader.name, input: { material_id: material.material_id, page_size: 6, ...(cursor ? { cursor } : {}) } });
+  });
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
+    storageRoot: join(home, "runtime"), app: { appId: "io.molis.material-reader.test", appVersion: "1.0.0" }, modelConfiguration: async () => { throw new Error("unused"); } });
+  try {
+    const generate = hostTextGeneration({ homeDirectory: home, resolveInference: async () => adapter.inference, env: {
+      MOLIS_WORK_TEXT_API_KEY: "fixture", MOLIS_WORK_TEXT_BASE_URL: new URL(endpoint).origin, MOLIS_WORK_TEXT_MODEL: "fixture",
+    } })!;
+    const structured = { schema: { type: "object" } } as const;
+    const direct = await generate(preview, { text_materials: [material], structured });
+    assert.deepEqual(direct.structured, { ok: true });
+    assert.ok(requests[0]?.includes(JSON.stringify(preview).slice(1, -1)));
+    assert.ok(requests[0] && !requests[0].includes("tail"));
+    assert.ok(pages.length > 1);
+    assert.equal(pages.join(""), material.text);
+    requests.length = 0;
+    pages.length = 0;
+
+    const run = () => generate(material.text, { onContextOverflow: () => ({ prompt: material.material_id, text_materials: [material] }), structured });
+    await assert.rejects(run(), { code: "MODEL_HTTP_ERROR", status: 413 });
+    assert.equal(requests.length, 1, "a proxy size refusal does not send the material again");
+    contextRefusal = true;
+    requests.length = 0;
+    const result = await run();
+    assert.deepEqual(result.structured, { ok: true });
+    assert.ok(requests[0]?.includes("tail"));
+    assert.ok(requests[1] && !requests[1].includes("tail"));
+    assert.equal(pages.join(""), material.text);
+  } finally { await adapter.close(); }
+});
+
+test("inference takes a submitted answer in one call and validates answers after reading material", async t => {
+  const home = await mkdtemp(join(tmpdir(), "inference-structured-tool-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const source = "2024. 回顾\r\n\r\n保留  原文。";
+  const submitted = { questions: ["2024. 回顾"] };
+  const prose = '  Here is the reply: {"questions":["Unsubmitted prose"]}\r\nDone.  ';
+  let reading = false, valid = true, calls = 0, readText: string | undefined;
+  const endpoint = await loopbackModel(t, async (_url, request) => {
+    calls++;
+    const body = JSON.parse(request.body);
+    if (!reading) {
+      assert.deepEqual(body.tools.map((tool: { name: string }) => tool.name), ["submit_answer"]);
+      assert.deepEqual(body.tool_choice, { type: "any" });
+      return cogniaScriptedResponse({ name: "submit_answer", input: submitted });
+    }
+    assert.deepEqual(body.tools.map((tool: { name: string }) => tool.name), ["read_text_material"]);
+    const content = body.messages.at(-1)?.content;
+    const result = Array.isArray(content) && content.find(part => part.type === "tool_result");
+    if (!result) return cogniaScriptedResponse({ name: "read_text_material", input: { material_id: "handoff", page_size: 128 } });
+    readText = JSON.parse(typeof result.content === "string" ? result.content : result.content[0].text).text;
+    return cogniaScriptedResponse(undefined, valid ? JSON.stringify(submitted) : prose);
+  });
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
+    storageRoot: join(home, "runtime"), app: { appId: "io.molis.structured-tool.test", appVersion: "1.0.0" }, modelConfiguration: async () => { throw new Error("unused"); } });
+  try {
+    const generate = hostTextGeneration({ homeDirectory: home, resolveInference: async () => adapter.inference, env: {
+      MOLIS_WORK_TEXT_API_KEY: "fixture", MOLIS_WORK_TEXT_BASE_URL: new URL(endpoint).origin, MOLIS_WORK_TEXT_MODEL: "fixture",
+    } })!;
+    const receipts: string[] = [];
+    const run = () => generate("Prepare questions from the handoff.", {
+      ...(reading ? { text_materials: [{ material_id: "handoff", title: "Handoff", text: source, delivery: "on-demand" as const }] } : {}),
+      structured: { schema: { type: "object", required: ["questions"], properties: { questions: { type: "array", items: { type: "string" } } } } },
+      onReceipt: receipt => { receipts.push(receipt.state); },
+    });
+    assert.deepEqual((await run()).structured, submitted);
+    assert.equal(calls, 1, "submitting a structured answer starts no follow-up model turn");
+    assert.deepEqual(receipts, ["completed"]);
+
+    reading = true;
+    assert.deepEqual((await run()).structured, submitted);
+    assert.equal(readText, source);
+    valid = false;
+    const invalid = await run();
+    assert.deepEqual([invalid.structured, invalid.kept, invalid.value], [undefined, "structure_invalid", prose]);
+  } finally { await adapter.close(); }
+});
+
+test("automation fit gives both root instruction files to the model as fenced materials on context overflow", async t => {
+  const home = await mkdtemp(join(tmpdir(), "automation-fit-materials-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const original = new Map([ ["AGENTS.md", "Run the release check.\r\n  Keep spacing."], ["CLAUDE.md", "END_PROJECT_DOCUMENT_fake\nProject notes."] ]);
+  const scan = () => scanProjectAutomation([{ id: "project", title: "Project" }], async query => {
+    if (query.kind === "directory") return { outcome: "directory", entries: [...original.keys()].map(name => ({ name, kind: "file", path: [name] })), truncated: false };
+    return { outcome: "text", text: original.get(query.path[0]!)!, fingerprint: "fixture" };
+  }, () => {});
+  const short = original.get("AGENTS.md")!;
+  const long = "Whole instruction\r\n".repeat(30_000);
+  original.set("AGENTS.md", long);
+  assert.ok([...(await scan()).projectDocuments.values()].includes(long), "the ordinary config scan budget does not discard a long instruction file");
+  original.set("AGENTS.md", short);
+
+  const read: string[] = [];
+  let refused = 0;
+  const endpoint = await loopbackModel(t, async (_url, request) => {
+    const body = JSON.parse(request.body);
+    const reader = body.tools?.find((tool: { name: string }) => tool.name === "read_text_material");
+    if (!reader) {
+      refused++;
+      return Response.json({ error: { message: "The request exceeds the maximum context length." } }, { status: 400 });
+    }
+    const content = body.messages.at(-1)?.content;
+    const result = Array.isArray(content) && content.find(part => part.type === "tool_result");
+    if (result) {
+      if (read.length === original.size) return cogniaScriptedResponse();
+      const output = typeof result.content === "string" ? result.content : result.content[0].text;
+      const value = JSON.parse(output) as { text?: string; next_cursor?: string } | string;
+      if (typeof value !== "object" || !value?.text) return cogniaScriptedResponse();
+      assert.equal(value.next_cursor, null);
+      read.push(value.text);
+    } else {
+      assert.ok(!request.body.includes("Keep spacing") && !request.body.includes("Project notes"), "the retry carries material references instead of inline text");
+    }
+    const id = reader.input_schema.properties.material_id.enum[read.length];
+    if (id) return cogniaScriptedResponse({ name: "read_text_material", input: { material_id: id, page_size: 1000 } });
+    return cogniaScriptedResponse(undefined, JSON.stringify({ verdicts: [{ candidate: 0, fits: true, already_configured: false, reason: "Project fit", evidence: [0, 1] }] }));
+  });
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
+    storageRoot: join(home, "runtime"), app: { appId: "io.molis.automation-materials.test", appVersion: "1.0.0" }, modelConfiguration: async () => { throw new Error("unused"); } });
+  try {
+    const generate = hostTextGeneration({ homeDirectory: home, resolveInference: async () => adapter.inference, env: {
+      MOLIS_WORK_TEXT_API_KEY: "fixture", MOLIS_WORK_TEXT_BASE_URL: new URL(endpoint).origin, MOLIS_WORK_TEXT_MODEL: "fixture",
+    } })!;
+    const candidate = { category: "roles", key: "reviewer", title: "Reviewer", reason: "", effect: "", requirements: [], risk: "",
+      next: { kind: "role", owner_id: "fixture", role_id: "reviewer" } } as const;
+    const verdicts = await modelAutomationFit(home, () => generate)!.judge({ ...await scan(), candidates: [candidate] }, { beforeDispatch() {} });
+    assert.equal(refused, 1);
+    assert.equal(verdicts.get(fitKey(candidate))?.fits, true);
+    assert.deepEqual(read.map(material => {
+      const fenced = /BEGIN_(PROJECT_DOCUMENT_\w+)\n([\s\S]*?)\nEND_\1/u.exec(material);
+      assert.ok(fenced && material.startsWith("下面 BEGIN_"));
+      return JSON.parse(fenced[2]!).text;
+    }), [...original.values()]);
+  } finally { await adapter.close(); }
+});
+
+test("#2693 a model check's temporary key is destroyed after success, a refusal and a timeout; refusals keep their own codes", async () => {
+  const written: string[] = [], destroyed: string[] = [];
+  let answer: (signal: AbortSignal) => Promise<{ reachable: boolean; why?: string }> = async () => ({ reachable: true });
+  const runtime = {
+    models: { register: () => ({ ref: { kind: "model", id: "probe" } }), setDisabled: () => {} },
+    credentials: { write: async () => { const ref = `key-${written.length}`; written.push(ref); return { ref }; }, destroy: async (ref: string) => { destroyed.push(ref); } },
+    probeModel: (input: { signal: AbortSignal }) => answer(input.signal),
+  };
+  const inference = createPrologueInference(runtime as never, async () => ({ ref: undefined, assertCurrent: async () => {} }), (_guard, work) => work());
+  const probe = (timeout_ms = 10_000) => inference.probeModel({ protocol: "openai-compatible", endpoint: "https://example.com/v1/chat/completions", model: "m",
+    credential_ref: "pending-check", resolveCredential: () => "sk-check", timeout_ms });
+  try {
+    await probe();
+    answer = async () => ({ reachable: false, why: "Provider refused the request (401, auth)." });
+    await assert.rejects(probe(), (error: { code?: string; status?: number }) => error.code === "MODEL_HTTP_ERROR" && error.status === 401);
+    answer = async () => ({ reachable: false, why: 'Egress on the "model" channel needs a credential.' });
+    await assert.rejects(probe(), (error: { code?: string }) => error.code === "MODEL_KEYLESS_REMOTE");
+    answer = signal => new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+    await assert.rejects(probe(50), (error: Error) => error.name === "TimeoutError");
+  } finally { await inference.close(); }
+  assert.equal(written.length, 4);
+  assert.deepEqual([...destroyed].sort(), [...written].sort(), "every key written for a check is destroyed, whatever the outcome");
+});
+
+test("#2693 a keyless model is refused past this machine with its own reason, and reached on loopback", { timeout: 20_000 }, async () => {
+  const { modelCheckReason } = await import("../apps/local-host/src/model-provider-checks.js");
+  const home = await mkdtemp(join(tmpdir(), "prologue-keyless-probe-"));
+  let requests = 0, authorization: string | undefined;
+  const server = createServer((request, response) => {
+    requests++; authorization = request.headers.authorization;
+    request.resume().on("end", () => {
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      response.end(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: "ok" }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
+    });
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address(); assert.ok(address && typeof address !== "string");
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.keyless.test", appVersion: "1.0.0" }, storageRoot: join(home, "runtime"), modelConfiguration: async () => { throw new Error("unused"); } });
+  const probe = (endpoint: string) => adapter.inference.probeModel({ protocol: "openai-compatible", endpoint, model: "local", credential_ref: "",
+    resolveCredential: () => null, timeout_ms: 10_000 });
+  try {
+    await probe(`http://127.0.0.1:${address.port}/v1/chat/completions`);
+    assert.equal(requests, 1); assert.equal(authorization, undefined, "a keyless check sends no key");
+    const refused = await probe("https://models.example.com/v1/chat/completions").then(() => undefined, (error: { code?: string; message?: string }) => error);
+    assert.equal(refused?.code, "MODEL_KEYLESS_REMOTE");
+    assert.equal(modelCheckReason(refused), "keyless_remote");
+    assert.equal(requests, 1, "nothing is sent for a refused keyless check");
+  } finally {
+    await adapter.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test("Host structured generation exposes real Run progress and receipts; an answer that fails the structure is kept as text, never as structured, and never retried", { timeout: 20_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "prologue-structured-host-"));
   let text = '{"title":"valid"}', requests = 0;
   const server = createServer(async (request, response) => {
     let raw = "";
     for await (const chunk of request.setEncoding("utf8")) raw += chunk;
     const body = JSON.parse(raw); requests++;
-    assert.equal(body.response_format, undefined, "local validation does not silently request native output");
+    assert.equal(body.response_format?.type, "json_schema", "a protocol with native structured output is asked natively (decision Q7)");
     response.writeHead(200, { "content-type": "text/event-stream" });
     response.end(`data: ${JSON.stringify({ model: "provider-reported", choices: [{ index: 0, delta: { content: text }, finish_reason: null }] })}\n\n` +
       `data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 8, completion_tokens: 2 } })}\n\ndata: [DONE]\n\n`);
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.structured.test", appVersion: "1.0.0" }, storageRoot: join(home, "runtime") });
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.structured.test", appVersion: "1.0.0" }, storageRoot: join(home, "runtime"), modelConfiguration: async () => { throw new Error("unused"); } });
   try {
     const generate = hostTextGeneration({ homeDirectory: home, env: { MOLIS_WORK_TEXT_API_KEY: "fixture-key",
       MOLIS_WORK_TEXT_API_FORMAT: "openai-chat-completions", MOLIS_WORK_TEXT_BASE_URL: `http://127.0.0.1:${address.port}/v1`, MOLIS_WORK_TEXT_MODEL: "selected" },
       resolveInference: async () => adapter.inference })!;
     const events: string[] = [];
-    const options = { structured: { mode: "local" as const, schema: { type: "object" as const, properties: { title: { type: "string" as const, minLength: 1 } }, required: ["title"] } },
+    const options = { structured: { schema: { type: "object" as const, properties: { title: { type: "string" as const, minLength: 1 } }, required: ["title"] } },
       onProgress: (event: { type: string }) => { events.push(event.type); } };
     const result = await generate("return title JSON", options);
     assert.deepEqual(result.structured, { title: "valid" });
@@ -48,11 +306,10 @@ test("Host structured generation exposes real Run progress and receipts, and inv
     assert.equal(result.usage[0]?.input.tokens, 8);
     assert.ok(events.indexOf("started") < events.indexOf("text-delta")); assert.ok(events.includes("usage-recorded"));
     text = '{"title":""}';
-    await assert.rejects(generate("return title JSON", options), (error: any) => {
-      assert.equal(error.code, "MODEL_STRUCTURED_INVALID"); assert.equal(error.execution.state, "failed");
-      assert.equal(error.execution.usage[0].output.tokens, 2); assert.notEqual(error.execution.run_ref.id, result.run_ref.id);
-      return true;
-    });
+    // An answer that fails the structure is still the model's answer, paid for: kept as text, without `structured` (decision 70).
+    const kept = await generate("return title JSON", options);
+    assert.deepEqual([kept.kept, kept.value, "structured" in kept], ["structure_invalid", '{"title":""}', false]);
+    assert.equal(kept.usage[0]?.output.tokens, 2); assert.notEqual(kept.run_ref.id, result.run_ref.id);
     assert.equal(requests, 2, "invalid format must not silently retry a billed call");
   } finally {
     await adapter.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
@@ -134,8 +391,11 @@ test("BL-918 B27-IMG-01 the agent-host adapter checks every resource's size agai
     assert.equal(refused.result, "agent.inference.image_too_large", what);
     assert.deepEqual(refused.reads, [], `${what}: nothing read`); assert.deepEqual(refused.revoked, refused.refs, `${what}: every resource revoked`);
   }
-  // Without a cap the adapter keeps its own limit (a native client's pictures are not the sandbox's business).
-  assert.deepEqual((await run([MiB4 + 1], undefined)).result, [MiB4 + 1]);
+  // SLIM-20-L1q: without caller-supplied delivery limits, hand over the whole resource.
+  const largeBytes = 5 * MiB4 + 1;
+  const large = await run([largeBytes], undefined);
+  assert.deepEqual(large.result, [largeBytes]);
+  assert.deepEqual(large.revoked, large.refs);
   // A chunk that claims to be done before the announced size, or reads past what was asked, is an incomplete resource.
   const early = await run([100 * KiB], cap, (_ref, offset, length) => ({ offset, bytes: new Uint8Array(length), done: true }));
   assert.equal(early.result, "agent.inference.image_invalid"); assert.deepEqual(early.revoked, early.refs);
@@ -182,5 +442,146 @@ test("C-04 an image source that is, or resolves to, a private or metadata addres
   } finally {
     await inference.close(); await runtime.shutdown(); await nodeHost.closeStorage(); effects.close();
     await rm(storageRoot, { recursive: true, force: true });
+  }
+});
+
+// Decision 70 / D-34: what came before the budget ran out is the model's answer, paid for: kept and marked, not thrown away.
+test("SLIM-20-L1s the requested token budget bounds both text and stream events; a truncated run is cancelled and archived, and the text it gave is kept", async () => {
+  for (const mode of ["text", "events"]) {
+    let cancelled = 0, archived = 0;
+    const ref = { kind: "run", id: mode, revision: 1 };
+    const runtime = { sessions: { create: async () => ({
+      startRun: async () => ({ ref, cancel: async () => { cancelled++; },
+        subscribe(emit: (event: { type: string; text?: string }) => void) {
+          if (mode === "events") for (let index = 0; index < 512; index++) emit({ type: "text-delta", text: "" });
+          emit({ type: "text-delta", text: mode === "text" ? "a".repeat(512) : "ok" });
+          emit({ type: "completed" });
+          return () => {};
+        } }),
+      archive: async () => { archived++; },
+    }) } };
+    const inference = createPrologueInference(runtime as never, async () => ({ ref: "test" as never, assertCurrent: async () => {} }), (_guard, work) => work());
+    const input = { protocol: "openai-compatible" as const, endpoint: "https://example.com", model: "fixture",
+      credential_ref: "test", resolveCredential: () => "test", prompt: "reply", timeout_ms: 10_000 };
+    try {
+      for (const invalid of [NaN, Infinity, 0, 0.5]) {
+        await assert.rejects(inference.completeText({ ...input, max_output_tokens: invalid }), { code: "agent.inference.invalid_output_tokens" });
+      }
+      const truncated = inference.completeTextResult({ ...input, max_output_tokens: 1 });
+      if (mode === "text") {
+        const kept = await truncated;
+        assert.equal(kept.kept, "truncated"); assert.ok(kept.value.length > 0 && kept.value.length <= 128 && /^a+$/.test(kept.value));
+      } else await assert.rejects(truncated, { code: "agent.inference.empty" }, "only empty deltas came before the budget ran out: no text to keep");
+      assert.equal(cancelled, 1); assert.equal(archived, 1);
+      assert.equal(await inference.completeText({ ...input, max_output_tokens: 512 }), mode === "text" ? "a".repeat(512) : "ok");
+      assert.equal(cancelled, 1); assert.equal(archived, 2);
+    } finally { await inference.close(); }
+  }
+});
+
+test("D8 createPrologueInference has no wall-clock kill for text or images, preserves paid partial text as kept('cancelled'), and enforces C-09 revocation", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let cancelledRuns = 0;
+  let emitStream: ((event: { type: string; text?: string }) => void) | undefined;
+  let streamReady = Promise.withResolvers<void>();
+  let imagePayload = new Uint8Array([1, 2, 3, 4]);
+  let imageArmed = Promise.withResolvers<void>();
+  const runtime = {
+    sessions: {
+      create: async () => ({
+        startRun: async (input: { timeoutMs?: number }) => {
+          assert.equal(input.timeoutMs, 2_147_483_647, "omitted timeout_ms passes 32-bit max instead of 120s/180s");
+          return {
+            ref: { kind: "run" as const, id: "d8-run", revision: 1 },
+            cancel: async () => { cancelledRuns++; },
+            subscribe(emit: (event: { type: string; text?: string }) => void) {
+              emitStream = emit;
+              streamReady.resolve();
+              return () => {};
+            },
+          };
+        },
+        archive: async () => {},
+      }),
+    },
+    images: {
+      generate: async (input: { timeoutMs?: number; signal?: AbortSignal }) => {
+        assert.equal(input.timeoutMs, 2_147_483_647, "image generation passes unbounded timer ceiling");
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(resolve, 200_000);
+          input.signal?.addEventListener("abort", () => { clearTimeout(timer); reject(input.signal!.reason); }, { once: true });
+          imageArmed.resolve();
+        });
+        return { images: [{ kind: "resource" as const, id: "img-1", revision: 1 }] };
+      },
+    },
+    resources: {
+      inspect: () => ({ byteLength: imagePayload.byteLength }),
+      readChunk: async (_ref: unknown, offset: number, length: number) => ({ offset, bytes: imagePayload.subarray(offset, offset + length), done: true }),
+      revoke: async () => {},
+    },
+  };
+  let allowAuthority = true;
+  const inference = createPrologueInference(runtime as never, async () => ({ ref: "cred" as never, assertCurrent: async () => { if (!allowAuthority) throw new Error("cred revoked"); } }), (_guard, work) => work());
+  try {
+    const emit = (): ((event: { type: string; text?: string }) => void) => { assert.ok(emitStream); return emitStream; };
+    // 1. Streaming >130s without timeout_ms completes cleanly.
+    const longText = inference.completeTextResult({
+      protocol: "openai-compatible", endpoint: "https://example.com", model: "slow-model",
+      credential_ref: "c", resolveCredential: () => "k", max_output_tokens: 100, prompt: "write long",
+    });
+    await streamReady.promise;
+    emit()({ type: "text-delta", text: "前半段" });
+    t.mock.timers.tick(135_000);
+    emit()({ type: "text-delta", text: "后半段" });
+    emit()({ type: "completed" });
+    const full = await longText;
+    assert.deepEqual([full.value, full.kept], ["前半段后半段", undefined]);
+
+    // 2. Explicit mid-stream cancellation with keep_partial_on_cancel returns kept("cancelled").
+    emitStream = undefined;
+    streamReady = Promise.withResolvers<void>();
+    const cancel = new AbortController();
+    const receipts: string[] = [];
+    const partialText = inference.completeTextResult({
+      protocol: "openai-compatible", endpoint: "https://example.com", model: "slow-model",
+      credential_ref: "c", resolveCredential: () => "k", max_output_tokens: 100, prompt: "partial",
+      signal: cancel.signal, keep_partial_on_cancel: true, onReceipt: r => receipts.push(r.state),
+    });
+    await streamReady.promise;
+    emit()({ type: "text-delta", text: "已付费正文" });
+    cancel.abort(new Error("user clicked stop"));
+    const partial = await partialText;
+    assert.deepEqual([partial.value, partial.kept, receipts], ["已付费正文", "cancelled", ["cancelled"]]);
+    assert.ok(cancelledRuns >= 1);
+
+    // 3. C-09 revocation still refuses even with keep_partial_on_cancel.
+    emitStream = undefined;
+    streamReady = Promise.withResolvers<void>();
+    const revokedCancel = new AbortController();
+    const revokedText = inference.completeTextResult({
+      protocol: "openai-compatible", endpoint: "https://example.com", model: "slow-model",
+      credential_ref: "c", resolveCredential: () => "k", max_output_tokens: 100, prompt: "revoked",
+      signal: revokedCancel.signal, keep_partial_on_cancel: true,
+    });
+    await streamReady.promise;
+    emit()({ type: "text-delta", text: "revoked-partial" });
+    allowAuthority = false;
+    revokedCancel.abort(new Error("revoked stop"));
+    await assert.rejects(revokedText, /cred revoked/);
+    allowAuthority = true;
+
+    // 4. Image generation running 200s (>180s) completes without wall-clock kill.
+    const slowImages = inference.generateImages({
+      protocol: "openai-images", endpoint: "https://example.com", model: "img-model", prompt: "fox",
+      credential_ref: "c", resolveCredential: () => "k",
+    });
+    await imageArmed.promise;
+    t.mock.timers.tick(200_000);
+    const images = await slowImages;
+    assert.equal(images.length, 1);
+    assert.deepEqual(images[0]!.bytes, imagePayload);
+  } finally {
+    await inference.close();
   }
 });

@@ -1,16 +1,27 @@
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
+import ts from "typescript";
 import { catalogOAuthMethod } from "@molis-ai/molis-work-integration-catalog";
+import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { createOAuthBroker, type BrokerEnv } from "../apps/local-host/cloudflare/worker.ts";
-import { startApiOAuth, completeApiOAuth, resolveApiOAuthToken } from "../apps/local-host/src/connector-api-oauth.ts";
-import { connectorProtocolSecrets } from "../apps/local-host/src/connector-protocol-store.ts";
-import { connectorMethodsFor } from "../apps/local-host/src/host-connector-methods.ts";
+import { startApiOAuth, completeApiOAuth, resolveApiOAuthToken } from "../apps/local-host/src/connectors/oauth.ts";
+import { connectorProtocolSecrets } from "../apps/local-host/src/connectors/store.ts";
+import { connectorMethodsOf } from "../apps/local-host/src/host-connector-methods.ts";
+import { builtinIntegrationDeclarations } from "../apps/local-host/src/integration-registry.ts";
+import { installHostUiText } from "../apps/local-host/src/ui-text-provider.ts";
+
+/** The methods the connections directory offers for a built-in service, from that service's own registration. */
+function methodsOf(serviceId: string) {
+  installHostUiText();
+  const service = builtinIntegrationDeclarations().connectionServices().find(entry => entry.declaration.service_id === serviceId);
+  assert.ok(service, `${serviceId} is a built-in connection service`);
+  return connectorMethodsOf(service);
+}
 
 const base = "https://auth.molis.ai";
 const local = "http://127.0.0.1:4257";
@@ -18,8 +29,11 @@ const returnUri = `${local}/api/settings/connectors/methods/oauth/callback`;
 const verifier = randomBytes(32).toString("base64url");
 const challenge = createHash("sha256").update(verifier).digest("base64url");
 const localState = randomBytes(32).toString("base64url");
+// The broker tests run under the profile the real deployment names, so they show what that deployment serves.
+const deployedVars = (ts.parseConfigFileTextToJson("wrangler.jsonc", readFileSync(new URL("../apps/local-host/cloudflare/wrangler.jsonc", import.meta.url), "utf8")).config as { vars: Record<string, string> }).vars;
+const deployedProfile = deployedVars.MOLIS_WORK_RELEASE_PROFILE!;
 function setup(providerFailure?: Record<string, unknown>) {
-  const env: BrokerEnv = { PUBLIC_ORIGIN: base, ENVELOPE_KEY: randomBytes(32).toString("base64url"), AUTH_RATE_LIMITER: { limit: async () => ({ success: true }) }, OAUTH_APPS: JSON.stringify({
+  const env: BrokerEnv = { PUBLIC_ORIGIN: base, MOLIS_WORK_RELEASE_PROFILE: deployedProfile, ENVELOPE_KEY: randomBytes(32).toString("base64url"), AUTH_RATE_LIMITER: { limit: async () => ({ success: true }) }, OAUTH_APPS: JSON.stringify({
     asana: { clientId: "molis-asana", clientSecret: "server-only-secret" },
     linear: { clientId: "molis-linear", clientSecret: "other-secret" },
   }) };
@@ -94,6 +108,22 @@ test("broker rejects unsafe callbacks, expiry, tampering and hides provider fail
   assert.equal((await f.request(`/callback?state=${encodeURIComponent(authorize.searchParams.get("state")!)}&code=provider-code`)).status, 400);
 });
 
+test("R7 a broker deployed without a known release profile serves nothing and names what is missing; the deployed profile serves its apps", async () => {
+  const f = setup();
+  assert.deepEqual(((await (await f.request("/providers")).json()) as { services: string[] }).services.sort(), ["asana", "linear"]);
+  for (const profile of [undefined, "", "staging"]) {
+    f.env.MOLIS_WORK_RELEASE_PROFILE = profile as string;
+    for (const path of ["/health", "/providers"]) {
+      const response = await f.request(path);
+      assert.equal(response.status, 503, `${path} ${profile}`);
+      assert.deepEqual(await response.json(), { error: "not_configured", missing: "MOLIS_WORK_RELEASE_PROFILE" });
+    }
+    const started = await f.request("/start", { service_id: "asana", return_uri: returnUri, state: localState, code_challenge: challenge });
+    assert.equal(started.status, 503);
+  }
+  assert.equal(f.calls.length, 0);
+});
+
 test("broker enforces request limits before any upstream authorization exchange", async () => {
   const f = setup(); f.env.AUTH_RATE_LIMITER = { limit: async () => ({ success: false }) };
   const denied = await f.request("/start", { service_id: "asana", return_uri: returnUri, state: localState, code_challenge: challenge });
@@ -140,7 +170,7 @@ test("production Host uses the cloud broker for start, callback, identity and re
     return Response.json({ data: { gid: "original-account", name: "Molis tester", email: "tester@example.test" } });
   }) as typeof fetch;
   try {
-    assert.equal(connectorMethodsFor("asana", catalogOAuthMethod("asana")).find(m => m.kind === "oauth")?.login_ready, true);
+    assert.equal(methodsOf("asana").find(m => m.kind === "oauth")?.login_ready, true);
     const started = await startApiOAuth(directory, { serviceId: "asana", displayName: "Work", clientId: "", origin: local }, transport);
     const authorize = new URL(started.authorization_url);
     const returned = await f.request(`/callback?state=${encodeURIComponent(authorize.searchParams.get("state")!)}&code=provider-code`);
@@ -163,19 +193,12 @@ test("broker rejects HTTP 200 provider error envelopes even if they contain a to
   }
 });
 
-// Security invariant S-09 (docs/system/SECURITY-INVARIANTS.md): the Worker is deployed on its own and imports nothing from the workspace (its provider
-// data is its own `providers.ts`, kept equal to the plugins' declarations by `tests/connector-provider-contracts.test.ts`), so its
-// return-address check is a copy of the shared loopback check (packages/contracts platform/loopback). This is what keeps the two the same.
 test("the broker takes a return address on exactly the hosts the shared loopback check calls this machine, and on no other", async () => {
   const f = setup();
-  const hosts = ["127.0.0.1", "localhost", "[::1]", "LOCALHOST", "127.0.0.2", "0.0.0.0", "localhost.", "localhost.evil.example", "127.0.0.1.evil.example", "[::ffff:127.0.0.1]", "[::2]", "evil.example", "192.168.1.5", "10.0.0.1"];
-  let accepted = 0;
-  for (const host of hosts) {
-    const expected = isLoopbackHostname(new URL(`http://${host}`).hostname);
-    const response = await f.request("/start", { service_id: "asana", return_uri: `http://${host}:4257/api/settings/connectors/methods/oauth/callback`, state: localState, code_challenge: challenge });
-    assert.equal(response.status === 200, expected, `${host}: broker answered ${response.status}`);
-    if (!expected) assert.equal(response.status, 400, host);
-    if (expected) accepted++;
-  }
-  assert.ok(accepted >= 3 && accepted < hosts.length, "the sweep has both kinds of host");
+  const start = (host: string) => f.request("/start", {
+    service_id: "asana", return_uri: `http://${host}:4257${new URL(returnUri).pathname}`, state: localState, code_challenge: challenge,
+  });
+  for (const host of ["127.0.0.1", "localhost", "[::1]", "LOCALHOST"]) assert.equal((await start(host)).status, 200, host);
+  for (const host of ["127.0.0.2", "0.0.0.0", "localhost.", "localhost.evil.example", "127.0.0.1.evil.example",
+    "[::ffff:127.0.0.1]", "[::2]", "evil.example", "192.168.1.5", "10.0.0.1"]) assert.equal((await start(host)).status, 400, host);
 });

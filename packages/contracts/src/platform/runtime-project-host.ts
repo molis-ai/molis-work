@@ -1,6 +1,6 @@
-import type { ProjectRecord, DeleteProjectInput, ProjectDeletionResult } from "../modules/projects.js";
+import type { ProjectRecord } from "../modules/projects.js";
 import type {
-  RuntimeWorkContext, RuntimeProjectSuggestionClue, MolisWorkRuntimeContextResolution,
+  RuntimeWorkContext, MolisWorkRuntimeContextResolution,
   BindRuntimeWorkContextInput, UnbindRuntimeWorkContextInput, MolisWorkRuntimeContextUnbindResult,
   RejectRuntimeContextSuggestionInput, MolisWorkRuntimeContextSuggestionRejectionResult,
   CreateAndBindRuntimeContextInput,
@@ -15,12 +15,6 @@ export interface MolisWorkRuntimeContextHost {
   nativeRuntimeSessionId?: string | null;
   /** The work entry the host declared (`MOLIS_WORK_WORK_CONTEXT_ID`: a desktop panel, an integration check); the Session is routed by it. */
   hostWorkContextId?: string | null;
-  /**
-   * Host-only non-authoritative hints for a fresh Session. They may rank
-   * projects, but never establish a binding and are never supplied by a
-   * Runtime MCP tool argument.
-   */
-  projectSuggestionClues?: readonly RuntimeProjectSuggestionClue[];
   /** Desktop TUI panel that launched this MCP process, if any. */
   panelId?: string | null;
 }
@@ -33,15 +27,14 @@ export interface MolisWorkRuntimeConnection {
 
 /** Existing project/context operations exposed for a bounded catalog lifetime. */
 export interface RuntimeProjectApplicationApi {
-  resolveRuntimeContext(context: RuntimeWorkContext, clues?: readonly RuntimeProjectSuggestionClue[]): MolisWorkRuntimeContextResolution;
+  resolveRuntimeContext(context: RuntimeWorkContext): MolisWorkRuntimeContextResolution;
   listProjects(): ProjectRecord[];
   /** Every live partition, the personal space included. */
   listPartitions(): ProjectRecord[];
-  bindRuntimeContext(input: BindRuntimeWorkContextInput): MolisWorkRuntimeContextResolution;
+  bindRuntimeContext(input: BindRuntimeWorkContextInput, authorizeProject?: (projectId: string) => void): MolisWorkRuntimeContextResolution;
   unbindRuntimeContext(input: UnbindRuntimeWorkContextInput): MolisWorkRuntimeContextUnbindResult;
   rejectRuntimeContextSuggestion(input: RejectRuntimeContextSuggestionInput): MolisWorkRuntimeContextSuggestionRejectionResult;
   createProjectAndBindRuntimeContext(input: CreateAndBindRuntimeContextInput): Promise<MolisWorkRuntimeContextResolution>;
-  deleteProject(input: DeleteProjectInput): Promise<ProjectDeletionResult>;
 }
 
 export interface RuntimeProjectCatalogProvider {

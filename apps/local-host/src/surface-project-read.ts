@@ -1,4 +1,4 @@
-import { ActionError, bindActionClient, requireSynchronous, type ActionCallContext, type ActionClient, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, READ_ONLY_EFFECTS, bindActionClient, narrowAllowedEffects, requireSynchronous, type ActionCallContext, type ActionClient, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PresentationValues, PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { surfaceCompositionActions, SURFACES_PROVIDER_ID, type SurfaceItem, type SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
@@ -51,7 +51,7 @@ export function projectSurfaceContext(host: LocalHost<MolisWorkProjectRuntime>, 
     return Promise.resolve(wake).then(() => host.withExistingRuntime(reference, async runtime => {
       requireSynchronous(transport.assert_authority_current?.());
       if (!homeDirectory) throw new ActionError("actions.unavailable", "呈现需要 Home 目录");
-      const original = surfaceHomeDirectory({ store: runtime.store, reference, homeDirectory, home: owner.homePlugins, readCatalog });
+      const original = surfaceHomeDirectory({ store: runtime.store, reference, homeDirectory, readCatalog });
       const catalog = slot ? slotCatalog(original, slot) : original;
       const authority = openProjectPersonContext(owner, reference, runtime.store, retained?.signal ?? signal);
       const caller = retained ? { ...authority.caller, assert_authority_current: (...args: Parameters<NonNullable<ActionCallContext["assert_authority_current"]>>) => {
@@ -72,7 +72,7 @@ function slotCatalog(original: SurfaceProjectContext["catalog"], slot: SurfaceSl
 }
 
 export function displayValues(sample: HomeReadSample, client: ActionClient, caller: ActionCallContext, transport: Transport) {
-  const read = bindActionClient(client, () => ({ ...caller, query_only: true, read_only_effects: true }));
+  const read = bindActionClient(client, () => ({ ...caller, query_only: true, allowed_effects: narrowAllowedEffects(caller.allowed_effects, READ_ONLY_EFFECTS) }));
   return (view: ActionView, input: PresentationValuesInput, signal: AbortSignal) => read.invoke<PresentationValuesInput, PresentationValues>(
     { ...view, ...reference(view) }, input, { ...transport, signal, assert_authority_current: () => {
       requireSynchronous(transport.assert_authority_current?.());
@@ -154,7 +154,7 @@ function positionAccess(sample: HomeReadSample, context: SurfaceProjectContext, 
       const fallback = assertHomeDisplayReader(sample, selected.entry, selected.item);
       if (fallback) {
         if (request.slot.kind === "attention") attentionPositionGuard(sample, context, selected.entry.plugin.plugin_id, selected.subject)();
-        const stage = openProvedHomeObject(sample.catalog, selected.entry, fallback, prefix);
+        const stage = openProvedHomeObject(selected.entry, fallback, prefix);
         current();
         return stage;
       }
@@ -205,7 +205,7 @@ export function projectSurfaceSearch(project: ReturnType<typeof projectSurfaceCo
       const deadline = startSurfaceRead(signal);
       const current = () => requireSynchronous(transport.assert_authority_current?.());
       try {
-        const read = bindActionClient(client, () => ({ ...caller, query_only: true, read_only_effects: true }));
+        const read = bindActionClient(client, () => ({ ...caller, query_only: true, allowed_effects: narrowAllowedEffects(caller.allowed_effects, READ_ONLY_EFFECTS) }));
         const found = await deadline.wait(read.invoke({ ...searchActions.query, provider_id: SEARCH_PROVIDER_ID },
           { query, limit: 8, scope: "project" }, { ...transport, signal: deadline.signal }));
         current();

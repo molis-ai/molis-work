@@ -1,11 +1,19 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
-import { GoalProjectApplication, boardSnapshot } from "./fixtures/goal-application.js";
+import vm from "node:vm";
+import { LocalProjectDatabase, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
+import { GOAL_PLUGIN_OBJECT_SOURCE, goalPluginObjectRef } from "@molis-ai/molis-work-plugin-goals/contract";
+import { createUiRequest } from "@molis-ai/molis-work-ui-host";
+import { GoalProjectApplication, boardSnapshot, goalApplicationFor } from "./fixtures/goal-application.js";
+import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks } from "./fixtures/page-text-packs.js";
+import { openTestHome } from "./fixtures/test-home.js";
+import { insertHistoricalPolicy } from "./historical-sql-fixture.js";
 
 
 function fixture() {
@@ -48,7 +56,7 @@ test("createIntent writes requirements and relations in one retryable operation"
       assert.equal(Object.hasOwn(child.goal, field), false);
       assert.equal(Object.hasOwn(replay.goal, field), false);
     }
-    const finalCursor = Number(data.store.db.prepare("SELECT MAX(seq) AS n FROM events WHERE project_id=?").get("board")?.n);
+    const finalCursor = Number((data.store.db.prepare("SELECT MAX(seq) AS n FROM events WHERE project_id=?").get("board") as { n: number } | undefined)?.n);
     assert.equal(child.observed_event_cursor, finalCursor);
     assert.equal(replay.observed_event_cursor, child.observed_event_cursor);
     const state = data.app.goalEvents.readState("board", child.goal.goal_id);
@@ -157,4 +165,596 @@ test("listGoals continues from saved sort keys after the cursor goal changes", (
     store.close();
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+// --- Non-Chrome harness for shipped Goals event-document-bundle.js (W2-18-GOAL-PIN-RETRY-01 & timeline pagination retry) ---
+
+const EVENT_DOC_BUNDLE = readFileSync(new URL("../plugins/native/goals/dist/event-document-bundle.js", import.meta.url), "utf8");
+const GOAL_VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
+const goalKebab = (name: string) => name.replace(/[A-Z]/gu, c => "-" + c.toLowerCase());
+const goalDecode = (text: string) => text.replace(/&lt;/gu, "<").replace(/&gt;/gu, ">").replace(/&quot;/gu, '"').replace(/&#39;/gu, "'").replace(/&amp;/gu, "&");
+
+function goalSplitTop(input: string, sep: string): string[] {
+  const parts: string[] = [];
+  let depth = 0, quote = "", start = 0;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i]!;
+    if (quote) { if (ch === quote) quote = ""; continue; }
+    if (ch === '"' || ch === "'") quote = ch;
+    else if (ch === "(" || ch === "[") depth++;
+    else if (ch === ")" || ch === "]") depth--;
+    else if (depth === 0 && ch === sep) { parts.push(input.slice(start, i).trim()); start = i + 1; }
+  }
+  parts.push(input.slice(start).trim());
+  return parts.filter(Boolean);
+}
+
+function goalMatchSimple(el: GoalDomNode, simple: string): boolean {
+  let rest = simple.trim();
+  while (rest) {
+    if (rest.startsWith(":not(")) {
+      let depth = 0, end = -1;
+      for (let i = 4; i < rest.length; i++) {
+        if (rest[i] === "(") depth++;
+        else if (rest[i] === ")") { depth--; if (depth === 0) { end = i; break; } }
+      }
+      if (goalMatchSelector(el, rest.slice(5, end))) return false;
+      rest = rest.slice(end + 1);
+    } else if (rest.startsWith(":disabled")) { if (!el.disabled) return false; rest = rest.slice(9); }
+    else if (rest.startsWith(":checked")) { if (!el.checked) return false; rest = rest.slice(8); }
+    else if (rest.startsWith(":invalid")) { return false; }
+    else if (rest.startsWith("[")) {
+      const end = rest.indexOf("]"), expr = rest.slice(1, end), eq = expr.indexOf("=");
+      if (eq < 0) { if (!el.hasAttribute(expr.trim())) return false; }
+      else {
+        const key = expr.slice(0, eq).trim();
+        let val = expr.slice(eq + 1).trim();
+        if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) val = val.slice(1, -1);
+        if (el.getAttribute(key) !== val) return false;
+      }
+      rest = rest.slice(end + 1);
+    } else if (rest.startsWith(".")) {
+      const m = /^\.([a-zA-Z0-9_-]+)/u.exec(rest)!;
+      if (!el.classList.contains(m[1]!)) return false;
+      rest = rest.slice(m[0].length);
+    } else if (rest.startsWith("#")) {
+      const m = /^#([a-zA-Z0-9_-]+)/u.exec(rest)!;
+      if (el.getAttribute("id") !== m[1]) return false;
+      rest = rest.slice(m[0].length);
+    } else if (rest.startsWith("*")) { rest = rest.slice(1); }
+    else {
+      const m = /^([a-zA-Z0-9_-]+)/u.exec(rest);
+      if (!m || el.tagName !== m[1]!.toUpperCase()) return false;
+      rest = rest.slice(m[0].length);
+    }
+  }
+  return true;
+}
+
+function goalMatchSelector(el: GoalDomNode, selector: string): boolean {
+  for (const branch of goalSplitTop(selector, ",")) {
+    const tokens: Array<{ rel: " " | ">"; part: string }> = [];
+    let cur = "", rel: " " | ">" = " ", depth = 0, quote = "";
+    for (let i = 0; i < branch.length; i++) {
+      const ch = branch[i]!;
+      if (quote) { cur += ch; if (ch === quote) quote = ""; continue; }
+      if (ch === '"' || ch === "'") { quote = ch; cur += ch; continue; }
+      if (ch === "(" || ch === "[") { depth++; cur += ch; continue; }
+      if (ch === ")" || ch === "]") { depth--; cur += ch; continue; }
+      if (depth === 0 && (ch === " " || ch === ">")) {
+        if (cur) { tokens.push({ rel, part: cur }); cur = ""; rel = " "; }
+        if (ch === ">") rel = ">";
+        continue;
+      }
+      cur += ch;
+    }
+    if (cur) tokens.push({ rel, part: cur });
+    const check = (node: GoalDomNode, idx: number): boolean => {
+      if (!goalMatchSimple(node, tokens[idx]!.part)) return false;
+      if (idx === 0) return true;
+      if (tokens[idx]!.rel === ">") return node.parentElement ? check(node.parentElement, idx - 1) : false;
+      for (let up = node.parentElement; up; up = up.parentElement) if (check(up, idx - 1)) return true;
+      return false;
+    };
+    if (tokens.length && check(el, tokens.length - 1)) return true;
+  }
+  return false;
+}
+
+class GoalDomNode {
+  readonly tagName: string;
+  parentNode: GoalDomNode | null = null;
+  readonly childNodes: GoalDomNode[] = [];
+  readonly attrs = new Map<string, string>();
+  readonly listeners = new Map<string, Array<(event: Record<string, unknown>) => void>>();
+  value = "";
+  checked = false;
+  type = "";
+  name = "";
+  dateTime = "";
+  inert = false;
+  open = false;
+  private _text = "";
+  readonly dataset: Record<string, string>;
+  readonly classList = {
+    add: (...names: string[]) => {
+      const set = new Set(this.className.split(/\s+/u).filter(Boolean));
+      for (const n of names) if (n) set.add(n);
+      this.className = [...set].join(" ");
+    },
+    remove: (...names: string[]) => {
+      const set = new Set(this.className.split(/\s+/u).filter(Boolean));
+      for (const n of names) set.delete(n);
+      this.className = [...set].join(" ");
+    },
+    toggle: (name: string, force?: boolean) => {
+      const next = force ?? !this.classList.contains(name);
+      if (next) this.classList.add(name); else this.classList.remove(name);
+      return next;
+    },
+    contains: (name: string) => this.className.split(/\s+/u).includes(name),
+  };
+
+  constructor(tag: string) {
+    this.tagName = tag.toUpperCase();
+    this.dataset = new Proxy<Record<string, string>>({}, {
+      get: (_t, prop) => typeof prop === "string" ? this.attrs.get("data-" + goalKebab(prop)) : undefined,
+      set: (_t, prop, val) => { if (typeof prop === "string") this.setAttribute("data-" + goalKebab(prop), String(val)); return true; },
+      deleteProperty: (_t, prop) => { if (typeof prop === "string") this.removeAttribute("data-" + goalKebab(prop)); return true; },
+    });
+  }
+  get parentElement(): GoalDomNode | null { return this.parentNode && !this.parentNode.tagName.startsWith("#") ? this.parentNode : null; }
+  get children(): GoalDomNode[] { return this.childNodes.filter(c => !c.tagName.startsWith("#")); }
+  get isConnected(): boolean { return this.tagName === "BODY" || Boolean(this.parentNode?.isConnected); }
+  get className(): string { return this.attrs.get("class") ?? ""; }
+  set className(v: string) { this.attrs.set("class", v); }
+  get hidden(): boolean { return this.attrs.has("hidden"); }
+  set hidden(v: boolean) { if (v) this.setAttribute("hidden", ""); else this.removeAttribute("hidden"); }
+  get disabled(): boolean { return this.attrs.has("disabled"); }
+  set disabled(v: boolean) { if (v) this.setAttribute("disabled", ""); else this.removeAttribute("disabled"); }
+  get textContent(): string {
+    if (this.tagName === "#TEXT") return this._text;
+    return this.childNodes.length ? this.childNodes.map(c => c.textContent).join("") : this._text;
+  }
+  set textContent(v: string) {
+    for (const c of this.childNodes) c.parentNode = null;
+    this.childNodes.length = 0;
+    this._text = String(v ?? "");
+  }
+  get innerHTML(): string { return this.textContent; }
+  set innerHTML(html: string) { this.replaceChildren(...parseGoalHtml(html)); }
+  setAttribute(name: string, value: string) {
+    const lower = name.toLowerCase();
+    this.attrs.set(lower, String(value));
+    if (lower === "value") this.value = String(value);
+    if (lower === "name") this.name = String(value);
+    if (lower === "type") this.type = String(value);
+    if (lower === "checked") this.checked = true;
+  }
+  getAttribute(name: string): string | null {
+    const lower = name.toLowerCase();
+    if (lower === "name" && this.name) return this.name;
+    if (lower === "type" && this.type) return this.type;
+    return this.attrs.get(lower) ?? null;
+  }
+  hasAttribute(name: string): boolean { return this.attrs.has(name.toLowerCase()); }
+  removeAttribute(name: string) { this.attrs.delete(name.toLowerCase()); }
+  append(...nodes: Array<GoalDomNode | string>) {
+    for (const raw of nodes) {
+      if (typeof raw === "string") {
+        const text = new GoalDomNode("#TEXT"); text._text = raw; text.parentNode = this; this.childNodes.push(text);
+      } else {
+        raw.remove(); raw.parentNode = this; this.childNodes.push(raw);
+      }
+    }
+  }
+  replaceChildren(...nodes: Array<GoalDomNode | string>) {
+    for (const c of this.childNodes) c.parentNode = null;
+    this.childNodes.length = 0; this._text = "";
+    this.append(...nodes);
+  }
+  remove() {
+    if (!this.parentNode) return;
+    const idx = this.parentNode.childNodes.indexOf(this);
+    if (idx >= 0) this.parentNode.childNodes.splice(idx, 1);
+    this.parentNode = null;
+  }
+  contains(node: GoalDomNode | null): boolean {
+    for (let cur = node; cur; cur = cur.parentNode) if (cur === this) return true;
+    return false;
+  }
+  getClientRects() { return [{ width: 10, height: 10 }]; }
+  focus() {}
+  matches(selector: string): boolean { return goalMatchSelector(this, selector); }
+  closest(selector: string): GoalDomNode | null {
+    for (let cur: GoalDomNode | null = this; cur; cur = cur.parentElement) if (cur.matches(selector)) return cur;
+    return null;
+  }
+  querySelectorAll(selector: string): GoalDomNode[] {
+    const found: GoalDomNode[] = [];
+    const walk = (n: GoalDomNode) => { for (const c of n.children) { if (c.matches(selector)) found.push(c); walk(c); } };
+    walk(this);
+    return found;
+  }
+  querySelector(selector: string): GoalDomNode | null { return this.querySelectorAll(selector)[0] ?? null; }
+  addEventListener(type: string, listener: (e: Record<string, unknown>) => void, options?: { signal?: AbortSignal }) {
+    if (options?.signal?.aborted) return;
+    this.listeners.set(type, [...this.listeners.get(type) ?? [], listener]);
+    options?.signal?.addEventListener("abort", () => this.removeEventListener(type, listener), { once: true });
+  }
+  removeEventListener(type: string, listener: (e: Record<string, unknown>) => void) {
+    this.listeners.set(type, (this.listeners.get(type) ?? []).filter(l => l !== listener));
+  }
+  dispatchEvent(event: { type: string; target?: GoalDomNode; preventDefault?: () => void }) {
+    const target = event.target ?? this;
+    for (let cur: GoalDomNode | null = this; cur; cur = cur.parentElement) {
+      for (const l of [...cur.listeners.get(event.type) ?? []]) l({ preventDefault() {}, ...event, target, currentTarget: cur });
+    }
+    return true;
+  }
+  click() { if (!this.disabled) this.dispatchEvent({ type: "click", target: this }); }
+}
+
+class GoalButtonNode extends GoalDomNode { constructor() { super("button"); } }
+class GoalInputNode extends GoalDomNode { constructor() { super("input"); } }
+class GoalSelectNode extends GoalDomNode { selectedOptions: GoalDomNode[] = []; constructor() { super("select"); } }
+class GoalFormNode extends GoalDomNode { constructor() { super("form"); } }
+class GoalDetailsNode extends GoalDomNode { open = false; constructor() { super("details"); } }
+class GoalTextAreaNode extends GoalDomNode { constructor() { super("textarea"); } }
+
+function createGoalNode(tag: string): GoalDomNode {
+  switch (tag.toLowerCase()) {
+    case "button": return new GoalButtonNode();
+    case "input": return new GoalInputNode();
+    case "select": return new GoalSelectNode();
+    case "form": return new GoalFormNode();
+    case "details": return new GoalDetailsNode();
+    case "textarea": return new GoalTextAreaNode();
+    default: return new GoalDomNode(tag);
+  }
+}
+
+function parseGoalHtml(html: string): GoalDomNode[] {
+  const root = new GoalDomNode("#FRAGMENT"), stack = [root];
+  const token = /<!--[\s\S]*?-->|<\/([a-zA-Z0-9-]+)\s*>|<([a-zA-Z0-9-]+)((?:\s+[^\s=/>]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s/>]+))?)*)\s*(\/?)>|([^<]+)/gu;
+  for (const m of html.matchAll(token)) {
+    const parent = stack.at(-1)!;
+    if (m[1]) {
+      const closing = m[1].toUpperCase();
+      for (let i = stack.length - 1; i > 0; i--) if (stack[i]!.tagName === closing) { stack.length = i; break; }
+    } else if (m[2]) {
+      const tag = m[2].toLowerCase();
+      const el = createGoalNode(tag);
+      for (const attr of (m[3] ?? "").matchAll(/([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s/>]+)))?/gu)) {
+        el.setAttribute(attr[1]!, goalDecode(attr[2] ?? attr[3] ?? attr[4] ?? ""));
+      }
+      parent.append(el);
+      if (!m[4] && !GOAL_VOID.has(tag)) stack.push(el);
+    } else if (m[5]) parent.append(goalDecode(m[5]));
+  }
+  return root.childNodes;
+}
+
+class FakeFormData {
+  private readonly entries = new Map<string, string>();
+  constructor(form: GoalDomNode) {
+    for (const field of form.querySelectorAll("input, textarea, select")) {
+      const name = field.name || field.getAttribute("name") || "";
+      if (!name) continue;
+      if ((field.type === "checkbox" || field.type === "radio") && !field.checked) continue;
+      this.entries.set(name, field.value);
+    }
+  }
+  get(name: string) { return this.entries.get(name) ?? null; }
+}
+
+function mountEventDocumentClient(options: {
+  origin: string;
+  controlToken: string;
+  routePrefix: string;
+  paneHtml: string;
+  fetchImpl: typeof fetch;
+  onReload?: () => Promise<boolean>;
+}) {
+  const body = new GoalDomNode("body");
+  const pane = new GoalDomNode("div");
+  pane.setAttribute("data-document-pane", "");
+  pane.append(...parseGoalHtml(options.paneHtml));
+  body.append(pane);
+
+  const statuses: string[] = [], errors: string[] = [];
+  const packs = chinesePagePacks("goals");
+  const authedFetch: typeof fetch = (input, init) => {
+    const headers = new Headers(init?.headers);
+    headers.delete("x-molis-work-page-session");
+    headers.set("origin", options.origin);
+    headers.set("x-molis-work-control-token", options.controlToken);
+    return options.fetchImpl(input, { ...init, headers });
+  };
+  const molisWorkRequest = createUiRequest({
+    fetch: (url, init) => authedFetch(url, init as RequestInit),
+    origin: options.origin,
+    token: () => options.controlToken,
+    newKey: () => `goal-key-${Date.now()}-${Math.random()}`,
+    readText: pageTextForPacks("zh", packs),
+  }, UI_HOST_CLIENT_CODES);
+
+  const docListeners = new Map<string, Array<(e: Record<string, unknown>) => void>>();
+  const winListeners = new Map<string, Array<(e: Record<string, unknown>) => void>>();
+  const makeTarget = (map: Map<string, Array<(e: Record<string, unknown>) => void>>) => ({
+    addEventListener(type: string, listener: (e: Record<string, unknown>) => void, opts?: { signal?: AbortSignal }) {
+      if (opts?.signal?.aborted) return;
+      map.set(type, [...map.get(type) ?? [], listener]);
+      opts?.signal?.addEventListener("abort", () => map.set(type, (map.get(type) ?? []).filter(l => l !== listener)), { once: true });
+    },
+    removeEventListener(type: string, listener: (e: Record<string, unknown>) => void) {
+      map.set(type, (map.get(type) ?? []).filter(l => l !== listener));
+    },
+    dispatchEvent(event: { type: string; detail?: unknown }) {
+      for (const l of [...map.get(event.type) ?? []]) l(event);
+      return true;
+    },
+  });
+  const fakeDocument = {
+    body, documentElement: { lang: "zh" }, activeElement: null,
+    createElement: (tag: string) => createGoalNode(tag),
+    querySelector: (sel: string) => body.querySelector(sel),
+    querySelectorAll: (sel: string) => body.querySelectorAll(sel),
+    ...makeTarget(docListeners),
+  };
+  const sandbox: Record<string, unknown> = {
+    document: fakeDocument,
+    ...makeTarget(winListeners),
+    molisWorkRequest,
+    Element: GoalDomNode,
+    HTMLElement: GoalDomNode,
+    HTMLButtonElement: GoalButtonNode,
+    HTMLInputElement: GoalInputNode,
+    HTMLSelectElement: GoalSelectNode,
+    HTMLFormElement: GoalFormNode,
+    HTMLDetailsElement: GoalDetailsNode,
+    HTMLTextAreaElement: GoalTextAreaNode,
+    RadioNodeList: class {},
+    MutationObserver: class { observe() {} disconnect() {} },
+    FormData: FakeFormData,
+    CSS: { escape: (v: string) => v },
+    CustomEvent: class { constructor(public type: string, public detail?: unknown) {} },
+    matchMedia: () => ({ matches: false }),
+    requestAnimationFrame: (cb: () => void) => { queueMicrotask(cb); return 1; },
+    crypto: globalThis.crypto,
+    AbortController, AbortSignal, DOMException, setTimeout, clearTimeout, queueMicrotask,
+    URL, URLSearchParams, Promise, Map, Set, JSON, Error, TypeError, Object, Array, String, Number, Boolean, Math, Date,
+    encodeURIComponent, decodeURIComponent,
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  const ctx = vm.createContext(sandbox);
+  vm.runInContext(pageTextScriptForPacks("zh", packs), ctx);
+  const create = vm.runInContext(`(${EVENT_DOC_BUNDLE})`, ctx) as (host: unknown) => {
+    dispose(): void;
+    bindGoalEventDocument(): void;
+  };
+  const client = create({
+    documentPane: pane,
+    route: (path: string) => options.routePrefix + path,
+    isAbortError: (err: { name?: string }) => err?.name === "AbortError",
+    showStatus: (msg: string) => statuses.push(msg),
+    showError: (msg: string) => errors.push(msg),
+    reloadDocument: async () => options.onReload ? options.onReload() : true,
+  });
+  client.bindGoalEventDocument();
+  const wait = async (predicate: () => boolean, what: string) => {
+    for (let i = 0; i < 400; i++) {
+      if (predicate()) return;
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    assert.ok(predicate(), `timed out waiting for ${what}`);
+  };
+  return { pane, statuses, errors, wait, dispose: () => client.dispose() };
+}
+
+test("W2-18-GOAL-PIN-RETRY-01: a lost real Pages/Goal pin receipt must be reconciled before retry, while a new explicit intent pins the edited document", { timeout: 60_000 }, async t => {
+  const home = await openTestHome(t);
+  const project = await home.createProject("Goal pin retry", ["goals", "pages"].map(builtinPluginUuid));
+  const prefix = `/projects/${project.project_id}`;
+  const goal = (await home.web.post<{ goal: { goal_id: string } }>(
+    `${prefix}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals`,
+    { title: "固定回包恢复", outcome: "重复收尾不重复固定", acceptance_criteria: ["仍待验收"], idempotency_key: "pin-retry-goal" },
+  )).goal;
+  const store = new LocalProjectDatabase(project.database_path);
+  t.after(() => store.close());
+  const app = goalApplicationFor(store, project.project_id);
+  insertHistoricalPolicy(store.db, {
+    policy_binding_id: "pin-retry-approval-policy", project_id: project.project_id, goal_id: goal.goal_id,
+    policy: { human_approval: true }, created_by: "web-user", reason: "W2-18 refused closure gate",
+  });
+  const created = await home.web.post<{ document: { id: string } }>(
+    `${prefix}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages`,
+    { title: "真实交付稿", markdown: "保留这个固定版本" },
+  );
+  const subject = { kind: "pages_document", id: created.document.id };
+  app.goalInputs.register({
+    binding_id: "pin-retry-binding", project_id: project.project_id, goal_id: goal.goal_id,
+    input_name: "交付稿", source_type: GOAL_PLUGIN_OBJECT_SOURCE, source_ref: goalPluginObjectRef(subject),
+    snapshot_digest: null, state: "confirmed", reason: "Fixture", created_by: "web-user", created_at: new Date().toISOString(),
+  });
+
+  const deliverablesSuffix = `/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${goal.goal_id}/deliverables`;
+  let pinPosts = 0, pinLost = true, rejectDeliverableRead = false;
+  const wrappedFetch: typeof fetch = async (input, init) => {
+    const url = String(input);
+    const method = (init?.method ?? "GET").toUpperCase();
+    const pathname = new URL(url, "http://localhost").pathname;
+    if (pathname.endsWith(deliverablesSuffix) && method === "POST" && init?.body && JSON.parse(String(init.body)).subject) {
+      pinPosts++;
+      const response = await fetch(input, init);
+      if (pinLost && response.ok) {
+        pinLost = false;
+        await response.text();
+        throw new TypeError("reply lost after commit");
+      }
+      return response;
+    }
+    if (pathname.endsWith(deliverablesSuffix) && method === "GET" && rejectDeliverableRead) {
+      return new Response("{}", { status: 503 });
+    }
+    return fetch(input, init);
+  };
+
+  const closureHtml = () => {
+    const current = app.goalEvents.readState(project.project_id, goal.goal_id);
+    return `<article data-goal-event-document data-goal-view="${goal.goal_id}">
+      <button type="button" data-event-form-open="closure">收尾</button>
+      <div data-event-reader-root hidden></div>
+      <div data-event-conflict hidden></div>
+      <form data-event-form="closure" hidden>
+        <div class="event-form-body">
+          <input type="hidden" name="kind" value="complete">
+          <input type="hidden" name="expected_config_version" value="${current.config.version}">
+          <input type="hidden" name="expected_agreement_version" value="${current.agreement.version}">
+          <input name="reason" value="记录真实交付物">
+          <div data-closure-deliverables>
+            <div data-closure-deliverable-list></div>
+            <p data-deliverable-read-status hidden></p>
+            <button type="button" data-reconcile-deliverables hidden>重新核对</button>
+          </div>
+          <p data-form-status hidden></p>
+          <button type="submit">提交收尾</button>
+        </div>
+      </form>
+    </article>`;
+  };
+
+  const pinnedRows = () => openProjectVersionStores(store).artifacts.query.listArtifacts(project.project_id).filter(row => row.origin.kind === "pinned" && row.origin.subject.kind === subject.kind && row.origin.subject.id === subject.id);
+  const versions = () => pinnedRows().map(row => row.version).sort((a, b) => a - b);
+  const pinnedIds = () => pinnedRows().map(row => row.version_uuid).sort();
+  const linked = async () => (await home.web.get<{ items: Array<{ reference: { version_uuid: string } }> }>(prefix + deliverablesSuffix)).items.map(row => row.reference.version_uuid);
+
+  // 1. Open closure, pin deliverable, simulate lost receipt after commit.
+  const first = mountEventDocumentClient({ origin: home.origin, controlToken: home.controlToken, routePrefix: prefix, paneHtml: closureHtml(), fetchImpl: wrappedFetch });
+  first.pane.querySelector('[data-event-form-open="closure"]')!.click();
+  await first.wait(() => Boolean(first.pane.querySelector('input[name="deliverable-pin"]')), "deliverable-pin loaded");
+  const form = first.pane.querySelector('[data-event-form="closure"]')!;
+  const submitBtn = form.querySelector('[type="submit"]')!;
+  const formStatus = form.querySelector("[data-form-status]")!;
+  const reconcileBtn = form.querySelector("[data-reconcile-deliverables]")!;
+  const readStatus = form.querySelector("[data-deliverable-read-status]")!;
+  form.querySelector('input[name="deliverable-pin"]')!.checked = true;
+  form.dispatchEvent({ type: "submit" });
+  await first.wait(() => formStatus.textContent.includes("暂时不确定是否固定成功") && !submitBtn.disabled, "unknown pin status shown");
+  assert.deepEqual(versions(), [1]);
+  assert.deepEqual(await linked(), pinnedIds());
+  assert.equal(pinPosts, 1);
+
+  // 2. Submitting again before reconciliation is blocked without posting a second pin.
+  form.dispatchEvent({ type: "submit" });
+  await first.wait(() => !submitBtn.disabled, "blocked retry settles");
+  assert.equal(pinPosts, 1);
+
+  // 3. A failed reconcile read keeps the pin blocked.
+  rejectDeliverableRead = true;
+  reconcileBtn.click();
+  await first.wait(() => readStatus.textContent.includes("没能读回交付物清单") && !reconcileBtn.disabled, "failed reconcile read reported");
+  form.dispatchEvent({ type: "submit" });
+  await first.wait(() => !submitBtn.disabled, "still blocked after failed read");
+  assert.equal(pinPosts, 1, "a failed read cannot unblock the original pin");
+
+  // 4. Successful reconcile clears the unknown gate and ticks the committed v1 deliverable; closure submit does not pin again.
+  rejectDeliverableRead = false;
+  reconcileBtn.click();
+  await first.wait(() => reconcileBtn.hidden && Boolean(form.querySelector('input[name="deliverable"]:checked')), "reconciled deliverable checked");
+  form.dispatchEvent({ type: "submit" });
+  await first.wait(() => !submitBtn.disabled && (formStatus.textContent.includes("收尾未生效") || first.statuses.some(s => s.includes("收尾未生效"))), "closure refusal received");
+  assert.deepEqual(versions(), [1]);
+  assert.deepEqual(await linked(), pinnedIds());
+  assert.equal(pinPosts, 1, "reconciled submit never pins v1 twice");
+
+  // 5. Pages reuses unchanged content. Edit the document before the new explicit pin.
+  await home.web.post(`${prefix}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${created.document.id}`, { title: "修订后的真实交付稿" });
+  const second = mountEventDocumentClient({ origin: home.origin, controlToken: home.controlToken, routePrefix: prefix, paneHtml: closureHtml(), fetchImpl: wrappedFetch });
+  second.pane.querySelector('[data-event-form-open="closure"]')!.click();
+  await second.wait(() => Boolean(second.pane.querySelector('input[name="deliverable-pin"]')), "reopened deliverable-pin loaded");
+  const form2 = second.pane.querySelector('[data-event-form="closure"]')!;
+  form2.querySelector('input[name="deliverable-pin"]')!.checked = true;
+  form2.dispatchEvent({ type: "submit" });
+  await second.wait(() => !form2.querySelector('[type="submit"]')!.disabled && (form2.querySelector("[data-form-status]")!.textContent.includes("收尾未生效") || second.statuses.some(s => s.includes("收尾未生效"))), "second closure refusal");
+  assert.equal(pinPosts, 2);
+  assert.deepEqual(versions(), [1, 2]);
+  assert.deepEqual((await linked()).sort(), pinnedIds());
+});
+
+test("timeline pagination retries in place and preserves dates, type markers and readable historical results without writing facts", { timeout: 60_000 }, async t => {
+  const home = await openTestHome(t);
+  const project = await home.createProject("Timeline pagination retry", [builtinPluginUuid("goals")]);
+  const prefix = `/projects/${project.project_id}`;
+  const goal = (await home.web.post<{ goal: { goal_id: string } }>(
+    `${prefix}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals`,
+    { title: "验证跨日时间线", outcome: "更早的结果仍然可以阅读", idempotency_key: "paged-goal" },
+  )).goal;
+  const store = new LocalProjectDatabase(project.database_path);
+  t.after(() => store.close());
+  const app = goalApplicationFor(store, project.project_id);
+  for (let index = 0; index < 42; index += 1) {
+    app.goalEvents.recordNote({
+      project_id: project.project_id, goal_id: goal.goal_id, actor_id: "web-user", actor_kind: "user",
+      idempotency_key: "paged-note-" + index, body: "最近的工作记录 " + index,
+    });
+  }
+  app.goalsStore.appendEvent({
+    eventId: "paged-historical-result", projectId: project.project_id, actorId: "web-user",
+    type: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891:goal.updated",
+    objectType: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891:goal",
+    objectId: goal.goal_id, reason: "更早的说明修订", payload: {}, at: "2026-09-01T16:40:00.000Z",
+  });
+  const before = boardSnapshot(store, project.project_id);
+
+  // First page via HTTP gives 40 items + next_cursor.
+  const goalsApi = `${prefix}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${goal.goal_id}`;
+  const page1 = await home.web.get<{ items: Array<{ item_id: string }>; next_cursor: string | null }>(`${goalsApi}/event-timeline?limit=40`);
+  assert.equal(page1.items.length, 40);
+  assert.ok(page1.next_cursor, "timeline reports a cursor for older items");
+
+  let blockTimeline = true;
+  const wrappedFetch: typeof fetch = async (input, init) => {
+    if (blockTimeline && String(input).includes("/event-timeline")) throw new TypeError("network temporarily blocked");
+    return fetch(input, init);
+  };
+  const initialButtons = page1.items.map(item => `<button type="button" data-timeline-item="${item.item_id}"></button>`).join("");
+  const mounted = mountEventDocumentClient({
+    origin: home.origin,
+    controlToken: home.controlToken,
+    routePrefix: prefix,
+    paneHtml: `<article data-goal-event-document data-goal-view="${goal.goal_id}">
+      <nav data-event-timeline>${initialButtons}</nav>
+      <button type="button" data-load-more-timeline data-next-cursor="${page1.next_cursor}">加载更早记录</button>
+    </article>`,
+    fetchImpl: wrappedFetch,
+  });
+
+  // 1. Failed load-more reports error, re-enables button, keeps cursor and existing 40 items intact.
+  const moreBtn = mounted.pane.querySelector("[data-load-more-timeline]")!;
+  moreBtn.click();
+  await mounted.wait(() => mounted.errors.length === 1 && !moreBtn.disabled, "failed pagination settles");
+  assert.equal(mounted.pane.querySelectorAll("[data-timeline-item]").length, 40);
+  assert.equal(moreBtn.dataset.nextCursor, page1.next_cursor);
+
+  // 2. Retrying in place loads remaining items, preserves date/type markers and avoids duplicates.
+  blockTimeline = false;
+  moreBtn.click();
+  const olderSelector = '[data-timeline-item][data-original-id="paged-historical-result"]';
+  await mounted.wait(() => Boolean(mounted.pane.querySelector(olderSelector)), "historical result loaded after retry");
+  const older = mounted.pane.querySelector(olderSelector)!;
+  assert.equal(older.getAttribute("aria-expanded"), "false");
+  assert.match(older.querySelector(".timeline-type")!.textContent, /更新目标/u);
+  assert.equal(older.querySelector("time")!.dateTime, "2026-09-01T16:40:00.000Z");
+  assert.match(older.querySelector("time")!.textContent, /^\d{2}:\d{2}$/u);
+  const days = mounted.pane.querySelectorAll("[data-event-timeline] .day-label").map(node => node.textContent);
+  assert.ok(days.some(day => day === "2026-09-01" || day === "2026-09-02"), `expected day heading for 2026-09-01T16:40Z, got ${JSON.stringify(days)}`);
+  const ids = mounted.pane.querySelectorAll("[data-timeline-item]").map(node => node.dataset.timelineItem);
+  assert.equal(ids.length, new Set(ids).size, "retrying pagination produces zero duplicate timeline items");
+
+  // 3. The historical journal item's body is readable over HTTP and writes zero facts.
+  const historyBody = await home.web.get<Record<string, unknown>>(`${goalsApi}/history/${encodeURIComponent(older.dataset.timelineItem!)}`);
+  assert.match(JSON.stringify(historyBody), /更早的说明修订/u);
+  assert.deepEqual(boardSnapshot(store, project.project_id), before, "reading and retrying history must not write facts");
 });

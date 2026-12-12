@@ -1,10 +1,10 @@
 import type { ActionCallContext, ActionDefinition } from "../platform/actions.js";
 import { inputSchemaFor } from "../platform/action-input.js";
 import { objectSchema } from "../platform/object-schema.js";
-import type { ContractDescriptor } from "../platform/package.js";
+import type { CallPrincipal } from "../platform/permissions.js";
 import { observationHoldActions } from "./observation-holds.js";
 import {
-  OBSERVATION_ENTRIES, OBSERVATION_LIMITS, OBSERVATION_OUTCOMES, OBSERVATION_QUERY_FIELDS, OBSERVATION_RECORD_KINDS, OBSERVATION_SOURCE_CLASSES,
+  OBSERVATION_ENTRIES, OBSERVATION_OUTCOMES, OBSERVATION_QUERY_FIELDS, OBSERVATION_RECORD_KINDS, OBSERVATION_SOURCE_CLASSES,
   observationNullableToken as nullableToken, observationToken as token, observationVersion,
 } from "./observation-types.js";
 
@@ -18,18 +18,6 @@ export type {
   ObservationHoldReleaseResult,
   ObservationHoldView,
 } from "./observation-holds.js";
-
-// The observation layer's write, read and management contract (specs/observation-collection/contract-design.md, batches 28 & 29):
-// what one record of the work says, the classes of where it came from, the three ways facts come in, what the coverage register can say,
-// and the actions for querying records, evidence and coverage, configuring uses and retention, inspecting space and running clean-up.
-
-export const servicesObservationContract = {
-  contractId: "io.molis.work.service.observation.v1",
-  kind: "service",
-  schemaVersion: 1,
-  maturity: "implemented",
-  ssot: "specs/observation-collection/contract-design.md",
-} as const satisfies ContractDescriptor;
 
 export const OBSERVATION_PROVIDER_ID = "system.observation";
 
@@ -110,9 +98,11 @@ export interface ObservationEvidence { readonly role: string; readonly ref: Obse
 
 /** The versions in force: references only. The platform version is stamped by the observation layer. */
 export interface ObservationConditionsInput {
-  readonly plugin?: { readonly id: string; readonly version: string };
+  /** A plugin has no version (decision 70): it is named by its UUID alone. */
+  readonly plugin?: { readonly id: string };
   readonly prompts?: readonly { readonly key: string; readonly version: string | number }[];
-  readonly skills?: readonly { readonly id: string; readonly version: string | number }[];
+  /** A Skill keeps only its latest version (decision 70): it is named by its id alone. */
+  readonly skills?: readonly { readonly id: string }[];
   readonly model?: { readonly provider: string; readonly model_id: string };
   /** Tool names a round was frozen with (an Agent run's `host_tools`): with no role version, this says what the role ran with. */
   readonly tools?: readonly string[];
@@ -154,7 +144,8 @@ export interface ObservationRecord {
   readonly fact: string;
   readonly stage?: string;
   readonly outcome: ObservationOutcome;
-  readonly actor: { readonly actor_id: string; readonly actor_kind?: "user" | "runtime" | null; readonly audience: string; readonly delegated_by?: string };
+  /** `principal_kind` is the signed caller's kind (`CallPrincipal`); null for the Host's own background work. */
+  readonly actor: { readonly actor_id: string; readonly principal_kind?: CallPrincipal["kind"] | null; readonly audience: string; readonly delegated_by?: string };
   readonly entry: ObservationEntry;
   readonly project_id: string | null;
   readonly install_id?: string;
@@ -205,23 +196,23 @@ const OWNER_REF = objectSchema({ kind: { const: "owner" }, owner: token, id: tok
 const CONTENT = objectSchema({ kind: { const: "content" }, media_type: token, text: { type: "string" } });
 const MISSING = objectSchema({ kind: { const: "missing" }, reason: { enum: OBSERVATION_WRITER_MISSING_REASONS } });
 const FACT_SCHEMA = objectSchema({
-  fact: { type: "string", pattern: OBSERVATION_FACT_PATTERN, maxLength: OBSERVATION_LIMITS.fact_name },
+  fact: { type: "string", pattern: OBSERVATION_FACT_PATTERN },
   outcome: { enum: OBSERVATION_OUTCOMES },
-  stage: { type: "string", minLength: 1, maxLength: OBSERVATION_LIMITS.stage },
+  stage: { type: "string", minLength: 1 },
   occurred_at: { type: "string", format: "date-time" },
-  subjects: { type: "array", maxItems: OBSERVATION_LIMITS.subjects, items: objectSchema({ kind: token, id: token, version }, ["kind", "id"]) },
+  subjects: { type: "array", items: objectSchema({ kind: token, id: token, version }, ["kind", "id"]) },
   source_class: { enum: OBSERVATION_OWNER_SOURCE_CLASSES },
   work: objectSchema({ run_id: token, work_ref: token }, []),
   conditions: objectSchema({
-    plugin: objectSchema({ id: token, version: token }),
-    prompts: { type: "array", maxItems: OBSERVATION_LIMITS.subjects, items: objectSchema({ key: token, version }) },
-    skills: { type: "array", maxItems: OBSERVATION_LIMITS.subjects, items: objectSchema({ id: token, version }) },
+    plugin: objectSchema({ id: token }),
+    prompts: { type: "array", items: objectSchema({ key: token, version }) },
+    skills: { type: "array", items: objectSchema({ id: token }) },
     model: objectSchema({ provider: token, model_id: token }),
     tools: { type: "array", items: token },
   }, []),
-  detail: { type: "object", maxProperties: OBSERVATION_LIMITS.detail_keys,
-    additionalProperties: { type: ["string", "number", "boolean"], maxLength: OBSERVATION_LIMITS.detail_text } },
-  evidence: { type: "array", maxItems: OBSERVATION_LIMITS.evidence,
+  detail: { type: "object",
+    additionalProperties: { type: ["string", "number", "boolean"] } },
+  evidence: { type: "array",
     items: objectSchema({ role: token, ref: { oneOf: [OWNER_REF, CONTENT, MISSING] } }) },
 }, ["fact", "outcome"]);
 
@@ -233,13 +224,6 @@ export interface ObservationReportResult {
 }
 
 export type ObservationRecordKind = (typeof OBSERVATION_RECORD_KINDS)[number];
-export const OBSERVATION_RECORD_KIND_HUES = {
-  user: "blue",
-  ai: "plum",
-  content: "slate",
-  flow: "ochre",
-  present: "clay",
-} as const satisfies Record<ObservationRecordKind, "blue" | "plum" | "slate" | "ochre" | "clay">;
 
 /** Space breakdown categories: the five record kinds plus stored evidence snapshots (files / images / bodies). */
 export const OBSERVATION_SPACE_KINDS = ["user", "ai", "content", "flow", "present", "files"] as const;
@@ -352,6 +336,18 @@ export interface ObservationEvidenceGetInput {
 export interface ObservationEvidenceGetOutput {
   readonly record_id: string;
   readonly items: readonly ObservationEvidenceItemView[];
+}
+
+/** At most this many records per `observation.evidence.list@1` call; a larger set is read in pages of this size. */
+export const OBSERVATION_EVIDENCE_LIST_MAX_RECORDS = 100;
+export interface ObservationEvidenceListInput {
+  readonly record_ids: readonly string[];
+  readonly role?: string;
+  readonly use?: ObservationUse;
+}
+/** One entry per distinct requested record, in request order, each authorized exactly as `observation.evidence.get@1` would. */
+export interface ObservationEvidenceListOutput {
+  readonly records: readonly ObservationEvidenceGetOutput[];
 }
 
 export const OBSERVATION_COVERAGE_SCOPE_FILTERS = ["all", "entry", "plugin", "flow"] as const;
@@ -538,13 +534,11 @@ export const observationActions = {
    */
   report: {
     capability_id: "observation.report",
-    version: 1,
     operation: "command",
     action: { title: "记下工作过程", description: "把界面阶段或插件自己的事实记进本机的工作记录；只记调用方自己的事实，不改任何业务内容",
       kind: "operation", scope: "home", effect: "local_write", audiences: ["user", "plugin"], permissions: [], subject_kinds: [],
-      execution: { max_calls_per_minute: OBSERVATION_LIMITS.reports_per_minute },
       input_schema: inputSchemaFor<ObservationReportInput>()(objectSchema({
-        facts: { type: "array", minItems: 1, maxItems: OBSERVATION_LIMITS.facts_per_report, items: FACT_SCHEMA } })),
+        facts: { type: "array", minItems: 1, items: FACT_SCHEMA } })),
       output_schema: objectSchema({ accepted: { type: "integer", minimum: 0 },
         rejected: { type: "array", items: objectSchema({ index: { type: "integer", minimum: 0 }, code: token }) } }) },
   } as ActionDefinition<ObservationReportInput, ObservationReportResult>,
@@ -552,14 +546,13 @@ export const observationActions = {
   /** Query stored work records by work, object, time, version or incremental `seq` cursor (§16.2). */
   recordsQuery: {
     capability_id: "observation.records.query",
-    version: 1,
     operation: "query",
     action: { title: "查询工作记录", description: "按工作、对象、时间、版本或增量游标查询工作记录，遵守用途开关与跨项目边界",
       kind: "query", scope: "home", effect: "read", audiences: ["user", "agent", "workflow", "plugin", "mcp"], permissions: [], subject_kinds: [],
       input_schema: inputSchemaFor<ObservationQueryInput>()(objectSchema({
         use: { enum: OBSERVATION_USES },
         ...OBSERVATION_QUERY_FIELDS,
-        record_ids: { type: "array", minItems: 1, maxItems: 500, items: token },
+        record_ids: { type: "array", minItems: 1, items: token },
       }, [])),
       output_schema: objectSchema({
         records: { type: "array" },
@@ -572,7 +565,6 @@ export const observationActions = {
   /** Unseal or resolve the evidence items of one record, gated by use switches and project reach (§16.2). */
   evidenceGet: {
     capability_id: "observation.evidence.get",
-    version: 1,
     operation: "query",
     action: { title: "读取工作记录证据", description: "按记录编号读取证据快照或核对主人版本引用，遵守用途开关与跨项目边界",
       kind: "query", scope: "home", effect: "read", audiences: ["user", "agent", "workflow", "plugin", "mcp"], permissions: [], subject_kinds: [],
@@ -587,10 +579,25 @@ export const observationActions = {
       }) },
   } as ActionDefinition<ObservationEvidenceGetInput, ObservationEvidenceGetOutput>,
 
+  /** Unseal the evidence of several records in one call, each record gated exactly as `evidenceGet` (BL-evaluation-read-cost). */
+  evidenceList: {
+    capability_id: "observation.evidence.list",
+    operation: "query",
+    action: { title: "批量读取工作记录证据", description: "按一组记录编号一次读取各自的证据快照或核对主人版本引用，逐条遵守用途开关与跨项目边界，任一条越界整次拒绝",
+      kind: "query", scope: "home", effect: "read", audiences: ["user", "agent", "workflow", "plugin", "mcp"], permissions: [], subject_kinds: [],
+      input_schema: inputSchemaFor<ObservationEvidenceListInput>()(objectSchema({
+        record_ids: { type: "array", minItems: 1, maxItems: OBSERVATION_EVIDENCE_LIST_MAX_RECORDS, items: token },
+        role: token,
+        use: { enum: OBSERVATION_USES },
+      }, ["record_ids"])),
+      output_schema: objectSchema({
+        records: { type: "array" },
+      }) },
+  } as ActionDefinition<ObservationEvidenceListInput, ObservationEvidenceListOutput>,
+
   /** Read coverage entries and gaps across entries, plugins, background flows and platform versions (§16.2). */
   coverageGet: {
     capability_id: "observation.coverage.get",
-    version: 1,
     operation: "query",
     action: { title: "查看记录覆盖与缺口", description: "查看各入口、插件与后台任务的采集覆盖状态、截止时间与缺口，区分无活动与缺记录",
       kind: "query", scope: "home", effect: "read", audiences: ["user", "agent", "workflow", "plugin", "mcp"], permissions: [], subject_kinds: [],
@@ -619,7 +626,6 @@ export const observationActions = {
   /** Read the person's work-record management settings: recording state, uses, retention and space reminder (§16.2). */
   settingsGet: {
     capability_id: "observation.settings.get",
-    version: 1,
     operation: "query",
     action: { title: "读取工作记录设置", description: "读取工作记录的暂停状态、用途开关、自动清理期限与容量提醒线",
       kind: "query", scope: "home", effect: "read", audiences: ["user"], permissions: [], subject_kinds: [],
@@ -630,7 +636,6 @@ export const observationActions = {
   /** Update the person's work-record management settings (§16.2). */
   settingsSet: {
     capability_id: "observation.settings.set",
-    version: 1,
     operation: "command",
     action: { title: "更新工作记录设置", description: "暂停或继续记录、切换用途开关；期限与容量提醒线经 observation.preferences.write 保存",
       kind: "operation", scope: "home", effect: "local_write", audiences: ["user"], permissions: [], subject_kinds: [],
@@ -650,7 +655,6 @@ export const observationActions = {
   /** Inspect actual disk space used by work records and evidence snapshots, grouped by record kind and project (§16.2). */
   spaceGet: {
     capability_id: "observation.space.get",
-    version: 1,
     operation: "query",
     action: { title: "查看工作记录占用", description: "查看工作记录与证据快照的实际占用、按记录种类与项目的分布及容量提醒状态",
       kind: "query", scope: "home", effect: "read", audiences: ["user"], permissions: [], subject_kinds: [],
@@ -675,7 +679,6 @@ export const observationActions = {
   /** Preview how many records and bytes a manual clean-up will remove, and what it affects (§16.2). */
   cleanupPreview: {
     capability_id: "observation.cleanup.preview",
-    version: 1,
     operation: "query",
     action: { title: "预览清理工作记录", description: "按时间范围、项目与记录种类预览将清理的条数、空间大小与对报告及评测的影响",
       kind: "query", scope: "home", effect: "read", audiences: ["user"], permissions: [], subject_kinds: [],
@@ -698,7 +701,6 @@ export const observationActions = {
   /** Execute a manual clean-up in one transaction: remove records, collect unreferenced snapshots, and record an `expired` gap (§16.2). */
   cleanupApply: {
     capability_id: "observation.cleanup.apply",
-    version: 1,
     operation: "command",
     action: { title: "执行清理工作记录", description: "按选定范围清理工作记录并回收不再引用的证据快照，记下到期清除缺口，不删除任何原业务内容",
       kind: "operation", scope: "home", effect: "destructive", audiences: ["user"], permissions: [], subject_kinds: [],

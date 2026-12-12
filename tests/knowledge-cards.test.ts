@@ -1,15 +1,24 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
-import { readdirSync } from "node:fs";
-import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
+import { join } from "node:path";
 
-import { ActionError, bindSearchEntriesHandler, defineSearchEntriesAction, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, defineSearchEntriesAction, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindSearchEntriesHandler, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { knowledgeManageActions } from "@molis-ai/molis-work-contracts/services/knowledge";
-import { KnowledgeCards, KnowledgeOrganizer, KnowledgeService, knowledgeCatalog, type KnowledgeCatalogSnapshot, type KnowledgeDraft, type KnowledgeDraftInput, type KnowledgeOrganizerOptions, type KnowledgePiece } from "@molis-ai/molis-work-service-knowledge";
-import { KNOWLEDGE_CARDS_STORE, clearKnowledgeProject, openKnowledgeCards } from "@molis-ai/molis-work-storage";
+import { KnowledgeCards, KnowledgeOrganizer, KnowledgeService, cardFor, cardSeen, knowledgeCatalog, type KnowledgeCatalogSnapshot, type KnowledgeDraft, type KnowledgeDraftInput, type KnowledgeOrganizerOptions, type KnowledgePiece, type KnowledgeWriter, KNOWLEDGE_HOME_TABLES, openKnowledgeCards } from "@molis-ai/molis-work-service-knowledge";
+import { forgetHomeProject, homeSqlitePath, registerHomeTables } from "@molis-ai/molis-work-storage";
+import { knowledgeModelWriter } from "../apps/local-host/dist/knowledge-actions.js";
+import { hostTextGeneration } from "../apps/local-host/dist/host-complete-text.js";
+import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 import { person, referenceOwners } from "./fixtures/reference-owners.js";
+
+// The card tables in home.db as the Host's list registers them (apps/local-host/src/home-stores.ts); this test opens no Host.
+registerHomeTables(KNOWLEDGE_HOME_TABLES);
 
 // specs/project-knowledge K1: cards and outlines organized from each piece, kept apart from what the person wrote on them.
 
@@ -17,7 +26,7 @@ const agent = (permissions = ["goals:read", "pages:read", "search:read"]): Actio
 const owner = person("a");
 const LONG = ["# 背景", "项目要在十月完成内部试用。".repeat(400), "", "# 账号", "每人一个账号，编号 MW-0042。".repeat(300), "", "# 反馈", "反馈写进 Goal。".repeat(400)].join("\n");
 
-async function fixture(t: import("node:test").TestContext, options: { quota?: { pieces: number; chars: number }; writer?: (input: KnowledgeDraftInput) => Promise<KnowledgeDraft>; sourceState?: KnowledgeOrganizerOptions["sourceState"]; contentTokens?: boolean } = {}) {
+async function fixture(t: import("node:test").TestContext, options: { quota?: { pieces: number; chars: number }; writer?: KnowledgeWriter; sourceState?: KnowledgeOrganizerOptions["sourceState"]; contentTokens?: boolean } = {}) {
   const f = await referenceOwners(t);
   const cards = openKnowledgeCards({ homeDirectory: f.home });
   t.after(() => cards.close());
@@ -34,11 +43,9 @@ async function fixture(t: import("node:test").TestContext, options: { quota?: { 
   const indexAll = async () => { await f.search.query(f.access(owner), { query: "试用", scope: "project", limit: 30 }); };
   return { ...f, cards, organizer, knowledge, manage: new KnowledgeCards(cards, organizer), written, indexAll, noModel: () => { model = false; } };
 }
-/** Each card's own row in the Home's card library, by subject: a card removed and written again gets a new one. */
+/** Each card's own row in the Home's `home.db`, by subject: a card removed and written again gets a new one. */
 function cardRows(home: string): Record<string, number> {
-  const file = readdirSync(join(home, KNOWLEDGE_CARDS_STORE)).find(name => name.endsWith(".db") || name.endsWith(".sqlite"));
-  assert.ok(file, "the card library");
-  const db = new DatabaseSync(join(home, KNOWLEDGE_CARDS_STORE, file), { readOnly: true });
+  const db = new DatabaseSync(homeSqlitePath(home, "home"), { readOnly: true });
   try { return Object.fromEntries((db.prepare("SELECT kind, object_id, card_id FROM knowledge_cards ORDER BY card_id").all() as Array<{ kind: string; object_id: string; card_id: number }>)
     .map(row => [`${row.kind}:${row.object_id}`, row.card_id])); }
   finally { db.close(); }
@@ -67,6 +74,98 @@ test("K01-01 indexed cards organize and update with exact usage across successiv
   assert.equal(f.organizer.quota("a").used_pieces, 4, "an unchanged catalog consumes no more quota");
   f.cards.remove("a", { kind: "page", id: "p1" });
   assert.equal(f.cards.get("a", { kind: "page", id: "p1" }), null, "deletion after FTS writes succeeds too");
+});
+
+test("Decision 91: the production organizer reads the end of a long source on demand and only its final answer becomes a card", { timeout: 30_000 }, async t => {
+  let writer: KnowledgeWriter;
+  const f = await fixture(t, { writer: (...args) => writer(...args) });
+  const tail = "📚 原文结尾 9f92";
+  const body = "# 标题\n" + "这是资料的前文。".repeat(2350) + tail;
+  f.goals.clear();
+  f.pages.set("p1", { id: "p1", title: "试用说明", body, version: 7 });
+  const requests: string[] = [];
+  const endpoint = await loopbackModel(t, (_url, request) => {
+    requests.push(request.body);
+    const payload = JSON.parse(request.body);
+    const result = payload.messages.find((message: { role: string }) => message.role === "tool")?.content;
+    const deltas = result === undefined
+      ? [{ content: "我要核对结尾。" }, { tool_calls: [{ index: 0, id: "read1", type: "function", function: {
+        name: "read-round-text", arguments: JSON.stringify({ id: "source", offset: body.length - tail.length }) } }] }]
+      : [{ content: JSON.stringify({ title: "核对后的资料", brief: result.includes(tail) ? tail : "缺少原文" }) }];
+    const frames = deltas.map(delta => ({ choices: [{ index: 0, delta, finish_reason: null }] }));
+    return new Response(frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join("") +
+      `data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: result === undefined ? "tool_calls" : "stop" }] })}\n\ndata: [DONE]\n\n`,
+      { headers: { "content-type": "text/event-stream" } });
+  }, "/v1/chat/completions");
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
+    app: { appId: "io.molis.knowledge.read-test", appVersion: "1.0.0" }, storageRoot: join(f.home, "runtime"), modelConfiguration: async () => { throw new Error("unused"); } });
+  try {
+    const generate = hostTextGeneration({ homeDirectory: f.home, env: { MOLIS_WORK_TEXT_API_KEY: "fixture-only", MOLIS_WORK_TEXT_API_FORMAT: "openai-chat-completions",
+      MOLIS_WORK_TEXT_BASE_URL: endpoint.replace(/\/chat\/completions$/u, ""), MOLIS_WORK_TEXT_MODEL: "local-reader" }, resolveInference: async () => adapter.inference });
+    writer = knowledgeModelWriter("", generate)!;
+    await f.indexAll();
+    await f.organizer.kick("a");
+    const saved = card(f, "p1");
+    assert.equal(saved.state, "ready", saved.error ?? undefined);
+    assert.deepEqual([saved.title, saved.brief], ["核对后的资料", tail]);
+    assert.equal(requests.length, 2);
+    assert.deepEqual(JSON.parse(requests[0]!).tools.map((tool: { function: { name: string } }) => tool.function.name), ["read-round-text"]);
+    assert.ok(!requests[0]!.includes(tail));
+    assert.ok(requests[1]!.includes(tail));
+    assert.equal(f.organizer.quota("a").used_chars, 12_000 + tail.length);
+  } finally { await adapter.close(); }
+});
+
+test("PMAT-16: on-demand reads stop at the daily allowance, retain the pending card and resume after confirmation", async t => {
+  const f = await fixture(t, { quota: { pieces: 5, chars: 12_003 }, writer: async (input, _signal, _check, reader) => {
+    const page = await reader!.read(input.material!.id, input.material!.length - 4, 4);
+    return { title: input.title, brief: page.text };
+  } });
+  f.goals.clear();
+  f.pages.set("p1", { id: "p1", title: "试用说明", body: "# 原资料\n" + "前文".repeat(7000) + "尾巴🟢", version: 4 });
+  await f.indexAll(); await f.organizer.kick("a");
+  assert.equal(card(f, "p1").state, "over_quota");
+  assert.equal(f.organizer.quota("a").used_chars, 12_000);
+  assert.equal(f.organizer.queue("a", undefined, true), 1);
+  await f.organizer.kick("a");
+  assert.deepEqual([card(f, "p1").state, card(f, "p1").brief], ["ready", "尾巴🟢"]);
+  assert.equal(f.organizer.quota("a").used_chars, 24_004);
+});
+
+test("PMAT-43: excluding a piece after its initial model request denies a later read and its late answer", async t => {
+  const started = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+  let denied = false;
+  const f = await fixture(t, { writer: async (input, _signal, _check, reader) => {
+    started.resolve(); await resume.promise;
+    try { await reader!.read(input.material!.id, 12_000, 10); } catch { denied = true; }
+    return { title: "late", brief: "late" };
+  } });
+  f.goals.clear();
+  f.pages.set("p1", { id: "p1", title: "试用说明", body: "# 原资料\n" + "正文".repeat(9000), version: 3 });
+  await f.indexAll();
+  const running = f.organizer.kick("a");
+  await started.promise;
+  f.manage.exclude(owner, { subject: { kind: "page", id: "p1" }, excluded: true });
+  resume.resolve(); await running;
+  assert.equal(denied, true);
+  assert.equal(card(f, "p1").excluded, true);
+  assert.equal(card(f, "p1").brief, "");
+  assert.equal(f.organizer.quota("a").used_chars, 12_000);
+});
+
+test("a long piece archived after its preview cannot deliver later text from that revision", async t => {
+  let state: "active" | "archived" = "active", denied = false;
+  const f = await fixture(t, { sourceState: async () => state, writer: async (input, _signal, _check, reader) => {
+    state = "archived";
+    try { await reader!.read(input.material!.id, 12_000, 12); } catch { denied = true; }
+    return { title: "late", brief: "late" };
+  } });
+  f.goals.clear();
+  f.pages.set("p1", { id: "p1", title: "试用说明", body: "# 原资料\n" + "正文".repeat(9000), version: 3 });
+  await f.indexAll(); await f.organizer.kick("a");
+  assert.equal(denied, true);
+  assert.equal(card(f, "p1").organized_revision, null);
+  assert.equal(f.organizer.quota("a").used_chars, 12_000);
 });
 
 test("PMAT-05 a piece in the catalog gets a card waiting for organizing, and waits again when its revision changes", async t => {
@@ -130,9 +229,57 @@ test("PMAT-06 search finds a piece by its card's own words, and shows the brief,
   assert.equal(byText.cards.find(item => item.subject.id === "p1")!.title, "试用说明（整理）", "a hit from the text carries its card");
 });
 
+test("D2-04 the cards' words live in the rebuildable search.db and are filled again from home.db when it was emptied", async t => {
+  const f = await fixture(t);
+  await f.indexAll();
+  await f.organizer.kick("a");
+  const words = (store: ReturnType<typeof openKnowledgeCards>) => store.search("a", "内测通行证", 10).map(match => match.subject.id).sort();
+  assert.deepEqual(words(f.cards), ["g1", "g2", "p1"]);
+  const related = (store: ReturnType<typeof openKnowledgeCards>) => store.related("a", "内测通行证 试用", 10).map(subject => subject.id).sort();
+  const before = related(f.cards);
+  assert.ok(before.length >= 3);
+  // As after search.db was deleted or rebuilt: the card index is empty while home.db still holds every card.
+  const index = new DatabaseSync(homeSqlitePath(f.home, "search"));
+  try { index.exec("INSERT INTO knowledge_card_fts (knowledge_card_fts) VALUES ('delete-all'); DELETE FROM knowledge_card_index;"); } finally { index.close(); }
+  assert.deepEqual(words(f.cards), [], "the words are only in search.db");
+  const reopened = openKnowledgeCards({ homeDirectory: f.home });
+  try {
+    assert.deepEqual(words(reopened), ["g1", "g2", "p1"], "opening the store fills the index from the cards");
+    assert.deepEqual(related(reopened), before, "and the loose ranking finds what it found before");
+  } finally { reopened.close(); }
+});
+
+test("D2-04 a card home.db changed or forgot while the index write did not happen is made right on the next open", async t => {
+  const f = await fixture(t);
+  await f.indexAll();
+  await f.organizer.kick("a");
+  const found = (store: ReturnType<typeof openKnowledgeCards>, project: string, words: string) => store.search(project, words, 10).map(match => match.subject.id).sort();
+  // A second project's card, written through the store: in home.db and in the index.
+  f.cards.put({ ...f.cards.get("a", { kind: "page", id: "p1" })!, project_id: "b", title: "白鹭计划" });
+  assert.deepEqual(found(f.cards, "b", "白鹭计划"), ["p1"]);
+  // As if `put` and `removeProject` wrote home.db and their index writes then failed (or another process wrote home.db): one card's body
+  // changed under the same id, so the count and the ids stay the same, and project b is gone from home.db only.
+  const home = new DatabaseSync(homeSqlitePath(f.home, "home"));
+  try {
+    home.prepare("UPDATE knowledge_cards SET body = json_set(body, '$.title', '雪豹计划') WHERE project_id = 'a' AND object_id = 'p1'").run();
+  } finally { home.close(); }
+  forgetHomeProject(f.home, KNOWLEDGE_HOME_TABLES, "b");
+  assert.deepEqual(found(f.cards, "a", "雪豹计划"), [], "the running store's index did not see the change");
+  assert.deepEqual(found(f.cards, "b", "白鹭计划"), ["p1"], "nor the forgotten project");
+  const reopened = openKnowledgeCards({ homeDirectory: f.home });
+  try {
+    assert.deepEqual(found(reopened, "a", "雪豹计划"), ["p1"], "the card's words are the body home.db holds now");
+    assert.deepEqual(found(reopened, "b", "白鹭计划"), [], "a project home.db forgot leaves no words behind");
+  } finally { reopened.close(); }
+  const index = new DatabaseSync(homeSqlitePath(f.home, "search"));
+  try {
+    assert.equal((index.prepare("SELECT COUNT(*) AS n FROM knowledge_card_index WHERE project_id = 'b'").get() as { n: number }).n, 0);
+  } finally { index.close(); }
+});
+
 test("PMAT-04 a piece whose owner lets out only its title and summary is listed, never sent to a model", async t => {
   const f = await fixture(t);
-  const secrets = defineSearchEntriesAction("vault.search.entries", 1, [{ kind: "secret", title: "保险箱", surface: "vault" }], "保险箱", []);
+  const secrets = defineSearchEntriesAction("vault.search.entries", [{ kind: "secret", title: "保险箱", surface: "vault" }], "保险箱", []);
   f.actions.registerProvider({ provider: { provider_id: "vault", plugin_id: "vault", title: "Vault", kind: "plugin", project_id: "a" }, definitions: [secrets],
     handlers: [bindSearchEntriesHandler(secrets, () => [{ subject: { kind: "secret", id: "s1" }, revision: "1", title: "试用账号清单", summary: "试用期间的账号", updated_at: null, content: "summary", open: { surface: "vault", id: "s1" } }])] });
   await f.indexAll();
@@ -175,6 +322,27 @@ test("PMAT-07 a field the person edited is not overwritten when the text changes
   assert.deepEqual(after.suggestion, { title: "试用说明 v2（整理）", keywords: ["内测通行证", "试用说明 v2"] });
   const adopted = f.manage.edit(owner, { subject: { kind: "page", id: "p1" }, adopt: ["title"] });
   assert.deepEqual([adopted.title, adopted.edited, adopted.suggestion], ["试用说明 v2（整理）", ["keywords"], { keywords: ["内测通行证", "试用说明 v2"] }]);
+  // SLIM-20-L1h: a person's long fields and all distinct keywords survive an owner read.
+  const title = "资料".repeat(100), brief = "正文".repeat(250);
+  const keywords = Array.from({ length: 15 }, (_, i) => "标签".repeat(20) + i);
+  f.manage.edit(owner, { subject: { kind: "page", id: "p1" }, title, brief, keywords });
+  const stored = card(f, "p1");
+  assert.deepEqual([stored.title, stored.brief, stored.keywords], [title, brief, keywords]);
+  // Decision 91: what the person writes is stored as written: line breaks, inner spacing, emoji and length stay; only the outer blank goes.
+  const typed = `  第一行  两个空格\n\n${"😀 内容\t制表\r\n".repeat(6000)}结尾  `;
+  f.manage.edit(owner, { subject: { kind: "page", id: "p1" }, title: typed, brief: typed, keywords: [typed, "  词  一  ", "词  一"] });
+  const verbatim = card(f, "p1");
+  assert.deepEqual([verbatim.title, verbatim.brief, verbatim.keywords], [typed.trim(), typed.trim(), [typed.trim(), "词  一"]]);
+});
+
+test("decision 91: a card starts from the owner's own title and summary as written, and keeps following them", () => {
+  const typed = `  计划\n\n第二行  两个空格 😀  `;
+  const piece: KnowledgePiece = { subject: { kind: "page", id: "p9" }, source_key: "pages", provider_id: "pages", plugin_id: builtinPluginUuid("pages"), plugin_title: "Pages",
+    revision: "1", title: typed, summary: typed, content: "", content_policy: "summary", updated_at: null, open: null };
+  const listed = cardFor("a", piece);
+  assert.deepEqual([listed.state, listed.title, listed.brief], ["listed", typed.trim(), typed.trim()]);
+  const renamed = cardSeen(listed, { ...piece, revision: "2", title: `${typed}又一行\n` });
+  assert.equal(renamed.title, `${typed}又一行`.trim());
 });
 
 for (const change of ["exclude", "remove-source", "summary-only"] as const) {
@@ -283,6 +451,30 @@ test("PMAT-16 a failed organizing is recorded on the card and tried again only w
   assert.deepEqual([card(f, "p1").state, card(f, "p1").brief], ["ready", "简介"]);
 });
 
+test("decision 70: a card the model wrote out of shape, cut off or in prose is kept whole as its brief; nothing is dug out of the text (decision Q7)", async t => {
+  let reply = "";
+  const asked: unknown[] = [];
+  // Prologue keeps an answer cut off by its output tokens (`kept: "truncated"`, no `structured`): the text is all there is.
+  const generate = async (_prompt: string, request?: { timeoutMs?: unknown; maxOutputTokens?: unknown }) => {
+    asked.push([request?.timeoutMs, request?.maxOutputTokens]);
+    return { value: reply, kept: "truncated" as const, run_ref: { kind: "run", id: "fixture", revision: 1 } as never, state: "completed" as const,
+      configuredModel: "fixture", reportedModels: [], usage: [], validateResult() {} };
+  };
+  // No Home here, so the instruction is the registered default (no person's edits to read).
+  const f = await fixture(t, { writer: input => knowledgeModelWriter("", generate as never)!(input) });
+  await f.indexAll();
+  reply = '{"title":"试用说明整理","brief":"十月内部试用的手册，每人一个账';
+  await f.organizer.kick("a");
+  assert.deepEqual([card(f, "p1").state, card(f, "p1").title, card(f, "p1").brief], ["ready", "试用说明", reply],
+    "a cut-off card is not closed up from its text: the answer is the brief, whole, under the title the card has");
+  assert.deepEqual(asked[0], [undefined, "model-window"], "no clock of organizing's own and no output number of ours (D-30)");
+  reply = "这份手册讲十月内部试用怎么开始。";
+  assert.equal(f.manage.organize(owner, { subjects: [{ kind: "page", id: "p1" }] }).queued, 1);
+  await f.organizer.kick("a");
+  assert.deepEqual([card(f, "p1").state, card(f, "p1").title, card(f, "p1").brief], ["ready", "试用说明", "这份手册讲十月内部试用怎么开始。"],
+    "an answer in prose is the card's brief, under the title it had, for the person to read and edit");
+});
+
 test("PMAT-07 a card the person edited stays when its piece leaves the catalog, and the store forgets a deleted project", async t => {
   const f = await fixture(t);
   await f.indexAll();
@@ -294,7 +486,8 @@ test("PMAT-07 a card the person edited stays when its piece leaves the catalog, 
   assert.equal(f.cards.get("a", { kind: "goal", id: "g1" }), null, "an untouched card goes with its piece");
   assert.equal(card(f, "g2").state, "missing", "an edited one waits for its piece");
   assert.ok(!(await f.knowledge.search(f.access(agent()), { query: "人写的简介" })).cards.length, "a missing piece is not found");
-  assert.equal(clearKnowledgeProject(f.home, "a"), 3, "the edited card, the listed one and the page's");
+  assert.equal(f.cards.list("a").length, 3, "the edited card, the listed one and the page's");
+  forgetHomeProject(f.home, KNOWLEDGE_HOME_TABLES, "a");
   assert.deepEqual(f.cards.list("a"), []);
 });
 
@@ -446,7 +639,7 @@ test("D0030 catalog pages return metadata and load only the chosen original text
   do { const page = f.index.catalog("a", cursor); assert.ok(page.entries.length <= 200); assert.ok(page.entries.every(entry => !("content" in entry))); count += page.entries.length; cursor = page.next_cursor ?? undefined; } while (cursor !== undefined);
   assert.ok(count >= 405);
   const original = f.index.document.bind(f.index); let reads = 0;
-  t.mock.method(f.index, "document", (...args) => { reads++; return original(...args); });
+  t.mock.method(f.index, "document", (...args: Parameters<typeof original>) => { reads++; return original(...args); });
   const pieces = knowledgeCatalog(f.index, "a"); assert.equal(reads, 0);
   assert.equal(pieces.find(piece => piece.subject.id === "many-0404")!.content, "Text held for lazy reading"); assert.equal(reads, 1);
   const selected = f.manage.list(owner, { subject: { kind: "page", id: "p1" }, limit: 1 });
@@ -457,6 +650,12 @@ test("D0030 catalog pages return metadata and load only the chosen original text
   const rest = f.manage.list(owner, { states: ["ready"], limit: 200, offset: 200 });
   assert.equal(page.cards.length, 200); assert.ok(rest.cards.length > 0); assert.equal(page.cards.length + rest.cards.length, page.total);
   assert.ok([...page.cards, ...rest.cards].every(card => card.state === "ready"));
+  // SLIM-20-L1: pass a named set beyond both the former 500-card window and SQLite's OR-expression depth.
+  const subjects = Array.from({ length: 1005 }, (_, i) => ({ kind: "page", id: `card-${i}` }));
+  for (const subject of subjects.slice(405)) f.cards.put({ ...record, subject });
+  const allNamed = f.manage.list(owner, { subjects, limit: subjects.length });
+  assert.deepEqual(allNamed.cards.map(card => card.subject), subjects);
+  assert.equal(allNamed.total, subjects.length);
 });
 
 test("D0019 a rare term at the end of a long repeated query is retained; D0032 filtered FTS candidates do not hide a later exact card", async t => {
@@ -471,4 +670,19 @@ test("D0019 a rare term at the end of a long repeated query is retained; D0032 f
   f.cards.put({ ...base, subject: { kind: "page", id: "true-later" }, title: "candidate", brief: "预算审计", keywords: [], outline: [] });
   const matches = f.cards.search("a", "预算审计", 1);
   assert.equal(matches.length, 1); assert.equal(matches[0]!.subject.id, "true-later");
+});
+
+test("organizing continues after a busy day when the project has no configured quota", async t => {
+  const f = await fixture(t);
+  await f.indexAll();
+  const before = f.organizer.quota("a");
+  f.cards.addUsage("a", before.day, { pieces: 5_000, chars: 9_000_000 });
+  await f.organizer.kick("a");
+  const after = f.organizer.quota("a");
+  assert.equal(after.reached, false);
+  assert.equal(after.limit_pieces, null);
+  assert.equal(after.limit_chars, null);
+  assert.ok(f.written.length > 0);
+  assert.equal(after.used_pieces, 5_000 + f.written.length);
+  assert.equal(card(f, "p1").state, "ready");
 });

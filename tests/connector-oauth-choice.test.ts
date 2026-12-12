@@ -6,8 +6,8 @@ import { join } from "node:path";
 import test from "node:test";
 import { createCatalogProvider, catalogWhoami, readExternalDocument } from "@molis-ai/molis-work-integration-catalog";
 import { createFileSecretStore, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
-import { cliApiFetch } from "../apps/local-host/dist/connector-cli.js";
-import { listConnectorSettingsCards } from "../apps/local-host/dist/connector-directory.js";
+import { cliApiFetch } from "../apps/local-host/dist/connectors/cli.js";
+import { listConnectorSettingsCards } from "../apps/local-host/dist/connectors/directory.js";
 import { renderConnectorsSettings } from "../apps/workbench/dist/settings-connectors.js";
 
 // What a Home with no installed integration package lists, without the flags a listing adds from this machine's own settings.
@@ -75,8 +75,8 @@ else if (args[0] === "api" && args[1] === "GET") {
   assert.deepEqual(whoami, { ok: true, login: "Ada" });
   const provider = createCatalogProvider({ connectorId: "feishu", token: "lark-cli", fetchImpl: feishuCliFetch });
   const synced = await provider.sync({ cursor: {} }, connectorControl());
-  assert.equal(synced.ok, true);
-  if (synced.ok) assert.equal(synced.items[0]?.title, "Team");
+  assert.equal(synced.ok, false);
+  if (!synced.ok) assert.equal(synced.failure, "configuration");
   const document = await readExternalDocument({ source: "feishu", url: "https://example.feishu.cn/docx/abcdefghij" }, { token: "lark-cli", fetch: feishuCliFetch });
   assert.equal(document.content, "Document body");
   const denied = await feishuCliFetch("https://open.feishu.cn/open-apis/wiki/v2/spaces/get_node?token=abcdefghij");
@@ -89,11 +89,11 @@ test("settings show the available method choices for Gmail, Notion, and Feishu",
   const cards = [
     { connector_id: "gmail", title: "Gmail", auth_kind: "oauth", group_id: "mail" },
     { connector_id: "notion", title: "Notion", auth_kind: "oauth", group_id: "files" },
-    { connector_id: "feishu", title: "飞书", auth_kind: "feishu", group_id: "chat" },
+    { connector_id: "feishu", title: "飞书", auth_kind: "token", group_id: "chat" },
   ] as const;
   const html = renderConnectorsSettings({ connectors: cards.map((card) => ({
     ...card, ...(({ method_options, card: declared }) => ({ method_options, card: declared }))(HOST_CONNECTOR_DIRECTORY.find(row => row.connector_id === card.connector_id)!), availability: "live" as const, summary: card.title,
-  })) }, { L: (value) => value, escapeHtml: (value) => String(value ?? ""), icon: () => "" });
+  })) }, { readText: (value) => value, escapeHtml: (value) => String(value ?? ""), icon: () => "" });
   for (const marker of ["data-protocol-start=\"oauth\"", "data-connector-token=\"gmail\"", "data-connector-token=\"notion\"", "data-cli-login", 'data-connector-auth="feishu" data-credential-separator=":"']) assert.ok(html.includes(marker), marker);
   assert.match(html, /data-credential-part type="text"[^>]*placeholder="cli_…"/);
   assert.match(html, /应用密钥<\/span><input[^>]+data-credential-part type="password"/);

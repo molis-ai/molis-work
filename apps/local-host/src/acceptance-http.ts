@@ -10,14 +10,12 @@ import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { ACCEPTANCE_DECIDE_ACTION } from "./acceptance-review.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
-import { dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
-import { homePageRequestBound } from "./home-page-authority.js";
+import { LOCAL_JSON_CONTROL_BYTES, dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { decideProjectReview, readProjectReview, type ProtectedReviewEntry } from "./project-review-commands.js";
 import { projectReviewPerson } from "./project-review-entry.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 
-const MAX_BODY_BYTES = 256 * 1024;
 const REFUSAL = "插件页面不能代本人认可、退回或修改要求";
 
 /** The decide body as the action declares it: an undeclared field is dropped here, as on the action chain (batch 113 W1-b). */
@@ -54,7 +52,7 @@ async function attachReviewReference(host: MolisWorkLocalHost, project: LocalHos
 async function submitAcceptanceDecision(host: MolisWorkLocalHost, project: LocalHostProjectReference, input: AcceptanceDecideRequest, entry: ProtectedReviewEntry, requestKey: string): Promise<AcceptanceView> {
   const requestId = acceptanceRequestId(input.subject);
   if (input.returns.length === 0 && input.accepts.length > 0) {
-    const current = (await host.actionClient(project).invoke(entry.caller, { capability_id: acceptanceActions.read.capability_id, version: acceptanceActions.read.version, provider_id: ACCEPTANCE_DECIDE_ACTION.provider_id }, { subjects: [input.subject as AcceptanceSubject] }) as AcceptanceReadResult).views[0];
+    const current = (await host.actionClient(project).invoke(entry.caller, { capability_id: acceptanceActions.read.capability_id, provider_id: ACCEPTANCE_DECIDE_ACTION.provider_id }, { subjects: [input.subject as AcceptanceSubject] }) as AcceptanceReadResult).views[0];
     if (current && current.version === input.version.trim() && input.accepts.every(selected => current.requirements.some(item => item.id === selected.id && item.version === selected.version))) {
       const standing = await readProjectReview(host, project, { action: ACCEPTANCE_DECIDE_ACTION, request_id: requestId }, entry);
       const choiceId = input.accepts.length === 1 ? `accept:${input.accepts[0]!.id}` : "accept_all";
@@ -63,7 +61,7 @@ async function submitAcceptanceDecision(host: MolisWorkLocalHost, project: Local
       if (match) {
         const decided = await decideProjectReview(host, project, { reference: standing.reference, choice_id: match.id, request_key: requestKey }, entry);
         const result = "result" in decided && decided.result ? decided.result as AcceptanceView
-          : (await host.actionClient(project).invoke(entry.caller, { capability_id: acceptanceActions.read.capability_id, version: acceptanceActions.read.version, provider_id: ACCEPTANCE_DECIDE_ACTION.provider_id }, { subjects: [input.subject] }) as AcceptanceReadResult).views[0]!;
+          : (await host.actionClient(project).invoke(entry.caller, { capability_id: acceptanceActions.read.capability_id, provider_id: ACCEPTANCE_DECIDE_ACTION.provider_id }, { subjects: [input.subject] }) as AcceptanceReadResult).views[0]!;
         return attachReviewReference(host, project, result, entry);
       }
     }
@@ -75,7 +73,7 @@ async function submitAcceptanceDecision(host: MolisWorkLocalHost, project: Local
   }, entry);
   const decided = await decideProjectReview(host, project, { reference: prepared.reference, choice_id: "apply", request_key: requestKey }, entry);
   const result = "result" in decided && decided.result ? decided.result as AcceptanceView
-    : (await host.actionClient(project).invoke(entry.caller, { capability_id: acceptanceActions.read.capability_id, version: acceptanceActions.read.version, provider_id: ACCEPTANCE_DECIDE_ACTION.provider_id }, { subjects: [input.subject] }) as AcceptanceReadResult).views[0]!;
+    : (await host.actionClient(project).invoke(entry.caller, { capability_id: acceptanceActions.read.capability_id, provider_id: ACCEPTANCE_DECIDE_ACTION.provider_id }, { subjects: [input.subject] }) as AcceptanceReadResult).views[0]!;
   return attachReviewReference(host, project, result, entry);
 }
 
@@ -89,11 +87,11 @@ export async function handleAcceptanceHttp(request: IncomingMessage, response: S
   try {
     return await dispatchNativePluginJsonHttp(request, response, url, {
       prefix: "/api/acceptance",
-      maxBodyBytes: MAX_BODY_BYTES,
+      maxBodyBytes: LOCAL_JSON_CONTROL_BYTES,
       async handle({ method, pathname, body }) {
         const door = pathname.slice("/api/acceptance/".length);
         if (method !== "POST" || (door !== "read" && door !== "decide" && door !== "requirements")) return null;
-        if (pluginPageRequest(request) || homePageRequestBound(request)) throw new ActionError("actions.forbidden", REFUSAL);
+        if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", REFUSAL);
         const message = `web:${randomUUID()}`;
         const action = Object.freeze({ source: "web" as const, conversation_ref: `web:${project.project_id}`, message_ref: message });
         const assertCurrent = () => { controller.signal.throwIfAborted(); if (host.lifecycle() !== "running") throw new ActionError("actions.host_closed", "宿主正在关闭"); };

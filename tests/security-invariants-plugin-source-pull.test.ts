@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { createTestSourcePull } from "./fixtures/source-pull.js";
 import { listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 import assert from "node:assert/strict";
@@ -5,7 +6,9 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import test, { type TestContext } from "node:test";
-import { createPluginPlatform, IntegrationRegistry, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { createPluginPlatform, IntegrationRegistry, registerHostCode, servicePermission } from "@molis-ai/molis-work-app-local-host";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { runsOutsideSupervisors } from "./fixtures/outside-supervisors.js";
 import { definePollingIntegrationPlugin } from "@molis-ai/molis-work-plugin-sdk";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
@@ -33,11 +36,11 @@ const rss = (title: string, entries: Array<{ id: string; title: string; text: st
   <description>${entry.text}</description><pubDate>Sat, 30 Aug 2026 08:00:00 GMT</pubDate></item>`).join("")}
 </channel></rss>`;
 
-async function fixture(t: TestContext, integrations?: IntegrationRegistry) {
+async function fixture(t: TestContext, integrations?: IntegrationRegistry, options: { readonly permissionService?: true } = {}) {
   // Registered before the Home's own close, so the plugins stop while the project is still open.
   let stop = async () => {}; t.after(() => stop());
   const test = await openTestHome(t);
-  const project = await test.createProject("Source pull", ["feed"]), reference = project.reference, host = test.host;
+  const project = await test.createProject("Source pull", [builtinPluginUuid("feed")]), reference = project.reference, host = test.host;
   const runtime = await host.withProject(reference, runtime => runtime);
   const feeds = new Map<string, string>(), fetched: string[] = [];
   const sourcePullFetch = async (input: string | URL) => {
@@ -65,7 +68,11 @@ async function fixture(t: TestContext, integrations?: IntegrationRegistry) {
   const ports = { db: runtime.store.db, appendEvent: (event: Parameters<typeof runtime.store.appendEvent>[0]) => runtime.store.appendEvent(event), eventCursor: (id: string) => runtime.store.eventCursor(id) };
   const platform = createPluginPlatform({ db: runtime.store.db, project_id: reference.project_id, actor_id: "fixture-person", actions: { registry, client, project_id: reference.project_id }, home: null,
     artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set() {}, delete: () => false }), sourcePullFetch, sourcePullGit,
-    ...(integrations ? { sourcePullIntegrations: async () => integrations } : {}) });
+    ...(integrations ? { sourcePullIntegrations: async () => integrations } : {}),
+    // With `permissionService`, the platform's services ask the Host's one permission service (batch 113 P3), its plugins counted enabled
+    // beside the project's supervisors; without it, this platform answers from its installations' grants.
+    ...(options.permissionService ? { servicePermits: servicePermission(() => host.permissions!.service, reference.project_id) } : {}) });
+  if (options.permissionService) t.after(runsOutsideSupervisors(host, reference.project_id, platform.runtime));
   stop = async () => {
     await platform.closeCoordination();
     for (const record of platform.runtime.list()) if (owned.has(record.plugin_id) && record.state === "running") await platform.runtime.stop(record.install_id);
@@ -74,28 +81,33 @@ async function fixture(t: TestContext, integrations?: IntegrationRegistry) {
     const id = testPluginUuid(name);
     owned.add(id);
     const action = (suffix: string, needed: string[], shape: { concurrent?: boolean; query?: boolean } = {}): ActionDefinition<Record<string, never>, unknown> => ({
-      capability_id: `${name}.${suffix}`, version: 1, operation: shape.query ? "query" : "command", action: { title: suffix, description: "Pulls sources as the plugin", scope: "project",
+      capability_id: `${name}.${suffix}`, operation: shape.query ? "query" : "command", action: { title: suffix, description: "Pulls sources as the plugin", scope: "project",
         kind: shape.query ? "query" : "operation", effect: shape.query ? "read" : "local_write", subject_kinds: [], audiences: ["user"], permissions: needed,
         ...(shape.concurrent === false ? {} : { scheduling: "concurrent" as const }), input_schema: { type: "object" }, output_schema: {} },
     });
     const run = action("run", permissions), serial = action("serial", permissions, { concurrent: false }), plain = action("plain", []), query = action("query", permissions, { query: true });
     const contexts: Array<{ services: PluginHostServices | undefined }> = [];
     let work: (services: PluginHostServices, caller: ActionExecutionContext) => Promise<unknown> = async () => null;
-    const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, version: "1.0.0", kind: "app",
-      publisher: { publisher_id: "example", signature: "fixture-" + name }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, kind: "app",
+      publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: permissions.map(permission => ({ permission, reason: "Pull sources" })),
-      capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [run, serial, plain, query] },
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [run, serial, plain, query] },
     async start(value) {
       contexts.push({ services: value.services });
       return { kind: "app", actions: [run, serial, plain, query].map(item => ({ ...item, handle: (caller: ActionExecutionContext) => work(value.services!, caller) })) };
     } };
     const report = await platform.start([{ definition: registerHostCode(definition) }]); assert.deepEqual(report.failed, []);
+    await test.withCatalog({ homeDirectory: test.home }, catalog =>
+      catalog.addProjectPlugin({ project_id: reference.project_id, plugin_id: id, actor_id: "owner" }));
     const user = (held: string[], extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: "owner", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: held, ...extra });
     return { services: () => contexts.at(-1)!.services!,
       in: (body: typeof work, action: ActionDefinition<Record<string, never>, unknown> = run, held: string[] = permissions, extra?: Partial<ActionCallContext>) => { work = body; return client.invoke(user(held, extra), action, {}); },
       run, serial, plain, query };
   };
-  return { reference, runtime, feeds, fetched, start, host, catalog: listTestFeedSourceCatalog(), library, gitCalls, gitHooks };
+  /** The person turns a platform service off for one plugin in this project, in the permission service (C-09). */
+  const turnOff = (pluginId: string, permission: string) => host.permissions!.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: reference.project_id },
+    { scope: { kind: "partition", partitionId: reference.project_id }, subjectKey: `plugin:${pluginId}`, capability: capability.service(permission), enabled: false });
+  return { reference, runtime, feeds, fetched, start, host, turnOff, catalog: listTestFeedSourceCatalog(), library, gitCalls, gitHooks };
 }
 const evidence = () => createEvidenceContentStore();
 
@@ -131,12 +143,12 @@ test("S-97 RAC-1016: a plugin that cannot hold a body stops the pull before the 
   const controller = new AbortController(), cancelled: string[] = [];
   await assert.rejects(probe.in(services => services.sourcePull!.pull!({ kind: "public_feed", operation_id: "pull-hold-cancel", source_name: entry.name, definition_id: entry.id }, {
     signal: controller.signal, async hold(refs) { cancelled.push(...refs); controller.abort(); },
-  })));
+  })), { name: "AbortError" });
   assert.equal(cancelled.length, 1, "the pull stopped after the first body");
   for (const ref of cancelled) assert.equal(evidence().has(ref), false);
   // A call that is already cancelled never reaches the transport.
   const before = f.fetched.length, aborted = AbortSignal.abort();
-  await assert.rejects(probe.in(services => services.sourcePull!.pull!({ kind: "public_feed", operation_id: "pull-hold-2", source_name: entry.name, definition_id: entry.id }, { hold: async () => {}, signal: aborted })));
+  await assert.rejects(probe.in(services => services.sourcePull!.pull!({ kind: "public_feed", operation_id: "pull-hold-2", source_name: entry.name, definition_id: entry.id }, { hold: async () => {}, signal: aborted })), { name: "AbortError" });
   assert.equal(f.fetched.length, before);
 });
 
@@ -198,21 +210,23 @@ test("S-97 RAC-1017: the service exists only for what the Manifest declares, and
   // A pull kept past the end of its action is refused.
   let late: Promise<unknown> | undefined;
   await feedOnly.in(async services => { late = Promise.resolve().then(() => new Promise(resolve => setTimeout(resolve, 20))).then(() => services.sourcePull!.pull!(request, options)); return "finished"; });
-  await assert.rejects(late!);
+  await assert.rejects(late!, { code: "actions.expired" });
   assert.deepEqual(f.fetched, [], "none of these reached the transport");
 });
 
-test("S-97 RAC-1017: the source vocabulary is pure data, needs sources:pull_public_feed, and reaches nothing", { timeout: 120_000 }, async t => {
+test("S-97 RAC-1017: the source vocabulary is pure data, refused once the person turns sources:pull_public_feed off, and reaches nothing", { timeout: 120_000 }, async t => {
   const f = await fixture(t);
   const probe = await f.start("vocab", [FEED]), queryOnly = await f.start("vocabquery", [QUERY]), none = await f.start("vocabnone", ["storage:private"]);
   assert.equal(queryOnly.services().sourcePull!.vocabulary, undefined, "another permission does not bring it");
   assert.equal(none.services().sourcePull, undefined);
   const vocabulary = () => probe.services().sourcePull!.vocabulary!;
-  // Outside every call, without the permission on the calling action, from another installation: refused.
+  // Outside every call, and from another installation: refused.
   assert.throws(() => vocabulary().catalog(), code("plugin.source_pull_call_required"));
   await assert.rejects(vocabulary().presentation("rss-http", {}), code("plugin.source_pull_call_required"));
-  await assert.rejects(probe.in(services => Promise.resolve(services.sourcePull!.vocabulary!.catalog()), probe.plain, []), code("plugin.source_pull_permission_undeclared"));
   await assert.rejects(none.in(() => Promise.resolve(vocabulary().catalog()), none.run, ["storage:private"]), code("plugin.source_pull_call_required"));
+  // A pure read (batch 113 P3, 总规范 §5.9 统筹口径二十四): a call whose action names no permission may ask too; the permission service is
+  // asked as for a read, so what refuses it is the person's switch (below), not a Manifest list on the calling action.
+  assert.ok(await probe.in(services => Promise.resolve(services.sourcePull!.vocabulary!.catalog().length), probe.plain, []) as number > 0);
   // In a call that holds it, a read-only one included: data, the same each time, and a copy a plugin cannot use to change the next answer.
   const answers = await probe.in(async services => {
     const v = services.sourcePull!.vocabulary!;
@@ -221,7 +235,7 @@ test("S-97 RAC-1017: the source vocabulary is pure data, needs sources:pull_publ
     const scope = await v.presentation("gmail-scope", {});
     assert.equal(scope.scope_options?.length, 4);
     const first = v.catalog(), again = v.catalog();
-    first[0]!.limitations.push?.("tampered");
+    (first[0]!.limitations as string[]).push?.("tampered");
     // M10: the addressed definitions and their normal forms are the integration's declarations, not names the platform keeps.
     return { first: v.catalog(), again, addressed: v.addressed(), custom: v.normalizeAddress("custom-rss", "https://Example.com/feed.xml#top"), channel: v.normalizeAddress("youtube-channel", "UCabcdefghijklmnopqrstuv"),
       failure: v.feedCursorAfterFailure({}), success: v.feedCursorAfterSuccess({}, { status: 200, etag: "\"a\"" } as never, "2026-10-26T00:00:00.000Z"), failures: v.feedFailureCount(v.feedCursorAfterFailure({}).cursor) };
@@ -243,9 +257,20 @@ test("S-97 RAC-1017: the source vocabulary is pure data, needs sources:pull_publ
   await assert.rejects(probe.in(services => Promise.resolve(services.sourcePull!.vocabulary!.normalizeAddress("youtube-channel", "not a channel"))), code("youtube.channel_invalid"));
   await assert.rejects(probe.in(services => services.sourcePull!.vocabulary!.presentation("not-declared", {})), code("plugin.integration_unavailable"));
   await assert.rejects(probe.in(services => services.sourcePull!.vocabulary!.presentation("rss-http", { cursor: new Date() })), code("plugin.declaration_invalid"));
-  await assert.rejects(probe.in(services => services.sourcePull!.vocabulary!.presentation("rss-http", {}), probe.plain, []), code("plugin.source_pull_permission_undeclared"));
+  assert.deepEqual(await probe.in(services => services.sourcePull!.vocabulary!.presentation("rss-http", {}), probe.plain, []), { conditional_request: "not-fetched", home_url: null });
   assert.deepEqual(await probe.in(services => services.sourcePull!.vocabulary!.presentation("rss-http", {}), probe.query), { conditional_request: "not-fetched", home_url: null });
   assert.deepEqual(f.fetched, [], "the vocabulary never reached a transport");
+  // C-09: on a platform that asks the Host's permission service, the person turning sources:pull_public_feed off for the plugin refuses its
+  // reads of the vocabulary, and nothing is read.
+  const asked = await fixture(t, undefined, { permissionService: true }), reader = await asked.start("vocabasked", [FEED]);
+  // Its action names no permission: the space's default serves the pure read until the person turns the permission off.
+  assert.ok(await reader.in(services => Promise.resolve(services.sourcePull!.vocabulary!.catalog().length), reader.plain, []) as number > 0, "before: the space's default serves it");
+  await asked.turnOff(testPluginUuid("vocabasked"), FEED);
+  let reads = 0;
+  await assert.rejects(reader.in(services => { reads += 1; return Promise.resolve(services.sourcePull!.vocabulary!.catalog()); }, reader.plain, []), code("plugin.grant_denied"));
+  await assert.rejects(reader.in(services => services.sourcePull!.vocabulary!.presentation("rss-http", {}), reader.plain, []), code("plugin.grant_denied"));
+  assert.equal(reads, 1, "the call ran and was turned away at the vocabulary's door");
+  assert.deepEqual(asked.fetched, [], "nothing was read");
 });
 
 test("S-97 RAC-1017: a request is the kind's own fields and nothing else, and a kind needs its own permission", { timeout: 120_000 }, async t => {
@@ -261,13 +286,13 @@ test("S-97 RAC-1017: a request is the kind's own fields and nothing else, and a 
   await refused({ kind: "public_feed", ...base, definition_id: "" }, "plugin.source_pull_request_invalid");
   await refused({ kind: "ftp", ...base, definition_id: entry.id }, "plugin.source_pull_request_invalid");
   await refused({ kind: "public_feed", operation_id: "has space", source_name: "n", definition_id: entry.id }, "plugin.source_pull_request_invalid");
-  await refused({ kind: "web_query", ...base, query: "weather" }, "plugin.source_pull_permission_undeclared");
+  await refused({ kind: "web_query", ...base, query: "weather", read_pages: 3 }, "plugin.source_pull_permission_undeclared");
   await assert.rejects(probe.in(services => services.sourcePull!.pull!({ kind: "public_feed", ...base, definition_id: entry.id }, {} as never)), code("plugin.source_pull_hold_invalid"));
   // Addresses the platform will not fetch are refused before anything leaves (S-10), and a catalog entry that does not exist is not a source.
   for (const feed_url of ["https://127.0.0.1/feed.xml", "http://example.com/feed.xml", "https://10.0.0.5/feed.xml", "https://user:pw@example.com/feed.xml"]) {
     await assert.rejects(probe.in(services => services.sourcePull!.pull!({ kind: "public_feed", ...base, definition_id: "custom-rss", address: feed_url }, options)), code("rss.custom_url_invalid"), feed_url);
   }
-  await assert.rejects(probe.in(services => services.sourcePull!.pull!({ kind: "public_feed", ...base, definition_id: "no-such-source" }, options)));
+  await assert.rejects(probe.in(services => services.sourcePull!.pull!({ kind: "public_feed", ...base, definition_id: "no-such-source" }, options)), { code: "actions.input_invalid" });
   assert.deepEqual(f.fetched, [], "no refused request reached the transport");
 });
 
@@ -301,15 +326,24 @@ test("S-97 RAC-1019: forgetting search records takes the pull's own, in this pro
   assert.equal(records(), 0);
 });
 
-test("S-97 RAC-1016: a web query is planned without leaving, and a query that is too short is refused", { timeout: 120_000 }, async t => {
+test("S-97 RAC-1016: a one-character web query is planned offline and a blank query is refused", { timeout: 120_000 }, async t => {
   const f = await fixture(t);
   const probe = await f.start("pullquery", [QUERY]);
-  const request: SourcePullRequest = { kind: "web_query", operation_id: "pull-query-1", source_name: "Weather", query: "  weather   in   Oslo " };
+  const request: SourcePullRequest = { kind: "web_query", operation_id: "pull-query-1", source_name: "Weather", query: "  weather   in   Oslo ", read_pages: 3 };
   const planned = await probe.in(services => services.sourcePull!.plan!(request)) as { intent_fingerprint: string };
   const again = await probe.in(services => services.sourcePull!.plan!({ ...request, query: "weather in Oslo" })) as { intent_fingerprint: string };
+  const fewer = await probe.in(services => services.sourcePull!.plan!({ ...request, read_pages: 1 })) as { intent_fingerprint: string };
   assert.match(planned.intent_fingerprint, /^sha256:/u);
   assert.equal(planned.intent_fingerprint, again.intent_fingerprint, "the query is normalized the way the Feed normalizes it");
-  await assert.rejects(probe.in(services => services.sourcePull!.plan!({ ...request, query: "x" })), code("actions.input_invalid"));
+  assert.notEqual(planned.intent_fingerprint, fewer.intent_fingerprint, "how many pages are read is the plugin's choice and part of the pull");
+  const one = await probe.in(services => services.sourcePull!.plan!({ ...request, query: "水" })) as { intent_fingerprint: string };
+  assert.notEqual(one.intent_fingerprint, planned.intent_fingerprint);
+  await assert.rejects(probe.in(services => services.sourcePull!.plan!({ ...request, query: "  " })), code("actions.input_invalid"));
+  // 113-5 ⑥: how many result pages the platform reads is the plugin's declaration, a positive whole number; the platform has no default.
+  const asked = (count: unknown): unknown => ({ ...request, read_pages: count });
+  for (const count of [undefined, 0, -1, 1.5, "3"]) {
+    await assert.rejects(probe.in(services => services.sourcePull!.plan!(asked(count) as SourcePullRequest)), code("plugin.source_pull_request_invalid"), String(count));
+  }
   await assert.rejects(probe.in(services => services.sourcePull!.plan!({ kind: "public_feed", operation_id: "pull-query-2", source_name: "n", definition_id: f.catalog[0]!.id })), code("plugin.source_pull_permission_undeclared"));
   assert.deepEqual(f.fetched, []);
 });
@@ -392,19 +426,19 @@ test("S-97 RAC-1019: repository.read refuses what is not a repository and a sour
   publishLibrary(f.library);
   const controller = new AbortController();
   f.gitHooks.onShow = () => controller.abort();
-  await assert.rejects(probe.in(services => services.sourcePull!.repository!.read(LIBRARY, { signal: controller.signal })));
+  await assert.rejects(probe.in(services => services.sourcePull!.repository!.read(LIBRARY, { signal: controller.signal })), { name: "AbortError" });
   f.gitHooks.onShow = undefined;
   const before = f.gitCalls.length, aborted = AbortSignal.abort();
-  await assert.rejects(probe.in(services => services.sourcePull!.repository!.read(LIBRARY, { signal: aborted })));
+  await assert.rejects(probe.in(services => services.sourcePull!.repository!.read(LIBRARY, { signal: aborted })), { name: "AbortError" });
   assert.equal(f.gitCalls.length, before, "a call that is already cancelled never reaches Git");
 });
 
 test("RAC-2507 a pure presentation rechecks the original consumer authority after its provider await", { timeout: 30_000 }, async t => {
   const registry = new IntegrationRegistry();
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); let presentations = 0;
-  const definition = definePollingIntegrationPlugin({ manifest: { plugin_uuid: "944c96b3-8ac0-40ea-9cad-de7ecbfa7a12", version: "1.0.0", name: "Pure display",
-    kind: "integration", publisher: { publisher_id: "example", signature: "deferred-display" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, source_presentations: ["deferred-display"] },
+  const definition = definePollingIntegrationPlugin({ manifest: { plugin_uuid: "944c96b3-8ac0-40ea-9cad-de7ecbfa7a12", name: "Pure display",
+    kind: "integration", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, source_presentations: ["deferred-display"] },
     createProvider() { throw new Error("a display cannot bind a source"); }, async presentSource() { presentations++; entered.resolve(); await release.promise; return { home_url: "https://example.com/" }; } });
   await registry.enable(definition); t.after(() => registry.disable(definition.manifest.plugin_uuid));
   const f = await fixture(t, registry), probe = await f.start("purecurrent", [FEED]); let current = true;

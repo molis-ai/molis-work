@@ -3,6 +3,11 @@ use crate::error::{ApiResult, Failure, require};
 use worker::Bucket;
 
 pub(crate) const CHUNK: usize = 4 * 1024 * 1024;
+/// One request verifies all parts through SHA-256. The physical bound here must
+/// match the client and the D1 object check regardless of the Billing plan.
+pub(crate) const MAX_PARTS: usize = 24;
+/// `MAX_PARTS` whole parts: 100663296 bytes. `0001_sync.sql` repeats it in the `sync_blobs` CHECK.
+pub(crate) const MAX_BYTES: i64 = (MAX_PARTS * CHUNK) as i64;
 pub(crate) fn key(
     space: &str,
     digest: &str,
@@ -31,7 +36,7 @@ pub(crate) async fn head_part(
 }
 
 /// Ordered chunk SHA-256 manifest digest binding total byte size and exact per-part checksums.
-pub(crate) async fn parts_manifest_digest(size: u64, checksums: &[&str]) -> ApiResult<String> {
+pub(crate) async fn parts_manifest_digest(size: usize, checksums: &[&str]) -> ApiResult<String> {
     let mut manifest = format!("molis-blob-parts:v1\n{size}\n");
     for part in checksums {
         manifest.push_str(part);

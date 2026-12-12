@@ -5,8 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { createTestSourcePull, completedSourcePull } from "./fixtures/source-pull.js";
-import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { SearchEntriesPage } from "@molis-ai/molis-work-contracts/platform/search-sources";
+import type { ActionExecutionContext, SearchEntriesPage } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { createFeedContentHandlers } from "@molis-ai/molis-work-plugin-feed";
 import { createLocalFeedSourceService } from "./fixtures/feed-library.js";

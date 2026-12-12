@@ -5,19 +5,26 @@ CREATE TABLE sync_usage (
   space TEXT PRIMARY KEY,
   used_bytes INTEGER NOT NULL CHECK(used_bytes>=0)
 );
+-- Capacity published by the Worker from its operator binding in each charged write transaction.
+CREATE TABLE sync_quota (
+  space TEXT PRIMARY KEY,
+  limit_bytes INTEGER NOT NULL CHECK(limit_bytes>=0)
+);
 CREATE TABLE sync_policy (
   space TEXT PRIMARY KEY,
   revision INTEGER NOT NULL,
   json TEXT NOT NULL,
-  namespaces TEXT NOT NULL
+  namespaces TEXT NOT NULL,
+  -- Namespaces the Host declared with cascade_children: purging one of their keys purges keys filed under it.
+  cascades TEXT NOT NULL DEFAULT '[]'
 );
+-- size<=100663296 is the physical per-object floor (blob_store::MAX_BYTES: 24 parts of 4 MiB), not the account quota.
 CREATE TABLE sync_blobs (
-  space TEXT NOT NULL,digest TEXT NOT NULL,size INTEGER NOT NULL CHECK(size>0),
+  space TEXT NOT NULL,digest TEXT NOT NULL,size INTEGER NOT NULL CHECK(size>0 AND size<=100663296),
   ready INTEGER NOT NULL DEFAULT 0 CHECK(ready IN (0,1)),
   generation TEXT NOT NULL DEFAULT (lower(hex(randomblob(16)))),
   created_at INTEGER NOT NULL DEFAULT (unixepoch()*1000),
   deleting INTEGER NOT NULL DEFAULT 0 CHECK(deleting IN (0,1)),
-  admission_limit INTEGER NOT NULL DEFAULT 0 CHECK(admission_limit>=0),
   PRIMARY KEY(space,digest),UNIQUE(space,digest,generation)
 );
 CREATE INDEX sync_blobs_gc ON sync_blobs(deleting,created_at);
@@ -26,7 +33,7 @@ CREATE TABLE sync_blob_parts (
   PRIMARY KEY(space,digest,part),FOREIGN KEY(space,digest,generation) REFERENCES sync_blobs(space,digest,generation)
 );
 CREATE TRIGGER sync_blob_admission BEFORE INSERT ON sync_blobs BEGIN
-  SELECT CASE WHEN COALESCE((SELECT used_bytes FROM sync_usage WHERE space=NEW.space),0)>NEW.admission_limit-NEW.size
+  SELECT CASE WHEN COALESCE((SELECT used_bytes FROM sync_usage WHERE space=NEW.space),0)>COALESCE((SELECT limit_bytes FROM sync_quota WHERE space=NEW.space),0)-NEW.size
     THEN RAISE(ABORT,'SYNC_QUOTA_EXCEEDED') END;
 END;
 CREATE TRIGGER sync_blob_charge AFTER INSERT ON sync_blobs BEGIN
@@ -64,7 +71,6 @@ CREATE TABLE sync_events (
   created_at INTEGER NOT NULL DEFAULT (unixepoch()*1000),
   content_bytes INTEGER GENERATED ALWAYS AS (CASE WHEN value='null' THEN 0 ELSE length(CAST(value AS BLOB)) END) STORED,
   policy_revision INTEGER NOT NULL,
-  admission_limit INTEGER NOT NULL DEFAULT 0 CHECK(admission_limit>=0),
   CHECK(length(CAST(value AS BLOB))<=524288),
   UNIQUE(space, namespace, operation),
   UNIQUE(space,namespace,key,revision)
@@ -122,7 +128,7 @@ CREATE TRIGGER sync_events_validate BEFORE INSERT ON sync_events BEGIN
         AND b.size=json_extract(ref.value,'$.size') AND b.ready=1 AND b.deleting=0
     )
   ) THEN RAISE(ABORT,'SYNC_BLOB_NOT_READY') END;
-  SELECT CASE WHEN NEW.content_bytes>0 AND COALESCE((SELECT used_bytes FROM sync_usage WHERE space=NEW.space),0)>NEW.admission_limit-NEW.content_bytes
+  SELECT CASE WHEN NEW.content_bytes>0 AND COALESCE((SELECT used_bytes FROM sync_usage WHERE space=NEW.space),0)>COALESCE((SELECT limit_bytes FROM sync_quota WHERE space=NEW.space),0)-NEW.content_bytes
     THEN RAISE(ABORT, 'SYNC_QUOTA_EXCEEDED') END;
 END;
 CREATE TRIGGER sync_events_commit AFTER INSERT ON sync_events BEGIN

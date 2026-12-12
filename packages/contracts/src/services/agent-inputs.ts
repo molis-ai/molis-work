@@ -1,20 +1,6 @@
-import type { ContractDescriptor } from "../platform/package.js";
 import type { ActionDefinition } from "../platform/actions.js";
 import type { AgentRunRef, AgentMemoryExecutionControl } from "./agent-host.js";
-
-/**
- * What a person, or the Host on their behalf, tells a running Agent round, and what the round's runtime says became of
- * it (specs/ai-input-receipts §3, §6.2). The runtime owns the facts (received, in the context, read, not read,
- * withdrawn); this file describes them in Molis's words. Nothing here carries authority: a supplement is information to
- * the model, never an approval.
- */
-export const servicesAgentInputsContract = {
-  contractId: "io.molis.work.service.agent-inputs.v1",
-  kind: "service",
-  schemaVersion: 1,
-  maturity: "partial",
-  ssot: "specs/ai-input-receipts/spec.md",
-} as const satisfies ContractDescriptor;
+import { MATERIAL_REF_SCHEMA, type MaterialRef } from "../platform/project-materials.js";
 
 /**
  * Who wrote a supplement. Only `person` is the person's own words. `host` is the Host relaying something on their behalf
@@ -41,7 +27,6 @@ export interface AgentOriginalInputDraft {
 export interface AgentOriginalInput extends Omit<AgentOriginalInputDraft, "input_id"> {
   readonly ref: AgentOriginalInputRef;
 }
-
 
 /**
  * When a supplement reaches the model (specs/ai-input-receipts §4.1). `next-boundary`: after the reply or batch of tools
@@ -183,7 +168,9 @@ export interface AgentTurnSteer {
   questions?: AgentInputQuestion[];
 }
 
-export type AgentInputSendRequest = Omit<AgentInputSend, "original"> & { runtime_id: string; session_id: string; run_id: string };
+/** A supplement selects exact material references; their text is read separately on demand. */
+export type AgentInputMaterial = { readonly via: "materials.read" | "knowledge.read"; readonly ref: MaterialRef; readonly read_revision: string };
+export type AgentInputSendRequest = Omit<AgentInputSend, "original"> & { runtime_id: string; session_id: string; run_id: string; materials?: readonly AgentInputMaterial[] };
 /** `run_id`: the round the caller saw it in, or the session's latest; a supplement no round took is the session's. */
 export type AgentInputWithdrawRequest = { runtime_id: string; session_id: string; run_id: string; input_id: string };
 
@@ -192,17 +179,18 @@ const id = { type: "string", minLength: 1 } as const;
 /** The one way a plugin speaks to a round of its sessions; the Assistant, inside the Host, uses the runtime's port. */
 export const agentInputActions = {
   send: {
-    capability_id: "agent.inputs.send", version: 1, operation: "command",
+    capability_id: "agent.inputs.send", operation: "command",
     action: { title: "向一轮补充要求", description: "把一段话交给这个项目里一个会话的一轮：下一个边界读进上下文、打断当前回复，或留到下一轮；纠正或改关联时用 about 指向原来那条。回执说这一轮收下了，还是留在会话里等下一轮；同键同文只算一次。只给插件调用。", kind: "operation", scope: "project", effect: "local_write", scheduling: "concurrent",
       audiences: ["plugin"], permissions: [], subject_kinds: [],
       input_schema: { type: "object", required: ["runtime_id", "session_id", "run_id", "text"], properties: {
-        runtime_id: id, session_id: id, run_id: id, text: { type: "string", minLength: 1, maxLength: 100_000, pattern: "\\S" },
-        source: { enum: [...AGENT_INPUT_SOURCES] }, key: { type: "string", pattern: AGENT_INPUT_KEY_PATTERN }, mode: { enum: [...AGENT_STEER_MODES] }, require_running: { const: true }, about: id } },
+        runtime_id: id, session_id: id, run_id: id, text: { type: "string", minLength: 1, pattern: "\\S" },
+        source: { enum: [...AGENT_INPUT_SOURCES] }, key: { type: "string", pattern: AGENT_INPUT_KEY_PATTERN }, mode: { enum: [...AGENT_STEER_MODES] }, require_running: { const: true }, about: id,
+        materials: { type: "array", items: { type: "object", required: ["via", "ref", "read_revision"], properties: { via: { enum: ["materials.read", "knowledge.read"] }, ref: MATERIAL_REF_SCHEMA, read_revision: id } } } } },
       output_schema: { type: "object", required: ["input_id", "replayed", "delivered"], properties: {
         input_id: { type: "string" }, replayed: { type: "boolean" }, delivered: { enum: ["run", "queued"] } } } },
   } as ActionDefinition<AgentInputSendRequest, AgentSteerReceipt>,
   withdraw: {
-    capability_id: "agent.inputs.withdraw", version: 1, operation: "command",
+    capability_id: "agent.inputs.withdraw", operation: "command",
     action: { title: "撤回一条补充", description: "撤回这个项目里一个会话还没交给模型的一条补充：这一轮还没放进上下文的，或排在会话里等下一轮的。已经放进上下文的撤不回，要改口就发一条纠正。只给插件调用。", kind: "operation", scope: "project", effect: "local_write", scheduling: "concurrent",
       audiences: ["plugin"], permissions: [], subject_kinds: [],
       input_schema: { type: "object", required: ["runtime_id", "session_id", "run_id", "input_id"], properties: { runtime_id: id, session_id: id, run_id: id, input_id: id } },

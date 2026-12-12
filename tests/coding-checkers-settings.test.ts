@@ -13,10 +13,11 @@ import { AgentHost, registerAgentHostCapabilities } from "@molis-ai/molis-work-s
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { callerPlugin, projectPluginCaller, type CallerPlugin } from "./fixtures/plugin-callers.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const { list, save } = agentWriteCheckerActions;
 const NODE: AgentWriteChecker = { checker_id: "node-check", display_name: "Node 语法", executable: "node", args: ["--check", "{file}"], applies_to: [".js", ".mjs"] };
-const KEPT = { ...NODE, cwd: ".", timeout_ms: 30_000 };
+const KEPT = { ...NODE, cwd: "." };
 const code = (expected: string) => (error: unknown) => { assert.equal((error as { code?: unknown }).code, expected, String(error)); return true; };
 
 /** A project on a throwaway Home with one workspace the test can authorize and take back, and `plugin` among its plugins when given. */
@@ -44,17 +45,22 @@ async function fixture(plugin?: CallerPlugin) {
   };
 }
 
-test("PA-25 the person saves a workspace's checkers from version 1 and changes them against the version read; a stale save keeps the list", { timeout: 60_000 }, async () => {
+test("PA-25 the person saves a workspace's checkers from version 1; stale or omitted expected_version succeeds locally (P1-06)", { timeout: 60_000 }, async () => {
   const f = await fixture();
   try {
     assert.deepEqual(await f.lists(), [{ workspace_id: "app", version: 0, checkers: [] }]);
     const first = await f.save({ workspace_id: "app", expected_version: 0, checkers: [NODE] });
-    assert.deepEqual(first, { workspace_id: "app", version: 1, checkers: [KEPT] }, "the defaults are kept with the list");
-    const second = await f.save({ workspace_id: "app", expected_version: 1, checkers: [{ ...NODE, timeout_ms: 5_000 }] });
-    assert.equal(second.version, 2);
-    await assert.rejects(f.save({ workspace_id: "app", expected_version: 1, checkers: [] }), code("actions.conflict"));
-    await assert.rejects(f.save({ workspace_id: "app", checkers: [] }), code("actions.input_invalid"));
-    assert.deepEqual(await f.lists(), [second]);
+    assert.deepEqual(first, { workspace_id: "app", version: 1, checkers: [KEPT] }, "an omitted deadline stays omitted in the saved list");
+    const checkers = [{ ...NODE, timeout_ms: 240_001 }, { ...NODE, checker_id: "quick", timeout_ms: 1 }];
+    const second = await f.save({ workspace_id: "app", expected_version: 1, checkers });
+    assert.deepEqual(second, { workspace_id: "app", version: 2, checkers: checkers.map(checker => ({ ...checker, cwd: "." })) });
+    assert.deepEqual(await f.lists(), [second], "both explicit durations survive a read");
+    // P1-06 (Decision 88): single-user local save succeeds with stale or omitted expected_version (LWW).
+    const third = await f.save({ workspace_id: "app", expected_version: 1, checkers: [] });
+    assert.deepEqual(third, { workspace_id: "app", version: 3, checkers: [] });
+    const fourth = await f.save({ workspace_id: "app", checkers: [NODE] });
+    assert.deepEqual(fourth, { workspace_id: "app", version: 4, checkers: [KEPT] });
+    assert.deepEqual(await f.lists(), [fourth]);
   } finally { await f.close(); }
 });
 
@@ -63,7 +69,7 @@ test("PA-25 no model's tool, MCP client, workflow or plugin reads or changes the
   assert.deepEqual(save.action.permissions, ["projects:settings"]);
   assert.deepEqual(list.action.audiences, ["user"]);
   // A plugin that holds the settings permission, started by the Host.
-  const f = await fixture(callerPlugin("checkers", "project", { "projects:settings": true }));
+  const f = await fixture(callerPlugin("checkers", { "projects:settings": true }));
   try {
     await f.save({ workspace_id: "app", expected_version: 0, checkers: [NODE] });
     const plugin = await f.asPlugin();
@@ -82,11 +88,11 @@ test("PA-25 a plugin's own route reaching the Host as the plugin is refused, and
   const saved: unknown[] = [];
   const store: AgentWriteCheckerStore = {
     read: async (_project, workspaceId) => ({ workspace_id: workspaceId, version: 0, checkers: [] }),
-    save: async (project, workspaceId, version, checkers) => { saved.push([project, workspaceId, version]); return { workspace_id: workspaceId, version: version + 1, checkers }; },
+    save: async (project, workspaceId, version, checkers) => { saved.push([project, workspaceId, version]); return { workspace_id: workspaceId, version: (version ?? 0) + 1, checkers }; },
   };
   const workspace = { workspace_id: "app", canonical_path: "/tmp/app", realpath_verified: true, display_name: "app" };
   registerAgentHostCapabilities({ register(definition, handler) { handlers.set(definition.capability_id, handler as never); return () => {}; } },
-    { agentHost: () => new AgentHost(), projectId: () => "project", authority: () => ({ manifest: { roles: [], prompts: [] }, authorizedDirectories: [] }),
+    { agentHost: () => new AgentHost({ permissions: testPermissionService() }), projectId: () => "project", authority: () => ({ manifest: { roles: [], prompts: [] }, authorizedDirectories: [] }),
       writeCheckers: async () => ({ workspaces: [workspace], store }) });
   const call = (invocation: Record<string, unknown>) => handlers.get(save.capability_id)!({}, { workspace_id: "app", expected_version: 0, checkers: [NODE] },
     { beforeEffect: async () => {}, assertAuthorityCurrent() {}, ...invocation });
@@ -118,7 +124,7 @@ test("PA-26 a list is saved only for a workspace authorized now with its real pa
   } finally { await f.close(); }
 });
 
-test("PA-28 saving drops grants and an environment, and refuses {file} inside other text, twice or missing, an executable with a path, a space or a shell character or one the Host never runs, a time limit outside 1,000–60,000 and a working directory outside the root, with spaces around it, on a drive or in protected metadata", { timeout: 60_000 }, async () => {
+test("PA-28 saving drops grants and an environment, and refuses {file} inside other text, twice or missing, an executable with a path, a space or a shell character or one the Host never runs, a nonpositive or fractional millisecond duration and a working directory outside the root, with spaces around it, on a drive or in protected metadata", { timeout: 60_000 }, async () => {
   const f = await fixture();
   try {
     // Each refusal names the rule it breaks; where a message is given, the refusal says what to write instead (§6.0p.11).
@@ -142,8 +148,8 @@ test("PA-28 saving drops grants and an environment, and refuses {file} inside ot
       [{ executable: "$HOME" }, "agent.write_checker_invalid"],
       [{ executable: "rm" }, "agent.write_checker_invalid", /「rm」在任何情况下都不会被运行/],
       [{ executable: "chmod" }, "agent.write_checker_invalid"],
-      [{ timeout_ms: 999 }, "actions.input_invalid"],
-      [{ timeout_ms: 60_001 }, "actions.input_invalid"],
+      [{ timeout_ms: 0 }, "actions.input_invalid"],
+      [{ timeout_ms: 1.5 }, "actions.input_invalid"],
       [{ applies_to: ["js"] }, "actions.input_invalid"],
       [{ cwd: "../outside" }, "agent.write_checker_invalid"],
       [{ cwd: "tools/../../outside" }, "agent.write_checker_invalid"],
@@ -179,8 +185,8 @@ test("PA-28 saving drops grants and an environment, and refuses {file} inside ot
     assert.deepEqual(await f.lists(), [{ workspace_id: "app", version: 0, checkers: [] }]);
     // A whole {file}, and paths with spaces and `;`, are kept exactly as written: each is one argument, never a shell's.
     const kept = await f.save({ workspace_id: "app", expected_version: 0,
-      checkers: [{ ...NODE, args: ["--config", "a b;c.json", "{file}"], cwd: "./tools", timeout_ms: 1_000 }] });
-    assert.deepEqual(kept.checkers, [{ ...KEPT, args: ["--config", "a b;c.json", "{file}"], cwd: "tools", timeout_ms: 1_000 }]);
+      checkers: [{ ...NODE, args: ["--config", "a b;c.json", "{file}"], cwd: "./tools", timeout_ms: 123_456 }] });
+    assert.deepEqual(kept.checkers, [{ ...KEPT, args: ["--config", "a b;c.json", "{file}"], cwd: "tools", timeout_ms: 123_456 }]);
     // Protected metadata is a whole path segment, not a prefix, and a drive is a letter, a colon and a separator, as in the SDK:
     // directories only named like them are kept.
     const alike = [{ ...NODE, checker_id: "workflows", cwd: ".github/workflows" }, { ...NODE, checker_id: "cache", cwd: "node_modules_cache" },

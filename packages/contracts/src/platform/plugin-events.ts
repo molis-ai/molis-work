@@ -1,18 +1,3 @@
-import type { ContractDescriptor } from "./package.js";
-
-export const platformPluginEventsContract = {
-  contractId: "io.molis.work.platform.plugin-events.v1",
-  kind: "platform",
-  schemaVersion: 1,
-  maturity: "partial",
-  ssot: "docs/platform/PLUGIN-PLATFORM.md",
-} as const satisfies ContractDescriptor;
-
-/**
- * UTF-8 ceiling for one event payload. Events carry coordination facts, not
- * content: a larger body belongs in an Artifact and travels as a reference.
- */
-export const PLUGIN_EVENT_PAYLOAD_MAX_BYTES = 16_384;
 
 /** Namespaces the Host owns. A Plugin can never declare or publish into them. */
 export const RESERVED_EVENT_NAMESPACES = ["molis.", "host."] as const;
@@ -104,24 +89,12 @@ export interface HostWorkspaceChangedPayload {
   cause: "plugin-operation" | "agent-change" | "workspace-settings" | "project-opened";
 }
 
-/**
- * `host.connection.changed@1`: a connection of this Home (an account the person connected, enabled, disabled, disconnected or removed,
- * or whose token was replaced) may now be usable or unusable, so a subscriber that keeps something in step with it looks again. It carries
- * only which connection, never whether it is usable, its service, account or credentials: the subscriber reads the answer itself
- * (`connectors.connection.availability`) and does not trust the payload. It goes only to the installations of a project whose platform is
- * running, so one that starts later reads the connections it cares about when it starts; nothing is kept for it.
- */
-export interface HostConnectionChangedPayload {
-  connection_id: string;
-}
-
 export type PluginEventErrorCode =
   | "plugin.event_type_invalid"
   | "plugin.event_type_reserved"
   | "plugin.event_type_not_owned"
   | "plugin.event_not_declared"
   | "plugin.event_payload_invalid"
-  | "plugin.event_payload_too_large"
   | "plugin.event_identity_invalid"
   | "plugin.event_delivery_revoked"
   | "plugin.event_recovery_changed"
@@ -287,7 +260,6 @@ export interface PluginEventResolutionRecord {
   type_version: number;
   event_id: string;
   cursor_revision: string;
-  subscriber_version: string;
   decision: "retry" | "skip";
   actor_id: string;
   /** The person's own words, when they wrote any. The decision says what was chosen; nothing here is interface text. */
@@ -298,10 +270,9 @@ export interface PluginEventResolutionRecord {
 /** Expected identities prevent a stale confirmation; none of them supplies authority. */
 export interface PluginEventRecoveryInput extends PluginEventSubscribeSource {
   subscriber_plugin_id: string;
-  expected_revision: string;
   expected_install_id: string;
   expected_generation: string;
-  expected_version: string;
+  expected_manifest_digest: string;
   event_id: string;
   decision: "retry" | "skip";
   /** Optional note in the person's own words, kept as written. */
@@ -313,7 +284,7 @@ export interface PluginEventRecoveryView {
   event: PluginEventRecord | null;
   subscriber_name: string;
   source_name: string;
-  subscriber_version: string | null;
+  subscriber_manifest_digest: string | null;
   can_recover: boolean;
   unavailable_reason: string | null;
 }

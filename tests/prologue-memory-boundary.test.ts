@@ -1,17 +1,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCompleteMemoryPrefs } from "@molis-ai/molis-work-contracts/services/memory";
-import { MemoryService, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, defaultPrefs } from "@molis-ai/molis-work-service-memory";
-import { acquireStorageOwner, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-storage";
+import { MemoryService, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, defaultPrefs, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { memoryRuntimePolicy, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
+import { modelMemorySelection } from "../apps/local-host/dist/memory/memory-selection.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 /**
  * A memory is data, never an instruction (specs/prologue-adoption §2 item 17; S-13): a pinned memory that writes marks
@@ -20,7 +23,7 @@ import { loopbackModel } from "@molis-ai/molis-work-test-kit";
  * the text); the stored memory keeps its words.
  */
 test("a pinned memory that writes a system or fence marker reaches the model only as untrusted JSON data and is stored unchanged", { timeout: 30_000 }, async t => {
-  const root = await mkdtemp(join(tmpdir(), "molis-memory-boundary-"));
+  const root = await realpath(await mkdtemp(join(tmpdir(), "molis-memory-boundary-")));
   const bodies: string[] = [];
   const storageOwner = acquireStorageOwner(join(root, "agent-runtime"));
   initializeMemoryForgetting({ homeDirectory: root, storageOwner, assertCurrent() {} });
@@ -41,12 +44,26 @@ test("a pinned memory that writes a system or fence marker reaches the model onl
     emit("message_stop", {});
     return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
   });
-  adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: new AgentReviewQueue(),
+  let selections = 0;
+  const selector = modelMemorySelection(root, () => async (prompt, options) => {
+    await options?.beforeDispatch?.();
+    options?.assertDispatchCurrent?.();
+    const data = parseFencedMaterials<{ task: string; candidates: Array<{ position: number; text: string }> }>(prompt);
+    assert.equal(data.task, "Check release notes convention");
+    const chosen = data.candidates.find(entry => entry.text.includes("CHANGELOG.md"))!;
+    assert.ok(data.candidates.some(entry => entry.text.includes("release notes illustration")));
+    assert.ok(!data.candidates.some(entry => entry.text.includes("uncorrelated")));
+    selections++;
+    return { value: "Extra prose also mentions the illustration.", structured: { positions: [chosen.position, chosen.position, -1] },
+      run_ref: { kind: "run", id: "recall-fixture", revision: 1 }, state: "completed",
+      configuredModel: "fixture", reportedModels: [], usage: [], validateResult() {} };
+  });
+  adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
     memory: { ...memoryRuntimePolicy(() => ({ alive: () => alive, forgettingPhase: () => service.forgettingPhase(), prefsFor: () => {
       const prefs = ledger.prefs(LOCAL_PERSON_ACTOR_ID, "personal"); assert.ok(isCompleteMemoryPrefs(prefs)); return prefs;
     },
       owners: project => ledger.owners(project), candidateOwners: project => ledger.candidateOwners(project),
-      projectExists: async project => project === "test", deletingProject: () => undefined })), promotion: {
+      projectExists: async project => project === "test", deletingProject: () => undefined }), undefined, undefined, selector), promotion: {
         policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION,
         decide: (caller, request) => service.promotion.decide(caller, request)
         ,
@@ -131,6 +148,10 @@ test("a pinned memory that writes a system or fence marker reaches the model onl
   assert.equal(viewEmptyResident.memory_recalled?.contexts?.[0]?.status, "response-observed");
 
   // With empty resident refs and task=true, task recall still executes and records the recall receipt.
+  for (const text of ["release notes illustration", "uncorrelated"]) {
+    await bound.write({ scope: "user", owner: caller.actor_id, text, origin: "test", operation_id: text,
+      meta: { kind: "convention", source: "manual", approved_by: { by: "person" }, classification: { scenes: ["coding"], lifecycle: "long-term" } } });
+  }
   const handleTaskOnly = await adapter.start({
     ...owner,
     session,
@@ -143,7 +164,6 @@ test("a pinned memory that writes a system or fence marker reaches the model onl
         ...role.memory,
         pinned: [],
         task: true,
-        query: "CHANGELOG",
       },
     },
   });
@@ -154,6 +174,7 @@ test("a pinned memory that writes a system or fence marker reaches the model onl
     if (Date.now() > until) assert.fail(`run did not finish: ${viewTaskOnly.phase}`);
   }
   assert.equal(viewTaskOnly.phase, "completed");
+  assert.equal(selections, 1, "only automatic task recall calls the selection model");
   assert.deepEqual(viewTaskOnly.memory_recalled?.injected, expected);
   assert.equal(viewTaskOnly.memory_recalled?.contexts?.[0]?.status, "response-observed");
 });

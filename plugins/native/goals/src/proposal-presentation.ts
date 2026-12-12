@@ -19,19 +19,9 @@ function proposedGoalName(
   return findGoalView(view, goalId)?.goal.title ?? goalId;
 }
 
+/** One relation per item: its payload is the relation. */
 function goalTreeRelationPayloads(payload: Record<string, unknown>): Record<string, unknown>[] {
-  // A stored relation item may carry several relations; new items carry one.
-  const nested = payload.relations ?? payload.relation;
-  const values = Array.isArray(nested) ? nested : nested == null ? [payload] : [nested];
-  const proposedGoal = payload;
-  const goalId = String(proposedGoal.goal_id ?? "").trim();
-  return values
-    .filter((value): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value))
-    .map((relation) => ({
-      ...relation,
-      from_goal_id: relation.from_goal_id === "$new_goal" ? goalId : relation.from_goal_id,
-      to_goal_id: relation.to_goal_id === "$new_goal" ? goalId : relation.to_goal_id,
-    }));
+  return [payload];
 }
 
 function goalTreeProposalItemCopy(
@@ -40,6 +30,11 @@ function goalTreeProposalItemCopy(
   proposal: GoalTreeProposalRecord,
 ): { title: string; detail: string; facts: string[] } {
   const payload = item.payload;
+  // What the assistant left out is said, not hidden (BP goals proposal provenance).
+  const unstated = [
+    ...(item.reason.trim() ? [] : [uiText.text("goals.proposal-presentation.no-reason")]),
+    ...(item.source_refs.length ? [] : [uiText.text("goals.proposal-presentation.no-source")]),
+  ];
   const operation = item.operation === "create" ? uiText.text("goals.proposal-presentation.add") : uiText.text("goals.proposal-presentation.stop-using");
   if (item.kind === "goal") {
     const goal = payload;
@@ -52,6 +47,7 @@ function goalTreeProposalItemCopy(
       facts: [
         ...(why ? [uiText.text("goals.proposal-presentation.why-why", { why })] : []),
         ...(outcome ? [uiText.text("goals.proposal-presentation.outcome-outcome", { outcome })] : []),
+        ...unstated,
       ],
     };
   }
@@ -65,7 +61,7 @@ function goalTreeProposalItemCopy(
   return {
     title: uiText.text("goals.proposal-presentation.operation-count-goal-relationships", { operation, count: facts.length || 1 }),
     detail: item.reason,
-    facts,
+    facts: [...facts, ...unstated],
   };
 }
 return { proposedGoalName, goalTreeRelationPayloads, goalTreeProposalItemCopy };

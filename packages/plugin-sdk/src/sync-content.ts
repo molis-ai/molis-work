@@ -1,5 +1,5 @@
-import { constants as bufferLimits } from 'node:buffer';
 import {transferSyncParts} from './sync-parts.js';
+import { constants as bufferConstants } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { deflateRaw, deflateRawSync, inflateRaw } from 'node:zlib';
 import type { SyncBlobReference, SyncBlobSource, SyncContentCodec } from '@molis-ai/molis-work-contracts/platform/sync-transport';
@@ -9,14 +9,16 @@ import { syncError } from './sync-errors.js';
 const deflate = promisify(deflateRaw);
 const inflate = promisify(inflateRaw);
 const PART = 1024 * 1024, INLINE = 64 * 1024, COMPRESS_MIN = 4 * 1024;
+/** [L5] Physical V8 single-Buffer ceiling (`buffer.constants.MAX_LENGTH`); account quota is enforced dynamically by the sync server. */
+const V8_MAX_BUFFER_BYTES = bufferConstants.MAX_LENGTH;
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 function object(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw syncError('invalid', '同步内容格式无效');
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw syncError('invalid', 'sync.content_format_invalid');
   return value as Record<string, unknown>;
 }
 function reference(value: unknown): SyncBlobReference {
   const ref = object(value);
-  if (Object.keys(ref).length !== 2 || typeof ref.digest !== 'string' || !/^[a-f0-9]{64}$/.test(ref.digest) || !Number.isSafeInteger(ref.size) || Number(ref.size) < 1) throw syncError('invalid', '同步内容引用无效');
+  if (Object.keys(ref).length !== 2 || typeof ref.digest !== 'string' || !/^[a-f0-9]{64}$/.test(ref.digest) || !Number.isSafeInteger(ref.size) || Number(ref.size) < 1) throw syncError('invalid', 'sync.content_reference_invalid');
   return { digest: ref.digest, size: Number(ref.size) };
 }
 async function inflateBounded(compressed: Uint8Array, expectedSize: number, expectedDigest: string): Promise<Buffer> {
@@ -24,9 +26,9 @@ async function inflateBounded(compressed: Uint8Array, expectedSize: number, expe
   try {
     raw = await inflate(compressed, { maxOutputLength: expectedSize });
   } catch {
-    throw syncError('invalid', '同步内容解压校验失败');
+    throw syncError('invalid', 'sync.decompression_failed');
   }
-  if (raw.length !== expectedSize || hash(raw) !== expectedDigest) throw syncError('invalid', '同步内容整体校验失败');
+  if (raw.length !== expectedSize || hash(raw) !== expectedDigest) throw syncError('invalid', 'sync.content_checksum_failed');
   return raw;
 }
 export interface SyncJsonContentOptions {
@@ -39,12 +41,12 @@ export interface SyncJsonContentOptions {
 
 /** Shared content-addressed transport projection; ownership and semantic validation remain with the adapter. */
 export function createSyncJsonContent(options: SyncJsonContentOptions): SyncContentCodec {
-  const keyCheck = (key: string) => { options.authorize(); if (!key || key.length > 500) throw syncError('invalid', '同步资产标识无效'); };
+  const keyCheck = (key: string) => { options.authorize(); if (!key || key.length > 500) throw syncError('invalid', 'sync.asset_key_invalid'); };
   // Both encoder entry points share the exact same chunk boundaries and envelope decisions.
   function* project(key:string, input:unknown):Generator<Buffer, ReturnType<SyncContentCodec['encode']>, Buffer>{
     keyCheck(key); const blobs = new Map<string, SyncBlobSource>();
     const put = (bytes: Uint8Array): SyncBlobReference => {
-      options.authorize(); if (!bytes.byteLength) throw syncError('invalid', '同步内容引用无效');
+      options.authorize(); if (!bytes.byteLength) throw syncError('invalid', 'sync.content_empty');
       const ref = { digest: hash(bytes), size: bytes.byteLength }; blobs.set(ref.digest, { ...ref, bytes }); return ref;
     };
     const value = options.project ? options.project(key, structuredClone(input), put) : input;
@@ -123,27 +125,27 @@ export function createSyncJsonContent(options: SyncJsonContentOptions): SyncCont
     async decode(key, input, read) {
       keyCheck(key);
       if (!input || typeof input !== 'object' || !Object.hasOwn(input, 'sync_content')) {
-        if (Buffer.byteLength(JSON.stringify(input)) > INLINE) throw syncError('limit', '较大同步内容缺少分块清单');
+        if (Buffer.byteLength(JSON.stringify(input)) > INLINE) throw syncError('limit', 'sync.chunk_manifest_missing');
         return input;
       }
       const wire = object(input), keys = Object.keys(wire).sort().join(',');
-      if (wire.sync_content !== 1 || wire.spaceId !== options.spaceId || wire.key !== key) throw syncError('scope', '同步内容与空间或资产不匹配');
-      if (!Number.isSafeInteger(wire.size) || Number(wire.size) < 1 || Number(wire.size) > bufferLimits.MAX_STRING_LENGTH * 3 || typeof wire.digest !== 'string' || !/^[a-f0-9]{64}$/.test(wire.digest)) throw syncError('invalid', '同步分块清单无效');
+      if (wire.sync_content !== 1 || wire.spaceId !== options.spaceId || wire.key !== key) throw syncError('scope', 'sync.content_binding_mismatch');
+      if (!Number.isSafeInteger(wire.size) || Number(wire.size) < 1 || Number(wire.size) > V8_MAX_BUFFER_BYTES || typeof wire.digest !== 'string' || !/^[a-f0-9]{64}$/.test(wire.digest)) throw syncError('invalid', 'sync.chunk_manifest_invalid');
       const checked = async (ref: SyncBlobReference) => {
         options.authorize(); const expected = reference(ref), bytes = await read(expected); options.authorize();
-        if (bytes.byteLength !== expected.size || hash(bytes) !== expected.digest) throw syncError('invalid', '同步内容完整性校验失败'); return bytes;
+        if (bytes.byteLength !== expected.size || hash(bytes) !== expected.digest) throw syncError('invalid', 'sync.part_checksum_failed'); return bytes;
       };
       let bytes: Buffer;
       if (keys === 'data,digest,encoding,key,size,spaceId,sync_content') {
-        if (wire.encoding !== 'deflate-raw' || Number(wire.size) > INLINE || typeof wire.data !== 'string' || !wire.data || wire.data.length > INLINE * 2) throw syncError('invalid', '同步压缩内容格式无效');
+        if (wire.encoding !== 'deflate-raw' || Number(wire.size) > INLINE || typeof wire.data !== 'string' || !wire.data || wire.data.length > INLINE * 2) throw syncError('invalid', 'sync.compression_format_invalid');
         bytes = await inflateBounded(Buffer.from(wire.data, 'base64'), Number(wire.size), wire.digest);
       } else if (keys === 'digest,encoding,key,parts,size,spaceId,sync_content' || keys === 'digest,key,parts,size,spaceId,sync_content') {
         const compressed=Object.hasOwn(wire,'encoding'),size=Number(wire.size);
-        if ((compressed && wire.encoding !== 'deflate-raw-chunks') || !Array.isArray(wire.parts) || wire.parts.length !== Math.ceil(size / PART)) throw syncError('invalid', '同步分块清单无效');
+        if ((compressed && wire.encoding !== 'deflate-raw-chunks') || !Array.isArray(wire.parts) || wire.parts.length !== Math.ceil(size / PART)) throw syncError('invalid', 'sync.chunk_manifest_invalid');
         const partSize=(index:number)=>Math.min(PART,size-index*PART);
         const refs=wire.parts.map((part,index)=>{
           const ref=reference(part);
-          if(compressed ? ref.size>PART+1024 : ref.size!==partSize(index))throw syncError('invalid','同步分块长度无效');
+          if(compressed ? ref.size>PART+1024 : ref.size!==partSize(index))throw syncError('invalid','sync.chunk_size_invalid');
           return ref;
         });
         bytes=Buffer.allocUnsafe(size);
@@ -152,14 +154,14 @@ export function createSyncJsonContent(options: SyncJsonContentOptions): SyncCont
           signal.throwIfAborted();
           if(compressed){
             try { raw=await inflate(raw,{maxOutputLength:partSize(index)}); }
-            catch { throw syncError('invalid','同步内容解压校验失败'); }
-            if(raw.length!==partSize(index))throw syncError('invalid','同步分块长度无效');
+            catch { throw syncError('invalid','sync.decompression_failed'); }
+            if(raw.length!==partSize(index))throw syncError('invalid','sync.chunk_size_invalid');
           }
           bytes.set(raw,index*PART);
         });
-        if(hash(bytes)!==wire.digest)throw syncError('invalid','同步内容整体校验失败');
+        if(hash(bytes)!==wire.digest)throw syncError('invalid','sync.content_checksum_failed');
       } else {
-        throw syncError('scope', '同步内容与空间或资产不匹配');
+        throw syncError('scope', 'sync.content_binding_mismatch');
       }
       options.authorize();
       const value: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));

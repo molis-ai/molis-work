@@ -5,13 +5,16 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import test, { type TestContext } from 'node:test';
 import { LocalHostHttpClient } from '@molis-ai/molis-work-test-kit/local-host-http';
-import { openGoalBrowser } from './fixtures/goal-browser.js';
+import { openGoalBrowser, sharedGoalChrome } from './fixtures/goal-browser.js';
+
+const chrome = sharedGoalChrome();
 import { seedBoard } from './fixtures/goal-application.js';
 import { createLocalFeedSourceService } from './fixtures/feed-library.js';
-import { reviewEvidenceUrl } from './fixtures/review-evidence.js';
+import { feedDatabaseOf } from './fixtures/feed-assembly.js';
+import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from './fixtures/review-evidence.js';
 
 type Browser = NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>;
-type Snapshot = { project: string; cursor: number; goals: string[]; same: boolean; bodySame: boolean; visible: boolean; top: boolean;
+type Snapshot = { project: string; hostHasGoalData: boolean; same: boolean; bodySame: boolean; visible: boolean; top: boolean;
   surface: string; collection: string; mobile: string; mode: string; task: string; source: string; selected: string; dirty: boolean;
   menuOpen: boolean; expanded: string | null; railOpen: string; dialogHidden: boolean; choicesHidden: boolean; setupHidden: boolean;
   graphPresent: boolean; graphLoaded: string; syncing: boolean; tabFeed: boolean; membership: number; attention: number[] };
@@ -41,15 +44,15 @@ async function page(b: Browser, t: TestContext) {
       };return value(host)}:value;return true}});`);
   await b.navigate(() => b.command('Page.navigate', { url: `${b.origin}/projects/${b.projectId}/?openPlugin=feed` }, b.sessionId));
   await b.waitFor("document.body.dataset.desktopSurface==='feed' && document.querySelector('[data-work-surface=feed]')?.dataset.uiClientState==='ready'");
-  await view.waitFor("t403Reads.total>0 && t403Reads.pending===0");
+  await view.waitFor("document.querySelector('[data-feed-workbench]')?.dataset.selectedSource==='all' && t403Reads.pending===0");
   await b.evaluate(`(() => {
     const body=document.body; let membership=0,attention=[];
     const onMember=()=>membership++,onAttention=e=>attention.push(e.detail.board_cursor);
     document.addEventListener('molis-work:plugins-changed',onMember);document.addEventListener('molis-work:attention',onAttention);
-    window.__feedOwnerTest={snapshot(){const state=JSON.parse(document.querySelector('#molis-work-data').textContent),workspace=document.querySelector('[data-workspace]');return {
-      project:state.project?.project_id||state.snapshot.board.project_id,cursor:state.snapshot.cursor,goals:state.goals.map(x=>x.goal.goal_id),bodySame:body===document.body&&body.isConnected,visible:!document.hidden,top:window===top,
+    window.__feedOwnerTest={snapshot(){const workspace=document.querySelector('[data-workspace]');return {
+      project:location.pathname.split('/')[2]||'',hostHasGoalData:!!document.querySelector('#molis-work-data'),bodySame:body===document.body&&body.isConnected,visible:!document.hidden,top:window===top,
       surface:body.dataset.desktopSurface,collection:body.dataset.boardView,mobile:workspace.dataset.mobileView,mode:workspace.dataset.workspaceMode,source:'',selected:history.state?.goalId||'',dirty:!!document.querySelector('[data-live-dirty=true],[data-record-menu][open],[data-event-form][aria-busy=true]'),
-      graphPresent:!!document.querySelector('[data-goal-momentum]'),graphLoaded:document.querySelector('[data-goal-momentum]')?.dataset.loaded||'',syncing:document.querySelector('[data-document-pane]')?.classList.contains('is-syncing'),tabFeed:!!document.querySelector('[data-tab-id][aria-current][data-plugin=feed]'),membership,attention:[...attention]};},stop(){document.removeEventListener('molis-work:plugins-changed',onMember);document.removeEventListener('molis-work:attention',onAttention);delete window.__feedOwnerTest;}};
+      graphPresent:!!document.querySelector('[data-goal-momentum]'),graphLoaded:document.querySelector('[data-goal-momentum]')?.dataset.loaded||'',syncing:!!document.querySelector('[data-document-pane]')?.classList.contains('is-syncing'),tabFeed:!!document.querySelector('[data-tab-id][aria-current][data-plugin=feed]'),membership,attention:[...attention]};},stop(){document.removeEventListener('molis-work:plugins-changed',onMember);document.removeEventListener('molis-work:attention',onAttention);delete window.__feedOwnerTest;}};
   })()`);
   await view.evaluate(`(() => {
     const root=document.querySelector('[data-feed-workbench]'),menu=root.querySelector('[data-feed-source-menu]'),summary=menu.querySelector('summary'),add=root.querySelector(${JSON.stringify(railAdd)}),dialog=root.querySelector('[data-feed-sources-dialog]');
@@ -66,6 +69,7 @@ const snapshot = async (b: Browser): Promise<Snapshot> => ({ ...await b.evaluate
 const native = (b: Browser, selector: string) => child(b).click(selector === 'summary' ? '[data-feed-source-menu] > summary' : selector);
 const stopPage = async (b: Browser) => { await child(b).evaluate('window.__feedMenuTest?.stop()'); await b.evaluate('window.__feedOwnerTest?.stop()'); };
 async function shot(b: Browser, name: string) {
+  if (!shouldSaveReviewScreenshots()) return;
   const dir = reviewEvidenceUrl('feed-source-menu-refresh/'); await mkdir(dir, { recursive: true });
   const image = await b.command<{ data: string }>('Page.captureScreenshot', { format: 'png' }, b.sessionId, 1500);
   await writeFile(new URL(name + '.png', dir), Buffer.from(image.data, 'base64'));
@@ -160,43 +164,55 @@ async function cursorAfter(client: LocalHostHttpClient, prefix: string, before: 
     assert.ok(performance.now() < deadline, 'Public cursor did not catch up'); await new Promise(resolve => setTimeout(resolve, 100));
   }
 }
-async function browser(t: TestContext) { const b = await openGoalBrowser(t, 'seeded', seedBoard, null); assert.ok(b, 'A dedicated Chrome is required'); return b; }
+async function browser(t: TestContext) { const b = await openGoalBrowser(t, 'seeded', seedBoard, null, undefined, undefined, { chrome }); assert.ok(b, 'A dedicated Chrome is required'); return b; }
 
-test('RAC-2840: an unrelated Goal refresh preserves the current source menu and its native add/choose/cancel path', { timeout: 120_000 }, async t => {
+test('RAC-2840: an unrelated Goal write advances cursor with zero host refresh bleed, preserves the current source menu, and appears when Goals opens', { timeout: 120_000 }, async t => {
   const b = await browser(t), client = http(b), prefix = `/projects/${b.projectId}`;
   await page(b, t);
   const c0 = (await client.get<{ observed_event_cursor: number }>(prefix + '/api/board/cursor')).observed_event_cursor;
-  // T01-BOARD-CURSOR-01: first synchronize the independent platform cursor, then observe the controlled Goal write.
-  await b.waitFor(`JSON.parse(document.querySelector('#molis-work-data').textContent).snapshot.cursor >= ${c0}`);
   const gate = refreshGate(b), failures: unknown[] = [];
+  let createdGoalId = '', targetCursor = c0;
   try {
     await gate.start(); gate.control(); const initial = await snapshot(b);
-    assert.equal(initial.cursor, c0); assert.equal(initial.project, b.projectId); assert.equal(initial.collection, 'current'); assert.equal(initial.selected, ''); assert.deepEqual(initial.goals, []);
+    assert.equal(initial.project, b.projectId); assert.equal(initial.hostHasGoalData, false, 'Goals data stays inside its opaque srcdoc iframe');
+    assert.equal(initial.collection, 'current'); assert.equal(initial.selected, ''); assert.equal(initial.graphPresent, false);
     assert.ok(initial.same && initial.bodySame && initial.visible && initial.top && !initial.dirty); assert.equal(initial.task, 'all'); assert.equal(initial.menuOpen, false, 'Restore must not open a closed menu');
     await native(b, 'summary'); await child(b).waitFor('window.__feedMenuTest.snapshot().menuOpen'); await native(b, railAdd);
     await child(b).waitFor('!window.__feedMenuTest.snapshot().dialogHidden && !window.__feedMenuTest.snapshot().choicesHidden');
     await native(b, '[data-feed-sources-close]'); await child(b).waitFor('window.__feedMenuTest.snapshot().dialogHidden');
-    assert.equal((await snapshot(b)).cursor, c0); assert.equal(gate.count(), 0); gate.check();
-    await gate.arm(); const goalId = randomUUID();
-    await client.post(prefix + '/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals', { goal_id: goalId, title: 'An unrelated Goal', outcome: 'Refresh the collection', why: 'Keep the current menu', business_logic: 'Public write', priority: 10, acceptance_criteria: ['Visible in the next public snapshot'] });
-    const c1 = await cursorAfter(client, prefix, c0), commit = await gate.response(goalId); assert.ok(commit >= c1);
-    const held = await snapshot(b); assert.equal(held.cursor, c0); assert.equal(held.selected, ''); assert.equal(held.task, 'all'); assert.equal(held.surface, 'feed'); gate.check();
+    assert.equal(gate.count(), 0); gate.check();
     await native(b, 'summary'); await child(b).waitFor('window.__feedMenuTest.snapshot().menuOpen'); const open = await snapshot(b); assert.ok(open.same && open.bodySame); gate.check();
-    await gate.release();
-    // is-syncing is already false before refresh: this is a task-after state, not proof of an observed rAF transition.
-    await b.waitFor(`(()=>{const s=window.__feedOwnerTest.snapshot();return s.cursor===${commit}&&s.goals.includes(${JSON.stringify(goalId)})&&!s.syncing;})()`, limits.commit);
+    createdGoalId = randomUUID();
+    await client.post(prefix + '/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals', { goal_id: createdGoalId, title: 'An unrelated Goal', outcome: 'Refresh the collection', why: 'Keep the current menu', business_logic: 'Public write', priority: 10, acceptance_criteria: ['Visible in the next public snapshot'] });
+    targetCursor = await cursorAfter(client, prefix, c0); assert.ok(targetCursor > c0);
+    await b.evaluate("document.dispatchEvent(new CustomEvent('molis-work:attention-refresh'))");
+    await b.waitFor(`window.__feedOwnerTest.snapshot().attention.some(cursor => Number(cursor) >= ${targetCursor})`, limits.natural);
     const after = await snapshot(b); gate.check();
-    assert.equal(after.project, b.projectId); assert.ok(after.same && after.bodySame && after.visible && after.top && after.tabFeed && !after.dirty);
-    assert.equal(after.surface, 'feed'); assert.equal(after.mobile, 'document'); assert.equal(after.mode, after.graphPresent ? 'graph' : 'focus'); assert.notEqual(after.graphLoaded, 'true');
-    assert.equal(after.task, 'all'); assert.equal(after.source, open.source); assert.equal(after.membership, 0); assert.equal(gate.count(), 1); assert.equal(after.dialogHidden, true);
-    assert.equal(after.menuOpen, true, 'RAC-2840: unrelated Goal refresh must preserve the current source menu');
+    assert.equal(after.project, b.projectId); assert.equal(after.hostHasGoalData, false);
+    assert.ok(after.same && after.bodySame && after.visible && after.top && after.tabFeed && !after.dirty);
+    assert.equal(after.surface, 'feed'); assert.equal(after.mobile, 'document'); assert.equal(after.graphPresent, false); assert.notEqual(after.graphLoaded, 'true');
+    assert.equal(after.task, 'all'); assert.equal(after.source, open.source);
+    assert.equal(after.membership, open.membership, 'writing the Goal preserves the membership state observed immediately before the write');
+    assert.equal(gate.count(), 0, 'Hidden/unmounted Goals iframe must not bleed host /api/board/refresh calls');
+    assert.equal(after.dialogHidden, true);
+    assert.equal(after.menuOpen, true, 'RAC-2840: unrelated Goal write must preserve the current source menu');
     assert.equal(after.expanded, 'true'); assert.equal(after.railOpen, 'true');
     await native(b, railAdd); await child(b).waitFor('!window.__feedMenuTest.snapshot().dialogHidden && !window.__feedMenuTest.snapshot().choicesHidden');
     await native(b, '[data-feed-choose-kind=custom_rss]'); await child(b).waitFor('!window.__feedMenuTest.snapshot().setupHidden && window.__feedMenuTest.snapshot().choicesHidden');
     await native(b, '[data-feed-sources-close]'); await child(b).waitFor('window.__feedMenuTest.snapshot().dialogHidden');
-    assert.equal((await snapshot(b)).menuOpen, false); gate.check();
+    assert.equal((await snapshot(b)).menuOpen, false); assert.equal(gate.count(), 0); gate.check();
   } catch (error) { failures.push(error); try { await shot(b, 'refresh-failed'); } catch (captureError) { failures.push(captureError); } }
   finally { try { await gate.close(); } catch (error) { failures.push(error); } }
+  if (!failures.length) {
+    // Opening Goals afterward mounts its srcdoc iframe and shows the new Goal in #molis-work-data.
+    await b.evaluate("document.querySelector('[data-plugin-strip] [data-work-surface-open=\"goals\"]')?.click()");
+    await b.goals.clientReady();
+    await b.goals.waitFor(`(()=>{const el=document.querySelector('#molis-work-data');if(!el)return false;const state=JSON.parse(el.textContent||'null');return state&&state.snapshot?.cursor>=${targetCursor}&&state.goals.some(x=>x.goal.goal_id===${JSON.stringify(createdGoalId)});})()`, limits.natural);
+    const goalState = await b.goals.evaluate<PublicState>("JSON.parse(document.querySelector('#molis-work-data').textContent)");
+    assert.equal(goalState.project?.project_id || goalState.snapshot.board.project_id, b.projectId);
+    assert.ok(goalState.snapshot.cursor >= targetCursor);
+    assert.ok(goalState.goals.some(row => row.goal.goal_id === createdGoalId));
+  }
   if (failures.length) throw new AggregateError(failures, 'RAC-2840 source-menu refresh failed');
 });
 
@@ -272,17 +288,18 @@ test('T405-17B5-UI-01: a real Feed refresh preserves retained menu focus and nev
 // #2475 M2 C-08: on the source's own page, deleting it together with its local history asks first, and the person's cancel sends no
 // DELETE; keeping the history deletes at once, with no question, and says what was kept.
 test('#2475 M2 C-08 a source page asks before deleting local history, a cancel deletes nothing, and keeping history deletes at once', { timeout: 120_000 }, async t => {
-  const b = await openGoalBrowser(t, 'seeded', seedBoard, null); if (!b) return;
+  const b = await openGoalBrowser(t, 'seeded', seedBoard, null, undefined, undefined, { chrome }); if (!b) return;
   const projectId = b.projectId; assert.ok(projectId);
   const sources = createLocalFeedSourceService(b.store.db, projectId);
   const kept = sources.register({ kind: 'web_query', query: 'm2-keep-history', name: 'M2 keep history' }).source;
   const dropped = sources.register({ kind: 'web_query', query: 'm2-drop-history', name: 'M2 drop history' }).source;
   const lifecycle = (id: string) => {
-    const row = b.store.db.prepare('SELECT status, config_json FROM feed_sources WHERE source_id = ?').get(id) as { status: string; config_json: string } | undefined;
+    const row = feedDatabaseOf(b.store.db, projectId).prepare('SELECT status, config_json FROM feed_sources WHERE source_id = ?').get(id) as { status: string; config_json: string } | undefined;
     return row && { status: row.status, decision: (JSON.parse(row.config_json) as { _molis_work_lifecycle?: { history_decision?: string } })._molis_work_lifecycle?.history_decision ?? null };
   };
   const directory = await pluginFrameBrowser(t, b, 'feed:source-directory'), preview = await pluginFrameBrowser(t, b, 'sources');
   await b.setViewport(1440, 960, false);
+  await b.command('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }, b.sessionId);
   await b.navigate(() => b.command('Page.navigate', { url: `${b.origin}/projects/${projectId}/?openPlugin=feed` }, b.sessionId));
   await b.waitFor("document.body.dataset.desktopSurface==='feed' && document.querySelector('[data-work-surface=feed]')?.dataset.uiClientState==='ready'");
   // Feed's product entry opens its main surface; its separately declared source directory is shown in the real Host slot.

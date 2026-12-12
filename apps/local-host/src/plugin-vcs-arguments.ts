@@ -11,6 +11,8 @@ import { vcsErrors } from "./plugin-vcs-errors.js";
 
 export const VCS_GIT_PREFIX: readonly string[] = Object.freeze(["--no-optional-locks", "--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false"]);
 export const VCS_LIMITS = Object.freeze({ args: 512, arg: 4096, total: 256 * 1024, stdin: 8 * 1024 * 1024, indexRecords: 2048, indexRecordsPerPath: 4 });
+// S-git-plugin-command-scope ②: an attached PR description has its own argument bound.
+const GH_PR_BODY_BYTES = 64 * 1024;
 export type VcsMode = "read" | "write";
 
 /** Options no subcommand takes, whatever the table says elsewhere: writing files, running programs, reading paths from a file, showing secrets. */
@@ -353,8 +355,9 @@ function git(args: readonly string[], mode: VcsMode, hasScratchIndex: boolean): 
       }
       if (rest[0] === "remove") {
         write("worktree remove");
-        if (rest.length !== 3 || rest[1] !== "--" || !DERIVED_NAME.test(rest[2]!)) throw vcsErrors.value_invalid("worktree remove 只认 -- <派生目录名>");
-        return plan("worktree remove", "write", { derived: { index: 3, name: rest[2]!, allocated: false } });
+        const force = rest[1] === "--force", separator = force ? 2 : 1;
+        if (rest.length !== separator + 2 || rest[separator] !== "--" || !DERIVED_NAME.test(rest[separator + 1]!)) throw vcsErrors.value_invalid("worktree remove 只认 [--force] -- <派生目录名>");
+        return plan("worktree remove", "write", { derived: { index: separator + 2, name: rest[separator + 1]!, allocated: false } });
       }
       throw vcsErrors.subcommand_not_allowed("worktree 只开放 list、add、remove");
     }
@@ -398,8 +401,10 @@ function git(args: readonly string[], mode: VcsMode, hasScratchIndex: boolean): 
     }
     case "commit": {
       write("commit");
-      parse(rest, 1, { "-F": { arity: 1, form: "space", dashValue: "-" } }, {});
-      if (rest.length !== 2) throw vcsErrors.value_invalid("commit 只认 -F -，提交说明从标准输入读");
+      // `--cleanup=verbatim` and only that mode: git then keeps the message as the person wrote it (decision 91). It changes how git
+      // treats the message text alone, no file, program or network.
+      const p = parse(rest, 1, { "-F": { arity: 1, form: "space", dashValue: "-" }, "--cleanup": eq(value => value === "verbatim") }, {});
+      if (!p.values.has("-F")) throw vcsErrors.value_invalid("commit 只认 -F -（可带 --cleanup=verbatim），提交说明从标准输入读");
       return plan("commit", "write", { stdin: "text" });
     }
     case "switch": {
@@ -456,7 +461,10 @@ function gh(args: readonly string[], mode: VcsMode): VcsPlan {
     // is told so without prompting (GH_PROMPT_DISABLED).
     const words = (limit: number) => (value: string) => value.length <= limit && !value.includes("\0");
     parse(args.slice(2), 2, { "--base": eq(plainValue(256)), "--head": eq(plainValue(256)), "--title": eqWords(value => value.length > 0 && words(1024)(value)),
-      "--body": eqWords(words(64 * 1024)),
+      "--body": eqWords(value => {
+        if (Buffer.byteLength(value) > GH_PR_BODY_BYTES) throw vcsErrors.args_too_large(`PR 说明作为命令行参数不能超过 ${GH_PR_BODY_BYTES / 1024} KiB`, { option: "--body", max_bytes: GH_PR_BODY_BYTES });
+        return true;
+      }),
       "--draft": SWITCH }, {});
     return plan("pr create", "write");
   }
@@ -468,17 +476,19 @@ function gh(args: readonly string[], mode: VcsMode): VcsPlan {
  * The plan for one run, or a refusal. `mode` is what the client allows: a read client only reads; a review's execution may also write.
  * Nothing in the input is used after this returns except through the plan, and the plan holds copies.
  */
-export function planVcsRun(input: { readonly program: unknown; readonly args: unknown; readonly stdin?: unknown; readonly hasScratchIndex: boolean }, mode: VcsMode,
+export function planVcsRun(input: { readonly program: unknown; readonly args: unknown; readonly stdin?: unknown; readonly hasScratchIndex: boolean; readonly reviewedBlob?: boolean }, mode: VcsMode,
   programs: ReadonlySet<PluginVcsProgram>): VcsPlan {
   const { program } = input;
   if (program !== "git" && program !== "gh") throw vcsErrors.program_not_allowed("只能运行 git 或 gh");
   if (!programs.has(program)) throw vcsErrors.program_not_allowed("这个程序不在插件声明的 vcs.programs 里");
-  const args = argvCopy(input.args);
+  const args = argvCopy(program, input.args);
   if (args.length === 0) throw vcsErrors.subcommand_not_allowed("缺少子命令");
   const plan = program === "git" ? git(args, mode, input.hasScratchIndex) : gh(args, mode);
   if (input.stdin !== undefined) {
     if (plan.stdin === "none") throw vcsErrors.stdin_invalid("这个子命令不读标准输入");
-    if (typeof input.stdin !== "string" || input.stdin.length > VCS_LIMITS.stdin) throw vcsErrors.stdin_invalid("标准输入要是不超过上限的文本");
+    if (typeof input.stdin !== "string") throw vcsErrors.stdin_invalid("标准输入须是文本");
+    const approvedHash = input.reviewedBlob && (plan.subcommand === "hash-object" || plan.subcommand === "hash-object -w");
+    if (input.stdin.length > VCS_LIMITS.stdin && !approvedHash) throw vcsErrors.stdin_invalid("这条命令的标准输入超出宿主缓冲容量");
   } else if (plan.stdin !== "none") throw vcsErrors.stdin_invalid("这个子命令要从标准输入读内容");
   if (plan.scratchIndex === "required" && !input.hasScratchIndex) throw vcsErrors.scratch_invalid("这个子命令只在带 scratch_index 时可用");
   if (plan.scratchIndex === "forbidden" && input.hasScratchIndex) throw vcsErrors.scratch_invalid("这个子命令不用 scratch_index");
@@ -486,7 +496,7 @@ export function planVcsRun(input: { readonly program: unknown; readonly args: un
 }
 
 /** Read once, by index, into a plain array of bounded strings: that copy is what is checked and what runs. */
-function argvCopy(value: unknown): string[] {
+function argvCopy(program: PluginVcsProgram, value: unknown): string[] {
   if (!Array.isArray(value)) throw vcsErrors.value_invalid("参数要是字符串数组");
   const length: unknown = value.length;
   if (typeof length !== "number" || !Number.isInteger(length) || length < 0 || length > VCS_LIMITS.args) throw vcsErrors.args_too_large("参数太多");
@@ -495,8 +505,10 @@ function argvCopy(value: unknown): string[] {
   for (let index = 0; index < length; index++) {
     const item: unknown = value[index];
     if (typeof item !== "string" || item.includes("\0")) throw vcsErrors.value_invalid("参数要是不含 NUL 的字符串", { position: index });
-    if (item.length > VCS_LIMITS.arg) throw vcsErrors.args_too_large("参数太长", { position: index });
-    total += item.length;
+    // The reviewed PR description has its own bound in gh(); every argument still counts toward the total.
+    const prBody = program === "gh" && list[0] === "pr" && list[1] === "create" && item.startsWith("--body=");
+    if (!prBody && item.length > VCS_LIMITS.arg) throw vcsErrors.args_too_large("参数太长", { position: index });
+    total += prBody ? Buffer.byteLength(item) : item.length;
     if (total > VCS_LIMITS.total) throw vcsErrors.args_too_large("参数总长超过上限");
     list.push(item);
   }

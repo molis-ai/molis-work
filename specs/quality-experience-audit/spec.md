@@ -374,7 +374,7 @@ QEA-44/45 实操补充：真实SDK等待已创建但详情把“无Run”投影�
 
 QEA-45 挂载交错补充：同一 child composer id 的 shape 变化只是重画，不建立新的草稿事实。parent 按当前 child id 复用同一个 draft adapter，drop 时释放；retainComposer 沿原 adapter 身份维护 revision、材料和提交快照。覆盖 shape 重挂后新编辑/新附件与旧 acknowledge、旧普通响应的交错，不能只清回调来掩盖普通响应问题。
 
-材料验收按现行 `specs/batch-06-shared-tools/materials-ui-contract.md` §2：Coding 的当前引用在新轮读取最新 owner 内容并冻结本次版本，选择后更新不应被误判为拒绝。失败场景使用真实 owner 撤回/删除或排除；固定版本仍取确切版本。不因测试假设改变已有引用语义。
+材料验收按现行 `specs/archive/batch-06-shared-tools/materials-ui-contract.md` §2：Coding 的当前引用在新轮读取最新 owner 内容并冻结本次版本，选择后更新不应被误判为拒绝。失败场景使用真实 owner 撤回/删除或排除；固定版本仍取确切版本。不因测试假设改变已有引用语义。
 
 QEA-45 队列观察遵守现行 `ai-input-receipts/spec.md` RC-18/D31：有活跃 Run 时不读/展示下一轮队列；真实已受理但响应丢失时，显式重试仍复用原 key。结束原轮后，既有会话读取取得 owner 队列才结算，不为验收提前读取或新增轮询。迟到回执实操须先保留新编辑、结束受控原轮、放行真实读取，再核对旧材料清理与新材料保留。
 

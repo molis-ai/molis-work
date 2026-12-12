@@ -7,8 +7,8 @@ import type {
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PluginReviewField } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
-import type { TextDiffRow } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { compareTexts, textDiffRow } from "@molis-ai/molis-work-plugin-sdk";
+import { reviewTextChange, type ReviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
+import { renderTextDiff } from "./agent-review-diff.js";
 import { reviewChecks } from "./agent-review-checks.js";
 
 /**
@@ -72,7 +72,7 @@ export const AGENT_REVIEW_STYLES = `
 .agent-review-title--code { font:12px/1.6 var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); }
 .agent-review-head time { margin-left:auto; font-size:11px; }
 .agent-review-doc { margin:12px 0; overflow-wrap:anywhere; }
-.agent-review-doc pre { max-height:360px; overflow:auto; white-space:pre; padding:8px; background:var(--rail); border-radius:var(--radius-control); font-size:12px; }
+.agent-review-doc pre,.agent-review-full pre { max-height:360px; overflow:auto; white-space:pre; padding:8px; background:var(--rail); border-radius:var(--radius-control); font-size:12px; }
 .agent-review-doc details { margin-top:8px; }
 .agent-review-doc details > summary { cursor:pointer; color:var(--muted); font-size:12px; }
 .agent-review-doc dl { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:4px 12px; margin:8px 0 0; }
@@ -145,11 +145,12 @@ export function reviewPhase(row: Pick<AgentReviewRow, "receipt">): AgentReviewPh
 }
 
 /** Only a pending item can still be decided. Everything else is settled history. */
-export function isDecidable(row: AgentReviewRow): boolean {
-  return reviewPhase(row) === "pending" && isReviewDocumentReadable(row.request.document) && (row.decisions.reject.available || row.decisions.approve.available);
+export function isDecidable(row: AgentReviewRow, readable = isReviewDocumentReadable(row.request.document)): boolean {
+  return reviewPhase(row) === "pending" && (readable && row.decisions.approve.available
+    || (readable || row.request.document.kind === "text-edit") && row.decisions.reject.available);
 }
 
-export function isReviewDocumentReadable(document: AgentReviewDocument): boolean {
+export function isReviewDocumentReadable(document: AgentReviewDocument, change?: ReviewTextChange | null): boolean {
   switch (document.kind) {
     // A plugin's card, in one of the two shapes the platform draws (batch 109-2); its words are the plugin's own.
     case "file-changes": return ownedText(document.title_text) && ownedText(document.action_text)
@@ -160,9 +161,7 @@ export function isReviewDocumentReadable(document: AgentReviewDocument): boolean
         && (file.after_text === null ? file.after_mode === null : typeof file.after_text === "string" && fileMode(file.after_mode)));
     case "operation": return ownedText(document.title_text) && ownedText(document.action_text) && (document.boundary_text === undefined || ownedText(document.boundary_text))
       && Array.isArray(document.fields) && document.fields.every(reviewField);
-    case "text-edit": return typeof document.target_path === "string" && typeof document.after_text === "string"
-      && (document.workspace_path === undefined || typeof document.workspace_path === "string")
-      && (document.exists ? typeof document.before_text === "string" : document.before_text === null);
+    case "text-edit": return (change === undefined ? reviewTextChange(document) : change) !== null;
     case "command": return typeof document.command === "string" && Array.isArray(document.args)
       && (document.workspace_path === undefined || typeof document.workspace_path === "string")
       && document.args.every(arg => typeof arg === "string") && typeof document.cwd === "string" && Number.isFinite(document.timeout_ms)
@@ -212,22 +211,15 @@ function reviewPriority(row: AgentReviewRow): number {
   return ["pending", "approved", "reconcile"].includes(reviewPhase(row)) ? 0 : reviewPhase(row) === "failed" ? 1 : 2;
 }
 
-function isReviewFieldNamed(field: { key?: string; label: string }, key: string, localizedLabel: string, aliases: readonly string[]): boolean {
-  return field.key === key || field.label === localizedLabel || aliases.includes(field.label);
-}
-
 function reviewLabel(row: Pick<AgentReviewRow, "request">): string {
-  const document = row.request.document, documentReadable = isReviewDocumentReadable(document);
+  const document = row.request.document;
   // The heading names the thing itself, so a history list reads without opening every row.
-  const roleField = document.kind === "tool-operation" && document.tool === "dispatch-subagent"
-    ? document.fields.find(field => isReviewFieldNamed(field, "subtask-role", uiText.text("workbench.assistant-review.field.subtask-role"), ["子任务角色", "Subtask role", "サブタスクの役割"]))
-    : undefined;
   return document.kind === "text-edit" ? document.target_path
-    : document.kind === "command" && documentReadable ? [document.command, ...document.args].map(shellWord).join(" ")
+    : document.kind === "command" && isReviewDocumentReadable(document) ? [document.command, ...document.args].map(shellWord).join(" ")
     // A plugin's operation is named by the title its kind declared, in that plugin's words.
-    : (document.kind === "file-changes" || document.kind === "operation") && documentReadable ? say.text(document.title_text)
+    : (document.kind === "file-changes" || document.kind === "operation") && isReviewDocumentReadable(document) ? say.text(document.title_text)
     : document.kind === "rewind" ? uiText.text("workbench.agent-review.rewind") : row.request.kind === "command" ? uiText.text("workbench.agent-review.execute-command")
-    : document.kind === "tool-operation" && document.tool === "dispatch-subagent" ? uiText.text("workbench.agent-review.dispatch") + (roleField ? " · " + roleField.value : "")
+    : document.kind === "tool-operation" && document.tool === "dispatch-subagent" ? uiText.text("workbench.agent-review.dispatch")
     : document.kind === "tool-operation" && document.tool === "steer-subagent" ? uiText.text("workbench.agent-review.steer") : uiText.text("workbench.agent-review.tool");
 }
 
@@ -259,8 +251,9 @@ function renderRow(row: AgentReviewRow, p: AgentReviewPrimitives): string {
   const mark = reviewMark(row, phase);
   const history = ["done", "rejected", "cancelled"].includes(phase);
   const document = row.request.document;
-  const documentReadable = isReviewDocumentReadable(document);
-  const decidable = isDecidable(row);
+  const change = document.kind === "text-edit" ? reviewTextChange(document) : undefined;
+  const documentReadable = isReviewDocumentReadable(document, change);
+  const decidable = isDecidable(row, documentReadable);
   const label = reviewLabel(row);
   const labelClass = document.kind === "command" || document.kind === "text-edit" ? "agent-review-title agent-review-title--code" : "agent-review-title";
   return `<article class="agent-review-row" data-agent-review-item="${p.escape(row.request.review_id)}" data-agent-review-version="${p.escape(row.request.reference.version)}" data-agent-review-phase="${phase}">
@@ -269,8 +262,8 @@ function renderRow(row: AgentReviewRow, p: AgentReviewPrimitives): string {
       <span class="${labelClass}"${document.kind === "command" || document.kind === "text-edit" ? ' translate="no"' : ""}>${p.escape(label)}</span>${renderOrigin(row, p)}
       <time>${p.escape(p.formatDate(row.request.requested_at))}</time>
     </header>${history ? "</summary>" : ""}
-    ${documentReadable ? renderAgentReviewDocument(document, p) : `<div class="agent-review-doc" data-agent-review-kind="${p.escape(document.kind)}"><p>${p.escape(uiText.text("workbench.agent-review.unreadable"))}</p></div>`}
-    ${renderFooter(row, decidable, p)}${history ? "</details>" : ""}
+    ${documentReadable || document.kind === "text-edit" ? renderAgentReviewDocument(document, p, change) : `<div class="agent-review-doc" data-agent-review-kind="${p.escape(document.kind)}"><p>${p.escape(uiText.text("workbench.agent-review.unreadable"))}</p></div>`}
+    ${renderFooter(row, decidable, documentReadable, p)}${history ? "</details>" : ""}
   </article>`;
 }
 
@@ -298,16 +291,17 @@ function renderOrigin(row: Pick<AgentReviewRow, "request">, p: Pick<AgentReviewP
   return `<span class="agent-review-plugin" data-agent-review-origin="${p.escape(row.request.plugin_id)}">${p.escape(uiText.text("workbench.agent-review.origin", { plugin: say.text(operation.plugin_text) }))}</span>`;
 }
 
-function renderFooter(row: AgentReviewRow, decidable: boolean, p: AgentReviewPrimitives): string {
+function renderFooter(row: AgentReviewRow, decidable: boolean, readable: boolean, p: AgentReviewPrimitives): string {
   const blocked = reviewPhase(row) === "pending" && !row.decisions.approve.available
+    && (readable || row.request.document.kind !== "text-edit")
     ? `<p class="agent-review-error">${say(row.decisions.approve.reason)}</p>` : "";
   if (decidable) {
     const reviewId = p.escape(row.request.review_id);
-    const canApprove = row.decisions.approve.available && isReviewDocumentReadable(row.request.document);
+    const canApprove = row.decisions.approve.available && readable;
     // New errors make sending them back the first choice; the person can still write the file as it is.
-    const fix = row.request.document.kind === "text-edit" && row.request.run ? reviewChecks(row.request.document).note : undefined;
+    const fix = readable && row.request.document.kind === "text-edit" && row.request.run ? reviewChecks(row.request.document).note : undefined;
     // A round's own proposals (edits, commands, dispatches, MCP calls) of any plugin can be refused with a reason the round receives.
-    return `${blocked}${row.request.run && ["text-edit", "command", "tool-operation", "mcp"].includes(row.request.document.kind) ? `<label class="mw-field agent-review-feedback"><span class="mw-field__label">${uiText("workbench.agent-review.feedback")}</span><textarea class="mw-textarea" data-slot="textarea" data-agent-review-feedback aria-label="${uiText("workbench.agent-review.feedback")}" maxlength="2000" rows="1" placeholder="${uiText("workbench.agent-review.feedback-placeholder")}"></textarea><span class="mw-field__hint">${uiText("workbench.agent-review.feedback-hint")}</span></label>` : ""}<footer class="agent-review-actions">
+    return `${blocked}${row.request.run && ["text-edit", "command", "tool-operation", "mcp"].includes(row.request.document.kind) ? `<label class="mw-field agent-review-feedback"><span class="mw-field__label">${uiText("workbench.agent-review.feedback")}</span><textarea class="mw-textarea" data-slot="textarea" data-agent-review-feedback aria-label="${uiText("workbench.agent-review.feedback")}" rows="1" placeholder="${uiText("workbench.agent-review.feedback-placeholder")}"></textarea><span class="mw-field__hint">${uiText("workbench.agent-review.feedback-hint")}</span></label>` : ""}<footer class="agent-review-actions">
       ${canApprove && row.work_permission_available ? `<button class="mw-btn mw-btn--ghost" type="button" data-agent-review-permission>${p.escape(uiText.text("workbench.authorization.choose"))}</button>` : ""}
       ${canApprove && row.request.document.kind === "command" && row.request.document.escalate === false && row.request.document.grants === undefined && !row.request.document.session_rule_blocked && row.request.run ? `<label class="agent-review-remember"><input type="checkbox" data-agent-review-remember>${p.escape(uiText.text("workbench.agent-review.remember-session"))}</label>` : ""}
       ${row.decisions.reject.available ? `<button class="mw-btn${fix ? " mw-btn--primary" : ""}" type="button" data-agent-review-reject="${reviewId}"${fix ? ` data-agent-review-note="${p.escape(fix)}" data-agent-review-fix` : ""}>${p.escape(uiText.text(fix ? "workbench.agent-review.checks-fix-first" : "workbench.agent-review.reject"))}</button>` : ""}
@@ -331,14 +325,14 @@ function renderFooter(row: AgentReviewRow, decidable: boolean, p: AgentReviewPri
     ${error === null || error === undefined ? "" : `<p class="agent-review-error">${p.escape(error)}</p>`}
     ${row.receipt?.effect_uncertain ? `<p class="agent-review-error">${p.escape(row.receipt.effect_uncertain)}</p>` : ""}
     ${row.receipt?.effect_uncertain && pluginOperation(row)?.reconcile_action ? `<button class="mw-btn" type="button" data-agent-review-inspect="${p.escape(row.request.review_id)}">${uiText("workbench.agent-review.reconcile")}</button><div data-review-recovery></div>` : ""}
-    ${row.receipt?.reconciliation && !row.receipt.effect_uncertain ? `<p>${p.escape(row.receipt.reconciliation.actor_id)} · ${p.escape(p.formatDate(row.receipt.reconciliation.at))}</p><p>${p.escape(uiText.text("workbench.agent-review.evidence") + row.receipt.reconciliation.reason)}</p>` : ""}
+    ${row.receipt?.reconciliation && !row.receipt.effect_uncertain ? `<p>${p.escape(row.receipt.reconciliation.actor_id)} · ${p.escape(p.formatDate(row.receipt.reconciliation.at))}</p>${row.receipt.reconciliation.reason ? `<p>${p.escape(uiText.text("workbench.agent-review.evidence") + row.receipt.reconciliation.reason)}</p>` : ""}${pluginOperation(row)?.reconcile_action ? `<button class="mw-btn mw-btn--ghost" type="button" data-review-undo-not="${p.escape(row.request.review_id)}">${uiText("workbench.agent-review.undo-not-happened")}</button><div data-review-recovery></div>` : ""}` : ""}
     ${row.receipt?.delivery_error ? `<p class="agent-review-error">${p.escape(uiText.text("workbench.agent-review.not-delivered") + row.receipt.delivery_error)}</p>` : ""}
     ${row.receipt?.decision_save_error ? `<p class="agent-review-error">${p.escape(row.receipt.decision_save_error)}</p>` : ""}
     ${row.receipt?.remember_error ? `<p class="agent-review-error">${p.escape(row.receipt.remember_error)}</p>` : ""}
   </footer>`;
 }
 
-export function renderAgentReviewDocument(document: AgentReviewDocument, p: Pick<AgentReviewPrimitives, "escape" | "icon">): string {
+export function renderAgentReviewDocument(document: AgentReviewDocument, p: Pick<AgentReviewPrimitives, "escape" | "icon">, prepared?: ReviewTextChange | null): string {
   switch (document.kind) {
     // A plugin's cards (batch 109-2): drawn by shape, every sentence and label in the plugin's own words, file names and contents as data.
     case "file-changes": return `<div class="agent-review-doc" data-agent-review-kind="file-changes">
@@ -349,8 +343,10 @@ export function renderAgentReviewDocument(document: AgentReviewDocument, p: Pick
         <p>${document.after_label_text ? say(document.after_label_text) : uiText("workbench.agent-review.after-full")}</p><pre translate="no">${p.escape(file.after_text === null ? uiText.text("workbench.agent-review.delete-file") : file.after_text || uiText.text("workbench.agent-review.empty-file"))}</pre></section>`).join("")}</div>`;
     case "operation": return `<div class="agent-review-doc" data-agent-review-kind="operation"><p>${say(document.action_text)}</p>${renderFields(document.fields, p)}${document.boundary_text ? `<p>${say(document.boundary_text)}</p>` : ""}</div>`;
     case "text-edit": {
-      const diff = renderTextDiff(document.before_text, document.after_text, p), checks = reviewChecks(document);
-      const asWritten = document.checks?.formatting.state === "formatted" ? renderTextDiff(document.before_text, document.checks.formatting.as_written, p).html : "";
+      const change = prepared === undefined ? reviewTextChange(document) : prepared;
+      if (!change) return `<p class="agent-review-error" role="alert">${uiText("workbench.agent-review.change-unavailable")}</p>`;
+      const diff = renderTextDiff(change.proposed, "full-change", p.escape), checks = reviewChecks(document);
+      const asWritten = change.asWritten ? renderTextDiff(change.asWritten, "full-as-written", p.escape).html : "";
       return `<div class="agent-review-doc" data-agent-review-kind="text-edit">
         <p class="agent-review-file"><span class="agent-review-target">${p.escape(document.target_path)}</span>${document.exists ? "" : `<span class="agent-review-tag">${p.escape(uiText.text("workbench.agent-review.new-file"))}</span>`}<span class="agent-review-count" data-added>+${diff.added}</span><span class="agent-review-count" data-removed>−${diff.removed}</span></p>
         ${document.workspace_path ? `<p class="agent-review-meta">${p.escape(document.workspace_path)}</p>` : ""}
@@ -381,8 +377,8 @@ export function renderAgentReviewDocument(document: AgentReviewDocument, p: Pick
       // Exact arguments stay reviewable, folded under the readable fields rather than in front of them.
       const registered = document.plugin_review;
       const ownerCard = registered ? `<section data-plugin-review-kind="${p.escape(registered.kind)}"><h4>${p.escape(registered.title)}</h4><dl class="agent-review-fields">${registered.fields.map(field => `<dt>${p.escape(field.label)}</dt><dd>${p.escape(field.value)}</dd>`).join("")}</dl></section>` : "";
-      const exactLabel = uiText.text("workbench.assistant-review.field.exact-arguments");
-      const isExact = (field: { key?: string; label: string }) => isReviewFieldNamed(field, "exact-arguments", exactLabel, ["本次完整参数", "完整参数", "Full parameters", "Exact arguments", "今回の全パラメーター", "詳細な引数"]);
+      // Which field holds the exact arguments is its key, set by the Host; its label is only for reading.
+      const isExact = (field: { key?: string }) => field.key === "exact-arguments";
       const exact = document.fields.filter(isExact), readable = document.fields.filter(field => !isExact(field));
       return `<div class="agent-review-doc" data-agent-review-kind="tool-operation">${ownerCard}<p class="agent-review-meta">${p.escape(document.summary)}</p>${readable.length ? `<dl class="agent-review-fields">${readable.map(field => `<dt>${p.escape(field.label)}</dt><dd>${p.escape(field.value)}</dd>`).join("")}</dl>` : ""}${exact.map(field => `<details class="agent-review-bounds" data-review-detail="arguments"><summary>${p.escape(uiText.text("workbench.agent-review.arguments"))}</summary><pre>${p.escape(field.value)}</pre></details>`).join("")}</div>`;
     }
@@ -403,30 +399,4 @@ export function renderAgentReviewDocument(document: AgentReviewDocument, p: Pick
 /** Shell-style display of one argv word; the review still passes argv verbatim, this is only how it reads. */
 function shellWord(word: string): string {
   return word !== "" && /^[A-Za-z0-9_@%+=:,./-]+$/.test(word) ? word : `'${word.replace(/'/g, "'\\''")}'`;
-}
-
-const DIFF_CONTEXT = 3;
-const DIFF_ROW_LIMIT = 600;
-/** A unified diff with context, so a reviewer reads what changes instead of two whole files. */
-function renderTextDiff(before: string | null, after: string, p: Pick<AgentReviewPrimitives, "escape">): { html: string; added: number; removed: number } {
-  const diff = compareTexts(before ?? "", after);
-  const rows = diff.ops.map(textDiffRow);
-  const added = rows.filter(row => row.kind === "insert").length, removed = rows.filter(row => row.kind === "delete").length;
-  if (diff.identical) return { html: `<p class="agent-review-meta">${p.escape(uiText.text("workbench.agent-review.unchanged"))}</p>`, added, removed };
-  const keep = new Array<boolean>(rows.length).fill(false);
-  rows.forEach((row, index) => { if (row.kind !== "equal") for (let near = Math.max(0, index - DIFF_CONTEXT); near <= Math.min(rows.length - 1, index + DIFF_CONTEXT); near += 1) keep[near] = true; });
-  const body: string[] = [];
-  let skipped = 0, shown = 0;
-  const gap = () => { if (skipped) body.push(`<tr class="agent-review-gap"><td colspan="3">${p.escape(uiText.text("workbench.agent-review.unchanged-lines", { count: skipped }))}</td></tr>`); skipped = 0; };
-  rows.forEach((row: TextDiffRow, index) => {
-    if (!keep[index]) { skipped += 1; return; }
-    gap();
-    if (shown++ >= DIFF_ROW_LIMIT) return;
-    const sign = row.kind === "insert" ? "+" : row.kind === "delete" ? "−" : " ";
-    body.push(`<tr data-diff="${row.kind}"><td class="agent-review-ln">${row.before_number ?? ""}</td><td class="agent-review-ln">${row.after_number ?? ""}</td><td class="agent-review-code" translate="no"><span class="agent-review-sign" aria-hidden="true">${sign}</span>${p.escape(row.text)}</td></tr>`);
-  });
-  gap();
-  const more = shown > DIFF_ROW_LIMIT ? `<p class="agent-review-meta">${p.escape(uiText.text("workbench.agent-review.diff-long", { count: DIFF_ROW_LIMIT }))}</p>` : "";
-  const coarse = diff.coarse ? `<p class="agent-review-meta">${p.escape(uiText.text("workbench.agent-review.diff-coarse"))}</p>` : "";
-  return { html: `<div class="agent-review-diff-wrap"><table class="agent-review-diff" aria-label="${p.escape(uiText.text("workbench.agent-review.diff"))}"><tbody>${body.join("")}</tbody></table></div>${more}${coarse}`, added, removed };
 }

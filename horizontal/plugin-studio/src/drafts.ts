@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { lstatSync } from "node:fs";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { PLUGIN_PACKAGE_FILES, type PluginPackageBundle, type PluginPackageFile } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ensurePlatformOwnerFilesBase, withHomeDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
 import { buildDraft, type StudioBuildInput, type StudioBuildResult } from "./build.js";
 import { studioErrors } from "./errors.js";
@@ -14,7 +16,6 @@ import { studioErrors } from "./errors.js";
 
 /** The Studio's owner-files name: a platform package's slug, not a plugin installation. */
 export const PLUGIN_STUDIO_OWNER = "plugin-studio";
-const BUILD_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
 /** What a new draft starts with: the smallest standard plugin that builds. 114-2 brings real samples. */
 function skeleton(pluginUuid: string, title: string): Record<string, string> {
@@ -60,7 +61,7 @@ export class StudioDrafts {
 
   /** The draft's folder and its build folder. The id is checked to be a UUID before it becomes a path segment (C-03). */
   folders(buildUuid: string): { draft: string; build: string } {
-    if (!BUILD_UUID.test(buildUuid)) throw studioErrors.draft_missing("没有这份草稿", { build_uuid: buildUuid });
+    if (!isUuid(buildUuid)) throw studioErrors.draft_missing("没有这份草稿", { build_uuid: buildUuid });
     const base = ensurePlatformOwnerFilesBase(this.partitionRoot(), PLUGIN_STUDIO_OWNER);
     const folders = { draft: join(base, "drafts", buildUuid), build: join(base, "builds", buildUuid) };
     // The owner folder is checked by storage; nothing below it may be a link either, or a write or delete could follow it out.
@@ -128,6 +129,36 @@ export class StudioDrafts {
     return result;
   }
 
+  /**
+   * The draft's latest build as an install package (`PluginPackageBundle`, the shape every package has, 113 K-line 3b), for the person to
+   * install through the shell's install sheet like any other package. It always carries the draft's own `plugin_uuid` (decision 71), so
+   * installing the same draft again replaces the same plugin. A build with errors is packaged as it is when it has a Manifest and an entry;
+   * `build_ok` says how the build went, and the install sheet, not the Studio, decides what installing it means.
+   */
+  async package(buildUuid: string): Promise<{ bundle: PluginPackageBundle; build_ok: boolean }> {
+    const draft = this.get(buildUuid), { build } = this.folders(draft.build_uuid);
+    const unbuilt = () => studioErrors.package_unbuilt("先成功构建一次：安装包要有 manifest.json 和 index.mjs", { build_uuid: draft.build_uuid });
+    const report = await readFile(join(build, "build-result.json"), "utf8").then(text => JSON.parse(text) as StudioBuildResult, () => null);
+    if (!report || !report.outputs.includes(PLUGIN_PACKAGE_FILES.manifest) || !report.outputs.includes(PLUGIN_PACKAGE_FILES.entry)) throw unbuilt();
+    const changed = () => studioErrors.package_changed("打包时构建被换掉了，请再试一次", { build_uuid: draft.build_uuid });
+    const read = async (path: string) => {
+      // The build folder is the Host's own; a link is still never followed out of it.
+      if (!(await lstat(join(build, path)).catch(() => null))?.isFile()) throw changed();
+      return readFile(join(build, path)).catch(() => { throw changed(); });
+    };
+    let written: unknown;
+    try { written = JSON.parse((await read(PLUGIN_PACKAGE_FILES.manifest)).toString("utf8")); }
+    catch (error) { if (error instanceof SyntaxError) throw unbuilt(); throw error; }
+    if (!written || typeof written !== "object" || Array.isArray(written)) throw unbuilt();
+    const manifest = { ...written, plugin_uuid: draft.plugin_uuid } as PluginPackageBundle["payload"]["manifest"];
+    const files: PluginPackageFile[] = [];
+    for (const path of report.outputs) {
+      const bytes = path === PLUGIN_PACKAGE_FILES.manifest ? Buffer.from(JSON.stringify(manifest, null, 2) + "\n") : await read(path);
+      files.push({ path, content_base64: bytes.toString("base64") });
+    }
+    return { bundle: { payload: { manifest, files } }, build_ok: report.ok };
+  }
+
   private exists(buildUuid: string): boolean {
     return withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, db => db.reader.prepare("SELECT 1 FROM plugin_studio_drafts WHERE build_uuid = ?").get(buildUuid)) !== undefined;
   }
@@ -150,7 +181,7 @@ export class StudioDrafts {
   async remove(buildUuid: string): Promise<{ removed: boolean }> {
     withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, db => db.writer.prepare("DELETE FROM plugin_studio_sessions WHERE build_uuid = ?").run(buildUuid));
     const result = withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, db => db.writer.prepare("DELETE FROM plugin_studio_drafts WHERE build_uuid = ?").run(buildUuid));
-    if (BUILD_UUID.test(buildUuid)) {
+    if (isUuid(buildUuid)) {
       const folders = this.folders(buildUuid);
       await rm(folders.draft, { recursive: true, force: true });
       await rm(folders.build, { recursive: true, force: true });

@@ -68,8 +68,6 @@ export function listen(page: TodoPage): void {
     const field = targetElement(event)?.closest<HTMLInputElement>("[data-todo-field]");
     if (!field || !state.selected || ["checkbox", "date", "time", "datetime-local"].includes(field.type)) return;
     const name = field.dataset.todoField ?? "";
-    // The title is one line however it arrives, and both writing areas are as tall as what they hold.
-    if (name === "title" && /[\r\n]/.test(field.value)) field.value = field.value.replace(/\s*[\r\n]+\s*/g, " ");
     if (name === "title" || name === "notes") fitArea(field);
     if (name === "notes") page.paintOtherEdits();
     if (name === "title" && field.value.trim()) {
@@ -78,12 +76,6 @@ export function listen(page: TodoPage): void {
     }
     page.queueSave(fieldAttribute(name));
     if (field.type === "hidden") page.paintDraft();
-  });
-  // Enter leaves the title (it is one line); the notes take Enter as a new line.
-  page.field("title").addEventListener("keydown", (event) => {
-    if ((event as KeyboardEvent).key !== "Enter" || (event as KeyboardEvent).isComposing) return;
-    event.preventDefault();
-    page.field("title").blur();
   });
   window.addEventListener("resize", () => {
     if (!state.selected) return;
@@ -105,7 +97,7 @@ export function listen(page: TodoPage): void {
     event.preventDefault();
     const name = String(id);
     if (name.startsWith("batch:")) {
-      void page.closeDetail().then(() => { state.focusBatch = name.slice(6); state.view = "review"; return page.load(); }, () => undefined).catch((error: Error) => page.showNote(error.message, { error: true }));
+      void page.closeDetail().then(() => { state.focusBatch = name.slice(6); state.view = "review"; page.publishContext(); return page.load(); }, () => undefined).catch((error: Error) => page.showNote(error.message, { error: true }));
       return;
     }
     // Saving the open draft and reading the requested item are separate failures.
@@ -114,6 +106,30 @@ export function listen(page: TodoPage): void {
       page.showNote(error.message, { error: true });
     });
   });
+  const unbindOpenRecord = page.host.onOpenRecord?.(async (request) => {
+    const id = request.id;
+    if (!id) return false;
+    if (id.startsWith("batch:")) {
+      await page.closeDetail();
+      state.focusBatch = id.slice(6);
+      state.view = "review";
+      page.publishContext();
+      await page.load();
+      page.publishContext();
+      return true;
+    }
+    try {
+      await page.flush();
+      await page.openDetail(id);
+      return true;
+    } catch (error) {
+      const err = error as Error & { status?: number };
+      if (err.status === 404 || err.status === 403) el.bench.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
+      page.showNote(err.message, { error: true });
+      return false;
+    }
+  });
+  if (unbindOpenRecord) page.host.scope.own(unbindOpenRecord);
   page.host.scope.own(page.host.onRefresh(event => refreshTodoPage(page, event)));
   window.addEventListener("beforeunload", (event) => { if (state.dirtyKeys.size || state.saving) { event.preventDefault(); event.returnValue = ""; } });
 }

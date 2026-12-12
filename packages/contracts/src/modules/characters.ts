@@ -3,7 +3,7 @@ import { ACTION_REFERENCE_SCHEMA } from "../platform/action-offers.js";
 import { inputSchemaFor, type InferActionInput } from "../platform/action-input.js";
 import { BLUEPRINT_PART_ORIGIN_SCHEMA, type BlueprintPartOrigin } from "../platform/blueprint-source.js";
 import { objectSchema } from "../platform/object-schema.js";
-import { PLUGIN_UUID_PATTERN } from "../platform/plugin-identity.js";
+import { UUID_PATTERN } from "../platform/uuid.js";
 import { TEXT_REF_SCHEMA, type TextRef } from "../platform/ui-text.js";
 import { parseCharacterImportSnapshot, type CharacterImportSnapshot } from "./character-import.js";
 import {
@@ -71,12 +71,6 @@ export {
   type ProjectCharacterRef,
 } from "./character-role-scope.js";
 export { characterErrors } from "./characters-errors.js";
-import type { ContractDescriptor } from "../platform/package.js";
-
-export const modulesCharactersContract = {
-  contractId: "io.molis.work.module.characters.v1", kind: "module", schemaVersion: 1,
-  maturity: "partial", ssot: "specs/coding-plugin/spec.md",
-} as const satisfies ContractDescriptor;
 
 export const CHARACTER_PLUGIN_ID = "system.characters";
 
@@ -96,31 +90,38 @@ export interface RoleTemplate {
   works_with?: string[];
 }
 
+// Action inputs keep objects open so the kernel's `withoutUndeclared` drops forged `owner` / extra fields (`W1-b`, `SPC-C06`),
+// while `TEXT_REF_SCHEMA` itself keeps `additionalProperties: false` for direct `assertJsonMatches` declaration checks (`FSS-42`).
+const ROLE_TEXT_REF_SCHEMA = (() => {
+  const { additionalProperties: _omitRef, properties, ...base } = TEXT_REF_SCHEMA;
+  const { additionalProperties: _omitArg, ...openItems } = properties.args.items;
+  return { ...base, properties: { ...properties, args: { ...properties.args, items: openItems } } };
+})();
+
 /** Wire shape. TextRef combinations, parser semantics and UTF-16 limits belong to SDK validation. */
 export const ROLE_TEMPLATE_SCHEMA = {
   type: "object",
   properties: {
-    title: TEXT_REF_SCHEMA,
-    instructions: { type: "string", maxLength: 20_000 },
-    host_tools: { type: ["array", "null"], maxItems: 100, items: { type: "string" } },
+    title: ROLE_TEXT_REF_SCHEMA,
+    instructions: { type: "string" },
+    host_tools: { type: ["array", "null"], items: { type: "string" } },
     action_tools: {
       type: ["array", "null"],
-      maxItems: 100,
-      items: { ...ACTION_REFERENCE_SCHEMA, required: ["capability_id", "version", "provider_id"] },
+      items: { ...ACTION_REFERENCE_SCHEMA, required: ["capability_id", "provider_id"] },
     },
     skills: {
       type: "array",
       items: {
         type: "object",
         properties: {
-          pack: { type: "string", pattern: PLUGIN_UUID_PATTERN },
+          pack: { type: "string", pattern: UUID_PATTERN },
           skill_id: { type: "string", pattern: "^[a-z0-9][a-z0-9-]*$" },
         },
         required: ["pack", "skill_id"],
       },
     },
-    materials: TEXT_REF_SCHEMA,
-    outputs: TEXT_REF_SCHEMA,
+    materials: ROLE_TEXT_REF_SCHEMA,
+    outputs: ROLE_TEXT_REF_SCHEMA,
     works_with: { type: "array", items: { type: "string", minLength: 1 }, uniqueItems: true },
   },
   required: ["title", "instructions"],
@@ -167,10 +168,10 @@ const CONTENT_READERS = ["user", "agent", "workflow", "mcp"] as const;
  * A role action. Plugins reach only the ones that name them (`roles.list`, `roles.resolve`): the rest are `plugin: false`, so the
  * rule that lets plugins reach agent actions does not hand them a person's role content or a way to change their roles (S-15).
  */
-function roleAction<I, O>(capabilityId: string, version: number, operation: "query" | "command", title: string, description: string,
+function roleAction<I, O>(capabilityId: string, operation: "query" | "command", title: string, description: string,
   audiences: readonly ("user" | "agent" | "workflow" | "mcp" | "plugin")[], schemas: { input: ActionSchema; output: ActionSchema },
   commandEffect: "local_write" | "destructive" = "local_write"): ActionDefinition<I, O> {
-  return { capability_id: capabilityId, version, operation, action: { title, description, kind: operation === "query" ? "query" : "operation",
+  return { capability_id: capabilityId, operation, action: { title, description, kind: operation === "query" ? "query" : "operation",
     effect: operation === "query" ? "read" : commandEffect, scope: "project", audiences: [...audiences], ...(audiences.includes("plugin") ? {} : { plugin: false }), permissions: [], subject_kinds: ["character"],
     input_schema: schemas.input, output_schema: schemas.output } };
 }
@@ -194,27 +195,27 @@ export const characterRoleActions: {
   memberState: ActionDefinition<CharacterMemberStateInput, { role: CharacterMemberResult["role"] | null }>;
   defaults: ActionDefinition<CharacterDefaultSelection, { defaults: CharacterDefaults; effective: EffectiveCharacterSelection }>;
 } = {
-  pluginTemplates: roleAction("characters.roles.templates.list", 1, "query", "随包角色", "列出此项目运行中的插件提供的角色", ["user"], {
+  pluginTemplates: roleAction("characters.roles.templates.list", "query", "随包角色", "列出此项目运行中的插件提供的角色", ["user"], {
     input: objectSchema({}), output: objectSchema({ templates: { type: "array", items: objectSchema({ ...pluginTemplateRef, name: observation, purpose: observation, plugin_title: observation }) } }) }),
-  adoptPluginTemplate: roleAction("characters.roles.templates.adopt", 1, "command", "采用随包角色", "按插件与角色找到随包角色，用插件提供的正文创建项目角色", ["user"], {
+  adoptPluginTemplate: roleAction("characters.roles.templates.adopt", "command", "采用随包角色", "按插件与角色找到随包角色，用插件提供的正文创建项目角色", ["user"], {
     input: objectSchema({ ...pluginTemplateRef, request_id: observation }), output: CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA }),
-  fromTemplate: roleAction("characters.from_template", 1, "command", "采用角色模板", "按已确认的选择创建或复用角色；同一请求重放原回执",
+  fromTemplate: roleAction("characters.from_template", "command", "采用角色模板", "按已确认的选择创建或复用角色；同一请求重放原回执",
     ["user"], { input: CHARACTER_TEMPLATE_ADOPTION_INPUT_SCHEMA, output: CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA }),
-  read: roleAction("characters.roles.read", 1, "query", "批读角色与采用回执", "按角色引用或采用请求读取角色及回执",
+  read: roleAction("characters.roles.read", "query", "批读角色与采用回执", "按角色引用或采用请求读取角色及回执",
     ["user"], { input: CHARACTER_ROLE_READ_INPUT_SCHEMA, output: CHARACTER_ROLE_READ_OUTPUT_SCHEMA }),
-  list: roleAction("characters.roles.list", 1, "query", "角色列表",
+  list: roleAction("characters.roles.list", "query", "角色列表",
     "一次读出我的角色（几个项目在用）、本项目的角色（跟随或改过哪一节）、两层默认、新任务默认用哪个角色，以及每个角色现在能不能选", READERS, CHARACTER_ROLE_SCHEMAS.list),
-  resolve: roleAction("characters.roles.resolve", 1, "query", "新任务由哪个角色来做",
+  resolve: roleAction("characters.roles.resolve", "query", "新任务由哪个角色来做",
     "按「这一次 → 项目默认 → 我的默认 → 助理自己」得出新任务的角色和要存在任务上的稳定选择；这一次另选的角色不能用时拒绝并说原因，不换成别的", READERS, CHARACTER_ROLE_SCHEMAS.resolve),
-  content: roleAction("characters.content.read", 1, "query", "读取角色内容", "读取当前原件或项目成员的内容", CONTENT_READERS, CHARACTER_ROLE_SCHEMAS.content),
-  memberAdd: roleAction("characters.members.add", 1, "command", "把角色加进本项目", "把我的一个角色加进当前项目，两节都跟随原件", WRITERS, CHARACTER_ROLE_SCHEMAS.memberAdd),
-  memberSave: roleAction("characters.members.save", 1, "command", "保存项目角色的修改",
+  content: roleAction("characters.content.read", "query", "读取角色内容", "读取当前原件或项目成员的内容", CONTENT_READERS, CHARACTER_ROLE_SCHEMAS.content),
+  memberAdd: roleAction("characters.members.add", "command", "把角色加进本项目", "把我的一个角色加进当前项目，两节都跟随原件", WRITERS, CHARACTER_ROLE_SCHEMAS.memberAdd),
+  memberSave: roleAction("characters.members.save", "command", "保存项目角色的修改",
     "保存选中的部分。选择同时修改原件时，项目中的这些部分会恢复跟随原件", WRITERS, CHARACTER_ROLE_SCHEMAS.memberSave),
-  memberSection: roleAction("characters.members.section", 1, "command", "恢复跟随或保持本项目的",
+  memberSection: roleAction("characters.members.section", "command", "恢复跟随或保持本项目的",
     "选中的部分可以恢复跟随原件，也可以保留本项目的写法", WRITERS, CHARACTER_ROLE_SCHEMAS.memberSection),
-  memberState: roleAction("characters.members.state", 1, "command", "启用、停用或移出本项目的角色",
+  memberState: roleAction("characters.members.state", "command", "启用、停用或移出本项目的角色",
     "只改本项目里的这个角色。移出后保留原件，已开始的任务继续使用启动时的内容", WRITERS, CHARACTER_ROLE_SCHEMAS.memberState, "destructive"),
-  defaults: roleAction("characters.defaults.set", 1, "command", "设默认角色",
+  defaults: roleAction("characters.defaults.set", "command", "设默认角色",
     "设我的默认或本项目的默认；本项目可选「助理自己」，不选就沿用我的默认", WRITERS, CHARACTER_ROLE_SCHEMAS.defaults),
 };
 
@@ -260,8 +261,8 @@ export function parseCharacterContent(value: unknown): CharacterContent {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Character 内容无效");
   const x = value as Record<string, unknown>;
   if (typeof x.character_id !== "string" || !x.character_id.trim() || x.character_id.length > 200
-    || typeof x.title !== "string" || !x.title.trim() || x.title.length > 120
-    || typeof x.instructions !== "string" || x.instructions.length > 20_000) throw new Error("Character 正文或来源不完整");
+    || typeof x.title !== "string" || !x.title.trim()
+    || typeof x.instructions !== "string") throw new Error("Character 正文或来源不完整");
   return { character_id: x.character_id, title: x.title, instructions: x.instructions,
     host_tools: parseCharacterTools(x.host_tools),
     ...(x.action_tools === undefined ? {} : { action_tools: x.action_tools === null ? null : parseExactActionReferences(x.action_tools) }),
@@ -270,7 +271,7 @@ export function parseCharacterContent(value: unknown): CharacterContent {
 
 export function parseCharacterTools(value: unknown): string[] | null {
   if (value === null) return null;
-  if (!Array.isArray(value) || value.length > 100 || value.some(tool => typeof tool !== "string"
+  if (!Array.isArray(value) || value.some(tool => typeof tool !== "string"
     || !/^[a-z][a-z0-9-]{0,79}$/.test(tool)) || new Set(value).size !== value.length) throw new Error("Character 工具范围无效或重复");
   return [...value] as string[];
 }

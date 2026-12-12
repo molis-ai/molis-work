@@ -1,23 +1,26 @@
-// @requires-platform darwin
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { molisWorkHostProjectReference, pluginControlActions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { verifyPluginPackageSignature } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginPackageDigest } from "@molis-ai/molis-work-plugin-runtime";
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
+import { seedBoard } from "./fixtures/goal-application.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { person, ref } from "./fixtures/home-sandbox.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
-import { projectInstallation } from "./fixtures/signed-package-host.js";
+import { projectInstallation } from "./fixtures/installed-package-host.js";
 import { SLOT_ACTIONS, SLOT_ELEMENT, signedObjectSlot } from "./fixtures/signed-surface-slot.js";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { AttentionDispositions } from "@molis-ai/molis-work-module-attention-resumption";
 
-test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored Inbox reference in the trusted parent", { skip: process.platform !== "darwin", timeout: 150_000 }, async t => {
-  const b = await openGoalBrowser(t, "seeded", undefined, null);
+test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored Inbox reference in the trusted parent", { timeout: 150_000 }, async t => {
+  // A project with the two plugins the slot's object comes from, as the person added them. With every shipped plugin, the page's first
+  // slot read composed and read through some 990 actions while the rest of the page loaded; on a loaded CI runner that ran past the
+  // read's own 3 s budget, the row came back unreadable and nothing read it again. The board is made without a Host of its own.
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["feed", "inbox"] });
   if (!b) return;
   const { projectId, localHost, store } = b;
   assert.ok(projectId && localHost);
@@ -38,7 +41,7 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
   // The page that reserves the slot is part of what the publisher signed: a changed page is not the signed package.
   const changed = structuredClone(bundle);
   changed.payload.files.find(file => file.path === PLUGIN_PACKAGE_FILES.client)!.content_base64 = Buffer.from("export default () => {};\n").toString("base64");
-  assert.throws(() => verifyPluginPackageSignature(changed), { code: "plugin.signature_invalid" });
+  assert.notEqual(pluginPackageDigest(changed.payload), pluginPackageDigest(bundle.payload), "the reviewed page bytes are part of the package digest");
   const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string; runtime_scope: string };
   assert.equal(preview.runtime_scope, "project");
   await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
@@ -54,7 +57,7 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
   const originalSlot = await request(endpoint, { ...reserve, mount_id: 2 }, page, true);
   assert.equal(originalSlot.status, 200);
   const { slot } = await originalSlot.json() as { slot: string };
-  assert.equal(await client.invoke({ ...caller, permissions: ["storage:private"] }, ref({ capability_id: SLOT_ACTIONS.save, version: 1 }), { id: attentionEntryKey(entry) }), true,
+  assert.equal(await client.invoke({ ...caller, permissions: ["storage:private"] }, ref({ capability_id: SLOT_ACTIONS.save }), { id: attentionEntryKey(entry) }), true,
     "the original signed package stores the reference");
   // The workbench opens an installed package's stage under its plugin UUID.
   const surfaceId = id;
@@ -170,7 +173,7 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
   assert.deepEqual(ownerRow(), [entry.status, entry.revision], "the owner's row is still as it was");
   assert.deepEqual(handling(), [status, entry.revision], "the person's handling is still the platform's record");
   const inbox = await pluginFrameBrowser(t, b, "inbox");
-  await b.click('[data-plugin-strip] [data-plugin-id="inbox"]');
+  await b.click('[data-plugin-strip] [data-work-surface-open="inbox"]');
   const inboxEntry = '[data-inbox-row][data-inbox-entry-key=\"' + attentionEntryKey(entry) + '\"]';
   await inbox.waitFor(`document.querySelector(${JSON.stringify(inboxEntry)})?.dataset.inboxStatus === ${JSON.stringify(status)}`);
   await inbox.click(inboxEntry);
@@ -184,8 +187,9 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
   await b.waitFor(`${one(content)}?.innerText.includes(${JSON.stringify(title)})`, 15_000);
 });
 
-test("IUI-02 IUI-13: a signed free reader displays its fallback only in the original trusted slot", { skip: process.platform !== "darwin", timeout: 90_000 }, async t => {
-  const b = await openGoalBrowser(t, "seeded", undefined, null);
+test("IUI-02 IUI-13: an installed free reader displays its fallback only in the original trusted slot", { timeout: 90_000 }, async t => {
+  // The signed package is the slot's only owner here: a project with no shipped plugin keeps its slot read to that package (see IUI-07).
+  const b = await openGoalBrowser(t, "user", seedBoard, null);
   if (!b) return;
   const { projectId, localHost } = b;
   assert.ok(projectId && localHost);
@@ -211,7 +215,7 @@ test("IUI-02 IUI-13: a signed free reader displays its fallback only in the orig
   assert.equal(framed.status, 200, html.slice(0, 200));
   const page = /"page_id":"([^"]+)"/u.exec(html)?.[1];
   assert.ok(page);
-  const save = (subjectId: string) => client.invoke({ ...caller, permissions: ["storage:private"] }, ref({ capability_id: SLOT_ACTIONS.save, version: 1 }), { id: subjectId });
+  const save = (subjectId: string) => client.invoke({ ...caller, permissions: ["storage:private"] }, ref({ capability_id: SLOT_ACTIONS.save }), { id: subjectId });
   const subject = { kind, id: "original-signed-object" };
   await save(subject.id);
   const endpoint = prefix + "/api/contextual/surface-slot";

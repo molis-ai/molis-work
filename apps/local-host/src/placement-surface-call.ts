@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { ActionError, WORKFLOW_CONTENT_SCHEMAS, actionViewFor, type ActionClient, type ActionExecutionContext, type ActionSubjectContext, type ActionView, type WorkflowItemRef } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, READ_ONLY_EFFECTS, WORKFLOW_CONTENT_SCHEMAS, actionViewFor, narrowAllowedEffects, type ActionClient, type ActionExecutionContext, type ActionSubjectContext, type ActionView, type WorkflowItemRef } from "@molis-ai/molis-work-contracts/platform/actions";
 import { placementActions, PLACEMENT_PROVIDER_ID, type PlacedObject } from "@molis-ai/molis-work-contracts/services/placement";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
@@ -42,7 +42,7 @@ export function surfacePlacementCallPorts(ports: PlacementPorts, origin: ActionE
   const { source, reader, receiver, client } = bound;
   let created: PlacedObject | undefined;
   const sourceRead = async (caller: ActionExecutionContext) => {
-    const read = await client.invoke({ ...caller, query_only: true, read_only_effects: true }, ref(reader), { subject_id: source.id }) as ActionSubjectContext;
+    const read = await client.invoke({ ...caller, query_only: true, allowed_effects: narrowAllowedEffects(caller.allowed_effects, READ_ONLY_EFFECTS) }, ref(reader), { subject_id: source.id }) as ActionSubjectContext;
     if (!sameItem(read.subject, source) || bound.revision !== undefined && read.revision !== bound.revision) throw homeChanged();
     bound.checkedRevision = read.revision;
     return read;
@@ -73,13 +73,13 @@ export function surfacePlacementCallPorts(ports: PlacementPorts, origin: ActionE
           bound.committed = true;
           const subject = isRecord(result) && isRecord(result.subject) ? result.subject : undefined;
           if (receiverResult(result) !== true || !subject || subject.kind !== receiver.kind
-            || typeof subject.id !== "string" || !subject.id.trim() || subject.id.length > 200) throw homeChanged();
+            || typeof subject.id !== "string" || !subject.id.trim()) throw homeChanged();
           const item: WorkflowItemRef = { subject: { kind: receiver.kind, id: subject.id }, title: String((result as { title: unknown }).title) };
           created = { kind: receiver.kind, id: item.subject.id, project_id: bound.project };
           return item;
         }
         if (forReceiver && created && sameReference(reference, ref(receiver.reader)) && isRecord(input) && input.subject_id === created.id) {
-          const result = await client.invoke({ ...caller, query_only: true, read_only_effects: true }, ref(receiver.reader), input) as ActionSubjectContext;
+          const result = await client.invoke({ ...caller, query_only: true, allowed_effects: narrowAllowedEffects(caller.allowed_effects, READ_ONLY_EFFECTS) }, ref(receiver.reader), input) as ActionSubjectContext;
           if (!sameItem(result.subject, created)) throw homeChanged();
           return result;
         }

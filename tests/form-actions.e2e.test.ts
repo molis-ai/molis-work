@@ -5,6 +5,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { openFormStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { FORM_PLUGIN_ID } from "@molis-ai/molis-work-plugin-form";
 
 // One Chrome for the file; each test still gets its own Home and browser context (#2459).
@@ -12,7 +13,7 @@ const chrome = sharedGoalChrome();
 
 test("FSS-35 an open Form response and a question kept from elsewhere are shown again in the chosen language with the original answer", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome }); if (!browser?.projectId) return;
-  const project = browser.projectId, title = "原始问卷", question = "原始问题 <raw>", answer = "原始回答 <raw>";
+  const project = browser.projectId, title = "原始问卷", question = "原始问题 <raw>", answer = "原始回答 <raw>\n\n保留  原本空格";
   const store = openFormStore(browser.homeDirectory, project);
   const { form, submission, kept } = (() => {
     try {
@@ -61,13 +62,14 @@ test("FSS-35 an open Form response and a question kept from elsewhere are shown 
   const [english, original] = await response();
   assert.match(english, new RegExp(`^Response 1 · .*:\\d\\d:${seconds}\\s(?:AM|PM)`, "u"));
   assert.deepEqual(original, [question, answer]);
+  assert.equal(await child.evaluate("getComputedStyle(document.querySelector('.form-result p span:last-child')).whiteSpace"), "pre-wrap");
   // Choosing a language loads the workbench again in it; the response reads in that language and the answer stays as written.
   for (const [tag, locale] of [["zh", "zh-CN"], ["en", "en"]] as const) {
     await browser.navigate(() => browser.evaluate(`(() => { const link = document.createElement('a'); link.dataset.uiLanguage = '${tag}';
       link.href = '/locale?lang=${tag}'; document.body.append(link); link.click(); link.remove(); })()`));
     await child.waitFor(`document.documentElement.lang === '${locale}'`);
-    // The reloaded workbench reopens the form that was open, quietly and a moment later, by choosing its row (tab-workspace-plugins.ts
-    // reopenRecord); a form chosen before that lands would be swapped for it, so the reopened form is awaited first.
+    // The reloaded workbench reopens the form that was open, quietly, by asking Form's frame for it once the page is ready (tab-workspace-plugins.ts
+    // reopenRecord, `open-record`); a form chosen before that lands would be swapped for it, so the reopened form is awaited first.
     await child.waitFor(opened(reopens));
     const [heading, shown] = await response();
     if (tag === "en") assert.equal(heading, english);
@@ -90,9 +92,9 @@ for (const width of [1440,390]) test(`Form ${width}px: author, preview, historic
   const saved=()=>waitFor("['已保存','已发布'].includes(document.querySelector('[data-form-editor-status]').textContent)");
   const input=async(selector:string,value:string)=>evaluate(`(()=>{const node=document.querySelector(${JSON.stringify(selector)});node.value=${JSON.stringify(value)};node.dispatchEvent(new Event('input',{bubbles:true}));})()`);
   const open=async()=>{
-    await browser.waitFor("document.querySelector('[data-plugin-id=form]')");
+    await browser.waitFor("document.querySelector('[data-work-surface-open=form]')");
     if(await browser.evaluate('document.body.dataset.desktopSurface')!=='form'){
-      await browser.click('[data-plugin-strip] [data-plugin-id=form]');
+      await browser.click('[data-plugin-strip] [data-work-surface-open=form]');
     }
     await browser.waitFor("document.body.dataset.desktopSurface === 'form'");
   };
@@ -123,11 +125,10 @@ for (const width of [1440,390]) test(`Form ${width}px: author, preview, historic
   assert.ok(await evaluate("document.querySelector('[data-question-title]').getBoundingClientRect().width >= 180"));
   assert.ok(await evaluate('document.documentElement.scrollWidth <= window.innerWidth'));
   await screenshot('editor');
-  // A rejected one-option draft must remain editable and resume saving once repaired.
+  // P1-07 (#2830): a one-option choice draft saves as it is (only publishing asks for two), and adding an option back saves again.
   const choice='[data-form-question]:nth-child(2)';
-  await click(choice+' [data-option-remove]');await idle();
-  await waitFor("document.querySelector('[data-form-editor-status]').textContent === '保存失败'");
-  assert.equal(read().forms[0]!.questions[1]!.options!.length,2);
+  await click(choice+' [data-option-remove]');await idle();await saved();
+  assert.equal(read().forms[0]!.questions[1]!.options!.length,1);
   await click(choice+' [data-option-add]');await idle();
   await input(choice+' .form-option-row:last-child [data-option-label]','是');await saved();
   assert.equal(await evaluate("document.querySelector('[data-form-note]').hidden"),true);
@@ -281,8 +282,8 @@ test('Form unavailable model keeps local question creation usable',{timeout:45_0
   const {command,sessionId,navigate,origin,projectId}=browser;
   await command('Emulation.setDeviceMetricsOverride',{width:1440,height:950,deviceScaleFactor:1,mobile:false},sessionId);
   await navigate(()=>command('Page.navigate',{url:`${origin}/projects/${projectId}/?openPlugin=form`},sessionId));
-  await browser.waitFor("document.querySelector('[data-plugin-id=form]')");
-  if(await browser.evaluate('document.body.dataset.desktopSurface')!=='form')await browser.click('[data-plugin-strip] [data-plugin-id=form]');
+  await browser.waitFor("document.querySelector('[data-work-surface-open=form]')");
+  if(await browser.evaluate('document.body.dataset.desktopSurface')!=='form')await browser.click('[data-plugin-strip] [data-work-surface-open=form]');
   await click('[data-form-new]');await waitFor("document.querySelector('[data-form=workbench]').getAttribute('aria-busy') === 'false'");
   assert.equal(await evaluate("document.querySelector('[data-form-generate-ai]').disabled"),true);
   assert.match(await evaluate<string>("document.querySelector('[data-form-ai-reason]').textContent"),/模型/);
@@ -298,8 +299,8 @@ test("BSH-01 Form reads its only fixed version after losing the committed HTTP r
   assert.ok(projectId);
   await browser.setViewport(1440, 950);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=form` }, sessionId));
-  await browser.waitFor("document.querySelector('[data-plugin-id=form]')");
-  if (await browser.evaluate("document.body.dataset.desktopSurface") !== "form") await browser.click('[data-plugin-strip] [data-plugin-id=form]');
+  await browser.waitFor("document.querySelector('[data-work-surface-open=form]')");
+  if (await browser.evaluate("document.body.dataset.desktopSurface") !== "form") await browser.click('[data-plugin-strip] [data-work-surface-open=form]');
   const idle = () => waitFor("document.querySelector('[data-form=workbench]').getAttribute('aria-busy') === 'false'");
   await click('[data-form-new]');
   await idle();
@@ -309,7 +310,7 @@ test("BSH-01 Form reads its only fixed version after losing the committed HTTP r
     finally { library.close(); }
   };
   const form = read(), artifactId = "form-" + form.id;
-  const versions = () => store.db.prepare("SELECT version FROM library_artifact_versions WHERE artifact_id=? ORDER BY version").all(artifactId).map(row => row.version);
+  const versions = () => (store.db.prepare("SELECT version, version_uuid FROM artifact_versions WHERE visibility = 'library' AND artifact_id=? ORDER BY version").all(artifactId) as Array<{ version: number; version_uuid: string }>);
   assert.deepEqual(versions(), []);
   assert.equal(form.artifact_version, 0);
 
@@ -337,12 +338,15 @@ test("BSH-01 Form reads its only fixed version after losing the committed HTTP r
   await idle();
   assert.match(await evaluate<string>("document.querySelector('[data-form-note].is-error:not([hidden])')?.textContent"), /fixed-version response lost/u);
   assert.equal(await evaluate("document.querySelector('[data-form-artifact-bar]').textContent"), "再存一个固定版本");
-  const ref = { artifact_id: artifactId, version: 1 };
-  assert.deepEqual(await evaluate("window.observedPin"), { posts: 1, committed: ref, reread: ref });
+  const stored = versions();
+  assert.deepEqual(stored.map(row => row.version), [1]);
+  const version_uuid = stored[0]!.version_uuid;
+  assert.ok(isUuid(version_uuid));
+  const line = { artifact_id: artifactId, version: 1 };
+  assert.deepEqual(await evaluate("window.observedPin"), { posts: 1, committed: { ...line, version_uuid }, reread: line });
   const fixed = read();
   assert.equal(fixed.artifact_id, artifactId);
   assert.equal(fixed.artifact_version, 1);
   assert.equal(fixed.version, form.version + 1);
   assert.equal(fixed.publication_pending, undefined);
-  assert.deepEqual(versions(), [1]);
 });

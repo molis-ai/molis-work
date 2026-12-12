@@ -57,14 +57,14 @@ export const BUTTON_STYLES = `
     width: var(--control-h);
     min-width: var(--control-h);
     padding: 0;
-    &.mw-btn--sm { width: 28px; min-width: 28px; min-height: 28px; }
+    &.mw-btn--sm { width: 28px; min-width: 28px; }
   }
   .mw-btn--primary {
     border-color: var(--action);
     background: var(--action);
     color: var(--action-ink);
     box-shadow: var(--lift-1), inset 0 1px 0 color-mix(in srgb, #fff 18%, transparent);
-    &:hover:not(:disabled), &[aria-pressed="true"]:not(:disabled) {
+    &:is(:hover, [aria-pressed="true"]):not(:disabled) {
       background: var(--action-hover);
       border-color: var(--action-hover);
       box-shadow: var(--lift-1), inset 0 1px 0 color-mix(in srgb, #fff 20%, transparent);
@@ -117,8 +117,6 @@ export const BUTTON_STYLES = `
     border: 0;
     background: transparent;
     color: var(--accent);
-    font-weight: var(--weight-control);
-    box-shadow: none;
     &:hover:not(:disabled) {
       color: var(--accent-strong);
       text-decoration: underline;
@@ -126,7 +124,7 @@ export const BUTTON_STYLES = `
       background: transparent;
     }
     &:active:not(:disabled) { color: var(--accent-strong); }
-    &:focus-visible { box-shadow: none; outline: var(--focus-stroke); outline-offset: 2px; }
+    &:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
   }
   @keyframes mw-loading-out { from { opacity: 1; visibility: visible; } to { opacity: 0; visibility: hidden; } }
 

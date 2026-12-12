@@ -10,6 +10,7 @@ import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { storageOwnerProcesses, storageOwnerResources } from "./fixtures/home-storage-owner.js";
 import { currentMemoryOptions } from "./fixtures/current-memory.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const app = { appId: "io.molis.work", appVersion: "0.0.0" };
 const noModel = async (): Promise<never> => { throw new Error("Cleanup tests must not call a model"); };
@@ -22,7 +23,7 @@ test("MEM-40-I2: a failed native close retains the same Node resource and actual
   const owner = f.resources.acquire(f.root), peer = await f.peers.start(f.root);
   const caller = { actor_id: "indexed-cleanup-person", project_id: null, consumer: "ui", current_scene: "coding", purpose: "management" as const, person: true };
   const memory = currentMemoryOptions({ appId: app.appId, scopesFor: () => [{ scope: "user", owner: caller.actor_id }] });
-  adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app, storageRoot: f.root, storageOwner: owner, modelConfiguration: noModel, memory });
+  adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app, storageRoot: f.root, storageOwner: owner, modelConfiguration: noModel, memory });
   await adapter.memory!.withCaller(caller).write({ scope: "user", owner: caller.actor_id, text: "Keep the same native connection owned",
     origin: "person", operation_id: "native-close-seed" });
   const target = join(f.root, "records.sqlite");
@@ -38,7 +39,7 @@ test("MEM-40-I2: a failed native close retains the same Node resource and actual
   try {
     const before = stored();
     const closing = adapter.close(); assert.equal(adapter.close(), closing);
-    await assert.rejects(closing);
+    await assert.rejects(closing, { name: "AggregateError" });
     assert.equal(retained.size, 1); const connection = [...retained][0]!; assert.equal(connection.isOpen, true);
     assert.deepEqual(stored(), before, "a failed close leaves records.sqlite and its log byte for byte as they were");
     assert.throws(() => owner.release(), { code: "storage.owner.borrowed" });
@@ -95,8 +96,8 @@ test("RAC-105-A-11: failed initialization keeps a retryable handle, returns only
   const f = home(t, async () => { fault.state.cleanupFailures = 0; await initialization?.close(); await normal?.close(); });
   const owner = f.resources.acquire(f.root), peer = await f.peers.start(f.root);
   const inode = statSync(join(f.root, ".molis-runtime-owner.db")).ino;
-  initialization = createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app, storageRoot: f.root, storageOwner: owner, modelConfiguration: noModel,
-    subscribeMcpConnections: fault.subscribeMcpConnections, reviewQueue: fault.install(new AgentReviewQueue()) });
+  initialization = createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app, storageRoot: f.root, storageOwner: owner, modelConfiguration: noModel,
+    subscribeMcpConnections: fault.subscribeMcpConnections, reviewQueue: fault.install(new AgentReviewQueue({ permissions: testPermissionService() })) });
   await assert.rejects(initialization, fault.initialError);
   assert.equal(fault.state.subscriptions, 1);
   assert.equal(fault.state.unsubscribes, 1);
@@ -109,7 +110,7 @@ test("RAC-105-A-11: failed initialization keeps a retryable handle, returns only
   assert.equal(fault.state.unsubscribes, 2, "the failed real MCP unsubscribe was retried");
   assert.equal(fault.state.detached, 1, "completed cleanup was not repeated");
   assert.deepEqual(await peer.request("acquire"), { code: "storage.owner.busy" }, "returning the borrow leaves its parent live");
-  normal = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app, storageRoot: f.root, storageOwner: owner, modelConfiguration: noModel });
+  normal = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app, storageRoot: f.root, storageOwner: owner, modelConfiguration: noModel });
   await normal.close(); owner.release();
   const acquired = await peer.request("acquire");
   assert.equal(acquired.state, "held"); assert.equal(acquired.inode, inode); await peer.stop();
@@ -121,20 +122,20 @@ test("RAC-105-A-11: repeated initialization cleanup failure retains an independe
   let initialization: ReturnType<typeof createPrologueNodeAdapter> | undefined, normal: Awaited<ReturnType<typeof createPrologueNodeAdapter>> | undefined;
   const f = home(t, async () => { fault.state.cleanupFailures = 0; await initialization?.close(); await normal?.close(); });
   const peer = await f.peers.start(f.root);
-  initialization = createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app, storageRoot: f.root, modelConfiguration: noModel,
-    subscribeMcpConnections: fault.subscribeMcpConnections, reviewQueue: fault.install(new AgentReviewQueue()) });
+  initialization = createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app, storageRoot: f.root, modelConfiguration: noModel,
+    subscribeMcpConnections: fault.subscribeMcpConnections, reviewQueue: fault.install(new AgentReviewQueue({ permissions: testPermissionService() })) });
   await assert.rejects(initialization, fault.initialError);
   const inode = statSync(join(f.root, ".molis-runtime-owner.db")).ino;
   await assert.rejects(initialization.close(), error => error instanceof AggregateError && error.errors[0] === fault.cleanupFailure);
   assert.equal(fault.state.unsubscribes, 2); assert.equal(fault.state.detached, 1);
   assert.throws(() => acquireStorageOwner(f.root), { code: "storage.owner.busy" });
   assert.deepEqual(await peer.request("acquire"), { code: "storage.owner.busy" });
-  await assert.rejects(createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app, storageRoot: f.root, modelConfiguration: noModel }), { code: "agent.storage_busy" });
+  await assert.rejects(createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app, storageRoot: f.root, modelConfiguration: noModel }), { code: "agent.storage_busy" });
   const recovered = initialization.close(); assert.equal(initialization.close(), recovered); await recovered;
   assert.equal(fault.state.unsubscribes, 3); assert.equal(fault.state.detached, 1);
   const acquired = await peer.request("acquire");
   assert.equal(acquired.state, "held"); assert.equal(acquired.inode, inode); await peer.stop();
-  normal = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app, storageRoot: f.root, modelConfiguration: noModel });
+  normal = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app, storageRoot: f.root, modelConfiguration: noModel });
   await normal.close(); const next = f.resources.acquire(f.root); next.release();
 });
 
@@ -144,7 +145,7 @@ test("RAC-105-A-11: normal close retry does not repeat a successful MCP unsubscr
   const f = home(t, async () => { PrologueAgentAdapter.prototype.close = original; await adapter?.close(); });
   PrologueAgentAdapter.prototype.close = async function () { await original.call(this); if (++attempts === 1) throw failure; };
   const owner = f.resources.acquire(f.root), peer = await f.peers.start(f.root);
-  adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app, storageRoot: f.root, storageOwner: owner, modelConfiguration: noModel,
+  adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app, storageRoot: f.root, storageOwner: owner, modelConfiguration: noModel,
     subscribeMcpConnections: () => () => { unsubscribes++; } });
   await assert.rejects(adapter.close(), error => error === failure);
   assert.equal(unsubscribes, 1);

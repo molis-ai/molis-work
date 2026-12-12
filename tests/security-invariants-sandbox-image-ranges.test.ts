@@ -34,6 +34,7 @@ async function rig(t: test.TestContext, sizes: readonly number[]) {
   let active = true, pause: Promise<void> | undefined, reached: (() => void) | undefined;
   const generated: string[] = [], delivered: unknown[] = [];
   const port: PluginImageGenerationPort = {
+    templates: () => [],
     connections: () => [],
     inspect: () => ({ ...binding, available: true, has_key: true }),
     bind: () => {}, unbind: () => {},
@@ -101,7 +102,7 @@ test("BL-918 B27-IMG-04 the plugin's worker ended while the provider works: the 
   const r = await rig(t, [700 * KiB]);
   const held = r.hold(), pending = r.draw();
   await held.at; r.started.unload(); held.open();
-  await assert.rejects(pending);
+  await assert.rejects(pending, { code: "extension_host.plugin_stopped" });
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(r.delivered, []);
 });

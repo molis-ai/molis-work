@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { passed, writeReport } from "../scripts/ci-linux-probe/report.mjs";
 import { failureDetail, parseCounts, statusOf, testEnvironment } from "../scripts/ci-linux-probe/run.mjs";
 import { selectTests } from "../scripts/ci-linux-probe/select.mjs";
-import { blockingJobs, blockingTestRuns, evaluateExpression, jobBlock, workflow } from "./fixtures/ci-workflow.js";
+import { blockingJobs, blockingTestRuns, jobBlock, workflow } from "./fixtures/ci-workflow.js";
 
 // specs/archive/repository-anti-corruption §4.7 (W1-11, decision #14): the Linux probe that CI runs as a non-blocking job. Each rule is
 // mutation-verified here on a scratch repository of small fake test files: a file is excluded as a browser file by its name,
@@ -37,7 +37,7 @@ let state = "";
 let out = "";
 let summaryFile = "";
 let run: { code: number | null; text: string };
-type Entry = { file: string; status: string; marks: string[]; tests?: number; pass?: number; fail?: number; skipped?: number; attempts?: number; detail?: string };
+type Entry = { file: string; status: string; marks: string[]; tests?: number; pass?: number; fail?: number; skipped?: number; attempts?: number; seconds?: number; detail?: string };
 let files: Map<string, Entry>;
 let passList: string[];
 let summary = "";
@@ -440,7 +440,7 @@ test("a report is written under a temporary name and renamed: a write that fails
   writeReport(dir, { results: one, meta });
   const previous = readFileSync(path.join(dir, "report.json"), "utf8");
   mkdirSync(path.join(dir, "report.json.tmp")); // the temporary name cannot be written, as if the disk or the process failed there
-  assert.throws(() => writeReport(dir, { results: two, meta }));
+  assert.throws(() => writeReport(dir, { results: two, meta }), { code: "EISDIR" });
   assert.equal(readFileSync(path.join(dir, "report.json"), "utf8"), previous, "the previous report is untouched");
   rmSync(path.join(dir, "report.json.tmp"), { recursive: true });
   writeReport(dir, { results: two, meta });
@@ -452,12 +452,13 @@ test("TSA-01 inventory includes every root runner input and distinguishes packag
   const repo = fileURLToPath(new URL("..", import.meta.url));
   const listing = execFileSync(process.execPath, ["scripts/test-inventory.mjs"], { cwd: repo, encoding: "utf8" });
   const rows = listing.trimEnd().split("\n").slice(1).map(line => line.split("\t"));
-  const rootFiles = rows.filter(([, entry]) => entry === "Linux Full" || entry === "macOS").map(([file]) => file);
+  const rootFiles = rows.filter(([, entry]) => entry === "Linux Full" || entry === "macOS" || entry === "Live (opt-in)").map(([file]) => file);
   assert.deepEqual(rootFiles, readdirSync(path.join(repo, "tests")).filter(file => /\.test\.(?:mjs|ts)$/.test(file)).sort().map(file => "tests/" + file));
   const routes = new Map(rows.map(([file, entry]) => [file, entry]));
   assert.equal(routes.size, rows.length);
   const character = rows.find(([file]) => file === "tests/characters-replication.test.ts");
   assert.ok(character?.[4].split(",").includes("modules/characters"));
+  assert.equal(routes.get("tests/live-product-integration.e2e.test.ts"), "Live (opt-in)");
   assert.equal(routes.get("apps/sync-worker/test.mjs"), "Worker WASM + D1/R2");
   assert.equal(routes.get("tests/npm-distribution-smoke.mjs"), "npm install");
   assert.equal(routes.get("packages/test-kit/tests/boundaries.test.mjs"), "boundary:test");

@@ -15,7 +15,7 @@ test("create dialog preserves editable Draft fields, limits and parent/dependenc
   assert.deepEqual(items, before);
   for (const name of ["goal_id", "priority", "title", "outcome", "why", "business_logic", "acceptance_criteria", "parent_goal_id", "dependency_goal_ids"]) assert.ok(html.includes('name="' + name + '"'));
   assert.match(html, /name="title" required autocomplete="off"/);
-  // T-285: an HTML maxlength counts UTF-16 units; the title is capped by characters in the client instead.
+  // Decision 91: the title box takes the whole title; nothing cuts it.
   assert.doesNotMatch(html, /name="title"[^>]*maxlength/);
   assert.match(html, /name="priority" type="number" min="0" max="100" value="50"/);
   assert.match(html, /Title &quot;&lt;safe&gt;/);
@@ -28,14 +28,15 @@ test("create dialog preserves editable Draft fields, limits and parent/dependenc
   assert.doesNotMatch(html, /name="user_confirmed"/);
 });
 
-test("empty create and recoverable trash dialogs retain independent creation and explicit reason requirements", () => {
+test("empty create and recoverable trash dialogs retain independent creation; BP goals trash reason optional", () => {
   const empty = renderer.renderCreateDialog([]);
   assert.match(empty, /作为独立目标（不设上级）/);
   assert.doesNotMatch(empty, /name="dependency_goal_ids"/);
   assert.match(empty, /data-parent-preview/);
   assert.match(empty, /data-dependency-preview/);
   const trash = renderer.renderGoalTrashDialog();
-  assert.match(trash, /name="reason" rows="3" required maxlength="4000"/);
+  assert.doesNotMatch(trash, /name="reason"[^>]*maxlength/);
+  assert.doesNotMatch(trash, /name="reason"[^>]*required/);
   assert.match(trash, /仍有未结束的活动/);
   assert.match(trash, /历史记录完整保留/);
   assert.match(trash, /data-goal-trash-error role="alert" hidden/);

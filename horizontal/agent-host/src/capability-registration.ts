@@ -1,7 +1,6 @@
 import { agentErrors } from "./errors.js";
 import { requireSynchronous, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { withAgentEffect } from "./invocation-effects.js";
-import { installationWaits } from "./run-wait.js";
 import type { AgentCallPorts } from "./capability-ports.js";
 import { registerLibraryActions } from "./library-actions.js";
 import { registerMessageActions } from "./message-actions.js";
@@ -64,7 +63,6 @@ export function registerAgentHostCapabilities<Context>(
 ): () => void {
   type Call = { source: Context; invocation: HostCapabilityInvocation };
   const denied = () => agentErrors.session_unknown("调用身份与插件或会话归属不一致");
-  const waits = installationWaits(8);
   // The Host-issued caller itself, never a copy: the Host knows its own issued callers by identity, so a round's reads as the plugin
   // (`skills:read`, specs/capability-pack §3.1) carry the very one this call was admitted with.
   const pluginFor = (call: Call): (HostPluginCaller & { readonly project_id: string }) | undefined => {
@@ -132,7 +130,7 @@ export function registerAgentHostCapabilities<Context>(
     }
     return view;
   };
-  const calls: AgentCallPorts<Call> = { ...ports, pluginFor, denied, readScopedSession, requireRun, waits };
+  const calls: AgentCallPorts<Call> = { ...ports, pluginFor, denied, readScopedSession, requireRun };
   const disposers = [
     register(agentHostCapabilities.listActions, async (context, [runtimeId]) => {
       const authority = await ports.authority(context);
@@ -156,6 +154,20 @@ export function registerAgentHostCapabilities<Context>(
       check: async (context: Call) => { await context.invocation.beforeEffect(); context.invocation.assertAuthorityCurrent(); },
       assertCurrent: (context: Call) => context.invocation.assertAuthorityCurrent(),
     }),
+    register(agentHostCapabilities.readFinishedRuns, async (context, [sessions]) => {
+      const host = ports.agentHost(context), live = new Set(host.descriptors().map(runtime => runtime.runtime_id));
+      const rows = [];
+      for (const session of sessions) {
+        if (!live.has(session.runtime_id)) continue;
+        const view = await readScopedSession(context, session);
+        for (const ref of view.runs) {
+          await context.invocation.beforeEffect(); context.invocation.assertAuthorityCurrent();
+          const run = view.latest_run?.ref.run_id === ref.run_id ? view.latest_run : await host.adapter(session.runtime_id).read(ref);
+          if (isTerminalAgentPhase(run.phase) && run.ended_at) rows.push({ ...session, run_id: ref.run_id, phase: run.phase, ended_at: run.ended_at });
+        }
+      }
+      return rows;
+    }),
     register(agentHostCapabilities.readSession, async (context, [session]) =>
       await readScopedSession(context, session)),
 
@@ -177,7 +189,6 @@ export function registerAgentHostCapabilities<Context>(
       if (!store) return;
       const control = { beforeEffect: assertIdle, assertCurrent: () => context.invocation.assertAuthorityCurrent() };
       await store.endSessionWork(owner, session.session_id, control);
-      host.reviews.permissions.releaseSession(session.session_id, owner.project_id, owner.plugin_id);
     }),
 
     register(agentHostCapabilities.readSessionStatuses, async (context, [runtimeId, sessionIds]) => {
@@ -262,7 +273,11 @@ function registerLifecycleActions<Context>(register: <Input, Output>(definition:
 const inProject = (caller: HostPluginCaller): caller is HostPluginCaller & { readonly project_id: string } => caller.project_id !== null;
 
 function invocationAuthority(authority: AgentStartAuthority, invocation: HostCapabilityInvocation, caller?: HostPluginCaller): AgentStartAuthority {
+  // A Host whose authority carries a revocation signal decides how the caller's stop reaches the round (it already follows the caller);
+  // without one, the caller's own stop ends it.
+  const revocationSignal = authority.revocationSignal ?? caller?.signal;
   return { ...authority,
+    ...(revocationSignal ? { revocationSignal } : {}),
     beforeStart: async () => { await authority.beforeStart?.(); await invocation.beforeEffect(); },
     assertBeforeStart: () => { requireSynchronous(authority.assertBeforeStart?.(), "最终授权检查必须同步完成"); invocation.assertAuthorityCurrent(); },
     assertBeforeDispatch: () => { caller?.assertActive(); requireSynchronous(authority.assertBeforeDispatch?.(), "最终授权检查必须同步完成"); },

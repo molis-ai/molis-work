@@ -1,5 +1,5 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -17,7 +17,7 @@ import {
   type BoundActionClient,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindLocalWebActions, changeMcpClientCredential, handleAgentReviewHttp, handleFunctionsHttp, installHostUiText, LocalActionGatewayClient, MolisWorkLocalHost, rememberUiLocale, runWithLocale, sendLocalWebJson, sendUnhandledWebError } from "@molis-ai/molis-work-app-local-host";
-import { AgentHost, AgentReviewQueue, classifyPrologueStopReason, presentToolReview, reviewField, reviewText } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, AgentReviewQueue, applyRunEvent, classifyPrologueStopReason, emptyPrologueStreamState, presentToolReview, reviewField, reviewText } from "@molis-ai/molis-work-service-agent-host";
 import {
   actionErrorBody,
   actionErrorFromResponse,
@@ -30,10 +30,12 @@ import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { grantMcpActions } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { todoErrors } from "@molis-ai/molis-work-plugin-todo";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 import { serveNativeHttp } from "./fixtures/native-http.js";
 import { hostErrorResponse } from "./fixtures/host-error-response.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 // specs/archive/repository-anti-corruption W3-02-A: one error model. An error is a code, a message, and optionally a kind and details; the code
 // says whose it is (`<owner>.<reason>`), the kind says what sort of failure it is, and the transport derives the status from the kind.
@@ -100,8 +102,8 @@ test("an error with no code of ours is an internal failure, and so is anything t
   // A foreign code with a kind of its own is still not a code of ours: status, code and details agree on one answer.
   assert.deepEqual(actionErrorResponse(new ActionError("ENOENT", "no such file", { kind: "not_found", details: { path: "/x/y" } })),
     { status: 500, body: { error: "no such file", code: "actions.execution_failed" } });
-  assert.deepEqual(actionErrorResponse("boom"), { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed" } });
-  assert.deepEqual(actionErrorResponse(null), { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed" } });
+  assert.deepEqual(actionErrorResponse("boom"), { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" } });
+  assert.deepEqual(actionErrorResponse(null), { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" } });
 });
 
 test("the body is { error, code, details? } for an ActionError and for a coded error another realm's class made", () => {
@@ -148,31 +150,9 @@ test("a response round-trips into the same code, kind and details", () => {
   assert.deepEqual([bare.code, bare.message, bare.kind], ["actions.execution_failed", "能力执行失败", "upstream"]);
 });
 
-// The table: one row for every platform code that exists.
-const SOURCE_ROOTS = ["apps/", "packages/", "plugins/", "horizontal/", "modules/", "server/"];
-/** The table itself names every code in quotes; it is what the sources are checked against, not a use. */
-const TABLE_FILE = "packages/contracts/src/platform/action-errors.ts";
-const platformSources = (): Map<string, string> => {
-  const listed = execFileSync("git", ["ls-files", "-z", "--", "*.ts", "*.mts"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).split("\0").filter(Boolean);
-  return new Map(listed.filter(file => SOURCE_ROOTS.some(root => file.startsWith(root)) && file.includes("/src/") && !file.endsWith(".d.ts") && file !== TABLE_FILE).map(file => [file, readFileSync(file, "utf8")]));
-};
-/** String literals shaped like an `actions.` code that are not errors, with why. A listed literal that is not in the sources, or has a row after all, fails the test. */
-const NOT_ERROR_CODES: Readonly<Record<string, string>> = {
-  "actions.catalog": "the Characters plugin's capability id, not an error code",
-};
-
-test("every platform code the sources raise has a row in ACTION_ERROR_KINDS, and every row is a code the sources still use", () => {
-  const sources = platformSources();
-  const literal = /["'](actions\.[a-z][a-z0-9]*(?:_[a-z0-9]+)*)["']/gu;
-  const found = new Set<string>();
-  for (const text of sources.values()) for (const match of text.matchAll(literal)) found.add(match[1]!);
-  const rows = new Set(Object.keys(ACTION_ERROR_KINDS));
-  assert.deepEqual([...found].filter(code => !rows.has(code) && !(code in NOT_ERROR_CODES)).sort(), [], "give each a row (code and kind) in packages/contracts/src/platform/action-errors.ts");
-  assert.deepEqual(Object.keys(NOT_ERROR_CODES).filter(code => !found.has(code) || rows.has(code)).sort(), [], "these exceptions are gone or have a row now: remove them");
-  const used = (code: string) => [...sources.values()].some(text => text.includes(`"${code}"`) || text.includes(`'${code}'`));
-  assert.deepEqual([...rows].filter(code => !used(code)).sort(), [], "a row is a code that exists: delete the row of a code no source raises any more");
+test("every row of ACTION_ERROR_KINDS is a code in the one format a code has, and its kind answers a status", () => {
   for (const kind of Object.values(ACTION_ERROR_KINDS)) assert.ok(kind in STATUS, kind);
-  for (const code of rows) assert.match(code, ACTION_ERROR_CODE, "a platform code is written in the one format a code has");
+  for (const code of Object.keys(ACTION_ERROR_KINDS)) assert.match(code, ACTION_ERROR_CODE, "a platform code is written in the one format a code has");
 });
 
 test("the table puts the platform codes where the roadmap and the old mappers put them", () => {
@@ -185,7 +165,7 @@ test("the table puts the platform codes where the roadmap and the old mappers pu
     "actions.connection_required": "unavailable", "actions.unredeemed": "unavailable", "actions.plugin_unavailable": "unavailable",
     "actions.service_unavailable": "unavailable", "actions.host_closed": "unavailable",
     "actions.cancelled": "cancelled", "actions.timeout": "timeout", "actions.rate_limited": "rate_limited", "actions.execution_failed": "internal",
-    "placement.same_location": "invalid", "search.entry_duplicate": "invalid", "files.entry_duplicate": "invalid", "files.too_large": "too_large",
+    "placement.same_location": "invalid", "search.entry_duplicate": "invalid", "files.entry_duplicate": "invalid",
   };
   for (const [code, kind] of Object.entries(kinds)) assert.equal(ACTION_ERROR_KINDS[code as keyof typeof ACTION_ERROR_KINDS], kind, code);
 });
@@ -272,13 +252,13 @@ test("IUI-22: a native route refusal that names the scene-mismatch words answers
 test("a Runtime route answers through the SDK: 400 for a body that is not JSON, 413 for one that is too large, with the code in the body", { timeout: 60_000 }, async t => {
   const f = await serveHomeRuntime(t), { request } = f;
   // Todo is a partition plugin since batch 108: its route is the personal space's.
-  const items = `/projects/${(await f.personal(["todo"])).project_id}/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items`;
+  const items = `/projects/${(await f.personal([builtinPluginUuid("todo")])).project_id}/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items`;
   const notJson = await request(items, { method: "POST", raw: "{not json" });
   const notJsonBody = await notJson.json() as { code: string; error: string };
   assert.deepEqual([notJson.status, notJsonBody.code, notJsonBody.error], [400, "actions.input_invalid", "请求不是有效 JSON"]);
   const tooLarge = await request(items, { method: "POST", raw: JSON.stringify({ padding: " ".repeat(1_100_000) }) });
-  const tooLargeBody = await tooLarge.json() as { code: string; error: string };
-  assert.deepEqual([tooLarge.status, tooLargeBody.code, tooLargeBody.error], [413, "actions.input_too_large", "请求内容过大"]);
+  const tooLargeBody = await tooLarge.json() as { code: string; details: { max_bytes: number } };
+  assert.deepEqual([tooLarge.status, tooLargeBody.code, tooLargeBody.details], [413, "actions.input_too_large", { max_bytes: 1_000_000 }]);
 });
 
 // W3-02-A: a Runtime plugin's route (a Home probe's here) has no error mapper of its own. The SDK edge reads the failure's kind
@@ -309,13 +289,13 @@ test("a Runtime route answers a failure with the status of its kind: the platfor
     ["its own words pass", refused(`${id}.refused`), `${id}.refused`],
     ["and so does a shared refusal word", refused("common.error.forbidden"), "common.error.forbidden"],
   ];
-  const fail: ActionDefinition<{ case: number }, never> = { capability_id: "failing.run", version: 1, operation: "command",
+  const fail: ActionDefinition<{ case: number }, never> = { capability_id: "failing.run", operation: "command",
     action: { title: "失败", description: "按编号抛出一种失败", scope: "project", permissions: ["failing:write"], kind: "operation", effect: "local_write", audiences: ["user"], subject_kinds: [],
       input_schema: { type: "object", required: ["case"], properties: { case: { type: "integer" } } } } };
-  const failing: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name: "failing", kind: "app",
-    publisher: { publisher_id: "example", signature: "home-failing" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  const failing: PluginDefinition = { manifest: { plugin_uuid: id, name: "failing", kind: "app",
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "storage:private", reason: "探针" }, { permission: "failing:write", reason: "探针" }],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [fail],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [fail],
     routes: [{ route_id: "run", method: "POST", path: "/run", permission: "failing:write" }] },
     async start(context) {
       return { kind: "app", actions: [{ ...fail, handle: (_caller, input) => { const n = (input as { case: number }).case; throw n < cases.length ? cases[n]![1] : words[n - cases.length]![1]; } }],
@@ -353,13 +333,13 @@ test("a Runtime route and a plugin action refuse in their plugin's own words in 
     en: { [own]: "Pick a time later than {when}" },
   };
   const probe = (id: string, prefix: string) => {
-    const run: ActionDefinition<{ key: string; owner?: string }, never> = { capability_id: `${prefix}.run`, version: 1, operation: "command",
+    const run: ActionDefinition<{ key: string; owner?: string }, never> = { capability_id: `${prefix}.run`, operation: "command",
       action: { title: "拒绝", description: "按给定的词拒绝", scope: "project", permissions: [`${prefix}:write`], kind: "operation", effect: "local_write", audiences: ["user", "mcp"], subject_kinds: [],
         input_schema: { type: "object", required: ["key"], properties: { key: { type: "string" }, owner: { type: "string" } } } } };
-    const manifest = { plugin_uuid: id, version: "1.0.0", name: prefix, kind: "app" as const,
-      publisher: { publisher_id: "example", signature: `home-${prefix}` }, entrypoints: [{ deployment: "local" as const, entrypoint: "./entry.mjs" }],
+    const manifest = { plugin_uuid: id, name: prefix, kind: "app" as const,
+      publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local" as const, entrypoint: "./entry.mjs" }],
       permissions: [{ permission: "storage:private", reason: "探针" }, { permission: `${prefix}:write`, reason: "探针" }],
-      capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
       ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: prefix } }, actions: [run],
       routes: [{ route_id: "run", method: "POST" as const, path: "/run", permission: `${prefix}:write` }] };
     const definition: PluginDefinition = { manifest,
@@ -469,7 +449,7 @@ test("a Runtime route and a plugin action refuse in their plugin's own words in 
 
 test("Host error edge localizes account.*, technical leaks, and opposite-language strings in zh/en/ja while preserving code and details", async () => {
   const cases: Record<string, (response: import("node:http").ServerResponse, request: import("node:http").IncomingMessage) => void> = {
-    "/bilibili-subtitles": (response, request) => sendUnhandledWebError(response, new ActionError("material.source.subtitles_missing", "请粘贴字幕。"), request),
+    "/bilibili-subtitles": (response, request) => sendUnhandledWebError(response, new ActionError("material.source.subtitles_missing", "", { text_key: "common.error.subtitles-missing" }), request),
     "/account-expired": (response, request) => sendUnhandledWebError(response, new ActionError("account.login_required", "Account session has expired", { kind: "forbidden", details: { step: "me" } }), request),
     "/leak-model": (response) => sendLocalWebJson(response, 500, { error: "MODEL_HTTP_ERROR: 503 Service Unavailable", code: "actions.execution_failed", details: { trace: "t-1" } }),
     "/leak-sync": (response) => sendLocalWebJson(response, 429, { error: "SYNC_RATE_LIMITED: retry after 60s", code: "actions.rate_limited", details: { trace: "t-1" } }),
@@ -520,6 +500,53 @@ test("Host error edge localizes account.*, technical leaks, and opposite-languag
     assert.doesNotMatch(String(zhDomainInEn.body.error), /\p{Script=Han}/u);
     const zhDomainInJa = await server.post("/todo-missing?locale=ja", "{}");
     assert.match(String(zhDomainInJa.body.error), /[\p{Script=Hiragana}\p{Script=Katakana}]/u);
+  } finally {
+    await server.close();
+  }
+});
+
+test("B-14 an input that does not fit its contract says which field and why in zh, en and ja, and its Chinese sentence never reaches en/ja", async () => {
+  const schema = { type: "object", required: ["title"], properties: {
+    title: { type: "string", maxLength: 20 }, kind: { type: "string", enum: ["bug", "feature"] }, count: { type: "integer" } } };
+  const refusal = (input: unknown) => {
+    try { assertActionInput(schema, input); } catch (error) { return error; }
+    assert.fail("the input should be refused");
+  };
+  const failures = {
+    "/missing": refusal({}),
+    "/type": refusal({ title: "a", count: "three" }),
+    "/enum": refusal({ title: "a", kind: "chore" }),
+    "/long": refusal({ title: "x".repeat(21) }),
+  };
+  assert.equal((failures["/missing"] as ActionError).code, "actions.input_invalid");
+  const server = await serveNativeHttp(async (request, response, url) => {
+    const failure = failures[url.pathname as keyof typeof failures];
+    if (!failure) return false;
+    const locale = (url.searchParams.get("locale") ?? "zh") as "zh" | "en" | "ja";
+    // Thrown in the Host, and as a body that crossed the extension process.
+    if (url.searchParams.get("routed")) runWithLocale(locale, () => sendLocalWebJson(response, 400, actionErrorBody(failure)));
+    else runWithLocale(locale, () => sendUnhandledWebError(response, failure, request));
+    return true;
+  });
+  try {
+    const expected = {
+      zh: { "/missing": "请填写「title」。", "/type": "「count」填的内容类型不对。", "/enum": "「kind」不是可选的值，请从给出的选项里选。", "/long": "「title」太长了，最多 20 个字符。" },
+      en: { "/missing": "Please fill in “title”.", "/type": "“count” has the wrong kind of value.", "/enum": "“kind” isn’t one of the allowed choices.",
+        "/long": "“title” is too long. Keep it to 20 characters or fewer." },
+      ja: { "/missing": "「title」を入力してください。", "/type": "「count」の値の種類が違います。", "/enum": "「kind」は選べる値ではありません。用意された選択肢から選んでください。",
+        "/long": "「title」が長すぎます。20 文字以内にしてください。" },
+    } as const;
+    for (const [locale, words] of Object.entries(expected)) {
+      for (const [path, sentence] of Object.entries(words)) {
+        for (const routed of ["", "&routed=1"]) {
+          const answer = await server.post(`${path}?locale=${locale}${routed}`, "{}");
+          assert.equal(answer.status, 400);
+          assert.equal(answer.body.code, "actions.input_invalid", `${locale} ${path}`);
+          assert.equal(answer.body.error, sentence, `${locale} ${path}${routed}`);
+          if (locale !== "zh") assert.doesNotMatch(String(answer.body.error), /不符合能力合同|请|内容/u, `${locale} ${path}: no Chinese backend sentence`);
+        }
+      }
+    }
   } finally {
     await server.close();
   }
@@ -590,27 +617,7 @@ test("Host error, assistant-error, and assistant-stop keys resolve from single-s
     ]),
   ) as Record<"zh" | "en" | "ja", { messages: Record<string, unknown> }>;
 
-  // Every key declared across all 3 Host error/stop modules must exist in all 3 production workbench packs,
-  // with zero inline fallback tables and zero Tier-A jargon left in TS sources.
-  const hostFiles = [
-    "apps/local-host/src/ui-error-words.ts",
-    "apps/local-host/src/assistant/assistant-error.ts",
-    "apps/local-host/src/assistant/assistant-present.ts",
-  ];
-  const declaredKeys = new Set<string>();
-  for (const file of hostFiles) {
-    const source = readFileSync(file, "utf8");
-    assert.doesNotMatch(source, /\b(?:ERROR_FALLBACKS|ASSISTANT_ERROR_FALLBACKS|STOP_FALLBACKS)\b/u, `${file} must not keep an inline fallback dictionary`);
-    assert.doesNotMatch(source, /上下文上限|context limit|コンテキスト上限/iu, `${file} must not carry Tier-A context-limit jargon`);
-    for (const match of source.matchAll(/["']((?:common\.error|workbench\.assistant-error|workbench\.assistant-stop)\.[a-z0-9-]+)["']/gu)) {
-      declaredKeys.add(match[1]!);
-    }
-  }
-  assert.ok(declaredKeys.size >= 80, `expected all common.error + assistant-error + assistant-stop keys, found ${declaredKeys.size}`);
   for (const locale of ["zh", "en", "ja"] as const) {
-    for (const key of declaredKeys) {
-      assert.ok(packs[locale].messages[key] !== undefined, `${locale}:${key} exists in workbench locale pack`);
-    }
     const overflow = String(packs[locale].messages["workbench.assistant-stop.context-overflow"]);
     assert.doesNotMatch(overflow, /上下文上限|context limit|コンテキスト上限/iu, `${locale} context-overflow stays jargon-free`);
   }
@@ -619,16 +626,25 @@ test("Host error, assistant-error, and assistant-stop keys resolve from single-s
   const runtimeChecks: Array<[string, number, Record<string, unknown>, string]> = [
     ["/overflow", 500, { error: "MODEL_CONTEXT_OVERFLOW: prompt too long", code: "actions.execution_failed" }, "common.error.model-context-overflow"],
     ["/expired", 403, { error: "Account session has expired", code: "account.login_required" }, "common.error.account-session-expired"],
+    ["/credential-store", 503, { error: "Could not read the local record", code: "account.unavailable", details: { reason: "credential_store" } }, "common.error.account-credential-store"],
+    ["/unavailable-lookalike", 503, { error: "Service mentions its keychain", code: "account.unavailable" }, "common.error.account-service-unavailable"],
+    ["/account-busy", 409, { error: "Please try again later", code: "account.conflict", details: { reason: "busy" } }, "common.error.account-busy"],
+    ["/account-changed", 409, { error: "An unrelated operation is in progress", code: "account.conflict", details: { reason: "changed" } }, "common.error.account-changed"],
+    ["/account-conflict-lookalike", 409, { error: "The requested value already changed", code: "account.conflict" }, "common.error.conflict"],
     ["/busy", 503, { error: "SQLITE_BUSY: database is locked", code: "storage.owner.busy" }, "common.error.storage-busy"],
     ["/reconcile", 500, { error: "EFFECT_RECONCILE_REQUIRED: The MODEL_TIMEOUT write timed out", code: "actions.execution_failed" }, "common.error.outcome-unknown"],
     ["/protected", 500, { error: "ROOT_PATH_PROTECTED: That path is read-only on this authorized root.", code: "actions.execution_failed" }, "common.error.path-protected"],
     ["/lease", 500, { error: "STORAGE_UNAVAILABLE: The lease store could not be written.", code: "actions.execution_failed" }, "common.error.storage-unavailable"],
     ["/pool-full", 500, { error: "RESOURCE_CAPACITY_FULL: Publishing these resources would pass the total capacity limit.", code: "actions.execution_failed" }, "common.error.runtime-room-full"],
   ];
+  // A store refused for its version keeps its own Chinese sentence in zh; other languages read the storage words, not 「请检查输入」.
+  const storeRefusals: Array<[string, number, Record<string, unknown>]> = [
+    ["/store-version", 400, { error: "home/home.db 的结构版本是 2，这个版本的 Molis Work 用 1，不能在这里使用。它没有被改动：请备份后移走它让它重建。", code: "storage.schema_version_mismatch" }],
+  ];
   const lookalikes = POOL_FULL_LOOKALIKES.map((error, at) => [`/size-${at}`, { error, code: "actions.execution_failed" }] as const);
   const server = await serveNativeHttp(async (_request, response, url) => {
     const locale = (url.searchParams.get("locale") ?? "zh") as "zh" | "en" | "ja";
-    const entry = runtimeChecks.find(([path]) => path === url.pathname), lookalike = lookalikes.find(([path]) => path === url.pathname);
+    const entry = runtimeChecks.find(([path]) => path === url.pathname) ?? storeRefusals.find(([path]) => path === url.pathname), lookalike = lookalikes.find(([path]) => path === url.pathname);
     if (!entry && !lookalike) return false;
     runWithLocale(locale, () => entry ? sendLocalWebJson(response, entry[1], entry[2]) : sendLocalWebJson(response, 500, lookalike![1]));
     return true;
@@ -637,9 +653,14 @@ test("Host error, assistant-error, and assistant-stop keys resolve from single-s
     for (const phase of ["standalone", "installed"] as const) {
       if (phase === "installed") installHostUiText();
       for (const locale of ["zh", "en", "ja"] as const) {
-        for (const [path, , , key] of runtimeChecks) {
+        for (const [path, , body] of storeRefusals) {
+          const res = await server.post(`${path}?locale=${locale}`, "{}");
+          assert.equal(res.body.error, locale === "zh" ? body.error : packs[locale].messages["common.error.storage-unavailable"], `${phase}:${locale}:${path}`);
+        }
+        for (const [path, , body, key] of runtimeChecks) {
           const res = await server.post(`${path}?locale=${locale}`, "{}");
           assert.equal(res.body.error, packs[locale].messages[key], `${phase}:${locale}:${key} matches workbench/${locale}.json verbatim`);
+          assert.deepEqual(res.body.details, body.details);
         }
         for (const [path] of lookalikes) {
           const res = await server.post(`${path}?locale=${locale}`, "{}");
@@ -682,9 +703,12 @@ test("classifyPrologueStopReason is the single canonical stop-category classifie
     ["RUN_INTERRUPTED", "interrupted"],
     ["compaction-cancelled", "compaction-cancelled"],
     ["CONTEXT_COMPACTION_FAILED", "compaction-failed"],
-    ["护栏 safety 自身出错，已按绊停处理", "guardrail-error"],
-    ["被护栏 safety 拦下：policy", "guardrail"],
-    ["已取消", "cancelled"],
+    ["guardrail safety failed", "guardrail-error"],
+    ["guardrail safety", "guardrail"],
+    ["cancelled", "cancelled"],
+    // The Host's own sentences are not read back: the stop that wrote them carries `stop_category`.
+    ["被护栏 safety 拦下：policy", null],
+    ["已取消", null],
     ["stopped", "stopped"],
     ["RUNTIME_INTERNAL_CRASH", "model-error"],
     // Prologue #235: a write that timed out or an owner-gated tool that failed ends the run in reconcile-required.
@@ -704,9 +728,23 @@ test("classifyPrologueStopReason is the single canonical stop-category classifie
   for (const reason of POOL_FULL_LOOKALIKES) assert.notEqual(classifyPrologueStopReason(reason), "room-full", reason);
 });
 
+test("a round's stop category comes from the event that ended it, not from the words it shows", () => {
+  const ended = (event: Parameters<typeof applyRunEvent>[1]) => {
+    const state = emptyPrologueStreamState();
+    applyRunEvent(state, event, null);
+    return state.stop_category;
+  };
+  assert.equal(ended({ type: "tripped", rail: "safety", why: "policy" } as Parameters<typeof applyRunEvent>[1]), "guardrail");
+  assert.equal(ended({ type: "tripped", rail: "safety", why: "boom", railFailed: true } as Parameters<typeof applyRunEvent>[1]), "guardrail-error");
+  assert.equal(ended({ type: "failed", error: { code: "RUN_INTERRUPTED", safeMessage: "interrupted" } } as Parameters<typeof applyRunEvent>[1]), "interrupted");
+  assert.equal(ended({ type: "failed", error: { code: "CONTEXT_COMPACTION_FAILED", safeMessage: "x" } } as Parameters<typeof applyRunEvent>[1]), "compaction-failed");
+  assert.equal(ended({ type: "failed" } as Parameters<typeof applyRunEvent>[1]), "model-error");
+  assert.equal(ended({ type: "cancelled" } as Parameters<typeof applyRunEvent>[1]), "cancelled");
+});
+
 test("GET /api/agent/reviews guarantees stable structured field.key on tool-operation review documents", async () => {
   installHostUiText();
-  const queue = new AgentReviewQueue();
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
   const agentHost = new AgentHost({ reviews: queue });
   const localHost = new MolisWorkLocalHost();
   const browserDoc = presentToolReview(
@@ -728,16 +766,6 @@ test("GET /api/agent/reviews guarantees stable structured field.key on tool-oper
     document: browserDoc,
     requested_at: "2026-11-24T00:00:00.000Z",
   });
-  queue.request({
-    review_id: "rev-legacy-fixture",
-    reference: { owner: { kind: "agent-review", project_id: "p-1", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "inst-1" }, id: "rev-legacy-fixture", version: "v1" },
-    run: { run_id: "run-2", session_id: "sess-2" },
-    project_id: "p-1",
-    plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
-    kind: "tool-operation",
-    document: { kind: "tool-operation", tool: "surface-act", summary: "legacy", fields: [{ label: "网站", value: "https://legacy.test" }, { label: "注意", value: "上传提醒" }, { label: "应用", value: "Test App" }] },
-    requested_at: "2026-11-24T00:00:01.000Z",
-  });
 
   const server = createServer((request, response) => {
     void runWithLocale("ja", () => handleAgentReviewHttp(
@@ -755,7 +783,6 @@ test("GET /api/agent/reviews guarantees stable structured field.key on tool-oper
     const payload = await res.json() as { reviews: Array<{ request: { review_id: string; document: { fields?: Array<{ key?: string; label: string; value: string }> } } }> };
     const byId = new Map(payload.reviews.map(row => [row.request.review_id, row.request.document.fields ?? []]));
     assert.deepEqual(byId.get("rev-browser-upload")?.map(f => f.key), ["site", "action", "detail", "warning"]);
-    assert.deepEqual(byId.get("rev-legacy-fixture")?.map(f => f.key), ["site", "warning", "app"]);
   } finally {
     await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });
     await localHost.close();

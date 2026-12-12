@@ -1,3 +1,4 @@
+import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { KeptImage } from "./images.js";
 import type {
   AgentMaterialChecklistItem,
@@ -9,7 +10,7 @@ import type {
   AgentMcpSourceRef as McpSourceRef,
   AgentMcpToolRef as McpToolRef,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { CodingEnvironmentReadiness } from "../../environment-state.js";
 import type { RunCard } from "../actions.js";
@@ -21,7 +22,7 @@ import type { PlanEntry } from "../shapes.js";
 import type { SubagentGroup } from "../subagents.js";
 
 /** The Host's own shapes, under the names this page uses: an exact Skill the Host checks when a round starts, and an MCP server with its tools and sources. */
-export type { McpServer, McpSourceRef, McpToolRef, SkillRef };
+export type { McpServer, McpSourceRef, McpToolRef, SkillSelection };
 
 /** The JSON the Coding routes answer, as far as the main page reads it (src/routes-*.ts write it). */
 
@@ -49,12 +50,15 @@ export interface GoalChoice {
     /** The Goal's requirements in the platform's words. */
     readonly requirements?: readonly GoalRequirementWords[];
   };
-  readonly reference: { readonly artifact_id: string; readonly version?: number };
+  readonly digest: string;
   readonly material: { readonly text: string };
 }
 
 export interface ArtifactRow {
-  readonly reference: { readonly artifact_id: string; readonly version: number };
+  readonly session_id: string;
+  readonly run_id: string;
+  readonly reference: ArtifactReference;
+  readonly version: number;
   readonly title: string;
   readonly kind: string;
   readonly saved_at: string;
@@ -92,6 +96,7 @@ export interface PendingQuestion {
   readonly html?: string;
   readonly answerable?: boolean;
   readonly parked?: boolean;
+  readonly unavailable_code?: import("@molis-ai/molis-work-contracts/services/agent-interaction").AgentPendingQuestion["unavailable_code"];
   readonly unavailable_reason?: string;
 }
 
@@ -129,9 +134,9 @@ export interface FrozenSetup {
   readonly directory?: { readonly canonical_path: string };
   readonly subagent_workspaces?: readonly { readonly directory: { readonly canonical_path: string } }[];
   /** Where the round ran, as the Host froze it: the project's output, or one of the Host's worktrees of it (by id). */
-  readonly directories?: { readonly execution: { readonly kind: "output" } | { readonly kind: "worktree"; readonly worktree_id: string } };
-  readonly skills: readonly { readonly name: string; readonly ref: { readonly version: number } }[];
-  readonly action_tools?: readonly { readonly capability_id: string; readonly version: number; readonly provider_id: string }[];
+  readonly directories?: { readonly execution: { readonly kind: "folder"; readonly workspace_id: string } | { readonly kind: "worktree"; readonly worktree_id: string } };
+  readonly skills: readonly { readonly name: string }[];
+  readonly action_tools?: readonly { readonly capability_id: string; readonly provider_id: string }[];
   readonly mcp_tools?: readonly { readonly server: string; readonly server_label?: string; readonly tool: string; readonly version: string; readonly configuration_version: number }[];
   readonly mcp_sources?: readonly { readonly server: string; readonly server_label?: string; readonly configuration_version: number }[];
   readonly character?: { readonly title: string };
@@ -139,9 +144,9 @@ export interface FrozenSetup {
   readonly text_materials: readonly {
     readonly material_id: string;
     readonly title?: string;
+    readonly subject?: { readonly kind: string; readonly id: string };
     readonly material_ref?: { readonly subject?: { readonly kind: string; readonly id: string } };
-    readonly source_artifact_id?: string;
-    readonly source_version?: number;
+    readonly source_version_uuid?: string;
     readonly read_revision?: string;
     readonly delivery?: AgentMaterialDeliveryMode;
     readonly total_chars?: number;
@@ -160,7 +165,11 @@ export interface FrozenSetup {
 
 /** A round as the session read gives it: loaded in full, or a summary of the rounds the page has not opened. */
 export interface RunView {
+  readonly submitted_result?: Record<string, unknown>;
+  readonly has_plan_proposal?: true;
   readonly ref: { readonly run_id: string };
+  /** How Coding put the round's text together, when Coding started it (rounds.ts). */
+  readonly round?: import("../../rounds.js").CodingRound;
   readonly phase: string;
   readonly stop_reason?: string;
   readonly turns: TurnView[];
@@ -222,6 +231,7 @@ export interface Checkpoint {
 
 /** A round that waits for another session before it starts. */
 export interface QueuedRound {
+  readonly wait_id: string;
   readonly note?: string;
   readonly waiting_for?: "reply" | "command" | "run";
   readonly after_title: string;
@@ -260,12 +270,12 @@ export interface SessionData extends UsageData {
   readonly configuration?: SessionConfiguration | null;
   readonly mcp_sources?: readonly McpSourceRef[];
   readonly mcp_tools?: readonly McpToolRef[];
-  readonly action_tools?: readonly { readonly capability_id: string; readonly version: number; readonly provider_id: string }[];
+  readonly action_tools?: readonly { readonly capability_id: string; readonly provider_id: string }[];
   readonly materials?: readonly unknown[];
   readonly character?: CharacterRef | null;
   readonly character_title?: string;
   readonly character_skill_ids?: readonly string[];
-  readonly skills?: readonly SkillRef[];
+  readonly skills?: readonly SkillSelection[];
   readonly question_drafts?: Readonly<Record<string, unknown>>;
   readonly draft?: string;
   readonly plan?: PlanDraft | null;
@@ -280,6 +290,8 @@ export interface SessionRecord {
   readonly execution_state?: "active" | "archived" | null;
   readonly session_id: string;
   readonly title: string;
+  /** Made to take on another session's delegation: the page draws the delegation mark beside the title. */
+  readonly delegated?: boolean;
   readonly runtime_id?: string;
   readonly goal_id?: string | null;
   readonly goal_title?: string;
@@ -301,7 +313,7 @@ export interface WorkspaceRecord {
 
 /** A Skill the method menu offers (`GET /state`, `skill-choices.ts`). */
 export interface SkillChoice {
-  readonly ref: SkillRef;
+  readonly ref: SkillSelection;
   readonly name: string;
   readonly description: string;
   readonly excerpt: string;
@@ -333,7 +345,7 @@ export interface RoundSelection {
   readonly workspace_id: string;
   /** The Host's worktree of that folder the round runs in, when the session was pointed at one. */
   readonly worktree_id?: string;
-  readonly skills: readonly SkillRef[];
+  readonly skills: readonly SkillSelection[];
   readonly action_tools?: readonly unknown[];
   readonly mcp_tools: readonly McpToolRef[];
   readonly mcp_sources: readonly McpSourceRef[];
@@ -359,13 +371,16 @@ export interface ContinuationRead {
   readonly task?: string;
   readonly intent: string;
   readonly plan_revision?: number;
+  readonly plan_version_uuid?: string;
   readonly continue_plan_of?: string;
   readonly continued_from?: { readonly session_id: string; readonly run_id: string };
+  /** What the continuation says it picks up, kept with the round it starts (rounds.ts). */
+  readonly line?: string;
 }
 
 export interface StartedRound {
   readonly cleared_input_revision?: number;
-  readonly digest?: { readonly source: string; readonly usage?: { readonly input: number; readonly output: number }; readonly problem?: string };
+  readonly digest?: { readonly source: string; readonly truncated: boolean; readonly usage?: { readonly input: number; readonly output: number }; readonly problem?: string };
 }
 
 /** The Goal's fields as the progress record shows them. */
@@ -388,7 +403,8 @@ export interface GoalRequirementWords { readonly statement: string; readonly req
 
 export interface ProgressPreview {
   readonly title: string;
-  readonly reference: { readonly artifact_id: string; readonly version: number };
+  readonly reference: ArtifactReference;
+  readonly version: number;
   readonly report_goal: { readonly goal_id: string; readonly title: string; readonly goal_event_cursor: number | string; readonly agreement_version: number };
   current?: {
     readonly goal: GoalFacts;
@@ -408,7 +424,8 @@ export interface ProgressView { readonly id: string; readonly runId: string; pre
 /** `GET …/report`: the report's text, and its saved version when there is one. */
 export interface ReportRead {
   readonly html: string;
-  readonly reference?: { readonly version: number } | null;
+  readonly reference?: ArtifactReference | null;
+  readonly version?: number;
   readonly saved_at?: string;
   readonly report: { readonly goal?: unknown; readonly goal_source_error?: unknown };
 }

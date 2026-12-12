@@ -1,15 +1,15 @@
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { AggregateReplicaContext } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
 import type { ProjectCopyOwner } from '@molis-ai/molis-work-contracts/services/placement';
-import { bindRuntimeSyncCollection } from '@molis-ai/molis-work-plugin-runtime';
+import { bindRuntimeSyncCollection } from '@molis-ai/molis-work-module-sync-replication';
 import { readStorageSpace } from '@molis-ai/molis-work-storage';
-import type { HomePluginPlatform } from './home-plugins.js';
+import type { PluginPlatform } from './plugin-platform.js';
 import { withPluginSyncAuthority, type PluginSyncCollectionIdentity } from './plugin-sync-authority.js';
 
 /** Explicit copy authority, separate from account sync opt-in. Callers obtain it from the current copy preview/confirmation. */
 export interface RuntimeProjectCopyInput {
   readonly home:string;
-  readonly platform:HomePluginPlatform;
+  readonly platform: Pick<PluginPlatform, 'supervisor' | 'runtime'>;
   readonly direction:'source'|'target';
   readonly context:AggregateReplicaContext;
 }
@@ -39,7 +39,7 @@ export async function openRuntimeProjectCopyDirectory(input:RuntimeProjectCopyIn
       const binding=await bindRuntimeSyncCollection(input.platform.supervisor,pluginId,collection.id,{authorize:check,record:id=>input.platform.runtime.get(id)},{activeOnly:input.direction==='source'});
       check();if(!binding?.copy)continue;
       if(byPlugin.has(pluginId))throw new ActionError('actions.input_invalid','同一插件的复制集合尚需统一业务入口');
-      const expected:PluginSyncCollectionIdentity={plugin_id:binding.plugin_id,publisher_id:binding.publisher_id,publisher_signature:binding.publisher_signature,collection_id:binding.collection.id,schema_version:binding.collection.schema_version};
+      const expected:PluginSyncCollectionIdentity={plugin_uuid:binding.plugin_uuid,collection_id:binding.collection.id};
       const context={...input.context,authorize:check,project:input.context.project.bind(input.context),canUploadProject:input.context.canUploadProject.bind(input.context),hasArtifact:input.context.hasArtifact.bind(input.context),...(input.context.hasReference?{hasReference:input.context.hasReference.bind(input.context)}:{})};
       const authority={home:input.home,context,assertCollection(identity:PluginSyncCollectionIdentity){
         check();if(Object.keys(expected).some(key=>Reflect.get(expected,key)!==Reflect.get(identity,key))||!binding.available())throw new ActionError('actions.forbidden','复制插件身份或安装已变化');
@@ -48,7 +48,6 @@ export async function openRuntimeProjectCopyDirectory(input:RuntimeProjectCopyIn
       const owner=invoke(()=>binding.copy!(input.direction));
       if(owner.kinds.some(kind=>!kind.startsWith(pluginId+':')))throw new ActionError('actions.forbidden','复制插件冒用了其他内容所有者');
       const guarded:ProjectCopyOwner={kinds:Object.freeze([...owner.kinds]),read:reference=>invoke(()=>owner.read(reference)),snapshot:project=>invoke(()=>owner.snapshot(project)),references:asset=>invoke(()=>owner.references(asset)),fork:(asset,identity)=>invoke(()=>owner.fork(asset,identity)),apply:asset=>invoke(()=>owner.apply(asset)),
-        ...(owner.attachments?{attachments:asset=>invoke(()=>owner.attachments!(asset))}:{}),
         ...(owner.prepare?{async prepare(asset:Parameters<NonNullable<ProjectCopyOwner['prepare']>>[0]){await invoke(()=>owner.prepare!(asset));check();}}:{})};
       owners.push({ownerId:pluginId,owner:guarded});byPlugin.add(pluginId);
     }

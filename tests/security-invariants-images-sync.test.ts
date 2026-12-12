@@ -1,3 +1,4 @@
+import { syncRefusal } from './fixtures/sync-refusal.js';
 import {imageRuntimeFixture,imageTerminal,IMAGE_PNG,imageSyncFixture} from './fixtures/images-runtime.js';
 import {compileActionSchema} from '@molis-ai/molis-work-kernel';
 import assert from 'node:assert/strict';
@@ -6,10 +7,11 @@ import { mkdtempSync, rmSync, readFileSync, mkdirSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import {createImagesSyncBindings,imagesActions,imagesManifest} from '@molis-ai/molis-work-plugin-images';
+import {createImagesPlugin,imagesActions,imagesManifest} from '@molis-ai/molis-work-plugin-images';
 import {ownerSyncFixture} from './fixtures/plugin-sync-stores.js';
-import {bindPersonalSpaceAuthority} from '@molis-ai/molis-work-app-local-host';
-import { ensureStorageSpace, personalStorageSpace, bindDatabaseSpace, retainLocalReplicaSnapshot } from '@molis-ai/molis-work-storage';
+import {bindPersonalSpaceAuthority, openPartitionPluginDatabase, partitionPluginScope} from '@molis-ai/molis-work-app-local-host';
+import { ensureStorageSpace, personalStorageSpace, bindDatabaseSpace } from '@molis-ai/molis-work-storage';
+import { retainLocalReplicaSnapshot } from '@molis-ai/molis-work-sync-journal';
 import { partitionLibraryFile } from './fixtures/plugin-home-stores.js';
 import { IMAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-images";
 
@@ -19,13 +21,14 @@ test('S-128 PCSYNC-IMG-READ-01/02 restored images are readable without a local s
  const source=await imageRuntimeFixture(t,{home:homes[0]}),target=await imageRuntimeFixture(t,{home:homes[1]});
  t.after(()=>rmSync(root,{recursive:true,force:true}));
  const left=source.client('project'),right=target.client('project'),{connection}=await source.connection();
- const {job:started}=await left.invoke(imagesActions.start,{request_id:'saved-picture',connection_id:connection.id,prompt:'A saved cat'});
+ const prompt='A saved cat  \r\n'.repeat(7_000)+'tail 🟢';
+ const {job:started}=await left.invoke(imagesActions.start,{request_id:'saved-picture',connection_id:connection.id,prompt});
  const saved=await imageTerminal(left,started.id);assert.equal(saved.status,'succeeded');assert.equal(source.calls.length,1);
  const stores=await Promise.all([source,target].map(runtime=>imageSyncFixture(runtime)));t.after(()=>stores.forEach(store=>store.close()));
- const context={spaceId:space.spaceId,authorize(){},canUploadProject:()=>true,project:()=>({title:'Pictures'}),hasArtifact:()=>false};
+ const context={spaceId:space.spaceId,authorize(){},canUploadProject:()=>true,project:()=>({title:'Pictures of  our trip\n'.repeat(15)+'Album'}),hasArtifact:()=>false};
  const [x,y]=stores.map(store=>store.replica(context)),message=x!.next()!;assert.ok(message);await stores[1]!.prepare(message.key,message.value);y!.receive({...message,revision:1});assert.deepEqual(y!.conflicts(),[]);
  assert.deepEqual((await target.client(null).invoke(imagesActions.connections,{})).connections,[]);
- const {job}=await right.invoke(imagesActions.get,{id:saved.id});assert.equal(job.connection_id,'');assert.equal(job.prompt,saved.prompt);
+ const {job}=await right.invoke(imagesActions.get,{id:saved.id});assert.equal(job.connection_id,'');assert.equal(job.prompt,prompt);
  assert.deepEqual(await right.invoke(imagesActions.list,{}),{items:[job],next_cursor:null});
  const input={id:job.id,image_id:job.images[0]!.id};assert.equal((await right.invoke(imagesActions.image,input)).base64,IMAGE_PNG);
  assert.equal((await right.invoke(imagesActions.cancel,{id:job.id})).job.status,'succeeded','cancel on saved history must not require a service or restart execution');
@@ -58,20 +61,37 @@ test('S-128 PCSYNC-01/23 image restoration refuses foreign identities, execution
   replica.receive({key,operationId:'bad:'+revision,base:0,revision:++revision,value:bad});
   assert.equal(replica.conflicts().length,1,'owner rejection retains the original event without a business write');
   assert.equal(replica.hasProjectChanges!('project'),true);assert.equal(replica.hasProjectChanges!('unrelated'),false);
-  assert.throws(()=>replica.resolve(key,'remote',revision));assert.equal(replica.counts().pending,0);
+  assert.throws(()=>replica.resolve(key,'remote',revision), { code: "images.invalid" });assert.equal(replica.counts().pending,0);
   const db=new DatabaseSync(runtime.library('project'),{readOnly:true});try{assert.equal(db.prepare('SELECT COUNT(*) AS n FROM jobs').get()!.n,0);}finally{db.close();}
  }
  replica.receive({key,operationId:'good',base:0,revision:++revision,value});replica.resolve(key,'remote',revision);assert.equal(replica.cursor(),revision);assert.equal(replica.counts().pending,0);
 });
-test('S-128 PCSYNC-12 Images refuses the old structure and a wrong version with original bytes unchanged',async t=>{
+test('S-128 PCSYNC-12 Images refuses a foreign storage space (C-11) with original bytes unchanged and opens idempotently across schema/version',async t=>{
  const currentSql=imagesManifest.databases!.partition!.schema;
- for(const [version,schema,code] of [[1,currentSql+'; DROP INDEX jobs_created;','storage.schema_structure_mismatch'],[2,currentSql,'storage.store_too_new']] as const){
-  const root=mkdtempSync(join(tmpdir(),'sync-old-schema-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
-  const home=join(root,'images'),space=personalStorageSpace('https://auth.example.test','work','alice');ensureStorageSpace(home,space);
-  // The personal space's library (batch 108: each partition keeps its own), written by hand at the old structure or a newer version.
+ // C-11: foreign-space DB is refused before any DDL or WAL mutation touches disk.
+ {
+  const root=mkdtempSync(join(tmpdir(),'sync-foreign-space-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const home=join(root,'images'),space=personalStorageSpace('https://auth.example.test','work','alice'),foreign=personalStorageSpace('https://auth.example.test','work','bob');
+  ensureStorageSpace(home,space);
+  const file=partitionLibraryFile(home,'personal', IMAGES_PLUGIN_ID);mkdirSync(dirname(file),{recursive:true,mode:0o700});
+  const db=new DatabaseSync(file);db.exec(currentSql);bindDatabaseSpace(db,foreign);db.exec('PRAGMA user_version = 1');db.close();const before=readFileSync(file);
+  assert.throws(()=>ownerSyncFixture(home,createImagesPlugin(),'personal'),/SPACE_OWNERSHIP_MISMATCH/u);
+  assert.deepEqual(readFileSync(file),before);
+ }
+ // SLIM-05 (Decision 70): same-space DB opens idempotently with CREATE TABLE/INDEX IF NOT EXISTS across user_version.
+ for(const [version,schema] of [[1,currentSql+'; DROP INDEX jobs_created;'],[2,currentSql]] as const){
+  const root=mkdtempSync(join(tmpdir(),'sync-idempotent-schema-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const home=join(root,'images'),space=personalStorageSpace('https://auth.example.test','work','alice');
   const stored=ensureStorageSpace(home,space),file=partitionLibraryFile(home,'personal', IMAGES_PLUGIN_ID);mkdirSync(dirname(file),{recursive:true,mode:0o700});
-  const db=new DatabaseSync(file);db.exec(schema);bindDatabaseSpace(db,stored);db.exec(`PRAGMA user_version = ${version}`);db.close();const before=readFileSync(file);
-  assert.throws(()=>ownerSyncFixture(home,imagesManifest,createImagesSyncBindings,'personal'),{code});assert.deepEqual(readFileSync(file),before);
+  const db=new DatabaseSync(file);db.exec(schema);bindDatabaseSpace(db,stored);db.exec(`PRAGMA user_version = ${version}`);db.close();
+  const scope=partitionPluginScope(home,'personal',IMAGES_PLUGIN_ID,IMAGES_PLUGIN_ID+'-test');
+  const opened=openPartitionPluginDatabase(scope,home,imagesManifest,()=>{},{install_id:IMAGES_PLUGIN_ID+'-test',installation_generation:'one'});
+  try{
+   const check=new DatabaseSync(file,{readOnly:true});
+   try{
+    assert.ok(check.prepare("SELECT 1 FROM sqlite_master WHERE type='index' AND name='jobs_created'").get(),'missing index recreated idempotently');
+   }finally{check.close();}
+  }finally{opened.close();}
  }
 });
 
@@ -79,7 +99,7 @@ test('S-128 PCSYNC-11 the Images owner refuses a symlinked assets directory befo
  const home=mkdtempSync(join(tmpdir(),'images-symlink-refusal'));const space=personalStorageSpace('https://auth.example.test','work','alice');ensureStorageSpace(home,space);
  const runtime=await imageRuntimeFixture(t,{home});const sync=await imageSyncFixture(runtime);t.after(()=>sync.close());const external=join(home,'external');mkdirSync(external);const secret=Buffer.from('not-an-authorized-saved-image');writeFileSync(join(external,'aa.png'),secret);const assets=runtime.assetsDirectory('project');rmSync(assets,{recursive:true,force:true});mkdirSync(dirname(assets),{recursive:true});symlinkSync(external,assets);
  const db=new DatabaseSync(runtime.library('project'));try{db.prepare("INSERT INTO jobs VALUES ('image','request','hash','','','openai-images','saved','prompt','','','succeeded',?,'','2026-10-18T00:00:00Z',NULL,NULL)").run(JSON.stringify([{id:'picture',mime_type:'image/png',byte_length:secret.length,filename:'aa.png'}]));}finally{db.close();}
- const r=sync.replica({spaceId:space.spaceId,authorize(){},canUploadProject:()=>true,project:()=>({title:'P'}),hasArtifact:()=>false});assert.throws(()=>r.next(),/不能使用链接/);assert.equal(r.counts().pending,1);assert.deepEqual(readFileSync(join(external,'aa.png')),secret);
+ const r=sync.replica({spaceId:space.spaceId,authorize(){},canUploadProject:()=>true,project:()=>({title:'P'}),hasArtifact:()=>false});assert.throws(()=>r.next(),syncRefusal('host.owner_file_unsafe'));assert.equal(r.counts().pending,1);assert.deepEqual(readFileSync(join(external,'aa.png')),secret);
 });
 
 
@@ -99,12 +119,12 @@ test('Images deletion preserves an unfrozen original and bounded GC keeps shared
  release();await assert.rejects(client.invoke(imagesActions.delete,{id:'first'}),{code:'actions.forbidden'});assert.equal((await client.invoke(imagesActions.get,{id:'first'})).job.id,'first');
 });
 
-test('Images deletion keeps a preimage past 100 MB: no byte cap of the platform, only what the runtime cannot hold refuses as storage.sync_limit',()=>{
+test('Images deletion keeps a preimage past 100 MB: no byte cap of the platform, only what the runtime cannot hold refuses as sync_journal.sync_limit',()=>{
  const rows:unknown[][]=[];
  retainLocalReplicaSnapshot({prepare:()=>({run:(...parameters:string[])=>{rows.push(parameters);}})},'images:big',{body:'x'.repeat(100_000_001)},()=>{});
  assert.equal(rows.length,1);
  for(const failure of [new RangeError('Invalid string length'),Object.assign(new Error('string or blob too big'),{code:'ERR_SQLITE_ERROR',errcode:18})]){
-  assert.throws(()=>retainLocalReplicaSnapshot({prepare:()=>({run:()=>{throw failure;}})},'images:big',{body:'x'},()=>{}),{code:'storage.sync_limit'});
+  assert.throws(()=>retainLocalReplicaSnapshot({prepare:()=>({run:()=>{throw failure;}})},'images:big',{body:'x'},()=>{}),{code:'sync_journal.sync_limit'});
  }
  const other=new Error('disk I/O error');
  assert.throws(()=>retainLocalReplicaSnapshot({prepare:()=>({run:()=>{throw other;}})},'images:big',{body:'x'},()=>{}),error=>error===other);

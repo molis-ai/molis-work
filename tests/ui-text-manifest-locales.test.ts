@@ -1,9 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { PLUGIN_LOCALE_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { actionPermissionDeclarations, defineArtifactPreviewAction } from "@molis-ai/molis-work-contracts/platform/actions";
-import { TEXT_REF_LIMITS } from "@molis-ai/molis-work-contracts/platform/ui";
 import { inspectActionDeclarations, localizeManifestActions, localizeManifestPermissions, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { DECLARATION_PLUGIN_ID, declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 
@@ -18,8 +16,8 @@ const LOCALES = { default: "zh", available: ["zh"], text_prefix: PREFIX };
 const TAG_PROBLEM = "不是语言标记（如 zh、en、zh-Hant、pt-BR，大小写和连字符照这样写）";
 
 test("AC-02 manifest localization preserves unmapped declarations, order and permission declarations", () => {
-  const original = defineArtifactPreviewAction("notes.preview", 1, "Preview", []);
-  const other = defineArtifactPreviewAction("notes.read", 1, "Read", []);
+  const original = defineArtifactPreviewAction("notes.preview", "Preview", []);
+  const other = defineArtifactPreviewAction("notes.read", "Read", []);
   const actions = localizeManifestActions([other, original], {
     "notes.preview": ["notes.catalog.preview-title", "notes.catalog.preview-description"],
   });
@@ -81,10 +79,12 @@ test("FSS-52 a missing default is named as missing", () => {
   assert.equal(manifestProblems(withLocales({ available: ["zh"] })), "缺少 ui.locales.default");
 });
 
-test("FSS-52 a field ui.locales does not have is refused rather than ignored", () => {
-  assert.equal(manifestProblems(withLocales({ ...LOCALES, fallback: "en" })), "ui.locales 只能写 default、available、text_prefix，不认识 fallback");
-  // A long key is cut, so the message stays bounded.
-  assert.equal(manifestProblems(withLocales({ ...LOCALES, ["k".repeat(500)]: 1 })), `ui.locales 只能写 default、available、text_prefix，不认识 ${"k".repeat(40)}`);
+test("FSS-52 P1-15: unknown evolution fields on ui.locales are tolerated rather than blocking plugin startup", () => {
+  assert.equal(manifestProblems(withLocales({ ...LOCALES, fallback: "en" })), "");
+  const parsed = parsePluginManifest(withLocales({ ...LOCALES, fallback: "en", ["k".repeat(500)]: 1 }));
+  assert.equal(parsed.ui.locales?.default, LOCALES.default);
+  assert.deepEqual(parsed.ui.locales?.available, LOCALES.available);
+  assert.equal(parsed.ui.locales?.text_prefix, LOCALES.text_prefix);
 });
 
 test("FSS-52 a default outside available is refused", () => {
@@ -98,12 +98,9 @@ test("FSS-52 a language listed twice is refused by name", () => {
   assert.equal(manifestProblems(withLocales({ default: "zh", available: ["zh", "en", "zh", "en", "zh"] })), "ui.locales.available 里有重复的语言：zh、en");
 });
 
-test("FSS-52 the list of languages has a limit, and going over it is one message however bad the list is", () => {
-  assert.equal(PLUGIN_LOCALE_LIMITS.available, 32);
-  const tags = Array.from({ length: 33 }, (_, index) => `a${String.fromCharCode(97 + Math.floor(index / 26))}${String.fromCharCode(97 + index % 26)}`);
-  assert.equal(manifestProblems(withLocales({ default: tags[0], available: tags.slice(0, 32) })), "");
-  assert.equal(manifestProblems(withLocales({ default: tags[0], available: tags })), "ui.locales.available 最多 32 种语言");
-  assert.equal(manifestProblems(withLocales({ default: "zh", available: ["zh", ...Array.from({ length: 5000 }, () => "BAD")] })), "ui.locales.available 最多 32 种语言");
+test("FSS-52 an owner can publish more than 32 valid locale tags", () => {
+  const tags = Array.from({ length: 40 }, (_, index) => `a${String.fromCharCode(97 + Math.floor(index / 26))}${String.fromCharCode(97 + index % 26)}`);
+  assert.equal(manifestProblems(withLocales({ default: tags[0], available: tags })), "");
 });
 
 test("FSS-52 with ui.locales, text_prefix is required and has to be able to start a key; each problem says why", () => {
@@ -112,30 +109,26 @@ test("FSS-52 with ui.locales, text_prefix is required and has to be able to star
   assert.equal(manifestProblems(raw({ default: "zh", available: ["zh"] })),
     "ui.locales.text_prefix 没写：声明了语言文件就要写键的第一段，例如 notes（键写成 notes.page.title）");
   assert.equal(manifestProblems(withLocales({ ...LOCALES, text_prefix: "common" })), "ui.locales.text_prefix 不能是 common，它留给通用词");
-  for (const text_prefix of ["", "-x", "Notes", "notes.page", "a_b", "x".repeat(300), 7]) {
+  for (const text_prefix of ["", "-x", "Notes", "notes.page", "a_b", 7]) {
     assert.match(manifestProblems(withLocales({ ...LOCALES, text_prefix })), /^ui\.locales\.text_prefix 要以小写字母或数字开头/u, JSON.stringify(text_prefix));
   }
-  for (const text_prefix of ["3d-tool", "7", "tool-3d", "commons", "a", DECLARATION_PLUGIN_ID]) {
+  for (const text_prefix of ["3d-tool", "7", "tool-3d", "commons", "a", "x".repeat(300), DECLARATION_PLUGIN_ID]) {
     assert.deepEqual(parsePluginManifest(withLocales({ ...LOCALES, text_prefix })).ui.locales, { ...LOCALES, text_prefix });
   }
   // The rule comes with `ui.locales`: a Manifest without languages writes no prefix.
   assert.equal(manifestProblems(declarationManifest()), "");
 });
 
-test("FSS-52 a platform plugin_uuid longer than a text reference's owner is refused by its own message", () => {
-  // A UUID is 36 characters; only the Host's own `system.` ids can run long.
-  const prefix = "system.";
-  const longest = prefix + "a".repeat(TEXT_REF_LIMITS.owner - prefix.length);
-  assert.equal(longest.length, 200);
-  assert.equal(parsePluginManifest(declarationManifest({ plugin_uuid: longest })).plugin_uuid, longest);
-  assert.equal(manifestProblems(declarationManifest({ plugin_uuid: `${longest}a` })), "plugin_uuid 最长 200 个字符");
+test("FSS-52 long platform text owners share the same text contract", () => {
+  const id = "system." + "a".repeat(201);
+  assert.equal(parsePluginManifest(declarationManifest({ plugin_uuid: id })).plugin_uuid, id);
 });
 
 test("FSS-35 FSS-38 a produced Artifact type may name one short word from its own declared locales", () => {
   const reference = { key: "declaration-rules.artifacts.type-title" };
-  const action = defineArtifactPreviewAction("declaration-rules.artifacts.preview", 1, "Preview", []);
+  const action = defineArtifactPreviewAction("declaration-rules.artifacts.preview", "Preview", []);
   const type = { artifact_type_id: "035522cd-33c9-4d5f-ae3e-8fc03e5baf87", schema_version: 1, title: "Original label",
-    preview: { capability_id: action.capability_id, version: action.version } };
+    preview: { capability_id: action.capability_id } };
   const withTitle = (title_text: unknown, title: unknown = type.title) =>
     ({ actions: [action], artifacts: { produces: [{ ...type, title, title_text }], consumes: [] } });
   assert.deepEqual(parsePluginManifest(withLocales(LOCALES, {}, withTitle(reference))).artifacts.produces,
@@ -160,7 +153,6 @@ test("FSS-35 FSS-38 a produced Artifact type may name one short word from its ow
 test("localized declaration TextRefs on permissions, read_groups and actions parse and refuse malformed shapes", () => {
   const query = {
     capability_id: "declaration-rules.items.list",
-    version: 1,
     operation: "query" as const,
     action: {
       title: "列出条目",
@@ -195,7 +187,7 @@ test("localized declaration TextRefs on permissions, read_groups and actions par
     { permission: "items:read", reason: "读取条目", reason_text: { key: "declaration-rules.permission.read" } },
   ]);
 
-  // Own keys require ui.locales; common.* keys and bounded single-line literals are allowed without ui.locales.
+  // Own keys require ui.locales; common.* keys and single-line literals are allowed without ui.locales.
   const rawPermission = { permission: "items:read", reason: "读取条目" };
   assert.match(manifestProblems(declarationManifest({ permissions: [permission] })), /ui\.locales/u);
   assert.match(manifestProblems(declarationManifest({ permissions: [rawPermission], actions: [query] })), /ui\.locales/u);
@@ -206,15 +198,15 @@ test("localized declaration TextRefs on permissions, read_groups and actions par
     read_groups: [{ ...readGroup, title_text: { literal: "Items" }, description_text: { literal: "Project items" } }],
   })), "");
 
-  // Reject args, fallback, owner, multiline, foreign prefix, and char-limit overflows.
+  // Reject args, fallback, owner, multiline, and foreign prefix.
   assert.match(manifestProblems(withLocales(LOCALES, {}, { permissions: [{ ...permission, reason_text: { key: "declaration-rules.p", args: [] } }] })), /不接收参数/u);
   assert.match(manifestProblems(withLocales(LOCALES, {}, { permissions: [{ ...permission, reason_text: { key: "other.p" } }] })), /本插件的键/u);
-  assert.match(manifestProblems(withLocales(LOCALES, {}, { permissions: [{ ...permission, reason_text: { literal: "a".repeat(201) } }] })), /200/u);
+  assert.equal(manifestProblems(withLocales(LOCALES, {}, { permissions: [{ ...permission, reason_text: { literal: "a".repeat(201) } }] })), "");
   assert.match(manifestProblems(withLocales(LOCALES, {}, { permissions: [{ ...permission, reason_text: { literal: "a\nb" } }] })), /一行/u);
-  assert.match(manifestProblems(withLocales(LOCALES, {}, { permissions: [rawPermission], actions: [{ ...query, action: { ...query.action, title_text: { literal: "t".repeat(81) } } }] })), /80/u);
-  assert.match(manifestProblems(withLocales(LOCALES, {}, { permissions: [rawPermission], actions: [{ ...query, action: { ...query.action, description_text: { literal: "d".repeat(401) } } }] })), /400/u);
-  assert.match(manifestProblems(withLocales(LOCALES, {}, { permissions: [rawPermission], actions: [query], read_groups: [{ ...readGroup, title_text: { literal: "g".repeat(81) } }] })), /80/u);
-  assert.match(manifestProblems(withLocales(LOCALES, {}, { permissions: [rawPermission], actions: [query], read_groups: [{ ...readGroup, description_text: { literal: "g".repeat(201) } }] })), /200/u);
+  assert.equal(manifestProblems(withLocales(LOCALES, {}, { permissions: [rawPermission], actions: [{ ...query, action: { ...query.action, title_text: { literal: "t".repeat(81) } } }] })), "");
+  assert.equal(manifestProblems(withLocales(LOCALES, {}, { permissions: [rawPermission], actions: [{ ...query, action: { ...query.action, description_text: { literal: "d".repeat(401) } } }] })), "");
+  assert.equal(manifestProblems(withLocales(LOCALES, {}, { permissions: [rawPermission], actions: [query], read_groups: [{ ...readGroup, title_text: { literal: "g".repeat(81) } }] })), "");
+  assert.equal(manifestProblems(withLocales(LOCALES, {}, { permissions: [rawPermission], actions: [query], read_groups: [{ ...readGroup, description_text: { literal: "g".repeat(201) } }] })), "");
 
   // Standalone inspectActionDeclarations also refuses malformed action title_text / description_text.
   assert.ok(inspectActionDeclarations([{ ...query, action: { ...query.action, title_text: { literal: "a\nb" } } }], undefined).some(line => line.includes("title_text")));

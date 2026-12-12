@@ -3,10 +3,22 @@ export interface PluginSyncCollection {
   readonly id: string;
   readonly title: string;
   readonly schema_version: number;
-  /** Required when the plugin declares more than one library (Home, project, or its own library in each partition). */
-  readonly database?: "home" | "project" | "partition";
   /** Required collections in this same plugin; cross-owner record refs stay in the payload. */
   readonly requires: readonly string[];
+  /** The Host reads the declared rows from a verified partition library or its installation’s private document. */
+  readonly adapter?: {
+    readonly projection: "declared" | "owner";
+    /** A remote change (including deletion) meeting an unsent edit is kept for the person's decision. */
+    readonly conflict: "keep-both";
+    /** Omitted when both the live instance and a closed member partition can serve this collection. */
+    readonly availability?: "active" | "passive";
+    readonly local_copy?: true;
+    readonly location?: { readonly surface: string; readonly project: boolean; readonly record?: number; readonly item?: true };
+  };
+  /** Fixed document in this owner's declared files. The path grants no file access. */
+  readonly owner_document?: string;
+  /** A dictionary in this installation's atomic private KV. Both names are owner catalog data. */
+  readonly private_document?: { readonly storage_key: string; readonly records: string };
   readonly tracking?: readonly SyncTrackedTable[];
   readonly sections?: import("./plugin-sync-sections.js").SyncSectionsDeclaration;
   readonly aggregates?: readonly SyncAggregateDeclaration[];
@@ -42,9 +54,7 @@ export interface PluginSyncDeclaration {
 }
 
 export interface PluginSyncIdentity {
-  readonly plugin_id: string;
-  readonly publisher_id: string;
-  readonly publisher_signature: string;
+  readonly plugin_uuid: string;
 }
 
 /** Delivered by an active installation; identity and authorization come from the Host, not the payload. */
@@ -111,15 +121,45 @@ export interface SyncAggregateDefinition {
 export type SyncAggregateDeclaration = Omit<SyncAggregateDefinition, 'validate' | 'dependencies' | 'copy'>;
 
 /** Installed-library synchronization. It exposes neither physical connections nor platform metadata. */
-export interface PluginSyncClient {
+export interface PluginSyncLibrary extends PluginSyncClient {
   sections(collectionId: string, definition: import("./plugin-sync-sections.js").SyncSectionsDefinition): PluginSyncBinding;
   collectionCopy(collectionId: string, definition: PluginSyncCollectionDefinition, direction: 'source' | 'target'): import('../services/placement.js').ProjectCopyOwner;
   collection(collectionId: string, definition: PluginSyncCollectionDefinition): import("./sync-transport.js").SyncReplicaAdapter;
-  /** Called only inside the same authorized library transaction that removes the business record. */
-  retain(collectionId: string, transaction: import('./plugin-database.js').PluginDatabaseTransaction, key: string, value: unknown): void;
   aggregate(collectionId: string, definitions: readonly SyncAggregateDefinition[]): import('./sync-transport.js').SyncReplicaAdapter;
   copy(collectionId: string, definitions: readonly SyncAggregateDefinition[], direction: 'source' | 'target'): import('../services/placement.js').ProjectCopyOwner;
 }
+
+export interface PluginSyncClient {
+  /** Retain a preimage in the same authorized transaction as the local removal. */
+  retain(collectionId: string, transaction: import('./plugin-database.js').PluginDatabaseTransaction, key: string, value: unknown): void;
+}
+
+/** Domain checks, portable business rows and derived data. The Host owns the journal, conflict handling and transport. */
+export interface PluginSyncProjection {
+  readonly document?: { authorizeKey(key: string): void; validateValue(value: unknown): void };
+  readonly records?: PluginSyncCollectionDefinition;
+  readonly aggregates?: readonly SyncAggregateDefinition[];
+  readonly sections?: import("./plugin-sync-sections.js").SyncSectionsDefinition;
+  readonly content?: import("./sync-transport.js").SyncContentCodec;
+  readonly hasReference?: PluginSyncBinding["hasReference"];
+  readonly prepareUploads?: PluginSyncBinding["prepareUploads"];
+  readonly afterApply?: () => void;
+  readonly afterRetry?: () => void;
+  /** Hold referenced owner bytes before applying them. True requests a replay from the same verified bytes after the hold. */
+  readonly holdContent?: (value: unknown) => Promise<boolean>;
+}
+
+export interface PluginSyncProjectionContext {
+  readonly projectId: string;
+  readonly spaceId: string;
+  authorize(): void;
+  readonly database?: Pick<import('./plugin-database.js').PluginDatabase, 'get'>;
+  readonly files?: import('./plugin.js').PluginHostServices['ownerFiles'];
+  readonly due?: import('./plugin.js').PluginHostServices['due'];
+  /** Only the running installation can prepare saved history. Passive projections get no activation services. */
+  readonly active?: Pick<import('./plugin.js').PluginHostServices, 'database' | 'savedHistory'>;
+}
+export type PluginSyncProjector = (collectionId: string, context: PluginSyncProjectionContext) => PluginSyncProjection;
 
 export type SyncKeyPart = { readonly column: string } | { readonly literal: string | number | null } | { readonly scope: "projectId" };
 export interface SyncTrackedTable {
@@ -150,8 +190,6 @@ export interface PluginSyncBusinessDatabase extends PluginSyncBusinessReader {
 }
 export type PluginSyncOwnerContext = import('./plugin-sync-registration.js').AggregateReplicaContext & { readonly actorId: string };
 export interface PluginSyncCollectionOwner {
-  /** The owner alone knows whether two independent creations share one logical slot. */
-  isConcurrentSingleton?(event: import('./sync-transport.js').SyncEvent): boolean;
   authorizeKey(key:string,value?:unknown):void;
   read(key: string): unknown | null;
   apply(key: string, value: unknown | null): void;
@@ -170,14 +208,10 @@ export interface PluginSyncCollectionDefinition {
   create(database: PluginSyncBusinessDatabase, context: PluginSyncOwnerContext): PluginSyncCollectionOwner;
 }
 
-export type { PortableSections, SyncSectionTable, SyncSectionDeclaration, SyncSectionDefinition, SyncSectionsDeclaration, SyncSectionsDefinition } from "./plugin-sync-sections.js";
+export type { SyncSectionTable, SyncSectionDeclaration, SyncSectionDefinition, SyncSectionsDeclaration, SyncSectionsDefinition } from "./plugin-sync-sections.js";
 
 export interface PluginSyncCollectionCopy {
   readonly kind: string;
-  /** Portable origin and payload for immutable Artifact versions this collection produced. */
-  readonly artifactVersions?: import('../services/placement.js').ProjectCopyArtifactVersionOwner;
-  /** Additional reference kinds handled by this same collection owner. */
-  readonly kinds?: readonly string[];
   keys(database: PluginSyncBusinessReader, projectId: string): readonly string[];
   key(reference: import('../services/placement.js').ProjectCopyReference): string;
   validate(asset: import('../services/placement.js').ProjectCopyAsset, context: import('./plugin-sync-registration.js').AggregateReplicaContext): void;

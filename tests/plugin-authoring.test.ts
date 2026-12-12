@@ -1,23 +1,27 @@
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { packPluginProject, validatePluginManifestFile } from "@molis-ai/molis-work-plugin-cli";
+import { createPluginProject, packPluginProject, validatePluginManifestFile } from "@molis-ai/molis-work-plugin-cli";
+import { PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { parsePluginManifest, type ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
 import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { ref } from "./fixtures/home-sandbox.js";
+import { openTestHome } from "./fixtures/test-home.js";
 
 function manifest() {
   return {
-    plugin_uuid: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", version: "1.0.0", name: "Notes", kind: "integration",
-    publisher: { publisher_id: "local-developer", signature: "local-development-identity" },
+    plugin_uuid: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", name: "Notes", kind: "integration",
+    publisher: { publisher_id: "local-developer" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "artifact:write", reason: "分享用户选择的笔记" }],
-    capabilities: { provides: [], consumes: [] },
+    capabilities: { provides: [] },
     // This plugin shares a process item. It does not publish a pinned artifact.
     artifacts: { produces: [], consumes: [] },
     process_items: { produces: [{ artifact_type_id: "example.note", schema_version: 1 }], consumes: [] },
@@ -38,13 +42,16 @@ test("RAC-2637 S-105 validating and packing an unknown Agent field succeeds and 
   const agent = { roles: [role], prompts: [{ prompt_id: role.role_id, version: 1 }] };
   const authored = { ...manifest(), kind: "app", entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }], agent };
   writeFileSync(join(directory, "index.mjs"), "export default {};");
+  mkdirSync(join(directory, "prompts"), { recursive: true });
+  writeFileSync(join(directory, "prompts/reviewer.md"), "Review each item carefully.\n");
   writeFileSync(file, JSON.stringify(authored));
   const checked: ManifestAdvisory[] = [], packed: ManifestAdvisory[] = [];
   await validatePluginManifestFile(file, notes => checked.push(...notes));
   assert.equal(checked.length, 0, "a manifest without unknown fields has no notes");
   writeFileSync(file, JSON.stringify({ ...authored, agent: { ...agent, roles: [{ ...role, grants: "all" }] } }));
   const parsed = await validatePluginManifestFile(file, notes => checked.push(...notes));
-  await packPluginProject(directory, join(directory, "bundle.json"), notes => packed.push(...notes));
+  const packedBundle = await packPluginProject(directory, join(directory, "bundle.json"), notes => packed.push(...notes));
+  assert.ok(packedBundle.payload.files.some(entry => entry.path === "prompts/reviewer.md"), "CLI pack includes declared prompts/<id>.md");
   assert.equal(parsed.agent?.roles[0]?.role_id, role.role_id);
   assert.deepEqual(checked.map(note => note.file), ["manifest.json"]);
   const [warning] = checked;
@@ -54,7 +61,7 @@ test("RAC-2637 S-105 validating and packing an unknown Agent field succeeds and 
   assert.deepEqual(packed, checked);
   // The terminal shows the same note: the command still succeeds and names where it points.
   const cli = fileURLToPath(new URL("../tooling/plugin-cli/bin/molis-work-plugin.mjs", import.meta.url));
-  const shown = spawnSync(process.execPath, [cli, "validate", file], { cwd: directory, encoding: "utf8" });
+  const shown = spawnSync(process.execPath, [cli, "pack", directory, join(directory, "cli-bundle.json")], { cwd: directory, encoding: "utf8" });
   assert.equal(shown.status, 0, shown.stderr);
   assert.deepEqual(JSON.parse(shown.stdout).advisories, [{ code: "unknown-agent-field", file: "manifest.json", path: "agent.roles[0].grants" }]);
   for (const locale of ["zh", "en", "ja"]) {
@@ -71,7 +78,7 @@ test("SLIM-20 K1 author checks and packing report the same notes and preserve th
   try {
     const file = join(directory, "manifest.json"), out = join(directory, "bundle.json");
     const authored = { ...manifest(), entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }], actions: [{
-      capability_id: "notes.save", version: 1, operation: "command", action: { kind: "operation", effect: "local_write", scope: "project",
+      capability_id: "notes.save", operation: "command", action: { kind: "operation", effect: "local_write", scope: "project",
         title: "Save", description: "Save a note", subject_kinds: [], audiences: ["user"], permissions: [], input_schema: { type: "object" },
         invalidates: ["unlisted"] },
     }] };
@@ -97,38 +104,9 @@ test("SLIM-20 K1 author checks and packing report the same notes and preserve th
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
-test("Manifest upgrade declarations use exact older source versions with one disposition each", () => {
-  const compatible = { ...manifest(), version: "1.1.0", upgrade_compatibility: {
-    compatible_from_versions: ["1.0.0"],
-  } };
-  assert.deepEqual(parsePluginManifest(compatible), compatible);
-  const migratable = { ...manifest(), version: "2.0.0", upgrade_compatibility: {
-    compatible_from_versions: ["1.1.0"], migratable_from_versions: ["1.0.0"],
-  } };
-  assert.deepEqual(parsePluginManifest(migratable), migratable);
-  const sameVersionCompatible = { ...manifest(), upgrade_compatibility: {
-    compatible_from_versions: ["1.0.0"],
-  } };
-  assert.deepEqual(parsePluginManifest(sameVersionCompatible), sameVersionCompatible);
-  for (const upgrade_compatibility of [
-    { compatible_from_versions: ["2.0.0"] },
-    { compatible_from_versions: ["1.0"] },
-    { compatible_from_versions: ["01.0.0"] },
-    { compatible_from_versions: ["1.0.0", "1.0.0"] },
-    { compatible_from_versions: ["1.0.0"], migratable_from_versions: ["1.0.0"] },
-    { migratable_from_versions: [] },
-  ]) {
-    assert.throws(() => parsePluginManifest({ ...manifest(), version: "1.1.0", upgrade_compatibility }), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.entrypoint_missing","plugin.permission_invalid","plugin.declaration_invalid"].includes(error.code) && error.kind === "invalid"));
-  }
-  assert.throws(() => parsePluginManifest({ ...manifest(), upgrade_compatibility: {
-    migratable_from_versions: ["1.0.0"],
-  } }), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.entrypoint_missing","plugin.permission_invalid","plugin.declaration_invalid"].includes(error.code) && error.kind === "invalid"));
-  assert.throws(() => parsePluginManifest({ ...manifest(), version: "01.0.0" }), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.entrypoint_missing","plugin.permission_invalid","plugin.declaration_invalid"].includes(error.code) && error.kind === "invalid"));
-});
-
 test("wire Manifest rejects missing shapes, invalid permissions and incompatible Artifact declarations", () => {
   for (const input of [null, [], { ...manifest(), publisher: null },
-    { ...manifest(), capabilities: { provides: [false], consumes: [] } },
+    { ...manifest(), capabilities: { provides: [false] } },
     { ...manifest(), artifacts: { produces: [{ artifact_type_id: "example.note", schema_version: 0 }], consumes: [] } },
     { ...manifest(), ui: { contributions: [null] } }]) {
     assert.throws(() => parsePluginManifest(input), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.entrypoint_missing","plugin.permission_invalid","plugin.declaration_invalid"].includes(error.code) && error.kind === "invalid"));
@@ -141,29 +119,42 @@ test("wire Manifest rejects missing shapes, invalid permissions and incompatible
   ] }), (error: unknown) => (error instanceof ActionError && error.kind === "invalid") && error.code === "plugin.entrypoint_missing");
 });
 
-test("SMP-12 real Plugin CLI validates in a clean directory without executing entrypoint or modifying input", () => {
+test("SMP-12 real Plugin CLI packs and validates in a clean directory without executing entrypoint or modifying input", () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-plugin-cli-"));
   try {
     const manifestPath = join(directory, "manifest.json");
-    const bytes = JSON.stringify(manifest());
+    const validManifest = { ...manifest(), entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }] };
+    const bytes = JSON.stringify(validManifest);
     writeFileSync(manifestPath, bytes);
-    writeFileSync(join(directory, "entry.mjs"), 'import { writeFileSync } from "node:fs"; writeFileSync("executed", "bad");');
+    writeFileSync(join(directory, "index.mjs"), 'import { writeFileSync } from "node:fs"; writeFileSync("executed", "bad");');
     const cli = fileURLToPath(new URL("../tooling/plugin-cli/bin/molis-work-plugin.mjs", import.meta.url));
     const invoke = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], { cwd: directory, encoding: "utf8" });
-    const valid = invoke("validate", manifestPath);
+    const outFile = join(directory, "out.json");
+    const valid = invoke("pack", directory, outFile);
     assert.equal(valid.status, 0, valid.stderr);
-    assert.deepEqual(JSON.parse(valid.stdout), { valid: true, plugin_id: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", version: "1.0.0",
-      state_machine_notes: ["此 Manifest 未声明状态机；有状态的插件可填写 state_machines。"] });
+    assert.equal(JSON.parse(valid.stdout).packed, true);
+    assert.equal(JSON.parse(valid.stdout).plugin_id, "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9");
     assert.equal(readFileSync(manifestPath, "utf8"), bytes);
     assert.equal(existsSync(join(directory, "executed")), false);
-    writeFileSync(manifestPath, JSON.stringify({ ...manifest(), version: "1.0" }));
-    const incompatible = invoke("validate", manifestPath);
+    writeFileSync(manifestPath, JSON.stringify({ ...validManifest, extra_field: 1 }));
+    const refusedOut = join(directory, "refused.json");
+    const unknown = invoke("pack", directory, refusedOut);
+    assert.notEqual(unknown.status, 0);
+    assert.equal(existsSync(refusedOut), false);
+    const refusal = JSON.parse(unknown.stderr);
+    assert.equal(refusal.code, "plugin.manifest_invalid");
+    assert.deepEqual(refusal.details, { reason: "unknown_field", field: "extra_field" });
+    assert.match(refusal.message, /extra_field/u);
+    assert.equal(refusal.text_key, "common.plugin-manifest.unknown-top-level-field");
+    assert.deepEqual(refusal.text_args, { field: '"extra_field"' });
+    writeFileSync(manifestPath, JSON.stringify({ ...manifest(), name: " " }));
+    const incompatible = invoke("pack", directory, outFile);
     assert.equal(incompatible.status, 1);
     assert.equal(JSON.parse(incompatible.stderr).code, "plugin.manifest_invalid");
     assert.equal(incompatible.stdout, "");
     writeFileSync(manifestPath, "{invalid");
-    assert.equal(invoke("validate", manifestPath).status, 1);
-    assert.equal(invoke("install", manifestPath).status, 2, "unsupported commands cannot report a fake installation");
+    assert.equal(invoke("pack", directory, outFile).status, 1);
+    assert.equal(invoke("unknown-cmd", manifestPath).status, 2, "unsupported commands cannot report a fake installation");
     assert.equal(existsSync(join(directory, "executed")), false);
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
@@ -176,7 +167,7 @@ test("standalone Plugin CLI refuses dev and install with plugin.host_required an
     const cli = fileURLToPath(new URL("../tooling/plugin-cli/bin/molis-work-plugin.mjs", import.meta.url));
     const invoke = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], { cwd: directory, encoding: "utf8" });
     const state = join(directory, "state");
-    for (const run of [invoke("dev", directory, state, "ui:register", "--allow-unsigned-development"), invoke("dev", directory, state, "ui:register", "--allow-unsigned-development", "--locale", "en"), invoke("dev", directory, state, "ui:register", "--no-flag")]) {
+    for (const run of [invoke("dev", directory, "--state", state), invoke("dev", directory, "--state", state, "--locale", "en")]) {
       assert.equal(run.status, 1, run.stderr);
       const refusal = JSON.parse(run.stderr) as { code: string; message: string };
       assert.equal(refusal.code, "plugin.host_required");
@@ -189,8 +180,86 @@ test("standalone Plugin CLI refuses dev and install with plugin.host_required an
     assert.equal(JSON.parse(install.stderr).code, "plugin.host_required");
     const help = invoke("--help");
     assert.equal(help.status, 0);
-    assert.match(help.stdout, /^  molis-work-plugin validate /m);
+    assert.match(help.stdout, /^  molis-work-plugin pack /m);
     assert.match(help.stdout, /^  molis-work plugin dev /m);
     assert.doesNotMatch(help.stdout, /molis-work-plugin (dev|install) /);
   } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+test("create --kind app escapes --name markup, packs bundled index.mjs + prompts + skills, installs in ExtensionHost and fires onDue", { timeout: 120_000 }, async t => {
+  const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
+  const work = await mkdtemp(join(tmpdir(), "molis-authoring-app-e2e-"));
+  t.after(() => rm(work, { recursive: true, force: true }));
+
+  const projectDir = join(work, "field-tracker");
+  const created = await createPluginProject({
+    directory: projectDir,
+    name: 'Field <Tracker>  & "App"',
+    kind: "app",
+  });
+  const pluginId = created.plugin_id;
+  // 决定 91: the manifest keeps the name exactly as typed; only the locale copy below is fitted to the HTML-safe locale format (C-05).
+  const typedManifest = JSON.parse(await readFile(join(projectDir, "manifest.json"), "utf8")) as { name: string };
+  assert.equal(typedManifest.name, 'Field <Tracker>  & "App"');
+
+  const enLocale = JSON.parse(await readFile(join(projectDir, "locales/en.json"), "utf8")) as { messages: Record<string, string> };
+  const titleText = enLocale.messages[`${pluginId}.main.title`] ?? "";
+  assert.equal(titleText.includes("<"), false, `unescaped '<' in locale: ${titleText}`);
+  assert.equal(titleText.includes(">"), false, `unescaped '>' in locale: ${titleText}`);
+  assert.equal(titleText, 'Field (Tracker)  & "App"');
+
+  const bundlePath = join(work, "field-tracker.bundle.json");
+  const bundle = await packPluginProject(projectDir, bundlePath);
+  assert.equal(bundle.payload.manifest.kind, "app");
+  assert.equal("version" in bundle.payload.manifest, false, "app plugin manifest is versionless");
+  const packedFiles = new Map(bundle.payload.files.map(file => [file.path, Buffer.from(file.content_base64, "base64").toString("utf8")]));
+  assert.ok(packedFiles.has("manifest.json"));
+  assert.ok(packedFiles.has("index.mjs"));
+  assert.ok(packedFiles.has("prompts/helper.md"), "CLI pack includes prompts/helper.md");
+  assert.ok(packedFiles.has("skills/guide/SKILL.md"), "CLI pack includes skills/guide/SKILL.md");
+  const bundledIndex = packedFiles.get("index.mjs")!;
+  assert.equal(bundledIndex.includes('from "@molis-ai/molis-work-plugin-sdk"'), false, "SDK imports are bundled into self-contained index.mjs");
+  assert.equal(bundledIndex.includes('from "@molis-ai/molis-work-contracts"'), false, "contracts imports are bundled into self-contained index.mjs");
+
+  const sampleBundle = await packPluginProject(join(repoRoot, "examples/plugin-sample"), join(work, "sample.bundle.json"));
+  assert.equal(sampleBundle.payload.manifest.kind, "app");
+  assert.equal("version" in sampleBundle.payload.manifest, false);
+  const sampleIndex = Buffer.from(sampleBundle.payload.files.find(file => file.path === "index.mjs")!.content_base64, "base64").toString("utf8");
+  assert.equal(sampleIndex.includes('from "@molis-ai/molis-work-plugin-sdk"'), false);
+
+  const home = await openTestHome(t);
+  const project = await home.createProject("App E2E Space");
+  const person: ActionCallContext = {
+    actor_id: LOCAL_PERSON_ACTOR_ID,
+    project_id: project.project_id,
+    audience: "user",
+    principal: { kind: "human", entry: "workbench" },
+    permissions: [...PLUGIN_INSTALL_PERMISSIONS, "storage:private"],
+    user_action: { source: "management", conversation_ref: "e2e", message_ref: "install-app" },
+  };
+  const client = home.host.actionClient(project.reference);
+  const preview = await client.invoke(person, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
+  await client.invoke(person, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
+
+  const statusRef = { capability_id: `${pluginId}.status`, provider_id: pluginId };
+  const scheduleRef = { capability_id: `${pluginId}.reminders.schedule`, provider_id: pluginId };
+
+  const before = await client.invoke(person, statusRef, {}) as { delivered_count: number; last_entry_key: string | null };
+  assert.deepEqual(before, { delivered_count: 0, last_entry_key: null });
+
+  await client.invoke(person, scheduleRef, {
+    entry_key: "due-e2e-1",
+    due_at: new Date(Date.now() - 1000).toISOString(),
+    title: "Check field tracker",
+  });
+
+  const deadline = Date.now() + 15_000;
+  let after: { delivered_count: number; last_entry_key: string | null } = before;
+  while (Date.now() < deadline) {
+    after = await client.invoke(person, statusRef, {}) as { delivered_count: number; last_entry_key: string | null };
+    if (after.delivered_count >= 1) break;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.equal(after.delivered_count, 1, "DueTimer woke installed external app plugin in ExtensionHost and fired onDue");
+  assert.equal(after.last_entry_key, "due-e2e-1");
 });

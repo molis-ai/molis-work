@@ -1,14 +1,53 @@
+import { PERSONAL_CROSS_SPACE_CLIENT_SCRIPT } from "../settings-personal-cross-space.js";
+
 /**
- * Project operations initialize independently of the Runtime settings dialog. The project's 「输入与输出」 and the after-write
+ * Project operations initialize independently of the Runtime settings dialog. The project's 「文件夹」 and the after-write
  * checkers below them (specs/prologue-adoption §6.0p.13) are separate programs (PROJECT_DIRECTORIES_CLIENT_SCRIPT, which hands
  * WRITE_CHECKERS_CLIENT_SCRIPT its part), loaded only by the pages drawing that section; here they are bound with the rest. The Runtime
  * row on the general page (BL-372) is in view with more than one Runtime to pick, or when the picked one is gone, so it can be
  * changed or put back to the default.
  */
-export const PROJECT_SETTINGS_CLIENT_SCRIPT = `
+export const PROJECT_SETTINGS_CLIENT_SCRIPT = PERSONAL_CROSS_SPACE_CLIENT_SCRIPT + `
   (() => {
-    // A project's 「输入与输出」 is its own typed program (src/browser/project-directories.ts), loaded before this one.
+    // A project's 「文件夹」 is its own typed program (src/browser/project-directories.ts), loaded before this one.
     const bindWorkspaces = (scope) => globalThis.molisWorkBindProjectDirectories?.(scope);
+    // The workbench around these settings names the projects: the corner's list, the project menu, the project home's title. After a
+    // project is renamed, made or removed they are read from the page the server draws now and brought in line in place (no reload).
+    const followProjects = async () => {
+      if (!document.querySelector("[data-top-corner]") && !document.querySelector("[data-project-menu]")) return;
+      const address = (document.body.dataset.routePrefix || "") + "/";
+      const next = new DOMParser().parseFromString(await molisWorkRequest(address, { as: "text", headers: { Accept: "text/html" } }), "text/html");
+      const pair = (selector) => [document.querySelector(selector), next.querySelector(selector)];
+      const children = (selector) => { const [mine, theirs] = pair(selector); if (mine && theirs) mine.replaceChildren(...[...theirs.childNodes].map((node) => document.importNode(node, true))); };
+      const words = (selector) => { const [mine, theirs] = pair(selector); if (mine && theirs && mine.textContent !== theirs.textContent) mine.textContent = theirs.textContent; };
+      children("[data-top-corner] .top-corner-rows");
+      children("[data-project-menu] > summary");
+      children("[data-project-menu] nav");
+      words("[data-top-corner] .top-corner-project-name");
+      words('[data-work-surface="home"] h1');
+      const [home, theirHome] = pair('[data-work-surface="home"]');
+      if (home && theirHome) home.setAttribute("aria-label", theirHome.getAttribute("aria-label") || "");
+      // A project's pages on the corner's right: a group per project, its own rows (the current work items) kept.
+      const [right, theirRight] = pair("[data-top-corner] .top-corner-right");
+      if (right && theirRight) {
+        const groups = (root) => [...root.querySelectorAll(":scope > [data-corner-pages]")];
+        const theirs = groups(theirRight), ids = new Set(theirs.map((group) => group.dataset.cornerPages));
+        groups(right).forEach((group) => { if (!ids.has(group.dataset.cornerPages)) group.remove(); });
+        for (const group of theirs) {
+          const mine = groups(right).find((node) => node.dataset.cornerPages === group.dataset.cornerPages);
+          if (!mine) { right.append(document.importNode(group, true)); continue; }
+          const head = mine.querySelector(".top-corner-head > strong"), theirHead = group.querySelector(".top-corner-head > strong");
+          if (head && theirHead) head.textContent = theirHead.textContent;
+        }
+      }
+      if (next.body.dataset.projectTitle !== undefined) document.body.dataset.projectTitle = next.body.dataset.projectTitle;
+    };
+    // The settings page that asked is read again in place, then the names the workbench shows around it.
+    const followChange = async (node) => {
+      await globalThis.molisWorkRereadSettings?.(node);
+      // The change is saved and the page shows it; names around it that could not be read now are right when the project opens next.
+      await followProjects().catch(() => undefined);
+    };
     const bindRename = (scope) => {
       (scope || document).querySelectorAll("[data-project-rename]").forEach((form) => {
         if (form.dataset.bound === "1") return;
@@ -24,7 +63,7 @@ export const PROJECT_SETTINGS_CLIENT_SCRIPT = `
             await molisWorkRequest("/api/settings/projects/" + encodeURIComponent(form.dataset.projectRename) + "/rename", {
               body: { display_name: String(new FormData(form).get("display_name") || "").trim(), expected_display_name: form.dataset.projectObservedName }, fallback: globalThis.t.text("workbench.project-settings.could-not-rename-project"),
             });
-            location.reload();
+            await followChange(form);
           } catch (caught) {
             molisWorkRequest.show(error, caught);
             error.hidden = false;
@@ -69,7 +108,7 @@ export const PROJECT_SETTINGS_CLIENT_SCRIPT = `
         const cancel = dialog.querySelector("[data-project-delete-cancel]");
         const names = dialog.querySelector("[data-project-delete-scope] span");
         const description = dialog.querySelector(".runtime-plan-body > p[id]");
-        // The default output directory's question (A3): its two option cards are the confirmation, so the checkbox goes while it shows.
+        // The default location's question (A3): its two option cards are the confirmation, so the checkbox goes while it shows.
         const question = dialog.querySelector("[data-project-delete-output]");
         const options = [...question.querySelectorAll("[data-ix-option]")];
         const busyNotice = dialog.querySelector("[data-project-delete-busy]");
@@ -157,7 +196,7 @@ export const PROJECT_SETTINGS_CLIENT_SCRIPT = `
         });
         done.querySelector("a").addEventListener("click", (event) => {
           event.preventDefault();
-          location.assign(globalThis.molisWorkNavigationUrl(form.dataset.projectDirectoryHref));
+          location.assign(form.dataset.projectDirectoryHref);
         });
         root.querySelector("[data-project-delete-open]")?.addEventListener("click", () => {
           if (!deletionKey) {
@@ -191,7 +230,7 @@ export const PROJECT_SETTINGS_CLIENT_SCRIPT = `
             if (cleanupPending) throw new Error(globalThis.t.text("workbench.project-settings.removed-project-data-pending"));
             busyNotice.hidden = true;
             if (result.kept_output_directory) { showKept(result.kept_output_directory); return; }
-            location.assign(globalThis.molisWorkNavigationUrl(form.dataset.projectDirectoryHref));
+            location.assign(form.dataset.projectDirectoryHref);
           } catch (caught) {
             busy = false;
             cancel.disabled = false;
@@ -223,56 +262,12 @@ export const PROJECT_SETTINGS_CLIENT_SCRIPT = `
         });
       });
     };
-    const bindDemo = (scope) => {
-      const buttons = (scope || document).querySelectorAll("[data-demo-action]");
-      const disable = value => buttons.forEach(button => {button.disabled = value;});
-      buttons.forEach((button) => {
-        if (button.dataset.bound === "1") return;
-        button.dataset.bound = "1";
-        button.addEventListener("click", async () => {
-          const action = button.dataset.demoAction;
-          const error = button.closest("section, details")?.querySelector("[data-demo-error]") || document.querySelector("[data-demo-error]");
-          const toast = document.querySelector("[data-settings-toast]");
-          try {
-            if (action !== "create") {
-              const label = button.textContent.trim();
-              const confirmed = await globalThis.molisWorkPageConfirm({
-                title: label,
-                body: globalThis.t.text(action === "reset" ? "workbench.project-settings.rebuild-demo-description" : "workbench.project-settings.delete-demo-description"),
-                confirmLabel: label,
-                tone: "danger",
-              });
-              if (!confirmed) return;
-            }
-            disable(true);
-            if (error) error.hidden = true;
-            const result = await molisWorkRequest("/api/settings/demo", { body: { action, user_confirmed: true }, fallback: globalThis.t.text("workbench.project-settings.demo-action-failed") });
-            const message = result.message || globalThis.t.text("workbench.project-settings.demo-updated");
-            if (result.warning && error) {
-              error.textContent = message + ' ' + result.warning + ' ';
-              const refresh = document.createElement('a');refresh.href = location.href;refresh.textContent = globalThis.t.text("workbench.project-settings.refresh");
-              refresh.onclick = event => {event.preventDefault();location.reload();};error.append(refresh);error.hidden = false;
-              return;
-            }
-            if (toast) {
-              toast.textContent = message; toast.dataset.mwState = "done"; toast.classList.remove("is-error");
-              toast.classList.add("is-visible");
-              setTimeout(() => toast.classList.remove("is-visible"), 2600);
-            }
-            setTimeout(() => location.reload(), 450);
-          } catch (caught) {
-            if (error) { molisWorkRequest.show(error, caught); error.hidden = false; }
-            disable(false);
-          }
-        });
-      });
-    };
     globalThis.molisWorkBindProjectIdentity = (scope) => {
       bindWorkspaces(scope);
       bindRename(scope);
       bindRuntime(scope);
       bindDelete(scope);
-      bindDemo(scope);
+      globalThis.molisWorkBindPersonalCrossSpace?.(scope);
     };
     globalThis.molisWorkBindProjectIdentity(document);
     // Every project on this machine (/settings/projects): a list to pick one, its settings beside it, and 新建项目. On its
@@ -281,7 +276,8 @@ export const PROJECT_SETTINGS_CLIENT_SCRIPT = `
       const projectManager = scope.matches?.("[data-project-manager]") ? scope : scope.querySelector("[data-project-manager]");
       if (projectManager && projectManager.dataset.bound !== "1") {
         projectManager.dataset.bound = "1";
-        const ownPage = scope === document;
+        // The settings page's own document, or its content read again in place (settings-reread.ts).
+        const ownPage = scope === document || scope === document.querySelector("body.settings-page .settings-content");
         const radios = [...projectManager.querySelectorAll('input[name="project-focus"]')];
         const panes = projectManager.querySelectorAll("[data-project-pane]");
         const showPane = (value) => {
@@ -322,7 +318,7 @@ export const PROJECT_SETTINGS_CLIENT_SCRIPT = `
         error.hidden = true;
         try {
           const result = await molisWorkRequest("/api/settings/projects", { body: { display_name: String(values.get("display_name") || "").trim() }, fallback: globalThis.t.text("workbench.project-settings.could-not-create-project") });
-          location.assign(globalThis.molisWorkNavigationUrl(result.project_path));
+          location.assign(result.project_path);
         } catch (caught) {
           molisWorkRequest.show(error, caught);
           error.hidden = false;

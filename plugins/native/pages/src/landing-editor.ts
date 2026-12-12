@@ -29,7 +29,7 @@ interface PagesLandingPort {
   /** The open document as saved; null when nothing is open, this editor cannot show it, or edits are not saved yet. */
   readonly open: () => { readonly id: string; readonly version: number; readonly title: string } | null;
   /** Shows the document as it is now stored. */
-  readonly refresh: () => Promise<unknown>;
+  readonly refresh: (id: string) => Promise<unknown>;
   readonly translate: (text: string) => string;
 }
 
@@ -42,7 +42,7 @@ export function mountPagesLanding(port: PagesLandingPort): { report(): void } {
   let touched = "";
   let shown = NONE;
   const send = (detail: unknown) => port.bench.dispatchEvent(new CustomEvent("molis:surface-landing", { bubbles: true, detail }));
-  const report = () => {
+  const report = (reclaim = false) => {
     const view = port.view(), open = port.open();
     if (!view || !open) { if (shown.key) { shown = NONE; send(null); } return; }
     if (view.hasFocus()) touched = open.id;
@@ -50,17 +50,23 @@ export function mountPagesLanding(port: PagesLandingPort): { report(): void } {
     const position = !selection.empty ? "selection" : touched === open.id ? "cursor" : "end";
     const from = position === "end" ? doc.content.size : selection.from, to = position === "selection" ? selection.to : from;
     const key = [open.id, open.version, open.title, position, from, to].join(" ");
-    if (key === shown.key && doc.eq(shown.doc ?? doc)) { shown = { ...shown, doc }; return; }
+    if (!reclaim && key === shown.key && doc.eq(shown.doc ?? doc)) { shown = { ...shown, doc }; return; }
     shown = { key, doc, from, to };
     const text = position === "selection" ? doc.textBetween(from, to, "\n") : "";
     send({ pane_id: "", plugin_id: PLUGIN_ID, object: { kind: "pages_document", id: open.id, title: open.title }, position, version: open.version,
-      targets: [{ kind: "text_range", role: "paragraph", text: wholeEnds(text.slice(0, 4000)), ...(text.length > 4000 ? { truncated: true } : {}), anchor: from, head: to }],
+      targets: [{ kind: "text_range", role: "paragraph", text, anchor: from, head: to }],
       surroundings: { heading_path: headingPath(doc, from), before: wholeEnds(doc.textBetween(Math.max(0, from - AROUND), from, "\n")), after: wholeEnds(doc.textBetween(to, Math.min(doc.content.size, to + AROUND), "\n")) } });
   };
 
+  // Focusing the same caret can switch the active pane without a selection transaction.
+  port.bench.addEventListener("focusin", event => {
+    const view = port.view();
+    if (view && event.target === view.dom && view.hasFocus()) report(true);
+  });
+
   let pop: HTMLElement | null = null;
   const close = () => { pop?.remove(); pop = null; };
-  const preview = async (chosen: ContextActionChosen, view: EditorView) => {
+  const preview = async (chosen: ContextActionChosen, view: EditorView, id: string) => {
     close();
     const box = pop = document.createElement("div"), base = shown;
     box.className = "pages-pop";
@@ -92,7 +98,7 @@ export function mountPagesLanding(port: PagesLandingPort): { report(): void } {
         if (!base.doc || !view.state.doc.eq(base.doc) || !port.open()) return fail(moved);
         await chosen.run!();
         close();
-        await port.refresh();
+        await port.refresh(id);
       })().catch((error: unknown) => fail(error instanceof Error ? error.message : moved));
     };
     ok.focus();
@@ -102,7 +108,7 @@ export function mountPagesLanding(port: PagesLandingPort): { report(): void } {
     const chosen = (event as CustomEvent<ContextActionChosen>).detail, view = port.view(), open = port.open();
     if (!chosen?.landing || typeof chosen.run !== "function" || chosen.landing.plugin_id !== PLUGIN_ID || !view || !open || chosen.landing.object.id !== open.id) return;
     event.preventDefault();
-    void preview(chosen, view);
+    void preview(chosen, view, open.id);
   });
   document.addEventListener("keydown", (event) => { if (event.key === "Escape" && pop) close(); });
   let flashing = false;

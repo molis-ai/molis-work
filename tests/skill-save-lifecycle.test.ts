@@ -1,5 +1,6 @@
-// @requires-platform darwin
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import test from "node:test";
 import { SKILL_AUTHORED_PLUGIN_UUIDS, skillAuthoringActions, type SkillAuthoredSaveResult, type SkillCatalogEntry, type SkillSourceFields } from "@molis-ai/molis-work-contracts/services/skills";
 import { MolisWorkLocalHost, PluginInstallService } from "@molis-ai/molis-work-app-local-host";
@@ -8,7 +9,7 @@ import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/
 import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { homeSqlitePath, openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { mac } from "./fixtures/signed-package-host.js";
+import { sandboxTimeout } from "./fixtures/installed-package-host.js";
 import { runtimeStore } from "./fixtures/home-sandbox.js";
 
 // Saving a Skill of one's own installs the scope's package of own Skills (decision 70: saving takes effect). What goes with a save — a
@@ -30,8 +31,10 @@ type HomeRuntime = Awaited<ReturnType<typeof serveHomeRuntime>>;
  * The personal Skill pack's row in the Home's one install table. A Home-scoped Skill pack is installed once, as that row, and is part of
  * every project; the Home's plugin host has no installation of it.
  */
-const personalPack = (f: HomeRuntime) => runtimeStore(f.home, db => new SqlitePluginRuntimeRepository(db).list()
-  .find(record => record.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS.home && record.state !== "uninstalled"));
+const personalPack = (f: HomeRuntime) => existsSync(join(f.home, "home", "home.db"))
+  ? runtimeStore(f.home, db => new SqlitePluginRuntimeRepository(db).list()
+    .find(record => record.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS.home && record.state !== "uninstalled"))
+  : undefined;
 
 type CatalogRunner = Parameters<MolisWorkLocalHost["configurePersonalPlanning"]>[1];
 type CatalogRead = { after?: (value: unknown) => Promise<void> };
@@ -61,11 +64,12 @@ const isMembership = (value: unknown) => typeof value === "object" && value !== 
  * project's installed packages, which refresh that project's directory before the save settles (`finishInstalledPackage`): with the row
  * at the candidate edition, that refresh's membership read is the first (the candidate's start reads the catalog, not the membership).
  */
-function holdHomeSkillRefresh(f: HomeRuntime & { reads: CatalogRead }, version: string) {
+function holdHomeSkillRefresh(f: HomeRuntime & { reads: CatalogRead }, priorDigest?: string) {
   const entered = deferred(), release = deferred();
   let held = false;
   f.reads.after = async value => {
-    if (held || !isMembership(value) || personalPack(f)?.version !== version) return;
+    const current = personalPack(f);
+    if (held || !isMembership(value) || !current || current.package_digest === priorDigest) return;
     held = true;
     entered.resolve();
     await release.promise;
@@ -76,7 +80,7 @@ function holdHomeSkillRefresh(f: HomeRuntime & { reads: CatalogRead }, version: 
 // QEA-118: fail the real source record inside the install's commit. The result is read through the normal catalog routes, followed by
 // the same save's actual retry.
 for (const scope of ["home", "project"] as const) for (const upgrade of [false, true]) {
-  test(`QEA-118 ${scope} Skill copy ${upgrade ? "upgrade" : "creation"} keeps its prior installation when the source record fails and retries once`, { ...mac, timeout: 120_000 }, async t => {
+  test(`QEA-118 ${scope} Skill copy ${upgrade ? "upgrade" : "creation"} keeps its prior installation when the source record fails and retries once`, { ...sandboxTimeout, timeout: 120_000 }, async t => {
     const f = await serveHomeRuntime(t);
     const project = scope === "project" ? await f.project("保存事务") : undefined;
     const prefix = project ? `/projects/${project.project_id}` : "";
@@ -92,7 +96,7 @@ for (const scope of ["home", "project"] as const) for (const upgrade of [false, 
       return result.body.skills.filter(skill => skill.pack.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS[scope]);
     };
     // A system Skill to copy: its source is recorded with the save.
-    const general = (await post<{ skills: SkillCatalogEntry[] }>("skills/list", {})).body.skills.find(skill => skill.pack.trust === "host")!;
+    const general = (await post<{ skills: SkillCatalogEntry[] }>("skills/list", {})).body.skills.find(skill => !skill.pack.authored_here)!;
     const copied = await post<SkillSourceFields>("skills/sources/read", { scope, ref: general.ref });
     assert.equal(copied.status, 200, JSON.stringify(copied.body));
     const lineage = { source: copied.body.source, replacements: {} };
@@ -105,7 +109,7 @@ for (const scope of ["home", "project"] as const) for (const upgrade of [false, 
     }
     const next = { scope, ...(skillId ? { skill_id: skillId } : {}), fields: { ...fields, body: "# 这次要保存的新做法" }, lineage };
     const alter = (sql: string) => {
-      const db = openSqliteConnection(homeSqlitePath(f.home, "agent-definitions"), { fileMustExist: true });
+      const db = openSqliteConnection(homeSqlitePath(f.home, "home"), { fileMustExist: true });
       try { db.exec(sql); } finally { db.close(); }
     };
     alter(`CREATE TRIGGER qea_lineage_insert BEFORE INSERT ON skill_lineage BEGIN SELECT RAISE(ABORT, 'fixture source record refused'); END;
@@ -114,25 +118,25 @@ for (const scope of ["home", "project"] as const) for (const upgrade of [false, 
       const failed = await save(next);
       assert.equal(failed.status, 500, "the actual source record refuses the save");
       const installed = await mine();
-      t.diagnostic(JSON.stringify({ scope, upgrade, response: failed.status, versions: installed.map(skill => skill.ref.version) }));
+      const bodyOf = async (skill: SkillCatalogEntry) => (await post<{ body: string }>("skills/source", { ref: skill.ref })).body.body;
+      t.diagnostic(JSON.stringify({ scope, upgrade, response: failed.status, count: installed.length }));
       assert.equal(installed.length, upgrade ? 1 : 0, "a failed save cannot leave a newly created Skill in the actual catalog");
       if (upgrade) {
-        assert.equal(installed[0]!.ref.version, 1, "a failed save keeps the original Skill version");
+        assert.equal(await bodyOf(installed[0]!), fields.body, "a failed save keeps the original Skill body");
         assert.equal(installed[0]!.excerpt, fields.body);
       }
     } finally { alter("DROP TRIGGER qea_lineage_insert; DROP TRIGGER qea_lineage_update;"); }
     const retry = await save(next);
     assert.equal(retry.status, 200, JSON.stringify(retry.body));
-    assert.equal(retry.body.skill_version, upgrade ? 2 : 1);
     const installed = await mine();
     assert.equal(installed.length, 1);
-    assert.equal(installed[0]!.ref.version, retry.body.skill_version);
+    assert.equal((await post<{ body: string }>("skills/source", { ref: installed[0]!.ref })).body.body, next.fields.body);
     assert.equal(installed[0]!.excerpt, next.fields.body);
     assert.deepEqual(installed[0]!.based_on, { source: copied.body.source }, "the retry records the copy's source once");
   });
 }
 
-for (const stage of ["new", "upgrade", "committed"] as const) test(`QEA-119 disconnect during Home Skill save at ${stage} has the effect of its actual commit boundary`, { ...mac, timeout: 120_000 }, async t => {
+for (const stage of ["new", "upgrade", "committed"] as const) test(`QEA-119 disconnect during Home Skill save at ${stage} has the effect of its actual commit boundary`, { ...sandboxTimeout, timeout: 120_000 }, async t => {
   const f = await serveReadHome(t), project = await f.project("保存断连"), post = api(f);
   const controller = new AbortController();
   const save = (body: string, skillId?: string, signal?: AbortSignal) => post<SkillAuthoredSaveResult>(project.project_id, "plugin-trust/skills/authored/save",
@@ -144,9 +148,10 @@ for (const stage of ["new", "upgrade", "committed"] as const) test(`QEA-119 disc
   };
   const old = stage === "upgrade" ? await save(fields.body) : undefined;
   if (old) assert.equal(old.status, 200);
+  const priorDigest = personalPack(f)?.package_digest;
   const body = "# 此次要保存的正文";
   const committed = stage === "committed";
-  const refresh = committed ? undefined : holdHomeSkillRefresh(f, old ? "2.0.0" : "1.0.0");
+  const refresh = committed ? undefined : holdHomeSkillRefresh(f, priorDigest);
   const entered = deferred(), release = deferred(), abortSeen = deferred(), settled = deferred();
   const delayReceipt = committed ? t.mock.method(PluginInstallService.prototype, "confirm", async function (this: PluginInstallService, ...args: Parameters<typeof install>) {
     const result = await install.apply(this, args);
@@ -169,7 +174,7 @@ for (const stage of ["new", "upgrade", "committed"] as const) test(`QEA-119 disc
   const cancelled = assert.rejects(pending, /fixture disconnect after start/);
   try {
     await (refresh?.entered ?? entered.promise);
-    assert.equal(personalPack(f)?.version, old ? "2.0.0" : "1.0.0", "the real installation already reached its candidate edition");
+    assert.ok(personalPack(f) && personalPack(f)!.package_digest !== priorDigest, "the real installation already reached its candidate edition");
     controller.abort(new Error("fixture disconnect after start"));
     await Promise.all([cancelled, abortSeen.promise]);
     refresh?.release();
@@ -178,15 +183,15 @@ for (const stage of ["new", "upgrade", "committed"] as const) test(`QEA-119 disc
     observe.mock.restore();
     delayReceipt?.mock.restore();
     refresh?.restore();
+    const bodyOf = async (item: SkillCatalogEntry) => (await post<{ body: string }>(project.project_id, "skills/source", { ref: item.ref })).body.body;
     const installed = await mine();
     if (committed) {
-      assert.deepEqual(installed.map(item => [item.ref.version, item.excerpt]), [[1, body]], "losing the HTTP reply does not undo the committed save");
+      assert.deepEqual(await Promise.all(installed.map(async item => [await bodyOf(item), item.excerpt])), [[body, body]], "losing the HTTP reply does not undo the committed save");
     } else {
-      assert.deepEqual(installed.map(item => [item.ref.version, item.excerpt]), old ? [[1, fields.body]] : [], "a disconnect before the commit leaves the Skill as it was");
+      assert.deepEqual(await Promise.all(installed.map(async item => [await bodyOf(item), item.excerpt])), old ? [[fields.body, fields.body]] : [], "a disconnect before the commit leaves the Skill as it was");
       const retry = await save(body, old?.body.skill_id);
       assert.equal(retry.status, 200, JSON.stringify(retry.body));
-      assert.equal(retry.body.skill_version, old ? 2 : 1);
-      assert.deepEqual((await mine()).map(item => [item.ref.version, item.excerpt]), [[old ? 2 : 1, body]]);
+      assert.deepEqual(await Promise.all((await mine()).map(async item => [await bodyOf(item), item.excerpt])), [[body, body]]);
     }
   } finally {
     controller.abort(); refresh?.release(); release.resolve();
@@ -194,7 +199,7 @@ for (const stage of ["new", "upgrade", "committed"] as const) test(`QEA-119 disc
   }
 });
 
-test("QEA-119 a real Home settings disable during a new install's final refresh is not turned into an uninstall", { ...mac, timeout: 120_000 }, async t => {
+test("QEA-119 a real Home settings disable during a new install's final refresh is not turned into an uninstall", { ...sandboxTimeout, timeout: 120_000 }, async t => {
   // A signed package, the personal Skill pack included, is switched off at a project's settings door, and that project keeps the
   // switch-off: the Home's install row is not touched, and the pack goes on running in the other projects. The saving project's own door
   // waits for the save it is running, so the nearest real path to the Home's switch-off is another project's: its switch-off lands during
@@ -202,7 +207,7 @@ test("QEA-119 a real Home settings disable during a new install's final refresh 
   // uninstall, nor undo it.
   const f = await serveReadHome(t), project = await f.project("保存期间停用"), other = await f.project("别处停用"), post = api(f);
   const pluginId = SKILL_AUTHORED_PLUGIN_UUIDS.home;
-  const refresh = holdHomeSkillRefresh(f, "1.0.0");
+  const refresh = holdHomeSkillRefresh(f);
   const pending = post<SkillAuthoredSaveResult>(project.project_id, "plugin-trust/skills/authored/save", { scope: "home", fields });
   const doorOf = (projectId: string) => `/projects/${projectId}/api/plugin-trust`;
   const listed = async (projectId: string) => {
@@ -222,7 +227,7 @@ test("QEA-119 a real Home settings disable during a new install's final refresh 
     refresh.release();
     const saved = await pending;
     assert.equal(saved.status, 200, JSON.stringify(saved.body));
-    assert.equal(saved.body.skill_version, 1);
+    assert.ok(saved.body.skill_id);
     const kept = personalPack(f);
     assert.ok(kept, "cleanup of the older attempt cannot turn a later disable into an uninstall");
     assert.equal(kept.installation_generation, disabled.installation_generation);

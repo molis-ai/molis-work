@@ -4,7 +4,7 @@
 
 把项目的风险记成自己的对象：总览按状态分组，详情里看描述、影响 × 可能性、应对、关联对象与进展，到点由 Schedule 开一轮复查。别的插件引用风险（Goal 的顾虑写 `cited_subjects`，Work Brief 读 `risk.list` 与读取器），不复制它的内容。
 
-包名：`@molis-ai/molis-work-plugin-risk`。工作区内部包，是每个项目 Plugin Runtime 的一个插件（`createRiskPlugin()`，登记上的 `project_runtime`），不在宿主里手写装配。需求见 [specs/risk-plugin/spec.md](../../../specs/risk-plugin/spec.md)，设计见 [implementation.md](../../../specs/risk-plugin/implementation.md)。
+包名：`@molis-ai/molis-work-plugin-risk`。工作区内部包，是每个项目 Plugin Runtime 的一个插件（`createRiskPlugin()`，`src/registration.ts` 里 `registration` 声明的工厂；页面入口是同文件的 `workbench` 导出），不在宿主里手写装配。需求见 [specs/risk-plugin/spec.md](../../../specs/risk-plugin/spec.md)，设计见 [implementation.md](../../../specs/risk-plugin/implementation.md)。
 
 ## 从哪里读代码
 
@@ -12,7 +12,7 @@
 
 | 文件 | 用途 |
 | --- | --- |
-| [src/plugin.ts](src/plugin.ts) | `createRiskPlugin()`：分区库 `<partition>/libraries/<plugin_uuid>.db`（`services.database`）、动作目录接到动作处理器上；同步经 `partitionSync` |
+| [src/plugin.ts](src/plugin.ts) | `createRiskPlugin()`：分区库 `<partition>/libraries/<plugin_uuid>.db`（`services.database`）、动作目录接到动作处理器上；同步由分区声明和 `syncProjection` 提供 |
 | [src/actions.ts](src/actions.ts) | 动作合同（输入类型由 schema 推出）与处理器 |
 | [src/store.ts](src/store.ts) | 三张表的读写；每次写与它的进展行在同一个事务里提交 |
 | [src/search.ts](src/search.ts) | 系统搜索来源与对象读取器 `risk.subject.read` |
@@ -28,9 +28,10 @@
 - 不变量：
   - 只读写自己分区库里的四张表（`risk_items`、`risk_links`、`risk_events`，以及同步用的 `risk_editor_versions`）；别的对象经它主人的读取器、以调用者身份读（`actions:delegate`）。
   - 本机写以最后一次保存为准，不比对 `revision`（多端冲突由同步层的冲突出口处理）；已关闭的风险改字段或关联报 `risk.closed`。
+  - `risk.status.set` 与 `risk.review.cancel` 均声明 `effect: "destructive"`（C-08）：关闭风险或取消复查都会经 `schedule.tasks.delete` 永久删除 Schedule 中对应的复查任务和对话记录，不可恢复。
   - 进展只存取值、字段名和人写的原话，不存译好的句子。
   - 失败都是 `ActionError`，码是 `risk.<原因>`（`riskErrors`）。
-- 改动后必跑：`node scripts/run-tests.mjs tests/risk-plugin.test.ts tests/schedule-one-off-tasks.test.ts`（复查委托 Schedule 的一次性对象任务）；改页面（`src/browser/`、`src/styles.ts`、`src/ui.ts`）加跑 `tests/risk-page.e2e.test.ts`（需要本机 Chrome）
+- 改动后必跑：`node scripts/run-tests.mjs tests/risk-plugin.test.ts tests/schedule-one-off-tasks.test.ts`（复查委托 Schedule 的一次性对象任务）
 - 相关手册：[skills/molis-plugin-dev/SKILL.md](../../../skills/molis-plugin-dev/SKILL.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
 
 ## 本地开发

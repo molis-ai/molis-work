@@ -1,5 +1,7 @@
+import { INSTALLED_PLUGIN_BUNDLE } from "../../installed-plugin/client-asset.js";
 import { PLATFORM_SURFACE_CLIENT_PATHS } from "@molis-ai/molis-work-ui-host/platform-client-paths";
 import { deferredSurfaceClients } from "../../plugin-workbench.js";
+import { readClientPluginDirectory, pluginFrameDeclarations } from "../../plugin-directory.js";
 import { slowSurface } from "./slow-surface.js";
 
 /**
@@ -8,8 +10,20 @@ import { slowSurface } from "./slow-surface.js";
  */
 export const DEFERRED_PLUGIN_CLIENT_FACTORY_SCRIPT = `(host) => {
   // Each failure says what went wrong (F-21); the toast carries it, and the button on the surface only offers to load it again.
-  const packs = ${JSON.stringify(deferredSurfaceClients().map(({ id, plugin_id, bundle, assets, searchRow, recordRow }) => [id, plugin_id, bundle, assets, searchRow, recordRow]))}.map(([id, plugin_id, bundle, assets, searchRow, recordRow]) => ({ id, plugin_id, bundle, assets, searchRow, recordRow }));
-  const scripts = new Map(), mounting = new WeakMap(), selections = new WeakMap();
+  // R8, C-10: this build binds only executable bundles. The live directory supplies their declarations.
+  const packs = ${JSON.stringify(deferredSurfaceClients().map(({ id, plugin_id, bundle, assets }) => ({ id, plugin_id, bundle, assets })))};
+  const readDirectory = ${readClientPluginDirectory.toString()};
+  const frameDeclarations = ${pluginFrameDeclarations.toString()};
+  const scripts = new Map(), mounting = new WeakMap(), selections = new WeakMap(), records = new WeakMap();
+  // A record asked of a framed page that is not mounted yet (\`open-record\`) is handed to its frame once the frame listens; the
+  // ask is answered \`false\` when the mount fails or the page is put away first.
+  const framed = root => Boolean(root.dataset.pluginPageSource || root.dataset.pluginProducer || packs.find(pack => pack.id === (root.dataset.pluginClient || root.dataset.workSurface))?.plugin_id);
+  const releaseRecord = (root, mounted) => {
+    const ask = records.get(root);
+    if (!ask) return;
+    records.delete(root);
+    if (!mounted || document.dispatchEvent(new CustomEvent('molis-work:open-record', { cancelable: true, detail: ask }))) ask.reply(false);
+  };
   const scope = host.scope;
   const platformScripts = ${JSON.stringify(PLATFORM_SURFACE_CLIENT_PATHS)};
   const loadPlatformClient = id => Object.hasOwn(platformScripts, id) ? load(platformScripts[id])
@@ -56,9 +70,19 @@ export const DEFERRED_PLUGIN_CLIENT_FACTORY_SCRIPT = `(host) => {
     if (!root || !root.hasAttribute('data-deferred-surface') || root.closest('[hidden], [data-surface-pool]')) return Promise.resolve();
     if (mounting.has(root)) return mounting.get(root);
     const source = root.dataset.pluginPageSource;
-    const pack = source ? { id: root.dataset.workSurface, plugin_id: root.dataset.installedPlugin, bundle: 'installed-plugin', assets: [], projection: source }
-      : packs.find(pack => pack.id === (root.dataset.pluginClient || root.dataset.workSurface));
-    if (!pack) return Promise.resolve();
+    const id = root.dataset.pluginClient || root.dataset.workSurface;
+    const installedBundle = ${JSON.stringify(INSTALLED_PLUGIN_BUNDLE)};
+    const registered = packs.find(pack => pack.id === id);
+    // R8, C-10: declarative surfaces with a Host-bound producer use the platform's frame bridge.
+    const base = source ? { id, plugin_id: root.dataset.installedPlugin, bundle: installedBundle, assets: [], projection: source }
+      : registered || (root.dataset.pluginProducer && root.dataset.pluginOwner === id
+        ? { id, plugin_id: id, bundle: installedBundle, assets: [] } : null);
+    if (!base) return Promise.resolve();
+    const dir = readDirectory(document).find(entry => entry.uuid === base.plugin_id);
+    const viewId = root.dataset.pluginView || dir?.opening_view;
+    const toolbarActions = viewId && Array.isArray(dir?.view_toolbar_actions?.[viewId]) && dir.view_toolbar_actions[viewId].length
+      ? dir.view_toolbar_actions[viewId] : undefined;
+    const pack = { ...base, ...frameDeclarations(dir), ...(toolbarActions ? { toolbarActions } : {}) };
     // A real reopen replaces this surface's previous failure, just as its retry button does.
     for (const retry of root.querySelectorAll(':scope > div > [data-ui-client-retry]')) retry.parentElement.remove();
     const template = root.querySelector(':scope > template[data-deferred-content]');
@@ -69,7 +93,7 @@ export const DEFERRED_PLUGIN_CLIENT_FACTORY_SCRIPT = `(host) => {
         if (pack.plugin_id) {
           await frameAssets(root);
           if (!root.isConnected || scope.signal.aborted) return;
-          if(root.closest('[hidden], [data-surface-pool]')){mounting.delete(root);settle(root,'idle');return;}
+          if(root.closest('[hidden], [data-surface-pool]')){mounting.delete(root);settle(root,'idle');releaseRecord(root,false);return;}
           await globalThis.molisPluginFrames.mount(root, host, pack);
         } else {
           for (const asset of pack.assets) await noted(root, load(asset));
@@ -85,7 +109,9 @@ export const DEFERRED_PLUGIN_CLIENT_FACTORY_SCRIPT = `(host) => {
           selections.delete(root);
           root.dispatchEvent(new CustomEvent('molis-work:select-item', { detail }));
         }
+        releaseRecord(root, true);
       } catch (error) {
+        releaseRecord(root, false);
         if (!root.isConnected || scope.signal.aborted) return;
         settle(root, 'failed'); mounting.delete(root);
         const notice = document.createElement('div'); notice.style.cssText = 'position:absolute;right:12px;top:12px;z-index:30';
@@ -98,11 +124,24 @@ export const DEFERRED_PLUGIN_CLIENT_FACTORY_SCRIPT = `(host) => {
   };
   // Preserve the most recent open/close intent until the actual client is listening.
   document.addEventListener('molis-work:select-item', event => {
-    const root = event.target.closest?.('[data-deferred-surface]');
+    const surface = event.target?.closest?.('[data-work-surface]');
+    const root = surface ? (surface.hasAttribute('data-deferred-surface') ? surface : null) : event.target?.closest?.('[data-deferred-surface]');
     if (!root) return;
     const detail = event.detail;
     selections.set(root, detail);
     event.stopImmediatePropagation(); void prepare(root, detail?.intent === "restore" ? "restore" : "open");
+  }, true);
+  document.addEventListener('molis-work:open-record', event => {
+    const ask = event.detail;
+    if (event.defaultPrevented || typeof ask?.surface !== 'string' || typeof ask.reply !== 'function') return;
+    const root = [...document.querySelectorAll('[data-deferred-surface]')].find(root => root.dataset.workSurface === ask.surface
+      && !root.closest('[hidden], [data-surface-pool]') && framed(root));
+    if (!root) return;
+    event.preventDefault(); event.stopImmediatePropagation();
+    // The latest ask stands, as the latest selection does.
+    records.get(root)?.reply(false);
+    records.set(root, ask);
+    void prepare(root);
   }, true);
   const visible = () => document.querySelectorAll('[data-deferred-surface]').forEach(root => {
     if (!root.closest('[hidden], [data-surface-pool]') && root.dataset.uiClientState !== 'failed') void prepare(root);

@@ -1,9 +1,15 @@
+import type { AgentRoleDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+
 /**
- * What a plan is and how an answer is read as one: the Host reads a planner's answer with it (plans.ts), the routes check a plan a person
- * edited, and the page (src/browser/plans.ts) tells a plan from any other answer with the same functions. Pure, so the page's bundle takes it.
+ * Coding's own estimate scale: a positive Fibonacci integer (1, 2, 3, 5, 8, 13, 21, 34, 55, ...). The platform takes any positive number
+ * (batch 113 A-63); this scale is Coding's choice, kept here with its page words and planner prompt.
  */
-import { isValidFibonacciStoryPoints } from "@molis-ai/molis-work-contracts/services/agent-host";
-export { isValidFibonacciStoryPoints };
+export function isValidFibonacciStoryPoints(value: unknown): value is number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1) return false;
+  let prev = 1, curr = 1;
+  while (curr < value) [prev, curr] = [curr, prev + curr];
+  return curr === value;
+}
 
 export interface CodingPlanStep {
   title: string;
@@ -29,15 +35,22 @@ export interface CodingPlanContent {
 export function parseCodingPlan(value: unknown, defaultEstimateSource?: "agent" | "human"): CodingPlanContent {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw Object.assign(new Error("计划格式无效"), { codingKey: "coding.server.plan-shape" });
   const entry = value as Record<string, unknown>;
-  const text = (value: unknown, label: string, max: number, optional = false): string => {
-    if (typeof value !== "string" || value.length > max || !optional && !value.trim()) throw Object.assign(new Error(`${label}无效或过长`), { codingKey: "coding.server.field-invalid", codingValues: { label: { key: label }, maximum: max } });
+  const text = (value: unknown, label: string, optional = false): string => {
+    if (typeof value !== "string" || !optional && !value.trim()) throw Object.assign(new Error(`${label}无效`), { codingKey: "coding.server.plan-field-invalid", codingValues: { label: { key: label } } });
     return value.trim();
   };
-  if (!Array.isArray(entry.steps) || !entry.steps.length || entry.steps.length > 20) throw Object.assign(new Error("计划需包含 1–20 个有序步骤"), { codingKey: "coding.server.plan-steps-count" });
-  const content: CodingPlanContent = { title: text(entry.title, "coding.field.plan-title", 200), steps: entry.steps.map((step: unknown, index: number) => {
+  // The planner lists what is unresolved, [] when nothing is: "none" is the empty list, never a word to recognise
+  // (decision 90). A person's edit sends the field's text as it stands.
+  const blockersOf = (value: unknown): string => {
+    if (!Array.isArray(value)) return text(value ?? "", "coding.field.plan-blockers", true);
+    const items = value.map(item => text(item, "coding.field.plan-blockers", true)).filter(Boolean);
+    return items.join("\n");
+  };
+  if (!Array.isArray(entry.steps) || !entry.steps.length) throw Object.assign(new Error("计划至少需要一个有序步骤"), { codingKey: "coding.server.plan-steps-count" });
+  return { title: text(entry.title, "coding.field.plan-title"), steps: entry.steps.map((step: unknown, index: number) => {
     if (!step || typeof step !== "object" || Array.isArray(step)) throw Object.assign(new Error("计划步骤无效"), { codingKey: "coding.server.plan-step-shape" });
     const one = step as Record<string, unknown>;
-    const parsed: CodingPlanStep = { title: text(one.title, "coding.field.plan-step", 1000), acceptance: text(one.acceptance, "coding.field.plan-acceptance", 1000) };
+    const parsed: CodingPlanStep = { title: text(one.title, "coding.field.plan-step"), acceptance: text(one.acceptance, "coding.field.plan-acceptance") };
     if (one.after !== undefined && one.after !== null) {
       if (!Array.isArray(one.after) || one.after.some(n => !Number.isSafeInteger(n) || n < 1 || n > index) || new Set(one.after).size !== one.after.length)
         throw Object.assign(new Error(`第 ${index + 1} 步的前置步骤只能是它之前的步骤编号，且不能重复`), { codingKey: "coding.server.plan-after", codingValues: { step: index + 1 } });
@@ -48,24 +61,22 @@ export function parseCodingPlan(value: unknown, defaultEstimateSource?: "agent" 
         throw Object.assign(new Error(`第 ${index + 1} 步的父步骤只能是它之前的步骤编号`), { codingKey: "coding.server.plan-parent", codingValues: { step: index + 1 } });
       parsed.parent = one.parent as number;
     }
-    if (one.story_points !== undefined && one.story_points !== null) {
-      if (!isValidFibonacciStoryPoints(one.story_points))
-        throw Object.assign(new Error(`第 ${index + 1} 步的故事点数必须为正整数斐波那契数（1、2、3、5、8、13、21、34……）`), { codingKey: "coding.server.plan-story-points", codingValues: { step: index + 1 } });
+    // A value off the Fibonacci scale stays as the planner gave it: the plan keeps it and the page notes it, rather than
+    // refusing the whole answer (BP coding plan story points). Only a positive number reads as points at all.
+    if (defaultEstimateSource === "agent" && one.story_points !== undefined
+      && !(typeof one.story_points === "number" && Number.isFinite(one.story_points) && one.story_points > 0))
+      throw Object.assign(new Error("计划步骤的点数必须大于零"), { codingKey: "coding.server.plan-points-positive" });
+    if (typeof one.story_points === "number" && Number.isFinite(one.story_points) && one.story_points > 0) {
       parsed.story_points = one.story_points;
-      const source = one.estimate_source ?? defaultEstimateSource;
-      if (source !== undefined) {
-        if (source !== "agent" && source !== "human") throw Object.assign(new Error("点数来源无效"), { codingKey: "coding.server.plan-story-points", codingValues: { step: index + 1 } });
-        parsed.estimate_source = source;
-      }
+      const source = defaultEstimateSource === "agent" ? "agent" : one.estimate_source ?? defaultEstimateSource;
+      if (source === "agent" || source === "human") parsed.estimate_source = source;
     }
     if (one.estimate_reason !== undefined && one.estimate_reason !== null) {
-      const reason = text(one.estimate_reason, "coding.field.plan-estimate-reason", 500, true);
+      const reason = text(one.estimate_reason, "coding.field.plan-estimate-reason", true);
       if (reason) parsed.estimate_reason = reason;
     }
     return parsed;
-  }), blockers: text(entry.blockers ?? "", "coding.field.plan-blockers", 2000, true).replace(/^(无|没有|暂无|none|n\/a)[。.]?$/i, ""), change_reason: text(entry.change_reason ?? "", "coding.field.plan-change-reason", 2000, true) };
-  if (JSON.stringify(content).length > 12_000) throw Object.assign(new Error("计划正文超过 12,000 字符，请保留具体步骤与完成条件"), { codingKey: "coding.server.plan-long" });
-  return content;
+  }), blockers: blockersOf(entry.blockers), change_reason: text(entry.change_reason ?? "", "coding.field.plan-change-reason", true) };
 }
 /**
  * The steps a confirmed plan runs as: `step-N` ids, and each step's waits as step ids. A step that declares no
@@ -81,27 +92,43 @@ export function executionSteps(content: CodingPlanContent): Array<{
   estimate_source?: "agent" | "human";
   estimate_reason?: string;
 }> {
+  // The task board weighs only Fibonacci points; a step whose kept value is off the scale runs as not yet estimated.
   return content.steps.map(({ after, parent, story_points, estimate_source, estimate_reason, ...step }, index) => ({
     id: `step-${index + 1}`,
     ...step,
     ...(after ? { depends_on: after.map(n => `step-${n}`) } : {}),
     ...(parent ? { parent_id: `step-${parent}` } : {}),
-    ...(story_points !== undefined ? { story_points } : {}),
-    ...(estimate_source ? { estimate_source } : {}),
+    ...(isValidFibonacciStoryPoints(story_points) ? { story_points } : {}),
+    ...(isValidFibonacciStoryPoints(story_points) && estimate_source ? { estimate_source } : {}),
     ...(estimate_reason ? { estimate_reason } : {}),
   }));
 }
-export function parseCodingPlanAnswer(answer: string): CodingPlanContent {
-  // Providers may prepend commentary. A single explicit JSON block is still
-  // unambiguous; two competing blocks must never silently choose one.
-  const blocks = [...answer.matchAll(/^```(?:json)?[^\S\n]*\n([\s\S]*?)\n```[^\S\n]*$/gim)];
-  if (blocks.length > 1) throw Object.assign(new Error("回答包含多个计划版本，请明确保留一个提案"), { codingKey: "coding.server.plan-multiple" });
-  // A single complete JSON object on its own final lines may follow prose.
-  // No braces are permitted in the prefix, and JSON.parse still rejects a
-  // second object or trailing commentary rather than selecting one silently.
-  const trimmed = answer.trim();
-  const raw = blocks.length === 1 ? blocks[0]![1]! : trimmed.match(/^[^{}]*\n(\{[\s\S]*\})$/)?.[1] ?? trimmed;
-  let parsed: unknown;
-  try { parsed = JSON.parse(raw); } catch { throw Object.assign(new Error("模型没有返回有效计划，原回答仍保留。请补充要求让它重新规划。"), { codingKey: "coding.server.plan-answer-invalid" }); }
-  return parseCodingPlan(parsed, "agent");
+/** The planner submits these arguments with its role's result tool. Only the person can set a human estimate. */
+export const plannerResultSchema: NonNullable<AgentRoleDeclaration["result_schema"]> = {
+  type: "object", additionalProperties: false, required: ["title", "steps", "blockers"],
+  properties: {
+    title: { type: "string" },
+    steps: { type: "array", minItems: 1, items: {
+      type: "object", additionalProperties: false, required: ["title", "acceptance"],
+      properties: {
+        title: { type: "string" }, acceptance: { type: "string" },
+        after: { type: "array", items: { type: "integer", minimum: 1 } }, parent: { type: "integer", minimum: 1 },
+        story_points: { type: "number" }, estimate_reason: { type: "string" },
+      },
+    } },
+    blockers: { type: "array", items: { type: "string" } }, change_reason: { type: "string" },
+  },
+};
+
+type PlanSubmission = { phase: string; frozen: { role_id: string }; submitted_result?: Record<string, unknown> };
+
+/** The draft writer reports the domain error from a submitted plan, including the offending step. */
+export function parseSubmittedPlan(run: PlanSubmission): CodingPlanContent | undefined {
+  if (run.phase !== "completed" || run.frozen.role_id !== "planner" || !Array.isArray(run.submitted_result?.blockers)) return undefined;
+  return parseCodingPlan(run.submitted_result, "agent");
+}
+
+/** The page offers only a proposal the draft writer can adopt. */
+export function submittedPlan(run: PlanSubmission): CodingPlanContent | undefined {
+  try { return parseSubmittedPlan(run); } catch { return undefined; }
 }

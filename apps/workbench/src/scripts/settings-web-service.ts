@@ -57,7 +57,7 @@ export const WEB_SERVICE_SETTINGS_SCRIPT = `
         const plan = await post("plan", { action: button.dataset.webServiceAction });
         if (plan.status === "no_change") { showStatus(plan.message); return; }
         if (plan.status !== "ready") throw new Error(plan.message || globalThis.t.text("workbench.settings-web-service.persistent-service-action-cannot-run-now"));
-        dialog.querySelector("h2").textContent = button.textContent.trim() + globalThis.t.text("workbench.settings-web-service.service-preview");
+        dialog.querySelector("h2").textContent = globalThis.t.text("workbench.settings-web-service.preview-title", { operation: button.textContent.trim() });
         dialog.querySelector("[data-service-message]").textContent = plan.message;
         dialog.querySelector("[data-service-confirmation]").textContent = plan.confirmation;
         const changes = dialog.querySelector("[data-service-changes]");
@@ -71,7 +71,7 @@ export const WEB_SERVICE_SETTINGS_SCRIPT = `
           target.textContent = change.target;
           detail.append(target); row.append(operation, detail); changes.append(row);
         }
-        apply.textContent = globalThis.t.text("workbench.settings-web-service.confirm") + " " + button.textContent.trim();
+        apply.textContent = globalThis.t.text("workbench.settings-web-service.confirm-operation", { operation: button.textContent.trim() });
         const decision = await new Promise((resolve) => { settle = resolve; dialog.showModal(); cancel.focus(); });
         const result = await post("confirm", { plan_id: plan.plan_id, decision });
         if (decision === "confirmed") {
@@ -80,7 +80,8 @@ export const WEB_SERVICE_SETTINGS_SCRIPT = `
             await waitForRestart(result.previous_process_id);
             showStatus(globalThis.t.text("workbench.settings-web-service.service-restarted-connection-restored"));
           } else showStatus(result.message);
-          setTimeout(() => location.reload(), 450);
+          // The service page shows the service as it is now: read again in place (the toast stays, it is the shell's).
+          await globalThis.molisWorkRereadSettings?.(button);
         }
       } catch (caught) {
         const toast = document.querySelector("[data-settings-toast], [data-toast]");

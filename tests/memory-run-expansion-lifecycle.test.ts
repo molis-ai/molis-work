@@ -4,16 +4,17 @@ import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-co
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { ensureSystemAgentService, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { MemoryService } from "@molis-ai/molis-work-service-memory";
-import { openMemoryLedger } from "@molis-ai/molis-work-storage";
+import { MemoryService, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { grantMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { endingReviewAnswer } from "./fixtures/ending-review.js";
+import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
 
 type Request = CodingProviderRequest & { tools?: Array<{ name: string; description?: string }> };
 type Fixture = Awaited<ReturnType<typeof codingProductHost>>;
-const actionRef = (definition = memoryActions.list) => ({ capability_id: definition.capability_id, version: definition.version, provider_id: MEMORY_PROVIDER_ID });
+type MemorySearchAction = typeof memoryActions.list | typeof memoryActions.recall;
+const actionRef = (definition: MemorySearchAction = memoryActions.list) => ({ capability_id: definition.capability_id, provider_id: MEMORY_PROVIDER_ID });
 const person = (f: Fixture) => bindActionClient(f.host.actionClient(molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: f.project.project_id })),
   () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
 async function allowFacts(manager: ReturnType<typeof person>) {
@@ -21,8 +22,8 @@ async function allowFacts(manager: ReturnType<typeof person>) {
     prefs: { plugins: { "4195638c-0ef3-4d89-9f95-e97baad5e8c8": { allowed: true, kinds: ["fact", "convention"] } } } });
 }
 const receipts = (request: Request): Array<{ outcome: string; tokens: number; remainingTokens: number; receiptId: string; basis: string }> => request.messages.flatMap(message =>
-  Array.isArray(message.content) ? message.content.filter(block => block.type === "tool_result").map(block => JSON.parse((block as { content: string }).content)) : []);
-async function start(f: Fixture, task: string, definition = memoryActions.list) {
+  Array.isArray(message.content) ? message.content.filter(block => block.type === "tool_result").map(block => JSON.parse((block as unknown as { content: string }).content)) : []);
+async function start(f: Fixture, task: string, definition: MemorySearchAction = memoryActions.list) {
   const action = actionRef(definition);
   await grantMcpAction(f.web, { clientId: "agent:prologue", projectId: null, action });
   const created = await f.call<{ session: { session_id: string } }>(f.project.project_id, "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions", { title: task });
@@ -32,10 +33,12 @@ async function start(f: Fixture, task: string, definition = memoryActions.list) 
   });
   assert.equal(result.status, 200, JSON.stringify(result.body)); return result.body.run;
 }
-function scripted(seen: Request[], definition = memoryActions.list, count = 1, beforeFirst?: () => Promise<void>) {
+function scripted(seen: Request[], definition: MemorySearchAction = memoryActions.list, count = 1, beforeFirst?: () => Promise<void>) {
   return async (given: CodingProviderRequest) => {
     const request = given as Request, review = endingReviewAnswer(request, () => []);
     if (review !== undefined) return cogniaScriptedResponse(undefined, review);
+    const selection = memorySelectionAnswer(request);
+    if (selection) return cogniaScriptedResponse({ name: "submit_answer", input: selection });
     seen.push(request);
     if (seen.length === 1) await beforeFirst?.();
     if (seen.length <= count) {
@@ -126,7 +129,8 @@ for (const change of ["disable", "remove", "expire", "revoke", "cancel"] as cons
   else await manager.invoke(memoryActions.change, { memory_id: kept.memory.memory_id, expected_version: kept.memory.version, action: change });
   release.resolve(); const view = await f.ended(handle.ref);
   assert.equal(view.phase, change === "cancel" ? "cancelled" : "completed", view.stop_reason ?? "");
-  assert.doesNotMatch(JSON.stringify(seen), /STALE_BODY_NEVER_SENT/);
-  if (change === "revoke" || change === "remove") assert.equal(JSON.stringify(seen).includes(kept.memory.memory_id), false, "a rejected old selection must not disclose even its canonical identity to the model");
+  const allModelRequests = f.providerRequests.join("\n");
+  assert.doesNotMatch(allModelRequests, /STALE_BODY_NEVER_SENT/);
+  if (change === "revoke" || change === "remove") assert.equal(allModelRequests.includes(kept.memory.memory_id), false, "a rejected old selection must not disclose even its canonical identity to the model");
   assert.deepEqual(view.memory_recalled?.injected ?? [], []);
 });

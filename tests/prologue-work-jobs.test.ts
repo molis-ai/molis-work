@@ -4,12 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { LocalHost } from "@molis-ai/molis-work-app-local-host";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 import { reply } from "./fixtures/fixture-replies.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 // specs/prologue-adoption §6.0o: a job a work follows is a step under the work's root that no session holds. The Host's
 // wait on the owner's status query ends it the way the job ended; nothing goes on from it, the work's wait for its parts
@@ -20,7 +22,7 @@ const until = async (what: string, check: () => boolean | Promise<boolean>, ms =
 };
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-const status: ActionDefinition = { capability_id: "fixture.jobs.status", version: 1, operation: "query", action: { title: "Job status", description: "Read a job's status", kind: "query", effect: "read", scope: "project",
+const status: ActionDefinition = { capability_id: "fixture.jobs.status", operation: "query", action: { title: "Job status", description: "Read a job's status", kind: "query", effect: "read", scope: "project",
   audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
   output_schema: { type: "object", properties: { status: { type: "string" } }, required: ["status"] } } };
 
@@ -36,17 +38,17 @@ async function world(t: TestContext, script: (hold: () => PromiseWithResolvers<v
   const project = { project_id: "project", storage_key: "memory:project" };
   local.actionRegistry(project).registerProvider({ provider: { provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278", kind: "plugin", title: "Jobs" }, definitions: [status],
     handlers: [{ ...status, handle(_context, input) { job.looks++; job.inputs.push(input); return { status: job.state }; } }] });
-  const caller = { actor_id: "agent:assistant", actor_kind: "runtime" as const, audience: "agent" as const, principal: { kind: "assistant" as const }, project_id: project.project_id, permissions: [] };
+  const caller = { actor_id: "agent:assistant", audience: "agent" as const, principal: { kind: "assistant" as const }, project_id: project.project_id, permissions: [] };
   /** The work's authority: none once the work is gone; asked at every look, with where the look is. */
   const work = { gone: false, asked: [] as Array<{ taskboard_id: string; node_id: string }> };
   const workAuthority = async (at: { taskboard_id: string; node_id: string }) => {
     work.asked.push(at);
     if (work.gone) return undefined;
     const client = local.actionClient(project);
-    return { actions: { client: { discover: () => client.discover(caller), invoke: (reference: never, input: unknown) => client.invoke(caller, reference, input) } } };
+    return { actions: { client: { discover: async () => client.discover(caller), invoke: (reference: never, input: unknown) => client.invoke(caller, reference, input) } } };
   };
-  const queue = new AgentReviewQueue();
-  const open = () => createPrologueNodeAdapter({ app: { appId: "io.molis.work-jobs", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const open = () => createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "io.molis.work-jobs", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only",
     checks: { workAuthority } });
   let adapter = await open();
@@ -61,8 +63,8 @@ async function world(t: TestContext, script: (hold: () => PromiseWithResolvers<v
   const { taskboard_id } = await works().open({ session_id: session.session_id, title: "Work" });
   const read = () => works().read(taskboard_id);
   const step = async (id: string) => (await read()).find(node => node.node_id === id);
-  const follow = (key = "k1", job_id = "job-1", deadline_ms = 3_600_000) => works().follow({ taskboard_id, key, job_id, title: "Jobs · Start research", deadline_ms, every: { first_ms: 1000, max_ms: 1000 },
-    query: { action: { capability_id: "fixture.jobs.status", version: 1, provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278" }, input: { id: job_id }, path: ["status"], done: ["completed"], failed: ["failed"] } });
+  const follow = (key = "k1", job_id = "job-1", deadline_ms?: number) => works().follow({ taskboard_id, key, job_id, title: "Jobs · Start research", ...(deadline_ms === undefined ? {} : { deadline_ms }), every: { first_ms: 1000, max_ms: 1000 },
+    query: { action: { capability_id: "fixture.jobs.status", provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278" }, input: { id: job_id }, path: ["status"], done: ["completed"], failed: ["failed"] } });
   const start = (task: string) => host.start("prologue", { ...owner, directory, session, role_id: "builder", task }, authority);
   const ended = async (ref: AgentRunRef) => {
     await until("the round ends", async () => {
@@ -115,6 +117,7 @@ test("W2-18-JOB-STEP-02: the work's wait for its parts does not wait for a job, 
   // A job followed after that hangs its own wait on its own step: the session's wait is still the root's.
   await w.follow("k2", "job-2");
   const [view] = await w.adapter().collaboration!.read("project", w.session.session_id);
+  assert.ok(view?.wait && !("deadline_at" in view.wait), "the root waits for its part without a deadline");
   assert.deepEqual(view?.wait?.conditions.map(condition => [condition.kind, condition.ref]), [["node", `${w.taskboard_id}/p-1`]], "the root waits for the part only, and that is the session's wait");
   go.resolve();
   assert.equal((await w.ended(round.ref)).phase, "completed");
@@ -172,7 +175,7 @@ test("W2-18-JOB-STEP-06: a step whose wait could not be armed is taken back and 
   const heard: string[] = [];
   t.after(w.works().onJobEnded(ended => heard.push(ended.node_id)));
   // A deadline that is already over: the SDK refuses the wait before it is armed.
-  await assert.rejects(w.follow("k9", "job-9", 0));
+  await assert.rejects(w.follow("k9", "job-9", 0), { code: "WAIT_CONDITION_INVALID" });
   const step = await w.step("job.k9");
   assert.deepEqual([step?.state, step?.job], ["cancelled", undefined], "taken back, and not shown as a job followed since some made-up time");
   t.after(w.works().onJobEnded(ended => heard.push(ended.node_id)));

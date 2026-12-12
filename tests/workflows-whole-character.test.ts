@@ -3,19 +3,22 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { applyFunctionRule, createWorkflowsActionHandlers, ownWorkflowsStores, parseAiHandoff, workflowsActions as w, type WorkflowsActionPorts } from "@molis-ai/molis-work-plugin-workflows";
+import { aiHandoffPrompt, applyFunctionRule, createWorkflowsActionHandlers, ownWorkflowsStores, workflowsActions as w, type WorkflowsActionPorts } from "@molis-ai/molis-work-plugin-workflows";
 import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 
-// Every limit here counts characters, as the action schemas do. 😀 (U+1F600) is two UTF-16 units and one character; 尾 is one of each.
-// over("a", 200) is 210 characters whose 200th is 😀: cut at 200 units it keeps 199 "a" and one half of the emoji; kept("a", 200) is what a cut at 200 characters leaves.
+// What a person or another plugin hands over is kept as it came (decision 91): only blanks at its two ends are trimmed. `long(letter)` is far
+// over every old limit (120 … 8000), with emoji (two UTF-16 units each) and more than one line. One text is still cut, and is not a
+// person's words kept as theirs: an action's error.
+const long = (letter: string) => letter.repeat(20_000) + "😀".repeat(50) + "\n第二行  两个空格\n" + "尾".repeat(30);
+// over("a", 400) is 410 characters whose 400th is 😀; kept("a", 400) is what a cut at 400 characters leaves.
 const over = (letter: string, limit: number) => letter.repeat(limit - 1) + "😀" + "尾".repeat(10);
 const kept = (letter: string, limit: number) => letter.repeat(limit - 1) + "😀";
 
 const PROJECT = "project-whole-characters";
-const RULE = { capability_id: "functions.rule.worth-handling", version: 1, provider_id: "prov-functions", title: "要不要处理" };
-const TICKET = { capability_id: "fixture.tickets.create", version: 1, provider_id: "prov-tickets" };
+const RULE = { capability_id: "functions.rule.worth-handling", provider_id: "prov-functions", title: "要不要处理" };
+const TICKET = { capability_id: "fixture.tickets.create", provider_id: "prov-tickets" };
 const MANUAL = { kind: "manual", title_template: "", body_template: "", instructions: "" };
-const PASS = { kind: "function", title_template: "", body_template: "{正文}", instructions: "" };
+const PASS = { kind: "function", title_template: "", body_template: "{body}", instructions: "" };
 const JUDGED = { kind: "judgment", title_template: "", body_template: "", instructions: "", judgment: RULE, pass: ["handle"] };
 
 interface Flow {
@@ -38,7 +41,7 @@ async function setup() {
   const content = {
     stations: async () => ["feed", "pages"].map(plugin => ({ plugin, label: plugin, icon: "x", supported: true, can_start_blank: false, receives: true })),
     resolveStation: async (station: { plugin: string }) => ({ ...station, content: { provider_id: `prov-${station.plugin}`, actions: {
-      list: { capability_id: `${station.plugin}.l`, version: 1 }, read: { capability_id: `${station.plugin}.r`, version: 1 }, receive: { capability_id: `${station.plugin}.v`, version: 1 } } } }),
+      list: { capability_id: `${station.plugin}.l` }, read: { capability_id: `${station.plugin}.r` }, receive: { capability_id: `${station.plugin}.v` } } } }),
     listStartItems: async () => [],
     createBlank: async () => { throw new Error("no blank starts here"); },
     read: async (item: { item_id: string }) => ({ title: state.title || `T ${item.item_id}`, body: state.body || `body of ${item.item_id}`, source: null, url: null }),
@@ -48,8 +51,8 @@ async function setup() {
       return { plugin, item_id: `${plugin}-${state.received.length}`, title: payload.title };
     },
   };
-  const judgment = { capability_id: RULE.capability_id, version: RULE.version, provider: { provider_id: RULE.provider_id }, operation: "command", availability: { available: true }, action: {} };
-  const ticket = { capability_id: TICKET.capability_id, version: TICKET.version, provider: { provider_id: TICKET.provider_id, title: "工单" }, operation: "command", availability: { available: true },
+  const judgment = { capability_id: RULE.capability_id, provider: { provider_id: RULE.provider_id }, operation: "command", availability: { available: true }, action: {} };
+  const ticket = { capability_id: TICKET.capability_id, provider: { provider_id: TICKET.provider_id, title: "工单" }, operation: "command", availability: { available: true },
     action: { title: "新建工单", description: "建一张工单", kind: "operation", effect: "local_write", audiences: ["workflow"],
       input_schema: { type: "object", properties: { title: { type: "string" }, note: { type: "string" } }, required: ["title"] } } };
   const ports: WorkflowsActionPorts = {
@@ -72,54 +75,56 @@ async function setup() {
   return { state, call, close: async () => { store.close(); await rm(home, { recursive: true, force: true }); } };
 }
 
-test("RAC-1892 a flow's name and a run's name are cut to 120 whole characters", async () => {
+test("RAC-1892 a flow's name and a run's name are kept whole, however long: only blanks at the ends go", async () => {
   const { state, call, close } = await setup();
   try {
     const chain = { stations: [{ plugin: "feed" }, { plugin: "pages" }], links: [MANUAL] };
-    const { workflow } = await call<{ workflow: Flow }>(w.create, { title: over("a", 120), chain });
-    assert.equal(workflow.title, kept("a", 120));
-    assert.equal((await call<{ workflow: Flow }>(w.get, { id: workflow.workflow_id })).workflow.title, kept("a", 120), "and that is what is stored");
+    const { workflow } = await call<{ workflow: Flow }>(w.create, { title: long("a"), chain });
+    assert.ok(workflow.title === long("a"));
+    assert.ok((await call<{ workflow: Flow }>(w.get, { id: workflow.workflow_id })).workflow.title === long("a"), "and that is what is stored");
 
-    // 200 emoji is 400 units: cut by unit it would be 60 emoji, cut by character it is 120.
-    const renamed = await call<{ workflow: Flow }>(w.update, { id: workflow.workflow_id, revision: workflow.revision, title: "😀".repeat(200) });
-    assert.equal(renamed.workflow.title, "😀".repeat(120));
-    assert.equal((await call<{ workflow: Flow }>(w.create, { title: "😀".repeat(120), chain })).workflow.title, "😀".repeat(120));
+    const renamed = await call<{ workflow: Flow }>(w.update, { id: workflow.workflow_id, revision: workflow.revision, title: "😀".repeat(5000) });
+    assert.ok(renamed.workflow.title === "😀".repeat(5000));
 
-    // What is not too long is as it was: blanks collapse, and an empty name becomes the default.
-    assert.equal((await call<{ workflow: Flow }>(w.create, { title: " 周报   十月 ", chain })).workflow.title, "周报 十月");
-    assert.equal((await call<{ workflow: Flow }>(w.create, { title: "   ", chain })).workflow.title, "未命名流程");
+    // Blanks inside stay as typed; an empty name stays empty.
+    assert.equal((await call<{ workflow: Flow }>(w.create, { title: " 周报   十月 ", chain })).workflow.title, "周报   十月");
+    assert.equal((await call<{ workflow: Flow }>(w.create, { title: "   ", chain })).workflow.title, "");
 
-    state.title = over("r", 120);
+    state.title = long("r");
     const { instance } = await call<{ instance: Run }>(w.start, { id: workflow.workflow_id, item_id: "first" });
-    assert.equal(instance.title, kept("r", 120));
-    assert.equal((await call<{ instance: Run }>(w.instance, { id: instance.instance_id })).instance.title, kept("r", 120), "and that is what is stored");
+    assert.ok(instance.title === long("r"));
+    assert.ok((await call<{ instance: Run }>(w.instance, { id: instance.instance_id })).instance.title === long("r"), "and that is what is stored");
   } finally { await close(); }
 });
 
-test("RAC-1893 what a handoff carries is cut to whole characters: the typed title, the rule's, the model's, and the text a judgment reads", async () => {
+test("RAC-1893 what a handoff carries is whole: the typed title, the rule's, what the model is sent and what a judgment rule reads", async () => {
   const { state, call, close } = await setup();
   try {
     // A typed title is fixed on the first try; typing the same title again on the retry is the same hand-over, not another one.
     const { workflow } = await call<{ workflow: Flow }>(w.create, { title: "手动", chain: { stations: [{ plugin: "feed" }, { plugin: "pages" }], links: [MANUAL] } });
     const { instance } = await call<{ instance: Run }>(w.start, { id: workflow.workflow_id, item_id: "typed" });
-    const typed = { id: instance.instance_id, title: over("m", 200), body: "edited by person" };
+    const typed = { id: instance.instance_id, title: "  " + long("m") + "  ", body: long("b") };
     state.failReceive = true;
     await assert.rejects(call(w.continue, typed), /temporarily unavailable/);
     const waiting = (await call<{ instance: Run }>(w.instance, { id: instance.instance_id })).instance;
-    assert.equal(waiting.steps[0]!.pending!.output.title, kept("m", 200));
+    assert.ok(waiting.steps[0]!.pending!.output.title === long("m"));
+    assert.ok(waiting.steps[0]!.pending!.output.body === long("b"));
     state.failReceive = false;
     const delivered = (await call<{ instance: Run }>(w.continue, typed)).instance;
     assert.equal(delivered.current, 1);
-    assert.equal(delivered.steps[0]!.handoff!.output.title, kept("m", 200));
-    assert.deepEqual(state.received, [kept("m", 200)]);
+    assert.ok(delivered.steps[0]!.handoff!.output.title === long("m"));
+    assert.ok(state.received.length === 1 && state.received[0] === long("m"));
 
-    // The fixed rule's title (「工单：」 is 3 characters, so the emoji is the 200th) and the model's title.
-    const rule = { kind: "function" as const, title_template: "工单：{标题}", body_template: "{正文}", instructions: "" };
-    assert.equal(applyFunctionRule(rule, { title: over("f", 197), body: "正文" }).title, "工单：" + kept("f", 197));
-    assert.equal(applyFunctionRule({ ...rule, title_template: "" }, { title: over("g", 200), body: "正文" }).title, kept("g", 200));
-    assert.equal(parseAiHandoff(`# ${over("h", 200)}\n\n正文`, { title: "原标题", body: "原文" }).title, kept("h", 200));
+    // The fixed rule's title and the body the model is sent.
+    const rule = { kind: "function" as const, title_template: "工单：{title}", body_template: "{body}", instructions: "" };
+    assert.ok(applyFunctionRule(rule, { title: long("f"), body: "正文" }).title === "工单：" + long("f"));
+    assert.ok(applyFunctionRule({ ...rule, title_template: "" }, { title: long("g"), body: "正文" }).title === long("g"));
+    const ai = { kind: "ai" as const, title_template: "", body_template: "", instructions: long("i") };
+    const prompt = aiHandoffPrompt(ai, { title: long("t"), body: long("x") + "x".repeat(100_000) }, "feed", "pages");
+    assert.ok(prompt.data.includes(JSON.stringify(long("x") + "x".repeat(100_000))), "the whole body goes to the model");
+    assert.ok(prompt.data.includes(long("i")), "and the whole instructions");
 
-    // A judgment rule reads the title and the body together, 8000 characters at most: 「标题」 and the blank line are 4, then 7995 "a" and one emoji.
+    // A judgment rule reads the title and the whole body together, far past the former 8000.
     const { workflow: judged } = await call<{ workflow: Flow }>(w.create, { title: "只交要处理的", chain: { stations: [{ plugin: "feed" }, { plugin: "pages" }], links: [JUDGED] } });
     state.title = "标题";
     state.body = "a".repeat(7995) + "😀".repeat(10);
@@ -129,26 +134,21 @@ test("RAC-1893 what a handoff carries is cut to whole characters: the typed titl
     state.body = "😀".repeat(6000);
     const whole = (await call<{ instance: Run }>(w.start, { id: judged.workflow_id, item_id: "whole" })).instance;
     await call(w.continue, { id: whole.instance_id });
-    assert.deepEqual(state.judged, ["标题\n\n" + "a".repeat(7995) + "😀", "标题\n\n" + "😀".repeat(6000)]);
+    assert.deepEqual(state.judged, ["标题\n\n" + "a".repeat(7995) + "😀".repeat(10), "标题\n\n" + "😀".repeat(6000)]);
   } finally { await close(); }
 });
 
-test("RAC-1894 the names kept in a chain are cut to whole characters, and so is the error an action step records", async () => {
+test("RAC-1894 the names kept in a chain are whole, and the error an action step records is cut to 400 characters", async () => {
   const { state, call, close } = await setup();
   try {
     const step = (title: string, group: string) => ({ plugin: "action", action: { ref: TICKET, title, group, mapping: { title: { from: "title" } } } });
     const chain = (name: string, group: string, link: unknown) => ({ stations: [{ plugin: "feed" }, step(name, group)], links: [link] });
     const { workflow } = await call<{ workflow: Flow }>(w.create, { title: "名字",
-      chain: chain(over("s", 200), over("g", 120), { ...JUDGED, judgment: { ...RULE, title: over("j", 200) } }) });
+      chain: chain(long("s"), long("g"), { ...JUDGED, judgment: { ...RULE, title: long("j") } }) });
     const action = workflow.stations[1]!.action!;
-    assert.equal(action.title, kept("s", 200));
-    assert.equal(action.group, kept("g", 120));
-    assert.equal(workflow.links[0]!.judgment!.title, kept("j", 200));
-
-    // Names that fit are kept whole: 150 emoji is 300 units, 100 emoji is 200.
-    const fits = (await call<{ workflow: Flow }>(w.create, { title: "名字",
-      chain: chain("😀".repeat(150), "😀".repeat(100), { ...JUDGED, judgment: { ...RULE, title: "😀".repeat(150) } }) })).workflow;
-    assert.deepEqual([fits.stations[1]!.action!.title, fits.stations[1]!.action!.group, fits.links[0]!.judgment!.title], ["😀".repeat(150), "😀".repeat(100), "😀".repeat(150)]);
+    assert.ok(action.title === long("s"));
+    assert.ok(action.group === long("g"));
+    assert.ok(workflow.links[0]!.judgment!.title === long("j"));
 
     // An action that fails: the step keeps what it said, 400 characters of it, and says it again when the person is asked to check.
     const { workflow: acting } = await call<{ workflow: Flow }>(w.create, { title: "建单", chain: chain("新建工单", "工单", PASS) });
@@ -162,18 +162,14 @@ test("RAC-1894 the names kept in a chain are cut to whole characters, and so is 
   } finally { await close(); }
 });
 
-test("RAC-1895 a fixed value in an action step may be 8000 characters: an emoji counts once, as it does for the action it fills", async () => {
+test("RAC-1895 a fixed value in an action step is kept whole, however long", async () => {
   const { call, close } = await setup();
   try {
     const withValue = (value: string) => ({ title: "固定值", chain: { stations: [{ plugin: "feed" },
       { plugin: "action", action: { ref: TICKET, title: "新建工单", mapping: { title: { from: "title" }, note: { value } } } }], links: [MANUAL] } });
-    // 8000 emoji is 16000 units.
-    for (const value of ["a".repeat(8000), "😀".repeat(8000)]) {
+    for (const value of ["a".repeat(8001), long("v")]) {
       const made = await call<{ workflow: Flow }>(w.create, withValue(value));
-      assert.deepEqual(made.workflow.stations[1]!.action!.mapping.note, { value });
-    }
-    for (const value of ["a".repeat(8001), "😀".repeat(8001)]) {
-      await assert.rejects(call(w.create, withValue(value)), { code: "workflows.invalid", message: /固定值过长/ });
+      assert.ok((made.workflow.stations[1]!.action!.mapping.note as { value: string }).value === value);
     }
   } finally { await close(); }
 });

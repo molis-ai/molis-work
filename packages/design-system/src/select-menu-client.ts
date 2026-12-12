@@ -11,11 +11,11 @@ export const SELECT_MENU_STYLES = `
     width: 100%; text-align: left; cursor: pointer; appearance: none;
     &:not(.mw-select) {
       padding-right: 22px;
-      background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%236d6d76' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E") right 4px center/12px 12px no-repeat;
+      background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%236d6d76' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E") right 4px center/12px no-repeat;
     }
   }
   .mw-select-picker__menu {
-    position: fixed; margin: 0; inset: unset; box-sizing: border-box;
+    position: fixed; margin: 0; inset: unset;
     min-width: 160px; max-height: min(280px, 45dvh); overflow: auto;
     padding: 6px; border: 0;
     border-radius: var(--radius-surface); background: var(--popover);
@@ -25,7 +25,7 @@ export const SELECT_MENU_STYLES = `
     &:is(:popover-open, .is-open) { animation: craft-drop var(--dur-move) var(--ease-quint) both; }
   }
   .mw-select-picker__item {
-    flex-shrink: 0; overflow-wrap: anywhere;
+    flex: none; overflow-wrap: anywhere;
     &.is-current .mw-select-picker__check { visibility: visible; }
   }
   .mw-select-picker__check { width: 14px; flex: none; color: var(--muted); visibility: hidden; font-size: 12px; }

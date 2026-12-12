@@ -1,9 +1,5 @@
 # 术语表
 
-> **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
-> 核心收口：只守 `C-01..C-12` 硬安全底线、`L5-01..L5-14` 物理底线与【不干涉原则 / 平台-插件彻底解耦（`S01..S22` Opt-In Manifest）】，全员插件统一为唯一 `plugin_uuid`、独立分区库、单扩展进程与按需懒加载 `srcdoc` iframe（零运行期签名与插件版本号），登录仍为必需（已登录后断网或登录过期只暂停同步、不锁本机数据），权限与跨能力同域默认放行收口至 `UnifiedPermissionService`（默认长期有效、卸载重装不清理），Plugin Studio 重塑为特化 Coding Agent。
-> 本文中涉及旧 `WorkDelegationStore` 有限委托、输入只读/唯一输出项目目录、双实例插件、发布者签名、`consumes` 二次白名单、升级失败诊断号 / `home rollback` / `upgrade_compatibility` 与 `packages/im-ui` 的词条仅为过渡期现役记录，将于 `113-3`～`113-8` 随代码同步删改。
-
 状态：现行（2026-10-08，按 main `bf99c8cb` 的代码核对，并按同日全部 27 项用户决定修订；2026-11-15 补 §2.9 记忆四项；2026-11-17 补有限委托、人审、可信决定、受保护入口、批准来源与提交意向，并经用户批准落定 §4 U1～U7 界面统一用词及内部黑话禁用规范）。第 5 节的代码改名尚未全部执行。
 
 这份表回答「同一个东西在仓库里该叫什么」。依据是用户 2026-10-08 的决定（`specs/archive/repository-anti-corruption/spec.md` §1「术语表收敛范围」）：文档里一个概念一个名字、一个定义；代码内部标识符随之改名；用户看得见的用词变化先列清单、经用户批准再发。任务来源是 `docs/prompts/repository-anti-corruption.md` §4.15。
@@ -24,8 +20,9 @@
 | 动作（Action） | 一项已注册、带版本和输入输出合同的可调用操作；所有入口调用同一份 | 能力（指目录条目）；动作（指页面推荐按钮，见 U1） | 能力、函数、工具（指目录条目时） |
 | 动作目录 | 动作服务按调用者算出的、当下可发现的动作清单 | 能力库 | 共同目录、能力目录、能力板、动作库 |
 | 动作服务 | 注册、发现、授权、调用动作的共用服务 | 能力服务 | 统一动作服务（全称，可用） |
-| 有限委托（工作委托） | 本人对一项工作或持续工作选定的权限方式、范围和有效期；跨轮、等待和重启复用，越界、撤权、停止或内容变化后不再沿用；事实归 `horizontal/agent-host` 的 `WorkDelegationStore` | 授权与审批 | 持续授权（只说方式时）、工作权限（笼统时）、delegation grant（代码） |
+| 有限委托（工作委托） | 本人对一项工作或持续工作选定的权限方式与范围；默认长期有效（不设人工倒计时过期），跨轮、等待、重启与重装复用，越界、手动撤权（`C-09`）或停止后不再沿用；授权事实归 `horizontal/permissions` 的 `UnifiedPermissionService` | 授权与审批 | 持续授权（只说方式时）、工作权限（笼统时）、delegation grant（代码） |
 | 统一权限服务 | 全仓唯一的授权判断与记账服务（`UnifiedPermissionService`，合同 `platform/permissions`，实现归 `horizontal/permissions`）：授权按（作用域、主体键、能力）长期有效，只有本人手动撤销才失效并即时中止在途写入 | 权限与放行 | 各自的 `*-authority`、`*-policy`、`*-grants`、有限委托（第 113 批起收口到它） |
+| 空间配置 | 一个空间（项目或个人空间）自己的设置：常规、文件夹、项目说明、记忆、项目资料、插件、能力包、角色、权限与放行；个人空间多一项「跨空间使用」。和全局设置（本机、个人、AI、工具与接入、权限、插件六组）在同一个设置里用「全局 / 本空间」切换（第 113 批 U 线定样第 3 块） | 空间配置（设置里的「本空间」） | 项目设置（第 113 批前的叫法；「设置 › 项目」那一页列的是全部项目，不是它） |
 | 调用主体（`CallPrincipal`） | 宿主签进调用上下文的「谁在调」：本人、助理、子代理、定时任务、工作流、插件（插件发起的 AI 工作也算这个插件）、外部 MCP 客户端或平台自身；永不从输入读。「是不是本人直接操作」只用 `isDirectHuman` 判 | 无（内部） | `isPerson`（各处口径不一的旧判断） |
 | 效应（`EffectClass`） | 一次调用对外界的影响档：`read`、`local_write`、`exec`、`external_send`、`destructive`；只有后两档（`C-08`）默认要问 | 无（内部） | 动作的三值 `effect`（第 113 批原地换成五档） |
 | 资产 UUID 与资产引用（`AssetRef`） | 每个对象、固定版本、文件一个 UUID，事实只在主人库里；别处只存「主人 ＋ 资产 UUID ＋ 当时的信息」，现况向主人读（合同 `platform/asset-ref`） | 引用、原对象已不在 | 跨库同提交、在别处复制一份事实 |
@@ -38,21 +35,21 @@
 | 运行状态（界面） | 菜单栏「运行」面板说的在运行／等着／没在运行：宿主与后台任务此刻的状态 | 在运行、等着、没在运行（菜单栏「运行」、设置 › 运行） | 包运行状态（`docs/SSOT-MATRIX.md` 里指包的运行方式时，必须写全「包运行状态」） |
 | 错过的事 | 事实主人（Schedule、Feed、助理定时）记下的一行：到点晚过宽限（10 分钟）没有自动跑的那一次；平台只按类型汇总展示，点「现在做／跳过」回到主人执行 | 菜单栏「运行」、首页错过提示 | 漏掉的任务、未跑的任务；没在运行（那是宿主停了，不是某一件错过） |
 | 地址文件 | Home 里的 `run/endpoint.json`：宿主监听后写的端口、进程号和开始时间，不含令牌；桌面与命令行／MCP 读它，读的人照旧核身份，核不过就当没有 | 无（文件） | 端点文件、端口文件 |
-| 诊断号 | 升级失败等被拒时生成的 `D-` 加 8 位十六进制：同一轮、同一个库稳定，换一轮换号；拿它在宿主日志里找原因（发行批 REL-3 接「发送诊断」） | 说明卡上的「复制诊断号」 | 错误编号（指调用记录那类时）、调用编号 |
-| 回到上一版 | 保留上一版程序与升级前快照，一条命令 `home rollback` 或设置 › 更新里的按钮把两者放回去；默认先另存现在的数据；回退后停在上一版，直到「重新装上」 | 设置 › 更新、说明卡 | 回滚、降级（口语可以，文档写「回到上一版」） |
-| 读取分组 | 插件在 Manifest `read_groups` 里声明的一组自己的只读动作，带显示名和一句「包含什么」；是本人让后台任务读数据时的一个开关（一「类」） | 能读的数据里的一类（如「日历」「待办」） | 读取类别（指声明时）、按插件授权（没声明分组的插件才整个算一类） |
-| 任务主体 | 一个后台任务在动作授权里的身份 `agent:task:<项目>:<安装>:<key>`：项目与安装由宿主从调用上下文填，插件只给 key；没有默认放开的动作，只读本人为这个任务打开的类别 | 无（界面上是任务的「能读的数据」） | 任务客户端、任务授权（指主体时） |
+| 诊断号 | 某个库或文件被拒（版本或结构不同、插件自己的表被拒等）时说明卡给的 `D-` 加 8 位十六进制：由这个库在 Home 里的相对路径算出，同一个库每次相同，不含路径本身；拿它在宿主日志里找原因（发行批 REL-3 接「发送诊断」） | 说明卡上的「复制诊断号」 | 错误编号（指调用记录那类时）、调用编号 |
+| 读取分组 | 插件在 Manifest `read_groups` 里声明的一组自己的只读动作，带显示名和一句「包含什么」；只是声明，不是授权开关（第 113 批 P3a 删去任务授权后，后台任务按空间默认只读） | 无 | 读取类别、能读的数据（已删的界面） |
+| 对外接入开关 | 本人在「对外接入」里为一个外部 MCP 客户端在一个空间设的开关（统一权限服务里的 `client:use`）：开着时它是这个空间启用的一员，读与普通写按空间默认放行，对外发送与删除仍要本人对那一个动作的允许；关掉后它的每个调用在下一次检查被拒。内置 Agent 没有这个开关 | 设置 › 对外接入 | 逐客户端授权、动作授权（`action_grants`，已删）；任务授权（已删） |
 | 宿主能力（typed capability） | 已删除（R8「删 typed 通道」）：注册表里曾经不带 `action` 的条目；宿主的服务现在都登记成动作 | 无 | 裸写的「能力」「Capability」 |
 | 插件私有文件（`ownerFiles` / `owner_files`） | 插件在自己 Manifest 的 `owner_files` 里声明、放在 Home 的文件树（顶层条目、读写权限），只经 `services.ownerFiles` 读写；只有这一套 | 无 | `files`（旧的启动条目声明与 `services.files`，PG-022 P2b 已删，现在只叫 `ownerFiles`）、`initialize_owner_files`（启动钩子，已删，由插件在自己的 `start` 里写） |
 | 判断规则 | 保存即生效的判断（D-16）：给一段内容，返回选择、是非概率或分数 | 判断规则 | 判断函数、Function、Functions |
 | 消费场景 | 插件或系统里真正使用判断结果的位置 | 用途（见 U4） | 判断场景、去向、消费入口、消费场景（界面禁用） |
 | 推荐选项 | 判断结果里「建议做什么」的一项 | 推荐动作 | 行为（behavior） |
 | Skill | 按需读取的文字做法，不授予任何权限 | 技能（英文 `Skill` / `Skills`，见 U3） | 方法（指这个时）、Method |
-| 能力包（kit） | 做一类事要用的东西放在一起看：技能、MCP、工具，以及搭配的角色和角色的提示词。是现算的聚合视图，不存：一个插件的安装就是一个包，另有「Molis Work 自带」和「你的角色」两个；条目由各自的事实主人上报，`horizontal/kit` 只汇总、拼包（`kit.catalog.list@1`）。定义见 2.3 | 能力包（设置 › 能力包；英文 AI kits） | 技能包（那是只带技能的内容插件）、套件、方法库；`kit` 只用在代码、路由和键里 |
+| 能力包（kit） | 做一类事要用的东西放在一起看：技能、MCP、工具，以及搭配的角色和角色的提示词。是现算的聚合视图，不存：一个插件的安装就是一个包，另有「Molis Work 自带」和「你的角色」两个；条目由各自的事实主人上报，`horizontal/kit` 只汇总、拼包（`kit.catalog.list`）。定义见 2.3 | 能力包（设置 › 能力包；英文 AI kits） | 技能包（那是只带技能的内容插件）、套件、方法库；`kit` 只用在代码、路由和键里 |
 | 提示词改写文件 | 本人对提示词的改写导出成的文件（`format: "molis.prompt-overrides"`），导回时逐条看过、版本对得上才套用；是用户自己的数据，不是包，从不安装，也不随内容包走 | 能力包「导入文件」里的「提示词改写」 | 把它算进内容包；「提示词包」 |
-| Skill 目录 | 一个范围（某个项目，或个人空间）里装着的全部 Skill，每项带精确引用 `SkillRef`、在这个范围的状态（关、自动、仅手动）和能不能用；归宿主的 Agent 定义登记，由 `system.skills` 的 `skills.catalog.list@1` 等动作读写（`packages/contracts/src/services/skills.ts`，`specs/skill-packs/contract-design.md` 第 8 节）。助理和 Coding 读同一份，不各存名单 | 设置里「技能」一节 | 共同目录（指它时；共同目录是动作目录的旧称，不指 Skill）、方法目录、平台方法目录 |
-| 规划方法 | 技能目录里随系统自带的技能包（`packages/system-skills/planning-methods`，37 个）；和 Goals 没有关系 | 规划方法、规划与拆解 | Goals 的方法库、方法包（method pack） |
-| 我的技能 | 本人在能力包页新建／修改、用这台电脑的发布身份签名的一个内容包（项目与个人空间各一个）；与从本机导入的同类 | 能力包页的「我的技能」 | 个人方法库、自建方法 |
+| Skill 目录 | 当前可见的全部 Skill，每项带精确引用 `SkillRef`、生效状态（关、自动、仅手动）和能不能用。个人空间和普通项目优先使用本分区设置，缺行时沿用本人的设置；归宿主的 Agent 定义登记，由 `system.skills` 的 `skills.catalog.list` 等动作读写（`packages/contracts/src/services/skills.ts`，`specs/skill-packs/contract-design.md` 第 8 节）。助理和 Coding 读同一份，不各存名单 | 设置里「技能」一节 | 共同目录（指它时；共同目录是动作目录的旧称，不指 Skill）、方法目录、平台方法目录 |
+| 规划方法 | 技能目录里随系统自带的技能包（`plugins/content/planning-methods`，37 个）；和 Goals 没有关系 | 规划方法、规划与拆解 | Goals 的方法库、方法包（method pack） |
+| 我的技能 | 本人在能力包页新建／修改的内容包（无运行期签名与版本号，项目与个人空间各一个，以固定 UUID 识别）；与从本机导入的同类 | 能力包页的「我的技能」 | 个人方法库、自建方法 |
+| 服务连接 | 平台管外部服务账号的那一套，全 Home 只有一套：授权登录、保管密钥、决定哪个插件能用哪个账号、替插件挂上密钥并发出请求、断开和撤权（用户 2026-12-12 定名） | 服务连接（设置 › 服务连接） | 连接器（指平台这一套时；指 GitHub、Gmail 这类时就写「插件」，不另设「集成插件」一类，用户 2026-12-12 定）；代码里的 `Connector*`、`connectors/` 主要指它 |
 | 连接方式 | 一个服务的授权途径（OAuth、命令行、令牌、MCP） | 连接方式 | method（代码里的 `ConnectorMethod*`） |
 | Agent | 多轮、带工具、按角色运行并受审查的 AI 工作者；外部的叫外部 Agent，是在外部 Runtime 里运行的工作者 | 日常界面写 AI 或助理；与外部工具对比时写内置 AI（见 U6、4.1） | 把 Claude Code、Codex 这类产品叫 Agent（它们是 Runtime） |
 | Runtime（AI Runtime） | 能运行 Agent 或与用户对话的 AI 环境，含外部 AI 工具这个产品（Claude Code、Codex 等） | 具体产品名、外部 AI 工具、电脑上的 AI 工具（见 U6、4.1） | 把外部产品叫 Agent；与 Plugin Runtime、项目运行对象混写（见 2.3） |
@@ -65,27 +62,29 @@
 | Agent role | 插件或系统声明的 Agent 工作方式，起跑时被冻结 | 角色（「系统与插件带来的角色」） | 角色、role、Character（指它时） |
 | 写后检查器 | 人在平台的项目设置里、和项目的目录一起，给一个已授权文件夹存的检查命令：Agent 写完一个它适用的文件后，经命令审查跑一次 | 无（设置页未做） | 检查器（裸写）、checker、诊断器 |
 | 等待检查器 | Agent 的一步在等一个条件时，由宿主按 SDK 的节奏去看那个条件的代码，只看不改 | 无 | 检查器（裸写）、condition checker |
-| Character | 个人拥有的 AI 做事方式，保存即更新原件；加进项目就是这个项目的角色，「做事方式」和「能用什么」两节各自跟随原件或只改本项目。任务按稳定 ID 选择角色。每轮启动时读取当前内容，已在运行的一轮沿用启动时的指令和工具。是宿主设置里的一节（设置 › 角色、项目设置 › 角色），不是插件 | 角色（「我的角色」「这个项目的角色」） | 角色（泛称）、Characters 插件、草稿（指已保存的原件时） |
+| Character | 个人拥有的 AI 做事方式，保存即更新原件；加进项目就是这个项目的角色，「做事方式」和「能用什么」两节各自跟随原件或只改本项目。任务按稳定 ID 选择角色。每轮启动时读取当前内容，已在运行的一轮沿用启动时的指令和工具。是宿主设置里的一节（设置 › 角色、空间配置 › 角色），不是插件 | 角色（「我的角色」「这个项目的角色」） | 角色（泛称）、Characters 插件、草稿（指已保存的原件时） |
 | 项目（Project） | 唯一的工作边界与身份，`project_id` | 项目 | Board（指项目时） |
-| 项目的目录（输入目录、输出目录） | 项目关联的本机文件夹，各带角色：输入只读、可以有多个；输出唯一，Agent、终端、Git 在这里写和跑。没选过输出时就是默认输出目录 `<Home>/outputs/<project_id>`，第一次用到才建；读写都经 `projects.directories.get@1` 和本人的六个 `projects.directories.*` 动作，带 `expected_revision`（[共同设计](../../specs/shared-sources-and-surfaces/spec.md) §3） | 项目设置 →「输入与输出」 | 工作区、工作目录（都指项目文件夹时已退役）；「能力」「目录」的别义见本表其他行 |
+| 项目的文件夹（只读 / 可读写） | 项目关联的本机文件夹，各有一个开关：只读或可读写（第 113 批 D-10 目录两层模型）；不限个数，同一个文件夹可同时关联到多个项目。读写都经 `projects.directories.get` 和本人的 `projects.directories.*` 动作，带 `expected_revision` | 空间配置 › 文件夹 | 输入目录、输出目录（已退役）；工作区、工作目录（单独指项目文件夹时已退役）；「能力」「目录」的别义见本表其他行 |
+| 默认工作目录 | 项目里任务（一轮）、终端或写入没指定文件夹时去的那个文件夹；每个项目恰好一个，总是可读写、不能移除。起初是项目的默认位置 | 空间配置 › 文件夹的「默认工作目录」 | 输出目录（已退役） |
+| 默认位置 | Home 里为项目准备的文件夹 `<Home>/outputs/<project_id>/`，第一次用到才建；起初就是项目的默认工作目录，可「设回默认位置」 | 空间配置 › 文件夹的「设回默认位置」 | 默认输出目录（已退役） |
 | 目标资料库（Goals 根记录） | Goals 在每个项目库里的根记录，一个项目一条，不是项目本身 | 目标资料库（报错与动作「初始化目标资料库」） | Board（指它时） |
 | 讨论（项目讨论） | 右栏里一个项目的群聊与 Thread，在用并继续迭代的产品功能 | 讨论、项目讨论、群聊与 Thread | IM 实验、实验线（它不是实验） |
 | 当前约定（Goal 的） | 一条 Goal 现在要遵守的约定与要求，是 Goals 记下的、带版本的事实，每次修改是一条事件；Runtime 放宽或替换已有约定要引用本人授权；Goal 按它收尾 | 当前约定 | 把 AI 在对话里自称采纳的约束也叫它 |
 | 处理说明（acknowledge） | AI 对一条补充、笔记、要求或本人的决定说「我读到了，我这样处理」；是 AI 的自称，不证明已经照做，Molis 没有核对。只有一处：`goals.events.acknowledge` 是 Goals 的动作，说明落在 Goal 时间线上，说的是 `gevt-` 记录（笔记、要求、本人的决定），只给 MCP 与助理、Agent 调用，处理方式的词表由 Goals 自己持有（对话里的补充没有处理说明，第 113 批换包删去）（`specs/ai-input-receipts/spec.md` §8.4、RCPT-376～383） | 处理说明（时间线上的类型名同；英文 How it will be handled） | 回执（读到状态才叫读到回执）、确认 |
-| 常开插件 | 已删除（第 44B 批，决定 66）：没有哪项声明能让插件每个项目都有、删不掉。原来唯一的常开插件 Shelf 现在是 Runtime 托管的平台部件（`system.shelf`），不进插件列表与项目成员；`openPlugin=shelf` 一类的链接按声明打开它的侧栏格（`docs/system/EXTENSION-POINTS.md` §3.7；`docs/system/SECURITY-INVARIANTS.md` S-34） | 无（界面上它就是右栏的一格） | 平台自带（指 Shelf 时）、常驻插件 |
+| 常开插件 | 已删除（第 44B 批，决定 66）：没有哪项声明能让插件每个项目都有、删不掉。原来唯一的常开插件 Shelf 现在是 Runtime 托管的平台部件（`system.shelf`），不进插件列表与项目成员；`openPlugin=shelf` 一类的链接按声明打开它的侧栏格（`docs/system/SECURITY-INVARIANTS.md` S-34） | 无（界面上它就是右栏的一格） | 平台自带（指 Shelf 时）、常驻插件 |
 | 平台部件名 | 平台自己的地方与部件在代码里的名字（`home`、`attention`、`shelf`、`search` 一类的呈现位置、页面事件的 `owner`、`system.` 开头的提供方）；和插件 id 同字也不是插件名。判据：它指的是壳上固定的一处或平台的一个服务，撤掉任何插件它都还在（例：置物架 2026-11-24 起是平台部件，`SURFACE_SLOT_KINDS` 的 `shelf` 与页面事件 `owner: "shelf"` 指的是这个部件）。反过来，平台代码为了某个插件的内容去认它的 id，不算部件名 | 按各自的显示名 | 用它给插件特判找理由 |
 | 双实例插件 | 已退役（第 109-3 批）：一个插件在每个分区各跑一份完整实例，不再分 Home 一半与项目一半；见[统一装配设计](../../specs/unified-partition-plugins/unified-assembly-design.md) | 无 | 双实例、Home 一半、项目一半（均已删除） |
-| 随激活作业 | 插件这次激活保留、Manifest `background.jobs` 声明过的后台作业（`services.background.keep`）：属于安装，不属于登记它的调用，只有安装自己的授权；单次调用取消、撤权不停它，插件停止、项目关闭或删除、Home 关闭就停，不落盘、不重放（`docs/system/SECURITY-INVARIANTS.md` S-52，`docs/platform/PLUGIN-DEVELOPMENT.md`「随激活存活的后台作业」） | 无 | 后台作业（裸写，见 2.5）、activations 表（Coding 旧写法） |
+| 随激活作业 | 插件这次激活保留、Manifest `background.jobs` 声明过的后台作业（`services.background.keep`）：以安装自己的身份和授权执行（不借原调用者受众），但严格遵守 C-09（用户 2026-12-08 A2 裁定）——登记它的单次调用取消/撤权、MCP 授权撤销、插件停止、项目关闭或删除、Home 关闭均立即中止且零写入，不落盘、不重放（`docs/system/SECURITY-INVARIANTS.md` S-52，`docs/platform/PLUGIN-DEVELOPMENT.md`「随激活存活的后台作业」） | 无 | 后台作业（裸写，见 2.5）、activations 表（Coding 旧写法） |
 | 宿主事件 | 宿主自己发出、插件按 Manifest 声明订阅的事件（X-6），`host.` 前缀；投递方式由类型表固定：定向的只投给事件上记着的那个安装，广播的投给持有登记权限的每个订阅安装；即时、不落库、不重投，订阅不写来源插件（S-54） | 无（用户看不见） | 插件事件（指它时；插件事件由运行中的插件发、落项目库）、领域事件（X-6 的另一种来源，还没有订阅口） |
 | 插件的名字 | `project_plugin_id`、`manifest.plugin_uuid`、`manifest.name`、界面显示名、目录与包名，五样各有用处 | 显示名中英文混用 | 见第 3 节 |
 | 翻译键 | 界面文字在语言文件里的稳定标识，标识概念和位置，不含措辞；措辞是对应语言的值 | 无（用户看不见） | 中文原文当键（第 16 批前的写法，见 2.7） |
-| 文字主人 | 一句界面文字归谁：插件的 `plugin_id`，或平台主人的名字（现行登记为 `workbench` 与 `im-ui`，见 `packages/design-system/resources/registry.json`）；每个主人一张词表，不合成一张 | 无（用户看不见） | 词典所有者；把 `common.*` 当作谁都能写的词（它归 `workbench`） |
+| 文字主人 | 一句界面文字归谁：插件的 `plugin_id`，或平台主人的名字（现行登记为 `workbench`，见 `packages/design-system/resources/registry.json`；原独立 `packages/im-ui` 已删除）；每个主人一张词表，不合成一张 | 无（用户看不见） | 词典所有者；把 `common.*` 当作谁都能写的词（它归 `workbench`） |
 | 语言文件 | 一个文字主人一种语言的一份词表，`locales/<语言>.json`：插件在 Manifest 的 `ui.locales` 声明，平台主人在资源登记表登记语言目录；工作台、宿主、内置与外部插件沿同一套规则取词 | 无 | `*_EN` 词典、`ui.messages`（第 16 批前的写法）、合成总表 `EN` |
 | 文字引用（`TextRef`） | 存下来以后才显示的一句话：键加参数，或用户的原文（`literal`），不存译好的句子；平台绑上主人后叫 `OwnedTextRef`（`@molis-ai/molis-work-contracts/platform/ui`） | 无 | 存译文、存已格式化的日期和数字 |
 | 文字上下文 | 进程里装一次的「现在用哪种语言、去哪查词」，SDK 的 `t`、`say`、`format` 每次读它；由宿主装（`apps/local-host/src/ui-text-provider.ts`），测试用 `installTextForTest` | 无 | — |
 | 语言读取器 | 一个文字主人的语言文件在运行时的读口：哪种语言第一次用到才读那个文件，坏文件不抛（`pluginLocaleReader`，`packages/plugin-runtime/src/locale-packs.ts`） | 无 | — |
-| 基线文件 | `packages/design-system/resources/` 下的共同规格（`ui-spec.json`，有哪些令牌角色、哪些锁定）、内置皮肤（Soft Workbench、Folio）和字体方案；令牌的值只在这里 | 无 | 把 `palette.ts` 当来源（它只把值写成 CSS） |
-| 皮肤 | 一整套颜色、阴影、圆角、动效的值文件（`skins/<id>.json`）；内置 Soft Workbench 与 Folio，Home 保存选中的准确引用 | 外观设置里的皮肤 | Tray、Pill：第 16 批前只换圆角和控件高度的差量，已删除 |
+| 基线文件 | `packages/design-system/resources/` 下的共同规格（`ui-spec.json`，有哪些令牌角色、哪些锁定）、[内置皮肤](../design/DESIGN.md#appearance)和字体方案；令牌的值只在这里 | 无 | 把 `palette.ts` 当来源（它只把值写成 CSS） |
+| 皮肤 | 一整套颜色、阴影、圆角、动效的值文件（`skins/<id>.json`）；可选方案来自[皮肤资源](../../packages/design-system/resources/skins/)，Home 保存选中的准确引用 | 外观设置里的皮肤 | Tray、Pill：第 16 批前只换圆角和控件高度的差量，已删除 |
 | 字体方案 | 一套字族、字重、字距与离线字体的描述（`fonts/<id>.json`）；皮肤推荐一个 | 字体 | 字体栈（那是方案算出来的一个值） |
 | 展示快照 | 一页用的规格、皮肤、字体、语言的身份与问题，不带令牌值和译文（`UiEnvironmentSnapshot`，`resolveUiEnvironment` 算）；首屏与已打开入口共用 | 无 | — |
 | 成果（Artifact） | 人要留存、引用的固定版本与导入文件，存在成果库；类型在 Manifest 的 `artifacts.produces` 声明 | 成果 | 交给别的插件接着用的数据不是成果，叫过程项 |
@@ -94,9 +93,9 @@
 | 复查（Review） | 风险详情里按需安排的一次性 Schedule 对象任务；到点由后台助理读一轮，结果留在 Schedule，风险插件不调 AI、不自动改处置 | 复查 | 自动跟踪、定时复查 |
 | 过程项（process item） | 交给别的插件接着用的数据，在 Manifest 的 `process_items.produces` 声明；不进成果库、侧栏文件和搜索 | 界面里没有单独的词 | 不要叫成果 |
 | 可承接上手材料（`intake`） | 插件在动作的 `intake` 里声明自己能承接上手或交付材料（`platform/item-intake`，如 `code_root`、`documents`、`items` 等，第 44 批 44-1 收拢原第 12 批过渡字段 `onboarding.takes`）；平台按声明发现承接者，不按插件名写名单 | 上手承接、交给插件 | 不要叫「交给 Coding」；原过渡字段 `onboarding.takes` 已收拢 |
-| 只有声明的插件（content） | Manifest 写 `kind: "content"` 的插件：只有身份与展示、`methods`（技能）、`blueprint`（场景包）、`requires`、`upgrade_compatibility`、界面文字和范围（`runtime: { scope: "home" }`）；入口、权限、能力、成果类型、界面贡献都是空列表，其余键一出现就由 SDK 的 `inspectContentPlugin` 点名拒绝（`plugin.declaration_invalid`）。只从签名的内容包（`CONTENT_PACKAGE_FILES`）安装，不起进程、不挂路由、不进 MCP 工具表；技能包和场景包都用它（`specs/skill-packs/contract-design.md` 第 3 节）。不是场景包建议（第 20 批 `BlueprintProposal`）里的 `content` | 还没有界面；文档与将来的界面都叫「只有声明的插件」 | 内容插件；技能包（只指带技能的那种）；内容包（指它的安装包，不指插件）；`pack.json`、`SkillPackRegistry`（2026-10-19 删掉的第二条安装路） |
+| 只有声明的插件（content） | Manifest 写 `kind: "content"` 的插件：只有身份与展示、`methods`（技能）、`blueprint`（场景包）、`requires`、界面文字和范围（无 `version` 与 `upgrade_compatibility`）；入口、权限、能力、成果类型、界面贡献都是空列表，其余键一出现就由 SDK 的 `inspectContentPlugin` 点名拒绝（`plugin.declaration_invalid`）。从内容包（`CONTENT_PACKAGE_FILES`，无运行期签名）安装，不起进程、不挂路由、不进 MCP 工具表；技能包和场景包都用它（`specs/skill-packs/contract-design.md` 第 3 节）。不是场景包建议里的 `content` | 还没有界面；文档与将来的界面都叫「只有声明的插件」 | 内容插件；技能包（只指带技能的那种）；内容包（指它的安装包，不指插件）；`pack.json`、`SkillPackRegistry`（已删） |
 | 场景包（blueprint） | 内容包的场景正文，定义起步步骤，以及角色、Skill、能力、账号、设置和内容建议。默认正文在 `blueprint.json`，Manifest 的 `blueprint.locales` 列出随包译文。 | 场景包 | 场景套组；场景方案、方案（不再用） |
-| 发布者签名 | 插件包由谁发布的签名；它只决定安装信任：要不要首次确认、跑不跑沙箱、动作提供方身份。官方、个人、创作台生成和第三方插件在别处待遇一样 | 界面里没有单独的词 | 官方插件、第三方插件（不是待遇上的分类） |
+| 发布者签名（已退役） | 决定 70 已彻底取消运行期与安装期插件签名与发布者信任分级（未来签名属于独立插件市场服务）。本机运行期统一以唯一 `plugin_uuid` 识别插件，官方、自造、创作台与外部插件共享同一套 `ExtensionHost`、分区库与统一权限模型 | 无 | 运行期验签、发布者信任分级 |
 | 归属角色 | SSOT 各表「归属」列的角色词，由 `scripts/package-owners.mjs` 的 `ROLE_BY_KIND` 按包的类别生成：应用、平台包、Module、横向服务、内置插件、官方集成、工具；`packages/contracts`、`packages/kernel`、`packages/plugin-sdk`、`apps/local-host`、`apps/workbench`、`horizontal/agent-host` 另记「共享核心」。评审人写在 `.github/CODEOWNERS`，同一个脚本生成，`pnpm boundary:check` 校验 | 界面里没有 | — |
 | 组件板 | 设计系统的组件与状态标本页，本地宿主的 `/__ui/catalog`（`pnpm web` 起宿主，默认 `http://127.0.0.1:4173`）；不是 Goals 的看板 | 规格板、控件板混用 | 规格板、控件板、component board |
 | 工作（助理的） | 助理里一项持续的事：用户说的话、助理的回复和它派出去的任务都归在一项工作下，有自己的草稿和进展 | 工作（新工作、我的工作、切换工作）；英文 work | 任务（指它时）、会话（指它时）、受托工作（只在文档里，不对外） |
@@ -135,10 +134,10 @@
 
 - 定义：一项已注册的操作。它有稳定身份（`capability_id` 加 `version`，要固定提供方时再加 `provider_id`）、类别、作用域、可调用者、所需权限、输入 schema 和可选的输出 schema，由一个提供方的处理器兑现。同一份定义供所有入口使用，入口之间只有可见范围和名称适配的差别。
 - 类别（`ActionMetadata.kind`）：`query` 查询、`judgment` 判断、`operation` 操作、`navigation` 打开页面。作用域：`home` 或 `project`。可调用者（`audiences`）：`user`、`agent`、`workflow`、`mcp`、`plugin`。
-- 声明不授予权限。`permissions` 只写需要什么；实际授权来自安装授权，以及「对外接入」里逐个客户端（外部 MCP 客户端和内置 Agent 都算一个客户端）授予的 `action_grants`（`docs/modules/actions.md`）。
+- 声明不授予权限。`permissions` 只写需要什么；实际授权来自安装授权与统一权限服务：外部 MCP 客户端要本人在「对外接入」里为它打开所在空间的开关，对外发送与删除另要本人对那一个动作的允许；内置 Agent 没有开关，按空间默认放行。
 - 提供方（`ActionProvider`）是 `system`、`plugin` 或 `mcp`（接入的外部 MCP 服务）。「提供方」只指这个；模型厂商叫「供应商」。
 - 代码：`ActionDefinition`、`ActionMetadata`、`ActionReference`（`packages/contracts/src/platform/actions.ts`）；插件在 Manifest 的 `actions` 里声明。
-- MCP 工具是动作在 MCP 客户端上的呈现，工具名由动作身份派生，通常是 `molis_work_v1_action_<capability_id>__v<version>`（`apps/mcp/src/action-tools.ts` 的 `molisWorkActionToolName`，前缀常量 `MOLIS_WORK_ACTION_TOOL_PREFIX` 也在那里）。它不是另一种对象。
+- MCP 工具是动作在 MCP 客户端上的呈现，工具名由动作身份派生，通常是 `molis_work_v1_action_<capability_id>`（`apps/mcp/src/action-tools.ts` 的 `molisWorkActionToolName`，前缀常量 `MOLIS_WORK_ACTION_TOOL_PREFIX` 也在那里）。它不是另一种对象。
 - 取舍：文档和代码写「动作」。以 `Action` 开头的类型名出现在 283 个源码文件里，spec 与架构文档也这么写；「能力」在代码里是注册表条目那一层（capability，见下），界面则把动作叫「能力」（第 4 节 U1）。
 - 不是：页面上的按钮。按钮是在某个对象上推荐出来的动作（见推荐选项）。
 
@@ -170,20 +169,18 @@
 **读取分组**
 
 - 定义：提供方在自己 Manifest 的 `read_groups` 里声明的一组动作（`PluginReadGroupDeclaration`，`packages/contracts/src/platform/plugin-read-groups.ts`）：组 id、显示名、一句「包含什么」、本插件自己的几个动作。组里只能放对 `agent` 开放的只读查询（`operation` 为 `query`、`actionEffect` 为 `read`），一个动作至多在一组里；不符的 Manifest 读入时被拒（`packages/plugin-sdk/src/read-group-declarations.ts`）。
-- 一组就是本人给后台任务打开的一「类」。没声明分组的提供方（含宿主自己的提供方，如项目资料）整个算一类；声明了分组的，不在任何组里的动作不给任务。
-- 授权仍按动作逐条记（与 MCP 客户端的授权同一份记录，形状不变）；一条记录属于哪一类，按提供方此刻的分组读出，不另存（`apps/local-host/src/task-grant-categories.ts`）。分组被删、或原来不分组的提供方开始分组，原来那一类显示「已不再提供」（`removed`），读不到。
+- 第 113 批 P3a 删去任务授权（D-23、决定 70）后，它不再是本人给后台任务打开的一「类」：插件的只读 Agent 角色按空间默认读所在项目的只读查询（`docs/system/security-invariants/S-task-grant-subjects.md`），不另记授权。
 - 不是：动作的类别（`ActionMetadata.kind`）。
 
-**任务主体**
+**对外接入开关**
 
-- 定义：一个后台任务在动作授权里的客户端身份，`agent:task:<project_id>:<plugin_install_id>:<key>`（`apps/local-host/src/task-grant-subjects.ts`）。项目与安装由宿主从当次调用上下文取，插件只给 `key`（合同 `TASK_GRANT_SUBJECT_KEY_PATTERN`，不含 `:`）；同一个 key 在别的安装或项目里是另一个主体。前缀 `agent:` 让它用 Agent 受众，动作网关拒绝任何转发进程自称它（S-08）。
-- 只有本人经 `agent.task_grants.set@1` 为它写授权；它没有默认放开的动作（项目资料也要打开），只读、只在自己的项目里；插件的只读业务角色带 `grant_subject` 起跑时，这一轮的动作身份就是它（`docs/system/security-invariants/S-task-grant-subjects.md`）。
-- 不是：内置 Agent 的 `agent:<runtime>`，也不是外部 Runtime 的 `runtime:<id>`；「对外接入」一页不列它。
+- 定义：本人在「对外接入」里为一个外部 MCP 客户端在一个空间设的开关（第 113 批 P3a，用户 2026-12-06 定「每个空间一个开关（推荐）」），存在统一权限服务里（能力 `client:use`，主体 `mcp_client:<id>`）。开着时客户端是这个空间启用的一员：读与普通写按空间默认放行，对外发送与删除仍要本人对那一个动作的长期允许（C-08），本人关掉的单个动作是明确拒绝。关掉后它的每个调用（排队中的、已在路上的）在下一次检查被拒（C-09）（`docs/system/security-invariants/S-08.md`）。
+- 不是：内置 Agent 的 `agent:<runtime>`（它没有开关）；也不是项目文件夹的「只读 / 可读写」开关。
 
 **宿主能力（typed capability）与 Capability**
 
 - 定义：`HostCapabilityDescriptor`（`packages/contracts/src/platform/app-host.ts`）是注册表条目的引用，有 `capability_id`、`version`、`operation`（`query`、`command`、`wait`）。动作是带 `action` 元数据的 capability（`ActionDefinition extends HostCapabilityDescriptor`，`packages/contracts/src/platform/actions.ts`）；R8 删掉了不带 `action` 的 typed 宿主能力（`HostCapabilityDefinition`、`registerCapability`、插件的 `services.capabilities`），注册表里现在只有动作。
-- 现状：宿主只有 `LocalHost.registerAction()`（`apps/local-host/src/local-host.ts`）一个登记口，进动作服务；`CapabilityRegistry`（`packages/kernel/src/capability-registry.ts`）只收带 `action` 的定义。Manifest 的 `capabilities.provides` / `consumes` 列的是动作 id，插件经 `services.actions` 只能调用自己声明消费的（`apps/local-host/src/plugin-actions-client.ts`）；动作写在 Manifest 的 `actions`。
+- 现状：宿主只有 `LocalHost.registerAction()`（`apps/local-host/src/local-host.ts`）一个登记口，进动作服务；`CapabilityRegistry`（`packages/kernel/src/capability-registry.ts`）只收带 `action` 的定义。Manifest 的 `capabilities.provides` 列的是自己提供的动作 id，插件经 `services.actions` 调别家的动作只问统一权限服务（`apps/local-host/src/plugin-actions-client.ts`，第 113 批 P 0b 删了 `consumes`）；动作写在 Manifest 的 `actions`。
 - 调用：一律经动作客户端（`LocalHost.actionClient` / `homeActionClient`）带写明主体（`principal`）的调用者走 `ActionService.invoke`（宿主策略、授权复查、输入输出合同、一次结算）；没有注册的 id 答 `actions.missing`。原先不带调用者的 `LocalHost.invoke()` 已在第 113 批 W1-e 删除。
 - 方向（2026-10-07 用户决定，`specs/archive/repository-anti-corruption/spec.md` §1「两套能力机制收敛」）：对外的只走动作。Goals 的十四个 typed 桥、隔离开发入口与 Agent、调度、工作区的宿主能力先后转成动作，R8「删 typed 通道」把定义类型、注册口和插件的 `services.capabilities` 一起删掉；注册表里没有 typed 条目由 `tests/typed-registry-inventory.test.ts` 核对。
 - 写法：文档写「动作」；只有讲注册表类型时写 capability；讲已删除的旧通道写「宿主能力（typed）」。`docs/system/ARCHITECTURE.md` §4 与 `docs/platform/PLUGIN-PLATFORM.md` §3 里的 Capability 指宿主能力这一层。
@@ -192,7 +189,7 @@
 
 **判断规则（judgment rule）**
 
-- 定义：一条保存即生效的规则（D-16，没有草稿/发布与版本号，后保存的为准）：输入一段内容（至多 8000 字），由 TypeSafe 服务（Jev）按规则返回结构化判断，形态是 `choice`（选一个键）、`noul`（是非加概率）或 `score`（分数）三种之一。规则内容齐全后注册为动作 `functions.rule.<function_key>`（类别 `judgment`，权限 `functions:invoke`）。每次调用留一条判断记录（`JudgmentRecord`，库表 `function_judgments`）。判断只推荐，不取得执行授权。
+- 定义：一条保存即生效的规则（D-16，没有草稿/发布与版本号，后保存的为准）：输入一段内容（整段交给服务，不截断），由 TypeSafe 服务（Jev）按规则返回结构化判断，形态是 `choice`（选一个键）、`noul`（是非加概率）或 `score`（分数）三种之一。规则内容齐全后注册为动作 `functions.rule.<function_key>`（类别 `judgment`，权限 `functions:invoke`）。每次调用留一条判断记录（`JudgmentRecord`，库表 `function_judgments`）。判断只推荐，不取得执行授权。
 - 归属：`modules/judgment-rules`（草稿、版本、样本、判断记录）；编辑器在 `apps/workbench/src/judgment-rules`，从「设置 › 能力包 › 全部能力 → 编辑判断规则」进入 `/settings/judgment-rules`。没有独立的 Functions 插件。
 - 取舍：界面本来就叫「判断规则」。「函数」一词同时被「函数调用」（调用动作）和工作流程里的「模板转换」占用，所以文档不用。
 - 不是：工作流程的「模板转换」（衔接类型，代码里叫 `function`，不调用模型）；也不是已被删除的 Functions 插件。
@@ -235,10 +232,10 @@
 
 **外部会话、会话来源、读取范围、待归类**
 
-- 定义：**外部会话**是外部工具自己保有的对话会话，身份是 `(entry_id, location_key, native_id)` 派生的 `session_key`（前缀 `xs_`，`packages/contracts/src/services/sessions.ts`）。`horizontal/sessions` 只在 `<Home>/external-sessions/external-sessions.db` 里存索引、目录关系缓存、来源进度、读取范围、本人归属决定与模型归属建议；对话全文每次向原来源实时只读，不落盘（标题与 AI 建议短引文是短摘要，不是转录副本），也不向外部工具发消息或恢复进程。
+- 定义：**外部会话**是外部工具自己保有的对话会话，身份是 `(entry_id, location_key, native_id)` 派生的 `session_key`（前缀 `xs_`，`packages/contracts/src/services/sessions.ts`）。`horizontal/sessions` 在 `<Home>/home/home.db`（`EXTERNAL_SESSIONS_HOME_TABLES`）里存索引、目录关系缓存、来源进度、读取范围、本人归属决定与模型归属建议；对话全文按需向原来源实时只读并脱敏带入（`@session` 引用与检索），不向外部工具发消息或恢复进程。
 - **会话来源**是一个产品入口在某个位置的一份可读来源，由 `(entry_id, location_key)` 唯一标识（如本机默认目录 `local:default` 或已绑定连接 `connection:<id>`）。没有适配器的入口如实报 `unsupported`（区分 `tool_gap` 与 `adapter_pending`），不伪装成空列表。
-- **读取范围**是本人对每个会话来源显式设置的允许开关、可选的目录范围与连接选择（`session_read_scopes`），外加每个项目独立的「允许个人助理读取归入本项目的外部会话」开关（`session_project_ai_reads`，默认关闭）。默认不扫任何外部工具目录；每次列会话、读正文、工具内搜索、系统搜索与个人助理单轮引用都在返回前重新核对读取范围（`S-sessions-recheck-before-return`）。
-- **待归类**指尚未由本人归入现存项目、也未能通过唯一项目文件夹或经双向核对的 Git worktree 自动归入单个项目的外部会话（覆盖 `left_unfiled`、`project_gone`、`ambiguous`、`tool_linked`、`relation_gone`、`no_relation` 六档；`reported` 是工具上报绑定下的独立归属状态，不属于待归类）。模型归属建议（`sessions.attribution.suggest@1`）只给出候选、理由与依据，最终归属只由本人决定（`S-sessions-person-decides`）。
+- **读取范围**是本人对每个会话来源显式设置的允许开关、可选的目录范围与连接选择（统一存放在 `UnifiedPermissionService` `permission_grants` 的 `sessions:scope:*`），外加每个项目独立的「允许个人助理读取归入本项目的外部会话」开关（`sessions:read`，默认关闭）。默认不扫任何外部工具目录；每次列会话、读正文、工具内搜索、系统搜索与个人助理单轮引用都在返回前重新核对读取范围（`S-sessions-recheck-before-return`）。
+- **待归类**指尚未由本人归入现存项目、也未能通过唯一项目文件夹或经双向核对的 Git worktree 自动归入单个项目的外部会话（覆盖 `left_unfiled`、`project_gone`、`ambiguous`、`tool_linked`、`relation_gone`、`no_relation` 六档；`reported` 是工具上报绑定下的独立归属状态，不属于待归类）。模型归属建议（`sessions.attribution.suggest`）只给出候选、理由与依据，最终归属只由本人决定（`S-sessions-person-decides`）。
 
 **Agent role（角色声明）**
 
@@ -256,8 +253,8 @@
 **Skill**
 
 - 定义：一份按需读取的文字做法，有名称、适用说明和正文，可声明它会用到的工具；它不授予任何权限，权限仍来自动作授权。同一种东西有三处载体：
-  1. 仓库的 `skills/<名>/SKILL.md`，给开发工具和插件创作台用（随安装发布，不挂进用户的 Runtime，第 44 批删除了 `goal-advance`；创作台挂载 `molis-plugin-dev` 的章节，见 `apps/local-host/src/plugin-builder/skill.ts`）。
-  2. 插件为 Agent 提供的 Skill：类型 `AgentSkillDeclaration` / `AgentSkillDefinition`（`skill_id`、`version`、`name`、`summary`、`tools`、`body`），Manifest 里有两个位置：`agent.skills` 是插件自己的 Agent 用的，`methods` 是提供给别的 Agent（助理、Character）用的；别的来源（内容包、从本机导入）都进同一个技能目录（`system.skills`）。Coding 旧的项目目录安装（`agent.skills.discover`、`agent.skills.install`）已在第 09 批删掉。起跑时只接受精确的 id 与版本。
+  1. 仓库的 `skills/<名>/SKILL.md`，给开发工具和插件创作台用（随安装发布，不挂进用户的 Runtime，第 44 批删除了 `goal-advance`；创作台以 Coding Agent 形态运行并通过 `horizontal/plugin-studio/src/agent.ts` 与 `settings.ts` 注入开发规范与可调 `Advanced Settings` 软指引）。
+  2. 插件为 Agent 提供的 Skill：类型 `AgentSkillDeclaration` / `AgentSkillDefinition`（`skill_id`、`name`、`summary`、`tools`、`body`，按决定 70 / `P1-16` 彻底去除版本号与多版本锁），Manifest 里有两个位置：`agent.skills` 是插件自己的 Agent 用的，`methods` 是提供给别的 Agent（助理、Character）用的；别的来源（内容包、从本机导入）都进同一个技能目录（`system.skills`）。Coding 旧的项目目录安装（`agent.skills.discover`、`agent.skills.install`）已在第 09 批删掉。Skill 永远只留最新版、保存即生效，起跑时按精确 `skill_id` 定位，修改权限统一归 `UnifiedPermissionService`（`asset:edit:skill:<id>`）。
   3. Character 里导入的 Skill 快照（`import_snapshot.skills`），每轮选用其中几个。
 - 取舍：Prologue SDK、导入来源和代码类型都叫 Skill；只有界面和少数标识符（Manifest 的 `methods` 键、`assistant.methods.*`）叫「方法」，而「方法」在界面里还指规划方法、研究方法、连接方式。所以文档统一写 Skill，其余三个「方法」必须写全名。
 - 旧称：方法（指 Skill 时）、Method。
@@ -268,12 +265,12 @@
 - 三种包：一个插件的安装（`plugin:<install_id>`，应用插件与只有声明的插件都是，插件本身就是一个包，Manifest 不加键）；Molis Work 自带（`system:builtin`：宿主内置的角色与提示词、个人助理和没有归属角色的提示词、全部 Agent 工具、对外的 Molis Work MCP）；你的角色（`system:characters`，你写的 Character）。用户自己组包还没有做（[BL-kit-user-packs](../../specs/backlog/BL-kit-user-packs.md)）。
 - 条目五类，各有各的主人：技能（插件声明与 Agent 定义登记）、提示词与插件角色（插件声明与 Agent 定义登记）、Character（`modules/characters`）、工具（Agent Host 的工具全集）、MCP（项目 MCP 归 Agent Host 的 MCP 库，连接带的归连接器，对外的归对外接入）。每个主人写一个上报动作，能力包按登记盖上来源与所属的包，不由上报者自称。
 - 能开关的只有技能（关、自动、仅手动，存在 Agent 定义登记）；其余条目在能力包里看，改去它自己的页面。包没有整包停用。
-- 导出导回：包导出成一个文件，内容包原样带签名，加上本人的提示词改写和角色、工具、MCP 的引用（只带名字和版本，不带配置、地址和凭据）。导回时各部分走各自的路：内容包走插件的安装确认，提示词改写逐条确认后套用（见「提示词改写文件」），引用只核对这里有没有。
+- 导出导回：包导出成一个文件，内容包以标准无签名格式导出，加上本人的提示词改写和角色、工具、MCP 的引用（不带配置、地址和凭据）。导回时各部分走各自的路：内容包走插件的安装确认，提示词改写逐条确认后套用（见「提示词改写文件」），引用只核对这里有没有。
 - 合同与设计：`specs/capability-pack/contract-design.md`；代码：`horizontal/kit`、`apps/local-host/src/kit-*.ts`、`apps/workbench/src/settings-kit.ts` 与 `src/browser/kit/`。
 
 **其余三种「方法」（必须写全名）**
 
-- 规划方法（planning method）：拆解与规划用的方法，是技能目录里随系统自带的一包技能（`packages/system-skills/planning-methods`，37 个，给个人助理用，默认「自动」；用户 2026-11-14 定，第 41 批）。和 Goals 没有关系：助理用它拆解，结果要不要写进 Goals 由助理用 Goals 自己的动作决定。Goals 只留图检查与变更影响（`goals.planning.graph.check`、`goals.planning.impact`），不存、不采用方法。旧称：Goals 的方法库、个人方法、`PlanningMethodPack`（已删）。
+- 规划方法（planning method）：拆解与规划用的方法，是技能目录里随系统自带的一包技能（`plugins/content/planning-methods`，37 个，给个人助理用，默认「自动」；用户 2026-11-14 定，第 41 批，SLIM-09 并入 `plugins/content/`）。和 Goals 没有关系：助理用它拆解，结果要不要写进 Goals 由助理用 Goals 自己的动作决定。Goals 只留图检查与变更影响（`goals.planning.graph.check`、`goals.planning.impact`），不存、不采用方法。旧称：Goals 的方法库、个人方法、`PlanningMethodPack`（已删）。
 - 连接方式（connection method）：一个服务可用的授权途径，`ConnectorMethodOption`（`kind` 为 `oauth`、`cli`、`token`、`mcp`，`packages/contracts/src/services/connector-host.ts`）。
 
 **写后检查器与等待检查器（必须写全名）**
@@ -289,12 +286,13 @@
 - 定义：唯一的工作边界。`project_id` 是它唯一的身份：目录条目用它标识项目，宿主据此选择分区数据库（`docs/system/ARCHITECTURE.md` §2、`docs/modules/projects.md`）。每个分区有一个 SQLite 主库，插件按声明使用主库或持有分区独立库。「个人空间」是保留身份的项目分区，不列为项目，不能改名或删除。
 - 内置插件在个人空间与项目的启用方式见 `PRODUCT.md`「Platform and Plugins」。
 
-**项目的目录（输入目录 / 输出目录）**
+**项目的文件夹（只读 / 可读写，默认工作目录，默认位置）**
 
-- 定义：项目关联的本机文件夹，每个带角色 `roles`：**输入**（只读，可多个）与**输出**（唯一，可写；同一个文件夹可以两者都是）。读写经动作：读是 `projects.directories.get@1`（受众含 user、plugin、agent、workflow、mcp），改是本人的 `projects.directories.{add_input,remove_input,set_output,repair,map_source,unmap_source}@1`（权限 `projects:settings`），都带读到的 `expected_revision`，过期以 `actions.conflict` 拒绝。只作输入的目录谁都只能读：Git、终端、Character、Agent 的会话与轮次不在那里写或跑（`projects.directory_input_only`）。
-- 默认输出目录：没选过输出的项目，输出是 Home 的 `outputs/<project_id>/`，目录库里是真实的一行（`canonical_path` 是 `project-output:<project_id>`，不存路径）；文件夹第一次写或运行时才建。
-- 存储：目录库 `projects/catalog.db` 的 `workspaces`、`workspace_project_memberships`（`role_input`、`role_output` 两列）、`workspace_source_links`（另一台设备的目录对应到本机的哪个文件夹）和 `project_instruction_settings`（关读取的开关与本人确认过的输出；2026-11-19 发布前 v1 复位拍平后的目录库第 1 版基线，后续结构演进经 `apps/local-host/src/project-catalog-contract.ts` 的 `CATALOG_UPGRADES`）；项目库的 `material_recent_uses` 是「最近用过」（同属 `apps/local-host/src/project-database-schema.ts` 第 1 版基线）。
-- 旧称：「工作区」「工作目录」在指项目文件夹时退役；「浏览目录 / 首选工作区」是已删除的旧设置，不再有。
+- 定义（第 113 批 D-10 目录两层模型）：操作系统已授权的文件夹默认可读；项目关联的每个本机文件夹带一个开关 `access`：**只读**（`read`）或**可读写**（`read_write`）。本人加的默认可读写，工具带入、本人还没确认的默认只读。不限个数，同一个文件夹可同时关联到多个项目（包括别的项目的默认位置）。读写经动作：读是 `projects.directories.get`（受众含 user、plugin、agent、workflow、mcp），改是本人的 `projects.directories.{add,remove,set_access,set_default,repair,map_source,unmap_source,set_instructions}`（权限 `projects:settings`），都带读到的 `expected_revision`，过期以 `actions.conflict` 拒绝。只读文件夹谁都只能读：Git 的写、终端、原生 Character、Agent 的会话与轮次、本机进程的 MCP 不在那里写或开进程（`projects.directory_read_only`），读取始终允许。开关存在统一权限服务的空间授权 `dir:write:<workspace_id>`。
+- 默认工作目录：每个项目恰好一个（`ProjectDirectory.default`），任务、终端或写入没指定文件夹时去这里；总是可读写（不能改成只读）、不能移除，要先 `set_default` 换一个；换了以后之前那个仍留在项目里（项目自己的默认位置除外：它离开项目，文件不动，「设回默认位置」随时加回）。
+- 默认位置：项目起初的默认工作目录，是 Home 的 `outputs/<project_id>/`，目录库里是真实的一行（`canonical_path` 是 `project-output:<project_id>`，不存路径）；文件夹第一次写或运行时才建。
+- 存储：目录库 `projects/catalog.db` 的 `workspaces`、`workspace_project_memberships`（`is_default` 一列）、`workspace_source_links`（另一台设备的目录对应到本机的哪个文件夹）和 `project_instruction_settings`（关读取的开关与本人确认过的默认工作目录；2026-11-19 发布前 v1 复位拍平后的目录库第 1 版基线，后续结构演进经 `apps/local-host/src/project-catalog-contract.ts` 的 `CATALOG_UPGRADES`）；项目库的 `material_recent_uses` 是「最近用过」（同属 `apps/local-host/src/project-database-schema.ts` 第 1 版基线）。
+- 旧称：「输入目录」「输出目录」「默认输出目录」「输入与输出」随第 113 批 D-10 退役；「工作区」「工作目录」单独指项目文件夹时退役（「默认工作目录」是现行词）；「浏览目录 / 首选工作区」是已删除的旧设置，不再有。
 
 **目标资料库（Goals 根记录）**
 
@@ -306,14 +304,14 @@
 
 - 不再是项目的名字。2026-10 起 `board_id` 已改为 `project_id`（`docs/system/ARCHITECTURE.md` §2），文档里不再用 Board 指项目。
 - 代码里还剩的 Board 标识符指的是项目或目标资料库：多数是目标资料库（`GoalsBoardRecord`，表 `boards`）。表名 `boards` 按 2026-10-06 的决定保留（它是 Goals 的根记录，不是第二个身份）；其余标识符的改名见第 5 节。
-- 正当的别的用法，不属于改名范围：Goals 的**看板**视图（与列表、依赖画布并列，同一份 Goal 与关系的派生视图）；Agent 的**任务板、步骤板**（Prologue SDK 的概念，`horizontal/agent-host/src/adapters/prologue-taskboard.ts`、`plugins/native/coding/src/taskboard.ts`）；设计系统的**组件板**（`/__ui/catalog`，`DESIGN.md`）。
+- 正当的别的用法，不属于改名范围：Goals 的**看板**视图（与列表、依赖画布并列，同一份 Goal 与关系的派生视图）；Agent 的**任务板、步骤板**（Prologue SDK 的概念，`plugins/native/coding/src/taskboard.ts`）；设计系统的**组件板**（`/__ui/catalog`，`docs/design/DESIGN.md`）。
 
 ### 2.5 其他易混的词
 
-- **观测和采集层**：平台共用的产品能力（包 `horizontal/observation`，用户看到的名字是「工作记录」），记录获准的用户行为、过程、结果与当时条件，提供工作记录、证据快照、覆盖登记与缺口、样本留存；读取动作、用途与跨项目权限、保留与清理、界面归第 29 批，样本留存由第 30 批接入（现行干净基线 `observation.db` v1、`observation.holds.*@1`）。评测负责判断效果，主动助理负责理解与建议，二者共用记录。第 28 批已接入写入面（#2059，2026-11-14 合入 `4417d2bcd3`）；见[独立需求](../../specs/observation-collection/spec.md)、[合同稿](../../specs/observation-collection/contract-design.md)与[评测设计](../../specs/observation-collection/evaluation-path-design.md)。
+- **观测和采集层**：平台共用的产品能力（包 `horizontal/observation`，用户看到的名字是「工作记录」），记录获准的用户行为、过程、结果与当时条件，提供工作记录、证据快照、覆盖登记与缺口、样本留存；读取动作、用途与跨项目权限、保留与清理、界面归第 29 批，样本留存由第 30 批接入（现行干净基线 `observation.db` v1、`observation.holds.*`）。评测负责判断效果，主动助理负责理解与建议，二者共用记录。第 28 批已接入写入面（#2059，2026-11-14 合入 `4417d2bcd3`）；见[独立需求](../../specs/observation-collection/spec.md)、[合同稿](../../specs/observation-collection/contract-design.md)与[评测设计](../../specs/observation-collection/evaluation-path-design.md)。
 - **工作记录**：采集层写成的一条条记录（谁、在哪、什么时候、哪个阶段、结果、当时条件、证据引用和覆盖状态）。它不是业务事实，业务状态仍向主人读；写入面见 `horizontal/observation`。
 - **端到端评测**：包 `horizontal/evaluation`、系统动作 `system.evaluation`；从初始意图与条件到真实交付，按冻结样本的独立预期判定、比较和复查。它只持有评测样本、冻结预期、运行结论与人工复查（Home 块 `observation`，`<Home>/observation/observation.db`，无版本），原始记录、证据与样本留存仍归观测采集层。
-- **评测样本留存**：`observation.holds.{put,release,list}@1` 在采集层为评测样本关联的记录与加密快照挂的豁免；有效期默认 120 天，过期失去豁免，删项目或清插件数据优先。
+- **评测样本留存**：`observation.holds.{put,release,list}` 在采集层为评测样本关联的记录与加密快照挂的豁免；有效期默认 120 天，过期失去豁免，删项目或清插件数据优先。
 - **隔离回放**：在 `withObservationSource("replay", ...)` 中重跑样本，目标动作的记录标 `source_class: "replay"`；外部发送/连接器写动作被受控 client 阻断并记回执，真实工作查询默认排除回放。它不重写历史事实，内部本地写仍须由场景使用隔离临时项目。
 - **未知与失败**：评测结论的闭集是 `passed`/`failed`/`unknown`；覆盖缺口、证据缺失、窗口未完、未曝光、待人工复查归 `unknown`，只有观察到硬违例才判 `failed`。
 - **六阶段**：`understanding`、`materials`、`skill`、`interaction`、`execution`、`delivery`，用于定位失败和跨版本差异；没有预期的阶段是未评测，不是通过。
@@ -336,18 +334,18 @@
 ### 2.6 讨论（项目讨论）
 
 - 定义：右栏的「讨论」页签（页签名「讨论」，页内标题「项目讨论」，内嵌页标题「群聊与 Thread」）：一个项目里的群聊和内联 Thread。它是在用、会继续迭代的产品功能，不是实验，也不是待删的东西（2026-10-08 用户决定，`specs/archive/repository-anti-corruption/spec.md` §1「右栏『讨论』页签与 IM 代码」）。
-- 代码：页签与内嵌框在 `apps/workbench/src/side-panel.ts:38,42`；服务端包 `server/`（`@molis-ai/molis-work-module-local-collab`，Home 下的库 `server/server.sqlite`，表名前缀 `mw_`，`modules/local-collab/src/database.ts`）里的群聊域；界面包 `packages/im-ui`（`@molis-ai/molis-work-im-ui`）；合同子路径 `@molis-ai/molis-work-contracts/services/im`；宿主挂载在 `apps/local-host/src/im-server.ts`。`apps/server` 是同一服务的独立启动器，没有产品入口，去留随功能迭代另定。
+- 代码：页签与内嵌框在 `apps/workbench/src/side-panel.ts`；服务端包 `modules/local-collab`（`@molis-ai/molis-work-module-local-collab`，Home 下的库 `server/server.sqlite`，表名前缀 `mw_` 与 `im_`，`modules/local-collab/src/database.ts`）里的群聊域；讨论界面归属工作台 `apps/workbench`（原独立 `packages/im-ui` 已删除）；合同子路径 `@molis-ai/molis-work-contracts/services/im`；宿主挂载在 `apps/local-host/src/im-server.ts`。`apps/server` 是同一服务的独立启动器，没有产品入口，去留随功能迭代另定。
 - 写法：文档写「讨论」或「项目讨论」，代码缩写是 IM。不再写「IM 实验」「实验线」。它也不在内置插件清单里。
-- 同一决定里的三处账目修正不属于命名，列在这里避免误会：`server/server.sqlite` 已登记进 Home 数据与备份表（`docs/system/HOME-DATA.md` 3.4），`uninstall --purge-user-data` 也清除 `server/`（W2-12）；宿主不再直接读它的表（`apps/local-host/src/im-server.ts` 已于 W2-06 改走 `ContinuityService.projectOwner`）；`server` 的包类别已由基础包改成业务包（`scripts/workspace-packages.mjs:36` 标 `module`，按 Module 规则检查）；`packages/im-ui` 是界面包、不拥有事实，仍标 `foundation`（同文件第 37 行），是否改类另待决定。
+- 账目归属：`server/server.sqlite` 已登记进 Home 数据与备份表（`docs/system/HOME-DATA.md` §3.4），`uninstall --purge-user-data` 也清除 `server/`；宿主不再直接读它的表（`apps/local-host/src/im-server.ts` 走 `ContinuityService.projectOwner`）；`modules/local-collab` 按 Module 规则登记与检查；原独立 `packages/im-ui` 已退场删除。
 
 ### 2.7 术语与翻译键
 
-- 现行写法：全系统经 `apps/workbench/resources/languages.json` 并行支持中 / 英 / 日三语（`zh`/`en`/`ja`）并面向 N 语种扩展。代码用 `t("<主人>.<位置>.<元素>", 参数)`，各主人在自己的语言文件（`locales/<语言>.json`）里提供对应语种文案；日期和数字用 `format` / `dateArg` / `numberArg` / `dateTimeLocale()`，存下来以后才显示的系统句子存 `OwnedTextRef` / `TextRef`。平台文字主人登记在 `packages/design-system/resources/registry.json`（现含 `workbench` 位于 `apps/workbench/resources/locales/` 与 `im-ui` 位于 `packages/im-ui/resources/locales/`），各插件在自己的 `locales/` 维护，不合成总表。用法见 `skills/molis-plugin-dev/text-and-appearance.md`。
+- 现行写法：全系统经 `apps/workbench/resources/languages.json` 并行支持中 / 英 / 日三语（`zh`/`en`/`ja`）并面向 N 语种扩展。代码用 `t("<主人>.<位置>.<元素>", 参数)`，各主人在自己的语言文件（`locales/<语言>.json`）里提供对应语种文案；日期和数字用 `format` / `dateArg` / `numberArg` / `dateTimeLocale()`，存下来以后才显示的系统句子存 `OwnedTextRef` / `TextRef`。平台文字主人登记在 `packages/design-system/resources/registry.json`（现行登记为 `workbench`，位于 `apps/workbench/resources/locales/`），各插件在自己的 `locales/` 维护，不合成总表。用法见 `skills/molis-plugin-dev/text-and-appearance.md`。
 - 第 14 批先交合同、工具和样例，第 16 批将现有入口一次切换。此前的中文原文键、`*_EN` 聚合与 `ui.messages` 不再是作者写法；旧字段明确拒绝，不在运行时保留两套读取。用户自己的项目名、正文、历史对话和原始回执保留原文。
 - 决定（2026-10-08，`specs/archive/repository-anti-corruption/spec.md` §1「界面翻译」，用户没有选推荐）：全部换成稳定键，词典按主人分，CI 查缺失、无用与冲突；路线第 5 波的「翻译按主人分」改成「稳定键」，先做一个插件样板（W5-03）。
 - 术语怎样对应键（规则；实际用法有调整时，在同一个 PR 里改本节）：
   1. 键标识概念和位置，不含措辞；各语种（`zh`/`en`/`ja` 及扩展语种）措辞都是语言文件的值。所以第 4 节的界面用词获批后只改对应语言的值，键、代码标识符和文档都不动；不获批就保持现值。各语种值同一批校准，例如「能力」在英文中译作 Capabilities（`apps/workbench/resources/locales/en.json` 的 `workbench.settings-assistant.capabilities`）。
-  2. 键用英文小写加点分层，形如 `<主人>.<位置>.<元素>`：主人是插件 `plugin_id` 的最后一段，或平台主人（`workbench`、`im-ui`）；`settings`、`shell` 这类宿主区域写成 `workbench` 的第二段（`workbench.settings.*`），不另设主人。第一段只用小写字母、数字和连字符，所以下表「键里的词」用在第二段起。键里指本表概念的那一段，用下表「键里的词」；旧称不进新键。示例（不是现存的键）：`workbench.judgment_rule.editor.scene`。
+  2. 键用英文小写加点分层，形如 `<主人>.<位置>.<元素>`：主人是插件 `plugin_id` 的最后一段，或平台主人（`workbench`）；`settings`、`shell` 这类宿主区域写成 `workbench` 的第二段（`workbench.settings.*`），不另设主人。第一段只用小写字母、数字和连字符，所以下表「键里的词」用在第二段起。键里指本表概念的那一段，用下表「键里的词」；旧称不进新键。示例（不是现存的键）：`workbench.judgment_rule.editor.scene`。
   3. 下表的词与第 5 节 R-A 的新标识符同源，代码改名完成后键里的词与标识符一致。
   4. 同一主人、同一语言的词表不允许重复键；检查同时核对主人的声明、各语言缺键、多余键和参数。不同位置的键若指同一概念，措辞仍要对照本表；例如 U1 的「动作库」和「能力库」不能仅靠键不同而并存，语义一致性由评审核对。
   5. 未使用的旧术语不通过改名继续保留；删去无用条目，避免把历史措辞带进新入口。
@@ -382,7 +380,7 @@
 
 | 术语 | 含义 |
 | --- | --- |
-| 公开状态词汇 | 平台能力对其消费者使用的一组状态 ID 和家族，来自 [contracts 词表](../platform/STATE-VOCABULARY.md) |
+| 公开状态词汇 | 平台能力对其消费者使用的一组状态 ID 和家族，来自 [contracts 词表](../../packages/contracts/src/platform/state-vocabulary.ts) |
 | 状态家族 | 状态环的语义类别，例如进行中、需核对，与业务状态 ID 各有各的用途 |
 | 状态机声明 | Manifest 的 `state_machines`，包含机器 ID、版本、状态及其家族、初始态和终态 |
 | `machine_id` | 一台机器的稳定 ID，由插件 ID 和一个本地名组成 |
@@ -465,18 +463,18 @@
 
 ## 4. 界面用词决定记录
 
-以下各项已由用户批准（U8 于 2026-11-04 批准，U1～U7 及 §4.1 于 2026-11-17 批准）。新增或修改用户可见文案时直接遵守本节结论，写作规范详见 [`skills/molis-plugin-dev/text-and-appearance.md`](../../skills/molis-plugin-dev/text-and-appearance.md#怎么写界面文案)。
+以下各项已由用户批准（U8 于 2026-11-04 批准，U1～U7 及 §4.1 于 2026-11-17 批准）。新增或修改用户可见文案时直接遵守本节结论，写作规范见[设计指南](../design/DESIGN.md#copy)。
 
 **U1　动作叫「能力」还是「动作」（2026-11-17 已批准）**
 
-- 现状：界面把动作目录叫「能力」：顶栏「能力」「打开能力服务」（`apps/workbench/src/arrival/shell.ts`），页面「能力包 › 全部能力」（`apps/workbench/src/settings-capability-library.ts`、`apps/workbench/src/settings-kit.ts`），创作台「能力板」（`horizontal/plugin-studio/src/agent-studio-client-board.ts`），角色页「角色可选能力」（`modules/characters/src/actions.ts`），助理提示词里的「可用能力目录」（`apps/local-host/src/assistant/assistant-service.ts`），报错「能力未注册或版本已失效」（`packages/kernel/src/action-service.ts`）。在 `apps/workbench/src`、`plugins/native`、`apps/local-host/src` 里，「能力」出现 264 行，「动作」200 行（只数 `.ts/.mts/.mjs`，不含测试和英文翻译文件；含注释、提示词和动作说明，不全是界面文字）。
+- 现状（2026-11 历史快照，已按下方决定收口）：当时界面曾把动作目录叫「能力」：顶栏「能力」「打开能力服务」（`apps/workbench/src/arrival/shell.ts`），页面「能力包 › 全部能力」（`apps/workbench/src/settings-capability-library.ts`、`apps/workbench/src/settings-kit.ts`），创作台旧能力板，角色页「角色可选能力」（`modules/characters/src/actions.ts`），助理提示词里的「可用能力目录」（`apps/local-host/src/assistant/assistant-service.ts`），报错「能力未注册或版本已失效」（`packages/kernel/src/action-service.ts`）。当时在 `apps/workbench/src`、`plugins/native`、`apps/local-host/src` 里，「能力」出现 264 行，「动作」200 行（只数 `.ts/.mts/.mjs`，不含测试和英文翻译文件；含注释、提示词和动作说明，不全是界面文字）。
 - 同一页里两个词并用：判断规则编辑器里既有「从动作库加入」「原动作不可用」（`apps/workbench/src/judgment-rules/client-render.ts`），又有「搜索能力」「没有匹配的能力」（`apps/workbench/src/judgment-rules/ui.ts`、`client-render.ts`）。
 - 同一组页面两个名字：顶栏进入的是「能力 · 系统服务」，设置里同样四页（能力库、服务连接、对外接入、调用记录）却放在「工具与接入」组下（`apps/workbench/src/settings-sections.ts`）。该组还含「AI 与执行工具」，范围比前者大，所以这一条不要求合并，只请确认。
 - 决定（2026-11-17）：界面统一用「能力 / 能力库」指目录里的条目；页面上推荐给用户的下一步仍叫「动作」（「页面动作」「推荐动作」）。代码与文档仍写 Action。
 
 **U2　界面里出现的「Functions」改成「判断规则」（2026-11-17 已批准）**
 
-- 现状：Functions 插件已不存在，但这些用户可见的文字还在用这个名字：`apps/local-host/src/connector-access.ts`（错误提示「请在使用此连接的模型、Images、Functions 或 Coding 设置中……」）、`apps/local-host/src/connector-directory.ts`（TypeSafe 连接的说明与用途标签）、`apps/local-host/src/host-connector-methods.ts` 和 `apps/workbench/src/judgment-rules/client.ts`（「Functions 请求失败」）、`apps/local-host/src/plugin-builder-surface.ts`（「请在 Functions 设置中配置 TypeSafe Key」）、`apps/workbench/src/settings-connector-guide.ts`、`apps/workbench/src/settings-connectors.ts`（含按钮「查看 Functions」，实际链到能力库）。英文界面的对应译文随之改。
+- 现状（2026-11 历史快照，已清零）：Functions 插件退场后，旧连接器引导、判断规则页与创作台曾遗留过「Functions」字样（原分散于宿主旧连接器模块与判断规则客户端），现均已按下方决定改为「判断规则」并迁入 `locales/*.json`。
 - 决定（2026-11-17）：界面全部改为「判断规则」（英文 `judgment rules`）。
 
 **U3　Skill 在界面统一叫「技能」（2026-11-17 已批准）**
@@ -496,7 +494,7 @@
 
 **U6　「角色」同时指 Character 和 Agent role；外部 AI 工具和它里面的工作者都被叫成「Agent」**
 
-- 现状（角色）：「角色」页把「我的角色」（Character）和「系统与插件带来的角色」（Agent role）放在一页（`apps/workbench/src/characters/ui.ts:41,47`）；Coding 的提示同一句里写「已发布角色」和「左侧 Characters」（`plugins/native/coding/src/panels-messages.ts:467`）。
+- 现状（2026-11 历史快照，现行文案已迁入各主人 `locales/*.json`）：当时「角色」页把「我的角色」（Character）和「系统与插件带来的角色」（Agent role）放在一页（`apps/workbench/src/characters/ui.ts:41,47`）；Coding 旧提示曾在同一句里写「已发布角色」和「左侧 Characters」。
 - 现状（Agent 一词）：界面里指外部 AI 工具的地方写过「原生 Agent」「本地 Agent」「本机 Agent」「外部原生 Agent」「外部 Agent」「终端 Agent」「Agent CLI」，还有单写的「Agent」（导入对话框的下拉框标签，选项却是 Codex、Claude Code、Cursor 这样的产品；Shelf 的缺省运行工具名）；设置页「AI 与执行工具」写的是「Runtime」和「执行工具」（`apps/workbench/src/settings-renderer.ts:73-74`）。按 2.3 的判法逐条分，绝大多数是产品、导入来源或运行环境，只有几条在说工作者本身。
 - 范围：按字面搜过源码里带中文的「Agent」（不含测试、规格、文档和词典文件），指外部 AI 工具或其中工作者的都在下面两张表里。指内置 Agent、插件自己的 Agent（Coding、插件创作台的「代码 Agent」、Schedule 的项目 Agent）和 Agent 这个概念的，不在此列。下面是请你批准的完整字面清单，只换名词，不动别的字。
 - 词典（历史说明）：第 16 批前旧英文词典曾分散在各 `*en.ts` 与 `messages.ts`（现均已删除，统一改由各主人 `locales/<语言>.json` 承载）。以下两表保留 2026-10/11 审核时的历史原文对照。
@@ -553,9 +551,9 @@ B　说工作者本身的（做事、用自己的权限、请求授权和提问�
 ### 4.1 面向零 AI 基础用户的界面白话准则、五条标尺与三语核心词表（2026-11-17 批准，2026-11-24 校准三语终版）
 
 - **五条校准标尺**：① **温和友好**（用「你」，禁用公文冷词 `此…` / `该…` / `予以` / `尚未` / `暂无` / `如需` / `已被拒绝` / `未能完成操作`；报错与中断交代「已有内容都保留着」）；② **克制不聒噪**（删 `您可以在` / `正在为您` / `本页面用于` / `请先确认` / `确定要…吗`，不说教不叠括号）；③ **用词精准、守住边界**（只读说只读、结果未知说不确定是否完成、停用不说删除、停止不说撤销）；④ **立场中性可靠**；⑤ **克制信息暴露**（主界面绝不裸露原始错误码 `MODEL_HTTP_ERROR` / `SYNC_*`、JSON 字段名 `result_subject` / `subject.read`、路径与开发命令，技术细节只入「诊断编号」与「设置 › 诊断」）。
-- **内部架构词不进日常界面**：`宿主`（改为 `Molis Work`、系统或直接写 `「设置 › …」`）、`Runtime payload`（改为 `安装文件`）、`超出宿主执行边界`（改为 `超出本次允许范围`）、`权威状态 / 投影`（直接说对象名、当前记录、列表或预览）、`幂等运行记录`（改为 `共用运行记录，不重复执行`）、`游标 / 世代 / 父子 Contract`（改为 `同步进度 / 版本 / 层级关联信息`）、`提供方 / 调用方 / 调用者`（改为 `当前已装的功能 / 当前功能 / 使用处`）、`已落盘 / 不会落盘 / 终端通道 / 对象挂载位`（改为 `已保存 / 不会保存 / 终端连接 / 关联内容区`）、指代项目关联文件夹的 `工作区 / 工作目录`（改为 `项目目录 / 输入目录 / 输出目录`）。
+- **内部架构词不进日常界面**：`宿主`（改为 `Molis Work`、系统或直接写 `「设置 › …」`）、`Runtime payload`（改为 `安装文件`）、`超出宿主执行边界`（改为 `超出本次允许范围`）、`权威状态 / 投影`（直接说对象名、当前记录、列表或预览）、`幂等运行记录`（改为 `共用运行记录，不重复执行`）、`游标 / 世代 / 父子 Contract`（改为 `同步进度 / 版本 / 层级关联信息`）、`提供方 / 调用方 / 调用者`（改为 `当前已装的功能 / 当前功能 / 使用处`）、`已落盘 / 不会落盘 / 终端通道 / 对象挂载位`（改为 `已保存 / 不会保存 / 终端连接 / 关联内容区`）、指代项目关联文件夹的 `工作区 / 工作目录 / 输入目录 / 输出目录`（改为 `文件夹 / 关联的文件夹 / 默认工作目录 / 默认位置`）。
 - **AI 与工程概念词在日常界面一律转译成直白人话**：`Runtime / 运行时` → `外部 AI 工具 / 电脑上的 AI 工具 / 默认 AI 工具`；`Agent / 内置 Agent` → `AI / 助理 / 内置 AI`；`子代理 / 原子任务` → `子任务`；`Prompt / Runtime Prompt` → 日常说明写 `AI 指令说明 / 做事要求`、生图写 `画面描述`、专用编辑页写 `指令说明（提示词）`；`上下文 / 放进上下文 / 超出上下文窗口 / 整理上下文` → `参考内容 / AI 已收到 / 超出当前 AI 一次能读完的长度 / 浓缩早期对话记录`；裸 `tokens` → 首次说明写 `AI 字数额度（按字数折算为 tokens）`；`快照` → `当时的内容备份 / 已保存的文件版本 / 重新读取`；业务处的 `回执` → `执行结果 / 操作记录`；创作台 `能力板 / 替身 / 门禁 G1–G6 / 规格板 / 规格校验 / 功能合同 / 沙箱试运行` → `项目可供插件使用的功能 / 试运行模拟 / 自动检查 / 组件库 / 功能清单 / 安全试运行`；中文句子里不夹杂英文业务词（`新建 Goal → 新建目标`、`这条 Item → 这条消息`、`开 Thread → 发起话题`）。
-- **三语符号、大小写与核心术语**：中/日语引用按钮、菜单或对象名称统一用直角引号 `「…」`，英文用弯引号 `“…”` 与自然美式缩略（`isn’t` / `hasn’t` / `couldn’t`，美式拼写 `authorized` / `judgment` / `canceled`，全界面 Sentence case）；层级路径统一用 ` › `；日语正文用克制温和的 `です・ます` 敬体。常用核心三语对照如下（完整写作规范见 [`skills/molis-plugin-dev/text-and-appearance.md`](../../skills/molis-plugin-dev/text-and-appearance.md#怎么写界面文案)）：
+- **三语符号、大小写与核心术语**：中/日语引用按钮、菜单或对象名称统一用直角引号 `「…」`，英文用弯引号 `“…”` 与自然美式缩略（`isn’t` / `hasn’t` / `couldn’t`，美式拼写 `authorized` / `judgment` / `canceled`，全界面 Sentence case）；层级路径统一用 ` › `；日语正文用克制温和的 `です・ます` 敬体。常用核心三语对照如下（语言文件写法见[本地化指南](../../skills/molis-plugin-dev/text-and-appearance.md)）：
 
 | 概念 | 简体中文（`zh`） | 英文（`en`） | 日语（`ja`） |
 | --- | --- | --- | --- |
@@ -640,6 +638,7 @@ B　说工作者本身的（做事、用自己的权限、请求授权和提问�
 | 方法（指 Skill） | `docs/horizontal/agent-host.md`、`docs/platform/PLUGIN-DEVELOPMENT.md`、`plugins/native/coding/README.md`、`specs/coding-plugin/spec.md` |
 | 行为（指推荐选项） | `docs/platform/PLUGIN-DEVELOPMENT.md`、`packages/plugin-sdk/README.md`、`plugins/official-integrations/catalog/README.md`、`skills/molis-plugin-dev/{elements,host,integrations}.md`、`specs/action-architecture/spec.md` |
 | Board（指项目） | `docs/mcp.md`、`docs/mcp.en.md`、`plugins/native/goals/README.md` |
+| 连接器、集成插件（按所指改成服务连接或插件） | `docs/system/{CALL-CHAINS,HOME-DATA,ARCHITECTURE}.md`、`docs/installation.md`、`docs/SSOT-MATRIX.md`、`docs/platform/{PLUGIN-DEVELOPMENT,NETWORK,LOCAL-HOST}.md`、`plugins/official-integrations/catalog/README.md`、`packages/plugin-sdk/README.md`、`skills/molis-code-review/references/`；界面中文词条另有 4 处，改界面用词先经用户批准 |
 
 按日期的迁移记录和归档 spec（`specs/action-architecture/migration.md`、`specs/archive/`、`specs/molis-work-architecture-reorganization/`）保持当时的写法，不回改。
 
@@ -649,7 +648,7 @@ B　说工作者本身的（做事、用自己的权限、请求授权和提问�
 
 ### 第 33 批：Coding 与材料恢复闭环的词
 
-- **估点（Story Point）**：Coding 对任务相对工作量、复杂度与不确定性的估计；现行取值为正整数斐波那契（1、2、3、5、8、13、21、34、55、89、144……，无硬封顶），不是小时、token 或费用。未估点写「未估点」，不当作 0 或 1。
+- **估点（Story Point）**：Coding 对任务相对工作量、复杂度与不确定性的估计；Coding 的取值为正整数斐波那契（1、2、3、5、8、13、21、34、55、89、144……，无硬封顶），这是 Coding 自己的规则；平台只要求是正数（第 113 批 A-63）。不是小时、token 或费用。未估点写「未估点」，不当作 0 或 1。
 - **已估算部分**：Board 里只有部分叶子有估点时，只对已有估点的部分算出的进度；不能说成整个范围的进度，也不能显示 100%。
 - **结果未知（unknown outcome）**：命令或外部写入已经发出，但没有拿到可核对的退出结果；所在步骤标「结果未知，待核对」，先核对，不自动重跑，也不计入完成数或加权进度。
 - **跳过（skip）**：本人决定不做这一步，但这一步仍在需求范围内；它保留在分母里，不冒充完成，也不等于「移出范围」。

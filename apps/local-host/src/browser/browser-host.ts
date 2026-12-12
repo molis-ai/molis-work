@@ -4,7 +4,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
+import { LOOPBACK_HOSTNAMES, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { BrowserProblemCode } from "@molis-ai/molis-work-contracts/services/browser";
+import { BrowserSearch } from "./browser-search.js";
 import { BrowserPage } from "./browser-page.js";
 export { BrowserPage, browserAddress, safeFilename, shortcutCommands } from "./browser-page.js";
 export type { BrowserListener } from "./browser-page.js";
@@ -34,6 +36,7 @@ interface Running {
 }
 
 export class BrowserHost {
+  readonly search: BrowserSearch;
   private running: Promise<Running> | null = null;
   private current: Running | null = null;
   private readonly pages = new Map<string, BrowserPage>();
@@ -46,6 +49,7 @@ export class BrowserHost {
 
   constructor(private readonly options: BrowserHostOptions) {
     const root = path.join(options.homeDirectory, "browser");
+    this.search = new BrowserSearch(root);
     this.profile = path.join(root, "profile");
     this.downloadDir = path.join(root, "downloads");
     this.uploadDir = path.join(root, "uploads");
@@ -142,6 +146,7 @@ export class BrowserHost {
         if (match) { clearTimeout(timer); resolve(match[1]!); }
       });
       child.once("error", () => fail(browserErrors.start_failed(`${located.name} 没有启动起来`)));
+      // 决定 90 兜底：Chromium stderr 无结构化原因，只用于选择启动失败提示。
       child.once("exit", () => fail(/profile|SingletonLock|in use/iu.test(log)
         ? browserErrors.profile_in_use("浏览器资料正被另一个进程使用。请关闭另一个 Molis Work 窗口后重试。")
         : browserErrors.start_failed(`${located.name} 启动后立刻退出了`)));
@@ -225,14 +230,14 @@ export class BrowserHost {
     try { pid = Number(fs.readFileSync(this.pidFile, "utf8")); } catch { return; }
     if (!Number.isInteger(pid) || pid <= 1) return;
     try {
-      const { stdout: command } = await run("ps", ["-o", "command=", "-p", String(pid)], { encoding: "utf8" });
+      const { stdout: command } = await run("ps", ["-o", "command=", "-p", String(pid)], { encoding: "utf8", env: hostChildEnvironment(process.env), shell: false });
       if (!command.includes(`--user-data-dir=${this.profile}`)) return;
     } catch { return; /* not running */ }
     // It still holds the person's recent sign-ins in memory: ask it to quit through its own DevTools endpoint, so it
     // writes them, and start the next one only once it is gone (two browsers on one profile lose data).
     try {
       const [port, target] = fs.readFileSync(path.join(this.profile, "DevToolsActivePort"), "utf8").split("\n");
-      const cdp = await CdpConnection.open(`ws://127.0.0.1:${Number(port)}${String(target ?? "").trim()}`);
+      const cdp = await CdpConnection.open(`${loopbackOrigin(Number(port), { scheme: "ws" })}${String(target ?? "").trim()}`);
       await Promise.race([cdp.send("Browser.close").catch(() => undefined), delay(1_000)]);
       cdp.close();
     } catch { /* fall back to signals */ }
@@ -282,7 +287,7 @@ export function lazyBrowserHost(homeDirectory: string, server: () => { address()
   const getter = () => instance ??= new BrowserHost({ homeDirectory, forbiddenOrigins: () => {
     const address = server().address();
     const port = address && typeof address === "object" ? (address as { port?: number }).port ?? 0 : 0;
-    return port ? [`http://127.0.0.1:${port}`, `http://localhost:${port}`, `http://[::1]:${port}`] : [];
+    return port ? LOOPBACK_HOSTNAMES.map(hostname => loopbackOrigin(port, { hostname })) : [];
   } });
   return Object.assign(getter, { current: () => instance });
 }

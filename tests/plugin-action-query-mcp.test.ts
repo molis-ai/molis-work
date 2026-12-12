@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -15,14 +16,14 @@ import { startProjectPlugins } from "./fixtures/plugin-callers.js";
 test("AQD-05 actual MCP parent-only and partial grants refuse, full exact grants read Pages, and revocation survives a held call", { timeout: 90_000 }, async t => {
   // The probe runs in the project's partition (batch 109-3), granted exactly its private storage and reading Pages.
   const probe = queryProbe("querymcp", "project"), s = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [probe.definition] } } });
-  const project = await s.createProject("Query MCP", ["pages"]);
+  const project = await s.createProject("Query MCP", [builtinPluginUuid("pages")]);
   await startProjectPlugins(s.host, project.reference);
   await (await partitionInstallation(s.host, project, probe.id)).regrant(["storage:private", "pages:read"]);
   const page = await s.host.actionClient(project.reference).invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: ["pages:write"] }, pagesActions.create,
     { title: "MCP material", markdown: "Exact delegated content" }) as { document: { id: string } };
   const context = { runtime_id: "query-client", stable_work_context_id: "query-session", host_declares_stable: true }, clientId = "runtime:query-client";
   const withCatalog = s.host.configurePersonalPlanning(s.home, withMolisWorkProjectCatalog);
-  await withCatalog({ homeDirectory: s.home }, catalog => catalog.bindRuntimeContext({ context, project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, user_confirmed: true }));
+  await withCatalog({ homeDirectory: s.home }, catalog => catalog.bindRuntimeContext({ context, project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID }));
   const sdk = new Client({ name: "query-client", version: "1" });
   const transport = new StdioClientTransport({ command: process.execPath, args: ["--import", "tsx", fileURLToPath(new URL("../apps/desktop/launchers/mcp/server.ts", import.meta.url))], env: {
     ...Object.fromEntries(Object.entries(process.env).filter((row): row is [string, string] => row[1] !== undefined)),
@@ -32,6 +33,9 @@ test("AQD-05 actual MCP parent-only and partial grants refuse, full exact grants
   t.after(() => sdk.close());
   await sdk.connect(transport);
   await s.grant(clientId, project.project_id, [probe.action]);
+  // User 12-06 「每个空间一个开关（推荐）」 (BLIND-14): turning on the space switch opens reads by default;
+  // explicitly deny the nested Pages read actions to test parent-only and partial-grant refusal.
+  await s.revoke(clientId, project.project_id, [pagesContentActions.read, pagesActions.get]);
   const call = () => sdk.callTool({ name: molisWorkActionToolName(probe.action), arguments: { item_id: page.document.id } });
   assert.equal((await call()).isError, true);
   await s.grant(clientId, project.project_id, [pagesContentActions.read]);

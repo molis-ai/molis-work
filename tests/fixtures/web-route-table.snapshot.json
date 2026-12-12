@@ -74,7 +74,7 @@
   "GET /settings/functions (page)": {
     "status": 302,
     "type": "",
-    "location": "/settings/connections?connector=typesafe"
+    "location": "/settings/connections?connector=model-api"
   },
   "GET /__ui/catalog (page)": {
     "status": 404,
@@ -139,7 +139,8 @@
     "status": 200,
     "type": "application/json",
     "keys": [
-      "works"
+      "items",
+      "next_cursor"
     ]
   },
   "GET /api/attention": {
@@ -150,6 +151,7 @@
       "board_cursor",
       "line",
       "notices",
+      "personal_access",
       "plugin_events_pending",
       "tasks"
     ]
@@ -268,15 +270,10 @@
     "type": "text/html",
     "title": "Molis Work"
   },
-  "GET <project>/?desktop=1 (page)": {
-    "status": 200,
-    "type": "text/html",
-    "title": "Molis Work"
-  },
   "GET <project>/settings (page)": {
     "status": 200,
     "type": "text/html",
-    "title": "项目设置 · 路由表 · Molis Work"
+    "title": "空间配置 · 路由表 · Molis Work"
   },
   "GET <project>/settings/connectors (page)": {
     "status": 302,
@@ -326,7 +323,7 @@
     "status": 400,
     "type": "application/json",
     "code": "actions.input_invalid",
-    "error": "填写的内容还不完整或格式不对，检查后再试一次。"
+    "error": "请填写「workspace_id」。"
   },
   "GET <project>/side/todo/no-such-view (page)": {
     "status": 404,
@@ -391,7 +388,7 @@
   "GET <project>/settings/general (page)": {
     "status": 200,
     "type": "text/html",
-    "title": "项目设置 · 路由表 · Molis Work"
+    "title": "空间配置 · 路由表 · Molis Work"
   },
   "GET <project>/health": {
     "status": 200,
@@ -445,7 +442,6 @@
     "status": 200,
     "type": "application/json",
     "keys": [
-      "can_manage_project_plugins",
       "demo",
       "plugin_directory",
       "plugin_overlays",
@@ -471,13 +467,13 @@
     "status": 400,
     "type": "application/json",
     "code": "actions.input_invalid",
-    "error": "填写的内容还不完整或格式不对，检查后再试一次。"
+    "error": "请填写「query」。"
   },
   "POST <project>/api/placement/describe": {
     "status": 400,
     "type": "application/json",
     "code": "actions.input_invalid",
-    "error": "填写的内容还不完整或格式不对，检查后再试一次。"
+    "error": "请填写「object」。"
   },
   "GET <project>/api/contextual/surfaces": {
     "status": 200,
@@ -561,15 +557,15 @@
     "status": 200,
     "type": "application/json",
     "keys": [
-      "documents",
-      "folders"
+      "items",
+      "next_cursor"
     ]
   },
   "POST <project>/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/import/preview": {
     "status": 400,
     "type": "application/json",
     "code": "actions.input_invalid",
-    "error": "填写的内容还不完整或格式不对，检查后再试一次。"
+    "error": "请填写「files」。"
   },
   "GET <project>/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/no-such": {
     "status": 404,
@@ -621,7 +617,8 @@
     "type": "application/json",
     "keys": [
       "connections",
-      "next_cursor"
+      "next_cursor",
+      "templates"
     ]
   },
   "GET <project>/api/ppt": {
@@ -635,7 +632,8 @@
     "keys": [
       "ai_available",
       "ai_unavailable_reason",
-      "presentations"
+      "items",
+      "next_cursor"
     ]
   },
   "GET <project>/api/plugins/a1be8c16-c50b-45ea-9235-3bc9a4df9e89/ppt/no-such": {
@@ -756,7 +754,8 @@
     "status": 200,
     "type": "application/json",
     "keys": [
-      "works"
+      "items",
+      "next_cursor"
     ]
   },
   "GET <project>/api/attention": {
@@ -768,6 +767,7 @@
       "line",
       "mainline_summary",
       "notices",
+      "personal_access",
       "plugin_events_pending",
       "tasks"
     ]
@@ -797,7 +797,8 @@
     "status": 200,
     "type": "application/json",
     "keys": [
-      "entries"
+      "items",
+      "next_cursor"
     ]
   },
   "GET <project>/api/stage/inbox": {
@@ -956,7 +957,6 @@
     "status": 200,
     "type": "application/json",
     "keys": [
-      "can_manage_project_plugins",
       "demo",
       "plugin_directory",
       "plugin_overlays",
@@ -974,7 +974,8 @@
   "GET <missing>/api/board": {
     "status": 404,
     "type": "application/json",
-    "error": "Molis Work 数据库不存在，请先初始化"
+    "code": "actions.missing",
+    "error": "找不到这项内容，可能已被删除或移动。"
   },
   "GET <missing>/ (page)": {
     "status": 404,

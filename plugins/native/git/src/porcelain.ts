@@ -155,6 +155,7 @@ const BRANCH_BEHIND = /\[behind (\d+)\]/u;
 
 function parseBranchRecord(record: string): { head: GitHead; upstream: GitUpstream | undefined } {
   const body = record.slice(2).trim();
+  // Git porcelain v1 encodes detached and unborn HEAD as these fixed records.
   if (body.startsWith("HEAD (no branch)")) {
     return { head: { kind: "detached", commit: "HEAD" }, upstream: undefined };
   }

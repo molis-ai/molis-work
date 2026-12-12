@@ -48,7 +48,7 @@ context_resolve → goals.list / goals.create → goals.state.read
 
 ## 当前约定与人工验收
 
-`goals.agreement.set` 维护当前结果与要求。要求可以新增、修订或退休；退休退出当前判断，历史要求与报告仍可阅读。当前要求可绑定相应局部类型。要求的核验与本人认可由平台 `modules/acceptance` 持有（第 44 批）：Runtime 的支持报告是它自己的话，不能单独满足任何要求（PWA-144）；`human_decision_required=true` 表示这条要求始终要人验收，为 `false` 时可由平台核验过的证据（`machine_checked` / `peer_reviewed`）或可信用户认可满足。验收要求与批准完成是两件事（用户 2026-11-05 定）：项目规定完成要人批准时，还须用户在当前这一轮单独批准完成（`authorize_action complete`），要求的验收不算这一批准，点完成的人自己也不算，上一轮的批准不算。
+`goals.agreement.set` 维护当前结果与要求。要求可以新增、修订或退休；退休退出当前判断，历史要求与报告仍可阅读。当前要求可绑定相应局部类型。要求的核验与本人认可由平台 `modules/acceptance` 持有（第 44 批）：**验收证据不分档**，如实记录并展示谁报的、跑了什么检查、客观结果如何，Runtime 的支持报告不能单独满足任何要求（PWA-144）；`human_decision_required=true` 表示这条要求始终需要本人经受保护入口认可，为 `false` 时可由真实记录的核验结果或可信本人认可满足。验收要求与批准完成是两件事（用户 2026-11-05 定）：项目规定完成要人批准时，还须用户在当前这一轮单独批准完成（`authorize_action complete`），要求的验收不算这一批准，点完成的人自己也不算，上一轮的批准不算。
 
 首次补充结果、普通备注和已授权范围内的工作不额外制造审批。替换已承诺的结果、退休或降级要求、取消人工验收等变化，Runtime需要引用对这份具体变化的有效用户决定。无关的批准、笼统的 `authorize_action` 或自填 `user_confirmed` 不能授权另一份变化。已有仍有效的同范围决定可以复用。
 
@@ -61,12 +61,12 @@ Runtime 可以请求决定、读取状态并引用已有决定。把具体变化
 ```text
 goals.state.read → 核对当前约定、要求、依赖与决定
   → goals.closure.submit(kind=complete 或 cancel)
-  → completed / cancelled 后需要继续：goals.work.resume(reason=具体原因)
+  → completed / cancelled 后需要继续：goals.work.resume(reason=原因，可省)
 ```
 
-记录成功不等于完成成立。`goals.closure.submit` 的完成回执只有 `completion_applied=true` 才表示正式完成；当前版本仍有验收缺口时，可以保存收尾报告而不应用完成结论。按返回差距处理具体未满足项。缺失或过期版本等非法输入则直接拒绝，不保存本次收尾。
+记录成功不等于完成成立。`goals.closure.submit` 的完成回执只有 `completion_applied=true` 才表示正式完成；当前版本仍有验收缺口时，可以保存收尾报告而不应用完成结论。按返回差距处理具体未满足项。版本号可省（省略时以后写为准）；给了但已过期的版本直接拒绝，不保存本次收尾。
 
-结果发生实质修改、有效反证等情况可能使原完成退出当前生效；历史报告和完成依据保留。普通无关笔记或报告不会自动重开目标。对 `completed` 和 `cancelled` 都用同一个 `goals.work.resume`，原因必填；已经open时不创建多余的新一轮，同键重试不会重复恢复。
+结果发生实质修改、有效反证等情况可能使原完成退出当前生效；历史报告和完成依据保留。普通无关笔记或报告不会自动重开目标。对 `completed` 和 `cancelled` 都用同一个 `goals.work.resume`，原因可写可不写；已经open时不创建多余的新一轮，同键重试不会重复恢复。
 
 ## 按需调整结构
 
@@ -80,4 +80,4 @@ goals.state.read → 核对当前约定、要求、依赖与决定
 
 切换Goal不会自动改绑终端或发送消息。Host Session、终端进程与面板继续承担各自职责。
 
-项目库的打开层只认当前 schema 版本、不就地升级；低版本由启动升级过程先升（`apps/local-host/src/platform-upgrade-stores.ts`、`packages/storage/src/sqlite-upgrade.ts`，[U1 设计](../specs/upgrade-continuity/upgrade-chain-design.md) §3、§4）；V3 导入已删除。事件之前的 Claim、Run、Evidence、Review 历史已删除（#268），事件是唯一的工作协议。
+项目库的打开层只认当前 schema 版本，版本或结构不同即拒绝、不转换（开发前阶段零迁移，决定 70）；V3 导入已删除。事件之前的 Claim、Run、Evidence、Review 历史已删除（#268），事件是唯一的工作协议。

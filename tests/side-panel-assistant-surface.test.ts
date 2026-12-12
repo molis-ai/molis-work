@@ -1,3 +1,4 @@
+import { personalSpace } from "./fixtures/assistant-partition.js";
 // S-16: the side panel's browser surface follows the Home's site policy — every page-changing action asks the person first.
 import { surfaceContext } from "./fixtures/surface-target.js";
 import assert from "node:assert/strict";
@@ -11,7 +12,7 @@ import type { HostSurfaceAction, HostSurfaceDriver } from "@molis-ai/molis-work-
 import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-host";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host";
-import { assistantAuthority } from "@molis-ai/molis-work-app-local-host";
+import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
 import { createBrowserSurfaceDriver } from "../apps/local-host/dist/browser/surface-driver.js";
 import type { BrowserPage } from "../apps/local-host/dist/browser/browser-host.js";
 
@@ -21,6 +22,7 @@ installHostUiText();
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 
 /*
  * The Assistant drives the side panel's browser through Molis's own wiring (specs/archive/side-panel P5): a business round gets
@@ -80,7 +82,7 @@ const observationOf = (body: any) => [...wire(body).matchAll(/observation ([A-Za
 
 async function fixture(t: import("node:test").TestContext, script: Array<(body: any) => Response>, decisions: Array<{ scope: string; decision: "allow" | "block" }> = [], start?: string, desk?: HostSurfaceDriver) {
   const home = await mkdtemp(join(tmpdir(), "molis-side-surface-"));
-  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const project = { project_id: "board", storage_key: "memory:project" };
   const page = fakePage(decisions, start);
   const browser = { on: true };
@@ -91,15 +93,15 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
     requests.push(body);
     return (script[turn++] ?? (() => reply()))(body);
   }));
-  const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "82822624-1d56-4820-985f-0b476042c6d8", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "82822624-1d56-4820-985f-0b476042c6d8", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only",
     surfaces: { driverFor: owner => owner === "board" && browser.on ? page.driver : null, siteDecisions: () => decisions, ...(desk ? { desktop: () => desk } : {}) } });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
-    authority: async work => assistantAuthority(local, work, () => store.disabledActions("web-user"), (offer, views) => service.offers.recordOffer(work, offer, views),
+  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
+    authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user"), (offer, views) => service.offers.recordOffer(work, offer, views),
       (view, input, output) => service.outcomes.recordResult(work, view, input, output), undefined,
       (view, call) => service.dispatcher.trackUnsettled(work, `${view.provider.title} · ${view.action.title}`, call), undefined, undefined, view => service.dispatcher.noteDispatched(work, view)),
     projectTitle: async () => "Fixture project", timeZone: "Asia/Shanghai" }, "web-user");
@@ -114,7 +116,7 @@ test("from a blank page the Assistant looks, then opens a site and clicks only a
     body => reply({ name: "surface-observe", input: { target: targetOf(body), kind: "accessibility-tree" } }),
     body => { assert.match(wire(body), /untrusted-page-content[\s\S]*空白页/u, "the blank page's words reach the model as page content");
       return reply({ name: "surface-act", input: { observation: observationOf(body), do: "navigate", url: "https://example.com/" } }); },
-    body => reply({ name: "surface-observe", input: { target: targetOf(f.requests[1]), kind: "accessibility-tree" } }),
+    _body => reply({ name: "surface-observe", input: { target: targetOf(f.requests[1]), kind: "accessibility-tree" } }),
     body => { assert.match(wire(body), /Learn more/u); return reply({ name: "surface-act", input: { observation: observationOf(body), do: "pointer", x: 10, y: 20, button: "left" } }); },
     () => reply(undefined, "新页面的标题是 Example Domain。"),
   ]);
@@ -124,7 +126,10 @@ test("from a blank page the Assistant looks, then opens a site and clicks only a
     await until(() => f.requests[0], "the first model request");
     const offered = f.requests[0].tools.map((tool: any) => tool.name);
     for (const name of ["surface-list", "surface-observe", "surface-act"]) assert.ok(offered.includes(name), `${name} is offered: ${offered.join(",")}`);
-    assert.match(JSON.stringify(f.requests[0].system ?? f.requests[0]), /侧栏浏览器/u, "the round is told how to use the page");
+    const system: unknown = f.requests[0].system;
+    assert.ok(typeof system === "string");
+    const browserGuidance = system.split(/^#{1,6}[ \t]+/mu).find(section => /^side[- ]panel browser\b/iu.test(section));
+    assert.ok(browserGuidance?.includes("surface-observe"), "the side-panel browser guidance tells the round how to observe the page");
 
     const opening = await f.pending();
     assert.equal(opening.document.kind, "tool-operation");
@@ -136,6 +141,7 @@ test("from a blank page the Assistant looks, then opens a site and clicks only a
     await f.queue.respond({ review_id: opening.review_id, version: opening.reference.version, decision: "approve", actor_id: "web-user" });
 
     const click = await until(() => f.queue.list("board", "pending").find(row => row.review_id !== opening.review_id), "the click's review");
+    assert.equal(click.document.kind, "tool-operation");
     assert.match(click.document.summary, /在 https:\/\/example\.com 点击页面/u);
     assert.ok(click.document.fields?.some(field => field.value === "点击页面上的位置（10, 20）"), JSON.stringify(click.document));
     assert.equal(f.page.done.length, 1);
@@ -166,6 +172,7 @@ test("T405-S4-01 SDK node approvals name the original owner's target, preserve t
     try {
       const sent = await f.send("双击准确字段");
       const pending = await f.pending();
+      assert.equal(pending.document.kind, "tool-operation");
       const detail = pending.document.fields?.find(field => field.label === "详情")?.value ?? "";
       assert.deepEqual([...new Set(described)], [node], "the SDK's node token is described by this session's original owner");
       if (outcome === "unavailable") assert.match(detail, /目标已不可用/u);
@@ -223,14 +230,15 @@ test("a later round's look at the desk it holds is a desktop step without listin
 
     const session = done.work.session_id!;
     await f.adapter.close();
-    const reopened = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "82822624-1d56-4820-985f-0b476042c6d8", appVersion: "1.0.0" }, storageRoot: join(f.home, "sdk"), reviewQueue: new AgentReviewQueue(),
+    const reopened = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "82822624-1d56-4820-985f-0b476042c6d8", appVersion: "1.0.0" }, storageRoot: join(f.home, "sdk"), reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
       modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: f.modelEndpoint, model: "fixture", credential_ref: "fixture" }),
       resolveCredential: () => "fixture-only" });
     try {
-      const runs = (await reopened.readSession({ session_id: session })).runs;
+      const runs = (await reopened.readSession({ runtime_id: "prologue", session_id: session })).runs;
       assert.equal(runs.length, 2);
       const restoredLook = (await reopened.read(runs[1]!)).activity.find(item => item.name === "surface-observe");
-      assert.equal(restoredLook?.target, "\u0000desktop", "the restored round knows the desk from its attempt, not from a listing or the receipt");
+      assert.equal(restoredLook?.surface, "desktop", "the restored round knows the desk from its attempt");
+      assert.equal(restoredLook?.target, "");
     } finally { await reopened.close(); }
   } finally { await f.close(); }
 });
@@ -240,7 +248,7 @@ test("a site the person allowed is acted on without asking; a blocked one is not
     () => reply({ name: "surface-list", input: {} }),
     body => reply({ name: "surface-observe", input: { target: targetOf(body), kind: "accessibility-tree" } }),
     body => reply({ name: "surface-act", input: { observation: observationOf(body), do: "navigate", url: "https://example.com/" } }),
-    body => reply({ name: "surface-observe", input: { target: targetOf(f.requests[1]), kind: "accessibility-tree" } }),
+    _body => reply({ name: "surface-observe", input: { target: targetOf(f.requests[1]), kind: "accessibility-tree" } }),
     body => reply({ name: "surface-act", input: { observation: observationOf(body), do: "pointer", x: 10, y: 20, button: "left" } }),
     () => reply(undefined, "点好了。"),
     // Second round, on a blocked site.
@@ -251,6 +259,7 @@ test("a site the person allowed is acted on without asking; a blocked one is not
   try {
     const first = await f.send("打开 example.com 点 Learn more");
     const opening = await f.pending();
+    assert.equal(opening.document.kind, "tool-operation");
     // example.com is allowed, yet leaving the blank page still asks: the page it leaves keeps its own tightening.
     assert.match(opening.document.summary, /在 https:\/\/example\.com 打开网址/u, "leaving the blank page still asks");
     await f.queue.respond({ review_id: opening.review_id, version: opening.reference.version, decision: "approve", actor_id: "web-user" });
@@ -286,6 +295,7 @@ test("a site allowed before the runtime started asks again as soon as the person
     f.adapter.surfaces!.decide({ scope: "https://example.com", decision: "forget" });
     await f.send("再点一下");
     const asked = await f.pending();
+    assert.equal(asked.document.kind, "tool-operation");
     assert.match(asked.document.summary, /在 https:\/\/example\.com 点击页面/u);
     assert.equal(f.page.done.length, 1, "nothing happens before the person answers");
   } finally { await f.close(); }
@@ -296,13 +306,14 @@ test("waiting on the page is not asked about; the next real action still is", { 
     () => reply({ name: "surface-list", input: {} }),
     body => reply({ name: "surface-observe", input: { target: targetOf(body), kind: "accessibility-tree" } }),
     body => reply({ name: "surface-act", input: { observation: observationOf(body), do: "wait", ms: 50 } }),
-    body => reply({ name: "surface-observe", input: { target: targetOf(f.requests[1]), kind: "accessibility-tree" } }),
+    _body => reply({ name: "surface-observe", input: { target: targetOf(f.requests[1]), kind: "accessibility-tree" } }),
     body => reply({ name: "surface-act", input: { observation: observationOf(body), do: "pointer", x: 10, y: 20, button: "left" } }),
     () => reply(undefined, "点好了。"),
   ], [], "https://example.com");
   try {
     const sent = await f.send("等页面加载好再点 Learn more");
     const click = await f.pending();
+    assert.equal(click.document.kind, "tool-operation");
     assert.match(click.document.summary, /点击页面/u, "the first card is the click, not the wait");
     assert.deepEqual(f.page.done, [{ what: "wait", ms: 50 }], "the wait ran without a card");
     await f.queue.respond({ review_id: click.review_id, version: click.reference.version, decision: "approve", actor_id: "web-user" });

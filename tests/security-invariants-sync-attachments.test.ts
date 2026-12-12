@@ -1,8 +1,7 @@
-import { inlineSyncBytes } from './fixtures/inline-sync-blob.js';
 import { syncRoundResponse } from './fixtures/sync-round.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {mkdtempSync,rmSync,statSync,existsSync} from 'node:fs';
+import {mkdtempSync,rmSync,statSync,existsSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createArtifactSyncContent} from '@molis-ai/molis-work-module-artifacts';
@@ -17,11 +16,11 @@ const key=JSON.stringify(['project','artifact','file']);
 const value=(payload:unknown)=>({project:{id:'project',title:'File'},artifact:{format:1,spaceId:'space-alice',projectId:'project',identity:{artifact_id:'file'},versions:[{version:1,artifact_type_id:'io.molis.work.document',payload}]}});
 test('S-126 PCSYNC-11/13 owner projects raw file bytes and large bodies without changing immutable payloads',async()=>{
   const codec=createArtifactSyncContent('space-alice'),file=Buffer.alloc(700000,31),original=value({content:'正文'.repeat(100000),original_file:{filename:'image.jpg',mime:'image/jpeg',data_base64:file.toString('base64')}});
-  const encoded=codec.encode(key,original);assert.equal(encoded.blobs.length,2);assert.ok(JSON.stringify(encoded.value).includes('"artifact":{"format":2,"spaceId":"space-alice"'),'the attached encoding says 2, in its place on the wire');assert.ok(encoded.blobs.some(b=>Buffer.from(inlineSyncBytes(b)).equals(file)));assert.ok(Buffer.byteLength(JSON.stringify(encoded.value))<512*1024);
-  const restored=await codec.decode(key,encoded.value,async ref=>{const source=encoded.blobs.find(b=>b.digest===ref.digest&&b.size===ref.size);assert.ok(source);return inlineSyncBytes(source);});
+  const encoded=codec.encode(key,original);assert.equal(encoded.blobs.length,2);assert.ok(JSON.stringify(encoded.value).includes('"artifact":{"format":2,"spaceId":"space-alice"'),'the attached encoding says 2, in its place on the wire');assert.ok(encoded.blobs.some(b=>Buffer.from(b.bytes).equals(file)));assert.ok(Buffer.byteLength(JSON.stringify(encoded.value))<512*1024);
+  const restored=await codec.decode(key,encoded.value,async ref=>{const source=encoded.blobs.find(b=>b.digest===ref.digest&&b.size===ref.size);assert.ok(source);return source.bytes;});
   assert.deepEqual(restored,original);assert.equal(original.artifact.format,1,'no mutation of the owner snapshot');
   const empty=value({original_file:{filename:'empty.bin',mime:'application/octet-stream',data_base64:''}}),projected=codec.encode(key,empty);
-  assert.deepEqual(await codec.decode(key,projected.value,async ref=>inlineSyncBytes(projected.blobs.find(b=>b.digest===ref.digest))),empty,'an empty imported file remains portable without a zero-byte reservation');
+  assert.deepEqual(await codec.decode(key,projected.value,async ref=>projected.blobs.find(b=>b.digest===ref.digest)!.bytes),empty,'an empty imported file remains portable without a zero-byte reservation');
   await assert.rejects(()=>codec.decode(key,encoded.value,async()=>Buffer.from('corrupt')),/校验失败/);
 });
 
@@ -34,26 +33,36 @@ test("QEA-80: sync carries exact v1 TextRef import warnings with their fixed ver
   } };
   const snapshot = { ...original, artifact: { ...original.artifact, versions: [first, second] } };
   const encoded = codec.encode(key, snapshot);
-  const restored = await codec.decode(key, encoded.value, async ref => inlineSyncBytes(encoded.blobs.find(blob => blob.digest === ref.digest)));
+  const restored = await codec.decode(key, encoded.value, async ref => encoded.blobs.find(blob => blob.digest === ref.digest)!.bytes);
   assert.deepEqual(restored, snapshot);
 });
 
-for(const version of [1,2,3,4])test(`S-126 PCSYNC-12 the current sync store refuses and preserves a mismatched v${version} file`,t=>{
+for(const version of [1,2,3,4])test(`S-126 PCSYNC-12 SLIM-05: the sync store opens idempotently for v${version} preserving policy and refuses foreign space (C-11) byte-intact`,t=>{
   const home=mkdtempSync(join(tmpdir(),'molis-sync-v1-'));t.after(()=>rmSync(home,{recursive:true,force:true}));
   ensureStorageSpace(home,personalStorageSpace('https://auth.example.test','work','alice'));
   const current=SYNC_STORE_BASELINE.schema;
   const schema=version<=SYNC_STORE_BASELINE.version?`${current}; DROP TABLE sync_blob_parts;`:current,old=openBaselineHomeSqlite(home,'sync',{version,schema});
   old.prepare('INSERT INTO sync_policy VALUES(1,?)').run('{"preserved":true}');old.close();
-  const path=join(home,'sync','sync.db'),before=readFileSync(path);
-  const code=version<SYNC_STORE_BASELINE.version?'storage.upgrade_pending':
-    version===SYNC_STORE_BASELINE.version?'storage.schema_structure_mismatch':'storage.store_too_new';
-  assert.throws(()=>openBaselineHomeSqlite(home,'sync',SYNC_STORE_BASELINE),{code});assert.deepEqual(readFileSync(path),before);
+  const reopened=openBaselineHomeSqlite(home,'sync',SYNC_STORE_BASELINE);
+  try{
+    assert.ok(JSON.stringify(reopened.prepare('SELECT * FROM sync_policy').get()).includes('preserved'));
+    assert.ok(reopened.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sync_blob_parts'").get());
+  }finally{reopened.close();}
+  const foreignHome=mkdtempSync(join(tmpdir(),'molis-sync-foreign-'));t.after(()=>rmSync(foreignHome,{recursive:true,force:true}));
+  ensureStorageSpace(foreignHome,personalStorageSpace('https://auth.example.test','work','bob'));
+  const foreignDb=openBaselineHomeSqlite(foreignHome,'sync',SYNC_STORE_BASELINE);foreignDb.close();
+  const path=join(home,'sync','sync.db');
+  const foreignBytes=readFileSync(join(foreignHome,'sync','sync.db'));
+  writeFileSync(path,foreignBytes);
+  for(const suffix of ['-wal','-shm'])if(existsSync(path+suffix))rmSync(path+suffix,{force:true});
+  assert.throws(()=>openBaselineHomeSqlite(home,'sync',SYNC_STORE_BASELINE),/SPACE_OWNERSHIP_MISMATCH/u);
+  assert.deepEqual(readFileSync(path),foreignBytes);
 });
 
 test('S-126 PCSYNC-06/12 revocation during a file download prevents late cache and owner writes',async t=>{
   const home=mkdtempSync(join(tmpdir(),'molis-blob-revoke-'));t.after(()=>rmSync(home,{recursive:true,force:true}));const space=personalStorageSpace('https://auth.example.test','work','alice');ensureStorageSpace(home,space);
   const bytes=Buffer.from('private content'),digest=createHash('sha256').update(bytes).digest('hex'),reference={digest,size:bytes.length};let active=true,commits=0;
-  const selection={plugin_id:'30ac5619-cf4d-4d32-84fd-5da9c840d5bb',publisher_id:'example',publisher_signature:'synthetic',collection_id:'files',schema_version:1};
+  const selection={plugin_uuid:'30ac5619-cf4d-4d32-84fd-5da9c840d5bb',collection_id:'files'};
   const replica={cursor:()=>0,next:()=>null,receive:()=>{commits++;},acknowledge(){throw new Error('no upload expected');},counts:()=>({pending:0,conflicts:0}),conflicts:()=>[],resolve(){}};
   const client=new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',authority:{signal:new AbortController().signal,assertCurrent(){if(!active)throw new Error('REVOKED');},async accessToken(){return 'synthetic';}},registrations:[{selection,title:'Files',content:{encode:value=>({value,blobs:[]}),async decode(_key,value,read){await read(reference);return value;}},async refresh(){},async prepare(){},withReplica:run=>run(replica)}],fetch:async input=>{
     const path=new URL(String(input)).pathname;
@@ -67,7 +76,7 @@ test('S-126 PCSYNC-06/12 revocation during a file download prevents late cache a
   assert.equal(commits,0);const db=openBaselineHomeSqlite(home,'sync',SYNC_STORE_BASELINE);try{assert.equal(db.prepare('SELECT COUNT(*) AS n FROM sync_blob_parts').get()!.n,0);}finally{db.close();}
 });
 
-test('SYNC-T04 PCSYNC-OPT-08 a 50 MB ordinary attachment resumes from private files without filling SQLite',async t=>{
+test('PCSYNC-OPT-08 a 50 MB ordinary attachment resumes from private files without filling SQLite',async t=>{
   t.mock.timers.enable({apis:['Date']});
   const home=mkdtempSync(join(tmpdir(),'molis-file-stage-'));t.after(()=>rmSync(home,{recursive:true,force:true}));
   const space=personalStorageSpace('https://auth.example.test','work','alice');ensureStorageSpace(home,space);
@@ -78,7 +87,7 @@ test('SYNC-T04 PCSYNC-OPT-08 a 50 MB ordinary attachment resumes from private fi
     return {part,checksum:createHash('sha256').update(bytes).digest('hex')};
   });
   const reference={size,digest:hash.digest('hex')};
-  const selection={plugin_id:'30ac5619-cf4d-4d32-84fd-5da9c840d5bb',publisher_id:'example',publisher_signature:'synthetic',collection_id:'files',schema_version:1};
+  const selection={plugin_uuid:'30ac5619-cf4d-4d32-84fd-5da9c840d5bb',collection_id:'files'};
   const namespace=syncNamespace(selection),scope={spaceId:space.spaceId,revision:1,selections:[selection]};
   const stage=join(home,'sync','staging','v1',createHash('sha256').update(namespace).digest('hex'),reference.digest);
   let downloaded=0,applied=false,ready=false,active=0,peak=0;
@@ -122,7 +131,7 @@ test('S-126 PCSYNC-01/11 owner rejects foreign space, project or identity before
 });
 test('S-126 PCSYNC-11 common coordinator rejects an undeclared body reference before network or owner commit',async t=>{
   const home=mkdtempSync(join(tmpdir(),'molis-blob-scope-'));t.after(()=>rmSync(home,{recursive:true,force:true}));const space=personalStorageSpace('https://auth.example.test','work','alice');ensureStorageSpace(home,space);
-  const selection={plugin_id:'30ac5619-cf4d-4d32-84fd-5da9c840d5bb',publisher_id:'example',publisher_signature:'synthetic',collection_id:'files',schema_version:1},namespace=syncNamespace(selection),codec=createArtifactSyncContent('space-alice');
+  const selection={plugin_uuid:'30ac5619-cf4d-4d32-84fd-5da9c840d5bb',collection_id:'files'},namespace=syncNamespace(selection),codec=createArtifactSyncContent('space-alice');
   const encoded=codec.encode(key,value({original_file:{filename:'x',mime:'x',data_base64:Buffer.from('saved').toString('base64')}}));let commits=0,blobRequests=0;
   const replica={cursor:()=>0,next:()=>null,receive:()=>{commits++;},acknowledge(){throw new Error('no upload expected');},counts:()=>({pending:0,conflicts:0}),conflicts:()=>[],resolve(){}};
   const client=new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',authority:{signal:new AbortController().signal,assertCurrent(){},async accessToken(){return 'synthetic';}},registrations:[{selection,title:'Files',content:codec,async refresh(){},async prepare(){},withReplica:run=>run(replica)}],fetch:async input=>{
@@ -131,7 +140,7 @@ test('S-126 PCSYNC-11 common coordinator rejects an undeclared body reference be
     if(url.pathname==='/v1/policy')return Response.json({spaceId:space.spaceId,revision:1,selections:[selection]});
     if(url.pathname==='/v1/quota')return Response.json({limitBytes:100000000,usedBytes:0});
     assert.equal(url.searchParams.get('namespace'),namespace);return Response.json({events:[{operationId:'saved',key,base:0,revision:1,value:encoded.value,attachments:[]}],more:false});
-  }});t.after(()=>client.close());await client.run();assert.equal(client.status().error,null);assert.match(client.status().collections[0]!.failures[0]!.reason,/未声明/);assert.equal(commits,0);assert.equal(blobRequests,0);
+  }});t.after(()=>client.close());await client.run();assert.ok(client.status().error?.some(problem=>problem.details?.reasons?.includes('sync.attachment_undeclared')));assert.equal(commits,0);assert.equal(blobRequests,0);
 });
 
 test('PCSYNC-OPT-08 staging keeps sync.db under 1 MB across 24 MiB downloads and reports byte transfer progress',async t=>{
@@ -143,7 +152,7 @@ test('PCSYNC-OPT-08 staging keeps sync.db under 1 MB across 24 MiB downloads and
   const hasher=createHash('sha256');
   const parts=Array.from({length:Math.ceil(size/chunk)},(_,part)=>{const b=partBytes(part);hasher.update(b);return {part,checksum:createHash('sha256').update(b).digest('hex')};});
   const reference={size,digest:hasher.digest('hex')};
-  const selection={plugin_id:'88786006-24e0-4fd7-97a2-3423cf0db339',publisher_id:'example',publisher_signature:'synthetic',collection_id:'large',schema_version:1};
+  const selection={plugin_uuid:'88786006-24e0-4fd7-97a2-3423cf0db339',collection_id:'large'};
   const scope={spaceId:space.spaceId,revision:1,selections:[selection]};
   let applied=false,seenProgress=false;
   const client=new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',
@@ -174,7 +183,7 @@ test('T3 ignore and cursor dispositions advance the stream before attachment wor
   t.after(() => rmSync(home, {recursive:true, force:true}));
   const space = personalStorageSpace('https://auth.example.test', 'work', 'alice');
   ensureStorageSpace(home, space);
-  const selection = {plugin_id:'30ac5619-cf4d-4d32-84fd-5da9c840d5bb',publisher_id:'example',publisher_signature:'synthetic',collection_id:'files',schema_version:1};
+  const selection = {plugin_uuid:'30ac5619-cf4d-4d32-84fd-5da9c840d5bb',collection_id:'files'};
   const reference = {digest:createHash('sha256').update('x').digest('hex'),size:1};
   const events = ['ignore', 'cursor'].map((key, i) => ({key, operationId:key, base:0, revision:i+1, value:{}, attachments:[reference]}));
   let decodes = 0, prepares = 0, refreshes = 0, downloads = 0, cursor = 0;
@@ -224,7 +233,7 @@ test('T3 an attachment write receipt skips only its own echo on a replica withou
   t.after(() => rmSync(home, {recursive:true, force:true}));
   const space = personalStorageSpace('https://auth.example.test', 'work', 'alice');
   ensureStorageSpace(home, space);
-  const selection = {plugin_id:'30ac5619-cf4d-4d32-84fd-5da9c840d5bb',publisher_id:'example',publisher_signature:'synthetic',collection_id:'files',schema_version:1};
+  const selection = {plugin_uuid:'30ac5619-cf4d-4d32-84fd-5da9c840d5bb',collection_id:'files'};
   const policy = {spaceId:space.spaceId,revision:1,selections:[selection]};
   const bytes = Buffer.from('owner file');
   const ref = {digest:createHash('sha256').update(bytes).digest('hex'), size:bytes.length};
@@ -258,4 +267,24 @@ test('T3 an attachment write receipt skips only its own echo on a replica withou
   await client.run();
   assert.equal(client.status().error,null);
   assert.deepEqual({downloads,decoded,prepared,applied,pulls}, {downloads:0,decoded:['peer'],prepared:['peer'],applied:['peer'],pulls:[0]});
+});
+
+test("PCSYNC stored originals must arrive intact before the version can be used", async t => {
+  const { storeArtifactOriginal, artifactOriginalPath, ARTIFACT_ORIGINAL_INLINE_MAX_BYTES } = await import("@molis-ai/molis-work-module-artifacts");
+  const home = mkdtempSync(join(tmpdir(), "sync-file-")), other = join(home, "receive");
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const bytes = Buffer.alloc(ARTIFACT_ORIGINAL_INLINE_MAX_BYTES + 1, 27), path = join(home, "source");
+  writeFileSync(path, bytes);
+  const ref = await storeArtifactOriginal(home, "project", path);
+  const input = value({ original_file: { ...ref, filename: "data.bin", mime: "application/octet-stream" } });
+  const send = createArtifactSyncContent("space-alice", { home, authorize() {} });
+  const receive = createArtifactSyncContent("space-alice", { home: other, authorize() {} });
+  const encoded = await send.encodeAsync!(key, input);
+  const target = artifactOriginalPath(other, "project", ref.sha256);
+  await assert.rejects(receive.decode(key, encoded.value, async r => r.digest === ref.sha256 ? Buffer.alloc(r.size) : encoded.blobs.find(b => b.digest === r.digest)!.bytes), { code: "artifacts.artifact.hash_mismatch" });
+  assert.equal(existsSync(target), false);
+  assert.deepEqual(await receive.decode(key, encoded.value, async r => encoded.blobs.find(b => b.digest === r.digest)!.bytes), input);
+  assert.ok(readFileSync(target).equals(bytes));
+  rmSync(artifactOriginalPath(home, "project", ref.sha256));
+  await assert.rejects(send.encodeAsync!(key, input), { code: "ENOENT" });
 });

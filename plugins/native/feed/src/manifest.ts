@@ -1,53 +1,51 @@
 import { FEED_PAGE_INPUTS } from "./page-input.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { HOST_CONNECTION_CHANGED_EVENT } from "@molis-ai/molis-work-contracts/platform/plugin-events";
-import { CONNECTOR_REQUEST_SERVICES } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { FEED_PLUGIN_ID, INBOX_PLUGIN_ID, FEED_CAPTURE_ARTIFACT_TYPE_ID, FEED_CAPTURE_SCHEMA_VERSION } from "./identity.js";
 import { feedSync } from './replication.js';
-import { FEED_PROJECT_DATABASE } from "./database.js";
+import { FEED_DATABASE } from "./database.js";
 import { feedPresentation } from "./presentation.js";
 import { feedReconcileJob } from "./runtime-reconcile.js";
-import { feedWakeJob } from "./runtime-wake.js";
 import { FEED_PERMISSIONS } from "./permissions.js";
-import { FEED_ACTIONS, GOAL_CONTRACT, WAKE } from "./runtime-actions.js";
+import { FEED_ACTIONS } from "./runtime-actions.js";
 import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT } from "./manifest-action-text.js";
-import { FEED_STAGE_INBOX_READ, feedQueryActions } from "./query-actions.js";
+import { feedQueryActions } from "./query-actions.js";
 import { feedRuntimeCaptureScene } from "./scenes.js";
-import { feedDemoSeedAction } from "./demo-seed.js";
 import { FEED_UI_CONTRIBUTION_ID } from "./ui.js";
 export { FEED_PLUGIN_ID } from "./identity.js";
 /** What the project database stores for this Plugin. */
 export const FEED_PROJECT_PLUGIN_ID = "feed";
 
 /**
- * Feed's declaration: each partition that enables Feed runs one instance over its main database (`databases.project`). The evidence bodies its
+ * Feed's declaration: each partition that enables Feed runs one instance over its partition library (`databases.partition`). The evidence bodies its
  * sources hold are recorded in the platform's ledger (`services.evidence`, batch 109), so Feed has no Home half. Every permission is required
  * except `functions:manage` (RAC-1038).
  */
 export const feedManifest: PluginManifest = {
   plugin_uuid: FEED_PLUGIN_ID,
-  version: "0.1.0",
   name: "Feed",
   summary: "订阅来源，读消息，留下值得留的。", summary_text: { key: "feed.directory.summary" },
   kind: "native",
-  publisher: { publisher_id: "molis", signature: "official-feed-binding" },
+  publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: FEED_PERMISSIONS,
   // A Goal's material is read after the Goal itself has been read, as the caller (`feed.goals.context`).
-  capabilities: { provides: [], consumes: ["functions.authoring.create", "functions.authoring.list", "functions.authoring.get", "functions.authoring.update", "functions.authoring.preview", GOAL_CONTRACT.capability_id, FEED_STAGE_INBOX_READ.capability_id, "inbox.pages.generate"] },
+  capabilities: { provides: [] },
   presentation: feedPresentation,
   actions: localizeManifestActions(FEED_ACTIONS, ACTION_TEXT),
-  demo_seed: { capability_id: feedDemoSeedAction.capability_id, version: feedDemoSeedAction.version },
   artifacts: { produces: [{ artifact_type_id: FEED_CAPTURE_ARTIFACT_TYPE_ID, schema_version: FEED_CAPTURE_SCHEMA_VERSION, title: "捕获的消息", title_text: { key: "feed.artifacts.type-title" }, searchable_fields: ["source_label", "tags"],
-    preview: { capability_id: "feed.artifacts.preview", version: 1 } }], consumes: [] },
+    preview: { capability_id: "feed.artifacts.preview" } }], consumes: [] },
   requires: [],
   // Enabling Feed enables Inbox with it, so the attention entries it adds have somewhere to show (V9).
   dependencies: [{ plugin_uuid: INBOX_PLUGIN_ID, enable_with: true, reason: "Feed 把值得处理的消息放进收件箱", reason_text: { key: "feed.dependency.inbox.reason" } }],
   sync: feedSync,
-  databases: { project: FEED_PROJECT_DATABASE },
-  // Its scheduled and missed pulls, as rows of the platform's summary table in the partition's main database (V17).
-  overview_projection: { kinds: ["scheduled_run"] },
+  databases: { partition: FEED_DATABASE },
+  // Its scheduled and missed pulls, as rows of the platform's summary table in the partition's main database (V17). An upcoming pull whose
+  // time has passed changes with no write, so the overview reads again whenever the person comes back to it.
+  overview_projection: { kinds: ["scheduled_run"], refresh: { revalidate_on_visible: true, revalidate_on_focus: true } },
+  home: { refresh: { revalidate_on_visible: true } },
+  mainline: { refresh: { revalidate_on_visible: true } },
   // The kinds of Inbox entry Feed adds and removes: an item's, and a source's fault. Both are the person's Inbox: Feed writes them under
   // its own plugin id, and the platform lists an owned entry in the Inbox only for the kinds its owner declares there (PG-094 S12).
   attention: {
@@ -57,8 +55,8 @@ export const feedManifest: PluginManifest = {
     ],
     waiting: ["feed_item", "source_fault"],
   },
-  // The person binds an account to each account source: one slot per service the platform can pull for (its own list is the only one), the record being the source.
-  connections: { slots: Object.keys(CONNECTOR_REQUEST_SERVICES).map(service => ({ slot_id: service, service_id: service, reason: "读取你为这个来源选好的账号", binding: "per_record" as const })) },
+  // E2 (2026-12-10), S-71/S-97: the person binds each record's account to a source service in this Home's catalog.
+  connections: { slots: [{ binding: "per_record", service_kind: "source", reason: "读取你为这个来源选好的账号" }] },
   action_scenes: [feedRuntimeCaptureScene],
   // The page's requests: each adapts one HTTP call to Feed's own actions (`createFeedRouteHandlers`), under /api/plugins/<plugin_id>/. The
   // project instance answers them; the page's HTML is the shell's (`/api/stage/feed`).
@@ -82,7 +80,7 @@ export const feedManifest: PluginManifest = {
   ],
   // The Home says when a connection changed (never which account); the kept job then looks at each account source again.
   events: { publishes: [], subscribes: [{ event_type_id: HOST_CONNECTION_CHANGED_EVENT, type_version: 1 }] },
-  background: { jobs: [feedWakeJob, feedReconcileJob], wakeups: [{ action: { capability_id: WAKE.capability_id, version: WAKE.version }, reason: WAKE.action.title }] },
+  background: { jobs: [feedReconcileJob] },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "feed" },
     help: {
       default_topic: "page",
@@ -98,9 +96,14 @@ export const feedManifest: PluginManifest = {
       }],
     },
     page_routes: [{ route_id: "feed-stage", path: "/api/stage/feed", query: FEED_PAGE_INPUTS }],
+    style_features: ["keep-edits", "source-ladder", "detail-reading"],
+    search_row: { selector: "[data-feed-task-toggle]", id_dataset: "feedTaskToggle" },
+    record_row: { selector: "[data-feed-entry-id]", id_dataset: "feedEntryId" },
     contributions: [FEED_UI_CONTRIBUTION_ID],
     views: [
       { view_id: "directory", slot: "navigator", title: "Feed", contribution_id: FEED_UI_CONTRIBUTION_ID, icon: "rss", hue: "brown", order: 40, rail: "core", pinned_default: true, accepts_objects: true,
+        deep_link_aliases: ["sources"], record_kinds: ["source"],
+        refresh: { revalidate_on_visible: true, triggers: [HOST_CONNECTION_CHANGED_EVENT] },
         stage_data: { action: feedQueryActions.stage.capability_id, input: FEED_PAGE_INPUTS, object_action: feedQueryActions.reader.capability_id }, stage_surfaces: ["workbench", "source-workbench"] },
     ],
     // A Goal made from a message keeps that message's text; the person's page reads it for the prompt that advances the Goal (GAS-01).

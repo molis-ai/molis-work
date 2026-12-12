@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -12,7 +13,7 @@ import { connectorAssistantModel, modelMaterial, takingUpSteps, toolField, until
 const SOURCE = "Quarterly inventory: 17 blue notebooks remain.";
 const TITLE = "Inventory from the connected source";
 const SETUP_TITLE = "本会话未完成的服务接入（当前状态）";
-type SetupSnapshot = { previous_wait_withdrawn: boolean; requests: Array<{ authorization_id: string; commit_held: boolean; completion_ready: boolean; intent_revision: string }> };
+type SetupSnapshot = { previous_wait_withdrawn: boolean; requests: Array<{ authorization_id: string; status: string }> };
 // A separate process serves the actual MCP resource and records every read outside the Assistant.
 const RESOURCE_SERVER = `import {createInterface} from 'node:readline';
 import {appendFileSync} from 'node:fs';
@@ -31,63 +32,62 @@ for (const scenario of ["save", "read-only", "recover"] as const) {
     t.after(async () => { await server?.close(); await restored?.close(); });
     const home = await openTestHome(t);
     server = home;
-    const project = await home.createProject("Connected research", ["pages"]);
+    const project = await home.createProject("Connected research", [builtinPluginUuid("pages")]);
     const prefix = `/projects/${project.project_id}`;
     writeFileSync(join(home.home, "inventory.mjs"), RESOURCE_SERVER);
     const setup = { display_name: "Inventory source", source: { kind: "executable", executable: realpathSync(process.execPath) }, args: ["inventory.mjs"],
       cwd: realpathSync(home.home), environment_names: ["SERVICE_KEY"] };
     let authorization = "";
     const latest = "继续接入，但接好后只读取库存，不要创建或保存 Pages 文档";
-    const call = (name: string, capability_id: string, provider_id: string, input: unknown, version = 1) => ({ name, input: { capability_id, version, provider_id, input } });
+    const call = (name: string, capability_id: string, provider_id: string, input: unknown) => ({ name, input: { capability_id, provider_id, input } });
     const wait = () => ({ name: "board-wait", input: { on: [{ kind: "external", checker: "molis.connector-setup@1", params: { authorization_id: authorization } }], onFailure: "block", deadlineMinutes: 30, reason: "等待库存来源接入" } });
-    const page = () => call("change-capability", "pages.create", pagesManifest.plugin_uuid, { title: TITLE, markdown: SOURCE }, 1);
+    const page = () => call("change-capability", "pages.create", pagesManifest.plugin_uuid, { title: TITLE, markdown: SOURCE });
     // Each wait is preceded by a board-open: the first round adds the step, the read-only second round takes it up again.
     const steps = [[3, { name: "board-open", input: { id: "setup", title: "接入库存来源", onFailure: "block-for-human" } }]] as Array<readonly [number, ScriptedCall]>;
-    if (scenario === "read-only") steps.push([8, { name: "board-open", input: { node: "setup" } }]);
-    const firstReadTurn = scenario === "read-only" ? 10 : 5, firstReadRequest = firstReadTurn + (scenario === "read-only" ? 2 : 1);
+    if (scenario === "read-only") steps.push([6, { name: "board-open", input: { node: "setup" } }]);
+    const firstReadTurn = scenario === "read-only" ? 8 : 5;
+    const catalogCursors = new Set<string>();
     const reply = (body: Record<string, unknown>, turn: number) => {
-      if (turn === 1) return { name: "find-capabilities", input: { query: "准备本地 MCP" } };
+      if (turn === 1) return { name: "find-capabilities", input: { page_size: 1 } };
       if (turn === 2) return call("change-capability", "connectors.local.prepare", "system.connectors", setup);
       if (turn === 3) { authorization = String(toolField(body.messages, "authorization_id") ?? ""); return wait(); }
       if (turn === 4) return "等待本人填写来源凭据。";
       if (scenario === "read-only" && turn < firstReadTurn) {
         if (turn === 5) {
-          // ASC-34: current intent and withdrawn wait are facts in the new request, not inferred from old replies.
+          // ASC-34: withdrawn wait and current setup status are facts in the new request, not inferred from old replies.
           const snapshot = modelMaterial(body.messages, SETUP_TITLE) as SetupSnapshot;
           assert.equal(snapshot.previous_wait_withdrawn, true);
-          assert.deepEqual(snapshot.requests.map(request => [request.authorization_id, request.commit_held, request.completion_ready]), [[authorization, true, false]]);
-          assert.equal(typeof snapshot.requests[0].intent_revision, "string");
-          return { name: "find-capabilities", input: { query: "按最新要求保留或取消接入" } };
+          assert.deepEqual(snapshot.requests.map(request => [request.authorization_id, request.status]), [[authorization, "prepared"]]);
+          return call("read-capability", "connectors.authorization.read", "system.connectors", { authorization_id: authorization });
         }
-        if (turn === 6) return call("read-capability", "connectors.authorization.read", "system.connectors", { authorization_id: authorization });
-        if (turn === 7) return call("change-capability", "connectors.setup.resolve", "system.connectors", { authorization_id: authorization, intent_revision: toolField(body.messages, "intent_revision"), decision: "retain" });
-        if (turn === 8) return wait();
+        if (turn === 6) return wait();
         return "按最新要求继续等待，接好后只读取。";
       }
-      // ASC-28 ASC-34: the real failure said setup was done, then only promised a read. The existing one-time guard
-      // must continue this round; waiting replies above must not be held merely because they describe a later read.
-      if (scenario === "read-only" && turn === firstReadTurn) return "接入已完成。现在按你的最新要求，只读取 `inventory://quarter`，不保存任何 Pages 文档。";
-      const stage = turn - firstReadTurn - (scenario === "read-only" ? 1 : 0);
+      // ASC-34: the continuation reads under the person's latest wording. A plain reply that only promises a read carries no
+      // structured write-claim signal and is not reviewed or held (D-61 / D18), so the round reads straight away here.
+      const stage = turn - firstReadTurn - catalogCursors.size;
       if (stage === 0) {
-        if (scenario === "read-only") {
-          assert.match(JSON.stringify(body.messages), new RegExp(latest));
-          assert.match(JSON.stringify(body.messages), /Your last message only said what you would do next and called no tool/);
-        }
-        return { name: "find-capabilities", input: { query: "读取 MCP 资源" } };
+        if (scenario === "read-only") assert.match(JSON.stringify(body.messages), new RegExp(latest));
+        return { name: "find-capabilities", input: { page_size: 12 } };
       }
       if (stage === 1) {
         const offered = toolField(body.messages, "capabilities");
         assert.ok(Array.isArray(offered));
         const resource = offered.find(value => value && typeof value === "object" && typeof value.capability_id === "string" && value.capability_id.endsWith(".resources.read"));
-        assert.ok(resource, "the resumed model discovers the actual resource reference");
+        if (!resource) {
+          const cursor = toolField(body.messages, "next_cursor");
+          assert.ok(typeof cursor === "string" && !catalogCursors.has(cursor), "the resumed model can reach the actual resource in the catalog");
+          catalogCursors.add(cursor);
+          return { name: "find-capabilities", input: { page_size: 12, cursor } };
+        }
         return call("read-capability", resource.capability_id, resource.provider_id, { uri: "inventory://quarter" });
       }
       if (stage === 2) {
         assert.ok(JSON.stringify(body.messages).includes(SOURCE), "the model receives the actual resource result");
-        return scenario === "read-only" ? SOURCE : { name: "find-capabilities", input: { query: "Pages 新建文档" } };
+        return scenario === "read-only" ? SOURCE : { name: "find-capabilities", input: { page_size: 1 } };
       }
       if (stage === 3) return scenario === "recover"
-        ? call("change-capability", "pages.create", pagesManifest.plugin_uuid, { title: TITLE, body: { type: "doc", content: [{ type: "not_a_pages_node" }] } }, 1) : page();
+        ? call("change-capability", "pages.create", pagesManifest.plugin_uuid, { title: TITLE, body: { type: "doc", content: [{ type: "not_a_pages_node" }] } }) : page();
       if (stage === 4) return scenario === "recover" ? "来源已经读到，Pages 拒绝了正文格式；没有保存文档。" : "已把库存保存到 Pages。";
       if (stage === 5) {
         assert.ok(JSON.stringify(body.messages).includes(SOURCE), "the original resource result survives Host restart in this work");
@@ -95,11 +95,8 @@ for (const scenario of ["save", "read-only", "recover"] as const) {
       }
       return "已用原来读到的库存完成保存。";
     };
-    const model = await connectorAssistantModel(t, home.home, takingUpSteps(reply, steps), given => {
-      if (scenario !== "read-only" || model.requests.length !== firstReadRequest) return [];
-      assert.match(given, /接入已完成。现在按你的最新要求/);
-      return ["will_do"];
-    }, home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
+    const model = await connectorAssistantModel(t, home.home, takingUpSteps(reply, steps), undefined,
+      home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog), { retainToolText: SOURCE });
     const sent = await home.web.post<AssistantSendResult>(prefix + "/api/assistant/send", { text: "接入库存来源，读取 inventory://quarter 并保存到 Pages", request_id: crypto.randomUUID() });
     const read = () => server.web.get<AssistantWorkView>(`${prefix}/api/assistant/works/${sent.work.work_id}`);
     const approved = new Set<string>();
@@ -124,9 +121,9 @@ for (const scenario of ["save", "read-only", "recover"] as const) {
     }
     await server.web.post("/api/settings/connectors/methods/local/connect", { setup_id: authorization, environment: { SERVICE_KEY: "fixture-business-resource-key" } });
     let done = await reach(view => view.work.state === "completed" && view.rounds.length === (scenario === "read-only" ? 3 : 2), "actual business continuation");
-    const pages = () => server.web.get<{ documents: Array<{ id: string; title: string; body: unknown }> }>(prefix + "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages");
+    const pages = () => server.web.get<{ items: Array<{ id: string; title: string; body: unknown }> }>(prefix + "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages");
     if (scenario === "recover") {
-      assert.equal((await pages()).documents.length, 0, "the Pages owner refused the invalid body without a partial document");
+      assert.equal((await pages()).items.length, 0, "the Pages owner refused the invalid body without a partial document");
       assert.ok(done.rounds.at(-1)?.activity.some(step => step.capability_id === "pages.create" && step.state === "failed"), "the failed save remains observable");
       await server.close(); await home.host.close();
       restored = new MolisWorkLocalHost({ homeDirectory: home.home, completeText: null });
@@ -136,7 +133,7 @@ for (const scenario of ["save", "read-only", "recover"] as const) {
     }
     assert.equal(readFileSync(join(home.home, "resource-reads.txt"), "utf8"), "read\n", "the external source was read once across all rounds");
     assert.doesNotMatch(JSON.stringify(model.allRequests), /fixture-business-resource-key|fixture-loopback-model/);
-    const saved = (await pages()).documents;
+    const saved = (await pages()).items;
     if (scenario === "read-only") {
       assert.deepEqual(saved, [], "the withdrawn save has no plugin side effect");
       assert.equal(done.rounds.flatMap(round => round.activity).some(step => step.capability_id === "pages.create"), false);
@@ -151,7 +148,7 @@ for (const scenario of ["save", "read-only", "recover"] as const) {
 }
 
 test("ASC-25 ASC-34: setup context is scoped to the actor, session and project and respects the current read grant", { timeout: 60_000 }, async t => {
-  const home = await openTestHome(t), project = await home.createProject("Setup context", ["pages"]);
+  const home = await openTestHome(t), project = await home.createProject("Setup context", [builtinPluginUuid("pages")]);
   const prefix = `/projects/${project.project_id}`;
   const model = await connectorAssistantModel(t, home.home, () => "已查看本轮情况。", undefined, home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
   const sent = await home.web.post<AssistantSendResult>(prefix + "/api/assistant/send", { text: "先查看本轮情况", request_id: crypto.randomUUID() });
@@ -171,13 +168,13 @@ test("ASC-25 ASC-34: setup context is scoped to the actor, session and project a
   await settled(2);
   const snapshot = modelMaterial(model.requests.at(-1)?.messages, SETUP_TITLE) as SetupSnapshot;
   assert.deepEqual(snapshot.requests.map(row => row.authorization_id), [own.authorization_id]);
-  assert.equal(snapshot.requests[0]?.commit_held, true);
+  assert.equal(snapshot.requests[0]?.status, "prepared");
   assert.equal(snapshot.previous_wait_withdrawn, false, "a prior normal completion did not register a wait");
   const capabilities = prefix + "/api/assistant/capabilities";
   const { capabilities: available } = await home.web.get<{ capabilities: { capability_id: string; expected: string }[] }>(capabilities);
   const expected = available.find(row => row.capability_id === "connectors.authorization.read")?.expected;
   assert.ok(expected);
-  await home.web.post(capabilities, { capability_id: "connectors.authorization.read", version: 1, provider_id: "system.connectors", enabled: false, expected });
+  await home.web.post(capabilities, { capability_id: "connectors.authorization.read", provider_id: "system.connectors", enabled: false, expected });
   const nextText = "撤回读取权限后再看本轮情况";
   await home.web.post(prefix + "/api/assistant/send", { work_id: sent.work.work_id, text: nextText, request_id: crypto.randomUUID() });
   await settled(3);

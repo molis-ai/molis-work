@@ -12,9 +12,14 @@ import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 /** How the Host finds a program (`agent-host-composition.ts`): absolute `PATH` entries only. */
 const findProgram = (name: string): string | null => resolveLocalExecutable(name, process.env.PATH ?? "");
+const textOf = (result: Awaited<ReturnType<ReturnType<typeof createCodeIntelligence>["symbolIndex"]>>): string => {
+  if (typeof result !== "string") assert.fail("expected string symbolIndex output");
+  return result;
+};
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const fake = join(here, "fixtures/fake-lsp-server.mjs");
@@ -58,7 +63,7 @@ test("A4-1 查定义与引用：按文件类型起服务器，会话结束关掉
   const home = workspace();
   try {
     const intelligence = createCodeIntelligence({ findProgram, servers: servers(home.log), rootPath: home.root });
-    const result = await intelligence.symbolIndex({ args: { path: "src/a.ts", symbol: "greet" } } as never);
+    const result = textOf(await intelligence.symbolIndex({ args: { path: "src/a.ts", symbol: "greet" } } as never));
     assert.match(result, /symbol greet in src\/a\.ts/);
     assert.match(result, /definition:/);
     // 假服务器把定义指在第三行第十列（0 基 2:9），引用指在两处；输出本轮目录内的相对路径，不泄宿主机绝对路径。
@@ -67,6 +72,14 @@ test("A4-1 查定义与引用：按文件类型起服务器，会话结束关掉
     assert.match(result, /src\/a\.ts:9:5/);
     assert.match(result, /src\/a\.ts:13:3/);
     assert.equal(result.includes(home.root), false, "host absolute root path must never leak into tool output");
+    const found: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const page = JSON.parse(textOf(await intelligence.symbolIndex({ args: { path: "src/a.ts", symbol: "greet", page_size: 1, cursor } } as never)));
+      found.push(...page.items);
+      cursor = page.next_cursor;
+    } while (cursor);
+    assert.deepEqual(found, ["definition: src/a.ts:3:10", "references: src/a.ts:9:5", "references: src/a.ts:13:3"]);
     // 服务器真的起了、接了握手、开了文档。
     const log = readFileSync(home.log, "utf8").split("\n");
     assert.ok(log.includes("started"));
@@ -129,11 +142,11 @@ test("A4-1 服务器崩溃重启后重新打开同一份文档", { timeout: 30_0
   process.env.FAKE_LSP_EXIT_AFTER_DEFINITION = "1";
   try {
     const intelligence = createCodeIntelligence({ findProgram, servers: servers(home.log), rootPath: home.root });
-    const first = await intelligence.symbolIndex({ args: { path: "src/a.ts", symbol: "greet" } } as never);
+    const first = textOf(await intelligence.symbolIndex({ args: { path: "src/a.ts", symbol: "greet" } } as never));
     assert.match(first, /symbol greet in src\/a\.ts/);
     for (let i = 0; i < 100 && !readFileSync(home.log, "utf8").includes("exited-after-definition"); i++) await new Promise((resolve) => setTimeout(resolve, 20));
     await new Promise((resolve) => setTimeout(resolve, 50));
-    const second = await intelligence.symbolIndex({ args: { path: "src/a.ts", symbol: "greet" } } as never);
+    const second = textOf(await intelligence.symbolIndex({ args: { path: "src/a.ts", symbol: "greet" } } as never));
     assert.match(second, /symbol greet in src\/a\.ts/);
     const opened = readFileSync(home.log, "utf8").split("\n").filter((line) => line.startsWith("opened:file://"));
     assert.equal(opened.length, 2, "the restarted server must be told to open the unchanged document again");
@@ -160,10 +173,10 @@ test("A4-1 并发冷启动只起一个服务器；初始化途中关闭不留孤
     writeFileSync(join(home.root, "src/sub/c.ts"), "export const greet = () => 'ok';\n");
     process.env.FAKE_LSP_DELAY_INIT_MS = "120";
     const intelligence = createCodeIntelligence({ findProgram, servers: servers(home.log), rootPath: home.root });
-    const [first, second] = await Promise.all([
+    const [first, second] = (await Promise.all([
       intelligence.symbolIndex({ args: { path: "src/a.ts", symbol: "greet" } } as never),
       intelligence.symbolIndex({ args: { path: "src/sub/c.ts", symbol: "greet" } } as never),
-    ]);
+    ])).map(textOf) as [string, string];
     assert.match(first, /src\/a\.ts:3:10/);
     assert.match(second, /src\/sub\/c\.ts:3:10/);
     const starts = readFileSync(home.log, "utf8").split("\n").filter((line) => line === "started");
@@ -188,7 +201,7 @@ test("A4-1 并发冷启动只起一个服务器；初始化途中关闭不留孤
     delete process.env.FAKE_LSP_BAD_HEADER;
     // Wait briefly so the newly spawned process reads clean env if needed; env is inherited at spawn time, and startLanguageServer spawns fresh!
     const recovered = createCodeIntelligence({ findProgram, servers: servers(poisonLog), rootPath: home.root });
-    const ok = await recovered.symbolIndex({ args: { path: "src/a.ts", symbol: "greet" } } as never);
+    const ok = textOf(await recovered.symbolIndex({ args: { path: "src/a.ts", symbol: "greet" } } as never));
     assert.match(ok, /src\/a\.ts:3:10/);
     await recoverable.close();
     await recovered.close();
@@ -207,7 +220,7 @@ test("A4-1 软链根目录归一相对路径，目录外 URI 只报文件名不�
   symlinkSync(home.root, symlinkedRoot);
   try {
     const intelligence = createCodeIntelligence({ findProgram, servers: servers(home.log), rootPath: symlinkedRoot });
-    const inside = await intelligence.symbolIndex({ args: { path: "src/a.ts", symbol: "greet" } } as never);
+    const inside = textOf(await intelligence.symbolIndex({ args: { path: "src/a.ts", symbol: "greet" } } as never));
     assert.match(inside, /src\/a\.ts:3:10/);
     assert.equal(inside.includes(home.root), false);
     assert.equal(inside.includes(aliasParent), false);
@@ -215,7 +228,7 @@ test("A4-1 软链根目录归一相对路径，目录外 URI 只报文件名不�
 
     process.env.FAKE_LSP_OVERRIDE_URI = "file:///Users/secret-host-account/private-repo/outside-target.ts";
     const outsideCheck = createCodeIntelligence({ findProgram, servers: servers(home.log), rootPath: home.root });
-    const outside = await outsideCheck.symbolIndex({ args: { path: "src/a.ts", symbol: "greet" } } as never);
+    const outside = textOf(await outsideCheck.symbolIndex({ args: { path: "src/a.ts", symbol: "greet" } } as never));
     assert.match(outside, /outside-target\.ts:3:10 \(outside this round's directory\)/);
     assert.equal(outside.includes("secret-host-account"), false, "outside location must never leak host path segments");
     await outsideCheck.close();
@@ -297,8 +310,8 @@ test("A4-1 Coding 全部 7 个主角色开放 find-symbol，目录模式子角�
     return doneText("Coordinator finished.");
   });
 
-  const queue = new AgentReviewQueue();
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,
     app: { appId: "69f9c557-42a5-442c-861b-475bf17058bc", appVersion: "1.0.0" },
     storageRoot: join(runtimeDir, "sdk"),
     reviewQueue: queue,
@@ -340,4 +353,33 @@ test("A4-1 Coding 全部 7 个主角色开放 find-symbol，目录模式子角�
     rmSync(runtimeDir, { recursive: true, force: true });
     home.close();
   }
+});
+
+test("a symbol query returns every reference and top-level symbol across pages", async () => {
+  const home = workspace(), file = "src/a.ts";
+  const intelligence = createCodeIntelligence({ rootPath: home.root, findProgram,
+    servers: [{ command: process.execPath, args: [fake, "--many-results"], extensions: [".ts"] }] });
+  const query = async (args: Record<string, unknown>) => JSON.parse(textOf(await intelligence.symbolIndex({ args: { path: file, ...args } } as never)));
+  try {
+    const references = await query({ symbol: "greet" });
+    assert.equal(references.remaining, 24);
+    assert.ok(references.next_cursor);
+    const more = await query({ symbol: "greet", cursor: references.next_cursor });
+    assert.equal(more.remaining, 0);
+    assert.equal(more.next_cursor, null);
+    assert.deepEqual([references, more].flatMap(page => page.text.split("\n").filter((line: string) => line.startsWith("references:"))),
+      Array.from({ length: 73 }, (_, i) => "references: src/a.ts:" + (i + 1) + ":1"));
+
+    const first = await query({});
+    assert.equal(first.remaining, 23);
+    await assert.rejects(query({ symbol: "greet", cursor: first.next_cursor }), { code: "actions.input_invalid" });
+    const rest = await query({ cursor: first.next_cursor });
+    assert.equal(rest.next_cursor, null);
+    assert.equal(rest.remaining, 0);
+    assert.deepEqual([first, rest].flatMap(page => page.text.split("\n").slice(1)),
+      Array.from({ length: 73 }, (_, i) => "symbol-" + i + ":" + (i + 1)));
+    writeFileSync(join(home.root, file), "export const other = 1;\n");
+    await assert.rejects(query({ symbol: "greet", cursor: references.next_cursor }), { code: "actions.input_invalid" });
+    assert.equal((await query({ symbol: "greet" })).remaining, 0);
+  } finally { await intelligence.close(); home.close(); }
 });

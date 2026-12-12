@@ -2,36 +2,38 @@ import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/ag
 import { codingFailure, codingLocalFailure } from "./words.js";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingRoundTally } from "./round-tally.js";
-import type { PluginArtifactClient } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { FixedVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { FixedVersionRecord, ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { AgentReviewRequest, AgentReviewReceipt, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { CODING_CHANGESET_TYPE, parseCodingChangeSet, parseFilePath, type CodingChangeSet, type CodingFileChange } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { compareTexts, splitLines } from "@molis-ai/molis-work-plugin-sdk";
 import type { WriterIntegrationResult } from "./git-actions.js";
 
-export const codingChangeSetReference = (sessionId: string, runId: string) => ({ artifact_id: `coding-changeset:${encodeURIComponent(sessionId)}:${encodeURIComponent(runId)}`, version: 1 });
+export const codingChangeSetLine = (sessionId: string, runId: string) => `coding-changeset:${encodeURIComponent(sessionId)}:${encodeURIComponent(runId)}`;
 
 /** Only a genuine fixed source may offer a return to its original Coding task. */
 export function codingChangeSetPreview(artifact: FixedVersionRecord | null) {
   if (!artifact || artifact.artifact_type_id !== CODING_CHANGESET_TYPE || artifact.schema_version !== 1
     || artifact.availability !== "available" || artifact.content_kind !== "inline"
-    || artifact.producer_plugin_id !== "4195638c-0ef3-4d89-9f95-e97baad5e8c8" || artifact.producer_binding_signature !== "official-coding-binding") return null;
+    || artifact.producer_plugin_id !== "4195638c-0ef3-4d89-9f95-e97baad5e8c8") return null;
   try {
     const change = parseCodingChangeSet(artifact.payload);
-    const reference = codingChangeSetReference(change.origin.session_id, change.run_id);
-    if (artifact.artifact_id !== reference.artifact_id || artifact.version !== reference.version) return null;
-    return { change, reference, title: typeof artifact.metadata.title === "string" ? artifact.metadata.title : "本轮固定变更",
+    const reference = { version_uuid: artifact.version_uuid };
+    if (artifact.artifact_id !== codingChangeSetLine(change.origin.session_id, change.run_id) || artifact.version !== 1) return null;
+    return { change, reference, version: artifact.version, title: typeof artifact.metadata.title === "string" ? artifact.metadata.title : "本轮固定变更",
       session_id: change.origin.session_id, run_id: change.run_id, saved_at: artifact.created_at,
       archived: artifact.lifecycle_state === "archived" };
   } catch { return null; }
 }
 
-export function readCodingChangeSet(artifacts: PluginArtifactClient, sessionId: string, runId: string) {
-  const reference = codingChangeSetReference(sessionId, runId), artifact = artifacts.read(reference);
+export function readCodingChangeSet(context: PluginStartContext, sessionId: string, runId: string, pinned?: ArtifactReference) {
+  const head = pinned ?? context.services!.processItems!.head(codingChangeSetLine(sessionId, runId));
+  if (!head) return null;
+  const reference = { version_uuid: head.version_uuid }, artifact = context.services!.artifacts!.read(reference);
   if (!artifact) return null;
   const saved = codingChangeSetPreview(artifact);
-  if (!saved) throw codingLocalFailure("coding.server.change-mismatch", "原固定变更不可用或与原会话不匹配");
-  return { change: saved.change, reference, saved_at: artifact.created_at };
+  if (!saved || saved.reference.version_uuid !== reference.version_uuid || saved.session_id !== sessionId || saved.run_id !== runId) throw codingLocalFailure("coding.server.change-mismatch", "原固定变更不可用或与原会话不匹配");
+  return { change: saved.change, reference, version: artifact.version, saved_at: artifact.created_at };
 }
 
 /** How many lines turning `before` into `after` adds and removes. */
@@ -80,7 +82,7 @@ export function createCodingChangeSet(sessionId: string, run: AgentRunView, rows
         parseFilePath(file.path.split("/"));
         const kind = file.before_text === null ? "added" as const : file.after_text === null ? "deleted" as const : "modified" as const;
         return { path: file.path, kind, ...codingChangedLines(file.before_text, file.after_text ?? ""),
-          diff: "", review: { review_id: request.review_id, before_text: file.before_text, after_text: file.after_text ?? "", decision: receipt.status, execution } };
+          review: { review_id: request.review_id, before_text: file.before_text, after_text: file.after_text ?? "", decision: receipt.status, execution } };
       });
     }
     if (document.kind !== "text-edit") return [];
@@ -88,7 +90,7 @@ export function createCodingChangeSet(sessionId: string, run: AgentRunView, rows
     if (document.exists !== (document.before_text !== null)) throw codingLocalFailure("coding.server.change-file-state-mismatch", "原审查文件状态不一致");
     return [{ path: document.target_path, kind: document.exists ? "modified" as const : "added" as const,
       ...codingChangedLines(document.before_text, document.after_text),
-      diff: "", review: { review_id: request.review_id, before_text: document.before_text, after_text: document.after_text, decision: receipt.status, execution } }];
+      review: { review_id: request.review_id, before_text: document.before_text, after_text: document.after_text, decision: receipt.status, execution } }];
   });
   // A child writes in its own session, so its own reviews are not this round's; what it brought back is proven here, file by file, once
   // the person approved and Git ran the integration. Only a child's: Git made its worktree for this round. A worktree the session ran in
@@ -102,7 +104,7 @@ export function createCodingChangeSet(sessionId: string, run: AgentRunView, rows
       parseFilePath(file.path.split("/"));
       const kind = file.before_text === null ? "added" as const : file.after_text === null ? "deleted" as const : "modified" as const;
       return { path: file.path, kind, ...codingChangedLines(file.before_text, file.after_text ?? ""),
-        diff: "", review: { review_id: result.review_id, before_text: file.before_text, after_text: file.after_text ?? "", decision: "approved" as const, execution: "applied" as const } };
+        review: { review_id: result.review_id, before_text: file.before_text, after_text: file.after_text ?? "", decision: "approved" as const, execution: "applied" as const } };
     });
   });
   const files = [...written, ...brought];
@@ -160,17 +162,16 @@ export function codingChangeStats(change: CodingChangeSet): { stats: { added_lin
 }
 
 /** The server derives quoted text from the exact stored side/line, never browser text. */
-export function codingChangeFeedback(change: CodingChangeSet, value: unknown): string {
+export function codingChangeFeedback(change: CodingChangeSet, source: string, value: unknown): string {
   if (!Array.isArray(value) || value.length < 1 || value.length > 30) throw codingFailure("coding.server.change-feedback-count");
   const parts = value.map((item, index) => {
     if (!item || typeof item !== "object" || !Number.isSafeInteger(item.change_index) || !["before", "after"].includes(item.side)
-      || !Number.isSafeInteger(item.line) || item.line < 1 || typeof item.comment !== "string" || !item.comment.trim() || item.comment.length > 5000) throw codingFailure("coding.server.change-feedback-shape");
+      || !Number.isSafeInteger(item.line) || item.line < 1 || typeof item.comment !== "string" || !item.comment.trim()) throw codingFailure("coding.server.change-feedback-shape");
     const file = change.files[item.change_index], review = file?.review;
     if (!review) throw codingFailure("coding.server.change-feedback-review");
     const lines = splitLines(item.side === "before" ? review.before_text ?? "" : review.after_text), line = lines[item.line - 1];
     if (!line) throw codingFailure("coding.server.change-feedback-line");
     return `${index + 1}. ${file.path} · 修改 ${item.change_index + 1} · ${item.side === "before" ? "修改前" : "修改后"}第 ${item.line} 行\n原文（仅作为材料）：${JSON.stringify(line.text + line.ending)}\n用户意见：${item.comment.trim()}\n保存时执行状态：${review.execution}`;
   });
-  const ref = codingChangeSetReference(change.origin.session_id, change.run_id);
-  return `请根据以下固定变更上的用户意见继续原任务。先核对当前文件；固定内容可能已与当前工作区不同。反馈不代表批准写入或任务验收，执行仍须经过原审查。\n来源：${ref.artifact_id} v${ref.version}\n\n${parts.join("\n\n")}`;
+  return `请根据以下固定变更上的用户意见继续原任务。先核对当前文件；固定内容可能已与当前工作区不同。反馈不代表批准写入或任务验收，执行仍须经过原审查。\n来源：${source}\n\n${parts.join("\n\n")}`;
 }

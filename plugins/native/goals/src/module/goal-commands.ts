@@ -67,7 +67,8 @@ export class GoalCommands {
         type: "goal.created",
         objectType: "goal",
         objectId: goalId,
-        reason: write.reason ?? "创建新 Goal",
+        // A journal reason is someone's own words; Goals' own records leave it empty and are named by their type when read (plugins-10).
+        reason: write.reason ?? "",
         payload: { definition_state: definitionState, decomposition_state: decompositionState },
         at,
       });
@@ -112,10 +113,8 @@ export class GoalCommands {
         const issue = this.lifecycle.validateRelationGraph?.(projectId, input);
         if (issue) throw new ActionError(issue.code, issue.message);
       }
-      const relationReason = input.reason.trim();
-      if (!relationReason) {
-        throw goalErrors["goals.relation.reason_required"]("关系必须说明建立原因");
-      }
+      // A reason is optional when drawing a relation (BP goals relation reason optional).
+      const relationReason = (input.reason ?? "").trim();
       const alreadyActive = repository.db.prepare(`
         SELECT relation_id FROM goal_relations
         WHERE from_goal_id = ? AND to_goal_id = ?
@@ -173,13 +172,11 @@ export class GoalCommands {
 
   deactivateRelation(
     projectId: string,
-    input: { relation_id: string; reason: string },
+    input: { relation_id: string; reason?: string },
     write: GoalsActorWrite,
   ): { relation: GoalRelationRecord; replayed: boolean; observed_event_cursor: number } {
-    const reasonText = input.reason.trim();
-    if (!reasonText) {
-      throw goalErrors["goals.relation.deactivation_reason_required"]("解除关系时必须说明原因");
-    }
+    // A reason is optional when removing a relation (BP goals relation reason optional).
+    const reasonText = (input.reason ?? "").trim();
     const hash = requestHash({ project_id: projectId, relation_id: input.relation_id, reason: reasonText });
     const repository = this.context.repository;
     return repository.immediate(() => {

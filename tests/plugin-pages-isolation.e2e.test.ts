@@ -2,20 +2,25 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES, pluginSurfaceClients } from "@molis-ai/molis-work-app-workbench";
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const chrome = sharedGoalChrome();
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
 // SYS-15: every registered client must actually open through the common isolated document, the platform's framed surfaces (the studio, 47-1 C) included.
 test("SYS-15 every registered plugin opens its isolated registered page", { timeout: 180_000 }, async t => {
-  const browser = await openGoalBrowser(t, "seeded", undefined, null); if (!browser) return;
+  const browser = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome }); if (!browser) return;
   const packs = [...pluginSurfaceClients()].sort((a, b) => Number(a.id === "work-brief") - Number(b.id === "work-brief"));
   for (const pack of packs) await t.test(`SYS-15 ${pack.id} opens its isolated registered page`, { timeout: 25_000 }, async st => {
-    // The seeded project leaves Work Brief out (it fills the home, WBR-22); its own page is opened with it added.
-    if (pack.id === "work-brief") await browser.web.post(`/api/settings/projects/${browser.projectId}/plugins`, { plugin_id: pack.id, expected_revision: await projectPluginRevision(browser.web, browser.projectId!) });
-    const child = await pluginFrameBrowser(st, browser, pack.id);
     const registration = [...BUILTIN_PLUGIN_CATALOG, ...HOST_FRAMED_SURFACES].find(entry => entry.project_plugin_id === pack.id)!;
+    // The seeded project leaves Work Brief out (it fills the home, WBR-22); its own page is opened with it added.
+    if (pack.id === "work-brief") await browser.web.post(`/api/settings/projects/${browser.projectId}/plugins`, {
+      plugin_id: registration.manifest.plugin_uuid,
+      expected_revision: await projectPluginRevision(browser.web, browser.projectId!),
+    });
+    const child = await pluginFrameBrowser(st, browser, pack.id);
     const setting = registration.manifest.ui?.views?.some(view => view.slot === "settings") && ["characters", "plugin-builder"].includes(pack.id);
-    const side = !registration.manifest.ui?.views?.some(view => ["navigator", "stage"].includes(view.slot)) ? registration.manifest.ui.views.find(view => view.slot === "side") : undefined;
+    const side = !registration.manifest.ui?.views?.some(view => ["navigator", "stage"].includes(view.slot)) ? registration.manifest.ui?.views?.find(view => view.slot === "side") : undefined;
     const query = setting ? "settings=" : "openPlugin=";
     await browser.navigate(() => browser.command("Page.navigate", { url: side ? `${browser.origin}/projects/${browser.projectId}/side/${pack.id}/${side.view_id}` : `${browser.origin}/projects/${browser.projectId}/?${query}${pack.id}` }, browser.sessionId));
     try {

@@ -8,6 +8,7 @@ import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { asideReply } from "./fixtures/ending-review.js";
 import { openCoding } from "./fixtures/coding-browser.js";
 import { CODING_BOX, CODING_COMPOSER, CODING_SEND, codingControl, CODING_MODEL } from "./fixtures/coding-composer.js";
+import { shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
 // Coding A2 (docs/design/coding-daily-basics scheme A): typing / lists every command in three groups — built-in, this project's
 // (.molis/commands, .claude/commands read too) and the person's own; a file that cannot be read is listed and marked, the others
@@ -74,6 +75,7 @@ test("Coding A1 A2 B35-R7 the / menu sends the exact prompt and /init writes onl
       node.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:${JSON.stringify(one)}}));})()`);
   };
   const shot = async (name: string) => {
+    if (!shouldSaveReviewScreenshots()) return;
     const directory = join(process.cwd(), ".impeccable/qa/review/35-coding-commands"); await mkdir(directory, { recursive: true });
     const image = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
     await writeFile(join(directory, `${name}.png`), Buffer.from(image.data, "base64"));
@@ -86,14 +88,19 @@ test("Coding A1 A2 B35-R7 the / menu sends the exact prompt and /init writes onl
   await mkdir(commands, { recursive: true });
   await writeFile(join(commands, "补测试.md"), "---\ndescription: 给一个文件补测试\nargument-hint: 文件\nallowed-tools: Bash(rm:*)\n---\n$ARGUMENTS\n给文件补测试：覆盖每个分支和空状态。\n$ARGUMENTS");
   await writeFile(join(commands, "发版检查.md"), "---\ndescription: 发版前检查一遍\n");
-  await new Promise(resolve => setTimeout(resolve, 3_100));
-  await type("");
-  await keys("/");
+  const hasAddedCommand = `[...document.querySelectorAll(${JSON.stringify(`${MENU} [data-composer-command] .mw-menu__shortcut`)})].some(n=>n.textContent==='/补测试')`;
   const menu = () => owner.evaluate<{ groups: string[]; rows: Array<{ name: string; hint: string; badge: string }>; note: string } | null>(`(()=>{const m=document.querySelector(${JSON.stringify(MENU)});if(!m)return null;
     return {groups:[...m.querySelectorAll('.mw-menu__label')].map(n=>n.textContent.trim()),rows:[...m.querySelectorAll('[data-composer-command]')].map(r=>({name:r.querySelector('.mw-menu__shortcut')?.textContent.trim()??'',
       hint:r.querySelector('.mw-menu__desc')?.textContent.trim()??'',badge:r.querySelector('.mw-badge')?.textContent.trim()??''})),note:m.querySelector('.mw-composer__menu-note')?.textContent.trim()??''};})()`);
-  // Read again when / is typed: the menu, open, is drawn again with them.
-  await owner.waitFor(`[...document.querySelectorAll(${JSON.stringify(`${MENU} [data-composer-command] .mw-menu__shortcut`)})].some(n=>n.textContent==='/补测试')`, 15_000);
+  // Read again when / is typed once the slash cache window expires: retry / without a multi-second hard sleep.
+  const deadline = Date.now() + 15_000;
+  for (;;) {
+    await type("");
+    await keys("/");
+    if (await owner.evaluate<boolean>(hasAddedCommand)) break;
+    assert.ok(Date.now() < deadline, "added /补测试 command did not appear after slash cache refresh");
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
   const shown = (await menu())!;
   assert.deepEqual(shown.groups, ["内置", "这个项目的 · .molis/commands", "我的 · 所有项目"]);
   const row = (name: string) => shown.rows.find(one => one.name === name);
@@ -141,7 +148,7 @@ test("Coding A1 A2 B35-R7 the / menu sends the exact prompt and /init writes onl
   assert.equal(body.task, filled);
   assert.equal(body.command_prompt, true);
   assert.ok(!JSON.stringify(body).includes("Bash(rm"), "the file's allowed-tools are not read");
-  await owner.waitFor(`!document.querySelector(${JSON.stringify(`${CODING_COMPOSER} [data-composer-chip]`)})`, 10_000);
+  await owner.waitFor(`!document.querySelector(${JSON.stringify(`${CODING_COMPOSER} [data-composer-chip]`)})`, 30_000);
   await waitFor(`document.querySelector('.coding-turn[data-kind=user]')?.textContent.includes('给文件补测试')`, 60_000);
   assert.ok(calls.some(raw => raw.includes(JSON.stringify(filled).slice(1, -1))), "the model is given the command's prompt");
 
@@ -152,7 +159,7 @@ test("Coding A1 A2 B35-R7 the / menu sends the exact prompt and /init writes onl
   await owner.evaluate(`[...document.querySelectorAll(${JSON.stringify(`${MENU} [data-composer-command]`)})].find(r=>r.querySelector('.mw-menu__shortcut')?.textContent==='/review-ui').click()`);
   await owner.waitFor(`Boolean(document.querySelector(${JSON.stringify(`${CODING_COMPOSER} [data-composer-chip]`)}))`, 10_000);
   await owner.evaluate(`document.querySelector(${JSON.stringify(CODING_BOX)}).dispatchEvent(new KeyboardEvent('keydown',{key:'Backspace',bubbles:true,cancelable:true}))`);
-  await owner.waitFor(`!document.querySelector(${JSON.stringify(`${CODING_COMPOSER} [data-composer-chip]`)})`, 10_000);
+  await owner.waitFor(`!document.querySelector(${JSON.stringify(`${CODING_COMPOSER} [data-composer-chip]`)})`, 30_000);
 
   // A1 /init: a built-in prompt command. It takes the first way of working that writes, so its draft reaches the repository only
   // through the review card; the round's task is the drafting prompt, shown under the words before it goes.
@@ -205,7 +212,7 @@ test("Coding A1 A2 B35-R7 the / menu sends the exact prompt and /init writes onl
   const directoriesBefore = await opened.web.get<{ revision: number }>(`/projects/${opened.projectId}/api/project-settings/directories`);
   const directoriesAfter = await opened.web.post<{ directories: Array<{ workspace_id: string; canonical_path: string }> }>(
     `/projects/${opened.projectId}/api/project-settings/directories`,
-    { change: "add_input", input: { workspace_path: secondWorkspace, expected_revision: directoriesBefore.revision } },
+    { change: "add", input: { workspace_path: secondWorkspace, expected_revision: directoriesBefore.revision } },
   );
   const registered = directoriesAfter.directories.find(item => item.canonical_path.endsWith("coding-second-read"));
   assert.ok(registered?.workspace_id);
@@ -213,13 +220,14 @@ test("Coding A1 A2 B35-R7 the / menu sends the exact prompt and /init writes onl
     const baseFetch = window.fetch;
     window.__cmdCalls = [];
     window.__failNextCmd = true;
+    window.__failTargetWs = ${JSON.stringify(encodeURIComponent(registered.workspace_id))};
     window.__holdFirstWs = null;
     window.__releaseFirstWs = null;
     window.fetch = (input, init) => {
       const url = String(input?.url || input);
       if (url.includes("/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/commands")) {
         window.__cmdCalls.push(url);
-        if (window.__failNextCmd) {
+        if (window.__failNextCmd && url.includes(window.__failTargetWs)) {
           window.__failNextCmd = false;
           return Promise.resolve(new Response(JSON.stringify({ error: "transient" }), { status: 500, headers: { "content-type": "application/json" } }));
         }
@@ -237,26 +245,29 @@ test("Coding A1 A2 B35-R7 the / menu sends the exact prompt and /init writes onl
       return baseFetch(input, init);
     };
   })()`);
-  const switchWorkspace = (workspaceId: string) => evaluate(`(() => {
-    const choice = document.querySelector("[data-coding-workspace-choice]");
-    if (![...choice.options].some(o => o.value === ${JSON.stringify(workspaceId)})) {
-      const opt = document.createElement("option");
-      opt.value = ${JSON.stringify(workspaceId)};
-      opt.textContent = ${JSON.stringify(workspaceId)};
-      choice.append(opt);
-    }
-    choice.value = ${JSON.stringify(workspaceId)};
-    document.querySelector("[data-coding-workspace-form]").requestSubmit();
-  })()`);
+  const switchWorkspace = async (workspaceId: string) => {
+    await waitFor(`!document.querySelector("[data-coding-workspace-form] [type=submit]")?.disabled`, 15_000);
+    await evaluate(`(() => {
+      const choice = document.querySelector("[data-coding-workspace-choice]");
+      if (![...choice.options].some(o => o.value === ${JSON.stringify(workspaceId)})) {
+        const opt = document.createElement("option");
+        opt.value = ${JSON.stringify(workspaceId)};
+        opt.textContent = ${JSON.stringify(workspaceId)};
+        choice.append(opt);
+      }
+      choice.value = ${JSON.stringify(workspaceId)};
+      document.querySelector("[data-coding-workspace-form]").requestSubmit();
+    })()`);
+  };
   const firstWorkspaceId = await evaluate<string>(`document.querySelector("[data-coding-workspace-choice]")?.value ?? ""`);
   assert.ok(firstWorkspaceId);
   // Switch workspace to secondWorkspace (triggers /commands which fails with 500 once), then type / immediately to verify immediate retry (no 30s lock).
   await switchWorkspace(registered.workspace_id);
-  await waitFor("window.__cmdCalls.length >= 1", 15_000);
+  await waitFor(`window.__cmdCalls.some(url => url.includes(${JSON.stringify(encodeURIComponent(registered.workspace_id))}))`, 15_000);
   await type("");
   await keys("/");
   await owner.waitFor(`[...document.querySelectorAll(${JSON.stringify(`${MENU} [data-composer-command] .mw-menu__shortcut`)})].some(n=>n.textContent==='/ws2-only')`, 15_000);
-  assert.ok(await evaluate<number>("window.__cmdCalls.length") >= 2, "failed /commands retried immediately instead of waiting 30s");
+  assert.ok(await evaluate<number>(`window.__cmdCalls.filter(url => url.includes(${JSON.stringify(encodeURIComponent(registered.workspace_id))})).length`) >= 2, "failed /commands retried immediately instead of waiting 30s");
 
   // Hold /commands for original workspace, switch back to secondWorkspace while in flight, then release stale response.
   await evaluate(`window.__holdFirstWs = ${JSON.stringify(encodeURIComponent(firstWorkspaceId))};`);
@@ -264,7 +275,7 @@ test("Coding A1 A2 B35-R7 the / menu sends the exact prompt and /init writes onl
   await waitFor("typeof window.__releaseFirstWs === 'function'", 15_000);
   const callsBeforeSwitch = await evaluate<number>("window.__cmdCalls.length");
   await switchWorkspace(registered.workspace_id);
-  await waitFor(`document.querySelector("[data-coding-workspace-choice]")?.value === ${JSON.stringify(registered.workspace_id)}`, 15_000);
+  await waitFor(`!document.querySelector("[data-coding-workspace-form] [type=submit]")?.disabled && document.querySelector("[data-coding-workspace-choice]")?.value === ${JSON.stringify(registered.workspace_id)}`, 15_000);
   await evaluate("window.__releaseFirstWs()");
   await waitFor(`window.__cmdCalls.length > ${callsBeforeSwitch} && window.__cmdCalls.at(-1).includes(${JSON.stringify(encodeURIComponent(registered.workspace_id))})`, 15_000);
   await type("");

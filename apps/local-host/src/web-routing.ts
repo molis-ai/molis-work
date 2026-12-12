@@ -76,7 +76,7 @@ export async function resolveWebRequest(
         project: projectNavigation(project),
         projects,
         routePrefix: `/projects/${encodeURIComponent(project.project_id)}`,
-        demo: project.data_class === "regenerable_demo",
+        demo: false,
         homeDirectory: serverOptions.homeDirectory,
       },
     };
@@ -92,7 +92,6 @@ export function redirectFunctionsPage(method: string | undefined, response: Serv
     if (resolved.kind === "board" && resolved.options.project) next.searchParams.set("project", resolved.options.project.project_id);
     const rule = url.searchParams.get("openItem") ?? url.searchParams.get("paneItem");
     if (rule) next.searchParams.set("rule", rule);
-    if (url.searchParams.get("desktop") === "1") next.searchParams.set("desktop", "1");
     response.writeHead(302, { location: next.pathname + next.search, "cache-control": "no-store" });
     response.end();
     return true;

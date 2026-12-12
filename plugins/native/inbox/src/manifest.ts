@@ -2,14 +2,14 @@ import { inboxContentActions, inboxSearchEntriesAction, inboxSubjectAction } fro
 import { inboxWorkEventsAction } from "./work-events.js";
 import { inboxNextScene } from "./scenes.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { INBOX_UI_CONTRIBUTION_ID } from "./ui.js";
+import { INBOX_UI_CONTRIBUTION_ID, inboxPresentation } from "./ui.js";
 import { INBOX_ACTIONS, INBOX_ACTION_PERMISSIONS, inboxActions } from "./actions.js";
-import { INBOX_PROJECT_DATABASE } from "./database.js";
+import { INBOX_DATABASE } from "./database.js";
 
 import { INBOX_PLUGIN_ID, INBOX_TEXT_PREFIX } from "./identity.js";
 import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT } from "./manifest-action-text.js";
-import { inboxPresentation, inboxPresentationActions } from "./presentation.js";
+import { inboxPresentationActions } from "./presentation.js";
 export { INBOX_PLUGIN_ID } from "./identity.js";
 /** What the project database stores for this Plugin. */
 export const INBOX_PROJECT_PLUGIN_ID = "inbox";
@@ -23,6 +23,9 @@ const PLATFORM_PERMISSIONS = [
   { permission: "judgments:write", reason: "保存 Inbox 的下一步判断结果", reason_text: { key: "inbox.permission.judgments-write.reason" } },
   { permission: "journal:project", reason: "把判断结果记进事项的处理历史", reason_text: { key: "inbox.permission.journal-project.reason" } },
   { permission: "actions:delegate", reason: "按你的权限读取 Feed 消息、请 Pages 生成文稿并读取判断规则", reason_text: { key: "inbox.permission.actions-delegate.reason" } },
+  // Drafting a document from Inbox's own page reads the item's original from Feed, which checks the source's connected account
+  // (`connections:use`); what Inbox's page sets off is Inbox's to hold, by the person's one agreement at install or enable (统筹 12-05).
+  { permission: "connections:use", reason: "整理成文稿时，读取你连接的来源账号里的原文", reason_text: { key: "inbox.permission.connections-use.reason" } },
 ] as const;
 
 /**
@@ -34,11 +37,10 @@ const PLATFORM_PERMISSIONS = [
  */
 export const inboxManifest: PluginManifest = {
   plugin_uuid: INBOX_PLUGIN_ID,
-  version: "0.1.0",
   name: "Inbox",
   summary: "只看需要你介入的事项。", summary_text: { key: "inbox.directory.summary" },
   kind: "native",
-  publisher: { publisher_id: "molis", signature: "official-inbox-binding" },
+  publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [...[...new Set([...INBOX_ACTION_PERMISSIONS, ...Object.values(inboxContentActions).flatMap(d => d.action.permissions)])]
     .filter(permission => !PLATFORM_PERMISSIONS.some(platform => platform.permission === permission))
@@ -47,6 +49,8 @@ export const inboxManifest: PluginManifest = {
     { permission: "storage:private", reason: "保存这个项目里 Inbox 的下一步规则绑定", reason_text: { key: "inbox.permission.storage-private.reason" } },
     ...PLATFORM_PERMISSIONS],
   presentation: inboxPresentation,
+  home: { refresh: { revalidate_on_visible: true } },
+  mainline: { refresh: { revalidate_on_visible: true } },
   actions: localizeManifestActions([...INBOX_ACTIONS, ...inboxPresentationActions, ...Object.values(inboxContentActions), inboxSubjectAction, inboxSearchEntriesAction, inboxWorkEventsAction], ACTION_TEXT),
   action_scenes: [inboxNextScene],
   // What another plugin's background task may be let read, one switch per group (specs/proactive-assistant/schedule-task-reads.md §3.2).
@@ -63,8 +67,8 @@ export const inboxManifest: PluginManifest = {
     { route_id: "inbox.judgment.write", method: "POST", path: "/judgment", permission: "inbox:write" },
     { route_id: "inbox.judgment.evaluate", method: "POST", path: "/judgment/evaluate", permission: "inbox:read" },
   ],
-  databases: { project: INBOX_PROJECT_DATABASE },
-  capabilities: { provides: [], consumes: ["feed.briefs.read", "feed.items.content"] },
+  databases: { partition: INBOX_DATABASE },
+  capabilities: { provides: [] },
   artifacts: { produces: [], consumes: [] },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: INBOX_TEXT_PREFIX },
     help: {
@@ -81,9 +85,11 @@ export const inboxManifest: PluginManifest = {
       }],
     },
     contributions: [INBOX_UI_CONTRIBUTION_ID],
+    style_features: ["presentation-form", "detail-reading"],
+    record_row: { selector: "[data-inbox-row][data-inbox-entry-key]", id_dataset: "inboxEntryKey" },
     views: [
       { view_id: "directory", slot: "navigator", title: "Inbox", contribution_id: INBOX_UI_CONTRIBUTION_ID, icon: "inbox", hue: "mint", order: 30, rail: "core", pinned_default: true, accepts_objects: true,
-        stage_data: { action: inboxActions.stage.capability_id } },
+        stage_data: { action: inboxActions.stage.capability_id }, refresh: { revalidate_on_visible: true } },
     ],
   },
 };

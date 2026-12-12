@@ -1,6 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { createPrologueError, type ContextCompactionRecord, type ContextCompactor, type Run, type Runtime, type StartRunInput } from "@prologue/sdk";
+import { createPrologueError, MAX_COMPACTION_SUMMARY_BYTES, utf8ByteLength, wrapGeneratedSummary, type ContextCompactionExcerpt, type ContextCompactionRecord, type ContextCompactor, type Run, type Runtime, type StartRunInput } from "@prologue/sdk";
+import { windowOutputCeiling } from "./prologue-frozen.js";
+import { locallyChecked, structuredRoute, toolFreeInstructions } from "./prologue-structured-answer.js";
+
+interface SelectionAnswer { selections: { record: number; startPart: number; endPart: number }[] }
+const coordinate = { type: "integer" } as const;
+const SELECTION_SCHEMA = { type: "object", required: ["selections"], properties: {
+  selections: { type: "array", items: { type: "object", required: ["record", "startPart", "endPart"],
+    properties: { record: coordinate, startPart: coordinate, endPart: coordinate } } },
+} } as const;
 
 /** The model selects coordinates; only the Host copies bytes from the original. */
 function parts(text: string): string[] {
@@ -20,64 +29,88 @@ function parts(text: string): string[] {
   return result;
 }
 
-/**
- * The selection object in the model's answer. Models sometimes fence it or put a line of prose before it; one fenced
- * block, or one object at the end that starts with its "selections" key, is still unambiguous. Two blocks are not.
- */
-function selectionText(text: string): string {
-  const trimmed = text.trim();
-  const blocks = [...trimmed.matchAll(/```(?:json)?[^\S\n]*\n([\s\S]*?)\n?```/g)];
-  if (blocks.length > 1) throw invalid("整理结果包含多个选择记录");
-  if (blocks.length === 1) return blocks[0]![1]!;
-  const start = trimmed.search(/\{\s*"selections"\s*:/);
-  return start > 0 && trimmed.endsWith("}") ? trimmed.slice(start) : trimmed;
-}
-
-export function compactionSelection(text: string, older: readonly ContextCompactionRecord[]) {
-  let value: unknown;
-  try { value = JSON.parse(selectionText(text)); } catch (error) { throw (error as { code?: string }).code === "CONTEXT_COMPACTION_INVALID" ? error : invalid("整理结果不是有效的选择记录"); }
-  if (!value || typeof value !== "object" || !("selections" in value) || !Array.isArray(value.selections)) throw invalid("整理结果缺少原文选择");
-  return { excerpts: value.selections.flatMap((item: unknown) => {
-    if (!item || typeof item !== "object") throw invalid("原文选择格式无效");
-    const { record, startPart, endPart } = item as Record<string, unknown>;
-    if (typeof record !== "number" || !Number.isSafeInteger(record) || record < 0 || record >= older.length
-      || typeof startPart !== "number" || !Number.isSafeInteger(startPart) || startPart < 1
-      || typeof endPart !== "number" || !Number.isSafeInteger(endPart) || endPart < startPart) throw invalid("原文选择范围无效");
+/** Copy the real parts named by the checked answer, clamping the end to the last part in the record. */
+export function compactionSelection(answer: SelectionAnswer, older: readonly ContextCompactionRecord[]): { excerpts: ContextCompactionExcerpt[] } {
+  const excerpts: ContextCompactionExcerpt[] = [];
+  let refused: string | undefined;
+  for (const { record, startPart, endPart } of answer.selections) {
+    if (record < 0 || record >= older.length || startPart < 1 || !Number.isSafeInteger(endPart) || endPart < startPart) {
+      refused ??= "原文选择范围无效"; continue;
+    }
     const original = parts(older[record]!.text);
     // An empty record has nothing to keep: a pick on it selects nothing and invents nothing, so it is dropped.
-    if (!original.length) return [];
-    if (endPart > original.length) throw invalid(`原文选择超出记录范围：记录 ${record} 只有 ${original.length} 个片段，返回了 ${startPart}–${endPart}`);
-    return [{ record, text: original.slice(startPart - 1, endPart).join("") }];
-  }) };
+    if (!original.length) continue;
+    if (startPart > original.length) { refused ??= `原文选择超出记录范围：记录 ${record} 只有 ${original.length} 个片段，返回了 ${startPart}–${endPart}`; continue; }
+    excerpts.push({ record, text: original.slice(startPart - 1, Math.min(endPart, original.length)).join("") });
+  }
+  // Picks that all name nothing real are no choice of "nothing new to keep".
+  if (!excerpts.length && refused) throw invalid(refused);
+  return { excerpts };
 }
+
+/**
+ * An answer in prose instead of a selection: kept as the summary (decision 70), marked as the model's own words, and fitted to what the
+ * SDK takes for one (`MAX_COMPACTION_SUMMARY_BYTES` once wrapped; the cut is marked too, as the SDK's own summarizer marks it).
+ */
+function keptCompactionSummary(text: string): string {
+  const summary = `${KEPT_PROSE_NOTE}\n${text}`;
+  const overhead = utf8ByteLength(wrapGeneratedSummary(""));
+  if (overhead + utf8ByteLength(summary) <= MAX_COMPACTION_SUMMARY_BYTES) return summary;
+  const room = MAX_COMPACTION_SUMMARY_BYTES - overhead - utf8ByteLength(SUMMARY_CUT_NOTE);
+  let bytes = 0, cut = 0;
+  for (const character of summary) {
+    const size = utf8ByteLength(character);
+    if (bytes + size > room) break;
+    bytes += size; cut += character.length;
+  }
+  return `${summary.slice(0, cut)}${SUMMARY_CUT_NOTE}`;
+}
+
+const KEPT_PROSE_NOTE = "[The compaction model answered in its own words instead of choosing original excerpts; they are kept as given and may leave things out.]";
+const SUMMARY_CUT_NOTE = "\n…[summary truncated]";
 
 function invalid(message: string) { return createPrologueError("CONTEXT_COMPACTION_INVALID", message); }
 
-/** Tool-free selection with one format repair, frozen to the parent model. No history store. */
+/** The person or the parent Run stopped: a cancel, not a bad answer (C-09). Nothing that arrives afterwards is kept. */
+function cancelledCompaction(reason: unknown) {
+  const error = createPrologueError("CANCELLED", "上下文整理已取消");
+  if (reason !== undefined) Object.defineProperty(error, "cause", { value: reason, enumerable: false });
+  return error;
+}
+
+/**
+ * Tool-free selection, frozen to the parent model. No history store. An answer that came back is kept (decision 70): its usable picks,
+ * or, when it does not fit the schema, its words as a marked summary. One repair is asked only when the answer is a selection record with
+ * nothing usable in it. A cancel stays a cancel (C-09): it ends the wait and nothing that arrives afterwards is kept.
+ */
 export function createPrologueCompactor(input: {
   runtime: Pick<Runtime, "sessions">;
   connection: Pick<StartRunInput, "protocol" | "endpoint" | "model" | "credentialRef" | "promptCache">;
   prompt: string;
+  /** Output token ceiling derived from the parent model's context window (`windowOutputCeiling`), replacing the old 4096 cap. */
+  maxOutputTokens?: number;
 }): ContextCompactor {
   // Copy the connection now: later settings changes must not alter this Run.
-  const connection = { ...input.connection }, prompt = input.prompt;
+  const connection = { ...input.connection }, prompt = input.prompt, maxOutputTokens = input.maxOutputTokens ?? windowOutputCeiling(undefined);
+  const route = structuredRoute(connection.protocol, { schema: SELECTION_SCHEMA, name: "compaction_selection" }, { tool: false });
   return async request => {
     const cancelled = () => request.signal?.aborted === true;
-    if (cancelled()) throw invalid("上下文整理已取消");
+    const stopped = () => cancelledCompaction(request.signal?.reason);
+    if (cancelled()) throw stopped();
     const session = await input.runtime.sessions.create({ ephemeral: true });
-    if (cancelled()) throw invalid("上下文整理已取消");
+    if (cancelled()) throw stopped();
     let run: Run | undefined, cancelling: Promise<void> | undefined;
     const cancel = () => run ? cancelling ??= Promise.resolve().then(() => run!.cancel()) : Promise.resolve();
     const onAbort = () => { void cancel().catch(() => {}); };
     request.signal?.addEventListener("abort", onAbort);
     try {
-      if (cancelled()) throw invalid("上下文整理已取消");
+      if (cancelled()) throw stopped();
       let repair: { error: string; previous_output: string } | undefined;
       for (let attempt = 0; attempt < 2; attempt++) {
-        if (cancelled()) throw invalid("上下文整理已取消");
+        if (cancelled()) throw stopped();
         run = undefined; cancelling = undefined;
-        run = await session.startRun({ ...connection, params: { maxOutputTokens: 4096 }, messages: [
-          { role: "system", text: prompt },
+        run = await session.startRun({ ...connection, params: { maxOutputTokens, ...route.params }, messages: [
+          ...toolFreeInstructions(prompt, route),
           { role: "user", text: JSON.stringify({ instructions: request.instructions ?? [], retained: request.retained ?? [],
             older: request.older.map((record, index) => ({ record: index, role: record.role, source: record.source, origin: record.origin,
               partCount: parts(record.text).length, parts: parts(record.text).map((text, index) => ({ part: index + 1, text })) })) }) },
@@ -85,13 +118,14 @@ export function createPrologueCompactor(input: {
           // how to answer one is the registered compaction prompt's.
           ...(repair ? [{ role: "user" as const, text: fencedMaterials(repair, "MATERIALS_" + randomUUID()) }] : []),
         ] });
-        if (cancelled()) { await cancel(); throw invalid("上下文整理已取消"); }
-        const output = await collectSelection(run, request.signal, cancel, request.reportUsage);
-        if (cancelled()) throw invalid("上下文整理已取消");
-        try { return compactionSelection(output, request.older); }
+        if (cancelled()) { await cancel(); throw stopped(); }
+        const { text, answer } = await collectSelection(run, request.signal, cancel, request.reportUsage);
+        if (cancelled()) throw stopped();
+        if (!answer) return keptCompactionSummary(text);
+        try { return compactionSelection(answer, request.older); }
         catch (error) {
           if (attempt === 1) throw error;
-          repair = { error: error instanceof Error ? error.message : "原文坐标无效", previous_output: output };
+          repair = { error: error instanceof Error ? error.message : "原文坐标无效", previous_output: text };
         }
       }
       throw invalid("整理结果无法纠正");
@@ -99,18 +133,17 @@ export function createPrologueCompactor(input: {
   };
 }
 
-function collectSelection(run: Run, signal: AbortSignal | undefined, cancel: () => Promise<void>, reportUsage: Parameters<ContextCompactor>[0]["reportUsage"]): Promise<string> {
+function collectSelection(run: Run, signal: AbortSignal | undefined, cancel: () => Promise<void>, reportUsage: Parameters<ContextCompactor>[0]["reportUsage"]): Promise<{ text: string; answer?: SelectionAnswer }> {
   return new Promise((resolve, reject) => {
-    let text = "", bytes = 0, done = false, off = () => {};
-    const encoder = new TextEncoder();
+    let text = "", done = false, off = () => {};
     let recorded: Promise<void> = Promise.resolve();
-    const finish = (error?: Error) => {
+    const finish = (error?: Error, answer?: SelectionAnswer) => {
       if (done) return;
       done = true; off(); signal?.removeEventListener("abort", abort);
       void (error ? cancel().catch(() => {}) : Promise.resolve()).then(() => recorded)
-        .then(() => error ? reject(error) : resolve(text), reject);
+        .then(() => error ? reject(error) : resolve({ text, answer }), reject);
     };
-    const abort = () => finish(invalid("上下文整理已取消"));
+    const abort = () => finish(cancelledCompaction(signal?.reason));
     signal?.addEventListener("abort", abort);
     off = run.subscribe(event => {
       if (done) return;
@@ -118,13 +151,13 @@ function collectSelection(run: Run, signal: AbortSignal | undefined, cancel: () 
       if (event.type === "usage-recorded") {
         recorded = recorded.then(() => reportUsage?.({ callId: event.callId, receipt: event.receipt }));
         void recorded.catch(error => finish(error instanceof Error ? error : invalid("整理用量无法保存")));
-      } else if (event.type === "text-delta") {
-        bytes += encoder.encode(event.text).byteLength;
-        if (bytes > 64 * 1024) finish(invalid("整理输出超过大小限制"));
-        else text += event.text;
-      } else if (event.type === "tool-call") finish(invalid("整理请求不能调用工具"));
-      else if (event.type === "failed" || event.type === "cancelled") finish(invalid("整理模型调用未完成"));
-      else if (event.type === "completed") finish(event.stopReason === "max-tokens" || !text.trim() ? invalid("整理模型未返回完整选择") : undefined);
+      } else if (event.type === "text-delta") text += event.text;
+      else if (event.type === "tool-call") finish(invalid("整理请求不能调用工具"));
+      // Prologue can report a schema failure after delivering the entire paid answer.
+      else if (event.type === "completed" || (event.type === "failed" && event.error.code === "MODEL_STRUCTURED_INVALID")) {
+        const checked = event.type === "completed" ? locallyChecked(text, SELECTION_SCHEMA) : undefined;
+        finish(text.trim() ? undefined : invalid("整理模型没有返回内容"), checked?.value as SelectionAnswer | undefined);
+      } else if (event.type === "failed" || event.type === "cancelled") finish(invalid("整理模型调用未完成"));
     });
     // subscribe can replay an already settled SDK Run synchronously.
     if (done) off();

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -16,8 +17,8 @@ test("the side panel previews a pinned document through its owner, as the 成果
   const home = await mkdtemp(join(tmpdir(), "side-files-artifacts-"));
   const project = await withCatalog({ homeDirectory: home }, async catalog => {
     const created = await catalog.createProject({ display_name: "侧栏成果", actor_id: "owner" });
-    catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "pages", actor_id: "owner" });
-    for (const plugin_id of ["pages"]) catalog.addProjectPlugin({ project_id: created.project_id, plugin_id, actor_id: "owner" });
+    catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: "owner" });
+    for (const plugin_id of [builtinPluginUuid("pages")]) catalog.addProjectPlugin({ project_id: created.project_id, plugin_id, actor_id: "owner" });
     return created;
   });
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
@@ -35,7 +36,7 @@ test("the side panel previews a pinned document through its owner, as the 成果
     };
     const get = async (path: string) => await (await fetch(origin + path)).json() as Record<string, any>;
     const document = (await post("/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages", { title: "周报", markdown: "## 本周\n\n- 完成侧栏预览" })).document as { id: string; version: number };
-    const pinned = (await post(`/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${document.id}/promote`, { expected_version: document.version })).artifact as { artifact_id: string; version: number };
+    const pinned = (await post(`/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${document.id}/promote`, { expected_version: document.version })).artifact as { version_uuid: string };
 
     const sources = (await get("/api/side/files/sources")).sources as Array<{ id: string; kinds: Array<{ kind: string }> }>;
     const library = sources.find(source => source.kinds.some(kind => kind.kind === "artifact"));
@@ -68,4 +69,17 @@ test("the page's preview renderer is the design system's own, producing the same
   assert.doesNotMatch(renderFilePreview(files[0]!, primitives), /<b>|<script>/);
   assert.match(renderFilePreview(files[2]!, primitives), /Only the beginning is shown\./u);
   assert.match(renderFilePreview(files[3]!, primitives), /This kind of file can’t be previewed here; download it to open it\./u);
+
+  // sweep-02 / P1-10: a 600-row CSV never drops rows 501..600 silently; both server & client render explicit omitted notice.
+  const csv600 = {
+    title: "big.csv",
+    media_type: "text/csv",
+    encoding: "utf8" as const,
+    data: ["col1,col2", ...Array.from({ length: 600 }, (_, i) => `r${i + 1},v${i + 1}`)].join("\n"),
+    truncated: false,
+  };
+  const serverHtml = renderFilePreviewHtml(csv600, primitives);
+  assert.equal(renderFilePreview(csv600, primitives), serverHtml);
+  assert.match(serverHtml, /file-preview-truncated[^>]*data-omitted-rows="100"/u);
+  assert.match(serverHtml, /Only the beginning is shown\./u);
 });

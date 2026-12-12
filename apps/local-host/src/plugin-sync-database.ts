@@ -1,29 +1,41 @@
+import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
+import { syncSectionsTracking } from '@molis-ai/molis-work-plugin-sdk';
 import { sectionsPlatformPrelude, sectionsPlatformSchema } from './plugin-sync-sections.js';
 import { createHash } from 'node:crypto';
 import type { PluginManifest, PluginDatabaseDeclaration } from '@molis-ai/molis-work-contracts/platform/plugin';
-import { assertPluginSyncDeclarations, type PluginProjectDatabaseRecord } from '@molis-ai/molis-work-plugin-runtime';
-import { listProjectRoots } from '@molis-ai/molis-work-module-projects';
-import { describeSqliteBaseline, sqliteBaselineTriggers, assertSqliteBaselineTriggers, replicaSchemaSql, compileSyncTrackingSql, compileAggregateTrackingSql, syncTrackingSeedSql, aggregateTrackingSeedSql, readDatabaseSpace, type ReplicaDatabase } from '@molis-ai/molis-work-storage';
+import { CONTEXT_LEDGER_SCHEMA } from '@molis-ai/molis-work-module-context-ledger';
+import { type PluginProjectDatabaseRecord } from '@molis-ai/molis-work-plugin-runtime';
+import { assertPluginSyncDeclarations } from '@molis-ai/molis-work-module-sync-replication';
+import { FIXED_VERSIONS_SCHEMA_SQL, FIXED_VERSIONS_TABLE, PLUGIN_JOURNAL_SCHEMA_SQL, describeSqliteBaseline, sqliteBaselineTriggers, assertSqliteBaselineTriggers } from '@molis-ai/molis-work-storage';
+import { replicaMarkSql, replicaSchemaSql, type ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
+import { compileSyncTrackingSql, compileAggregateTrackingSql } from '@molis-ai/molis-work-module-sync-replication';
+import { PLUGIN_CONSUMED_DECISIONS_SCHEMA_SQL } from './project-review-commit.js';
 
-/** Stable across activations, isolated by verified publisher, plugin, collection and format. */
+/** Stable across activations, isolated by plugin UUID and collection: the same identity as the cloud namespace. */
 export function pluginSyncNamespace(manifest: PluginManifest, collectionId: string): string {
-  const collection = manifest.sync?.collections.find(row => row.id === collectionId);
-  if (!collection) throw new Error('SYNC_COLLECTION_NOT_DECLARED');
-  return 'sync_' + createHash('sha256').update(JSON.stringify([manifest.plugin_uuid, manifest.publisher.publisher_id,
-    manifest.publisher.signature, collectionId, collection.schema_version])).digest('hex').slice(0, 28);
+  if (!manifest.sync?.collections.some(row => row.id === collectionId)) throw new Error('SYNC_COLLECTION_NOT_DECLARED');
+  return journalNamespace(manifest, collectionId);
 }
 
-/** A collection is admitted against exactly one declared physical library; two-library plugins must name it. */
+function journalNamespace(manifest: PluginManifest, collectionId: string): string {
+  return 'sync_' + createHash('sha256').update(JSON.stringify([manifest.plugin_uuid, collectionId])).digest('hex').slice(0, 28);
+}
+
+// Plugin collection ids must start with a letter. Only the Host can bind this namespace, even for an owner without business sync.
+export const fixedVersionsCollection = { id: '@fixed_versions', title: '固定版本', schema_version: 1, requires: [] } as const;
+export const fixedVersionsNamespace = (manifest: PluginManifest) => journalNamespace(manifest, fixedVersionsCollection.id);
+export const keepsFixedVersions = (manifest: PluginManifest) =>
+  !!manifest.databases?.partition && !!manifest.artifacts?.produces?.length;
+
+/** A collection is admitted against the declared partition library. */
 export function pluginSyncLibraryManifest(manifest: PluginManifest, declaration: PluginDatabaseDeclaration): PluginManifest {
-  const libraries = (['home', 'project', 'partition'] as const).flatMap(scope => manifest.databases?.[scope] ? [[scope, manifest.databases[scope]!] as const] : []);
-  const matches = (candidate: PluginDatabaseDeclaration) => candidate.version === declaration.version && candidate.schema === declaration.schema;
-  const same = libraries.find(([, candidate]) => candidate === declaration), alike = libraries.filter(([, candidate]) => matches(candidate));
-  const database = same?.[0] ?? (alike.length === 1 ? alike[0]![0] : undefined);
-  if (!database) throw new Error('SYNC_LIBRARY_NOT_DECLARED');
-  const collections = (manifest.sync?.collections ?? []).filter(collection => {
-    if (!collection.database && libraries.length > 1) throw new Error('SYNC_COLLECTION_LIBRARY_REQUIRED');
-    return (collection.database ?? database) === database;
-  });
+  const partition = manifest.databases?.partition;
+  const matches = partition !== undefined && (partition === declaration || (partition.version === declaration.version && partition.schema === declaration.schema));
+  if (!matches) throw new Error('SYNC_LIBRARY_NOT_DECLARED');
+  if (manifest.sync?.collections.some(row => row.id === fixedVersionsCollection.id))
+    throw new ActionError('actions.forbidden', '插件不能声明平台的固定版本同步集合');
+  const collections = (manifest.sync?.collections ?? []).filter(collection =>
+    !collection.private_document && !collection.owner_document);
   return {...manifest, ...(manifest.sync ? {sync: {...manifest.sync, collections}} : {})};
 }
 
@@ -31,62 +43,74 @@ export function pluginSyncLibraryManifest(manifest: PluginManifest, declaration:
 export function pluginSyncDatabaseDeclaration<T extends PluginDatabaseDeclaration>(manifest: PluginManifest, declaration: T): T {
   manifest = pluginSyncLibraryManifest(manifest, declaration);
   assertPluginSyncDeclarations(manifest, pluginSyncBusinessTables(declaration));
-  const businessObjects = Object.entries(describeSqliteBaseline(declaration).tables).flatMap(([table, shape]) => [table, ...shape.indexes.map(index => index.name)]);
+  const businessObjects = Object.entries(businessShape(declaration).tables).flatMap(([table, shape]) => [table, ...shape.indexes.map(index => index.name)]);
   businessObjects.push(...sqliteBaselineTriggers(declaration.schema).keys());
-  const technical = (manifest.sync?.collections ?? []).map(collection => {
-    const namespace = pluginSyncNamespace(manifest, collection.id);
+  const isPartition = manifest.databases?.partition !== undefined
+    && (manifest.databases.partition === declaration || (manifest.databases.partition.version === declaration.version && manifest.databases.partition.schema === declaration.schema));
+  const needsConsumedDecisions = isPartition && (
+    (manifest.actions ?? []).some(entry => entry.action.requires_trusted_decision === true)
+    || (manifest.sync?.collections ?? []).some(collection => Boolean(collection.approval_outcomes?.length))
+  );
+  const checkNamespace = (namespace: string) => {
     if (businessObjects.some(name => name.toLowerCase().startsWith(namespace + '_'))) throw new Error('SYNC_TECHNICAL_NAME_RESERVED');
-    return pluginSyncJournalSchema(namespace) + '\n' + compileSyncTrackingSql(collection.tracking ?? [], namespace) + '\n' + compileAggregateTrackingSql(collection.aggregates ?? [], namespace) + '\n' + sectionsPlatformSchema(manifest, collection.id, namespace);
-  }).join('\n');
-  return technical ? { ...declaration, schema: declaration.schema + '\n' + technical } : declaration;
+    return namespace;
+  };
+  const platformTables = [
+    ...(isPartition ? [PLUGIN_JOURNAL_SCHEMA_SQL, CONTEXT_LEDGER_SCHEMA.replace(/CREATE (TABLE|INDEX) /g, "CREATE $1 IF NOT EXISTS ")] : []),
+    ...(needsConsumedDecisions ? [PLUGIN_CONSUMED_DECISIONS_SCHEMA_SQL] : []),
+    ...(keepsFixedVersions(manifest) ? [FIXED_VERSIONS_SCHEMA_SQL, fixedVersionsJournal(checkNamespace(fixedVersionsNamespace(manifest)))] : []),
+  ];
+  const technical = [...platformTables, ...(manifest.sync?.collections ?? []).map(collection => {
+    const namespace = checkNamespace(pluginSyncNamespace(manifest, collection.id));
+    return pluginSyncJournalSchema(namespace) + '\n' + compileSyncTrackingSql(collection.tracking ?? (collection.sections ? syncSectionsTracking(collection.sections) : []), namespace) + '\n' + compileAggregateTrackingSql(collection.aggregates ?? [], namespace) + '\n' + sectionsPlatformSchema(manifest, collection.id, namespace);
+  })].join('\n');
+  const base = declaration.schema.trimEnd();
+  return technical ? { ...declaration, schema: base + (base.endsWith(';') ? '\n' : ';\n') + technical } : declaration;
+}
+
+// The runtime prefixes every key with the verified partition. A withdrawal is an update of the same immutable version;
+// a deletion is the version leaving with its object, which another partition then records.
+function fixedVersionsJournal(namespace: string): string {
+  const mark = replicaMarkSql('NEW.version_uuid', '1=1', namespace), gone = replicaMarkSql('OLD.version_uuid', '1=1', namespace);
+  return pluginSyncJournalSchema(namespace) + `
+CREATE TRIGGER ${namespace}_fix AFTER INSERT ON ${FIXED_VERSIONS_TABLE} BEGIN ${mark} END;
+CREATE TRIGGER ${namespace}_change AFTER UPDATE ON ${FIXED_VERSIONS_TABLE}
+  WHEN OLD.ordinal IS NOT NEW.ordinal OR OLD.withdrawn_at IS NOT NEW.withdrawn_at BEGIN ${mark} END;
+CREATE TRIGGER ${namespace}_gone AFTER DELETE ON ${FIXED_VERSIONS_TABLE} BEGIN ${gone} END;`;
 }
 
 function pluginSyncJournalSchema(namespace: string): string {
   return replicaSchemaSql(namespace) + `
-CREATE TABLE ${namespace}_aggregate_editor_versions (key TEXT PRIMARY KEY, version INTEGER NOT NULL);
-CREATE TABLE ${namespace}_context (id INTEGER PRIMARY KEY CHECK(id=1), project_id TEXT);
-INSERT INTO ${namespace}_context(id,project_id) VALUES(1,NULL);
-INSERT INTO ${namespace}_replica_state(id,device) VALUES(1,lower(hex(randomblob(16))));`;
+CREATE TABLE IF NOT EXISTS ${namespace}_aggregate_editor_versions (key TEXT PRIMARY KEY, version INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS ${namespace}_context (id INTEGER PRIMARY KEY CHECK(id=1), project_id TEXT);
+INSERT OR IGNORE INTO ${namespace}_context(id,project_id) VALUES(1,NULL);
+INSERT OR IGNORE INTO ${namespace}_replica_state(id,device) VALUES(1,lower(hex(randomblob(16))));`;
 }
 
-/** Called by the versioned upgrade, before plugin SQL. Existing journals remain outside its write scope. */
-export function preparePluginSyncUpgrade(db: ReplicaDatabase, manifest: PluginManifest, declaration: PluginDatabaseDeclaration) {
-  const library = pluginSyncLibraryManifest(manifest, declaration);
-  const additions = (library.sync?.collections ?? []).flatMap(collection => {
-    const namespace = pluginSyncNamespace(library, collection.id);
-    const existing = db.prepare('SELECT 1 FROM sqlite_schema WHERE type = ? AND name = ?').get('table', `${namespace}_replica_state`);
-    if (existing) return [];
-    const prefix = `${namespace}_`;
-    if (db.prepare('SELECT 1 FROM sqlite_schema WHERE substr(name, 1, ?) = ?').get(prefix.length, prefix)) throw new Error('SYNC_LIBRARY_PARTIAL_JOURNAL');
-    db.exec(pluginSyncJournalSchema(namespace));
-    return [{ collection, namespace }];
-  });
-  if (!additions.length) return undefined;
-  return () => {
-    const project = declaration === manifest.databases?.project ? listProjectRoots(db) : undefined;
-    if (project && project.length !== 1) throw new Error('SYNC_LIBRARY_PROJECT_MISMATCH');
-    bindPluginSyncProject(db, library, project?.[0]?.project_id);
-    if (readDatabaseSpace(db)?.kind !== 'personal') return;
-    for (const { collection, namespace } of additions) {
-      db.exec(syncTrackingSeedSql(collection.tracking ?? [], namespace));
-      db.exec(aggregateTrackingSeedSql(collection.aggregates ?? [], namespace));
-    }
-  };
-}
 
 const shapes = new Map<string, ReturnType<typeof describeSqliteBaseline>>();
-export function pluginSyncBusinessTables(declaration: PluginDatabaseDeclaration): ReadonlyMap<string, ReadonlySet<string>> {
+function businessShape(declaration: PluginDatabaseDeclaration) {
   const cacheKey = createHash('sha256').update(declaration.schema).digest('hex');
   let shape = shapes.get(cacheKey);
   if (!shape) { shape = describeSqliteBaseline(declaration); shapes.set(cacheKey, shape); }
-  return new Map(Object.entries(shape.tables).filter(([name]) => name !== 'molis_storage_space' && !name.includes('replica_') && name !== 'aggregate_editor_versions')
+  return shape;
+}
+let platformTables: ReadonlySet<string> | undefined;
+export function pluginSyncBusinessTables(declaration: PluginDatabaseDeclaration): ReadonlyMap<string, ReadonlySet<string>> {
+  const shape = businessShape(declaration);
+  // R8 C-11: an author's DDL cannot turn the platform's journal, ledger or approval records into portable business rows.
+  platformTables ??= new Set(Object.keys(describeSqliteBaseline({version: declaration.version,
+    schema: [PLUGIN_JOURNAL_SCHEMA_SQL, CONTEXT_LEDGER_SCHEMA, PLUGIN_CONSUMED_DECISIONS_SCHEMA_SQL, FIXED_VERSIONS_SCHEMA_SQL].join('\n')}).tables));
+  if (Object.keys(shape.tables).some(name => platformTables!.has(name.toLowerCase())))
+    throw new ActionError('actions.forbidden', '同步集合不能声明平台自有的数据表');
+  // C-11: names remapped by the replica connection cannot also be portable business tables.
+  return new Map(Object.entries(shape.tables).filter(([name]) => name !== 'molis_storage_space' && !name.includes('replica_') && name !== 'aggregate_editor_versions' && name !== 'sync_context')
     .map(([name, table]) => [name, new Set(table.columns.map(column => column.name))]));
 }
 
 /** Normal plugin SQL never receives the technical tables, including through a guessed name. */
 export function pluginSyncBusinessRecord(manifest: PluginManifest, declaration: PluginDatabaseDeclaration): PluginProjectDatabaseRecord {
-  return { plugin_id: manifest.plugin_uuid, publisher_signature: manifest.publisher.signature,
-    version: declaration.version, created_at: '', objects: [...pluginSyncBusinessTables(declaration).keys()] };
+  return { plugin_id: manifest.plugin_uuid, version: declaration.version, created_at: '', objects: [...pluginSyncBusinessTables(declaration).keys()] };
 }
 
 export function pluginSyncDatabase(db: ReplicaDatabase, namespace: string): ReplicaDatabase {
@@ -105,16 +129,14 @@ export function pluginSyncTriggers(db: ReplicaDatabase, declaration: PluginDatab
 }
 
 /** The project belongs to the open library, never to a plugin argument or incoming envelope. */
-export function bindPluginSyncProject(db: ReplicaDatabase, manifest: PluginManifest, projectId?: string, readOnly = false): void {
-  for (const collection of manifest.sync?.collections ?? []) {
-    const namespace = pluginSyncNamespace(manifest, collection.id);
+export function bindPluginSyncProject(db: ReplicaDatabase, manifest: PluginManifest, projectId?: string): void {
+  const namespaces = (manifest.sync?.collections ?? []).map(collection => pluginSyncNamespace(manifest, collection.id));
+  if (keepsFixedVersions(manifest)) namespaces.push(fixedVersionsNamespace(manifest));
+  for (const namespace of namespaces) {
     const row = db.prepare(`SELECT project_id FROM ${namespace}_context WHERE id=1`).get();
     if (!row) throw new Error('SYNC_LIBRARY_CONTEXT_MISSING');
     if (row.project_id !== null && row.project_id !== (projectId ?? null)) throw new Error('SYNC_LIBRARY_PROJECT_MISMATCH');
-    if (projectId && row.project_id === null) {
-      if(readOnly)throw new Error('SYNC_LIBRARY_PROJECT_MISSING');
-      db.prepare(`UPDATE ${namespace}_context SET project_id=? WHERE id=1 AND project_id IS NULL`).run(projectId);
-    }
+    if (projectId && row.project_id === null) db.prepare(`UPDATE ${namespace}_context SET project_id=? WHERE id=1 AND project_id IS NULL`).run(projectId);
     if (!db.prepare(`SELECT device FROM ${namespace}_replica_state WHERE id=1`).get()) throw new Error('SYNC_LIBRARY_STATE_MISSING');
   }
 }

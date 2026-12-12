@@ -1,6 +1,8 @@
 import { ActionError, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProviderRegistration, type ActionRegistryPort } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { attachNonBlockingCall, hasNonBlockingCall, tryNonBlockingCall } from "./non-blocking.js";
 import type { PluginContribution, PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { pluginActionAvailability, pluginReadOnlyCallback } from "./action-availability.js";
+import { pluginActionAvailability, pluginActionAvailabilityAsync, pluginReadOnlyCallback } from "./action-availability.js";
 import { currentPluginInvocation, pluginActionBeforeEffect, pluginCallCaller, reservePluginInvocationPlace, runInPluginAction, type PluginInstance } from "./action-scope.js";
 import { pluginSceneHandler } from "./scene-provider.js";
 import { pluginRefusalDoor } from "./plugin-refusal-door.js";
@@ -11,7 +13,15 @@ import { pluginTextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sd
 export interface PluginRuntimeActions {
   registry: ActionRegistryPort;
   project_id?: string;
+  /** Host-trusted owner actor for runtimes whose executor does not supply `PluginExecutorHandle.actor_id`. */
+  readonly actor_id?: string;
 }
+
+const OWNER_MISMATCH: ActionAvailability = {
+  available: false,
+  code: "actions.owner_mismatch",
+  reason: "此入口使用本地用户的个人状态与成果；当前调用者尚未接通独立归属，不能借用该用户身份",
+};
 
 /**
  * What a running Plugin offers the action service: the actions and scenes its Manifest declares, each available only while
@@ -21,7 +31,7 @@ export interface PluginRuntimeActions {
  * `instance` is the activation's record as it started: its calls run as that instance, and only its services serve them.
  */
 export function pluginActionProvider(manifest: PluginManifest, contribution: PluginContribution, instance: PluginInstance, providerId: string, projectId: string | undefined,
-  state: { record(): PluginInstanceRecord | null; live(): boolean; checkGrant(permission: string): void }): ActionProviderRegistration {
+  state: { record(): PluginInstanceRecord | null; live(): boolean; checkGrant(permission: string): void; official?: boolean; ownerActorId?: string }): ActionProviderRegistration {
   const installId = instance.install_id, { installation_generation } = instance;
   // The name where it is kept and shown later: the Manifest's `name_text` bound to this plugin, falling back to its `name` as written.
   const words = pluginTextOwner(manifest);
@@ -29,17 +39,33 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
   const nameText = bound && ("literal" in bound ? bound : { ...bound, fallback: bound.fallback ?? manifest.name });
   // What it refuses with may name only its own words and the shared refusal words (`pluginRefusalDoor`).
   const refusals = pluginRefusalDoor(words.prefix, instance);
-  const grantAvailability = (permissions: readonly string[], own?: (context: ActionCallContext) => ActionAvailability) =>
-    (context: ActionCallContext): ActionAvailability => {
+  const grantAvailability = (permissions: readonly string[], own?: (context: ActionCallContext) => ActionAvailability, ownerOnly?: true) => {
+    const ownerMismatch = (context: ActionCallContext): ActionAvailability | null =>
+      ownerOnly && (!state.ownerActorId || context.actor_id !== state.ownerActorId) ? OWNER_MISMATCH : null;
+    const sync = (context: ActionCallContext): ActionAvailability => {
       try { for (const permission of permissions) state.checkGrant(permission); }
       catch { return { available: false, code: "actions.plugin_permission", reason: "插件缺少能力所需授权" }; }
+      const mismatch = ownerMismatch(context);
+      if (mismatch) return mismatch;
       return own ? refusals.availability(own(withoutIssuedIdentity(context))) : { available: true };
     };
+    if (!own || !hasNonBlockingCall(own)) return sync;
+    return attachNonBlockingCall(sync, async ([context], options) => {
+      try { for (const permission of permissions) state.checkGrant(permission); }
+      catch { return { available: false, code: "actions.plugin_permission", reason: "插件缺少能力所需授权" }; }
+      const mismatch = ownerMismatch(context);
+      if (mismatch) return mismatch;
+      const stripped = withoutIssuedIdentity(context);
+      const pending = tryNonBlockingCall(own, [stripped], options);
+      return refusals.availability(pending ? await pending : own(stripped));
+    });
+  };
   return {
     provider: { provider_id: providerId, plugin_install_id: installId, plugin_id: manifest.plugin_uuid, title: manifest.name, text_prefix: words.prefix, kind: "plugin",
+      ...(manifest.summary ? { summary: manifest.summary } : {}), ...(state.official ? { official: true } : {}),
       ...(nameText ? { title_text: nameText } : {}), ...(projectId ? { project_id: projectId } : {}) },
     definitions: manifest.actions ?? [], handlers: (contribution.actions ?? []).map(h => {
-      const definition = manifest.actions!.find(d => d.capability_id === h.capability_id && d.version === h.version)!;
+      const definition = manifest.actions!.find(d => d.capability_id === h.capability_id)!;
       // The Plugin's services ask which action is running; the Host answers, the Plugin does not say. The call's own `beforeEffect`
       // returning is one way it passes its last authority check (`PluginActionScope.checked`).
       return { ...h, handle: (called, input) => {
@@ -60,10 +86,17 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
             ...(source?.direct_person_entry ? { direct_person_entry: true as const } : {}),
             ...(copy.beforeEffect ? { beforeEffect: pluginActionBeforeEffect(copy.beforeEffect, checked, context.signal) } : {}),
           }));
-          return h.handle(view, input);
+          return h.execution === "sync"
+            ? h.handle(view, input)
+            : (tryNonBlockingCall(h.handle, [view, input]) ?? h.handle(view, input));
         };
         return refusals.guard(() => runInPluginAction({ install_id: installId, installation_generation, activation: instance, definition, caller: called, signal: context.signal, checked, begun, ...(source ? { source } : {}) }, run));
-      }, availability: grantAvailability(definition.action.permissions, h.availability ? caller => pluginActionAvailability(instance, definition, caller, h.availability!) : undefined) };
+      }, availability: grantAvailability(definition.action.permissions, h.availability ? (() => {
+        const own = (caller: ActionCallContext) => pluginActionAvailability(instance, definition, caller, h.availability!);
+        return hasNonBlockingCall(h.availability)
+          ? attachNonBlockingCall(own, ([caller]) => pluginActionAvailabilityAsync(instance, definition, caller, h.availability!))
+          : own;
+      })() : undefined, h.owner_only === true ? true : undefined) };
     }),
     scenes: manifest.action_scenes ?? [], scene_handlers: (contribution.action_scenes ?? []).map(h => {
       const declaration = manifest.action_scenes!.find(d => d.scene_id === h.scene_id && d.version === h.version)!;
@@ -82,19 +115,17 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
 const OFF_HERE = { available: false, code: "actions.plugin_disabled", reason: "此项目未启用该插件" } as const satisfies ActionAvailability;
 
 /**
- * What a plugin offers in a project that does not enable it, where it runs one instance per project and none is started there (BL-088,
- * batch 107): the actions its Manifest declares, under the provider id its instance there would register, each listed as off here and
- * refused as such before anything of the plugin runs. Withdrawn by the returned function, before its own instance registers.
+ * Keep the current manifest's references while the plugin is off in this project (decision 92 ②). The directory offers none of them.
+ * A direct call gets the project's refusal before any plugin code runs. Enabling the plugin withdraws this registration.
  */
 export function registerPluginOffHere(registry: ActionRegistryPort, manifest: PluginManifest,
-  provider: { readonly provider_id: string; readonly plugin_install_id: string; readonly project_id: string }): () => void {
+  provider: { readonly provider_id: string; readonly plugin_install_id: string; readonly project_id: string; readonly official?: boolean }): () => void {
   const refuse = () => { throw new ActionError(OFF_HERE.code, OFF_HERE.reason); };
   const actions = manifest.actions ?? [];
   return registry.registerProvider({
-    provider: { ...provider, plugin_id: manifest.plugin_uuid, title: manifest.name, kind: "plugin" },
+    provider: { ...provider, call_refusal: OFF_HERE, plugin_id: manifest.plugin_uuid, title: manifest.name, kind: "plugin", ...(manifest.summary ? { summary: manifest.summary } : {}) },
     definitions: actions,
-    handlers: actions.map(definition => ({ capability_id: definition.capability_id, version: definition.version, handle: refuse, availability: () => OFF_HERE })),
-    availability: () => OFF_HERE,
+    handlers: actions.map(definition => ({ capability_id: definition.capability_id, handle: refuse })),
   });
 }
 
@@ -106,7 +137,7 @@ export function registerPluginOffHere(registry: ActionRegistryPort, manifest: Pl
  */
 function entrySource(context: ActionExecutionContext, definition: ActionDefinition, providerId: string) {
   const ran = context.current_action;
-  if (!ran || ran.capability_id !== definition.capability_id || ran.version !== definition.version || ran.provider_id !== providerId) return undefined;
-  const person = context.audience === "user" && context.delegated_by === undefined && context.scene_binding === undefined && currentPluginInvocation() === undefined;
-  return Object.freeze({ capability_id: ran.capability_id, version: ran.version, provider_id: ran.provider_id, ...(person ? { direct_person_entry: true as const } : {}) });
+  if (!ran || ran.capability_id !== definition.capability_id || ran.provider_id !== providerId) return undefined;
+  const person = isDirectHuman(context) && context.audience === "user" && currentPluginInvocation() === undefined;
+  return Object.freeze({ capability_id: ran.capability_id, provider_id: ran.provider_id, ...(person ? { direct_person_entry: true as const } : {}) });
 }

@@ -5,19 +5,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions, type MemoryRecallResponse } from "@molis-ai/molis-work-contracts/services/memory";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, readMcpToolPreference, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { MolisWorkServer, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { openMemoryLedger } from "@molis-ai/molis-work-storage";
+import { openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { serveTestHost } from "./fixtures/test-home.js";
+import { allowClientActions } from "./fixtures/mcp-client-grants.js";
 
 /** What the server answers to tools/list and tools/call, as far as this test reads it. */
 interface McpResult { tools: Array<{ name: string }>; isError?: boolean; content: Array<{ text: string }> }
 
 // Decision 19 (specs/archive/repository-anti-corruption, W2-03): the MCP audience of memory stays, and this is the use case that goes through the
-// person's grant (`config/mcp-tools.json`, which only the person's own settings write) the way a real external client meets it: nothing is
-// visible or callable before the grant, only `memory.recall` can be granted, what it reads follows the person's switches, and revoking the
-// grant takes the tool away.
-const RECALL_TOOL = "molis_work_v1_action_memory.recall__v1";
+// person's grant (the client's switch in the space it calls from, which only the person's own settings write, batch 113 BLIND-14) the way a
+// real external client meets it: nothing is visible or callable before the switch is on, only `memory.recall` reaches an MCP client, what it
+// reads follows the person's memory switches, and turning the client off (or memory.recall off) takes the tool away.
+const RECALL_TOOL = "molis_work_v1_action_memory.recall";
 
 test("an external MCP client reads memory only through the person's grant for memory.recall, by the person's switches, and loses it when the grant is revoked", { timeout: 240_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-memory-mcp-"));
@@ -55,17 +56,9 @@ test("an external MCP client reads memory only through the person's grant for me
     assert.equal(result.isError, false, JSON.stringify(result));
     return JSON.parse(result.content[0].text) as MemoryRecallResponse;
   };
-  // The person's grant, as the settings page records it: one record per client, action, version and provider; memory.recall is a Home action.
-  const grant = { client_id: "runtime:codex", project_id: null, capability_id: "memory.recall", version: memoryActions.recall.version, provider_id: MEMORY_PROVIDER_ID, permissions: ["memory:recall"], enabled: true };
-  let expected: { expected_absent: true } | { expected_generation: string } = { expected_absent: true };
-  const record = async (enabled: boolean) => {
-    const saved = await served!.web.post<{ generation: string }>("/api/settings/mcp/actions", {
-      client_id: grant.client_id, project_id: grant.project_id, capability_id: grant.capability_id,
-      version: grant.version, provider_id: grant.provider_id, enabled, expected,
-    });
-    expected = { expected_generation: saved.generation };
-    return saved;
-  };
+  // The person's switch for the client in the project, as the settings page records it; memory.recall is a Home action, so a call from the
+  // project is answered by that project's switch.
+  const record = (on: boolean) => served!.web.post<{ client_switch: boolean }>("/api/settings/mcp/actions", { client_id: "runtime:codex", project_id: projectId, client_switch: on });
 
   // Before a grant the client sees nothing of memory, and a call by name is refused without leaking a memory.
   assert.equal((await codex.tools()).some(name => name.includes("memory.")), false, "declaring an MCP audience grants nothing");
@@ -76,13 +69,10 @@ test("an external MCP client reads memory only through the person's grant for me
   // What an MCP client can be granted of memory is memory.recall and nothing else: listing everything, writing and managing stay closed to it.
   const mcpCaller: ActionCallContext = { actor_id: "runtime:codex", project_id: projectId, audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:codex" }, permissions: [] };
   const inspected = (await host.inspectActions(mcpCaller, reference)).filter(view => view.provider.provider_id === MEMORY_PROVIDER_ID);
-  assert.deepEqual(inspected.map(view => [view.capability_id, view.version, view.action.permissions]), [["memory.recall", memoryActions.recall.version, ["memory:recall"]]]);
+  assert.deepEqual(inspected.map(view => [view.capability_id, view.action.permissions]), [["memory.recall", ["memory:recall"]]]);
 
-  await record(true);
-  const granted = await readMcpToolPreference(home), generation = granted.action_grants[0]?.generation;
-  assert.equal(granted.version, 1); assert.ok(typeof generation === "string" && generation.length > 0);
-  assert.deepEqual(granted.action_grants, [{ ...grant, generation }], "the settings owner derives permissions and creates the accepted grant generation");
-  assert.deepEqual((await codex.tools()).filter(name => name.includes("memory.")), [RECALL_TOOL], "only the granted tool appears; list, write and manage never do");
+  assert.equal((await record(true)).client_switch, true);
+  assert.deepEqual((await codex.tools()).filter(name => name.includes("memory.")), [RECALL_TOOL], "only memory.recall appears; list, write and manage never do");
   assert.equal((await stranger.tools()).includes(RECALL_TOOL), false, "another client holds no grant");
   assert.equal((await stranger.call(RECALL_TOOL, { query: "周报 风险" })).isError, true);
 
@@ -113,19 +103,22 @@ test("an external MCP client reads memory only through the person's grant for me
     assert.deepEqual(uses.map(use => use.memory_id).sort(), returned.items.map(item => item.memory_id).sort());
   } finally { ledger.close(); }
 
-  // Revoking the grant takes the tool away at once and the next call is refused; granting again restores it.
-  await record(false);
-  const revokedGrant = (await readMcpToolPreference(home)).action_grants[0]!;
-  assert.deepEqual(revokedGrant, { ...grant, enabled: false, generation: revokedGrant.generation });
-  assert.notEqual(revokedGrant.generation, generation, "revocation ends the original grant generation");
-  assert.equal((await codex.tools()).includes(RECALL_TOOL), false);
-  const revoked = await codex.call(RECALL_TOOL, { query: "周报 风险" });
-  assert.equal(revoked.isError, true);
-  assert.doesNotMatch(JSON.stringify(revoked), /先写风险/);
+  // Turning the client off takes the tool away at once and the next call is refused; turning it on again restores it (C-09).
+  const takenAway = async (why: string) => {
+    assert.equal((await codex.tools()).includes(RECALL_TOOL), false, why);
+    const revoked = await codex.call(RECALL_TOOL, { query: "周报 风险" });
+    assert.equal(revoked.isError, true, why);
+    assert.match(JSON.stringify(revoked), /mcp\.tool_unknown/, why);
+    assert.doesNotMatch(JSON.stringify(revoked), /先写风险/, why);
+  };
+  assert.equal((await record(false)).client_switch, false);
+  await takenAway("the switch turned off");
   await record(true);
-  const regranted = (await readMcpToolPreference(home)).action_grants[0]!;
-  assert.deepEqual(regranted, { ...grant, generation: regranted.generation });
-  assert.notEqual(regranted.generation, generation, "same-value regrant cannot revive the original generation");
-  assert.notEqual(regranted.generation, revokedGrant.generation);
-  assert.equal((await recalled(codex, "周报 风险")).items.length, 2, "granting again restores it");
+  assert.equal((await recalled(codex, "周报 风险")).items.length, 2, "turning it on again restores it");
+  // The person turns memory.recall alone off for this client (an explicit deny, kept at the Home where the action works): it beats the switch.
+  const recall = { capability_id: memoryActions.recall.capability_id, provider_id: MEMORY_PROVIDER_ID, action: { scope: "home" as const } };
+  await allowClientActions(host, "runtime:codex", projectId, [recall], false);
+  await takenAway("memory.recall turned off");
+  await allowClientActions(host, "runtime:codex", projectId, [recall]);
+  assert.equal((await recalled(codex, "周报 风险")).items.length, 2, "turning it on again restores it");
 });

@@ -1,1 +1,1 @@
-回答下方团队成员的请求。你只能看到成员在本次请求中提供的内容。如果缺少必要的项目资料，说明还需要哪些信息。
+Answer the team member’s request below. You can see only what they provide in this request. If essential project information is missing, explain what you need.

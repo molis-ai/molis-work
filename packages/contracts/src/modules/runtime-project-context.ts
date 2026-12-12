@@ -1,11 +1,16 @@
 import type { ProjectSelection as MolisWorkProjectSelection } from "./projects.js";
-import type { RuntimeWorkContext, NormalizedRuntimeWorkContext, RuntimeProjectSuggestionClue } from "./private-work-context.js";
+import type { RuntimeWorkContext, NormalizedRuntimeWorkContext } from "./private-work-context.js";
 
 export type MolisWorkProjectBindingScope = "session" | "workspace_default";
 
+/**
+ * Why a project is offered, as a code the Runtime reads (no sentence to translate): the working directory is a folder linked to it
+ * (`linked_exact`), lies inside one (`linked_ancestor`), or another Session of this Runtime was last confirmed to it (`confirmed_history`).
+ */
+export type MolisWorkProjectSuggestionReason = "linked_exact" | "linked_ancestor" | "confirmed_history";
+
 export interface MolisWorkProjectSuggestion extends MolisWorkProjectSelection {
-  /** Generic, user-safe explanation; never includes the host clue value. */
-  reasons: string[];
+  reason_code: MolisWorkProjectSuggestionReason;
 }
 
 export interface MolisWorkProjectConnection {
@@ -13,12 +18,17 @@ export interface MolisWorkProjectConnection {
   database_path: string;
 }
 
+/**
+ * `choose`: the working directory sits in folders linked to two or more projects (`suggested_projects`, nearest folder first). Nothing
+ * is connected; the person picks one (user decision 2026-12-10). One linked project alone resolves `bound`.
+ */
 export interface MolisWorkRuntimeContextResolution {
-  status: "bound" | "suggested" | "unbound";
+  status: "bound" | "suggested" | "choose" | "unbound";
   reason: "missing_stable_context" | "unknown_context" | null;
   next_action:
     | "continue"
     | "use_explicit_existing_selection_or_ask_user_to_confirm_suggestion"
+    | "ask_user_to_choose_one_linked_project"
     | "use_explicit_existing_selection_or_ask_user_to_select_or_create";
   context: NormalizedRuntimeWorkContext;
   project: MolisWorkProjectSelection | null;
@@ -31,10 +41,6 @@ export interface BindRuntimeWorkContextInput {
   context: RuntimeWorkContext;
   project_id: string;
   actor_id: string;
-  /** The user selected this project in the current Runtime conversation. */
-  user_confirmed: boolean;
-  /** Required only when a previously bound entry switches to another project. */
-  rebind_confirmed?: boolean;
   /** Omit to record a workspace candidate; `session` only affects the current native Session. */
   binding_scope?: MolisWorkProjectBindingScope;
 }
@@ -42,8 +48,6 @@ export interface BindRuntimeWorkContextInput {
 export interface UnbindRuntimeWorkContextInput {
   context: RuntimeWorkContext;
   actor_id: string;
-  /** The user explicitly asked to disconnect this current Runtime entry. */
-  user_confirmed: boolean;
   /** Session override by default; workspace removes one long-lived membership that a tool brought in, never one the person made. */
   binding_scope?: "session" | "workspace";
   project_id?: string;
@@ -63,10 +67,6 @@ export interface RejectRuntimeContextSuggestionInput {
   context: RuntimeWorkContext;
   project_id: string;
   actor_id: string;
-  /** The user explicitly rejected this candidate in the current conversation. */
-  user_confirmed: boolean;
-  /** Host-only ranking hints. The model never supplies them through MCP. */
-  suggestion_clues: readonly RuntimeProjectSuggestionClue[];
 }
 
 export interface MolisWorkRuntimeContextSuggestionRejectionResult {
@@ -79,8 +79,6 @@ export interface CreateAndBindRuntimeContextInput {
   context: RuntimeWorkContext;
   display_name: string;
   actor_id: string;
-  user_confirmed: boolean;
-  rebind_confirmed?: boolean;
   binding_scope?: MolisWorkProjectBindingScope;
   idempotency_key: string;
 }

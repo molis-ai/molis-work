@@ -4,7 +4,6 @@ import type {
 } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import {
   PluginWiringError,
-  requiredPorts,
   type PluginArtifactClient,
   type PluginProcessItemClient,
   type PluginInputsClient,
@@ -16,6 +15,7 @@ import {
 
 import { assertPluginActionCurrent } from "./action-scope.js";
 import type { PluginInputGraph } from "./wiring.js";
+import { usableVersion } from "./wiring-input.js";
 
 /**
  * Builds the v2 author-facing services a Plugin receives at activation.
@@ -111,7 +111,7 @@ export function createPluginOutputsClient(input: PluginWiringServicesInput, asse
       graph.publish({
         plugin_id: pluginId,
         port: request.port,
-        reference: { artifact_id: artifactId, version },
+        reference: { version_uuid: result.artifact.version_uuid },
         scope_key: input.scopeKey ?? null,
       });
       graph.evaluateAll();
@@ -124,21 +124,19 @@ export function createPluginOutputsClient(input: PluginWiringServicesInput, asse
     select(request) {
       const declared = outputs.find(item => item.port === request.port);
       if (!declared) throw new PluginWiringError("plugin.port_unknown", `${pluginId} 没有输出端口 ${request.port}`);
-      if (!manifest.permissions.some(item => item.permission === "artifact:write")) throw new PluginWiringError("plugin.port_binding_invalid", "未声明发布成果权限");
       input.requireGrant("artifact:write");
       const artifact = artifacts.read(request.reference);
-      if (!artifact || artifact.availability !== "available" || artifact.lifecycle_state !== "active"
-        || artifact.producer_plugin_id !== pluginId || artifact.producer_binding_signature !== manifest.publisher.signature) {
+      if (!artifact || artifact.version_uuid !== request.reference.version_uuid || !usableVersion(artifact)
+        || artifact.producer_plugin_id !== pluginId || artifact.producer_binding_signature !== manifest.plugin_uuid) {
         throw new PluginWiringError("plugin.port_binding_invalid", "只能选择当前插件自己的可用固定版本");
       }
       if (artifact.artifact_type_id !== declared.artifact_type_id || artifact.schema_version !== declared.schema_version) {
         throw new PluginWiringError("plugin.port_type_mismatch", "固定成果与输出端口类型不一致");
       }
-      const same = (a: ArtifactReference | null, b: ArtifactReference | null) => a?.artifact_id === b?.artifact_id && a?.version === b?.version;
       const current = graph.outputReference(pluginId, request.port);
-      const reference = { artifact_id: artifact.artifact_id, version: artifact.version };
-      if (same(current, reference)) return reference;
-      if (!same(current, request.expected_reference)) throw new PluginWiringError("plugin.port_binding_invalid", "当前输出已变化，请重新查看后选择");
+      const reference = { version_uuid: artifact.version_uuid };
+      if (current?.version_uuid === reference.version_uuid) return reference;
+      if (current ? current.version_uuid !== request.expected_reference?.version_uuid : request.expected_reference !== null) throw new PluginWiringError("plugin.port_binding_invalid", "当前输出已变化，请重新查看后选择");
       assertPluginActionCurrent(input);
       graph.publish({ plugin_id: pluginId, port: request.port, reference, scope_key: input.scopeKey ?? null });
       graph.evaluateAll();
@@ -162,12 +160,4 @@ export function createPluginOutputsClient(input: PluginWiringServicesInput, asse
       return artifacts.read(reference);
     },
   };
-}
-
-/** Ports this Plugin must have bound before its declared work can run. */
-export function pluginRequiredPorts(
-  manifest: PluginManifest,
-  selectedGroup: string | undefined,
-): string[] {
-  return requiredPorts(manifest.ports, selectedGroup);
 }

@@ -27,8 +27,10 @@ export async function injectDesktopAction(action: HostSurfaceAction, target: Tar
   focusedField(): Promise<{ label: string; sensitive: boolean }>;
   documentHash?: string;
   assessedPointer?: HostSurfacePointerTarget;
+  selfPids?: readonly number[];
 }): Promise<void> {
   const { helper, ctx } = deps;
+  const selfPids = deps.selfPids?.length ? { self_pids: [...deps.selfPids] } : {};
   switch (action.what) {
     case "pointer": {
       await deps.settled();
@@ -40,24 +42,24 @@ export async function injectDesktopAction(action: HostSurfaceAction, target: Tar
       const verb = action.button === "right" ? "右键点击" : action.clicks > 1 ? "双击" : "点击";
       ctx.mark(`在「${target.name}」${verb}${label ? `「${label}」` : `（${action.x}, ${action.y}）`}`, { x: action.x, y: action.y });
       return void await helper.call("input.pointer", { pid, point: at(action.x, action.y), button: action.button, clicks: action.clicks,
-        ...(assessed ? { expected_control: assessed.fingerprint } : {}) });
+        ...selfPids, ...(assessed ? { expected_control: assessed.fingerprint } : {}) });
     }
     case "hover":
       await deps.settled();
       await deps.landsOnTarget(at(action.x, action.y));
       ctx.mark(`在「${target.name}」把鼠标移到（${action.x}, ${action.y}）`, { x: action.x, y: action.y });
-      return void await helper.call("input.hover", { pid, point: at(action.x, action.y) });
+      return void await helper.call("input.hover", { pid, point: at(action.x, action.y), ...selfPids });
     case "scroll":
       await deps.settled();
       await deps.landsOnTarget(at(action.x, action.y));
       ctx.mark(`在「${target.name}」滚动`, { x: action.x, y: action.y });
-      return void await helper.call("input.scroll", { pid, point: at(action.x, action.y), dx: action.dx, dy: action.dy });
+      return void await helper.call("input.scroll", { pid, point: at(action.x, action.y), dx: action.dx, dy: action.dy, ...selfPids });
     case "drag":
       await deps.settled();
       await deps.landsOnTarget(at(action.x, action.y));
       await deps.landsOnTarget(at(action.to_x, action.to_y));
       ctx.mark(`在「${target.name}」从（${action.x}, ${action.y}）拖到（${action.to_x}, ${action.to_y}）`, { x: action.to_x, y: action.to_y });
-      return void await helper.call("input.drag", { pid, from: at(action.x, action.y), to: at(action.to_x, action.to_y) });
+      return void await helper.call("input.drag", { pid, from: at(action.x, action.y), to: at(action.to_x, action.to_y), ...selfPids });
     case "key":
       await deps.settled();
       ctx.mark(`在「${target.name}」按下 ${action.keys.join(" + ")}`, null);
@@ -96,12 +98,9 @@ export async function injectDesktopAction(action: HostSurfaceAction, target: Tar
       deps.assertCurrent();
       try { fs.copyFileSync(document.path, destination, fs.constants.COPYFILE_EXCL); }
       catch (error) {
-        // EXCL refusing an existing destination proves no write; other copy failures may have left bytes.
-        if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) ctx.noteInjected();
         throw error;
       }
       ctx.noteCompleted?.();
-      ctx.noteInjected();
       return;
     }
     case "app":

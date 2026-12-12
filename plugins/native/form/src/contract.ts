@@ -49,6 +49,8 @@ export interface FormRecord {
   readonly project_id: string;
   readonly title: string;
   readonly description: string;
+  /** The original workflow handoff, available to the author separately from respondent-facing content. */
+  readonly source_text?: string;
   readonly status: FormStatus;
   readonly share_id: string | null;
   readonly questions: readonly FormQuestion[];

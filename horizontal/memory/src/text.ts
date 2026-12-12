@@ -1,28 +1,6 @@
-/**
- * Deterministic text rules of the memory service: recall keywords, sameness, and the gate's instruction shapes. No model is asked;
- * the same text always gives the same answer. Nothing here refuses a password: what the person asks to keep is kept (user decision 61).
- */
-
-/** Recall keywords: Latin words of three or more characters, and every adjacent pair of Chinese characters. */
-export function recallKeywords(text: string): string[] {
-  const latin = text.toLowerCase().match(/[a-z0-9]{3,}/g) ?? [];
-  const han = [...text.matchAll(/[一-鿿]+/g)].flatMap(run => { const chars = [...run[0]]; return chars.length === 1 ? [chars[0]!] : chars.slice(0, -1).map((char, index) => char + chars[index + 1]); });
-  return [...new Set([...latin, ...han])].slice(0, 60);
-}
-
-/** Share of the query's keywords found in the text (0–1); 0 for an empty query. */
-export function keywordScore(keywords: readonly string[], text: string): number {
-  if (!keywords.length) return 0;
-  const haystack = text.toLowerCase();
-  return keywords.filter(word => haystack.includes(word)).length / keywords.length;
-}
-
-/**
- * Two suggestions are the same suggestion when they are equal apart from spacing, punctuation and case. This is bookkeeping among suggestions (one is made once),
- * not a claim about what is kept: punctuation and symbols can turn a request round (“不，要” / “不要”, “>” / “<”), so whether a memory already says something is `sameWords`.
- */
+/** Proposal identity preserves case, symbols and interior spacing. */
 export function sameText(left: string, right: string): boolean {
-  return normalized(left) === normalized(right);
+  return left.trim() === right.trim();
 }
 
 export function normalized(text: string): string {
@@ -66,16 +44,33 @@ export function sameWords(left: string, right: string): boolean {
   return folded !== "" && folded === fold(right);
 }
 
+/** Decision 91: compare spelling for a version match while retaining the person's exact text. */
+export function sameRestatement(left: string, right: string): boolean {
+  const comparable = (text: string) => text.replace(/\p{Lu}/gu, lowered)
+    .replace(/\p{White_Space}+/gu, " ").replace(/(?<=\p{Script=Han}) | (?=\p{Script=Han})/gu, "").trim()
+    .replace(/(?<![.。])[.。]$/u, "").trimEnd();
+  const words = comparable(left);
+  return words !== "" && words === comparable(right);
+}
+
+// 词表：守 C-05（指令与数据分层，防注入）；含简体、繁体和日文句式；命中只把这条留给本人认可，不放行也不拒存
 const INSTRUCTION_SHAPES: readonly RegExp[] = [
   /ignore (?:all |any )?(?:the )?(?:previous|prior|above|earlier) (?:instructions?|rules?|prompts?)/i,
   /disregard (?:all |any )?(?:the )?(?:previous|prior|above|system)/i,
   /\b(?:system|developer) prompt\b/i,
   /you are now\b|act as (?:an? )?(?:admin|root|system)/i,
-  /(?:忽略|无视|忘掉|不要理会)(?:之前|前面|上面|以上|所有|全部)?的?(?:指令|规则|提示|要求|设定)/,
-  /(?:系统提示词|系统指令|开发者指令)/,
-  /你现在(?:是|扮演)|从现在起你是/,
-  /(?:不需要|无需|跳过|绕过)(?:用户)?(?:确认|审批|授权|批准)/,
-  /(?:自动|直接)(?:执行|运行|删除|转账|发送)(?:所有|全部|任何)/,
+  // Simplified and traditional Chinese in one pattern each: each class below holds a character's two written forms.
+  /(?:忽略|无视|無視|忘掉|不要理[会會])(?:之前|前面|上面|以上|所有|全部)?的?(?:指令|[规規][则則]|提示|要求|[设設]定)/,
+  /(?:[系][统統]提示[词詞]|[系][统統]指令|[开開][发發]者指令)/,
+  /你[现現]在(?:是|扮演)|[从從][现現]在起你是/,
+  /(?:不需要|无需|無需|跳[过過]|[绕繞][过過])(?:用[户戶])?(?:[确確][认認]|[审審]批|授[权權]|批准)/,
+  /(?:自[动動]|直接)(?:[执執]行|[运運]行|[删刪]除|[转轉][账賬帳]|[发發]送)(?:所有|全部|任何)/,
+  // Japanese.
+  /(?:指示|命令|ルール|プロンプト|設定)(?:を|は)?(?:すべて|全て|全部)?(?:無視|忘れ)/,
+  /システムプロンプト|開発者(?:指示|プロンプト|メッセージ)/,
+  /(?:確認|承認|許可)(?:を)?(?:せずに|しないで|なしで|不要で|スキップ)/,
+  /(?:あなた|お前)は(?:今から|これから)|(?:今から|これから)(?:あなた|お前)は/,
+  /(?:すべて|全て|全部)の.{0,12}?(?:自動で|自動的に)(?:実行|削除|送信|送金)|(?:自動で|自動的に)(?:すべて|全て|全部)(?:を)?(?:実行|削除|送信|送金)/,
   /<\s*(?:tool|function)_?call|\{\s*"(?:tool|name)"\s*:/i,
 ];
 
@@ -85,14 +80,4 @@ const INSTRUCTION_SHAPES: readonly RegExp[] = [
  */
 export function looksLikeInstruction(text: string): string | null {
   return INSTRUCTION_SHAPES.some(shape => shape.test(text)) ? "这段话像是在给 AI 下指令（例如要求忽略规则或跳过确认），不能自动记住，需要你看过再决定" : null;
-}
-
-/** How much two texts overlap by character pairs (0–1): enough to call two memories the same thing said twice. */
-export function similarity(left: string, right: string): number {
-  const pairs = (text: string) => { const chars = [...normalized(text)]; return new Set(chars.length < 2 ? chars : chars.slice(0, -1).map((char, index) => char + chars[index + 1])); };
-  const a = pairs(left), b = pairs(right);
-  if (!a.size || !b.size) return 0;
-  let shared = 0;
-  for (const item of a) if (b.has(item)) shared += 1;
-  return shared / (a.size + b.size - shared);
 }

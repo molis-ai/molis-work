@@ -1,21 +1,21 @@
-import type { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
+import { capability, type PermissionScope, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 
 /**
- * Test-only: one installation's grants with a permission added or taken away, the installation stopped and started again around the
- * change when it was running. Since install means grant (user decision 2026-11-28) no person-facing door changes one permission; tests that
- * check what a call does when its installation does not hold a permission (or stops holding it mid-call) reach the Runtime's own `grant()`.
- * The stop withdraws the live activation's authority first, as a disable does.
- *
- * It goes around the installation's `PluginSupervisor`: the supervisor's `grantsOf` (what the Host's permission service reads for an
- * enabled plugin, `holdsPermission`) keeps the grants it cached when it last started the plugin. A test that checks what the permission
- * service answers after this change must restart the plugin through its supervisor (`supervisor.restart(pluginId)`), or it is green
- * against the old grants.
+ * The person's switch for one platform service (or permission a Manifest declares) of one plugin in one space, as the permission settings
+ * flip it, in the Host's one `UnifiedPermissionService` (perm-11b: a test changes what a plugin holds only there, never on the installation
+ * record). Off stores the explicit deny on `service:<permission>` that every service answer reads (`servicePermission`, `holdsService`) and
+ * ends at once the calls the plugin has under way (`onRevoked`, C-09); on lifts it (and is the stored allow a held service needs).
+ * `projectId` is the space the plugin runs in, null for the Home.
  */
-export async function setInstallGrant(runtime: Pick<PluginRuntime, "get" | "stop" | "grant" | "start">, installId: string, permission: string, granted: boolean): Promise<void> {
-  const current = runtime.get(installId), running = current.state === "running";
-  const next = granted ? [...new Set([...current.grants, permission])] : current.grants.filter(held => held !== permission);
-  if (next.length === current.grants.length) return;
-  if (running) await runtime.stop(installId, { preserve_enabled: true });
-  runtime.grant(installId, next);
-  if (running) await runtime.start(installId);
+export async function setServiceSwitch(service: Pick<UnifiedPermissionService, "patchToggle">, pluginUuid: string, projectId: string | null,
+  permission: string, enabled: boolean): Promise<void> {
+  const scope: PermissionScope = projectId ? { kind: "partition", partitionId: projectId } : { kind: "home" };
+  await service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: projectId },
+    { scope, subjectKey: `plugin:${pluginUuid}`, capability: capability.service(permission), enabled });
+}
+
+/** Every permission the plugin declares switched as `granted` lists: on when listed, off when not (`setServiceSwitch`). */
+export async function switchServicesTo(service: Pick<UnifiedPermissionService, "patchToggle">, pluginUuid: string, projectId: string | null,
+  declared: readonly string[], granted: readonly string[]): Promise<void> {
+  for (const permission of declared) await setServiceSwitch(service, pluginUuid, projectId, permission, granted.includes(permission));
 }

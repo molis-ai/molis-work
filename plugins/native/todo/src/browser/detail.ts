@@ -1,4 +1,4 @@
-import { statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { setHtmlIfChanged, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { readTodoPages } from "./request.js";
 import { liveMarks } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { renderNote } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -11,10 +11,6 @@ import { undoOf } from "./page.js";
 import type { DetailPayload, ItemPayload, TodoRow, TodoPage } from "./types.js";
 
 const uiText = globalThis.t;
-
-declare global {
-  interface Window { molisCraft?: { celebrate?: (node: Element) => void } }
-}
 
 /** The material the Assistant is handed with a todo: its words, dates, who it waits on, notes, sources and links. */
 function todoMaterial(page: TodoPage, item: TodoItem) {
@@ -29,7 +25,7 @@ function todoMaterial(page: TodoPage, item: TodoItem) {
       item.planned_date ? `${uiText.text("todo.field.planned-date-long")}${sep}${item.planned_date}` : "",
       item.waiting ? `${uiText.text("todo.field.waiting-who")}${sep}${item.waiting.who}${item.waiting.what ? `${clause}${item.waiting.what}` : ""}` : "",
       item.notes ? `${uiText.text("todo.field.notes")}${sep}${item.notes}` : "",
-      ...item.sources.filter((source) => source.kind !== "manual").map((source) =>
+      ...item.sources.filter((source) => !source.manually_entered).map((source) =>
         `${uiText.text("todo.source.title")}${sep}${source.title}${source.reason ? uiText.text("common.punctuation.in-parens", { value: source.reason }) : ""}${source.excerpt ? `\n${uiText.text("common.punctuation.quoted", { value: source.excerpt })}` : ""}`),
       ...item.links.map((link) => `${uiText.text("todo.link.title")}${sep}${link.title}`),
     ].filter(Boolean).join("\n"),
@@ -57,10 +53,8 @@ function paintOtherEdits(page: TodoPage): void {
   const item = page.state.selected;
   const title = item?.other_title ? [uiText.text("todo.detail.other-title", { title: item.other_title })] : [];
   const notes = item ? liveMarks(page.field("notes").value, item.notes_marks).map((mark) => uiText.text("todo.detail.other-edit", { line: mark.start + 1, text: mark.text.trim() })) : [];
-  for (const [box, lines] of [[page.$("[data-todo-title-other]"), title], [page.$("[data-todo-notes-marks]"), notes]] as const) {
-    const html = lines.map((text) => renderNote({ text })).join("");
-    if (box.innerHTML !== html) box.innerHTML = html;
-  }
+  for (const [box, lines] of [[page.$("[data-todo-title-other]"), title], [page.$("[data-todo-notes-marks]"), notes]] as const)
+    setHtmlIfChanged(box, lines.map((text) => renderNote({ text })).join(""));
 }
 
 /** The open todo: its editor with saving, sources, works, links and history. */

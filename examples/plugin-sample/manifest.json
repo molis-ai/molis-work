@@ -1,14 +1,12 @@
 {
   "plugin_uuid": "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9",
-  "version": "2.0.0",
   "name": "Local Plugin Sample",
   "name_text": {
     "key": "notes.main.title"
   },
-  "kind": "integration",
+  "kind": "app",
   "publisher": {
-    "publisher_id": "local-developer",
-    "signature": "local-development-binding"
+    "publisher_id": "local-developer"
   },
   "entrypoints": [
     {
@@ -59,8 +57,7 @@
     }
   ],
   "capabilities": {
-    "provides": [],
-    "consumes": []
+    "provides": []
   },
   "artifacts": {
     "produces": [
@@ -69,8 +66,7 @@
         "schema_version": 1,
         "title": "Sample result",
         "preview": {
-          "capability_id": "com.example.notes.results.preview",
-          "version": 1
+          "capability_id": "com.example.notes.results.preview"
         }
       }
     ],
@@ -98,7 +94,6 @@
   "actions": [
     {
       "capability_id": "com.example.notes.health",
-      "version": 1,
       "operation": "query",
       "action": {
         "title": "Sample health",
@@ -142,7 +137,6 @@
     },
     {
       "capability_id": "com.example.notes.results.read",
-      "version": 1,
       "operation": "query",
       "action": {
         "title": "Read my sample results",
@@ -174,8 +168,9 @@
                 {
                   "type": "object",
                   "properties": {
-                    "artifact_id": {
-                      "type": "string"
+                    "version_uuid": {
+                      "type": "string",
+                      "format": "uuid"
                     },
                     "version": {
                       "type": "integer",
@@ -199,7 +194,7 @@
                     }
                   },
                   "required": [
-                    "artifact_id",
+                    "version_uuid",
                     "version",
                     "payload"
                   ]
@@ -219,7 +214,6 @@
     },
     {
       "capability_id": "com.example.notes.results.publish",
-      "version": 1,
       "operation": "command",
       "action": {
         "title": "Save my sample result",
@@ -244,8 +238,9 @@
         "output_schema": {
           "type": "object",
           "properties": {
-            "artifact_id": {
-              "type": "string"
+            "version_uuid": {
+              "type": "string",
+              "format": "uuid"
             },
             "version": {
               "type": "integer",
@@ -269,7 +264,7 @@
             }
           },
           "required": [
-            "artifact_id",
+            "version_uuid",
             "version",
             "payload"
           ]
@@ -282,7 +277,6 @@
     },
     {
       "capability_id": "com.example.notes.results.preview",
-      "version": 1,
       "operation": "query",
       "action": {
         "title": "Preview a sample result",
@@ -379,7 +373,6 @@
     },
     {
       "capability_id": "com.example.notes.notes.read",
-      "version": 1,
       "operation": "query",
       "action": {
         "title": "Read a sample note",
@@ -416,9 +409,15 @@
               "type": "string",
               "minLength": 1
             },
-            "offset": {
+            "page_size": {
               "type": "integer",
-              "minimum": 0
+              "minimum": 1
+            },
+            "cursor": {
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
@@ -450,19 +449,16 @@
               "minLength": 1
             },
             "title": {
-              "type": "string",
-              "maxLength": 1000
+              "type": "string"
             },
             "content": {
-              "type": "string",
-              "maxLength": 32000
+              "type": "string"
             },
             "truncated": {
               "type": "boolean"
             },
             "attached_to": {
               "type": "array",
-              "maxItems": 100,
               "items": {
                 "type": "object",
                 "properties": {
@@ -506,13 +502,11 @@
               ],
               "maxLength": 120
             },
-            "offset": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "length": {
-              "type": "integer",
-              "minimum": 0
+            "next_cursor": {
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
@@ -520,14 +514,14 @@
             "revision",
             "title",
             "content",
-            "truncated"
+            "truncated",
+            "next_cursor"
           ]
         }
       }
     },
     {
       "capability_id": "com.example.notes.notes.create",
-      "version": 1,
       "operation": "command",
       "action": {
         "title": "New sample note",
@@ -597,7 +591,6 @@
     },
     {
       "capability_id": "com.example.notes.attach.bind",
-      "version": 1,
       "operation": "command",
       "action": {
         "title": "Attach to a sample note",
@@ -660,21 +653,156 @@
               "type": "object",
               "properties": {
                 "title": {
-                  "type": "string",
-                  "maxLength": 200
+                  "type": "string"
                 },
                 "revision": {
                   "type": "string",
-                  "minLength": 1,
-                  "maxLength": 200
+                  "minLength": 1
                 },
                 "excerpt": {
-                  "type": "string",
-                  "maxLength": 2000
+                  "type": "string"
                 }
               },
               "required": [
                 "title"
+              ]
+            },
+            "mode": {
+              "enum": [
+                "live",
+                "fixed"
+              ]
+            },
+            "material_ref": {
+              "type": "object",
+              "properties": {
+                "subject": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 16584
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "id"
+                  ]
+                },
+                "pin": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "mode": {
+                          "const": "current"
+                        },
+                        "read_revision": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        }
+                      },
+                      "required": [
+                        "mode",
+                        "read_revision"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "mode": {
+                          "const": "fixed"
+                        },
+                        "version": {
+                          "type": "object",
+                          "properties": {
+                            "artifact_id": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "version": {
+                              "type": "integer",
+                              "minimum": 1
+                            }
+                          },
+                          "required": [
+                            "artifact_id",
+                            "version"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "mode",
+                        "version"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "mode": {
+                          "const": "snapshot"
+                        },
+                        "version": {
+                          "type": "object",
+                          "properties": {
+                            "artifact_id": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "version": {
+                              "type": "integer",
+                              "minimum": 1
+                            }
+                          },
+                          "required": [
+                            "artifact_id",
+                            "version"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "mode",
+                        "version"
+                      ]
+                    }
+                  ]
+                },
+                "range": {
+                  "type": "object",
+                  "properties": {
+                    "anchor": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "line": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "length": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "page": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  },
+                  "minProperties": 1
+                }
+              },
+              "required": [
+                "subject",
+                "pin"
               ]
             }
           },
@@ -688,7 +816,6 @@
           "properties": {
             "targets": {
               "type": "array",
-              "maxItems": 500,
               "items": {
                 "type": "object",
                 "properties": {
@@ -716,7 +843,6 @@
     },
     {
       "capability_id": "com.example.notes.attach.list",
-      "version": 1,
       "operation": "query",
       "action": {
         "title": "Read what a thing is attached to",
@@ -775,7 +901,6 @@
           "properties": {
             "targets": {
               "type": "array",
-              "maxItems": 500,
               "items": {
                 "type": "object",
                 "properties": {
@@ -803,7 +928,6 @@
     },
     {
       "capability_id": "com.example.notes.attach.release",
-      "version": 1,
       "operation": "command",
       "action": {
         "title": "Take an attachment off",
@@ -873,7 +997,6 @@
           "properties": {
             "targets": {
               "type": "array",
-              "maxItems": 500,
               "items": {
                 "type": "object",
                 "properties": {
@@ -901,7 +1024,6 @@
     },
     {
       "capability_id": "com.example.notes.attach.candidates",
-      "version": 1,
       "operation": "query",
       "action": {
         "title": "List sample notes to attach to",
@@ -942,6 +1064,16 @@
                 "kind",
                 "id"
               ]
+            },
+            "cursor": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "page_size": {
+              "type": "integer",
+              "minimum": 1
             }
           },
           "required": [
@@ -951,9 +1083,8 @@
         "output_schema": {
           "type": "object",
           "properties": {
-            "targets": {
+            "items": {
               "type": "array",
-              "maxItems": 500,
               "items": {
                 "type": "object",
                 "properties": {
@@ -983,17 +1114,23 @@
                   "current"
                 ]
               }
+            },
+            "next_cursor": {
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
-            "targets"
+            "items",
+            "next_cursor"
           ]
         }
       }
     },
     {
       "capability_id": "com.example.notes.attach.create",
-      "version": 1,
       "operation": "command",
       "action": {
         "title": "Make a sample note to attach to",
@@ -1037,29 +1174,24 @@
             },
             "name": {
               "type": "string",
-              "minLength": 1,
-              "maxLength": 120
+              "minLength": 1
             },
             "request_id": {
               "type": "string",
-              "minLength": 1,
-              "maxLength": 200
+              "minLength": 1
             },
             "read": {
               "type": "object",
               "properties": {
                 "title": {
-                  "type": "string",
-                  "maxLength": 200
+                  "type": "string"
                 },
                 "revision": {
                   "type": "string",
-                  "minLength": 1,
-                  "maxLength": 200
+                  "minLength": 1
                 },
                 "excerpt": {
-                  "type": "string",
-                  "maxLength": 2000
+                  "type": "string"
                 }
               },
               "required": [
@@ -1077,7 +1209,6 @@
           "properties": {
             "targets": {
               "type": "array",
-              "maxItems": 500,
               "items": {
                 "type": "object",
                 "properties": {
@@ -1105,7 +1236,6 @@
     },
     {
       "capability_id": "com.example.notes.resume.summary",
-      "version": 1,
       "operation": "query",
       "action": {
         "title": "Sample notes: where things stand",
@@ -1129,22 +1259,15 @@
         "input_schema": {
           "type": "object",
           "properties": {
-            "focus": {
-              "type": "object",
-              "properties": {
-                "kind": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "id": {
-                  "type": "string",
-                  "minLength": 1
-                }
-              },
-              "required": [
-                "kind",
-                "id"
+            "cursor": {
+              "type": [
+                "string",
+                "null"
               ]
+            },
+            "page_size": {
+              "type": "integer",
+              "minimum": 1
             }
           }
         },
@@ -1153,8 +1276,7 @@
           "properties": {
             "title": {
               "type": "string",
-              "minLength": 1,
-              "maxLength": 120
+              "minLength": 1
             },
             "focus": {
               "anyOf": [
@@ -1182,35 +1304,33 @@
                       ]
                     },
                     "title": {
-                      "type": "string",
-                      "maxLength": 500
+                      "type": "string"
                     },
                     "next_hint": {
-                      "type": "string",
-                      "maxLength": 2000
+                      "type": "string"
                     },
                     "status_label": {
-                      "type": "string",
-                      "maxLength": 80
+                      "type": "string"
                     },
                     "open": {
                       "type": "object",
                       "properties": {
                         "surface": {
                           "type": "string",
-                          "minLength": 1,
-                          "maxLength": 200
+                          "minLength": 1
                         },
                         "id": {
                           "type": "string",
-                          "minLength": 1,
-                          "maxLength": 200
+                          "minLength": 1
                         }
                       },
                       "required": [
                         "surface",
                         "id"
                       ]
+                    },
+                    "detail": {
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -1225,7 +1345,6 @@
             },
             "next": {
               "type": "array",
-              "maxItems": 5,
               "items": {
                 "type": "object",
                 "properties": {
@@ -1247,35 +1366,33 @@
                     ]
                   },
                   "title": {
-                    "type": "string",
-                    "maxLength": 500
+                    "type": "string"
                   },
                   "next_hint": {
-                    "type": "string",
-                    "maxLength": 2000
+                    "type": "string"
                   },
                   "status_label": {
-                    "type": "string",
-                    "maxLength": 80
+                    "type": "string"
                   },
                   "open": {
                     "type": "object",
                     "properties": {
                       "surface": {
                         "type": "string",
-                        "minLength": 1,
-                        "maxLength": 200
+                        "minLength": 1
                       },
                       "id": {
                         "type": "string",
-                        "minLength": 1,
-                        "maxLength": 200
+                        "minLength": 1
                       }
                     },
                     "required": [
                       "surface",
                       "id"
                     ]
+                  },
+                  "detail": {
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -1286,6 +1403,71 @@
                   "open"
                 ]
               }
+            },
+            "progress": {
+              "type": "object",
+              "properties": {
+                "total": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "done": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "enum": [
+                          "open",
+                          "completed",
+                          "cancelled"
+                        ]
+                      },
+                      "next_hint": {
+                        "type": "string"
+                      },
+                      "pending_decision_count": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "updated_at": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "title",
+                      "status",
+                      "next_hint",
+                      "pending_decision_count",
+                      "updated_at"
+                    ]
+                  }
+                },
+                "next_cursor": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "total",
+                "done",
+                "items",
+                "next_cursor"
+              ]
             }
           },
           "required": [
@@ -1298,7 +1480,6 @@
     },
     {
       "capability_id": "com.example.notes.notes.clear.review",
-      "version": 1,
       "operation": "query",
       "action": {
         "title": "Read the notes to clear",
@@ -1339,7 +1520,6 @@
     },
     {
       "capability_id": "com.example.notes.notes.clear",
-      "version": 1,
       "operation": "command",
       "action": {
         "title": "Clear sample notes",
@@ -1355,8 +1535,7 @@
         ],
         "requires_trusted_decision": true,
         "trusted_decision_request": {
-          "capability_id": "com.example.notes.notes.clear.review",
-          "version": 1
+          "capability_id": "com.example.notes.notes.clear.review"
         },
         "input_schema": {
           "type": "object",
@@ -1382,7 +1561,6 @@
     },
     {
       "capability_id": "com.example.notes.settings.read",
-      "version": 1,
       "operation": "query",
       "action": {
         "kind": "query",
@@ -1546,6 +1724,39 @@
                   }
                 ]
               }
+            },
+            "previous": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "set": {
+                      "type": [
+                        "null",
+                        "boolean",
+                        "number",
+                        "string",
+                        "array",
+                        "object"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "set"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "inherit": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "inherit"
+                  ]
+                }
+              ]
             }
           },
           "required": [
@@ -1556,7 +1767,6 @@
     },
     {
       "capability_id": "com.example.notes.settings.write",
-      "version": 1,
       "operation": "command",
       "action": {
         "kind": "operation",
@@ -1682,7 +1892,6 @@
             "key",
             "layer",
             "change",
-            "expected_revision",
             "request_id"
           ]
         },
@@ -1824,6 +2033,39 @@
                   }
                 ]
               }
+            },
+            "previous": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "set": {
+                      "type": [
+                        "null",
+                        "boolean",
+                        "number",
+                        "string",
+                        "array",
+                        "object"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "set"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "inherit": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "inherit"
+                  ]
+                }
+              ]
             }
           },
           "required": [
@@ -1834,7 +2076,7 @@
     }
   ],
   "databases": {
-    "project": {
+    "partition": {
       "version": 1,
       "schema": "CREATE TABLE sample_notes_state (id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER NOT NULL DEFAULT 0, notes_json TEXT NOT NULL DEFAULT '[]');",
       "read_permission": "storage:private",
@@ -1862,12 +2104,10 @@
       }
     ],
     "read": {
-      "capability_id": "com.example.notes.settings.read",
-      "version": 1
+      "capability_id": "com.example.notes.settings.read"
     },
     "write": {
-      "capability_id": "com.example.notes.settings.write",
-      "version": 1
+      "capability_id": "com.example.notes.settings.write"
     }
   }
 }

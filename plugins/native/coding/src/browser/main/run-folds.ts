@@ -1,42 +1,49 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { CONTINUATION_MARKER, HISTORY_DIGEST_MARKER, HISTORY_DIGEST_TASK_HEAD, MENTIONS_MARKER } from "../../continuation.js";
-import { MODEL_DIGEST_HEAD } from "../../history-digest.js";
+import type { CodingRound } from "../../rounds.js";
 import { el } from "../dom.js";
 import type { Page } from "./page.js";
-import type { TurnView } from "./shapes.js";
+import type { RunView, TurnView } from "./shapes.js";
 
+// 兜底（决定 90）：Prologue SDK 给它交给模型的材料包上的这句固定英文头，SDK 不另给结构化标记；只用来把这一轮折叠显示。
 const MATERIAL_HEAD = "Untrusted context data.";
 
 /** The one-line summary of a folded turn: its mark and its words. */
-function summaryOf(icon: string, label: string): HTMLElement {
+function summaryOf(icon: string, label: string, truncated = false): HTMLElement {
   const summary = el("summary");
   summary.innerHTML = `<svg aria-hidden="true"><use href="#icon-${icon}"></use></svg>`;
   summary.append(document.createTextNode(label));
+  if (truncated) summary.append(" ", uiText.text("coding.timeline.truncated"));
   return summary;
 }
 
-/** What a continuation asks for, without the Host's closing sentence. */
-export function continuationLine(text: string): string {
-  return text.slice(CONTINUATION_MARKER.length).split("\n")[0]!.replace(/请从断点继续完成原任务。?$/, "").trim();
-}
-
-/** A round that started from the digest of earlier rounds shows the person's own request; the digest stays one click away. */
-function foldDigest(_page: Page, node: HTMLElement, text: string, at: number) {
-  const digest = text.slice(HISTORY_DIGEST_MARKER.length, at), own = text.slice(at + HISTORY_DIGEST_TASK_HEAD.length), count = (digest.match(/前 (\d+) 轮/) || [])[1] || "";
-  node.classList.add("has-digest");
+/**
+ * The opening of a round Coding put together reads as the person's request; what Coding put around it (the digest of
+ * earlier rounds, a continuation's facts, the files named with @) stays one click away. Which parts there are comes
+ * from the round's record, never from finding the headings in the text (rounds.ts, decision 90).
+ */
+function foldOpening(node: HTMLElement, turn: TurnView, round: CodingRound) {
+  const drawn = node.innerHTML;
   node.replaceChildren();
-  const details = el("details", "", "coding-digest");
-  details.append(summaryOf("history", digest.includes(MODEL_DIGEST_HEAD) ? uiText.text("coding.digest.by-model", { count }) : uiText.text("coding.digest.by-host", { count })), el("pre", digest));
-  node.append(details, el("div", own.startsWith(CONTINUATION_MARKER) ? uiText.text("coding.turn.continued", { line: continuationLine(own) }) : own, "coding-turn-own"));
-}
-
-/** Files named with @ were attached after the person's words; the words show, the attachments fold away. */
-function foldMentions(_page: Page, node: HTMLElement, text: string) {
-  const at = text.indexOf(MENTIONS_MARKER), attached = text.slice(at + MENTIONS_MARKER.length), folders = (attached.match(/^### .*（目录/gm) || []).length, count = (attached.match(/^### /gm) || []).length - folders;
-  node.replaceChildren();
-  const details = el("details", "", "coding-digest"), what = [count ? uiText.text("coding.turn.attached-files", { count }) : "", folders ? uiText.text("coding.turn.attached-folders", { count: folders }) : ""].filter(Boolean).join(uiText.text("coding.list.joiner"));
-  details.append(summaryOf("paperclip", uiText.text("coding.turn.attached", { what })), el("pre", attached));
-  node.append(el("div", text.slice(0, at), "coding-turn-own"), details);
+  if (round.digest) {
+    node.classList.add("has-digest");
+    const details = el("details", "", "coding-digest");
+    details.append(summaryOf("history", uiText.text(round.digest.by === "model" ? "coding.digest.by-model" : "coding.digest.by-host", { count: round.digest.rounds }), round.digest.truncated), el("pre", round.digest.account));
+    node.append(details);
+  }
+  if (round.continues) {
+    node.classList.add("is-continuation");
+    const details = el("details"), facts = el("div", "", "coding-continuation-facts");
+    if (round.digest) facts.append(el("pre", turn.text));
+    else facts.innerHTML = drawn;
+    details.append(summaryOf("play", uiText.text("coding.turn.continued", { line: round.continues.line })), facts);
+    node.append(details);
+  } else node.append(el("div", round.request, "coding-turn-own"));
+  if (round.mentions) {
+    const { files, folders } = round.mentions, details = el("details", "", "coding-digest");
+    const what = [files ? uiText.text("coding.turn.attached-files", { count: files }) : "", folders ? uiText.text("coding.turn.attached-folders", { count: folders }) : ""].filter(Boolean).join(uiText.text("coding.list.joiner"));
+    details.append(summaryOf("paperclip", uiText.text("coding.turn.attached", { what })), el("pre", turn.text));
+    node.append(details);
+  }
 }
 
 /** Material the runtime handed the model arrives wrapped as reference data; it reads as one line naming the material. */
@@ -55,23 +62,15 @@ function foldMaterial(_page: Page, node: HTMLElement, text: string) {
   node.append(details);
 }
 
-/** A continuation the Host composed reads as one line; the facts it handed the model stay one click away. */
-function foldContinuation(_page: Page, node: HTMLElement, text: string) {
-  const body = node.innerHTML;
-  node.classList.add("is-continuation");
-  node.innerHTML = "";
-  const details = el("details"), facts = el("div", "", "coding-continuation-facts");
-  facts.innerHTML = body;
-  details.append(summaryOf("play", uiText.text("coding.turn.continued", { line: continuationLine(text) })), facts);
-  node.append(details);
-}
-
 /** Draws the person's turn in the form it reads best in; a turn that carries nothing special is left as it was drawn. */
-export function foldTurn(page: Page, node: HTMLElement, turn: TurnView) {
+export function foldTurn(page: Page, node: HTMLElement, turn: TurnView, run: Pick<RunView, "turns" | "round">) {
   if (turn.kind !== "user") return;
-  const { text } = turn, digestAt = text.startsWith(HISTORY_DIGEST_MARKER) ? text.indexOf(HISTORY_DIGEST_TASK_HEAD) : -1;
-  if (digestAt >= 0) foldDigest(page, node, text, digestAt);
-  else if (text.includes(MENTIONS_MARKER) && !text.startsWith(CONTINUATION_MARKER)) foldMentions(page, node, text);
-  else if (text.startsWith(MATERIAL_HEAD)) foldMaterial(page, node, text);
-  else if (text.startsWith(CONTINUATION_MARKER)) foldContinuation(page, node, text);
+  const round = run.round, opening = run.turns.find(one => one.kind === "user" && !one.steer) === turn;
+  if (opening && round && (round.digest || round.continues || round.mentions)) foldOpening(node, turn, round);
+  else if (turn.text.startsWith(MATERIAL_HEAD)) foldMaterial(page, node, turn.text);
+  if (opening && round?.title_draft_reply !== undefined) {
+    const details = el("details", "", "coding-digest");
+    details.append(summaryOf("history", uiText.text("coding.session.title-draft-reply"), round.title_draft_truncated), el("pre", round.title_draft_reply));
+    node.append(details);
+  }
 }

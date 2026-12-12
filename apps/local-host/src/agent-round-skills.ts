@@ -3,7 +3,7 @@ import { currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
 import { ActionError, type ActionCallContext, type ActionClient, type ActionNamedSkills, type ActionSkillRound } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILLS_PROVIDER_ID, SKILLS_READ_PERMISSION, skillCatalogActions, type SkillBodyReadResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import type { AgentRoundSkillCatalog, AgentSkillSource } from "@molis-ai/molis-work-service-agent-host";
 
@@ -16,14 +16,12 @@ export function currentNamedSkills(caller: HostPluginCaller | undefined): { name
   const invocation = currentPluginInvocation();
   if (!invocation || !("definition" in invocation) || !caller || invocation.install_id !== caller.install_id) return undefined;
   const named = invocation.caller.named_skills;
-  return named && named.install_id === caller.install_id && named.action.capability_id === invocation.definition.capability_id
-    && named.action.version === invocation.definition.version ? { named: structuredClone(named), person: invocation.caller } : undefined;
+  return named && named.install_id === caller.install_id && named.action.capability_id === invocation.definition.capability_id ? { named: structuredClone(named), person: invocation.caller } : undefined;
 }
 
-/** The starting plugin's own installation as a `SkillRef` names it, from its installation record. */
+/** The starting plugin's own installation as a `SkillSelection` names it, from its installation record. */
 export function ownSkillSource(record: PluginInstanceRecord): AgentSkillSource {
-  return { source: { kind: "plugin", plugin_id: record.plugin_id, plugin_version: record.version, publisher_signature: record.publisher_signature },
-    install_id: record.install_id, installation_generation: record.installation_generation };
+  return { source: { kind: "plugin", plugin_id: record.plugin_id }, install_id: record.install_id };
 }
 
 export interface RoundSkillReaders {
@@ -31,8 +29,8 @@ export interface RoundSkillReaders {
   /** The plugin starting the round, as its own installation calls with its own grants. */
   plugin: ActionCallContext;
   /** The Host's delegation that started this call named these: they are read as the delegating person (§3.1, the one exception). */
-  delegated?: { person: ActionCallContext; refs: readonly SkillRef[] };
-  named: readonly SkillRef[];
+  delegated?: { person: ActionCallContext; refs: readonly SkillSelection[] };
+  named: readonly SkillSelection[];
   /** The starting plugin's declared scene, or `agent` (`AgentRoundSkillCatalog.workspaceConsumer`). */
   workspaceConsumer: string;
 }
@@ -43,7 +41,7 @@ export interface RoundSkillReaders {
  * `skill_round` is written only on these calls: nothing a plugin or a model sends can carry it.
  */
 export function roundSkillCatalog(readers: RoundSkillReaders): AgentRoundSkillCatalog {
-  const groups = (refs: readonly SkillRef[]) => {
+  const groups = (refs: readonly SkillSelection[]) => {
     const delegated = refs.filter(ref => readers.delegated?.refs.some(named => isDeepStrictEqual(named, ref)));
     const own = refs.filter(ref => !delegated.includes(ref));
     return [...(own.length ? [{ caller: readers.plugin, refs: own }] : []), ...(delegated.length ? [{ caller: readers.delegated!.person, refs: delegated }] : [])];
@@ -53,10 +51,10 @@ export function roundSkillCatalog(readers: RoundSkillReaders): AgentRoundSkillCa
       throw new ActionError("actions.forbidden", "这个插件没有获准读技能目录（skills:read），这一轮只能用它自己的技能");
     }
     return { ...caller, skill_round: { consumer, named: structuredClone(readers.named) },
-      allowed_actions: [skillCatalogActions.list, skillCatalogActions.readBodies].map(action => ({ capability_id: action.capability_id, version: action.version, provider_id: SKILLS_PROVIDER_ID })) };
+      allowed_actions: [skillCatalogActions.list, skillCatalogActions.readBodies].map(action => ({ capability_id: action.capability_id, provider_id: SKILLS_PROVIDER_ID })) };
   };
-  const list = { capability_id: skillCatalogActions.list.capability_id, version: skillCatalogActions.list.version, provider_id: SKILLS_PROVIDER_ID };
-  const read = { capability_id: skillCatalogActions.readBodies.capability_id, version: skillCatalogActions.readBodies.version, provider_id: SKILLS_PROVIDER_ID };
+  const list = { capability_id: skillCatalogActions.list.capability_id, provider_id: SKILLS_PROVIDER_ID };
+  const read = { capability_id: skillCatalogActions.readBodies.capability_id, provider_id: SKILLS_PROVIDER_ID };
   return {
     named: readers.named,
     workspaceConsumer: readers.workspaceConsumer,

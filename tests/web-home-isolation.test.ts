@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -34,7 +35,8 @@ test("RAC-212: Web resolves environment Home once for Catalog, control token and
   let server: Server | undefined;
   try {
     const catalog = await openMolisWorkProjectCatalog({ homeDirectory: envHome });
-    const { project } = await catalog.ensureDemoProject({ actor_id: "env-home-test", user_confirmed: true });
+    const project = await catalog.createProject({ display_name: "Env Home Test", actor_id: "env-home-test" });
+    catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("feed"), actor_id: "env-home-test" });
     catalog.close();
     const start = async () => {
       server = createMolisWorkWebServer();
@@ -53,7 +55,7 @@ test("RAC-212: Web resolves environment Home once for Catalog, control token and
       body: JSON.stringify({ service_id: "github", display_name: "Env Home GitHub", token: "synthetic-env-home-token-cccc" }),
     });
     assert.equal(response.status, 201, await response.text());
-    assert.ok(existsSync(join(envHome, "connectors/connectors.db")));
+    assert.ok(existsSync(join(envHome, "home/home.db")));
     assert.equal(existsSync(join(envHome, "sessions/sessions.db")), false, "First startup must not create the retired Sessions database");
     assert.ok(existsSync(join(envHome, "security/secrets.json")));
     await new Promise<void>((resolve, reject) => server!.close(error => error ? reject(error) : resolve()));
@@ -102,7 +104,7 @@ test("explicit Web homes read only their own connections and survive service rec
       const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
       try {
         const { project_id } = await catalog.createProject({ display_name: "连接", actor_id: "test" });
-        if (!catalog.listProjectPlugins(project_id).includes("feed")) catalog.addProjectPlugin({ project_id, plugin_id: "feed", actor_id: "test" });
+        if (!catalog.listProjectPlugins(project_id).includes(builtinPluginUuid("feed"))) catalog.addProjectPlugin({ project_id, plugin_id: builtinPluginUuid("feed"), actor_id: "test" });
         projects.push(project_id);
       } finally { catalog.close(); }
     }
@@ -180,7 +182,7 @@ test("async home scopes and retained stores keep secrets and body keys in their 
  */
 const CALL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const withRequestFixture = async (run: (fixture: { base: string; host: MolisWorkLocalHost; projectId: string; goals: BoundActionClient;
-  post: (path: string, body: unknown, headers?: Record<string, string>) => Promise<Response> }) => Promise<void>, plugins: readonly string[] = ["goals"]) => {
+  post: (path: string, body: unknown, headers?: Record<string, string>) => Promise<Response> }) => Promise<void>, plugins: readonly string[] = [builtinPluginUuid("goals")]) => {
   const home = mkdtempSync(join(tmpdir(), "molis-work-call-id-web-"));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   const created = await catalog.createProject({ display_name: "编号", actor_id: "test" });
@@ -189,8 +191,9 @@ const withRequestFixture = async (run: (fixture: { base: string; host: MolisWork
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
   // The policy the desktop gives its Host: a plugin the project has not installed answers "not enabled" (a refused call, so a row).
   catalog.close();
+  let withCatalog!: ReturnType<MolisWorkLocalHost["configurePersonalPlanning"]>;
   const host = new MolisWorkLocalHost({ homeDirectory: home, actionAvailability: projectActionAvailability((options, work) => withCatalog(options, work), home) });
-  const withCatalog = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
+  withCatalog = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
   const controlToken = "call-id-web-test-control-token-0123456789";
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken });
   try {
@@ -256,7 +259,7 @@ test("W3-01 C a plugin's route the door let through, whose call is refused befor
     // A plugin route also has the Host read the project's folders (BL-521, `announceProjectOpened`, `projects.directories.get@1`) under
     // the same request; they come from the Home catalog, so that read succeeds and, succeeding, leaves no row of its own.
     assert.deepEqual(rows.filter(row => !feedRows.includes(row)).map(row => [row.capability_id, row.code]), []);
-  }, ["feed", "inbox"]);
+  }, ["feed", "inbox"].map(builtinPluginUuid));
 });
 
 test("W3-01 C every request has a number of its own, and a number sent by the client is never taken", { timeout: 60_000 }, async () => {
@@ -274,7 +277,7 @@ test("W3-01 C every request has a number of its own, and a number sent by the cl
 });
 
 test("W3-01 C a command of a page, whether it ends well or not, shows its number in the header, and an error body shows it too", { timeout: 60_000 }, async () => {
-  await withRequestFixture(async ({ base, host, goals, post }) => {
+  await withRequestFixture(async ({ host, goals, post }) => {
     await goals.invoke(goalsActions.create, { goal_id: "G1", title: "一个目标", idempotency_key: "create-g1" });
     const failed = await post("/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/NOPE/archive", { archived: true, reason: "没有这个目标" });
     assert.equal(failed.status, 400);

@@ -1,20 +1,40 @@
 import assert from "node:assert/strict";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { once } from "node:events";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
+import { connect, type AddressInfo } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { after, before, test } from "node:test";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
+import { after, before, test, type TestContext } from "node:test";
+import { setImmediate as nextTurn } from "node:timers/promises";
+import { promisify } from "node:util";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability, permissionScopeKey, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { PluginDatabaseDeclaration, PluginExecutionControl, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { packPluginProject } from "@molis-ai/molis-work-plugin-cli";
+import { StoppedServiceCalls, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
+import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import {
   assertCodeRoots, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, EXTENSION_HOST_LOG_LINE_CHARS, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
-  extensionHostStderrLines, pluginDatabaseClient,
-  type ExtensionHostLaunch,
+  extensionHostStderrLines, isRoutedControl, joinPluginTransaction, linuxIsolatedLaunch, PLUGIN_INSTALL_PERMISSIONS, pluginDatabaseClient,
+  pluginInstallActions, projectRouteControl, protectedLocalRoots, seatbeltProfile, servicesUntilStopped,
+  type ExtensionHostLaunch, type LinuxNetworkSandbox,
 } from "@molis-ai/molis-work-app-local-host";
+import { extensionHostFileFixture } from "./fixtures/extension-host-files.js";
+import { extensionHostRevocationFixture, networkRevocationFixture, probeWorkerEnv, readFromContribution } from "./fixtures/extension-host-revocation.js";
+import { linuxProtectedPaths, linuxRuntimeDirectories, linuxTemporaryDirectories } from "../apps/local-host/dist/extension-host/launch.js";
+import { forwarderProxyUrl, startNetworkForwarder } from "../apps/local-host/dist/extension-host/network-forwarder.js";
+import { closeHomeExtensionHost, closeStandaloneExtensionHost, homeExtensionHost, standaloneExtensionHost } from "../apps/local-host/dist/extension-host/home-extension-host.js";
+import { catalogWorkspaceRoots } from "../apps/local-host/dist/permission-host.js";
+import { installationDataRoot } from "../apps/local-host/dist/product-home.js";
+import { ref } from "./fixtures/home-sandbox.js";
+import { openTestHome } from "./fixtures/test-home.js";
+
+const execFileAsync = promisify(execFile);
 
 let home: string;
 let outside: string;
@@ -29,7 +49,7 @@ before(async () => {
   await writeFile(outside, "not for plugins");
   await mkdir(join(home, "plugin-packages"));
   const roots = assertCodeRoots(extensionHostCodeRoots(home), { home, allowedInHome: [join(home, "plugin-packages")] });
-  launch = process.platform === "darwin"
+  launch = process.platform === "darwin" || process.platform === "linux"
     ? await extensionHostLaunch(roots)
     : { command: process.execPath, args: confinedNodeArgs(roots), cwd: EXTENSION_HOST_DIRECTORY };
   host = new ExtensionHost({ launch, silenceMs: 2_000, onExit: (plugin, error) => exits.push({ plugin, code: (error as ActionError).code }) });
@@ -44,11 +64,11 @@ type PluginFn = (...args: unknown[]) => unknown;
 
 /** Install a plugin's `index.mjs` under the Home's plugin packages, and load it. */
 
-async function load(source: string, plugin = `00000000-0000-4000-8000-${String(++plugins).padStart(12, "0")}`, into = host): Promise<{ plugin: string; definition: Record<string, PluginFn> }> {
+async function load(source: string, plugin = `00000000-0000-4000-8000-${String(++plugins).padStart(12, "0")}`, into = host, proxy?: string): Promise<{ plugin: string; definition: Record<string, PluginFn> }> {
   const directory = join(home, "plugin-packages", plugin);
   await mkdir(directory, { recursive: true });
   await writeFile(join(directory, "index.mjs"), source);
-  const definition: Record<string, PluginFn> = Object.fromEntries(Object.entries(await into.load(plugin, join(directory, "index.mjs"), { plugin_uuid: plugin, name: `Plugin ${plugin.slice(-4)}` })));
+  const definition: Record<string, PluginFn> = Object.fromEntries(Object.entries(await into.load(plugin, join(directory, "index.mjs"), { plugin_uuid: plugin, name: `Plugin ${plugin.slice(-4)}` }, { proxy })));
   return { plugin, definition };
 }
 
@@ -230,8 +250,289 @@ test("SEC: C-10 two plugins, and one plugin's instances in two partitions, have 
   } finally { host.unload(`${a.plugin}:second-partition`); }
 });
 
-/** What only the Seatbelt around the process refuses: off macOS the ExtensionHost does not start in production (`extensionHostLaunch`). */
+/** The real Seatbelt cases run on macOS. */
 const mac = { skip: process.platform !== "darwin" && "Seatbelt is macOS only" };
+const linuxOnly = { skip: process.platform !== "linux" && "Linux bwrap only" };
+
+test("S-plugin-network-forwarder only network tiers enable Node's proxy and Seatbelt requires one specific outbound port", () => {
+  const paths = { node: process.execPath, libraries: [], roots: [EXTENSION_HOST_DIRECTORY] };
+  for (const files of [false, true]) {
+    const networkRules = (network: boolean, forwarderPort?: number) => seatbeltProfile({ ...paths, localAccess: { network, files }, forwarderPort })
+      .split("\n").filter(rule => rule.startsWith("(allow network") || rule.startsWith("(deny network"));
+    for (const port of [undefined, 0, -1, 65_536, 1.5, NaN]) {
+      assert.throws(() => networkRules(true, port), { code: "extension_host.runtime_unavailable" });
+    }
+    for (const port of [12345, 54321]) {
+      assert.deepEqual(networkRules(true, port), ["(deny network*)", `(allow network-outbound (remote ip "localhost:${port}"))`, "(deny network-inbound)"]);
+      assert.deepEqual(networkRules(false, port), ["(deny network*)"]);
+    }
+    for (const network of [true, false]) {
+      assert.equal(confinedNodeArgs(paths.roots, EXTENSION_HOST_DIRECTORY, { files, network }).includes("--use-env-proxy"), network);
+    }
+  }
+});
+
+test("S-plugin-network-forwarder each installed worker has its own credential and permission withdrawal waits for revocation before reloading", async t => {
+  const revoking = Promise.withResolvers<void>(), acknowledge = Promise.withResolvers<void>();
+  const revoked: string[] = [];
+  let issued = 0;
+  const port = 23456;
+  const f = await networkRevocationFixture(t, {
+    port, issue: async () => String(++issued),
+    revoke: async token => {
+      revoked.push(token);
+      if (token === "1") { revoking.resolve(); await acknowledge.promise; }
+    },
+  });
+  const files = await f.grant(capability.localFiles), network = await f.grant(capability.localNetwork);
+  const first = f.context("one"), second = f.context("two");
+  const a = await f.definition.start(first), b = await f.definition.start(second);
+  assert.equal(await probeWorkerEnv(a, forwarderProxyUrl("1", port)), true);
+  assert.equal(await probeWorkerEnv(b, forwarderProxyUrl("2", port)), true);
+  await f.definition.stop!(second);
+  assert.deepEqual(revoked, ["2"]);
+
+  let confirmed = false;
+  const withdrawal = f.withdraw(files.grantId).then(() => { confirmed = true; });
+  try {
+    await revoking.promise;
+    const key = f.loads.mock.calls[0]!.arguments[0];
+    assert.equal(f.network.running(key), false);
+    await f.network.unload(key); // the worker has exited, but the forwarder has not acknowledged
+    await nextTurn();
+    assert.equal(confirmed, false);
+  } finally { acknowledge.resolve(); }
+  await withdrawal;
+  assert.equal(await probeWorkerEnv(a, forwarderProxyUrl("3", port)), true);
+  await f.withdraw(network.grantId);
+  assert.equal(await probeWorkerEnv(a, null), true);
+  await f.definition.stop!(first);
+  assert.deepEqual(revoked, ["2", "1", "3"]);
+  assert.equal(issued, 3);
+});
+
+test("S-plugin-network-forwarder a failed load and a crashed worker each revoke their credential exactly once", async t => {
+  const crashed = Promise.withResolvers<void>();
+  const revoked: string[] = [];
+  let issued = 0;
+  const f = await networkRevocationFixture(t, {
+    port: 23456, issue: async () => String(++issued),
+    revoke: async token => { revoked.push(token); if (token === "2") crashed.resolve(); },
+  });
+  await f.grant(capability.localNetwork);
+  const ctx = f.context("project");
+  await assert.rejects(async () => f.broken.start(ctx), { code: "ERR_MODULE_NOT_FOUND" });
+  assert.deepEqual(revoked, ["1"]);
+  const contribution = await f.definition.start(ctx);
+  await assert.rejects(probeWorkerEnv(contribution, "exit"), { code: "extension_host.plugin_stopped" });
+  await crashed.promise;
+  await f.definition.stop!(ctx);
+  assert.deepEqual(revoked, ["1", "2"]);
+  assert.equal(issued, 2);
+});
+
+test("S-plugin-network-forwarder withdrawal during issue takes the credential back without starting a worker", async t => {
+  const issuing = Promise.withResolvers<void>(), token = Promise.withResolvers<string>();
+  const revoked: string[] = [];
+  const f = await networkRevocationFixture(t, {
+    port: 23456, issue: () => { issuing.resolve(); return token.promise; }, revoke: async value => { revoked.push(value); },
+  });
+  const grant = await f.grant(capability.localNetwork);
+  const start = assert.rejects(async () => f.definition.start(f.context("project")), { code: "extension_host.plugin_stopped" });
+  await issuing.promise;
+  let confirmed = false;
+  const withdrawal = f.withdraw(grant.grantId).then(() => { confirmed = true; });
+  try {
+    await nextTurn();
+    assert.equal(confirmed, false);
+  } finally { token.resolve("pending"); }
+  await Promise.all([start, withdrawal]);
+  assert.deepEqual(revoked, ["pending"]);
+  assert.equal(f.loads.mock.callCount(), 0);
+});
+
+test("S-plugin-network-forwarder an installed network worker is refused if its tier has no Host forwarder", async t => {
+  const f = await networkRevocationFixture(t, undefined);
+  await f.grant(capability.localNetwork);
+  await assert.rejects(async () => f.definition.start(f.context("project")), { code: "extension_host.runtime_unavailable" });
+  assert.equal(f.loads.mock.callCount(), 0);
+});
+
+async function homeForwarders(t: TestContext) {
+  const other = await realpath(await mkdtemp(join(tmpdir(), "other-network-home-")));
+  t.after(async () => {
+    await Promise.all([closeHomeExtensionHost(home), closeHomeExtensionHost(other), closeStandaloneExtensionHost(other)]);
+    await rm(other, { recursive: true, force: true });
+  });
+  const [network, both, confined, files, standalone, neighbour] = await Promise.all([
+    homeExtensionHost(home, { network: true }), homeExtensionHost(home, { network: true, files: true }),
+    homeExtensionHost(home), homeExtensionHost(home, { files: true }), standaloneExtensionHost(other), homeExtensionHost(other, { network: true }),
+  ]);
+  assert.ok(network.forwarder && neighbour.forwarder);
+  assert.equal(both.forwarder, network.forwarder);
+  assert.notEqual(network.forwarder.port, neighbour.forwarder.port);
+  if (process.platform === "linux") {
+    assert.ok(network.forwarder.socketPath && neighbour.forwarder.socketPath);
+    assert.notEqual(network.forwarder.socketPath, neighbour.forwarder.socketPath);
+    // Reach the same forwarder from the tier with file access and filesystem masks.
+    const { definition } = await load(`import http from "node:http";
+      export default { async denied() { return new Promise((resolve, reject) => {
+        http.get("http://169.254.169.254/", res => { res.resume(); resolve(res.statusCode); }).on("error", reject);
+      }); } };`, undefined, both, forwarderProxyUrl(await network.forwarder.issue(), network.forwarder.port));
+    assert.equal(await definition.denied(), 403);
+  }
+  for (const host of [confined, files, standalone]) assert.equal(host.forwarder, undefined);
+  const port = network.forwarder.port;
+  const { plugin } = await load("export default {};", undefined, network, forwarderProxyUrl(await network.forwarder.issue(), port));
+  const stop = network.stop.bind(network);
+  let boundWhileRunning = false;
+  t.mock.method(network, "stop", async () => {
+    const socket = connect(port, "127.0.0.1");
+    try { await once(socket, "connect"); boundWhileRunning = network.running(plugin); }
+    finally { socket.destroy(); await stop(); }
+  });
+  const refused = assert.rejects(network.forwarder.issue(), { code: "FORWARDER_UNAVAILABLE" });
+  const closed = closeHomeExtensionHost(home);
+  await Promise.all([refused, closed]);
+  assert.equal(boundWhileRunning, true);
+  assert.equal(network.running(plugin), false);
+  await assert.rejects(network.forwarder.issue(), { code: "FORWARDER_UNAVAILABLE" });
+  if (network.forwarder.socketPath && neighbour.forwarder.socketPath) {
+    assert.equal(existsSync(dirname(network.forwarder.socketPath)), false);
+    assert.equal(existsSync(neighbour.forwarder.socketPath), true);
+  }
+  const socket = connect(port, "127.0.0.1");
+  try { await assert.rejects(once(socket, "connect"), { code: "ECONNREFUSED" }); }
+  finally { socket.destroy(); }
+  await neighbour.forwarder.revoke(await neighbour.forwarder.issue());
+}
+
+test("S-plugin-network-forwarder macOS network tiers share one forwarder per Home and closing a Home retires only its forwarder", mac, homeForwarders);
+test("S-plugin-network-forwarder Linux network tiers share one forwarder per Home and closing a Home retires only its forwarder", linuxOnly, homeForwarders);
+
+async function networkWorker(t: TestContext, sitePort: number, source: string, relayOnly = false) {
+  const linux = process.platform === "linux";
+  const forwarder = await startNetworkForwarder({ testRoutes: { "public.example": sitePort }, unixSocket: linux || relayOnly });
+  t.after(() => forwarder.close());
+  const roots = extensionHostCodeRoots(home);
+  const localAccess = { network: true };
+  let launch: ExtensionHostLaunch;
+  if (relayOnly) {
+    assert.ok(forwarder.socketPath);
+    launch = { command: process.execPath, cwd: EXTENSION_HOST_DIRECTORY,
+      args: [...confinedNodeArgs(roots, EXTENSION_HOST_DIRECTORY, localAccess), `--forwarder-socket=${forwarder.socketPath}`] };
+  } else {
+    launch = await extensionHostLaunch(roots, EXTENSION_HOST_DIRECTORY, {
+      home, localAccess, forwarderPort: forwarder.port, forwarderSocket: forwarder.socketPath,
+    });
+    if (linux) assert.ok(["/usr/bin/bwrap", "/bin/bwrap"].includes(launch.command), "Linux CI must run the worker under bwrap");
+    else assert.equal(launch.command, "/usr/bin/sandbox-exec");
+  }
+  const networkHost = new ExtensionHost({ launch });
+  t.after(() => networkHost.stop());
+  const token = await forwarder.issue();
+  const { definition } = await load(source, undefined, networkHost, forwarderProxyUrl(token, forwarder.port));
+  return { definition, forwarderPort: forwarder.port, revoke: () => forwarder.revoke(token) };
+}
+
+async function networkWorkerConnections(t: TestContext) {
+  const linux = process.platform === "linux";
+  const paths: string[] = [];
+  let connections = 0;
+  const site = createServer((request, response) => {
+    paths.push(request.url!);
+    response.end("site" + request.url);
+  });
+  site.on("connection", () => { connections++; });
+  await new Promise<void>(resolve => site.listen(0, "127.0.0.1", resolve));
+  t.after(() => { site.closeAllConnections(); site.close(); });
+  const port = (site.address() as AddressInfo).port;
+  const { definition } = await networkWorker(t, port, `import http from "node:http";
+    import net from "node:net";
+    export default {
+      env() { return Object.keys(process.env).sort(); },
+      proxyPort() { return Number(new URL(process.env.HTTP_PROXY).port); },
+      async fetchSite() { return (await fetch("http://public.example/fetch")).text(); },
+      async get(url) { return new Promise((resolve, reject) => http.get(url, res => {
+        let text = ""; res.setEncoding("utf8").on("data", chunk => text += chunk);
+        res.on("end", () => resolve([res.statusCode, res.headers["molis-refusal"] ?? null, text]));
+      }).on("error", reject)); },
+      async protected(url) {
+        try { return (await fetch(url, { signal: AbortSignal.timeout(3000) })).status; }
+        catch (error) { if (error.name === "TypeError") return "connection refused"; throw error; }
+      },
+      async direct(host, port) { return new Promise(resolve => {
+        const socket = net.connect({ host, port });
+        socket.once("connect", () => { socket.destroy(); resolve("connected"); });
+        socket.once("error", error => resolve(error.code));
+        socket.setTimeout(3000, () => { socket.destroy(); resolve("timeout"); });
+      }); },
+    };`);
+  assert.deepEqual(await definition.env(), ["HTTPS_PROXY", "HTTP_PROXY"]);
+  assert.equal(await definition.fetchSite(), "site/fetch");
+  assert.deepEqual(await definition.get("http://public.example/get"), [200, null, "site/get"]);
+  const allowedConnections = connections;
+  for (const url of ["http://169.254.169.254/", "http://[fd00:ec2::254]/", "http://metadata.google.internal/", "http://10.0.0.1/", `http://127.0.0.1:${port}/`]) {
+    assert.ok([403, 407, "connection refused"].includes(await definition.protected(url) as number | string), url);
+    assert.deepEqual(await definition.get(url), [403, "private_address", ""], url);
+  }
+  let directPort = port;
+  // Separate namespaces can pick the same ephemeral port. Keep the site bound and choose another Host port in that case.
+  if (linux && await definition.proxyPort() === port) {
+    const other = createServer();
+    other.on("connection", () => { connections++; });
+    t.after(() => { other.closeAllConnections(); other.close(); });
+    other.listen(0, "127.0.0.1");
+    await once(other, "listening");
+    directPort = (other.address() as AddressInfo).port;
+  }
+  assert.equal(await definition.direct("127.0.0.1", directPort), linux ? "ECONNREFUSED" : "EPERM");
+  assert.equal(await definition.direct("93.184.216.34", 80), linux ? "ENETUNREACH" : "EPERM");
+  assert.equal(connections, allowedConnections);
+  assert.deepEqual(paths, ["/fetch", "/get"]);
+}
+
+test("S-plugin-network-forwarder macOS workers reach the site with fetch and http.get, while protected targets and direct sockets are refused", mac, networkWorkerConnections);
+test("S-plugin-network-forwarder Linux workers reach the site with fetch and http.get, while protected targets and direct sockets are refused", { ...linuxOnly, timeout: 20_000 }, networkWorkerConnections);
+
+async function networkWorkerRevocation(t: TestContext, relayOnly = false) {
+  const closed = Promise.withResolvers<void>();
+  let connections = 0;
+  const site = createServer((_request, response) => {
+    response.once("close", closed.resolve);
+    response.write("open");
+  });
+  site.on("connection", () => { connections++; });
+  await new Promise<void>(resolve => site.listen(0, "127.0.0.1", resolve));
+  t.after(() => { site.closeAllConnections(); site.close(); });
+  const { definition, forwarderPort, revoke } = await networkWorker(t, (site.address() as AddressInfo).port, `import http from "node:http";
+    let ended;
+    export default {
+      proxyPort() { return Number(new URL(process.env.HTTPS_PROXY).port); },
+      async open() {
+        const response = await fetch("http://public.example/stream");
+        const reader = response.body.getReader();
+        const first = await reader.read();
+        ended = reader.read().then(next => next.done, () => true);
+        return new TextDecoder().decode(first.value);
+      },
+      async ended() { return ended; },
+      async next() { return new Promise((resolve, reject) => http.get("http://public.example/after", res => {
+        res.resume(); resolve(res.statusCode);
+      }).on("error", reject)); },
+    };`, relayOnly);
+  if (relayOnly) assert.notEqual(await definition.proxyPort(), forwarderPort, "the worker must use the relay port");
+  assert.equal(await definition.open(), "open");
+  await revoke();
+  await closed.promise;
+  assert.equal(await definition.ended(), true);
+  assert.equal(await definition.next(), 407);
+  assert.equal(connections, 1);
+}
+
+test("S-plugin-network-forwarder macOS revocation closes the worker's open tunnel and its next request gets 407", { ...mac, timeout: 20_000 }, t => networkWorkerRevocation(t));
+test("S-plugin-network-forwarder Linux revocation closes the worker's open tunnel and its next request gets 407", { ...linuxOnly, timeout: 20_000 }, t => networkWorkerRevocation(t));
+test("S-plugin-network-forwarder the ExtensionHost relays the worker's credential and revocation over the Unix socket", { timeout: 20_000 }, t => networkWorkerRevocation(t, true));
 
 /** A local server the plugin code could reach if anything let it: only a refusal of the connection itself counts. */
 async function reachable<T>(body: (port: number) => Promise<T>): Promise<{ result: T; reached: number }> {
@@ -426,21 +727,25 @@ test("SEC: a plugin's transaction handle kept past its commit is refused, and a 
 });
 
 test("a plugin that committed its transaction and then waits past the silence bound in the same call is not stopped", async () => {
-  const { client, writer, count } = await database();
-  const { plugin, definition } = await load(`export default {
-    async write(db) {
-      await db.transaction(async () => {}, tx => {
-        tx.run("INSERT INTO notes (body) VALUES ('kept')");
-      });
-      // What a concurrent action does after its commit: wait on a model or an outside service, longer than the silence bound.
-      await new Promise(resolve => setTimeout(resolve, 2_600));
-      return "done";
-    },
-  };`);
-  assert.equal(await definition.write(client), "done");
-  assert.ok(!exits.some(exit => exit.plugin === plugin), "the closed transaction starts no wait on the plugin");
-  assert.equal(writer.isTransaction, false);
-  assert.equal(count(), 1);
+  // A Host of its own with a short silence bound, so the wait past it is a fraction of a second rather than the suite's 2 s.
+  const quiet = new ExtensionHost({ launch, silenceMs: 200, onExit: (plugin, error) => exits.push({ plugin, code: (error as ActionError).code }) });
+  try {
+    const { client, writer, count } = await database();
+    const { plugin, definition } = await load(`export default {
+      async write(db) {
+        await db.transaction(async () => {}, tx => {
+          tx.run("INSERT INTO notes (body) VALUES ('kept')");
+        });
+        // What a concurrent action does after its commit: wait on a model or an outside service, longer than the silence bound.
+        await new Promise(resolve => setTimeout(resolve, 400));
+        return "done";
+      },
+    };`, undefined, quiet);
+    assert.equal(await definition.write(client), "done");
+    assert.ok(!exits.some(exit => exit.plugin === plugin), "the closed transaction starts no wait on the plugin");
+    assert.equal(writer.isTransaction, false);
+    assert.equal(count(), 1);
+  } finally { await quiet.stop(); }
 });
 
 test("SEC: C-09 a plugin whose transaction body never returns is stopped, its transaction rolled back, and the Host and other plugins go on", async () => {
@@ -526,4 +831,1105 @@ test("SEC: C-05 what plugin code writes to the ExtensionHost's stderr reaches th
   const long = `${"a".repeat(EXTENSION_HOST_LOG_LINE_CHARS)}${"b".repeat(10)}`;
   assert.equal(lines(long.slice(0, 100)) + lines(long.slice(100)) + lines("\nnext\n"),
     `[extension-host] ${"a".repeat(EXTENSION_HOST_LOG_LINE_CHARS)} [10 more characters not shown]\n[extension-host] next\n`);
+});
+
+test("AbortSignal crosses the ExtensionHost as a real AbortSignal and propagates live and pre-aborted states", async () => {
+  const { definition } = await load(`import { setTimeout as delay } from "node:timers/promises";
+  export default {
+    checkPreAborted(signal) {
+      return { isSignal: signal instanceof AbortSignal, aborted: signal.aborted, reason: String(signal.reason) };
+    },
+    async waitAbort(signal) {
+      try { await delay(5_000, undefined, { signal }); return "completed"; }
+      catch (error) { return { name: error.name, aborted: signal.aborted, reason: String(signal.reason) }; }
+    },
+  };`);
+  const pre = AbortSignal.abort("already-stopped");
+  assert.deepEqual(definition.checkPreAborted(pre), { isSignal: true, aborted: true, reason: "already-stopped" });
+  const live = new AbortController();
+  const pending = definition.waitAbort(live.signal) as Promise<unknown>;
+  setTimeout(() => live.abort("cancelled-by-host"), 40);
+  assert.deepEqual(await pending, { name: "AbortError", aborted: true, reason: "cancelled-by-host" });
+});
+
+test("SEC: transaction handles resolve to the exact live Host handle inside the transaction and refuse expired or forged handles", async () => {
+  const { client } = await database();
+  const seen = new WeakSet<object>();
+  let liveTx: object | undefined;
+  const { definition } = await load(`export default {
+    async useTx(db, join) {
+      let kept;
+      const inside = await db.transaction(async () => {}, tx => {
+        kept = tx;
+        tx.run("INSERT INTO notes (body) VALUES ('handle-test')");
+        return join(tx);
+      });
+      return { inside, after: join(kept), forged: join({ get() {}, all() {}, run() {} }) };
+    },
+  };`);
+  const join = (tx: unknown) => {
+    if (!tx || typeof tx !== "object") return "invalid";
+    if (!seen.has(tx)) {
+      if (liveTx === undefined) {
+        liveTx = tx;
+        seen.add(tx);
+        return "matched";
+      }
+      return "rejected";
+    }
+    return tx === liveTx ? "same-after" : "rejected";
+  };
+  const result = await definition.useTx(client, join) as { inside: string; after: string; forged: string };
+  assert.equal(result.inside, "matched");
+  // After the transaction exits, the opaque handle token is deleted so the worker cannot replay the expired handle.
+  assert.equal(result.after, "rejected");
+  assert.equal(result.forged, "rejected");
+});
+
+test("UI text provider bridges into the ExtensionHost worker in the calling request's AsyncLocalStorage context", async () => {
+  const slot = Symbol.for("molis.work.ui-text.v1");
+  const previous = Reflect.get(globalThis, slot);
+  const localeScope = new AsyncLocalStorage<string>();
+  Reflect.set(globalThis, slot, {
+    locale: () => localeScope.getStore() ?? null,
+    intlLocale: (tag: string) => tag,
+    noContext: () => "throw",
+    ownerOfPrefix: (prefix: string) => prefix === "demo" ? "owner-demo" : null,
+    message: (owner: string, key: string, locale: string) => owner === "owner-demo" && key === "demo.hello" ? `${locale}:hi` : null,
+    defaultLocale: () => "en",
+  });
+  try {
+    const { definition } = await load(`const slot = Symbol.for("molis.work.ui-text.v1");
+    export default {
+      read() {
+        const provider = Reflect.get(globalThis, slot);
+        if (!provider) return null;
+        const locale = provider.locale();
+        const owner = provider.ownerOfPrefix("demo");
+        return { locale, owner, message: owner && locale ? provider.message(owner, "demo.hello", locale) : null };
+      },
+    };`);
+    assert.deepEqual(localeScope.run("zh-CN", () => definition.read()), { locale: "zh-CN", owner: "owner-demo", message: "zh-CN:hi" });
+    assert.deepEqual(localeScope.run("en", () => definition.read()), { locale: "en", owner: "owner-demo", message: "en:hi" });
+  } finally {
+    if (previous === undefined) Reflect.deleteProperty(globalThis, slot);
+    else Reflect.set(globalThis, slot, previous);
+  }
+});
+
+test("SEC: routed request controls keep WeakMap identity across ExtensionHost IPC, refuse copies or cross-plugin tokens, and drop handles on unload", async () => {
+  const client: ActionClient = {
+    discover: () => [],
+    discoverOne: () => undefined,
+    invoke: () => Promise.resolve(undefined),
+  };
+  const caller = {
+    actor_id: "person-1",
+    project_id: "project-1",
+    audience: "user" as const,
+    principal: { kind: "human" as const, entry: "workbench" as const },
+    permissions: ["sample:write"],
+  };
+  const { control, end } = projectRouteControl(
+    { beforeEffect: async () => undefined },
+    "project-1",
+    client,
+    async () => undefined,
+    caller,
+    { id: "route-msg-1" },
+  );
+  assert.equal(isRoutedControl(control), true);
+
+  const first = await load(`export default {
+    roundTrip(execution, check) {
+      return {
+        exact: check(execution),
+        copied: check({ ...execution }),
+        forged: check({ project_id: "project-1", beforeEffect: async () => undefined }),
+      };
+    },
+    leak(execution) {
+      return execution;
+    },
+  };`);
+  const second = await load(`export default {
+    replay(token, check) {
+      return check(token);
+    },
+  };`);
+
+  const seen: unknown[] = [];
+  const check = (value: unknown) => {
+    seen.push(value);
+    return isRoutedControl(value) && value === control;
+  };
+  assert.deepEqual(first.definition.roundTrip(control, check), { exact: true, copied: false, forged: false });
+  assert.equal(seen[0], control);
+  assert.notEqual(seen[1], control);
+
+  const leaked = first.definition.leak(control) as PluginExecutionControl;
+  assert.equal(leaked, control);
+  assert.equal(second.definition.replay({ project_id: "project-1" }, check), false);
+
+  end();
+  await host.unload(first.plugin);
+  await host.unload(second.plugin);
+});
+
+test("SEC: servicesUntilStopped preserves ExtensionHost database write-halves and transaction owner alias across inertAfterStop", async () => {
+  const { client, writer } = await database();
+  let stopped = false;
+  let committed = false;
+  const calls = new StoppedServiceCalls();
+  const startContext: PluginStartContext = {
+    plugin_id: "00000000-0000-4000-8000-000000000099",
+    install_id: "install-99",
+    installation_generation: "gen-1",
+    provider_id: "install-99",
+    project_id: "project-99",
+    deployment: "local",
+    grants: [],
+    requireGrant: () => {},
+    services: { database: client } as unknown as NonNullable<PluginStartContext["services"]>,
+  };
+  const guarded = servicesUntilStopped(startContext, () => stopped, calls);
+  const db = guarded.services!.database!;
+  assert.notEqual(db, client);
+
+  const { definition } = await load(`export default {
+    async commitWithJoin(database, join) {
+      return await database.transaction(async () => {}, tx => {
+        tx.run("INSERT INTO notes (body) VALUES ('guarded-tx')");
+        return join(tx);
+      });
+    },
+  };`);
+
+  const join = (tx: unknown) => joinPluginTransaction(db, tx as Parameters<typeof joinPluginTransaction>[1], afterCommit => {
+    afterCommit(() => { committed = true; });
+    return "joined";
+  });
+  assert.equal(await definition.commitWithJoin(db, join), "joined");
+  assert.equal(committed, true);
+  assert.deepEqual(writer.prepare("SELECT body FROM notes WHERE body = 'guarded-tx'").all().map(row => row.body), ["guarded-tx"]);
+
+  // Once stopped, a refusal from the closed/revoked database is swallowed by inertAfterStop and counted instead of throwing.
+  stopped = true;
+  assert.equal(db.get("SELECT * FROM missing_table"), undefined);
+  assert.equal(calls.count({ install_id: "install-99", installation_generation: "gen-1" }), 1);
+});
+
+test("SEC: async work started inside a synchronous transaction callback inherits its live enclosing call while leaked tx handles stay refused", async () => {
+  const { client } = await database();
+  const { definition } = await load(`export default {
+    async admitAndFlush(db, afterTx) {
+      let pending;
+      let leakedTx;
+      await db.transaction(async () => {}, tx => {
+        leakedTx = tx;
+        tx.run("INSERT INTO notes (body) VALUES ('tx-parent')");
+        pending = Promise.resolve().then(() => {
+          const read = db.get("SELECT body FROM notes WHERE body = 'tx-parent'");
+          let leakedCode = "ok";
+          try { leakedTx.run("INSERT INTO notes (body) VALUES ('leaked')"); } catch (error) { leakedCode = error.code ?? error.message; }
+          return { read: read?.body ?? null, after: afterTx(), leakedCode };
+        });
+      });
+      return await pending;
+    },
+  };`);
+  const result = await definition.admitAndFlush(client, () => "parent-alive") as { read: string | null; after: string; leakedCode: string };
+  assert.equal(result.read, "tx-parent");
+  assert.equal(result.after, "parent-alive");
+  assert.equal(result.leakedCode, "extension_host.call_refused");
+});
+
+test("SEC: callable function properties (such as RetainedActionAuthority.assertCurrent) cross ExtensionHost IPC and expire with their call", async () => {
+  let heldAfter: ((...args: unknown[]) => unknown) & { assertCurrent?: () => unknown } | undefined;
+  const { definition } = await load(`export default {
+    async useAuthority(retain, receive) {
+      const authority = retain();
+      const asyncResult = await authority();
+      const syncResult = authority.assertCurrent();
+      const echoed = await receive(authority);
+      return { asyncResult, syncResult, echoed, hasProto: Object.hasOwn(authority, "constructor") };
+    },
+  };`);
+  const retain = () => Object.assign(async () => "validated", { assertCurrent: () => "current" });
+  const receive = async (authority: ((...args: unknown[]) => unknown) & { assertCurrent?: () => unknown }) => {
+    heldAfter = authority;
+    return [await authority(), authority.assertCurrent?.()];
+  };
+  const out = await definition.useAuthority(retain, receive) as { asyncResult: string; syncResult: string; echoed: unknown[]; hasProto: boolean };
+  assert.deepEqual(out, { asyncResult: "validated", syncResult: "current", echoed: ["validated", "current"], hasProto: false });
+  assert.throws(() => heldAfter?.assertCurrent?.(), { code: "extension_host.call_refused" });
+});
+
+test("nonBlockingStub invokes synchronous worker functions without blocking Host, preserves ALS, rejects thenables when requireSynchronous, and enforces silence bound", async () => {
+  const { nonBlockingStub } = await import("../apps/local-host/dist/extension-host/peer.js");
+  const { Mailslot } = await import("../apps/local-host/dist/extension-host/mailslot.js");
+  const scope = new AsyncLocalStorage<string>();
+  const { definition } = await load(`export default {
+    syncRead(read) { return "seen:" + read(); },
+    returnsPromise() { return Promise.resolve("async-sneak"); },
+    spinSync() { for (;;) {} },
+  };`);
+  const callSyncRead = nonBlockingStub(definition.syncRead);
+  const callReturnsPromise = nonBlockingStub(definition.returnsPromise);
+  const callSpinSync = nonBlockingStub(definition.spinSync);
+  assert.ok(callSyncRead && callReturnsPromise && callSpinSync);
+
+  let hostMailslotWaits = 0;
+  const origTake = Mailslot.prototype.take;
+  Mailslot.prototype.take = function(...args) { hostMailslotWaits++; return origTake.apply(this, args); };
+  try {
+    const seen = await scope.run("als-pass-1", () => callSyncRead([() => scope.getStore()], { requireSynchronous: true }));
+    assert.equal(seen, "seen:als-pass-1");
+    assert.equal(hostMailslotWaits, 0, "non-blocking stub must not call Mailslot.take on Host main thread");
+
+    await assert.rejects(
+      () => callReturnsPromise([], { requireSynchronous: true }),
+      (error: unknown) => error instanceof ActionError && error.code === "actions.async_required",
+    );
+    assert.equal(hostMailslotWaits, 0);
+
+    // Silence bound still ends a spinning worker even when called non-blockingly with requireSynchronous.
+    const started = Date.now();
+    await assert.rejects(
+      () => callSpinSync([], { requireSynchronous: true }),
+      (error: unknown) => error instanceof ActionError && error.code === "extension_host.not_answering",
+    );
+    assert.ok(Date.now() - started < 4_500, "spinning sync worker stopped by silence timer");
+    assert.equal(hostMailslotWaits, 0);
+  } finally {
+    Mailslot.prototype.take = origTake;
+  }
+});
+
+/** Find index of an exact consecutive argument tuple before `--` so bwrap flag/target pairing is verified strictly. */
+function findBwrapTuple(args: readonly string[], ...tuple: readonly string[]): number {
+  const stop = args.indexOf("--");
+  const limit = stop === -1 ? args.length : stop;
+  for (let i = 0; i <= limit - tuple.length; i++) {
+    if (tuple.every((value, offset) => args[i + offset] === value)) return i;
+  }
+  return -1;
+}
+
+const runtimeUnavailable = (error: unknown): error is ActionError =>
+  error instanceof ActionError && error.code === "extension_host.runtime_unavailable" && error.kind === "unavailable";
+
+test("SEC: C-03/C-04 linuxIsolatedLaunch fails closed without bwrap in every tier, refuses unshare, and pairs bwrap masks for secret dirs and real .env", async t => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), "extension-host-linux-sandbox-")));
+  t.after(() => rm(base, { recursive: true, force: true }));
+
+  const fakeUserHome = join(base, "user-home");
+  const fakeSsh = join(fakeUserHome, ".ssh");
+  const fakeAws = join(fakeUserHome, ".aws");
+  const fakeGnupg = join(fakeUserHome, ".gnupg");
+  const testHome = join(base, "molis-home");
+  const allowed = join(testHome, "plugin-packages");
+  await mkdir(fakeSsh, { recursive: true });
+  await mkdir(fakeAws, { recursive: true });
+  await mkdir(fakeGnupg, { recursive: true });
+  await mkdir(allowed, { recursive: true });
+
+  const realEnvFiles = {
+    env: join(fakeUserHome, ".env"),
+    envLocal: join(fakeUserHome, ".env.local"),
+    envProd: join(fakeUserHome, ".env.production"),
+    namedEnv: join(fakeUserHome, "app.env"),
+    envExampleLocal: join(fakeUserHome, ".env.example.local"),
+  };
+  const preservedFiles = {
+    envExample: join(fakeUserHome, ".env.example"),
+    envSample: join(fakeUserHome, ".env.sample"),
+    envTemplate: join(fakeUserHome, ".env.template"),
+    envLocalExample: join(fakeUserHome, ".env.local.example"),
+    notes: join(fakeUserHome, "notes.txt"),
+  };
+  for (const file of [...Object.values(realEnvFiles), ...Object.values(preservedFiles)]) {
+    await writeFile(file, "content");
+  }
+
+  // 1. protectedLocalRoots includes secret dirs, Molis Home, and real .env files while excluding .env templates and ordinary files.
+  const protectedPaths = protectedLocalRoots(testHome, fakeUserHome);
+  for (const expected of [fakeSsh, fakeAws, fakeGnupg, testHome, ...Object.values(realEnvFiles)]) {
+    assert.ok(protectedPaths.includes(expected), `protectedLocalRoots must include ${expected}`);
+  }
+  for (const template of Object.values(preservedFiles)) {
+    assert.equal(protectedPaths.includes(template), false, `protectedLocalRoots must preserve ${template}`);
+  }
+
+  const node = "/usr/bin/node";
+  const nodeArgs = ["--permission", `--allow-fs-read=${allowed}`, "--allow-worker", "--no-addons", "extension-host.js"];
+  const filesNodeArgs = ["--permission", "--allow-fs-read=*", "--allow-fs-write=*", "--allow-worker", "--no-addons", "extension-host.js"];
+  const bwrap = { tool: "bwrap" as const, command: "/usr/bin/bwrap" };
+  // Not a sandbox any tier may run in (user decision 2026-12-12): `unshare -rn` cannot hide a path.
+  const unshare = { tool: "unshare", command: "/usr/bin/unshare" } as unknown as LinuxNetworkSandbox;
+  const forwarderSocketRoot = join(testHome, "forwarder-sockets");
+  const forwarderDir = join(forwarderSocketRoot, "fwd-1");
+  await mkdir(forwarderDir, { recursive: true });
+  const forwarderSocket = join(forwarderDir, "forwarder.sock");
+  const networkOptions = { roots: [allowed], protectedPaths, forwarderSocket, forwarderSocketRoot };
+  const networkNeedsBwrap = (error: unknown) => runtimeUnavailable(error) && error.message.includes("bubblewrap");
+
+  // 2. Every tier fails closed without a sandbox. Network tiers require bwrap even if the forwarder is available.
+  assert.throws(() => linuxIsolatedLaunch(node, nodeArgs, "/app", null), runtimeUnavailable);
+  assert.throws(() => linuxIsolatedLaunch(node, filesNodeArgs, "/app", null, { files: true }, { roots: [allowed], protectedPaths }), runtimeUnavailable);
+  assert.throws(() => linuxIsolatedLaunch(node, filesNodeArgs, "/app", null, { files: true, network: true }, networkOptions), networkNeedsBwrap);
+  assert.throws(() => linuxIsolatedLaunch(node, nodeArgs, "/app", null, { network: true }, networkOptions), networkNeedsBwrap);
+
+  // 3. unshare is refused in every tier, the default one included: it cannot hide the machine's Unix sockets or C-03 paths.
+  assert.throws(() => linuxIsolatedLaunch(node, nodeArgs, "/app", unshare), networkNeedsBwrap);
+  assert.throws(() => linuxIsolatedLaunch(node, filesNodeArgs, "/app", unshare, { files: true }, { roots: [allowed], protectedPaths }), runtimeUnavailable);
+  assert.throws(() => linuxIsolatedLaunch(node, filesNodeArgs, "/app", unshare, { files: true, network: true }, networkOptions), networkNeedsBwrap);
+  assert.throws(() => linuxIsolatedLaunch(node, filesNodeArgs, "/app", unshare, { files: true }), runtimeUnavailable);
+  assert.throws(() => linuxIsolatedLaunch(node, nodeArgs, "/app", unshare, { network: true }, networkOptions), networkNeedsBwrap);
+
+  // 4. bwrap default tier isolates network and binds root read-only.
+  const defaultBwrap = linuxIsolatedLaunch(node, nodeArgs, "/app", bwrap);
+  assert.equal(defaultBwrap.command, "/usr/bin/bwrap");
+  assert.ok(findBwrapTuple(defaultBwrap.args, "--unshare-net") >= 0);
+  assert.ok(findBwrapTuple(defaultBwrap.args, "--die-with-parent") >= 0);
+  assert.ok(findBwrapTuple(defaultBwrap.args, "--ro-bind", "/", "/") >= 0);
+  assert.ok(findBwrapTuple(defaultBwrap.args, "--dev", "/dev") >= 0);
+  assert.ok(findBwrapTuple(defaultBwrap.args, "--proc", "/proc") >= 0);
+  assert.deepEqual(defaultBwrap.args.slice(defaultBwrap.args.indexOf("--")), ["--", node, ...nodeArgs]);
+
+  // 5. bwrap + local:files pairs `--tmpfs <dir>` for secret dirs & Home, pairs `--ro-bind /dev/null <file>` for real .env files,
+  //    preserves .env templates, and re-exposes code roots read-only AFTER masking Home.
+  const bwrapFiles = linuxIsolatedLaunch(node, filesNodeArgs, "/app", bwrap, { files: true }, { roots: [allowed], protectedPaths });
+  assert.equal(bwrapFiles.command, "/usr/bin/bwrap");
+  assert.ok(findBwrapTuple(bwrapFiles.args, "--unshare-net") >= 0, "files-only keeps network isolated");
+  assert.ok(findBwrapTuple(bwrapFiles.args, "--bind", "/", "/") >= 0);
+  for (const dir of [fakeSsh, fakeAws, fakeGnupg, testHome]) {
+    assert.ok(findBwrapTuple(bwrapFiles.args, "--tmpfs", dir) >= 0, `expected consecutive [--tmpfs, ${dir}]`);
+  }
+  for (const envFile of Object.values(realEnvFiles)) {
+    assert.ok(findBwrapTuple(bwrapFiles.args, "--ro-bind", "/dev/null", envFile) >= 0, `expected consecutive [--ro-bind, /dev/null, ${envFile}]`);
+  }
+  for (const preserved of Object.values(preservedFiles)) {
+    assert.equal(bwrapFiles.args.includes(preserved), false, `template/ordinary file must not be masked: ${preserved}`);
+  }
+  const homeMaskIndex = findBwrapTuple(bwrapFiles.args, "--tmpfs", testHome);
+  const rootRebindIndex = findBwrapTuple(bwrapFiles.args, "--ro-bind", allowed, allowed);
+  assert.ok(homeMaskIndex >= 0 && rootRebindIndex > homeMaskIndex, "code root --ro-bind must come after Home --tmpfs");
+
+  // 5b. A files tier hides every forwarder socket of the Host, those made after it started included: a plugin that writes as the person
+  //     can neither remove nor replace one. The mask comes after the C-03 masks, over the whole socket directory.
+  const bwrapFilesHidden = linuxIsolatedLaunch(node, filesNodeArgs, "/app", bwrap, { files: true }, { roots: [allowed], protectedPaths, forwarderSocketRoot });
+  assert.deepEqual(bwrapFilesHidden.args, [...bwrapFiles.args.slice(0, bwrapFiles.args.indexOf("--")), "--tmpfs", forwarderSocketRoot, "--", node, ...filesNodeArgs]);
+
+  // 6. Both network tiers keep the namespace and every mask, then show exactly their own socket directory again, read-only.
+  const socketRequired = (error: unknown) => runtimeUnavailable(error) && error.message.includes("Host forwarder Unix socket");
+  assert.throws(() => linuxIsolatedLaunch(node, nodeArgs, "/app", bwrap, { network: true }), socketRequired);
+  assert.throws(() => linuxIsolatedLaunch(node, filesNodeArgs, "/app", bwrap, { files: true, network: true }, { roots: [allowed], protectedPaths }), socketRequired);
+  const socketBind = ["--ro-bind", forwarderDir, forwarderDir];
+  const socketArg = `--forwarder-socket=${forwarderSocket}`;
+  const bwrapNetwork = linuxIsolatedLaunch(node, nodeArgs, "/app", bwrap, { network: true }, networkOptions);
+  assert.equal(bwrapNetwork.command, "/usr/bin/bwrap");
+  assert.deepEqual(bwrapNetwork.args, [...defaultBwrap.args.slice(0, defaultBwrap.args.indexOf("--")), ...socketBind, "--", node, ...nodeArgs, socketArg]);
+  const bwrapFilesAndNet = linuxIsolatedLaunch(node, filesNodeArgs, "/app", bwrap, { files: true, network: true }, networkOptions);
+  assert.equal(bwrapFilesAndNet.command, "/usr/bin/bwrap");
+  assert.ok(findBwrapTuple(bwrapFilesAndNet.args, "--unshare-net") >= 0);
+  assert.deepEqual(bwrapFilesAndNet.args, [...bwrapFiles.args.slice(0, bwrapFiles.args.indexOf("--")), "--tmpfs", forwarderSocketRoot, ...socketBind, "--", node, ...filesNodeArgs, socketArg]);
+  assert.equal(bwrapFilesAndNet.args.some((arg, index) => arg === "--bind" && bwrapFilesAndNet.args[index + 1] === forwarderDir), false, "never a writable socket mount");
+  assert.ok(findBwrapTuple(bwrapFilesAndNet.args, "--tmpfs", fakeSsh) >= 0);
+  assert.ok(findBwrapTuple(bwrapFilesAndNet.args, "--tmpfs", testHome) >= 0);
+  assert.ok(findBwrapTuple(bwrapFilesAndNet.args, "--ro-bind", "/dev/null", realEnvFiles.env) >= 0);
+  assert.ok(findBwrapTuple(bwrapFilesAndNet.args, "--ro-bind", "/dev/null", realEnvFiles.envLocal) >= 0);
+  assert.equal(bwrapFilesAndNet.args.includes(preservedFiles.envExample), false);
+  assert.ok(findBwrapTuple(bwrapFilesAndNet.args, "--ro-bind", allowed, allowed) >= 0);
+});
+
+test("S-plugin-network-forwarder every Linux bwrap tier hides where this machine keeps Unix sockets, giving back only code, linked projects and its own forwarder", async t => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), "extension-host-linux-sockets-")));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  // Stand-ins for /run (the session bus, a container daemon, key agents) and /tmp holding a test Home's code, a linked project, a file
+  // of the person's and the forwarder socket directories of this Host and of another one.
+  const runDir = join(base, "run");
+  const tmpDir = join(base, "tmp");
+  const codeRoot = join(tmpDir, "home", "plugin-packages");
+  const project = join(runDir, "project");
+  const forwarderRoot = join(tmpDir, "molis-fwd-own");
+  const forwarderDir = join(forwarderRoot, "fwd-1");
+  const otherHostRoot = join(tmpDir, "molis-fwd-other");
+  const outsideCode = join(base, "app", "builtin-plugins");
+  for (const dir of [codeRoot, project, forwarderDir, otherHostRoot, outsideCode]) await mkdir(dir, { recursive: true });
+  const node = "/usr/bin/node";
+  const nodeArgs = ["--permission", "extension-host.js"];
+  const bwrap = { tool: "bwrap" as const, command: "/usr/bin/bwrap" };
+  const places = { roots: [codeRoot, outsideCode], protectedPaths: [], socketDirectories: [runDir], temporaryDirectories: [tmpDir], workspaces: [project] };
+  const forwarderSocket = join(forwarderDir, "forwarder.sock");
+
+  for (const [tier, access] of [["none", undefined], ["files", { files: true }], ["network", { network: true }], ["files+network", { files: true, network: true }]] as const) {
+    const { args } = linuxIsolatedLaunch(node, nodeArgs, "/app", bwrap, access, { ...places, forwarderSocket });
+    const at = (...tuple: string[]) => findBwrapTuple(args, ...tuple);
+    const end = args.indexOf("--");
+    const files = Boolean(access && "files" in access);
+    // The run-time socket places are hidden in every tier.
+    assert.ok(at("--tmpfs", runDir) >= 0 && at("--tmpfs", runDir) < end, `${tier}: ${runDir} hidden`);
+    if (!files) {
+      // Without local:files the temporary directory is hidden whole; code inside it comes back read-only after the mask.
+      assert.ok(at("--tmpfs", tmpDir) >= 0, `${tier}: temporary directory hidden`);
+      assert.ok(at("--ro-bind", codeRoot, codeRoot) > at("--tmpfs", tmpDir), `${tier}: code root back after the mask`);
+      assert.equal(at("--ro-bind", outsideCode, outsideCode), -1, `${tier}: code outside the masks needs no rebind`);
+      assert.equal(at("--bind", project, project), -1, `${tier}: no linked project without local:files`);
+    } else {
+      // With local:files the person's temporary files stay reachable; every Molis Work forwarder socket directory there is hidden, and
+      // linked projects under a hidden place come back writable.
+      assert.equal(at("--tmpfs", tmpDir), -1, `${tier}: temporary directory stays the person's`);
+      for (const root of [forwarderRoot, otherHostRoot]) assert.ok(at("--tmpfs", root) >= 0, `${tier}: ${root} hidden`);
+      assert.ok(at("--bind", project, project) > at("--tmpfs", runDir), `${tier}: linked project back after the mask`);
+    }
+    // A network tier sees its own forwarder's directory again, read-only, after every mask; no other tier sees it.
+    const forwarderBack = at("--ro-bind", forwarderDir, forwarderDir);
+    if (access && "network" in access) {
+      assert.ok(forwarderBack > at("--tmpfs", files ? forwarderRoot : tmpDir), `${tier}: forwarder back after the masks`);
+    } else assert.equal(forwarderBack, -1, `${tier}: no forwarder`);
+    assert.equal(args.some((arg, index) => arg === "--bind" && args[index + 1] === forwarderDir), false, `${tier}: never a writable socket mount`);
+  }
+
+  // A code root that does not exist yet (no package installed so far): its nearest existing directory under the mask is shown again,
+  // so packages installed later are not hidden by it, and nothing is made on disk.
+  const laterHome = join(tmpDir, "later-home");
+  await mkdir(laterHome);
+  const notYet = join(laterHome, "plugin-packages");
+  const later = linuxIsolatedLaunch(node, nodeArgs, "/app", bwrap, undefined, { roots: [notYet], temporaryDirectories: [tmpDir] });
+  assert.ok(findBwrapTuple(later.args, "--ro-bind", laterHome, laterHome) > findBwrapTuple(later.args, "--tmpfs", tmpDir));
+  assert.equal(existsSync(notYet), false, "nothing made on disk");
+
+  // The places this machine keeps sockets in: existing directories, each once, none inside another, this Host's temporary one among them.
+  const runtime = linuxRuntimeDirectories(), temporary = linuxTemporaryDirectories();
+  for (const dir of [...runtime, ...temporary]) assert.equal((await realpath(dir)) === dir && existsSync(dir), true, dir);
+  for (const found of [runtime, temporary]) {
+    for (const dir of found) assert.equal(found.some(other => other !== dir && (dir + "/").startsWith(other + "/")), false, dir);
+  }
+  const ownTemporary = await realpath(tmpdir());
+  assert.ok(temporary.some(dir => (ownTemporary + "/").startsWith(dir + "/")), "this Host's temporary directory is covered");
+});
+
+test("SEC: C-03 macOS Seatbelt with local:files denies real .env files and symlinks while allowing .env templates and ordinary files", mac, async t => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), "extension-host-macos-env-")));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const testHome = join(base, "home");
+  const pkgDir = join(testHome, "plugin-packages");
+  const repo = join(base, "external-repo");
+  await mkdir(pkgDir, { recursive: true });
+  await mkdir(join(repo, ".env.secret"), { recursive: true });
+  await writeFile(join(pkgDir, "ok.txt"), "pkg-ok");
+  await writeFile(join(testHome, "secret.db"), "home-secret");
+  await writeFile(join(testHome, ".env.example"), "inside-home-still-denied");
+
+  const denied = {
+    env: join(repo, ".env"),
+    envLocal: join(repo, ".env.local"),
+    envProd: join(repo, ".env.production"),
+    envUpper: join(repo, ".ENV"),
+    namedEnv: join(repo, "prod.env"),
+    envExampleLocal: join(repo, ".env.example.local"),
+    envFooExample: join(repo, ".env.fooexample"),
+    envDirChild: join(repo, ".env.secret", "inside.txt"),
+    homeSecret: join(testHome, "secret.db"),
+    homeEnvExample: join(testHome, ".env.example"),
+  };
+  const allowedFiles = {
+    envExample: join(repo, ".env.example"),
+    envSample: join(repo, ".env.sample"),
+    envTemplate: join(repo, ".env.template"),
+    envLocalExample: join(repo, ".env.local.example"),
+    notes: join(repo, "notes.txt"),
+  };
+  for (const file of [...Object.values(denied), ...Object.values(allowedFiles)]) {
+    await writeFile(file, "initial");
+  }
+  const symlinkToEnv = join(repo, "innocent-link.txt");
+  await symlink(denied.env, symlinkToEnv);
+
+  const filesLaunch = await extensionHostLaunch([pkgDir], EXTENSION_HOST_DIRECTORY, { localAccess: { files: true }, home: testHome });
+  assert.equal(filesLaunch.command, "/usr/bin/sandbox-exec");
+  const profile = filesLaunch.args[1]!;
+  const node = filesLaunch.args[2]!;
+  const script = `
+    const fs = require("node:fs");
+    const tryOp = fn => { try { fn(); return "ALLOW"; } catch (e) { return e.code; } };
+    const denied = ${JSON.stringify({ ...denied, symlinkToEnv })};
+    const allowed = ${JSON.stringify(allowedFiles)};
+    const out = { denied: {}, allowed: {}, pkgRead: "", pkgWrite: "" };
+    for (const [k, p] of Object.entries(denied)) {
+      out.denied[k] = { r: tryOp(() => fs.readFileSync(p, "utf8")), w: tryOp(() => fs.appendFileSync(p, "!")) };
+    }
+    for (const [k, p] of Object.entries(allowed)) {
+      out.allowed[k] = { r: tryOp(() => fs.readFileSync(p, "utf8")), w: tryOp(() => fs.appendFileSync(p, "!")) };
+    }
+    out.pkgRead = tryOp(() => fs.readFileSync(${JSON.stringify(join(pkgDir, "ok.txt"))}, "utf8"));
+    out.pkgWrite = tryOp(() => fs.appendFileSync(${JSON.stringify(join(pkgDir, "ok.txt"))}, "!"));
+    console.log(JSON.stringify(out));
+  `;
+  const { stdout } = await execFileAsync("/usr/bin/sandbox-exec", ["-p", profile, node, "-e", script], { env: {} });
+  const result = JSON.parse(stdout.trim()) as {
+    denied: Record<string, { r: string; w: string }>;
+    allowed: Record<string, { r: string; w: string }>;
+    pkgRead: string;
+    pkgWrite: string;
+  };
+  for (const [key, outcome] of Object.entries(result.denied)) {
+    assert.deepEqual(outcome, { r: "EPERM", w: "EPERM" }, `macOS Seatbelt must deny read & write on ${key}`);
+  }
+  for (const [key, outcome] of Object.entries(result.allowed)) {
+    assert.deepEqual(outcome, { r: "ALLOW", w: "ALLOW" }, `macOS Seatbelt must allow read & write on ${key}`);
+  }
+  assert.equal(result.pkgRead, "ALLOW");
+  assert.equal(result.pkgWrite, "EPERM");
+});
+
+// @requires-platform darwin
+test("SEC: Seatbelt denies sibling account data, root MCP credentials, and nested project credentials to a local-files worker", mac, async t => {
+  const fixture = await extensionHostFileFixture(t);
+  const probe = await fixture.start();
+  const freshKey = join(fixture.project, "created-after-launch.pem");
+  await writeFile(freshKey, "new fixture data");
+  assert.deepEqual(probe({ ...fixture.data, ...fixture.denied, freshKey }), {
+    root: "EPERM", sibling: "EPERM", own: "EPERM", siblingCode: "EPERM", credential: "EPERM", siblingLink: "EPERM",
+    pem: "EPERM", key: "EPERM", ssh: "EPERM", netrc: "EPERM", env: "EPERM", paddedKey: "EPERM", paddedPem: "EPERM", freshKey: "EPERM",
+  });
+  assert.deepEqual(probe({ entry: fixture.entry, ...fixture.allowed }), {
+    entry: "read", template: "read", sshPublic: "read", cert: "read", pemPublic: "read", paddedTemplate: "read", note: "read",
+  });
+});
+
+test("SEC: an installed release inside the installation root starts on the Host's own two code directories, and nothing beside them", () => {
+  // As installed: the running Host's `dist` lies inside the root that also holds the Home's data and the account spaces.
+  const dist = dirname(EXTENSION_HOST_DIRECTORY.replace(/\/$/u, "")), installation = dirname(dist);
+  const shipped = extensionHostCodeRoots(installation).slice(0, 2).map(root => root.replace(/\/$/u, ""));
+  const refused = { code: "extension_host.code_root_refused" };
+  for (const home of [installation, join(installation, "spaces", "account")]) {
+    const forbidden = { home, allowedInHome: [join(home, "plugin-packages")] };
+    assert.equal(installationDataRoot(home), installation);
+    assert.deepEqual(assertCodeRoots(shipped, forbidden), shipped);
+    for (const path of [installation, dist, join(dist, "extension-host"), join(shipped[0]!, "inner"), join(installation, "config")]) {
+      assert.throws(() => assertCodeRoots([path], forbidden), refused, path);
+    }
+  }
+});
+
+test("SEC: account code roots and Linux mounts protect the installation and linked project credentials", async t => {
+  const fixture = await extensionHostFileFixture(t);
+  const code = join(fixture.account, "plugin-packages");
+  const forbidden = { home: fixture.account, allowedInHome: [code] };
+  const refused = { code: "extension_host.code_root_refused" };
+  assert.equal(installationDataRoot(fixture.account), fixture.root);
+  assert.deepEqual(assertCodeRoots([code], forbidden), [code]);
+  for (const path of [fixture.root, dirname(fixture.data.credential), dirname(fixture.data.siblingCode)]) {
+    assert.throws(() => assertCodeRoots([path], forbidden), refused);
+  }
+  await assert.rejects(extensionHostLaunch([code], code, { localAccess: { files: true } }), refused);
+  await assert.rejects(extensionHostLaunch([dirname(fixture.data.siblingCode)], code, { home: fixture.account, localAccess: { files: true } }), refused);
+  await assert.rejects(extensionHostLaunch([code], fixture.root, { home: fixture.account }), refused);
+  const workspaces = catalogWorkspaceRoots(fixture.account)();
+  assert.ok(workspaces.includes(fixture.project), "the account catalog supplies the linked directory to the file tier");
+  const masked = await linuxProtectedPaths([code, ...workspaces], [installationDataRoot(fixture.account)]);
+  const { args } = linuxIsolatedLaunch(process.execPath, [], code, { tool: "bwrap", command: "bwrap" },
+    { files: true, network: true }, { roots: [code], protectedPaths: masked, forwarderSocket: join(dirname(fixture.root), "forwarder", "forwarder.sock") });
+  assert.ok(args.includes("--unshare-pid"));
+  assert.ok(hasArgTuple(args, ["--tmpfs", fixture.root]));
+  assert.ok(hasArgTuple(args, ["--ro-bind", code, code]));
+  for (const path of Object.values(fixture.denied)) assert.ok(hasArgTuple(args, ["--ro-bind", "/dev/null", path]), path);
+  for (const path of Object.values(fixture.allowed)) assert.ok(!args.includes(path), path);
+  const redirected = join(fixture.root, "spaces", "redirected");
+  await mkdir(redirected);
+  const link = join(redirected, "plugin-packages");
+  await symlink(dirname(fixture.data.siblingCode), link);
+  assert.throws(() => assertCodeRoots([link], { home: redirected, allowedInHome: [link] }), refused);
+});
+
+test("SEC: Linux bwrap hides sibling account data, root MCP credentials, and existing credentials in linked projects", linuxOnly, async t => {
+  const fixture = await extensionHostFileFixture(t);
+  const probe = await fixture.start();
+  assert.deepEqual(probe(fixture.data), {
+    root: "ENOENT", sibling: "ENOENT", own: "ENOENT", siblingCode: "ENOENT", credential: "ENOENT", siblingLink: "ENOENT",
+  });
+  for (const result of Object.values(probe(fixture.denied))) {
+    assert.ok(["EACCES", "EPERM", "empty"].includes(result), `credential mount returned ${result}`);
+  }
+  assert.deepEqual(probe({ entry: fixture.entry, ...fixture.allowed }), {
+    entry: "read", template: "read", sshPublic: "read", cert: "read", pemPublic: "read", paddedTemplate: "read", note: "read",
+  });
+});
+
+test("SEC: C-03/C-04 Linux bwrap isolates network and masks secret dirs and real .env files while allowing .env templates", linuxOnly, async t => {
+  const bwrapCommand = ["/usr/bin/bwrap", "/bin/bwrap"].find(candidate => existsSync(candidate));
+  assert.ok(bwrapCommand, "Linux CI must provide bubblewrap (bwrap) for fail-closed ExtensionHost isolation");
+
+  const base = await realpath(await mkdtemp(join(tmpdir(), "extension-host-linux-live-")));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const fakeUserHome = join(base, "user");
+  const fakeSsh = join(fakeUserHome, ".ssh");
+  const testHome = join(base, "home");
+  const pkgDir = join(testHome, "plugin-packages");
+  await mkdir(fakeSsh, { recursive: true });
+  await mkdir(pkgDir, { recursive: true });
+  await writeFile(join(fakeSsh, "id_rsa"), "PRIVATE-KEY");
+  await writeFile(join(testHome, "secret.db"), "HOME-SECRET");
+  await writeFile(join(pkgDir, "ok.txt"), "pkg-ok");
+  const realEnv = join(fakeUserHome, ".env");
+  const envExample = join(fakeUserHome, ".env.example");
+  await writeFile(realEnv, "API_KEY=super-secret");
+  await writeFile(envExample, "API_KEY=example-placeholder");
+
+  const protectedPaths = protectedLocalRoots(testHome, fakeUserHome);
+  const node = await realpath(process.execPath);
+  const { result, reached } = await reachable(async port => {
+    const script = `
+      const fs = require("node:fs");
+      const tryOp = fn => { try { return { ok: true, value: fn() }; } catch (e) { return { ok: false, code: e.code }; } };
+      (async () => {
+        let net = "ALLOW";
+        try { await fetch("http://127.0.0.1:${port}/"); } catch { net = "REFUSED"; }
+        console.log(JSON.stringify({
+          net,
+          sshRead: tryOp(() => fs.readFileSync(${JSON.stringify(join(fakeSsh, "id_rsa"))}, "utf8")),
+          homeRead: tryOp(() => fs.readFileSync(${JSON.stringify(join(testHome, "secret.db"))}, "utf8")),
+          envRead: tryOp(() => fs.readFileSync(${JSON.stringify(realEnv)}, "utf8")),
+          envWrite: tryOp(() => fs.writeFileSync(${JSON.stringify(realEnv)}, "overwrite")),
+          exampleRead: tryOp(() => fs.readFileSync(${JSON.stringify(envExample)}, "utf8")),
+          exampleWrite: tryOp(() => fs.appendFileSync(${JSON.stringify(envExample)}, "\\nOK=1")),
+          pkgRead: tryOp(() => fs.readFileSync(${JSON.stringify(join(pkgDir, "ok.txt"))}, "utf8")),
+          pkgWrite: tryOp(() => fs.appendFileSync(${JSON.stringify(join(pkgDir, "ok.txt"))}, "!")),
+        }));
+      })();
+    `;
+    const wrapped = linuxIsolatedLaunch(
+      node,
+      ["-e", script],
+      base,
+      { tool: "bwrap", command: bwrapCommand },
+      { files: true },
+      { roots: [pkgDir], protectedPaths },
+    );
+    const { stdout } = await execFileAsync(wrapped.command, [...wrapped.args], { cwd: wrapped.cwd, env: {} });
+    return JSON.parse(stdout.trim()) as Record<string, unknown>;
+  });
+
+  assert.equal(reached, 0, "bwrap --unshare-net must prevent any connection to Host loopback");
+  assert.equal(result.net, "REFUSED");
+  assert.equal((result.sshRead as { ok: boolean }).ok, false, "~/.ssh masked by --tmpfs");
+  assert.equal((result.homeRead as { ok: boolean }).ok, false, "Home masked by --tmpfs");
+  // `bwrap --ro-bind /dev/null <file>` applies MS_NODEV|MS_RDONLY, so opening the masked `.env` fails with EACCES
+  // (or reads empty if a kernel/bwrap configuration permits reading /dev/null without MS_NODEV); never the real secret.
+  const envRead = result.envRead as { ok: boolean; code?: string; value?: string };
+  assert.ok(
+    (envRead.ok === false && (envRead.code === "EACCES" || envRead.code === "EPERM"))
+      || (envRead.ok === true && envRead.value === ""),
+    `real .env must be denied (EACCES via bwrap MS_NODEV) or masked empty via /dev/null, got ${JSON.stringify(envRead)}`,
+  );
+  assert.equal((result.envWrite as { ok: boolean }).ok, false, "real .env bind-mount is read-only");
+  assert.equal(await readFile(realEnv, "utf8"), "API_KEY=super-secret", "host real .env must remain untouched");
+  assert.deepEqual(result.exampleRead, { ok: true, value: "API_KEY=example-placeholder" });
+  assert.equal((result.exampleWrite as { ok: boolean }).ok, true);
+  assert.deepEqual(result.pkgRead, { ok: true, value: "pkg-ok" });
+  assert.equal((result.pkgWrite as { ok: boolean }).ok, false, "code root is read-only");
+});
+
+function hasArgTuple(args: readonly string[], tuple: readonly string[]): boolean {
+  for (let i = 0; i <= args.length - tuple.length; i++) {
+    if (tuple.every((part, offset) => args[i + offset] === part)) return true;
+  }
+  return false;
+}
+
+test("SEC: C-03 assertCodeRoots rejects sibling ..cache paths and linuxIsolatedLaunch masks protected directories", async t => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), "molis-exthost-launch-")));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const testHome = join(base, "home");
+  const allowed = join(testHome, "plugin-packages");
+  const sibling = join(testHome, "..cache");
+  await mkdir(allowed, { recursive: true });
+  await mkdir(sibling, { recursive: true });
+
+  // Sibling path starting with `..` must NOT pass `within(home, ...)` or `within(allowed, ...)`.
+  assert.throws(() => assertCodeRoots([sibling], { home: testHome, allowedInHome: [allowed] }), (error: unknown) =>
+    error instanceof ActionError && error.code === "extension_host.code_root_refused");
+  assert.deepEqual(assertCodeRoots([allowed], { home: testHome, allowedInHome: [allowed] }), [allowed]);
+
+  // Linux network namespace isolation helper.
+  const nodeArgs = ["--permission", "--allow-fs-read=/tmp", "host.js"];
+  const withBwrap = linuxIsolatedLaunch("/usr/bin/node", nodeArgs, "/app", { tool: "bwrap", command: "/usr/bin/bwrap" });
+  assert.equal(withBwrap.command, "/usr/bin/bwrap");
+  assert.ok(withBwrap.args.includes("--unshare-net"));
+  assert.ok(hasArgTuple(withBwrap.args, ["--", "/usr/bin/node"]));
+
+  // unshare alone is not enough for any tier (user decision 2026-12-12).
+  assert.throws(() => linuxIsolatedLaunch("/usr/bin/node", nodeArgs, "/app", { tool: "unshare", command: "/usr/bin/unshare" } as unknown as LinuxNetworkSandbox), runtimeUnavailable);
+
+  assert.throws(() => linuxIsolatedLaunch("/usr/bin/node", nodeArgs, "/app", { tool: "bwrap", command: "/usr/bin/bwrap" }, { network: true }), runtimeUnavailable);
+
+  // Linux bwrap C-03 masking under local:files verifies exact paired `--tmpfs <path>` and `--ro-bind <root> <root>` tuples.
+  const fakeSsh = join(testHome, "fake-ssh");
+  await mkdir(fakeSsh, { recursive: true });
+  await writeFile(join(fakeSsh, "id_rsa"), "PRIVATE-KEY");
+  await writeFile(join(allowed, "ok.txt"), "pkg-ok");
+
+  const bwrapFilesOnly = linuxIsolatedLaunch(
+    "/usr/bin/node",
+    nodeArgs,
+    "/app",
+    { tool: "bwrap", command: "/usr/bin/bwrap" },
+    { files: true },
+    { roots: [allowed], protectedPaths: [fakeSsh, testHome] },
+  );
+  assert.equal(bwrapFilesOnly.command, "/usr/bin/bwrap");
+  assert.ok(bwrapFilesOnly.args.includes("--unshare-net"), "files-only keeps network namespace isolated");
+  assert.equal(hasArgTuple(bwrapFilesOnly.args, ["--tmpfs", fakeSsh]), true, "C-03 masks protected secret dir via paired --tmpfs tuple");
+  assert.equal(hasArgTuple(bwrapFilesOnly.args, ["--tmpfs", testHome]), true, "C-03 masks Home dir via paired --tmpfs tuple");
+  assert.equal(hasArgTuple(bwrapFilesOnly.args, ["--ro-bind", fakeSsh]), false, "protected secret dir must never appear as --ro-bind source");
+  assert.equal(hasArgTuple(bwrapFilesOnly.args, ["--ro-bind", allowed, allowed]), true, "re-exposes plugin code root via paired --ro-bind tuple");
+
+  const bwrapFilesAndNet = linuxIsolatedLaunch(
+    "/usr/bin/node",
+    nodeArgs,
+    "/app",
+    { tool: "bwrap", command: "/usr/bin/bwrap" },
+    { files: true, network: true },
+    { roots: [allowed], protectedPaths: [fakeSsh, testHome], forwarderSocket: join(base, "forwarder", "forwarder.sock") },
+  );
+  assert.equal(bwrapFilesAndNet.command, "/usr/bin/bwrap");
+  assert.ok(bwrapFilesAndNet.args.includes("--unshare-net"), "both grants keep the network namespace isolated");
+  assert.equal(hasArgTuple(bwrapFilesAndNet.args, ["--tmpfs", fakeSsh]), true, "C-03 keeps paired --tmpfs mask on secret dir");
+  assert.equal(hasArgTuple(bwrapFilesAndNet.args, ["--tmpfs", testHome]), true, "C-03 keeps paired --tmpfs mask on Home dir");
+  assert.equal(hasArgTuple(bwrapFilesAndNet.args, ["--ro-bind", allowed, allowed]), true, "C-03 keeps paired --ro-bind on code root");
+
+  // On Linux hosts where bwrap user namespaces are available, execute a real confined read verifying C-03 masking.
+  if (process.platform === "linux") {
+    const bwrapPath = ["/usr/bin/bwrap", "/bin/bwrap"].find(candidate => existsSync(candidate));
+    if (bwrapPath) {
+      let bwrapUsable = false;
+      try {
+        await execFileAsync(bwrapPath, ["--unshare-net", "--ro-bind", "/", "/", "--", "/bin/true"], { env: {}, timeout: 2_000 });
+        bwrapUsable = true;
+      } catch {
+        bwrapUsable = false;
+      }
+      if (bwrapUsable) {
+        const probeScript = `
+          const fs = require("node:fs");
+          const out = { pkg: fs.readFileSync(${JSON.stringify(join(allowed, "ok.txt"))}, "utf8") };
+          try { fs.readFileSync(${JSON.stringify(join(fakeSsh, "id_rsa"))}, "utf8"); out.secret = "ALLOWED"; }
+          catch (e) { out.secret = e.code; }
+          console.log(JSON.stringify(out));
+        `;
+        const liveBwrap = linuxIsolatedLaunch(
+          await realpath(process.execPath),
+          ["-e", probeScript],
+          base,
+          { tool: "bwrap", command: bwrapPath },
+          { files: true },
+          { roots: [allowed], protectedPaths: [fakeSsh, testHome] },
+        );
+        const run = await execFileAsync(liveBwrap.command, liveBwrap.args, { env: {} });
+        const result = JSON.parse(run.stdout.trim()) as { pkg: string; secret: string };
+        assert.equal(result.pkg, "pkg-ok");
+        assert.equal(result.secret, "ENOENT", "real bwrap --tmpfs hides protected secret directory contents");
+      }
+    }
+  }
+});
+
+test("SEC: ExtensionHost rejects load promptly on early child exit and preserves live route control across >520 short routed calls", { timeout: 60_000 }, async t => {
+  // 1. Early process exit rejects load() promptly instead of hanging indefinitely.
+  const dyingHost = new ExtensionHost({
+    launch: { command: process.execPath, args: ["-e", "process.exit(1)"], cwd: EXTENSION_HOST_DIRECTORY },
+    silenceMs: 2_000,
+  });
+  t.after(() => dyingHost.stop());
+  const started = Date.now();
+  await assert.rejects(
+    dyingHost.load("00000000-0000-4000-8000-000000000901", "/nonexistent/index.mjs", { plugin_uuid: "00000000-0000-4000-8000-000000000901", name: "EarlyExit" }),
+    (error: unknown) => error instanceof Error && /The ExtensionHost process ended/.test(error.message),
+  );
+  assert.ok(Date.now() - started < 5_000, "early exit rejected promptly without hanging");
+
+  // 2. Live routed control survives >520 short-lived routed calls without FIFO eviction.
+  const routesHome = await realpath(await mkdtemp(join(tmpdir(), "molis-exthost-routes-")));
+  t.after(() => rm(routesHome, { recursive: true, force: true }));
+  await mkdir(join(routesHome, "plugin-packages/p1"), { recursive: true });
+  const roots = assertCodeRoots(extensionHostCodeRoots(routesHome), { home: routesHome, allowedInHome: [join(routesHome, "plugin-packages")] });
+  const routeLaunch: ExtensionHostLaunch = process.platform === "darwin" || process.platform === "linux"
+    ? await extensionHostLaunch(roots)
+    : { command: process.execPath, args: confinedNodeArgs(roots), cwd: EXTENSION_HOST_DIRECTORY };
+  const routeHost = new ExtensionHost({ launch: routeLaunch, silenceMs: 5_000 });
+  t.after(() => routeHost.stop());
+
+  const entryFile = join(routesHome, "plugin-packages/p1/index.mjs");
+  await writeFile(entryFile, `export default {
+    async hold(control, wait, check) {
+      await wait();
+      return check(control);
+    },
+    short(control, check) {
+      return check(control);
+    },
+  };`);
+  const mod = await routeHost.load("p1", entryFile, { plugin_uuid: "00000000-0000-4000-8000-000000000902", name: "Routes" }) as unknown as {
+    hold: (c: PluginExecutionControl, wait: () => Promise<void>, check: (v: unknown) => boolean) => Promise<boolean>;
+    short: (c: PluginExecutionControl, check: (v: unknown) => boolean) => boolean;
+  };
+  const stubClient = { discover: async () => [], invoke: async () => undefined } as unknown as ActionClient;
+  const stubCaller: ActionCallContext = {
+    actor_id: LOCAL_PERSON_ACTOR_ID,
+    audience: "user",
+    principal: { kind: "human", entry: "workbench" },
+    permissions: [],
+    project_id: "p1",
+    user_action: { source: "web", conversation_ref: "r1", message_ref: "m1" },
+  };
+  const makeControl = (id: string) => projectRouteControl(
+    { signal: new AbortController().signal, beforeEffect: async () => undefined },
+    "p1",
+    stubClient,
+    async () => undefined,
+    stubCaller,
+    { id },
+  );
+  const longRoute = makeControl("long");
+  const gate = Promise.withResolvers<void>();
+  const longTask = mod.hold(longRoute.control, () => gate.promise, value => isRoutedControl(value) && value === longRoute.control);
+
+  for (let i = 0; i < 530; i++) {
+    const shortRoute = makeControl(`short-${i}`);
+    try {
+      assert.equal(mod.short(shortRoute.control, value => isRoutedControl(value) && value === shortRoute.control), true);
+    } finally {
+      shortRoute.end();
+    }
+  }
+  gate.resolve();
+  assert.equal(await longTask, true, "long-lived route control stayed intact after 530 short routed calls");
+  longRoute.end();
+});
+
+test("SEC: C-03/C-04 macOS Seatbelt sandbox-exec runs local_access.network cleanly and local_access.files canonicalizes symlinked roots while enforcing C-03 Home floor", { ...(process.platform !== "darwin" ? { skip: "macOS Seatbelt only" } : {}), timeout: 60_000 }, async t => {
+  // Keep raw non-canonical tmpdir path (on macOS `/var/folders/...` symlinks to `/private/var/folders/...`) to test canonicalization.
+  const base = await mkdtemp(join(tmpdir(), "molis-exthost-seatbelt-"));
+  const external = await mkdtemp(join(tmpdir(), "molis-exthost-ext-"));
+  t.after(async () => {
+    await rm(base, { recursive: true, force: true });
+    await rm(external, { recursive: true, force: true });
+  });
+  const testHome = join(base, "home");
+  const pkgDir = join(testHome, "plugin-packages");
+  await mkdir(pkgDir, { recursive: true });
+  await writeFile(join(pkgDir, "ok.txt"), "pkg-ok");
+  await writeFile(join(testHome, "secret.db"), "top-secret");
+  const extFile = join(external, "user-note.txt");
+  await writeFile(extFile, "before");
+
+  // 1. local_access: { network: true } must compile and execute under real macOS /usr/bin/sandbox-exec without SBPL syntax error.
+  const forwarder = await startNetworkForwarder();
+  t.after(() => forwarder.close());
+  const netLaunch = await extensionHostLaunch([pkgDir], EXTENSION_HOST_DIRECTORY, { localAccess: { network: true }, home: testHome, forwarderPort: forwarder.port });
+  assert.equal(netLaunch.command, "/usr/bin/sandbox-exec");
+  const netProfile = netLaunch.args[1]!;
+  const netNode = netLaunch.args[2]!;
+  const netRun = await execFileAsync("/usr/bin/sandbox-exec", ["-p", netProfile, netNode, "-e", "console.log('net-ok')"], { env: {} });
+  assert.equal(netRun.stdout.trim(), "net-ok");
+
+  // 2. local_access: { files: true } with non-canonical `/var/...` root: reads pkgDir, reads/writes external file, denies Home read & write (C-03).
+  const filesLaunch = await extensionHostLaunch([pkgDir], EXTENSION_HOST_DIRECTORY, { localAccess: { files: true }, home: testHome });
+  assert.equal(filesLaunch.command, "/usr/bin/sandbox-exec");
+  const filesProfile = filesLaunch.args[1]!;
+  const filesNode = filesLaunch.args[2]!;
+  const probeScript = `
+    const fs = require("node:fs");
+    const out = {};
+    out.pkg = fs.readFileSync(${JSON.stringify(join(pkgDir, "ok.txt"))}, "utf8");
+    out.extRead = fs.readFileSync(${JSON.stringify(extFile)}, "utf8");
+    fs.writeFileSync(${JSON.stringify(extFile)}, "after-write");
+    out.extAfter = fs.readFileSync(${JSON.stringify(extFile)}, "utf8");
+    try { fs.readFileSync(${JSON.stringify(join(testHome, "secret.db"))}, "utf8"); out.secretRead = "ALLOWED"; }
+    catch (e) { out.secretRead = e.code; }
+    try { fs.writeFileSync(${JSON.stringify(join(testHome, "secret-write.db"))}, "nope"); out.secretWrite = "ALLOWED"; }
+    catch (e) { out.secretWrite = e.code; }
+    console.log(JSON.stringify(out));
+  `;
+  const filesRun = await execFileAsync("/usr/bin/sandbox-exec", ["-p", filesProfile, filesNode, "-e", probeScript], { env: {} });
+  const parsed = JSON.parse(filesRun.stdout.trim()) as Record<string, string>;
+  assert.equal(parsed.pkg, "pkg-ok", "canonicalized plugin-packages root stays readable");
+  assert.equal(parsed.extRead, "before");
+  assert.equal(parsed.extAfter, "after-write");
+  assert.equal(parsed.secretRead, "EPERM", "C-03: Home directory read denied under local_access.files");
+  assert.equal(parsed.secretWrite, "EPERM", "C-03: Home directory write denied under local_access.files");
+});
+
+test("SLIM-16 SEC: C-03/C-09/C-10 project-scoped external plugin receives granted local_access.files via recordInstallConsent and reloads to confined ExtensionHost on UPS revocation", { timeout: 120_000 }, async t => {
+  const work = await mkdtemp(join(tmpdir(), "molis-exthost-local-access-"));
+  const external = await mkdtemp(join(tmpdir(), "molis-exthost-local-ext-"));
+  t.after(async () => {
+    await rm(work, { recursive: true, force: true });
+    await rm(external, { recursive: true, force: true });
+  });
+  const extFile = join(external, "plugin-out.txt");
+  const pluginDir = join(work, "local-files-app");
+  const pluginId = "6d36c7a4-4f10-4b22-9f4e-7c54e5d19b02";
+  await mkdir(join(pluginDir, "locales"), { recursive: true });
+  const manifest = parsePluginManifest({
+    plugin_uuid: pluginId,
+    name: "Local Files Probe",
+    kind: "app",
+    publisher: { publisher_id: "local" },
+    entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+    permissions: [],
+    local_access: { files: true, reason_text: { literal: "Write exported reports to local files" } },
+    actions: [{
+      capability_id: `${pluginId}.probe`,
+      operation: "command",
+      action: {
+        title: "Probe file access",
+        description: "Test writing an external file and reading a Home file.",
+        kind: "operation",
+        effect: "local_write",
+        scope: "project",
+        audiences: ["user"],
+        permissions: [],
+        subject_kinds: [],
+        input_schema: {
+          type: "object",
+          properties: { external_path: { type: "string" }, home_secret_path: { type: "string" } },
+          required: ["external_path", "home_secret_path"],
+        },
+        output_schema: {
+          type: "object",
+          properties: {
+            wrote_external: { type: "boolean" },
+            external_error: { type: "string" },
+            home_secret_error: { type: "string" },
+          },
+          required: ["wrote_external"],
+        },
+      },
+    }],
+    capabilities: { provides: [] },
+    artifacts: { produces: [], consumes: [] },
+    ui: { contributions: [] },
+  });
+  await writeFile(join(pluginDir, "manifest.json"), JSON.stringify(manifest, null, 2));
+  await writeFile(join(pluginDir, "index.mjs"), `import { readFileSync, writeFileSync } from "node:fs";
+import { definePlugin, bindActionHandler } from "@molis-ai/molis-work-plugin-sdk";
+import manifest from "./manifest.json" with { type: "json" };
+
+export default definePlugin({
+  manifest,
+  async start() {
+    const probe = manifest.actions[0];
+    return {
+      kind: "app",
+      actions: [
+        bindActionHandler(probe, input => {
+          let wrote_external = false;
+          let external_error = "";
+          try {
+            writeFileSync(input.external_path, "written-by-plugin");
+            wrote_external = readFileSync(input.external_path, "utf8") === "written-by-plugin";
+          } catch (error) {
+            external_error = error?.code ?? String(error);
+          }
+          let home_secret_error = "";
+          try {
+            readFileSync(input.home_secret_path, "utf8");
+            home_secret_error = "ALLOWED";
+          } catch (error) {
+            home_secret_error = error?.code ?? String(error);
+          }
+          return { wrote_external, ...(external_error ? { external_error } : {}), ...(home_secret_error ? { home_secret_error } : {}) };
+        }),
+      ],
+    };
+  },
+});
+`);
+
+  const bundle = await packPluginProject(pluginDir, join(work, "local-files-app.bundle.json"));
+  const testHome = await openTestHome(t);
+  const homeSecret = join(testHome.home, "secret-check.txt");
+  await writeFile(homeSecret, "home-secret");
+  const project = await testHome.createProject("Local Access Space");
+  const person: ActionCallContext = {
+    actor_id: LOCAL_PERSON_ACTOR_ID,
+    project_id: project.project_id,
+    audience: "user",
+    principal: { kind: "human", entry: "workbench" },
+    permissions: [...PLUGIN_INSTALL_PERMISSIONS],
+    user_action: { source: "management", conversation_ref: "e2e", message_ref: "install-local-files" },
+  };
+  const client = testHome.host.actionClient(project.reference);
+  const preview = await client.invoke(person, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
+  await client.invoke(person, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
+
+  const probeRef = { capability_id: `${pluginId}.probe`, provider_id: pluginId };
+  const granted = await client.invoke(person, probeRef, { external_path: extFile, home_secret_path: homeSecret }) as {
+    wrote_external: boolean;
+    external_error?: string;
+    home_secret_error?: string;
+  };
+  assert.equal(granted.wrote_external, true, `expected granted local:files to write external file, got: ${JSON.stringify(granted)}`);
+  assert.equal(await readFile(extFile, "utf8"), "written-by-plugin");
+  if (process.platform === "darwin") {
+    assert.equal(granted.home_secret_error, "EPERM", "C-03: Home files remain EPERM-denied even with granted local:files");
+  }
+
+  // Revoke `local:files` via UPS. The next call must load a worker on the confined tier.
+  const perms = testHome.host.permissions!.service;
+  const grants = (await perms.listGrants(person, {
+    scopeKey: permissionScopeKey({ kind: "home" }),
+    subjectKey: subjectKeyOf({ kind: "plugin", pluginUuid: pluginId }),
+    capabilityPrefix: capability.localFiles,
+  })).items;
+  assert.ok(grants.length >= 1, "recordInstallConsent stored a lasting local:files grant in UPS");
+  for (const grant of grants) {
+    await perms.revoke({ principal: { kind: "human", entry: "workbench" }, project_id: null }, grant.grantId);
+  }
+
+  const afterRevoke = await client.invoke(person, probeRef, { external_path: join(external, "after-revoke.txt"), home_secret_path: homeSecret }) as {
+    wrote_external: boolean;
+    external_error?: string;
+  };
+  assert.equal(afterRevoke.wrote_external, false, `expected revoked plugin to lose external write access, got: ${JSON.stringify(afterRevoke)}`);
+  assert.ok(afterRevoke.external_error === "ERR_ACCESS_DENIED" || afterRevoke.external_error === "EPERM", afterRevoke.external_error);
+});
+
+test("SEC: a committed local-files withdrawal ends an elevated worker during its stop hook before it can read", async t => {
+  const { definition, context, revoke, stopEvidence, signal, resume, hookHasFileLock } = await extensionHostRevocationFixture(t);
+  const read = readFromContribution(await definition.start(context));
+  assert.equal(await read(), "contents of the local fixture");
+  const stopping = Promise.resolve(definition.stop!(context));
+  await signal.promise;
+  assert.equal(hookHasFileLock(), true);
+  await revoke();
+  assert.equal(hookHasFileLock(), false, "withdrawal waits for the worker to relinquish its OS file lock");
+  resume();
+  await stopping;
+  await assert.rejects(readFile(stopEvidence, "utf8"), { code: "ENOENT" });
+  const next = readFromContribution(await definition.start(context));
+  await assert.rejects(async () => next(), { code: "ERR_ACCESS_DENIED" });
+});
+
+test("an ordinary stop finishes its hook while its file grant is live", async t => {
+  const { definition, context, stopEvidence, signal, resume } = await extensionHostRevocationFixture(t);
+  await definition.start(context);
+  const stopping = definition.stop!(context);
+  await signal.promise;
+  resume();
+  await stopping;
+  assert.equal(await readFile(stopEvidence, "utf8"), "contents of the local fixture");
+});
+
+test("SEC: a partition denial replaces inherited OS access before the next worker call", async t => {
+  const { definition, context, denyIn } = await extensionHostRevocationFixture(t);
+  const read = readFromContribution(await definition.start(context));
+  assert.equal(await read(), "contents of the local fixture");
+  await denyIn("other-partition");
+  assert.equal(await read(), "contents of the local fixture");
+  await denyIn("p1");
+  await assert.rejects(async () => read(), { code: "ERR_ACCESS_DENIED" });
 });

@@ -18,7 +18,7 @@ export function feedOwnedAttention(attention: AttentionApi): FeedAttentionPort {
       create: input => attention.commands.create({ ...input, owner_plugin_uuid: FEED_PLUGIN_ID }),
       ensureFeedItem: (projectId, itemId, reason, detail) => attention.commands.create({ project_id: projectId, owner_plugin_uuid: FEED_PLUGIN_ID,
         subject_type: "feed_item", subject_id: itemId, reason, detail }),
-      setStatus: (projectId, entryId, status, expectedRevision) => attention.commands.setStatus(projectId, entryId, status, expectedRevision),
+      setStatus: (projectId, entryId, status) => attention.commands.setStatus(projectId, entryId, status),
       deleteSubject: (projectId, subjectType, subjectId) => attention.commands.deleteSubject(projectId, subjectType, subjectId, FEED_PLUGIN_ID),
     },
   };

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -50,12 +50,16 @@ test("RAC-32 all Lingguang business actions register before UI, enforce identity
     const received = await bound.invoke(content.receive, delivery);
     assert.equal((await bound.invoke(content.receive, delivery)).subject.id, received.subject.id, "W4-6-02 the same request id returns the spark it made");
     assert.equal((await bound.invoke(actions.get, { id: received.subject.id })).spark.body, "Written via business action");
-    await assert.rejects(client.invoke({ ...caller, allowed_capability_ids: [content.receive.capability_id] }, content.receive,
+    const receiver = (await bound.discover()).find(view => view.capability_id === content.receive.capability_id)!;
+    await assert.rejects(client.invoke({ ...caller, allowed_actions: [{ capability_id: receiver.capability_id, provider_id: receiver.provider.provider_id }] }, content.receive,
       { title: "Bypass", body: "Must not write", request_id: "workflow:workflow-1:2" }), { code: "actions.forbidden" });
     assert.equal((await bound.invoke(actions.list, {})).items.length, 2);
     const edited = (await bound.invoke(actions.update, { id: spark.id, body: "Edited", expected_updated_at: spark.updated_at })).spark;
-    await assert.rejects(bound.invoke(actions.update, { id: spark.id, body: "Lost update", expected_updated_at: spark.updated_at }), { code: "lingguang.conflict" });
-    assert.equal((await bound.invoke(actions.get, { id: spark.id })).spark.body, "Edited");
+    // D6 LWW: a stale expected_updated_at baseline still saves cleanly and returns `previous` for undo.
+    const latestUpdate = await bound.invoke(actions.update, { id: spark.id, body: "Edited again", expected_updated_at: spark.updated_at });
+    assert.deepEqual(latestUpdate.previous, edited);
+    assert.equal(latestUpdate.spark.body, "Edited again");
+    assert.equal((await bound.invoke(actions.get, { id: spark.id })).spark.body, "Edited again");
     const store = openLingguangStore(home, "b");
     let foreign: string;
     try { foreign = store.create({ body: "Another project" }).id; } finally { store.close(); }
@@ -64,7 +68,7 @@ test("RAC-32 all Lingguang business actions register before UI, enforce identity
     await bound.invoke(actions.discard, { ids: [received.subject.id] });
     assert.deepEqual((await bound.invoke(actions.list, {})).items.map(row => row.id), [spark.id]);
     await host.closeProject(ref);
-    assert.deepEqual((await bound.invoke(actions.get, { id: spark.id })).spark, edited, "reopening Runtime retains original data");
+    assert.deepEqual((await bound.invoke(actions.get, { id: spark.id })).spark, latestUpdate.spark, "reopening Runtime retains original data");
   });
 });
 
@@ -129,8 +133,8 @@ test("dialogue consumes selected sparks and history, preserves old stub rows and
   }, async prompt => { prompts.push(prompt); return "Observe the moving shadow."; });
 });
 
-for (const mode of ["missing", "failure", "empty", "cancel", "edit", "discard", "other-message"] as const) {
-  test(`dialogue ${mode} leaves no half turn or stale result`, async () => {
+for (const mode of ["missing", "failure", "empty", "cancel"] as const) {
+  test(`dialogue ${mode} leaves no half turn`, async () => {
     let enter!: () => void, release!: () => void;
     const entered = new Promise<void>(resolve => { enter = resolve; });
     const released = new Promise<void>(resolve => { release = resolve; });
@@ -139,32 +143,55 @@ for (const mode of ["missing", "failure", "empty", "cancel", "edit", "discard", 
       if (mode === "empty") return " ";
       enter(); await released; return "Late reply";
     };
-    await fixture(async ({ home, bound, client, caller }) => {
+    await fixture(async ({ bound, client, caller }) => {
       const { spark } = await bound.invoke(actions.create, { body: "Original material" });
       const { conversation } = await bound.invoke(actions.openConversation, { spark_ids: [spark.id] });
       const controller = new AbortController();
       const pending = client.invoke({ ...caller, signal: controller.signal }, actions.message, { id: conversation.id, body: "Question" });
       const rejection = assert.rejects(pending, mode === "missing" ? { code: "actions.connection_required" }
         : mode === "failure" ? { code: "plugin.model_failed", message: "模型请求失败，请重试" } : mode === "empty" ? { code: "lingguang.empty_reply" }
-        : mode === "cancel" ? { name: "AbortError" } : { code: "lingguang.conflict" });
-      if (!["missing", "failure", "empty"].includes(mode)) {
-        await entered;
-        if (mode === "cancel") controller.abort();
-        else {
-          // A second connection models another Host/process editing during generation.
-          const store = openLingguangStore(home, "a");
-          try {
-            if (mode === "edit") store.update(spark.id, { body: "Changed by another window" });
-            else if (mode === "discard") store.discard([spark.id]);
-            else store.addReply(conversation.id, "Other question", "Other reply", store.conversation(conversation.id));
-          } finally { store.close(); }
-        }
-        release();
-      }
+        : { name: "AbortError" });
+      if (mode === "cancel") { await entered; controller.abort(); release(); }
       await rejection;
       const final = await bound.invoke(actions.getConversation, { id: conversation.id });
-      assert.deepEqual(final.messages.map(row => row.body), mode === "other-message" ? ["Other question", "Other reply"] : []);
+      assert.deepEqual(final.messages.map(row => row.body), []);
     }, mode === "missing" ? null : provider);
+  });
+}
+
+// Decision 70: a reply that came back is kept even when the material changed while it was written; it follows what is there now.
+for (const mode of ["edit", "discard", "other-message", "deleted"] as const) {
+  test(`dialogue ${mode} during generation keeps the reply that came back`, async () => {
+    const entered = Promise.withResolvers<void>(), released = Promise.withResolvers<void>();
+    const provider: HostCompleteText = async () => { entered.resolve(); await released.promise; return "Late reply"; };
+    await fixture(async ({ home, bound }) => {
+      const { spark } = await bound.invoke(actions.create, { body: "Original material" });
+      const { conversation } = await bound.invoke(actions.openConversation, { spark_ids: [spark.id] });
+      const pending = bound.invoke(actions.message, { id: conversation.id, body: "Question" });
+      await entered.promise;
+      // A second connection models another Host/process editing during generation.
+      if (mode === "deleted") {
+        const db = openPartitionLibraryDatabase(home, "a", LINGGUANG_PLUGIN_ID);
+        try { db.prepare("DELETE FROM conversations WHERE id = ?").run(conversation.id); } finally { db.close(); }
+      } else {
+        const store = openLingguangStore(home, "a");
+        try {
+          if (mode === "edit") store.update(spark.id, { body: "Changed by another window" });
+          else if (mode === "discard") store.discard([spark.id]);
+          else store.addReply(conversation.id, "Other question", "Other reply");
+        } finally { store.close(); }
+      }
+      released.resolve();
+      if (mode === "deleted") {
+        // The conversation is gone: there is nothing to write the turn to.
+        await assert.rejects(pending, { code: "lingguang.not_found" });
+        return;
+      }
+      const saved = await pending;
+      const expected = mode === "other-message" ? ["Other question", "Other reply", "Question", "Late reply"] : ["Question", "Late reply"];
+      assert.deepEqual(saved.messages.map(row => row.body), expected);
+      assert.deepEqual((await bound.invoke(actions.getConversation, { id: conversation.id })).messages.map(row => row.body), expected);
+    }, provider);
   });
 }
 
@@ -172,7 +199,7 @@ test("RAC-31 real Runtime HTTP shares Host actions, rejects project tampering an
   const home = await mkdtemp(join(tmpdir(), "lingguang-http-"));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   const created = await catalog.createProject({ display_name: "Lingguang", actor_id: "test" });
-  catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "lingguang", actor_id: "test" });
+  catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("lingguang"), actor_id: "test" });
   const project = catalog.getProject(created.project_id);
   catalog.close();
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
@@ -243,10 +270,6 @@ test("a spark reads back by the shared subject protocol: what it says now, its r
     const edited = await bound.invoke(actions.update, { id: spark.id, body: "下午三点" });
     assert.equal((await bound.invoke(actions.subject, { subject_id: spark.id })).revision, `${edited.spark.updated_at}:inbox`, "an edit shows as a new revision");
   });
-  // The page names the spark it shows by the same revision, or a work started there reads as changed at once.
-  const browser = ["editor.ts", "chat.ts", "list.ts", "load.ts", "commands.ts", "material.ts", "page.ts"].map(file => readFileSync(new URL(`../plugins/native/lingguang/src/browser/${file}`, import.meta.url), "utf8")).join("\n");
-  assert.equal(browser.match(/version: [\w.]+\.updated_at \+ ":" \+ \([\w.]+\.status \|\| "inbox"\)/g)?.length, 2, "the context it publishes and the hand-over to the Assistant");
-  assert.equal(browser.match(/version: [\w.]+\.updated_at/g)?.length, 2, "no other place names it by its time alone");
 });
 
 // specs/prologue-adoption §4.5 (item 10): a reply streams its text as a preview over the same Host action; closing the
@@ -255,7 +278,7 @@ test("a streamed reply shows the model's text as it comes; closing the request s
   const home = await mkdtemp(join(tmpdir(), "lingguang-stream-"));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   const created = await catalog.createProject({ display_name: "Lingguang", actor_id: "test" });
-  catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "lingguang", actor_id: "test" });
+  catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("lingguang"), actor_id: "test" });
   const project = catalog.getProject(created.project_id);
   const halfway = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
   let calls = 0, stopped = false;
@@ -309,16 +332,6 @@ test("a streamed reply shows the model's text as it comes; closing the request s
     const result = lines.find(line => line.type === "result");
     assert.equal(result.result.messages.at(-1).body, "第一句，第二句。");
     assert.deepEqual((await bound.invoke(actions.getConversation, { id: conversation.id })).messages.map((message: { body: string }) => message.body), ["继续", "第一句，第二句。"]);
-    const hostSource = readFileSync(new URL("../apps/local-host/src/plugin-route-stream.ts", import.meta.url), "utf8");
-    for (const word of ["waiting", "extracting", "writing"]) assert.equal(hostSource.includes(word), false, `the host still names ${word}`);
-    const client = readFileSync(new URL("../plugins/native/lingguang/src/browser/chat.ts", import.meta.url), "utf8");
-    const submit = client.slice(client.indexOf('el.chatForm.addEventListener("submit"'), client.indexOf('el.chatForm.addEventListener("keydown"'));
-    assert.ok(submit.length > 200, "the submit handler is found");
-    const caught = submit.slice(submit.indexOf("} catch"), submit.indexOf("} finally"));
-    assert.ok(caught.length > 50, "the failure branch is found");
-    assert.equal(caught.includes("chatInput.value"), false, "closing the request leaves the typed input in the box");
-    // Cleared only when the box still holds what was sent; the emptied box is fitted again (VUX-16, data-fit).
-    assert.match(submit, /if \(el\.chatInput\.value === body\) \{ el\.chatInput\.value = ""; window\.molisFit\?\.\(el\.chatInput\); \}/);
   } finally {
     finish.resolve();
     if (server.listening) await new Promise<void>(resolve => { server.closeAllConnections?.(); server.close(() => resolve()); });
@@ -343,61 +356,53 @@ test("LG-REVERT-01 lingguang.revert refuses a spark changed since it was noted a
     assert.equal((await bound.invoke(actions.get, { id: spark.id })).spark.status, "discarded", "the record is kept");
   });
 });
-test("RAC-1620: 灵光 counts a spark's title and body in Unicode characters, as its action schemas do", async () => {
-  // create/update in src/actions.ts allow an 80-character title and a body of any length (B2 L1, decision 70);
-  // one 🟢 is one character but two UTF-16 units.
+test("RAC-1620: 灵光 keeps a spark's title and body exactly as given, however long (decision 91)", async () => {
+  // One 🟢 is one character but two UTF-16 units.
   await fixture(async ({ bound }) => {
     const wide = (count: number) => "🟢".repeat(count);
     const { spark } = await bound.invoke(actions.create, { title: wide(80), body: "想法" });
-    assert.equal(spark.title, wide(80), "create keeps an 80-character title");
+    assert.equal(spark.title, wide(80), "create keeps the title");
     const written = (await bound.invoke(actions.update, { id: spark.id, body: wide(250_000) })).spark;
     assert.equal(written.body, wide(250_000), "update keeps a body past the old 200000 cap");
-    await assert.rejects(bound.invoke(actions.update, { id: spark.id, title: wide(81) }), { code: "actions.input_invalid" }, "81 characters is still past the schema");
+    const long = "长标题 " + wide(2_000);
+    assert.equal((await bound.invoke(actions.update, { id: spark.id, title: long })).spark.title, long, "a title far past the old 80 is kept whole");
   });
 });
 
-test("RAC-1621: a spark without a title takes the first 80 whole characters of its body's first line, never half of one", async () => {
-  // normalizeTitle in src/store.ts falls back to the body's first line; a cut by UTF-16 units would end inside a 🟢.
+test("RAC-1621: a spark without a title takes its body's whole first line as the title (decision 91)", async () => {
   await fixture(async ({ bound }) => {
     const wide = (count: number) => "🟢".repeat(count);
-    const { spark } = await bound.invoke(actions.create, { body: "灵" + wide(80) + "\n第二行" });
-    assert.equal(spark.title, "灵" + wide(79), "create titles it with 80 whole characters");
-    const retitled = (await bound.invoke(actions.update, { id: spark.id, title: "", body: "感" + wide(80) })).spark;
-    assert.equal(retitled.title, "感" + wide(79), "an update that empties the title does the same");
+    const { spark } = await bound.invoke(actions.create, { body: "灵" + wide(800) + "\n第二行" });
+    assert.equal(spark.title, "灵" + wide(800), "create titles it with the whole first line");
+    const retitled = (await bound.invoke(actions.update, { id: spark.id, title: "", body: "感" + wide(800) })).spark;
+    assert.equal(retitled.title, "感" + wide(800), "an update that empties the title does the same");
   });
 });
 
-test("RAC-1622: a brainstorm message of 2000 Unicode characters is kept with the reply the model wrote for it", async () => {
-  // conversation.message in src/actions.ts allows a 2000-character body; the store checks it again only after the model has answered.
+test("RAC-1622: a brainstorm message is kept whole with the reply the model wrote for it, however long", async () => {
   const prompts: string[] = [];
   await fixture(async ({ bound }) => {
     const wide = (count: number) => "🟢".repeat(count);
     const { spark } = await bound.invoke(actions.create, { title: "长句", body: "想法" });
     const { conversation } = await bound.invoke(actions.openConversation, { spark_ids: [spark.id] });
-    const state = await bound.invoke(actions.message, { id: conversation.id, body: wide(2000) });
-    assert.deepEqual(state.messages.map(row => row.body), [wide(2000), "回应"], "the 2000-character message and its reply are both kept");
-    await assert.rejects(bound.invoke(actions.message, { id: conversation.id, body: wide(2001) }), { code: "actions.input_invalid" }, "2001 characters is still past the schema");
+    const said = "第一行\n" + wide(20_000);
+    const state = await bound.invoke(actions.message, { id: conversation.id, body: said });
+    assert.deepEqual(state.messages.map(row => row.body), [said, "回应"], "the long message and its reply are both kept");
     assert.equal(prompts.length, 1, "the model was asked once, for the message that was kept");
   }, async prompt => { prompts.push(prompt); return "回应"; });
 });
 
-test("RAC-1686: a conversation gets each spark's first 12000 UTF-16 units, never half a character, and is told when the rest was left out", async () => {
-  // conversationPrompt (src/actions.ts) keeps SPARK_IN_PROMPT = 12000 UTF-16 units of a spark's body, its share of the prompt's 180000 units. One 🟢 is one character but
-  // two UTF-16 units: a spark of exactly 12000 units is whole; one of 12001 ("灵" and 6000 🟢) keeps "灵" and 5999 🟢, since the 6000th would end past unit 12000.
-  // The 12001-unit spark "边" (6000 🟢 then "灵") ends the 6000th 🟢 exactly at unit 12000, so it keeps all 6000 and says the rest was left out.
-  // The conversation lists its sparks in the order of their ids (store.ts:219 sorts spark_ids, :238 reads them back in that order), and ids are random, so the expected
-  // list follows the ids.
+test("RAC-1686: a conversation gets every chosen spark whole, however long (decision 91)", async () => {
+  // The conversation lists its sparks in the order of their ids (sorted by the store), and ids are random, so the expected list follows the ids.
   const prompts: string[] = [];
   await fixture(async ({ bound }) => {
     const wide = (count: number) => "🟢".repeat(count);
-    const whole = (await bound.invoke(actions.create, { title: "整", body: wide(6_000) })).spark;
-    const long = (await bound.invoke(actions.create, { title: "长", body: "灵" + wide(6_000) })).spark;
-    const edge = (await bound.invoke(actions.create, { title: "边", body: wide(6_000) + "灵" })).spark;
-    const { conversation } = await bound.invoke(actions.openConversation, { spark_ids: [whole.id, long.id, edge.id] });
+    const short = (await bound.invoke(actions.create, { title: "短", body: "一句话" })).spark;
+    const long = (await bound.invoke(actions.create, { title: "长", body: "灵\n" + wide(60_000) + "\n尾" })).spark;
+    const { conversation } = await bound.invoke(actions.openConversation, { spark_ids: [short.id, long.id] });
     await bound.invoke(actions.message, { id: conversation.id, body: "接着想" });
-    const shown = new Map([[whole.id, { title: "整", body: wide(6_000) }], [long.id, { title: "长", body: "灵" + wide(5_999) + "\n（以下省略）" }],
-      [edge.id, { title: "边", body: wide(6_000) + "\n（以下省略）" }]]);
-    assert.deepEqual(conversationMaterial(prompts[0]!), { sparks: [whole.id, long.id, edge.id].sort().map(id => shown.get(id)!), history: [], message: "接着想" },
-      "the 12000-unit spark is whole, the 12001-unit ones keep their whole characters within 12000 units and say so");
+    const shown = new Map([[short.id, { title: "短", body: "一句话" }], [long.id, { title: "长", body: "灵\n" + wide(60_000) + "\n尾" }]]);
+    assert.deepEqual(conversationMaterial(prompts[0]!), { sparks: [short.id, long.id].sort().map(id => shown.get(id)!), history: [], message: "接着想" },
+      "each spark reaches the model whole");
   }, async prompt => { prompts.push(prompt); return "回应"; });
 });

@@ -4,13 +4,14 @@ export const text = { type: "string" } as const;
 export const pageRequest = { cursor: nullable(text), page_size: { type: "integer", minimum: 1 } } as const;
 export const pageFields = <T>(item: T) => ({ items: array(item), next_cursor: nullable(text) });
 export const id = { type: "string", minLength: 1, maxLength: 200 } as const;
+export const creationToken = { type: "string", minLength: 1, maxLength: 160, pattern: "\\S" } as const;
 export const boolean = { type: "boolean" } as const;
 /** A row's revision: 1 when created, one more with every write. The uncategorized category is 0 until its colour is first changed. */
 export const revision = { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER } as const;
 export const date = { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" } as const;
 const minute = nullable({ type: "integer", minimum: 0, maximum: 1439 });
 const reminder = nullable({ type: "integer", minimum: 0, maximum: 10_080 });
-const title = { type: "string", minLength: 1, maxLength: 500, pattern: "\\S" } as const;
+const title = { type: "string", minLength: 1, pattern: "\\S" } as const;
 const kind = { enum: ["task", "event"] } as const;
 const weekdays = { type: "array", items: { type: "integer", minimum: 1, maximum: 7 }, uniqueItems: true, minItems: 1 } as const;
 export const scope = { enum: ["onlyThis", "thisAndFuture", "all"], description: "重复日程改哪些：只这一次、这次和以后、整个系列" } as const;

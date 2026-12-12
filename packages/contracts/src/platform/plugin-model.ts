@@ -1,4 +1,5 @@
 import type { BoundedInferenceReceipt } from "../services/agent-host.js";
+import type { AgentOnDemandTextMaterial } from "../services/agent-host-start.js";
 import type { ActionAvailability, ActionError } from "./actions.js";
 import type { InstructedPrompt, InstructionPrompt } from "./model-prompts.js";
 
@@ -21,9 +22,17 @@ export interface PluginModelImage {
   readonly label?: string;
 }
 
+/** Structured output for one call: copied before the first wait. `name` is what the provider is told the structure is called. */
+export interface PluginModelSchemaOutput {
+  readonly schema: { readonly [keyword: string]: unknown };
+  readonly name?: string;
+}
+
 export interface PluginModelRequest {
   /** Copied before the first wait. How many and how large is the plugin's call; the selected model and its provider answer for what they accept. */
   readonly images?: readonly PluginModelImage[];
+  /** Full text available to this call through read_text_material; identify the material in the prompt data. */
+  readonly text_materials?: readonly AgentOnDemandTextMaterial[];
   /** Exact selection for this call; absent uses the Host default. An unavailable selection is refused, never replaced. */
   readonly selection?: PluginModelSelection;
   /** Joined with the running action's own signal: either one ends the call. */
@@ -32,8 +41,13 @@ export interface PluginModelRequest {
   readonly onText?: (delta: string) => void;
   /** One more of the plugin's own registered instructions, sent as the system prompt in the person's version. */
   readonly system?: InstructionPrompt;
-  /** "json": the answer is decoded (a code fence around it is allowed) and handed over as `value`. The default is "text". */
-  readonly output?: "text" | "json";
+  /**
+   * `{ schema }`: the model is asked for an answer in that structure (a standard JSON Schema object) by the most reliable path its protocol
+   * declares: native structured output, else one tool it must call whose arguments are the answer, else its text checked against the schema.
+   * The Host hands the answer that fits over as `value`; one that does not is still handed over, as `text` with `json_invalid`. An answer
+   * is never dug out of prose around it. The default is "text".
+   */
+  readonly output?: "text" | PluginModelSchemaOutput;
   /**
    * A positive integer, used as given; above the longest a JavaScript timer can wait (2^31-1 ms) it is that. Absent: no clock of the
    * call's own, so the reply, the action's signal or `signal` ends the wait.
@@ -54,8 +68,17 @@ export interface PluginModelResult {
    */
   validateResult(): void;
   readonly text: string;
-  /** Only with `output: "json"`: the decoded answer. The plugin checks its shape; the service checks only that it is JSON. */
+  /** Only with `output: { schema }`: the answer, checked to fit the schema. */
   readonly value?: unknown;
+  /**
+   * Only with `output: { schema }`: the answer does not fit, so there is no `value`. It is the plugin's all the same (decision 70: a paid answer
+   * is not thrown away): `text` is what the model gave (its submitted arguments as JSON text, or its text), for the plugin to keep, show or ask again about.
+   */
+  readonly json_invalid?: true;
+  /** Why the model stopped generating, when reported by the Host inference adapter (`data-15`). */
+  readonly stop_reason?: "end_turn" | "max_tokens" | "cancelled";
+  /** True when the reply hit the output token / length cap and was cut short (`stop_reason === "max_tokens"`). */
+  readonly truncated?: true;
   /** Only when the provider reported it; a model the Host was given for a test reports nothing. */
   readonly usage?: { readonly input_tokens: number; readonly output_tokens: number };
 }
@@ -75,8 +98,8 @@ export type PluginModelFailure = ActionError & {
 export type PluginModelAvailability = ActionAvailability & { readonly runtime_label?: string; readonly vision?: boolean };
 
 /**
- * The Host's text model, for a plugin the Host runs itself that declares `model:read` or `model:invoke`. The list and availability
- * need either, declared and held: a plugin that only lists and picks models declares the read-only `model:read`. `complete()`
+ * The Host's text model, for a plugin the Host runs itself. The list and availability need `model:read` or `model:invoke`, as the
+ * permission service answers on each call (batch 113 P3; on the space's default unless the person refused it). `complete()`
  * needs `model:invoke`, and works only inside one of the plugin's own actions that declares `model:invoke` and is scheduled
  * "concurrent": the Host knows which action is running, the plugin passes no call context. The call's `beforeEffect()` is asked before the model is and again before the answer is handed over,
  * so a call that was cancelled, revoked, stopped, or whose action has already returned (`actions.expired`) gets no answer.

@@ -30,11 +30,11 @@ test("W4-1 Q02/Q04/Q08: 记成待办 and 记下灵光 are creation entries, made
   const project = await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "Create", actor_id: "user" }));
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
-  const caller: ActionCallContext = { actor_id: "web-user", actor_kind: "user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
+  const caller: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
     permissions: ["lingguang:read", "lingguang:write", "todo:read", "todo:write"] };
   const client = host.actionClient(ref);
   const actions = { discover: () => client.discover(caller), invoke: (reference: ActionReference, input: unknown) => client.invoke(caller, reference, input) };
-  const invoke = <O>(capability_id: string, input: unknown) => actions.invoke({ capability_id, version: 1 }, input) as Promise<O>;
+  const invoke = <O>(capability_id: string, input: unknown) => actions.invoke({ capability_id }, input) as Promise<O>;
   try {
     const directory = await actions.discover();
     // The offers queries only prepare now: the bar shows each entry once, as a creation entry.
@@ -81,13 +81,13 @@ test("W4-1 Q02/Q04/Q08: 记成待办 and 记下灵光 are creation entries, made
     // 记成待办: the same, by Todo's own revert.
     const todo = await create("记成待办", focus("c3"), "req-todo");
     assert.deepEqual([todo.created, todo.draft.basis, todo.subject?.kind], [true, "prepared", "todo_item"]);
-    const read = (id: string) => invoke<{ item: { id: string; title: string; revision: number; archived?: boolean; sources: { kind: string; subject: { kind: string; id: string } | null }[] } }>("todo.items.get", { id }).then(out => out.item);
+    const read = (id: string) => invoke<{ item: { id: string; title: string; revision: number; archived?: boolean; sources: { subject: { kind: string; id: string } | null }[] } }>("todo.items.get", { id }).then(out => out.item);
     const made = await read(todo.subject!.id);
-    assert.equal(made.title, "下周三前完成新手引导改版，周五发给二十个老用户试用并收集反馈");
-    assert.deepEqual(made.sources.map(source => [source.kind, source.subject?.kind, source.subject?.id]), [["material", "pages_document", "doc-1"]]);
+    assert.equal(made.title, "下周三前完成新手引导改版，周五发给二十个老用户试用并收集反馈。", "the whole first line, as written");
+    assert.deepEqual(made.sources.map(source => [source.subject?.kind, source.subject?.id]), [["pages_document", "doc-1"]], "the source keeps the document it came from");
     assert.equal((await create("记成待办", focus("c3"), "req-todo")).subject?.id, made.id, "the same request makes it once");
     await invoke("todo.items.update", { id: made.id, title: "改过的待办", expected_revision: made.revision });
-    await assert.rejects(undoCreated(OWNER, todo.undo_token!, actions));
+    await assert.rejects(undoCreated(OWNER, todo.undo_token!, actions), { code: "todo.conflict" });
     assert.equal((await read(made.id)).title, "改过的待办", "still there, as edited");
     const other = await create("记成待办", focus("c4", "约设计评审"), "req-todo-2");
     await undoCreated(OWNER, other.undo_token!, actions);
@@ -101,14 +101,14 @@ test("W4-1 Q02/Q04/Q08: 记成待办 and 记下灵光 are creation entries, made
 // ---- what decides between made at once and a card ---------------------------------------------------------------
 const provider = { provider_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e", title: "Notes", plugin_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e" } as ActionView["provider"];
 const view = (capability_id: string, action: Partial<ActionView["action"]> = {}, operation: ActionView["operation"] = "command"): ActionView => ({
-  capability_id, version: 1, provider_id: provider.provider_id, operation, provider, availability: { available: true },
+  capability_id, provider_id: provider.provider_id, operation, provider, availability: { available: true },
   action: { title: capability_id, description: capability_id, kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", scope: "project", audiences: ["user"], permissions: [],
     subject_kinds: ["note"], input_schema: { type: "object", required: ["title"], properties: { title: { type: "string" }, request_id: { type: "string" } } }, ...action },
 } as ActionView);
 const intake = (over: Record<string, unknown> = {}) => ({ intake_id: "note", item_kind: "note", title: "笔记", verb: "记成笔记", describe: "一条笔记", examples: ["一句话"],
-  prepare: { capability_id: "notes.offers", version: 1 }, ...over });
-const offers = view("notes.offers", defineFragmentOffersAction("notes.offers", 1, [FRAGMENT_ANY_OBJECT], "n", [], []).action, "query");
-const undo = { capability_id: "notes.remove", version: 1, input: { id: "note.id" } };
+  prepare: { capability_id: "notes.offers" }, ...over });
+const offers = view("notes.offers", defineFragmentOffersAction("notes.offers", [FRAGMENT_ANY_OBJECT], "n", [], []).action, "query");
+const undo = { capability_id: "notes.remove", input: { id: "note.id" } };
 
 for (const [name, entry, prepared] of [
   ["no undo declared", view("notes.create", { intake: intake() }), { title: "一条" }],
@@ -121,7 +121,7 @@ for (const [name, entry, prepared] of [
     const called: string[] = [];
     const actions = { discover: async () => directory, invoke: async (reference: ActionReference) => {
       called.push(reference.capability_id);
-      return { offers: [{ offer_id: "note", title: "记成笔记", action: { capability_id: "notes.create", version: 1 }, input: prepared }] };
+      return { offers: [{ offer_id: "note", title: "记成笔记", action: { capability_id: "notes.create" }, input: prepared }] };
     } };
     const at = focus("n1");
     const key = contextualCandidates(directory, at).find(item => item.origin === "intake")!.key;
@@ -143,7 +143,7 @@ test("W4-1 Q08: with an undo offered now, the entry is made at once and the undo
   const called: { capability_id: string; input: unknown }[] = [];
   const actions = { discover: async () => directory, invoke: async (reference: ActionReference, input: unknown) => {
     called.push({ capability_id: reference.capability_id, input });
-    return reference.capability_id === "notes.offers" ? { offers: [{ offer_id: "note", title: "记成笔记", action: { capability_id: "notes.create", version: 1 }, input: { title: "一条" } }] }
+    return reference.capability_id === "notes.offers" ? { offers: [{ offer_id: "note", title: "记成笔记", action: { capability_id: "notes.create" }, input: { title: "一条" } }] }
       : reference.capability_id === "notes.create" ? { note: { id: "n-7" } } : { ok: true };
   } };
   const at = focus("n2");
@@ -162,7 +162,7 @@ test("SUP-05 more than 20 live creations keep their own undo until the card is d
   const at = focus("many"), key = contextualCandidates(directory, at).find(item => item.origin === "intake")!.key;
   const notes = new Set<string>();
   const actions = { discover: async () => directory, invoke: async (reference: ActionReference, input: unknown) => {
-    if (reference.capability_id === "notes.offers") return { offers: [{ offer_id: "note", title: "记成笔记", action: { capability_id: "notes.create", version: 1 }, input: { title: "一条" } }] };
+    if (reference.capability_id === "notes.offers") return { offers: [{ offer_id: "note", title: "记成笔记", action: { capability_id: "notes.create" }, input: { title: "一条" } }] };
     if (reference.capability_id === "notes.create") {
       const id = (input as { request_id: string }).request_id;
       notes.add(id);
@@ -215,10 +215,10 @@ async function openHost(permissions: string[]) {
   const project = await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "Create", actor_id: "user" }));
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
-  const caller: ActionCallContext = { actor_id: "web-user", actor_kind: "user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions };
+  const caller: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions };
   const client = host.actionClient(ref);
   const actions = { discover: () => client.discover(caller), invoke: (reference: ActionReference, input: unknown) => client.invoke(caller, reference, input) };
-  return { actions, invoke: <O>(capability_id: string, input: unknown, version = 1) => actions.invoke({ capability_id, version }, input) as Promise<O>,
+  return { actions, invoke: <O>(capability_id: string, input: unknown, _version = 1) => actions.invoke({ capability_id }, input) as Promise<O>,
     close: async () => { await host.close(); await rm(home, { recursive: true, force: true }); } };
 }
 type PagesDocument = { id: string; title: string; version: number; body: { content?: { type: string; content?: { text?: string }[] }[] } };
@@ -243,7 +243,7 @@ test("W4-2-03 W4-2-04: 存为文档 is made at once by Pages, in Pages too, and 
     const retried = await create("req-doc");
     assert.equal(retried.subject?.id, document.id, "the same request makes it once");
     assert.equal(retried.undo_token, undefined, "a retry made nothing, so it has nothing to take back");
-    assert.equal((await invoke<{ documents: PagesDocument[] }>("pages.list", {})).documents.length, 1);
+    assert.equal((await invoke<{ items: PagesDocument[] }>("pages.list", {})).items.length, 1);
 
     // Under a heading, the heading is the title.
     const under = await create("req-doc-2", { ...focus("p2", "接口先不改，只加一层适配。"), surroundings: { heading_path: ["方案", "兼容性"], before: "", after: "" } });
@@ -264,36 +264,32 @@ test("W4-2-03 W4-2-04: 存为文档 is made at once by Pages, in Pages too, and 
     const again = await create("req-doc");
     assert.deepEqual([again.created, again.subject?.id, again.undo_token], [true, document.id, undefined]);
     assert.equal((await get(document.id)).title, "改过的标题", "still there, as it was edited");
-    assert.equal((await invoke<{ documents: PagesDocument[] }>("pages.list", {})).documents.some(item => item.id === document.id), true);
-    // The call that made it says so (`created_version`, which the undo reads); a retry does not.
+    assert.equal((await invoke<{ items: PagesDocument[] }>("pages.list", {})).items.some(item => item.id === document.id), true);
+    // The call that made it says so (`creation_token`, which the undo reads); a retry does not.
     const fields = { title: "直接调用", markdown: "正文", request_id: "req-direct" };
-    assert.equal((await invoke<{ created_version?: number }>("pages.create", fields, 1)).created_version, 1);
-    assert.equal((await invoke<{ created_version?: number }>("pages.create", fields, 1)).created_version, undefined);
+    const createdDirect = await invoke<{ creation_token?: string }>("pages.create", fields, 1);
+    assert.equal(typeof createdDirect.creation_token, "string");
+    assert.ok(createdDirect.creation_token!.length >= 32);
+    assert.equal((await invoke<{ creation_token?: string }>("pages.create", fields, 1)).creation_token, undefined);
   } finally { await close(); }
 });
 
-test("W4-2-05: 拆成目标步骤 always comes back as a draft for a card, and nothing is filed until the person submits it", { timeout: 60_000 }, async () => {
-  const { actions, invoke, close } = await openHost(["goals:read", "goals:write", "attention:write"]);
+test("choosing the Goals split intake prepares an actionable proposal card with the original passage", { timeout: 60_000 }, async () => {
+  const { actions, invoke, close } = await openHost(["goals:read", "goals:write", "attention:write", "model:invoke"]);
   try {
     const directory = await actions.discover();
     const at = focus("g1");
-    // One entry by `goals.tree.submit`'s own declaration: no longer a choice of the fragment offers, and not undoable.
-    assert.equal(fragmentCandidates(directory, at).some(item => item.title === "拆成目标步骤"), false);
-    const entry = contextualCandidates(directory, at).find(item => item.origin === "intake" && item.title === "拆成目标步骤")!;
-    assert.equal(entry.always_card, true);
-    const submit = directory.find(item => item.capability_id === "goals.tree.submit")!;
-    assert.equal(submit.action.undo, undefined, "withdrawing a proposal is the approval decision, not an undo");
-    assert.deepEqual(submit.action.result_view?.link, { label: "去 Goals 确认", href_template: "/projects/{project_id}/?openPlugin=goals#{/proposal/proposal_id}" });
-    assert.match(submit.action.result_view!.summary, /要在 Goals 里确认才生效/u);
-
-    const proposals = () => invoke<{ proposals: unknown[] }>("goals.tree.read", {}).then(out => out.proposals.length);
+    const candidates = contextualCandidates(directory, at).filter(item => item.action.capability_id === "goals.fragment.split");
+    assert.equal(candidates.length, 1, "one card for one operation");
+    const [entry] = candidates;
+    assert.equal(entry!.always_card, true);
+    const proposals = () => invoke<{ proposals: unknown[] }>("goals.tree.read", {}).then(out => out.proposals);
     const before = await proposals();
-    const out = await createChosen(OWNER, directory, at, undefined, entry.key, "req-goal", { actions, ports, signal: live });
+    const out = await createChosen(OWNER, directory, at, undefined, entry!.key, "req-goal", { actions, ports, signal: live });
     assert.deepEqual([out.created, out.undo_token, out.draft.basis, out.draft.missing], [false, undefined, "prepared", []]);
-    const input = out.draft.input as { items: { kind: string; payload: { title?: string } }[]; idempotency_key: string; summary: string };
+    const input = out.draft.input as { fragment: { targets: { text: string }[] }; idempotency_key: string };
     assert.equal(input.idempotency_key, "req-goal");
-    assert.deepEqual(input.items.filter(item => item.kind === "goal").map(item => item.payload.title), ["下周三前完成新手引导改版", "周五发给二十个老用户试用并收集反馈"]);
-    assert.match(out.draft.summary ?? "", /提交后要在 Goals 里确认才会生效/u);
-    assert.equal(await proposals(), before, "choosing it files nothing: only the card's submit does");
+    assert.deepEqual(input.fragment.targets.map(target => target.text), [PASSAGE]);
+    assert.deepEqual(await proposals(), before);
   } finally { await close(); }
 });

@@ -105,7 +105,7 @@ test("Q5: a downloaded server is actually started for a round and closed with it
     });
     void installs;
     const result = await intelligence.symbolIndex({ args: { path: "src/a.ts", symbol: "greet" } } as never);
-    assert.match(result, /a\.ts:3:10/u);
+    assert.match(result as string, /a\.ts:3:10/u);
     await intelligence.close();
     assert.match(readFileSync(process.env.FAKE_LSP_LOG, "utf8"), /exited/u);
   } finally { delete process.env.FAKE_LSP_LOG; home.close(); }
@@ -146,7 +146,7 @@ test("Q5: scoped packages and build versions can be installed; a local command i
         tools: { root: home.tools, allow: () => true },
       });
       const result = await intelligence.symbolIndex({ args: { path: "src/a.ts", symbol: "greet" } } as never);
-      assert.match(result, /a\.ts:3:10/u);
+      assert.match(result as string, /a\.ts:3:10/u);
       await intelligence.close();
       assert.equal(existsSync(join(home.tools, "not-downloaded")), false);
     } finally { process.env.PATH = saved; delete process.env.FAKE_LSP_LOG; }
@@ -180,4 +180,30 @@ chmod +x "$DEST/node_modules/.bin/fake-lsp"
     assert.ok(recorded.includes("fake-lsp@1.2.3"));
     assert.ok(!recorded.some(line => line.startsWith("MOLIS_WORK_")), "the platform environment does not reach npm");
   } finally { process.env.PATH = saved; delete process.env.MOLIS_WORK_ENCRYPTION_KEY; home.close(); }
+});
+
+test("cancelling one caller keeps a shared authorized download alive for the other", async () => {
+  const home = toolHome();
+  const entered = Promise.withResolvers<void>(), publish = Promise.withResolvers<void>(), secondAllowed = Promise.withResolvers<void>();
+  const firstCaller = new AbortController();
+  let installs = 0;
+  const options = { findProgram, toolsRoot: home.tools, allow: () => true, install: async ({ destination, signal }: { destination: string; signal: AbortSignal }) => {
+    installs++;
+    entered.resolve();
+    await publish.promise;
+    signal.throwIfAborted();
+    installFake(destination);
+  } };
+  try {
+    const first = ensureTool(spec, { ...options, signal: firstCaller.signal });
+    await entered.promise;
+    const second = ensureTool(spec, { ...options, allow: () => { secondAllowed.resolve(); return true; } });
+    await secondAllowed.promise;
+    await new Promise<void>(resolve => setImmediate(resolve));
+    firstCaller.abort();
+    await assert.rejects(first, { name: "AbortError" });
+    publish.resolve();
+    assert.ok(existsSync((await second).command));
+    assert.equal(installs, 1);
+  } finally { publish.resolve(); home.close(); }
 });

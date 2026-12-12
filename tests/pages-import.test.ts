@@ -83,11 +83,11 @@ test("Pages 导入拒绝无选择、重复选择、未知 key、坏请求标识�
     try {
       const prepared = await preview(store);
       const key = prepared.documents[0].key;
-      for (const selected_keys of [undefined, [], [key, key], ["unknown-document"], [12]]) {
-        await assert.rejects(() => post(store, "/api/pages/import", { files: FILES, selected_keys, request_id: randomUUID() }));
+      for (const [selected_keys, code] of [[undefined, "actions.input_invalid"], [[], "actions.input_invalid"], [[key, key], "actions.input_invalid"], [["unknown-document"], "pages.invalid"], [[12], "actions.input_invalid"]] as const) {
+        await assert.rejects(() => post(store, "/api/pages/import", { files: FILES, selected_keys, request_id: randomUUID() }), { code });
       }
       for (const request_id of [undefined, "", "not-a-uuid"]) {
-        await assert.rejects(() => post(store, "/api/pages/import", { files: FILES, selected_keys: [key], request_id }));
+        await assert.rejects(() => post(store, "/api/pages/import", { files: FILES, selected_keys: [key], request_id }), { code: "actions.input_invalid" });
       }
       assert.equal(store.list().length, 0);
     } finally { store.close(); }
@@ -136,9 +136,9 @@ test("Pages 整批创建失败会回滚，失败请求可用相同标识重试",
       const existing = store.create({ title: "原有文档", body: bodyOf("不应改动") });
       const batch = {
         request_id: randomUUID(), request_hash: "a".repeat(64),
-        documents: [{ title: "第一篇", body: bodyOf("第一篇") }, { title: "长".repeat(81), body: bodyOf("第二篇") }],
+        documents: [{ title: "第一篇", body: bodyOf("第一篇") }, { title: "第二篇", goal_id: "g".repeat(81), body: bodyOf("第二篇") }],
       };
-      assert.throws(() => store.importDocuments(batch), /标题须为/u);
+      assert.throws(() => store.importDocuments(batch), /Goal 标识过长/u);
       assert.deepEqual(store.list(), [existing]);
       const retried = store.importDocuments({ ...batch, documents: [{ title: "第一篇", body: bodyOf("第一篇") }] });
       assert.equal(retried.length, 1);
@@ -156,7 +156,7 @@ test("Pages 一批文件中有坏文件时，预览与导入都不写入", async
       for (const pathname of ["/api/pages/import/preview", "/api/pages/import"]) {
         await assert.rejects(() => post(store, pathname, {
           files, selected_keys: [prepared.documents[0].key], request_id: randomUUID(),
-        }));
+        }), { code: "pages.invalid" });
         assert.equal(store.list().length, 0);
       }
     } finally { store.close(); }
@@ -248,14 +248,35 @@ test("W5-01-PAGES-03 Pages on the Runtime: only the two import routes accept bod
     const ordinary = await pages.request(suffix, { title: "应拒绝", padding });
     // W3-02-D: a body that is too large is 413 (kind too_large), no longer the generic 400; the Pages import client clears the submission on it.
     assert.equal(ordinary.status, 413);
-    assert.match((await ordinary.json() as { error: string }).error, /请求内容过大/u);
+    const refused = await ordinary.json() as { code: string; details: unknown };
+    assert.deepEqual([refused.code, refused.details], ["actions.input_too_large", { max_bytes: 1_000_000 }]);
   }
   const tooLarge = await pages.request("/import/preview", { files: FILES, padding: " ".repeat(15_000_000) });
   assert.equal(tooLarge.status, 413);
-  assert.deepEqual(await tooLarge.json(), { error: "请求内容过大", code: "actions.input_too_large" });
+  const refused = await tooLarge.json() as { code: string; details: unknown };
+  assert.deepEqual([refused.code, refused.details], ["actions.input_too_large", { max_bytes: 15_000_000 }]);
   const persisted = openPagesStore(pages.home, pages.project.project_id);
   try {
     assert.equal(persisted.list().length, 1);
     assert.equal(persisted.list()[0].title, prepared.documents[0].title);
   } finally { persisted.close(); }
+});
+
+test("P1-10: pages store importDocuments aligns with schema maxItems (1000) and imports 101 documents cleanly", async () => {
+  await withHome(async (home) => {
+    const store = openPagesStore(home, PROJECT);
+    try {
+      const documents = Array.from({ length: 101 }, (_, index) => ({
+        title: `批量文档 ${index + 1}`,
+        body: bodyOf(`正文 ${index + 1}`),
+      }));
+      const imported = store.importDocuments({
+        request_id: randomUUID(),
+        request_hash: "a".repeat(64),
+        documents,
+      });
+      assert.equal(imported.length, 101);
+      assert.equal(store.list().length, 101);
+    } finally { store.close(); }
+  });
 });

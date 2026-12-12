@@ -21,14 +21,14 @@ const focus: SurfaceFocus = { context_id: "c1", plugin_id: "94020ba8-1177-4976-a
   object: { kind: "pages_document", id: "doc-1", version: 3, title: "留存计划" }, targets: [{ kind: "text_range", role: "paragraph", text: "约设计评审" }] };
 const provider = { provider_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e", title: "Notes", kind: "plugin", plugin_install_id: "install-1" } as ActionView["provider"];
 const view = (capability_id: string, action: Partial<ActionView["action"]> = {}, operation: ActionView["operation"] = "command", install = provider): ActionView => ({
-  capability_id, version: 1, provider_id: provider.provider_id, operation, provider: install, availability: { available: true },
+  capability_id, provider_id: provider.provider_id, operation, provider: install, availability: { available: true },
   action: { title: capability_id, description: capability_id, kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", scope: "project", audiences: ["user"], permissions: [],
     subject_kinds: ["note"], input_schema: { type: "object", required: ["title"], properties: { title: { type: "string" }, request_id: { type: "string" } } }, ...action },
 } as ActionView);
-const intake = { intake_id: "note", item_kind: "note", title: "笔记", verb: "记成笔记", describe: "一条笔记", examples: ["一句话"], prepare: { capability_id: "notes.offers", version: 1 } };
+const intake = { intake_id: "note", item_kind: "note", title: "笔记", verb: "记成笔记", describe: "一条笔记", examples: ["一句话"], prepare: { capability_id: "notes.offers" } };
 const DIRECTORY = [
-  view("notes.create", { intake, undo: { capability_id: "notes.remove", version: 1, input: { id: "note.id" } }, result_subject: { id: "note.id" } }),
-  view("notes.offers", defineFragmentOffersAction("notes.offers", 1, [FRAGMENT_ANY_OBJECT], "n", [], []).action, "query"),
+  view("notes.create", { intake, undo: { capability_id: "notes.remove", input: { id: "note.id" } }, result_subject: { id: "note.id" } }),
+  view("notes.offers", defineFragmentOffersAction("notes.offers", [FRAGMENT_ANY_OBJECT], "n", [], []).action, "query"),
   view("notes.remove"),
 ];
 
@@ -37,7 +37,7 @@ function owner(directory: readonly ActionView[] = DIRECTORY) {
   const called: string[] = [];
   const actions = { discover: async () => actions.directory, directory, invoke: async (reference: ActionReference) => {
     called.push(reference.capability_id);
-    return reference.capability_id === "notes.offers" ? { offers: [{ offer_id: "note", title: "记成笔记", action: { capability_id: "notes.create", version: 1 }, input: { title: "约设计评审" } }] }
+    return reference.capability_id === "notes.offers" ? { offers: [{ offer_id: "note", title: "记成笔记", action: { capability_id: "notes.create" }, input: { title: "约设计评审" } }] }
       : reference.capability_id === "notes.create" ? { note: { id: "n-1" } } : { ok: true };
   } };
   return { actions, called, removed: () => called.filter(id => id === "notes.remove").length };
@@ -100,9 +100,9 @@ test("S-40 the page hands back the token and nothing else: a body that names an 
   const undo = (body: unknown) => fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/contextual/undo`,
     { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   for (const body of [
-    { undo_token: token, capability_id: "notes.create", version: 1 },
+    { undo_token: token, capability_id: "notes.create" },
     { undo_token: token, input: { id: "n-other" } },
-    { undo_token: token, reference: { capability_id: "notes.remove", version: 1, provider_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e" } },
+    { undo_token: token, reference: { capability_id: "notes.remove", provider_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e" } },
   ]) {
     const refused = await undo(body);
     assert.equal(refused.status, 400, JSON.stringify(body));

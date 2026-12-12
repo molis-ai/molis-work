@@ -25,7 +25,9 @@ import { firstScreen, paint } from "./composer-view.js";
  *   only. While a menu opened by typing (`/`, `@`) is open, ↑ ↓ choose in it and Enter or Tab takes the row (composer-menus.ts).
  * - Every mount is a generation: mounting the same root again or `destroy` aborts the last one's signal, and whatever comes back
  *   for it later (an outcome, an upload, a pick, a draft read) is dropped. A page that takes the root away calls `destroy` first.
- * - A framed plugin page has no route to the sources (S-composer-source-call): its composer lists only its own files and commands.
+ * - Top-level and framed (`srcdoc`) composers share the same `offersSources` semantics (`SLIM-17` / `A-12`); inside a `srcdoc` plugin
+ *   frame, `+` sources and `@` search open a trusted parent-hosted picker overlay (`molisComposerSourcePicker`) so all source/pick/search
+ *   menus and unpicked results remain strictly in the parent document and only the single human-picked reference crosses back (`S-composer-source-call`).
  * - Drafts a deleted project or a removed plugin leaves are swept by composer-sweep.ts, in the Workbench document's own script.
  */
 
@@ -109,7 +111,7 @@ function wire(c: Composer, { drafts, menus, sender }: Parts, files: HTMLInputEle
     const target = (event.target as Element).closest<HTMLElement>("button, [role^=menuitem]");
     if (!target || !shell.contains(target) || target.matches(":disabled")) return;
     const data = target.dataset;
-    if (data.composerAdd !== undefined) { c.typed = ""; return menus.openAdd(true, true); }
+    if (data.composerAdd !== undefined) { c.typed = ""; return menus.openAdd(true, true, target); }
     if (data.composeMenuToggle !== undefined) return menus.toggleDelivery(target);
     if (data.composerDelivery) { c.delivery = data.composerDelivery as AgentSteerMode; c.close(); field.focus(); return c.paint(); }
     if (data.composerSend !== undefined || data.composerStatusAction === "retry") return void sender.send();
@@ -131,11 +133,12 @@ function wire(c: Composer, { drafts, menus, sender }: Parts, files: HTMLInputEle
     if (data.composerRetry) return void sender.retry(data.composerRetry);
     if (data.composerOpen) { const item = c.items.find((one) => one.key === data.composerOpen); return void (item?.thumb && openPicture(item, target as HTMLElement, c.options.attachments?.pictures?.close)); }
     if (data.composerFiles !== undefined) { c.close(); menus.untype(); return files.click(); }
+    if (data.composerParentSources !== undefined) return menus.openParentSources(target);
     if (data.composerSource && Array.isArray(c.sources)) return menus.pick(c.sources[Number(data.composerSource)]!);
     if (data.composerPick && c.picking && Array.isArray(c.picking.found)) {
       const chosen = c.picking.found[Number(data.composerPick)]!, source = c.picking.source;
       c.items = [...c.items, { key: itemKey(), title: chosen.title, state: "attached", from: `${source.provider} · ${source.title}`,
-        material: { kind: "material", ref: chosen.ref, title: chosen.title, source: { capability_id: source.capability_id, version: source.version, provider_id: source.provider_id } } }];
+        material: { kind: "material", ref: chosen.ref, title: chosen.title, source: { capability_id: source.capability_id, provider_id: source.provider_id } } }];
       menus.untype(); c.requestId = ""; c.close(); field.focus(); return c.paint();
     }
     if (data.composerMention) {

@@ -1,17 +1,18 @@
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginAttentionClient, PluginAttentionEntriesWriter, PluginContextLedgerClient } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginAttentionClient, PluginContextLedgerClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ContextAccess, ContextLedgerApi } from "@molis-ai/molis-work-contracts/modules/context-ledger";
+import { attentionEntries } from "@molis-ai/molis-work-plugin-sdk";
 import type { GoalDecisionAttentionPort } from "./goal-decision-attention.js";
 import type { GoalsEventInput, GoalsIdempotencyInput, GoalsJournal } from "./module/repository.js";
 import type { GovernanceJournal } from "./governance/repository.js";
-import { GOALS_PLUGIN_ID } from "./manifest.js";
+import { GOALS_PLUGIN_ID, goalsManifest } from "./manifest.js";
 import type { PluginSqlite } from "./plugin-sqlite.js";
 
 const portErrors = defineErrorCodes("goals.ports", { project_mismatch: "forbidden" });
 
 /**
- * What the modules' ports are, in a plugin (PG-094 S11): the platform's services, which already belong to one project and one caller,
+ * What the modules' ports are, in a plugin (PG-094 S11 / 113-4): the platform's services, which already belong to one partition and one caller,
  * behind the shapes the modules were written against. Each takes `PluginSqlite` for the window of the call it is in, so a write the
  * service makes joins the transaction the plugin's own rows are in. None of them chooses a project, an actor or an owner: a project
  * a caller names that is not this library's is refused, and the platform's service decides the rest.
@@ -20,7 +21,7 @@ function same(projectId: string, wanted: string): void {
   if (projectId !== wanted) throw portErrors.project_mismatch("这个项目库只属于一个项目，不能代别的项目读写");
 }
 
-/** The project's journal as `GoalsJournal` and `GovernanceJournal` take it: this plugin's own events and idempotency records, in the window's transaction. */
+/** The partition's journal as `GoalsJournal` and `GovernanceJournal` take it: this plugin's own events and idempotency records, in the window's transaction. */
 export function journalOver(sqlite: PluginSqlite, projectId: string): GoalsJournal & GovernanceJournal {
   return {
     eventCursor(wanted) { same(wanted, projectId); return sqlite.journalReader().eventCursor(); },
@@ -39,18 +40,18 @@ export function journalOver(sqlite: PluginSqlite, projectId: string): GoalsJourn
 }
 
 /**
- * Goal-decision Attention over `services.attention`: entries are Goals' own, and a write joins the call's transaction (Goals' tables are
- * in the shared project library: `services.attention.join`, deleted with that form by the Goals-move PR of batch 113 item 20).
+ * Goal-decision Attention over Goals' own partition library (`molis_attention_entries`, batch 113 item 20 / 113-4):
+ * reads come from `services.attention` (merging Goals' entries with the person's handling in `attention_dispositions`),
+ * and writes go directly to `molis_attention_entries` inside Goals' own WAL transaction via `attentionEntries(tx, manifest.attention)`.
  */
 export function attentionOver(sqlite: PluginSqlite, attention: PluginAttentionClient, projectId: string): GoalDecisionAttentionPort {
   const own = (owner: string): string => {
     if (owner !== GOALS_PLUGIN_ID) throw new ActionError("actions.forbidden", "Goals 只能处理自己的提醒");
     return owner;
   };
-  const write = <T>(operation: string, body: (writer: PluginAttentionEntriesWriter<AttentionEntryRecord>) => T): T => {
-    if (!attention.join) throw new ActionError("actions.execution_failed", "Goals 的提醒没有可写入的共享库");
-    return attention.join(sqlite.joined(operation), body);
-  };
+  const toRecord = (entry: Omit<AttentionEntryRecord, "project_id" | "owner_plugin_uuid">): AttentionEntryRecord => ({
+    ...entry, project_id: projectId, owner_plugin_uuid: GOALS_PLUGIN_ID,
+  });
   return {
     query: {
       list(wanted) {
@@ -74,11 +75,13 @@ export function attentionOver(sqlite: PluginSqlite, attention: PluginAttentionCl
         same(input.project_id, projectId);
         own(input.owner_plugin_uuid);
         const { subject_type, subject_id, reason, detail, entry_id } = input;
-        return write("写入提醒", writer => writer.create({ subject_type, subject_id, reason, ...(detail ? { detail } : {}), ...(entry_id ? { entry_id } : {}) }));
+        const result = attentionEntries(sqlite.joined("写入提醒"), goalsManifest.attention)
+          .create({ subject_type, subject_id, reason, ...(detail ? { detail } : {}), ...(entry_id ? { entry_id } : {}) });
+        return { entry: toRecord(result.entry), created: result.created };
       },
-      setStatus(wanted, entryId, status, expectedRevision) {
+      setStatus(wanted, entryId, status) {
         same(wanted, projectId);
-        return write("改提醒状态", writer => writer.setStatus(entryId, status, expectedRevision));
+        return toRecord(attentionEntries(sqlite.joined("改提醒状态"), goalsManifest.attention).setStatus(entryId, status));
       },
     },
   };

@@ -12,7 +12,7 @@ import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ProjectDeletionService, connectorPluginSlotActions, createPluginConnectionsPort, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { createPluginConnectionsClient, runInPluginAction, type PluginConnectionsPort } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { parsePluginBindingScope, pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
+import { parsePluginBindingScope, pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { connectionsProbe } from "./fixtures/connections-runtime.js";
 import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -29,10 +29,10 @@ const code = (expected: string) => (error: unknown) => error instanceof ActionEr
 const BAD_KEYS: readonly unknown[] = ["", "a/b", "a:b", "line\nbreak", "tab\there", "del\u007f", "x".repeat(129), 7, null];
 
 const manifest = {
-  plugin_uuid: PLUGIN, version: "1.0.0", name: "Connection records", kind: "app",
-  publisher: { publisher_id: "example", signature: "connection-records" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  plugin_uuid: PLUGIN, name: "Connection records", kind: "app",
+  publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: [{ permission: "connections:use", reason: "连接服务测试声明" }],
-  capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+  capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
   connections: { slots: [{ slot_id: "feed", service_id: "github", reason: "按来源读取", binding: "per_record" }, { slot_id: "account", service_id: "github", reason: "读取账号" }] },
 } as PluginManifest;
 
@@ -60,16 +60,16 @@ async function bound(t: TestContext) {
 }
 
 /** The plugin's client over `port`, and a way to run code as its own action in a project (or none). */
-function rig(port: PluginConnectionsPort, instance: { project_id?: string; plugin_id?: string; install_id?: string } = {}) {
+function rig(port: PluginConnectionsPort, instance: { project_id?: string; plugin_id?: string; install_id?: string } = {}, connections = manifest.connections) {
   const install_id = instance.install_id ?? INSTALL;
   const state = { active: true, granted: true, allowed: true, abort: new AbortController(), beforeEffect: async (): Promise<void> => {
     if (!state.allowed) throw new ActionError("actions.forbidden", "调用已撤销");
   } };
-  const client = createPluginConnectionsClient({ ...manifest, plugin_uuid: instance.plugin_id ?? PLUGIN }, port, { install_id, installation_generation: "g1",
+  const client = createPluginConnectionsClient({ ...manifest, connections, plugin_uuid: instance.plugin_id ?? PLUGIN }, port, { install_id, installation_generation: "g1",
     ...(instance.project_id ? { project_id: instance.project_id } : {}),
     assertActive: () => { if (!state.active) throw new ActionError("actions.forbidden", "实例已停止"); },
     requireGrant: () => { if (!state.granted) throw new ActionError("actions.forbidden", "连接授权已撤销"); } });
-  const action = (kind: "query" | "command"): ActionDefinition => ({ capability_id: "example.records.fetch", version: 1, operation: kind, action: {
+  const action = (kind: "query" | "command"): ActionDefinition => ({ capability_id: "example.records.fetch", operation: kind, action: {
     title: "fetch", description: "probe", scope: "project", kind: kind === "query" ? "query" : "operation", effect: kind === "query" ? "read" : "local_write", subject_kinds: [], audiences: ["user"],
     permissions: ["connections:use"], scheduling: "concurrent", input_schema: { type: "object" } } });
   const inAction = <T>(project_id: string | null, run: () => T, kind: "query" | "command" = "command"): T => runInPluginAction({ install_id, installation_generation: "g1", definition: action(kind),
@@ -89,6 +89,18 @@ test("S-71 RAC-347 the SDK reads a slot's binding only as installation or per_re
   for (const binding of ["project", "record", 1, null]) {
     assert.throws(() => parsePluginManifest({ ...manifest, connections: { slots: [{ slot_id: "feed", service_id: "github", reason: "按来源读取", binding }] } }), /binding/u, String(binding));
   }
+});
+
+test("S-71 E2 catalog slots accept only per-record sources and cannot dispatch arbitrary connection requests", async () => {
+  const slot = { binding: "per_record", service_kind: "source", reason: "Read the account selected for this source" } as const;
+  const connections = parsePluginManifest({ ...manifest, connections: { slots: [slot] } }).connections;
+  for (const invalid of [{ ...slot, binding: "installation" }, { ...slot, service_kind: "document_import" },
+    { ...slot, service_id: "some-account" }, { ...slot, slot_id: "some-account" }]) {
+    assert.throws(() => parsePluginManifest({ ...manifest, connections: { slots: [invalid] } }), { code: "plugin.declaration_invalid" });
+  }
+  const calls = { sent: 0 }, { client, inAction } = rig(port(calls), {}, connections);
+  await assert.rejects(inAction("p-1", () => client.request("source-service", { ...user, record_key: "same-record" })), code("plugin.connections_slot_undeclared"));
+  assert.equal(calls.sent, 0);
 });
 
 test("S-71 RAC-347 a record key is the plugin's only word: of a plain form, on a per_record slot only, refused before the Host's side is asked", async () => {
@@ -331,13 +343,13 @@ test("S-71 RAC-470 deleting a project removes its per_record bindings, of every 
   assert.equal(withConnectorConnections(home, store => store.get(connection.connection_id))?.connection_id, connection.connection_id, "the account itself stays");
 });
 
-test("S-71 RAC-471 an installation's per_record bindings in one project are matched on the separators: never another installation's or project's", async t => {
+test("S-71 RAC-471 a project's per_record bindings are matched on the separators: never another project's or installation slot", async t => {
   const home = await mkdtemp(join(tmpdir(), "connection-records-install-")); t.after(() => rm(home, { recursive: true, force: true }));
   const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "GitHub", token: BEARER_VALUE }));
   const rows = [[INSTALL, "p-1"], [`${INSTALL}x`, "p-1"], [INSTALL, "p-10"], [INSTALL, "p"]].map(([install_id, project_id]) => pluginBindingScope({ install_id: install_id!, project_id: project_id!, record_key: "src-1" }));
   for (const scope of [...rows, pluginBindingScope({ install_id: INSTALL })]) withConnectorConnections(home, store => store.bind({ scopeId: scope, pluginId: PLUGIN, slotId: "feed", serviceId: "github", connectionId: connection.connection_id }));
-  assert.equal(withConnectorConnections(home, store => store.forgetInstallationProjectBindings(INSTALL, "p-1")), 1);
-  assert.equal(withConnectorConnections(home, store => store.forgetInstallationProjectBindings(INSTALL, "p/1")), 0, "an id no scope can hold matches nothing");
+  assert.equal(withConnectorConnections(home, store => store.forgetProjectBindings("p-1")), 2);
+  assert.equal(withConnectorConnections(home, store => store.forgetProjectBindings("p/1")), 0, "an id no scope can hold matches nothing");
   const left = [...rows, pluginBindingScope({ install_id: INSTALL })].filter(scope => withConnectorConnections(home, store => store.binding(scope, PLUGIN, "feed")) !== null);
-  assert.deepEqual(left, [...rows.slice(1), pluginBindingScope({ install_id: INSTALL })]);
+  assert.deepEqual(left, [...rows.slice(2), pluginBindingScope({ install_id: INSTALL })]);
 });

@@ -1,13 +1,11 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
-import {
-  WORK_RECORDS_BOARD_STYLES,
-  WORK_RECORD_STYLES,
-  renderCategoryBar,
-  renderKindMark,
-  renderPrimitiveCatalog,
-} from "@molis-ai/molis-work-design-system";
+import { WORK_RECORD_STYLES, renderCategoryBar, renderKindMark } from "@molis-ai/molis-work-design-system";
+import { WORK_RECORDS_BOARD_STYLES, renderPrimitiveCatalog } from "@molis-ai/molis-work-design-board";
 import { withPageText } from "./fixtures/page-text.js";
+// The board's words (`resources/locales/catalog/`) are registered by the board's own entry, as when the Host loads it in developer mode.
+import "@molis-ai/molis-work-app-workbench/board";
 
 // 29 work records (docs/design/work-records/README.md「组件板新增」, decided 2026-11-04): the kind-coloured mark and the category
 // bar as shared renderers, their component-board sections in Chinese and English, semantic tokens only, and forced-colors rules.
@@ -78,4 +76,10 @@ test("OCL-02 OCL-09: the board renders #kind-mark and #category-bar in order, in
     assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b|rgba?\(|\d+ms|cubic-bezier/iu, "colours and motion come from tokens only");
   }
   assert.match(WORK_RECORD_STYLES, /forced-colors:\s*active/u, "forced-colors rules keep borders and fills visible");
+});
+
+// D-16 (12 assets): the Work Records client has no draft-period or save-period gate and no short-period warning.
+test("D-16 work records: the compiled client has no save or draft period gate", () => {
+  const wrBundle = readFileSync(new URL("../apps/workbench/dist/work-records-client.js", import.meta.url), "utf8");
+  assert.doesNotMatch(wrBundle, /savePeriod|draftPeriod|short-warn-title/);
 });

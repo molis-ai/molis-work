@@ -8,8 +8,8 @@ export const INSTALLED_PLUGIN_BUNDLE = "installed-plugin";
 export const INSTALLED_PLUGIN_PAGE_CLASS = "installed-plugin-page";
 
 /** The page an installed package's view sits in, standalone or in its frame. */
-export const renderInstalledPluginBody = (pluginId: string): string =>
-  '<main class="' + INSTALLED_PLUGIN_PAGE_CLASS + '" data-installed-plugin="' + escapeHtml(pluginId) + '"></main>';
+export const renderInstalledPluginBody = (pluginId: string, html = ""): string =>
+  '<main class="' + INSTALLED_PLUGIN_PAGE_CLASS + '" data-installed-plugin="' + escapeHtml(pluginId) + '">' + html + '</main>';
 
 /**
  * The sheet an installed package's frame links (`/assets/molis-work-plugins/installed-plugin.css`): the page its view sits on.

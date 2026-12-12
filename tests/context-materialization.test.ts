@@ -1,18 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
-import { createContextLedger, createContextMaterializer } from "@molis-ai/molis-work-module-context-ledger";
+import { createContextLedger, createContextLedgerSchema, createContextMaterializer } from "@molis-ai/molis-work-module-context-ledger";
 import type { ContextObjectRead, ObjectRef } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 
 const scope = { kind: "personal" as const, id: "project-a" };
 const access = { actor_id: "test-reader", scope };
 const goal: ObjectRef = { module: "plugins", plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", object_type: "goal", id: "goal-a", version: null, scope };
 const feed: ObjectRef = { module: "plugins", plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", object_type: "feed_item", id: "item-a", version: null, scope };
-const artifact: ObjectRef = { module: "artifacts", id: "artifact-a", version: 2, scope };
+const artifact: ObjectRef = { module: "artifacts", id: crypto.randomUUID(), version: null, scope };
 
 test("Context rebuild walks cyclic references once, preserves exact versions, and exposes missing/denied/stale sources", () => {
   const db = openTestSqlite(":memory:");
   try {
+    createContextLedgerSchema(db);
     const ledger = createContextLedger(db, { authorize: () => true });
     const materializer = createContextMaterializer(ledger);
     for (const [key, source, target] of [["goal-feed", goal, feed], ["feed-goal", feed, goal],
@@ -23,18 +24,18 @@ test("Context rebuild walks cyclic references once, preserves exact versions, an
     const calls: string[] = [];
     const read = (ref: ObjectRef): ContextObjectRead<string> => {
       calls.push(ref.id);
-      return { state: "resolved", ref: { ...ref, version: ref.version ?? 3 }, value: `owner:${ref.id}` };
+      return { state: "resolved", ref: ref.module === "artifacts" ? ref : { ...ref, version: ref.version ?? 3 }, value: `owner:${ref.id}` };
     };
     const result = materializer.rebuild(access, request, read);
-    assert.deepEqual(calls, ["goal-a", "item-a", "artifact-a"]);
+    assert.deepEqual(calls, ["goal-a", "item-a", artifact.id]);
     assert.deepEqual(result.nodes.map((node) => [node.requested.id, node.state]),
-      [["goal-a", "resolved"], ["item-a", "resolved"], ["artifact-a", "resolved"]]);
+      [["goal-a", "resolved"], ["item-a", "resolved"], [artifact.id, "resolved"]]);
     assert.equal(result.edges.length, 3);
     assert.equal(result.truncated, false);
     const snapshot = result.nodes[2]!;
-    assert.equal(snapshot.state === "resolved" && snapshot.ref.version, 2);
+    assert.deepEqual(snapshot.state === "resolved" && snapshot.ref, artifact);
     const stale = materializer.rebuild(access, { ...request, roots: [artifact] }, (ref) => ({
-      state: "resolved", ref: { ...ref, version: 3 }, value: "must-not-be-used",
+      state: "resolved", ref: { ...ref, id: crypto.randomUUID() }, value: "must-not-be-used",
     }));
     assert.deepEqual(stale.nodes, [{ requested: artifact, state: "stale" }]);
     for (const state of ["missing", "denied", "unavailable"] as const) {
@@ -53,6 +54,7 @@ test("Context rebuild walks cyclic references once, preserves exact versions, an
 test("Rebuild rejects unauthorized roots before content access and retries fresh owner state after failure", () => {
   const db = openTestSqlite(":memory:");
   try {
+    createContextLedgerSchema(db);
     const ledger = createContextLedger(db, { authorize: (input) => input.actor_id === "test-reader" });
     const materializer = createContextMaterializer(ledger);
     const request = { roots: [goal], direction: "outgoing" as const, relation_types: [], max_depth: 0, max_nodes: 10 };
@@ -81,6 +83,7 @@ test("Rebuild rejects unauthorized roots before content access and retries fresh
 test("F-modules-server-11 materializer distinguishes same object id across different plugin_id values", () => {
   const db = openTestSqlite(":memory:");
   try {
+    createContextLedgerSchema(db);
     const ledger = createContextLedger(db, { authorize: () => true });
     const materializer = createContextMaterializer(ledger);
     const sameIdGoal: ObjectRef = { module: "plugins", plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", object_type: "item", id: "shared-1", version: null, scope };

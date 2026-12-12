@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
@@ -9,7 +10,7 @@ import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent
 import { inspectActionCrossReferences, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { codingManifest, codingRouteActions, DEFAULT_SESSION_TITLE } from "@molis-ai/molis-work-plugin-coding";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, ensureSystemAgentService, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, ensureSystemAgentService, workspaceRefFor, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
@@ -32,10 +33,10 @@ function catalogHost(home: string) {
   const withCatalog = host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
   return { host, withCatalog };
 }
-/** Makes `path` the project's output, as the person does in the project's settings (`projects.directories.set_output@1`). */
-async function setOutput(client: ReturnType<MolisWorkLocalHost["actionClient"]>, person: ActionCallContext, path: string): Promise<ProjectDirectories> {
+/** Makes `path` the project's default directory, as the person does in the project's settings (`projects.directories.set_default@1`). */
+async function setDefault(client: ReturnType<MolisWorkLocalHost["actionClient"]>, person: ActionCallContext, path: string): Promise<ProjectDirectories> {
   const { revision } = await client.invoke(person, projectDirectoryActions.get, {}) as ProjectDirectories;
-  return await client.invoke(person, projectDirectoryActions.setOutput, { workspace_path: path, expected_revision: revision }) as ProjectDirectories;
+  return await client.invoke(person, projectDirectoryActions.setDefault, { workspace_path: path, expected_revision: revision }) as ProjectDirectories;
 }
 type Session = { session_id: string; title: string; mode: string | null; runs: AgentRunView[]; runtime_session_id: string | null;
   recovery: { message: string } | null; workspace_id?: string | null; mcp_tools?: unknown[] };
@@ -44,7 +45,6 @@ test("W5-01-CODING-70 Coding publishes the protocol's six roles once each, for t
   assert.deepEqual(Object.keys(roles).sort(), [...WORK_EXECUTOR_ROLES].sort());
   for (const role of WORK_EXECUTOR_ROLES) {
     assert.equal(roles[role].capability_id, `coding.executor.${role}`);
-    assert.equal(roles[role].version, 1);
     assert.deepEqual(roles[role].action.audiences, ["user"], `${role}: no Agent or MCP client reaches a role`);
   }
   assert.deepEqual(inspectActionDeclarations(Object.values(roles), undefined), []);
@@ -56,15 +56,17 @@ test("W5-01-CODING-71..76 the roles open, read and set a Coding session the page
   const home = await mkdtemp(join(tmpdir(), "coding-executor-"));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   const project = await catalog.createProject({ display_name: "执行方", actor_id: "web-user" });
-  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "coding", actor_id: "web-user" });
+  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("coding"), actor_id: "web-user" });
   catalog.close();
+  // The person turned Coding on: its agreement to drive Git (vcs:run, batch 113 #2627) is recorded as their enable records it.
+  await recordProjectEnabledConsentAtHome(home, project.project_id, [builtinPluginUuid("coding")]);
   await mkdir(join(home, "fixture"));
   const { host, withCatalog } = catalogHost(home);
   const owner: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private"] };
   const client = host.actionClient(molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }));
   // The project's one folder is its output, a folder of its own named `fixture`.
-  const folders = await setOutput(client, { ...owner, permissions: ["projects:settings"] }, join(home, "fixture"));
-  const workspace = folders.directories.find(row => row.roles.includes("output"))!;
+  const folders = await setDefault(client, { ...owner, permissions: ["projects:settings"] }, join(home, "fixture"));
+  const workspace = folders.directories.find(row => row.default)!;
   assert.equal(workspace.canonical_path, await realpath(join(home, "fixture")));
   const invoke = <Output>(role: WorkExecutorRole, input: unknown) => client.invoke(owner, roles[role], input) as Promise<Output>;
   const own = (session_id: string) => client.invoke(owner, find("coding.read-session"), { session_id }) as Promise<{ session: { title: string }; configuration: unknown }>;
@@ -135,8 +137,10 @@ test("CHO-37 SSC-05 SSC-17 batch 12 item 1: a folder the person can browse does 
   const browse = await mkdtemp(join(tmpdir(), "coding-executor-browse-"));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   const project = await catalog.createProject({ display_name: "执行目录", actor_id: "web-user" });
-  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "coding", actor_id: "web-user" });
+  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("coding"), actor_id: "web-user" });
   catalog.close();
+  // The person turned Coding on: its agreement to drive Git (vcs:run, batch 113 #2627) is recorded as their enable records it.
+  await recordProjectEnabledConsentAtHome(home, project.project_id, [builtinPluginUuid("coding")]);
   await mkdir(join(home, "output"));
   const { host, withCatalog } = catalogHost(home);
   const owner: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private", "projects:settings"] };
@@ -144,11 +148,11 @@ test("CHO-37 SSC-05 SSC-17 batch 12 item 1: a folder the person can browse does 
   const invoke = <Output>(role: WorkExecutorRole, input: unknown) => client.invoke(owner, roles[role], input) as Promise<Output>;
   try {
     await seedConfiguredModels(home, undefined, undefined, withCatalog);
-    const output = (await setOutput(client, owner, join(home, "output"))).directories.find(row => row.roles.includes("output"))!;
+    const output = (await setDefault(client, owner, join(home, "output"))).directories.find(row => row.default)!;
     const { revision } = await client.invoke(owner, projectDirectoryActions.get, {}) as ProjectDirectories;
-    const folders = await client.invoke(owner, projectDirectoryActions.addInput, { workspace_path: browse, expected_revision: revision }) as ProjectDirectories;
+    const folders = await client.invoke(owner, projectDirectoryActions.add, { workspace_path: browse, expected_revision: revision }) as ProjectDirectories;
     const input = folders.directories.find(row => row.workspace_id !== output.workspace_id)!;
-    assert.deepEqual(input.roles, ["input"], "the other folder is one the person can look at, not the output");
+    assert.equal(input.default, false, "the other folder is one the person can look at, not the default directory");
     // SSC-05: no project setting says where a panel browses, so looking at the other folder cannot reach where rounds run.
     assert.deepEqual((await client.discover(owner)).filter(row => /browsing|workspaces\.list|settings\.workspaces/.test(row.capability_id)).map(row => row.capability_id), [],
       "the old browsing and folder-list settings are gone");
@@ -216,7 +220,7 @@ test("W5-01-CODING-77..81 a round the Assistant starts is the page's round: same
     assert.ok(Date.now() < end, `the round ends: ${edited.runs[0]?.phase}`); await new Promise(resolve => setTimeout(resolve, 50));
   }
   assert.deepEqual(edited.runs.map(run => run.ref.run_id), [second.run_id]);
-  assert.deepEqual(edited.runs[0]!.frozen.skills.map(skill => [skill.ref.skill_id, skill.ref.version]), [["coding-review-change", 2]]);
+  assert.deepEqual(edited.runs[0]!.frozen.skills.map(skill => skill.ref.skill_id), ["coding-review-change"]);
 
   // W5-01-CODING-81: a start that is refused leaves the session as it was: nothing chosen, so the page still asks.
   const unread = await invoke<{ session_id: string }>("session.open", { title: "材料读不到" });

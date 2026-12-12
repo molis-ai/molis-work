@@ -1,5 +1,6 @@
-import { createSyncJsonContent, overviewRows, syncTupleLocation } from "@molis-ai/molis-work-plugin-sdk";
-import type { PluginStartContext, PluginSyncBinding, PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
+import { overviewRows } from "@molis-ai/molis-work-plugin-sdk";
+import type { PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginSyncCollectionDefinition, SyncPortableRow, SyncTrackedTable } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { workBriefErrors } from "./error.js";
 import { WORK_BRIEF_PROJECT_PLUGIN_ID } from "./identity.js";
@@ -22,7 +23,10 @@ const tracking: SyncTrackedTable[] = [{ table: "briefs", key,
 ...childTables.map(table => ({ table, key, lookup: { table: "briefs", match: [{ column: "id", rowColumn: "brief_id" }] } }))];
 
 export const workBriefSync: PluginSyncDeclaration = { protocol_version: 1, collections: [
-  { id: collection, title: "简报", schema_version: 1, requires: [], tracking },
+  // R8 owner catalog. The collection declares its keys, conflict rule and supported activation here.
+  { id: collection,
+    adapter: { projection: "owner", conflict: "keep-both", availability: "active", location: { surface: WORK_BRIEF_PROJECT_PLUGIN_ID, project: true, record: 2 } },
+    title: "简报", schema_version: 1, requires: [], tracking },
 ] };
 
 type BriefKey = { projectId: string; briefId: string };
@@ -44,8 +48,8 @@ function portableRoot(value: unknown, key: BriefKey) {
     && (row.artifact_id === "" || id(row.artifact_id)) && version(row.artifact_version, 0)
     && (row.artifact_id === "") === (row.artifact_version === 0));
   const fixed = Object.entries(object(parse(row.fixed_json))).map(([fixedVersion, mark]) => {
-    const entry = object(mark, ["artifact_id", "artifact_version", "at"], []);
-    requireBriefSync(/^[1-9]\d*$/u.test(fixedVersion) && version(Number(fixedVersion)) && id(entry.artifact_id) && version(entry.artifact_version) && stamp(entry.at));
+    const entry = object(mark, ["version_uuid", "artifact_id", "artifact_version", "at"], []);
+    requireBriefSync(/^[1-9]\d*$/u.test(fixedVersion) && version(Number(fixedVersion)) && isUuid(entry.version_uuid) && id(entry.artifact_id) && version(entry.artifact_version) && stamp(entry.at));
     return { version: Number(fixedVersion), id: String(entry.artifact_id), artifactVersion: Number(entry.artifact_version) };
   });
   return { row: row as SyncPortableRow, fixed };
@@ -112,13 +116,6 @@ export const briefCollection = (partition: string): PluginSyncCollectionDefiniti
     return { row, high };
   };
   return {
-    isConcurrentSingleton(event) {
-      const value = event.value;
-      if (!value || typeof value !== 'object' || !('brief' in value)) return false;
-      const brief = value.brief;
-      return !!brief && typeof brief === 'object' && 'scope' in brief && brief.scope === 'home' &&
-        !!db.prepare("SELECT 1 FROM briefs WHERE scope = 'home'").get();
-    },
     authorizeKey(key) {
       const selected = decode(key);
       context.project(selected.projectId);
@@ -175,13 +172,3 @@ export const briefCollection = (partition: string): PluginSyncCollectionDefiniti
     },
   };
 } });
-
-/** Each partition's instance owns its library's journal: its briefs, keyed by the partition the platform bound the library to. */
-export function workBriefSyncBindings(context: PluginStartContext): PluginSyncBinding[] {
-  const scope = context.sync, service = context.services?.sync;
-  if (!scope || !service) return [];
-  const projectLocation = syncTupleLocation(WORK_BRIEF_PROJECT_PLUGIN_ID, true, 2);
-  return [{ collection_id: collection, replica: service.collection(collection, briefCollection(context.project_id!)),
-    content: createSyncJsonContent({ spaceId: scope.spaceId, authorize: scope.assertActive }),
-    locate: projectLocation }];
-}

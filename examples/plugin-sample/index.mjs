@@ -1,4 +1,4 @@
-import { defineErrorCodes, definePlugin, defineAction, definePollingIntegrationPlugin, bindActionHandler, bindOwnerPluginAction, bindArtifactPreview } from "@molis-ai/molis-work-plugin-sdk";
+import { pageCaller, subjectContextPage, pageByKey, defineErrorCodes, definePlugin, defineAction, bindActionHandler, bindOwnerPluginAction, bindArtifactPreview } from "@molis-ai/molis-work-plugin-sdk";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { defineStateMachine } from "@molis-ai/molis-work-plugin-sdk/state-machine";
 import manifest from "./manifest.json" with { type: "json" };
@@ -6,7 +6,6 @@ import manifest from "./manifest.json" with { type: "json" };
 const noteErrors = defineErrorCodes("notes", {
   not_found: "not_found",
   setting_invalid: "invalid",
-  setting_conflict: "conflict",
 });
 
 /** Where the sample says its results come from. */
@@ -32,16 +31,17 @@ export default definePlugin({
       if (!Number.isSafeInteger(count) || count < 0) throw new Error("Invalid saved counter");
       return count;
     }
-    function resultAt(version) {
-      const result = services.artifacts.read({ artifact_id: artifactId, version });
+    // A version is named by its UUID; the line (`artifactId`) and the number are the sample's own way to find its latest one.
+    function resultAt(version_uuid) {
+      const result = services.artifacts.read({ version_uuid });
       if (!result) throw new Error("Published result could not be read");
-      return { artifact_id: artifactId, version, payload: result.payload };
+      return { version_uuid, version: result.version, payload: result.payload };
     }
     function publishResult() {
       const count = savedCount();
       resultMachine.assert(count === 0 ? "empty" : "saved", "save");
       const version = count + 1;
-      services.artifacts.publish({
+      const { artifact } = services.artifacts.publish({
         artifact_id: artifactId, version, artifact_type_id: "com.example.note", schema_version: 1,
         content: { kind: "inline", payload: { title: "Local sample result", sequence: version } },
         // A 成果 says what it pins, what it is called and what its content is.
@@ -50,7 +50,7 @@ export default definePlugin({
       });
       // Publish first: if interrupted before this write, the same version/content can replay safely.
       storage.set("saved-count", String(version));
-      return resultAt(version);
+      return resultAt(artifact.version_uuid);
     }
     services.ui.register({
       descriptor: {
@@ -65,33 +65,30 @@ export default definePlugin({
           + "</p><p>" + t("notes.main.source", { name: SAMPLE_SOURCE }) + "</p></section>";
       },
     });
-    const provider = {
-      type: "local-sample",
-      async health() { return { ok: true, status: "connected", message: "Local sample is ready" }; },
-      async sync() {
-        const result = await services.actions.invoke(publishAction, {});
-        return { ok: true, mode: "live", cursor: { version: result.version }, items: [{
-          externalId: artifactId + "@" + result.version, title: "Local sample result", kind: "update",
-          summary: "Saved personal Artifact version " + result.version,
-        }] };
-      },
-    };
+    const health = async () => ({ ok: true, status: "connected", message: "Local sample is ready" });
     // The declarations every plugin can make, the same as the built-in ones (batch 44 PEQ-05): a blank starting point, 「挂到…」 on its own
     // notes, a resume summary for outside Agents, a write the person confirms in the platform's decision, and a settings section.
-    const notes = sampleNotes(storage, services.project_database, manifest.plugin_uuid);
-    const polling = definePollingIntegrationPlugin({ manifest, createProvider: () => provider });
+    const notes = sampleNotes(storage, services.database, manifest.plugin_uuid);
     // The machines this code runs; the platform checks them against the Manifest's state_machines before the plugin starts.
-    return { ...await polling.start(context), state_machines: [resultMachine.describe()], actions: [
-      defineAction(healthAction, () => provider.health()).handler,
-      bindOwnerPluginAction(context, readAction, () => { const count = savedCount(); return { count, latest: count ? resultAt(count) : null }; }),
-      bindOwnerPluginAction(context, publishAction, () => publishResult()),
-      // The owner's half of the preview the 成果库 and the side panel show: this plugin's own type, as text.
-      bindArtifactPreview(previewAction, "com.example.note", artifact => ({
-        media_type: "text/markdown", text: "# " + artifact.payload.title + "\n\nResult " + artifact.payload.sequence + "\n",
-      })),
-      // The Manifest was checked whole when the plugin was parsed: the 「挂到…」 parts name each other, so each is bound as declared.
-      ...Object.entries(notes).map(([name, handle]) => bindActionHandler(definition(name), (input, context) => handle(context, input))),
-    ] };
+    return {
+      kind: "app",
+      state_machines: [resultMachine.describe()],
+      actions: [
+        defineAction(healthAction, () => health()).handler,
+        bindOwnerPluginAction(context, readAction, () => { const count = savedCount(), head = count ? services.artifacts.head(artifactId) : null; return { count, latest: head ? resultAt(head.version_uuid) : null }; }),
+        bindOwnerPluginAction(context, publishAction, () => publishResult()),
+        // The owner's half of the preview the 成果库 and the side panel show: this plugin's own type, as text.
+        bindArtifactPreview(previewAction, "com.example.note", artifact => ({
+          media_type: "text/markdown", text: "# " + artifact.payload.title + "\n\nResult " + artifact.payload.sequence + "\n",
+        })),
+        // The Manifest was checked whole when the plugin was parsed: the 「挂到…」 parts name each other, so each is bound as declared.
+        ...Object.entries(notes).map(([name, handle]) => bindActionHandler(definition(name), (input, context) => handle(context, input))),
+      ],
+      async onDue(delivery, dueContext) {
+        dueContext.beforeEffect();
+        return { reminder: { title: delivery.entry_key } };
+      },
+    };
   },
 });
 
@@ -143,9 +140,9 @@ function sampleNotes(storage, projectDatabase, pluginId) {
     return { values: [{ key: "greeting", revision, state: "ok", value, source, layers: { provider_default: "Hello", ...(project !== null ? { project } : {}), ...(personal !== null ? { personal } : {}) } }] };
   };
   return {
-    "notes.read": (_context, input) => {
+    "notes.read": (caller, input) => {
       const state = read(), note = find(state, input.subject_id);
-      return { subject: { kind: NOTE, id: note.id }, revision: String(state.revision), title: note.title, content: "", truncated: false, open: { surface: pluginId, id: note.id } };
+      return subjectContextPage({ subject: { kind: NOTE, id: note.id }, revision: String(state.revision), title: note.title, content: "", open: { surface: pluginId, id: note.id } }, input, caller);
     },
     "notes.create": async context => {
       const note = await write(context, state => {
@@ -174,9 +171,10 @@ function sampleNotes(storage, projectDatabase, pluginId) {
       });
       return attachedTo(read(), key);
     },
-    "attach.candidates": (_context, input) => {
+    "attach.candidates": (caller, input) => {
       const key = input.subject.kind + ":" + input.subject.id, notes = read().notes, on = note => note.bindings.some(binding => binding.key === key);
-      return { targets: [...notes.filter(on), ...notes.filter(note => !on(note))].map(note => ({ subject: { kind: NOTE, id: note.id }, current: on(note) })) };
+      return pageByKey(notes.map(note => ({ subject: { kind: NOTE, id: note.id }, current: on(note) })), input, 50,
+        target => (target.current ? "0" : "1") + target.subject.id, pageCaller(caller), ["placement.candidates", input.subject.kind, input.subject.id]);
     },
     // A new note named so, with the object on it; the same request makes the same note. The new one is named first.
     "attach.create": async (context, input) => {
@@ -214,15 +212,15 @@ function sampleNotes(storage, projectDatabase, pluginId) {
     "settings.read": () => values(),
     "settings.write": async (context, input) => {
       if (input.key !== "greeting") throw noteErrors.setting_invalid("No such setting");
-      if (input.expected_revision !== values().values[0].revision) throw noteErrors.setting_conflict("The setting changed meanwhile");
       if ("set" in input.change && (typeof input.change.set !== "string" || input.change.set.length > 80)) {
         throw noteErrors.setting_invalid("A greeting is text of at most 80");
       }
       await context?.beforeEffect?.();
-      if (input.expected_revision !== values().values[0].revision) throw noteErrors.setting_conflict("The setting changed meanwhile");
+      const prior = setting(input.layer);
+      const previous = prior !== null ? { set: prior } : { inherit: true };
       if ("set" in input.change) storage.set("setting:greeting:" + input.layer, input.change.set);
       else storage.delete("setting:greeting:" + input.layer);
-      return values();
+      return { ...values(), previous };
     },
   };
 }

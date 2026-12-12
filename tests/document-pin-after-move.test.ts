@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, nextPinnedVersion, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PPT_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-ppt/contract";
-import { pagesActions, PAGES_ACTION_PERMISSIONS, PAGES_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-pages";
-import { formActions, FORM_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-form";
-import { datasetActions, DATASET_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-dataset";
-import { pptActions, PPT_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-ppt";
+import { pagesActions, PAGES_PLUGIN_ID, PAGES_ACTION_PERMISSIONS, PAGES_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-pages";
+import { formActions, FORM_PLUGIN_ID, FORM_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-form";
+import { datasetActions, DATASET_PLUGIN_ID, DATASET_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-dataset";
+import { pptActions, PPT_PLUGIN_ID, PPT_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-ppt";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
+import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { openTestHome } from "./fixtures/test-home.js";
 import { PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION, placementActions } from "@molis-ai/molis-work-contracts/services/placement";
 
@@ -17,7 +19,7 @@ import { PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION, placementActions
 const body = (text: string) => ({ type: "doc" as const, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
 interface Kind {
   name: string;
-  slug: string;
+  pluginId: string;
   subject: string;
   prefix: string;
   permissions: readonly string[];
@@ -27,32 +29,33 @@ interface Kind {
   seed: (title: string) => object;
   edit: (title: string) => object;
 }
+/** Pages keeps its versions itself (batch 111), so they move with the document; the others still count on the 成果库 of each project. */
+const pages: Kind = { name: "Pages", pluginId: PAGES_PLUGIN_ID, subject: PAGES_SUBJECT_KIND, prefix: "pages-", permissions: PAGES_ACTION_PERMISSIONS, record: "document", seed: title => ({ title, body: body("first") }),
+    edit: title => ({ title, body: body(title) }), create: pagesActions.create, update: pagesActions.update, get: pagesActions.get, promote: pagesActions.promote };
 const kinds: Kind[] = [
-  { name: "Pages", slug: "pages", subject: PAGES_SUBJECT_KIND, prefix: "pages-", permissions: PAGES_ACTION_PERMISSIONS, record: "document", seed: title => ({ title, body: body("first") }),
-    edit: title => ({ title, body: body(title) }), create: pagesActions.create, update: pagesActions.update, get: pagesActions.get, promote: pagesActions.promote },
-  { name: "Form", slug: "form", subject: "form", prefix: "form-", permissions: FORM_ACTION_PERMISSIONS, record: "form", seed: title => ({ title }),
+  { name: "Form", pluginId: FORM_PLUGIN_ID, subject: "form", prefix: "form-", permissions: FORM_ACTION_PERMISSIONS, record: "form", seed: title => ({ title }),
     edit: title => ({ title }), create: formActions.create, update: formActions.update, get: formActions.get, promote: formActions.promote },
-  { name: "Dataset", slug: "dataset", subject: "dataset", prefix: "dataset-", permissions: DATASET_ACTION_PERMISSIONS, record: "dataset", seed: title => ({ title }),
+  { name: "Dataset", pluginId: DATASET_PLUGIN_ID, subject: "dataset", prefix: "dataset-", permissions: DATASET_ACTION_PERMISSIONS, record: "dataset", seed: title => ({ title }),
     edit: title => ({ title }), create: datasetActions.create, update: datasetActions.update, get: datasetActions.get, promote: datasetActions.promote },
-  { name: "PPT", slug: "ppt", subject: PPT_SUBJECT_KIND, prefix: "ppt-", permissions: PPT_ACTION_PERMISSIONS, record: "presentation", seed: title => ({ title }),
+  { name: "PPT", pluginId: PPT_PLUGIN_ID, subject: PPT_SUBJECT_KIND, prefix: "ppt-", permissions: PPT_ACTION_PERMISSIONS, record: "presentation", seed: title => ({ title }),
     edit: title => ({ title }), create: pptActions.create, update: pptActions.update, get: pptActions.get, promote: pptActions.promote },
 ];
 
 async function fixture(t: test.TestContext, kind: Kind) {
   const { home, host, createProject } = await openTestHome(t);
-  const aProject = await createProject("Project A", [kind.slug]);
-  const bProject = await createProject("Project B", [kind.slug]);
+  const aProject = await createProject("Project A", [kind.pluginId]);
+  const bProject = await createProject("Project B", [kind.pluginId]);
   const personalProject = await host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: home }, async catalog => {
     // A new Home's personal space starts with Schedule only (batch 108): the plugin is added there as in each project.
     const personal = await catalog.ensurePersonalSpace();
-    catalog.addProjectPlugin({ project_id: personal.project_id, plugin_id: kind.slug, actor_id: LOCAL_PERSON_ACTOR_ID });
+    catalog.addProjectPlugin({ project_id: personal.project_id, plugin_id: kind.pluginId, actor_id: LOCAL_PERSON_ACTOR_ID });
     return personal;
   });
   const personalRef = molisWorkHostProjectReference({ databasePath: personalProject.database_path, projectId: personalProject.project_id });
   const refA = aProject.reference, refB = bProject.reference;
   const person = await host.localPersonContext(refA);
   const as = (ref: typeof refA, actor_id: string, audience: ActionCallContext["audience"]) =>
-    bindActionClient(host.actionClient(ref), () => ({ ...person, project_id: ref.project_id, actor_id, audit_actor_id: "fixture-audit", audience,
+    bindActionClient(host.actionClient(ref), () => ({ ...person, project_id: ref.project_id, actor_id, audience,
       permissions: [...new Set([...person.permissions, ...kind.permissions])] }));
   const a = as(refA, "owner", "user"), b = as(refB, "owner", "user"), personal = as(personalRef, "owner", "user");
   const versions = (ref: typeof refA, artifactId: string) => host.withProject(ref, runtime => runtime.artifacts.query.listArtifactVersions(ref.project_id, artifactId));
@@ -61,7 +64,7 @@ async function fixture(t: test.TestContext, kind: Kind) {
     permissions: [...new Set([...person.permissions, PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION, ...kind.permissions])] }));
   const move = (from: typeof refA, id: string, to: typeof refA) =>
     mover.invoke(placementActions.move, { object: { kind: kind.subject, id, project_id: from.project_id }, to_project_id: to.project_id });
-  return { refA, refB, personalRef, a, b, personal, as, versions, move };
+  return { home, refA, refB, personalRef, a, b, personal, as, versions, move };
 }
 
 for (const kind of kinds) {
@@ -151,7 +154,7 @@ for (const kind of kinds) {
 }
 
 test("W1-18-PIN-CURRENT-01 next pin retains a pending number and otherwise follows the current project line", () => {
-  const head = (version: number, source_revision: number | null) => ({ version, source_revision });
+  const head = (version: number, source_revision: number | null) => ({ version_uuid: crypto.randomUUID(), version, source_revision });
   assert.equal(nextPinnedVersion({ recorded: 0, pending: null, head: null }), 1, "first pin");
   assert.equal(nextPinnedVersion({ recorded: 3, pending: null, head: head(3, 7) }), 4, "everything in the 成果库 is recorded");
   assert.equal(nextPinnedVersion({ recorded: 2, pending: 3, head: head(3, 7) }), 3, "a pending pin keeps its number");
@@ -159,4 +162,30 @@ test("W1-18-PIN-CURRENT-01 next pin retains a pending number and otherwise follo
   assert.equal(nextPinnedVersion({ recorded: 0, pending: null, head: head(1, 4) }), 2, "a write that names its source revision was recorded once: the record was moved or restored");
   assert.equal(nextPinnedVersion({ recorded: 0, pending: null, head: head(3, 4) }), 4, "several unrecorded versions are never one interrupted pin");
   assert.equal(nextPinnedVersion({ recorded: 1, pending: null, head: head(5, null) }), 6);
+});
+
+test("Pages: a document's fixed versions move with it, readable where it is and nowhere it was, numbered on", async t => {
+  const f = await fixture(t, pages);
+  const id = ((await f.a.invoke(pagesActions.create, { title: "First", body: body("first") }))).document.id;
+  const first = await f.a.invoke(pagesActions.promote, { id });
+  const listed = async (client: typeof f.a) => (await client.invoke(artifactsActions.browser, { reference: null, supported_types: [] })).versions
+    .filter(version => version.origin.kind === "pinned" && version.origin.subject.id === id).map(version => [version.version, version.version_uuid]).sort();
+  const partitionOf = (uuid: string) => openAssetBlobStore(f.home).record(uuid)?.partition_id;
+  assert.equal(partitionOf(first.artifact.version_uuid), f.refA.project_id);
+
+  await f.move(f.refA, id, f.refB);
+  assert.equal((await f.b.invoke(pagesActions.get, { id })).document.fixed_ordinal, 1, "the version came along");
+  assert.deepEqual([await listed(f.a), await listed(f.b)], [[], [[1, first.artifact.version_uuid]]], "the same version, in the project the document is in");
+  assert.equal(partitionOf(first.artifact.version_uuid), f.refB.project_id, "its bytes count as that project's, for reading and for deletion");
+  const { selected } = await f.b.invoke(artifactsActions.read, { reference: first.artifact, supported_types: [] });
+  assert.match((await f.b.invoke(pagesActions.artifactPreview, { artifact: selected! })).data, /first/u);
+
+  await f.b.invoke(pagesActions.update, { id, title: "Second", body: body("second") });
+  const second = await f.b.invoke(pagesActions.promote, { id });
+  assert.deepEqual([second.ordinal, second.recovered], [2, false], "numbering goes on");
+  await f.move(f.refB, id, f.personalRef);
+  await f.move(f.personalRef, id, f.refA);
+  assert.deepEqual(await listed(f.a), [[1, first.artifact.version_uuid], [2, second.artifact.version_uuid]].sort());
+  assert.deepEqual(await listed(f.b), []);
+  assert.equal((await f.a.invoke(pagesActions.promote, { id })).recovered, true, "nothing changed on the way, so there is nothing new to fix");
 });

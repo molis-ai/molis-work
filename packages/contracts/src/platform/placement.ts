@@ -1,9 +1,11 @@
+import { ARTIFACT_REFERENCE_SCHEMA } from "../modules/artifact-reference.js";
+import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "./refresh.js";
 import { ActionError } from "./action-errors.js";
 import type { ActionCallContext, ActionDefinition, ActionExecutionContext, ActionHandlerBinding } from "./actions.js";
 import { bindActionHandler, inputSchemaFor } from "./action-input.js";
 import { ACTION_SUBJECT_SCHEMA, type ActionSubject } from "./action-subjects.js";
 import type { MaterialRef } from "./project-materials.js";
-import type { PlacementRelationDeclaration, PlacementRelationRole, PlacementRelationTarget } from "./placement-relation.js";
+import type { PlacementRelationRole, PlacementRelationTarget } from "./placement-relation.js";
 
 /**
  * How a plugin lets the system move or copy one of its objects between locations (specs/archive/work-placement §7.1).
@@ -15,8 +17,6 @@ export const PLACEMENT_MOVE_INPUT_TYPE = "molis.placement.move.input.v1";
 export const PLACEMENT_MOVE_OUTPUT_TYPE = "molis.placement.move.output.v1";
 export const PLACEMENT_COPY_INPUT_TYPE = "molis.placement.copy.input.v1";
 export const PLACEMENT_COPY_OUTPUT_TYPE = "molis.placement.copy.output.v1";
-/** The personal space is an ordinary project partition with this reserved identity. */
-export const PERSONAL_SPACE_PROJECT_ID = "personal";
 
 export interface PlacementMoveInput { subject: ActionSubject; to_project_id: string }
 export interface PlacementCopyInput { subject: ActionSubject; to_project_id: string; request_id: string }
@@ -27,31 +27,28 @@ const projectId = { type: "string", minLength: 1, maxLength: 120, pattern: "^[A-
 export const PLACEMENT_MOVE_INPUT_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, to_project_id: projectId },
   required: ["subject", "to_project_id"] } as const;
 export const PLACEMENT_COPY_INPUT_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, to_project_id: projectId,
-  request_id: { type: "string", minLength: 1, maxLength: 200 } }, required: ["subject", "to_project_id", "request_id"] } as const;
+  request_id: { type: "string", minLength: 1 } }, required: ["subject", "to_project_id", "request_id"] } as const;
 export const PLACEMENT_RESULT_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, project_id: projectId,
-  revision: { type: "string", minLength: 1, maxLength: 200 } }, required: ["subject", "project_id", "revision"] };
+  revision: { type: "string", minLength: 1 } }, required: ["subject", "project_id", "revision"] };
 
 /** Moving or copying changes who can read an object; only the person decides it, never an agent or a workflow. */
-const metadata = (kinds: readonly string[], title: string, permissions: readonly string[], scope: "project" | "home" = "project") => ({
-  title, kind: "operation" as const, effect: "local_write" as const, scope, audiences: ["user" as const], permissions: [...permissions], subject_kinds: [...kinds],
+const metadata = (kinds: readonly string[], title: string, permissions: readonly string[]) => ({
+  title, kind: "operation" as const, effect: "local_write" as const, scope: "project" as const, audiences: ["user" as const], permissions: [...permissions], subject_kinds: [...kinds],
 });
 
 /**
- * Move keeps the object's identity and every link to it; only where it belongs changes.
- * `project` (the default): the object lives in a project partition and the action runs there, moving it to another partition.
- * `home`: the plugin keeps its objects in the person's Home and records itself which project each belongs to (a todo list);
- * the action runs at Home and `to_project_id` is the new belonging — a project, or the personal space.
+ * Move keeps the object's identity and every link to it; only where it belongs changes. The object lives in a partition (a project
+ * or the personal space) and the action runs there, moving it to another partition.
  */
-export function defineObjectMoveAction(capabilityId: string, version: number, kinds: readonly string[], title: string, permissions: readonly string[],
-  scope: "project" | "home" = "project"): ActionDefinition<PlacementMoveInput, PlacementResult> {
-  return { capability_id: capabilityId, version: version, operation: "command", action: { ...metadata(kinds, title, permissions, scope),
+export function defineObjectMoveAction(capabilityId: string, kinds: readonly string[], title: string, permissions: readonly string[]): ActionDefinition<PlacementMoveInput, PlacementResult> {
+  return { capability_id: capabilityId, operation: "command", action: { ...metadata(kinds, title, permissions),
     description: `把${title}移到另一个位置（个人空间或项目）；同一份内容，身份不变。`, effect: "local_write",
     input_type: PLACEMENT_MOVE_INPUT_TYPE, output_type: PLACEMENT_MOVE_OUTPUT_TYPE, input_schema: inputSchemaFor<PlacementMoveInput>()(PLACEMENT_MOVE_INPUT_SCHEMA), output_schema: PLACEMENT_RESULT_SCHEMA } };
 }
 
 /** Copy makes an independent object in the target partition; the same request_id always returns the same copy. */
-export function defineObjectCopyAction(capabilityId: string, version: number, kinds: readonly string[], title: string, permissions: readonly string[]): ActionDefinition<PlacementCopyInput, PlacementResult> {
-  return { capability_id: capabilityId, version: version, operation: "command", action: { ...metadata(kinds, title, permissions),
+export function defineObjectCopyAction(capabilityId: string, kinds: readonly string[], title: string, permissions: readonly string[]): ActionDefinition<PlacementCopyInput, PlacementResult> {
+  return { capability_id: capabilityId, operation: "command", action: { ...metadata(kinds, title, permissions),
     description: `把${title}复制一份到另一个位置；之后两份互不影响。`, effect: "local_write",
     input_type: PLACEMENT_COPY_INPUT_TYPE, output_type: PLACEMENT_COPY_OUTPUT_TYPE, input_schema: inputSchemaFor<PlacementCopyInput>()(PLACEMENT_COPY_INPUT_SCHEMA), output_schema: PLACEMENT_RESULT_SCHEMA } };
 }
@@ -81,35 +78,35 @@ export interface PlacementPutInput { kind: string; record: PlacementRecord; requ
 export interface PlacementRemoveInput { subject: ActionSubject; revision: string }
 export interface PlacementRemoved { subject: ActionSubject; removed: boolean }
 
-const revision = { type: "string", minLength: 1, maxLength: 200 } as const;
+const revision = { type: "string", minLength: 1 } as const;
 const record = { type: "object" } as const;
 export const PLACEMENT_EXPORT_INPUT_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA }, required: ["subject"] } as const;
 export const PLACEMENT_EXPORT_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, revision, record },
   required: ["subject", "revision", "record"] };
-export const PLACEMENT_PUT_INPUT_SCHEMA = { type: "object", properties: { kind: { type: "string", minLength: 1, maxLength: 200 }, record,
-  request_id: { type: "string", minLength: 1, maxLength: 200 }, target_id: { type: "string", minLength: 1, maxLength: 200 } },
+export const PLACEMENT_PUT_INPUT_SCHEMA = { type: "object", properties: { kind: { type: "string", minLength: 1 }, record,
+  request_id: { type: "string", minLength: 1 }, target_id: { type: "string", minLength: 1 } },
 required: ["kind", "record", "request_id"] } as const;
 export const PLACEMENT_REMOVE_INPUT_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, revision }, required: ["subject", "revision"] } as const;
 export const PLACEMENT_REMOVED_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, removed: { type: "boolean" } },
   required: ["subject", "removed"] };
 
 /** Reads one object as a record to carry to another partition. */
-export function defineObjectExportAction(capabilityId: string, version: number, kinds: readonly string[], title: string, permissions: readonly string[]): ActionDefinition<PlacementExportInput, PlacementExport> {
-  return { capability_id: capabilityId, version, operation: "query", action: { ...metadata(kinds, title, permissions), kind: "query",
+export function defineObjectExportAction(capabilityId: string, kinds: readonly string[], title: string, permissions: readonly string[]): ActionDefinition<PlacementExportInput, PlacementExport> {
+  return { capability_id: capabilityId, operation: "query", action: { ...metadata(kinds, title, permissions), kind: "query",
     description: `读出一份${title}，好带到另一个位置。`, effect: "read",
     input_type: PUSH_EXPORT_INPUT_TYPE, output_type: PUSH_EXPORT_OUTPUT_TYPE, input_schema: inputSchemaFor<PlacementExportInput>()(PLACEMENT_EXPORT_INPUT_SCHEMA), output_schema: PLACEMENT_EXPORT_SCHEMA } };
 }
 
 /** Writes a carried record here: under its own id for a move, as a new object for a copy (the same `request_id` makes the same one). */
-export function defineObjectPutAction(capabilityId: string, version: number, kinds: readonly string[], title: string, permissions: readonly string[]): ActionDefinition<PlacementPutInput, PlacementResult> {
-  return { capability_id: capabilityId, version, operation: "command", action: { ...metadata(kinds, title, permissions),
+export function defineObjectPutAction(capabilityId: string, kinds: readonly string[], title: string, permissions: readonly string[]): ActionDefinition<PlacementPutInput, PlacementResult> {
+  return { capability_id: capabilityId, operation: "command", action: { ...metadata(kinds, title, permissions),
     description: `把从另一个位置带来的${title}放进这里。`, effect: "local_write",
     input_type: PUSH_PUT_INPUT_TYPE, output_type: PUSH_PUT_OUTPUT_TYPE, input_schema: inputSchemaFor<PlacementPutInput>()(PLACEMENT_PUT_INPUT_SCHEMA), output_schema: PLACEMENT_RESULT_SCHEMA } };
 }
 
 /** Lets an object that went elsewhere go from here, only while it is still the revision that was carried. */
-export function defineObjectRemoveAction(capabilityId: string, version: number, kinds: readonly string[], title: string, permissions: readonly string[]): ActionDefinition<PlacementRemoveInput, PlacementRemoved> {
-  return { capability_id: capabilityId, version, operation: "command", action: { ...metadata(kinds, title, permissions),
+export function defineObjectRemoveAction(capabilityId: string, kinds: readonly string[], title: string, permissions: readonly string[]): ActionDefinition<PlacementRemoveInput, PlacementRemoved> {
+  return { capability_id: capabilityId, operation: "command", action: { ...metadata(kinds, title, permissions),
     description: `${title}已经移到另一个位置后，从这里去掉原来那份。`, effect: "local_write",
     input_type: PLACEMENT_REMOVE_INPUT_TYPE, output_type: PLACEMENT_REMOVE_OUTPUT_TYPE, input_schema: inputSchemaFor<PlacementRemoveInput>()(PLACEMENT_REMOVE_INPUT_SCHEMA), output_schema: PLACEMENT_REMOVED_SCHEMA } };
 }
@@ -159,9 +156,6 @@ export function isObjectCopier(action: { input_type?: string; output_type?: stri
 }
 
 export { PLACEMENT_RELATION_ROLES, type PlacementRelationDeclaration, type PlacementRelationRole, type PlacementRelationTarget } from "./placement-relation.js";
-export function isPlacementRelation(action: { placement_relation?: PlacementRelationDeclaration }, relation: string, role: PlacementRelationRole): boolean {
-  return action.placement_relation?.relation === relation && action.placement_relation.role === role;
-}
 
 /**
  * The type names of a part in the platform's shape (`definePlacementRelationAction`), so placement can tell a part it may call with that
@@ -198,43 +192,43 @@ export interface PlacementRelationBindInput extends PlacementRelationTargetInput
 /** `request_id`: the same request makes the same target again, so a retry after a cancel or a conflict adds none. */
 export interface PlacementRelationCreateInput { subject: ActionSubject; name: string; request_id?: string; read?: PlacementRelationRead }
 export interface PlacementRelationResult { targets: ActionSubject[] }
-export interface PlacementRelationCandidates { targets: Array<{ subject: ActionSubject; current: boolean }> }
+export type PlacementRelationCandidates = Page<{ subject: ActionSubject; current: boolean }>;
 type RelationInput<R extends PlacementRelationRole> = R extends "bind" ? PlacementRelationBindInput : R extends "release" ? PlacementRelationTargetInput
-  : R extends "create" ? PlacementRelationCreateInput : PlacementRelationSubjectInput;
+  : R extends "create" ? PlacementRelationCreateInput : R extends "candidates" ? PlacementRelationSubjectInput & PageRequest : PlacementRelationSubjectInput;
 type RelationOutput<R extends PlacementRelationRole> = R extends "candidates" ? PlacementRelationCandidates : PlacementRelationResult;
-export const PLACEMENT_RELATION_LIMITS = { targets: 500, name: 120, title: 200, revision: 200, excerpt: 2000, request_id: 200 } as const;
 
 /**
  * The shapes a relation part takes and returns, built when a part is defined: top-level schema objects that read the limits would stay
  * in every page bundle that imports this module, used or not.
  */
 function relationMaterialRefSchema(): object {
-  const version = { type: "object", properties: { artifact_id: { type: "string", minLength: 1, maxLength: 200 }, version: { type: "integer", minimum: 1 } }, required: ["artifact_id", "version"] };
+  const version = ARTIFACT_REFERENCE_SCHEMA;
   return { type: "object", properties: {
-    subject: { type: "object", properties: { kind: { type: "string", minLength: 1, maxLength: 200 }, id: { type: "string", minLength: 1, maxLength: 16_584 } }, required: ["kind", "id"] },
+    subject: { type: "object", properties: { kind: { type: "string", minLength: 1 }, id: { type: "string", minLength: 1 } }, required: ["kind", "id"] },
     pin: { oneOf: [
-      { type: "object", properties: { mode: { const: "current" }, read_revision: { type: "string", minLength: 1, maxLength: 1000 } }, required: ["mode", "read_revision"] },
+      { type: "object", properties: { mode: { const: "current" }, read_revision: { type: "string", minLength: 1 } }, required: ["mode", "read_revision"] },
       { type: "object", properties: { mode: { const: "fixed" }, version }, required: ["mode", "version"] },
       { type: "object", properties: { mode: { const: "snapshot" }, version }, required: ["mode", "version"] },
     ] },
-    range: { type: "object", properties: { anchor: { type: "string", minLength: 1, maxLength: 200 }, line: { type: "integer", minimum: 1 }, length: { type: "integer", minimum: 1 }, page: { type: "integer", minimum: 1 } }, minProperties: 1 },
+    range: { type: "object", properties: { anchor: { type: "string", minLength: 1 }, line: { type: "integer", minimum: 1 }, length: { type: "integer", minimum: 1 }, page: { type: "integer", minimum: 1 } }, minProperties: 1 },
   }, required: ["subject", "pin"] };
 }
 
 function relationInput(role: PlacementRelationRole): object {
-  const read = { type: "object", properties: { title: { type: "string", maxLength: PLACEMENT_RELATION_LIMITS.title },
-    revision: { type: "string", minLength: 1, maxLength: PLACEMENT_RELATION_LIMITS.revision }, excerpt: { type: "string", maxLength: PLACEMENT_RELATION_LIMITS.excerpt } },
+  const read = { type: "object", properties: { title: { type: "string" },
+    revision: { type: "string", minLength: 1 }, excerpt: { type: "string" } },
   required: ["title"] };
   if (role === "release") return { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, target: ACTION_SUBJECT_SCHEMA }, required: ["subject", "target"] };
   if (role === "bind") return { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, target: ACTION_SUBJECT_SCHEMA, read, mode: { enum: ["live", "fixed"] }, material_ref: relationMaterialRefSchema() }, required: ["subject", "target"] };
-  if (role === "create") return { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, name: { type: "string", minLength: 1, maxLength: PLACEMENT_RELATION_LIMITS.name },
-    request_id: { type: "string", minLength: 1, maxLength: PLACEMENT_RELATION_LIMITS.request_id }, read }, required: ["subject", "name"] };
-  return { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA }, required: ["subject"] };
+  if (role === "create") return { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, name: { type: "string", minLength: 1 },
+    request_id: { type: "string", minLength: 1 }, read }, required: ["subject", "name"] };
+  return { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, ...(role === "candidates" ? PAGE_REQUEST_PROPERTIES : {}) }, required: ["subject"] };
 }
 function relationOutput(role: PlacementRelationRole): object {
   const item = role === "candidates" ? { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, current: { type: "boolean" } }, required: ["subject", "current"] }
     : ACTION_SUBJECT_SCHEMA;
-  return { type: "object", properties: { targets: { type: "array", maxItems: PLACEMENT_RELATION_LIMITS.targets, items: item } }, required: ["targets"] };
+  if (role === "candidates") return { type: "object", properties: { items: { type: "array", items: item }, next_cursor: NEXT_CURSOR_SCHEMA }, required: ["items", "next_cursor"] };
+  return { type: "object", properties: { targets: { type: "array", items: item } }, required: ["targets"] };
 }
 
 export interface PlacementRelationOptions {
@@ -248,11 +242,11 @@ export interface PlacementRelationOptions {
   audiences?: readonly ("user" | "agent" | "workflow" | "mcp")[];
 }
 
-export function definePlacementRelationAction<R extends PlacementRelationRole>(relation: string, role: R, capabilityId: string, version: number,
+export function definePlacementRelationAction<R extends PlacementRelationRole>(relation: string, role: R, capabilityId: string, 
   options: PlacementRelationOptions): ActionDefinition<RelationInput<R>, RelationOutput<R>> {
   const reads = role === "list" || role === "candidates";
   if (role === "list" && !options.target) throw new ActionError("actions.definition_invalid", "关联的 list 一步要写明另一端是什么");
-  return { capability_id: capabilityId, version, operation: reads ? "query" : "command", action: { title: options.title, description: options.description,
+  return { capability_id: capabilityId, operation: reads ? "query" : "command", action: { title: options.title, description: options.description,
     kind: reads ? "query" : "operation", scope: "project", scheduling: "concurrent", effect: reads ? "read" : "local_write",
     audiences: [...options.audiences ?? (reads ? ["user", "agent", "workflow", "mcp"] : ["user", "agent", "mcp"])], permissions: [...options.permissions], subject_kinds: [...options.kinds],
     placement_relation: { relation, role, ...(role === "list" ? { target: options.target! } : {}) },
@@ -270,13 +264,6 @@ export function placementSourceProject(caller: ActionCallContext, to: string): s
 export function bindObjectMoveHandler(definition: ActionDefinition<PlacementMoveInput, PlacementResult>,
   move: (input: PlacementMoveInput & { from_project_id: string }, caller: ActionExecutionContext) => PlacementResult | Promise<PlacementResult>): ActionHandlerBinding {
   return bindActionHandler(definition, (input, caller) => move({ ...input, from_project_id: placementSourceProject(caller, input.to_project_id) }, caller));
-}
-
-/** A Home-scoped mover (see defineObjectMoveAction): the plugin knows where the object belongs now; `to_project_id` is where it goes. */
-export function bindHomeObjectMoveHandler(definition: ActionDefinition<PlacementMoveInput, PlacementResult>,
-  move: (input: PlacementMoveInput, caller: ActionExecutionContext) => PlacementResult | Promise<PlacementResult>): ActionHandlerBinding {
-  if (definition.action.scope !== "home") throw new ActionError("actions.definition_invalid", "Home 作用域的移动处理只能绑定 Home 作用域的放置动作");
-  return bindActionHandler(definition, move);
 }
 
 export function bindObjectCopyHandler(definition: ActionDefinition<PlacementCopyInput, PlacementResult>,

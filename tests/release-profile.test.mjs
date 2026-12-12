@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { generateKeyPairSync } from "node:crypto";
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
-import { verifyPluginPackageSignature } from "@molis-ai/molis-work-plugin-runtime";
+import { parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 import { workEnvironment, workSettings } from "../scripts/account-environments.mjs";
 import { carrierIssues, connectorApplicationReferences, misplacedValues, missingProfileValues, nodeVersion, tauriSettings } from "../tooling/release/profile.mjs";
 import { createMolisWorkRuntimePayload, installMolisWorkHome, releaseProfile } from "@molis-ai/molis-work-app-local-host";
@@ -33,7 +32,7 @@ test("26-9 C-1: development keeps its Tauri, Node, ad-hoc and local Auth setting
   assert.throws(() => workEnvironment("constructor", undefined, { publicOnly: true }), /Choose dev, test or prod/u);
   assert.deepEqual(connectorApplicationReferences("dev", "github"), { primary: "OAUTH_APP_GITHUB", fallback: "OAUTH_APPS" });
   assert.deepEqual(connectorApplicationReferences("test", "google-calendar"), { primary: "OAUTH_APP_GOOGLE_CALENDAR", fallback: "OAUTH_APPS" });
-  assert.deepEqual(connectorApplicationReferences("release", "github"), { primary: undefined, fallback: undefined });
+  assert.deepEqual(connectorApplicationReferences("release", "github"), { primary: "OAUTH_APP_GITHUB", fallback: "OAUTH_APPS" });
 });
 
 test("V2-03: source and installed Work use distinct loopback clients and validate sync targets", async t => {
@@ -65,14 +64,14 @@ test("V2-03: source and installed Work use distinct loopback clients and validat
   }
   const devConfig = join(directory, "config", "dev.properties");
   const dev = await readFile(devConfig, "utf8");
-  await writeFile(devConfig, dev.replace(/^syncOrigin=.*$/mu, "syncOrigin=http://127.0.0.1:8788"));
-  assert.equal(select("dev").syncOrigin, "http://127.0.0.1:8788");
+  await writeFile(devConfig, dev.replace(/^syncOrigin=.*$/mu, "syncOrigin=http://127.0.0.1:45321"));
+  assert.equal(select("dev").syncOrigin, "http://127.0.0.1:45321");
 });
 
 test("26-9 C-1: report identifies the unfilled production fields and a mismatched carrier", () => {
   assert.deepEqual(missingProfileValues("release"), [
-    "signingIdentity", "notarization", "publisherKeyRef", "entitlements",
-    "connectors.brokerOrigin", "connectors.applicationRefs", "connectors.applications",
+    "signingIdentity", "notarization", "entitlements",
+    "connectors.brokerOrigin", "connectors.applicationRefs",
     "updateChannel", "symbolUploadTarget",
   ]);
   assert.deepEqual(carrierIssues("dev", path => {
@@ -105,20 +104,33 @@ test("26-9 C-1: report finds duplicate application selectors and Mach-O paths ou
   ]);
 });
 
-test("26-9 S-bundled-packages: the build uses the dev key reference to produce only signed packages", async t => {
+test("26-9 S-bundled-packages: the build produces ordinary packages named for their UUIDs", async t => {
   const directory = await mkdtemp(join(tmpdir(), "molis-release-profile-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const output = join(directory, "bundled"), keyPath = join(directory, "fixture-key");
-  await assert.rejects(packBundledReleasePackages(root, output, "dev", {}), /MOLIS_WORK_DEV_PUBLISHER_KEY_FILE/u);
-  await assert.rejects(readdir(output), { code: "ENOENT" });
-  const { privateKey } = generateKeyPairSync("ed25519");
-  await writeFile(keyPath, privateKey.export({ type: "pkcs8", format: "pem" }), { mode: 0o600 });
-  await packBundledReleasePackages(root, output, "dev", { MOLIS_WORK_DEV_PUBLISHER_KEY_FILE: keyPath });
+  const output = join(directory, "bundled");
+  await packBundledReleasePackages(root, output);
   const files = await readdir(output);
   assert.ok(files.length > 0);
   for (const file of files) {
-    const { bundle } = verifyPluginPackageSignature(JSON.parse(await readFile(join(output, file), "utf8")));
+    const bundle = parsePluginPackage(JSON.parse(await readFile(join(output, file), "utf8")));
     assert.equal(file, bundle.payload.manifest.plugin_uuid + ".json");
+  }
+});
+
+test("C-04 a release sync origin never names this machine or a network public DNS does not reach", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "molis-release-sync-origin-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const account = workSettings("prod", pathToFileURL(root), { publicOnly: true, installed: true }).account;
+  const payload = syncOrigin => createMolisWorkRuntimePayload({
+    sourceDirectory: join(directory, "unread-source"), destinationDirectory: join(directory, "payload"), nodeExecutablePath: process.execPath,
+    desktopDistribution: { profile: "release", account, syncOrigin },
+  });
+  // A public name passes the origin check and stops only at the missing source directory.
+  await assert.rejects(payload("https://sync.molis.example"), error => error instanceof Error && !/sync origin/u.test(error.message));
+  // Refused before the source is read.
+  for (const syncOrigin of ["https://localhost", "https://localhost.", "https://[::1]", "https://127.0.0.1", "https://sync.localhost", "https://sync.localhost.",
+    "https://sync.local", "https://sync.internal", "https://sync.home.arpa", "https://sync.lan", "https://sync.corp"]) {
+    await assert.rejects(payload(syncOrigin), /sync origin does not match its profile/u, syncOrigin);
   }
 });
 
@@ -189,7 +201,6 @@ test("F-btd-01 F-btd-07: profile.mjs runs without prebuilt local-host dist and r
   assert.equal(profileSource.includes("@molis-ai/molis-work-app-local-host"), false, "profile.mjs must read release-profiles.json directly so clean checkouts work before pnpm build");
   const outputs = execFileSync(process.execPath, [join(root, "tooling/release/profile.mjs"), "--profile", "dev", "--ci-outputs"], { encoding: "utf8" });
   assert.match(outputs, /^profile=dev$/mu);
-  assert.match(outputs, /^publisherKey=MOLIS_WORK_DEV_PUBLISHER_KEY_FILE$/mu);
   const workflow = await readFile(join(root, ".github/workflows/release-macos.yml"), "utf8");
   assert.equal(workflow.includes("dtolnay/rust-toolchain@stable"), false);
   assert.match(workflow, /RUSTUP_TOOLCHAIN:\s*1\.96\.0/u);

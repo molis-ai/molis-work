@@ -10,8 +10,7 @@ import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/
 import { ArtifactsModule, createArtifactsSchema, ARTIFACTS_PROVIDER_ID, ARTIFACTS_PROVIDER_TITLE, ARTIFACT_ACTIONS } from "@molis-ai/molis-work-module-artifacts";
 import { createContextLedger, createContextLedgerSchema } from "@molis-ai/molis-work-module-context-ledger";
 import { createArtifactActionHandlers } from "@molis-ai/molis-work-module-artifacts";
-import { SearchService } from "@molis-ai/molis-work-service-search";
-import { openTextSearchIndex } from "@molis-ai/molis-work-storage";
+import { SearchService, openTextSearchIndex } from "@molis-ai/molis-work-service-search";
 import { eventCursorOf, pinnedArtifact } from "./fixtures/artifacts.js";
 
 // A version the owner lists in search but cannot hand over as text (it is kept only as a file reference): the artifacts
@@ -42,7 +41,7 @@ async function fixture(t: test.TestContext) {
   t.after(async () => { await search.close(); index.close(); db.close(); await rm(home, { recursive: true, force: true }); });
   const publish = (artifactId: string, title: string, content: Parameters<typeof artifacts.commands.registerVersion>[0]["content"]) => artifacts.commands.registerVersion({
     project_id: projectId, actor_id: person.actor_id, artifact_id: artifactId, version: 1, artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1,
-    producer: { plugin_id: "6585578e-2fe1-4d62-923e-0d5a179a6f5a", plugin_version: "1.0.0", binding_signature: "binding" }, content, ...pinnedArtifact(title),
+    producer: { plugin_id: "6585578e-2fe1-4d62-923e-0d5a179a6f5a", binding_signature: "binding" }, content, ...pinnedArtifact(title),
   }).artifact;
   return { actions, search, artifacts, publish, tick: (ms: number) => { now += ms; } };
 }
@@ -64,7 +63,7 @@ test("search.open on an Artifact version kept only as a file reference is unavai
   assert.equal(later.hits.length, 2, "an unreadable version is not evicted from the shared index");
   assert.equal(later.status, "complete");
   // Withdrawn by its owner, the same version leaves the listing, and opening it then says so.
-  f.artifacts.commands.archiveVersion({ project_id: projectId, artifact_id: file.artifact_id, version: file.version, actor_id: person.actor_id });
+  f.artifacts.commands.archiveVersion({ project_id: projectId, version_uuid: file.version_uuid, actor_id: person.actor_id });
   assert.equal((await f.search.open(caller, { hit_id: hit.hit_id })).state, "missing");
   assert.deepEqual((await f.search.query(caller, { query: "季度预算" })).hits.map(candidate => candidate.title), ["季度预算 正文"]);
 });

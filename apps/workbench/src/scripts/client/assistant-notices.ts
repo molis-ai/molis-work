@@ -37,7 +37,7 @@ export const ASSISTANT_NOTICES_PART = String.raw`  /* ─── What deserves th
     if (!noticePop) return;
     // Polling repaints only what changed, and keeps focus on the same button: a list rebuilt under the person's
     // finger or keyboard focus loses the tap or drops focus to the page.
-    const signature = JSON.stringify([pluginWaiting, attentionObjectsCount, notices.map((notice) => [notice.notice_id, notice.reminder_source ? null : notice.text, notice.directory_origin, notice.additional_count, notice.held && notice.held.reason])]);
+    const signature = JSON.stringify([pluginWaiting, attentionObjectsCount, notices.map((notice) => [notice.notice_id, notice.reminder_source ? null : notice.text, notice.directory_origin, notice.additional_count, notice.held && [notice.held.kind, notice.held.label]])]);
     if (!force && noticePop.dataset.signature === signature) {
       for (const item of noticeList.querySelectorAll("[data-reminder-source]")) {
         const go = item.querySelector('[data-notice-action="open"]'), done = item.querySelector('[data-notice-action="dismiss"]');
@@ -64,9 +64,9 @@ export const ASSISTANT_NOTICES_PART = String.raw`  /* ─── What deserves th
         original.translate = false; original.style.whiteSpace = "pre-wrap";
         item.append(original);
       } else item.append(el("p", "assistant-notice-text", text));
-      const heldReason = (reason) => reason === "rule:pause" ? globalThis.t.text("workbench.settings-assistant.pause-notices")
-        : reason === "rule:quiet" ? globalThis.t.text("workbench.settings-assistant.quiet-places") : reason;
-      if (notice.held) item.append(el("p", "assistant-material-origin", globalThis.t.text("workbench.assistant-notice.held", { reason: heldReason(notice.held.reason) })));
+      // The rule in the person's own words when they gave some; otherwise named by its kind.
+      const heldReason = (held) => held.label || globalThis.t.text(held.kind === "pause" ? "workbench.settings-assistant.pause-notices" : "workbench.settings-assistant.quiet-places");
+      if (notice.held) item.append(el("p", "assistant-material-origin", globalThis.t.text("workbench.assistant-notice.held", { reason: heldReason(notice.held) })));
       const actions = el("div", "assistant-notice-actions");
       const go = el("button", "mw-btn mw-btn--secondary", globalThis.t.text("workbench.assistant-notice.open")); go.type = "button";
       go.dataset.noticeId = notice.notice_id; go.dataset.noticeAction = "open";
@@ -207,6 +207,7 @@ export const ASSISTANT_NOTICES_PART = String.raw`  /* ─── What deserves th
     void settleNotice({ work_id: curId }, "seen", true);
     return autoSeenFailures === 0;
   };
+  let onProjectAttention = null;
   document.addEventListener("molis-work:attention", (event) => {
     const detail = event.detail || {};
     readBadge(detail.board_cursor);
@@ -216,6 +217,7 @@ export const ASSISTANT_NOTICES_PART = String.raw`  /* ─── What deserves th
       if (seeOpenWork()) return;
     }
     paintAttention();
+    onProjectAttention?.(detail.board_cursor);
   });
   const settleNotice = async (target, state, auto = false) => {
     if (auto) {
@@ -237,19 +239,29 @@ export const ASSISTANT_NOTICES_PART = String.raw`  /* ─── What deserves th
     }
   };
   if (project) {
-    let looking = false;
-    const look = async () => {
+    let looking = false, lastLookAt = 0, lastOfferCursor = undefined;
+    const look = async (force = false) => {
       if (looking || document.hidden || !island.isConnected) return;
+      if (!force && lastLookAt && Date.now() - lastLookAt < ${AUTOMATION_OFFER_INTERVAL_MS}) return;
       looking = true;
+      lastLookAt = Date.now();
       try {
         const result = await molisWorkRequest(host.route("/api/automation/recommendations/offer"), { method: "POST", body: {} });
         if (result?.offered) loadNotices();
       } catch { /* The next look can retry without interrupting the project. */ }
       finally { looking = false; }
     };
-    setTimeout(look, 1500);
-    const interval = setInterval(() => { if (island.isConnected) void look(); else clearInterval(interval); }, ${AUTOMATION_OFFER_INTERVAL_MS});
-    document.addEventListener("visibilitychange", look);
+    const bootTimer = setTimeout(() => void look(true), 1500);
+    const onVisible = () => { if (!island.isConnected) { stopOfferWatch(); return; } if (!document.hidden) void look(); };
+    const stopOfferWatch = () => { clearTimeout(bootTimer); document.removeEventListener("visibilitychange", onVisible); onProjectAttention = null; };
+    onProjectAttention = (cursor) => {
+      if (!island.isConnected) { stopOfferWatch(); return; }
+      if (cursor === undefined || cursor === lastOfferCursor) return;
+      lastOfferCursor = cursor;
+      if (lastLookAt > 0) void look();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("pagehide", stopOfferWatch, { once: true });
   }
   noticeBtn?.addEventListener("click", () => setNotices(noticePop.hidden || noticeTrigger !== noticeBtn, undefined, noticeBtn));
   if (barNotices) matchMedia("(max-width:959px)").addEventListener("change", () => { setNotices(false); paintAttention(); });

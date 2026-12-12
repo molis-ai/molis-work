@@ -1,26 +1,22 @@
 import { basename, dirname, join } from "node:path";
-import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
-import { LocalCatalogMetadata, LocalSqliteStorage, versionRefusalAfterSignal, type SqliteDatabase } from "@molis-ai/molis-work-storage";
+import { createContextLedgerSchema } from "@molis-ai/molis-work-module-context-ledger";
+import { LocalCatalogMetadata, LocalSqliteStorage, sqliteVersionRefusal, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { createProjectsSchema } from "@molis-ai/molis-work-module-projects";
 import { createRuntimeContextBindingTables, createRuntimeContextSetupRequestTable, createRuntimeContextSuggestionRejectionTable } from "@molis-ai/molis-work-module-private-work-context";
 import { createModelProviderTables } from "./model-provider-store.js";
 import { createPluginTerminalPanelTables } from "./plugin-terminal-panels.js";
-import { CATALOG_OWNER, CATALOG_SCHEMA_VERSION, CATALOG_UPGRADES, catalogErrors, catalogSchemaCompatibilityError, isOwnedCatalogOwner } from "./project-catalog-contract.js";
+import { CATALOG_OWNER, CATALOG_SCHEMA_VERSION, catalogErrors, isOwnedCatalogOwner } from "./project-catalog-contract.js";
 import {createProjectCatalogReplicationSchema} from './project-catalog-replication-schema.js';
 import {readDatabaseSpace} from '@molis-ai/molis-work-storage';
-
-function journalsProjects(db: Parameters<typeof readDatabaseSpace>[0]): boolean {
-  const kind = readDatabaseSpace(db)?.kind;
-  return kind === "personal" || kind === "team";
-}
+import type {StorageSpace} from '@molis-ai/molis-work-contracts/platform/storage';
 
 /** A new catalog: every owner's current tables on one local connection, at the catalog's version. */
-export function initializeCatalog(storage: LocalSqliteStorage, replicated = journalsProjects(storage.db)): void {
+export function initializeCatalog(storage: LocalSqliteStorage, kind:StorageSpace['kind'] = readDatabaseSpace(storage.db)?.kind ?? 'local'): void {
   const db = storage.db;
   const metadata = new LocalCatalogMetadata(db);
   metadata.create();
   createProjectsSchema(db);
-  createProjectCatalogReplicationSchema(db, replicated);
+  createProjectCatalogReplicationSchema(db, kind);
   createRuntimeContextBindingTables(db);
   createRuntimeContextSetupRequestTable(db);
   createRuntimeContextSuggestionRejectionTable(db);
@@ -29,7 +25,7 @@ export function initializeCatalog(storage: LocalSqliteStorage, replicated = jour
   metadata.initialize(CATALOG_OWNER, CATALOG_SCHEMA_VERSION);
 }
 
-const catalogStatements = new Map<boolean, string>();
+const catalogStatements = new Map<StorageSpace['kind'], string>();
 let cachedRequiredTables: ReadonlySet<string> | undefined;
 
 function catalogTables(db: SqliteDatabase): Set<string> {
@@ -41,8 +37,8 @@ function requiredCatalogTables(): ReadonlySet<string> {
   if (cachedRequiredTables) return cachedRequiredTables;
   const reference = new LocalSqliteStorage(":memory:");
   try {
-    createContextLedger(reference.db, { initializeSchema: true, authorize: () => false });
-    initializeCatalog(reference, false);
+    createContextLedgerSchema(reference.db);
+    initializeCatalog(reference, 'local');
     cachedRequiredTables = catalogTables(reference.db);
     return cachedRequiredTables;
   } finally {
@@ -62,31 +58,24 @@ export function assertCatalogRequiredTables(storage: LocalSqliteStorage, databas
 }
 /**
  * The catalog is built in code. The upgrade process also needs the schema as text. The
- * personal space's catalog journals its projects
- * for sync, so its triggers differ from every other catalog's: each kind has its own text.
+ * Cloud catalogs journal their projects. Only a personal catalog journals the person's partition enablement.
  */
-function catalogSchemaStatements(personal: boolean): string {
-  const known = catalogStatements.get(personal);
+function catalogSchemaStatements(kind: StorageSpace['kind']): string {
+  const known = catalogStatements.get(kind);
   if (known !== undefined) return known;
   const reference = new LocalSqliteStorage(":memory:");
   try {
-    createContextLedger(reference.db, { initializeSchema: true, authorize: () => false });
-    initializeCatalog(reference, personal);
+    createContextLedgerSchema(reference.db);
+    initializeCatalog(reference, kind);
     const objects = reference.db.prepare("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY rowid").all() as Array<{ sql: string }>;
     const statements = objects.map(({ sql }) => `${sql};`).join("\n");
-    catalogStatements.set(personal, statements);
+    catalogStatements.set(kind, statements);
     return statements;
   } finally { reference.close(); }
 }
 
-/** The catalog as the upgrade process sees it: its version and steps stay where the catalog declares them. Its version is in `catalog_meta` (`CATALOG_VERSION_ACCESS`). */
-export const CATALOG_BASELINE = { version: CATALOG_SCHEMA_VERSION, upgrades: CATALOG_UPGRADES, get schema() { return catalogSchemaStatements(false); } };
-// Reads the shared baseline's number and steps on every use, so the two kinds never disagree on them.
-const PERSONAL_CATALOG_BASELINE = { get version() { return CATALOG_BASELINE.version; }, get upgrades() { return CATALOG_BASELINE.upgrades; },
-  get schema() { return catalogSchemaStatements(true); } };
-
-/** The baseline an upgraded catalog must match: a personal space's has its sync triggers, so it is compared with that kind's (`db` is the catalog's own connection). */
-export const catalogBaselineFor = (db: Parameters<typeof readDatabaseSpace>[0]) => journalsProjects(db) ? PERSONAL_CATALOG_BASELINE : CATALOG_BASELINE;
+/** The catalog's one current schema. Its version is in `catalog_meta` (`catalogSchemaVersion`). */
+export const CATALOG_BASELINE = { version: CATALOG_SCHEMA_VERSION, get schema() { return catalogSchemaStatements('local'); } };
 
 export function assertOwnedCatalog(storage: LocalSqliteStorage, databasePath: string): void {
   assertCatalogOwner(new LocalCatalogMetadata(storage.db).owner(),databasePath);
@@ -97,7 +86,7 @@ export function assertCatalogOwner(owner:string|null,databasePath:string):void {
   }
 }
 
-/** The catalog has one current schema: at another version it is refused by what that version is (upgrade-chain-design §2.1), and only the upgrade process changes it. */
+/** The catalog has one current schema: at another version it is refused, and nothing changes it (zero migration). */
 export function assertCurrentCatalog(storage: LocalSqliteStorage, databasePath: string): void {
   assertCatalogVersion(new LocalCatalogMetadata(storage.db).version(),databasePath);
   assertCatalogRequiredTables(storage, databasePath);
@@ -107,9 +96,7 @@ function assertCatalogVersion(version:number,databasePath:string):void {
   if (version === expected) return;
   // A catalog of a Home is named by its place in it; any other file by its own name.
   const home = basename(dirname(databasePath)) === "projects" ? dirname(dirname(databasePath)) : undefined;
-  const tooNew = catalogSchemaCompatibilityError(version, expected, home ? join("projects", basename(databasePath)) : undefined);
-  if (tooNew) throw tooNew;
-  throw versionRefusalAfterSignal(databasePath, Number.isInteger(version) ? version : 0, expected, home);
+  throw sqliteVersionRefusal(databasePath, Number.isInteger(version) ? version : 0, expected, home);
 }
 export function assertCatalogMetadata(metadata:{owner:string|null;version:number},databasePath:string):void {
   assertCatalogOwner(metadata.owner,databasePath);assertCatalogVersion(metadata.version,databasePath);

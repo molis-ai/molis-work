@@ -54,7 +54,7 @@ test("WLN-11 no product source joins a workbench address by hand: objectLink is 
 
 const CALLER: ActionCallContext = { actor_id: "person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "p1", permissions: [] };
 function reader(kind: string, available = true): ActionView {
-  return { ...defineSubjectContextAction(`${kind}.context.read`, 1, kind, `读 ${kind}`, []), provider: { provider_id: testPluginUuid(`io.example.${kind}`), title: kind, kind: "plugin" },
+  return { ...defineSubjectContextAction(`${kind}.context.read`, kind, `读 ${kind}`, []), provider: { provider_id: testPluginUuid(`io.example.${kind}`), title: kind, kind: "plugin" },
     availability: available ? { available: true } : { available: false, code: "actions.plugin_disabled", reason: "这个插件没有开启" } };
 }
 function clientOf(views: ActionView[], read: (subjectId: string) => unknown): { client: ActionClient; calls: Array<[string, unknown]> } {
@@ -66,7 +66,7 @@ function clientOf(views: ActionView[], read: (subjectId: string) => unknown): { 
 test("WLN-11 objects.open@1 asks the owner's reader as the caller: its place is the target, an object without a page has none, and what the caller cannot read gives no place", async t => {
   // The label is the host's own words, said in the reader's language (e42534c294): the reader's text is installed as a request installs it.
   t.after(installTextForTest({ locale: "zh", packs: [packOf("apps/workbench/resources/locales/zh.json")] }));
-  assert.deepEqual([mainlineActions.open.capability_id, mainlineActions.open.version, mainlineActions.open.action.effect, mainlineActions.open.action.audiences], ["objects.open", 1, "read", ["user", "agent", "workflow", "mcp"]]);
+  assert.deepEqual([mainlineActions.open.capability_id, mainlineActions.open.action.effect, mainlineActions.open.action.audiences], ["objects.open", "read", ["user", "agent", "workflow", "mcp"]]);
   const note = { subject: { kind: "note", id: "n1" }, revision: "3", title: "季度计划", content: "…", truncated: false };
   const paged = clientOf([reader("note"), reader("thing")], () => ({ ...note, open: { surface: "pages", id: "n1" } }));
   assert.deepEqual(await openObject(CALLER, paged.client, { subject: note.subject }),
@@ -86,6 +86,13 @@ test("WLN-11 objects.open@1 asks the owner's reader as the caller: its place is 
   await assert.rejects(openObject(CALLER, refused.client, { subject: note.subject }), (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden");
   const other = clientOf([reader("note")], () => ({ ...note, subject: { kind: "note", id: "n2" }, open: { surface: "pages", id: "n2" } }));
   await assert.rejects(openObject(CALLER, other.client, { subject: note.subject }), (error: unknown) => error instanceof ActionError && error.code === "actions.subject_mismatch");
-  const two = clientOf([reader("note"), { ...reader("note"), provider: { provider_id: "f64208a8-629a-4b23-84e8-8ac6d9331bfc", title: "other", kind: "plugin" } } as ActionView], () => note);
-  await assert.rejects(openObject(CALLER, two.client, { subject: note.subject }), (error: unknown) => error instanceof ActionError && error.code === "actions.subject_ambiguous");
+  const first = reader("note"), second = { provider_id: testPluginUuid("io.example.other"), title: "other", kind: "plugin" as const };
+  const two = clientOf([{ ...first, provider: { ...first.provider, official: true } }, { ...first, provider: second }], () => note);
+  await assert.rejects(openObject(CALLER, two.client, { subject: note.subject }), (error: unknown) => {
+    assert.ok(error instanceof ActionError && error.code === "actions.subject_ambiguous");
+    const details = error.details as { candidates: Array<{ provider_id: string }> };
+    assert.deepEqual(new Set(details.candidates.map(item => item.provider_id)), new Set([first.provider.provider_id, second.provider_id]));
+    assert.ok(details.candidates.every(item => !Object.hasOwn(item, "official")));
+    return true;
+  });
 });

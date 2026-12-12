@@ -1,7 +1,4 @@
 import { pluginPagesFor } from "./plugin-page-authority.js";
-import { liftRollbackHold } from "./installer/home-rollback.js";
-import { hostErrors } from "./host-errors.js";
-import { dismissUpgradeNotice, upgradeNoticeFor } from "./home-unavailable-owners.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { MOVED_SETTINGS_ADDRESSES, type WebProjectNavigation } from "@molis-ai/molis-work-app-workbench";
@@ -19,7 +16,6 @@ import { handleObservationShellHttp } from "./observation-shell-entry.js";
 import { handleObservationHttp } from "./observation-http.js";
 import { bindLocalWebActions, invokeLocalWebCatalogAction } from "./local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
-import { seedDemoHomeSamples } from "./demo-plugin-seed.js";
 import { handleFunctionsHttp } from "./judgment-rules-http.js";
 import { handleModelSettingsHttp } from "./web-model-settings.js";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
@@ -27,11 +23,12 @@ import type { RuntimeIntegrationService } from "./installer/runtime-integration.
 import type { MolisWorkWebServiceManager } from "./installer/web-service.js";
 import type { WebServerOptions } from "./web-types.js";
 import type { LocalWebComposition } from "./web-composition.js";
-import { readLocalWebBody, sendLocalWebJson as sendJson } from "./web-http.js";
+import { sendLocalWebJson as sendJson } from "./web-http.js";
 import { redirectSettingsAddress } from "./web-settings-arrival.js";
 import { handleComponentBoardHttp } from "./web-catalog-board.js";
 import { handleLocalRuntimeSettingsHttp, serviceProcessId } from "./web-runtime-settings.js";
 import { handleMcpActionSettingsHttp } from "./web-mcp-action-settings.js";
+import { handlePersonalAccessHttp } from "./personal-access-http.js";
 import { handleLocalConnectorsSettingsHttp } from "./web-connectors-settings.js";
 import { handleConnectorConnectionsHttp } from "./web-connector-connections.js";
 import { handleConnectorMethodsHttp } from "./web-connector-methods.js";
@@ -88,7 +85,7 @@ function projectPluginSetter({ localHost, composition, serverOptions }: CatalogR
 /** The catalog's addresses, in the order they are tried; an entry answers the request or says false and the next one tries. */
 export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
   { id: "settings-address", handle: ({ request, response, url, serverOptions, composition }) => redirectSettingsAddress(request, response, url, serverOptions.homeDirectory,
-    () => composition.projectSettings.settingsProjects(serverOptions.homeDirectory), composition.isDesktopShellRequest(request, url), MOVED_SETTINGS_ADDRESSES) },
+    () => composition.projectSettings.settingsProjects(serverOptions.homeDirectory), MOVED_SETTINGS_ADDRESSES) },
   // What the project chooser shows of a project it is only looking at.
   { id: "project-arrival", handle: ({ request, response, url, serverOptions, localHost, composition }) => {
     if (!serverOptions.homeDirectory) return false;
@@ -117,9 +114,9 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
     handleBlueprintHttp(request, response, url, localHost, controlToken, composition, undefined, serverOptions.assertAccountCurrent) },
   { id: "onboarding", handle: ({ request, response, url, serverOptions, projectCount, localHost, controlToken, composition }) => composition.handleOnboarding(request, response, url, serverOptions.homeDirectory, projectCount, localHost, controlToken) },
   { id: "component-board", handle: ({ request, response, url, composition }) => handleComponentBoardHttp(request, response, url, composition.PAGE_CSP, composition.appearance) },
-  { id: "settings-home", handle: ({ request, response, url, composition }) => {
+  { id: "settings-home", handle: ({ request, response, url }) => {
     if (!(request.method === "GET" && url.pathname === "/settings")) return false;
-    response.writeHead(302, { location: composition.isDesktopShellRequest(request, url) ? "/settings/appearance?desktop=1" : "/settings/appearance", ...noStore });
+    response.writeHead(302, { location: "/settings/appearance", ...noStore });
     response.end();
     return true;
   } },
@@ -133,11 +130,11 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
   { id: "connector-methods", handle: ({ request, response, url, serverOptions, localHost }) => handleConnectorMethodsHttp(request, response, url, serverOptions.homeDirectory, localHost, serverOptions.assertAccountCurrent) },
   { id: "connectors-settings", handle: ({ request, response, url, serverOptions }) => handleLocalConnectorsSettingsHttp(request, response, url, serverOptions.homeDirectory) },
   { id: "mcp-action-settings", handle: ({ request, response, url, serverOptions, localHost, composition }) => handleMcpActionSettingsHttp(request, response, url, serverOptions.homeDirectory, localHost, composition.withCatalog, serverOptions.assertAccountCurrent) },
+  { id: "mcp-personal-access", handle: ({ request, response, url, serverOptions, localHost }) => handlePersonalAccessHttp(request, response, url, serverOptions.homeDirectory, localHost, serverOptions.assertAccountCurrent) },
   { id: "runtime-settings", handle: ({ request, response, url, runtimeIntegrations, webService, serverOptions }) => handleLocalRuntimeSettingsHttp(request, response, url, runtimeIntegrations, webService, serverOptions.assertAccountCurrent) },
   { id: "project-settings", handle: context => {
-    const { request, response, url, serverOptions, projectCount, deletionPorts, localHost, composition } = context;
-    return composition.projectSettings.handle(request, response, url, serverOptions.homeDirectory, projectCount, deletionPorts, projectPluginSetter(context),
-      () => seedDemoHomeSamples(homeActions(localHost)));
+    const { request, response, url, serverOptions, projectCount, deletionPorts, composition } = context;
+    return composition.projectSettings.handle(request, response, url, serverOptions.homeDirectory, projectCount, deletionPorts, projectPluginSetter(context));
   } },
   { id: "pty-client", handle: ({ request, response, url, composition }) => {
     if (!(request.method === "GET" && url.pathname === "/desktop/pty-client.js")) return false;
@@ -151,40 +148,23 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
   } },
   // What runs on its own here and what was missed, from every owner that declares the runs types (resident-runtime-design §2.2).
   { id: "runtime-overview", handle: ({ request, response, url, serverOptions, localHost }) => handleRuntimeOverviewHttp(request, response, url, localHost, serverOptions.homeDirectory, serverOptions.assertAccountCurrent) },
-  // U3 §3: the person closed the notice that an interrupted upgrade was finished; it is gone for that round only.
-  { id: "upgrade-notice", handle: async ({ request, response, url, serverOptions }) => {
-    if (!(request.method === "POST" && url.pathname === "/api/upgrade/notice/dismiss" && serverOptions.homeDirectory)) return false;
-    const body = await readLocalWebBody(request) as { run_id?: unknown } | null;
-    if (typeof body?.run_id !== "string") throw hostErrors.upgrade_notice_invalid("关闭这条提示要带上它说的那一轮（run_id）");
-    sendJson(response, 200, { dismissed: dismissUpgradeNotice(serverOptions.homeDirectory, body.run_id) });
-    return true;
-  } },
-  // U3 §5.3: the person puts the version they went back from on again; the desktop installs it on its next start.
-  { id: "update-hold", handle: async ({ request, response, url, serverOptions }) => {
-    if (!(request.method === "POST" && url.pathname === "/api/update/hold/lift" && serverOptions.homeDirectory)) return false;
-    sendJson(response, 200, { lifted: await liftRollbackHold(serverOptions.homeDirectory) });
-    return true;
-  } },
-  { id: "project-index", handle: async ({ request, response, url, serverOptions, projects, projectCount, controlToken, composition, localHost }) => {
+  { id: "project-index", handle: async ({ request, response, url, serverOptions, projects, projectCount, controlToken, composition }) => {
     if (!(request.method === "GET" && url.pathname === "/")) return false;
-    const desktopShell = composition.isDesktopShellRequest(request, url);
     const onboarding = molisWorkOnboardingStatus(serverOptions.homeDirectory, projectCount);
     if ((!serverOptions.localWorkbench && onboarding.first_run_required) || onboarding.update_required) {
       const modeQuery = onboarding.update_required ? "?mode=update" : "";
-      const desktopQuery = desktopShell ? `${modeQuery ? "&" : "?"}desktop=1` : "";
-      response.writeHead(302, { location: `/onboarding${modeQuery}${desktopQuery}`, ...noStore });
+      response.writeHead(302, { location: `/onboarding${modeQuery}`, ...noStore });
       response.end();
       return true;
     }
+    const eventCursor = serverOptions.homeDirectory ? await pluginPagesFor(serverOptions.homeDirectory).events.settledCursor(null) : undefined;
     response.writeHead(200, { "content-type": "text/html; charset=utf-8", ...noStore, "content-security-policy": composition.PAGE_CSP });
-    const notice = serverOptions.homeDirectory ? upgradeNoticeFor(serverOptions.homeDirectory) : undefined;
     const remembered = pruneProjectArrival(serverOptions.homeDirectory, new Set(projects.map(project => project.project_id)), request.headers[UI_LANGUAGE_PREVIEW_HEADER] === undefined);
-    response.end(composition.workbenchRenderer.renderMolisWorkProjectIndex(projects, controlToken, desktopShell, {
+    response.end(composition.workbenchRenderer.renderMolisWorkProjectIndex(projects, controlToken, {
       now: new Date().toISOString(), last_project_id: remembered.last_project_id,
       opened: Object.fromEntries(Object.entries(remembered.projects).flatMap(([id, record]) => record.last_opened_at ? [[id, record.last_opened_at]] : [])),
-      ...(notice ? { upgrade_notice: notice } : {}),
-      plugin_directory: await pagePluginDirectory(localHost.homePlugins),
-      eventCursor: serverOptions.homeDirectory ? pluginPagesFor(serverOptions.homeDirectory).events.cursor : undefined,
+      plugin_directory: pagePluginDirectory(serverOptions.homeDirectory),
+      eventCursor,
     }));
     return true;
   } },

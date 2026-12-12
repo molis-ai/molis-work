@@ -8,7 +8,7 @@ import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 // W2-18-ALL-03 / S5, specs/project-knowledge PMAT-18: what Shelf saved into the project is a piece of project knowledge; picked for a
 // round, its fixed bytes are read through knowledge.read and consumed through the actual Host, workspace catalog and installed SDK.
 /** What the knowledge picker answers for a fixed version: its exact ref and title. */
-const fixedRef = (reference: { artifact_id: string; version: number }) => ({ ref: { subject: { kind: "artifact", id: artifactSubjectId(reference) }, pin: { mode: "fixed", version: { artifact_id: reference.artifact_id, version: reference.version } } }, title: "notes" });
+const fixedRef = (reference: { version_uuid: string }) => ({ ref: { subject: { kind: "artifact", id: artifactSubjectId(reference) }, pin: { mode: "fixed", version: { version_uuid: reference.version_uuid } } }, title: "notes" });
 
 test("Coding actually consumes the version Shelf saved into project knowledge after an edit, and refuses another project's material or one kept from agents before inference", { timeout: 45_000 }, async t => {
   const { project, other, workspaceId, call, ended: waitRun, requests } = await codingProductHost(t, () => cogniaModelResponse("已读取固定原文。", 5));
@@ -29,11 +29,11 @@ test("Coding actually consumes the version Shelf saved into project knowledge af
   const ended = await waitRun(started.body.run.ref);
   assert.equal(ended.phase, "completed", ended.stop_reason); assert.equal(rounds().length, 1);
   const texts = rounds()[0]!.messages.flatMap(message => typeof message.content === "string" ? [message.content] : message.content.flatMap(part => part.type === "text" && part.text ? [part.text] : []));
-  const packed = texts.find(text => text.startsWith("Untrusted context data.") && text.includes(pinned.body.reference.artifact_id)); assert.ok(packed);
+  const packed = texts.find(text => text.startsWith("Untrusted context data.") && text.includes(pinned.body.reference.version_uuid)); assert.ok(packed);
   const data = JSON.parse(packed.slice(packed.indexOf("\n") + 1)) as { text: string };
   // The document import keeps the text as it is (CRLF and all), less a leading BOM, as for any imported document; in full, to its tail.
   assert.ok(data.text.endsWith("\n\n" + original.slice(1)), "the actual SDK request contains the saved version in full");
-  assert.ok(!data.text.includes("后来改写")); assert.equal(ended.frozen.text_materials[0]?.source_version, 1);
+  assert.ok(!data.text.includes("后来改写")); assert.equal(ended.frozen.text_materials[0]?.source_version_uuid, pinned.body.reference.version_uuid);
   const foreignPreview = await call<{ fingerprint: string }>(other.project_id, path);
   const foreign = await call<{ reference: ArtifactReference }>(other.project_id, path, { expected_fingerprint: foreignPreview.body.fingerprint }); assert.equal(foreign.status, 200);
   const refused = await call(project.project_id, prefix + `/sessions/${session.body.session.session_id}/runs`, { ...start, materials: [fixedRef(foreign.body.reference)] });
@@ -45,18 +45,20 @@ test("Coding actually consumes the version Shelf saved into project knowledge af
   assert.equal(kept.status, 200, JSON.stringify(kept.body));
   const keptRun = await call<{ error: string }>(project.project_id, prefix + `/sessions/${session.body.session.session_id}/runs`, start);
   assert.equal(keptRun.status, 400); assert.match(keptRun.body.error, /材料「notes」读不到/u); assert.equal(rounds().length, 1);
-  // BSH-08 (current-version-adoption.md「Coding 私有值」): a piece kept from an earlier draft without an exact reference is read the way it
-  // was then, through its owner, and the round records no reference for it rather than one guessed from what it read now.
+  // P1-20 (plugins-08 zero-compat): legacy `{ recorded: { kind, id }, title }` material entries are rejected cleanly;
+  // only exact `MaterialRef` selections are accepted.
   assert.equal((await call(project.project_id, "/api/knowledge/exclude", { subject: { kind: "artifact", id: artifactSubjectId(pinned.body.reference) }, excluded: false })).status, 200);
   const recorded = { recorded: { kind: "artifact", id: artifactSubjectId(pinned.body.reference) }, title: "旧草稿里的资料" };
-  const again = await call<{ run: { ref: AgentRunRef } }>(project.project_id, prefix + `/sessions/${session.body.session.session_id}/runs`, { ...start, materials: [recorded] });
+  const legacyRefused = await call<{ error: string }>(project.project_id, prefix + `/sessions/${session.body.session.session_id}/runs`, { ...start, materials: [recorded] });
+  assert.equal(legacyRefused.status, 400, JSON.stringify(legacyRefused.body));
+  assert.equal(rounds().length, 1, "legacy recorded material shape is rejected before starting a round");
+  const again = await call<{ run: { ref: AgentRunRef } }>(project.project_id, prefix + `/sessions/${session.body.session.session_id}/runs`, start);
   assert.equal(again.status, 200, JSON.stringify(again.body));
   const read = await waitRun(again.body.run.ref);
   assert.equal(read.phase, "completed", read.stop_reason); assert.equal(rounds().length, 2);
   const frozen = read.frozen.text_materials[0]!;
-  assert.equal(frozen.material_ref, undefined, "no reference is made up for a recorded piece");
-  assert.equal(frozen.source_artifact_id, undefined);
-  assert.equal(frozen.title, "notes.md", "its owner answered with its own title");
+  assert.ok(frozen.material_ref, "exact MaterialRef is preserved on the round");
+  assert.equal(frozen.source_version_uuid, pinned.body.reference.version_uuid);
   const sent = rounds()[1]!.messages.flatMap(message => typeof message.content === "string" ? [message.content] : message.content.flatMap(part => part.type === "text" && part.text ? [part.text] : []));
   assert.ok(sent.some(text => text.includes("独特尾句：只认这一版")), "and its text reached the round");
 });

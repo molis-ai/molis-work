@@ -5,7 +5,7 @@ import type { BoundActionClient } from "@molis-ai/molis-work-contracts/platform/
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { placementActions, placementAttachActions, type PlacedObject, type PlacementConvertRequest, type PlacementCreateRequest } from "@molis-ai/molis-work-contracts/services/placement";
-import { readLocalWebBody as readBody, sendLocalWebJson as sendJson } from "./web-http.js";
+import { requestAbortSignal, readLocalWebBody as readBody, sendLocalWebJson as sendJson } from "./web-http.js";
 
 /** Workbench transport for placement; the bound client carries the local person's own authority. */
 export async function handlePlacementHttp(request: IncomingMessage, response: ServerResponse, url: URL, actions: () => BoundActionClient): Promise<boolean> {
@@ -14,6 +14,7 @@ export async function handlePlacementHttp(request: IncomingMessage, response: Se
   const route = match[1]!;
   const read = route === "spaces" || route === "related";
   if (request.method !== (read ? "GET" : "POST")) { sendJson(response, 405, { error: "请求方法不受支持" }); return true; }
+  const disconnected = requestAbortSignal(request, response);
   try {
     const client = actions();
     if (route === "spaces") sendJson(response, 200, await client.invoke(placementActions.spaces, {}));
@@ -25,7 +26,9 @@ export async function handlePlacementHttp(request: IncomingMessage, response: Se
       const result = route === "describe" ? await client.invoke(placementActions.describe, { object: page ? page.ownedObject(body.object as PlacedObject) : body.object as PlacedObject }, control)
         : route === "link" ? await client.invoke(placementActions.link, { object: body.object as PlacedObject, project_id: String(body.project_id ?? "") })
         : route === "unlink" ? await client.invoke(placementActions.unlink, { key: String(body.key ?? "") })
-        : route === "attach-targets" ? await client.invoke(placementAttachActions.targets, { project_id: String(body.project_id ?? ""), object: body.object as PlacedObject })
+        : route === "attach-targets" ? await client.invoke(placementAttachActions.targets, { project_id: String(body.project_id ?? ""), object: body.object as PlacedObject,
+          ...(typeof body.target_kind === "string" ? { target_kind: body.target_kind } : {}), ...(typeof body.cursor === "string" ? { cursor: body.cursor } : {}),
+          ...(typeof body.page_size === "number" ? { page_size: body.page_size } : {}) }, pluginRouteControl(page ? AbortSignal.any([disconnected.signal, page.signal]) : disconnected.signal, () => page?.assertCurrent()))
         : route === "move" ? await client.invoke(placementActions.move, { object: body.object as PlacedObject, to_project_id: String(body.to_project_id ?? "") })
         : route === "copy" ? await client.invoke(placementActions.copy, { object: body.object as PlacedObject, to_project_id: String(body.to_project_id ?? ""), request_id: String(body.request_id ?? "") })
         : route === "attach" ? await client.invoke(placementAttachActions.attach, { object: body.object as PlacedObject, project_id: String(body.project_id ?? ""),
@@ -39,6 +42,6 @@ export async function handlePlacementHttp(request: IncomingMessage, response: Se
   } catch (error) {
     const failure = actionErrorResponse(error);
     sendJson(response, failure.status, failure.body);
-  }
+  } finally { disconnected.dispose(); }
   return true;
 }

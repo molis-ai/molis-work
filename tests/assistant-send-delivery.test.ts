@@ -1,3 +1,5 @@
+import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 // specs/unified-input-voice/implementation-plan.md K0b (UIC-03, UIC-12), UIV-17: the Assistant's Send carries how a supplement
 // reaches the round under way — 补充 (next-boundary, the default), 打断并改向 (interrupt), 下一轮再做 (after-run). The choice
 // reaches the runtime as it was made; it is refused where it means nothing, and never turned into another kind of send:
@@ -11,7 +13,7 @@ import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { installHostUiText, AssistantService, AssistantStore, LocalHost, MolisWorkLocalHost, assistantAuthority } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, AssistantService, AssistantStore, LocalHost, MolisWorkLocalHost, assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import type { AgentInputSend } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 
@@ -21,6 +23,7 @@ installHostUiText();
 import { serveTestHost } from "./fixtures/test-home.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 
 function reply(text: string): Response {
   const events: string[] = [], emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
@@ -43,28 +46,28 @@ const code = (expected: string) => (error: unknown) => (error as { code?: string
 // PWA-130: supplement, queue and interrupt reach the round as chosen; a queued line never starts a round.
 test("UIC-03 UIC-12 UIV-17: delivery reaches the round as chosen, is refused where it means nothing, and never starts a round", { timeout: 90_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-delivery-"));
-  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const held = Promise.withResolvers<void>(), asked = Promise.withResolvers<void>();
   let requests = 0;
   const modelEndpoint = await loopbackModel(t, async () => {
     if (++requests === 1) { asked.resolve(); await held.promise; }
     return reply("好的。");
   });
-  const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-delivery-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-delivery-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const sent: AgentInputSend[] = [], send = adapter.inputs!.send.bind(adapter.inputs!);
   t.mock.method(adapter.inputs!, "send", async (...args: Parameters<typeof send>) => { sent.push(args[1]); return send(...args); });
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, authority: async work => assistantAuthority(local, work, () => new Set()), timeZone: "Asia/Shanghai" }, "web-user");
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), timeZone: "Asia/Shanghai" }, "web-user");
   t.after(async () => { held.resolve(); service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); });
 
   // UIC-12: refused before anything is written — a new work, an answer, a value nobody knows.
-  await assert.rejects(service.send({ text: "新工作", request_id: id("new"), scope: { kind: "personal" }, delivery: "interrupt" }, {}), code("assistant.invalid"), "UIC-12 a new work takes no delivery");
+  await assert.rejects(service.send({ text: "新工作", request_id: id("new"), scope: personalPartition.project_id, delivery: "interrupt" }, {}), code("assistant.invalid"), "UIC-12 a new work takes no delivery");
   assert.equal((await service.list()).length, 0, "UIC-12 nothing was created");
 
-  const started = await service.send({ text: "帮我整理这周的周报", request_id: id("start"), scope: { kind: "personal" } }, {});
+  const started = await service.send({ text: "帮我整理这周的周报", request_id: id("start"), scope: personalPartition.project_id }, {});
   const workId = started.work.work_id;
   // B10-R3: status reads are actor scoped and do not claim or replay a request.
   const pendingId = id("pending-check");
@@ -104,7 +107,7 @@ test("UIC-03 UIC-12 UIV-17: delivery reaches the round as chosen, is refused whe
 
   // UIV-17: a work that never had a round has nothing to interrupt or wait behind; refused before anything is written —
   // no session, no input hold, no link to the material it carried.
-  const empty = store.create({ actor_id: "web-user", title: "还没开始", scope: { kind: "personal" }, origin: null });
+  const empty = store.create({ actor_id: "web-user", title: "还没开始", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
   const note = { material_id: "m1", kind: "object" as const, title: "背景", explicit: true, object: { kind: "note", id: "bg", version: 4 }, text: "背景" };
   for (const delivery of ["interrupt", "after-run"] as const) {
     await assert.rejects(service.send({ work_id: empty.work_id, text: "先别做", request_id: id(`empty-${delivery}`), delivery, materials: [note] }, {}), code("assistant.state"), `UIV-17 ${delivery} with no round is refused`);
@@ -112,7 +115,7 @@ test("UIC-03 UIC-12 UIV-17: delivery reaches the round as chosen, is refused whe
   const untouched = store.get("web-user", empty.work_id);
   assert.equal(untouched.session_id, null, "UIV-17 no session was opened for them");
   assert.equal(untouched.continuation_hold, undefined, "UIV-17 no input hold was written");
-  assert.deepEqual(store.relations.forWork({ work_id: empty.work_id, project_id: null }), [], "UIV-17 no material link was written");
+  assert.deepEqual(store.relations.forWork({ work_id: empty.work_id, project_id: PERSONAL_SPACE_PROJECT_ID }), [], "UIV-17 no material link was written");
 });
 
 test("UIC-12 UIV-17: the HTTP Send refuses delivery on a new work, with an answer, or with a value it does not know, before anything is written", { timeout: 60_000 }, async t => {
@@ -129,11 +132,11 @@ test("UIC-12 UIV-17: the HTTP Send refuses delivery on a new work, with an answe
     assert.equal(response.status, 400, JSON.stringify(body));
     assert.equal((await response.json() as { code?: string }).code, "assistant.invalid", JSON.stringify(body));
   };
-  await t.test("UIC-12 a new work takes no delivery", () => refused({ scope: { kind: "personal" }, delivery: "interrupt" }));
+  await t.test("UIC-12 a new work takes no delivery", () => refused({ scope: personalPartition.project_id, delivery: "interrupt" }));
   await t.test("UIC-12 an answer takes no delivery", () => refused({ work_id: "w1", target: "answer", delivery: "next-boundary" }));
   await t.test("UIC-12 a value outside the three is refused, not taken as the default", async () => {
     for (const delivery of ["now", "", null, 1]) await refused({ work_id: "w1", delivery });
   });
   const works = await fetch(server.origin + "/api/assistant/works", { headers: { origin: server.origin } });
-  assert.deepEqual((await works.json() as { works: unknown[] }).works, [], "UIC-12 no work was made");
+  assert.deepEqual((await works.json() as { items: unknown[] }).items, [], "UIC-12 no work was made");
 });

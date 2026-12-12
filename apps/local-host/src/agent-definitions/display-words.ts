@@ -7,7 +7,7 @@ import { workbenchDisplayReader, workbenchPlatformText, type AgentDisplayModel a
 
 interface DisplaySource { reader: PluginTextReader; namespace: string; source: AgentDefinitionSource }
 
-// Only the current trusted construction binds these objects. JSON declarations, signatures and user edits carry no marker.
+// Only the current trusted construction binds these objects. JSON declarations and user edits carry no marker.
 const sources = new WeakMap<object, DisplaySource>();
 const compositions = new WeakMap<object, readonly string[]>();
 
@@ -35,8 +35,7 @@ export function cloneAgentRegistration(registration: AgentDefinitionRegistration
 
 function sameSource(a: AgentDefinitionSource, b: AgentDefinitionSource): boolean {
   if (a.kind === "system") return b.kind === "system" && a.module === b.module;
-  return b.kind === "plugin" && a.plugin_id === b.plugin_id && a.plugin_version === b.plugin_version
-    && a.publisher_signature === b.publisher_signature;
+  return b.kind === "plugin" && a.plugin_id === b.plugin_id;
 }
 
 function words(source: DisplaySource, kind: "role" | "prompt", id: string, original: Record<string, string>, locale?: string): Record<string, string> {

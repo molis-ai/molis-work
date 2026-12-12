@@ -634,7 +634,10 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   // An event opened from a task's card or a parked card is the press on it anywhere: its conversation and its page.
   const withPage: WorkBarHost = { ...host, openEvent(event, quiet) {
     const found = quiet ? undefined : eventOf(event.subject);
-    if (found) pressing = keyOf(found.subject);
+    if (found) {
+      list.show("info");
+      pressing = keyOf(found.subject);
+    }
     host.openEvent(event, quiet);
     if (found) openPage(found);
   } };

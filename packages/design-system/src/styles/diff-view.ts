@@ -31,7 +31,6 @@ export const DIFF_VIEW_STYLES = `
     [data-kind=delete] { --diff-tint:color-mix(in srgb,var(--red) 9%,transparent); }
     [data-kind=blank] { --diff-tint:color-mix(in srgb,var(--ink) 3%,transparent); }
     &:not(.mw-diff-split) .mw-diff-after { left:var(--diff-num); }
-    li[hidden] { display:none; }
     li.mw-diff-fold { display:block; padding:0; }
   }
   [data-diff-measure] > code { justify-self:start; }

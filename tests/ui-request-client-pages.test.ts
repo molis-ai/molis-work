@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import nodeTest from "node:test";
 import ts from "typescript";
@@ -7,7 +8,6 @@ import { BUILTIN_PLUGIN_CATALOG, renderHomePluginPage, renderPluginDocumentShell
 import { createLocalHostWorkbenchRenderer, htmlLang, installHostUiText, readText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { COPY_FEEDBACK_CLIENT_SCRIPT, FEEDBACK_CLIENT_SCRIPT, FIELD_FIT_CLIENT_SCRIPT, FIELD_FIT_STYLES, FLOATING_DETAILS_CLIENT_SCRIPT, ROVING_FOCUS_CLIENT_SCRIPT, TIP_CLIENT_SCRIPT, VISUAL_FOUNDATION_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
-import { IM_CLIENT_SCRIPT, IM_STYLES } from "@molis-ai/molis-work-im-ui";
 
 // The platform's stable keys use the same text provider as the running Host.
 installHostUiText();
@@ -35,7 +35,7 @@ const projectView = {
   route_prefix: "/projects/project-1", demo: false, active_goal_id: null, goals: [], archived_goals: [], trashed_goals: [], counts: {},
   input_bindings: [], policy_bindings: [], events: [], feed: { sources: [], feed_items: [], attention_entries: [], runs: [], out_rules: [] },
 } as MolisWorkWebView;
-const guidance = { entries: [], inactive_entries: [], revisions: [], virtual_document: "", runtime_prompt_prefix: "" };
+const guidance = { entries: [], inactive_entries: [], proposals: [], revisions: [], virtual_document: "", runtime_prompt_prefix: "" };
 
 const count = (html: string, part: string) => html.split(part).length - 1;
 /** The headers function every page used to carry a copy of: it is the helper's `headers`, and nothing else defines it any more. */
@@ -67,13 +67,13 @@ test("the update page and the first-run and new-project journey carry the reques
 });
 
 test("the project chooser carries the request helper, and its assistant bar reaches the headers through it", () => {
-  const html = renderer.renderMolisWorkProjectIndex([{ project_id: "local-1", display_name: "工作台", data_class: "user" as const }], TOKEN, false, { now: "2026-10-01T10:00:00", last_project_id: null, opened: {} });
+  const html = renderer.renderMolisWorkProjectIndex([{ project_id: "local-1", display_name: "工作台", data_class: "user" as const }], TOKEN, { now: "2026-10-01T10:00:00", last_project_id: null, opened: {} });
   assertCarriesHelper("chooser", html);
   assert.match(html, /headers: \(\) => molisWorkControlHeaders\(\)/, "the bar still asks for its headers by name, which the helper provides");
 });
 
 test("a plugin's side panel document carries the request helper", () => {
-  const html = renderer.renderSideViewDocument({ projectPluginId: "lingguang", viewId: "side", projectId: "p1", routePrefix: "/projects/p1", enabled: ["lingguang"], controlToken: TOKEN });
+  const html = renderer.renderSideViewDocument({ projectPluginId: "lingguang", viewId: "side", projectId: "p1", routePrefix: "/projects/p1", enabled: [builtinPluginUuid("lingguang")], controlToken: TOKEN });
   assert.ok(html, "the side view is served");
   assertCarriesHelper("side view", html!);
 });
@@ -82,15 +82,15 @@ test("a plugin's side panel document carries the request helper", () => {
 // Schedule only, decision 66), the tab asks the person first and enables it there in one step through the membership route. Anywhere
 // else a side view of a plugin that is not enabled is not served.
 test("R14 batch 108 a chord-summoned plugin the personal space has not enabled offers to enable it there in one step, and is served nowhere else", () => {
-  const offer = renderer.renderSideViewDocument({ projectPluginId: "issues", viewId: "capture", projectId: "personal", routePrefix: "/projects/personal", enabled: ["schedule"], controlToken: TOKEN });
+  const offer = renderer.renderSideViewDocument({ projectPluginId: "issues", viewId: "capture", projectId: "personal", routePrefix: "/projects/personal", enabled: [builtinPluginUuid("schedule")], directory: [], controlToken: TOKEN });
   assert.ok(offer, "the personal space serves the offer");
   assert.match(offer!, /data-side-enable="issues"/);
   assert.match(offer!, /data-side-enable-confirm/, "the person confirms before anything is enabled");
   assert.match(offer!, /'\/api\/settings\/projects\/' \+ encodeURIComponent\("personal"\) \+ '\/plugins'/, "it adds the plugin to the personal space");
   assertCarriesHelper("side enable", offer!);
-  assert.equal(renderer.renderSideViewDocument({ projectPluginId: "issues", viewId: "capture", projectId: "p1", routePrefix: "/projects/p1", enabled: ["schedule"], controlToken: TOKEN }), null,
+  assert.equal(renderer.renderSideViewDocument({ projectPluginId: "issues", viewId: "capture", projectId: "p1", routePrefix: "/projects/p1", enabled: [builtinPluginUuid("schedule")], controlToken: TOKEN }), null,
     "a project that has not enabled it is not offered it here");
-  assert.equal(renderer.renderSideViewDocument({ projectPluginId: "lingguang", viewId: "side", projectId: "personal", routePrefix: "/projects/personal", enabled: ["schedule"], controlToken: TOKEN }), null,
+  assert.equal(renderer.renderSideViewDocument({ projectPluginId: "lingguang", viewId: "side", projectId: "personal", routePrefix: "/projects/personal", enabled: [builtinPluginUuid("schedule")], controlToken: TOKEN }), null,
     "a plugin without a chord is not offered");
 });
 
@@ -99,7 +99,7 @@ test("Home and side plugin documents carry the shared field, roving, floating an
   const entry = BUILTIN_PLUGIN_CATALOG.find(candidate => candidate.project_plugin_id === "todo");
   assert.ok(entry, "the Todo plugin is a Home plugin with a page of its own");
   const home = renderHomePluginPage(entry, "<section data-work-surface></section>", null, TOKEN, { readText, htmlLang });
-  const side = renderer.renderSideViewDocument({ projectPluginId: "lingguang", viewId: "side", projectId: "p1", routePrefix: "/projects/p1", enabled: ["lingguang"], controlToken: TOKEN });
+  const side = renderer.renderSideViewDocument({ projectPluginId: "lingguang", viewId: "side", projectId: "p1", routePrefix: "/projects/p1", enabled: [builtinPluginUuid("lingguang")], controlToken: TOKEN });
   assert.ok(side, "the side view is served");
   for (const program of programs) {
     assert.ok(home.includes(program), "the Home plugin page carries every shared program");
@@ -112,14 +112,13 @@ test("every page that carries the copy buttons' program also carries the feedbac
   // copy buttons and no feedback program would copy silently for a screen reader, with no error to notice.
   const entry = BUILTIN_PLUGIN_CATALOG.find(candidate => candidate.project_plugin_id === "todo");
   assert.ok(entry, "the Todo plugin is a Home plugin with a page of its own");
-  const side = renderer.renderSideViewDocument({ projectPluginId: "lingguang", viewId: "side", projectId: "p1", routePrefix: "/projects/p1", enabled: ["lingguang"], controlToken: TOKEN });
+  const side = renderer.renderSideViewDocument({ projectPluginId: "lingguang", viewId: "side", projectId: "p1", routePrefix: "/projects/p1", enabled: [builtinPluginUuid("lingguang")], controlToken: TOKEN });
   assert.ok(side, "the side view is served");
   const pages = {
     home: renderHomePluginPage(entry, "<section data-work-surface></section>", null, TOKEN, { readText, htmlLang }),
     side,
     pluginFrame: renderPluginFrameClientScript(),
     pluginDocument: renderPluginDocumentShell({ id: "p", plugin_id: "p", bundle: "b", title: "P", html: "<p></p>", lang: "zh", project_id: "p1", route_prefix: "/projects/p1", page: {}, control_token: TOKEN, authorization: { page_id: "page", storage_scope: "scope" } }),
-    im: IM_CLIENT_SCRIPT,
     visualFoundation: VISUAL_FOUNDATION_CLIENT_SCRIPT,
   };
   for (const [name, page] of Object.entries(pages)) {
@@ -162,11 +161,13 @@ function fieldFitProgram(script: string): unknown {
   return shape(owner);
 }
 
-test("D0077 D0333: the minified IM page carries the complete shared intrinsic field sizing program and styles", () => {
-  assert.deepEqual(fieldFitProgram(IM_CLIENT_SCRIPT), fieldFitProgram(FIELD_FIT_CLIENT_SCRIPT), "the complete field-fit program survives bundle minification");
-  assert.throws(() => fieldFitProgram(IM_CLIENT_SCRIPT.replace("window.molisFit=", "window.missingFit=")), /exports the actual field-fit program/, "an omitted export is still rejected");
-  assert.notDeepEqual(fieldFitProgram(IM_CLIENT_SCRIPT.replaceAll("textarea[data-fit]", "textarea[data-wrong-fit]")), fieldFitProgram(FIELD_FIT_CLIENT_SCRIPT), "changing the field selector is still detected");
-  assert.ok(IM_STYLES.includes(FIELD_FIT_STYLES), "the IM stylesheet has data-fit's styles");
+test("D0077 D0333: the workbench client carries the complete shared intrinsic field sizing program and styles", () => {
+  const wbScript = renderer.renderMolisWorkWorkbenchClientScript();
+  const wbCss = renderer.renderMolisWorkWorkbenchStylesheet();
+  assert.deepEqual(fieldFitProgram(wbScript), fieldFitProgram(FIELD_FIT_CLIENT_SCRIPT), "the complete field-fit program survives bundle minification");
+  assert.throws(() => fieldFitProgram(wbScript.replace("window.molisFit=", "window.missingFit=")), /exports the actual field-fit program/, "an omitted export is still rejected");
+  assert.notDeepEqual(fieldFitProgram(wbScript.replaceAll("textarea[data-fit]", "textarea[data-wrong-fit]")), fieldFitProgram(FIELD_FIT_CLIENT_SCRIPT), "changing the field selector is still detected");
+  assert.ok(wbCss.includes(FIELD_FIT_STYLES), "the workbench stylesheet has data-fit's styles");
 });
 
 test("a Home plugin page carries the request helper before the plugin's client runs", () => {

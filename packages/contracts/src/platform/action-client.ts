@@ -1,6 +1,7 @@
 import { ActionError } from "./action-errors.js";
 import { requireSynchronous } from "./action-execution.js";
 import type { ActionCallContext, ActionDefinition, ActionExecutionContext, ActionReference, ActionView, ExactActionReference, RetainedActionAuthority } from "./actions.js";
+import { compareCodeUnits } from "./json.js";
 
 export interface ActionClient {
   discover(context: ActionCallContext): readonly ActionView[] | Promise<readonly ActionView[]>;
@@ -38,7 +39,7 @@ export function pinProvider<T extends Readonly<Record<string, ActionReference>>>
 }
 
 const matchesActionReference = (view: ActionView, reference: ActionReference): boolean =>
-  view.capability_id === reference.capability_id && view.version === reference.version
+  view.capability_id === reference.capability_id
   && (!reference.provider_id || view.provider.provider_id === reference.provider_id);
 
 /**
@@ -53,7 +54,7 @@ export function actionViewFor(views: readonly ActionView[], reference: ActionRef
   if (matches.length > 1) {
     const candidates = matches.map(view => ({ provider_id: view.provider.provider_id, ...(view.provider.plugin_id ? { plugin_id: view.provider.plugin_id } : {}),
       title: view.provider.title, ...(view.action.description ? { summary: view.action.description } : {}) }))
-      .sort((left, right) => left.provider_id < right.provider_id ? -1 : left.provider_id > right.provider_id ? 1 : 0);
+      .sort((left, right) => compareCodeUnits(left.provider_id, right.provider_id));
     throw new ActionError("actions.provider_ambiguous", "同名能力有多个提供方，请指明 provider_id", { details: { candidates } });
   }
   return matches[0];
@@ -126,8 +127,20 @@ export function withControlChecks(caller: ActionCallContext, control: Pick<Actio
 /** Keep both identities when a bound client accepts work on behalf of a parent. */
 function boundBackgroundAuthority(caller: ActionCallContext, definition: ActionDefinition, references: readonly ActionReference[], parent: RetainedActionAuthority, additionalPermissions: readonly string[] = []): RetainedActionAuthority {
   const required = [...new Set([...definition.action.permissions, ...additionalPermissions])];
-  if (!required.every(permission => caller.permissions.includes(permission))) throw new ActionError("actions.forbidden", "不能保留调用者没有的权限");
-  const own = caller.retain_background_authority?.(references, additionalPermissions);
+  if (!required.every(permission => caller.permissions.includes(permission))) {
+    parent.dispose?.();
+    throw new ActionError("actions.forbidden", "不能保留调用者没有的权限");
+  }
+  let own: RetainedActionAuthority | undefined;
+  try {
+    own = caller.retain_background_authority?.(references, additionalPermissions);
+  } catch (error) {
+    parent.dispose?.();
+    throw error;
+  }
+  const signals = [parent.signal, own?.signal].filter((s): s is AbortSignal => s !== undefined);
+  const signal = signals.length === 0 ? undefined : signals.length === 1 ? signals[0] : AbortSignal.any(signals);
+  const dispose = parent.dispose || own?.dispose ? () => { parent.dispose?.(); own?.dispose?.(); } : undefined;
   const check = () => {
     requireSynchronous(parent.assertCurrent());
     assertCallerAuthorityCurrent(caller, references, required, own);
@@ -141,7 +154,11 @@ function boundBackgroundAuthority(caller: ActionCallContext, definition: ActionD
       await caller.validate_permissions?.(required);
     }
     check();
-  }, { assertCurrent: check });
+  }, {
+    assertCurrent: check,
+    ...(signal ? { signal } : {}),
+    ...(dispose ? { dispose } : {}),
+  });
 }
 
 function assertCallerAuthorityCurrent(caller: ActionCallContext, references: readonly ActionReference[], required: readonly string[], retained?: RetainedActionAuthority): void {
@@ -163,22 +180,22 @@ export function retainActionAuthority<Context extends ActionCallContext>(context
   if (!validate && !beforeEffect && !assertCurrent) return context;
   return { ...context, validate_authority: async (reference: ActionReference) => {
     await validate?.(pinned);
-    if (reference.capability_id !== pinned.capability_id || reference.version !== pinned.version || reference.provider_id !== pinned.provider_id) await validate?.(reference);
+    if (reference.capability_id !== pinned.capability_id || reference.provider_id !== pinned.provider_id) await validate?.(reference);
     await beforeEffect?.();
   }, assert_authority_current: (reference?: ActionReference, requiredPermissions?: readonly string[]) => {
     requireSynchronous(assertCurrent?.(), "最终授权检查必须同步完成");
     requireSynchronous(assertCurrent?.(pinned, requiredPermissions), "最终授权检查必须同步完成");
-    if (reference && (reference.capability_id !== pinned.capability_id || reference.version !== pinned.version || reference.provider_id !== pinned.provider_id)) {
+    if (reference && (reference.capability_id !== pinned.capability_id || reference.provider_id !== pinned.provider_id)) {
       requireSynchronous(assertCurrent?.(reference, requiredPermissions), "最终授权检查必须同步完成");
     }
   } };
 }
 
 function pinnedOrigin(context: ActionCallContext, origin: ActionReference): ExactActionReference {
-  if (origin.provider_id) return { capability_id: origin.capability_id, version: origin.version, provider_id: origin.provider_id };
+  if (origin.provider_id) return { capability_id: origin.capability_id, provider_id: origin.provider_id };
   const running = (context as Partial<ActionExecutionContext>).current_action;
-  if (running?.capability_id !== origin.capability_id || running.version !== origin.version) {
+  if (running?.capability_id !== origin.capability_id) {
     throw new ActionError("actions.reference_invalid", "只有正在执行的动作可以省略提供方");
   }
-  return { capability_id: running.capability_id, version: running.version, provider_id: running.provider_id };
+  return { capability_id: running.capability_id, provider_id: running.provider_id };
 }

@@ -1,5 +1,7 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { serveHomeRuntime, person } from "./fixtures/home-runtime.js";
 import assert from "node:assert/strict";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 import test, { type TestContext } from "node:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -38,7 +40,7 @@ async function owners(t: TestContext, completion?: Completion) {
   service.registerProvider({ provider: provider(datasetManifest), definitions: datasetManifest.actions!, handlers: [
     ...createDatasetActionHandlers({ ...datasetStores, modelAvailability }), ...createDatasetContentHandlers(datasetStores),
   ] });
-  const caller: ActionCallContext = { actor_id: "person", actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project,
+  const caller: ActionCallContext = { actor_id: "person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project,
     permissions: [...new Set([...PAGES_ACTION_PERMISSIONS, ...FORM_ACTION_PERMISSIONS, ...DATASET_ACTION_PERMISSIONS, ...PPT_ACTION_PERMISSIONS])] };
   return { home, project, service, caller, bound: bindActionClient(service, () => caller), pages, forms, datasets, ppt, provider };
 }
@@ -159,26 +161,27 @@ test("W2-18-PAGES-EXPORT-01: the public content consumer receives every cell par
   assert.match(result.body, /First cell paragraph<br>Second cell paragraph/);
 });
 
-test("W2-18-PAGES-SOURCES-01: prepared clipped snapshots generate once, disclose their boundary and link real Pages", async t => {
+test("W2-18-PAGES-SOURCES-01: selected Pages documents are handed over whole, generate once and link real Pages", async t => {
   let prompt = "", calls = 0;
   const f = await owners(t, async (input, control) => { await control.beforeDispatch?.(); prompt = JSON.stringify(input); calls++; return "# Combined\nOnly adopted evidence."; });
-  const a = f.pages.create({ title: "A".repeat(80), body: paragraph("Prefix A " + "a".repeat(1700) + " OMITTED_A") });
-  const b = f.pages.create({ title: "B".repeat(80), body: paragraph("Prefix B " + "b".repeat(1700) + " OMITTED_B") });
+  const a = f.pages.create({ title: "A".repeat(300), body: paragraph("Prefix A " + "a".repeat(1700) + " END_A") });
+  const b = f.pages.create({ title: "B".repeat(300), body: paragraph("Prefix B " + "b".repeat(1700) + " END_B") });
   const snapshots = [a, b];
   const prepared = await f.bound.invoke(pagesActions.fragmentOffers, { request_id: "confirmed-sources", fragment: {
     object: { kind: "pages_document", id: a.id, version: a.version, title: a.title }, granularity: "objects",
-    targets: snapshots.map((record, index) => ({ kind: "object" as const, role: "object", ref: { kind: "pages_document", id: record.id, version: record.version, title: record.title },
-      text: (index ? "Prefix B " + "b".repeat(1700) : "Prefix A " + "a".repeat(1700)).slice(0, 1500), truncated: true })),
+    targets: snapshots.map((record, index) => ({ kind: "object" as const, role: "object" as const, ref: { kind: "pages_document", id: record.id, version: record.version, title: record.title },
+      text: record.title + "\n" + (index ? "Prefix B " + "b".repeat(1700) + " END_B" : "Prefix A " + "a".repeat(1700) + " END_A") })),
   } });
   const offer = prepared.offers.find(item => item.offer_id === "synthesize")!;
   assert.ok(offer);
   await f.service.invoke(f.caller, offer.action, offer.input);
   await f.service.invoke(f.caller, offer.action, offer.input);
   assert.equal(calls, 1);
-  assert.match(JSON.parse(prompt).data, /"truncated":true/); assert.doesNotMatch(prompt, /OMITTED_A|OMITTED_B/);
+  assert.match(prompt, /END_A/); assert.match(prompt, /END_B/); assert.doesNotMatch(JSON.parse(prompt).data, /"truncated"/);
   const generated = f.pages.list().find(record => record.id !== a.id && record.id !== b.id)!;
   const text = (await f.bound.invoke(pagesContentActions.read, { item_id: generated.id })).body;
-  assert.match(text, /已截断的节选，并非完整原文/);
+  assert.doesNotMatch(text, /已截断的节选/);
+  assert.ok(text.includes("a".repeat(1700) + " END_A") && text.includes("b".repeat(1700) + " END_B"), "the document keeps both sources whole");
   for (const source of snapshots) assert.ok(text.includes(`openPlugin=pages&openItem=${source.id}`));
   assert.doesNotMatch(text, /openPlugin=inbox&openItem=pages/);
   assert.deepEqual(f.pages.get(a.id), a); assert.deepEqual(f.pages.get(b.id), b);
@@ -191,11 +194,11 @@ test("W2-18-COGNIA-EFFECT-01: only the originating grant is revoked during real 
   t.after(async () => { db.close(); store.close(); await rm(home, { recursive: true, force: true }); });
   const entered = deferred(), release = deferred(), grants = new Set(Object.values(cogniaActions).map(action => action.capability_id));
   const check = (reference?: { capability_id: string }) => { if (reference && !grants.has(reference.capability_id)) throw new ActionError("actions.forbidden", "Origin grant revoked"); };
-  const caller: ActionCallContext = { actor_id: "knowledge-owner", actor_kind: "user", project_id: "personal", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: COGNIA_ACTION_PERMISSIONS,
+  const caller: ActionCallContext = { actor_id: "knowledge-owner", project_id: "personal", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: COGNIA_ACTION_PERMISSIONS,
     validate_authority: check, assert_authority_current: check };
   const vault = join(home, "vault"); await mkdir(vault);
   await writeFile(join(vault, "vault.md"), "# Fixed evidence\nActual bytes read before the barrier.");
-  const runtime = await serveHomeRuntime(t), space = await runtime.personal(["cognia"]);
+  const runtime = await serveHomeRuntime(t), space = await runtime.personal([builtinPluginUuid("cognia")]);
   assert.equal((await runtime.request(`/projects/${space.project_id}/api/plugins/${cogniaManifest.plugin_uuid}/library`)).status, 200, "the personal space's Cognia is running");
   const reader = person(["cognia:read", "cognia:write", "directory:read"], space.project_id);
   const grant = await directoryForHome(runtime.home).select({plugin_id: cogniaManifest.plugin_uuid, project_id: space.project_id, actor_id: reader.actor_id}, async () => ({status: "picked", path: vault}));
@@ -203,12 +206,12 @@ test("W2-18-COGNIA-EFFECT-01: only the originating grant is revoked during real 
   let scans = 0;
   service.registerProvider({ provider: { provider_id: cogniaManifest.plugin_uuid, title: "Cognia", kind: "plugin", project_id: "personal" }, definitions: cogniaManifest.actions!, handlers: createCogniaActionHandlers({
     ...ownCogniaStores(run => run(store)), model: () => ({}), ai: () => ({}), actions: bindActionClient(service, () => caller),
-    scan: async (grantId, path, signal) => { scans++; const scanned = await runtime.host.actionClient(space.reference).invoke({...reader, signal}, cogniaActions.scan, {grant_id: grantId, path}); entered.resolve(); await release.promise; return scanned; },
+    scan: async (grantId, path, signal) => { scans++; const scanned = await typedActionClient(runtime.host.actionClient(space.reference)).invoke({...reader, signal}, cogniaActions.scan, {grant_id: grantId, path}); entered.resolve(); await release.promise; return scanned; },
   }) });
-  const counts = () => ["cognia_previews", "cognia_materials", "cognia_sources"].map(table => Number(db.prepare(`SELECT count(*) AS total FROM ${table}`).get()!.total));
+  const counts = () => ["cognia_previews", "cognia_materials", "cognia_sources"].map(table => Number((db.prepare(`SELECT count(*) AS total FROM ${table}`).get() as { total: number }).total));
   const before = counts(), bound = bindActionClient(service, () => caller);
   const input = { grant_id: grant.grant_id, path: ".", kind: "markdown" as const };
-  const external = bindActionClient(service, () => ({ ...caller, actor_id: "external-client", actor_kind: null, audience: "mcp" as const }));
+  const external = bindActionClient(service, () => ({ ...caller, actor_id: "external-client", audience: "mcp" as const, principal: { kind: "mcp_client" as const, client_id: "external-client" } }));
   await assert.rejects(external.invoke(cogniaActions.previewDirectory, input), { code: "actions.forbidden" });
   await assert.rejects(external.invoke(cogniaActions.scan, { grant_id: grant.grant_id, path: "." }), { code: "actions.forbidden" });
   assert.equal(scans, 0, "MCP cannot enter directory IO even with a person's valid directory grant");
@@ -249,7 +252,7 @@ for (const refusal of ["revoke", "cancel", "disable", "edit"] as const) test(`W2
     const landed = (await pending).presentation;
     assert.deepEqual([landed.description, landed.slides.at(-1)!.title], [expected.description, "Generated slide"]);
   } else {
-    await assert.rejects(pending);
+    await assert.rejects(pending, { revoke: { code: "mcp.permission_revoked" }, cancel: { name: "AbortError" }, disable: { code: "actions.provider_changed" } }[refusal]);
     assert.deepEqual(f.ppt.get(original.id), expected);
   }
   assert.deepEqual(f.pages.get(source.id), source);

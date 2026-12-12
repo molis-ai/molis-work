@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm, writeFile, realpath } from "node:fs/promises";
@@ -10,24 +11,25 @@ import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai
 import { ARTIFACT_ACTIONS, ARTIFACT_ACTION_PERMISSIONS, ARTIFACTS_PROVIDER_ID, artifactsActions as a, type ArtifactImportResult } from "@molis-ai/molis-work-module-artifacts";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
-import { withConnectorConnections, projectActionAvailability, LOCAL_OWNER_PERMISSIONS, artifactActionProvider } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections, projectActionAvailability, artifactActionProvider } from "@molis-ai/molis-work-app-local-host";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { initializeBoard } from "./fixtures/goals-board.js";
 import { goalApplicationOf } from "./fixtures/goal-application.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 test("Artifacts share real records through Host and production MCP, preserving fixed versions, authority and restart", { timeout: 120_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "artifacts-actions-"));
   const policy = projectActionAvailability((options, run) => withCatalog(options, run), home);
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, actionAvailability: policy,
-    workspaceFor: async () => ({ workspace_id: "fixture", canonical_path: await realpath(home), realpath_verified: true }) });
+    workspaceFor: async () => ({ workspace_id: "fixture", display_name: "fixture", canonical_path: await realpath(home), realpath_verified: true }) });
   const withCatalog = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
   try {
     await withCatalog({ homeDirectory: home }, async catalog => {
       const project = await catalog.createProject({ display_name: "Artifact actions", actor_id: "owner" });
-      catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "pages", actor_id: "owner" });
+      catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: "owner" });
       assert.throws(() => catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "artifacts", actor_id: "owner" }),
         (error: unknown) => error instanceof Error && "code" in error && error.code === "catalog.plugin_not_found", "the platform has no project Plugin membership");
 
@@ -53,26 +55,26 @@ test("Artifacts share real records through Host and production MCP, preserving f
         }
         const input = { source: "file" as const, filename: "结果.md", content: "# 固定原文\n跨入口保存" };
         const first = await bound.invoke(a.importFile, input);
-        const record = (await bound.invoke(a.read, { reference: { artifact_id: first.artifact_id, version: first.version } })).selected!;
+        const record = (await bound.invoke(a.read, { reference: { version_uuid: first.version_uuid } })).selected!;
         assert.equal(record.created_by, "owner"); assert.equal(record.scope, "personal");
-        assert.deepEqual(JSON.parse((await bound.invoke(a.export, { reference: { artifact_id: first.artifact_id, version: first.version } })).content), record);
+        assert.deepEqual(JSON.parse((await bound.invoke(a.export, { reference: { version_uuid: first.version_uuid } })).content), record);
         assert.equal((await bound.invoke(a.importFile, input)).reused, true);
         assert.equal((await bound.invoke(a.browser, {})).versions.length, 1);
         // W3-02-G1-05: the subject reader accepts only an exact version; the refused input changes no saved artifact.
         await assert.rejects(bound.invoke(a.subject, { subject_id: first.artifact_id }), {
-          code: "actions.input_invalid", message: "成果事项必须包含准确的成果 ID 和版本",
+          code: "actions.input_invalid", message: "成果事项必须提供准确的成果版本编号",
         });
         assert.equal((await bound.invoke(a.browser, {})).versions.length, 1);
         await assert.rejects(client.invoke({ ...caller, permissions: ["artifacts:read"] }, a.importFile, input), { code: "actions.forbidden" });
-        await assert.rejects(client.invoke({ ...caller, project_id: "other" }, a.read, { reference: first }), { code: "actions.scope_mismatch" });
+        await assert.rejects(client.invoke({ ...caller, project_id: "other" }, a.read, { reference: { version_uuid: first.version_uuid } }), { code: "actions.scope_mismatch" });
         await assert.rejects(client.invoke({ ...caller, permissions: ["artifacts:read", "artifacts:write"] }, a.importExternal,
           { source: "notion", url: "https://www.notion.so/11223344556677889900112233445566" }), { code: "actions.forbidden" });
         // An author, producer or scope named in the input is dropped before the import: the same file is the caller's own, reused as it was.
         for (const authority of [{ actor_id: "intruder" }, { producer: { plugin_id: "other" } }, { scope: "team_project" }]) {
           const again = await bound.invoke(a.importFile, { ...input, ...authority } as never);
-          assert.deepEqual([again.artifact_id, again.version, again.reused], [first.artifact_id, first.version, true], JSON.stringify(authority));
+          assert.deepEqual([again.version_uuid, again.artifact_id, again.version, again.reused], [first.version_uuid, first.artifact_id, first.version, true], JSON.stringify(authority));
         }
-        assert.deepEqual((await bound.invoke(a.read, { reference: { artifact_id: first.artifact_id, version: first.version } })).selected, record);
+        assert.deepEqual((await bound.invoke(a.read, { reference: { version_uuid: first.version_uuid } })).selected, record);
         assert.equal((await bound.invoke(a.browser, {})).versions.length, 1);
         await writeFile(join(home, "result.txt"), "原始文件字节\n");
         assert.equal(Buffer.from((await bound.invoke(a.projectReference, { reference: "project://result.txt" })).content_base64, "base64").toString(), "原始文件字节\n");
@@ -80,7 +82,7 @@ test("Artifacts share real records through Host and production MCP, preserving f
         // A root named in the input is dropped: the reference still resolves inside the project's own folder.
         assert.equal(Buffer.from((await bound.invoke(a.projectReference, { reference: "project://result.txt", projectRoot: "/" } as never)).content_base64, "base64").toString(), "原始文件字节\n");
         await host.closeProject(ref);
-        assert.deepEqual((await bound.invoke(a.read, { reference: { artifact_id: first.artifact_id, version: 1 } })).selected, record);
+        assert.deepEqual((await bound.invoke(a.read, { reference: { version_uuid: first.version_uuid } })).selected, record);
 
         const view = (definition: { capability_id: string }) => directory.find(row => row.capability_id === definition.capability_id)!;
         await served.grant("runtime:writer", project.project_id, [a.importFile, a.read, a.browser, a.export].map(view));
@@ -90,7 +92,7 @@ test("Artifacts share real records through Host and production MCP, preserving f
           _meta: { actor_id: "forged", project_id: "other" } });
         assert.equal(result.isError, false, JSON.stringify(result));
         const saved = result.structuredContent as unknown as ArtifactImportResult;
-        const exact = { artifact_id: saved.artifact_id, version: saved.version };
+        const exact = { version_uuid: saved.version_uuid };
         const mcpRecord = (await bound.invoke(a.read, { reference: exact })).selected!;
         assert.equal(mcpRecord.created_by, "runtime:writer");
         assert.equal((mcpRecord.payload as { content: string }).content, "MCP 原文");
@@ -104,18 +106,19 @@ test("Artifacts share real records through Host and production MCP, preserving f
         // RAC-1044 (PG-077, D1): the project's plugin list gates the plugins' actions and no longer the 成果库's, which the platform provides.
         // The witness is Pages, which this project added (batch 107: no longer personal) and then takes out: its actions are refused here.
         const isPages = (row: { provider: { plugin_id?: string } }) => row.provider.plugin_id === "94020ba8-1177-4976-a21a-f2ee58b702e2";
-        const shown = (await client.discover({ ...caller, permissions: LOCAL_OWNER_PERMISSIONS })).filter(row => isPages(row) && row.availability.available).map(row => row.capability_id);
+        const person = await host.localPersonContext(ref);
+        const shown = (await client.discover(person)).filter(row => isPages(row) && row.availability.available).map(row => row.capability_id);
         assert.throws(() => catalog.removeProjectPlugin({ project_id: project.project_id, plugin_id: "artifacts", actor_id: "owner" }),
           (error: unknown) => error instanceof Error && "code" in error && error.code === "catalog.plugin_not_found");
-        catalog.removeProjectPlugin({ project_id: project.project_id, plugin_id: "pages", actor_id: "owner" });
-        const without = await client.discover({ ...caller, permissions: LOCAL_OWNER_PERMISSIONS });
+        catalog.removeProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: "owner" });
+        const without = await client.discover(person);
         assert.ok(without.filter(row => row.provider.provider_id === ARTIFACTS_PROVIDER_ID).every(row => row.availability.available), "every 成果库 action is still available");
         assert.deepEqual((await bound.invoke(a.read, { reference: exact })).selected, mcpRecord);
         // Taken out, its instance in this partition stops (batch 107): what is left of it in the directory is refused as disabled.
         const left = without.filter(row => isPages(row) && shown.includes(row.capability_id));
         assert.ok(shown.length > 0 && left.every(row => !row.availability.available && row.availability.code === "actions.plugin_disabled"),
           "a plugin's own action in the same project is still refused: the plugin list gates plugins");
-        catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "pages", actor_id: "owner" });
+        catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: "owner" });
         assert.throws(() => catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "artifacts", actor_id: "owner" }),
           (error: unknown) => error instanceof Error && "code" in error && error.code === "catalog.plugin_not_found", "the platform has no project Plugin membership");
       } finally {
@@ -138,7 +141,7 @@ test("external Artifact import checks live authority and plugin state after fetc
   withConnectorConnections(home, store => store.createToken({ serviceId: "google-drive", displayName: "Google Drive", token: "fixture-only-token" }));
   const ref = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "project" });
   const caller: ActionCallContext = { actor_id: "owner", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ARTIFACT_ACTION_PERMISSIONS };
-  const client = host.actionClient(ref), originalFetch = globalThis.fetch;
+  const client = typedActionClient(host.actionClient(ref)), originalFetch = globalThis.fetch;
   try {
     await initializeBoard(host, ref, { actor_id: "owner", idempotency_key: "init" });
     for (const mode of ["revoked", "disabled", "cancelled", "success"] as const) {

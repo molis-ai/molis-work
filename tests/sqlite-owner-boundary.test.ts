@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { nativeSqliteOwnerBoundary } from '@molis-ai/molis-work-storage';
 
 test('Home owner boundary executes ordinary SQL but refuses foreign tables and connection controls', () => {
@@ -16,7 +19,7 @@ test('Home owner boundary executes ordinary SQL but refuses foreign tables and c
     assert.equal(run('WITH selected AS(SELECT * FROM records)SELECT body FROM selected')[0]!.body, 'body');
     assert.deepEqual(run("SELECT value FROM json_each('[1,2]')").map(row => row.value), [1,2]);
     for (const sql of ['SELECT * FROM private_data', 'SELECT count(*) FROM private_data', 'SELECT count(*) FROM sqlite_schema', 'SELECT * FROM sqlite_schema', "UPDATE records SET body='changed'", 'PRAGMA user_version', "ATTACH ':memory:' AS extra", 'CREATE TABLE extra(id)', "SELECT load_extension('/tmp/extension')", 'WITH RECURSIVE r(x)AS(SELECT 1 UNION ALL SELECT x+1 FROM r WHERE x<4)SELECT * FROM r']) {
-      assert.throws(() => run(sql));
+      assert.throws(() => run(sql), { code: "ERR_SQLITE_ERROR", message: /not authorized|is prohibited/ });
     }
     assert.equal(run('SELECT body FROM records')[0]!.body, 'body');
     // Host operations recover their own authority after a refusal.
@@ -33,10 +36,10 @@ test('only the exact complete-baseline trigger can write a technical journal; CT
     const run = (sql: string, mode: 'read' | 'write') => execute(sql, [], mode, () => db.prepare(sql).all());
     run("INSERT INTO records VALUES('one')", 'write');
     assert.equal(db.prepare('SELECT value FROM journal').get()!.value, 'one');
-    assert.throws(() => run('SELECT * FROM journal', 'read'));
-    assert.throws(() => run('WITH "sync_owner_track" AS(SELECT * FROM secret) SELECT * FROM "sync_owner_track"', 'read'));
+    assert.throws(() => run('SELECT * FROM journal', 'read'), { code: "ERR_SQLITE_ERROR", errcode: 23 });
+    assert.throws(() => run('WITH "sync_owner_track" AS(SELECT * FROM secret) SELECT * FROM "sync_owner_track"', 'read'), { code: "actions.forbidden" });
     db.exec('DROP TRIGGER sync_owner_track; CREATE TRIGGER sync_owner_track AFTER INSERT ON records BEGIN INSERT INTO secret VALUES(NEW.id); END;');
-    assert.throws(() => run("INSERT INTO records VALUES('two')", 'write'));
+    assert.throws(() => run("INSERT INTO records VALUES('two')", 'write'), { code: "actions.forbidden" });
     assert.equal(db.prepare('SELECT count(*) AS n FROM records').get()!.n, 1);
   } finally { db.close(); }
 });
@@ -52,7 +55,7 @@ test('declared business triggers retain owner access without acquiring technical
     db.exec('DROP TRIGGER remember_delete; CREATE TRIGGER remember_delete AFTER INSERT ON records BEGIN INSERT INTO journal VALUES(NEW.id); END;');
     business.set('remember_delete',String(db.prepare("SELECT sql FROM sqlite_schema WHERE name='remember_delete'").get()!.sql));
     execute = nativeSqliteOwnerBoundary(db, new Set(['records','deleted']), new Map(), business);
-    assert.throws(() => execute("INSERT INTO records VALUES('two')", [], 'write', () => db.prepare("INSERT INTO records VALUES('two')").run()));
+    assert.throws(() => execute("INSERT INTO records VALUES('two')", [], 'write', () => db.prepare("INSERT INTO records VALUES('two')").run()), { code: "ERR_SQLITE_ERROR", errcode: 23 });
     assert.equal(db.prepare('SELECT count(*) AS n FROM journal').get()!.n, 0);
   } finally { db.close(); }
 });
@@ -66,13 +69,13 @@ test('null-schema count and rowid reads never borrow an owner name from an attac
     assert.equal(run('SELECT count(*) AS n FROM records')[0]!.n,1);
     assert.equal(run('SELECT id FROM records LIMIT 1')[0]!.id,1);
     db.exec("ATTACH ':memory:' AS other;CREATE TABLE other.records(id INTEGER PRIMARY KEY);INSERT INTO other.records VALUES(2);");
-    assert.throws(()=>run('SELECT count(*) FROM other.records'));
+    assert.throws(()=>run('SELECT count(*) FROM other.records'), { code: "ERR_SQLITE_ERROR", errcode: 23 });
     assert.throws(()=>run('SELECT count(*) FROM records'),{code:'ERR_SQLITE_ERROR',message:/not authorized/},'ambiguous null-schema names fail closed');
     assert.equal(run('SELECT count(*) AS n FROM main.records')[0]!.n,1);
     db.exec('DETACH other;CREATE TEMP TABLE records(id INTEGER PRIMARY KEY);INSERT INTO temp.records VALUES(3);');
-    assert.throws(()=>run('SELECT count(*) FROM records'));
-    assert.throws(()=>run('SELECT id FROM records LIMIT 1'));
-    assert.throws(()=>run('SELECT count(*) FROM temp.records'));
+    assert.throws(()=>run('SELECT count(*) FROM records'), { code: "ERR_SQLITE_ERROR", errcode: 23 });
+    assert.throws(()=>run('SELECT id FROM records LIMIT 1'), { code: "ERR_SQLITE_ERROR", errcode: 23 });
+    assert.throws(()=>run('SELECT count(*) FROM temp.records'), { code: "ERR_SQLITE_ERROR", errcode: 23 });
     assert.equal(run('SELECT count(*) AS n FROM main.records')[0]!.n,1);
   } finally {db.close();}
 });
@@ -103,10 +106,36 @@ test('live schema inspection refuses foreign tables with case-variant JSON table
     const read = (sql: string) => boundary(sql, [], 'read', () => db.prepare(sql).all());
     for (const name of ['JSON_EACH', 'Json_Tree']) {
       db.exec(`CREATE TABLE ${name}(value TEXT); INSERT INTO ${name} VALUES('foreign secret');`);
-      assert.throws(() => read(`SELECT value FROM ${name}`));
-      assert.throws(() => read(`SELECT count(*) FROM ${name}`));
+      assert.throws(() => read(`SELECT value FROM ${name}`), { code: "ERR_SQLITE_ERROR", errcode: 23 });
+      assert.throws(() => read(`SELECT count(*) FROM ${name}`), { code: "ERR_SQLITE_ERROR", errcode: 23 });
       db.exec(`DROP TABLE ${name}`);
     }
     assert.deepEqual(read("SELECT value FROM json_each('[1,2]')").map(row => row.value), [1,2]);
   } finally { db.close(); }
+});
+
+test('B-03 C-10: the schema read is kept only while schema_version stays; another connection\'s change is refused on the next statement', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'owner-boundary-'));
+  t.after(() => rmSync(dir, {recursive: true, force: true}));
+  const file = join(dir, 'plugin.db');
+  const db = new DatabaseSync(file), other = new DatabaseSync(file);
+  try {
+    db.exec('CREATE TABLE records(id TEXT); CREATE TABLE journal(value TEXT); CREATE TABLE secret(value TEXT); CREATE TRIGGER sync_owner_track AFTER INSERT ON records BEGIN INSERT INTO journal VALUES(NEW.id); END;');
+    const expected = String(db.prepare("SELECT sql FROM sqlite_schema WHERE name='sync_owner_track'").get()!.sql);
+    const boundary = nativeSqliteOwnerBoundary(db, new Set(['records']), new Map([['sync_owner_track', expected]]));
+    const prepare = db.prepare.bind(db); let schemaReads = 0;
+    t.mock.method(db, 'prepare', (sql: string) => { if (sql.includes('main.sqlite_schema')) schemaReads++; return prepare(sql); });
+    const write = (id: string) => boundary(`INSERT INTO records VALUES('${id}')`, [], 'write', () => db.prepare(`INSERT INTO records VALUES('${id}')`).run());
+    const read = (sql: string) => boundary(sql, [], 'read', () => db.prepare(sql).all());
+    write('one'); write('two'); read('SELECT id FROM records');
+    assert.equal(schemaReads, 1, 'an unchanged schema is read once');
+    // A table that shadows a JSON table function, made by another connection, is foreign on the very next statement.
+    other.exec("CREATE TABLE json_each(value TEXT); INSERT INTO json_each VALUES('foreign secret');");
+    assert.throws(() => read('SELECT value FROM json_each'), {code: 'ERR_SQLITE_ERROR', message: /prohibited|not authorized/}, 'SQLite\'s own authorizer refuses it');
+    other.exec('DROP TABLE json_each; DROP TRIGGER sync_owner_track; CREATE TRIGGER sync_owner_track AFTER INSERT ON records BEGIN INSERT INTO secret VALUES(NEW.id); END;');
+    assert.throws(() => write('three'), {code: 'actions.forbidden'}, 'a replaced trusted trigger is seen at once');
+    assert.throws(() => write('four'), {code: 'actions.forbidden'}, 'a schema that failed the check is not kept');
+    assert.equal(other.prepare('SELECT count(*) AS n FROM secret').get()!.n, 0);
+    assert.equal(other.prepare('SELECT count(*) AS n FROM records').get()!.n, 2);
+  } finally { db.close(); other.close(); }
 });

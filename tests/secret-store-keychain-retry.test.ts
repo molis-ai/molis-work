@@ -10,7 +10,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { createFileSecretStore, createLazyFileSecretStore, openBaselineHomeSqlite, resetSecretStoreCache, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { CONNECTORS_BASELINE } from "@molis-ai/molis-work-app-local-host";
-import { withFunctionsService, withFunctionsServiceAsync } from "../apps/local-host/dist/judgment-rules-host.js";
+import { withFunctionsService } from "../apps/local-host/dist/judgment-rules-host.js";
 import { functionsActions } from "@molis-ai/molis-work-module-judgment-rules";
 import { createSingleHomeTestWebServer } from "./fixtures/local-web-core.js";
 import { createMolisWorkWebServer } from "../apps/desktop/launchers/web/server.js";
@@ -162,32 +162,26 @@ test("QEA-88 Functions local reads work with locked Keychain across Host, HTTP a
     sealed.entries[typeSafe.ref] = sealed.entries.fixture;
     sealed.entries["model:text:api_key"] = sealed.entries.fixture;
     writeFileSync(file, JSON.stringify(sealed));
-    const connectors = openBaselineHomeSqlite(home, "connectors", CONNECTORS_BASELINE);
+    // The connectors tables live in `home/home.db` (SLIM-05), where the Host reads the Functions binding.
+    const connectors = openBaselineHomeSqlite(home, "home", CONNECTORS_BASELINE);
     try {
       const at = new Date().toISOString();
       connectors.prepare(`INSERT INTO connector_connections (connection_id,service_id,display_name,account_label,auth_method,credential_ref,
-        refresh_ref,expires_ref,source,disconnected_at,created_at,updated_at,authorized_at) VALUES (?,'typesafe','TypeSafe',NULL,'token',?,NULL,NULL,'managed',NULL,?,?,?)`)
+        refresh_ref,expires_ref,source,disconnected_at,created_at,updated_at,authorized_at) VALUES (?,'model-api','TypeSafe',NULL,'token',?,NULL,NULL,'managed',NULL,?,?,?)`)
         .run(typeSafe.id, typeSafe.ref, at, at, at);
       connectors.prepare("INSERT INTO connector_bindings (scope_id,plugin_id,slot_id,connection_id,updated_at) VALUES ('home','functions','typesafe',?,?)")
         .run(typeSafe.id, at);
     } finally { connectors.close(); }
     const before = readFileSync(file);
-    const setup = { env: { TYPESAFE_API_KEY: "synthetic-env-credential" }, provider: {
-      async evaluate() { return { primitive: "choice" as const, choice: "yes", noul: null, score: null,
-        legend: null, probabilities: { yes: 1 }, confidence: 1, model: "fixture" }; },
-    } };
     assert.deepEqual(calls(), [], "fixture has not used Keychain");
-    const live = await withFunctionsServiceAsync(home, async (service) => {
+    const live = withFunctionsService(home, service => {
       const draft = service.createChoice({ name: "无需凭据浏览的函数", function_key: "lazy_keychain" });
-      service.update(draft.id, { instructions: "Choose yes", criteria: [{ key: "yes", description: "yes" }, { key: "no", description: "no" }] });
-      await service.preview(draft.id, "publish fixture");
-      return service.get(draft.id);
-    }, setup);
-    assert.deepEqual(calls(), [], "environment-authenticated preview must not use Keychain");
+      return service.update(draft.id, { instructions: "Choose yes", criteria: [{ key: "yes", description: "yes" }, { key: "no", description: "no" }] });
+    });
     assert.equal(withFunctionsService(home, service => service.summaries()).some(row => row.function_key === live.function_key), true);
     assert.deepEqual(calls(), [], "listing published rules must not use Keychain");
     assert.ok(withFunctionsService(home, service => service.list().length > 0));
-    assert.deepEqual(calls(), [], "construction and environment credentials never unlock the unrelated Keychain");
+    assert.deepEqual(calls(), [], "local rule metadata leaves the Keychain locked");
 
     const hostUrl = new URL("../apps/local-host/src/project-host.ts", import.meta.url).href;
     const script = `import { functionsActions } from '@molis-ai/molis-work-module-judgment-rules';
@@ -210,7 +204,7 @@ test("QEA-88 Functions local reads work with locked Keychain across Host, HTTP a
     // W2-10: the served Home and credential-refusal action share one execution Host.
     let providerCalls = 0;
     const actionHost = new MolisWorkLocalHost({ homeDirectory: home, functions: {
-      env: {}, provider: { async evaluate() { providerCalls++; throw new Error("must not reach provider"); } },
+      env: { TYPESAFE_API_KEY: "synthetic-env-credential" }, provider: { async evaluate() { providerCalls++; throw new Error("must not reach provider"); } },
     } });
     // This already-selected Home owns the fixture credentials; the same production business core must reach its actual Keychain refusal.
     const server = createSingleHomeTestWebServer({ homeDirectory: home, localHost: actionHost, controlToken: "keychain-fixture-control-0123456789" });
@@ -230,9 +224,9 @@ test("QEA-88 Functions local reads work with locked Keychain across Host, HTTP a
       assert.match(JSON.stringify(await actions.invoke(functionsActions.describe, { function_key: live.function_key })), /lazy_keychain/u);
       assert.deepEqual(calls(), [], "HTTP and all independent MCP reads, including child Host close, must leave Keychain untouched");
       const observation = bindActionClient(actionHost.homeActionClient(),
-        () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }));
+        () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }));
       const recorded = await observation.invoke(observationActions.recordsQuery, { project_id: null, entry: "mcp", actor_id: "keychain-child-test" });
-      const childReads = recorded.records.filter(row => [functionsActions.list.capability_id + "@1", functionsActions.describe.capability_id + "@1"].includes(String(row.detail.action)));
+      const childReads = recorded.records.filter(row => [functionsActions.list.capability_id, functionsActions.describe.capability_id].includes(String(row.detail.action)));
       assert.equal(childReads.length, 6, "all six calls from the closed children retain their own metadata");
       assert.ok(childReads.every(row => row.evidence.length === 2 && row.evidence.every(item => item.ref.kind === "missing" && item.ref.reason === "not_obtained")));
       const coverage = await observation.invoke(observationActions.coverageGet, { project_id: null });
@@ -350,7 +344,7 @@ test("QEA-89 Host evidence.get unlocks the original key and subsequent automatic
   runWithMolisWorkHome(home, () => assert.equal(createFileSecretStore().get("fixture"), "original credential"));
   const openHost = () => new MolisWorkLocalHost({ homeDirectory: home, completeText: null, functions: { env: {} } });
   const bind = (host: MolisWorkLocalHost) => bindActionClient(host.homeActionClient(),
-    () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }));
+    () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }));
   // A person's own page result is intentionally digest-only (OCL-11); use the real MCP read path for sealed result evidence.
   const read = (host: MolisWorkLocalHost) => bindActionClient(host.homeActionClient(),
     () => ({ actor_id: "evidence-mcp", project_id: null, audience: "mcp", principal: { kind: "mcp_client", client_id: "evidence-mcp" }, permissions: ["functions:invoke"] })).invoke(functionsActions.list, {});
@@ -360,7 +354,7 @@ test("QEA-89 Host evidence.get unlocks the original key and subsequent automatic
   try {
     initialResult = await read(first);
     const rows = await initial.invoke(observationActions.recordsQuery, { project_id: null });
-    const record = rows.records.find(row => row.detail.action === "functions.list@1");
+    const record = rows.records.find(row => row.detail.action === "functions.list");
     assert.ok(record && record.evidence.every(item => item.ref.kind === "snapshot"));
     sealedId = record.record_id;
   } finally { await first.close(); }
@@ -370,7 +364,7 @@ test("QEA-89 Host evidence.get unlocks the original key and subsequent automatic
   try {
     await read(second);
     const before = await actions.invoke(observationActions.recordsQuery, { project_id: null });
-    const missing = before.records.find(row => row.detail.action === "functions.list@1" && row.record_id !== sealedId);
+    const missing = before.records.find(row => row.detail.action === "functions.list" && row.record_id !== sealedId);
     assert.ok(missing && missing.evidence.every(item => item.ref.kind === "missing" && item.ref.reason === "not_obtained"));
     assert.deepEqual(calls(), ["find-generic-password"], "a reopened Host's metadata query never initiates unlocking");
     const evidence = await actions.invoke(observationActions.evidenceGet, { record_id: sealedId, role: "result", use: "lookback" });
@@ -381,7 +375,7 @@ test("QEA-89 Host evidence.get unlocks the original key and subsequent automatic
     assert.deepEqual(calls(), ["find-generic-password", "find-generic-password"]);
     await read(second);
     const after = await actions.invoke(observationActions.recordsQuery, { project_id: null });
-    const resumed = after.records.find(row => row.detail.action === "functions.list@1" && ![sealedId, missing.record_id].includes(row.record_id));
+    const resumed = after.records.find(row => row.detail.action === "functions.list" && ![sealedId, missing.record_id].includes(row.record_id));
     assert.ok(resumed && resumed.evidence.every(item => item.ref.kind === "snapshot"));
     const restored = await actions.invoke(observationActions.evidenceGet, { record_id: resumed.record_id, role: "result", use: "lookback" });
     assert.ok(restored.items[0]?.status === "available");

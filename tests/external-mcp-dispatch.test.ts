@@ -9,13 +9,13 @@ import { join } from "node:path";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createPrologueNodeAdapter, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { createExternalMcpDirectory } from "../apps/local-host/dist/external-mcp-actions.js";
-import { EXTERNAL_MCP_PERMISSION, isMcpToolCapability } from "../apps/local-host/dist/mcp-tool-actions.js";
+import { createExternalMcpDirectory, EXTERNAL_MCP_PERMISSION, isMcpToolCapability } from "../apps/local-host/dist/connectors/outbound-mcp.js";
 import { authorizeMcpActions } from "../apps/local-host/dist/mcp-action-client.js";
 import { actionErrorFromResponse, actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { formatMcpToolError } from "@molis-ai/molis-work-app-mcp";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 // PA-MCP-01: actual Molis registration and dispatch retain annotated tools and the existing effect boundaries.
 test("real Prologue HTTP dispatch rechecks persisted action grants after DNS preparation, preserves cancellation and recovers", { timeout: 30_000 }, async t => {
@@ -56,7 +56,7 @@ test("real Prologue HTTP dispatch rechecks persisted action grants after DNS pre
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   const served = await serveTestHost(t, { home, host });
   const project = await served.createProject("MCP 最终派发");
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.mcp-dispatch", appVersion: "1.0.0" }, reviewQueue: new AgentReviewQueue(),
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.mcp-dispatch", appVersion: "1.0.0" }, reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
     storageRoot: join(home, "runtime"), modelConfiguration: async () => null, resolveCredential: () => null });
   const reference = project.reference;
   const directory = createExternalMcpDirectory({ localHost: host, homeDirectory: home });
@@ -69,24 +69,24 @@ test("real Prologue HTTP dispatch rechecks persisted action grants after DNS pre
     const user: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [EXTERNAL_MCP_PERMISSION] };
     const view = (await host.actionClient(reference).discover(user)).find(row => isMcpToolCapability(row.capability_id) && row.action.title === "write_note")!;
     assert.ok(view?.availability.available);
-    const ref = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+    const ref = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
     const caller: ActionCallContext = { actor_id: "client-x", project_id: project.project_id, audience: "mcp", principal: { kind: "mcp_client", client_id: "client-x" }, permissions: [] };
     const setGrant = async (enabled: boolean) => { await (enabled ? served.grant : served.revoke)(caller.actor_id, project.project_id, [view]); };
     await setGrant(true);
-    let granted = await authorizeMcpActions(host, caller, home, reference);
+    let granted = await authorizeMcpActions(host, caller, reference);
     gateDns = true;
     const denied = assert.rejects(granted.service.invoke(granted.context, ref, { note: "已经撤权" }), { code: "EFFECT_NOT_AUTHORIZED" });
     await Promise.race([entered.promise, denied.then(() => { throw new Error("Call settled before DNS preparation gate"); })]);
     await setGrant(false); release.resolve(); await denied;
     assert.deepEqual(notes, [], "the actual remote write was never dispatched");
 
-    await setGrant(true); granted = await authorizeMcpActions(host, caller, home, reference);
+    await setGrant(true); granted = await authorizeMcpActions(host, caller, reference);
     assert.deepEqual(await granted.service.invoke(granted.context, ref, { note: "恢复授权" }), { text: "Saved: 恢复授权", truncated: false });
     assert.deepEqual(notes, ["恢复授权"]);
 
     entered = Promise.withResolvers<void>(); release = Promise.withResolvers<void>(); gateDns = true;
     const abort = new AbortController();
-    const cancelled = await authorizeMcpActions(host, { ...caller, signal: abort.signal }, home, reference);
+    const cancelled = await authorizeMcpActions(host, { ...caller, signal: abort.signal }, reference);
     const stopped = assert.rejects(cancelled.service.invoke(cancelled.context, ref, { note: "已经取消" }), { code: "CANCELLED" });
     await Promise.race([entered.promise, stopped.then(() => { throw new Error("Call settled before DNS preparation gate"); })]);
     abort.abort(); release.resolve(); await stopped;
@@ -97,7 +97,7 @@ test("real Prologue HTTP dispatch rechecks persisted action grants after DNS pre
     // Cancellation after the server has written cannot claim nothing happened.
     // It must end the in-flight transport promptly and retain the uncertain result.
     const lateAbort = new AbortController();
-    const sent = await authorizeMcpActions(host, { ...caller, signal: lateAbort.signal }, home, reference);
+    const sent = await authorizeMcpActions(host, { ...caller, signal: lateAbort.signal }, reference);
     const unknown = assert.rejects(sent.service.invoke(sent.context, ref, { note: "已经发出" }), { code: "EFFECT_RECONCILE_REQUIRED" });
     await Promise.race([dispatched.promise, unknown.then(() => { throw new Error("Call settled before remote write"); })]);
     lateAbort.abort();
@@ -125,7 +125,7 @@ test("RAC-2670 RAC-2671 RAC-2672 a permission an MCP client does not hold is ref
   t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
   const caller: ActionCallContext = { actor_id: "client-permission-kind", project_id: null, audience: "mcp", principal: { kind: "mcp_client", client_id: "client-permission-kind" }, permissions: [] };
   // No settings file (`home` not given): the client holds no grant, so no permission. The last argument turns the background check on.
-  const { context } = await authorizeMcpActions(host, caller, undefined, undefined, undefined, undefined, () => undefined);
+  const { context } = await authorizeMcpActions(host, caller, undefined, undefined, undefined, () => undefined);
   const missing = ["fixture:write"];
   const refusedBy = async (attempt: () => unknown): Promise<unknown> => {
     try { await attempt(); } catch (error) { return error; }

@@ -1,3 +1,4 @@
+import { isUuid } from '@molis-ai/molis-work-contracts/platform/uuid';
 import type { ShelfArtifactSource, ShelfItemRecord, ShelfJobRecord } from './contract.js';
 import type { SyncBlobReference } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import { shelfErrors } from './errors.js';
@@ -40,13 +41,14 @@ export function shelfSyncRelative(value: unknown): value is string {
   return text(value,1000) && !!value && !/[\\\0]/.test(value) && !/^[A-Za-z]:/.test(value)
     && value.split('/').every(part => !!part && part !== '.' && part !== '..');
 }
+/** A folder child's name is its path's last segment; an item's own name is shown in full and only its disk copy is renamed (`diskName`). */
 function filename(value: unknown): boolean { return shelfSyncRelative(value) && !value.includes('/') && value.length <= 255; }
 function coverage(value: unknown): boolean { return value === undefined || (Array.isArray(value) && value.length <= 10000 && value.every(row => text(row,2000))); }
 
 export function validateShelfPortableRecord(input: unknown): ShelfPortableRecord {
   const row = shelfSyncObject(input,SHELF_PORTABLE_ITEM_FIELDS,['artifact_source','material_coverage']);
   if (!id(row.item_id) || !['material','result'].includes(String(row.group)) || !kinds.includes(String(row.kind))
-    || !filename(row.name) || !text(row.mime,200) || !size(row.size_bytes) || typeof row.hidden !== 'boolean'
+    || !text(row.name,1000) || !row.name || !text(row.mime,200) || !size(row.size_bytes) || typeof row.hidden !== 'boolean'
     || !stamp(row.created_at) || !nullableId(row.source_item_id) || !ids(row.source_item_ids) || !nullableId(row.job_id)
     || !(row.preview_text === null || text(row.preview_text,32*1024*1024)) || !['done','failed'].includes(String(row.status))
     || !(row.failure_reason === null || text(row.failure_reason,2000)) || !coverage(row.material_coverage)
@@ -64,9 +66,9 @@ export function validateShelfPortableRecord(input: unknown): ShelfPortableRecord
   if (row.kind === 'folder' && (!row.children.length || total !== row.size_bytes)) return invalid();
   if (row.kind !== 'folder' && Number(row.size_bytes) > 32*1024*1024) return invalid();
   if (row.artifact_source !== undefined) {
-    const source = shelfSyncObject(row.artifact_source,['project_id','reference','producer_plugin_id','content_hash']), reference = shelfSyncObject(source.reference,['artifact_id','version']);
+    const source = shelfSyncObject(row.artifact_source,['project_id','reference','producer_plugin_id','content_hash']), reference = shelfSyncObject(source.reference,['version_uuid']);
     if (!id(source.project_id) || !text(source.producer_plugin_id,500) || !source.producer_plugin_id || !shelfSyncDigest(source.content_hash)
-      || !text(reference.artifact_id,500) || !reference.artifact_id || !Number.isSafeInteger(reference.version) || Number(reference.version) < 1) return invalid();
+      || !isUuid(reference.version_uuid)) return invalid();
   }
   return row as ShelfPortableRecord;
 }

@@ -86,6 +86,16 @@ function footer(run: FooterRun, tally: Parameters<typeof createCodingTimeline>[1
 const headerOf = (html: string) => /<header>([\s\S]*?)<\/header>/.exec(html)?.[1] ?? "";
 const plain = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 
+test("command timeline completion follows verified fields and ignores misleading printed exit lines", () => {
+  const command = { call_id: "receipt", name: "run-command", target: "test", state: "completed", output: "exit 0\nlooks successful" };
+  const missing = footer({ ...edited, activity: [command] } as FooterRun);
+  assert.match(missing, /data-tone="partial"/);
+  const failed = footer({ ...edited, activity: [{ ...command, command_end: 7 }] } as FooterRun);
+  assert.match(failed, /退出 7/);
+  const verified = footer({ ...edited, activity: [{ ...command, output: "different display text", command_end: 0 }] } as FooterRun);
+  assert.match(verified, /data-tone="done"/);
+});
+
 test("POLISH-24 回合结束卡是一行：怎么结束、改了什么和「看改动」都在卡头里", () => {
   const html = footer(edited, runId => runId === "r-edit" ? { added: 24, removed: 6 } : null), head = headerOf(html);
   assert.match(plain(head), /^本轮结束 第 1 轮 用时 12 秒 · 修改 3 个文件 \+24 −6/, "卡头一行说完结束、用时、改了几个文件和增减行");
@@ -109,9 +119,22 @@ test("POLISH-24 增减行还没读到时只写改了几个文件；没改文件�
   assert.doesNotMatch(bare, /mw-btn--primary/, "没有下一步要做的事，就没有实心主键");
 });
 
+test("决定 90：「只说没做」跟着宿主的结论走，不看回复开头的措辞", () => {
+  const base = { ref: { run_id: "r-said" }, phase: "completed", started_at: "2026-11-18T10:00:00.000Z", ended_at: "2026-11-18T10:00:02.000Z", activity: [] };
+  const promised = footer({ ...base, ended_without_acting: true, turns: [{ kind: "assistant", text: "Let me read the login files first." }] } as FooterRun);
+  assert.match(promised, /data-coding-nudge="r-said"/, "宿主判定只说没做，就给「让它接着做」，不管它用什么语言说");
+  const answered = footer({ ...base, turns: [{ kind: "assistant", text: "我先说结论：这里不需要改。" }] } as FooterRun);
+  assert.doesNotMatch(answered, /data-coding-nudge/, "回复以「我先」开头不等于没做事");
+  // A plain stop's reason restates the title whatever its words; the category says so, not the text.
+  const stopped = footer({ ...base, phase: "stopped", stop_category: "stopped", stop_reason: "Stopped by the person" } as FooterRun);
+  assert.doesNotMatch(stopped, /coding-run-reason/);
+  const failed = footer({ ...base, phase: "failed", stop_category: "model-error", stop_reason: "已停止" } as FooterRun);
+  assert.match(failed, /coding-run-reason/, "a failure's reason shows even when its words look like a stop");
+});
+
 test("POLISH-26 「开始前已红」是普通说明，用灰色徽标；要重跑的核对摊开不折叠", () => {
-  const baseline = { call_id: "c0", name: "run-command", target: "pnpm test:baseline", state: "completed", output: "exit 1\nbaseline red" };
-  const unit = { call_id: "c1", name: "run-command", target: "pnpm test:unit", state: "completed", output: "exit 0\npass" };
+  const baseline = { call_id: "c0", name: "run-command", target: "pnpm test:baseline", state: "completed", command_end: 1, output: "exit 1\nbaseline red" };
+  const unit = { call_id: "c1", name: "run-command", target: "pnpm test:unit", state: "completed", command_end: 0, output: "exit 0\npass" };
   const wrote = { call_id: "c2", name: "edit", target: "src/app.ts", state: "completed" };
   const round = (id: string, activity: unknown[]) => footer({
     ...edited, ref: { run_id: id }, code_revision: "e8b410c", activity,
@@ -222,4 +245,11 @@ test("POLISH-24 方案乙：coding.changesets.read 可以只要行数（stats）
   assert.equal((asked as { stats?: unknown }).stats, true, "页面路由带上 stats");
   assert.deepEqual(read.toRequest(asked).query, { stats: "1" }, "动作调用把它带回路由");
   assert.deepEqual(read.toRequest(read.toInput(request({}))).query, {}, "不传时和原来一样读全量");
+});
+
+test("sweep-20 回合结束卡的事实行按 HTML 转义：中文原样，标记字符被转义，不变成百分号编码", () => {
+  const command = { call_id: "c-zh", name: "run-command", target: "运行 <测试> & 构建", state: "completed", command_end: 0, output: "exit 0\n通过" };
+  const html = footer({ ...edited, ref: { run_id: "r-zh" }, activity: [command] } as FooterRun);
+  assert.match(html, /运行 &lt;测试&gt; &amp; 构建/, "命令原文里的中文照写，< > & 被转义");
+  assert.doesNotMatch(html, /%u[0-9A-F]{4}|运行 <测试>/u, "既不是 escape() 的百分号编码，也没有未转义的标记");
 });

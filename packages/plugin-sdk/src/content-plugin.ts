@@ -1,5 +1,5 @@
 import type { AgentSkillDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import type { PluginDeclarationProblem } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDeclarationProblem, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { quoted, validToken } from "./declaration-problems.js";
 import { isRecord } from "./json-value.js";
 
@@ -8,17 +8,17 @@ import { isRecord } from "./json-value.js";
 // plugin to the same list. Its package is read in `content-package.ts`.
 
 /** The top-level keys a plugin with only declarations may write; any other is refused by name. */
-const CONTENT_KEYS = new Set([
-  "plugin_uuid", "version", "name", "name_text", "summary", "summary_text", "publisher", "developer", "kind",
+const CONTENT_KEYS: ReadonlySet<string> = new Set([
+  "plugin_uuid", "name", "name_text", "summary", "summary_text", "publisher", "kind",
   "entrypoints", "permissions", "capabilities", "artifacts", "ui",
-  "methods", "blueprint", "requires", "upgrade_compatibility", "runtime", "market",
-]);
+  "methods", "blueprint", "requires", "runtime", "market",
+] satisfies (keyof PluginManifest)[]);
 /** The `ui` keys it may write: the empty contribution list and the language file declaration. */
 const CONTENT_UI_KEYS = new Set(["contributions", "locales"]);
 /** Lists every Manifest has that must stay empty here: nothing to start, grant, provide, consume, produce or place. */
 const EMPTY_LISTS: ReadonlyArray<readonly [string, readonly string[]]> = [
   ["entrypoints", []], ["permissions", []],
-  ["capabilities", ["provides", "consumes"]], ["artifacts", ["produces", "consumes"]], ["ui", ["contributions"]],
+  ["capabilities", ["provides"]], ["artifacts", ["produces", "consumes"]], ["ui", ["contributions"]],
 ];
 
 /**

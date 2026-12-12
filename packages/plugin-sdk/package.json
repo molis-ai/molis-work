@@ -74,6 +74,10 @@
       "types": "./dist/whole-units.d.ts",
       "import": "./dist/whole-units.js"
     },
+    "./chunked-json": {
+      "types": "./dist/chunked-json.d.ts",
+      "import": "./dist/chunked-json.js"
+    },
     "./merge": {
       "types": "./dist/merge.d.ts",
       "import": "./dist/merge.js"
@@ -106,7 +110,7 @@
   "peerDependencies": {
     "micromark": "^4.0.2",
     "micromark-extension-gfm": "^3.0.0",
-    "sanitize-html": "^2.17.7"
+    "sanitize-html": "^2.18.2"
   },
   "peerDependenciesMeta": {
     "micromark": {
@@ -123,6 +127,6 @@
     "@types/sanitize-html": "^2.16.1",
     "micromark": "^4.0.2",
     "micromark-extension-gfm": "^3.0.0",
-    "sanitize-html": "^2.17.7"
+    "sanitize-html": "^2.18.2"
   }
 }

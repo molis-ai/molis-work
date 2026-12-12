@@ -95,7 +95,7 @@ export const ASSISTANT_SEND_CLIENT_SCRIPT = String.raw`
     const character = curId ? pendingChar : nextChar;
     if (character !== undefined && allowsCharacter()) body.character = character ? character.ref : null;
     if (extra.projectOnce && project) {
-      body.scope = { kind: "project", project_id: project.id };
+      body.scope = project.id;
     } else if (!curId && landed?.place === target && works.some(work => work.work_id === landed.work_id)) {
       body.work_id = landed.work_id;
     } else if (curId) {
@@ -105,18 +105,19 @@ export const ASSISTANT_SEND_CLIENT_SCRIPT = String.raw`
       const target = receipts.target();
       if (target) body.target = target;
       if (target !== "answer" && extra.delivery && extra.delivery !== "next-boundary") body.delivery = extra.delivery;
-    } else if (nextExec !== "assistant") {
-      body.executor = { kind: "plugin", plugin_id: nextExec };
-      const session = executorSession(nextExec);
-      if (session) body.executor_session_id = session; else if (nextMode) body.mode = nextMode;
     } else {
-      body.scope = nextScope === "project" && project ? { kind: "project", project_id: project.id } : { kind: "personal" };
-      if (body.scope.kind === "project" && activeWorkItem()) body.work_item_id = activeWorkItem().id;
+      body.scope = selectedPartition();
+      if (body.scope === project?.id && activeWorkItem()) body.work_item_id = activeWorkItem().id;
+      if (nextExec !== "assistant") {
+        body.executor = { kind: "plugin", plugin_id: nextExec };
+        const session = executorSession(nextExec);
+        if (session) body.executor_session_id = session; else if (nextMode) body.mode = nextMode;
+      }
     }
     const delegated = !body.work_id && body.materials.find(material => delegatedMaterials.has(material));
     if (delegated) body.origin_material_id = delegated.material_id;
     // Said in an event's tab with no conversation yet: a new work in this project, done for that event (WLN-12).
-    if (!extra.projectOnce && !curId && curEvent && project) { body.scope = { kind: "project", project_id: project.id }; body.for_event = eventOf().subject; }
+    if (!extra.projectOnce && !curId && curEvent && project) { body.scope = project.id; body.for_event = eventOf().subject; }
     if (!again && !extra.named) again = pending.find(one => one.target === target && one.route === route && contentOf(one.body) === contentOf(body));
     if (again) recovering = false;
     const intent = again?.body.text === text ? again

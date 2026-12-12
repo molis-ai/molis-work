@@ -13,7 +13,6 @@ import {
   type JudgmentRuleOutcome,
   type JudgmentRulePreviewRecord,
   type JudgmentRulePrimitive,
-  type JudgmentRuleSettingsStatus,
   type JudgmentRecord,
   type TypeSafeEvaluateResult,
   type TypeSafeProvider,
@@ -29,10 +28,11 @@ export type { TypeSafeProvider, TypeSafeEvaluateResult };
 export interface FunctionsServiceOptions {
   /** The Home whose Functions library the service opens, and closes with `close()`. */
   readonly home: string;
-  /** The TypeSafe key of the connection the Home chose for Functions; null when there is none. */
+  /** The Host resolves this Home's selected TypeSafe credential at execution time. */
   readonly credential: () => string | null;
-  readonly env?: NodeJS.Dict<string>;
   readonly provider?: TypeSafeProvider;
+  /** The same effective definition the host offers in this project's action directory. */
+  readonly projectRule?: (record: JudgmentRuleRecord, projectId: string) => JudgmentRuleRecord;
 }
 
 const missingProvider: TypeSafeProvider = {
@@ -44,13 +44,11 @@ const missingProvider: TypeSafeProvider = {
 export class FunctionsService {
   private readonly store: FunctionsStore;
   private readonly credential: () => string | null;
-  private readonly env: NodeJS.Dict<string>;
   private readonly provider: TypeSafeProvider;
 
-  constructor(options: FunctionsServiceOptions) {
+  constructor(private readonly options: FunctionsServiceOptions) {
     this.store = openFunctionsStore(options.home);
     this.credential = options.credential;
-    this.env = options.env ?? {};
     this.provider = options.provider ?? missingProvider;
   }
 
@@ -72,8 +70,9 @@ export class FunctionsService {
   }
 
   /** The record under a function key; null when there is none. */
-  getByKey(functionKey: string): JudgmentRuleRecord | null {
-    return this.store.getByKey(functionKey);
+  getByKey(functionKey: string, projectId?: string): JudgmentRuleRecord | null {
+    const record = this.store.getByKey(functionKey);
+    return record && projectId && this.options.projectRule ? this.options.projectRule(record, projectId) : record;
   }
 
   /** The rules in effect: every saved rule that says what it decides (`isReadyToEvaluate`). */
@@ -85,8 +84,14 @@ export class FunctionsService {
     return this.store.require(id);
   }
 
-  describe(functionKey: string): JudgmentRuleDescribe {
-    const record = this.store.requireByKey(functionKey);
+  private effectiveRule(functionKey: string, projectId?: string): JudgmentRuleRecord {
+    const record = this.getByKey(functionKey, projectId);
+    if (!record || !isReadyToEvaluate(record)) throw functionsErrors.not_found("函数不存在");
+    return record;
+  }
+
+  describe(functionKey: string, projectId?: string): JudgmentRuleDescribe {
+    const record = this.effectiveRule(functionKey, projectId);
     return {
       function_key: record.function_key,
       name: record.name,
@@ -143,12 +148,6 @@ export class FunctionsService {
     return this.store.delete(id);
   }
 
-  settingsStatus(): JudgmentRuleSettingsStatus {
-    if (envKey(this.env)) return { has_credential: true, source: "env" };
-    if (this.credential()?.trim()) return { has_credential: true, source: "ui" };
-    return { has_credential: false, source: "none" };
-  }
-
   async preview(id: string, input: string, signal?: AbortSignal, beforeSave?: () => Promise<void>): Promise<JudgmentRuleRecord> {
     const current = this.store.require(id);
     const result = await this.evaluate(current, input, signal);
@@ -173,7 +172,7 @@ export class FunctionsService {
 
   async invoke(functionKey: string, input: string, context: { config_hash?: string; project_id?: string; signal?: AbortSignal; record_history?: boolean;
     before_evaluate?: (record: JudgmentRuleRecord) => void | Promise<void>; before_result?: (record: JudgmentRuleRecord) => void | Promise<void> } = {}): Promise<JudgmentRuleInvokeResult> {
-    const current = this.store.requireByKey(functionKey);
+    const current = this.effectiveRule(functionKey, context.project_id);
     if (context.config_hash !== undefined && context.config_hash !== current.config_hash) {
       throw functionsErrors.version_conflict("判断规则版本已变化，请重新确认绑定");
     }
@@ -190,7 +189,7 @@ export class FunctionsService {
     await context.before_result?.(current);
     context.signal?.throwIfAborted();
     if (context.record_history !== false) this.store.recordJudgment({
-      function_key: current.function_key,
+      function_key: current.function_key, function_config_hash: current.config_hash,
       subject: { kind: "mcp_invoke", id: current.function_key, ...(context.project_id ? { project_id: context.project_id } : {}) },
       scene_id: null,
       outcome,
@@ -213,15 +212,16 @@ export class FunctionsService {
   }
 
   recordSceneJudgment(input: RecordJudgmentInput): JudgmentRecord {
-    return this.store.recordJudgment(input);
+    const hash = input.function_config_hash ?? this.getByKey(input.function_key, input.subject.project_id)?.config_hash;
+    return this.store.recordJudgment({ ...input, function_config_hash: hash });
   }
 
   actionSceneBinding(sceneId: string, projectId: string) {
     return this.store.getActionSceneBinding(sceneId, projectId);
   }
 
-  saveActionSceneBinding(projectId: string, binding: import("@molis-ai/molis-work-contracts/platform/actions").ActionSceneBinding, expectedRevision?: string | null) {
-    return this.store.setActionSceneBinding(projectId, binding, expectedRevision);
+  saveActionSceneBinding(projectId: string, binding: import("@molis-ai/molis-work-contracts/platform/actions").ActionSceneBinding) {
+    return this.store.setActionSceneBinding(projectId, binding);
   }
 
   listJudgments(): JudgmentRecord[] {
@@ -240,30 +240,18 @@ export class FunctionsService {
   private async evaluate(record: JudgmentRuleRecord, input: string, signal?: AbortSignal): Promise<TypeSafeEvaluateResult> {
     signal?.throwIfAborted();
     const state = input.trim();
-    if (!state || state.length > 8000) {
-      throw functionsErrors.invalid("试跑输入须为 1 到 8000 个字");
-    }
+    if (!state) throw functionsErrors.invalid("试跑输入不能为空");
     assertReadyToEvaluate(record);
-    const result = await this.provider.evaluate(this.resolveApiKey(), record, state, signal);
+    const key = this.credential()?.trim();
+    if (!key) throw functionsErrors.provider_not_configured("还没有配置 TypeSafe API Key");
+    const result = await this.provider.evaluate(key, record, state, signal);
     signal?.throwIfAborted();
     return result;
-  }
-
-  private resolveApiKey(): string {
-    const fromEnv = envKey(this.env);
-    if (fromEnv) return fromEnv;
-    const stored = this.credential()?.trim() ?? "";
-    if (stored) return stored;
-    throw functionsErrors.provider_not_configured("还没有配置 TypeSafe API Key");
   }
 }
 
 export function createFunctionsService(options: FunctionsServiceOptions): FunctionsService {
   return new FunctionsService(options);
-}
-
-function envKey(env: NodeJS.Dict<string>): string {
-  return env.TYPESAFE_API_KEY?.trim() ?? "";
 }
 
 function outcomeOf(result: TypeSafeEvaluateResult): JudgmentRuleOutcome {

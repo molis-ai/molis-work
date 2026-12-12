@@ -1,9 +1,9 @@
-import { projectInstallation } from "./fixtures/signed-package-host.js";
+import { projectInstallation } from "./fixtures/installed-package-host.js";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { execFileSync } from "node:child_process";
 import { openTestHome } from "./fixtures/test-home.js";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { packageMethod, signedMethodPackage, signedPackage, newPublisher, PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
+import { packageMethod, methodBundle, codeBundle, packageAuthor, PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { person } from "./fixtures/home-sandbox.js";
 import { MolisWorkLocalHost, pluginInstallActions, pluginControlActions, PluginPackageStore, registerHostCode } from "@molis-ai/molis-work-app-local-host";
@@ -29,16 +29,16 @@ import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
  */
 
 const PLUGIN_ID = "b92afcb7-f449-4fcc-8278-8b2cd8d3f9c7";
-const declared = (skill_id: string, version = 1): PluginMethodDeclaration => ({ skill_id, version, name: `方法 ${skill_id}`, summary: `何时用 ${skill_id}`, tools: ["read-capability"],
+const declared = (skill_id: string): PluginMethodDeclaration => ({ skill_id, name: `方法 ${skill_id}`, summary: `何时用 ${skill_id}`, tools: ["read-capability"],
   description: `用户要 ${skill_id} 时使用。`, applies_to: "assistant" });
-const body = (skill_id: string, version = 1, text = `${skill_id} 第 ${version} 版的做法`): PluginMethodDefinition => ({ ...declared(skill_id, version), body: text });
+const body = (skill_id: string, text = `${skill_id} 第 1 版的做法`): PluginMethodDefinition => ({ ...declared(skill_id), body: text });
 
-function probe(options: { pluginId?: string; version?: string; methods?: PluginMethodDeclaration[]; bodies?: PluginMethodDefinition[]; execution?: "sandbox"; signature?: string } = {}) {
-  const { pluginId = PLUGIN_ID, version = "1.0.0", methods = [declared("triage")], bodies = [body("triage")], execution, signature = "probe-methods" } = options;
-  const manifest: PluginManifest = { plugin_uuid: pluginId, version, name: "方法探针", kind: "app",
-    publisher: { publisher_id: "molis", signature }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, methods,
-    upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } };
+function probe(options: { pluginId?: string; version?: string; methods?: PluginMethodDeclaration[]; bodies?: PluginMethodDefinition[]; execution?: "sandbox"; author?: string } = {}) {
+  const { pluginId = PLUGIN_ID, version = "1.0.0", methods = [declared("triage")], bodies = [body("triage")], execution, author = "probe-methods" } = options;
+  const manifest: PluginManifest = { plugin_uuid: pluginId, name: "方法探针", summary: "Revision " + version, kind: "app",
+    publisher: { publisher_id: author }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, methods,
+};
   let started = 0;
   const definition: PluginDefinition = { manifest, methods: bodies, ...(execution ? { execution } : {}),
     async start() { started += 1; return { kind: "app", views: [] }; } };
@@ -54,7 +54,7 @@ function platformIn(home: string) {
     processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
     ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
     home: { directory: home, completeText: () => undefined, consents: new MemoryPluginConsentLedger(),
-      assertStorageOwner: () => { throw new Error("this platform holds no Home storage owner"); } } });
+      assertStorageOwner: () => { throw new Error("this platform holds no Home storage owner"); }, storedServiceAllows: () => undefined } });
   const installId = (pluginId = PLUGIN_ID) => platform.runtime.list().find(record => record.plugin_id === pluginId)!.install_id;
   return { store, platform, installId };
 }
@@ -67,10 +67,10 @@ function withHome(run: (home: string) => Promise<void>) {
 }
 
 /** The body one installation registered for a method, as the shared Skill catalog reads it; undefined when it registered none. */
-const registeredBody = (home: string, ownerId: string, installId: string, skillId: string, version?: number) => homeAgentDefinitions(home).installation(ownerId, installId)?.methods
-  ?.find(method => method.skill_id === skillId && (version === undefined || method.version === version))?.body;
+const registeredBody = (home: string, ownerId: string, installId: string, skillId: string) => homeAgentDefinitions(home).installation(ownerId, installId)?.methods
+  ?.find(method => method.skill_id === skillId)?.body;
 const listed = (home: string, ownerId = PLUGIN_ID) => homeAgentDefinitions(home).methods().filter(method => method.owner_id === ownerId)
-  .map(method => `${method.skill_id}@${method.version}`);
+  .map(method => method.skill_id);
 
 test("W4-02-01 a Runtime plugin's methods are registered when it starts, exactly as declared, and the last of its projects to stop withdraws them", { timeout: 60_000 },
   withHome(async home => {
@@ -80,19 +80,19 @@ test("W4-02-01 a Runtime plugin's methods are registered when it starts, exactly
     const plugin = probe({ methods: [declared("triage"), declared("handoff")], bodies: [body("triage"), body("unlisted")] });
     try {
       assert.deepEqual((await first.platform.start([{ definition: plugin.definition }])).running, [PLUGIN_ID]);
-      assert.deepEqual(listed(home), ["triage@1"], "a body nobody declared is not registered either");
+      assert.deepEqual(listed(home), ["triage"], "a body nobody declared is not registered either");
       const registry = homeAgentDefinitions(home);
-      assert.equal(registeredBody(home, PLUGIN_ID, first.installId(), "triage", 1), "triage 第 1 版的做法");
+      assert.equal(registeredBody(home, PLUGIN_ID, first.installId(), "triage"), "triage 第 1 版的做法");
       assert.equal(registeredBody(home, PLUGIN_ID, first.installId(), "handoff"), undefined);
       const owner = registry.diagnostics().owners.find(row => row.owner_id === PLUGIN_ID);
       assert.equal(owner?.methods, 1);
       assert.ok(owner?.issues.some(issue => issue.text === "方法 handoff 声明了但包里没有正文，未登记"));
       const [view] = registry.methods().filter(method => method.owner_id === PLUGIN_ID);
-      assert.deepEqual(view?.source, { kind: "plugin", plugin_id: PLUGIN_ID, plugin_version: "1.0.0", title: "方法探针", state: "enabled" });
+      assert.deepEqual(view?.source, { kind: "plugin", plugin_id: PLUGIN_ID, title: "方法探针", state: "enabled" });
       // The same installation in a second project: still one registration; one project stopping leaves it with the other.
       assert.deepEqual((await second.platform.start([{ definition: probe().definition }])).running, [PLUGIN_ID]);
       await first.platform.runtime.stop(first.installId());
-      assert.deepEqual(listed(home), ["triage@1"]);
+      assert.deepEqual(listed(home), ["triage"]);
       await second.platform.runtime.stop(second.installId());
       assert.deepEqual(listed(home), [], "the last instance out withdraws them");
     } finally { first.store.close(); second.store.close(); }
@@ -103,17 +103,16 @@ test("W4-02-02 disabling withdraws a plugin's methods and enabling brings them b
     const project = platformIn(home);
     try {
       await project.platform.start([{ definition: probe().definition }]);
-      assert.deepEqual(listed(home), ["triage@1"]);
+      assert.deepEqual(listed(home), ["triage"]);
       await project.platform.runtime.stop(project.installId());
       assert.deepEqual(listed(home), [], "disabled: other Agents no longer see them");
       await project.platform.runtime.start(project.installId());
-      assert.deepEqual(listed(home), ["triage@1"], "enabled again");
-      const upgraded = await project.platform.upgrade(PLUGIN_ID, probe({ version: "1.1.0", methods: [declared("triage", 2), declared("handoff")],
-        bodies: [body("triage", 2, "第 2 版的做法"), body("handoff")] }).definition);
+      assert.deepEqual(listed(home), ["triage"], "enabled again");
+      const upgraded = await project.platform.upgrade(PLUGIN_ID, probe({ version: "1.1.0", methods: [declared("triage"), declared("handoff")],
+        bodies: [body("triage", "第 2 版的做法"), body("handoff")] }).definition);
       assert.equal(upgraded?.status, "running", upgraded?.message ?? "");
-      assert.deepEqual(listed(home).sort(), ["handoff@1", "triage@2"], "the new version's methods, not the old one's");
-      assert.equal(registeredBody(home, PLUGIN_ID, project.installId(), "triage", 2), "第 2 版的做法");
-      assert.equal(registeredBody(home, PLUGIN_ID, project.installId(), "triage", 1), undefined);
+      assert.deepEqual(listed(home).sort(), ["handoff", "triage"], "the new version's methods, not the old one's");
+      assert.equal(registeredBody(home, PLUGIN_ID, project.installId(), "triage"), "第 2 版的做法");
       await project.platform.runtime.uninstall(project.installId());
       assert.deepEqual(listed(home), [], "uninstalled: withdrawn");
     } finally { project.store.close(); }
@@ -125,10 +124,11 @@ test("W4-02-03 an upgrade that starts while another project still runs the earli
     try {
       await first.platform.start([{ definition: probe().definition }]);
       await second.platform.start([{ definition: probe().definition }]);
-      await first.platform.upgrade(PLUGIN_ID, probe({ version: "1.1.0", methods: [declared("triage", 2)], bodies: [body("triage", 2)] }).definition);
-      assert.deepEqual(listed(home), ["triage@2"], "the installation's newest version is the one registered");
+      await first.platform.upgrade(PLUGIN_ID, probe({ version: "1.1.0", methods: [declared("triage")], bodies: [body("triage", "第 2 版的做法")] }).definition);
+      assert.deepEqual(listed(home), ["triage"], "the installation's newest body is the one registered");
+      assert.equal(registeredBody(home, PLUGIN_ID, first.installId(), "triage"), "第 2 版的做法");
       await second.platform.runtime.stop(second.installId());
-      assert.deepEqual(listed(home), ["triage@2"], "the upgraded project still runs it");
+      assert.deepEqual(listed(home), ["triage"], "the upgraded project still runs it");
       await first.platform.runtime.stop(first.installId());
       assert.deepEqual(listed(home), []);
     } finally { first.store.close(); second.store.close(); }
@@ -144,7 +144,7 @@ test("W4-02-04 RAC-192 RAC-194 a built-in plugin's methods come with its running
       assert.equal(own.started(), 1);
       const meetingNotes = pagesManifest.methods?.find(method => method.skill_id === "meeting-notes");
       assert.ok(meetingNotes);
-      assert.match(registeredBody(home, "94020ba8-1177-4976-a21a-f2ee58b702e2", pages.installId("94020ba8-1177-4976-a21a-f2ee58b702e2"), "meeting-notes", meetingNotes.version) ?? "", /待定问题/, "the current body its definition ships");
+      assert.match(registeredBody(home, "94020ba8-1177-4976-a21a-f2ee58b702e2", pages.installId("94020ba8-1177-4976-a21a-f2ee58b702e2"), "meeting-notes") ?? "", /待定问题/, "the current body its definition ships");
     } finally { pages.store.close(); }
     // The studio's identity is the platform's own (PG-051 Q2): a definition naming that owner does not start. (Its Agents and instructions
     // went with the old studio in 113-5 K1, so there is no registration of its to compare.)
@@ -161,7 +161,7 @@ test("W4-02-04 RAC-192 RAC-194 a built-in plugin's methods come with its running
     try {
       assert.deepEqual((await sandboxed.platform.start([{ definition: generated.definition, grants: [] }])).running, ["bd6899d5-6347-48e4-9e31-470ff3492e16"]);
       assert.equal(generated.started(), 1, "the plugin started");
-      assert.deepEqual(listed(home, "bd6899d5-6347-48e4-9e31-470ff3492e16"), ["triage@1"], "its methods are registered");
+      assert.deepEqual(listed(home, "bd6899d5-6347-48e4-9e31-470ff3492e16"), ["triage"], "its methods are registered");
     } finally { sandboxed.store.close(); }
   }));
 
@@ -194,9 +194,9 @@ test("RAC-191 PG-051 V-05 a running definition's Agent block registers its roles
   }));
 
 /** An Agent probe for PG-051 Q1 b: one role with its prompt, and one method. */
-function agentProbe(options: { version?: string; prompt?: string; signature?: string } = {}) {
-  const { version = "1.0.0", prompt = "probe-role", signature } = options;
-  const plugin = probe({ pluginId: AGENT_PROBE, version, ...(signature ? { signature } : {}) });
+function agentProbe(options: { version?: string; prompt?: string; author?: string } = {}) {
+  const { version = "1.0.0", prompt = "probe-role", author } = options;
+  const plugin = probe({ pluginId: AGENT_PROBE, version, ...(author ? { author } : {}) });
   const definition: PluginDefinition = { ...plugin.definition, agent_prompts: [{ prompt_id: prompt, version: 1, body: `${prompt} 的默认做法` }],
     manifest: { ...plugin.definition.manifest, agent: { roles: [{ role_id: "checker", name: "核对员", workspace: "none", prompts: [prompt] }], prompts: [{ prompt_id: prompt, version: 1 }] } } };
   return definition;
@@ -210,17 +210,15 @@ test("RAC-193 PG-051 two installations side by side: one stopping leaves the oth
     const first = platformIn(home), second = platformIn(home);
     try {
       assert.deepEqual((await first.platform.start([{ definition: agentProbe() }])).running, [AGENT_PROBE]);
-      assert.deepEqual((await second.platform.start([{ definition: agentProbe({ signature: "probe-second" }) }])).running, [AGENT_PROBE]);
+      assert.deepEqual((await second.platform.start([{ definition: agentProbe({ author: "probe-second" }) }])).running, [AGENT_PROBE]);
       const ids = (platform: ReturnType<typeof platformIn>) => platform.platform.runtime.list().filter(record => record.plugin_id === AGENT_PROBE).map(record => record.install_id);
-      assert.equal(new Set([...ids(first), ...ids(second)]).size, 2, "two installations, one per signature");
+      // Decision 70: the installation is the plugin UUID, whoever the Manifest names as its author; the two projects each run that one installation.
+      assert.deepEqual([...ids(first), ...ids(second)], [AGENT_PROBE, AGENT_PROBE], "one installation per plugin UUID, in each project");
       const registry = homeAgentDefinitions(home);
-      // RAC-198: two installations are what the “多个安装” notice is for.
-      const notes = () => registry.registrations().find(row => row.owner_id === AGENT_PROBE)?.notes ?? [];
-      assert.ok(notes().some(note => note.includes("此插件有多个安装")), JSON.stringify(notes()));
       const [view] = registry.prompts().filter(item => item.owner_id === AGENT_PROBE);
       registry.save(view!.key, "先列出缺的", "tester");
       await first.platform.runtime.stop(ids(first)[0]!);
-      assert.deepEqual(listed(home, AGENT_PROBE), ["triage@1"], "the other installation still runs: its method stays");
+      assert.deepEqual(listed(home, AGENT_PROBE), ["triage"], "the other installation still runs: its method stays");
       assert.deepEqual(promptsOf(home), ["probe-role:enabled"]);
       await second.platform.runtime.stop(ids(second)[0]!);
       assert.deepEqual(listed(home, AGENT_PROBE), [], "the last out: no method for other Agents");
@@ -237,7 +235,7 @@ function copyRestartRegisters(home: string, target: string): void {
   const space = readStorageSpace(home);
   assert.ok(space, "the original Home must already have a storage identity");
   ensureStorageSpace(target, space);
-  for (const store of ["agent-definitions", "agent-declarations"]) cpSync(join(home, store), join(target, store), { recursive: true });
+  for (const store of ["home"]) cpSync(join(home, store), join(target, store), { recursive: true });
 }
 
 /** The Host starting again on a copy of the Home: what the register shows for the Agent probe then. */
@@ -257,7 +255,7 @@ test("RAC-196-U1 an uninstall whose declaration cleanup hits a database lock fin
       const id = project.installId(AGENT_PROBE), runtime = project.platform.runtime;
       await runtime.stop(id);
       assert.deepEqual(promptsOf(home), ["probe-role:disabled"]);
-      const blocker = openHomeSqliteDatabase(home, "agent-declarations");
+      const blocker = openHomeSqliteDatabase(home, "home");
       try {
         blocker.exec("BEGIN IMMEDIATE");
         await assert.rejects(runtime.uninstall(id, { retain_private_data: true }), /database is locked/);
@@ -289,7 +287,7 @@ test("RAC-196-U1 BL-b47-prompt-register-newest-fallback retrying a locked fallba
       await b.platform.start([{ definition: agentProbe({ version: "2.0.0", prompt: "v2-only" }) }]);
       const id = b.installId(AGENT_PROBE), runtime = b.platform.runtime;
       assert.deepEqual(promptsOf(home), ["v2-only:enabled"]);
-      const blocker = openHomeSqliteDatabase(home, "agent-declarations");
+      const blocker = openHomeSqliteDatabase(home, "home");
       try {
         blocker.exec("BEGIN IMMEDIATE");
         await assert.rejects(runtime.uninstall(id), { code: "plugin.executor_failed" });
@@ -317,10 +315,10 @@ test("RAC-196 PG-051 Q1 b the last instance out leaves its version visible after
       assert.deepEqual(promptsOf(home), ["probe-role:enabled"], "A still runs 1.0.0, so its declaration replaces B's");
       await a.platform.runtime.stop(a.installId(AGENT_PROBE));
       assert.deepEqual(promptsOf(home), ["probe-role:disabled"], "A stops last, so its 1.0.0 is remembered as not running");
-      // An earlier version starting while a newer one runs does not take its place either.
+      // Decision 70: there is no version order; the content that starts holding last is the one shown.
       await b.platform.runtime.start(b.installId(AGENT_PROBE));
       await a.platform.runtime.start(a.installId(AGENT_PROBE));
-      assert.deepEqual(promptsOf(home), ["probe-role-2:enabled"]);
+      assert.deepEqual(promptsOf(home), ["probe-role:enabled"]);
       await a.platform.runtime.stop(a.installId(AGENT_PROBE));
       await b.platform.runtime.stop(b.installId(AGENT_PROBE));
     } finally { a.store.close(); b.store.close(); }
@@ -381,17 +379,17 @@ test("RAC-196 PG-051 Q1 b a stopped installation's declaration comes back as not
 
 // Batch 109-3: a signed package is installed in partitions only, so the Home-scope package and the Home settings door this test also drove
 // are gone with the mechanism; its personal edit, cold recovery and tampered-package checks run on the partition package.
-test("RAC-2636/2641/2643 signed mixed registrations survive two projects, cold recovery and failed upgrades", { skip: process.platform !== "darwin", timeout: 120_000 }, async t => {
+test("RAC-2636/2641/2643 packaged mixed registrations survive two projects, cold recovery and failed upgrades", { timeout: 120_000 }, async t => {
   // A code package ships methods (Skills) with their bodies; the role-body form went with the old package format (X-2a), so what is
   // registered here is the method, alone, through every lifecycle step.
-  const h = await openTestHome(t), a = await h.createProject("正文 A"), b = await h.createProject("正文 B"), publisher = newPublisher();
+  const h = await openTestHome(t), a = await h.createProject("正文 A"), b = await h.createProject("正文 B"), publisher = packageAuthor();
   let host = h.host;
-  const initial = signedMethodPackage(publisher, { version: "1.1.0" });
+  const initial = methodBundle(publisher, { version: "1.1.0" });
   // A later version that names the one it upgrades from, its method body changed and so its method version one up.
-  const later = (version: string, from: string, method: number, text: string, broken = false) => signedPackage(publisher, (files, manifest) => {
+  const later = (version: string, _from: string, _method: number, text: string, broken = false) => codeBundle(publisher, (files, manifest) => {
     files["skills/proofread/SKILL.md"] = text;
     if (broken) files[PLUGIN_PACKAGE_FILES.entry] = "throw new Error('signed-method startup failed');\n";
-    return { ...manifest, methods: [packageMethod("proofread", "校对", "逐项核对事实", { version: method })], upgrade_compatibility: { compatible_from_versions: [from] } };
+    return { ...manifest, methods: [packageMethod("proofread", "校对", "逐项核对事实")] };
   }, { version });
   const install = async (project: typeof a, bundle: typeof initial) => {
     const client = host.actionClient(project.reference), caller = person(project.project_id);
@@ -418,8 +416,11 @@ test("RAC-2636/2641/2643 signed mixed registrations survive two projects, cold r
     await control(a, "enable"); complete();
     await install(a, later("1.2.0", "1.1.0", 2, "新的默认做法"));
     complete(); assert.equal(bodyNow(), "新的默认做法");
-    await assert.rejects(install(a, later("1.3.0", "1.2.0", 3, "失败的新正文", true)));
-    complete(); assert.equal(bodyNow(), "新的默认做法", "a failed upgrade keeps the running version's method");
+    await assert.rejects(install(a, later("1.3.0", "1.2.0", 3, "失败的新正文", true)), { code: "actions.execution_failed" });
+    // SLIM-14 (Decision 70): no automatic rollback engine; a failed broken replacement registers no broken method.
+    assert.equal(methods().length, 0, "a failed broken replacement exposes no broken method");
+    await install(a, later("1.4.0", "1.3.0", 4, "新的默认做法"));
+    complete(); assert.equal(bodyNow(), "新的默认做法");
     await h.close(); await host.close();
     // Like the resident Host's next start, each later Host binds the Home's project catalog, so the partition reads its members (UPP-21).
     const reopened = () => { const next = new MolisWorkLocalHost({ homeDirectory: h.home, completeText: null }); next.configurePersonalPlanning(h.home, withMolisWorkProjectCatalog); return next; };
@@ -439,7 +440,7 @@ test("RAC-2636/2641/2643 signed mixed registrations survive two projects, cold r
     assert.equal(persisted.methods.filter((item: { owner_id: string }) => item.owner_id === PACKAGE_PLUGIN_ID).length, 1);
     host = reopened();
     await host.inspectActions(person(a.project_id), a.reference); complete(); assert.equal(bodyNow(), "新的默认做法");
-    const directory = new PluginPackageStore(h.home).load(PACKAGE_PLUGIN_ID, publisher.identity, "1.2.0").directory;
+    const directory = new PluginPackageStore(h.home).load(PACKAGE_PLUGIN_ID).directory;
     await host.close();
     const stored = join(directory, "bundle.json"); chmodSync(stored, 0o600);
     const changed = JSON.parse(readFileSync(stored, "utf8")); changed.payload.files.find((item: { path: string }) => item.path === "skills/proofread/SKILL.md").content_base64 = Buffer.from("被篡改的正文").toString("base64"); writeFileSync(stored, JSON.stringify(changed)); chmodSync(stored, 0o400);

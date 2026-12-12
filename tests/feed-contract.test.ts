@@ -58,7 +58,7 @@ test("GitHub, Gmail and RSS fixtures all write FeedItem first and attention sepa
           summary: fixture.message.summary,
           body: fixture.message.body,
           occurredAt: now,
-          attention: fixture.creates_attention,
+          attention: fixture.creates_attention as Parameters<typeof feed.ingestItem>[0]["attention"],
         });
       });
       assert.equal(ingested.every((result) => result.created), true);
@@ -68,14 +68,14 @@ test("GitHub, Gmail and RSS fixtures all write FeedItem first and attention sepa
       assert.equal(snapshot.attention_entries.filter(entry => !sampleEntries.has(entry.entry_id)).length, 2);
       assert.equal("items" in snapshot, false);
       assert.equal(snapshot.attention_entries.every((entry) => !Object.hasOwn(entry, "body")), true);
-      // Feed has no Goal facts: a Goal's decision reminder is Goals' to open, so Feed refuses to.
+      // Feed has no Goal facts: a Goal's decision reminder is Goals' to open, so Feed's manifest attention guard refuses it.
       assert.throws(() => feed.createInboxEntry({
         projectId: DEMO_PROJECT_ID,
         subjectType: "goal_decision",
         subjectId: "CORE",
         reason: "goal_decision",
         detail: { obligation_id: "fixture-obligation" },
-      }), { code: "feed.invalid_transition" });
+      }), { code: "actions.forbidden" });
       const sourceFault = feed.createInboxEntry({
         projectId: DEMO_PROJECT_ID,
         subjectType: "source_fault",

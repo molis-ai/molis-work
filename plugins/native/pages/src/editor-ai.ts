@@ -36,7 +36,7 @@ export function createEditorAi(popup: EditorPopup, options: PagesEditorMountOpti
 
   // The candidate goes to the range the person asked about, frozen when they asked; if that text changed while the
   // model was working, nothing is written anywhere (specs/archive/contextual-interaction §3.4, AC-C04/C05).
-  const showCandidate = (view: EditorView, command: string, result: { text: string }, token: string | null, mode: "replace" | "insert_after", okLabel?: string) => {
+  const showCandidate = (view: EditorView, command: string, result: { text: string; not_shorter?: boolean }, token: string | null, mode: "replace" | "insert_after", okLabel?: string) => {
     const request = state.request, current = () => state.request === request;
     let saving = false, submission: { input: { title: string; text: string; request_id: string }; uncertain: boolean } | undefined;
     pop.hidden = false;
@@ -47,7 +47,15 @@ export function createEditorAi(popup: EditorPopup, options: PagesEditorMountOpti
     area.className = "mw-input";
     area.rows = 8;
     area.value = result.text;
-    pop.append(lead, area);
+    pop.append(lead);
+    // A “更短” rewrite that is not shorter is still offered: the person sees that and decides.
+    if (result.not_shorter) {
+      const marked = document.createElement("p");
+      marked.dataset.pagesNotShorter = "";
+      marked.textContent = t(options.translate, "pages.editor.not-shorter");
+      pop.append(marked);
+    }
+    pop.append(area);
     const refuse = () => {
       lead.textContent = t(options.translate, "pages.editor.this-content-changed-while-waiting-so-nothing-was-written");
       lead.className = "pages-pop-error";
@@ -161,7 +169,17 @@ export function createEditorAi(popup: EditorPopup, options: PagesEditorMountOpti
     if (state.token && state.token !== token) releasePagesFrozen(view, state.token);
     state.token = token;
     const request = ++state.request;
+    const controller = new AbortController();
+    const { signal } = controller;
+    state.aiRequest = controller;
     pop.innerHTML = `<p>${escapeHtml((preset?.title ? preset.title + " · " : "") + t(options.translate, "pages.editor.working"))}</p>`;
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "mw-btn mw-btn--secondary";
+    cancel.dataset.pagesAiCancel = "";
+    cancel.textContent = t(options.translate, "pages.action.cancel");
+    cancel.addEventListener("click", () => hidePop());
+    pop.append(cancel);
     // Started from outside the editor (the context toolbar): the popup opens under the toolbar, or at the frozen range when there is none.
     if (preset) placePop(view.coordsAtPos(range?.from ?? view.state.selection.from), "below", preset.title || t(options.translate, "pages.editor.write"), true);
     try {
@@ -169,16 +187,24 @@ export function createEditorAi(popup: EditorPopup, options: PagesEditorMountOpti
       const actual: { command: string; style?: string; text?: string } = preset?.prepare ? await preset.prepare() : { command, style };
       if (request !== state.request) return;
       if (session && !session.canUseAi) throw new Error(t(options.translate, "pages.realtime.ai-unavailable"));
+      const clearPresence = () => session?.aiPresence(false);
       session?.aiPresence(true);
-      const result = await options.runAi({ command: actual.command, text: wholeDoc ? text : actual.text ?? text, style: actual.style })
-        .finally(() => session?.aiPresence(false));
-      // Closed or replaced while the model worked: this result is no longer wanted.
-      if (request !== state.request) return;
-      showCandidate(view, actual.command, result, token, mode, preset?.okLabel);
+      signal.addEventListener("abort", clearPresence, { once: true });
+      try {
+        const result = await options.runAi({ command: actual.command, text: wholeDoc ? text : actual.text ?? text, style: actual.style }, signal);
+        // Closed or replaced while the model worked: this result is no longer wanted.
+        if (request !== state.request) return;
+        showCandidate(view, actual.command, result, token, mode, preset?.okLabel);
+      } finally {
+        signal.removeEventListener("abort", clearPresence);
+        if (!signal.aborted) clearPresence();
+      }
     } catch (error) {
       if (token) releasePagesFrozen(view, token);
       if (request !== state.request) return;
       pop.innerHTML = `<p class="pages-pop-error">${escapeHtml(error instanceof Error ? error.message : t(options.translate, "pages.editor.could-not-write"))}</p>`;
+    } finally {
+      if (state.aiRequest === controller) state.aiRequest = null;
     }
   };
 

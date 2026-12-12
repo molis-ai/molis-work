@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { MolisWorkLocalHost, builtinMarketDirectory, homePluginDirectory, installHostUiText, installedStageSection } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, builtinMarketDirectory, installHostUiText, installedStageSection, openHomePluginStore, readHomePluginInstallations } from "@molis-ai/molis-work-app-local-host";
 import { clientPluginDirectory, pluginDirectoryFor, railEntries, type PluginDirectoryEntry } from "@molis-ai/molis-work-app-workbench";
 import type { UiViewDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
 import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
@@ -31,14 +31,18 @@ test("RAC-2620.1 SCS-11 installed stages defer the exact installation, and only 
   assert.deepEqual(pluginDocuments(stage), [
     '<link rel="stylesheet" href="/assets/molis-work-plugins/installed-plugin.css"><main class="installed-plugin-page" data-installed-plugin="' + pluginId + '"></main>',
   ]);
+  const content = "<p>Declared project page</p>";
+  const page = installedStageSection({ pluginId, surface: "app-b1", label: "Notes", prefix: "/projects/p", installation, html: content });
+  assert.ok(!page.includes(content));
+  assert.ok(pluginDocuments(page)[0]?.includes('data-installed-plugin="' + pluginId + '">' + content + '</main>'));
   // Two packages installed in the Home and a third supplied by the project.
   const pkg = (id: string, name: string, marks: Partial<PluginDirectoryEntry>, glyph?: string): PluginDirectoryEntry => ({ id, plugin_id: id, name, chosen: false, ...marks,
     ui: { views: [{ view_id: "app", slot: "stage", title: name, ...glyph ? { icon: glyph } : {} }] } } as PluginDirectoryEntry);
   const notes = "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", books = "d3c8bfff-843c-434d-8b8c-41a5526c7346", local = "d91497f8-e430-4ba8-8966-840b283bcb0d";
   const directory = pluginDirectoryFor([pkg(notes, "Notes <1>", { home: true }), pkg(books, "Books", { home: true }, "book"), pkg(local, "Local", {})]);
-  const available = railEntries([], directory).map(item => item.id);
+  const available = railEntries([local], directory).map(item => item.id);
   assert.ok(available.includes(local) && !available.includes(notes) && !available.includes(books));
-  const rail = railEntries([notes, books], directory), entry = (id: string) => rail.find(item => item.id === id);
+  const rail = railEntries([notes, books, local], directory), entry = (id: string) => rail.find(item => item.id === id);
   assert.deepEqual({ group: entry(notes)?.group, glyph: entry(notes)?.glyph, label: entry(notes)?.label, surface: entry(notes)?.surface },
     { group: null, glyph: "package", label: "Notes <1>", surface: notes }, "the default icon; the name is escaped where the switcher writes it");
   assert.deepEqual({ group: entry(books)?.group, glyph: entry(books)?.glyph }, { group: null, glyph: "book" }, "the icon the package picked");
@@ -91,23 +95,19 @@ test("RAC-2621.4 a page key nothing registers has no page, framed or not, even a
   } finally { await served.close(); await host.close(); }
 });
 
-test("RAC-2621.5 a Home whose plugin library breaks after it started offers no package in its directory, and the directory's read does not throw", async t => {
+test("RAC-2621.5 a Home whose plugin library breaks refuses reads of the install table without taking down the built-in market directory", async t => {
   const first = await openTestHome(t);
   await first.close(); await first.host.close();
   const host = new MolisWorkLocalHost({ homeDirectory: first.home, completeText: null });
   try {
-    const homePlugins = host.homePlugins!;
-    await homePlugins.ready();
-    const packages = async () => (await homePluginDirectory(homePlugins)).filter(entry => !entry.chosen);
-    assert.deepEqual(await packages(), [], "a Home that started and holds no package offers none");
-    // The library breaks while the Home runs: the next read of its installations fails, and the tool bar has nothing to offer for them.
-    const library = new DatabaseSync(join(first.home, "plugin-runtime", "plugin-runtime.db"));
-    const away = (from: string, to: string) => library.exec(`ALTER TABLE ${from} RENAME TO ${to}`);
+    openHomePluginStore(first.home).db.close();
+    assert.deepEqual(readHomePluginInstallations(first.home), [], "a fresh Home holds no installed package");
+    // The library breaks while the Home runs: reading its installations fails, while the built-in market directory still reads cleanly.
+    const library = new DatabaseSync(join(first.home, "home", "home.db"));
     try {
-      away("plugin_runtime_installs", "plugin_runtime_installs_away");
-      // `registered()` is the Home's start list since batch 109-3 and reads no table; its installations are read from the library.
-      assert.throws(() => homePlugins.installations(), { code: "ERR_SQLITE_ERROR", message: /no such table: plugin_runtime_installs/ }, "the library really is unreadable now");
-      assert.deepEqual(await packages(), []);
-    } finally { away("plugin_runtime_installs_away", "plugin_runtime_installs"); library.close(); }
+      library.prepare("INSERT INTO plugin_runtime_installs (install_id, record_json) VALUES (?, ?)").run("corrupt-row", "{not-json");
+      assert.throws(() => readHomePluginInstallations(first.home), SyntaxError, "the library really is unreadable now");
+      assert.ok(builtinMarketDirectory().length > 0);
+    } finally { library.prepare("DELETE FROM plugin_runtime_installs WHERE install_id = ?").run("corrupt-row"); library.close(); }
   } finally { await host.close(); }
 });

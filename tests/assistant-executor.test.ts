@@ -1,3 +1,5 @@
+import { truncateForModel } from "@molis-ai/molis-work-service-agent-host";
+import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { fakeBoundActionClient } from "@molis-ai/molis-work-test-kit";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -12,7 +14,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { EXECUTOR_MODES, roleDefinitions, roleOfCapability, roleViews } from "./fixtures/work-executor-fake.js";
 
 import { definePlugin } from "@molis-ai/molis-work-plugin-sdk";
-import { openTestHome } from "./fixtures/test-home.js";
+import { testProjectReference, openTestHome } from "./fixtures/test-home.js";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { grantPartitionFixture } from "./fixtures/home-runtime.js";
 
@@ -34,7 +36,7 @@ function fakeExecutor(pluginId = PLUGIN, kind = KIND) {
   const receipt = { delivered: "run" as "run" | "queued", accepted: true };
   const views = roleViews(pluginId, "样例 Agent", kind);
   const run = (id: string, task: string): AgentRunView => ({ ref: { run_id: id }, phase: "completed", turns: [{ turn_id: "u", kind: "user", text: task }],
-    activity: [], awaiting_input: [], usage: {}, started_at: "2026-09-28T00:00:00.000Z", ended_at: "2026-09-28T00:00:01.000Z" }) as AgentRunView;
+    activity: [], awaiting_input: [], usage: {}, started_at: "2026-09-28T00:00:00.000Z", ended_at: "2026-09-28T00:00:01.000Z" }) as unknown as AgentRunView;
   const refuse = (mode: string) => { if (!MODES.some(row => row.id === mode)) throw Object.assign(new Error(`样例 Agent：不认识的方式 ${mode}`), { code: "fixture.mode_unknown" }); };
   // What the executor answers a call, whoever makes it: the Assistant through the person's bound client, or a test as the executor's own page.
   const respond = async (role: WorkExecutorRole, input: Input): Promise<unknown> => {
@@ -56,11 +58,11 @@ function fakeExecutor(pluginId = PLUGIN, kind = KIND) {
     }
   };
   const actions: BoundActionClient = fakeBoundActionClient({ discover: async () => views,
-    invoke: async <Input, Output>(definition: ActionDefinition<Input, Output>, input: Input) => await respond(roleOfCapability(pluginId, definition.capability_id), input) as Output });
+    invoke: async <In, Out>(definition: ActionDefinition<In, Out>, input: In) => await respond(roleOfCapability(pluginId, definition.capability_id), input as Input) as Out });
   return { sessions, calls, started, actions, respond, receipt, views, controls: () => calls.filter(call => call.role === "run.control") };
 }
 
-function fixture(executors: Array<ReturnType<typeof fakeExecutor>> = [fakeExecutor()]) {
+function fixture(executors: Array<ReturnType<typeof fakeExecutor>> = [fakeExecutor()], ports: Partial<ConstructorParameters<typeof AssistantService>[1]> = {}) {
   const exec = executors[0]!;
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const host = { adapter: () => ({ readSession: async () => ({}), read: async () => null }), reviews: { list: () => [] } };
@@ -71,18 +73,18 @@ function fixture(executors: Array<ReturnType<typeof fakeExecutor>> = [fakeExecut
       const owner = executors.find(row => row.views.some(view => view.capability_id === definition.capability_id)) ?? exec;
       return await owner.actions.invoke(definition, input, control as never) as Out;
     } });
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host as never, authority: async () => { throw new Error("not used"); },
-    personActions: async () => actions }, "web-user");
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host as never, authority: async () => { throw new Error("not used"); },
+    personActions: async () => actions, ...ports }, "web-user");
   const caller = { project_ref: PROJECT_REF };
   const plugin = { kind: "plugin" as const, plugin_id: PLUGIN };
-  const project = { kind: "project" as const, project_id: "project" };
+  const project = PROJECT_REF.project_id;
   return { exec, store, service, caller, plugin, project, host };
 }
 
 test("W2-18-FOLLOWUP-DELETE-04 the person's bound client, carrying the follow-up's control, refuses a deleted request after the final beforeEffect await", async () => {
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const actions = new ActionService(undefined, { beforeEffect: async () => { entered.resolve(); await release.promise; } });
-  const definition: ActionDefinition = { capability_id: "fixture.agent.start", version: 1, operation: "command", action: {
+  const definition: ActionDefinition = { capability_id: "fixture.agent.start", operation: "command", action: {
     title: "Start", description: "Start a round", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: ["fixture:write"],
     subject_kinds: [], input_schema: { type: "object", properties: {} } } };
   let current = true, writes = 0;
@@ -93,12 +95,12 @@ test("W2-18-FOLLOWUP-DELETE-04 the person's bound client, carrying the follow-up
     assert_authority_current: (reference, permissions) => { seen.push({ reference, permissions }); } };
   // The control the Assistant hands its executor for a follow-up's round, joined to the person's checks the way the Host's client joins it.
   const live = () => { if (!current) throw new Error("Follow-up removed"); };
-  const reference = { capability_id: definition.capability_id, version: 1, provider_id: "d65bf8a5-d5cd-43f2-ad2a-010d4de22186" };
+  const reference = { capability_id: definition.capability_id, provider_id: "d65bf8a5-d5cd-43f2-ad2a-010d4de22186" };
   const pending = bindActionClient(actions, () => caller).invoke({ ...definition, provider_id: "d65bf8a5-d5cd-43f2-ad2a-010d4de22186" }, {}, { beforeEffect: async () => live(), assert_authority_current: live });
   try { await entered.promise; current = false; release.resolve(); await assert.rejects(pending, /Follow-up removed/); }
   finally { release.resolve(); }
   assert.equal(writes, 0);
-  const identity = (value: unknown) => { const { capability_id, version, provider_id } = value as ActionDefinition; return JSON.stringify({ capability_id, version, provider_id }); };
+  const identity = (value: unknown) => { const { capability_id, provider_id } = value as ActionDefinition; return JSON.stringify({ capability_id, provider_id }); };
   assert.ok(seen.some(row => identity(row.reference) === JSON.stringify(reference) && JSON.stringify(row.permissions) === '["fixture:write"]'),
     "the original synchronous authority receives both the exact reference and declared required permissions");
 });
@@ -107,11 +109,11 @@ test("RAC-430 the executors on offer are the providers that publish all six prot
   const whole = fakeExecutor(), partial = fakeExecutor("a580508c-eebf-4c2a-a8f5-218b0320ee5c", "partial_session");
   partial.views.splice(partial.views.findIndex(view => view.capability_id.endsWith(".run.control")), 1);
   const { service, caller } = fixture([whole, partial]);
-  const offers = await service.dispatcher.executors(caller);
+  const offers = await service.dispatcher.executors(caller.project_ref);
   assert.deepEqual(offers.map(offer => offer.plugin_id), [PLUGIN]);
   assert.deepEqual(offers[0], { plugin_id: PLUGIN, title: "样例 Agent", session_kind: KIND, modes: MODES, default_mode: "execute",
     capability_ids: { "session.update": `${PLUGIN}.session.update`, "run.start": `${PLUGIN}.run.start` } });
-  assert.deepEqual(await service.dispatcher.executors({ project_ref: undefined as never }), [], "personal work has no project to find an executor in");
+  assert.deepEqual(await service.dispatcher.executors(await service.partitionOf(undefined)), offers, "the same provider is enabled in this fixture’s personal space");
 });
 
 test("RAC-431 a work is kept with its plugin by id: it goes on in that plugin, and is refused, not moved to another, once the plugin no longer offers the protocol", async () => {
@@ -224,7 +226,7 @@ test("UIC-03 UIV-17: an executor's round gets the delivery as chosen, and interr
 
   // A work the plugin carries but whose session was never opened has no round: refused before a session is opened.
   const opened = exec.calls.filter(call => call.role === "session.open").length;
-  const empty = store.create({ actor_id: "web-user", title: "还没开始", scope: project, origin: null, project_ref: PROJECT_REF, executor: plugin });
+  const empty = store.create({ actor_id: "web-user", title: "还没开始", scope: project, origin: null, project_ref: PROJECT_REF, executor: { ...plugin, title: "样例 Agent", session_id: null } });
   for (const delivery of ["interrupt", "after-run"] as const) {
     await assert.rejects(service.send({ work_id: empty.work_id, text: "先别做", request_id: randomUUID(), delivery }, caller), (error: { code?: string }) => error.code === "assistant.state", `UIV-17 ${delivery} with no session is refused`);
   }
@@ -268,7 +270,7 @@ test("RC-14: while a question waits, the person's choice decides where the words
 
 test("only a plugin work has a mode, and only a mode the executor knows: it refuses in its own words", async () => {
   const { store, service, caller, plugin, project } = fixture();
-  const own = store.create({ actor_id: "web-user", title: "整理周报", scope: { kind: "personal" }, origin: null });
+  const own = store.create({ actor_id: "web-user", title: "整理周报", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
   await assert.rejects(service.dispatcher.setExecutorMode(own.work_id, "execute"), /不由执行方插件承担/);
   const carried = await service.send({ executor: plugin, scope: project, text: "修测试", request_id: randomUUID() }, caller);
   await assert.rejects(service.dispatcher.setExecutorMode(carried.work.work_id, "yolo"), /不认识的方式/);
@@ -277,8 +279,10 @@ test("only a plugin work has a mode, and only a mode the executor knows: it refu
   assert.equal(((await service.read(planned.work.work_id)).work.executor as { mode?: string }).mode, "plan");
   await assert.rejects(service.send({ work_id: planned.work.work_id, mode: "execute", text: "开始吧", request_id: randomUUID() }, caller), /只有交给执行方插件的新工作/);
   await assert.rejects(service.send({ executor: plugin, mode: "yolo", scope: project, text: "乱来", request_id: randomUUID() }, caller), /不认识的方式/);
-  // Personal work has no directory: a plugin cannot carry it.
-  await assert.rejects(service.send({ executor: plugin, scope: { kind: "personal" }, text: "写代码", request_id: randomUUID() }, caller), /执行方插件在项目里工作/);
+  // A personal work asked for on a project page chooses its executor in the personal space.
+  const ownPlugin = await service.send({ executor: plugin, scope: personalPartition.project_id, text: "写代码", request_id: randomUUID() }, caller);
+  assert.deepEqual(ownPlugin.work.scope, { kind: "project", project_id: personalPartition.project_id });
+  assert.equal(ownPlugin.work.executor.kind, "plugin");
 });
 
 test("a new plugin work can continue the session the person started on the plugin's page, and one session belongs to one work", async () => {
@@ -294,10 +298,27 @@ test("a new plugin work can continue the session the person started on the plugi
   await assert.rejects(service.send({ work_id: sent.work.work_id, executor_session_id: "other", text: "换会话", request_id: randomUUID() }, caller), /只有交给执行方插件的新工作/);
 });
 
+test("Home and the personal-space page discover the same executor and cannot both adopt its session", async () => {
+  const exec = fakeExecutor();
+  const { service, plugin } = fixture([exec], { personActions: async work => {
+    assert.deepEqual(work.project_ref, personalPartition);
+    return exec.actions;
+  } });
+  const page = { project_ref: personalPartition };
+  const offers = await service.dispatcher.executors(await service.partitionOf(undefined));
+  assert.ok(offers.some(offer => offer.plugin_id === plugin.plugin_id));
+  assert.deepEqual(await service.dispatcher.executors(page.project_ref), offers);
+  const started = await exec.respond("session.open", { title: "原会话" }) as { session_id: string };
+  const input = { executor: plugin, executor_session_id: started.session_id, text: "继续", request_id: randomUUID() };
+  const first = await service.send(input, {});
+  await assert.rejects(service.send({ ...input, scope: first.work.scope.project_id, request_id: randomUUID() }, page), { code: "assistant.conflict" });
+  assert.deepEqual((await service.reads.related(personalPartition.project_id, { kind: KIND, id: started.session_id })).map(w => w.work_id), [first.work.work_id]);
+});
+
 test("B36F-02 an Assistant work handed to a plugin stays one work and needs an Assistant role again only after handback", async () => {
   const { exec, store, service, plugin } = fixture();
   const project_ref = PROJECT_REF;
-  const work = store.create({ actor_id: "web-user", title: "加法函数", scope: { kind: "project", project_id: "project" }, origin: null, project_ref });
+  const work = store.create({ actor_id: "web-user", title: "加法函数", scope: "project", origin: null, project_ref });
   store.addRound(work.work_id, { run_id: "assistant-1", text: "写一个加法函数，放在 calc.js", materials: [], context: null, started_at: "2026-09-28T00:00:00.000Z" });
   store.update("web-user", work.work_id, null, { character: { artifact_id: "retired-role", version: 1, title: "旧角色" } as never }, false);
 
@@ -314,8 +335,15 @@ test("B36F-02 an Assistant work handed to a plugin stays one work and needs an A
   assert.match(first, /从个人助理转交给你继续/);
   assert.match(first, /写一个加法函数，放在 calc\.js/);
   assert.match(first, /用户现在的要求：开始吧/);
+  assert.equal(store.rounds(work.work_id).at(-1)?.handover, true);
+  const firstRun = exec.sessions.get(sessionId)!.runs[0]!;
+  firstRun.turns[0]!.text = "A localized handover brief with different wording";
+  firstRun.turns.push({ turn_id: "later-person", kind: "user", text: "【这项工作从个人助理转交给你继续。这一句是本人写的", at: null });
+  const handedTurns = (await service.read(work.work_id)).rounds[0]!.turns.filter(turn => turn.kind === "user");
+  assert.deepEqual(handedTurns.map(turn => turn.text), ["开始吧", "【这项工作从个人助理转交给你继续。这一句是本人写的"]);
   await service.send({ work_id: work.work_id, text: "再补测试", request_id: randomUUID() }, { project_ref });
   assert.doesNotMatch(exec.started.at(-1)!.task, /转交/, "told once");
+  assert.equal(store.rounds(work.work_id).at(-1)?.handover, undefined);
 
   let view = await service.read(work.work_id);
   assert.deepEqual(view.rounds.map(round => round.executor), ["plugin", "plugin"]);
@@ -335,21 +363,79 @@ test("B36F-02 an Assistant work handed to a plugin stays one work and needs an A
   assert.equal(exec.calls.filter(call => call.role === "session.open").length, opens);
 });
 
+async function eventually<T>(read: () => T, ready: (value: T) => boolean): Promise<T> {
+  for (let attempt = 0; attempt < 200; attempt++) { const value = read(); if (ready(value)) return value; await new Promise(resolve => setTimeout(resolve, 5)); }
+  return read();
+}
+
+// Decision 91: what the person typed is never cut. Long texts with two-unit characters and line breaks travel whole.
+test("decision 91 a new work starts named by the whole request, an automatic title replaces it only while the person has not renamed it, and the task carries the request, selection and material whole", async () => {
+  let answer: { title: string } | null = null;
+  const gate = { open: Promise.withResolvers<void>() };
+  const asked: string[] = [];
+  const { exec, store, service, caller, plugin, project } = fixture(undefined, { workTitle: async request => { asked.push(request); await gate.open.promise; return answer; } });
+  const request = `  写一个加法函数 🟢\n${"细节🟢\n".repeat(3_900)}  `;
+  const selection = "选中的一段 🟢\n".repeat(9_000), material = "材料正文 🟢\n".repeat(9_000), name = `很长的文件名🟢${"名".repeat(300)}.txt`;
+  const sent = await service.send({ executor: plugin, scope: project, text: request, request_id: randomUUID(), materials: [{ material_id: "m1", kind: "text", title: name, text: material, explicit: true }],
+    context: { source: { surface: "pages", title: "文档" }, selection: { text: selection }, captured_at: "2026-12-09T00:00:00.000Z" } }, caller);
+  assert.equal(store.get("web-user", sent.work.work_id).title, request.trim(), "no automatic title yet: the request as written, only its outer blanks gone");
+  assert.deepEqual(asked, [request], "the text model is asked with the whole request");
+  const task = exec.started.at(-1)!.task;
+  for (const whole of [request, selection, material, name]) assert.ok(task.includes(whole), "the executor's task carries it whole");
+  const round = store.rounds(sent.work.work_id).at(-1)!;
+  assert.deepEqual([round.text, round.context?.selection?.text, round.materials[0]!.title, round.materials[0]!.text], [request, selection, name, material], "stored as typed");
+
+  answer = { title: "加法函数" };
+  gate.open.resolve();
+  assert.equal((await eventually(() => store.get("web-user", sent.work.work_id), work => work.title !== request.trim())).title, "加法函数");
+
+  // The person names a work before the automatic title arrives: theirs stays.
+  gate.open = Promise.withResolvers<void>();
+  const named = await service.send({ executor: plugin, scope: project, text: "另一件事", request_id: randomUUID() }, caller);
+  await service.rename(named.work.work_id, "我起的名字");
+  gate.open.resolve();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(store.get("web-user", named.work.work_id).title, "我起的名字");
+
+  // No usable answer, or the service closed first (C-09): the request stays the title and nothing is written.
+  gate.open = Promise.withResolvers<void>();
+  const closed = await service.send({ executor: plugin, scope: project, text: "第三件事", request_id: randomUUID() }, caller);
+  const before = store.get("web-user", closed.work.work_id).revision;
+  service.close();
+  gate.open.resolve();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual([store.get("web-user", closed.work.work_id).title, store.get("web-user", closed.work.work_id).revision], ["第三件事", before]);
+});
+
+test("decision 91 handing a work to a plugin carries every request the person made, each whole", async () => {
+  const { exec, store, service, plugin } = fixture();
+  const work = store.create({ actor_id: "web-user", title: "长工作", scope: "project", origin: null, project_ref: PROJECT_REF });
+  const requests = Array.from({ length: 12 }, (_, index) => `第 ${index + 1} 个要求 🟢\n${"说明🟢\n".repeat(1_000)}`);
+  requests.forEach((text, index) => store.addRound(work.work_id, { run_id: `assistant-${index + 1}`, text, materials: [], context: null, started_at: `2026-09-28T00:00:${String(index).padStart(2, "0")}.000Z` }));
+  await service.dispatcher.handover(work.work_id, { to: plugin, mode: "execute" });
+  await service.send({ work_id: work.work_id, text: "开始吧", request_id: randomUUID() }, { project_ref: PROJECT_REF });
+  const task = exec.started.at(-1)!.task;
+  const { material } = exec.calls.filter(call => call.role === "run.start").at(-1)!.input as { material: { material_id: string; text: string } };
+  for (const text of requests) assert.ok(material.text.includes(text), "every earlier request, whole");
+  assert.ok(task.includes(truncateForModel(material.text, 0, `read-round-text ${JSON.stringify({ id: material.material_id, offset: 0 })}`)));
+  assert.ok(task.endsWith("用户现在的要求：开始吧"), "and the request now, after the brief, not cut off");
+});
+
 test("handing a work to a plugin carries what its documents say now, read from their owner, since the plugin cannot read them itself", async () => {
   const exec = fakeExecutor();
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const host = { adapter: () => ({ readSession: async () => ({}), read: async () => null }), reviews: { list: () => [] } };
-  const reader = defineSubjectContextAction("pages.subject.read", 1, "pages_document", "Pages", ["pages:read"]);
-  const view: ActionView = { capability_id: reader.capability_id, version: reader.version, operation: reader.operation, provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" },
+  const reader = defineSubjectContextAction("pages.subject.read", "pages_document", "Pages", ["pages:read"]);
+  const view: ActionView = { capability_id: reader.capability_id, operation: reader.operation, provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" },
     action: reader.action, availability: { available: true } };
   const pages = { discover: async () => [view], invoke: async (_reference: unknown, input: unknown) => {
     assert.deepEqual(input, { subject_id: "doc-1" });
     return { subject: { kind: "pages_document", id: "doc-1" }, revision: "2", title: "calc average 需求", content: "## 错误处理\n空数组抛 RangeError" };
   } };
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host as never, authority: async () => { throw new Error("not used"); },
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host as never, authority: async () => { throw new Error("not used"); },
     personActions: async () => exec.actions, scopeActions: async () => pages }, "web-user");
   const project_ref = PROJECT_REF;
-  const work = store.create({ actor_id: "web-user", title: "calc average", scope: { kind: "project", project_id: "project" }, origin: null, project_ref });
+  const work = store.create({ actor_id: "web-user", title: "calc average", scope: "project", origin: null, project_ref });
   store.addRound(work.work_id, { run_id: "assistant-1", text: "整理成需求文档", materials: [], context: null, started_at: "2026-09-30T00:00:00.000Z" });
   store.relations.link({ work_id: work.work_id, project_id: "project" }, "result", { kind: "pages_document", id: "doc-1", revision: "2" }, "助理产出");
 
@@ -363,31 +449,43 @@ test("handing a work to a plugin carries what its documents say now, read from t
   assert.equal(shown, "按文档实现");
 });
 
-test("MEM-35 executor supplements bind personal provenance to the installed generic action's exact version; absent installation and revoked grants refuse it", { timeout: 60_000 }, async t => {
+test("an installed external executor receives whole handovers and provenance; revoking its grant prevents further supplements", { timeout: 60_000 }, async t => {
   const exec = fakeExecutor(), permission = "fixture-executor:write";
-  const definitions = roleDefinitions(PLUGIN, KIND, [permission]).map(definition => ({ ...definition,
-    version: roleOfCapability(PLUGIN, definition.capability_id) === "run.control" ? 13 : definition.version }));
+  const definitions = roleDefinitions(PLUGIN, KIND, [permission]);
   const originals: Array<HostOfferedOriginalInput | undefined> = [];
   const handlers = definitions.map(definition => ({ ...definition, async handle(context: ActionCallContext, input: unknown) {
     if (roleOfCapability(PLUGIN, definition.capability_id) === "run.control") originals.push(context.original_input);
     return exec.respond(roleOfCapability(PLUGIN, definition.capability_id), input as Input);
   } }));
-  const plugin = definePlugin({ manifest: { plugin_uuid: PLUGIN, version: "1.0.0", name: "样例 Agent", kind: "app",
-    publisher: { publisher_id: "example", signature: "executor-original" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission, reason: "执行用户的工作" }], capabilities: { provides: [], consumes: [] },
+  const plugin = definePlugin({ manifest: { plugin_uuid: PLUGIN, name: "样例 Agent", kind: "app",
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    permissions: [{ permission, reason: "执行用户的工作" }], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: definitions },
     async start() { return { kind: "app", actions: handlers }; } });
   // Batch 109-3: a project's plugin runs in the project's own partition, whose plugin host alone keeps it running (a bare Runtime's
   // "running" reaches the Home's install table as installed). The executor is a Host fixture run there, granted as the person's settings do.
   const home = await openTestHome(t, { host: { pluginFixtures: { project: [plugin] } } }), project = await home.createProject("原输入转交");
   const system = ensureSystemAgentService(home.host, home.home); await system.ready;
-  const { service } = assistantServiceFor({ localHost: home.host, homeDirectory: home.home, agentHost: system.agentHost,
+  const { service } = assistantServiceFor({ localHost: home.host, homeDirectory: home.home, projectReference: testProjectReference(home.host, home.home), agentHost: system.agentHost,
     agentReady: () => system.ready, projectTitle: async () => null, pages: async () => ["home"] });
   const { platform, install: installed } = await grantPartitionFixture(home.host, project, PLUGIN, [permission]);
   const runtime = platform.runtime, repository = await home.host.withProject(project.reference, opened => pluginInstallRecords(opened.store.db));
   try {
+    const store = home.host.assistantStore!();
+    const work = store.create({ actor_id: "web-user", title: "长工作", scope: project.project_id, origin: null, project_ref: project.reference });
+    const requests = Array.from({ length: 12 }, (_, index) => `第 ${index + 1} 个要求 🟢\n${"说明🟢\n".repeat(1_000)}`);
+    requests.forEach((text, index) => store.addRound(work.work_id, { run_id: `assistant-${index + 1}`, text, materials: [], context: null, started_at: `2026-09-28T00:00:${String(index).padStart(2, "0")}.000Z` }));
+    await service.dispatcher.handover(work.work_id, { to: { kind: "plugin", plugin_id: PLUGIN }, mode: "execute" });
+    await service.send({ work_id: work.work_id, text: "开始吧", request_id: randomUUID() }, { project_ref: project.reference });
+    const task = exec.started.at(-1)!.task;
+    const handed = exec.calls.filter(call => call.role === "run.start").at(-1)!.input as { material: { material_id: string; text: string } };
+    for (const text of requests) assert.ok(handed.material.text.includes(text));
+    assert.ok(task.includes(truncateForModel(handed.material.text, 0, `read-round-text ${JSON.stringify({ id: handed.material.material_id, offset: 0 })}`)));
+    assert.ok(!task.includes(requests[0]!));
+    assert.ok(task.endsWith("用户现在的要求：开始吧"), "and the request now, after the brief, not cut off");
+
     const caller = { project_ref: project.reference };
-    const first = await service.send({ executor: { kind: "plugin", plugin_id: PLUGIN }, scope: { kind: "project", project_id: project.project_id },
+    const first = await service.send({ executor: { kind: "plugin", plugin_id: PLUGIN }, scope: project.project_id,
       text: "先检查", request_id: randomUUID() }, caller);
     exec.sessions.get((first.work.executor as { session_id: string }).session_id)!.runs.at(-1)!.phase = "running";
     const send = (text: string) => {
@@ -400,11 +498,11 @@ test("MEM-35 executor supplements bind personal provenance to the installed gene
     const provider = (await home.host.inspectActions({ actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [permission] }, project.reference))
       .find(view => view.capability_id === action.capability_id)!.provider;
     assert.deepEqual(originals, [{ ...accepted.original, use: "supplement", install_id: installed.install_id,
-      action: { capability_id: action.capability_id, version: 13, provider_id: provider.provider_id } }]);
+      action: { capability_id: action.capability_id, provider_id: provider.provider_id } }]);
     assert.equal(exec.controls().at(-1)!.input.original, undefined);
     const before = exec.controls().length;
     const record = runtime.get(installed.install_id); repository.save({ ...record, grants: [] });
-    await assert.rejects(send("撤权后不转交").result);
+    await assert.rejects(send("撤权后不转交").result, { code: "assistant.executor_unavailable" });
     assert.equal(exec.controls().length, before, "revocation never reaches the executor handler or records another supplement");
     repository.save(record); await runtime.stop(installed.install_id);
     // A provider can publish the same role and plugin id, but it cannot invent an installation owner.
@@ -412,7 +510,7 @@ test("MEM-35 executor supplements bind personal provenance to the installed gene
       kind: "plugin", title: "未安装的声明", project_id: project.project_id }, definitions: definitions.map(definition => ({ ...definition,
         action: { ...definition.action, permissions: [] } })), handlers });
     try {
-      await assert.rejects(send("声明角色不等于原件授权").result);
+      await assert.rejects(send("声明角色不等于原件授权").result, { code: "assistant.pending_request" });
       assert.equal(exec.controls().length, before, "an uninstalled declaration gets no personal original or supplement");
       assert.equal(originals.length, 1);
     } finally { withdraw(); }
@@ -442,15 +540,15 @@ test("CHO-04 an executor that cannot be found says why: a version short of the p
 
 test("SAI-08/09: request recovery follows original executor relations after handover and rejects a foreign Host Session", async t => {
   const f = fixture(), installId = "fixture-install";
-  for (const view of f.exec.views) view.provider.plugin_install_id = installId;
+  for (const view of f.exec.views) (view.provider as { plugin_install_id?: string }).plugin_install_id = installId;
   const sent = await f.service.send({ executor: f.plugin, scope: f.project, text: "执行", request_id: "sai-executor-first" }, f.caller);
   const workId = sent.work.work_id, requestId = "sai-executor-lost";
   f.store.requests.claimRequest("web-user", requestId, workId);
   const invoke = f.exec.actions.invoke.bind(f.exec.actions);
-  t.mock.method(f.exec.actions, "invoke", async (definition, input, context) => {
+  t.mock.method(f.exec.actions, "invoke", (async <In, Out>(definition: ActionDefinition<In, Out>, input: In, context?: Parameters<BoundActionClient["invoke"]>[2]) => {
     const result = await invoke(definition, input, context);
-    return roleOfCapability(PLUGIN, definition.capability_id) === "session.read" ? { ...result as object, runtime_session_id: "original-runtime" } : result;
-  });
+    return (roleOfCapability(PLUGIN, definition.capability_id) === "session.read" ? { ...result as object, runtime_session_id: "original-runtime" } : result) as Out;
+  }) as BoundActionClient["invoke"]);
   let owner = { actor_id: "web-user", project_id: "project", plugin_id: PLUGIN, install_id: installId }, reads = 0;
   const ref = { session_id: "original-runtime", run_id: "accepted-original-run" };
   const adapter = { sessionLifecycle: { read: async () => ({ owner }) }, readSession: async () => ({}), read: async () => null,

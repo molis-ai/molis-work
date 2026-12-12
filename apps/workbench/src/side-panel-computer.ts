@@ -1,4 +1,4 @@
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { SidePanelPrimitives } from "./side-panel.js";
 
 /**
@@ -48,6 +48,7 @@ export const SIDE_COMPUTER_STYLES = String.raw`
 .side-computer-doing{display:flex;flex-direction:column;gap:2px;min-width:0}
 .side-computer-app{font:var(--weight-title,600) 12px/1.2 var(--font);color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .side-computer-activity{font:13px/1.3 var(--font);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side-computer-activity[data-repeating]{white-space:normal;overflow-wrap:anywhere}
 .side-computer-controls{display:flex;gap:4px;flex:none}
 .side-computer-btn{display:inline-flex;align-items:center;gap:4px;height:30px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);cursor:pointer;font:var(--weight-title,600) 12px/1 var(--font)}
 .side-computer-btn[hidden]{display:none}
@@ -57,12 +58,11 @@ export const SIDE_COMPUTER_STYLES = String.raw`
 .side-computer-status h3{font:var(--weight-title,600) 14px/1.3 var(--font);margin:0}
 .side-computer-status .side-computer-perm{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .side-computer-status button{height:30px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);cursor:pointer}
-.side-computer-status button.primary{background:var(--accent,#4c8dff);border-color:var(--accent,#4c8dff);color:#fff}
 .side-computer-approval{position:absolute;left:10px;right:10px;top:10px;z-index:3;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--paper);box-shadow:var(--sheet-shadow);display:flex;flex-direction:column;gap:10px}
 .side-computer-approval[hidden]{display:none}
 .side-computer-approval .side-computer-approval-row{display:flex;gap:6px;flex-wrap:wrap}
 .side-computer-approval button{flex:1;min-width:96px;height:32px;border-radius:8px;border:1px solid var(--line);background:var(--paper);color:var(--ink);cursor:pointer}
-.side-computer-approval button.primary{background:var(--accent,#4c8dff);border-color:var(--accent,#4c8dff);color:#fff}
+:is(.side-computer-status,.side-computer-approval) button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 .side-computer-approval button.ghost{flex:none;width:100%}
 .side-computer-live{flex:none;margin:0;padding:6px 10px;font:12px/1.3 var(--font);color:var(--muted);min-height:1.3em}
 `;
@@ -76,12 +76,12 @@ export const SIDE_COMPUTER_SCRIPT = String.raw`(() => {
   const view=$('[data-computer-view]'),canvas=$('[data-computer-canvas]'),cover=$('[data-computer-cover]'),marker=$('[data-computer-marker]');
   const strip=$('[data-computer-strip]'),appEl=$('[data-computer-app]'),activityEl=$('[data-computer-activity]'),controls=root.querySelectorAll('[data-computer-action]');
   const statusBox=$('[data-computer-status]'),live=$('[data-computer-live]'),approval=$('[data-computer-approval]');
-  const esc=(value)=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+  const esc=${escapeHtml};
   const ctx=canvas.getContext('2d');
   const projectId=document.body.dataset.projectId||'';
   const routePrefix=document.body.dataset.routePrefix||(projectId?'/projects/'+encodeURIComponent(projectId):'');
   const deciding=new Set();
-  let socket=null,ready=false,state=null,shown=false,panelOpen=false,retry=0,retryTimer=null,pending=null,drawing=false,lastMode='idle',lastWork=null,reviewTimer=null,reviewing=null,reviewMode=null,reviewVersion=null,reviewRow=null;
+  let socket=null,ready=false,state=null,shown=false,panelOpen=false,retry=0,retryTimer=null,pending=null,drawing=false,lastMode='idle',lastWork=null,reviewRead=0,reviewing=null,reviewMode=null,reviewVersion=null,reviewRow=null;
   const say=(text)=>{if(live)live.textContent=text||'';};
   const sayError=(error)=>{if(live)molisWorkRequest.show(live,error);};
   const sendRaw=(message)=>{if(socket&&socket.readyState===1&&ready)socket.send(JSON.stringify(message));};
@@ -122,7 +122,6 @@ export const SIDE_COMPUTER_SCRIPT = String.raw`(() => {
     if(!state.enabled){
       const qs=new URLSearchParams();
       if(projectId)qs.set('project',projectId);
-      if(document.body.dataset.nativeDesktop==='true'||new URLSearchParams(location.search).get('desktop')==='1')qs.set('desktop','1');
       const settingsHref='/settings/assistant'+(qs.size?'?'+qs.toString():'')+'#assistant-computer-title';
       statusHtml=box("workbench.side-panel-computer.assistants-use-computer-off",globalThis.t.text("workbench.side-panel-computer.needs-system-permissions-affects-whole-computer-so-off"))
         +'<p><a class="mw-btn mw-btn--secondary mw-btn--sm" href="'+esc(settingsHref)+'">'+esc(globalThis.t.text("workbench.side-panel-computer.open-assistant-settings"))+'</a></p>';
@@ -145,7 +144,9 @@ export const SIDE_COMPUTER_SCRIPT = String.raw`(() => {
     if(acting){
       appEl.textContent=state.target?('『'+state.target.name+'』'):(state.control?.activity?.app||'');
       const paused=mode==='paused'?globalThis.t.text("workbench.side-panel-computer.paused-why",{why:state.control?.paused_reason==='person-input'?globalThis.t.text("workbench.side-panel-computer.moved-mouse-keyboard"):globalThis.t.text("workbench.side-panel-computer.paused")}):mode==='taken-over'?globalThis.t.text("workbench.side-panel-computer.have-taken-over"):'';
-      activityEl.textContent=paused||state.control?.activity?.summary||globalThis.t.text("workbench.side-panel-computer.using-computer");
+      const repeats=state.control?.activity?.unchanged_repeats||0;
+      activityEl.toggleAttribute("data-repeating", !paused && repeats > 1);
+      activityEl.textContent=paused||(repeats>1?globalThis.t.text("workbench.side-panel-computer.unchanged-repeats",{count:repeats}):"")||state.control?.activity?.summary||globalThis.t.text("workbench.side-panel-computer.using-computer");
       placeMarker(mode==='assistant'?state.control?.activity?.point:null);
     }else marker.hidden=true;
     const show={pause:mode==='assistant',handback:mode==='paused'||mode==='taken-over',takeover:mode==='assistant'||mode==='paused',shelf:!!state.record_id,stop:acting};
@@ -155,22 +156,22 @@ export const SIDE_COMPUTER_SCRIPT = String.raw`(() => {
   const follow=()=>{
     const mode=state?.control?.mode||'idle',work=state?.control?.work_id||null;
     if((mode==='assistant')&&(lastMode!=='assistant'||work!==lastWork)&&!visible())document.dispatchEvent(new CustomEvent('molis:side-open',{detail:{tab:'computer'}}));
+    if(mode!==lastMode||work!==lastWork||!reviewRead)void readReviews();
     lastMode=mode;lastWork=work;
-    if(!reviewTimer&&(mode!=='idle'))void pollReviews();
   };
   const isAppField=(field)=>Boolean(field&&field.key==='app');
-  const pollReviews=async()=>{
-    clearTimeout(reviewTimer);reviewTimer=null;
+  const readReviews=async()=>{
+    const read=++reviewRead;
     let rows;
     try{
       // Only the round holding the computer, so another project's round never shows its card here.
       const holder=state?.control?.work_id;
       const result=await molisWorkRequest(routePrefix+'/api/agent/reviews?status=pending'+(holder?'&run_session_id='+encodeURIComponent(holder):''));
       rows=(result.reviews||[]).filter(row=>row.request?.document?.tool==='surface-act'&&(row.request.document.fields||[]).some(isAppField)&&(!row.receipt||row.receipt.status==='pending'));
-    }catch{/* a failed poll keeps the visible approval card until the next tick */}
-    if(rows)renderApproval(rows[0]||null);
-    if(reviewing||rows?.length||(state?.control?.mode&&state.control.mode!=='idle'))reviewTimer=setTimeout(pollReviews,1500);
+    }catch{/* Keep the visible card when a read fails. */}
+    if(read===reviewRead&&rows)renderApproval(rows[0]||null);
   };
+  document.addEventListener('molis-work:attention',()=>void readReviews());
   const renderApproval=(row)=>{
     reviewRow=row;
     const focused=approval.contains(document.activeElement)?document.activeElement:null;
@@ -183,23 +184,23 @@ export const SIDE_COMPUTER_SCRIPT = String.raw`(() => {
     const doc=row.request.document||{},fields=doc.fields||[],roundAllow=doc.round_allow;
     const canApprove=!held&&row.decisions.approve.available;
     const note=held?globalThis.t.text("workbench.side-panel-computer.while-have-paused-taken-over-step-will-not"):!row.decisions.approve.available?globalThis.say.text(row.decisions.approve.reason):'';
-    const choices=(canApprove?btn('approve',globalThis.t.text("workbench.side-panel-computer.allow-once"),'primary'):'')+(row.decisions.reject.available?btn('reject',globalThis.t.text("workbench.side-panel-computer.dont-allow"),''):'');
+    const choices=!canApprove?(row.decisions.reject.available?btn('reject',globalThis.t.text("workbench.side-panel-computer.dont-allow"),''):''):roundAllow?(btn('approve-permanent',globalThis.t.text("workbench.side-panel-computer.allow-permanent"),'primary')+btn('approve',globalThis.t.text("workbench.side-panel-computer.allow-once"),'')+(row.decisions.reject.available?btn('reject',globalThis.t.text("workbench.side-panel-computer.dont-allow"),'ghost'):'')):(btn('approve',globalThis.t.text("workbench.side-panel-computer.allow-once"),'primary')+(row.decisions.reject.available?btn('reject',globalThis.t.text("workbench.side-panel-computer.dont-allow"),''):''));
     approval.innerHTML='<h2 tabindex="-1">'+esc(globalThis.t.text("workbench.side-panel-computer.assistant-asks-confirm"))+'</h2><p>'+esc(doc.summary||'')+'</p><dl>'+fields.map(f=>'<dt>'+esc(f.label)+'</dt><dd>'+esc(f.value)+'</dd>').join('')+'</dl>'+(note?'<p>'+esc(note)+'</p>':'')
-      +'<div class="side-computer-approval-row">'+choices+'</div>'+(canApprove&&roundAllow?'<div class="side-computer-approval-row">'+btn('approve-round',globalThis.t.text("workbench.side-panel-computer.allow-acting-app-turn",{app:roundAllow.label}),'ghost')+'</div>':'');
+      +'<div class="side-computer-approval-row">'+choices+'</div>';
     approval.hidden=false;
     for(const b of approval.querySelectorAll('[data-computer-review]'))b.disabled=deciding.has(reviewing);
     if(same&&focused)(approval.querySelector('[data-computer-review="'+focused.dataset.computerReview+'"]')||approval.querySelector('h2')).focus({preventScroll:true});
     if(!visible())document.dispatchEvent(new CustomEvent('molis:side-open',{detail:{tab:'computer'}}));
   };
   const btn=(action,label,cls)=>'<button type="button" data-computer-review="'+action+'" class="'+(cls||'')+'">'+esc(label)+'</button>';
-  const decide=async(decision,remember)=>{
+  const decide=async(decision,opts)=>{
     const id=reviewing;if(!id||deciding.has(id))return;
     deciding.add(id);for(const b of approval.querySelectorAll('[data-computer-review]'))b.disabled=true;
-    const body={review_id:id,version:reviewVersion,decision};if(remember)body.remember=remember;
+    const body={review_id:id,version:reviewVersion,decision,...(opts||{})};
     try{
       await molisWorkRequest(routePrefix+'/api/agent/reviews/decide',{body,fallback:globalThis.t.text("workbench.side-panel-computer.answer-was-not-sent")});
       if(reviewing===id){approval.hidden=true;approval.innerHTML='';reviewing=null;reviewMode=null;reviewRow=null;}
-      void pollReviews();
+      void readReviews();
     }catch(error){
       sayError(error);
     }finally{
@@ -229,7 +230,8 @@ export const SIDE_COMPUTER_SCRIPT = String.raw`(() => {
         '',globalThis.t.text("workbench.side-panel-computer.steps-n",{n:record.steps.length}),...record.steps.slice(-40).map(step=>'- '+(step.app?('『'+step.app.name+'』'):'')+step.summary)].filter(Boolean);
       const startedAt=new Date(record.started_at);
       const startedText=Number.isNaN(startedAt.getTime())?String(record.started_at):(globalThis.format&&typeof globalThis.format.date==='function'?globalThis.format.date(startedAt.toISOString(),'datetime'):startedAt.toISOString().slice(0,16).replace('T',' '));
-      const title=(record.goal?record.goal.slice(0,40):globalThis.t.text("workbench.side-panel-computer.computer-operation"))+globalThis.t.text("common.punctuation.in-parens", { value: startedText });
+      // The goal is the person's words and goes in full into the text above; the title is a separate label they can rename on the Shelf.
+      const title=globalThis.t.text("workbench.side-panel-computer.computer-operation")+globalThis.t.text("common.punctuation.in-parens", { value: startedText });
       await env.request(env.routePrefix+'/api/computer/records/'+encodeURIComponent(id)+'/receive',{body:{title,text:lines.join('\n')},fallback:globalThis.t.text("workbench.side-panel-computer.could-not-add-shelf")});
       env.say(globalThis.t.text("workbench.side-panel-computer.added-shelf"));
     }catch(error){env.sayError(error,globalThis.t.text("workbench.side-panel-computer.could-not-add-shelf"));}
@@ -237,7 +239,7 @@ export const SIDE_COMPUTER_SCRIPT = String.raw`(() => {
   const putOnShelf=()=>putComputerRecordOnShelf({request:molisWorkRequest,routePrefix,say,sayError,readText,state});
   root.addEventListener('click',event=>{
     const review=event.target.closest('[data-computer-review]');
-    if(review){if(review.dataset.computerReview==='approve')void decide('approve');else if(review.dataset.computerReview==='approve-round')void decide('approve','app-this-round');else void decide('reject');return;}
+    if(review){if(review.dataset.computerReview==='approve')void decide('approve',{lifespan:'once'});else if(review.dataset.computerReview==='approve-permanent')void decide('approve',{remember:'permanent'});else void decide('reject');return;}
     const act=event.target.closest('[data-computer-action]');if(act){void control(act.dataset.computerAction);return;}
     const grant=event.target.closest('[data-computer-grant]');
     if(grant){void molisWorkRequest(routePrefix+'/api/computer/permissions',{body:{kind:grant.dataset.computerGrant}}).then(()=>say(globalThis.t.text("workbench.side-panel-computer.opened-system-settings-grant-there-come-back-here"))).catch(sayError);return;}

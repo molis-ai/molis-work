@@ -5,7 +5,8 @@ import {mkdtempSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {PersonalSync,type SyncRegistration} from "@molis-ai/molis-work-module-sync-replication";
-import {createSqliteReplica,initializeReplica,replicaSchemaSql,queueReplicaChange,ensureStorageSpace,personalStorageSpace} from "@molis-ai/molis-work-storage";
+import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
+import { createSqliteReplica, initializeReplica, replicaSchemaSql, queueReplicaChange } from "@molis-ai/molis-work-sync-journal";
 import {ActionError} from "@molis-ai/molis-work-plugin-sdk";
 import type {SyncEvent,SyncMutation} from "@molis-ai/molis-work-contracts/platform/sync-transport";
 
@@ -13,9 +14,8 @@ export function createSyncItemFixture(t:TestContext,withMutation?:SyncRegistrati
  const home=mkdtempSync(join(tmpdir(),'molis-item-isolation-'));t.after(()=>rmSync(home,{recursive:true,force:true}));
  const space=personalStorageSpace('https://auth.example.test','work','alice');ensureStorageSpace(home,space);
  const db=new DatabaseSync(':memory:');t.after(()=>db.close());db.exec(replicaSchemaSql());initializeReplica(db);db.exec('CREATE TABLE items(key TEXT PRIMARY KEY,value TEXT)');
- const selection={plugin_id:'36c0caec-8f06-4e7a-b6a8-e3842d06334e',publisher_id:'example',publisher_signature:'test',collection_id:'notes',schema_version:1},events:SyncEvent[]=[];
+ const selection={plugin_uuid:'36c0caec-8f06-4e7a-b6a8-e3842d06334e',collection_id:'notes'},events:SyncEvent[]=[];
  let badRead=false,badDecode=true,unavailable=false,unavailableEncode=false,syntax=false;
- let onPost:(members:SyncMutation[])=>Response|undefined=()=>undefined;
  const replica=createSqliteReplica(db,{authorize(){},read(key){if(key==='broken'&&syntax)throw new SyntaxError('PRIVATE_DIAGNOSTIC_SENTINEL');if(key==='broken'&&unavailable)throw new ActionError('actions.plugin_unavailable','这项资产正在本机处理');if(key==='broken'&&badRead)throw new ActionError('actions.input_invalid','这项源内容损坏');return db.prepare('SELECT value FROM items WHERE key=?').get(key)?.value??null;},apply(key,value){if(key==='broken'&&syntax)throw new SyntaxError('PRIVATE_DIAGNOSTIC_SENTINEL');db.prepare('INSERT OR REPLACE INTO items VALUES (?,?)').run(key,value as string);},...(ownedLocally?{ownedLocally}:{})});
   const prepared:{key:string;retry:boolean}[]=[];
  const make=()=>new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',authority:{signal:new AbortController().signal,assertCurrent(){},async accessToken(){return 'test';}},registrations:[{selection,title:'Notes',withMutation,async refresh(){},async prepare(event,options){prepared.push({key:event.key,retry:options?.retry===true});},withReplica:run=>run(replica),content:{encode(key,value){if(key==='broken'&&unavailableEncode)throw new ActionError('actions.plugin_unavailable','这项资产正文暂不可读');return {value,blobs:[]};},async decode(key,value){if(key==='broken'&&syntax)throw new SyntaxError('PRIVATE_DIAGNOSTIC_SENTINEL');if(key==='broken'&&unavailable)throw new ActionError('actions.plugin_unavailable','这项资产正在本机处理');if(key==='broken'&&badDecode)throw new ActionError('actions.input_invalid','未知内容格式');return value;}}}],fetch:async(input,init)=>{
@@ -27,14 +27,11 @@ export function createSyncItemFixture(t:TestContext,withMutation?:SyncRegistrati
    // One change is sent alone; two or more go together as {changes:[…]} and are answered with a receipt each, in order.
    const payload=JSON.parse(String(init.body)) as {mutation?:SyncMutation;changes?:{mutation:SyncMutation}[]};
    const take=(mutation:SyncMutation)=>{if(!events.some(e=>e.operationId===mutation.operationId))events.push({...mutation,revision:events.length+1});return {accepted:true,revision:events.find(e=>e.operationId===mutation.operationId)!.revision};};
-   const mutations=payload.changes?.map(change=>change.mutation)??[payload.mutation!];
-   const result=onPost(mutations);
-   if(result)return result;
-   return Response.json(payload.changes?{receipts:mutations.map(take)}:take(mutations[0]!));
+   return Response.json(payload.changes?{receipts:payload.changes.map(change=>take(change.mutation))}:take(payload.mutation!));
   }
   return Response.json({events:events.filter(e=>e.revision>Number(url.searchParams.get('after'))),more:false});
  }});
  let client=make();t.after(()=>client.close());
  const edit=(key:string,value:string)=>{db.prepare('INSERT OR REPLACE INTO items VALUES (?,?)').run(key,value);queueReplicaChange(db,key);};
- return {db,replica,events,selection,edit,prepared,onPost(handler:typeof onPost){onPost=handler;},get client(){return client;},restart(){client.close();client=make();},setBadRead(value:boolean){badRead=value;},setUnavailable(value:boolean){unavailable=value;},setUnavailableEncode(value:boolean){unavailableEncode=value;},setSyntax(value:boolean){syntax=value;},repair(){badDecode=false;badRead=false;}};
+ return {db,replica,events,selection,edit,prepared,get client(){return client;},restart(){client.close();client=make();},setBadRead(value:boolean){badRead=value;},setUnavailable(value:boolean){unavailable=value;},setUnavailableEncode(value:boolean){unavailableEncode=value;},setSyntax(value:boolean){syntax=value;},repair(){badDecode=false;badRead=false;}};
 }

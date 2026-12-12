@@ -1,6 +1,4 @@
-import { spaceAccessSettings } from "./space-access-settings.js";
 import { reviewSourceSummary } from "./agent-review-http.js";
-import { ASSISTANT_PERSONAL_OWNER } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { say, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";
@@ -29,8 +27,7 @@ export async function handleAuthorizationManagementHttp(context: WebRequestConte
   const { request, response, url, serverOptions, localHost: host } = context;
   const history = url.pathname === "/api/settings/authorizations/reviews";
   const rules = url.pathname === "/api/settings/authorizations/project-rules";
-  const space = url.pathname === "/api/settings/authorizations/space";
-  if (!space && !rules && !history && url.pathname !== "/api/settings/authorizations") return false;
+  if (!rules && !history && url.pathname !== "/api/settings/authorizations") return false;
   const home = serverOptions.homeDirectory, assistant = host.assistantStore;
   const control = authorizationSettingsControl(request, response, host, serverOptions.assertAccountCurrent);
   try {
@@ -39,7 +36,6 @@ export async function handleAuthorizationManagementHttp(context: WebRequestConte
       throw new ActionError("actions.forbidden", "只有本机授权管理入口能读取这些记录");
     }
     if (!home) throw new ActionError("actions.service_unavailable", "授权管理暂时不可用");
-    if (space) { await spaceAccessSettings(context, home, control.assertCurrent); return true; }
     const list = await context.composition.withCatalog({ homeDirectory: home }, catalog => catalog.listPartitions());
     const projects = new Map(list.map(project => [project.project_id, molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path })]));
     const projectId = url.searchParams.get("project") || null;
@@ -69,11 +65,12 @@ export async function handleAuthorizationManagementHttp(context: WebRequestConte
       if (request.method !== "GET") { sendLocalWebJson(response, 405, { error: "不支持此方法" }); return true; }
       await context.agentReady();
       const queue = context.agentHost.reviews;
-      const scopes = url.searchParams.has("project") ? [projectId ?? ASSISTANT_PERSONAL_OWNER] : [ASSISTANT_PERSONAL_OWNER, ...projects.keys()];
+      // An empty filter selects the person layer. Both review owners store their rows by partition.
+      const targetProjects = projectId ? [projects.get(projectId)!] : url.searchParams.has("project") ? [] : [...projects.values()];
+      const scopes = targetProjects.map(project => project.project_id);
       await Promise.all(scopes.map(scope => queue.refresh(scope).catch(() => undefined)));
       const seenReviews = new Set<string>();
       const candidates = scopes.flatMap(scope => queue.list(scope)).filter(review => !seenReviews.has(review.review_id) && Boolean(seenReviews.add(review.review_id)));
-      const targetProjects = url.searchParams.has("project") ? (projectId ? [projects.get(projectId)!] : []) : [...projects.values()];
       let platformTotal = 0;
       const platformRows: ReturnType<typeof reviewSourceSummary>[] = [];
       for (const project of targetProjects) {

@@ -4,6 +4,7 @@
 // the durations the last runs on this checkout recorded.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { readTestRetryPolicy } from "./security-invariant-records.mjs";
 import { nextRunnableTest, readWeights } from "./shard.mjs";
 import { createTestReader } from "../ci-linux-probe/select.mjs";
 import { runOnce, statusOf, stopRunning } from "../ci-linux-probe/run.mjs";
@@ -14,12 +15,7 @@ export const durationsFile = (root) => path.join(root, "node_modules", ".cache",
 // What a file without a recorded duration is expected to take: browser files are the long ones.
 const GUESS_SECONDS = { browser: 60, other: 10 };
 
-const FILE_TIMEOUT_SECONDS = new Map([
-  // These scenarios report their own 95 s timeout but can keep their process alive. Leave time for startup and teardown before retrying.
-  ["tests/automation-recommendations-assistant.e2e.test.ts", 180],
-  ["tests/automation-recommendations-studio.e2e.test.ts", 180],
-  ["tests/automation-recommendations.e2e.test.ts", 180],
-]);
+const FILE_TIMEOUT_SECONDS = new Map();
 
 export function readDurations(file) {
   try {
@@ -82,10 +78,11 @@ const seconds = (value) => `${value.toFixed(1)}s`;
 const minutes = (milliseconds) => `${(milliseconds / 60_000).toFixed(1)} min`;
 
 /** The whole parallel run with the terminal: progress, failing output, summary. Resolves to the exit code. */
-export async function runParallel(root, targets, { jobs, browserJobs, timeoutSeconds, testArgs, verbose, retries = 0, bail = false, inOrder = false }) {
+export async function runParallel(root, targets, { jobs, browserJobs, timeoutSeconds, testArgs, verbose, retries = 0, bail = false, inOrder = false, failOnAllSkipped = false }) {
   const started = Date.now();
   // The files as the caller named them (relative to where it stands, or absolute), from the root the files run in.
   const files = targets.map((target) => path.relative(root, path.resolve(target)).split(path.sep).join("/"));
+  const retriesFor = readTestRetryPolicy(root, retries);
   const store = durationsFile(root);
   const durations = readDurations(store);
   const reader = createTestReader(root);
@@ -110,13 +107,17 @@ export async function runParallel(root, targets, { jobs, browserJobs, timeoutSec
   try {
     const timeoutFor = (entry) => Math.min(timeoutSeconds, FILE_TIMEOUT_SECONDS.get(entry.file) ?? timeoutSeconds);
     const attempt = (entry) => runOnce(root, entry.file, timeoutFor(entry) * 1000, { environment: process.env, testArgs });
-    const ok = (result) => ["pass", "skipped"].includes(statusOf(result).status);
+    const ok = (result) => {
+      const { status } = statusOf(result);
+      return status === "pass" || (!failOnAllSkipped && status === "skipped");
+    };
     const report = (entry, result) => `${result.output.trimEnd()}\n${result.timedOut ? `(killed after ${timeoutFor(entry)} s)\n` : ""}`;
     const failure = (entry, result, round) => `[attempt ${round} failed] ${statusOf(result).status.toUpperCase().padEnd(4)}  ${entry.file}  ${seconds(result.seconds)}\n${report(entry, result)}\n`;
     // A retry keeps its file's worker and browser slot. Other files keep running without a retry phase after the shard.
     const runFile = async (entry) => {
       let result = await attempt(entry);
-      for (let round = 1; round <= retries && !culprit && !ok(result); round++) {
+      const allowedRetries = retriesFor(entry.file);
+      for (let round = 1; round <= allowedRetries && !culprit && !ok(result) && statusOf(result).status !== "skipped"; round++) {
         const attemptResult = await attempt(entry);
         // A retry in which every case skipped cannot clear the preceding failure.
         const again = statusOf(attemptResult).status === "skipped"
@@ -139,9 +140,12 @@ export async function runParallel(root, targets, { jobs, browserJobs, timeoutSec
         if (status === "pass" && !result.flaky) durations[entry.file] = result.seconds;
         const tests = counts ? `${counts.pass}/${counts.tests} tests` : "no summary";
         console.log(`[${finished}/${files.length}] ${status === "pass" ? "ok  " : status.toUpperCase().padEnd(4)}  ${entry.file}  ${seconds(result.seconds)}  ${tests}`);
-        if (status === "skipped") skipped++;
+        if (status === "skipped" && !failOnAllSkipped) skipped++;
         else if (ok(result)) { passed += 1; if (result.flaky) flaky.push(entry.file); }
-        else failed.push({ entry, status, result });
+        else {
+          if (status === "skipped") skipped++;
+          failed.push({ entry, status, result });
+        }
         if (!ok(result) || verbose) console.log(report(entry, result));
         if (bail && !ok(result) && !culprit) { culprit = entry; stopRunning(); }
       },

@@ -69,7 +69,7 @@ export function openMove(page: PagesPage, trigger: HTMLElement, id: string, focu
     moveMenu.append(item);
   };
   addItem("", uiText.text("pages.folder.unfiled"));
-  page.folders.forEach((folder) => addItem(folder.id, folder.title));
+  page.folders.forEach((folder) => addItem(folder.id, folder.title || uiText.text("pages.folder.untitled")));
   page.els("[data-pages-move]").forEach((node) => {
     node.setAttribute("aria-expanded", node === trigger ? "true" : "false");
   });
@@ -114,14 +114,15 @@ export function fillGoalSelect(page: PagesPage) {
 
 interface GoalsAnswer { readonly goals?: readonly { readonly goal?: { readonly goal_id?: string; readonly title?: string }; readonly goal_id?: string; readonly title?: string }[] }
 
-export async function loadGoals(page: PagesPage) {
+export async function loadGoals(page: PagesPage, onLoaded?: () => void) {
   if (!hasGoalSurface(page)) {
     page.goals = [];
     fillGoalSelect(page);
+    onLoaded?.();
     return;
   }
   try {
-    const payload = await page.host.invokeAction<GoalsAnswer>({ capability_id: "goals.collection.read", version: 1 }, {});
+    const payload = await page.host.invokeAction<GoalsAnswer>({ capability_id: "goals.collection.read" }, {});
     page.goals = (payload.goals || []).map((item) => ({
       id: item.goal?.goal_id || item.goal_id || "",
       title: item.goal?.title || item.title || "",
@@ -130,4 +131,5 @@ export async function loadGoals(page: PagesPage) {
     page.goals = [];
   }
   fillGoalSelect(page);
+  onLoaded?.();
 }

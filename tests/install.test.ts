@@ -1,12 +1,13 @@
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { memoryActions, MEMORY_PERMISSIONS } from "@molis-ai/molis-work-contracts/services/memory";
-import { homeSqlitePath, MEMORY_LEDGER_STORE, openMemoryLedger } from "@molis-ai/molis-work-storage";
+import { homeSqlitePath } from "@molis-ai/molis-work-storage";
+import { MEMORY_LEDGER_STORE, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { createServer } from "node:net";
 import { once } from "node:events";
+import { createServer } from "node:net";
 import { promisify } from "node:util";
-import { chmod, copyFile, lstat, mkdtemp, mkdir, readFile, readdir, readlink, realpath, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, copyFile, link, lstat, mkdtemp, mkdir, readFile, readdir, readlink, realpath, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -210,7 +211,7 @@ test("IMETA-01 home install is scoped, idempotent, and produces the complete cur
     assert.deepEqual(first.next_steps.web_command, [first.launchers.web, "--home", home]);
     assert.equal((await lstat(join(first.release_directory, "node_modules"))).isSymbolicLink(), false);
     assert.deepEqual(first.removed_paths, [join(home, "config", "postinstall-project-selections")]);
-    await assert.rejects(stat(join(home, "config", "postinstall-project-selections")));
+    await assert.rejects(stat(join(home, "config", "postinstall-project-selections")), { code: "ENOENT" });
     assert.equal(await readFile(projectFile, "utf8"), "do-not-touch");
     assert.equal(await readFile(runtimeConfig, "utf8"), "{\"runtime\":\"unchanged\"}");
     assert.equal(await readFile(join(home, "notes.txt"), "utf8"), "user-owned");
@@ -229,9 +230,9 @@ test("IMETA-01 home install is scoped, idempotent, and produces the complete cur
     assert.equal(installation.version, release.version);
     assert.equal(installation.release_path, "releases/molis-work-1.0.0");
     assert.ok(Number.isFinite(Date.parse(installation.updated_at))); assert.ok(Number.isFinite(Date.parse(release.created_at)));
-    await assert.rejects(stat(join(home, "bin", "goalboard")));
-    await assert.rejects(stat(join(home, "bin", "goalboard-mcp")));
-    await assert.rejects(stat(join(home, "bin", "goalboard-web")));
+    await assert.rejects(stat(join(home, "bin", "goalboard")), { code: "ENOENT" });
+    await assert.rejects(stat(join(home, "bin", "goalboard-mcp")), { code: "ENOENT" });
+    await assert.rejects(stat(join(home, "bin", "goalboard-web")), { code: "ENOENT" });
 
     const second = await installMolisWorkHome({ homeDirectory: home, sourceDirectory: source });
     assert.equal(second.status, "unchanged");
@@ -270,6 +271,71 @@ test("new Home installation records reviewed prefs, and an interrupted install p
           project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
         assert.equal((await actions.invoke(memoryActions.prefs, { scope: "personal" })).prefs.auto, false);
       } finally { await host.close(); }
+    }
+  });
+});
+
+test("SMK-01 desktop first launch initializes memory once with a lock and optional activation socket", async () => {
+  await withTemporaryDirectory(async directory => {
+    const source = await fixtureSource(directory, "1.0.0");
+    for (const useSocket of [false, true]) {
+      if (useSocket && process.platform === "win32") continue;
+      const home = join(directory, useSocket ? "sock" : "lock");
+      const run = join(home, "run");
+      await mkdir(run, { recursive: true });
+      await writeFile(join(run, "desktop.lock"), "");
+      const server = useSocket ? createServer() : undefined;
+      try {
+        if (server) {
+          server.listen(join(run, "desktop.sock"));
+          await once(server, "listening");
+        }
+        const memoryPath = homeSqlitePath(home, MEMORY_LEDGER_STORE);
+        const install = () => installMolisWorkHome({ homeDirectory: home, sourceDirectory: source });
+        assert.ok((await install()).written_paths.includes(memoryPath));
+        const ledger = openMemoryLedger({ homeDirectory: home });
+        try {
+          for (const layer of ["personal", "project-default"] as const) {
+            assert.equal(ledger.prefs(LOCAL_PERSON_ACTOR_ID, layer)?.auto, false);
+          }
+        } finally { ledger.close(); }
+        assert.ok(!(await install()).written_paths.includes(memoryPath));
+        const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+        try { await ensureSystemAgentService(host, home).ready; }
+        finally { await host.close(); }
+      } finally {
+        if (server?.listening) await new Promise<void>(resolve => server.close(() => resolve()));
+      }
+    }
+  });
+});
+
+test("SMK-01 desktop startup metadata must not mask other files or a damaged Home", async () => {
+  await withTemporaryDirectory(async directory => {
+    const source = await fixtureSource(directory, "1.0.0");
+    const target = join(directory, "target");
+    await writeFile(target, "");
+    for (const mode of ["empty", "extra", "business", "nonempty", "symlink", "hardlink", "linked-run", "fake-socket"]) {
+      const home = join(directory, mode);
+      const run = join(home, "run");
+      await mkdir(run, { recursive: true });
+      const lock = join(run, "desktop.lock");
+      if (mode === "symlink") await symlink(target, lock);
+      else if (mode === "hardlink") await link(target, lock);
+      else if (mode !== "empty") await writeFile(lock, mode === "nonempty" ? "unexpected" : "");
+      if (mode === "linked-run") {
+        const outside = join(directory, "outside");
+        await rename(run, outside);
+        await symlink(outside, run, "dir");
+      }
+      if (mode === "extra") await writeFile(join(run, "endpoint.json"), "{}");
+      if (mode === "business") await writeFile(join(home, "work.db"), "preserve");
+      if (mode === "fake-socket") await writeFile(join(run, "desktop.sock"), "");
+      const memoryPath = homeSqlitePath(home, MEMORY_LEDGER_STORE);
+      const installed = await installMolisWorkHome({ homeDirectory: home, sourceDirectory: source });
+      assert.ok(!installed.written_paths.includes(memoryPath), mode);
+      await assert.rejects(stat(memoryPath), { code: "ENOENT" });
+      await assert.rejects(stat(join(home, "memory-forgetting.json")), { code: "ENOENT" });
     }
   });
 });
@@ -435,7 +501,7 @@ test("IMETA-02 IMETA-03 product-version upgrade and rollback preserve the existi
     const current = JSON.parse(await readFile(join(home, "config", "installation.json"), "utf8")) as { version: string };
     assert.equal(current.version, "1.0.0");
     assert.equal(await readFile(database, "utf8"), "existing-project-data");
-    await assert.rejects(stat(join(home, "releases", "molis-work-2.0.0")));
+    await assert.rejects(stat(join(home, "releases", "molis-work-2.0.0")), { code: "ENOENT" });
 
     const upgraded = await installMolisWorkHome({ homeDirectory: home, sourceDirectory: sourceTwo });
     assert.equal(upgraded.status, "upgraded");
@@ -464,6 +530,12 @@ test("IMETA-03 repair replaces a broken current release without changing its cur
       (JSON.parse(await readFile(join(home, "config", "installation.json"), "utf8")) as { version: string }).version,
       "1.0.0",
     );
+    const missing = join(repaired.release_directory, "node_modules", "fixture-dependency", "index.js");
+    await rm(missing);
+    await chmod(repaired.launchers.cli, 0o644);
+    assert.equal((await installMolisWorkHome({ homeDirectory: home, sourceDirectory: source })).status, "repaired");
+    assert.ok((await stat(missing)).isFile());
+    if (process.platform !== "win32") assert.ok((await stat(repaired.launchers.cli)).mode & 0o100);
     await rm(join(repaired.release_directory, "node_modules"), { recursive: true });
     await symlink(join(source, "node_modules"), join(repaired.release_directory, "node_modules"), "dir");
     assert.equal((await installMolisWorkHome({ homeDirectory: home, sourceDirectory: source })).status, "repaired");
@@ -522,7 +594,7 @@ test("IMETA-02 rejects same-number linked metadata, wrong schemas and incomplete
     const bare = join(directory, "unsupported-home"); await mkdir(join(bare, "config"), { recursive: true });
     await writeFile(join(bare, "config", "installation.json"), JSON.stringify({ ...installation, schema_version: 4 }));
     const entries = await readdir(bare);
-    await assert.rejects(installMolisWorkHome({ homeDirectory: bare, sourceDirectory: source }));
+    await assert.rejects(installMolisWorkHome({ homeDirectory: bare, sourceDirectory: source }), { code: "installer.home.unknown_file" });
     assert.deepEqual(await readdir(bare), entries, "unsupported metadata does not initialize Home directories");
     await assert.rejects(stat(homeSqlitePath(bare, MEMORY_LEDGER_STORE)), { code: "ENOENT" });
   });
@@ -621,7 +693,7 @@ test("home install flattens transitive workspace dependencies without copying pa
       homeDirectory: join(directory, "home", ".molis-work"),
       sourceDirectory: source,
     });
-    await assert.rejects(stat(join(installed.release_directory, "node_modules", "fixture-dependency", "node_modules")));
+    await assert.rejects(stat(join(installed.release_directory, "node_modules", "fixture-dependency", "node_modules")), { code: "ENOENT" });
     assert.ok((await stat(join(installed.release_directory, "node_modules", "fixture-transitive", "index.js"))).isFile());
     const output = await execFileAsync(process.execPath, [installed.launchers.cli], { cwd: directory });
     assert.equal(output.stdout.trim(), "cli:embedded-transitive");
@@ -904,8 +976,8 @@ test("home install copies declared workspace assets and native files, not exclud
     assert.equal(await readFile(join(installedDesktop, "methods", "industry-developer-tools.md"), "utf8"), "# shipped method\n");
     assert.equal(await readFile(join(installedNative, "build", "Release", "addon.node"), "utf8"), "native-binary");
     assert.equal(await readFile(join(installedNative, "lib", "index.js"), "utf8"), "export const nativeMarker = 'native';\n");
-    await assert.rejects(stat(join(installedDesktop, "src-tauri", "target", "cache.sentinel")));
-    await assert.rejects(stat(join(installedDesktop, "resources", "molis-work-runtime", "old-payload.sentinel")));
+    await assert.rejects(stat(join(installedDesktop, "src-tauri", "target", "cache.sentinel")), { code: "ENOENT" });
+    await assert.rejects(stat(join(installedDesktop, "resources", "molis-work-runtime", "old-payload.sentinel")), { code: "ENOENT" });
     const output = await execFileAsync(process.execPath, [first.launchers.cli], { cwd: directory });
     assert.equal(output.stdout.trim(), "cli:embedded:workspace-dist:native");
 
@@ -970,7 +1042,7 @@ test("F-host-subsystems-w2-01 build fingerprint covers local collaboration, bund
     const trackedFiles = [
       join(source, "modules", "local-collab", "package.json"),
       join(source, "modules", "local-collab", "public", "client.js"),
-      join(source, "packages", "system-skills", "demo", "pack-content.json"),
+      join(source, "plugins", "content", "system-demo", "pack-content.json"),
       join(source, "plugins", "content", "demo", "pack-content.json"),
       join(source, "apps", "workbench", "resources", "languages.json"),
       join(source, "apps", "local-host", "prompts", "base.md"),
@@ -981,7 +1053,7 @@ test("F-host-subsystems-w2-01 build fingerprint covers local collaboration, bund
     ];
     for (const dir of [
       join(source, "modules", "local-collab", "public"),
-      join(source, "packages", "system-skills", "demo"),
+      join(source, "plugins", "content", "system-demo"),
       join(source, "plugins", "content", "demo"),
       join(source, "apps", "workbench", "resources"),
       join(source, "apps", "local-host", "prompts"),
@@ -1046,44 +1118,5 @@ test("F-host-subsystems-w2-02 rolling back launcher mutations preserves 0o755 ex
     }
     const output = await execFileAsync(installed.launchers.cli, [], { cwd: directory });
     assert.equal(output.stdout.trim(), "cli:embedded");
-  });
-});
-
-test("SMK-01 desktop lock and live activation socket precede the first install without hiding Home damage", async () => {
-  await withTemporaryDirectory(async directory => {
-    const source = await fixtureSource(directory, "1.0.0");
-    for (const mode of ["lock", "socket", "other", "business", "nonempty", "symlink", "fake-socket"]) {
-      const home = join(directory, mode);
-      const run = join(home, "run");
-      await mkdir(run, {recursive:true});
-      const lock = join(run, "desktop.lock");
-      if (mode === "symlink") {
-        await writeFile(join(directory, "target"), "");
-        await symlink(join(directory, "target"), lock);
-      } else await writeFile(lock, mode === "nonempty" ? "unexpected" : "");
-      if (mode === "other") await writeFile(join(run, "endpoint.json"), "{}");
-      if (mode === "business") await writeFile(join(home, "work.db"), "preserve");
-      if (mode === "fake-socket") await writeFile(join(run, "desktop.sock"), "");
-      const server = mode === "socket" ? createServer() : undefined;
-      if (server) {
-        server.listen(join(run, "desktop.sock"));
-        await once(server, "listening");
-      }
-      try {
-        const memoryPath = homeSqlitePath(home, MEMORY_LEDGER_STORE);
-        const installed = await installMolisWorkHome({homeDirectory:home, sourceDirectory:source});
-        if (mode === "lock" || mode === "socket") {
-          assert.ok(installed.written_paths.includes(memoryPath));
-          const ledger = openMemoryLedger({homeDirectory:home});
-          try { for (const layer of ["personal", "project-default"] as const) assert.ok(ledger.prefs(LOCAL_PERSON_ACTOR_ID, layer)); }
-          finally { ledger.close(); }
-          const repeated = await installMolisWorkHome({homeDirectory:home, sourceDirectory:source});
-          assert.ok(!repeated.written_paths.includes(memoryPath));
-        } else {
-          assert.ok(!installed.written_paths.includes(memoryPath), mode);
-          await assert.rejects(stat(memoryPath), {code:"ENOENT"});
-        }
-      } finally { if (server) await new Promise<void>(resolve => server.close(() => resolve())); }
-    }
   });
 });

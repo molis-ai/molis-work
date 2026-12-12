@@ -1,17 +1,14 @@
+import { ignoredPath, linkedFileType } from "../import-file-type.js";
 import { SKIP_REASON, UPLOAD_LIMITS } from "./wire.js";
 
 /** One file of an uploaded folder, as the preview route takes it: its data, or the reason it is left out. */
 export interface UploadedFile { path: string; data?: string; reason?: string }
 
-const TEXT = /\.(md|markdown|txt)$/i;
-const ATTACHMENT = /\.(png|jpe?g|gif|webp|avif|svg|pdf|mp3|wav|mp4|webm)$/i;
-const CACHE_DIRECTORIES = ["node_modules", "__pycache__", "cache"];
-
 function skipReason(path: string, size: number, total: number): string {
-  const text = TEXT.test(path);
-  if (path.split("/").some((part) => part.startsWith(".") || CACHE_DIRECTORIES.includes(part))) return SKIP_REASON.hidden;
-  if (!text && !ATTACHMENT.test(path)) return SKIP_REASON.unsupported;
-  if (size > (text ? UPLOAD_LIMITS.textBytes : UPLOAD_LIMITS.attachmentBytes) || total + size > UPLOAD_LIMITS.batchBytes) return SKIP_REASON.tooLarge;
+  const type = linkedFileType(path);
+  if (ignoredPath(path)) return SKIP_REASON.hidden;
+  if (!type) return SKIP_REASON.unsupported;
+  if (size > (type.text ? UPLOAD_LIMITS.textBytes : UPLOAD_LIMITS.attachmentBytes) || total + size > UPLOAD_LIMITS.batchBytes) return SKIP_REASON.tooLarge;
   return "";
 }
 

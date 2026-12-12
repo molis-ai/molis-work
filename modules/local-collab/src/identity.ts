@@ -48,14 +48,14 @@ export class Identity {
     return session.member_id ? this.db.prepare("SELECT id,display_name FROM mw_members WHERE id=?").get(session.member_id) as Member ?? null : null;
   }
   createMember(name: string): Member {
-    const member = { id: randomUUID(), display_name: textInput(name, "名字", 40) };
+    const member = { id: randomUUID(), display_name: textInput(name, "名字") };
     this.db.prepare("INSERT INTO mw_members VALUES (?,?)").run(member.id, member.display_name);
     return member;
   }
   name(session: Session, value: unknown): { member: Member } {
     this.active(session);
     return transaction(this.db, () => {
-      const name = textInput(value, "名字", 40), member = this.member(session) ?? this.createMember(name);
+      const name = textInput(value, "名字"), member = this.member(session) ?? this.createMember(name);
       this.db.prepare("UPDATE mw_members SET display_name=? WHERE id=?").run(name, member.id);
       this.db.prepare("UPDATE mw_sessions SET member_id=? WHERE id=?").run(member.id, session.id);
       return { member: { ...member, display_name: name } };
@@ -126,7 +126,7 @@ export class Identity {
     secure: boolean,
     onRevoked?: (sessionId: string) => void,
   ): Session {
-    const code = textInput(input.code, "代码", 80), label = textInput(input.device_label, "设备名称", 60), name = textInput(input.display_name, "名字", 40);
+    const code = textInput(input.code, "代码", 80), label = textInput(input.device_label, "设备名称"), name = textInput(input.display_name, "名字");
     let revokedSessionId: string | null = null;
     const next = transaction(this.db, () => {
       const invitation = this.db.prepare("SELECT * FROM mw_codes WHERE hash=? AND consumed=0 AND expires_at>?").get(hash(code), this.now()) as {kind:string; member_id:string; project_id:string|null; role:Role; creator_session:string|null} | undefined;

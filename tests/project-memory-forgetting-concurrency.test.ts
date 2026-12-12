@@ -4,8 +4,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { purgeProjectMemories, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
-import { openMemoryLedger } from "@molis-ai/molis-work-storage";
+import { purgeProjectMemories, type MemoryCaller, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { memoryServiceHome, observeMemoryBackend } from "./fixtures/memory-service-home.js";
 
 const caller = (operation_id: string): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui", person: true,
@@ -25,7 +24,7 @@ test(`project deletion refuses an actual ${change} mutation during its last asyn
     return current;
   } }));
   const operation = caller(`delete-race-${change}`), pending = purgeProjectMemories({ backend, ledger: f.ledger(), caller: operation }, "project-a");
-  const rejected = assert.rejects(pending);
+  const rejected = assert.rejects(pending, { code: "agent.memory_read_changed" });
   await reached;
   if (change === "formal") await f.raw(caller("later-edit")).update({ scope: "project", owner: "project-a", memory_id: saved.memory_id,
     expected_version: saved.version, operation_id: "later-edit", change: { text: "新版不能被旧预览删除" } });
@@ -93,7 +92,7 @@ test("a new candidate committed after SDK cleanup cannot be erased by the old re
   release();
   assert.equal(await outcome, "pending", "an old fixed selection cannot certify cleanup of a new identity");
   assert.equal(f.ledger().candidates(LOCAL_PERSON_ACTOR_ID).some(one => one.candidate_id === later.candidate_id), true);
-  await assert.rejects(purgeProjectMemories({ backend: f.raw(), ledger: f.ledger(), caller: original }, "project-a"));
+  await assert.rejects(purgeProjectMemories({ backend: f.raw(), ledger: f.ledger(), caller: original }, "project-a"), { code: "memory.conflict" });
   assert.equal((await f.raw().candidates.list("project", "project-a")).some(one => one.candidate_id === later.candidate_id), true);
 });
 
@@ -109,13 +108,13 @@ test("a later scope's Storage acceptance failure keeps prior decisions but start
   const original = caller("accept-all-before-cleanup");
   let cleanupCalls = 0, ledgerCleanupCalls = 0, accepts = 0;
   const forget = f.ledger().forget;
-  t.mock.method(f.ledger(), "forget", id => { ledgerCleanupCalls++; return forget(id); });
+  t.mock.method(f.ledger(), "forget", (...args: Parameters<typeof forget>) => { ledgerCleanupCalls++; return forget(...args); });
   const backend = observeMemoryBackend(f.raw(), bound => ({ ...bound,
     clearScope: async input => { cleanupCalls++; return bound.clearScope(input); },
     remove: async input => { if (input.operation_id.includes(":candidate:")) cleanupCalls++; return bound.remove(input); },
   }));
   const rename = fs.renameSync;
-  const fault = t.mock.method(fs, "renameSync", (source, target) => {
+  const fault = t.mock.method(fs, "renameSync", (source: fs.PathLike, target: fs.PathLike) => {
     if (String(target) === join(f.home, "memory-forgetting.json") && ++accepts === 2)
       throw Object.assign(new Error("second scope's independent acceptance interrupted"), { code: "EIO" });
     return rename(source, target);

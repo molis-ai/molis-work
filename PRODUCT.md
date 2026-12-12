@@ -2,10 +2,6 @@
 
 <!-- impeccable:product-schema 1 -->
 
-> **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](AGENTS.md)、[决定 70](specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](specs/slimming-and-unified-permissions/spec.md) 为准。
-> 核心收口：只守 `C-01..C-12` 硬安全底线、`L5-01..L5-14` 物理底线与【不干涉原则 / 平台-插件彻底解耦（`S01..S22` Opt-In Manifest）】，全员插件统一为唯一 `plugin_uuid`、独立分区库、单扩展进程与按需懒加载 `srcdoc` iframe（零运行期签名与插件版本号），登录仍为必需（已登录后断网或登录过期只暂停同步、不锁本机数据），权限与跨能力同域默认放行收口至 `UnifiedPermissionService`（默认长期有效、卸载重装不清理），Plugin Studio 重塑为特化 Coding Agent。
-> 本文中涉及「项目插件 vs 个人插件（Home 级库）」「Work Brief 双实例」「项目输入只读/唯一输出目录」「旧签名与沙箱双轨」的现役描述将于 `108`～`113` 随代码同步收口。
-
 ## Platform
 
 adaptive
@@ -32,16 +28,16 @@ Molis Work 是本地优先的 **Agent OS**、**人机与团队协作工作台**�
 
 - **一个 Home，一个常驻宿主。** `~/.molis-work` 下只有一个执行进程，管项目数据库、插件、动作目录和 AI 运行时。浏览器和 macOS App 打开同一个 loopback 工作台；CLI 与 MCP 入口不自己执行，转发给常驻宿主。
 - **项目按插件组织。** 当前随产品交付的插件由各包登记并生成[内置插件目录](apps/local-host/src/plugin-registry.generated.ts)。安装范围和数据归属见[事实归属表](docs/SSOT-MATRIX.md)。
-  - 每个分区从同一目录选择内置插件，初始启用 Schedule。插件移除后保留数据，重新启用后恢复。协作类插件包括Goals（拥有 Goal 的事实；新项目不默认装，与其余项目插件同等地位）、Inbox、Feed、Schedule、风险，以及 Coding 一族（Coding、Git、Diff）。原来的参考插件 Text stats 已退役删除，插件作者的样板是 `examples/plugin-sample`，平台端口连线的测试用 `tests/fixtures/` 下的夹具。项目文件夹的浏览、阅读和固定快照、选区是平台的资料服务（侧栏与主区的「资料」），不是插件；原来的 Files 插件第 06 批退役。
+  - 每个分区从同一目录按需启用插件（当前基线初始启用 Schedule；按决定 79 `A4`，`118-2` 起新建项目默认常用预设卡统一为 `Pages + Todo + Jelly`，并支持自选或空白）。插件移除后保留数据，重新启用后恢复。协作类插件包括 Goals（拥有 Goal 的事实；新项目不默认装，与其余项目插件同等地位）、Inbox、Feed、Schedule、风险，以及 Coding 一族（Coding、Git、Diff）。原来的参考插件 Text stats 已退役删除，插件作者的样板是 `examples/plugin-sample`，平台端口连线的测试用 `tests/fixtures/` 下的夹具。项目文件夹的浏览、阅读和固定快照、选区是平台的资料服务（侧栏与主区的「资料」），不是插件；原来的 Files 插件第 06 批退役。
   - 个人空间和项目可以分别启用这些插件，各自保存内容：Cognia、图片、Jelly、灵光、待办、Issue、Pages、Forms、Dataset、PPT、工作流程与 Work Brief。Work Brief 将本分区的简报摘要提供给平台总览。成果库、插件创作台与置物架 Shelf 是平台能力（Shelf 第 44B 批起是平台部件，入口在右栏）；角色（Character）是设置里的一节。
 - **每项事实一个主人。** 项目指导归平台项目服务（`modules/projects`），可信用户决定与项目审批规则归平台审批服务（`horizontal/permissions`），要求/证据/逐项认可归平台认可模块（`modules/acceptance`），插件终端服务归宿主装配（`services.terminal`，底层 PTY 宿主归 `horizontal/runtime-host`）；Goal、关系和工作事件历史归 Goals，来源配置归来源（Sources）、信息流条目归 Feed、需要用户介入的事项归 Inbox，固定版本的成果归成果库；内容插件各管自己的内容（日历与笔记归 Jelly，待办归待办插件，知识库归 Cognia，文档归 Pages，演示稿归 PPT，等等），内容保存在启用它的分区里。其他插件不复制这些事实；完整归属与成熟度以 `docs/SSOT-MATRIX.md` 为准。
 - **能力注册一次，到处可用。** 插件把查询和操作登记到动作目录；页面、工作流、Agent 和外部 MCP 客户端从同一目录发现并调用，权限按调用方和每个 MCP 客户端的授予裁决，执行过的调用留下记录。被取消或撤权的调用不再产生任何写入。
 - **AI 经同一运行时。** 文字、结构化判断、图片与 Agent 运行都经 Home 的 Prologue Runtime；模型、凭据与预算在同一处设置。Agent 的副作用进入审查队列，由人决定。
 - **平台产品服务。** 记忆、放置、系统搜索、项目资料、呈现组合、能力包目录与 Home 外观等跨插件的产品策略由平台产品服务持有，但不拥有业务事实；对象的内容总向它的主人读取。清单与分类以 `docs/system/ARCHITECTURE.md` §3 为准；情境排序在内核里，是只有一个消费者的例外。
 - **Coding 是参照应用。** 围绕代码的讨论、执行、委派与审查保留连续的任务记录，能在沙箱仓库里开真实 PR。
-- **一处搜索全部内容。** 工作台 ⌘K、个人助理、工作流和外部 MCP 客户端都用同一个 `search.query`，按“本项目与个人 / 仅本项目 / 仅个人”搜索已接入插件的真实内容（包括没打开过的对象），只返回调用者当前能读的来源；点击结果先由原插件核对再打开并定位命中。索引是可重建的本地缓存，不是任何事实的来源（`specs/archive/system-search/spec.md`）。
+- **一处搜索全部内容。** 工作台 ⌘K、个人助理、工作流和外部 MCP 客户端都用同一个 `search.query`，按“本项目与个人 / 仅本项目 / 仅个人”搜索已接入插件的真实内容（包括没打开过的对象），只返回调用者当前能读的来源；本人在工作台按 ⌘K 时默认是「全部」：所有打开着的项目加个人内容，没打开的项目列名说明这次没搜（这项跨项目只给本人，助理、工作流、MCP 与插件不能用）。点击结果先由原插件核对再打开并定位命中，别的项目里的结果直接跳到那个项目打开。索引是可重建的本地缓存，不是任何事实的来源（`specs/archive/system-search/spec.md`）。
 - **用户可以做自己的插件。** 插件创作台是平台能力，已有自然语言设计与沙箱构建入口。完整的试用、修正、安装及独立使用体验仍待端到端验收。旧炼金术士已在[第 44B 批](https://github.com/molis-ai/molis-work/pull/2279)删除，原 BL-377 所涉及的研究场景按[第 114 批创作台专项](specs/post-anticorruption-roadmap/reference/batches/114.md)重新建设。
-- **界面**：纯色扁平，没有左侧栏；统一底栏承载助手与插件选择、Shelf 与灵光、项目入口（`specs/craft-finish/spec.md`）。
+- **界面**以连续的工作面为主。顶部切换项目与事项、打开插件和管理标签，底部[事项线](specs/work-line/spec.md)承载助理输入与待处理事项。
 
 ## Positioning
 
@@ -54,9 +50,9 @@ Molis Work 不是另一个 Kanban，也不是替人分派工作的 Agent 调度�
 
 ## Operating Context
 
-V1 在本机一个 Home（`~/.molis-work`）中运行：每个分区有一个 SQLite 主库，插件按声明使用主库或本分区的独立库，每项事实只由它的主人写入；CLI、MCP 和 Web UI 经同一个常驻宿主使用同一套动作。
+V1 在本机一个 Home（`~/.molis-work`）中运行：平台级记录统一存于 `home/home.db`，每个分区（含个人空间 `projects/personal/` 与各项目）有自己的主库 `molis-work.db`，有状态插件一律使用各自独立的分区 WAL SQLite 库（`<partition>/libraries/<plugin_uuid>.db`，`WAL + synchronous=NORMAL`、懒打开长连接），每项事实只由它的主人写入；CLI、MCP 和 Web UI 经同一个常驻宿主使用同一套动作。
 
-安装默认只把自包含程序、开发用 Skill 与稳定启动器写入 `~/.molis-work`，不会修改项目或 Runtime 配置，也不会创建项目、关联 Session 或启动服务。Runtime 接入、项目管理和 Session 关联是安装后的独立显式流程，不能再用一个“安装后启用/启动项目”的总动作混在一起。Runtime 接入统一使用 adapter 的 `detect → plan → confirm → apply → validate → remove` 链路；当前配置 adapter 支持 Codex、Claude Code、OpenCode、Pi Agent 和 Grok Build；MCP 会话协议本身仍支持其他 Runtime。Pi 的 MCP 写入 `~/.pi/agent/mcp.json`，供官方推荐的 pi-mcp-adapter 读取。预览不返回用户配置全文，写入只管理 MCP 配置（第 44 批删除了 `goal-advance` Skill，不再往外部 Runtime 写 Skill 链接，接入收据随发布前 v1 清理回归干净 v1），失败自动回滚，移除只撤销 Molis Work ownership receipt 证明仍属于自己的字段和链接。macOS 常驻 Web 同样先预览再确认，使用 LaunchAgent 的 RunAtLoad/KeepAlive 和可诊断日志，并显式提供安装时 Node 的 PATH；“已加载”和“进程正在运行”必须分别判断。用户在外部 Runtime 经 MCP 连接后，Molis Work 优先读取单次 MCP 调用元数据中的 Session ID，其次使用 Claude Code 等 adapter 的稳定 Session 信号；工作目录作为独立 workspace 用于查找用户以前明确关联过的项目，不伪装成 Session ID，也不是项目身份。当前已实现的 MCP 项目连接中，普通选择只记录 workspace 历史；每个新 Session 仍须确认 Project，即使只有一个候选，Molis Work 不保存 workspace default。用户明确拒绝一个建议时，只在能识别该 Session 时记录本 Session 的拒绝；选择、切换、解绑和删除仍各自需要明确确认。每个 Molis Work 项目有自己的 SQLite DB，并按 `user`、`regenerable_demo` 分类；Web、CLI 和开发脚本共用同一 demo 生命周期。普通卸载先预览，只撤销 ownership receipt 仍能证明属于 Molis Work 的接入和程序，清理可再生 demo，保留用户项目、catalog、备份与日志；永久清除用户数据必须再确认精确 home 和用户项目数量。Web 可选；Runtime 不因为 Web 未打开而停止推进工作。服务或项目连接不可用时，Runtime 报告事实，不自行创建另一个真相源、猜测项目或改写配置。
+安装默认只把自包含程序、开发用 Skill 与稳定启动器写入 `~/.molis-work`，不会修改项目或 Runtime 配置，也不会创建项目、关联 Session 或启动服务。Runtime 接入、项目管理和 Session 关联是安装后的独立显式流程，不能再用一个“安装后启用/启动项目”的总动作混在一起。Runtime 接入统一使用 adapter 的 `detect → plan → confirm → apply → validate → remove` 链路；当前配置 adapter 支持 Codex、Claude Code、OpenCode、Pi Agent 和 Grok Build；MCP 会话协议本身仍支持其他 Runtime。Pi 的 MCP 写入 `~/.pi/agent/mcp.json`，供官方推荐的 pi-mcp-adapter 读取。预览不返回用户配置全文，写入只管理 MCP 配置（第 44 批删除了 `goal-advance` Skill，不再往外部 Runtime 写 Skill 链接，接入收据遵循发布前 Clean v1 基线），失败自动回滚，移除只撤销 Molis Work ownership receipt 证明仍属于自己的字段和链接。macOS 常驻 Web 同样先预览再确认，使用 LaunchAgent 的 RunAtLoad/KeepAlive 和可诊断日志，并显式提供安装时 Node 的 PATH；“已加载”和“进程正在运行”必须分别判断。用户在外部 Runtime 经 MCP 连接后，Molis Work 优先读取单次 MCP 调用元数据中的 Session ID，其次使用 Claude Code 等 adapter 的稳定 Session 信号；工作目录作为独立 workspace 用于查找用户以前明确关联过的项目，不伪装成 Session ID，也不是项目身份。当前目录本身或它上面任何一层文件夹关联的项目合起来只有一个时，新 Session 直接连上它；有两个或更多时不连接，列出全部候选（离当前目录最近的在前），由人选一个（用户决定 2026-12-10）。项目名称不参与这个判断。MCP 连接支持显式传入 `binding_scope=workspace_default` 将所选项目保存为当前工作目录的默认项目（后续在该目录开启的新 Session 会在首次调用时自动衔接，显式 `session` 绑定仍可覆盖）；普通选择则记录 workspace 历史候选。用户明确拒绝一个建议时，只在能识别该 Session 时记录本 Session 的拒绝；选择、切换、解绑和删除仍各自需要明确确认。每个项目拥有自己的分区目录与 SQLite 库（CLI `demo` 子命令已退役）。普通卸载先预览，只撤销 ownership receipt 仍能证明属于 Molis Work 的接入和程序，保留用户项目、catalog、备份与日志；永久清除用户数据必须再确认精确 home 和用户项目数量。Web 可选；Runtime 不因为 Web 未打开而停止推进工作。服务或项目连接不可用时，Runtime 报告事实，不自行创建另一个真相源、猜测项目或改写配置。
 
 ## Goals Plugin
 
@@ -87,9 +83,9 @@ Goals 的差异机制是：
 
 ### Flow and the Goal page
 
-典型流程：用户在当前 Runtime 经 MCP 连接并确认项目（项目启用了 Goals 时）→ 新意图直接保存，可以不选规划、从局部类型开始 → 要求与认可挂在平台能力上（`modules/acceptance`），核对报告经平台 `acceptance.reports.submit@1` 记录，Goals 普通报告只记录工作进展和来源、不替代认可结论，普通支持不自动完成 → 读取当前约定、差距与历史 → 需要用户决定时由 Host Web/管理受保护入口经平台决定服务记录；Runtime 可以请求和引用已有有效决定，不能自填 user 身份；已有有效同范围授权不重复问 → 显式收尾检查当前约定、真实支持和适用阻塞；已记录与完成生效分开。无要求时可以工作，但不能宣称完成。所有 Goal 都用事件记录，没有旧草稿、Claim/Run 或转交入口。
+典型流程：用户在当前 Runtime 经 MCP 连接并确认项目（项目启用了 Goals 时）→ 新意图直接保存，可以不选规划、从局部类型开始 → 要求与认可挂在平台能力上（`modules/acceptance`），核对报告经平台 `acceptance.reports.submit` 记录（验收证据不分档，只如实记录并显示谁报的、跑了什么检查、结果如何，由人结合上下文认可），Goals 普通报告只记录工作进展和来源、不替代认可结论，普通支持不自动完成 → 读取当前约定、差距与历史 → 需要用户决定时由 Host Web/管理受保护入口经平台决定服务记录；Runtime 可以请求和引用已有有效决定，不能自填 user 身份；已有有效同范围授权不重复问 → 显式收尾检查当前约定、真实支持和适用阻塞；已记录与完成生效分开。无要求时可以工作，但不能宣称完成。所有 Goal 都用事件记录，没有旧草稿、Claim/Run 或转交入口。
 
-Web 中没有左侧栏：项目入口在统一底栏，Goals 插件里是目标目录和可平移、缩放的 Goal 依赖画布。从 Goal 节点的打开入口或列表项进入工作区后，内容贴齐当前标签页下的整块面板；左侧返回入口恢复原画布视角与节点布局，工作区不能拖动。打开 Goal 先看到它的文档（概览）：标题、预期结果、当前状态说明、要求和时间线，事件在时间线里就地展开。记录模板、目标与要求、完成要求和表单沿用同一工作表面，固定标题与操作，长内容内部滚动；返回后恢复原入口。窄屏按需覆盖显示信息与记录内容，避免把信息和时间线同时挤进页面。时间线仅保留「记一笔」，展开后说明备注、进展、问题三种用途；待决定仍按需显示，记录模板移入更多菜单，移除「设为当前 Goal」。需要本人判断时，在决定卡片里查看问题、作决定的原因、建议依据和每个选择的影响。
+在 Web 工作台顶部选择项目。Goals 插件提供目标目录和可平移、缩放的 Goal 依赖画布。从 Goal 节点的打开入口或列表项进入工作区后，内容贴齐当前标签页下的整块面板；左侧返回入口恢复原画布视角与节点布局，工作区不能拖动。打开 Goal 先看到它的文档（概览）：标题、预期结果、当前状态说明、要求和时间线，事件在时间线里就地展开。记录模板、目标与要求、完成要求和表单沿用同一工作表面，固定标题与操作，长内容内部滚动；返回后恢复原入口。窄屏按需覆盖显示信息与记录内容，避免把信息和时间线同时挤进页面。时间线仅保留「记一笔」，展开后说明备注、进展、问题三种用途；待决定仍按需显示，记录模板移入更多菜单，移除「设为当前 Goal」。需要本人判断时，在决定卡片里查看问题、作决定的原因、建议依据和每个选择的影响。
 
 ### Authority and Proposal Rules
 
@@ -103,14 +99,8 @@ Web 中没有左侧栏：项目入口在统一底栏，Goals 插件里是目标�
 - 正式 Dependency Proposal 必须说明 `from_goal_id`、`to_goal_id`、类型、原因、`basis`、`evidence_refs`、`impact_if_rejected`、`confidence`，以及为什么方向是 A → B 而不是 B → A。
 - 已确认依赖仍是完成的硬门禁：显式收尾检查适用依赖。代码变化只能触发重新核对或关系提案，不能静默删除或反转 active dependency。
 - 新 Goal 开始记录不以澄清或 Contract 补全为前置；在已有授权内通过约定结果说明与类型配置动作（`goals.agreement.set` / `goals.events.configure`）及返回版本维护当前约定（要求与认可走平台 `acceptance.*`），历史保留。
-- 任何复杂 Goal 在标记为拆解完成前，都必须回到用户原始需求并逐项交代五层通用结果链：最终结果、实际流程、核心能力、基础能力与基建、质量与持续交付；不能因为最近讨论的内容很详细就默认省略支撑工作。随后再按任务补查：游戏关注玩法、玩家旅程、交互和视听；App 关注核心功能、端到端旅程、交互和信息；AI/数据关注数据质量、评测、运行成本与安全；内容/研究关注来源、方法、审核与发布；运营关注角色权限、工具流程、例外与衡量。每一项可以由同一个范围合理的子 Goal 承担，也可以说明不适用；核心能力和基础能力由不同 Goal 承担时，必须明确前者消费后者哪项结果以及依赖方向。
-- 任何预计并行执行的复杂项目都先建立或核对一份大小合适的根 SSOT，只保留共同结果、非目标、全局约束、权威决定与证据位置、单元索引、跨单元契约、汇合规则和开放决定。工作单元按两条轴划分：纵向结果单元拥有一个可独立使用和验收的结果；横向共享单元拥有被至少两个纵向单元消费的方法、资产、数据、政策、标准或服务。地图稳定后，各单元 SSOT 可并行撰写，每份只维护自己的结果、消费者、职责与非职责、唯一决策和资产、输入输出、证据、例外、汇合点及 Impact surfaces。两个单元共同编写同一事实、拥有同一决定或可变资产、双向了解内部实现、形成循环或冲突写入面时必须重新划界；不同文件本身不证明正交。
-- 非技术工作也使用同一逻辑，但 SSOT 形态随专业结果变化：研究可用研究协议与证据账本，增长可用项目章程、定位和度量口径，内容可用选题/叙事契约与编辑标准，运营可用服务蓝图、角色权限和例外手册。根 SSOT 或其可信增量只阻塞会改变共同边界的决定；单元执行只依赖自己的 SSOT 和真实消费的提供者结果，独立单元保持并行，最后由综合、发布、审批或运行检查点消费全部结果。
-- 复杂技术项目在进入实现拆解前，必须先建立或核对仓库中的项目级 SSOT：项目结果、非目标、全局不变量、权威状态与决策位置、模块索引、跨模块契约、迁移/发布/恢复规则及验证来源。Goal、关系和工作事件历史归 Goals，可信用户决定与项目审批规则归平台决定服务（`horizontal/permissions`），要求与认可归平台认可服务（`modules/acceptance`），其他插件不复制这些事实；仓库 SSOT 负责产品、架构和模块契约，代码、测试与运行记录负责证明实现行为，三者不得复制同一可变状态。已有且可信的 SSOT 可以复用，小型局部修复不强制重建整套文档；发现跨模块契约或所有权变化时必须回到该步骤。
-- 技术模块先按两条互补轴划分：纵向模块拥有一条可独立验收的端到端用户或调用结果，横向模块向多个纵向模块提供稳定共享能力。模块地图稳定后，各模块 SSOT 可以并行撰写；每份必须声明唯一拥有的状态、数据、决策和公共契约，输入输出、消费者、异常恢复、验收以及 read/write/decide/exclusive Impact surfaces。UI、API、数据库、文件夹或团队分工本身不构成模块；两个 SSOT 或两个并行 Goal 不能共同写入或决定同一权威区域。
-- 实现 Goal 只依赖自己的模块 SSOT 和它真实消费的提供者契约。契约已经稳定且消费者可用 test double、fixture 或兼容层独立验证时，提供者实现与消费者实现保持并行；集成与端到端验收再同时依赖双方可运行产物。只有无法在缺少实际提供者结果时正确开始或完成，才把提供者实现设为硬前置。文档分开不代表正交，正交必须由唯一所有权、单向产出消费、无循环和无冲突写入面共同证明。
-- 一条叶子 Goal 只能承诺一个可独立交付和验收的主要结果。进入 Inbox 待决定流程前，Runtime 必须逐项说明承诺输出是主要结果、同一次验收所需的配套结果，还是应独立成 Goal 的结果；候选工作在“可单独交付、可单独验收、可独立返工”三项中满足至少两项时必须继续拆分。范围、非目标、输入、输出、验收证据或重要决定仍未写清时，它保持开放拆分，不能伪装成可直接执行的叶子。
-- 一轮对话不必强行拆完整棵树，但阶段性暂停必须保留“仍需拆分”的状态，写明尚未拆完的 Goal 和下一步；只有关键路径都有明确归属且没有开放子树时，父 Goal 才能成为 `closed_compound`。
+- 复杂 Goal 拆解完成前须对照原始需求核对五层通用结果链（最终结果、实际流程、核心能力、基础能力与基建、质量与持续交付）及对应领域的必需维度，核心能力与基础能力分属不同 Goal 时须写明产出—消费依赖。预计并行执行的复杂项目（技术与非技术同理）应先核对根 SSOT 与正交单元划分（纵向可独立验收结果轴 + 横向多消费者共享能力轴；不共同写入或决定同一权威区），实现 Goal 只硬依赖真实消费的提供者契约或结果。
+- 一条叶子 Goal 只能承诺一个可独立交付和验收的主要结果（在“可单独交付、可单独验收、可独立返工”中满足至少两项时须继续拆分，边界或验收未写清时保持开放拆分）；阶段性暂停须保留“仍需拆分”状态与下一步，仅当关键路径均有明确归属且无开放子树时父 Goal 才成为 `closed_compound`。
 
 上述规则是产品 Contract。现阶段已具备事件工作入口、结构提案（新建 Goal 与关系）与用户原子确认、完整 Dependency Proposal，以及只含连接工具和已授权动作的 MCP 暴露面。普通 Runtime 读取、配置/上报事件、请求决定和显式收尾，不能自行裁决 Goal 树，也不能自填 user 身份。
 
@@ -125,9 +115,9 @@ Web 中没有左侧栏：项目入口在统一底栏，Goals 插件里是目标�
 - Goal 必须包含面向人的 `business_logic`，不用技术术语解释业务闭环。
 - Goal 逐步拆解，不要求一开始列出所有远端实现任务；但每轮暂停都要保留开放边界，正式收口前必须确认产品关键路径没有被近期讨论主题淹没。
 - 父 Goal 可以记录整合事实，不再把 `closed_compound` 当作完成算法。
-- 拆解与规划方法已收口为随系统自带的技能包（`packages/system-skills/planning-methods`，第 41 批），由助理按技能目录选用，Goals 不再持有规划方法库；Goals 保留关系图检查与需求变化影响分析，仍通过 Proposal 与用户确认改变 canonical Goal 树，不把建议变成自动派单或静默改树。
+- 拆解与规划方法已收口为随系统自带的技能包（`plugins/content/planning-methods`，第 41 批，SLIM-09 并入 `plugins/content/`），由助理按技能目录选用，Goals 不再持有规划方法库；Goals 保留关系图检查与需求变化影响分析，仍通过 Proposal 与用户确认改变 canonical Goal 树，不把建议变成自动派单或静默改树。
 - 要求可以设为“必须由人验收”，Runtime 报告不能替代这个决定。
-- Goal 画布保留真实依赖和已完成节点，箭头方向为产出提供者 → 消费者，父子归属单独表达。紧凑节点可拖动，展开工作区固定并保留桌面 18px、窄屏 10px 边距；一次只展开一条 Goal。Goal 信息、终端与时间线各自可滚动；事件正文就地展开，不设成果/决定筛选或独立正文列。配置与表单覆盖左侧，窄屏覆盖整个工作区；被覆盖内容退出键盘操作，返回后恢复焦点。
+- Goal 画布保留真实依赖和已完成节点，箭头方向为产出提供者 → 消费者，父子归属单独表达。紧凑节点可拖动，展开工作区固定并保留桌面 18px、窄屏 10px 边距；一次只展开一条 Goal。Goal 信息与时间线各自可滚动（工作终端为平台能力，不再绑定在 Goal 页面）；事件正文就地展开，不设成果/决定筛选或独立正文列。配置与表单覆盖左侧，窄屏覆盖整个工作区；被覆盖内容退出键盘操作，返回后恢复焦点。
 - 「目标与要求」承载目的、范围、有效决定、资料引用，以及关系与 Goal 级规则；已绑定资料保留原来源链接、状态、原因和 snapshot_digest。约定的修改走事件约定入口（`goals.agreement.set`）。「记录模板」在 Goal 信息更多菜单中承载类型与规划，「完成要求」承载当前事件要求、原验收标准（如有）及 Artifact 精确版本。「记一笔」提供带用途说明的「随手备注」「同步进展」「问题与风险」（后者记录 Concern）；承诺、授权或完成要求变化走事件表单或可信决定。
 - 当前 Goal 画布工作区的交付等级是 3（本地功能可用）：真实画布、记录读写与时间线接通并完成定向验证。本次未验证安装、打包或发布，不据此称为可发布。
 - 项目 Goal 主工作区从同一份 Goal 与 active 关系派生依赖画布。`depends_on` 显示为“前置提供者 → 消费者”，`part_of` 用归属说明表达；完成节点保留并弱化。画布位置与视角只属于本地界面状态，不改变关系、排期、完成判断或 Runtime 所有权；空项目和加载失败提供真实创建或重试入口。
@@ -137,9 +127,9 @@ Web 中没有左侧栏：项目入口在统一底栏，Goals 插件里是目标�
 
 Project 是内容范围。用户先选择项目，再在项目根目录中使用平级的插件与工作目录；全局 `/sessions` 与 `/workspaces` 不提供管理页面。
 
-Sessions 插件（Session 目录、普通消息、跨 Runtime 交接、会话搜索与首页「说一句」）已于 2026-10-23 下线，其原能力重做路线见 [Sessions 需求](specs/sessions-rebuild/spec.md)与 `specs/BACKLOG.md` 的 BL-177。其中外部 AI 会话的只读接入与治理能力现已作为平台产品服务 `horizontal/sessions` 落地（`external-sessions/external-sessions.db`，按用户打开的读取范围与项目 AI 读取开关只读索引主流外部工具会话，不存正文、不自动建项目，归属本身不授予工具访问或执行权限；详见 `docs/SSOT-MATRIX.md`）。现在 Runtime 仍可经 MCP 把自己的工作入口绑定到项目，绑定只记 Runtime 与项目的关系，不保存对话内容。旧的 `<home>/sessions/` 数据留在原处，不再被读取；备份仍包含它，卸载时选择清除用户数据才删除，单独清理另做。
+Sessions 插件（Session 目录、普通消息、跨 Runtime 交接、会话搜索与首页「说一句」）已于 2026-10-23 下线，其原能力重做路线见 [Sessions 需求](specs/sessions-rebuild/spec.md)与 `specs/BACKLOG.md` 的 BL-177。其中外部 AI 会话的只读接入与治理能力现已作为平台产品服务 `horizontal/sessions` 落地（索引存于 `home/home.db`，经统一权限服务的单开关授权读取，在 `@session` 引用时支持按需带入脱敏后的实时正文，仍受范围、项目 AI 读取开关与脱敏边界约束，不自动建项目，归属本身不授予工具访问或执行权限；详见 `docs/SSOT-MATRIX.md`）。现在 Runtime 仍可经 MCP 把自己的工作入口绑定到项目，绑定只记 Runtime 与项目的关系，不保存对话内容。旧的 `<home>/sessions/` 数据留在原处，不再被读取；备份仍包含它，卸载时选择清除用户数据才删除，单独清理另做。
 
-工作目录管理路径健康与显式 Project 关系；它不是 Project 身份，目录也不反过来决定默认 Project。项目的文件夹分两种角色：输入（只读，可以有多个）与输出（唯一、可写，Agent、终端、Character 和 Git 只在这里写）；没选过输出的项目，输出是 Home 里 `outputs/` 下这个项目的文件夹，第一次用到才建。另一台设备上引用的文件夹，在这台电脑上指定对应的文件夹后才读得到。
+工作目录管理路径健康与显式 Project 关系；它不是 Project 身份（目录默认项目仅在用户显式设置 `workspace_default` 时启用）。本机目录采用两层轻模型：操作系统已授权目录默认可读，项目内仅按目录独立配置「只读 / 可读写」开关（废弃原输入只读/唯一输出目录双角色模型）。另一台设备上引用的文件夹，在这台电脑上指定对应的文件夹后才读得到。
 
 ## Sources, Feed and Inbox
 
@@ -155,22 +145,22 @@ Molis Work 直接注册、暂停、恢复和同步公开 RSS/Atom、网页查询
 - Molis Work 是 pull-based 平台：Runtime 自己读取和回传，不由 Molis Work 分发任务；所有 Goal 都走事件入口。
 - 项目默认工作规则属于项目设置，不混在单条 Goal 的完整记录里；单条 Goal 只能增加自己的额外要求。全局设置默认先进入项目，不把 AI Runtime 或 coding 工具当成所有项目的默认语境。
 - V1 不包含云端多租户、复杂权限系统、第三方项目管理同步和完整 Runtime 运维。
-- Actor 身份在 V1 可先采用本地声明身份；更强凭据属于后续能力。
+- 用户身份以中央账号登录为准；各入口的可信调用者身份由宿主注入 `ActionCallContext`，不接受本地自声明身份（[决定 88 补充 A8](specs/slimming-and-unified-permissions/spec.md#ruling-28-supplement)）。
 
 ## Brand Commitments
 
-产品名使用 Molis Work。界面默认中文，可切换英文；必要的协议字段保留简短英文。Goal 标题和用户正文保持原文，不随界面语言改写。
+产品名使用 Molis Work。界面支持中文、英文、日文（`zh`/`en`/`ja`）三语切换，默认中文；必要的协议字段保留简短英文。Goal 标题和用户正文保持原文，不随界面语言改写。
 
 语言必须直接、具体、简洁、专业：状态名用“进行中”“等待”“需要你”“受阻”这类短标签，需要解释时再说完整句子；避免幼稚化、过度解释，也避免“赋能、范式、编排中枢、智能协同”等空泛表达。视觉可以有鲜明个性，但不能牺牲任务、状态和操作的可读性。
 
-工作台遵循用户确认的 Soft Workbench 方向（2026-09-28 起，视觉规范见 [DESIGN.md](DESIGN.md)）：雾蓝桌面上一张连续白色工作面、墨蓝主操作与雾蓝焦点、克制的层次与统一控件，全局入口只在底栏，整体减弱弹窗感。新建 Goal 与 Frame 内容选择用居中弹窗；Feed 的任务配置在 Feed 页面内的设置面板里；设置里的关系与交接编辑贴靠右侧边缘；临时编辑仍保留模态焦点保护和取消返回。搜索和确认可以保留紧凑弹窗，空间画布节点保留真实卡片形态。
+工作台遵循用户确认的 Soft Workbench 方向（2026-09-28 起，视觉规范见 [DESIGN.md](docs/design/DESIGN.md)）：雾蓝桌面上一张连续白色工作面、墨蓝主操作与雾蓝焦点、克制的层次与统一控件。顶部负责导航，底部保留事项线，临时操作尽量贴近原内容。新建 Goal 与 Frame 内容选择用居中弹窗；Feed 的任务配置在 Feed 页面内的设置面板里；设置里的关系与交接编辑贴靠右侧边缘；临时编辑仍保留模态焦点保护和取消返回。搜索和确认可以保留紧凑弹窗，空间画布节点保留真实卡片形态。
 
 目前没有确认的 Logo、品牌字体、客户案例或商业数据，不得虚构。
 
 ## Evidence on Hand
 
 - `docs/modules/goals.md`、`horizontal/permissions`、`modules/acceptance`：Goals、平台可信决定与项目审批规则、平台要求与认可的现行实现与合同；MVP 时期的 Work Order、Domain 与 Coordinator 合同已归档在 `specs/archive/goalboard-mvp/`。
-- `modules/` 与 `apps/local-host/`：业务事实、跨模块用例装配与项目数据库（单一现行结构，版本不符拒绝打开）。
+- `modules/` 与 `apps/local-host/`：业务事实、跨模块用例装配与 Clean v1 SQLite 存储基线（幂等 `CREATE TABLE IF NOT EXISTS`、单 Home 独占写锁与多端真并发冲突出口 `C-12`，开发前阶段无版本拒开与旧库升级链）。
 - `apps/desktop/launchers/cli/main.ts` 与 `apps/desktop/launchers/mcp/server.ts`：V1-only CLI/MCP 入口及 Runtime/management audience 边界。
 - `apps/workbench/` 与 `plugins/native/goals/`：Goal Tree 与事件正文工作区。Workbench 只做通用呈现装配；完成判断不另算在 UI。
 - `plugins/native/feed/`、相关 Modules 与官方 Integrations：Feed Workbench 的 Item、来源、资料、处理状态、公开来源与账号连接器运行时，以及加密本地存储。

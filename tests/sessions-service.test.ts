@@ -1,14 +1,22 @@
+import { paginateAndSearchTranscript, parseMessageJsonlLines, readJsonlLines } from "../horizontal/sessions/dist/adapters/shared.js";
+import { createHostCodexProtocolsPort } from "../apps/local-host/dist/sessions-codex-rpc.js";
+import { RUN_MATERIAL_BYTES, type AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { parseFencedMaterials } from "./fixtures/fenced-materials.ts";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ExternalToolPath } from "@molis-ai/molis-work-contracts/platform/external-tools";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { sessionsActions, type ExternalSessionRow } from "@molis-ai/molis-work-contracts/services/sessions";
-import { MolisWorkLocalHost, createHostSessionsPorts } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, createHostPermissions, createHostSessionsPorts } from "@molis-ai/molis-work-app-local-host";
+import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import {
   SessionsService,
+  SUGGEST_INPUT_BUDGET_CHARS,
+  type SessionSuggestInput,
   identifySessionDirectory,
   type SessionAttributionSuggester,
   type SessionProjectSnapshot,
@@ -92,8 +100,7 @@ for (const source of ["claude-code", "codex"] as const) {
         codexThreadRead: async () => ({ entries: messages.map((m, i) => ({ ...m, position: `turn:${i}`, at, truncated: false })), activity: "idle" as const }),
       } } : {}) });
       try {
-        const scope = await svc.scopeRead({}, PERSON_CALLER);
-        await svc.scopeSet({ expected_revision: scope.scope_revision, sources: [{ entry_id: source, allowed: true, directories: { mode: "all" } }] }, PERSON_CALLER);
+        await svc.scopeSet({ sources: [{ entry_id: source, allowed: true, directories: { mode: "all" } }] }, PERSON_CALLER);
         await svc.waitForDiscoveryIdle();
         const rows = await svc.list({ view: "unfiled" }, PERSON_CALLER);
         assert.equal(rows.sessions.length, 1);
@@ -145,9 +152,7 @@ for (const change of ["disable", "narrow"] as const) for (const stage of ["openi
       });
       const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
       try {
-        const initial = await svc.scopeRead({}, PERSON_CALLER);
-        const enabled = await svc.scopeSet({ expected_revision: initial.scope_revision,
-          sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON_CALLER);
+        await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON_CALLER);
         await svc.waitForDiscoveryIdle();
         const key = (await svc.list({ view: "unfiled" }, PERSON_CALLER)).sessions[0]!.session_key;
         if (stage === "cached") {
@@ -160,15 +165,14 @@ for (const change of ["disable", "narrow"] as const) for (const stage of ["openi
         // Attach immediately, including the expected refusal, so a fast rejection is observed.
         const outcome = pending.then(value => ({ value, error: null }), error => ({ value: null, error }));
         await Promise.race([entered.promise, outcome.then(() => { throw new Error("Suggestion did not reach the held boundary"); })]);
-        const closed = await svc.scopeSet({ expected_revision: enabled.scope_revision, sources: [{ entry_id: "claude-code",
+        await svc.scopeSet({ sources: [{ entry_id: "claude-code",
           allowed: change !== "disable", directories: { mode: change === "narrow" ? "linked_projects" : "all" } }] }, PERSON_CALLER);
         release.resolve();
         const result = await outcome;
         assert.equal(dispatched, originalDispatches, "withdrawn material must never reach model dispatch");
         if (stage === "cached") assert.deepEqual(result.value, { suggestions: [] });
         else assert.equal(result.error?.code, "sessions.scope_changed");
-        await svc.scopeSet({ expected_revision: closed.scope_revision,
-          sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON_CALLER);
+        await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON_CALLER);
         await svc.waitForDiscoveryIdle();
         const restored = (await svc.list({ view: "unfiled" }, PERSON_CALLER)).sessions.find(row => row.session_key === key)!;
         assert.equal(restored.attribution.state, "unfiled");
@@ -244,10 +248,8 @@ test("SRB-14 SRB-15 nine attribution levels, later_suggestion, tool_reported_oth
 
     const svc = new SessionsService(homeDir, buildTestPorts(homeDir, userHome, state));
     try {
-      const initialScope = await svc.scopeRead({}, PERSON_CALLER);
       await svc.scopeSet(
         {
-          expected_revision: initialScope.scope_revision,
           sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }],
         },
         PERSON_CALLER,
@@ -267,43 +269,49 @@ test("SRB-14 SRB-15 nine attribution levels, later_suggestion, tool_reported_oth
       const otherReportAttr = byNative.get("sess-other-report")?.attribution;
       assert.equal(otherReportAttr?.state, "automatic");
       assert.equal(otherReportAttr?.state === "automatic" ? otherReportAttr.tool_reported_other?.project.project_id : undefined, "proj-b");
-      assert.equal(byNative.get("sess-ambig")?.attribution.state === "unfiled" ? byNative.get("sess-ambig")?.attribution.reason : undefined, "ambiguous");
+      const unfiledReason = (id: string) => {
+        const attr = byNative.get(id)?.attribution;
+        return attr?.state === "unfiled" ? attr.reason : undefined;
+      };
+      assert.equal(unfiledReason("sess-ambig"), "ambiguous");
       assert.equal(byNative.get("sess-reported")?.attribution.state, "reported");
-      assert.equal(byNative.get("sess-tool-linked")?.attribution.state === "unfiled" ? byNative.get("sess-tool-linked")?.attribution.reason : undefined, "tool_linked");
-      assert.equal(byNative.get("sess-rel-gone")?.attribution.state === "unfiled" ? byNative.get("sess-rel-gone")?.attribution.reason : undefined, "relation_gone");
-      assert.equal(byNative.get("sess-none")?.attribution.state === "unfiled" ? byNative.get("sess-none")?.attribution.reason : undefined, "no_relation");
+      assert.equal(unfiledReason("sess-tool-linked"), "tool_linked");
+      assert.equal(unfiledReason("sess-rel-gone"), "relation_gone");
+      assert.equal(unfiledReason("sess-none"), "no_relation");
 
       const targetRow = byNative.get("sess-none")!;
       assert.equal(targetRow.attribution_revision, 0);
       const confirmed = await svc.attributionSet(
-        { session_key: targetRow.session_key, decision: { kind: "project", project_id: "proj-b" }, expected_revision: 0 },
+        { session_key: targetRow.session_key, decision: { kind: "project", project_id: "proj-b" } },
         PERSON_CALLER,
       );
       assert.equal(confirmed.attribution.state, "confirmed");
       assert.equal(confirmed.attribution_revision, 1);
 
       const leftUnfiled = await svc.attributionSet(
-        { session_key: targetRow.session_key, decision: { kind: "leave_unfiled" }, expected_revision: 1 },
+        { session_key: targetRow.session_key, decision: { kind: "leave_unfiled" } },
         PERSON_CALLER,
       );
       assert.equal(leftUnfiled.attribution.state === "unfiled" ? leftUnfiled.attribution.reason : undefined, "left_unfiled");
       assert.equal(leftUnfiled.attribution_revision, 2);
 
       const cleared = await svc.attributionSet(
-        { session_key: targetRow.session_key, decision: { kind: "clear" }, expected_revision: 2 },
+        { session_key: targetRow.session_key, decision: { kind: "clear" } },
         PERSON_CALLER,
       );
       assert.equal(cleared.attribution.state === "unfiled" ? cleared.attribution.reason : undefined, "no_relation");
       assert.equal(cleared.attribution_revision, 3, "clear never resets attribution_revision to 0");
 
-      await assert.rejects(
-        () => svc.attributionSet({ session_key: targetRow.session_key, decision: { kind: "project", project_id: "proj-a" }, expected_revision: 0 }, PERSON_CALLER),
-        (err: unknown) => err instanceof ActionError && err.code === "sessions.attribution_conflict",
+      const noCas = await svc.attributionSet(
+        { session_key: targetRow.session_key, decision: { kind: "project", project_id: "proj-a" } },
+        PERSON_CALLER,
       );
+      assert.equal(noCas.attribution.state, "confirmed", "Decision 70 / P1-05: single-user save succeeds without CAS rejection");
+      assert.equal(noCas.attribution_revision, 4);
 
       // Confirm `targetRow` to `proj-b` at 11:00, then run a suggestion at 12:00 pointing to `proj-a`: surfaces `later_suggestion` without altering `confirmed`!
       const reconfirmed = await svc.attributionSet(
-        { session_key: targetRow.session_key, decision: { kind: "project", project_id: "proj-b" }, expected_revision: 3 },
+        { session_key: targetRow.session_key, decision: { kind: "project", project_id: "proj-b" } },
         PERSON_CALLER,
       );
       assert.equal(reconfirmed.attribution.state, "confirmed");
@@ -379,12 +387,21 @@ test("SRB-12 SRB-15 SRB-16 scope counts, project AI read CAS, suggestion caching
 
     const svc = new SessionsService(homeDir, buildTestPorts(homeDir, userHome, state));
     try {
-      const s0 = await svc.scopeRead({ include_counts: true }, personInProject("proj-1"));
-      const s1 = await svc.scopeSet(
-        { expected_revision: s0.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] },
+      await svc.scopeSet(
+        { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] },
         PERSON_CALLER,
       );
       await svc.waitForDiscoveryIdle();
+
+      // SLIM-20-L1-cursor: a continuation belongs to both the reader and the session selection.
+      const first = await svc.list({ view: "all", limit: 1 }, PERSON_CALLER);
+      assert.ok(first.next_cursor);
+      const resume = { view: "all" as const, limit: 1, cursor: first.next_cursor };
+      const following = await svc.list(resume, PERSON_CALLER);
+      assert.equal(following.sessions.length, 1);
+      assert.notEqual(following.sessions[0]!.session_key, first.sessions[0]!.session_key);
+      await assert.rejects(svc.list({ ...resume, view: "unfiled" }, PERSON_CALLER), { code: "sessions.cursor_invalid" });
+      await assert.rejects(svc.list(resume, { ...PERSON_CALLER, audit_actor_id: "other-reader" }), { code: "sessions.cursor_invalid" });
 
       const countsOpen = (await svc.scopeRead({ include_counts: true }, personInProject("proj-1"))).project_ai_reads[0]!;
       assert.equal(countsOpen.current, true);
@@ -393,8 +410,8 @@ test("SRB-12 SRB-15 SRB-16 scope counts, project AI read CAS, suggestion caching
       assert.equal(countsOpen.counts?.blocked.length, 0);
 
       // Stop claude-code: `filed` stays 1, `ai_readable` drops to 0, `blocked` names claude-code (count 1).
-      const s2 = await svc.scopeSet(
-        { expected_revision: s1.scope_revision, sources: [{ entry_id: "claude-code", allowed: false, directories: { mode: "all" } }] },
+      await svc.scopeSet(
+        { sources: [{ entry_id: "claude-code", allowed: false, directories: { mode: "all" } }] },
         PERSON_CALLER,
       );
       const countsBlocked = (await svc.scopeRead({ include_counts: true }, personInProject("proj-1"))).project_ai_reads[0]!;
@@ -405,7 +422,7 @@ test("SRB-12 SRB-15 SRB-16 scope counts, project AI read CAS, suggestion caching
 
       // Re-open source and verify `too_many_groups` (> 20 directory groups) + cached `suggest` + `retry: true`.
       await svc.scopeSet(
-        { expected_revision: s2.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] },
+        { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] },
         PERSON_CALLER,
       );
       await svc.waitForDiscoveryIdle();
@@ -429,14 +446,13 @@ test("SRB-12 SRB-15 SRB-16 scope counts, project AI read CAS, suggestion caching
       await svc.attributionSuggest({ session_keys: twoKeys, retry: true }, PERSON_CALLER);
       assert.equal(suggestCalls, 2, "retry forces fresh model call");
 
-      // Project AI read CAS.
-      const permit1 = await svc.projectAiReadSet({ allowed: true, expected_revision: 0 }, personInProject("proj-1"));
+      // Project AI read toggle succeeds without single-user CAS blocking (Decision 70 / P1-05).
+      const permit1 = await svc.projectAiReadSet({ allowed: true }, personInProject("proj-1"));
       assert.equal(permit1.allowed, true);
       assert.equal(permit1.revision, 1);
-      await assert.rejects(
-        () => svc.projectAiReadSet({ allowed: false, expected_revision: 0 }, personInProject("proj-1")),
-        (err: unknown) => err instanceof ActionError && err.code === "sessions.scope_conflict",
-      );
+      const permit2 = await svc.projectAiReadSet({ allowed: false }, personInProject("proj-1"));
+      assert.equal(permit2.allowed, false);
+      assert.ok(permit2.revision >= 1);
     } finally {
       svc.close();
     }
@@ -478,13 +494,12 @@ test("F-horiz-runtime-44: cold-start historyAuthorize succeeds in linked_project
     let sessionKey = "";
     const svc1 = new SessionsService(homeDir, buildTestPorts(homeDir, userHome, state));
     try {
-      const s0 = await svc1.scopeRead({}, PERSON_CALLER);
       await svc1.scopeSet(
-        { expected_revision: s0.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "linked_projects" } }] },
+        { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "linked_projects" } }] },
         PERSON_CALLER,
       );
       await svc1.waitForDiscoveryIdle();
-      await svc1.projectAiReadSet({ allowed: true, expected_revision: 0 }, personInProject("proj-1"));
+      await svc1.projectAiReadSet({ allowed: true }, personInProject("proj-1"));
       const listed = await svc1.list({ view: "all" }, PERSON_CALLER);
       assert.equal(listed.sessions.length, 1);
       assert.equal(listed.sessions[0]?.attribution.state, "automatic");
@@ -573,10 +588,8 @@ for (const trigger of ["narrow", "directoriesChanged"] as const) {
         },
       });
       try {
-        const s0 = await svc.scopeRead({}, PERSON_CALLER);
-        const s1 = await svc.scopeSet(
+        await svc.scopeSet(
           {
-            expected_revision: s0.scope_revision,
             sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: trigger === "narrow" ? "all" : "linked_projects" } }],
           },
           PERSON_CALLER,
@@ -586,7 +599,6 @@ for (const trigger of ["narrow", "directoriesChanged"] as const) {
         if (trigger === "narrow") {
           await svc.scopeSet(
             {
-              expected_revision: s1.scope_revision,
               sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "linked_projects" } }],
             },
             PERSON_CALLER,
@@ -612,3 +624,368 @@ for (const trigger of ["narrow", "directoriesChanged"] as const) {
     });
   });
 }
+
+test("Decision 70: attribution suggestions keep >120-char reason, >4 evidence items, and >200-char evidence text while redacting secrets", async () => {
+  await withTempDir("molis-sessions-suggest-uncapped-", async root => {
+    const homeDir = path.join(root, "home"), userHome = path.join(root, "user"), unlinked = path.join(root, "unlinked");
+    for (const dir of [homeDir, userHome, unlinked]) await mkdir(dir, { recursive: true });
+    await writeClaudeSession(userHome, "fixture", "uncapped-1", unlinked, "Long suggestion check", "2026-11-10T10:00:00Z");
+    const longReason = `这条会话与项目完全匹配：${"包含多个模块重构与验收记录说明。".repeat(12)}`;
+    const longEvidenceText = `完整证据引文：${"用户多次提到同一发布计划与架构边界。".repeat(16)}`;
+    const syntheticKeyShape = ["sk", "ant", "api03", "fixturevalue1234567890abcdef"].join("-");
+    assert.ok(longReason.length > 180);
+    assert.ok(longEvidenceText.length > 260);
+    const snapshot: SessionProjectSnapshot = { projects: [{ project_id: "p1", display_name: "Alpha" }], directories: [], bindings: [] };
+    const suggester: SessionAttributionSuggester = {
+      promptVersion: () => 1,
+      suggest: async () => ({
+        items: [{
+          group: 0, project: 0, alternatives: [],
+          reason: `${longReason} ${syntheticKeyShape}`,
+          evidence: Array.from({ length: 6 }, (_, i) => ({
+            kind: "message" as const,
+            text: i === 0 ? longEvidenceText : `证据条目 ${i + 1}`,
+          })),
+        }],
+      }),
+    };
+    const svc = new SessionsService(homeDir, createHostSessionsPorts(homeDir, () => undefined, () => {}, {
+      homeRoot: userHome,
+      ports: { projects: { read: async op => op(snapshot) }, suggester: () => suggester },
+    }));
+    try {
+      await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON_CALLER);
+      await svc.waitForDiscoveryIdle();
+      const key = (await svc.list({ view: "unfiled" }, PERSON_CALLER)).sessions[0]!.session_key;
+      const result = await svc.attributionSuggest({ session_keys: [key] }, PERSON_CALLER);
+      const suggestion = result.suggestions[0]!.suggestion;
+      assert.equal(suggestion.status, "ready");
+      assert.ok(suggestion.reason.startsWith(longReason), "reason >120 chars is preserved intact");
+      assert.ok(!suggestion.reason.includes(syntheticKeyShape), "secrets are still redacted");
+      assert.equal(suggestion.evidence.length, 6, ">4 evidence items are preserved intact");
+      assert.equal(suggestion.evidence[0]!.text, longEvidenceText, ">200-char evidence text is preserved intact");
+    } finally {
+      svc.close();
+    }
+  });
+});
+
+test("P1-05 C-09: external session scopes and project AI read permits live in UnifiedPermissionService with zero standalone SQLite permission tables", async () => {
+  await withTempDir("molis-sessions-ups-", async root => {
+    const homeDir = path.join(root, "home"), userHome = path.join(root, "user"), repoDir = path.join(root, "repo");
+    for (const dir of [homeDir, userHome, repoDir]) await mkdir(dir, { recursive: true });
+    await writeClaudeSession(userHome, "ups", "ups-1", repoDir, "UPS governed session", "2026-11-10T10:00:00Z");
+
+    const hostPerms = createHostPermissions(homeDir, { partition: () => [], home: () => undefined });
+    const nowIso = "2026-11-10T10:00:00.000Z";
+    const snapshot: SessionProjectSnapshot = {
+      projects: [{ project_id: "proj-ups", display_name: "UPS Project" }],
+      directories: [{ workspace_id: "ws-ups", canonical_path: repoDir, realpath_verified: true, display_name: "ws-ups", project_ids: ["proj-ups"], person_project_ids: ["proj-ups"], created_at: nowIso, updated_at: nowIso }],
+      bindings: [],
+    };
+    const svc = new SessionsService(homeDir, createHostSessionsPorts(homeDir, () => undefined, () => {}, {
+      homeRoot: userHome,
+      ports: {
+        projects: { read: async op => op(snapshot) },
+      },
+    }));
+    try {
+      await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON_CALLER);
+      await svc.projectAiReadSet({ allowed: true }, personInProject("proj-ups"));
+      await svc.waitForDiscoveryIdle();
+
+      // Verify neither legacy standalone permission table exists in home.db, while permission_grants holds both.
+      const db = new DatabaseSync(homeSqlitePath(homeDir, "home"), { readOnly: true });
+      try {
+        const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string }>).map(r => r.name);
+        assert.equal(tables.includes("session_read_scopes"), false, "session_read_scopes table must be deleted");
+        assert.equal(tables.includes("session_project_ai_reads"), false, "session_project_ai_reads table must be deleted");
+      } finally {
+        db.close();
+      }
+      const grants = await hostPerms.service.listGrants(PERSON_CALLER, { capabilityPrefix: "sessions:" }, { page_size: 50 });
+      assert.ok(grants.items.some(g => g.capability.startsWith("sessions:scope:claude-code:") && g.effect === "allow"), "scope grant stored in UPS");
+      const aiGrant = grants.items.find(g => g.capability === capability.sessionsRead && g.scope.kind === "partition" && g.scope.partitionId === "proj-ups" && g.effect === "allow");
+      assert.ok(aiGrant, "project AI read permit stored in UPS");
+
+      const agentCaller: ActionCallContext = {
+        actor_id: "agent:ups",
+        project_id: "proj-ups",
+        audience: "agent",
+        principal: { kind: "assistant" },
+        permissions: ["sessions:read"],
+      };
+      const listed = await svc.list({ view: "project" }, agentCaller);
+      assert.equal(listed.sessions.length, 1);
+      const sessionKey = listed.sessions[0]!.session_key;
+      const before = await svc.historyRead({ session_key: sessionKey, limit: 50 }, agentCaller);
+      assert.equal(before.entries.length, 2);
+
+      // Revoking `sessions:read` directly via UnifiedPermissionService immediately blocks AI session queries (`C-09`).
+      await hostPerms.service.revoke({ principal: { kind: "human", entry: "workbench" }, project_id: "proj-ups" }, aiGrant.grantId);
+      await assert.rejects(
+        () => svc.historyRead({ session_key: sessionKey, limit: 50 }, agentCaller),
+        (err: unknown) => err instanceof ActionError && err.code === "sessions.project_ai_read_off",
+        "revoking sessions:read directly in UPS immediately blocks history reads",
+      );
+      await assert.rejects(
+        () => svc.list({ view: "project" }, agentCaller),
+        (err: unknown) => err instanceof ActionError && err.code === "sessions.project_ai_read_off",
+        "revoking sessions:read directly in UPS immediately blocks session list",
+      );
+    } finally {
+      svc.close();
+      hostPerms.close();
+    }
+  });
+});
+
+test("decision 91: complete groups retain exact opening messages inline or by a readable material reference", async () => {
+  await withTempDir("molis-sessions-verbatim-", async root => {
+    const homeDir = path.join(root, "home"), userHome = path.join(root, "user");
+    const overDir = path.join(root, "over"), underDir = path.join(root, "under"), limitDir = path.join(root, "limit");
+    const folder = path.join(userHome, ".claude", "projects", "verbatim");
+    for (const dir of [homeDir, folder, overDir, underDir, limitDir]) await mkdir(dir, { recursive: true });
+    const projects = [{ ref: 0, name: "Project", directories: [] }];
+    const frame = { groups: [{ ref: 0, tools: ["claude-code"], directory: underDir, titles: ["Short title"], opening: [""] }], projects };
+    const justUnder = "u".repeat(SUGGEST_INPUT_BUDGET_CHARS - JSON.stringify(frame).length - 1);
+    const long = `  第一行  两个空格\r\n${'😀 "原话"\t'.repeat(SUGGEST_INPUT_BUDGET_CHARS / 6)}最后一行  `;
+    const opening = [long, "  second\n\nparagraph  ", "third"];
+    async function transcript(id: string, cwd: string, texts: string[], title?: string, timestamp = "2026-11-10T10:00:00Z") {
+      await writeFile(path.join(folder, id + ".jsonl"), texts.map(text => JSON.stringify({
+        sessionId: id, cwd, title, timestamp, type: "user", message: { role: "user", content: text },
+      })).join("\n") + "\n");
+    }
+    await transcript("over", overDir, opening);
+    await transcript("sibling", overDir, ["Older opening"], "Sibling title", "2026-11-09T10:00:00Z");
+    await transcript("under", underDir, [justUnder], "Short title");
+    // The small first record also lets discovery index this session independently of its much larger second message.
+    await transcript("limit", limitDir, ["At the memory limit", "界".repeat(Math.floor(RUN_MATERIAL_BYTES.item / 3) + 1)]);
+    type PromptData = { groups: SessionSuggestInput["groups"]; projects: SessionSuggestInput["projects"] | { material_id: string; count: number } };
+    const calls: Array<{ input: PromptData; materials: readonly AgentOnDemandTextMaterial[] }> = [];
+    const svc = new SessionsService(homeDir, createHostSessionsPorts(homeDir, () => undefined, () => {}, {
+      homeRoot: userHome, env: {},
+      ports: { projects: { read: async op => op({ projects: [{ project_id: "p1", display_name: projects[0]!.name }], directories: [], bindings: [] }) } },
+      textGeneration: () => async (prompt, request) => {
+        await request?.beforeDispatch?.();
+        const input = parseFencedMaterials<PromptData>(prompt);
+        calls.push({ input, materials: request?.text_materials ?? [] });
+        const structured = { items: input.groups.map(group => ({ group: group.ref, project: 0, alternatives: [], reason: group.directory!, evidence: [] })) };
+        return { structured, value: JSON.stringify(structured), validateResult() {}, configuredModel: "fixture", reportedModels: [], usage: [],
+          run_ref: { kind: "run", id: "fixture", revision: 1 }, state: "completed" };
+      },
+    }));
+    try {
+      await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON_CALLER);
+      await svc.waitForDiscoveryIdle();
+      const rows = (await svc.list({ view: "unfiled" }, PERSON_CALLER)).sessions;
+      const byId = new Map(rows.map(row => {
+        assert.ok("identity" in row);
+        return [row.identity.native_id, row] as const;
+      }));
+      assert.equal(byId.get("over")!.title, long.trim());
+      const session_key = byId.get("over")!.session_key;
+      const newest = await svc.historyRead({ session_key }, PERSON_CALLER);
+      const history = newest.older_cursor ? await svc.historyRead({ session_key, from: { before: newest.older_cursor } }, PERSON_CALLER) : newest;
+      assert.equal(history.entries[0]?.text, long);
+      assert.equal(history.entries[0]?.truncated, false);
+      const out = await svc.attributionSuggest({ session_keys: rows.map(row => row.session_key) }, PERSON_CALLER);
+      for (const [id, directory] of [["over", overDir], ["sibling", overDir], ["under", underDir]] as const) {
+        const result = out.suggestions.find(item => item.session_key === byId.get(id)!.session_key)?.suggestion;
+        assert.deepEqual([result?.status, result?.reason], ["ready", directory]);
+      }
+      const failure = out.suggestions.find(item => item.session_key === byId.get("limit")!.session_key)?.suggestion;
+      assert.deepEqual([failure?.status, failure?.reason_code], ["failed", "material_too_large"]);
+      const stored = (await svc.list({ view: "unfiled" }, PERSON_CALLER)).sessions.find(row => row.session_key === byId.get("limit")!.session_key)!.attribution;
+      assert.equal(stored.state === "unfiled" && stored.suggestion?.reason_code, failure?.reason_code);
+
+      assert.deepEqual(calls.flatMap(({ input }) => input.groups.map(group => group.directory)).sort(), [overDir, underDir].sort());
+      for (const { input, materials } of calls) {
+        assert.ok(JSON.stringify(input).length <= SUGGEST_INPUT_BUDGET_CHARS);
+        assert.deepEqual(input.projects, projects);
+        assert.equal(Object.hasOwn(input, "text_materials"), false, "deferred bodies stay outside fenced prompt data");
+        const byRef = new Map(materials.map(item => [item.material_id, item]));
+        for (const group of input.groups) {
+          if (group.directory === underDir) {
+            assert.deepEqual(group.opening, [justUnder]);
+            assert.deepEqual(group.titles, ["Short title"]);
+          } else {
+            const material = byRef.get(group.opening[0]!);
+            assert.equal(material?.delivery, "on-demand");
+            assert.equal(material?.text, long);
+            assert.deepEqual(group.opening.map(value => byRef.get(value)?.text ?? value), opening);
+            assert.deepEqual(group.titles.map(value => byRef.get(value)?.text ?? value), [long.trim(), "Sibling title"]);
+            assert.ok(!JSON.stringify(input).includes("最后一行"));
+          }
+        }
+      }
+
+      projects[0]!.name = "项目".repeat(SUGGEST_INPUT_BUDGET_CHARS);
+      calls.length = 0;
+      const catalogResult = await svc.attributionSuggest({ session_keys: [byId.get("under")!.session_key], retry: true }, PERSON_CALLER);
+      assert.equal(catalogResult.suggestions[0]?.suggestion.project?.display_name, projects[0]!.name);
+      const catalogCall = calls[0]!;
+      assert.ok(!Array.isArray(catalogCall.input.projects));
+      const catalogRef = catalogCall.input.projects;
+      const catalog = catalogCall.materials.find(item => item.material_id === catalogRef.material_id);
+      assert.equal(catalog?.delivery, "on-demand");
+      assert.deepEqual(JSON.parse(catalog!.text), projects);
+      assert.ok(JSON.stringify(catalogCall.input).length <= SUGGEST_INPUT_BUDGET_CHARS);
+    } finally { svc.close(); }
+  });
+});
+
+test("a source buffer that stops inside a person message cannot supply a partial opening", async () => {
+  const records = ["Start here", "This message crosses the read buffer"].map(text => JSON.stringify({ type: "user", message: { role: "user", content: text } }));
+  const stream = new Blob([records.join("\n")]).stream();
+  const { lines, stopped } = await readJsonlLines(stream, new AbortController().signal, records[0]!.length + 2);
+  const parsed = parseMessageJsonlLines(lines, stopped);
+  assert.throws(() => paginateAndSearchTranscript(parsed, { opening: true, limit: 2 }), { code: "sessions.file_too_large" });
+  assert.deepEqual(paginateAndSearchTranscript(parsed, { opening: true, limit: 1 }).entries.map(entry => entry.text), ["Start here"]);
+});
+
+test("Codex thread/read returns the complete person message and identifies physical transport overflow", async () => {
+  await withTempDir("molis-codex-material-", async homeRoot => {
+    const binary = path.join(homeRoot, "codex.mjs");
+    const typed = `  😀\r\n${"read the whole opening ".repeat(SUGGEST_INPUT_BUDGET_CHARS)}end  `;
+    await writeFile(path.join(homeRoot, "message"), typed);
+    await writeFile(binary, `#!${process.execPath}
+import { createInterface } from "node:readline";
+import { readFileSync } from "node:fs";
+for await (const line of createInterface({ input: process.stdin })) {
+  const { id, method, params } = JSON.parse(line);
+  if (id === undefined) continue;
+  const text = readFileSync("message", "utf8");
+  const content = params.threadId === "overflow" ? text.repeat(4) : text;
+  const result = method === "initialize" ? {} : { thread: { turns: [{ items: [{ type: "userMessage", content: [{ type: "text", text: content }] }] }] } };
+  process.stdout.write(JSON.stringify({ id, jsonrpc: "2.0", result }) + "\\n");
+}`, { mode: 0o755 });
+    const rpc = createHostCodexProtocolsPort({ homeRoot, sourceEnv: {}, resolveBinary: async () => ({ binary, env: {} }) });
+    const signal = new AbortController().signal;
+    assert.ok(rpc);
+    const read = await rpc.codexThreadRead(homeRoot, "verbatim", signal);
+    assert.deepEqual(read.entries.map(entry => [entry.text, entry.truncated]), [[typed, false]]);
+    await assert.rejects(rpc.codexThreadRead(homeRoot, "overflow", signal), { code: "sessions.material_too_large" });
+  });
+});
+
+test("C-02 ai-04: attribution suggest redacts secrets in the opening messages, titles, directories, and project names it sends whole", async () => {
+  await withTempDir("molis-sessions-redact-before-cut-", async root => {
+    const homeDir = path.join(root, "home"), userHome = path.join(root, "user");
+    const longDirBase = path.join(root, "w", "a".repeat(80), "b".repeat(80), "c".repeat(80));
+    const tokenSuffix = "SecretPayload9876543210ABCDEF";
+    const dirToken = ["ghp", tokenSuffix].join("_");
+    const titleToken = ["npm", tokenSuffix].join("_");
+    const openingToken = ["sk", "live", tokenSuffix].join("_");
+    const projectToken = ["hf", tokenSuffix].join("_");
+    const longDir = path.join(longDirBase, "d".repeat(Math.max(10, 290 - longDirBase.length)), dirToken);
+    for (const dir of [homeDir, userHome, longDir]) await mkdir(dir, { recursive: true });
+
+    // Place one secret straddling the 200-char title cut and another straddling the 300-char opening cut.
+    const openingText = `${"x".repeat(190)} ${titleToken} ${"y".repeat(60)} ${openingToken} trailing words`;
+    await writeClaudeSession(userHome, "boundary", "cut-1", longDir, openingText, "2026-11-10T10:00:00Z");
+
+    // Place a secret token straddling the 120-character project display_name truncation boundary (chars ~110..145).
+    const longProjectName = `${"p".repeat(110)} ${projectToken} tail`;
+    const snapshot: SessionProjectSnapshot = {
+      projects: [{ project_id: "p-cut", display_name: longProjectName }],
+      directories: [],
+      bindings: [],
+    };
+    let capturedTitle = "";
+    let capturedOpening = "";
+    let capturedDirectory = "";
+    let capturedProjectName = "";
+    const suggester: SessionAttributionSuggester = {
+      promptVersion: () => 1,
+      suggest: async input => {
+        capturedTitle = input.groups[0]?.titles[0] ?? "";
+        capturedOpening = input.groups[0]?.opening[0] ?? "";
+        capturedDirectory = input.groups[0]?.directory ?? "";
+        capturedProjectName = input.projects[0]?.name ?? "";
+        return { items: [{ group: 0, project: 0, alternatives: [], reason: "matched", evidence: [] }] };
+      },
+    };
+    const svc = new SessionsService(homeDir, createHostSessionsPorts(homeDir, () => undefined, () => {}, {
+      homeRoot: userHome,
+      ports: { projects: { read: async op => op(snapshot) }, suggester: () => suggester },
+    }));
+    try {
+      await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON_CALLER);
+      await svc.waitForDiscoveryIdle();
+      const key = (await svc.list({ view: "unfiled" }, PERSON_CALLER)).sessions[0]!.session_key;
+      await svc.attributionSuggest({ session_keys: [key] }, PERSON_CALLER);
+
+      assert.equal(capturedTitle.includes("npm_"), false, "truncated title must not leak npm_ prefix");
+      assert.equal(capturedTitle.includes("SecretPayload"), false, "truncated title must not leak token payload");
+      assert.ok(capturedTitle.includes("[REDACTED"), "title keeps redaction marker");
+
+      assert.equal(capturedOpening.includes("sk_live_"), false, "truncated opening message must not leak sk_live_ prefix");
+      assert.equal(capturedOpening.includes("SecretPayload"), false, "truncated opening message must not leak token payload");
+      assert.ok(capturedOpening.includes("[REDACTED"), "opening message keeps redaction marker");
+
+      assert.equal(capturedDirectory.includes("ghp_"), false, "truncated directory must not leak ghp_ prefix");
+      assert.equal(capturedDirectory.includes("SecretPayload"), false, "truncated directory must not leak token payload");
+
+      assert.equal(capturedProjectName.includes("hf_"), false, "truncated project name must not leak hf_ prefix");
+      assert.equal(capturedProjectName.includes("SecretPayload"), false, "truncated project name must not leak token payload");
+    } finally {
+      svc.close();
+    }
+  });
+});
+
+test("session pages keep a stable sorting key across ties, filters and changes between requests", async () => {
+  await withTempDir("molis-session-pages-", async root => {
+    const home = path.join(root, "home"), user = path.join(root, "user");
+    await mkdir(home); await mkdir(user);
+    const day = "2026-11-01T00:00:00Z";
+    await writeClaudeSession(user, "fixture", "seed", null, "seed", day);
+    const svc = new SessionsService(home, buildTestPorts(home, user, {
+      snapshot: { projects: [], directories: [], bindings: [] }, nowIso: day, searchEvents: 0,
+    }));
+    try {
+      await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON_CALLER);
+      await svc.waitForDiscoveryIdle();
+      const db = new DatabaseSync(homeSqlitePath(home, "home"));
+      try {
+        const seed = db.prepare("SELECT location_key FROM external_sessions WHERE native_id = 'seed'").get()!;
+        db.prepare("DELETE FROM external_sessions").run();
+        const insert = db.prepare(`INSERT INTO external_sessions (session_key, native_id, entry_id, location_key, title, seen_via, last_activity_at)
+          VALUES (?, ?, 'claude-code', ?, ?, ?, ?)`);
+        const add = (key: string, title: string, at = day, alias = true) =>
+          insert.run(key, key, seed.location_key!, title, JSON.stringify(alias ? ["codex"] : []), at);
+        add("a", "Élan"); add("b", "other"); add("c", "ÉLAN"); add("d", "élan", day, false); add("e", "Élan", "2026-10-31T00:00:00Z");
+        const keys = (page: Awaited<ReturnType<typeof svc.list>>) => page.sessions.map(row => row.session_key);
+        for (const [filters, expected] of [
+          [{}, ["a", "b", "c", "d", "e"]],
+          [{ query: "éLaN", entry_ids: ["codex"] }, ["a", "c", "e"]],
+        ] as const) {
+          const selection = { view: "all" as const, ...filters, ...("entry_ids" in filters ? { entry_ids: [...filters.entry_ids] } : {}) };
+          const whole = await svc.list(selection, PERSON_CALLER);
+          assert.deepEqual(keys(whole), expected);
+          const collected: string[] = [];
+          let cursor: string | null = null;
+          do {
+            const page = await svc.list({ ...selection, limit: 2, cursor }, PERSON_CALLER);
+            assert.ok(page.sessions.length > 0 && collected.length < expected.length);
+            assert.equal(page.unfiled_count, 5);
+            assert.equal(page.sources.find(source => source.entry_id === "claude-code")?.session_count, 5);
+            collected.push(...keys(page));
+            cursor = page.next_cursor;
+          } while (cursor);
+          assert.deepEqual(collected, keys(whole));
+        }
+        const first = await svc.list({ view: "all", limit: 2 }, PERSON_CALLER);
+        assert.deepEqual(keys(first), ["a", "b"]);
+        db.prepare("DELETE FROM external_sessions WHERE session_key IN ('b','d')").run();
+        add("newest", "new", "2026-11-02T00:00:00Z"); add("bb", "later at same timestamp");
+        const second = await svc.list({ view: "all", limit: 2, cursor: first.next_cursor }, PERSON_CALLER);
+        assert.deepEqual(keys(second), ["bb", "c"]);
+        const last = await svc.list({ view: "all", limit: 2, cursor: second.next_cursor }, PERSON_CALLER);
+        assert.deepEqual(keys(last), ["e"]);
+        assert.equal(last.next_cursor, null);
+      } finally { db.close(); }
+    } finally { await svc.close(); }
+  });
+});

@@ -17,7 +17,7 @@ pub(super) fn rows(set: &D1Result) -> ApiResult<Vec<Value>> {
     Ok(set.results::<Value>()?)
 }
 
-fn number(url: &Url, name: &str, default: i64) -> ApiResult<i64> {
+pub(super) fn number(url: &Url, name: &str, default: i64) -> ApiResult<i64> {
     let Some((_, value)) = url.query_pairs().find(|(key, _)| key == name) else {
         return Ok(default);
     };
@@ -73,20 +73,25 @@ pub(super) async fn changes(db: &D1Database, room: &Value, req: &Request) -> Api
     Ok(response)
 }
 
-/// Advance the cursor so existing readers replace the cached message with its redaction.
+/// Advance the cursor so a reader replaces the cached message with its redaction.
 pub(super) async fn retract(
     db: &D1Database,
-    guard: D1PreparedStatement,
+    mut batch: Vec<D1PreparedStatement>,
     room: &str,
     input: &Value,
 ) -> ApiResult<Value> {
     let id = string(input, "messageId", 500)?;
-    let result = db.batch(vec![guard,
-        db.prepare("UPDATE im_messages SET body='…',subjects_json='[]',quote_id=NULL,shared_message_id=NULL,
-            sequence=(SELECT MAX(sequence)+1 FROM im_messages) WHERE room_id=?1 AND id=?2 RETURNING id")
-            .bind(&[room.into(),id.into()])?,
-        db.prepare("UPDATE im_rooms SET last_sequence=(SELECT MAX(sequence) FROM im_messages WHERE room_id=?1)
-            WHERE id=?1 AND EXISTS(SELECT 1 FROM im_messages WHERE room_id=?1 AND id=?2)").bind(&[room.into(),id.into()])?
-    ]).await.map_err(access::transaction_error)?;
-    rows(&result[1])?.pop().ok_or(Failure(404, "NOT_FOUND"))
+    batch.push(db.prepare("UPDATE im_messages SET body='…',subjects_json='[]',quote_id=NULL,shared_message_id=NULL,
+        sequence=(SELECT MAX(sequence)+1 FROM im_messages) WHERE room_id=?1 AND id=?2")
+        .bind(&[room.into(), id.into()])?);
+    batch.push(db.prepare("UPDATE im_rooms SET last_sequence=(SELECT MAX(sequence) FROM im_messages WHERE room_id=?1)
+        WHERE id=?1 AND EXISTS(SELECT 1 FROM im_messages WHERE room_id=?1 AND id=?2)").bind(&[room.into(),id.into()])?);
+    batch.push(
+        db.prepare("SELECT id FROM im_messages WHERE room_id=?1 AND id=?2")
+            .bind(&[room.into(), id.into()])?,
+    );
+    let mut result = db.batch(batch).await.map_err(access::transaction_error)?;
+    rows(&result.pop().ok_or(Failure(503, "IM_UNAVAILABLE"))?)?
+        .pop()
+        .ok_or(Failure(404, "NOT_FOUND"))
 }

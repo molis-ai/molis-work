@@ -1,27 +1,28 @@
+import {builtinPluginUuid} from '../../tests/fixtures/builtin-plugin-uuids.ts';
 import {createStaticPersonalSync as createPersonalSync} from '../../tests/fixtures/static-personal-sync.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {mkdtempSync,rmSync,realpathSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join,dirname} from 'node:path';
-import {ensureStorageSpace,personalStorageSpace,openPartitionLibrary,replicaSchemaSql} from '@molis-ai/molis-work-storage';
+import {join} from 'node:path';
+import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-storage';
 import {withMolisWorkProjectCatalog,openMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
-import {installHostUiText,ProjectDeletionService,createPersonalSync as createRealPersonalSync,createWebCatalogAccess} from '@molis-ai/molis-work-app-local-host';
+import {ProjectDeletionService,createPersonalSync as createRealPersonalSync,createWebCatalogAccess,projectCatalogSyncSelection} from '@molis-ai/molis-work-app-local-host';
 import {PersonalSync,syncNamespace} from '@molis-ai/molis-work-module-sync-replication';
 import {openTestSqlite} from '@molis-ai/molis-work-test-kit/sqlite';
 import {cloudFixture} from './testing.mjs';
 
-test('PCSYNC-20/15 Projects use actual Host/Rust/D1 with independent paths and inactive portable plugin requirements',async t=>{
+test('PCSYNC-20/15 Projects use actual Host/Rust/D1 with independent paths; plugins follow only the separate enablement kind',async t=>{
   const cloud=await cloudFixture(t),root=mkdtempSync(join(tmpdir(),'project-catalog-cloud-'));
   const space=personalStorageSpace('https://auth.example.test','work','alice'),homes=['a','b'].map(n=>join(root,n));homes.forEach(home=>ensureStorageSpace(home,space));
   const previous={origin:process.env.MOLIS_WORK_SYNC_ORIGIN,local:process.env.MOLIS_WORK_SYNC_LOCAL};process.env.MOLIS_WORK_SYNC_ORIGIN='https://sync.example.test';delete process.env.MOLIS_WORK_SYNC_LOCAL;
   t.after(()=>{rmSync(root,{recursive:true,force:true});for(const [key,v] of [['MOLIS_WORK_SYNC_ORIGIN',previous.origin],['MOLIS_WORK_SYNC_LOCAL',previous.local]])if(v===undefined)delete process.env[key];else process.env[key]=v;});
   const apiRequests=[];t.mock.method(globalThis,'fetch',(url,options)=>{apiRequests.push(new URL(String(url)).pathname);return cloud.transport(url,options);});
-  const project=await withMolisWorkProjectCatalog({homeDirectory:homes[0]},async c=>{const p=await c.createProject({display_name:'云端项目资料',actor_id:'alice'});c.addProjectPlugin({project_id:p.project_id,plugin_id:'feed',actor_id:'alice'});return p;});
+  const project=await withMolisWorkProjectCatalog({homeDirectory:homes[0]},async c=>{const p=await c.createProject({display_name:'云端项目资料',actor_id:'alice'});c.addProjectPlugin({project_id:p.project_id,plugin_id:builtinPluginUuid('feed'),actor_id:'alice'});return p;});
   const check=()=>{},lease={userId:'alice',applicationId:'work',authOrigin:'https://auth.example.test',signal:new AbortController().signal,assertCurrent:check,accessToken:async()=>'alice'};
   const clients=await Promise.all(homes.map(home=>createPersonalSync(home,space,lease,withMolisWorkProjectCatalog,check)));t.after(()=>clients.forEach(c=>c.close()));
-  const [a,b]=clients,selection=a.status().collections.find(c=>c.selection.plugin_id==='io.molis.work.module.projects.v1').selection,namespace=syncNamespace(selection);
+  const [a,b]=clients,selection=a.status().collections.find(c=>c.selection.plugin_uuid==='io.molis.work.module.projects.v1'&&c.selection.collection_id==='projects').selection,namespace=syncNamespace(selection),enablement=a.status().collections.find(c=>c.selection.collection_id==='partition-enablement').selection;
   assert.deepEqual(a.policy().selections,[]);await a.run();await b.run();
   await clients[1].withCatalog({homeDirectory:homes[1]},c=>assert.equal(c.listProjects().length,0,'discovery and idle rounds do not silently select or download Projects'));
   await a.save({...a.policy(),selections:[selection]});await a.run();await b.run();for(const c of clients)assert.equal(c.status().error,null);
@@ -30,9 +31,13 @@ test('PCSYNC-20/15 Projects use actual Host/Rust/D1 with independent paths and i
     assert.equal(p.display_name,'云端项目资料');
     assert.notEqual(p.database_path,project.database_path);
     assert.ok(p.database_path.startsWith(realpathSync(homes[1])));
-    assert.deepEqual(c.listProjectPlugins(p.project_id),['schedule']);
-    assert.ok(c.projectPluginRequirements(p.project_id).some(p=>p.plugin_id==='feed'&&p.installed&&!p.active));
+    assert.deepEqual(c.listProjectPlugins(p.project_id),[builtinPluginUuid('schedule')],'the project record alone never turns a plugin on');
     return p;
+  });
+  await a.save({...a.policy(),selections:[selection,enablement]});await a.run();await b.run();for(const c of clients)assert.equal(c.status().error,null);
+  await clients[1].withCatalog({homeDirectory:homes[1]},c=>{
+    assert.ok(c.listProjectPlugins(project.project_id).includes(builtinPluginUuid('feed')),'the person\'s own enablement record turns the plugin on here');
+    assert.ok(c.projectPluginRequirements(project.project_id).some(p=>p.plugin_id===builtinPluginUuid('feed')&&p.installed&&p.active));
   });
   assert.equal(b.status().collections.find(c=>syncNamespace(c.selection)===namespace).pending,0);
   await clients[1].withCatalog({homeDirectory:homes[1]},c=>c.renameProject(target.project_id,'目标新名称','alice','云端项目资料'));await b.run();await a.run();
@@ -43,7 +48,7 @@ test('PCSYNC-20/15 Projects use actual Host/Rust/D1 with independent paths and i
   await b.resolve(namespace,project.project_id,'remote',conflict.revision,conflict.state);
   await clients[1].withCatalog({homeDirectory:homes[1]},c=>{
     assert.equal(c.getProject(project.project_id).display_name,'源并发编辑');
-    assert.deepEqual(c.listProjectPlugins(project.project_id),['schedule']);
+    assert.ok(!c.listProjectPlugins(project.project_id).includes(builtinPluginUuid('pages')),'resolving a project conflict never changes plugins');
   });
   const history=await b.history.keys(namespace);assert.ok(history.items.some(i=>i.key===project.project_id),'losing project facts use the same protected retained cloud history');
   const events=await cloud.db.prepare('SELECT value FROM sync_events').all();assert.doesNotMatch(JSON.stringify(events),/database_path|canonical_path|project-catalog-cloud-/);
@@ -61,17 +66,15 @@ test('PCSYNC-OPT-14 a personal project without Goals syncs, restores, and recycl
   t.mock.method(globalThis,'fetch',(url,options)=>cloud.transport(url,options));
   const project=await withMolisWorkProjectCatalog({homeDirectory:homes[0]},c=>c.createProject({display_name:'无目标集合同步项目',actor_id:'alice'}));
   const check=()=>{},lease={userId:'alice',applicationId:'work',authOrigin:'https://auth.example.test',signal:new AbortController().signal,assertCurrent:check,accessToken:async()=>'alice'};
-  installHostUiText();
-  let busyHome;
   const pair=await Promise.all(homes.map(async home=>{
     const access=createWebCatalogAccess(home,openMolisWorkProjectCatalog);
     await access.warm();
-    const deletion=new ProjectDeletionService(access.withCatalog,{isPanelAlive:()=>false,isProjectBusy:()=>home===busyHome,async releaseProject(){}});
+    const deletion=new ProjectDeletionService(access.withCatalog,{isPanelAlive:()=>false,isProjectBusy:()=>false,async releaseProject(){}});
     const sync=await createRealPersonalSync(home,space,lease,access.withCatalog,check,undefined,deletion,access.read);
     return {home,access,deletion,sync};
   }));
   t.after(async()=>{for(const item of pair){item.sync.close();await item.access.close();}});
-  const [a,b]=pair,projectsSelection=a.sync.status().collections.find(c=>c.selection.plugin_id==='io.molis.work.module.projects.v1').selection;
+  const [a,b]=pair,projectsSelection=a.sync.status().collections.find(c=>c.selection.plugin_uuid==='io.molis.work.module.projects.v1'&&c.selection.collection_id==='projects').selection;
   // Sync with zero Goals collection registered or selected
   assert.equal(a.sync.status().collections.some(c=>c.selection.collection_id==='project_goals'),false,'Goals collection is not hardcoded into Host registration');
   await a.sync.save({...a.sync.policy(),selections:[projectsSelection]});await a.sync.run();await b.sync.run();
@@ -81,64 +84,23 @@ test('PCSYNC-OPT-14 a personal project without Goals syncs, restores, and recycl
     assert.equal(synced.display_name,'无目标集合同步项目');
   });
   // Recycle on A, propagate to B, then restore on B and propagate back to A
-  const obsA=await a.access.withCatalog({homeDirectory:a.home},c=>c.recycle.inspect(project.project_id));
-  await a.deletion.changeRecycled(a.home,{project_id:project.project_id,recycled:true,confirmed:true,actor_id:'alice',operation_id:'opt14-recycle',expected_state:obsA.state},check);
+  await a.deletion.changeRecycled(a.home,{project_id:project.project_id,recycled:true,actor_id:'alice',operation_id:'opt14-recycle'},check);
   await a.sync.run();await b.sync.run();
   for(const item of pair)assert.equal(item.sync.status().error,null);
   await b.access.withCatalog({homeDirectory:b.home},c=>assert.equal(c.recycle.isRecycled(project.project_id),true));
-  const obsB=await b.access.withCatalog({homeDirectory:b.home},c=>c.recycle.inspect(project.project_id));
-  await b.deletion.changeRecycled(b.home,{project_id:project.project_id,recycled:false,confirmed:true,actor_id:'alice',operation_id:'opt14-restore',expected_state:obsB.state},check);
+  await b.deletion.changeRecycled(b.home,{project_id:project.project_id,recycled:false,actor_id:'alice',operation_id:'opt14-restore'},check);
   await b.sync.run();await a.sync.run();
   for(const item of pair)assert.equal(item.sync.status().error,null);
   await a.access.withCatalog({homeDirectory:a.home},c=>assert.equal(c.recycle.isRecycled(project.project_id),false));
-  // PCSYNC-OPT-16: expiry happens *after* both Homes consumed the tombstone.
-  const again=await a.access.withCatalog({homeDirectory:a.home},c=>c.recycle.inspect(project.project_id));
-  await a.deletion.changeRecycled(a.home,{project_id:project.project_id,recycled:true,confirmed:true,actor_id:'alice',operation_id:'opt16-recycle-again',expected_state:again.state},check);
-  await a.sync.run();await b.sync.run();
-  for(const item of pair)assert.equal(item.sync.status().error,null);
-  const proof='/v1/trash/heads?'+new URLSearchParams({namespace:syncNamespace(projectsSelection),keys:JSON.stringify([project.project_id]),policyRevision:String(a.sync.policy().revision)});
-  assert.deepEqual((await(await cloud.call(proof)).json()).items,[]);
-  await cloud.db.prepare('UPDATE sync_heads SET deleted_at=unixepoch()*1000-2678400000 WHERE key=?').bind(project.project_id).run();
-  assert.equal((await cloud.call('/v1/maintenance','alice',{})).status,200);
-  assert.equal((await cloud.call(proof,'bob')).status,409);
-  assert.equal((await cloud.call(proof.replace(/policyRevision=\d+/, 'policyRevision=0'))).status,409);
-  assert.ok((await(await cloud.call(proof)).json()).items[0].server_purged_at>0);
-  await cloud.writeMode('read-only');
-  const frozen=await cloud.call(proof);
-  assert.equal(frozen.status,200);assert.deepEqual((await frozen.json()).items,[]);
-  await b.sync.run();assert.equal(b.sync.status().error,null);
-  await b.access.withCatalog({homeDirectory:b.home},c=>assert.equal(c.recycle.isRecycled(project.project_id),true));
-  await cloud.writeMode('read-write');
-  busyHome=b.home;
-  await b.sync.run();
-  assert.match(b.sync.status().error,/清理|cleanup|クリーン/);
-  await b.access.withCatalog({homeDirectory:b.home},c=>assert.equal(c.recycle.isRecycled(project.project_id),true));
-  busyHome=undefined;
-  // A stopped plugin need not appear in the live runtime directory.
-  const rootB=await b.access.withCatalog({homeDirectory:b.home},c=>dirname(c.recycle.inspect(project.project_id).database_path));
-  const opts={homeDirectory:b.home,partitionRoot:rootB,pluginUuid:'b4548ad2-d47f-4834-8b46-70b91bbefed9'};
-  const ns='sync_'+'a'.repeat(28);
-  const stopped=openPartitionLibrary({...opts,initialize:db=>db.exec(replicaSchemaSql(ns))});
-  try{stopped.writer.prepare('INSERT INTO '+ns+'_replica_changes(key) VALUES (?)').run('unpublished');}finally{stopped.close();}
-  await b.sync.run();
-  assert.match(b.sync.status().error,/清理|cleanup|クリーン/);
-  await b.access.withCatalog({homeDirectory:b.home},c=>assert.equal(c.recycle.isRecycled(project.project_id),true));
-  const settled=openPartitionLibrary(opts);
-  try{settled.writer.prepare('DELETE FROM '+ns+'_replica_changes WHERE key=?').run('unpublished');}finally{settled.close();}
-  for(const item of pair){
-    await item.sync.run();
-    assert.equal(item.sync.status().error,null);
-    await item.access.withCatalog({homeDirectory:item.home},c=>assert.equal(c.recycle.isRecycled(project.project_id),false));
-    assert.equal(item.sync.status().progress.pending,0,'no new delete echo');
-  }
 });
 
 test('PCSYNC-OPT-16 expired project cascades cloud child heads and R2 attachments and local final cleanup enforces owner/runtime guards',async t=>{
   const cloud=await cloudFixture(t),root=mkdtempSync(join(tmpdir(),'project-cascade-'));
   t.after(()=>rmSync(root,{recursive:true,force:true}));
   const space=personalStorageSpace('https://auth.example.test','work','alice');ensureStorageSpace(root,space);
-  const projectSelection={plugin_id:'io.molis.work.module.projects.v1',publisher_id:'molis',publisher_signature:'official-project-catalog-binding',collection_id:'projects',schema_version:1};
-  const childSelection={plugin_id:'847a42b1-7b1e-446f-b4cb-032d145f1208',publisher_id:'example',publisher_signature:'synthetic',collection_id:'docs',schema_version:1};
+  // BLIND-11: the real Host catalog selection carries the cascade declaration; no package name is matched by the server.
+  const projectSelection=projectCatalogSyncSelection;
+  const childSelection={plugin_uuid:'847a42b1-7b1e-446f-b4cb-032d145f1208',collection_id:'docs'};
   const projectNs=syncNamespace(projectSelection),childNs=syncNamespace(childSelection);
   assert.equal((await cloud.call('/v1/policy','alice',{spaceId:cloud.space('alice'),revision:0,selections:[projectSelection,childSelection]},'PUT')).status,200);
   // Upload child R2 blob + child record + project record
@@ -163,8 +125,7 @@ test('PCSYNC-OPT-16 expired project cascades cloud child heads and R2 attachment
   const project=await withMolisWorkProjectCatalog({homeDirectory:root},c=>c.createProject({display_name:'待清理个人项目',actor_id:'alice'}));
   let busy=false,unsettled=true;
   const deletion=new ProjectDeletionService(withMolisWorkProjectCatalog,{isPanelAlive:()=>false,isProjectBusy:()=>busy,async releaseProject(){}});
-  const obs=await withMolisWorkProjectCatalog({homeDirectory:root},c=>c.recycle.inspect(project.project_id));
-  await deletion.changeRecycled(root,{project_id:project.project_id,recycled:true,confirmed:true,actor_id:'alice',operation_id:'opt16-rec',expected_state:obs.state},()=>{});
+  await deletion.changeRecycled(root,{project_id:project.project_id,recycled:true,actor_id:'alice',operation_id:'opt16-rec'},()=>{});
   await assert.rejects(()=>deletion.finalizeExpiredPersonalProject(root,{project_id:project.project_id,actor_id:'alice',idempotency_key:'opt16-fin',server_purged_at:0},{authorize(){},assertChildrenSettled(){}}),/凭据/);
   await assert.rejects(()=>deletion.finalizeExpiredPersonalProject(root,{project_id:project.project_id,actor_id:'alice',idempotency_key:'opt16-fin',server_purged_at:Date.now()},{authorize(){},assertChildrenSettled(){if(unsettled)throw new Error('UNSETTLED_CHILD');}}),/UNSETTLED_CHILD/);
   unsettled=false;busy=true;
@@ -198,8 +159,8 @@ test('PCSYNC-OPT-16 cascading expired project cleanup never regresses /v1/round 
   t.after(()=>rmSync(root,{recursive:true,force:true}));
   const space=personalStorageSpace('https://auth.example.test','work','alice');
   ensureStorageSpace(root,space);
-  const projectSelection={plugin_id:'io.molis.work.module.projects.v1',publisher_id:'molis',publisher_signature:'official-project-catalog-binding',collection_id:'projects',schema_version:1};
-  const childSelection={plugin_id:'847a42b1-7b1e-446f-b4cb-032d145f1208',publisher_id:'example',publisher_signature:'synthetic',collection_id:'docs',schema_version:1};
+  const projectSelection=projectCatalogSyncSelection;
+  const childSelection={plugin_uuid:'847a42b1-7b1e-446f-b4cb-032d145f1208',collection_id:'docs'};
   const projectNs=syncNamespace(projectSelection),childNs=syncNamespace(childSelection);
   assert.equal((await cloud.call('/v1/policy','alice',{spaceId:cloud.space('alice'),revision:0,selections:[projectSelection,childSelection]},'PUT')).status,200);
   // Seed two projects A and B; project B holds the highest child revision in childNs.

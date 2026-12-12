@@ -4,6 +4,8 @@ import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import type { PlatformShellTopic } from "@molis-ai/molis-work-contracts/platform/shell-events";
+import { onPlatformChange } from "@molis-ai/molis-work-app-local-host";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 test("S-team-discussion a delayed submit after revocation cannot enqueue or send", async (t) => {
@@ -30,7 +32,6 @@ test("S-team-discussion a delayed submit after revocation cannot enqueue or send
     switch (new URL(input).pathname) {
       case "/v1/im/shares": return Response.json({projectId: "remote"});
       case "/v1/im/rooms/ensure": return Response.json(room);
-      case "/v1/im/rooms/room/changes": return new Response(null,{status:304});
       case "/v1/im/rooms/room/bootstrap": return Response.json({room, threads: [], messages: [], reads: []});
       case "/v1/im/rooms/room/messages":
         sends.push(JSON.parse(String(init?.body)).clientId);
@@ -73,43 +74,113 @@ test("S-team-discussion a delayed submit after revocation cannot enqueue or send
   }
 });
 
-test("T5 confirmed seat withdrawal closes streams and clears only that tenant's cached rooms", async t => {
-  const { CloudImClient } = await import("../apps/local-host/dist/cloud-im-client.js");
-  const { mkdtempSync, rmSync } = await import("node:fs");
-  const { tmpdir } = await import("node:os");
-  const { Socket } = await import("node:net");
-  const { ensureStorageSpace, releaseHeldHomeSqlite } = await import("@molis-ai/molis-work-storage");
-  const home = mkdtempSync(join(tmpdir(), "team-im-cache-"));
-  ensureStorageSpace(home);
-  const client = new CloudImClient(home, "https://sync.test", {
-    userId: "alice", authOrigin: "https://auth.test", applicationId: "work",
-    signal: new AbortController().signal, assertCurrent() {}, async accessToken() { return "fixture"; },
+// The Worker side (membership and share checked inside the commit) runs in apps/sync-worker/im.test.mjs on real D1; the
+// root suite has no Worker build, so here the Worker is a stand-in answering exactly as that commit refusal does.
+test("S-team-discussion a send the Worker refuses at commit after the author left the team is not kept, resent or shown", async (t) => {
+  const originalLocal = process.env.MOLIS_WORK_SYNC_LOCAL;
+  process.env.MOLIS_WORK_SYNC_LOCAL = "1";
+  t.after(() => {
+    if (originalLocal === undefined) delete process.env.MOLIS_WORK_SYNC_LOCAL;
+    else process.env.MOLIS_WORK_SYNC_LOCAL = originalLocal;
   });
-  t.after(() => { client.close(); releaseHeldHomeSqlite(home); rmSync(home, { recursive: true, force: true }); });
-  client.cache(c => {
-    for (const [id, tenant] of [["a", "one"], ["b", "one"], ["c", "two"]] as const) {
-      c.bind(id, {id, projectId:id, tenantId:tenant, title:id, lastSequence:1});
-      c.save(id, [{id:"m", roomId:id, sequence:1, body:"private", clientId:"sent", threadId:null, authorUserId:"alice",
-        authorDisplayName:"Alice", createdAt:1, quoteId:null, sharedMessageId:null}], [{id:"t", title:"private", sourceMessageId:null, createdAt:1}], 1);
-      c.read(id,"main",1);
-      c.enqueue(id,"draft","messages",{body:"private"},"private");
+  const runtime = await serveHomeRuntime(t, {}, { cloudImLease: {
+    userId: "author", authOrigin: "https://auth.invalid", applicationId: "work",
+    signal: new AbortController().signal,
+    assertCurrent() {},
+    async accessToken() { return "fixture-account"; },
+  } });
+  const project = await runtime.project("Left team");
+  const base = "/projects/" + project.project_id + "/api/cloud-im";
+  const room = { id: "room-left", projectId: "remote-left", tenantId: "team", title: "Left team", lastSequence: 0 };
+  const originalFetch = globalThis.fetch;
+  const sends: string[] = [];
+  t.mock.method(globalThis, "fetch", async (input: Parameters<typeof globalThis.fetch>[0], init?: RequestInit) => {
+    if (typeof input !== "string" || !input.startsWith("http://127.0.0.1:8788/")) return originalFetch(input, init);
+    switch (new URL(input).pathname) {
+      case "/v1/im/shares": return Response.json({projectId: "remote-left"});
+      case "/v1/im/rooms/ensure": return Response.json(room);
+      case "/v1/im/rooms/room-left/bootstrap": return Response.json({room, threads: [], messages: [], reads: []});
+      // Admitted, then refused by the membership condition of its own transaction (server/src/im/access.rs).
+      case "/v1/im/rooms/room-left/messages":
+        sends.push(JSON.parse(String(init?.body)).clientId);
+        return Response.json({error: "FORBIDDEN"}, {status: 403});
+      default: throw new Error("Unexpected Worker path " + new URL(input).pathname);
     }
   });
-  const ended = deferred();
-  const stream = new http.ServerResponse(new http.IncomingMessage(new Socket()));
-  t.mock.method(stream, "end", () => { ended.resolve(); return stream; });
-  t.mock.method(globalThis, "fetch", async () => Response.json({error:"TEAM_SEAT_REVOKED"}, {status:403}));
-  client.watch(client.cache(c=>c.link("a")!), stream);
-  await ended.promise;
-  client.cache(c => {
-    for (const id of ["a","b","c"]) {
-      const retained = id === "c";
-      assert.equal(c.link(id)?.revoked, retained ? 0 : 1);
-      assert.equal(c.messages(id,"",99).length, Number(retained));
-      assert.equal(c.threads(id).length, Number(retained));
-      assert.equal(Object.keys(c.positions(id)).length, Number(retained));
-      assert.equal(c.pending(id).length, Number(retained));
-      assert.deepEqual(c.drafts(id), []);
+  assert.equal((await runtime.request(base + "/publish", {method: "POST", body: {tenantId: "team"}})).status, 200);
+  const path = base + "/rooms/room-left/messages";
+  assert.equal((await runtime.request(path, {method: "POST", body: {client_id: "late", body: "said too late"}})).status, 403);
+  assert.equal((await runtime.request(path, {method: "POST", body: {client_id: "again", body: "and again"}})).status, 403);
+  assert.deepEqual(sends, ["late"], "the refused send is neither retried nor followed by another");
+  const state = await (await runtime.request(base + "/state")).json();
+  assert.equal(state.revoked, true);
+  assert.deepEqual(state.drafts, ["said too late"], "the author keeps their own words, unsent");
+  const db = new DatabaseSync(join(runtime.home, "home", "home.db"), {readOnly: true});
+  try {
+    assert.equal(db.prepare("SELECT count(*) n FROM cloud_im_outbox WHERE held=0").get()?.n, 0);
+    assert.equal(db.prepare("SELECT count(*) n FROM cloud_im_messages").get()?.n, 0);
+  } finally {
+    db.close();
+  }
+});
+
+test("P1-11 / localhost-02 cloud-im retires per-room SSE/polling and publishes room changes on /api/events (`cloud-im` topic)", async (t) => {
+  const originalLocal = process.env.MOLIS_WORK_SYNC_LOCAL;
+  process.env.MOLIS_WORK_SYNC_LOCAL = "1";
+  t.after(() => {
+    if (originalLocal === undefined) delete process.env.MOLIS_WORK_SYNC_LOCAL;
+    else process.env.MOLIS_WORK_SYNC_LOCAL = originalLocal;
+  });
+  const runtime = await serveHomeRuntime(t, {}, { cloudImLease: {
+    userId: "author", authOrigin: "https://auth.invalid", applicationId: "work",
+    signal: new AbortController().signal,
+    assertCurrent() {},
+    async accessToken() { return "fixture-account"; },
+  } });
+  const topics: PlatformShellTopic[] = [];
+  t.after(onPlatformChange(runtime.home, topic => topics.push(topic)));
+
+  const project = await runtime.project("Cloud SSE");
+  const base = "/projects/" + project.project_id + "/api/cloud-im";
+  const room = { id: "room-sse", projectId: "remote-sse", tenantId: "team", title: "Cloud SSE", lastSequence: 0 };
+  let changePolls = 0;
+  const originalFetch = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", async (input: Parameters<typeof globalThis.fetch>[0], init?: RequestInit) => {
+    if (typeof input !== "string" || !input.startsWith("http://127.0.0.1:8788/")) return originalFetch(input, init);
+    const url = new URL(input);
+    switch (url.pathname) {
+      case "/v1/im/shares": return Response.json({ projectId: "remote-sse" });
+      case "/v1/im/rooms/ensure": return Response.json(room);
+      case "/v1/im/rooms/room-sse/bootstrap": return Response.json({ room, threads: [], messages: [], reads: [] });
+      case "/v1/im/rooms/room-sse/changes": {
+        changePolls += 1;
+        return Response.json({
+          afterSequence: 1,
+          lastSequence: 1,
+          threads: [],
+          messages: [{
+            id: "m-1", roomId: "room-sse", threadId: null, body: "hello over sse", sequence: 1,
+            createdAt: 1700000000, authorUserId: "peer", authorDisplayName: "Peer",
+            quoteId: null, sharedMessageId: null, clientId: "c-1",
+          }],
+        });
+      }
+      default: throw new Error("Unexpected Worker path " + url.pathname);
     }
   });
+
+  assert.equal((await runtime.request(base + "/publish", { method: "POST", body: { tenantId: "team" } })).status, 200);
+  assert.ok(topics.includes("cloud-im"), "binding a cloud room must emit a cloud-im platform frame");
+
+  // Retired per-room SSE endpoint returns 404 (no second EventSource or 2.5s polling loop).
+  const retiredEvents = await runtime.request(base + "/rooms/room-sse/events");
+  assert.equal(retiredEvents.status, 404);
+  assert.equal(changePolls, 0, "no background polling timer may call /changes");
+
+  // Explicit on-demand refresh pulls new changes and emits a cloud-im platform frame for /api/events.
+  const before = topics.filter(topic => topic === "cloud-im").length;
+  const synced = await runtime.request(base + "/rooms/room-sse/refresh", { method: "POST", body: {} });
+  assert.equal(synced.status, 200);
+  assert.equal(changePolls, 1);
+  assert.ok(topics.filter(topic => topic === "cloud-im").length > before, "new cloud changes must emit a cloud-im platform frame");
 });

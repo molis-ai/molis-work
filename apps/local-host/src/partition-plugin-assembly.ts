@@ -1,10 +1,11 @@
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync } from "node:fs";
+import { SQLITE_BUSY_TIMEOUT_MS } from "@molis-ai/molis-work-storage";
+import { chmodSync, lstatSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginUuid, PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { pluginErrors, type PluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { pluginErrors, type PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { partitionRoot, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
-import { applySqliteBaseline, bindDatabaseSpace, ensureStorageSpace, openHomeSqliteFile, pluginLibraryFile } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, bindDatabaseSpace, ensureStorageSpace, openHomeSqliteFile, pluginLibraryFile, readDatabaseSpace } from "@molis-ai/molis-work-storage";
 
 type LibraryConnection = ReturnType<typeof openHomeSqliteFile>;
 
@@ -14,25 +15,12 @@ type LibraryConnection = ReturnType<typeof openHomeSqliteFile>;
 // its library at `<partition root>/libraries/<plugin_uuid>.db`, its plugin files under `<partition root>/plugin-files/<plugin_uuid>/`. Which plugins a partition
 // runs is `partition_plugins` (`partitions.plugins.set@1`); which are installed is the Home's one install table (`plugin-runtime.db`).
 //
-// Since batch 109 it is the only plugin assembly (`partition-plugin-host.ts` builds one for each Home). Its start/stop unit is an instance:
-// a plugin whose Manifest declares `databases.partition` (built-in or a signed package) is one instance per (plugin, partition); every other
-// plugin of a partition, its main-library plugins and the library-less ones (Git, Diff) among them, runs in that partition's one main-library
-// group instance (`PARTITION_MAIN_GROUP`, user 2026-11-28): one platform over the partition's main library, so same-connection transactions
-// (C7) hold among them. A partition's instances work together as one platform's plugins do (the `PartitionPeers` the partition plugin host
-// keeps for each partition and gives every instance it starts there): they share the partition's one event log, and what one instance accepts
-// the Host offers to the others; and the main library keeps every port binding and output row, so a plugin's output in one instance is a source,
-// a default source too, for an input in another. Which members the group runs is still `partition_plugins`, one by one.
-
-/** Whether a plugin keeps a library in each partition (`databases.partition`): its own (plugin, partition) instance, else the main-library group's member. */
-export function assembledPerPartition(manifest: { readonly databases?: { readonly partition?: unknown } }): boolean {
-  return manifest.databases?.partition !== undefined;
-}
-
-/**
- * The unit id of a partition's main-library group instance (user 2026-11-28): started and stopped as one, while its members are enabled and
- * removed one by one through `partition_plugins`. Not a plugin id (it has no dot), so no plugin can stand in for it.
- */
-export const PARTITION_MAIN_GROUP = "partition-main";
+// Since batch 109 it is the only plugin assembly (`partition-plugin-host.ts` builds one for each Home). Its start/stop unit is one
+// (plugin, partition) instance for every project plugin (built-in DB-owning, built-in DB-less like Git/Diff, fixtures, and installed packages).
+// A partition's instances work together as one platform's plugins do (the `PartitionPeers` the partition plugin host keeps for each partition
+// and gives every instance it starts there): they share the partition's one event log, and what one instance accepts the Host offers to the
+// others; and the main library keeps every port binding and output row, so a plugin's output in one instance is a source, a default source too,
+// for an input in another.
 
 /** Why an instance is started: the four events that may wake a dormant partition (S-partition-wake-scope). */
 export type PartitionWakeReason = "open" | "due" | "push" | "sync";
@@ -57,14 +45,12 @@ export interface PartitionPluginHandle {
 
 export interface PartitionPluginAssemblyOptions<Handle extends PartitionPluginHandle = PartitionPluginHandle> {
   readonly home: string;
-  /** Whether the plugin declares `databases.partition`, so it runs as its own instance per partition; its library is named by its UUID. */
+  /** Whether the plugin is declared to run per partition as its own `(plugin, partition)` instance. */
   partitioned(pluginId: string): boolean;
   /** The plugins enabled in this partition, as `partition_plugins` holds them now. */
   members(partitionId: string): Promise<readonly string[]> | readonly string[];
   /** The plugin's installation in the Home's one install table, or null when it is not installed. */
   installation(pluginId: string): { readonly install_id: string } | null;
-  /** Whether the partition's main-library group instance runs here (`PARTITION_MAIN_GROUP`); its members are its own refresh's to decide. */
-  readonly group?: boolean;
   /** Starts the instance with its scope; production gives it a platform of its own over the partition's files. */
   start(scope: PartitionPluginScope, reason: PartitionWakeReason): Promise<Handle>;
   /** How long an instance with no lease stays up after its last use; the platform's policy, the same for every plugin. */
@@ -135,7 +121,6 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
    * installed, or is not enabled in this partition: a partition never runs a plugin it did not choose.
    */
   async acquire(pluginId: string, partitionId: string, reason: PartitionWakeReason): Promise<PartitionPluginLease> {
-    if (pluginId === PARTITION_MAIN_GROUP) return this.acquireGroup(partitionId, reason);
     if (!this.options.partitioned(pluginId)) throw new ActionError("actions.plugin_unavailable", "这个插件还不按分区运行");
     const record = this.options.installation(pluginId);
     if (!record) throw new ActionError("actions.plugin_unavailable", "这个插件没有安装");
@@ -156,21 +141,98 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
   }
 
   /**
-   * The partition's main-library group instance, started if it is not running: every partition has one while anything of it is in use, whatever
-   * it enables (an empty group runs no plugin). Two never run at once for one partition, as for a plugin's instance.
+   * Attaches a managed `(plugin, partition)` instance directly inside this same assembly (e.g. an open partition's package lifecycle
+   * handle for install, disabled-overlay restore, upgrade or uninstall, or an in-memory test plugin). Reuses an already-running instance
+   * with the same `installId` (seamlessly upgrading a cold-woken due/sync instance without killing it), replaces one with a different
+   * `installId`, and waits for any in-flight stop so two instances of one pair never overlap (`C-09`, `P0-1 / host-01`).
    */
-  private async acquireGroup(partitionId: string, reason: PartitionWakeReason): Promise<PartitionPluginLease> {
-    if (!this.options.group) throw new ActionError("actions.plugin_unavailable", "这个插件还不按分区运行");
-    const key = keyOf(PARTITION_MAIN_GROUP, partitionId);
-    for (let read = 0; ; read += 1) {
+  async attach(
+    pluginId: string,
+    partitionId: string,
+    installId: string,
+    start: (scope: PartitionPluginScope) => Promise<Handle>,
+  ): Promise<{ readonly handle: Handle; readonly lease: PartitionPluginLease }> {
+    const key = keyOf(pluginId, partitionId);
+    for (let attempt = 0; ; attempt += 1) {
       if (this.closed) throw new ActionError("actions.plugin_unavailable", "插件宿主已关闭");
-      const seen = this.stops;
       const stopping = this.stopping.get(key);
-      if (stopping) await stopping.catch(() => {});
-      if (this.stops === seen && !this.closed) break;
-      if (read + 1 >= MEMBERSHIP_READS) throw new ActionError("actions.plugin_unavailable", "这个插件在这里刚被停下，请再试一次");
+      if (stopping) {
+        await stopping.catch(() => {});
+        continue;
+      }
+      const existing = this.running.get(key);
+      if (existing) {
+        if (existing.scope.install_id !== installId) {
+          await this.stopPlugin(pluginId, partitionId);
+          if (attempt + 1 >= MEMBERSHIP_READS) throw new ActionError("actions.plugin_unavailable", "这个插件在这里刚被停下，请再试一次");
+          continue;
+        }
+        existing.pending += 1;
+        let handle: Handle;
+        try {
+          handle = await existing.ready;
+        } finally {
+          existing.pending -= 1;
+        }
+        if (this.running.get(key) !== existing) {
+          if (attempt + 1 >= MEMBERSHIP_READS) throw new ActionError("actions.plugin_unavailable", "这个插件在这里刚停下");
+          continue;
+        }
+        existing.handle ??= handle;
+        existing.leases += 1;
+        existing.lastUsed = this.now();
+        let released = false;
+        const held = existing;
+        return {
+          handle,
+          lease: {
+            scope: held.scope,
+            release: () => {
+              if (released) return;
+              released = true;
+              held.leases -= 1;
+              held.lastUsed = this.now();
+            },
+          },
+        };
+      }
+      const scope = partitionPluginScope(this.options.home, partitionId, pluginId, installId);
+      const began = this.now();
+      const ready = start(scope);
+      const created: Running<Handle> = { key, scope, ready, leases: 0, pending: 0, lastUsed: began };
+      this.running.set(key, created);
+      ready.then(handle => {
+        created.handle = handle;
+        this.tell(scope, "start", "open", began);
+      }, error => {
+        if (this.running.get(key) === created) this.running.delete(key);
+        this.tell(scope, "start", "open", began, error);
+      });
+      created.pending += 1;
+      let handle: Handle;
+      try {
+        handle = await created.ready;
+      } finally {
+        created.pending -= 1;
+      }
+      if (this.running.get(key) !== created) throw new ActionError("actions.plugin_unavailable", "这个插件在这里刚停下");
+      created.handle ??= handle;
+      created.leases += 1;
+      created.lastUsed = this.now();
+      let released = false;
+      return {
+        handle,
+        lease: {
+          scope: created.scope,
+          release: () => {
+            if (released) return;
+            released = true;
+            created.leases -= 1;
+            created.lastUsed = this.now();
+          },
+        },
+      };
     }
-    return this.lease(key, () => partitionPluginScope(this.options.home, partitionId, PARTITION_MAIN_GROUP, PARTITION_MAIN_GROUP), reason);
   }
 
   private async lease(key: string, scopeOf: () => PartitionPluginScope, reason: PartitionWakeReason): Promise<PartitionPluginLease> {
@@ -232,9 +294,9 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
     return this.stopEntries(due, "idle");
   }
 
-  /** Stops this plugin's instances (it was disabled there, or uninstalled), in one partition or in all of them. */
-  async stopPlugin(pluginId: string, partitionId?: string): Promise<void> {
-    await this.stopEntries([...this.running.values()].filter(entry => entry.scope.plugin_id === pluginId && (partitionId === undefined || entry.scope.partition_id === partitionId)), "plugin");
+  /** Stops this plugin's instances (it was disabled there, uninstalled, or its partition is closing), in one partition or in all of them. */
+  async stopPlugin(pluginId: string, partitionId?: string, reason: PartitionStopReason = "plugin"): Promise<void> {
+    await this.stopEntries([...this.running.values()].filter(entry => entry.scope.plugin_id === pluginId && (partitionId === undefined || entry.scope.partition_id === partitionId)), reason);
   }
 
   /** Stops every instance in a partition, before the partition is deleted or recycled. */
@@ -270,6 +332,8 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
         try {
           await handle.stop();
         } catch (error) {
+          // A plugin disable whose stop failed still owns live resources/actions; keep it tracked so the next reconcile retries stopping it.
+          if (reason === "plugin" && !this.closed && !this.running.has(entry.key)) this.running.set(entry.key, entry);
           this.tell(entry.scope, "stop", reason, began, error);
           throw error;
         }
@@ -298,8 +362,16 @@ const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
 
 /** The scope of one (plugin, partition) instance: every path is derived from `partitionRoot` and the plugin's UUID, never named by the plugin. */
 export function partitionPluginScope(home: string, partitionId: string, pluginId: string, installId: string): PartitionPluginScope {
+  return scopedPartitionRoot(partitionRoot(realpathSync(home), partitionId), partitionId, pluginId, installId);
+}
+
+/** The scope of one (plugin, partition) instance in a Home-free standalone project directory (PG094-CLI-02/03). */
+export function standalonePartitionPluginScope(rootDirectory: string, partitionId: string, pluginId: string, installId: string): PartitionPluginScope {
+  return scopedPartitionRoot(realpathSync(rootDirectory), partitionId, pluginId, installId);
+}
+
+function scopedPartitionRoot(root: string, partitionId: string, pluginId: string, installId: string): PartitionPluginScope {
   if (!SEGMENT.test(installId)) throw new ActionError("actions.plugin_unavailable", "安装 ID 不是一个普通的目录名");
-  const root = partitionRoot(realpathSync(home), partitionId);
   const inside = (candidate: string): string => {
     const resolved = resolveExisting(candidate);
     if (resolved !== root && !resolved.startsWith(root + path.sep)) {
@@ -361,59 +433,6 @@ export function discardPartitionLibraries(home: string, pluginUuid: string): voi
   if (failures.length > 0) throw failures[0];
 }
 
-/**
- * The same libraries held out of reach while a reinstall that discards the kept data finishes: `restore()` puts each back (removing whatever the
- * new installation made in its place), `close()` lets them go. Every root is checked before any is moved; a move that fails puts back what moved.
- */
-export function stagePartitionLibraries(home: string, pluginUuid: string): { restore(): void; close(): void } {
-  const staged: { restore(): void; close(): void }[] = [];
-  try {
-    for (const root of checkedPartitionLibraryRoots(home, pluginUuid)) staged.push(stagePartitionLibrary(root, pluginUuid));
-  } catch (error) {
-    for (const part of staged.reverse()) {
-      try { part.restore(); } catch { /* The first failure is the one reported; a retry checks again. */ }
-    }
-    throw error;
-  }
-  return {
-    restore() {
-      const failures: unknown[] = [];
-      for (const part of [...staged].reverse()) {
-        try { part.restore(); } catch (error) { failures.push(error); }
-      }
-      if (failures.length > 0) throw failures[0];
-    },
-    close() {
-      const failures: unknown[] = [];
-      for (const part of staged) {
-        try { part.close(); } catch (error) { failures.push(error); }
-      }
-      if (failures.length > 0) throw failures[0];
-    },
-  };
-}
-
-function stagePartitionLibrary(root: string, pluginUuid: string): { restore(): void; close(): void } {
-  const file = pluginLibraryFile(root, pluginUuid);
-  const present = LIBRARY_FILES.filter(suffix => lstatSync(file + suffix, { throwIfNoEntry: false }));
-  if (present.length === 0) return { restore() { for (const suffix of LIBRARY_FILES) rmSync(file + suffix, { force: true }); }, close() {} };
-  const backup = mkdtempSync(path.join(path.dirname(file), ".discard-"));
-  const held = (suffix: string) => path.join(backup, path.basename(file) + suffix);
-  const moved: string[] = [];
-  const putBack = () => {
-    for (const suffix of LIBRARY_FILES) rmSync(file + suffix, { force: true });
-    for (const suffix of moved) renameSync(held(suffix), file + suffix);
-    rmSync(backup, { recursive: true, force: true });
-  };
-  try {
-    for (const suffix of present) { renameSync(file + suffix, held(suffix)); moved.push(suffix); }
-  } catch (error) {
-    putBack();
-    throw error;
-  }
-  return { restore: putBack, close() { rmSync(backup, { recursive: true, force: true }); } };
-}
-
 /** The real location of a path, through the deepest part of it that exists: a link inside a partition that points elsewhere counts as elsewhere. */
 function resolveExisting(candidate: string): string {
   const absolute = path.resolve(candidate);
@@ -437,7 +456,7 @@ function resolveExisting(candidate: string): string {
  * read-only reader, bound to the Home's storage space. The path is the scope's, checked again after the directory exists, so a link swapped in under
  * the partition root cannot lead the library elsewhere.
  */
-export function openPartitionPluginLibrary(scope: PartitionPluginScope, home: string, declaration: PluginDatabaseDeclaration): { writer: LibraryConnection; reader: LibraryConnection; close(): void } {
+export function openPartitionPluginLibrary(scope: PartitionPluginScope, home: string | null, declaration: PartitionPluginDatabaseDeclaration): { writer: LibraryConnection; reader: LibraryConnection; close(): void } {
   const file = scope.libraryPath();
   // Checked before the directory is made (a link swapped in must not have it made elsewhere) and again after.
   scope.assertOwnPath(path.dirname(file));
@@ -446,8 +465,13 @@ export function openPartitionPluginLibrary(scope: PartitionPluginScope, home: st
   const writer = openHomeSqliteFile(file);
   let reader: LibraryConnection | undefined;
   try {
+    // C-11: refuse a foreign space binding BEFORE applySqliteBaseline writes any DDL or WAL state to disk.
+    const space = home !== null ? ensureStorageSpace(home) : null;
+    if (space !== null && readDatabaseSpace(writer) !== null) bindDatabaseSpace(writer, space);
     applySqliteBaseline(writer, file, declaration);
-    bindDatabaseSpace(writer, ensureStorageSpace(home));
+    if (space !== null) bindDatabaseSpace(writer, space);
+    writer.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;");
+    writer.exec(`PRAGMA busy_timeout=${SQLITE_BUSY_TIMEOUT_MS}`);
     try {
       chmodSync(file, 0o600);
     } catch { /* Mode is best-effort on this volume. */ }

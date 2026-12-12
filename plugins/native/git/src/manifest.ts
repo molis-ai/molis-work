@@ -1,7 +1,8 @@
 import { GIT_ACTIONS, gitActions } from "./action-definitions.js";
+import { CHUNKED_JSON_POST_BYTES } from "@molis-ai/molis-work-plugin-sdk/chunked-json";
 import { HOST_REVIEW_SETTLED_EVENT, HOST_WORKSPACE_CHANGED_EVENT, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
-import { CODING_CHANGESET_TYPE, DIFF_CHANGESET_SCHEMA_VERSION, DIFF_CHANGESET_TYPE, workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+
+import { CODING_CHANGESET_TYPE, DIFF_CHANGESET_SCHEMA_VERSION, DIFF_CHANGESET_TYPE } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { GIT_RESULT_SCHEMA_VERSION, GIT_RESULT_TYPE } from "./result.js";
 import { GIT_FILE_CHANGED_EVENT, GIT_OPERATION_UPDATED_EVENT } from "./events.js";
 import { GIT_UI_CONTRIBUTION_ID } from "./ui.js";
@@ -34,11 +35,10 @@ export const GIT_RESULT_OUTPUT_PORT = "result";
  */
 export const gitManifest: PluginManifest = {
   plugin_uuid: GIT_PLUGIN_ID,
-  version: "0.1.0",
   name: "Git",
   summary: "查看项目仓库的版本与变更。", summary_text: { key: "git.directory.summary" },
   kind: "app",
-  publisher: { publisher_id: "molis", signature: "official-git-binding" },
+  publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [
     { permission: "artifact:read", reason: "读取项目目录引用、已固定的 Git 差异与待确认的变更", reason_text: { key: "git.permission.artifact-read.reason" } },
@@ -49,8 +49,9 @@ export const gitManifest: PluginManifest = {
     { permission: "review:git-index", reason: "发起暂存或取消暂存的操作审阅，经你明确批准后才修改暂存区", reason_text: { key: "git.permission.review-git-index.reason" } },
     { permission: "review:git-operation", reason: "发起提交、分支、推送、合并、拉取与解决冲突的操作审阅，经你明确批准后才执行", reason_text: { key: "git.permission.review-git-operation.reason" } },
     // A writer's worktree and bringing a child's result back, for a plugin that runs rounds (Coding), moved here with the Host's service (109-2).
+    { permission: "review:git-worktree-remove", reason: "发起移除独立工作树审查，经你批准后才删除目录", reason_text: { key: "git.permission.review-git-worktree-remove.reason" } },
     { permission: "review:git-worktree", reason: "发起创建独立工作树的审查，经你批准后才创建目录", reason_text: { key: "git.permission.review-git-worktree.reason" } },
-    { permission: "review:git-integration", reason: "发起把子任务的文件改动应用回主工作区的审查，经你批准后才写入", reason_text: { key: "git.permission.review-git-integration.reason" } },
+    { permission: "review:git-integration", reason: "发起把子任务或在独立工作树里运行的会话的文件改动应用回主工作区的审查，经你批准后才写入", reason_text: { key: "git.permission.review-git-integration.reason" } },
     // The platform's restricted executor: Git runs git and gh only through it, never a process of its own (S-git-plugin-command-scope).
     { permission: "vcs:run", reason: "经平台的受限通道运行 git 与 gh：读取仓库，或执行你批准过的操作", reason_text: { key: "git.permission.vcs-run.reason" } },
   ],
@@ -58,15 +59,15 @@ export const gitManifest: PluginManifest = {
   // The person-reviewed operations Git starts, each with its permission above; the platform draws the card by its shape (batch 109-2).
   reviews: { kinds: [
     { kind: "git-index", document: "file-changes", title_text: { key: "git.review.git-index.title" }, writes_workspace: true,
-      reconcile_action: { capability_id: gitActions.reconcileIndex.capability_id, version: gitActions.reconcileIndex.version } },
+      reconcile_action: { capability_id: gitActions.reconcileIndex.capability_id } },
     { kind: "git-operation", document: "operation", title_text: { key: "git.review.git-operation.title" }, writes_workspace: true },
     // A worktree is made beside the output, never in it: other writers of the output are not told the folder is busy.
+    { kind: "git-worktree-remove", document: "operation", title_text: { key: "git.review.git-worktree-remove.title" }, writes_workspace: true },
     { kind: "git-worktree", document: "operation", title_text: { key: "git.review.git-worktree.title" }, writes_workspace: false },
     { kind: "git-integration", document: "file-changes", title_text: { key: "git.review.git-integration.title" }, writes_workspace: true },
   ] },
   capabilities: {
     provides: [],
-    consumes: [projectDirectoryActions.get.capability_id, workspaceReadActions.file.capability_id, "diff.state"],
   },
   actions: GIT_ACTIONS,
   artifacts: { produces: [], consumes: [] },
@@ -127,7 +128,7 @@ export const gitManifest: PluginManifest = {
     { route_id: "git.pr-support", method: "GET", path: "/pr-support" },
     { route_id: "git.conflict", method: "GET", path: "/conflict" },
     { route_id: "git.operations", method: "GET", path: "/operations" },
-    { route_id: "git.prepare-operation", method: "POST", path: "/operations" },
+    { route_id: "git.prepare-operation", method: "POST", path: "/operations", max_body_bytes: CHUNKED_JSON_POST_BYTES },
   ],
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "git" },
     help: {
@@ -143,12 +144,13 @@ export const gitManifest: PluginManifest = {
         ],
       }],
     },
-    embedded_plugins: ["b146d5da-fb05-4e3a-9e7a-1b1038f79ceb"],
+    style_features: ["command-and-review", "companion-panels"],
     contributions: [GIT_UI_CONTRIBUTION_ID],
     views: [
       {
         view_id: "changes",
         slot: "navigator",
+        embeddable: true,
         title: "Git",
         contribution_id: GIT_UI_CONTRIBUTION_ID,
         icon: "git-branch",

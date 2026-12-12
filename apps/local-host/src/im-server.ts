@@ -1,17 +1,14 @@
 import type { CloudImClient } from "./cloud-im-client.js";
 import { cloudImHttp } from "./cloud-im-http.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
-import { currentLocale, DEFAULT_WEB_LOCALE, webLanguage } from "./web-locale.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
-import { openServerDatabase, SERVER_DATABASE_BASELINE, Identity, ServerEvents, ContinuityService, createServerRequestHandler, createImDomain, type ServerOptions } from "@molis-ai/molis-work-module-local-collab";
-import { renderImPage, IM_STYLES, IM_CLIENT_SCRIPT } from "@molis-ai/molis-work-im-ui";
-import { frameUiLanguage } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { openServerDatabase, Identity, ServerEvents, ContinuityService, createServerRequestHandler, createImDomain, type ServerOptions } from "@molis-ai/molis-work-module-local-collab";
 import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
-import { homeToolKeysScript } from "@molis-ai/molis-work-app-workbench";
-import type { HomeStoreDeclaration } from "@molis-ai/molis-work-storage";
+import { DISCUSSION_HOME_STORE } from "./home-table-schemas.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { discussionSurfaces, type DiscussionProjectLookup } from "./im-discussion-surfaces.js";
+import { platformChanged } from "./platform-changes.js";
 import { localizeWebErrorMessage, readErrorWord } from "./ui-error-words.js";
 
 /** Only the IM surface is mounted here; the shared server owns identity and transport. */
@@ -24,13 +21,12 @@ export function createLocalImServer(homeDirectory: string, projectFor?: Discussi
     const storage = openServerDatabase(join(homeDirectory, DISCUSSION_HOME_STORE.path));
     try {
       const identity = new Identity(storage.db), events = new ServerEvents(storage.db);
+      const unlisten = events.onNotify(() => platformChanged(homeDirectory, "discussion"));
       const continuity = new ContinuityService(storage.db, identity, events, () => {
         throw new Error("The local IM mount does not expose project continuity actions");
       });
-      return { storage, events, identity, continuity, options: { identity, events, continuity,
+      return { storage, events, unlisten, identity, continuity, options: { identity, events, continuity,
         im: createImDomain({ db: storage.db, identity, events }),
-        // Here the discussion is a frame of the workbench: a Home tool's chord pressed in it goes up to the shell.
-        imAssets: { html: () => renderImPage({ embedded: true, language: frameUiLanguage(webLanguage(currentLocale()) ?? webLanguage(DEFAULT_WEB_LOCALE)!) }), css: IM_STYLES, script: `${IM_CLIENT_SCRIPT};\n${homeToolKeysScript()}` },
       } };
     } catch (error) { storage.close(); throw error; }
   }
@@ -118,10 +114,9 @@ export function createLocalImServer(homeDirectory: string, projectFor?: Discussi
       stopping = true;
       const current = resources;
       resources = null;
-      if (current) { current.events.close(); current.storage.close(); }
+      if (current) { current.unlisten(); current.events.close(); current.storage.close(); }
     },
   };
 }
 
-/** The discussion store (right panel 「讨论」) in the Home's store registry (W4-11): `server/server.sqlite`. */
-export const DISCUSSION_HOME_STORE: HomeStoreDeclaration = { path: "server", library: { baseline: SERVER_DATABASE_BASELINE, file: "server.sqlite" } };
+export { DISCUSSION_HOME_STORE } from "./home-table-schemas.js";

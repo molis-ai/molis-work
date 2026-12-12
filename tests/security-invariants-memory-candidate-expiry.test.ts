@@ -7,8 +7,7 @@ import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { memoryActions, MEMORY_READ_PERMISSION, MEMORY_PERMISSIONS } from "@molis-ai/molis-work-contracts/services/memory";
 import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
-import { MemoryService } from "@molis-ai/molis-work-service-memory";
-import { openMemoryLedger } from "@molis-ai/molis-work-storage";
+import { MemoryService, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { openTestHome } from "./fixtures/test-home.js";
 import { connectorAssistantModel, untilSetup } from "./fixtures/connector-assistant-model.js";
 
@@ -40,6 +39,15 @@ test(`QEA-51/QEA-52 · read-only actions and abandoned Assistant reads never set
     const run = await adapter.read({ session_id: sent.work.session_id!, run_id: sent.run_id! });
     return run.phase === "completed" ? run : undefined;
   }, "the real Assistant suggestion completes");
+  // Let the turn's background memory-learn task settle (and disarm any queued background upkeep) before advancing Date by +15d.
+  const learnKey = `memory-learn:${sent.work.work_id}:${sent.run_id}`;
+  await untilSetup(async () => {
+    const task = adapter.schedule!.find(learnKey);
+    return task && task.state !== "queued" && task.state !== "running" ? task : undefined;
+  }, "the turn's background memory-learn task completes");
+  for (const task of adapter.schedule!.list("memory.upkeep")) {
+    if (task.state === "queued") await adapter.schedule!.cancel(task.key);
+  }
   const before = await read();
   assert.equal(before.canonical.length, 1, "one pending suggestion");
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 15 * 86_400_000 });
@@ -95,7 +103,7 @@ test(`QEA-51/QEA-52 · read-only actions and abandoned Assistant reads never set
   };
   const upkeep = client.invoke({ ...person, signal: writeController.signal, validate_authority: async (reference?: { capability_id: string }) => authority(reference),
     assert_authority_current: (reference?: { capability_id: string }) => authority(reference) }, memoryActions.upkeep, {});
-  const cancelled = assert.rejects(upkeep);
+  const cancelled = assert.rejects(upkeep, stop === "cancel" ? { name: "AbortError" } : { code: "actions.permission_revoked" });
   await writeEntered.promise;
   const ledger = openMemoryLedger({ homeDirectory: home.home });
   const atFence = { ...before, markers: ledger.listMarkers(LOCAL_PERSON_ACTOR_ID, { prefix: "memory-operation:", limit: 100 }) };
@@ -104,7 +112,7 @@ test(`QEA-51/QEA-52 · read-only actions and abandoned Assistant reads never set
   writeRelease.resolve(); await cancelled;
   assert.deepEqual(await read(), atFence, "the actual SDK and ledger are unchanged after cancellation at the commit fence");
   assert.equal(atFence.canonical.length, 1, "still pending");
-  const resumed = await client.invoke(person, memoryActions.upkeep, {});
+  const resumed = await client.invoke(person, memoryActions.upkeep, {}) as { expired: number };
   assert.equal(resumed.expired, 0, "a suggestion is not counted as an expired formal memory");
   const after = await read();
   assert.deepEqual(after.canonical, [], "closed in the SDK: no longer a pending suggestion");

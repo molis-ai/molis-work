@@ -1,5 +1,6 @@
 import { clearResultSelection, currentResult, selectResult, type ResultSelection } from "./result-selection.js";
 import { conflictKey, conflictValue, type ConflictDraft } from "./editing.js";
+import { conflictBlocks as blocksOf } from "../conflict-blocks.js";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { inFolder, request } from "./page.js";
 import type { GitPage } from "./page.js";
@@ -9,30 +10,7 @@ import type { ConflictAnswer } from "./types.js";
 const uiText = globalThis.t;
 
 // Merge conflicts: each conflicted file opens with its markers; pick a side per conflict or edit it, then resolve it
-// through a Host review. Resolving is refused while any marker is left; the commit then finishes the merge.
-const MARKS = ["<<<<<<<", "|||||||", "=======", ">>>>>>>"] as const;
-const hasMark = (line: string, mark: string): boolean => {
-  const clean = line.endsWith("\r") ? line.slice(0, -1) : line;
-  return clean === mark || (clean.startsWith(mark) && /\s/u.test(clean[mark.length]!));
-};
-const isMark = (line: string): boolean => MARKS.some((mark) => hasMark(line, mark));
-
-interface Block { start: number; end: number; ours: string[]; base: string[]; theirs: string[] }
-
-/** The conflicts in a file's text: where each starts and ends, and the lines of each side. */
-function blocksOf(text: string): Block[] {
-  const blocks: Block[] = [];
-  let block: Block | null = null, part: "ours" | "base" | "theirs" = "ours";
-  text.split("\n").forEach((line, index) => {
-    if (hasMark(line, "<<<<<<<")) { block = { start: index, end: index, ours: [], base: [], theirs: [] }; part = "ours"; return; }
-    if (!block) return;
-    if (hasMark(line, "|||||||")) { part = "base"; return; }
-    if (hasMark(line, "=======")) { part = "theirs"; return; }
-    if (hasMark(line, ">>>>>>>")) { block.end = index; blocks.push(block); block = null; return; }
-    block[part].push(line);
-  });
-  return blocks;
-}
+// through a Host review. Resolving waits while a complete conflict block is left; the commit then finishes the merge.
 
 const sideLabel = (side: string, fallback: "git.conflict.ours" | "git.conflict.theirs"): string =>
   side === ":ours" || side === ":theirs" ? uiText.text(fallback) : side;
@@ -49,7 +27,7 @@ function paintConflictHeader(page: GitPage): void {
 /** Draws the pick buttons of each conflict left in the editor, and whether the file may be resolved yet. */
 function syncConflict(page: GitPage): void {
   const { q, conflictText } = page;
-  const blocks = blocksOf(conflictText.value), left = conflictText.value.split("\n").some(isMark);
+  const blocks = blocksOf(conflictText.value), left = blocks.length > 0;
   const picks = q("[data-git-conflict-picks]");
   picks.replaceChildren();
   const ours = sideLabel(page.conflictSides.ours, "git.conflict.ours");
@@ -161,7 +139,7 @@ export function installConflicts(page: GitPage): void {
   }
   lifetime.listen(q("[data-git-conflict-resolve]"), "click", (event) => {
     const current = page.conflictDraft;
-    if (!current || conflictValue(current).base !== current.disk || conflictText.value.split("\n").some(isMark)) return;
+    if (!current || conflictValue(current).base !== current.disk || blocksOf(conflictText.value).length) return;
     void prepare(page, { action: "resolve", path: current.path, content: conflictText.value }, uiText.text("git.op.resolve-file", { path: current.path }), event.currentTarget as HTMLElement, current.revision);
   });
   lifetime.listen(s("[data-git-merge-abort]"), "click", (event) => void prepare(page, { action: "merge-abort" }, operationLabel(readText, "merge-abort") ?? "", event.currentTarget as HTMLElement));

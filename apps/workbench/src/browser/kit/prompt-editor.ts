@@ -37,7 +37,7 @@ export function mountKitPromptEditor(container: HTMLElement, promptKey: string, 
   const request = (path: string, body?: object): Promise<PromptRecordResponse> =>
     page.molisWorkRequest("/api/agent-definitions" + path, body ? { body } : {}) as Promise<PromptRecordResponse>;
 
-  const render = (data: PromptRecordResponse): void => {
+  const render = (data: PromptRecordResponse, lastUndo?: { effective: "default" | "user"; body: string }): void => {
     if (!container.isConnected || container.dataset.kitPromptToken !== token) return;
     const { prompt } = data;
     const form = el("div", "kit-prompt-form");
@@ -56,14 +56,29 @@ export function mountKitPromptEditor(container: HTMLElement, promptKey: string, 
     resetBtn.type = "button";
     resetBtn.hidden = prompt.effective !== "user";
     actions.append(saveBtn, resetBtn);
+    if (lastUndo) {
+      const undoBtn = el("button", "mw-btn mw-btn--ghost mw-btn--sm", readText("common.control.undo"));
+      undoBtn.type = "button";
+      undoBtn.dataset.kitPromptUndo = "";
+      undoBtn.addEventListener("click", () => {
+        void runAction(
+          undoBtn,
+          () => lastUndo.effective === "user"
+            ? request("/prompt?key=" + encodeURIComponent(prompt.key), { body: lastUndo.body })
+            : request("/prompt/reset?key=" + encodeURIComponent(prompt.key), {}),
+          "common.control.undo",
+        );
+      });
+      actions.append(undoBtn);
+    }
     form.append(text, errorEl, actions);
 
-    const runAction = async (btn: HTMLButtonElement, work: () => Promise<PromptRecordResponse>, toastKey: string): Promise<void> => {
+    const runAction = async (btn: HTMLButtonElement, work: () => Promise<PromptRecordResponse>, toastKey: string, undo?: { effective: "default" | "user"; body: string }): Promise<void> => {
       btn.disabled = true;
       errorEl.hidden = true;
       try {
         const next = await work();
-        render(next);
+        render(next, undo);
         hooks.say(readText(toastKey), "success");
         hooks.onSaved(next);
       } catch (cause) {
@@ -79,12 +94,14 @@ export function mountKitPromptEditor(container: HTMLElement, promptKey: string, 
         errorEl.hidden = false;
         return;
       }
+      const prev = { effective: prompt.effective, body: prompt.body };
       void runAction(saveBtn, () => request("/prompt?key=" + encodeURIComponent(prompt.key), { body: text.value }),
-        "workbench.settings-prompts.saved-takes-effect-next-turn");
+        "workbench.settings-prompts.saved-takes-effect-next-turn", prev);
     });
     resetBtn.addEventListener("click", () => {
+      const prev = { effective: prompt.effective, body: prompt.body };
       void runAction(resetBtn, () => request("/prompt/reset?key=" + encodeURIComponent(prompt.key), {}),
-        "workbench.settings-prompts.restored-default-toast");
+        "workbench.settings-prompts.restored-default-toast", prev);
     });
     container.replaceChildren(form);
   };

@@ -93,8 +93,8 @@ test("Goals public Command API owns Goal, relation, and Guidance writes", () => 
       },
     );
 
-    const eventsBeforeHook = store.db.prepare("SELECT COUNT(*) AS count FROM events").get()?.count;
-    const relationsBeforeHook = store.db.prepare("SELECT COUNT(*) AS count FROM goal_relations").get()?.count;
+    const eventsBeforeHook = (store.db.prepare("SELECT COUNT(*) AS count FROM events").get() as { count: number } | undefined)?.count;
+    const relationsBeforeHook = (store.db.prepare("SELECT COUNT(*) AS count FROM goal_relations").get() as { count: number } | undefined)?.count;
     for (const [code, status] of [["actions.conflict", 409], ["actions.forbidden", 403]] as const) {
       const guarded = new GoalsModule(pluginLegalSql(store).db, store, { validateRelationGraph: () => ({ code, message: "关系图拒绝当前变更" }) });
       // I3-02: a public graph hook still accepts platform codes without an owner-kind override.
@@ -108,8 +108,8 @@ test("Goals public Command API owns Goal, relation, and Guidance writes", () => 
         return true;
       });
     }
-    assert.equal(store.db.prepare("SELECT COUNT(*) AS count FROM events").get()?.count, eventsBeforeHook);
-    assert.equal(store.db.prepare("SELECT COUNT(*) AS count FROM goal_relations").get()?.count, relationsBeforeHook);
+    assert.equal((store.db.prepare("SELECT COUNT(*) AS count FROM events").get() as { count: number } | undefined)?.count, eventsBeforeHook);
+    assert.equal((store.db.prepare("SELECT COUNT(*) AS count FROM goal_relations").get() as { count: number } | undefined)?.count, relationsBeforeHook);
   } finally {
     store.close();
     rmSync(directory, { recursive: true, force: true });
@@ -132,8 +132,8 @@ test("Goals public Lifecycle API owns archive and trash", () => {
     assert.equal(initialized.replayed, false);
     assert.deepEqual(goals.commands.initializeBoard(initialize), { ...initialized, replayed: true });
     assert.equal(goals.query.getBoard("board-lifecycle")?.project_id, "board-lifecycle");
-    assert.equal(store.db.prepare("SELECT COUNT(*) AS count FROM events WHERE project_id = ? AND type = 'board.created'")
-      .get("board-lifecycle")?.count, 1, "retry does not duplicate the Board event");
+    assert.equal((store.db.prepare("SELECT COUNT(*) AS count FROM events WHERE project_id = ? AND type = 'board.created'")
+      .get("board-lifecycle") as { count: number } | undefined)?.count, 1, "retry does not duplicate the Board event");
     goals.commands.createGoal("board-lifecycle", acceptedGoal("goal-lifecycle", "Lifecycle Goal", "生命周期迁移无损"), {
       actor_id: "user-1",
       idempotency_key: "create",

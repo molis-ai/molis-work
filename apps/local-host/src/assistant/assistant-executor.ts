@@ -3,11 +3,10 @@ import { workExecutorRoleOf, WORK_EXECUTOR_ROLES, type ActionDefinition, type Ac
   type WorkExecutorCalls, type WorkExecutorRole, type WorkExecutorRunControl, type WorkExecutorSession, type WorkExecutorState } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentMcpServerView, AgentMcpToolRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentInputSend, AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/agent-inputs";
-import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { AssistantExecutorOffer } from "@molis-ai/molis-work-contracts/services/assistant";
 import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { assistantErrors } from "./assistant-errors.js";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 /** The person's own action client in a project, as far as the Assistant's reads of other plugins need it. */
 export interface PersonActions {
@@ -18,7 +17,7 @@ export interface PersonActions {
 
 /** An authenticated click in the workbench, held only while that request still counts. */
 export interface AssistantPersonDecision {
-  readonly project_id: string | null;
+  readonly project_id: string;
   readonly entry: ActionUserAction | undefined;
   readonly signal: AbortSignal | undefined;
   readonly receipt?: { record(adoptionId: string): void; clear(adoptionId: string): void };
@@ -38,8 +37,6 @@ export function assertPersonDecisionProject(projectId: string | null, decision?:
  * boundary; and, for a dispatch, the delegating round's language, which picks the executor's reply language and nothing else (§2.4).
  */
 export type ExecutorControl = Pick<ActionExecutionContext, "beforeEffect" | "assert_authority_current" | "locale">;
-/** A dispatch's control from its own check (a follow-up removed or edited since it fired stops): asked at each call's final check and at each effect inside the executor's action. */
-export const dispatchControl = (assertCurrent: () => void): ExecutorControl => ({ beforeEffect: async () => assertCurrent(), assert_authority_current: assertCurrent });
 
 /** A plugin that publishes the whole work-executor protocol, found in the project's action directory by the roles' types. */
 export interface ExecutorProvider {
@@ -110,7 +107,7 @@ export class WorkExecutor {
 
   private async call<R extends WorkExecutorRole>(role: R, input: WorkExecutorCalls[R]["input"]): Promise<WorkExecutorCalls[R]["output"]> {
     const view = this.provider.roles[role];
-    const definition: ActionDefinition<WorkExecutorCalls[R]["input"], WorkExecutorCalls[R]["output"]> = { capability_id: view.capability_id, version: view.version,
+    const definition: ActionDefinition<WorkExecutorCalls[R]["input"], WorkExecutorCalls[R]["output"]> = { capability_id: view.capability_id, 
       operation: view.operation, action: view.action, provider_id: view.provider.provider_id };
     // The dispatch's control is asked before anything is sent, then again by the person's client at validation, its last synchronous check and each effect.
     this.dispatch?.assert_authority_current?.();
@@ -120,7 +117,7 @@ export class WorkExecutor {
   state(): Promise<WorkExecutorState> { return this.call("state", {}); }
 
   async createSession(title: string, mode?: string): Promise<string> {
-    return (await this.call("session.open", { title: cutHead(title, 200), ...(mode ? { mode } : {}) })).session_id;
+    return (await this.call("session.open", { title, ...(mode ? { mode } : {}) })).session_id;
   }
 
   read(sessionId: string, window = 6): Promise<WorkExecutorSession> { return this.call("session.read", { session_id: sessionId, window }); }
@@ -142,8 +139,8 @@ export class WorkExecutor {
    * A new round with the session's own settings, or the executor's defaults: it refuses in its own words when it cannot. The Skills go
    * by their exact references; whether a `manual` one was named is what the Host bound to this call, not this input (§2.3).
    */
-  async start(sessionId: string, task: string, skills: readonly SkillRef[] = [], resumeAnswer?: WorkExecutorCalls["run.start"]["input"]["resume_answer"]): Promise<string> {
-    return (await this.call("run.start", { session_id: sessionId, task, ...(skills.length ? { skills: [...skills] } : {}), ...(resumeAnswer ? { resume_answer: resumeAnswer } : {}) })).run_id;
+  async start(sessionId: string, task: string, skills: readonly SkillSelection[] = [], resumeAnswer?: WorkExecutorCalls["run.start"]["input"]["resume_answer"], material?: WorkExecutorCalls["run.start"]["input"]["material"]): Promise<string> {
+    return (await this.call("run.start", { session_id: sessionId, task, ...(material ? { material } : {}), ...(skills.length ? { skills: [...skills] } : {}), ...(resumeAnswer ? { resume_answer: resumeAnswer } : {}) })).run_id;
   }
 
   async control(sessionId: string, runId: string, control: ExecutorRunControl): Promise<WorkExecutorCalls["run.control"]["output"]> {

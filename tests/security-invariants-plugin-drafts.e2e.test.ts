@@ -1,11 +1,21 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { COMPOSER_PLAIN_LABELS } from "./fixtures/composer-labels.js";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { seedBoard } from "./fixtures/goal-application.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 
+const chrome = sharedGoalChrome();
+/**
+ * The shipped plugins' project on a board made without a Host: the sample Goals, which the default seed makes by starting a Host of
+ * its own, are not part of what a draft does (that seed alone took about a third of each test on the slow CI runner).
+ */
+const openDrafts = (t: Parameters<typeof openGoalBrowser>[0]) => openGoalBrowser(t, true, seedBoard, undefined, undefined, undefined, { chrome });
+
 test("SYS-15-D1 opaque page drafts persist through reload, reject invalid writes and stay private to each plugin", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, true); if (!browser) return;
+  // The page is loaded four times over: a project with the two plugins it opens, as the person added them, keeps each load to what
+  // those two need (with every shipped plugin, the four loads ran past the limit on the slow CI runner).
+  const browser = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, { chrome, projectPlugins: ["cognia", "todo"] }); if (!browser) return;
   const cognia = await pluginFrameBrowser(t, browser, "cognia");
   const todo = await pluginFrameBrowser(t, browser, "todo");
   // Observe the public host passed to the actual plugin factory; the draft broker remains production code.
@@ -40,7 +50,7 @@ test("SYS-15-D1 opaque page drafts persist through reload, reject invalid writes
 });
 
 test("ASR-04 existing draft writes finish before account preparation and a failed save keeps the page usable", {timeout:60_000}, async t => {
-  const browser=await openGoalBrowser(t,true);if(!browser)return;
+  const browser=await openDrafts(t);if(!browser)return;
   const child=await pluginFrameBrowser(t,browser,"cognia");
   await pluginFrameInitScript(t,browser,`
     window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,factory){
@@ -78,7 +88,7 @@ test("ASR-04 existing draft writes finish before account preparation and a faile
 // 113 U line, frame flush (decisions 93, 102): host.drafts stays open until the view answers the flush, so a page that reads and then
 // writes (or redoes a write) once a draft call settles still saves its last words; after the answer the parent and the view refuse.
 const openCogniaDrafts = async (t: Parameters<typeof openGoalBrowser>[0]) => {
-  const browser=await openGoalBrowser(t,true);if(!browser)return;
+  const browser=await openDrafts(t);if(!browser)return;
   const child=await pluginFrameBrowser(t,browser,"cognia");
   await pluginFrameInitScript(t,browser,`
     window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,factory){
@@ -176,7 +186,7 @@ test("ASR-04 a frame whose draft another view wrote over, or whose compareAndSwa
 // must not wait for it when the page reloads (a language switch) or switches accounts: the view asks its inputs to write now
 // (`molis-work:draft-flush`) and answers the flush only after that write. The pause is held off here, so only the flush can save them.
 test("FSS-35 ASR-04 words typed into a view's input within the typing pause are saved before the view answers the page's flush", {timeout:60_000}, async t => {
-  const browser=await openGoalBrowser(t,true);if(!browser)return;
+  const browser=await openDrafts(t);if(!browser)return;
   const child=await pluginFrameBrowser(t,browser,"cognia");
   await pluginFrameInitScript(t,browser,`
     window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,factory){
@@ -263,7 +273,7 @@ test("FSS-35 ASR-04 words typed into a view's input within the typing pause are 
 // The CI sign-out in scripts/account-installation.test.mjs failed when the person clicked 退出登录 while a side view was still
 // connecting: the view closed itself, and a view leaving mid-preparation cancels the sign-out.
 test("ASR-04 a view still connecting when the account preparation starts stays open, keeps the preparation and connects after it", {timeout:60_000}, async t => {
-  const browser=await openGoalBrowser(t,true);if(!browser)return;
+  const browser=await openDrafts(t);if(!browser)return;
   await browser.command("Page.addScriptToEvaluateOnNewDocument",{source:`if(window.top===window)addEventListener('message',event=>{
     if(event.data?.type!=='molis:plugin-mount'||window.preparationStarted)return;
     const transition=window.molisWorkAccountTransition;window.preparationStarted=true;window.preparationChanges=0;

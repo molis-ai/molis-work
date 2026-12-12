@@ -3,12 +3,22 @@
 // Home's own secret environment. Both are refusals, not happy paths.
 
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
+import { createServer } from "node:net";
+import { existsSync, readdirSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createCodeIntelligence, ensureTool, languageServerSettings, languageServersFrom } from "@molis-ai/molis-work-service-agent-host";
+import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { workspaceReadActions, type WorkspaceSymbols } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { molisWorkHostProjectReference, pluginInstallActions, PLUGIN_INSTALL_PERMISSIONS } from "@molis-ai/molis-work-app-local-host";
+import { codeBundle, PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
+import { servicesCode } from "./fixtures/code-package-services.js";
+import { codingProductHost } from "./fixtures/coding-product-host.js";
+import { pluginIdOf } from "./fixtures/page-text.js";
 import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 
 /** How the Host finds a program (`agent-host-composition.ts`): absolute `PATH` entries only. */
@@ -78,4 +88,101 @@ test("S-code-intelligence: downloads are off by default, and an illegal install 
     });
     assert.equal(installed, 1, "a directory without the marker is rebuilt");
   } finally { home.close(); }
+});
+
+
+test("S-code-intelligence F4: a pre-run picker cannot install, write, execute a command or reach the network", { timeout: 90_000 }, async t => {
+  const f = await codingProductHost(t, () => { throw new Error("No round should start"); });
+  const prefix = "/api/plugins/" + pluginIdOf("coding");
+  const created = await f.call<{ session: { session_id: string } }>(f.project.project_id, prefix + "/sessions", { title: "Picker" });
+  assert.equal(created.status, 200);
+  const url = prefix + "/sessions/" + created.body.session.session_id + "/symbols?workspace_id=" + encodeURIComponent(f.workspaceId);
+  const marker = join(f.directory, "unexpected-write"), toolRoot = join(f.home, "tools", "language-servers");
+  const input = "fixture.custom", names = [...Array.from({ length: 350 }, (_, index) => "項目" + index), "最後の定義"];
+  writeFileSync(join(f.directory, input), names.join("\n"));
+  const options = { extensions: [".custom"], languageId: "custom",
+    initializationOptions: { pickerProbe: { marker, port: Number(new URL(f.origin).port) } },
+    install: { package: "fixture-language-service", version: "1.0.0", bin: "fixture-server" } };
+  const configure = (command: string, args: string[]) => writeFileSync(join(f.home, "language-servers.json"),
+    JSON.stringify({ downloads: "allow", registry: "https://registry.invalid", servers: [{ ...options, command, args }] }));
+  configure("missing-picker-fixture", []);
+  const lookup = async () => {
+    const response = await f.call<WorkspaceSymbols>(f.project.project_id, url + "&path=" + encodeURIComponent(input), undefined, "ja");
+    assert.equal(response.status, 200);
+    return response.body;
+  };
+  assert.equal(existsSync(toolRoot), false);
+  assert.deepEqual(await lookup(), { outcome: "no-service" });
+  assert.equal(existsSync(toolRoot), false, "even with downloads enabled the installer never creates its staging directory");
+  configure(process.execPath, [fake]);
+  const found = await lookup();
+  assert.equal(found.outcome, "symbols");
+  assert.deepEqual(found.symbols.map(symbol => symbol.name), names);
+  // Install a project plugin with only workspace:read. It reaches the same host query and path fence.
+  const query = { workspace_id: f.workspaceId, path: [input] };
+  const action = "fixture.symbols";
+  const bundle = codeBundle(undefined, (files, manifest) => {
+    const base = manifest.actions![0]!;
+    files[PLUGIN_PACKAGE_FILES.entry] = servicesCode({ [action]:
+      `return services.actions.invoke({ capability_id: ${JSON.stringify(workspaceReadActions.symbols.capability_id)} }, input);` });
+    return { ...manifest, permissions: [{ permission: "workspace:read", reason: "Look up document symbols" }],
+      actions: [{ ...base, capability_id: action, action: { ...base.action, local_id: "symbols", permissions: ["workspace:read"],
+        input_schema: workspaceReadActions.symbols.action.input_schema, output_schema: { type: "object" } } }] };
+  });
+  const client = f.host.actionClient(molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: f.project.project_id }));
+  const person: ActionCallContext = { actor_id: "web-user", project_id: f.project.project_id, audience: "user",
+    principal: { kind: "human", entry: "workbench" }, permissions: PLUGIN_INSTALL_PERMISSIONS,
+    user_action: { source: "management", conversation_ref: "f4", message_ref: "install" } };
+  const preview = await client.invoke(person, pluginInstallActions.preview, { bundle }) as { preview_id: string };
+  await client.invoke(person, pluginInstallActions.confirm, { preview_id: preview.preview_id, consent: true });
+  const ref = { capability_id: action, provider_id: PACKAGE_PLUGIN_ID };
+  const asReader = { ...person, permissions: ["workspace:read"] };
+  const external = await client.invoke(asReader, ref, query) as WorkspaceSymbols;
+  assert.equal(external.outcome, "symbols");
+  assert.deepEqual(external.symbols.map(s => s.name), names);
+  assert.deepEqual(await client.invoke(asReader, ref, { ...query, workspace_id: "unlinked" }), { outcome: "unreadable" });
+  assert.equal(existsSync(marker), false);
+  assert.equal(existsSync(toolRoot), false);
+  assert.deepEqual(f.providerRequests, []);
+});
+
+test("S-code-intelligence cancelling an installing round reaps npm and keeps no installation", async t => {
+  const home = workspace();
+  const tools = join(home.root, "tools"), npm = join(home.root, "test-npm"), pidFile = join(home.root, "pid");
+  const ready = createServer();
+  ready.listen(0, "127.0.0.1");
+  await once(ready, "listening");
+  const address = ready.address();
+  assert.ok(address && typeof address !== "string");
+  writeFileSync(npm, `#!${process.execPath}
+require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
+const socket = require("node:net").connect(${address.port}, "127.0.0.1");
+socket.on("data", data => socket.write(data));
+`, { mode: 0o755 });
+  const started = once(ready, "connection");
+  const intelligence = createCodeIntelligence({ rootPath: home.root, findProgram: name => name === "npm" ? npm : null,
+    tools: { root: tools, allow: () => true, registry: "https://registry.example.test" },
+    servers: [{ command: "test-server", extensions: [".ts"], install: { package: "test-server", version: "1.0.0", bin: "test-server" } }] });
+  try {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    let collect: (() => Promise<string>) | undefined;
+    const pending = intelligence.symbolIndex({ args: { path: "src/a.ts" }, afterDispatch: (read: () => Promise<string>) => { collect = read; } } as never).then(() => {
+      assert.ok(collect, "the SDK collects the running installation outside the symbol dispatch deadline");
+      return collect();
+    });
+    const earlyExit = pending.then(() => { throw new Error("npm exited before cancellation"); });
+    const [socket] = await Promise.race([started, earlyExit]);
+    const pid = Number(readFileSync(pidFile, "utf8"));
+    t.mock.timers.tick(180_000);
+    const alive = once(socket, "data");
+    socket.write("still installing");
+    const [reply] = await Promise.race([alive, earlyExit]);
+    assert.equal(reply.toString(), "still installing");
+    const stopped = assert.rejects(pending, /round has ended/);
+    await intelligence.close();
+    await stopped;
+    assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+    assert.equal(existsSync(join(tools, "test-server", "1.0.0")), false);
+    assert.deepEqual(readdirSync(join(tools, "test-server")), []);
+  } finally { await intelligence.close(); await new Promise<void>(resolve => ready.close(() => resolve())); home.close(); }
 });

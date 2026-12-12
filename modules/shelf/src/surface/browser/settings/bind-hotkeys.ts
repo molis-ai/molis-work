@@ -77,9 +77,9 @@ function takeKey(page: SettingsPage, event: KeyboardEvent): void {
   save(page, root, { hotkeys: { [slot]: chord } }, row).then((body) => { page.settings = body; }, () => paintHotkeys(page, root, page.settings?.hotkeys));
 }
 
-/** One recorder for the page, however often Shelf's settings are bound. */
-export function installRecorder(page: SettingsPage): void {
-  if (globalThis.__molisWorkShelfHotkeyRecorder) return;
-  globalThis.__molisWorkShelfHotkeyRecorder = true;
-  window.addEventListener("keydown", (event) => takeKey(page, event), true);
+/** Installs the hotkey recorder for the lifetime of this settings frame. */
+export function installRecorder(page: SettingsPage, onDispose: (cleanup: () => void) => void): void {
+  const listener = (event: KeyboardEvent) => takeKey(page, event);
+  window.addEventListener("keydown", listener, true);
+  onDispose(() => window.removeEventListener("keydown", listener, true));
 }

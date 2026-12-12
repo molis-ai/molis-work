@@ -1,6 +1,7 @@
 import type { ActionHandlerBinding, ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { goalAction } from "./action-contract.js";
-import { text, count, boolean, array, object, nullable, enumeration } from "./contract/goal-actions.js";
+import { arraySchema as array, nullableSchema as nullable } from "@molis-ai/molis-work-plugin-sdk";
+import { text, count, boolean, object, enumeration } from "./contract/goal-actions.js";
 import { boardSnapshotSchema } from "./contract/goal-actions.js";
 import { goalPolicySchema } from "./configuration-actions.js";
 import { goalRecordSchema } from "./contract/goal-actions.js";
@@ -22,7 +23,7 @@ const itemFields = { goal: goalRecordSchema, status: enumeration(GOALS_PRESENTAT
 const items = array(object(itemFields, Object.keys(itemFields).filter(key => key !== "created_by")));
 /** Version 2 (S8): the snapshot inside the collection no longer carries the board's name. */
 export const goalsCollectionAction = goalAction<Record<string, never>, GoalsDocumentCollectionView>(
-  "goals.collection.read", 1, "读取完整目标集合", "读取当前、归档和回收站目标的完整集合、关系与绑定。包含原状态说明，不生成 HTML 或修改目标", "query", object({}),
+  "goals.collection.read", "读取完整目标集合", "读取当前、归档和回收站目标的完整集合、关系与绑定。包含原状态说明，不生成 HTML 或修改目标", "query", object({}),
   object({ snapshot: boardSnapshotSchema, active_goal_id: nullable(text), goals: items, archived_goals: items, trashed_goals: items,
     counts: object(Object.fromEntries(GOALS_PRESENTATION_STATES.map(status => [status, count]))), input_bindings: inputs, events }));
 export function createGoalsCollectionActionHandler(projectId: string, ports: GoalsDocumentReadPorts): ActionHandlerBinding {

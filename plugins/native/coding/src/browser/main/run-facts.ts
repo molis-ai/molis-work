@@ -15,9 +15,9 @@ function factsOf(page: Page, run: RunView): { values: Fact[]; unused: string[] }
   const joiner = readText("common.list.separator");
   if (f.subagent_workspaces?.length) values.push([readText("coding.facts.subagent-dirs"), f.subagent_workspaces.map(item => item.directory.canonical_path).join(readText("common.punctuation.semicolon")), true]);
   values.push([readText("coding.facts.role"), f.role_id]);
-  if (f.skills.length) values.push([readText("coding.facts.methods"), f.skills.map(skill => skill.name + " · v" + skill.ref.version).join(joiner)]);
+  if (f.skills.length) values.push([readText("coding.facts.methods"), f.skills.map(skill => skill.name).join(joiner)]);
   else unused.push(readText("coding.attach.method"));
-  if ((f.action_tools || []).length) values.push([readText("coding.facts.actions"), (f.action_tools || []).map(ref => ref.capability_id + " · v" + ref.version + " · " + ref.provider_id).join(joiner)]);
+  if ((f.action_tools || []).length) values.push([readText("coding.facts.actions"), (f.action_tools || []).map(ref => ref.capability_id + " · " + ref.provider_id).join(joiner)]);
   else unused.push(readText("coding.attach.actions"));
   if (f.mcp_tools?.length) values.push([readText("coding.facts.mcp"), f.mcp_tools.map(tool => (tool.server_label || tool.server) + " / " + tool.tool + " · " + readText("coding.facts.configuration", { version: tool.configuration_version }) + " · " + tool.version).join(joiner)]);
   else unused.push("MCP");
@@ -27,14 +27,14 @@ function factsOf(page: Page, run: RunView): { values: Fact[]; unused: string[] }
   else unused.push(uiText.text("coding.attach.character"));
   // Each piece with the version this round read; a round from before that was kept says so rather than guessing from the file now.
   if (f.text_materials.length) values.push([uiText.text("coding.facts.materials"), f.text_materials.map(material => {
+    if (material.source_version_uuid !== undefined) return material.title || uiText.text("coding.turn.material");
     const name = material.title || material.material_id;
-    if (material.source_artifact_id !== undefined) return name;
     return material.read_revision ? uiText.text("coding.facts.material-read", { name, version: material.read_revision.startsWith("size:") ? material.read_revision : material.read_revision.slice(0, 12) })
       : uiText.text("coding.facts.material-unrecorded", { name });
   }).join(joiner)]);
   else unused.push(uiText.text("coding.attach.material"));
   if (f.compaction) values.push([uiText.text("coding.facts.compaction"), uiText.text("coding.facts.compaction-value", { tokens: f.compaction.above_tokens, version: f.compaction.version })]);
-  if (!run.usage.compaction && run.activity.some(item => item.call_id.startsWith("context-compaction-") || item.name === "上下文整理")) values.push([uiText.text("coding.facts.usage-scope"), uiText.text("coding.facts.usage-scope-value")]);
+  if (!run.usage.compaction && run.activity.some(item => item.name === "compaction")) values.push([uiText.text("coding.facts.usage-scope"), uiText.text("coding.facts.usage-scope-value")]);
   return { values, unused };
 }
 

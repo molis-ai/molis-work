@@ -1,19 +1,21 @@
-import { ActionError, requireSynchronous, BACKGROUND_TASK_DONE_STATES, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, RUN_MISSED_KEPT_MS, runExpiredUntold, type ActionCallContext,
-  type RunsExpiryBounds } from "@molis-ai/molis-work-contracts/platform/actions";
+import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, requireSynchronous, BACKGROUND_TASK_DONE_STATES, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { STATE_RING_FAMILIES, type StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { OverviewIndexRow, OverviewKind, OverviewOpen, OverviewReadResult, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { HomeBackgroundTaskRow, HomeBackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { pluginHomeFor } from "./home-side.js";
-import { isHomePluginStoreRefusal, readHomePluginInstallations } from "./home-plugin-store.js";
-import { existingPartitionPluginHost } from "./partition-plugin-host.js";
-import { attentionOverviewLibrary, partitionOverviewLibraries, runningPartitionPlatformServices } from "./partition-platform-services.js";
+import { pluginHomeFor, projectFixtureEntries } from "./home-side.js";
+import { isHomePluginStoreRefusal } from "./home-plugin-store.js";
+import { pluginReachDirectory } from "./effective-plugin-manifests.js";
+import { isAvailableInstallState } from "./installed-release.js";
+import { installedManifestMatches } from "./installed-stage-identity.js";
+import { ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary, partitionOverviewLibraries, runningPartitionPlatformServices } from "./partition-platform-services.js";
 import { overviewReach, type OverviewGrant, type OverviewLibrary } from "@molis-ai/molis-work-service-search";
-import { builtinPluginByManifestId, PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { readBackgroundTasks } from "@molis-ai/molis-work-service-mainline";
-import { localOwnerContext } from "./home-plugin-http.js";
+import { localOwnerContext } from "./local-web-actions.js";
 
 /**
  * The Home's two lists across partitions, 「后台任务」 and 「定时运行」, read from the overview index alone (specs/unified-partition-plugins §6.1
@@ -49,20 +51,16 @@ function overviewManifests(home: string, kinds: readonly OverviewKind[]): { read
   const manifests = new Map<string, PluginManifest>(), installIds = new Map<string, string>();
   const offer = (manifest: PluginManifest, installId?: string) => {
     if (!manifest.overview_projection?.kinds.some(kind => kinds.includes(kind))) return;
-    const known = manifests.get(manifest.plugin_uuid);
-    if (known && known.publisher.signature !== manifest.publisher.signature) return;
-    if (!known) manifests.set(manifest.plugin_uuid, manifest);
+    manifests.set(manifest.plugin_uuid, manifest);
     if (installId) installIds.set(manifest.plugin_uuid, installId);
   };
-  for (const entry of PLATFORM_PLUGIN_REGISTRATIONS) offer(entry.manifest);
-  const host = existingPartitionPluginHost(home);
-  for (const id of host?.plugins() ?? []) {
-    const manifest = host?.manifestOf(id);
-    if (manifest) offer(manifest);
-  }
   try {
-    for (const installed of readHomePluginInstallations(home, id => builtinPluginByManifestId(id)?.manifest, { availableOnly: true })) {
-      offer(installed.manifest, installed.install_id);
+    const directory = pluginReachDirectory(home);
+    for (const { manifest, record } of directory.values()) {
+      if (manifest && (!record || isAvailableInstallState(record) && installedManifestMatches(record, manifest))) offer(manifest, record?.install_id);
+    }
+    for (const { definition } of projectFixtureEntries(home)) {
+      if (!directory.has(definition.manifest.plugin_uuid)) offer(definition.manifest);
     }
   } catch (error) {
     if (!isHomePluginStoreRefusal(error)) throw error;
@@ -70,7 +68,7 @@ function overviewManifests(home: string, kinds: readonly OverviewKind[]): { read
   return { manifests, installIds };
 }
 
-type ProjectedOverview = OverviewReadResult & { readonly manifests: ReadonlyMap<string, PluginManifest>; readonly unavailable?: readonly string[]; readonly refreshing?: readonly string[]; currentRows(): OverviewIndexRow[] };
+type ProjectedOverview = OverviewReadResult & { readonly manifests: ReadonlyMap<string, PluginManifest>; readonly unavailable?: readonly string[]; readonly refreshing?: readonly string[]; currentPage(page?: PageRequest): Page<OverviewIndexRow> };
 
 /** Optional live recheck hooks for `overviewRowsFor` so mid-read partition deletion or revocation is caught before delivery. */
 export interface OverviewRowsOptions {
@@ -86,7 +84,7 @@ export interface OverviewRowsOptions {
  */
 export async function homeOverviewRows(source: HomeOverviewSource, partitions: readonly HomeOverviewPartition[], kinds: readonly OverviewKind[]):
   Promise<ProjectedOverview | null> {
-  return overviewRowsFor(source, overviewPerson, partitions, () => [], { kinds, limit: 2_000 });
+  return overviewRowsFor(source, overviewPerson, partitions, () => [], { kinds });
 }
 
 /**
@@ -96,7 +94,7 @@ export async function homeOverviewRows(source: HomeOverviewSource, partitions: r
  * Host runs no partition services.
  */
 export async function overviewRowsFor(source: HomeOverviewSource, caller: ActionCallContext, partitions: readonly HomeOverviewPartition[],
-  grants: () => readonly OverviewGrant[], query: { readonly kinds: readonly OverviewKind[]; readonly limit: number },
+  grants: () => readonly OverviewGrant[], query: PageRequest & { readonly kinds: readonly OverviewKind[] },
   options: OverviewRowsOptions = {}):
   Promise<ProjectedOverview | null> {
   const { home } = source, services = runningPartitionPlatformServices(home);
@@ -126,7 +124,7 @@ export async function overviewRowsFor(source: HomeOverviewSource, caller: Action
     return [...partitionOverviewLibraries(home, [{ partition_id: partition.project_id,
       plugins: [...manifests.values()].flatMap(manifest => {
         const allowed = reaches(manifest.plugin_uuid), installed = installIds.get(manifest.plugin_uuid);
-        if (allowed === false || (allowed === undefined && !installed)) return [];
+        if (allowed !== true) return [];
         return [{ install_id: installed ?? installIdentity(manifest), manifest }];
       }) }]),
       ...attentionLibraries];
@@ -136,11 +134,24 @@ export async function overviewRowsFor(source: HomeOverviewSource, caller: Action
   const read = services.readOverview(caller, libraries, access, query);
   const planned = (row: OverviewIndexRow) => enabled.has(`${row.partition_id}\u0000${row.install_id}`);
   // A joined HTTP response may wait for other sources. Read the clean index and held membership again at delivery, opening no source library.
-  const currentRows = () => {
+  const currentPage = (request: PageRequest = query) => {
     const reach = new Map(partitionsToRead.map(({ project_id }, index) => [project_id, source.currentReach?.(project_id) ?? fallbacks[index]!]));
-    return services.overview.read(() => overviewReach(caller, access()), query).filter(row => planned(row) && reach.get(row.partition_id)?.(row.plugin_id) !== false);
+    const page = services.overview.read(() => overviewReach(caller, access()), { ...query, ...request }, pageCaller(caller));
+    return { ...page, items: page.items.filter(row => planned(row) && (row.install_id === ATTENTION_OVERVIEW_SOURCE || reach.get(row.partition_id)?.(row.plugin_id) === true)) };
   };
-  return { ...read, rows: read.rows.filter(planned), manifests, currentRows };
+  return { ...read, items: read.items.filter(planned), manifests, currentPage };
+}
+
+/** Home-wide counts and schedules need every page, including pages reached past an empty filtered page. */
+function allOverviewRows(read: ProjectedOverview, first: Page<OverviewIndexRow>): OverviewIndexRow[] {
+  const rows = [...first.items];
+  let cursor = first.next_cursor;
+  while (cursor !== null) {
+    const page = read.currentPage({ cursor });
+    for (const row of page.items) rows.push(row);
+    cursor = page.next_cursor;
+  }
+  return rows;
 }
 
 const familyOf = new Map<string, string>(STATE_RING_FAMILIES.flatMap(family => family.states.map(state => [state, family.key] as const)));
@@ -168,7 +179,12 @@ function stateWord(state: string): { text: string } | undefined {
     return undefined;
   }
 }
-const iconOf = (manifest: PluginManifest): string => (manifest.ui?.views as ReadonlyArray<{ icon?: string }> | undefined)?.find(view => typeof view.icon === "string")?.icon ?? "apps";
+const iconOf = (manifest: PluginManifest): string => {
+  for (const view of manifest.ui?.views ?? []) {
+    if (typeof view.icon === "string") return view.icon;
+  }
+  return typeof manifest.ui?.icon === "string" ? manifest.ui.icon : "apps";
+};
 
 /**
  * One `background_task` row as the Home lists it, or null when it is not listed: ended well, or ended and reported more than
@@ -191,7 +207,7 @@ export function homeBackgroundTaskOf(row: OverviewIndexRow, manifest: PluginMani
     executor: { kind: "plugin", label: manifest.name }, serves: [subject], scope: partition.project_id === PERSONAL_SPACE_PROJECT_ID ? "personal" : "project",
     commands: [], decisions: [], open: open ? { kind: "item", surface: open.surface, id: open.id, title, label: title } : null,
     ...(reportsTo ? { reports_to: "assistant" as const } : {}),
-    source: { capability_id: "", version: 0, provider_id: row.install_id }, origin: { surface, title: manifest.name, icon: iconOf(manifest) },
+    source: { capability_id: "", provider_id: row.install_id }, origin: { surface, title: manifest.name, icon: iconOf(manifest) },
     project_id: partition.project_id, project_name: partition.display_name,
   };
 }
@@ -210,7 +226,7 @@ export async function homeBackgroundTasks(source: HomeOverviewSource, partitions
     const task = manifest && partition ? homeBackgroundTaskOf(row, manifest, partition, startedAt, now) : null;
     return task ? [task] : [];
   });
-  return { tasks: tasksOf(read.rows).sort(byUpdated), currentTasks: () => tasksOf(read.currentRows()), issues: (read.unavailable ?? []).map(project_id => ({ project_id, source: null, code: "actions.plugin_unavailable" })), ...(read.refreshing && { updating: true, refreshing: read.refreshing }) };
+  return { tasks: tasksOf(allOverviewRows(read, read)).sort(byUpdated), currentTasks: () => tasksOf(allOverviewRows(read, read.currentPage())), issues: (read.unavailable ?? []).map(project_id => ({ project_id, source: null, code: "actions.plugin_unavailable" })), ...(read.refreshing && { updating: true, refreshing: read.refreshing }) };
 }
 
 /**
@@ -283,22 +299,20 @@ export interface HomeRun { readonly run_id: string; readonly title: string; read
 export interface HomeScheduledRuns { readonly current?: () => HomeScheduledRuns; readonly refreshing?: readonly string[]; readonly unavailable?: readonly string[]; readonly updating?: boolean; readonly upcoming: HomeRun[]; readonly missed: HomeRun[]; readonly expired: ReadonlyMap<HomeRunsOwner, number>; readonly owners: readonly HomeRunsOwner[] }
 
 /**
- * The partitions' scheduled runs (V17): what comes before `until`, what was missed in the last seven days and nobody decided on, and per
- * owner how many expired since the person was last told (`bounds`, from the Home's own marks by owner).
+ * The partitions' scheduled runs (V17): upcoming runs before `until` (missed runs are never backfilled, User 2026-12-06 §5.3).
  */
-export async function homeScheduledRuns(source: HomeOverviewSource, partitions: readonly HomeOverviewPartition[], window: { readonly now: Date; readonly until: Date },
-  bounds: (owner: HomeRunsOwner) => RunsExpiryBounds): Promise<HomeScheduledRuns | null> {
+export async function homeScheduledRuns(source: HomeOverviewSource, partitions: readonly HomeOverviewPartition[], window: { readonly now: Date; readonly until: Date }): Promise<HomeScheduledRuns | null> {
   const read = await homeOverviewRows(source, partitions, ["scheduled_run"]);
   if (!read) return null;
-  const summarize = (rows: readonly OverviewIndexRow[]) => ({ ...scheduledRunsOf(rows, read.manifests, window, bounds), ...(read.unavailable && { unavailable: read.unavailable }),
+  const summarize = (rows: readonly OverviewIndexRow[]) => ({ ...scheduledRunsOf(rows, read.manifests, window), ...(read.unavailable && { unavailable: read.unavailable }),
     ...(read.refreshing && { updating: true, refreshing: read.refreshing }) });
-  return { ...summarize(read.rows), current: () => summarize(read.currentRows()) };
+  return { ...summarize(allOverviewRows(read, read)), current: () => summarize(allOverviewRows(read, read.currentPage())) };
 }
 
 /** The same, from rows already read: each owner is a (partition, plugin), named by its Manifest. */
 export function scheduledRunsOf(rows: readonly OverviewIndexRow[], manifests: ReadonlyMap<string, Pick<PluginManifest, "plugin_uuid" | "name">>,
-  window: { readonly now: Date; readonly until: Date }, bounds: (owner: HomeRunsOwner) => RunsExpiryBounds): HomeScheduledRuns {
-  const now = window.now.getTime(), until = window.until.getTime(), listedAfter = now - RUN_MISSED_KEPT_MS;
+  window: { readonly now: Date; readonly until: Date }): HomeScheduledRuns {
+  const now = window.now.getTime(), until = window.until.getTime();
   const owners = new Map<string, HomeRunsOwner>(), upcoming: HomeRun[] = [], missed: HomeRun[] = [], expired = new Map<HomeRunsOwner, number>();
   for (const row of rows) {
     const manifest = manifests.get(row.plugin_id), title = stringField(row, "title"), dueAt = stringField(row, "due_at");
@@ -309,13 +323,7 @@ export function scheduledRunsOf(rows: readonly OverviewIndexRow[], manifests: Re
     const needs = (Array.isArray(row.fields.needs) ? row.fields.needs : []).filter((need): need is "network" | "model" => need === "network" || need === "model");
     const run = { run_id: row.row_id, title, due_at: dueAt, needs, open: open ? { surface: open.surface, id: open.id } : null, owner };
     const missedAt = stringField(row, "missed_at"), due = Date.parse(dueAt);
-    if (missedAt === undefined) {
-      if (due > now && due <= until) upcoming.push(run);
-    } else if (due > listedAfter) {
-      missed.push({ ...run, missed_at: missedAt });
-    } else if (runExpiredUntold({ due_at: dueAt, missed_at: missedAt }, bounds(owner))) {
-      expired.set(owner, (expired.get(owner) ?? 0) + 1);
-    }
+    if (missedAt === undefined && due > now && due <= until) upcoming.push(run);
   }
   return { upcoming, missed, expired, owners: [...owners.values()] };
 }

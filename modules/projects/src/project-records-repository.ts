@@ -4,6 +4,8 @@ import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platfo
 
 import { projectDatabasePath } from "./project-paths.js";
 import { text, type ProjectsSqliteDatabase, type Row } from "./sqlite.js";
+import type { StorageSpace } from '@molis-ai/molis-work-contracts/platform/storage';
+import { recordPartitionEnablement } from './partition-enablement.js';
 
 export interface StoredPluginMembershipFacts {
   plugins: ProjectPluginId[];
@@ -12,7 +14,8 @@ export interface StoredPluginMembershipFacts {
 
 /** The rows that are the project itself: `projects`, the plugins it enabled, and its events. */
 export class ProjectRecordsRepository {
-  constructor(private readonly db: ProjectsSqliteDatabase, private readonly projectsDirectory: string, readonly spaceId?: string) {}
+  constructor(private readonly db: ProjectsSqliteDatabase, private readonly projectsDirectory: string, readonly spaceId?: string,
+    private readonly spaceKind?: StorageSpace['kind']) {}
 
   /** The person's projects: every live partition but the personal space (specs/unified-partition-plugins C2). */
   listProjects(): ProjectRecord[] {
@@ -58,10 +61,11 @@ export class ProjectRecordsRepository {
   }
 
   addProjectPlugin(projectId: string, pluginId: ProjectPluginId, at: string, actorId: string): boolean {
-    const portableChanged = Number(this.db.prepare('INSERT INTO project_portable_plugins(project_id,plugin_id) VALUES(?,?) ON CONFLICT DO NOTHING').run(projectId,pluginId).changes)>0;
     const activeChanged = Number(this.db.prepare("INSERT INTO partition_plugins (partition_id, plugin_id, enabled_at, enabled_by) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING")
       .run(projectId, pluginId, at, actorId).changes) > 0;
-    return portableChanged || activeChanged;
+    // Only a real join is a choice to record: a member already here (on, or 「停用」) keeps its state, so what goes up always matches it.
+    if (activeChanged) recordPartitionEnablement(this.db, projectId, pluginId, true, at);
+    return activeChanged;
   }
 
   /** The members the person switched off here (「停用」), still members of the partition; `ORDER BY plugin_id`. */
@@ -71,20 +75,21 @@ export class ProjectRecordsRepository {
   }
 
   /** Records or clears the person's 「停用」 of one member here; false when it is not a member or already so. */
-  setPartitionPluginDisabled(partitionId: string, pluginId: ProjectPluginId, disabled: { at: string; by: string } | null): boolean {
-    const changes = disabled
+  setPartitionPluginDisabled(partitionId: string, pluginId: ProjectPluginId, change: { disabled: boolean; at: string; by: string }): boolean {
+    const changes = change.disabled
       ? this.db.prepare("UPDATE partition_plugins SET disabled_at = ?, disabled_by = ? WHERE partition_id = ? AND plugin_id = ? AND disabled_at IS NULL")
-        .run(disabled.at, disabled.by, partitionId, pluginId).changes
+        .run(change.at, change.by, partitionId, pluginId).changes
       : this.db.prepare("UPDATE partition_plugins SET disabled_at = NULL, disabled_by = NULL WHERE partition_id = ? AND plugin_id = ? AND disabled_at IS NOT NULL")
         .run(partitionId, pluginId).changes;
+    if (Number(changes) > 0 && this.spaceKind!=='team') recordPartitionEnablement(this.db, partitionId, pluginId, !change.disabled, change.at);
     return Number(changes) > 0;
   }
 
-  removeProjectPlugin(projectId: string, pluginId: ProjectPluginId): boolean {
-    const portableChanged = Number(this.db.prepare('DELETE FROM project_portable_plugins WHERE project_id=? AND plugin_id=?').run(projectId,pluginId).changes)>0;
+  removeProjectPlugin(projectId: string, pluginId: ProjectPluginId, at: string): boolean {
     const activeChanged = Number(this.db.prepare("DELETE FROM partition_plugins WHERE partition_id = ? AND plugin_id = ?")
       .run(projectId, pluginId).changes) > 0;
-    return portableChanged || activeChanged;
+    if (activeChanged) recordPartitionEnablement(this.db, projectId, pluginId, false, at);
+    return activeChanged;
   }
 
   /**
@@ -139,8 +144,8 @@ export class ProjectRecordsRepository {
   }
 }
 
-function projectDataClass(value: unknown): ProjectRecord["data_class"] {
-  return text(value) === "regenerable_demo" ? "regenerable_demo" : "user";
+function projectDataClass(_value: unknown): ProjectRecord["data_class"] {
+  return "user";
 }
 
 function mapProject(row: Row, projectsDirectory: string): ProjectRecord {

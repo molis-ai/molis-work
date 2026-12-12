@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync } from "node:fs";
+import { lstatSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
@@ -112,32 +112,3 @@ export function removeOwnerFiles(root: string, owner: string): void {
   rmSync(base, { recursive: true, force: true });
 }
 
-/** Holds the owner's current folder out of reach until a replacement finishes: `restore()` puts it back, `close()` lets it go. */
-export function stageOwnerFiles(root: string, owner: string): { restore(): void; close(): void } {
-  const base = checkedOwnerFilesBase(root, owner);
-  let backup: string | undefined;
-  if (lstatSync(base, { throwIfNoEntry: false })) {
-    backup = mkdtempSync(join(dirname(base), ".discard-"));
-    try { renameSync(base, join(backup, "files")); }
-    catch (error) {
-      rmSync(backup, { recursive: true, force: true });
-      throw error;
-    }
-  }
-  return {
-    restore() {
-      assertOwnPath(root, base);
-      removeOwnerFiles(root, owner);
-      if (backup) {
-        assertOwnPath(root, backup);
-        renameSync(join(backup, "files"), base);
-        rmSync(backup, { recursive: true, force: true });
-      }
-    },
-    close() {
-      if (!backup) return;
-      assertOwnPath(root, backup);
-      rmSync(backup, { recursive: true, force: true });
-    },
-  };
-}

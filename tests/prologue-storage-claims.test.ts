@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 /**
  * The Home's execution service holds the runtime's storage owner lock for its whole life. A half-written change the
@@ -28,7 +29,7 @@ test("a write left open by a crashed owner does not lock a session's index after
     return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
   });
   const storageRoot = join(root, "runtime");
-  const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.claims-test", appVersion: "1.0.0" }, storageRoot,
+  const make = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.claims-test", appVersion: "1.0.0" }, storageRoot,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only" });
   const directory = { canonical_path: root, realpath_verified: true };

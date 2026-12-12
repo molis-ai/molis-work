@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -17,23 +18,26 @@ test("Form standard MCP preserves submissions and publications across tool proce
   const home = await mkdtemp(join(tmpdir(), "form-mcp-"));
   let host: MolisWorkLocalHost | undefined, web: TestHostServer | undefined;
   const start = async () => {
+    let withCatalog!: ReturnType<MolisWorkLocalHost["configurePersonalPlanning"]>;
     host = new MolisWorkLocalHost({ homeDirectory: home, actionAvailability: projectActionAvailability((options, operation) => withCatalog(options, operation), home),
       completeText: async () => JSON.stringify({ status: "done", questions: [{ title: "MCP 题目", type: "text" }] }) });
-    const withCatalog = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
+    withCatalog = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
     web = await serveTestHost(null, { home, host });
   };
   const stop = async () => { await web?.close(); await host?.close(); web = undefined; host = undefined; };
   // The Host closes before its Home goes.
   t.after(async () => { await stop(); await rm(home, { recursive: true, force: true }); });
   await start();
-  const a = await web!.createProject("MCP Form a", ["form"]), b = await web!.createProject("MCP Form b", ["form"]);
+  const a = await web!.createProject("MCP Form a", [builtinPluginUuid("form")]), b = await web!.createProject("MCP Form b", [builtinPluginUuid("form")]);
 
   // What each tool may do is what the person granted it: the writer every Form action, the reader the ones that only read.
   const formViews = async (clientId: string, projectId: string) => (await web!.inspect(clientId, projectId)).filter(view => view.capability_id.startsWith("form."));
   const readsOnly = (view: ActionView) => view.action.permissions.every(permission => permission === "form:read");
   await web!.grant("writer", a.project_id, await formViews("writer", a.project_id));
   await web!.grant("second-writer", a.project_id, await formViews("second-writer", a.project_id));
-  await web!.grant("reader", a.project_id, (await formViews("reader", a.project_id)).filter(readsOnly));
+  const readerViews = await formViews("reader", a.project_id);
+  await web!.grant("reader", a.project_id, readerViews.filter(readsOnly));
+  await web!.revoke("reader", a.project_id, readerViews.filter(view => !readsOnly(view)));
   await web!.grant("other", b.project_id, await formViews("other", b.project_id));
 
   type Tool = ReturnType<typeof createActionMcpPorts>;
@@ -41,7 +45,7 @@ test("Form standard MCP preserves submissions and publications across tool proce
     service: new LocalActionGatewayClient({ url: web!.origin, homeDirectory: home, clientId, projectId, controlToken: web!.controlToken }),
     context: () => ({ actor_id: clientId, project_id: projectId, audience: "mcp", principal: { kind: "mcp_client", client_id: clientId }, permissions: [] }) });
   // W4-6-07 RAC-633-MIG-01 N26: the reset keeps every current tool at version 1.
-  const tool = (name: string) => `form.${name}__v1`;
+  const tool = (name: string) => `form.${name}`;
   const answer = async (client: Tool, name: string, args: Record<string, unknown>) => {
     const reply = await handleMcpMessage({ id: 1, method: "tools/call", params: { name: tool(name), arguments: args } }, client);
     return reply!.result as { isError: boolean; content: Array<{ text: string }>; structuredContent?: unknown };
@@ -66,13 +70,13 @@ test("Form standard MCP preserves submissions and publications across tool proce
   let {form} = await call(writer,"create",{title:"MCP 问卷"}); const id = form.id;
   form = (await call(writer,"questions.add",{id,prompt:"原始题目"})).form;
   assert.equal((await call(reader,"get",{id})).form.questions[0].title,"原始题目");
-  assert.deepEqual((await call(other(),"list")).forms,[]);
+  assert.deepEqual((await call(other(),"list")).items,[]);
   for (const [client,name,args] of [[other(),"get",{id}],[reader,"submit",{id,answers:{}}]] as const) {
     assert.equal((await answer(client,name,args)).isError,true);
   }
   // A project named in the arguments is dropped before the handler (W1-b): the form is made in the writer's own project, never in B.
   const scoped = (await call(writer,"create",{title:"本项目",project_id:b.project_id})).form;
-  assert.ok((await call(reader,"list")).forms.some((one:{id:string}) => one.id === scoped.id)); assert.deepEqual((await call(other(),"list")).forms,[]);
+  assert.ok((await call(reader,"list")).items.some((one:{id:string}) => one.id === scoped.id)); assert.deepEqual((await call(other(),"list")).items,[]);
   await call(writer,"delete",{id:scoped.id});
   // An external tool's answer is taken only while the form is collecting: a draft refuses it and saves nothing.
   await refused(writer,"submit",{id,answers:{[form.questions[0].id]:"草稿阶段"},request_id:"draft-submission"},/还没有开始收集答卷/u);
@@ -85,7 +89,7 @@ test("Form standard MCP preserves submissions and publications across tool proce
   assert.deepEqual(retriedSubmit.submission,submission);
   assert.equal((await call(reader,"results",{id})).analysis.submission_count,1);
   form = (await call(writer,"update",{id,questions:[],read_version:form.version})).form;
-  assert.equal((await call(reader,"results",{id})).submissions[0].questions[0].title,"原始题目");
+  assert.equal((await call(reader,"results",{id})).items[0].questions[0].title,"原始题目");
   form = (await call(writer,"questions.draft",{id,prompt:"拟一道题"})).form;
   assert.equal(form.questions[0].title,"MCP 题目");
   form = (await call(writer,"publish",{id})).form;
@@ -113,11 +117,11 @@ test("Form standard MCP preserves submissions and publications across tool proce
   const project = new LocalProjectDatabase(a.database_path);
   try {
     const library = openProjectVersionStores(project);
-    const artifact = library.artifacts.query.getArtifactVersion(a.project_id,recovered.artifact)!;
+    const artifact = library.artifacts.query.getArtifactVersion(a.project_id,{ version_uuid: recovered.artifact.version_uuid })!;
     const payload = artifact.payload as { title: string; questions: Array<{ title: string }>; answers?: unknown };
     assert.equal(payload.title,"Later edit"); assert.equal(payload.questions[0]!.title,"MCP 题目");
     assert.equal(payload.answers,undefined);
-    assert.equal(library.artifacts.query.getArtifactVersion(a.project_id,{...recovered.artifact,version:2}),null);
+    assert.deepEqual(library.artifacts.query.listArtifactVersions(a.project_id, artifact.artifact_id), [artifact]);
   } finally {project.close();}
   const store = openFormStore(home, a.project_id);
   try {assert.deepEqual(store.get(id),recovered.form);assert.deepEqual(store.listSubmissions(id),[submission]);} finally {store.close();}
@@ -140,5 +144,5 @@ test("Form standard MCP preserves submissions and publications across tool proce
   await refusedImport("mcp-stopped-0001","停止后",/已停止收集答卷/u);
   assert.equal((await call(reader,"results",{id:fileForm})).analysis.submission_count,1);
   await call(restarted,"delete",{id:fileForm});
-  await call(restarted,"delete",{id}); assert.deepEqual((await call(reader,"list")).forms,[]);
+  await call(restarted,"delete",{id}); assert.deepEqual((await call(reader,"list")).items,[]);
 });

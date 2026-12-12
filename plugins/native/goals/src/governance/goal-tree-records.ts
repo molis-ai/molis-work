@@ -97,7 +97,8 @@ export class GovernanceGoalTreeRecords {
       type: "goal_tree_proposal.state_updated",
       object_type: "goal_tree_proposal",
       object_id: proposalId,
-      reason: "根据逐项用户决定更新统一 Goal Tree 提案状态",
+      // A journal reason is someone's own words; Goals' own records leave it empty and are named by their type when read (plugins-10).
+      reason: "",
       payload: { state, item_states: Object.fromEntries(proposal.items.map((item) => [item.item_id, item.state])) },
       at,
     });

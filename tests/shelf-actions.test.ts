@@ -4,13 +4,13 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isShelfFailure } from "@molis-ai/molis-work-module-shelf";
-import { SHELF_ACTIONS, SHELF_ACTION_PERMISSIONS, SHELF_PLUGIN_ID, SHELF_PROJECT_ACTIONS, SHELF_RUNTIME_ACTIONS, shelfActions as a } from "@molis-ai/molis-work-module-shelf/surface";
+import { ActionError, actionReachesAudience, bindActionClient, findSubjectReader, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { createExtractablePdf, isShelfFailure } from "@molis-ai/molis-work-module-shelf";
+import { SHELF_ACTIONS, SHELF_ACTION_PERMISSIONS, SHELF_PROJECT_ACTIONS, SHELF_RUNTIME_ACTIONS, shelfActions as a } from "@molis-ai/molis-work-module-shelf/surface";
 import { createActionMcpPorts, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, seedDemoBoard, seedDemoHomeSamples, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
-import { openTestShelfStore, saveShelfSettings } from "./shelf-direct-actions.js";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, seedDemoBoard, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
+import { openTestShelfStore, saveShelfSettings, testShelfRoot } from "./shelf-direct-actions.js";
 import { shelfTestAi, shelfTestReceipt } from "./shelf-test-ai.js";
 
 test("SYS-15-F1 the personal Shelf runs in Home Runtime; clipboard, settings and local paths stay with the local user", { timeout: 60_000 }, async () => {
@@ -25,6 +25,14 @@ test("SYS-15-F1 the personal Shelf runs in Home Runtime; clipboard, settings and
     const panel = directory.filter(row => !row.capability_id.startsWith("shelf.preferences."));
     assert.deepEqual(panel.map(row => row.capability_id).sort(), SHELF_ACTIONS.map(row => row.capability_id).sort());
     assert.ok(panel.every(row => row.action.scheduling === "concurrent"));
+    const subjectReader = findSubjectReader(panel, "shelf_item");
+    assert.equal(subjectReader.found, "one");
+    assert.equal(subjectReader.view.capability_id, "shelf.subject.read");
+    // Batch 113 P3 (统筹 12-05 ruling c): a plugin working in a space reaches nothing of the person's Shelf but putting a copy in; admit returns only what it put.
+    // A settings read is listed to plugins by the settings protocol itself (`defineSettingsActions`); Shelf's handler refuses every caller but the local person (below).
+    // 统筹 12-05 ruling (not the user's words): Shelf's own actions declare `space: "home"`, refused to a project's plugin by the permission service
+    // in the Home scope; was: each carried `plugin: false`.
+    assert.deepEqual(directory.filter(row => actionReachesAudience(row.action, "plugin") && row.action.space !== "home").map(row => row.capability_id).sort(), [a.admit.capability_id, "shelf.preferences.read"].sort());
     const preferences = directory.filter(row => row.capability_id.startsWith("shelf.preferences."));
     assert.deepEqual(preferences.map(row => row.capability_id).sort(), ["shelf.preferences.read", "shelf.preferences.write"]);
     for (const action of preferences) {
@@ -36,8 +44,35 @@ test("SYS-15-F1 the personal Shelf runs in Home Runtime; clipboard, settings and
     const agent = bindActionClient(client, () => ({ ...user, actor_id: "agent:writer", audience: "agent" }));
     const initial = await agent.invoke(a.readText, { item_id: item.item_id });
     assert.deepEqual(initial.text, "会议纪要：周三前定稿");
+    const whole = "项目材料\r\n" + "许多原文".repeat(5_200) + "\n最后一段";
+    const { item: longer } = await bound.invoke(a.admit, { text: whole });
+    const firstPage = await agent.invoke(a.subject, { subject_id: longer.item_id, page_size: 20_000 });
+    assert.ok(firstPage.next_cursor && firstPage.truncated);
+    const lastPage = await agent.invoke(a.subject, { subject_id: longer.item_id, cursor: firstPage.next_cursor });
+    assert.equal(firstPage.content + lastPage.content, whole);
+    assert.equal(lastPage.truncated, false);
+    assert.equal(lastPage.next_cursor, null);
+    const pdfText = "The PDF keeps its extracted evidence";
+    const { item: pdf } = await bound.invoke(a.admit, { filename: "evidence.pdf", bytes_base64: createExtractablePdf(pdfText).toString("base64") });
+    assert.ok(pdf.preview_text?.includes(pdfText));
+    const note = await agent.invoke(a.subject, { subject_id: pdf.item_id });
+    assert.ok(note.content.includes("shelf.documents.read"));
+    assert.ok(!note.content.includes(pdfText));
+    await rm(join(testShelfRoot(home), longer.relative_path));
+    const fallback = await agent.invoke(a.subject, { subject_id: longer.item_id, page_size: 20_000 });
+    const tail = fallback.next_cursor ? await agent.invoke(a.subject, { subject_id: longer.item_id, cursor: fallback.next_cursor }) : undefined;
+    const preview = fallback.content + (tail?.content ?? "");
+    assert.ok(longer.preview_text && preview.endsWith(longer.preview_text));
+    assert.ok(preview.length > longer.preview_text.length, "the preview is labeled when its complete copy is missing");
+    const oversized = "a".repeat(2_000_001);
+    const shelfLimit = { code: "shelf.too_large", details: { max_characters: 2_000_000 } };
+    await assert.rejects(bound.invoke(a.admit, { text: oversized }), shelfLimit);
+    await assert.rejects(bound.invoke(a.clip, { text: oversized }), shelfLimit);
     const edited = (await agent.invoke(a.edit, { item_id: item.item_id, text: "会议纪要：周五前定稿", expected_content_hash: initial.content_hash })).item;
-    await assert.rejects(agent.invoke(a.edit, { item_id: item.item_id, text: "旧编辑不覆盖", expected_content_hash: initial.content_hash }), { code: "shelf.conflict" });
+    // P1-06: single-user local text edit succeeds with stale or omitted expected_content_hash (LWW).
+    const laterEdit = (await agent.invoke(a.edit, { item_id: item.item_id, text: "会议纪要：周六前定稿", expected_content_hash: initial.content_hash })).item;
+    assert.equal(laterEdit.item_id, item.item_id);
+    await agent.invoke(a.edit, { item_id: item.item_id, text: "会议纪要：周五前定稿" });
     assert.equal(edited.item_id, item.item_id);
     assert.equal(openTestShelfStore(home).readFile(item.item_id).bytes.toString("utf8"), "会议纪要：周五前定稿");
     const listed = await agent.invoke(a.list, {});
@@ -65,21 +100,34 @@ test("SYS-15-F1 the personal Shelf runs in Home Runtime; clipboard, settings and
     // External clients see the shared actions only, and only with the permissions their grant carries.
     const mcp = createActionMcpPorts({ service: client, serverInfo: { name: "shelf", version: "1" },
       context: () => ({ actor_id: "runtime:reader", project_id: null, audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:reader" }, permissions: ["shelf:read"] }) });
-    const tools = await handleMcpMessage({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }, mcp) as { result: { tools: { name: string }[] } };
-    const names = tools.result.tools.map(tool => tool.name).filter(name => name.startsWith("shelf."));
-    // Materials are searchable and readable by the shared subject protocol as far as they are readable; the clipboard source is not listed at all.
-    assert.deepEqual(names.sort(), ["shelf.items.list__v1", "shelf.items.read__v1", "shelf.search.entries__v1", "shelf.subject.read__v1"]);
-    const read = await handleMcpMessage({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "shelf.items.read__v1", arguments: { item_id: item.item_id } } }, mcp) as { result: { structuredContent: { text: string } } };
+    const shelfTools = async (ports: typeof mcp) => {
+      const tools = await handleMcpMessage({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }, ports) as { result: { tools: { name: string }[] } };
+      return tools.result.tools.map(tool => tool.name).filter(name => name.startsWith("shelf.")).sort();
+    };
+    const names = ["shelf.items.list", "shelf.items.read", "shelf.search.entries", "shelf.subject.read"];
+    assert.deepEqual(await shelfTools(mcp), names);
+    const subject = await handleMcpMessage({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "shelf.subject.read", arguments: { subject_id: item.item_id } } }, mcp) as { result: { structuredContent: { content: string } } };
+    assert.equal(subject.result.structuredContent.content, "会议纪要：周五前定稿");
+    const pdfCall = { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "shelf.documents.read", arguments: { subject_id: pdf.item_id } } };
+    const denied = await handleMcpMessage(pdfCall, mcp) as { result: { isError: boolean } };
+    assert.equal(denied.result.isError, true);
+    const documents = createActionMcpPorts({ service: client, serverInfo: { name: "shelf", version: "1" },
+      context: () => ({ actor_id: "runtime:docs", project_id: null, audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:docs" }, permissions: ["shelf:read", "materials:read"] }) });
+    assert.deepEqual(await shelfTools(documents), ["shelf.documents.read", ...names]);
+    const document = await handleMcpMessage(pdfCall, documents) as { result: { structuredContent: { content: string } } };
+    assert.equal(document.result.structuredContent.content, pdfText);
+    const read = await handleMcpMessage({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "shelf.items.read", arguments: { item_id: item.item_id } } }, mcp) as { result: { structuredContent: { text: string } } };
     assert.equal(read.result.structuredContent.text, "会议纪要：周五前定稿");
     const writer = createActionMcpPorts({ service: client, serverInfo: { name: "shelf", version: "1" },
       context: () => ({ actor_id: "runtime:writer", project_id: null, audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:writer" }, permissions: SHELF_ACTION_PERMISSIONS }) });
     const writerTools = await handleMcpMessage({ jsonrpc: "2.0", id: 3, method: "tools/list", params: {} }, writer) as { result: { tools: { name: string }[] } };
-    assert.ok(writerTools.result.tools.some(tool => tool.name === "shelf.items.edit__v1"));
+    assert.ok(writerTools.result.tools.some(tool => tool.name === "shelf.items.edit"));
     assert.ok(!writerTools.result.tools.some(tool => tool.name === "shelf.items.edit__v2"));
-    const staleWrite = await handleMcpMessage({ jsonrpc: "2.0", id: 4, method: "tools/call", params: {
-      name: "shelf.items.edit__v1", arguments: { item_id: item.item_id, text: "stale MCP draft", expected_content_hash: initial.content_hash } } }, writer);
-    assert.match(JSON.stringify(staleWrite), /shelf.conflict/);
-    assert.equal(openTestShelfStore(home).readFile(item.item_id).bytes.toString("utf8"), "会议纪要：周五前定稿");
+    const mcpWrite = await handleMcpMessage({ jsonrpc: "2.0", id: 4, method: "tools/call", params: {
+      name: "shelf.items.edit", arguments: { item_id: item.item_id, text: "updated MCP draft", expected_content_hash: initial.content_hash } } }, writer);
+    assert.doesNotMatch(JSON.stringify(mcpWrite), /shelf\.conflict/);
+    assert.equal(openTestShelfStore(home).readFile(item.item_id).bytes.toString("utf8"), "updated MCP draft");
+    await agent.invoke(a.edit, { item_id: item.item_id, text: "会议纪要：周五前定稿" });
 
     // Without a configured model the automatic action refuses before creating a job, with the platform's word for it (as Jelly, Todo, Form and Dataset do).
     await assert.rejects(bound.invoke(a.generate, { recipe: "summarize", item_id: item.item_id }), { code: "actions.connection_required" });
@@ -94,7 +142,8 @@ test("SYS-15-F1 the personal Shelf runs in Home Runtime; clipboard, settings and
     const owner: ActionCallContext = { actor_id: "web-user", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...SHELF_ACTION_PERMISSIONS, "artifact:read", "artifacts:read", "artifacts:write", "storage:private", "actions:invoke"] };
     const scoped = (await host.actionClient(project).discover(owner)).filter(row => row.provider.plugin_id === "system.shelf" && row.action.scope === "project");
     assert.ok(scoped.every(row => row.provider.plugin_install_id), "a real Runtime installation");
-    const homeInstall = (await host.homePlugins!.ready()).runtime.list().find(row => row.plugin_id === "system.shelf")!;
+    await host.shelf!.ready();
+    const homeInstall = host.shelf!.record;
     assert.deepEqual(scoped.filter(row => row.provider.plugin_install_id === homeInstall.install_id && !row.provider.project_id).map(row => row.capability_id).sort(),
       [...SHELF_PROJECT_ACTIONS, ...SHELF_RUNTIME_ACTIONS].map(row => row.capability_id).sort());
     assert.deepEqual(scoped.filter(row => row.provider.project_id), [], "no project half: there is one Shelf");
@@ -109,7 +158,7 @@ test("SYS-15-F1 the personal Shelf runs in Home Runtime; clipboard, settings and
   }
 });
 
-test("the demo puts Shelf's sample back through shelf.sample.seed; a Shelf that is not running is left alone", { timeout: 60_000 }, async () => {
+test("Shelf puts its first-run sample down once and restores it on explicit shelf.sample.seed", { timeout: 60_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "shelf-demo-sample-"));
   const previous = process.env.MOLIS_WORK_LOCAL_TOOLS;
   process.env.MOLIS_WORK_LOCAL_TOOLS = "off";
@@ -122,13 +171,8 @@ test("the demo puts Shelf's sample back through shelf.sample.seed; a Shelf that 
     assert.equal(sample?.name, "试用示例.pdf", "Shelf put its first-run sample down itself");
     await bound.invoke(a.delete, { item_id: sample!.item_id });
     assert.deepEqual(await names(), []);
-    await seedDemoHomeSamples(bound);
-    assert.deepEqual(await names(), ["试用示例.pdf"], "the demo puts a removed sample back through Shelf's action");
-    const platform = await host.homePlugins!.ready(), install = host.homePlugins!.installation(SHELF_PLUGIN_ID)!;
-    await platform.runtime.stop(install.install_id);
-    await seedDemoHomeSamples(bound);
-    await assert.rejects(seedDemoHomeSamples({ invoke: async () => { throw new ActionError("actions.execution_failed", "示例写坏了"); } }),
-      { code: "actions.execution_failed" }, "a failure other than Shelf being off or not granted reaches the demo");
+    await bound.invoke(a.sample, {});
+    assert.deepEqual(await names(), ["试用示例.pdf"], "explicit shelf.sample.seed restores the sample");
   } finally {
     if (previous === undefined) delete process.env.MOLIS_WORK_LOCAL_TOOLS; else process.env.MOLIS_WORK_LOCAL_TOOLS = previous;
     await host.close();
@@ -155,7 +199,7 @@ for (const mode of ["cancel", "abort", "revoke"] as const) {
       await saveShelfSettings(store, { shortcuts: [{ id: "custom", name: "摘要", prompt: "总结", kinds: ["markdown"] }] });
       const pending = store.runJob({ recipe: "summarize", item_id: item.item_id },
         { signal: controller.signal, beforeEffect: async () => { if (!valid) throw new Error("revoked"); } });
-      const rejected = assert.rejects(pending);
+      const rejected = assert.rejects(pending, mode === "cancel" ? { code: "shelf.cancelled" } : { message: mode === "abort" ? "aborted" : "revoked" });
       await started;
       const job = (await store.snapshot()).running_jobs[0]!;
       if (mode === "cancel") await store.cancelJob(job.job_id);
@@ -215,7 +259,7 @@ for (const [label, failure] of [["timeout", () => new ActionError("actions.timeo
     const store = openTestShelfStore(home, {}, shelfTestAi(async () => { throw failure(); }));
     try {
       const item = await store.admit({ filename: "材料.md", bytes: Buffer.from("原材料") });
-      await assert.rejects(store.runJob({ recipe: "summarize", item_id: item.item_id }));
+      await assert.rejects(store.runJob({ recipe: "summarize", item_id: item.item_id }), { code: "shelf.job_failed" });
       const catalog = JSON.parse(readFileSync(join(store.root, "catalog.json"), "utf8")) as {
         jobs: Array<{ status: string; error: string | null }>; items: Array<{ group: string; status?: string; failure_reason?: string | null; source_item_ids?: string[] }> };
       assert.equal(catalog.jobs[0]!.status, "failed");

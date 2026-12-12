@@ -22,8 +22,11 @@ export const supports = (runtime: AgentRuntimeDescriptor, capability: AgentRunti
 export interface RuntimeDirectory { readonly runtimes: readonly AgentRuntimeDescriptor[]; readonly picked: string | null }
 
 export async function runtimeDirectory(actions: Pick<PluginActionClient, "invoke">, api: Capabilities): Promise<RuntimeDirectory> {
-  const runtimes = await actions.invoke(agent.listRuntimes, []);
-  return { runtimes, picked: await unlessMissing(api.invoke(projectSettingsCapabilities.runtime, []), null) };
+  const [runtimes, picked] = await Promise.all([
+    actions.invoke(agent.listRuntimes, []),
+    unlessMissing(api.invoke(projectSettingsCapabilities.runtime, []), null),
+  ]);
+  return { runtimes, picked };
 }
 
 /** The Runtime for this project: the picked one, or the Home default, or why there is none. */
@@ -41,6 +44,13 @@ export function libraryRuntime(directory: RuntimeDirectory, capability: "skills"
   const runtime = requireProjectRuntime(directory);
   if (!supports(runtime, capability)) throw codingRuntimeErrors.runtime_unavailable(`项目的运行时「${runtime.display_name ?? runtime.runtime_id}」不支持${capability === "mcp" ? " MCP 服务" : "方法"}`);
   return runtime;
+}
+
+/** A delegation's letter goes between two sessions of the asking session's Runtime: refused before anything is made when its matrix carries none (BL-371). */
+export async function requireSessionLetters(actions: Pick<PluginActionClient, "invoke">, runtimeId: string): Promise<void> {
+  const runtime = (await actions.invoke(agent.listRuntimes, [])).find(entry => entry.runtime_id === runtimeId);
+  if (!runtime) throw codingRuntimeErrors.runtime_unavailable(`运行时「${runtimeId}」已不在运行时目录里`);
+  if (!supports(runtime, "session.message")) throw codingRuntimeErrors.runtime_unavailable(`运行时「${runtime.display_name ?? runtime.runtime_id}」不能在会话之间发信`);
 }
 
 /** Whether the Runtime a session runs on has verified a Character's tool limits (its own declaration, not its id). */

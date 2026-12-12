@@ -24,7 +24,7 @@
   ],
   "scripts": {
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
-    "build": "tsc -p tsconfig.json && tsc -p tsconfig.browser.json && esbuild src/extension-host/extension-host-main.ts --bundle --platform=node --format=esm --target=node24 --charset=utf8 --outfile=dist/extension-host-process/extension-host.js && esbuild src/extension-host/worker-main.ts --bundle --platform=node --format=esm --target=node24 --charset=utf8 --outfile=dist/extension-host-process/worker.js && esbuild src/browser/programs/surface-nodes.ts --bundle --format=iife --platform=browser --minify --charset=utf8 --global-name=surfaceProgram --outfile=dist/browser/surface-capture.js '--banner:js=(() => {' '--footer:js=return surfaceProgram.capture();})()' && esbuild src/browser/programs/surface-nodes.ts --bundle --format=iife --platform=browser --minify --charset=utf8 --global-name=surfaceProgram --outfile=dist/browser/surface-read.js '--banner:js=function() {' '--footer:js=return surfaceProgram.read.call(this)}' && esbuild src/browser/programs/surface-nodes.ts --bundle --format=iife --platform=browser --minify --charset=utf8 --global-name=surfaceProgram --outfile=dist/browser/surface-resolve.js '--banner:js=function(index, currentDocument) {' '--footer:js=return surfaceProgram.resolve.call(this,index,currentDocument)}' && node native/materials/build.mjs && node native/computer/build.mjs",
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.browser.json && esbuild src/extension-host/extension-host-main.ts --bundle --platform=node --format=esm --target=node24 --charset=utf8 --outfile=dist/extension-host-process/extension-host.js && esbuild src/extension-host/worker-main.ts --bundle --platform=node --format=esm --target=node24 --charset=utf8 --outfile=dist/extension-host-process/worker.js && esbuild src/browser/programs/surface-nodes.ts --bundle --format=iife --platform=browser --minify --charset=utf8 --global-name=surfaceProgram --outfile=dist/browser/surface-capture.js '--banner:js=(() => {' '--footer:js=return surfaceProgram.capture();})()' && esbuild src/browser/programs/surface-nodes.ts --bundle --format=iife --platform=browser --minify --charset=utf8 --global-name=surfaceProgram --outfile=dist/browser/surface-read.js '--banner:js=function() {' '--footer:js=return surfaceProgram.read.call(this)}' && esbuild src/browser/programs/surface-nodes.ts --bundle --format=iife --platform=browser --minify --charset=utf8 --global-name=surfaceProgram --outfile=dist/browser/surface-resolve.js '--banner:js=function(index, currentDocument) {' '--footer:js=return surfaceProgram.resolve.call(this,index,currentDocument)}' && node native/materials/build.mjs && node native/computer/build.mjs && node native/language-server/build.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc -p tsconfig.browser.json",
     "materials:build": "bash native/materials/build.sh",
     "computer:build": "bash native/computer/build.sh"
@@ -33,13 +33,12 @@
     "@adeptify/intelligence-client": "file:../../vendor/intelligence-client/adeptify-intelligence-client-0.2.2.tgz",
     "@adeptify/search-evidence-layer": "file:../../vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz",
     "@larksuiteoapi/lark-mcp": "0.5.1",
-    "@modelcontextprotocol/sdk": "^1.31.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@molis-ai/molis-work-app-cli": "workspace:*",
     "@molis-ai/molis-work-app-mcp": "workspace:*",
     "@molis-ai/molis-work-app-workbench": "workspace:*",
     "@molis-ai/molis-work-contracts": "workspace:*",
     "@molis-ai/molis-work-design-system": "workspace:*",
-    "@molis-ai/molis-work-im-ui": "workspace:*",
     "@molis-ai/molis-work-integration-catalog": "workspace:*",
     "@molis-ai/molis-work-kernel": "workspace:*",
     "@molis-ai/molis-work-module-acceptance": "workspace:*",
@@ -79,19 +78,14 @@
     "@molis-ai/molis-work-service-account": "workspace:*",
     "@molis-ai/molis-work-service-agent-host": "workspace:*",
     "@molis-ai/molis-work-service-appearance": "workspace:*",
-    "@molis-ai/molis-work-service-automation-recommender": "workspace:*",
     "@molis-ai/molis-work-service-blueprints": "workspace:*",
-    "@molis-ai/molis-work-service-connector-host": "workspace:*",
     "@molis-ai/molis-work-service-evaluation": "workspace:*",
-    "@molis-ai/molis-work-service-evidence": "workspace:*",
-    "@molis-ai/molis-work-service-home": "workspace:*",
     "@molis-ai/molis-work-service-kit": "workspace:*",
     "@molis-ai/molis-work-service-knowledge": "workspace:*",
     "@molis-ai/molis-work-service-mainline": "workspace:*",
     "@molis-ai/molis-work-service-memory": "workspace:*",
     "@molis-ai/molis-work-service-observation": "workspace:*",
     "@molis-ai/molis-work-service-permissions": "workspace:*",
-    "@molis-ai/molis-work-service-person-settings": "workspace:*",
     "@molis-ai/molis-work-service-placement": "workspace:*",
     "@molis-ai/molis-work-service-runtime-host": "workspace:*",
     "@molis-ai/molis-work-service-scheduler": "workspace:*",
@@ -99,19 +93,21 @@
     "@molis-ai/molis-work-service-sessions": "workspace:*",
     "@molis-ai/molis-work-service-surfaces": "workspace:*",
     "@molis-ai/molis-work-storage": "workspace:*",
+    "@molis-ai/molis-work-sync-journal": "workspace:*",
     "@molis-ai/molis-work-ui-host": "workspace:*",
     "esbuild": "^0.28.2",
-    "fflate": "0.8.2",
+    "fflate": "0.8.3",
     "mammoth": "1.11.0",
     "officeparser": "8.1.1",
     "pdfjs-dist": "6.3.289",
     "typescript": "^5.8.0",
-    "ws": "^8.21.3"
+    "ws": "^8.23.1"
   },
   "optionalDependencies": {
     "node-pty": "1.1.0"
   },
   "devDependencies": {
+    "@molis-ai/molis-work-design-board": "workspace:*",
     "@types/ws": "^8.18.1"
   }
 }

@@ -27,13 +27,24 @@ export function onEventAppended(listener: (projectId: string) => void): () => vo
   return () => { APPENDED.delete(listener); };
 }
 
+/** Minimal synchronous SQLite statement handle needed by `LocalSqliteJournal` (satisfied by both `SqliteDatabase` and `node:sqlite` `DatabaseSync`). */
+export interface JournalSqliteDatabase {
+  prepare(sql: string): {
+    get(...args: any[]): unknown;
+    all(...args: any[]): unknown[];
+    run(...args: any[]): { changes: number | bigint; lastInsertRowid: number | bigint };
+  };
+  transaction?: SqliteDatabase["transaction"];
+}
+
 /** The existing local connection and journal primitives; no Module business queries. */
-export class LocalSqliteJournal {
-  constructor(readonly db: SqliteDatabase) {}
+export class LocalSqliteJournal<Db extends JournalSqliteDatabase = SqliteDatabase> {
+  constructor(readonly db: Db) {}
 
   
 
   immediate<T>(fn: () => T): T {
+    if (!this.db.transaction) throw new Error("LocalSqliteJournal.immediate requires a SqliteDatabase connection");
     return this.db.transaction(fn).immediate();
   }
 
@@ -180,16 +191,43 @@ export const LOCAL_JOURNAL_SCHEMA_SQL = `
         CREATE INDEX events_project_idx ON events(project_id, seq);
 `;
 
+/** The same journal tables for a plugin's own partition library (`<partition>/libraries/<plugin_uuid>.db`), where there is no `project_root`. */
+export const PLUGIN_JOURNAL_SCHEMA_SQL = `
+        CREATE TABLE IF NOT EXISTS idempotency_records (
+          project_id TEXT NOT NULL,
+          actor_id TEXT NOT NULL,
+          operation TEXT NOT NULL,
+          idempotency_key TEXT NOT NULL,
+          request_hash TEXT NOT NULL,
+          outcome_json TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          PRIMARY KEY (project_id, actor_id, operation, idempotency_key)
+        );
+
+        CREATE TABLE IF NOT EXISTS events (
+          seq INTEGER PRIMARY KEY AUTOINCREMENT,
+          event_id TEXT NOT NULL UNIQUE,
+          project_id TEXT NOT NULL,
+          actor_id TEXT NOT NULL,
+          type TEXT NOT NULL,
+          object_type TEXT NOT NULL,
+          object_id TEXT NOT NULL,
+          reason TEXT NOT NULL,
+          payload_json TEXT NOT NULL,
+          at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS events_project_idx ON events(project_id, seq);
+`;
+
 export class LocalSqliteStorage extends LocalSqliteJournal {
   constructor(readonly path: string, options: { readonly?: boolean; fileMustExist?: boolean; journalMode?: "preserve" } = {}) {
-    const db = openSqliteConnection(path, { timeout: 5000, fileMustExist: options.fileMustExist ?? false, ...(options.readonly ? { readonly: true, fileMustExist: true } : {}) });
+    const db = openSqliteConnection(path, { fileMustExist: options.fileMustExist ?? false, ...(options.readonly ? { readonly: true, fileMustExist: true } : {}) });
     try {
       if (!options.readonly) {
         const { journalMode } = options;
         const mode = db.pragma(journalMode === "preserve" ? "journal_mode" : "journal_mode=WAL", { simple: true });
-        db.pragma(mode === "delete" ? "synchronous = EXTRA" : "synchronous = FULL");
+        db.pragma(mode === "delete" ? "synchronous = EXTRA" : "synchronous = NORMAL");
         db.pragma("foreign_keys = ON");
-        db.pragma("busy_timeout = 5000");
       }
     } catch (error) { db.close(); throw error; }
     super(db);

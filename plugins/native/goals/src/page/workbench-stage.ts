@@ -34,10 +34,9 @@ export function goalsPagePorts(model: Pick<StagePageModel, "drawing" | "primitiv
 
 /** The actual Runtime and catalog register this same owner; shell publication exists only on the matched page render. */
 export const goalsStageUiContribution: UiContribution<StagePageModel<GoalsStageData>> = {
-  descriptor: { contribution_id: GOALS_STAGE_CONTRIBUTION_ID, kind: "primary-page", label: "Goals", slots: [], surfaces: [
+  descriptor: { contribution_id: GOALS_STAGE_CONTRIBUTION_ID, kind: "primary-page", label: "Goals", slots: [{ slot_id: "goals.cited", accepts: [], accepts_forms: ["card"], max: 1 }], surfaces: [
     { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
     { surface_id: "create-dialog", target_slot_id: "workbench.overlay", format: "declarative-html" },
-    { surface_id: "trash-dialog", target_slot_id: "workbench.overlay", format: "declarative-html" },
     ...["board-refresh", "board-momentum", "goal-document"].map(surface_id => ({ surface_id, target_slot_id: "workbench.main", format: "declarative-html" })),
   ] },
   render({ model, surface }) {
@@ -59,17 +58,26 @@ export const goalsStageUiContribution: UiContribution<StagePageModel<GoalsStageD
       : data.collection.snapshot;
     const view: GoalsPageView = { ...data.collection, snapshot, project: context.project, demo: context.demo, route_prefix: model.route_prefix,
       goals: data.collection.goals.map(decorate), archived_goals: data.collection.archived_goals.map(decorate), trashed_goals: data.collection.trashed_goals.map(decorate) };
-    if (surface === "create-dialog") return page.documents.renderCreateDialog(view);
-    if (surface === "trash-dialog") return page.documents.renderGoalTrashDialog();
     const archive = data.selection === "archive", trash = data.selection === "trash";
+    if (surface === "create-dialog") return "";
     if (surface === "board-refresh") return createGoalsWorkbenchStage(page, ports).renderMolisWorkRefreshFragment(view, model.request?.goal_id, archive, trash, model.request?.projection === "collection");
     if (surface === "board-momentum") return page.documents.renderMolisWorkMomentumFragment(view, model.request?.goal_id ?? "", archive ? "archive" : "current") ?? "";
     if (surface === "goal-document") return page.documents.renderGoalDocumentFragment(view, model.request?.goal_id ?? "", data.selection) ?? "";
+    const collection = buildGoalCollectionModel(view, model.request?.goal_id, archive, trash, ports.goalsL);
     const result = createGoalsWorkbenchStage(page, ports).render(view, model.request?.goal_id, archive, trash);
-    model.page?.publish({ title: result.title, body_attributes: { "data-board-view": data.selection },
-      open_stage: Boolean(model.request?.goal_id || archive || trash), bootstrap: { id: "molis-work-data", value: page.documents.clientData(view) },
-      overlays: { before_global_search: "create-dialog", after_global_search: "trash-dialog" } });
-    return `${result.stage}\n            ${result.frame}`;
+    model.page?.publish({
+      title: result.title,
+      body_attributes: { "data-board-view": data.selection },
+      open_stage: Boolean(model.request?.goal_id || archive || trash),
+      ...(model.request?.goal_id && collection.selected
+        ? { address_item: { item_id: collection.selected.goal.goal_id, title: collection.selected.goal.title, ...(archive || trash ? { view: "work" } : {}) } }
+        : {}),
+    });
+    const inner = ports.prefixLocalLinks(
+      `${result.stage}\n${result.frame}\n${page.documents.renderCreateDialog(view)}\n${page.documents.renderGoalTrashDialog()}\n<script id="molis-work-data" type="application/json">${page.documents.dataJson(view)}</script>`,
+      view.route_prefix,
+    );
+    return `<section class="goals-stage-root workspace" data-ui-client-root data-work-surface="goals" data-work-surface-label="Goals" data-board-view="${escapeHtml(data.selection)}" data-initial-goal-id="${escapeHtml(collection.selected?.goal.goal_id ?? "")}" data-direct-goal="${model.request?.goal_id ? "true" : "false"}">${inner}</section>`;
   },
 };
 

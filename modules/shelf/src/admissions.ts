@@ -1,3 +1,5 @@
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
+import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { shelfFolderDigest } from "./file-hash.js";
 import path from "node:path";
 import type {
@@ -9,19 +11,22 @@ import type {
   ShelfItemRecord,
   ShelfMaterialPorts,
 } from "./contract.js";
-import { clipTitleFor, isHttpUrl } from "./clipboard.js";
-import { newId, now, publicItem, requireItem, saveCatalog, sha256, type ShelfCatalogAccess, type StoredItem } from "./catalog.js";
+import { assertShelfTextBuffer, isHttpUrl } from "./clipboard.js";
+import { clipLabel } from "./clip-label.js";
+import { now, publicItem, requireItem, saveCatalog, sha256, type ShelfCatalogAccess, type StoredItem } from "./catalog.js";
+import { newId } from "./ids.js";
 import { within } from "./copy-tree.js";
 import { beforeShelfEffect } from "./effect.js";
 import { shelfErrors, readShelfCopy } from "./errors.js";
 import { extractionText } from "./extract.js";
-import { classify, safeFilename, safeFolderName, safeRelative } from "./item-names.js";
+import { classify, diskName, itemName, safeRelative } from "./item-names.js";
 import { SAMPLE_PDF_TEXT, createExtractablePdf } from "./pdf.js";
 import { SAMPLE_NAME, shelveItem } from "./shelve.js";
 import { captureWebsite, websiteFilename, WEBSITE_MIME } from "./website.js";
 
-/** A folder comes in whole, up to the same 32 MB as one file: its copies travel to the Home instance in one request. */
+/** A folder comes in whole, up to the same 32 MB as one file: its copies travel to Shelf in one request. */
 export const SHELF_FOLDER_MAX_BYTES = 32 * 1024 * 1024;
+/** R8: Shelf bounds the file entries materialized and copied in one folder admission. */
 export const SHELF_FOLDER_MAX_ENTRIES = 10_000;
 
 /** Everything that puts a copy on the shelf: a file, a folder, pasted text, a link, the sample, a result used again as material. */
@@ -32,32 +37,44 @@ export class ShelfAdmissions {
 
   /** Parses only through the Host, then admits the authorized copy without an asynchronous commit gap. */
   async admitFile(input: ShelfAdmitInput, control?: ShelfExecutionControl): Promise<ShelfItemRecord> {
-    if (!input.bytes.byteLength) throw shelfErrors.empty_file("没有可加入的文件内容");
-    if (input.bytes.byteLength > 32 * 1024 * 1024) throw shelfErrors.too_large("文件超过 32 MB");
+    if (input.reference_only === true) {
+      if (typeof input.size_bytes !== "number" || !Number.isSafeInteger(input.size_bytes) || input.size_bytes <= 0) {
+        throw shelfErrors.invalid("仅引用材料缺少有效的文件大小");
+      }
+      await beforeShelfEffect(control);
+      return this.admit(input, null);
+    }
+    const raw = input.bytes;
+    if (!raw?.byteLength) throw shelfErrors.empty_file("没有可加入的文件内容");
+    if (raw.byteLength > 32 * 1024 * 1024) throw shelfErrors.too_large("文件超过 32 MB");
     await beforeShelfEffect(control);
+    const sensitive = input.sensitive === true || isCredentialPath(input.filename);
     let preview: string | undefined;
-    if (classify(input.filename, input.mime ?? "") === "pdf" && this.materials.extract) {
+    if (!sensitive && classify(input.filename, input.mime ?? "") === "pdf" && this.materials.extract) {
       try {
-        const extracted = await this.materials.extract({ file_name: "preview.pdf", bytes: input.bytes },
+        const extracted = await this.materials.extract({ file_name: "preview.pdf", bytes: raw },
           { signal: control?.signal, pdfMode: "text", timeoutMs: 12_000, limits: { maxBytes: 32 * 1024 * 1024, maxCharacters: 20_000 } });
         preview = extracted.text ? extractionText(extracted) : undefined;
       } catch { control?.signal?.throwIfAborted(); /* A preview failure does not reject the person's original copy. */ }
     }
     await beforeShelfEffect(control);
-    return this.admit(input, preview);
+    return this.admit(input, sensitive ? null : preview);
   }
 
-  /** Stores a copy whose derived preview has already been prepared. The check, the file and the catalog row land in one write. */
-  async admit(input: ShelfAdmitInput, preparedPreview?: string | null): Promise<ShelfItemRecord> {
+  /**
+   * Stores a copy whose derived preview has already been prepared. The check, the file and the catalog row land in one write.
+   * `name` is the item's name in full: a file's own name by default, or the title the person typed for pasted text.
+   */
+  async admit(input: ShelfAdmitInput, preparedPreview?: string | null, name = itemName(input.filename)): Promise<ShelfItemRecord> {
     return this.files.write((writer) => {
       const catalog = this.access.from(writer);
       // A retry returns the existing copy, preserving any user edits. Hidden copies
       // can be explicitly received again; deleted copies are new admissions.
       if (input.artifact_source) {
         const source = input.artifact_source;
+        if (!isUuid(source.reference?.version_uuid)) throw shelfErrors.invalid("成果来源缺少有效的版本编号");
         const originalIndex = catalog.items.findIndex(item => item.artifact_source?.project_id === source.project_id
-          && item.artifact_source.reference.artifact_id === source.reference.artifact_id
-          && item.artifact_source.reference.version === source.reference.version);
+          && item.artifact_source.reference.version_uuid === source.reference.version_uuid);
         const original = originalIndex >= 0 ? catalog.items[originalIndex] : undefined;
         if (original) {
           if (original.artifact_source!.content_hash !== source.content_hash) throw shelfErrors.source_conflict("同一成果版本的内容不一致，未覆盖已有副本");
@@ -79,10 +96,14 @@ export class ShelfAdmissions {
           return publicItem({ ...updated, hidden: false });
         }
       }
+      if (input.reference_only === true) {
+        return publicItem(shelveItem(writer, catalog, input, name, Buffer.alloc(0), null));
+      }
+      if (!input.bytes) throw shelfErrors.empty_file("没有可加入的文件内容");
       const bytes = Buffer.from(input.bytes);
       if (!bytes.byteLength) throw shelfErrors.empty_file("没有可加入的文件内容");
       if (bytes.byteLength > 32 * 1024 * 1024) throw shelfErrors.too_large("文件超过 32 MB");
-      return publicItem(shelveItem(writer, catalog, input, safeFilename(input.filename), bytes, preparedPreview));
+      return publicItem(shelveItem(writer, catalog, input, name, bytes, preparedPreview));
     });
   }
 
@@ -94,7 +115,7 @@ export class ShelfAdmissions {
     if (input.entries.length > SHELF_FOLDER_MAX_ENTRIES) {
       throw shelfErrors.invalid("文件夹内文件数量超过上限");
     }
-    const folderName = safeFolderName(input.name);
+    const folderName = itemName(input.name);
     const entries = input.entries
       .map((entry) => ({ ...entry, relative: safeRelative(entry.relative) }))
       .filter((entry) => entry.relative && entry.bytes.byteLength > 0);
@@ -122,7 +143,7 @@ export class ShelfAdmissions {
     const total = entries.reduce((sum, entry) => sum + entry.bytes.byteLength, 0);
     if (total > SHELF_FOLDER_MAX_BYTES) throw shelfErrors.too_large("这个文件夹超过 32 MB，请把它拆成几个小一点的文件夹再放进来");
     const itemId = newId("item");
-    const relative = `files/${itemId}/${folderName}`;
+    const relative = `files/${itemId}/${diskName(folderName)}`;
     return this.files.write((writer) => {
       const children: ShelfFolderChild[] = [];
       const digests: {relative:string;digest:string}[] = [];
@@ -138,6 +159,7 @@ export class ShelfAdmissions {
         });
       }
       const folderHash = shelfFolderDigest(digests);
+      const sensitive = input.sensitive === true || isCredentialPath(folderName) || entries.some((entry) => isCredentialPath(entry.relative));
       const item: StoredItem = {
         item_id: itemId,
         group: "material",
@@ -158,6 +180,7 @@ export class ShelfAdmissions {
         status: "done",
         failure_reason: null,
         children,
+        ...(sensitive ? { sensitive: true } : {}),
       };
       const catalog = this.access.from(writer);
       catalog.items.unshift(item);
@@ -178,18 +201,20 @@ export class ShelfAdmissions {
   private async admitCapturedText(body: string, title: string, capture: boolean, control?: ShelfExecutionControl, assertCurrent?: () => void): Promise<ShelfItemRecord> {
     const text = body.trim();
     if (!text) throw shelfErrors.empty_file("剪贴板是空的");
+    assertShelfTextBuffer(text);
     if (isHttpUrl(text) && capture) return (await this.captureUrl(text, control, assertCurrent)).item;
     await beforeShelfEffect(control);
     assertCurrent?.();
     if (isHttpUrl(text) && !capture) {
       return this.admit({
-        filename: `${safeFilename(clipTitleFor("url", text))}.url`,
+        filename: `${clipLabel({ kind: "url", body: text })}.url`,
         bytes: Buffer.from(text, "utf8"),
         mime: "text/uri-list",
       });
     }
-    const filename = `${safeFilename(title.slice(0, 40) || "paste")}.md`;
-    return this.admit({ filename, bytes: Buffer.from(text, "utf8"), mime: "text/markdown" });
+    // The title is kept as given, whole: it becomes the item's name, and only the copy on disk takes a filesystem-safe name.
+    const filename = `${title.trim() || "paste"}.md`;
+    return this.admit({ filename, bytes: Buffer.from(text, "utf8"), mime: "text/markdown" }, undefined, filename);
   }
 
   /** A failed HTTP response shelves the link and carries the site's status back to the caller. */
@@ -200,7 +225,7 @@ export class ShelfAdmissions {
     await beforeShelfEffect(control);
     assertCurrent?.();
     const item = await this.admit({
-      filename: safeFilename(websiteFilename(page.title, page.url)),
+      filename: websiteFilename(page.title, page.url),
       bytes: Buffer.from(page.markdown, "utf8"),
       mime: WEBSITE_MIME,
     });
@@ -222,6 +247,9 @@ export class ShelfAdmissions {
     if (item.group !== "result") throw shelfErrors.not_result("只有生成结果可以再用作材料");
     if (!item.relative_path) throw shelfErrors.missing_output("这次没有生成文件");
     const bytes = readShelfCopy(this.files, item.relative_path);
-    return this.admit({ filename: item.name, bytes, mime: item.mime }, item.preview_text);
+    return this.admit(
+      { filename: item.name, bytes, mime: item.mime, ...(item.sensitive ? { sensitive: true } : {}) },
+      item.sensitive ? null : item.preview_text,
+    );
   }
 }

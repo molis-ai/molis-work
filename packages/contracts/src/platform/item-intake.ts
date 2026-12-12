@@ -21,12 +21,6 @@ import type { SurfacePlace } from "../services/contextual.js";
 export const ITEM_ATTACH_POSITIONS = ["cursor", "selection", "end"] as const;
 export type ItemAttachPosition = (typeof ITEM_ATTACH_POSITIONS)[number];
 
-/**
- * What each declared word may be, so a Manifest cannot make the bar wider than its own row. An id is 50 long: the platform names a
- * content station's intakes `<station>.receive` and `<station>.create`, and a station id is at most 41 (contract-design §2.1).
- */
-export const ITEM_DECLARATION_LIMITS = { id: 50, title: 40, verb: 40, describe: 240, example: 120, examples: 3, start_title: 80, hint: 200 } as const;
-
 interface DestinationDeclaration {
   /** The destination's name: 「待办」「灵光」. */
   readonly title: string;
@@ -41,7 +35,7 @@ interface DestinationDeclaration {
    * computes this action's whole input from the selected text and its source, without a model. Today's “记成待办” offers
    * become the `prepare` of the matching `intake`.
    */
-  readonly prepare?: Pick<ActionReference, "capability_id" | "version">;
+  readonly prepare?: Pick<ActionReference, "capability_id">;
   /** Narrows where the person must be holding something for this to be offered; omitted, anywhere. */
   readonly places?: readonly SurfacePlace[];
 }
@@ -92,7 +86,7 @@ export type PersonMaterial =
  */
 export type DeliveredMaterial =
   | { readonly kind: "handoff" } | { readonly kind: "notification" } | { readonly kind: "code_root" } | { readonly kind: "documents" }
-  | { readonly kind: "drafts"; readonly get: Pick<ActionReference, "capability_id" | "version">; readonly keep: Pick<ActionReference, "capability_id" | "version"> };
+  | { readonly kind: "drafts"; readonly get: Pick<ActionReference, "capability_id">; readonly keep: Pick<ActionReference, "capability_id"> };
 
 /** What a declaration takes (contract-design §2.1). Omitted, it is `[{ kind: "text" }]`: what the person has selected. */
 export type ItemMaterial = PersonMaterial | DeliveredMaterial;

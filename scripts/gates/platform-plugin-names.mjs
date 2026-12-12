@@ -1,9 +1,8 @@
 // Platform code names no plugin (AGENTS.md「平台-插件彻底解耦」, decision 70; user 2026-12-05: kept as a pass/fail guardrail that
-// must reach zero). Platform sources are apps/, packages/, horizontal/, modules/ and server/ (TypeScript that is not a test, fixture
-// or declaration; the two generated plugin registries are not counted). A place names a plugin when it writes a plugin's id
-// (`io.molis.work.<id>`), its package, its quoted short id, an id-prefixed permission/type/action, a class or data attribute named
-// after it, its `plugin_uuid`, or when the file itself is named after it. The ids are read from the plugin directories and their
-// Manifests, never written here.
+// must reach zero; user 2026-12-06 approval #18: keep strict blocking on plugin UUIDs, packages, reverse-DNS IDs, prefixed compounds,
+// and distinct plugin names while ignoring TypeScript comments and generic HTML/VCS/PDF/UI/English bare words). Platform sources are
+// apps/, packages/, horizontal/, modules/ and server/ (TypeScript that is not a test, fixture or declaration; the two generated plugin
+// registries are not counted). The ids are read from the plugin directories and their Manifests, never written here.
 //
 // tooling/gates/platform-plugin-names.json lists every place on main that still names a plugin, one line per file, with its count
 // and the item or lane that removes it. Any other platform file that names a plugin fails at once, a listed file that names more
@@ -99,32 +98,73 @@ export const pluginIdsOf = (files, read) => {
   return { plugins: of(false), integrations: of(true), uuids: read ? pluginUuidsOf(files, read) : [] };
 };
 
+// Short plugin directory names that collide with generic HTML/CSS/VCS/PDF/UI/English vocabulary (user 2026-12-06 approval #18).
+// Bare quoted strings, generic CSS/data selectors, and generic filenames for these words are not counted as plugin coupling; every
+// concrete plugin identity (UUID, `io.molis.work.<id>`, `@molis-ai/molis-work-{plugin,integration}-<id>`, `<id>[.:_]<x>` compounds,
+// and legacy tokens) stays strictly blocked for ALL plugins including these words.
+const GENERIC_PLATFORM_WORDS = new Set([
+  "form", "git", "diff", "issues", "pages", "schedule", "todo", "inbox", "risk", "workflows", "images", "ppt",
+]);
+
+/** Blank out TypeScript line/block/JSDoc comments via the TS AST while preserving newlines and every runtime token. */
+function stripTypeScriptComments(file, text) {
+  if (!text.includes("//") && !text.includes("/*")) return text;
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  const ranges = [];
+  const seen = new Set();
+  const collect = (list) => {
+    if (!list) return;
+    for (const range of list) {
+      const key = `${range.pos}:${range.end}`;
+      if (!seen.has(key)) { seen.add(key); ranges.push(range); }
+    }
+  };
+  const visit = (node) => {
+    collect(ts.getLeadingCommentRanges(text, node.pos));
+    collect(ts.getTrailingCommentRanges(text, node.end));
+    for (const child of node.getChildren(source)) visit(child);
+  };
+  visit(source);
+  if (!ranges.length) return text;
+  ranges.sort((a, b) => a.pos - b.pos);
+  let out = "", cursor = 0;
+  for (const { pos, end } of ranges) {
+    if (pos < cursor) continue;
+    out += text.slice(cursor, pos) + text.slice(pos, end).replace(/[^\n]/g, " ");
+    cursor = end;
+  }
+  return out + text.slice(cursor);
+}
+
 const namePatterns = new Map();
 /** Counts the plugin names one platform source carries (G1). Exported for tests. */
 export const countPlatformPluginNames = (file, text, { plugins, integrations, uuids = [] }) => {
   if (!PLATFORM_SOURCE.test(file) || GENERATED_PLUGIN_REGISTRIES.has(file) || !plugins.length || typeof text !== "string") return 0;
   const either = (ids) => ids.map((id) => id.replace(/[-.]/g, "\\$&")).join("|");
-  const key = `${plugins.join(",")};${integrations.join(",")};${uuids.join(",")}`, alternatives = either(plugins), all = either([...plugins, ...integrations]);
+  const distinct = plugins.filter((id) => !GENERIC_PLATFORM_WORDS.has(id));
+  const key = `${plugins.join(",")};${integrations.join(",")};${uuids.join(",")}`;
+  const alternatives = either(plugins), all = either([...plugins, ...integrations]), distinctAlt = either(distinct);
   let patterns = namePatterns.get(key);
   if (!patterns) {
     patterns = [
       new RegExp(`\\bio\\.molis\\.work\\.(?:${all})(?![a-z0-9-])`, "g"),
       new RegExp(`@molis-ai/molis-work-plugin-(?:${alternatives})(?![a-z0-9-])`, "g"),
       ...(integrations.length ? [new RegExp(`@molis-ai/molis-work-integration-(?:${either(integrations)})(?![a-z0-9-])`, "g")] : []),
-      // A quoted short id in a DOM element-name position (`createElement("form")`, the name after `createElementNS(ns, …)`) names an
-      // HTML element, not a plugin (user 2026-12-05, §5.9 item 109); every other position still counts.
-      new RegExp(`(?<!\\bcreateElement\\(\\s*|\\bcreateElementNS\\(\\s*[^,()]*,\\s*)(["'\`])(?:${alternatives})\\1`, "g"),
+      // A quoted short id in a DOM element-name position (`createElement("goals")`, `createElementNS(ns, …)`) names an
+      // element, not a plugin (user 2026-12-05, §5.9 item 109); distinct plugin names in every other code position still count.
+      ...(distinct.length ? [new RegExp(`(?<!\\bcreateElement\\(\\s*|\\bcreateElementNS\\(\\s*[^,()]*,\\s*)(["'\`])(?:${distinctAlt})\\1`, "g")] : []),
       new RegExp(`(["'\`])(?:(?:${alternatives})[.:_](?:[a-z]|\\1)|(?:goal_ids?|feed_item|inbox_entry)\\1)`, "g"),
       /\bUNTRUSTED_FEED_ITEM_DATA\b/g,
-      new RegExp(`(?<![\\w.-])\\.(?:${alternatives})-[a-z]`, "g"),
-      new RegExp(`\\bdata-(?:${alternatives})-[a-z]`, "g"),
+      ...(distinct.length ? [new RegExp(`(?<![\\w.-])\\.(?:${distinctAlt})-[a-z]`, "g")] : []),
+      ...(distinct.length ? [new RegExp(`\\bdata-(?:${distinctAlt})-[a-z]`, "g")] : []),
       ...(uuids.length ? [new RegExp(`(?<![0-9a-f-])(?:${uuids.join("|")})(?![0-9a-f-])`, "g")] : []),
     ];
     namePatterns.set(key, patterns);
   }
+  const code = stripTypeScriptComments(file, text);
   const base = file.slice(file.lastIndexOf("/") + 1);
-  return patterns.reduce((count, pattern) => count + (text.match(pattern) ?? []).length, 0)
-    + (plugins.some((id) => base.startsWith(`${id}-`) || base.startsWith(`${id}.`)) ? 1 : 0);
+  return patterns.reduce((count, pattern) => count + (code.match(pattern) ?? []).length, 0)
+    + (distinct.some((id) => base.startsWith(`${id}-`) || base.startsWith(`${id}.`)) ? 1 : 0);
 };
 
 // G3, the path half (specs/plugin-specials-demotion §8, user 2026-11-24 「106 先加路径半」): a platform loop over partitions takes them from

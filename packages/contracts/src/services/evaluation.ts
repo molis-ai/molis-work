@@ -1,9 +1,9 @@
 import type { ActionDefinition } from "../platform/actions.js";
 import { inputSchemaFor } from "../platform/action-input.js";
 import { objectSchema } from "../platform/object-schema.js";
-import type { ContractDescriptor } from "../platform/package.js";
+import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES } from "../platform/refresh.js";
+import { ALL_MODEL_API_FORMATS } from "../modules/model-providers.js";
 import {
-  OBSERVATION_LIMITS,
   OBSERVATION_OUTCOMES,
   OBSERVATION_QUERY_FIELDS,
   OBSERVATION_SOURCE_CLASSES,
@@ -37,20 +37,14 @@ import {
 
 export * from "./evaluation-types.js";
 
-export const servicesEvaluationContract = {
-  contractId: "io.molis.work.service.evaluation.v1",
-  kind: "service",
-  schemaVersion: 1,
-  maturity: "implemented",
-  ssot: "specs/observation-collection/evaluation-path-design.md",
-} as const satisfies ContractDescriptor;
-
 export const EVALUATION_PROVIDER_ID = "system.evaluation";
 
-const token = { type: "string", minLength: 1, maxLength: OBSERVATION_LIMITS.ref_text } as const;
-const nullableToken = { type: ["string", "null"], maxLength: OBSERVATION_LIMITS.ref_text } as const;
-const shortText = { type: "string", minLength: 1, maxLength: 2048 } as const;
-const versionValue = { type: ["string", "integer"], maxLength: OBSERVATION_LIMITS.ref_text } as const;
+/** The revision of Evaluation's own rules (deterministic checks and human-reference guidance): the `rule_version` of their results. */
+export const EVALUATION_RULES_REVISION = 1;
+
+const token = { type: "string", minLength: 1 } as const;
+const nullableToken = { type: ["string", "null"] } as const;
+const shortText = { type: "string", minLength: 1 } as const;
 
 const QUERY_FILTER_SCHEMA = objectSchema(OBSERVATION_QUERY_FIELDS, []);
 
@@ -70,19 +64,18 @@ const DETERMINISTIC_RULE_SCHEMA = objectSchema({
     ],
   },
   fact: token,
-  facts: { type: "array", maxItems: 32, items: token },
+  facts: { type: "array", items: token },
   outcomes: { type: "array", items: { enum: OBSERVATION_OUTCOMES } },
   source_classes: { type: "array", items: { enum: OBSERVATION_SOURCE_CLASSES } },
   actor_id: token,
   subject_kind: token,
   subject_id: token,
   evidence_role: token,
-  contains_all: { type: "array", maxItems: 32, items: shortText },
-  forbids_any: { type: "array", maxItems: 32, items: shortText },
+  contains_all: { type: "array", items: shortText },
+  forbids_any: { type: "array", items: shortText },
   detail_equals: {
     type: "object",
-    maxProperties: OBSERVATION_LIMITS.detail_keys,
-    additionalProperties: { type: ["string", "number", "boolean"], maxLength: OBSERVATION_LIMITS.detail_text },
+    additionalProperties: { type: ["string", "number", "boolean"] },
   },
   min_count: { type: "integer", minimum: 0 },
   max_count: { type: "integer", minimum: 0 },
@@ -98,13 +91,13 @@ const EVALUATOR_RULE_SCHEMA = objectSchema({
   rubric: shortText,
   evidence_source: objectSchema({ fact: token, role: token }, ["fact", "role"]),
   expected_posture: { enum: EVALUATION_OPPORTUNITY_POSTURES },
-  required_facts: { type: "array", maxItems: 32, items: token },
-  required_skill_ids: { type: "array", maxItems: 16, items: token },
-  required_evidence_terms: { type: "array", maxItems: 32, items: shortText },
-  forbidden_evidence_terms: { type: "array", maxItems: 32, items: shortText },
-  forbidden_facts: { type: "array", maxItems: 32, items: token },
+  required_facts: { type: "array", items: token },
+  required_skill_ids: { type: "array", items: token },
+  required_evidence_terms: { type: "array", items: shortText },
+  forbidden_evidence_terms: { type: "array", items: shortText },
+  forbidden_facts: { type: "array", items: token },
   acceptable_outcomes: { type: "array", items: { enum: OBSERVATION_OUTCOMES } },
-  allowed_variations: { type: "array", maxItems: 16, items: shortText },
+  allowed_variations: { type: "array", items: shortText },
 }, ["evaluator_id", "evaluator_version", "rubric"]);
 
 const HUMAN_REFERENCE_RULE_SCHEMA = objectSchema({
@@ -146,13 +139,12 @@ const MODEL_RUN_INFO_SCHEMA = objectSchema({
   mode: { enum: ["none", "stand_in", "live"] },
   provider: token,
   model_id: token,
-  api_format: { enum: ["anthropic-messages", "openai-chat-completions"] },
+  api_format: { enum: ALL_MODEL_API_FORMATS },
 }, ["mode"]);
 
 export const evaluationActions = {
   samplesPut: {
     capability_id: "evaluation.samples.put",
-    version: 1,
     operation: "command",
     action: {
       title: "登记评测样本与预期",
@@ -183,23 +175,23 @@ export const evaluationActions = {
           source: { enum: ["independent_fixture", "human_audit", "rule"] },
           description: shortText,
           expected_posture: { enum: EVALUATION_OPPORTUNITY_POSTURES },
-          candidate_refs: { type: "array", maxItems: 32, items: token },
+          candidate_refs: { type: "array", items: token },
         }, ["source", "description", "expected_posture"]),
         baseline_conditions: objectSchema({
           platform_version: token,
           model: objectSchema({
             provider: token,
             model_id: token,
-            api_format: { enum: ["anthropic-messages", "openai-chat-completions"] },
+            api_format: { enum: ALL_MODEL_API_FORMATS },
           }, ["provider", "model_id"]),
-          skills: { type: "array", maxItems: 16, items: objectSchema({ id: token, version: versionValue }) },
-          plugins: { type: "object", maxProperties: 32, additionalProperties: token },
+          skills: { type: "array", items: objectSchema({ id: token }) },
+          plugins: { type: "object", additionalProperties: token },
         }, []),
-        allowed_variations: { type: "array", maxItems: 16, items: shortText },
-        expectations: { type: "array", minItems: 1, maxItems: 64, items: EXPECTATION_SCHEMA },
+        allowed_variations: { type: "array", items: shortText },
+        expectations: { type: "array", minItems: 1, items: EXPECTATION_SCHEMA },
         hold_records: { type: "boolean" },
         hold_expires_at: nullableToken,
-        pinned_record_ids: { type: "array", maxItems: 500, items: token },
+        pinned_record_ids: { type: "array", items: token },
       }, ["sample_id", "version", "title", "purpose", "work_mode", "initial_intent", "query", "expectations"])),
       output_schema: objectSchema({
         sample: { type: "object" },
@@ -210,7 +202,6 @@ export const evaluationActions = {
 
   samplesList: {
     capability_id: "evaluation.samples.list",
-    version: 1,
     operation: "query",
     action: {
       title: "查看评测样本列表",
@@ -236,7 +227,6 @@ export const evaluationActions = {
 
   samplesRemove: {
     capability_id: "evaluation.samples.remove",
-    version: 1,
     operation: "command",
     action: {
       title: "移除评测样本",
@@ -265,7 +255,6 @@ export const evaluationActions = {
 
   runsExecute: {
     capability_id: "evaluation.runs.execute",
-    version: 1,
     operation: "command",
     action: {
       title: "执行端到端评测",
@@ -333,7 +322,6 @@ export const evaluationActions = {
 
   runsGet: {
     capability_id: "evaluation.runs.get",
-    version: 1,
     operation: "query",
     action: {
       title: "读取评测运行详情",
@@ -353,7 +341,6 @@ export const evaluationActions = {
 
   runsList: {
     capability_id: "evaluation.runs.list",
-    version: 1,
     operation: "query",
     action: {
       title: "查询历史评测运行",
@@ -370,17 +357,17 @@ export const evaluationActions = {
         purpose: { enum: EVALUATION_SAMPLE_PURPOSES },
         execution_kind: { enum: EVALUATION_EXECUTION_KINDS },
         verdict: { enum: EVALUATION_VERDICTS },
-        limit: { type: "integer", minimum: 1, maximum: 200 },
+        ...PAGE_REQUEST_PROPERTIES,
       }, [])),
       output_schema: objectSchema({
         runs: { type: "array" },
+        next_cursor: NEXT_CURSOR_SCHEMA,
       }),
     },
   } as ActionDefinition<EvaluationRunListInput, EvaluationRunListOutput>,
 
   runsCompare: {
     capability_id: "evaluation.runs.compare",
-    version: 1,
     operation: "query",
     action: {
       title: "对比两次评测运行",
@@ -413,7 +400,6 @@ export const evaluationActions = {
 
   reviewsRecord: {
     capability_id: "evaluation.reviews.record",
-    version: 1,
     operation: "command",
     action: {
       title: "记录人工复查与纠正",
@@ -430,7 +416,7 @@ export const evaluationActions = {
         verdict: { enum: EVALUATION_VERDICTS },
         stage: { enum: EVALUATION_STAGES },
         rationale: shortText,
-        cited_record_ids: { type: "array", maxItems: 64, items: token },
+        cited_record_ids: { type: "array", items: token },
       }, ["run_id", "verdict", "rationale"])),
       output_schema: objectSchema({
         review: { type: "object" },
@@ -441,7 +427,6 @@ export const evaluationActions = {
 
   metricsSummarize: {
     capability_id: "evaluation.metrics.summarize",
-    version: 1,
     operation: "query",
     action: {
       title: "汇总端到端评测指标",

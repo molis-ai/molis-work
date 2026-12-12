@@ -61,11 +61,12 @@ export function createWorkJobs(runtime: Runtime, root: string, isWorkGraph: (gra
         // As the wait keeps it: plain JSON.
         const params = JSON.parse(JSON.stringify({ tool: jobQueryTool(input.query.action), input: input.query.input,
           status: { path: input.query.path, satisfied: input.query.done, failed: input.query.failed } }));
-        await runtime.waits.arm({ session: holder, reason: `等后台任务「${input.title}」结束`.slice(0, 200), by: "app", arrangement: {
+        await runtime.waits.arm({ session: holder, reason: `等后台任务「${input.title}」结束`, by: "app", arrangement: {
           scope: { board: input.taskboard_id, node: node_id, generation: step.generation },
           on: [{ kind: "external", check: { checker: ACTION_QUERY_CHECKER, source: { kind: "job", id: input.job_id },
             params, schedule: { firstMs: input.every.first_ms, maxIntervalMs: input.every.max_ms } } }],
-          mode: "all", until: "success", onFailure: "continue", onEarlyContinue: "keep", deadlineMs: at + input.deadline_ms, autoContinue: false, afterwards: "end-step" } }, at);
+          mode: "all", until: "success", onFailure: "continue", onEarlyContinue: "keep",
+          ...(input.deadline_ms === undefined ? {} : { deadlineMs: at + input.deadline_ms }), autoContinue: false, afterwards: "end-step" } }, at);
       } catch (error) {
         // Not left running with nothing to end it.
         await end(input.taskboard_id, node_id, "没能跟进这个后台任务").catch(() => undefined);

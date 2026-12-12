@@ -19,8 +19,108 @@ const namesItself = (title: string, version?: number) => `(() => {
   return Boolean(object && !context.named_by && context.surface_title === 'Pages' && object.kind === 'pages_document'
     && Number.isInteger(object.version) && ${version === undefined ? "true" : `object.version === ${version}`} && object.title === ${JSON.stringify(title)});
 })()`;
-// The workbench's fallback runs 250 ms after it opens an item and then reads the surfaces: give it time to (not) land.
-const pastFallback = () => new Promise(resolve => setTimeout(resolve, 1200));
+// The workbench's fallback runs 250 ms after it opens an item; wait just past 250 ms + two animation frames.
+const pastFallback = () => new Promise(resolve => setTimeout(resolve, 320));
+
+test("T5 Pages cancels the actual writing request and clears the attributed cursor in both browser windows", { timeout: 90_000 }, async t => {
+  const started = Promise.withResolvers<AbortSignal>();
+  const answer = Promise.withResolvers<string>();
+  const answered = Promise.withResolvers<void>();
+  t.after(() => answer.resolve("late answer"));
+  const first = await openGoalBrowser(t, true, undefined, async (prompt, options) => {
+    if (!prompt.includes("fixture text shared by both editors")) return "";
+    assert.ok(options?.signal);
+    started.resolve(options.signal);
+    const late = await answer.promise;
+    answered.resolve();
+    return late;
+  }, undefined, undefined, { chrome });
+  if (!first) return;
+  const second = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  if (!second) return;
+
+  const sharedText = "fixture text shared by both editors", sharedBlockId = crypto.randomUUID();
+  async function openDocument(browser: NonNullable<typeof first>, user: string) {
+    // The two otherwise unmodified Pages frames use a deterministic transport instead of a remote Worker.
+    await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,factory){
+      target[key]=host=>{if(key==='pages'&&!host.side){const editor=window.MolisWorkPagesEditor;
+        window.MolisWorkPagesEditor={...editor,mount(dom,options){
+          const handle=editor.mount(dom,options);
+          const participant={kind:'human', userId:${JSON.stringify(user)}, id:${JSON.stringify(user)}};
+          const relay=window.pagesCancelRelay={frames:[],snapshot:()=>({block:handle.view.state.doc.firstChild?.attrs.id,
+            peers:handle.view.state.plugins.find(plugin=>plugin.key.startsWith('pages-peer-cursors'))?.getState(handle.view.state),
+            markers:[...handle.view.dom.querySelectorAll('.pages-peer-caret')].map(element=>element.getAttribute('aria-label'))})};
+          editor.connectPageEditor(handle.view,{realtime:{open(_room,_after,receive){
+            relay.receive=receive;
+            queueMicrotask(()=>{
+              receive({type:'op',id:'seed',seq:1,participant,value:{seed:handle.view.state.doc.toJSON()}});
+              receive({type:'ready',readOnly:false,aiAllowed:true,participant});
+            });
+            return {send(frame){relay.frames.push(frame)}, close(){}};
+          }}},'shared-room',()=>{});
+          return handle;
+        }};}return factory(host);};return true;
+    }});`);
+    const pages = await pluginFrameBrowser(t, browser, "pages");
+    const store = openPagesStore(browser.homeDirectory, browser.projectId!);
+    const doc = (() => {
+      try {
+        return store.create({ title: "Cancellation test", body: { type: "doc", content: [
+          { type: "paragraph", attrs: { id: sharedBlockId }, content: [{ type: "text", text: sharedText }] },
+        ] } });
+      } finally { store.close(); }
+    })();
+    await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=pages&openItem=${doc.id}` }, browser.sessionId));
+    await pages.waitFor(`window.pagesCancelRelay?.frames.some(frame=>frame.type==='presence'&&!frame.ai) && document.querySelector('.ProseMirror')?.textContent===${JSON.stringify(sharedText)}`);
+    return pages;
+  }
+  const owner = await openDocument(first, "alice");
+  const peer = await openDocument(second, "bob");
+  for (const frame of [owner, peer]) assert.equal(await frame.evaluate("pagesCancelRelay.snapshot().block"), sharedBlockId);
+  await first.command("Page.bringToFront", {}, first.sessionId);
+  await owner.click('[data-pages-editor] .ProseMirror');
+  await owner.evaluate(`(() => { const editor=document.querySelector('[data-pages-editor] .ProseMirror');
+    editor.focus();const range=document.createRange();range.selectNodeContents(editor.querySelector('p'));const selection=window.getSelection();
+    selection.removeAllRanges();selection.addRange(range);document.dispatchEvent(new Event('selectionchange')); })()`);
+  await first.waitFor("document.querySelectorAll('.mw-ctx:not([hidden]) .mw-btn[data-key]').length > 0");
+  await first.click('.mw-ctx:not([hidden]) [data-more]');
+  const summarize = "[...document.querySelectorAll('.mw-ctx-menu button')].find(button => button.querySelector('span')?.textContent.trim() === '总结')";
+  await first.waitFor(summarize);
+  await first.evaluate(`${summarize}.click()`);
+  await owner.waitFor("document.querySelector('[data-pages-ai-cancel]') && pagesCancelRelay.frames.some(frame=>frame.type==='presence'&&frame.ai&&frame.value)");
+  const signal = await started.promise;
+
+  const deliverPresence = async (value: unknown) => {
+    const event = { type: "presence", participant: { kind: "ai", userId: "alice", id: "ai:alice", initiator: "alice" }, value };
+    await Promise.all([owner, peer].map(frame => frame.evaluate(`pagesCancelRelay.receive(${JSON.stringify(event)})`)));
+  };
+  const cursor = await owner.evaluate<{ anchor: { block: string }; head: { block: string } }>(
+    "pagesCancelRelay.frames.find(frame=>frame.type==='presence'&&frame.ai&&frame.value).value");
+  assert.equal(cursor.anchor.block, sharedBlockId);
+  assert.equal(cursor.head.block, sharedBlockId);
+  await deliverPresence(cursor);
+  const badge = "document.querySelector('.pages-peer-caret[aria-label*=alice]')";
+  for (const frame of [owner, peer]) {
+    assert.equal(await frame.evaluate(`Boolean(${badge})`), true, JSON.stringify(await frame.evaluate("pagesCancelRelay.snapshot()")));
+  }
+
+  await owner.click("[data-pages-ai-cancel]");
+  await owner.waitFor("pagesCancelRelay.frames.some(frame=>frame.type==='presence'&&frame.ai&&frame.value===null)");
+  await deliverPresence(null);
+  await Promise.all([owner, peer].map(frame => frame.waitFor(`!(${badge})`)));
+  // The model is held open while the request abort and both cursor removals are observed.
+  if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve(), { once: true }));
+  assert.equal(signal.aborted, true);
+  answer.resolve("late answer");
+  await answered.promise;
+  await owner.waitFor("!document.querySelector('.pages-pop:not([hidden])')");
+  const store = openPagesStore(first.homeDirectory, first.projectId!);
+  try {
+    const page = store.list()[0];
+    assert.match(JSON.stringify(page?.body), /fixture text shared by both editors/);
+    assert.doesNotMatch(JSON.stringify(page?.body), /late answer/);
+  } finally { store.close(); }
+});
 
 test("PAGESCTX-05: real unsaved long drafts keep their context through the child observer and parent, then save and switch cleanly", { timeout: 120000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });if (!browser) return;
@@ -30,7 +130,7 @@ test("PAGESCTX-05: real unsaved long drafts keep their context through the child
       window.MolisWorkPagesEditor={...editor,mount(...args){return window.contextBudgetEditor=editor.mount(...args);}};}return factory(host);};return true;
   }});`);
   const pages = await pluginFrameBrowser(t, browser, "pages");
-  const documentOf = (text: string) => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
+  const documentOf = (text: string) => ({ type: "doc" as const, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
   const store = openPagesStore(homeDirectory, projectId!);
   const a = store.create({ title: '长稿"上下文', body: documentOf("已保存原稿") });
   const b = store.create({ title: "另一个文档", body: documentOf("另一篇正文") });store.close();
@@ -52,12 +152,11 @@ test("PAGESCTX-05: real unsaved long drafts keep their context through the child
     await waitFor(`(${parent})?.unsaved===true && (${parent})?.object?.id===${JSON.stringify(a.id)}`);
     const context = await evaluate<{ plugin_id: string; surface_title: string; object: { kind: string; id: string; version: number; title: string }; unsaved: boolean; draft_text: string }>(parent);
     const raw = await pages.evaluate<string>("document.querySelector('[data-pages=workbench]').getAttribute('data-assistant-context')");
-    assert.ok(raw.length < 32000);assert.ok(context.draft_text.length < 20000);assert.ok(long.startsWith(context.draft_text));
+    assert.equal(JSON.parse(raw).draft_text, long);
+    assert.equal(context.draft_text, long);
     assert.deepEqual({ ...context, draft_text: undefined }, { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", surface_title: "Pages", object: { kind: "pages_document", id: a.id, title: a.title, version: a.version }, unsaved: true, draft_text: undefined });
     assert.deepEqual(await pages.evaluate(child), context, "the actual child publication survives the unchanged parent path");
-    assert.equal(await pages.evaluate("window.contextBudgetEditor.view.state.doc.textContent.length"), 44000, "only the excerpt shrinks, never the editor document");
-    const oldSize = JSON.stringify({ ...context, draft_text: long.slice(0, 20000) }).length;
-    assert.ok(oldSize >= 32000, "the former raw slice exceeded this same real parent's gate");
+    assert.equal(await pages.evaluate("window.contextBudgetEditor.view.state.doc.textContent.length"), 44000, "publishing context does not rewrite the editor");
     const short = '短稿"\\😀';await edit(short);
     await waitFor(`(${parent})?.draft_text===${JSON.stringify(short)}`);
     assert.equal(await pages.evaluate(`(${child}).draft_text`), short);
@@ -111,7 +210,7 @@ test("PAGESCTX-05: real unsaved long drafts keep their context through the child
     await waitFor(`(${parent})?.object?.id===${JSON.stringify(waiting.id)}`);
     assert.equal(await pages.evaluate("window.contextBudgetEditor.view.state.doc.textContent"), "读取完成才显示的正文");
     assert.deepEqual(await evaluate("pageSelectionRequests"), [["GET", `/projects/${projectId}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${waiting.id}`]], "opening the page reads it once and saves neither document");
-    t.diagnostic(JSON.stringify({ originalDraftLength: long.length, oldSerializedLength: oldSize, retainedSerializedLength: raw.length, retainedExcerptLength: context.draft_text.length, originalVersion: a.version, savedVersion, parentId: a.id, homeDirectory }));
+    t.diagnostic(JSON.stringify({ originalDraftLength: long.length, serializedLength: raw.length, handedOffDraftLength: context.draft_text.length, originalVersion: a.version, savedVersion, parentId: a.id, homeDirectory }));
   } finally { await evaluate("window.releasePendingPage?.(); window.restoreBudgetFetch()"); }
 });
 
@@ -125,8 +224,8 @@ for (const width of [1440, 390]) {
     await command("Emulation.setDeviceMetricsOverride", { width, height: width === 390 ? 844 : 950, deviceScaleFactor: 1, mobile: width === 390 }, sessionId);
     await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
     await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=pages` }, sessionId));
-    await browser.waitFor("document.querySelector('[data-plugin-id=pages]')");
-    await browser.click('[data-plugin-strip] [data-plugin-id=pages]');
+    await browser.waitFor("document.querySelector('[data-work-surface-open=pages]')");
+    await browser.click('[data-plugin-strip] [data-work-surface-open=pages]');
     await waitFor("document.querySelector('[data-pages-new]')");
     await click('[data-pages-new]');
     await waitFor("document.querySelector('[data-pages=workbench]').dataset.expanded === 'true' && document.querySelector('[data-pages-editor] .ProseMirror')");
@@ -167,9 +266,9 @@ for (const width of [1440, 390]) {
         && context.object.version === ${savedPage.version} && context.unsaved !== true && !('draft_text' in context));
     })()`);
     await reloadPage();
-    await browser.waitFor("document.querySelector('[data-plugin-id=pages]')");
+    await browser.waitFor("document.querySelector('[data-work-surface-open=pages]')");
     if (await browser.evaluate("document.body.dataset.desktopSurface") !== 'pages') {
-      await browser.click('[data-plugin-strip] [data-plugin-id=pages]');
+      await browser.click('[data-plugin-strip] [data-work-surface-open=pages]');
     }
     // The document being edited comes back by itself (specs/archive/page-interaction-flow: a plugin's page reopens the record that was open in it after a reload).
     await waitFor("document.querySelector('[data-pages-title]')?.value === '项目讨论记录' && document.querySelector('[data-pages-editor] .ProseMirror')?.textContent.includes('整理后的文稿')");
@@ -204,7 +303,7 @@ test("the open page never saves over what it cannot show or has not seen: change
   const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, homeDirectory } = browser;
-  const { evaluate, waitFor, click } = await pluginFrameBrowser(t, browser, "pages");
+  const { evaluate, waitFor } = await pluginFrameBrowser(t, browser, "pages");
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 950, deviceScaleFactor: 1, mobile: false }, sessionId);
   const paragraph = (text: string) => ({ type: "doc" as const, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
   // Seen with MiniMax-M3 before writes were checked: another editor's node names, stored as they were.
@@ -228,16 +327,27 @@ test("the open page never saves over what it cannot show or has not seen: change
   await waitFor(namesItself("别处会改的文档", shown.version));
   await pastFallback();
   assert.equal(await evaluate(namesItself("别处会改的文档", shown.version)), true, "shown again, the document keeps Pages' own naming");
-  // Another window saves a new version; coming back to this one shows it instead of keeping the old text under it.
-  const other = openPagesStore(homeDirectory, projectId!);
-  const changed = (() => { try { return other.update(shown.id, { body: paragraph("另一个窗口的第二版") }); } finally { other.close(); } })();
-  await evaluate("window.dispatchEvent(new Event('focus'))");
+  // 113-6: another caller commits through Pages. A visible editor receives the change and keeps its selection in the same paragraph.
+  await evaluate(`(() => { const editor = document.querySelector('[data-pages-editor] .ProseMirror');
+    window.originalPagesEditor = editor; editor.focus();
+    const text = editor.querySelector('p').firstChild;
+    getSelection().setBaseAndExtent(text, 1, text, 3);
+    document.dispatchEvent(new Event('selectionchange')); })()`, undefined, "person");
+  const changed = await browser.web.post<{ document: { version: number } }>(
+    `/projects/${projectId}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${shown.id}`,
+    { body: { type: "doc", content: [...shown.body.content!, ...paragraph("另一个窗口的第二版").content] }, read_version: shown.version });
   await waitFor("document.querySelector('[data-pages-editor] .ProseMirror').textContent.includes('另一个窗口的第二版')");
-  await waitFor(namesItself("别处会改的文档", changed.version));
+  await waitFor(namesItself("别处会改的文档", changed.document.version));
+  assert.deepEqual(await evaluate(`[document.querySelector('[data-pages-editor] .ProseMirror') === window.originalPagesEditor,
+    getSelection().anchorNode?.textContent, getSelection().anchorOffset, getSelection().focusOffset]`), [true, "第一版正文", 1, 3]);
   // A body the editor cannot show opens read-only with a note, and nothing is saved over it.
   await open(unreadable.id);
   await waitFor("/暂时不能在编辑器里显示/.test(document.querySelector('[data-pages=workbench]').textContent) && document.querySelector('[data-pages-editor] .ProseMirror').getAttribute('contenteditable') === 'false'");
-  await new Promise(resolve => setTimeout(resolve, 1200));
+  await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+  assert.notEqual(await evaluate<string>("document.querySelector('[data-pages-editor-status]')?.textContent?.trim() ?? ''"), "正在保存");
+  const serverRow = await browser.web.get<{ document: { version: number; body: unknown } }>(
+    `/projects/${projectId}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${unreadable.id}`);
+  assert.equal(serverRow.document.version, unreadable.version, "opening an unreadable document sends no save request");
   const after = openPagesStore(homeDirectory, projectId!);
   try {
     const stored = after.get(unreadable.id);

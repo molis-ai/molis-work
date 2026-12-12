@@ -1,11 +1,14 @@
+import { readSubjectContext, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import assert from "node:assert/strict";
 import test from "node:test";
 
 import { ActionError, subjectContext, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { KNOWLEDGE_TEXT_MAX_CHARS } from "@molis-ai/molis-work-contracts/services/knowledge";
-import { KnowledgeCards, KnowledgeOrganizer, KnowledgeService, RoundBudget, knowledgeCatalog } from "@molis-ai/molis-work-service-knowledge";
-import { clearKnowledgeProject, openKnowledgeCards } from "@molis-ai/molis-work-storage";
+import { KnowledgeCards, KnowledgeOrganizer, KnowledgeService, RoundBudget, knowledgeCatalog, KNOWLEDGE_HOME_TABLES, openKnowledgeCards } from "@molis-ai/molis-work-service-knowledge";
+import { forgetHomeProject, registerHomeTables } from "@molis-ai/molis-work-storage";
 import { person, referenceOwners } from "./fixtures/reference-owners.js";
+
+// The card tables in home.db as the Host's list registers them (apps/local-host/src/home-stores.ts); this test opens no Host.
+registerHomeTables(KNOWLEDGE_HOME_TABLES);
 
 // specs/project-knowledge K1 (rest): long pieces read page by page, a round's fill of original text, and who read what.
 
@@ -23,7 +26,7 @@ async function fixture(t: import("node:test").TestContext, budget?: RoundBudget,
   return { ...f, cards, knowledge, manage: new KnowledgeCards(cards, organizer), setNow: (value: string) => { now = value; } };
 }
 
-test("PMAT-06 a reader that takes offset is read page by page: sections past the first 32000 characters are outlined and read", async t => {
+test("PMAT-06 a reader with a continuation is read page by page: sections past the first 32000 characters are outlined and read", async t => {
   const f = await fixture(t);
   f.pages.set("p1", { id: "p1", title: "长文档", body: LONG, version: 2 });
   const access = f.access(round(undefined));
@@ -33,24 +36,52 @@ test("PMAT-06 a reader that takes offset is read page by page: sections past the
   const late = await f.knowledge.read(access, { subject: { kind: "page", id: "p1" }, anchor: "h2" });
   assert.match(late.text, /这一节在第 45000 字之后/u);
   assert.ok(late.start > 32_000);
+  const long = "原".repeat(400_001) + "末尾";
+  f.pages.set("p1", { id: "p1", title: "长资料", body: long, version: 3 });
+  const tail = await f.knowledge.read(access, { subject: { kind: "page", id: "p1" }, offset: 400_001 });
+  assert.deepEqual([tail.text, tail.remaining, tail.owner_truncated], ["末尾", 0, false]);
 });
 
-test("PMAT-06 a reader without offset gives its first page, and the read says the owner gave less than the whole piece", async t => {
+test("PMAT-06 a reader without a continuation gives its first page, and the read says the owner gave less than the whole piece", async t => {
   const f = await fixture(t);
-  f.goals.set("g1", { id: "g1", title: "很长的目标", body: LONG, version: 9 });
+  f.goals.set("g1", { id: "g1", title: "很长的目标", body: LONG.slice(0, 32_000), truncated: true, version: 9 });
   const outline = await f.knowledge.outline(f.access(round(undefined)), { subject: { kind: "goal", id: "g1" } });
   assert.deepEqual([outline.length, outline.owner_truncated], [32_000, true]);
   assert.deepEqual(outline.sections.map(section => section.title), ["开头"]);
 });
 
-test("PMAT-06 subjectContext pages from the offset it is given and says where the page starts and how long the text is", () => {
+test("PMAT-06 SLIM-20-L1-cursor subject continuations bind the caller, object and revision and preserve every character", () => {
   const whole = "a".repeat(40_000) + "b".repeat(10);
   const base = { subject: { kind: "page", id: "p" }, revision: "1", title: "t", content: whole };
-  assert.deepEqual([subjectContext(base).content.length, subjectContext(base).truncated, subjectContext(base).offset], [32_000, true, undefined]);
-  const second = subjectContext(base, { offset: 32_000 });
-  assert.deepEqual([second.content.length, second.truncated, second.offset, second.length, second.content.endsWith("b".repeat(10))], [8_010, false, 32_000, 40_010, true]);
-  assert.equal(subjectContext(base, { offset: 999_999 }).content, "", "past the end is an empty page, never someone else's text");
-  assert.ok(KNOWLEDGE_TEXT_MAX_CHARS >= 32_000);
+  const caller = round("first");
+  assert.deepEqual([subjectContext(base).content, subjectContext(base).next_cursor], [whole, null]);
+  const first = subjectContextPage(base, { page_size: 32_000 }, caller);
+  assert.deepEqual([first.content.length, first.truncated], [32_000, true]);
+  assert.ok(first.next_cursor);
+  const next = { cursor: first.next_cursor };
+  const second = subjectContextPage(base, next, round("next"));
+  assert.deepEqual([second.content.length, second.truncated, second.next_cursor], [8_010, false, null]);
+  assert.equal(first.content + second.content, whole);
+  for (const read of [
+    () => subjectContextPage(base, { cursor: "999999" }, caller),
+    () => subjectContextPage(base, { cursor: next.cursor + "x" }, caller),
+    () => subjectContextPage(base, next, { ...caller, actor_id: "another-reader" }),
+    () => subjectContextPage(base, next, { ...caller, project_id: "elsewhere" }),
+    () => subjectContextPage({ ...base, subject: { ...base.subject, id: "other" } }, next, caller),
+    () => subjectContextPage({ ...base, revision: "2" }, next, caller),
+  ]) assert.throws(read, { code: "actions.input_invalid" });
+});
+
+test("P4 a read joined from pages keeps the owner's own cut: it still says it stops short and how much was left out", async () => {
+  const base = { subject: { kind: "page", id: "p" }, revision: "1", title: "t", content: "a".repeat(25) };
+  const caller = round("joined");
+  const read = (cut: { truncated?: boolean; omitted?: number }) => readSubjectContext({
+    invoke: async (_context, _reference, input) => subjectContextPage({ ...base, ...cut }, { page_size: 10, cursor: (input as { cursor?: string }).cursor ?? null }, caller),
+  }, caller, base.subject, { capability_id: "pages.context", provider_id: "pages" });
+  const cut = await read({ truncated: true, omitted: 7 });
+  assert.deepEqual([cut.content, cut.truncated, cut.omitted, cut.next_cursor], [base.content, true, 7, null]);
+  const whole = await read({});
+  assert.deepEqual([whole.content, whole.truncated, "omitted" in whole], [base.content, false, false]);
 });
 
 test("PMAT-11 a round gets at most its fill of original text; the rest is left with how much remains, and another round starts fresh", async t => {
@@ -116,7 +147,14 @@ test("PMAT-12 receipts are kept 30 days and go with a deleted project", async t 
   f.setNow("2026-10-19T00:00:00.000Z");
   await f.knowledge.read(f.access(round("new")), { subject: { kind: "page", id: "p1" } });
   assert.deepEqual(f.manage.receipts(person("a"), {}).receipts.map(item => item.call_id), ["new"]);
-  assert.equal(clearKnowledgeProject(f.home, "a"), 0, "no cards, but the receipts are cleared with the project");
+  // SLIM-20-L1h: later reads in the retention period keep the earliest receipt.
+  const saved = f.manage.receipts(person("a"), {}).receipts[0]!;
+  for (let i = 0; i < 5_000; i++) f.cards.addReceipt({ ...saved, call_id: "lookup-" + i });
+  const history = f.manage.receipts(person("a"), { limit: 5_001 });
+  assert.equal(history.total, 5_001);
+  assert.deepEqual([history.receipts[0]!.call_id, history.receipts.at(-1)!.call_id], ["lookup-4999", "new"]);
+  assert.deepEqual(f.cards.list("a"), [], "no cards, but the receipts are cleared with the project");
+  forgetHomeProject(f.home, KNOWLEDGE_HOME_TABLES, "a");
   assert.equal(f.cards.receipts("a", { limit: 10, offset: 0 }).total, 0);
 });
 
@@ -170,14 +208,18 @@ test("A4-K read and grep recheck owner state after the receipt authority wait an
 
 test("D0036 subject pages count code points and never split emoji at a boundary", () => {
   const base = { subject: { kind: "note", id: "unicode" }, revision: "1", title: "😀".repeat(1001), content: "a".repeat(31999) + "😀" + "尾😀" };
-  const first = subjectContext(base, { offset: 0 }), second = subjectContext(base, { offset: 32000 });
+  const caller = round(undefined);
+  const first = subjectContextPage(base, { page_size: 32000 }, caller);
+  assert.ok(first.next_cursor);
+  const second = subjectContextPage(base, { cursor: first.next_cursor }, caller);
   assert.equal([...first.content].length, 32000);
   assert.ok(first.content.endsWith("😀"));
   assert.equal(second.content, "尾😀");
   assert.equal(first.content + second.content, base.content);
-  assert.equal(second.length, 32002);
+  assert.equal([...first.content, ...second.content].length, 32002);
+  assert.equal(second.next_cursor, null);
   assert.equal(second.truncated, false);
-  assert.equal([...first.title].length, 1000);
+  assert.equal(first.title, base.title);
 });
 
 test("D0036 knowledge consumes Unicode context pages with the same cursor unit as the owner", async t => {
